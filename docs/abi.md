@@ -532,6 +532,8 @@ each DLL's `build.rs`.
 | gdiplus.dll (M9 Task 46, D744) | `0x3FF8_2600_0000` |
 | winhttp.dll (M9 Task 46, D750) | `0x3FF8_2700_0000` |
 | usp10.dll (M9 Task 46, D752) | `0x3FF8_2800_0000` |
+| comdlg32.dll (M9 Task 46, D753) | `0x3FF8_2900_0000` |
+| winspool.drv (M9 Task 46, D753) | `0x3FF8_2A00_0000` |
 | vulkan-1.dll (M10, D754) | `0x3FF8_2B00_0000` |
 
 The absent DLLs of `docs/absent-dlls.txt` (D735) are not built from
@@ -4900,6 +4902,57 @@ is not checked`.
   a match's positions, else each glyph's metric. Values are whole pixels.
   `GOFFSET.du` is in the item's reading direction and `dv` upwards
   (inferred, as HarfBuzz's Uniscribe backend reads them).
+
+## M9 comdlg32.dll and winspool.drv (D753)
+
+- **The DLLs.** `comdlg32.dll` is a guest DLL at `0x3FF8_2900_0000`
+  importing ntdll, kernelbase, user32, gdi32, combase, shell32 and
+  winspool; it exports the fourteen functions of
+  `guest-dlls/comdlg32/exports.def` by name. `winspool.drv` is a guest DLL
+  at `0x3FF8_2A00_0000` importing ntdll alone; its seven exports carry
+  Windows' ordinals (10.0.26100.9818), as SumatraPDF imports
+  GetDefaultPrinterW by ordinal 203. Neither is on `docs/absent-dlls.txt`.
+- **Structures** (`nt_types::abi`, `crates/nt-types/src/abi/commdlg.rs`,
+  checked by the `abi_struct!` layouts): `OPENFILENAMEW`/`A` (152 bytes;
+  136, `OPENFILENAME_SIZE_VERSION_400`, is accepted too), `OFNOTIFYW` (an
+  `NMHDR`, the `OPENFILENAME`, the file), `CHOOSECOLORW` (72),
+  `CHOOSEFONTW` (104), `PRINTDLGW` (120), `PRINTDLGEXW` (136),
+  `COMDLG_FILTERSPEC` (16), and the vtables of `IFileOpenDialog`,
+  `IFileSaveDialog`, `IFileDialogCustomize`, `IFileDialogEvents`,
+  `IFileDialogControlEvents`, `IOleWindow`, `IShellItemArray` and
+  `IEnumShellItems`. The A structures share the W layouts; their strings
+  go through the ANSI code page.
+- **CommDlgExtendedError** keeps its value in a TLS slot of comdlg32's
+  own, so each thread has its own; the functions set it to 0 when they
+  succeed or the user cancels.
+- **The dialog object.** A FileOpenDialog or FileSaveDialog is a
+  process-heap block whose first three words are the vtables of
+  `IFileOpenDialog`/`IFileSaveDialog`, `IFileDialogCustomize` (the
+  object's address + 8) and `IOleWindow` (+ 16). DllCanUnloadNow answers
+  S_FALSE always (D760). Show returns `HRESULT_FROM_WIN32(ERROR_CANCELLED)`
+  (0x800704C7) on Cancel. The result items are comdlg32's own
+  `IShellItem`s over a path (a save's file may not exist): `GetDisplayName`
+  gives the path for `SIGDN_FILESYSPATH`, `SIGDN_DESKTOPABSOLUTEPARSING`
+  and `SIGDN_DESKTOPABSOLUTEEDITING`, a `file:///` URL for `SIGDN_URL` and
+  the last component otherwise; `GetAttributes`, `GetParent` and
+  `Compare` answer from the path.
+- **Registry seed level 12** registers `CLSID_FileOpenDialog`
+  `{DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7}` and `CLSID_FileSaveDialog`
+  `{C0B4E2F3-BA21-4773-8DBA-335EC946EB8B}` under `HKLM\Software\Classes\CLSID`:
+  the class name as the default value, `InprocServer32` =
+  `%SystemRoot%\System32\comdlg32.dll` (`REG_EXPAND_SZ`) with
+  `ThreadingModel` `Apartment`. An older store gains them on load.
+- **shell32 items** (amends D348's notes above): an ID list item may now
+  be a file (type byte `0x32`) as well as a folder; `SFGAO_FOLDER`,
+  `SFGAO_FILESYSTEM` and `SFGAO_READONLY` come from the file's attributes.
+  `SHCreateItemFromParsingName` takes drive paths of existing files and
+  folders.
+- **No printer** (D753 §8, D756): GetDefaultPrinterW fails with
+  `ERROR_FILE_NOT_FOUND`; EnumPrintersW succeeds with none at levels 1, 2,
+  4 and 5; OpenPrinterW and DeviceCapabilitiesW fail with
+  `ERROR_INVALID_PRINTER_NAME`; ClosePrinter, GetPrinterW and
+  DocumentPropertiesW with `ERROR_INVALID_HANDLE` (the codes Windows gives
+  for a missing printer name and a NULL handle, native run 48380222015).
 
 ## M10 vulkan-1.dll's command table (D754)
 

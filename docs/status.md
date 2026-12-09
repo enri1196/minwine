@@ -683,14 +683,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, and the search flags now apply to the
   dependencies.
 - Absent DLLs (M9 Task 46, D735): the DLLs of `docs/absent-dlls.txt`
-  (comdlg32, crypt32, dsound, iphlpapi, opengl32, secur32, setupapi,
-  usp10, winhttp, winspool.drv, wintrust) are in System32 as files
+  (dsound, iphlpapi, opengl32, secur32, setupapi) are in System32 as files
   with no exports, so programs that import them load; each import is a
   fail-closed thunk named `dll!function`, LoadLibrary succeeds and
   GetProcAddress returns NULL (the name looked up is named in the
   lookup-miss log, D745). ws2_32 left the list with Task 46's Winsock
   (D749), winhttp with its HTTP client (D750), usp10 with Uniscribe
-  (D752).
+  (D752), comdlg32 and winspool.drv with the common dialogs (D753).
 - Small DLLs (M9 Task 46, D736, D737): msimg32.dll (AlphaBlend,
   TransparentBlt and GradientFill, forwarders to gdi32's new
   GdiTransparentBlt and GdiGradientFill; no dithering below 24 bpp),
@@ -841,6 +840,20 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   run` makes the exe's folder the current directory, so the case's
   `-c openttd.cfg` and staged OpenGFX are not found; with `--work-dir` on
   the app directory (a diagnostic run) it passes every check of the case.
+- Common dialogs (M9 Task 46 follow-up, D753): comdlg32.dll exports
+  GetOpenFileNameA/W, GetSaveFileNameA/W, ChooseColorA/W, ChooseFontA/W,
+  PrintDlgA/W, PrintDlgExW, CommDlgExtendedError and the class object of
+  CLSID_FileOpenDialog and CLSID_FileSaveDialog (IFileDialog with
+  IFileDialogCustomize and the events). The dialogs are built from
+  user32's controls in templates of minwine's own, with dlgs.h's and
+  colordlg.h's control IDs so hooks and `CDM_*` find them; the
+  Explorer-style hook, `COLOROKSTRING`, `SETRGBSTRING` and
+  `WM_CHOOSEFONT_GETLOGFONT` work. winspool.drv answers as a machine with
+  no printer, so the print dialogs fail with `PDERR_NODEFAULTPRN`.
+  shell32 adds SHCreateItemFromParsingName. Not implemented: dialog
+  templates, the old-style file hook, resizing, dragging in the colour
+  spectrum, FindText, ReplaceText, PageSetupDlg and every other export.
+  No native run yet.
 - Write watches (M9 Task 52, D729, D730): `MEM_WRITE_WATCH` with
   `MEM_RESERVE`, GetWriteWatch, ResetWriteWatch and their Nt/Zw calls, with
   the argument checks, order and answers of native runs r1 to r3. A watched

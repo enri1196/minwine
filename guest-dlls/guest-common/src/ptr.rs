@@ -499,8 +499,26 @@ pod!(
     nt_types::abi::BpAnimationParams,
     // imm32's ANSI composition font (the step 7 audit's §A unit 11, D696).
     nt_types::abi::LogFontA,
+    // comdlg32's font dialog reads EnumFontFamiliesExW's answers (D753).
+    nt_types::abi::EnumLogFontExW,
     // shell32's shell item vtable (the step 7 audit's §A unit 12).
     nt_types::abi::IShellItemVtbl,
+    // comdlg32's structures and the file dialog's vtables (D753).
+    nt_types::abi::OpenFileNameW,
+    nt_types::abi::OfNotifyW,
+    nt_types::abi::ChooseColorW,
+    nt_types::abi::ChooseFontW,
+    nt_types::abi::PrintDlgW,
+    nt_types::abi::PrintDlgExW,
+    nt_types::abi::ComdlgFilterSpec,
+    nt_types::abi::IFileOpenDialogVtbl,
+    nt_types::abi::IFileSaveDialogVtbl,
+    nt_types::abi::IFileDialogCustomizeVtbl,
+    nt_types::abi::IFileDialogEventsVtbl,
+    nt_types::abi::IFileDialogControlEventsVtbl,
+    nt_types::abi::IOleWindowVtbl,
+    nt_types::abi::IShellItemArrayVtbl,
+    nt_types::abi::IEnumShellItemsVtbl,
     // The CRT's public structures.
     crt::abi::Iobuf,
     crt::abi::Stat64,

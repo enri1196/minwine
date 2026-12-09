@@ -1,0 +1,15 @@
+; Exports of our winspool.drv (D753 §8): the seven functions SumatraPDF
+; 3.6.1 imports, each at its ordinal in Windows' winspool.drv
+; 10.0.26100.9818 (docs/m9-evidence/task46-comdlg32/
+; exports-winspool-26100.9818.txt); SumatraPDF imports GetDefaultPrinterW
+; by ordinal 203. They answer as a machine with no printer installed.
+; Every other winspool export is absent (D54, D735).
+LIBRARY winspool.drv
+EXPORTS
+ClosePrinter @144
+DeviceCapabilitiesW @186
+DocumentPropertiesW @189
+GetDefaultPrinterW @203
+EnumPrintersW @248
+GetPrinterW @294
+OpenPrinterW @303

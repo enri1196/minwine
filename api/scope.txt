@@ -61,7 +61,8 @@ tier dwmapi.dll                    later
 tier dbghelp.dll                   later
 # D735: the absent DLLs (docs/absent-dlls.txt), tracked so the ledger gives
 # each of their exports an explicit post-M9 row (rules absent-*); winhttp
-# (D750) and usp10 (D752) left the list and keep their tier lines here;
+# (D750), usp10 (D752), comdlg32 and winspool (D753) left the list and keep
+# their tier lines here;
 # ws2_32 is tracked above.
 tier comdlg32.dll                  later
 tier dsound.dll                    later
@@ -136,7 +137,15 @@ plan ws2_32.dll * later
 # winhttp export stays later (and absent, D735's fail-closed thunks).
 plan winhttp.dll WinHttpOpen|WinHttpCloseHandle|WinHttpConnect|WinHttpCrackUrl|WinHttpOpenRequest|WinHttpQueryDataAvailable|WinHttpQueryHeaders|WinHttpReadData|WinHttpReceiveResponse|WinHttpSendRequest|WinHttpSetStatusCallback|WinHttpSetTimeouts M9
 plan winhttp.dll * later
-plan comdlg32.dll|dsound.dll|iphlpapi.dll|opengl32.dll|secur32.dll|setupapi.dll|winspool.drv *   later
+plan dsound.dll|iphlpapi.dll|opengl32.dll|secur32.dll|setupapi.dll *   later
+# D753: comdlg32's tiers A and B, its dialogs built from user32's controls,
+# and winspool's seven functions SumatraPDF 3.6.1 imports, answering as a
+# machine with no printer (Task 46 follow-up); every other export of either
+# stays later (and absent from the DLL).
+plan comdlg32.dll ChooseColorA|ChooseColorW|ChooseFontA|ChooseFontW|CommDlgExtendedError|DllCanUnloadNow|DllGetClassObject|GetOpenFileNameA|GetOpenFileNameW|GetSaveFileNameA|GetSaveFileNameW|PrintDlgA|PrintDlgExW|PrintDlgW M9
+plan comdlg32.dll * later
+plan winspool.drv ClosePrinter|DeviceCapabilitiesW|DocumentPropertiesW|EnumPrintersW|GetDefaultPrinterW|GetPrinterW|OpenPrinterW M9
+plan winspool.drv * later
 # D739: crypt32's ten functions and wintrust's WinVerifyTrust, which
 # SumatraPDF 3.6.1 and Notepad++ 8.9.9 import (Task 46 step 3).
 plan crypt32.dll CertCloseStore|CertFindCertificateInStore|CertFreeCertificateContext|CertGetCertificateContextProperty|CertGetNameStringA|CertGetNameStringW|CertNameToStrW|CryptMsgClose|CryptMsgGetParam|CryptQueryObject M9
@@ -2765,6 +2774,11 @@ ref msvcrt.dll isprint
 # mmdevapi.dll exports both; mingw-w64's import library leaves them out.
 ref mmdevapi.dll DllGetClassObject
 ref mmdevapi.dll DllCanUnloadNow
+# D753: comdlg32.dll's class object for CLSID_FileOpenDialog and
+# CLSID_FileSaveDialog (registered by seed level 12). Windows' comdlg32.dll
+# exports both; mingw-w64's import library leaves them out.
+ref comdlg32.dll DllGetClassObject
+ref comdlg32.dll DllCanUnloadNow
 
 # D624 (M9 Task 38, the user's decision of 2026-12-01 on D616 item 4):
 # Windows' bcrypt.dll exports BCryptEncapsulate and BCryptDecapsulate on build

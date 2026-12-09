@@ -1,0 +1,1443 @@
+observe printers default 1 (0) enum 0 needed 6200 count 0
+observe PrintDlgW default 1 error 0x0
+observe PrintDlgA default 1 error 0x0
+observe PrintDlgExW NULL fault 0xc0000005
+observe PrintDlgExW default 0x00000000 error 0x0
+observe queue after print 0x0 empty
+observe open NULL error 2
+observe queue after ofn-errors 0x48 first msg 0x400 wp 0xd314babe window alive
+observe open hook gets the program's OPENFILENAME 1 1
+observe queue after open-single 0x8 first msg 0x400 wp 0xd328babe window alive
+observe multi nFileExtension 0
+observe queue after open-multi 0x8 first msg 0x400 wp 0xd330babe window alive
+observe queue after save 0x8 first msg 0x400 wp 0xd344babe window alive
+observe open A hook gets the program's OPENFILENAMEA 1
+observe queue after open-a 0x8 first msg 0x400 wp 0xd348babe window alive
+observe color NULL error 2
+observe color no custom colours fault 0xc0000005
+observe queue after color 0x8 empty
+observe font face Arial dpi 96
+observe font mode 0 lfHeight -16 iPointSize 120 nFontType 0x6404 quality 1 out 3 clip 2
+observe font mode 0 style Regular
+observe font mode 1 lfHeight -19 iPointSize 140 nFontType 0x6104 quality 1 out 3 clip 2
+observe font mode 1 style Bold
+observe font mode 2 lfHeight -16 iPointSize 120 nFontType 0x6404 quality 1 out 3 clip 2
+observe font mode 2 style Regular
+observe font mode 3 lfHeight -16 iPointSize 120 nFontType 0x6404 quality 1 out 3 clip 2
+observe font mode 3 style Regular
+observe font A variant 0 calls
+observe font A variant 0 returned 1 error 0x0
+observe font A variant 0 face Arial typed 0
+observe font A variant 0 exit 0x0
+observe font A variant 1 calls
+observe font A variant 1 hook msg 0x30 wp 0x240a0834
+observe font A variant 1 hook msg 0x2c wp 0x470
+observe font A variant 1 hook msg 0x31 wp 0x0
+observe font A variant 1 hook msg 0x2c wp 0x470
+observe font A variant 1 hook msg 0x31 wp 0x0
+observe font A variant 1 hook msg 0x2c wp 0x471
+observe font A variant 1 hook msg 0x31 wp 0x0
+observe font A variant 1 hook msg 0x2c wp 0x471
+observe font A variant 1 hook msg 0x31 wp 0x0
+observe font A variant 1 hook msg 0x2c wp 0x472
+observe font A variant 1 hook msg 0x31 wp 0x0
+observe font A variant 1 hook msg 0x2c wp 0x472
+observe font A variant 1 hook msg 0x31 wp 0x0
+observe font A variant 1 hook msg 0x2c wp 0x473
+observe font A variant 1 hook msg 0x31 wp 0x0
+observe font A variant 1 hook msg 0x2c wp 0x473
+observe font A variant 1 hook msg 0x31 wp 0x0
+observe font A variant 1 hook msg 0x2c wp 0x474
+observe font A variant 1 hook msg 0x31 wp 0x0
+observe font A variant 1 hook msg 0x2c wp 0x474
+observe font A variant 1 hook msg 0x31 wp 0x0
+observe font A variant 1 hook msg 0x31 wp 0x0
+observe font A variant 1 hook msg 0x110 wp 0x20270
+observe font A variant 1 init lp is the CHOOSEFONTA 1 unicode 1
+observe font A variant 1 hook msg 0x46 wp 0x0
+observe font A variant 1 hook msg 0x1c wp 0x1
+observe font A variant 1 hook msg 0x86 wp 0x1
+observe font A variant 1 hook msg 0x7f wp 0x2
+observe font A variant 1 hook msg 0x7f wp 0x0
+observe font A variant 1 hook msg 0x7f wp 0x1
+observe font A variant 1 hook msg 0x6 wp 0x1
+observe font A variant 1 hook msg 0x111 wp 0x30470
+observe font A variant 1 hook msg 0x400 wp 0x0
+observe font A variant 1 hook msg 0x127 wp 0x3
+observe font A variant 1 hook msg 0x128 wp 0x30001
+observe font A variant 1 hook msg 0x31f wp 0x1
+observe font A variant 1 hook msg 0x111 wp 0x2
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x470
+observe font A variant 1 hook msg 0x2d wp 0x471
+observe font A variant 1 hook msg 0x2d wp 0x471
+observe font A variant 1 hook msg 0x2d wp 0x471
+observe font A variant 1 hook msg 0x2d wp 0x471
+observe font A variant 1 hook msg 0x2d wp 0x471
+observe font A variant 1 hook msg 0x2d wp 0x471
+observe font A variant 1 hook msg 0x2d wp 0x472
+observe font A variant 1 hook msg 0x2d wp 0x472
+observe font A variant 1 hook msg 0x2d wp 0x472
+observe font A variant 1 hook msg 0x2d wp 0x472
+observe font A variant 1 hook msg 0x2d wp 0x472
+observe font A variant 1 hook msg 0x2d wp 0x472
+observe font A variant 1 hook msg 0x2d wp 0x472
+observe font A variant 1 hook msg 0x2d wp 0x472
+observe font A variant 1 hook msg 0x2d wp 0x472
+observe font A variant 1 hook msg 0x2d wp 0x472
+observe font A variant 1 hook msg 0x2d wp 0x472
+observe font A variant 1 hook msg 0x2d wp 0x472
+observe font A variant 1 hook msg 0x2d wp 0x472
+observe font A variant 1 hook msg 0x2d wp 0x472
+observe font A variant 1 hook msg 0x2d wp 0x472
+observe font A variant 1 hook msg 0x2d wp 0x472
+observe font A variant 1 hook msg 0x2d wp 0x474
+observe font A variant 1 hook msg 0x2d wp 0x474
+observe font A variant 1 hook msg 0x2d wp 0x474
+observe font A variant 1 hook msg 0x2d wp 0x474
+observe font A variant 1 hook msg 0x2d wp 0x474
+observe font A variant 1 hook msg 0x2d wp 0x474
+observe font A variant 1 hook msg 0x2d wp 0x474
+observe font A variant 1 hook msg 0x2d wp 0x474
+observe font A variant 1 hook msg 0x2d wp 0x474
+observe font A variant 1 hook msg 0x111 wp 0x40470
+observe font A variant 1 hook msg 0x281 wp 0x1
+observe font A variant 1 hook msg 0x282 wp 0xb
+observe font A variant 1 hook msg 0x282 wp 0xf
+observe font A variant 1 hook msg 0x7 wp 0x10026a
+observe font A variant 1 hook msg 0x46 wp 0x0
+observe font A variant 1 hook msg 0x90 wp 0x0
+observe font A variant 1 hook msg 0x2 wp 0x0
+observe font A variant 1 hook msg 0x82 wp 0x0
+observe font A variant 1 returned 0 error 0x0
+observe font A variant 1 exit 0x0
+observe font A variant 2 calls
+observe font A variant 2 hook msg 0x30 wp 0xffffffffc70a0830
+observe font A variant 2 hook msg 0x2c wp 0x470
+observe font A variant 2 hook msg 0x31 wp 0x0
+observe font A variant 2 hook msg 0x2c wp 0x470
+observe font A variant 2 hook msg 0x31 wp 0x0
+observe font A variant 2 hook msg 0x2c wp 0x471
+observe font A variant 2 hook msg 0x31 wp 0x0
+observe font A variant 2 hook msg 0x2c wp 0x471
+observe font A variant 2 hook msg 0x31 wp 0x0
+observe font A variant 2 hook msg 0x2c wp 0x472
+observe font A variant 2 hook msg 0x31 wp 0x0
+observe font A variant 2 hook msg 0x2c wp 0x472
+observe font A variant 2 hook msg 0x31 wp 0x0
+observe font A variant 2 hook msg 0x2c wp 0x473
+observe font A variant 2 hook msg 0x31 wp 0x0
+observe font A variant 2 hook msg 0x2c wp 0x473
+observe font A variant 2 hook msg 0x31 wp 0x0
+observe font A variant 2 hook msg 0x2c wp 0x474
+observe font A variant 2 hook msg 0x31 wp 0x0
+observe font A variant 2 hook msg 0x2c wp 0x474
+observe font A variant 2 hook msg 0x31 wp 0x0
+observe font A variant 2 hook msg 0x31 wp 0x0
+observe font A variant 2 hook msg 0x110 wp 0x22021c
+observe font A variant 2 init lp is the CHOOSEFONTA 1 unicode 1
+observe font A variant 2 hook msg 0x46 wp 0x0
+observe font A variant 2 hook msg 0x1c wp 0x1
+observe font A variant 2 hook msg 0x86 wp 0x1
+observe font A variant 2 hook msg 0x7f wp 0x2
+observe font A variant 2 hook msg 0x7f wp 0x0
+observe font A variant 2 hook msg 0x7f wp 0x1
+observe font A variant 2 hook msg 0x6 wp 0x1
+observe font A variant 2 hook msg 0x111 wp 0x30470
+observe font A variant 2 hook msg 0x400 wp 0x0
+observe font A variant 2 hook msg 0x127 wp 0x3
+observe font A variant 2 hook msg 0x128 wp 0x30001
+observe font A variant 2 hook msg 0x31f wp 0x1
+observe font A variant 2 hook msg 0x111 wp 0x1
+observe font A variant 2 at OK face box "Arial" selection -1 "" size box "12"
+observe font A variant 2 hook msg 0x111 wp 0x40470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x470
+observe font A variant 2 hook msg 0x2d wp 0x471
+observe font A variant 2 hook msg 0x2d wp 0x471
+observe font A variant 2 hook msg 0x2d wp 0x471
+observe font A variant 2 hook msg 0x2d wp 0x471
+observe font A variant 2 hook msg 0x2d wp 0x472
+observe font A variant 2 hook msg 0x2d wp 0x472
+observe font A variant 2 hook msg 0x2d wp 0x472
+observe font A variant 2 hook msg 0x2d wp 0x472
+observe font A variant 2 hook msg 0x2d wp 0x472
+observe font A variant 2 hook msg 0x2d wp 0x472
+observe font A variant 2 hook msg 0x2d wp 0x472
+observe font A variant 2 hook msg 0x2d wp 0x472
+observe font A variant 2 hook msg 0x2d wp 0x472
+observe font A variant 2 hook msg 0x2d wp 0x472
+observe font A variant 2 hook msg 0x2d wp 0x472
+observe font A variant 2 hook msg 0x2d wp 0x472
+observe font A variant 2 hook msg 0x2d wp 0x472
+observe font A variant 2 hook msg 0x2d wp 0x472
+observe font A variant 2 hook msg 0x2d wp 0x472
+observe font A variant 2 hook msg 0x2d wp 0x472
+observe font A variant 2 hook msg 0x281 wp 0x1
+observe font A variant 2 hook msg 0x282 wp 0xb
+observe font A variant 2 hook msg 0x282 wp 0xf
+observe font A variant 2 hook msg 0x7 wp 0x30270
+observe font A variant 2 hook msg 0x46 wp 0x0
+observe font A variant 2 hook msg 0x90 wp 0x0
+observe font A variant 2 hook msg 0x2 wp 0x0
+observe font A variant 2 hook msg 0x82 wp 0x0
+observe font A variant 2 returned 1 error 0x0
+observe font A variant 2 face  typed 1
+FAIL font A face
+observe font A variant 2 exit 0x1
+FAIL font A variant 2 exit got 1 (0x1) want 0 (0x0)
+observe font A variant 3 calls
+observe font A variant 3 hook msg 0x30 wp 0x600a086c
+observe font A variant 3 hook msg 0x2c wp 0x470
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x2c wp 0x470
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x2c wp 0x471
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x2c wp 0x471
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x2c wp 0x472
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x2c wp 0x472
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x2c wp 0x473
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x2c wp 0x473
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x2c wp 0x474
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x2c wp 0x474
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x110 wp 0x1c022c
+observe font A variant 3 init lp is the CHOOSEFONTA 1 unicode 1
+observe font A variant 3 hook msg 0x46 wp 0x0
+observe font A variant 3 hook msg 0x1c wp 0x1
+observe font A variant 3 hook msg 0x86 wp 0x1
+observe font A variant 3 hook msg 0x7f wp 0x2
+observe font A variant 3 hook msg 0x7f wp 0x0
+observe font A variant 3 hook msg 0x7f wp 0x1
+observe font A variant 3 hook msg 0x6 wp 0x1
+observe font A variant 3 hook msg 0x111 wp 0x30470
+observe font A variant 3 hook msg 0x400 wp 0x0
+observe font A variant 3 hook msg 0x127 wp 0x3
+observe font A variant 3 hook msg 0x128 wp 0x30001
+observe font A variant 3 hook msg 0x31f wp 0x1
+observe font A variant 3 hook msg 0x111 wp 0x1
+observe font A variant 3 hook msg 0x111 wp 0x40470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x471
+observe font A variant 3 hook msg 0x2d wp 0x471
+observe font A variant 3 hook msg 0x2d wp 0x471
+observe font A variant 3 hook msg 0x2d wp 0x471
+observe font A variant 3 hook msg 0x2d wp 0x471
+observe font A variant 3 hook msg 0x2d wp 0x471
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x474
+observe font A variant 3 hook msg 0x2d wp 0x474
+observe font A variant 3 hook msg 0x2d wp 0x474
+observe font A variant 3 hook msg 0x2d wp 0x474
+observe font A variant 3 hook msg 0x2d wp 0x474
+observe font A variant 3 hook msg 0x2d wp 0x474
+observe font A variant 3 hook msg 0x2d wp 0x474
+observe font A variant 3 hook msg 0x2d wp 0x474
+observe font A variant 3 hook msg 0x2d wp 0x474
+observe font A variant 3 hook msg 0x281 wp 0x1
+observe font A variant 3 hook msg 0x282 wp 0xb
+observe font A variant 3 hook msg 0x282 wp 0xf
+observe font A variant 3 hook msg 0x7 wp 0x23021c
+observe font A variant 3 hook msg 0x46 wp 0x0
+observe font A variant 3 hook msg 0x90 wp 0x0
+observe font A variant 3 hook msg 0x2 wp 0x0
+observe font A variant 3 hook msg 0x82 wp 0x0
+observe font A variant 3 returned 1 error 0x0
+observe font A variant 3 face Arial typed 0
+observe font A variant 3 exit 0x0
+observe font A variant 4 calls
+observe font A variant 4 hook msg 0x30 wp 0x5d0a0814
+observe font A variant 4 hook msg 0x2c wp 0x470
+observe font A variant 4 hook msg 0x31 wp 0x0
+observe font A variant 4 hook msg 0x2c wp 0x470
+observe font A variant 4 hook msg 0x31 wp 0x0
+observe font A variant 4 hook msg 0x2c wp 0x471
+observe font A variant 4 hook msg 0x31 wp 0x0
+observe font A variant 4 hook msg 0x2c wp 0x471
+observe font A variant 4 hook msg 0x31 wp 0x0
+observe font A variant 4 hook msg 0x2c wp 0x472
+observe font A variant 4 hook msg 0x31 wp 0x0
+observe font A variant 4 hook msg 0x2c wp 0x472
+observe font A variant 4 hook msg 0x31 wp 0x0
+observe font A variant 4 hook msg 0x2c wp 0x473
+observe font A variant 4 hook msg 0x31 wp 0x0
+observe font A variant 4 hook msg 0x2c wp 0x473
+observe font A variant 4 hook msg 0x31 wp 0x0
+observe font A variant 4 hook msg 0x2c wp 0x474
+observe font A variant 4 hook msg 0x31 wp 0x0
+observe font A variant 4 hook msg 0x2c wp 0x474
+observe font A variant 4 hook msg 0x31 wp 0x0
+observe font A variant 4 hook msg 0x31 wp 0x0
+observe font A variant 4 hook msg 0x110 wp 0x230210
+observe font A variant 4 init lp is the CHOOSEFONTA 1 unicode 1
+observe font A variant 4 hook msg 0x46 wp 0x0
+observe font A variant 4 hook msg 0x1c wp 0x1
+observe font A variant 4 hook msg 0x86 wp 0x1
+observe font A variant 4 hook msg 0x7f wp 0x2
+observe font A variant 4 hook msg 0x7f wp 0x0
+observe font A variant 4 hook msg 0x7f wp 0x1
+observe font A variant 4 hook msg 0x6 wp 0x1
+observe font A variant 4 hook msg 0x111 wp 0x30470
+observe font A variant 4 hook msg 0x400 wp 0x0
+observe font A variant 4 hook msg 0x127 wp 0x3
+observe font A variant 4 hook msg 0x128 wp 0x30001
+observe font A variant 4 hook msg 0x31f wp 0x1
+observe font A variant 4 hook msg 0x111 wp 0x1
+observe font A variant 4 hook msg 0x111 wp 0x40470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x470
+observe font A variant 4 hook msg 0x2d wp 0x471
+observe font A variant 4 hook msg 0x2d wp 0x471
+observe font A variant 4 hook msg 0x2d wp 0x471
+observe font A variant 4 hook msg 0x2d wp 0x471
+observe font A variant 4 hook msg 0x2d wp 0x471
+observe font A variant 4 hook msg 0x2d wp 0x471
+observe font A variant 4 hook msg 0x2d wp 0x472
+observe font A variant 4 hook msg 0x2d wp 0x472
+observe font A variant 4 hook msg 0x2d wp 0x472
+observe font A variant 4 hook msg 0x2d wp 0x472
+observe font A variant 4 hook msg 0x2d wp 0x472
+observe font A variant 4 hook msg 0x2d wp 0x472
+observe font A variant 4 hook msg 0x2d wp 0x472
+observe font A variant 4 hook msg 0x2d wp 0x472
+observe font A variant 4 hook msg 0x2d wp 0x472
+observe font A variant 4 hook msg 0x2d wp 0x472
+observe font A variant 4 hook msg 0x2d wp 0x472
+observe font A variant 4 hook msg 0x2d wp 0x472
+observe font A variant 4 hook msg 0x2d wp 0x472
+observe font A variant 4 hook msg 0x2d wp 0x472
+observe font A variant 4 hook msg 0x2d wp 0x472
+observe font A variant 4 hook msg 0x2d wp 0x472
+observe font A variant 4 hook msg 0x2d wp 0x474
+observe font A variant 4 hook msg 0x2d wp 0x474
+observe font A variant 4 hook msg 0x2d wp 0x474
+observe font A variant 4 hook msg 0x2d wp 0x474
+observe font A variant 4 hook msg 0x2d wp 0x474
+observe font A variant 4 hook msg 0x2d wp 0x474
+observe font A variant 4 hook msg 0x2d wp 0x474
+observe font A variant 4 hook msg 0x2d wp 0x474
+observe font A variant 4 hook msg 0x2d wp 0x474
+observe font A variant 4 hook msg 0x281 wp 0x1
+observe font A variant 4 hook msg 0x282 wp 0xb
+observe font A variant 4 hook msg 0x282 wp 0xf
+observe font A variant 4 hook msg 0x7 wp 0x1d022c
+observe font A variant 4 hook msg 0x46 wp 0x0
+observe font A variant 4 hook msg 0x90 wp 0x0
+observe font A variant 4 hook msg 0x2 wp 0x0
+observe font A variant 4 hook msg 0x82 wp 0x0
+observe font A variant 4 returned 1 error 0x0
+observe font A variant 4 face Arial typed 0
+observe font A style Regular
+observe font A variant 4 exit 0x0
+observe queue after font 0x18 first msg 0x113 wp 0x1 window alive
+observe queue after shell-item 0x8 first msg 0x113 wp 0x1 window alive
+observe child com-open begins
+observe com event AddRef 2
+observe com open Show begins
+observe com event OnTypeChange
+observe com event OnFolderChanging
+observe com event OnFolderChange
+observe com event OnFolderChange SetFileName 0x00000000
+observe com event OnFolderChange posted IDOK
+observe com event OnFileOk
+observe com open Show returned
+observe com event Release 1
+observe com event AddRef 2
+observe com open cancel Show begins
+observe com event OnFolderChanging
+observe com event OnFolderChange
+observe com event OnFolderChange posted IDCANCEL
+observe com open cancel Show returned
+observe com event Release 1
+observe queue after com-open 0x8 first msg 0x60 wp 0x6 window alive
+child failures 0
+observe child com-open exit 0x0
+observe child com-save begins
+observe save options 0x880a
+observe com event AddRef 2
+observe com save Show begins
+observe com event OnFolderChanging
+observe com event OnFolderChange
+observe com event OnFolderChange SetFileName 0x00000000
+observe com event OnFolderChange posted IDOK
+observe com event OnFileOk
+observe com save Show returned
+observe com event Release 1
+observe DllCanUnloadNow after 0x0
+observe queue after com-save 0x8 first msg 0x60 wp 0x5 window alive
+child failures 0
+observe child com-save exit 0x0
+observe child null-buffers begins
+observe open no buffer OK begins
+observe open no buffer OK 1 error 0x0 title a.txt nFileOffset at the name 1
+observe font no LOGFONT OK begins
+observe font no LOGFONT OK 1 error 0x0 iPointSize 120
+observe queue after null-buffers 0x8 empty
+child failures 0
+observe child null-buffers exit 0x0
+observe child font-a-here begins
+observe font A variant 3 calls
+observe font A variant 3 hook msg 0x30 wp 0x210a091e
+observe font A variant 3 hook msg 0x2c wp 0x470
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x2c wp 0x470
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x2c wp 0x471
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x2c wp 0x471
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x2c wp 0x472
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x2c wp 0x472
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x2c wp 0x473
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x2c wp 0x473
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x2c wp 0x474
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x2c wp 0x474
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x110 wp 0x60282
+observe font A variant 3 init lp is the CHOOSEFONTA 1 unicode 1
+observe font A variant 3 hook msg 0x46 wp 0x0
+observe font A variant 3 hook msg 0x1c wp 0x1
+observe font A variant 3 hook msg 0x86 wp 0x1
+observe font A variant 3 hook msg 0x7f wp 0x2
+observe font A variant 3 hook msg 0x7f wp 0x0
+observe font A variant 3 hook msg 0x7f wp 0x1
+observe font A variant 3 hook msg 0x6 wp 0x1
+observe font A variant 3 hook msg 0x111 wp 0x30470
+observe font A variant 3 hook msg 0x400 wp 0x0
+observe font A variant 3 hook msg 0x127 wp 0x3
+observe font A variant 3 hook msg 0x128 wp 0x30001
+observe font A variant 3 hook msg 0x31f wp 0x1
+observe font A variant 3 hook msg 0x111 wp 0x1
+observe font A variant 3 hook msg 0x111 wp 0x40470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x471
+observe font A variant 3 hook msg 0x2d wp 0x471
+observe font A variant 3 hook msg 0x2d wp 0x471
+observe font A variant 3 hook msg 0x2d wp 0x471
+observe font A variant 3 hook msg 0x2d wp 0x471
+observe font A variant 3 hook msg 0x2d wp 0x471
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x474
+observe font A variant 3 hook msg 0x2d wp 0x474
+observe font A variant 3 hook msg 0x2d wp 0x474
+observe font A variant 3 hook msg 0x2d wp 0x474
+observe font A variant 3 hook msg 0x2d wp 0x474
+observe font A variant 3 hook msg 0x2d wp 0x474
+observe font A variant 3 hook msg 0x2d wp 0x474
+observe font A variant 3 hook msg 0x2d wp 0x474
+observe font A variant 3 hook msg 0x2d wp 0x474
+observe font A variant 3 hook msg 0x281 wp 0x1
+observe font A variant 3 hook msg 0x282 wp 0xb
+observe font A variant 3 hook msg 0x282 wp 0xf
+observe font A variant 3 hook msg 0x7 wp 0x6027e
+observe font A variant 3 hook msg 0x46 wp 0x0
+observe font A variant 3 hook msg 0x90 wp 0x0
+observe font A variant 3 hook msg 0x2 wp 0x0
+observe font A variant 3 hook msg 0x82 wp 0x0
+observe font A variant 3 returned 1 error 0x0
+observe font A variant 3 face Arial typed 0
+observe queue after font-a-here 0x58 first msg 0x60 wp 0x5 window alive
+child failures 0
+observe child font-a-here exit 0x0
+observe child font then font-a-here begins
+observe font face Arial dpi 96
+observe font mode 0 lfHeight -16 iPointSize 120 nFontType 0x6404 quality 1 out 3 clip 2
+observe font mode 0 style Regular
+observe font mode 1 lfHeight -19 iPointSize 140 nFontType 0x6104 quality 1 out 3 clip 2
+observe font mode 1 style Bold
+observe font mode 2 lfHeight -16 iPointSize 120 nFontType 0x6404 quality 1 out 3 clip 2
+observe font mode 2 style Regular
+observe font mode 3 lfHeight -16 iPointSize 120 nFontType 0x6404 quality 1 out 3 clip 2
+observe font mode 3 style Regular
+observe queue after font 0x18 empty
+observe font A variant 3 calls
+observe font A variant 3 hook msg 0x30 wp 0xffffffffd60a08c1
+observe font A variant 3 hook msg 0x2c wp 0x470
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x2c wp 0x470
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x2c wp 0x471
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x2c wp 0x471
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x2c wp 0x472
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x2c wp 0x472
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x2c wp 0x473
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x2c wp 0x473
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x2c wp 0x474
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x2c wp 0x474
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x31 wp 0x0
+observe font A variant 3 hook msg 0x110 wp 0xd0298
+observe font A variant 3 init lp is the CHOOSEFONTA 1 unicode 1
+observe font A variant 3 hook msg 0x46 wp 0x0
+observe font A variant 3 hook msg 0x47 wp 0x0
+observe font A variant 3 hook msg 0x7f wp 0x2
+observe font A variant 3 hook msg 0x7f wp 0x0
+observe font A variant 3 hook msg 0x7f wp 0x1
+observe font A variant 3 hook msg 0x1c wp 0x1
+observe font A variant 3 hook msg 0x86 wp 0x0
+observe font A variant 3 hook msg 0x7f wp 0x2
+observe font A variant 3 hook msg 0x7f wp 0x0
+observe font A variant 3 hook msg 0x7f wp 0x1
+observe font A variant 3 hook msg 0x6 wp 0x1
+observe font A variant 3 hook msg 0x111 wp 0x30470
+observe font A variant 3 hook msg 0x400 wp 0x0
+observe font A variant 3 hook msg 0x127 wp 0x3
+observe font A variant 3 hook msg 0x128 wp 0x30001
+observe font A variant 3 hook msg 0x31f wp 0x1
+observe font A variant 3 hook msg 0x111 wp 0x1
+observe font A variant 3 hook msg 0x111 wp 0x40470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x470
+observe font A variant 3 hook msg 0x2d wp 0x471
+observe font A variant 3 hook msg 0x2d wp 0x471
+observe font A variant 3 hook msg 0x2d wp 0x471
+observe font A variant 3 hook msg 0x2d wp 0x471
+observe font A variant 3 hook msg 0x2d wp 0x471
+observe font A variant 3 hook msg 0x2d wp 0x471
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x472
+observe font A variant 3 hook msg 0x2d wp 0x474
+observe font A variant 3 hook msg 0x2d wp 0x474
+observe font A variant 3 hook msg 0x2d wp 0x474
+observe font A variant 3 hook msg 0x2d wp 0x474
+observe font A variant 3 hook msg 0x2d wp 0x474
+observe font A variant 3 hook msg 0x2d wp 0x474
+observe font A variant 3 hook msg 0x2d wp 0x474
+observe font A variant 3 hook msg 0x2d wp 0x474
+observe font A variant 3 hook msg 0x2d wp 0x474
+observe font A variant 3 hook msg 0x281 wp 0x1
+observe font A variant 3 hook msg 0x282 wp 0xb
+observe font A variant 3 hook msg 0x282 wp 0xf
+observe font A variant 3 hook msg 0x7 wp 0xe027a
+observe font A variant 3 hook msg 0x46 wp 0x0
+observe font A variant 3 hook msg 0x90 wp 0x0
+observe font A variant 3 hook msg 0x2 wp 0x0
+observe font A variant 3 hook msg 0x82 wp 0x0
+observe font A variant 3 returned 1 error 0x0
+observe font A variant 3 face Arial typed 0
+observe queue after font-a-here 0x8 empty
+child failures 0
+observe child font then font-a-here exit 0x0
+observe child font then com-open begins
+observe font face Arial dpi 96
+observe font mode 0 lfHeight -16 iPointSize 120 nFontType 0x6404 quality 1 out 3 clip 2
+observe font mode 0 style Regular
+observe font mode 1 lfHeight -19 iPointSize 140 nFontType 0x6104 quality 1 out 3 clip 2
+observe font mode 1 style Bold
+observe font mode 2 lfHeight -16 iPointSize 120 nFontType 0x6404 quality 1 out 3 clip 2
+observe font mode 2 style Regular
+observe font mode 3 lfHeight -16 iPointSize 120 nFontType 0x6404 quality 1 out 3 clip 2
+observe font mode 3 style Regular
+observe queue after font 0x18 empty
+observe com event AddRef 2
+observe com open Show begins
+observe com event OnTypeChange
+observe com event OnFolderChanging
+observe com event OnFolderChange
+observe com event OnFolderChange SetFileName 0x00000000
+observe com event OnFolderChange posted IDOK
+observe com event OnFileOk
+observe com open Show returned
+observe com event Release 1
+observe com event AddRef 2
+observe com open cancel Show begins
+observe com event OnFolderChanging
+observe com event OnFolderChange
+observe com event OnFolderChange posted IDCANCEL
+observe com open cancel Show returned
+observe com event Release 1
+observe queue after com-open 0x8 first msg 0x400 wp 0xd94ababe window alive
+child failures 0
+observe child font then com-open exit 0x0
+observe child font-without-3 then com-open begins
+observe font face Arial dpi 96
+observe font mode 0 lfHeight -16 iPointSize 120 nFontType 0x6404 quality 1 out 3 clip 2
+observe font mode 0 style Regular
+observe font mode 1 lfHeight -19 iPointSize 140 nFontType 0x6104 quality 1 out 3 clip 2
+observe font mode 1 style Bold
+observe font mode 2 lfHeight -16 iPointSize 120 nFontType 0x6404 quality 1 out 3 clip 2
+observe font mode 2 style Regular
+observe queue after font-without-3 0x18 empty
+observe com event AddRef 2
+observe com open Show begins
+observe com event OnTypeChange
+observe com event OnFolderChanging
+observe com event OnFolderChange
+observe com event OnFolderChange SetFileName 0x00000000
+observe com event OnFolderChange posted IDOK
+observe com event OnFileOk
+observe com open Show returned
+observe com event Release 1
+observe com event AddRef 2
+observe com open cancel Show begins
+observe com event OnFolderChanging
+observe com event OnFolderChange
+observe com event OnFolderChange posted IDCANCEL
+observe com open cancel Show returned
+observe com event Release 1
+observe queue after com-open 0x8 first msg 0x400 wp 0xf7dababe window alive
+child failures 0
+observe child font-without-3 then com-open exit 0x0
+observe child font-only-3 then com-open begins
+observe font face Arial dpi 96
+observe font mode 3 lfHeight -16 iPointSize 120 nFontType 0x6404 quality 1 out 3 clip 2
+observe font mode 3 style Regular
+observe queue after font-only-3 0x18 empty
+observe com event AddRef 2
+observe com open Show begins
+observe com event OnTypeChange
+observe com event OnFolderChanging
+observe com event OnFolderChange
+observe com event OnFolderChange SetFileName 0x00000000
+observe com event OnFolderChange posted IDOK
+observe com event OnFileOk
+observe com open Show returned
+observe com event Release 1
+observe com event AddRef 2
+observe com open cancel Show begins
+observe com event OnFolderChanging
+observe com event OnFolderChange
+observe com event OnFolderChange posted IDCANCEL
+observe com open cancel Show returned
+observe com event Release 1
+observe queue after com-open 0x8 first msg 0x400 wp 0xf21ababe window alive
+child failures 0
+observe child font-only-3 then com-open exit 0x0
+observe child color then com-open begins
+observe color NULL error 2
+observe color no custom colours fault 0xc0000005
+observe queue after color 0x18 first msg 0x113 wp 0x7f9b window none
+observe com event AddRef 2
+observe com open Show begins
+observe com event OnTypeChange
+observe com event OnFolderChanging
+observe com event OnFolderChange
+observe com event OnFolderChange SetFileName 0x00000000
+observe com event OnFolderChange posted IDOK
+observe com event OnFileOk
+observe com open Show returned
+observe com event Release 1
+observe com event AddRef 2
+observe com open cancel Show begins
+observe com event OnFolderChanging
+observe com event OnFolderChange
+observe com event OnFolderChange posted IDCANCEL
+observe com open cancel Show returned
+observe com event Release 1
+observe queue after com-open 0x8 first msg 0x400 wp 0xf62ababe window alive
+child failures 0
+observe child color then com-open exit 0x0
+observe child file dialogs then com-open begins
+observe open hook gets the program's OPENFILENAME 1 1
+observe queue after open-single 0x8 first msg 0x400 wp 0xf544babe window alive
+observe multi nFileExtension 0
+observe queue after open-multi 0x8 first msg 0x400 wp 0xf54cbabe window alive
+observe queue after save 0x8 first msg 0x400 wp 0xf560babe window alive
+observe open A hook gets the program's OPENFILENAMEA 1
+observe queue after open-a 0x8 first msg 0x400 wp 0xf564babe window alive
+observe com event AddRef 2
+observe com open Show begins
+observe com event OnTypeChange
+observe com event OnFolderChanging
+observe com event OnFolderChange
+observe com event OnFolderChange SetFileName 0x00000000
+observe com event OnFolderChange posted IDOK
+observe com event OnFileOk
+observe com open Show returned
+observe com event Release 1
+observe com event AddRef 2
+observe com open cancel Show begins
+observe com event OnFolderChanging
+observe com event OnFolderChange
+observe com event OnFolderChange posted IDCANCEL
+observe com open cancel Show returned
+observe com event Release 1
+observe queue after com-open 0x8 first msg 0x60 wp 0x5 window alive
+child failures 0
+observe child file dialogs then com-open exit 0x0
+observe child all before then com-open begins
+observe printers default 1 (0) enum 0 needed 6200 count 0
+observe PrintDlgW default 1 error 0x0
+observe PrintDlgA default 1 error 0x0
+observe PrintDlgExW NULL fault 0xc0000005
+observe PrintDlgExW default 0x00000000 error 0x0
+observe queue after print 0x0 empty
+observe open NULL error 2
+observe queue after ofn-errors 0x48 first msg 0x400 wp 0xf2a4babe window alive
+observe open hook gets the program's OPENFILENAME 1 1
+observe queue after open-single 0x8 first msg 0x400 wp 0xf2b8babe window alive
+observe multi nFileExtension 0
+observe queue after open-multi 0x8 first msg 0x400 wp 0xf2c0babe window alive
+observe queue after save 0x8 first msg 0x400 wp 0xf2d4babe window alive
+observe open A hook gets the program's OPENFILENAMEA 1
+observe queue after open-a 0x8 first msg 0x400 wp 0xf2d8babe window alive
+observe color NULL error 2
+observe color no custom colours fault 0xc0000005
+observe queue after color 0x8 empty
+observe font face Arial dpi 96
+observe child all before then com-open exit 0xc0000409
+FAIL child all before then com-open exit got 3221226505 (0xc0000409) want 0 (0x0)
+t46_comdlg32: 2 failures

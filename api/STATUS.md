@@ -60,7 +60,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | bcrypt.dll | 66 | 47 | 0 | 13 | 0 | 6 | 0 | 71.2% |
 | bcryptprimitives.dll | 10 | 1 | 0 | 0 | 0 | 9 | 0 | 10.0% |
 | comctl32.dll | 148 | 8 | 16 | 8 | 0 | 116 | 0 | 5.4% |
-| comdlg32.dll | 26 | 0 | 0 | 0 | 0 | 26 | 0 | 0.0% |
+| comdlg32.dll | 28 | 0 | 0 | 14 | 0 | 14 | 0 | 0.0% |
 | crypt32.dll | 298 | 0 | 0 | 10 | 0 | 288 | 0 | 0.0% |
 | dbghelp.dll | 231 | 3 | 0 | 0 | 0 | 228 | 0 | 1.3% |
 | dinput.dll | 7 | 5 | 0 | 0 | 0 | 2 | 0 | 71.4% |
@@ -81,7 +81,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | sensapi.dll | 3 | 2 | 0 | 1 | 0 | 0 | 0 | 66.7% |
 | setupapi.dll | 759 | 0 | 0 | 0 | 0 | 759 | 0 | 0.0% |
 | shcore.dll | 97 | 1 | 0 | 5 | 0 | 91 | 0 | 1.0% |
-| shell32.dll | 386 | 6 | 1 | 16 | 0 | 363 | 0 | 1.6% |
+| shell32.dll | 386 | 6 | 1 | 17 | 0 | 362 | 0 | 1.6% |
 | shlwapi.dll | 457 | 38 | 0 | 14 | 0 | 405 | 0 | 8.3% |
 | user32.dll | 981 | 110 | 83 | 234 | 0 | 554 | 0 | 11.2% |
 | userenv.dll | 75 | 0 | 0 | 1 | 0 | 74 | 0 | 0.0% |
@@ -91,20 +91,20 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | winhttp.dll | 82 | 0 | 0 | 12 | 0 | 70 | 0 | 0.0% |
 | wininet.dll | 293 | 0 | 0 | 2 | 0 | 291 | 0 | 0.0% |
 | winmm.dll | 209 | 5 | 0 | 50 | 0 | 154 | 0 | 2.4% |
-| winspool.drv | 199 | 0 | 0 | 0 | 0 | 199 | 0 | 0.0% |
+| winspool.drv | 199 | 0 | 0 | 7 | 0 | 192 | 0 | 0.0% |
 | wintrust.dll | 158 | 0 | 0 | 1 | 0 | 157 | 0 | 0.0% |
 | ws2_32.dll | 197 | 0 | 0 | 51 | 0 | 146 | 0 | 0.0% |
 | xaudio2_9.dll | 10 | 0 | 0 | 8 | 0 | 2 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
-| **total** | 11819 | 436 | 123 | 937 | 0 | 10323 | 0 | 3.7% |
+| **total** | 11821 | 436 | 123 | 959 | 0 | 10303 | 0 | 3.7% |
 
 ### Later tier by target milestone
 
 | target | planned | tested | implemented | partial | stub | missing |
 |---|---:|---:|---:|---:|---:|---:|
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
-| M9 | 448 | 82 | 1 | 365 | 0 | 0 |
-| later | 11200 | 240 | 115 | 528 | 0 | 10317 |
+| M9 | 469 | 82 | 1 | 386 | 0 | 0 |
+| later | 11181 | 240 | 115 | 529 | 0 | 10297 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
 
 ## Out of scope

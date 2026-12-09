@@ -7,8 +7,9 @@
 //! An ID list is minwine's own (programs treat items as opaque): a root item
 //! for This PC (20 bytes, type 0x1F, CLSID_MyComputer, the size and type
 //! Windows' has, shell-idlist probe run r1), a drive item ("C:\", 25 bytes,
-//! type 0x2F) and one item per path component (type 0x31, then its UTF-16
-//! name), then the 2-byte terminator. The desktop is the empty list. Lists
+//! type 0x2F) and one item per path component (type 0x31 for a folder,
+//! 0x32 for a file (D753 §5), then its UTF-16 name), then the 2-byte
+//! terminator. The desktop is the empty list. Lists
 //! are COM task memory (`CoTaskMemAlloc`), as on Windows.
 
 use guest_common::field;
@@ -25,6 +26,8 @@ use crate::{User, read_guid, resolve, user_of};
 const T_ROOT: u8 = 0x1F;
 const T_DRIVE: u8 = 0x2F;
 const T_FOLDER: u8 = 0x31;
+/// A file component (D753 §5, inferred: Windows' simple-item type).
+const T_FILE: u8 = 0x32;
 const ROOT_SIZE: usize = 20;
 const DRIVE_SIZE: usize = 25;
 /// CLSID_MyComputer {20D04FE0-3AEA-1069-A2D8-08002B30309D}.
@@ -101,13 +104,19 @@ fn items(t: &Target, out: &mut [u8; LIST_BYTES]) -> Option<usize> {
         if !so_far.push(u16::from(b'\\')) || !given.iter().all(|&c| so_far.push(c)) {
             return None;
         }
-        let comp = disk_name(&mut so_far, &mut found).unwrap_or(given);
+        // A component the disk has as a file is a file item; one not
+        // there (KF_FLAG_DONT_VERIFY) is a folder, as before.
+        let (comp, ty) = match disk_name(&mut so_far, &mut found) {
+            Some(n) if found.file_attributes & FILE_ATTRIBUTE_DIRECTORY == 0 => (&found.file_name[..n], T_FILE),
+            Some(n) => (&found.file_name[..n], T_FOLDER),
+            None => (given, T_FOLDER),
+        };
         let cb = 4 + 2 * (comp.len() + 1);
         if cb > 0xFFFF {
             return None;
         }
         put(&(cb as u16).to_le_bytes(), &mut n)?;
-        put(&[T_FOLDER, 0], &mut n)?;
+        put(&[ty, 0], &mut n)?;
         for &c in comp {
             put(&c.to_le_bytes(), &mut n)?;
         }
@@ -117,21 +126,24 @@ fn items(t: &Target, out: &mut [u8; LIST_BYTES]) -> Option<usize> {
 }
 
 const INVALID_HANDLE_VALUE: u64 = u64::MAX;
+const INVALID_FILE_ATTRIBUTES: u32 = u32::MAX;
+const FILE_ATTRIBUTE_READONLY: u32 = 0x1;
+const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
 
-/// The name of the last component of `p` as the file system spells it
-/// (Windows' items hold that spelling: run r3 kfidl-path-system, "other"
-/// than the known folder's "system32"); `None` when it is not there (a
-/// folder asked for with `KF_FLAG_DONT_VERIFY`), and the given name is used.
-fn disk_name<'a>(p: &mut PathBuf, data: &'a mut Win32FindDataW) -> Option<&'a [u16]> {
+/// The length of the last component of `p` as the file system spells it,
+/// in `data.file_name` (Windows' items hold that spelling: run r3
+/// kfidl-path-system, "other" than the known folder's "system32"), with
+/// its attributes in `data`; `None` when it is not there (a folder asked
+/// for with `KF_FLAG_DONT_VERIFY`), and the given name is used.
+fn disk_name(p: &mut PathBuf, data: &mut Win32FindDataW) -> Option<usize> {
     let h = k::FindFirstFileW(crate::terminated(p), addr_of(data));
     if h == INVALID_HANDLE_VALUE {
         return None;
     }
     k::FindClose(h);
-    let name = &data.file_name[..];
-    match name.iter().position(|&c| c == 0)? {
+    match data.file_name.iter().position(|&c| c == 0)? {
         0 => None,
-        n => Some(&name[..n]),
+        n => Some(n),
     }
 }
 
@@ -224,7 +236,7 @@ fn target_of(p: u64) -> Option<Target> {
         if cb == 0 {
             return Some(Target::Path(out));
         }
-        if cb < 6 || kind(at) != T_FOLDER {
+        if cb < 6 || !matches!(kind(at), T_FOLDER | T_FILE) {
             return None;
         }
         if !first && !out.push(u16::from(b'\\')) {
@@ -653,18 +665,45 @@ extern "system" fn get_display_name(this: u64, sigdn: u32, out: u64) -> u32 {
     hr::S_OK
 }
 
-/// `SFGAO_FILESYSTEM`, `SFGAO_FOLDER`, `SFGAO_FILESYSANCESTOR`.
+/// `SFGAO_FILESYSTEM`, `SFGAO_FOLDER`, `SFGAO_FILESYSANCESTOR`,
+/// `SFGAO_READONLY`.
 const SFGAO_FILESYSTEM: u32 = 0x4000_0000;
 const SFGAO_FOLDER: u32 = 0x2000_0000;
 const SFGAO_FILESYSANCESTOR: u32 = 0x1000_0000;
+const SFGAO_READONLY: u32 = 0x0004_0000;
+
+/// The type of list `p`'s last item (0 for the desktop's empty list).
+fn last_kind(p: u64) -> u8 {
+    let mut at = p;
+    let mut last = 0;
+    loop {
+        let cb = cb(at);
+        if cb == 0 {
+            return last;
+        }
+        last = kind(at);
+        at += cb;
+    }
+}
 
 /// The attributes of `mask` the item has; `S_OK` when it has them all,
-/// else `S_FALSE` (run r2 item-attributes-*). Only the three file-system
-/// and folder attributes are known here.
+/// else `S_FALSE` (run r2 item-attributes-*). Only the file-system,
+/// folder and read-only attributes are known here. A path's are read from
+/// the disk (D753 §5): a directory is a folder, a file is not, a
+/// read-only file is `SFGAO_READONLY`; a path the disk does not have keeps
+/// its item's type.
 extern "system" fn get_attributes(this: u64, mask: u32, out: u64) -> u32 {
+    let folder = SFGAO_FILESYSTEM | SFGAO_FOLDER | SFGAO_FILESYSANCESTOR;
     let has = match target_of(list(this)) {
         Some(Target::Computer) => SFGAO_FOLDER | SFGAO_FILESYSANCESTOR,
-        Some(_) => SFGAO_FILESYSTEM | SFGAO_FOLDER | SFGAO_FILESYSANCESTOR,
+        Some(Target::Path(mut p)) => match k::GetFileAttributesW(crate::terminated(&mut p)) {
+            INVALID_FILE_ATTRIBUTES if last_kind(list(this)) == T_FILE => SFGAO_FILESYSTEM,
+            INVALID_FILE_ATTRIBUTES => folder,
+            a if a & FILE_ATTRIBUTE_DIRECTORY != 0 => folder,
+            a if a & FILE_ATTRIBUTE_READONLY != 0 => SFGAO_FILESYSTEM | SFGAO_READONLY,
+            _ => SFGAO_FILESYSTEM,
+        },
+        Some(Target::Desktop) => folder,
         None => 0,
     };
     let got = has & mask;
@@ -730,6 +769,54 @@ pub extern "system" fn SHGetKnownFolderItem(rfid: u64, flags: u32, token: u64, r
         };
     }
     match known_list(rfid, flags, token).and_then(new_item) {
+        Ok(o) => {
+            write_u64(out, o);
+            hr::S_OK
+        }
+        Err(h) => h,
+    }
+}
+
+/// `HRESULT SHCreateItemFromParsingName(PCWSTR pszPath, IBindCtx *pbc,
+/// REFIID riid, void **ppv)` (D753 §5): an `IShellItem` (or its
+/// `IUnknown`) of an existing file or folder named by a drive path; a
+/// bind context is ignored. NULL is `E_INVALIDARG`; a path not there is
+/// `HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)`; a path that is not a drive
+/// path (relative, UNC, a parsing name) is `E_INVALIDARG` (inferred), and
+/// so is a drive path with forward slashes (D758: observed in run 4).
+#[unsafe(no_mangle)]
+pub extern "system" fn SHCreateItemFromParsingName(path: u64, _bc: u64, riid: u64, out: u64) -> u32 {
+    if out == 0 {
+        return hr::E_INVALIDARG;
+    }
+    write_u64(out, 0);
+    if path == 0 {
+        return hr::E_INVALIDARG;
+    }
+    let mut p = PathBuf::new();
+    if !crate::read_wide(path, &mut p) {
+        return hr::E_INVALIDARG;
+    }
+    let u = p.units();
+    let drive = u.len() >= 2 && u[1] == u16::from(b':') && u[0] < 0x80 && (u[0] as u8).is_ascii_alphabetic();
+    if !drive || (u.len() > 2 && u[2] != u16::from(b'\\')) {
+        return hr::E_INVALIDARG;
+    }
+    // "C:" names the drive's root.
+    if u.len() == 2 {
+        p.push(u16::from(b'\\'));
+    }
+    if k::GetFileAttributesW(crate::terminated(&mut p)) == INVALID_FILE_ATTRIBUTES {
+        return hr::FILE_NOT_FOUND;
+    }
+    if !guid_is(riid, &IID_IUNKNOWN) && !guid_is(riid, &IID_ISHELLITEM) {
+        return E_NOINTERFACE;
+    }
+    // A trailing backslash names the same folder (dropped, the root's kept).
+    while p.len > 3 && p.u[p.len - 1] == u16::from(b'\\') {
+        p.len -= 1;
+    }
+    match list_of(&Target::Path(p)).and_then(new_item) {
         Ok(o) => {
             write_u64(out, o);
             hr::S_OK

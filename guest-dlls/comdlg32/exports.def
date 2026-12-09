@@ -1,0 +1,20 @@
+; Exports of our comdlg32.dll (M9 Task 46, D753 §1): tiers A and B of the
+; scoping note, by name as Windows exports them. FindText, ReplaceText,
+; GetFileTitle, PageSetupDlg, PrintDlgExA and the undocumented exports are
+; missing exports.
+LIBRARY comdlg32.dll
+EXPORTS
+ChooseColorA
+ChooseColorW
+ChooseFontA
+ChooseFontW
+CommDlgExtendedError
+DllCanUnloadNow
+DllGetClassObject
+GetOpenFileNameA
+GetOpenFileNameW
+GetSaveFileNameA
+GetSaveFileNameW
+PrintDlgA
+PrintDlgExW
+PrintDlgW

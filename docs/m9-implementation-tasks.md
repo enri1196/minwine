@@ -3889,6 +3889,38 @@ with `--work-dir` on the app directory passes every check of the case
 (runner, CLI default or case) is the user's call. Left: that call; a
 native run behind `t46_usp10` (eScript numbers, GOFFSET signs, ABC, item
 splits of digits and controls).
+Follow-up after close, common dialogs (2026-12-08, D753, amends D348,
+D735; the user's call: tiers A and B of the scoping note
+`docs/m9-evidence/task46-comdlg32/README.md`, dialogs from user32's
+controls, a winspool with no printer, evidence as for D752): comdlg32.dll
+is a guest DLL (base `0x3FF8_2900_0000`) exporting fourteen functions:
+GetOpenFileNameA/W and GetSaveFileNameA/W (one engine, dlgs.h's control
+IDs, the Explorer-style hook with `CDN_*` and `CDM_*`), ChooseColorA/W,
+ChooseFontA/W, PrintDlgA/W and PrintDlgExW (no printer),
+CommDlgExtendedError, and DllGetClassObject/DllCanUnloadNow for
+CLSID_FileOpenDialog and CLSID_FileSaveDialog (IFileDialog,
+IFileOpenDialog, IFileSaveDialog, IFileDialogCustomize, IOleWindow, the
+events; registry seed level 12). winspool.drv is a guest DLL
+(`0x3FF8_2A00_0000`) with SumatraPDF's seven imports at Windows'
+ordinals, answering as a machine with no printer. shell32 gains
+SHCreateItemFromParsingName and file items. Both DLLs leave
+`docs/absent-dlls.txt`. The pure logic (filters, names, results, colour
+and font units) is `crates/commdlg`. Not built, with one diagnostic line
+a process: dialog templates, the old-style hook, `OFN_ENABLESIZING`;
+`GetNearestColor` is not in our gdi32, so `CC_SOLIDCOLOR` keeps the
+colour (a true-colour screen). Rules `t46-comdlg32` and `t46-winspool`
+(T46, `target-blockers`) come before `absent-comdlg32` and
+`absent-winspool`, which keep the other exports (D753 §9);
+SHCreateItemFromParsingName joins `t46-shell`; 22 `partial` rows. Case
+`t46_comdlg32` (self-checking, `oracle = no`, hooks and COM events press
+the buttons; `observe` lines for the inferred values); the native run
+`.github/workflows/m9-comdlg32-windows.yml` is prepared, not run. Not run
+in the cloud session that wrote it: the case, the registry tests and
+`cargo xtask ci`, because the pinned SDL3 source archive could not be
+downloaded there (HTTP 403), so nothing that links SDL builds. Ran:
+`cargo xtask guest-dlls`, `check-guest-binaries`, `check-lints`,
+`check-guest-unsafe`, `api-status --strict` and `--write`, guest clippy,
+the ledger (errors 0) and the test program's build with `-Wall -Werror`.
 
 Execution record
 Owner / agent / session: main session (enri1196) with implementation subagents (steps 1 to 4 in the shared checkout; the corpus confirmation and the Doom performance slice in separate worktrees, cherry-picked); a cloud session (Winsock, pull request 21, merged after close).

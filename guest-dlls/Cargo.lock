@@ -300,6 +300,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "comdlg32"
+version = "0.0.0"
+dependencies = [
+ "commdlg",
+ "guest-build",
+ "guest-common",
+ "nt-types",
+]
+
+[[package]]
+name = "commdlg"
+version = "0.0.0"
+dependencies = [
+ "shell",
+]
+
+[[package]]
 name = "const-oid"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1541,6 +1558,15 @@ dependencies = [
 name = "winsock"
 version = "0.0.0"
 dependencies = [
+ "nt-types",
+]
+
+[[package]]
+name = "winspool"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
  "nt-types",
 ]
 

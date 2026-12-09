@@ -1,0 +1,257 @@
+     100  0x33d80
+     101  0x261c0  ADVANCEDSETUPDIALOG
+     102  0x261c0  AdvancedSetupDialog
+     103  0x267b0  ConvertAnsiDevModeToUnicodeDevmode
+     104  0x26880  ConvertUnicodeDevModeToAnsiDevmode
+     105  0x26ac0  DEVICEMODE
+     106  0x26ac0  DeviceMode
+     107   0x4040  DocumentEvent
+     108  0x178c0  PerfClose
+     109  0x14230  PerfCollect
+     110  0x13590  PerfOpen
+     111  0x14b90  QueryColorProfile
+     112  0x300e0  QueryRemoteFonts
+     113  0x30210  QuerySpoolMode
+     114  0x307a0  SetSplwow64AppCompat
+     115  0x307c0  SpoolerDevQueryPrintW
+     116  0x1afe0  StartDocDlgW
+     117  0x30c40  AbortPrinter
+     118  0x289e0  AddFormA
+     119   0xb080  AddFormW
+     120  0x28aa0  AddJobA
+     121   0x3b30  AddJobW
+     122  0x28b10  AddMonitorA
+     123  0x30e40  AddMonitorW
+     124  0x28cd0  AddPortA
+     125  0x28d70  AddPortExA
+     126  0x31060  AddPortExW
+     127  0x31160  AddPortW
+     128  0x28f30  AddPrintProcessorA
+     129  0x311e0  AddPrintProcessorW
+     130  0x29050  AddPrintProvidorA
+     131  0x31320  AddPrintProvidorW
+     132  0x29170  AddPrinterA
+     133  0x29280  AddPrinterConnection2A
+     134  0x47860  AddPrinterConnection2W
+     135  0x292b0  AddPrinterConnectionA
+     136  0x47b10  AddPrinterConnectionW
+     137  0x29300  AddPrinterDriverA
+     138  0x29330  AddPrinterDriverExA
+     139  0x314a0  AddPrinterDriverExW
+     140  0x31c80  AddPrinterDriverW
+     141  0x1c510  AddPrinterW
+     142  0x29560  AdvancedDocumentPropertiesA
+     143  0x31d20  AdvancedDocumentPropertiesW
+     144   0x54f0  ClosePrinter
+     145  0x31d70  CloseSpoolFileHandle
+     146  0x31e80  CommitSpoolData
+     147  0x296d0  ConfigurePortA
+     148  0x32030  ConfigurePortW
+     149  0x320b0  ConnectToPrinterDlg
+     150  0x48550  CorePrinterDriverInstalledA
+     151  0x48640  CorePrinterDriverInstalledW
+     152  0x48100  CreatePrintAsyncNotifyChannel
+     153  0x17af0  CreatePrinterIC
+     154  0x29f70  DEVICECAPABILITIES
+     155  0x29810  DeleteFormA
+     156  0x322c0  DeleteFormW
+     157  0x49450  DeleteJobNamedProperty
+     158  0x29870  DeleteMonitorA
+     159  0x32420  DeleteMonitorW
+     160  0x299d0  DeletePortA
+     161  0x325e0  DeletePortW
+     162  0x29a70  DeletePrintProcessorA
+     163  0x32660  DeletePrintProcessorW
+     164  0x29b50  DeletePrintProvidorA
+     165  0x32780  DeletePrintProvidorW
+     166  0x32880  DeletePrinter
+     167  0x29c10  DeletePrinterConnectionA
+     168  0x47ba0  DeletePrinterConnectionW
+     169  0x29c60  DeletePrinterDataA
+     170  0x29cd0  DeletePrinterDataExA
+     171  0x329c0  DeletePrinterDataExW
+     172   0xb210  DeletePrinterDataW
+     173  0x29d70  DeletePrinterDriverA
+     174  0x29e30  DeletePrinterDriverExA
+     175  0x32b00  DeletePrinterDriverExW
+     176  0x487c0  DeletePrinterDriverPackageA
+     177  0x488a0  DeletePrinterDriverPackageW
+     178  0x32c40  DeletePrinterDriverW
+     179  0x32d60  DeletePrinterIC
+     180  0x29f00  DeletePrinterKeyA
+     181  0x32e50  DeletePrinterKeyW
+     182  0x32f80  DevQueryPrint
+     183  0x33090  DevQueryPrintEx
+     184  0x29f70  DeviceCapabilities
+     185  0x29f70  DeviceCapabilitiesA
+     186  0x1c8e0  DeviceCapabilitiesW
+     187  0x37090  DevicePropertySheets
+     188  0x2a250  DocumentPropertiesA
+     189  0x1c9c0  DocumentPropertiesW
+     190  0x1dc60  DocumentPropertySheets
+     191  0x2af40  EXTDEVICEMODE
+     192  0x33230  EndDocPrinter
+     193  0x334d0  EndPagePrinter
+     194  0x2a3d0  EnumFormsA
+     195   0x6e80  EnumFormsW
+     196  0x495c0  EnumJobNamedProperties
+     197  0x2a4a0  EnumJobsA
+     198   0x46d0  EnumJobsW
+     199  0x2a610  EnumMonitorsA
+     200  0x18e80  EnumMonitorsW
+     201  0x2b230  GetDefaultPrinterA
+     202  0x2b980  SetDefaultPrinterA
+     203  0x1e890  GetDefaultPrinterW
+     204  0x3f190  SetDefaultPrinterW
+     205  0x36740
+     206  0x28be0
+     207  0x30f90
+     208  0x29930
+     209  0x32540
+     210  0x2a720
+     211  0x33650
+     212  0x107a0
+     213  0x102c0
+     214   0x84d0
+     215  0x33f70
+     216  0x2b7a0
+     217  0x425a0
+     218  0x2d010
+     219  0x2f9f0
+     220  0x2f750
+     221  0x2f230
+     222   0xa380
+     223  0x14ae0
+     224  0x19130
+     225   0xbe90  EnumPortsA
+     226  0x46470
+     227  0x46480
+     228  0x46460
+     229  0x2f360
+     230  0x2f880
+     231  0x2fb20
+     232  0x11550  EnumPortsW
+     233  0x27080
+     234  0x2e200
+     235  0x2a7d0  EnumPrintProcessorDatatypesA
+     236  0x337d0  EnumPrintProcessorDatatypesW
+     237  0x2a8e0  EnumPrintProcessorsA
+     238  0x339a0  EnumPrintProcessorsW
+     239  0x2a9f0  EnumPrinterDataA
+     240  0x2aae0  EnumPrinterDataExA
+     241   0x8180  EnumPrinterDataExW
+     242  0x33b80  EnumPrinterDataW
+     243  0x2abf0  EnumPrinterDriversA
+     244  0x158f0  EnumPrinterDriversW
+     245  0x2ae00  EnumPrinterKeyA
+     246  0x1a0d0  EnumPrinterKeyW
+     247   0xc120  EnumPrintersA
+     248   0x6b50  EnumPrintersW
+     249  0x2af40  ExtDeviceMode
+     250  0x46f60
+     251  0x16900
+     252  0x2d7f0
+     253  0x366f0
+     254  0x17a70
+     255  0x2d8f0
+     256  0x173a0
+     257  0x3f530
+     258  0x1f1a0
+     259  0x49df0
+     260  0x49d30
+     261   0x34a0
+     262  0x35d00
+     263   0xf9c0  FindClosePrinterChangeNotification
+     264  0x17360  FindFirstPrinterChangeNotification
+     265   0xfa80  FindNextPrinterChangeNotification
+     266  0x33db0  FlushPrinter
+     267  0x49870  FreePrintNamedPropertyArray
+     268  0x186b0  FreePrintPropertyValue
+     269  0x17280  FreePrinterNotifyInfo
+     270  0x489e0  GetCorePrinterDriversA
+     271  0x48c00  GetCorePrinterDriversW
+     272  0x2b2f0  GetFormA
+     273   0x3160  GetFormW
+     274  0x2b3d0  GetJobA
+     275   0x29f0  GetJobNamedPropertyValue
+     276   0x8980  GetJobW
+     277   0xfd60  GetPrintExecutionData
+     278  0x34ae0  GetPrintOutputInfo
+     279  0x2b4c0  GetPrintProcessorDirectoryA
+     280  0x34f40  GetPrintProcessorDirectoryW
+     281   0xbfb0  GetPrinterA
+     282   0xb7a0  GetPrinterDataA
+     283   0xb3f0  GetPrinterDataExA
+     284   0x4c00  GetPrinterDataExW
+     285   0x5540  GetPrinterDataW
+     286  0x29280  GetPrinterDriver2A
+     287  0x350f0  GetPrinterDriver2W
+     288   0xbae0  GetPrinterDriverA
+     289  0x2b5a0  GetPrinterDriverDirectoryA
+     290  0x11e90  GetPrinterDriverDirectoryW
+     291  0x48db0  GetPrinterDriverPackagePathA
+     292  0x48fd0  GetPrinterDriverPackagePathW
+     293   0x5810  GetPrinterDriverW
+     294  0x1cb80  GetPrinterW
+     295  0x35100  GetSpoolFileHandle
+     296  0x49170  InstallPrinterDriverFromPackageA
+     297  0x18950  InstallPrinterDriverFromPackageW
+     298  0x2b690  IsValidDevmodeA
+     299   0x88e0  IsValidDevmodeW
+     300  0x29280  OpenPrinter2A
+     301   0x5120  OpenPrinter2W
+     302   0xbcb0  OpenPrinterA
+     303   0xff70  OpenPrinterW
+     304  0x35e30  PlayGdiScriptOnPrinterIC
+     305  0x2b6d0  PrinterMessageBoxA
+     306  0x36030  PrinterMessageBoxW
+     307  0x36040  PrinterProperties
+     308   0x4a10  ReadPrinter
+     309  0x15cb0  RegisterForPrintAsyncNotifications
+     310  0x483b0  ReportJobProcessingProgress
+     311  0x2b8a0  ResetPrinterA
+     312  0x17510  ResetPrinterW
+     313  0x36120  ScheduleJob
+     314  0x11c00  SeekPrinter
+     315  0x2b9e0  SetFormA
+     316  0x36400  SetFormW
+     317  0x2bae0  SetJobA
+     318   0x2e20  SetJobNamedProperty
+     319  0x1d0e0  SetJobW
+     320  0x2bc60  SetPortA
+     321  0x365b0  SetPortW
+     322  0x2bd60  SetPrinterA
+     323  0x2bff0  SetPrinterDataA
+     324  0x2c0e0  SetPrinterDataExA
+     325  0x15740  SetPrinterDataExW
+     326  0x14970  SetPrinterDataW
+     327  0x1d3c0  SetPrinterW
+     328  0x36710  SplDriverUnloadComplete
+     329  0x1d970  SpoolerPrinterEvent
+     330  0x2c210  StartDocDlgA
+     331  0x2c3a0  StartDocPrinterA
+     332  0x36830  StartDocPrinterW
+     333   0x2fe0  StartPagePrinter
+     334  0x48360  UnRegisterForPrintAsyncNotifications
+     335  0x492a0  UploadPrinterDriverPackageA
+     336  0x1ea00  UploadPrinterDriverPackageW
+     337  0x3ee70  WaitForPrinterChange
+     338   0x5000
+     339   0xa700
+     340  0x30710
+     341  0x13a70  WritePrinter
+     342  0x1da30  XcvDataW
+     361   0x4560
+     362  0x2e1c0
+     363  0x30740
+     364  0x2e1e0
+     365  0x360e0
+     367  0x35f50
+     368  0x47e90
+     400  0x35270
+     401  0x353d0
+     402  0x35660
+     403  0x35520
+     404  0x357b0
+     405  0x2e4a0
+     406  0x2de70
