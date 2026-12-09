@@ -355,6 +355,8 @@ impl Dialog {
             get_window: f!(w_get_window),
             context_sensitive_help: f!(w_context_sensitive_help),
         });
+        // The defaults: the open dialog's are Windows' (D758, observed in
+        // run 4: 0x1808); the save dialog's are Learn's (inferred).
         let options = if save {
             FOS_OVERWRITEPROMPT | FOS_NOREADONLYRETURN | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR
         } else {

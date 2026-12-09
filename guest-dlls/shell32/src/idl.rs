@@ -782,7 +782,8 @@ pub extern "system" fn SHGetKnownFolderItem(rfid: u64, flags: u32, token: u64, r
 /// `IUnknown`) of an existing file or folder named by a drive path; a
 /// bind context is ignored. NULL is `E_INVALIDARG`; a path not there is
 /// `HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)`; a path that is not a drive
-/// path (relative, UNC, a parsing name) is `E_INVALIDARG` (inferred).
+/// path (relative, UNC, a parsing name) is `E_INVALIDARG` (inferred), and
+/// so is a drive path with forward slashes (D758: observed in run 4).
 #[unsafe(no_mangle)]
 pub extern "system" fn SHCreateItemFromParsingName(path: u64, _bc: u64, riid: u64, out: u64) -> u32 {
     if out == 0 {

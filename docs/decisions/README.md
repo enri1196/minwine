@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-744 entries: 733 active, 11 superseded.
+745 entries: 734 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -768,6 +768,7 @@ is in `claude.md`, section "Decisions".
 | D753 | M9 Task 46: comdlg32, the file, colour, font and print dialogs the M9 target set calls, and winspool.drv with no printers (amends D348, D735) | active | M9 | D756 | — | [D753-m9-task-46-comdlg32-the-file-colour-font-and-print-dialogs-the-m9-target-set-calls-and-winspool-drv-with-no-printers-amends-d348-d735.md](D753-m9-task-46-comdlg32-the-file-colour-font-and-print-dialogs-the-m9-target-set-calls-and-winspool-drv-with-no-printers-amends-d348-d735.md) |
 | D754 | M10: the surface contract and vulkan-1.dll, a generated gate call per command over the host Vulkan loader (amends D726) | active | M10 | — | — | [D754-m10-the-surface-contract-and-vulkan-1-dll-a-generated-gate-call-per-command-over-the-host-loader-amends-d726.md](D754-m10-the-surface-contract-and-vulkan-1-dll-a-generated-gate-call-per-command-over-the-host-loader-amends-d726.md) |
 | D756 | M9 Task 46: comdlg32 and winspool follow native runs 1 and 2 of t46_comdlg32 (amends D753) | active | M9 | D757 | — | [D756-m9-task-46-comdlg32-and-winspool-follow-native-runs-1-and-2-amends-d753.md](D756-m9-task-46-comdlg32-and-winspool-follow-native-runs-1-and-2-amends-d753.md) |
-| D757 | M9 Task 46: comdlg32 follows native run 3 of t46_comdlg32 (amends D756) | active | M9 | — | — | [D757-m9-task-46-comdlg32-follows-native-run-3-of-t46-comdlg32-amends-d756.md](D757-m9-task-46-comdlg32-follows-native-run-3-of-t46-comdlg32-amends-d756.md) |
+| D757 | M9 Task 46: comdlg32 follows native run 3 of t46_comdlg32 (amends D756) | active | M9 | D758 | — | [D757-m9-task-46-comdlg32-follows-native-run-3-of-t46-comdlg32-amends-d756.md](D757-m9-task-46-comdlg32-follows-native-run-3-of-t46-comdlg32-amends-d756.md) |
+| D758 | M9 Task 46: comdlg32 follows native run 4 of t46_comdlg32 (amends D757) | active | M9 | — | — | [D758-m9-task-46-comdlg32-follows-native-run-4-of-t46-comdlg32-amends-d757.md](D758-m9-task-46-comdlg32-follows-native-run-4-of-t46-comdlg32-amends-d757.md) |
 
 <!-- index:end -->

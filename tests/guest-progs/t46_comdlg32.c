@@ -2,36 +2,40 @@
 // link: comdlg32 shell32 ole32 user32 gdi32 winspool
 // cflags: -fms-extensions -fasynchronous-unwind-tables
 //
-// M9 Task 46 follow-up (D753, D756, D757): comdlg32.dll's dialogs, driven as
-// a person drives them. Each dialog runs modal; a hook (GetOpenFileName,
-// GetSaveFileName, ChooseColor, ChooseFont) or an IFileDialogEvents sink
-// (the COM file dialogs) sets its controls and presses OK or Cancel by
-// posting WM_COMMAND, and the program checks the results and the errors.
-// Also: SHCreateItemFromParsingName (shell32, D753 §5) and winspool.drv's
-// "no printer installed" answers (D753 §8).
+// M9 Task 46 follow-up (D753, D756, D757, D758): comdlg32.dll's dialogs,
+// driven as a person drives them. Each dialog runs modal; a hook
+// (GetOpenFileName, GetSaveFileName, ChooseColor, ChooseFont) or an
+// IFileDialogEvents sink (the COM file dialogs) sets its controls and
+// presses OK or Cancel by posting WM_COMMAND, and the program checks the
+// results and the errors. Also: SHCreateItemFromParsingName (shell32,
+// D753 §5) and winspool.drv's "no printer installed" answers (D753 §8).
 //
 // The controls are found by the IDs of dlgs.h and colordlg.h (SDK), which
 // both Windows' dialogs and minwine's carry. The files are the case's own,
 // made in a folder under the current directory.
 //
 // Self-checking (D49): "FAIL <what>" for each difference and the failure
-// count as the exit code. Where D753, D756 or D757 says "inferred", the
-// check is minwine's rule and an "observe" line prints the value for a
-// native run to settle. What native runs 2 and 3 (GitHub runs 48380222015
-// and 48385001354) showed is checked as Windows' rule (D756, D757;
-// evidence in docs/m9-evidence/task46-comdlg32/). No native run has
-// completed, so there are no goldens.
+// count as the exit code. Where D753 or a later decision says "inferred",
+// the check is minwine's rule and an "observe" line prints the value for
+// a native run to settle. What native runs 2 to 4 (GitHub runs
+// 48380222015, 48385001354 and 48388330695) showed is checked as Windows'
+// rule (D756, D757, D758; evidence in docs/m9-evidence/task46-comdlg32/).
+// No native run has completed, so there are no goldens.
 //
 // Native run 1 (run 48376010093) ended in an access violation with its
-// buffered output lost, runs 2 and 3 in an exception inside a ChooseFontA
-// callback (0xC000041D), with and without an lpszStyle buffer: stdout is
-// unbuffered, the calls on bad arguments Windows may fault on run under
-// __try (a fault is an "observe ... fault" line, checked where Windows
-// faults), every dialog the case opens has a hook that ends it, and the
-// calls whose Windows answer may be a fault inside a dialog run last.
-// ChooseFontA runs in child processes, this program with "fontA <n>", one
-// variant each, so a crash ends only that child and its exit code is an
-// "observe font A variant <n> exit" line. FAIL lines show no host path.
+// buffered output lost; runs 2 and 3 in an exception inside a callback
+// (0xC000041D) at ChooseFontA, run 4 at the COM open test, each the first
+// dialog after test_font in the process, while ChooseFontA alone in a
+// child process passed. So: stdout is unbuffered; the calls on bad
+// arguments Windows may fault on run under __try (a fault is an "observe
+// ... fault" line, checked where Windows faults); every dialog the case
+// opens has a hook that ends it; ChooseFontA runs in child processes
+// ("fontA <n>", one variant each); and the tests from the COM open test
+// on run in child processes ("run <tests>"), alone and after earlier
+// tests, each child's exit code an "observe child ... exit" line. The
+// IFileDialogEvents methods print their names, under __try, and each
+// test is followed by what it left in the thread's queue. FAIL lines
+// show no host path.
 #define COBJMACROS
 #include <stdio.h>
 #include <stdlib.h>
@@ -159,6 +163,12 @@ static void back_to_start(void) {
 }
 
 static int no_printer;
+
+// A child process (this program with "run <tests>"): font's ChooseFontA
+// children do not run again inside it.
+static int in_child;
+// The ChooseFontW modes test_font runs, a bit each.
+static unsigned font_mode_mask = 0xF;
 
 // ------------------------------------------------------------ GetOpenFileName / GetSaveFileName
 
@@ -641,8 +651,7 @@ static void test_color(void) {
             expect("color SETRGB of no box's colour", cc.rgbResult, RGB(0x56, 0x34, 0x12));
             break;
         case 7:
-            // The open dialog: minwine takes the colour (inferred).
-            printf("observe color SETRGB of no box's colour, open 0x%06lx\n", cc.rgbResult);
+            // The open dialog takes the colour (run 4).
             expect("color SETRGB of no box's colour, open", cc.rgbResult, RGB(1, 2, 3));
             break;
         }
@@ -680,6 +689,20 @@ static int CALLBACK first_face(const LOGFONTW *lf, const TEXTMETRICW *tm, DWORD 
         return 0;
     }
     return 1;
+}
+
+// Finds `face` (once); the screen's dots per inch.
+static int screen_face(void) {
+    HDC screen = GetDC(NULL);
+    if (!face[0]) {
+        LOGFONTW want;
+        memset(&want, 0, sizeof want);
+        want.lfCharSet = DEFAULT_CHARSET;
+        EnumFontFamiliesExW(screen, &want, (FONTENUMPROCW)first_face, 0, 0);
+    }
+    int dpi = GetDeviceCaps(screen, LOGPIXELSY);
+    ReleaseDC(NULL, screen);
+    return dpi;
 }
 
 static struct {
@@ -737,8 +760,8 @@ static UINT_PTR CALLBACK font_hook(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 // without an lpszStyle buffer. Each variant runs in a child process (this
 // program with "fontA <n>"), so a crash ends only it; the hook catches
 // faults of its own and prints the messages it gets, so the last line
-// before a crash names the message. minwine's ChooseFontA rules are
-// D753's until a run shows the cause (D757).
+// before a crash names the message. Run 4: all five returned in their
+// own processes, so the exception was not ChooseFontA's own (D758).
 //   0 no hook: another thread posts IDOK; CF_INITTOLOGFONTSTRUCT
 //   1 the hook posts IDCANCEL
 //   2 the hook types the face and 12 points, then posts IDOK; no
@@ -761,6 +784,19 @@ static UINT_PTR CALLBACK font_hook_a(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             msg != WM_ERASEBKGND && msg != WM_NCPAINT && msg != WM_GETDLGCODE && msg != WM_ENTERIDLE &&
             !(msg >= WM_CTLCOLORMSGBOX && msg <= WM_CTLCOLORSTATIC)) {
             printf("observe font A variant %d hook msg 0x%x wp 0x%llx\n", adrive.variant, msg, (unsigned long long)wp);
+        }
+        if (msg == WM_COMMAND && LOWORD(wp) == IDOK && adrive.variant == 2) {
+            // What the dialog holds when OK comes: the face box's text,
+            // its list's selection and that item's text, the size box.
+            char text[LF_FACESIZE] = "", item[LF_FACESIZE] = "", size[16] = "";
+            GetDlgItemTextA(h, cmb1, text, LF_FACESIZE);
+            LRESULT sel = SendDlgItemMessageA(h, cmb1, CB_GETCURSEL, 0, 0);
+            if (sel >= 0 && SendDlgItemMessageA(h, cmb1, CB_GETLBTEXTLEN, (WPARAM)sel, 0) < LF_FACESIZE) {
+                SendDlgItemMessageA(h, cmb1, CB_GETLBTEXT, (WPARAM)sel, (LPARAM)item);
+            }
+            GetDlgItemTextA(h, cmb3, size, 16);
+            printf("observe font A variant 2 at OK face box \"%s\" selection %ld \"%s\" size box \"%s\"\n", text,
+                   (long)sel, item, size);
         }
         if (msg == WM_INITDIALOG) {
             printf("observe font A variant %d init lp is the CHOOSEFONTA %d unicode %d\n", adrive.variant,
@@ -805,13 +841,7 @@ static DWORD WINAPI font_a_closer(LPVOID p) {
 // The child: one variant; its failures are its exit code.
 static int font_a_child(int v) {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
-    HDC screen = GetDC(NULL);
-    LOGFONTW want;
-    memset(&want, 0, sizeof want);
-    want.lfCharSet = DEFAULT_CHARSET;
-    EnumFontFamiliesExW(screen, &want, (FONTENUMPROCW)first_face, 0, 0);
-    int dpi = GetDeviceCaps(screen, LOGPIXELSY);
-    ReleaseDC(NULL, screen);
+    int dpi = screen_face();
     WideCharToMultiByte(CP_ACP, 0, face, -1, adrive.face, LF_FACESIZE, NULL, NULL);
     CHOOSEFONTA ca;
     LOGFONTA la;
@@ -846,6 +876,9 @@ static int font_a_child(int v) {
     expect(what, r, v == 1 ? 0 : 1);
     expect("font A error", e, 0);
     if (r) {
+        // Variant 2 typed the face (run 4: Windows returned another; the
+        // face it returns is observed).
+        printf("observe font A variant %d face %s typed %d\n", v, la.lfFaceName, v == 2);
         check("font A face", strcmp(la.lfFaceName, adrive.face) == 0);
         expect("font A size", ca.iPointSize, 120);
         expect("font A height", la.lfHeight, -MulDiv(12, dpi, 72));
@@ -885,13 +918,25 @@ static long long run_child(const WCHAR *arg) {
         CloseHandle(rd);
         return -1;
     }
-    DWORD w = WaitForSingleObject(pi.hProcess, 60000);
-    if (w != WAIT_OBJECT_0) {
-        TerminateProcess(pi.hProcess, 1);
-        WaitForSingleObject(pi.hProcess, 5000);
-    }
+    // The output is relayed while the child runs, so a full pipe never
+    // stops it.
     char buf[4096];
-    DWORD got = 0;
+    DWORD got = 0, avail = 0, w = WAIT_TIMEOUT, begun = GetTickCount();
+    for (;;) {
+        while (PeekNamedPipe(rd, NULL, 0, NULL, &avail, NULL) && avail &&
+               ReadFile(rd, buf, avail < sizeof buf ? avail : sizeof buf, &got, NULL) && got) {
+            fwrite(buf, 1, got, stdout);
+        }
+        w = WaitForSingleObject(pi.hProcess, 20);
+        if (w == WAIT_OBJECT_0) {
+            break;
+        }
+        if (GetTickCount() - begun > 60000) {
+            TerminateProcess(pi.hProcess, 1);
+            WaitForSingleObject(pi.hProcess, 5000);
+            break;
+        }
+    }
     while (ReadFile(rd, buf, sizeof buf, &got, NULL) && got) {
         fwrite(buf, 1, got, stdout);
     }
@@ -919,13 +964,7 @@ static void test_font_a(void) {
 }
 
 static void test_font(void) {
-    HDC screen = GetDC(NULL);
-    LOGFONTW want;
-    memset(&want, 0, sizeof want);
-    want.lfCharSet = DEFAULT_CHARSET;
-    EnumFontFamiliesExW(screen, &want, (FONTENUMPROCW)first_face, 0, 0);
-    int dpi = GetDeviceCaps(screen, LOGPIXELSY);
-    ReleaseDC(NULL, screen);
+    int dpi = screen_face();
     check("a TrueType face", face[0] != 0);
     printf("observe font face %ls dpi %d\n", face, dpi);
 
@@ -962,6 +1001,9 @@ static void test_font(void) {
 
     WCHAR style[LF_FACESIZE];
     for (int mode = 0; mode < 4; mode++) {
+        if (!(font_mode_mask & (1u << mode))) {
+            continue;
+        }
         memset(&lf, 0, sizeof lf);
         wcscpy(lf.lfFaceName, face);
         lf.lfHeight = -MulDiv(12, dpi, 72);
@@ -1019,7 +1061,9 @@ static void test_font(void) {
         }
     }
 
-    test_font_a();
+    if (!in_child) {
+        test_font_a();
+    }
 }
 
 // ------------------------------------------------------------ printing
@@ -1157,7 +1201,7 @@ static void test_shell_item(void) {
     GUARD("NULL item", r, SHCreateItemFromParsingName(NULL, NULL, &my_IID_IShellItem, (void **)&item));
     expect("NULL item", r, E_INVALIDARG);
 
-    // Forward slashes: minwine refuses them (E_INVALIDARG, inferred).
+    // Forward slashes are refused: E_INVALIDARG (run 4).
     wcscpy(p, dir);
     for (WCHAR *c = p; *c; c++) {
         if (*c == L'\\') {
@@ -1166,7 +1210,6 @@ static void test_shell_item(void) {
     }
     item = NULL;
     hr = SHCreateItemFromParsingName(p, NULL, &my_IID_IShellItem, (void **)&item);
-    printf("observe forward-slash item 0x%08lx\n", hr);
     expect("forward-slash item", hr, E_INVALIDARG);
     if (item) {
         IShellItem_Release(item);
@@ -1185,55 +1228,88 @@ typedef struct {
     HWND hwnd;
 } Events;
 
-static HRESULT STDMETHODCALLTYPE ev_qi(IFileDialogEvents *t, REFIID riid, void **out) {
-    if (IsEqualIID(riid, &my_IID_IUnknown) || IsEqualIID(riid, &my_IID_IFileDialogEvents)) {
-        *out = t;
-        IFileDialogEvents_AddRef(t);
-        return S_OK;
+// Every method Windows calls on the case's IFileDialogEvents prints its
+// name first; its body runs under __try, a fault printing the method, so
+// a crash inside the dialog names the last call (run 4 ended with
+// 0xC000041D in the COM open test).
+#define EV_BEGIN(name)                                                                                                 \
+    printf("observe com event %s\n", name);                                                                           \
+    __try {
+#define EV_END(name)                                                                                                   \
+    }                                                                                                                  \
+    __except (EXCEPTION_EXECUTE_HANDLER) {                                                                             \
+        printf("observe com event fault 0x%lx in %s\n", GetExceptionCode(), name);                                    \
     }
-    *out = NULL;
-    return E_NOINTERFACE;
+
+static HRESULT STDMETHODCALLTYPE ev_qi(IFileDialogEvents *t, REFIID riid, void **out) {
+    HRESULT r = E_NOINTERFACE;
+    printf("observe com event QueryInterface {%08lx-%04x-%04x}\n", riid->Data1, riid->Data2, riid->Data3);
+    __try {
+        if (IsEqualIID(riid, &my_IID_IUnknown) || IsEqualIID(riid, &my_IID_IFileDialogEvents)) {
+            *out = t;
+            InterlockedIncrement(&((Events *)t)->refs);
+            r = S_OK;
+        } else {
+            *out = NULL;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        printf("observe com event fault 0x%lx in QueryInterface\n", GetExceptionCode());
+    }
+    return r;
 }
 static ULONG STDMETHODCALLTYPE ev_addref(IFileDialogEvents *t) {
-    return InterlockedIncrement(&((Events *)t)->refs);
+    ULONG n = InterlockedIncrement(&((Events *)t)->refs);
+    printf("observe com event AddRef %lu\n", n);
+    return n;
 }
 static ULONG STDMETHODCALLTYPE ev_release(IFileDialogEvents *t) {
-    return InterlockedDecrement(&((Events *)t)->refs);
+    ULONG n = InterlockedDecrement(&((Events *)t)->refs);
+    printf("observe com event Release %lu\n", n);
+    return n;
 }
 static HRESULT STDMETHODCALLTYPE ev_file_ok(IFileDialogEvents *t, IFileDialog *d) {
     (void)d;
+    EV_BEGIN("OnFileOk")
     ((Events *)t)->file_ok++;
+    EV_END("OnFileOk")
     return S_OK;
 }
 static HRESULT STDMETHODCALLTYPE ev_folder_changing(IFileDialogEvents *t, IFileDialog *d, IShellItem *i) {
     (void)t;
     (void)d;
     (void)i;
+    EV_BEGIN("OnFolderChanging")
+    EV_END("OnFolderChanging")
     return S_OK;
 }
 static HRESULT STDMETHODCALLTYPE ev_folder_change(IFileDialogEvents *t, IFileDialog *d) {
     Events *e = (Events *)t;
+    EV_BEGIN("OnFolderChange")
     e->folder_changes++;
-    if (e->posted) {
-        return S_OK;
-    }
-    IOleWindow *w = NULL;
-    if (SUCCEEDED(IFileDialog_QueryInterface(d, &my_IID_IOleWindow, (void **)&w)) && w) {
-        IOleWindow_GetWindow(w, &e->hwnd);
-        IOleWindow_Release(w);
-    }
-    if (e->hwnd) {
-        if (e->name) {
-            IFileDialog_SetFileName(d, e->name);
+    if (!e->posted) {
+        IOleWindow *w = NULL;
+        if (SUCCEEDED(IFileDialog_QueryInterface(d, &my_IID_IOleWindow, (void **)&w)) && w) {
+            IOleWindow_GetWindow(w, &e->hwnd);
+            IOleWindow_Release(w);
         }
-        PostMessageW(e->hwnd, WM_COMMAND, e->name ? IDOK : IDCANCEL, 0);
-        e->posted = 1;
+        if (e->hwnd) {
+            if (e->name) {
+                printf("observe com event OnFolderChange SetFileName 0x%08lx\n",
+                       (unsigned long)IFileDialog_SetFileName(d, e->name));
+            }
+            PostMessageW(e->hwnd, WM_COMMAND, e->name ? IDOK : IDCANCEL, 0);
+            printf("observe com event OnFolderChange posted %s\n", e->name ? "IDOK" : "IDCANCEL");
+            e->posted = 1;
+        }
     }
+    EV_END("OnFolderChange")
     return S_OK;
 }
 static HRESULT STDMETHODCALLTYPE ev_selection_change(IFileDialogEvents *t, IFileDialog *d) {
     (void)t;
     (void)d;
+    EV_BEGIN("OnSelectionChange")
+    EV_END("OnSelectionChange")
     return S_OK;
 }
 static HRESULT STDMETHODCALLTYPE ev_share(IFileDialogEvents *t, IFileDialog *d, IShellItem *i,
@@ -1242,11 +1318,15 @@ static HRESULT STDMETHODCALLTYPE ev_share(IFileDialogEvents *t, IFileDialog *d, 
     (void)d;
     (void)i;
     (void)r;
+    EV_BEGIN("OnShareViolation")
+    EV_END("OnShareViolation")
     return E_NOTIMPL;
 }
 static HRESULT STDMETHODCALLTYPE ev_type_change(IFileDialogEvents *t, IFileDialog *d) {
     (void)t;
     (void)d;
+    EV_BEGIN("OnTypeChange")
+    EV_END("OnTypeChange")
     return S_OK;
 }
 static HRESULT STDMETHODCALLTYPE ev_overwrite(IFileDialogEvents *t, IFileDialog *d, IShellItem *i,
@@ -1254,7 +1334,9 @@ static HRESULT STDMETHODCALLTYPE ev_overwrite(IFileDialogEvents *t, IFileDialog 
     (void)t;
     (void)d;
     (void)i;
+    EV_BEGIN("OnOverwrite")
     *r = FDEOR_ACCEPT;
+    EV_END("OnOverwrite")
     return S_OK;
 }
 
@@ -1285,8 +1367,8 @@ static void test_com_open(void) {
     }
     FILEOPENDIALOGOPTIONS fos = 0;
     IFileOpenDialog_GetOptions(d, &fos);
+    // FOS_PATHMUSTEXIST | FOS_FILEMUSTEXIST | FOS_NOCHANGEDIR (run 4: 0x1808).
     expect("open options", fos, FOS_PATHMUSTEXIST | FOS_FILEMUSTEXIST | FOS_NOCHANGEDIR);
-    printf("observe open options 0x%lx\n", fos);
     COMDLG_FILTERSPEC types[] = {{L"Text", L"*.txt"}, {L"All", L"*.*"}};
     expect("SetFileTypes", IFileOpenDialog_SetFileTypes(d, 2, types), S_OK);
     IShellItem *f = folder_item();
@@ -1296,7 +1378,9 @@ static void test_com_open(void) {
     DWORD cookie = 0;
     expect("Advise", IFileOpenDialog_Advise(d, &e.iface, &cookie), S_OK);
     check("cookie", cookie != 0);
+    printf("observe com open Show begins\n");
     expect("Show", IFileOpenDialog_Show(d, NULL), S_OK);
+    printf("observe com open Show returned\n");
     check("GetWindow in OnFolderChange", e.hwnd != NULL);
     expect("OnFileOk", e.file_ok, 1);
     IShellItem *r = NULL;
@@ -1327,7 +1411,9 @@ static void test_com_open(void) {
         IFileOpenDialog_SetFolder(d, f);
         init_events(&e, NULL);
         IFileOpenDialog_Advise(d, &e.iface, &cookie);
+        printf("observe com open cancel Show begins\n");
         expect("Show cancelled", IFileOpenDialog_Show(d, NULL), HRESULT_FROM_WIN32(ERROR_CANCELLED));
+        printf("observe com open cancel Show returned\n");
         r = NULL;
         check("no result after cancel", FAILED(IFileOpenDialog_GetResult(d, &r)) && r == NULL);
         IFileOpenDialog_Unadvise(d, cookie);
@@ -1374,7 +1460,9 @@ static void test_com_save(void) {
     init_events(&e, L"saved");
     DWORD cookie = 0;
     IFileSaveDialog_Advise(d, &e.iface, &cookie);
+    printf("observe com save Show begins\n");
     expect("save Show", IFileSaveDialog_Show(d, NULL), S_OK);
+    printf("observe com save Show returned\n");
     IShellItem *r = NULL;
     expect("save GetResult", IFileSaveDialog_GetResult(d, &r), S_OK);
     if (r) {
@@ -1430,6 +1518,7 @@ static void test_null_buffers_ok(void) {
     cf.lStructSize = sizeof cf;
     cf.Flags = CF_SCREENFONTS | CF_ENABLEHOOK;
     cf.lpfnHook = font_hook;
+    screen_face();
     fdrive.mode = 6;
     printf("observe font no LOGFONT OK begins\n");
     GUARD("font no LOGFONT OK", r, ChooseFontW(&cf));
@@ -1440,25 +1529,130 @@ static void test_null_buffers_ok(void) {
     expect("font no LOGFONT OK size", cf.iPointSize, 120);
 }
 
+// ------------------------------------------------------------ the tests, by name
+
+static void test_font_without_3(void) {
+    font_mode_mask = 0x7;
+    test_font();
+    font_mode_mask = 0xF;
+}
+
+static void test_font_only_3(void) {
+    font_mode_mask = 0x8;
+    test_font();
+    font_mode_mask = 0xF;
+}
+
+// ChooseFontA's call of runs 2 and 3 (variant 3), in this process.
+static void test_font_a_here(void) {
+    font_a_child(3);
+}
+
+static const struct {
+    const char *name;
+    void (*run)(void);
+} tests[] = {
+    {"print", test_print},
+    {"ofn-errors", test_ofn_errors},
+    {"open-single", test_open_single},
+    {"open-multi", test_open_multi},
+    {"save", test_save},
+    {"open-a", test_open_a},
+    {"color", test_color},
+    {"font", test_font},
+    {"font-without-3", test_font_without_3},
+    {"font-only-3", test_font_only_3},
+    {"font-a-here", test_font_a_here},
+    {"shell-item", test_shell_item},
+    {"com-open", test_com_open},
+    {"com-save", test_com_save},
+    {"null-buffers", test_null_buffers_ok},
+};
+
+// What a test leaves in the thread's queue (a hook's posted message may
+// outlive its dialog): GetQueueStatus' messages, and the first one.
+static void queue_after(const char *name) {
+    DWORD q = GetQueueStatus(QS_ALLINPUT);
+    MSG m;
+    if (PeekMessageW(&m, NULL, 0, 0, PM_NOREMOVE)) {
+        printf("observe queue after %s 0x%lx first msg 0x%x wp 0x%llx window %s\n", name, (unsigned long)HIWORD(q),
+               m.message, (unsigned long long)m.wParam, !m.hwnd ? "none" : IsWindow(m.hwnd) ? "alive" : "gone");
+    } else {
+        printf("observe queue after %s 0x%lx empty\n", name, (unsigned long)HIWORD(q));
+    }
+}
+
+static void run_test(const char *name) {
+    for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
+        if (strcmp(tests[i].name, name) == 0) {
+            tests[i].run();
+            queue_after(name);
+            return;
+        }
+    }
+    printf("FAIL no test %s\n", name);
+    fails++;
+}
+
+// The tests of `names` in a child process ("run <names>"), its exit code
+// checked; the parent goes on whatever the child does.
+static void in_child_process(const char *what, const WCHAR *names) {
+    if (!self_path[0]) {
+        DWORD n = GetModuleFileNameW(NULL, self_path, MAX_PATH);
+        self_path[n < MAX_PATH ? n : MAX_PATH - 1] = 0;
+    }
+    WCHAR arg[256];
+    _snwprintf(arg, 256, L"run %ls", names);
+    arg[255] = 0;
+    printf("observe child %s begins\n", what);
+    long long code = run_child(arg);
+    printf("observe child %s exit 0x%llx\n", what, (unsigned long long)(DWORD)code);
+    char label[96];
+    snprintf(label, sizeof label, "child %s exit", what);
+    expect(label, code, 0);
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     if (argc >= 3 && strcmp(argv[1], "fontA") == 0) {
         return font_a_child(atoi(argv[2]));
     }
+    if (argc >= 2 && strcmp(argv[1], "run") == 0) {
+        in_child = 1;
+        SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+        setup();
+        expect("CoInitializeEx", CoInitializeEx(NULL, COINIT_APARTMENTTHREADED), S_OK);
+        for (int i = 2; i < argc; i++) {
+            run_test(argv[i]);
+        }
+        CoUninitialize();
+        printf("child failures %d\n", fails);
+        return fails;
+    }
     setup();
     expect("CoInitializeEx", CoInitializeEx(NULL, COINIT_APARTMENTTHREADED), S_OK);
-    test_print();
-    test_ofn_errors();
-    test_open_single();
-    test_open_multi();
-    test_save();
-    test_open_a();
-    test_color();
-    test_font();
-    test_shell_item();
-    test_com_open();
-    test_com_save();
-    test_null_buffers_ok();
+    static const char *const here[] = {"print", "ofn-errors", "open-single", "open-multi", "save",
+                                       "open-a", "color",      "font",        "shell-item"};
+    for (size_t i = 0; i < sizeof here / sizeof here[0]; i++) {
+        run_test(here[i]);
+    }
+    // Run 4 ended with 0xC000041D in the COM open test, after the tests
+    // above in the same process; runs 2 and 3 in ChooseFontA, the first
+    // dialog after test_font there too. The tests from the COM open test
+    // on run in child processes, alone, and after earlier tests to find
+    // what leaves the process in that state (D758).
+    in_child_process("com-open", L"com-open");
+    in_child_process("com-save", L"com-save");
+    in_child_process("null-buffers", L"null-buffers");
+    in_child_process("font-a-here", L"font-a-here");
+    in_child_process("font then font-a-here", L"font font-a-here");
+    in_child_process("font then com-open", L"font com-open");
+    in_child_process("font-without-3 then com-open", L"font-without-3 com-open");
+    in_child_process("font-only-3 then com-open", L"font-only-3 com-open");
+    in_child_process("color then com-open", L"color com-open");
+    in_child_process("file dialogs then com-open", L"open-single open-multi save open-a com-open");
+    in_child_process("all before then com-open",
+                     L"print ofn-errors open-single open-multi save open-a color font shell-item com-open");
     CoUninitialize();
     printf("t46_comdlg32: %d failures\n", fails);
     return fails;

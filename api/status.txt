@@ -4288,7 +4288,8 @@ usp10.dll ScriptFreeCache                        partial  tests=conformance:t46_
 
 # M9 Task 46 follow-up (D753): comdlg32's tiers A and B, its dialogs from
 # user32's controls; winspool's seven functions with no printer installed;
-# SHCreateItemFromParsingName. No native run yet: the inferred rules are D753's.
+# SHCreateItemFromParsingName. Native runs 1 to 4 of t46_comdlg32 settled
+# some of D753's inferred rules (D756, D757, D758); the rest stay D753's.
 comdlg32.dll ChooseColorA                        partial  tests=conformance:t46_comdlg32   # as ChooseColorW: the same structure, no string read (D753 §6)
 comdlg32.dll ChooseColorW                        partial  tests=conformance:t46_comdlg32,commdlg::tests   # the classic dialog from user32 controls: 48 basic and 16 custom colours, the spectrum, luminance bar and HLS/RGB edits (colordlg.h IDs), CC_RGBINIT, CC_FULLOPEN, CC_PREVENTFULLOPEN, CC_SOLIDCOLOR, the hook first, COLOROKSTRING and SETRGBSTRING (a colour no box holds is kept only when full open); clicks only, no dragging; templates refused, CDERR_INITIALIZATION; a NULL lpCustColors faults (D753 §6, D756, D757)
 comdlg32.dll ChooseFontA                         partial  tests=conformance:t46_comdlg32   # as ChooseFontW with a LOGFONTA and an ANSI lpszStyle (D753 §7)
@@ -4303,7 +4304,7 @@ comdlg32.dll GetSaveFileNameW                    partial  tests=conformance:t46_
 comdlg32.dll PrintDlgA                           partial  tests=conformance:t46_comdlg32   # as PrintDlgW (D753 §8)
 comdlg32.dll PrintDlgExW                         partial  tests=conformance:t46_comdlg32   # NULL faults; CDERR_STRUCTSIZE with E_INVALIDARG, else no printer: E_FAIL (E_INVALIDARG for PD_RETURNDEFAULT with handles) (D753 §8, D756)
 comdlg32.dll PrintDlgW                           partial  tests=conformance:t46_comdlg32   # no printer is installed: FALSE with PDERR_NODEFAULTPRN (PDERR_RETDEFFAILURE for a bad PD_RETURNDEFAULT call); no dialog (D753 §8)
-shell32.dll SHCreateItemFromParsingName          partial  tests=conformance:t46_comdlg32   # drive paths of existing files and folders as shell32's items (IShellItem, IUnknown); a missing one HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND); no bind context, UNC, URL or shell namespace names (D753 §5)
+shell32.dll SHCreateItemFromParsingName          partial  tests=conformance:t46_comdlg32   # drive paths of existing files and folders as shell32's items (IShellItem, IUnknown); a missing one HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND); forward slashes E_INVALIDARG; no bind context, UNC, URL or shell namespace names (D753 §5, D758)
 winspool.drv ClosePrinter                        partial  tests=conformance:t46_comdlg32   # no printer: FALSE, ERROR_INVALID_HANDLE (D753 §8)
 winspool.drv DeviceCapabilitiesW                 partial  tests=conformance:t46_comdlg32   # no printer: -1, ERROR_INVALID_PRINTER_NAME (D753 §8)
 winspool.drv DocumentPropertiesW                 partial  tests=conformance:t46_comdlg32   # no printer: -1, ERROR_INVALID_HANDLE (D753 §8, D756)
