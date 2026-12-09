@@ -24,6 +24,7 @@ mod font;
 mod imports;
 mod ofn;
 mod print;
+mod prop;
 mod ptr;
 mod text;
 mod tpl;

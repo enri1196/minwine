@@ -16,10 +16,11 @@ use guest_common::field;
 use nt_types::abi::{ChooseFontW, DrawItemStruct, EnumLogFontExW, LogFontA, LogFontW};
 
 use crate::file::{
-    BM_GETCHECK, BM_SETCHECK, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CHX1, CMB1, CMB2, DWLP_USER, IDCANCEL, IDOK,
-    List, PSH_HELP, STC1, STC2, STC3, STC4, WM_COMMAND, WM_INITDIALOG, list,
+    BM_GETCHECK, BM_SETCHECK, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CHX1, CMB1, CMB2, IDCANCEL, IDOK, List,
+    PSH_HELP, STC1, STC2, STC3, STC4, WM_COMMAND, WM_INITDIALOG, WM_NCDESTROY, list,
 };
 use crate::imports::{self as k, ProcessHeap};
+use crate::prop;
 use crate::ptr::{self, GuestPtr};
 use crate::text::{self, W};
 use crate::tpl::{self, Tpl};
@@ -125,7 +126,8 @@ struct Face {
     scripts: List<(u8, W)>,
 }
 
-/// The dialog's state, in a `RefCell` the dialog's `DWLP_USER` holds.
+/// The dialog's state, in a `RefCell` kept in a window property of the
+/// dialog ([`prop`]).
 struct Cf {
     cf: u64,
     ansi: bool,
@@ -405,9 +407,9 @@ fn build(flags: u32) -> Tpl {
 
 extern "system" fn dialog_proc(h: u64, msg: u32, wp: u64, lp: u64) -> u64 {
     if msg == WM_INITDIALOG {
-        k::SetWindowLongPtrW(h, DWLP_USER, lp);
+        prop::set(h, lp);
     }
-    let s = k::GetWindowLongPtrW(h, DWLP_USER);
+    let s = prop::get(h);
     if s == 0 {
         return 0;
     }
@@ -416,6 +418,12 @@ extern "system" fn dialog_proc(h: u64, msg: u32, wp: u64, lp: u64) -> u64 {
         let b = c.borrow();
         (b.hook, b.cf)
     };
+    if msg == WM_NCDESTROY {
+        // The dialog's last message: the state is forgotten here, and
+        // freed once DialogBoxIndirectParamW has returned.
+        prop::remove(h);
+        return if hook != 0 { ptr::call4(hook, h, u64::from(msg), wp, lp) } else { 0 };
+    }
     if msg == WM_INITDIALOG {
         init(c, h);
         if hook != 0 {
@@ -488,10 +496,13 @@ fn item_text(h: u64, id: u16, i: u64) -> W {
 /// The size text of `tenths`: "10", or "10.5".
 fn size_text(tenths: i32) -> W {
     let mut s = text::new();
-    let whole = tenths / 10;
+    if tenths < 0 {
+        s.push(u16::from(b'-'));
+    }
+    let t = tenths.unsigned_abs();
     let mut digits = [0u16; 12];
     let mut n = 0;
-    let mut x = whole;
+    let mut x = t / 10;
     loop {
         digits[n] = u16::from(b'0') + (x % 10) as u16;
         n += 1;
@@ -501,9 +512,9 @@ fn size_text(tenths: i32) -> W {
         }
     }
     s.extend(digits[..n].iter().rev());
-    if tenths % 10 != 0 {
+    if !t.is_multiple_of(10) {
         s.push(u16::from(b'.'));
-        s.push(u16::from(b'0') + (tenths % 10) as u16);
+        s.push(u16::from(b'0') + (t % 10) as u16);
     }
     s
 }
@@ -791,11 +802,13 @@ fn ok(c: &St, h: u64) {
         k::SetFocus(item(h, CMB3));
         return;
     };
-    if flags & CF_LIMITSIZE != 0 && !(min * 10..=max * 10).contains(&t) {
+    // In tenths: nSizeMin and nSizeMax are the program's, any int.
+    let (min, max) = (min.saturating_mul(10), max.saturating_mul(10));
+    if flags & CF_LIMITSIZE != 0 && !(min..=max).contains(&t) {
         let mut m = text::lit("Size must be between ");
-        m.extend_from_slice(&size_text(min * 10));
+        m.extend_from_slice(&size_text(min));
         m.extend_from_slice(&text::lit(" and "));
-        m.extend_from_slice(&size_text(max * 10));
+        m.extend_from_slice(&size_text(max));
         m.extend_from_slice(&text::lit(" points."));
         text::message(h, &m, &text::lit("Font"), MB_ICONWARNING);
         k::SetFocus(item(h, CMB3));

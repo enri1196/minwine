@@ -21,8 +21,9 @@ use commdlg::err;
 use guest_common::field;
 use nt_types::abi::{ChooseColorW, DrawItemStruct, Rect};
 
-use crate::file::{DWLP_USER, IDCANCEL, IDOK, PSH_HELP, WM_COMMAND, WM_INITDIALOG};
+use crate::file::{IDCANCEL, IDOK, PSH_HELP, WM_COMMAND, WM_INITDIALOG, WM_NCDESTROY};
 use crate::imports::{self as k, ProcessHeap};
+use crate::prop;
 use crate::ptr::{self, GuestPtr, GuestSlice};
 use crate::text;
 use crate::tpl::{self, Tpl};
@@ -67,7 +68,8 @@ const ODS_FOCUS: u32 = 0x10;
 const COLOR_BTNFACE: i32 = 15;
 const SWP_NOMOVE_NOZORDER: u32 = 0x2 | 0x4;
 
-/// The dialog's state, in a `RefCell` the dialog's `DWLP_USER` holds.
+/// The dialog's state, in a `RefCell` kept in a window property of the
+/// dialog ([`prop`]).
 struct Cc {
     /// The program's `CHOOSECOLOR`.
     cc: u64,
@@ -239,9 +241,9 @@ fn build(flags: u32) -> Tpl {
 
 extern "system" fn dialog_proc(h: u64, msg: u32, wp: u64, lp: u64) -> u64 {
     if msg == WM_INITDIALOG {
-        k::SetWindowLongPtrW(h, DWLP_USER, lp);
+        prop::set(h, lp);
     }
-    let s = k::GetWindowLongPtrW(h, DWLP_USER);
+    let s = prop::get(h);
     if s == 0 {
         return 0;
     }
@@ -250,6 +252,12 @@ extern "system" fn dialog_proc(h: u64, msg: u32, wp: u64, lp: u64) -> u64 {
         let b = c.borrow();
         (b.hook, b.cc)
     };
+    if msg == WM_NCDESTROY {
+        // The dialog's last message: the state is forgotten here, and
+        // freed once DialogBoxIndirectParamW has returned.
+        prop::remove(h);
+        return if hook != 0 { ptr::call4(hook, h, u64::from(msg), wp, lp) } else { 0 };
+    }
     if msg == WM_INITDIALOG {
         init(c, h);
         if hook != 0 {

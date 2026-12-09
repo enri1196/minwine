@@ -66,6 +66,7 @@ pub const ITEM_BASE: u16 = 0x3000;
 pub const WM_INITDIALOG: u32 = 0x110;
 pub const WM_COMMAND: u32 = 0x111;
 pub const WM_NOTIFY: u32 = 0x4E;
+pub const WM_NCDESTROY: u32 = 0x82;
 const LB_ADDSTRING: u32 = 0x180;
 const LB_RESETCONTENT: u32 = 0x184;
 const LB_GETCURSEL: u32 = 0x188;
