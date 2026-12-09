@@ -12,11 +12,39 @@
 //!
 //! The arguments are the guest's own values, pointers included: the guest
 //! runs in the host's address space (D89) and Vulkan's layouts are the same
-//! on Windows and Linux x86-64. A bad guest pointer faults in the driver,
-//! as it would in a Windows driver.
+//! on Windows and Linux x86-64. A bad pointer that reaches the driver
+//! faults in host code, which ends the process (D761, an exception to
+//! invariant 2): the driver's frames cannot be abandoned with its locks
+//! held and its objects half built. [`running`] records the guest's
+//! command on the thread, so that the fault handler names it first.
 
 use core::ffi::{CStr, c_char, c_void};
+use std::cell::Cell;
 use std::sync::OnceLock;
+
+thread_local! {
+    /// The `vulkan-1.dll` command this thread's gate call runs, plus 1; 0
+    /// outside one. Read by the fault handler (a const-initialized cell:
+    /// no lazy initialization, no allocation).
+    static RUNNING: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Runs `f`, a `MinwineVulkan` gate call of command `command`, with the
+/// command recorded on the thread for the fault handler (D761).
+pub fn running<R>(command: u16, f: impl FnOnce() -> R) -> R {
+    let outer = RUNNING.with(|r| r.replace(u32::from(command) + 1));
+    let result = f();
+    RUNNING.with(|r| r.set(outer));
+    result
+}
+
+/// The name of the command [`running`] records on this thread, if any.
+/// Async-signal-safe: a thread-local read and a lookup in a static table.
+pub(crate) fn running_command() -> Option<&'static str> {
+    let n = RUNNING.with(Cell::get);
+    let index = u16::try_from(n.checked_sub(1)?).ok()?;
+    nt_types::vulkan::command(index).map(|c| c.name)
+}
 
 /// A Vulkan function the host loader returned, with the command of the
 /// registry it was looked up as. Only this module makes one, from
@@ -255,6 +283,20 @@ mod tests {
         assert_eq!(call(f, &[0; 16], &[]), None);
         let bogus = VkFn { addr: create as *const () as usize, command: u16::MAX };
         assert_eq!(call(bogus, &[1, 2, 3], &[]), None);
+    }
+
+    #[test]
+    fn the_running_command_is_recorded_per_call() {
+        assert_eq!(running_command(), None);
+        let draw = command_index("vkCmdDraw").unwrap();
+        let submit = command_index("vkQueueSubmit").unwrap();
+        running(draw, || {
+            assert_eq!(running_command(), Some("vkCmdDraw"));
+            running(submit, || assert_eq!(running_command(), Some("vkQueueSubmit")));
+            assert_eq!(running_command(), Some("vkCmdDraw"));
+            std::thread::spawn(|| assert_eq!(running_command(), None, "per thread")).join().unwrap();
+        });
+        assert_eq!(running_command(), None);
     }
 
     #[test]

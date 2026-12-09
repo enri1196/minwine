@@ -290,6 +290,16 @@ fn fault_line(sig: i32, code: u32, rip: u64, addr: u64, reason: &[u8]) -> Line {
     l
 }
 
+/// The line written before [`fatal`]'s for a fault in host code during the
+/// `vulkan-1.dll` command `name` (D761).
+fn vulkan_line(name: &str) -> Line {
+    let mut l = Line::new();
+    l.push(b"minwine: fault in host code during vulkan-1.dll's ");
+    l.push(name.as_bytes());
+    l.push(b": the Vulkan driver was most likely given a bad pointer, which ends the process (D761)\n");
+    l
+}
+
 /// End the process with `code`, reporting the fault (async-signal-safe).
 fn fatal(sig: i32, code: u32, rip: u64, addr: u64, reason: &[u8]) -> ! {
     // A console's terminal state goes back first (D652 item 1).
@@ -686,6 +696,15 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
         fatal(sig, code, rip, addr, b"");
     }
     if crate::park::in_host() || !guest_rip(sig, rip, addr) {
+        // Inside a Vulkan gate call this is, in all likelihood, a bad guest
+        // pointer the driver was handed (D761): say which command first.
+        if let Some(name) = crate::vulkan::running_command() {
+            let line = vulkan_line(name);
+            if !crate::terminal::diagnostic(line.as_bytes()) {
+                // One raw write(2), as in `fatal`.
+                let _ = rustix::io::write(rustix::stdio::stderr(), line.as_bytes());
+            }
+        }
         fatal(sig, code, rip, addr, b"in host code");
     }
     if si_code <= 0 {

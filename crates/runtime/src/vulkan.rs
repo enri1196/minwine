@@ -3,8 +3,8 @@
 //! guest's memory.
 //!
 //! The engine is the process's: one per guest process, shared by its
-//! threads. A call runs on the calling thread's host stack, so a driver
-//! call that blocks (`vkWaitForFences`) blocks that thread only.
+//! threads. A call runs on the calling thread's host gate stack, so a
+//! driver call that blocks (`vkWaitForFences`) blocks that thread only.
 
 use std::collections::BTreeSet;
 use std::ffi::CString;
@@ -80,11 +80,16 @@ fn engine() -> &'static Engine<VkFn> {
     ENGINE.get_or_init(Engine::new)
 }
 
-/// One call: the result slot written and `STATUS_SUCCESS`; a bad guest
-/// pointer is `STATUS_ACCESS_VIOLATION`, a handle the host never returned
-/// `STATUS_INVALID_HANDLE` (the DLL's thunk then answers its return kind's
-/// failure value, D761). A `void` command has no result to show the
-/// failure in, so it is logged, once per command.
+/// One call: the result slot written and `STATUS_SUCCESS`. A bad pointer
+/// the engine reads or writes itself (a create info, a count, an output
+/// handle, a copied `pNext` node) is `STATUS_ACCESS_VIOLATION`, a handle
+/// the host never returned `STATUS_INVALID_HANDLE`; the DLL's thunk then
+/// answers its return kind's failure value (D761). A `void` command has no
+/// result to show the failure in, so it is logged, once per command.
+///
+/// Pointers passed through to the driver unread are not checked: a bad one
+/// faults in the driver, in host code, and ends the process after a line
+/// naming the command (D761, an exception to invariant 2).
 pub(crate) fn call(
     windows: &dyn WindowSystem,
     log: &dyn Fn(&str),
@@ -94,7 +99,7 @@ pub(crate) fn call(
     result: GuestPtr<u64>,
 ) -> NtStatus {
     let mut scratch = HostScratch::new();
-    let r = engine().call(&SysHost { windows }, &Guest(mem), &mut scratch, command, block);
+    let r = host::running(command, || engine().call(&SysHost { windows }, &Guest(mem), &mut scratch, command, block));
     if let Err(e) = r {
         report_void(log, command, e);
     }

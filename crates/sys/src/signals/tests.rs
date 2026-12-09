@@ -72,6 +72,19 @@ fn fault_line_format() {
     });
 }
 
+#[test]
+fn vulkan_line_names_the_command() {
+    let l = vulkan_line("vkCmdCopyBufferToImage2KHR");
+    assert_eq!(
+        std::str::from_utf8(l.as_bytes()).unwrap(),
+        "minwine: fault in host code during vulkan-1.dll's vkCmdCopyBufferToImage2KHR: the Vulkan driver was \
+         most likely given a bad pointer, which ends the process (D761)\n"
+    );
+    // The longest command name still fits the line.
+    let longest = nt_types::vulkan::COMMANDS.iter().map(|c| c.name).max_by_key(|n| n.len()).unwrap();
+    assert!(vulkan_line(longest).as_bytes().ends_with(b"(D761)\n"), "{longest}");
+}
+
 const RIP: u64 = 0x1_4000_1000;
 
 fn regs() -> [u64; reg::COUNT] {
