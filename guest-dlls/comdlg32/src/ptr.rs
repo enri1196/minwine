@@ -1,6 +1,7 @@
 //! comdlg32's guest-pointer boundary: guest_common's helpers, and the one
-//! place a dialog's own state is reached from the address user32 keeps for
-//! it (D753 §2).
+//! place comdlg32's own values are reached from the addresses it handed
+//! out: a dialog's state, from what user32 keeps for the dialog (D753 §2),
+//! and a COM object, from the `this` the program passes back.
 
 use alloc::boxed::Box;
 
@@ -8,18 +9,30 @@ pub use guest_common::ptr::*;
 
 use crate::imports::ProcessHeap;
 
-/// The `T` at `addr`: a value of comdlg32's own that the function running a
-/// dialog keeps alive until the dialog has ended (a leaked box in the
-/// dialog's `DWLP_USER`, or a value on that function's stack that the
-/// dialog's host refers to). Only the dialog's thread reaches it, through
-/// this shared reference; what changes in it changes only through a
-/// `Cell` or `RefCell` inside it, a `RefCell` borrowed for no longer than a
-/// step that calls neither the program nor user32.
+/// The `T` at `addr`, a value of comdlg32's own that its owner keeps alive
+/// while the reference is used:
+/// - a dialog's state that the function running the dialog keeps until
+///   the dialog has ended (a leaked box the dialog's window refers to, or
+///   a value on that function's stack that the dialog's host refers to),
+///   or a value on a function's stack that a callback it runs is given;
+/// - a COM object (`com.rs`) that a `handles::Table` owns, found live in
+///   it just before (D682 item 6). The table gives it up only at its last
+///   `Release`, so a stale or forged `this` finds nothing instead.
+///
+/// Only shared references are made; what changes in the value changes
+/// only through a `Cell`, an atomic or a `RefCell` inside it, a `RefCell`
+/// borrowed for no longer than a step that calls neither the program nor
+/// user32.
 pub fn leaked<'a, T>(addr: u64) -> &'a T {
     // SAFETY: `addr` is the address of a live `T` that its owner keeps
-    // (and does not move or mutate except through cells) until the dialog
-    // ended: `DialogBoxIndirectParamW` has returned, so no message reaches
-    // the dialog procedure any more. Every reference made here is shared.
+    // (and does not move or mutate except through cells) while the
+    // reference is used: a dialog's state until `DialogBoxIndirectParamW`
+    // has returned, so no message reaches the dialog procedure any more (a
+    // callback's value until the call that runs the callback returns); a
+    // COM object until its table removes it at the last `Release`, which
+    // the program makes after its last call (a program that calls an
+    // object on one thread while releasing it for the last time on another
+    // breaks COM's own rules). Every reference made here is shared.
     unsafe { &*(addr as *const T) }
 }
 

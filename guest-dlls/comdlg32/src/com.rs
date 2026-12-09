@@ -5,8 +5,9 @@
 //! the [`file`] engine; the class factory; and the shell items and item
 //! arrays comdlg32 hands out for the choice.
 //!
-//! The objects are owned by a `handles::Table` (D682 item 6); a method
-//! finds its object there and reaches its state through a `RefCell`,
+//! The objects, items, item arrays and enumerators are owned by
+//! `handles::Table`s (D682 item 6); a method finds its object there (a
+//! stale `this` finds nothing) and reaches a dialog's state through a `RefCell`,
 //! borrowed for steps that call neither the program nor user32. The
 //! dialog's items are comdlg32's own `IShellItem`s of a path, which a
 //! save's new file needs: it does not exist yet, and shell32's items are
@@ -1588,6 +1589,12 @@ struct PathItem {
 
 static ITEM_VTBL: AtomicU64 = AtomicU64::new(0);
 
+/// The items alive, owned as the dialogs are (D682 item 6): a method finds
+/// its item here first, so a call after the last `Release`, or a
+/// `Release` too many, finds nothing instead of freed memory. The arrays
+/// and enumerators have tables of their own.
+static ITEMS: Table<Box<PathItem, ProcessHeap>, 1024> = Table::new();
+
 /// A new item of `path` with one reference; its address.
 fn new_item(path: &[u16]) -> Option<u64> {
     let vt = vtable(&ITEM_VTBL, || IShellItemVtbl {
@@ -1603,16 +1610,22 @@ fn new_item(path: &[u16]) -> Option<u64> {
         compare: f!(i_compare),
     });
     let b = Box::new_in(PathItem { vtbl: vt, refs: AtomicU32::new(1), path: text::of(path) }, ProcessHeap::new());
+    let h = ITEMS.insert(b).ok()?;
     LIVE.fetch_add(1, Ordering::AcqRel);
-    Some(Box::into_raw_with_allocator(b).0 as u64)
+    Some(h)
 }
 
-fn path_item<'a>(this: u64) -> &'a PathItem {
-    ptr::leaked::<PathItem>(this)
+/// The item at `this`, while it is alive.
+fn path_item<'a>(this: u64) -> Option<&'a PathItem> {
+    ITEMS.contains(this).then(|| ptr::leaked::<PathItem>(this))
 }
 
 extern "system" fn i_query_interface(this: u64, iid: u64, out: u64) -> u32 {
     if out == 0 {
+        return E_POINTER;
+    }
+    if path_item(this).is_none() {
+        write_u64(out, 0);
         return E_POINTER;
     }
     match read_guid(iid) {
@@ -1629,13 +1642,13 @@ extern "system" fn i_query_interface(this: u64, iid: u64, out: u64) -> u32 {
 }
 
 extern "system" fn i_add_ref(this: u64) -> u32 {
-    path_item(this).refs.fetch_add(1, Ordering::AcqRel) + 1
+    path_item(this).map_or(0, |i| i.refs.fetch_add(1, Ordering::AcqRel) + 1)
 }
 
 extern "system" fn i_release(this: u64) -> u32 {
-    let n = path_item(this).refs.fetch_sub(1, Ordering::AcqRel) - 1;
-    if n == 0 {
-        drop(ptr::unleak(this as *mut PathItem, ProcessHeap::new()));
+    let Some(i) = path_item(this) else { return 0 };
+    let n = i.refs.fetch_sub(1, Ordering::AcqRel) - 1;
+    if n == 0 && ITEMS.remove(this).is_some() {
         LIVE.fetch_sub(1, Ordering::AcqRel);
     }
     n
@@ -1653,7 +1666,8 @@ extern "system" fn i_get_parent(this: u64, out: u64) -> u32 {
         return E_POINTER;
     }
     write_u64(out, 0);
-    let p = &path_item(this).path;
+    let Some(i) = path_item(this) else { return E_POINTER };
+    let p = &i.path;
     if p.len() <= name::root_len(p) {
         return MK_E_NOOBJECT;
     }
@@ -1668,7 +1682,8 @@ extern "system" fn i_get_display_name(this: u64, sigdn: u32, out: u64) -> u32 {
         return E_POINTER;
     }
     write_u64(out, 0);
-    let p = &path_item(this).path;
+    let Some(i) = path_item(this) else { return E_POINTER };
+    let p = &i.path;
     match sigdn {
         SIGDN_FILESYSPATH | SIGDN_DESKTOPABSOLUTEPARSING | SIGDN_DESKTOPABSOLUTEEDITING => give_string(out, p),
         SIGDN_URL => {
@@ -1687,7 +1702,8 @@ extern "system" fn i_get_attributes(this: u64, mask: u32, out: u64) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
-    let a = file::attributes(&path_item(this).path);
+    let Some(i) = path_item(this) else { return E_POINTER };
+    let a = file::attributes(&i.path);
     let has = if a == u32::MAX {
         SFGAO_FILESYSTEM
     } else if a & 0x10 != 0 {
@@ -1705,8 +1721,9 @@ extern "system" fn i_compare(this: u64, other: u64, _hint: u32, out: u64) -> u32
     if out == 0 {
         return E_POINTER;
     }
+    let Some(i) = path_item(this) else { return E_POINTER };
     let Some(b) = item_path(other) else { return E_INVALIDARG };
-    let a = &path_item(this).path;
+    let a = &i.path;
     let v: i32 = if eq_fold(a, &b) {
         0
     } else {
@@ -1741,6 +1758,10 @@ struct Enum {
 static ARRAY_VTBL: AtomicU64 = AtomicU64::new(0);
 static ENUM_VTBL: AtomicU64 = AtomicU64::new(0);
 
+/// The arrays and enumerators alive, as [`ITEMS`].
+static ARRAYS: Table<Box<Array, ProcessHeap>, 64> = Table::new();
+static ENUMS: Table<Box<Enum, ProcessHeap>, 64> = Table::new();
+
 fn give_array(out: u64, paths: List<W>) -> u32 {
     let vt = vtable(&ARRAY_VTBL, || IShellItemArrayVtbl {
         unknown: IUnknownVtbl {
@@ -1757,17 +1778,26 @@ fn give_array(out: u64, paths: List<W>) -> u32 {
         enum_items: f!(a_enum_items),
     });
     let b = Box::new_in(Array { vtbl: vt, refs: AtomicU32::new(1), paths }, ProcessHeap::new());
+    let Ok(h) = ARRAYS.insert(b) else {
+        write_u64(out, 0);
+        return E_OUTOFMEMORY;
+    };
     LIVE.fetch_add(1, Ordering::AcqRel);
-    write_u64(out, Box::into_raw_with_allocator(b).0 as u64);
+    write_u64(out, h);
     S_OK
 }
 
-fn array<'a>(this: u64) -> &'a Array {
-    ptr::leaked::<Array>(this)
+/// The array at `this`, while it is alive.
+fn array<'a>(this: u64) -> Option<&'a Array> {
+    ARRAYS.contains(this).then(|| ptr::leaked::<Array>(this))
 }
 
 extern "system" fn a_query_interface(this: u64, iid: u64, out: u64) -> u32 {
     if out == 0 {
+        return E_POINTER;
+    }
+    if array(this).is_none() {
+        write_u64(out, 0);
         return E_POINTER;
     }
     match read_guid(iid) {
@@ -1784,13 +1814,13 @@ extern "system" fn a_query_interface(this: u64, iid: u64, out: u64) -> u32 {
 }
 
 extern "system" fn a_add_ref(this: u64) -> u32 {
-    array(this).refs.fetch_add(1, Ordering::AcqRel) + 1
+    array(this).map_or(0, |a| a.refs.fetch_add(1, Ordering::AcqRel) + 1)
 }
 
 extern "system" fn a_release(this: u64) -> u32 {
-    let n = array(this).refs.fetch_sub(1, Ordering::AcqRel) - 1;
-    if n == 0 {
-        drop(ptr::unleak(this as *mut Array, ProcessHeap::new()));
+    let Some(a) = array(this) else { return 0 };
+    let n = a.refs.fetch_sub(1, Ordering::AcqRel) - 1;
+    if n == 0 && ARRAYS.remove(this).is_some() {
         LIVE.fetch_sub(1, Ordering::AcqRel);
     }
     n
@@ -1818,8 +1848,9 @@ extern "system" fn a_get_attributes(this: u64, _flags: u32, mask: u32, out: u64)
     if out == 0 {
         return E_POINTER;
     }
+    let Some(arr) = array(this) else { return E_POINTER };
     let mut all = mask;
-    for p in array(this).paths.iter() {
+    for p in arr.paths.iter() {
         let Some(i) = new_item(p) else { return E_OUTOFMEMORY };
         let mut a = 0u32;
         i_get_attributes(i, mask, ptr::addr_of(&mut a));
@@ -1834,7 +1865,8 @@ extern "system" fn a_get_count(this: u64, out: u64) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
-    write_u32(out, array(this).paths.len() as u32);
+    let Some(arr) = array(this) else { return E_POINTER };
+    write_u32(out, arr.paths.len() as u32);
     S_OK
 }
 
@@ -1842,7 +1874,11 @@ extern "system" fn a_get_item_at(this: u64, i: u32, out: u64) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
-    match array(this).paths.get(i as usize) {
+    let Some(arr) = array(this) else {
+        write_u64(out, 0);
+        return E_POINTER;
+    };
+    match arr.paths.get(i as usize) {
         Some(p) => give_item(out, p),
         None => {
             write_u64(out, 0);
@@ -1853,6 +1889,10 @@ extern "system" fn a_get_item_at(this: u64, i: u32, out: u64) -> u32 {
 
 extern "system" fn a_enum_items(this: u64, out: u64) -> u32 {
     if out == 0 {
+        return E_POINTER;
+    }
+    if array(this).is_none() {
+        write_u64(out, 0);
         return E_POINTER;
     }
     give_enum(out, this, 0)
@@ -1870,19 +1910,29 @@ fn give_enum(out: u64, arr: u64, at: u32) -> u32 {
         reset: f!(e_reset),
         clone: f!(e_clone),
     });
-    a_add_ref(arr);
     let b = Box::new_in(Enum { vtbl: vt, refs: AtomicU32::new(1), array: arr, at: Cell::new(at) }, ProcessHeap::new());
+    let Ok(h) = ENUMS.insert(b) else {
+        write_u64(out, 0);
+        return E_OUTOFMEMORY;
+    };
+    // The enumerator keeps its array alive.
+    a_add_ref(arr);
     LIVE.fetch_add(1, Ordering::AcqRel);
-    write_u64(out, Box::into_raw_with_allocator(b).0 as u64);
+    write_u64(out, h);
     S_OK
 }
 
-fn enumerator<'a>(this: u64) -> &'a Enum {
-    ptr::leaked::<Enum>(this)
+/// The enumerator at `this`, while it is alive.
+fn enumerator<'a>(this: u64) -> Option<&'a Enum> {
+    ENUMS.contains(this).then(|| ptr::leaked::<Enum>(this))
 }
 
 extern "system" fn e_query_interface(this: u64, iid: u64, out: u64) -> u32 {
     if out == 0 {
+        return E_POINTER;
+    }
+    if enumerator(this).is_none() {
+        write_u64(out, 0);
         return E_POINTER;
     }
     match read_guid(iid) {
@@ -1899,17 +1949,18 @@ extern "system" fn e_query_interface(this: u64, iid: u64, out: u64) -> u32 {
 }
 
 extern "system" fn e_add_ref(this: u64) -> u32 {
-    enumerator(this).refs.fetch_add(1, Ordering::AcqRel) + 1
+    enumerator(this).map_or(0, |e| e.refs.fetch_add(1, Ordering::AcqRel) + 1)
 }
 
 extern "system" fn e_release(this: u64) -> u32 {
-    let e = enumerator(this);
+    let Some(e) = enumerator(this) else { return 0 };
     let n = e.refs.fetch_sub(1, Ordering::AcqRel) - 1;
     if n == 0 {
         let arr = e.array;
-        drop(ptr::unleak(this as *mut Enum, ProcessHeap::new()));
-        a_release(arr);
-        LIVE.fetch_sub(1, Ordering::AcqRel);
+        if ENUMS.remove(this).is_some() {
+            a_release(arr);
+            LIVE.fetch_sub(1, Ordering::AcqRel);
+        }
     }
     n
 }
@@ -1919,8 +1970,9 @@ extern "system" fn e_next(this: u64, count: u32, out: u64, fetched: u64) -> u32 
     if out == 0 || (count > 1 && fetched == 0) {
         return E_POINTER;
     }
-    let e = enumerator(this);
-    let paths = &array(e.array).paths;
+    let Some(e) = enumerator(this) else { return E_POINTER };
+    let Some(arr) = array(e.array) else { return E_UNEXPECTED };
+    let paths = &arr.paths;
     let mut n = 0u32;
     while n < count && (e.at.get() as usize) < paths.len() {
         let Some(i) = new_item(&paths[e.at.get() as usize]) else { break };
@@ -1935,15 +1987,17 @@ extern "system" fn e_next(this: u64, count: u32, out: u64, fetched: u64) -> u32 
 }
 
 extern "system" fn e_skip(this: u64, count: u32) -> u32 {
-    let e = enumerator(this);
-    let len = array(e.array).paths.len() as u32;
+    let Some(e) = enumerator(this) else { return E_POINTER };
+    let Some(arr) = array(e.array) else { return E_UNEXPECTED };
+    let len = arr.paths.len() as u32;
     let to = e.at.get().saturating_add(count);
     e.at.set(to.min(len));
     if to <= len { S_OK } else { S_FALSE }
 }
 
 extern "system" fn e_reset(this: u64) -> u32 {
-    enumerator(this).at.set(0);
+    let Some(e) = enumerator(this) else { return E_POINTER };
+    e.at.set(0);
     S_OK
 }
 
@@ -1951,6 +2005,9 @@ extern "system" fn e_clone(this: u64, out: u64) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
-    let e = enumerator(this);
+    let Some(e) = enumerator(this) else {
+        write_u64(out, 0);
+        return E_POINTER;
+    };
     give_enum(out, e.array, e.at.get())
 }
