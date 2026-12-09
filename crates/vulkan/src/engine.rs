@@ -752,7 +752,8 @@ impl<F: Copy> Engine<F> {
         out: u64,
     ) -> Result<u64, CallError> {
         const INFO: u64 = size_of::<SwapchainCreateInfo>() as u64;
-        let mut windows = Vec::with_capacity(count as usize);
+        // Grown as the infos are read: the guest picks `count`.
+        let mut windows = Vec::new();
         for i in 0..u64::from(count) {
             let mut info = [0u8; size_of::<SwapchainCreateInfo>()];
             mem.read(infos + i * INFO, &mut info)?;
@@ -820,6 +821,7 @@ impl<F: Copy> Engine<F> {
             return Ok(vk_result(r));
         }
         let mut overall = r;
+        // `count` swapchains were read above, so this is bounded by them.
         let mut per = vec![0u8; count * size_of::<u32>()];
         if results != 0 {
             mem.read(results, &mut per)?;
@@ -1064,13 +1066,23 @@ fn block(args: &[u64]) -> [u64; BLOCK_SLOTS] {
     b
 }
 
-/// `n` handles or pointers, an array of `u64`.
+/// `n` handles or pointers, an array of `u64`. The guest picks `n`, so the
+/// array is read in chunks: what this allocates grows only with what was
+/// read, and a count larger than the array faults on the array (D761).
 fn read_handles(mem: &dyn Memory, addr: u64, n: usize) -> Result<Vec<u64>, Fault> {
-    let mut bytes = vec![0u8; size_of::<u64>() * n];
-    if n > 0 {
-        mem.read(addr, &mut bytes)?;
+    const CHUNK: usize = 512;
+    let mut chunk = [0u8; CHUNK * size_of::<u64>()];
+    let mut handles = Vec::new();
+    let (mut at, mut left) = (addr, n);
+    while left > 0 {
+        let k = left.min(CHUNK);
+        let bytes = &mut chunk[..k * size_of::<u64>()];
+        mem.read(at, bytes)?;
+        handles.extend(bytes.as_chunks::<{ size_of::<u64>() }>().0.iter().map(|c| u64::from_le_bytes(*c)));
+        at = at.checked_add(bytes.len() as u64).ok_or(Fault)?;
+        left -= k;
     }
-    Ok(bytes.as_chunks::<{ size_of::<u64>() }>().0.iter().map(|c| u64::from_le_bytes(*c)).collect())
+    Ok(handles)
 }
 
 /// A `VkExtent2D` at `at`.

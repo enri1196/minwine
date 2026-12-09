@@ -814,3 +814,50 @@ fn destroying_an_instance_or_device_forgets_what_was_under_it() {
     call(&e, &h, "vkDestroyInstance", &[INSTANCE, 0]).unwrap();
     assert_eq!(h.seen.borrow().released, [TOKEN]);
 }
+
+/// The guest's memory, recording the longest single access.
+struct Recording<'m> {
+    inner: &'m FakeMemory,
+    longest: Cell<usize>,
+}
+
+impl Memory for Recording<'_> {
+    fn read(&self, addr: u64, buf: &mut [u8]) -> Result<(), crate::memory::Fault> {
+        self.longest.set(self.longest.get().max(buf.len()));
+        self.inner.read(addr, buf)
+    }
+
+    fn write(&self, addr: u64, data: &[u8]) -> Result<(), crate::memory::Fault> {
+        self.longest.set(self.longest.get().max(data.len()));
+        self.inner.write(addr, data)
+    }
+}
+
+#[test]
+fn guest_counts_are_read_before_they_size_anything() {
+    let m = FakeMemory::new();
+    let (e, h) = win32_setup(&m);
+    let rec = Recording { inner: &m, longest: Cell::new(0) };
+    let run = |name: &str, args: &[u64]| {
+        let mut block = [0u64; BLOCK_SLOTS];
+        block[..args.len()].copy_from_slice(args);
+        let mut scratch: &FakeMemory = &m;
+        e.call(&h, &rec, &mut scratch as &mut dyn Scratch, command_index(name).unwrap(), &block)
+    };
+    // Two handles' worth of array behind a count of 2^32 - 1.
+    let two = m.zeroed(16);
+    assert_eq!(run("vkFreeCommandBuffers", &[DEVICE, 0xC0, u64::from(u32::MAX), two]), Err(CallError::Fault));
+    let (present, _) = present_info(&m);
+    m.write_u32(present + offset_of!(PresentInfo, swapchain_count) as u64, u32::MAX).unwrap();
+    assert_eq!(run("vkQueuePresentKHR", &[QUEUE, present]), Err(CallError::Fault));
+    let info = swapchain_info(&m, SURFACE, 800, 600);
+    assert_eq!(
+        run("vkCreateSharedSwapchainsKHR", &[DEVICE, u64::from(u32::MAX), info, 0, m.zeroed(8)]),
+        Err(CallError::Fault)
+    );
+    assert!(rec.longest.get() <= 4096, "the longest access was {} bytes", rec.longest.get());
+    // A count that matches its array still reads all of it.
+    let many: Vec<u8> = (0..1000u64).flat_map(|i| (0x9000 + i).to_le_bytes()).collect();
+    let handles = read_handles(&m, m.map(&many), 1000).unwrap();
+    assert_eq!((handles.len(), handles[999]), (1000, 0x9000 + 999));
+}
