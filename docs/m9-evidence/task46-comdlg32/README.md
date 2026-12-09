@@ -270,3 +270,6 @@ Both runs ran on Windows Server 2025 (build 26100) with a default printer,
   end; the child `color-fault then font` ended in 0xC000041D after
   ChooseColorW's fault left a live `#32770` window, and DllCanUnloadNow
   was S_FALSE after every object was released. D760 follows it.
+- `run-48397794973` (run 7): built from `01c56310`. Exit 0,
+  `t46_comdlg32: 0 failures`: every check holds on Windows, with the
+  calls that fault inside comdlg32 in their own child processes (D760).
