@@ -1,0 +1,26 @@
+observe printers default 1 (0) enum 0 needed 6200 count 0
+observe PrintDlgW default 1 error 0x0
+observe PrintDlgA default 1 error 0x0
+observe PrintDlgExW NULL fault 0xc0000005
+observe PrintDlgExW default 0x00000000 error 0x0
+observe open NULL error 2
+FAIL open CDM_GETFOLDERPATH at CDN_INITDONE got "########" want ""
+observe open CDM_GETFOLDERPATH at CDN_INITDONE -1 "########"
+observe open CDN_FOLDERCHANGE 1 before CDN_INITDONE 0
+observe open hook gets the program's OPENFILENAME 1 1
+observe multi nFileExtension 0
+observe open A hook gets the program's OPENFILENAMEA 1
+observe color NULL error 2
+observe color no custom colours fault 0xc0000005
+observe color no custom colours hook ran 0
+observe color SETRGB of no box's colour at WM_APP 0x123456
+observe font face Arial dpi 96
+observe font mode 0 lfHeight -16 iPointSize 120 nFontType 0x6404 quality 1 out 3 clip 2
+observe font mode 0 style Regular
+observe font mode 1 lfHeight -19 iPointSize 140 nFontType 0x6104 quality 1 out 3 clip 2
+observe font mode 1 style Bold
+observe font mode 2 lfHeight -16 iPointSize 120 nFontType 0x6404 quality 1 out 3 clip 2
+observe font mode 2 style Regular
+observe font mode 3 lfHeight -16 iPointSize 120 nFontType 0x6404 quality 1 out 3 clip 2
+observe font mode 3 style Regular
+observe font A begins

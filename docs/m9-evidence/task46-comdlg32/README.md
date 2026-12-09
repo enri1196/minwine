@@ -253,3 +253,7 @@ Both runs ran on Windows Server 2025 (build 26100) with a default printer,
   (0xC000041D, an exception in a callback) after `observe font mode 3`;
   the print, winspool, file-dialog and colour lines before it are D756's
   observations.
+- `run-48385001354` (run 3): built from `128335fa`. Exit -1073740771
+  (0xC000041D) again in `ChooseFontA`, right after `observe font A begins`,
+  so the missing `lpszStyle` was not the cause; the lines before it are
+  D757's observations.
