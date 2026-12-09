@@ -8,7 +8,7 @@
 //! current choice. `CF_ENABLEHOOK`'s hook gets each message first, and
 //! `WM_CHOOSEFONT_GETLOGFONT` answers the current choice.
 
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 
 use commdlg::font::{self as fm, STYLES};
 use commdlg::{eq_fold, err, fold};
@@ -51,6 +51,7 @@ const BOLD_FONTTYPE: u16 = 0x100;
 const ITALIC_FONTTYPE: u16 = 0x200;
 const REGULAR_FONTTYPE: u16 = 0x400;
 const SCREEN_FONTTYPE: u16 = 0x2000;
+const SIMULATED_FONTTYPE: u16 = 0x8000;
 
 const RASTER_FONTTYPE: u32 = 0x1;
 const DEVICE_FONTTYPE: u32 = 0x2;
@@ -179,10 +180,10 @@ fn run(p: u64, ansi: bool) -> u32 {
         crate::not_built(0x400, b"ChooseFont: CF_ENABLETEMPLATE(HANDLE)");
         return fail(err::CDERR_INITIALIZATION);
     }
+    // A NULL lpLogFont still shows the dialog (D756, observed: Cancel
+    // gives FALSE and no error); nothing is read from it or written to it
+    // (inferred).
     let lfp = field!(c, ChooseFontW.log_font).read();
-    if lfp == 0 {
-        return fail(err::CDERR_INITIALIZATION);
-    }
     let (min, max) = (field!(c, ChooseFontW.size_min).read(), field!(c, ChooseFontW.size_max).read());
     if flags & CF_LIMITSIZE != 0 && max < min {
         return fail(err::CFERR_MAXLESSTHANMIN);
@@ -213,7 +214,7 @@ fn run(p: u64, ansi: bool) -> u32 {
         underline: false,
         charset: DEFAULT_CHARSET,
     };
-    if flags & CF_INITTOLOGFONTSTRUCT != 0 {
+    if flags & CF_INITTOLOGFONTSTRUCT != 0 && lfp != 0 {
         let lf = read_lf(lfp, ansi);
         st.face = text::of(face_of(&lf.face_name));
         st.style = fm::style_of(lf.weight, lf.italic != 0);
@@ -286,6 +287,9 @@ fn read_lf(p: u64, ansi: bool) -> LogFontW {
 }
 
 fn write_lf(p: u64, ansi: bool, lf: &LogFontW) {
+    if p == 0 {
+        return;
+    }
     if !ansi {
         GuestPtr::<LogFontW>::new(p).write(*lf);
         return;
@@ -837,6 +841,12 @@ fn write_result(b: &Cf) {
     let mut ty = SCREEN_FONTTYPE;
     if weight >= 600 {
         ty |= BOLD_FONTTYPE;
+        // A face with no bold style of its own is made bold by the font
+        // mapper (D756: Windows set SIMULATED_FONTTYPE for Marlett's Bold,
+        // observed; that it follows from the face is inferred).
+        if styles_lack_bold(&b.face) {
+            ty |= SIMULATED_FONTTYPE;
+        }
     }
     if italic {
         ty |= ITALIC_FONTTYPE;
@@ -857,6 +867,32 @@ fn write_result(b: &Cf) {
             }
         }
     }
+}
+
+/// Whether face `face` is installed with no bold style (its styles
+/// enumerated, none of weight 600 or more).
+fn styles_lack_bold(face: &[u16]) -> bool {
+    let mut lf = LogFontW { char_set: DEFAULT_CHARSET, ..LogFontW::default() };
+    let n = face.len().min(31);
+    lf.face_name[..n].copy_from_slice(&face[..n]);
+    // (any style seen, a bold one seen)
+    let seen = (Cell::new(false), Cell::new(false));
+    let dc = k::GetDC(0);
+    let proc_ = bold_proc as extern "system" fn(u64, u64, u32, u64) -> i32;
+    k::EnumFontFamiliesExW(dc, GuestPtr::of(&mut lf).addr(), proc_ as usize as u64, &seen as *const _ as u64, 0);
+    k::ReleaseDC(0, dc);
+    seen.0.get() && !seen.1.get()
+}
+
+extern "system" fn bold_proc(elf: u64, _ntm: u64, _ty: u32, lp: u64) -> i32 {
+    let seen = ptr::leaked::<(Cell<bool>, Cell<bool>)>(lp);
+    seen.0.set(true);
+    let lf = field!(GuestPtr::<EnumLogFontExW>::new(elf), EnumLogFontExW.elf_log_font).read();
+    if lf.weight >= 600 {
+        seen.1.set(true);
+        return 0;
+    }
+    1
 }
 
 /// `WM_DRAWITEM` for the sample.

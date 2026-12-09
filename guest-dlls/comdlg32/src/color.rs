@@ -131,6 +131,10 @@ fn run(p: u64) -> u32 {
     }
     let cust = field!(c, ChooseColorW.cust_colors).read();
     if cust == 0 {
+        // Windows reads the array before any dialog shows and faults on
+        // NULL (D756, observed: the fault reached the caller's handler,
+        // not a callback's).
+        crate::fault();
         return fail(err::CDERR_INITIALIZATION);
     }
     let mut custom = [0u32; 16];

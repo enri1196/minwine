@@ -155,7 +155,10 @@ fn run(p: u64, save: bool, ansi: bool) -> u32 {
     }
     let flags = field!(o, OpenFileNameW.flags).read();
     let (buf, max) = (field!(o, OpenFileNameW.file).read(), field!(o, OpenFileNameW.max_file).read() as usize);
-    if buf == 0 || max == 0 {
+    // A NULL lpstrFile still shows the dialog (D756, observed: Cancel
+    // gives FALSE and no error); a buffer of no units is refused
+    // (inferred).
+    if buf != 0 && max == 0 {
         return fail(err::CDERR_INITIALIZATION);
     }
     if flags & (OFN_ENABLETEMPLATE | OFN_ENABLETEMPLATEHANDLE) != 0 {
@@ -173,13 +176,17 @@ fn run(p: u64, save: bool, ansi: bool) -> u32 {
     if flags & OFN_ALLOWMULTISELECT != 0 && flags & OFN_EXPLORER == 0 {
         crate::not_built(0x8, b"GetOpenFileName: the old-style multiple selection (one file is chosen)");
     }
+    // Windows left lpstrCustomFilter as passed when a listed type was
+    // chosen (D756, observed); minwine does not offer it as a type.
     if field!(o, OpenFileNameW.custom_filter).read() != 0 {
-        crate::not_built(0x800, b"GetOpenFileName/GetSaveFileName: lpstrCustomFilter (not offered, not written)");
+        crate::not_built(0x800, b"GetOpenFileName/GetSaveFileName: lpstrCustomFilter offered as a type");
     }
 
     // The initial name: a name the buffer holds (with a folder, the folder
     // is where the dialog starts).
-    let initial = if ansi {
+    let initial = if buf == 0 {
+        text::new()
+    } else if ansi {
         let n = (0..max).find(|&i| GuestPtr::<u8>::new(buf).add(i).read() == 0).unwrap_or(max);
         text::from_a(buf, n)
     } else {
@@ -248,7 +255,10 @@ fn run(p: u64, save: bool, ansi: bool) -> u32 {
         return fail(0);
     };
     if let Err(e) = write_back(&call, &outcome) {
-        return fail(e);
+        // Too small a buffer: TRUE, with FNERR_BUFFERTOOSMALL and the size
+        // needed in the buffer (D756, observed for one file).
+        crate::set_error(e);
+        return 1;
     }
     // The open dialog always moves the current directory (Learn:
     // OFN_NOCHANGEDIR is ineffective for it); a save unless told not to.
@@ -265,6 +275,9 @@ fn run(p: u64, save: bool, ansi: bool) -> u32 {
 /// `lpstrFileTitle`, `nFilterIndex` and the flags. `FNERR_BUFFERTOOSMALL`
 /// (with the size needed in the buffer's first two bytes) when it does
 /// not fit.
+///
+/// A NULL `lpstrFile` gets nothing, the other members are written
+/// (inferred, D756: the least harm, the case observes OK's answer).
 fn write_back(call: &Call, out: &Outcome) -> Result<(), u32> {
     let o = Ofn::new(call.ofn);
     let (buf, max) = (field!(o, OpenFileNameW.file).read(), field!(o, OpenFileNameW.max_file).read() as usize);
@@ -297,7 +310,9 @@ fn write_back(call: &Call, out: &Outcome) -> Result<(), u32> {
     }
     let bytes = call.ansi.then(|| text::to_a(&units));
     let needed = bytes.as_ref().map_or(units.len(), |b| b.len());
-    if let Some(n) = result::too_small(needed, max) {
+    if buf == 0 {
+        // Nothing to write the names into.
+    } else if let Some(n) = result::too_small(needed, max) {
         if max >= 1 {
             if call.ansi && max < 2 {
                 ptr::write_u8(buf, n as u8);
@@ -309,7 +324,9 @@ fn write_back(call: &Call, out: &Outcome) -> Result<(), u32> {
     }
     match &bytes {
         Some(b) => {
-            ptr::write_bytes(GuestPtr::new(buf), b);
+            if buf != 0 {
+                ptr::write_bytes(GuestPtr::new(buf), b);
+            }
             // The offsets in bytes: the lengths of the prefixes.
             let count = |u: &[u16]| text::to_a(u).len() as u16;
             if multi {
@@ -321,6 +338,7 @@ fn write_back(call: &Call, out: &Outcome) -> Result<(), u32> {
                 ext_off = if ext == 0 { 0 } else { count(&p[..usize::from(ext)]) };
             }
         }
+        None if buf == 0 => {}
         None => {
             let s = ptr::GuestSlice::<u16>::new(GuestPtr::new(buf), units.len());
             for (i, &c) in units.iter().enumerate() {

@@ -6,13 +6,15 @@
 //! - `EnumPrintersW` lists none;
 //! - `GetDefaultPrinterW` finds none (`ERROR_FILE_NOT_FOUND`, Learn's
 //!   answer when there is no default printer);
-//! - `OpenPrinterW`, `DocumentPropertiesW` and `DeviceCapabilitiesW` find
-//!   no printer of the name (`ERROR_INVALID_PRINTER_NAME`);
-//! - `ClosePrinter` and `GetPrinterW` get no valid handle
-//!   (`ERROR_INVALID_HANDLE`).
+//! - `OpenPrinterW` and `DeviceCapabilitiesW` find no printer of the name
+//!   (`ERROR_INVALID_PRINTER_NAME`);
+//! - `ClosePrinter`, `GetPrinterW` and `DocumentPropertiesW` get no valid
+//!   handle (`ERROR_INVALID_HANDLE`).
 //!
-//! Each is a failure Learn documents for the function. That these are the
-//! failures Windows picks on a machine without printers is inferred.
+//! Each is a failure Learn documents for the function. Windows gives these
+//! codes for a missing printer name and a NULL handle (D756, observed on a
+//! machine with a printer); `GetDefaultPrinterW` and `EnumPrintersW` on a
+//! machine without one are inferred.
 //! comdlg32's print dialogs ask these functions (D753 §8).
 
 #![no_std]
@@ -109,7 +111,8 @@ pub extern "system" fn GetPrinterW(_printer: u64, _level: u32, _buffer: u64, _si
 
 /// `LONG DocumentPropertiesW(HWND hWnd, HANDLE hPrinter, LPWSTR
 /// pDeviceName, PDEVMODEW pDevModeOutput, PDEVMODEW pDevModeInput, DWORD
-/// fMode)`: -1, no printer of the name (D753 §8).
+/// fMode)`: -1 with `ERROR_INVALID_HANDLE`, no printer handle existing
+/// (D756, observed with a NULL handle and a missing name).
 pub extern "system" fn DocumentPropertiesW(
     _hwnd: u64,
     _printer: u64,
@@ -118,7 +121,7 @@ pub extern "system" fn DocumentPropertiesW(
     _input: u64,
     _mode: u32,
 ) -> i32 {
-    fail(ERROR_INVALID_PRINTER_NAME, -1)
+    fail(ERROR_INVALID_HANDLE, -1)
 }
 
 /// `int DeviceCapabilitiesW(LPCWSTR pDevice, LPCWSTR pPort, WORD

@@ -43,6 +43,16 @@ guest_common::explicit_allocators_only!();
 /// The once-a-process diagnostics (D753 §3 "Not built").
 pub(crate) static NOTED: guest_common::log::Once = guest_common::log::Once::new();
 
+/// `STATUS_ACCESS_VIOLATION`.
+const ACCESS_VIOLATION: u32 = 0xC000_0005;
+
+/// Fault as Windows does on a NULL structure or array it reads without a
+/// check (D756): the guest's access violation, raised without reading
+/// NULL (as bcrypt's probes do).
+pub(crate) fn fault() {
+    k::RtlRaiseStatus(ACCESS_VIOLATION);
+}
+
 /// One diagnostic line a process for `bit`.
 pub(crate) fn not_built(bit: u64, what: &[u8]) {
     NOTED.log(bit, &[b"comdlg32: ", what, b" not built yet (D753)"]);

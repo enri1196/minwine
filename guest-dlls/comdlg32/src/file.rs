@@ -653,11 +653,14 @@ fn init(c: &RefCell<Session>, h: u64) {
         let child = ofn::make_hook(call, h);
         c.borrow_mut().hook = child;
     }
-    let folder = c.borrow().folder.clone();
+    // CDN_INITDONE comes before the first folder is entered: Windows'
+    // CDM_GETFOLDERPATH answered an empty string there (D756, observed),
+    // and CDN_FOLDERCHANGE follows (inferred).
+    let folder = core::mem::replace(&mut c.borrow_mut().folder, text::new());
+    notify(c, h, Event::InitDone);
     if !go(c, h, &folder, true) {
         go(c, h, &[], true);
     }
-    notify(c, h, Event::InitDone);
     k::SetFocus(item(h, CMB13));
 }
 

@@ -77,10 +77,12 @@ pub extern "system" fn PrintDlgA(p: u64) -> u32 {
 
 /// `HRESULT PrintDlgExW(LPPRINTDLGEXW)`: `E_FAIL` with
 /// `PDERR_NODEFAULTPRN` (inferred: Learn lists E_FAIL among its failures);
-/// NULL is `E_POINTER`, a wrong size `E_INVALIDARG` (D753 §8).
+/// a wrong size is `E_INVALIDARG` (D753 §8). NULL faults, as on Windows
+/// (D756, observed).
 #[unsafe(no_mangle)]
 pub extern "system" fn PrintDlgExW(p: u64) -> u32 {
     if p == 0 {
+        crate::fault();
         return E_POINTER;
     }
     let pd = GuestPtr::<PrintDlgExW>::new(p);

@@ -4947,11 +4947,12 @@ is not checked`.
   `SFGAO_FILESYSTEM` and `SFGAO_READONLY` come from the file's attributes.
   `SHCreateItemFromParsingName` takes drive paths of existing files and
   folders.
-- **No printer** (D753 §8): GetDefaultPrinterW fails with
+- **No printer** (D753 §8, D756): GetDefaultPrinterW fails with
   `ERROR_FILE_NOT_FOUND`; EnumPrintersW succeeds with none at levels 1, 2,
-  4 and 5; OpenPrinterW, DocumentPropertiesW and DeviceCapabilitiesW fail
-  with `ERROR_INVALID_PRINTER_NAME`; ClosePrinter and GetPrinterW with
-  `ERROR_INVALID_HANDLE`.
+  4 and 5; OpenPrinterW and DeviceCapabilitiesW fail with
+  `ERROR_INVALID_PRINTER_NAME`; ClosePrinter, GetPrinterW and
+  DocumentPropertiesW with `ERROR_INVALID_HANDLE` (the codes Windows gives
+  for a missing printer name and a NULL handle, native run 48380222015).
 
 ## M10 vulkan-1.dll's command table (D754)
 
