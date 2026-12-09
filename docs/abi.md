@@ -4928,8 +4928,8 @@ is not checked`.
 - **The dialog object.** A FileOpenDialog or FileSaveDialog is a
   process-heap block whose first three words are the vtables of
   `IFileOpenDialog`/`IFileSaveDialog`, `IFileDialogCustomize` (the
-  object's address + 8) and `IOleWindow` (+ 16). Live objects are counted
-  for DllCanUnloadNow. Show returns `HRESULT_FROM_WIN32(ERROR_CANCELLED)`
+  object's address + 8) and `IOleWindow` (+ 16). DllCanUnloadNow answers
+  S_FALSE always (D760). Show returns `HRESULT_FROM_WIN32(ERROR_CANCELLED)`
   (0x800704C7) on Cancel. The result items are comdlg32's own
   `IShellItem`s over a path (a save's file may not exist): `GetDisplayName`
   gives the path for `SIGDN_FILESYSPATH`, `SIGDN_DESKTOPABSOLUTEPARSING`

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-09
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D760
 - **Superseded by:** —
 
 **Decision.** Native run 5 of `t46_comdlg32` is the first to reach the

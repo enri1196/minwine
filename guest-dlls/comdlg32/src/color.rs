@@ -131,9 +131,12 @@ fn run(p: u64) -> u32 {
     }
     let cust = field!(c, ChooseColorW.cust_colors).read();
     if cust == 0 {
-        // Windows reads the array before any dialog shows and faults on
-        // NULL (D756, observed: the fault reached the caller's handler,
-        // not a callback's).
+        // Windows faults on NULL before the hook's WM_INITDIALOG (D756,
+        // observed: the fault reached the caller's handler, not a
+        // callback's). Its dialog window exists by then and is left
+        // alive, breaking the next dialog of the process (D760, observed
+        // in run 6); minwine faults before it makes a window, as a broken
+        // process helps no program and the hook sees the same either way.
         crate::fault();
         return fail(err::CDERR_INITIALIZATION);
     }

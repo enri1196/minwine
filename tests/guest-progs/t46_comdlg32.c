@@ -2,7 +2,7 @@
 // link: comdlg32 shell32 ole32 user32 gdi32 winspool
 // cflags: -fms-extensions -fasynchronous-unwind-tables
 //
-// M9 Task 46 follow-up (D753, D756 to D759): comdlg32.dll's dialogs,
+// M9 Task 46 follow-up (D753, D756 to D760): comdlg32.dll's dialogs,
 // driven as a person drives them. Each dialog runs modal; a hook
 // (GetOpenFileName, GetSaveFileName, ChooseColor, ChooseFont) or an
 // IFileDialogEvents sink (the COM file dialogs) sets its controls and
@@ -17,9 +17,9 @@
 // Self-checking (D49): "FAIL <what>" for each difference and the failure
 // count as the exit code. Where D753 or a later decision says "inferred",
 // the check is minwine's rule and an "observe" line prints the value for
-// a native run to settle. What native runs 2 to 5 (GitHub runs
-// 48380222015, 48385001354, 48388330695 and 48392081766) showed is
-// checked as Windows' rule (D756 to D759; evidence in
+// a native run to settle. What native runs 2 to 6 (GitHub runs
+// 48380222015, 48385001354, 48388330695, 48392081766 and 48395097649)
+// showed is checked as Windows' rule (D756 to D760; evidence in
 // docs/m9-evidence/task46-comdlg32/). No goldens.
 //
 // Native run 1 (run 48376010093) ended in an access violation with its
@@ -32,7 +32,9 @@
 // up (run 5: a thread timer left in the queue), so they run only in
 // child processes ("run <tests>"), with what they leave in the queue and
 // the next dialogs after them, and the rest runs in the case's own
-// process again (D759). So: stdout is unbuffered; the calls on bad
+// process again (D759), which run 6 ran to its end. Windows' ChooseColorW
+// leaves a live #32770 window behind its fault and the next dialog then
+// fails (run 6, D760): that child's exit code is printed, not checked. So: stdout is unbuffered; the calls on bad
 // arguments run under __try (a fault is an "observe ... fault" line);
 // every dialog the case opens has a hook that ends it; ChooseFontA runs
 // in child processes ("fontA <n>", one variant each); each child's exit
@@ -1420,7 +1422,8 @@ static void test_com_save(void) {
     if (!d) {
         return;
     }
-    // comdlg32's DllCanUnloadNow: S_FALSE while a dialog object lives.
+    // comdlg32's DllCanUnloadNow: S_FALSE while a dialog object lives
+    // (run 5) and after (runs 5 and 6, D760).
     HRESULT(WINAPI * can_unload)(void) =
         (HRESULT(WINAPI *)(void))(void *)GetProcAddress(GetModuleHandleW(L"comdlg32.dll"), "DllCanUnloadNow");
     check("DllCanUnloadNow", can_unload != NULL);
@@ -1474,11 +1477,9 @@ static void test_com_save(void) {
     if (f) {
         IShellItem_Release(f);
     }
-    // None left: S_OK (minwine's rule, inferred).
+    // None left: still S_FALSE (runs 5 and 6).
     if (can_unload) {
-        HRESULT u = can_unload();
-        printf("observe DllCanUnloadNow after 0x%lx\n", (unsigned long)u);
-        expect("DllCanUnloadNow after", u, S_OK);
+        expect("DllCanUnloadNow after", can_unload(), S_FALSE);
     }
 }
 
@@ -1671,8 +1672,9 @@ static void run_test(const char *name) {
 }
 
 // The tests of `names` in a child process ("run <names>"), its exit code
-// checked; the parent goes on whatever the child does.
-static void in_child_process(const char *what, const WCHAR *names) {
+// printed and, if `checked`, checked; the parent goes on whatever the
+// child does.
+static void in_child_process(const char *what, const WCHAR *names, int checked) {
     if (!self_path[0]) {
         DWORD n = GetModuleFileNameW(NULL, self_path, MAX_PATH);
         self_path[n < MAX_PATH ? n : MAX_PATH - 1] = 0;
@@ -1683,9 +1685,11 @@ static void in_child_process(const char *what, const WCHAR *names) {
     printf("observe child %s begins\n", what);
     long long code = run_child(arg);
     printf("observe child %s exit 0x%llx\n", what, (unsigned long long)(DWORD)code);
-    char label[96];
-    snprintf(label, sizeof label, "child %s exit", what);
-    expect(label, code, 0);
+    if (checked) {
+        char label[96];
+        snprintf(label, sizeof label, "child %s exit", what);
+        expect(label, code, 0);
+    }
 }
 
 int main(int argc, char **argv) {
@@ -1714,16 +1718,20 @@ int main(int argc, char **argv) {
     }
     // The calls Windows faults on, in child processes: alone (what the
     // fault leaves in the queue), then dispatching it, then a dialog test
-    // after it (run 5's child ended in 0xC0000409 there).
-    in_child_process("color-fault", L"color-fault");
-    in_child_process("color-fault then pump", L"color-fault pump");
-    in_child_process("color-fault then font", L"color-fault font");
-    in_child_process("printdlgex-fault", L"printdlgex-fault");
-    in_child_process("printdlgex-fault then pump", L"printdlgex-fault pump");
-    in_child_process("printdlgex-fault then font", L"printdlgex-fault font");
+    // after it. Windows' ChooseColorW leaves a live #32770 window behind
+    // its fault, and the next dialog in that process ends in 0xC000041D
+    // (run 6): that child's exit is Windows' evidence, printed, not
+    // checked; minwine faults before it makes a window (D760).
+    in_child_process("color-fault", L"color-fault", 1);
+    in_child_process("color-fault then pump", L"color-fault pump", 1);
+    in_child_process("color-fault then font", L"color-fault font", 0);
+    in_child_process("printdlgex-fault", L"printdlgex-fault", 1);
+    in_child_process("printdlgex-fault then pump", L"printdlgex-fault pump", 1);
+    in_child_process("printdlgex-fault then font", L"printdlgex-fault font", 1);
     // Runs 2 to 4 ended in 0xC000041D at the first dialog after test_font,
     // run 4 at the COM open test; with the faulting calls out of this
-    // process the rest runs here again, last (D759).
+    // process the rest runs here again, last (D759; run 6 ran it to the
+    // end).
     static const char *const after[] = {"com-open", "com-save", "null-buffers"};
     for (size_t i = 0; i < sizeof after / sizeof after[0]; i++) {
         run_test(after[i]);

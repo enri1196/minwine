@@ -120,12 +120,11 @@ fn vtable<V: Plain>(slot: &AtomicU64, make: impl FnOnce() -> V) -> u64 {
     }
 }
 
-/// Objects and locks alive (DllCanUnloadNow).
-static LIVE: AtomicU32 = AtomicU32::new(0);
-static LOCKS: AtomicU32 = AtomicU32::new(0);
-
+/// `DllCanUnloadNow`: S_FALSE, always (D760: Windows answered S_FALSE
+/// with a dialog object alive and after every one was released, observed
+/// in runs 5 and 6; that it never answers S_OK is inferred).
 pub fn can_unload_now() -> u32 {
-    if LIVE.load(Ordering::Acquire) == 0 && LOCKS.load(Ordering::Acquire) == 0 { S_OK } else { S_FALSE }
+    S_FALSE
 }
 
 // ------------------------------------------------------------ the class factory
@@ -193,12 +192,8 @@ extern "system" fn cf_create_instance(this: u64, outer: u64, iid: u64, out: u64)
     r
 }
 
-extern "system" fn cf_lock_server(_this: u64, lock: u32) -> u32 {
-    if lock != 0 {
-        LOCKS.fetch_add(1, Ordering::AcqRel);
-    } else {
-        let _ = LOCKS.try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1));
-    }
+/// Locks change nothing: comdlg32 is never unloaded (D760).
+extern "system" fn cf_lock_server(_this: u64, _lock: u32) -> u32 {
     S_OK
 }
 
@@ -392,13 +387,7 @@ impl Dialog {
             state: RefCell::new(state),
         };
         let b = Box::new_in(d, ProcessHeap::new());
-        match OBJECTS.insert(b) {
-            Ok(h) => {
-                LIVE.fetch_add(1, Ordering::AcqRel);
-                Some(h)
-            }
-            Err(_) => None,
-        }
+        OBJECTS.insert(b).ok()
     }
 }
 
@@ -467,7 +456,6 @@ extern "system" fn d_release(this: u64) -> u32 {
                 release(s.controls);
             }
             drop(b);
-            LIVE.fetch_sub(1, Ordering::AcqRel);
         }
     }
     n
@@ -1613,7 +1601,6 @@ fn new_item(path: &[u16]) -> Option<u64> {
     });
     let b = Box::new_in(PathItem { vtbl: vt, refs: AtomicU32::new(1), path: text::of(path) }, ProcessHeap::new());
     let h = ITEMS.insert(b).ok()?;
-    LIVE.fetch_add(1, Ordering::AcqRel);
     Some(h)
 }
 
@@ -1650,8 +1637,8 @@ extern "system" fn i_add_ref(this: u64) -> u32 {
 extern "system" fn i_release(this: u64) -> u32 {
     let Some(i) = path_item(this) else { return 0 };
     let n = i.refs.fetch_sub(1, Ordering::AcqRel) - 1;
-    if n == 0 && ITEMS.remove(this).is_some() {
-        LIVE.fetch_sub(1, Ordering::AcqRel);
+    if n == 0 {
+        ITEMS.remove(this);
     }
     n
 }
@@ -1784,7 +1771,6 @@ fn give_array(out: u64, paths: List<W>) -> u32 {
         write_u64(out, 0);
         return E_OUTOFMEMORY;
     };
-    LIVE.fetch_add(1, Ordering::AcqRel);
     write_u64(out, h);
     S_OK
 }
@@ -1822,8 +1808,8 @@ extern "system" fn a_add_ref(this: u64) -> u32 {
 extern "system" fn a_release(this: u64) -> u32 {
     let Some(a) = array(this) else { return 0 };
     let n = a.refs.fetch_sub(1, Ordering::AcqRel) - 1;
-    if n == 0 && ARRAYS.remove(this).is_some() {
-        LIVE.fetch_sub(1, Ordering::AcqRel);
+    if n == 0 {
+        ARRAYS.remove(this);
     }
     n
 }
@@ -1919,7 +1905,6 @@ fn give_enum(out: u64, arr: u64, at: u32) -> u32 {
     };
     // The enumerator keeps its array alive.
     a_add_ref(arr);
-    LIVE.fetch_add(1, Ordering::AcqRel);
     write_u64(out, h);
     S_OK
 }
@@ -1961,7 +1946,6 @@ extern "system" fn e_release(this: u64) -> u32 {
         let arr = e.array;
         if ENUMS.remove(this).is_some() {
             a_release(arr);
-            LIVE.fetch_sub(1, Ordering::AcqRel);
         }
     }
     n
