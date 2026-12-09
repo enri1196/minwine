@@ -490,7 +490,7 @@ fn an_absent_dll_loads_and_its_imports_fail_closed() {
     let (mut e, mut m) = (env(), modules());
     e.sys("kernel32.dll", plain_dll());
     e.sys("kernelbase.dll", plain_dll());
-    for n in ["dsound.dll", "winspool.drv"] {
+    for n in ["dsound.dll", "iphlpapi.dll"] {
         e.sys(n, pe::absent_dll_image(n));
     }
     let mut exe = fixture("fixexe.exe");
@@ -505,14 +505,14 @@ fn an_absent_dll_loads_and_its_imports_fail_closed() {
     assert!(names.contains(&"dsound.dll!fix_add"), "{names:?}");
     assert!(names.contains(&"dsound.dll!#2"), "by ordinal: {names:?}");
     assert!(!e.logs.iter().any(|l| l.contains("not available")), "not synthesized: {:?}", e.logs);
-    let d = m.load_dynamic(&mut e, &Request::Name("winspool.drv".into()), Search::DEFAULT).unwrap();
-    assert_eq!(m.by_base(d.base).unwrap().path, r"C:\Windows\System32\winspool.drv");
+    let d = m.load_dynamic(&mut e, &Request::Name("iphlpapi.dll".into()), Search::DEFAULT).unwrap();
+    assert_eq!(m.by_base(d.base).unwrap().path, r"C:\Windows\System32\iphlpapi.dll");
     assert_eq!(
-        m.procedure(&mut e, d.base, &Symbol::Name("OpenPrinterW".into())).map(|r| r.0),
+        m.procedure(&mut e, d.base, &Symbol::Name("GetAdaptersAddresses".into())).map(|r| r.0),
         Err(NtStatus::PROCEDURE_NOT_FOUND)
     );
     assert_eq!(m.procedure(&mut e, w.base, &Symbol::Ordinal(3)).map(|r| r.0), Err(NtStatus::ORDINAL_NOT_FOUND));
-    assert_eq!(e.misses, ["winspool.drv!OpenPrinterW (absent DLL, D735)", "dsound.dll!#3 (absent DLL, D735)"]);
+    assert_eq!(e.misses, ["iphlpapi.dll!GetAdaptersAddresses (absent DLL, D735)", "dsound.dll!#3 (absent DLL, D735)"]);
     // A miss in a DLL that is not absent is named too, without the marker;
     // nothing reaches the broker's log (stderr).
     let n = e.logs.len();

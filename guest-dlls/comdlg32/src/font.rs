@@ -359,7 +359,7 @@ fn enumerate(flags: u32) -> List<Face> {
     k::EnumFontFamiliesExW(dc, GuestPtr::of(&mut lf).addr(), proc_ as usize as u64, &e as *const _ as u64, 0);
     k::ReleaseDC(0, dc);
     let mut faces = e.into_inner().faces;
-    faces.sort_by(|a, b| a.name.iter().map(|&c| fold(c)).cmp(b.name.iter().map(|&c| fold(c))));
+    faces.sort_unstable_by(|a, b| a.name.iter().map(|&c| fold(c)).cmp(b.name.iter().map(|&c| fold(c))));
     faces
 }
 

@@ -1031,7 +1031,7 @@ mod tests {
         let abi = util::read(&util::root().join("docs/abi.md")).unwrap();
         let section = abi.split("## Guest DLL preferred bases").nth(1).unwrap().split("\n## ").next().unwrap();
         let mut documented = Vec::new();
-        for line in section.lines().filter(|l| l.starts_with("| ") && l.contains(".dll")) {
+        for line in section.lines().filter(|l| l.starts_with("| ") && (l.contains(".dll") || l.contains(".drv"))) {
             let mut cells = line.split('|').map(str::trim).filter(|c| !c.is_empty());
             let dll = cells.next().unwrap().split_whitespace().next().unwrap().to_string();
             let base = cells.next().unwrap().trim_matches('`').trim_start_matches("0x").replace('_', "");

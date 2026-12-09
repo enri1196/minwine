@@ -286,11 +286,11 @@ fn item(h: u64, id: u16) -> u64 {
 }
 
 fn init(c: &St, h: u64) {
-    let (color, full) = {
+    let (color, full, chosen) = {
         let b = c.borrow();
-        (b.color, b.full)
+        (b.color, b.full, b.chosen)
     };
-    set_color(c, h, color, c.borrow().chosen);
+    set_color(c, h, color, chosen);
     if !full {
         resize(h, CLOSED_W);
     }

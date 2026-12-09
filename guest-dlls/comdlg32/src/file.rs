@@ -1002,7 +1002,8 @@ fn ok(c: &RefCell<Session>, h: u64) {
         let parent = text::of(name::parent(&chosen));
         let mut paths = list();
         paths.push(chosen);
-        finish(c, h, Outcome { folder: parent, paths, filter: c.borrow().spec.filter, readonly: false });
+        let filter = c.borrow().spec.filter;
+        finish(c, h, Outcome { folder: parent, paths, filter, readonly: false });
         return;
     }
     if name::is_blank(&typed) {
