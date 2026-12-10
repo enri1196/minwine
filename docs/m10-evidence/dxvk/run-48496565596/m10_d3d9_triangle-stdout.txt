@@ -1,0 +1,7 @@
+check N-load: Direct3DCreate9
+observe N-adapter: 1 adapter(s); "Microsoft Basic Render Driver" on \\.\DISPLAY1, vendor 0x1414, 1024x768 format 22
+check N-adapter: an adapter, its identifier and display mode
+check N-device: a windowed HAL device
+check N-frame: 15360 pixels as expected (1568 inside the triangle)
+check N-present: five frames presented
+0 failure(s)

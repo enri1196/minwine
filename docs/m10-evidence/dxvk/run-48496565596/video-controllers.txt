@@ -1,0 +1,8 @@
+
+Name                        : Microsoft Hyper-V Video
+DriverVersion               : 10.0.26100.1150
+PNPDeviceID                 : VMBUS\{DA0A7802-E377-4AAC-8E77-0558EB1073F8}\{5620E0C7-8062-4DCE-AEB7-520C7EF76171}
+CurrentHorizontalResolution : 1024
+CurrentVerticalResolution   : 768
+CurrentRefreshRate          : 1
+

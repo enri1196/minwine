@@ -1,0 +1,16 @@
+FAIL I-wchar: fputwc 41 putwc 7a U+263A 263a, 4 bytes 41 00; getwc 41 ungetwc 51 then 51 7a 263a
+check I-mbs: counted 5; 3 stored with *src after them; the rest and *src NULL
+check I-coll: strcoll orders as strcmp; strxfrm 7 and the string
+check I-wcsftime: "2026-12-09 21:05:07 Wed Dec 343 % Wed Dec  9 21:05:07 2026"; 0 when it does not fit
+observe I-session: this process in session 2; a process that does not exist: 0, error 87
+check I-session: this process's session; none for a process that does not exist
+check I-affinity: the system mask set; 0 and a mask beyond it ERROR_INVALID_PARAMETER
+check I-luid: two LUIDs, not zero, different
+check I-version: the block, FILEVERSION 10.0.1.2 and translation 0409 04b0 (handle out 0)
+observe I-version: the block is 700 bytes; FileDescription 1, 17 chars, "m10 DXVK imports"
+FAIL I-display: GetDisplayConfigBufferSizes 0 (0 paths, 2 modes, 1 attached), flags 0 87
+observe I-kmt: an unknown LUID STATUS_INVALID_PARAMETER
+FAIL I-kmt: no adapter LUID from QueryDisplayConfig
+observe I-setupapi: 1 monitor interface(s), then error 259; a wrong cbSize 0, error 1784
+check I-setupapi: a set of monitor interfaces enumerated to ERROR_NO_MORE_ITEMS and freed
+3 failure(s)

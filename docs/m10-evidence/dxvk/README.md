@@ -155,3 +155,38 @@ What DXVK's logs say (`<exe>_dxgi.log`, `<exe>_d3d11.log`,
   Windows does.
 - On lavapipe, D3D9 names the adapter "AMD Radeon RX 6700 XT". That is
   DXVK's own substitute for a software Vulkan device, not minwine's.
+
+## Native run 48496565596 (observed: windows-2025, 2026-12-10)
+
+`.github/workflows/m10-dxvk-windows.yml` at d9a3503f, filed unedited in
+`run-48496565596/`. Windows' own Direct3D ran on the runner's
+"Microsoft Basic Render Driver" (feature level 11_0, no GPU).
+
+- `m10_dxgi_factory`, `m10_d3d11_triangle`, `m10_d3d11_window` and
+  `m10_d3d9_triangle` exited 0 with no FAIL lines. The expected frames
+  and the hand-assembled DXBC hold on Windows as under minwine, and a
+  changed checksum is `E_INVALIDARG` there too.
+- `m10_dxvk_imports` exited 3. What it shows against D764:
+  - **I-wchar (minwine differs).** On a binary stream (`"w+b"`),
+    `fputwc` and `putwc` write each character's two UTF-16LE bytes
+    (`41 00 ...`), `U+263A` included, and `getwc` reads two bytes back.
+    D764 converted through the code page on every stream. To fix.
+  - **I-version (minwine differs).** `GetFileVersionInfoSizeA` is 700
+    bytes for this program's 348-byte resource (2n + 4), and
+    `VerQueryValueA` of `\StringFileInfo\...\FileDescription` succeeds
+    (17 characters). minwine answers 348 and fails the string (D764's
+    partial row). To fix.
+  - **I-display and I-kmt (not settled).** In the runner's session (2)
+    `GetDisplayConfigBufferSizes` gave no active path, so the program
+    found no adapter LUID for D3DKMT. That is the runner's session, not
+    a value for minwine (no VM values); the display configuration and
+    D3DKMT statuses stay inferred. An unknown LUID is
+    `STATUS_INVALID_PARAMETER`, as D764 answers.
+  - **Agrees with D764:** a process that does not exist is
+    `ERROR_INVALID_PARAMETER` for `ProcessIdToSessionId`; the affinity
+    checks; two distinct LUIDs; `mbsrtowcs`, `strcoll`/`strxfrm`,
+    `wcsftime`; a wrong `cbSize` for `SetupDiEnumDeviceInterfaces` is
+    `ERROR_INVALID_USER_BUFFER`.
+  - **Not copied:** the session id 2 and the one Hyper-V monitor
+    interface are the runner's (VM) values. minwine keeps session 1 and
+    an empty Plug and Play tree.

@@ -1,0 +1,9 @@
+check D-load: D3D11CreateDevice and CreateDXGIFactory1
+observe D-adapter: "Microsoft Basic Render Driver", vendor 0x1414, 1 output(s)
+check D-adapter: an adapter with a LUID and an output
+observe D-device: hardware driver, feature level 0xb000
+check D-device: feature level 10_0 or above
+observe D-shaders: a changed checksum gives E_INVALIDARG
+check D-shaders: vertex shader 320 bytes, pixel shader 244 bytes, input layout
+check D-frame: 3840 pixels as expected (392 inside the triangle)
+0 failure(s)
