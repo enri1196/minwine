@@ -1,0 +1,39 @@
+# M10: The Witcher 3 (DX12 build) under minwine
+
+The decisions D769 to D774 fill what the game's start-up imports. The
+self-checking program `tests/guest-progs/m10_witcher_imports.c` checks
+their contracts and prints what they infer as "observe" lines for
+`.github/workflows/m10-witcher-windows.yml`.
+
+## Native run 48516471360 (observed: windows-2025, 2026-12-10)
+
+The workflow at 9b25bfe3, filed unedited in `run-48516471360/`.
+`m10_witcher_imports` exited 0 on Windows. Its observe lines differ from
+minwine's in these places (all to fix):
+
+- **KnownDLLs (D769).** A bare-name load of `normaliz.dll` beside the
+  program takes System32's on both. Windows' key
+  `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\KnownDLLs`
+  lists its names (in the stdout); minwine has no such key.
+- **hid (D770).** `HidD_GetAttributes` and `HidD_GetPreparsedData` on a
+  file handle fail with error 87; minwine gives 1.
+- **powrprof (D770).** `CallNtPowerInformation(ProcessorInformation)`
+  succeeds, and a 4-byte buffer is `STATUS_BUFFER_TOO_SMALL`; minwine
+  answers `STATUS_NOT_SUPPORTED`.
+- **MMCSS (D770).** Windows' `...\Multimedia\SystemProfile\Tasks` key
+  has eight tasks (Audio, Capture, DisplayPostProcessing, Distribution,
+  Games, Playback, Pro Audio, Window Manager); minwine has no key.
+- **cfgmgr32 (D770).** `CM_Locate_DevNodeW` of the root succeeds
+  (minwine: `CR_NO_SUCH_DEVNODE`). `CM_MapCrToWin32Err` differs for
+  0x10, 0x1c, 0x1d, 0x1f, 0x2f, 0x30 to 0x32, 0x37 and 0x38; the
+  observed table is in the stdout.
+- **psapi (D771).** `GetModuleBaseNameA` into 5 characters returns 5
+  for `KERNEL32.DLL` (minwine: 4, and the name in lower case).
+  `ReadProcessMemory` of address 0x10 is error 299 (minwine 998), and
+  across a page's end it copies 0 bytes (minwine 16).
+- **dbghelp (D774).** The options before `SymSetOptions` are 0x2
+  (minwine 0x6).
+- **Agrees:** the program is the first module; a short `cb` is error
+  122; a stale ETW handle is error 6; `XInputGetState` of no pad is
+  1167; avrt's errors; `StackWalk64`, `SymFromAddr`,
+  `SymGetLineFromAddr64` and a second `SymCleanup`; the type_info hash.

@@ -1,0 +1,135 @@
+observe I-knowndlls: LoadLibraryW(normaliz.dll) loaded C:\Windows\System32\normaliz.dll
+observe I-knowndlls: LoadLibraryW(m10wk_probe.dll) loaded D:\a\minwine\minwine\binary\m10wk_probe.dll
+check I-knowndlls: normaliz.dll beside the program is not loaded; the same file under another name is
+observe I-knowndlls key: *kernel32
+observe I-knowndlls key: _wow64cpu
+observe I-knowndlls key: _wowarmhw
+observe I-knowndlls key: _xtajit
+observe I-knowndlls key: advapi32
+observe I-knowndlls key: clbcatq
+observe I-knowndlls key: combase
+observe I-knowndlls key: COMDLG32
+observe I-knowndlls key: coml2
+observe I-knowndlls key: DifxApi
+observe I-knowndlls key: gdi32
+observe I-knowndlls key: gdiplus
+observe I-knowndlls key: IMAGEHLP
+observe I-knowndlls key: IMM32
+observe I-knowndlls key: MSCTF
+observe I-knowndlls key: MSVCRT
+observe I-knowndlls key: NORMALIZ
+observe I-knowndlls key: NSI
+observe I-knowndlls key: ole32
+observe I-knowndlls key: OLEAUT32
+observe I-knowndlls key: PSAPI
+observe I-knowndlls key: rpcrt4
+observe I-knowndlls key: sechost
+observe I-knowndlls key: Setupapi
+observe I-knowndlls key: SHCORE
+observe I-knowndlls key: SHELL32
+observe I-knowndlls key: SHLWAPI
+observe I-knowndlls key: user32
+observe I-knowndlls key: WLDAP32
+observe I-knowndlls key: wow64
+observe I-knowndlls key: wow64base
+observe I-knowndlls key: wow64con
+observe I-knowndlls key: wow64win
+observe I-knowndlls key: WS2_32
+observe I-knowndlls key: xtajit64
+observe I-knowndlls key: _xtajitf
+observe I-knowndlls key: _xtajitse
+observe I-knowndlls key: xtajit64se
+observe I-dll: a file's HidD_GetAttributes 0 error 87, HidD_GetPreparsedData 0 error 87
+observe I-dll: XInputGetState user 0 1167
+observe I-dll: CallNtPowerInformation(ProcessorInformation) STATUS_SUCCESS, with 4 bytes STATUS_BUFFER_TOO_SMALL
+observe I-dll: AvSetMmThreadPriority(5) 0 error 87
+observe I-dll: AvSetMmThreadCharacteristicsA(No Such Task) NULL error 1550
+observe I-dll mmcss task: Audio
+observe I-dll mmcss task: Capture
+observe I-dll mmcss task: DisplayPostProcessing
+observe I-dll mmcss task: Distribution
+observe I-dll mmcss task: Games
+observe I-dll mmcss task: Playback
+observe I-dll mmcss task: Pro Audio
+observe I-dll mmcss task: Window Manager
+observe I-dll: CM_Locate_DevNodeW(root) 0; CM_Get_DevNode_PropertyW(devinst 0) 5
+observe I-dll: CM_MapCrToWin32Err(0x00) 0
+observe I-dll: CM_MapCrToWin32Err(0x01) 57005
+observe I-dll: CM_MapCrToWin32Err(0x02) 8
+observe I-dll: CM_MapCrToWin32Err(0x03) 1784
+observe I-dll: CM_MapCrToWin32Err(0x04) 1004
+observe I-dll: CM_MapCrToWin32Err(0x05) 13
+observe I-dll: CM_MapCrToWin32Err(0x06) 57005
+observe I-dll: CM_MapCrToWin32Err(0x07) 57005
+observe I-dll: CM_MapCrToWin32Err(0x08) 57005
+observe I-dll: CM_MapCrToWin32Err(0x09) 57005
+observe I-dll: CM_MapCrToWin32Err(0x0a) 57005
+observe I-dll: CM_MapCrToWin32Err(0x0b) 57005
+observe I-dll: CM_MapCrToWin32Err(0x0c) 57005
+observe I-dll: CM_MapCrToWin32Err(0x0d) 1168
+observe I-dll: CM_MapCrToWin32Err(0x0e) 57005
+observe I-dll: CM_MapCrToWin32Err(0x0f) 57005
+observe I-dll: CM_MapCrToWin32Err(0x10) 183
+observe I-dll: CM_MapCrToWin32Err(0x11) 57005
+observe I-dll: CM_MapCrToWin32Err(0x12) 57005
+observe I-dll: CM_MapCrToWin32Err(0x13) 57005
+observe I-dll: CM_MapCrToWin32Err(0x14) 57005
+observe I-dll: CM_MapCrToWin32Err(0x15) 57005
+observe I-dll: CM_MapCrToWin32Err(0x16) 57005
+observe I-dll: CM_MapCrToWin32Err(0x17) 57005
+observe I-dll: CM_MapCrToWin32Err(0x18) 57005
+observe I-dll: CM_MapCrToWin32Err(0x19) 57005
+observe I-dll: CM_MapCrToWin32Err(0x1a) 122
+observe I-dll: CM_MapCrToWin32Err(0x1b) 57005
+observe I-dll: CM_MapCrToWin32Err(0x1c) 6
+observe I-dll: CM_MapCrToWin32Err(0x1d) 1015
+observe I-dll: CM_MapCrToWin32Err(0x1e) 13
+observe I-dll: CM_MapCrToWin32Err(0x1f) 57005
+observe I-dll: CM_MapCrToWin32Err(0x20) 57005
+observe I-dll: CM_MapCrToWin32Err(0x21) 57005
+observe I-dll: CM_MapCrToWin32Err(0x22) 57005
+observe I-dll: CM_MapCrToWin32Err(0x23) 57005
+observe I-dll: CM_MapCrToWin32Err(0x24) 57005
+observe I-dll: CM_MapCrToWin32Err(0x25) 1168
+observe I-dll: CM_MapCrToWin32Err(0x26) 57005
+observe I-dll: CM_MapCrToWin32Err(0x27) 57005
+observe I-dll: CM_MapCrToWin32Err(0x28) 57005
+observe I-dll: CM_MapCrToWin32Err(0x29) 57005
+observe I-dll: CM_MapCrToWin32Err(0x2a) 57005
+observe I-dll: CM_MapCrToWin32Err(0x2b) 57005
+observe I-dll: CM_MapCrToWin32Err(0x2c) 57005
+observe I-dll: CM_MapCrToWin32Err(0x2d) 57005
+observe I-dll: CM_MapCrToWin32Err(0x2e) 2
+observe I-dll: CM_MapCrToWin32Err(0x2f) 13
+observe I-dll: CM_MapCrToWin32Err(0x30) 1062
+observe I-dll: CM_MapCrToWin32Err(0x31) 1062
+observe I-dll: CM_MapCrToWin32Err(0x32) 1062
+observe I-dll: CM_MapCrToWin32Err(0x33) 5
+observe I-dll: CM_MapCrToWin32Err(0x34) 120
+observe I-dll: CM_MapCrToWin32Err(0x35) 13
+observe I-dll: CM_MapCrToWin32Err(0x36) 57005
+observe I-dll: CM_MapCrToWin32Err(0x37) 1168
+observe I-dll: CM_MapCrToWin32Err(0x38) 13
+observe I-dll: CM_MapCrToWin32Err(0x39) 57005
+observe I-dll: CM_MapCrToWin32Err(0x3a) 57005
+observe I-dll: CM_MapCrToWin32Err(0x3b) 57005
+check I-dll: hid, xinput9_1_0, powrprof, avrt and cfgmgr32 loaded and answered
+observe I-etw: a stale handle's EventUnregister 6, EventWrite 6
+check I-etw: a provider with no session registers, writes, is not enabled and unregisters
+observe I-psapi: the first module is the program
+observe I-psapi: GetModuleBaseNameA into 5 chars gives 5 "KERN"
+observe I-psapi: GetModuleInformation with cb 23: 0 error 122
+observe I-psapi: ReadProcessMemory of address 0x10: 0 error 299, 0 bytes
+observe I-psapi: ReadProcessMemory across a page's end: 0 error 299, 0 bytes
+check I-psapi: this process, its modules, their names and information, its memory counters and memory
+observe I-dbghelp: the options before SymSetOptions 0x2
+observe I-dbghelp: StackWalk64 gave 5 frames
+observe I-dbghelp: SymFromAddr flags 0x200 tag 10
+observe I-dbghelp: SymGetLineFromAddr64 0 error 487
+observe I-dbghelp: a second SymCleanup 0 error 6
+check I-dbghelp: options, initialisation, module bases, function tables, a stack walk, an export's name, the module list
+check I-msvcp: the in-situ mutex and condition variable, a past timed wait times out owning the mutex, the frequency and the ticks since 1970
+observe I-typeinfo: the hash is FNV-1a of the name, folded: yes
+check I-typeinfo: equal names compare 0 and hash alike; different ones differ
+check I-wfsopen: _SH_DENYWR refuses a writer (EACCES) and lets a reader open
+0 failure(s)
