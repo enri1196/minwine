@@ -435,3 +435,54 @@ fn a_member_slot_that_was_reused_gives_no_code() {
     assert!(watched[0].reap(5_000));
     assert_eq!(t.basic(h).0, NtStatus::NOT_SUPPORTED);
 }
+
+/// D787: the host's Steam client as a query-only process object, named by
+/// `ActiveProcess\pid`. A `sleep` stands in for the client.
+#[test]
+fn the_steam_client_is_a_query_only_process_named_by_the_registry() {
+    use crate::registry::HiveRef;
+    let mut t = T::new("p-steam");
+    let fake = kid("exec sleep 30", 0, false);
+    let pid = t.b.publish_steam_client(fake.host_pid).unwrap();
+    assert_eq!(t.b.steam_client().map(|s| s.pid), Some(pid));
+    let u = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+    let (dword, dll64, volatile) =
+        t.b.registry
+            .read(HiveRef::Store(::registry::HiveKind::User), |tree| {
+                let path = [u("Software"), u("Valve"), u("Steam"), u("ActiveProcess")];
+                let refs: Vec<&[u16]> = path.iter().map(Vec::as_slice).collect();
+                let k = tree.key(tree.lookup(::registry::ROOT, &refs).unwrap()).unwrap();
+                let steam = tree.key(k.parent()).unwrap();
+                assert!(!steam.is_volatile(), "Software\\Valve\\Steam stays a persistent key");
+                let v = |n: &str| k.value(&u(n)).map(|v| (v.ty, v.data.clone()));
+                assert!(k.value(&u("ActiveUser")).is_none(), "no account value");
+                (v("pid").unwrap(), v("SteamClientDll64").unwrap(), k.is_volatile())
+            })
+            .unwrap();
+    assert!(volatile);
+    assert_eq!(dword, (4, pid.to_le_bytes().to_vec()));
+    let want: Vec<u8> = u(r"C:\Program Files (x86)\Steam\steamclient64.dll")
+        .into_iter()
+        .chain([0])
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    assert_eq!(dll64, (1, want));
+    // Query rights only.
+    let (st, _) = t.open_process(u64::from(pid), pr::QUERY_INFORMATION | pr::TERMINATE);
+    assert_eq!(st, NtStatus::ACCESS_DENIED);
+    let (st, _) = t.open_process(u64::from(pid), pr::VM_READ);
+    assert_eq!(st, NtStatus::ACCESS_DENIED);
+    let (st, h) = t.open_process(u64::from(pid), pr::QUERY_INFORMATION);
+    assert_eq!(st, NtStatus::SUCCESS);
+    assert_eq!(t.exit_status(h), NtStatus::PENDING.to_raw(), "STILL_ACTIVE while the client runs");
+    assert_eq!(t.process_id_of(h), u64::from(pid));
+    let watched = t.b.take_member_watches();
+    assert_eq!(watched.len(), 1, "the runtime watches its pidfd");
+    // The client ends: no exit code is invented, and the id names nothing.
+    sys::process::pidfd_kill(fake.pidfd.as_fd()).unwrap();
+    sys::process::wait_exit(fake.pidfd.as_fd(), false, false).unwrap();
+    assert!(watched[0].reap(5_000));
+    assert_eq!(t.basic(h).0, NtStatus::NOT_SUPPORTED);
+    let (st, _) = t.open_process(u64::from(pid), pr::QUERY_INFORMATION);
+    assert_eq!(st, NtStatus::INVALID_PARAMETER);
+}

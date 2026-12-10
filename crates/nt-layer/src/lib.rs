@@ -64,6 +64,7 @@ pub mod registry;
 pub mod sections;
 pub mod share;
 pub mod sockets;
+pub mod steam;
 pub mod sync;
 pub mod threads;
 pub mod timers;
@@ -397,6 +398,8 @@ pub struct NtLayer {
     members: Vec<std::sync::Weak<process::ChildProcess>>,
     /// Member objects the runtime has not started watching yet (D534).
     member_watches: Vec<std::sync::Arc<process::ChildProcess>>,
+    /// The host's Steam client, when this process published it (D787).
+    steam_client: Option<steam::SteamClient>,
     /// The process's creation time, an NT system time (`ProcessTimes`).
     create_time: u64,
     /// Its membership of the prefix's share catalog (D293, D295), from its
@@ -508,6 +511,7 @@ impl NtLayer {
             children: Vec::new(),
             members: Vec::new(),
             member_watches: Vec::new(),
+            steam_client: None,
             create_time: 0,
             share: None,
             registry,

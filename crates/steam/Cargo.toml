@@ -1,0 +1,13 @@
+[package]
+name = "steam"
+description = "The Steam client bridge's host rules (M11, D787): steamclient64.dll's objects, the generated method table's conversions, the app ID and the host client's discovery. Safe code; the library and its calls are sys::steam."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+nt-types.workspace = true
+
+[lints]
+workspace = true

@@ -283,3 +283,4 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 159 | MinwineVulkan | Local | 3 |
 | 160 | NtQuerySystemInformationEx | Broker | 6 |
 | 161 | MinwinePowerInformation | Broker | 3 |
+| 162 | MinwineSteam | Local | 3 |

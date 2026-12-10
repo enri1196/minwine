@@ -1,0 +1,29 @@
+appid-source: environment
+fds-before: sockets 0 (unix-abstract 0, unix-path 0, unix-unnamed 0, not-unix 0), pipes 0, dev-shm 0, eventfd 0, other 4
+dlopen: ok
+exports: CreateInterface yes, Steam_BGetCallback yes, Steam_FreeLastCallback yes, Steam_GetAPICallResult yes, Steam_ReleaseThreadLocalMemory yes
+CreateInterface: SteamClient017 non-null, SteamClient023 non-null
+CreateSteamPipe: non-zero
+ConnectToGlobalUser: non-zero
+GetISteamUser(SteamUser023): non-null
+GetISteamUtils(SteamUtils010): non-null
+BLoggedOn: yes
+steam-id-valid: yes
+app-id-is-480: yes
+fds-connected: sockets 1 (unix-abstract 0, unix-path 0, unix-unnamed 0, not-unix 1), pipes 2, dev-shm 2, eventfd 1, other 7
+callback: id 1040044 size 784
+callback: id 1100035 size 4
+callback: id 1100038 size 4
+callback: id 1270006 size 16
+callback: id 1100035 size 4
+callback: id 1100038 size 4
+callback: id 336 size 12
+callback: id 336 size 12
+callback: id 1101 size 20
+callback: id 304 size 12
+callback: id 1040011 size 260
+callback: id 304 size 12
+callbacks-seen: 12
+BReleaseSteamPipe: true
+BShutdownIfAllPipesClosed: true
+result: pass

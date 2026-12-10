@@ -138,6 +138,7 @@ ccm = { version = "=0.6.1", default-features = false }
 
 nt-types = { path = "crates/nt-types" }
 vulkan = { path = "crates/vulkan" }
+steam = { path = "crates/steam" }
 nt-abi = { path = "crates/nt-abi" }
 guest-mem = { path = "crates/guest-mem" }
 pe = { path = "crates/pe" }

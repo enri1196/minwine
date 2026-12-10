@@ -1414,6 +1414,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "steamclient64"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "nt-types",
+]
+
+[[package]]
 name = "subtle"
 version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

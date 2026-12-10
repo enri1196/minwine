@@ -1,0 +1,6 @@
+appid-source: environment
+fds-before: sockets 0 (unix-abstract 0, unix-path 0, unix-unnamed 0, not-unix 0), pipes 0, dev-shm 0, eventfd 0, other 4
+dlopen: ok
+exports: CreateInterface yes, Steam_BGetCallback yes, Steam_FreeLastCallback yes, Steam_GetAPICallResult yes, Steam_ReleaseThreadLocalMemory yes
+CreateInterface: SteamClient017 non-null, SteamClient023 non-null
+CreateSteamPipe: zero

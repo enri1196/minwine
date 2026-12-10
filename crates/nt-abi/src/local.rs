@@ -297,6 +297,14 @@ pub enum LocalRequest {
         block: [u64; nt_types::vulkan::BLOCK_SLOTS],
         result: GuestPtr<u64>,
     },
+    /// `MinwineSteam(Op, Block, Result)` (D787): an operation of
+    /// `nt_types::steam::op`, its argument block copied in, and the slot
+    /// its result goes to.
+    Steam {
+        op: u64,
+        block: [u64; nt_types::steam::BLOCK_SLOTS],
+        result: GuestPtr<u64>,
+    },
     /// `NtResetWriteWatch(ProcessHandle, BaseAddress, RegionSize)` (D730).
     ResetWriteWatch {
         process: Handle,
@@ -837,6 +845,19 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
             mem.read(a[1], &mut bytes)?;
             let block = core::array::from_fn(|i| u64::from_le_bytes(bytes[8 * i..8 * i + 8].try_into().unwrap()));
             Ok(LocalRequest::Vulkan { command, block, result })
+        }
+        // D787: the same shape as MinwineVulkan's; an unknown operation is
+        // refused before anything is read.
+        Sysno::MinwineSteam => {
+            let op = Some(a[0]).filter(|&o| o < nt_types::steam::op::COUNT).ok_or(NtStatus::INVALID_PARAMETER_1)?;
+            let result = out_ptr(a[2], 8)?;
+            if a[1] == 0 {
+                return Err(NtStatus::ACCESS_VIOLATION);
+            }
+            let mut bytes = [0u8; 8 * nt_types::steam::BLOCK_SLOTS];
+            mem.read(a[1], &mut bytes)?;
+            let block = core::array::from_fn(|i| u64::from_le_bytes(bytes[8 * i..8 * i + 8].try_into().unwrap()));
+            Ok(LocalRequest::Steam { op, block, result })
         }
         _ => Err(NtStatus::NOT_IMPLEMENTED),
     }

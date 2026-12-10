@@ -300,6 +300,15 @@ fn vulkan_line(name: &str) -> Line {
     l
 }
 
+/// The line naming the Steam client method a host fault happened in (D787).
+fn steam_line(name: &str) -> Line {
+    let mut l = Line::new();
+    l.push(b"minwine: fault in host code during steamclient64.dll's ");
+    l.push(name.as_bytes());
+    l.push(b": the Steam client was most likely given a bad pointer, which ends the process (D787, D761)\n");
+    l
+}
+
 /// End the process with `code`, reporting the fault (async-signal-safe).
 fn fatal(sig: i32, code: u32, rip: u64, addr: u64, reason: &[u8]) -> ! {
     // A console's terminal state goes back first (D652 item 1).
@@ -702,6 +711,13 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
             let line = vulkan_line(name);
             if !crate::terminal::diagnostic(line.as_bytes()) {
                 // One raw write(2), as in `fatal`.
+                let _ = rustix::io::write(rustix::stdio::stderr(), line.as_bytes());
+            }
+        }
+        // Inside a Steam call, the same for the client's method (D787).
+        if let Some(name) = crate::steam::running_method() {
+            let line = steam_line(name);
+            if !crate::terminal::diagnostic(line.as_bytes()) {
                 let _ = rustix::io::write(rustix::stdio::stderr(), line.as_bytes());
             }
         }

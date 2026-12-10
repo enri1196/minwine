@@ -1,0 +1,88 @@
+# The Steam client bridge's evidence (D787)
+
+Produced on 2026-12-10, read-only, from files on the developer's machine.
+Nothing under the Steam folder was written, no game binary was launched,
+and no Steam account value is recorded here: the probe and the test print
+relations only (`steam-id-valid: yes`, never the ID).
+
+## Binaries inspected (not committed)
+
+| file (below the Steam folder) | size | sha256 (first 16) | what |
+|---|---|---|---|
+| `steamapps/common/Deadlock/game/bin/win64/steam_api64.dll` | 317080 | 2a785780af426dfc | SDK with SteamClient023, SteamUser023, SteamUtils010 |
+| `steamapps/common/God of War Ragnarok/steam_api64.dll` | 300392 | 1add7f151fa64487 | older SDK: SteamClient021, the same user and utils versions |
+| `linux64/steamclient.so` (`~/.steam/sdk64/steamclient.so`) | 51625824 | a097ab3b6aae25b9 | the Linux client library |
+| `steamclient64.dll` (linked from `legacycompat/`) | 27059864 | 406d0037a3216091 | Valve's Windows client library |
+
+## Files
+
+- `*-exports.txt`, `*-imports.txt`: export and import names (`objdump -p`).
+  `legacycompat-steamclient64-exports.txt` is the 41 names
+  `api/steam/interfaces.txt` exports; `steamclient-so-exports.txt` has the
+  same 41 plus `SteamRealPath`.
+- `deadlock-export-va.txt`: each export of Deadlock's `steam_api64.dll` with
+  its address.
+- `deadlock-flat-slots.txt`: for each of its 905 `SteamAPI_ISteam*_*` flat
+  exports, the vtable slot its body calls (846 resolved by a pattern match,
+  59 not, `?`; a few resolved twice). `sret` marks a body that passes a
+  hidden return pointer in `rdx` (`GetSteamID`). The slots of
+  `api/steam/interfaces.txt` come from here, the ambiguous ones left out.
+- `steamclient-so-interface-versions.txt`: the 244 interface version
+  strings the Linux library knows.
+- `probe/steamclient_probe.c` and `probe/r*.txt`: a host C program that
+  loads `steamclient.so` and makes the calls `SteamAPI_Init` makes, with the
+  same slots, and the run logs (table below).
+
+The disassembly itself is not committed (it is Valve's code). The addresses
+below are in Deadlock's `steam_api64.dll` (image base `0x13b400000`):
+
+- `0x13b407fa0` `SteamAPI_IsSteamRunning`: `RegOpenKeyExW(HKCU,
+  "Software\Valve\Steam\ActiveProcess", 0, KEY_READ | KEY_WOW64_64KEY)`,
+  `RegQueryValueExW("pid")` (`REG_DWORD`), `OpenProcess(0x400, FALSE, pid)`,
+  `GetExitCodeProcess` = `0x103`.
+- `0x13b407aa0` `SteamAPI_GetSteamInstallPath`: the same `pid` check, then
+  `ActiveProcess\SteamClientDll`, cut at the last separator.
+- `0x13b405b30`: the registry reader `RestartAppIfNecessary` uses for
+  `HKLM\Software\Valve\Steam\InstallPath`, also with `KEY_WOW64_64KEY`.
+- `0x13b4065d0`: `LoadLibraryExW(SteamClientDll64, NULL,
+  LOAD_WITH_ALTERED_SEARCH_PATH)`, `CreateInterface("SteamClient017")` kept
+  in a global (returned by `0x13b408dd0`, the legacy `SteamClient()`
+  accessor; init fails without it), `GetProcAddress
+  ("Steam_ReleaseThreadLocalMemory")`, `CreateInterface("SteamClient023")`.
+- `0x13b406d50` (the init core): `CreateSteamPipe` (slot 0),
+  `ConnectToGlobalUser` (2) or `CreateLocalUser` (3); `Steam_IsKnownInterface`
+  for each version of the list the caller passed, "No %s" and failure on
+  the first unknown one (`0x13b406e88` to `0x13b406ed9`);
+  `GetISteamGenericInterface` (12) of `SteamUtils010`, `GetISteamUser` (5) of
+  `SteamUser023`, `ISteamUtils::GetAppID` (9), "No appID found" for 0;
+  `SetEnvironmentVariableA` of `SteamAppId`, `SteamGameId`,
+  `SteamOverlayGameId`; `ISteamClient` slot 30 with a code address inside the
+  DLL (`0x13b403c40`); `gameoverlayrenderer64.dll` from the client's folder,
+  a failure silent.
+- `0x13b403f90`: `GetProcAddress` of `Steam_BGetCallback`,
+  `Steam_FreeLastCallback`, `Steam_GetAPICallResult`.
+- `0x13b408300` `SteamAPI_RestartAppIfNecessary`: `SteamAppId` or an
+  openable `steam_appid.txt` means no restart; else `InstallPath` and
+  `ShellExecuteW("steam://run/%u")`.
+
+## Probe runs
+
+`SteamAppId=480 timeout -k 3 25 ./steamclient_probe ~/.steam/sdk64/steamclient.so`
+from a scratch directory.
+
+| run | conditions | result |
+|---|---|---|
+| r1–r3, r10 | host namespaces, `SteamAppId=480` | pass: pipe, user, logged on, Steam ID valid, app ID 480; one TCP socket to the client's listener on 127.0.0.1; callbacks arrive; fault signal handlers unchanged; `crashhandler.so` not mapped |
+| r4 | `unshare --user --map-root-user --mount --net` | fail at `CreateSteamPipe` |
+| r5 | the same without `--net` | pass |
+| r6 | `--net` with `lo` up | fail at `CreateSteamPipe` |
+| r7 | no `SteamAppId`, `steam_appid.txt` "480" in the working directory | pass |
+| r8 | neither | connects; the app ID is not 480 |
+| r9 | `SteamAppId` set after `dlopen` and `CreateInterface` | the app ID is not 480: the library reads it while it loads |
+
+## Under minwine
+
+`cargo xtask steam-check` (2026-12-10, Deadlock's `steam_api64.dll` copied
+read-only into `target/steam-check/app`, app 480): `load: ok`, `init: ok`,
+`user-interface: yes`, `utils-interface: yes`, `logged-on: yes`,
+`steam-id-valid: yes`, `app-id-is-480: yes`, `shutdown: done`; exit 0.

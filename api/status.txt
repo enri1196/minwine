@@ -4581,6 +4581,55 @@ vulkan-1.dll vkCmdPushDescriptorSetWithTemplate2               implemented   # V
 vulkan-1.dll vkCmdSetRenderingAttachmentLocations              implemented   # Vulkan 1.4 core, forwarded to the host (D763)
 vulkan-1.dll vkCmdSetRenderingInputAttachmentIndices           implemented   # Vulkan 1.4 core, forwarded to the host (D763)
 
+# steamclient64 (M11, D787 slice 1). Not a Windows DLL: the Steam client's,
+# which a game's steam_api64.dll loads from the registry's ActiveProcess
+# value. The exports are generated from api/steam/interfaces.txt
+# (cargo xtask steam-gen); the bridged ones forward to the user's Linux
+# steamclient.so through MinwineSteam. `cargo xtask steam-check` ran
+# SteamAPI_InitFlat as app 480 through them on 2026-12-10 (a manual check:
+# CI has no Steam). Not bridged yet: logged once, they return 0.
+steamclient64.dll Breakpad_SteamMiniDumpInit                               stub         # minwine has no Steam crash reporter: logged once, does nothing (D787)
+steamclient64.dll Breakpad_SteamSendMiniDump                               stub         # minwine has no Steam crash reporter: logged once, does nothing (D787)
+steamclient64.dll Breakpad_SteamSetAppID                                   stub         # minwine has no Steam crash reporter: logged once, does nothing (D787)
+steamclient64.dll Breakpad_SteamSetSteamID                                 stub         # minwine has no Steam crash reporter: logged once, does nothing (D787)
+steamclient64.dll Breakpad_SteamWriteMiniDumpSetComment                    stub         # minwine has no Steam crash reporter: logged once, does nothing (D787)
+steamclient64.dll Breakpad_SteamWriteMiniDumpUsingExceptionInfoWithBuildId stub         # minwine has no Steam crash reporter: logged once, does nothing (D787)
+steamclient64.dll CreateInterface                                          partial  tests=steam::tests,nt_types::steam::tests   # the interface versions api/steam/interfaces.txt describes (D787); others NULL
+steamclient64.dll Steam_BConnected                                         stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_BGetCallback                                       stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_BLoggedOn                                          stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_BReleaseSteamPipe                                  stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_ConnectToGlobalUser                                stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_CreateGlobalUser                                   stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_CreateLocalUser                                    stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_CreateSteamPipe                                    stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_FreeLastCallback                                   stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_GetAPICallResult                                   stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_GetGSHandle                                        stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_GSBLoggedOn                                        stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_GSBSecure                                          stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_GSGetSteam2GetEncryptionKeyToSendToNewClient       stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_GSGetSteamID                                       stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_GSLogOff                                           stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_GSLogOn                                            stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_GSRemoveUserConnect                                stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_GSSendSteam2UserConnect                            stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_GSSendSteam3UserConnect                            stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_GSSendUserDisconnect                               stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_GSSendUserStatusResponse                           stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_GSSetServerType                                    stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_GSSetSpawnCount                                    stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_GSUpdateStatus                                     stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_InitiateGameConnection                             stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_IsKnownInterface                                   implemented  tests=steam::tests   # forwarded to the host client (D787)
+steamclient64.dll Steam_LogOff                                             stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_LogOn                                              stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_NotifyMissingInterface                             implemented  tests=steam::tests   # forwarded to the host client (D787)
+steamclient64.dll Steam_ReleaseThreadLocalMemory                           implemented  tests=steam::tests   # forwarded to the host client (D787)
+steamclient64.dll Steam_ReleaseUser                                        stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_SetLocalIPBinding                                  stub         # not bridged yet: logged once, returns 0 (D787)
+steamclient64.dll Steam_TerminateGameConnection                            stub         # not bridged yet: logged once, returns 0 (D787)
+
 # M10 slice 4 (D764): what DXVK 3.2.1's x64 DLLs import beyond what minwine
 # had (docs/m10-evidence/dxvk). conformance:m10_dxvk_imports checks each
 # documented contract; its "observe" lines are the native run's to settle.

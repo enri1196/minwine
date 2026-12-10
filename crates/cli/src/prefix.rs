@@ -206,6 +206,27 @@ impl Prefix {
         Ok(())
     }
 
+    /// The Steam client bridge's DLL (D787) at
+    /// `C:\Program Files (x86)\Steam\steamclient64.dll`, Steam's default
+    /// Windows folder: written where missing, and replaced when it differs
+    /// from the built one (minwine's own file, kept equal to the build).
+    pub fn install_steam_client(&self, source: &Path) -> io::Result<()> {
+        const NAME: &str = "steamclient64.dll";
+        let bytes = fs::read(source.join(NAME)).map_err(|e| {
+            io::Error::other(format!("{}: {e} (run `cargo xtask guest-dlls`)", source.join(NAME).display()))
+        })?;
+        let dir = ensure_dir(&self.drive_c, "Program Files (x86)/Steam")?;
+        let existing = fs::read_dir(&dir)?
+            .flatten()
+            .find(|e| e.file_name().to_str().is_some_and(|n| n.eq_ignore_ascii_case(NAME)))
+            .map(|e| e.file_name());
+        match existing {
+            None => publish(&dir, NAME, &bytes),
+            Some(n) if fs::read(dir.join(&n))? == bytes => Ok(()),
+            Some(n) => replace(&dir, n.to_str().unwrap_or(NAME), &bytes),
+        }
+    }
+
     pub fn dos_path(&self, path: &Path) -> io::Result<String> {
         let path = path.canonicalize()?;
         let (drive, rest) = match path.strip_prefix(&self.drive_c) {
@@ -285,6 +306,24 @@ mod tests {
         fs::remove_dir(c.join("Users/tester/Downloads")).unwrap();
         Prefix::new(&base, Some("tester")).unwrap();
         assert!(!c.join("Users/tester/Downloads").exists());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn the_steam_client_dll_follows_the_build() {
+        let base = std::env::temp_dir().join(format!("minwine-prefix-steam-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let p = Prefix::new(&base, Some("tester")).unwrap();
+        let source = base.join("build");
+        fs::create_dir_all(&source).unwrap();
+        assert!(p.install_steam_client(&source).is_err(), "a missing build is an error");
+        fs::write(source.join("steamclient64.dll"), b"one").unwrap();
+        p.install_steam_client(&source).unwrap();
+        let dll = p.drive_c.join("Program Files (x86)/Steam/steamclient64.dll");
+        assert_eq!(fs::read(&dll).unwrap(), b"one");
+        fs::write(source.join("steamclient64.dll"), b"two").unwrap();
+        p.install_steam_client(&source).unwrap();
+        assert_eq!(fs::read(&dll).unwrap(), b"two", "a newer build replaces it");
         fs::remove_dir_all(base).unwrap();
     }
 

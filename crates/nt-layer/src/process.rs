@@ -84,6 +84,9 @@ pub struct ChildProcess {
     /// Set for a family member this process did not create, opened by id
     /// (D534): not waitable with `waitid`, not terminable from here.
     pub member: Option<crate::family::MemberRef>,
+    /// Set for the host's running Steam client (D787): a host process of
+    /// no family, query-only, whose exit code is never known.
+    pub host: bool,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -123,6 +126,7 @@ impl ChildProcess {
             channel: Mutex::new(Some(spec.channel)),
             status: Mutex::new(Some(spec.status)),
             member: None,
+            host: false,
         })
     }
 
@@ -148,6 +152,34 @@ impl ChildProcess {
             channel: Mutex::new(None),
             status: Mutex::new(None),
             member: Some(r),
+            host: false,
+        })
+    }
+
+    /// The host's running Steam client (D787), over the pidfd the opener
+    /// made and checked: not a child, not a family member.
+    pub(crate) fn of_host_process(
+        engine: &Engine,
+        pid: u32,
+        host_pid: i32,
+        pidfd: OwnedFd,
+        create_time: u64,
+    ) -> Result<ChildProcess, NtStatus> {
+        let exited = engine.create_event(true, false).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
+        Ok(ChildProcess {
+            pid,
+            tid: 0,
+            parent_pid: 0,
+            host_pid,
+            pidfd: Arc::new(pidfd),
+            exited,
+            engine: engine.clone(),
+            create_time,
+            state: Mutex::new(State { started: true, ..State::default() }),
+            channel: Mutex::new(None),
+            status: Mutex::new(None),
+            member: None,
+            host: true,
         })
     }
 
@@ -166,7 +198,7 @@ impl ChildProcess {
     /// Block until the process has ended: `waitid` for a child, the pidfd
     /// becoming readable for a member (D534).
     pub fn wait_end(&self) {
-        if self.member.is_some() {
+        if self.member.is_some() || self.host {
             let _ = sys::notify::wait_readable(self.pidfd.as_fd(), None);
         } else {
             let _ = sys::process::wait_exit(self.pidfd.as_fd(), false, true);
@@ -186,10 +218,11 @@ impl ChildProcess {
         if lock(&self.state).exit.is_some() || lock(&self.state).no_code {
             return true;
         }
-        if let Some(r) = &self.member {
+        if self.member.is_some() || self.host {
             // Not our child: its code is the one it wrote in its slot, if
-            // any (D534). A readable pidfd means it has ended.
-            let code = self.engine.family().and_then(|f| f.member_exit_code(r));
+            // any (D534); the Steam client writes none (D787). A readable
+            // pidfd means it has ended.
+            let code = self.member.as_ref().and_then(|r| self.engine.family().and_then(|f| f.member_exit_code(r)));
             {
                 let mut st = lock(&self.state);
                 st.exit = code;
@@ -224,7 +257,7 @@ impl ChildProcess {
     /// `TerminateProcess` (D278): record `code` (the first wins) and send
     /// `SIGKILL` through the pidfd.
     pub fn terminate(&self, code: u32) -> Result<(), NtStatus> {
-        if self.member.is_some() {
+        if self.member.is_some() || self.host {
             return Err(NtStatus::NOT_SUPPORTED);
         }
         {
@@ -508,6 +541,10 @@ pub(crate) fn open(
     }
     let found = if pid == b.process_id {
         Object::Process
+    } else if let Some(s) = crate::steam::open(b, pid, access)? {
+        // The host's Steam client (D787): before the other lookups, so its
+        // rights are always checked.
+        Object::Child(s)
     } else if let Some(c) = b.child(pid) {
         Object::Child(c)
     } else if let Some(m) = b.member(pid) {

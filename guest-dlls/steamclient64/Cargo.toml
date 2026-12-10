@@ -1,0 +1,23 @@
+[package]
+name = "steamclient64"
+description = "Our steamclient64.dll (M11, D787): the Steam client's exports and interface vtables as generated thunks, each one MinwineSteam call to the user's Linux steamclient.so."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nt-types.workspace = true
+guest-common.workspace = true
+
+[build-dependencies]
+guest-build.workspace = true
+
+[lints]
+workspace = true

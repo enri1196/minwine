@@ -206,6 +206,7 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 159 | MinwineVulkan | Local | 3 |
 | 160 | NtQuerySystemInformationEx | Broker | 6 |
 | 161 | MinwinePowerInformation | Broker | 3 |
+| 162 | MinwineSteam | Local | 3 |
 
 Numbers 94 to 100 are the completion-port calls ("M9 completion ports and
 thread-pool I/O" below).
@@ -564,6 +565,7 @@ each DLL's `build.rs`.
 | avrt.dll (M10, D770) | `0x3FF8_3000_0000` |
 | cfgmgr32.dll (M10, D770) | `0x3FF8_3100_0000` |
 | secur32.dll (M10, D779) | `0x3FF8_3200_0000` |
+| steamclient64.dll (M11, D787) | `0x3FF8_3300_0000` |
 
 The absent DLLs of `docs/absent-dlls.txt` (D735) are not built from
 `guest-dlls/`: `cargo xtask guest-dlls` writes each as a PE with no
@@ -5116,6 +5118,74 @@ is not checked`.
 - **Without a host loader** `vkCreateInstance` is
   `VK_ERROR_INCOMPATIBLE_DRIVER`, the enumerations are empty and
   `vkEnumerateInstanceVersion` answers 1.4.363.
+
+## M11 steamclient64.dll's call (D787)
+
+- **The guest DLL** `steamclient64.dll` (image base `0x3FF8_3300_0000`,
+  imports from ntdll only) is `guest-dlls/steamclient64`, installed by
+  `minwine run --steam` at `C:\Program Files (x86)\Steam\steamclient64.dll`
+  and named there by `HKCU\Software\Valve\Steam\ActiveProcess\SteamClientDll64`.
+  It exports the 41 names of Valve's Windows `steamclient64.dll`
+  (`exports.def`, generated). Its interface objects are 16 bytes, the
+  vtable then the host object, in a fixed pool of 256; each vtable slot is
+  a thunk generated from `api/steam/interfaces.txt` (`cargo xtask
+  steam-gen`) that fills a block and makes one `MinwineSteam` call.
+- **The table** is `nt_types::steam::INTERFACES` (generated): per
+  interface version its vtable length and its named slots, each with its
+  Linux slot, conversion (`Forward`, `Refuse`, `CallbackCheck`,
+  `Unbridged`), return kind and argument kinds. An interface's index is
+  its position; versions are appended. A slot that is not named, or is
+  `Unbridged`, never reaches the host: its thunk logs once and returns 0.
+- **Syscall 162** `MinwineSteam(op, block, result)` (Local): `op` one of
+  `nt_types::steam::op`, `block` 16 `u64` slots copied in by the decode
+  (NULL or unreadable: `STATUS_ACCESS_VIOLATION`), `result` a writable
+  `u64`; one past the last operation is `STATUS_INVALID_PARAMETER_1`.
+  - `INIT` (0): slot 0 is 1 when slot 1 holds an app ID. The host sets
+    `SteamAppId` in its environment (or removes it), then loads
+    `$STEAM_COMPAT_CLIENT_INSTALL_PATH/linux64/steamclient.so`, else
+    `~/.steam/sdk64/steamclient.so`, once per process; the first call's
+    ID wins. The result is 1. No library: `STATUS_DLL_NOT_FOUND`, and
+    every later call too.
+  - `CREATE_INTERFACE` (1): slot 0 a version string (at most 63 bytes).
+    The result is an object: the interface index in the high 32 bits and
+    the host's object number plus 1 in the low 32; 0 when the table lacks
+    the version (logged once; the client is not asked) or the client
+    answers NULL.
+  - `METHOD` (2): slot 0 an object, slot 1 the Windows slot, slots 2 and
+    up the arguments after `this`, passed as they are (the guest's
+    pointers are host pointers, D89). An object the host never returned,
+    or of another interface, is `STATUS_INVALID_HANDLE`; a slot the table
+    does not convert `STATUS_NOT_IMPLEMENTED`. `Forward` calls the Linux
+    vtable slot (System V); the result is masked by the return kind (`al`
+    for `bool`, 32 bits for `i32`/`u32`). An interface return reads the
+    version argument first: a version the table lacks is 0 without a call.
+    `sret-u64` (MSVC's hidden return pointer, `CSteamID`): the host
+    answers the value, the thunk writes it through the pointer and returns
+    the pointer. `Refuse` is logged once and answers 0. `CallbackCheck`
+    passes the host's own function, which answers "registered", in place
+    of the guest's.
+  - `RELEASE_THREAD_LOCAL_MEMORY` (3), `IS_KNOWN_INTERFACE` (4),
+    `NOTIFY_MISSING_INTERFACE` (5): the client's exports of those names
+    (`Steam_IsKnownInterface` is the client's answer, not the table's:
+    `SteamAPI_Init` checks every version its SDK lists).
+  - Pointers passed to the client unread are not checked: a bad one faults
+    in host code and ends the process after a line naming the method
+    (D787, D761's exception to invariant 2).
+- **The app ID** the guest DLL sends is `SteamAppId` from its own
+  environment, else the number at the start of `steam_appid.txt` in its
+  current directory (`nt_types::steam::parse_app_id`).
+- **The Steam client process**: `minwine run --steam` gives the host's
+  running Steam client (`~/.steam/steam.pid`, its executable inside
+  `~/.steam/root`) a Windows process id and writes it as
+  `ActiveProcess\pid` (`REG_DWORD`, in a volatile `ActiveProcess` key
+  below persistent `Software\Valve\Steam`), with `SteamClientDll64` and
+  `SteamClientDll`. `NtOpenProcess` of that id with rights within
+  `PROCESS_QUERY_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION |
+  SYNCHRONIZE` gives a process object over the client's pidfd: exit status
+  `STATUS_PENDING` while it runs, `STATUS_NOT_SUPPORTED` once it has ended
+  (no code is invented), waits end when it does. Other rights are
+  `STATUS_ACCESS_DENIED`; an ended client (or a reused host pid) is
+  `STATUS_INVALID_PARAMETER`. Top-level process only in slice 1.
 
 ## M10 what DXVK's DLLs import (D764)
 

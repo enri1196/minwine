@@ -1,0 +1,197 @@
+# minwine's description of the Steam client's interfaces and exports
+# (D787). `cargo xtask steam-gen` turns it into
+# crates/nt-types/src/steam/table.rs, guest-dlls/steamclient64/src/thunks.rs
+# and guest-dlls/steamclient64/exports.def; `steam-gen --check` (in ci)
+# says when they are stale.
+#
+# Where it comes from (D787 "Sources"); nothing here is from the
+# Steamworks SDK's headers or steam_api.json:
+# - names and signatures: Valve's public API reference,
+#   partner.steamgames.com/doc/api/<Interface>;
+# - slots: the flat exports of shipped steam_api64.dll copies, each flat
+#   function's vtable call (docs/m11-evidence/steam-layer/, the "flat slots"
+#   table), and the disassembly of their init code;
+# - the exports: the export table of Valve's Windows steamclient64.dll.
+#
+# interface <version> <slots>
+#     the vtable of one interface version, slots 0 to <slots> - 1. A slot
+#     not listed is anonymous: its thunk logs "not bridged" and returns 0.
+# <slot> <Name> <conversion> <return> [<argument> ...] [linux=<slot>]
+#     conversion:
+#       forward         call the Linux object's method with the arguments
+#       refuse          logged once, not forwarded, returns 0
+#       callback-check  the argument is a guest function the client would
+#                       call; the host passes its own, which answers "the
+#                       callback is registered" (D787 §6)
+#       unbridged       named but not converted yet: logs, returns 0
+#     return: void bool i32 u32 u64
+#       interface:<n>   an interface pointer whose version is argument <n>
+#                       (a string); wrapped in a guest object, NULL for a
+#                       version this file does not describe
+#       sret-u64        Windows returns the 8-byte class through a hidden
+#                       pointer after `this`, Linux in rax (D787 §5)
+#     argument: int ptr str fnptr (no float yet: such a method stays
+#       unbridged until the generic caller takes floats)
+#     linux=<slot>: the Itanium slot when it differs from the MSVC one
+#       (overloads; none in this first set)
+#
+# export <Name> <kind>
+#     bridge     written by hand in guest-dlls/steamclient64/src/lib.rs
+#     stub       a recorded stub (api/status.txt): logged once, returns 0
+#     unbridged  logs "not bridged" and returns 0
+
+# --------------------------------------------------------------- exports
+export Breakpad_SteamMiniDumpInit                              stub
+export Breakpad_SteamSendMiniDump                              stub
+export Breakpad_SteamSetAppID                                  stub
+export Breakpad_SteamSetSteamID                                stub
+export Breakpad_SteamWriteMiniDumpSetComment                   stub
+export Breakpad_SteamWriteMiniDumpUsingExceptionInfoWithBuildId stub
+export CreateInterface                                         bridge
+export Steam_BConnected                                        unbridged
+export Steam_BGetCallback                                      unbridged
+export Steam_BLoggedOn                                         unbridged
+export Steam_BReleaseSteamPipe                                 unbridged
+export Steam_ConnectToGlobalUser                               unbridged
+export Steam_CreateGlobalUser                                  unbridged
+export Steam_CreateLocalUser                                   unbridged
+export Steam_CreateSteamPipe                                   unbridged
+export Steam_FreeLastCallback                                  unbridged
+export Steam_GetAPICallResult                                  unbridged
+export Steam_GetGSHandle                                       unbridged
+export Steam_GSBLoggedOn                                       unbridged
+export Steam_GSBSecure                                         unbridged
+export Steam_GSGetSteam2GetEncryptionKeyToSendToNewClient      unbridged
+export Steam_GSGetSteamID                                      unbridged
+export Steam_GSLogOff                                          unbridged
+export Steam_GSLogOn                                           unbridged
+export Steam_GSRemoveUserConnect                               unbridged
+export Steam_GSSendSteam2UserConnect                           unbridged
+export Steam_GSSendSteam3UserConnect                           unbridged
+export Steam_GSSendUserDisconnect                              unbridged
+export Steam_GSSendUserStatusResponse                          unbridged
+export Steam_GSSetServerType                                   unbridged
+export Steam_GSSetSpawnCount                                   unbridged
+export Steam_GSUpdateStatus                                    unbridged
+export Steam_InitiateGameConnection                            unbridged
+export Steam_IsKnownInterface                                  bridge
+export Steam_LogOff                                            unbridged
+export Steam_LogOn                                             unbridged
+export Steam_NotifyMissingInterface                            bridge
+export Steam_ReleaseThreadLocalMemory                          bridge
+export Steam_ReleaseUser                                       unbridged
+export Steam_SetLocalIPBinding                                 unbridged
+export Steam_TerminateGameConnection                           unbridged
+
+# ------------------------------------------------------------ interfaces
+# The object steam_api64.dll keeps for its legacy SteamClient() accessor
+# (it asks for it first and fails init without it). No shipped DLL here
+# calls its methods, so its slots are not known: all anonymous.
+interface SteamClient017 37
+
+# Deadlock's steam_api64.dll (SDK with SteamClient023): slots 0 to 36 from
+# its flat exports, 30 from its init code. 19, 28 and 29 have no flat
+# export there and stay anonymous.
+interface SteamClient023 37
+0  CreateSteamPipe                       forward   i32
+1  BReleaseSteamPipe                     forward   bool int
+2  ConnectToGlobalUser                   forward   i32 int
+3  CreateLocalUser                       forward   i32 ptr int
+4  ReleaseUser                           forward   void int int
+5  GetISteamUser                         forward   interface:2 int int str
+6  GetISteamGameServer                   forward   interface:2 int int str
+7  SetLocalIPBinding                     unbridged void ptr int
+8  GetISteamFriends                      forward   interface:2 int int str
+9  GetISteamUtils                        forward   interface:1 int str
+10 GetISteamMatchmaking                  forward   interface:2 int int str
+11 GetISteamMatchmakingServers           forward   interface:2 int int str
+12 GetISteamGenericInterface             forward   interface:2 int int str
+13 GetISteamUserStats                    forward   interface:2 int int str
+14 GetISteamGameServerStats              forward   interface:2 int int str
+15 GetISteamApps                         forward   interface:2 int int str
+16 GetISteamNetworking                   forward   interface:2 int int str
+17 GetISteamRemoteStorage                forward   interface:2 int int str
+18 GetISteamScreenshots                  forward   interface:2 int int str
+20 GetIPCCallCount                       forward   u32
+21 SetWarningMessageHook                 refuse    void fnptr
+22 BShutdownIfAllPipesClosed             forward   bool
+23 GetISteamHTTP                         forward   interface:2 int int str
+24 GetISteamController                   forward   interface:2 int int str
+25 GetISteamUGC                          forward   interface:2 int int str
+26 GetISteamMusic                        forward   interface:2 int int str
+27 GetISteamHTMLSurface                  forward   interface:2 int int str
+30 Set_SteamAPI_CCheckCallbackRegisteredInProcess callback-check void fnptr
+31 GetISteamInventory                    forward   interface:2 int int str
+32 GetISteamVideo                        forward   interface:2 int int str
+33 GetISteamParentalSettings             forward   interface:2 int int str
+34 GetISteamInput                        forward   interface:2 int int str
+35 GetISteamParties                      forward   interface:2 int int str
+36 GetISteamRemotePlay                   forward   interface:2 int int str
+
+# Slots 0 to 2 from Deadlock's flat exports and init code; the other names
+# are the flat exports whose slot the match resolved alone (5 and 19 were
+# ambiguous there).
+interface SteamUser023 33
+0  GetHSteamUser                         forward   i32
+1  BLoggedOn                             forward   bool
+2  GetSteamID                            forward   sret-u64
+4  TerminateGameConnection_DEPRECATED    unbridged void
+6  GetUserDataFolder                     unbridged bool ptr int
+7  StartVoiceRecording                   unbridged void
+8  StopVoiceRecording                    unbridged void
+9  GetAvailableVoice                     unbridged i32
+12 GetVoiceOptimalSampleRate             unbridged u32
+14 GetAuthTicketForWebApi                unbridged u32
+15 BeginAuthSession                      unbridged i32
+16 EndAuthSession                        unbridged void
+17 CancelAuthTicket                      unbridged void
+18 UserHasLicenseForApp                  unbridged i32
+20 AdvertiseGame                         unbridged void
+21 RequestEncryptedAppTicket             unbridged u64
+22 GetEncryptedAppTicket                 unbridged bool
+23 GetGameBadgeLevel                     unbridged i32
+24 GetPlayerSteamLevel                   unbridged i32
+25 RequestStoreAuthURL                   unbridged u64
+26 BIsPhoneVerified                      unbridged bool
+27 BIsTwoFactorEnabled                   unbridged bool
+28 BIsPhoneIdentifying                   unbridged bool
+29 BIsPhoneRequiringVerification         unbridged bool
+30 GetMarketEligibility                  unbridged u64
+31 GetDurationControl                    unbridged u64
+32 BSetDurationControlOnlineState        unbridged bool
+
+# Slot 9 from Deadlock's init code and flat exports; the other names as for
+# SteamUser023 (33 was ambiguous there).
+interface SteamUtils010 39
+0  GetSecondsSinceAppActive              unbridged u32
+1  GetSecondsSinceComputerActive         unbridged u32
+2  GetConnectedUniverse                  unbridged i32
+3  GetServerRealTime                     unbridged u32
+4  GetIPCountry                          unbridged u64
+5  GetImageSize                          unbridged bool
+6  GetImageRGBA                          unbridged bool
+8  GetCurrentBatteryPower                unbridged u32
+9  GetAppID                              forward   u32
+10 SetOverlayNotificationPosition        unbridged void
+11 IsAPICallCompleted                    unbridged bool
+12 GetAPICallFailureReason               unbridged i32
+15 GetIPCCallCount                       unbridged u32
+16 SetWarningMessageHook                 unbridged void
+17 IsOverlayEnabled                      unbridged bool
+18 BOverlayNeedsPresent                  unbridged bool
+19 CheckFileSignature                    unbridged u64
+21 GetEnteredGamepadTextLength           unbridged u32
+22 GetEnteredGamepadTextInput            unbridged bool
+23 GetSteamUILanguage                    unbridged u64
+24 IsSteamRunningInVR                    unbridged bool
+25 SetOverlayNotificationInset           unbridged void
+26 IsSteamInBigPictureMode               unbridged bool
+27 StartVRDashboard                      unbridged void
+28 IsVRHeadsetStreamingEnabled           unbridged bool
+29 SetVRHeadsetStreamingEnabled          unbridged void
+30 IsSteamChinaLauncher                  unbridged bool
+31 InitFilterText                        unbridged bool
+34 IsSteamRunningOnSteamDeck             unbridged bool
+36 SetGameLauncherMode                   unbridged void
+37 DismissFloatingGamepadTextInput       unbridged bool
+38 DismissGamepadTextInput               unbridged bool

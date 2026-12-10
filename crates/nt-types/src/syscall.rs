@@ -305,6 +305,9 @@ syscalls! {
     // per processor (M10, The Witcher 3): level, output, length. ntdll's
     // `NtPowerInformation` stays unexported (wontfix, D436).
     161 MinwinePowerInformation     Broker  3;
+    // D787: steamclient64.dll's one call (M11, `nt_types::steam`):
+    // operation, argument block, result slot.
+    162 MinwineSteam                Local   3;
 }
 
 impl Sysno {
@@ -515,7 +518,11 @@ mod tests {
         assert_eq!(Sysno::from_raw(161), Some(Sysno::MinwinePowerInformation));
         assert_eq!(Sysno::MinwinePowerInformation.desc().class, Class::Broker);
         assert_eq!(Sysno::MinwinePowerInformation.desc().argc, 3);
-        assert_eq!(Sysno::from_raw(162), None);
+        // D787: appended after 161.
+        assert_eq!(Sysno::from_raw(162), Some(Sysno::MinwineSteam));
+        assert_eq!(Sysno::MinwineSteam.desc().class, Class::Local);
+        assert_eq!(Sysno::MinwineSteam.desc().argc, 3);
+        assert_eq!(Sysno::from_raw(163), None);
     }
 
     #[test]

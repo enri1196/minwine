@@ -1166,6 +1166,10 @@ impl<H: Host> Runtime<H> {
             LocalRequest::Vulkan { command, block, result } => {
                 status(crate::vulkan::call(self, &|m| self.log(m), mem, command, &block, result))
             }
+            // D787: steamclient64.dll's call, outside every runtime lock.
+            LocalRequest::Steam { op, block, result } => {
+                status(crate::steam::call(&|m| self.log(m), mem, op, &block, result))
+            }
             // The VA manager is unlocked again before copy-out, which
             // consults it.
             other => {

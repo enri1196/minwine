@@ -297,6 +297,10 @@ pub struct RunConfig {
     /// The terminal command new consoles run (`--new-console-terminal`,
     /// D655 item 2); None: new consoles are headless.
     pub new_console_terminal: Option<newconsole::NewConsoleTerminal>,
+    /// The Steam client bridge (`--steam`, D787): name the host's running
+    /// Steam client in the registry so a game's `steam_api64.dll` finds
+    /// it.
+    pub steam: bool,
 }
 
 /// The NT layer's launcher for new consoles' terminal, when the user named
@@ -400,7 +404,28 @@ pub fn nt_layer(cfg: &RunConfig, number_of_processors: u32) -> Result<NtLayer, R
         nt_layer.attach_host_console(&title).map_err(host_err("the console"))?;
     }
     nt_layer.set_console_terminal(console_launcher(&cfg.new_console_terminal));
+    if cfg.steam {
+        publish_steam_client(&mut nt_layer);
+    }
     Ok(nt_layer)
+}
+
+/// D787: the host's running Steam client, published for `--steam`. No
+/// client is not an error: `SteamAPI_Init` then says Steam is not running,
+/// as on Windows.
+fn publish_steam_client(nt_layer: &mut NtLayer) {
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+        eprintln!("minwine: steam: HOME is not set; no Steam client is published");
+        return;
+    };
+    match ::steam::discover(&home) {
+        None => eprintln!("minwine: steam: no running Steam client (~/.steam/steam.pid); none is published"),
+        Some(host_pid) => {
+            if let Err(status) = nt_layer.publish_steam_client(host_pid) {
+                eprintln!("minwine: steam: publishing the Steam client failed: {status:?}");
+            }
+        }
+    }
 }
 
 /// Host startup parameters, including NT-layer identity and allocated handles (D93).
@@ -755,6 +780,7 @@ mod power;
 mod rawinput;
 mod scroll;
 mod shape;
+mod steam;
 mod text;
 mod uniscribe;
 mod vulkan;

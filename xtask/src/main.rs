@@ -21,6 +21,8 @@ mod m9;
 mod m9check;
 mod oracle;
 mod physical;
+mod steamcheck;
+mod steamgen;
 mod sway;
 mod target_run;
 mod targets;
@@ -57,6 +59,8 @@ API coverage
   gamepad-db [--check] [--commit <sha> --sha256 <hash>]
                                               the pinned SDL_GameControllerDB's Linux mappings into crates/sys/data (D455)
   vk-gen <vk.xml> [--check]                   the Vulkan command table from the pinned registry (D754)
+  steam-gen [--check]                         the Steam bridge's tables from api/steam/interfaces.txt (D787)
+  steam-check                                 SteamAPI_Init as app 480 under minwine, with the user's Steam (D787)
 
 Builds
   guest-dlls [--release]                      build guest-dlls/ into target/guest/system32/
@@ -378,6 +382,8 @@ fn main() -> ExitCode {
         "vkd3d-stage" => no_more(&args).and_then(|()| vkd3d::stage(&root)),
         "gamepad-db" => gamepad_db::run(&root, &args),
         "vk-gen" => vkgen::run(&root, &args),
+        "steam-gen" => steamgen::run(&root, &args),
+        "steam-check" => no_more(&args).and_then(|()| steamcheck::run(&root)),
         "m9-host-check" => m9::host_check(&root, &args),
         "m9-check" => m9check::run(&root, &args),
         "targets" => targets::run(&root, &args),

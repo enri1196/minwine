@@ -8,7 +8,7 @@ use std::process::ExitCode;
 const USAGE: &str = "\
 usage:
   minwine run [--env K=V]... [--keep] [--app-id ID] [--console=auto|none]
-              [--new-console-terminal=COMMAND]
+              [--new-console-terminal=COMMAND] [--steam]
               [--prefix DIR] [--work-dir DIR] [--system32 DIR] [--status-fd N] <app.exe> [args...]
   minwine desktop-entry [--prefix DIR] [--app-id ID] [--output FILE] <app.exe>
   minwine inspect <image>
@@ -43,6 +43,10 @@ prints a .desktop file running the program through minwine with that id,
 or writes it to FILE with the program's icon beside it as ID.png; it
 installs nothing.
 
+--steam turns on the Steam client bridge (D787): the prefix gets minwine's
+steamclient64.dll in C:\\Program Files (x86)\\Steam, and the registry names
+the host's running Steam client, so a game's steam_api64.dll reaches it.
+
 doctor reports host capabilities (kernel facilities, io_uring, SDL) against
 the M9 profiles. --json prints the schema minwine-doctor/1. Display and audio
 are initialised only with --probe-display and --probe-audio. Exit status 0
@@ -66,6 +70,8 @@ struct RunOpts {
     app_id: Option<String>,
     /// `--console=auto` (true, the default) or `--console=none` (D651).
     console: bool,
+    /// `--steam` (D787): the Steam client bridge.
+    steam: bool,
     /// `--new-console-terminal=COMMAND` (D655 item 2); None: the
     /// environment's `MINWINE_NEW_CONSOLE_TERMINAL`.
     new_console_terminal: Option<String>,
@@ -132,6 +138,7 @@ fn parse_args(argv: &[String]) -> Result<Command, String> {
                 status_fd: None,
                 app_id: None,
                 console: true,
+                steam: false,
                 new_console_terminal: None,
                 exe: PathBuf::new(),
                 args: Vec::new(),
@@ -150,6 +157,7 @@ fn parse_args(argv: &[String]) -> Result<Command, String> {
                     "--app-id" => o.app_id = Some(app_id(&mut it, o.app_id.is_some())?),
                     "--console=auto" => o.console = true,
                     "--console=none" => o.console = false,
+                    "--steam" => o.steam = true,
                     t if t.starts_with("--new-console-terminal=") => {
                         let command = &t["--new-console-terminal=".len()..];
                         if command.trim().is_empty() {
@@ -295,6 +303,12 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
     {
         prefix.install(&source)?;
     }
+    // D787: the Steam client DLL, from the same directory.
+    if o.steam
+        && let Some(source) = o.system32.clone().or_else(default_system32)
+    {
+        prefix.install_steam_client(&source)?;
+    }
     let exe = o.exe.canonicalize()?;
     let app = exe.parent().ok_or_else(|| std::io::Error::other("exe has no directory"))?;
     let image_path = prefix.dos_path(&exe)?;
@@ -318,6 +332,7 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
         app_id: o.app_id.clone(),
         console: o.console,
         new_console_terminal: new_console_terminal(o.new_console_terminal.clone(), std::env::current_exe().ok()),
+        steam: o.steam,
     })
 }
 

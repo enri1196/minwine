@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-774 entries: 763 active, 11 superseded.
+775 entries: 764 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -457,7 +457,7 @@ is in `claude.md`, section "Decisions".
 | D441 | M9 Task 46: PNG images in icon and cursor resources (amends D369, D434) | active | M9 | — | — | [D441-m9-task-46-png-images-in-icon-and-cursor-resources-amends-d369-d434.md](D441-m9-task-46-png-images-in-icon-and-cursor-resources-amends-d369-d434.md) |
 | D442 | M9 Task 46: window hooks (amends D329, D330, D367, D376, D395, D397, D406, D412, D429, D430) | active | M9 | — | — | [D442-m9-task-46-window-hooks-amends-d329-d330-d367-d376-d395-d397-d406-d412-d429-d430.md](D442-m9-task-46-window-hooks-amends-d329-d330-d367-d376-d395-d397-d406-d412-d429-d430.md) |
 | D443 | M9 Task 46: layered windows, window regions, GetDCEx, InvalidateRgn and message filters (amends D336, D337, D366, D376, D401, D430) | active | M9 | — | — | [D443-m9-task-46-layered-windows-window-regions-getdcex-invalidatergn-and-message-filters-amends-d336-d337-d366-d376-d401-d430.md](D443-m9-task-46-layered-windows-window-regions-getdcex-invalidatergn-and-message-filters-amends-d336-d337-d366-d376-d401-d430.md) |
-| D444 | Scope strategy: a core that loads anything, a Steam compatibility tool, and WoW64 to later (plan rev. 5) | active | — | — | — | [D444-scope-strategy-a-core-that-loads-anything-a-steam-compatibility-tool-and-wow64-to-later-plan-rev-5.md](D444-scope-strategy-a-core-that-loads-anything-a-steam-compatibility-tool-and-wow64-to-later-plan-rev-5.md) |
+| D444 | Scope strategy: a core that loads anything, a Steam compatibility tool, and WoW64 to later (plan rev. 5) | active | — | D787 | — | [D444-scope-strategy-a-core-that-loads-anything-a-steam-compatibility-tool-and-wow64-to-later-plan-rev-5.md](D444-scope-strategy-a-core-that-loads-anything-a-steam-compatibility-tool-and-wow64-to-later-plan-rev-5.md) |
 | D445 | M9 Task 46: image sections, dbghelp and LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR (amends D170, D179, D224, D293) | active | M9 | — | — | [D445-m9-task-46-image-sections-dbghelp-and-load-library-search-dll-load-dir-amends-d170-d179-d224-d293.md](D445-m9-task-46-image-sections-dbghelp-and-load-library-search-dll-load-dir-amends-d170-d179-d224-d293.md) |
 | D446 | M9 Task 28: menus by mouse: the bar click, popup hit testing, cascades and the dismissing click (amends D370, D386, D412, D415, D430) | active | M9 | — | — | [D446-m9-task-28-menus-by-mouse-the-bar-click-popup-hit-testing-cascades-and-the-dismissing-click-amends-d370-d386-d412-d415-d430.md](D446-m9-task-28-menus-by-mouse-the-bar-click-popup-hit-testing-cascades-and-the-dismissing-click-amends-d370-d386-d412-d415-d430.md) |
 | D447 | M9 Task 28: the m9_mouse_raw fixture and its rules (amends D430) | active | M9 | D448, D449 | — | [D447-m9-task-28-the-m9-mouse-raw-fixture-and-its-rules-amends-d430.md](D447-m9-task-28-the-m9-mouse-raw-fixture-and-its-rules-amends-d430.md) |
@@ -799,5 +799,6 @@ is in `claude.md`, section "Decisions".
 | D784 | M10: what Witcher 3's native run 48553838401 observed (amends D779, D780, D781) | active | M10 | D786 | — | [D784-m10-what-witcher-3-s-native-run-48553838401-observed-amends-d779-d780-d781.md](D784-m10-what-witcher-3-s-native-run-48553838401-observed-amends-d779-d780-d781.md) |
 | D785 | xtask keys types keys into a nested compositor (amends D734) | active | M10 | — | — | [D785-xtask-keys-types-keys-into-a-nested-compositor-amends-d734.md](D785-xtask-keys-types-keys-into-a-nested-compositor-amends-d734.md) |
 | D786 | M10: what Witcher 3's native run 48571346960 observed (amends D779, D782, D784) | active | M10 | — | — | [D786-m10-what-witcher-3-s-native-run-48571346960-observed-amends-d779-d782-d784.md](D786-m10-what-witcher-3-s-native-run-48571346960-observed-amends-d779-d782-d784.md) |
+| D787 | M11: the Steam client bridge, a guest steamclient64.dll over the user's steamclient.so (amends D444) | active | M11 | — | — | [D787-m11-the-steam-client-bridge-a-guest-steamclient64-dll-over-the-user-s-steamclient-so-amends-d444.md](D787-m11-the-steam-client-bridge-a-guest-steamclient64-dll-over-the-user-s-steamclient-so-amends-d444.md) |
 
 <!-- index:end -->

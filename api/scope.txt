@@ -97,6 +97,8 @@ tier bcryptprimitives.dll          later
 # D754: vulkan-1.dll, M10's (slice 2: the generated thunks over the host's
 # Vulkan loader).
 tier vulkan-1.dll                  later
+# D787: steamclient64.dll, the Steam client bridge's guest half (M11).
+tier steamclient64.dll             later
 tier api-ms-win-*                  later
 
 # kernelbase has no mingw-w64 import library; kernel32's list covers it.
@@ -112,6 +114,10 @@ noref combase.dll
 # Nor has vulkan-1 (D754): its exports are generated from the Vulkan
 # registry (`cargo xtask vk-gen`), which is its reference.
 noref vulkan-1.dll
+# Nor has steamclient64 (D787): not a Windows DLL but Valve's, its 41
+# exports from the export table of Valve's own steamclient64.dll
+# (api/steam/interfaces.txt).
+noref steamclient64.dll
 
 # ------------------------------------------------------- M10 DXVK
 # D764: what DXVK 3.2.1's x64 DLLs import beyond what minwine had
@@ -236,6 +242,10 @@ plan usp10.dll * later
 # D754, D763: vulkan-1.dll's exports, the core commands of Vulkan 1.0 to 1.4 and
 # the WSI extensions' (generated from the registry), are M10's.
 plan vulkan-1.dll * M10
+
+# ------------------------------------------------------- M11 Steam
+# D787: the Steam client bridge's exports are M11's.
+plan steamclient64.dll * M11
 
 # ------------------------------------------------------- API set contracts
 # D667 item 1 (M9 Task 41, the user's standing rule that rows for names

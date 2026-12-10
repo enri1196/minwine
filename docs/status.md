@@ -34,7 +34,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   fixes for threads and failures (D761). The cases `m10_vulkan_headless`
   and `m10_vulkan_window` pass under minwine on lavapipe and RADV; the
   compositor inventory runs are still to do. Game
-  compatibility (M11) is not started.
+  compatibility (M11) has begun with D787, the Steam client bridge: slice
+  1 is in (syscall 162, the guest `steamclient64.dll` over the user's
+  Linux `steamclient.so`, the Steam client's process object and registry
+  values with `minwine run --steam`); `cargo xtask steam-check` passes
+  `SteamAPI_InitFlat` as app 480 with a local game's `steam_api64.dll`.
 
 ## Implemented
 
