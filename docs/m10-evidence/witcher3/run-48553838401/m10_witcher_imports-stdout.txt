@@ -1,0 +1,112 @@
+observe I-knowndlls: LoadLibraryW(normaliz.dll) loaded C:\Windows\System32\normaliz.dll
+observe I-knowndlls: LoadLibraryW(m10wk_probe.dll) loaded D:\a\minwine\minwine\binary\m10wk_probe.dll
+check I-knowndlls: normaliz.dll beside the program is not loaded; the same file under another name is
+check I-knowndlls: the key lists the loader's KnownDLLs, each file named as Windows spells it
+observe I-knowndlls key: *kernel32 1 "kernel32.dll"
+observe I-knowndlls key: _wow64cpu 1 "wow64cpu.dll"
+observe I-knowndlls key: _wowarmhw 1 "wowarmhw.dll"
+observe I-knowndlls key: _xtajit 1 "xtajit.dll"
+observe I-knowndlls key: advapi32 1 "advapi32.dll"
+observe I-knowndlls key: clbcatq 1 "clbcatq.dll"
+observe I-knowndlls key: combase 1 "combase.dll"
+observe I-knowndlls key: COMDLG32 1 "COMDLG32.dll"
+observe I-knowndlls key: coml2 1 "coml2.dll"
+observe I-knowndlls key: DifxApi 1 "difxapi.dll"
+observe I-knowndlls key: gdi32 1 "gdi32.dll"
+observe I-knowndlls key: gdiplus 1 "gdiplus.dll"
+observe I-knowndlls key: IMAGEHLP 1 "IMAGEHLP.dll"
+observe I-knowndlls key: IMM32 1 "IMM32.dll"
+observe I-knowndlls key: MSCTF 1 "MSCTF.dll"
+observe I-knowndlls key: MSVCRT 1 "MSVCRT.dll"
+observe I-knowndlls key: NORMALIZ 1 "NORMALIZ.dll"
+observe I-knowndlls key: NSI 1 "NSI.dll"
+observe I-knowndlls key: ole32 1 "ole32.dll"
+observe I-knowndlls key: OLEAUT32 1 "OLEAUT32.dll"
+observe I-knowndlls key: PSAPI 1 "PSAPI.DLL"
+observe I-knowndlls key: rpcrt4 1 "rpcrt4.dll"
+observe I-knowndlls key: sechost 1 "sechost.dll"
+observe I-knowndlls key: Setupapi 1 "Setupapi.dll"
+observe I-knowndlls key: SHCORE 1 "SHCORE.dll"
+observe I-knowndlls key: SHELL32 1 "SHELL32.dll"
+observe I-knowndlls key: SHLWAPI 1 "SHLWAPI.dll"
+observe I-knowndlls key: user32 1 "user32.dll"
+observe I-knowndlls key: WLDAP32 1 "WLDAP32.dll"
+observe I-knowndlls key: wow64 1 "wow64.dll"
+observe I-knowndlls key: wow64base 1 "wow64base.dll"
+observe I-knowndlls key: wow64con 1 "wow64con.dll"
+observe I-knowndlls key: wow64win 1 "wow64win.dll"
+observe I-knowndlls key: WS2_32 1 "WS2_32.dll"
+observe I-knowndlls key: xtajit64 1 "xtajit64.dll"
+observe I-knowndlls key: _xtajitf 1 "xtajitf.dll"
+observe I-knowndlls key: _xtajitse 1 "xtajitse.dll"
+observe I-knowndlls key: xtajit64se 1 "xtajit64se.dll"
+observe I-dll: XInputGetState user 0 1167
+observe I-dll: power: Number is the index 1; CurrentMhz <= MhzLimit 1; MhzLimit == MaxMhz 1; CurrentMhz == MaxMhz 1; CurrentIdleState <= MaxIdleState 1; one MaxMhz 1; MaxMhz nonzero 1
+check I-dll: PROCESSOR_POWER_INFORMATION's Number is the index, its CurrentMhz its MaxMhz
+observe I-dll: AvSetMmThreadPriority(5) 0 error 87
+observe I-dll: AvSetMmThreadCharacteristicsA(No Such Task) NULL error 1550
+observe I-dll mmcss Games: Affinity 4 0x0
+observe I-dll mmcss Games: Background Only 1 "False"
+observe I-dll mmcss Games: Clock Rate 4 0x2710
+observe I-dll mmcss Games: GPU Priority 4 0x8
+observe I-dll mmcss Games: Priority 4 0x2
+observe I-dll mmcss Games: Scheduling Category 1 "Medium"
+observe I-dll mmcss Games: SFIO Priority 1 "Normal"
+check I-dll: the MMCSS Games task holds Windows' seven values
+observe I-dll: the root's devinst 1; HTREE\ROOT\0 0, the same 1; its DEVPKEY_Device_DeviceDesc 37
+check I-dll: CM_MapCrToWin32Err is Windows' table from 0x00 to 0x3b
+check I-dll: hid, xinput9_1_0, powrprof, avrt and cfgmgr32 loaded and answered
+observe I-etw: a stale handle's EventUnregister 6, EventWrite 6
+check I-etw: a provider with no session registers, writes, is not enabled and unregisters
+observe I-psapi: the first module is the program
+observe I-psapi: GetModuleInformation with cb 23: 0 error 122
+check I-psapi: this process, its modules, their names and information, its memory counters and memory
+observe I-dbghelp: StackWalk64 gave 5 frames
+observe I-dbghelp: SymFromAddr flags 0x200 tag 10
+observe I-dbghelp: SymGetLineFromAddr64 0 error 487
+observe I-dbghelp: a second SymCleanup 0 error 6
+check I-dbghelp: options, initialisation, module bases, function tables, a stack walk, an export's name, the module list
+check I-msvcp: the in-situ mutex and condition variable, a past timed wait times out owning the mutex, the frequency and the ticks since 1970
+observe I-typeinfo: the hash is FNV-1a of the name, folded: yes
+check I-typeinfo: equal names compare 0 and hash alike; different ones differ
+check I-wfsopen: _SH_DENYWR refuses a writer (EACCES) and lets a reader open
+check I-shcd: a success's last error 0, an existing directory 183, forward slashes 3 and nothing made
+check I-shcd: the directory and its parents are made; existing, relative and too long are Learn's codes
+observe I-user32: DisableProcessWindowsGhosting leaves the last error: yes
+check I-user32: GetKeyboardLayoutNameA is W's eight-digit KLID as bytes
+observe I-user32: a second UnregisterDeviceNotification: 0, error 6
+check I-user32: witcher3.exe's interface filter on a window gives a handle that unregisters once
+check I-user32: RegisterDeviceNotificationW, a bad window: a handle
+check I-user32: RegisterDeviceNotificationW, flags 8: a handle
+check I-user32: RegisterDeviceNotificationW, a volume filter: NULL
+check I-user32: RegisterDeviceNotificationW, a handle filter with every class: a handle
+check I-user32: RegisterDeviceNotificationW, a 12-byte interface filter: a handle
+observe I-cpu: RelationAll's first records of each relationship, in order: 3 0 7 2 1 4; other relationships in it: 1
+observe I-cpu: each relationship's records contiguous: yes
+observe I-cpu: the caches are ordered by level first: yes; a NUMA record's group count 1
+check I-cpu: RelationAll is packages, cores, modules, caches, nodes, the group; caches level first; relationship 8 is error 31
+observe I-cpu: RelationProcessorDie answers: yes
+check I-cpu: the records' sizes, cores, packages and caches agree with the group mask and the processor count
+observe I-cpu: CPU set ids are 0x100 plus the processor index: yes; a core index is the core's first processor: yes
+check I-cpu: CPU set id 0 is error 813; a bad throttling version and 8 bytes are error 87
+check I-cpu: a CPU set per processor, its core index on its core; every id selects; execution-speed throttling is taken
+observe I-sspi: the W table's version 1, the A table's 1; the same table twice 1
+FAIL I-sspi: version 1, 2 NULL functions
+observe I-sspi: EnumerateSecurityPackagesW S_OK, some packages
+observe I-sspi: QuerySecurityPackageInfoW(Schannel) S_OK
+observe I-wininet: InternetGetConnectedState 1, flags 0x12
+check I-wininet: InternetGetConnectedState writes its flags, the same twice
+observe I-mem: installed KiB a whole MiB yes, a whole GiB yes; installed minus ullTotalPhys under 1 GiB yes
+check I-mem: the installed memory is at least ullTotalPhys; NULL is error 87
+observe I-com: CoInitializeSecurity with no apartment CO_E_NOTINITIALIZED
+check I-com: CoInitializeSecurity succeeds once, then RPC_E_TOO_LATE
+observe I-locale: an unknown name's LocaleNameToLCID 0x0 error 87; IsValidLocaleName(NULL) 0
+FAIL I-locale: user 6 "en-US" system 6, its LCID 0x409 (0x409), back 6 "en-US" size 6, valid 1, small 0 error 266, invariant 0x7f, unknown valid 0
+observe I-dupenv: numberOfElements for "value" 6
+check I-dupenv: _dupenv_s copies a value case-insensitively, absent is NULL, 0 and success; NULL is EINVAL; _wgetenv_s counts wide characters
+check I-split: _splitpath_s and _wsplitpath_s split as Learn says; a small buffer is ERANGE and clears all; bad arguments are EINVAL
+observe I-shcd: a NULL path: 161, error 161
+check I-user32: GetKeyboardLayoutNameA(NULL) raises an access violation
+observe I-cpu: GetLogicalProcessorInformationEx with a NULL length: 0, error 87
+observe I-user32: RegisterDeviceNotificationW with a NULL filter: NULL, error 87
+2 failure(s)

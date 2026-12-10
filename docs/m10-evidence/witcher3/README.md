@@ -62,3 +62,25 @@ What the recorded lines settle:
 - **powrprof, cfgmgr32, user32's device notifications, SHCreateDirectoryExW
   and the processor layout's record order** are observed as relations;
   compare each with D775 to D778 in the follow-up.
+
+## Native run 48553838401 (observed: windows-2025, 2026-12-10)
+
+The workflow at 8a0d4eda (D779 to D781), filed unedited in
+`run-48553838401/`. The program ran to its end (exit 2, two failures);
+GetKeyboardLayoutNameA(NULL)'s access violation is now caught as a check.
+
+To fix:
+
+- **I-sspi.** Windows' `InitSecurityInterfaceW`/`A` tables have
+  `dwVersion` 1, not D779's inferred 5, and two of the functions the
+  program lists are NULL. Windows has packages, Schannel among them
+  (D779's stated limit).
+- **I-locale.** A too-small buffer fails with error 266, not 122
+  (ERROR_INSUFFICIENT_BUFFER); everything else in the check agrees.
+
+Observed for the first time: `GetLogicalProcessorInformationEx` with a
+NULL length and `RegisterDeviceNotificationW` with a NULL filter both
+give error 87; `InternetGetConnectedState` gave 1 with flags 0x12 on
+the runner; `CoInitializeSecurity` with no apartment gives
+CO_E_NOTINITIALIZED; each relationship's processor records are
+contiguous.
