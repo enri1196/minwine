@@ -12,8 +12,8 @@
 //! D781): a window handle that is not a window, an unknown flag, a handle
 //! filter with `DEVICE_NOTIFY_ALL_INTERFACE_CLASSES` and a 12-byte
 //! interface filter all got a handle; a volume filter got NULL and
-//! `ERROR_INVALID_DATA`. A NULL filter is `ERROR_INVALID_DATA` too
-//! (inferred: the run faulted before that probe).
+//! `ERROR_INVALID_DATA`. A NULL filter is NULL and
+//! `ERROR_INVALID_PARAMETER` (native run 48553838401, D784).
 
 use crate::ptr::{self, GuestPtr};
 use guest_common::sync::SpinLock;
@@ -21,6 +21,7 @@ use guest_common::sync::SpinLock;
 const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
 const ERROR_INVALID_DATA: u32 = 13;
+const ERROR_INVALID_PARAMETER: u32 = 87;
 
 /// `DBT_DEVTYP_DEVICEINTERFACE` and `DBT_DEVTYP_HANDLE` (Learn: the only
 /// filters RegisterDeviceNotification takes).
@@ -51,9 +52,6 @@ fn slot_of(h: u64) -> Option<usize> {
 /// its `DEV_BROADCAST_HDR` (size, device type, reserved) names an
 /// interface or a handle filter, whatever its size (observed).
 fn filter_ok(filter: u64) -> bool {
-    if filter == 0 {
-        return false;
-    }
     let [_size, kind, _reserved] = GuestPtr::<[u32; 3]>::new(filter).read();
     matches!(kind, DEVTYP_DEVICEINTERFACE | DEVTYP_HANDLE)
 }
@@ -63,6 +61,9 @@ fn filter_ok(filter: u64) -> bool {
 /// error.
 #[unsafe(no_mangle)]
 pub extern "system" fn RegisterDeviceNotificationW(_recipient: u64, filter: u64, _flags: u32) -> u64 {
+    if filter == 0 {
+        return fail(ERROR_INVALID_PARAMETER, 0);
+    }
     if !filter_ok(filter) {
         return fail(ERROR_INVALID_DATA, 0);
     }

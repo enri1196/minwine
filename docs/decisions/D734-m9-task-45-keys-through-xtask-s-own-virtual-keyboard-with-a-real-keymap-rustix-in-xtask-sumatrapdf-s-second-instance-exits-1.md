@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-07
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D785
 - **Superseded by:** —
 
 **Decision.** Two changes, both the user's calls of 2026-12-07.

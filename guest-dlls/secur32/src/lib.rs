@@ -19,10 +19,12 @@
 //!   `SEC_E_INVALID_HANDLE`: no handle can exist;
 //! - `FreeContextBuffer` has nothing to free (`SEC_E_OK`).
 //!
-//! The table's `dwVersion` is 5, the layout with
-//! `QueryContextAttributesEx` and `QueryCredentialsAttributesEx` (inferred:
-//! m10_witcher_imports observes Windows'). The A and W tables share the
-//! functions: none reads a string.
+//! The tables' `dwVersion` is 1, as Windows' W and A tables have (native
+//! run 48553838401, D784); minwine's slots run to the version-5 layout.
+//! Windows leaves two of the named function slots NULL; which two is not
+//! yet observed (m10_witcher_imports prints them), so minwine fills every
+//! slot but the four reserved ones (inferred). The A and W tables share
+//! the functions: none reads a string.
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -43,8 +45,8 @@ const SEC_E_OK: u32 = 0;
 const SEC_E_INVALID_HANDLE: u32 = 0x8009_0301;
 /// `SEC_E_SECPKG_NOT_FOUND`.
 const SEC_E_SECPKG_NOT_FOUND: u32 = 0x8009_0305;
-/// `SECURITY_SUPPORT_PROVIDER_INTERFACE_VERSION_5`.
-const VERSION: u32 = 5;
+/// `SECURITY_SUPPORT_PROVIDER_INTERFACE_VERSION`, Windows' (observed, D784).
+const VERSION: u32 = 1;
 
 /// The tables' storage: `SecurityFunctionTable`'s 256 bytes each.
 static TABLE_W: [AtomicU64; 32] = [const { AtomicU64::new(0) }; 32];

@@ -1,0 +1,327 @@
+//! `MiniDumpWriteDump` (M10, D782): the minidump The Witcher 3's crash
+//! handler writes, for the calling process.
+//!
+//! The file follows Learn's `minidumpapiset.h` layout: a
+//! `MINIDUMP_HEADER` ("MDMP", `MINIDUMP_VERSION`), its stream directory,
+//! and five streams:
+//! - `SystemInfoStream`: AMD64, the processor count and the Windows version
+//!   the PEB carries; no CPU vendor data (zero, inferred);
+//! - `ExceptionStream`, when `ExceptionParam` is given: the thread id, the
+//!   exception record and the thread's context;
+//! - `ThreadListStream`: one thread, the excepting one (or the caller, its
+//!   context captured here), with its stack from `Rsp` to the end of the
+//!   stack's region (at most 256 KiB);
+//! - `ModuleListStream`: each loaded module's base, size, checksum, time
+//!   stamp and full path, no version or CodeView record;
+//! - `MemoryListStream`: that stack.
+//!
+//! Partial against Windows: other threads, handle data, unloaded modules
+//! and the dump types' extra streams are not written (each `DumpType` bit
+//! is accepted). Only the calling process can be dumped; another process
+//! is `ERROR_NOT_SUPPORTED` (inferred). A dump is written at the file's
+//! start, as the handle's own position is not used (inferred).
+
+use guest_common::field;
+use guest_common::ptr::{self, GuestPtr, addr_of, set_last_error};
+use nt_types::abi::{
+    Context, ExceptionPointers, ExceptionRecord, IoStatusBlock, LdrDataTableEntry, MemoryBasicInformation, Peb,
+    PebLdrData, Teb,
+};
+use pe_core::image::{ImageDosHeader, ImageNtHeaders64};
+
+use crate::imports;
+
+const TRUE: u32 = 1;
+const FALSE: u32 = 0;
+const ERROR_INVALID_PARAMETER: u32 = 87;
+const ERROR_NOT_SUPPORTED: u32 = 50;
+const ERROR_WRITE_FAULT: u32 = 29;
+
+/// "MDMP" and `MINIDUMP_VERSION`.
+const SIGNATURE: u32 = 0x504D_444D;
+const VERSION: u32 = 42899;
+/// `MINIDUMP_STREAM_TYPE`.
+const THREAD_LIST: u32 = 3;
+const MODULE_LIST: u32 = 4;
+const MEMORY_LIST: u32 = 5;
+const EXCEPTION: u32 = 6;
+const SYSTEM_INFO: u32 = 7;
+/// `PROCESSOR_ARCHITECTURE_AMD64`.
+const AMD64: u16 = 9;
+/// The most stack written.
+const STACK_MAX: u64 = 256 << 10;
+/// The most modules listed.
+const MAX_MODULES: usize = 512;
+/// `sizeof(CONTEXT)`, `MINIDUMP_MODULE`, `MINIDUMP_THREAD`.
+const CONTEXT_SIZE: u32 = 0x4D0;
+const MODULE_SIZE: u32 = 108;
+const THREAD_SIZE: u32 = 48;
+
+/// Little-endian bytes built in a fixed buffer.
+struct Bytes<const N: usize> {
+    b: [u8; N],
+    n: usize,
+}
+
+impl<const N: usize> Bytes<N> {
+    fn new() -> Self {
+        Bytes { b: [0; N], n: 0 }
+    }
+    fn put(&mut self, v: &[u8]) -> &mut Self {
+        self.b[self.n..self.n + v.len()].copy_from_slice(v);
+        self.n += v.len();
+        self
+    }
+    fn u16(&mut self, v: u16) -> &mut Self {
+        self.put(&v.to_le_bytes())
+    }
+    fn u32(&mut self, v: u32) -> &mut Self {
+        self.put(&v.to_le_bytes())
+    }
+    fn u64(&mut self, v: u64) -> &mut Self {
+        self.put(&v.to_le_bytes())
+    }
+    fn zeros(&mut self, n: usize) -> &mut Self {
+        self.n += n;
+        self
+    }
+    fn bytes(&self) -> &[u8] {
+        &self.b[..self.n]
+    }
+}
+
+/// The dump file: writes at given offsets, remembering a failure.
+struct File {
+    handle: u64,
+    ok: bool,
+}
+
+impl File {
+    fn write_at(&mut self, offset: u64, data: &[u8]) {
+        self.write_raw(offset, data.as_ptr() as u64, data.len() as u32);
+    }
+    fn write_raw(&mut self, offset: u64, addr: u64, len: u32) {
+        if !self.ok || len == 0 {
+            return;
+        }
+        let mut iosb = IoStatusBlock::default();
+        let mut at = offset;
+        let s = imports::NtWriteFile(self.handle, 0, 0, 0, addr_of(&mut iosb), addr, len, addr_of(&mut at), 0);
+        self.ok = s == 0 && iosb.information == u64::from(len);
+    }
+}
+
+/// A `MINIDUMP_LOCATION_DESCRIPTOR`.
+fn location(b: &mut Bytes<64>, size: u32, rva: u32) {
+    b.u32(size).u32(rva);
+}
+
+/// The loaded modules: base, size, `LDR_DATA_TABLE_ENTRY` address.
+fn modules(out: &mut [(u64, u32, u64); MAX_MODULES]) -> usize {
+    let mut n = 0;
+    let mut cookie = 0u64;
+    let locked = imports::LdrLockLoaderLock(0, 0, addr_of(&mut cookie)) == 0;
+    let ldr = GuestPtr::<PebLdrData>::new(field!(ptr::peb(), Peb.ldr).read());
+    let head = field!(ldr, PebLdrData.in_load_order_module_list).addr();
+    let mut link = ptr::read_u64(head);
+    while link != head && link != 0 && n < MAX_MODULES {
+        let e = GuestPtr::<LdrDataTableEntry>::new(link);
+        out[n] =
+            (field!(e, LdrDataTableEntry.dll_base).read(), field!(e, LdrDataTableEntry.size_of_image).read(), link);
+        n += 1;
+        link = ptr::read_u64(link);
+    }
+    if locked {
+        imports::LdrUnlockLoaderLock(0, cookie);
+    }
+    n
+}
+
+/// A module's checksum and time stamp from its headers.
+fn stamps(base: u64) -> (u32, u32) {
+    let dos = GuestPtr::<ImageDosHeader>::new(base).read();
+    if dos.e_magic != 0x5A4D {
+        return (0, 0);
+    }
+    let nt = GuestPtr::<ImageNtHeaders64>::new(base + u64::from(dos.e_lfanew)).read();
+    (nt.optional_header.check_sum, nt.file_header.time_date_stamp)
+}
+
+/// `BOOL MiniDumpWriteDump(HANDLE hProcess, DWORD ProcessId, HANDLE hFile,
+/// MINIDUMP_TYPE DumpType, PMINIDUMP_EXCEPTION_INFORMATION ExceptionParam,
+/// PMINIDUMP_USER_STREAM_INFORMATION UserStreamParam,
+/// PMINIDUMP_CALLBACK_INFORMATION CallbackParam)`: the user streams and the
+/// callback are not used (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn MiniDumpWriteDump(
+    _process: u64,
+    pid: u32,
+    file: u64,
+    dump_type: u32,
+    exception: u64,
+    _user: u64,
+    _callback: u64,
+) -> u32 {
+    if file == 0 {
+        set_last_error(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    let teb = GuestPtr::<Teb>::new(ptr::teb());
+    let me = field!(teb, Teb.client_id).read();
+    if u64::from(pid) != me.unique_process {
+        set_last_error(ERROR_NOT_SUPPORTED);
+        return FALSE;
+    }
+    // The excepting thread and its context, or this thread's own.
+    let mut captured = Context::default();
+    let (thread_id, record, context) = if exception != 0 {
+        // MINIDUMP_EXCEPTION_INFORMATION: ThreadId, ExceptionPointers
+        // (packed at 4), ClientPointers.
+        let words = GuestPtr::<[u32; 4]>::new(exception).read();
+        let pointers = u64::from(words[1]) | u64::from(words[2]) << 32;
+        let p = GuestPtr::<ExceptionPointers>::new(pointers).read();
+        (words[0], p.exception_record, p.context_record)
+    } else {
+        imports::RtlCaptureContext(addr_of(&mut captured));
+        (me.unique_thread as u32, 0, addr_of(&mut captured))
+    };
+    let rsp = field!(GuestPtr::<Context>::new(context), Context.rsp).read();
+    let mut mbi = MemoryBasicInformation::default();
+    let stack_len = if imports::NtQueryVirtualMemory(
+        u64::MAX,
+        rsp,
+        0,
+        addr_of(&mut mbi),
+        size_of::<MemoryBasicInformation>() as u64,
+        0,
+    ) == 0
+    {
+        (mbi.base_address + mbi.region_size).saturating_sub(rsp).min(STACK_MAX)
+    } else {
+        0
+    };
+    let mut list = [(0u64, 0u32, 0u64); MAX_MODULES];
+    let n = modules(&mut list);
+    let peb = ptr::peb();
+
+    // Layout.
+    let streams: u32 = if record != 0 { 5 } else { 4 };
+    let dir = 32u32;
+    let sysinfo = dir + 12 * streams;
+    let csd = sysinfo + 56;
+    let exc = (csd + 8 + 3) & !3;
+    let ctx = (exc + if record != 0 { 168 } else { 0 } + 15) & !15;
+    let threads = ctx + CONTEXT_SIZE;
+    let module_list = threads + 4 + THREAD_SIZE;
+    let names = module_list + 4 + MODULE_SIZE * n as u32;
+    let mut f = File { handle: file, ok: true };
+    // The names first, to learn where the memory list goes.
+    let mut name_rvas = [0u32; MAX_MODULES];
+    let mut at = names;
+    for (i, &(_, _, entry)) in list[..n].iter().enumerate() {
+        let name = field!(GuestPtr::<LdrDataTableEntry>::new(entry), LdrDataTableEntry.full_dll_name).read();
+        let len = u32::from(name.length);
+        name_rvas[i] = at;
+        let mut b = Bytes::<64>::new();
+        b.u32(len);
+        f.write_at(u64::from(at), b.bytes());
+        f.write_raw(u64::from(at) + 4, name.buffer.addr(), len);
+        f.write_at(u64::from(at) + 4 + u64::from(len), &[0, 0]);
+        at = (at + 4 + len + 2 + 3) & !3;
+    }
+    let memory_list = at;
+    let stack = memory_list + 4 + 16;
+
+    // The header and directory.
+    let mut b = Bytes::<64>::new();
+    b.u32(SIGNATURE).u32(VERSION).u32(streams).u32(dir).u32(0);
+    let mut now = 0u64;
+    imports::NtQuerySystemTime(addr_of(&mut now));
+    let unix = (now / 10_000_000).saturating_sub(11_644_473_600);
+    b.u32(unix as u32).u64(u64::from(dump_type));
+    f.write_at(0, b.bytes());
+    let mut d = Bytes::<64>::new();
+    let mut entries = [
+        (SYSTEM_INFO, 56, sysinfo),
+        (THREAD_LIST, 4 + THREAD_SIZE, threads),
+        (MODULE_LIST, 4 + MODULE_SIZE * n as u32, module_list),
+        (MEMORY_LIST, 4 + 16, memory_list),
+        (EXCEPTION, 168, exc),
+    ];
+    let used = streams as usize;
+    for e in &mut entries[..used] {
+        d.u32(e.0);
+        location(&mut d, e.1, e.2);
+    }
+    f.write_at(u64::from(dir), d.bytes());
+
+    // MINIDUMP_SYSTEM_INFO and its empty CSD string.
+    let mut s = Bytes::<64>::new();
+    s.u16(AMD64).u16(0).u16(0);
+    s.put(&[field!(peb, Peb.number_of_processors).read().min(255) as u8, 1]);
+    s.u32(field!(peb, Peb.os_major_version).read())
+        .u32(field!(peb, Peb.os_minor_version).read())
+        .u32(u32::from(field!(peb, Peb.os_build_number).read()))
+        .u32(field!(peb, Peb.os_platform_id).read())
+        .u32(csd)
+        .u16(0)
+        .u16(0)
+        .zeros(24);
+    f.write_at(u64::from(sysinfo), s.bytes());
+    f.write_at(u64::from(csd), &[0; 6]);
+
+    // MINIDUMP_EXCEPTION_STREAM.
+    if record != 0 {
+        let r = GuestPtr::<ExceptionRecord>::new(record).read();
+        let mut e = Bytes::<168>::new();
+        e.u32(thread_id).u32(0);
+        e.u32(r.exception_code)
+            .u32(r.exception_flags)
+            .u64(r.exception_record)
+            .u64(r.exception_address)
+            .u32(r.number_parameters)
+            .u32(0);
+        for v in r.exception_information {
+            e.u64(v);
+        }
+        e.u32(CONTEXT_SIZE).u32(ctx);
+        f.write_at(u64::from(exc), e.bytes());
+    }
+    f.write_raw(u64::from(ctx), context, CONTEXT_SIZE);
+
+    // MINIDUMP_THREAD_LIST: the one thread.
+    let teb_addr = if u64::from(thread_id) == me.unique_thread { ptr::teb() } else { 0 };
+    let mut t = Bytes::<64>::new();
+    t.u32(1).u32(thread_id).u32(0).u32(0).u32(0).u64(teb_addr);
+    t.u64(rsp).u32(stack_len as u32).u32(stack);
+    t.u32(CONTEXT_SIZE).u32(ctx);
+    f.write_at(u64::from(threads), t.bytes());
+
+    // MINIDUMP_MODULE_LIST.
+    let mut c = Bytes::<64>::new();
+    c.u32(n as u32);
+    f.write_at(u64::from(module_list), c.bytes());
+    for (i, &(base, size, _)) in list[..n].iter().enumerate() {
+        let (sum, stamp) = stamps(base);
+        let mut m = Bytes::<MODULE_SIZE_USIZE>::new();
+        m.u64(base).u32(size).u32(sum).u32(stamp).u32(name_rvas[i]);
+        // VS_FIXEDFILEINFO, CvRecord, MiscRecord, Reserved0, Reserved1.
+        m.zeros(52 + 8 + 8 + 8 + 8);
+        f.write_at(u64::from(module_list) + 4 + u64::from(MODULE_SIZE) * i as u64, m.bytes());
+    }
+
+    // MINIDUMP_MEMORY_LIST: the stack.
+    let mut l = Bytes::<64>::new();
+    l.u32(1).u64(rsp).u32(stack_len as u32).u32(stack);
+    f.write_at(u64::from(memory_list), l.bytes());
+    f.write_raw(u64::from(stack), rsp, stack_len as u32);
+
+    if f.ok {
+        TRUE
+    } else {
+        set_last_error(ERROR_WRITE_FAULT);
+        FALSE
+    }
+}
+
+const MODULE_SIZE_USIZE: usize = MODULE_SIZE as usize;

@@ -6,6 +6,8 @@ EXPORTS
 ImageDirectoryEntryToData = ntdll.RtlImageDirectoryEntryToData
 ImageNtHeader = ntdll.RtlImageNtHeader
 ImageRvaToVa = ntdll.RtlImageRvaToVa
+; D782: the minidump a crash handler writes (src/minidump.rs).
+MiniDumpWriteDump
 ; D774: the symbol handler's crash-reporting part (src/sym.rs).
 EnumerateLoadedModules64
 StackWalk64

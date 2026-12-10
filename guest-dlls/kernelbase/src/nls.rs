@@ -316,14 +316,14 @@ const EN_US: &str = "en-US";
 
 /// `name` and its terminator into `buf` of `cch` units: the units with the
 /// terminator; with `cch` 0 the units needed (`query`); too small is
-/// `ERROR_INSUFFICIENT_BUFFER` (Learn).
-fn put_name(name: &str, buf: u64, cch: i32, query: bool) -> i32 {
+/// `small` (`ERROR_INSUFFICIENT_BUFFER` per Learn, or what Windows answers).
+fn put_name(name: &str, buf: u64, cch: i32, query: bool, small: u32) -> i32 {
     let need = name.len() as i32 + 1;
     if query && cch == 0 {
         return need;
     }
     if cch < need || buf == 0 {
-        fail(if cch < 0 || buf == 0 { err::INVALID_PARAMETER } else { err::INSUFFICIENT_BUFFER });
+        fail(if cch < 0 || buf == 0 { err::INVALID_PARAMETER } else { small });
         return 0;
     }
     let out = GuestPtr::<u16>::new(buf);
@@ -334,18 +334,25 @@ fn put_name(name: &str, buf: u64, cch: i32, query: bool) -> i32 {
     need
 }
 
+/// `ERROR_CANNOT_COPY`: what Windows' `GetUserDefaultLocaleName` answers
+/// for a buffer too small (native run 48553838401, D784), not Learn's
+/// `ERROR_INSUFFICIENT_BUFFER`.
+const ERROR_CANNOT_COPY: u32 = 266;
+
 /// `int GetUserDefaultLocaleName(LPWSTR lpLocaleName, int cchLocaleName)`
-/// (M10, D780): "en-US", the locale `GetUserDefaultLCID` names.
+/// (M10, D780): "en-US", the locale `GetUserDefaultLCID` names; a buffer
+/// too small is `ERROR_CANNOT_COPY` (observed, D784).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetUserDefaultLocaleName(buf: u64, cch: i32) -> i32 {
-    put_name(EN_US, buf, cch, false)
+    put_name(EN_US, buf, cch, false, ERROR_CANNOT_COPY)
 }
 
 /// `int GetSystemDefaultLocaleName(LPWSTR lpLocaleName, int cchLocaleName)`
-/// (D780): "en-US", as the user's.
+/// (D780): "en-US", as the user's; a buffer too small is
+/// `ERROR_CANNOT_COPY`, as the user's is (inferred, D784).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetSystemDefaultLocaleName(buf: u64, cch: i32) -> i32 {
-    put_name(EN_US, buf, cch, false)
+    put_name(EN_US, buf, cch, false, ERROR_CANNOT_COPY)
 }
 
 /// `LCID LocaleNameToLCID(LPCWSTR lpName, DWORD dwFlags)` (D780): NULL,
@@ -370,8 +377,8 @@ pub extern "system" fn LocaleNameToLCID(name: u64, _flags: u32) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn LCIDToLocaleName(lcid: u32, buf: u64, cch: i32, _flags: u32) -> i32 {
     match which_lcid(lcid) {
-        Which::EnUs => put_name(EN_US, buf, cch, true),
-        Which::Invariant => put_name("", buf, cch, true),
+        Which::EnUs => put_name(EN_US, buf, cch, true, err::INSUFFICIENT_BUFFER),
+        Which::Invariant => put_name("", buf, cch, true, err::INSUFFICIENT_BUFFER),
         Which::Other => {
             fail(err::INVALID_PARAMETER);
             0

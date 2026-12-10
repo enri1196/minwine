@@ -2,7 +2,7 @@
 // cflags: -fms-extensions
 // link: advapi32 dbghelp hid xinput9_1_0 powrprof avrt cfgmgr32 user32 shell32 wininet ole32
 //
-// M10 Witcher 3 (D769 to D781): what The Witcher 3's DX12 build and its
+// M10 Witcher 3 (D769 to D784): what The Witcher 3's DX12 build and its
 // middleware import that minwine gained, each through its documented
 // contract, and the values the decisions call inferred printed as "observe"
 // lines for the native run (.github/workflows/m10-witcher-windows.yml) to
@@ -96,23 +96,26 @@
 //                     relationship's records are contiguous, a NUMA
 //                     record's group count, the CPU set ids and indices
 //   check I-sspi      D779: secur32 loaded by name as libcurl loads it gives
-//                     W and A tables whose version-3 functions are not NULL;
-//                     an unknown package is SEC_E_SECPKG_NOT_FOUND from
-//                     QuerySecurityPackageInfoW and AcquireCredentialsHandleW
-//                     (Learn); the tables' versions, whether packages are
-//                     enumerated and Schannel's answer are observed
+//                     W and A tables; an unknown package is
+//                     SEC_E_SECPKG_NOT_FOUND from QuerySecurityPackageInfoW
+//                     and AcquireCredentialsHandleW (Learn); D784: both
+//                     tables are version 1; each table's NULL slots,
+//                     whether packages are enumerated and Schannel's answer
+//                     are observed
 //   check I-wininet   D780: InternetGetConnectedState writes its flags, a
 //                     LAN or modem flag when it answers TRUE, the same answer
-//                     twice; the answer and flags are observed
+//                     twice; D784: CONFIGURED with it; the answer and flags
+//                     are observed
 //   check I-com       D780: CoInitializeSecurity succeeds once in the
-//                     process and is RPC_E_TOO_LATE after (Learn); the
-//                     answer on a thread with no apartment is observed
+//                     process and is RPC_E_TOO_LATE after (Learn); D784: on
+//                     a thread with no apartment CO_E_NOTINITIALIZED
 //   check I-locale    D780: GetUserDefaultLocaleName's name, its
 //                     LocaleNameToLCID and LCIDToLocaleName of
-//                     GetUserDefaultLCID agree; the size query, a small
-//                     buffer (ERROR_INSUFFICIENT_BUFFER), the invariant
-//                     name and an unknown name (Learn); an unknown name's
-//                     LCID and error and NULL are observed
+//                     GetUserDefaultLCID agree; the size query, the
+//                     invariant name and an unknown name (Learn); D784: a
+//                     small buffer ERROR_CANNOT_COPY; an unknown name's
+//                     LCID and error, NULL and GetSystemDefaultLocaleName's
+//                     small buffer are observed
 //   check I-split     D780: _splitpath_s and _wsplitpath_s components,
 //                     a buffer too small ERANGE with every buffer cleared, a
 //                     size with no buffer and a NULL path EINVAL (Learn)
@@ -124,9 +127,28 @@
 //                     GlobalMemoryStatusEx's ullTotalPhys, NULL is
 //                     ERROR_INVALID_PARAMETER (Learn); whether it is whole
 //                     MiB or GiB and within 1 GiB of ullTotalPhys observed
+//   check I-dump      D782: MiniDumpWriteDump of this process with an
+//                     exception record writes a dump whose exception stream
+//                     has the thread, code, parameter and context, whose
+//                     thread list has this thread with its stack and whose
+//                     module list has this program; with no exception
+//                     information no exception stream (Learn); GetUserNameW
+//                     and A count the NUL, a small buffer
+//                     ERROR_INSUFFICIENT_BUFFER with the count needed
+//                     (Learn), the name USERNAME's; the stream count is
+//                     observed
+//   check I-fls       D783: 1100 threads each set an FLS value and end, the
+//                     exe's TLS callback setting it NULL at
+//                     DLL_THREAD_DETACH as a static CRT does: every thread's
+//                     set succeeds, every callback runs, every detach's set
+//                     succeeds; whether the callback ran before the detach
+//                     is observed
 //
 // The NULL arguments come last, each under SEH (D781): an access violation
-// is printed and the program goes on.
+// is printed and the program goes on. D784: GetLogicalProcessorInformationEx
+// with a NULL length is ERROR_INVALID_PARAMETER and RegisterDeviceNotificationW
+// with a NULL filter NULL and ERROR_INVALID_PARAMETER (native run
+// 48553838401).
 // Self-checking (D49): "FAIL <what>" for each difference, the failure count
 // as the exit code. NTSTATUS values print as their names, or an unknown one
 // as its fields (statusname.h).
@@ -1191,7 +1213,8 @@ static void sspi(void) {
     }
     printf("observe I-sspi: the W table's version %lu, the A table's %lu; the same table twice %d\n", w->dwVersion,
            a->dwVersion, init_w() == w);
-    // Learn's functions in the version-4 layout are never NULL.
+    // Windows' W and A tables are version 1 (native run 48553838401, D784);
+    // two of these named slots are NULL there, which two is observed below.
     void *const fns[] = {(void *)w->EnumerateSecurityPackagesW, (void *)w->QueryCredentialsAttributesW,
                          (void *)w->AcquireCredentialsHandleW, (void *)w->FreeCredentialsHandle,
                          (void *)w->InitializeSecurityContextW, (void *)w->AcceptSecurityContext,
@@ -1207,8 +1230,19 @@ static void sspi(void) {
     int nulls = 0;
     for (size_t i = 0; i < sizeof fns / sizeof *fns; i++)
         nulls += fns[i] == NULL;
-    if (w->dwVersion < 3 || nulls)
-        FAIL("I-sspi: version %lu, %d NULL functions", w->dwVersion, nulls);
+    // Every slot after dwVersion, by its number (1 is Enumerate...,
+    // 31 QueryCredentialsAttributesEx), for each table.
+    for (int t = 0; t < 2; t++) {
+        void *const *slot = (void *const *)((const char *)(t ? (const void *)a : (const void *)w) + 8);
+        printf("observe I-sspi: the %s table's NULL slots:", t ? "A" : "W");
+        for (int i = 0; i < 31; i++)
+            if (!slot[i])
+                printf(" %d", i + 1);
+        printf("\n");
+    }
+    printf("observe I-sspi: %d of the 24 named W functions NULL\n", nulls);
+    if (w->dwVersion != 1 || a->dwVersion != 1)
+        FAIL("I-sspi: the W table's version %lu, the A table's %lu (Windows: 1, 1)", w->dwVersion, a->dwVersion);
     // A package that does not exist, on either system.
     PSecPkgInfoW info = (PSecPkgInfoW)1;
     SECURITY_STATUS q = w->QuerySecurityPackageInfoW((SEC_WCHAR *)L"minwine-no-such-package", &info);
@@ -1235,7 +1269,7 @@ static void sspi(void) {
     if (s == SEC_E_OK && sch)
         w->FreeContextBuffer(sch);
     if (failures == before)
-        printf("check I-sspi: secur32's tables, their functions, an unknown package refused\n");
+        printf("check I-sspi: secur32's tables are version 1, an unknown package refused\n");
 }
 
 // ----------------------------------------------------------- wininet (D780)
@@ -1247,10 +1281,12 @@ static void connected(void) {
     DWORD flags2 = 0xDEAD;
     BOOL again = InternetGetConnectedState(&flags2, 0);
     if (flags == 0xDEAD || again != on || flags2 != flags ||
-        (on && !(flags & (INTERNET_CONNECTION_LAN | INTERNET_CONNECTION_MODEM))))
+        (on && !(flags & (INTERNET_CONNECTION_LAN | INTERNET_CONNECTION_MODEM))) ||
+        (on && !(flags & INTERNET_CONNECTION_CONFIGURED)))
         FAIL("I-wininet: InternetGetConnectedState %d flags 0x%lx, again %d flags 0x%lx", on, flags, again, flags2);
     else
-        printf("check I-wininet: InternetGetConnectedState writes its flags, the same twice\n");
+        printf("check I-wininet: InternetGetConnectedState writes its flags, CONFIGURED when connected, the same "
+               "twice\n");
 }
 
 // ----------------------------------------------------------- installed memory (D780)
@@ -1289,6 +1325,10 @@ static void locale_names(void) {
     SetLastError(0);
     int small = GetUserDefaultLocaleName(tiny, 2);
     DWORD small_e = GetLastError();
+    SetLastError(0);
+    int small_sys = GetSystemDefaultLocaleName(tiny, 2);
+    DWORD small_sys_e = GetLastError();
+    printf("observe I-locale: GetSystemDefaultLocaleName with 2 units %d, error %lu\n", small_sys, small_sys_e);
     LCID inv = LocaleNameToLCID(LOCALE_NAME_INVARIANT, 0);
     SetLastError(0);
     BOOL bogus = IsValidLocaleName(L"xx-Bogus-Name");
@@ -1297,15 +1337,15 @@ static void locale_names(void) {
     printf("observe I-locale: an unknown name's LocaleNameToLCID 0x%lx error %lu; IsValidLocaleName(NULL) %d\n",
            (unsigned long)bogus_id, bogus_e, IsValidLocaleName(NULL));
     if (nu != (int)wcslen(user) + 1 || ns != (int)wcslen(sys) + 1 || lu != GetUserDefaultLCID() || nb != nu ||
-        wcscmp(back, user) != 0 || size != nu || !valid || small || small_e != ERROR_INSUFFICIENT_BUFFER ||
+        wcscmp(back, user) != 0 || size != nu || !valid || small || small_e != ERROR_CANNOT_COPY ||
         inv != LOCALE_INVARIANT || bogus)
         FAIL("I-locale: user %d \"%ls\" system %d, its LCID 0x%lx (0x%lx), back %d \"%ls\" size %d, valid %d, small %d "
              "error %lu, invariant 0x%lx, unknown valid %d",
              nu, user, ns, (unsigned long)lu, (unsigned long)GetUserDefaultLCID(), nb, back, size, valid, small,
              small_e, (unsigned long)inv, bogus);
     else
-        printf("check I-locale: the user's locale name, its LCID and back agree; small buffers, the invariant and an "
-               "unknown name are Learn's\n");
+        printf("check I-locale: the user's locale name, its LCID and back agree; the invariant and an unknown name "
+               "are Learn's, a small buffer ERROR_CANNOT_COPY\n");
 }
 
 // ----------------------------------------------------------- _splitpath_s (D780)
@@ -1371,6 +1411,193 @@ static void splitpath(void) {
                "clears all; bad arguments are EINVAL\n");
 }
 
+// ----------------------------------------------------------- crash report (D782)
+
+// The streams of the dump in `b` (`n` bytes): the directory entry of
+// stream `type`, or NULL.
+static const MINIDUMP_DIRECTORY *stream(const unsigned char *b, DWORD n, ULONG32 type) {
+    const MINIDUMP_HEADER *h = (const MINIDUMP_HEADER *)b;
+    if (n < sizeof *h || h->StreamDirectoryRva + h->NumberOfStreams * sizeof(MINIDUMP_DIRECTORY) > n)
+        return NULL;
+    const MINIDUMP_DIRECTORY *d = (const MINIDUMP_DIRECTORY *)(b + h->StreamDirectoryRva);
+    for (ULONG32 i = 0; i < h->NumberOfStreams; i++)
+        if (d[i].StreamType == type && d[i].Location.Rva + d[i].Location.DataSize <= n)
+            return &d[i];
+    return NULL;
+}
+
+// Write a dump of this process with `mei` (or none) and read it back into
+// `b`; its size, or 0.
+static DWORD dump(MINIDUMP_EXCEPTION_INFORMATION *mei, unsigned char *b, DWORD room, BOOL *ok) {
+    wchar_t path[MAX_PATH];
+    GetTempPathW(MAX_PATH, path);
+    wcscat(path, L"m10_witcher_imports.dmp");
+    HANDLE f = CreateFileW(path, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    if (f == INVALID_HANDLE_VALUE)
+        return 0;
+    *ok = MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), f, MiniDumpNormal, mei, NULL, NULL);
+    DWORD got = 0;
+    SetFilePointer(f, 0, NULL, FILE_BEGIN);
+    if (!ReadFile(f, b, room, &got, NULL))
+        got = 0;
+    CloseHandle(f);
+    DeleteFileW(path);
+    return got;
+}
+
+static void crash_report(void) {
+    int before = failures;
+    static unsigned char b[4 << 20];
+    // A crash handler's call: this thread, an exception record of its own
+    // and the context it captured.
+    CONTEXT ctx;
+    RtlCaptureContext(&ctx);
+    EXCEPTION_RECORD rec = {0};
+    rec.ExceptionCode = 0xE0000782;
+    rec.ExceptionAddress = (void *)&crash_report;
+    rec.NumberParameters = 1;
+    rec.ExceptionInformation[0] = 782;
+    EXCEPTION_POINTERS ep = {&rec, &ctx};
+    MINIDUMP_EXCEPTION_INFORMATION mei = {GetCurrentThreadId(), &ep, FALSE};
+    BOOL ok = FALSE;
+    DWORD n = dump(&mei, b, sizeof b, &ok);
+    const MINIDUMP_HEADER *h = (const MINIDUMP_HEADER *)b;
+    if (!ok || n < sizeof *h || h->Signature != MINIDUMP_SIGNATURE || (h->Version & 0xFFFF) != MINIDUMP_VERSION) {
+        FAIL("I-dump: MiniDumpWriteDump %d, %lu bytes", ok, n);
+        return;
+    }
+    printf("observe I-dump: %lu streams\n", (unsigned long)h->NumberOfStreams);
+    const MINIDUMP_DIRECTORY *e = stream(b, n, ExceptionStream);
+    const MINIDUMP_EXCEPTION_STREAM *es = e ? (const MINIDUMP_EXCEPTION_STREAM *)(b + e->Location.Rva) : NULL;
+    if (!es || es->ThreadId != GetCurrentThreadId() || es->ExceptionRecord.ExceptionCode != 0xE0000782 ||
+        es->ExceptionRecord.NumberParameters != 1 || es->ExceptionRecord.ExceptionInformation[0] != 782 ||
+        es->ThreadContext.Rva + sizeof(CONTEXT) > n ||
+        ((const CONTEXT *)(b + es->ThreadContext.Rva))->Rip != ctx.Rip)
+        FAIL("I-dump: the exception stream %s", es ? "differs" : "is missing");
+    // This thread is listed, and this program among the modules.
+    const MINIDUMP_DIRECTORY *t = stream(b, n, ThreadListStream);
+    int thread = 0;
+    if (t) {
+        const MINIDUMP_THREAD_LIST *tl = (const MINIDUMP_THREAD_LIST *)(b + t->Location.Rva);
+        for (ULONG32 i = 0; i < tl->NumberOfThreads; i++)
+            thread |= tl->Threads[i].ThreadId == GetCurrentThreadId() && tl->Threads[i].Stack.Memory.DataSize > 0;
+    }
+    const MINIDUMP_DIRECTORY *m = stream(b, n, ModuleListStream);
+    int exe = 0;
+    if (m) {
+        const MINIDUMP_MODULE_LIST *ml = (const MINIDUMP_MODULE_LIST *)(b + m->Location.Rva);
+        for (ULONG32 i = 0; i < ml->NumberOfModules; i++)
+            exe |= ml->Modules[i].BaseOfImage == (ULONG64)(uintptr_t)GetModuleHandleW(NULL) &&
+                   ml->Modules[i].ModuleNameRva < n;
+    }
+    if (!thread || !exe || !stream(b, n, SystemInfoStream))
+        FAIL("I-dump: this thread with its stack %d, this program's module %d, the system information %d", thread,
+             exe, stream(b, n, SystemInfoStream) != NULL);
+    // No exception information: no exception stream (Learn).
+    n = dump(NULL, b, sizeof b, &ok);
+    if (!ok || n < sizeof *h || stream(b, n, ExceptionStream))
+        FAIL("I-dump: with no exception information %d, %lu bytes, an exception stream %d", ok, n,
+             n >= sizeof *h && stream(b, n, ExceptionStream) != NULL);
+    // GetUserName: the count with the NUL, a small buffer
+    // ERROR_INSUFFICIENT_BUFFER with the count needed (Learn); the name is
+    // the USERNAME variable's on a plain Windows logon.
+    wchar_t wname[257] = {0}, env[257] = {0};
+    char aname[257] = {0};
+    DWORD wn = 257, an = 257, need = 0;
+    BOOL wok = GetUserNameW(wname, &wn), aok = GetUserNameA(aname, &an);
+    SetLastError(0);
+    BOOL small = GetUserNameW(NULL, &need);
+    DWORD small_e = GetLastError();
+    GetEnvironmentVariableW(L"USERNAME", env, 257);
+    if (!wok || !aok || wn != wcslen(wname) + 1 || an != strlen(aname) + 1 || wn != an || small ||
+        small_e != ERROR_INSUFFICIENT_BUFFER || need != wn || _wcsicmp(wname, env) != 0)
+        FAIL("I-user: GetUserNameW %d count %lu, A %d count %lu, small %d error %lu need %lu, same as USERNAME %d",
+             wok, wn, aok, an, small, small_e, need, _wcsicmp(wname, env) == 0);
+    if (failures == before)
+        printf("check I-dump: MiniDumpWriteDump writes the exception, this thread, the modules; GetUserNameA/W\n");
+}
+
+// ----------------------------------------------------------- FLS at thread exit (D783)
+
+// A static CRT frees its per-thread data at DLL_THREAD_DETACH, setting its
+// FLS value to NULL: the exe's TLS callback does the same here.
+static DWORD fls_index = FLS_OUT_OF_INDEXES;
+// This test's threads, by a TLS value: 1 started, 2 its FLS callback ran.
+static DWORD fls_mark = TLS_OUT_OF_INDEXES;
+static volatile LONG fls_callbacks, fls_detach_sets, fls_detach_failed;
+static volatile LONG fls_order = 0; // 1: the callback ran before the detach
+
+static void WINAPI fls_callback(void *v) {
+    if (v) {
+        InterlockedIncrement(&fls_callbacks);
+        TlsSetValue(fls_mark, (void *)2);
+    }
+}
+
+static void NTAPI tls_callback(PVOID module, DWORD reason, PVOID reserved) {
+    (void)module;
+    (void)reserved;
+    if (reason != DLL_THREAD_DETACH || fls_mark == TLS_OUT_OF_INDEXES)
+        return;
+    uintptr_t mark = (uintptr_t)TlsGetValue(fls_mark);
+    if (!mark)
+        return;
+    if (fls_order == 0)
+        fls_order = mark == 2 ? 1 : 2;
+    if (FlsSetValue(fls_index, NULL))
+        InterlockedIncrement(&fls_detach_sets);
+    else
+        InterlockedIncrement(&fls_detach_failed);
+}
+
+// Between the CRT's __xl_a and __xl_z; the reference to _tls_used links
+// the CRT's TLS directory (tlssup), which nothing else here needs.
+__attribute__((section(".CRT$XLM"), used)) static const PIMAGE_TLS_CALLBACK tls_callback_entry = tls_callback;
+extern const IMAGE_TLS_DIRECTORY _tls_used;
+__attribute__((used)) static const void *const tls_directory_ref = &_tls_used;
+
+static DWORD WINAPI fls_thread(void *arg) {
+    (void)arg;
+    TlsSetValue(fls_mark, (void *)1);
+    return FlsSetValue(fls_index, (void *)1) ? 0 : GetLastError();
+}
+
+static void fls_detach(void) {
+    fls_index = FlsAlloc(fls_callback);
+    fls_mark = TlsAlloc();
+    if (fls_index == FLS_OUT_OF_INDEXES || fls_mark == TLS_OUT_OF_INDEXES) {
+        FAIL("I-fls: FlsAlloc, TlsAlloc %lu", GetLastError());
+        return;
+    }
+    // More threads than minwine once had room for (1024): each sets a value
+    // and ends; the detach's NULL must not leave anything behind.
+    enum { THREADS = 1100 };
+    int failed = 0;
+    DWORD first_error = 0;
+    for (int i = 0; i < THREADS; i++) {
+        HANDLE t = CreateThread(NULL, 0, fls_thread, NULL, 0, NULL);
+        DWORD code = 1;
+        if (!t || WaitForSingleObject(t, 10000) != WAIT_OBJECT_0 || !GetExitCodeThread(t, &code) || code) {
+            if (!failed++)
+                first_error = code;
+        }
+        if (t)
+            CloseHandle(t);
+    }
+    printf("observe I-fls: at DLL_THREAD_DETACH the FLS callback %s\n",
+           fls_order == 1 ? "has run" : fls_order == 2 ? "has not run" : "(no detach seen)");
+    if (failed || fls_callbacks != THREADS || fls_detach_sets != THREADS || fls_detach_failed)
+        FAIL("I-fls: %d of %d threads failed (first: error %lu), callbacks %ld, detach sets %ld, failed %ld", failed,
+             THREADS, first_error, fls_callbacks, fls_detach_sets, fls_detach_failed);
+    else
+        printf("check I-fls: %d threads each set an FLS value, ran its callback and set NULL at detach\n", THREADS);
+    DWORD m = fls_mark, i = fls_index;
+    fls_mark = TLS_OUT_OF_INDEXES;
+    TlsFree(m);
+    fls_index = FLS_OUT_OF_INDEXES;
+    FlsFree(i);
+}
+
 // ----------------------------------------------------------- COM security (D780)
 
 static HRESULT security(void) {
@@ -1386,12 +1613,13 @@ static void com_security(void) {
     HRESULT first = security();
     HRESULT second = security();
     // Learn: once per process; RPC_E_TOO_LATE after that.
-    int oks = (none == S_OK) + (first == S_OK);
-    if (FAILED(ci) || oks != 1 || second != RPC_E_TOO_LATE)
+    // With no apartment: CO_E_NOTINITIALIZED (native run 48553838401, D784).
+    if (FAILED(ci) || none != CO_E_NOTINITIALIZED || first != S_OK || second != RPC_E_TOO_LATE)
         FAIL("I-com: CoInitializeEx 0x%08lx; CoInitializeSecurity 0x%08lx, then 0x%08lx", (unsigned long)ci,
              (unsigned long)first, (unsigned long)second);
     else
-        printf("check I-com: CoInitializeSecurity succeeds once, then RPC_E_TOO_LATE\n");
+        printf("check I-com: CoInitializeSecurity with no apartment CO_E_NOTINITIALIZED, then succeeds once, then "
+               "RPC_E_TOO_LATE\n");
     if (SUCCEEDED(ci))
         CoUninitialize();
 }
@@ -1433,11 +1661,20 @@ static void nulls(void) {
         FAIL("I-user32: GetKeyboardLayoutNameA(NULL) returned instead of faulting");
     PROBE("I-cpu: GetLogicalProcessorInformationEx with a NULL length", {
         BOOL b = GetLogicalProcessorInformationEx(RelationAll, NULL, NULL);
-        printf(" %d, error %lu\n", b, GetLastError());
+        DWORD e = GetLastError();
+        printf(" %d, error %lu\n", b, e);
+        // Native run 48553838401 (D784): FALSE and ERROR_INVALID_PARAMETER.
+        if (b || e != ERROR_INVALID_PARAMETER)
+            FAIL("I-cpu: GetLogicalProcessorInformationEx with a NULL length %d, error %lu (Windows: 0, 87)", b, e);
     });
     PROBE("I-user32: RegisterDeviceNotificationW with a NULL filter", {
         HDEVNOTIFY h = RegisterDeviceNotificationW(GetDesktopWindow(), NULL, 0);
-        printf(" %s, error %lu\n", h ? "a handle" : "NULL", h ? 0 : GetLastError());
+        DWORD e = h ? 0 : GetLastError();
+        printf(" %s, error %lu\n", h ? "a handle" : "NULL", e);
+        // Native run 48553838401 (D784): NULL and ERROR_INVALID_PARAMETER.
+        if (h || e != ERROR_INVALID_PARAMETER)
+            FAIL("I-user32: RegisterDeviceNotificationW with a NULL filter: %s, error %lu (Windows: NULL, 87)",
+                 h ? "a handle" : "NULL", e);
         if (h)
             UnregisterDeviceNotification(h);
     });
@@ -1463,6 +1700,8 @@ int main(void) {
     com_security();
     locale_names();
     splitpath();
+    crash_report();
+    fls_detach();
     nulls();
     printf("%d failure(s)\n", failures);
     return failures;

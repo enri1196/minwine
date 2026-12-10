@@ -113,6 +113,10 @@ Checks
                                               run a target's case in an owned nested cosmic-comp (Task 45),
                                               with the release engine unless --debug (D741)
   targets fixtures                            write the generated target fixtures (the SumatraPDF PDFs)
+  keys --socket <path> [--pause-ms N] [--hold-ms H] <key>... | --stdin
+                                              type key combinations (`[ctrl+|alt+|shift+|super+]key`) through
+                                              xtask's virtual keyboard (D734) on the nested compositor at <path>;
+                                              refuses the caller's own WAYLAND_DISPLAY socket
   ci [--release] [--without-math-reference]   fmt, clippy, tests, check-lints, check-guest-unsafe,
                                               check-nt-layer-deps, faudio-check, apiset-table --check, api-status --strict;
                                               --release builds clippy and every test in the release profile
@@ -377,6 +381,7 @@ fn main() -> ExitCode {
         "m9-host-check" => m9::host_check(&root, &args),
         "m9-check" => m9check::run(&root, &args),
         "targets" => targets::run(&root, &args),
+        "keys" => wayland::keys_command(&args),
         "sdl-build" => no_more(&args).and_then(|()| m9::sdl_build(&root)),
         "faudio-build" => no_more(&args).and_then(|()| m9::faudio_build(&root)),
         "faudio-check" => no_more(&args).and_then(|()| faudio::check(&root)).and_then(|e| report(e, "faudio-check")),

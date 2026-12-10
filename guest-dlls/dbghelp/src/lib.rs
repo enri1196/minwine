@@ -12,6 +12,7 @@
 
 #[allow(non_snake_case)]
 mod imports;
+pub mod minidump;
 pub mod sym;
 
 #[cfg(windows)]

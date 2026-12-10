@@ -7,8 +7,8 @@
 //!   return value goes to [`RtlExitUserThread`].
 //! - [`RtlExitUserThread`]: the last thread ends the process
 //!   (`RtlExitUserProcess`, with `DLL_PROCESS_DETACH`); any other runs its
-//!   FLS callbacks, `LdrShutdownThread` (`DLL_THREAD_DETACH`, TLS),
-//!   `RtlFreeThreadActivationContextStack` (D685),
+//!   FLS callbacks, `LdrShutdownThread` (`DLL_THREAD_DETACH`, TLS), frees
+//!   its FLS values (D783), `RtlFreeThreadActivationContextStack` (D685),
 //!   `RtlCleanUpTEBLangLists` and `NtTerminateThread(-2)`.
 //! - [`RtlCreateUserThread`]: over `NtCreateThreadEx`.
 
@@ -64,9 +64,14 @@ pub extern "system" fn RtlExitUserThread(status: u32) -> ! {
     if s == 0 && last != 0 {
         crate::process::RtlExitUserProcess(status);
     }
-    let fls = field!(ptr::this_teb(), Teb.fls_data).read();
-    crate::fls::RtlProcessFlsData(fls, crate::fls::FLS_RUN_CALLBACKS | crate::fls::FLS_FREE);
+    // The FLS callbacks run before `DLL_THREAD_DETACH`, and the values
+    // stay until after it (D783): a detach that sets a value, as a static
+    // CRT's freeing its per-thread data does, finds the thread's array
+    // instead of making a new one that no thread frees.
+    let fls = field!(ptr::this_teb(), Teb.fls_data);
+    crate::fls::RtlProcessFlsData(fls.read(), crate::fls::FLS_RUN_CALLBACKS);
     stubs::LdrShutdownThread();
+    crate::fls::RtlProcessFlsData(fls.read(), crate::fls::FLS_FREE);
     // The thread's activation stack and the frames left on it, after
     // `DLL_THREAD_DETACH`, which may still read the context (D685).
     crate::actctx::RtlFreeThreadActivationContextStack();

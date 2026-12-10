@@ -378,8 +378,8 @@ advapi32.dll	GetTrusteeNameA	later	later	missing	POST	post-M9	tier-default-post-
 advapi32.dll	GetTrusteeNameW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 advapi32.dll	GetTrusteeTypeA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 advapi32.dll	GetTrusteeTypeW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-advapi32.dll	GetUserNameA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-advapi32.dll	GetUserNameW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+advapi32.dll	GetUserNameA	later	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
+advapi32.dll	GetUserNameW	later	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 advapi32.dll	GetWindowsAccountDomainSid	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 advapi32.dll	I_QueryTagInformation	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 advapi32.dll	I_ScGetCurrentGroupStateW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -7102,7 +7102,7 @@ dbghelp.dll	ImagehlpApiVersionEx	later	later	missing	POST	post-M9	tier-default-p
 dbghelp.dll	MakeSureDirectoryPathExists	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 dbghelp.dll	MapDebugInformation	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 dbghelp.dll	MiniDumpReadDumpStream	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-dbghelp.dll	MiniDumpWriteDump	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+dbghelp.dll	MiniDumpWriteDump	later	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 dbghelp.dll	RangeMapAddPeImageSections	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 dbghelp.dll	RangeMapCreate	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 dbghelp.dll	RangeMapFree	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

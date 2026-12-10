@@ -39,7 +39,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 | DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| advapi32.dll | 879 | 5 | 2 | 95 | 0 | 777 | 0 | 0.6% |
+| advapi32.dll | 879 | 5 | 2 | 97 | 0 | 775 | 0 | 0.6% |
 | api-ms-win-appmodel-* | 62 | 0 | 0 | 0 | 0 | 62 | 0 | 0.0% |
 | api-ms-win-devices-* | 77 | 1 | 0 | 4 | 0 | 72 | 0 | 1.3% |
 | api-ms-win-downlevel-* | 595 | 46 | 3 | 102 | 0 | 444 | 0 | 7.7% |
@@ -64,7 +64,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | comctl32.dll | 148 | 8 | 16 | 8 | 0 | 116 | 0 | 5.4% |
 | comdlg32.dll | 28 | 0 | 0 | 14 | 0 | 14 | 0 | 0.0% |
 | crypt32.dll | 298 | 0 | 0 | 10 | 0 | 288 | 0 | 0.0% |
-| dbghelp.dll | 231 | 9 | 0 | 6 | 0 | 216 | 0 | 3.9% |
+| dbghelp.dll | 231 | 9 | 0 | 7 | 0 | 215 | 0 | 3.9% |
 | dinput.dll | 7 | 5 | 0 | 0 | 0 | 2 | 0 | 71.4% |
 | dinput8.dll | 6 | 3 | 0 | 0 | 0 | 3 | 0 | 50.0% |
 | dsound.dll | 12 | 0 | 0 | 0 | 0 | 12 | 0 | 0.0% |
@@ -103,7 +103,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | xaudio2_9.dll | 10 | 0 | 0 | 8 | 0 | 2 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 12555 | 463 | 124 | 1027 | 15 | 10926 | 0 | 3.7% |
+| **total** | 12555 | 463 | 124 | 1030 | 15 | 10923 | 0 | 3.7% |
 
 ### Later tier by target milestone
 
@@ -111,8 +111,8 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 |---|---:|---:|---:|---:|---:|---:|
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
 | M9 | 469 | 82 | 1 | 386 | 0 | 0 |
-| M10 | 101 | 26 | 1 | 59 | 15 | 0 |
-| later | 11814 | 241 | 115 | 538 | 0 | 10920 |
+| M10 | 104 | 26 | 1 | 62 | 15 | 0 |
+| later | 11811 | 241 | 115 | 538 | 0 | 10917 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
 
 ## Out of scope

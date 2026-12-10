@@ -34,6 +34,8 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn RegSaveKeyExW(key: u64, file: u64, sa: u64, flags: u32) -> u32;
     fn RegSaveKeyExA(key: u64, file: u64, sa: u64, flags: u32) -> u32;
     fn SetLastError(e: u32) -> ();
+    fn GetEnvironmentVariableW(name: u64, out: u64, size: u32) -> u32;
+    fn WideCharToMultiByte(cp: u32, flags: u32, w: u64, wn: i32, out: u64, n: i32, default: u64, used: u64) -> i32;
 }
 
 // D738 item 6: the random-number part of the CryptoAPI and RtlGenRandom

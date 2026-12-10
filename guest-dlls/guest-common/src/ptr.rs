@@ -275,7 +275,7 @@ macro_rules! pod {
     ($($t:ty),* $(,)?) => { $(
         // SAFETY: a primitive integer or float, or an `nt_types::abi`,
         // `nt_types::console`, `nt_types::create_process`,
-        // `nt_types::window` or `crt::abi` `#[repr(C)]` struct whose fields are integers, floats,
+        // `nt_types::window`, `crt::abi` or `pe_core::image` `#[repr(C)]` struct whose fields are integers, floats,
         // `BuffPtr`s (a `u64`), structs of this list, or arrays of these:
         // every bit pattern of each field is valid, and its padding is part
         // of no field.
@@ -315,6 +315,10 @@ pod!(
     nt_types::abi::StartupInfoExW,
     nt_types::abi::ProcessInformation,
     nt_types::abi::ExceptionPointers,
+    nt_types::abi::ExceptionRecord,
+    nt_types::abi::MemoryBasicInformation,
+    pe_core::image::ImageDosHeader,
+    pe_core::image::ImageNtHeaders64,
     nt_types::abi::Win32FindDataW,
     nt_types::abi::ModuleEntry32W,
     nt_types::abi::ModuleInfo,

@@ -19,7 +19,7 @@ use std::io::{IoSlice, Read, Write};
 use std::mem::MaybeUninit;
 use std::os::fd::BorrowedFd;
 use std::os::unix::net::UnixStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::util::Result;
@@ -550,6 +550,103 @@ pub fn describe(events: &[KeyEvent]) -> String {
     words.join(" ")
 }
 
+/// `cargo xtask keys --socket <path> [--pause-ms N] [--hold-ms H] <key>...`
+/// or `--stdin`, which keeps one keyboard and reads `<key> [hold-ms]` lines:
+/// each key combination typed through a [`Keyboard`] held on the compositor
+/// at `path`, `N` ms apart (default 300), its key held `H` ms (default 0)
+/// before its release, for driving a program in a nested
+/// compositor the caller owns. The caller's own display socket
+/// (`$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY`, or `WAYLAND_DISPLAY` when it is a
+/// path) is refused, so input never reaches the user's session.
+pub fn keys_command(args: &[String]) -> Result<()> {
+    let mut socket = None;
+    let mut pause = Duration::from_millis(300);
+    let mut hold = Duration::ZERO;
+    let mut stdin = false;
+    let mut keys = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--socket" => socket = Some(PathBuf::from(it.next().ok_or("keys: --socket needs a path")?)),
+            "--pause-ms" => {
+                let n: u64 = it.next().and_then(|v| v.parse().ok()).ok_or("keys: --pause-ms needs a number")?;
+                pause = Duration::from_millis(n);
+            }
+            "--stdin" => stdin = true,
+            "--hold-ms" => {
+                let n: u64 = it.next().and_then(|v| v.parse().ok()).ok_or("keys: --hold-ms needs a number")?;
+                hold = Duration::from_millis(n);
+            }
+            k => keys.push(k.to_string()),
+        }
+    }
+    let socket = socket.ok_or("keys: --socket <path> is required")?;
+    if is_user_display(&socket) {
+        return Err(format!(
+            "keys: {} may be the caller's own display; use a nested compositor's socket in its own runtime directory",
+            socket.display()
+        ));
+    }
+    let mut events = Vec::new();
+    for k in &keys {
+        events.push(combo_events(k)?);
+    }
+    let mut kb = Keyboard::hold(&socket, Duration::from_secs(10))?;
+    if stdin {
+        // One keyboard for the whole session: lines `<key> [hold-ms]`,
+        // until end of input.
+        for line in std::io::stdin().lines() {
+            let line = line.map_err(|e| format!("keys: stdin: {e}"))?;
+            let mut words = line.split_whitespace();
+            let Some(k) = words.next() else { continue };
+            let held = Duration::from_millis(words.next().and_then(|w| w.parse().ok()).unwrap_or(0));
+            let ev = combo_events(k)?;
+            let split = ev.iter().position(|e| matches!(e, KeyEvent::Key(_, false))).unwrap_or(ev.len());
+            kb.send(&ev[..split], Duration::from_millis(30), Duration::from_secs(10))?;
+            std::thread::sleep(held);
+            kb.send(&ev[split..], Duration::from_millis(30), Duration::from_secs(10))?;
+            println!("keys: {k} held {} ms ({})", held.as_millis(), describe(&ev));
+        }
+        return Ok(());
+    }
+    for (k, ev) in keys.iter().zip(&events) {
+        // Up to the first release, the hold, then the rest.
+        let split = ev.iter().position(|e| matches!(e, KeyEvent::Key(_, false))).unwrap_or(ev.len());
+        kb.send(&ev[..split], Duration::from_millis(30), Duration::from_secs(10))?;
+        std::thread::sleep(hold);
+        kb.send(&ev[split..], Duration::from_millis(30), Duration::from_secs(10))?;
+        println!("keys: {k} ({})", describe(ev));
+        std::thread::sleep(pause);
+    }
+    Ok(())
+}
+
+/// Whether `socket` may be the caller's own Wayland display.
+fn is_user_display(socket: &Path) -> bool {
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+    let display = std::env::var_os("WAYLAND_DISPLAY").map(PathBuf::from);
+    may_be_display(socket, runtime.as_deref(), display.as_deref())
+}
+
+/// Whether `socket` is the display `display` names (absolute, or in
+/// `runtime`), or lies in `runtime` at all, where a session's displays live
+/// (a nested compositor gets a runtime directory of its own). Paths are
+/// compared after resolving links.
+fn may_be_display(socket: &Path, runtime: Option<&Path>, display: Option<&Path>) -> bool {
+    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let socket = canon(socket);
+    let runtime = runtime.map(canon);
+    if runtime.as_deref().is_some_and(|d| socket.parent() == Some(d)) {
+        return true;
+    }
+    let user = match (display, runtime) {
+        (Some(d), _) if d.is_absolute() => d.to_path_buf(),
+        (Some(d), Some(dir)) => dir.join(d),
+        _ => return false,
+    };
+    canon(&user) == socket
+}
+
 /// A virtual keyboard held on the compositor's seat, with the US keymap.
 /// Dropping it closes the connection, which removes the device.
 pub struct Keyboard {
@@ -678,6 +775,28 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn keys_refuse_the_session_s_displays() {
+        let d = scratch("display");
+        let (session, nested) = (d.join("run"), d.join("nested"));
+        std::fs::create_dir_all(&session).unwrap();
+        std::fs::create_dir_all(&nested).unwrap();
+        let mine = session.join("wayland-1");
+        std::fs::write(&mine, b"").unwrap();
+        // The session's display, by name or path, and any socket beside it.
+        assert!(may_be_display(&mine, Some(&session), Some(Path::new("wayland-1"))));
+        assert!(may_be_display(&mine, None, Some(&mine)));
+        assert!(may_be_display(&session.join("wayland-9"), Some(&session), None));
+        // A link to it is the same socket.
+        let link = nested.join("link-to-session");
+        std::os::unix::fs::symlink(&mine, &link).unwrap();
+        assert!(may_be_display(&link, Some(&session), Some(Path::new("wayland-1"))));
+        // A nested compositor's own runtime directory is not.
+        assert!(!may_be_display(&nested.join("wayland-1"), Some(&session), Some(Path::new("wayland-1"))));
+        assert!(!may_be_display(&nested.join("wayland-1"), None, None));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     fn event_str(obj: u32, op: u16, s: &str) -> Vec<u8> {

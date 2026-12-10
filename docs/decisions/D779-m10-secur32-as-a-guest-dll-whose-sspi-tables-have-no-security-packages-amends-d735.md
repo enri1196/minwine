@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-10
 - **Milestone:** M10
-- **Amended by:** —
+- **Amended by:** D784
 - **Superseded by:** —
 
 **Decision.** secur32.dll leaves the absent DLLs (D735). It becomes a

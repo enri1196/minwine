@@ -167,6 +167,10 @@ plan combase.dll|ole32.dll CoInitializeSecurity M10
 plan kernel32.dll|kernelbase.dll|api-ms-win-core-localization-*.dll GetUserDefaultLocaleName|GetSystemDefaultLocaleName|LocaleNameToLCID|LCIDToLocaleName|IsValidLocaleName M10
 plan ucrtbase.dll _splitpath_s|_wsplitpath_s|_splitpath|_wsplitpath|_dupenv_s|_wdupenv_s|_wgetenv_s M10
 plan kernel32.dll|kernelbase.dll|api-ms-win-core-sysinfo-*.dll|api-ms-win-core-processthreads-*.dll GetLogicalProcessorInformationEx|GetSystemCpuSetInformation|SetThreadSelectedCpuSets|SetThreadInformation M10
+# D782: what The Witcher 3's crash handler calls: the minidump and the
+# user's name.
+plan dbghelp.dll MiniDumpWriteDump M10
+plan advapi32.dll GetUserNameA|GetUserNameW M10
 
 # ------------------------------------------------------- image sections
 # M9 Task 46 (D445): NtQuerySection, which image sections need, and the

@@ -6,13 +6,15 @@
 //! remote registries, reflection, replace and the plain save. The
 //! read-only token functions of D543 forward to kernelbase too. The
 //! CryptoAPI's random-number part and `RtlGenRandom` are here (D738 item
-//! 6), and its MD5, SHA-1 and SHA-256 hashing (D747). advapi32's other families (the rest of security, services, event
+//! 6), and its MD5, SHA-1 and SHA-256 hashing (D747), and `GetUserNameA/W`
+//! (D782, `user.rs`). advapi32's other families (the rest of security, services, event
 //! log, the rest of cryptography) are not exported (D307).
 
 #![no_std]
 #![allow(non_snake_case)]
 
 mod imports;
+mod user;
 
 use cng::capi;
 use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u16, read_u32, write_u32, write_u64};

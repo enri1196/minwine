@@ -142,15 +142,17 @@ pub extern "system" fn InternetCrackUrlW(url: u64, len: u32, flags: u32, uc: u64
     crack::<u16>(url, len, flags, uc, ptr::wcslen)
 }
 
-/// `INTERNET_CONNECTION_LAN`.
+/// `INTERNET_CONNECTION_LAN`, `INTERNET_CONNECTION_CONFIGURED`.
 const INTERNET_CONNECTION_LAN: u32 = 0x02;
+const INTERNET_CONNECTION_CONFIGURED: u32 = 0x10;
 
 /// `BOOL InternetGetConnectedState(LPDWORD lpdwFlags, DWORD dwReserved)`
-/// (D780): TRUE with `INTERNET_CONNECTION_LAN` when the host has an
-/// interface that is up, running and not a loopback (the test
-/// `IsNetworkAlive` makes, D737); else FALSE with no flags. Learn names no
-/// error; which flags Windows sets beside `LAN` is inferred and observed by
-/// m10_witcher_imports. `lpdwFlags` may be NULL (inferred).
+/// (D780): TRUE with `INTERNET_CONNECTION_LAN` and
+/// `INTERNET_CONNECTION_CONFIGURED` (0x12, as native run 48553838401's
+/// runner answered, D784) when the host has an interface that is up,
+/// running and not a loopback (the test `IsNetworkAlive` makes, D737);
+/// else FALSE with no flags (inferred: the runner was online). Learn names
+/// no error. `lpdwFlags` may be NULL (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn InternetGetConnectedState(flags: u64, _reserved: u32) -> u32 {
     let mut request = op::WindowCall { args: [op::network::ALIVE, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
@@ -161,7 +163,11 @@ pub extern "system" fn InternetGetConnectedState(flags: u64, _reserved: u32) -> 
     ));
     let connected = status == NtStatus::SUCCESS && result.error == 0 && result.value != 0;
     if flags != 0 {
-        GuestPtr::<u32>::new(flags).write(if connected { INTERNET_CONNECTION_LAN } else { 0 });
+        GuestPtr::<u32>::new(flags).write(if connected {
+            INTERNET_CONNECTION_LAN | INTERNET_CONNECTION_CONFIGURED
+        } else {
+            0
+        });
     }
     u32::from(connected)
 }

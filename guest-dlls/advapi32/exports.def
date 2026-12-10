@@ -11,6 +11,9 @@ CryptAcquireContextW
 CryptGenRandom
 CryptReleaseContext
 SystemFunction036
+; D782: the user's name (src/user.rs).
+GetUserNameA
+GetUserNameW
 ; D747: MD5, SHA-1 and SHA-256 hashing through the CryptoAPI.
 CryptCreateHash
 CryptHashData

@@ -21,4 +21,8 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn LdrLockLoaderLock(flags: u32, state: u64, cookie: u64) -> u32;
     fn LdrUnlockLoaderLock(flags: u32, cookie: u64) -> u32;
     fn RtlUnicodeToMultiByteN(out: u64, out_len: u32, written: u64, input: u64, in_len: u32) -> u32;
+    fn NtWriteFile(file: u64, event: u64, apc: u64, ctx: u64, iosb: u64, buffer: u64, length: u32, offset: u64, key: u64) -> u32;
+    fn NtQueryVirtualMemory(process: u64, address: u64, class: u32, info: u64, length: u64, ret: u64) -> u32;
+    fn NtQuerySystemTime(time: u64) -> u32;
+    fn RtlCaptureContext(context: u64) -> ();
 }
