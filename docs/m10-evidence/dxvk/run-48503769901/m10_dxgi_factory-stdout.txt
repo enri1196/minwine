@@ -1,0 +1,8 @@
+check G-factory: two factories, the first current
+observe G-adapter: 0: "Microsoft Basic Render Driver", vendor 0x1414, flags 0x0
+observe G-adapter: 1: "Microsoft Basic Render Driver", vendor 0x1414, flags 0x2
+check G-adapter: adapters, each found again by its LUID
+check G-output: 0: \\.\DISPLAY1 is its monitor, at its rectangle
+observe G-modes: \\.\DISPLAY1: 13 mode(s); current 1024x768 at 64 Hz; closest 1024x768 at 64/1
+check G-modes: \\.\DISPLAY1: the current size listed and matched
+0 failure(s)

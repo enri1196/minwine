@@ -190,3 +190,18 @@ What DXVK's logs say (`<exe>_dxgi.log`, `<exe>_d3d11.log`,
   - **Not copied:** the session id 2 and the one Hyper-V monitor
     interface are the runner's (VM) values. minwine keeps session 1 and
     an empty Plug and Play tree.
+
+## Native run 48503769901 (observed: windows-2025, 2026-12-10)
+
+The same workflow at 062c6c29 (D767), filed unedited in
+`run-48503769901/`. The four D3D cases exited 0 again.
+`m10_dxvk_imports` exited 2, the two display-configuration lines of the
+runner's session only (as in run 48496565596):
+
+- **I-wchar and I-version now pass on Windows** with D767's
+  expectations: raw UTF-16LE on a binary stream; the A size 2n + 4 and
+  FileDescription answered in ANSI.
+- **New: the W size equals the A size** on Windows (2n + 4, the
+  resource size plus 352 for this 348-byte resource). minwine's
+  `GetFileVersionInfoSizeW` still answers the resource size (D181). To
+  fix.
