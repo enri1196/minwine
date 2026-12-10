@@ -175,7 +175,7 @@ What DXVK's logs say (`<exe>_dxgi.log`, `<exe>_d3d11.log`,
     bytes for this program's 348-byte resource (2n + 4), and
     `VerQueryValueA` of `\StringFileInfo\...\FileDescription` succeeds
     (17 characters). minwine answers 348 and fails the string (D764's
-    partial row). To fix.
+    partial row). Fixed by D767.
   - **I-display and I-kmt (not settled).** In the runner's session (2)
     `GetDisplayConfigBufferSizes` gave no active path, so the program
     found no adapter LUID for D3DKMT. That is the runner's session, not
