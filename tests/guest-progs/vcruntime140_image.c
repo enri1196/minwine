@@ -10,7 +10,9 @@
 //   free, it is mapped there. Its headers: that ImageBase, a relocatable
 //   DLL (DYNAMIC_BASE, relocations not stripped, a base relocation
 //   directory), imports from ntdll.dll and ucrtbase.dll only (D166).
-// - Its export directory names exactly the 16 names of `exports[]` below,
+// - Its export directory names exactly the 24 names of `exports[]` below
+//   (D772 added `__RTDynamicCast`, the type_info functions and the wide
+//   string forwarders),
 //   in that order; __C_specific_handler is a forwarder to
 //   "ntdll.__C_specific_handler", strchr and strstr to ucrtbase's, and
 //   GetProcAddress returns those DLLs' exports; the others are code in an
@@ -59,7 +61,7 @@ static IMAGE_SECTION_HEADER *section_of(u8 *base, DWORD rva) {
     return 0;
 }
 
-#define N_EXPORTS 17
+#define N_EXPORTS 24
 
 /// The exports in name order, with each forwarder's target.
 static const struct {
@@ -68,11 +70,15 @@ static const struct {
     {"_CxxThrowException", 0},
     {"__C_specific_handler", "ntdll.__C_specific_handler"},
     {"__CxxFrameHandler3", 0},
+    {"__RTDynamicCast", 0},
     {"__current_exception", 0},
     {"__current_exception_context", 0},
     {"__std_exception_copy", 0},
     {"__std_exception_destroy", 0},
     {"__std_terminate", 0},
+    {"__std_type_info_compare", 0},
+    {"__std_type_info_destroy_list", 0},
+    {"__std_type_info_hash", 0},
     {"_purecall", 0},
     {"memchr", 0},
     {"memcmp", 0},
@@ -82,6 +88,9 @@ static const struct {
     {"strchr", "ucrtbase.strchr"},
     {"strrchr", "ucrtbase.strrchr"},
     {"strstr", "ucrtbase.strstr"},
+    {"wcschr", "ucrtbase.wcschr"},
+    {"wcsrchr", "ucrtbase.wcsrchr"},
+    {"wcsstr", "ucrtbase.wcsstr"},
 };
 
 static void exports(u8 *base) {
@@ -89,7 +98,7 @@ static void exports(u8 *base) {
     IMAGE_DATA_DIRECTORY *dir = &nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
     expect("an export directory", dir->VirtualAddress != 0 && dir->Size != 0);
     IMAGE_EXPORT_DIRECTORY *e = (IMAGE_EXPORT_DIRECTORY *)(base + dir->VirtualAddress);
-    expect("sixteen named exports", e->NumberOfNames == N_EXPORTS && e->NumberOfFunctions == N_EXPORTS);
+    expect("twenty-four named exports", e->NumberOfNames == N_EXPORTS && e->NumberOfFunctions == N_EXPORTS);
     expect("the export directory names vcruntime140.dll", same((const char *)(base + e->Name), "vcruntime140.dll"));
     if (e->NumberOfNames != N_EXPORTS)
         return;
@@ -114,7 +123,7 @@ static void not_exported(HMODULE h) {
     static const char *const internal[] = {"strlen", "bcmp", "___chkstk_ms", "rust_eh_personality", "_Unwind_Resume",
                                            "DllMainCRTStartup", "memcpy_s", "minwine_vcr_catch",
                                            "minwine_vcr_guarded_call", "__CxxFrameHandler4", "__CxxFrameHandler",
-                                           "_set_se_translator", "__uncaught_exceptions", "wcschr"};
+                                           "_set_se_translator", "__uncaught_exceptions"};
     for (int i = 0; i < (int)(sizeof internal / sizeof internal[0]); i++) {
         SetLastError(0);
         int absent = GetProcAddress(h, internal[i]) == 0 && GetLastError() == ERROR_PROC_NOT_FOUND;
