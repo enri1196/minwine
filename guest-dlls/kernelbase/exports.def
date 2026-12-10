@@ -228,6 +228,7 @@ GetFinalPathNameByHandleW
 GetFullPathNameA
 GetFullPathNameW
 GetHandleInformation
+GetLargePageMinimum
 GetLargestConsoleWindowSize
 GetLastError
 GetLocalTime
@@ -246,6 +247,7 @@ GetModuleHandleW
 GetNamedPipeHandleStateW
 GetNamedPipeInfo
 GetNativeSystemInfo
+GetNumaHighestNodeNumber
 GetNumberOfConsoleInputEvents
 GetNumberOfConsoleMouseButtons
 GetOEMCP

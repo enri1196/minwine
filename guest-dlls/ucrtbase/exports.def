@@ -55,9 +55,12 @@ _get_heap_handle
 _get_initial_narrow_environment
 _get_initial_wide_environment
 _get_invalid_parameter_handler
+_get_narrow_winmain_command_line
 _get_osfhandle
 _get_printf_count_output
+_get_terminate
 _get_thread_local_invalid_parameter_handler
+_get_wide_winmain_command_line
 _i64toa
 _initialize_narrow_environment
 _initialize_onexit_table
@@ -186,6 +189,7 @@ raise
 realloc
 rewind
 setbuf
+set_terminate
 setvbuf
 signal
 strcat

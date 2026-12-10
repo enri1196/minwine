@@ -17,6 +17,8 @@ __std_exception_copy
 __std_exception_destroy
 __std_terminate
 _purecall
+_get_purecall_handler
+_set_purecall_handler
 memchr
 memcmp = memcmp
 memcpy = memcpy

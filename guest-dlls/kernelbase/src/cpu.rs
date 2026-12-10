@@ -13,7 +13,7 @@
 
 use guest_common::ptr::{GuestPtr, addr_of, read_u32, write_u32};
 use nt_types::NtStatus;
-use nt_types::abi::SystemCpuSetInformation;
+use nt_types::abi::{NumaNodeRelationship, SystemCpuSetInformation};
 use nt_types::memory::{SYSTEM_CPU_SET_INFORMATION, SYSTEM_LOGICAL_PROCESSOR_AND_GROUP_INFORMATION};
 
 use crate::base::{FALSE, TRUE, err, fail, nt_error};
@@ -67,6 +67,39 @@ fn query_into(class: u32, input: u64, input_length: u32, buffer: u64, length: u3
 pub extern "system" fn GetLogicalProcessorInformationEx(relationship: u32, buffer: u64, returned: u64) -> u32 {
     let mut r = relationship;
     query(SYSTEM_LOGICAL_PROCESSOR_AND_GROUP_INFORMATION, addr_of(&mut r), 4, buffer, returned, true)
+}
+
+/// `RelationNumaNode`.
+const RELATION_NUMA_NODE: u32 = 1;
+
+/// `BOOL GetNumaHighestNodeNumber(PULONG HighestNodeNumber)` (D790): the
+/// highest `NodeNumber` of the NUMA node records
+/// `GetLogicalProcessorInformationEx` gives (D777: the host's nodes, each
+/// record 48 bytes with one group), so the two calls agree. That Windows
+/// reads it from the system's NUMA map rather than these records is
+/// inferred; so is `ERROR_INVALID_PARAMETER` for NULL.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetNumaHighestNodeNumber(highest: u64) -> u32 {
+    if highest == 0 {
+        return fail(err::INVALID_PARAMETER);
+    }
+    let mut nodes = [NumaNodeRelationship::default(); 64];
+    let mut length = size_of_val(&nodes) as u32;
+    let mut r = RELATION_NUMA_NODE;
+    let ok = query_into(
+        SYSTEM_LOGICAL_PROCESSOR_AND_GROUP_INFORMATION,
+        addr_of(&mut r),
+        4,
+        addr_of(&mut nodes),
+        length,
+        addr_of(&mut length),
+    );
+    if ok == FALSE {
+        return FALSE;
+    }
+    let n = (length as usize / size_of::<NumaNodeRelationship>()).min(nodes.len());
+    write_u32(highest, nodes[..n].iter().map(|r| r.node_number).max().unwrap_or(0));
+    TRUE
 }
 
 /// `BOOL GetSystemCpuSetInformation(PSYSTEM_CPU_SET_INFORMATION Information,

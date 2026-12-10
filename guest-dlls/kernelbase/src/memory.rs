@@ -10,7 +10,7 @@ use core::mem::size_of;
 
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of};
-use nt_types::abi::{MemoryBasicInformation, MemoryStatus, MemoryStatusEx, SystemBasicInformation};
+use nt_types::abi::{KuserSharedData, MemoryBasicInformation, MemoryStatus, MemoryStatusEx, SystemBasicInformation};
 use nt_types::memory::{
     MEM_COMMIT, MEM_RELEASE, PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY,
     PAGE_READONLY, PAGE_READWRITE, PAGE_WRITECOPY,
@@ -530,6 +530,17 @@ fn memory() -> Option<(u64, u64)> {
     let pages = b.number_of_physical_pages as u64;
     let (lo, hi) = (b.minimum_user_mode_address, b.maximum_user_mode_address);
     Some((page * pages, hi - lo + 1))
+}
+
+/// `SIZE_T GetLargePageMinimum(void)`: `KUSER_SHARED_DATA.LargePageMinimum`,
+/// widened. Windows' function reading that field is inferred (its
+/// documented result is the field's meaning: 0 when large pages are not
+/// supported); minwine keeps the field 0, having no large pages (D595), so
+/// a caller does not ask for `MEM_LARGE_PAGES`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetLargePageMinimum() -> u64 {
+    let kusd = GuestPtr::<KuserSharedData>::new(nt_types::layout::KUSER_SHARED_DATA);
+    u64::from(field!(kusd, KuserSharedData.large_page_minimum).read())
 }
 
 /// `BOOL GlobalMemoryStatusEx(LPMEMORYSTATUSEX lpBuffer)`

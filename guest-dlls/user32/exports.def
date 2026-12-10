@@ -288,6 +288,7 @@ LookupIconIdFromDirectory
 LookupIconIdFromDirectoryEx
 MapDialogRect
 MapVirtualKeyA
+MapVirtualKeyExA
 MapVirtualKeyExW
 MapVirtualKeyW
 MapWindowPoints

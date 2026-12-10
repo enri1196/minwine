@@ -383,6 +383,31 @@ pub extern "C" fn __p__acmdln() -> u64 {
     addr(&ACMDLN)
 }
 
+/// `char *_get_narrow_winmain_command_line(void)` (D790): `_acmdln` past
+/// the program name and the blanks after it, WinMain's `lpCmdLine`
+/// (`crt::argv::winmain_start`).
+#[unsafe(no_mangle)]
+pub extern "C" fn _get_narrow_winmain_command_line() -> u64 {
+    let line = ptr::read_u64(__p__acmdln());
+    if line == 0 {
+        return 0;
+    }
+    let units = GuestPtr::<u8>::new(line);
+    line + argv::winmain_start(|i| u32::from(units.add(i).read())) as u64
+}
+
+/// `wchar_t *_get_wide_winmain_command_line(void)` (D790): the wide
+/// command line past the program name and the blanks after it.
+#[unsafe(no_mangle)]
+pub extern "C" fn _get_wide_winmain_command_line() -> u64 {
+    let line = GetCommandLineW();
+    if line == 0 {
+        return 0;
+    }
+    let units = GuestPtr::<u16>::new(line);
+    line + 2 * argv::winmain_start(|i| u32::from(units.add(i).read())) as u64
+}
+
 // ----------------------------------------------------------- environment
 
 /// The OS environment block's strings, without the `=C:`-style entries,

@@ -4,6 +4,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use nt_layer::steam::{BRIDGE_DLL, CLIENT_DLL};
 use shell::known::{self, Fixed};
 
 pub struct Prefix {
@@ -96,6 +97,26 @@ fn write_store(drive_c: &Path) -> io::Result<()> {
 
 /// Replace `dir/name` with `bytes` completely or not at all: a temporary
 /// file renamed over it.
+/// `dir/name` (any case) holding exactly `bytes`: published where missing,
+/// replaced when it differs.
+fn keep_equal(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
+    let existing = fs::read_dir(dir)?
+        .flatten()
+        .find(|e| e.file_name().to_str().is_some_and(|n| n.eq_ignore_ascii_case(name)))
+        .map(|e| e.file_name());
+    match existing {
+        None => publish(dir, name, bytes),
+        Some(n) if fs::read(dir.join(&n))? == bytes => Ok(()),
+        Some(n) => replace(dir, n.to_str().unwrap_or(name), bytes),
+    }
+}
+
+/// Whether `bytes` are a PE32+ x64 DLL, the user's Valve client library as
+/// the loader will map it (D790).
+pub fn is_pe32plus_dll(bytes: &[u8]) -> bool {
+    pe::parse(bytes).is_ok_and(|image| image.is_dll && image.pe32plus && image.machine == pe::MACHINE_AMD64)
+}
+
 fn replace(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let temp = dir.join(format!(".minwine-replace-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
@@ -206,24 +227,32 @@ impl Prefix {
         Ok(())
     }
 
-    /// The Steam client bridge's DLL (D787) at
-    /// `C:\Program Files (x86)\Steam\steamclient64.dll`, Steam's default
-    /// Windows folder: written where missing, and replaced when it differs
-    /// from the built one (minwine's own file, kept equal to the build).
-    pub fn install_steam_client(&self, source: &Path) -> io::Result<()> {
-        const NAME: &str = "steamclient64.dll";
-        let bytes = fs::read(source.join(NAME)).map_err(|e| {
-            io::Error::other(format!("{}: {e} (run `cargo xtask guest-dlls`)", source.join(NAME).display()))
+    /// The Steam client bridge's DLLs in `C:\Program Files (x86)\Steam`,
+    /// Steam's default Windows folder (D787, D790). With `valve`, the
+    /// bytes of the user's own Valve-signed `steamclient64.dll` (a PE32+
+    /// x64 DLL), the folder gets a copy of it as `steamclient64.dll` and
+    /// the bridge as `minwine_steamclient64.dll`: the loader maps Valve's
+    /// image without running it and points its exports at the bridge.
+    /// Without, the bridge is `steamclient64.dll` (D787). Each file is
+    /// written where missing and replaced when it differs, so a Steam
+    /// update or a new build is taken at the next launch. Returns whether
+    /// Valve's copy is in place.
+    pub fn install_steam_client(&self, source: &Path, valve: Option<&[u8]>) -> io::Result<bool> {
+        const BRIDGE: &str = "steamclient64.dll";
+        let bridge = fs::read(source.join(BRIDGE)).map_err(|e| {
+            io::Error::other(format!("{}: {e} (run `cargo xtask guest-dlls`)", source.join(BRIDGE).display()))
         })?;
         let dir = ensure_dir(&self.drive_c, "Program Files (x86)/Steam")?;
-        let existing = fs::read_dir(&dir)?
-            .flatten()
-            .find(|e| e.file_name().to_str().is_some_and(|n| n.eq_ignore_ascii_case(NAME)))
-            .map(|e| e.file_name());
-        match existing {
-            None => publish(&dir, NAME, &bytes),
-            Some(n) if fs::read(dir.join(&n))? == bytes => Ok(()),
-            Some(n) => replace(&dir, n.to_str().unwrap_or(NAME), &bytes),
+        match valve {
+            Some(valve) => {
+                keep_equal(&dir, CLIENT_DLL, valve)?;
+                keep_equal(&dir, BRIDGE_DLL, &bridge)?;
+                Ok(true)
+            }
+            None => {
+                keep_equal(&dir, CLIENT_DLL, &bridge)?;
+                Ok(false)
+            }
         }
     }
 
@@ -316,14 +345,22 @@ mod tests {
         let p = Prefix::new(&base, Some("tester")).unwrap();
         let source = base.join("build");
         fs::create_dir_all(&source).unwrap();
-        assert!(p.install_steam_client(&source).is_err(), "a missing build is an error");
+        assert!(p.install_steam_client(&source, None).is_err(), "a missing build is an error");
         fs::write(source.join("steamclient64.dll"), b"one").unwrap();
-        p.install_steam_client(&source).unwrap();
-        let dll = p.drive_c.join("Program Files (x86)/Steam/steamclient64.dll");
+        assert!(!p.install_steam_client(&source, None).unwrap());
+        let dir = p.drive_c.join("Program Files (x86)/Steam");
+        let dll = dir.join("steamclient64.dll");
         assert_eq!(fs::read(&dll).unwrap(), b"one");
         fs::write(source.join("steamclient64.dll"), b"two").unwrap();
-        p.install_steam_client(&source).unwrap();
+        p.install_steam_client(&source, None).unwrap();
         assert_eq!(fs::read(&dll).unwrap(), b"two", "a newer build replaces it");
+        // D790: Valve's copy at the client path, the bridge beside it.
+        assert!(p.install_steam_client(&source, Some(b"valve")).unwrap());
+        assert_eq!(fs::read(&dll).unwrap(), b"valve");
+        assert_eq!(fs::read(dir.join("minwine_steamclient64.dll")).unwrap(), b"two");
+        assert!(p.install_steam_client(&source, Some(b"valve 2")).unwrap());
+        assert_eq!(fs::read(&dll).unwrap(), b"valve 2", "a Steam update is taken at the next launch");
+        assert!(!is_pe32plus_dll(b"valve"));
         fs::remove_dir_all(base).unwrap();
     }
 

@@ -405,6 +405,7 @@ kernelbase.dll GetFinalPathNameByHandleW                    tested   tests=confo
 kernelbase.dll GetFullPathNameA                             tested   tests=conformance:k32_basics,conformance:k32_selfcheck,rtl::path
 kernelbase.dll GetFullPathNameW                             tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll GetHandleInformation                         tested   tests=conformance:k32_more
+kernelbase.dll GetLargePageMinimum                          implemented   # KUSER_SHARED_DATA.LargePageMinimum, 0: no large pages (D595, D790)
 kernelbase.dll GetLargestConsoleWindowSize                  implemented   # console: the terminal's size (D651 item 7); no console: error 6 (D57, D651)
 kernelbase.dll GetLastError                                 tested   tests=conformance:k32_basics,conformance:k32_more,conformance:k32_selfcheck
 kernelbase.dll GetLocalTime                                 tested   tests=conformance:k32_basics,rtl::time
@@ -1255,7 +1256,9 @@ ucrtbase.dll strtoll                                  implemented
 ucrtbase.dll strtoul                                  implemented
 ucrtbase.dll strtoull                                 implemented
 ucrtbase.dll strtoumax                                implemented
-ucrtbase.dll terminate                                implemented
+ucrtbase.dll terminate                                implemented   # the thread's set_terminate handler, then abort (D790)
+ucrtbase.dll set_terminate                            implemented   # per thread, the previous handler returned (D790)
+ucrtbase.dll _get_terminate                           implemented   # the thread's handler (D790)
 ucrtbase.dll tolower                                  tested   tests=conformance:crt_strings
 ucrtbase.dll toupper                                  tested   tests=conformance:crt_strings
 ucrtbase.dll towlower                                 partial   # above U+007F classified by Unicode, not Windows' NLS tables
@@ -1292,8 +1295,10 @@ vcruntime140.dll __current_exception                  tested   tests=conformance
 vcruntime140.dll __current_exception_context          implemented   # the address of its context pointer; set from the dispatch context while a catch runs
 vcruntime140.dll __std_exception_copy                 partial  tests=conformance:cxxeh_xdll   # owned messages copied with ucrtbase malloc; an allocation failure leaves {NULL, false} (Windows' result not observed, D168)
 vcruntime140.dll __std_exception_destroy              tested   tests=conformance:cxxeh_xdll
-vcruntime140.dll __std_terminate                      tested   tests=conformance:cxxeh_term_noexcept   # ucrtbase's terminate(), which calls abort()
-vcruntime140.dll _purecall                            partial   # ends the process through ucrtbase's abort(); the exit status on Windows is not observed (D166, D168); no test
+vcruntime140.dll __std_terminate                      tested   tests=conformance:cxxeh_term_noexcept   # ucrtbase's terminate(): the thread's handler, then abort() (D790)
+vcruntime140.dll _purecall                            partial   # the _set_purecall_handler handler (D790), then ucrtbase's abort(); the exit status on Windows is not observed (D166, D168); no test
+vcruntime140.dll _set_purecall_handler                implemented   # one per process, the previous handler returned (D790)
+vcruntime140.dll _get_purecall_handler                implemented   # (D790)
 vcruntime140.dll memchr                               tested   tests=conformance:vcruntime140_mem,conformance:vcruntime140_image   # the value converted to unsigned char; bytes read in order up to the first match
 vcruntime140.dll memcmp                               tested   tests=conformance:vcruntime140_mem,conformance:vcruntime140_image   # sign of the first differing unsigned char; only the sign is checked
 vcruntime140.dll memcpy                               tested   tests=conformance:vcruntime140_mem,conformance:vcruntime140_image   # guest-common's rep movsb; returns the destination; overlap is undefined and not tested
@@ -3347,6 +3352,7 @@ user32.dll ToAscii                                  implemented   # ToUnicode th
 user32.dll MapVirtualKeyW                           tested   tests=keyboard::tests,runtime::dispatch::tests
 user32.dll MapVirtualKeyExW                         tested   tests=keyboard::tests,runtime::dispatch::tests
 user32.dll MapVirtualKeyA                           implemented   # MAPVK_VK_TO_CHAR through the system code page (D408)
+user32.dll MapVirtualKeyExA                         implemented   # MapVirtualKeyExW, MAPVK_VK_TO_CHAR through the system code page (D408, D790)
 user32.dll VkKeyScanW                               tested   tests=keyboard::tests,runtime::dispatch::tests
 user32.dll VkKeyScanExW                             tested   tests=keyboard::tests,runtime::dispatch::tests
 user32.dll VkKeyScanA                               implemented   # through the system code page (D408)
@@ -3556,6 +3562,8 @@ ucrtbase.dll _strlwr                                tested   tests=conformance:c
 ucrtbase.dll _strupr                                tested   tests=conformance:crt_m9_strings   # the locale's toupper; the "C" locale tested; NULL is EINVAL (D435)
 ucrtbase.dll _ismbblead                             tested   tests=conformance:crt_m9_strings,crt::classification::tests   # 1 for a lead byte of the startup ANSI code page (D210's DBCS table); no _setmbcp (D435)
 ucrtbase.dll __p__acmdln                            tested   tests=conformance:crt_m9_strings   # GetCommandLineA's buffer (D435)
+ucrtbase.dll _get_narrow_winmain_command_line       implemented   # _acmdln past the program name and its blanks (D790)
+ucrtbase.dll _get_wide_winmain_command_line         implemented   # GetCommandLineW past the program name and its blanks (D790)
 ucrtbase.dll _wrename                               tested   tests=conformance:crt_m9_strings   # MoveFileExW with MOVEFILE_COPY_ALLOWED; errno from Windows' table (D435)
 ucrtbase.dll _assert                                partial  tests=conformance:crt_assert   # stderr message then abort, as _wassert; no message box for Windows-subsystem programs (D435)
 # M9 Task 40 slice 7 (D656, D658 item 6, D660 item 2): conio. The _o_ forms
@@ -4779,6 +4787,7 @@ shell32.dll ShellExecuteW                            partial   # as ShellExecute
 ntdll.dll NtQuerySystemInformationEx                  partial  tests=conformance:m10_witcher_imports,nt_layer::topology::tests   # SystemLogicalProcessorAndGroupInformation and SystemCpuSetInformation (phnt's numbers, inferred): the host's layout over minwine's processors, one group (D777)
 ntdll.dll ZwQuerySystemInformationEx                  partial  tests=conformance:m10_witcher_imports,nt_layer::topology::tests   # as NtQuerySystemInformationEx (D777)
 kernelbase.dll GetLogicalProcessorInformationEx       tested   tests=conformance:m10_witcher_imports,nt_layer::topology::tests   # the host's cores, caches, packages, dies and NUMA nodes over minwine's processors, Windows' numbering, one group; RelationAll's order inferred (D777)
+kernelbase.dll GetNumaHighestNodeNumber               implemented   # the highest NodeNumber of GetLogicalProcessorInformationEx's NUMA records (D777, D790)
 kernelbase.dll GetSystemCpuSetInformation             tested   tests=conformance:m10_witcher_imports,nt_layer::topology::tests   # a set per processor, ids 0x100 + index (inferred); none allocated (D777)
 kernelbase.dll SetThreadSelectedCpuSets               partial  tests=conformance:m10_witcher_imports   # ids checked, not applied: minwine places no threads (D777)
 kernelbase.dll SetThreadInformation                   partial  tests=conformance:m10_witcher_imports   # ThreadMemoryPriority and ThreadPowerThrottling checked, not applied; other classes ERROR_INVALID_PARAMETER (inferred) (D777)

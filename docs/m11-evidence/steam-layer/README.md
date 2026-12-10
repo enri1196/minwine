@@ -163,3 +163,54 @@ running; `SteamClientDll64` named minwine's DLL, which loaded;
 Read-only, at 0x40 of each file: Valve's Windows `steamclient64.dll`
 (`legacycompat/`) and Ragnarok's `steam_api64.dll` start a `VLV\0`
 block (version 1); minwine's `steamclient64.dll` has the DOS stub there.
+
+## God of War Ragnarok past its SteamStub (slice 4, D790)
+
+The same launch as slice 3, with `minwine run --steam` now mapping the
+user's Valve-signed `steamclient64.dll` (copied into the prefix from
+`~/.steam/root/`) and loading the bridge as `minwine_steamclient64.dll`.
+**Test launches bind an empty file over the game's `crs-handler.exe` and
+`crs-uploader.exe`**: `target/gowr-work/launch.sh` read-only bind-mounts
+`target/gowr-work/empty` (0 bytes, mode 0444) over each, inside the
+launch's private mount namespace. The game's files are untouched, and
+Crashpad's handler cannot start, so no crash report is written or sent.
+
+| run | minwine then | what happened |
+|---|---|---|
+| s1 | signed client mapped, SteamClient014 anonymous | "41 exports lead to minwine_steamclient64.dll"; no error box; `SteamClient014` slot 0 not bridged; exit code 53 |
+| s2 | SteamClient014 slots 0–18 | `SteamUtils007` not described: NULL; exit code 53 |
+| s3 | SteamUtils007 anonymous | its slots 2 and 9 called, not bridged; exit code 53 |
+| s4 | SteamUtils007 2 and 9 | `SteamUser017` and `STEAMAPPTICKET_INTERFACE_VERSION001` NULL; "Application load error 6:0000065432" (`gowr-frames/status-6-no-user-or-app-ticket.png`) |
+| s5 | both described | past the stub: the game's own code; `kernel32!GetLargePageMinimum` not implemented |
+| s6 | `GetLargePageMinimum` | "Setting breakpad minidump AppID = 2322010" (the Linux client); `STEAMAPPS_INTERFACE_VERSION008` NULL; access violation in the game |
+| s7 | SteamApps008, SteamUserStats012 | `SteamUtils010` slot 14 not bridged; `user32!MapVirtualKeyExA` not implemented |
+| s8 | `MapVirtualKeyExA`, SteamUtils010 slot 14 | `kernel32!GetNumaHighestNodeNumber` not implemented |
+| s9 | `GetNumaHighestNodeNumber` | `ucrtbase!_get_narrow_winmain_command_line` not implemented |
+| s10 | winmain command line | `ucrtbase!set_terminate` not implemented |
+| s11 | `set_terminate`, `_get_terminate` | `vcruntime140!_set_purecall_handler` not implemented |
+| s12–s13 | `_set_purecall_handler`, `_get_purecall_handler` | "crsLibraryPath: ./" (Crashpad's client); `0xC0000005` at `0x3FF80400106E` (vcruntime140 `memcpy`), before any window |
+
+The fault (d1–d3, with a temporary log in ntdll that is not kept): the
+destination is `0xFFFFFFFFFFFF0000`, size 1, and the caller is
+`0x141738F27` in `GoWR.exe`. Before it, the game creates threads with
+`CREATE_SUSPENDED` (start `0x141739070`), and calls `GetThreadContext`
+(flags `0x100003`) and `SetThreadContext` on each before resuming it.
+minwine refuses both for a thread other than the caller (D78), and the
+game builds its stack pointer from the zeroed context.
+
+The Steam bridge's relations in s13, the only kind recorded:
+- the client loaded with the game's app ID;
+- the bridge logs an interface only when it answers NULL, and a slot
+  only when it is not bridged. The runs above therefore show these
+  requests, each first as a NULL or a slot not bridged:
+  - from the wrapper: SteamClient014, SteamUtils007, SteamUser017 and
+    the app ticket;
+  - from the game: SteamApps008 and SteamUtils010 slot 14.
+
+  In s13 none of them logs, so each got an object;
+- `SteamController008` and `SteamInput006` stayed NULL;
+- callback 1040044 passed in the client's layout.
+
+No RemoteStorage, Friends or purchase interface was requested. No
+account value was printed or recorded. No frame of the game exists yet:
+it ends before its first window.

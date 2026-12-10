@@ -14,9 +14,11 @@
 
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
+use guest_common::field;
 use guest_common::ptr;
 use guest_common::sync::CriticalSectionStorage;
 
+use crate::errno::{Ptd, ptd};
 use crate::imports::{ExitProcess, RtlEnterCriticalSection, RtlInitializeCriticalSection, RtlLeaveCriticalSection};
 use crate::startup::{EXE_ATEXIT, EXE_QUICK_EXIT, TLS_EXIT_CALLBACK, table_addr};
 use crate::{signal, stdio};
@@ -153,8 +155,32 @@ pub extern "C" fn abort() -> ! {
     end(3, Cleanup::None)
 }
 
-/// `void terminate(void)`: C++'s default terminate handler is `abort`.
+/// `void terminate(void)`: the calling thread's terminate handler, then
+/// `abort` if it returns; with none, `abort`, C++'s default (Learn
+/// `terminate`, `set_terminate`).
 #[unsafe(no_mangle)]
 pub extern "C" fn terminate() -> ! {
+    let handler = field!(ptd(), Ptd.terminate).read();
+    if handler != 0 {
+        ptr::call0(handler);
+    }
     abort()
+}
+
+/// `terminate_handler set_terminate(terminate_handler func)` (D790): the
+/// calling thread's handler (Learn: each thread keeps its own), the
+/// previous one returned; NULL restores the default.
+#[unsafe(no_mangle)]
+pub extern "C" fn set_terminate(func: u64) -> u64 {
+    let slot = field!(ptd(), Ptd.terminate);
+    let old = slot.read();
+    slot.write(func);
+    old
+}
+
+/// `terminate_handler _get_terminate(void)` (D790): the calling thread's
+/// handler, NULL for the default.
+#[unsafe(no_mangle)]
+pub extern "C" fn _get_terminate() -> u64 {
+    field!(ptd(), Ptd.terminate).read()
 }

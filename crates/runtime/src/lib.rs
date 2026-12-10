@@ -301,6 +301,11 @@ pub struct RunConfig {
     /// Steam client in the registry so a game's `steam_api64.dll` finds
     /// it.
     pub steam: bool,
+    /// D790: the prefix's `C:\Program Files (x86)\Steam\steamclient64.dll`
+    /// is a copy of the user's Valve-signed client DLL, with the bridge
+    /// beside it: the loader maps Valve's image without running any of its
+    /// code and points each of its exports at the bridge's.
+    pub steam_signed_client: bool,
 }
 
 /// The NT layer's launcher for new consoles' terminal, when the user named
@@ -485,6 +490,10 @@ pub fn run(cfg: RunConfig) -> Result<u32, RunError> {
     }
     if let Some(id) = cfg.app_id {
         let _ = rt.app_declared.set(id);
+    }
+    if cfg.steam && cfg.steam_signed_client {
+        use nt_layer::steam::{BRIDGE_DLL, CLIENT_DLL, client_dir_path};
+        rt.with_modules(|m, _| m.set_signed_steam_client(&client_dir_path(CLIENT_DLL), &client_dir_path(BRIDGE_DLL)));
     }
     run_prepared(rt, startup)
 }

@@ -332,6 +332,57 @@ pub struct Modules {
     /// During a `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR` load: the directory of
     /// the DLL being loaded, with its trailing backslash (D445).
     load_dir: Option<String>,
+    /// D790: the Steam client path whose image is the user's Valve-signed
+    /// DLL, and the bridge its exports lead to (`--steam`).
+    signed_steam_client: Option<SignedClient>,
+}
+
+/// D790: a DLL path whose image is mapped but never run, each of its
+/// exports a jump to the same-named export of `bridge`.
+#[derive(Clone, Debug)]
+struct SignedClient {
+    /// DOS path of the signed client DLL.
+    client: String,
+    /// DOS path of the bridge DLL.
+    bridge: String,
+}
+
+/// `jmp [rip+0]` followed by the 8-byte target: the jump written at each
+/// export of a signed client image (D790).
+pub const EXPORT_JUMP_SIZE: usize = 14;
+
+/// The jump bytes to `target`.
+pub fn export_jump(target: u64) -> [u8; EXPORT_JUMP_SIZE] {
+    // `jmp qword ptr [rip+0]`, then the target it reads.
+    let t = target.to_le_bytes();
+    [0xff, 0x25, 0, 0, 0, 0, t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7]]
+}
+
+/// Where the jumps of a signed client image go (D790): each `(rva, target)`
+/// must lie in an executable section with room for the whole jump, and no
+/// two may overlap (an RVA named twice with one target is one site).
+/// Returns the sites sorted, or why the image cannot be redirected.
+pub fn export_jump_sites(image: &Image, mut sites: Vec<(u32, u64)>) -> Result<Vec<(u32, u64)>, String> {
+    sites.sort_unstable();
+    sites.dedup();
+    for w in sites.windows(2) {
+        if w[0].0 == w[1].0 {
+            return Err(format!("RVA {:#x} is exported with two targets", w[0].0));
+        }
+        if (w[1].0 - w[0].0) < EXPORT_JUMP_SIZE as u32 {
+            return Err(format!("exports at {:#x} and {:#x} are closer than a jump", w[0].0, w[1].0));
+        }
+    }
+    for &(rva, _) in &sites {
+        let end = rva as u64 + EXPORT_JUMP_SIZE as u64;
+        let ok = image.sections.iter().any(|sec| {
+            sec.prot.execute && rva >= sec.rva && end <= sec.rva as u64 + sec.virtual_size.min(sec.raw_size) as u64
+        });
+        if !ok {
+            return Err(format!("export at {rva:#x} is not code"));
+        }
+    }
+    Ok(sites)
 }
 
 /// What a dynamic load produced.
@@ -359,6 +410,13 @@ impl Modules {
         let (dir, _) = image_path.rsplit_once('\\').expect("validated absolute path");
         self.app_dir = Some(format!("{dir}\\"));
         Ok(())
+    }
+
+    /// D790: loads of `client` (a DOS path) map the user's Valve-signed
+    /// Steam client DLL without running it, its exports leading to
+    /// `bridge`.
+    pub fn set_signed_steam_client(&mut self, client: &str, bridge: &str) {
+        self.signed_steam_client = Some(SignedClient { client: client.to_string(), bridge: bridge.to_string() });
     }
 
     pub fn loaded(&self) -> &[LoadedModule] {
@@ -553,7 +611,118 @@ impl Modules {
         };
         let image = pe::parse(&bytes).map_err(LoadError::Pe)?;
         loader::process::check_image(&image, &key, true)?;
+        if let Some(sc) = self.signed_steam_client.clone()
+            && path.eq_ignore_ascii_case(&sc.client)
+        {
+            return self.map_signed_client(
+                env,
+                &key,
+                &path,
+                &image,
+                pe::map(&bytes, &image),
+                &sc.bridge,
+                search,
+                depth,
+                added,
+            );
+        }
         self.map_and_bind(env, &key, &path, &image, pe::map(&bytes, &image), search, depth, added, false)
+    }
+
+    /// D790: map the user's Valve-signed Steam client DLL so that none of
+    /// its code runs. No entry point (no `DllMain`), no TLS index or
+    /// callbacks, its imports not bound (nothing of its code reads its
+    /// IAT, and binding would load Valve's `tier0_s64.dll` and
+    /// `vstdlib_s64.dll`), no exception table. The bridge loads under its
+    /// own name; each export of the image gets a jump to the bridge's
+    /// export of the same name, or to a fail-closed thunk when the bridge
+    /// has none. The jumps are written before the image's pages get their
+    /// protections, so no page is ever writable and executable.
+    #[allow(clippy::too_many_arguments)]
+    fn map_signed_client<E: ModuleEnv>(
+        &mut self,
+        env: &mut E,
+        key: &str,
+        path: &str,
+        image: &Image,
+        mut mapped: Vec<u8>,
+        bridge: &str,
+        search: Search,
+        depth: u32,
+        added: &mut Vec<String>,
+    ) -> Result<u64, RunError> {
+        if self.loaded.len() >= MAX_MODULES {
+            return Err(LoadError::TooManyModules.into());
+        }
+        let bridge_req = parse_request(bridge)?;
+        let bridge_key = bridge_req.key();
+        let base = env.vm(|vm| reserve_image(vm, image, &mut mapped))?;
+        let exports = match pe::exports(&mapped, image) {
+            Ok(e) => e.unwrap_or_default(),
+            Err(e) => {
+                let _ = env.vm(|vm| vm.release(base));
+                return Err(LoadError::Pe(e).into());
+            }
+        };
+        let size = image.size_of_image as u64;
+        if let Err(e) = self.register(
+            env,
+            key,
+            path,
+            base,
+            size,
+            None,
+            false,
+            false,
+            vec![bridge_key.clone()],
+            None,
+            Vec::new(),
+            added,
+        ) {
+            let _ = env.vm(|vm| vm.release(base));
+            return Err(e);
+        }
+        self.table.insert(Module::from_image(key, base, &mapped, image)?)?;
+        let bridge_base = self.load_dll_inner(env, &bridge_req, key, search, depth + 1, false, added)?;
+        let bridge_exports = self.table.get(&bridge_key).map(|m| m.exports.clone()).unwrap_or_default();
+        let named: std::collections::BTreeMap<u16, &String> = exports.names.iter().map(|(n, &i)| (i, n)).collect();
+        let mut sites = Vec::new();
+        for (index, target) in exports.functions.iter().enumerate() {
+            let Some(target) = target else { continue };
+            let pe::ExportTarget::Rva(rva) = target else {
+                return Err(RunError::Status {
+                    what: format!("{path}: a forwarded export cannot be redirected (D790)"),
+                    status: NtStatus::INVALID_IMAGE_FORMAT,
+                });
+            };
+            let name = named.get(&(index as u16)).map(|n| n.as_str());
+            let to = match name.and_then(|n| bridge_exports.by_name(n)) {
+                Some(pe::ExportTarget::Rva(r)) => bridge_base + *r as u64,
+                _ => {
+                    let what = match name {
+                        Some(n) => format!("{key}!{n}"),
+                        None => format!("{key}!#{}", exports.ordinal_base as usize + index),
+                    };
+                    let pool = &mut self.thunks;
+                    env.vm(|vm| pool.get(vm, what)).map_err(|err| RunError::Vm { what: "fail-closed thunk", err })?
+                }
+            };
+            sites.push((*rva, to));
+        }
+        let sites = export_jump_sites(image, sites).map_err(|why| RunError::Status {
+            what: format!("{path}: {why} (D790)"),
+            status: NtStatus::INVALID_IMAGE_FORMAT,
+        })?;
+        for &(rva, to) in &sites {
+            let at = rva as usize;
+            mapped[at..at + EXPORT_JUMP_SIZE].copy_from_slice(&export_jump(to));
+        }
+        env.vm(|vm| write_image(vm, image, base, &mapped))?;
+        env.log(&format!(
+            "steam: {key} is the user's Valve-signed client, mapped without running it; its {} exports lead to {bridge_key} (D790)",
+            sites.len()
+        ));
+        Ok(base)
     }
 
     /// Find and read a DLL: its DOS path and bytes.

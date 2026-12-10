@@ -2,9 +2,11 @@
 //! `__std_terminate`, `_purecall`, and the `std::exception` message
 //! helpers `__std_exception_copy` and `__std_exception_destroy`.
 
+use core::sync::atomic::{AtomicU64, Ordering};
+
 use crt::abi::StdExceptionData;
 use guest_common::field;
-use guest_common::ptr::{GuestPtr, copy, strlen};
+use guest_common::ptr::{GuestPtr, call0, copy, strlen};
 
 use crate::imports;
 use crate::state::terminate;
@@ -29,14 +31,37 @@ pub extern "C" fn __std_terminate() -> ! {
     terminate()
 }
 
-/// `int _purecall(void)`: a pure virtual function was called. The default
-/// handler ends the process ("_purecall", Microsoft Learn); here through
+/// The process's `_purecall` handler (`_set_purecall_handler`, D790); 0
+/// for the default. One per process (Learn: the handler is global).
+static PURECALL_HANDLER: AtomicU64 = AtomicU64::new(0);
+
+/// `int _purecall(void)`: a pure virtual function was called. The
+/// handler `_set_purecall_handler` set runs first (Learn), then the
+/// default ends the process ("_purecall", Microsoft Learn); here through
 /// ucrtbase's `abort` (D168: the exact status is open until Windows is
 /// observed).
 #[unsafe(no_mangle)]
 pub extern "C" fn _purecall() -> i32 {
+    let handler = PURECALL_HANDLER.load(Ordering::Acquire);
+    if handler != 0 {
+        call0(handler);
+    }
     imports::abort();
     terminate()
+}
+
+/// `_purecall_handler _set_purecall_handler(_purecall_handler function)`
+/// (D790): the process's handler, the previous one returned; NULL
+/// restores the default.
+#[unsafe(no_mangle)]
+pub extern "C" fn _set_purecall_handler(function: u64) -> u64 {
+    PURECALL_HANDLER.swap(function, Ordering::AcqRel)
+}
+
+/// `_purecall_handler _get_purecall_handler(void)` (D790).
+#[unsafe(no_mangle)]
+pub extern "C" fn _get_purecall_handler() -> u64 {
+    PURECALL_HANDLER.load(Ordering::Acquire)
 }
 
 /// `void __std_exception_copy(const __std_exception_data *from, __std_exception_data *to)`:

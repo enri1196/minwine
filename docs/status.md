@@ -48,8 +48,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   its SteamStub wrapper finds the client, loads the bridge and gets
   SteamClient017 and SteamClient014. It then rejects the bridge DLL with
   "Application load error 3", which by third-party measurements is
-  Valve's code-signature check on the client DLL. Passing it waits for
-  the user's decision, so the game's own code has not run yet.
+  Valve's code-signature check on the client DLL. Slice 4 (D790) takes
+  the user's choice: `--steam` maps the user's own Valve-signed
+  `steamclient64.dll` without running any of its code, its exports
+  jumping to the bridge. The wrapper accepts it, and the game's own code
+  runs through `SteamAPI_Init` and asks for its Steam interfaces
+  (achievements are described for forwarding). It ends before its
+  first window, at `Get`/`SetThreadContext` on threads it created
+  suspended, which minwine serves only for the calling thread (D78).
 
 ## Implemented
 

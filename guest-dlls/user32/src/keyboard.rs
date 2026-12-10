@@ -196,7 +196,15 @@ pub extern "system" fn MapVirtualKeyW(code: u32, mode: u32) -> u32 {
 /// page (D408), the dead-key bit kept.
 #[unsafe(no_mangle)]
 pub extern "system" fn MapVirtualKeyA(code: u32, mode: u32) -> u32 {
-    let v = MapVirtualKeyW(code, mode);
+    MapVirtualKeyExA(code, mode, 0)
+}
+
+/// MapVirtualKeyExA: MapVirtualKeyExW's answer for `hkl`, MAPVK_VK_TO_CHAR's
+/// character through the system code page as MapVirtualKeyA's (D408; the
+/// same conversion for the Ex form is inferred, D790).
+#[unsafe(no_mangle)]
+pub extern "system" fn MapVirtualKeyExA(code: u32, mode: u32, hkl: u64) -> u32 {
+    let v = MapVirtualKeyExW(code, mode, hkl);
     if mode == 2 && v & 0xFFFF != 0 { (v & 0x8000_0000) | u32::from(crate::proc::w_to_byte(v as u16)) } else { v }
 }
 

@@ -43,7 +43,7 @@
 #                       (no drive, no separator); Windows paths are not
 #                       converted yet (D788), so such a call returns 0
 #     linux=<slot>: the Itanium slot when it differs from the MSVC one
-#       (overloads; none in this first set)
+#       (overloads: STEAMUSERSTATS_INTERFACE_VERSION012's, D790)
 #
 # export <Name> <kind>
 #     bridge     written by hand in guest-dlls/steamclient64/src/lib.rs
@@ -182,6 +182,10 @@ interface SteamUser023 33
 
 # Slot 9 from Deadlock's init code and flat exports; the other names as for
 # SteamUser023 (33 was ambiguous there).
+# Slot 14 has no flat export in either DLL; God of War Ragnarok calls it
+# (D790, observed under minwine). lsteamclient's SteamUtils010 names it
+# RunFrame, between GetAPICallFailureReason and GetIPCCallCount (read for
+# behaviour only; it lists GetAPICallResult, slot 13, apart).
 interface SteamUtils010 39
 0  GetSecondsSinceAppActive              unbridged u32
 1  GetSecondsSinceComputerActive         unbridged u32
@@ -195,6 +199,7 @@ interface SteamUtils010 39
 10 SetOverlayNotificationPosition        unbridged void
 11 IsAPICallCompleted                    forward   bool int ptr
 12 GetAPICallFailureReason               forward   i32 int
+14 RunFrame                              forward   void
 15 GetIPCCallCount                       unbridged u32
 16 SetWarningMessageHook                 warning-hook void fnptr
 17 IsOverlayEnabled                      unbridged bool
@@ -261,9 +266,158 @@ interface SteamClient021 39
 # God of War Ragnarok's SteamStub payload asks for SteamClient017 and then
 # SteamClient014; given NULL for SteamClient014 it looks for steam.exe in
 # Steam's InstallPath and ends the process with exit code 53 (D789,
-# observed under minwine). It calls none of its methods there, and no
-# shipped DLL here names its slots: all anonymous, so a call logs its slot.
+# observed under minwine). Past the signed-client gate (D790) it calls
+# slot 0 first. No shipped DLL here has its flat exports: slots 0 to 18
+# are those SteamClient021 and SteamClient023 share above (their flat
+# exports agree on all of them), and lsteamclient's SteamClient014 lists
+# the same order (read for behaviour only, D790). The rest stay anonymous.
 interface SteamClient014 34
+0  CreateSteamPipe                       forward   i32
+1  BReleaseSteamPipe                     forward   bool int
+2  ConnectToGlobalUser                   forward   i32 int
+3  CreateLocalUser                       forward   i32 ptr int
+4  ReleaseUser                           forward   void int int
+5  GetISteamUser                         forward   interface:2 int int str
+6  GetISteamGameServer                   forward   interface:2 int int str
+7  SetLocalIPBinding                     unbridged void ptr int
+8  GetISteamFriends                      forward   interface:2 int int str
+9  GetISteamUtils                        forward   interface:1 int str
+10 GetISteamMatchmaking                  forward   interface:2 int int str
+11 GetISteamMatchmakingServers           forward   interface:2 int int str
+12 GetISteamGenericInterface             forward   interface:2 int int str
+13 GetISteamUserStats                    forward   interface:2 int int str
+14 GetISteamGameServerStats              forward   interface:2 int int str
+15 GetISteamApps                         forward   interface:2 int int str
+16 GetISteamNetworking                   forward   interface:2 int int str
+17 GetISteamRemoteStorage                forward   interface:2 int int str
+18 GetISteamScreenshots                  forward   interface:2 int int str
+
+# God of War Ragnarok's SteamStub payload asks SteamClient014 for
+# SteamUtils007 and calls slots 2 and 9 (D790, observed under minwine). No
+# shipped DLL here has its flat exports: those two are where SteamUtils010
+# has them above, and lsteamclient's SteamUtils007 lists the same order
+# (read for behaviour only). The rest stay anonymous.
+interface SteamUtils007 30
+2  GetConnectedUniverse                  forward   i32
+9  GetAppID                              forward   u32
+
+# God of War Ragnarok's SteamStub payload, past SteamUtils007, asks
+# SteamClient014 for SteamUser017 (D790, observed under minwine). Slots 0
+# to 2 are where SteamUser023 has them above, and lsteamclient's
+# SteamUser017 lists the same first three (read for behaviour only). The
+# rest stay anonymous.
+interface SteamUser017 24
+0  GetHSteamUser                         forward   i32
+1  BLoggedOn                             forward   bool
+2  GetSteamID                            forward   sret-u64
+
+# The SteamStub payload then asks for the app-ticket interface (D790,
+# observed under minwine). Its one method, GetAppOwnershipTicketData, is
+# named in Valve's public API reference (ISteamAppTicket); the payload's
+# call reaches the user's own Linux client, which writes the ticket it
+# issues for the logged-in account. minwine never builds or alters one.
+interface STEAMAPPTICKET_INTERFACE_VERSION001 1
+0  GetAppOwnershipTicketData             forward   u32 int ptr int ptr ptr ptr ptr
+
+# God of War Ragnarok's steam_api64.dll (D790): slots 0 to 32 from its
+# flat exports (target/steam-layer/gowr, the "flat slots" table); the game
+# asks for it right after SteamAPI_Init. No overloads, and lsteamclient's
+# STEAMAPPS_INTERFACE_VERSION008 lists the same order (read for behaviour
+# only). Left unbridged: what changes the installation or the account
+# (installing, uninstalling, marking content corrupt, proof-of-purchase
+# keys, the active beta), and GetAppInstallDir, whose answer is a Linux
+# path (paths are not converted yet, D788).
+interface STEAMAPPS_INTERFACE_VERSION008 33
+0  BIsSubscribed                         forward   bool
+1  BIsLowViolence                        forward   bool
+2  BIsCybercafe                          forward   bool
+3  BIsVACBanned                          forward   bool
+4  GetCurrentGameLanguage                forward   u64
+5  GetAvailableGameLanguages             forward   u64
+6  BIsSubscribedApp                      forward   bool int
+7  BIsDlcInstalled                       forward   bool int
+8  GetEarliestPurchaseUnixTime           forward   u32 int
+9  BIsSubscribedFromFreeWeekend          forward   bool
+10 GetDLCCount                           forward   i32
+11 BGetDLCDataByIndex                    forward   bool int ptr ptr ptr int
+12 InstallDLC                            unbridged void int
+13 UninstallDLC                          unbridged void int
+14 RequestAppProofOfPurchaseKey          unbridged void int
+15 GetCurrentBetaName                    forward   bool ptr int
+16 MarkContentCorrupt                    unbridged bool int
+17 GetInstalledDepots                    forward   u32 int ptr int
+18 GetAppInstallDir                      unbridged u32 int ptr int
+19 BIsAppInstalled                       forward   bool int
+20 GetAppOwner                           forward   sret-u64
+21 GetLaunchQueryParam                   forward   u64 str
+22 GetDlcDownloadProgress                forward   bool int ptr ptr
+23 GetAppBuildId                         forward   i32
+24 RequestAllProofOfPurchaseKeys         unbridged void
+25 GetFileDetails                        forward   u64 path
+26 GetLaunchCommandLine                  forward   i32 ptr int
+27 BIsSubscribedFromFamilySharing        forward   bool
+28 BIsTimedTrial                         forward   bool ptr ptr
+29 SetDlcContext                         forward   bool int
+30 GetNumBetas                           forward   i32 ptr ptr
+31 GetBetaInfo                           forward   bool int ptr ptr ptr int ptr int
+32 SetActiveBeta                         unbridged bool str
+
+# God of War Ragnarok's steam_api64.dll (D790): slots 0 to 44 from its
+# flat exports. Five methods are overloaded; MSVC puts the float/double
+# overload of each first (the flat exports: GetStatFloat 1, GetStatInt32
+# 2), lsteamclient's STEAMUSERSTATS_INTERFACE_VERSION012 lists the int
+# one first (its parameter structs: int32_t * then float *), hence the
+# linux= slots. The user allows achievements to be sent (D790), so
+# SetAchievement, IndicateAchievementProgress and StoreStats are
+# forwarded. Left unbridged: clearing or resetting, the float setters (no
+# float arguments yet), leaderboard writes, and GetDownloadedLeaderboardEntry
+# (LeaderboardEntry_t's u64 lies at 24 on Windows, 20 on Linux).
+interface STEAMUSERSTATS_INTERFACE_VERSION012 45
+0  RequestCurrentStats                   forward   bool
+1  GetStatFloat                          forward   bool str ptr linux=2
+2  GetStatInt32                          forward   bool str ptr linux=1
+3  SetStatFloat                          unbridged bool str int linux=4
+4  SetStatInt32                          forward   bool str int linux=3
+5  UpdateAvgRateStat                     unbridged bool str int int
+6  GetAchievement                        forward   bool str ptr
+7  SetAchievement                        forward   bool str
+8  ClearAchievement                      unbridged bool str
+9  GetAchievementAndUnlockTime           forward   bool str ptr ptr
+10 StoreStats                            forward   bool
+11 GetAchievementIcon                    forward   i32 str
+12 GetAchievementDisplayAttribute        forward   u64 str str
+13 IndicateAchievementProgress           forward   bool str int int
+14 GetNumAchievements                    forward   u32
+15 GetAchievementName                    forward   u64 int
+16 RequestUserStats                      forward   u64 int
+17 GetUserStatFloat                      forward   bool int str ptr linux=18
+18 GetUserStatInt32                      forward   bool int str ptr linux=17
+19 GetUserAchievement                    forward   bool int str ptr
+20 GetUserAchievementAndUnlockTime       forward   bool int str ptr ptr
+21 ResetAllStats                         unbridged bool int
+22 FindOrCreateLeaderboard               unbridged u64 str int int
+23 FindLeaderboard                       forward   u64 str
+24 GetLeaderboardName                    forward   u64 int
+25 GetLeaderboardEntryCount              forward   i32 int
+26 GetLeaderboardSortMethod              forward   i32 int
+27 GetLeaderboardDisplayType             forward   i32 int
+28 DownloadLeaderboardEntries            forward   u64 int int int int
+29 DownloadLeaderboardEntriesForUsers    forward   u64 int ptr int
+30 GetDownloadedLeaderboardEntry         unbridged bool int int ptr ptr int
+31 UploadLeaderboardScore                unbridged u64 int int int ptr int
+32 AttachLeaderboardUGC                  unbridged u64 int int
+33 GetNumberOfCurrentPlayers             forward   u64
+34 RequestGlobalAchievementPercentages   forward   u64
+35 GetMostAchievedAchievementInfo        forward   i32 ptr int ptr ptr
+36 GetNextMostAchievedAchievementInfo    forward   i32 int ptr int ptr ptr
+37 GetAchievementAchievedPercent         forward   bool str ptr
+38 RequestGlobalStats                    forward   u64 int
+39 GetGlobalStatDouble                   forward   bool str ptr linux=40
+40 GetGlobalStatInt64                    forward   bool str ptr linux=39
+41 GetGlobalStatHistoryDouble            forward   i32 str ptr int linux=42
+42 GetGlobalStatHistoryInt64             forward   i32 str ptr int linux=41
+43 GetAchievementProgressLimitsFloat     forward   bool str ptr ptr linux=44
+44 GetAchievementProgressLimitsInt32     forward   bool str ptr ptr linux=43
 
 # ------------------------------------------------------------- callbacks
 # The id is what steam_api64.dll's dispatcher registers its own handler

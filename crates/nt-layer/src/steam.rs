@@ -26,6 +26,17 @@ use crate::registry::{HiveRef, wow64};
 /// Where our `steamclient64.dll` is installed in the prefix (Steam's
 /// default Windows folder; inferred, D787 §3).
 pub const CLIENT_DIR: &str = r"C:\Program Files (x86)\Steam";
+/// The client DLL's file name in [`CLIENT_DIR`]: the bridge (D787), or a
+/// copy of the user's Valve-signed DLL (D790).
+pub const CLIENT_DLL: &str = "steamclient64.dll";
+/// The bridge's file name in [`CLIENT_DIR`] when [`CLIENT_DLL`] is Valve's
+/// copy (D790): its own module name, beside Valve's.
+pub const BRIDGE_DLL: &str = "minwine_steamclient64.dll";
+
+/// `C:\Program Files (x86)\Steam\<name>`.
+pub fn client_dir_path(name: &str) -> String {
+    format!(r"{CLIENT_DIR}\{name}")
+}
 
 /// The rights a Steam client process object grants: queries and waits.
 /// Every other right is `STATUS_ACCESS_DENIED` (inferred: the client is
@@ -67,7 +78,7 @@ impl NtLayer {
             }
             let active = txn.create_key(key, &utf16("ActiveProcess"), None, flags::VOLATILE)?.0;
             txn.set_value(active, &utf16("pid"), value_type::DWORD, &pid.to_le_bytes())?;
-            let dll64 = format!(r"{CLIENT_DIR}\steamclient64.dll");
+            let dll64 = client_dir_path(CLIENT_DLL);
             txn.set_value(active, &utf16("SteamClientDll64"), value_type::SZ, &sz(&dll64))?;
             let dll = format!(r"{CLIENT_DIR}\steamclient.dll");
             txn.set_value(active, &utf16("SteamClientDll"), value_type::SZ, &sz(&dll))

@@ -46,6 +46,10 @@ installs nothing.
 --steam turns on the Steam client bridge (D787): the prefix gets minwine's
 steamclient64.dll in C:\\Program Files (x86)\\Steam, and the registry names
 the host's running Steam client, so a game's steam_api64.dll reaches it.
+When the Steam root (~/.steam/root) has Valve's steamclient64.dll, a copy
+of it takes that path and the bridge sits beside it: the game loads
+Valve's signed file, never runs its code, and reaches the bridge through
+its exports (D790).
 
 doctor reports host capabilities (kernel facilities, io_uring, SDL) against
 the M9 profiles. --json prints the schema minwine-doctor/1. Display and audio
@@ -303,11 +307,20 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
     {
         prefix.install(&source)?;
     }
-    // D787: the Steam client DLL, from the same directory.
+    // D787: the Steam client DLL, from the same directory; D790: with the
+    // user's own Valve-signed one at the client path when Steam has it.
+    let mut steam_signed_client = false;
     if o.steam
         && let Some(source) = o.system32.clone().or_else(default_system32)
     {
-        prefix.install_steam_client(&source)?;
+        let valve = valve_steam_client();
+        steam_signed_client = prefix.install_steam_client(&source, valve.as_deref())?;
+        if !steam_signed_client {
+            eprintln!(
+                "minwine: steam: no Valve steamclient64.dll (PE32+) in the Steam root (~/.steam/root); the game gets \
+                 minwine's bridge at the client path, which a SteamStub-wrapped game rejects (D790)"
+            );
+        }
     }
     let exe = o.exe.canonicalize()?;
     let app = exe.parent().ok_or_else(|| std::io::Error::other("exe has no directory"))?;
@@ -333,7 +346,16 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
         console: o.console,
         new_console_terminal: new_console_terminal(o.new_console_terminal.clone(), std::env::current_exe().ok()),
         steam: o.steam,
+        steam_signed_client,
     })
+}
+
+/// D790: the bytes of the user's Valve-signed `steamclient64.dll`, in the
+/// Steam root `~/.steam/root`, when it is a PE32+ x64 DLL. Read only.
+fn valve_steam_client() -> Option<Vec<u8>> {
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    let bytes = std::fs::read(home.join(".steam/root").join(nt_layer::steam::CLIENT_DLL)).ok()?;
+    prefix::is_pe32plus_dll(&bytes).then_some(bytes)
 }
 
 /// `minwine desktop-entry` (D375): the entry on standard output, or in the

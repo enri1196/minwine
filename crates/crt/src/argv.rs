@@ -92,6 +92,31 @@ pub fn split(at: impl Fn(usize) -> u32, sink: &mut impl ArgSink) {
     }
 }
 
+/// Where the command line whose unit at index `i` is `at(i)` continues
+/// after the program name and the blanks after it: WinMain's `lpCmdLine`
+/// (Learn: the command line without the program name), as
+/// `_get_narrow_winmain_command_line` and `_get_wide_winmain_command_line`
+/// give it. The program name ends as [`split`]'s `argv[0]` does; that the
+/// UCRT uses the same rule is inferred (D790).
+pub fn winmain_start(at: impl Fn(usize) -> u32) -> usize {
+    let mut i = 0;
+    let mut quoted = false;
+    loop {
+        let c = at(i);
+        if c == 0 || (blank(c) && !quoted) {
+            break;
+        }
+        if c == QUOTE {
+            quoted = !quoted;
+        }
+        i += 1;
+    }
+    while blank(at(i)) {
+        i += 1;
+    }
+    i
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;
@@ -145,5 +170,19 @@ mod tests {
         assert_eq!(parse(r#"p "" b"#), ["p", "", "b"]);
         assert_eq!(parse(r#"p a\b\ c"#), ["p", r"a\b\", "c"]);
         assert_eq!(parse(r#"p "a b"#), ["p", "a b"]);
+    }
+
+    #[test]
+    fn winmain_command_line_follows_the_program_name() {
+        let start = |s: &str| {
+            let b = s.as_bytes();
+            winmain_start(|i| b.get(i).map_or(0, |&c| u32::from(c)))
+        };
+        assert_eq!(start(r#"game.exe -a b"#), 9);
+        assert_eq!(start("\"C:\\a b\\game.exe\"  \t-x"), 20);
+        assert_eq!(start(r#"a"b c"d e"#), 8);
+        assert_eq!(start("game.exe"), 8);
+        assert_eq!(start("game.exe   "), 11);
+        assert_eq!(start(""), 0);
     }
 }
