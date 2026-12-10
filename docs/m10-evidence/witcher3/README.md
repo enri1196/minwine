@@ -37,3 +37,8 @@ minwine's in these places (all to fix):
   122; a stale ETW handle is error 6; `XInputGetState` of no pad is
   1167; avrt's errors; `StackWalk64`, `SymFromAddr`,
   `SymGetLineFromAddr64` and a second `SymCleanup`; the type_info hash.
+
+D778 gives Windows' answers for all of the differences above except
+`GetModuleBaseNameA`'s upper-case name. The loader records
+`kernel32.dll` in lower case, and changing that is left to a decision
+of its own.

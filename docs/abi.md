@@ -204,9 +204,31 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 157 | MinwineSocket | Broker | 7 |
 | 158 | MinwineHttp | Broker | 7 |
 | 159 | MinwineVulkan | Local | 3 |
+| 160 | NtQuerySystemInformationEx | Broker | 6 |
+| 161 | MinwinePowerInformation | Broker | 3 |
 
 Numbers 94 to 100 are the completion-port calls ("M9 completion ports and
 thread-pool I/O" below).
+
+`NtQuerySystemInformationEx` (160, D777) answers two classes, with
+phnt's numbers (not observed): `SystemLogicalProcessorAndGroupInformation`
+(107; the input a 4-byte `LOGICAL_PROCESSOR_RELATIONSHIP`, the output
+`SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX` records with one group) and
+`SystemCpuSetInformation` (175; no input or an 8-byte process handle, the
+output a 32-byte `SYSTEM_CPU_SET_INFORMATION` per processor). A short
+buffer is `STATUS_INFO_LENGTH_MISMATCH` with the length needed; an
+unknown relationship or a wrong input length `STATUS_INVALID_PARAMETER`.
+The records' layout is `nt_types::abi`'s `ProcessorRelationship`,
+`NumaNodeRelationship`, `CacheRelationship`, `GroupRelationship` and
+`SystemCpuSetInformation`.
+
+`MinwinePowerInformation(level, output, length)` (161, D778) is
+powrprof's `CallNtPowerInformation` (ntdll's `NtPowerInformation`
+stays unexported, wontfix by D436). It answers `ProcessorInformation`
+(11): a 24-byte `PROCESSOR_POWER_INFORMATION` (`nt_types::abi`'s
+`ProcessorPowerInformation`) per processor, in the topology's order.
+An output shorter than all of them is `STATUS_BUFFER_TOO_SMALL`; other
+levels `STATUS_NOT_SUPPORTED`.
 
 `MinwineFailClosedThunk(id)` is what a fail-closed thunk calls: the runtime
 logs the function's name and terminates the process with
@@ -2825,9 +2847,10 @@ beside `NtAlertThread`'s (D246): alertable waits take it after the APCs,
   - `GET_STATE` (2) `[buffer*]` and `SET_STATE` (3) `[buffer*]`: the 256
     bytes; a bad buffer is ERROR_NOACCESS (998).
   - `GET_LAYOUT` (4) `[thread]`, `LAYOUT_LIST` (5) `[count, buffer*]`
-    (8-byte HKLs), `LAYOUT_NAME` (6) `[buffer*]` (nine UTF-16 units),
-    `LOAD` (7) `[klid*, flags]` (UTF-16, at most 32 units read; flags
-    outside KLF_* ERROR_INVALID_FLAGS), `ACTIVATE` (8) `[hkl, flags]` (the
+    (8-byte HKLs), `LAYOUT_NAME` (6) `[buffer*, ansi]` (nine UTF-16
+    units; nine bytes when `ansi` is 1, D775), `LOAD` (7) `[klid*,
+    flags]` (UTF-16, at most 32 units read; flags outside KLF_*
+    ERROR_INVALID_FLAGS), `ACTIVATE` (8) `[hkl, flags]` (the
     previous HKL, 0 for a bad one; leaving a layout with AltGr posts
     WM_KEYUP(VK_CONTROL, 0x801D0001) to the thread's focus window, else its
     active window; user32 sends WM_IME_NOTIFY and WM_INPUTLANGCHANGE),

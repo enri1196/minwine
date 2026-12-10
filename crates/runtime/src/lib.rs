@@ -380,6 +380,15 @@ pub fn nt_layer(cfg: &RunConfig, number_of_processors: u32) -> Result<NtLayer, R
     let system = SystemInfo { number_of_processors, physical_pages: SystemInfo::DEFAULT_PHYSICAL_PAGES };
     let mut nt_layer = NtLayer::new(Streams::host(), vfs, system);
     nt_layer.set_cookie(random_u32());
+    // The processors' layout (D777), read from sysfs once for the process.
+    let topology = ::nt_layer::topology::Topology::from_host(sys::cpu::read().as_ref(), number_of_processors);
+    if !topology.from_host {
+        eprintln!(
+            "minwine: restriction cpu-layout-count-only: sysfs does not describe the {number_of_processors} \
+             processors; one core each, no caches"
+        );
+    }
+    nt_layer.set_topology(topology);
     // The prefix's object region (D537): before any id is handed out.
     nt_layer
         .join_prefix()

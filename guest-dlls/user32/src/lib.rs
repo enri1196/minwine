@@ -9,6 +9,7 @@ mod clipboard;
 mod combo;
 mod controls;
 mod cursor;
+mod devnotify;
 mod dialog;
 mod display_config;
 mod draw;

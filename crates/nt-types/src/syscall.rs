@@ -299,6 +299,12 @@ syscalls! {
     // D754: vulkan-1.dll's one call (M10, `nt_types::vulkan`): command
     // index, argument block, result slot.
     159 MinwineVulkan               Local   3;
+    // D777: the processor records and CPU sets (M10, The Witcher 3).
+    160 NtQuerySystemInformationEx  Broker  6;
+    // D778: powrprof's `ProcessorInformation`, `PROCESSOR_POWER_INFORMATION`
+    // per processor (M10, The Witcher 3): level, output, length. ntdll's
+    // `NtPowerInformation` stays unexported (wontfix, D436).
+    161 MinwinePowerInformation     Broker  3;
 }
 
 impl Sysno {
@@ -502,7 +508,14 @@ mod tests {
         assert_eq!(Sysno::from_raw(159), Some(Sysno::MinwineVulkan));
         assert_eq!(Sysno::MinwineVulkan.desc().class, Class::Local);
         assert_eq!(Sysno::MinwineVulkan.desc().argc, 3);
-        assert_eq!(Sysno::from_raw(160), None);
+        // D777, D778: appended after 159.
+        assert_eq!(Sysno::from_raw(160), Some(Sysno::NtQuerySystemInformationEx));
+        assert_eq!(Sysno::NtQuerySystemInformationEx.desc().class, Class::Broker);
+        assert_eq!(Sysno::NtQuerySystemInformationEx.desc().argc, 6);
+        assert_eq!(Sysno::from_raw(161), Some(Sysno::MinwinePowerInformation));
+        assert_eq!(Sysno::MinwinePowerInformation.desc().class, Class::Broker);
+        assert_eq!(Sysno::MinwinePowerInformation.desc().argc, 3);
+        assert_eq!(Sysno::from_raw(162), None);
     }
 
     #[test]

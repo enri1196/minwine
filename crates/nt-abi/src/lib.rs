@@ -186,6 +186,24 @@ pub enum NtRequest {
         length: u32,
         return_length: Option<GuestPtr<u32>>,
     },
+    /// `NtQuerySystemInformationEx(SystemInformationClass, InputBuffer,
+    /// InputBufferLength, SystemInformation, SystemInformationLength,
+    /// ReturnLength)` (D777): the input copied in.
+    QuerySystemInformationEx {
+        class: u32,
+        input: Vec<u8>,
+        buffer: GuestPtr<u8>,
+        length: u32,
+        return_length: Option<GuestPtr<u32>>,
+    },
+    /// `MinwinePowerInformation(Level, OutputBuffer, OutputBufferLength)`
+    /// (D778): powrprof's `CallNtPowerInformation` without its input,
+    /// which no level minwine answers takes.
+    PowerInformation {
+        level: u32,
+        output: GuestPtr<u8>,
+        length: u32,
+    },
     /// `NtQueryAttributesFile` (`full` false, `FILE_BASIC_INFORMATION`)
     /// and `NtQueryFullAttributesFile` (`full`,
     /// `FILE_NETWORK_OPEN_INFORMATION`).
@@ -900,6 +918,25 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
             length: a[2] as u32,
             return_length: opt_out_ptr(a[3], 4)?,
         }),
+        Sysno::NtQuerySystemInformationEx => {
+            let (input, input_length) = (a[1], a[2] as u32 as usize);
+            if input_length > limits.max_info_len {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            if input == 0 && input_length != 0 {
+                return Err(NtStatus::ACCESS_VIOLATION);
+            }
+            Ok(NtRequest::QuerySystemInformationEx {
+                class: a[0] as u32,
+                input: mem.read_vec(input, input_length)?,
+                buffer: GuestPtr::new(a[3]),
+                length: a[4] as u32,
+                return_length: opt_out_ptr(a[5], 4)?,
+            })
+        }
+        Sysno::MinwinePowerInformation => {
+            Ok(NtRequest::PowerInformation { level: a[0] as u32, output: GuestPtr::new(a[1]), length: a[2] as u32 })
+        }
         Sysno::NtQueryAttributesFile | Sysno::NtQueryFullAttributesFile => {
             let object = read_object_attributes(mem, a[0])?;
             Ok(NtRequest::QueryAttributesFile {

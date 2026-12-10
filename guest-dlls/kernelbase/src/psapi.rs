@@ -124,7 +124,9 @@ pub extern "system" fn K32GetModuleBaseNameW(h: u64, module: u64, out: u64, size
 
 /// `DWORD K32GetModuleBaseNameA(HANDLE hProcess, HMODULE hModule, LPSTR
 /// lpBaseName, DWORD nSize)`: the wide name in the ANSI code page,
-/// truncated to the buffer as the wide one is.
+/// truncated to the buffer, NUL-terminated. A name that does not fit
+/// returns `nSize` (observed: 5 for `KERNEL32.DLL` into 5 characters,
+/// native run 48516471360, D778).
 #[unsafe(no_mangle)]
 pub extern "system" fn K32GetModuleBaseNameA(h: u64, module: u64, out: u64, size: u32) -> u32 {
     let mut w = [0u16; 261];
@@ -140,7 +142,7 @@ pub extern "system" fn K32GetModuleBaseNameA(h: u64, module: u64, out: u64, size
     let copied = len.min(size as usize - 1);
     ptr::copy(out, addr_of(&mut a), copied as u64);
     GuestPtr::<u8>::new(out).add(copied).write(0);
-    copied as u32
+    if len >= size as usize { size } else { copied as u32 }
 }
 
 /// `DWORD K32GetModuleFileNameExW(HANDLE hProcess, HMODULE hModule, LPWSTR
@@ -274,9 +276,10 @@ fn readable(mut at: u64, len: u64) -> u64 {
 /// `BOOL ReadProcessMemory(HANDLE hProcess, LPCVOID lpBaseAddress, LPVOID
 /// lpBuffer, SIZE_T nSize, SIZE_T *lpNumberOfBytesRead)` (D771): the
 /// calling process's memory only (another process's handle is
-/// `ERROR_NOT_SUPPORTED`). Bytes are copied up to the first page that
-/// cannot be read; a short copy is `ERROR_PARTIAL_COPY`, none at all
-/// `ERROR_NOACCESS` (inferred; m10_witcher_imports observes Windows').
+/// `ERROR_NOT_SUPPORTED`). A range with a page that cannot be read copies
+/// nothing and is `ERROR_PARTIAL_COPY`, 0 bytes read, for an unmapped
+/// address and across a page's end alike (observed, native run
+/// 48516471360, D778).
 #[unsafe(no_mangle)]
 pub extern "system" fn ReadProcessMemory(h: u64, base: u64, buffer: u64, size: u64, read: u64) -> u32 {
     const ERROR_PARTIAL_COPY: u32 = 299;
@@ -286,16 +289,14 @@ pub extern "system" fn ReadProcessMemory(h: u64, base: u64, buffer: u64, size: u
     if let Err(e) = own(h) {
         return fail(e);
     }
-    let n = readable(base, size);
-    if n > 0 {
-        ptr::copy(buffer, base, n);
+    if readable(base, size) != size {
+        return fail(ERROR_PARTIAL_COPY);
+    }
+    if size > 0 {
+        ptr::copy(buffer, base, size);
     }
     if read != 0 {
-        write_u64(read, n);
+        write_u64(read, size);
     }
-    match n {
-        n if n == size => TRUE,
-        0 => fail(err::NOACCESS),
-        _ => fail(ERROR_PARTIAL_COPY),
-    }
+    TRUE
 }

@@ -35,6 +35,7 @@ pub mod ansi;
 mod base;
 pub mod console;
 mod copy;
+pub mod cpu;
 pub mod create;
 pub mod env;
 pub mod error;

@@ -1,6 +1,6 @@
 name: m10-witcher-windows
 
-# M10 Witcher 3 (D769 to D774): native-Windows observation of
+# M10 Witcher 3 (D769 to D778): native-Windows observation of
 # m10_witcher_imports, the self-checking program for what The Witcher 3's
 # DX12 build and its middleware import, run against Windows' own DLLs.
 # Manual only: evidence collection, never run on push or pull request, and
@@ -11,14 +11,21 @@ name: m10-witcher-windows
 # commit it was built from. Job `run` (windows-2025) checks the hash, runs
 # it in an empty folder and retains its output and exit code.
 #
-# Its "observe" lines are the values the decisions call inferred: the
-# KnownDLLs key's names and which normaliz.dll a bare-name load takes
-# (D769); hid's answers for a file handle, the MMCSS task names, the
-# AvSetMm* errors, CallNtPowerInformation's status (never its values),
-# CM_Locate_DevNodeW and every CONFIGRET's Win32 error (D770); a stale ETW
-# handle's errors, the first module of EnumProcessModules, the psapi and
-# ReadProcessMemory errors (D771); the type_info hash (D772); dbghelp's
-# default options and its line and stale-handle answers (D774).
+# Its "observe" lines are the values the decisions call inferred: which
+# normaliz.dll a bare-name load takes and the KnownDLLs key's values with
+# their data (D769, D778); the AvSetMm* errors (D770); relations between
+# the PROCESSOR_POWER_INFORMATION values (never the values), the root
+# device node's devinst, its HTREE\ROOT\0 lookup and a property, and the
+# MMCSS Games task's values (D778); a stale ETW handle's errors, the first
+# module of EnumProcessModules and GetModuleInformation's short cb (D771);
+# the type_info hash (D772); dbghelp's line and stale-handle answers
+# (D774); the
+# ghosting call's last error, GetKeyboardLayoutNameA(NULL) and the device
+# notification errors (D775); SHCreateDirectoryExW's existing-directory
+# code, forward slashes, last error and NULL path (D776); the processor
+# records' RelationAll order, cache order and NUMA group count, the CPU set
+# ids and indices and the errors, as relations only, never the runner's
+# layout (D777).
 #
 # The job makes no verdict. The program prints "FAIL" lines against
 # minwine's rules.

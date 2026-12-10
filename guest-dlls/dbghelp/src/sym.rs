@@ -31,9 +31,9 @@ const FLAT: u32 = 3;
 /// `SYMFLAG_EXPORT`, `SymTagPublicSymbol`.
 const SYMFLAG_EXPORT: u32 = 0x200;
 const SYM_TAG_PUBLIC_SYMBOL: u32 = 10;
-/// `SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS`: the default options
-/// (inferred; m10_witcher_imports observes Windows').
-const DEFAULT_OPTIONS: u32 = 0x2 | 0x4;
+/// `SYMOPT_UNDNAME`: the default options (observed, native run
+/// 48516471360, D778).
+const DEFAULT_OPTIONS: u32 = 0x2;
 
 fn fail(e: u32) -> u32 {
     set_last_error(e);

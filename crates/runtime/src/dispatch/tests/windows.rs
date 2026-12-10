@@ -1059,6 +1059,9 @@ fn task_27_layout_and_character_operations() {
     assert_eq!(win(&t, op::KEYBOARD, &[kb::ACTIVATE, 0x1234_5678, 0]), (0, 0));
     assert_eq!(win(&t, op::KEYBOARD, &[kb::LAYOUT_NAME, buf]), (1, 0));
     assert_eq!(units(buf, 9), "00000410\0".encode_utf16().collect::<Vec<_>>());
+    // GetKeyboardLayoutNameA's bytes (D775).
+    assert_eq!(win(&t, op::KEYBOARD, &[kb::LAYOUT_NAME, buf, 1]), (1, 0));
+    assert_eq!(t.mem.read_pod(GuestPtr::<[u8; 9]>::new(buf)).unwrap(), *b"00000410\0");
     // Characters: Italian's è, its key name; MapVirtualKey and VkKeyScan.
     t.mem.write(keys, &[0u8; 256]).unwrap();
     assert_eq!(win(&t, op::KEYBOARD, &[kb::TO_UNICODE, 0xBA, 0x1A, keys, buf, 4, 0, 0]), (1, 0));

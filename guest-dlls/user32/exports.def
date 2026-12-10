@@ -75,6 +75,7 @@ DialogBoxIndirectParamA
 DialogBoxIndirectParamW
 DialogBoxParamA
 DialogBoxParamW
+DisableProcessWindowsGhosting
 DispatchMessageA
 DispatchMessageW
 DisplayConfigGetDeviceInfo
@@ -166,6 +167,7 @@ GetKeyNameTextW
 GetKeyState
 GetKeyboardLayout
 GetKeyboardLayoutList
+GetKeyboardLayoutNameA
 GetKeyboardLayoutNameW
 GetKeyboardState
 GetKeyboardType
@@ -327,6 +329,7 @@ RegisterClassExW
 RegisterClassW
 RegisterClipboardFormatA
 RegisterClipboardFormatW
+RegisterDeviceNotificationW
 RegisterRawInputDevices
 RegisterWindowMessageA
 RegisterWindowMessageW
@@ -420,6 +423,7 @@ UnionRect
 UnloadKeyboardLayout
 UnregisterClassA
 UnregisterClassW
+UnregisterDeviceNotification
 UpdateWindow
 ValidateRect
 ValidateRgn

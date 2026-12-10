@@ -17,14 +17,15 @@
 //! provider registrations from native run r1 ([`cng_entries`]), level 11
 //! (Task 41, D667 item 2) the UI-language values ([`uilang_entries`]),
 //! level 12 (Task 46, D753 §4) the common file dialogs' classes
-//! ([`dialog_entries`]).
+//! ([`dialog_entries`]), level 13 (M10, D778) the KnownDLLs key and the
+//! MMCSS task keys ([`m10_entries`]).
 
 use crate::hive::Txn;
 use crate::tree::{ROOT, flags};
 use crate::{Error, HiveKind, utf16};
 
 /// The newest seed level.
-pub const LEVEL: u32 = 12;
+pub const LEVEL: u32 = 13;
 
 pub const REG_SZ: u32 = 1;
 pub const REG_EXPAND_SZ: u32 = 2;
@@ -382,6 +383,75 @@ fn dialog_entries() -> Vec<Entry> {
     out
 }
 
+/// `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\KnownDLLs`
+/// below the control set (D778).
+pub const KNOWN_DLLS_KEY: &str = r"SYSTEM\ControlSet001\Control\Session Manager\KnownDLLs";
+
+/// The KnownDLLs key's values (D778): (value name, DLL file name), the
+/// names spelled and ordered as native run 48516471360 lists them, and
+/// exactly the DLLs `docs/known-dlls.txt` flags `knowndll`, the rule the
+/// loader applies. The run's WOW64 and x86-on-ARM64 emulation entries
+/// (`_wow64cpu`, `_wowarmhw`, `_xtajit`, `_xtajitf`, `_xtajitse`,
+/// `wow64`, `wow64base`, `wow64con`, `wow64win`, `xtajit64`,
+/// `xtajit64se`) are left out: minwine has neither layer, and no DLL of
+/// theirs. Each value's data, the file name in lower case as
+/// `docs/known-dlls.txt` spells it, is inferred (m10_witcher_imports
+/// prints Windows').
+pub const KNOWN_DLLS: [(&str, &str); 27] = [
+    ("*kernel32", "kernel32.dll"),
+    ("advapi32", "advapi32.dll"),
+    ("clbcatq", "clbcatq.dll"),
+    ("combase", "combase.dll"),
+    ("COMDLG32", "comdlg32.dll"),
+    ("coml2", "coml2.dll"),
+    ("DifxApi", "difxapi.dll"),
+    ("gdi32", "gdi32.dll"),
+    ("gdiplus", "gdiplus.dll"),
+    ("IMAGEHLP", "imagehlp.dll"),
+    ("IMM32", "imm32.dll"),
+    ("MSCTF", "msctf.dll"),
+    ("MSVCRT", "msvcrt.dll"),
+    ("NORMALIZ", "normaliz.dll"),
+    ("NSI", "nsi.dll"),
+    ("ole32", "ole32.dll"),
+    ("OLEAUT32", "oleaut32.dll"),
+    ("PSAPI", "psapi.dll"),
+    ("rpcrt4", "rpcrt4.dll"),
+    ("sechost", "sechost.dll"),
+    ("Setupapi", "setupapi.dll"),
+    ("SHCORE", "shcore.dll"),
+    ("SHELL32", "shell32.dll"),
+    ("SHLWAPI", "shlwapi.dll"),
+    ("user32", "user32.dll"),
+    ("WLDAP32", "wldap32.dll"),
+    ("WS2_32", "ws2_32.dll"),
+];
+
+/// Level 13 (M10, D778): the KnownDLLs key ([`KNOWN_DLLS`]) and the
+/// Multimedia Class Scheduler Service's task keys, as native run
+/// 48516471360 lists them (avrt.dll's task names are the same). The task
+/// keys have no values in minwine: avrt reads none, and Windows' are
+/// observed by m10_witcher_imports for `Games`.
+fn m10_entries() -> Vec<Entry> {
+    const TASKS: [&str; 8] = [
+        r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Audio",
+        r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Capture",
+        r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\DisplayPostProcessing",
+        r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Distribution",
+        r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games",
+        r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Playback",
+        r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Pro Audio",
+        r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Window Manager",
+    ];
+    let key = |path| Entry { level: 13, hive: HiveKind::Machine, path, flags: 0, values: Vec::new() };
+    let mut out = vec![Entry {
+        values: KNOWN_DLLS.iter().map(|&(name, file)| (name, REG_SZ, sz(file))).collect(),
+        ..key(KNOWN_DLLS_KEY)
+    }];
+    out.extend(TASKS.iter().map(|&t| key(t)));
+    out
+}
+
 /// MMDeviceEnumerator's class key and its server key (D479): the class
 /// `CLSID_MMDeviceEnumerator` of `<mmdeviceapi.h>`, served by minwine's
 /// mmdevapi.dll.
@@ -629,7 +699,8 @@ pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Res
         .chain(client_entries())
         .chain(cng_entries())
         .chain(uilang_entries())
-        .chain(dialog_entries());
+        .chain(dialog_entries())
+        .chain(m10_entries());
     let old = superseded();
     for e in all.filter(|e| e.hive == hive && e.level > from) {
         let comps: Vec<&str> = e.path.split('\\').collect();

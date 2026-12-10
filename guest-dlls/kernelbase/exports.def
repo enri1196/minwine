@@ -234,6 +234,7 @@ GetLocalTime
 GetLogicalDriveStringsA
 GetLogicalDriveStringsW
 GetLogicalDrives
+GetLogicalProcessorInformationEx
 GetLongPathNameA
 GetLongPathNameW
 GetModuleFileNameA
@@ -268,6 +269,7 @@ GetSidSubAuthorityCount
 GetStartupInfoA
 GetStartupInfoW
 GetStdHandle
+GetSystemCpuSetInformation
 GetSystemDirectoryA
 GetSystemDirectoryW
 GetSystemInfo
@@ -614,8 +616,10 @@ SetThreadDescription
 SetThreadErrorMode
 SetThreadIdealProcessor
 SetThreadIdealProcessorEx
+SetThreadInformation
 SetThreadPriority
 SetThreadPriorityBoost
+SetThreadSelectedCpuSets
 SetThreadStackGuarantee
 SetThreadpoolStackInformation
 SetThreadpoolThreadMinimum

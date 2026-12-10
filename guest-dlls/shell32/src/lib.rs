@@ -14,6 +14,7 @@
 mod drop;
 mod idl;
 mod imports;
+mod mkdir;
 mod recent;
 
 use guest_common::ptr::{GuestPtr, GuestSlice, addr_of, write_u64};

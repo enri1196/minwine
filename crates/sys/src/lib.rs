@@ -40,6 +40,9 @@
 //!   the user-mode performance counter (D109).
 //! - [`power`]: the power supplies' attributes under
 //!   `/sys/class/power_supply`, read only (D436).
+//! - [`cpu`]: the processors the process may run on and their topology
+//!   and cache attributes under `/sys/devices/system/cpu`, read only
+//!   (M10, D777).
 //! - [`random`]: `getrandom` for `\Device\CNG`'s random bytes (M9 Task 35,
 //!   D571, D575).
 //!
@@ -56,6 +59,7 @@
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 compile_error!("minwine runs on Linux x86-64 only (plan §1, host requirements)");
 
+pub mod cpu;
 pub mod entry;
 pub mod faudio;
 pub mod fd;

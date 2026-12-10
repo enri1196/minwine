@@ -178,13 +178,15 @@ pub use usp10::{
 };
 pub use uxtheme::{BpAnimationParams, BpPaintParams};
 pub use win32::{
-    ByHandleFileInformation, ClientId, Copyfile2ChunkFinished, Copyfile2ChunkStarted, Copyfile2ExtendedParameters,
-    Copyfile2Message, Copyfile2StreamFinished, Copyfile2StreamStarted, CpInfo, CpInfoExA, CpInfoExW,
-    Createfile2ExtendedParameters, DynamicTimeZoneInformation, ExceptionPointers, FileMuiInfo, FileTime, Guid, Luid,
-    MemoryBasicInformation, MemoryStatus, MemoryStatusEx, ModuleEntry32W, ModuleInfo, OsVersionInfoExA, Overlapped,
-    ProcessInformation, ProcessMemoryCountersEx, ProcessorNumber, SecurityAttributes, StartupInfoExW, StartupInfoW,
-    SystemBasicInformation, SystemInfo, SystemPowerStatus, SystemProcessorInformation, SystemTime,
-    ThreadBasicInformation, TimeZoneInformation, Win32FileAttributeData, Win32FindDataW, Win32FindStreamData,
+    ByHandleFileInformation, CacheRelationship, ClientId, Copyfile2ChunkFinished, Copyfile2ChunkStarted,
+    Copyfile2ExtendedParameters, Copyfile2Message, Copyfile2StreamFinished, Copyfile2StreamStarted, CpInfo, CpInfoExA,
+    CpInfoExW, Createfile2ExtendedParameters, DynamicTimeZoneInformation, ExceptionPointers, FileMuiInfo, FileTime,
+    GroupRelationship, Guid, Luid, MemoryBasicInformation, MemoryStatus, MemoryStatusEx, ModuleEntry32W, ModuleInfo,
+    NumaNodeRelationship, OsVersionInfoExA, Overlapped, ProcessInformation, ProcessMemoryCountersEx, ProcessorNumber,
+    ProcessorPowerInformation, ProcessorRelationship, SecurityAttributes, StartupInfoExW, StartupInfoW,
+    SystemBasicInformation, SystemCpuSetInformation, SystemInfo, SystemPowerStatus, SystemProcessorInformation,
+    SystemTime, ThreadBasicInformation, TimeZoneInformation, Win32FileAttributeData, Win32FindDataW,
+    Win32FindStreamData,
 };
 pub use wincrypt::{
     BcryptEccKeyBlob, BcryptRsaKeyBlob, CertContext, CertExtension, CertInfo, CertPublicKeyInfo, CmsgSignerInfo,

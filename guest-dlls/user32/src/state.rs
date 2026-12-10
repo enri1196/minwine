@@ -27,6 +27,14 @@ pub extern "system" fn IsWindow(hwnd: u64) -> u32 {
     query(hwnd, q::IS_WINDOW) as u32
 }
 
+/// `void DisableProcessWindowsGhosting(void)` (M10 Witcher 3, D775):
+/// nothing to turn off. minwine never replaces a window that stops
+/// pumping messages with a ghost (it has no hung-window detection), so
+/// every process behaves as if ghosting were already off. The last error
+/// is left alone (inferred; m10_witcher_imports observes it).
+#[unsafe(no_mangle)]
+pub extern "system" fn DisableProcessWindowsGhosting() {}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn IsWindowVisible(hwnd: u64) -> u32 {
     query(hwnd, q::VISIBLE) as u32

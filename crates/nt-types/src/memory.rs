@@ -46,6 +46,13 @@ pub const PROCESS_IMAGE_FILE_NAME_WIN32: u32 = 43;
 /// `SYSTEM_INFORMATION_CLASS`.
 pub const SYSTEM_BASIC_INFORMATION: u32 = 0;
 pub const SYSTEM_PROCESSOR_INFORMATION: u32 = 1;
+/// `SystemLogicalProcessorAndGroupInformation` (phnt's number, not
+/// observed): `NtQuerySystemInformationEx`'s processor records, the input a
+/// `LOGICAL_PROCESSOR_RELATIONSHIP` (D777).
+pub const SYSTEM_LOGICAL_PROCESSOR_AND_GROUP_INFORMATION: u32 = 107;
+/// `SystemCpuSetInformation` (phnt's number, not observed): the CPU sets,
+/// the input an optional process handle (D777).
+pub const SYSTEM_CPU_SET_INFORMATION: u32 = 175;
 
 /// `PROCESSOR_ARCHITECTURE_AMD64`.
 pub const PROCESSOR_ARCHITECTURE_AMD64: u16 = 9;

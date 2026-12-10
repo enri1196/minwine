@@ -1076,3 +1076,155 @@ crate::abi_struct! {
         pub private_usage: u64 = 72,
     }
 }
+
+// ---------------------------------------------------------------- processor records (D777)
+//
+// `SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX` (`winnt.h`, Learn) with one
+// group: minwine reports at most 64 processors, all in group 0, so each
+// record's `GroupMask`/`GroupMasks` array has one `GROUP_AFFINITY` (mask
+// at its 0, group at 8, three reserved WORDs at 10), flattened here.
+// Written by nt-layer `topology.rs`; `GetLogicalProcessorInformationEx`
+// passes them through.
+
+crate::abi_struct! {
+    #[layout(size = 48, no_padding, plain)]
+    /// A `RelationProcessorCore`, `RelationProcessorPackage`,
+    /// `RelationProcessorDie` or `RelationProcessorModule` record:
+    /// `PROCESSOR_RELATIONSHIP` with one `GROUP_AFFINITY`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ProcessorRelationship {
+        /// `Relationship`.
+        pub relationship: u32 = 0,
+        /// `Size`: 48.
+        pub size: u32 = 4,
+        /// `Flags`: `LTP_PC_SMT` (1) for a core with more than one logical
+        /// processor; 0 otherwise and for a package.
+        pub flags: u8 = 8,
+        /// `EfficiencyClass`: a core's; 0 for a package (Learn).
+        pub efficiency_class: u8 = 9,
+        pub reserved: [u8; 20] = 10,
+        /// `GroupCount`: 1.
+        pub group_count: u16 = 30,
+        pub mask: u64 = 32,
+        pub group: u16 = 40,
+        pub mask_reserved: [u16; 3] = 42,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 48, no_padding, plain)]
+    /// A `RelationNumaNode` or `RelationNumaNodeEx` record:
+    /// `NUMA_NODE_RELATIONSHIP` with one `GROUP_AFFINITY`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NumaNodeRelationship {
+        pub relationship: u32 = 0,
+        /// `Size`: 48.
+        pub size: u32 = 4,
+        pub node_number: u32 = 8,
+        pub reserved: [u8; 18] = 12,
+        /// `GroupCount`: 1 (inferred for `RelationNumaNode`).
+        pub group_count: u16 = 30,
+        pub mask: u64 = 32,
+        pub group: u16 = 40,
+        pub mask_reserved: [u16; 3] = 42,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 56, no_padding, plain)]
+    /// A `RelationCache` record: `CACHE_RELATIONSHIP` with one
+    /// `GROUP_AFFINITY`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CacheRelationship {
+        pub relationship: u32 = 0,
+        /// `Size`: 56.
+        pub size: u32 = 4,
+        pub level: u8 = 8,
+        /// `Associativity`: `CACHE_FULLY_ASSOCIATIVE` is 0xFF.
+        pub associativity: u8 = 9,
+        pub line_size: u16 = 10,
+        pub cache_size: u32 = 12,
+        /// `Type`: `PROCESSOR_CACHE_TYPE` (unified 0, instruction 1, data
+        /// 2, trace 3).
+        pub cache_type: u32 = 16,
+        pub reserved: [u8; 18] = 20,
+        /// `GroupCount`: 1.
+        pub group_count: u16 = 38,
+        pub mask: u64 = 40,
+        pub group: u16 = 48,
+        pub mask_reserved: [u16; 3] = 50,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 80, no_padding, plain)]
+    /// A `RelationGroup` record: `GROUP_RELATIONSHIP` with one
+    /// `PROCESSOR_GROUP_INFO`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct GroupRelationship {
+        pub relationship: u32 = 0,
+        /// `Size`: 80.
+        pub size: u32 = 4,
+        pub maximum_group_count: u16 = 8,
+        pub active_group_count: u16 = 10,
+        pub reserved: [u8; 20] = 12,
+        /// `GroupInfo[0].MaximumProcessorCount`.
+        pub maximum_processor_count: u8 = 32,
+        /// `GroupInfo[0].ActiveProcessorCount`.
+        pub active_processor_count: u8 = 33,
+        pub info_reserved: [u8; 32] = 34,
+        pub info_reserved2: [u8; 6] = 66,
+        /// `GroupInfo[0].ActiveProcessorMask`.
+        pub active_processor_mask: u64 = 72,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// `SYSTEM_CPU_SET_INFORMATION` (`winnt.h`, Learn) of type
+    /// `CpuSetInformation`: one per logical processor. Written by nt-layer
+    /// `topology.rs`; read by kernelbase `cpuset.rs` (the ids).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SystemCpuSetInformation {
+        /// `Size`: 32.
+        pub size: u32 = 0,
+        /// `Type`: `CpuSetInformation` (0).
+        pub kind: u32 = 4,
+        pub id: u32 = 8,
+        pub group: u16 = 12,
+        pub logical_processor_index: u8 = 14,
+        pub core_index: u8 = 15,
+        pub last_level_cache_index: u8 = 16,
+        pub numa_node_index: u8 = 17,
+        pub efficiency_class: u8 = 18,
+        /// `AllFlags`: parked, allocated, allocated to the target process,
+        /// real time.
+        pub all_flags: u8 = 19,
+        /// `Reserved` / `SchedulingClass`.
+        pub reserved: u32 = 20,
+        pub allocation_tag: u64 = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// `PROCESSOR_POWER_INFORMATION` (Learn, `CallNtPowerInformation`'s
+    /// `ProcessorInformation`): one per processor, in processor order
+    /// (D778). Written by nt-layer `topology.rs`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ProcessorPowerInformation {
+        /// `Number`: the processor's number.
+        pub number: u32 = 0,
+        pub max_mhz: u32 = 4,
+        pub current_mhz: u32 = 8,
+        pub mhz_limit: u32 = 12,
+        pub max_idle_state: u32 = 16,
+        pub current_idle_state: u32 = 20,
+    }
+}

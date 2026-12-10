@@ -342,6 +342,51 @@ fn an_older_store_gains_the_directinput_classes_without_overwriting() {
     }
 }
 
+/// Level 13 (D778): a store at level 12 gains the KnownDLLs key, whose
+/// values are exactly the DLLs `docs/known-dlls.txt` flags `knowndll`,
+/// and the eight MMCSS task keys.
+#[test]
+fn a_level_12_store_gains_the_known_dlls_and_mmcss_task_keys() {
+    let mut t = Tree::new(1);
+    let ctx = seed::Context { sid: "S-1-5-21-1-2-3-1001", user: "u" };
+    let find = |t: &Tree, p: &str| {
+        let comps: Vec<Vec<u16>> = p.split('\\').map(u).collect();
+        let refs: Vec<&[u16]> = comps.iter().map(Vec::as_slice).collect();
+        t.lookup(ROOT, &refs)
+    };
+    {
+        let mut txn = crate::Txn::new(&mut t, 1, BOOT_A);
+        txn.set_seed_level(12).unwrap();
+        seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
+    }
+    let k = t.key(find(&t, seed::KNOWN_DLLS_KEY).unwrap()).unwrap();
+    assert_eq!(k.values().len(), seed::KNOWN_DLLS.len());
+    for (name, file) in seed::KNOWN_DLLS {
+        assert_eq!(k.value(&u(name)).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, seed::sz(file))), "{name}");
+    }
+    let mut files: Vec<&str> = seed::KNOWN_DLLS.iter().map(|&(_, f)| f).collect();
+    files.sort_unstable();
+    let listed: Vec<&str> = include_str!("../../../docs/known-dlls.txt")
+        .lines()
+        .filter(|l| !l.starts_with('#') && l.split_whitespace().skip(1).any(|f| f == "knowndll"))
+        .filter_map(|l| l.split_whitespace().next())
+        .collect();
+    assert_eq!(files, listed, "the key and the loader's rule name the same DLLs");
+    for task in [
+        "Audio",
+        "Capture",
+        "DisplayPostProcessing",
+        "Distribution",
+        "Games",
+        "Playback",
+        "Pro Audio",
+        "Window Manager",
+    ] {
+        let path = format!(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\{task}");
+        assert!(find(&t, &path).is_some(), "{task}");
+    }
+}
+
 /// Level 5 (D479): a store at level 4 gains MMDeviceEnumerator's class
 /// registration when it is next opened; a ThreadingModel a program changed
 /// is kept.
@@ -362,7 +407,7 @@ fn a_level_4_store_gains_the_mmdevice_enumerator_class() {
         seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
     }
     assert_eq!(t.seed_level(), seed::LEVEL);
-    assert_eq!(seed::LEVEL, 12);
+    assert_eq!(seed::LEVEL, 13);
     let c = t.key(find(&t, class).unwrap()).unwrap();
     // D507: the class's name (level 6), as native runs r1 and r2 show it.
     assert_eq!(c.value(&u("")).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, seed::sz("MMDeviceEnumerator class"))));
@@ -1394,7 +1439,7 @@ fn an_older_store_gains_the_file_dialog_classes() {
         txn.set_seed_level(11).unwrap();
         seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
     }
-    assert_eq!(t.seed_level(), 12);
+    assert_eq!(t.seed_level(), seed::LEVEL);
     for (class, server, name) in seed::FILE_DIALOG_CLASSES {
         let c = t.key(find(&t, class).unwrap()).unwrap();
         assert_eq!(c.value(&u("")).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, seed::sz(name))));

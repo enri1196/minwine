@@ -251,6 +251,21 @@ pub extern "system" fn NtQuerySystemInformation(class: u32, info: u64, length: u
     call(Sysno::NtQuerySystemInformation, &[class as u64, info, length as u64, ret])
 }
 
+/// `NTSTATUS NtQuerySystemInformationEx(SYSTEM_INFORMATION_CLASS SystemInformationClass,
+/// PVOID InputBuffer, ULONG InputBufferLength, PVOID SystemInformation, ULONG
+/// SystemInformationLength, PULONG ReturnLength)` (D777)
+#[unsafe(no_mangle)]
+pub extern "system" fn NtQuerySystemInformationEx(
+    class: u32,
+    input: u64,
+    input_length: u32,
+    info: u64,
+    length: u32,
+    ret: u64,
+) -> u32 {
+    call(Sysno::NtQuerySystemInformationEx, &[class as u64, input, input_length as u64, info, length as u64, ret])
+}
+
 /// `NTSTATUS NtAllocateVirtualMemory(HANDLE ProcessHandle, PVOID *BaseAddress,
 /// ULONG_PTR ZeroBits, PSIZE_T RegionSize, ULONG AllocationType, ULONG Protect)`
 #[unsafe(no_mangle)]

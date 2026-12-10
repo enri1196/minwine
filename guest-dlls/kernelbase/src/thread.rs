@@ -306,7 +306,7 @@ pub extern "system" fn OpenThread(access: u32, inherit_handle: u32, tid: u32) ->
 // ------------------------------------------------------------ queries
 
 /// `THREAD_BASIC_INFORMATION` of `h`, or the Win32 error (already set).
-fn basic(h: u64) -> Result<ThreadBasicInformation, u32> {
+pub(crate) fn basic(h: u64) -> Result<ThreadBasicInformation, u32> {
     let mut info = ThreadBasicInformation::default();
     let size = size_of::<ThreadBasicInformation>() as u32;
     let s = imports::NtQueryInformationThread(h, th::BASIC_INFORMATION, addr_of(&mut info), size, 0);

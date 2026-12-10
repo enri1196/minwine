@@ -34,6 +34,7 @@ guest_common::imports! {
     fn NtQueryInformationFile(file: u64, iosb: u64, info: u64, length: u32, class: u32) -> u32;
     fn NtSetInformationFile(file: u64, iosb: u64, info: u64, length: u32, class: u32) -> u32;
     fn NtQuerySystemInformation(class: u32, info: u64, length: u32, ret: u64) -> u32;
+    fn NtQuerySystemInformationEx(class: u32, input: u64, input_length: u32, info: u64, length: u32, ret: u64) -> u32;
     fn NtAllocateVirtualMemory(process: u64, base: u64, zero_bits: u64, size: u64, kind: u32, protect: u32) -> u32;
     fn NtFreeVirtualMemory(process: u64, base: u64, size: u64, kind: u32) -> u32;
     fn NtProtectVirtualMemory(process: u64, base: u64, size: u64, new: u32, old: u64) -> u32;

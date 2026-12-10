@@ -8,8 +8,10 @@
 #   synthesizes.
 # knowndll: one of Windows' KnownDLLs (D769): the value names of
 #   HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\KnownDLLs on
-#   Windows 11 10.0.26100 (inferred; m10_witcher_imports prints the key on the
-#   native run), the WOW64 and ARM64 emulation entries left out. A load by
+#   Windows 10.0.26100 (observed, native run 48516471360, D778), the WOW64
+#   and x86-on-ARM64 emulation entries left out. minwine's registry seeds
+#   that key with these names (crates/registry seed.rs KNOWN_DLLS, which a
+#   test keeps equal to this list). A load by
 #   bare name never takes the application's (or a DLL directory's) copy: it
 #   comes from System32, as Windows maps it from the \KnownDlls section
 #   directory.

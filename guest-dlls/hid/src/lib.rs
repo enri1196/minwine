@@ -6,10 +6,12 @@
 //!
 //! - `HidD_GetHidGuid` writes the HID interface class GUID (Learn,
 //!   `hidclass.h`);
-//! - the `HidD_` functions that ask a collection something fail with
-//!   `ERROR_INVALID_FUNCTION`, a device request the handle's driver does
-//!   not handle (inferred: Windows' answer for a handle that is not a HID
-//!   collection; m10_witcher_imports observes it);
+//! - `HidD_GetAttributes` and `HidD_GetPreparsedData` on a handle that is
+//!   not a HID collection fail with `ERROR_INVALID_PARAMETER` (observed
+//!   for a file's handle, native run 48516471360, D778);
+//! - the other `HidD_` functions that ask a collection something fail
+//!   with `ERROR_INVALID_FUNCTION`, a device request the handle's driver
+//!   does not handle (inferred);
 //! - `HidD_FreePreparsedData` has nothing to free (FALSE, inferred);
 //! - the `HidP_` functions given preparsed data answer
 //!   `HIDP_STATUS_INVALID_PREPARSED_DATA` (Learn's status for data that is
@@ -30,6 +32,13 @@ const ERROR_INVALID_FUNCTION: u32 = 1;
 const ERROR_INVALID_PARAMETER: u32 = 87;
 /// `HIDP_STATUS_INVALID_PREPARSED_DATA` (`hidpi.h`).
 const HIDP_STATUS_INVALID_PREPARSED_DATA: u32 = 0xC011_0001;
+
+/// What `HidD_GetAttributes` and `HidD_GetPreparsedData` answer for a
+/// handle that is not a collection's (D778).
+fn not_a_collection() -> u32 {
+    ptr::set_last_error(ERROR_INVALID_PARAMETER);
+    0
+}
 
 fn no_collection() -> u32 {
     ptr::set_last_error(ERROR_INVALID_FUNCTION);
@@ -55,23 +64,15 @@ pub extern "system" fn HidD_GetHidGuid(guid: u64) {
 /// `BOOLEAN HidD_GetAttributes(HANDLE HidDeviceObject, PHIDD_ATTRIBUTES
 /// Attributes)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn HidD_GetAttributes(_h: u64, attributes: u64) -> u32 {
-    if attributes == 0 {
-        ptr::set_last_error(ERROR_INVALID_PARAMETER);
-        return 0;
-    }
-    no_collection()
+pub extern "system" fn HidD_GetAttributes(_h: u64, _attributes: u64) -> u32 {
+    not_a_collection()
 }
 
 /// `BOOLEAN HidD_GetPreparsedData(HANDLE HidDeviceObject,
 /// PHIDP_PREPARSED_DATA *PreparsedData)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn HidD_GetPreparsedData(_h: u64, data: u64) -> u32 {
-    if data == 0 {
-        ptr::set_last_error(ERROR_INVALID_PARAMETER);
-        return 0;
-    }
-    no_collection()
+pub extern "system" fn HidD_GetPreparsedData(_h: u64, _data: u64) -> u32 {
+    not_a_collection()
 }
 
 /// `BOOLEAN HidD_FreePreparsedData(PHIDP_PREPARSED_DATA PreparsedData)`:

@@ -1505,8 +1505,9 @@ pub mod keyboard {
     /// `[count, buffer*]`: GetKeyboardLayoutList: the loaded HKLs, at most
     /// `count`; the number written, or with `count` 0 the number loaded.
     pub const LAYOUT_LIST: u64 = 5;
-    /// `[buffer*]`: GetKeyboardLayoutNameW: the active KLID, nine UTF-16
-    /// units with the terminator.
+    /// `[buffer*, ansi]`: GetKeyboardLayoutNameW: the active KLID, nine
+    /// UTF-16 units with the terminator; with `ansi` 1,
+    /// GetKeyboardLayoutNameA's nine bytes (D775).
     pub const LAYOUT_NAME: u64 = 6;
     /// `[klid*, flags]`: LoadKeyboardLayoutW: an HKL; flags outside KLF_*
     /// are ERROR_INVALID_FLAGS.

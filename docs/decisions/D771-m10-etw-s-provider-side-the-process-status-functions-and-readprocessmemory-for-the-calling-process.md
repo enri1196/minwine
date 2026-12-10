@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-10
 - **Milestone:** M10
-- **Amended by:** —
+- **Amended by:** D778
 - **Superseded by:** —
 
 **Decision.** The Witcher 3's start-up, run under minwine one missing

@@ -8,13 +8,13 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 | DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| api-ms-win-core-* | 1671 | 505 | 74 | 299 | 2 | 791 | 0 | 30.2% |
+| api-ms-win-core-* | 1671 | 507 | 74 | 301 | 2 | 787 | 0 | 30.3% |
 | api-ms-win-crt-* | 2383 | 261 | 126 | 539 | 1 | 1456 | 0 | 11.0% |
-| kernel32.dll | 1669 | 515 | 88 | 178 | 2 | 886 | 0 | 30.9% |
-| ntdll.dll | 2522 | 429 | 28 | 219 | 0 | 1846 | 0 | 17.0% |
+| kernel32.dll | 1669 | 517 | 88 | 180 | 2 | 882 | 0 | 31.0% |
+| ntdll.dll | 2522 | 429 | 28 | 221 | 0 | 1844 | 0 | 17.0% |
 | ucrtbase.dll | 2387 | 261 | 126 | 539 | 1 | 1460 | 0 | 10.9% |
 | vcruntime140.dll | 71 | 16 | 3 | 5 | 0 | 47 | 0 | 22.5% |
-| **total** | 10703 | 1987 | 445 | 1779 | 6 | 6486 | 0 | 18.6% |
+| **total** | 10703 | 1991 | 445 | 1785 | 6 | 6476 | 0 | 18.6% |
 
 ### Core tier by target milestone
 
@@ -30,9 +30,9 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M7 | 151 | 68 | 35 | 48 | 0 | 0 |
 | M8 | 1678 | 397 | 253 | 1026 | 2 | 0 |
 | M9 | 386 | 195 | 0 | 191 | 0 | 0 |
-| M10 | 80 | 17 | 1 | 62 | 0 | 0 |
+| M10 | 90 | 21 | 1 | 68 | 0 | 0 |
 | M11 | 22 | 0 | 0 | 0 | 0 | 22 |
-| later | 6007 | 114 | 2 | 368 | 0 | 5523 |
+| later | 5997 | 114 | 2 | 368 | 0 | 5513 |
 | wontfix | 959 | 4 | 8 | 6 | 0 | 941 |
 
 ## Later tier
@@ -41,7 +41,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | advapi32.dll | 879 | 5 | 2 | 95 | 0 | 777 | 0 | 0.6% |
 | api-ms-win-appmodel-* | 62 | 0 | 0 | 0 | 0 | 62 | 0 | 0.0% |
-| api-ms-win-devices-* | 77 | 0 | 0 | 5 | 0 | 72 | 0 | 0.0% |
+| api-ms-win-devices-* | 77 | 1 | 0 | 4 | 0 | 72 | 0 | 1.3% |
 | api-ms-win-downlevel-* | 595 | 46 | 3 | 101 | 0 | 445 | 0 | 7.7% |
 | api-ms-win-eventing-* | 64 | 3 | 0 | 4 | 0 | 57 | 0 | 4.7% |
 | api-ms-win-eventlog-* | 3 | 0 | 0 | 0 | 0 | 3 | 0 | 0.0% |
@@ -51,7 +51,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | api-ms-win-ntuser-* | 12 | 0 | 0 | 11 | 0 | 1 | 0 | 0.0% |
 | api-ms-win-oobe-* | 3 | 0 | 0 | 0 | 0 | 3 | 0 | 0.0% |
 | api-ms-win-perf-* | 9 | 0 | 0 | 0 | 0 | 9 | 0 | 0.0% |
-| api-ms-win-power-* | 25 | 0 | 0 | 0 | 1 | 24 | 0 | 0.0% |
+| api-ms-win-power-* | 25 | 0 | 0 | 1 | 0 | 24 | 0 | 0.0% |
 | api-ms-win-ro-* | 7 | 0 | 0 | 0 | 0 | 7 | 0 | 0.0% |
 | api-ms-win-security-* | 223 | 1 | 2 | 5 | 0 | 215 | 0 | 0.4% |
 | api-ms-win-service-* | 45 | 0 | 0 | 0 | 0 | 45 | 0 | 0.0% |
@@ -60,7 +60,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | avrt.dll | 14 | 1 | 0 | 3 | 0 | 10 | 0 | 7.1% |
 | bcrypt.dll | 66 | 47 | 0 | 13 | 0 | 6 | 0 | 71.2% |
 | bcryptprimitives.dll | 10 | 1 | 0 | 0 | 0 | 9 | 0 | 10.0% |
-| cfgmgr32.dll | 281 | 0 | 0 | 5 | 0 | 276 | 0 | 0.0% |
+| cfgmgr32.dll | 281 | 1 | 0 | 4 | 0 | 276 | 0 | 0.4% |
 | comctl32.dll | 148 | 8 | 16 | 8 | 0 | 116 | 0 | 5.4% |
 | comdlg32.dll | 28 | 0 | 0 | 14 | 0 | 14 | 0 | 0.0% |
 | crypt32.dll | 298 | 0 | 0 | 10 | 0 | 288 | 0 | 0.0% |
@@ -81,14 +81,14 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | ole32.dll | 530 | 0 | 1 | 55 | 0 | 474 | 0 | 0.0% |
 | oleaut32.dll | 412 | 0 | 0 | 32 | 0 | 380 | 0 | 0.0% |
 | opengl32.dll | 368 | 0 | 0 | 0 | 0 | 368 | 0 | 0.0% |
-| powrprof.dll | 141 | 0 | 0 | 0 | 1 | 140 | 0 | 0.0% |
+| powrprof.dll | 141 | 0 | 0 | 1 | 0 | 140 | 0 | 0.0% |
 | secur32.dll | 106 | 0 | 0 | 0 | 0 | 106 | 0 | 0.0% |
 | sensapi.dll | 3 | 2 | 0 | 1 | 0 | 0 | 0 | 66.7% |
 | setupapi.dll | 759 | 1 | 0 | 4 | 0 | 754 | 0 | 0.1% |
 | shcore.dll | 97 | 1 | 0 | 5 | 0 | 91 | 0 | 1.0% |
-| shell32.dll | 386 | 6 | 1 | 17 | 0 | 362 | 0 | 1.6% |
+| shell32.dll | 386 | 6 | 1 | 18 | 0 | 361 | 0 | 1.6% |
 | shlwapi.dll | 457 | 38 | 0 | 14 | 0 | 405 | 0 | 8.3% |
-| user32.dll | 981 | 110 | 83 | 238 | 0 | 550 | 0 | 11.2% |
+| user32.dll | 981 | 112 | 84 | 239 | 0 | 546 | 0 | 11.4% |
 | userenv.dll | 75 | 0 | 0 | 1 | 0 | 74 | 0 | 0.0% |
 | usp10.dll | 44 | 0 | 0 | 7 | 0 | 37 | 0 | 0.0% |
 | uxtheme.dll | 81 | 14 | 0 | 2 | 0 | 65 | 0 | 17.3% |
@@ -103,7 +103,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | xaudio2_9.dll | 10 | 0 | 0 | 8 | 0 | 2 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 12555 | 459 | 123 | 1020 | 17 | 10936 | 0 | 3.7% |
+| **total** | 12555 | 463 | 124 | 1022 | 15 | 10931 | 0 | 3.7% |
 
 ### Later tier by target milestone
 
@@ -111,8 +111,8 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 |---|---:|---:|---:|---:|---:|---:|
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
 | M9 | 469 | 82 | 1 | 386 | 0 | 0 |
-| M10 | 92 | 23 | 0 | 53 | 16 | 0 |
-| later | 11823 | 240 | 115 | 537 | 1 | 10930 |
+| M10 | 97 | 26 | 1 | 55 | 15 | 0 |
+| later | 11818 | 241 | 115 | 537 | 0 | 10925 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
 
 ## Out of scope
@@ -121,7 +121,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 ## NT syscalls (gateway table)
 
-132 of 489 NT syscalls of the target build (10.0.26100) have a number in `nt-types` (506 known across all x64 builds).
+133 of 489 NT syscalls of the target build (10.0.26100) have a number in `nt-types` (506 known across all x64 builds).
 
 | nr | syscall | class | argc |
 |---:|---|---|---:|
@@ -281,3 +281,5 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 157 | MinwineSocket | Broker | 7 |
 | 158 | MinwineHttp | Broker | 7 |
 | 159 | MinwineVulkan | Local | 3 |
+| 160 | NtQuerySystemInformationEx | Broker | 6 |
+| 161 | MinwinePowerInformation | Broker | 3 |

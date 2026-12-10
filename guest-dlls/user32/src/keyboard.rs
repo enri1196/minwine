@@ -60,6 +60,15 @@ pub extern "system" fn GetKeyboardLayoutNameW(name: u64) -> u32 {
     call(op::KEYBOARD, &[k::LAYOUT_NAME, name]) as u32
 }
 
+/// GetKeyboardLayoutNameA (M10 Witcher 3, D775): the KLID's eight hex
+/// digits as bytes, written by the host as W's units are, so a bad buffer
+/// is the same FALSE and ERROR_NOACCESS (inferred; m10_witcher_imports
+/// observes NULL).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetKeyboardLayoutNameA(name: u64) -> u32 {
+    call(op::KEYBOARD, &[k::LAYOUT_NAME, name, 1]) as u32
+}
+
 /// GetKeyboardType (r1 `kbtype-*`): an enhanced 101/102-key keyboard.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetKeyboardType(kind: i32) -> i32 {

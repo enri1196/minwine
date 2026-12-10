@@ -68,6 +68,7 @@ pub mod sync;
 pub mod threads;
 pub mod timers;
 pub mod tokens;
+pub mod topology;
 pub mod vfs;
 pub mod waits;
 
@@ -336,6 +337,9 @@ pub struct NtLayer {
     streams: Streams,
     vfs: Vfs,
     system: SystemInfo,
+    /// The processors' layout (D777): the host's, read at the first
+    /// query and kept for the process.
+    topology: std::sync::OnceLock<topology::Topology>,
     exit_status: Option<u32>,
     process_id: u64,
     main_thread_id: u64,
@@ -471,6 +475,7 @@ impl NtLayer {
             streams,
             vfs,
             system,
+            topology: std::sync::OnceLock::new(),
             exit_status: None,
             process_id,
             main_thread_id,
@@ -767,6 +772,17 @@ impl NtLayer {
     }
 
     /// Typed setup, without bootstrap serialization or guessed handles.
+    /// Set the processors' layout (D777), once: the runtime reads the
+    /// host's at start-up. A second call is ignored.
+    pub fn set_topology(&self, t: topology::Topology) {
+        let _ = self.topology.set(t);
+    }
+
+    /// The processors' layout: the one set, else the processor count alone.
+    pub fn topology(&self) -> &topology::Topology {
+        self.topology.get_or_init(|| topology::Topology::flat(self.system.number_of_processors))
+    }
+
     pub fn startup_info(&self) -> StartupInfo {
         StartupInfo {
             main_thread: CallCtx { pid: self.process_id as u32, tid: self.main_thread_id as u32 },
@@ -1433,6 +1449,10 @@ impl NtLayer {
                 info::query_system(self, class, length, buffer.addr())
                     .map(|data| query_reply(buffer.addr(), data, return_length))
             }
+            NtRequest::QuerySystemInformationEx { class, input, buffer, length, return_length } => {
+                info::query_system_ex(self, class, &input, buffer.addr(), length, return_length)
+            }
+            NtRequest::PowerInformation { level, output, length } => info::power(self, level, output.addr(), length),
             NtRequest::Log { message } => {
                 if let Some(op) = self.diagnostics.prepare(&message) {
                     return Handled::Block(Blocking::Diagnostic(op));

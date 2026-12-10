@@ -110,6 +110,7 @@ NtQueryOpenSubKeysEx
 NtQueryPerformanceCounter
 NtQuerySemaphore
 NtQuerySystemInformation
+NtQuerySystemInformationEx
 NtQuerySystemTime
 NtQueryValueKey
 NtQueryVirtualMemory
@@ -566,6 +567,7 @@ ZwQueryOpenSubKeysEx = NtQueryOpenSubKeysEx
 ZwQueryPerformanceCounter = NtQueryPerformanceCounter
 ZwQuerySemaphore = NtQuerySemaphore
 ZwQuerySystemInformation = NtQuerySystemInformation
+ZwQuerySystemInformationEx = NtQuerySystemInformationEx
 ZwQuerySystemTime = NtQuerySystemTime
 ZwQueryValueKey = NtQueryValueKey
 ZwQueryVirtualMemory = NtQueryVirtualMemory

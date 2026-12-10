@@ -1,0 +1,85 @@
+//! SHCreateDirectoryExW (M10 Witcher 3, D776): a directory and its
+//! missing parents, as witcher3.exe creates its folder under Documents.
+//!
+//! Learn: the path is fully qualified, at most 248 characters with the
+//! terminator; a relative path is ERROR_BAD_PATHNAME, a longer one
+//! ERROR_FILENAME_EXCED_RANGE, an existing directory ERROR_ALREADY_EXISTS
+//! or ERROR_FILE_EXISTS; missing intermediate folders "are created as
+//! well". witcher3.exe treats 0, ERROR_ALREADY_EXISTS and ERROR_CANCELLED
+//! as success, so the existing directory's code is CreateDirectoryW's
+//! ERROR_ALREADY_EXISTS. Inferred, and observed by m10_witcher_imports's
+//! native run: "relative" is PathIsRelativeW's test (no leading backslash
+//! and no drive colon); a NULL path is relative; `psa` goes to every
+//! directory created; the result is also the thread's last error.
+//! minwine shows no UI and every file is visible, so ERROR_CANCELLED
+//! never comes.
+
+use crate::{imports as k, read_wide, terminated};
+use guest_common::ptr::addr_of;
+use shell::known::PathBuf;
+use shell::text::{BACKSLASH, SLASH};
+
+const ERROR_PATH_NOT_FOUND: u32 = 3;
+const ERROR_BAD_PATHNAME: u32 = 161;
+const ERROR_FILENAME_EXCED_RANGE: u32 = 206;
+const ERROR_ALREADY_EXISTS: u32 = 183;
+/// Learn: "maximum length of 248 characters, including the terminating
+/// null character".
+const MAX_UNITS: usize = 248;
+const COLON: u16 = b':' as u16;
+
+fn fail(e: u32) -> i32 {
+    k::SetLastError(e);
+    e as i32
+}
+
+/// CreateDirectoryW on the first `n` units of `p`: 0 or its error.
+fn make(p: &mut PathBuf, n: usize, sa: u64) -> u32 {
+    let saved = p.u[n];
+    p.u[n] = 0;
+    let ok = k::CreateDirectoryW(addr_of(&mut p.u), sa) != 0;
+    p.u[n] = saved;
+    if ok { 0 } else { k::GetLastError() }
+}
+
+/// `int SHCreateDirectoryExW(HWND hwnd, LPCWSTR pszPath, const
+/// SECURITY_ATTRIBUTES *psa)`: ERROR_SUCCESS or a Win32 error code.
+#[unsafe(no_mangle)]
+pub extern "system" fn SHCreateDirectoryExW(_hwnd: u64, path: u64, sa: u64) -> i32 {
+    let mut p = PathBuf::new();
+    if path == 0 {
+        return fail(ERROR_BAD_PATHNAME);
+    }
+    if !read_wide(path, &mut p) || p.len >= MAX_UNITS {
+        return fail(ERROR_FILENAME_EXCED_RANGE);
+    }
+    let n = p.len;
+    if n == 0 || (p.u[0] != BACKSLASH && !(n > 1 && p.u[1] == COLON)) {
+        return fail(ERROR_BAD_PATHNAME);
+    }
+    // The directory itself first: done, or there, or a parent missing.
+    terminated(&mut p);
+    match make(&mut p, n, sa) {
+        0 => return 0,
+        ERROR_PATH_NOT_FOUND => {}
+        e => return fail(e),
+    }
+    // Each missing parent, from the root down (an existing one answers
+    // ERROR_ALREADY_EXISTS), then the directory again.
+    let root = shell::cch::skip_root(&p).unwrap_or(0);
+    for i in root + 1..n {
+        if p.u[i] == BACKSLASH || p.u[i] == SLASH {
+            if matches!(p.u[i - 1], BACKSLASH | SLASH) {
+                continue;
+            }
+            match make(&mut p, i, sa) {
+                0 | ERROR_ALREADY_EXISTS => {}
+                e => return fail(e),
+            }
+        }
+    }
+    match make(&mut p, n, sa) {
+        0 => 0,
+        e => fail(e),
+    }
+}

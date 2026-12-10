@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-10
 - **Milestone:** M10
-- **Amended by:** —
+- **Amended by:** D778
 - **Superseded by:** —
 
 **Decision.** `witcher3.exe` imports dbghelp's crash-reporting set and

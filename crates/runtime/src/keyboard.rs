@@ -90,8 +90,14 @@ impl<H: Host> Runtime<H> {
                 Ok(n as u64)
             }
             sel::LAYOUT_NAME => {
+                // a[2] 1: GetKeyboardLayoutNameA's bytes (D775); a KLID is
+                // hex digits, each byte its character.
                 let klid = lock(&self.windows).keys.keymap_of(tid).layout.klid;
-                let b: Vec<u8> = klid.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+                let b: Vec<u8> = if a[2] == 1 {
+                    klid.bytes().chain([0]).collect()
+                } else {
+                    klid.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
+                };
                 self.mem.write(a[1], &b).map_err(|_| BAD_POINTER)?;
                 Ok(1)
             }

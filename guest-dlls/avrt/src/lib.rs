@@ -4,9 +4,9 @@
 //!
 //! minwine has no MMCSS: an association is recorded and answered, but the
 //! thread's scheduling does not change (a limit of minwine's). The task
-//! names are those of Windows 11's default `SystemProfile\Tasks` key
-//! (inferred from the documented defaults; m10_witcher_imports observes
-//! the key); another name is `ERROR_INVALID_TASK_NAME` (Learn).
+//! names are the subkeys of Windows' `SystemProfile\Tasks` key (observed,
+//! native run 48516471360; minwine's registry seeds the same keys, D778);
+//! another name is `ERROR_INVALID_TASK_NAME` (Learn).
 
 #![no_std]
 #![allow(non_snake_case)]
