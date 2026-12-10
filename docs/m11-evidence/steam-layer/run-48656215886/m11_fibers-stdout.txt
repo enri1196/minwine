@@ -1,0 +1,39 @@
+before yes
+fls alloc yes
+convert yes
+  is a fiber yes
+  current fiber yes
+  fiber data yes
+  fls kept yes
+observe convert-again null err=1280
+create a yes
+fiber a param yes
+  data yes
+  self yes
+  is a fiber yes
+  own stack yes
+ping-pong main yes
+ping-pong a yes
+float main yes
+float a yes
+stack restored yes
+create b yes
+fls new fiber 0 yes
+fls main kept yes
+fls b kept yes
+fls callback on delete yes
+fls main after delete yes
+create c yes
+deep own stack yes
+deep depth yes
+deep in reserve yes
+deep limit yes
+back from c yes
+fiber returns yes
+observe fiber-returns-exit-code 0
+delete self yes
+  fls callback at exit yes
+observe delete-self-exit-code 1
+to thread yes
+  not a fiber yes
+observe to-thread-again no err=1281

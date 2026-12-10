@@ -317,3 +317,24 @@ code, `source-revision.txt` and `SHA256SUMS`.
 - `m11_start_context` (D792), `m11_peb_loader_lock` (D791) and
   `m11_fibers` (D795) run unchanged. Their "observe" lines and any
   "FAIL" lines are Windows' answers to the inferred values.
+
+### Native run 48656215886 (windows-2025, commit 5e272034)
+
+`run-48656215886/` is the artifact `m11-steam-windows-48656215886`, filed
+unedited. `sha256sum -c SHA256SUMS` passes. All five probes exit 0, and
+none prints a FAIL line.
+
+Version (`m11_version_probe-stdout.txt`), observed:
+- With no manifest, the optional header's **MajorOperatingSystemVersion**
+  decides what the version functions report:
+  - OS 10.0 / subsystem 6.0 gets `GetVersionExW` 10.0 and
+    `IsWindows10OrGreater` TRUE;
+  - OS 6.0 / subsystem 6.0 gets 6.2 and FALSE (error 1150).
+- A Windows 10 `supportedOS` manifest also gives 10.0.
+- `RtlGetVersion` and the PEB's OSVersion are 10.0 in every variant.
+  `PEB.ImageSubsystemMajor/MinorVersion` follow the image.
+- The two subsystem-10.0 variants (os6-sub10, os10-sub10) did not start:
+  exit 0xC000007B, STATUS_INVALID_IMAGE_FORMAT. God of War (2018) has
+  subsystem 10.0 and runs on Windows, so the cause is open: possibly the
+  probe's patch (MinorSubsystemVersion), not Windows. Their version
+  answers were not observed.

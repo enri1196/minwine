@@ -1,0 +1,11 @@
+section yes
+exports yes
+lock yes
+  held yes
+observe lock-count-held 0xfffffffe
+lock again yes
+  nested yes
+unlock yes
+  released yes
+  free yes
+observe lock-count-free 0xffffffff

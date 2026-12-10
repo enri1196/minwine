@@ -1,0 +1,38 @@
+observe parent.GetVersionExW 6.2 build<10240
+observe parent.RtlGetVersion 10.0 build>=10240
+observe parent.PEB.OSVersion 10.0 build>=10240
+observe parent.PEB.ImageSubsystemMajorVersion 6
+observe parent.PEB.ImageSubsystemMinorVersion 0
+observe parent.IsWindows10OrGreater FALSE err=1150
+observe parent.IsWindows8Point1OrGreater FALSE err=1150
+observe parent.IsWindows8OrGreater TRUE err=0
+observe os6-sub6.GetVersionExW 6.2 build<10240
+observe os6-sub6.RtlGetVersion 10.0 build>=10240
+observe os6-sub6.PEB.OSVersion 10.0 build>=10240
+observe os6-sub6.PEB.ImageSubsystemMajorVersion 6
+observe os6-sub6.PEB.ImageSubsystemMinorVersion 0
+observe os6-sub6.IsWindows10OrGreater FALSE err=1150
+observe os6-sub6.IsWindows8Point1OrGreater FALSE err=1150
+observe os6-sub6.IsWindows8OrGreater TRUE err=0
+observe os6-sub6.exit 0
+observe os6-sub10.exit 3221225595
+observe os10-sub6.GetVersionExW 10.0 build>=10240
+observe os10-sub6.RtlGetVersion 10.0 build>=10240
+observe os10-sub6.PEB.OSVersion 10.0 build>=10240
+observe os10-sub6.PEB.ImageSubsystemMajorVersion 6
+observe os10-sub6.PEB.ImageSubsystemMinorVersion 0
+observe os10-sub6.IsWindows10OrGreater TRUE err=0
+observe os10-sub6.IsWindows8Point1OrGreater TRUE err=0
+observe os10-sub6.IsWindows8OrGreater TRUE err=0
+observe os10-sub6.exit 0
+observe os10-sub10.exit 3221225595
+observe os6-sub6-win10.GetVersionExW 10.0 build>=10240
+observe os6-sub6-win10.RtlGetVersion 10.0 build>=10240
+observe os6-sub6-win10.PEB.OSVersion 10.0 build>=10240
+observe os6-sub6-win10.PEB.ImageSubsystemMajorVersion 6
+observe os6-sub6-win10.PEB.ImageSubsystemMinorVersion 0
+observe os6-sub6-win10.IsWindows10OrGreater TRUE err=0
+observe os6-sub6-win10.IsWindows8Point1OrGreater TRUE err=0
+observe os6-sub6-win10.IsWindows8OrGreater TRUE err=0
+observe os6-sub6-win10.exit 0
+observe done 1
