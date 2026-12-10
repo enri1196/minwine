@@ -19,13 +19,17 @@
 // lives, and LoadLibraryExW's LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR rules.
 //
 // Self-checking (D49): each value is printed and compared with D445's
-// rule, "FAIL <label>" and the exit code count failures. Placement at the
-// preferred base is minwine's rule; Windows relocates a dynamic-base image
+// rule, "FAIL <label>" and the exit code count failures. Statuses print by
+// name (statusname.h) and addresses as relations to the image base (no
+// absolute values). Placement at the preferred base is minwine's rule;
+// Windows relocates a dynamic-base image
 // to its ASLR base instead (D445), so no Windows golden can come from
 // this. It removes what it writes in C:\work.
 
 #include "k32.h"
 #include <dbghelp.h>
+
+#include "statusname.h"
 
 typedef LONG NTSTATUS;
 __declspec(dllimport) NTSTATUS NTAPI NtMapViewOfSection(HANDLE, HANDLE, void **, ULONG_PTR, SIZE_T, LARGE_INTEGER *,
@@ -37,6 +41,7 @@ __declspec(dllimport) NTSTATUS NTAPI NtQuerySection(HANDLE, DWORD, void *, SIZE_
 #define STATUS_IMAGE_MACHINE_TYPE_MISMATCH 0x4000000E
 #define STATUS_CONFLICTING_ADDRESSES 0xC0000018
 #define STATUS_SECTION_NOT_IMAGE 0xC0000049
+#define STATUS_INFO_LENGTH_MISMATCH 0xC0000004
 #define SEC_FILE_ 0x800000
 #define SEC_IMAGE_NO_EXECUTE_ 0x11000000
 #define LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR_ 0x100
@@ -55,6 +60,20 @@ static void want(const char *label, unsigned long long got, unsigned long long e
 }
 
 static void ok(const char *label, int yes) { want(label, yes != 0, 1); }
+
+// An NTSTATUS, printed by its name (statusname.h).
+static void want_status(const char *label, NTSTATUS got, NTSTATUS expected) {
+    out(label);
+    out(" ");
+    out(nt_status_name(got));
+    out("\n");
+    if (got != expected) {
+        out("FAIL ");
+        out(label);
+        out("\n");
+        failures++;
+    }
+}
 
 static void error(const char *label, int failed, DWORD code) {
     DWORD e = GetLastError();
@@ -281,7 +300,7 @@ static void real_dll(void) {
     void *v2 = 0;
     SIZE_T vs = 0;
     NTSTATUS st = NtMapViewOfSection(m, GetCurrentProcess(), &v2, 0, 0, 0, &vs, 2, 0, PAGE_READONLY);
-    want("second view status", (DWORD)st, STATUS_IMAGE_NOT_AT_BASE);
+    want_status("second view status", st, STATUS_IMAGE_NOT_AT_BASE);
     ok("  elsewhere", v2 != 0 && v2 != v);
     want("  size: SizeOfImage", vs, (nt->OptionalHeader.SizeOfImage + 0xFFF) & ~0xFFFu);
     want("  unmapped", (DWORD)NtUnmapViewOfSection(GetCurrentProcess(), v2), 0);
@@ -310,7 +329,7 @@ static void x64_image(void) {
     ok("MapViewOfFile(FILE_MAP_COPY)", v != 0);
     if (!v)
         return;
-    want("at its base", (ULONG_PTR)v, 0x180000000ull);
+    ok("at its ImageBase", (ULONG_PTR)v == 0x180000000ull);
     check_layout("img64.dll layout", v, sizeof image);
     MEMORY_BASIC_INFORMATION q;
     VirtualQuery(v + 0x2000, &q, sizeof q);
@@ -334,14 +353,14 @@ static void x64_image(void) {
     unsigned char info[0x40];
     want("NtQuerySection(Image)", (DWORD)NtQuerySection(m, 1, info, sizeof info, &got), 0);
     want("  length", got, 0x40);
-    want("  TransferAddress", *(ULONG_PTR *)info, 0x180001000ull);
+    want("  TransferAddress - ImageBase", *(ULONG_PTR *)info - 0x180000000ull, 0x1000);
     want("  MaximumStackSize", *(SIZE_T *)(info + 0x10), 0);
     want("  SubSystemType", *(DWORD *)(info + 0x20), 3);
     want("  ImageCharacteristics", *(WORD *)(info + 0x2C), 0x2022);
     want("  Machine", *(WORD *)(info + 0x30), IMAGE_FILE_MACHINE_AMD64);
     want("  ImageContainsCode", info[0x32], 1);
     want("  ImageFileSize", *(DWORD *)(info + 0x38), sizeof image);
-    want("  short buffer", (DWORD)NtQuerySection(m, 1, info, 0x3F, 0), 0xC0000004);
+    want_status("  short buffer", NtQuerySection(m, 1, info, 0x3F, 0), STATUS_INFO_LENGTH_MISMATCH);
     // The section and the view refuse a write open and a delete; the view
     // outlives the section handle and keeps refusing.
     CloseHandle(f);
@@ -367,8 +386,8 @@ static void x86_image(void) {
     void *v = 0;
     SIZE_T vs = 0;
     NTSTATUS st = NtMapViewOfSection(m, GetCurrentProcess(), &v, 0, 0, 0, &vs, 1, 0, PAGE_READONLY);
-    want("NtMapViewOfSection of an x86 image", (DWORD)st, STATUS_IMAGE_MACHINE_TYPE_MISMATCH);
-    want("  at its base", (ULONG_PTR)v, 0x10000000);
+    want_status("NtMapViewOfSection of an x86 image", st, STATUS_IMAGE_MACHINE_TYPE_MISMATCH);
+    ok("  at its ImageBase", (ULONG_PTR)v == 0x10000000);
     NtUnmapViewOfSection(GetCurrentProcess(), v);
     // MapViewOfFile counts the warning a success; the header is readable.
     unsigned char *mv = MapViewOfFile(m, FILE_MAP_READ, 0, 0, 0);
@@ -408,11 +427,11 @@ static void stripped_exe(void) {
     HANDLE m = CreateFileMappingA(f, 0, PAGE_READONLY | SEC_IMAGE, 0, 0, 0);
     ok("CreateFileMapping(SEC_IMAGE) of a stripped exe", m != 0);
     void *v = MapViewOfFile(m, FILE_MAP_READ, 0, 0, 0);
-    want("at its base", (ULONG_PTR)v, 0x150000000ull);
+    ok("at its ImageBase", (ULONG_PTR)v == 0x150000000ull);
     void *v2 = 0;
     SIZE_T vs = 0;
     NTSTATUS st = NtMapViewOfSection(m, GetCurrentProcess(), &v2, 0, 0, 0, &vs, 1, 0, PAGE_READONLY);
-    want("its base taken", (DWORD)st, STATUS_CONFLICTING_ADDRESSES);
+    want_status("its base taken", st, STATUS_CONFLICTING_ADDRESSES);
     UnmapViewOfFile(v);
     CloseHandle(m);
     CloseHandle(f);
@@ -450,8 +469,8 @@ static void creation_errors(void) {
     f = open_read("data.bin");
     m = CreateFileMappingA(f, 0, PAGE_READONLY, 0, 0, 0);
     unsigned char info[0x40];
-    want("NtQuerySection(Image) of a data section", (DWORD)NtQuerySection(m, 1, info, sizeof info, 0),
-         STATUS_SECTION_NOT_IMAGE);
+    want_status("NtQuerySection(Image) of a data section", NtQuerySection(m, 1, info, sizeof info, 0),
+                STATUS_SECTION_NOT_IMAGE);
     CloseHandle(m);
     CloseHandle(f);
     DeleteFileA("data.bin");

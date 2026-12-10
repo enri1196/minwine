@@ -8,8 +8,8 @@ graphics mode: 1 2; 3: 0 error=0
 map mode: 1 8; 9: 0
 layout: 0 0
 dc brush colour: 0xffffff 0x30201
-bad dc: rop2 0 error=6; save 0 error=6; dc brush 0xffffffff error=6; layout 0xffffffff error=6; lineto 0 error=6; rectangle 0 error=6; intersect 0 error=6
-bad dc, no error code: pixel 0xffffffff, clip box 0, cliprgn -1, rectvisible 0
+bad dc: rop2 0 error=6; save 0 error=6; dc brush CLR_INVALID error=6; layout GDI_ERROR error=6; lineto 0 error=6; rectangle 0 error=6; intersect 0 error=6
+bad dc, no error code: pixel CLR_INVALID, clip box 0, cliprgn -1, rectvisible 0
 restored: rop2 6 viewport 3,4
 viewport origin was 0,0; window origin was 0,0; offset from 2,1
 dptolp: 1 -> -2,-4 8,6
@@ -216,7 +216,7 @@ extcreatepen cosmetic hatched: NULL error=87
 extcreatepen geometric hatched: pen error=0 size 28
 extlogpen: logpen-sized buffer 0, full 28 style 0 width 1 brush 0 colour 0x30201 entries 0
 ext pen line: 0x10203 0xffffff
-setpixel: 0x563412; getpixel 0x563412 raw 0x123456; outside 0xffffffff
+setpixel: 0x563412; getpixel 0x563412 raw 0x123456; outside CLR_INVALID
 getpixel 1,2 under viewport 2,2: 0x563412
 setpixel 16 bpp: 0x523110; getpixel 0x523110
 setdibits: 3; 1 line from 1: 1; not a bitmap: 0

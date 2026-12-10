@@ -7,12 +7,14 @@
 // from CoTaskMemAlloc, VT_BSTR), VT_CLSID, VT_BLOB, VT_UNKNOWN (Release
 // counted), a few vectors, a SAFEARRAY; NULL; unknown types, which are
 // zeroed too (VT_BYREF is left out: Wine refuses it). Relations
-// only: the HRESULT, whether the value became VT_EMPTY and zero, and the
-// object's releases.
+// only: the HRESULT (by name, statusname.h), whether the value became
+// VT_EMPTY and zero, and the object's releases.
 #include <stdio.h>
 #include <string.h>
 #include <windows.h>
 #include <propidl.h>
+
+#include "statusname.h"
 
 static LONG refs, releases;
 
@@ -42,8 +44,8 @@ static int zeroed(const PROPVARIANT *v) {
 static void clear(PROPVARIANT *v, const char *what) {
     VARTYPE vt = v->vt;
     HRESULT hr = PropVariantClear(v);
-    printf("%s (vt 0x%04x): hr=0x%08lx zeroed=%s vt-after=0x%04x\n", what, vt, (unsigned long)hr,
-           zeroed(v) ? "yes" : "no", v->vt);
+    printf("%s (vt 0x%04x): hr=%s zeroed=%s vt-after=0x%04x\n", what, vt, hresult_name(hr), zeroed(v) ? "yes" : "no",
+           v->vt);
 }
 
 static WCHAR *costr(const WCHAR *s) {
@@ -54,7 +56,7 @@ static WCHAR *costr(const WCHAR *s) {
 
 int main(void) {
     PROPVARIANT v;
-    printf("null: hr=0x%08lx\n", (unsigned long)PropVariantClear(NULL));
+    printf("null: hr=%s\n", hresult_name(PropVariantClear(NULL)));
 
     VARTYPE scalars[] = {VT_EMPTY, VT_NULL, VT_I1, VT_UI1, VT_I2, VT_UI2, VT_I4, VT_UI4, VT_I8, VT_UI8,
                          VT_R4, VT_R8, VT_BOOL, VT_ERROR, VT_CY, VT_DATE, VT_FILETIME, VT_INT, VT_UINT};

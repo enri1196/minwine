@@ -29,6 +29,41 @@ static void check(const char *what, int ok, unsigned long got) {
     fails += !ok;
 }
 
+// An EXECUTION_STATE by its flags' names, "|"-joined; bits with no name
+// in hex ("0x0" for none).
+static const char *es_name(EXECUTION_STATE s) {
+    static const struct {
+        EXECUTION_STATE bit;
+        const char *name;
+    } flags[] = {{ES_CONTINUOUS, "ES_CONTINUOUS"},
+                 {ES_SYSTEM_REQUIRED, "ES_SYSTEM_REQUIRED"},
+                 {ES_DISPLAY_REQUIRED, "ES_DISPLAY_REQUIRED"},
+                 {ES_USER_PRESENT, "ES_USER_PRESENT"},
+                 {ES_AWAYMODE_REQUIRED, "ES_AWAYMODE_REQUIRED"}};
+    static char b[2][128];
+    static unsigned n;
+    char *p = b[n++ & 1];
+    size_t at = 0;
+    p[0] = 0;
+    for (unsigned i = 0; i < sizeof flags / sizeof *flags; i++)
+        if (s & flags[i].bit) {
+            at += snprintf(p + at, sizeof b[0] - at, "%s%s", at ? "|" : "", flags[i].name);
+            s &= ~flags[i].bit;
+        }
+    if (s || !at)
+        snprintf(p + at, sizeof b[0] - at, "%s0x%lx", at ? "|" : "", (unsigned long)s);
+    return p;
+}
+
+// check() for an EXECUTION_STATE: a failure names the flags it got.
+static void check_es(const char *what, int ok, EXECUTION_STATE got) {
+    printf("%s: %s", what, ok ? "ok" : "FAIL");
+    if (!ok)
+        printf(" (got %s)", es_name(got));
+    printf("\n");
+    fails += !ok;
+}
+
 static DWORD other_first, other_second;
 
 static DWORD WINAPI other(void *p) {
@@ -41,35 +76,35 @@ static DWORD WINAPI other(void *p) {
 
 static void execution_state(void) {
     EXECUTION_STATE r = SetThreadExecutionState(ES_CONTINUOUS);
-    check("first-call", r == ES_CONTINUOUS, r);
+    check_es("first-call", r == ES_CONTINUOUS, r);
     r = SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED);
-    check("set-continuous", r == ES_CONTINUOUS, r);
+    check_es("set-continuous", r == ES_CONTINUOUS, r);
     r = SetThreadExecutionState(ES_SYSTEM_REQUIRED);
-    check("one-off-returns-state", r == (ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED), r);
+    check_es("one-off-returns-state", r == (ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED), r);
     r = SetThreadExecutionState(ES_DISPLAY_REQUIRED);
-    check("one-off-keeps-state", r == (ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED), r);
+    check_es("one-off-keeps-state", r == (ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED), r);
 
     HANDLE t = CreateThread(NULL, 0, other, NULL, 0, NULL);
     WaitForSingleObject(t, INFINITE);
     CloseHandle(t);
-    check("other-thread-own-state", other_first == ES_CONTINUOUS, other_first);
-    check("other-thread-set", other_second == (ES_CONTINUOUS | ES_SYSTEM_REQUIRED), other_second);
+    check_es("other-thread-own-state", other_first == ES_CONTINUOUS, other_first);
+    check_es("other-thread-set", other_second == (ES_CONTINUOUS | ES_SYSTEM_REQUIRED), other_second);
 
     EXECUTION_STATE bad[] = {ES_USER_PRESENT, ES_CONTINUOUS | ES_USER_PRESENT,
                              ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_USER_PRESENT, ES_AWAYMODE_REQUIRED, 0x100,
                              ES_CONTINUOUS | 0x20};
     for (unsigned i = 0; i < sizeof bad / sizeof *bad; i++) {
-        char name[64];
-        snprintf(name, sizeof name, "refused-0x%lx", (unsigned long)bad[i]);
+        char name[128];
+        snprintf(name, sizeof name, "refused-%s", es_name(bad[i]));
         r = SetThreadExecutionState(bad[i]);
-        check(name, r == 0, r);
+        check_es(name, r == 0, r);
     }
     r = SetThreadExecutionState(ES_CONTINUOUS | ES_AWAYMODE_REQUIRED | ES_SYSTEM_REQUIRED);
-    check("refused-changed-nothing", r == (ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED), r);
+    check_es("refused-changed-nothing", r == (ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED), r);
     r = SetThreadExecutionState(ES_CONTINUOUS);
-    check("away-mode-kept", r == (ES_CONTINUOUS | ES_AWAYMODE_REQUIRED | ES_SYSTEM_REQUIRED), r);
+    check_es("away-mode-kept", r == (ES_CONTINUOUS | ES_AWAYMODE_REQUIRED | ES_SYSTEM_REQUIRED), r);
     r = SetThreadExecutionState(ES_CONTINUOUS);
-    check("cleared", r == ES_CONTINUOUS, r);
+    check_es("cleared", r == ES_CONTINUOUS, r);
 }
 
 static void power_status(void) {

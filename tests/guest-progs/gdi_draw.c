@@ -34,6 +34,18 @@ static void check(const char *what, int ok) {
     fails += !ok;
 }
 
+// A COLORREF or DWORD result as "%#lx", or 0xFFFFFFFF by its name
+// (CLR_INVALID, GDI_ERROR), so stdout carries no 8-digit value.
+static const char *invalid_or_hex(DWORD v, const char *invalid) {
+    static char b[4][16];
+    static unsigned n;
+    if (v == 0xFFFFFFFF)
+        return invalid;
+    char *p = b[n++ & 3];
+    snprintf(p, sizeof b[0], "%#lx", (unsigned long)v);
+    return p;
+}
+
 // A memory DC with a w x h top-down 32-bit DIB section.
 static HDC dib_dc(int w, int h, DWORD **out) {
     BITMAPINFO bi = {0};
@@ -122,16 +134,17 @@ static void state_values(void) {
     SetLastError(0);
     printf("; save %d error=%lu", SaveDC(bad), GetLastError());
     SetLastError(0);
-    printf("; dc brush %#lx error=%lu", SetDCBrushColor(bad, 0), GetLastError());
+    printf("; dc brush %s error=%lu", invalid_or_hex(SetDCBrushColor(bad, 0), "CLR_INVALID"), GetLastError());
     SetLastError(0);
-    printf("; layout %#lx error=%lu", SetLayout(bad, 0), GetLastError());
+    printf("; layout %s error=%lu", invalid_or_hex(SetLayout(bad, 0), "GDI_ERROR"), GetLastError());
     SetLastError(0);
     printf("; lineto %d error=%lu", LineTo(bad, 1, 1), GetLastError());
     SetLastError(0);
     printf("; rectangle %d error=%lu", Rectangle(bad, 0, 0, 1, 1), GetLastError());
     SetLastError(0);
     printf("; intersect %d error=%lu\n", IntersectClipRect(bad, 0, 0, 1, 1), GetLastError());
-    printf("bad dc, no error code: pixel %#lx, clip box %d, cliprgn %d, rectvisible %d\n", GetPixel(bad, 0, 0),
+    printf("bad dc, no error code: pixel %s, clip box %d, cliprgn %d, rectvisible %d\n",
+           invalid_or_hex(GetPixel(bad, 0, 0), "CLR_INVALID"),
            GetClipBox(bad, &(RECT){0}), GetClipRgn(bad, CreateRectRgn(0, 0, 1, 1)),
            RectVisible(bad, &(RECT){0, 0, 1, 1}));
     // SaveDC keeps the state RestoreDC brings back.
@@ -462,7 +475,8 @@ static void pens(void) {
 static void pixels_and_dibs(void) {
     clear(0xFFFFFF);
     printf("setpixel: %#lx", SetPixel(dc, 3, 4, RGB(0x12, 0x34, 0x56)));
-    printf("; getpixel %#lx raw %#lx; outside %#lx\n", GetPixel(dc, 3, 4), bits[4 * W + 3], GetPixel(dc, 20, 20));
+    printf("; getpixel %#lx raw %#lx; outside %s\n", GetPixel(dc, 3, 4), bits[4 * W + 3],
+           invalid_or_hex(GetPixel(dc, 20, 20), "CLR_INVALID"));
     SetViewportOrgEx(dc, 2, 2, NULL);
     printf("getpixel 1,2 under viewport 2,2: %#lx\n", GetPixel(dc, 1, 2));
     SetViewportOrgEx(dc, 0, 0, NULL);
