@@ -50,6 +50,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetTempFileNameW(path: u64, prefix: u64, unique: u32, out: u64) -> u32;
     fn MoveFileExW(from: u64, to: u64, flags: u32) -> u32;
     fn DeleteFileW(name: u64) -> u32;
+    fn ReplaceFileW(replaced: u64, replacement: u64, backup: u64, flags: u32, exclude: u64, reserved: u64) -> u32;
     fn GetCurrentProcessId() -> u32;
     fn OpenProcess(access: u32, inherit: u32, pid: u32) -> u64;
     fn GetProcessAffinityMask(process: u64, process_mask: u64, system_mask: u64) -> u32;

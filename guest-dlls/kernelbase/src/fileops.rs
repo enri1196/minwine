@@ -228,6 +228,30 @@ const MOVEFILE_REPLACE_EXISTING: u32 = 1;
 const MOVEFILE_COPY_ALLOWED: u32 = 2;
 const MOVEFILE_DELAY_UNTIL_REBOOT: u32 = 4;
 
+/// Rename the file open as `h` (with `DELETE`) to the DOS path `to`,
+/// replacing a file there when `replace`: `FileRenameInformation`'s status
+/// (`STATUS_NO_MEMORY` when the request cannot be built).
+fn rename_open(h: u64, to: u64, replace: bool) -> u32 {
+    let target = match NtPath::new(to) {
+        Ok(p) => p,
+        Err(s) => return s,
+    };
+    let n = target.us.length as u64;
+    let head = size_of::<FileRenameInformation>() as u64;
+    let Some(info) = HeapBlock::new(head + n) else {
+        return NtStatus::NO_MEMORY.to_raw();
+    };
+    // `ReplaceIfExists` is the union's low byte; the other 19 bytes are
+    // zero but the length.
+    GuestPtr::<FileRenameInformation>::new(info.addr()).write(FileRenameInformation {
+        flags: replace as u32,
+        file_name_length: n as u32,
+        ..Default::default()
+    });
+    ptr::copy(info.addr() + head, target.us.buffer.addr(), n);
+    file::set_info(h, ic::FILE_RENAME_INFORMATION, info.addr(), (head + n) as u32)
+}
+
 /// `BOOL MoveFileWithProgressW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName,
 /// LPPROGRESS_ROUTINE lpProgressRoutine, LPVOID lpData, DWORD dwFlags)`: a
 /// rename never calls the routine; the copy across volumes does (D302).
@@ -241,28 +265,7 @@ pub extern "system" fn MoveFileWithProgressW(from: u64, to: u64, progress: u64, 
         Ok(h) => h,
         Err(s) => return bool_of(s),
     };
-    let target = match NtPath::new(to) {
-        Ok(p) => p,
-        Err(s) => {
-            base::close(h);
-            return bool_of(s);
-        }
-    };
-    let n = target.us.length as u64;
-    let head = size_of::<FileRenameInformation>() as u64;
-    let Some(info) = HeapBlock::new(head + n) else {
-        base::close(h);
-        return fail(err::NOT_ENOUGH_MEMORY);
-    };
-    // `ReplaceIfExists` is the union's low byte; the other 19 bytes are
-    // zero but the length.
-    GuestPtr::<FileRenameInformation>::new(info.addr()).write(FileRenameInformation {
-        flags: (flags & MOVEFILE_REPLACE_EXISTING != 0) as u32,
-        file_name_length: n as u32,
-        ..Default::default()
-    });
-    ptr::copy(info.addr() + head, target.us.buffer.addr(), n);
-    let s = file::set_info(h, ic::FILE_RENAME_INFORMATION, info.addr(), (head + n) as u32);
+    let s = rename_open(h, to, flags & MOVEFILE_REPLACE_EXISTING != 0);
     base::close(h);
     if s == NtStatus::NOT_SAME_DEVICE.to_raw() && flags & MOVEFILE_COPY_ALLOWED != 0 {
         let copy_flags = (flags & MOVEFILE_REPLACE_EXISTING == 0) as u32 * COPY_FILE_FAIL_IF_EXISTS;
@@ -275,6 +278,103 @@ pub extern "system" fn MoveFileWithProgressW(from: u64, to: u64, progress: u64, 
         return fail(err::ALREADY_EXISTS);
     }
     bool_of(s)
+}
+
+/// `REPLACEFILE_IGNORE_MERGE_ERRORS`.
+const REPLACEFILE_IGNORE_MERGE_ERRORS: u32 = 2;
+/// `ERROR_UNABLE_TO_REMOVE_REPLACED`, `ERROR_UNABLE_TO_MOVE_REPLACEMENT`
+/// and `ERROR_UNABLE_TO_MOVE_REPLACEMENT_2`.
+const UNABLE_TO_REMOVE_REPLACED: u32 = 1175;
+const UNABLE_TO_MOVE_REPLACEMENT: u32 = 1176;
+const UNABLE_TO_MOVE_REPLACEMENT_2: u32 = 1177;
+
+/// `BOOL ReplaceFileW(LPCWSTR lpReplacedFileName, LPCWSTR
+/// lpReplacementFileName, LPCWSTR lpBackupFileName, DWORD dwReplaceFlags,
+/// LPVOID lpExclude, LPVOID lpReserved)` (D766), Learn's contract:
+/// - both files must exist, each opened with the access Learn names; a
+///   failed open is that open's error;
+/// - the replacement takes the replaced file's attributes (inferred from
+///   `ERROR_UNABLE_TO_MOVE_REPLACEMENT_2`'s text) and creation time; a
+///   failure there stops before anything moves, unless
+///   `REPLACEFILE_IGNORE_MERGE_ERRORS`. minwine's attributes are the
+///   host's (read-only from the mode, D302) and its creation time is the
+///   host's birth time, which `FileBasicInformation` cannot set: the
+///   result keeps the replacement's (partial);
+/// - with a backup name, the replaced file is renamed to it (replacing a
+///   file there, inferred), then the replacement takes the replaced name:
+///   `ERROR_UNABLE_TO_REMOVE_REPLACED` when the first step fails,
+///   `ERROR_UNABLE_TO_MOVE_REPLACEMENT_2` when the second does;
+/// - without one, the replacement is renamed over the replaced file in one
+///   step, `ERROR_UNABLE_TO_MOVE_REPLACEMENT` when it fails (both files
+///   kept).
+///
+/// The result keeps the replacement's file id (Learn). minwine's files have
+/// no short names, object ids, ACLs, encryption, compression or named
+/// streams to carry over. `REPLACEFILE_WRITE_THROUGH` is unsupported on
+/// Windows too (Learn) and ignored, as is `REPLACEFILE_IGNORE_ACL_ERRORS`.
+/// NULL names and a non-NULL `lpExclude` or `lpReserved` are
+/// `ERROR_INVALID_PARAMETER` (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn ReplaceFileW(
+    replaced: u64,
+    replacement: u64,
+    backup: u64,
+    flags: u32,
+    exclude: u64,
+    reserved: u64,
+) -> u32 {
+    if replaced == 0 || replacement == 0 || exclude != 0 || reserved != 0 {
+        return fail(err::INVALID_PARAMETER);
+    }
+    // The replaced file: GENERIC_READ, DELETE and SYNCHRONIZE (Learn).
+    let old = match base::open_dos(replaced, acc::GENERIC_READ | acc::DELETE, opt::FILE_NON_DIRECTORY_FILE) {
+        Ok(h) => h,
+        Err(s) => return bool_of(s),
+    };
+    let basic = file::query::<5>(old, ic::FILE_BASIC_INFORMATION);
+    base::close(old);
+    // The replacement: GENERIC_READ, GENERIC_WRITE, DELETE, WRITE_DAC and
+    // SYNCHRONIZE, else the same without GENERIC_WRITE (Learn).
+    let full = acc::GENERIC_READ | acc::DELETE | acc::WRITE_DAC;
+    let new = match base::open_dos(replacement, full | acc::GENERIC_WRITE, opt::FILE_NON_DIRECTORY_FILE)
+        .or_else(|_| base::open_dos(replacement, full, opt::FILE_NON_DIRECTORY_FILE))
+    {
+        Ok(h) => h,
+        Err(s) => return bool_of(s),
+    };
+    // FILE_BASIC_INFORMATION: the creation time and the attributes; a 0
+    // time leaves the replacement's own.
+    let merged = match basic {
+        Ok(b) => {
+            let mut set = [b[0], 0, 0, 0, b[4]];
+            file::set_info(new, ic::FILE_BASIC_INFORMATION, addr_of(&mut set), 40)
+        }
+        Err(s) => s,
+    };
+    if !NtStatus(merged).is_success() && flags & REPLACEFILE_IGNORE_MERGE_ERRORS == 0 {
+        base::close(new);
+        return bool_of(merged);
+    }
+    if backup == 0 {
+        let s = rename_open(new, replaced, true);
+        base::close(new);
+        return if NtStatus(s).is_success() { TRUE } else { fail(UNABLE_TO_MOVE_REPLACEMENT) };
+    }
+    let moved = match base::open_dos(replaced, acc::DELETE, opt::FILE_NON_DIRECTORY_FILE) {
+        Ok(old) => {
+            let s = rename_open(old, backup, true);
+            base::close(old);
+            NtStatus(s).is_success()
+        }
+        Err(_) => false,
+    };
+    if !moved {
+        base::close(new);
+        return fail(UNABLE_TO_REMOVE_REPLACED);
+    }
+    let s = rename_open(new, replaced, false);
+    base::close(new);
+    if NtStatus(s).is_success() { TRUE } else { fail(UNABLE_TO_MOVE_REPLACEMENT_2) }
 }
 
 /// `BOOL MoveFileExW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, DWORD dwFlags)`

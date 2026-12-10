@@ -214,6 +214,29 @@ pub extern "system" fn SetProcessAffinityMask(h: u64, mask: u64) -> u32 {
     1
 }
 
+/// `BOOL ReplaceFileA(LPCSTR lpReplacedFileName, LPCSTR
+/// lpReplacementFileName, LPCSTR lpBackupFileName, DWORD dwReplaceFlags,
+/// LPVOID lpExclude, LPVOID lpReserved)` (D766): kernel32's own, as on
+/// Windows (`api-ms-win-core-file-ansi-l2` is hosted by kernel32). The
+/// names go through the ANSI code page, then kernelbase's `ReplaceFileW`
+/// answers.
+#[unsafe(no_mangle)]
+pub extern "system" fn ReplaceFileA(
+    replaced: u64,
+    replacement: u64,
+    backup: u64,
+    flags: u32,
+    exclude: u64,
+    reserved: u64,
+) -> u32 {
+    let (Ok(a), Ok(b), Ok(c)) = (wide(replaced), wide(replacement), wide(backup)) else {
+        imports::SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return 0;
+    };
+    let p = |w: &Option<HeapBlock>| w.as_ref().map_or(0, HeapBlock::addr);
+    imports::ReplaceFileW(p(&a), p(&b), p(&c), flags, exclude, reserved)
+}
+
 /// `BOOL QueryInformationJobObject(HANDLE hJob, JOBOBJECTINFOCLASS
 /// JobObjectInformationClass, LPVOID lpJobObjectInformation, DWORD
 /// cbJobObjectInformationLength, LPDWORD lpReturnLength)` (D738): kernel32's

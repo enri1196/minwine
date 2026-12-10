@@ -535,6 +535,7 @@ RemoveDirectoryW = kernelbase.RemoveDirectoryW
 RemoveDllDirectory = kernelbase.RemoveDllDirectory
 RemoveVectoredContinueHandler = ntdll.RtlRemoveVectoredContinueHandler
 RemoveVectoredExceptionHandler = ntdll.RtlRemoveVectoredExceptionHandler
+ReplaceFileW = kernelbase.ReplaceFileW
 ResetEvent = kernelbase.ResetEvent
 ResizePseudoConsole = kernelbase.ResizePseudoConsole
 RestoreLastError = kernelbase.RestoreLastError
@@ -792,3 +793,6 @@ QueryInformationJobObject
 ; processtopology-obsolete are hosted by kernel32).
 ProcessIdToSessionId
 SetProcessAffinityMask
+; M10 (D766): kernel32's own, as on Windows (api-ms-win-core-file-ansi-l2 is
+; hosted by kernel32).
+ReplaceFileA

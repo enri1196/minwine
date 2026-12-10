@@ -118,6 +118,12 @@ plan user32.dll EnumDisplayDevicesA|GetDisplayConfigBufferSizes|QueryDisplayConf
 plan gdi32.dll D3DKMTOpenAdapterFromLuid|D3DKMTCloseAdapter|D3DKMTCreateDevice|D3DKMTDestroyDevice|D3DKMTEscape|D3DKMTCreateKeyedMutex2|D3DKMTCreateDCFromMemory|D3DKMTDestroyDCFromMemory|D3DKMTDestroyAllocation|D3DKMTDestroyKeyedMutex|D3DKMTDestroySynchronizationObject|D3DKMTOpenKeyedMutex|D3DKMTOpenResource2|D3DKMTOpenResourceFromNtHandle|D3DKMTOpenSynchronizationObject|D3DKMTOpenSyncObjectFromNtHandle|D3DKMTQueryResourceInfo|D3DKMTQueryResourceInfoFromNtHandle|D3DKMTShareObjects M10
 plan setupapi.dll SetupDiGetClassDevsW|SetupDiEnumDeviceInterfaces|SetupDiGetDeviceInterfaceDetailW|SetupDiOpenDevRegKey|SetupDiDestroyDeviceInfoList M10
 
+# ------------------------------------------------------- M10 vkd3d-proton
+# D766: what vkd3d-proton 3.2's x64 DLLs import beyond what minwine had
+# (docs/m10-evidence/vkd3d-proton), placed before the file rules below.
+plan kernelbase.dll|kernel32.dll|api-ms-win-core-file-l2-*.dll ReplaceFileW M10
+plan kernel32.dll|api-ms-win-core-file-ansi-l2-*.dll ReplaceFileA M10
+
 # ------------------------------------------------------- image sections
 # M9 Task 46 (D445): NtQuerySection, which image sections need, and the
 # image-header helpers of dbghelp (forwarders to ntdll's Rtl functions);

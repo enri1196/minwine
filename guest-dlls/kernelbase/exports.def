@@ -544,6 +544,7 @@ ReleaseSemaphore
 RemoveDirectoryA
 RemoveDirectoryW
 RemoveDllDirectory
+ReplaceFileW
 ResetEvent
 ResetWriteWatch
 ResizePseudoConsole
