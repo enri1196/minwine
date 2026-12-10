@@ -62,8 +62,21 @@ impl GuestCaller for NoGuest {
 /// dispatcher (`sys::gate::call_nested`).
 #[derive(Debug)]
 pub struct SysCaller {
-    /// Top of the thread's guest stack.
-    pub stack_top: u64,
+    /// Top of the thread's guest stack: where calls outside a gate call
+    /// put their frame. A thread whose start context was set starts its
+    /// calls below that context's RSP (D792).
+    stack_top: AtomicU64,
+}
+
+impl SysCaller {
+    pub fn new(stack_top: u64) -> SysCaller {
+        SysCaller { stack_top: AtomicU64::new(stack_top) }
+    }
+
+    /// Calls from now on put their frame below `stack_top` (D792).
+    pub fn set_stack_top(&self, stack_top: u64) {
+        self.stack_top.store(stack_top, Ordering::Relaxed);
+    }
 }
 
 impl GuestCaller for SysCaller {
@@ -72,7 +85,7 @@ impl GuestCaller for SysCaller {
             sys::gate::call_nested_frame(entry, frame)
                 .map_err(|e| RunError::Host { what: "calling guest code from a gate call", err: e.to_string() })
         } else {
-            sys::entry::enter_frame(entry, self.stack_top, frame)
+            sys::entry::enter_frame(entry, self.stack_top.load(Ordering::Relaxed), frame)
                 .map_err(|e| RunError::Host { what: "entering the guest", err: e.to_string() })
         }
     }
@@ -122,6 +135,9 @@ pub struct Runtime<H: Host> {
     pub(crate) thread_start: AtomicU64,
     /// `ntdll!KiUserExceptionDispatcher`, where guest faults resume (D76).
     pub(crate) exception_dispatcher: AtomicU64,
+    /// `ntdll!RtlRestoreContext`: where a thread whose start context was
+    /// set starts (D792).
+    pub(crate) context_restore: AtomicU64,
     /// `ntdll!minwine_call_init_routine`, minwine's private export that
     /// calls a `DllMain(DLL_THREAD_ATTACH)` under a frame of NULL (D687).
     pub(crate) init_routine: AtomicU64,
@@ -290,6 +306,7 @@ impl<H: Host> Runtime<H> {
             end: ProcessEnd::default(),
             thread_start: AtomicU64::new(0),
             exception_dispatcher: AtomicU64::new(0),
+            context_restore: AtomicU64::new(0),
             init_routine: AtomicU64::new(0),
             default_stack: AtomicU64::new(0),
             clock: Mutex::new(None),
@@ -693,6 +710,7 @@ impl<H: Host> Runtime<H> {
     /// The PEB is built: point `PEB.Ldr` at the loader data.
     pub fn set_peb(&self, peb_addr: u64) -> Result<(), RunError> {
         *lock(&self.peb) = peb_addr;
+        self.loader.attach(self.mem.clone(), peb_addr + offset_of!(Peb, loader_lock) as u64);
         let ldr = lock(&self.modules).ldr_data().unwrap_or(0);
         self.with_vm(|vm| vm.write(peb_addr + offset_of!(Peb, ldr) as u64, &ldr.to_le_bytes()))
             .map_err(|err| RunError::Vm { what: "PEB", err })
@@ -717,6 +735,9 @@ impl<H: Host> Runtime<H> {
         };
         if let Some(addr) = export("KiUserExceptionDispatcher") {
             self.exception_dispatcher.store(addr, Ordering::Relaxed);
+        }
+        if let Some(addr) = export("RtlRestoreContext") {
+            self.context_restore.store(addr, Ordering::Relaxed);
         }
         if let Some(addr) = export("minwine_call_init_routine") {
             self.init_routine.store(addr, Ordering::Relaxed);

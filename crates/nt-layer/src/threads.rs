@@ -93,6 +93,13 @@ struct ThreadState {
     apcs: VecDeque<(UserApc, u64)>,
     /// Alerted by `NtAlertThread` and not yet taken (D246).
     alerted: bool,
+    /// The context the thread starts with (D792): its initial one, which
+    /// the runtime gives once the thread's stack exists, with what
+    /// `NtSetContextThread` changed before the thread passed its start
+    /// gate. `None` for a thread the runtime gave none.
+    start_context: Option<Box<nt_types::abi::Context>>,
+    /// `NtSetContextThread` changed it: the thread starts through it.
+    context_set: bool,
     /// Alerted by `NtAlertResumeThread` and not yet taken (D349): an
     /// alertable wait or delay takes it after any queued APC; `NtTestAlert`
     /// neither reports nor takes it (Task 07 follow-up apc-ex probe run r2).
@@ -573,6 +580,85 @@ pub(crate) fn orphaned(b: &mut NtLayer, t: &ThreadObject, h: Handle) {
     if unstarted && b.threads.live.contains_key(&t.tid) {
         kill_unstarted(b, t, NtStatus::ACCESS_VIOLATION.to_raw());
     }
+}
+
+/// The thread `tid`'s initial context (D792), before its handle reaches
+/// the guest.
+pub(crate) fn set_start_context(b: &NtLayer, tid: u32, context: &nt_types::abi::Context) {
+    if let Some(t) = b.threads.all.get(&tid).and_then(Weak::upgrade) {
+        t.state().start_context = Some(Box::new(*context));
+    }
+}
+
+/// At the thread's start, past its gate (D792): the context it starts
+/// with, if `NtSetContextThread` changed it. Taken once.
+pub(crate) fn take_start_context(b: &NtLayer, tid: u32) -> Option<nt_types::abi::Context> {
+    let t = b.threads.all.get(&tid).and_then(Weak::upgrade)?;
+    let mut st = t.state();
+    if !std::mem::replace(&mut st.context_set, false) {
+        st.start_context = None;
+        return None;
+    }
+    st.start_context.take().map(|c| *c)
+}
+
+/// The thread behind `h` for `NtGetContextThread`/`NtSetContextThread`
+/// (D792), and its state: only one that has not passed its start gate
+/// (its context is the one it will start with). A thread that runs guest
+/// code is not stopped and read (`STATUS_NOT_IMPLEMENTED`, as before);
+/// one that ended, `STATUS_THREAD_IS_TERMINATING` (inferred).
+fn unstarted_thread(b: &NtLayer, ctx: &CallCtx, h: Handle, needed: u32) -> Result<Arc<ThreadObject>, NtStatus> {
+    let t = thread_of(b, ctx, h, needed)?;
+    {
+        let st = t.state();
+        if st.exit_code.is_some() {
+            return Err(NtStatus::THREAD_IS_TERMINATING);
+        }
+        if st.has_run() || st.start_context.is_none() {
+            return Err(NtStatus::NOT_IMPLEMENTED);
+        }
+    }
+    Ok(t)
+}
+
+/// `NtGetContextThread` on a thread that has not started (D792): the
+/// parts `ContextFlags` names, from the context it will start with; the
+/// rest of the caller's `CONTEXT` as it was. Needs `THREAD_GET_CONTEXT`.
+pub(crate) fn get_context(
+    b: &NtLayer,
+    ctx: &CallCtx,
+    h: Handle,
+    out: guest_mem::GuestPtr<nt_types::abi::Context>,
+    given: &nt_types::abi::Context,
+) -> Result<NtReply, NtStatus> {
+    let t = unstarted_thread(b, ctx, h, th::GET_CONTEXT)?;
+    let st = t.state();
+    let Some(start) = st.start_context.as_deref() else { return Err(NtStatus::NOT_IMPLEMENTED) };
+    let mut c = *given;
+    c.copy_parts(start, given.context_flags);
+    Ok(NtReply::Out { status: NtStatus::SUCCESS, outputs: vec![Output::of(out, &c)] })
+}
+
+/// `NtSetContextThread` on a thread that has not started (D792): the
+/// parts `ContextFlags` names replace those of the context it will start
+/// with. Needs `THREAD_SET_CONTEXT`; a nonzero debug register is
+/// `STATUS_NOT_SUPPORTED`, as for the calling thread (D78).
+pub(crate) fn set_context(
+    b: &NtLayer,
+    ctx: &CallCtx,
+    h: Handle,
+    given: &nt_types::abi::Context,
+) -> Result<NtReply, NtStatus> {
+    let t = unstarted_thread(b, ctx, h, th::SET_CONTEXT)?;
+    let flags = given.context_flags;
+    if given.sets_debug_registers(flags) {
+        return Err(NtStatus::NOT_SUPPORTED);
+    }
+    let mut st = t.state();
+    let Some(start) = st.start_context.as_deref_mut() else { return Err(NtStatus::NOT_IMPLEMENTED) };
+    start.copy_parts(given, nt_types::abi::Context::without_debug_registers(flags));
+    st.context_set = true;
+    Ok(NtReply::Status(NtStatus::SUCCESS))
 }
 
 /// `NtResumeThread` and `NtSuspendThread`. Only a thread that has not run

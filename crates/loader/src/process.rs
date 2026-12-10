@@ -359,6 +359,8 @@ pub struct PebInfo {
     pub number_of_processors: u32,
     /// `IMAGE_OPTIONAL_HEADER.Subsystem`.
     pub subsystem: u16,
+    /// Its `MajorSubsystemVersion` and `MinorSubsystemVersion` (D791).
+    pub subsystem_version: (u16, u16),
 }
 
 /// The PEB ([`Peb::ALLOC_SIZE`] bytes). `Ldr` (M4) and `ProcessHeap` (M3)
@@ -374,6 +376,8 @@ pub fn peb(info: &PebInfo) -> Vec<u8> {
         os_build_number: layout::OS_BUILD as u16,
         os_platform_id: Peb::PLATFORM_WIN32_NT,
         image_subsystem: info.subsystem as u32,
+        image_subsystem_major_version: info.subsystem_version.0 as u32,
+        image_subsystem_minor_version: info.subsystem_version.1 as u32,
         ..Peb::default()
     }
     .write_to(&mut b);

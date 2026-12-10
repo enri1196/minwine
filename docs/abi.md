@@ -207,6 +207,8 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 160 | NtQuerySystemInformationEx | Broker | 6 |
 | 161 | MinwinePowerInformation | Broker | 3 |
 | 162 | MinwineSteam | Local | 3 |
+| 163 | NtGetContextThread | Broker | 2 |
+| 164 | NtSetContextThread | Broker | 2 |
 
 Numbers 94 to 100 are the completion-port calls ("M9 completion ports and
 thread-pool I/O" below).
@@ -230,6 +232,27 @@ stays unexported, wontfix by D436). It answers `ProcessorInformation`
 `ProcessorPowerInformation`) per processor, in the topology's order.
 An output shorter than all of them is `STATUS_BUFFER_TOO_SMALL`; other
 levels `STATUS_NOT_SUPPORTED`.
+
+`NtGetContextThread(thread, context)` and `NtSetContextThread(thread,
+context)` (163, 164, D792) are Windows' own calls with minwine's numbers.
+ntdll answers for the calling thread itself (D78) and sends any other
+thread here. The broker answers only for a thread that has not passed
+its start gate (created suspended and not resumed, or not yet started):
+the context it will start with. That is the one the runtime gives when
+the thread's stack exists (RIP `RtlUserThreadStart`, RCX the start
+routine, RDX its argument, RSP 40 bytes below the stack's top, the user
+selectors, MXCSR 0x1F80, x87 control word 0x27F), with what earlier sets
+changed. `context` is a 16-byte-aligned `CONTEXT` (`nt_types::abi`'s
+`Context`); NULL is `STATUS_ACCESS_VIOLATION`, misaligned
+`STATUS_DATATYPE_MISALIGNMENT`. A get copies the parts its
+`ContextFlags` name into it and needs `THREAD_GET_CONTEXT`. A set
+replaces those parts and needs `THREAD_SET_CONTEXT`; a nonzero debug
+register is `STATUS_NOT_SUPPORTED`. A thread that ended is
+`STATUS_THREAD_IS_TERMINATING`; one that runs guest code is
+`STATUS_NOT_IMPLEMENTED`. A thread whose context was set starts with it:
+the runtime writes it 64-byte aligned below its RSP, runs the thread's
+`DLL_THREAD_ATTACH` calls and APCs below it, and enters
+`RtlRestoreContext` with it.
 
 `MinwineFailClosedThunk(id)` is what a fail-closed thunk calls: the runtime
 logs the function's name and terminates the process with

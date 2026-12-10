@@ -825,9 +825,9 @@ kernelbase.dll WaitForMultipleObjectsEx                 tested   tests=conforman
 kernelbase.dll WaitForSingleObject                      tested   tests=conformance:k32_threads
 kernelbase.dll WaitForSingleObjectEx                    tested   tests=conformance:k32_threads,conformance:m9_apc,conformance:m9_apc_unhandled,conformance:m9_apc_caught
 kernelbase.dll WaitOnAddress                            tested   tests=conformance:k32_locks
-ntdll.dll LdrLockLoaderLock                             tested   tests=runtime::dispatch::tests,runtime::threads::tests
+ntdll.dll LdrLockLoaderLock                             tested   tests=runtime::dispatch::tests,runtime::threads::tests,conformance:m11_peb_loader_lock   # PEB.LoaderLock shows the owner and depth (D791)
 ntdll.dll LdrShutdownThread                             tested   tests=conformance:k32_tlsthreads
-ntdll.dll LdrUnlockLoaderLock                           tested   tests=runtime::dispatch::tests,runtime::threads::tests
+ntdll.dll LdrUnlockLoaderLock                           tested   tests=runtime::dispatch::tests,runtime::threads::tests,conformance:m11_peb_loader_lock   # PEB.LoaderLock shows the owner and depth (D791)
 ntdll.dll NtAlertThreadByThreadId                       tested   tests=conformance:ntdll_sync,runtime::dispatch::tests,runtime::threads::tests
 ntdll.dll NtClearEvent                                  tested   tests=conformance:ntdll_sync,conformance:k32_threads,broker::tests::m6,nt_abi::tests
 ntdll.dll NtCreateEvent                                 tested   tests=conformance:ntdll_sync,conformance:k32_threads,broker::tests::m6,nt_abi::tests
@@ -978,9 +978,9 @@ ntdll.dll KiUserExceptionDispatcher                      tested   tests=conforma
 ntdll.dll KiUserInvertedFunctionTable                    tested   tests=runtime::modules::tests,conformance:k32_context,conformance:k32_cxx   # data; the runtime keeps it (D77)
 ntdll.dll NtContinue                                     implemented   # guest-side (D78); the alert argument does nothing: no APCs
 ntdll.dll NtContinueEx                                   implemented   # guest-side (D78); the alert argument does nothing: no APCs
-ntdll.dll NtGetContextThread                             partial  tests=conformance:k32_context,conformance:m7_selfcheck   # the calling thread only (D78); another is NOT_IMPLEMENTED; debug registers read as zero
+ntdll.dll NtGetContextThread                             partial  tests=conformance:k32_context,conformance:m7_selfcheck,conformance:m11_start_context   # the calling thread (D78), or one that has not started: the context it will start with (D792); a running one is NOT_IMPLEMENTED; debug registers read as zero
 ntdll.dll NtRaiseException                               implemented   # guest-side (D78); a second chance ends the process with the code
-ntdll.dll NtSetContextThread                             partial  tests=conformance:m7_selfcheck   # the calling thread only (D78); another is NOT_IMPLEMENTED; a nonzero debug register NOT_SUPPORTED
+ntdll.dll NtSetContextThread                             partial  tests=conformance:m7_selfcheck,conformance:m11_start_context   # the calling thread (D78), or one that has not started, which starts with it (D792); a running one is NOT_IMPLEMENTED; a nonzero debug register NOT_SUPPORTED
 ntdll.dll RtlAddFunctionTable                            tested   tests=conformance:k32_dyntable
 ntdll.dll RtlAddGrowableFunctionTable                    implemented
 ntdll.dll RtlAddVectoredContinueHandler                  tested   tests=conformance:k32_veh,conformance:m7_selfcheck   # at most 64 per list
@@ -1030,9 +1030,9 @@ ntdll.dll RtlVirtualUnwind2                              implemented
 ntdll.dll RtlWalkFrameChain                              implemented
 ntdll.dll ZwContinue                                     implemented   # (alias of NtContinue)
 ntdll.dll ZwContinueEx                                   implemented   # (alias of NtContinueEx)
-ntdll.dll ZwGetContextThread                             partial  tests=conformance:k32_context,conformance:m7_selfcheck   # (alias of NtGetContextThread); the calling thread only (D78)
+ntdll.dll ZwGetContextThread                             partial  tests=conformance:k32_context,conformance:m7_selfcheck,conformance:m11_start_context   # (alias of NtGetContextThread); the calling thread, or one not started (D78, D792)
 ntdll.dll ZwRaiseException                               implemented   # (alias of NtRaiseException)
-ntdll.dll ZwSetContextThread                             partial  tests=conformance:m7_selfcheck   # (alias of NtSetContextThread); the calling thread only (D78)
+ntdll.dll ZwSetContextThread                             partial  tests=conformance:m7_selfcheck,conformance:m11_start_context   # (alias of NtSetContextThread); the calling thread, or one not started (D78, D792)
 ntdll.dll __C_specific_handler                           tested   tests=conformance:k32_seh,conformance:k32_jmp,rtl::except::tests
 ntdll.dll _local_unwind                                  implemented
 ntdll.dll _setjmp                                        tested   tests=conformance:k32_jmp
@@ -1040,7 +1040,7 @@ ntdll.dll _setjmpex                                      implemented   # the sam
 ntdll.dll longjmp                                        tested   tests=conformance:k32_jmp
 kernelbase.dll CopyContext                               partial  tests=conformance:k32_context   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
 kernelbase.dll GetEnabledXStateFeatures                  partial  tests=conformance:k32_context   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
-kernelbase.dll GetThreadContext                          partial  tests=conformance:k32_context,conformance:m7_selfcheck   # the calling thread only (D78)
+kernelbase.dll GetThreadContext                          partial  tests=conformance:k32_context,conformance:m7_selfcheck,conformance:m11_start_context   # the calling thread, or one not started (D78, D792)
 kernelbase.dll GetThreadEnabledXStateFeatures            partial    # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
 kernelbase.dll GetXStateFeaturesMask                     tested   tests=conformance:k32_context
 kernelbase.dll InitializeContext                         partial  tests=conformance:k32_context   # legacy state only: x87 and SSE; CONTEXT_XSTATE is NOT_SUPPORTED (D83)
@@ -1048,7 +1048,7 @@ kernelbase.dll InitializeContext2                        partial    # legacy sta
 kernelbase.dll LocateXStateFeature                       tested   tests=conformance:k32_context
 kernelbase.dll RaiseException                            tested   tests=conformance:k32_seh,conformance:k32_cxx
 kernelbase.dll RaiseFailFastException                    tested   tests=conformance:k32_failfast_raise,conformance:k32_failfast_record
-kernelbase.dll SetThreadContext                          partial  tests=conformance:m7_selfcheck   # the calling thread only (D78)
+kernelbase.dll SetThreadContext                          partial  tests=conformance:m7_selfcheck,conformance:m11_start_context   # the calling thread, or one not started (D78, D792)
 kernelbase.dll SetUnhandledExceptionFilter               tested   tests=conformance:k32_seh
 kernelbase.dll SetXStateFeaturesMask                     tested   tests=conformance:k32_context
 kernelbase.dll UnhandledExceptionFilter                  tested   tests=conformance:k32_seh   # no debugger and no error reporting: the default action ends the process (D79)
@@ -1299,6 +1299,7 @@ vcruntime140.dll __std_terminate                      tested   tests=conformance
 vcruntime140.dll _purecall                            partial   # the _set_purecall_handler handler (D790), then ucrtbase's abort(); the exit status on Windows is not observed (D166, D168); no test
 vcruntime140.dll _set_purecall_handler                implemented   # one per process, the previous handler returned (D790)
 vcruntime140.dll _get_purecall_handler                implemented   # (D790)
+vcruntime140.dll set_unexpected                       implemented   # per thread, the previous handler returned; never called, as MSVC never calls unexpected (D791)
 vcruntime140.dll memchr                               tested   tests=conformance:vcruntime140_mem,conformance:vcruntime140_image   # the value converted to unsigned char; bytes read in order up to the first match
 vcruntime140.dll memcmp                               tested   tests=conformance:vcruntime140_mem,conformance:vcruntime140_image   # sign of the first differing unsigned char; only the sign is checked
 vcruntime140.dll memcpy                               tested   tests=conformance:vcruntime140_mem,conformance:vcruntime140_image   # guest-common's rep movsb; returns the destination; overlap is undefined and not tested
@@ -4810,4 +4811,6 @@ ucrtbase.dll _wdupenv_s                           partial  tests=conformance:m10
 ucrtbase.dll _wgetenv_s                           partial  tests=conformance:m10_witcher_imports   # getenv_s in wide characters (Learn) (D780)
 dbghelp.dll MiniDumpWriteDump                         partial  tests=conformance:m10_witcher_imports   # the calling process only: system information, the exception, one thread (the excepting or calling one) with its stack, the modules, the misc information (process id and times); 6 streams to Windows' 13: other threads, handles, unloaded modules and the dump types' extra streams not written (D782, D786)
 advapi32.dll GetUserNameW                             partial  tests=conformance:m10_witcher_imports   # the USERNAME variable the loader set, not a token's account (D782)
+advapi32.dll ConvertStringSecurityDescriptorToSecurityDescriptorA partial  tests=rtl::sddl   # as the W form over an ASCII string (D793)
+advapi32.dll ConvertStringSecurityDescriptorToSecurityDescriptorW partial  tests=rtl::sddl   # owner, group, DACL and SACL with ACE types A, D, AU, AL, ML; limit sddl: no object, conditional or resource-attribute ACEs, no domain SID aliases (D793)
 advapi32.dll GetUserNameA                             partial  tests=conformance:m10_witcher_imports   # as GetUserNameW, in the ANSI code page (D782)

@@ -1,0 +1,10 @@
+# M11, D791, self-checking (tests/guest-progs/m11_peb_loader_lock.c):
+# PEB.LoaderLock points at a critical section whose OwningThread and
+# RecursionCount follow the loader lock, which God of War's crash client
+# reads. The LockCount values D791 infers are printed as "observe" lines
+# for a native run. No native run yet.
+exe = m11_peb_loader_lock.exe
+since = M10
+oracle = no
+timeout-seconds = 60
+profiles = no-display

@@ -27,6 +27,12 @@ use crate::stubs;
 // `__except` that ends every thread (D79): its handler,
 // `except::thread_start_handler`, ends the process from the search phase,
 // so nothing is unwound (D84).
+//
+// It takes the stack as it finds it (D792): the runtime enters it by a
+// call (RSP 8 below a 16-byte boundary), but a program that set a
+// not-yet-started thread's context may give any RSP; Windows' alignment
+// for that context is inferred, not observed. RBP keeps the entry RSP,
+// so the unwind information holds whatever the `and` drops.
 #[cfg(windows)]
 core::arch::global_asm!(
     r#"
@@ -37,9 +43,13 @@ core::arch::global_asm!(
 RtlUserThreadStart:
     .seh_proc RtlUserThreadStart
     .seh_handler {handler}, @except
-    sub rsp, 0x28
-    .seh_stackalloc 0x28
+    push rbp
+    .seh_pushreg rbp
+    mov rbp, rsp
+    .seh_setframe rbp, 0
     .seh_endprologue
+    and rsp, -16
+    sub rsp, 0x20
     mov rax, rcx
     mov rcx, rdx
     call rax

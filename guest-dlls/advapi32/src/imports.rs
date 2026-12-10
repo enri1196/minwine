@@ -34,6 +34,8 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn RegSaveKeyExW(key: u64, file: u64, sa: u64, flags: u32) -> u32;
     fn RegSaveKeyExA(key: u64, file: u64, sa: u64, flags: u32) -> u32;
     fn SetLastError(e: u32) -> ();
+    fn LocalAlloc(flags: u32, size: u64) -> u64;
+    fn LocalFree(mem: u64) -> u64;
     fn GetEnvironmentVariableW(name: u64, out: u64, size: u32) -> u32;
     fn WideCharToMultiByte(cp: u32, flags: u32, w: u64, wn: i32, out: u64, n: i32, default: u64, used: u64) -> i32;
 }
@@ -47,3 +49,7 @@ guest_common::imports! { "minwine_bcryptprimitives", raw_bcryptprimitives;
 // advapi32.dll's ProcessHeap, SecretHeap and HeapBlock over ntdll's heap
 // (D682 item 2).
 guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);
+
+// The descriptors of `ConvertStringSecurityDescriptorToSecurityDescriptorW`,
+// which the caller frees with `LocalFree` (D793).
+guest_common::local_mem!(LocalAlloc, LocalFree);

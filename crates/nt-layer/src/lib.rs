@@ -806,6 +806,18 @@ impl NtLayer {
         Ok(())
     }
 
+    /// The registered thread `tid`'s initial context (D792), which
+    /// `NtGetContextThread` reports until it starts.
+    pub fn set_start_context(&mut self, tid: u32, context: &nt_types::abi::Context) {
+        threads::set_start_context(self, tid, context);
+    }
+
+    /// The context thread `tid` starts with, if `NtSetContextThread`
+    /// changed it before the thread passed its start gate (D792).
+    pub fn take_start_context(&mut self, tid: u32) -> Option<nt_types::abi::Context> {
+        threads::take_start_context(self, tid)
+    }
+
     /// Register a thread from host setup, without guest-memory outputs.
     pub fn register_thread(
         &mut self,
@@ -1492,6 +1504,10 @@ impl NtLayer {
                 ],
             }),
 
+            NtRequest::GetContextThread { thread, context, given } => {
+                threads::get_context(self, ctx, thread, context, &given)
+            }
+            NtRequest::SetContextThread { thread, given } => threads::set_context(self, ctx, thread, &given),
             NtRequest::SuspendResume { thread, resume, previous } => {
                 process::suspend_resume(self, thread, resume, previous)
                     .unwrap_or_else(|| threads::suspend_resume(self, ctx, thread, resume, previous))

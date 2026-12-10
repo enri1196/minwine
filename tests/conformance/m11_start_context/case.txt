@@ -1,0 +1,12 @@
+# M11, D792, self-checking (tests/guest-progs/m11_start_context.c):
+# GetThreadContext and SetThreadContext on a thread created suspended
+# that has not started, as God of War Ragnarok's job threads use them: RSP
+# moved down, data placed in the gap, RDI set, the thread resumed; it sees
+# RDI and the data and runs below the new RSP. What D792 infers (the
+# initial RSP's alignment and distance from StackBase, the flags left)
+# is printed as "observe" lines for a native run. No native run yet.
+exe = m11_start_context.exe
+since = M10
+oracle = no
+timeout-seconds = 60
+profiles = no-display

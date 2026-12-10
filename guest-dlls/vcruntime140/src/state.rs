@@ -20,7 +20,7 @@ use crate::imports::{self, HeapBlock};
 static FLS: AtomicU32 = AtomicU32::new(u32::MAX);
 /// The block's heap size, which a heap walk shows (D688 rule 3).
 const BLOCK: u64 = size_of::<ThreadExceptionBlock>() as u64;
-const _: () = assert!(BLOCK == 24);
+const _: () = assert!(BLOCK == 32);
 
 /// The FLS callback: free the thread's block (`block`'s).
 extern "system" fn free_block(block: u64) {
@@ -92,4 +92,18 @@ pub extern "C" fn __current_exception() -> u64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn __current_exception_context() -> u64 {
     field!(GuestPtr::<ThreadExceptionBlock>::new(block()), ThreadExceptionBlock.context).addr()
+}
+
+/// `unexpected_handler set_unexpected(unexpected_handler func)` (D791):
+/// the calling thread's handler (Learn `set_unexpected`: in a
+/// multithreaded environment each thread keeps its own), the previous one
+/// returned. Nothing here calls it: MSVC never calls `unexpected` for a
+/// dynamic exception specification (Learn), and `unexpected` itself is not
+/// exported.
+#[unsafe(no_mangle)]
+pub extern "C" fn set_unexpected(func: u64) -> u64 {
+    let slot = field!(GuestPtr::<ThreadExceptionBlock>::new(block()), ThreadExceptionBlock.unexpected);
+    let old = slot.read();
+    slot.write(func);
+    old
 }

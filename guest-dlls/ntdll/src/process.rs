@@ -17,13 +17,21 @@ use crate::ptr::{self, GuestPtr, GuestSlice, addr_of, peb, write_u32};
 use crate::stubs;
 
 /// Set up what the process-wide functions need, once the heap exists:
-/// `PEB.FastPebLock` and the TLS bitmaps `PEB.TlsBitmap` and
-/// `PEB.TlsExpansionBitmap` (kernelbase's `TlsAlloc` uses them).
+/// `PEB.FastPebLock`, `PEB.LoaderLock` (D791) and the TLS bitmaps
+/// `PEB.TlsBitmap` and `PEB.TlsExpansionBitmap` (kernelbase's `TlsAlloc`
+/// uses them).
 pub(crate) fn init() -> bool {
     let peb = peb();
     let lock = HeapBlock::new_zeroed(size_of::<RtlCriticalSection>() as u64);
     let bitmaps = HeapBlock::new_zeroed(size_of::<TlsBitmaps>() as u64);
-    let (Some(lock), Some(bitmaps)) = (lock, bitmaps) else { return false };
+    let loader = HeapBlock::new_zeroed(size_of::<RtlCriticalSection>() as u64);
+    let (Some(lock), Some(bitmaps), Some(loader)) = (lock, bitmaps, loader) else { return false };
+    // The loader lock the guest sees (D791): the runtime's lock stays the
+    // real one and writes its owner here at each change; nothing in
+    // minwine enters this section.
+    let loader = loader.into_raw();
+    critsec::RtlInitializeCriticalSection(loader);
+    field!(peb, Peb.loader_lock).write(loader);
     // The PEB's for the rest of the process.
     let (lock, bitmaps) = (lock.into_raw(), GuestPtr::<RtlBitmap>::new(bitmaps.into_raw()));
     critsec::RtlInitializeCriticalSection(lock);

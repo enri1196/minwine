@@ -431,6 +431,18 @@ pub enum NtRequest {
         current: GuestPtr<u32>,
     },
 
+    /// `NtGetContextThread` on another thread (D792): the guest's
+    /// `CONTEXT` as given (its `ContextFlags` say which parts to fill).
+    GetContextThread {
+        thread: Handle,
+        context: GuestPtr<abi::Context>,
+        given: Box<abi::Context>,
+    },
+    /// `NtSetContextThread` on another thread (D792).
+    SetContextThread {
+        thread: Handle,
+        given: Box<abi::Context>,
+    },
     /// `NtResumeThread` (`resume`) and `NtSuspendThread`.
     SuspendResume {
         thread: Handle,
@@ -1283,6 +1295,24 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
             }
             let params = SyncParams::Timer2 { notification: attributes & 0x8000_0000 != 0 };
             Ok(NtRequest::CreateSync { kind: SyncKind::Timer, handle_out, access: a[4] as u32, object, params })
+        }
+        Sysno::NtGetContextThread | Sysno::NtSetContextThread => {
+            // (ThreadHandle, ThreadContext): a CONTEXT is 16-byte aligned
+            // (`winnt.h`); a misaligned one is refused as a probe would
+            // (inferred, D792).
+            let context = GuestPtr::<abi::Context>::new(a[1]);
+            if a[1] == 0 {
+                return Err(NtStatus::ACCESS_VIOLATION);
+            }
+            if misaligned(a[1], 16) {
+                return Err(NtStatus::DATATYPE_MISALIGNMENT);
+            }
+            let given = Box::new(mem.read_pod(context)?);
+            Ok(if nr == Sysno::NtGetContextThread {
+                NtRequest::GetContextThread { thread: Handle(a[0]), context, given }
+            } else {
+                NtRequest::SetContextThread { thread: Handle(a[0]), given }
+            })
         }
         Sysno::NtResumeThread | Sysno::NtSuspendThread => Ok(NtRequest::SuspendResume {
             thread: Handle(a[0]),

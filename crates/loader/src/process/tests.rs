@@ -245,6 +245,7 @@ fn peb_fields() {
         process_parameters: 0x5_0000,
         number_of_processors: 8,
         subsystem: 3,
+        subsystem_version: (10, 0),
     });
     assert_eq!(b.len(), Peb::ALLOC_SIZE);
     let p = Peb::read_from(&b).unwrap();
@@ -259,6 +260,7 @@ fn peb_fields() {
     assert_eq!(p.os_build_number, 26100);
     assert_eq!(p.os_platform_id, 2);
     assert_eq!(p.image_subsystem, 3);
+    assert_eq!((p.image_subsystem_major_version, p.image_subsystem_minor_version), (10, 0));
     assert!(b[Peb::SIZE..].iter().all(|&x| x == 0), "nothing past the structure");
 }
 

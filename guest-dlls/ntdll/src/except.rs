@@ -40,7 +40,7 @@ use nt_types::abi::{
 };
 use nt_types::layout::{GUEST_END, GUEST_START};
 use nt_types::sync::thread as th;
-use nt_types::{Handle, NtStatus};
+use nt_types::{Handle, NtStatus, Sysno};
 use rtl::except::{Dispatched, DispatcherContext, Env, HandlerCall, Lookup, ScopeEnv};
 use rtl::unwind::{self, Context, Error, Memory, RuntimeFunction, UNW_FLAG_NHANDLER};
 
@@ -1333,38 +1333,21 @@ fn is_current_thread(thread: u64) -> Result<bool, u32> {
 }
 
 /// Copy the parts `flags` selects from `src` to `dst`: each `CONTEXT_*`
-/// flag's registers.
+/// flag's registers ([`Context::copy_parts`]).
 pub(crate) fn copy_parts(dst: &mut Context, src: &Context, flags: u32) {
-    let has = |part: u32| flags & part == part;
-    if has(Context::CONTROL) {
-        (dst.seg_cs, dst.seg_ss, dst.eflags, dst.rsp, dst.rip) = (src.seg_cs, src.seg_ss, src.eflags, src.rsp, src.rip);
-    }
-    if has(Context::INTEGER) {
-        for n in (0..16).filter(|&n| n != unwind::RSP) {
-            dst.set_reg(n, src.reg(n));
-        }
-    }
-    if has(Context::SEGMENTS) {
-        (dst.seg_ds, dst.seg_es, dst.seg_fs, dst.seg_gs) = (src.seg_ds, src.seg_es, src.seg_fs, src.seg_gs);
-    }
-    if has(Context::FLOATING_POINT) {
-        (dst.mx_csr, dst.flt_save) = (src.mx_csr, src.flt_save);
-    }
-    if has(Context::DEBUG_REGISTERS) {
-        (dst.dr0, dst.dr1, dst.dr2, dst.dr3) = (src.dr0, src.dr1, src.dr2, src.dr3);
-        (dst.dr6, dst.dr7) = (src.dr6, src.dr7);
-    }
+    dst.copy_parts(src, flags);
 }
 
 /// `NTSTATUS NtGetContextThread(HANDLE ThreadHandle, PCONTEXT ThreadContext)`:
 /// the calling thread's registers as of the return, the parts
-/// `ContextFlags` asks for; debug registers read as zero.
+/// `ContextFlags` asks for; debug registers read as zero. Another thread's
+/// come from the broker (D792): only one that has not started yet.
 #[unsafe(no_mangle)]
 #[inline(never)]
 pub extern "system" fn NtGetContextThread(thread: u64, context: u64) -> u32 {
     match is_current_thread(thread) {
         Ok(true) => {}
-        Ok(false) => return NtStatus::NOT_IMPLEMENTED.to_raw(),
+        Ok(false) => return stubs::context_thread(Sysno::NtGetContextThread, thread, context),
         Err(s) => return s,
     }
     let mut now = Context::default();
@@ -1383,19 +1366,19 @@ pub extern "system" fn NtGetContextThread(thread: u64, context: u64) -> u32 {
 /// `NTSTATUS NtSetContextThread(HANDLE ThreadHandle, PCONTEXT ThreadContext)`:
 /// for the calling thread, continue with the parts `ContextFlags` gives
 /// and the rest as of the return; a nonzero debug register is
-/// `STATUS_NOT_SUPPORTED`.
+/// `STATUS_NOT_SUPPORTED`. Another thread's go to the broker (D792): only
+/// one that has not started yet, which starts with them.
 #[unsafe(no_mangle)]
 #[inline(never)]
 pub extern "system" fn NtSetContextThread(thread: u64, context: u64) -> u32 {
     match is_current_thread(thread) {
         Ok(true) => {}
-        Ok(false) => return NtStatus::NOT_IMPLEMENTED.to_raw(),
+        Ok(false) => return stubs::context_thread(Sysno::NtSetContextThread, thread, context),
         Err(s) => return s,
     }
     let given = ptr::read_context(context);
     let flags = given.context_flags;
-    let debug = [given.dr0, given.dr1, given.dr2, given.dr3, given.dr6, given.dr7];
-    if flags & Context::DEBUG_REGISTERS == Context::DEBUG_REGISTERS && debug.iter().any(|&d| d != 0) {
+    if given.sets_debug_registers(flags) {
         return NtStatus::NOT_SUPPORTED.to_raw();
     }
     let mut now = Context::default();
@@ -1404,7 +1387,7 @@ pub extern "system" fn NtSetContextThread(thread: u64, context: u64) -> u32 {
         return NtStatus::INTERNAL_ERROR.to_raw();
     }
     now.set_reg(unwind::RAX, 0);
-    copy_parts(&mut now, &given, flags & !Context::DEBUG_REGISTERS);
+    copy_parts(&mut now, &given, Context::without_debug_registers(flags));
     now.context_flags = Context::FULL | Context::SEGMENTS;
     restore(&mut now)
 }

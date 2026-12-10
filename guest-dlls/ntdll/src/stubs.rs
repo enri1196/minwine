@@ -117,6 +117,12 @@ fn after_wait(status: u32) -> u32 {
     status
 }
 
+/// `NtGetContextThread`/`NtSetContextThread` on another thread (D792):
+/// the broker answers for a thread that has not started yet.
+pub(crate) fn context_thread(nr: Sysno, thread: u64, context: u64) -> u32 {
+    call(nr, &[thread, context])
+}
+
 /// `MinwineLog(Message, Length)`: one diagnostic line, which the broker
 /// prints as `minwine[guest]: ...` (D66).
 pub(crate) fn minwine_log(msg: &[u8]) {

@@ -55,7 +55,17 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   runs through `SteamAPI_Init` and asks for its Steam interfaces
   (achievements are described for forwarding). It ends before its
   first window, at `Get`/`SetThreadContext` on threads it created
-  suspended, which minwine serves only for the calling thread (D78).
+  suspended, which minwine served only for the calling thread (D78).
+  Slice 5 serves them for a thread that has not started (D792,
+  syscalls 163 and 164), points `PEB.LoaderLock` at a section that
+  mirrors the loader lock (D791), and converts security descriptor
+  strings (D793). It also runs God of War (2018), the D3D11 target,
+  past its SteamStub, `SteamAPI_Init` and DXVK's D3D11 start (D791,
+  SteamClient020, SteamUser021, SteamInput005). Both games now stop in
+  their crash client at `BuildSecurityDescriptorW(CURRENT_USER)`, which
+  needs the token's user SID (`limit token-user`), still undecided.
+  God of War (2018) also waits on a decision about the version reported
+  to an exe whose subsystem version is 10 (D791).
 
 ## Implemented
 

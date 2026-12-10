@@ -19,6 +19,7 @@ __std_terminate
 _purecall
 _get_purecall_handler
 _set_purecall_handler
+set_unexpected
 memchr
 memcmp = memcmp
 memcpy = memcpy

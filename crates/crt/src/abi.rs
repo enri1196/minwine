@@ -252,8 +252,8 @@ assert_layout!(StdExceptionData, size = 16, { what: 0, do_free: 8, _pad0: 9 });
 // share them, and programs reach the thread block. The literals are D168's
 // and `docs/abi.md`'s; today's code read them at the offsets named below.
 
-/// vcruntime140's per-thread exception block (D168, D690): a 24-byte heap
-/// block in its FLS slot. `__current_exception()` returns its address and
+/// vcruntime140's per-thread exception block (D168, D690): a 32-byte heap
+/// block in its FLS slot (`unexpected` since D791). `__current_exception()` returns its address and
 /// `__current_exception_context()` that of `context`; vcruntime140_1 finds
 /// `chain` through the first. Today: vcruntime140 `state.rs` (`BLOCK` 24,
 /// `block() + 8`) and vcruntime-eh `eh.rs` (`b`, `b + 8`, `b + 16`).
@@ -266,9 +266,11 @@ pub struct ThreadExceptionBlock {
     pub context: u64,
     /// The newest [`CatchRecord`], 0 for none.
     pub chain: u64,
+    /// The thread's `set_unexpected` handler (D791), 0 for none.
+    pub unexpected: u64,
 }
 
-assert_layout!(ThreadExceptionBlock, size = 24, { current: 0, context: 8, chain: 16 });
+assert_layout!(ThreadExceptionBlock, size = 32, { current: 0, context: 8, chain: 16, unexpected: 24 });
 
 /// The parameters of minwine's `STATUS_UNWIND_CONSOLIDATE` record,
 /// `ExceptionInformation[0..14]` (D168, D690). `callback` is the one ntdll

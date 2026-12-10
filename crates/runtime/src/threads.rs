@@ -298,13 +298,66 @@ pub struct LoaderLock {
     /// (owner, recursion count); owner 0 when free.
     state: Mutex<(u32, u32)>,
     freed: Condvar,
+    /// Where the guest sees it (D791): `PEB.LoaderLock`.
+    view: OnceLock<PebView>,
 }
+
+/// `PEB.LoaderLock` (D791): the address of the PEB's field, which ntdll
+/// points at an `RTL_CRITICAL_SECTION` once its heap exists. The lock
+/// itself stays the runtime's; each change is written to that section's
+/// `LockCount`, `RecursionCount` and `OwningThread`, so a program that
+/// asks whether the calling thread holds the loader lock (by comparing
+/// `OwningThread` with its `TEB.ClientId.UniqueThread`, as God of War's
+/// crash client does) gets the answer.
+struct PebView {
+    mem: Arc<dyn guest_mem::GuestMemory>,
+    field: u64,
+}
+
+impl std::fmt::Debug for PebView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PebView").field("field", &self.field).finish_non_exhaustive()
+    }
+}
+
+/// `LockCount` of a free critical section, and of one held with no
+/// waiter: the encoding Windows has used since Vista (the low bit clear
+/// while held). Inferred from the documented `RTL_CRITICAL_SECTION` and
+/// public descriptions, not observed by minwine.
+const LOCK_COUNT_FREE: i32 = -1;
+const LOCK_COUNT_HELD: i32 = -2;
 
 /// `LDR_LOCK_LOADER_LOCK_DISPOSITION_LOCK_ACQUIRED`, `_NOT_ACQUIRED`.
 pub const LOCK_ACQUIRED: u32 = 1;
 pub const LOCK_NOT_ACQUIRED: u32 = 2;
 
 impl LoaderLock {
+    /// Show the lock to the guest from now on (D791): `field` is the
+    /// address of `PEB.LoaderLock`.
+    pub fn attach(&self, mem: Arc<dyn guest_mem::GuestMemory>, field: u64) {
+        let _ = self.view.set(PebView { mem, field });
+    }
+
+    /// Write `s` to the guest's critical section, once ntdll made it.
+    fn publish(&self, s: &(u32, u32)) {
+        use core::mem::offset_of;
+        use guest_mem::GuestMemoryExt;
+        use nt_types::abi::RtlCriticalSection as Cs;
+        let Some(v) = self.view.get() else { return };
+        let cs = match v.mem.read_u64(v.field) {
+            Ok(0) | Err(_) => return,
+            Ok(cs) => cs,
+        };
+        let (count, recursion, owner) =
+            if s.0 == 0 { (LOCK_COUNT_FREE, 0, 0u64) } else { (LOCK_COUNT_HELD, s.1 as i32, u64::from(s.0)) };
+        let (count, recursion, owner) = (count.to_le_bytes(), recursion.to_le_bytes(), owner.to_le_bytes());
+        let _ = v.mem.write_parts(&[
+            (cs + offset_of!(Cs, lock_count) as u64, &count),
+            (cs + offset_of!(Cs, recursion_count) as u64, &recursion),
+            (cs + offset_of!(Cs, owning_thread) as u64, &owner),
+        ]);
+    }
+
     /// Take the lock for `tid`, waiting while another thread holds it.
     /// Returns the recursion count now held.
     pub fn acquire(&self, tid: u32) -> u32 {
@@ -314,6 +367,7 @@ impl LoaderLock {
         }
         s.0 = tid;
         s.1 += 1;
+        self.publish(&s);
         s.1
     }
 
@@ -325,6 +379,7 @@ impl LoaderLock {
         }
         s.0 = tid;
         s.1 += 1;
+        self.publish(&s);
         Some(s.1)
     }
 
@@ -339,6 +394,7 @@ impl LoaderLock {
             s.0 = 0;
             self.freed.notify_one();
         }
+        self.publish(&s);
         true
     }
 
@@ -534,6 +590,30 @@ mod tests {
         assert!(l.release(16));
         assert!(other.join().unwrap());
         assert_eq!(l.try_acquire(24), Some(1), "free again");
+    }
+
+    #[test]
+    fn the_loader_lock_shows_its_owner_in_the_peb_section() {
+        use guest_mem::{GuestMemory, GuestMemoryExt};
+        let mem = Arc::new(guest_mem::VecMemory::new());
+        let (peb_field, cs) = (0x1000u64, 0x2000u64);
+        mem.map(peb_field, 8).map(cs, 40);
+        let l = LoaderLock::default();
+        l.attach(mem.clone(), peb_field);
+        let section = || mem.read_pod(guest_mem::GuestPtr::<nt_types::abi::RtlCriticalSection>::new(cs)).unwrap();
+        let fields = || {
+            let c = section();
+            (c.lock_count, c.recursion_count, c.owning_thread)
+        };
+        l.acquire(16);
+        assert_eq!(fields(), (0, 0, 0), "no section yet: nothing written");
+        mem.write(peb_field, &cs.to_le_bytes()).unwrap();
+        l.acquire(16);
+        assert_eq!(fields(), (-2, 2, 16), "held twice: LockCount, RecursionCount, OwningThread");
+        l.release(16);
+        assert_eq!(fields(), (-2, 1, 16));
+        l.release(16);
+        assert_eq!(fields(), (-1, 0, 0), "free");
     }
 
     #[test]

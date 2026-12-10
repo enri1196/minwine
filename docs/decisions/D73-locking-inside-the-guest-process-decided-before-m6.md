@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** —
-- **Amended by:** —
+- **Amended by:** D791
 - **Superseded by:** —
 
 Answered by the user. The hot locks never reach the broker.

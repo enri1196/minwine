@@ -16,7 +16,7 @@ use std::sync::atomic::Ordering;
 use gateway::{CallCtx, Completion, NtGateway};
 use nt_abi::local::CreateThread;
 use nt_abi::{NtReply, Output};
-use nt_types::abi::ClientId;
+use nt_types::abi::{ClientId, Context};
 use nt_types::sync::thread as th;
 use nt_types::{Handle, NtStatus, RawCall, Sysno};
 use sys::entry::GuestReturn;
@@ -139,6 +139,10 @@ impl<H: Host> Runtime<H> {
             Err(RunError::StackTooLarge(_)) => return undo(NtStatus::INVALID_PARAMETER),
             Err(_) => return undo(NtStatus::NO_MEMORY),
         };
+        // What NtGetContextThread reports until the thread starts (D792).
+        if let Some(g) = &self.in_process {
+            g.with_nt_layer(|nt| nt.set_start_context(tid, &initial_context(start_at, &ct, mem.stack_base)));
+        }
         if publish {
             let mut outputs = vec![Output::u64(ct.handle_out, handle.0)];
             if let Some(p) = ct.client_id_out {
@@ -219,10 +223,11 @@ impl<H: Host> Runtime<H> {
         sys::thread::set_gs_base(job.info.teb).map_err(host_err("setting the GS base"))?;
         let _park = sys::park::register(job.info.park.clone());
         job.info.set_host_tid(sys::thread::gettid());
+        let caller = Arc::new(SysCaller::new(job.mem.stack_base));
         let _current = threads::enter(Current {
             gw: job.gateway.clone(),
             ctx: job.ctx,
-            caller: Arc::new(SysCaller { stack_top: job.mem.stack_base }),
+            caller: caller.clone(),
             info: job.info.clone(),
         });
         // The start gate (D75).
@@ -233,6 +238,28 @@ impl<H: Host> Runtime<H> {
             // Terminated before it ran, or refused.
             _ => return Ok(Ended::Thread),
         }
+        // A context NtSetContextThread gave before the thread passed its
+        // gate (D792): it goes on the stack below its RSP, and the
+        // thread's start calls (DLL_THREAD_ATTACH, APCs) run below it, as
+        // LdrInitializeThunk runs below the initial context on Windows
+        // (inferred); then RtlRestoreContext loads it.
+        let restore =
+            match self.in_process.as_ref().and_then(|g| g.with_nt_layer(|nt| nt.take_start_context(job.ctx.tid))) {
+                Some(c) => match self.place_start_context(&c) {
+                    Some(at) => {
+                        caller.set_stack_top(at);
+                        Some(at)
+                    }
+                    None => {
+                        self.log(&format!(
+                            "thread {}: its start context (RSP {:#x}) cannot be placed; the thread ends",
+                            job.ctx.tid, c.rsp
+                        ));
+                        return Ok(Ended::Thread);
+                    }
+                },
+                None => None,
+            };
         match self.thread_attach(job.info.teb, job.flags & th::SKIP_THREAD_ATTACH == 0) {
             Ok(()) => {}
             Err(InitError::Exit(code)) => return Ok(Ended::Process(code)),
@@ -247,8 +274,11 @@ impl<H: Host> Runtime<H> {
             Err(GateResult::Exit(code)) => return Ok(Ended::Process(code)),
             Err(_) => return Ok(Ended::Thread),
         }
-        let r = sys::entry::enter_guest(job.start_at, job.mem.stack_base, [job.start, job.argument, 0])
-            .map_err(|e| RunError::Host { what: "entering a thread", err: e.to_string() })?;
+        let r = match restore {
+            Some(at) => sys::entry::enter_guest(self.context_restore.load(Ordering::Relaxed), at, [at, 0, 0]),
+            None => sys::entry::enter_guest(job.start_at, job.mem.stack_base, [job.start, job.argument, 0]),
+        }
+        .map_err(|e| RunError::Host { what: "entering a thread", err: e.to_string() })?;
         Ok(match r {
             GuestReturn::ThreadExited(_) => Ended::Thread,
             GuestReturn::Exited(code) => Ended::Process(code),
@@ -348,6 +378,53 @@ pub(crate) fn spawn_host_thread<H: Host>(
             ended();
         },
     )
+}
+
+/// How far below the stack's top `sys::entry::enter_guest` enters a new
+/// thread's `RtlUserThreadStart` with three arguments: their 32-byte home
+/// area, then the return address (D792).
+const START_RSP_BELOW_TOP: u64 = 40;
+
+/// A new thread's context as it will start (D792): `RtlUserThreadStart`
+/// with the start routine in RCX and its argument in RDX, the RSP it is
+/// entered with, the user selectors and the default MXCSR and x87 control
+/// word (as `RtlInitializeContext` gives). Windows' RIP, RCX and RDX for a
+/// suspended thread are as widely described; its RSP is inferred, not
+/// observed.
+fn initial_context(start_at: u64, ct: &CreateThread, stack_top: u64) -> Context {
+    let mut c = Context {
+        context_flags: Context::FULL | Context::SEGMENTS,
+        rip: start_at,
+        rcx: ct.start,
+        rdx: ct.argument,
+        rsp: stack_top - START_RSP_BELOW_TOP,
+        eflags: 0x202,
+        seg_cs: Context::USER_CS,
+        seg_ss: Context::USER_SS,
+        seg_ds: Context::USER_SS,
+        seg_es: Context::USER_SS,
+        seg_gs: Context::USER_SS,
+        seg_fs: 0x53,
+        mx_csr: Context::DEFAULT_MXCSR,
+        ..Context::default()
+    };
+    c.flt_save.mx_csr = Context::DEFAULT_MXCSR;
+    c.flt_save.control_word = Context::DEFAULT_FPU_CW;
+    c
+}
+
+impl<H: Host> Runtime<H> {
+    /// Write a start context `c` on the guest stack below its RSP, 64-byte
+    /// aligned (D792): its address, or `None` if it cannot be written or
+    /// ntdll has no `RtlRestoreContext`.
+    fn place_start_context(&self, c: &Context) -> Option<u64> {
+        if self.context_restore.load(Ordering::Relaxed) == 0 {
+            return None;
+        }
+        let at = c.rsp.checked_sub(core::mem::size_of::<Context>() as u64)? & !63;
+        self.mem.write(at, &guest_mem::to_bytes(c)).ok()?;
+        Some(at)
+    }
 }
 
 /// What a new thread's host thread needs.

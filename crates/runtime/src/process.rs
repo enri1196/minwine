@@ -68,6 +68,8 @@ pub struct ExeInfo {
     /// `SizeOfStackReserve`.
     pub stack_reserve: u64,
     pub subsystem: u16,
+    /// `MajorSubsystemVersion`, `MinorSubsystemVersion` (D791).
+    pub subsystem_version: (u16, u16),
 }
 
 impl ExeInfo {
@@ -77,6 +79,7 @@ impl ExeInfo {
             entry: base + image.entry_rva as u64,
             stack_reserve: image.stack_reserve,
             subsystem: image.subsystem,
+            subsystem_version: image.subsystem_version,
         }
     }
 }
@@ -266,6 +269,7 @@ pub fn build<H: Host>(vm: &mut Vm<H>, spec: &ProcessSpec, exe: &ExeInfo) -> Resu
         process_parameters,
         number_of_processors: spec.number_of_processors,
         subsystem: exe.subsystem,
+        subsystem_version: exe.subsystem_version,
     };
     let peb = place(vm, "PEB", None, Peb::ALLOC_SIZE, Protect::ReadWrite, |_| Ok(lp::peb(&peb_info)))?;
     let teb = place(vm, "TEB", None, Teb::ALLOC_SIZE, Protect::ReadWrite, |base| {

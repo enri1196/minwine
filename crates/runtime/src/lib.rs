@@ -709,7 +709,7 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     rt.threads.add(info.clone());
     let _park = sys::park::register(info.park.clone());
     info.set_host_tid(sys::thread::gettid());
-    let caller = Arc::new(SysCaller { stack_top: p.stack_base });
+    let caller = Arc::new(SysCaller::new(p.stack_base));
     rt.set_caller(caller.clone());
     let _current = threads::enter(Current { gw: rt.main_gateway(), ctx: rt.main_ctx(), caller, info });
     match rt.thread_started(p.teb) {

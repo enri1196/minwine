@@ -26,7 +26,8 @@
 //! - [`message`], the text rules of `RtlFormatMessage` (D183);
 //! - [`uilang`], UI-language names, lists and their resolution (D667);
 //! - [`delayload`], delay-load descriptors and their binding (D667 item 4);
-//! - [`sid`], SIDs and the process token's enabled groups (D738 item 12).
+//! - [`sid`], SIDs and the process token's enabled groups (D738 item 12);
+//! - [`sddl`], security descriptor strings (D793).
 
 #![no_std]
 
@@ -46,6 +47,7 @@ pub mod mui;
 pub mod number;
 pub mod path;
 pub mod profile;
+pub mod sddl;
 pub mod sid;
 pub mod time;
 pub mod uilang;

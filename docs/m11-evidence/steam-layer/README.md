@@ -214,3 +214,45 @@ The Steam bridge's relations in s13, the only kind recorded:
 No RemoteStorage, Friends or purchase interface was requested. No
 account value was printed or recorded. No frame of the game exists yet:
 it ends before its first window.
+
+## Slice 5: God of War (2018) and both games' crash clients (D791 to D793)
+
+God of War (2018), app 1593500, is the D3D11 target. Its game-side files
+are not committed; they stay under `target/steam-layer/gow/`:
+
+- `api-p.txt`, the export and import listing of its `steam_api64.dll`;
+- `api-disasm.txt`, the disassembly of its flat exports;
+- `flat-slots.txt`, the vtable slot each flat export calls, from
+  `flat_slots.py`.
+
+SteamClient020, SteamUser021 and SteamInput005 in `api/steam/interfaces.txt`
+come from them (D791 "The three interfaces").
+
+The runs (`target/gow-work/launch-headless.sh`, the same pattern as
+Ragnarok's) used the release build: headless, silent, host network, the
+folder read-only. They reached, in order:
+
+| Run | Change | End |
+|---|---|---|
+| d1 | first runs, with temporary fault logging in ntdll | AV in vcruntime140 `memcpy`, RDI 0xFFFFFFFFFFFF0000: the suspended-thread context pattern (D792) |
+| d3 | the same, D792 in progress | window, DXVK 3.2.1 D3D11 start (`out/GoW_dxgi.log`), then the `crs-client.dll` NULL `PEB.LoaderLock` fault (the run went on to its timeout); frames `d3-t060.png`, `d3-t085.png` |
+| e1 | `crs-client.dll` hidden (trial) | "You need at least Windows 10." message box; frames `e1-t030.png` to `e1-t195.png` |
+| e2 | trial: subsystem 10 read as Windows 10 (reverted) | `kernel32!CreateFiber` not implemented |
+| f1 | final build: D791 `PEB.LoaderLock`, D793 SDDL, nothing hidden but the handler and uploader | `advapi32!BuildExplicitAccessWithNameW` in `crs-client.dll`, before a window |
+
+God of War Ragnarok with the final build (`target/gowr-work`, run r4,
+`-disablePSPCSteam`) ends at the same import:
+
+- r1 faulted on `PEB.LoaderLock` at 0x101A0BE6;
+- r3 stopped at `ConvertStringSecurityDescriptorToSecurityDescriptorW`;
+- r4 gets past both.
+
+Relations only, from both games' logs:
+
+- each client loaded with its game's app ID;
+- God of War asked for no interface the bridge answers NULL;
+- Ragnarok still gets NULL for `SteamController008` and
+  `SteamInput006`, and callback 1040044 passes in the client's layout.
+
+No RemoteStorage, Friends or purchase interface was requested. No
+account value was printed or recorded.

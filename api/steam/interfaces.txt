@@ -419,6 +419,147 @@ interface STEAMUSERSTATS_INTERFACE_VERSION012 45
 43 GetAchievementProgressLimitsFloat     forward   bool str ptr ptr linux=44
 44 GetAchievementProgressLimitsInt32     forward   bool str ptr ptr linux=43
 
+# God of War (2018)'s steam_api64.dll (SDK with SteamClient020, D791):
+# slots 0 to 40 from its flat exports (target/steam-layer/gow, the "flat
+# slots" table), 34 from its init code (0x13b406e0d, the same call
+# SteamClient021's 32 is). 20, 25, 32 and 33 have no flat export there
+# and stay anonymous. No overloads: the Linux slots are the same.
+interface SteamClient020 41
+0  CreateSteamPipe                       forward   i32
+1  BReleaseSteamPipe                     forward   bool int
+2  ConnectToGlobalUser                   forward   i32 int
+3  CreateLocalUser                       forward   i32 ptr int
+4  ReleaseUser                           forward   void int int
+5  GetISteamUser                         forward   interface:2 int int str
+6  GetISteamGameServer                   forward   interface:2 int int str
+7  SetLocalIPBinding                     unbridged void ptr int
+8  GetISteamFriends                      forward   interface:2 int int str
+9  GetISteamUtils                        forward   interface:1 int str
+10 GetISteamMatchmaking                  forward   interface:2 int int str
+11 GetISteamMatchmakingServers           forward   interface:2 int int str
+12 GetISteamGenericInterface             forward   interface:2 int int str
+13 GetISteamUserStats                    forward   interface:2 int int str
+14 GetISteamGameServerStats              forward   interface:2 int int str
+15 GetISteamApps                         forward   interface:2 int int str
+16 GetISteamNetworking                   forward   interface:2 int int str
+17 GetISteamRemoteStorage                forward   interface:2 int int str
+18 GetISteamScreenshots                  forward   interface:2 int int str
+19 GetISteamGameSearch                   forward   interface:2 int int str
+21 GetIPCCallCount                       forward   u32
+22 SetWarningMessageHook                 warning-hook void fnptr
+23 BShutdownIfAllPipesClosed             forward   bool
+24 GetISteamHTTP                         forward   interface:2 int int str
+26 GetISteamController                   forward   interface:2 int int str
+27 GetISteamUGC                          forward   interface:2 int int str
+28 GetISteamAppList                      forward   interface:2 int int str
+29 GetISteamMusic                        forward   interface:2 int int str
+30 GetISteamMusicRemote                  forward   interface:2 int int str
+31 GetISteamHTMLSurface                  forward   interface:2 int int str
+34 Set_SteamAPI_CCheckCallbackRegisteredInProcess callback-check void fnptr
+35 GetISteamInventory                    forward   interface:2 int int str
+36 GetISteamVideo                        forward   interface:2 int int str
+37 GetISteamParentalSettings             forward   interface:2 int int str
+38 GetISteamInput                        forward   interface:2 int int str
+39 GetISteamParties                      forward   interface:2 int int str
+40 GetISteamRemotePlay                   forward   interface:2 int int str
+
+# God of War (2018)'s steam_api64.dll (D791): slots 0 to 31 from its flat
+# exports, all resolved. As for SteamUser023, only the user handle, the
+# logged-on state and the user's id are forwarded; the rest is named and
+# left unbridged (auth tickets, voice, encrypted app tickets, licences).
+interface SteamUser021 32
+0  GetHSteamUser                         forward   i32
+1  BLoggedOn                             forward   bool
+2  GetSteamID                            forward   sret-u64
+3  InitiateGameConnection_DEPRECATED     unbridged i32
+4  TerminateGameConnection_DEPRECATED    unbridged void
+5  TrackAppUsageEvent                    unbridged void
+6  GetUserDataFolder                     unbridged bool ptr int
+7  StartVoiceRecording                   unbridged void
+8  StopVoiceRecording                    unbridged void
+9  GetAvailableVoice                     unbridged i32
+10 GetVoice                              unbridged i32
+11 DecompressVoice                       unbridged i32
+12 GetVoiceOptimalSampleRate             unbridged u32
+13 GetAuthSessionTicket                  unbridged u32
+14 BeginAuthSession                      unbridged i32
+15 EndAuthSession                        unbridged void
+16 CancelAuthTicket                      unbridged void
+17 UserHasLicenseForApp                  unbridged i32
+18 BIsBehindNAT                          unbridged bool
+19 AdvertiseGame                         unbridged void
+20 RequestEncryptedAppTicket             unbridged u64
+21 GetEncryptedAppTicket                 unbridged bool
+22 GetGameBadgeLevel                     unbridged i32
+23 GetPlayerSteamLevel                   unbridged i32
+24 RequestStoreAuthURL                   unbridged u64
+25 BIsPhoneVerified                      unbridged bool
+26 BIsTwoFactorEnabled                   unbridged bool
+27 BIsPhoneIdentifying                   unbridged bool
+28 BIsPhoneRequiringVerification         unbridged bool
+29 GetMarketEligibility                  unbridged u64
+30 GetDurationControl                    unbridged u64
+31 BSetDurationControlOnlineState        unbridged bool
+
+# God of War (2018)'s steam_api64.dll (D791): slots 0 to 46 from its flat
+# exports, all resolved. No overloads; lsteamclient's parameter structs
+# for SteamInput005 list the same 47 in the same order (read for
+# behaviour only). Handles (InputHandle_t and the action handles) are
+# u64, passed as int. GetDigitalActionData's 2-byte struct comes back in
+# rax on both sides, hence u32. Left unbridged: what returns a larger
+# struct (Windows through a hidden pointer, Linux in rax:rdx or memory:
+# analog data, motion data), what returns a file path (the glyphs: Linux
+# paths, D788), the manifest path, the action-event callback (a guest
+# function the client would call) and BWaitForData (it blocks).
+interface SteamInput005 47
+0  Init                                  forward   bool int
+1  Shutdown                              forward   bool
+2  SetInputActionManifestFilePath        unbridged bool path
+3  RunFrame                              forward   void int
+4  BWaitForData                          unbridged bool int int
+5  BNewDataAvailable                     forward   bool
+6  GetConnectedControllers               forward   i32 ptr
+7  EnableDeviceCallbacks                 forward   void
+8  EnableActionEventCallbacks            unbridged void fnptr
+9  GetActionSetHandle                    forward   u64 str
+10 ActivateActionSet                     forward   void int int
+11 GetCurrentActionSet                   forward   u64 int
+12 ActivateActionSetLayer                forward   void int int
+13 DeactivateActionSetLayer              forward   void int int
+14 DeactivateAllActionSetLayers          forward   void int
+15 GetActiveActionSetLayers              forward   i32 int ptr
+16 GetDigitalActionHandle                forward   u64 str
+17 GetDigitalActionData                  forward   u32 int int
+18 GetDigitalActionOrigins               forward   i32 int int int ptr
+19 GetStringForDigitalActionName         forward   u64 int
+20 GetAnalogActionHandle                 forward   u64 str
+21 GetAnalogActionData                   unbridged u64
+22 GetAnalogActionOrigins                forward   i32 int int int ptr
+23 GetGlyphPNGForActionOrigin            unbridged u64 int int int
+24 GetGlyphSVGForActionOrigin            unbridged u64 int int
+25 GetGlyphForActionOrigin_Legacy        unbridged u64 int
+26 GetStringForActionOrigin              forward   u64 int
+27 GetStringForAnalogActionName          forward   u64 int
+28 StopAnalogActionMomentum              forward   void int int
+29 GetMotionData                         unbridged u64
+30 TriggerVibration                      forward   void int int int
+31 TriggerVibrationExtended              forward   void int int int int int
+32 TriggerSimpleHapticEvent              forward   void int int int int int int
+33 SetLEDColor                           forward   void int int int int int
+34 Legacy_TriggerHapticPulse             forward   void int int int
+35 Legacy_TriggerRepeatedHapticPulse     forward   void int int int int int int
+36 ShowBindingPanel                      forward   bool int
+37 GetInputTypeForHandle                 forward   i32 int
+38 GetControllerForGamepadIndex          forward   u64 int
+39 GetGamepadIndexForController          forward   i32 int
+40 GetStringForXboxOrigin                forward   u64 int
+41 GetGlyphForXboxOrigin                 unbridged u64 int
+42 GetActionOriginFromXboxOrigin         forward   i32 int int
+43 TranslateActionOrigin                 forward   i32 int int
+44 GetDeviceBindingRevision              forward   bool int ptr ptr
+45 GetRemotePlaySessionID                forward   u32 int
+46 GetSessionInputConfigurationSettings  forward   u32
+
 # ------------------------------------------------------------- callbacks
 # The id is what steam_api64.dll's dispatcher registers its own handler
 # for (Deadlock's, 0x13b403d9d: `mov $0x2bf,%edx`); the handler reads the

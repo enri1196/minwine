@@ -23,6 +23,7 @@ comctl32.dll  synth
 comdlg32.dll  synth knowndll
 coml2.dll     knowndll
 crypt32.dll   synth
+d3dcompiler_47.dll synth
 dbghelp.dll   synth
 difxapi.dll   knowndll
 gdi32.dll     synth knowndll

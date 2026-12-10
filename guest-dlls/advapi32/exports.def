@@ -11,6 +11,10 @@ CryptAcquireContextW
 CryptGenRandom
 CryptReleaseContext
 SystemFunction036
+; D793: security descriptor strings (src/security.rs), sechost's on
+; Windows.
+ConvertStringSecurityDescriptorToSecurityDescriptorA
+ConvertStringSecurityDescriptorToSecurityDescriptorW
 ; D782: the user's name (src/user.rs).
 GetUserNameA
 GetUserNameW

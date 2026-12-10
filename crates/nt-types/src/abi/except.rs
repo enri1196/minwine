@@ -201,6 +201,46 @@ impl Context {
     pub const DEFAULT_MXCSR: u32 = 0x1F80;
     pub const DEFAULT_FPU_CW: u16 = 0x27F;
 
+    /// Copy the parts `flags` selects from `src`: each `CONTEXT_*` flag's
+    /// registers (D78; shared with the broker since D792). `ContextFlags`
+    /// itself is not copied.
+    pub fn copy_parts(&mut self, src: &Context, flags: u32) {
+        let has = |part: u32| flags & part == part;
+        if has(Self::CONTROL) {
+            (self.seg_cs, self.seg_ss, self.eflags, self.rsp, self.rip) =
+                (src.seg_cs, src.seg_ss, src.eflags, src.rsp, src.rip);
+        }
+        if has(Self::INTEGER) {
+            for n in (0..16).filter(|&n| n != 4) {
+                self.set_reg(n, src.reg(n));
+            }
+        }
+        if has(Self::SEGMENTS) {
+            (self.seg_ds, self.seg_es, self.seg_fs, self.seg_gs) = (src.seg_ds, src.seg_es, src.seg_fs, src.seg_gs);
+        }
+        if has(Self::FLOATING_POINT) {
+            (self.mx_csr, self.flt_save) = (src.mx_csr, src.flt_save);
+        }
+        if has(Self::DEBUG_REGISTERS) {
+            (self.dr0, self.dr1, self.dr2, self.dr3) = (src.dr0, src.dr1, src.dr2, src.dr3);
+            (self.dr6, self.dr7) = (src.dr6, src.dr7);
+        }
+    }
+
+    /// `flags` without its debug-register part, `CONTEXT_AMD64` kept
+    /// (D792: masking with `!DEBUG_REGISTERS` dropped `CONTEXT_AMD64`
+    /// too, and with it every part).
+    pub const fn without_debug_registers(flags: u32) -> u32 {
+        flags & !(Self::DEBUG_REGISTERS & !Self::AMD64)
+    }
+
+    /// Does `self` set a debug register the parts `flags` select (what
+    /// `NtSetContextThread` refuses with `STATUS_NOT_SUPPORTED`, D78)?
+    pub fn sets_debug_registers(&self, flags: u32) -> bool {
+        flags & Self::DEBUG_REGISTERS == Self::DEBUG_REGISTERS
+            && [self.dr0, self.dr1, self.dr2, self.dr3, self.dr6, self.dr7].iter().any(|&d| d != 0)
+    }
+
     /// General register `n` (mod 16) in the Win64 register-number order
     /// the unwind codes use: RAX, RCX, RDX, RBX, RSP, RBP, RSI, RDI, R8 to
     /// R15, the order they have in the `CONTEXT` too.
@@ -591,6 +631,27 @@ mod tests {
 
     fn u64_at(b: &[u8], off: usize) -> u64 {
         u64::from_le_bytes(b[off..off + 8].try_into().unwrap())
+    }
+
+    #[test]
+    fn copying_parts_takes_only_the_flagged_registers() {
+        let src =
+            Context { rsp: 0x10, rip: 0x20, rdi: 0x30, rcx: 0x40, dr0: 0x50, mx_csr: 0x1F80, ..Context::default() };
+        let mut dst = Context { rsp: 1, rip: 2, rdi: 3, rcx: 4, ..Context::default() };
+        dst.copy_parts(&src, Context::INTEGER);
+        assert_eq!((dst.rsp, dst.rip, dst.rdi, dst.rcx), (1, 2, 0x30, 0x40), "INTEGER leaves RSP to CONTROL");
+        dst.copy_parts(&src, Context::CONTROL);
+        assert_eq!((dst.rsp, dst.rip), (0x10, 0x20));
+        assert_eq!(dst.dr0, 0, "no debug registers without their flag");
+        // D792: dropping the debug part keeps CONTEXT_AMD64, so the other
+        // parts still apply.
+        let flags = Context::CONTROL | Context::INTEGER | Context::DEBUG_REGISTERS;
+        assert_eq!(Context::without_debug_registers(flags), Context::CONTROL | Context::INTEGER);
+        let mut d2 = Context::default();
+        d2.copy_parts(&src, Context::without_debug_registers(flags));
+        assert_eq!((d2.rsp, d2.rdi, d2.dr0), (0x10, 0x30, 0));
+        assert!(src.sets_debug_registers(Context::ALL));
+        assert!(!src.sets_debug_registers(Context::FULL));
     }
 
     #[test]

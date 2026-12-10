@@ -308,6 +308,11 @@ syscalls! {
     // D787: steamclient64.dll's one call (M11, `nt_types::steam`):
     // operation, argument block, result slot.
     162 MinwineSteam                Local   3;
+    // D792: another thread's context (M11, God of War Ragnarok): only a
+    // thread that has not passed its start gate; ntdll answers for the
+    // calling thread itself.
+    163 NtGetContextThread          Broker  2;
+    164 NtSetContextThread          Broker  2;
 }
 
 impl Sysno {
@@ -522,7 +527,12 @@ mod tests {
         assert_eq!(Sysno::from_raw(162), Some(Sysno::MinwineSteam));
         assert_eq!(Sysno::MinwineSteam.desc().class, Class::Local);
         assert_eq!(Sysno::MinwineSteam.desc().argc, 3);
-        assert_eq!(Sysno::from_raw(163), None);
+        // D792: appended after 162.
+        assert_eq!(Sysno::from_raw(163), Some(Sysno::NtGetContextThread));
+        assert_eq!(Sysno::from_raw(164), Some(Sysno::NtSetContextThread));
+        assert_eq!(Sysno::NtGetContextThread.desc().class, Class::Broker);
+        assert_eq!(Sysno::NtSetContextThread.desc().argc, 2);
+        assert_eq!(Sysno::from_raw(165), None);
     }
 
     #[test]
