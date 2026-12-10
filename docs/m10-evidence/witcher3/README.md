@@ -103,3 +103,15 @@ To fix:
 
 Confirmed: at `DLL_THREAD_DETACH` the FLS callback has already run
 (D783's order). Windows' minidump of the program has 13 streams.
+
+## Native run 48574925835 (observed: windows-2025, 2026-12-10)
+
+The workflow at 7a952696 (D786), filed unedited in `run-48574925835/`.
+The program ran to its end with 35 checks and no failure (exit 0): D775
+to D786 agree with Windows wherever the program checks them.
+
+Observed for the first time: Windows' minidump of the program, with an
+exception, lists 13 directory entries, of stream types 3 4 13 5 6 7 15
+21 22 and four unused (0). minwine writes 7 3 4 5 15 6; the function
+table (13), system memory information (21) and VM counters (22) streams
+and the unused entries are D786's listed partial part.
