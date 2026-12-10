@@ -74,3 +74,44 @@ pub extern "C" fn fiopen(name: u64, mode: i32, prot: i32) -> u64 {
     }
     f
 }
+
+/// `FILE *_Fiopen(const wchar_t *name, ios_base::openmode mode, int prot)`
+/// (D773): the narrow one's rules, through `_wfsopen` with `prot` as its
+/// sharing flag.
+#[unsafe(export_name = "?_Fiopen@std@@YAPEAU_iobuf@@PEB_WHH@Z")]
+pub extern "C" fn fiopen_wide(name: u64, mode: i32, prot: i32) -> u64 {
+    let Some(base) = base_mode(mode) else { return 0 };
+    let mut m = [0u16; 8];
+    let mut n = 0;
+    for &c in base {
+        m[n] = u16::from(c);
+        n += 1;
+    }
+    if mode & BINARY != 0 {
+        m[n] = u16::from(b'b');
+        n += 1;
+    }
+    if mode & NOREPLACE != 0 {
+        if base[0] != b'w' {
+            return 0;
+        }
+        m[n] = u16::from(b'x');
+    }
+    if mode & NOCREATE != 0 && base[0] != b'r' {
+        let mut r = [u16::from(b'r'), 0];
+        let probe = imports::_wfsopen(name, addr_of(&mut r), prot);
+        if probe == 0 {
+            return 0;
+        }
+        imports::fclose(probe);
+    }
+    let f = imports::_wfsopen(name, addr_of(&mut m), prot);
+    if f == 0 {
+        return 0;
+    }
+    if mode & ATE != 0 && imports::_fseeki64(f, 0, SEEK_END) != 0 {
+        imports::fclose(f);
+        return 0;
+    }
+    f
+}

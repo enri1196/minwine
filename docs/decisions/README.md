@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-756 entries: 745 active, 11 superseded.
+762 entries: 751 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -781,5 +781,11 @@ is in `claude.md`, section "Decisions".
 | D766 | M10: what vkd3d-proton 3.2 imports: ReplaceFileA and ReplaceFileW | active | M10 | — | — | [D766-m10-what-vkd3d-proton-3-2-imports-replacefilea-and-replacefilew.md](D766-m10-what-vkd3d-proton-3-2-imports-replacefilea-and-replacefilew.md) |
 | D767 | M10: wide characters on binary streams, and the ANSI version block | active | M10 | D768 | — | [D767-m10-wide-characters-on-binary-streams-and-the-ansi-version-block.md](D767-m10-wide-characters-on-binary-streams-and-the-ansi-version-block.md) |
 | D768 | M10: the wide version block is 2n + 4 too | active | M10 | — | — | [D768-the-wide-version-block-is-2n-plus-4-too.md](D768-the-wide-version-block-is-2n-plus-4-too.md) |
+| D769 | M10: Windows' KnownDLLs come from System32, and normaliz and wldap32 are absent DLLs | active | M10 | — | — | [D769-m10-windows-knowndlls-come-from-system32-and-normaliz-and-wldap32-are-absent-dlls.md](D769-m10-windows-knowndlls-come-from-system32-and-normaliz-and-wldap32-are-absent-dlls.md) |
+| D770 | M10: hid, xinput9_1_0, powrprof, avrt and cfgmgr32 as guest DLLs | active | M10 | — | — | [D770-m10-hid-xinput9-1-0-powrprof-avrt-and-cfgmgr32-as-guest-dlls.md](D770-m10-hid-xinput9-1-0-powrprof-avrt-and-cfgmgr32-as-guest-dlls.md) |
+| D771 | M10: ETW's provider side, the process status functions and ReadProcessMemory, for the calling process | active | M10 | — | — | [D771-m10-etw-s-provider-side-the-process-status-functions-and-readprocessmemory-for-the-calling-process.md](D771-m10-etw-s-provider-side-the-process-status-functions-and-readprocessmemory-for-the-calling-process.md) |
+| D772 | M10: vcruntime140's run-time type information, and ucrtbase's _wfsopen | active | M10 | — | — | [D772-m10-vcruntime140-s-run-time-type-information-and-ucrtbase-s-wfsopen.md](D772-m10-vcruntime140-s-run-time-type-information-and-ucrtbase-s-wfsopen.md) |
+| D773 | M10: msvcp140's in-place mutex and condition variable, and the thread helpers | active | M10 | — | — | [D773-m10-msvcp140-s-in-place-mutex-and-condition-variable-and-the-thread-helpers.md](D773-m10-msvcp140-s-in-place-mutex-and-condition-variable-and-the-thread-helpers.md) |
+| D774 | M10: dbghelp's symbol handler for a crash reporter, from exports and x64 unwind data | active | M10 | — | — | [D774-m10-dbghelp-s-symbol-handler-for-a-crash-reporter-exports-and-x64-unwind-data.md](D774-m10-dbghelp-s-symbol-handler-for-a-crash-reporter-exports-and-x64-unwind-data.md) |
 
 <!-- index:end -->

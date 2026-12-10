@@ -1,0 +1,16 @@
+; Exports of our hid.dll (M10 Witcher 3, D770): the HID functions The
+; Witcher 3 imports, over minwine's device tree, which has no HID
+; collections.
+LIBRARY hid.dll
+EXPORTS
+HidD_FreePreparsedData
+HidD_GetAttributes
+HidD_GetFeature
+HidD_GetHidGuid
+HidD_GetManufacturerString
+HidD_GetPreparsedData
+HidD_GetProductString
+HidD_GetSerialNumberString
+HidD_SetFeature
+HidP_GetCaps
+HidP_GetValueCaps

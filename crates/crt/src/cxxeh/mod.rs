@@ -13,12 +13,14 @@
 //! - [`fh4`]: FuncInfo4 and its compressed maps;
 //! - [`throw`]: the ThrowInfo graph, catch matching and the PMD adjustment;
 //! - [`frame`]: the search and unwind phases of one frame;
-//! - [`chain`]: the per-thread chain of catch records (D168).
+//! - [`chain`]: the per-thread chain of catch records (D168);
+//! - [`rtti`]: `type_info` hashing and ordering, and `dynamic_cast` (D772).
 
 pub mod chain;
 pub mod fh3;
 pub mod fh4;
 pub mod frame;
+pub mod rtti;
 pub mod throw;
 
 use crate::abi::Decode;

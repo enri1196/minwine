@@ -39,6 +39,7 @@ pub mod convert;
 pub mod critsec;
 pub mod delayload;
 pub mod env;
+pub mod etw;
 pub mod except;
 pub mod fls;
 pub mod functable;

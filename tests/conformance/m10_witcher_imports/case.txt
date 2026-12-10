@@ -1,0 +1,16 @@
+# M10 Witcher 3, D769 to D774, self-checking
+# (tests/guest-progs/m10_witcher_imports.c): what The Witcher 3's DX12
+# build and its middleware import that minwine gained, each through its
+# documented contract: a KnownDLL copy beside the program is not loaded
+# (D769); hid, xinput9_1_0, powrprof, avrt and cfgmgr32 load and answer
+# (D770); ETW's provider calls with no session and the process status
+# functions on this process (D771); vcruntime140's type_info functions and
+# _wfsopen's sharing (D772); msvcp140's in-situ mutex and condition
+# variable (D773); dbghelp's symbol handler over this process (D774). What
+# the decisions infer is printed as "observe" lines for the native run
+# (.github/workflows/m10-witcher-windows.yml).
+exe = m10_witcher_imports.exe
+since = M10
+oracle = no
+timeout-seconds = 60
+profiles = no-display

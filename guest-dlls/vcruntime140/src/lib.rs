@@ -20,6 +20,7 @@
 #[allow(non_snake_case)]
 mod imports;
 pub mod memory;
+pub mod rtti;
 pub mod state;
 pub mod std;
 pub mod throw;

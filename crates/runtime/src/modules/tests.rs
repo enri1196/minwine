@@ -159,6 +159,30 @@ fn loads_a_dll_once_and_answers_ldr_queries() {
     assert!(e.reads.contains(&format!("{SYSTEM32}kernel32.dll")));
 }
 
+/// D769: a Windows KnownDLL named without a path never comes from the
+/// application directory: System32's copy, or no DLL at all.
+#[test]
+fn known_dlls_never_come_from_the_app_directory() {
+    let (mut e, mut m) = (env(), modules());
+    e.app("wldap32.dll", plain_dll());
+    let err = m.load_dll(&mut e, "WLDAP32.dll", "").unwrap_err();
+    assert_eq!(status_of(&err), NtStatus::DLL_NOT_FOUND);
+    assert!(!e.reads.contains(&format!("{APP}wldap32.dll")), "{:?}", e.reads);
+    e.sys("wldap32.dll", plain_dll());
+    m.load_dll(&mut e, "wldap32", "").unwrap();
+    assert_eq!(m.get("wldap32.dll").unwrap().path, r"C:\Windows\System32\wldap32.dll");
+    // Present in both: System32's.
+    e.app("normaliz.dll", plain_dll());
+    e.sys("normaliz.dll", plain_dll());
+    m.load_dll(&mut e, "normaliz.dll", "").unwrap();
+    assert_eq!(m.get("normaliz.dll").unwrap().path, r"C:\Windows\System32\normaliz.dll");
+    // A DLL without the flag still comes from C:\app first.
+    e.app("dbghelp.dll", plain_dll());
+    e.sys("dbghelp.dll", plain_dll());
+    m.load_dll(&mut e, "dbghelp.dll", "").unwrap();
+    assert_eq!(m.get("dbghelp.dll").unwrap().path, r"C:\app\dbghelp.dll");
+}
+
 #[test]
 fn the_app_directory_comes_first_and_api_sets_come_from_system32() {
     let (mut e, mut m) = (env(), modules());
@@ -309,7 +333,8 @@ fn the_ldr_lists_follow_load_and_initialization_order() {
     let data: PebLdrData = e.read(ldr);
     assert_eq!(data.length, PebLdrData::SIZE as u32);
     let load = e.walk(ldr, offset_of!(PebLdrData, in_load_order_module_list), offset_of!(Le, in_load_order_links));
-    assert_eq!(load, ["ntdll.dll", "fixexe.exe", "fixdll.dll", "kernel32.dll", "kernelbase.dll"]);
+    // The program first, then the rest in the order they loaded (D771).
+    assert_eq!(load, ["fixexe.exe", "ntdll.dll", "fixdll.dll", "kernel32.dll", "kernelbase.dll"]);
     assert_eq!(
         e.walk(ldr, offset_of!(PebLdrData, in_memory_order_module_list), offset_of!(Le, in_memory_order_links)),
         load
@@ -342,9 +367,12 @@ fn the_ldr_lists_follow_load_and_initialization_order() {
     assert_eq!(init, ["ntdll.dll", "fixdll.dll", "kernel32.dll", "kernelbase.dll"], "the exe is not in it");
     assert!(m.init_steps("fixexe.exe").is_empty(), "all initialized");
 
-    // Entries: DllBase, FullDllName, flags.
+    // Entries: DllBase, FullDllName, flags (ntdll's, after the program's).
     let first = e.read::<PebLdrData>(ldr).in_load_order_module_list.flink;
-    let entry: Le = e.read(first - offset_of!(Le, in_load_order_links) as u64);
+    let exe: Le = e.read(first - offset_of!(Le, in_load_order_links) as u64);
+    assert_eq!(exe.dll_base, m.get("fixexe.exe").unwrap().base);
+    let second = exe.in_load_order_links.flink;
+    let entry: Le = e.read(second - offset_of!(Le, in_load_order_links) as u64);
     assert_eq!(entry.dll_base, m.get("ntdll.dll").unwrap().base);
     assert_eq!(e.unicode(entry.full_dll_name), r"C:\Windows\System32\ntdll.dll");
     let flags = entry.flags;

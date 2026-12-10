@@ -1,0 +1,333 @@
+//! RTTI at run time (D772): `type_info`'s hash and ordering, and
+//! `dynamic_cast` (`__RTDynamicCast`), over the x64 RTTI records the
+//! compiler emits (`rttidata.h`, typed in [`crate::abi`]), image-relative
+//! from each complete object locator's `pSelf`.
+//!
+//! - The hash is 64-bit FNV-1a over the decorated name after its leading
+//!   `.`, then `h ^ (h >> 32)`; the ordering is `strcmp` of the same names,
+//!   0 for the same record (inferred: Microsoft documents only that equal
+//!   types hash and compare alike; m10_witcher_imports observes the hash).
+//! - `dynamic_cast` finds the complete object through the locator's
+//!   `offset` and `cdOffset`, then a base class of the target type in the
+//!   class hierarchy's base class array. With single inheritance that is
+//!   the first such base that is visible. With multiple or virtual
+//!   inheritance the source must be a visible sub-object at its offset, and
+//!   the target the first base of that type inside the source's own bases
+//!   (an upcast), or else one that is neither invisible nor ambiguous (a
+//!   down- or cross-cast). The rules for private bases inside other bases
+//!   are not modelled (inferred, a partial status).
+
+use core::mem::size_of;
+
+use nt_types::abi::BuffPtr;
+
+use super::throw::{adjust, same_type};
+use super::{Error, MAX_ENTRIES, MAX_NAME, Mem, Result, read_u8, read_u64, read_value};
+use crate::abi::{Pmd, RttiBaseClassDescriptor, RttiClassHierarchyDescriptor, RttiCompleteObjectLocator};
+
+/// `CHD_MULTINH`, `CHD_VIRTINH`.
+const CHD_MULTINH: u32 = 1;
+const CHD_VIRTINH: u32 = 2;
+/// `BCD_NOTVISIBLE`, `BCD_AMBIGUOUS`.
+const BCD_NOTVISIBLE: u32 = 1;
+const BCD_AMBIGUOUS: u32 = 2;
+/// The x64 locator's signature (`COL_SIG_REV1`, image-relative).
+const COL_SIG_REV1: u32 = 1;
+
+/// The decorated name of `__std_type_info_data` at `data` (after its
+/// `_UndecoratedName` pointer), past the leading `.`.
+fn decorated_name(data: u64) -> BuffPtr<u8> {
+    BuffPtr::<u8>::new(data).add(size_of::<u64>() + 1)
+}
+
+/// `size_t __std_type_info_hash(const __std_type_info_data *data)`.
+pub fn type_info_hash<M: Mem + ?Sized>(m: &M, data: u64) -> Result<u64> {
+    let name = decorated_name(data);
+    let mut h: u64 = 14_695_981_039_346_656_037;
+    for i in 0..MAX_NAME as usize {
+        let c = read_u8(m, name.add(i).addr())?;
+        if c == 0 {
+            return Ok(h ^ (h >> 32));
+        }
+        h ^= u64::from(c);
+        h = h.wrapping_mul(1_099_511_628_211);
+    }
+    Err(Error::Table("type_info name too long"))
+}
+
+/// `int __std_type_info_compare(const __std_type_info_data *lhs, const
+/// __std_type_info_data *rhs)`: the sign of `strcmp` of the names.
+pub fn type_info_compare<M: Mem + ?Sized>(m: &M, lhs: u64, rhs: u64) -> Result<i32> {
+    if lhs == rhs {
+        return Ok(0);
+    }
+    let (a, b) = (decorated_name(lhs), decorated_name(rhs));
+    for i in 0..MAX_NAME as usize {
+        let (x, y) = (read_u8(m, a.add(i).addr())?, read_u8(m, b.add(i).addr())?);
+        if x != y {
+            return Ok(if x < y { -1 } else { 1 });
+        }
+        if x == 0 {
+            return Ok(0);
+        }
+    }
+    Err(Error::Table("type_info name too long"))
+}
+
+/// One base class: its type descriptor's address and its record.
+#[derive(Clone, Copy)]
+struct Base {
+    type_desc: u64,
+    contained: u32,
+    pmd: Pmd,
+    attributes: u32,
+}
+
+fn rva(image: u64, r: i32) -> u64 {
+    image.wrapping_add(r as i64 as u64)
+}
+
+/// The `i`th base class of the array at `array`.
+fn base_at<M: Mem + ?Sized>(m: &M, image: u64, array: u64, i: u32) -> Result<Base> {
+    let entry: i32 = read_value(m, BuffPtr::<i32>::new(array).add(i as usize).addr())?;
+    let bcd: RttiBaseClassDescriptor = read_value(m, rva(image, entry))?;
+    Ok(Base {
+        type_desc: rva(image, bcd.p_type_descriptor),
+        contained: bcd.num_contained_bases,
+        pmd: bcd.pmd,
+        attributes: bcd.attributes,
+    })
+}
+
+/// `dynamic_cast` of the polymorphic sub-object at `inptr` (whose vfptr is
+/// `vf_delta` bytes into the source object), statically of type `src`, to
+/// `target`: the target sub-object's address, or `None` when the cast
+/// fails. `inptr` is not null (the caller answers null with null).
+pub fn dynamic_cast<M: Mem + ?Sized>(m: &M, inptr: u64, vf_delta: i32, src: u64, target: u64) -> Result<Option<u64>> {
+    let vftable = read_u64(m, inptr)?;
+    // The locator's address is the slot before the vftable's first.
+    let col_at: u64 = read_value(m, BuffPtr::<u8>::new(vftable).add(-8i64 as usize).addr())?;
+    let col: RttiCompleteObjectLocator = read_value(m, col_at)?;
+    if col.signature != COL_SIG_REV1 {
+        return Err(Error::Table("complete object locator signature"));
+    }
+    let image = col_at.wrapping_sub(col.p_self as i64 as u64);
+    let mut complete = inptr.wrapping_sub(u64::from(col.offset));
+    if col.cd_offset != 0 {
+        let at = BuffPtr::<u8>::new(inptr).add(-i64::from(col.cd_offset) as usize).addr();
+        let cd: i32 = read_value(m, at)?;
+        complete = complete.wrapping_sub(cd as i64 as u64);
+    }
+    let source = inptr.wrapping_sub(vf_delta as i64 as u64);
+    let chd: RttiClassHierarchyDescriptor = read_value(m, rva(image, col.p_class_descriptor))?;
+    if chd.num_base_classes > MAX_ENTRIES {
+        return Err(Error::Table("too many base classes"));
+    }
+    let (array, count) = (rva(image, chd.p_base_class_array), chd.num_base_classes);
+    let found = if chd.attributes & (CHD_MULTINH | CHD_VIRTINH) == 0 {
+        single(m, image, array, count, target)?
+    } else {
+        multiple(m, image, array, count, complete, source, src, target)?
+    };
+    found.map(|b| adjust(m, complete, b.pmd)).transpose()
+}
+
+/// Single inheritance: the first visible base of the target type.
+fn single<M: Mem + ?Sized>(m: &M, image: u64, array: u64, count: u32, target: u64) -> Result<Option<Base>> {
+    for i in 0..count {
+        let b = base_at(m, image, array, i)?;
+        if b.attributes & BCD_NOTVISIBLE == 0 && same_type(m, b.type_desc, target)? {
+            return Ok(Some(b));
+        }
+    }
+    Ok(None)
+}
+
+/// Multiple or virtual inheritance (see the module documentation).
+#[allow(clippy::too_many_arguments)]
+fn multiple<M: Mem + ?Sized>(
+    m: &M,
+    image: u64,
+    array: u64,
+    count: u32,
+    complete: u64,
+    source: u64,
+    src: u64,
+    target: u64,
+) -> Result<Option<Base>> {
+    // The source sub-object: its type at its address.
+    let mut from = None;
+    for i in 0..count {
+        let b = base_at(m, image, array, i)?;
+        if same_type(m, b.type_desc, src)? && adjust(m, complete, b.pmd)? == source {
+            from = Some((i, b));
+            break;
+        }
+    }
+    let Some((at, s)) = from else { return Ok(None) };
+    // An upcast: a base of the target type among the source's own bases.
+    for i in at..=at.saturating_add(s.contained).min(count - 1) {
+        let b = base_at(m, image, array, i)?;
+        if same_type(m, b.type_desc, target)? {
+            return Ok((b.attributes & BCD_NOTVISIBLE == 0).then_some(b));
+        }
+    }
+    // A down- or cross-cast needs a visible source and an unambiguous,
+    // visible target.
+    if s.attributes & BCD_NOTVISIBLE != 0 {
+        return Ok(None);
+    }
+    for i in 0..count {
+        let b = base_at(m, image, array, i)?;
+        if same_type(m, b.type_desc, target)? {
+            return Ok((b.attributes & (BCD_NOTVISIBLE | BCD_AMBIGUOUS) == 0).then_some(b));
+        }
+    }
+    Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::*;
+    use std::vec::Vec;
+
+    const BASE: u64 = 0x1_4000_0000;
+
+    /// A flat image at BASE.
+    struct Img(Vec<u8>);
+
+    impl Img {
+        fn new() -> Self {
+            Img(std::vec![0; 0x4000])
+        }
+        fn put(&mut self, at: u64, b: &[u8]) {
+            let o = (at - BASE) as usize;
+            self.0[o..o + b.len()].copy_from_slice(b);
+        }
+        fn u32(&mut self, at: u64, v: u32) {
+            self.put(at, &v.to_le_bytes());
+        }
+        fn i32(&mut self, at: u64, v: i32) {
+            self.put(at, &v.to_le_bytes());
+        }
+        fn u64(&mut self, at: u64, v: u64) {
+            self.put(at, &v.to_le_bytes());
+        }
+        /// A TypeDescriptor named `name` at `at`.
+        fn td(&mut self, at: u64, name: &str) {
+            self.put(at + size_of::<crate::abi::TypeDescriptor>() as u64, name.as_bytes());
+        }
+        /// A base class descriptor at `at`.
+        fn bcd(&mut self, at: u64, td: u64, contained: u32, mdisp: i32, attributes: u32) {
+            self.i32(at, (td - BASE) as i32);
+            self.u32(at + 4, contained);
+            self.i32(at + 8, mdisp);
+            self.i32(at + 12, -1);
+            self.i32(at + 16, 0);
+            self.u32(at + 20, attributes);
+        }
+        /// A locator at `col` for a sub-object at `offset` in its complete
+        /// object, whose hierarchy is at `chd`; vftable at `vft`.
+        fn col(&mut self, col: u64, offset: u32, chd: u64, vft: u64) {
+            self.u32(col, COL_SIG_REV1);
+            self.u32(col + 4, offset);
+            self.i32(col + 16, (chd - BASE) as i32);
+            self.i32(col + 20, (col - BASE) as i32);
+            self.u64(vft - 8, col);
+        }
+        fn chd(&mut self, chd: u64, attributes: u32, bases: &[u64], array: u64) {
+            self.u32(chd + 4, attributes);
+            self.u32(chd + 8, bases.len() as u32);
+            self.i32(chd + 12, (array - BASE) as i32);
+            for (i, b) in bases.iter().enumerate() {
+                self.i32(array + 4 * i as u64, (*b - BASE) as i32);
+            }
+        }
+    }
+
+    impl Mem for Img {
+        fn read(&self, addr: u64, buf: &mut [u8]) -> bool {
+            let Some(o) = addr.checked_sub(BASE).map(|o| o as usize) else { return false };
+            let Some(src) = self.0.get(o..o + buf.len()) else { return false };
+            buf.copy_from_slice(src);
+            true
+        }
+    }
+
+    #[test]
+    fn hash_and_compare_follow_the_decorated_names() {
+        let mut m = Img::new();
+        // type_info: vfptr, _UndecoratedName, then ".?AVA@@".
+        m.put(BASE + 0x10, b".?AVA@@\0");
+        m.put(BASE + 0x48, b".?AVB@@\0");
+        let (a, b) = (BASE + 0x08, BASE + 0x40);
+        let mut h: u64 = 14_695_981_039_346_656_037;
+        for c in b"?AVA@@" {
+            h = (h ^ u64::from(*c)).wrapping_mul(1_099_511_628_211);
+        }
+        assert_eq!(type_info_hash(&m, a), Ok(h ^ (h >> 32)));
+        assert_eq!(type_info_compare(&m, a, b), Ok(-1));
+        assert_eq!(type_info_compare(&m, b, a), Ok(1));
+        assert_eq!(type_info_compare(&m, a, a), Ok(0));
+        assert!(type_info_hash(&m, 0x10).is_err());
+    }
+
+    /// class Base { virtual ~Base(); }; class Derived : public Base {};
+    /// struct Other { virtual ~Other(); }; an object of Derived at 0x3000.
+    fn single_image() -> (Img, u64, u64, u64) {
+        let mut m = Img::new();
+        let (td_d, td_b, td_o) = (BASE + 0x100, BASE + 0x140, BASE + 0x180);
+        m.td(td_d, ".?AVDerived@@");
+        m.td(td_b, ".?AVBase@@");
+        m.td(td_o, ".?AVOther@@");
+        let (bcd_d, bcd_b) = (BASE + 0x200, BASE + 0x240);
+        m.bcd(bcd_d, td_d, 1, 0, 0);
+        m.bcd(bcd_b, td_b, 0, 0, 0);
+        m.chd(BASE + 0x300, 0, &[bcd_d, bcd_b], BASE + 0x340);
+        m.col(BASE + 0x400, 0, BASE + 0x300, BASE + 0x508);
+        m.u64(BASE + 0x3000, BASE + 0x508);
+        (m, td_d, td_b, td_o)
+    }
+
+    #[test]
+    fn single_inheritance_downcasts_and_refuses_unrelated_types() {
+        let (m, td_d, td_b, td_o) = single_image();
+        let obj = BASE + 0x3000;
+        assert_eq!(dynamic_cast(&m, obj, 0, td_b, td_d), Ok(Some(obj)));
+        assert_eq!(dynamic_cast(&m, obj, 0, td_b, td_b), Ok(Some(obj)));
+        assert_eq!(dynamic_cast(&m, obj, 0, td_b, td_o), Ok(None));
+        assert!(dynamic_cast(&m, BASE + 0x3800, 0, td_b, td_d).is_err(), "no vftable");
+    }
+
+    /// struct A { virtual f(); }; struct B { virtual g(); };
+    /// struct C : A, B {}; B at offset 8 of C at 0x3000.
+    #[test]
+    fn multiple_inheritance_cross_and_down_casts() {
+        let mut m = Img::new();
+        let (td_c, td_a, td_b, td_x) = (BASE + 0x100, BASE + 0x140, BASE + 0x180, BASE + 0x1C0);
+        m.td(td_c, ".?AUC@@");
+        m.td(td_a, ".?AUA@@");
+        m.td(td_b, ".?AUB@@");
+        m.td(td_x, ".?AUX@@");
+        let (bcd_c, bcd_a, bcd_b) = (BASE + 0x200, BASE + 0x240, BASE + 0x280);
+        m.bcd(bcd_c, td_c, 2, 0, 0);
+        m.bcd(bcd_a, td_a, 0, 0, 0);
+        m.bcd(bcd_b, td_b, 0, 8, 0);
+        m.chd(BASE + 0x300, CHD_MULTINH, &[bcd_c, bcd_a, bcd_b], BASE + 0x340);
+        // The A-in-C vftable at 0x508 (offset 0), the B-in-C one at 0x608.
+        m.col(BASE + 0x400, 0, BASE + 0x300, BASE + 0x508);
+        m.col(BASE + 0x480, 8, BASE + 0x300, BASE + 0x608);
+        let c = BASE + 0x3000;
+        m.u64(c, BASE + 0x508);
+        m.u64(c + 8, BASE + 0x608);
+        // From B (at c + 8): down to C, across to A.
+        assert_eq!(dynamic_cast(&m, c + 8, 0, td_b, td_c), Ok(Some(c)));
+        assert_eq!(dynamic_cast(&m, c + 8, 0, td_b, td_a), Ok(Some(c)));
+        assert_eq!(dynamic_cast(&m, c, 0, td_a, td_b), Ok(Some(c + 8)));
+        assert_eq!(dynamic_cast(&m, c + 8, 0, td_b, td_x), Ok(None));
+        // An ambiguous target fails.
+        m.u32(bcd_a + 20, BCD_AMBIGUOUS);
+        assert_eq!(dynamic_cast(&m, c + 8, 0, td_b, td_a), Ok(None));
+    }
+}

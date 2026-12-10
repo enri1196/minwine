@@ -16,14 +16,16 @@
 // r1's own line, so the fixture passes on Windows too:
 // - DIRECTORY: `exports-xinput1_4`: the module name without case, r1's
 //   names but DllMain, and an ordinal table that holds every ordinal kept
-//   (the lowest is the base, D453's 108 the highest);
-// - DLLMAIN: DllMain is not exported (D11): `export-xinput1_4 1` and
-//   `byordinal-1` may be absent and `byname-DllMain` may be "no";
+//   (the lowest is the base, D453's 108 the highest); `exports-xinput9_1_0`
+//   the same, its highest ordinal r1's 5 (D770);
+// - DLLMAIN: DllMain is not exported (D11): `export-xinput1_4 1`,
+//   `export-xinput9_1_0 1` and `byordinal-1` may be absent and
+//   `byname-DllMain` may be "no";
 // - UNEXPORTED: ordinals 101 to 104 and 109 are not exported (D453):
 //   their `export-xinput1_4` and `byordinal-*` lines may be absent;
-// - NOT-SHIPPED: xinput9_1_0.dll and xinputuap.dll are not shipped (D452
-//   item 3): `load-<dll>` may be "absent 126", and then that DLL has no
-//   other line;
+// - NOT-SHIPPED: xinputuap.dll is not shipped (D452 item 3; xinput9_1_0.dll
+//   is since D770): `load-<dll>` may be "absent 126", and then that DLL has
+//   no other line;
 // - TIMING: `timing-*` describe the host's speed: present, in the form
 //   "<=N", not compared.
 // `export-<dll>` lines are matched by their ordinal (the first value), not
@@ -312,7 +314,7 @@ static void fail_line(const char *what, const char *g, unsigned gl, const char *
 
 /// NOT-SHIPPED: the DLLs minwine does not ship (D452 item 3).
 static int not_shipped_dll(const char *k, unsigned kn) {
-    return ends(k, kn, "-xinput9_1_0") || ends(k, kn, "-xinputuap");
+    return ends(k, kn, "-xinputuap");
 }
 
 /// Did the probe report `load-<dll>` absent with 126 for the DLL of key
@@ -351,11 +353,13 @@ static int unexported(const char *k, unsigned kn, const char *ord, unsigned on) 
 
 /// DLLMAIN: the lines of DllMain's export (D11).
 static int dllmain(const char *k, unsigned kn, const char *ord, unsigned on) {
-    return (same_n(k, kn, "export-xinput1_4", 16) && same_n(ord, on, "1", 1)) || same_n(k, kn, "byordinal-1", 11);
+    return ((same_n(k, kn, "export-xinput1_4", 16) || same_n(k, kn, "export-xinput9_1_0", 18)) && same_n(ord, on, "1", 1)) ||
+           same_n(k, kn, "byordinal-1", 11);
 }
 
-/// DIRECTORY: `exports-xinput1_4 <base> <functions> <names> <name>`.
-static int directory_ok(const char *g, unsigned gn, const char *w, unsigned wn) {
+/// DIRECTORY: `exports-<dll> <base> <functions> <names> <name>`, the
+/// table reaching at least ordinal `last`.
+static int directory_ok(const char *g, unsigned gn, const char *w, unsigned wn, long long last) {
     unsigned a, b;
     const char *gb = word(g, gn, 0, &a);
     long long base = number(gb, a);
@@ -365,7 +369,7 @@ static int directory_ok(const char *g, unsigned gn, const char *w, unsigned wn) 
     long long wnames = number(word(w, wn, 2, &b), b);
     const char *wname = word(w, wn, 3, &b);
     return same_nocase(gname, a, wname, b) && (names == wnames || names == wnames - 1) && base >= 1 && base <= 2 &&
-           base + count - 1 >= 108;
+           base + count - 1 >= last;
 }
 
 static void compare(void) {
@@ -403,7 +407,12 @@ static void compare(void) {
         if (g && same_n(k, xk, "byname-DllMain", 14) && same_n(gval, gv, "no", 2))
             continue;
         if (g && same_n(k, xk, "exports-xinput1_4", 17)) {
-            if (!directory_ok(gval, gv, wval, wv))
+            if (!directory_ok(gval, gv, wval, wv, 108))
+                fail_line("DIRECTORY", g, gl, x, xn);
+            continue;
+        }
+        if (g && same_n(k, xk, "exports-xinput9_1_0", 19)) {
+            if (!directory_ok(gval, gv, wval, wv, 5))
                 fail_line("DIRECTORY", g, gl, x, xn);
             continue;
         }

@@ -8,8 +8,8 @@
 //! private `MinwineFailClosedThunk` call on the stack and calls through the
 //! gate page (D54). The call never returns.
 //!
-//! A statically imported DLL that we do not ship, but whose name is in
-//! `docs/known-dlls.txt`, is synthesized: a module with a minimal PE header
+//! A statically imported DLL that we do not ship, but whose name has the
+//! `synth` flag in `docs/known-dlls.txt`, is synthesized: a module with a minimal PE header
 //! and no exports, so every import from it becomes a thunk. `LoadLibrary`
 //! never synthesizes, and `GetProcAddress` never returns a thunk.
 //!
@@ -29,13 +29,29 @@ pub const THUNK_SIZE: usize = 16;
 /// Bytes reserved for the common stub at the start of a thunk region.
 pub const STUB_SIZE: usize = 64;
 
-/// The names the loader may synthesize, from `docs/known-dlls.txt`
-/// (lowercase, with `.dll`).
+/// The DLL names with a loader rule, from `docs/known-dlls.txt`: each line
+/// a name (lowercase, with `.dll`) and its flags.
 const KNOWN_DLLS: &str = include_str!("../../../docs/known-dlls.txt");
 
-/// Is `name` (a [`crate::module_key`]) a DLL the loader may synthesize?
+/// Does `docs/known-dlls.txt` give `name` the flag `flag`?
+fn has_flag(name: &str, flag: &str) -> bool {
+    KNOWN_DLLS
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+        .map(|l| l.split_whitespace())
+        .any(|mut w| w.next() == Some(name) && w.any(|f| f == flag))
+}
+
+/// Is `name` (a [`crate::module_key`]) a DLL the loader may synthesize
+/// (flag `synth`)?
 pub fn is_known_dll(name: &str) -> bool {
-    KNOWN_DLLS.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).any(|l| l == name)
+    has_flag(name, "synth")
+}
+
+/// Is `name` (a [`crate::module_key`]) one of Windows' KnownDLLs (flag
+/// `knowndll`, D769)? A load of it by bare name searches System32 only.
+pub fn is_system_known_dll(name: &str) -> bool {
+    has_flag(name, "knowndll")
 }
 
 /// The absent DLLs, from `docs/absent-dlls.txt` (D735).
@@ -173,7 +189,30 @@ mod tests {
         assert!(is_known_dll("advapi32.dll"));
         assert!(!is_known_dll("kernel32.dll"));
         assert!(!is_known_dll("evil.dll"));
-        assert!(!is_known_dll("# dlls the m4 loader may synthesize"));
+        assert!(!is_known_dll("# dll names with a loader rule, one per line, sorted: the name and its flags."));
+        assert!(!is_known_dll("synth"));
+        assert!(!is_known_dll("normaliz.dll"), "a KnownDLL, never synthesized");
+    }
+
+    #[test]
+    fn windows_known_dlls_come_from_the_doc() {
+        for n in ["wldap32.dll", "normaliz.dll", "kernel32.dll", "user32.dll", "ws2_32.dll"] {
+            assert!(is_system_known_dll(n), "{n}");
+        }
+        for n in ["dbghelp.dll", "comctl32.dll", "evil.dll", "knowndll", "kernelbase.dll"] {
+            assert!(!is_system_known_dll(n), "{n}");
+        }
+        // Every line is a lowercase file name and known flags, sorted.
+        let rows: Vec<Vec<&str>> = KNOWN_DLLS
+            .lines()
+            .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+            .map(|l| l.split_whitespace().collect())
+            .collect();
+        assert!(rows.windows(2).all(|w| w[0][0] < w[1][0]), "sorted, no duplicates");
+        for r in &rows {
+            assert_eq!(r[0], crate::module_key(r[0]));
+            assert!(r.len() > 1 && r[1..].iter().all(|f| matches!(*f, "synth" | "knowndll")), "{r:?}");
+        }
     }
 
     #[test]

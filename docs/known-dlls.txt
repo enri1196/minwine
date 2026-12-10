@@ -1,33 +1,57 @@
-# DLLs the M4 loader may synthesize when a program statically imports them
-# but we don't ship them (plan M4). Every export of a synthesized module is
-# a fail-closed thunk that logs `dll!Function` and terminates with
-# STATUS_NOT_IMPLEMENTED if called. A missing DLL not listed here fails to
-# load with STATUS_DLL_NOT_FOUND. LoadLibrary never synthesizes.
-advapi32.dll
-bcrypt.dll
-comctl32.dll
-comdlg32.dll
-crypt32.dll
-dbghelp.dll
-gdi32.dll
-imm32.dll
-iphlpapi.dll
-mpr.dll
-netapi32.dll
-ole32.dll
-oleaut32.dll
-psapi.dll
-rpcrt4.dll
-secur32.dll
-setupapi.dll
-shell32.dll
-shlwapi.dll
-user32.dll
-userenv.dll
-uxtheme.dll
-version.dll
-winhttp.dll
-wininet.dll
-winmm.dll
-ws2_32.dll
-wsock32.dll
+# DLL names with a loader rule, one per line, sorted: the name and its flags.
+#
+# synth: the M4 loader may synthesize the DLL when a program statically
+#   imports it but we don't ship it (plan M4, D54). Every export of a
+#   synthesized module is a fail-closed thunk that logs `dll!Function` and
+#   terminates with STATUS_NOT_IMPLEMENTED if called. A missing DLL without
+#   this flag fails to load with STATUS_DLL_NOT_FOUND. LoadLibrary never
+#   synthesizes.
+# knowndll: one of Windows' KnownDLLs (D769): the value names of
+#   HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\KnownDLLs on
+#   Windows 11 10.0.26100 (inferred; m10_witcher_imports prints the key on the
+#   native run), the WOW64 and ARM64 emulation entries left out. A load by
+#   bare name never takes the application's (or a DLL directory's) copy: it
+#   comes from System32, as Windows maps it from the \KnownDlls section
+#   directory.
+advapi32.dll  synth knowndll
+bcrypt.dll    synth
+clbcatq.dll   knowndll
+combase.dll   knowndll
+comctl32.dll  synth
+comdlg32.dll  synth knowndll
+coml2.dll     knowndll
+crypt32.dll   synth
+dbghelp.dll   synth
+difxapi.dll   knowndll
+gdi32.dll     synth knowndll
+gdiplus.dll   knowndll
+imagehlp.dll  knowndll
+imm32.dll     synth knowndll
+iphlpapi.dll  synth
+kernel32.dll  knowndll
+mpr.dll       synth
+msctf.dll     knowndll
+msvcrt.dll    knowndll
+netapi32.dll  synth
+normaliz.dll  knowndll
+nsi.dll       knowndll
+ole32.dll     synth knowndll
+oleaut32.dll  synth knowndll
+psapi.dll     synth knowndll
+rpcrt4.dll    synth knowndll
+sechost.dll   knowndll
+secur32.dll   synth
+setupapi.dll  synth knowndll
+shcore.dll    knowndll
+shell32.dll   synth knowndll
+shlwapi.dll   synth knowndll
+user32.dll    synth knowndll
+userenv.dll   synth
+uxtheme.dll   synth
+version.dll   synth
+winhttp.dll   synth
+wininet.dll   synth
+winmm.dll     synth
+wldap32.dll   knowndll
+ws2_32.dll    synth knowndll
+wsock32.dll   synth

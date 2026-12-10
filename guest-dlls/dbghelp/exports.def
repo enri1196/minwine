@@ -6,3 +6,16 @@ EXPORTS
 ImageDirectoryEntryToData = ntdll.RtlImageDirectoryEntryToData
 ImageNtHeader = ntdll.RtlImageNtHeader
 ImageRvaToVa = ntdll.RtlImageRvaToVa
+; D774: the symbol handler's crash-reporting part (src/sym.rs).
+EnumerateLoadedModules64
+StackWalk64
+SymCleanup
+SymFromAddr
+SymFunctionTableAccess64
+SymGetLineFromAddr64
+SymGetModuleBase64
+SymGetOptions
+SymInitialize
+SymInitializeW
+SymRefreshModuleList
+SymSetOptions

@@ -280,9 +280,9 @@ static void toolhelp(void) {
     MODULEENTRY32W me;
     me.dwSize = sizeof me;
     expect("module-entry-size", sizeof me, 1080);
-    // The entries follow the loader's load-order list. On Windows the
-    // program comes first; minwine's list starts with the modules the
-    // runtime loads before it, so only its presence is checked.
+    // The entries follow the loader's load-order list, which starts with
+    // the program on Windows and, since D771, in minwine; only its
+    // presence is checked here (m10_witcher_imports checks the order).
     int n = 0, exe_in = 0, k32 = 0, ntdll = 0, ok = 1;
     HMODULE exe = GetModuleHandleW(0), kernel32 = GetModuleHandleW(L"kernel32.dll");
     for (BOOL more = Module32FirstW(s, &me); more; more = Module32NextW(s, &me)) {

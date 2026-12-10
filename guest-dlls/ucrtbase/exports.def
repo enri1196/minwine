@@ -779,6 +779,9 @@ _heapmin
 _wputenv
 _wputenv_s
 _fsopen
+; D772: the wide _fsopen (stdio.rs), and its _o_ twin.
+_wfsopen
+_o__wfsopen = _wfsopen
 freopen_s
 _getdrive
 _mkdir

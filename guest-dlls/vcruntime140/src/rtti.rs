@@ -1,0 +1,62 @@
+//! RTTI at run time (D772): `__std_type_info_hash`, `__std_type_info_compare`,
+//! `__std_type_info_destroy_list` and `__RTDynamicCast`, over
+//! `crt::cxxeh::rtti`. RTTI records are read under the guest-pointer
+//! contract (D14): a bad record faults in the caller, as on Windows.
+
+use crt::cxxeh::{Mem, rtti};
+use guest_common::ptr::{copy, read_u64};
+
+use crate::imports;
+
+/// The program's memory.
+struct Guest;
+
+impl Mem for Guest {
+    fn read(&self, addr: u64, buf: &mut [u8]) -> bool {
+        copy(buf.as_mut_ptr() as u64, addr, buf.len() as u64);
+        true
+    }
+}
+
+/// `size_t __std_type_info_hash(const __std_type_info_data *data)`.
+#[unsafe(no_mangle)]
+pub extern "C" fn __std_type_info_hash(data: u64) -> u64 {
+    rtti::type_info_hash(&Guest, data).unwrap_or_else(vcruntime_eh::eh::bad)
+}
+
+/// `int __std_type_info_compare(const __std_type_info_data *lhs, const
+/// __std_type_info_data *rhs)`.
+#[unsafe(no_mangle)]
+pub extern "C" fn __std_type_info_compare(lhs: u64, rhs: u64) -> i32 {
+    rtti::type_info_compare(&Guest, lhs, rhs).unwrap_or_else(vcruntime_eh::eh::bad)
+}
+
+/// `void __std_type_info_destroy_list(__type_info_node *root)`: free the
+/// cached names on the list, an `SLIST_HEADER` flushed at once. The nodes
+/// are `malloc`'s (`__std_type_info_name` allocates them).
+#[unsafe(no_mangle)]
+pub extern "C" fn __std_type_info_destroy_list(root: u64) {
+    let mut node = imports::RtlInterlockedFlushSList(root);
+    while node != 0 {
+        let next = read_u64(node);
+        imports::free(node);
+        node = next;
+    }
+}
+
+/// `PVOID __RTDynamicCast(PVOID inptr, LONG VfDelta, PVOID SrcType, PVOID
+/// TargetType, BOOL isReference)`: the target sub-object, or NULL. A
+/// failed reference cast would throw `std::bad_cast`, which minwine's
+/// vcruntime140 cannot raise yet: it ends the process visibly
+/// (`STATUS_NOT_IMPLEMENTED`).
+#[unsafe(no_mangle)]
+pub extern "C" fn __RTDynamicCast(inptr: u64, vf_delta: i32, src: u64, target: u64, is_reference: i32) -> u64 {
+    if inptr == 0 {
+        return 0;
+    }
+    match rtti::dynamic_cast(&Guest, inptr, vf_delta, src, target).unwrap_or_else(vcruntime_eh::eh::bad) {
+        Some(p) => p,
+        None if is_reference != 0 => guest_common::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED),
+        None => 0,
+    }
+}

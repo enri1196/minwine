@@ -55,6 +55,7 @@ pub mod pipe;
 pub mod pool;
 pub mod power;
 pub mod process;
+pub mod psapi;
 pub mod registry;
 pub mod registry_a;
 pub mod resource;

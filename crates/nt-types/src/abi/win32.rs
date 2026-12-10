@@ -1027,3 +1027,52 @@ crate::abi_struct! {
         pub exe_path: [u16; 260] = 560,
     }
 }
+
+crate::abi_struct! {
+    #[layout(size = 24, plain)]
+    /// `MODULEINFO` (`psapi.h`): `K32GetModuleInformation`'s answer (D771).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ModuleInfo {
+        /// `lpBaseOfDll`.
+        pub base_of_dll: u64 = 0,
+        /// `SizeOfImage`.
+        pub size_of_image: u32 = 8,
+        /// The hole before `EntryPoint`.
+        pub _pad0: u32 = 12,
+        /// `EntryPoint`.
+        pub entry_point: u64 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 80, plain)]
+    /// `PROCESS_MEMORY_COUNTERS_EX` (`psapi.h`): `K32GetProcessMemoryInfo`'s
+    /// answer (D771); its first 72 bytes are `PROCESS_MEMORY_COUNTERS`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ProcessMemoryCountersEx {
+        /// `cb`.
+        pub cb: u32 = 0,
+        /// `PageFaultCount`.
+        pub page_fault_count: u32 = 4,
+        /// `PeakWorkingSetSize`.
+        pub peak_working_set_size: u64 = 8,
+        /// `WorkingSetSize`.
+        pub working_set_size: u64 = 16,
+        /// `QuotaPeakPagedPoolUsage`.
+        pub quota_peak_paged_pool_usage: u64 = 24,
+        /// `QuotaPagedPoolUsage`.
+        pub quota_paged_pool_usage: u64 = 32,
+        /// `QuotaPeakNonPagedPoolUsage`.
+        pub quota_peak_non_paged_pool_usage: u64 = 40,
+        /// `QuotaNonPagedPoolUsage`.
+        pub quota_non_paged_pool_usage: u64 = 48,
+        /// `PagefileUsage`.
+        pub pagefile_usage: u64 = 56,
+        /// `PeakPagefileUsage`.
+        pub peak_pagefile_usage: u64 = 64,
+        /// `PrivateUsage` (the `_EX` field).
+        pub private_usage: u64 = 72,
+    }
+}

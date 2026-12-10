@@ -2,8 +2,9 @@
 //!
 //! - ntdll is always loaded, then the exe. A DLL named without a path, by
 //!   a static import or `LdrLoadDll`, is looked for in the executable's actual directory, then in
-//!   `C:\Windows\System32`. API set hosts come from System32 only, as
-//!   Windows loads them from the system directory. A load either completes,
+//!   `C:\Windows\System32`. API set hosts and Windows' KnownDLLs
+//!   (`docs/known-dlls.txt`, D769) come from System32 only, as Windows loads
+//!   them from the system directory. A load either completes,
 //!   with every import bound, or leaves nothing behind.
 //! - Every module gets an `LDR_DATA_TABLE_ENTRY` in a region the runtime
 //!   owns, chained into the PEB's three lists ([`loader::ldr`]). This table
@@ -402,7 +403,13 @@ impl Modules {
                     set.host_for(&module_key(importer)).ok_or_else(|| LoadError::ApiSetNoHost(dll.to_string()))?;
                 (module_key(host), true)
             }
-            None => (module_key(dll), false),
+            // Windows' KnownDLLs come from the system directory, whatever
+            // the application ships (D769).
+            None => {
+                let key = module_key(dll);
+                let known = thunks::is_system_known_dll(&key);
+                (key, known)
+            }
         })
     }
 
@@ -699,7 +706,11 @@ impl Modules {
     fn write_lists<E: ModuleEnv>(&self, env: &mut E) -> Result<(), RunError> {
         let Some(region) = &self.ldr else { return Ok(()) };
         let addr = |m: &LoadedModule| region.slot_addr(m.slot);
-        let order: Vec<u64> = self.loaded.iter().map(addr).collect();
+        // The program first, as Windows' list has it (inferred: not
+        // documented; m10_witcher_imports observes it), then the rest in
+        // the order they loaded (D771).
+        let exe_first = self.loaded.iter().filter(|m| m.is_exe).chain(self.loaded.iter().filter(|m| !m.is_exe));
+        let order: Vec<u64> = exe_first.map(addr).collect();
         let init: Vec<u64> = self.init_order.iter().filter_map(|n| self.get(n)).map(addr).collect();
         let mut writes = ldr::link(region.ldr_addr(), List::Load, &order);
         writes.extend(ldr::link(region.ldr_addr(), List::Memory, &order));

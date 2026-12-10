@@ -868,3 +868,20 @@ LCMapStringEx
 ; M10 slice 4 (D764): LUIDs (security.rs); VerQueryValueA (file_version.rs).
 AllocateLocallyUniqueId
 VerQueryValueA
+; D771: ETW's provider side (api-ms-win-eventing-provider), ntdll's.
+EventRegister = ntdll.EtwEventRegister
+EventUnregister = ntdll.EtwEventUnregister
+EventWrite = ntdll.EtwEventWrite
+EventWriteTransfer = ntdll.EtwEventWriteTransfer
+EventSetInformation = ntdll.EtwEventSetInformation
+EventEnabled = ntdll.EtwEventEnabled
+EventProviderEnabled = ntdll.EtwEventProviderEnabled
+; D771: the process status functions (psapi.rs), as api-ms-win-core-psapi hosts them.
+K32EnumProcesses
+K32EnumProcessModules
+K32GetModuleBaseNameA
+K32GetModuleBaseNameW
+K32GetModuleFileNameExW
+K32GetModuleInformation
+K32GetProcessMemoryInfo
+ReadProcessMemory

@@ -12,6 +12,7 @@ bench = false
 [dependencies]
 nt-types.workspace = true
 guest-common.workspace = true
+pe-core.workspace = true
 [build-dependencies]
 guest-build.workspace = true
 [lints]

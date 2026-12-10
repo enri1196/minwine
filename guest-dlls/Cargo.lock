@@ -52,6 +52,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
+name = "avrt"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "nt-types",
+]
+
+[[package]]
 name = "base16ct"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -159,6 +168,15 @@ name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
+
+[[package]]
+name = "cfgmgr32"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "nt-types",
+]
 
 [[package]]
 name = "chacha20"
@@ -461,6 +479,7 @@ dependencies = [
  "guest-build",
  "guest-common",
  "nt-types",
+ "pe-core",
 ]
 
 [[package]]
@@ -673,6 +692,15 @@ dependencies = [
 [[package]]
 name = "heap-core"
 version = "0.0.0"
+
+[[package]]
+name = "hid"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "nt-types",
+]
 
 [[package]]
 name = "hkdf"
@@ -1066,6 +1094,15 @@ dependencies = [
  "cpufeatures",
  "universal-hash",
  "zeroize",
+]
+
+[[package]]
+name = "powrprof"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "nt-types",
 ]
 
 [[package]]
@@ -1642,6 +1679,15 @@ dependencies = [
 
 [[package]]
 name = "xinput1_4"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "nt-types",
+]
+
+[[package]]
+name = "xinput9_1_0"
 version = "0.0.0"
 dependencies = [
  "guest-build",

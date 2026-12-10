@@ -796,3 +796,12 @@ SetProcessAffinityMask
 ; M10 (D766): kernel32's own, as on Windows (api-ms-win-core-file-ansi-l2 is
 ; hosted by kernel32).
 ReplaceFileA
+; D771: kernelbase's process status functions.
+K32EnumProcesses = kernelbase.K32EnumProcesses
+K32EnumProcessModules = kernelbase.K32EnumProcessModules
+K32GetModuleBaseNameA = kernelbase.K32GetModuleBaseNameA
+K32GetModuleBaseNameW = kernelbase.K32GetModuleBaseNameW
+K32GetModuleFileNameExW = kernelbase.K32GetModuleFileNameExW
+K32GetModuleInformation = kernelbase.K32GetModuleInformation
+K32GetProcessMemoryInfo = kernelbase.K32GetProcessMemoryInfo
+ReadProcessMemory = kernelbase.ReadProcessMemory

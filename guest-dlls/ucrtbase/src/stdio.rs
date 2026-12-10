@@ -1247,6 +1247,18 @@ pub extern "C" fn _fsopen(path: u64, mode: u64, shflag: i32) -> u64 {
     r
 }
 
+/// `FILE *_wfsopen(const wchar_t *filename, const wchar_t *mode, int
+/// shflag)` (D772): `_fsopen` with a wide name and mode.
+#[unsafe(no_mangle)]
+pub extern "C" fn _wfsopen(path: u64, mode: u64, shflag: i32) -> u64 {
+    if path == 0 || mode == 0 || GuestPtr::<u16>::new(mode).read() == 0 {
+        return invalid::fail(0);
+    }
+    let Some(m) = parse_mode(|i| u32::from(GuestPtr::<u16>::new(mode).add(i).read())) else { return invalid::fail(0) };
+    let Some(share) = share_of(shflag) else { return invalid::fail(0) };
+    open_shared(path, m, share)
+}
+
 /// `errno_t freopen_s(FILE **result, const char *path, const char *mode,
 /// FILE *stream)`: closes `stream` (its errors are ignored), then opens
 /// `path` into the same `FILE` (D182). On failure `*result` is NULL and the

@@ -14,6 +14,15 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn NtWaitForSingleObject(handle: u64, alertable: u64, timeout: u64) -> u32;
     fn NtQueryInformationThread(handle: u64, class: u32, info: u64, len: u32, ret: u64) -> u32;
     fn NtClose(handle: u64) -> u32;
+    fn RtlTryAcquireSRWLockExclusive(lock: u64) -> u8;
+    fn RtlSleepConditionVariableSRW(cv: u64, lock: u64, timeout: u64, flags: u32) -> u32;
+    fn RtlWakeConditionVariable(cv: u64) -> ();
+    fn RtlWakeAllConditionVariable(cv: u64) -> ();
+    fn RtlQueryPerformanceCounter(counter: u64) -> u8;
+    fn RtlQueryPerformanceFrequency(frequency: u64) -> u8;
+    fn RtlGetSystemTimePrecise() -> i64;
+    fn NtYieldExecution() -> u32;
+    fn NtDelayExecution(alertable: u8, interval: u64) -> u32;
 }
 
 // ucrtbase's are `extern "C"`, which is the same convention on x64.
@@ -22,6 +31,7 @@ guest_common::imports! { "minwine_ucrtbase", raw_ucrtbase;
     fn free(ptr: u64) -> ();
     fn __acrt_iob_func(index: u32) -> u64;
     fn fopen(path: u64, mode: u64) -> u64;
+    fn _wfsopen(path: u64, mode: u64, shflag: i32) -> u64;
     fn fclose(file: u64) -> i32;
     fn fflush(file: u64) -> i32;
     fn fwrite(buffer: u64, size: u64, count: u64, file: u64) -> u64;

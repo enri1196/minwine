@@ -1,0 +1,12 @@
+; Exports of our xinput9_1_0.dll (M10 Witcher 3, D770): the four
+; functions at Windows' ordinals (task29 run r1, `export-xinput9_1_0`), as
+; own entries as on Windows (not forwarders): three jump through the
+; import of xinput1_4's function of the same name, and
+; XInputGetDSoundAudioDeviceGuids is the DLL's own. DllMain (ordinal 1 on
+; Windows) is not exported (D11).
+LIBRARY xinput9_1_0.dll
+EXPORTS
+XInputGetCapabilities = x9_XInputGetCapabilities @2
+XInputGetDSoundAudioDeviceGuids @3
+XInputGetState = x9_XInputGetState @4
+XInputSetState = x9_XInputSetState @5

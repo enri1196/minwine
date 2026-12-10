@@ -99,3 +99,23 @@ _Thrd_join
 ?_Xout_of_range@std@@YAXPEBD@Z
 ?xsgetn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEAD_J@Z
 ?xsputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEBD_J@Z
+; D773: the in-place mutex and condition variable functions, the thread
+; helpers and the clocks Streamline's and XeSS's DLLs import (The Witcher 3).
+_Mtx_init_in_situ
+_Mtx_destroy_in_situ
+_Mtx_current_owns
+_Mtx_trylock
+_Cnd_init_in_situ
+_Cnd_destroy_in_situ
+_Cnd_wait
+_Cnd_timedwait
+_Cnd_signal
+_Cnd_broadcast
+_Thrd_detach
+_Thrd_sleep
+_Thrd_yield
+_Query_perf_counter
+_Query_perf_frequency
+_Xtime_get_ticks
+?_Throw_C_error@std@@YAXH@Z
+?_Fiopen@std@@YAPEAU_iobuf@@PEB_WHH@Z

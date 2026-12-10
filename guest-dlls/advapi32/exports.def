@@ -105,3 +105,11 @@ RegSetValueExW = kernelbase.RegSetValueExW
 RegSetValueW
 ; M10 slice 4 (D764): kernelbase's, as api-ms-win-security-base hosts it.
 AllocateLocallyUniqueId = kernelbase.AllocateLocallyUniqueId
+; D771: ETW's provider side, ntdll's (etw.rs), as on Windows.
+EventRegister = ntdll.EtwEventRegister
+EventUnregister = ntdll.EtwEventUnregister
+EventWrite = ntdll.EtwEventWrite
+EventWriteTransfer = ntdll.EtwEventWriteTransfer
+EventSetInformation = ntdll.EtwEventSetInformation
+EventEnabled = ntdll.EtwEventEnabled
+EventProviderEnabled = ntdll.EtwEventProviderEnabled

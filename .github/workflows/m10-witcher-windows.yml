@@ -1,0 +1,143 @@
+name: m10-witcher-windows
+
+# M10 Witcher 3 (D769 to D774): native-Windows observation of
+# m10_witcher_imports, the self-checking program for what The Witcher 3's
+# DX12 build and its middleware import, run against Windows' own DLLs.
+# Manual only: evidence collection, never run on push or pull request, and
+# run only with the user's yes for that run (CLAUDE.md).
+#
+# Job `build` (Linux, pinned llvm-mingw) builds the program the same way
+# `cargo xtask guest-progs` does and retains it with its SHA256 and the
+# commit it was built from. Job `run` (windows-2025) checks the hash, runs
+# it in an empty folder and retains its output and exit code.
+#
+# Its "observe" lines are the values the decisions call inferred: the
+# KnownDLLs key's names and which normaliz.dll a bare-name load takes
+# (D769); hid's answers for a file handle, the MMCSS task names, the
+# AvSetMm* errors, CallNtPowerInformation's status (never its values),
+# CM_Locate_DevNodeW and every CONFIGRET's Win32 error (D770); a stale ETW
+# handle's errors, the first module of EnumProcessModules, the psapi and
+# ReadProcessMemory errors (D771); the type_info hash (D772); dbghelp's
+# default options and its line and stale-handle answers (D774).
+#
+# The job makes no verdict. The program prints "FAIL" lines against
+# minwine's rules.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Pinned toolchain for guest DLLs and test programs (same pin as ci.yml, D15).
+  LLVM_MINGW_VERSION: "20261006"
+
+jobs:
+  build:
+    name: build m10_witcher_imports with the pinned llvm-mingw
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+
+      - name: Install llvm-mingw
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$LLVM_MINGW_VERSION" -R mstorsjo/llvm-mingw \
+            -p "llvm-mingw-${LLVM_MINGW_VERSION}-ucrt-ubuntu-*-x86_64.tar.xz" -D "$RUNNER_TEMP"
+          tar -xJf "$RUNNER_TEMP"/llvm-mingw-*.tar.xz -C "$RUNNER_TEMP"
+          echo "$(ls -d "$RUNNER_TEMP"/llvm-mingw-*-x86_64)/bin" >> "$GITHUB_PATH"
+
+      - run: x86_64-w64-mingw32-clang --version
+
+      - name: Build the guest DLLs and test programs
+        run: |
+          cargo xtask guest-dlls --release
+          cargo xtask guest-progs
+
+      - name: Record the binaries, their hashes and the commit they were built from
+        run: |
+          mkdir -p build-output
+          for p in m10_witcher_imports; do
+            cp "target/guest-progs/$p.exe" build-output/
+            x86_64-w64-mingw32-objdump -p "build-output/$p.exe" | grep "DLL Name" > "build-output/$p-imports.txt"
+          done
+          (cd build-output && sha256sum *.exe > SHA256SUMS)
+          echo "$GITHUB_SHA" > build-output/source-revision.txt
+          cat build-output/SHA256SUMS build-output/source-revision.txt build-output/*-imports.txt
+
+      - name: Retain the built binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: m10-witcher-exes-${{ github.run_id }}
+          path: build-output/
+          if-no-files-found: error
+
+  run:
+    name: run m10_witcher_imports on Windows Server 2025
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: Download the built binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: m10-witcher-exes-${{ github.run_id }}
+          path: binary
+
+      - name: Check the binaries are the ones that were built
+        shell: pwsh
+        run: |
+          foreach ($line in Get-Content binary/SHA256SUMS) {
+            $expected, $name = $line -split '\s+\*?', 2
+            $actual = (Get-FileHash -Algorithm SHA256 "binary/$name").Hash.ToLower()
+            "$name expected $expected actual $actual"
+            if ($actual -ne $expected.ToLower()) { throw "$name hash differs from the build job" }
+          }
+
+      - name: Run the programs and record the outputs
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force evidence | Out-Null
+          $runs = @(
+            @{ Name = 'm10_witcher_imports'; Exe = 'm10_witcher_imports'; Args = @() }
+          )
+          foreach ($r in $runs) {
+            $work = "work-$($r.Name)"
+            New-Item -ItemType Directory -Force $work | Out-Null
+            $exe = (Resolve-Path "binary/$($r.Exe).exe").Path
+            $start = @{
+              FilePath = $exe; WorkingDirectory = $work; NoNewWindow = $true; Wait = $true; PassThru = $true
+              RedirectStandardOutput = "evidence/$($r.Name)-stdout.txt"
+              RedirectStandardError = "evidence/$($r.Name)-stderr.txt"
+            }
+            if ($r.Args.Count) { $start.ArgumentList = $r.Args }
+            $p = Start-Process @start
+            "$($p.ExitCode)" | Out-File -Encoding ascii "evidence/$($r.Name)-exit.txt"
+            "== $($r.Name): exit $($p.ExitCode)"
+            Get-Content "evidence/$($r.Name)-stdout.txt"
+          }
+          [System.Environment]::OSVersion.VersionString | Out-File -Encoding ascii evidence/os-version.txt
+
+      - name: Hash the outputs
+        if: always()
+        shell: pwsh
+        run: |
+          Get-ChildItem -Path evidence -File | Where-Object { $_.Name -ne 'SHA256SUMS' } | ForEach-Object {
+            "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())  $($_.Name)"
+          } | Out-File -Encoding ascii evidence/SHA256SUMS
+          Get-Content evidence/SHA256SUMS
+
+      - name: Retain the evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m10-witcher-windows-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: warn

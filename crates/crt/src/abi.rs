@@ -629,6 +629,63 @@ pub struct TypeDescriptor {
 
 assert_layout!(TypeDescriptor, size = 16, { p_vf_table: 0, spare: 8 });
 
+/// `_RTTICompleteObjectLocator` (`rttidata.h`, x64 `COL_SIG_REV1`): where
+/// a vftable's sub-object sits in its complete object, and the RVAs of the
+/// type, the hierarchy and the locator itself (D772).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RttiCompleteObjectLocator {
+    pub signature: u32,
+    /// The sub-object's offset in the complete object.
+    pub offset: u32,
+    /// The constructor displacement's offset, 0 if none.
+    pub cd_offset: u32,
+    pub p_type_descriptor: i32,
+    pub p_class_descriptor: i32,
+    /// The locator's own RVA: the image base is its address less this.
+    pub p_self: i32,
+}
+
+assert_layout!(RttiCompleteObjectLocator, size = 24, {
+    signature: 0, offset: 4, cd_offset: 8, p_type_descriptor: 12, p_class_descriptor: 16, p_self: 20,
+});
+decode_impl!(RttiCompleteObjectLocator { signature, offset, cd_offset, p_type_descriptor, p_class_descriptor, p_self });
+
+/// `_RTTIClassHierarchyDescriptor` (`rttidata.h`) (D772).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RttiClassHierarchyDescriptor {
+    pub signature: u32,
+    /// `CHD_MULTINH` 1, `CHD_VIRTINH` 2.
+    pub attributes: u32,
+    pub num_base_classes: u32,
+    /// The RVA of the array of base class descriptor RVAs.
+    pub p_base_class_array: i32,
+}
+
+assert_layout!(RttiClassHierarchyDescriptor, size = 16, {
+    signature: 0, attributes: 4, num_base_classes: 8, p_base_class_array: 12,
+});
+decode_impl!(RttiClassHierarchyDescriptor { signature, attributes, num_base_classes, p_base_class_array });
+
+/// `_RTTIBaseClassDescriptor` (`rttidata.h`) (D772).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RttiBaseClassDescriptor {
+    pub p_type_descriptor: i32,
+    pub num_contained_bases: u32,
+    /// `where`: the base's displacement in the complete object.
+    pub pmd: Pmd,
+    /// `BCD_NOTVISIBLE` 1, `BCD_AMBIGUOUS` 2, ...
+    pub attributes: u32,
+    pub p_class_descriptor: i32,
+}
+
+assert_layout!(RttiBaseClassDescriptor, size = 28, {
+    p_type_descriptor: 0, num_contained_bases: 4, pmd: 8, attributes: 20, p_class_descriptor: 24,
+});
+decode_impl!(RttiBaseClassDescriptor { p_type_descriptor, num_contained_bases, pmd, attributes, p_class_descriptor });
+
 // `struct tm` (`corecrt_wtime.h`): nine `int`s. Checked against ucrtbase's
 // and msvcrt's former `time.rs` `read_tm`/`write_tm` (`4 * i`) and the
 // per-thread `TM` slot; both read and write it whole now (units E5, E7).

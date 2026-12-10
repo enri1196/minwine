@@ -98,9 +98,9 @@ pub use dinput::{
     DiPropRange, DiPropString,
 };
 pub use except::{
-    Context, DispatcherContext, ExceptionFrame, ExceptionRecord, JumpBuffer, KnonvolatileContextPointers, M128A,
-    MachineFrame, RuntimeFunction, ScopeTable, ScopeTableEntry, SetjmpFloat128, TebActiveFrame, TebActiveFrameContext,
-    UnwindInfoHeader, XmmSaveArea32, disposition,
+    Address64, Context, DispatcherContext, ExceptionFrame, ExceptionRecord, JumpBuffer, KnonvolatileContextPointers,
+    M128A, MachineFrame, RuntimeFunction, ScopeTable, ScopeTableEntry, SetjmpFloat128, StackFrame64, SymbolInfo,
+    TebActiveFrame, TebActiveFrameContext, UnwindInfoHeader, XmmSaveArea32, disposition,
 };
 pub use file::{
     DuplicateExtentsData, FileAllInformation, FileAllocatedRangeBuffer, FileAttributeTagInformation,
@@ -181,10 +181,10 @@ pub use win32::{
     ByHandleFileInformation, ClientId, Copyfile2ChunkFinished, Copyfile2ChunkStarted, Copyfile2ExtendedParameters,
     Copyfile2Message, Copyfile2StreamFinished, Copyfile2StreamStarted, CpInfo, CpInfoExA, CpInfoExW,
     Createfile2ExtendedParameters, DynamicTimeZoneInformation, ExceptionPointers, FileMuiInfo, FileTime, Guid, Luid,
-    MemoryBasicInformation, MemoryStatus, MemoryStatusEx, ModuleEntry32W, OsVersionInfoExA, Overlapped,
-    ProcessInformation, ProcessorNumber, SecurityAttributes, StartupInfoExW, StartupInfoW, SystemBasicInformation,
-    SystemInfo, SystemPowerStatus, SystemProcessorInformation, SystemTime, ThreadBasicInformation, TimeZoneInformation,
-    Win32FileAttributeData, Win32FindDataW, Win32FindStreamData,
+    MemoryBasicInformation, MemoryStatus, MemoryStatusEx, ModuleEntry32W, ModuleInfo, OsVersionInfoExA, Overlapped,
+    ProcessInformation, ProcessMemoryCountersEx, ProcessorNumber, SecurityAttributes, StartupInfoExW, StartupInfoW,
+    SystemBasicInformation, SystemInfo, SystemPowerStatus, SystemProcessorInformation, SystemTime,
+    ThreadBasicInformation, TimeZoneInformation, Win32FileAttributeData, Win32FindDataW, Win32FindStreamData,
 };
 pub use wincrypt::{
     BcryptEccKeyBlob, BcryptRsaKeyBlob, CertContext, CertExtension, CertInfo, CertPublicKeyInfo, CmsgSignerInfo,

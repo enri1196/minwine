@@ -74,6 +74,15 @@ tier iphlpapi.dll                  later
 tier opengl32.dll                  later
 tier secur32.dll                   later
 tier setupapi.dll                  later
+# D769: normaliz and wldap32 are absent DLLs (D735) under the KnownDLLs
+# rule; D770's guest DLLs.
+tier normaliz.dll                  later
+tier wldap32.dll                   later
+tier hid.dll                       later
+tier xinput9_1_0.dll               later
+tier powrprof.dll                  later
+tier avrt.dll                      later
+tier cfgmgr32.dll                  later
 tier winhttp.dll                   later
 tier winspool.drv                  later
 # D739: crypt32 and wintrust, implemented in part (Task 46 step 3).
@@ -124,6 +133,26 @@ plan setupapi.dll SetupDiGetClassDevsW|SetupDiEnumDeviceInterfaces|SetupDiGetDev
 plan kernelbase.dll|kernel32.dll|api-ms-win-core-file-l2-*.dll ReplaceFileW M10
 plan kernel32.dll|api-ms-win-core-file-ansi-l2-*.dll ReplaceFileA M10
 
+# ------------------------------------------------------- M10 Witcher 3
+# D770 to D774: what The Witcher 3's DX12 build and its middleware import
+# beyond what minwine had, in the order the launch reached them, placed
+# first so these exact rules win; the rest of each DLL keeps its own rules
+# below. The five DLLs D770 adds are tiered below with the absent DLLs.
+plan hid.dll HidD_FreePreparsedData|HidD_GetAttributes|HidD_GetFeature|HidD_GetHidGuid|HidD_GetManufacturerString|HidD_GetPreparsedData|HidD_GetProductString|HidD_GetSerialNumberString|HidD_SetFeature|HidP_GetCaps|HidP_GetValueCaps M10
+plan xinput9_1_0.dll XInputGetCapabilities|XInputGetDSoundAudioDeviceGuids|XInputGetState|XInputSetState M10
+plan powrprof.dll CallNtPowerInformation M10
+plan avrt.dll AvRevertMmThreadCharacteristics|AvSetMmThreadCharacteristicsA|AvSetMmThreadCharacteristicsW|AvSetMmThreadPriority M10
+plan cfgmgr32.dll CM_Get_DevNode_PropertyW|CM_Get_Device_ID_ListW|CM_Get_Device_ID_List_SizeW|CM_Locate_DevNodeW|CM_MapCrToWin32Err M10
+plan hid.dll|xinput9_1_0.dll|powrprof.dll|avrt.dll|cfgmgr32.dll * later
+plan ntdll.dll EtwEventRegister|EtwEventUnregister|EtwEventWrite|EtwEventWriteTransfer|EtwEventSetInformation|EtwEventEnabled|EtwEventProviderEnabled M10
+plan advapi32.dll|kernelbase.dll|api-ms-win-eventing-provider-*.dll|api-ms-win-downlevel-advapi32-*.dll EventRegister|EventUnregister|EventWrite|EventWriteTransfer|EventSetInformation|EventEnabled|EventProviderEnabled M10
+plan kernel32.dll|kernelbase.dll|api-ms-win-core-psapi-*.dll K32EnumProcesses|K32EnumProcessModules|K32GetModuleBaseNameA|K32GetModuleBaseNameW|K32GetModuleFileNameExW|K32GetModuleInformation|K32GetProcessMemoryInfo M10
+plan kernel32.dll|kernelbase.dll|api-ms-win-core-memory-*.dll ReadProcessMemory M10
+plan vcruntime140.dll __RTDynamicCast|__std_type_info_compare|__std_type_info_destroy_list|__std_type_info_hash M10
+plan ucrtbase.dll|api-ms-win-crt-stdio-*.dll _wfsopen|_o__wfsopen M10
+plan msvcp140.dll _Mtx_init_in_situ|_Mtx_destroy_in_situ|_Mtx_current_owns|_Mtx_trylock|_Cnd_init_in_situ|_Cnd_destroy_in_situ|_Cnd_wait|_Cnd_timedwait|_Cnd_signal|_Cnd_broadcast|_Thrd_detach|_Thrd_sleep|_Thrd_yield|_Query_perf_counter|_Query_perf_frequency|_Xtime_get_ticks|?_Throw_C_error@std@@YAXH@Z|?_Fiopen@std@@YAPEAU_iobuf@@PEB_WHH@Z M10
+plan dbghelp.dll EnumerateLoadedModules64|StackWalk64|SymCleanup|SymFromAddr|SymFunctionTableAccess64|SymGetLineFromAddr64|SymGetModuleBase64|SymGetOptions|SymInitialize|SymInitializeW|SymRefreshModuleList|SymSetOptions M10
+
 # ------------------------------------------------------- image sections
 # M9 Task 46 (D445): NtQuerySection, which image sections need, and the
 # image-header helpers of dbghelp (forwarders to ntdll's Rtl functions);
@@ -157,7 +186,7 @@ plan ws2_32.dll * later
 # winhttp export stays later (and absent, D735's fail-closed thunks).
 plan winhttp.dll WinHttpOpen|WinHttpCloseHandle|WinHttpConnect|WinHttpCrackUrl|WinHttpOpenRequest|WinHttpQueryDataAvailable|WinHttpQueryHeaders|WinHttpReadData|WinHttpReceiveResponse|WinHttpSendRequest|WinHttpSetStatusCallback|WinHttpSetTimeouts M9
 plan winhttp.dll * later
-plan dsound.dll|iphlpapi.dll|opengl32.dll|secur32.dll|setupapi.dll *   later
+plan dsound.dll|iphlpapi.dll|opengl32.dll|secur32.dll|setupapi.dll|normaliz.dll|wldap32.dll *   later
 # D753: comdlg32's tiers A and B, its dialogs built from user32's controls,
 # and winspool's seven functions SumatraPDF 3.6.1 imports, answering as a
 # machine with no printer (Task 46 follow-up); every other export of either

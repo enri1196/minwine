@@ -469,6 +469,33 @@ nt_types::abi_struct! {
 }
 const _: () = assert!(offset_of!(Mtx, cs) + offset_of!(CsStorage, srw_lock) == 0x10);
 
+nt_types::abi_struct! {
+    #[layout(size = 0x48, no_padding)]
+    /// `_Cnd_internal_imp_t` (`__msvc_threads_core.hpp`): the
+    /// `_Stl_condition_variable` in its 72-byte storage, of which only the
+    /// condition variable is used.
+    #[repr(C)]
+    pub struct Cnd {
+        /// "TRANSITION, ABI: was the vptr".
+        pub unused: u64 = 0,
+        pub cv: u64 = 8,
+        /// The rest of the storage.
+        pub _rest: [u64; 7] = 0x10,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 0x10, no_padding)]
+    /// `_timespec64` (`xtimec.h`): seconds and nanoseconds since 1970 UTC.
+    #[repr(C)]
+    pub struct Timespec64 {
+        pub tv_sec: i64 = 0,
+        pub tv_nsec: i32 = 8,
+        /// The tail to the struct's size.
+        pub _pad0: u32 = 0xC,
+    }
+}
+
 /// Virtual function `slot` of the object at `this` (its vfptr is at 0).
 pub fn vfn(this: u64, slot: impl Into<usize>) -> u64 {
     let vftable = GuestPtr::<u64>::new(GuestPtr::<u64>::new(this).read());

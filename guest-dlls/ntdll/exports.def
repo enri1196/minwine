@@ -684,3 +684,11 @@ LdrResolveDelayLoadsFromDll
 ; M10 slice 4 (D764): LUIDs, handled in ntdll (misc.rs).
 NtAllocateLocallyUniqueId
 ZwAllocateLocallyUniqueId = NtAllocateLocallyUniqueId
+; D771: ETW's provider side, with no sessions (etw.rs).
+EtwEventRegister
+EtwEventUnregister
+EtwEventWrite
+EtwEventWriteTransfer
+EtwEventSetInformation
+EtwEventEnabled
+EtwEventProviderEnabled

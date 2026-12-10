@@ -536,6 +536,11 @@ each DLL's `build.rs`.
 | winspool.drv (M9 Task 46, D753) | `0x3FF8_2A00_0000` |
 | vulkan-1.dll (M10, D754) | `0x3FF8_2B00_0000` |
 | setupapi.dll (M10, D764) | `0x3FF8_2C00_0000` |
+| hid.dll (M10, D770) | `0x3FF8_2D00_0000` |
+| xinput9_1_0.dll (M10, D770) | `0x3FF8_2E00_0000` |
+| powrprof.dll (M10, D770) | `0x3FF8_2F00_0000` |
+| avrt.dll (M10, D770) | `0x3FF8_3000_0000` |
+| cfgmgr32.dll (M10, D770) | `0x3FF8_3100_0000` |
 
 The absent DLLs of `docs/absent-dlls.txt` (D735) are not built from
 `guest-dlls/`: `cargo xtask guest-dlls` writes each as a PE with no

@@ -75,6 +75,8 @@ guest_common::imports! {
     fn LdrAddRefDll(flags: u32, handle: u64) -> u32;
     fn LdrDisableThreadCalloutsForDll(handle: u64) -> u32;
     fn LdrFindEntryForAddress(address: u64, entry: u64) -> u32;
+    fn LdrLockLoaderLock(flags: u32, state: u64, cookie: u64) -> u32;
+    fn LdrUnlockLoaderLock(flags: u32, cookie: u64) -> u32;
     fn LdrResolveDelayLoadedAPI(base: u64, descriptor: u64, dll_hook: u64, sys_hook: u64, thunk: u64, flags: u32) -> u64;
     fn LdrResolveDelayLoadsFromDll(base: u64, name: u64, flags: u32) -> u32;
     fn RtlNtStatusToDosError(status: u32) -> u32;
