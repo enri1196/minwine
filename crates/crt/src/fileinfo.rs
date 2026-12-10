@@ -156,9 +156,54 @@ pub fn filetime(t: i64) -> Option<u64> {
     Some(t as u64 * crate::time::TICKS_PER_SECOND + crate::time::UNIX_EPOCH)
 }
 
+/// The `X`s `_mktemp_s` replaces: the template's last six characters.
+pub const MKTEMP_XS: usize = 6;
+
+/// `_mktemp_s`'s template check (D796, Learn "_mktemp_s, _wmktemp_s"):
+/// `len` is the template's length measured up to `size` units (equal to
+/// `size` when it is not terminated within it), `xs` how many of its last
+/// [`MKTEMP_XS`] units are uppercase `X`. The form is `baseXXXXXX`, and a
+/// size at or below the number of `X`s is `EINVAL`; an unterminated
+/// template counts as the wrong form (inferred: Learn names no such row).
+/// The index of the first `X`, or `None` for `EINVAL`.
+pub fn mktemp_template(len: u64, size: u64, xs: usize) -> Option<usize> {
+    if size <= MKTEMP_XS as u64 || len >= size || len < MKTEMP_XS as u64 || xs != MKTEMP_XS {
+        return None;
+    }
+    Some(len as usize - MKTEMP_XS)
+}
+
+/// The five digits after `_mktemp_s`'s letter: Learn's "unique number that
+/// identifies ... the calling thread", here the thread id modulo 100000,
+/// zero-padded (the exact derivation on Windows is not observed).
+pub fn mktemp_digits(id: u32) -> [u8; 5] {
+    let mut d = [b'0'; 5];
+    let mut v = id % 100_000;
+    for slot in d.iter_mut().rev() {
+        *slot = b'0' + (v % 10) as u8;
+        v /= 10;
+    }
+    d
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mktemp_checks_the_template() {
+        // "fnXXXXXX" (8) in 9 units: the X's start at 2.
+        assert_eq!(mktemp_template(8, 9, 6), Some(2));
+        assert_eq!(mktemp_template(6, 7, 6), Some(0));
+        // Unterminated, too few X's, a size at or below the X's.
+        assert_eq!(mktemp_template(8, 8, 6), None);
+        assert_eq!(mktemp_template(8, 9, 5), None);
+        assert_eq!(mktemp_template(5, 9, 5), None);
+        assert_eq!(mktemp_template(6, 6, 6), None);
+        assert_eq!(mktemp_digits(3188), *b"03188");
+        assert_eq!(mktemp_digits(1_234_567), *b"34567");
+        assert_eq!(mktemp_digits(0), *b"00000");
+    }
 
     #[test]
     fn open_flags_become_create_arguments() {

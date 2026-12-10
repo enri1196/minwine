@@ -170,6 +170,28 @@ pub extern "C" fn cvt_length(_t: u64, _s: u64, first1: u64, last1: u64, count: u
     count.min(dist) as i32
 }
 
+/// `size_t locale::id::operator size_t()` (D796): the facet index of the
+/// `locale::id` at `this`, handed out from `_Id_cnt` under the locale
+/// lock on first use, as `codecvt::id` got its own at attach. Inferred
+/// from the header's `id` (one `size_t`, zero until stamped) and
+/// `_Id_cnt`; the stamping is not observed on Windows.
+#[unsafe(export_name = "??Bid@locale@std@@QEAA_KXZ")]
+pub extern "C" fn id_index(this: u64) -> u64 {
+    let id = GuestPtr::<u64>::new(this);
+    let v = id.read();
+    if v != 0 {
+        return v;
+    }
+    lock::enter(0);
+    let mut v = id.read();
+    if v == 0 {
+        v = (ID_CNT.fetch_add(1, Ordering::Relaxed) + 1) as u64;
+        id.write(v);
+    }
+    lock::leave(0);
+    v
+}
+
 /// `static const locale& locale::classic()`.
 #[unsafe(export_name = "?classic@locale@std@@SAAEBV12@XZ")]
 pub extern "C" fn classic() -> u64 {

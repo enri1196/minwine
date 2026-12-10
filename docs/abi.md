@@ -617,6 +617,10 @@ which of our DLLs it may import from (D103, D164), against a table in
   (Microsoft's DLL has its own). `memcpy`, `memmove`, `memset` and `memcmp`
   are guest-common's assembly, the same code ucrtbase and msvcrt export;
   `memchr` is the DLL's own.
+- D796 adds `__intrinsic_setjmp` and `longjmp`, export forwarders to
+  ntdll's `_setjmp` and `longjmp` (D80), and `__uncaught_exception` and
+  `__uncaught_exceptions`, which read the thread block's `unwinding` count
+  (offset 0x20; the block is 40 bytes since D796).
 - Win64 convention: RDI and RSI are saved with unwind information, so an
   access violation inside a mem function unwinds to the caller's
   `__except`; the direction flag is clear on return (`memmove` sets it
@@ -652,8 +656,10 @@ glslang.exe's inlined code also reads was checked against its machine code.
   `NtWaitForSingleObject`, `NtQueryInformationThread`, `NtClose`), ucrtbase
   (`malloc`, `free`, `__acrt_iob_func`, `fopen`, `fclose`, `fflush`,
   `fwrite`, `fread`, `fputc`, `fgetc`, `ungetc`, `_fseeki64`, `_ftelli64`,
-  `setvbuf`, `_lock_file`, `_unlock_file`) and vcruntime140
-  (`_CxxThrowException`, `__std_exception_copy`, `__std_exception_destroy`).
+  `setvbuf`, `_lock_file`, `_unlock_file`, and since D796
+  `___lc_codepage_func`, `___mb_cur_max_func`, `___lc_locale_name_func`,
+  `_errno`) and vcruntime140 (`_CxxThrowException`, `__std_exception_copy`,
+  `__std_exception_destroy`, and since D796 `__uncaught_exception`).
 - **Entry point:** at process attach, the `_Lockit` locks, the classic
   locale, the error categories, then `cin`, `cout`, `cerr`.
 - **Like the vcruntime DLLs, it reaches a program only through
@@ -674,6 +680,10 @@ glslang.exe's inlined code also reads was checked against its machine code.
 | `locale::_Locimp` (`xlocale`) | 38 | `facet`; 10 `_Facetvec`; 18 `_Facetcount`; 20 `_Catmask`; 24 `_Xparent`; 28 `_Name` (`_Yarn<char>`: 28 `_Myptr`, 30 `_Nul`) |
 | `locale::id` (`xlocale`) | 8 | 0 `_Id` |
 | `_Lockit` (`yvals.h`) | 4 | 0 `_Locktype` |
+| `_Yarn<wchar_t>` (`xlocinfo`, D796) | 10 | 0 `_Myptr`; 8 `_Nul` (u16) |
+| `_Locinfo` (`xlocinfo`, D796) | 68 | 0 `_Lock`; 8 `_Days`; 18 `_Months` (`_Yarn<char>`); 28 `_W_Days`; 38 `_W_Months` (`_Yarn<wchar_t>`); 48 `_Oldlocname`; 58 `_Newlocname` |
+| `_Cvtvec` (`xlocinfo.h`, D796) | 2C | 0 `_Page` (u32); 4 `_Mbcurmax` (u32); 8 `_Isclocale` (int); C `_Isleadbyte` (32 bytes, a bit per byte value) |
+| `_MP_arr` (`random`, D796) | 28 | five `unsigned long long`; the contents between calls are msvcp140's own (D796) |
 | `exception` (`vcruntime_exception.h`, D165) | 18 | 0 vfptr; 8 `_What`; 10 `_DoFree` |
 | `system_error`, `ios_base::failure` (`system_error`, `xiosbase`) | 28 | `exception`; 18 `_Mycode._Myval`; 20 `_Mycode._Mycat` |
 | `error_category` (`system_error`) | 10 | 0 vfptr; 8 `_Addr` (generic 3, iostream 5) |
@@ -696,6 +706,11 @@ glslang.exe's inlined code also reads was checked against its machine code.
   destructor, 1 `what`. The streams have one slot, the deleting
   destructor, in the `ios_base` part. The quadword before each vftable is
   0 (no RTTI locator, D169).
+- **D796's four rows** (`_Yarn<wchar_t>`, `_Locinfo`, `_Cvtvec`,
+  `_MP_arr`) are inferred from the public headers' declarations as
+  remembered, not checked against the pinned commit nor against a game's
+  machine code: the programs that call them (God of War 2018 and
+  Ragnarok) were not disassembled.
 - **Virtual base tables:** `{0, offset of basic_ios from the vbptr}`: 0x10
   (ostream), 0x18 (istream), 0x20 and 0x10 (iostream's two vbptrs).
 - **Calling forms.** A constructor of a class with a virtual base takes the

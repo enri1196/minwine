@@ -273,3 +273,40 @@ pub extern "C" fn _i64toa_s(value: i64, buf: u64, size: u64, radix: i32) -> i32 
 pub extern "C" fn _ui64toa_s(value: u64, buf: u64, size: u64, radix: i32) -> i32 {
     to_text_s(value, false, buf, size, radix)
 }
+
+/// `errno_t _ui64tow_s(unsigned __int64 value, wchar_t *buffer, size_t
+/// size, int radix)` (D796): `_ui64toa_s` in UTF-16 units, `size` counted
+/// in them ("_itoa_s, _itow_s functions", Microsoft Learn).
+#[unsafe(no_mangle)]
+pub extern "C" fn _ui64tow_s(value: u64, buf: u64, size: u64, radix: i32) -> i32 {
+    if buf == 0 || size == 0 {
+        return invalid::fail(EINVAL);
+    }
+    let out = GuestPtr::<u16>::new(buf);
+    out.write(0);
+    if !(2..=36).contains(&radix) {
+        return invalid::fail(EINVAL);
+    }
+    let mut tmp = [0u8; 64];
+    let mut n = 0usize;
+    let mut v = value;
+    loop {
+        let d = (v % radix as u64) as u8;
+        tmp[n] = if d < 10 { b'0' + d } else { b'a' + d - 10 };
+        n += 1;
+        v /= radix as u64;
+        if v == 0 {
+            break;
+        }
+    }
+    if n as u64 + 1 > size {
+        invalid::parameter();
+        errno::set(ERANGE);
+        return ERANGE;
+    }
+    for (i, &c) in tmp[..n].iter().rev().enumerate() {
+        out.add(i).write(u16::from(c));
+    }
+    out.add(n).write(0);
+    0
+}

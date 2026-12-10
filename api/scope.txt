@@ -178,6 +178,18 @@ plan kernel32.dll|kernelbase.dll|api-ms-win-core-sysinfo-*.dll|api-ms-win-core-p
 plan dbghelp.dll MiniDumpWriteDump M10
 plan advapi32.dll GetUserNameA|GetUserNameW M10
 
+# ------------------------------------------------------- M11 God of War (2018)
+# D795: the fiber family the game's kernel32!CreateFiber stopped on (D791),
+# with ntdll's RtlUserFiberStart, where a new fiber starts.
+plan kernel32.dll|kernelbase.dll|api-ms-win-core-fibers-*.dll ConvertFiberToThread|ConvertThreadToFiber|ConvertThreadToFiberEx|CreateFiber|CreateFiberEx|DeleteFiber|SwitchToFiber|IsThreadAFiber M11
+plan ntdll.dll RtlUserFiberStart M11
+
+# ------------------------------------------------------- M11 God of War CRT
+# D796: the ucrtbase and vcruntime140 functions God of War (2018) and
+# God of War Ragnarok import that minwine lacked (msvcp140's are M8's).
+plan ucrtbase.dll|api-ms-win-crt-*.dll _chmod|_ctime64|_filelengthi64|freopen|_mbschr|_mbsnbcpy|_mktemp_s|qsort_s|strncat_s|_telli64|_ui64tow_s|_utime64|wcsncat_s|wcsrtombs|wcstok|_wcsupr|_wfreopen M11
+plan vcruntime140.dll __intrinsic_setjmp|longjmp|__uncaught_exception|__uncaught_exceptions M11
+
 # ------------------------------------------------------- image sections
 # M9 Task 46 (D445): NtQuerySection, which image sections need, and the
 # image-header helpers of dbghelp (forwarders to ntdll's Rtl functions);

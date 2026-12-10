@@ -286,6 +286,11 @@ macro_rules! pod {
 pod!(u8, u16, u32, u64, u128, i8, i16, i32, i64, i128, f32, f64);
 pod!(
     nt_types::abi::UnicodeString,
+    // D794: BuildSecurityDescriptorW's arguments and the old descriptor.
+    nt_types::abi::Trustee,
+    nt_types::abi::ExplicitAccess,
+    nt_types::abi::SecurityDescriptor,
+    nt_types::abi::SecurityDescriptorRelative,
     nt_types::abi::UrlComponents,
     nt_types::abi::CertContext,
     nt_types::abi::CertInfo,

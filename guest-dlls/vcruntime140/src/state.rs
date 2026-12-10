@@ -20,7 +20,7 @@ use crate::imports::{self, HeapBlock};
 static FLS: AtomicU32 = AtomicU32::new(u32::MAX);
 /// The block's heap size, which a heap walk shows (D688 rule 3).
 const BLOCK: u64 = size_of::<ThreadExceptionBlock>() as u64;
-const _: () = assert!(BLOCK == 32);
+const _: () = assert!(BLOCK == 40);
 
 /// The FLS callback: free the thread's block (`block`'s).
 extern "system" fn free_block(block: u64) {
@@ -106,4 +106,27 @@ pub extern "C" fn set_unexpected(func: u64) -> u64 {
     let old = slot.read();
     slot.write(func);
     old
+}
+
+/// The thread's [`ThreadExceptionBlock::unwinding`] count.
+fn unwinding() -> u64 {
+    field!(GuestPtr::<ThreadExceptionBlock>::new(block()), ThreadExceptionBlock.unwinding).read()
+}
+
+/// `int __uncaught_exceptions(void)` (D796): `std::uncaught_exceptions()`,
+/// "the number of uncaught exceptions" (Learn). Counted while a frame's
+/// unwind actions (destructors, cleanup funclets) run for a thrown C++
+/// exception, which is when an exception between its throw and its
+/// handler can run program code (vcruntime-eh `handle`); inferred,
+/// Microsoft's counter is not observed.
+#[unsafe(no_mangle)]
+pub extern "C" fn __uncaught_exceptions() -> i32 {
+    unwinding().min(i32::MAX as u64) as i32
+}
+
+/// `bool __uncaught_exception(void)` (D796): `__uncaught_exceptions() != 0`,
+/// what msvcp140's `std::uncaught_exception()` returns.
+#[unsafe(no_mangle)]
+pub extern "C" fn __uncaught_exception() -> u8 {
+    u8::from(unwinding() != 0)
 }

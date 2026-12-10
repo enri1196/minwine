@@ -27,6 +27,9 @@ CloseHandle
 ClosePseudoConsole
 CompareFileTime
 ConnectNamedPipe
+ConvertFiberToThread
+ConvertThreadToFiber
+ConvertThreadToFiberEx
 CopyContext
 CopyFile2
 CopyFileA
@@ -44,6 +47,8 @@ CreateEventA
 CreateEventExA
 CreateEventExW
 CreateEventW
+CreateFiber
+CreateFiberEx
 CreateFile2
 CreateFileA
 CreateFileMappingA
@@ -83,6 +88,7 @@ CreateThreadpoolWork
 CreateWaitableTimerExW
 CreateWaitableTimerW
 DeactivateActCtx
+DeleteFiber
 DeleteFileA
 DeleteFileW
 DeleteProcThreadAttributeList
@@ -268,6 +274,9 @@ GetShortPathNameW
 FreeSid
 GetSidSubAuthority
 GetSidSubAuthorityCount
+EqualSid
+GetLengthSid
+IsValidSid
 GetStartupInfoA
 GetStartupInfoW
 GetStdHandle
@@ -637,6 +646,7 @@ SleepConditionVariableCS
 SleepConditionVariableSRW
 SleepEx
 SuspendThread
+SwitchToFiber
 SwitchToThread
 SystemTimeToFileTime
 SystemTimeToTzSpecificLocalTime

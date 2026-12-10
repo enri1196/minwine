@@ -324,6 +324,80 @@ pub extern "C" fn _futime64(fd: i32, times: u64) -> i32 {
     0
 }
 
+/// `int _utime64(const char *filename, struct __utimbuf64 *times)` (D796):
+/// Learn "_utime, ...": "`_utime` is identical to `_futime` except that
+/// the filename argument ... is a filename", and the process "must have
+/// write access to the file". So the name is opened for reading and
+/// writing (a directory or a read-only file is `EACCES`, a missing one
+/// `ENOENT`, no descriptor left `EMFILE`), then `_futime64` sets the times
+/// (`EINVAL` for a time it refuses) and the descriptor is closed. NULL is
+/// an invalid parameter.
+#[unsafe(no_mangle)]
+pub extern "C" fn _utime64(path: u64, times: u64) -> i32 {
+    if path == 0 {
+        return invalid::fail(-1);
+    }
+    let fd = with_wide(path, -1, |w| open_wide(w, oflag::RDWR | oflag::BINARY, share::DENYNO, 0));
+    if fd < 0 {
+        return -1;
+    }
+    let r = _futime64(fd, times);
+    let e = errno::get();
+    lowio::_close(fd);
+    errno::set(e);
+    r
+}
+
+/// `EEXIST`.
+const EEXIST: i32 = 17;
+
+/// `errno_t _mktemp_s(char *nameTemplate, size_t sizeInChars)` (D796),
+/// Learn "_mktemp_s, _wmktemp_s": the template `baseXXXXXX` (checked by
+/// `crt::fileinfo::mktemp_template`) becomes `base`, a letter from `a`,
+/// and five digits of the calling thread's id; the letter advances while a
+/// file of that name exists. A NULL template is `EINVAL`; a wrong form or
+/// a size at or below the `X`s is `EINVAL` with an empty string; both
+/// through the invalid-parameter handler. When `a` to `z` all exist the
+/// result is `EEXIST` with an empty string, without the handler
+/// (inferred: Learn says only that 26 names are the most). The probe's
+/// errors do not change `errno`. Lead bytes are not told apart from a
+/// trailing `X` (unobserved for DBCS pages, which minwine's locales do
+/// not use).
+#[unsafe(no_mangle)]
+pub extern "C" fn _mktemp_s(template: u64, size: u64) -> i32 {
+    if template == 0 {
+        return invalid::fail(EINVAL);
+    }
+    let p = GuestPtr::<u8>::new(template);
+    let mut len = 0u64;
+    while len < size && p.add(len as usize).read() != 0 {
+        len += 1;
+    }
+    let tail = len.saturating_sub(fileinfo::MKTEMP_XS as u64) as usize;
+    let xs = (tail..len as usize).filter(|&i| p.add(i).read() == b'X').count();
+    let Some(at) = fileinfo::mktemp_template(len, size, xs) else {
+        if size != 0 {
+            p.write(0);
+        }
+        return invalid::fail(EINVAL);
+    };
+    for (i, d) in fileinfo::mktemp_digits(crate::imports::GetCurrentThreadId()).into_iter().enumerate() {
+        p.add(at + 1 + i).write(d);
+    }
+    let saved = errno::get();
+    for letter in b'a'..=b'z' {
+        p.add(at).write(letter);
+        let taken = with_wide(template, false, |w| GetFileAttributesW(w) != INVALID_ATTRIBUTES);
+        if !taken {
+            errno::set(saved);
+            return 0;
+        }
+    }
+    p.write(0);
+    errno::set(EEXIST);
+    EEXIST
+}
+
 /// `errno_t _chsize_s(int fd, __int64 size)`: the file grows (with zeros)
 /// or shrinks to `size`; the file position is unchanged.
 #[unsafe(no_mangle)]

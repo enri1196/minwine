@@ -100,3 +100,16 @@ _Thrd_join
 ?_Xout_of_range@std@@YAXPEBD@Z
 ?xsgetn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEAD_J@Z
 ?xsputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEBD_J@Z
+; D796, for m11_msvcp_gaps.cpp.
+??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@@Z
+??Bid@locale@std@@QEAA_KXZ
+?_Getcvt@_Locinfo@std@@QEBA?AU_Cvtvec@@XZ
+?get_new_handler@std@@YAP6AXXZXZ
+_Mbrtowc
+?_MP_Add@std@@YAXQEA_K_K@Z
+?_MP_Get@std@@YA_KQEA_K@Z
+?_MP_Mul@std@@YAXQEA_K_K1@Z
+?_MP_Rem@std@@YAXQEA_K_K@Z
+?uncaught_exception@std@@YA_NXZ
+?_W_Getdays@_Locinfo@std@@QEBAPEBGXZ
+?_W_Getmonths@_Locinfo@std@@QEBAPEBGXZ

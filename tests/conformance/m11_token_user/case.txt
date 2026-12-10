@@ -1,0 +1,10 @@
+# M11, D794, self-checking (tests/guest-progs/m11_token_user.c): the
+# token's user is the prefix's user SID (HKEY_USERS\<sid>), a member of its
+# own token, and BuildSecurityDescriptorW grants CURRENT_USER over the God
+# of War crash client's SDDL descriptor. No native run yet; the order of
+# the merged DACL is D794's inference (m11_security_probe prints Windows').
+exe = m11_token_user.exe
+since = M10
+oracle = no
+timeout-seconds = 60
+profiles = no-display

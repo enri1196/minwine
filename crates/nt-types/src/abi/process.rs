@@ -34,8 +34,14 @@ crate::abi_struct! {
         pub stack_base: u64 = 0x08,
         /// `NT_TIB.StackLimit`: the lowest committed address of the stack.
         pub stack_limit: u64 = 0x10,
-        /// `NT_TIB.SubSystemTib`, `FiberData`, `ArbitraryUserPointer`.
-        pub _r0: [u8; 0x18] = 0x18,
+        /// `NT_TIB.SubSystemTib`.
+        pub _r0: [u8; 8] = 0x18,
+        /// `NT_TIB.FiberData` (a union with `Version`): the running
+        /// fiber, which `winnt.h`'s inline `GetCurrentFiber` reads as
+        /// `gs:[0x20]` and `GetFiberData` dereferences (D795).
+        pub fiber_data: u64 = 0x20,
+        /// `NT_TIB.ArbitraryUserPointer`.
+        pub _r0b: [u8; 8] = 0x28,
         /// `NT_TIB.Self`: the TEB's own address (`gs:[0x30]`).
         pub nt_tib_self: u64 = 0x30,
         /// `EnvironmentPointer`.
@@ -76,8 +82,13 @@ crate::abi_struct! {
         /// `ULONG HardErrorMode`: the thread's error mode, which
         /// `RtlGetThreadErrorMode` and `RtlSetThreadErrorMode` keep.
         pub hard_error_mode: u32 = 0x16B0,
-        /// `Instrumentation[11]` to `ThreadPoolData`.
-        pub _r7: [u8; 0xCC] = 0x16B4,
+        /// `Instrumentation[11]` to `CurrentIdealProcessor`.
+        pub _r7: [u8; 0x94] = 0x16B4,
+        /// `ULONG GuaranteedStackBytes`, which each fiber keeps its own
+        /// of (D795).
+        pub guaranteed_stack_bytes: u32 = 0x1748,
+        /// `ReservedForPerf` to `ThreadPoolData`.
+        pub _r7b: [u8; 0x34] = 0x174C,
         /// `PVOID *TlsExpansionSlots`: the slots behind the 64.
         pub tls_expansion_slots: u64 = 0x1780,
         /// `ChpeV2CpuAreaInfo` to `CurrentTransactionHandle`.
@@ -97,8 +108,13 @@ crate::abi_struct! {
         pub user_pref_languages: u64 = 0x17D8,
         pub merged_pref_languages: u64 = 0x17E0,
         pub mui_impersonation: u32 = 0x17E8,
-        /// `CrossTebFlags` to `EffectiveContainerId`.
-        pub _r9: [u8; 0x4C] = 0x17EC,
+        /// `CrossTebFlags`.
+        pub _r9: [u8; 2] = 0x17EC,
+        /// `USHORT SameTebFlags`: bit 2 is `HasFiberData`, which
+        /// `IsThreadAFiber` answers from (D795; phnt's name, inferred).
+        pub same_teb_flags: u16 = 0x17EE,
+        /// `TxnScopeEnterCallback` to `EffectiveContainerId`.
+        pub _r9b: [u8; 0x48] = 0x17F0,
     }
 }
 
@@ -109,6 +125,10 @@ impl Teb {
     pub const TLS_SLOT_COUNT: usize = 64;
     /// `TLS_EXPANSION_SLOTS`: the slots behind `TlsExpansionSlots`.
     pub const TLS_EXPANSION_SLOT_COUNT: usize = 1024;
+    /// `SameTebFlags.HasFiberData` (phnt's bit 2; inferred, D795): set
+    /// while the thread is a fiber, from `ConvertThreadToFiber` to
+    /// `ConvertFiberToThread`.
+    pub const HAS_FIBER_DATA: u16 = 1 << 2;
 }
 
 impl Default for Teb {
@@ -118,7 +138,9 @@ impl Default for Teb {
             exception_list: 0,
             stack_base: 0,
             stack_limit: 0,
-            _r0: [0; 0x18],
+            _r0: [0; 8],
+            fiber_data: 0,
+            _r0b: [0; 8],
             nt_tib_self: 0,
             _r1: [0; 8],
             client_id: ClientId::default(),
@@ -138,7 +160,9 @@ impl Default for Teb {
             tls_slots: [0; 64],
             _r6: [0; 0x30],
             hard_error_mode: 0,
-            _r7: [0; 0xCC],
+            _r7: [0; 0x94],
+            guaranteed_stack_bytes: 0,
+            _r7b: [0; 0x34],
             tls_expansion_slots: 0,
             _r8: [0; 0x38],
             active_frame: 0,
@@ -147,7 +171,9 @@ impl Default for Teb {
             user_pref_languages: 0,
             merged_pref_languages: 0,
             mui_impersonation: 0,
-            _r9: [0; 0x4C],
+            _r9: [0; 2],
+            same_teb_flags: 0,
+            _r9b: [0; 0x48],
         }
     }
 }

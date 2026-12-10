@@ -1,0 +1,13 @@
+# M11, D796, self-checking (tests/guest-progs/m11_crt_gaps.c): the
+# ucrtbase and vcruntime140 functions God of War (2018) and God of War
+# Ragnarok import that minwine lacked, each against Learn: _chmod,
+# _ctime64, _filelengthi64, _telli64, freopen, _wfreopen, _mbschr,
+# _mbsnbcpy, _mktemp_s, qsort_s, strncat_s, wcsncat_s, _ui64tow_s,
+# _utime64, wcsrtombs, wcstok, _wcsupr, and vcruntime140's
+# __intrinsic_setjmp and longjmp through __finally blocks. What Learn
+# leaves open is printed as "observe" lines. Needs neither game.
+exe = m11_crt_gaps.exe
+since = M10
+oracle = no
+timeout-seconds = 60
+profiles = no-display

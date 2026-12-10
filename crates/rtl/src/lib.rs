@@ -27,7 +27,8 @@
 //! - [`uilang`], UI-language names, lists and their resolution (D667);
 //! - [`delayload`], delay-load descriptors and their binding (D667 item 4);
 //! - [`sid`], SIDs and the process token's enabled groups (D738 item 12);
-//! - [`sddl`], security descriptor strings (D793).
+//! - [`sddl`], security descriptor strings (D793);
+//! - [`secdesc`], `BuildSecurityDescriptorW`'s merge (D794).
 
 #![no_std]
 
@@ -40,6 +41,7 @@ pub mod delayload;
 pub mod env;
 pub mod error;
 pub mod except;
+pub mod fiber;
 pub mod hash;
 pub mod heap;
 pub mod message;
@@ -48,6 +50,7 @@ pub mod number;
 pub mod path;
 pub mod profile;
 pub mod sddl;
+pub mod secdesc;
 pub mod sid;
 pub mod time;
 pub mod uilang;

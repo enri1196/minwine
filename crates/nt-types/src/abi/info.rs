@@ -473,6 +473,55 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// `TRUSTEE_W` / `TRUSTEE_A` (`accctrl.h`, x64): who an access entry
+    /// is for. advapi32 `security.rs` fills it (`BuildTrusteeWithNameW`)
+    /// and reads it (`BuildSecurityDescriptorW`'s owner and group, D794).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Trustee {
+        /// `PTRUSTEE pMultipleTrustee`: NULL (Learn: not supported).
+        pub multiple_trustee: u64 = 0,
+        /// `MULTIPLE_TRUSTEE_OPERATION`: `NO_MULTIPLE_TRUSTEE` (0).
+        pub multiple_trustee_operation: u32 = 8,
+        /// `TRUSTEE_FORM`: `TRUSTEE_IS_SID` (0), `TRUSTEE_IS_NAME` (1), ...
+        pub trustee_form: u32 = 12,
+        /// `TRUSTEE_TYPE`: `TRUSTEE_IS_UNKNOWN` (0), ...
+        pub trustee_type: u32 = 16,
+        /// The hole before `ptstrName`.
+        pub _pad: u32 = 20,
+        /// `LPWSTR ptstrName`: the name, or the SID by `trustee_form`.
+        pub name: u64 = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 48, no_padding, plain)]
+    /// `EXPLICIT_ACCESS_W` / `_A` (`accctrl.h`, x64): one access entry,
+    /// its `TRUSTEE` inline from offset 16 (the fields of [`Trustee`],
+    /// prefixed). advapi32 `security.rs` fills it
+    /// (`BuildExplicitAccessWithNameW`) and reads it
+    /// (`BuildSecurityDescriptorW`, D794).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ExplicitAccess {
+        pub access_permissions: u32 = 0,
+        /// `ACCESS_MODE`: `GRANT_ACCESS` (1), `SET_ACCESS` (2), ...
+        pub access_mode: u32 = 4,
+        /// `grfInheritance`: the ACE inheritance flags.
+        pub inheritance: u32 = 8,
+        /// The hole before `Trustee`.
+        pub _pad: u32 = 12,
+        pub trustee_multiple_trustee: u64 = 16,
+        pub trustee_multiple_trustee_operation: u32 = 24,
+        pub trustee_form: u32 = 28,
+        pub trustee_type: u32 = 32,
+        pub trustee_pad: u32 = 36,
+        pub trustee_name: u64 = 40,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 4, no_padding, plain)]
     /// `ACE_HEADER` (`winnt.h`): the head of every ACE, `AceSize` bytes in
     /// all. nt-layer `registry/security.rs` writes and reads it as part of

@@ -15,6 +15,14 @@ SystemFunction036
 ; Windows.
 ConvertStringSecurityDescriptorToSecurityDescriptorA
 ConvertStringSecurityDescriptorToSecurityDescriptorW
+; D794: trustees, explicit access entries and BuildSecurityDescriptor
+; (src/security.rs), CURRENT_USER the prefix's user SID.
+BuildExplicitAccessWithNameA
+BuildExplicitAccessWithNameW
+BuildSecurityDescriptorA
+BuildSecurityDescriptorW
+BuildTrusteeWithNameA
+BuildTrusteeWithNameW
 ; D782: the user's name (src/user.rs).
 GetUserNameA
 GetUserNameW
@@ -29,6 +37,9 @@ CheckTokenMembership = kernelbase.CheckTokenMembership
 FreeSid = kernelbase.FreeSid
 GetSidSubAuthority = kernelbase.GetSidSubAuthority
 GetSidSubAuthorityCount = kernelbase.GetSidSubAuthorityCount
+EqualSid = kernelbase.EqualSid
+GetLengthSid = kernelbase.GetLengthSid
+IsValidSid = kernelbase.IsValidSid
 GetTokenInformation = kernelbase.GetTokenInformation
 OpenProcessToken = kernelbase.OpenProcessToken
 RegCloseKey = kernelbase.RegCloseKey

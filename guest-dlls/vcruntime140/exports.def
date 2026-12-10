@@ -38,3 +38,9 @@ __std_type_info_hash
 wcschr = ucrtbase.wcschr
 wcsrchr = ucrtbase.wcsrchr
 wcsstr = ucrtbase.wcsstr
+; D796: setjmp and longjmp live in ntdll, as ucrtbase's forwarders say
+; (D80); the uncaught-exception count of the thread block (src/state.rs).
+__intrinsic_setjmp = ntdll._setjmp
+longjmp = ntdll.longjmp
+__uncaught_exception
+__uncaught_exceptions

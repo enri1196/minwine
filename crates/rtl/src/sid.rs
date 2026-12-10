@@ -43,8 +43,9 @@ pub fn encode(authority: [u8; 6], subs: &[u32]) -> ([u8; length(MAX_SUB_AUTHORIT
 /// BUILTIN\Administrators (S-1-5-32-544) is not among them: at the medium
 /// level Windows' filtered token has it deny-only or not at all, so
 /// `CheckTokenMembership` answers FALSE for it (Learn's `IsUserAdmin`
-/// example). The token's user SID and logon SID are not modelled (`limit
-/// token-user`).
+/// example). The token's user is the prefix's user SID, which
+/// `CheckTokenMembership` also counts (D794); its logon SID is not
+/// modelled.
 pub const ENABLED_GROUPS: [(u8, &[u32]); 7] = [
     (1, &[0]),       // S-1-1-0, Everyone
     (2, &[0]),       // S-1-2-0, LOCAL

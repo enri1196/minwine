@@ -21,6 +21,7 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetSystemTimeAsFileTime(time: u64) -> ();
+    fn GetCurrentThreadId() -> u32;
     fn GetProcessHeap() -> u64;
     fn GetLastError() -> u32;
     fn SetLastError(code: u32) -> u32;

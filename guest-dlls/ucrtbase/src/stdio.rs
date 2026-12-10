@@ -1270,6 +1270,16 @@ pub extern "C" fn freopen_s(result: u64, path: u64, mode: u64, file: u64) -> i32
         return invalid::fail(EINVAL);
     }
     ptr::write_u64(result, 0);
+    let e = reopen(path, mode, file, false);
+    if e == 0 {
+        ptr::write_u64(result, file);
+    }
+    e
+}
+
+/// `freopen_s` after `result`: 0 or the error, with a narrow or wide
+/// (`wide`) path and mode.
+fn reopen(path: u64, mode: u64, file: u64, wide: bool) -> i32 {
     if mode == 0 || file == 0 {
         return invalid::fail(EINVAL);
     }
@@ -1277,11 +1287,16 @@ pub extern "C" fn freopen_s(result: u64, path: u64, mode: u64, file: u64) -> i32
         errno::set(crate::errno::EBADF);
         return crate::errno::EBADF;
     }
-    let Some(m) = parse_mode(|i| u32::from(GuestPtr::<u8>::new(mode).add(i).read())) else {
+    let parsed = if wide {
+        parse_mode(|i| u32::from(GuestPtr::<u16>::new(mode).add(i).read()))
+    } else {
+        parse_mode(|i| u32::from(GuestPtr::<u8>::new(mode).add(i).read()))
+    };
+    let Some(m) = parsed else {
         return invalid::fail(EINVAL);
     };
     let Some(s) = checked(file) else { return EINVAL };
-    let w = widen(path);
+    let w = if wide { path } else { widen(path) };
     if w == 0 {
         return errno::get();
     }
@@ -1301,12 +1316,39 @@ pub extern "C" fn freopen_s(result: u64, path: u64, mode: u64, file: u64) -> i32
     }
     s.unlock();
     RtlLeaveCriticalSection(TABLE_LOCK.addr());
-    heap::release(w);
+    if !wide {
+        heap::release(w);
+    }
     if fd < 0 {
         return errno::get();
     }
-    ptr::write_u64(result, file);
     0
+}
+
+/// `freopen` and `_wfreopen` (D796), Learn "freopen, _wfreopen": the
+/// stream, or NULL with the original file closed. A NULL mode or stream
+/// and an empty name are invalid parameters (`EINVAL`); a NULL path is
+/// `EBADF` without the handler, as D204's run showed for `freopen_s`
+/// (inferred to share its path; Learn's freopen page names `EINVAL`).
+fn freopen_common(path: u64, mode: u64, file: u64, wide: bool) -> u64 {
+    let empty =
+        path != 0 && if wide { GuestPtr::<u16>::new(path).read() == 0 } else { GuestPtr::<u8>::new(path).read() == 0 };
+    if empty {
+        return invalid::fail(0);
+    }
+    if reopen(path, mode, file, wide) == 0 { file } else { 0 }
+}
+
+/// `FILE *freopen(const char *path, const char *mode, FILE *stream)`
+#[unsafe(no_mangle)]
+pub extern "C" fn freopen(path: u64, mode: u64, file: u64) -> u64 {
+    freopen_common(path, mode, file, false)
+}
+
+/// `FILE *_wfreopen(const wchar_t *path, const wchar_t *mode, FILE *stream)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _wfreopen(path: u64, mode: u64, file: u64) -> u64 {
+    freopen_common(path, mode, file, true)
 }
 
 /// `FILE *_fdopen(int fd, const char *mode)`

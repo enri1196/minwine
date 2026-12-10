@@ -6,6 +6,8 @@
 //! - [`ios`], [`streambuf`], [`ostream`], [`istream`]: the stream classes;
 //!   [`stdstream`]: `cin`, `cout` and `cerr`;
 //! - [`locale`]: the classic locale and `codecvt<char, char, _Mbstatet>`;
+//!   [`locinfo`]: `_Locinfo`'s `_Getcvt` and wide names, `_Mbrtowc`;
+//!   [`random`]: `<random>`'s `_MP_*` helpers (D796);
 //! - [`except`]: the exceptions we throw and their categories;
 //! - [`lock`]: `_Lockit`; [`thread`]: the `xthreads.h` helpers;
 //!   [`fiopen`]: `_Fiopen`;
@@ -23,9 +25,11 @@ pub mod ios;
 pub mod istream;
 pub mod layout;
 pub mod locale;
+pub mod locinfo;
 pub mod lock;
 pub mod ostream;
 mod ptr;
+pub mod random;
 pub mod stdstream;
 #[allow(non_snake_case)]
 pub mod streambuf;

@@ -11,6 +11,8 @@
 //!   its FLS values (D783), `RtlFreeThreadActivationContextStack` (D685),
 //!   `RtlCleanUpTEBLangLists` and `NtTerminateThread(-2)`.
 //! - [`RtlCreateUserThread`]: over `NtCreateThreadEx`.
+//! - `RtlUserFiberStart` (assembly, D795): where a fiber kernelbase made
+//!   starts, with the same `__except` as a thread.
 
 use core::mem::size_of;
 
@@ -61,6 +63,47 @@ RtlUserThreadStart:
     // rustc exports only Rust items (D12).
     .section .drectve,"yni"
     .ascii " -export:RtlUserThreadStart"
+"#,
+    handler = sym crate::except::thread_start_handler,
+    exit_thread = sym RtlExitUserThread,
+);
+
+// `RtlUserFiberStart`: where a fiber that kernelbase's `CreateFiberEx`
+// made starts, the first time `SwitchToFiber` switches to it (D795). The
+// name is Windows' ntdll export; its interface there is not documented
+// and not observed, so the entry is minwine's own: `SwitchToFiber` jumps
+// here with RSP 8 below a 16-byte boundary (as after a call, the "return
+// address" a zero at the top of the fiber's stack), R12 the start routine
+// and R13 its parameter. The frame has `RtlUserThreadStart`'s `__except`
+// (D79), so an exception no handler on the fiber takes reaches the
+// unhandled-exception filter as on a thread's own stack. A start routine
+// that returns ends the thread (Learn, "Fibers": "If your fiber function
+// returns, the thread running the fiber exits."), with the routine's RAX
+// as the exit code: the routine is `VOID`, so the code is not documented;
+// RAX is inferred, as a thread's start routine's return value is its code.
+#[cfg(windows)]
+core::arch::global_asm!(
+    r#"
+    .text
+    .globl RtlUserFiberStart
+    .def RtlUserFiberStart; .scl 2; .type 32; .endef
+    .p2align 4
+RtlUserFiberStart:
+    .seh_proc RtlUserFiberStart
+    .seh_handler {handler}, @except
+    sub rsp, 0x28
+    .seh_stackalloc 0x28
+    .seh_endprologue
+    mov rcx, r13
+    call r12
+    mov ecx, eax
+    call {exit_thread}
+    ud2
+    .seh_endproc
+
+    // rustc exports only Rust items (D12).
+    .section .drectve,"yni"
+    .ascii " -export:RtlUserFiberStart"
 "#,
     handler = sym crate::except::thread_start_handler,
     exit_thread = sym RtlExitUserThread,

@@ -363,3 +363,23 @@ pub extern "C" fn cat_equiv_cond(this: u64, e: i32, cond: u64) -> u8 {
         c.myval == field!(cond, ErrorCode.myval).read() && same_category(c.mycat, field!(cond, ErrorCode.mycat).read()),
     )
 }
+
+/// The handler `std::get_new_handler` returns (D796). msvcp140's own
+/// `set_new_handler` would store it; that export is not provided yet, so
+/// it stays NULL and a program that never set one sees none, as Learn's
+/// "get_new_handler" (the current `new_handler`) requires.
+static NEW_HANDLER: AtomicU64 = AtomicU64::new(0);
+
+/// `new_handler get_new_handler() noexcept` (D796).
+#[unsafe(export_name = "?get_new_handler@std@@YAP6AXXZXZ")]
+pub extern "C" fn get_new_handler() -> u64 {
+    NEW_HANDLER.load(Ordering::Acquire)
+}
+
+/// `bool uncaught_exception() noexcept` (D796), Learn "uncaught_exception":
+/// true only while a thrown exception is being processed; vcruntime140's
+/// `__uncaught_exception()`.
+#[unsafe(export_name = "?uncaught_exception@std@@YA_NXZ")]
+pub extern "C" fn uncaught_exception() -> u8 {
+    u8::from(imports::__uncaught_exception() != 0)
+}

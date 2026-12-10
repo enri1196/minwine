@@ -496,6 +496,52 @@ nt_types::abi_struct! {
     }
 }
 
+nt_types::abi_struct! {
+    #[layout(size = 0x10, no_padding)]
+    /// `_Yarn<wchar_t>` (`xlocinfo`, D796): the pointer, then the empty
+    /// string's NUL.
+    #[repr(C)]
+    pub struct WYarn {
+        pub myptr: u64 = 0,
+        pub nul: u16 = 8,
+        /// The tail to the class's size.
+        pub _pad0: [u16; 3] = 0xA,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 0x68, no_padding)]
+    /// `_Locinfo` (`xlocinfo`, D796): the `_Lockit`, then the six yarns.
+    /// Built by the program's inlined constructor; we read and capture
+    /// into `_W_Days` and `_W_Months` only.
+    #[repr(C)]
+    pub struct Locinfo {
+        pub lock: Lockit = 0,
+        /// The hole before `_Days`.
+        pub _pad0: u32 = 4,
+        pub days: Yarn = 0x8,
+        pub months: Yarn = 0x18,
+        pub w_days: WYarn = 0x28,
+        pub w_months: WYarn = 0x38,
+        pub oldlocname: Yarn = 0x48,
+        pub newlocname: Yarn = 0x58,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 0x2C, no_padding)]
+    /// `_Cvtvec` (`xlocinfo.h`, D796): what `_Mbrtowc` and its relatives
+    /// need of the locale's `LC_CTYPE`.
+    #[repr(C)]
+    pub struct Cvtvec {
+        pub page: u32 = 0,
+        pub mbcurmax: u32 = 4,
+        pub isclocale: i32 = 8,
+        /// 256 bits, bit `c & 7` of byte `c >> 3` for a lead byte `c`.
+        pub isleadbyte: [u8; 32] = 0xC,
+    }
+}
+
 /// Virtual function `slot` of the object at `this` (its vfptr is at 0).
 pub fn vfn(this: u64, slot: impl Into<usize>) -> u64 {
     let vftable = GuestPtr::<u64>::new(GuestPtr::<u64>::new(this).read());

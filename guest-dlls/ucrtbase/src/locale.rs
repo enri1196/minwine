@@ -424,6 +424,70 @@ pub extern "C" fn mbsrtowcs(out: u64, src: u64, count: u64, ps: u64) -> u64 {
     n
 }
 
+static WCSRTOMBS_STATE: AtomicU64 = AtomicU64::new(0);
+
+/// `size_t wcsrtombs(char *mbstr, const wchar_t **wcstr, size_t count,
+/// mbstate_t *mbstate)` (D796), Learn "wcsrtombs": `wcstombs`'s
+/// conversion, character by character from `*wcstr`. At the terminator a
+/// 0 byte is stored and `*wcstr` becomes NULL; a character whose bytes
+/// would pass `count` is not stored and `*wcstr` points at it. A NULL
+/// `mbstr` only counts the bytes and leaves `*wcstr`. A character with no
+/// multibyte form is `(size_t)-1` and `EILSEQ`, `*wcstr` at it. A NULL
+/// `mbstate` is an internal state of this function's own; the state stays
+/// initial, as `wcrtomb`'s here. A NULL `wcstr` or `*wcstr` is an invalid
+/// parameter, as `mbsrtowcs` here.
+#[unsafe(no_mangle)]
+pub extern "C" fn wcsrtombs(out: u64, src: u64, count: u64, ps: u64) -> u64 {
+    if src == 0 {
+        return crate::invalid::fail(u64::MAX);
+    }
+    let ps = state_at(ps, &WCSRTOMBS_STATE);
+    let at = GuestPtr::<u64>::new(src).read();
+    if at == 0 {
+        return crate::invalid::fail(u64::MAX);
+    }
+    store_pending(ps, Pending::default());
+    let units = GuestPtr::<u16>::new(at);
+    let dst = GuestPtr::<u8>::new(out);
+    let (mut i, mut n) = (0usize, 0u64);
+    loop {
+        let u = units.add(i).read();
+        let mut c = u32::from(u);
+        let mut used = 1;
+        if (0xd800..=0xdbff).contains(&u) && state().get(2) == Locale::Utf8 {
+            let low = units.add(i + 1).read();
+            if (0xdc00..=0xdfff).contains(&low) {
+                c = 0x10000 + ((u32::from(u) - 0xd800) << 10) + (u32::from(low) - 0xdc00);
+                used = 2;
+            }
+        }
+        let Some((b, k)) = wide_to_mb(c).filter(|_| !(0xd800..=0xdfff).contains(&c)) else {
+            if out != 0 {
+                GuestPtr::<u64>::new(src).write(units.add(i).addr());
+            }
+            errno::set(EILSEQ);
+            return u64::MAX;
+        };
+        if out != 0 && n + k as u64 > count {
+            GuestPtr::<u64>::new(src).write(units.add(i).addr());
+            return n;
+        }
+        if out != 0 {
+            for (j, &v) in b[..k].iter().enumerate() {
+                dst.add(n as usize + j).write(v);
+            }
+        }
+        if u == 0 {
+            if out != 0 {
+                GuestPtr::<u64>::new(src).write(0);
+            }
+            return n;
+        }
+        n += k as u64;
+        i += used;
+    }
+}
+
 /// `size_t mbrlen(const char *str, size_t count, mbstate_t *mbstate)`:
 /// `mbrtowc(NULL, str, count, mbstate)` with its own internal state.
 #[unsafe(no_mangle)]

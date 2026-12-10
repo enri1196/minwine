@@ -986,3 +986,22 @@ _o_mbsrtowcs = mbsrtowcs
 _o_strcoll = strcoll
 _o_wcsftime = wcsftime
 _o__wfopen_s = _wfopen_s
+; D796: what God of War (2018) and God of War Ragnarok import that
+; minwine lacked.
+_chmod
+_ctime64
+_filelengthi64
+freopen
+_mbschr
+_mbsnbcpy
+_mktemp_s
+qsort_s
+strncat_s
+_telli64
+_ui64tow_s
+_utime64
+wcsncat_s
+wcsrtombs
+wcstok
+_wcsupr
+_wfreopen

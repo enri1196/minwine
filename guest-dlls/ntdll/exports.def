@@ -417,6 +417,7 @@ RtlUpcaseUnicodeStringToAnsiString
 RtlUpcaseUnicodeToMultiByteN
 RtlUpperChar
 RtlUpperString
+RtlUserFiberStart
 RtlUserThreadStart
 RtlValidateHeap
 RtlValidateUnicodeString

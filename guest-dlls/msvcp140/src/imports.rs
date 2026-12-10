@@ -44,10 +44,17 @@ guest_common::imports! { "minwine_ucrtbase", raw_ucrtbase;
     fn setvbuf(file: u64, buffer: u64, mode: i32, size: u64) -> i32;
     fn _lock_file(file: u64) -> ();
     fn _unlock_file(file: u64) -> ();
+    // D796: the current locale's LC_CTYPE for `_Getcvt`, and `errno`.
+    fn ___lc_codepage_func() -> u32;
+    fn ___mb_cur_max_func() -> i32;
+    fn ___lc_locale_name_func() -> u64;
+    fn _errno() -> u64;
 }
 
 guest_common::imports! { "minwine_vcruntime140", raw_vcruntime140;
     fn _CxxThrowException(object: u64, info: u64) -> ();
     fn __std_exception_copy(from: u64, to: u64) -> ();
     fn __std_exception_destroy(data: u64) -> ();
+    // D796: `std::uncaught_exception`.
+    fn __uncaught_exception() -> u8;
 }

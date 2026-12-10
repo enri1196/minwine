@@ -48,6 +48,50 @@ pub extern "system" fn GetSidSubAuthorityCount(sid: u64) -> u64 {
     sid + 1
 }
 
+/// The SID at `p` as bytes, when its header is valid (D794).
+fn sid_bytes(p: u64, out: &mut [u8; rtl::sid::length(rtl::sid::MAX_SUB_AUTHORITIES)]) -> Option<usize> {
+    let mut header = [0u8; 8];
+    ptr::read_bytes_into(GuestPtr::new(p), &mut header);
+    if !rtl::sid::valid_header(&header) {
+        return None;
+    }
+    let len = rtl::sid::length(header[1]);
+    ptr::read_bytes_into(GuestPtr::new(p), &mut out[..len]);
+    Some(len)
+}
+
+/// `BOOL EqualSid(PSID pSid1, PSID pSid2)` (D794): TRUE when both are
+/// valid and equal byte for byte (Learn); the last error is 0 on an answer
+/// and ERROR_INVALID_SID (inferred) when either is not valid.
+#[unsafe(no_mangle)]
+pub extern "system" fn EqualSid(a: u64, b: u64) -> u32 {
+    let (mut x, mut y) = (
+        [0u8; rtl::sid::length(rtl::sid::MAX_SUB_AUTHORITIES)],
+        [0u8; rtl::sid::length(rtl::sid::MAX_SUB_AUTHORITIES)],
+    );
+    let (Some(n), Some(m)) = (sid_bytes(a, &mut x), sid_bytes(b, &mut y)) else {
+        return fail(INVALID_SID);
+    };
+    ptr::set_last_error(0);
+    u32::from(x.get(..n) == y.get(..m))
+}
+
+/// `DWORD GetLengthSid(PSID pSid)` (D794): `8 + 4 * SubAuthorityCount`,
+/// not checked (Learn: the SID must be valid).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetLengthSid(sid: u64) -> u32 {
+    rtl::sid::length(GuestPtr::<u8>::new(sid + 1).read()) as u32
+}
+
+/// `BOOL IsValidSid(PSID pSid)` (D794): revision 1 and at most 15
+/// sub-authorities.
+#[unsafe(no_mangle)]
+pub extern "system" fn IsValidSid(sid: u64) -> u32 {
+    let mut header = [0u8; 8];
+    ptr::read_bytes_into(GuestPtr::new(sid), &mut header);
+    u32::from(rtl::sid::valid_header(&header))
+}
+
 const INVALID_PARAMETER: u32 = 87;
 const INSUFFICIENT_BUFFER: u32 = 122;
 const NOT_ENOUGH_MEMORY: u32 = 8;
@@ -159,10 +203,50 @@ pub extern "system" fn FreeSid(sid: u64) -> u64 {
     0
 }
 
+/// `TokenUser`.
+const TOKEN_USER: u32 = 1;
+/// `TOKEN_QUERY`.
+const TOKEN_QUERY: u32 = 0x8;
+
+/// A `TOKEN_USER` with room for its SID after it.
+#[repr(C)]
+struct TokenUserBuf {
+    /// `SID_AND_ATTRIBUTES`: the SID's address and the attributes.
+    user: [u64; 2],
+    sid: [u8; rtl::sid::length(rtl::sid::MAX_SUB_AUTHORITIES)],
+}
+
+/// The process token's user SID (D794): the prefix's user, as
+/// `NtQueryInformationToken(TokenUser)` gives it.
+fn token_user(out: &mut [u8; rtl::sid::length(rtl::sid::MAX_SUB_AUTHORITIES)]) -> Option<usize> {
+    let mut token = 0u64;
+    let current = u64::MAX; // NtCurrentProcess()
+    if !NtStatus(imports::NtOpenProcessToken(current, TOKEN_QUERY, ptr::addr_of(&mut token))).is_success() {
+        return None;
+    }
+    let mut buf = TokenUserBuf { user: [0; 2], sid: [0; rtl::sid::length(rtl::sid::MAX_SUB_AUTHORITIES)] };
+    let mut need = 0u32;
+    let size = size_of::<TokenUserBuf>() as u32;
+    let st = imports::NtQueryInformationToken(token, TOKEN_USER, ptr::addr_of(&mut buf), size, ptr::addr_of(&mut need));
+    imports::NtClose(token);
+    if !NtStatus(st).is_success() {
+        return None;
+    }
+    let mut header = [0u8; 8];
+    header.copy_from_slice(buf.sid.first_chunk::<8>()?);
+    if !rtl::sid::valid_header(&header) {
+        return None;
+    }
+    *out = buf.sid;
+    Some(rtl::sid::length(header[1]))
+}
+
 /// `BOOL CheckTokenMembership(HANDLE TokenHandle, PSID SidToCheck, PBOOL
-/// IsMember)` (D738 item 12). NULL is the calling thread's token, a copy
-/// of the process's primary token (minwine has no impersonation): the SID
-/// is a member when it is one of the groups the token has enabled
+/// IsMember)` (D738 item 12, D794). NULL is the calling thread's token, a
+/// copy of the process's primary token (minwine has no impersonation): the
+/// SID is a member when it is the token's user (D794: Windows' membership
+/// check counts the user SID, Learn's `CheckTokenMembership` "enabled in
+/// the token") or one of the groups the token has enabled
 /// (`rtl::sid::ENABLED_GROUPS`, inferred). A token handle must be an
 /// impersonation token (Learn); every minwine token is a primary one, so it
 /// is `ERROR_NO_IMPERSONATION_TOKEN` (inferred), and a handle that is not
@@ -188,6 +272,8 @@ pub extern "system" fn CheckTokenMembership(token: u64, sid: u64, member: u64) -
     let len = s::length(header[1]);
     let mut bytes = [0u8; s::length(s::MAX_SUB_AUTHORITIES)];
     ptr::read_bytes_into(GuestPtr::new(sid), &mut bytes[..len]);
-    ptr::write_u32(member, u32::from(s::is_enabled_group(&bytes[..len])));
+    let mut user = [0u8; s::length(s::MAX_SUB_AUTHORITIES)];
+    let is_user = token_user(&mut user).is_some_and(|n| user.get(..n) == bytes.get(..len));
+    ptr::write_u32(member, u32::from(is_user || s::is_enabled_group(&bytes[..len])));
     1
 }

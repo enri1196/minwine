@@ -549,3 +549,18 @@ pub extern "C" fn _wasctime(src: u64) -> u64 {
     let out = field!(errno::ptd(), Ptd.wasctime).addr();
     if asctime_buffer(out, 26, src, true) != 0 { 0 } else { out }
 }
+
+/// `char *_ctime64(const __time64_t *sourceTime)` (D796), Learn "ctime,
+/// ...": `asctime(_localtime64(sourceTime))`, so it shares the thread's
+/// `tm` with `gmtime` and `localtime` and its text buffer with `asctime`.
+/// A NULL or negative time is an invalid parameter (NULL, `EINVAL`); a
+/// time past 23:59:59 December 31, 3000 UTC is NULL with `EINVAL` without
+/// the handler, as `_localtime64` reports it.
+#[unsafe(no_mangle)]
+pub extern "C" fn _ctime64(src: u64) -> u64 {
+    let tm = _localtime64(src);
+    if tm == 0 {
+        return 0;
+    }
+    asctime(tm)
+}

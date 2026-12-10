@@ -320,7 +320,23 @@ pub fn handle<R: Runtime, T: Tables>(
         } else {
             Target::Ip(field!(d, DispatcherContext.target_ip).read())
         };
+        // D796: `__uncaught_exceptions` counts the frames whose unwind
+        // actions run for a thrown C++ exception: to a catch block (our
+        // consolidation record over the C++ record) or to an SEH handler
+        // (the C++ record itself). A longjmp or an SEH exception is not a
+        // thrown exception (Learn's `uncaught_exception`). An action that
+        // leaves by a C++ exception terminates (the guarded caller), so
+        // the count is restored on every return.
+        let thrown =
+            is_cxx(record) || (is_ours(record) && is_cxx(field!(params_of(record), ConsolidationParams.record).read()));
+        let unwinding = field!(block::<R>(), ThreadExceptionBlock.unwinding);
+        if thrown {
+            unwinding.write(unwinding.read().wrapping_add(1));
+        }
         frame::unwind(&mut env, t, &f, target).unwrap_or_else(bad);
+        if thrown {
+            unwinding.write(unwinding.read().saturating_sub(1));
+        }
         return disp::CONTINUE_SEARCH;
     }
     let (exc_record, exc) = exception_of(&env.mem, record);

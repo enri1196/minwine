@@ -9,6 +9,7 @@
 //! - [`sync`]: events, mutexes, semaphores, waits, condition variables,
 //!   one-time initialization, address waits, barriers (M6);
 //! - [`thread`]: threads (M6);
+//! - [`fiber`]: fibers (M11, D795);
 //! - [`pool`]: the thread pool (M6);
 //! - [`module`]: `LoadLibrary`, `GetProcAddress`, module names;
 //! - [`env`]: the environment and the command line;
@@ -40,6 +41,7 @@ pub mod create;
 pub mod env;
 pub mod error;
 pub mod except;
+pub mod fiber;
 pub mod file;
 pub mod file_version;
 pub mod fileops;

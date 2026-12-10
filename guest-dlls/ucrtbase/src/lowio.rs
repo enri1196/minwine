@@ -449,6 +449,30 @@ pub extern "C" fn _lseeki64(fd: i32, offset: i64, origin: i32) -> i64 {
     pos
 }
 
+/// `__int64 _telli64(int fd)` (D796): `_lseeki64(fd, 0, SEEK_CUR)` (Learn
+/// "_tell, _telli64": the position, or -1 with `EBADF` for a bad
+/// descriptor after the invalid-parameter handler).
+#[unsafe(no_mangle)]
+pub extern "C" fn _telli64(fd: i32) -> i64 {
+    _lseeki64(fd, 0, 1)
+}
+
+/// `__int64 _filelengthi64(int fd)` (D796): the end's offset, the position
+/// put back (Learn "_filelength, _filelengthi64": a bad descriptor is an
+/// invalid parameter, -1 with `EBADF`).
+#[unsafe(no_mangle)]
+pub extern "C" fn _filelengthi64(fd: i32) -> i64 {
+    let here = _lseeki64(fd, 0, 1);
+    if here < 0 {
+        return -1;
+    }
+    let end = _lseeki64(fd, 0, 2);
+    if end != here {
+        _lseeki64(fd, here, 0);
+    }
+    end
+}
+
 /// `long _lseek(int fd, long offset, int origin)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _lseek(fd: i32, offset: i32, origin: i32) -> i32 {

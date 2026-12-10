@@ -86,6 +86,25 @@ pub extern "C" fn qsort(base: u64, number: u64, width: u64, cmp: u64) {
     );
 }
 
+/// `void qsort_s(void *base, size_t number, size_t width, int (__cdecl
+/// *compare)(void *, const void *, const void *), void *context)` (D796),
+/// Learn "qsort_s": `qsort`'s sort, `compare(context, a, b)`. Learn's
+/// table: a NULL base with elements, a zero width and a NULL comparison
+/// are invalid parameters (`EINVAL`), whatever the count for the last two.
+#[unsafe(no_mangle)]
+pub extern "C" fn qsort_s(base: u64, number: u64, width: u64, cmp: u64, context: u64) {
+    if cmp == 0 || width == 0 || (base == 0 && number != 0) || number.checked_mul(width).is_none() {
+        invalid::fail(());
+        return;
+    }
+    let at = |i: usize| base + i as u64 * width;
+    sort::heapsort(
+        number as usize,
+        |i, j| (ptr::call3(cmp, context, at(i), at(j)) as i32) < 0,
+        |i, j| swap(at(i), at(j), width),
+    );
+}
+
 /// `void *bsearch(const void *key, const void *base, size_t number, size_t
 /// width, int (__cdecl *compare)(const void *key, const void *datum))`
 #[unsafe(no_mangle)]

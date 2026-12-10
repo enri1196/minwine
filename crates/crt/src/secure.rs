@@ -85,6 +85,37 @@ pub fn room(size: u64, dst_len: u64) -> u64 {
     size.saturating_sub(dst_len)
 }
 
+/// How many source units `strncat_s` must measure: the room left after
+/// the destination's `dst_len` units, or the count when that is smaller.
+pub fn nconcat_limit(size: u64, dst_len: u64, count: u64) -> u64 {
+    ncopy_limit(room(size, dst_len), count)
+}
+
+/// `strncat_s` and `wcsncat_s` (D796, Learn "strncat_s, ..."): `dst_len`
+/// as for [`concat`], `src_avail` the source length measured up to
+/// [`nconcat_limit`] (`None` for a NULL source). Learn's table: a NULL or
+/// unterminated destination and a NULL source are `EINVAL` with the
+/// destination unchanged; Learn's remarks: a zero size is `EINVAL`
+/// unchanged (the table's `ERANGE` row disagrees; the remarks and
+/// [`concat`] agree), and `D = min(count, strlen(src))` units that leave no
+/// room for the terminator clear the destination with `ERANGE`, which
+/// Learn's example output shows. `_TRUNCATE` appends what fits and returns
+/// `STRUNCATE` when it cut.
+pub fn nconcat(dst: bool, size: u64, dst_len: u64, src_avail: Option<u64>, count: u64) -> Outcome {
+    if !dst || size == 0 {
+        return fail(EINVAL, false);
+    }
+    let Some(avail) = src_avail else { return fail(EINVAL, false) };
+    if dst_len >= size {
+        return fail(EINVAL, false);
+    }
+    let room = size - dst_len;
+    if avail < room {
+        return Write { at: dst_len, n: avail, ret: 0 };
+    }
+    if count == TRUNCATE { Write { at: dst_len, n: room - 1, ret: STRUNCATE } } else { fail(ERANGE, true) }
+}
+
 /// D204 / Windows run 42213276670: single-wchar APIs replace non-BMP scalars.
 pub fn single_wchar(ch: u32) -> u16 {
     if ch > 0xffff { 0xfffd } else { ch as u16 }
@@ -249,6 +280,33 @@ mod tests {
         assert_eq!(concat(true, 0, 0, Some(0)), Fail { errno: EINVAL, clear: false });
         assert_eq!(room(16, 5), 11);
         assert_eq!(room(4, 9), 0);
+    }
+
+    #[test]
+    fn nconcat_follows_learns_examples() {
+        // Learn's 10-unit examples: "hi " + 4, 5 and 6 of "there".
+        for (count, want) in [(4, 4), (5, 5), (6, 5)] {
+            let avail = 5u64.min(nconcat_limit(10, 3, count));
+            assert_eq!(nconcat(true, 10, 3, Some(avail), count), Write { at: 3, n: want, ret: 0 });
+        }
+        // "hello " + 4 of "there" into 10: no room for the terminator.
+        let avail = 5u64.min(nconcat_limit(10, 6, 4));
+        assert_eq!(nconcat(true, 10, 6, Some(avail), 4), Fail { errno: ERANGE, clear: true });
+        // _TRUNCATE: "hello " + "there" cuts to "hello the"; "!" fits.
+        let avail = 5u64.min(nconcat_limit(10, 6, TRUNCATE));
+        assert_eq!(nconcat(true, 10, 6, Some(avail), TRUNCATE), Write { at: 6, n: 3, ret: STRUNCATE });
+        assert_eq!(nconcat(true, 10, 6, Some(1), TRUNCATE), Write { at: 6, n: 1, ret: 0 });
+        // Learn's "12" + 3 of "34567" into 5 units.
+        assert_eq!(nconcat(true, 5, 2, Some(3u64.min(nconcat_limit(5, 2, 3))), 3), Fail { errno: ERANGE, clear: true });
+        // The table: NULL or unterminated destination, NULL source, size 0.
+        assert_eq!(nconcat(false, 10, 0, Some(1), 1), Fail { errno: EINVAL, clear: false });
+        assert_eq!(nconcat(true, 4, 4, Some(0), 1), Fail { errno: EINVAL, clear: false });
+        assert_eq!(nconcat(true, 10, 0, None, 1), Fail { errno: EINVAL, clear: false });
+        assert_eq!(nconcat(true, 0, 0, Some(0), 1), Fail { errno: EINVAL, clear: false });
+        // A count of 0 appends nothing.
+        assert_eq!(nconcat(true, 4, 3, Some(0), 0), Write { at: 3, n: 0, ret: 0 });
+        assert_eq!(nconcat_limit(10, 3, 4), 4);
+        assert_eq!(nconcat_limit(10, 3, TRUNCATE), 7);
     }
 
     #[test]

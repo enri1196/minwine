@@ -535,9 +535,3 @@ pub extern "system" fn SetThreadStackGuarantee(size: u64) -> u32 {
     write_u32(size, 0);
     TRUE
 }
-
-/// `BOOL IsThreadAFiber(void)`: there are no fibers (D75).
-#[unsafe(no_mangle)]
-pub extern "system" fn IsThreadAFiber() -> u32 {
-    FALSE
-}

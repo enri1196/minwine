@@ -176,6 +176,8 @@ guest_common::imports! {
     fn RtlFlsGetValue(index: u32, value: u64) -> u32;
     fn RtlFlsSetValue(index: u32, value: u64) -> u32;
     fn RtlProcessFlsData(data: u64, flags: u32) -> ();
+    // Where a new fiber starts (D795): its address only, never called.
+    fn RtlUserFiberStart() -> ();
     fn TpAllocPool(pool: u64, reserved: u64) -> u32;
     fn TpSetPoolMinThreads(pool: u64, min: u32) -> u32;
     fn TpSetPoolStackInformation(pool: u64, info: u64) -> u32;
@@ -227,3 +229,44 @@ guest_common::imports! {
 }
 
 guest_common::process_heap!(RtlAllocateHeap, RtlReAllocateHeap, RtlFreeHeap);
+
+/// The address of ntdll's `RtlUserFiberStart`, where a new fiber's first
+/// switch lands (fiber.rs, D795).
+pub fn user_fiber_start() -> u64 {
+    #[cfg(windows)]
+    {
+        raw::RtlUserFiberStart as unsafe extern "system" fn() as usize as u64
+    }
+    #[cfg(not(windows))]
+    {
+        0
+    }
+}
+
+// The register switch of fiber.rs's assembly (D795).
+#[cfg(windows)]
+unsafe extern "system" {
+    fn minwine_fiber_switch(save: u64, load: u64);
+}
+
+/// Save the caller's nonvolatile registers, MXCSR and the x87 control
+/// word in the `FiberContext` at `save`, then load those at `load` and
+/// continue where they were saved (fiber.rs, D795). Returns when another
+/// switch loads `save` again.
+pub fn fiber_switch(save: u64, load: u64) {
+    #[cfg(windows)]
+    // SAFETY: `minwine_fiber_switch` writes only the `FiberContext` at
+    // `save` and reads the one at `load`, which kernelbase allocated and
+    // filled (a saved switch, or a new fiber's start at
+    // `RtlUserFiberStart` on its own committed stack). Every register the
+    // Win64 convention keeps is as it was when this call returns, which
+    // happens when a later switch loads `save`.
+    unsafe {
+        minwine_fiber_switch(save, load)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (save, load);
+        guest_common::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED)
+    }
+}

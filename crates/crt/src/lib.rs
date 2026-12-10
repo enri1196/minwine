@@ -16,6 +16,8 @@
 //!   vcruntime140_1 (D165, D168);
 //! - [`iostream`]: msvcp140's `num_put` and `num_get` conversions (D169);
 //! - [`syserr`]: msvcp140's error texts and Win32 error mapping (D169);
+//! - [`multprec`]: msvcp140's `_MP_*` multiprecision helpers, and
+//!   [`xlocinfo`]: its `_Mbrtowc` and `_Locinfo` names (D796);
 //! - [`sort`]: `qsort`, `bsearch` and `rand`; [`fileinfo`]: open flags and
 //!   `_stat64`; [`calendar`]: `gmtime`, `localtime`, `mktime`, `strftime` (D178);
 //! - [`secure`]: the bounded `_s` string copies, restartable UTF-8 and
@@ -44,6 +46,7 @@ pub mod errtext;
 pub mod float;
 pub mod iostream;
 pub mod math;
+pub mod multprec;
 pub mod pathroot;
 pub mod printf;
 pub mod rterr;
@@ -64,3 +67,4 @@ pub mod sort;
 pub mod spawn;
 pub mod time;
 pub mod windows_collation;
+pub mod xlocinfo;

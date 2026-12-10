@@ -110,6 +110,17 @@ pub extern "C" fn _wchmod(path: u64, pmode: i32) -> i32 {
     os(SetFileAttributesW(path, a))
 }
 
+/// `int _chmod(const char *filename, int pmode)` (D796): `_wchmod` of the
+/// name converted as every narrow name is; NULL is an invalid parameter
+/// (Learn "_chmod, _wchmod": -1 with `EINVAL`).
+#[unsafe(no_mangle)]
+pub extern "C" fn _chmod(path: u64, pmode: i32) -> i32 {
+    if path == 0 {
+        return invalid::fail(-1);
+    }
+    with_wide(path, -1, |w| _wchmod(w, pmode))
+}
+
 /// `wchar_t *_wgetcwd(wchar_t *buffer, int maxlen)`: with a NULL buffer, a
 /// new block of at least `maxlen` units the caller frees; `ERANGE` when the
 /// directory does not fit.

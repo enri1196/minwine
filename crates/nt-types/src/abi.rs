@@ -123,12 +123,12 @@ pub use gdiplus::{GdiplusStartupInput, GdiplusStartupOutput, ImageCodecInfo, Rec
 pub use imm::{CandidateForm, CompositionForm, InputContext};
 pub use inet::UrlComponents;
 pub use info::{
-    AccessAllowedAce, AceHeader, Acl, CountedReasonContextHead, EventBasicInformation, FileIoCompletionInformation,
-    IoCompletionBasicInformation, KernelUserTimes, MutantBasicInformation, MutantOwnerInformation,
-    ObjectBasicInformation, ObjectHandleFlagInformation, ObjectTypeInformation, ProcessBasicInformation,
-    SectionBasicInformation, SectionImageInformation, SecurityDescriptor, SecurityDescriptorRelative,
-    SemaphoreBasicInformation, Sid, SidAndAttributes, TimerBasicInformation, TimerSetCoalescableTimerInfo,
-    TokenMandatoryLabel,
+    AccessAllowedAce, AceHeader, Acl, CountedReasonContextHead, EventBasicInformation, ExplicitAccess,
+    FileIoCompletionInformation, IoCompletionBasicInformation, KernelUserTimes, MutantBasicInformation,
+    MutantOwnerInformation, ObjectBasicInformation, ObjectHandleFlagInformation, ObjectTypeInformation,
+    ProcessBasicInformation, SectionBasicInformation, SectionImageInformation, SecurityDescriptor,
+    SecurityDescriptorRelative, SemaphoreBasicInformation, Sid, SidAndAttributes, TimerBasicInformation,
+    TimerSetCoalescableTimerInfo, TokenMandatoryLabel, Trustee,
 };
 pub use ldr::{LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo, PebLdrData};
 pub use mmdeviceapi::{

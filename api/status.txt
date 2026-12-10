@@ -783,7 +783,14 @@ kernelbase.dll InitOnceBeginInitialize                  tested   tests=conforman
 kernelbase.dll InitOnceComplete                         tested   tests=conformance:k32_locks
 kernelbase.dll InitOnceExecuteOnce                      tested   tests=conformance:k32_locks
 kernelbase.dll InitializeSynchronizationBarrier         tested   tests=conformance:k32_locks
-kernelbase.dll IsThreadAFiber                           partial  tests=conformance:k32_threads   # always FALSE: no fibers (D75)
+kernelbase.dll IsThreadAFiber                           tested   tests=conformance:k32_threads,conformance:m11_fibers   # TEB.SameTebFlags.HasFiberData, set from ConvertThreadToFiber to ConvertFiberToThread (inferred, D795)
+kernelbase.dll ConvertThreadToFiber                     tested   tests=conformance:m11_fibers   # as ConvertThreadToFiberEx with no flags (D795)
+kernelbase.dll ConvertThreadToFiberEx                   partial  tests=conformance:m11_fibers   # the thread's first fiber on its own stack, with its FLS values; a second call ERROR_ALREADY_FIBER, an unknown flag 87 (inferred, D795)
+kernelbase.dll CreateFiber                              tested   tests=conformance:m11_fibers   # CreateFiberEx with dwStackSize the commit size (Learn) (D795)
+kernelbase.dll CreateFiberEx                            partial  tests=conformance:m11_fibers,rtl::fiber   # sizes as Learn's Thread Stack Size; the stack reserved and committed but for its lowest page, as a thread's; starts at ntdll RtlUserFiberStart (D795)
+kernelbase.dll SwitchToFiber                            partial  tests=conformance:m11_fibers   # nonvolatile registers, XMM6-15, MXCSR and the x87 control word on every switch; the TEB stack fields, FlsData, GuaranteedStackBytes and FiberData; not the activation-context stack (D795)
+kernelbase.dll DeleteFiber                              tested   tests=conformance:m11_fibers   # the running fiber: ExitThread(1), the code inferred; another: its FLS callbacks, values, stack and block freed (D795)
+kernelbase.dll ConvertFiberToThread                     partial  tests=conformance:m11_fibers   # frees the running fiber's block (Learn); on a plain thread ERROR_ALREADY_THREAD (inferred, D795)
 kernelbase.dll OpenEventA                               tested   tests=conformance:k32_threads
 kernelbase.dll OpenEventW                               tested   tests=conformance:k32_threads
 kernelbase.dll OpenMutexA                               tested   tests=conformance:k32_threads
@@ -897,6 +904,7 @@ ntdll.dll RtlTryAcquireSRWLockExclusive                 tested   tests=conforman
 ntdll.dll RtlTryAcquireSRWLockShared                    tested   tests=conformance:k32_locks
 ntdll.dll RtlTryConvertSRWLockSharedToExclusiveOrRelease tested   tests=conformance:m6_selfcheck
 ntdll.dll RtlUserThreadStart                            tested   tests=conformance:k32_threads,conformance:k32_tlsthreads
+ntdll.dll RtlUserFiberStart                             tested   tests=conformance:m11_fibers   # minwine's entry (R12 the routine, R13 its parameter) with RtlUserThreadStart's __except; a returning routine ends the thread with its RAX (inferred, D795)
 ntdll.dll RtlWaitOnAddress                              tested   tests=conformance:k32_locks,conformance:ntdll_sync
 ntdll.dll RtlWakeAddressAll                             tested   tests=conformance:k32_locks,conformance:ntdll_sync
 ntdll.dll RtlWakeAddressAllNoFence                      tested   tests=conformance:m6_selfcheck
@@ -2404,12 +2412,15 @@ ntdll.dll NtOpenProcessToken                           partial  tests=conformanc
 ntdll.dll ZwOpenProcessToken                           partial  tests=conformance:m9_second_instance,nt_layer::tokens   # (alias of NtOpenProcessToken)
 ntdll.dll NtOpenProcessTokenEx                         partial  tests=conformance:m9_second_instance,nt_layer::tokens   # D543: as NtOpenProcessToken; HandleAttributes OBJ_INHERIT only
 ntdll.dll ZwOpenProcessTokenEx                         partial  tests=conformance:m9_second_instance,nt_layer::tokens   # (alias of NtOpenProcessTokenEx)
-ntdll.dll NtQueryInformationToken                      partial  tests=conformance:m9_second_instance,nt_layer::tokens   # D543: TokenIntegrityLevel only (medium, S-1-16-8192, 28 bytes; BUFFER_TOO_SMALL with the size); other valid classes NOT_IMPLEMENTED
-ntdll.dll ZwQueryInformationToken                      partial  tests=conformance:m9_second_instance,nt_layer::tokens   # (alias of NtQueryInformationToken)
+ntdll.dll NtQueryInformationToken                      partial  tests=conformance:m9_second_instance,conformance:m11_token_user,nt_layer::tokens   # D543: TokenIntegrityLevel (medium, S-1-16-8192, 28 bytes; BUFFER_TOO_SMALL with the size); D794: TokenUser, the prefix's user SID; other valid classes NOT_IMPLEMENTED
+ntdll.dll ZwQueryInformationToken                      partial  tests=conformance:m9_second_instance,conformance:m11_token_user,nt_layer::tokens   # (alias of NtQueryInformationToken)
 kernelbase.dll OpenProcessToken                        partial  tests=conformance:m9_second_instance,nt_layer::tokens   # D543: read-only tokens; other rights ERROR_ACCESS_DENIED
-kernelbase.dll GetTokenInformation                     partial  tests=conformance:m9_second_instance,nt_layer::tokens   # D543: TokenIntegrityLevel only (medium); other classes ERROR_CALL_NOT_IMPLEMENTED
+kernelbase.dll GetTokenInformation                     partial  tests=conformance:m9_second_instance,conformance:m11_token_user,nt_layer::tokens   # D543: TokenIntegrityLevel (medium); D794: TokenUser; other classes ERROR_CALL_NOT_IMPLEMENTED
 kernelbase.dll GetSidSubAuthority                      implemented   # D543: the address of sub-authority n, unchecked, last error 0 (as on Windows)
 kernelbase.dll GetSidSubAuthorityCount                 implemented   # D543: the address of the count, last error 0
+kernelbase.dll EqualSid                                tested   tests=conformance:m11_token_user   # byte equality of two valid SIDs; ERROR_INVALID_SID otherwise, inferred (D794)
+kernelbase.dll GetLengthSid                            implemented   # 8 + 4 * SubAuthorityCount, unchecked (D794)
+kernelbase.dll IsValidSid                              implemented   # revision 1, at most 15 sub-authorities (D794)
 kernelbase.dll QueryFullProcessImageNameW              partial  tests=conformance:m9_second_instance,nt_layer::family::tests   # D543: the process itself and family members, as GetModuleFileNameW(0) gives it there; flags 0 only (PROCESS_NAME_NATIVE ERROR_INVALID_PARAMETER); another member's path over 1,023 units ERROR_FILENAME_EXCED_RANGE
 kernelbase.dll GetOverlappedResult                      tested   tests=conformance:m9_uring,conformance:m9_uring_held   # D260: waits on hEvent, or on the file handle when it is NULL, only while Internal is STATUS_PENDING
 kernelbase.dll GetOverlappedResultEx                    tested   tests=conformance:m9_uring,conformance:m9_uring_held   # D260: ERROR_IO_INCOMPLETE for 0 ms, WAIT_TIMEOUT, WAIT_IO_COMPLETION when alertable; a wait that ends while still pending is ERROR_IO_INCOMPLETE (minwine's choice)
@@ -4140,7 +4151,7 @@ shlwapi.dll ColorHLSToRGB                         partial  tests=conformance:t46
 shlwapi.dll ColorAdjustLuma                       partial  tests=conformance:t46_step2,shell::color   # n in 0.1% of the range, added with fScale, clamped to 0..240 (D738 item 11)
 kernelbase.dll AllocateAndInitializeSid           partial  tests=conformance:t46_step2,rtl::sid   # a process-heap SID; more than 8 ERROR_INVALID_SID, inferred (D738 item 12)
 kernelbase.dll FreeSid                            partial  tests=conformance:t46_step2   # the process-heap block freed, NULL; limit freesid-failure: never hands the SID back (D738 item 12)
-kernelbase.dll CheckTokenMembership               partial  tests=conformance:t46_step2,rtl::sid   # NULL token: the medium-level token's enabled groups, Administrators not; limit token-user; token handles ERROR_NO_IMPERSONATION_TOKEN, inferred (D738 item 12)
+kernelbase.dll CheckTokenMembership               partial  tests=conformance:t46_step2,conformance:m11_token_user,rtl::sid   # NULL token: the token's user (D794) and the medium-level token's enabled groups, Administrators not; token handles ERROR_NO_IMPERSONATION_TOKEN, inferred (D738 item 12)
 
 # M9 Task 46 step 3 (D739): crypt32's ten functions and wintrust's
 # WinVerifyTrust over crates/certs, hashes and signatures through bcrypt.
@@ -4813,4 +4824,42 @@ dbghelp.dll MiniDumpWriteDump                         partial  tests=conformance
 advapi32.dll GetUserNameW                             partial  tests=conformance:m10_witcher_imports   # the USERNAME variable the loader set, not a token's account (D782)
 advapi32.dll ConvertStringSecurityDescriptorToSecurityDescriptorA partial  tests=rtl::sddl   # as the W form over an ASCII string (D793)
 advapi32.dll ConvertStringSecurityDescriptorToSecurityDescriptorW partial  tests=rtl::sddl   # owner, group, DACL and SACL with ACE types A, D, AU, AL, ML; limit sddl: no object, conditional or resource-attribute ACEs, no domain SID aliases (D793)
+advapi32.dll BuildExplicitAccessWithNameA          implemented   # as the W form (D794)
+advapi32.dll BuildExplicitAccessWithNameW          tested   tests=conformance:m11_token_user   # a TRUSTEE_IS_NAME entry (D794)
+advapi32.dll BuildSecurityDescriptorA              partial  tests=rtl::secdesc   # as the W form, names in ANSI (D794)
+advapi32.dll BuildSecurityDescriptorW              partial  tests=conformance:m11_token_user,rtl::secdesc   # access entries merged into the old DACL, canonical order inferred; limit trustee-names: CURRENT_USER and SIDs only; limit build-sd-audit: audit entries ERROR_CALL_NOT_IMPLEMENTED; at most 32 entries (D794)
+advapi32.dll BuildTrusteeWithNameA                implemented   # as the W form (D794)
+advapi32.dll BuildTrusteeWithNameW                implemented   # TRUSTEE_IS_NAME, TRUSTEE_IS_UNKNOWN (D794)
 advapi32.dll GetUserNameA                             partial  tests=conformance:m10_witcher_imports   # as GetUserNameW, in the ANSI code page (D782)
+# M11 (D796): the CRT functions God of War (2018) and Ragnarok import that minwine lacked.
+ucrtbase.dll _chmod                                 tested   tests=conformance:m11_crt_gaps   # _wchmod on the widened name: _S_IWRITE clears FILE_ATTRIBUTE_READONLY, else set; NULL EINVAL with the handler (Learn) (D796)
+ucrtbase.dll _ctime64                               tested   tests=conformance:m11_crt_gaps   # asctime(_localtime64(t)) in the thread's asctime buffer, _localtime64's errors (Learn) (D796)
+ucrtbase.dll _filelengthi64                         tested   tests=conformance:m11_crt_gaps   # the end offset, the position restored; a bad descriptor EBADF with the handler (Learn) (D796)
+ucrtbase.dll _telli64                               tested   tests=conformance:m11_crt_gaps   # _lseeki64(fd, 0, SEEK_CUR) (Learn) (D796)
+ucrtbase.dll freopen                                partial  tests=conformance:m11_crt_gaps   # freopen_s's reopen, the FILE or NULL; an empty name EINVAL with the handler (Learn); a NULL path EBADF without it, as freopen_s (D796)
+ucrtbase.dll _wfreopen                              partial  tests=conformance:m11_crt_gaps   # as freopen with a wide name and mode (D796)
+ucrtbase.dll _mbschr                                tested   tests=conformance:m11_crt_gaps   # the first character equal to c, a lead and trail byte as lead << 8 | trail, the terminator included (Learn); an incomplete character matches nothing (inferred) (D796)
+ucrtbase.dll _mbsnbcpy                              tested   tests=conformance:m11_crt_gaps   # count bytes, NUL-padded, unterminated when cut (Learn); a two-byte character count would split is not copied (inferred) (D796)
+ucrtbase.dll _mktemp_s                              partial  tests=conformance:m11_crt_gaps,crt::fileinfo::tests   # base, a letter from 'a' probed with GetFileAttributesW, five digits of the thread id (Learn); all 26 taken EEXIST and an empty string, no handler (inferred) (D796)
+ucrtbase.dll qsort_s                                tested   tests=conformance:m11_crt_gaps   # qsort with the context as the comparison's first argument; NULL comparison, zero width, NULL base with elements EINVAL (Learn) (D796)
+ucrtbase.dll strncat_s                              tested   tests=conformance:m11_crt_gaps,crt::secure::tests   # Learn's error table and examples, _TRUNCATE STRUNCATE, too small ERANGE and cleared (D796)
+ucrtbase.dll wcsncat_s                              tested   tests=conformance:m11_crt_gaps,crt::secure::tests   # as strncat_s in UTF-16 units (D796)
+ucrtbase.dll _ui64tow_s                             tested   tests=conformance:m11_crt_gaps   # as _ui64toa_s in UTF-16 units (Learn) (D796)
+ucrtbase.dll _utime64                               tested   tests=conformance:m11_crt_gaps   # opens the file for writing and sets its times with _futime64, NULL now; a directory EACCES, a bad time EINVAL with the handler (Learn) (D796)
+ucrtbase.dll wcsrtombs                              tested   tests=conformance:m11_crt_gaps   # wcstombs's conversion from *wcstr, the terminator stored and *wcstr NULL, a character past count not stored, NULL mbstr counts, EILSEQ at the character (Learn); NULL mbstate an internal one (D796)
+ucrtbase.dll wcstok                                 tested   tests=conformance:m11_crt_gaps   # wcstok_s's tokens; a NULL context the thread's own (inferred) (D796)
+ucrtbase.dll _wcsupr                                tested   tests=conformance:m11_crt_gaps   # towupper in place; NULL EINVAL with the handler (Learn) (D796)
+vcruntime140.dll __uncaught_exceptions              tested   tests=conformance:m11_msvcp_gaps   # frames unwinding for a thrown C++ exception, counted by the frame handler (inferred model) (D796)
+vcruntime140.dll __uncaught_exception               tested   tests=conformance:m11_msvcp_gaps   # __uncaught_exceptions() != 0 (D796)
+msvcp140.dll ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@@Z tested   tests=conformance:m11_msvcp_gaps   # [ostream.inserters]: sgetc then snextc into sputc; null badbit, nothing copied failbit, a failed insertion badbit with its character kept; exceptions from the buffers not caught (D169) (D796)
+msvcp140.dll ??Bid@locale@std@@QEAA_KXZ             tested   tests=conformance:m11_msvcp_gaps   # an unstamped id gets ++_Id_cnt under the locale lock, then keeps it (inferred) (D796)
+msvcp140.dll ?_Getcvt@_Locinfo@std@@QEBA?AU_Cvtvec@@XZ tested   tests=conformance:m11_msvcp_gaps   # the current LC_CTYPE from ucrtbase: code page, MB_CUR_MAX, C locale, lead bytes outside it (layout inferred) (D796)
+msvcp140.dll ?get_new_handler@std@@YAP6AXXZXZ       partial  tests=conformance:m11_msvcp_gaps   # NULL: msvcp140's set_new_handler is not exported, so none can be set (D796)
+msvcp140.dll _Mbrtowc                               partial  tests=conformance:m11_msvcp_gaps,crt::xlocinfo::tests   # mbrtowc's results under the _Cvtvec's page: C locale, 1252, UTF-8 restartable; other pages STATUS_NOT_IMPLEMENTED; non-BMP U+FFFD (D796)
+msvcp140.dll ?_MP_Add@std@@YAXQEA_K_K@Z             tested   tests=conformance:m11_msvcp_gaps,crt::multprec::tests   # adds to the 192-bit value (msvcp140's own representation, inferred) (D796)
+msvcp140.dll ?_MP_Get@std@@YA_KQEA_K@Z              tested   tests=conformance:m11_msvcp_gaps,crt::multprec::tests   # the low 64 bits, the remainder after _MP_Rem (D796)
+msvcp140.dll ?_MP_Mul@std@@YAXQEA_K_K1@Z            tested   tests=conformance:m11_msvcp_gaps,crt::multprec::tests   # the 128-bit product, old contents ignored (D796)
+msvcp140.dll ?_MP_Rem@std@@YAXQEA_K_K@Z             tested   tests=conformance:m11_msvcp_gaps,crt::multprec::tests   # the value mod m, m 0 as 2^64 (inferred) (D796)
+msvcp140.dll ?uncaught_exception@std@@YA_NXZ        tested   tests=conformance:m11_msvcp_gaps   # vcruntime140's __uncaught_exception() (Learn) (D796)
+msvcp140.dll ?_W_Getdays@_Locinfo@std@@QEBAPEBGXZ   tested   tests=conformance:m11_msvcp_gaps   # the C names :Sun:Sunday:... in a malloc'd _W_Days, the old one freed (D796)
+msvcp140.dll ?_W_Getmonths@_Locinfo@std@@QEBAPEBGXZ tested   tests=conformance:m11_msvcp_gaps   # the C names :Jan:January:... in _W_Months (D796)

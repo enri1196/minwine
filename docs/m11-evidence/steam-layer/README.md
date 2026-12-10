@@ -256,3 +256,64 @@ Relations only, from both games' logs:
 
 No RemoteStorage, Friends or purchase interface was requested. No
 account value was printed or recorded.
+
+## Slice 6: the token's user, fibers, the CRT gaps and the native probes (D794 to D796)
+
+Release build, the same scripts:
+
+- **God of War (2018), run h1.** It passes its crash client:
+  `BuildSecurityDescriptorW` succeeds, and `CrsClient::startHandler`
+  reports a failure because the handler is hidden. It then reaches its
+  window and the "You need at least Windows 10." box. Frames
+  `target/gow-work/frames/h1-t030.png` to `h1-t195.png` show the box.
+  - The check is versionhelpers.h's `IsWindowsVersionOrGreater(10, 0, 0)`,
+    inlined at 0x1404003a9 to 0x1404003e5:
+    - `VerSetConditionMask` for `VER_MAJORVERSION`, `VER_MINORVERSION` and
+      `VER_SERVICEPACKMAJOR`, each `VER_GREATER_EQUAL`;
+    - then `VerifyVersionInfoW` with an `OSVERSIONINFOEXW` of size 0x11C,
+      major 10;
+    - on failure, `MessageBoxA(NULL, "You need at least Windows 10.", …)`
+      at 0x140400402.
+  - The exe imports no `RtlGetVersion`. `GetVersionExA` is imported, and
+    the same message string has a second reference at 0x140906273.
+- **God of War Ragnarok, run s2.** It passes its crash client and the CRT
+  functions of D796, reaches VKD3D's Vulkan device, then stops at
+  `kernel32!GetSystemFirmwareTable('RSMB', 0, …)` at 0x14037103b. The
+  call reads the SMBIOS table and takes the system UUID from the type 1
+  structure. If the size query returns 0, the function returns at once,
+  but minwine does not export the call. No frames.
+
+The steam lines are unchanged from slice 5, relations only:
+
+- each client loaded with its game's app ID;
+- Ragnarok gets NULL for `SteamController008` and `SteamInput006`, and
+  callback 1040044 passes in the client's layout;
+- God of War asks for no interface the bridge answers NULL.
+
+No RemoteStorage, Friends or purchase interface was requested.
+
+### The native probe set (`.github/workflows/m11-steam-windows.yml`)
+
+Built on Linux, run on windows-2025. No Steam or game is involved. The
+artifact `m11-steam-windows-<run id>` holds each probe's stdout and exit
+code, `source-revision.txt` and `SHA256SUMS`.
+
+- `tests/guest-progs/m11_version_probe.c` copies itself as five variants
+  and prints `GetVersionExW`, `RtlGetVersion`, the PEB's version fields
+  and `VerifyVersionInfoW` at 10.0, 6.3 and 6.2 (D791):
+  - OS 6.0 / subsystem 6.0;
+  - OS 6.0 / subsystem 10.0;
+  - OS 10.0 / subsystem 6.0;
+  - OS 10.0 / subsystem 10.0 (God of War's);
+  - OS 6.0 / subsystem 6.0 with a Windows 10 `supportedOS` manifest.
+- `tests/guest-progs/m11_security_probe.c` covers D793 and D794:
+  - the SDDL part order, bytes and error codes;
+  - TokenUser's layout, and the token's owner, primary group and default
+    DACL;
+  - `BuildExplicitAccessWithNameW`, and `BuildSecurityDescriptorW` for the
+    crash client's call and each `ACCESS_MODE` case.
+
+  SIDs under S-1-5-21 print only as relations.
+- `m11_start_context` (D792), `m11_peb_loader_lock` (D791) and
+  `m11_fibers` (D795) run unchanged. Their "observe" lines and any
+  "FAIL" lines are Windows' answers to the inferred values.

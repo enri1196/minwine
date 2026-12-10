@@ -14,6 +14,9 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlDosPathNameToNtPathName_U_WithStatus(name: u64, nt: u64, file_part: u64, rel: u64) -> u32;
     fn RtlFreeUnicodeString(s: u64) -> ();
     fn NtReplaceKey(new_file: u64, key: u64, old_file: u64) -> u32;
+    fn NtOpenProcessToken(process: u64, access: u32, token: u64) -> u32;
+    fn NtQueryInformationToken(token: u64, class: u32, info: u64, length: u32, ret: u64) -> u32;
+    fn NtClose(handle: u64) -> u32;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;

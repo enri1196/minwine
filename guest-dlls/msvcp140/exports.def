@@ -119,3 +119,17 @@ _Query_perf_frequency
 _Xtime_get_ticks
 ?_Throw_C_error@std@@YAXH@Z
 ?_Fiopen@std@@YAPEAU_iobuf@@PEB_WHH@Z
+; D796: what God of War (2018) and God of War Ragnarok import that
+; minwine lacked.
+??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@@Z
+??Bid@locale@std@@QEAA_KXZ
+?_Getcvt@_Locinfo@std@@QEBA?AU_Cvtvec@@XZ
+?get_new_handler@std@@YAP6AXXZXZ
+_Mbrtowc
+?_MP_Add@std@@YAXQEA_K_K@Z
+?_MP_Get@std@@YA_KQEA_K@Z
+?_MP_Mul@std@@YAXQEA_K_K1@Z
+?_MP_Rem@std@@YAXQEA_K_K@Z
+?uncaught_exception@std@@YA_NXZ
+?_W_Getdays@_Locinfo@std@@QEBAPEBGXZ
+?_W_Getmonths@_Locinfo@std@@QEBAPEBGXZ

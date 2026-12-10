@@ -15,7 +15,7 @@ use crt::iostream::{self, Field, Int, Sink};
 use guest_common::field;
 use guest_common::ptr::{GuestPtr, call1};
 
-use crate::ios::{self, BADBIT};
+use crate::ios::{self, BADBIT, FAILBIT};
 use crate::layout::{IosBase, Ostream, OstreamPart, vbase, vtordisp};
 use crate::{imports, ptr, streambuf};
 
@@ -156,6 +156,43 @@ pub extern "C" fn insert_ostream_manip(this: u64, f: u64) -> u64 {
 #[unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAVios_base@1@AEAV21@@Z@Z")]
 pub extern "C" fn insert_ios_base_manip(this: u64, f: u64) -> u64 {
     call1(f, vbase(this));
+    this
+}
+
+/// `operator<<(basic_streambuf* sb)` (D796), [ostream.inserters]: an
+/// unformatted output function. A null `sb` sets `badbit`; otherwise
+/// characters move from `sb` to the stream until `sb`'s end, or until an
+/// insertion fails (`badbit`; that character stays in `sb`, as `sgetc`
+/// only peeks it). No character inserted sets `failbit`. A failed sentry
+/// does nothing more. `width` is left
+/// as it is, as for every unformatted output function. A C++ exception
+/// from either buffer is not caught here (D169).
+#[unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@@Z")]
+pub extern "C" fn insert_streambuf(this: u64, sb: u64) -> u64 {
+    let ios = vbase(this);
+    let mut state = 0;
+    let mut copied = false;
+    if sentry(this) {
+        if sb == 0 {
+            state |= BADBIT;
+        } else {
+            let out = ios::rdbuf_of(ios);
+            let mut c = streambuf::sgetc(sb);
+            while c != streambuf::EOF {
+                if streambuf::sputc(out, c as u64) == streambuf::EOF {
+                    state |= BADBIT;
+                    break;
+                }
+                copied = true;
+                c = streambuf::snextc(sb);
+            }
+            if !copied {
+                state |= FAILBIT;
+            }
+        }
+    }
+    sentry_end(this);
+    ios::setstate(ios, state, false);
     this
 }
 

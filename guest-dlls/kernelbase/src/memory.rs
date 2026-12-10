@@ -67,6 +67,29 @@ pub extern "system" fn VirtualFree(addr: u64, size: u64, kind: u32) -> u32 {
     VirtualFreeEx(base::CURRENT_PROCESS, addr, size, kind)
 }
 
+/// A fiber's stack (fiber.rs, D795): `reserve` bytes reserved, and all
+/// but the lowest page committed read-write, as a thread's stack is. The
+/// reservation's base, or 0 with the error set.
+pub(crate) fn alloc_stack(reserve: u64) -> u64 {
+    let stack = VirtualAlloc(0, reserve, nt_types::memory::MEM_RESERVE, PAGE_READWRITE);
+    if stack == 0 {
+        return 0;
+    }
+    let page = nt_types::layout::PAGE_SIZE;
+    if VirtualAlloc(stack + page, reserve - page, MEM_COMMIT, PAGE_READWRITE) == 0 {
+        let e = ptr::last_error();
+        VirtualFree(stack, 0, MEM_RELEASE);
+        base::set_error(e);
+        return 0;
+    }
+    stack
+}
+
+/// Release a stack [`alloc_stack`] made.
+pub(crate) fn free_stack(stack: u64) {
+    VirtualFree(stack, 0, MEM_RELEASE);
+}
+
 /// `BOOL VirtualProtectEx(HANDLE hProcess, LPVOID lpAddress, SIZE_T dwSize,
 /// DWORD flNewProtect, PDWORD lpflOldProtect)`
 #[unsafe(no_mangle)]

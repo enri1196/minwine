@@ -61,11 +61,15 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   mirrors the loader lock (D791), and converts security descriptor
   strings (D793). It also runs God of War (2018), the D3D11 target,
   past its SteamStub, `SteamAPI_Init` and DXVK's D3D11 start (D791,
-  SteamClient020, SteamUser021, SteamInput005). Both games now stop in
-  their crash client at `BuildSecurityDescriptorW(CURRENT_USER)`, which
-  needs the token's user SID (`limit token-user`), still undecided.
-  God of War (2018) also waits on a decision about the version reported
-  to an exe whose subsystem version is 10 (D791).
+  SteamClient020, SteamUser021, SteamInput005). Slice 6 makes the
+  token's user the prefix's own user SID and implements
+  `BuildSecurityDescriptorW` with ACL merging (D794), the fiber family
+  (D795) and the CRT functions both games import (D796); both games now
+  get past their crash client. Ragnarok reaches its D3D12 device through
+  VKD3D and stops at `GetSystemFirmwareTable` (the SMBIOS table, a
+  decision for the user). God of War (2018) still shows its "Windows 10"
+  box until the native version probe (`m11-steam-windows.yml`) settles
+  how Windows treats an exe whose subsystem version is 10 (D791).
 
 ## Implemented
 

@@ -86,3 +86,281 @@ pub extern "system" fn ConvertStringSecurityDescriptorToSecurityDescriptorA(
     let bytes = GuestPtr::<u8>::new(s);
     convert(&|i| u16::from(bytes.add(i).read()), len, revision, out, size)
 }
+
+// ---------------------------------------------------------------------------
+// Trustees, explicit access entries and BuildSecurityDescriptor (D794): what
+// the crash client does with the descriptor above. It grants GENERIC_ALL to
+// CURRENT_USER, the token's user, which is the prefix's own user SID
+// (`S-1-5-21-a-b-c-1001`, the registry store's).
+
+use nt_types::abi::{ExplicitAccess, SecurityDescriptor, SecurityDescriptorRelative, Trustee};
+use rtl::secdesc::{self, Entry, Sid};
+use rtl::sid;
+
+const ERROR_CALL_NOT_IMPLEMENTED: u32 = 120;
+const ERROR_INVALID_SID: u32 = 1337;
+const ERROR_NONE_MAPPED: u32 = 1332;
+/// `TRUSTEE_IS_SID`, `TRUSTEE_IS_NAME`.
+const TRUSTEE_IS_SID: u32 = 0;
+const TRUSTEE_IS_NAME: u32 = 1;
+/// `NOT_USED_ACCESS`.
+const NOT_USED_ACCESS: u32 = 0;
+/// The most access entries one call takes (minwine's bound, `limit
+/// build-sd-entries`): they are kept on the stack.
+const MAX_ENTRIES: usize = 32;
+/// `TokenUser`, `TOKEN_QUERY`, `NtCurrentProcess()`.
+const TOKEN_USER: u32 = 1;
+const TOKEN_QUERY: u32 = 0x8;
+const CURRENT_PROCESS: u64 = u64::MAX;
+
+/// `VOID BuildTrusteeWithNameW(PTRUSTEE_W pTrustee, LPWSTR pName)`
+/// (Learn): a trustee of form `TRUSTEE_IS_NAME`, type
+/// `TRUSTEE_IS_UNKNOWN`, no multiple trustee.
+#[unsafe(no_mangle)]
+pub extern "system" fn BuildTrusteeWithNameW(trustee: u64, name: u64) {
+    let t = Trustee { trustee_form: TRUSTEE_IS_NAME, name, ..Default::default() };
+    GuestPtr::<Trustee>::new(trustee).write(t);
+}
+
+/// `BuildTrusteeWithNameA`: as the W form, the name an ANSI string.
+#[unsafe(no_mangle)]
+pub extern "system" fn BuildTrusteeWithNameA(trustee: u64, name: u64) {
+    BuildTrusteeWithNameW(trustee, name);
+}
+
+/// `VOID BuildExplicitAccessWithNameW(PEXPLICIT_ACCESS_W pExplicitAccess,
+/// LPWSTR pTrusteeName, DWORD AccessPermissions, ACCESS_MODE AccessMode,
+/// DWORD Inheritance)` (Learn): the entry with a name trustee as
+/// `BuildTrusteeWithNameW` makes it.
+#[unsafe(no_mangle)]
+pub extern "system" fn BuildExplicitAccessWithNameW(ea: u64, name: u64, permissions: u32, mode: u32, inheritance: u32) {
+    let e = ExplicitAccess {
+        access_permissions: permissions,
+        access_mode: mode,
+        inheritance,
+        trustee_form: TRUSTEE_IS_NAME,
+        trustee_name: name,
+        ..Default::default()
+    };
+    GuestPtr::<ExplicitAccess>::new(ea).write(e);
+}
+
+/// `BuildExplicitAccessWithNameA`: as the W form.
+#[unsafe(no_mangle)]
+pub extern "system" fn BuildExplicitAccessWithNameA(ea: u64, name: u64, permissions: u32, mode: u32, inheritance: u32) {
+    BuildExplicitAccessWithNameW(ea, name, permissions, mode, inheritance);
+}
+
+/// The SID at guest address `p`, if its header is valid.
+fn read_sid(p: u64) -> Option<Sid> {
+    let src = GuestPtr::<u8>::new(p);
+    let mut out: Sid = ([0; sid::length(sid::MAX_SUB_AUTHORITIES)], 0);
+    let mut header = [0u8; 8];
+    for (i, b) in header.iter_mut().enumerate() {
+        *b = src.add(i).read();
+    }
+    if !sid::valid_header(&header) {
+        return None;
+    }
+    out.1 = sid::length(header[1]);
+    for (i, b) in out.0[..out.1].iter_mut().enumerate() {
+        *b = src.add(i).read();
+    }
+    Some(out)
+}
+
+/// A `TOKEN_USER` with room for its SID after it.
+#[repr(C)]
+struct TokenUserBuf {
+    /// `SID_AND_ATTRIBUTES`: the SID's address and the attributes.
+    user: [u64; 2],
+    sid: [u8; sid::length(sid::MAX_SUB_AUTHORITIES)],
+}
+
+/// The process token's user (D794): the prefix's user SID.
+fn current_user() -> Option<Sid> {
+    let mut token = 0u64;
+    if k::NtOpenProcessToken(CURRENT_PROCESS, TOKEN_QUERY, guest_common::ptr::addr_of(&mut token)) != 0 {
+        return None;
+    }
+    let mut buf = TokenUserBuf { user: [0; 2], sid: [0; sid::length(sid::MAX_SUB_AUTHORITIES)] };
+    let mut need = 0u32;
+    let size = size_of::<TokenUserBuf>() as u32;
+    let st = k::NtQueryInformationToken(
+        token,
+        TOKEN_USER,
+        guest_common::ptr::addr_of(&mut buf),
+        size,
+        guest_common::ptr::addr_of(&mut need),
+    );
+    k::NtClose(token);
+    if st != 0 {
+        return None;
+    }
+    let mut header = [0u8; 8];
+    header.copy_from_slice(buf.sid.first_chunk::<8>()?);
+    sid::valid_header(&header).then(|| (buf.sid, sid::length(header[1])))
+}
+
+/// Does the NUL-terminated name at `p` (UTF-16 when `wide`) equal `text`,
+/// ASCII case ignored?
+fn name_is(p: u64, wide: bool, text: &str) -> bool {
+    let unit = |i: usize| -> u16 {
+        if wide { GuestPtr::<u16>::new(p).add(i).read() } else { u16::from(GuestPtr::<u8>::new(p).add(i).read()) }
+    };
+    text.bytes().enumerate().all(|(i, b)| unit(i) < 0x80 && (unit(i) as u8).eq_ignore_ascii_case(&b))
+        && unit(text.len()) == 0
+}
+
+/// A trustee's SID: a SID trustee's own, or `CURRENT_USER`'s (Learn's
+/// special name for the calling thread's user). Other names are
+/// `ERROR_NONE_MAPPED` (`limit trustee-names`: minwine has no account
+/// database to look names up in); other forms and multiple trustees are
+/// `ERROR_INVALID_PARAMETER` (inferred).
+fn trustee_sid(multiple: u64, form: u32, name: u64, wide: bool) -> Result<Sid, u32> {
+    if multiple != 0 || name == 0 {
+        return Err(ERROR_INVALID_PARAMETER);
+    }
+    match form {
+        TRUSTEE_IS_SID => read_sid(name).ok_or(ERROR_INVALID_SID),
+        TRUSTEE_IS_NAME if name_is(name, wide, "CURRENT_USER") => current_user().ok_or(ERROR_NONE_MAPPED),
+        TRUSTEE_IS_NAME => Err(ERROR_NONE_MAPPED),
+        _ => Err(ERROR_INVALID_PARAMETER),
+    }
+}
+
+fn trustee_at(p: u64, wide: bool) -> Result<Option<Sid>, u32> {
+    if p == 0 {
+        return Ok(None);
+    }
+    let t = GuestPtr::<Trustee>::new(p).read();
+    trustee_sid(t.multiple_trustee, t.trustee_form, t.name, wide).map(Some)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_sd(
+    owner: u64,
+    group: u64,
+    count: u32,
+    list: u64,
+    audit_count: u32,
+    old: u64,
+    size_out: u64,
+    sd_out: u64,
+    wide: bool,
+) -> u32 {
+    if sd_out == 0 || size_out == 0 || (count != 0 && list == 0) {
+        return ERROR_INVALID_PARAMETER;
+    }
+    if audit_count != 0 {
+        // `limit build-sd-audit`: audit entries are not merged.
+        return ERROR_CALL_NOT_IMPLEMENTED;
+    }
+    let (owner, group) = match (trustee_at(owner, wide), trustee_at(group, wide)) {
+        (Ok(o), Ok(g)) => (o, g),
+        (Err(e), _) | (_, Err(e)) => return e,
+    };
+    let none: Sid = ([0; sid::length(sid::MAX_SUB_AUTHORITIES)], 0);
+    let mut entries = [Entry { mode: 0, mask: 0, inherit: 0, sid: none }; MAX_ENTRIES];
+    let mut n = 0;
+    for i in 0..count as usize {
+        let e = GuestPtr::<ExplicitAccess>::new(list).add(i).read();
+        if e.access_mode == NOT_USED_ACCESS {
+            continue;
+        }
+        let sid = match trustee_sid(e.trustee_multiple_trustee, e.trustee_form, e.trustee_name, wide) {
+            Ok(s) => s,
+            Err(err) => return err,
+        };
+        let Some(slot) = entries.get_mut(n) else { return ERROR_NOT_ENOUGH_MEMORY };
+        let inherit = u8::try_from(e.inheritance).unwrap_or(u8::MAX);
+        *slot = Entry { mode: e.access_mode, mask: e.access_permissions, inherit, sid };
+        n += 1;
+    }
+    // The old descriptor's parts: self-relative offsets or absolute pointers.
+    let mut parts = [0u64; 4]; // owner, group, sacl, dacl addresses
+    let mut control = 0;
+    if old != 0 {
+        let head = GuestPtr::<SecurityDescriptorRelative>::new(old).read();
+        control = head.control;
+        if control & secdesc::SE_SELF_RELATIVE != 0 {
+            let at = |o: u32| if o == 0 { 0 } else { old + u64::from(o) };
+            parts = [at(head.owner), at(head.group), at(head.sacl), at(head.dacl)];
+        } else {
+            let abs = GuestPtr::<SecurityDescriptor>::new(old).read();
+            parts = [abs.owner, abs.group, abs.sacl, abs.dacl];
+        }
+    }
+    let sid_part = |p: u64| if p == 0 { Ok(None) } else { read_sid(p).map(Some).ok_or(ERROR_INVALID_SID) };
+    let (old_owner, old_group) = match (sid_part(parts[0]), sid_part(parts[1])) {
+        (Ok(o), Ok(g)) => (o, g),
+        (Err(e), _) | (_, Err(e)) => return e,
+    };
+    let (sacl_at, dacl_at) = (parts[2], parts[3]);
+    let read_sacl = move |i: usize| GuestPtr::<u8>::new(sacl_at).add(i).read();
+    let read_dacl = move |i: usize| GuestPtr::<u8>::new(dacl_at).add(i).read();
+    let old_sd = (old != 0).then(|| secdesc::Old {
+        control,
+        owner: old_owner,
+        group: old_group,
+        sacl: (sacl_at != 0).then_some(secdesc::Acl { at: &read_sacl }),
+        dacl: (dacl_at != 0).then_some(secdesc::Acl { at: &read_dacl }),
+    });
+    let entries = &entries[..n];
+    let size = match secdesc::build(old_sd.as_ref(), owner.as_ref(), group.as_ref(), entries, &mut |_, _| {}) {
+        Ok(s) => s,
+        Err(e) => return e.win32(),
+    };
+    let Some(block) = LocalBlock::new(size as u64) else { return ERROR_NOT_ENOUGH_MEMORY };
+    let dst = GuestPtr::<u8>::new(block.addr());
+    let wrote = secdesc::build(old_sd.as_ref(), owner.as_ref(), group.as_ref(), entries, &mut |o, b| {
+        for (i, &v) in b.iter().enumerate() {
+            dst.add(o + i).write(v);
+        }
+    });
+    debug_assert_eq!(wrote, Ok(size));
+    write_u32(size_out, size as u32);
+    write_u64(sd_out, block.into_raw());
+    0
+}
+
+/// `DWORD BuildSecurityDescriptorW(PTRUSTEE_W pOwner, PTRUSTEE_W pGroup,
+/// ULONG cCountOfAccessEntries, PEXPLICIT_ACCESS_W pListOfAccessEntries,
+/// ULONG cCountOfAuditEntries, PEXPLICIT_ACCESS_W pListOfAuditEntries,
+/// PSECURITY_DESCRIPTOR pOldSD, PULONG pSizeNewSD, PSECURITY_DESCRIPTOR
+/// *pNewSD)` (Learn): a self-relative descriptor in `LocalAlloc` memory,
+/// the access entries merged into the old DACL (`rtl::secdesc`), the
+/// owner and group the trustees' or else the old ones'. Returns a Win32
+/// error, `ERROR_SUCCESS` on success.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn BuildSecurityDescriptorW(
+    owner: u64,
+    group: u64,
+    count: u32,
+    list: u64,
+    audit_count: u32,
+    _audit_list: u64,
+    old: u64,
+    size_out: u64,
+    sd_out: u64,
+) -> u32 {
+    build_sd(owner, group, count, list, audit_count, old, size_out, sd_out, true)
+}
+
+/// `BuildSecurityDescriptorA`: as the W form, trustee names in ANSI.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn BuildSecurityDescriptorA(
+    owner: u64,
+    group: u64,
+    count: u32,
+    list: u64,
+    audit_count: u32,
+    _audit_list: u64,
+    old: u64,
+    size_out: u64,
+    sd_out: u64,
+) -> u32 {
+    build_sd(owner, group, count, list, audit_count, old, size_out, sd_out, false)
+}

@@ -1,0 +1,140 @@
+name: m11-steam-windows
+
+# M11 slice 6 native-Windows observation for the Steam-layer games' Win32
+# needs (D791 to D795). Manual only: evidence collection, never run on push
+# or pull request. No Steam and no game runs here: only minwine's own probe
+# programs.
+#
+# Job `build` (Linux, pinned llvm-mingw) builds the probes the same way
+# `cargo xtask guest-progs` does and retains them with their SHA256 and the
+# commit they were built from. Job `run` (windows-2025) checks the hashes,
+# runs each probe with a 120 s limit, and retains its stdout and exit code
+# with a SHA256SUMS file, as one artifact `m11-steam-windows-<run id>`.
+#
+#   m11_version_probe.exe    the version a program sees for OS/subsystem
+#                            versions 6.0 and 10.0 and a Windows 10
+#                            manifest (God of War (2018)'s case, D791)
+#   m11_security_probe.exe   SDDL byte order and errors (D793), the token
+#                            user, BuildExplicitAccessWithNameW and
+#                            BuildSecurityDescriptorW (D794)
+#   m11_start_context.exe    a suspended thread's initial context (D792)
+#   m11_peb_loader_lock.exe  PEB.LoaderLock's LockCount values (D791)
+#   m11_fibers.exe           the fiber family's inferred values (D795)
+#
+# The probes print relations and Windows' own constants only: no SID,
+# name or path of the runner. The job makes no verdict; the self-checking
+# programs print "FAIL <what>" lines where Windows differs from minwine's
+# inference, which is the point of the run.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Pinned toolchain for guest DLLs and test programs (same pin as ci.yml, D15).
+  LLVM_MINGW_VERSION: "20261006"
+  PROBES: "m11_version_probe m11_security_probe m11_start_context m11_peb_loader_lock m11_fibers"
+
+jobs:
+  build:
+    name: build the M11 probes with the pinned llvm-mingw
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+
+      - name: Install llvm-mingw
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$LLVM_MINGW_VERSION" -R mstorsjo/llvm-mingw \
+            -p "llvm-mingw-${LLVM_MINGW_VERSION}-ucrt-ubuntu-*-x86_64.tar.xz" -D "$RUNNER_TEMP"
+          tar -xJf "$RUNNER_TEMP"/llvm-mingw-*.tar.xz -C "$RUNNER_TEMP"
+          echo "$(ls -d "$RUNNER_TEMP"/llvm-mingw-*-x86_64)/bin" >> "$GITHUB_PATH"
+
+      - run: x86_64-w64-mingw32-clang --version
+
+      - name: Build the guest DLLs and test programs
+        run: |
+          cargo xtask guest-dlls --release
+          cargo xtask guest-progs
+
+      - name: Record the binaries, their hashes and the commit they were built from
+        run: |
+          mkdir -p build-output
+          for p in $PROBES; do cp "target/guest-progs/$p.exe" build-output/; done
+          (cd build-output && sha256sum *.exe > SHA256SUMS)
+          echo "$GITHUB_SHA" > build-output/source-revision.txt
+          cat build-output/SHA256SUMS build-output/source-revision.txt
+
+      - name: Retain the built binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: m11-steam-exe-${{ github.run_id }}
+          path: build-output/
+          if-no-files-found: error
+
+  run:
+    name: run the M11 probes on Windows Server 2025
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - name: Download the built binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: m11-steam-exe-${{ github.run_id }}
+          path: binary
+
+      - name: Check the binaries are the ones that were built
+        shell: pwsh
+        run: |
+          foreach ($line in Get-Content binary/SHA256SUMS) {
+            $expected, $name = $line -split '\s+', 2
+            $name = $name.TrimStart('*')
+            $actual = (Get-FileHash -Algorithm SHA256 "binary/$name").Hash.ToLower()
+            "$name expected $expected actual $actual"
+            if ($actual -ne $expected.ToLower()) { throw "$name hash differs from the build job" }
+          }
+
+      - name: Run each probe and record its outputs
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force evidence | Out-Null
+          Copy-Item binary/source-revision.txt evidence/
+          foreach ($p in $env:PROBES -split ' ') {
+            $exe = (Resolve-Path "binary/$p.exe").Path
+            $proc = Start-Process -FilePath $exe -NoNewWindow -PassThru `
+              -RedirectStandardOutput "evidence/$p-stdout.txt" -RedirectStandardError "evidence/$p-stderr.txt"
+            if (-not $proc.WaitForExit(120000)) {
+              $proc.Kill()
+              "timeout" | Out-File -Encoding ascii "evidence/$p-exit.txt"
+            } else {
+              "$($proc.ExitCode)" | Out-File -Encoding ascii "evidence/$p-exit.txt"
+            }
+            "== $p exit $(Get-Content evidence/$p-exit.txt)"
+            Get-Content "evidence/$p-stdout.txt"
+          }
+
+      - name: Hash the outputs
+        if: always()
+        shell: pwsh
+        run: |
+          Get-ChildItem -Path evidence -File | Where-Object { $_.Name -ne 'SHA256SUMS' } | ForEach-Object {
+            "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())  $($_.Name)"
+          } | Out-File -Encoding ascii evidence/SHA256SUMS
+          Get-Content evidence/SHA256SUMS
+
+      - name: Retain the evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m11-steam-windows-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: warn

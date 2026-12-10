@@ -1,0 +1,8 @@
+; vcruntime140's __intrinsic_setjmp (D80, D796), which mingw's import
+; libraries do not carry: `cargo xtask guest-progs` makes
+; libvcruntime140_jmp.a of it (D82) for m11_crt_gaps.c. Its longjmp is
+; reached through GetProcAddress, so the program's own longjmp stays
+; mingw's.
+LIBRARY vcruntime140.dll
+EXPORTS
+__intrinsic_setjmp

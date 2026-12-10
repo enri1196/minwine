@@ -480,6 +480,115 @@ pub extern "C" fn _ismbblead(c: u32) -> i32 {
     i32::from(crt::classification::mbb_lead(crate::imports::GetACP(), c))
 }
 
+/// Whether byte `b` leads a two-byte character of the multibyte code page
+/// (`_ismbblead`'s page, D435).
+fn mb_lead(b: u8) -> bool {
+    crt::classification::mbb_lead(crate::imports::GetACP(), u32::from(b))
+}
+
+/// `unsigned char *_mbschr(const unsigned char *str, unsigned int c)`
+/// (D796), Learn "strchr, wcschr, _mbschr": the first character equal to
+/// `c` (a lead byte and its trail byte as `lead << 8 | trail`), the
+/// terminator included; NULL when there is none. A NULL string is an
+/// invalid parameter (NULL, `EINVAL`). A lead byte followed by the
+/// terminator ends the search with NULL (inferred: an incomplete character
+/// matches nothing).
+#[unsafe(no_mangle)]
+pub extern "C" fn _mbschr(s: u64, c: u32) -> u64 {
+    if s == 0 {
+        return invalid::fail(0);
+    }
+    let p = GuestPtr::<u8>::new(s);
+    let mut i = 0usize;
+    loop {
+        let b = p.add(i).read();
+        if b != 0 && mb_lead(b) {
+            let trail = p.add(i + 1).read();
+            if trail == 0 {
+                return 0;
+            }
+            if (u32::from(b) << 8 | u32::from(trail)) == c {
+                return s + i as u64;
+            }
+            i += 2;
+            continue;
+        }
+        if u32::from(b) == c {
+            return s + i as u64;
+        }
+        if b == 0 {
+            return 0;
+        }
+        i += 1;
+    }
+}
+
+/// `unsigned char *_mbsnbcpy(unsigned char *dest, const unsigned char
+/// *src, size_t count)` (D796), Learn "_mbsnbcpy, _mbsnbcpy_l": copies
+/// `count` bytes of `src`; as `strncpy` (`_tcsncpy`'s mapping) a shorter
+/// source is padded with NULs to `count` and a longer one is not
+/// terminated. A two-byte character that `count` would split is not
+/// copied: its lead byte becomes a NUL (inferred; Learn only says the
+/// function recognizes multibyte characters). A NULL pointer is an invalid
+/// parameter (NULL, `EINVAL`).
+#[unsafe(no_mangle)]
+pub extern "C" fn _mbsnbcpy(dst: u64, src: u64, count: u64) -> u64 {
+    if dst == 0 || src == 0 {
+        return invalid::fail(0);
+    }
+    let (d, s) = (GuestPtr::<u8>::new(dst), GuestPtr::<u8>::new(src));
+    let count = count as usize;
+    let mut i = 0usize;
+    while i < count {
+        let b = s.add(i).read();
+        if b == 0 {
+            break;
+        }
+        if mb_lead(b) {
+            let trail = s.add(i + 1).read();
+            if i + 1 == count || trail == 0 {
+                // The character does not fit, or is incomplete.
+                break;
+            }
+            d.add(i).write(b);
+            d.add(i + 1).write(trail);
+            i += 2;
+            continue;
+        }
+        d.add(i).write(b);
+        i += 1;
+    }
+    while i < count {
+        d.add(i).write(0);
+        i += 1;
+    }
+    dst
+}
+
+/// `wchar_t *_wcsupr(wchar_t *str)` (D796), Learn "_strupr, ..., _wcsupr":
+/// each unit through the locale's `towupper`, in place, the string
+/// returned. A NULL string is an invalid parameter: Learn says the
+/// original string (NULL) comes back with `EINVAL`.
+#[unsafe(no_mangle)]
+pub extern "C" fn _wcsupr(s: u64) -> u64 {
+    if s == 0 {
+        return invalid::fail(0);
+    }
+    let p = GuestPtr::<u16>::new(s);
+    let mut i = 0usize;
+    loop {
+        let c = p.add(i).read();
+        if c == 0 {
+            return s;
+        }
+        let u = towupper(c);
+        if u != c {
+            p.add(i).write(u);
+        }
+        i += 1;
+    }
+}
+
 /// `char *_strdup(const char *s)`: NULL gives NULL.
 #[unsafe(no_mangle)]
 pub extern "C" fn _strdup(s: u64) -> u64 {

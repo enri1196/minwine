@@ -1,0 +1,14 @@
+# M11, D795, self-checking (tests/guest-progs/m11_fibers.c): the fiber
+# family God of War (2018) calls. A thread converted to a fiber, two new
+# fibers in ping-pong keeping their own nonvolatile registers, MXCSR and
+# x87 control word, each fiber's own FLS value and DeleteFiber's FLS
+# callback, deep recursion on a fiber's stack, threads that end through a
+# returning fiber and a fiber deleting itself, ConvertFiberToThread. What
+# D795 infers (the errors of a second conversion and of a conversion back
+# on a plain thread, the exit codes of the ending threads) is printed as
+# "observe" lines for a native run. No native run yet.
+exe = m11_fibers.exe
+since = M10
+oracle = no
+timeout-seconds = 60
+profiles = no-display
