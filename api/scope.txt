@@ -61,8 +61,8 @@ tier dwmapi.dll                    later
 tier dbghelp.dll                   later
 # D735: the absent DLLs (docs/absent-dlls.txt), tracked so the ledger gives
 # each of their exports an explicit post-M9 row (rules absent-*); winhttp
-# (D750), usp10 (D752), comdlg32 and winspool (D753) left the list and keep
-# their tier lines here;
+# (D750), usp10 (D752), comdlg32 and winspool (D753) and secur32 (D779)
+# left the list and keep their tier lines here;
 # ws2_32 is tracked above.
 tier comdlg32.dll                  later
 tier dsound.dll                    later
@@ -134,7 +134,7 @@ plan kernelbase.dll|kernel32.dll|api-ms-win-core-file-l2-*.dll ReplaceFileW M10
 plan kernel32.dll|api-ms-win-core-file-ansi-l2-*.dll ReplaceFileA M10
 
 # ------------------------------------------------------- M10 Witcher 3
-# D770 to D778: what The Witcher 3's DX12 build and its middleware import
+# D770 to D780: what The Witcher 3's DX12 build and its middleware import
 # beyond what minwine had, in the order the launch reached them, placed
 # first so these exact rules win; the rest of each DLL keeps its own rules
 # below. The five DLLs D770 adds are tiered below with the absent DLLs.
@@ -155,6 +155,17 @@ plan dbghelp.dll EnumerateLoadedModules64|StackWalk64|SymCleanup|SymFromAddr|Sym
 plan user32.dll DisableProcessWindowsGhosting|GetKeyboardLayoutNameA|RegisterDeviceNotificationW|UnregisterDeviceNotification M10
 plan shell32.dll SHCreateDirectoryExW M10
 plan ntdll.dll NtQuerySystemInformationEx|ZwQuerySystemInformationEx M10
+# D779: secur32's SSPI tables, with no security packages.
+plan secur32.dll InitSecurityInterfaceA|InitSecurityInterfaceW M10
+plan secur32.dll * later
+# D780: what launches 16 to 22 stopped on: wininet's connection state, the
+# installed memory, COM security, the locale names, _splitpath_s,
+# _dupenv_s and _wgetenv_s.
+plan wininet.dll InternetGetConnectedState M10
+plan kernel32.dll|kernelbase.dll|api-ms-win-core-sysinfo-*.dll GetPhysicallyInstalledSystemMemory M10
+plan combase.dll|ole32.dll CoInitializeSecurity M10
+plan kernel32.dll|kernelbase.dll|api-ms-win-core-localization-*.dll GetUserDefaultLocaleName|GetSystemDefaultLocaleName|LocaleNameToLCID|LCIDToLocaleName|IsValidLocaleName M10
+plan ucrtbase.dll _splitpath_s|_wsplitpath_s|_splitpath|_wsplitpath|_dupenv_s|_wdupenv_s|_wgetenv_s M10
 plan kernel32.dll|kernelbase.dll|api-ms-win-core-sysinfo-*.dll|api-ms-win-core-processthreads-*.dll GetLogicalProcessorInformationEx|GetSystemCpuSetInformation|SetThreadSelectedCpuSets|SetThreadInformation M10
 
 # ------------------------------------------------------- image sections
@@ -190,7 +201,7 @@ plan ws2_32.dll * later
 # winhttp export stays later (and absent, D735's fail-closed thunks).
 plan winhttp.dll WinHttpOpen|WinHttpCloseHandle|WinHttpConnect|WinHttpCrackUrl|WinHttpOpenRequest|WinHttpQueryDataAvailable|WinHttpQueryHeaders|WinHttpReadData|WinHttpReceiveResponse|WinHttpSendRequest|WinHttpSetStatusCallback|WinHttpSetTimeouts M9
 plan winhttp.dll * later
-plan dsound.dll|iphlpapi.dll|opengl32.dll|secur32.dll|setupapi.dll|normaliz.dll|wldap32.dll *   later
+plan dsound.dll|iphlpapi.dll|opengl32.dll|setupapi.dll|normaliz.dll|wldap32.dll *   later
 # D753: comdlg32's tiers A and B, its dialogs built from user32's controls,
 # and winspool's seven functions SumatraPDF 3.6.1 imports, answering as a
 # machine with no printer (Task 46 follow-up); every other export of either
@@ -343,7 +354,6 @@ plan kernel32.dll GetStringTypeExA later
 plan kernel32.dll GetStringTypeExW later
 plan kernel32.dll GetSystemDefaultLCID later
 plan kernel32.dll GetSystemDefaultLangID later
-plan kernel32.dll GetSystemDefaultLocaleName later
 plan kernel32.dll GetThreadLocale later
 plan kernel32.dll GetTimeFormatA later
 plan kernel32.dll GetTimeFormatAWorker later
@@ -351,7 +361,6 @@ plan kernel32.dll GetTimeFormatEx later
 plan kernel32.dll GetTimeFormatWWorker later
 plan kernel32.dll GetUserDefaultGeoName later
 plan kernel32.dll GetUserDefaultLangID later
-plan kernel32.dll GetUserDefaultLocaleName later
 plan kernel32.dll GetUserGeoID later
 plan kernel32.dll IsCalendarLeapDay later
 plan kernel32.dll IsCalendarLeapMonth later
@@ -359,11 +368,8 @@ plan kernel32.dll IsCalendarLeapYear later
 plan kernel32.dll IsDBCSLeadByte later
 plan kernel32.dll IsNLSDefinedString later
 plan kernel32.dll IsValidCalDateTime later
-plan kernel32.dll IsValidLocaleName later
 plan kernel32.dll IsValidNLSVersion later
-plan kernel32.dll LCIDToLocaleName later
 plan kernel32.dll LCMapStringA later
-plan kernel32.dll LocaleNameToLCID later
 plan kernel32.dll NlsCheckPolicy later
 plan kernel32.dll NlsConvertIntegerToString later
 plan kernel32.dll NlsGetCacheUpdateCount later
@@ -449,21 +455,16 @@ plan kernelbase.dll GetStringTypeA later
 plan kernelbase.dll GetStringTypeExW later
 plan kernelbase.dll GetSystemDefaultLCID later
 plan kernelbase.dll GetSystemDefaultLangID later
-plan kernelbase.dll GetSystemDefaultLocaleName later
 plan kernelbase.dll GetThreadLocale later
 plan kernelbase.dll GetTimeFormatA later
 plan kernelbase.dll GetTimeFormatEx later
 plan kernelbase.dll GetUserDefaultGeoName later
 plan kernelbase.dll GetUserDefaultLangID later
-plan kernelbase.dll GetUserDefaultLocaleName later
 plan kernelbase.dll GetUserGeoID later
 plan kernelbase.dll IsDBCSLeadByte later
 plan kernelbase.dll IsNLSDefinedString later
-plan kernelbase.dll IsValidLocaleName later
 plan kernelbase.dll IsValidNLSVersion later
-plan kernelbase.dll LCIDToLocaleName later
 plan kernelbase.dll LCMapStringA later
-plan kernelbase.dll LocaleNameToLCID later
 plan kernelbase.dll MapViewOfFile3FromApp later
 plan kernelbase.dll ResolveLocaleName later
 plan kernelbase.dll SetCalendarInfoW later
@@ -964,7 +965,6 @@ plan ucrtbase.dll _ctime32_s later
 plan ucrtbase.dll _ctime64 later
 plan ucrtbase.dll _ctime64_s later
 plan ucrtbase.dll _difftime32 later
-plan ucrtbase.dll _dupenv_s later
 plan ucrtbase.dll _ecvt later
 plan ucrtbase.dll _ecvt_s later
 plan ucrtbase.dll _eof later
@@ -2123,8 +2123,6 @@ plan ucrtbase.dll _setsystime later
 plan ucrtbase.dll _sleep later
 plan ucrtbase.dll _sopen later
 plan ucrtbase.dll _sopen_dispatch later
-plan ucrtbase.dll _splitpath later
-plan ucrtbase.dll _splitpath_s later
 plan ucrtbase.dll _stat32 later
 plan ucrtbase.dll _stat32i64 later
 plan ucrtbase.dll _stat64i32 later
@@ -2239,7 +2237,6 @@ plan ucrtbase.dll _wctime64_s later
 plan ucrtbase.dll _wctomb_l later
 plan ucrtbase.dll _wctomb_s_l later
 plan ucrtbase.dll _wctype later
-plan ucrtbase.dll _wdupenv_s later
 plan ucrtbase.dll _wfdopen later
 plan ucrtbase.dll _wfindfirst32 later
 plan ucrtbase.dll _wfindfirst32i64 later
@@ -2254,7 +2251,6 @@ plan ucrtbase.dll _wfreopen later
 plan ucrtbase.dll _wfreopen_s later
 plan ucrtbase.dll _wfsopen later
 plan ucrtbase.dll _wgetdcwd later
-plan ucrtbase.dll _wgetenv_s later
 plan ucrtbase.dll _wmakepath later
 plan ucrtbase.dll _wmakepath_s later
 plan ucrtbase.dll _wmktemp later
@@ -2266,8 +2262,6 @@ plan ucrtbase.dll _wsearchenv_s later
 plan ucrtbase.dll _wsetlocale later
 plan ucrtbase.dll _wsopen later
 plan ucrtbase.dll _wsopen_dispatch later
-plan ucrtbase.dll _wsplitpath later
-plan ucrtbase.dll _wsplitpath_s later
 plan ucrtbase.dll _wstat32 later
 plan ucrtbase.dll _wstat32i64 later
 plan ucrtbase.dll _wstrdate later
@@ -2765,7 +2759,7 @@ plan kernel*.dll _l*|_h*|LZ*|GetExpandedName*                               late
 # Computer names (the Get* ones are M4).
 plan kernel*.dll *ComputerName*                                             later
 # Memory and system information beyond M4.
-plan kernel*.dll *Numa*|GetLargePageMinimum|GetMemoryErrorHandlingCapabilities|GetPhysicallyInstalledSystemMemory|GetSystemCpuSetInformation|GetSystemDEPPolicy|GetMachineTypeAttributes   later
+plan kernel*.dll *Numa*|GetLargePageMinimum|GetMemoryErrorHandlingCapabilities|GetSystemCpuSetInformation|GetSystemDEPPolicy|GetMachineTypeAttributes   later
 plan kernel*.dll GetSystemRegistryQuota|GetOsManufacturingMode|GetOsSafeBootMode|*MemoryResourceNotification|*BadMemoryNotification|*SecureMemoryCacheCallback   later
 # M9 Task 52 (D729, D730): write watches, before the `later` rule below.
 plan kernel*.dll GetWriteWatch|ResetWriteWatch   M9

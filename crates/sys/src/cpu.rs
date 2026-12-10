@@ -7,9 +7,8 @@
 //! D778 adds each CPU's clock rates for `CallNtPowerInformation`: its
 //! nominal frequency (`acpi_cppc/nominal_freq`, else
 //! `cpufreq/base_frequency`), its `cpufreq` limits and how many idle
-//! states it has (`cpuidle/state<n>`), read once; its current rate
-//! (`scaling_cur_freq`) at each query; and, when there is no `cpufreq`,
-//! `/proc/cpuinfo`'s `cpu MHz` lines.
+//! states it has (`cpuidle/state<n>`), read once; and, when there is no
+//! `cpufreq`, `/proc/cpuinfo`'s `cpu MHz` lines.
 
 use std::fs;
 use std::path::Path;
@@ -122,17 +121,6 @@ pub fn parse_cpuinfo_mhz(text: &str) -> Vec<(u32, u32)> {
     out
 }
 
-/// CPU `id`'s current clock rate under `root` in kHz
-/// (`cpufreq/scaling_cur_freq`), read at each call (D778).
-pub fn current_khz_at(root: &Path, id: u32) -> Option<u32> {
-    fs::read_to_string(root.join(format!("cpu{id}/cpufreq/scaling_cur_freq"))).ok()?.trim().parse().ok()
-}
-
-/// CPU `id`'s current clock rate in kHz, from [`CPU`].
-pub fn current_khz(id: u32) -> Option<u32> {
-    current_khz_at(Path::new(CPU), id)
-}
-
 /// One CPU's files under `root`.
 pub fn cpu(root: &Path, id: u32) -> Cpu {
     let dir = root.join(format!("cpu{id}"));
@@ -234,7 +222,6 @@ mod tests {
         }
         fs::write(cpu0.join("acpi_cppc/nominal_freq"), "4700\n").unwrap();
         fs::write(cpu0.join("cpufreq/cpuinfo_max_freq"), "5271622\n").unwrap();
-        fs::write(cpu0.join("cpufreq/scaling_cur_freq"), "4653217\n").unwrap();
         let c = cpu(&root, 0);
         assert_eq!(
             c.attributes,
@@ -244,8 +231,6 @@ mod tests {
                 ("idle_states", "2".to_owned()),
             ]
         );
-        assert_eq!(current_khz_at(&root, 0), Some(4_653_217));
-        assert_eq!(current_khz_at(&root, 1), None);
         fs::remove_dir_all(&root).unwrap();
         let text = "processor\t: 0\ncpu MHz\t\t: 2999.6\n\nprocessor\t: 1\ncpu MHz\t\t: 3000.4\n";
         assert_eq!(parse_cpuinfo_mhz(text), vec![(0, 3000), (1, 3000)]);

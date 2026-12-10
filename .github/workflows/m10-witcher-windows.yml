@@ -1,6 +1,6 @@
 name: m10-witcher-windows
 
-# M10 Witcher 3 (D769 to D778): native-Windows observation of
+# M10 Witcher 3 (D769 to D781): native-Windows observation of
 # m10_witcher_imports, the self-checking program for what The Witcher 3's
 # DX12 build and its middleware import, run against Windows' own DLLs.
 # Manual only: evidence collection, never run on push or pull request, and
@@ -25,7 +25,13 @@ name: m10-witcher-windows
 # code, forward slashes, last error and NULL path (D776); the processor
 # records' RelationAll order, cache order and NUMA group count, the CPU set
 # ids and indices and the errors, as relations only, never the runner's
-# layout (D777).
+# layout (D777); secur32's table versions, its packages and Schannel's
+# answer (D779); InternetGetConnectedState's answer and flags and the installed
+# memory's relation to ullTotalPhys, CoInitializeSecurity with no
+# apartment, an unknown locale name's LCID, _dupenv_s's
+# element count (D780);
+# whether RelationAll's records come together by relationship and the
+# NULL-argument answers, each under SEH (D781).
 #
 # The job makes no verdict. The program prints "FAIL" lines against
 # minwine's rules.

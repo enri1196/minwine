@@ -563,6 +563,7 @@ each DLL's `build.rs`.
 | powrprof.dll (M10, D770) | `0x3FF8_2F00_0000` |
 | avrt.dll (M10, D770) | `0x3FF8_3000_0000` |
 | cfgmgr32.dll (M10, D770) | `0x3FF8_3100_0000` |
+| secur32.dll (M10, D779) | `0x3FF8_3200_0000` |
 
 The absent DLLs of `docs/absent-dlls.txt` (D735) are not built from
 `guest-dlls/`: `cargo xtask guest-dlls` writes each as a PE with no

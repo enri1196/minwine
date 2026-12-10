@@ -1,4 +1,4 @@
-# M10 Witcher 3, D769 to D778, self-checking
+# M10 Witcher 3, D769 to D781, self-checking
 # (tests/guest-progs/m10_witcher_imports.c): what The Witcher 3's DX12
 # build and its middleware import that minwine gained, each through its
 # documented contract: a KnownDLL copy beside the program is not loaded
@@ -10,9 +10,11 @@
 # user32's ghosting, ANSI layout name and device notifications (D775);
 # SHCreateDirectoryExW (D776); the processor records and CPU sets against
 # the processor count (D777); the answers native run 48516471360 observed
-# (D778). What the decisions infer is printed as
-# "observe" lines for the native run
-# (.github/workflows/m10-witcher-windows.yml).
+# (D778); secur32's tables with no packages (D779); wininet's connection
+# state, installed memory, COM security and
+# locale names, _splitpath_s, _dupenv_s (D780); the answers native run 48535403403
+# observed (D781). What the decisions infer is printed as "observe" lines
+# for the native run (.github/workflows/m10-witcher-windows.yml).
 exe = m10_witcher_imports.exe
 since = M10
 oracle = no

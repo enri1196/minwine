@@ -49,6 +49,7 @@ pub mod printf;
 pub mod rterr;
 pub mod scanf;
 pub mod secure;
+pub mod splitpath;
 pub mod strto;
 pub mod syserr;
 

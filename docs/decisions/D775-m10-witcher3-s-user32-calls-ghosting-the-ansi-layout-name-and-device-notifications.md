@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-10
 - **Milestone:** M10
-- **Amended by:** —
+- **Amended by:** D781
 - **Superseded by:** —
 
 **Decision.** With D769 to D774 in place, launch 12 of The Witcher 3

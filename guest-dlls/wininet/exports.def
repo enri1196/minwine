@@ -1,7 +1,9 @@
 ; Exports of our wininet.dll (D737): InternetCrackUrlA and
-; InternetCrackUrlW only. Every other wininet function is absent (D54, D735):
+; InternetCrackUrlW, and InternetGetConnectedState (D780). Every other
+; wininet function is absent (D54, D735):
 ; a fail-closed thunk for a static import, NULL from GetProcAddress.
 LIBRARY wininet.dll
 EXPORTS
 InternetCrackUrlA
 InternetCrackUrlW
+InternetGetConnectedState

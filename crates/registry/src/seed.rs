@@ -18,14 +18,15 @@
 //! (Task 41, D667 item 2) the UI-language values ([`uilang_entries`]),
 //! level 12 (Task 46, D753 §4) the common file dialogs' classes
 //! ([`dialog_entries`]), level 13 (M10, D778) the KnownDLLs key and the
-//! MMCSS task keys ([`m10_entries`]).
+//! MMCSS task keys ([`m10_entries`]), level 14 (D781) the KnownDLLs data
+//! as Windows spells it and the Games task's values.
 
 use crate::hive::Txn;
 use crate::tree::{ROOT, flags};
 use crate::{Error, HiveKind, utf16};
 
 /// The newest seed level.
-pub const LEVEL: u32 = 13;
+pub const LEVEL: u32 = 14;
 
 pub const REG_SZ: u32 = 1;
 pub const REG_EXPAND_SZ: u32 = 2;
@@ -394,40 +395,40 @@ pub const KNOWN_DLLS_KEY: &str = r"SYSTEM\ControlSet001\Control\Session Manager\
 /// (`_wow64cpu`, `_wowarmhw`, `_xtajit`, `_xtajitf`, `_xtajitse`,
 /// `wow64`, `wow64base`, `wow64con`, `wow64win`, `xtajit64`,
 /// `xtajit64se`) are left out: minwine has neither layer, and no DLL of
-/// theirs. Each value's data, the file name in lower case as
-/// `docs/known-dlls.txt` spells it, is inferred (m10_witcher_imports
-/// prints Windows').
+/// theirs. Each value's data is the DLL's file name as native run
+/// 48535403403 shows it (D781: `COMDLG32.dll`, `PSAPI.DLL`, `difxapi.dll`;
+/// level 13 had seeded every name in lower case, [`superseded`]).
 pub const KNOWN_DLLS: [(&str, &str); 27] = [
     ("*kernel32", "kernel32.dll"),
     ("advapi32", "advapi32.dll"),
     ("clbcatq", "clbcatq.dll"),
     ("combase", "combase.dll"),
-    ("COMDLG32", "comdlg32.dll"),
+    ("COMDLG32", "COMDLG32.dll"),
     ("coml2", "coml2.dll"),
     ("DifxApi", "difxapi.dll"),
     ("gdi32", "gdi32.dll"),
     ("gdiplus", "gdiplus.dll"),
-    ("IMAGEHLP", "imagehlp.dll"),
-    ("IMM32", "imm32.dll"),
-    ("MSCTF", "msctf.dll"),
-    ("MSVCRT", "msvcrt.dll"),
-    ("NORMALIZ", "normaliz.dll"),
-    ("NSI", "nsi.dll"),
+    ("IMAGEHLP", "IMAGEHLP.dll"),
+    ("IMM32", "IMM32.dll"),
+    ("MSCTF", "MSCTF.dll"),
+    ("MSVCRT", "MSVCRT.dll"),
+    ("NORMALIZ", "NORMALIZ.dll"),
+    ("NSI", "NSI.dll"),
     ("ole32", "ole32.dll"),
-    ("OLEAUT32", "oleaut32.dll"),
-    ("PSAPI", "psapi.dll"),
+    ("OLEAUT32", "OLEAUT32.dll"),
+    ("PSAPI", "PSAPI.DLL"),
     ("rpcrt4", "rpcrt4.dll"),
     ("sechost", "sechost.dll"),
-    ("Setupapi", "setupapi.dll"),
-    ("SHCORE", "shcore.dll"),
-    ("SHELL32", "shell32.dll"),
-    ("SHLWAPI", "shlwapi.dll"),
+    ("Setupapi", "Setupapi.dll"),
+    ("SHCORE", "SHCORE.dll"),
+    ("SHELL32", "SHELL32.dll"),
+    ("SHLWAPI", "SHLWAPI.dll"),
     ("user32", "user32.dll"),
-    ("WLDAP32", "wldap32.dll"),
-    ("WS2_32", "ws2_32.dll"),
+    ("WLDAP32", "WLDAP32.dll"),
+    ("WS2_32", "WS2_32.dll"),
 ];
 
-/// Level 13 (M10, D778): the KnownDLLs key ([`KNOWN_DLLS`]) and the
+/// Level 13 (M10, D778) and 14 (D781): the KnownDLLs key ([`KNOWN_DLLS`]) and the
 /// Multimedia Class Scheduler Service's task keys, as native run
 /// 48516471360 lists them (avrt.dll's task names are the same). The task
 /// keys have no values in minwine: avrt reads none, and Windows' are
@@ -445,10 +446,27 @@ fn m10_entries() -> Vec<Entry> {
     ];
     let key = |path| Entry { level: 13, hive: HiveKind::Machine, path, flags: 0, values: Vec::new() };
     let mut out = vec![Entry {
+        level: 14,
         values: KNOWN_DLLS.iter().map(|&(name, file)| (name, REG_SZ, sz(file))).collect(),
         ..key(KNOWN_DLLS_KEY)
     }];
     out.extend(TASKS.iter().map(|&t| key(t)));
+    // Level 14 (D781): the Games task's values, Windows' defaults as
+    // native run 48535403403 lists them. The other tasks' values were not
+    // recorded and stay unseeded.
+    out.push(Entry {
+        level: 14,
+        values: vec![
+            ("Affinity", REG_DWORD, dword(0)),
+            ("Background Only", REG_SZ, sz("False")),
+            ("Clock Rate", REG_DWORD, dword(10000)),
+            ("GPU Priority", REG_DWORD, dword(8)),
+            ("Priority", REG_DWORD, dword(2)),
+            ("Scheduling Category", REG_SZ, sz("Medium")),
+            ("SFIO Priority", REG_SZ, sz("Normal")),
+        ],
+        ..key(TASKS[4])
+    });
     out
 }
 
@@ -578,10 +596,19 @@ pub const PRODUCT_OPTIONS: &str = r"SYSTEM\ControlSet001\Control\ProductOptions"
 /// seed's, so the newer entry replaces it; any other value is kept, as a
 /// program may have set it. Path, name, and the old type and data.
 fn superseded() -> Vec<(&'static str, &'static str, u32, Vec<u8>)> {
-    vec![
+    let mut out = vec![
         (CURRENT_VERSION, "CurrentBuild", REG_SZ, sz("19045")),
         (CURRENT_VERSION, "CurrentBuildNumber", REG_SZ, sz("19045")),
-    ]
+    ];
+    // Level 13's lower-case KnownDLLs data (D778), replaced at level 14
+    // by Windows' spelling (D781).
+    for (name, file) in KNOWN_DLLS {
+        let lower = file.to_ascii_lowercase();
+        if lower != file {
+            out.push((KNOWN_DLLS_KEY, name, REG_SZ, sz(&lower)));
+        }
+    }
+    out
 }
 
 /// Level 7 (M9 Task 35): the FIPS policy, off.

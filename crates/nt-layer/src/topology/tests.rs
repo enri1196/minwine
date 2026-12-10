@@ -112,7 +112,9 @@ fn siblings_are_adjacent_and_the_records_agree_with_the_count() {
     assert_eq!(u32::from(u16::from_le_bytes([core[30], core[31]])), 1);
     let caches = walk(&t.records(relation::CACHE).unwrap());
     assert_eq!(caches.len(), 8 * 3 + 1);
-    assert_eq!(caches[3], (2, 56, 0xFFFF));
+    // Level first (D781): the sixteen L1s, the eight L2s, then the L3.
+    assert!(caches.iter().all(|c| c.0 == 2 && c.1 == 56));
+    assert_eq!(caches[24], (2, 56, 0xFFFF));
     let c = t.records(relation::CACHE).unwrap();
     assert_eq!((c[8], c[9], u32_at(&c, 12), u32_at(&c, 16)), (1, 12, 48 << 10, 2));
     assert_eq!(walk(&t.records(relation::PROCESSOR_PACKAGE).unwrap()), vec![(3, 48, 0xFFFF)]);
@@ -120,11 +122,14 @@ fn siblings_are_adjacent_and_the_records_agree_with_the_count() {
     let g = t.records(relation::GROUP).unwrap();
     assert_eq!(walk(&g), vec![(4, 80, 0xFFFF)]);
     assert_eq!((g[32], g[33]), (16, 16));
-    // RelationAll: cores, nodes, caches, packages, the group.
+    // RelationAll (D781): packages, cores, modules, caches, nodes, the
+    // group, each relationship's records together.
     let all = walk(&t.records(relation::ALL).unwrap());
     let kinds: Vec<u32> = all.iter().map(|r| r.0).collect();
-    assert_eq!(kinds.len(), 8 + 1 + 25 + 1 + 1);
-    assert!(kinds.windows(2).all(|w| w[0] <= w[1]));
+    assert_eq!(kinds.len(), 1 + 8 + 8 + 25 + 1 + 1);
+    let mut runs = kinds.clone();
+    runs.dedup();
+    assert_eq!(runs, RELATION_ALL_ORDER.to_vec());
     assert_eq!(t.records(8), None);
 }
 
@@ -183,15 +188,15 @@ fn power_information_per_processor_from_the_host_rates() {
         c.attributes.push(("idle_states", "3".to_owned()));
     }
     let t = Topology::from_host(Some(&h), 4);
-    let b = t.power_information(|id| (id == t.lps[1].host.unwrap()).then_some(3_500_000));
+    let b = t.power_information();
     assert_eq!(b.len(), 4 * 24);
     let rec = |i: usize| (0..6).map(|k| u32_at(&b, i * 24 + k * 4)).collect::<Vec<_>>();
     assert_eq!(rec(0), vec![0, 4700, 4000, 4000, 3, 0]);
-    assert_eq!(rec(1), vec![1, 4700, 3500, 4000, 3, 0]);
+    assert_eq!(rec(1), vec![1, 4700, 4000, 4000, 3, 0]);
     // Without cpufreq, /proc/cpuinfo's rate; the count-only layout has none.
     let mut h = smt_host();
     h.cpuinfo_mhz = h.cpus.iter().map(|c| (c.id, 3000)).collect();
     let t = Topology::from_host(Some(&h), 2);
-    assert_eq!(u32_at(&t.power_information(|_| None), 4), 3000);
-    assert_eq!(u32_at(&Topology::flat(2).power_information(|_| None), 4), 0);
+    assert_eq!(u32_at(&t.power_information(), 4), 3000);
+    assert_eq!(u32_at(&Topology::flat(2).power_information(), 4), 0);
 }

@@ -8,6 +8,11 @@
 //! returned as Learn describes (a pointer into the URL, or a copy into the
 //! caller's buffer, `%xx`-decoded with `ICU_DECODE` or `ICU_ESCAPE`), and
 //! the structure is written back whole.
+//!
+//! `InternetGetConnectedState` (M10, D780), which witcher3.exe and
+//! REDGalaxy64.dll import, asks the same question as sensapi's
+//! `IsNetworkAlive` (D737): window-bridge operation 116 judges the host's
+//! network interfaces. Nothing is sent on the network.
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -15,6 +20,7 @@
 use guest_common::ptr::{self, GuestPtr};
 use inet::{Part, Text, Unit, Want};
 use nt_types::abi::{Plain, UrlComponents};
+use nt_types::{NtStatus, RawCall, Sysno, window as op};
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
@@ -134,4 +140,28 @@ pub extern "system" fn InternetCrackUrlA(url: u64, len: u32, flags: u32, uc: u64
 #[unsafe(no_mangle)]
 pub extern "system" fn InternetCrackUrlW(url: u64, len: u32, flags: u32, uc: u64) -> u32 {
     crack::<u16>(url, len, flags, uc, ptr::wcslen)
+}
+
+/// `INTERNET_CONNECTION_LAN`.
+const INTERNET_CONNECTION_LAN: u32 = 0x02;
+
+/// `BOOL InternetGetConnectedState(LPDWORD lpdwFlags, DWORD dwReserved)`
+/// (D780): TRUE with `INTERNET_CONNECTION_LAN` when the host has an
+/// interface that is up, running and not a loopback (the test
+/// `IsNetworkAlive` makes, D737); else FALSE with no flags. Learn names no
+/// error; which flags Windows sets beside `LAN` is inferred and observed by
+/// m10_witcher_imports. `lpdwFlags` may be NULL (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn InternetGetConnectedState(flags: u64, _reserved: u32) -> u32 {
+    let mut request = op::WindowCall { args: [op::network::ALIVE, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
+    let mut result = op::WindowResult::default();
+    let status = ptr::gate_call(&RawCall::new(
+        Sysno::MinwineWindow,
+        &[u64::from(op::NETWORK), ptr::addr_of(&mut request), ptr::addr_of(&mut result)],
+    ));
+    let connected = status == NtStatus::SUCCESS && result.error == 0 && result.value != 0;
+    if flags != 0 {
+        GuestPtr::<u32>::new(flags).write(if connected { INTERNET_CONNECTION_LAN } else { 0 });
+    }
+    u32::from(connected)
 }

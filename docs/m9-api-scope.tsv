@@ -1015,7 +1015,7 @@ api-ms-win-core-com-l1-1-0.dll	CoGetTreatAsClass	core	later	missing	POST	post-M9
 api-ms-win-core-com-l1-1-0.dll	CoImpersonateClient	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-com-l1-1-0.dll	CoIncrementMTAUsage	core	later	partial	T21	M9-bounded	com-apartments-factories	com
 api-ms-win-core-com-l1-1-0.dll	CoInitializeEx	core	later	partial	T21	M9-bounded	com-apartments-factories	com
-api-ms-win-core-com-l1-1-0.dll	CoInitializeSecurity	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-core-com-l1-1-0.dll	CoInitializeSecurity	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-com-l1-1-0.dll	CoInvalidateRemoteMachineBindings	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-com-l1-1-0.dll	CoIsHandlerConnected	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-com-l1-1-0.dll	CoLockObjectExternal	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -1712,7 +1712,7 @@ api-ms-win-core-localization-l1-2-0.dll	GetThreadUILanguage	core	M9	tested	T41	M
 api-ms-win-core-localization-l1-2-0.dll	GetUILanguageInfo	core	M9	partial	T41	M9	ui-language-mui-resources	ui-language
 api-ms-win-core-localization-l1-2-0.dll	GetUserDefaultLCID	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-localization-l1-2-0.dll	GetUserDefaultLangID	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-core-localization-l1-2-0.dll	GetUserDefaultLocaleName	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-core-localization-l1-2-0.dll	GetUserDefaultLocaleName	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-localization-l1-2-0.dll	GetUserGeoID	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-localization-l1-2-0.dll	GetUserPreferredUILanguages	core	M9	tested	T41	M9	ui-language-mui-resources	ui-language
 api-ms-win-core-localization-l1-2-0.dll	IdnToAscii	core	M11	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -1723,12 +1723,12 @@ api-ms-win-core-localization-l1-2-0.dll	IsNLSDefinedString	core	later	missing	PO
 api-ms-win-core-localization-l1-2-0.dll	IsValidCodePage	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-localization-l1-2-0.dll	IsValidLanguageGroup	core	M9	tested	T41	M9	ui-language-mui-resources	ui-language
 api-ms-win-core-localization-l1-2-0.dll	IsValidLocale	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-core-localization-l1-2-0.dll	IsValidLocaleName	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-core-localization-l1-2-0.dll	IsValidLocaleName	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-localization-l1-2-0.dll	IsValidNLSVersion	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-localization-l1-2-0.dll	LCMapStringA	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-localization-l1-2-0.dll	LCMapStringEx	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-localization-l1-2-0.dll	LCMapStringW	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-core-localization-l1-2-0.dll	LocaleNameToLCID	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-core-localization-l1-2-0.dll	LocaleNameToLCID	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-localization-l1-2-0.dll	ResolveLocaleName	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-localization-l1-2-0.dll	SetCalendarInfoW	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-localization-l1-2-0.dll	SetLocaleInfoW	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -1740,8 +1740,8 @@ api-ms-win-core-localization-l1-2-0.dll	SetUserGeoID	core	later	missing	POST	pos
 api-ms-win-core-localization-l1-2-0.dll	VerLanguageNameA	core	M9	partial	T41	M9	ui-language-mui-resources	ui-language
 api-ms-win-core-localization-l1-2-0.dll	VerLanguageNameW	core	M9	partial	T41	M9	ui-language-mui-resources	ui-language
 api-ms-win-core-localization-l1-2-1.dll	EnumSystemLocalesEx	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-core-localization-l1-2-2.dll	GetSystemDefaultLocaleName	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-core-localization-l1-2-2.dll	LCIDToLocaleName	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-core-localization-l1-2-2.dll	GetSystemDefaultLocaleName	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-core-localization-l1-2-2.dll	LCIDToLocaleName	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-localization-l1-2-3.dll	EnumSystemGeoNames	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-localization-l1-2-3.dll	GetGeoInfoEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-localization-l1-2-3.dll	GetUserDefaultGeoName	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -2350,7 +2350,7 @@ api-ms-win-core-sysinfo-l1-2-0.dll	SetComputerNameExW	core	later	missing	POST	po
 api-ms-win-core-sysinfo-l1-2-0.dll	SetSystemTime	core	wontfix	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-sysinfo-l1-2-0.dll	VerSetConditionMask	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-sysinfo-l1-2-1.dll	DnsHostnameToComputerNameExW	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-core-sysinfo-l1-2-1.dll	GetPhysicallyInstalledSystemMemory	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-core-sysinfo-l1-2-1.dll	GetPhysicallyInstalledSystemMemory	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-sysinfo-l1-2-1.dll	InstallELAMCertificateInfo	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-sysinfo-l1-2-1.dll	SetComputerNameEx2W	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-sysinfo-l1-2-1.dll	SetSystemTimeAdjustment	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -2759,16 +2759,16 @@ api-ms-win-crt-convert-l1-1-0.dll	wctomb_s	core	later	missing	POST	post-M9	tier-
 api-ms-win-crt-convert-l1-1-0.dll	wctrans	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-environment-l1-1-0.dll	__p__environ	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-environment-l1-1-0.dll	__p__wenviron	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-environment-l1-1-0.dll	_dupenv_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-crt-environment-l1-1-0.dll	_dupenv_s	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-environment-l1-1-0.dll	_putenv	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-environment-l1-1-0.dll	_putenv_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-environment-l1-1-0.dll	_searchenv	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-environment-l1-1-0.dll	_searchenv_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-environment-l1-1-0.dll	_wdupenv_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-crt-environment-l1-1-0.dll	_wdupenv_s	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-environment-l1-1-0.dll	_wgetcwd	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-environment-l1-1-0.dll	_wgetdcwd	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-environment-l1-1-0.dll	_wgetenv	core	M8	implemented	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-environment-l1-1-0.dll	_wgetenv_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-crt-environment-l1-1-0.dll	_wgetenv_s	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-environment-l1-1-0.dll	_wputenv	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-environment-l1-1-0.dll	_wputenv_s	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-environment-l1-1-0.dll	_wsearchenv	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -2802,8 +2802,8 @@ api-ms-win-crt-filesystem-l1-1-0.dll	_makepath	core	later	missing	POST	post-M9	t
 api-ms-win-crt-filesystem-l1-1-0.dll	_makepath_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-filesystem-l1-1-0.dll	_mkdir	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-filesystem-l1-1-0.dll	_rmdir	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-filesystem-l1-1-0.dll	_splitpath	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-filesystem-l1-1-0.dll	_splitpath_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-crt-filesystem-l1-1-0.dll	_splitpath	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-crt-filesystem-l1-1-0.dll	_splitpath_s	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-filesystem-l1-1-0.dll	_stat32	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-filesystem-l1-1-0.dll	_stat32i64	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-filesystem-l1-1-0.dll	_stat64	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -2831,8 +2831,8 @@ api-ms-win-crt-filesystem-l1-1-0.dll	_wmkdir	core	M8	partial	POST	post-M9	tier-d
 api-ms-win-crt-filesystem-l1-1-0.dll	_wremove	core	M8	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-filesystem-l1-1-0.dll	_wrename	core	later	tested	T46	M9-bounded	target-blockers	t46-crt
 api-ms-win-crt-filesystem-l1-1-0.dll	_wrmdir	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-filesystem-l1-1-0.dll	_wsplitpath	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-filesystem-l1-1-0.dll	_wsplitpath_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-crt-filesystem-l1-1-0.dll	_wsplitpath	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-crt-filesystem-l1-1-0.dll	_wsplitpath_s	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-filesystem-l1-1-0.dll	_wstat32	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-filesystem-l1-1-0.dll	_wstat32i64	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-filesystem-l1-1-0.dll	_wstat64	core	M8	implemented	POST	post-M9	tier-default-post-m9	post-tracked
@@ -5355,7 +5355,7 @@ api-ms-win-downlevel-ole32-l1-1-0.dll	CoGetStdMarshalEx	later	later	missing	POST
 api-ms-win-downlevel-ole32-l1-1-0.dll	CoGetTreatAsClass	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-downlevel-ole32-l1-1-0.dll	CoImpersonateClient	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-downlevel-ole32-l1-1-0.dll	CoInitializeEx	later	later	partial	T21	M9-bounded	com-apartments-factories	com
-api-ms-win-downlevel-ole32-l1-1-0.dll	CoInitializeSecurity	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-downlevel-ole32-l1-1-0.dll	CoInitializeSecurity	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-downlevel-ole32-l1-1-0.dll	CoInvalidateRemoteMachineBindings	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-downlevel-ole32-l1-1-0.dll	CoIsHandlerConnected	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-downlevel-ole32-l1-1-0.dll	CoLockObjectExternal	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -6567,6 +6567,7 @@ combase.dll	CoGetInterfaceAndReleaseStream	later	later	partial	T21	M9-bounded	co
 combase.dll	CoGetMalloc	later	later	partial	T21	M9-bounded	com-apartments-factories	com
 combase.dll	CoIncrementMTAUsage	later	later	partial	T21	M9-bounded	com-apartments-factories	com
 combase.dll	CoInitializeEx	later	later	partial	T21	M9-bounded	com-apartments-factories	com
+combase.dll	CoInitializeSecurity	later	later	partial	POST	post-M9	tier-default-post-m9	post-tracked
 combase.dll	CoMarshalInterThreadInterfaceInStream	later	later	partial	T21	M9-bounded	com-apartments-factories	com
 combase.dll	CoMarshalInterface	later	later	partial	T21	M9-bounded	com-apartments-factories	com
 combase.dll	CoQueryProxyBlanket	later	later	partial	T21	M9-bounded	com-apartments-factories	com
@@ -10221,7 +10222,7 @@ kernel32.dll	GetPackageInfo	core	wontfix	missing	POST	post-M9	tier-default-post-
 kernel32.dll	GetPackagePath	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetPackagePathByFullName	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetPackagesByPackageFamily	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	GetPhysicallyInstalledSystemMemory	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+kernel32.dll	GetPhysicallyInstalledSystemMemory	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetPriorityClass	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetPrivateProfileIntA	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetPrivateProfileIntW	core	M9	partial	T46	M9	target-blockers	t46-profile
@@ -10282,7 +10283,7 @@ kernel32.dll	GetSystemCpuSetInformation	core	M10	tested	POST	post-M9	tier-defaul
 kernel32.dll	GetSystemDEPPolicy	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetSystemDefaultLCID	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetSystemDefaultLangID	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	GetSystemDefaultLocaleName	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+kernel32.dll	GetSystemDefaultLocaleName	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetSystemDefaultUILanguage	core	M9	tested	T41	M9	ui-language-mui-resources	ui-language
 kernel32.dll	GetSystemDirectoryA	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetSystemDirectoryW	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -10343,7 +10344,7 @@ kernel32.dll	GetUmsSystemThreadInformation	core	wontfix	missing	POST	post-M9	tie
 kernel32.dll	GetUserDefaultGeoName	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetUserDefaultLCID	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetUserDefaultLangID	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	GetUserDefaultLocaleName	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+kernel32.dll	GetUserDefaultLocaleName	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetUserDefaultUILanguage	core	M9	tested	T41	M9	ui-language-mui-resources	ui-language
 kernel32.dll	GetUserGeoID	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetUserPreferredUILanguages	core	M9	tested	T41	M9	ui-language-mui-resources	ui-language
@@ -10467,7 +10468,7 @@ kernel32.dll	IsValidCalDateTime	core	later	missing	POST	post-M9	tier-default-pos
 kernel32.dll	IsValidCodePage	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	IsValidLanguageGroup	core	M9	tested	T41	M9	ui-language-mui-resources	ui-language
 kernel32.dll	IsValidLocale	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	IsValidLocaleName	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+kernel32.dll	IsValidLocaleName	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	IsValidNLSVersion	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	IsValidUILanguage	core	wontfix	missing	T41	wontfix-kept	ui-language-mui-resources	ui-language
 kernel32.dll	IsWow64GuestMachineSupported	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -10500,7 +10501,7 @@ kernel32.dll	K32GetWsChangesEx	core	later	missing	POST	post-M9	tier-default-post
 kernel32.dll	K32InitializeProcessForWsWatch	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	K32QueryWorkingSet	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	K32QueryWorkingSetEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	LCIDToLocaleName	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+kernel32.dll	LCIDToLocaleName	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	LCMapStringA	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	LCMapStringEx	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	LCMapStringW	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -10541,7 +10542,7 @@ kernel32.dll	LocalShrink	core	M4	implemented	POST	post-M9	tier-default-post-m9	p
 kernel32.dll	LocalSize	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	LocalSystemTimeToLocalFileTime	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	LocalUnlock	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	LocaleNameToLCID	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+kernel32.dll	LocaleNameToLCID	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	LocateExtendedFeature	core	M7	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	LocateLegacyContext	core	M7	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	LocateXStateFeature	core	M7	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -11485,6 +11486,7 @@ kernelbase.dll	GetNumberOfConsoleMouseButtons	core	M4	implemented	POST	post-M9	t
 kernelbase.dll	GetOEMCP	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetOverlappedResult	core	later	tested	T11	M9-bounded	overlapped-win32	overlapped
 kernelbase.dll	GetOverlappedResultEx	core	later	tested	T11	M9-bounded	overlapped-win32	overlapped
+kernelbase.dll	GetPhysicallyInstalledSystemMemory	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetProcAddress	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetProcessAffinityMask	core	later	partial	T46	M9-bounded	target-blockers	t46-kernel
 kernelbase.dll	GetProcessHeap	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -11510,7 +11512,7 @@ kernelbase.dll	GetStringTypeW	core	M8	partial	POST	post-M9	tier-default-post-m9	
 kernelbase.dll	GetSystemCpuSetInformation	core	M10	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetSystemDefaultLCID	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetSystemDefaultLangID	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-kernelbase.dll	GetSystemDefaultLocaleName	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+kernelbase.dll	GetSystemDefaultLocaleName	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetSystemDefaultUILanguage	core	M9	tested	T41	M9	ui-language-mui-resources	ui-language
 kernelbase.dll	GetSystemDirectoryA	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetSystemDirectoryW	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -11553,7 +11555,7 @@ kernelbase.dll	GetUILanguageInfo	core	M9	partial	T41	M9	ui-language-mui-resource
 kernelbase.dll	GetUserDefaultGeoName	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetUserDefaultLCID	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetUserDefaultLangID	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-kernelbase.dll	GetUserDefaultLocaleName	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+kernelbase.dll	GetUserDefaultLocaleName	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetUserDefaultUILanguage	core	M9	tested	T41	M9	ui-language-mui-resources	ui-language
 kernelbase.dll	GetUserGeoID	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetUserPreferredUILanguages	core	M9	tested	T41	M9	ui-language-mui-resources	ui-language
@@ -11623,7 +11625,7 @@ kernelbase.dll	IsTimeZoneRedirectionEnabled	core	M4	tested	POST	post-M9	tier-def
 kernelbase.dll	IsValidCodePage	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	IsValidLanguageGroup	core	M9	tested	T41	M9	ui-language-mui-resources	ui-language
 kernelbase.dll	IsValidLocale	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
-kernelbase.dll	IsValidLocaleName	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+kernelbase.dll	IsValidLocaleName	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	IsValidNLSVersion	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	IsWow64Process	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	IsWow64Process2	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -11634,7 +11636,7 @@ kernelbase.dll	K32GetModuleBaseNameW	core	M10	partial	POST	post-M9	tier-default-
 kernelbase.dll	K32GetModuleFileNameExW	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	K32GetModuleInformation	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	K32GetProcessMemoryInfo	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
-kernelbase.dll	LCIDToLocaleName	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+kernelbase.dll	LCIDToLocaleName	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	LCMapStringA	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	LCMapStringEx	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	LCMapStringW	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -11659,7 +11661,7 @@ kernelbase.dll	LocalShrink	core	M4	implemented	POST	post-M9	tier-default-post-m9
 kernelbase.dll	LocalSize	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	LocalSystemTimeToLocalFileTime	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	LocalUnlock	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
-kernelbase.dll	LocaleNameToLCID	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+kernelbase.dll	LocaleNameToLCID	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	LocateXStateFeature	core	M7	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	LockFile	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	LockFileEx	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -16063,7 +16065,7 @@ ole32.dll	CoImpersonateClient	later	later	missing	POST	post-M9	tier-default-post
 ole32.dll	CoIncrementMTAUsage	later	later	partial	T21	M9-bounded	com-apartments-factories	com
 ole32.dll	CoInitialize	later	later	partial	T21	M9-bounded	com-apartments-factories	com
 ole32.dll	CoInitializeEx	later	later	partial	T21	M9-bounded	com-apartments-factories	com
-ole32.dll	CoInitializeSecurity	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ole32.dll	CoInitializeSecurity	later	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ole32.dll	CoInitializeWOW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ole32.dll	CoInstall	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ole32.dll	CoInvalidateRemoteMachineBindings	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -17462,8 +17464,8 @@ secur32.dll	GetUserNameExW	later	later	missing	POST	post-M9	absent-dll	absent-se
 secur32.dll	ImpersonateSecurityContext	later	later	missing	POST	post-M9	absent-dll	absent-secur32
 secur32.dll	ImportSecurityContextA	later	later	missing	POST	post-M9	absent-dll	absent-secur32
 secur32.dll	ImportSecurityContextW	later	later	missing	POST	post-M9	absent-dll	absent-secur32
-secur32.dll	InitSecurityInterfaceA	later	later	missing	POST	post-M9	absent-dll	absent-secur32
-secur32.dll	InitSecurityInterfaceW	later	later	missing	POST	post-M9	absent-dll	absent-secur32
+secur32.dll	InitSecurityInterfaceA	later	M10	partial	POST	post-M9	absent-dll	absent-secur32
+secur32.dll	InitSecurityInterfaceW	later	M10	partial	POST	post-M9	absent-dll	absent-secur32
 secur32.dll	InitializeSecurityContextA	later	later	missing	POST	post-M9	absent-dll	absent-secur32
 secur32.dll	InitializeSecurityContextW	later	later	missing	POST	post-M9	absent-dll	absent-secur32
 secur32.dll	LsaCallAuthenticationPackage	later	later	missing	POST	post-M9	absent-dll	absent-secur32
@@ -19460,7 +19462,7 @@ ucrtbase.dll	_dtest	core	M8	partial	POST	post-M9	tier-default-post-m9	post-track
 ucrtbase.dll	_dunscale	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_dup	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_dup2	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	_dupenv_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ucrtbase.dll	_dupenv_s	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_ecvt	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_ecvt_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_endthread	core	M8	implemented	POST	post-M9	tier-default-post-m9	post-tracked
@@ -21005,8 +21007,8 @@ ucrtbase.dll	_spawnv	core	M9	partial	T42	M9	crt-process	process-crt
 ucrtbase.dll	_spawnve	core	M9	partial	T42	M9	crt-process	process-crt
 ucrtbase.dll	_spawnvp	core	M9	partial	T42	M9	crt-process	process-crt
 ucrtbase.dll	_spawnvpe	core	M9	partial	T42	M9	crt-process	process-crt
-ucrtbase.dll	_splitpath	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	_splitpath_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ucrtbase.dll	_splitpath	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
+ucrtbase.dll	_splitpath_s	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_stat32	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_stat32i64	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_stat64	core	M8	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -21153,7 +21155,7 @@ ucrtbase.dll	_wctime64_s	core	later	missing	POST	post-M9	tier-default-post-m9	po
 ucrtbase.dll	_wctomb_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_wctomb_s_l	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_wctype	core	later	missing	T46	M9-bounded	target-blockers	t46-wctype
-ucrtbase.dll	_wdupenv_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ucrtbase.dll	_wdupenv_s	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_wexecl	core	M9	partial	T42	M9	crt-process	process-crt
 ucrtbase.dll	_wexecle	core	M9	partial	T42	M9	crt-process	process-crt
 ucrtbase.dll	_wexeclp	core	M9	partial	T42	M9	crt-process	process-crt
@@ -21180,7 +21182,7 @@ ucrtbase.dll	_wfullpath	core	M8	implemented	POST	post-M9	tier-default-post-m9	po
 ucrtbase.dll	_wgetcwd	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_wgetdcwd	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_wgetenv	core	M8	implemented	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	_wgetenv_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ucrtbase.dll	_wgetenv_s	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_wmakepath	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_wmakepath_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_wmkdir	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -21209,8 +21211,8 @@ ucrtbase.dll	_wspawnv	core	M9	partial	T42	M9	crt-process	process-crt
 ucrtbase.dll	_wspawnve	core	M9	partial	T42	M9	crt-process	process-crt
 ucrtbase.dll	_wspawnvp	core	M9	partial	T42	M9	crt-process	process-crt
 ucrtbase.dll	_wspawnvpe	core	M9	partial	T42	M9	crt-process	process-crt
-ucrtbase.dll	_wsplitpath	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	_wsplitpath_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ucrtbase.dll	_wsplitpath	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
+ucrtbase.dll	_wsplitpath_s	core	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_wstat32	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_wstat32i64	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_wstat64	core	M8	implemented	POST	post-M9	tier-default-post-m9	post-tracked
@@ -23405,7 +23407,7 @@ wininet.dll	InternetFreeCookies	later	later	missing	POST	post-M9	tier-default-po
 wininet.dll	InternetFreeProxyInfoList	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 wininet.dll	InternetGetCertByURL	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 wininet.dll	InternetGetCertByURLA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-wininet.dll	InternetGetConnectedState	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+wininet.dll	InternetGetConnectedState	later	M10	partial	POST	post-M9	tier-default-post-m9	post-tracked
 wininet.dll	InternetGetConnectedStateEx	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 wininet.dll	InternetGetConnectedStateExA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 wininet.dll	InternetGetConnectedStateExW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

@@ -552,6 +552,25 @@ pub extern "system" fn GlobalMemoryStatusEx(m: u64) -> u32 {
     TRUE
 }
 
+/// `BOOL GetPhysicallyInstalledSystemMemory(PULONGLONG
+/// TotalMemoryInKilobytes)` (M10, D780): the memory installed, in KiB.
+/// Learn: Windows reads it from the SMBIOS tables, and it is at least
+/// `GlobalMemoryStatusEx`'s `ullTotalPhys`; NULL is
+/// `ERROR_INVALID_PARAMETER`. minwine has no SMBIOS tables (the host's are
+/// readable only by root), so the answer is `ullTotalPhys` rounded up to a
+/// whole GiB, as installed memory comes in whole GiB (inferred;
+/// m10_witcher_imports observes Windows' relation).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetPhysicallyInstalledSystemMemory(total: u64) -> u32 {
+    if total == 0 {
+        return fail(err::INVALID_PARAMETER);
+    }
+    let Some((phys, _)) = memory() else { return fail(err::INVALID_PARAMETER) };
+    const GIB: u64 = 1 << 30;
+    GuestPtr::<u64>::new(total).write(phys.div_ceil(GIB) * GIB / 1024);
+    TRUE
+}
+
 /// `void GlobalMemoryStatus(LPMEMORYSTATUS lpBuffer)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GlobalMemoryStatus(m: u64) {

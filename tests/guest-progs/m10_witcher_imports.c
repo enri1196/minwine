@@ -1,7 +1,8 @@
 // level: crt
-// link: advapi32 dbghelp hid xinput9_1_0 powrprof avrt cfgmgr32 user32 shell32
+// cflags: -fms-extensions
+// link: advapi32 dbghelp hid xinput9_1_0 powrprof avrt cfgmgr32 user32 shell32 wininet ole32
 //
-// M10 Witcher 3 (D769 to D778): what The Witcher 3's DX12 build and its
+// M10 Witcher 3 (D769 to D781): what The Witcher 3's DX12 build and its
 // middleware import that minwine gained, each through its documented
 // contract, and the values the decisions call inferred printed as "observe"
 // lines for the native run (.github/workflows/m10-witcher-windows.yml) to
@@ -13,7 +14,9 @@
 //                     normaliz.dll is not the one LoadLibraryW loads (a
 //                     KnownDLL comes from System32, D769); the same copy
 //                     under another name is; the KnownDLLs key lists the
-//                     loader's names (D778); its values are observed
+//                     loader's names (D778), each value's data the file
+//                     name as Windows spells it (D781); its values are
+//                     observed
 //   check I-dll       hid's GUID (Learn), HidP_GetCaps on preparsed data
 //                     that is not a collection's (Learn's status), the
 //                     XInput 9.1.0 state call's documented results, the
@@ -22,9 +25,11 @@
 //                     file is ERROR_INVALID_PARAMETER, ProcessorInformation
 //                     succeeds and 4 bytes are too small, the eight MMCSS
 //                     task keys, the root device node is found,
-//                     CM_MapCrToWin32Err is Windows' table; the power
-//                     values' relations, the root's devinst and property
-//                     and the Games task's values are observed
+//                     CM_MapCrToWin32Err is Windows' table; D781, from
+//                     native run 48535403403: a processor's CurrentMhz is
+//                     its MaxMhz, the Games task holds Windows' seven
+//                     values; the power values' relations, the root's
+//                     devinst and property are observed
 //   check I-etw       EventRegister gives a handle, EventWrite on it
 //                     succeeds, EventEnabled is FALSE with no session,
 //                     EventUnregister succeeds; a stale handle is observed
@@ -57,17 +62,21 @@
 //                     its missing parents, answers an existing one with
 //                     ERROR_ALREADY_EXISTS or ERROR_FILE_EXISTS, a relative
 //                     path with ERROR_BAD_PATHNAME and a 300-character one
-//                     with ERROR_FILENAME_EXCED_RANGE (Learn); which
-//                     existing-directory code, forward slashes, the last
-//                     error and a NULL path are observed
+//                     with ERROR_FILENAME_EXCED_RANGE (Learn); D781: a
+//                     success's last error 0, an existing directory 183,
+//                     forward slashes ERROR_PATH_NOT_FOUND with nothing
+//                     made; a NULL path is observed
 //   check I-user32    D775: DisableProcessWindowsGhosting returns (its last
 //                     error is observed); GetKeyboardLayoutNameA is W's
 //                     KLID as bytes; RegisterDeviceNotificationW for a
 //                     window with witcher3.exe's filter (every interface
 //                     class) gives a handle UnregisterDeviceNotification
-//                     takes once; the second unregister, a bad window, bad
-//                     flags, a volume filter, a handle filter with every
-//                     class, and NULL buffers are observed
+//                     takes once; D781: a bad window, flags 8, a handle
+//                     filter with every class and a 12-byte interface
+//                     filter give a handle, a volume filter
+//                     ERROR_INVALID_DATA, GetKeyboardLayoutNameA(NULL)
+//                     faults; the second unregister, the other NULL
+//                     arguments are observed
 //   check I-cpu       D777: GetLogicalProcessorInformationEx's size query
 //                     (ERROR_INSUFFICIENT_BUFFER, Learn), its records' sizes
 //                     per relationship, cores, packages and caches inside
@@ -78,13 +87,46 @@
 //                     and its core indices matching the core records;
 //                     SetThreadSelectedCpuSets with every id, and
 //                     SetThreadInformation(ThreadPowerThrottling) with
-//                     execution speed; relations only (the runner's layout
-//                     is never printed) for the RelationAll order, the
-//                     cache order, a NUMA record's group count, the CPU set
-//                     ids and indices, and the errors
+//                     execution speed; D781: RelationAll's relationships
+//                     in Windows' order, caches level first, relationship 8
+//                     ERROR_GEN_FAILURE, CPU set id 0 ERROR_CPU_SET_INVALID,
+//                     a bad throttling version and 8 bytes
+//                     ERROR_INVALID_PARAMETER; relations only (the runner's
+//                     layout is never printed) for whether each
+//                     relationship's records are contiguous, a NUMA
+//                     record's group count, the CPU set ids and indices
+//   check I-sspi      D779: secur32 loaded by name as libcurl loads it gives
+//                     W and A tables whose version-3 functions are not NULL;
+//                     an unknown package is SEC_E_SECPKG_NOT_FOUND from
+//                     QuerySecurityPackageInfoW and AcquireCredentialsHandleW
+//                     (Learn); the tables' versions, whether packages are
+//                     enumerated and Schannel's answer are observed
+//   check I-wininet   D780: InternetGetConnectedState writes its flags, a
+//                     LAN or modem flag when it answers TRUE, the same answer
+//                     twice; the answer and flags are observed
+//   check I-com       D780: CoInitializeSecurity succeeds once in the
+//                     process and is RPC_E_TOO_LATE after (Learn); the
+//                     answer on a thread with no apartment is observed
+//   check I-locale    D780: GetUserDefaultLocaleName's name, its
+//                     LocaleNameToLCID and LCIDToLocaleName of
+//                     GetUserDefaultLCID agree; the size query, a small
+//                     buffer (ERROR_INSUFFICIENT_BUFFER), the invariant
+//                     name and an unknown name (Learn); an unknown name's
+//                     LCID and error and NULL are observed
+//   check I-split     D780: _splitpath_s and _wsplitpath_s components,
+//                     a buffer too small ERANGE with every buffer cleared, a
+//                     size with no buffer and a NULL path EINVAL (Learn)
+//   check I-dupenv    D780: _dupenv_s and _wdupenv_s copy a value found
+//                     without case, absent is NULL, 0 and success, a NULL
+//                     buffer EINVAL; _wgetenv_s's count and ERANGE (Learn);
+//                     _dupenv_s's element count is observed
+//   check I-mem       D780: GetPhysicallyInstalledSystemMemory is at least
+//                     GlobalMemoryStatusEx's ullTotalPhys, NULL is
+//                     ERROR_INVALID_PARAMETER (Learn); whether it is whole
+//                     MiB or GiB and within 1 GiB of ullTotalPhys observed
 //
-// The NULL arguments come last, each line flushed first, since Windows may
-// fault on them.
+// The NULL arguments come last, each under SEH (D781): an access violation
+// is printed and the program goes on.
 // Self-checking (D49): "FAIL <what>" for each difference, the failure count
 // as the exit code. NTSTATUS values print as their names, or an unknown one
 // as its fields (statusname.h).
@@ -95,6 +137,7 @@
 #include <share.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
 #include <windows.h>
@@ -104,7 +147,11 @@
 #include <cfgmgr32.h>
 #include <dbghelp.h>
 #include <evntprov.h>
+#define SECURITY_WIN32
 #include <hidsdi.h>
+#include <schannel.h>
+#include <sspi.h>
+#include <wininet.h>
 #include <powrprof.h>
 #include <psapi.h>
 #include <xinput.h>
@@ -152,6 +199,28 @@ static void observe_values(const char *what, const wchar_t *path) {
             printf("observe %s: %ls %lu (%lu bytes)\n", what, name, type, size);
     }
     RegCloseKey(k);
+}
+
+// An HRESULT by name when it is one these probes meet, else by its
+// facility and code (the no-display check refuses absolute hex values).
+static const char *hr_name(HRESULT h, char *buf, size_t n) {
+    switch ((unsigned long)h) {
+    case 0:
+        return "S_OK";
+    case 0x80090305UL:
+        return "SEC_E_SECPKG_NOT_FOUND";
+    case 0x80090301UL:
+        return "SEC_E_INVALID_HANDLE";
+    case 0x800401F0UL:
+        return "CO_E_NOTINITIALIZED";
+    case 0x80010119UL:
+        return "RPC_E_TOO_LATE";
+    case 0x80070057UL:
+        return "E_INVALIDARG";
+    }
+    snprintf(buf, n, "HRESULT severity %lu facility %lu code %lu", ((unsigned long)h >> 31) & 1,
+             ((unsigned long)h >> 16) & 0x7ff, (unsigned long)h & 0xffff);
+    return buf;
 }
 
 // ----------------------------------------------------------- KnownDLLs
@@ -207,18 +276,28 @@ static void knowndlls(void) {
         FAIL("I-knowndlls: the KnownDLLs key does not open");
         return;
     }
+    // Each value's data as Windows spells it (native run 48535403403, D781).
+    static const wchar_t *const known_files[] = {
+        L"kernel32.dll", L"advapi32.dll", L"clbcatq.dll",  L"combase.dll",  L"COMDLG32.dll", L"coml2.dll",
+        L"difxapi.dll",  L"gdi32.dll",    L"gdiplus.dll",  L"IMAGEHLP.dll", L"IMM32.dll",    L"MSCTF.dll",
+        L"MSVCRT.dll",   L"NORMALIZ.dll", L"NSI.dll",      L"ole32.dll",    L"OLEAUT32.dll", L"PSAPI.DLL",
+        L"rpcrt4.dll",   L"sechost.dll",  L"Setupapi.dll", L"SHCORE.dll",   L"SHELL32.dll",  L"SHLWAPI.dll",
+        L"user32.dll",   L"WLDAP32.dll",  L"WS2_32.dll"};
     int listed = 0;
     for (size_t i = 0; i < sizeof known_names / sizeof *known_names; i++) {
         wchar_t data[64];
-        DWORD type = 0, size = sizeof data;
-        if (RegQueryValueExW(k, known_names[i], NULL, &type, (BYTE *)data, &size) == ERROR_SUCCESS && type == REG_SZ)
+        DWORD type = 0, size = sizeof data - sizeof *data;
+        memset(data, 0, sizeof data);
+        if (RegQueryValueExW(k, known_names[i], NULL, &type, (BYTE *)data, &size) == ERROR_SUCCESS &&
+            type == REG_SZ && wcscmp(data, known_files[i]) == 0)
             listed++;
         else
-            FAIL("I-knowndlls: the key has no REG_SZ %ls", known_names[i]);
+            FAIL("I-knowndlls: %ls is not REG_SZ \"%ls\" (type %lu, \"%ls\")", known_names[i], known_files[i], type,
+                 data);
     }
     RegCloseKey(k);
     if (listed == (int)(sizeof known_names / sizeof *known_names))
-        printf("check I-knowndlls: the key lists the loader's KnownDLLs\n");
+        printf("check I-knowndlls: the key lists the loader's KnownDLLs, each file named as Windows spells it\n");
     observe_values("I-knowndlls key", L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\KnownDLLs");
 }
 
@@ -297,8 +376,12 @@ static void new_dlls(void) {
         printf("observe I-dll: power: Number is the index %d; CurrentMhz <= MhzLimit %d; MhzLimit == MaxMhz %d; "
                "CurrentMhz == MaxMhz %d; CurrentIdleState <= MaxIdleState %d; one MaxMhz %d; MaxMhz nonzero %d\n",
                numbered, cur_le_limit, limit_eq_max, cur_eq_max, idle_le, same_max, nonzero);
-        if (!numbered)
-            FAIL("I-dll: PROCESSOR_POWER_INFORMATION's Number is not the processor's index");
+        // Windows: CurrentMhz == MaxMhz on every processor (run 48535403403, D781).
+        if (!numbered || !cur_eq_max)
+            FAIL("I-dll: PROCESSOR_POWER_INFORMATION: Number the index %d, CurrentMhz == MaxMhz %d", numbered,
+                 cur_eq_max);
+        else
+            printf("check I-dll: PROCESSOR_POWER_INFORMATION's Number is the index, its CurrentMhz its MaxMhz\n");
     }
 
     // avrt
@@ -338,6 +421,32 @@ static void new_dlls(void) {
     }
     observe_values("I-dll mmcss Games",
                    L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games");
+    // The Games task's values, Windows' defaults (run 48535403403, D781).
+    static const struct {
+        const wchar_t *name;
+        DWORD type, dword;
+        const wchar_t *sz;
+    } games[] = {{L"Affinity", REG_DWORD, 0, NULL},          {L"Background Only", REG_SZ, 0, L"False"},
+                 {L"Clock Rate", REG_DWORD, 10000, NULL},    {L"GPU Priority", REG_DWORD, 8, NULL},
+                 {L"Priority", REG_DWORD, 2, NULL},          {L"Scheduling Category", REG_SZ, 0, L"Medium"},
+                 {L"SFIO Priority", REG_SZ, 0, L"Normal"}};
+    int games_ok = 0;
+    for (size_t i = 0; i < sizeof games / sizeof *games; i++) {
+        BYTE data[64] = {0};
+        DWORD type = 0, size = sizeof data - 2;
+        LONG r = RegGetValueW(HKEY_LOCAL_MACHINE,
+                              L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile\\Tasks\\Games",
+                              games[i].name, RRF_RT_ANY | RRF_NOEXPAND, &type, data, &size);
+        int ok = r == ERROR_SUCCESS && type == games[i].type &&
+                 (type == REG_DWORD ? size == 4 && *(DWORD *)data == games[i].dword
+                                    : wcscmp((wchar_t *)data, games[i].sz) == 0);
+        if (ok)
+            games_ok++;
+        else
+            FAIL("I-dll: MMCSS Games %ls: %ld, type %lu", games[i].name, r, type);
+    }
+    if (games_ok == (int)(sizeof games / sizeof *games))
+        printf("check I-dll: the MMCSS Games task holds Windows' seven values\n");
 
     // cfgmgr32
     ULONG len = 0;
@@ -748,15 +857,19 @@ static void shcd(void) {
         lng[i] = L'x';
     lng[300] = 0;
     int too_long = SHCreateDirectoryExW(NULL, lng, NULL);
-    printf("observe I-shcd: last error after success %lu, after an existing directory %lu, after a relative path "
-           "%lu\n",
-           made_le, again_le, rel_le);
-    printf("observe I-shcd: an existing directory answers %d\n", again);
     swprintf(slash, MAX_PATH, L"%ls/m10_shcd/c/d", cwd);
     int fwd = SHCreateDirectoryExW(NULL, slash, NULL);
     swprintf(slash, MAX_PATH, L"%ls\\m10_shcd\\c\\d", cwd);
-    printf("observe I-shcd: forward slashes answer %d, the directory exists: %s\n", fwd,
-           GetFileAttributesW(slash) != INVALID_FILE_ATTRIBUTES ? "yes" : "no");
+    int fwd_made = GetFileAttributesW(slash) != INVALID_FILE_ATTRIBUTES;
+    // Windows' answers (native run 48535403403, D781).
+    if (made_le != 0 || again != ERROR_ALREADY_EXISTS || again_le != ERROR_ALREADY_EXISTS ||
+        rel_le != ERROR_BAD_PATHNAME || fwd != ERROR_PATH_NOT_FOUND || fwd_made)
+        FAIL("I-shcd: last error after success %lu, existing %d/%lu, relative's last error %lu, forward slashes %d "
+             "(made: %d)",
+             made_le, again, again_le, rel_le, fwd, fwd_made);
+    else
+        printf("check I-shcd: a success's last error 0, an existing directory 183, forward slashes 3 and nothing "
+               "made\n");
     if (made != 0 || attr == INVALID_FILE_ATTRIBUTES || !(attr & FILE_ATTRIBUTE_DIRECTORY) ||
         (again != ERROR_ALREADY_EXISTS && again != ERROR_FILE_EXISTS) || rel != ERROR_BAD_PATHNAME ||
         rel_attr != INVALID_FILE_ATTRIBUTES || too_long != ERROR_FILENAME_EXCED_RANGE)
@@ -775,14 +888,19 @@ static void shcd(void) {
 
 // ----------------------------------------------------------- user32
 
-static HDEVNOTIFY observe_register(const char *what, HANDLE to, void *filter, DWORD flags) {
+// RegisterDeviceNotificationW against Windows' answer (native run
+// 48535403403, D781): a handle, or NULL with `error`.
+static void expect_register(const char *what, HANDLE to, void *filter, DWORD flags, DWORD error) {
     SetLastError(0);
     HDEVNOTIFY h = RegisterDeviceNotificationW(to, filter, flags);
-    printf("observe I-user32: RegisterDeviceNotificationW, %s: %s, error %lu\n", what, h ? "a handle" : "NULL",
-           h ? 0 : GetLastError());
+    DWORD e = h ? 0 : GetLastError();
     if (h)
         UnregisterDeviceNotification(h);
-    return h;
+    if (error ? (h || e != error) : !h)
+        FAIL("I-user32: RegisterDeviceNotificationW, %s: %s, error %lu (Windows: %s %lu)", what, h ? "a handle" : "NULL",
+             e, error ? "NULL" : "a handle", error);
+    else
+        printf("check I-user32: RegisterDeviceNotificationW, %s: %s\n", what, error ? "NULL" : "a handle");
 }
 
 static void user32(void) {
@@ -829,17 +947,17 @@ static void user32(void) {
              (unsigned)sizeof f, (void *)h, un, un2);
     else
         printf("check I-user32: witcher3.exe's interface filter on a window gives a handle that unregisters once\n");
-    observe_register("a bad window", (HANDLE)(uintptr_t)0x1234, &f, DEVICE_NOTIFY_ALL_INTERFACE_CLASSES);
-    observe_register("flags 8", hwnd, &f, 8);
+    expect_register("a bad window", (HANDLE)(uintptr_t)0x1234, &f, DEVICE_NOTIFY_ALL_INTERFACE_CLASSES, 0);
+    expect_register("flags 8", hwnd, &f, 8, 0);
     DEV_BROADCAST_HDR vol = {sizeof(DEV_BROADCAST_VOLUME), DBT_DEVTYP_VOLUME, 0};
-    observe_register("a volume filter", hwnd, &vol, 0);
+    expect_register("a volume filter", hwnd, &vol, 0, ERROR_INVALID_DATA);
     DEV_BROADCAST_HANDLE dh = {0};
     dh.dbch_size = sizeof dh;
     dh.dbch_devicetype = DBT_DEVTYP_HANDLE;
     dh.dbch_handle = GetStdHandle(STD_OUTPUT_HANDLE);
-    observe_register("a handle filter with every class", hwnd, &dh, DEVICE_NOTIFY_ALL_INTERFACE_CLASSES);
+    expect_register("a handle filter with every class", hwnd, &dh, DEVICE_NOTIFY_ALL_INTERFACE_CLASSES, 0);
     f.dbcc_size = 12;
-    observe_register("a 12-byte interface filter", hwnd, &f, 0);
+    expect_register("a 12-byte interface filter", hwnd, &f, 0, 0);
     if (hwnd)
         DestroyWindow(hwnd);
 }
@@ -877,12 +995,15 @@ static void cpu(void) {
     uint64_t group = 0, cores = 0, packages = 0;
     int bad = 0, n_cores = 0, smt_ok = 1, disjoint = 1, inside = 1, pkg_class0 = 1;
     int order[8] = {0}, n_order = 0, ex_kinds = 0, numa_groups = -1, cache_level_first = 1, last_level = 0;
-    int caches_seen = 0;
+    int caches_seen = 0, contiguous = 1, prev = -1;
     for (DWORD at = 0; at < all_len;) {
         PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX r = (PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX)(all + at);
         int seen = 0;
         for (int i = 0; i < n_order; i++)
             seen |= order[i] == (int)r->Relationship;
+        if (seen && prev != (int)r->Relationship)
+            contiguous = 0;
+        prev = r->Relationship;
         if (!seen && n_order < 8)
             order[n_order++] = r->Relationship;
         switch (r->Relationship) {
@@ -942,13 +1063,27 @@ static void cpu(void) {
     for (int i = 0; i < n_order; i++)
         printf(" %d", order[i]);
     printf("; other relationships in it: %d\n", ex_kinds);
+    printf("observe I-cpu: each relationship's records contiguous: %s\n", contiguous ? "yes" : "no");
+    // Windows' order (run 48535403403, D781): packages, cores, modules,
+    // caches, NUMA nodes, the group.
+    static const int windows_order[] = {RelationProcessorPackage, RelationProcessorCore, RelationProcessorModule,
+                                        RelationCache,            RelationNumaNode,      RelationGroup};
+    int order_ok = n_order == 6;
+    for (int i = 0; order_ok && i < 6; i++)
+        order_ok = order[i] == windows_order[i];
     printf("observe I-cpu: the caches are ordered by level first: %s; a NUMA record's group count %d\n",
            cache_level_first ? "yes" : "no", numa_groups);
     DWORD len;
     SetLastError(0);
     len = 0;
     BOOL bogus = GetLogicalProcessorInformationEx((LOGICAL_PROCESSOR_RELATIONSHIP)8, NULL, &len);
-    printf("observe I-cpu: relationship 8: %d, error %lu\n", bogus, GetLastError());
+    DWORD bogus_e = GetLastError();
+    if (!order_ok || !cache_level_first || bogus || bogus_e != ERROR_GEN_FAILURE)
+        FAIL("I-cpu: RelationAll in Windows' order %d, caches level first %d, relationship 8 %d error %lu", order_ok,
+             cache_level_first, bogus, bogus_e);
+    else
+        printf("check I-cpu: RelationAll is packages, cores, modules, caches, nodes, the group; caches level first; "
+               "relationship 8 is error 31\n");
     BYTE *die = lpi(RelationProcessorDie, &len);
     printf("observe I-cpu: RelationProcessorDie answers: %s\n", die ? "yes" : "no");
     if (die)
@@ -1004,7 +1139,7 @@ static void cpu(void) {
     ULONG none = 0;
     SetLastError(0);
     BOOL sel_bad = SetThreadSelectedCpuSets(GetCurrentThread(), &none, 1);
-    printf("observe I-cpu: SetThreadSelectedCpuSets with id 0: %d, error %lu\n", sel_bad, GetLastError());
+    DWORD sel_bad_e = GetLastError();
     THREAD_POWER_THROTTLING_STATE pt = {THREAD_POWER_THROTTLING_CURRENT_VERSION,
                                         THREAD_POWER_THROTTLING_EXECUTION_SPEED,
                                         THREAD_POWER_THROTTLING_EXECUTION_SPEED};
@@ -1016,8 +1151,14 @@ static void cpu(void) {
     pt.Version = THREAD_POWER_THROTTLING_CURRENT_VERSION;
     SetLastError(0);
     BOOL thr_len = SetThreadInformation(GetCurrentThread(), ThreadPowerThrottling, &pt, 8);
-    printf("observe I-cpu: SetThreadInformation with version 7: %d, error %lu; with 8 bytes: %d, error %lu\n", thr_bad,
-           thr_bad_e, thr_len, GetLastError());
+    DWORD thr_len_e = GetLastError();
+    // Windows' errors (run 48535403403, D781).
+    if (sel_bad || sel_bad_e != ERROR_CPU_SET_INVALID || thr_bad || thr_bad_e != ERROR_INVALID_PARAMETER || thr_len ||
+        thr_len_e != ERROR_INVALID_PARAMETER)
+        FAIL("I-cpu: id 0 %d error %lu; throttling version 7 %d error %lu, 8 bytes %d error %lu", sel_bad, sel_bad_e,
+             thr_bad, thr_bad_e, thr_len, thr_len_e);
+    else
+        printf("check I-cpu: CPU set id 0 is error 813; a bad throttling version and 8 bytes are error 87\n");
     pt.StateMask = 0;
     SetThreadInformation(GetCurrentThread(), ThreadPowerThrottling, &pt, sizeof pt);
     if (r0 || e0 != ERROR_INSUFFICIENT_BUFFER || !r1 || got != need || n_sets != n || !idx_ok || !core_ok || !sel ||
@@ -1033,33 +1174,278 @@ static void cpu(void) {
     HeapFree(GetProcessHeap(), 0, all);
 }
 
+// ----------------------------------------------------------- secur32 (D779)
+
+// The SSPI table as REDGalaxy64's libcurl takes it: LoadLibrary and
+// GetProcAddress, then calls through the table.
+static void sspi(void) {
+    int before = failures;
+    HMODULE m = LoadLibraryW(L"secur32.dll");
+    INIT_SECURITY_INTERFACE_W init_w = m ? (INIT_SECURITY_INTERFACE_W)(void *)GetProcAddress(m, "InitSecurityInterfaceW") : NULL;
+    INIT_SECURITY_INTERFACE_A init_a = m ? (INIT_SECURITY_INTERFACE_A)(void *)GetProcAddress(m, "InitSecurityInterfaceA") : NULL;
+    PSecurityFunctionTableW w = init_w ? init_w() : NULL;
+    PSecurityFunctionTableA a = init_a ? init_a() : NULL;
+    if (!w || !a) {
+        FAIL("I-sspi: secur32 %p, InitSecurityInterfaceW %p, A %p", (void *)m, (void *)w, (void *)a);
+        return;
+    }
+    printf("observe I-sspi: the W table's version %lu, the A table's %lu; the same table twice %d\n", w->dwVersion,
+           a->dwVersion, init_w() == w);
+    // Learn's functions in the version-4 layout are never NULL.
+    void *const fns[] = {(void *)w->EnumerateSecurityPackagesW, (void *)w->QueryCredentialsAttributesW,
+                         (void *)w->AcquireCredentialsHandleW, (void *)w->FreeCredentialsHandle,
+                         (void *)w->InitializeSecurityContextW, (void *)w->AcceptSecurityContext,
+                         (void *)w->CompleteAuthToken, (void *)w->DeleteSecurityContext,
+                         (void *)w->ApplyControlToken, (void *)w->QueryContextAttributesW,
+                         (void *)w->ImpersonateSecurityContext, (void *)w->RevertSecurityContext,
+                         (void *)w->MakeSignature, (void *)w->VerifySignature, (void *)w->FreeContextBuffer,
+                         (void *)w->QuerySecurityPackageInfoW, (void *)w->ExportSecurityContext,
+                         (void *)w->ImportSecurityContextW, (void *)w->AddCredentialsW,
+                         (void *)w->QuerySecurityContextToken, (void *)w->EncryptMessage,
+                         (void *)w->DecryptMessage, (void *)w->SetContextAttributesW,
+                         (void *)w->SetCredentialsAttributesW};
+    int nulls = 0;
+    for (size_t i = 0; i < sizeof fns / sizeof *fns; i++)
+        nulls += fns[i] == NULL;
+    if (w->dwVersion < 3 || nulls)
+        FAIL("I-sspi: version %lu, %d NULL functions", w->dwVersion, nulls);
+    // A package that does not exist, on either system.
+    PSecPkgInfoW info = (PSecPkgInfoW)1;
+    SECURITY_STATUS q = w->QuerySecurityPackageInfoW((SEC_WCHAR *)L"minwine-no-such-package", &info);
+    CredHandle cred;
+    TimeStamp expiry;
+    SECURITY_STATUS ac = w->AcquireCredentialsHandleW(NULL, (SEC_WCHAR *)L"minwine-no-such-package",
+                                                      SECPKG_CRED_OUTBOUND, NULL, NULL, NULL, NULL, &cred, &expiry);
+    if (q != SEC_E_SECPKG_NOT_FOUND || ac != SEC_E_SECPKG_NOT_FOUND)
+        FAIL("I-sspi: an unknown package's QuerySecurityPackageInfoW 0x%lx, AcquireCredentialsHandleW 0x%lx",
+             (unsigned long)q, (unsigned long)ac);
+    // The packages: a count only (minwine has none; Windows always has
+    // some), and Schannel's answer.
+    ULONG count = 7;
+    PSecPkgInfoW list = NULL;
+    SECURITY_STATUS e = w->EnumerateSecurityPackagesW(&count, &list);
+    char hb[64];
+    printf("observe I-sspi: EnumerateSecurityPackagesW %s, %s packages\n", hr_name(e, hb, sizeof hb),
+           count == 0 ? "no" : "some");
+    if (e == SEC_E_OK && list)
+        w->FreeContextBuffer(list);
+    PSecPkgInfoW sch = NULL;
+    SECURITY_STATUS s = w->QuerySecurityPackageInfoW((SEC_WCHAR *)UNISP_NAME_W, &sch);
+    printf("observe I-sspi: QuerySecurityPackageInfoW(Schannel) %s\n", hr_name(s, hb, sizeof hb));
+    if (s == SEC_E_OK && sch)
+        w->FreeContextBuffer(sch);
+    if (failures == before)
+        printf("check I-sspi: secur32's tables, their functions, an unknown package refused\n");
+}
+
+// ----------------------------------------------------------- wininet (D780)
+
+static void connected(void) {
+    DWORD flags = 0xDEAD;
+    BOOL on = InternetGetConnectedState(&flags, 0);
+    printf("observe I-wininet: InternetGetConnectedState %d, flags 0x%lx\n", on, flags);
+    DWORD flags2 = 0xDEAD;
+    BOOL again = InternetGetConnectedState(&flags2, 0);
+    if (flags == 0xDEAD || again != on || flags2 != flags ||
+        (on && !(flags & (INTERNET_CONNECTION_LAN | INTERNET_CONNECTION_MODEM))))
+        FAIL("I-wininet: InternetGetConnectedState %d flags 0x%lx, again %d flags 0x%lx", on, flags, again, flags2);
+    else
+        printf("check I-wininet: InternetGetConnectedState writes its flags, the same twice\n");
+}
+
+// ----------------------------------------------------------- installed memory (D780)
+
+static void installed(void) {
+    ULONGLONG kib = 0;
+    BOOL ok = GetPhysicallyInstalledSystemMemory(&kib);
+    MEMORYSTATUSEX ms = {sizeof ms};
+    BOOL gm = GlobalMemoryStatusEx(&ms);
+    SetLastError(0);
+    BOOL null = GetPhysicallyInstalledSystemMemory(NULL);
+    DWORD null_e = GetLastError();
+    // Relations only, never the runner's memory size.
+    printf("observe I-mem: installed KiB a whole MiB %s, a whole GiB %s; installed minus ullTotalPhys under 1 GiB %s\n",
+           kib % 1024 == 0 ? "yes" : "no", kib % (1024 * 1024) == 0 ? "yes" : "no",
+           kib * 1024 - ms.ullTotalPhys < (1ull << 30) ? "yes" : "no");
+    if (!ok || !gm || kib * 1024 < ms.ullTotalPhys || null || null_e != ERROR_INVALID_PARAMETER)
+        FAIL("I-mem: GetPhysicallyInstalledSystemMemory %d (at least ullTotalPhys %d), NULL %d error %lu", ok,
+             kib * 1024 >= ms.ullTotalPhys, null, null_e);
+    else
+        printf("check I-mem: the installed memory is at least ullTotalPhys; NULL is error 87\n");
+}
+
+// ----------------------------------------------------------- locale names (D780)
+
+static void locale_names(void) {
+    // Relations, which hold whatever the runner's locale.
+    wchar_t user[LOCALE_NAME_MAX_LENGTH] = {0}, sys[LOCALE_NAME_MAX_LENGTH] = {0}, back[LOCALE_NAME_MAX_LENGTH] = {0};
+    int nu = GetUserDefaultLocaleName(user, LOCALE_NAME_MAX_LENGTH);
+    int ns = GetSystemDefaultLocaleName(sys, LOCALE_NAME_MAX_LENGTH);
+    LCID lu = LocaleNameToLCID(user, 0);
+    int nb = LCIDToLocaleName(GetUserDefaultLCID(), back, LOCALE_NAME_MAX_LENGTH, 0);
+    int size = LCIDToLocaleName(GetUserDefaultLCID(), NULL, 0, 0);
+    BOOL valid = IsValidLocaleName(user);
+    wchar_t tiny[2];
+    SetLastError(0);
+    int small = GetUserDefaultLocaleName(tiny, 2);
+    DWORD small_e = GetLastError();
+    LCID inv = LocaleNameToLCID(LOCALE_NAME_INVARIANT, 0);
+    SetLastError(0);
+    BOOL bogus = IsValidLocaleName(L"xx-Bogus-Name");
+    LCID bogus_id = LocaleNameToLCID(L"xx-Bogus-Name", 0);
+    DWORD bogus_e = GetLastError();
+    printf("observe I-locale: an unknown name's LocaleNameToLCID 0x%lx error %lu; IsValidLocaleName(NULL) %d\n",
+           (unsigned long)bogus_id, bogus_e, IsValidLocaleName(NULL));
+    if (nu != (int)wcslen(user) + 1 || ns != (int)wcslen(sys) + 1 || lu != GetUserDefaultLCID() || nb != nu ||
+        wcscmp(back, user) != 0 || size != nu || !valid || small || small_e != ERROR_INSUFFICIENT_BUFFER ||
+        inv != LOCALE_INVARIANT || bogus)
+        FAIL("I-locale: user %d \"%ls\" system %d, its LCID 0x%lx (0x%lx), back %d \"%ls\" size %d, valid %d, small %d "
+             "error %lu, invariant 0x%lx, unknown valid %d",
+             nu, user, ns, (unsigned long)lu, (unsigned long)GetUserDefaultLCID(), nb, back, size, valid, small,
+             small_e, (unsigned long)inv, bogus);
+    else
+        printf("check I-locale: the user's locale name, its LCID and back agree; small buffers, the invariant and an "
+               "unknown name are Learn's\n");
+}
+
+// ----------------------------------------------------------- _splitpath_s (D780)
+
+static void quiet_handler(const wchar_t *e, const wchar_t *f, const wchar_t *file, unsigned line, uintptr_t r) {
+    (void)e, (void)f, (void)file, (void)line, (void)r;
+}
+
+static void splitpath(void) {
+    char drive[_MAX_DRIVE], dir[_MAX_DIR], fname[_MAX_FNAME], ext[_MAX_EXT];
+    errno_t ok = _splitpath_s("c:\\sample\\crt/crt_makepath_s.c", drive, sizeof drive, dir, sizeof dir, fname,
+                              sizeof fname, ext, sizeof ext);
+    int parts = !strcmp(drive, "c:") && !strcmp(dir, "\\sample\\crt/") && !strcmp(fname, "crt_makepath_s") &&
+                !strcmp(ext, ".c");
+    wchar_t wd[_MAX_DRIVE], wr[_MAX_DIR], wf[_MAX_FNAME], we[_MAX_EXT];
+    errno_t wok = _wsplitpath_s(L"name.tar.gz", wd, _MAX_DRIVE, wr, _MAX_DIR, wf, _MAX_FNAME, we, _MAX_EXT);
+    int wparts = !wcscmp(wd, L"") && !wcscmp(wr, L"") && !wcscmp(wf, L"name.tar") && !wcscmp(we, L".gz");
+    char small[4];
+    errno = 0;
+    errno_t range = _splitpath_s("c:\\dir\\file.txt", drive, sizeof drive, NULL, 0, small, sizeof small, ext, sizeof ext);
+    int cleared = drive[0] == 0 && small[0] == 0 && ext[0] == 0;
+    int range_errno = errno;
+    _invalid_parameter_handler old = _set_invalid_parameter_handler(quiet_handler);
+    errno_t inval = _splitpath_s("x", NULL, 3, NULL, 0, NULL, 0, NULL, 0);
+    errno_t null_path = _splitpath_s(NULL, NULL, 0, NULL, 0, NULL, 0, NULL, 0);
+    // _dupenv_s (D780): a copy the caller frees; absent is NULL, 0, success.
+    _putenv("M10_DUPENV=value");
+    char *dup = (char *)1;
+    size_t dn = 99;
+    errno_t de = _dupenv_s(&dup, &dn, "m10_dupenv");
+    int dup_ok = !de && dup && !strcmp(dup, "value");
+    size_t dup_n = dn;
+    free(dup);
+    char *none = (char *)1;
+    size_t nn = 99;
+    errno_t ne = _dupenv_s(&none, &nn, "M10_NO_SUCH_VARIABLE");
+    wchar_t *wdup = NULL;
+    errno_t wde = _wdupenv_s(&wdup, NULL, L"M10_DUPENV");
+    int wdup_ok = !wde && wdup && !wcscmp(wdup, L"value");
+    free(wdup);
+    errno_t dnull = _dupenv_s(NULL, NULL, "M10_DUPENV");
+    wchar_t wbuf[8];
+    size_t wneed = 0;
+    errno_t wge = _wgetenv_s(&wneed, wbuf, 8, L"m10_dupenv");
+    int wget_ok = !wge && wneed == 6 && !wcscmp(wbuf, L"value");
+    errno_t wsmall = _wgetenv_s(&wneed, wbuf, 3, L"M10_DUPENV");
+    _set_invalid_parameter_handler(old);
+    printf("observe I-dupenv: numberOfElements for \"value\" %zu\n", dup_n);
+    if (!dup_ok || ne || none || nn || !wdup_ok || dnull != EINVAL || !wget_ok || wsmall != ERANGE)
+        FAIL("I-dupenv: found %d (%d), absent %d (%p, %zu), wide %d, NULL buffer %d, _wgetenv_s %d, small %d", dup_ok,
+             de, ne, (void *)none, nn, wdup_ok, dnull, wget_ok, wsmall);
+    else
+        printf("check I-dupenv: _dupenv_s copies a value case-insensitively, absent is NULL, 0 and success; NULL is "
+               "EINVAL; _wgetenv_s counts wide characters\n");
+    // Learn: the components, ERANGE clearing every buffer, EINVAL.
+    if (ok || !parts || wok || !wparts || range != ERANGE || range_errno != ERANGE || !cleared || inval != EINVAL ||
+        null_path != EINVAL)
+        FAIL("I-split: %d (parts %d), wide %d (parts %d), too small %d errno %d cleared %d, a size with no buffer %d, "
+             "NULL %d",
+             ok, parts, wok, wparts, range, range_errno, cleared, inval, null_path);
+    else
+        printf("check I-split: _splitpath_s and _wsplitpath_s split as Learn says; a small buffer is ERANGE and "
+               "clears all; bad arguments are EINVAL\n");
+}
+
+// ----------------------------------------------------------- COM security (D780)
+
+static HRESULT security(void) {
+    return CoInitializeSecurity(NULL, -1, NULL, NULL, RPC_C_AUTHN_LEVEL_DEFAULT, RPC_C_IMP_LEVEL_IMPERSONATE, NULL,
+                                EOAC_NONE, NULL);
+}
+
+static void com_security(void) {
+    HRESULT none = security();
+    char hb[64];
+    printf("observe I-com: CoInitializeSecurity with no apartment %s\n", hr_name(none, hb, sizeof hb));
+    HRESULT ci = CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    HRESULT first = security();
+    HRESULT second = security();
+    // Learn: once per process; RPC_E_TOO_LATE after that.
+    int oks = (none == S_OK) + (first == S_OK);
+    if (FAILED(ci) || oks != 1 || second != RPC_E_TOO_LATE)
+        FAIL("I-com: CoInitializeEx 0x%08lx; CoInitializeSecurity 0x%08lx, then 0x%08lx", (unsigned long)ci,
+             (unsigned long)first, (unsigned long)second);
+    else
+        printf("check I-com: CoInitializeSecurity succeeds once, then RPC_E_TOO_LATE\n");
+    if (SUCCEEDED(ci))
+        CoUninitialize();
+}
+
 // The NULL arguments, last: Windows may fault on them.
+// Run `body` under SEH: an access violation prints " faults (0xc0000005)"
+// and the program goes on (D781: Windows' GetKeyboardLayoutNameA(NULL)
+// faults, native run 48535403403).
+#define PROBE(what, body)                                                                                            \
+    do {                                                                                                             \
+        printf("observe %s:", what);                                                                                 \
+        fflush(stdout);                                                                                              \
+        SetLastError(0);                                                                                             \
+        __try {                                                                                                      \
+            body;                                                                                                    \
+        } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER                     \
+                                                                     : EXCEPTION_CONTINUE_SEARCH) {                  \
+            printf(" faults (an access violation)\n");                                                              \
+        }                                                                                                            \
+    } while (0)
+
 static void nulls(void) {
-    printf("observe I-shcd: a NULL path:");
+    PROBE("I-shcd: a NULL path", {
+        int r = SHCreateDirectoryExW(NULL, NULL, NULL);
+        printf(" %d, error %lu\n", r, GetLastError());
+    });
+    // Windows faults (run 48535403403); so does minwine (D781).
+    int faulted = 1;
+    printf("check I-user32: GetKeyboardLayoutNameA(NULL)");
     fflush(stdout);
-    SetLastError(0);
-    int r = SHCreateDirectoryExW(NULL, NULL, NULL);
-    printf(" %d, error %lu\n", r, GetLastError());
-    printf("observe I-user32: GetKeyboardLayoutNameA(NULL):");
-    fflush(stdout);
-    SetLastError(0);
-    BOOL b = GetKeyboardLayoutNameA(NULL);
-    printf(" %d, error %lu\n", b, GetLastError());
-    printf("observe I-cpu: GetLogicalProcessorInformationEx with a NULL length:");
-    fflush(stdout);
-    SetLastError(0);
-    b = GetLogicalProcessorInformationEx(RelationAll, NULL, NULL);
-    printf(" %d, error %lu\n", b, GetLastError());
-    printf("observe I-user32: RegisterDeviceNotificationW with a NULL filter:");
-    fflush(stdout);
-    SetLastError(0);
-    HDEVNOTIFY h = RegisterDeviceNotificationW(GetDesktopWindow(), NULL, 0);
-    printf(" %s, error %lu\n", h ? "a handle" : "NULL", h ? 0 : GetLastError());
-    if (h)
-        UnregisterDeviceNotification(h);
+    __try {
+        GetKeyboardLayoutNameA(NULL);
+        faulted = 0;
+    } __except (GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER
+                                                                 : EXCEPTION_CONTINUE_SEARCH) {
+    }
+    printf(faulted ? " raises an access violation\n" : " returned\n");
+    if (!faulted)
+        FAIL("I-user32: GetKeyboardLayoutNameA(NULL) returned instead of faulting");
+    PROBE("I-cpu: GetLogicalProcessorInformationEx with a NULL length", {
+        BOOL b = GetLogicalProcessorInformationEx(RelationAll, NULL, NULL);
+        printf(" %d, error %lu\n", b, GetLastError());
+    });
+    PROBE("I-user32: RegisterDeviceNotificationW with a NULL filter", {
+        HDEVNOTIFY h = RegisterDeviceNotificationW(GetDesktopWindow(), NULL, 0);
+        printf(" %s, error %lu\n", h ? "a handle" : "NULL", h ? 0 : GetLastError());
+        if (h)
+            UnregisterDeviceNotification(h);
+    });
 }
 
 int main(void) {
+    // Unbuffered, so a process that dies keeps every line it printed.
+    setvbuf(stdout, NULL, _IONBF, 0);
     knowndlls();
     new_dlls();
     etw();
@@ -1071,6 +1457,12 @@ int main(void) {
     shcd();
     user32();
     cpu();
+    sspi();
+    connected();
+    installed();
+    com_security();
+    locale_names();
+    splitpath();
     nulls();
     printf("%d failure(s)\n", failures);
     return failures;

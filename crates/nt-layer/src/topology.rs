@@ -16,9 +16,11 @@
 //!
 //! minwine reports at most 64 processors, all in group 0, so every record
 //! has one `GROUP_AFFINITY`. What Learn does not say is inferred, and
-//! observed by m10_witcher_imports' native run: `RelationAll` is the
-//! relationships 0 to 4 in that order; the caches come in the order of
-//! their first processor, then level, then data, instruction, unified;
+//! observed by m10_witcher_imports' native runs. Run 48535403403 showed
+//! (D781) `RelationAll`'s order, packages, cores, modules, caches, NUMA
+//! nodes, the group ([`RELATION_ALL_ORDER`]), and the caches ordered by
+//! level first; then by first processor and data, instruction, unified is
+//! inferred;
 //! a NUMA record's `GroupCount` is 1; a CPU set's id is 0x100 plus its
 //! processor's index, and its core and last-level-cache indices are the
 //! first processor of that core or cache.
@@ -52,6 +54,19 @@ pub const MAX_PROCESSORS: u32 = 64;
 const LTP_PC_SMT: u8 = 1;
 /// `CACHE_FULLY_ASSOCIATIVE`.
 const FULLY_ASSOCIATIVE: u8 = 0xFF;
+/// `RelationAll`'s relationships, each one's records together, in the order
+/// native run 48535403403 first met them (D781): packages, cores, modules,
+/// caches, NUMA nodes, the group. Dies and `RelationNumaNodeEx` are not in
+/// it. That each relationship's records come together is inferred
+/// (m10_witcher_imports observes it).
+pub const RELATION_ALL_ORDER: [u32; 6] = [
+    relation::PROCESSOR_PACKAGE,
+    relation::PROCESSOR_CORE,
+    relation::PROCESSOR_MODULE,
+    relation::CACHE,
+    relation::NUMA_NODE,
+    relation::GROUP,
+];
 /// The first CPU set id (inferred).
 pub const FIRST_CPU_SET_ID: u32 = 0x100;
 
@@ -87,9 +102,10 @@ pub struct Lp {
 /// - `max_idle`, `MaxIdleState`: the host's idle states less Linux's
 ///   `POLL`.
 ///
-/// `CurrentMhz` is read at each query, `scaling_cur_freq` capped at the
-/// limit (`limit_mhz` when it cannot be read), and `CurrentIdleState` is
-/// 0: the processor answering is running.
+/// `CurrentMhz` is `MhzLimit`: native run 48535403403 answered `CurrentMhz`
+/// equal to `MaxMhz` on every processor (D781), so the host's momentary
+/// rate is not read. `CurrentIdleState` is 0: the processor answering is
+/// running.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Power {
     pub max_mhz: u32,
@@ -270,13 +286,12 @@ impl Topology {
         self.lps.len() as u32
     }
 
-    /// `PROCESSOR_POWER_INFORMATION` per processor (D778); `current_khz`
-    /// reads a host CPU's current rate.
-    pub fn power_information(&self, current_khz: impl Fn(u32) -> Option<u32>) -> Vec<u8> {
+    /// `PROCESSOR_POWER_INFORMATION` per processor (D778, D781).
+    pub fn power_information(&self) -> Vec<u8> {
         let mut out = Vec::new();
         for (i, lp) in self.lps.iter().enumerate() {
             let p = lp.power;
-            let current = lp.host.and_then(&current_khz).map_or(p.limit_mhz, |k| (k / 1000).min(p.limit_mhz));
+            let current = p.limit_mhz;
             push(
                 &mut out,
                 &ProcessorPowerInformation {
@@ -384,7 +399,7 @@ impl Topology {
             r::PROCESSOR_DIE => self.processors(r::PROCESSOR_DIE, |l| l.die, &mut out),
             r::PROCESSOR_MODULE => self.processors(r::PROCESSOR_MODULE, |l| l.module, &mut out),
             r::ALL => {
-                for k in r::PROCESSOR_CORE..=r::GROUP {
+                for k in RELATION_ALL_ORDER {
                     out.extend(self.records(k)?);
                 }
             }
@@ -461,14 +476,15 @@ fn caches(chosen: &[&sys::cpu::Cpu]) -> Vec<Cache> {
             }
         }
     }
-    // First processor, then level, then data, instruction, unified, trace.
+    // Level first (observed, run 48535403403, D781), then first processor,
+    // then data, instruction, unified, trace (inferred).
     let order = |k: u32| match k {
         2 => 0,
         1 => 1,
         0 => 2,
         _ => 3,
     };
-    out.sort_by_key(|c| (c.mask.trailing_zeros(), c.level, order(c.kind)));
+    out.sort_by_key(|c| (c.level, c.mask.trailing_zeros(), order(c.kind)));
     out
 }
 

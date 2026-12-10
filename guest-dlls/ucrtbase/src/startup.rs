@@ -665,21 +665,20 @@ pub extern "C" fn _wgetenv(name: u64) -> u64 {
     getenv_impl(name, true)
 }
 
-/// `errno_t getenv_s(size_t *required, char *buffer, size_t size, const char *name)`
-#[unsafe(no_mangle)]
-pub extern "C" fn getenv_s(required: u64, buffer: u64, size: u64, name: u64) -> i32 {
+fn getenv_s_impl(required: u64, buffer: u64, size: u64, name: u64, wide: bool) -> i32 {
     if required == 0 || name == 0 || (buffer == 0 && size != 0) {
         return invalid::fail(EINVAL);
     }
     ptr::write_u64(required, 0);
     if buffer != 0 && size > 0 {
-        ptr::write_u8(buffer, 0);
+        if wide { ptr::write_u16(buffer, 0) } else { ptr::write_u8(buffer, 0) }
     }
-    let v = getenv_impl(name, false);
+    let v = getenv_impl(name, wide);
     if v == 0 {
         return 0;
     }
-    let need = ptr::strlen(v) as u64 + 1;
+    let unit = if wide { 2 } else { 1 };
+    let need = if wide { ptr::wcslen(v) } else { ptr::strlen(v) } as u64 + 1;
     ptr::write_u64(required, need);
     if buffer == 0 {
         return 0;
@@ -688,8 +687,69 @@ pub extern "C" fn getenv_s(required: u64, buffer: u64, size: u64, name: u64) -> 
         errno::set(ERANGE);
         return ERANGE;
     }
-    ptr::copy(buffer, v, need);
+    ptr::copy(buffer, v, need * unit);
     0
+}
+
+/// `errno_t getenv_s(size_t *required, char *buffer, size_t size, const char *name)`
+#[unsafe(no_mangle)]
+pub extern "C" fn getenv_s(required: u64, buffer: u64, size: u64, name: u64) -> i32 {
+    getenv_s_impl(required, buffer, size, name, false)
+}
+
+/// `errno_t _wgetenv_s(size_t *required, wchar_t *buffer, size_t size, const
+/// wchar_t *name)` (M10, D780): `getenv_s` in UTF-16 units; `required` and
+/// `size` count wide characters (Learn).
+#[unsafe(no_mangle)]
+pub extern "C" fn _wgetenv_s(required: u64, buffer: u64, size: u64, name: u64) -> i32 {
+    getenv_s_impl(required, buffer, size, name, true)
+}
+
+/// `_dupenv_s` and `_wdupenv_s` (M10, D780): the value copied into a
+/// `malloc` block the caller frees, and its length in elements with the
+/// terminator (inferred: Learn says "size"); not found is NULL, 0 and
+/// success; NULL `buffer` or `varname` is the invalid parameter (Learn).
+/// On EINVAL a given `buffer` and `numberOfElements` are NULL and 0
+/// (inferred).
+fn dupenv(buffer: u64, count: u64, name: u64, wide: bool) -> i32 {
+    let put = |p: u64, n: u64| {
+        if buffer != 0 {
+            ptr::write_u64(buffer, p);
+        }
+        if count != 0 {
+            ptr::write_u64(count, n);
+        }
+    };
+    put(0, 0);
+    if buffer == 0 || name == 0 {
+        return invalid::fail(EINVAL);
+    }
+    let v = getenv_impl(name, wide);
+    if v == 0 {
+        return 0;
+    }
+    let unit = if wide { 2 } else { 1 };
+    let n = if wide { ptr::wcslen(v) } else { ptr::strlen(v) } as u64 + 1;
+    let p = heap::malloc(n * unit);
+    if p == 0 {
+        errno::set(ENOMEM);
+        return ENOMEM;
+    }
+    ptr::copy(p, v, n * unit);
+    put(p, n);
+    0
+}
+
+/// `errno_t _dupenv_s(char **buffer, size_t *numberOfElements, const char *varname)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _dupenv_s(buffer: u64, count: u64, name: u64) -> i32 {
+    dupenv(buffer, count, name, false)
+}
+
+/// `errno_t _wdupenv_s(wchar_t **buffer, size_t *numberOfElements, const wchar_t *varname)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _wdupenv_s(buffer: u64, count: u64, name: u64) -> i32 {
+    dupenv(buffer, count, name, true)
 }
 
 // ------------------------------------------------------------ initializers

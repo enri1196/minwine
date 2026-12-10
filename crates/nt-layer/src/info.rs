@@ -144,7 +144,9 @@ pub(crate) fn query_system_ex(
     let data = match class {
         SYSTEM_LOGICAL_PROCESSOR_AND_GROUP_INFORMATION => {
             let relationship: [u8; 4] = input.try_into().map_err(|_| NtStatus::INVALID_PARAMETER)?;
-            b.topology().records(u32::from_le_bytes(relationship)).ok_or(NtStatus::INVALID_PARAMETER)?
+            // An unknown relationship: ERROR_GEN_FAILURE through kernelbase
+            // (observed, run 48535403403, D781), STATUS_UNSUCCESSFUL's error.
+            b.topology().records(u32::from_le_bytes(relationship)).ok_or(NtStatus::UNSUCCESSFUL)?
         }
         SYSTEM_CPU_SET_INFORMATION => {
             if !matches!(input.len(), 0 | 8) {
@@ -184,7 +186,7 @@ pub(crate) fn power(b: &NtLayer, level: u32, output: u64, length: u32) -> Result
     if level != PROCESSOR_INFORMATION {
         return Err(NtStatus::NOT_SUPPORTED);
     }
-    let data = b.topology().power_information(sys::cpu::current_khz);
+    let data = b.topology().power_information();
     if (length as usize) < data.len() {
         return Err(NtStatus::BUFFER_TOO_SMALL);
     }

@@ -309,6 +309,90 @@ fn which_name(name: u64) -> Which {
     }
 }
 
+// ------------------------------------------------------------ D780: locale names
+
+/// English (United States)'s name, the only locale's (D107).
+const EN_US: &str = "en-US";
+
+/// `name` and its terminator into `buf` of `cch` units: the units with the
+/// terminator; with `cch` 0 the units needed (`query`); too small is
+/// `ERROR_INSUFFICIENT_BUFFER` (Learn).
+fn put_name(name: &str, buf: u64, cch: i32, query: bool) -> i32 {
+    let need = name.len() as i32 + 1;
+    if query && cch == 0 {
+        return need;
+    }
+    if cch < need || buf == 0 {
+        fail(if cch < 0 || buf == 0 { err::INVALID_PARAMETER } else { err::INSUFFICIENT_BUFFER });
+        return 0;
+    }
+    let out = GuestPtr::<u16>::new(buf);
+    for (i, b) in name.bytes().enumerate() {
+        out.add(i).write(u16::from(b));
+    }
+    out.add(name.len()).write(0);
+    need
+}
+
+/// `int GetUserDefaultLocaleName(LPWSTR lpLocaleName, int cchLocaleName)`
+/// (M10, D780): "en-US", the locale `GetUserDefaultLCID` names.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetUserDefaultLocaleName(buf: u64, cch: i32) -> i32 {
+    put_name(EN_US, buf, cch, false)
+}
+
+/// `int GetSystemDefaultLocaleName(LPWSTR lpLocaleName, int cchLocaleName)`
+/// (D780): "en-US", as the user's.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetSystemDefaultLocaleName(buf: u64, cch: i32) -> i32 {
+    put_name(EN_US, buf, cch, false)
+}
+
+/// `LCID LocaleNameToLCID(LPCWSTR lpName, DWORD dwFlags)` (D780): NULL,
+/// `LOCALE_NAME_SYSTEM_DEFAULT` and "en-US" are 0x409, "" (invariant) is
+/// `LOCALE_INVARIANT`; any other name is 0 with `ERROR_INVALID_PARAMETER`,
+/// as minwine has no other locale (D107; Windows knows every name it
+/// ships). The flags change nothing (Learn's only one,
+/// `LOCALE_ALLOW_NEUTRAL_NAMES`, matters for neutral names).
+#[unsafe(no_mangle)]
+pub extern "system" fn LocaleNameToLCID(name: u64, _flags: u32) -> u32 {
+    match which_name(name) {
+        Which::EnUs => 0x409,
+        Which::Invariant => LOCALE_INVARIANT,
+        Which::Other => fail(err::INVALID_PARAMETER),
+    }
+}
+
+/// `int LCIDToLocaleName(LCID Locale, LPWSTR lpName, int cchName, DWORD
+/// dwFlags)` (D780): English (United States) and the defaults that are it
+/// are "en-US", `LOCALE_INVARIANT` is ""; `cchName` 0 asks the size
+/// (Learn). Any other LCID is 0 with `ERROR_INVALID_PARAMETER` (D107).
+#[unsafe(no_mangle)]
+pub extern "system" fn LCIDToLocaleName(lcid: u32, buf: u64, cch: i32, _flags: u32) -> i32 {
+    match which_lcid(lcid) {
+        Which::EnUs => put_name(EN_US, buf, cch, true),
+        Which::Invariant => put_name("", buf, cch, true),
+        Which::Other => {
+            fail(err::INVALID_PARAMETER);
+            0
+        }
+    }
+}
+
+/// `BOOL IsValidLocaleName(LPCWSTR lpLocaleName)` (D780): TRUE for "en-US"
+/// (and `LOCALE_NAME_SYSTEM_DEFAULT`) and "" (invariant), FALSE for NULL
+/// and any other name (D107; inferred for NULL).
+#[unsafe(no_mangle)]
+pub extern "system" fn IsValidLocaleName(name: u64) -> u32 {
+    if name == 0 {
+        return FALSE;
+    }
+    match which_name(name) {
+        Which::EnUs | Which::Invariant => TRUE,
+        Which::Other => FALSE,
+    }
+}
+
 /// The shared body of `GetLocaleInfo*`: `unit` is 2 for W/Ex, 1 for A.
 fn locale_info(which: Which, lctype: u32, buf: u64, cch: i32, unit: u64) -> i32 {
     if cch < 0 || (buf == 0 && cch > 0) {

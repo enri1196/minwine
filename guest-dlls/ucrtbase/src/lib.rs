@@ -46,6 +46,7 @@ mod ptr;
 pub mod scanf;
 pub mod secure;
 pub mod signal;
+pub mod splitpath;
 pub mod startup;
 pub mod stdio;
 pub mod string;

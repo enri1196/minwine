@@ -6,8 +6,14 @@
 //! minwine models no device arrival or removal (setupapi and cfgmgr32
 //! answer an empty device set, hid has no collections: D764, D770), so a
 //! registration is recorded and never notified: no WM_DEVICECHANGE is
-//! sent. The validation and its error codes are inferred (Learn documents
-//! only NULL and GetLastError); m10_witcher_imports observes them.
+//! sent.
+//!
+//! Windows checks only the filter's device type (native run 48535403403,
+//! D781): a window handle that is not a window, an unknown flag, a handle
+//! filter with `DEVICE_NOTIFY_ALL_INTERFACE_CLASSES` and a 12-byte
+//! interface filter all got a handle; a volume filter got NULL and
+//! `ERROR_INVALID_DATA`. A NULL filter is `ERROR_INVALID_DATA` too
+//! (inferred: the run faulted before that probe).
 
 use crate::ptr::{self, GuestPtr};
 use guest_common::sync::SpinLock;
@@ -15,21 +21,11 @@ use guest_common::sync::SpinLock;
 const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
 const ERROR_INVALID_DATA: u32 = 13;
-const ERROR_INVALID_FLAGS: u32 = 1004;
-const ERROR_INVALID_WINDOW_HANDLE: u32 = 1400;
 
-/// `DEVICE_NOTIFY_SERVICE_HANDLE` and `DEVICE_NOTIFY_ALL_INTERFACE_CLASSES`.
-const NOTIFY_SERVICE: u32 = 0x1;
-const NOTIFY_ALL_CLASSES: u32 = 0x4;
 /// `DBT_DEVTYP_DEVICEINTERFACE` and `DBT_DEVTYP_HANDLE` (Learn: the only
 /// filters RegisterDeviceNotification takes).
 const DEVTYP_DEVICEINTERFACE: u32 = 5;
 const DEVTYP_HANDLE: u32 = 6;
-/// The smallest filter of each type: `DEV_BROADCAST_DEVICEINTERFACE_W`
-/// up to its name's first unit (12 + 16 + 2), and `DEV_BROADCAST_HANDLE`
-/// up to its handle (16 + 8).
-const MIN_INTERFACE: u32 = 30;
-const MIN_HANDLE: u32 = 24;
 
 const SLOTS: usize = 256;
 
@@ -53,37 +49,21 @@ fn slot_of(h: u64) -> Option<usize> {
 
 /// Whether the filter at `filter` is one RegisterDeviceNotification takes:
 /// its `DEV_BROADCAST_HDR` (size, device type, reserved) names an
-/// interface or a handle filter of at least that type's size, and
-/// `DEVICE_NOTIFY_ALL_INTERFACE_CLASSES` comes only with an interface
-/// filter (Learn).
-fn filter_ok(filter: u64, flags: u32) -> bool {
+/// interface or a handle filter, whatever its size (observed).
+fn filter_ok(filter: u64) -> bool {
     if filter == 0 {
         return false;
     }
-    let [size, kind, _reserved] = GuestPtr::<[u32; 3]>::new(filter).read();
-    match kind {
-        DEVTYP_DEVICEINTERFACE => size >= MIN_INTERFACE,
-        DEVTYP_HANDLE => size >= MIN_HANDLE && flags & NOTIFY_ALL_CLASSES == 0,
-        _ => false,
-    }
+    let [_size, kind, _reserved] = GuestPtr::<[u32; 3]>::new(filter).read();
+    matches!(kind, DEVTYP_DEVICEINTERFACE | DEVTYP_HANDLE)
 }
 
 /// `HDEVNOTIFY RegisterDeviceNotificationW(HANDLE hRecipient, LPVOID
 /// NotificationFilter, DWORD Flags)`: a handle, or NULL with the last
 /// error.
 #[unsafe(no_mangle)]
-pub extern "system" fn RegisterDeviceNotificationW(recipient: u64, filter: u64, flags: u32) -> u64 {
-    if flags & !(NOTIFY_SERVICE | NOTIFY_ALL_CLASSES) != 0 {
-        return fail(ERROR_INVALID_FLAGS, 0);
-    }
-    // minwine runs no services, so no handle is a service status handle.
-    if flags & NOTIFY_SERVICE != 0 {
-        return fail(ERROR_INVALID_HANDLE, 0);
-    }
-    if crate::state::IsWindow(recipient) == 0 {
-        return fail(ERROR_INVALID_WINDOW_HANDLE, 0);
-    }
-    if !filter_ok(filter, flags) {
+pub extern "system" fn RegisterDeviceNotificationW(_recipient: u64, filter: u64, _flags: u32) -> u64 {
+    if !filter_ok(filter) {
         return fail(ERROR_INVALID_DATA, 0);
     }
     let mut live = LIVE.lock();

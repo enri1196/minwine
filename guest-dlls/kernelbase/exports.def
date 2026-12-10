@@ -320,6 +320,7 @@ GlobalHandle
 GlobalLock
 GlobalMemoryStatus
 GlobalMemoryStatusEx
+GetPhysicallyInstalledSystemMemory
 GlobalReAlloc
 GlobalSize
 GlobalUnWire
@@ -792,6 +793,11 @@ EnumSystemLocalesW
 CompareStringOrdinal
 GetUserDefaultLCID
 IsValidLocale
+GetUserDefaultLocaleName
+GetSystemDefaultLocaleName
+LocaleNameToLCID
+LCIDToLocaleName
+IsValidLocaleName
 ; D183: locale basics
 GetLocaleInfoA
 GetLocaleInfoW

@@ -43,6 +43,7 @@ CoReleaseServerProcess = combase.CoReleaseServerProcess
 CoRevokeClassObject = combase.CoRevokeClassObject
 CoSetCancelObject = combase.CoSetCancelObject
 CoSetProxyBlanket = combase.CoSetProxyBlanket
+CoInitializeSecurity = combase.CoInitializeSecurity
 CoTaskMemAlloc = combase.CoTaskMemAlloc
 CoTaskMemFree = combase.CoTaskMemFree
 CoTaskMemRealloc = combase.CoTaskMemRealloc

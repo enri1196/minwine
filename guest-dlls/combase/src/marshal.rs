@@ -249,6 +249,7 @@ fn proxy_base(p: u64) -> Option<u64> {
 /// apartment; the 68 bytes of data.
 pub fn marshal_core(obj: u64, iid: &[u8; 16], flags: u32) -> Result<[u8; objref::SIZE], u32> {
     let a = apt::current().ok_or(hr::CO_E_NOTINITIALIZED)?;
+    SECURITY_SET.store(1, Ordering::Release);
     // The free-threaded marshaler: the object itself crosses.
     if let Ok(m) = base::qi(obj, &IID_IMARSHAL) {
         let is_ftm = vtbl::<IUnknownVtbl>(m).addr() == FTM_VT_MARSHAL.load(Ordering::Acquire);
@@ -342,6 +343,7 @@ pub fn unmarshal_bytes(b: &[u8; objref::SIZE], iid: &[u8; 16]) -> Result<u64, u3
     }
     let o = ObjRef::decode(b).ok_or(hr::RPC_E_INVALID_OBJREF)?;
     let here = apt::current().ok_or(hr::CO_E_NOTINITIALIZED)?;
+    SECURITY_SET.store(1, Ordering::Release);
     let (p, kind) = {
         let _g = lock();
         let p = pend_of(&o.ipid).ok_or(hr::CO_E_OBJNOTCONNECTED)?;
@@ -1035,6 +1037,41 @@ pub extern "system" fn CoQueryProxyBlanket(
         }
         Err(e) => e,
     }
+}
+
+/// Whether the process's COM security is set: by `CoInitializeSecurity`,
+/// or by the first interface marshaled or unmarshaled (Learn: COM then
+/// calls it with the registry's defaults).
+static SECURITY_SET: AtomicU32 = AtomicU32::new(0);
+
+/// `HRESULT CoInitializeSecurity(PSECURITY_DESCRIPTOR pSecDesc, LONG
+/// cAuthSvc, SOLE_AUTHENTICATION_SERVICE *asAuthSvc, void *pReserved1, DWORD
+/// dwAuthnLevel, DWORD dwImpLevel, void *pAuthList, DWORD dwCapabilities,
+/// void *pReserved3)` (M10, D780): once per process (Learn): S_OK the first
+/// time, RPC_E_TOO_LATE after that or once an interface was marshaled or
+/// unmarshaled. minwine's calls stay in the process and are not
+/// authenticated (D320), so the settings change nothing. A thread with no
+/// apartment is CO_E_NOTINITIALIZED (inferred; m10_witcher_imports
+/// observes it); the arguments are not checked (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn CoInitializeSecurity(
+    _descriptor: u64,
+    _services: i32,
+    _service_list: u64,
+    _reserved1: u64,
+    _authn_level: u32,
+    _imp_level: u32,
+    _auth_list: u64,
+    _capabilities: u32,
+    _reserved3: u64,
+) -> u32 {
+    if apt::current().is_none() {
+        return hr::CO_E_NOTINITIALIZED;
+    }
+    if SECURITY_SET.swap(1, Ordering::AcqRel) != 0 {
+        return hr::RPC_E_TOO_LATE;
+    }
+    hr::S_OK
 }
 
 /// `HRESULT CoSetProxyBlanket(IUnknown *pProxy, DWORD dwAuthnSvc, DWORD dwAuthzSvc,

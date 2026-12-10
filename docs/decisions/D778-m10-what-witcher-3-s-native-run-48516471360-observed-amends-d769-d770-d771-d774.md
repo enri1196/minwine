@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-10
 - **Milestone:** M10
-- **Amended by:** —
+- **Amended by:** D781
 - **Superseded by:** —
 
 **Decision.** Native run 48516471360 of

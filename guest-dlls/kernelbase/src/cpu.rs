@@ -5,11 +5,11 @@
 //!
 //! minwine applies no thread placement (`SetThreadAffinityMask` is recorded,
 //! not applied) and no power or memory priority: these calls check their
-//! arguments and change nothing. What Learn does not say is inferred: a
-//! NULL length pointer, a CPU set id that is not one, a bad
-//! `SetThreadInformation` structure and an unknown class are
-//! `ERROR_INVALID_PARAMETER`; a wrong `SetThreadInformation` size is
-//! `ERROR_BAD_LENGTH` (`STATUS_INFO_LENGTH_MISMATCH`'s error).
+//! arguments and change nothing. Observed (native run 48535403403, D781):
+//! an unknown relationship is `ERROR_GEN_FAILURE`; a CPU set id that is not
+//! one is `ERROR_CPU_SET_INVALID`; a bad throttling version and a wrong
+//! `SetThreadInformation` size are `ERROR_INVALID_PARAMETER`. Inferred: a
+//! NULL length pointer and an unknown class are `ERROR_INVALID_PARAMETER`.
 
 use guest_common::ptr::{GuestPtr, addr_of, read_u32, write_u32};
 use nt_types::NtStatus;
@@ -19,7 +19,8 @@ use nt_types::memory::{SYSTEM_CPU_SET_INFORMATION, SYSTEM_LOGICAL_PROCESSOR_AND_
 use crate::base::{FALSE, TRUE, err, fail, nt_error};
 use crate::imports;
 
-const ERROR_BAD_LENGTH: u32 = 24;
+/// `ERROR_CPU_SET_INVALID`.
+const ERROR_CPU_SET_INVALID: u32 = 813;
 /// `THREAD_INFORMATION_CLASS`.
 const THREAD_MEMORY_PRIORITY: u32 = 0;
 const THREAD_POWER_THROTTLING: u32 = 3;
@@ -130,7 +131,7 @@ pub extern "system" fn SetThreadSelectedCpuSets(thread: u64, ids: u64, count: u3
     let ids = GuestPtr::<u32>::new(ids);
     for i in 0..count as usize {
         if !known[..n].contains(&ids.add(i).read()) {
-            return fail(err::INVALID_PARAMETER);
+            return fail(ERROR_CPU_SET_INVALID);
         }
     }
     TRUE
@@ -148,17 +149,9 @@ pub extern "system" fn SetThreadInformation(thread: u64, class: u32, info: u64, 
     }
     let words = GuestPtr::<u32>::new(info);
     let ok = match class {
-        THREAD_MEMORY_PRIORITY => {
-            if size != 4 {
-                return fail(ERROR_BAD_LENGTH);
-            }
-            info != 0 && MEMORY_PRIORITIES.contains(&words.read())
-        }
+        THREAD_MEMORY_PRIORITY => size == 4 && info != 0 && MEMORY_PRIORITIES.contains(&words.read()),
         THREAD_POWER_THROTTLING => {
-            if size != 12 {
-                return fail(ERROR_BAD_LENGTH);
-            }
-            info != 0 && {
+            size == 12 && info != 0 && {
                 let (version, control, state) = (words.read(), words.add(1).read(), words.add(2).read());
                 version == POWER_THROTTLING_VERSION && control & !POWER_THROTTLING_VALID == 0 && state & !control == 0
             }

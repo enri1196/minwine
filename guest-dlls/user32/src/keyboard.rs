@@ -61,11 +61,13 @@ pub extern "system" fn GetKeyboardLayoutNameW(name: u64) -> u32 {
 }
 
 /// GetKeyboardLayoutNameA (M10 Witcher 3, D775): the KLID's eight hex
-/// digits as bytes, written by the host as W's units are, so a bad buffer
-/// is the same FALSE and ERROR_NOACCESS (inferred; m10_witcher_imports
-/// observes NULL).
+/// digits as bytes, written by the host as W's units are. A bad buffer
+/// faults in the caller, an access violation it can catch, as on Windows
+/// (D781: observed for NULL, native run 48535403403): the buffer's first
+/// byte is written here first.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetKeyboardLayoutNameA(name: u64) -> u32 {
+    GuestPtr::<u8>::new(name).write(0);
     call(op::KEYBOARD, &[k::LAYOUT_NAME, name, 1]) as u32
 }
 

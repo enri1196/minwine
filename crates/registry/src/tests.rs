@@ -342,7 +342,7 @@ fn an_older_store_gains_the_directinput_classes_without_overwriting() {
     }
 }
 
-/// Level 13 (D778): a store at level 12 gains the KnownDLLs key, whose
+/// Levels 13 and 14 (D778, D781): a store at level 12 gains the KnownDLLs key, whose
 /// values are exactly the DLLs `docs/known-dlls.txt` flags `knowndll`,
 /// and the eight MMCSS task keys.
 #[test]
@@ -364,7 +364,7 @@ fn a_level_12_store_gains_the_known_dlls_and_mmcss_task_keys() {
     for (name, file) in seed::KNOWN_DLLS {
         assert_eq!(k.value(&u(name)).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, seed::sz(file))), "{name}");
     }
-    let mut files: Vec<&str> = seed::KNOWN_DLLS.iter().map(|&(_, f)| f).collect();
+    let mut files: Vec<String> = seed::KNOWN_DLLS.iter().map(|&(_, f)| f.to_ascii_lowercase()).collect();
     files.sort_unstable();
     let listed: Vec<&str> = include_str!("../../../docs/known-dlls.txt")
         .lines()
@@ -372,6 +372,16 @@ fn a_level_12_store_gains_the_known_dlls_and_mmcss_task_keys() {
         .filter_map(|l| l.split_whitespace().next())
         .collect();
     assert_eq!(files, listed, "the key and the loader's rule name the same DLLs");
+    // D781: Windows' spelling of the data, and the Games task's values.
+    assert_eq!(k.value(&u("PSAPI")).map(|v| v.data.clone()), Some(seed::sz("PSAPI.DLL")));
+    let games = t
+        .key(find(&t, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games").unwrap())
+        .unwrap();
+    assert_eq!(games.values().len(), 7);
+    assert_eq!(
+        games.value(&u("Clock Rate")).map(|v| (v.ty, v.data.clone())),
+        Some((REG_DWORD, 10000u32.to_le_bytes().to_vec()))
+    );
     for task in [
         "Audio",
         "Capture",
@@ -407,7 +417,7 @@ fn a_level_4_store_gains_the_mmdevice_enumerator_class() {
         seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
     }
     assert_eq!(t.seed_level(), seed::LEVEL);
-    assert_eq!(seed::LEVEL, 13);
+    assert_eq!(seed::LEVEL, 14);
     let c = t.key(find(&t, class).unwrap()).unwrap();
     // D507: the class's name (level 6), as native runs r1 and r2 show it.
     assert_eq!(c.value(&u("")).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, seed::sz("MMDeviceEnumerator class"))));
@@ -1453,4 +1463,31 @@ fn an_older_store_gains_the_file_dialog_classes() {
             Some((REG_SZ, seed::sz("Apartment")))
         );
     }
+}
+
+/// Level 14 (D781): a store seeded at level 13 has its lower-case KnownDLLs
+/// data replaced by Windows' spelling; a value a program changed is kept.
+#[test]
+fn a_level_13_store_takes_windows_spelling_of_the_known_dlls() {
+    let mut t = Tree::new(1);
+    let ctx = seed::Context { sid: "S-1-5-21-1-2-3-1001", user: "u" };
+    let find = |t: &Tree, p: &str| {
+        let comps: Vec<Vec<u16>> = p.split('\\').map(u).collect();
+        let refs: Vec<&[u16]> = comps.iter().map(Vec::as_slice).collect();
+        t.lookup(ROOT, &refs)
+    };
+    {
+        let mut txn = crate::Txn::new(&mut t, 1, BOOT_A);
+        txn.set_seed_level(12).unwrap();
+        seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
+        // As level 13 left it: lower case; and one value a program set.
+        let k = find(txn.tree(), seed::KNOWN_DLLS_KEY).unwrap();
+        txn.set_value(k, &u("PSAPI"), REG_SZ, &seed::sz("psapi.dll")).unwrap();
+        txn.set_value(k, &u("SHELL32"), REG_SZ, &seed::sz("mine.dll")).unwrap();
+        txn.set_seed_level(13).unwrap();
+        seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
+    }
+    let k = t.key(find(&t, seed::KNOWN_DLLS_KEY).unwrap()).unwrap();
+    assert_eq!(k.value(&u("PSAPI")).unwrap().data, seed::sz("PSAPI.DLL"));
+    assert_eq!(k.value(&u("SHELL32")).unwrap().data, seed::sz("mine.dll"));
 }

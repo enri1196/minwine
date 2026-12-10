@@ -11,13 +11,19 @@
 //! native run: "relative" is PathIsRelativeW's test (no leading backslash
 //! and no drive colon); a NULL path is relative; `psa` goes to every
 //! directory created; the result is also the thread's last error.
+//!
+//! Observed (native run 48535403403, D781): a success leaves the last error
+//! 0; a relative path is ERROR_BAD_PATHNAME and a NULL path too; parents
+//! are found at backslashes only, so a path whose missing parents are
+//! separated by forward slashes is ERROR_PATH_NOT_FOUND and nothing is
+//! made.
 //! minwine shows no UI and every file is visible, so ERROR_CANCELLED
 //! never comes.
 
 use crate::{imports as k, read_wide, terminated};
 use guest_common::ptr::addr_of;
 use shell::known::PathBuf;
-use shell::text::{BACKSLASH, SLASH};
+use shell::text::BACKSLASH;
 
 const ERROR_PATH_NOT_FOUND: u32 = 3;
 const ERROR_BAD_PATHNAME: u32 = 161;
@@ -31,6 +37,11 @@ const COLON: u16 = b':' as u16;
 fn fail(e: u32) -> i32 {
     k::SetLastError(e);
     e as i32
+}
+
+fn done() -> i32 {
+    k::SetLastError(0);
+    0
 }
 
 /// CreateDirectoryW on the first `n` units of `p`: 0 or its error.
@@ -60,7 +71,7 @@ pub extern "system" fn SHCreateDirectoryExW(_hwnd: u64, path: u64, sa: u64) -> i
     // The directory itself first: done, or there, or a parent missing.
     terminated(&mut p);
     match make(&mut p, n, sa) {
-        0 => return 0,
+        0 => return done(),
         ERROR_PATH_NOT_FOUND => {}
         e => return fail(e),
     }
@@ -68,8 +79,8 @@ pub extern "system" fn SHCreateDirectoryExW(_hwnd: u64, path: u64, sa: u64) -> i
     // ERROR_ALREADY_EXISTS), then the directory again.
     let root = shell::cch::skip_root(&p).unwrap_or(0);
     for i in root + 1..n {
-        if p.u[i] == BACKSLASH || p.u[i] == SLASH {
-            if matches!(p.u[i - 1], BACKSLASH | SLASH) {
+        if p.u[i] == BACKSLASH {
+            if p.u[i - 1] == BACKSLASH {
                 continue;
             }
             match make(&mut p, i, sa) {
@@ -79,7 +90,7 @@ pub extern "system" fn SHCreateDirectoryExW(_hwnd: u64, path: u64, sa: u64) -> i
         }
     }
     match make(&mut p, n, sa) {
-        0 => 0,
+        0 => done(),
         e => fail(e),
     }
 }

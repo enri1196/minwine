@@ -8,13 +8,13 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 | DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| api-ms-win-core-* | 1671 | 507 | 74 | 301 | 2 | 787 | 0 | 30.3% |
-| api-ms-win-crt-* | 2383 | 261 | 126 | 539 | 1 | 1456 | 0 | 11.0% |
-| kernel32.dll | 1669 | 517 | 88 | 180 | 2 | 882 | 0 | 31.0% |
+| api-ms-win-core-* | 1671 | 507 | 74 | 308 | 2 | 780 | 0 | 30.3% |
+| api-ms-win-crt-* | 2383 | 261 | 126 | 546 | 1 | 1449 | 0 | 11.0% |
+| kernel32.dll | 1669 | 517 | 88 | 186 | 2 | 876 | 0 | 31.0% |
 | ntdll.dll | 2522 | 429 | 28 | 221 | 0 | 1844 | 0 | 17.0% |
-| ucrtbase.dll | 2387 | 261 | 126 | 539 | 1 | 1460 | 0 | 10.9% |
+| ucrtbase.dll | 2387 | 261 | 126 | 546 | 1 | 1453 | 0 | 10.9% |
 | vcruntime140.dll | 71 | 16 | 3 | 5 | 0 | 47 | 0 | 22.5% |
-| **total** | 10703 | 1991 | 445 | 1785 | 6 | 6476 | 0 | 18.6% |
+| **total** | 10703 | 1991 | 445 | 1812 | 6 | 6449 | 0 | 18.6% |
 
 ### Core tier by target milestone
 
@@ -30,9 +30,9 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M7 | 151 | 68 | 35 | 48 | 0 | 0 |
 | M8 | 1678 | 397 | 253 | 1026 | 2 | 0 |
 | M9 | 386 | 195 | 0 | 191 | 0 | 0 |
-| M10 | 90 | 21 | 1 | 68 | 0 | 0 |
+| M10 | 117 | 21 | 1 | 95 | 0 | 0 |
 | M11 | 22 | 0 | 0 | 0 | 0 | 22 |
-| later | 5997 | 114 | 2 | 368 | 0 | 5513 |
+| later | 5970 | 114 | 2 | 368 | 0 | 5486 |
 | wontfix | 959 | 4 | 8 | 6 | 0 | 941 |
 
 ## Later tier
@@ -42,7 +42,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | advapi32.dll | 879 | 5 | 2 | 95 | 0 | 777 | 0 | 0.6% |
 | api-ms-win-appmodel-* | 62 | 0 | 0 | 0 | 0 | 62 | 0 | 0.0% |
 | api-ms-win-devices-* | 77 | 1 | 0 | 4 | 0 | 72 | 0 | 1.3% |
-| api-ms-win-downlevel-* | 595 | 46 | 3 | 101 | 0 | 445 | 0 | 7.7% |
+| api-ms-win-downlevel-* | 595 | 46 | 3 | 102 | 0 | 444 | 0 | 7.7% |
 | api-ms-win-eventing-* | 64 | 3 | 0 | 4 | 0 | 57 | 0 | 4.7% |
 | api-ms-win-eventlog-* | 3 | 0 | 0 | 0 | 0 | 3 | 0 | 0.0% |
 | api-ms-win-gaming-* | 30 | 0 | 0 | 0 | 0 | 30 | 0 | 0.0% |
@@ -78,11 +78,11 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | msimg32.dll | 5 | 0 | 0 | 3 | 0 | 2 | 0 | 0.0% |
 | msvcrt.dll | 1255 | 114 | 7 | 54 | 0 | 1080 | 0 | 9.1% |
 | normaliz.dll | 5 | 0 | 0 | 0 | 0 | 5 | 0 | 0.0% |
-| ole32.dll | 530 | 0 | 1 | 55 | 0 | 474 | 0 | 0.0% |
+| ole32.dll | 530 | 0 | 1 | 56 | 0 | 473 | 0 | 0.0% |
 | oleaut32.dll | 412 | 0 | 0 | 32 | 0 | 380 | 0 | 0.0% |
 | opengl32.dll | 368 | 0 | 0 | 0 | 0 | 368 | 0 | 0.0% |
 | powrprof.dll | 141 | 0 | 0 | 1 | 0 | 140 | 0 | 0.0% |
-| secur32.dll | 106 | 0 | 0 | 0 | 0 | 106 | 0 | 0.0% |
+| secur32.dll | 106 | 0 | 0 | 2 | 0 | 104 | 0 | 0.0% |
 | sensapi.dll | 3 | 2 | 0 | 1 | 0 | 0 | 0 | 66.7% |
 | setupapi.dll | 759 | 1 | 0 | 4 | 0 | 754 | 0 | 0.1% |
 | shcore.dll | 97 | 1 | 0 | 5 | 0 | 91 | 0 | 1.0% |
@@ -94,7 +94,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | uxtheme.dll | 81 | 14 | 0 | 2 | 0 | 65 | 0 | 17.3% |
 | version.dll | 19 | 0 | 0 | 8 | 0 | 11 | 0 | 0.0% |
 | winhttp.dll | 82 | 0 | 0 | 12 | 0 | 70 | 0 | 0.0% |
-| wininet.dll | 293 | 0 | 0 | 2 | 0 | 291 | 0 | 0.0% |
+| wininet.dll | 293 | 0 | 0 | 3 | 0 | 290 | 0 | 0.0% |
 | winmm.dll | 209 | 5 | 0 | 50 | 0 | 154 | 0 | 2.4% |
 | winspool.drv | 199 | 0 | 0 | 7 | 0 | 192 | 0 | 0.0% |
 | wintrust.dll | 158 | 0 | 0 | 1 | 0 | 157 | 0 | 0.0% |
@@ -103,7 +103,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | xaudio2_9.dll | 10 | 0 | 0 | 8 | 0 | 2 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 12555 | 463 | 124 | 1022 | 15 | 10931 | 0 | 3.7% |
+| **total** | 12555 | 463 | 124 | 1027 | 15 | 10926 | 0 | 3.7% |
 
 ### Later tier by target milestone
 
@@ -111,8 +111,8 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 |---|---:|---:|---:|---:|---:|---:|
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
 | M9 | 469 | 82 | 1 | 386 | 0 | 0 |
-| M10 | 97 | 26 | 1 | 55 | 15 | 0 |
-| later | 11818 | 241 | 115 | 537 | 0 | 10925 |
+| M10 | 101 | 26 | 1 | 59 | 15 | 0 |
+| later | 11814 | 241 | 115 | 538 | 0 | 10920 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
 
 ## Out of scope

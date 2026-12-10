@@ -36,6 +36,7 @@ CoReleaseServerProcess
 CoRevokeClassObject
 CoSetCancelObject
 CoSetProxyBlanket
+CoInitializeSecurity
 CoTaskMemAlloc
 CoTaskMemFree
 CoTaskMemRealloc

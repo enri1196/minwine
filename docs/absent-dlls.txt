@@ -12,5 +12,4 @@ dsound.dll
 iphlpapi.dll
 normaliz.dll
 opengl32.dll
-secur32.dll
 wldap32.dll

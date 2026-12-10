@@ -183,10 +183,10 @@ pub use win32::{
     CpInfoExW, Createfile2ExtendedParameters, DynamicTimeZoneInformation, ExceptionPointers, FileMuiInfo, FileTime,
     GroupRelationship, Guid, Luid, MemoryBasicInformation, MemoryStatus, MemoryStatusEx, ModuleEntry32W, ModuleInfo,
     NumaNodeRelationship, OsVersionInfoExA, Overlapped, ProcessInformation, ProcessMemoryCountersEx, ProcessorNumber,
-    ProcessorPowerInformation, ProcessorRelationship, SecurityAttributes, StartupInfoExW, StartupInfoW,
-    SystemBasicInformation, SystemCpuSetInformation, SystemInfo, SystemPowerStatus, SystemProcessorInformation,
-    SystemTime, ThreadBasicInformation, TimeZoneInformation, Win32FileAttributeData, Win32FindDataW,
-    Win32FindStreamData,
+    ProcessorPowerInformation, ProcessorRelationship, SecurityAttributes, SecurityFunctionTable, StartupInfoExW,
+    StartupInfoW, SystemBasicInformation, SystemCpuSetInformation, SystemInfo, SystemPowerStatus,
+    SystemProcessorInformation, SystemTime, ThreadBasicInformation, TimeZoneInformation, Win32FileAttributeData,
+    Win32FindDataW, Win32FindStreamData,
 };
 pub use wincrypt::{
     BcryptEccKeyBlob, BcryptRsaKeyBlob, CertContext, CertExtension, CertInfo, CertPublicKeyInfo, CmsgSignerInfo,

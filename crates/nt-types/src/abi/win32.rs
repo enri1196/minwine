@@ -1228,3 +1228,55 @@ crate::abi_struct! {
         pub current_idle_state: u32 = 20,
     }
 }
+
+// ---------------------------------------------------------------- SSPI (D779)
+
+crate::abi_struct! {
+    #[layout(size = 256, no_padding, plain)]
+    /// `SecurityFunctionTableW` / `SecurityFunctionTableA` (Learn,
+    /// `SECURITY_FUNCTION_TABLE_W`, `sspi.h`), version 5: `dwVersion` and
+    /// the dispatch table's 31 pointers, the same layout for both
+    /// character sets. The `reserved` slots are not functions. Filled by
+    /// minwine's secur32.dll.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SecurityFunctionTable {
+        pub version: u32 = 0,
+        pub version_pad: u32 = 4,
+        pub enumerate_security_packages: u64 = 8,
+        pub query_credentials_attributes: u64 = 16,
+        pub acquire_credentials_handle: u64 = 24,
+        pub free_credentials_handle: u64 = 32,
+        pub reserved2: u64 = 40,
+        pub initialize_security_context: u64 = 48,
+        pub accept_security_context: u64 = 56,
+        pub complete_auth_token: u64 = 64,
+        pub delete_security_context: u64 = 72,
+        pub apply_control_token: u64 = 80,
+        pub query_context_attributes: u64 = 88,
+        pub impersonate_security_context: u64 = 96,
+        pub revert_security_context: u64 = 104,
+        pub make_signature: u64 = 112,
+        pub verify_signature: u64 = 120,
+        pub free_context_buffer: u64 = 128,
+        pub query_security_package_info: u64 = 136,
+        pub reserved3: u64 = 144,
+        pub reserved4: u64 = 152,
+        pub export_security_context: u64 = 160,
+        pub import_security_context: u64 = 168,
+        pub add_credentials: u64 = 176,
+        pub reserved8: u64 = 184,
+        pub query_security_context_token: u64 = 192,
+        pub encrypt_message: u64 = 200,
+        pub decrypt_message: u64 = 208,
+        /// Version 2 and later.
+        pub set_context_attributes: u64 = 216,
+        /// Version 3 and later.
+        pub set_credentials_attributes: u64 = 224,
+        /// Version 4 and later.
+        pub change_account_password: u64 = 232,
+        /// Version 5 and later.
+        pub query_context_attributes_ex: u64 = 240,
+        pub query_credentials_attributes_ex: u64 = 248,
+    }
+}

@@ -757,6 +757,13 @@ strcpy_s
 strcat_s
 strncpy_s
 wcscpy_s
+_splitpath_s
+_wsplitpath_s
+_splitpath
+_wsplitpath
+_dupenv_s
+_wdupenv_s
+_wgetenv_s
 wcscat_s
 wcsncpy_s
 wcstok_s
