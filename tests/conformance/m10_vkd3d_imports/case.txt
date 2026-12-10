@@ -1,0 +1,13 @@
+# M10, D766, self-checking (tests/guest-progs/m10_vkd3d_imports.c): the
+# functions vkd3d-proton 3.2 imports that minwine gained. vkd3d-proton's
+# pipeline-cache rename first: MoveFileA onto an existing file fails with
+# ERROR_ALREADY_EXISTS and moves nothing, then ReplaceFileA replaces it;
+# ReplaceFileA with a backup name, and ReplaceFileW. What D766 infers, and
+# the creation time minwine cannot keep, are printed as "observe" lines
+# for the native run (.github/workflows/m10-vkd3d-windows.yml). Needs no
+# vkd3d-proton. Passed under minwine on 2026-12-10.
+exe = m10_vkd3d_imports.exe
+since = M10
+oracle = no
+timeout-seconds = 60
+profiles = no-display

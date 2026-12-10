@@ -1,0 +1,16 @@
+# M10, D765, self-checking (tests/guest-progs/m10_d3d12_agility.c with
+# m10_d3d12core_standin.dll): an Agility SDK program's core. The program
+# exports D3D12SDKVersion and D3D12SDKPath (".\D3D12_0\", The Witcher 3's
+# layout) and runs a copy of itself twice, once with a stand-in
+# D3D12Core.dll in that folder and once with it beside the executable.
+# vkd3d-proton's d3d12.dll never loads the SDK path's core; it loads the
+# app-local one, finds no vkd3d-proton interface, frees it and makes the
+# device on System32's d3d12core.dll. Needs `cargo xtask dxvk-stage`,
+# `cargo xtask vkd3d-stage` and a Vulkan driver. Passed under minwine on
+# lavapipe (llvmpipe, LLVM 23.1.5) and RADV (RX 9070 XT) on 2026-12-10.
+exe = m10_d3d12_agility.exe
+files = m10_d3d12core_standin.dll
+since = M10
+oracle = no
+timeout-seconds = 120
+profiles = no-display

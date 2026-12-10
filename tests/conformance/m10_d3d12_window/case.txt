@@ -1,0 +1,15 @@
+# M10, D765, self-checking (tests/guest-progs/m10_d3d12_triangle.c,
+# argument "window"): the triangle of m10_d3d12_triangle drawn into a
+# 128 x 128 flip-model swap chain that DXVK's DXGI makes on the Direct3D 12
+# queue for a Win32 window; the back buffer is read back and compared
+# before the first Present, then five frames are presented. Needs
+# `cargo xtask dxvk-stage`, `cargo xtask vkd3d-stage`, a Wayland display and
+# a Vulkan driver that presents there. Passed under minwine on a Wayland
+# desktop on lavapipe (llvmpipe, LLVM 23.1.5) and RADV (RX 9070 XT) on
+# 2026-12-10.
+exe = m10_d3d12_triangle.exe
+args = window
+since = M10
+oracle = no
+timeout-seconds = 120
+profiles = nested-wayland physical-desktop

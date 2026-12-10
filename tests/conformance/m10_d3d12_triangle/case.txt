@@ -1,0 +1,15 @@
+# M10, D765, self-checking (tests/guest-progs/m10_d3d12_triangle.c):
+# vkd3d-proton 3.2's d3d12.dll from System32 draws a triangle into a 64 x 64
+# committed render target with no window: a serialized root signature, a
+# pipeline state from SM 5.0 shaders the program assembles in a DXBC
+# container with its checksum (m10_dxbc.h), a direct queue and a fence; the
+# frame copied into a readback buffer is compared pixel by pixel with the
+# expected barycentric colours (within 3 of 255, edges skipped). Needs
+# `cargo xtask dxvk-stage` (DXGI), `cargo xtask vkd3d-stage` and a Vulkan
+# driver. Passed under minwine on lavapipe (llvmpipe, LLVM 23.1.5) and RADV
+# (RX 9070 XT) on 2026-12-10.
+exe = m10_d3d12_triangle.exe
+since = M10
+oracle = no
+timeout-seconds = 120
+profiles = no-display

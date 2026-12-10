@@ -1,0 +1,15 @@
+# M10, D765, self-checking (tests/guest-progs/m10_d3d12_device.c): device
+# creation through vkd3d-proton 3.2 and its documented answers:
+# D3D12CreateDevice with ppDevice NULL is S_FALSE; one node and the
+# adapter's LUID; CheckFeatureSupport's feature levels (a device at the
+# highest), shader model, root signature version, options and
+# architecture, with a wrong size and a wrong node E_INVALIDARG; the Agility
+# SDK's ID3D12SDKConfiguration. What depends on the driver is printed as
+# "observe" lines. Needs `cargo xtask dxvk-stage`, `cargo xtask vkd3d-stage`
+# and a Vulkan driver. Passed under minwine on lavapipe (llvmpipe, LLVM
+# 23.1.5) and RADV (RX 9070 XT) on 2026-12-10.
+exe = m10_d3d12_device.exe
+since = M10
+oracle = no
+timeout-seconds = 120
+profiles = no-display
