@@ -116,7 +116,6 @@ absent-dsound	^dsound[.]dll$	.	POST	absent-dll
 absent-iphlpapi	^iphlpapi[.]dll$	.	POST	absent-dll
 absent-opengl32	^opengl32[.]dll$	.	POST	absent-dll
 absent-secur32	^secur32[.]dll$	.	POST	absent-dll
-absent-setupapi	^setupapi[.]dll$	.	POST	absent-dll
 absent-winspool	^winspool[.]drv$	.	POST	absent-dll
 # ---- CRT (ucrtbase and api-ms-win-crt-*; msvcrt is post-M9 by the catch-all) ----
 conio-crt	^(ucrtbase[.]dll|api-ms-win-crt-.*[.]dll)$	^(conio_common_.*|cget(w)?s(_s)?|cput(w)?s|beep|kbhit|get(w)?ch(e)?(_nolock)?|put(w)?ch(_nolock)?|unget(w)?ch(_nolock)?)$	T40	crt-conio

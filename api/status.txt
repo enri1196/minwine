@@ -4580,3 +4580,60 @@ vulkan-1.dll vkCmdPushDescriptorSet2                           implemented   # V
 vulkan-1.dll vkCmdPushDescriptorSetWithTemplate2               implemented   # Vulkan 1.4 core, forwarded to the host (D763)
 vulkan-1.dll vkCmdSetRenderingAttachmentLocations              implemented   # Vulkan 1.4 core, forwarded to the host (D763)
 vulkan-1.dll vkCmdSetRenderingInputAttachmentIndices           implemented   # Vulkan 1.4 core, forwarded to the host (D763)
+
+# M10 slice 4 (D764): what DXVK 3.2.1's x64 DLLs import beyond what minwine
+# had (docs/m10-evidence/dxvk). conformance:m10_dxvk_imports checks each
+# documented contract; its "observe" lines are the native run's to settle.
+ucrtbase.dll fputwc                                   partial  tests=conformance:m10_dxvk_imports   # an ANSI text stream, the character in the locale's code page (no Unicode stream modes, D105); unmappable is EILSEQ and WEOF (D764)
+ucrtbase.dll putwc                                    partial  tests=conformance:m10_dxvk_imports   # as fputwc (D764)
+ucrtbase.dll getwc                                    partial  tests=conformance:m10_dxvk_imports   # an ANSI text stream: one character of the locale's code page, a UTF-8 locale's whole sequence, as mbtowc converts it (no Unicode stream modes, D105; D764)
+ucrtbase.dll fgetwc                                   partial  tests=conformance:m10_dxvk_imports   # as getwc (D764)
+ucrtbase.dll ungetwc                                  partial  tests=conformance:m10_dxvk_imports   # one pushed-back byte: a character of more bytes is WEOF (D764)
+ucrtbase.dll mbsrtowcs                                tested   tests=conformance:m10_dxvk_imports   # mbrtowc character by character; *src NULL at the terminator, after the last converted when count is reached (D764)
+ucrtbase.dll strcoll                                  partial  tests=conformance:m10_dxvk_imports   # byte order in every D107 locale, as wcscoll; no linguistic collation (D764)
+ucrtbase.dll strxfrm                                  partial  tests=conformance:m10_dxvk_imports   # the identity transform strcoll's byte order needs (D764)
+ucrtbase.dll wcsftime                                 tested   tests=conformance:m10_dxvk_imports   # strftime's conversions one by one, widened from the ANSI code page; ERANGE and 0 when it does not fit (D764)
+ucrtbase.dll _wfopen_s                                partial  tests=conformance:m10_dxvk_imports   # no ccs= encodings (D105); as _wfopen (D764)
+ucrtbase.dll _o_fputwc                                partial  tests=conformance:m10_dxvk_imports   # alias (D154); as fputwc
+ucrtbase.dll _o_putwc                                 partial  tests=conformance:m10_dxvk_imports   # alias (D154); as putwc
+ucrtbase.dll _o_getwc                                 partial  tests=conformance:m10_dxvk_imports   # alias (D154); as getwc
+ucrtbase.dll _o_fgetwc                                partial  tests=conformance:m10_dxvk_imports   # alias (D154); as fgetwc
+ucrtbase.dll _o_ungetwc                               partial  tests=conformance:m10_dxvk_imports   # alias (D154); as ungetwc
+ucrtbase.dll _o_mbsrtowcs                             tested   tests=conformance:m10_dxvk_imports   # alias (D154); as mbsrtowcs
+ucrtbase.dll _o_strcoll                               partial  tests=conformance:m10_dxvk_imports   # alias (D154); as strcoll
+ucrtbase.dll _o_wcsftime                              tested   tests=conformance:m10_dxvk_imports   # alias (D154); as wcsftime
+ucrtbase.dll _o__wfopen_s                             partial  tests=conformance:m10_dxvk_imports   # alias (D154); as _wfopen_s
+kernel32.dll ProcessIdToSessionId                     tested   tests=conformance:m10_dxvk_imports   # a process OpenProcess can open is in minwine's one session, SESSION_ID; else OpenProcess's error; NULL is ERROR_INVALID_PARAMETER (inferred, D764)
+kernel32.dll SetProcessAffinityMask                   partial  tests=conformance:m10_dxvk_imports   # Learn's checks (not 0, a subset of the system mask); the mask is not recorded or applied, as SetThreadAffinityMask's is not applied (D764)
+ntdll.dll NtAllocateLocallyUniqueId                   tested   tests=conformance:m10_dxvk_imports   # in ntdll: HighPart the process id, LowPart a per-process counter from 1; unique among live processes, not system-wide (D764)
+ntdll.dll ZwAllocateLocallyUniqueId                   tested   tests=conformance:m10_dxvk_imports   # (alias of NtAllocateLocallyUniqueId)
+kernelbase.dll AllocateLocallyUniqueId                tested   tests=conformance:m10_dxvk_imports   # NtAllocateLocallyUniqueId, its status as the last error (D764)
+kernelbase.dll VerQueryValueA                         partial  tests=conformance:m10_dxvk_imports   # the path through the ANSI code page, then VerQueryValueW: the binary values; a \StringFileInfo string fails, as minwine's blocks leave no room for its ANSI copy (D764)
+user32.dll EnumDisplayDevicesA                        partial  tests=conformance:m10_dxvk_imports   # EnumDisplayDevicesW's answer in a DISPLAY_DEVICEA (D340, D764)
+user32.dll GetDisplayConfigBufferSizes                partial  tests=conformance:m10_dxvk_imports   # one path and two modes per attached display; QDC_ALL_PATHS lists the active paths only (D764)
+user32.dll QueryDisplayConfig                         partial  tests=conformance:m10_dxvk_imports   # one active path per display on ADAPTER_LUID, its target mode then its source mode, from EnumDisplaySettingsW; no virtual-mode paths; ids and mode order minwine's (D764)
+user32.dll DisplayConfigGetDeviceInfo                 partial  tests=conformance:m10_dxvk_imports   # source, target and adapter names; no EDID ids or device paths (minwine has no monitor devices); other types ERROR_NOT_SUPPORTED; errors inferred (D764)
+gdi32.dll D3DKMTOpenAdapterFromLuid                   partial  tests=conformance:m10_dxvk_imports   # ADAPTER_LUID only, a handle of gdi32's table; another LUID STATUS_INVALID_PARAMETER (inferred, D764)
+gdi32.dll D3DKMTCloseAdapter                          tested   tests=conformance:m10_dxvk_imports   # an open adapter's handle; else STATUS_INVALID_PARAMETER (D764)
+gdi32.dll D3DKMTCreateDevice                          partial  tests=conformance:m10_dxvk_imports   # a handle on an open adapter; no command buffer or lists (D764)
+gdi32.dll D3DKMTDestroyDevice                         tested   tests=conformance:m10_dxvk_imports   # a device's handle; else STATUS_INVALID_PARAMETER (D764)
+gdi32.dll D3DKMTEscape                                stub     tests=conformance:m10_dxvk_imports   # no driver takes it: STATUS_NOT_SUPPORTED for an open adapter, else STATUS_INVALID_PARAMETER (D764)
+gdi32.dll D3DKMTCreateKeyedMutex2                     stub     tests=conformance:m10_dxvk_imports   # no keyed mutexes: STATUS_NOT_SUPPORTED (D764)
+gdi32.dll D3DKMTCreateDCFromMemory                    stub     tests=conformance:m10_dxvk_imports   # no DCs over memory: STATUS_NOT_SUPPORTED (D764)
+gdi32.dll D3DKMTDestroyDCFromMemory                   stub     tests=conformance:m10_dxvk_imports   # no such DC exists: STATUS_INVALID_PARAMETER (D764)
+gdi32.dll D3DKMTDestroyAllocation                     stub     tests=conformance:m10_dxvk_imports   # no allocations: STATUS_INVALID_PARAMETER (D764)
+gdi32.dll D3DKMTDestroyKeyedMutex                     stub     tests=conformance:m10_dxvk_imports   # no keyed mutexes: STATUS_INVALID_PARAMETER (D764)
+gdi32.dll D3DKMTDestroySynchronizationObject          stub     tests=conformance:m10_dxvk_imports   # no synchronization objects: STATUS_INVALID_PARAMETER (D764)
+gdi32.dll D3DKMTOpenKeyedMutex                        stub     tests=conformance:m10_dxvk_imports   # no keyed mutexes: STATUS_INVALID_PARAMETER (D764)
+gdi32.dll D3DKMTOpenResource2                         stub     tests=conformance:m10_dxvk_imports   # no shared resources: STATUS_INVALID_PARAMETER (D764)
+gdi32.dll D3DKMTOpenResourceFromNtHandle              stub     tests=conformance:m10_dxvk_imports   # no shared resources: STATUS_INVALID_PARAMETER (D764)
+gdi32.dll D3DKMTOpenSynchronizationObject             stub     tests=conformance:m10_dxvk_imports   # no synchronization objects: STATUS_INVALID_PARAMETER (D764)
+gdi32.dll D3DKMTOpenSyncObjectFromNtHandle            stub     tests=conformance:m10_dxvk_imports   # no synchronization objects: STATUS_INVALID_PARAMETER (D764)
+gdi32.dll D3DKMTQueryResourceInfo                     stub     tests=conformance:m10_dxvk_imports   # no shared resources: STATUS_INVALID_PARAMETER (D764)
+gdi32.dll D3DKMTQueryResourceInfoFromNtHandle         stub     tests=conformance:m10_dxvk_imports   # no shared resources: STATUS_INVALID_PARAMETER (D764)
+gdi32.dll D3DKMTShareObjects                          stub     tests=conformance:m10_dxvk_imports   # no object can be shared: STATUS_INVALID_PARAMETER (D764)
+setupapi.dll SetupDiGetClassDevsW                     partial  tests=conformance:m10_dxvk_imports   # an empty set: minwine has no Plug and Play device tree (D764)
+setupapi.dll SetupDiEnumDeviceInterfaces              partial  tests=conformance:m10_dxvk_imports   # ERROR_NO_MORE_ITEMS at once; a wrong cbSize ERROR_INVALID_USER_BUFFER (D764)
+setupapi.dll SetupDiGetDeviceInterfaceDetailW         partial  tests=conformance:m10_dxvk_imports   # an empty set has no interface: ERROR_INVALID_PARAMETER (inferred, D764)
+setupapi.dll SetupDiOpenDevRegKey                     partial  tests=conformance:m10_dxvk_imports   # an empty set has no device: INVALID_HANDLE_VALUE, ERROR_INVALID_PARAMETER (inferred, D764)
+setupapi.dll SetupDiDestroyDeviceInfoList             tested   tests=conformance:m10_dxvk_imports   # frees a set; another handle ERROR_INVALID_HANDLE (D764)

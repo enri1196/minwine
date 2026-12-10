@@ -103,3 +103,5 @@ RegSetValueA
 RegSetValueExA = kernelbase.RegSetValueExA
 RegSetValueExW = kernelbase.RegSetValueExW
 RegSetValueW
+; M10 slice 4 (D764): kernelbase's, as api-ms-win-security-base hosts it.
+AllocateLocallyUniqueId = kernelbase.AllocateLocallyUniqueId

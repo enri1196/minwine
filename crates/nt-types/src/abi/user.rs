@@ -13,6 +13,7 @@
 //! changes no byte.
 
 use super::gdi::{LogFontA, LogFontW};
+use super::win32::Luid;
 
 crate::abi_struct! {
     #[layout(size = 8, no_padding, plain)]
@@ -1018,5 +1019,21 @@ mod tests {
         let mut b = [0u8; 64];
         d.write_to(&mut b);
         assert_eq!(&b[40..56], &[1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0]);
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 20, no_padding, plain)]
+    /// `DISPLAYCONFIG_DEVICE_INFO_HEADER` (`wingdi.h`): the packet's type,
+    /// its size in bytes, the adapter and the source or target id; the
+    /// packet's own fields follow at 20. Today: user32 `display_config.rs`
+    /// `DisplayConfigGetDeviceInfo` (D764).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DisplayConfigDeviceInfoHeader {
+        pub kind: u32 = 0,
+        pub size: u32 = 4,
+        pub adapter_id: Luid = 8,
+        pub id: u32 = 16,
     }
 }

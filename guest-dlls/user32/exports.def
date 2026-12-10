@@ -77,6 +77,7 @@ DialogBoxParamA
 DialogBoxParamW
 DispatchMessageA
 DispatchMessageW
+DisplayConfigGetDeviceInfo
 DrawEdge
 DrawFocusRect
 DrawFrameControl
@@ -96,6 +97,7 @@ EndMenu
 EndPaint
 EnumChildWindows
 EnumClipboardFormats
+EnumDisplayDevicesA
 EnumDisplayDevicesW
 EnumDisplayMonitors
 EnumDisplaySettingsA
@@ -145,6 +147,7 @@ GetDC
 GetDCEx
 GetDesktopWindow
 GetDialogBaseUnits
+GetDisplayConfigBufferSizes
 GetDlgCtrlID
 GetDlgItem
 GetDlgItemInt
@@ -316,6 +319,7 @@ PostQuitMessage
 PostThreadMessageA
 PostThreadMessageW
 PtInRect
+QueryDisplayConfig
 RedrawWindow
 RegisterClassA
 RegisterClassExA

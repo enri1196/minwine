@@ -170,6 +170,50 @@ pub extern "system" fn GetNamedPipeServerSessionId(h: u64, out: u64) -> u32 {
     session(h, FSCTL_MINWINE_PIPE_SERVER_ATTRIBUTE, b"ServerSessionId\0", out)
 }
 
+/// `PROCESS_QUERY_LIMITED_INFORMATION`.
+const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+
+/// `BOOL ProcessIdToSessionId(DWORD dwProcessId, DWORD *pSessionId)` (D764):
+/// the session of a process that exists and that the caller may open
+/// (Learn: it needs `PROCESS_QUERY_INFORMATION`; the limited right is
+/// minwine's check, inferred). Every minwine process is in the interactive
+/// session, `nt_types::sync::SESSION_ID`. A process that cannot be opened
+/// fails with `OpenProcess`'s error; a NULL pointer is
+/// `ERROR_INVALID_PARAMETER` (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn ProcessIdToSessionId(pid: u32, out: u64) -> u32 {
+    if out == 0 {
+        imports::SetLastError(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    let h = imports::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+    if h == 0 {
+        return 0;
+    }
+    imports::CloseHandle(h);
+    ptr::write_u32(out, nt_types::sync::SESSION_ID);
+    1
+}
+
+/// `BOOL SetProcessAffinityMask(HANDLE hProcess, DWORD_PTR
+/// dwProcessAffinityMask)` (D764): Learn's checks, a mask that is not
+/// zero and is a subset of the system's (else `ERROR_INVALID_PARAMETER`),
+/// on a process `GetProcessAffinityMask` can query. minwine records no
+/// process affinity: the call succeeds and threads keep every processor,
+/// as `SetThreadAffinityMask`'s mask is recorded and not applied (partial).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetProcessAffinityMask(h: u64, mask: u64) -> u32 {
+    let (mut process, mut system) = (0u64, 0u64);
+    if imports::GetProcessAffinityMask(h, ptr::addr_of(&mut process), ptr::addr_of(&mut system)) == 0 {
+        return 0;
+    }
+    if mask == 0 || mask & !system != 0 {
+        imports::SetLastError(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    1
+}
+
 /// `BOOL QueryInformationJobObject(HANDLE hJob, JOBOBJECTINFOCLASS
 /// JobObjectInformationClass, LPVOID lpJobObjectInformation, DWORD
 /// cbJobObjectInformationLength, LPDWORD lpReturnLength)` (D738): kernel32's

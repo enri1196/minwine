@@ -113,11 +113,11 @@ pub use file::{
     FileZeroDataInformation,
 };
 pub use gdi::{
-    Bitmap, BitmapCoreHeader, BitmapInfo2, BitmapInfoHeader, DevModeA, DevModeW, DibSection, DisplayDeviceA,
-    DisplayDeviceW, EnumLogFontExA, EnumLogFontExW, ExtLogPen, Fixed, FontSignature, GlyphMetrics, GradientRect,
-    GradientTriangle, LogBrush, LogFontA, LogFontW, LogPalette, LogPen, Mat2, NewTextMetricA, NewTextMetricExA,
-    NewTextMetricExW, NewTextMetricW, OutlineTextMetricW, PaletteEntry, Panose, PointFx, TextMetricA, TextMetricW,
-    TriVertex, TtPolyCurveHead, TtPolygonHeader, XForm,
+    Bitmap, BitmapCoreHeader, BitmapInfo2, BitmapInfoHeader, D3dkmtCreateDevice, D3dkmtOpenAdapterFromLuid, DevModeA,
+    DevModeW, DibSection, DisplayDeviceA, DisplayDeviceW, EnumLogFontExA, EnumLogFontExW, ExtLogPen, Fixed,
+    FontSignature, GlyphMetrics, GradientRect, GradientTriangle, LogBrush, LogFontA, LogFontW, LogPalette, LogPen,
+    Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW, NewTextMetricW, OutlineTextMetricW, PaletteEntry, Panose,
+    PointFx, TextMetricA, TextMetricW, TriVertex, TtPolyCurveHead, TtPolygonHeader, XForm,
 };
 pub use gdiplus::{GdiplusStartupInput, GdiplusStartupOutput, ImageCodecInfo, RectF};
 pub use imm::{CandidateForm, CompositionForm, InputContext};
@@ -166,12 +166,12 @@ pub use rtl::{
 pub use shell::{DropFiles, LinkInfoHeader, ShItemId, ShardAppIdInfo, ShellLinkHeader, VolumeIdHeader};
 pub use user::{
     Accel, CbtActivateStruct, CbtCreateWnd, ChangeFilterStruct, ComboBoxInfo, CompareItemStruct, CopyDataStruct,
-    CreateStructW, CwpRetStruct, CwpStruct, DeleteItemStruct, DlgItemTemplate, DlgItemTemplateEx, DlgTemplate,
-    DlgTemplateEx, DrawItemStruct, DrawTextParams, FlashWInfo, HelpInfo, IconInfo, IconMetricsA, IconMetricsW,
-    KbdLlHookStruct, MeasureItemStruct, MenuBarInfo, MenuInfo, MenuItemInfoW, MinMaxInfo, MonitorInfo, MonitorInfoExA,
-    MonitorInfoExW, MouseHookStruct, MsLlHookStruct, Msg, MsgBoxParamsW, NcCalcSizeParams, NmHdr, NonClientMetricsA,
-    NonClientMetricsW, PaintStruct, Point, Rect, ScrollBarInfo, ScrollInfo, Size, TrackMouseEvent, WindowInfo,
-    WindowPlacement, WindowPos, WndClassExW, WndClassW,
+    CreateStructW, CwpRetStruct, CwpStruct, DeleteItemStruct, DisplayConfigDeviceInfoHeader, DlgItemTemplate,
+    DlgItemTemplateEx, DlgTemplate, DlgTemplateEx, DrawItemStruct, DrawTextParams, FlashWInfo, HelpInfo, IconInfo,
+    IconMetricsA, IconMetricsW, KbdLlHookStruct, MeasureItemStruct, MenuBarInfo, MenuInfo, MenuItemInfoW, MinMaxInfo,
+    MonitorInfo, MonitorInfoExA, MonitorInfoExW, MouseHookStruct, MsLlHookStruct, Msg, MsgBoxParamsW, NcCalcSizeParams,
+    NmHdr, NonClientMetricsA, NonClientMetricsW, PaintStruct, Point, Rect, ScrollBarInfo, ScrollInfo, Size,
+    TrackMouseEvent, WindowInfo, WindowPlacement, WindowPos, WndClassExW, WndClassW,
 };
 pub use usp10::{
     Abc, GOffset, ScriptAnalysis, ScriptControl, ScriptItem, ScriptLogAttr, ScriptState, ScriptVisAttr, usp,
@@ -180,7 +180,7 @@ pub use uxtheme::{BpAnimationParams, BpPaintParams};
 pub use win32::{
     ByHandleFileInformation, ClientId, Copyfile2ChunkFinished, Copyfile2ChunkStarted, Copyfile2ExtendedParameters,
     Copyfile2Message, Copyfile2StreamFinished, Copyfile2StreamStarted, CpInfo, CpInfoExA, CpInfoExW,
-    Createfile2ExtendedParameters, DynamicTimeZoneInformation, ExceptionPointers, FileMuiInfo, FileTime, Guid,
+    Createfile2ExtendedParameters, DynamicTimeZoneInformation, ExceptionPointers, FileMuiInfo, FileTime, Guid, Luid,
     MemoryBasicInformation, MemoryStatus, MemoryStatusEx, ModuleEntry32W, OsVersionInfoExA, Overlapped,
     ProcessInformation, ProcessorNumber, SecurityAttributes, StartupInfoExW, StartupInfoW, SystemBasicInformation,
     SystemInfo, SystemPowerStatus, SystemProcessorInformation, SystemTime, ThreadBasicInformation, TimeZoneInformation,

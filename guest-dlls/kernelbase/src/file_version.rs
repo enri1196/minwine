@@ -240,3 +240,30 @@ pub extern "system" fn VerQueryValueW(block: u64, sub: u64, out: u64, len: u64) 
         None => 0,
     }
 }
+
+/// `BOOL VerQueryValueA(LPCVOID pBlock, LPCSTR lpSubBlock, LPVOID
+/// *lplpBuffer, PUINT puLen)` (D764): the path through the ANSI code page,
+/// then `VerQueryValueW`. The binary values (`\`, the `VS_FIXEDFILEINFO`,
+/// and `\VarFileInfo\...`) are the same in both. A `\StringFileInfo\...`
+/// string Windows returns converted to ANSI, in room a block of its own
+/// size calculation leaves (Learn: the ANSI functions return ANSI
+/// strings); minwine's blocks are the resource's exact size (D181), so such
+/// a query fails (partial).
+#[unsafe(no_mangle)]
+pub extern "system" fn VerQueryValueA(block: u64, sub: u64, out: u64, len: u64) -> u32 {
+    if block == 0 || sub == 0 {
+        return 0;
+    }
+    let mut at = sub;
+    while ptr::read_u8(at) == b'\\' {
+        at += 1;
+    }
+    let first = ptr::bytes(at, ptr::strlen(at).min(14));
+    if first.eq_ignore_ascii_case(b"StringFileInfo") {
+        return 0;
+    }
+    let Some(w) = Wide::from_ansi(sub) else {
+        return base::fail(err::NOT_ENOUGH_MEMORY);
+    };
+    VerQueryValueW(block, w.ptr(), out, len)
+}

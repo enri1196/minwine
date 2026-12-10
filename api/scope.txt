@@ -104,6 +104,20 @@ noref combase.dll
 # registry (`cargo xtask vk-gen`), which is its reference.
 noref vulkan-1.dll
 
+# ------------------------------------------------------- M10 DXVK
+# D764: what DXVK 3.2.1's x64 DLLs import beyond what minwine had
+# (docs/m10-evidence/dxvk), placed first so these exact rules win; the
+# rest of each DLL keeps its own rules below.
+plan ucrtbase.dll|api-ms-win-crt-*.dll fputwc|putwc|getwc|fgetwc|ungetwc|mbsrtowcs|strcoll|strxfrm|wcsftime|_wfopen_s|_o_fputwc|_o_putwc|_o_getwc|_o_fgetwc|_o_ungetwc|_o_mbsrtowcs|_o_strcoll|_o_wcsftime|_o__wfopen_s M10
+plan kernel32.dll|api-ms-win-core-processthreads-*.dll|api-ms-win-core-processtopology-*.dll ProcessIdToSessionId|SetProcessAffinityMask M10
+plan ntdll.dll NtAllocateLocallyUniqueId|ZwAllocateLocallyUniqueId M10
+plan advapi32.dll|kernelbase.dll|api-ms-win-security-base-*.dll|api-ms-win-downlevel-advapi32-*.dll AllocateLocallyUniqueId M10
+plan version.dll GetFileVersionInfoA|GetFileVersionInfoSizeA|VerQueryValueA M10
+plan kernelbase.dll|api-ms-win-core-versionansi-*.dll|api-ms-win-downlevel-version-*.dll VerQueryValueA M10
+plan user32.dll EnumDisplayDevicesA|GetDisplayConfigBufferSizes|QueryDisplayConfig|DisplayConfigGetDeviceInfo M10
+plan gdi32.dll D3DKMTOpenAdapterFromLuid|D3DKMTCloseAdapter|D3DKMTCreateDevice|D3DKMTDestroyDevice|D3DKMTEscape|D3DKMTCreateKeyedMutex2|D3DKMTCreateDCFromMemory|D3DKMTDestroyDCFromMemory|D3DKMTDestroyAllocation|D3DKMTDestroyKeyedMutex|D3DKMTDestroySynchronizationObject|D3DKMTOpenKeyedMutex|D3DKMTOpenResource2|D3DKMTOpenResourceFromNtHandle|D3DKMTOpenSynchronizationObject|D3DKMTOpenSyncObjectFromNtHandle|D3DKMTQueryResourceInfo|D3DKMTQueryResourceInfoFromNtHandle|D3DKMTShareObjects M10
+plan setupapi.dll SetupDiGetClassDevsW|SetupDiEnumDeviceInterfaces|SetupDiGetDeviceInterfaceDetailW|SetupDiOpenDevRegKey|SetupDiDestroyDeviceInfoList M10
+
 # ------------------------------------------------------- image sections
 # M9 Task 46 (D445): NtQuerySection, which image sections need, and the
 # image-header helpers of dbghelp (forwarders to ntdll's Rtl functions);

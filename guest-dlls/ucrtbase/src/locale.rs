@@ -327,6 +327,50 @@ pub extern "C" fn mbrtowc(out: u64, src: u64, n: u64, ps: u64) -> u64 {
     mbrtowc_at(out, src, n, state_at(ps, &MBRTOWC_STATE))
 }
 
+static MBSRTOWCS_STATE: AtomicU64 = AtomicU64::new(0);
+
+/// `size_t mbsrtowcs(wchar_t *wcstr, const char **mbstr, size_t count,
+/// mbstate_t *mbstate)` (D764): `mbrtowc` character by character from
+/// `*mbstr`. At the terminator `*mbstr` becomes NULL; when `count` wide
+/// characters are stored first it points past the last one converted. A
+/// NULL `wcstr` only counts (and leaves `*mbstr`). `(size_t)-1` and
+/// `EILSEQ` for a sequence that does not convert.
+#[unsafe(no_mangle)]
+pub extern "C" fn mbsrtowcs(out: u64, src: u64, count: u64, ps: u64) -> u64 {
+    if src == 0 {
+        return crate::invalid::fail(u64::MAX);
+    }
+    let ps = state_at(ps, &MBSRTOWCS_STATE);
+    let mut at = ptr::read_u64(src);
+    if at == 0 {
+        return crate::invalid::fail(u64::MAX);
+    }
+    let mut n = 0u64;
+    while out == 0 || n < count {
+        let mut unit = 0u16;
+        let used = mbrtowc_at(ptr::addr_of(&mut unit), at, u64::MAX, ps);
+        if used == u64::MAX {
+            if out != 0 {
+                ptr::write_u64(src, at);
+            }
+            return u64::MAX;
+        }
+        if out != 0 {
+            GuestPtr::<u16>::new(out).add(n as usize).write(unit);
+        }
+        if unit == 0 {
+            if out != 0 {
+                ptr::write_u64(src, 0);
+            }
+            return n;
+        }
+        at += used;
+        n += 1;
+    }
+    ptr::write_u64(src, at);
+    n
+}
+
 /// `size_t mbrlen(const char *str, size_t count, mbstate_t *mbstate)`:
 /// `mbrtowc(NULL, str, count, mbstate)` with its own internal state.
 #[unsafe(no_mangle)]

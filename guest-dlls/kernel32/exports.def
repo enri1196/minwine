@@ -788,3 +788,7 @@ LCMapStringEx = kernelbase.LCMapStringEx
 Module32FirstW
 Module32NextW
 QueryInformationJobObject
+; M10 slice 4 (D764): kernel32's own (api-ms-win-core-processthreads and
+; processtopology-obsolete are hosted by kernel32).
+ProcessIdToSessionId
+SetProcessAffinityMask

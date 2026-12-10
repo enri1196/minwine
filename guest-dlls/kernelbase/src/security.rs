@@ -105,6 +105,13 @@ const NO_IMPERSONATION_TOKEN: u32 = 1309;
 /// `TokenIntegrityLevel`, queried only to learn whether a handle is a token.
 const TOKEN_INTEGRITY_LEVEL: u32 = 25;
 
+/// `BOOL AllocateLocallyUniqueId(PLUID Luid)` (D764):
+/// `NtAllocateLocallyUniqueId`, its status as the last error.
+#[unsafe(no_mangle)]
+pub extern "system" fn AllocateLocallyUniqueId(luid: u64) -> u32 {
+    bool_of(imports::NtAllocateLocallyUniqueId(luid))
+}
+
 /// `BOOL AllocateAndInitializeSid(PSID_IDENTIFIER_AUTHORITY
 /// pIdentifierAuthority, BYTE nSubAuthorityCount, DWORD nSubAuthority0, ...,
 /// DWORD nSubAuthority7, PSID *pSid)` (D738 item 12): a SID of

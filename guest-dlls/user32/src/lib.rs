@@ -10,6 +10,7 @@ mod combo;
 mod controls;
 mod cursor;
 mod dialog;
+mod display_config;
 mod draw;
 mod edit;
 mod focus;

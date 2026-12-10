@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-751 entries: 740 active, 11 superseded.
+752 entries: 741 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -776,5 +776,6 @@ is in `claude.md`, section "Decisions".
 | D761 | M10: Vulkan review fixes: the gate stack's size, failure values by return kind, window turns, and faults in the driver (amends D754) | active | M10 | — | — | [D761-m10-vulkan-review-fixes-gate-stack-size-failure-values-window-turns-and-driver-faults-amends-d754.md](D761-m10-vulkan-review-fixes-gate-stack-size-failure-values-window-turns-and-driver-faults-amends-d754.md) |
 | D762 | M10: DXVK 3.2.1, pinned, unmodified, in minwine's System32 as the system's Direct3D | active | M10 | — | — | [D762-m10-dxvk-3-2-1-pinned-unmodified-in-minwine-s-system32-as-the-system-s-direct3d.md](D762-m10-dxvk-3-2-1-pinned-unmodified-in-minwine-s-system32-as-the-system-s-direct3d.md) |
 | D763 | M10: vulkan-1.dll's registry moves to Vulkan-Headers 1.4.363, the one DXVK 3.2.1 pins (amends D754) | active | M10 | — | — | [D763-m10-vulkan-1-dll-s-registry-moves-to-vulkan-headers-1-4-363-the-one-dxvk-3-2-1-pins-amends-d754.md](D763-m10-vulkan-1-dll-s-registry-moves-to-vulkan-headers-1-4-363-the-one-dxvk-3-2-1-pins-amends-d754.md) |
+| D764 | M10: what DXVK 3.2.1 imports, answered from what minwine has | active | M10 | — | — | [D764-m10-what-dxvk-3-2-1-imports-answered-from-what-minwine-has.md](D764-m10-what-dxvk-3-2-1-imports-answered-from-what-minwine-has.md) |
 
 <!-- index:end -->

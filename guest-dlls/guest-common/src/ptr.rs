@@ -307,6 +307,7 @@ pod!(
     nt_types::abi::LogFontW,
     nt_types::abi::Guid,
     nt_types::abi::FileTime,
+    nt_types::abi::Luid,
     nt_types::abi::ClientId,
     nt_types::abi::SecurityAttributes,
     nt_types::abi::Overlapped,
@@ -322,6 +323,10 @@ pod!(
     nt_types::abi::ThreadBasicInformation,
     nt_types::abi::LdrResourceInfo,
     nt_types::abi::LdrEnumResourceEntry,
+    // The D3DKMT and display-configuration packets (D764).
+    nt_types::abi::D3dkmtOpenAdapterFromLuid,
+    nt_types::abi::D3dkmtCreateDevice,
+    nt_types::abi::DisplayConfigDeviceInfoHeader,
     // The named-pipe control buffers (the step 7 audit's §C unit 2).
     nt_types::abi::FilePipePeekBuffer,
     nt_types::abi::FilePipeWaitForBuffer,

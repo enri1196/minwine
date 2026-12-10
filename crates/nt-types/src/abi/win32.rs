@@ -566,6 +566,33 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// `LUID` (`winnt.h`): two 32-bit halves, so 4-byte aligned inside the
+    /// structures that hold one. Today: ntdll `NtAllocateLocallyUniqueId`
+    /// writes it; gdi32's `D3DKMT_OPENADAPTERFROMLUID` and user32's
+    /// `DISPLAYCONFIG_DEVICE_INFO_HEADER` read it (D764).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Luid {
+        pub low_part: u32 = 0,
+        pub high_part: i32 = 4,
+    }
+}
+
+impl Luid {
+    /// The LUID whose `LowPart` is `v`'s low half and `HighPart` its high
+    /// half.
+    pub const fn from_u64(v: u64) -> Luid {
+        Luid { low_part: v as u32, high_part: (v >> 32) as i32 }
+    }
+
+    /// The two halves as one value, `HighPart` above.
+    pub const fn to_u64(self) -> u64 {
+        self.low_part as u64 | (self.high_part as u32 as u64) << 32
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 4, no_padding, plain)]
     /// `PROCESSOR_NUMBER` (`winnt.h`). Today: kernelbase `thread.rs`
     /// (`SetThreadIdealProcessorEx` reads `Group` at 0 and `Number` at 2;

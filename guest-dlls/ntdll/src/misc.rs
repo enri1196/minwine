@@ -2,7 +2,7 @@
 
 use guest_common::field;
 use nt_types::NtStatus;
-use nt_types::abi::{Teb, UnicodeString};
+use nt_types::abi::{ClientId, Luid, Teb, UnicodeString};
 use rtl::number;
 
 use crate::ptr::{self, GuestPtr, GuestSlice, write_bytes, write_u32};
@@ -211,4 +211,26 @@ pub extern "system" fn RtlGetLastNtStatus() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlSetLastWin32ErrorAndNtStatusFromNtStatus(status: u32) {
     RtlSetLastWin32Error(RtlNtStatusToDosError(status))
+}
+
+// ------------------------------------------------------------ LUIDs
+
+/// The low halves of this process's LUIDs, from 1.
+static NEXT_LUID: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(1);
+
+/// `NTSTATUS NtAllocateLocallyUniqueId(PLUID Luid)` (D764), handled in
+/// ntdll: `HighPart` is this process's id and `LowPart` counts from 1, so
+/// two live processes never hand out the same LUID. Windows' counter is
+/// the kernel's (not observed); minwine has no system-wide one. A NULL
+/// pointer is `STATUS_ACCESS_VIOLATION`, as a probe of a bad pointer is
+/// (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn NtAllocateLocallyUniqueId(luid: u64) -> u32 {
+    if luid == 0 {
+        return NtStatus::ACCESS_VIOLATION.0;
+    }
+    let low = NEXT_LUID.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+    let pid = field!(field!(ptr::this_teb(), Teb.client_id), ClientId.unique_process).read();
+    GuestPtr::<Luid>::new(luid).write(Luid { low_part: low, high_part: pid as u32 as i32 });
+    NtStatus::SUCCESS.0
 }

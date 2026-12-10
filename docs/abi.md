@@ -535,6 +535,7 @@ each DLL's `build.rs`.
 | comdlg32.dll (M9 Task 46, D753) | `0x3FF8_2900_0000` |
 | winspool.drv (M9 Task 46, D753) | `0x3FF8_2A00_0000` |
 | vulkan-1.dll (M10, D754) | `0x3FF8_2B00_0000` |
+| setupapi.dll (M10, D764) | `0x3FF8_2C00_0000` |
 
 The absent DLLs of `docs/absent-dlls.txt` (D735) are not built from
 `guest-dlls/`: `cargo xtask guest-dlls` writes each as a PE with no
@@ -5086,3 +5087,28 @@ is not checked`.
 - **Without a host loader** `vkCreateInstance` is
   `VK_ERROR_INCOMPATIBLE_DRIVER`, the enumerations are empty and
   `vkEnumerateInstanceVersion` answers 1.4.363.
+
+## M10 what DXVK's DLLs import (D764)
+
+DXVK 3.2.1's DLLs (D762) import functions minwine answers in its guest
+DLLs, from what it has. The values two DLLs share, and the handles each
+hands out:
+
+- **The adapter LUID** `nt_types::window::ADAPTER_LUID` (`LowPart` 0x1000,
+  `HighPart` 0) is minwine's one display adapter: every path, mode and
+  device-info packet of user32's `QueryDisplayConfig` and
+  `DisplayConfigGetDeviceInfo` names it, and gdi32's
+  `D3DKMTOpenAdapterFromLuid` opens only it.
+- **Display configuration** (user32 `display_config.rs`, from
+  `EnumDisplayDevicesW` and `EnumDisplaySettingsW`): per display
+  `\\.\DISPLAYn`, path *i* has source id `n - 1` and target id
+  `0x100 + n - 1`, modes `2i` (the target's) and `2i + 1` (the
+  source's), `DISPLAYCONFIG_PATH_ACTIVE`, and no virtual-mode paths.
+- **LUIDs** (`NtAllocateLocallyUniqueId`, in ntdll): `HighPart` the
+  process id, `LowPart` a per-process counter from 1, so never
+  `ADAPTER_LUID`.
+- **D3DKMT handles** (gdi32 `d3dkmt.rs`): adapters and devices in one
+  table of 64, handle `0x4000_0000 | (slot + 1) << 6`.
+- **Device information sets** (setupapi, image base
+  `0x3FF8_2C00_0000`, no imports): up to 64 live, each the address of
+  its marker in the DLL; every set is empty.

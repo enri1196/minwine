@@ -1,0 +1,17 @@
+# M10 slice 4, D764, self-checking (tests/guest-progs/m10_dxvk_imports.c):
+# the functions DXVK 3.2.1 imports that minwine gained, each through its
+# documented contract: fputwc/putwc/getwc/ungetwc on a _wfopen_s stream,
+# mbsrtowcs, strcoll and strxfrm, wcsftime against strftime;
+# ProcessIdToSessionId, SetProcessAffinityMask's checks,
+# AllocateLocallyUniqueId; the ANSI version functions on the program's own
+# version resource; EnumDisplayDevicesA against W, the display
+# configuration against EnumDisplaySettingsW; D3DKMT's adapter and device
+# from the path's adapter LUID; SetupDi's monitor interfaces. What D764
+# infers is printed as "observe" lines for the native run
+# (.github/workflows/m10-dxvk-windows.yml). Needs no DXVK. Run under minwine
+# with and without a Wayland display on 2026-12-09.
+exe = m10_dxvk_imports.exe
+since = M10
+oracle = no
+timeout-seconds = 60
+profiles = no-display

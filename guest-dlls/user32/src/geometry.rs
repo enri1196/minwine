@@ -260,6 +260,14 @@ pub extern "system" fn EnumDisplayDevicesW(name: u64, index: u32, dd: u64, flags
     call(op::DISPLAY_DEVICE, &[name, u64::from(index), dd, u64::from(flags), 0]) as u32
 }
 
+/// `BOOL EnumDisplayDevicesA(LPCSTR lpDevice, DWORD iDevNum,
+/// PDISPLAY_DEVICEA lpDisplayDevice, DWORD dwFlags)` (D764): the W call's
+/// answer in a `DISPLAY_DEVICEA`, the name in the ANSI code page.
+#[unsafe(no_mangle)]
+pub extern "system" fn EnumDisplayDevicesA(name: u64, index: u32, dd: u64, flags: u32) -> u32 {
+    call(op::DISPLAY_DEVICE, &[name, u64::from(index), dd, u64::from(flags), 1]) as u32
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn EnumDisplaySettingsW(name: u64, mode: u32, dm: u64) -> u32 {
     call(op::DISPLAY_SETTINGS, &[name, u64::from(mode), dm, 0, 0, 0]) as u32

@@ -948,3 +948,23 @@ _o__popen
 _o__wpopen
 _pclose
 _o__pclose
+; M10 slice 4 (D764): what DXVK 3.2.1's statically linked libstdc++ imports.
+fputwc
+putwc
+getwc
+fgetwc
+ungetwc
+mbsrtowcs
+strcoll
+strxfrm
+wcsftime
+_wfopen_s
+_o_fputwc = fputwc
+_o_putwc = putwc
+_o_getwc = getwc
+_o_fgetwc = fgetwc
+_o_ungetwc = ungetwc
+_o_mbsrtowcs = mbsrtowcs
+_o_strcoll = strcoll
+_o_wcsftime = wcsftime
+_o__wfopen_s = _wfopen_s

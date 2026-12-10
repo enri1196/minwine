@@ -414,6 +414,100 @@ pub extern "C" fn strftime(buf: u64, size: u64, format: u64, tm: u64) -> u64 {
     ftime(buf, size, format, tm)
 }
 
+/// `size_t wcsftime(wchar_t *dest, size_t maxsize, const wchar_t *format,
+/// const struct tm *timeptr)` (D764): `strftime`'s conversions, one at a
+/// time, their text widened from the ANSI code page (the zone names'); the
+/// format's other characters are copied as they are. 0 when the result and
+/// its terminator do not fit (`ERANGE`), as `strftime`.
+#[unsafe(no_mangle)]
+pub extern "C" fn wcsftime(buf: u64, size: u64, format: u64, tm: u64) -> u64 {
+    if buf == 0 || size == 0 {
+        return invalid::fail(0);
+    }
+    let out = GuestPtr::<u16>::new(buf);
+    out.write(0);
+    if format == 0 || tm == 0 {
+        return invalid::fail(0);
+    }
+    let cap = size.min(i32::MAX as u64);
+    let fmt = GuestPtr::<u16>::new(format);
+    let (mut i, mut n) = (0usize, 0u64);
+    let full = || {
+        out.write(0);
+        errno::set(ERANGE);
+        0
+    };
+    loop {
+        let c = fmt.add(i).read();
+        if c == 0 {
+            break;
+        }
+        if c != u16::from(b'%') {
+            if n + 1 >= cap {
+                return full();
+            }
+            out.add(n as usize).write(c);
+            n += 1;
+            i += 1;
+            continue;
+        }
+        // `%`, the `#` flag or an `E`/`O` modifier, then the conversion; a
+        // character that is not ASCII is one `strftime` rejects.
+        let mut spec = [b'%', 0, 0, 0, 0];
+        let mut k = 1;
+        i += 1;
+        loop {
+            let c = fmt.add(i).read();
+            spec[k] = if c < 0x80 { c as u8 } else { 0xff };
+            k += 1;
+            if c == 0 {
+                break;
+            }
+            i += 1;
+            if k == 4 || !matches!(c, 0x23 | 0x45 | 0x4f) {
+                break;
+            }
+        }
+        spec[k] = 0;
+        let mut narrow = [0u8; 256];
+        // errno tells an empty conversion (a blank zone name) from a
+        // failure; the caller's value stays when there is none.
+        let saved = errno::get();
+        errno::set(0);
+        let m = ftime(ptr::addr_of(&mut narrow), narrow.len() as u64, spec.as_ptr() as u64, tm);
+        match errno::get() {
+            0 => errno::set(saved),
+            ERANGE => return full(),
+            _ => {
+                out.write(0);
+                return 0;
+            }
+        }
+        if m == 0 {
+            continue;
+        }
+        let room = (cap - 1 - n).min(i32::MAX as u64) as i32;
+        // 0 units would ask MultiByteToWideChar for the size instead.
+        if room == 0 {
+            return full();
+        }
+        let w = crate::imports::MultiByteToWideChar(
+            0,
+            0,
+            narrow.as_ptr() as u64,
+            m as i32,
+            out.add(n as usize).addr(),
+            room,
+        );
+        if w <= 0 {
+            return full();
+        }
+        n += w as u64;
+    }
+    out.add(n as usize).write(0);
+    n
+}
+
 fn asctime_buffer(out: u64, cap: u64, src: u64, wide: bool) -> i32 {
     if out != 0 && cap != 0 {
         if wide {

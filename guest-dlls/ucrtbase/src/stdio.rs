@@ -654,6 +654,88 @@ pub extern "C" fn ungetc(c: i32, file: u64) -> i32 {
     })
 }
 
+/// `WEOF`: `wint_t` is an `unsigned short`.
+const WEOF: u16 = 0xffff;
+
+/// `wint_t fputwc(wchar_t c, FILE *stream)` (D764): a stream in ANSI text
+/// mode (minwine has no Unicode stream modes, D105) takes the character in
+/// the locale's code page, as `wctomb` converts it; one that does not map is
+/// `EILSEQ` and `WEOF`.
+#[unsafe(no_mangle)]
+pub extern "C" fn fputwc(c: u16, file: u64) -> u16 {
+    with(file, WEOF, |s| {
+        let Some((b, n)) = crate::locale::wide_to_mb(u32::from(c)) else {
+            errno::set(crate::errno::EILSEQ);
+            return WEOF;
+        };
+        if s.write(b.as_ptr() as u64, n as u64) == n as u64 { c } else { WEOF }
+    })
+}
+
+/// `wint_t putwc(wchar_t c, FILE *stream)`: `fputwc`.
+#[unsafe(no_mangle)]
+pub extern "C" fn putwc(c: u16, file: u64) -> u16 {
+    fputwc(c, file)
+}
+
+/// `wint_t getwc(FILE *stream)` (D764): `fgetwc` of an ANSI text stream,
+/// one character of the locale's code page (a UTF-8 locale's whole
+/// sequence), converted as `mbtowc` does. `WEOF` at the end; a sequence
+/// that does not convert is `EILSEQ` and `WEOF`.
+#[unsafe(no_mangle)]
+pub extern "C" fn getwc(file: u64) -> u16 {
+    with(file, WEOF, |s| {
+        let Some(first) = s.read_byte() else { return WEOF };
+        let mut bytes = [first, 0, 0, 0];
+        let need = match first {
+            0xc2..=0xdf => 2,
+            0xe0..=0xef => 3,
+            0xf0..=0xf4 => 4,
+            _ => 1,
+        };
+        let utf8 = crate::locale::state().get(2) == crt::locale::Locale::Utf8;
+        let mut n = 1;
+        while utf8 && n < need {
+            match s.read_byte() {
+                Some(b) => bytes[n] = b,
+                None => break,
+            }
+            n += 1;
+        }
+        match crate::locale::mb_to_wide(&bytes[..n]) {
+            Some((units, count, _)) => {
+                if count == 1 {
+                    units[0]
+                } else {
+                    0xfffd
+                }
+            }
+            None => {
+                errno::set(crate::errno::EILSEQ);
+                WEOF
+            }
+        }
+    })
+}
+
+/// `wint_t fgetwc(FILE *stream)`: `getwc` (mingw's `getwc` is this call).
+#[unsafe(no_mangle)]
+pub extern "C" fn fgetwc(file: u64) -> u16 {
+    getwc(file)
+}
+
+/// `wint_t ungetwc(wint_t c, FILE *stream)` (D764): the character's bytes
+/// in the locale's code page go back. minwine keeps one pushed-back byte,
+/// so a character of more than one byte is `WEOF`.
+#[unsafe(no_mangle)]
+pub extern "C" fn ungetwc(c: u16, file: u64) -> u16 {
+    if c == WEOF {
+        return WEOF;
+    }
+    let Some((b, 1)) = crate::locale::wide_to_mb(u32::from(c)) else { return WEOF };
+    if ungetc(i32::from(b[0]), file) == EOF { WEOF } else { c }
+}
+
 /// `int fflush(FILE *stream)`: NULL flushes every stream.
 #[unsafe(no_mangle)]
 pub extern "C" fn fflush(file: u64) -> i32 {
@@ -1055,6 +1137,18 @@ pub extern "C" fn fopen_s(result: u64, path: u64, mode: u64) -> i32 {
         return invalid::fail(EINVAL);
     }
     let f = fopen(path, mode);
+    ptr::write_u64(result, f);
+    if f == 0 { errno::get() } else { 0 }
+}
+
+/// `errno_t _wfopen_s(FILE **result, const wchar_t *path, const wchar_t
+/// *mode)` (D764): `_wfopen`, the stream in `*result`.
+#[unsafe(no_mangle)]
+pub extern "C" fn _wfopen_s(result: u64, path: u64, mode: u64) -> i32 {
+    if result == 0 {
+        return invalid::fail(EINVAL);
+    }
+    let f = _wfopen(path, mode);
     ptr::write_u64(result, f);
     if f == 0 { errno::get() } else { 0 }
 }

@@ -51,6 +51,8 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn MoveFileExW(from: u64, to: u64, flags: u32) -> u32;
     fn DeleteFileW(name: u64) -> u32;
     fn GetCurrentProcessId() -> u32;
+    fn OpenProcess(access: u32, inherit: u32, pid: u32) -> u64;
+    fn GetProcessAffinityMask(process: u64, process_mask: u64, system_mask: u64) -> u32;
     fn CreateFileMappingW(file: u64, sa: u64, protect: u32, hi: u32, lo: u32, name: u64) -> u64;
     fn MapViewOfFile(section: u64, access: u32, hi: u32, lo: u32, size: u64) -> u64;
     fn UnmapViewOfFile(address: u64) -> u32;

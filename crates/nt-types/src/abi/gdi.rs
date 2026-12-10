@@ -9,6 +9,7 @@
 //! `user.rs`.
 
 use super::user::{Point, Rect};
+use super::win32::Luid;
 
 crate::abi_struct! {
     #[layout(size = 92, no_padding, plain)]
@@ -831,5 +832,43 @@ crate::abi_struct! {
     pub struct GradientRect {
         pub upper_left: u32 = 0,
         pub lower_right: u32 = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// `D3DKMT_OPENADAPTERFROMLUID` (`d3dkmthk.h`): the LUID in, the
+    /// adapter's handle out. Today: gdi32 `d3dkmt.rs` (D764).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct D3dkmtOpenAdapterFromLuid {
+        pub adapter_luid: Luid = 0,
+        pub h_adapter: u32 = 8,
+        pub _pad: u32 = 12,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 64, no_padding, plain)]
+    /// `D3DKMT_CREATEDEVICE` (`d3dkmthk.h`): `hAdapter` shares its 8 bytes
+    /// with `pAdapter` (the high half is `_pad0`); `hDevice` out, and the
+    /// command buffer and the lists the device's creator is given. Today:
+    /// gdi32 `d3dkmt.rs` writes `h_device` and zeroes the rest (D764).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct D3dkmtCreateDevice {
+        pub h_adapter: u32 = 0,
+        pub _pad0: u32 = 4,
+        pub flags: u32 = 8,
+        pub h_device: u32 = 12,
+        pub command_buffer: u64 = 16,
+        pub command_buffer_size: u32 = 24,
+        pub _pad1: u32 = 28,
+        pub allocation_list: u64 = 32,
+        pub allocation_list_size: u32 = 40,
+        pub _pad2: u32 = 44,
+        pub patch_location_list: u64 = 48,
+        pub patch_location_list_size: u32 = 56,
+        pub _pad3: u32 = 60,
     }
 }

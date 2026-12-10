@@ -779,6 +779,34 @@ pub extern "C" fn wcsxfrm(dst: u64, src: u64, count: u64) -> u64 {
     ) as u64
 }
 
+/// `int strcoll(const char *a, const char *b)` (D764): byte order in every
+/// locale minwine has, as `wcscoll` is ordinal (the English locale's
+/// linguistic order is not implemented). NULL is an invalid parameter
+/// (`_NLSCMPERROR`).
+#[unsafe(no_mangle)]
+pub extern "C" fn strcoll(a: u64, b: u64) -> i32 {
+    if a == 0 || b == 0 {
+        return invalid::fail(NLSCMPERROR);
+    }
+    strcmp(a, b)
+}
+
+/// `size_t strxfrm(char *dst, const char *src, size_t count)` (D764): the
+/// identity transform, which `strcoll`'s byte order needs: the length of
+/// `src`; the string and its terminator are copied when `count` exceeds
+/// it, else `dst` is left as it was.
+#[unsafe(no_mangle)]
+pub extern "C" fn strxfrm(dst: u64, src: u64, count: u64) -> u64 {
+    if src == 0 || (dst == 0 && count != 0) || count > i32::MAX as u64 {
+        return invalid::fail(i32::MAX as u64);
+    }
+    let n = strlen(src) as u64;
+    if count > n {
+        ptr::copy(dst, src, n + 1);
+    }
+    n
+}
+
 /// `_sys_errlist`'s storage: pointers to [`MESSAGES`], filled on first use.
 static ERRLIST: [core::sync::atomic::AtomicU64; MESSAGES.len()] =
     [const { core::sync::atomic::AtomicU64::new(0) }; MESSAGES.len()];

@@ -165,6 +165,12 @@ pub const MONITOR_FROM: u32 = 70;
 /// GetScaleFactorForDevice, hmonitor being the device type); the value is
 /// an HRESULT or the factor.
 pub const MONITOR_DPI: u32 = 71;
+/// The LUID of minwine's one display adapter (D764), `LowPart` in the low
+/// half: what `QueryDisplayConfig` and `D3DKMTOpenAdapterFromLuid` share.
+/// Allocated LUIDs (`NtAllocateLocallyUniqueId`) carry a process id in
+/// `HighPart`, so they never equal it.
+pub const ADAPTER_LUID: u64 = 0x0000_0000_0000_1000;
+
 /// `[device name* or 0, index, DISPLAY_DEVICE*, flags, ansi]`.
 pub const DISPLAY_DEVICE: u32 = 72;
 /// `[device name* or 0, mode, DEVMODE*, flags, ex, ansi]`: EnumDisplaySettings(Ex).

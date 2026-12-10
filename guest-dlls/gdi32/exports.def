@@ -6,7 +6,8 @@
 ; the DC state, mapping, clipping, pens, shapes, pixels, alpha blending,
 ; palettes and the display DC the targets import (and SetPolyFillMode).
 ; D439 adds AddFontResourceExW and the glyph functions OpenTTD imports.
-; Paths, metafiles, printing and WGL are missing exports.
+; D764 adds the 19 D3DKMT thunks DXVK 3.2.1 imports (d3dkmt.rs). Paths,
+; metafiles, printing and WGL are missing exports.
 LIBRARY gdi32.dll
 EXPORTS
 AddFontResourceExW
@@ -27,6 +28,25 @@ CreateRectRgn
 CreateRectRgnIndirect
 CreateRoundRectRgn
 CreateSolidBrush
+D3DKMTCloseAdapter
+D3DKMTCreateDCFromMemory
+D3DKMTCreateDevice
+D3DKMTCreateKeyedMutex2
+D3DKMTDestroyAllocation
+D3DKMTDestroyDCFromMemory
+D3DKMTDestroyDevice
+D3DKMTDestroyKeyedMutex
+D3DKMTDestroySynchronizationObject
+D3DKMTEscape
+D3DKMTOpenAdapterFromLuid
+D3DKMTOpenKeyedMutex
+D3DKMTOpenResource2
+D3DKMTOpenResourceFromNtHandle
+D3DKMTOpenSyncObjectFromNtHandle
+D3DKMTOpenSynchronizationObject
+D3DKMTQueryResourceInfo
+D3DKMTQueryResourceInfoFromNtHandle
+D3DKMTShareObjects
 DPtoLP
 DeleteDC
 DeleteObject
