@@ -2,7 +2,7 @@
 // cflags: -fms-extensions
 // link: advapi32 dbghelp hid xinput9_1_0 powrprof avrt cfgmgr32 user32 shell32 wininet ole32
 //
-// M10 Witcher 3 (D769 to D784): what The Witcher 3's DX12 build and its
+// M10 Witcher 3 (D769 to D786): what The Witcher 3's DX12 build and its
 // middleware import that minwine gained, each through its documented
 // contract, and the values the decisions call inferred printed as "observe"
 // lines for the native run (.github/workflows/m10-witcher-windows.yml) to
@@ -99,13 +99,13 @@
 //                     W and A tables; an unknown package is
 //                     SEC_E_SECPKG_NOT_FOUND from QuerySecurityPackageInfoW
 //                     and AcquireCredentialsHandleW (Learn); D784: both
-//                     tables are version 1; each table's NULL slots,
-//                     whether packages are enumerated and Schannel's answer
-//                     are observed
+//                     tables are version 1; D786: each table's NULL slots
+//                     are Windows' (5, 23, 27 to 31); whether packages are
+//                     enumerated and Schannel's answer are observed
 //   check I-wininet   D780: InternetGetConnectedState writes its flags, a
 //                     LAN or modem flag when it answers TRUE, the same answer
-//                     twice; D784: CONFIGURED with it; the answer and flags
-//                     are observed
+//                     twice; D786: INTERNET_RAS_INSTALLED with it; the
+//                     answer and flags are observed
 //   check I-com       D780: CoInitializeSecurity succeeds once in the
 //                     process and is RPC_E_TOO_LATE after (Learn); D784: on
 //                     a thread with no apartment CO_E_NOTINITIALIZED
@@ -113,9 +113,10 @@
 //                     LocaleNameToLCID and LCIDToLocaleName of
 //                     GetUserDefaultLCID agree; the size query, the
 //                     invariant name and an unknown name (Learn); D784: a
-//                     small buffer ERROR_CANNOT_COPY; an unknown name's
-//                     LCID and error, NULL and GetSystemDefaultLocaleName's
-//                     small buffer are observed
+//                     small buffer ERROR_CANNOT_COPY; D786:
+//                     GetSystemDefaultLocaleName's small buffer
+//                     ERROR_INSUFFICIENT_BUFFER; an unknown name's LCID and
+//                     error and NULL are observed
 //   check I-split     D780: _splitpath_s and _wsplitpath_s components,
 //                     a buffer too small ERANGE with every buffer cleared, a
 //                     size with no buffer and a NULL path EINVAL (Learn)
@@ -135,7 +136,8 @@
 //                     information no exception stream (Learn); GetUserNameW
 //                     and A count the NUL, a small buffer
 //                     ERROR_INSUFFICIENT_BUFFER with the count needed
-//                     (Learn), the name USERNAME's; the stream count is
+//                     (Learn), the name USERNAME's; D786: a misc information
+//                     stream with this process's id; the stream types are
 //                     observed
 //   check I-fls       D783: 1100 threads each set an FLS value and end, the
 //                     exe's TLS callback setting it NULL at
@@ -1232,13 +1234,19 @@ static void sspi(void) {
         nulls += fns[i] == NULL;
     // Every slot after dwVersion, by its number (1 is Enumerate...,
     // 31 QueryCredentialsAttributesEx), for each table.
+    // Windows' NULL slots (native run 48571346960, D786): Reserved2,
+    // Reserved8 and the five functions versions 2 to 5 added.
+    static const int windows_nulls[] = {5, 23, 27, 28, 29, 30, 31};
     for (int t = 0; t < 2; t++) {
         void *const *slot = (void *const *)((const char *)(t ? (const void *)a : (const void *)w) + 8);
-        printf("observe I-sspi: the %s table's NULL slots:", t ? "A" : "W");
+        char got[128] = "", want[128] = "";
         for (int i = 0; i < 31; i++)
             if (!slot[i])
-                printf(" %d", i + 1);
-        printf("\n");
+                snprintf(got + strlen(got), sizeof got - strlen(got), " %d", i + 1);
+        for (size_t i = 0; i < sizeof windows_nulls / sizeof *windows_nulls; i++)
+            snprintf(want + strlen(want), sizeof want - strlen(want), " %d", windows_nulls[i]);
+        if (strcmp(got, want) != 0)
+            FAIL("I-sspi: the %s table's NULL slots:%s (Windows:%s)", t ? "A" : "W", got, want);
     }
     printf("observe I-sspi: %d of the 24 named W functions NULL\n", nulls);
     if (w->dwVersion != 1 || a->dwVersion != 1)
@@ -1269,7 +1277,7 @@ static void sspi(void) {
     if (s == SEC_E_OK && sch)
         w->FreeContextBuffer(sch);
     if (failures == before)
-        printf("check I-sspi: secur32's tables are version 1, an unknown package refused\n");
+        printf("check I-sspi: secur32's tables are version 1 with Windows' NULL slots, an unknown package refused\n");
 }
 
 // ----------------------------------------------------------- wininet (D780)
@@ -1282,11 +1290,11 @@ static void connected(void) {
     BOOL again = InternetGetConnectedState(&flags2, 0);
     if (flags == 0xDEAD || again != on || flags2 != flags ||
         (on && !(flags & (INTERNET_CONNECTION_LAN | INTERNET_CONNECTION_MODEM))) ||
-        (on && !(flags & INTERNET_CONNECTION_CONFIGURED)))
+        !(flags & INTERNET_RAS_INSTALLED))
         FAIL("I-wininet: InternetGetConnectedState %d flags 0x%lx, again %d flags 0x%lx", on, flags, again, flags2);
     else
-        printf("check I-wininet: InternetGetConnectedState writes its flags, CONFIGURED when connected, the same "
-               "twice\n");
+        printf("check I-wininet: InternetGetConnectedState writes its flags, INTERNET_RAS_INSTALLED among them, the "
+               "same twice\n");
 }
 
 // ----------------------------------------------------------- installed memory (D780)
@@ -1328,7 +1336,11 @@ static void locale_names(void) {
     SetLastError(0);
     int small_sys = GetSystemDefaultLocaleName(tiny, 2);
     DWORD small_sys_e = GetLastError();
-    printf("observe I-locale: GetSystemDefaultLocaleName with 2 units %d, error %lu\n", small_sys, small_sys_e);
+    // Windows: the user's 266, the system's 122 (native runs 48553838401
+    // and 48571346960, D784, D786).
+    if (small_sys || small_sys_e != ERROR_INSUFFICIENT_BUFFER)
+        FAIL("I-locale: GetSystemDefaultLocaleName with 2 units %d, error %lu (Windows: 0, 122)", small_sys,
+             small_sys_e);
     LCID inv = LocaleNameToLCID(LOCALE_NAME_INVARIANT, 0);
     SetLastError(0);
     BOOL bogus = IsValidLocaleName(L"xx-Bogus-Name");
@@ -1345,7 +1357,7 @@ static void locale_names(void) {
              small_e, (unsigned long)inv, bogus);
     else
         printf("check I-locale: the user's locale name, its LCID and back agree; the invariant and an unknown name "
-               "are Learn's, a small buffer ERROR_CANNOT_COPY\n");
+               "are Learn's, a small buffer ERROR_CANNOT_COPY for the user's, 122 for the system's\n");
 }
 
 // ----------------------------------------------------------- _splitpath_s (D780)
@@ -1466,7 +1478,17 @@ static void crash_report(void) {
         FAIL("I-dump: MiniDumpWriteDump %d, %lu bytes", ok, n);
         return;
     }
-    printf("observe I-dump: %lu streams\n", (unsigned long)h->NumberOfStreams);
+    printf("observe I-dump: %lu streams:", (unsigned long)h->NumberOfStreams);
+    const MINIDUMP_DIRECTORY *dir = (const MINIDUMP_DIRECTORY *)(b + h->StreamDirectoryRva);
+    for (ULONG32 i = 0; i < h->NumberOfStreams && h->StreamDirectoryRva + (i + 1) * sizeof *dir <= n; i++)
+        printf(" %lu", (unsigned long)dir[i].StreamType);
+    printf("\n");
+    // MiscInfoStream (D786): this process's id.
+    const MINIDUMP_DIRECTORY *mi = stream(b, n, MiscInfoStream);
+    const MINIDUMP_MISC_INFO *misc = mi ? (const MINIDUMP_MISC_INFO *)(b + mi->Location.Rva) : NULL;
+    if (!misc || misc->SizeOfInfo < sizeof *misc || !(misc->Flags1 & MINIDUMP_MISC1_PROCESS_ID) ||
+        misc->ProcessId != GetCurrentProcessId())
+        FAIL("I-dump: the misc information stream %s", misc ? "differs" : "is missing");
     const MINIDUMP_DIRECTORY *e = stream(b, n, ExceptionStream);
     const MINIDUMP_EXCEPTION_STREAM *es = e ? (const MINIDUMP_EXCEPTION_STREAM *)(b + e->Location.Rva) : NULL;
     if (!es || es->ThreadId != GetCurrentThreadId() || es->ExceptionRecord.ExceptionCode != 0xE0000782 ||

@@ -25,4 +25,5 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn NtQueryVirtualMemory(process: u64, address: u64, class: u32, info: u64, length: u64, ret: u64) -> u32;
     fn NtQuerySystemTime(time: u64) -> u32;
     fn RtlCaptureContext(context: u64) -> ();
+    fn NtQueryInformationProcess(process: u64, class: u32, info: u64, length: u32, ret: u64) -> u32;
 }

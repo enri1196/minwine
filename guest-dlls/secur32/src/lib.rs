@@ -5,26 +5,31 @@
 //! at `curl_global_init`; without one, initialisation fails and the game
 //! aborts. Windows always has security packages (Negotiate, NTLM,
 //! Kerberos, Schannel and others). minwine has none: a limit of
-//! minwine's, not Windows behaviour. So every entry of the table is a
-//! function that fails cleanly, and none is NULL but the four Learn calls
-//! reserved:
+//! minwine's, not Windows behaviour. So every function of the table fails
+//! cleanly:
 //!
 //! - `EnumerateSecurityPackages` lists no package (`SEC_E_OK`, a count of
 //!   0 and a NULL list);
 //! - the calls that name a package (`AcquireCredentialsHandle`,
-//!   `QuerySecurityPackageInfo`, `ImportSecurityContext`,
-//!   `ChangeAccountPassword`) answer `SEC_E_SECPKG_NOT_FOUND`, Learn's code
+//!   `QuerySecurityPackageInfo`, `ImportSecurityContext`) answer
+//!   `SEC_E_SECPKG_NOT_FOUND`, Learn's code
 //!   for a package that is not installed;
 //! - the calls on a credentials or context handle answer
 //!   `SEC_E_INVALID_HANDLE`: no handle can exist;
 //! - `FreeContextBuffer` has nothing to free (`SEC_E_OK`).
 //!
-//! The tables' `dwVersion` is 1, as Windows' W and A tables have (native
-//! run 48553838401, D784); minwine's slots run to the version-5 layout.
-//! Windows leaves two of the named function slots NULL; which two is not
-//! yet observed (m10_witcher_imports prints them), so minwine fills every
-//! slot but the four reserved ones (inferred). The A and W tables share
-//! the functions: none reads a string.
+//! The tables are Windows' version-1 tables (native runs 48553838401 and
+//! 48571346960, D784, D786): `dwVersion` 1, and the slots NULL where
+//! Windows' are, 5, 23 and 27 to 31 counted after `dwVersion`. Those are
+//! `Reserved2`, `Reserved8` and the five functions later versions added
+//! (`SetContextAttributes`, version 2; `SetCredentialsAttributes`, 3;
+//! `ChangeAccountPassword`, 4; `QueryContextAttributesEx` and
+//! `QueryCredentialsAttributesEx`, 5), which a version-1 table does not
+//! have. Windows fills `Reserved3` and `Reserved4` (slots 18 and 19), once
+//! `SealMessage` and `UnsealMessage`; here they fail on the handle as
+//! `EncryptMessage` and `DecryptMessage` do (what Windows' do is
+//! inferred). The A and W tables share the functions: none reads a
+//! string.
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -75,8 +80,8 @@ fn table() -> SecurityFunctionTable {
         verify_signature: f!(on_handle4),
         free_context_buffer: f!(free_context_buffer),
         query_security_package_info: f!(query_security_package_info),
-        reserved3: 0,
-        reserved4: 0,
+        reserved3: f!(on_handle4),
+        reserved4: f!(on_handle4),
         export_security_context: f!(on_handle4),
         import_security_context: f!(import_security_context),
         add_credentials: f!(on_handle8),
@@ -84,11 +89,11 @@ fn table() -> SecurityFunctionTable {
         query_security_context_token: f!(on_handle2),
         encrypt_message: f!(on_handle4),
         decrypt_message: f!(on_handle4),
-        set_context_attributes: f!(on_handle4),
-        set_credentials_attributes: f!(on_handle4),
-        change_account_password: f!(change_account_password),
-        query_context_attributes_ex: f!(on_handle4),
-        query_credentials_attributes_ex: f!(on_handle4),
+        set_context_attributes: 0,
+        set_credentials_attributes: 0,
+        change_account_password: 0,
+        query_context_attributes_ex: 0,
+        query_credentials_attributes_ex: 0,
     }
 }
 
@@ -165,22 +170,6 @@ extern "system" fn import_security_context(_package: u64, _packed: u64, _token: 
     SEC_E_SECPKG_NOT_FOUND
 }
 
-/// `ChangeAccountPassword(pszPackageName, pszDomainName, pszAccountName,
-/// pszOldPassword, pszNewPassword, bImpersonating, dwReserved, pOutput)`.
-#[allow(clippy::too_many_arguments)]
-extern "system" fn change_account_password(
-    _package: u64,
-    _domain: u64,
-    _account: u64,
-    _old: u64,
-    _new: u64,
-    _impersonating: u32,
-    _reserved: u32,
-    _output: u64,
-) -> u32 {
-    SEC_E_SECPKG_NOT_FOUND
-}
-
 /// `FreeContextBuffer(PVOID pvContextBuffer)`: nothing was handed out.
 extern "system" fn free_context_buffer(_buffer: u64) -> u32 {
     SEC_E_OK
@@ -207,9 +196,7 @@ extern "system" fn on_handle3(_handle: u64, _attribute: u32, _buffer: u64) -> u3
 }
 
 /// `MakeSignature`, `VerifySignature`, `EncryptMessage`, `DecryptMessage`,
-/// `ExportSecurityContext`, `SetContextAttributes`,
-/// `SetCredentialsAttributes`, `QueryContextAttributesEx`,
-/// `QueryCredentialsAttributesEx`.
+/// `ExportSecurityContext`, and `Reserved3` and `Reserved4` (D786).
 extern "system" fn on_handle4(_handle: u64, _b: u64, _c: u64, _d: u64) -> u32 {
     SEC_E_INVALID_HANDLE
 }

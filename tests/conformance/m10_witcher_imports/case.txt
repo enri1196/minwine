@@ -1,4 +1,4 @@
-# M10 Witcher 3, D769 to D784, self-checking
+# M10 Witcher 3, D769 to D786, self-checking
 # (tests/guest-progs/m10_witcher_imports.c): what The Witcher 3's DX12
 # build and its middleware import that minwine gained, each through its
 # documented contract: a KnownDLL copy beside the program is not loaded
@@ -15,7 +15,8 @@
 # locale names, _splitpath_s, _dupenv_s (D780); the answers native run 48535403403
 # observed (D781); MiniDumpWriteDump and GetUserNameA/W (D782); FLS values
 # set at DLL_THREAD_DETACH over 1100 threads (D783); the answers native run
-# 48553838401 observed (D784). What the decisions infer is printed as "observe" lines
+# 48553838401 observed (D784); the answers native run 48571346960 observed
+# and the dump's misc information stream (D786). What the decisions infer is printed as "observe" lines
 # for the native run (.github/workflows/m10-witcher-windows.yml).
 exe = m10_witcher_imports.exe
 since = M10

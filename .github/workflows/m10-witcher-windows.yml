@@ -1,6 +1,6 @@
 name: m10-witcher-windows
 
-# M10 Witcher 3 (D769 to D784): native-Windows observation of
+# M10 Witcher 3 (D769 to D786): native-Windows observation of
 # m10_witcher_imports, the self-checking program for what The Witcher 3's
 # DX12 build and its middleware import, run against Windows' own DLLs.
 # Manual only: evidence collection, never run on push or pull request, and
@@ -34,7 +34,8 @@ name: m10-witcher-windows
 # NULL-argument answers, each under SEH (D781); the minidump's stream
 # count (D782); whether a thread's FLS callback has run by its
 # DLL_THREAD_DETACH (D783); which slots of secur32's W and A tables are
-# NULL and GetSystemDefaultLocaleName's small-buffer error (D784).
+# NULL and GetSystemDefaultLocaleName's small-buffer error (D784); the
+# minidump's stream types (D786).
 #
 # The job makes no verdict. The program prints "FAIL" lines against
 # minwine's rules.

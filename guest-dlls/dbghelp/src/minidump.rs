@@ -3,7 +3,7 @@
 //!
 //! The file follows Learn's `minidumpapiset.h` layout: a
 //! `MINIDUMP_HEADER` ("MDMP", `MINIDUMP_VERSION`), its stream directory,
-//! and five streams:
+//! and six streams:
 //! - `SystemInfoStream`: AMD64, the processor count and the Windows version
 //!   the PEB carries; no CPU vendor data (zero, inferred);
 //! - `ExceptionStream`, when `ExceptionParam` is given: the thread id, the
@@ -13,20 +13,25 @@
 //!   stack's region (at most 256 KiB);
 //! - `ModuleListStream`: each loaded module's base, size, checksum, time
 //!   stamp and full path, no version or CodeView record;
-//! - `MemoryListStream`: that stack.
+//! - `MemoryListStream`: that stack;
+//! - `MiscInfoStream` (D786): Learn's first `MINIDUMP_MISC_INFO`, the
+//!   process id and its creation, user and kernel times.
 //!
-//! Partial against Windows: other threads, handle data, unloaded modules
-//! and the dump types' extra streams are not written (each `DumpType` bit
-//! is accepted). Only the calling process can be dumped; another process
+//! Partial against Windows, whose dump of m10_witcher_imports has 13
+//! streams to minwine's 6 (native run 48571346960, D786): other threads,
+//! handle data, unloaded modules, the later `MINIDUMP_MISC_INFO` forms and
+//! the dump types' extra streams are not written (each `DumpType` bit is
+//! accepted). Only the calling process can be dumped; another process
 //! is `ERROR_NOT_SUPPORTED` (inferred). A dump is written at the file's
 //! start, as the handle's own position is not used (inferred).
 
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of, set_last_error};
 use nt_types::abi::{
-    Context, ExceptionPointers, ExceptionRecord, IoStatusBlock, LdrDataTableEntry, MemoryBasicInformation, Peb,
-    PebLdrData, Teb,
+    Context, ExceptionPointers, ExceptionRecord, IoStatusBlock, KernelUserTimes, LdrDataTableEntry,
+    MemoryBasicInformation, Peb, PebLdrData, Teb,
 };
+use nt_types::memory::PROCESS_TIMES;
 use pe_core::image::{ImageDosHeader, ImageNtHeaders64};
 
 use crate::imports;
@@ -46,6 +51,13 @@ const MODULE_LIST: u32 = 4;
 const MEMORY_LIST: u32 = 5;
 const EXCEPTION: u32 = 6;
 const SYSTEM_INFO: u32 = 7;
+const MISC_INFO: u32 = 15;
+/// `MINIDUMP_MISC1_PROCESS_ID`, `MINIDUMP_MISC1_PROCESS_TIMES`.
+const MISC1_PROCESS_ID: u32 = 1;
+const MISC1_PROCESS_TIMES: u32 = 2;
+/// FILETIME's 100 ns ticks in a second, and from 1601 to 1970 in seconds.
+const TICKS: u64 = 10_000_000;
+const EPOCH_1970: u64 = 11_644_473_600;
 /// `PROCESSOR_ARCHITECTURE_AMD64`.
 const AMD64: u16 = 9;
 /// The most stack written.
@@ -112,7 +124,7 @@ impl File {
 }
 
 /// A `MINIDUMP_LOCATION_DESCRIPTOR`.
-fn location(b: &mut Bytes<64>, size: u32, rva: u32) {
+fn location<const N: usize>(b: &mut Bytes<N>, size: u32, rva: u32) {
     b.u32(size).u32(rva);
 }
 
@@ -205,11 +217,12 @@ pub extern "system" fn MiniDumpWriteDump(
     let peb = ptr::peb();
 
     // Layout.
-    let streams: u32 = if record != 0 { 5 } else { 4 };
+    let streams: u32 = if record != 0 { 6 } else { 5 };
     let dir = 32u32;
     let sysinfo = dir + 12 * streams;
     let csd = sysinfo + 56;
-    let exc = (csd + 8 + 3) & !3;
+    let misc = (csd + 8 + 3) & !3;
+    let exc = misc + 24;
     let ctx = (exc + if record != 0 { 168 } else { 0 } + 15) & !15;
     let threads = ctx + CONTEXT_SIZE;
     let module_list = threads + 4 + THREAD_SIZE;
@@ -237,15 +250,16 @@ pub extern "system" fn MiniDumpWriteDump(
     b.u32(SIGNATURE).u32(VERSION).u32(streams).u32(dir).u32(0);
     let mut now = 0u64;
     imports::NtQuerySystemTime(addr_of(&mut now));
-    let unix = (now / 10_000_000).saturating_sub(11_644_473_600);
+    let unix = (now / TICKS).saturating_sub(EPOCH_1970);
     b.u32(unix as u32).u64(u64::from(dump_type));
     f.write_at(0, b.bytes());
-    let mut d = Bytes::<64>::new();
+    let mut d = Bytes::<96>::new();
     let mut entries = [
         (SYSTEM_INFO, 56, sysinfo),
         (THREAD_LIST, 4 + THREAD_SIZE, threads),
         (MODULE_LIST, 4 + MODULE_SIZE * n as u32, module_list),
         (MEMORY_LIST, 4 + 16, memory_list),
+        (MISC_INFO, 24, misc),
         (EXCEPTION, 168, exc),
     ];
     let used = streams as usize;
@@ -269,6 +283,22 @@ pub extern "system" fn MiniDumpWriteDump(
         .zeros(24);
     f.write_at(u64::from(sysinfo), s.bytes());
     f.write_at(u64::from(csd), &[0; 6]);
+
+    // MINIDUMP_MISC_INFO: the process id and times (Learn's first form).
+    let mut times = KernelUserTimes::default();
+    let timed = imports::NtQueryInformationProcess(
+        u64::MAX,
+        PROCESS_TIMES,
+        addr_of(&mut times),
+        size_of::<KernelUserTimes>() as u32,
+        0,
+    ) == 0;
+    let mut m = Bytes::<64>::new();
+    m.u32(24).u32(if timed { MISC1_PROCESS_ID | MISC1_PROCESS_TIMES } else { MISC1_PROCESS_ID }).u32(pid);
+    let secs = |t: i64| (t.max(0) as u64 / TICKS) as u32;
+    let created = (times.create_time.max(0) as u64 / TICKS).saturating_sub(EPOCH_1970) as u32;
+    m.u32(created).u32(secs(times.user_time)).u32(secs(times.kernel_time));
+    f.write_at(u64::from(misc), m.bytes());
 
     // MINIDUMP_EXCEPTION_STREAM.
     if record != 0 {

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-773 entries: 762 active, 11 superseded.
+774 entries: 763 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -791,12 +791,13 @@ is in `claude.md`, section "Decisions".
 | D776 | M10: shell32's SHCreateDirectoryExW | active | M10 | D781 | — | [D776-m10-shell32-s-shcreatedirectoryexw.md](D776-m10-shell32-s-shcreatedirectoryexw.md) |
 | D777 | M10: the processors' layout from the host's sysfs: GetLogicalProcessorInformationEx and the CPU sets | active | M10 | D781 | — | [D777-m10-the-processors-layout-from-the-host-s-sysfs-getlogicalprocessorinformationex-and-the-cpu-sets.md](D777-m10-the-processors-layout-from-the-host-s-sysfs-getlogicalprocessorinformationex-and-the-cpu-sets.md) |
 | D778 | M10: what Witcher 3's native run 48516471360 observed (amends D769, D770, D771, D774) | active | M10 | D781 | — | [D778-m10-what-witcher-3-s-native-run-48516471360-observed-amends-d769-d770-d771-d774.md](D778-m10-what-witcher-3-s-native-run-48516471360-observed-amends-d769-d770-d771-d774.md) |
-| D779 | M10: secur32 as a guest DLL whose SSPI tables have no security packages (amends D735) | active | M10 | D784 | — | [D779-m10-secur32-as-a-guest-dll-whose-sspi-tables-have-no-security-packages-amends-d735.md](D779-m10-secur32-as-a-guest-dll-whose-sspi-tables-have-no-security-packages-amends-d735.md) |
+| D779 | M10: secur32 as a guest DLL whose SSPI tables have no security packages (amends D735) | active | M10 | D784, D786 | — | [D779-m10-secur32-as-a-guest-dll-whose-sspi-tables-have-no-security-packages-amends-d735.md](D779-m10-secur32-as-a-guest-dll-whose-sspi-tables-have-no-security-packages-amends-d735.md) |
 | D780 | M10: what Witcher 3's launches 16 to 22 stopped on | active | M10 | D784 | — | [D780-m10-what-witcher-3-s-launches-16-to-22-stopped-on.md](D780-m10-what-witcher-3-s-launches-16-to-22-stopped-on.md) |
 | D781 | M10: what Witcher 3's native run 48535403403 observed (amends D775, D776, D777, D778) | active | M10 | D784 | — | [D781-m10-what-witcher-3-s-native-run-48535403403-observed-amends-d775-d776-d777-d778.md](D781-m10-what-witcher-3-s-native-run-48535403403-observed-amends-d775-d776-d777-d778.md) |
-| D782 | M10: MiniDumpWriteDump and GetUserName for Witcher 3's crash handler (amends D774, D307) | active | M10 | — | — | [D782-m10-minidumpwritedump-and-getusername-for-witcher-3-s-crash-handler-amends-d774-d307.md](D782-m10-minidumpwritedump-and-getusername-for-witcher-3-s-crash-handler-amends-d774-d307.md) |
+| D782 | M10: MiniDumpWriteDump and GetUserName for Witcher 3's crash handler (amends D774, D307) | active | M10 | D786 | — | [D782-m10-minidumpwritedump-and-getusername-for-witcher-3-s-crash-handler-amends-d774-d307.md](D782-m10-minidumpwritedump-and-getusername-for-witcher-3-s-crash-handler-amends-d774-d307.md) |
 | D783 | M10: FLS values outlive DLL_THREAD_DETACH; Witcher 3 reaches the game | active | M10 | — | — | [D783-m10-fls-values-outlive-dll-thread-detach-witcher-3-reaches-the-game.md](D783-m10-fls-values-outlive-dll-thread-detach-witcher-3-reaches-the-game.md) |
-| D784 | M10: what Witcher 3's native run 48553838401 observed (amends D779, D780, D781) | active | M10 | — | — | [D784-m10-what-witcher-3-s-native-run-48553838401-observed-amends-d779-d780-d781.md](D784-m10-what-witcher-3-s-native-run-48553838401-observed-amends-d779-d780-d781.md) |
+| D784 | M10: what Witcher 3's native run 48553838401 observed (amends D779, D780, D781) | active | M10 | D786 | — | [D784-m10-what-witcher-3-s-native-run-48553838401-observed-amends-d779-d780-d781.md](D784-m10-what-witcher-3-s-native-run-48553838401-observed-amends-d779-d780-d781.md) |
 | D785 | xtask keys types keys into a nested compositor (amends D734) | active | M10 | — | — | [D785-xtask-keys-types-keys-into-a-nested-compositor-amends-d734.md](D785-xtask-keys-types-keys-into-a-nested-compositor-amends-d734.md) |
+| D786 | M10: what Witcher 3's native run 48571346960 observed (amends D779, D782, D784) | active | M10 | — | — | [D786-m10-what-witcher-3-s-native-run-48571346960-observed-amends-d779-d782-d784.md](D786-m10-what-witcher-3-s-native-run-48571346960-observed-amends-d779-d782-d784.md) |
 
 <!-- index:end -->

@@ -349,10 +349,11 @@ pub extern "system" fn GetUserDefaultLocaleName(buf: u64, cch: i32) -> i32 {
 
 /// `int GetSystemDefaultLocaleName(LPWSTR lpLocaleName, int cchLocaleName)`
 /// (D780): "en-US", as the user's; a buffer too small is
-/// `ERROR_CANNOT_COPY`, as the user's is (inferred, D784).
+/// `ERROR_INSUFFICIENT_BUFFER`, unlike the user's (native run 48571346960,
+/// D786).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetSystemDefaultLocaleName(buf: u64, cch: i32) -> i32 {
-    put_name(EN_US, buf, cch, false, ERROR_CANNOT_COPY)
+    put_name(EN_US, buf, cch, false, err::INSUFFICIENT_BUFFER)
 }
 
 /// `LCID LocaleNameToLCID(LPCWSTR lpName, DWORD dwFlags)` (D780): NULL,
