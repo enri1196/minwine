@@ -29,7 +29,7 @@
 // Self-checking (D49): "FAIL <what>" for each difference, the failure count
 // as the exit code. "observe" lines print what depends on the driver; a
 // changed checksum's result is one (Windows' runtime checks it, DXVK does
-// not).
+// not). HRESULTs print as their names (statusname.h).
 #define COBJMACROS
 #define INITGUID
 #include <stdint.h>
@@ -40,6 +40,7 @@
 #include <dxgi.h>
 
 #include "m10_frame.h"
+#include "statusname.h"
 
 static int failures;
 
@@ -249,12 +250,12 @@ static int setup_pipeline(void) {
     assemble();
     HRESULT hr = ID3D11Device_CreateVertexShader(dev, vs_blob, vs_size, NULL, &vs);
     if (FAILED(hr)) {
-        FAIL("D-shaders: CreateVertexShader 0x%08lx", hr);
+        FAIL("D-shaders: CreateVertexShader %s", hresult_name(hr));
         return 0;
     }
     hr = ID3D11Device_CreatePixelShader(dev, ps_blob, ps_size, NULL, &ps);
     if (FAILED(hr)) {
-        FAIL("D-shaders: CreatePixelShader 0x%08lx", hr);
+        FAIL("D-shaders: CreatePixelShader %s", hresult_name(hr));
         return 0;
     }
     D3D11_INPUT_ELEMENT_DESC el[2] = {
@@ -263,7 +264,7 @@ static int setup_pipeline(void) {
     };
     hr = ID3D11Device_CreateInputLayout(dev, el, 2, vs_blob, vs_size, &layout);
     if (FAILED(hr)) {
-        FAIL("D-shaders: CreateInputLayout 0x%08lx", hr);
+        FAIL("D-shaders: CreateInputLayout %s", hresult_name(hr));
         return 0;
     }
     // A changed checksum: Windows' runtime refuses the shader (observe).
@@ -272,7 +273,7 @@ static int setup_pipeline(void) {
     bad[4] ^= 1;
     ID3D11PixelShader *p2 = NULL;
     hr = ID3D11Device_CreatePixelShader(dev, bad, ps_size, NULL, &p2);
-    printf("observe D-shaders: a changed checksum gives 0x%08lx\n", hr);
+    printf("observe D-shaders: a changed checksum gives %s\n", hresult_name(hr));
     if (p2)
         ID3D11PixelShader_Release(p2);
     printf("check D-shaders: vertex shader %u bytes, pixel shader %u bytes, input layout\n", vs_size, ps_size);
@@ -298,7 +299,7 @@ static int draw(ID3D11RenderTargetView *rtv, int w, int h) {
     ID3D11Buffer *vb = NULL;
     HRESULT hr = ID3D11Device_CreateBuffer(dev, &bd, &init, &vb);
     if (FAILED(hr)) {
-        FAIL("D-frame: CreateBuffer 0x%08lx", hr);
+        FAIL("D-frame: CreateBuffer %s", hresult_name(hr));
         return 0;
     }
     UINT stride = sizeof(Vertex), offset = 0;
@@ -328,14 +329,14 @@ static void read_back(const char *what, ID3D11Texture2D *tex, int w, int h, int 
     ID3D11Texture2D *staging = NULL;
     HRESULT hr = ID3D11Device_CreateTexture2D(dev, &td, NULL, &staging);
     if (FAILED(hr)) {
-        FAIL("%s: staging CreateTexture2D 0x%08lx", what, hr);
+        FAIL("%s: staging CreateTexture2D %s", what, hresult_name(hr));
         return;
     }
     ID3D11DeviceContext_CopyResource(ctx, (ID3D11Resource *)staging, (ID3D11Resource *)tex);
     D3D11_MAPPED_SUBRESOURCE m;
     hr = ID3D11DeviceContext_Map(ctx, (ID3D11Resource *)staging, 0, D3D11_MAP_READ, 0, &m);
     if (FAILED(hr)) {
-        FAIL("%s: Map 0x%08lx", what, hr);
+        FAIL("%s: Map %s", what, hresult_name(hr));
     } else {
         failures += frame_check(what, m.pData, (int)m.RowPitch, w, h, 0.5, bgra ? 2 : 0, 1, bgra ? 0 : 2);
         ID3D11DeviceContext_Unmap(ctx, (ID3D11Resource *)staging, 0);
@@ -353,7 +354,7 @@ static void headless(void) {
     if (SUCCEEDED(hr))
         hr = ID3D11Device_CreateRenderTargetView(dev, (ID3D11Resource *)rt, NULL, &rtv);
     if (FAILED(hr)) {
-        FAIL("D-frame: render target 0x%08lx", hr);
+        FAIL("D-frame: render target %s", hresult_name(hr));
         return;
     }
     if (draw(rtv, w, h))
@@ -383,7 +384,7 @@ static void windowed(IDXGIFactory1 *factory) {
     IDXGISwapChain *sc = NULL;
     HRESULT hr = IDXGIFactory1_CreateSwapChain(factory, (IUnknown *)dev, &sd, &sc);
     if (FAILED(hr)) {
-        FAIL("D-window: CreateSwapChain 0x%08lx", hr);
+        FAIL("D-window: CreateSwapChain %s", hresult_name(hr));
         DestroyWindow(hwnd);
         return;
     }
@@ -393,7 +394,7 @@ static void windowed(IDXGIFactory1 *factory) {
     if (SUCCEEDED(hr))
         hr = ID3D11Device_CreateRenderTargetView(dev, (ID3D11Resource *)back, NULL, &rtv);
     if (FAILED(hr)) {
-        FAIL("D-window: back buffer 0x%08lx", hr);
+        FAIL("D-window: back buffer %s", hresult_name(hr));
     } else if (draw(rtv, w, h)) {
         read_back("D-window", back, w, h, 0);
         int presented = 0;
@@ -402,7 +403,7 @@ static void windowed(IDXGIFactory1 *factory) {
                 draw(rtv, w, h);
             hr = IDXGISwapChain_Present(sc, 1, 0);
             if (FAILED(hr)) {
-                FAIL("D-window: Present %d 0x%08lx", i, hr);
+                FAIL("D-window: Present %d %s", i, hresult_name(hr));
                 break;
             }
             presented++;
@@ -434,7 +435,7 @@ int main(int argc, char **argv) {
     IDXGIFactory1 *factory = NULL;
     HRESULT hr = create_factory(&IID_IDXGIFactory1, (void **)&factory);
     if (FAILED(hr)) {
-        FAIL("D-adapter: CreateDXGIFactory1 0x%08lx", hr);
+        FAIL("D-adapter: CreateDXGIFactory1 %s", hresult_name(hr));
         return failures;
     }
     IDXGIAdapter1 *adapter = NULL;
@@ -466,7 +467,7 @@ int main(int argc, char **argv) {
         driver = "WARP";
     }
     if (FAILED(hr) || fl < D3D_FEATURE_LEVEL_10_0) {
-        FAIL("D-device: D3D11CreateDevice 0x%08lx, feature level 0x%x", hr, fl);
+        FAIL("D-device: D3D11CreateDevice %s, feature level 0x%x", hresult_name(hr), fl);
         return failures;
     }
     printf("observe D-device: %s driver, feature level 0x%x\n", driver, fl);

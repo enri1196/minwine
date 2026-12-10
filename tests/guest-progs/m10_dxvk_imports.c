@@ -41,7 +41,8 @@
 //                    holds is observed
 //
 // Self-checking (D49): "FAIL <what>" for each difference, the failure count
-// as the exit code.
+// as the exit code. NTSTATUS values print as their names, or an unknown one
+// as its fields (statusname.h).
 #define INITGUID
 #include <locale.h>
 #include <stdint.h>
@@ -51,6 +52,8 @@
 #include <wchar.h>
 #include <windows.h>
 #include <setupapi.h>
+
+#include "statusname.h"
 
 static int failures;
 
@@ -367,7 +370,7 @@ LONG WINAPI D3DKMTShareObjects(UINT, const UINT *, void *, DWORD, HANDLE *);
 static void kmt(const LUID *adapter, int have_adapter) {
     OpenFromLuid none = {{0x5A5A, 0x5A5A}, 0};
     LONG s_none = D3DKMTOpenAdapterFromLuid(&none);
-    printf("observe I-kmt: an unknown LUID 0x%08lx\n", s_none);
+    printf("observe I-kmt: an unknown LUID %s\n", nt_status_name(s_none));
     if (!have_adapter) {
         FAIL("I-kmt: no adapter LUID from QueryDisplayConfig");
         return;
@@ -375,7 +378,7 @@ static void kmt(const LUID *adapter, int have_adapter) {
     OpenFromLuid o = {*adapter, 0};
     LONG s = D3DKMTOpenAdapterFromLuid(&o);
     if (s) {
-        FAIL("I-kmt: D3DKMTOpenAdapterFromLuid 0x%08lx", s);
+        FAIL("I-kmt: D3DKMTOpenAdapterFromLuid %s", nt_status_name(s));
         return;
     }
     CreateDeviceDesc cd;
@@ -410,17 +413,21 @@ static void kmt(const LUID *adapter, int have_adapter) {
     LONG ss = D3DKMTShareObjects(0, NULL, NULL, 0, &shared);
     LONG sa = D3DKMTCloseAdapter(&o.hAdapter);
     LONG sa2 = D3DKMTCloseAdapter(&o.hAdapter);
-    printf("observe I-kmt: escape type 0 0x%08lx; a closed adapter 0x%08lx; ShareObjects 0x%08lx\n", se, sa2, ss);
-    printf("observe I-kmt: OpenResource2 0x%08lx, OpenResourceFromNtHandle 0x%08lx, QueryResourceInfo 0x%08lx, "
-           "QueryResourceInfoFromNtHandle 0x%08lx, CreateKeyedMutex2 0x%08lx, OpenKeyedMutex 0x%08lx, "
-           "DestroyKeyedMutex 0x%08lx\n",
-           obj[0], obj[1], obj[2], obj[3], obj[4], obj[5], obj[6]);
-    printf("observe I-kmt: OpenSynchronizationObject 0x%08lx, OpenSyncObjectFromNtHandle 0x%08lx, "
-           "DestroySynchronizationObject 0x%08lx, DestroyAllocation 0x%08lx, CreateDCFromMemory 0x%08lx, "
-           "DestroyDCFromMemory 0x%08lx\n",
-           obj[7], obj[8], obj[9], obj[10], obj[11], obj[12]);
+    printf("observe I-kmt: escape type 0 %s; a closed adapter %s; ShareObjects %s\n", nt_status_name(se),
+           nt_status_name(sa2), nt_status_name(ss));
+    printf("observe I-kmt: OpenResource2 %s, OpenResourceFromNtHandle %s, QueryResourceInfo %s, "
+           "QueryResourceInfoFromNtHandle %s, CreateKeyedMutex2 %s, OpenKeyedMutex %s, "
+           "DestroyKeyedMutex %s\n",
+           nt_status_name(obj[0]), nt_status_name(obj[1]), nt_status_name(obj[2]), nt_status_name(obj[3]),
+           nt_status_name(obj[4]), nt_status_name(obj[5]), nt_status_name(obj[6]));
+    printf("observe I-kmt: OpenSynchronizationObject %s, OpenSyncObjectFromNtHandle %s, "
+           "DestroySynchronizationObject %s, DestroyAllocation %s, CreateDCFromMemory %s, "
+           "DestroyDCFromMemory %s\n",
+           nt_status_name(obj[7]), nt_status_name(obj[8]), nt_status_name(obj[9]), nt_status_name(obj[10]),
+           nt_status_name(obj[11]), nt_status_name(obj[12]));
     if (sc || sd || sa)
-        FAIL("I-kmt: CreateDevice 0x%08lx, DestroyDevice 0x%08lx, CloseAdapter 0x%08lx", sc, sd, sa);
+        FAIL("I-kmt: CreateDevice %s, DestroyDevice %s, CloseAdapter %s", nt_status_name(sc),
+             sc ? "not called" : nt_status_name(sd), nt_status_name(sa));
     else
         printf("check I-kmt: the adapter opened by its LUID, a device made and destroyed, the adapter closed\n");
 }
