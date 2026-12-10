@@ -6,9 +6,11 @@
 //
 // - Absent DLLs (D735): dsound.dll is imported statically and never
 //   called, so the program loads and the import is a (fail-closed) thunk;
-//   winspool.drv loads with LoadLibrary from System32, where its file
-//   exists, and GetProcAddress of a name or an ordinal in it is NULL with
-//   ERROR_PROC_NOT_FOUND or ERROR_INVALID_ORDINAL.
+//   iphlpapi.dll loads with LoadLibrary from System32, where its file
+//   exists, and GetProcAddress of a name (GetAdaptersAddresses, a function
+//   Windows' iphlpapi exports) or an ordinal in it is NULL with
+//   ERROR_PROC_NOT_FOUND or ERROR_INVALID_ORDINAL. (winspool.drv served
+//   here until comdlg32's slice 2 made it a guest DLL, D753 §8.)
 // - msimg32 (D737): its exports are gdi32's Gdi* functions; AlphaBlend,
 //   TransparentBlt and GradientFill draw into a 32-bpp DIB section.
 // - sensapi: IsNetworkAlive's arguments and a consistent answer (the
@@ -110,20 +112,22 @@ static void absent_dlls(void) {
     expect("absent-static-proc", GetProcAddress(GetModuleHandleW(L"dsound.dll"), "DirectSoundCreate8") == 0, 1);
     expect("absent-static-proc-error", GetLastError(), ERROR_PROC_NOT_FOUND);
     // The file is there, as on Windows.
-    expect("absent-file", GetFileAttributesW(L"C:\\Windows\\System32\\winspool.drv") != INVALID_FILE_ATTRIBUTES, 1);
-    HMODULE w = LoadLibraryW(L"winspool.drv");
+    expect("absent-file", GetFileAttributesW(L"C:\\Windows\\System32\\iphlpapi.dll") != INVALID_FILE_ATTRIBUTES, 1);
+    HMODULE w = LoadLibraryW(L"iphlpapi.dll");
     expect("absent-load", w != 0, 1);
     if (!w)
         return;
     n = GetModuleFileNameW(w, path, MAX_PATH);
-    expect("absent-load-path", n > 0 && ends_with_ci(path, L"\\System32\\winspool.drv"), 1);
+    expect("absent-load-path", n > 0 && ends_with_ci(path, L"\\System32\\iphlpapi.dll"), 1);
     SetLastError(0);
-    expect("absent-proc-name", GetProcAddress(w, "OpenPrinterW") == 0, 1);
+    expect("absent-proc-name", GetProcAddress(w, "GetAdaptersAddresses") == 0, 1);
     expect("absent-proc-name-error", GetLastError(), ERROR_PROC_NOT_FOUND);
+    // The absent image has no export table, so every ordinal misses; no
+    // record of Windows' iphlpapi ordinals is on file, so 1 stands for any.
     SetLastError(0);
-    expect("absent-proc-ordinal", GetProcAddress(w, (LPCSTR)203) == 0, 1);
+    expect("absent-proc-ordinal", GetProcAddress(w, (LPCSTR)1) == 0, 1);
     expect("absent-proc-ordinal-error", GetLastError(), ERROR_INVALID_ORDINAL);
-    expect("absent-again", LoadLibraryW(L"WINSPOOL.DRV") == w, 1);
+    expect("absent-again", LoadLibraryW(L"IPHLPAPI.DLL") == w, 1);
     expect("absent-free", FreeLibrary(w) && FreeLibrary(w), 1);
 }
 

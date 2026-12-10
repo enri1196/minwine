@@ -6,7 +6,8 @@
 // directory, which is C:\work's host directory in a conformance run.
 //
 // - GetProcAddress misses by name and by ordinal in kernel32.dll (a DLL
-//   minwine ships) and by name in winspool.drv (an absent DLL, D735) are
+//   minwine ships) and by name in iphlpapi.dll (an absent DLL, D735; it
+//   was winspool.drv until comdlg32's slice 2 made that a guest DLL) are
 //   answered as before: NULL with ERROR_PROC_NOT_FOUND or
 //   ERROR_INVALID_ORDINAL.
 // - Each is named once in the log, in order, as "pid <n>: dll!name",
@@ -101,10 +102,10 @@ void entry(void) {
     // Repeated: written once.
     expect("again-null", (long long)GetProcAddress(k32, "MinwineNoSuchExport"), 0);
 
-    HMODULE ws = LoadLibraryA("winspool.drv");
-    expect("absent-load", ws != 0, 1);
+    HMODULE ip = LoadLibraryA("iphlpapi.dll");
+    expect("absent-load", ip != 0, 1);
     SetLastError(0);
-    expect("absent-null", (long long)GetProcAddress(ws, "OpenPrinterW"), 0);
+    expect("absent-null", (long long)GetProcAddress(ip, "GetAdaptersAddresses"), 0);
     expect("absent-error", GetLastError(), ERROR_PROC_NOT_FOUND);
 
     HANDLE f = CreateFileA("C:\\work\\lookup-misses", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
@@ -118,7 +119,7 @@ void entry(void) {
     log_text[got] = 0;
     expect_line("line-0", 0, "kernel32.dll!MinwineNoSuchExport");
     expect_line("line-1", 1, "kernel32.dll!#65000");
-    expect_line("line-2", 2, "winspool.drv!OpenPrinterW (absent DLL, D735)");
+    expect_line("line-2", 2, "iphlpapi.dll!GetAdaptersAddresses (absent DLL, D735)");
     int lines = 0;
     for (DWORD i = 0; i < got; i++)
         lines += log_text[i] == '\n';
