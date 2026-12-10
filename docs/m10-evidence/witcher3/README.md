@@ -42,3 +42,23 @@ D778 gives Windows' answers for all of the differences above except
 `GetModuleBaseNameA`'s upper-case name. The loader records
 `kernel32.dll` in lower case, and changing that is left to a decision
 of its own.
+
+## Native run 48535403403 (observed: windows-2025, 2026-12-10)
+
+The workflow at 5501f83f (D775 to D778), filed unedited in
+`run-48535403403/`. The program ended with 0xC0000005 right after
+printing `GetKeyboardLayoutNameA(NULL):`: on Windows that call faults
+on the NULL buffer. Every line before it was recorded, the lines after
+it were not. To fix in the program (make that probe survive the fault)
+and in minwine (the same fault, as Windows).
+
+What the recorded lines settle:
+
+- **KnownDLLs key data** is the lower-case file name, type 1 (REG_SZ),
+  as D778 inferred.
+- **MMCSS Games task values** (Affinity, Background Only, Clock Rate,
+  GPU Priority, Priority, Scheduling Category, SFIO Priority) are in
+  the stdout; minwine's task keys have no values yet.
+- **powrprof, cfgmgr32, user32's device notifications, SHCreateDirectoryExW
+  and the processor layout's record order** are observed as relations;
+  compare each with D775 to D778 in the follow-up.
