@@ -44,7 +44,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   converted to the Windows layout by callback id, and the warning hooks
   queued for the thread that asks for callbacks; steam-check gets a
   read-only request's callback and call result through
-  `SteamAPI_RunCallbacks`.
+  `SteamAPI_RunCallbacks`. Slice 3 (D789) runs God of War Ragnarok:
+  its SteamStub wrapper finds the client, loads the bridge and gets
+  SteamClient017 and SteamClient014. It then rejects the bridge DLL with
+  "Application load error 3", which by third-party measurements is
+  Valve's code-signature check on the client DLL. Passing it waits for
+  the user's decision, so the game's own code has not run yet.
 
 ## Implemented
 

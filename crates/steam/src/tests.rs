@@ -296,6 +296,13 @@ fn pid_files_and_library_paths() {
 }
 
 #[test]
+fn a_command_lines_first_word_is_its_path() {
+    assert_eq!(command_path(b"/s/steamrt64/steam\0-silent\0"), Some(PathBuf::from("/s/steamrt64/steam")));
+    assert_eq!(command_path(b"steam\0-silent\0"), None, "not absolute");
+    assert_eq!(command_path(b""), None);
+}
+
+#[test]
 fn discovery_needs_the_steam_root() {
     let base = std::env::temp_dir().join(format!("minwine-steam-discover-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);

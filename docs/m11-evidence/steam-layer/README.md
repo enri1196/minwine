@@ -1,4 +1,4 @@
-# The Steam client bridge's evidence (D787, D788)
+# The Steam client bridge's evidence (D787, D788, D789)
 
 Produced on 2026-12-10, read-only, from files on the developer's machine.
 Nothing under the Steam folder was written, no game binary was launched,
@@ -123,3 +123,43 @@ Slice 2 (D788), the same command after the callbacks were bridged:
 `SteamInput006` are not bridged (the game gets NULL); callbacks 1040044,
 1100035, 1100038 and 1270006 have no layout in the description and were
 passed as the client laid them out.
+
+## God of War Ragnarok under minwine (slice 3, D789)
+
+`GoWR.exe` (below the Steam folder, `steamapps/common/God of War
+Ragnarok/`): 46685144 bytes, sha256 `4d242ab557737941`, PE32+, entry
+point `0x14699d310` in `.bind` (SteamStub). It ran from a read-only bind
+mount of its folder, through `target/gowr-work/launch-headless.sh` (a
+nested headless sway, no PipeWire socket, SDL dummy audio, host network,
+`minwine run --steam`, `-disablePSPCSteam`, `SteamAppId=2322010`). Nothing
+was written below the Steam folder.
+
+- `gowr-flat-slots.txt`: for each of the 933 `SteamAPI_ISteam*_*` flat
+  exports of its `steam_api64.dll`, the vtable slot its body calls, as
+  `deadlock-flat-slots.txt`. SteamClient021's slots come from here.
+- `gowr-stub-trace.txt`: the guest's system calls, from the stub's
+  `LoadLibraryA` lookup to its `MessageBoxA` lookup, in the final run
+  (r13). Traced read-only under gdb with a breakpoint on the runtime's
+  dispatcher; the wrapper's code was not dumped, patched or skipped.
+- `gowr-frames/`: the two error boxes the runs showed.
+
+| run | minwine then | what happened |
+|---|---|---|
+| r1 | no cmdline fallback | "no running Steam client": `/proc/<pid>/exe` of host processes is refused inside the user namespace |
+| r1–r2 | no `imagehlp.dll` | the exe does not load (static import); the slice then gives it the `synth` flag |
+| r2–r4 | `ucrtbase` | `dxcompiler.dll` ends at `_lock_locales`, then `__pctype_func`, then `___lc_locale_name_func` (not implemented) |
+| r5 | no `msvcrt!vsprintf` | the stub's `int3` at `0x1469a00ec` (`0x80000003`) |
+| r6–r9 | no `ShellExecuteA` | "Application load error B:0000065559" (`gowr-frames/status-B-shellexecutea-missing.png`); the payload asked for nothing of Steam |
+| r10–r11 | no `SteamClient014`, no 32-bit `InstallPath` | the client found, loaded and `SteamClient017` created; `SteamClient014` NULL; `appmanifest_2322010.acf` read; the 32-bit `HKLM\SOFTWARE\Valve\Steam` missing; exit code 53, no box |
+| r12 | `InstallPath` published | `InstallPath` read; `steam.exe` looked for there and missing; exit code 53 |
+| r13–r15 | `SteamClient014` described | both interfaces created, no method called; `steamclient64.dll` read whole; `SteamStart_*` missing; "Application load error 3:0000065432" (`gowr-frames/status-3-unsigned-client.png`) |
+
+The Steam bridge's relations in r13: the stub found
+`ActiveProcess\pid`, opened its process (query rights) and found it
+running; `SteamClientDll64` named minwine's DLL, which loaded;
+`CreateInterface` returned objects for `SteamClient017` and
+`SteamClient014`. No account value was printed or recorded.
+
+Read-only, at 0x40 of each file: Valve's Windows `steamclient64.dll`
+(`legacycompat/`) and Ragnarok's `steam_api64.dll` start a `VLV\0`
+block (version 1); minwine's `steamclient64.dll` has the DOS stub there.

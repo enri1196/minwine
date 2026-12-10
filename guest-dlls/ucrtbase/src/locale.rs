@@ -1,11 +1,13 @@
 //! D107 locale subset; independent categories and per-thread snapshots (D177).
 use crate::errno::{self, Ptd};
+use crate::imports::{RtlEnterCriticalSection, RtlInitializeCriticalSection, RtlLeaveCriticalSection};
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use crt::abi::MbState;
 use crt::locale::{LconvGeneration, Locale, State};
 use crt::secure::{EILSEQ, EINVAL, ERANGE, Pending, STRUNCATE, Step, TRUNCATE, utf8_step};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
+use guest_common::sync::CriticalSectionStorage;
 
 static GLOBAL: AtomicU32 = AtomicU32::new(0);
 static GENERATION: LconvGeneration = LconvGeneration::initial();
@@ -40,8 +42,37 @@ pub fn configure(kind: i32) -> i32 {
     old
 }
 
+/// The global locale's lock: `_lock_locales` holds it, and `setlocale`
+/// takes it, so the global locale does not change while it is held. A
+/// `CRITICAL_SECTION`: recursive, per thread.
+static LOCALE_LOCK: CriticalSectionStorage = CriticalSectionStorage::new();
+
+/// Called from `DLL_PROCESS_ATTACH`.
+pub fn init() {
+    RtlInitializeCriticalSection(LOCALE_LOCK.addr());
+}
+
+/// `void _lock_locales(void)`: hold the global locale's lock.
+#[unsafe(no_mangle)]
+pub extern "C" fn _lock_locales() {
+    RtlEnterCriticalSection(LOCALE_LOCK.addr());
+}
+
+/// `void _unlock_locales(void)`: release what `_lock_locales` took.
+#[unsafe(no_mangle)]
+pub extern "C" fn _unlock_locales() {
+    RtlLeaveCriticalSection(LOCALE_LOCK.addr());
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn setlocale(category: i32, name: u64) -> u64 {
+    _lock_locales();
+    let r = set_or_query(category, name);
+    _unlock_locales();
+    r
+}
+
+fn set_or_query(category: i32, name: u64) -> u64 {
     if !(0..=5).contains(&category) {
         return crate::invalid::fail(0);
     }
@@ -71,6 +102,28 @@ pub extern "C" fn setlocale(category: i32, name: u64) -> u64 {
     } else {
         s.get(category).name().as_ptr() as u64
     }
+}
+
+/// `L"en-US"`: the Windows locale name of minwine's non-"C" locales
+/// (`English_United States.1252` and `.utf8`).
+static EN_US: [u16; 6] = [b'e' as u16, b'n' as u16, b'-' as u16, b'U' as u16, b'S' as u16, 0];
+#[allow(clippy::declare_interior_mutable_const)]
+const NO_NAME: AtomicU64 = AtomicU64::new(0);
+/// `___lc_locale_name_func`'s array, by category (`LC_ALL` first).
+static LOCALE_NAMES: [AtomicU64; 6] = [NO_NAME; 6];
+
+/// `wchar_t **___lc_locale_name_func(void)`: the current locale's Windows
+/// name per category, NULL for a category in the "C" locale (UCRT's
+/// `locale_name` array). Partial: one array per process, rewritten from
+/// the calling thread's locale at each call.
+#[unsafe(no_mangle)]
+pub extern "C" fn ___lc_locale_name_func() -> u64 {
+    let s = state();
+    for (category, slot) in LOCALE_NAMES.iter().enumerate().skip(1) {
+        let name = if s.get(category as i32) == Locale::C { 0 } else { EN_US.as_ptr() as u64 };
+        slot.store(name, Ordering::Relaxed);
+    }
+    LOCALE_NAMES.as_ptr() as u64
 }
 
 #[unsafe(no_mangle)]

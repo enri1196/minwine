@@ -8,7 +8,8 @@
 //! Steam client a Windows process id and writes those values;
 //! `NtOpenProcess` of that id gives a query-only process object over the
 //! client's pidfd ([`open`]), whose exit status is `STATUS_PENDING` while
-//! it runs.
+//! it runs. The 32-bit view's `HKLM\SOFTWARE\Valve\Steam` gets
+//! `InstallPath`, the folder of our client DLL (D789).
 
 use std::sync::Arc;
 
@@ -20,7 +21,7 @@ use registry::{HiveKind, ROOT, flags};
 
 use crate::NtLayer;
 use crate::process::ChildProcess;
-use crate::registry::HiveRef;
+use crate::registry::{HiveRef, wow64};
 
 /// Where our `steamclient64.dll` is installed in the prefix (Steam's
 /// default Windows folder; inferred, D787 §3).
@@ -70,6 +71,18 @@ impl NtLayer {
             txn.set_value(active, &utf16("SteamClientDll64"), value_type::SZ, &sz(&dll64))?;
             let dll = format!(r"{CLIENT_DIR}\steamclient.dll");
             txn.set_value(active, &utf16("SteamClientDll"), value_type::SZ, &sz(&dll))
+        })?;
+        // The 32-bit view's Steam key, as Steam's (32-bit) Windows installer
+        // leaves it: God of War Ragnarok's SteamStub opens it with
+        // KEY_WOW64_32KEY after loading the client and ends the process
+        // when it is missing (D789, observed under minwine; the value name
+        // is inferred).
+        self.registry.write(HiveRef::Store(HiveKind::Machine), |txn| {
+            let mut key = ROOT;
+            for name in ["SOFTWARE", wow64::NODE, "Valve", "Steam"] {
+                key = txn.create_key(key, &utf16(name), None, 0)?.0;
+            }
+            txn.set_value(key, &utf16("InstallPath"), value_type::SZ, &sz(CLIENT_DIR))
         })?;
         Ok(pid)
     }

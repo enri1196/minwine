@@ -216,6 +216,55 @@ interface SteamUtils010 39
 37 DismissFloatingGamepadTextInput       unbridged bool
 38 DismissGamepadTextInput               unbridged bool
 
+# God of War Ragnarok's steam_api64.dll (SDK with SteamClient021, D789):
+# slots 0 to 38 from its flat exports, 32 from its init code
+# (0x13b406ed5). 20, 30 and 31 have no flat export there and stay
+# anonymous. No overloads: the Linux slots are the same.
+interface SteamClient021 39
+0  CreateSteamPipe                       forward   i32
+1  BReleaseSteamPipe                     forward   bool int
+2  ConnectToGlobalUser                   forward   i32 int
+3  CreateLocalUser                       forward   i32 ptr int
+4  ReleaseUser                           forward   void int int
+5  GetISteamUser                         forward   interface:2 int int str
+6  GetISteamGameServer                   forward   interface:2 int int str
+7  SetLocalIPBinding                     unbridged void ptr int
+8  GetISteamFriends                      forward   interface:2 int int str
+9  GetISteamUtils                        forward   interface:1 int str
+10 GetISteamMatchmaking                  forward   interface:2 int int str
+11 GetISteamMatchmakingServers           forward   interface:2 int int str
+12 GetISteamGenericInterface             forward   interface:2 int int str
+13 GetISteamUserStats                    forward   interface:2 int int str
+14 GetISteamGameServerStats              forward   interface:2 int int str
+15 GetISteamApps                         forward   interface:2 int int str
+16 GetISteamNetworking                   forward   interface:2 int int str
+17 GetISteamRemoteStorage                forward   interface:2 int int str
+18 GetISteamScreenshots                  forward   interface:2 int int str
+19 GetISteamGameSearch                   forward   interface:2 int int str
+21 GetIPCCallCount                       forward   u32
+22 SetWarningMessageHook                 warning-hook void fnptr
+23 BShutdownIfAllPipesClosed             forward   bool
+24 GetISteamHTTP                         forward   interface:2 int int str
+25 GetISteamController                   forward   interface:2 int int str
+26 GetISteamUGC                          forward   interface:2 int int str
+27 GetISteamMusic                        forward   interface:2 int int str
+28 GetISteamMusicRemote                  forward   interface:2 int int str
+29 GetISteamHTMLSurface                  forward   interface:2 int int str
+32 Set_SteamAPI_CCheckCallbackRegisteredInProcess callback-check void fnptr
+33 GetISteamInventory                    forward   interface:2 int int str
+34 GetISteamVideo                        forward   interface:2 int int str
+35 GetISteamParentalSettings             forward   interface:2 int int str
+36 GetISteamInput                        forward   interface:2 int int str
+37 GetISteamParties                      forward   interface:2 int int str
+38 GetISteamRemotePlay                   forward   interface:2 int int str
+
+# God of War Ragnarok's SteamStub payload asks for SteamClient017 and then
+# SteamClient014; given NULL for SteamClient014 it looks for steam.exe in
+# Steam's InstallPath and ends the process with exit code 53 (D789,
+# observed under minwine). It calls none of its methods there, and no
+# shipped DLL here names its slots: all anonymous, so a call logs its slot.
+interface SteamClient014 34
+
 # ------------------------------------------------------------- callbacks
 # The id is what steam_api64.dll's dispatcher registers its own handler
 # for (Deadlock's, 0x13b403d9d: `mov $0x2bf,%edx`); the handler reads the

@@ -27,7 +27,7 @@ dbghelp.dll   synth
 difxapi.dll   knowndll
 gdi32.dll     synth knowndll
 gdiplus.dll   knowndll
-imagehlp.dll  knowndll
+imagehlp.dll  synth knowndll
 imm32.dll     synth knowndll
 iphlpapi.dll  synth
 kernel32.dll  knowndll

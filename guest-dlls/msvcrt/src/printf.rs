@@ -190,6 +190,13 @@ pub extern "C" fn sprintf_va(buf: u64, format: u64, va: u64) -> i32 {
     }
 }
 
+/// `int vsprintf(char *buffer, const char *format, va_list args)`:
+/// `sprintf` with a `va_list`.
+#[unsafe(no_mangle)]
+pub extern "C" fn vsprintf(buf: u64, format: u64, va: u64) -> i32 {
+    sprintf_va(buf, format, va)
+}
+
 /// The input string and format of `sscanf` in guest memory, read no
 /// further than their NULs, and its `va_list`.
 struct GuestScan {

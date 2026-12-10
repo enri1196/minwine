@@ -467,6 +467,18 @@ fn the_steam_client_is_a_query_only_process_named_by_the_registry() {
         .flat_map(u16::to_le_bytes)
         .collect();
     assert_eq!(dll64, (1, want));
+    // The 32-bit view's Steam key names the client's folder (D789).
+    let install =
+        t.b.registry
+            .read(HiveRef::Store(::registry::HiveKind::Machine), |tree| {
+                let path = [u("SOFTWARE"), u("Wow6432Node"), u("Valve"), u("Steam")];
+                let refs: Vec<&[u16]> = path.iter().map(Vec::as_slice).collect();
+                let k = tree.key(tree.lookup(::registry::ROOT, &refs).unwrap()).unwrap();
+                k.value(&u("InstallPath")).map(|v| (v.ty, v.data.clone())).unwrap()
+            })
+            .unwrap();
+    let want: Vec<u8> = u(r"C:\Program Files (x86)\Steam").into_iter().chain([0]).flat_map(u16::to_le_bytes).collect();
+    assert_eq!(install, (1, want));
     // Query rights only.
     let (st, _) = t.open_process(u64::from(pid), pr::QUERY_INFORMATION | pr::TERMINATE);
     assert_eq!(st, NtStatus::ACCESS_DENIED);

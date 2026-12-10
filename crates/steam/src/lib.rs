@@ -598,13 +598,26 @@ impl Engine {
 
 /// The host's running Steam client: its host pid, when
 /// `<home>/.steam/steam.pid` names a live process whose executable is
-/// inside the Steam root `<home>/.steam/root`.
+/// inside the Steam root `<home>/.steam/root`. The executable is
+/// `/proc/<pid>/exe`; inside a user namespace, where the kernel hides that
+/// link of a process outside it, the first word of `/proc/<pid>/cmdline`
+/// with its links resolved (D789).
 pub fn discover(home: &Path) -> Option<i32> {
     let text = std::fs::read_to_string(home.join(".steam/steam.pid")).ok()?;
     let pid = parse_pid(&text)?;
-    let exe = std::fs::read_link(format!("/proc/{pid}/exe")).ok()?;
+    let exe = std::fs::read_link(format!("/proc/{pid}/exe")).ok().or_else(|| {
+        let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+        command_path(&cmdline)?.canonicalize().ok()
+    })?;
     let root = home.join(".steam/root").canonicalize().ok()?;
     exe.starts_with(&root).then_some(pid)
+}
+
+/// The first word of a `/proc/<pid>/cmdline`, when it is an absolute path.
+pub fn command_path(cmdline: &[u8]) -> Option<PathBuf> {
+    let first = cmdline.split(|&b| b == 0).next()?;
+    let path = Path::new(std::str::from_utf8(first).ok()?);
+    path.is_absolute().then(|| path.to_path_buf())
 }
 
 /// A pid file's number: decimal, positive, blanks around it allowed.

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-776 entries: 765 active, 11 superseded.
+777 entries: 766 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -799,7 +799,8 @@ is in `claude.md`, section "Decisions".
 | D784 | M10: what Witcher 3's native run 48553838401 observed (amends D779, D780, D781) | active | M10 | D786 | — | [D784-m10-what-witcher-3-s-native-run-48553838401-observed-amends-d779-d780-d781.md](D784-m10-what-witcher-3-s-native-run-48553838401-observed-amends-d779-d780-d781.md) |
 | D785 | xtask keys types keys into a nested compositor (amends D734) | active | M10 | — | — | [D785-xtask-keys-types-keys-into-a-nested-compositor-amends-d734.md](D785-xtask-keys-types-keys-into-a-nested-compositor-amends-d734.md) |
 | D786 | M10: what Witcher 3's native run 48571346960 observed (amends D779, D782, D784) | active | M10 | — | — | [D786-m10-what-witcher-3-s-native-run-48571346960-observed-amends-d779-d782-d784.md](D786-m10-what-witcher-3-s-native-run-48571346960-observed-amends-d779-d782-d784.md) |
-| D787 | M11: the Steam client bridge, a guest steamclient64.dll over the user's steamclient.so (amends D444) | active | M11 | D788 | — | [D787-m11-the-steam-client-bridge-a-guest-steamclient64-dll-over-the-user-s-steamclient-so-amends-d444.md](D787-m11-the-steam-client-bridge-a-guest-steamclient64-dll-over-the-user-s-steamclient-so-amends-d444.md) |
-| D788 | M11: Steam callbacks converted by callback id, and the warning hooks queued for the callback thread (amends D787) | active | M11 | — | — | [D788-m11-steam-callbacks-converted-by-callback-id-and-the-warning-hooks-queued-for-the-callback-thread-amends-d787.md](D788-m11-steam-callbacks-converted-by-callback-id-and-the-warning-hooks-queued-for-the-callback-thread-amends-d787.md) |
+| D787 | M11: the Steam client bridge, a guest steamclient64.dll over the user's steamclient.so (amends D444) | active | M11 | D788, D789 | — | [D787-m11-the-steam-client-bridge-a-guest-steamclient64-dll-over-the-user-s-steamclient-so-amends-d444.md](D787-m11-the-steam-client-bridge-a-guest-steamclient64-dll-over-the-user-s-steamclient-so-amends-d444.md) |
+| D788 | M11: Steam callbacks converted by callback id, and the warning hooks queued for the callback thread (amends D787) | active | M11 | D789 | — | [D788-m11-steam-callbacks-converted-by-callback-id-and-the-warning-hooks-queued-for-the-callback-thread-amends-d787.md](D788-m11-steam-callbacks-converted-by-callback-id-and-the-warning-hooks-queued-for-the-callback-thread-amends-d787.md) |
+| D789 | M11: God of War Ragnarok under the Steam bridge: SteamClient021 and 014, the client found from a user namespace, and the SteamStub's signed-client gate (amends D787, D788) | active | M11 | — | — | [D789-m11-god-of-war-ragnarok-under-the-steam-bridge-steamclient021-and-014-the-client-found-from-a-user-namespace-and-the-steamstub-s-signed-client-gate-amends-d787-d788.md](D789-m11-god-of-war-ragnarok-under-the-steam-bridge-steamclient021-and-014-the-client-found-from-a-user-namespace-and-the-steamstub-s-signed-client-gate-amends-d787-d788.md) |
 
 <!-- index:end -->

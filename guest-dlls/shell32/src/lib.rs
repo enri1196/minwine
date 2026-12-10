@@ -5,13 +5,15 @@
 //! process environment and the user's profile. The `HDROP` functions and
 //! DragAcceptFiles are in [`drop`] (D435); CommandLineToArgvW is a
 //! forwarder to shcore; SHAddToRecentDocs, which writes a shell link into
-//! the Recent folder, is in [`recent`] (D748). Everything else of Windows'
+//! the Recent folder, is in [`recent`] (D748). ShellExecuteA and
+//! ShellExecuteW, which start nothing, are in [`execute`] (D789). Everything else of Windows'
 //! shell32 is a missing export.
 
 #![no_std]
 #![allow(non_snake_case)]
 
 mod drop;
+mod execute;
 mod idl;
 mod imports;
 mod mkdir;

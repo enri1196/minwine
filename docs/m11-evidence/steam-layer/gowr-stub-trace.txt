@@ -1,0 +1,234 @@
+# God of War Ragnarok's SteamStub under minwine --steam (D789), observed 2026-12-10:
+# the guest's system calls on its main thread from the stub's LoadLibraryA lookup
+# to its MessageBoxA lookup, traced read-only under gdb (a breakpoint on the
+# runtime's dispatcher; '->' lines are the dispatcher's result, rdx the NTSTATUS).
+# Memory and volume queries are left out; the home folder is <home>.
+LdrGetProcedureAddress m=0x3ff802000000 LoadLibraryA
+LdrLoadDll msvcrt.dll
+NtQueryVolumeInformationFile 
+NtQueryVolumeInformationFile 
+NtQueryVolumeInformationFile 
+    -> LdrLoadDll rax=0x0 rdx=0x0
+LdrGetProcedureAddress m=0x3ff805000000 calloc
+LdrGetProcedureAddress m=0x3ff805000000 free
+LdrGetProcedureAddress m=0x3ff805000000 vsprintf
+LdrGetProcedureAddress m=0x3ff802000000 TerminateProcess
+LdrGetProcedureAddress m=0x3ff802000000 GetLastError
+LdrGetProcedureAddress m=0x3ff802000000 OpenEventA
+LdrGetProcedureAddress m=0x3ff802000000 OpenFileMappingA
+LdrGetProcedureAddress m=0x3ff802000000 MapViewOfFile
+LdrGetProcedureAddress m=0x3ff802000000 WaitForSingleObject
+LdrGetProcedureAddress m=0x3ff802000000 CreateEventA
+LdrGetProcedureAddress m=0x3ff802000000 UnmapViewOfFile
+LdrGetProcedureAddress m=0x3ff802000000 CloseHandle
+LdrGetProcedureAddress m=0x3ff802000000 GetCurrentProcessId
+LdrGetProcedureAddress m=0x3ff802000000 VirtualAlloc
+LdrGetProcedureAddress m=0x3ff802000000 VirtualFree
+LdrGetProcedureAddress m=0x3ff802000000 VirtualProtect
+LdrGetProcedureAddress m=0x3ff802000000 IsBadReadPtr
+LdrGetProcedureAddress m=0x3ff802000000 OutputDebugStringA
+LdrGetProcedureAddress m=0x3ff802000000 FreeLibrary
+NtAllocateVirtualMemory 
+NtAllocateVirtualMemory 
+NtAllocateVirtualMemory 
+NtAllocateVirtualMemory 
+NtAllocateVirtualMemory 
+NtAllocateVirtualMemory 
+NtAllocateVirtualMemory 
+NtAllocateVirtualMemory 
+NtAllocateVirtualMemory 
+NtQueryVirtualMemory 
+LdrLoadDll KERNEL32.dll
+    -> LdrLoadDll rax=0x0 rdx=0x0
+LdrGetProcedureAddress m=0x3ff802000000 WriteFile
+LdrGetProcedureAddress m=0x3ff802000000 CloseHandle
+LdrGetProcedureAddress m=0x3ff802000000 GetCommandLineW
+LdrGetProcedureAddress m=0x3ff802000000 CreateFileW
+LdrGetProcedureAddress m=0x3ff802000000 GetFileAttributesW
+LdrGetProcedureAddress m=0x3ff802000000 GetFileSize
+LdrGetProcedureAddress m=0x3ff802000000 IsDebuggerPresent
+LdrGetProcedureAddress m=0x3ff802000000 GetCurrentProcess
+LdrGetProcedureAddress m=0x3ff802000000 GetCurrentThread
+LdrGetProcedureAddress m=0x3ff802000000 FlushInstructionCache
+LdrGetProcedureAddress m=0x3ff802000000 GetTickCount
+LdrGetProcedureAddress m=0x3ff802000000 VirtualProtect
+LdrGetProcedureAddress m=0x3ff802000000 VirtualQuery
+LdrGetProcedureAddress m=0x3ff802000000 GetModuleFileNameW
+LdrGetProcedureAddress m=0x3ff802000000 GetModuleHandleA
+LdrGetProcedureAddress m=0x3ff802000000 GetModuleHandleExA
+LdrGetProcedureAddress m=0x3ff802000000 SetFilePointerEx
+LdrGetProcedureAddress m=0x3ff802000000 MultiByteToWideChar
+LdrGetProcedureAddress m=0x3ff802000000 WideCharToMultiByte
+LdrGetProcedureAddress m=0x3ff802000000 GetCurrentDirectoryW
+LdrGetProcedureAddress m=0x3ff802000000 GetFileAttributesExW
+LdrGetProcedureAddress m=0x3ff802000000 OutputDebugStringA
+LdrGetProcedureAddress m=0x3ff802000000 InitializeCriticalSection
+LdrGetProcedureAddress m=0x3ff802000000 EnterCriticalSection
+LdrGetProcedureAddress m=0x3ff802000000 LeaveCriticalSection
+LdrGetProcedureAddress m=0x3ff802000000 DeleteCriticalSection
+LdrGetProcedureAddress m=0x3ff802000000 GetExitCodeProcess
+LdrGetProcedureAddress m=0x3ff802000000 OpenProcess
+LdrGetProcedureAddress m=0x3ff802000000 FreeLibrary
+LdrGetProcedureAddress m=0x3ff802000000 GetModuleHandleExW
+LdrGetProcedureAddress m=0x3ff802000000 LoadLibraryExA
+LdrGetProcedureAddress m=0x3ff802000000 LoadLibraryExW
+LdrGetProcedureAddress m=0x3ff802000000 SetEndOfFile
+LdrGetProcedureAddress m=0x3ff802000000 ReadFile
+LdrGetProcedureAddress m=0x3ff802000000 GetProcAddress
+LdrGetProcedureAddress m=0x3ff802000000 GetLastError
+LdrGetProcedureAddress m=0x3ff802000000 WriteConsoleW
+LdrGetProcedureAddress m=0x3ff802000000 HeapReAlloc
+LdrGetProcedureAddress m=0x3ff802000000 RtlCaptureContext
+LdrGetProcedureAddress m=0x3ff802000000 RtlLookupFunctionEntry
+LdrGetProcedureAddress m=0x3ff802000000 RtlVirtualUnwind
+LdrGetProcedureAddress m=0x3ff802000000 UnhandledExceptionFilter
+LdrGetProcedureAddress m=0x3ff802000000 SetUnhandledExceptionFilter
+LdrGetProcedureAddress m=0x3ff802000000 GetStartupInfoW
+LdrGetProcedureAddress m=0x3ff802000000 IsProcessorFeaturePresent
+LdrGetProcedureAddress m=0x3ff802000000 GetModuleHandleW
+LdrGetProcedureAddress m=0x3ff802000000 QueryPerformanceCounter
+LdrGetProcedureAddress m=0x3ff802000000 GetCurrentProcessId
+LdrGetProcedureAddress m=0x3ff802000000 GetCurrentThreadId
+LdrGetProcedureAddress m=0x3ff802000000 GetSystemTimeAsFileTime
+LdrGetProcedureAddress m=0x3ff802000000 InitializeSListHead
+LdrGetProcedureAddress m=0x3ff802000000 RtlUnwindEx
+LdrGetProcedureAddress m=0x3ff802000000 RtlPcToFileHeader
+LdrGetProcedureAddress m=0x3ff802000000 RaiseException
+LdrGetProcedureAddress m=0x3ff802000000 InterlockedFlushSList
+LdrGetProcedureAddress m=0x3ff802000000 SetLastError
+LdrGetProcedureAddress m=0x3ff802000000 InitializeCriticalSectionAndSpinCount
+LdrGetProcedureAddress m=0x3ff802000000 TlsAlloc
+LdrGetProcedureAddress m=0x3ff802000000 TlsGetValue
+LdrGetProcedureAddress m=0x3ff802000000 TlsSetValue
+LdrGetProcedureAddress m=0x3ff802000000 TlsFree
+LdrGetProcedureAddress m=0x3ff802000000 EncodePointer
+LdrGetProcedureAddress m=0x3ff802000000 ExitProcess
+LdrGetProcedureAddress m=0x3ff802000000 TerminateProcess
+LdrGetProcedureAddress m=0x3ff802000000 GetFileType
+LdrGetProcedureAddress m=0x3ff802000000 HeapAlloc
+LdrGetProcedureAddress m=0x3ff802000000 HeapFree
+LdrGetProcedureAddress m=0x3ff802000000 FlsAlloc
+LdrGetProcedureAddress m=0x3ff802000000 FlsGetValue
+LdrGetProcedureAddress m=0x3ff802000000 FlsSetValue
+LdrGetProcedureAddress m=0x3ff802000000 FlsFree
+LdrGetProcedureAddress m=0x3ff802000000 LCMapStringW
+LdrGetProcedureAddress m=0x3ff802000000 GetStdHandle
+LdrGetProcedureAddress m=0x3ff802000000 FlushFileBuffers
+LdrGetProcedureAddress m=0x3ff802000000 GetConsoleOutputCP
+LdrGetProcedureAddress m=0x3ff802000000 GetConsoleMode
+LdrGetProcedureAddress m=0x3ff802000000 SetStdHandle
+LdrGetProcedureAddress m=0x3ff802000000 ReadConsoleW
+LdrGetProcedureAddress m=0x3ff802000000 FindClose
+LdrGetProcedureAddress m=0x3ff802000000 FindFirstFileExW
+LdrGetProcedureAddress m=0x3ff802000000 FindNextFileW
+LdrGetProcedureAddress m=0x3ff802000000 IsValidCodePage
+LdrGetProcedureAddress m=0x3ff802000000 GetACP
+LdrGetProcedureAddress m=0x3ff802000000 GetOEMCP
+LdrGetProcedureAddress m=0x3ff802000000 GetCPInfo
+LdrGetProcedureAddress m=0x3ff802000000 GetCommandLineA
+LdrGetProcedureAddress m=0x3ff802000000 GetEnvironmentStringsW
+LdrGetProcedureAddress m=0x3ff802000000 FreeEnvironmentStringsW
+LdrGetProcedureAddress m=0x3ff802000000 GetProcessHeap
+LdrGetProcedureAddress m=0x3ff802000000 GetStringTypeW
+LdrGetProcedureAddress m=0x3ff802000000 HeapSize
+NtQueryVirtualMemory 
+LdrLoadDll ADVAPI32.dll
+    -> LdrLoadDll rax=0x0 rdx=0x0
+LdrGetProcedureAddress m=0x3ff809000000 RegQueryValueExW
+LdrGetProcedureAddress m=0x3ff809000000 RegOpenKeyExA
+LdrGetProcedureAddress m=0x3ff809000000 RegCloseKey
+LdrGetProcedureAddress m=0x3ff809000000 RegOpenKeyExW
+NtQueryVirtualMemory 
+LdrLoadDll SHELL32.dll
+    -> LdrLoadDll rax=0x0 rdx=0x0
+LdrGetProcedureAddress m=0x3ff80e000000 ShellExecuteA
+LdrGetProcedureAddress m=0x3ff80e000000 ShellExecuteW
+NtQueryVirtualMemory 
+NtProtectVirtualMemory 
+NtProtectVirtualMemory 
+NtProtectVirtualMemory 
+NtProtectVirtualMemory 
+NtFreeVirtualMemory 
+LdrLoadDll api-ms-win-core-synch-l1-2-0
+    -> LdrLoadDll rax=0x0 rdx=0x0
+LdrGetProcedureAddress m=0x3ff801000000 InitializeCriticalSectionEx
+LdrLoadDll api-ms-win-core-fibers-l1-1-1
+    -> LdrLoadDll rax=0x0 rdx=0x0
+LdrGetProcedureAddress m=0x3ff801000000 FlsAlloc
+LdrGetProcedureAddress m=0x3ff801000000 FlsSetValue
+LdrLoadDll api-ms-win-core-synch-l1-2-0
+    -> LdrLoadDll rax=0x0 rdx=0x0
+LdrGetProcedureAddress m=0x3ff801000000 InitializeCriticalSectionEx
+NtQueryVolumeInformationFile 
+NtQueryVolumeInformationFile 
+NtQueryVolumeInformationFile 
+LdrLoadDll api-ms-win-core-localization-l1-2-1
+    -> LdrLoadDll rax=0x0 rdx=0x0
+LdrGetProcedureAddress m=0x3ff801000000 LCMapStringEx
+LdrLoadDll kernel32
+    -> LdrLoadDll rax=0x0 rdx=0x0
+LdrGetProcedureAddress m=0x3ff802000000 AreFileApisANSI
+LdrGetDllHandle ntdll.dll
+    -> LdrGetDllHandle rax=0x0 rdx=0x0
+LdrGetProcedureAddress m=0x3ff800000000 NtSetInformationThread
+NtSetInformationThread 
+NtOpenKeyEx access=0x8 \REGISTRY\USER
+    -> NtOpenKeyEx rax=0x0 rdx=0x0
+NtEnumerateKey 
+NtClose 
+NtOpenKeyEx access=0xf003f \REGISTRY\USER\<user SID>
+    -> NtOpenKeyEx rax=0x0 rdx=0x0
+NtOpenKeyEx access=0x20219 [root 0x1c] Software\Valve\Steam\ActiveProcess
+    -> NtOpenKeyEx rax=0x0 rdx=0x0
+NtQueryKey 
+NtQueryValueKey h=0x20 pid
+    -> NtQueryValueKey rax=0x0 rdx=0x0
+NtClose 
+NtOpenProcess access=0x400 pid=216
+    -> NtOpenProcess rax=0x0 rdx=0x0
+NtQueryInformationProcess 
+NtClose 
+NtOpenKeyEx access=0x20219 [root 0x1c] Software\Valve\Steam\ActiveProcess
+    -> NtOpenKeyEx rax=0x0 rdx=0x0
+NtQueryKey 
+NtQueryValueKey h=0x20 SteamClientDll
+    -> NtQueryValueKey rax=0x0 rdx=0x0
+NtClose 
+NtOpenKeyEx access=0x20219 [root 0x1c] Software\Valve\Steam\ActiveProcess
+    -> NtOpenKeyEx rax=0x0 rdx=0x0
+NtQueryKey 
+NtQueryValueKey h=0x20 SteamClientDll64
+    -> NtQueryValueKey rax=0x0 rdx=0x0
+NtClose 
+NtOpenKeyEx access=0x20219 [root 0x1c] Software\Valve\Steam\ActiveProcess
+    -> NtOpenKeyEx rax=0x0 rdx=0x0
+NtQueryKey 
+NtQueryValueKey h=0x20 pid
+    -> NtQueryValueKey rax=0x0 rdx=0x0
+NtClose 
+NtOpenProcess access=0x400 pid=216
+    -> NtOpenProcess rax=0x0 rdx=0x0
+NtQueryInformationProcess 
+NtClose 
+LdrLoadDll C:\Program Files (x86)\Steam\steamclient64.dll
+    -> LdrLoadDll rax=0x0 rdx=0x0
+LdrGetProcedureAddress m=0x3ff833000000 CreateInterface
+MinwineSteam op=0 0x67bc290 0x67bc270
+    -> MinwineSteam rax=0x0 rdx=0x0
+MinwineSteam op=1 0x67bc688 0x67bc5f8
+    -> MinwineSteam rax=0x0 rdx=0x0
+LdrGetProcedureAddress m=0x140000000 Steam_ReleaseThreadLocalMemory
+MinwineSteam op=1 0x67bc688 0x67bc5f8
+    -> MinwineSteam rax=0x0 rdx=0x0
+LdrGetProcedureAddress m=0x3ff833000000 CreateInterface
+NtCreateFile access=0x80100080 \??\C:\Program Files (x86)\Steam\steamclient64.dll
+    -> NtCreateFile rax=0x0 rdx=0x0
+NtQueryInformationFile 
+NtReadFile 
+NtOpenEvent access=0x100000 \Sessions\1\BaseNamedObjects\SteamStart_SharedMemLock
+    -> NtOpenEvent rax=0x0 rdx=0xc0000034
+NtOpenSection access=0x2 \Sessions\1\BaseNamedObjects\SteamStart_SharedMemFile
+    -> NtOpenSection rax=0x0 rdx=0xc0000034
+LdrLoadDll user32.dll
+    -> LdrLoadDll rax=0x0 rdx=0x0
+LdrGetProcedureAddress m=0x3ff808000000 MessageBoxA

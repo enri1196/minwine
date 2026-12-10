@@ -1115,6 +1115,7 @@ ucrtbase.dll _invalid_parameter_noinfo_noreturn       implemented
 ucrtbase.dll _invoke_watson                           implemented
 ucrtbase.dll _isatty                                  implemented tests=conformance:crt_closure # D210: regular-file/standard-handle/bad-fd checks; positive character-device branch not exercised
 ucrtbase.dll _isctype                                 implemented
+ucrtbase.dll __pctype_func partial # the "C" locale's table, or code page 1252's, from the classes isalpha and the others use (D789)
 ucrtbase.dll _itoa                                    tested   tests=conformance:crt_strings
 ucrtbase.dll _lock_file                               implemented
 ucrtbase.dll _lseek                                   implemented
@@ -1428,6 +1429,7 @@ msvcrt.dll _fullpath                              tested   tests=conformance:msv
 msvcrt.dll sprintf                                partial  tests=conformance:msvcrt_varargs,conformance:msvcrt_legacy_float,crt::printf::tests,crt::float::tests   # variadic thunk (D103); legacy options; digits past the 17th significant one are exact, as the pinned Wine prints them (Windows' msvcrt not observed); a bad specification is -1 with EINVAL
 msvcrt.dll fprintf                                partial  tests=conformance:msvcrt_varargs,conformance:msvcrt_legacy_float,crt::printf::tests,crt::float::tests   # as sprintf, to a locked stream
 msvcrt.dll vfprintf                               partial  tests=conformance:msvcrt_varargs,conformance:msvcrt_legacy_float,crt::printf::tests,crt::float::tests   # as sprintf, with a va_list
+msvcrt.dll vsprintf                               partial  tests=crt::printf::tests   # as sprintf, with a va_list (D789)
 msvcrt.dll _vsnprintf                             partial  tests=conformance:msvcrt_varargs,conformance:msvcrt_legacy_float,crt::printf::tests,crt::float::tests   # as sprintf; not terminated when the output fills the buffer exactly, -1 when it does not fit, the length for a NULL buffer of size 0
 msvcrt.dll _vscprintf                             partial  tests=conformance:msvcrt_varargs,conformance:msvcrt_legacy_float,crt::printf::tests,crt::float::tests   # as sprintf; the length without the NUL
 msvcrt.dll sscanf                                 partial  tests=conformance:msvcrt_varargs,crt::scanf::tests   # variadic thunk (D103); d i u o x X p n c s [ e f g a with * and widths; integers are taken modulo the target width; %lc/%ls widen each byte
@@ -2027,6 +2029,9 @@ kernelbase.dll IsDBCSLeadByteEx partial tests=conformance:k32_classification,con
 kernelbase.dll GetStringTypeW partial tests=conformance:k32_classification,conformance:k32_classification_subset,conformance:k32_classification_ctype_windows,crt::classification # D206: Windows BMP CTYPE2/3 run 42221195630; CTYPE1 remains bounded/unverified; multi-unit CTYPE2/3 unverified
 kernelbase.dll EnumSystemLocalesW partial tests=conformance:k32_classification_subset # D177: D114: only 00000409; no alternate sorts
 ucrtbase.dll setlocale partial tests=conformance:crt_locale_time,crt::locale # D177: D107 names/categories; fixed US conventions; other locale-dependent APIs remain partial
+ucrtbase.dll _lock_locales implemented # the global locale's recursive lock; setlocale takes it too (D789)
+ucrtbase.dll _unlock_locales implemented # releases _lock_locales's lock (D789)
+ucrtbase.dll ___lc_locale_name_func partial # NULL per "C" category, L"en-US" otherwise; one array per process (D789)
 ucrtbase.dll localeconv partial tests=conformance:crt_locale_time,crt::locale # D177: 152-byte Windows layout; fixed C/US table; some Windows fields unverified
 ucrtbase.dll ___lc_codepage_func partial tests=conformance:crt_locale_time,crt::locale # D177: retained LC_CTYPE code page only
 ucrtbase.dll ___mb_cur_max_func partial tests=conformance:crt_locale_time,crt::locale # D177: retained LC_CTYPE max length only
@@ -4769,6 +4774,8 @@ user32.dll GetKeyboardLayoutNameA                    tested   tests=conformance:
 user32.dll RegisterDeviceNotificationW               partial  tests=conformance:m10_witcher_imports   # interface and handle filters for a window; never notified: minwine models no device arrival or removal; no service handles; a NULL filter ERROR_INVALID_PARAMETER (D784), other filters ERROR_INVALID_DATA (D775, D781)
 user32.dll UnregisterDeviceNotification              tested   tests=conformance:m10_witcher_imports   # ends a live registration; another ERROR_INVALID_HANDLE (inferred) (D775)
 shell32.dll SHCreateDirectoryExW                     partial  tests=conformance:m10_witcher_imports   # the directory and its missing parents; Learn's codes for relative and too-long paths, ERROR_ALREADY_EXISTS for an existing one; no UI, never ERROR_CANCELLED (D776)
+shell32.dll ShellExecuteA                            partial   # SE_ERR_NOASSOC and ERROR_NO_ASSOCIATION for every request: the prefix associates nothing, and nothing is started (D789)
+shell32.dll ShellExecuteW                            partial   # as ShellExecuteA (D789)
 ntdll.dll NtQuerySystemInformationEx                  partial  tests=conformance:m10_witcher_imports,nt_layer::topology::tests   # SystemLogicalProcessorAndGroupInformation and SystemCpuSetInformation (phnt's numbers, inferred): the host's layout over minwine's processors, one group (D777)
 ntdll.dll ZwQuerySystemInformationEx                  partial  tests=conformance:m10_witcher_imports,nt_layer::topology::tests   # as NtQuerySystemInformationEx (D777)
 kernelbase.dll GetLogicalProcessorInformationEx       tested   tests=conformance:m10_witcher_imports,nt_layer::topology::tests   # the host's cores, caches, packages, dies and NUMA nodes over minwine's processors, Windows' numbering, one group; RelationAll's order inferred (D777)

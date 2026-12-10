@@ -69,6 +69,7 @@ _invalid_parameter_noinfo_noreturn
 _invoke_watson
 _isatty
 _isctype
+__pctype_func
 _itoa
 _lock_file
 _lseek
@@ -673,6 +674,9 @@ _o__fd_int
 
 setlocale
 localeconv
+_lock_locales
+___lc_locale_name_func
+_unlock_locales
 _time64
 ___lc_codepage_func
 ___mb_cur_max_func

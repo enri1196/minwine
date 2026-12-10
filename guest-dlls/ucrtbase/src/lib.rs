@@ -82,6 +82,8 @@ extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 
             stdio::init();
             utility::init();
             conio::init();
+            locale::init();
+            string::init();
         }
         DLL_PROCESS_DETACH if exit::flush_at_detach() => {
             stdio::flush_all();

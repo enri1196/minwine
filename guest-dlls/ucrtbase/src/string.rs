@@ -8,6 +8,8 @@
 //! have no class in the "C" locale; wide characters above 0x7F are
 //! classified by Unicode (partial: Windows uses its own NLS tables).
 
+use core::sync::atomic::{AtomicU16, Ordering};
+
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 
@@ -82,6 +84,34 @@ fn narrow(c: i32, mask: u32) -> i32 {
         return (wide_class(u32::from(u)) & mask) as i32;
     }
     0
+}
+
+/// `__pctype_func`'s tables, indexed from -128 to 255 as UCRT's: the
+/// "C" locale's and code page 1252's, both from [`narrow`]'s classes.
+/// Entry -1 (EOF) and the negative ones a signed `char` reaches are 0, as
+/// for bytes above 0x7F in the "C" locale.
+const PCTYPE_LEN: usize = 384;
+#[allow(clippy::declare_interior_mutable_const)]
+const PCTYPE_ZERO: AtomicU16 = AtomicU16::new(0);
+static PCTYPE_C: [AtomicU16; PCTYPE_LEN] = [PCTYPE_ZERO; PCTYPE_LEN];
+static PCTYPE_1252: [AtomicU16; PCTYPE_LEN] = [PCTYPE_ZERO; PCTYPE_LEN];
+
+/// Called from `DLL_PROCESS_ATTACH`: fills the `__pctype_func` tables.
+pub fn init() {
+    for c in 0..256usize {
+        let ascii = if c < 0x80 { class(c as u32) } else { 0 };
+        PCTYPE_C[128 + c].store(ascii as u16, Ordering::Relaxed);
+        let cp1252 = if c < 0x80 { ascii } else { wide_class(u32::from(rtl::cp1252::to_unicode(c as u8))) };
+        PCTYPE_1252[128 + c].store(cp1252 as u16, Ordering::Relaxed);
+    }
+}
+
+/// `const unsigned short *__pctype_func(void)`: the current locale's
+/// character-class table, indexable from -1 (EOF) to 255.
+#[unsafe(no_mangle)]
+pub extern "C" fn __pctype_func() -> u64 {
+    let table = if crate::locale::___lc_codepage_func() == 1252 { &PCTYPE_1252 } else { &PCTYPE_C };
+    &table[128] as *const AtomicU16 as u64
 }
 
 macro_rules! ctype {
