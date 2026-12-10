@@ -1,0 +1,13 @@
+# M10 slice 4, D762, self-checking (tests/guest-progs/m10_d3d11_triangle.c):
+# DXVK 3.2.1's d3d11.dll from System32 draws a triangle into a 64 x 64
+# texture with no window: SM 4.0 shaders the program assembles in a DXBC
+# container with its checksum, an input layout, a vertex buffer; the frame
+# read back through a staging texture is compared pixel by pixel with the
+# expected barycentric colours (within 3 of 255, edges skipped). Needs
+# `cargo xtask dxvk-stage` and a Vulkan driver. Passed under minwine on
+# lavapipe (llvmpipe, LLVM 23.1.5) and RADV (RX 9070 XT) on 2026-12-09.
+exe = m10_d3d11_triangle.exe
+since = M10
+oracle = no
+timeout-seconds = 120
+profiles = no-display

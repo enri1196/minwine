@@ -1,0 +1,12 @@
+# M10 slice 4, D762, self-checking (tests/guest-progs/m10_dxgi_factory.c):
+# DXVK 3.2.1's dxgi.dll from System32: factories, adapters found again by
+# their LUIDs, each output its user32 monitor (HMONITOR, szDevice,
+# rectangle), and the current EnumDisplaySettingsW size in the output's mode
+# list and as the closest match. Needs `cargo xtask dxvk-stage` and a Vulkan
+# driver. Passed under minwine on lavapipe (llvmpipe, LLVM 23.1.5) and RADV
+# (RX 9070 XT) on 2026-12-09; the native run is the windows-2025 workflow.
+exe = m10_dxgi_factory.exe
+since = M10
+oracle = no
+timeout-seconds = 120
+profiles = no-display

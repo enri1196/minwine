@@ -1,0 +1,13 @@
+# M10 slice 4, D762, self-checking (tests/guest-progs/m10_d3d11_triangle.c,
+# argument "window"): the triangle of m10_d3d11_triangle drawn into a
+# 128 x 128 flip-model swap chain on a Win32 window, its back buffer read
+# back and compared before Present, then five frames presented. Needs
+# `cargo xtask dxvk-stage`, a Wayland display and a Vulkan driver that
+# presents there. Passed under minwine on a Wayland desktop on lavapipe
+# (llvmpipe, LLVM 23.1.5) and RADV (RX 9070 XT) on 2026-12-09.
+exe = m10_d3d11_triangle.exe
+args = window
+since = M10
+oracle = no
+timeout-seconds = 120
+profiles = nested-wayland physical-desktop

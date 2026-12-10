@@ -1,0 +1,15 @@
+# M10 slice 4, D762, self-checking (tests/guest-progs/m10_d3d9_triangle.c):
+# DXVK 3.2.1's d3d9.dll from System32: an adapter per display device
+# (EnumDisplayDevicesA), a windowed HAL device on a 128 x 128 window, the
+# triangle with the fixed-function pipeline (XYZRHW | DIFFUSE,
+# DrawPrimitiveUP), the render target read back with GetRenderTargetData and
+# compared with the expected colours at Direct3D 9's pixel centres, then five
+# frames presented. Needs `cargo xtask dxvk-stage`, a Wayland display and a
+# Vulkan driver that presents there. Passed under minwine on a Wayland
+# desktop on lavapipe (llvmpipe, LLVM 23.1.5) and RADV (RX 9070 XT) on
+# 2026-12-09.
+exe = m10_d3d9_triangle.exe
+since = M10
+oracle = no
+timeout-seconds = 120
+profiles = nested-wayland physical-desktop

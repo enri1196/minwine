@@ -42,7 +42,10 @@ slice: 265 distinct functions; 42 had no export in minwine:
 
 minwine's loader refuses a DLL whose import does not resolve, and
 `setupapi.dll` was an absent DLL (D735), whose imports bind to thunks
-that end the process when called. So each needs a real export.
+that end the process when called. So each needs a real export (D764).
+After D764 every import resolves. `api-status --corpus` still counts the
+15 D3DKMT calls that fail by design as not usable, since they are `stub`
+rows. No DXVK path that rendering takes reaches them.
 
 ## What DXVK does with them (observed: DXVK's source at the tag)
 
@@ -122,3 +125,33 @@ that end the process when called. So each needs a real export.
   has no image comparison.
 
 So the frames are checked by minwine's own self-checking programs (D762).
+
+## Bring-up (observed: runs under minwine, 2026-12-09)
+
+`cargo xtask dxvk-stage`, then `cargo xtask conformance` of the five
+cases, on lavapipe (`VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json`,
+llvmpipe, LLVM 23.1.5) and on RADV (RX 9070 XT). Each of the three
+no-display cases was also run without `WAYLAND_DISPLAY`. Every case
+passed:
+
+| Case | What it shows |
+|---|---|
+| `m10_dxvk_imports` | D764's functions, through their documented contracts |
+| `m10_dxgi_factory` | DXVK's adapters (RADV: the RX 9070 XT and the iGPU) found again by LUID; output `\\.\DISPLAY1` at its monitor's rectangle; the current 3840 x 2160 in the mode list |
+| `m10_d3d11_triangle` | 64 x 64, no window: 3840 compared pixels as expected (392 inside the triangle) |
+| `m10_d3d11_window` | 128 x 128 flip-model swap chain: 15360 pixels as expected, five frames presented |
+| `m10_d3d9_triangle` | D3D9 fixed function, 128 x 128: 15360 pixels as expected, five frames presented |
+
+What DXVK's logs say (`<exe>_dxgi.log`, `<exe>_d3d11.log`,
+`<exe>_d3d9.log` in the work directory):
+
+- `DXGI: Found monitors not associated with any adapter, using fallback`.
+  The Vulkan LUID is not valid, so DXVK gives the outputs to the first
+  adapter.
+- `getMonitorEdid: Failed to get monitor device path`. The target name
+  has no device path (D764), so there is no HDR metadata.
+- `D3D11: Shader hash validation failed`. This is the program's
+  deliberately changed checksum: DXVK refuses it with `E_INVALIDARG`, as
+  Windows does.
+- On lavapipe, D3D9 names the adapter "AMD Radeon RX 6700 XT". That is
+  DXVK's own substitute for a software Vulkan device, not minwine's.
