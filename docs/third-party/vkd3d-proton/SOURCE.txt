@@ -1,0 +1,23 @@
+vkd3d-proton 3.2, as minwine stages it (D765)
+
+minwine stages the two 64-bit DLLs of the vkd3d-proton 3.2 release,
+d3d12.dll and d3d12core.dll, unmodified. vkd3d-proton is free software
+under the GNU Lesser General Public License, version 2.1 or later: see
+COPYING (the project's notice) and LICENSE (the licence text), both
+copied byte for byte from the source tree at the tag below.
+
+Source:
+  repository  https://github.com/HansKristian-Work/vkd3d-proton
+  tag         v3.2
+  commit      16ff748bd71a8662ac993fdf66f79370357608c4
+  release     https://github.com/HansKristian-Work/vkd3d-proton/releases/tag/v3.2
+  asset       vkd3d-proton-3.2.tar.zst, 5739576 bytes,
+              SHA-256 48c7bec7ce0846d045d97998a66a9d1a34bc7643ef6dae75a3cb81e810d08d9b
+
+The staged DLLs:
+  d3d12.dll      151566 bytes   SHA-256 c53ef84c0948df474b71c50c70dfd3e885101af3a5582c276a48e181e760c90b
+  d3d12core.dll  6721550 bytes  SHA-256 9718e470804f3f1bd78fa2cb6af8dbecbb1b2184d2becab35b513723be8a5340
+
+The corresponding source of these DLLs is the tree at that commit with
+its submodules (dxil-spirv, SPIRV-Headers, Vulkan-Headers), as the
+repository records them. minwine does not modify, rebuild or link them.

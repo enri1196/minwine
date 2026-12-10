@@ -64,8 +64,19 @@ pub const DXVK: Pin = Pin {
     check_path: "dxvk-3.2.1/x64/d3d11.dll",
 };
 
+/// vkd3d-proton 3.2, minwine's Direct3D 12, loaded unmodified (D765). The
+/// release asset, a zstd tarball; the hash equals GitHub's published digest.
+pub const VKD3D_PROTON: Pin = Pin {
+    name: "vkd3d-proton 3.2",
+    url: "https://github.com/HansKristian-Work/vkd3d-proton/releases/download/v3.2/vkd3d-proton-3.2.tar.zst",
+    sha256: "48c7bec7ce0846d045d97998a66a9d1a34bc7643ef6dae75a3cb81e810d08d9b",
+    file: "vkd3d-proton-3.2.tar.zst",
+    unpack_dir: "target/deps",
+    check_path: "vkd3d-proton-3.2/x64/d3d12core.dll",
+};
+
 /// The pins fetched by `cargo xtask fetch-tools`.
-pub const PINS: [&Pin; 4] = [&CMAKE, &SDL, &FAUDIO, &DXVK];
+pub const PINS: [&Pin; 5] = [&CMAKE, &SDL, &FAUDIO, &DXVK, &VKD3D_PROTON];
 
 /// The SDL3 install prefix that `sdl-build` produces and `sdl3-sys` reads
 /// through `PKG_CONFIG_PATH` (`.cargo/config.toml`).
@@ -362,7 +373,9 @@ pub fn fetch(root: &Path, pin: &Pin) -> Result<PathBuf> {
     let dest = root.join(pin.unpack_dir);
     std::fs::create_dir_all(&dest).map_err(|e| format!("{}: {e}", dest.display()))?;
     if !dest.join(pin.check_path).exists() {
-        util::run(Command::new("tar").arg("-xzf").arg(&archive).arg("-C").arg(&dest))?;
+        // gzip, or zstd for vkd3d-proton's release (D765), which needs `zstd`.
+        let mode = if pin.file.ends_with(".tar.zst") { "--zstd" } else { "-z" };
+        util::run(Command::new("tar").arg(mode).arg("-xf").arg(&archive).arg("-C").arg(&dest))?;
     }
     let unpacked = dest.join(pin.check_path);
     if !unpacked.exists() {

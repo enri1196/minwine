@@ -26,6 +26,7 @@ mod target_run;
 mod targets;
 mod tone;
 mod util;
+mod vkd3d;
 mod vkgen;
 mod wayland;
 mod xfrm;
@@ -85,8 +86,10 @@ Checks
   check-guest-binaries                        imports/exports of built guest DLLs
   check-nt-layer-deps                         NT semantics do not depend on the loader or PE parser (D90)
   check-platform-deps                         platform reaches no runtime, NT or guest crate (plan §4)
-  fetch-tools                                 download and verify the pinned CMake, SDL3, FAudio and DXVK archives (docs/dependencies.md)
+  fetch-tools                                 download and verify the pinned CMake, SDL3, FAudio, DXVK and vkd3d-proton archives (docs/dependencies.md)
   dxvk-stage                                  DXVK 3.2.1's x64 DLLs, hash-checked, into target/guest/system32 (D762)
+  vkd3d-stage                                 vkd3d-proton 3.2's x64 DLLs, hash-checked, into target/guest/system32, its licence
+                                              into target/guest/licenses/vkd3d-proton (D765; needs dxvk-stage's DXGI)
   sdl-build                                   build and install the pinned SDL3 into target/deps/sdl3-3.4.20
   faudio-build                                build and install the pinned FAudio 26.11 into target/deps/faudio-26.11 (after sdl-build)
                                               and make libFAudio-core.a from its 14 core objects (D550)
@@ -368,6 +371,7 @@ fn main() -> ExitCode {
         }
         "fetch-tools" => no_more(&args).and_then(|()| m9::fetch_tools(&root)),
         "dxvk-stage" => no_more(&args).and_then(|()| dxvk::stage(&root)),
+        "vkd3d-stage" => no_more(&args).and_then(|()| vkd3d::stage(&root)),
         "gamepad-db" => gamepad_db::run(&root, &args),
         "vk-gen" => vkgen::run(&root, &args),
         "m9-host-check" => m9::host_check(&root, &args),
