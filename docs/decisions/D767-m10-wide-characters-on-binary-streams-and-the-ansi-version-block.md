@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-10
 - **Milestone:** M10
-- **Amended by:** —
+- **Amended by:** D768
 - **Superseded by:** —
 
 **Decision.** Native run 48496565596 (`m10_dxvk_imports` on windows-2025,

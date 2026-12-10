@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-755 entries: 744 active, 11 superseded.
+756 entries: 745 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -205,7 +205,7 @@ is in `claude.md`, section "Decisions".
 | D178 | Task 19's reached corpus blockers: what is implemented and what is a scope conflict (M8b Task 19) | active | M8b | D204 | — | [D178-task-19s-reached-corpus-blockers-what-is-implemented-and-what-is-a-scope-conflict-m8b-task-19.md](D178-task-19s-reached-corpus-blockers-what-is-implemented-and-what-is-a-scope-conflict-m8b-task-19.md) |
 | D179 | Scope conflicts and three later blockers tagged, cheap blockers implemented (M8b Task 19 follow-up) | active | M8b | D302, D327, D445, D742, D747 | — | [D179-scope-conflicts-and-three-later-blockers-tagged-cheap-blockers-implemented-m8b-task-19-follow-up.md](D179-scope-conflicts-and-three-later-blockers-tagged-cheap-blockers-implemented-m8b-task-19-follow-up.md) |
 | D180 | The printf fprintf-to-file throughput workload (M8b Task 20) | active | M8b | — | — | [D180-the-printf-fprintf-to-file-throughput-workload-m8b-task-20.md](D180-the-printf-fprintf-to-file-throughput-workload-m8b-task-20.md) |
-| D181 | Approved Task 21 scope reconciliation and retained missing APIs (M8b) | active | M8b | D767 | — | [D181-approved-task-21-scope-reconciliation-and-retained-missing-apis-m8b.md](D181-approved-task-21-scope-reconciliation-and-retained-missing-apis-m8b.md) |
+| D181 | Approved Task 21 scope reconciliation and retained missing APIs (M8b) | active | M8b | D767, D768 | — | [D181-approved-task-21-scope-reconciliation-and-retained-missing-apis-m8b.md](D181-approved-task-21-scope-reconciliation-and-retained-missing-apis-m8b.md) |
 | D182 | Task 21 phase 3: corpus-required CRT exports and the oracle (M8b) | active | M8b | D204 | — | [D182-task-21-phase-3-corpus-required-crt-exports-and-the-oracle-m8b.md](D182-task-21-phase-3-corpus-required-crt-exports-and-the-oracle-m8b.md) |
 | D183 | Task 21 phase 4: scanf, locale basics, NT message functions and `_seh_filter_dll` (M8b) | active | M8b | D185, D670 | — | [D183-task-21-phase-4-scanf-locale-basics-nt-message-functions-and-_seh_filter_dll-m8b.md](D183-task-21-phase-4-scanf-locale-basics-nt-message-functions-and-_seh_filter_dll-m8b.md) |
 | D184 | Task 21 math review: the eleven D161 names (M8b) | active | M8b | — | — | [D184-task-21-math-review-the-eleven-d161-names-m8b.md](D184-task-21-math-review-the-eleven-d161-names-m8b.md) |
@@ -779,6 +779,7 @@ is in `claude.md`, section "Decisions".
 | D764 | M10: what DXVK 3.2.1 imports, answered from what minwine has | active | M10 | D767 | — | [D764-m10-what-dxvk-3-2-1-imports-answered-from-what-minwine-has.md](D764-m10-what-dxvk-3-2-1-imports-answered-from-what-minwine-has.md) |
 | D765 | M10: vkd3d-proton 3.2, pinned, unmodified, in minwine's System32 as the system's Direct3D 12 | active | M10 | — | — | [D765-m10-vkd3d-proton-3-2-pinned-unmodified-in-minwine-s-system32-as-the-system-s-direct3d-12.md](D765-m10-vkd3d-proton-3-2-pinned-unmodified-in-minwine-s-system32-as-the-system-s-direct3d-12.md) |
 | D766 | M10: what vkd3d-proton 3.2 imports: ReplaceFileA and ReplaceFileW | active | M10 | — | — | [D766-m10-what-vkd3d-proton-3-2-imports-replacefilea-and-replacefilew.md](D766-m10-what-vkd3d-proton-3-2-imports-replacefilea-and-replacefilew.md) |
-| D767 | M10: wide characters on binary streams, and the ANSI version block | active | M10 | — | — | [D767-m10-wide-characters-on-binary-streams-and-the-ansi-version-block.md](D767-m10-wide-characters-on-binary-streams-and-the-ansi-version-block.md) |
+| D767 | M10: wide characters on binary streams, and the ANSI version block | active | M10 | D768 | — | [D767-m10-wide-characters-on-binary-streams-and-the-ansi-version-block.md](D767-m10-wide-characters-on-binary-streams-and-the-ansi-version-block.md) |
+| D768 | M10: the wide version block is 2n + 4 too | active | M10 | — | — | [D768-the-wide-version-block-is-2n-plus-4-too.md](D768-the-wide-version-block-is-2n-plus-4-too.md) |
 
 <!-- index:end -->

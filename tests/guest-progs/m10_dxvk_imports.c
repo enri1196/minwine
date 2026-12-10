@@ -6,7 +6,8 @@
 // gained, each through its documented contract, and the values D764 calls
 // inferred printed as "observe" lines for the native run
 // (.github/workflows/m10-dxvk-windows.yml) to settle. I-wchar and I-version
-// check what native run 48496565596 showed (D767).
+// check what native run 48496565596 showed (D767); I-version's W size what
+// native run 48503769901 showed (D768).
 //
 //   check I-wchar    fputwc, putwc, getwc and ungetwc on a binary stream
 //                    from _wfopen_s, in the "C" locale: each wchar_t written
@@ -29,8 +30,9 @@
 //                    VS_FIXEDFILEINFO (FILEVERSION 10.0.1.2) and translation
 //                    through VerQueryValueA; the A size is 2 * the RT_VERSION
 //                    resource's size + 4, and FileDescription comes back in
-//                    ANSI; GetFileVersionInfoSizeW's size against the A size
-//                    is observed
+//                    ANSI; GetFileVersionInfoSizeW's size equals the A size
+//                    and GetFileVersionInfoW takes it; whether its block is
+//                    A's and what it leaves in the room after it are observed
 //   check I-display  EnumDisplayDevicesA names what EnumDisplayDevicesW does;
 //                    GetDisplayConfigBufferSizes and QueryDisplayConfig give
 //                    one active path per attached display, its source mode
@@ -246,16 +248,39 @@ static void version(void) {
     char *text = NULL;
     UINT slen = 0;
     BOOL str = got && VerQueryValueA(block, "\\StringFileInfo\\040904b0\\FileDescription", (void **)&text, &slen);
-    char a_rel[96], w_rel[96], w_res[96];
+    char a_rel[96];
     relation(a_rel, sizeof a_rel, "A size", size, "2 * resource size + 4", 2 * rsize + 4);
     if (!rsize || size != 2 * rsize + 4 || !str || !text || slen != 17 || strcmp(text, "m10 DXVK imports"))
         FAIL("I-version: %s (resource found %d); FileDescription %d, %u chars, \"%s\"", a_rel, rsize != 0, str, slen,
              str && text ? text : "");
     else
         printf("check I-version: %s; FileDescription in ANSI, 17 chars, \"%s\"\n", a_rel, text);
+    // The W size equals the A size (native run 48503769901, D768), and
+    // GetFileVersionInfoW takes a buffer of that size. Whether its block is
+    // A's and what it leaves in the room after the block are observed: the
+    // buffer is filled with 0xA5 first.
+    static BYTE wblock[65536];
+    memset(wblock, 0xA5, sizeof wblock);
+    BOOL wgot = wsize && wsize <= sizeof wblock && GetFileVersionInfoW(wpath, 0, wsize, wblock);
+    char w_rel[96];
     relation(w_rel, sizeof w_rel, "W size", wsize, "A size", size);
-    relation(w_res, sizeof w_res, "W size", wsize, "resource size", rsize);
-    printf("observe I-version: %s; %s\n", w_rel, w_res);
+    if (wsize != size || !wgot)
+        FAIL("I-version: %s; GetFileVersionInfoW with it %d", w_rel, wgot);
+    else
+        printf("check I-version: %s; GetFileVersionInfoW takes it\n", w_rel);
+    DWORD n = wgot ? *(WORD *)wblock : 0;
+    if (wgot && n && n < wsize) {
+        DWORD left = 0, zero = 0;
+        for (DWORD i = n; i < wsize; i++) {
+            left += wblock[i] == 0xA5;
+            zero += wblock[i] == 0;
+        }
+        printf("observe I-version: W block same as A's %s; room after it %lu bytes, %lu left as filled, %lu zero, "
+               "first 4 %02x %02x %02x %02x\n",
+               got && !memcmp(wblock, block, n) ? "yes" : "no", wsize - n, left, zero, wblock[n],
+               n + 1 < wsize ? wblock[n + 1] : 0, n + 2 < wsize ? wblock[n + 2] : 0,
+               n + 3 < wsize ? wblock[n + 3] : 0);
+    }
 }
 
 // ---------------------------------------------------------------- user32

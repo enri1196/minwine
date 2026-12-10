@@ -136,17 +136,28 @@ fn ansi_block(v: &[u8], len: u32, out: u64) {
     });
     ptr::write_bytes(GuestPtr::new(room), &ANSI_ROOM);
 }
+/// `DWORD GetFileVersionInfoSizeExW(DWORD dwFlags, LPCWSTR lpwstrFilename,
+/// LPDWORD lpdwHandle)`: twice the block's size plus 4, as the A size is
+/// (D767); Windows answered the W size equal to the A size in native run
+/// 48503769901 (D768). 0 when there is no block.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFileVersionInfoSizeExW(flags: u32, name: u64, handle: u64) -> u32 {
     if handle != 0 {
         write_u32(handle, 0);
     }
-    version(name, flags).map_or(0, |(_, len)| len)
+    version(name, flags).map_or(0, |(_, n)| 2 * n + 4)
 }
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFileVersionInfoSizeW(name: u64, handle: u64) -> u32 {
     GetFileVersionInfoSizeExW(2, name, handle)
 }
+/// `BOOL GetFileVersionInfoExW(DWORD dwFlags, LPCWSTR lpwstrFilename, DWORD
+/// dwHandle, DWORD dwLen, LPVOID lpData)`: the block, truncated to `dwLen`.
+/// With the 2n + 4 bytes `GetFileVersionInfoSizeExW` asks for, the n + 4
+/// bytes of room after the block are zero (D768): what Windows writes there
+/// is not observed (inferred), and with no [`ANSI_ROOM`] mark
+/// `VerQueryValueA` fails a string on this block, as D767 has it. A
+/// shorter buffer gets the block alone.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFileVersionInfoExW(flags: u32, name: u64, _handle: u32, len: u32, out: u64) -> u32 {
     if out == 0 || len == 0 {
@@ -155,7 +166,11 @@ pub extern "system" fn GetFileVersionInfoExW(flags: u32, name: u64, _handle: u32
     let Some((data, n)) = version(name, flags) else {
         return 0;
     };
-    ptr::copy(out, data.addr(), len.min(n) as u64);
+    let n = u64::from(n);
+    ptr::copy(out, data.addr(), u64::from(len).min(n));
+    if u64::from(len) >= 2 * n + 4 {
+        ptr::fill(out + n, n + 4, 0);
+    }
     1
 }
 #[unsafe(no_mangle)]
@@ -165,18 +180,16 @@ pub extern "system" fn GetFileVersionInfoW(name: u64, handle: u32, len: u32, out
 /// `DWORD GetFileVersionInfoSizeExA(DWORD dwFlags, LPCSTR lptstrFilename,
 /// LPDWORD lpdwHandle)`: twice the block's size plus 4, room for the ANSI
 /// copies of its strings (D767; Windows answered 2n + 4 in native run
-/// 48496565596). 0 when the wide size is.
+/// 48496565596). The wide size, which is the same (D768).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFileVersionInfoSizeExA(flags: u32, name: u64, handle: u64) -> u32 {
-    let n = if name == 0 {
-        GetFileVersionInfoSizeExW(flags, 0, handle)
-    } else {
-        let Some(w) = Wide::from_ansi(name) else {
-            return base::fail(err::NOT_ENOUGH_MEMORY);
-        };
-        GetFileVersionInfoSizeExW(flags, w.ptr(), handle)
+    if name == 0 {
+        return GetFileVersionInfoSizeExW(flags, 0, handle);
+    }
+    let Some(w) = Wide::from_ansi(name) else {
+        return base::fail(err::NOT_ENOUGH_MEMORY);
     };
-    if n == 0 { 0 } else { 2 * n + 4 }
+    GetFileVersionInfoSizeExW(flags, w.ptr(), handle)
 }
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFileVersionInfoSizeA(name: u64, handle: u64) -> u32 {
@@ -322,8 +335,9 @@ pub extern "system" fn VerQueryValueW(block: u64, sub: u64, out: u64, len: u64) 
 /// `\StringFileInfo\...` string is its ANSI copy in the room after the
 /// block (D767, [`ansi_block`]; Windows answered the string in ANSI in
 /// native run 48496565596), its length the copy's bytes; a block without
-/// that room (from the wide functions or a short buffer) fails. A node
-/// there with no value (a table) answers as in `VerQueryValueW`.
+/// the mark in that room (from the wide functions, whose room is zero
+/// (D768), or a short buffer) fails. A node there with no value (a table)
+/// answers as in `VerQueryValueW`.
 #[unsafe(no_mangle)]
 pub extern "system" fn VerQueryValueA(block: u64, sub: u64, out: u64, len: u64) -> u32 {
     if block == 0 || sub == 0 {

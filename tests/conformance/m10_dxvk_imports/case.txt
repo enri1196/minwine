@@ -12,7 +12,9 @@
 # with and without a Wayland display on 2026-12-09. D767: I-wchar (UTF-16LE
 # on a binary stream) and I-version (the A size 2n + 4, an ANSI string)
 # check what native run 48496565596 showed
-# (docs/m10-evidence/dxvk/run-48496565596/).
+# (docs/m10-evidence/dxvk/run-48496565596/). D768: the W size equals the A
+# size, as native run 48503769901 showed
+# (docs/m10-evidence/dxvk/run-48503769901/).
 exe = m10_dxvk_imports.exe
 since = M10
 oracle = no
