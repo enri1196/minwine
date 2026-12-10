@@ -22,7 +22,10 @@
 # native runs 1 to 6 (.github/workflows/m9-comdlg32-windows.yml, runs
 # 48376010093, 48380222015, 48385001354, 48388330695, 48392081766 and
 # 48395097649, docs/m9-evidence/task46-comdlg32/); runs 1 to 4 ended in
-# faults, runs 5 and 6 with two failures each.
+# faults, runs 5 and 6 with two failures each. The dialogs are top-level
+# windows, which minwine cannot make without a display (each fails with
+# CDERR_DIALOGFAILURE under no-display), so the case runs under a display.
 exe = t46_comdlg32.exe
 since = M9
 oracle = no
+profiles = nested-wayland physical-desktop

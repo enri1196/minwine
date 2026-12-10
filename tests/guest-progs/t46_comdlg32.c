@@ -40,7 +40,9 @@
 // in child processes ("fontA <n>", one variant each); each child's exit
 // code is an "observe child ... exit" line; the IFileDialogEvents methods
 // print their names, under __try; and each test is followed by what it
-// left in the thread's queue. FAIL lines show no host path.
+// left in the thread's queue. FAIL lines show no host path. HRESULTs,
+// exception codes and fault exit codes print by name (statusname.h), not
+// as the hex the native runs 1 to 7 printed.
 #define COBJMACROS
 #include <stdio.h>
 #include <stdlib.h>
@@ -52,6 +54,8 @@
 #include <dlgs.h>
 #include <shobjidl.h>
 #include <winspool.h>
+
+#include "statusname.h"
 
 static int fails;
 
@@ -74,14 +78,14 @@ static void check(const char *what, int ok) {
 // answer for a bad argument (minwine answers with an error). A fault sets
 // `var` to 0x7EADBEEF, which no check takes, and prints the exception
 // code.
-#define GUARD(what, var, call)                                               \
-    do {                                                                     \
-        __try {                                                              \
-            var = (call);                                                    \
-        } __except (EXCEPTION_EXECUTE_HANDLER) {                             \
-            var = FAULTED;                                                   \
-            printf("observe %s fault 0x%lx\n", what, GetExceptionCode());  \
-        }                                                                    \
+#define GUARD(what, var, call)                                                         \
+    do {                                                                               \
+        __try {                                                                        \
+            var = (call);                                                              \
+        } __except (EXCEPTION_EXECUTE_HANDLER) {                                       \
+            var = FAULTED;                                                             \
+            printf("observe %s fault %s\n", what, nt_status_name(GetExceptionCode())); \
+        }                                                                              \
     } while (0)
 
 #define FAULTED 0x7EADBEEF
@@ -802,7 +806,7 @@ static UINT_PTR CALLBACK font_hook_a(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             r = TRUE;
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        printf("observe font A hook fault 0x%lx msg 0x%x\n", GetExceptionCode(), msg);
+        printf("observe font A hook fault %s msg 0x%x\n", nt_status_name(GetExceptionCode()), msg);
     }
     return r;
 }
@@ -940,6 +944,23 @@ static long long run_child(const WCHAR *arg) {
     return w == WAIT_OBJECT_0 ? (long long)code : -2;
 }
 
+// run_child's answer as text: -1 and -2 by what they mean, an exit code
+// with the top bit set by its NTSTATUS name (a fault ends a process with
+// its exception code), any other in decimal (the child's failure count).
+static const char *exit_text(long long code) {
+    static char b[2][16];
+    static unsigned n;
+    if (code == -1)
+        return "not started";
+    if (code == -2)
+        return "not ended in 60 s";
+    if ((DWORD)code & 0x80000000u)
+        return nt_status_name((LONG)(DWORD)code);
+    char *p = b[n++ & 1];
+    snprintf(p, sizeof b[0], "%lu", (unsigned long)(DWORD)code);
+    return p;
+}
+
 static void test_font_a(void) {
     DWORD n = GetModuleFileNameW(NULL, self_path, MAX_PATH);
     self_path[n < MAX_PATH ? n : MAX_PATH - 1] = 0;
@@ -948,7 +969,7 @@ static void test_font_a(void) {
         _snwprintf(arg, 32, L"fontA %d", v);
         arg[31] = 0;
         long long code = run_child(arg);
-        printf("observe font A variant %d exit 0x%llx\n", v, (unsigned long long)(DWORD)code);
+        printf("observe font A variant %d exit %s\n", v, exit_text(code));
         char what[64];
         snprintf(what, sizeof what, "font A variant %d exit", v);
         expect(what, code, 0);
@@ -1121,7 +1142,7 @@ static void test_print(void) {
     px.Flags = PD_RETURNDEFAULT | PD_NOPAGENUMS;
     px.nStartPage = START_PAGE_GENERAL;
     hr = PrintDlgExW(&px);
-    printf("observe PrintDlgExW default 0x%08lx error 0x%lx\n", (unsigned long)hr, CommDlgExtendedError());
+    printf("observe PrintDlgExW default %s error 0x%lx\n", hresult_name(hr), CommDlgExtendedError());
     if (no_printer) {
         expect("PrintDlgExW default", hr, E_FAIL);
         expect("PrintDlgExW default error", CommDlgExtendedError(), PDERR_NODEFAULTPRN);
@@ -1228,7 +1249,7 @@ typedef struct {
 #define EV_END(name)                                                                                                   \
     }                                                                                                                  \
     __except (EXCEPTION_EXECUTE_HANDLER) {                                                                             \
-        printf("observe com event fault 0x%lx in %s\n", GetExceptionCode(), name);                                    \
+        printf("observe com event fault %s in %s\n", nt_status_name(GetExceptionCode()), name);                      \
     }
 
 static HRESULT STDMETHODCALLTYPE ev_qi(IFileDialogEvents *t, REFIID riid, void **out) {
@@ -1243,7 +1264,7 @@ static HRESULT STDMETHODCALLTYPE ev_qi(IFileDialogEvents *t, REFIID riid, void *
             *out = NULL;
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        printf("observe com event fault 0x%lx in QueryInterface\n", GetExceptionCode());
+        printf("observe com event fault %s in QueryInterface\n", nt_status_name(GetExceptionCode()));
     }
     return r;
 }
@@ -1284,8 +1305,8 @@ static HRESULT STDMETHODCALLTYPE ev_folder_change(IFileDialogEvents *t, IFileDia
         }
         if (e->hwnd) {
             if (e->name) {
-                printf("observe com event OnFolderChange SetFileName 0x%08lx\n",
-                       (unsigned long)IFileDialog_SetFileName(d, e->name));
+                printf("observe com event OnFolderChange SetFileName %s\n",
+                       hresult_name(IFileDialog_SetFileName(d, e->name)));
             }
             PostMessageW(e->hwnd, WM_COMMAND, e->name ? IDOK : IDCANCEL, 0);
             printf("observe com event OnFolderChange posted %s\n", e->name ? "IDOK" : "IDCANCEL");
@@ -1684,7 +1705,7 @@ static void in_child_process(const char *what, const WCHAR *names, int checked) 
     arg[255] = 0;
     printf("observe child %s begins\n", what);
     long long code = run_child(arg);
-    printf("observe child %s exit 0x%llx\n", what, (unsigned long long)(DWORD)code);
+    printf("observe child %s exit %s\n", what, exit_text(code));
     if (checked) {
         char label[96];
         snprintf(label, sizeof label, "child %s exit", what);
