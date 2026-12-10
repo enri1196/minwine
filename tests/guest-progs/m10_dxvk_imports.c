@@ -5,11 +5,13 @@
 // M10 slice 4 (D764): the functions DXVK 3.2.1 imports that minwine
 // gained, each through its documented contract, and the values D764 calls
 // inferred printed as "observe" lines for the native run
-// (.github/workflows/m10-dxvk-windows.yml) to settle.
+// (.github/workflows/m10-dxvk-windows.yml) to settle. I-wchar and I-version
+// check what native run 48496565596 showed (D767).
 //
-//   check I-wchar    fputwc, putwc, getwc and ungetwc on a stream from
-//                    _wfopen_s, in the "C" locale: the bytes written and read
-//                    back
+//   check I-wchar    fputwc, putwc, getwc and ungetwc on a binary stream
+//                    from _wfopen_s, in the "C" locale: each wchar_t written
+//                    as its two UTF-16LE bytes, U+263A included, and read
+//                    back two bytes at a time, a pushed-back Q first
 //   check I-mbs      mbsrtowcs: counting with a NULL destination, a short
 //                    destination leaving *src after the last character, the
 //                    terminator setting *src to NULL
@@ -25,7 +27,10 @@
 //   check I-version  the ANSI version functions on this program (its
 //                    m10_dxvk_imports.rc): the size, the block, its
 //                    VS_FIXEDFILEINFO (FILEVERSION 10.0.1.2) and translation
-//                    through VerQueryValueA; a string's answer is observed
+//                    through VerQueryValueA; the A size is 2 * the RT_VERSION
+//                    resource's size + 4, and FileDescription comes back in
+//                    ANSI; GetFileVersionInfoSizeW's size against the A size
+//                    is observed
 //   check I-display  EnumDisplayDevicesA names what EnumDisplayDevicesW does;
 //                    GetDisplayConfigBufferSizes and QueryDisplayConfig give
 //                    one active path per attached display, its source mode
@@ -75,19 +80,22 @@ static void wchar_io(void) {
     }
     wint_t a = fputwc(L'A', f), b = putwc(L'z', f), c = fputwc(0x263A, f);
     rewind(f);
-    unsigned char bytes[4] = {0};
-    size_t n = fread(bytes, 1, 4, f);
+    unsigned char bytes[8] = {0};
+    size_t n = fread(bytes, 1, sizeof bytes, f);
     rewind(f);
-    wint_t r1 = getwc(f), u = ungetwc(L'Q', f), r2 = getwc(f), r3 = getwc(f), r4 = getwc(f);
+    wint_t r1 = getwc(f), u = ungetwc(L'Q', f), r2 = getwc(f), r3 = getwc(f), r4 = getwc(f), r5 = getwc(f);
     fclose(f);
     DeleteFileW(L"m10_wchar.txt");
-    int ok = a == L'A' && b == L'z' && c == WEOF && n == 2 && bytes[0] == 'A' && bytes[1] == 'z' && r1 == L'A' &&
-             u == L'Q' && r2 == L'Q' && r3 == L'z' && r4 == WEOF;
+    static const unsigned char want[6] = {0x41, 0x00, 0x7a, 0x00, 0x3a, 0x26};
+    int ok = a == L'A' && b == L'z' && c == 0x263A && n == 6 && !memcmp(bytes, want, 6) && r1 == L'A' && u == L'Q' &&
+             r2 == L'Q' && r3 == L'z' && r4 == 0x263A && r5 == WEOF;
     if (!ok)
-        FAIL("I-wchar: fputwc %x putwc %x U+263A %x, %zu bytes %02x %02x; getwc %x ungetwc %x then %x %x %x", a, b, c,
-             n, bytes[0], bytes[1], r1, u, r2, r3, r4);
+        FAIL("I-wchar: fputwc %x putwc %x U+263A %x, %zu bytes %02x %02x %02x %02x %02x %02x; getwc %x ungetwc %x then "
+             "%x %x %x %x",
+             a, b, c, n, bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], r1, u, r2, r3, r4, r5);
     else
-        printf("check I-wchar: A and z written as bytes, U+263A is WEOF in \"C\"; read back with a pushed-back Q\n");
+        printf("check I-wchar: A, z and U+263A written as UTF-16LE (41 00 7a 00 3a 26); read back two bytes each with "
+               "a pushed-back Q, then WEOF\n");
 }
 
 static void mbs(void) {
@@ -201,11 +209,26 @@ static void luid(void) {
 
 // ---------------------------------------------------------------- version
 
+// "W size equals A size", or how far it is from it.
+static void relation(char *out, size_t cap, const char *what, DWORD x, const char *to, DWORD y) {
+    if (x == y)
+        snprintf(out, cap, "%s equals %s", what, to);
+    else if (x < y)
+        snprintf(out, cap, "%s is %s minus %lu", what, to, y - x);
+    else
+        snprintf(out, cap, "%s is %s plus %lu", what, to, x - y);
+}
+
 static void version(void) {
     char path[MAX_PATH];
     GetModuleFileNameA(NULL, path, MAX_PATH);
+    HRSRC res = FindResourceW(NULL, MAKEINTRESOURCEW(1), (LPCWSTR)RT_VERSION);
+    DWORD rsize = res ? SizeofResource(NULL, res) : 0;
     DWORD handle = 1;
     DWORD size = GetFileVersionInfoSizeA(path, &handle);
+    WCHAR wpath[MAX_PATH];
+    GetModuleFileNameW(NULL, wpath, MAX_PATH);
+    DWORD wsize = GetFileVersionInfoSizeW(wpath, NULL);
     static BYTE block[65536];
     VS_FIXEDFILEINFO *fixed = NULL;
     WORD *lang = NULL;
@@ -223,8 +246,16 @@ static void version(void) {
     char *text = NULL;
     UINT slen = 0;
     BOOL str = got && VerQueryValueA(block, "\\StringFileInfo\\040904b0\\FileDescription", (void **)&text, &slen);
-    printf("observe I-version: the block is %lu bytes; FileDescription %d, %u chars, \"%s\"\n", size, str, slen,
-           str && text ? text : "");
+    char a_rel[96], w_rel[96], w_res[96];
+    relation(a_rel, sizeof a_rel, "A size", size, "2 * resource size + 4", 2 * rsize + 4);
+    if (!rsize || size != 2 * rsize + 4 || !str || !text || slen != 17 || strcmp(text, "m10 DXVK imports"))
+        FAIL("I-version: %s (resource found %d); FileDescription %d, %u chars, \"%s\"", a_rel, rsize != 0, str, slen,
+             str && text ? text : "");
+    else
+        printf("check I-version: %s; FileDescription in ANSI, 17 chars, \"%s\"\n", a_rel, text);
+    relation(w_rel, sizeof w_rel, "W size", wsize, "A size", size);
+    relation(w_res, sizeof w_res, "W size", wsize, "resource size", rsize);
+    printf("observe I-version: %s; %s\n", w_rel, w_res);
 }
 
 // ---------------------------------------------------------------- user32

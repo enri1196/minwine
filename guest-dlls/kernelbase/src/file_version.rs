@@ -3,7 +3,7 @@ use crate::base::{self, Wide, err};
 use crate::imports::{HeapBlock, ProcessHeap};
 use crate::{file, process};
 use alloc::vec::Vec;
-use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, read_u32, write_u32};
+use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u16, read_u32, write_u32};
 // Shared with the host through `pe_core` (D682 item 5): kernelbase uses
 // `version` and `resource`; the host also uses `first_resource`.
 pub(crate) use pe_core::resource_file;
@@ -56,25 +56,85 @@ fn bytes(name: u64, flags: u32) -> Option<Vec<u8, ProcessHeap>> {
     base::set_error(e);
     result
 }
-fn version(name: u64, flags: u32) -> Option<(HeapBlock, u32)> {
+/// `f` of the file's `VS_VERSIONINFO` block (its `wLength` bytes), or
+/// `None` with the error set.
+fn with_version<T>(name: u64, flags: u32, f: impl FnOnce(&[u8]) -> Option<T>) -> Option<T> {
     let file = bytes(name, flags)?;
-    let v = match resource_file::version(&file) {
-        Ok(v) => v,
+    match resource_file::version(&file) {
+        Ok(v) => f(v),
         Err(e) => {
             base::set_error(match e {
                 resource_file::PeError::MissingResource => 1812,
                 resource_file::PeError::MissingVersion => 1814,
                 _ => 13,
             });
-            return None;
+            None
         }
-    };
-    let Some(out) = HeapBlock::new(v.len() as u64) else {
-        base::set_error(err::NOT_ENOUGH_MEMORY);
-        return None;
-    };
-    ptr::copy(out.addr(), v.as_ptr() as u64, v.len() as u64);
-    Some((out, v.len() as u32))
+    }
+}
+fn version(name: u64, flags: u32) -> Option<(HeapBlock, u32)> {
+    with_version(name, flags, |v| {
+        let Some(out) = HeapBlock::new(v.len() as u64) else {
+            base::set_error(err::NOT_ENOUGH_MEMORY);
+            return None;
+        };
+        ptr::copy(out.addr(), v.as_ptr() as u64, v.len() as u64);
+        Some((out, v.len() as u32))
+    })
+}
+
+/// The 4 bytes `GetFileVersionInfo(Ex)A` writes right after the block's
+/// `wLength` bytes when the buffer has the room `GetFileVersionInfoSizeA`
+/// asks for (D767). The ANSI copies of the strings follow them, each at its
+/// wide value's offset in the block, so each has the wide value's own bytes
+/// of room. These bytes are minwine's own mark: what Windows writes in the
+/// room besides the strings is not observed (inferred).
+const ANSI_ROOM: [u8; 4] = *b"ANSI";
+
+/// The `n` UTF-16 units at `at` (guest memory).
+fn units(at: u64, n: u32) -> impl Iterator<Item = u16> {
+    GuestSlice::new(GuestPtr::<u16>::new(at), n as usize).iter()
+}
+
+/// The ANSI length of the string of `n` units at `at`: the bytes those
+/// units give in the ANSI code page (D314), its NUL counted when they end
+/// with one. `None` when that, with a NUL, needs more than the `2n` bytes
+/// the wide value has (UTF-8 can: inferred to fail).
+fn ansi_len(at: u64, n: u32) -> Option<u32> {
+    let len = crate::ansi::encode_len(units(at, n));
+    let nul = units(at, n).last() != Some(0);
+    (len + usize::from(nul) <= 2 * n as usize).then_some(len as u32)
+}
+
+/// Copy the block `v` to `out` (`len` bytes) for the ANSI functions (D767).
+/// With room for the 2n + 4 bytes `GetFileVersionInfoSizeA` gave, the room
+/// after the block gets [`ANSI_ROOM`] and each `\StringFileInfo` string in
+/// the ANSI code page, NUL-terminated, at its wide value's offset; the rest
+/// of the room is zero. A shorter buffer gets the block as the wide
+/// functions copy it, and no mark.
+fn ansi_block(v: &[u8], len: u32, out: u64) {
+    let n = v.len() as u64;
+    let len = u64::from(len);
+    ptr::copy(out, v.as_ptr() as u64, len.min(n));
+    let room = out + n;
+    if len < 2 * n + 4 {
+        if len >= n + 4 {
+            ptr::fill(room, 4, 0);
+        }
+        return;
+    }
+    ptr::fill(room, n + 4, 0);
+    resource_file::string_values(v, |at, k| {
+        let src = out + at as u64;
+        if ansi_len(src, k).is_some() {
+            let mut dst = room + 4 + at as u64;
+            crate::ansi::encode(units(src, k), |b| {
+                ptr::write_u8(dst, b);
+                dst += 1;
+            });
+        }
+    });
+    ptr::write_bytes(GuestPtr::new(room), &ANSI_ROOM);
 }
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFileVersionInfoSizeExW(flags: u32, name: u64, handle: u64) -> u32 {
@@ -102,29 +162,43 @@ pub extern "system" fn GetFileVersionInfoExW(flags: u32, name: u64, _handle: u32
 pub extern "system" fn GetFileVersionInfoW(name: u64, handle: u32, len: u32, out: u64) -> u32 {
     GetFileVersionInfoExW(2, name, handle, len, out)
 }
+/// `DWORD GetFileVersionInfoSizeExA(DWORD dwFlags, LPCSTR lptstrFilename,
+/// LPDWORD lpdwHandle)`: twice the block's size plus 4, room for the ANSI
+/// copies of its strings (D767; Windows answered 2n + 4 in native run
+/// 48496565596). 0 when the wide size is.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFileVersionInfoSizeExA(flags: u32, name: u64, handle: u64) -> u32 {
-    if name == 0 {
-        return GetFileVersionInfoSizeExW(flags, 0, handle);
-    }
-    let Some(w) = Wide::from_ansi(name) else {
-        return base::fail(err::NOT_ENOUGH_MEMORY);
+    let n = if name == 0 {
+        GetFileVersionInfoSizeExW(flags, 0, handle)
+    } else {
+        let Some(w) = Wide::from_ansi(name) else {
+            return base::fail(err::NOT_ENOUGH_MEMORY);
+        };
+        GetFileVersionInfoSizeExW(flags, w.ptr(), handle)
     };
-    GetFileVersionInfoSizeExW(flags, w.ptr(), handle)
+    if n == 0 { 0 } else { 2 * n + 4 }
 }
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFileVersionInfoSizeA(name: u64, handle: u64) -> u32 {
     GetFileVersionInfoSizeExA(2, name, handle)
 }
+/// `BOOL GetFileVersionInfoExA(DWORD dwFlags, LPCSTR lpwstrFilename, DWORD
+/// dwHandle, DWORD dwLen, LPVOID lpData)`: the block, and with the room
+/// `GetFileVersionInfoSizeExA` asks for, the ANSI copies of its strings
+/// that `VerQueryValueA` answers (D767, [`ansi_block`]).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFileVersionInfoExA(flags: u32, name: u64, handle: u32, len: u32, out: u64) -> u32 {
-    if name == 0 {
+    if name == 0 || out == 0 || len == 0 {
         return GetFileVersionInfoExW(flags, 0, handle, len, out);
     }
     let Some(w) = Wide::from_ansi(name) else {
         return base::fail(err::NOT_ENOUGH_MEMORY);
     };
-    GetFileVersionInfoExW(flags, w.ptr(), handle, len, out)
+    with_version(w.ptr(), flags, |v| {
+        ansi_block(v, len, out);
+        Some(1)
+    })
+    .unwrap_or(0)
 }
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFileVersionInfoA(name: u64, handle: u32, len: u32, out: u64) -> u32 {
@@ -242,13 +316,14 @@ pub extern "system" fn VerQueryValueW(block: u64, sub: u64, out: u64, len: u64) 
 }
 
 /// `BOOL VerQueryValueA(LPCVOID pBlock, LPCSTR lpSubBlock, LPVOID
-/// *lplpBuffer, PUINT puLen)` (D764): the path through the ANSI code page,
-/// then `VerQueryValueW`. The binary values (`\`, the `VS_FIXEDFILEINFO`,
-/// and `\VarFileInfo\...`) are the same in both. A `\StringFileInfo\...`
-/// string Windows returns converted to ANSI, in room a block of its own
-/// size calculation leaves (Learn: the ANSI functions return ANSI
-/// strings); minwine's blocks are the resource's exact size (D181), so such
-/// a query fails (partial).
+/// *lplpBuffer, PUINT puLen)`: the path through the ANSI code page, then
+/// `VerQueryValueW` (D764). The binary values (`\`, the
+/// `VS_FIXEDFILEINFO`, and `\VarFileInfo\...`) are the same in both. A
+/// `\StringFileInfo\...` string is its ANSI copy in the room after the
+/// block (D767, [`ansi_block`]; Windows answered the string in ANSI in
+/// native run 48496565596), its length the copy's bytes; a block without
+/// that room (from the wide functions or a short buffer) fails. A node
+/// there with no value (a table) answers as in `VerQueryValueW`.
 #[unsafe(no_mangle)]
 pub extern "system" fn VerQueryValueA(block: u64, sub: u64, out: u64, len: u64) -> u32 {
     if block == 0 || sub == 0 {
@@ -259,11 +334,31 @@ pub extern "system" fn VerQueryValueA(block: u64, sub: u64, out: u64, len: u64) 
         at += 1;
     }
     let first = ptr::bytes(at, ptr::strlen(at).min(14));
-    if first.eq_ignore_ascii_case(b"StringFileInfo") {
-        return 0;
-    }
+    let strings = first.eq_ignore_ascii_case(b"StringFileInfo");
     let Some(w) = Wide::from_ansi(sub) else {
         return base::fail(err::NOT_ENOUGH_MEMORY);
     };
-    VerQueryValueW(block, w.ptr(), out, len)
+    if !strings {
+        return VerQueryValueW(block, w.ptr(), out, len);
+    }
+    let (mut value, mut n) = (0u64, 0u32);
+    if VerQueryValueW(block, w.ptr(), addr_of(&mut value), addr_of(&mut n)) == 0 {
+        return 0;
+    }
+    if n != 0 {
+        let room = block + u64::from(read_u16(block));
+        if read_u32(room) != u32::from_le_bytes(ANSI_ROOM) {
+            return 0;
+        }
+        let Some(bytes) = ansi_len(value, n) else { return 0 };
+        value = room + 4 + (value - block);
+        n = bytes;
+    }
+    if out != 0 {
+        ptr::write_u64(out, value);
+    }
+    if len != 0 {
+        write_u32(len, n);
+    }
+    1
 }

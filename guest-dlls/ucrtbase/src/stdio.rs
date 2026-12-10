@@ -311,6 +311,52 @@ impl Stream {
         true
     }
 
+    /// The descriptor is in binary mode (no `FTEXT`, D767): the wide
+    /// functions move a `wchar_t`'s two bytes, unconverted.
+    fn binary(&self) -> bool {
+        lowio::flags(self.fd()) & lowio::FTEXT == 0
+    }
+
+    /// Give back the wide character `c` of a binary stream (D767): its two
+    /// bytes go in front of the next byte to read, so the next `getwc`
+    /// returns `c`. They take the room before the buffer's read position
+    /// (an empty buffer starts again at its base); with one byte of room
+    /// the first byte takes the pushback slot. False when the slot is
+    /// already taken (its byte must come first), the stream is unbuffered,
+    /// or there is no room.
+    pub fn unread_wide(&self, c: u16) -> bool {
+        if !self.start_reading() || self.pushback.load(R) != 0 {
+            return false;
+        }
+        self.ensure_buffer();
+        let base = self.base.load(R);
+        if base == 0 || self.flags() & UNBUFFERED != 0 {
+            return false;
+        }
+        let [lo, hi] = c.to_le_bytes();
+        let cnt = self.cnt.load(R);
+        let room = if cnt == 0 { u64::from(self.size.load(R).min(2)) } else { self.pos.load(R) - base };
+        let buf = GuestPtr::<u8>::new(base);
+        match room {
+            0 => return false,
+            1 => {
+                buf.write(hi);
+                self.pos.store(base, R);
+                self.cnt.store(cnt + 1, R);
+                self.pushback.store(0x100 | u32::from(lo), R);
+            }
+            _ => {
+                let at = (room - 2) as usize;
+                buf.add(at).write(lo);
+                buf.add(at + 1).write(hi);
+                self.pos.store(base + room - 2, R);
+                self.cnt.store(cnt + 2, R);
+            }
+        }
+        self.clear(AT_EOF);
+        true
+    }
+
     /// Read up to `len` bytes into `dst`. Returns how many were read.
     pub fn read(&self, dst: u64, len: u64) -> u64 {
         if len == 0 || !self.start_reading() {
@@ -657,13 +703,18 @@ pub extern "C" fn ungetc(c: i32, file: u64) -> i32 {
 /// `WEOF`: `wint_t` is an `unsigned short`.
 const WEOF: u16 = 0xffff;
 
-/// `wint_t fputwc(wchar_t c, FILE *stream)` (D764): a stream in ANSI text
-/// mode (minwine has no Unicode stream modes, D105) takes the character in
-/// the locale's code page, as `wctomb` converts it; one that does not map is
-/// `EILSEQ` and `WEOF`.
+/// `wint_t fputwc(wchar_t c, FILE *stream)`. A stream in binary mode takes
+/// the `wchar_t`'s two bytes, little-endian, unconverted (D767, native run
+/// 48496565596). A stream in ANSI text mode (minwine has no Unicode stream
+/// modes, D105) takes the character in the locale's code page, as `wctomb`
+/// converts it; one that does not map is `EILSEQ` and `WEOF` (D764).
 #[unsafe(no_mangle)]
 pub extern "C" fn fputwc(c: u16, file: u64) -> u16 {
     with(file, WEOF, |s| {
+        if s.binary() {
+            let b = c.to_le_bytes();
+            return if s.write(b.as_ptr() as u64, 2) == 2 { c } else { WEOF };
+        }
         let Some((b, n)) = crate::locale::wide_to_mb(u32::from(c)) else {
             errno::set(crate::errno::EILSEQ);
             return WEOF;
@@ -678,13 +729,20 @@ pub extern "C" fn putwc(c: u16, file: u64) -> u16 {
     fputwc(c, file)
 }
 
-/// `wint_t getwc(FILE *stream)` (D764): `fgetwc` of an ANSI text stream,
-/// one character of the locale's code page (a UTF-8 locale's whole
-/// sequence), converted as `mbtowc` does. `WEOF` at the end; a sequence
-/// that does not convert is `EILSEQ` and `WEOF`.
+/// `wint_t getwc(FILE *stream)`. A stream in binary mode gives the next two
+/// bytes as one `wchar_t`, little-endian; `WEOF` at the end, a lone last
+/// byte included (D767, native run 48496565596). A stream in ANSI text
+/// mode gives one character of the locale's code page (a UTF-8 locale's
+/// whole sequence), converted as `mbtowc` does; `WEOF` at the end, and a
+/// sequence that does not convert is `EILSEQ` and `WEOF` (D764).
 #[unsafe(no_mangle)]
 pub extern "C" fn getwc(file: u64) -> u16 {
     with(file, WEOF, |s| {
+        if s.binary() {
+            let Some(lo) = s.read_byte() else { return WEOF };
+            let Some(hi) = s.read_byte() else { return WEOF };
+            return u16::from_le_bytes([lo, hi]);
+        }
         let Some(first) = s.read_byte() else { return WEOF };
         let mut bytes = [first, 0, 0, 0];
         let need = match first {
@@ -724,13 +782,19 @@ pub extern "C" fn fgetwc(file: u64) -> u16 {
     getwc(file)
 }
 
-/// `wint_t ungetwc(wint_t c, FILE *stream)` (D764): the character's bytes
-/// in the locale's code page go back. minwine keeps one pushed-back byte,
-/// so a character of more than one byte is `WEOF`.
+/// `wint_t ungetwc(wint_t c, FILE *stream)`. On a stream in binary mode
+/// the whole `wchar_t` goes back, so the next `getwc` returns it (D767,
+/// native run 48496565596; [`Stream::unread_wide`]). On a stream in ANSI
+/// text mode the character's bytes in the locale's code page go back;
+/// minwine keeps one pushed-back byte there, so a character of more than
+/// one byte is `WEOF` (D764).
 #[unsafe(no_mangle)]
 pub extern "C" fn ungetwc(c: u16, file: u64) -> u16 {
     if c == WEOF {
         return WEOF;
+    }
+    if stream(file).is_some_and(Stream::binary) {
+        return with(file, WEOF, |s| if s.unread_wide(c) { c } else { WEOF });
     }
     let Some((b, 1)) = crate::locale::wide_to_mb(u32::from(c)) else { return WEOF };
     if ungetc(i32::from(b[0]), file) == EOF { WEOF } else { c }

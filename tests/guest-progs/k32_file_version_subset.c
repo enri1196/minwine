@@ -20,7 +20,9 @@ void entry(void){
  LOAD(SizeW,sw,"GetFileVersionInfoSizeW");LOAD(SizeA,sa,"GetFileVersionInfoSizeA");LOAD(SizeExW,sew,"GetFileVersionInfoSizeExW");LOAD(SizeExA,sea,"GetFileVersionInfoSizeExA");
  LOAD(InfoW,iw,"GetFileVersionInfoW");LOAD(InfoA,ia,"GetFileVersionInfoA");LOAD(InfoExW,iew,"GetFileVersionInfoExW");LOAD(InfoExA,iea,"GetFileVersionInfoExA");LOAD(FindW,fw,"VerFindFileW");LOAD(FindA,fa,"VerFindFileA");
  DWORD ignored=99;DWORD size=sw(L"resource-fixture.dll",&ignored);verify("size and handle",size==92&&ignored==0);
- verify("all size variants",sa("resource-fixture.dll",0)==size&&sew(0,L"resource-fixture.dll",0)==size&&sea(2,"resource-fixture.dll",0)==size);
+ verify("all size variants",sew(0,L"resource-fixture.dll",0)==size);
+ // D767: the A sizes are 2n + 4, as Windows answered in native run 48496565596.
+ verify("A size variants",sa("resource-fixture.dll",0)==2*size+4&&sea(2,"resource-fixture.dll",0)==2*size+4);
  verify("info W",iw(L"resource-fixture.dll",0x12345678,sizeof buf,buf));
  verify("fixed version",*(WORD*)buf==92&&*(WORD*)(buf+2)==52&&*(DWORD*)(buf+40)==0xfeef04bd&&*(DWORD*)(buf+48)==0x10002&&*(DWORD*)(buf+52)==0x30004);
  verify("info A",ia("resource-fixture.dll",0,sizeof buf,buf));verify("info Ex W",iew(2,L"resource-fixture.dll",0,sizeof buf,buf));verify("info Ex A",iea(0,"resource-fixture.dll",0,sizeof buf,buf));

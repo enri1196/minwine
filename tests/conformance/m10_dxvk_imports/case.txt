@@ -9,7 +9,10 @@
 # from the path's adapter LUID; SetupDi's monitor interfaces. What D764
 # infers is printed as "observe" lines for the native run
 # (.github/workflows/m10-dxvk-windows.yml). Needs no DXVK. Run under minwine
-# with and without a Wayland display on 2026-12-09.
+# with and without a Wayland display on 2026-12-09. D767: I-wchar (UTF-16LE
+# on a binary stream) and I-version (the A size 2n + 4, an ANSI string)
+# check what native run 48496565596 showed
+# (docs/m10-evidence/dxvk/run-48496565596/).
 exe = m10_dxvk_imports.exe
 since = M10
 oracle = no

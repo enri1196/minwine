@@ -299,6 +299,51 @@ pub fn query_value(block: &[u8], path: &[u16]) -> Option<(usize, u32)> {
     Some((value_at, value_len))
 }
 
+/// Every string of the block's `\\StringFileInfo` (D767): `f` gets each
+/// `String` node's value offset in `block` and its `wValueLength` in
+/// units, for the ANSI copies `GetFileVersionInfoA` keeps after the block.
+/// Strings with no value are skipped; a malformed node ends its level.
+pub fn string_values(block: &[u8], mut f: impl FnMut(usize, u32)) {
+    let Ok(len) = u16at(block, 0) else { return };
+    let end = usize::from(len).min(block.len());
+    let key = "StringFileInfo".encode_utf16();
+    each_child(block, 0, end, |sfi, sfi_end| {
+        let Some((key_at, key_len)) = node_key(block, sfi, sfi_end) else { return };
+        let same = key_len == key.clone().count()
+            && key.clone().enumerate().all(|(i, c)| u16at(block, key_at + 2 * i).ok().map(fold) == Some(fold(c)));
+        if !same {
+            return;
+        }
+        each_child(block, sfi, sfi_end, |table, table_end| {
+            each_child(block, table, table_end, |s, s_end| {
+                if u16at(block, s + 4) != Ok(1) {
+                    return;
+                }
+                if let Some((value_at, value_len, _)) = version_node(block, s, s_end)
+                    && value_len > 0
+                {
+                    f(value_at, value_len);
+                }
+            });
+        });
+    });
+}
+
+/// Call `f` with the start and end of each child of the node at `node`
+/// (ending at `end`), stopping at the first malformed one.
+fn each_child(block: &[u8], node: usize, end: usize, mut f: impl FnMut(usize, usize)) {
+    let Some((_, _, mut at)) = version_node(block, node, end) else { return };
+    while at + 6 <= end {
+        let Ok(len) = u16at(block, at) else { return };
+        let len = usize::from(len);
+        if len < 6 || at + len > end {
+            return;
+        }
+        f(at, at + len);
+        at = (at + len).next_multiple_of(4);
+    }
+}
+
 fn fold(c: u16) -> u16 {
     if (u16::from(b'a')..=u16::from(b'z')).contains(&c) { c - 32 } else { c }
 }
@@ -401,6 +446,46 @@ mod tests {
         bad[sfi_at..sfi_at + 2].copy_from_slice(&0x7FFFu16.to_le_bytes());
         assert_eq!(query_value(&bad, &path("\\StringFileInfo\\040904b0\\FileVersion")), None);
         assert_eq!(query_value(&block[..10], &path("\\x")), None);
+    }
+
+    #[test]
+    fn string_values_lists_the_strings() {
+        extern crate std;
+        let wide = |s: &str| -> std::vec::Vec<u8> {
+            s.encode_utf16().chain(core::iter::once(0)).flat_map(u16::to_le_bytes).collect()
+        };
+        let pad = |mut v: std::vec::Vec<u8>| {
+            while !v.len().is_multiple_of(4) {
+                v.push(0);
+            }
+            v
+        };
+        let mut strings = pad(node("FileVersion", true, &wide("8.9.9"), 6, &[]));
+        strings.extend_from_slice(&pad(node("Empty", true, &[], 0, &[])));
+        strings.extend_from_slice(&node("ProductName", true, &wide("Notepad++"), 10, &[]));
+        let table = node("040904b0", false, &[], 0, &strings);
+        let sfi = pad(node("stringfileinfo", true, &[], 0, &table));
+        let var = node("Translation", false, &[0x09, 0x04, 0xB0, 0x04], 4, &[]);
+        let vfi = node("VarFileInfo", true, &[], 0, &var);
+        let mut kids = sfi;
+        kids.extend_from_slice(&vfi);
+        let block = node("VS_VERSION_INFO", false, &[0xAAu8; 52], 52, &kids);
+        let mut seen = std::vec::Vec::new();
+        string_values(&block, |at, n| seen.push((at, n)));
+        let path = |s: &str| -> std::vec::Vec<u16> { s.encode_utf16().collect() };
+        let want = [
+            query_value(&block, &path("\\StringFileInfo\\040904b0\\FileVersion")).unwrap(),
+            query_value(&block, &path("\\StringFileInfo\\040904b0\\ProductName")).unwrap(),
+        ];
+        assert_eq!(seen, want);
+        // A malformed table lists nothing, and a short block nothing.
+        let mut bad = block.clone();
+        let table_at = 40 + 52 + 36;
+        bad[table_at..table_at + 2].copy_from_slice(&0x7FFFu16.to_le_bytes());
+        seen.clear();
+        string_values(&bad, |at, n| seen.push((at, n)));
+        assert!(seen.is_empty());
+        string_values(&block[..1], |_, _| panic!("no strings"));
     }
 
     #[test]

@@ -1,5 +1,7 @@
 # D181: explicit PE32+ RT_VERSION/private-file subset. MUI merge, system
 # placement/search and precise undocumented failure codes remain unverified.
+# D767: the A sizes are 2n + 4 (native run 48496565596,
+# docs/m10-evidence/dxvk/run-48496565596/).
 exe = k32_file_version_subset.exe
 since = M8
 oracle = no

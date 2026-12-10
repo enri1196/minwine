@@ -170,7 +170,7 @@ What DXVK's logs say (`<exe>_dxgi.log`, `<exe>_d3d11.log`,
   - **I-wchar (minwine differs).** On a binary stream (`"w+b"`),
     `fputwc` and `putwc` write each character's two UTF-16LE bytes
     (`41 00 ...`), `U+263A` included, and `getwc` reads two bytes back.
-    D764 converted through the code page on every stream. To fix.
+    D764 converted through the code page on every stream. Fixed by D767.
   - **I-version (minwine differs).** `GetFileVersionInfoSizeA` is 700
     bytes for this program's 348-byte resource (2n + 4), and
     `VerQueryValueA` of `\StringFileInfo\...\FileDescription` succeeds
