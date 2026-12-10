@@ -5119,7 +5119,7 @@ is not checked`.
   `VK_ERROR_INCOMPATIBLE_DRIVER`, the enumerations are empty and
   `vkEnumerateInstanceVersion` answers 1.4.363.
 
-## M11 steamclient64.dll's call (D787)
+## M11 steamclient64.dll's call (D787, D788)
 
 - **The guest DLL** `steamclient64.dll` (image base `0x3FF8_3300_0000`,
   imports from ntdll only) is `guest-dlls/steamclient64`, installed by
@@ -5133,7 +5133,8 @@ is not checked`.
 - **The table** is `nt_types::steam::INTERFACES` (generated): per
   interface version its vtable length and its named slots, each with its
   Linux slot, conversion (`Forward`, `Refuse`, `CallbackCheck`,
-  `Unbridged`), return kind and argument kinds. An interface's index is
+  `Unbridged`, `WarningHook`), return kind and argument kinds (`Int`,
+  `Ptr`, `Str`, `FnPtr`, `Path`). An interface's index is
   its position; versions are appended. A slot that is not named, or is
   `Unbridged`, never reaches the host: its thunk logs once and returns 0.
 - **Syscall 162** `MinwineSteam(op, block, result)` (Local): `op` one of
@@ -5163,11 +5164,52 @@ is not checked`.
     answers the value, the thunk writes it through the pointer and returns
     the pointer. `Refuse` is logged once and answers 0. `CallbackCheck`
     passes the host's own function, which answers "registered", in place
-    of the guest's.
+    of the guest's. `WarningHook` (D788) passes one of the host's hook
+    functions, one per such slot, in place of the guest's (NULL stays
+    NULL); each message the client sends it is queued for
+    `NEXT_CLIENT_CALL`. A `Path` argument (at most 260 bytes) is
+    forwarded only when it is a bare name with no `\`, `/` or `:`; any
+    other is logged once and the method answers 0 without a call.
   - `RELEASE_THREAD_LOCAL_MEMORY` (3), `IS_KNOWN_INTERFACE` (4),
     `NOTIFY_MISSING_INTERFACE` (5): the client's exports of those names
     (`Steam_IsKnownInterface` is the client's answer, not the table's:
     `SteamAPI_Init` checks every version its SDK lists).
+  - `BGET_CALLBACK` (6, D788): slot 0 the pipe, slot 1 the guest's
+    `CallbackMsg_t` (`nt_types::steam::CallbackMsg`, 24 bytes:
+    `m_hSteamUser` i32 at 0, `m_iCallback` i32 at 4, `m_pubParam` at 8,
+    `m_cubParam` i32 at 16; Linux's, `LinuxCallbackMsg`, is 20 bytes with
+    4-byte packing). The result is 0 when the pipe has none, else 1 with
+    the message written: its payload is a host buffer, 8-byte
+    aligned and writable, in the Windows layout, that stays until
+    `FREE_LAST_CALLBACK` of the pipe or its next callback. The payload is
+    converted by `m_iCallback` through `nt_types::steam::CALLBACKS`
+    (generated: each struct's members with 8-byte packing for Windows and
+    4-byte for Linux); a `callback-size` member is rewritten to the
+    Windows size of the callback its `callback-id` member names. An id the
+    table lacks, or a size the table does not expect, is passed as the
+    client laid it out, logged once per id. A message that cannot be
+    written is released on the host and the call is
+    `STATUS_ACCESS_VIOLATION`.
+  - `FREE_LAST_CALLBACK` (7): slot 0 the pipe; the client's `bool`.
+  - `GET_API_CALL_RESULT` (8): slots 0 to 5 the pipe, the call handle,
+    the guest's buffer, its size (i32), the expected callback id (i32)
+    and the guest's `bool *pbFailed`. When the table has the id, the size
+    is its Windows size and the layouts differ, the client writes a host
+    buffer of the Linux size and the host writes the Windows bytes to the
+    guest's buffer; otherwise the client writes the guest's buffer
+    directly (an unknown id or another size logged once). The result is
+    the client's `bool`.
+  - `NEXT_CLIENT_CALL` (9): slot 0 a guest buffer, slot 1 its size (more
+    than 24). The result is 0 when nothing is queued, else 1 with
+    a `nt_types::steam::ClientCall` header written: kind (u32, 1 = the
+    warning hook) at 0, the first argument (i32, the severity) at 4, the
+    guest function at 8, the text's length (u32) at 16, the text at 24
+    and its NUL (at most 1023 bytes, cut to the buffer). A queued message
+    whose hook was cleared since is skipped. The host keeps at most 256
+    messages; later ones are dropped and counted in a log line.
+    `Steam_BGetCallback` drains this queue on its own thread, calling each
+    function (`void __cdecl (int, const char *)`), before it asks for a
+    callback.
   - Pointers passed to the client unread are not checked: a bad one faults
     in host code and ends the process after a line naming the method
     (D787, D761's exception to invariant 2).

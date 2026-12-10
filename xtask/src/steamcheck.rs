@@ -1,6 +1,8 @@
-//! `cargo xtask steam-check` (D787 slice 1): `SteamAPI_Init` as app 480
-//! (Spacewar, Valve's test app) under minwine, through the user's own
-//! signed-in Steam client.
+//! `cargo xtask steam-check` (D787 slice 1, D788 slice 2): `SteamAPI_Init`
+//! as app 480 (Spacewar, Valve's test app) under minwine, through the
+//! user's own signed-in Steam client, then a read-only request
+//! (`ISteamUtils::CheckFileSignature`) whose callback and call result come
+//! back through `SteamAPI_RunCallbacks`.
 //!
 //! - The `steam_api64.dll` is Valve's, from a local game: the path in
 //!   `MINWINE_STEAM_API64`, else a short list of known install paths. The
@@ -27,7 +29,7 @@ use crate::util::{self, Result};
 const KNOWN: [&str; 1] = ["steamapps/common/Deadlock/game/bin/win64/steam_api64.dll"];
 
 /// The lines a good run prints, in order.
-const EXPECTED: [&str; 8] = [
+const EXPECTED: [&str; 12] = [
     "load: ok",
     "init: ok",
     "user-interface: yes",
@@ -35,6 +37,10 @@ const EXPECTED: [&str; 8] = [
     "logged-on: yes",
     "steam-id-valid: yes",
     "app-id-is-480: yes",
+    "warning-hook: set",
+    "check-file-signature-call: yes",
+    "call-completed-callback: yes",
+    "check-file-signature-result: yes",
     "shutdown: done",
 ];
 

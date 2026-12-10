@@ -2,6 +2,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use super::*;
+use nt_types::steam::{Field, client_call};
 
 /// A client whose objects are numbers: `CreateInterface` and the
 /// `GetISteam*` methods answer 0x1000 + a counter, each call is recorded.
@@ -12,6 +13,15 @@ struct FakeHost {
     calls: RefCell<Vec<(u64, u16, Vec<u64>)>>,
     rax: RefCell<u64>,
     next: RefCell<u64>,
+    /// Callbacks `get_callback` hands out, with their Linux bytes.
+    callbacks: RefCell<Vec<(RawCallback, Vec<u8>)>>,
+    freed: RefCell<Vec<i32>>,
+    /// What `get_api_call_result` writes into a host buffer, and the
+    /// targets it was given (`None` for a host buffer).
+    result: Vec<u8>,
+    results: RefCell<Vec<Option<(u64, i32)>>>,
+    hook_calls: RefCell<Vec<HookCall>>,
+    dropped: RefCell<u64>,
 }
 
 impl Host for FakeHost {
@@ -35,24 +45,81 @@ impl Host for FakeHost {
     fn callback_registered_fn(&self) -> u64 {
         0xC0DE
     }
+    fn get_callback(&self, _pipe: i32) -> Option<RawCallback> {
+        let c = self.callbacks.borrow();
+        c.first().map(|(raw, _)| *raw)
+    }
+    fn payload(&self, param: u64, size: i32) -> Vec<u8> {
+        let c = self.callbacks.borrow();
+        let (raw, bytes) = c.first().expect("a callback is out");
+        assert_eq!((raw.param, raw.size), (param, size));
+        bytes.clone()
+    }
+    fn free_last_callback(&self, pipe: i32) -> bool {
+        self.freed.borrow_mut().push(pipe);
+        let mut c = self.callbacks.borrow_mut();
+        if !c.is_empty() {
+            c.remove(0);
+        }
+        true
+    }
+    fn get_api_call_result(&self, _pipe: i32, _call: u64, out: Out<'_>, _expected: i32, _failed: u64) -> bool {
+        match out {
+            Out::Guest { addr, size } => self.results.borrow_mut().push(Some((addr, size))),
+            Out::Host(buf) => {
+                assert_eq!(buf.as_ptr() as usize % 8, 0, "8-byte aligned");
+                buf.copy_from_slice(&self.result);
+                self.results.borrow_mut().push(None);
+            }
+        }
+        true
+    }
+    fn warning_hook_fn(&self, k: usize) -> Option<u64> {
+        (k < 4).then_some(0x4000 + k as u64)
+    }
+    fn next_hook_call(&self) -> (Option<HookCall>, u64) {
+        let mut q = self.hook_calls.borrow_mut();
+        let call = (!q.is_empty()).then(|| q.remove(0));
+        (call, std::mem::take(&mut *self.dropped.borrow_mut()))
+    }
 }
 
-/// Guest memory: strings at fixed addresses.
+/// Guest memory: strings at fixed addresses; writes land beside them.
 #[derive(Default)]
-struct FakeMem(HashMap<u64, u8>);
+struct FakeMem(RefCell<HashMap<u64, u8>>);
 
 impl FakeMem {
     fn put(&mut self, addr: u64, s: &[u8]) {
         for (i, &b) in s.iter().enumerate() {
-            self.0.insert(addr + i as u64, b);
+            self.0.get_mut().insert(addr + i as u64, b);
         }
+    }
+
+    fn get(&self, addr: u64, n: usize) -> Vec<u8> {
+        let mut v = vec![0; n];
+        self.read(addr, &mut v).unwrap();
+        v
     }
 }
 
+/// Writes below this address fault.
+const WRITABLE: u64 = 0x10_0000;
+
 impl Memory for FakeMem {
     fn read(&self, addr: u64, buf: &mut [u8]) -> Result<(), Fault> {
+        let m = self.0.borrow();
         for (i, b) in buf.iter_mut().enumerate() {
-            *b = *self.0.get(&(addr + i as u64)).ok_or(Fault)?;
+            *b = *m.get(&(addr + i as u64)).ok_or(Fault)?;
+        }
+        Ok(())
+    }
+    fn write(&self, addr: u64, buf: &[u8]) -> Result<(), Fault> {
+        if addr < WRITABLE {
+            return Err(Fault);
+        }
+        let mut m = self.0.borrow_mut();
+        for (i, &b) in buf.iter().enumerate() {
+            m.insert(addr + i as u64, b);
         }
         Ok(())
     }
@@ -62,6 +129,10 @@ const CLIENT: u64 = 0x100;
 const USER: u64 = 0x200;
 const UNKNOWN: u64 = 0x300;
 const UNTERMINATED: u64 = 0x400;
+const BARE: u64 = 0x500;
+const DOS_PATH: u64 = 0x600;
+const UTILS: u64 = 0x700;
+const OUT: u64 = 0x20_0000;
 
 fn mem() -> FakeMem {
     let mut m = FakeMem::default();
@@ -69,6 +140,9 @@ fn mem() -> FakeMem {
     m.put(USER, b"SteamUser023\0");
     m.put(UNKNOWN, b"SteamFriends017\0");
     m.put(UNTERMINATED, &[b'x'; 80]);
+    m.put(BARE, b"minwine-steam-check.bin\0");
+    m.put(DOS_PATH, b"C:\\Games\\a.exe\0");
+    m.put(UTILS, b"SteamUtils010\0");
     m
 }
 
@@ -168,12 +242,10 @@ fn methods_follow_the_table() {
     // The callback check passes the host's function, never the guest's.
     assert_eq!(r.call(op::METHOD, &[client, 30, 0x1_4000_3c40]), Ok(0));
     assert_eq!(r.h.calls.borrow().last().unwrap(), &(0x1001, 30, vec![0xC0DE]));
-    // The warning hook is refused, once reported.
+    // The warning hook gets a host function, never the guest's.
+    assert_eq!(r.call(op::METHOD, &[client, 21, 0x1234]), Ok(0));
+    assert_eq!(r.h.calls.borrow().last().unwrap(), &(0x1001, 21, vec![0x4000]));
     let calls = r.h.calls.borrow().len();
-    assert_eq!(r.call(op::METHOD, &[client, 21, 0x1234]), Ok(0));
-    assert_eq!(r.call(op::METHOD, &[client, 21, 0x1234]), Ok(0));
-    assert_eq!(r.h.calls.borrow().len(), calls);
-    assert_eq!(r.lines.borrow().iter().filter(|l| l.contains("SetWarningMessageHook")).count(), 1);
     // Anonymous, unbridged and out-of-range slots never reach the client.
     assert_eq!(r.call(op::METHOD, &[client, 19]), Err(CallError::NotBridged));
     assert_eq!(r.call(op::METHOD, &[client, 7, 0, 0]), Err(CallError::NotBridged));
@@ -238,4 +310,136 @@ fn discovery_needs_the_steam_root() {
     std::os::unix::fs::symlink(exe.parent().unwrap(), base.join(".steam/root")).unwrap();
     assert_eq!(discover(&base), Some(std::process::id() as i32));
     std::fs::remove_dir_all(base).unwrap();
+}
+
+/// An initialized run with the client and utils objects.
+fn with_utils() -> (Run, u64, u64) {
+    let r = Run::new();
+    r.call(op::INIT, &[1, 480]).unwrap();
+    let client = r.call(op::CREATE_INTERFACE, &[CLIENT]).unwrap();
+    *r.h.rax.borrow_mut() = 0x8000;
+    let utils = r.call(op::METHOD, &[client, 9, 1, UTILS]).unwrap();
+    assert_ne!(utils, 0);
+    (r, client, utils)
+}
+
+fn completed(call: u64, id: i32, size: u32) -> Vec<u8> {
+    let mut v = call.to_le_bytes().to_vec();
+    v.extend(id.to_le_bytes());
+    v.extend(size.to_le_bytes());
+    v
+}
+
+#[test]
+fn callbacks_are_converted_by_id_and_kept_until_freed() {
+    let (r, _, _) = with_utils();
+    assert_eq!(r.call(op::BGET_CALLBACK, &[1, OUT]), Ok(0), "none waiting");
+    // SteamAPICallCompleted_t for a CheckFileSignature call: its size field
+    // becomes the Windows size of CheckFileSignature_t.
+    let raw = RawCallback { user: 1, id: 703, param: 0xAAAA, size: 16 };
+    r.h.callbacks.borrow_mut().push((raw, completed(0x55, 705, 99)));
+    assert_eq!(r.call(op::BGET_CALLBACK, &[1, OUT]), Ok(1));
+    let msg = CallbackMsg::read_from(&r.m.get(OUT, CallbackMsg::SIZE)).unwrap();
+    assert_eq!((msg.user, msg.id, msg.size), (1, 703, 16));
+    let addr = msg.param;
+    {
+        let st = r.e.lock();
+        let (pipe, buf) = &st.pending[0];
+        assert_eq!(*pipe, 1);
+        let start = buf.as_ptr() as u64;
+        assert_eq!(addr % 8, 0);
+        let off = (addr - start) as usize;
+        assert_eq!(&buf[off..off + 16], &completed(0x55, 705, 4)[..]);
+    }
+    assert!(r.lines.borrow().is_empty());
+    assert_eq!(r.call(op::FREE_LAST_CALLBACK, &[1]), Ok(1));
+    assert!(r.e.lock().pending.is_empty());
+    // An id the description lacks passes as it is, reported once.
+    let raw = RawCallback { user: 1, id: 1_040_044, param: 0xBBBB, size: 3 };
+    r.h.callbacks.borrow_mut().push((raw, vec![7, 8, 9]));
+    r.h.callbacks.borrow_mut().push((raw, vec![7, 8, 9]));
+    assert_eq!(r.call(op::BGET_CALLBACK, &[1, OUT]), Ok(1));
+    assert_eq!(CallbackMsg::read_from(&r.m.get(OUT, CallbackMsg::SIZE)).unwrap().size, 3);
+    r.call(op::FREE_LAST_CALLBACK, &[1]).unwrap();
+    assert_eq!(r.call(op::BGET_CALLBACK, &[1, OUT]), Ok(1));
+    assert_eq!(r.lines.borrow().iter().filter(|l| l.contains("1040044 has no layout")).count(), 1);
+    // A message the guest cannot take is released at once.
+    let freed = r.h.freed.borrow().len();
+    assert_eq!(r.call(op::BGET_CALLBACK, &[2, 0x100]), Err(CallError::Fault));
+    assert_eq!(r.h.freed.borrow().len(), freed + 1);
+    assert_eq!(r.call(op::BGET_CALLBACK, &[2, 0]), Err(CallError::Fault));
+}
+
+#[test]
+fn a_layout_with_different_offsets_is_converted() {
+    static FIELDS: [Field; 3] = [
+        Field { windows: 0, linux: 0, size: 4, role: Role::Plain },
+        Field { windows: 8, linux: 4, size: 8, role: Role::Plain },
+        Field { windows: 16, linux: 12, size: 1, role: Role::Plain },
+    ];
+    let cb = Callback { id: 1, name: "Mixed_t", windows_size: 24, linux_size: 16, fields: &FIELDS };
+    let linux = [1, 0, 0, 0, 2, 2, 2, 2, 2, 2, 2, 2, 3, 0xEE, 0xEE, 0xEE];
+    let w = convert(&cb, &linux, &steam::callback);
+    assert_eq!(w, [1, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2, 2, 2, 2, 2, 3, 0, 0, 0, 0, 0, 0, 0]);
+    assert!(!cb.same_layout());
+}
+
+#[test]
+fn call_results_use_the_guest_buffer_when_the_layouts_agree() {
+    let (r, _, _) = with_utils();
+    // CheckFileSignature_t: the same on both sides.
+    assert_eq!(r.call(op::GET_API_CALL_RESULT, &[1, 0x55, OUT, 4, 705, OUT + 8]), Ok(1));
+    assert_eq!(r.h.results.borrow().last().unwrap(), &Some((OUT, 4)));
+    assert!(r.lines.borrow().is_empty());
+    // Unknown id, or another size: as it is, reported.
+    assert_eq!(r.call(op::GET_API_CALL_RESULT, &[1, 0x55, OUT, 12, 9999, 0]), Ok(1));
+    assert_eq!(r.call(op::GET_API_CALL_RESULT, &[1, 0x55, OUT, 8, 705, 0]), Ok(1));
+    assert_eq!(r.h.results.borrow().last().unwrap(), &Some((OUT, 8)));
+    assert_eq!(r.lines.borrow().len(), 2);
+    // A struct the converter rewrites goes through a host buffer.
+    let r = Run { h: FakeHost { result: completed(0x66, 705, 99), ..FakeHost::default() }, ..Run::new() };
+    r.call(op::INIT, &[1, 480]).unwrap();
+    assert_eq!(r.call(op::GET_API_CALL_RESULT, &[1, 0x66, OUT, 16, 703, 0]), Ok(1));
+    assert_eq!(r.h.results.borrow().last().unwrap(), &None);
+    assert_eq!(r.m.get(OUT, 16), completed(0x66, 705, 4));
+    assert_eq!(r.call(op::GET_API_CALL_RESULT, &[1, 0x66, 0x100, 16, 703, 0]), Err(CallError::Fault));
+}
+
+#[test]
+fn warning_hooks_are_queued_for_a_guest_thread() {
+    let (r, client, utils) = with_utils();
+    assert_eq!(r.call(op::METHOD, &[client, 21, 0x1_4000_1000]), Ok(0));
+    assert_eq!(r.call(op::METHOD, &[utils, 16, 0x1_4000_2000]), Ok(0));
+    assert_eq!(r.h.calls.borrow().last().unwrap(), &(0x8000, 16, vec![0x4001]));
+    assert_eq!(r.call(op::NEXT_CLIENT_CALL, &[OUT, 64]), Ok(0), "nothing queued");
+    r.h.hook_calls.borrow_mut().push(HookCall { hook: 1, severity: 1, text: b"warning text".to_vec() });
+    *r.h.dropped.borrow_mut() = 2;
+    assert_eq!(r.call(op::NEXT_CLIENT_CALL, &[OUT, 64]), Ok(1));
+    let rec = r.m.get(OUT, client_call::HEADER + 13);
+    let header = ClientCall::read_from(&rec).unwrap();
+    assert_eq!(header, ClientCall { kind: 1, arg: 1, function: 0x1_4000_2000, text_len: 12, reserved: 0 });
+    assert_eq!(&rec[client_call::HEADER..], b"warning text\0");
+    assert!(r.lines.borrow().iter().any(|l| l.contains("2 warning-hook messages were dropped")));
+    // A long text is cut to the buffer; a cleared hook's message is skipped.
+    r.h.hook_calls.borrow_mut().push(HookCall { hook: 0, severity: 0, text: vec![b'a'; 100] });
+    assert_eq!(r.call(op::NEXT_CLIENT_CALL, &[OUT, 34]), Ok(1));
+    assert_eq!(ClientCall::read_from(&r.m.get(OUT, client_call::HEADER)).unwrap().text_len, 9);
+    assert_eq!(r.call(op::METHOD, &[client, 21, 0]), Ok(0));
+    assert_eq!(r.h.calls.borrow().last().unwrap().2, vec![0], "NULL clears the client's hook");
+    r.h.hook_calls.borrow_mut().push(HookCall { hook: 0, severity: 0, text: b"x".to_vec() });
+    assert_eq!(r.call(op::NEXT_CLIENT_CALL, &[OUT, 64]), Ok(0));
+    assert_eq!(r.call(op::NEXT_CLIENT_CALL, &[OUT, client_call::HEADER as u64]), Err(CallError::Fault));
+}
+
+#[test]
+fn a_path_argument_must_be_a_bare_name() {
+    let (r, _, utils) = with_utils();
+    *r.h.rax.borrow_mut() = 0x77;
+    assert_eq!(r.call(op::METHOD, &[utils, 19, BARE]), Ok(0x77));
+    assert_eq!(r.h.calls.borrow().last().unwrap(), &(0x8000, 19, vec![BARE]));
+    let calls = r.h.calls.borrow().len();
+    assert_eq!(r.call(op::METHOD, &[utils, 19, DOS_PATH]), Ok(0));
+    assert_eq!(r.h.calls.borrow().len(), calls, "not forwarded");
+    assert!(r.lines.borrow().iter().any(|l| l.contains("CheckFileSignature got a path")));
+    assert_eq!(r.call(op::METHOD, &[utils, 19, 0]), Err(CallError::Fault));
 }

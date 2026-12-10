@@ -39,6 +39,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   Linux `steamclient.so`, the Steam client's process object and registry
   values with `minwine run --steam`); `cargo xtask steam-check` passes
   `SteamAPI_InitFlat` as app 480 with a local game's `steam_api64.dll`.
+  Slice 2 (D788) bridges the callbacks: `Steam_BGetCallback`,
+  `Steam_FreeLastCallback` and `Steam_GetAPICallResult` with each struct
+  converted to the Windows layout by callback id, and the warning hooks
+  queued for the thread that asks for callbacks; steam-check gets a
+  read-only request's callback and call result through
+  `SteamAPI_RunCallbacks`.
 
 ## Implemented
 

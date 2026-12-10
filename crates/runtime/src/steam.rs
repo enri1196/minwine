@@ -14,7 +14,7 @@ use std::sync::OnceLock;
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
 use nt_types::NtStatus;
 use nt_types::steam::BLOCK_SLOTS;
-use steam::{CallError, Engine, Fault, Host, Memory};
+use steam::{CallError, Engine, Fault, HookCall, Host, Memory, Out, RawCallback};
 
 /// The loaded client library, for the process's life.
 static CLIENT: OnceLock<sys::steam::Client> = OnceLock::new();
@@ -73,6 +73,38 @@ impl Host for SysHost {
     fn callback_registered_fn(&self) -> u64 {
         sys::steam::callback_registered_fn()
     }
+
+    fn get_callback(&self, pipe: i32) -> Option<RawCallback> {
+        let r = sys::steam::running("Steam_BGetCallback", || self.client().get_callback(pipe))?;
+        Some(RawCallback { user: r.user, id: r.id, param: r.param, size: r.size })
+    }
+
+    fn payload(&self, param: u64, size: i32) -> Vec<u8> {
+        sys::steam::payload(param, size)
+    }
+
+    fn free_last_callback(&self, pipe: i32) -> bool {
+        sys::steam::running("Steam_FreeLastCallback", || self.client().free_last_callback(pipe))
+    }
+
+    fn get_api_call_result(&self, pipe: i32, call: u64, out: Out<'_>, expected: i32, failed: u64) -> bool {
+        let (buffer, size) = match out {
+            Out::Guest { addr, size } => (addr, size),
+            Out::Host(buf) => (buf.as_mut_ptr() as u64, i32::try_from(buf.len()).unwrap_or(i32::MAX)),
+        };
+        sys::steam::running("Steam_GetAPICallResult", || {
+            self.client().get_api_call_result(pipe, call, buffer, size, expected, failed)
+        })
+    }
+
+    fn warning_hook_fn(&self, k: usize) -> Option<u64> {
+        sys::steam::warning_hook_fn(k)
+    }
+
+    fn next_hook_call(&self) -> (Option<HookCall>, u64) {
+        let (call, dropped) = sys::steam::next_hook_call();
+        (call.map(|c| HookCall { hook: c.hook, severity: c.severity, text: c.text }), dropped)
+    }
 }
 
 /// The guest's memory, for the engine.
@@ -81,6 +113,10 @@ struct Guest<'a>(&'a dyn GuestMemory);
 impl Memory for Guest<'_> {
     fn read(&self, addr: u64, buf: &mut [u8]) -> Result<(), Fault> {
         self.0.read(addr, buf).map_err(|_| Fault)
+    }
+
+    fn write(&self, addr: u64, buf: &[u8]) -> Result<(), Fault> {
+        self.0.write(addr, buf).map_err(|_| Fault)
     }
 }
 

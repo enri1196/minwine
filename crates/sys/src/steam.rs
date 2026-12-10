@@ -13,6 +13,12 @@
 //!   generated table first.
 //! - [`callback_registered`]: the host function passed in place of the
 //!   game's "is this callback registered?" function (D787 §6).
+//! - [`Client::get_callback`], [`Client::free_last_callback`],
+//!   [`Client::get_api_call_result`], [`payload`]: the callback exports
+//!   and the client's callback bytes (D788).
+//! - [`warning_hook_fn`], [`next_hook_call`]: the host functions the client
+//!   gets for `SetWarningMessageHook`; each message is queued here for a
+//!   guest thread (D788).
 //!
 //! The arguments are the guest's own values, pointers included: the guest
 //! runs in the host's address space (D89). A bad pointer that reaches the
@@ -22,6 +28,8 @@
 
 use core::ffi::{CStr, c_char, c_void};
 use std::cell::Cell;
+use std::collections::VecDeque;
+use std::sync::Mutex;
 
 thread_local! {
     /// The Steam method this thread's gate call runs, if any. Read by the
@@ -48,6 +56,20 @@ type CreateInterface = unsafe extern "C" fn(*const c_char, *mut i32) -> *mut c_v
 type IsKnownInterface = unsafe extern "C" fn(*const c_char) -> bool;
 type ReleaseThreadLocalMemory = unsafe extern "C" fn(bool);
 type NotifyMissingInterface = unsafe extern "C" fn(i32, *const c_char);
+type BGetCallback = unsafe extern "C" fn(i32, *mut u8, *mut i32) -> bool;
+type FreeLastCallback = unsafe extern "C" fn(i32) -> bool;
+type GetApiCallResult = unsafe extern "C" fn(i32, u64, *mut c_void, i32, i32, *mut bool) -> bool;
+
+/// A callback as the Linux client's `CallbackMsg_t` gives it (4-byte
+/// packing: the pointer at 8, the size at 16).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RawCallback {
+    pub user: i32,
+    pub id: i32,
+    /// The client's bytes, valid until `Steam_FreeLastCallback`.
+    pub param: u64,
+    pub size: i32,
+}
 
 /// The host client library's exports this bridge calls.
 #[derive(Debug)]
@@ -56,6 +78,9 @@ pub struct Client {
     is_known_interface: usize,
     release_thread_local_memory: usize,
     notify_missing_interface: usize,
+    get_callback: usize,
+    free_last_callback: usize,
+    get_api_call_result: usize,
 }
 
 /// Why [`Client::open`] failed.
@@ -129,6 +154,9 @@ impl Client {
             is_known_interface: sym(c"Steam_IsKnownInterface")?,
             release_thread_local_memory: sym(c"Steam_ReleaseThreadLocalMemory")?,
             notify_missing_interface: sym(c"Steam_NotifyMissingInterface")?,
+            get_callback: sym(c"Steam_BGetCallback")?,
+            free_last_callback: sym(c"Steam_FreeLastCallback")?,
+            get_api_call_result: sym(c"Steam_GetAPICallResult")?,
         })
     }
 
@@ -166,6 +194,145 @@ impl Client {
         // SAFETY: version is NUL-terminated.
         unsafe { f(pipe, version.as_ptr()) }
     }
+
+    /// `Steam_BGetCallback(pipe, &msg, &unused)`: the next callback of the
+    /// pipe, if any.
+    pub fn get_callback(&self, pipe: i32) -> Option<RawCallback> {
+        // SAFETY: the library's Steam_BGetCallback: (pipe, CallbackMsg_t *,
+        // a pointer it may write an int through), returning bool.
+        let f = unsafe { core::mem::transmute::<usize, BGetCallback>(self.get_callback) };
+        let mut msg = [0u8; 24];
+        let mut unused = [0i32; 2];
+        // SAFETY: msg has room for the 20-byte Linux CallbackMsg_t (24 for
+        // slack); unused for the int.
+        if !unsafe { f(pipe, msg.as_mut_ptr(), unused.as_mut_ptr()) } {
+            return None;
+        }
+        use nt_types::abi::Plain;
+        let m = nt_types::steam::LinuxCallbackMsg::read_from(&msg).expect("24 bytes hold the 20");
+        Some(RawCallback { user: m.user, id: m.id, param: m.param, size: m.size })
+    }
+
+    /// `Steam_FreeLastCallback(pipe)`.
+    pub fn free_last_callback(&self, pipe: i32) -> bool {
+        // SAFETY: the library's Steam_FreeLastCallback, of this signature.
+        let f = unsafe { core::mem::transmute::<usize, FreeLastCallback>(self.free_last_callback) };
+        // SAFETY: a plain pipe number.
+        unsafe { f(pipe) }
+    }
+
+    /// `Steam_GetAPICallResult(pipe, call, buffer, size, expected, failed)`.
+    /// `buffer` and `failed` are addresses in this process: the guest's
+    /// own (D89) or a host buffer of at least `size` bytes.
+    pub fn get_api_call_result(
+        &self,
+        pipe: i32,
+        call: u64,
+        buffer: u64,
+        size: i32,
+        expected: i32,
+        failed: u64,
+    ) -> bool {
+        // SAFETY: the library's Steam_GetAPICallResult, of this signature.
+        let f = unsafe { core::mem::transmute::<usize, GetApiCallResult>(self.get_api_call_result) };
+        // SAFETY: the steam crate passes a buffer of `size` bytes and a bool
+        // pointer the caller gave; the client writes at most `size` bytes.
+        unsafe { f(pipe, call, buffer as *mut c_void, size, expected, failed as *mut bool) }
+    }
+}
+
+/// The most bytes [`payload`] copies: no callback struct is near it.
+pub const MAX_PAYLOAD: usize = 1 << 20;
+
+/// A copy of the `size` bytes at `param`, a callback's bytes that
+/// [`Client::get_callback`] returned (until `Steam_FreeLastCallback`).
+/// Empty for a NULL pointer or a size outside 1..=[`MAX_PAYLOAD`].
+pub fn payload(param: u64, size: i32) -> Vec<u8> {
+    let Ok(n) = usize::try_from(size) else { return Vec::new() };
+    if param == 0 || n == 0 || n > MAX_PAYLOAD {
+        return Vec::new();
+    }
+    // SAFETY: the client returned `param` with `size` bytes for the
+    // callback it holds until Steam_FreeLastCallback, which the steam crate
+    // calls only after this copy.
+    unsafe { core::slice::from_raw_parts(param as *const u8, n) }.to_vec()
+}
+
+/// One queued call of a warning hook.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HookCall {
+    /// Which of [`warning_hook_fn`]'s functions the client called.
+    pub hook: usize,
+    pub severity: i32,
+    /// The text, without its NUL, cut at [`MAX_HOOK_TEXT`].
+    pub text: Vec<u8>,
+}
+
+/// The number of distinct warning-hook functions.
+pub const HOOKS: usize = 4;
+/// The most text bytes kept per message.
+pub const MAX_HOOK_TEXT: usize = 4096;
+/// The most messages waiting for a guest thread; later ones are dropped
+/// and counted.
+const MAX_QUEUED: usize = 256;
+
+struct HookQueue {
+    calls: VecDeque<HookCall>,
+    dropped: u64,
+}
+
+static HOOK_QUEUE: Mutex<HookQueue> = Mutex::new(HookQueue { calls: VecDeque::new(), dropped: 0 });
+
+fn hook_queue() -> std::sync::MutexGuard<'static, HookQueue> {
+    HOOK_QUEUE.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Queue a message of hook `hook`. Called by the client, on any of its
+/// threads.
+fn queue_hook(hook: usize, severity: i32, text: *const c_char) {
+    let bytes = if text.is_null() {
+        Vec::new()
+    } else {
+        // SAFETY: the client passes a NUL-terminated string; strnlen reads
+        // at most MAX_HOOK_TEXT bytes of it.
+        let n = unsafe { libc::strnlen(text, MAX_HOOK_TEXT) };
+        // SAFETY: the n bytes strnlen read.
+        unsafe { core::slice::from_raw_parts(text.cast::<u8>(), n) }.to_vec()
+    };
+    let mut q = hook_queue();
+    if q.calls.len() >= MAX_QUEUED {
+        q.dropped += 1;
+        return;
+    }
+    q.calls.push_back(HookCall { hook, severity, text: bytes });
+}
+
+extern "C" fn hook0(severity: i32, text: *const c_char) {
+    queue_hook(0, severity, text);
+}
+extern "C" fn hook1(severity: i32, text: *const c_char) {
+    queue_hook(1, severity, text);
+}
+extern "C" fn hook2(severity: i32, text: *const c_char) {
+    queue_hook(2, severity, text);
+}
+extern "C" fn hook3(severity: i32, text: *const c_char) {
+    queue_hook(3, severity, text);
+}
+
+/// The address of warning-hook function `k` (`k < HOOKS`), passed to the
+/// client in place of a guest function.
+pub fn warning_hook_fn(k: usize) -> Option<u64> {
+    let f: [extern "C" fn(i32, *const c_char); HOOKS] = [hook0, hook1, hook2, hook3];
+    f.get(k).map(|f| *f as *const () as u64)
+}
+
+/// The oldest queued hook call, and how many were dropped since the last
+/// call that reported a drop.
+pub fn next_hook_call() -> (Option<HookCall>, u64) {
+    let mut q = hook_queue();
+    let dropped = core::mem::take(&mut q.dropped);
+    (q.calls.pop_front(), dropped)
 }
 
 /// The host's answer to "is callback `n` registered?": always yes (D787
@@ -285,6 +452,30 @@ mod tests {
             std::thread::spawn(|| assert_eq!(running_method(), None, "per thread")).join().unwrap();
         });
         assert_eq!(running_method(), None);
+    }
+
+    #[test]
+    fn warning_hooks_queue_their_messages() {
+        let f = |k| {
+            // SAFETY: the address is one of the hook functions.
+            unsafe { core::mem::transmute::<u64, extern "C" fn(i32, *const c_char)>(warning_hook_fn(k).unwrap()) }
+        };
+        assert_eq!(warning_hook_fn(HOOKS), None);
+        while next_hook_call().0.is_some() {}
+        f(2)(1, c"low disk".as_ptr());
+        f(0)(0, core::ptr::null());
+        assert_eq!(next_hook_call().0, Some(HookCall { hook: 2, severity: 1, text: b"low disk".to_vec() }));
+        assert_eq!(next_hook_call().0, Some(HookCall { hook: 0, severity: 0, text: Vec::new() }));
+        assert_eq!(next_hook_call().0, None);
+    }
+
+    #[test]
+    fn a_payload_is_copied_within_bounds() {
+        let bytes = [1u8, 2, 3, 4];
+        assert_eq!(payload(bytes.as_ptr() as u64, 3), vec![1, 2, 3]);
+        assert!(payload(0, 3).is_empty());
+        assert!(payload(bytes.as_ptr() as u64, -1).is_empty());
+        assert!(payload(bytes.as_ptr() as u64, 0).is_empty());
     }
 
     #[test]

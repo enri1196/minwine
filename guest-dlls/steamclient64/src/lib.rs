@@ -16,6 +16,11 @@
 //! - `Steam_IsKnownInterface`, `Steam_NotifyMissingInterface` and
 //!   `Steam_ReleaseThreadLocalMemory` are forwarded; the other exports
 //!   are generated logging thunks (`api/steam/interfaces.txt`).
+//! - Callbacks (D788): `Steam_BGetCallback`, `Steam_FreeLastCallback` and
+//!   `Steam_GetAPICallResult` are forwarded; the host converts each struct
+//!   to the Windows layout by callback id. Before it asks for a callback,
+//!   `Steam_BGetCallback` runs the client-to-guest calls the host queued
+//!   (the warning hooks) on its own thread.
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -28,8 +33,9 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use guest_common::log::{self, Once};
 use guest_common::ptr;
+use nt_types::abi::Plain;
 use nt_types::abi::{BuffPtr, IoStatusBlock, ObjectAttributes, UnicodeString};
-use nt_types::steam::{self as st, BLOCK_SLOTS, ExportKind, object, op};
+use nt_types::steam::{self as st, BLOCK_SLOTS, ClientCall, ExportKind, client_call, object, op};
 use nt_types::{NtStatus, RawCall, Sysno};
 
 guest_common::dll_entry!();
@@ -385,4 +391,66 @@ pub extern "system" fn Steam_ReleaseThreadLocalMemory(thread_exit: u32) {
     if INIT.load(Ordering::Acquire) == 2 {
         let _ = call(op::RELEASE_THREAD_LOCAL_MEMORY, &[u64::from(thread_exit & 0xff != 0)]);
     }
+}
+
+// ------------------------------------------------------------- callbacks
+
+/// Run the client-to-guest calls the host queued, oldest first, on this
+/// thread (D788).
+fn run_client_calls() {
+    let mut buf = [0u8; client_call::HEADER + client_call::MAX_TEXT + 1];
+    // A bound, so that a hook that makes the client warn again cannot keep
+    // this thread here.
+    for _ in 0..64 {
+        let addr = ptr::addr_of(&mut buf);
+        match call(op::NEXT_CLIENT_CALL, &[addr, buf.len() as u64]) {
+            Ok(1) => {}
+            _ => return,
+        }
+        let Some(c) = ClientCall::read_from(&buf) else { return };
+        if c.kind == client_call::WARNING_HOOK && c.function != 0 {
+            // `void __cdecl hook(int nSeverity, const char *pchDebugText)`.
+            ptr::call2(c.function, c.arg as i64 as u64, addr + client_call::HEADER as u64);
+        }
+    }
+}
+
+/// `bool Steam_BGetCallback(HSteamPipe hSteamPipe, CallbackMsg_t *pCallbackMsg,
+/// <pointer>)`: the next callback, its payload in the Windows layout.
+/// steam_api64.dll passes a third pointer (observed); it is not used.
+#[unsafe(no_mangle)]
+pub extern "system" fn Steam_BGetCallback(pipe: u32, msg: u64, _unused: u64) -> u32 {
+    if INIT.load(Ordering::Acquire) != 2 {
+        return 0;
+    }
+    run_client_calls();
+    call(op::BGET_CALLBACK, &[u64::from(pipe), msg]).map_or(0, |v| u32::from(v != 0))
+}
+
+/// `bool Steam_FreeLastCallback(HSteamPipe hSteamPipe)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Steam_FreeLastCallback(pipe: u32) -> u32 {
+    if INIT.load(Ordering::Acquire) != 2 {
+        return 0;
+    }
+    call(op::FREE_LAST_CALLBACK, &[u64::from(pipe)]).map_or(0, |v| u32::from(v != 0))
+}
+
+/// `bool Steam_GetAPICallResult(HSteamPipe hSteamPipe, SteamAPICall_t
+/// hSteamAPICall, void *pCallback, int cubCallback, int iCallbackExpected,
+/// bool *pbFailed)`: the call's result in the Windows layout.
+#[unsafe(no_mangle)]
+pub extern "system" fn Steam_GetAPICallResult(
+    pipe: u32,
+    api_call: u64,
+    callback: u64,
+    size: u32,
+    expected: u32,
+    failed: u64,
+) -> u32 {
+    if INIT.load(Ordering::Acquire) != 2 {
+        return 0;
+    }
+    let args = [u64::from(pipe), api_call, callback, u64::from(size), u64::from(expected), failed];
+    call(op::GET_API_CALL_RESULT, &args).map_or(0, |v| u32::from(v != 0))
 }

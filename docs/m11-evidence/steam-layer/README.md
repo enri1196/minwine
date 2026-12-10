@@ -1,4 +1,4 @@
-# The Steam client bridge's evidence (D787)
+# The Steam client bridge's evidence (D787, D788)
 
 Produced on 2026-12-10, read-only, from files on the developer's machine.
 Nothing under the Steam folder was written, no game binary was launched,
@@ -60,7 +60,29 @@ below are in Deadlock's `steam_api64.dll` (image base `0x13b400000`):
   DLL (`0x13b403c40`); `gameoverlayrenderer64.dll` from the client's folder,
   a failure silent.
 - `0x13b403f90`: `GetProcAddress` of `Steam_BGetCallback`,
-  `Steam_FreeLastCallback`, `Steam_GetAPICallResult`.
+  `Steam_FreeLastCallback`, `Steam_GetAPICallResult` (kept at
+  `0x13b4492b8`, `0x13b4492c0`, `0x13b4492c8`).
+- Callbacks (D788):
+  - `0x13b404600`, the dispatch loop `SteamAPI_RunCallbacks` reaches:
+    `Steam_BGetCallback(pipe, &msg, &local)`, three arguments; the message
+    is read as `m_hSteamUser` at 0, `m_iCallback` at 4, `m_pubParam` at 8
+    and `m_cubParam` at 16 (`movslq`), so 24 bytes; each callback object
+    registered for the id whose flags byte (offset 8) agrees on the
+    game-server bit gets its vtable slot 1 with the payload; the payload's
+    `m_cubParam` bytes are then zeroed (`0x13b40475e`, so the payload is
+    written by the game); then `Steam_FreeLastCallback(pipe)`.
+  - `0x13b403d60`: steam_api64.dll registers its own handler
+    (`0x13b404430`) for callback 703 (`mov $0x2bf,%edx`).
+  - `0x13b404430`, that handler: finds the call result registered for
+    the call handle at offset 0 of the payload, asks it for its size
+    (vtable slot 2) and reads its callback id at offset 12, calls
+    `Steam_GetAPICallResult(pipe, call, buffer, size, id, &failed)` (the
+    last two on the stack), then the object's vtable slot 0 with
+    `(buffer, failed, call)`. This copy uses the registered object's
+    size, not the 703's `m_cubParam`.
+  - `0x13b4077b0`, called first by `SteamAPI_RunCallbacks`: the
+    `SteamUtils010` object's slot 9 (`GetAppID`) then slot 14, with no
+    argument (`0x13b40781e`). Slot 14 has no flat export (no public name).
 - `0x13b408300` `SteamAPI_RestartAppIfNecessary`: `SteamAppId` or an
   openable `steam_appid.txt` means no restart; else `InstallPath` and
   `ShellExecuteW("steam://run/%u")`.
@@ -86,3 +108,18 @@ from a scratch directory.
 read-only into `target/steam-check/app`, app 480): `load: ok`, `init: ok`,
 `user-interface: yes`, `utils-interface: yes`, `logged-on: yes`,
 `steam-id-valid: yes`, `app-id-is-480: yes`, `shutdown: done`; exit 0.
+
+Slice 2 (D788), the same command after the callbacks were bridged:
+`load: ok`, `init: ok`, `user-interface: yes`, `utils-interface: yes`,
+`logged-on: yes`, `steam-id-valid: yes`, `app-id-is-480: yes`,
+`warning-hook: set`, `check-file-signature-call: yes`,
+`call-completed-callback: yes`, `check-file-signature-result: yes`,
+`shutdown: done`; exit 0. The request is
+`ISteamUtils::CheckFileSignature` of a bare name that exists nowhere
+(read-only); its `SteamAPICallCompleted_t` (703) came through
+`Steam_BGetCallback` naming callback 705 with size 4, and its
+`CheckFileSignature_t` through `Steam_GetAPICallResult`. minwine's lines:
+`SteamUtils010` slot 14 is not bridged (once); `SteamController008` and
+`SteamInput006` are not bridged (the game gets NULL); callbacks 1040044,
+1100035, 1100038 and 1270006 have no layout in the description and were
+passed as the client laid them out.

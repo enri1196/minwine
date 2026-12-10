@@ -5,7 +5,11 @@
 //!   objects the guest holds (by number, never by address), and runs each
 //!   method call through the generated table (`nt_types::steam`): a
 //!   forwarded call, a refused one, the callback check, an interface
-//!   wrapped by its version.
+//!   wrapped by its version, a warning hook.
+//! - Callbacks (D788): `Steam_BGetCallback`'s and `Steam_GetAPICallResult`'s
+//!   structs converted from the Linux layout to the Windows one by
+//!   callback id ([`convert`]), and the queue of client-to-guest calls
+//!   (the warning hooks) a guest thread drains.
 //! - [`discover`]: the host's running Steam client (`~/.steam/steam.pid`,
 //!   checked against the Steam root), for the process object the registry
 //!   value `ActiveProcess\pid` names (D787 §3).
@@ -20,7 +24,12 @@ use std::ffi::CString;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
-use nt_types::steam::{self, BLOCK_SLOTS, Conv, MAX_VERSION, Method, Ret, object, op};
+use nt_types::abi::Plain;
+
+use nt_types::steam::{
+    self, Arg, BLOCK_SLOTS, Callback, CallbackMsg, ClientCall, Conv, MAX_VERSION, Method, Ret, Role, client_call,
+    object, op,
+};
 
 /// The client library, as the engine uses it.
 pub trait Host {
@@ -35,6 +44,46 @@ pub trait Host {
     fn call(&self, name: &'static str, object: u64, linux_slot: u16, args: &[u64]) -> u64;
     /// The host function answering "registered" (D787 §6).
     fn callback_registered_fn(&self) -> u64;
+    /// `Steam_BGetCallback(pipe)`: the next callback, if any.
+    fn get_callback(&self, pipe: i32) -> Option<RawCallback>;
+    /// A copy of a callback's bytes ([`RawCallback::param`], `size`).
+    fn payload(&self, param: u64, size: i32) -> Vec<u8>;
+    /// `Steam_FreeLastCallback(pipe)`.
+    fn free_last_callback(&self, pipe: i32) -> bool;
+    /// `Steam_GetAPICallResult` into `out`; `failed` is the guest's
+    /// `bool *` (or 0).
+    fn get_api_call_result(&self, pipe: i32, call: u64, out: Out<'_>, expected: i32, failed: u64) -> bool;
+    /// Warning-hook function `k` for the client, if there is a `k`th.
+    fn warning_hook_fn(&self, k: usize) -> Option<u64>;
+    /// The oldest queued hook call, and how many were dropped since.
+    fn next_hook_call(&self) -> (Option<HookCall>, u64);
+}
+
+/// A callback as the Linux client gives it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RawCallback {
+    pub user: i32,
+    pub id: i32,
+    pub param: u64,
+    pub size: i32,
+}
+
+/// One message a warning hook received, queued by the host.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HookCall {
+    /// Which of the host's hook functions.
+    pub hook: usize,
+    pub severity: i32,
+    pub text: Vec<u8>,
+}
+
+/// Where `Steam_GetAPICallResult` writes.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Out<'a> {
+    /// The guest's buffer, as the guest passed it: the layouts agree.
+    Guest { addr: u64, size: i32 },
+    /// A host buffer of the Linux size, converted after.
+    Host(&'a mut [u8]),
 }
 
 /// A guest address the engine could not read.
@@ -44,6 +93,7 @@ pub struct Fault;
 /// Guest memory, as the engine reads it.
 pub trait Memory {
     fn read(&self, addr: u64, buf: &mut [u8]) -> Result<(), Fault>;
+    fn write(&self, addr: u64, buf: &[u8]) -> Result<(), Fault>;
 }
 
 /// Why a call did not run.
@@ -71,12 +121,55 @@ struct State {
     objects: Vec<(u64, u16)>,
     /// What was reported already (once per process).
     reported: BTreeSet<String>,
+    /// The Windows bytes of each pipe's current callback, until
+    /// `Steam_FreeLastCallback`: the guest reads them where they are.
+    pending: Vec<(i32, Vec<u8>)>,
+    /// The guest function of each host hook function, by the
+    /// `(interface, slot)` that set it.
+    hooks: Vec<(u16, u16, u64)>,
 }
 
 /// The process's bridge state.
 #[derive(Debug, Default)]
 pub struct Engine {
     state: Mutex<State>,
+}
+
+/// An 8-byte aligned run of `n` zero bytes inside `buf` (the client's
+/// structs hold 8-byte members): its start.
+fn aligned(buf: &mut Vec<u8>, n: usize) -> usize {
+    buf.clear();
+    buf.resize(n + 7, 0);
+    let off = buf.as_ptr().align_offset(8);
+    if off > 7 { 0 } else { off }
+}
+
+/// The Linux bytes of `cb` in the Windows layout. A `CallbackSize` member
+/// becomes the Windows size of the callback its `CallbackId` member names,
+/// when the table has that one; padding is zero.
+pub fn convert(cb: &Callback, linux: &[u8], lookup: &dyn Fn(i32) -> Option<&'static Callback>) -> Vec<u8> {
+    let mut out = vec![0u8; usize::from(cb.windows_size)];
+    let mut named = None;
+    for f in cb.fields {
+        let (l, w, n) = (usize::from(f.linux), usize::from(f.windows), usize::from(f.size));
+        let Some(src) = linux.get(l..l + n) else { continue };
+        out[w..w + n].copy_from_slice(src);
+        if f.role == Role::CallbackId {
+            named = src.try_into().ok().map(i32::from_le_bytes);
+        }
+    }
+    for f in cb.fields.iter().filter(|f| f.role == Role::CallbackSize) {
+        if let Some(target) = named.and_then(lookup) {
+            let w = usize::from(f.windows);
+            out[w..w + 4].copy_from_slice(&u32::from(target.windows_size).to_le_bytes());
+        }
+    }
+    out
+}
+
+/// Whether `name` is a bare file name: no drive, no separator.
+fn bare_name(name: &[u8]) -> bool {
+    !name.is_empty() && !name.iter().any(|b| matches!(b, b'\\' | b'/' | b':'))
 }
 
 /// The number of the leading `u64`s of a block a call reads.
@@ -87,11 +180,18 @@ fn arg_slice<'a>(block: &'a [u64; BLOCK_SLOTS], m: &Method) -> &'a [u64] {
 /// A guest string of at most [`MAX_VERSION`] bytes, read a byte at a time
 /// so a string that ends just before an unmapped page reads.
 fn read_cstr(mem: &dyn Memory, addr: u64) -> Result<CString, CallError> {
+    read_cstr_max(mem, addr, MAX_VERSION)
+}
+
+/// The longest file name a `path` argument may be (`MAX_PATH`).
+const MAX_PATH: usize = 260;
+
+fn read_cstr_max(mem: &dyn Memory, addr: u64, max: usize) -> Result<CString, CallError> {
     if addr == 0 {
         return Err(CallError::Fault);
     }
     let mut out = Vec::new();
-    for i in 0..MAX_VERSION as u64 {
+    for i in 0..max as u64 {
         let mut b = [0u8];
         mem.read(addr.checked_add(i).ok_or(CallError::Fault)?, &mut b).map_err(|_| CallError::Fault)?;
         if b[0] == 0 {
@@ -222,6 +322,15 @@ impl Engine {
                 host.notify_missing_interface(block[0] as i32, &version);
                 Ok(0)
             }
+            op::BGET_CALLBACK => self.get_callback(host, mem, log, block[0] as i32, block[1]),
+            op::FREE_LAST_CALLBACK => {
+                self.loaded()?;
+                let pipe = block[0] as i32;
+                self.lock().pending.retain(|(p, _)| *p != pipe);
+                Ok(u64::from(host.free_last_callback(pipe)))
+            }
+            op::GET_API_CALL_RESULT => self.get_api_call_result(host, mem, log, block),
+            op::NEXT_CLIENT_CALL => self.next_client_call(host, mem, log, block[0], block[1]),
             _ => Err(CallError::NotBridged),
         }
     }
@@ -277,7 +386,29 @@ impl Engine {
                 host.call(m.name, address, m.linux, &[host.callback_registered_fn()]);
                 Ok(0)
             }
+            Conv::WarningHook => {
+                let k = self.hook(interface, slot, args[0]);
+                let f = if args[0] == 0 { Some(0) } else { host.warning_hook_fn(k) };
+                let Some(f) = f else {
+                    self.once(
+                        log,
+                        format!("steam: no host function for warning hook {k}; {version}::{} did nothing", m.name),
+                    );
+                    return Ok(0);
+                };
+                host.call(m.name, address, m.linux, &[f]);
+                Ok(0)
+            }
             Conv::Forward => {
+                for (a, kind) in args.iter().zip(m.args) {
+                    if *kind == Arg::Path && !bare_name(read_cstr_max(mem, *a, MAX_PATH)?.as_bytes()) {
+                        self.once(
+                            log,
+                            format!("steam: {version}::{} got a path; file names are not converted yet (D788); it returns 0", m.name),
+                        );
+                        return Ok(0);
+                    }
+                }
                 if let Ret::Interface(n) = m.ret {
                     let wanted = read_cstr(mem, args[usize::from(n)])?;
                     let Some(i) = self.bridged(log, &wanted) else { return Ok(0) };
@@ -286,6 +417,181 @@ impl Engine {
                 }
                 Ok(masked(m.ret, host.call(m.name, address, m.linux, args)))
             }
+        }
+    }
+
+    /// The number of the host hook function for the warning hook that
+    /// `(interface, slot)` sets, now pointing at `guest`. There is one per
+    /// such slot of the table.
+    fn hook(&self, interface: u16, slot: u16, guest: u64) -> usize {
+        let mut st = self.lock();
+        if let Some(k) = st.hooks.iter().position(|&(i, s, _)| (i, s) == (interface, slot)) {
+            st.hooks[k].2 = guest;
+            return k;
+        }
+        st.hooks.push((interface, slot, guest));
+        st.hooks.len() - 1
+    }
+
+    /// The Windows bytes of callback `id` from the client's `linux` bytes:
+    /// converted when the table has it and the sizes agree, else as they
+    /// are, reported once per id.
+    fn to_windows(&self, log: &dyn Fn(&str), id: i32, linux: Vec<u8>) -> Vec<u8> {
+        match steam::callback(id) {
+            Some(cb) if usize::from(cb.linux_size) == linux.len() => {
+                if cb.same_layout() {
+                    linux
+                } else {
+                    convert(cb, &linux, &steam::callback)
+                }
+            }
+            Some(cb) => {
+                self.once(
+                    log,
+                    format!(
+                        "steam: callback {id} ({}) came with {} bytes, not {}; passed as the client laid it out",
+                        cb.name,
+                        linux.len(),
+                        cb.linux_size
+                    ),
+                );
+                linux
+            }
+            None => {
+                self.once(
+                    log,
+                    format!(
+                        "steam: callback {id} has no layout in the description (D788); passed as the client laid it out"
+                    ),
+                );
+                linux
+            }
+        }
+    }
+
+    /// BGET_CALLBACK: the next callback of `pipe` into the guest's Windows
+    /// `CallbackMsg_t` at `msg`, its bytes kept until FREE_LAST_CALLBACK.
+    fn get_callback(
+        &self,
+        host: &dyn Host,
+        mem: &dyn Memory,
+        log: &dyn Fn(&str),
+        pipe: i32,
+        msg: u64,
+    ) -> Result<u64, CallError> {
+        self.loaded()?;
+        if msg == 0 {
+            return Err(CallError::Fault);
+        }
+        let Some(raw) = host.get_callback(pipe) else { return Ok(0) };
+        let windows = self.to_windows(log, raw.id, host.payload(raw.param, raw.size));
+        let mut buf = Vec::new();
+        let off = aligned(&mut buf, windows.len());
+        buf[off..off + windows.len()].copy_from_slice(&windows);
+        let addr = if windows.is_empty() { 0 } else { buf.as_ptr() as u64 + off as u64 };
+        let message = CallbackMsg {
+            user: raw.user,
+            id: raw.id,
+            param: addr,
+            size: i32::try_from(windows.len()).unwrap_or(i32::MAX),
+        };
+        let mut out = [0u8; CallbackMsg::SIZE];
+        message.write_to(&mut out);
+        if mem.write(msg, &out).is_err() {
+            // The guest cannot take it: release it so the pipe moves on.
+            host.free_last_callback(pipe);
+            return Err(CallError::Fault);
+        }
+        let mut st = self.lock();
+        st.pending.retain(|(p, _)| *p != pipe);
+        st.pending.push((pipe, buf));
+        Ok(1)
+    }
+
+    /// GET_API_CALL_RESULT: slots pipe, call, buffer, size, expected id,
+    /// `bool *` failed.
+    fn get_api_call_result(
+        &self,
+        host: &dyn Host,
+        mem: &dyn Memory,
+        log: &dyn Fn(&str),
+        block: &[u64; BLOCK_SLOTS],
+    ) -> Result<u64, CallError> {
+        self.loaded()?;
+        let (pipe, call, addr, size, expected, failed) =
+            (block[0] as i32, block[1], block[2], block[3] as i32, block[4] as i32, block[5]);
+        let direct = |what: Option<String>| {
+            if let Some(line) = what {
+                self.once(log, line);
+            }
+            Ok(u64::from(host.get_api_call_result(pipe, call, Out::Guest { addr, size }, expected, failed)))
+        };
+        let Some(cb) = steam::callback(expected) else {
+            return direct(Some(format!(
+                "steam: call result {expected} has no layout in the description (D788); passed as the client lays it out"
+            )));
+        };
+        if i32::from(cb.windows_size) != size {
+            return direct(Some(format!(
+                "steam: call result {expected} ({}) was asked with {size} bytes, not {}; passed as the client lays it out",
+                cb.name, cb.windows_size
+            )));
+        }
+        if cb.same_layout() {
+            return direct(None);
+        }
+        let mut buf = Vec::new();
+        let n = usize::from(cb.linux_size);
+        let off = aligned(&mut buf, n);
+        let linux = &mut buf[off..off + n];
+        let ok = host.get_api_call_result(pipe, call, Out::Host(linux), expected, failed);
+        if ok {
+            let windows = convert(cb, &buf[off..off + n], &steam::callback);
+            mem.write(addr, &windows).map_err(|_| CallError::Fault)?;
+        }
+        Ok(u64::from(ok))
+    }
+
+    /// NEXT_CLIENT_CALL: the oldest queued hook call whose hook still has
+    /// a guest function, written to the guest's buffer.
+    fn next_client_call(
+        &self,
+        host: &dyn Host,
+        mem: &dyn Memory,
+        log: &dyn Fn(&str),
+        addr: u64,
+        size: u64,
+    ) -> Result<u64, CallError> {
+        let room = usize::try_from(size).unwrap_or(usize::MAX);
+        if addr == 0 || room <= client_call::HEADER {
+            return Err(CallError::Fault);
+        }
+        loop {
+            let (call, dropped) = host.next_hook_call();
+            if dropped != 0 {
+                log(&format!(
+                    "steam: {dropped} warning-hook messages were dropped: no guest thread asked for callbacks"
+                ));
+            }
+            let Some(call) = call else { return Ok(0) };
+            let guest = self.lock().hooks.get(call.hook).map_or(0, |h| h.2);
+            if guest == 0 {
+                continue;
+            }
+            let n = call.text.len().min(client_call::MAX_TEXT).min(room - client_call::HEADER - 1);
+            let header = ClientCall {
+                kind: client_call::WARNING_HOOK,
+                arg: call.severity,
+                function: guest,
+                text_len: n as u32,
+                reserved: 0,
+            };
+            let mut out = vec![0u8; client_call::HEADER];
+            header.write_to(&mut out);
+            out.extend_from_slice(&call.text[..n]);
+            out.push(0);
+            mem.write(addr, &out).map_err(|_| CallError::Fault)?;
+            return Ok(1);
         }
     }
 }

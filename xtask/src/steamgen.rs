@@ -4,6 +4,8 @@
 //! It writes the shared table (`nt_types::steam`), the guest DLL's thunks
 //! and its `exports.def`. Interfaces and slots keep the order of the file:
 //! an interface's index is its position, so a new version is appended.
+//! Callback structs (D788) get both layouts: 8-byte packing (Windows) and
+//! 4-byte packing (Linux).
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -38,7 +40,12 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     for (path, text) in &outputs {
         util::write(&root.join(path), text)?;
     }
-    println!("steam-gen: {} interfaces, {} exports written", desc.interfaces.len(), desc.exports.len());
+    println!(
+        "steam-gen: {} interfaces, {} exports, {} callbacks written",
+        desc.interfaces.len(),
+        desc.exports.len(),
+        desc.callbacks.len()
+    );
     Ok(())
 }
 
@@ -46,6 +53,70 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
 struct Desc {
     exports: Vec<(String, &'static str)>,
     interfaces: Vec<Iface>,
+    callbacks: Vec<Callback>,
+}
+
+#[derive(Debug, PartialEq)]
+struct Callback {
+    id: i32,
+    name: String,
+    windows_size: u16,
+    linux_size: u16,
+    /// Windows offset, Linux offset, size, role.
+    fields: Vec<(u16, u16, u16, &'static str)>,
+}
+
+/// A member kind's element size and converter role.
+fn member(kind: &str) -> Option<(u16, &'static str)> {
+    Some(match kind {
+        "u8" | "bool" => (1, "Plain"),
+        "i16" | "u16" => (2, "Plain"),
+        "i32" | "u32" | "enum" | "f32" => (4, "Plain"),
+        "u64" | "i64" | "steamid" | "f64" | "ptr" => (8, "Plain"),
+        "callback-id" => (4, "CallbackId"),
+        "callback-size" => (4, "CallbackSize"),
+        _ => return None,
+    })
+}
+
+fn align(v: u16, a: u16) -> u16 {
+    v.div_ceil(a) * a
+}
+
+/// A callback line's struct: each member at its natural alignment, capped
+/// at 8 (Windows) or 4 (Linux); the size rounded to the largest; an empty
+/// struct is 1 byte, as C++ makes it.
+fn layout(id: i32, name: &str, members: &[&str]) -> std::result::Result<Callback, &'static str> {
+    let (mut w, mut l, mut wmax, mut lmax) = (0u16, 0u16, 1u16, 1u16);
+    let mut fields = Vec::new();
+    let (mut has_id, mut has_size) = (false, false);
+    for m in members {
+        let (_, kind) = m.split_once(':').ok_or("<member>:<kind>")?;
+        let (kind, count) = match kind.split_once('*') {
+            Some((k, n)) => (k, n.parse::<u16>().ok().filter(|&n| n > 0).ok_or("bad count")?),
+            None => (kind, 1),
+        };
+        let (size, role) = member(kind).ok_or("unknown member kind")?;
+        if role != "Plain" && count != 1 {
+            return Err("a callback-id or callback-size member is one value");
+        }
+        has_id |= role == "CallbackId";
+        has_size |= role == "CallbackSize";
+        let (wa, la) = (size.min(8), size.min(4));
+        w = align(w, wa);
+        l = align(l, la);
+        let total = size.checked_mul(count).ok_or("too large")?;
+        fields.push((w, l, total, role));
+        w = w.checked_add(total).ok_or("too large")?;
+        l = l.checked_add(total).ok_or("too large")?;
+        wmax = wmax.max(wa);
+        lmax = lmax.max(la);
+    }
+    if has_id != has_size {
+        return Err("callback-id and callback-size come together");
+    }
+    let (windows_size, linux_size) = if fields.is_empty() { (1, 1) } else { (align(w, wmax), align(l, lmax)) };
+    Ok(Callback { id, name: name.into(), windows_size, linux_size, fields })
 }
 
 #[derive(Debug, PartialEq)]
@@ -71,6 +142,7 @@ fn conv(word: &str) -> Option<&'static str> {
         "refuse" => "Refuse",
         "callback-check" => "CallbackCheck",
         "unbridged" => "Unbridged",
+        "warning-hook" => "WarningHook",
         _ => return None,
     })
 }
@@ -81,6 +153,7 @@ fn arg(word: &str) -> Option<&'static str> {
         "ptr" => "Ptr",
         "str" => "Str",
         "fnptr" => "FnPtr",
+        "path" => "Path",
         _ => return None,
     })
 }
@@ -99,7 +172,7 @@ fn ret(word: &str) -> Option<String> {
 }
 
 fn parse(text: &str) -> Result<Desc> {
-    let mut desc = Desc { exports: Vec::new(), interfaces: Vec::new() };
+    let mut desc = Desc { exports: Vec::new(), interfaces: Vec::new(), callbacks: Vec::new() };
     for (n, raw) in text.lines().enumerate() {
         let line = raw.split('#').next().unwrap_or("").trim();
         if line.is_empty() {
@@ -120,6 +193,14 @@ fn parse(text: &str) -> Result<Desc> {
                     return Err(bad("export listed twice"));
                 }
                 desc.exports.push((name.to_string(), kind));
+            }
+            "callback" => {
+                let [_, id, name, members @ ..] = &words[..] else { return Err(bad("callback <id> <Name> ...")) };
+                let id = id.parse::<i32>().map_err(|_| bad("bad callback id"))?;
+                if desc.callbacks.last().is_some_and(|c| c.id >= id) {
+                    return Err(bad("callbacks go in increasing id order"));
+                }
+                desc.callbacks.push(layout(id, name, members).map_err(bad)?);
             }
             "interface" => {
                 let [_, version, slots] = words[..] else { return Err(bad("interface <version> <slots>")) };
@@ -155,12 +236,12 @@ fn parse(text: &str) -> Result<Desc> {
                 {
                     return Err(bad("an interface return names a str argument"));
                 }
-                let fn_ok = matches!(conv, "Refuse" | "CallbackCheck" | "Unbridged");
+                let fn_ok = matches!(conv, "Refuse" | "CallbackCheck" | "Unbridged" | "WarningHook");
                 if args.contains(&"FnPtr") && !fn_ok {
                     return Err(bad("a guest function pointer is never forwarded"));
                 }
-                if conv == "CallbackCheck" && args != ["FnPtr"] {
-                    return Err(bad("callback-check takes one fnptr"));
+                if matches!(conv, "CallbackCheck" | "WarningHook") && args != ["FnPtr"] {
+                    return Err(bad("callback-check and warning-hook take one fnptr"));
                 }
                 iface.methods.push(Method { slot, linux, name: name.to_string(), conv, ret, args });
             }
@@ -178,8 +259,8 @@ const HEADER: &str = "@generated by `cargo xtask steam-gen` from api/steam/inter
 
 fn render_table(d: &Desc) -> String {
     let mut s = format!("// {HEADER}\n");
-    s.push_str("//! The interfaces and exports of `api/steam/interfaces.txt` (D787).\n\n");
-    s.push_str("use super::{Arg, Conv, Export, ExportKind, Interface, Method, Ret};\n\n");
+    s.push_str("//! The interfaces, exports and callbacks of `api/steam/interfaces.txt`\n//! (D787, D788).\n\n");
+    s.push_str("use super::{Arg, Callback, Conv, Export, ExportKind, Field, Interface, Method, Ret, Role};\n\n");
     s.push_str("pub static EXPORTS: &[Export] = &[\n");
     for (name, kind) in &d.exports {
         let _ = writeln!(s, "    Export {{ name: \"{name}\", kind: ExportKind::{kind} }},");
@@ -199,6 +280,18 @@ fn render_table(d: &Desc) -> String {
                 m.ret,
                 args.join(", ")
             );
+        }
+        s.push_str("    ] },\n");
+    }
+    s.push_str("];\n\npub static CALLBACKS: &[Callback] = &[\n");
+    for c in &d.callbacks {
+        let _ = writeln!(
+            s,
+            "    Callback {{ id: {}, name: \"{}\", windows_size: {}, linux_size: {}, fields: &[",
+            c.id, c.name, c.windows_size, c.linux_size
+        );
+        for (w, l, size, role) in &c.fields {
+            let _ = writeln!(s, "        Field {{ windows: {w}, linux: {l}, size: {size}, role: Role::{role} }},");
         }
         s.push_str("    ] },\n");
     }
@@ -296,6 +389,10 @@ interface Test001 4
 0 First forward i32
 2 Third forward interface:1 int str linux=3
 3 Hook callback-check void fnptr
+callback 5 Done_t a:u64 b:callback-id c:callback-size
+callback 9 Mixed_t a:i32 b:steamid c:bool
+callback 10 Text_t a:u8*3 b:u64*2
+callback 11 Empty_t
 ";
 
     #[test]
@@ -312,6 +409,20 @@ interface Test001 4
         let table = render_table(&d);
         assert!(table.contains("Method { slot: 3, linux: 3, name: \"Hook\", conv: Conv::CallbackCheck, ret: Ret::Void, args: &[Arg::FnPtr] },"));
         assert!(render_def(&d).ends_with("EXPORTS\nAlpha\nbeta\nGamma\n"));
+        assert!(table.contains("Field { windows: 12, linux: 12, size: 4, role: Role::CallbackSize },"));
+    }
+
+    #[test]
+    fn callback_layouts_follow_each_packing() {
+        let d = parse(SMALL).unwrap();
+        let [done, mixed, text, empty] = &d.callbacks[..] else { panic!("four callbacks") };
+        assert_eq!((done.windows_size, done.linux_size), (16, 16));
+        // i32, then a u64: 8-aligned on Windows, 4-aligned on Linux.
+        assert_eq!(mixed.fields, vec![(0, 0, 4, "Plain"), (8, 4, 8, "Plain"), (16, 12, 1, "Plain")]);
+        assert_eq!((mixed.windows_size, mixed.linux_size), (24, 16));
+        assert_eq!(text.fields, vec![(0, 0, 3, "Plain"), (8, 4, 16, "Plain")]);
+        assert_eq!((text.windows_size, text.linux_size), (24, 20));
+        assert_eq!((empty.windows_size, empty.linux_size, empty.fields.len()), (1, 1, 0));
     }
 
     #[test]
@@ -327,6 +438,12 @@ interface Test001 4
             "export B bridge\nexport A bridge",
             "export A bridge\nexport A stub",
             "interface A 2\ninterface A 3",
+            "interface A 2\n0 X warning-hook void int",
+            "callback 5 A x:float",
+            "callback 5 A x",
+            "callback 5 A x:u8*0",
+            "callback 5 A x:callback-id",
+            "callback 6 A\ncallback 5 B",
         ] {
             assert!(parse(bad).is_err(), "{bad}");
         }

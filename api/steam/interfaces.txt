@@ -11,7 +11,10 @@
 # - slots: the flat exports of shipped steam_api64.dll copies, each flat
 #   function's vtable call (docs/m11-evidence/steam-layer/, the "flat slots"
 #   table), and the disassembly of their init code;
-# - the exports: the export table of Valve's Windows steamclient64.dll.
+# - the exports: the export table of Valve's Windows steamclient64.dll;
+# - callback structs (D788): the members and their types from the public
+#   API reference's callback sections; each id from what a shipped binary
+#   or a run shows, cited on its line.
 #
 # interface <version> <slots>
 #     the vtable of one interface version, slots 0 to <slots> - 1. A slot
@@ -24,6 +27,10 @@
 #                       call; the host passes its own, which answers "the
 #                       callback is registered" (D787 §6)
 #       unbridged       named but not converted yet: logs, returns 0
+#       warning-hook    SetWarningMessageHook(fnptr) (D788): the client
+#                       gets a host function that queues each message; the
+#                       guest's function runs on the thread that next asks
+#                       for a callback
 #     return: void bool i32 u32 u64
 #       interface:<n>   an interface pointer whose version is argument <n>
 #                       (a string); wrapped in a guest object, NULL for a
@@ -32,6 +39,9 @@
 #                       pointer after `this`, Linux in rax (D787 §5)
 #     argument: int ptr str fnptr (no float yet: such a method stays
 #       unbridged until the generic caller takes floats)
+#       path            a file name: forwarded only when it is a bare name
+#                       (no drive, no separator); Windows paths are not
+#                       converted yet (D788), so such a call returns 0
 #     linux=<slot>: the Itanium slot when it differs from the MSVC one
 #       (overloads; none in this first set)
 #
@@ -39,6 +49,16 @@
 #     bridge     written by hand in guest-dlls/steamclient64/src/lib.rs
 #     stub       a recorded stub (api/status.txt): logged once, returns 0
 #     unbridged  logs "not bridged" and returns 0
+#
+# callback <id> <Name> <member>:<kind>[*<count>] ...
+#     a callback or call-result struct (D788). Windows lays it out with
+#     8-byte packing, Linux with 4; the generator computes both. A callback
+#     the file lacks reaches the game as the Linux client lays it out,
+#     logged once per id.
+#     kind: u8 bool i16 u16 i32 u32 enum f32 u64 i64 steamid f64 ptr
+#       callback-id     an i32 naming another callback
+#       callback-size   a u32: the size of the callback the callback-id
+#                       member names; rewritten to its Windows size
 
 # --------------------------------------------------------------- exports
 export Breakpad_SteamMiniDumpInit                              stub
@@ -49,15 +69,15 @@ export Breakpad_SteamWriteMiniDumpSetComment                   stub
 export Breakpad_SteamWriteMiniDumpUsingExceptionInfoWithBuildId stub
 export CreateInterface                                         bridge
 export Steam_BConnected                                        unbridged
-export Steam_BGetCallback                                      unbridged
+export Steam_BGetCallback                                      bridge
 export Steam_BLoggedOn                                         unbridged
 export Steam_BReleaseSteamPipe                                 unbridged
 export Steam_ConnectToGlobalUser                               unbridged
 export Steam_CreateGlobalUser                                  unbridged
 export Steam_CreateLocalUser                                   unbridged
 export Steam_CreateSteamPipe                                   unbridged
-export Steam_FreeLastCallback                                  unbridged
-export Steam_GetAPICallResult                                  unbridged
+export Steam_FreeLastCallback                                  bridge
+export Steam_GetAPICallResult                                  bridge
 export Steam_GetGSHandle                                       unbridged
 export Steam_GSBLoggedOn                                       unbridged
 export Steam_GSBSecure                                         unbridged
@@ -113,7 +133,7 @@ interface SteamClient023 37
 17 GetISteamRemoteStorage                forward   interface:2 int int str
 18 GetISteamScreenshots                  forward   interface:2 int int str
 20 GetIPCCallCount                       forward   u32
-21 SetWarningMessageHook                 refuse    void fnptr
+21 SetWarningMessageHook                 warning-hook void fnptr
 22 BShutdownIfAllPipesClosed             forward   bool
 23 GetISteamHTTP                         forward   interface:2 int int str
 24 GetISteamController                   forward   interface:2 int int str
@@ -173,13 +193,13 @@ interface SteamUtils010 39
 8  GetCurrentBatteryPower                unbridged u32
 9  GetAppID                              forward   u32
 10 SetOverlayNotificationPosition        unbridged void
-11 IsAPICallCompleted                    unbridged bool
-12 GetAPICallFailureReason               unbridged i32
+11 IsAPICallCompleted                    forward   bool int ptr
+12 GetAPICallFailureReason               forward   i32 int
 15 GetIPCCallCount                       unbridged u32
-16 SetWarningMessageHook                 unbridged void
+16 SetWarningMessageHook                 warning-hook void fnptr
 17 IsOverlayEnabled                      unbridged bool
 18 BOverlayNeedsPresent                  unbridged bool
-19 CheckFileSignature                    unbridged u64
+19 CheckFileSignature                    forward   u64 path
 21 GetEnteredGamepadTextLength           unbridged u32
 22 GetEnteredGamepadTextInput            unbridged bool
 23 GetSteamUILanguage                    unbridged u64
@@ -195,3 +215,13 @@ interface SteamUtils010 39
 36 SetGameLauncherMode                   unbridged void
 37 DismissFloatingGamepadTextInput       unbridged bool
 38 DismissGamepadTextInput               unbridged bool
+
+# ------------------------------------------------------------- callbacks
+# The id is what steam_api64.dll's dispatcher registers its own handler
+# for (Deadlock's, 0x13b403d9d: `mov $0x2bf,%edx`); the handler reads the
+# call handle at offset 0.
+callback 703 SteamAPICallCompleted_t m_hAsyncCall:u64 m_iCallback:callback-id m_cubParam:callback-size
+# ISteamUtils::CheckFileSignature's call result; the id is the
+# m_iCallback of the SteamAPICallCompleted_t that steam-check's run gets
+# for that call.
+callback 705 CheckFileSignature_t m_eCheckFileSignature:enum

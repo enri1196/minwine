@@ -1,8 +1,8 @@
 // level: crt
 //
-// M11, D787 slice 1: a game's steam_api64.dll reaches the user's Steam client
-// through minwine's steamclient64.dll. Run by `cargo xtask steam-check`, not by
-// conformance: it needs Valve's steam_api64.dll (copied from a local game at
+// M11, D787 slice 1 and D788 (slice 2, callbacks): a game's steam_api64.dll
+// reaches the user's Steam client through minwine's steamclient64.dll. Run by
+// `cargo xtask steam-check`, not by conformance: it needs Valve's steam_api64.dll (copied from a local game at
 // run time, never shipped) and a running, signed-in Steam client, so there are
 // no goldens.
 //
@@ -17,7 +17,26 @@
 //                                   nonzero account number)
 //   SteamAPI_SteamUtils_v010        the utils interface
 //   SteamAPI_ISteamUtils_GetAppID   app-id-is-480: yes|no
+//   SteamAPI_ISteamUtils_SetWarningMessageHook
+//                                   warning-hook: set
+//   SteamAPI_ISteamUtils_CheckFileSignature (a read-only request; the name
+//                                   is a bare one that exists nowhere)
+//                                   check-file-signature-call: yes|no
+//   SteamAPI_RunCallbacks, for up to 10 seconds, with a callback registered
+//   for SteamAPICallCompleted_t (703) and a call result for the request
+//   (CheckFileSignature_t, 705):
+//                                   call-completed-callback: yes|no (a 703
+//                                   for this call, naming 705 with its
+//                                   Windows size, 4)
+//                                   check-file-signature-result: yes|no
+//                                   (not failed, a documented value 0..4)
 //   SteamAPI_Shutdown               shutdown: done
+//
+// The callback objects have the shape steam_api64.dll's dispatcher uses
+// (observed in Deadlock's copy, docs/m11-evidence/steam-layer/): a vtable
+// whose slot 0 is the call-result Run(param, failed, call), slot 1 the
+// callback Run(param) and slot 2 the struct's size; a flags byte at 8 and
+// the callback id at 12.
 //
 // It prints relations only: never the Steam ID, the account or the app ID's
 // other values. Nothing is written to the account. Exit code: 0 when every
@@ -25,6 +44,7 @@
 // the DLL or an export is missing.
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 #include <windows.h>
 
 typedef int (*InitFlat)(char *message);
@@ -33,6 +53,58 @@ typedef uint64_t (*GetSteamID)(void *user);
 typedef uint8_t (*BLoggedOn)(void *user);
 typedef uint32_t (*GetAppID)(void *utils);
 typedef void (*Shutdown)(void);
+typedef void (*Hook)(int severity, const char *text);
+typedef void (*SetHook)(void *utils, Hook hook);
+typedef uint64_t (*CheckFileSignature)(void *utils, const char *name);
+typedef void (*RunCallbacks)(void);
+
+typedef struct Callback Callback;
+typedef struct {
+    void (*run_result)(Callback *self, void *param, uint8_t failed, uint64_t call);
+    void (*run)(Callback *self, void *param);
+    int (*size)(Callback *self);
+} CallbackVtbl;
+
+struct Callback {
+    const CallbackVtbl *vtbl;
+    uint8_t flags;
+    int32_t id;
+    // This program's own fields, after the dispatcher's.
+    int32_t bytes;
+    // When nonzero, only a struct starting with this call handle is kept.
+    uint64_t want;
+    int got;
+    uint8_t failed;
+    uint8_t param[16];
+};
+typedef void (*RegisterCallback)(Callback *cb, int id);
+typedef void (*UnregisterCallback)(Callback *cb);
+typedef void (*RegisterCallResult)(Callback *cb, uint64_t call);
+typedef void (*UnregisterCallResult)(Callback *cb, uint64_t call);
+
+static void keep(Callback *self, void *param) {
+    if (self->want && (!param || memcmp(param, &self->want, 8) != 0)) {
+        return;
+    }
+    if (param && self->bytes <= (int32_t)sizeof self->param) {
+        memcpy(self->param, param, self->bytes);
+        self->got++;
+    }
+}
+static void run_result(Callback *self, void *param, uint8_t failed, uint64_t call) {
+    (void)call;
+    self->failed = failed;
+    keep(self, param);
+}
+static void run(Callback *self, void *param) { keep(self, param); }
+static int size_of(Callback *self) { return self->bytes; }
+static const CallbackVtbl VTBL = {run_result, run, size_of};
+
+// The client's warnings are not shown: their text is the client's.
+static void hook(int severity, const char *text) {
+    (void)severity;
+    (void)text;
+}
 
 static FARPROC need(HMODULE m, const char *name) {
     FARPROC f = GetProcAddress(m, name);
@@ -59,6 +131,13 @@ int main(int argc, char **argv) {
     BLoggedOn logged_on = (BLoggedOn)need(api, "SteamAPI_ISteamUser_BLoggedOn");
     GetAppID app_id = (GetAppID)need(api, "SteamAPI_ISteamUtils_GetAppID");
     Shutdown shutdown = (Shutdown)need(api, "SteamAPI_Shutdown");
+    SetHook set_hook = (SetHook)need(api, "SteamAPI_ISteamUtils_SetWarningMessageHook");
+    CheckFileSignature check_signature = (CheckFileSignature)need(api, "SteamAPI_ISteamUtils_CheckFileSignature");
+    RunCallbacks run_callbacks = (RunCallbacks)need(api, "SteamAPI_RunCallbacks");
+    RegisterCallback register_callback = (RegisterCallback)need(api, "SteamAPI_RegisterCallback");
+    UnregisterCallback unregister_callback = (UnregisterCallback)need(api, "SteamAPI_UnregisterCallback");
+    RegisterCallResult register_result = (RegisterCallResult)need(api, "SteamAPI_RegisterCallResult");
+    UnregisterCallResult unregister_result = (UnregisterCallResult)need(api, "SteamAPI_UnregisterCallResult");
 
     char message[1024] = {0};
     int r = init(message);
@@ -83,6 +162,39 @@ int main(int argc, char **argv) {
         int is480 = app_id(utils) == 480;
         printf("app-id-is-480: %s\n", is480 ? "yes" : "no");
         bad = !on || !valid || !is480;
+
+        set_hook(utils, hook);
+        printf("warning-hook: set\n");
+        static Callback done = {&VTBL, 0, 0, 16};
+        static Callback result = {&VTBL, 0, 705, 4};
+        register_callback(&done, 703);
+        uint64_t call = check_signature(utils, "minwine-steam-check-no-such-file.bin");
+        printf("check-file-signature-call: %s\n", call ? "yes" : "no");
+        done.want = call;
+        int completed = 0, answered = 0;
+        if (call) {
+            register_result(&result, call);
+            for (int i = 0; i < 200 && !(completed && answered); i++) {
+                run_callbacks();
+                uint64_t handle;
+                int32_t named;
+                uint32_t size;
+                memcpy(&handle, done.param, 8);
+                memcpy(&named, done.param + 8, 4);
+                memcpy(&size, done.param + 12, 4);
+                completed = completed || (done.got && handle == call && named == 705 && size == 4);
+                uint32_t value;
+                memcpy(&value, result.param, 4);
+                answered = result.got && !result.failed && value <= 4;
+                Sleep(50);
+            }
+            unregister_result(&result, call);
+        }
+        unregister_callback(&done);
+        printf("call-completed-callback: %s\n", completed ? "yes" : "no");
+        printf("check-file-signature-result: %s\n", answered ? "yes" : "no");
+        set_hook(utils, NULL);
+        bad = bad || !call || !completed || !answered;
     }
     fflush(stdout);
     shutdown();

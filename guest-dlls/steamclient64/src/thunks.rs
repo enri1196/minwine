@@ -486,12 +486,12 @@ pub extern "system" fn s3_10(_this: u64) -> u64 {
     unbridged(3, 10)
 }
 
-pub extern "system" fn s3_11(_this: u64) -> u64 {
-    unbridged(3, 11)
+pub extern "system" fn s3_11(this: u64, a0: u64, a1: u64) -> u64 {
+    forward(3, 11, this, &[a0, a1])
 }
 
-pub extern "system" fn s3_12(_this: u64) -> u64 {
-    unbridged(3, 12)
+pub extern "system" fn s3_12(this: u64, a0: u64) -> u64 {
+    forward(3, 12, this, &[a0])
 }
 
 pub extern "system" fn s3_13(_this: u64) -> u64 {
@@ -506,8 +506,8 @@ pub extern "system" fn s3_15(_this: u64) -> u64 {
     unbridged(3, 15)
 }
 
-pub extern "system" fn s3_16(_this: u64) -> u64 {
-    unbridged(3, 16)
+pub extern "system" fn s3_16(this: u64, a0: u64) -> u64 {
+    forward(3, 16, this, &[a0])
 }
 
 pub extern "system" fn s3_17(_this: u64) -> u64 {
@@ -518,8 +518,8 @@ pub extern "system" fn s3_18(_this: u64) -> u64 {
     unbridged(3, 18)
 }
 
-pub extern "system" fn s3_19(_this: u64) -> u64 {
-    unbridged(3, 19)
+pub extern "system" fn s3_19(this: u64, a0: u64) -> u64 {
+    forward(3, 19, this, &[a0])
 }
 
 pub extern "system" fn s3_20(_this: u64) -> u64 {
@@ -787,11 +787,6 @@ pub extern "system" fn Steam_BConnected() -> u64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Steam_BGetCallback() -> u64 {
-    unbridged_export(8)
-}
-
-#[unsafe(no_mangle)]
 pub extern "system" fn Steam_BLoggedOn() -> u64 {
     unbridged_export(9)
 }
@@ -819,16 +814,6 @@ pub extern "system" fn Steam_CreateLocalUser() -> u64 {
 #[unsafe(no_mangle)]
 pub extern "system" fn Steam_CreateSteamPipe() -> u64 {
     unbridged_export(14)
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Steam_FreeLastCallback() -> u64 {
-    unbridged_export(15)
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Steam_GetAPICallResult() -> u64 {
-    unbridged_export(16)
 }
 
 #[unsafe(no_mangle)]
