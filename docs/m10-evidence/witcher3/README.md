@@ -84,3 +84,22 @@ give error 87; `InternetGetConnectedState` gave 1 with flags 0x12 on
 the runner; `CoInitializeSecurity` with no apartment gives
 CO_E_NOTINITIALIZED; each relationship's processor records are
 contiguous.
+
+## Native run 48571346960 (observed: windows-2025, 2026-12-10)
+
+The workflow at 2f2d4c3c (D782 to D785), filed unedited in
+`run-48571346960/`. The program ran to its end (exit 1, one failure).
+
+To fix:
+
+- **I-wininet.** `InternetGetConnectedState` gave 1 with flags 0x12
+  twice. 0x12 is `INTERNET_CONNECTION_LAN` (0x02) with
+  `INTERNET_CONNECTION_RAS_INSTALLED` (0x10); `CONFIGURED` is 0x40.
+  D784 read 0x10 as CONFIGURED, and the check requires 0x40.
+- **I-sspi.** Both tables' NULL slots are 5, 23 and 27 to 31; minwine's
+  are 5, 18, 19 and 23. Two of the 24 named W functions are NULL.
+- **I-locale.** `GetSystemDefaultLocaleName` with 2 units fails with
+  error 122, not D784's inferred 266.
+
+Confirmed: at `DLL_THREAD_DETACH` the FLS callback has already run
+(D783's order). Windows' minidump of the program has 13 streams.
