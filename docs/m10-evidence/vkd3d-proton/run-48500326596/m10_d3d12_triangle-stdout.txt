@@ -1,0 +1,7 @@
+check E-load: D3D12CreateDevice, D3D12SerializeRootSignature and CreateDXGIFactory1
+observe E-device: the first adapter, "Microsoft Basic Render Driver", vendor 0x1414
+check E-device: a device at feature level 11_0 on the adapter of its LUID
+observe E-shaders: a changed checksum gives E_INVALIDARG
+check E-shaders: root signature, pipeline state from a 320-byte vertex and a 244-byte pixel shader
+check E-frame: 3840 pixels as expected (392 inside the triangle)
+0 failure(s)

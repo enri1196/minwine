@@ -122,3 +122,34 @@ Staged with DXVK 3.2.1 (D762), on lavapipe (llvmpipe, LLVM 23.1.5, vendor
 - The device's `VkPhysicalDeviceFeatures2` chain on RADV is about 51
   structures, under the 64 that minwine's `vulkan-1.dll` copies (D754's
   `MAX_CHAIN`).
+
+## Native run 48500326596 (observed: windows-2025, 2026-12-10)
+
+`.github/workflows/m10-vkd3d-windows.yml` at ca66b68d, filed unedited in
+`run-48500326596/`. Windows' own Direct3D 12 ran on the runner's
+"Microsoft Basic Render Driver" (no GPU).
+
+- **Frames.** `m10_d3d12_triangle` and `m10_d3d12_window` exited 0: the
+  expected frames hold on Windows as under minwine. Windows refuses a
+  changed DXBC checksum (`E_INVALIDARG`); vkd3d-proton accepts it
+  (`S_OK`). That is vkd3d-proton's, used unmodified (D765), and no
+  program minwine runs depends on it.
+- **Device.** `m10_d3d12_device` exited 0. Windows' in-box
+  `D3D12Core.dll` is loaded from the system directory (D765's inference
+  holds) and exports `D3D12SDKVersion` 616; vkd3d-proton's is 619.
+  `D3D12GetDebugInterface` succeeds on Windows; vkd3d-proton's has no
+  debug layer.
+- **Agility SDK.** `m10_d3d12_agility` exited 6, as expected: its checks
+  describe vkd3d-proton. Windows loads the SDK path's stand-in core
+  (`attach asked detach`) and then fails `D3D12CreateDevice` (facility
+  0x7e code 3) instead of falling back, and never loads a stand-in
+  beside the executable. Under minwine the SDK path is never searched
+  (D765), so The Witcher 3 gets vkd3d-proton's core.
+- **ReplaceFile.** `m10_vkd3d_imports` exited 0. D766's inferred errors
+  match: a missing replacement or replaced file is error 2 with nothing
+  changed, a non-NULL `lpExclude` is error 87, an existing backup file is
+  replaced. Windows keeps the replaced file's creation time and its
+  hidden attribute; minwine keeps neither (D766's partial rows: no
+  settable creation time, no hidden attribute). The last-error value
+  Windows leaves after a successful call with a backup (203) is not
+  copied.

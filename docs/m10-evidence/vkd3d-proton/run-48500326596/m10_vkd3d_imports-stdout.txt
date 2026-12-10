@@ -1,0 +1,11 @@
+check G-move: ERROR_ALREADY_EXISTS, nothing moved
+check G-replace: the replaced name holds the new data, the replacement's name is gone
+observe G-creation: the replaced file's creation time kept yes
+check G-backup: the backup holds the old data, the replaced name the new
+check G-wide: as ReplaceFileA
+observe G-missing-replacement: 0, error 2, only.txt kept
+observe G-missing-replaced: 0, error 2, lone.new kept
+observe G-exclude: 0, error 87
+observe G-backup-exists: 1, error 203, bk.bak holds "p"
+observe G-attributes: 1, hidden kept
+0 failure(s)

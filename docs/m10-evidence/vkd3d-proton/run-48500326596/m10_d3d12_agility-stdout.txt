@@ -1,0 +1,13 @@
+observe H-sdkpath: D3D12CreateDevice failure facility 0x7e code 0x3
+observe H-sdkpath: the stand-in recorded "attach asked detach"
+observe H-sdkpath: d3d12core.dll in use no, from the system directory no
+FAIL H-sdkpath: no device (failure facility 0x7e code 0x3)
+FAIL H-sdkpath: the SDK path's D3D12Core.dll was loaded ("attach asked detach")
+FAIL H-sdkpath: the d3d12core.dll in use is not System32's
+observe H-applocal: D3D12CreateDevice failure facility 0x7e code 0x3
+observe H-applocal: the stand-in recorded ""
+observe H-applocal: d3d12core.dll in use no, from the system directory no
+FAIL H-applocal: no device (failure facility 0x7e code 0x3)
+FAIL H-applocal: the stand-in recorded "", not "attach asked detach"
+FAIL H-applocal: the d3d12core.dll in use is not System32's
+6 failure(s)

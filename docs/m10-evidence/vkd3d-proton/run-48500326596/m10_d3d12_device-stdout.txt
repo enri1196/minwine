@@ -1,0 +1,20 @@
+check F-load: D3D12CreateDevice, D3D12GetInterface, D3D12GetDebugInterface, CreateDXGIFactory1
+check F-sdk: an ID3D12SDKConfiguration
+observe F-debug: D3D12GetDebugInterface S_OK
+check F-test: S_FALSE
+observe F-device: the first adapter, "Microsoft Basic Render Driver", vendor 0x1414
+check F-device: one node, the adapter's LUID
+observe F-core: d3d12core.dll loaded yes, from the system directory yes
+observe F-core: its D3D12SDKVersion is 616
+observe F-low: minimum feature level 10_0 gives E_INVALIDARG
+observe F-levels: highest 12_1
+check F-levels: a device at the highest level
+observe F-model: shader model 6.7
+check F-model: 5_1 or above
+observe F-root: version 0x2
+check F-root: 1_0 or above
+observe F-options: binding tier 3, tiled tier 3, conservative tier 3, typed UAV loads 1
+check F-options: a binding tier; a wrong size is E_INVALIDARG
+observe F-arch: UMA 1, cache-coherent UMA 1
+check F-arch: node 0; node 1 is E_INVALIDARG
+0 failure(s)
