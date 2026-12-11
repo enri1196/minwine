@@ -14,16 +14,34 @@ const DLL_FILE_NAMES: [(&str, &str); 1] = [("vulkan_1.dll", "vulkan-1.dll")];
 /// `cargo xtask guest-dlls [--release]`: build the separate guest workspace
 /// and copy the DLLs to `target/guest/system32/`.
 pub fn build_dlls(root: &Path, release: bool) -> Result<()> {
+    build_dlls_into(root, release, &root.join(SYSTEM32), None, &|_| {})
+}
+
+/// [`build_dlls`] into the System32 folder `sys32`, with the guest
+/// workspace's own target directory unless `target_dir` names another, and
+/// `adjust` applied to the cargo command (D823's package build: its own
+/// target directory, remapped paths and stripped symbols).
+pub fn build_dlls_into(
+    root: &Path,
+    release: bool,
+    sys32: &Path,
+    target_dir: Option<&Path>,
+    adjust: &dyn Fn(&mut Command),
+) -> Result<()> {
     let ws = root.join("guest-dlls");
     let mut cmd = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
     cmd.current_dir(&ws).args(["build", "--target", GUEST_TARGET]);
     if release {
         cmd.arg("--release");
     }
+    if let Some(t) = target_dir {
+        cmd.arg("--target-dir").arg(t);
+    }
+    adjust(&mut cmd);
     util::run(&mut cmd)?;
     let profile = if release { "release" } else { "debug" };
-    let out_dir = ws.join("target").join(GUEST_TARGET).join(profile);
-    let sys32 = root.join(SYSTEM32);
+    let out_dir = target_dir.map_or_else(|| ws.join("target"), Path::to_path_buf).join(GUEST_TARGET).join(profile);
+    let sys32 = sys32.to_path_buf();
     std::fs::create_dir_all(&sys32).map_err(|e| e.to_string())?;
     // D821: the old marker goes first, so a copy that fails part way leaves
     // an unmarked folder, which no release run or install takes.

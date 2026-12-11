@@ -36,6 +36,12 @@ pub const LICENSE_FILES: [(&str, Option<&str>); 3] = [
 /// Fetch the pinned archive if needed, check every DLL's and licence's
 /// hash, then copy them. A mismatch stops before anything is copied.
 pub fn stage(root: &Path) -> Result<()> {
+    stage_into(root, &root.join(SYSTEM32), &root.join(LICENSES))
+}
+
+/// [`stage`] into the System32 folder `dst`, the licence into `lic` (D823's
+/// package build).
+pub fn stage_into(root: &Path, dst: &Path, lic: &Path) -> Result<()> {
     m9::fetch(root, &m9::VKD3D_PROTON)?;
     let src = root.join(m9::VKD3D_PROTON.unpack_dir).join(X64);
     for (name, want) in DLLS {
@@ -52,13 +58,11 @@ pub fn stage(root: &Path) -> Result<()> {
             return Err(format!("{}: SHA-256 {got}, not the tag's (D765)", path.display()));
         }
     }
-    let dst = root.join(SYSTEM32);
-    std::fs::create_dir_all(&dst).map_err(|e| format!("{}: {e}", dst.display()))?;
+    std::fs::create_dir_all(dst).map_err(|e| format!("{}: {e}", dst.display()))?;
     for (name, _) in DLLS {
         std::fs::copy(src.join(name), dst.join(name)).map_err(|e| format!("{}: {e}", dst.join(name).display()))?;
     }
-    let lic = root.join(LICENSES);
-    std::fs::create_dir_all(&lic).map_err(|e| format!("{}: {e}", lic.display()))?;
+    std::fs::create_dir_all(lic).map_err(|e| format!("{}: {e}", lic.display()))?;
     for (name, _) in LICENSE_FILES {
         std::fs::copy(third.join(name), lic.join(name)).map_err(|e| format!("{}: {e}", lic.join(name).display()))?;
     }

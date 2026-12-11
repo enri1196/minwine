@@ -122,7 +122,7 @@ pub const SDL_PATCHES: [(&str, &str); 1] = [(
 
 /// Where `sdl-build` unpacks the verified SDL archive afresh and applies
 /// [`SDL_PATCHES`]; the tree `fetch` unpacks stays as upstream ships it.
-const SDL_PATCHED_DIR: &str = "target/deps/sdl3-patched";
+pub(crate) const SDL_PATCHED_DIR: &str = "target/deps/sdl3-patched";
 
 /// The stamp naming the archive and the patches a patched tree was made from.
 const SDL_PATCHED_STAMP: &str = ".minwine-patched";

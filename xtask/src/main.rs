@@ -21,6 +21,7 @@ mod loopback;
 mod m9;
 mod m9check;
 mod oracle;
+mod package;
 mod physical;
 mod privatesink;
 mod steamcheck;
@@ -94,7 +95,8 @@ Checks
   check-nt-layer-deps                         NT semantics do not depend on the loader or PE parser (D90)
   check-platform-deps                         platform reaches no runtime, NT or guest crate (plan §4)
   fetch-tools                                 download and verify the pinned CMake, SDL3, FAudio, DXVK and vkd3d-proton archives (docs/dependencies.md)
-  dxvk-stage                                  DXVK 3.2.1's x64 DLLs, hash-checked, into target/guest/system32 (D762)
+  dxvk-stage                                  DXVK 3.2.1's x64 DLLs, hash-checked, into target/guest/system32 (D762),
+                                              its licence into target/guest/licenses/dxvk (D823)
   vkd3d-stage                                 vkd3d-proton 3.2's x64 DLLs, hash-checked, into target/guest/system32, its licence
                                               into target/guest/licenses/vkd3d-proton (D765; needs dxvk-stage's DXGI)
   sdl-build                                   build and install the pinned SDL3 into target/deps/sdl3-3.4.20
@@ -136,6 +138,14 @@ Checks
                                               build in <steam root>/compatibilitytools.d/minwine; restart Steam;
                                               install takes only a release guest DLL set, status names its profile
                                               and commit (D821)
+  package [--allow-dirty]                     a tarball for outside testers (D823): release host binaries and guest DLLs
+                                              built with build paths remapped, laid out as compat-tool's folder with a
+                                              glibc-checking bin/minwine, README, notices and every third-party licence;
+                                              scanned for private values; target/package/minwine-<commit>-x86_64.tar.xz
+                                              and SHA256SUMS; a dirty tree is refused unless --allow-dirty (`-dirty`)
+  package-check [TARBALL]                     extract a package under target/package-work/check and run its bin/minwine:
+                                              --version, hello.exe with a scratch HOME, Steam's path verbs from a scratch
+                                              compatibilitytools.d, the launcher's refusal of an older glibc
   ci [--release] [--without-math-reference]   fmt, clippy, tests, check-lints, check-guest-unsafe,
                                               check-nt-layer-deps, faudio-check, apiset-table --check, api-status --strict;
                                               --release builds clippy and every test in the release profile
@@ -404,6 +414,8 @@ fn main() -> ExitCode {
         "targets" => targets::run(&root, &args),
         "keys" => wayland::keys_command(&args),
         "compat-tool" => compattool::run(&root, &args),
+        "package" => package::run(&root, &args),
+        "package-check" => package::check(&root, &args),
         "private-sink" => privatesink::run(&args),
         "sdl-build" => no_more(&args).and_then(|()| m9::sdl_build(&root)),
         "faudio-build" => no_more(&args).and_then(|()| m9::faudio_build(&root)),

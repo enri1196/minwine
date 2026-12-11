@@ -28,7 +28,7 @@ use crate::util::{self, Result};
 
 /// The tool's folder name and Steam's internal name for it.
 pub const NAME: &str = "minwine";
-const MARKER: &str = "minwine-tool.txt";
+pub(crate) const MARKER: &str = "minwine-tool.txt";
 
 const COMPATIBILITYTOOL_VDF: &str = r#""compatibilitytools"
 {
@@ -66,15 +66,33 @@ pub(crate) fn steam_root(given: Option<PathBuf>) -> Result<PathBuf> {
     home.join(".steam/root").canonicalize().map_err(|e| format!("compat-tool: no Steam root ({e})"))
 }
 
-/// The files `install` copies: (source under the checkout, destination
-/// under the tool folder).
-fn sources(root: &Path) -> [(PathBuf, &'static str); 5] {
+/// Where the tool's files are built: the checkout's `target/release` and
+/// `target/guest` for `install`, or the package build's own folders
+/// (`cargo xtask package`, D823).
+#[derive(Debug)]
+pub(crate) struct Build {
+    /// The folder of `minwine` and `minwine-child`.
+    pub bin: PathBuf,
+    /// The folder of `system32`, its marker and `licenses`.
+    pub guest: PathBuf,
+}
+
+impl Build {
+    pub fn checkout(root: &Path) -> Build {
+        Build { bin: root.join("target/release"), guest: root.join("target/guest") }
+    }
+}
+
+/// The files `install` copies: (source, destination under the tool
+/// folder).
+fn sources(build: &Build) -> [(PathBuf, &'static str); 5] {
+    let sys32 = build.guest.join("system32");
     [
-        (root.join("target/release/minwine"), "bin/minwine"),
-        (root.join("target/release/minwine-child"), "bin/minwine-child"),
-        (root.join("target/guest/system32"), "guest/system32"),
-        (guest::marker_path(&root.join(guest::SYSTEM32)), "guest/system32.profile"),
-        (root.join("target/guest/licenses"), "guest/licenses"),
+        (build.bin.join("minwine"), "bin/minwine"),
+        (build.bin.join("minwine-child"), "bin/minwine-child"),
+        (guest::marker_path(&sys32), "guest/system32.profile"),
+        (sys32, "guest/system32"),
+        (build.guest.join("licenses"), "guest/licenses"),
     ]
 }
 
@@ -120,7 +138,7 @@ pub(crate) fn commit(root: &Path) -> String {
 /// Whether the installed copy's files are the checkout's build's, byte for
 /// byte.
 fn same_build(root: &Path, dest: &Path) -> bool {
-    sources(root).iter().all(|(src, rel)| same_tree(src, &dest.join(rel)))
+    sources(&Build::checkout(root)).iter().all(|(src, rel)| same_tree(src, &dest.join(rel)))
 }
 
 fn same_tree(a: &Path, b: &Path) -> bool {
@@ -143,7 +161,8 @@ fn same_tree(a: &Path, b: &Path) -> bool {
 pub fn install(root: &Path, tools: &Path) -> Result<PathBuf> {
     // D821: only a release guest DLL set whose files match its marker.
     guest::require_release(&root.join(guest::SYSTEM32), "compat-tool install")?;
-    for (src, _) in sources(root) {
+    let build = Build::checkout(root);
+    for (src, _) in sources(&build) {
         if !src.exists() {
             return Err(format!(
                 "compat-tool: {} is missing; run `cargo build --release -p cli`, `{}`, `cargo xtask dxvk-stage` and `cargo xtask vkd3d-stage` first",
@@ -159,21 +178,29 @@ pub fn install(root: &Path, tools: &Path) -> Result<PathBuf> {
     }
     let staging = tools.join(format!(".{NAME}-install-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&staging);
-    let mut bytes = 0;
-    for (src, rel) in sources(root) {
-        bytes += copy_tree(&src, &staging.join(rel))?;
-    }
-    let write = |name: &str, text: &str| {
-        std::fs::write(staging.join(name), text).map_err(|e| format!("{}: {e}", staging.join(name).display()))
-    };
-    write("compatibilitytool.vdf", COMPATIBILITYTOOL_VDF)?;
-    write("toolmanifest.vdf", TOOLMANIFEST_VDF)?;
-    write(MARKER, &format!("minwine compatibility tool (D812)\ncommit {}\nbytes {bytes}\n", commit(root)))?;
+    stage(&build, &staging, &commit(root))?;
     if dest.exists() {
         std::fs::remove_dir_all(&dest).map_err(|e| format!("{}: {e}", dest.display()))?;
     }
     std::fs::rename(&staging, &dest).map_err(|e| format!("{} -> {}: {e}", staging.display(), dest.display()))?;
     Ok(dest)
+}
+
+/// Write the tool folder into `dest` (made fresh): the build's files, the
+/// two VDF files and the marker naming `commit`. Returns the bytes copied.
+/// `install` and `cargo xtask package` (D823) both lay the folder out here.
+pub(crate) fn stage(build: &Build, dest: &Path, commit: &str) -> Result<u64> {
+    let mut bytes = 0;
+    for (src, rel) in sources(build) {
+        bytes += copy_tree(&src, &dest.join(rel))?;
+    }
+    let write = |name: &str, text: &str| {
+        std::fs::write(dest.join(name), text).map_err(|e| format!("{}: {e}", dest.join(name).display()))
+    };
+    write("compatibilitytool.vdf", COMPATIBILITYTOOL_VDF)?;
+    write("toolmanifest.vdf", TOOLMANIFEST_VDF)?;
+    write(MARKER, &format!("minwine compatibility tool (D812)\ncommit {commit}\nbytes {bytes}\n"))?;
+    Ok(bytes)
 }
 
 /// Remove `tools/minwine` when it is minwine's; false when absent.

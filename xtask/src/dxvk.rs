@@ -14,6 +14,15 @@ const SYSTEM32: &str = "target/guest/system32";
 /// directory.
 const X64: &str = "dxvk-3.2.1/x64";
 
+/// Where DXVK's licence goes with the staged DLLs (D823).
+const LICENSES: &str = "target/guest/licenses/dxvk";
+
+/// The vendored licence: the tag's `LICENSE`, byte for byte (the release
+/// asset has none), and minwine's source pointer (D823).
+const THIRD_PARTY: &str = "docs/third-party/dxvk";
+pub const LICENSE_FILES: [(&str, Option<&str>); 2] =
+    [("LICENSE", Some("a5cb1a6ded7d2d7e92d550ba28edd21be2d1d4044662b399887351023e30ce64")), ("SOURCE.txt", None)];
+
 /// The five DLLs of `x64/` and their SHA-256 (docs/m10-evidence/dxvk).
 pub const DLLS: [(&str, &str); 5] = [
     ("d3d8.dll", "9d9e7b65bdfc2c68f41188c5af9cdff6955bdd21ac414aa02c1f8e069b17f27c"),
@@ -23,9 +32,16 @@ pub const DLLS: [(&str, &str); 5] = [
     ("dxgi.dll", "eeada6e931a810333c8888dc7eea7195c7ed735ec8f7cebbbbb9ff6eac26e401"),
 ];
 
-/// Fetch the pinned archive if needed, check every DLL's hash, then copy
-/// them. A mismatch stops before anything is copied.
+/// Fetch the pinned archive if needed, check every DLL's and the licence's
+/// hash, then copy them, the licence into `target/guest/licenses/dxvk`
+/// (D823). A mismatch stops before anything is copied.
 pub fn stage(root: &Path) -> Result<()> {
+    stage_into(root, &root.join(SYSTEM32), &root.join(LICENSES))
+}
+
+/// [`stage`] into the System32 folder `dst`, the licence into `lic` (D823's
+/// package build).
+pub fn stage_into(root: &Path, dst: &Path, lic: &Path) -> Result<()> {
     m9::fetch(root, &m9::DXVK)?;
     let src = root.join(m9::DXVK.unpack_dir).join(X64);
     for (name, want) in DLLS {
@@ -34,12 +50,29 @@ pub fn stage(root: &Path) -> Result<()> {
             return Err(format!("{}: SHA-256 {got}, not the pinned {want} (D762)", src.join(name).display()));
         }
     }
-    let dst = root.join(SYSTEM32);
-    std::fs::create_dir_all(&dst).map_err(|e| format!("{}: {e}", dst.display()))?;
+    let third = root.join(THIRD_PARTY);
+    for (name, want) in LICENSE_FILES {
+        let path = third.join(name);
+        let got = m9::sha256_of(&path)?;
+        if want.is_some_and(|w| w != got) {
+            return Err(format!("{}: SHA-256 {got}, not the tag's (D823)", path.display()));
+        }
+    }
+    std::fs::create_dir_all(dst).map_err(|e| format!("{}: {e}", dst.display()))?;
     for (name, _) in DLLS {
         std::fs::copy(src.join(name), dst.join(name)).map_err(|e| format!("{}: {e}", dst.join(name).display()))?;
     }
-    println!("{}: staged {} DLLs into {}", m9::DXVK.name, DLLS.len(), dst.display());
+    std::fs::create_dir_all(lic).map_err(|e| format!("{}: {e}", lic.display()))?;
+    for (name, _) in LICENSE_FILES {
+        std::fs::copy(third.join(name), lic.join(name)).map_err(|e| format!("{}: {e}", lic.join(name).display()))?;
+    }
+    println!(
+        "{}: staged {} DLLs into {} and the licence into {}",
+        m9::DXVK.name,
+        DLLS.len(),
+        dst.display(),
+        lic.display()
+    );
     Ok(())
 }
 
@@ -53,6 +86,12 @@ mod tests {
         assert!(m9::PINS.iter().any(|p| p.name == m9::DXVK.name));
         for (name, hash) in DLLS {
             assert!(name.ends_with(".dll") && hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()));
+        }
+        // The vendored licence is the tag's, byte for byte (D823).
+        let third = crate::util::root().join(THIRD_PARTY);
+        for (name, hash) in LICENSE_FILES {
+            let got = m9::sha256_of(&third.join(name)).unwrap();
+            assert!(hash.is_none_or(|h| h == got), "{name}");
         }
         // None of DXVK's names is a guest DLL of minwine's or an absent one
         // (D735), so `guest-dlls` never overwrites a staged DLL.
