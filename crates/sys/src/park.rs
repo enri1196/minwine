@@ -139,7 +139,9 @@ pub fn park_if_requested() {
 }
 
 extern "C" fn on_park(_sig: i32, _info: *mut core::ffi::c_void, _ctx: *mut core::ffi::c_void) {
-    if !IN_HOST.with(Cell::get) {
+    // A direct Vulkan call (D827) runs the host's driver without the gate:
+    // the thread parks as the call returns, through the gate.
+    if !IN_HOST.with(Cell::get) && !crate::vulkan::defer_park() {
         park_now();
     }
 }

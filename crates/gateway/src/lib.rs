@@ -255,7 +255,7 @@ impl InProcessGateway {
         let copied = self.mem.read_parts(&mut parts).is_ok();
         let byte_offset = (offset_len != 0).then(|| i64::from_le_bytes(offset));
         let io = if copied { self.lock().fast_io(ctx, &t, byte_offset) } else { None };
-        let outcome = io.map(|io| io.run(&data, &self.locks));
+        let outcome = io.map(|io| io.run(&data, &self.locks, &*self.mem));
         if t.write && data.capacity() <= WRITE_BUFFER_KEEP {
             WRITE_BUFFER.set(data);
         }

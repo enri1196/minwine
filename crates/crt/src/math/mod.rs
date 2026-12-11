@@ -25,6 +25,7 @@ mod elementary;
 mod elementary_constants;
 mod error_constants;
 mod error_functions;
+mod exp_fast;
 mod exponential;
 mod fixed;
 mod gamma;

@@ -182,6 +182,11 @@ impl<F: Copy> Registry<F> {
         self.devices.get(&device).map(|d| d.instance)
     }
 
+    /// The devices of `instance`.
+    pub fn devices_of(&self, instance: u64) -> Vec<u64> {
+        self.devices.iter().filter(|(_, d)| d.instance == instance).map(|(&h, _)| h).collect()
+    }
+
     /// The instance a physical device belongs to.
     pub fn instance_of(&self, physical: u64) -> Option<u64> {
         self.physical.get(&physical).copied()

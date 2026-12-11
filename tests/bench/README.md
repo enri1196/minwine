@@ -63,7 +63,8 @@ failure or any other output fail the run instead of producing a timing.
 Imports must be standard Windows exports, never `Minwine*`: ntdll, kernel32
 and kernelbase, plus the CRT for `printf`, advapi32 for the `registry-*`
 workloads, user32 for the four window-message workloads (D547) and gdi32
-for the `gdi-*` workloads (D741).
+for the `gdi-*` workloads (D741). The `vk-*` workloads load
+`vulkan-1.dll` at run time and need a host Vulkan driver (D827).
 
 | workload | what one operation is |
 |---|---|
@@ -105,6 +106,13 @@ for the `gdi-*` workloads (D741).
 | `iocp-pipes` | one 512-byte chunk delivered through one of 16 byte-type named pipes whose overlapped server ends are bound to one completion port; two threads wait in `GetQueuedCompletionStatus`, check every byte, issue the pipe's next read (which pends, the pipe being empty) and then write its next chunk, so 16 reads are always in flight and every one completes on the engine's asynchronous path (M9 Task 44, row 3) |
 | `gdi-bitblt` | one `BitBlt` (SRCCOPY) of a whole 640x480 32 bpp DIB section onto another, both in memory DCs; one source pixel changed before and the destination's checked with `GetPixel` after (M9 Task 46, D741) |
 | `gdi-stretchdib-8bpp` | one `StretchDIBits` (SRCCOPY) of a whole 320x200 8 bpp DIB with a 256-colour table onto a 640x400 32 bpp DIB section in a memory DC, the return value checked; one source pixel changed before and its doubled pixel checked with `GetPixel` after (M9 Task 46, D741) |
+| `wait-signalled` | one `WaitForSingleObject(INFINITE)` on a manual-reset event already signalled, `WAIT_OBJECT_0` checked (D827) |
+| `file-read-4k` | one synchronous 4,096-byte `ReadFile` at offset 0 (an `OVERLAPPED` offset) of a cached file the program wrote; count and three bytes checked (D827) |
+| `file-read-1m` | `file-read-4k` with a 1 MiB file and read (D827) |
+| `file-open-close` | `CreateFileA` of an existing file for reading, then `CloseHandle` (D827) |
+| `vk-set-viewport` | one `vkCmdSetViewport` recorded into a primary command buffer through vulkan-1.dll; the buffer is ended (checked), reset and begun again every 1,000 commands (D827) |
+| `vk-bind-descriptor-sets` | `vk-set-viewport`'s loop with one `vkCmdBindDescriptorSets` of one storage-buffer set for a compute pipeline (D827) |
+| `vk-dispatch` | `vk-set-viewport`'s loop with one `vkCmdDispatch(1, 1, 1)` of that bound compute pipeline (D827) |
 
 The window-message workloads use message-only windows (a parent of
 `HWND_MESSAGE`), so they need no display: Wine and Proton run without

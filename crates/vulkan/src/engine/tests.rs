@@ -45,6 +45,9 @@ struct Seen {
     released: Vec<u64>,
     acquired_images: u32,
     presented: u32,
+    /// D827: each published device and the functions it offered.
+    published: Vec<(u64, Vec<&'static str>)>,
+    withdrawn: Vec<u64>,
 }
 
 struct FakeHost<'m> {
@@ -152,6 +155,17 @@ impl<'m> FakeHost<'m> {
 
 impl Host for FakeHost<'_> {
     type Fn = &'static str;
+
+    fn publish_device(&self, device: u64, fns: &[(u16, &'static str)]) {
+        for (i, f) in fns {
+            assert_eq!(nt_types::vulkan::COMMANDS[usize::from(*i)].name, *f, "a command's own function");
+        }
+        self.seen.borrow_mut().published.push((device, fns.iter().map(|&(_, f)| f).collect()));
+    }
+
+    fn withdraw_device(&self, device: u64) {
+        self.seen.borrow_mut().withdrawn.push(device);
+    }
 
     fn available(&self) -> bool {
         self.available
@@ -572,8 +586,13 @@ fn devices_queues_and_command_buffers() {
         vk(call(&e, &h, "vkCreateDevice", &[PHYSICAL, m.map(&dinfo), 0, dev])),
         result::ERROR_EXTENSION_NOT_PRESENT
     );
-    // Destroying the device forgets its queues.
+    // D827: the device offered its queue's and command buffers' commands
+    // for direct calls, and nothing of the device's own or the window
+    // system's.
+    assert_eq!(h.seen.borrow().published, [(DEVICE, vec!["vkQueueWaitIdle", "vkCmdSetDepthBias"])]);
+    // Destroying the device forgets its queues, after withdrawing it.
     call(&e, &h, "vkDestroyDevice", &[DEVICE, 0]).unwrap();
+    assert_eq!(h.seen.borrow().withdrawn, [DEVICE]);
     assert!(call(&e, &h, "vkQueueWaitIdle", &[QUEUE]).is_err());
     call(&e, &h, "vkDestroyInstance", &[INSTANCE, 0]).unwrap();
     assert!(call(&e, &h, "vkEnumeratePhysicalDevices", &[INSTANCE, count, 0]).is_err());
@@ -910,4 +929,27 @@ fn the_adapter_luid_is_filled_in() {
     let props = node(&m, 1_000_059_001, 840, ids);
     assert_eq!(vk(call(&e, &h, "vkGetPhysicalDeviceProperties2", &[PHYSICAL, props])), 0);
     assert_eq!(m.read_u64(luid(ids)), Ok(0x77), "the driver's own");
+}
+
+/// D827: which commands may be called directly.
+#[test]
+fn direct_commands() {
+    let direct = |n: &str| super::direct(command_index(n).unwrap());
+    for n in ["vkCmdDraw", "vkCmdSetViewport", "vkCmdBindDescriptorSets", "vkQueueSubmit", "vkEndCommandBuffer"] {
+        assert!(direct(n), "{n}");
+    }
+    for n in [
+        // The device's own: an unknown device is D761's failure value.
+        "vkDeviceWaitIdle",
+        "vkCreateBuffer",
+        "vkAllocateCommandBuffers",
+        // Served by minwine or the window system's.
+        "vkQueuePresentKHR",
+        "vkAcquireNextImageKHR",
+        "vkCreateInstance",
+        "vkGetPhysicalDeviceProperties",
+    ] {
+        assert!(!direct(n), "{n}");
+    }
+    assert!(!super::direct(u16::MAX));
 }

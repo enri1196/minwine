@@ -795,13 +795,7 @@ impl<H: Host> Runtime<H> {
                 format!("{}", mem.read_u32(info).map_or(-1, |v| v as i32))
             }
             th::AFFINITY_MASK => format!("{:#x}", mem.read_u64(info).unwrap_or(0)),
-            th::NAME_INFORMATION if length >= 16 => {
-                let name = mem.read_pod(GuestPtr::<UnicodeString>::new(info)).unwrap_or_default();
-                let buf = GuestPtr::<u16>::new(name.buffer.addr());
-                let n = usize::from(name.length).min(512) / 2;
-                let units: Vec<u16> = (0..n).map(|i| mem.read_pod(buf.add(i)).unwrap_or(0)).collect();
-                format!("{:?}", String::from_utf16_lossy(&units))
-            }
+            th::NAME_INFORMATION if length >= 16 => format!("{:?}", thread_name(mem, info)),
             _ => return,
         };
         let target = self
@@ -815,6 +809,16 @@ impl<H: Host> Runtime<H> {
         let secs = at.saturating_sub(trace.opened_ns) as f64 / 1e9;
         trace.event(format!("{secs:.3}\t{}\t{target}\t{class}\t{value}\t{st:#x}", self.tid()));
     }
+}
+
+/// The text of the `THREAD_NAME_INFORMATION` (a `UNICODE_STRING`) at
+/// `info`, at most 256 characters; unreadable parts read as NULs.
+pub(crate) fn thread_name(mem: &dyn guest_mem::GuestMemory, info: u64) -> String {
+    let name = mem.read_pod(GuestPtr::<UnicodeString>::new(info)).unwrap_or_default();
+    let buf = GuestPtr::<u16>::new(name.buffer.addr());
+    let n = usize::from(name.length).min(512) / 2;
+    let units: Vec<u16> = (0..n).map(|i| mem.read_pod(buf.add(i)).unwrap_or(0)).collect();
+    String::from_utf16_lossy(&units)
 }
 
 /// `STATUS_ALERTED`.

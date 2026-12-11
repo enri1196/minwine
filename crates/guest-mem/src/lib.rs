@@ -54,7 +54,17 @@ pub trait GuestMemory: Send + Sync {
     fn read_parts(&self, parts: &mut [(u64, &mut [u8])]) -> Result<(), MemError> {
         parts.iter_mut().try_for_each(|(addr, buf)| self.read(*addr, buf))
     }
+    /// Read up to `len` bytes of the file `fd` at `offset` straight into
+    /// guest memory at `addr` when the host's page cache holds them (D827).
+    /// Memory that cannot do so answers [`ReadInto::WouldBlock`], and the
+    /// caller stages the read.
+    fn read_fd_cached(&self, fd: std::os::fd::BorrowedFd<'_>, addr: u64, len: usize, offset: u64) -> ReadInto {
+        let _ = (fd, addr, len, offset);
+        ReadInto::WouldBlock
+    }
 }
+
+pub use sys::guest_copy::ReadInto;
 
 /// Convenience readers. Implemented for every [`GuestMemory`].
 pub trait GuestMemoryExt: GuestMemory {
@@ -281,6 +291,9 @@ impl GuestMemory for DirectMemory {
         let len = parts.iter().map(|p| p.1.len()).sum();
         let addr = parts.first().map_or(0, |p| p.0);
         self.0.read_parts(parts).map_err(|e| Self::error(addr, len, e))
+    }
+    fn read_fd_cached(&self, fd: std::os::fd::BorrowedFd<'_>, addr: u64, len: usize, offset: u64) -> ReadInto {
+        self.0.read_fd_cached(fd, addr, len, offset)
     }
 }
 

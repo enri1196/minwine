@@ -156,6 +156,13 @@
 //! control socket (its `control` option, one name per run) and the step
 //! sends it `:logging=1;` (D822). The table also has the 0.1% low and the
 //! mean of MangoHud's `cpu_load` and `gpu_load` columns.
+//! With `log-frames`, the engine's own threads are sampled at the step
+//! and again when the log ends (`threadcpu`, D827): every thread of the
+//! processes holding the run's mark (Proton's wineserver too), its time on
+//! a CPU over the log. `runs/<name>/threads.tsv` lists them, and the table
+//! gains the CPU per frame (`cpu_ms_per_frame`), the cores kept busy
+//! (`engine_cores`) and the busiest thread's CPU per frame
+//! (`top_thread_ms`).
 //!
 //! **Time marks** (D822). `mark <name>` records the time since the
 //! engine's launch (its spawn). `wait-like` and `wait-luma` poll the output
@@ -199,6 +206,7 @@ use crate::guest;
 use crate::m9check::{self, Json};
 use crate::sway;
 use crate::targets::{self, Target};
+use crate::threadcpu;
 use crate::util::{self, Result};
 use crate::wayland;
 
@@ -2390,6 +2398,8 @@ pub fn execute(run: &Run, fixtures: &Path, x: &Exec) -> Result<Outcome> {
     let mut marks = Vec::new();
     let mut stopped: Option<Status> = None;
     let mut end_now = false;
+    // The engine's threads sampled over a log a step started (D827).
+    let mut sampler: Option<std::thread::JoinHandle<CpuWindow>> = None;
     for s in &run.steps {
         let left = deadline.saturating_duration_since(Instant::now());
         let r: std::result::Result<String, String> = match s {
@@ -2472,6 +2482,9 @@ pub fn execute(run: &Run, fixtures: &Path, x: &Exec) -> Result<Outcome> {
             Step::LogFrames => {
                 let ms = millis(start.elapsed());
                 log_frames(&run.name).map(|d| {
+                    if let Some((LogFrom::Step, secs)) = run.frametimes {
+                        sampler = Some(sample_window(x.token.to_string(), Duration::from_secs(secs)));
+                    }
                     let detail = format!("{ms} ms after the launch: {d}");
                     marks.push(Mark { name: "log-frames".into(), ms, previous_ms: None, detail: d });
                     detail
@@ -2491,6 +2504,12 @@ pub fn execute(run: &Run, fixtures: &Path, x: &Exec) -> Result<Outcome> {
             break;
         }
     }
+    // The steps after `log-frames` outlast the log (`case` checks it), so
+    // the sampler has its second sample by now unless the run ended early.
+    let cpu = match sampler {
+        Some(h) if stopped.is_none() => h.join().ok(),
+        _ => None,
+    };
     let ended = if stopped.is_some() {
         // A program that already ended keeps its own status.
         if let Ok(Some(st)) = child.try_wait() {
@@ -2576,7 +2595,15 @@ pub fn execute(run: &Run, fixtures: &Path, x: &Exec) -> Result<Outcome> {
         };
         let text = format!("frametimes = mangohud {from} {secs}");
         match mangohud_stats(&out.join("mangohud")) {
-            Ok(f) => {
+            Ok(mut f) => {
+                if let Some(w) = &cpu {
+                    let (deltas, lost) = threadcpu::window(&w.start, &w.end);
+                    let t = threadcpu::totals(&deltas, f.frames, w.seconds);
+                    (f.cpu_ms_per_frame, f.engine_cores, f.top_thread_ms) =
+                        (t.ms_per_frame, t.cores, t.top_ms_per_frame);
+                    let _ =
+                        std::fs::write(out.join("threads.tsv"), threadcpu::table(&deltas, lost, f.frames, w.seconds));
+                }
                 checks.push((text, true, f.summary()));
                 frametimes = Some(f);
             }
@@ -2599,6 +2626,24 @@ pub fn execute(run: &Run, fixtures: &Path, x: &Exec) -> Result<Outcome> {
         frametimes,
         marks,
         state: Vec::new(),
+    })
+}
+
+/// Two samples of the engine's threads (D827), `seconds` apart.
+struct CpuWindow {
+    start: Vec<threadcpu::Sample>,
+    end: Vec<threadcpu::Sample>,
+    seconds: f64,
+}
+
+/// Samples the threads of the processes marked `token` now and `log` later,
+/// on a thread of its own, so the run's steps go on meanwhile.
+fn sample_window(token: String, log: Duration) -> std::thread::JoinHandle<CpuWindow> {
+    let (t0, start) = threadcpu::snapshot(&marked(&token));
+    std::thread::spawn(move || {
+        std::thread::sleep(log.saturating_sub(t0.elapsed()));
+        let (t1, end) = threadcpu::snapshot(&marked(&token));
+        CpuWindow { start, end, seconds: (t1 - t0).as_secs_f64() }
     })
 }
 
@@ -3544,14 +3589,22 @@ pub struct FrameStats {
     /// without them (D822).
     pub cpu_load: f64,
     pub gpu_load: f64,
+    /// The engine's own threads over the log (D827, `threadcpu`): their CPU
+    /// per frame (ms), the cores they kept busy, and the busiest thread's
+    /// CPU per frame (ms). NaN when not measured (a log not started by a
+    /// `log-frames` step).
+    pub cpu_ms_per_frame: f64,
+    pub engine_cores: f64,
+    pub top_thread_ms: f64,
     /// MangoHud's `elapsed` column in the first and last frame row, as
     /// written (not interpreted).
     pub elapsed: (String, String),
 }
 
-/// The statistics' names, in `frametimes.tsv`'s column order. The last
-/// four came with D822; a table without them reads them as NaN.
-pub const FRAME_COLUMNS: [&str; 16] = [
+/// The statistics' names, in `frametimes.tsv`'s column order. Four came
+/// with D822 and the last three with D827; a table without them reads them
+/// as NaN.
+pub const FRAME_COLUMNS: [&str; 19] = [
     "frames",
     "seconds",
     "mean_ms",
@@ -3568,13 +3621,17 @@ pub const FRAME_COLUMNS: [&str; 16] = [
     "low01_fps",
     "cpu_load",
     "gpu_load",
+    "cpu_ms_per_frame",
+    "engine_cores",
+    "top_thread_ms",
 ];
-/// How many of [`FRAME_COLUMNS`] every table has (D819's).
+/// How many of [`FRAME_COLUMNS`] every table has (D819's), and D822's.
 const FRAME_COLUMNS_D819: usize = 12;
+const FRAME_COLUMNS_D822: usize = 16;
 
 impl FrameStats {
     /// The statistics, as [`FRAME_COLUMNS`] names them.
-    pub fn values(&self) -> [f64; 16] {
+    pub fn values(&self) -> [f64; 19] {
         [
             self.frames as f64,
             self.seconds,
@@ -3592,6 +3649,9 @@ impl FrameStats {
             self.low01_fps,
             self.cpu_load,
             self.gpu_load,
+            self.cpu_ms_per_frame,
+            self.engine_cores,
+            self.top_thread_ms,
         ]
     }
 
@@ -3599,7 +3659,8 @@ impl FrameStats {
     fn summary(&self) -> String {
         format!(
             "{} frames in {:.1} s from {}: median {:.3} ms, p95 {:.3}, p99 {:.3}, 1% low {:.3} ms ({:.1} fps), \
-             0.1% low {:.3} ms ({:.1} fps), mean {:.1} fps, cpu {:.1} %, gpu {:.1} %; elapsed {}..{}",
+             0.1% low {:.3} ms ({:.1} fps), mean {:.1} fps, cpu {:.1} %, gpu {:.1} %, engine cpu {:.3} ms per frame \
+             ({:.2} cores, busiest thread {:.3} ms); elapsed {}..{}",
             self.frames,
             self.seconds,
             self.file,
@@ -3613,6 +3674,9 @@ impl FrameStats {
             self.mean_fps,
             self.cpu_load,
             self.gpu_load,
+            self.cpu_ms_per_frame,
+            self.engine_cores,
+            self.top_thread_ms,
             self.elapsed.0,
             self.elapsed.1
         )
@@ -3669,6 +3733,9 @@ pub fn frame_stats(file: &str, ft: &[f64], elapsed: (String, String)) -> Result<
         low01_fps: 1000.0 / low01,
         cpu_load: f64::NAN,
         gpu_load: f64::NAN,
+        cpu_ms_per_frame: f64::NAN,
+        engine_cores: f64::NAN,
+        top_thread_ms: f64::NAN,
         elapsed,
     })
 }
@@ -3783,9 +3850,9 @@ fn read_frametimes(dir: &Path) -> Result<Vec<(String, String, Vec<f64>)>> {
     let text = util::read(&path)?;
     let mut lines = text.lines();
     let header: Vec<&str> = lines.next().unwrap_or_default().split('\t').collect();
-    // D819's tables have the first twelve columns; D822's all of them.
+    // D819's tables have the first twelve columns, D822's sixteen, D827's all.
     let have = header.iter().skip(2).zip(FRAME_COLUMNS).take_while(|(h, c)| *h == c).count();
-    if have != FRAME_COLUMNS_D819 && have != FRAME_COLUMNS.len() {
+    if ![FRAME_COLUMNS_D819, FRAME_COLUMNS_D822, FRAME_COLUMNS.len()].contains(&have) {
         return Err(format!("{}: not a frametimes.tsv of this runner", path.display()));
     }
     let mut rows = Vec::new();
@@ -3842,8 +3909,20 @@ pub fn compare_frametimes(
     for (i, name) in FRAME_COLUMNS.iter().enumerate() {
         let col = |rows: &[(String, String, Vec<f64>)]| mean_sd(&rows.iter().map(|r| r.2[i]).collect::<Vec<_>>());
         let ((ma, sa), (mb, sb)) = (col(a), col(b));
-        let ratio = if ["median_ms", "p95_ms", "p99_ms", "mean_fps", "mean_ms", "low1_ms", "low01_ms", "cpu_load"]
-            .contains(name)
+        let ratio = if [
+            "median_ms",
+            "p95_ms",
+            "p99_ms",
+            "mean_fps",
+            "mean_ms",
+            "low1_ms",
+            "low01_ms",
+            "cpu_load",
+            "cpu_ms_per_frame",
+            "engine_cores",
+            "top_thread_ms",
+        ]
+        .contains(name)
         {
             format!("{:.4}", mb / ma)
         } else {
@@ -3854,7 +3933,8 @@ pub fn compare_frametimes(
     let _ = writeln!(
         s,
         "\n# B/A above 1: B's frames take longer (mean, median, p95, p99, the 1% and 0.1% lows), B renders more \
-         frames per second (mean_fps), or B's system CPU load is higher (cpu_load, MangoHud's, %)."
+         frames per second (mean_fps), B's system CPU load is higher (cpu_load, MangoHud's, %), or B's own \
+         threads spend more CPU per frame (cpu_ms_per_frame, top_thread_ms) or keep more cores busy (engine_cores)."
     );
     s
 }

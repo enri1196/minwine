@@ -831,11 +831,12 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
         }),
         Sysno::NtResetWriteWatch => Ok(LocalRequest::ResetWriteWatch { process: Handle(a[0]), base: a[1], size: a[2] }),
         // D754: an unknown command is refused before anything is read; the
-        // block is copied in once, here.
+        // block is copied in once, here. D827's FAST_DEVICES query takes the
+        // same shape.
         Sysno::MinwineVulkan => {
             let command = u16::try_from(a[0])
                 .ok()
-                .filter(|&c| usize::from(c) < nt_types::vulkan::COMMANDS.len())
+                .filter(|&c| usize::from(c) < nt_types::vulkan::COMMANDS.len() || c == nt_types::vulkan::FAST_DEVICES)
                 .ok_or(NtStatus::INVALID_PARAMETER_1)?;
             let result = out_ptr(a[2], 8)?;
             if a[1] == 0 {

@@ -29,6 +29,7 @@ mod steamgen;
 mod sway;
 mod target_run;
 mod targets;
+mod threadcpu;
 mod tone;
 mod util;
 mod vkd3d;

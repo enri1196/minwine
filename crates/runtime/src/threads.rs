@@ -63,6 +63,11 @@ impl ThreadInfo {
         self.host_tid.store(tid, Ordering::Release);
     }
 
+    /// The host thread running this guest thread, 0 before it runs.
+    pub fn host_tid(&self) -> u32 {
+        self.host_tid.load(Ordering::Acquire)
+    }
+
     /// Move the thread's alerts to word `i` of `arena`, which it has
     /// claimed (D423); an alert pending in the host goes along. Before the
     /// thread runs, or while it cannot wait (process start).

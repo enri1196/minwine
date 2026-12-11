@@ -87,13 +87,32 @@ memset:
     .seh_endproc
 
     // Leaf functions without a frame need no unwind info.
+    //
+    // `memcmp` and `strlen` take 16 bytes at a step with SSE2 (D827): a
+    // byte loop was a tenth of a game's main thread. XMM0 and XMM1 are
+    // volatile in Win64.
     .globl memcmp
     .def memcmp; .scl 2; .type 32; .endef
 memcmp:
+    cmp r8, 16
+    jb 4f
+8:
+    movdqu xmm0, [rcx]
+    movdqu xmm1, [rdx]
+    pcmpeqb xmm0, xmm1
+    pmovmskb eax, xmm0
+    xor eax, 0xffff
+    jnz 9f
+    add rcx, 16
+    add rdx, 16
+    sub r8, 16
+    cmp r8, 16
+    jae 8b
+4:
     xor eax, eax
     test r8, r8
     jz 5f
-4:
+10:
     movzx eax, byte ptr [rcx]
     movzx r9d, byte ptr [rdx]
     sub eax, r9d
@@ -101,8 +120,15 @@ memcmp:
     inc rcx
     inc rdx
     dec r8
-    jnz 4b
+    jnz 10b
 5:
+    ret
+9:
+    // The first differing byte of the block.
+    bsf eax, eax
+    movzx r9d, byte ptr [rdx + rax]
+    movzx eax, byte ptr [rcx + rax]
+    sub eax, r9d
     ret
 
     .globl bcmp
@@ -110,17 +136,35 @@ memcmp:
 bcmp:
     jmp memcmp
 
+    // Aligned 16-byte loads never cross a page, so reading the whole block
+    // that holds the terminator cannot fault where a byte loop would not.
     .globl strlen
     .def strlen; .scl 2; .type 32; .endef
 strlen:
+    mov rdx, rcx
     mov rax, rcx
+    and rax, -16
+    pxor xmm0, xmm0
+    movdqa xmm1, [rax]
+    pcmpeqb xmm1, xmm0
+    pmovmskb r8d, xmm1
+    and ecx, 15
+    shr r8d, cl
+    test r8d, r8d
+    jnz 7f
 6:
-    cmp byte ptr [rax], 0
-    je 7f
-    inc rax
-    jmp 6b
+    add rax, 16
+    movdqa xmm1, [rax]
+    pcmpeqb xmm1, xmm0
+    pmovmskb r8d, xmm1
+    test r8d, r8d
+    jz 6b
+    bsf r8d, r8d
+    add rax, r8
+    sub rax, rdx
+    ret
 7:
-    sub rax, rcx
+    bsf eax, r8d
     ret
 
     // `___chkstk_ms`: LLVM calls it before allocating a frame of 4 KiB or

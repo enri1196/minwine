@@ -12,6 +12,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use crate::conformance;
 use crate::guest;
 use crate::util::{self, Result};
+use crate::{m9check, sway};
 
 const MANIFEST: &str = "tests/bench/manifest.txt";
 const ENGINES: &str = "tests/bench/engines.txt";
@@ -484,6 +485,46 @@ pub(crate) struct Engine {
     reference: String,
     /// Metadata lines describing the build (D102 for the installed Wine).
     build: String,
+    /// The run's own headless compositor's socket, for a `vk-*` workload
+    /// under Wine or Proton (D827).
+    wayland: Option<PathBuf>,
+}
+
+/// A headless sway owned by the run (D827). A Unix socket path has at most
+/// 107 bytes, so its directory is a short one under the temporary
+/// directory; its log is copied into the run directory when it stops.
+struct Compositor {
+    sway: Option<sway::Sway>,
+    dir: PathBuf,
+    log: PathBuf,
+}
+
+impl Compositor {
+    fn start(run: &Path) -> Result<Compositor> {
+        use std::os::unix::fs::PermissionsExt;
+        let sway_program =
+            m9check::on_path("sway").ok_or("bench: the vk-* workloads under Wine or Proton need sway")?;
+        let swaymsg_program = m9check::on_path("swaymsg").ok_or("bench: the vk-* workloads need swaymsg (sway)")?;
+        let dir = std::env::temp_dir().join(format!("minwine-bench-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+        let mut c = Compositor { sway: None, dir, log: run.join("compositor.log") };
+        c.sway = Some(sway::start(&sway_program, &swaymsg_program, &c.dir, &sway::Options::default(), sway::START)?);
+        Ok(c)
+    }
+
+    fn socket(&self) -> Option<PathBuf> {
+        self.sway.as_ref().map(sway::Sway::socket)
+    }
+}
+
+impl Drop for Compositor {
+    fn drop(&mut self) {
+        drop(self.sway.take());
+        let _ = std::fs::copy(self.dir.join("sway.log"), &self.log);
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
 }
 
 /// The environment a Wine-based engine runs with; the same values as the
@@ -571,10 +612,15 @@ impl Engine {
             program: cli.to_path_buf(),
             system32: root.join("target/guest/system32"),
             prefix: run.join("engines/minwine/prefix"),
-            env: Vec::new(),
+            // Mesa's RADV writes a notice to stderr for a GPU it does not
+            // count as conformant (an APU's, D827); minwine's stderr is
+            // validated, and the notice is the host driver's, not the
+            // workload's.
+            env: vec![("MESA_VK_IGNORE_CONFORMANCE_WARNING".into(), "1".into())],
             pin: None,
             reference: "this build".into(),
             build: String::new(),
+            wayland: None,
         }
     }
 
@@ -590,6 +636,7 @@ impl Engine {
             pin: None,
             reference: String::new(),
             build: String::new(),
+            wayland: None,
         }
     }
 
@@ -611,6 +658,7 @@ impl Engine {
             pin: None,
             reference: String::new(),
             build: String::new(),
+            wayland: None,
         }
     }
 
@@ -636,6 +684,13 @@ impl Engine {
         cmd.arg(exe).current_dir(work).envs(self.env.iter().map(|(k, v)| (k, v)));
         if self.kind != Kind::Minwine {
             cmd.env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY");
+            // winevulkan needs a display driver even for a device without a
+            // surface (D827): a `vk-*` workload gets the run's own headless
+            // compositor, by its socket's absolute path, never the user's.
+            let vk = exe.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("bench_vk_"));
+            if let (true, Some(socket)) = (vk, &self.wayland) {
+                cmd.env("WAYLAND_DISPLAY", socket);
+            }
         }
         cmd
     }
@@ -1273,6 +1328,17 @@ pub fn compare(root: &Path, opts: Options) -> Result<()> {
         })
         .collect::<Result<_>>()?;
     println!("benchmark run: {}", run.display());
+    // D827: winevulkan needs a display even for a device without a
+    // surface; the run owns a headless sway for the `vk-*` workloads.
+    let vk = workloads.iter().any(|w| w.exe.starts_with("bench_vk_"));
+    let sway = if vk && kinds.iter().any(|&k| k != Kind::Minwine) { Some(Compositor::start(&run)?) } else { None };
+    let engines: Vec<Engine> = engines
+        .into_iter()
+        .map(|e| Engine {
+            wayland: sway.as_ref().filter(|_| e.kind != Kind::Minwine).and_then(Compositor::socket),
+            ..e
+        })
+        .collect();
     let mut meta = metadata(root, &minwine, "comparison")?;
     meta.push_str(&format!(
         "warmups={warmups}\nsamples={samples}\norder=rotating per round\ntimeout={TIMEOUT:?}\nfirst-timeout={FIRST_TIMEOUT:?}\n"
@@ -1371,7 +1437,7 @@ mod tests {
     #[test]
     fn validates_checked_in_manifest_and_unready_work() {
         let workloads = load(&util::root()).unwrap();
-        assert_eq!(workloads.iter().filter(|w| w.state == State::Ready).count(), 38);
+        assert_eq!(workloads.iter().filter(|w| w.state == State::Ready).count(), 45);
         assert!(workloads.iter().any(|w| w.id == "heap-contention"
             && w.state == State::Ready
             && w.exe == "bench_heap_contention.exe"

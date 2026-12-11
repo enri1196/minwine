@@ -2,6 +2,8 @@
 //! The commands' thunks: each stores its arguments in a block and makes
 //! one `MinwineVulkan` call (D754). Exported ones are named in
 //! `exports.def`; the rest are reached through `vkGet*ProcAddr`.
+//! A command of a queue or a command buffer first asks for a direct
+//! call of the host's function (D827, `ptr::direct`).
 
 #![allow(non_snake_case, clippy::too_many_arguments, clippy::unnecessary_cast)]
 
@@ -94,12 +96,18 @@ pub extern "system" fn vkGetDeviceQueue(a0: u64, a1: u32, a2: u32, a3: u64) {
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkQueueSubmit(a0: u64, a1: u32, a2: u64, a3: u64) -> i32 {
-    call(19, &[a0, u64::from(a1), a2, a3]) as u32 as i32
+    match crate::ptr::direct(a0, 19) {
+        0 => { call(19, &[a0, u64::from(a1), a2, a3]) as u32 as i32 }
+        f => crate::ptr::direct_call(19, f, |g: extern "sysv64" fn(u64, u32, u64, u64) -> i32| g(a0, a1, a2, a3)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkQueueWaitIdle(a0: u64) -> i32 {
-    call(20, &[a0]) as u32 as i32
+    match crate::ptr::direct(a0, 20) {
+        0 => { call(20, &[a0]) as u32 as i32 }
+        f => crate::ptr::direct_call(20, f, |g: extern "sysv64" fn(u64) -> i32| g(a0)),
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -174,7 +182,10 @@ pub extern "system" fn vkGetPhysicalDeviceSparseImageFormatProperties(a0: u64, a
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkQueueBindSparse(a0: u64, a1: u32, a2: u64, a3: u64) -> i32 {
-    call(35, &[a0, u64::from(a1), a2, a3]) as u32 as i32
+    match crate::ptr::direct(a0, 35) {
+        0 => { call(35, &[a0, u64::from(a1), a2, a3]) as u32 as i32 }
+        f => crate::ptr::direct_call(35, f, |g: extern "sysv64" fn(u64, u32, u64, u64) -> i32| g(a0, a1, a2, a3)),
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -471,281 +482,455 @@ pub extern "system" fn vkFreeCommandBuffers(a0: u64, a1: u64, a2: u32, a3: u64) 
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkBeginCommandBuffer(a0: u64, a1: u64) -> i32 {
-    call(95, &[a0, a1]) as u32 as i32
+    match crate::ptr::direct(a0, 95) {
+        0 => { call(95, &[a0, a1]) as u32 as i32 }
+        f => crate::ptr::direct_call(95, f, |g: extern "sysv64" fn(u64, u64) -> i32| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkEndCommandBuffer(a0: u64) -> i32 {
-    call(96, &[a0]) as u32 as i32
+    match crate::ptr::direct(a0, 96) {
+        0 => { call(96, &[a0]) as u32 as i32 }
+        f => crate::ptr::direct_call(96, f, |g: extern "sysv64" fn(u64) -> i32| g(a0)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkResetCommandBuffer(a0: u64, a1: u32) -> i32 {
-    call(97, &[a0, u64::from(a1)]) as u32 as i32
+    match crate::ptr::direct(a0, 97) {
+        0 => { call(97, &[a0, u64::from(a1)]) as u32 as i32 }
+        f => crate::ptr::direct_call(97, f, |g: extern "sysv64" fn(u64, u32) -> i32| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdBindPipeline(a0: u64, a1: u32, a2: u64) {
-    call(98, &[a0, u64::from(a1), a2]);
+    match crate::ptr::direct(a0, 98) {
+        0 => { call(98, &[a0, u64::from(a1), a2]); }
+        f => crate::ptr::direct_call(98, f, |g: extern "sysv64" fn(u64, u32, u64)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkCmdSetAttachmentFeedbackLoopEnableEXT(a0: u64, a1: u32) {
-    call(99, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 99) {
+        0 => { call(99, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(99, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdSetViewport(a0: u64, a1: u32, a2: u32, a3: u64) {
-    call(100, &[a0, u64::from(a1), u64::from(a2), a3]);
+    match crate::ptr::direct(a0, 100) {
+        0 => { call(100, &[a0, u64::from(a1), u64::from(a2), a3]); }
+        f => crate::ptr::direct_call(100, f, |g: extern "sysv64" fn(u64, u32, u32, u64)| g(a0, a1, a2, a3)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdSetScissor(a0: u64, a1: u32, a2: u32, a3: u64) {
-    call(101, &[a0, u64::from(a1), u64::from(a2), a3]);
+    match crate::ptr::direct(a0, 101) {
+        0 => { call(101, &[a0, u64::from(a1), u64::from(a2), a3]); }
+        f => crate::ptr::direct_call(101, f, |g: extern "sysv64" fn(u64, u32, u32, u64)| g(a0, a1, a2, a3)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdSetLineWidth(a0: u64, a1: f32) {
-    call(102, &[a0, u64::from(a1.to_bits())]);
+    match crate::ptr::direct(a0, 102) {
+        0 => { call(102, &[a0, u64::from(a1.to_bits())]); }
+        f => crate::ptr::direct_call(102, f, |g: extern "sysv64" fn(u64, f32)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdSetDepthBias(a0: u64, a1: f32, a2: f32, a3: f32) {
-    call(103, &[a0, u64::from(a1.to_bits()), u64::from(a2.to_bits()), u64::from(a3.to_bits())]);
+    match crate::ptr::direct(a0, 103) {
+        0 => { call(103, &[a0, u64::from(a1.to_bits()), u64::from(a2.to_bits()), u64::from(a3.to_bits())]); }
+        f => crate::ptr::direct_call(103, f, |g: extern "sysv64" fn(u64, f32, f32, f32)| g(a0, a1, a2, a3)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdSetBlendConstants(a0: u64, a1: u64) {
-    call(104, &[a0, a1]);
+    match crate::ptr::direct(a0, 104) {
+        0 => { call(104, &[a0, a1]); }
+        f => crate::ptr::direct_call(104, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdSetDepthBounds(a0: u64, a1: f32, a2: f32) {
-    call(105, &[a0, u64::from(a1.to_bits()), u64::from(a2.to_bits())]);
+    match crate::ptr::direct(a0, 105) {
+        0 => { call(105, &[a0, u64::from(a1.to_bits()), u64::from(a2.to_bits())]); }
+        f => crate::ptr::direct_call(105, f, |g: extern "sysv64" fn(u64, f32, f32)| g(a0, a1, a2)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdSetStencilCompareMask(a0: u64, a1: u32, a2: u32) {
-    call(106, &[a0, u64::from(a1), u64::from(a2)]);
+    match crate::ptr::direct(a0, 106) {
+        0 => { call(106, &[a0, u64::from(a1), u64::from(a2)]); }
+        f => crate::ptr::direct_call(106, f, |g: extern "sysv64" fn(u64, u32, u32)| g(a0, a1, a2)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdSetStencilWriteMask(a0: u64, a1: u32, a2: u32) {
-    call(107, &[a0, u64::from(a1), u64::from(a2)]);
+    match crate::ptr::direct(a0, 107) {
+        0 => { call(107, &[a0, u64::from(a1), u64::from(a2)]); }
+        f => crate::ptr::direct_call(107, f, |g: extern "sysv64" fn(u64, u32, u32)| g(a0, a1, a2)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdSetStencilReference(a0: u64, a1: u32, a2: u32) {
-    call(108, &[a0, u64::from(a1), u64::from(a2)]);
+    match crate::ptr::direct(a0, 108) {
+        0 => { call(108, &[a0, u64::from(a1), u64::from(a2)]); }
+        f => crate::ptr::direct_call(108, f, |g: extern "sysv64" fn(u64, u32, u32)| g(a0, a1, a2)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdBindDescriptorSets(a0: u64, a1: u32, a2: u64, a3: u32, a4: u32, a5: u64, a6: u32, a7: u64) {
-    call(109, &[a0, u64::from(a1), a2, u64::from(a3), u64::from(a4), a5, u64::from(a6), a7]);
+    match crate::ptr::direct(a0, 109) {
+        0 => { call(109, &[a0, u64::from(a1), a2, u64::from(a3), u64::from(a4), a5, u64::from(a6), a7]); }
+        f => crate::ptr::direct_call(109, f, |g: extern "sysv64" fn(u64, u32, u64, u32, u32, u64, u32, u64)| g(a0, a1, a2, a3, a4, a5, a6, a7)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdBindIndexBuffer(a0: u64, a1: u64, a2: u64, a3: u32) {
-    call(110, &[a0, a1, a2, u64::from(a3)]);
+    match crate::ptr::direct(a0, 110) {
+        0 => { call(110, &[a0, a1, a2, u64::from(a3)]); }
+        f => crate::ptr::direct_call(110, f, |g: extern "sysv64" fn(u64, u64, u64, u32)| g(a0, a1, a2, a3)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdBindVertexBuffers(a0: u64, a1: u32, a2: u32, a3: u64, a4: u64) {
-    call(111, &[a0, u64::from(a1), u64::from(a2), a3, a4]);
+    match crate::ptr::direct(a0, 111) {
+        0 => { call(111, &[a0, u64::from(a1), u64::from(a2), a3, a4]); }
+        f => crate::ptr::direct_call(111, f, |g: extern "sysv64" fn(u64, u32, u32, u64, u64)| g(a0, a1, a2, a3, a4)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdDraw(a0: u64, a1: u32, a2: u32, a3: u32, a4: u32) {
-    call(112, &[a0, u64::from(a1), u64::from(a2), u64::from(a3), u64::from(a4)]);
+    match crate::ptr::direct(a0, 112) {
+        0 => { call(112, &[a0, u64::from(a1), u64::from(a2), u64::from(a3), u64::from(a4)]); }
+        f => crate::ptr::direct_call(112, f, |g: extern "sysv64" fn(u64, u32, u32, u32, u32)| g(a0, a1, a2, a3, a4)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdDrawIndexed(a0: u64, a1: u32, a2: u32, a3: u32, a4: u32, a5: u32) {
-    call(113, &[a0, u64::from(a1), u64::from(a2), u64::from(a3), u64::from(a4), u64::from(a5)]);
+    match crate::ptr::direct(a0, 113) {
+        0 => { call(113, &[a0, u64::from(a1), u64::from(a2), u64::from(a3), u64::from(a4), u64::from(a5)]); }
+        f => crate::ptr::direct_call(113, f, |g: extern "sysv64" fn(u64, u32, u32, u32, u32, u32)| g(a0, a1, a2, a3, a4, a5)),
+    }
 }
 
 pub extern "system" fn vkCmdDrawMultiEXT(a0: u64, a1: u32, a2: u64, a3: u32, a4: u32, a5: u32) {
-    call(114, &[a0, u64::from(a1), a2, u64::from(a3), u64::from(a4), u64::from(a5)]);
+    match crate::ptr::direct(a0, 114) {
+        0 => { call(114, &[a0, u64::from(a1), a2, u64::from(a3), u64::from(a4), u64::from(a5)]); }
+        f => crate::ptr::direct_call(114, f, |g: extern "sysv64" fn(u64, u32, u64, u32, u32, u32)| g(a0, a1, a2, a3, a4, a5)),
+    }
 }
 
 pub extern "system" fn vkCmdDrawMultiIndexedEXT(a0: u64, a1: u32, a2: u64, a3: u32, a4: u32, a5: u32, a6: u64) {
-    call(115, &[a0, u64::from(a1), a2, u64::from(a3), u64::from(a4), u64::from(a5), a6]);
+    match crate::ptr::direct(a0, 115) {
+        0 => { call(115, &[a0, u64::from(a1), a2, u64::from(a3), u64::from(a4), u64::from(a5), a6]); }
+        f => crate::ptr::direct_call(115, f, |g: extern "sysv64" fn(u64, u32, u64, u32, u32, u32, u64)| g(a0, a1, a2, a3, a4, a5, a6)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdDrawIndirect(a0: u64, a1: u64, a2: u64, a3: u32, a4: u32) {
-    call(116, &[a0, a1, a2, u64::from(a3), u64::from(a4)]);
+    match crate::ptr::direct(a0, 116) {
+        0 => { call(116, &[a0, a1, a2, u64::from(a3), u64::from(a4)]); }
+        f => crate::ptr::direct_call(116, f, |g: extern "sysv64" fn(u64, u64, u64, u32, u32)| g(a0, a1, a2, a3, a4)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdDrawIndexedIndirect(a0: u64, a1: u64, a2: u64, a3: u32, a4: u32) {
-    call(117, &[a0, a1, a2, u64::from(a3), u64::from(a4)]);
+    match crate::ptr::direct(a0, 117) {
+        0 => { call(117, &[a0, a1, a2, u64::from(a3), u64::from(a4)]); }
+        f => crate::ptr::direct_call(117, f, |g: extern "sysv64" fn(u64, u64, u64, u32, u32)| g(a0, a1, a2, a3, a4)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdDispatch(a0: u64, a1: u32, a2: u32, a3: u32) {
-    call(118, &[a0, u64::from(a1), u64::from(a2), u64::from(a3)]);
+    match crate::ptr::direct(a0, 118) {
+        0 => { call(118, &[a0, u64::from(a1), u64::from(a2), u64::from(a3)]); }
+        f => crate::ptr::direct_call(118, f, |g: extern "sysv64" fn(u64, u32, u32, u32)| g(a0, a1, a2, a3)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdDispatchIndirect(a0: u64, a1: u64, a2: u64) {
-    call(119, &[a0, a1, a2]);
+    match crate::ptr::direct(a0, 119) {
+        0 => { call(119, &[a0, a1, a2]); }
+        f => crate::ptr::direct_call(119, f, |g: extern "sysv64" fn(u64, u64, u64)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkCmdSubpassShadingHUAWEI(a0: u64) {
-    call(120, &[a0]);
+    match crate::ptr::direct(a0, 120) {
+        0 => { call(120, &[a0]); }
+        f => crate::ptr::direct_call(120, f, |g: extern "sysv64" fn(u64)| g(a0)),
+    }
 }
 
 pub extern "system" fn vkCmdDrawClusterHUAWEI(a0: u64, a1: u32, a2: u32, a3: u32) {
-    call(121, &[a0, u64::from(a1), u64::from(a2), u64::from(a3)]);
+    match crate::ptr::direct(a0, 121) {
+        0 => { call(121, &[a0, u64::from(a1), u64::from(a2), u64::from(a3)]); }
+        f => crate::ptr::direct_call(121, f, |g: extern "sysv64" fn(u64, u32, u32, u32)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdDrawClusterIndirectHUAWEI(a0: u64, a1: u64, a2: u64) {
-    call(122, &[a0, a1, a2]);
+    match crate::ptr::direct(a0, 122) {
+        0 => { call(122, &[a0, a1, a2]); }
+        f => crate::ptr::direct_call(122, f, |g: extern "sysv64" fn(u64, u64, u64)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkCmdUpdatePipelineIndirectBufferNV(a0: u64, a1: u32, a2: u64) {
-    call(123, &[a0, u64::from(a1), a2]);
+    match crate::ptr::direct(a0, 123) {
+        0 => { call(123, &[a0, u64::from(a1), a2]); }
+        f => crate::ptr::direct_call(123, f, |g: extern "sysv64" fn(u64, u32, u64)| g(a0, a1, a2)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdCopyBuffer(a0: u64, a1: u64, a2: u64, a3: u32, a4: u64) {
-    call(124, &[a0, a1, a2, u64::from(a3), a4]);
+    match crate::ptr::direct(a0, 124) {
+        0 => { call(124, &[a0, a1, a2, u64::from(a3), a4]); }
+        f => crate::ptr::direct_call(124, f, |g: extern "sysv64" fn(u64, u64, u64, u32, u64)| g(a0, a1, a2, a3, a4)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdCopyImage(a0: u64, a1: u64, a2: u32, a3: u64, a4: u32, a5: u32, a6: u64) {
-    call(125, &[a0, a1, u64::from(a2), a3, u64::from(a4), u64::from(a5), a6]);
+    match crate::ptr::direct(a0, 125) {
+        0 => { call(125, &[a0, a1, u64::from(a2), a3, u64::from(a4), u64::from(a5), a6]); }
+        f => crate::ptr::direct_call(125, f, |g: extern "sysv64" fn(u64, u64, u32, u64, u32, u32, u64)| g(a0, a1, a2, a3, a4, a5, a6)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdBlitImage(a0: u64, a1: u64, a2: u32, a3: u64, a4: u32, a5: u32, a6: u64, a7: u32) {
-    call(126, &[a0, a1, u64::from(a2), a3, u64::from(a4), u64::from(a5), a6, u64::from(a7)]);
+    match crate::ptr::direct(a0, 126) {
+        0 => { call(126, &[a0, a1, u64::from(a2), a3, u64::from(a4), u64::from(a5), a6, u64::from(a7)]); }
+        f => crate::ptr::direct_call(126, f, |g: extern "sysv64" fn(u64, u64, u32, u64, u32, u32, u64, u32)| g(a0, a1, a2, a3, a4, a5, a6, a7)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdCopyBufferToImage(a0: u64, a1: u64, a2: u64, a3: u32, a4: u32, a5: u64) {
-    call(127, &[a0, a1, a2, u64::from(a3), u64::from(a4), a5]);
+    match crate::ptr::direct(a0, 127) {
+        0 => { call(127, &[a0, a1, a2, u64::from(a3), u64::from(a4), a5]); }
+        f => crate::ptr::direct_call(127, f, |g: extern "sysv64" fn(u64, u64, u64, u32, u32, u64)| g(a0, a1, a2, a3, a4, a5)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdCopyImageToBuffer(a0: u64, a1: u64, a2: u32, a3: u64, a4: u32, a5: u64) {
-    call(128, &[a0, a1, u64::from(a2), a3, u64::from(a4), a5]);
+    match crate::ptr::direct(a0, 128) {
+        0 => { call(128, &[a0, a1, u64::from(a2), a3, u64::from(a4), a5]); }
+        f => crate::ptr::direct_call(128, f, |g: extern "sysv64" fn(u64, u64, u32, u64, u32, u64)| g(a0, a1, a2, a3, a4, a5)),
+    }
 }
 
 pub extern "system" fn vkCmdCopyMemoryIndirectNV(a0: u64, a1: u64, a2: u32, a3: u32) {
-    call(129, &[a0, a1, u64::from(a2), u64::from(a3)]);
+    match crate::ptr::direct(a0, 129) {
+        0 => { call(129, &[a0, a1, u64::from(a2), u64::from(a3)]); }
+        f => crate::ptr::direct_call(129, f, |g: extern "sysv64" fn(u64, u64, u32, u32)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdCopyMemoryToImageIndirectNV(a0: u64, a1: u64, a2: u32, a3: u32, a4: u64, a5: u32, a6: u64) {
-    call(130, &[a0, a1, u64::from(a2), u64::from(a3), a4, u64::from(a5), a6]);
+    match crate::ptr::direct(a0, 130) {
+        0 => { call(130, &[a0, a1, u64::from(a2), u64::from(a3), a4, u64::from(a5), a6]); }
+        f => crate::ptr::direct_call(130, f, |g: extern "sysv64" fn(u64, u64, u32, u32, u64, u32, u64)| g(a0, a1, a2, a3, a4, a5, a6)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdUpdateBuffer(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) {
-    call(131, &[a0, a1, a2, a3, a4]);
+    match crate::ptr::direct(a0, 131) {
+        0 => { call(131, &[a0, a1, a2, a3, a4]); }
+        f => crate::ptr::direct_call(131, f, |g: extern "sysv64" fn(u64, u64, u64, u64, u64)| g(a0, a1, a2, a3, a4)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdFillBuffer(a0: u64, a1: u64, a2: u64, a3: u64, a4: u32) {
-    call(132, &[a0, a1, a2, a3, u64::from(a4)]);
+    match crate::ptr::direct(a0, 132) {
+        0 => { call(132, &[a0, a1, a2, a3, u64::from(a4)]); }
+        f => crate::ptr::direct_call(132, f, |g: extern "sysv64" fn(u64, u64, u64, u64, u32)| g(a0, a1, a2, a3, a4)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdClearColorImage(a0: u64, a1: u64, a2: u32, a3: u64, a4: u32, a5: u64) {
-    call(133, &[a0, a1, u64::from(a2), a3, u64::from(a4), a5]);
+    match crate::ptr::direct(a0, 133) {
+        0 => { call(133, &[a0, a1, u64::from(a2), a3, u64::from(a4), a5]); }
+        f => crate::ptr::direct_call(133, f, |g: extern "sysv64" fn(u64, u64, u32, u64, u32, u64)| g(a0, a1, a2, a3, a4, a5)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdClearDepthStencilImage(a0: u64, a1: u64, a2: u32, a3: u64, a4: u32, a5: u64) {
-    call(134, &[a0, a1, u64::from(a2), a3, u64::from(a4), a5]);
+    match crate::ptr::direct(a0, 134) {
+        0 => { call(134, &[a0, a1, u64::from(a2), a3, u64::from(a4), a5]); }
+        f => crate::ptr::direct_call(134, f, |g: extern "sysv64" fn(u64, u64, u32, u64, u32, u64)| g(a0, a1, a2, a3, a4, a5)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdClearAttachments(a0: u64, a1: u32, a2: u64, a3: u32, a4: u64) {
-    call(135, &[a0, u64::from(a1), a2, u64::from(a3), a4]);
+    match crate::ptr::direct(a0, 135) {
+        0 => { call(135, &[a0, u64::from(a1), a2, u64::from(a3), a4]); }
+        f => crate::ptr::direct_call(135, f, |g: extern "sysv64" fn(u64, u32, u64, u32, u64)| g(a0, a1, a2, a3, a4)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdResolveImage(a0: u64, a1: u64, a2: u32, a3: u64, a4: u32, a5: u32, a6: u64) {
-    call(136, &[a0, a1, u64::from(a2), a3, u64::from(a4), u64::from(a5), a6]);
+    match crate::ptr::direct(a0, 136) {
+        0 => { call(136, &[a0, a1, u64::from(a2), a3, u64::from(a4), u64::from(a5), a6]); }
+        f => crate::ptr::direct_call(136, f, |g: extern "sysv64" fn(u64, u64, u32, u64, u32, u32, u64)| g(a0, a1, a2, a3, a4, a5, a6)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdSetEvent(a0: u64, a1: u64, a2: u32) {
-    call(137, &[a0, a1, u64::from(a2)]);
+    match crate::ptr::direct(a0, 137) {
+        0 => { call(137, &[a0, a1, u64::from(a2)]); }
+        f => crate::ptr::direct_call(137, f, |g: extern "sysv64" fn(u64, u64, u32)| g(a0, a1, a2)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdResetEvent(a0: u64, a1: u64, a2: u32) {
-    call(138, &[a0, a1, u64::from(a2)]);
+    match crate::ptr::direct(a0, 138) {
+        0 => { call(138, &[a0, a1, u64::from(a2)]); }
+        f => crate::ptr::direct_call(138, f, |g: extern "sysv64" fn(u64, u64, u32)| g(a0, a1, a2)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdWaitEvents(a0: u64, a1: u32, a2: u64, a3: u32, a4: u32, a5: u32, a6: u64, a7: u32, a8: u64, a9: u32, a10: u64) {
-    call(139, &[a0, u64::from(a1), a2, u64::from(a3), u64::from(a4), u64::from(a5), a6, u64::from(a7), a8, u64::from(a9), a10]);
+    match crate::ptr::direct(a0, 139) {
+        0 => { call(139, &[a0, u64::from(a1), a2, u64::from(a3), u64::from(a4), u64::from(a5), a6, u64::from(a7), a8, u64::from(a9), a10]); }
+        f => crate::ptr::direct_call(139, f, |g: extern "sysv64" fn(u64, u32, u64, u32, u32, u32, u64, u32, u64, u32, u64)| g(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdPipelineBarrier(a0: u64, a1: u32, a2: u32, a3: u32, a4: u32, a5: u64, a6: u32, a7: u64, a8: u32, a9: u64) {
-    call(140, &[a0, u64::from(a1), u64::from(a2), u64::from(a3), u64::from(a4), a5, u64::from(a6), a7, u64::from(a8), a9]);
+    match crate::ptr::direct(a0, 140) {
+        0 => { call(140, &[a0, u64::from(a1), u64::from(a2), u64::from(a3), u64::from(a4), a5, u64::from(a6), a7, u64::from(a8), a9]); }
+        f => crate::ptr::direct_call(140, f, |g: extern "sysv64" fn(u64, u32, u32, u32, u32, u64, u32, u64, u32, u64)| g(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdBeginQuery(a0: u64, a1: u64, a2: u32, a3: u32) {
-    call(141, &[a0, a1, u64::from(a2), u64::from(a3)]);
+    match crate::ptr::direct(a0, 141) {
+        0 => { call(141, &[a0, a1, u64::from(a2), u64::from(a3)]); }
+        f => crate::ptr::direct_call(141, f, |g: extern "sysv64" fn(u64, u64, u32, u32)| g(a0, a1, a2, a3)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdEndQuery(a0: u64, a1: u64, a2: u32) {
-    call(142, &[a0, a1, u64::from(a2)]);
+    match crate::ptr::direct(a0, 142) {
+        0 => { call(142, &[a0, a1, u64::from(a2)]); }
+        f => crate::ptr::direct_call(142, f, |g: extern "sysv64" fn(u64, u64, u32)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkCmdBeginConditionalRenderingEXT(a0: u64, a1: u64) {
-    call(143, &[a0, a1]);
+    match crate::ptr::direct(a0, 143) {
+        0 => { call(143, &[a0, a1]); }
+        f => crate::ptr::direct_call(143, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdEndConditionalRenderingEXT(a0: u64) {
-    call(144, &[a0]);
+    match crate::ptr::direct(a0, 144) {
+        0 => { call(144, &[a0]); }
+        f => crate::ptr::direct_call(144, f, |g: extern "sysv64" fn(u64)| g(a0)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdResetQueryPool(a0: u64, a1: u64, a2: u32, a3: u32) {
-    call(145, &[a0, a1, u64::from(a2), u64::from(a3)]);
+    match crate::ptr::direct(a0, 145) {
+        0 => { call(145, &[a0, a1, u64::from(a2), u64::from(a3)]); }
+        f => crate::ptr::direct_call(145, f, |g: extern "sysv64" fn(u64, u64, u32, u32)| g(a0, a1, a2, a3)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdWriteTimestamp(a0: u64, a1: u32, a2: u64, a3: u32) {
-    call(146, &[a0, u64::from(a1), a2, u64::from(a3)]);
+    match crate::ptr::direct(a0, 146) {
+        0 => { call(146, &[a0, u64::from(a1), a2, u64::from(a3)]); }
+        f => crate::ptr::direct_call(146, f, |g: extern "sysv64" fn(u64, u32, u64, u32)| g(a0, a1, a2, a3)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdCopyQueryPoolResults(a0: u64, a1: u64, a2: u32, a3: u32, a4: u64, a5: u64, a6: u64, a7: u32) {
-    call(147, &[a0, a1, u64::from(a2), u64::from(a3), a4, a5, a6, u64::from(a7)]);
+    match crate::ptr::direct(a0, 147) {
+        0 => { call(147, &[a0, a1, u64::from(a2), u64::from(a3), a4, a5, a6, u64::from(a7)]); }
+        f => crate::ptr::direct_call(147, f, |g: extern "sysv64" fn(u64, u64, u32, u32, u64, u64, u64, u32)| g(a0, a1, a2, a3, a4, a5, a6, a7)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdPushConstants(a0: u64, a1: u64, a2: u32, a3: u32, a4: u32, a5: u64) {
-    call(148, &[a0, a1, u64::from(a2), u64::from(a3), u64::from(a4), a5]);
+    match crate::ptr::direct(a0, 148) {
+        0 => { call(148, &[a0, a1, u64::from(a2), u64::from(a3), u64::from(a4), a5]); }
+        f => crate::ptr::direct_call(148, f, |g: extern "sysv64" fn(u64, u64, u32, u32, u32, u64)| g(a0, a1, a2, a3, a4, a5)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdBeginRenderPass(a0: u64, a1: u64, a2: u32) {
-    call(149, &[a0, a1, u64::from(a2)]);
+    match crate::ptr::direct(a0, 149) {
+        0 => { call(149, &[a0, a1, u64::from(a2)]); }
+        f => crate::ptr::direct_call(149, f, |g: extern "sysv64" fn(u64, u64, u32)| g(a0, a1, a2)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdNextSubpass(a0: u64, a1: u32) {
-    call(150, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 150) {
+        0 => { call(150, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(150, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdEndRenderPass(a0: u64) {
-    call(151, &[a0]);
+    match crate::ptr::direct(a0, 151) {
+        0 => { call(151, &[a0]); }
+        f => crate::ptr::direct_call(151, f, |g: extern "sysv64" fn(u64)| g(a0)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdExecuteCommands(a0: u64, a1: u32, a2: u64) {
-    call(152, &[a0, u64::from(a1), a2]);
+    match crate::ptr::direct(a0, 152) {
+        0 => { call(152, &[a0, u64::from(a1), a2]); }
+        f => crate::ptr::direct_call(152, f, |g: extern "sysv64" fn(u64, u32, u64)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkCreateAndroidSurfaceKHR(a0: u64, a1: u64, a2: u64, a3: u64) -> i32 {
@@ -839,7 +1024,10 @@ pub extern "system" fn vkAcquireNextImageKHR(a0: u64, a1: u64, a2: u64, a3: u64,
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkQueuePresentKHR(a0: u64, a1: u64) -> i32 {
-    call(171, &[a0, a1]) as u32 as i32
+    match crate::ptr::direct(a0, 171) {
+        0 => { call(171, &[a0, a1]) as u32 as i32 }
+        f => crate::ptr::direct_call(171, f, |g: extern "sysv64" fn(u64, u64) -> i32| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCreateViSurfaceNN(a0: u64, a1: u64, a2: u64, a3: u64) -> i32 {
@@ -917,15 +1105,24 @@ pub extern "system" fn vkDebugMarkerSetObjectTagEXT(a0: u64, a1: u64) -> i32 {
 }
 
 pub extern "system" fn vkCmdDebugMarkerBeginEXT(a0: u64, a1: u64) {
-    call(192, &[a0, a1]);
+    match crate::ptr::direct(a0, 192) {
+        0 => { call(192, &[a0, a1]); }
+        f => crate::ptr::direct_call(192, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdDebugMarkerEndEXT(a0: u64) {
-    call(193, &[a0]);
+    match crate::ptr::direct(a0, 193) {
+        0 => { call(193, &[a0]); }
+        f => crate::ptr::direct_call(193, f, |g: extern "sysv64" fn(u64)| g(a0)),
+    }
 }
 
 pub extern "system" fn vkCmdDebugMarkerInsertEXT(a0: u64, a1: u64) {
-    call(194, &[a0, a1]);
+    match crate::ptr::direct(a0, 194) {
+        0 => { call(194, &[a0, a1]); }
+        f => crate::ptr::direct_call(194, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkGetPhysicalDeviceExternalImageFormatPropertiesNV(a0: u64, a1: u32, a2: u32, a3: u32, a4: u32, a5: u32, a6: u32, a7: u64) -> i32 {
@@ -937,15 +1134,24 @@ pub extern "system" fn vkGetMemoryWin32HandleNV(a0: u64, a1: u64, a2: u32, a3: u
 }
 
 pub extern "system" fn vkCmdExecuteGeneratedCommandsNV(a0: u64, a1: u32, a2: u64) {
-    call(197, &[a0, u64::from(a1), a2]);
+    match crate::ptr::direct(a0, 197) {
+        0 => { call(197, &[a0, u64::from(a1), a2]); }
+        f => crate::ptr::direct_call(197, f, |g: extern "sysv64" fn(u64, u32, u64)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkCmdPreprocessGeneratedCommandsNV(a0: u64, a1: u64) {
-    call(198, &[a0, a1]);
+    match crate::ptr::direct(a0, 198) {
+        0 => { call(198, &[a0, a1]); }
+        f => crate::ptr::direct_call(198, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdBindPipelineShaderGroupNV(a0: u64, a1: u32, a2: u64, a3: u32) {
-    call(199, &[a0, u64::from(a1), a2, u64::from(a3)]);
+    match crate::ptr::direct(a0, 199) {
+        0 => { call(199, &[a0, u64::from(a1), a2, u64::from(a3)]); }
+        f => crate::ptr::direct_call(199, f, |g: extern "sysv64" fn(u64, u32, u64, u32)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkGetGeneratedCommandsMemoryRequirementsNV(a0: u64, a1: u64, a2: u64) {
@@ -1024,7 +1230,10 @@ pub extern "system" fn vkGetPhysicalDeviceSparseImageFormatProperties2KHR(a0: u6
 }
 
 pub extern "system" fn vkCmdPushDescriptorSetKHR(a0: u64, a1: u32, a2: u64, a3: u32, a4: u32, a5: u64) {
-    call(217, &[a0, u64::from(a1), a2, u64::from(a3), u64::from(a4), a5]);
+    match crate::ptr::direct(a0, 217) {
+        0 => { call(217, &[a0, u64::from(a1), a2, u64::from(a3), u64::from(a4), a5]); }
+        f => crate::ptr::direct_call(217, f, |g: extern "sysv64" fn(u64, u32, u64, u32, u32, u64)| g(a0, a1, a2, a3, a4, a5)),
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -1201,11 +1410,17 @@ pub extern "system" fn vkBindImageMemory2KHR(a0: u64, a1: u32, a2: u64) -> i32 {
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdSetDeviceMask(a0: u64, a1: u32) {
-    call(261, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 261) {
+        0 => { call(261, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(261, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetDeviceMaskKHR(a0: u64, a1: u32) {
-    call(262, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 262) {
+        0 => { call(262, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(262, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -1225,11 +1440,17 @@ pub extern "system" fn vkAcquireNextImage2KHR(a0: u64, a1: u64, a2: u64) -> i32 
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdDispatchBase(a0: u64, a1: u32, a2: u32, a3: u32, a4: u32, a5: u32, a6: u32) {
-    call(266, &[a0, u64::from(a1), u64::from(a2), u64::from(a3), u64::from(a4), u64::from(a5), u64::from(a6)]);
+    match crate::ptr::direct(a0, 266) {
+        0 => { call(266, &[a0, u64::from(a1), u64::from(a2), u64::from(a3), u64::from(a4), u64::from(a5), u64::from(a6)]); }
+        f => crate::ptr::direct_call(266, f, |g: extern "sysv64" fn(u64, u32, u32, u32, u32, u32, u32)| g(a0, a1, a2, a3, a4, a5, a6)),
+    }
 }
 
 pub extern "system" fn vkCmdDispatchBaseKHR(a0: u64, a1: u32, a2: u32, a3: u32, a4: u32, a5: u32, a6: u32) {
-    call(267, &[a0, u64::from(a1), u64::from(a2), u64::from(a3), u64::from(a4), u64::from(a5), u64::from(a6)]);
+    match crate::ptr::direct(a0, 267) {
+        0 => { call(267, &[a0, u64::from(a1), u64::from(a2), u64::from(a3), u64::from(a4), u64::from(a5), u64::from(a6)]); }
+        f => crate::ptr::direct_call(267, f, |g: extern "sysv64" fn(u64, u32, u32, u32, u32, u32, u32)| g(a0, a1, a2, a3, a4, a5, a6)),
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -1265,7 +1486,10 @@ pub extern "system" fn vkUpdateDescriptorSetWithTemplateKHR(a0: u64, a1: u64, a2
 }
 
 pub extern "system" fn vkCmdPushDescriptorSetWithTemplateKHR(a0: u64, a1: u64, a2: u64, a3: u32, a4: u64) {
-    call(275, &[a0, a1, a2, u64::from(a3), a4]);
+    match crate::ptr::direct(a0, 275) {
+        0 => { call(275, &[a0, a1, a2, u64::from(a3), a4]); }
+        f => crate::ptr::direct_call(275, f, |g: extern "sysv64" fn(u64, u64, u64, u32, u64)| g(a0, a1, a2, a3, a4)),
+    }
 }
 
 pub extern "system" fn vkSetHdrMetadataEXT(a0: u64, a1: u32, a2: u64, a3: u64) {
@@ -1297,23 +1521,38 @@ pub extern "system" fn vkCreateMetalSurfaceEXT(a0: u64, a1: u64, a2: u64, a3: u6
 }
 
 pub extern "system" fn vkCmdSetViewportWScalingNV(a0: u64, a1: u32, a2: u32, a3: u64) {
-    call(283, &[a0, u64::from(a1), u64::from(a2), a3]);
+    match crate::ptr::direct(a0, 283) {
+        0 => { call(283, &[a0, u64::from(a1), u64::from(a2), a3]); }
+        f => crate::ptr::direct_call(283, f, |g: extern "sysv64" fn(u64, u32, u32, u64)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdSetDiscardRectangleEXT(a0: u64, a1: u32, a2: u32, a3: u64) {
-    call(284, &[a0, u64::from(a1), u64::from(a2), a3]);
+    match crate::ptr::direct(a0, 284) {
+        0 => { call(284, &[a0, u64::from(a1), u64::from(a2), a3]); }
+        f => crate::ptr::direct_call(284, f, |g: extern "sysv64" fn(u64, u32, u32, u64)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdSetDiscardRectangleEnableEXT(a0: u64, a1: u32) {
-    call(285, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 285) {
+        0 => { call(285, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(285, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetDiscardRectangleModeEXT(a0: u64, a1: u32) {
-    call(286, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 286) {
+        0 => { call(286, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(286, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetSampleLocationsEXT(a0: u64, a1: u64) {
-    call(287, &[a0, a1]);
+    match crate::ptr::direct(a0, 287) {
+        0 => { call(287, &[a0, a1]); }
+        f => crate::ptr::direct_call(287, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkGetPhysicalDeviceMultisamplePropertiesEXT(a0: u64, a1: u32, a2: u64) {
@@ -1479,27 +1718,45 @@ pub extern "system" fn vkSetDebugUtilsObjectTagEXT(a0: u64, a1: u64) -> i32 {
 }
 
 pub extern "system" fn vkQueueBeginDebugUtilsLabelEXT(a0: u64, a1: u64) {
-    call(326, &[a0, a1]);
+    match crate::ptr::direct(a0, 326) {
+        0 => { call(326, &[a0, a1]); }
+        f => crate::ptr::direct_call(326, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkQueueEndDebugUtilsLabelEXT(a0: u64) {
-    call(327, &[a0]);
+    match crate::ptr::direct(a0, 327) {
+        0 => { call(327, &[a0]); }
+        f => crate::ptr::direct_call(327, f, |g: extern "sysv64" fn(u64)| g(a0)),
+    }
 }
 
 pub extern "system" fn vkQueueInsertDebugUtilsLabelEXT(a0: u64, a1: u64) {
-    call(328, &[a0, a1]);
+    match crate::ptr::direct(a0, 328) {
+        0 => { call(328, &[a0, a1]); }
+        f => crate::ptr::direct_call(328, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdBeginDebugUtilsLabelEXT(a0: u64, a1: u64) {
-    call(329, &[a0, a1]);
+    match crate::ptr::direct(a0, 329) {
+        0 => { call(329, &[a0, a1]); }
+        f => crate::ptr::direct_call(329, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdEndDebugUtilsLabelEXT(a0: u64) {
-    call(330, &[a0]);
+    match crate::ptr::direct(a0, 330) {
+        0 => { call(330, &[a0]); }
+        f => crate::ptr::direct_call(330, f, |g: extern "sysv64" fn(u64)| g(a0)),
+    }
 }
 
 pub extern "system" fn vkCmdInsertDebugUtilsLabelEXT(a0: u64, a1: u64) {
-    call(331, &[a0, a1]);
+    match crate::ptr::direct(a0, 331) {
+        0 => { call(331, &[a0, a1]); }
+        f => crate::ptr::direct_call(331, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCreateDebugUtilsMessengerEXT(a0: u64, a1: u64, a2: u64, a3: u64) -> i32 {
@@ -1519,7 +1776,10 @@ pub extern "system" fn vkGetMemoryHostPointerPropertiesEXT(a0: u64, a1: u32, a2:
 }
 
 pub extern "system" fn vkCmdWriteBufferMarkerAMD(a0: u64, a1: u32, a2: u64, a3: u64, a4: u32) {
-    call(336, &[a0, u64::from(a1), a2, a3, u64::from(a4)]);
+    match crate::ptr::direct(a0, 336) {
+        0 => { call(336, &[a0, u64::from(a1), a2, a3, u64::from(a4)]); }
+        f => crate::ptr::direct_call(336, f, |g: extern "sysv64" fn(u64, u32, u64, u64, u32)| g(a0, a1, a2, a3, a4)),
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -1533,29 +1793,47 @@ pub extern "system" fn vkCreateRenderPass2KHR(a0: u64, a1: u64, a2: u64, a3: u64
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdBeginRenderPass2(a0: u64, a1: u64, a2: u64) {
-    call(339, &[a0, a1, a2]);
+    match crate::ptr::direct(a0, 339) {
+        0 => { call(339, &[a0, a1, a2]); }
+        f => crate::ptr::direct_call(339, f, |g: extern "sysv64" fn(u64, u64, u64)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkCmdBeginRenderPass2KHR(a0: u64, a1: u64, a2: u64) {
-    call(340, &[a0, a1, a2]);
+    match crate::ptr::direct(a0, 340) {
+        0 => { call(340, &[a0, a1, a2]); }
+        f => crate::ptr::direct_call(340, f, |g: extern "sysv64" fn(u64, u64, u64)| g(a0, a1, a2)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdNextSubpass2(a0: u64, a1: u64, a2: u64) {
-    call(341, &[a0, a1, a2]);
+    match crate::ptr::direct(a0, 341) {
+        0 => { call(341, &[a0, a1, a2]); }
+        f => crate::ptr::direct_call(341, f, |g: extern "sysv64" fn(u64, u64, u64)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkCmdNextSubpass2KHR(a0: u64, a1: u64, a2: u64) {
-    call(342, &[a0, a1, a2]);
+    match crate::ptr::direct(a0, 342) {
+        0 => { call(342, &[a0, a1, a2]); }
+        f => crate::ptr::direct_call(342, f, |g: extern "sysv64" fn(u64, u64, u64)| g(a0, a1, a2)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdEndRenderPass2(a0: u64, a1: u64) {
-    call(343, &[a0, a1]);
+    match crate::ptr::direct(a0, 343) {
+        0 => { call(343, &[a0, a1]); }
+        f => crate::ptr::direct_call(343, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdEndRenderPass2KHR(a0: u64, a1: u64) {
-    call(344, &[a0, a1]);
+    match crate::ptr::direct(a0, 344) {
+        0 => { call(344, &[a0, a1]); }
+        f => crate::ptr::direct_call(344, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -1595,104 +1873,179 @@ pub extern "system" fn vkGetMemoryAndroidHardwareBufferANDROID(a0: u64, a1: u64,
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdDrawIndirectCount(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u32, a6: u32) {
-    call(353, &[a0, a1, a2, a3, a4, u64::from(a5), u64::from(a6)]);
+    match crate::ptr::direct(a0, 353) {
+        0 => { call(353, &[a0, a1, a2, a3, a4, u64::from(a5), u64::from(a6)]); }
+        f => crate::ptr::direct_call(353, f, |g: extern "sysv64" fn(u64, u64, u64, u64, u64, u32, u32)| g(a0, a1, a2, a3, a4, a5, a6)),
+    }
 }
 
 pub extern "system" fn vkCmdDrawIndirectCountKHR(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u32, a6: u32) {
-    call(354, &[a0, a1, a2, a3, a4, u64::from(a5), u64::from(a6)]);
+    match crate::ptr::direct(a0, 354) {
+        0 => { call(354, &[a0, a1, a2, a3, a4, u64::from(a5), u64::from(a6)]); }
+        f => crate::ptr::direct_call(354, f, |g: extern "sysv64" fn(u64, u64, u64, u64, u64, u32, u32)| g(a0, a1, a2, a3, a4, a5, a6)),
+    }
 }
 
 pub extern "system" fn vkCmdDrawIndirectCountAMD(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u32, a6: u32) {
-    call(355, &[a0, a1, a2, a3, a4, u64::from(a5), u64::from(a6)]);
+    match crate::ptr::direct(a0, 355) {
+        0 => { call(355, &[a0, a1, a2, a3, a4, u64::from(a5), u64::from(a6)]); }
+        f => crate::ptr::direct_call(355, f, |g: extern "sysv64" fn(u64, u64, u64, u64, u64, u32, u32)| g(a0, a1, a2, a3, a4, a5, a6)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdDrawIndexedIndirectCount(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u32, a6: u32) {
-    call(356, &[a0, a1, a2, a3, a4, u64::from(a5), u64::from(a6)]);
+    match crate::ptr::direct(a0, 356) {
+        0 => { call(356, &[a0, a1, a2, a3, a4, u64::from(a5), u64::from(a6)]); }
+        f => crate::ptr::direct_call(356, f, |g: extern "sysv64" fn(u64, u64, u64, u64, u64, u32, u32)| g(a0, a1, a2, a3, a4, a5, a6)),
+    }
 }
 
 pub extern "system" fn vkCmdDrawIndexedIndirectCountKHR(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u32, a6: u32) {
-    call(357, &[a0, a1, a2, a3, a4, u64::from(a5), u64::from(a6)]);
+    match crate::ptr::direct(a0, 357) {
+        0 => { call(357, &[a0, a1, a2, a3, a4, u64::from(a5), u64::from(a6)]); }
+        f => crate::ptr::direct_call(357, f, |g: extern "sysv64" fn(u64, u64, u64, u64, u64, u32, u32)| g(a0, a1, a2, a3, a4, a5, a6)),
+    }
 }
 
 pub extern "system" fn vkCmdDrawIndexedIndirectCountAMD(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u32, a6: u32) {
-    call(358, &[a0, a1, a2, a3, a4, u64::from(a5), u64::from(a6)]);
+    match crate::ptr::direct(a0, 358) {
+        0 => { call(358, &[a0, a1, a2, a3, a4, u64::from(a5), u64::from(a6)]); }
+        f => crate::ptr::direct_call(358, f, |g: extern "sysv64" fn(u64, u64, u64, u64, u64, u32, u32)| g(a0, a1, a2, a3, a4, a5, a6)),
+    }
 }
 
 pub extern "system" fn vkCmdSetCheckpointNV(a0: u64, a1: u64) {
-    call(359, &[a0, a1]);
+    match crate::ptr::direct(a0, 359) {
+        0 => { call(359, &[a0, a1]); }
+        f => crate::ptr::direct_call(359, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkGetQueueCheckpointDataNV(a0: u64, a1: u64, a2: u64) {
-    call(360, &[a0, a1, a2]);
+    match crate::ptr::direct(a0, 360) {
+        0 => { call(360, &[a0, a1, a2]); }
+        f => crate::ptr::direct_call(360, f, |g: extern "sysv64" fn(u64, u64, u64)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkCmdBindTransformFeedbackBuffersEXT(a0: u64, a1: u32, a2: u32, a3: u64, a4: u64, a5: u64) {
-    call(361, &[a0, u64::from(a1), u64::from(a2), a3, a4, a5]);
+    match crate::ptr::direct(a0, 361) {
+        0 => { call(361, &[a0, u64::from(a1), u64::from(a2), a3, a4, a5]); }
+        f => crate::ptr::direct_call(361, f, |g: extern "sysv64" fn(u64, u32, u32, u64, u64, u64)| g(a0, a1, a2, a3, a4, a5)),
+    }
 }
 
 pub extern "system" fn vkCmdBeginTransformFeedbackEXT(a0: u64, a1: u32, a2: u32, a3: u64, a4: u64) {
-    call(362, &[a0, u64::from(a1), u64::from(a2), a3, a4]);
+    match crate::ptr::direct(a0, 362) {
+        0 => { call(362, &[a0, u64::from(a1), u64::from(a2), a3, a4]); }
+        f => crate::ptr::direct_call(362, f, |g: extern "sysv64" fn(u64, u32, u32, u64, u64)| g(a0, a1, a2, a3, a4)),
+    }
 }
 
 pub extern "system" fn vkCmdEndTransformFeedbackEXT(a0: u64, a1: u32, a2: u32, a3: u64, a4: u64) {
-    call(363, &[a0, u64::from(a1), u64::from(a2), a3, a4]);
+    match crate::ptr::direct(a0, 363) {
+        0 => { call(363, &[a0, u64::from(a1), u64::from(a2), a3, a4]); }
+        f => crate::ptr::direct_call(363, f, |g: extern "sysv64" fn(u64, u32, u32, u64, u64)| g(a0, a1, a2, a3, a4)),
+    }
 }
 
 pub extern "system" fn vkCmdBeginQueryIndexedEXT(a0: u64, a1: u64, a2: u32, a3: u32, a4: u32) {
-    call(364, &[a0, a1, u64::from(a2), u64::from(a3), u64::from(a4)]);
+    match crate::ptr::direct(a0, 364) {
+        0 => { call(364, &[a0, a1, u64::from(a2), u64::from(a3), u64::from(a4)]); }
+        f => crate::ptr::direct_call(364, f, |g: extern "sysv64" fn(u64, u64, u32, u32, u32)| g(a0, a1, a2, a3, a4)),
+    }
 }
 
 pub extern "system" fn vkCmdEndQueryIndexedEXT(a0: u64, a1: u64, a2: u32, a3: u32) {
-    call(365, &[a0, a1, u64::from(a2), u64::from(a3)]);
+    match crate::ptr::direct(a0, 365) {
+        0 => { call(365, &[a0, a1, u64::from(a2), u64::from(a3)]); }
+        f => crate::ptr::direct_call(365, f, |g: extern "sysv64" fn(u64, u64, u32, u32)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdDrawIndirectByteCountEXT(a0: u64, a1: u32, a2: u32, a3: u64, a4: u64, a5: u32, a6: u32) {
-    call(366, &[a0, u64::from(a1), u64::from(a2), a3, a4, u64::from(a5), u64::from(a6)]);
+    match crate::ptr::direct(a0, 366) {
+        0 => { call(366, &[a0, u64::from(a1), u64::from(a2), a3, a4, u64::from(a5), u64::from(a6)]); }
+        f => crate::ptr::direct_call(366, f, |g: extern "sysv64" fn(u64, u32, u32, u64, u64, u32, u32)| g(a0, a1, a2, a3, a4, a5, a6)),
+    }
 }
 
 pub extern "system" fn vkCmdSetExclusiveScissorNV(a0: u64, a1: u32, a2: u32, a3: u64) {
-    call(367, &[a0, u64::from(a1), u64::from(a2), a3]);
+    match crate::ptr::direct(a0, 367) {
+        0 => { call(367, &[a0, u64::from(a1), u64::from(a2), a3]); }
+        f => crate::ptr::direct_call(367, f, |g: extern "sysv64" fn(u64, u32, u32, u64)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdSetExclusiveScissorEnableNV(a0: u64, a1: u32, a2: u32, a3: u64) {
-    call(368, &[a0, u64::from(a1), u64::from(a2), a3]);
+    match crate::ptr::direct(a0, 368) {
+        0 => { call(368, &[a0, u64::from(a1), u64::from(a2), a3]); }
+        f => crate::ptr::direct_call(368, f, |g: extern "sysv64" fn(u64, u32, u32, u64)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdBindShadingRateImageNV(a0: u64, a1: u64, a2: u32) {
-    call(369, &[a0, a1, u64::from(a2)]);
+    match crate::ptr::direct(a0, 369) {
+        0 => { call(369, &[a0, a1, u64::from(a2)]); }
+        f => crate::ptr::direct_call(369, f, |g: extern "sysv64" fn(u64, u64, u32)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkCmdSetViewportShadingRatePaletteNV(a0: u64, a1: u32, a2: u32, a3: u64) {
-    call(370, &[a0, u64::from(a1), u64::from(a2), a3]);
+    match crate::ptr::direct(a0, 370) {
+        0 => { call(370, &[a0, u64::from(a1), u64::from(a2), a3]); }
+        f => crate::ptr::direct_call(370, f, |g: extern "sysv64" fn(u64, u32, u32, u64)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdSetCoarseSampleOrderNV(a0: u64, a1: u32, a2: u32, a3: u64) {
-    call(371, &[a0, u64::from(a1), u64::from(a2), a3]);
+    match crate::ptr::direct(a0, 371) {
+        0 => { call(371, &[a0, u64::from(a1), u64::from(a2), a3]); }
+        f => crate::ptr::direct_call(371, f, |g: extern "sysv64" fn(u64, u32, u32, u64)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdDrawMeshTasksNV(a0: u64, a1: u32, a2: u32) {
-    call(372, &[a0, u64::from(a1), u64::from(a2)]);
+    match crate::ptr::direct(a0, 372) {
+        0 => { call(372, &[a0, u64::from(a1), u64::from(a2)]); }
+        f => crate::ptr::direct_call(372, f, |g: extern "sysv64" fn(u64, u32, u32)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkCmdDrawMeshTasksIndirectNV(a0: u64, a1: u64, a2: u64, a3: u32, a4: u32) {
-    call(373, &[a0, a1, a2, u64::from(a3), u64::from(a4)]);
+    match crate::ptr::direct(a0, 373) {
+        0 => { call(373, &[a0, a1, a2, u64::from(a3), u64::from(a4)]); }
+        f => crate::ptr::direct_call(373, f, |g: extern "sysv64" fn(u64, u64, u64, u32, u32)| g(a0, a1, a2, a3, a4)),
+    }
 }
 
 pub extern "system" fn vkCmdDrawMeshTasksIndirectCountNV(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u32, a6: u32) {
-    call(374, &[a0, a1, a2, a3, a4, u64::from(a5), u64::from(a6)]);
+    match crate::ptr::direct(a0, 374) {
+        0 => { call(374, &[a0, a1, a2, a3, a4, u64::from(a5), u64::from(a6)]); }
+        f => crate::ptr::direct_call(374, f, |g: extern "sysv64" fn(u64, u64, u64, u64, u64, u32, u32)| g(a0, a1, a2, a3, a4, a5, a6)),
+    }
 }
 
 pub extern "system" fn vkCmdDrawMeshTasksEXT(a0: u64, a1: u32, a2: u32, a3: u32) {
-    call(375, &[a0, u64::from(a1), u64::from(a2), u64::from(a3)]);
+    match crate::ptr::direct(a0, 375) {
+        0 => { call(375, &[a0, u64::from(a1), u64::from(a2), u64::from(a3)]); }
+        f => crate::ptr::direct_call(375, f, |g: extern "sysv64" fn(u64, u32, u32, u32)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdDrawMeshTasksIndirectEXT(a0: u64, a1: u64, a2: u64, a3: u32, a4: u32) {
-    call(376, &[a0, a1, a2, u64::from(a3), u64::from(a4)]);
+    match crate::ptr::direct(a0, 376) {
+        0 => { call(376, &[a0, a1, a2, u64::from(a3), u64::from(a4)]); }
+        f => crate::ptr::direct_call(376, f, |g: extern "sysv64" fn(u64, u64, u64, u32, u32)| g(a0, a1, a2, a3, a4)),
+    }
 }
 
 pub extern "system" fn vkCmdDrawMeshTasksIndirectCountEXT(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u32, a6: u32) {
-    call(377, &[a0, a1, a2, a3, a4, u64::from(a5), u64::from(a6)]);
+    match crate::ptr::direct(a0, 377) {
+        0 => { call(377, &[a0, a1, a2, a3, a4, u64::from(a5), u64::from(a6)]); }
+        f => crate::ptr::direct_call(377, f, |g: extern "sysv64" fn(u64, u64, u64, u64, u64, u32, u32)| g(a0, a1, a2, a3, a4, a5, a6)),
+    }
 }
 
 pub extern "system" fn vkCompileDeferredNV(a0: u64, a1: u64, a2: u32) -> i32 {
@@ -1704,7 +2057,10 @@ pub extern "system" fn vkCreateAccelerationStructureNV(a0: u64, a1: u64, a2: u64
 }
 
 pub extern "system" fn vkCmdBindInvocationMaskHUAWEI(a0: u64, a1: u64, a2: u32) {
-    call(380, &[a0, a1, u64::from(a2)]);
+    match crate::ptr::direct(a0, 380) {
+        0 => { call(380, &[a0, a1, u64::from(a2)]); }
+        f => crate::ptr::direct_call(380, f, |g: extern "sysv64" fn(u64, u64, u32)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkDestroyAccelerationStructureKHR(a0: u64, a1: u64, a2: u64) {
@@ -1724,11 +2080,17 @@ pub extern "system" fn vkBindAccelerationStructureMemoryNV(a0: u64, a1: u32, a2:
 }
 
 pub extern "system" fn vkCmdCopyAccelerationStructureNV(a0: u64, a1: u64, a2: u64, a3: u32) {
-    call(385, &[a0, a1, a2, u64::from(a3)]);
+    match crate::ptr::direct(a0, 385) {
+        0 => { call(385, &[a0, a1, a2, u64::from(a3)]); }
+        f => crate::ptr::direct_call(385, f, |g: extern "sysv64" fn(u64, u64, u64, u32)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdCopyAccelerationStructureKHR(a0: u64, a1: u64) {
-    call(386, &[a0, a1]);
+    match crate::ptr::direct(a0, 386) {
+        0 => { call(386, &[a0, a1]); }
+        f => crate::ptr::direct_call(386, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCopyAccelerationStructureKHR(a0: u64, a1: u64, a2: u64) -> i32 {
@@ -1736,7 +2098,10 @@ pub extern "system" fn vkCopyAccelerationStructureKHR(a0: u64, a1: u64, a2: u64)
 }
 
 pub extern "system" fn vkCmdCopyAccelerationStructureToMemoryKHR(a0: u64, a1: u64) {
-    call(388, &[a0, a1]);
+    match crate::ptr::direct(a0, 388) {
+        0 => { call(388, &[a0, a1]); }
+        f => crate::ptr::direct_call(388, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCopyAccelerationStructureToMemoryKHR(a0: u64, a1: u64, a2: u64) -> i32 {
@@ -1744,7 +2109,10 @@ pub extern "system" fn vkCopyAccelerationStructureToMemoryKHR(a0: u64, a1: u64, 
 }
 
 pub extern "system" fn vkCmdCopyMemoryToAccelerationStructureKHR(a0: u64, a1: u64) {
-    call(390, &[a0, a1]);
+    match crate::ptr::direct(a0, 390) {
+        0 => { call(390, &[a0, a1]); }
+        f => crate::ptr::direct_call(390, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCopyMemoryToAccelerationStructureKHR(a0: u64, a1: u64, a2: u64) -> i32 {
@@ -1752,15 +2120,24 @@ pub extern "system" fn vkCopyMemoryToAccelerationStructureKHR(a0: u64, a1: u64, 
 }
 
 pub extern "system" fn vkCmdWriteAccelerationStructuresPropertiesKHR(a0: u64, a1: u32, a2: u64, a3: u32, a4: u64, a5: u32) {
-    call(392, &[a0, u64::from(a1), a2, u64::from(a3), a4, u64::from(a5)]);
+    match crate::ptr::direct(a0, 392) {
+        0 => { call(392, &[a0, u64::from(a1), a2, u64::from(a3), a4, u64::from(a5)]); }
+        f => crate::ptr::direct_call(392, f, |g: extern "sysv64" fn(u64, u32, u64, u32, u64, u32)| g(a0, a1, a2, a3, a4, a5)),
+    }
 }
 
 pub extern "system" fn vkCmdWriteAccelerationStructuresPropertiesNV(a0: u64, a1: u32, a2: u64, a3: u32, a4: u64, a5: u32) {
-    call(393, &[a0, u64::from(a1), a2, u64::from(a3), a4, u64::from(a5)]);
+    match crate::ptr::direct(a0, 393) {
+        0 => { call(393, &[a0, u64::from(a1), a2, u64::from(a3), a4, u64::from(a5)]); }
+        f => crate::ptr::direct_call(393, f, |g: extern "sysv64" fn(u64, u32, u64, u32, u64, u32)| g(a0, a1, a2, a3, a4, a5)),
+    }
 }
 
 pub extern "system" fn vkCmdBuildAccelerationStructureNV(a0: u64, a1: u64, a2: u64, a3: u64, a4: u32, a5: u64, a6: u64, a7: u64, a8: u64) {
-    call(394, &[a0, a1, a2, a3, u64::from(a4), a5, a6, a7, a8]);
+    match crate::ptr::direct(a0, 394) {
+        0 => { call(394, &[a0, a1, a2, a3, u64::from(a4), a5, a6, a7, a8]); }
+        f => crate::ptr::direct_call(394, f, |g: extern "sysv64" fn(u64, u64, u64, u64, u32, u64, u64, u64, u64)| g(a0, a1, a2, a3, a4, a5, a6, a7, a8)),
+    }
 }
 
 pub extern "system" fn vkWriteAccelerationStructuresPropertiesKHR(a0: u64, a1: u32, a2: u64, a3: u32, a4: u64, a5: u64, a6: u64) -> i32 {
@@ -1768,11 +2145,17 @@ pub extern "system" fn vkWriteAccelerationStructuresPropertiesKHR(a0: u64, a1: u
 }
 
 pub extern "system" fn vkCmdTraceRaysKHR(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u32, a6: u32, a7: u32) {
-    call(396, &[a0, a1, a2, a3, a4, u64::from(a5), u64::from(a6), u64::from(a7)]);
+    match crate::ptr::direct(a0, 396) {
+        0 => { call(396, &[a0, a1, a2, a3, a4, u64::from(a5), u64::from(a6), u64::from(a7)]); }
+        f => crate::ptr::direct_call(396, f, |g: extern "sysv64" fn(u64, u64, u64, u64, u64, u32, u32, u32)| g(a0, a1, a2, a3, a4, a5, a6, a7)),
+    }
 }
 
 pub extern "system" fn vkCmdTraceRaysNV(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64, a7: u64, a8: u64, a9: u64, a10: u64, a11: u64, a12: u32, a13: u32, a14: u32) {
-    call(397, &[a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, u64::from(a12), u64::from(a13), u64::from(a14)]);
+    match crate::ptr::direct(a0, 397) {
+        0 => { call(397, &[a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, u64::from(a12), u64::from(a13), u64::from(a14)]); }
+        f => crate::ptr::direct_call(397, f, |g: extern "sysv64" fn(u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u32, u32, u32)| g(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14)),
+    }
 }
 
 pub extern "system" fn vkGetRayTracingShaderGroupHandlesKHR(a0: u64, a1: u64, a2: u32, a3: u32, a4: u64, a5: u64) -> i32 {
@@ -1804,11 +2187,17 @@ pub extern "system" fn vkGetPhysicalDeviceCooperativeMatrixPropertiesNV(a0: u64,
 }
 
 pub extern "system" fn vkCmdTraceRaysIndirectKHR(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64) {
-    call(405, &[a0, a1, a2, a3, a4, a5]);
+    match crate::ptr::direct(a0, 405) {
+        0 => { call(405, &[a0, a1, a2, a3, a4, a5]); }
+        f => crate::ptr::direct_call(405, f, |g: extern "sysv64" fn(u64, u64, u64, u64, u64, u64)| g(a0, a1, a2, a3, a4, a5)),
+    }
 }
 
 pub extern "system" fn vkCmdTraceRaysIndirect2KHR(a0: u64, a1: u64) {
-    call(406, &[a0, a1]);
+    match crate::ptr::direct(a0, 406) {
+        0 => { call(406, &[a0, a1]); }
+        f => crate::ptr::direct_call(406, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkGetDeviceAccelerationStructureCompatibilityKHR(a0: u64, a1: u64, a2: u64) {
@@ -1820,7 +2209,10 @@ pub extern "system" fn vkGetRayTracingShaderGroupStackSizeKHR(a0: u64, a1: u64, 
 }
 
 pub extern "system" fn vkCmdSetRayTracingPipelineStackSizeKHR(a0: u64, a1: u32) {
-    call(409, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 409) {
+        0 => { call(409, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(409, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkGetImageViewHandleNVX(a0: u64, a1: u64) -> u32 {
@@ -1906,15 +2298,24 @@ pub extern "system" fn vkUninitializePerformanceApiINTEL(a0: u64) {
 }
 
 pub extern "system" fn vkCmdSetPerformanceMarkerINTEL(a0: u64, a1: u64) -> i32 {
-    call(430, &[a0, a1]) as u32 as i32
+    match crate::ptr::direct(a0, 430) {
+        0 => { call(430, &[a0, a1]) as u32 as i32 }
+        f => crate::ptr::direct_call(430, f, |g: extern "sysv64" fn(u64, u64) -> i32| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetPerformanceStreamMarkerINTEL(a0: u64, a1: u64) -> i32 {
-    call(431, &[a0, a1]) as u32 as i32
+    match crate::ptr::direct(a0, 431) {
+        0 => { call(431, &[a0, a1]) as u32 as i32 }
+        f => crate::ptr::direct_call(431, f, |g: extern "sysv64" fn(u64, u64) -> i32| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetPerformanceOverrideINTEL(a0: u64, a1: u64) -> i32 {
-    call(432, &[a0, a1]) as u32 as i32
+    match crate::ptr::direct(a0, 432) {
+        0 => { call(432, &[a0, a1]) as u32 as i32 }
+        f => crate::ptr::direct_call(432, f, |g: extern "sysv64" fn(u64, u64) -> i32| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkAcquirePerformanceConfigurationINTEL(a0: u64, a1: u64, a2: u64) -> i32 {
@@ -1926,7 +2327,10 @@ pub extern "system" fn vkReleasePerformanceConfigurationINTEL(a0: u64, a1: u64) 
 }
 
 pub extern "system" fn vkQueueSetPerformanceConfigurationINTEL(a0: u64, a1: u64) -> i32 {
-    call(435, &[a0, a1]) as u32 as i32
+    match crate::ptr::direct(a0, 435) {
+        0 => { call(435, &[a0, a1]) as u32 as i32 }
+        f => crate::ptr::direct_call(435, f, |g: extern "sysv64" fn(u64, u64) -> i32| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkGetPerformanceParameterINTEL(a0: u64, a1: u32, a2: u64) -> i32 {
@@ -1955,7 +2359,10 @@ pub extern "system" fn vkGetPipelineExecutableInternalRepresentationsKHR(a0: u64
 }
 
 pub extern "system" fn vkCmdSetLineStippleEXT(a0: u64, a1: u32, a2: u16) {
-    call(442, &[a0, u64::from(a1), u64::from(a2)]);
+    match crate::ptr::direct(a0, 442) {
+        0 => { call(442, &[a0, u64::from(a1), u64::from(a2)]); }
+        f => crate::ptr::direct_call(442, f, |g: extern "sysv64" fn(u64, u32, u16)| g(a0, a1, a2)),
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -1972,11 +2379,17 @@ pub extern "system" fn vkCreateAccelerationStructureKHR(a0: u64, a1: u64, a2: u6
 }
 
 pub extern "system" fn vkCmdBuildAccelerationStructuresKHR(a0: u64, a1: u32, a2: u64, a3: u64) {
-    call(446, &[a0, u64::from(a1), a2, a3]);
+    match crate::ptr::direct(a0, 446) {
+        0 => { call(446, &[a0, u64::from(a1), a2, a3]); }
+        f => crate::ptr::direct_call(446, f, |g: extern "sysv64" fn(u64, u32, u64, u64)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdBuildAccelerationStructuresIndirectKHR(a0: u64, a1: u32, a2: u64, a3: u64, a4: u64, a5: u64) {
-    call(447, &[a0, u64::from(a1), a2, a3, a4, a5]);
+    match crate::ptr::direct(a0, 447) {
+        0 => { call(447, &[a0, u64::from(a1), a2, a3, a4, a5]); }
+        f => crate::ptr::direct_call(447, f, |g: extern "sysv64" fn(u64, u32, u64, u64, u64, u64)| g(a0, a1, a2, a3, a4, a5)),
+    }
 }
 
 pub extern "system" fn vkBuildAccelerationStructuresKHR(a0: u64, a1: u64, a2: u32, a3: u64, a4: u64) -> i32 {
@@ -2017,273 +2430,465 @@ pub extern "system" fn vkGetPipelineIndirectDeviceAddressNV(a0: u64, a1: u64) ->
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdSetCullMode(a0: u64, a1: u32) {
-    call(457, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 457) {
+        0 => { call(457, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(457, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetCullModeEXT(a0: u64, a1: u32) {
-    call(458, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 458) {
+        0 => { call(458, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(458, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdSetFrontFace(a0: u64, a1: u32) {
-    call(459, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 459) {
+        0 => { call(459, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(459, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetFrontFaceEXT(a0: u64, a1: u32) {
-    call(460, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 460) {
+        0 => { call(460, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(460, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdSetPrimitiveTopology(a0: u64, a1: u32) {
-    call(461, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 461) {
+        0 => { call(461, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(461, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetPrimitiveTopologyEXT(a0: u64, a1: u32) {
-    call(462, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 462) {
+        0 => { call(462, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(462, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdSetViewportWithCount(a0: u64, a1: u32, a2: u64) {
-    call(463, &[a0, u64::from(a1), a2]);
+    match crate::ptr::direct(a0, 463) {
+        0 => { call(463, &[a0, u64::from(a1), a2]); }
+        f => crate::ptr::direct_call(463, f, |g: extern "sysv64" fn(u64, u32, u64)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkCmdSetViewportWithCountEXT(a0: u64, a1: u32, a2: u64) {
-    call(464, &[a0, u64::from(a1), a2]);
+    match crate::ptr::direct(a0, 464) {
+        0 => { call(464, &[a0, u64::from(a1), a2]); }
+        f => crate::ptr::direct_call(464, f, |g: extern "sysv64" fn(u64, u32, u64)| g(a0, a1, a2)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdSetScissorWithCount(a0: u64, a1: u32, a2: u64) {
-    call(465, &[a0, u64::from(a1), a2]);
+    match crate::ptr::direct(a0, 465) {
+        0 => { call(465, &[a0, u64::from(a1), a2]); }
+        f => crate::ptr::direct_call(465, f, |g: extern "sysv64" fn(u64, u32, u64)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkCmdSetScissorWithCountEXT(a0: u64, a1: u32, a2: u64) {
-    call(466, &[a0, u64::from(a1), a2]);
+    match crate::ptr::direct(a0, 466) {
+        0 => { call(466, &[a0, u64::from(a1), a2]); }
+        f => crate::ptr::direct_call(466, f, |g: extern "sysv64" fn(u64, u32, u64)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkCmdBindIndexBuffer2KHR(a0: u64, a1: u64, a2: u64, a3: u64, a4: u32) {
-    call(467, &[a0, a1, a2, a3, u64::from(a4)]);
+    match crate::ptr::direct(a0, 467) {
+        0 => { call(467, &[a0, a1, a2, a3, u64::from(a4)]); }
+        f => crate::ptr::direct_call(467, f, |g: extern "sysv64" fn(u64, u64, u64, u64, u32)| g(a0, a1, a2, a3, a4)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdBindVertexBuffers2(a0: u64, a1: u32, a2: u32, a3: u64, a4: u64, a5: u64, a6: u64) {
-    call(468, &[a0, u64::from(a1), u64::from(a2), a3, a4, a5, a6]);
+    match crate::ptr::direct(a0, 468) {
+        0 => { call(468, &[a0, u64::from(a1), u64::from(a2), a3, a4, a5, a6]); }
+        f => crate::ptr::direct_call(468, f, |g: extern "sysv64" fn(u64, u32, u32, u64, u64, u64, u64)| g(a0, a1, a2, a3, a4, a5, a6)),
+    }
 }
 
 pub extern "system" fn vkCmdBindVertexBuffers2EXT(a0: u64, a1: u32, a2: u32, a3: u64, a4: u64, a5: u64, a6: u64) {
-    call(469, &[a0, u64::from(a1), u64::from(a2), a3, a4, a5, a6]);
+    match crate::ptr::direct(a0, 469) {
+        0 => { call(469, &[a0, u64::from(a1), u64::from(a2), a3, a4, a5, a6]); }
+        f => crate::ptr::direct_call(469, f, |g: extern "sysv64" fn(u64, u32, u32, u64, u64, u64, u64)| g(a0, a1, a2, a3, a4, a5, a6)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdSetDepthTestEnable(a0: u64, a1: u32) {
-    call(470, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 470) {
+        0 => { call(470, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(470, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetDepthTestEnableEXT(a0: u64, a1: u32) {
-    call(471, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 471) {
+        0 => { call(471, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(471, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdSetDepthWriteEnable(a0: u64, a1: u32) {
-    call(472, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 472) {
+        0 => { call(472, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(472, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetDepthWriteEnableEXT(a0: u64, a1: u32) {
-    call(473, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 473) {
+        0 => { call(473, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(473, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdSetDepthCompareOp(a0: u64, a1: u32) {
-    call(474, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 474) {
+        0 => { call(474, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(474, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetDepthCompareOpEXT(a0: u64, a1: u32) {
-    call(475, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 475) {
+        0 => { call(475, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(475, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdSetDepthBoundsTestEnable(a0: u64, a1: u32) {
-    call(476, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 476) {
+        0 => { call(476, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(476, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetDepthBoundsTestEnableEXT(a0: u64, a1: u32) {
-    call(477, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 477) {
+        0 => { call(477, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(477, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdSetStencilTestEnable(a0: u64, a1: u32) {
-    call(478, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 478) {
+        0 => { call(478, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(478, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetStencilTestEnableEXT(a0: u64, a1: u32) {
-    call(479, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 479) {
+        0 => { call(479, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(479, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdSetStencilOp(a0: u64, a1: u32, a2: u32, a3: u32, a4: u32, a5: u32) {
-    call(480, &[a0, u64::from(a1), u64::from(a2), u64::from(a3), u64::from(a4), u64::from(a5)]);
+    match crate::ptr::direct(a0, 480) {
+        0 => { call(480, &[a0, u64::from(a1), u64::from(a2), u64::from(a3), u64::from(a4), u64::from(a5)]); }
+        f => crate::ptr::direct_call(480, f, |g: extern "sysv64" fn(u64, u32, u32, u32, u32, u32)| g(a0, a1, a2, a3, a4, a5)),
+    }
 }
 
 pub extern "system" fn vkCmdSetStencilOpEXT(a0: u64, a1: u32, a2: u32, a3: u32, a4: u32, a5: u32) {
-    call(481, &[a0, u64::from(a1), u64::from(a2), u64::from(a3), u64::from(a4), u64::from(a5)]);
+    match crate::ptr::direct(a0, 481) {
+        0 => { call(481, &[a0, u64::from(a1), u64::from(a2), u64::from(a3), u64::from(a4), u64::from(a5)]); }
+        f => crate::ptr::direct_call(481, f, |g: extern "sysv64" fn(u64, u32, u32, u32, u32, u32)| g(a0, a1, a2, a3, a4, a5)),
+    }
 }
 
 pub extern "system" fn vkCmdSetPatchControlPointsEXT(a0: u64, a1: u32) {
-    call(482, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 482) {
+        0 => { call(482, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(482, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdSetRasterizerDiscardEnable(a0: u64, a1: u32) {
-    call(483, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 483) {
+        0 => { call(483, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(483, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetRasterizerDiscardEnableEXT(a0: u64, a1: u32) {
-    call(484, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 484) {
+        0 => { call(484, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(484, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdSetDepthBiasEnable(a0: u64, a1: u32) {
-    call(485, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 485) {
+        0 => { call(485, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(485, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetDepthBiasEnableEXT(a0: u64, a1: u32) {
-    call(486, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 486) {
+        0 => { call(486, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(486, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetLogicOpEXT(a0: u64, a1: u32) {
-    call(487, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 487) {
+        0 => { call(487, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(487, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdSetPrimitiveRestartEnable(a0: u64, a1: u32) {
-    call(488, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 488) {
+        0 => { call(488, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(488, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetPrimitiveRestartEnableEXT(a0: u64, a1: u32) {
-    call(489, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 489) {
+        0 => { call(489, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(489, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetTessellationDomainOriginEXT(a0: u64, a1: u32) {
-    call(490, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 490) {
+        0 => { call(490, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(490, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetDepthClampEnableEXT(a0: u64, a1: u32) {
-    call(491, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 491) {
+        0 => { call(491, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(491, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetPolygonModeEXT(a0: u64, a1: u32) {
-    call(492, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 492) {
+        0 => { call(492, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(492, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetRasterizationSamplesEXT(a0: u64, a1: u32) {
-    call(493, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 493) {
+        0 => { call(493, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(493, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetSampleMaskEXT(a0: u64, a1: u32, a2: u64) {
-    call(494, &[a0, u64::from(a1), a2]);
+    match crate::ptr::direct(a0, 494) {
+        0 => { call(494, &[a0, u64::from(a1), a2]); }
+        f => crate::ptr::direct_call(494, f, |g: extern "sysv64" fn(u64, u32, u64)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkCmdSetAlphaToCoverageEnableEXT(a0: u64, a1: u32) {
-    call(495, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 495) {
+        0 => { call(495, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(495, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetAlphaToOneEnableEXT(a0: u64, a1: u32) {
-    call(496, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 496) {
+        0 => { call(496, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(496, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetLogicOpEnableEXT(a0: u64, a1: u32) {
-    call(497, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 497) {
+        0 => { call(497, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(497, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetColorBlendEnableEXT(a0: u64, a1: u32, a2: u32, a3: u64) {
-    call(498, &[a0, u64::from(a1), u64::from(a2), a3]);
+    match crate::ptr::direct(a0, 498) {
+        0 => { call(498, &[a0, u64::from(a1), u64::from(a2), a3]); }
+        f => crate::ptr::direct_call(498, f, |g: extern "sysv64" fn(u64, u32, u32, u64)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdSetColorBlendEquationEXT(a0: u64, a1: u32, a2: u32, a3: u64) {
-    call(499, &[a0, u64::from(a1), u64::from(a2), a3]);
+    match crate::ptr::direct(a0, 499) {
+        0 => { call(499, &[a0, u64::from(a1), u64::from(a2), a3]); }
+        f => crate::ptr::direct_call(499, f, |g: extern "sysv64" fn(u64, u32, u32, u64)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdSetColorWriteMaskEXT(a0: u64, a1: u32, a2: u32, a3: u64) {
-    call(500, &[a0, u64::from(a1), u64::from(a2), a3]);
+    match crate::ptr::direct(a0, 500) {
+        0 => { call(500, &[a0, u64::from(a1), u64::from(a2), a3]); }
+        f => crate::ptr::direct_call(500, f, |g: extern "sysv64" fn(u64, u32, u32, u64)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdSetRasterizationStreamEXT(a0: u64, a1: u32) {
-    call(501, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 501) {
+        0 => { call(501, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(501, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetConservativeRasterizationModeEXT(a0: u64, a1: u32) {
-    call(502, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 502) {
+        0 => { call(502, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(502, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetExtraPrimitiveOverestimationSizeEXT(a0: u64, a1: f32) {
-    call(503, &[a0, u64::from(a1.to_bits())]);
+    match crate::ptr::direct(a0, 503) {
+        0 => { call(503, &[a0, u64::from(a1.to_bits())]); }
+        f => crate::ptr::direct_call(503, f, |g: extern "sysv64" fn(u64, f32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetDepthClipEnableEXT(a0: u64, a1: u32) {
-    call(504, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 504) {
+        0 => { call(504, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(504, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetSampleLocationsEnableEXT(a0: u64, a1: u32) {
-    call(505, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 505) {
+        0 => { call(505, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(505, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetColorBlendAdvancedEXT(a0: u64, a1: u32, a2: u32, a3: u64) {
-    call(506, &[a0, u64::from(a1), u64::from(a2), a3]);
+    match crate::ptr::direct(a0, 506) {
+        0 => { call(506, &[a0, u64::from(a1), u64::from(a2), a3]); }
+        f => crate::ptr::direct_call(506, f, |g: extern "sysv64" fn(u64, u32, u32, u64)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdSetProvokingVertexModeEXT(a0: u64, a1: u32) {
-    call(507, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 507) {
+        0 => { call(507, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(507, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetLineRasterizationModeEXT(a0: u64, a1: u32) {
-    call(508, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 508) {
+        0 => { call(508, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(508, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetLineStippleEnableEXT(a0: u64, a1: u32) {
-    call(509, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 509) {
+        0 => { call(509, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(509, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetDepthClipNegativeOneToOneEXT(a0: u64, a1: u32) {
-    call(510, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 510) {
+        0 => { call(510, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(510, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetViewportWScalingEnableNV(a0: u64, a1: u32) {
-    call(511, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 511) {
+        0 => { call(511, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(511, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetViewportSwizzleNV(a0: u64, a1: u32, a2: u32, a3: u64) {
-    call(512, &[a0, u64::from(a1), u64::from(a2), a3]);
+    match crate::ptr::direct(a0, 512) {
+        0 => { call(512, &[a0, u64::from(a1), u64::from(a2), a3]); }
+        f => crate::ptr::direct_call(512, f, |g: extern "sysv64" fn(u64, u32, u32, u64)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdSetCoverageToColorEnableNV(a0: u64, a1: u32) {
-    call(513, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 513) {
+        0 => { call(513, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(513, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetCoverageToColorLocationNV(a0: u64, a1: u32) {
-    call(514, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 514) {
+        0 => { call(514, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(514, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetCoverageModulationModeNV(a0: u64, a1: u32) {
-    call(515, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 515) {
+        0 => { call(515, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(515, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetCoverageModulationTableEnableNV(a0: u64, a1: u32) {
-    call(516, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 516) {
+        0 => { call(516, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(516, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetCoverageModulationTableNV(a0: u64, a1: u32, a2: u64) {
-    call(517, &[a0, u64::from(a1), a2]);
+    match crate::ptr::direct(a0, 517) {
+        0 => { call(517, &[a0, u64::from(a1), a2]); }
+        f => crate::ptr::direct_call(517, f, |g: extern "sysv64" fn(u64, u32, u64)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkCmdSetShadingRateImageEnableNV(a0: u64, a1: u32) {
-    call(518, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 518) {
+        0 => { call(518, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(518, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetCoverageReductionModeNV(a0: u64, a1: u32) {
-    call(519, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 519) {
+        0 => { call(519, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(519, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetRepresentativeFragmentTestEnableNV(a0: u64, a1: u32) {
-    call(520, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 520) {
+        0 => { call(520, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(520, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -2324,60 +2929,99 @@ pub extern "system" fn vkGetPrivateDataEXT(a0: u64, a1: u32, a2: u64, a3: u64, a
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdCopyBuffer2(a0: u64, a1: u64) {
-    call(529, &[a0, a1]);
+    match crate::ptr::direct(a0, 529) {
+        0 => { call(529, &[a0, a1]); }
+        f => crate::ptr::direct_call(529, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdCopyBuffer2KHR(a0: u64, a1: u64) {
-    call(530, &[a0, a1]);
+    match crate::ptr::direct(a0, 530) {
+        0 => { call(530, &[a0, a1]); }
+        f => crate::ptr::direct_call(530, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdCopyImage2(a0: u64, a1: u64) {
-    call(531, &[a0, a1]);
+    match crate::ptr::direct(a0, 531) {
+        0 => { call(531, &[a0, a1]); }
+        f => crate::ptr::direct_call(531, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdCopyImage2KHR(a0: u64, a1: u64) {
-    call(532, &[a0, a1]);
+    match crate::ptr::direct(a0, 532) {
+        0 => { call(532, &[a0, a1]); }
+        f => crate::ptr::direct_call(532, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdBlitImage2(a0: u64, a1: u64) {
-    call(533, &[a0, a1]);
+    match crate::ptr::direct(a0, 533) {
+        0 => { call(533, &[a0, a1]); }
+        f => crate::ptr::direct_call(533, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdBlitImage2KHR(a0: u64, a1: u64) {
-    call(534, &[a0, a1]);
+    match crate::ptr::direct(a0, 534) {
+        0 => { call(534, &[a0, a1]); }
+        f => crate::ptr::direct_call(534, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdCopyBufferToImage2(a0: u64, a1: u64) {
-    call(535, &[a0, a1]);
+    match crate::ptr::direct(a0, 535) {
+        0 => { call(535, &[a0, a1]); }
+        f => crate::ptr::direct_call(535, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdCopyBufferToImage2KHR(a0: u64, a1: u64) {
-    call(536, &[a0, a1]);
+    match crate::ptr::direct(a0, 536) {
+        0 => { call(536, &[a0, a1]); }
+        f => crate::ptr::direct_call(536, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdCopyImageToBuffer2(a0: u64, a1: u64) {
-    call(537, &[a0, a1]);
+    match crate::ptr::direct(a0, 537) {
+        0 => { call(537, &[a0, a1]); }
+        f => crate::ptr::direct_call(537, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdCopyImageToBuffer2KHR(a0: u64, a1: u64) {
-    call(538, &[a0, a1]);
+    match crate::ptr::direct(a0, 538) {
+        0 => { call(538, &[a0, a1]); }
+        f => crate::ptr::direct_call(538, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdResolveImage2(a0: u64, a1: u64) {
-    call(539, &[a0, a1]);
+    match crate::ptr::direct(a0, 539) {
+        0 => { call(539, &[a0, a1]); }
+        f => crate::ptr::direct_call(539, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdResolveImage2KHR(a0: u64, a1: u64) {
-    call(540, &[a0, a1]);
+    match crate::ptr::direct(a0, 540) {
+        0 => { call(540, &[a0, a1]); }
+        f => crate::ptr::direct_call(540, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetFragmentShadingRateKHR(a0: u64, a1: u64, a2: u64) {
-    call(541, &[a0, a1, a2]);
+    match crate::ptr::direct(a0, 541) {
+        0 => { call(541, &[a0, a1, a2]); }
+        f => crate::ptr::direct_call(541, f, |g: extern "sysv64" fn(u64, u64, u64)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkGetPhysicalDeviceFragmentShadingRatesKHR(a0: u64, a1: u64, a2: u64) -> i32 {
@@ -2385,7 +3029,10 @@ pub extern "system" fn vkGetPhysicalDeviceFragmentShadingRatesKHR(a0: u64, a1: u
 }
 
 pub extern "system" fn vkCmdSetFragmentShadingRateEnumNV(a0: u64, a1: u32, a2: u64) {
-    call(543, &[a0, u64::from(a1), a2]);
+    match crate::ptr::direct(a0, 543) {
+        0 => { call(543, &[a0, u64::from(a1), a2]); }
+        f => crate::ptr::direct_call(543, f, |g: extern "sysv64" fn(u64, u32, u64)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkGetAccelerationStructureBuildSizesKHR(a0: u64, a1: u32, a2: u64, a3: u64, a4: u64) {
@@ -2393,73 +3040,121 @@ pub extern "system" fn vkGetAccelerationStructureBuildSizesKHR(a0: u64, a1: u32,
 }
 
 pub extern "system" fn vkCmdSetVertexInputEXT(a0: u64, a1: u32, a2: u64, a3: u32, a4: u64) {
-    call(545, &[a0, u64::from(a1), a2, u64::from(a3), a4]);
+    match crate::ptr::direct(a0, 545) {
+        0 => { call(545, &[a0, u64::from(a1), a2, u64::from(a3), a4]); }
+        f => crate::ptr::direct_call(545, f, |g: extern "sysv64" fn(u64, u32, u64, u32, u64)| g(a0, a1, a2, a3, a4)),
+    }
 }
 
 pub extern "system" fn vkCmdSetColorWriteEnableEXT(a0: u64, a1: u32, a2: u64) {
-    call(546, &[a0, u64::from(a1), a2]);
+    match crate::ptr::direct(a0, 546) {
+        0 => { call(546, &[a0, u64::from(a1), a2]); }
+        f => crate::ptr::direct_call(546, f, |g: extern "sysv64" fn(u64, u32, u64)| g(a0, a1, a2)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdSetEvent2(a0: u64, a1: u64, a2: u64) {
-    call(547, &[a0, a1, a2]);
+    match crate::ptr::direct(a0, 547) {
+        0 => { call(547, &[a0, a1, a2]); }
+        f => crate::ptr::direct_call(547, f, |g: extern "sysv64" fn(u64, u64, u64)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkCmdSetEvent2KHR(a0: u64, a1: u64, a2: u64) {
-    call(548, &[a0, a1, a2]);
+    match crate::ptr::direct(a0, 548) {
+        0 => { call(548, &[a0, a1, a2]); }
+        f => crate::ptr::direct_call(548, f, |g: extern "sysv64" fn(u64, u64, u64)| g(a0, a1, a2)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdResetEvent2(a0: u64, a1: u64, a2: u64) {
-    call(549, &[a0, a1, a2]);
+    match crate::ptr::direct(a0, 549) {
+        0 => { call(549, &[a0, a1, a2]); }
+        f => crate::ptr::direct_call(549, f, |g: extern "sysv64" fn(u64, u64, u64)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkCmdResetEvent2KHR(a0: u64, a1: u64, a2: u64) {
-    call(550, &[a0, a1, a2]);
+    match crate::ptr::direct(a0, 550) {
+        0 => { call(550, &[a0, a1, a2]); }
+        f => crate::ptr::direct_call(550, f, |g: extern "sysv64" fn(u64, u64, u64)| g(a0, a1, a2)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdWaitEvents2(a0: u64, a1: u32, a2: u64, a3: u64) {
-    call(551, &[a0, u64::from(a1), a2, a3]);
+    match crate::ptr::direct(a0, 551) {
+        0 => { call(551, &[a0, u64::from(a1), a2, a3]); }
+        f => crate::ptr::direct_call(551, f, |g: extern "sysv64" fn(u64, u32, u64, u64)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdWaitEvents2KHR(a0: u64, a1: u32, a2: u64, a3: u64) {
-    call(552, &[a0, u64::from(a1), a2, a3]);
+    match crate::ptr::direct(a0, 552) {
+        0 => { call(552, &[a0, u64::from(a1), a2, a3]); }
+        f => crate::ptr::direct_call(552, f, |g: extern "sysv64" fn(u64, u32, u64, u64)| g(a0, a1, a2, a3)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdPipelineBarrier2(a0: u64, a1: u64) {
-    call(553, &[a0, a1]);
+    match crate::ptr::direct(a0, 553) {
+        0 => { call(553, &[a0, a1]); }
+        f => crate::ptr::direct_call(553, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdPipelineBarrier2KHR(a0: u64, a1: u64) {
-    call(554, &[a0, a1]);
+    match crate::ptr::direct(a0, 554) {
+        0 => { call(554, &[a0, a1]); }
+        f => crate::ptr::direct_call(554, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkQueueSubmit2(a0: u64, a1: u32, a2: u64, a3: u64) -> i32 {
-    call(555, &[a0, u64::from(a1), a2, a3]) as u32 as i32
+    match crate::ptr::direct(a0, 555) {
+        0 => { call(555, &[a0, u64::from(a1), a2, a3]) as u32 as i32 }
+        f => crate::ptr::direct_call(555, f, |g: extern "sysv64" fn(u64, u32, u64, u64) -> i32| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkQueueSubmit2KHR(a0: u64, a1: u32, a2: u64, a3: u64) -> i32 {
-    call(556, &[a0, u64::from(a1), a2, a3]) as u32 as i32
+    match crate::ptr::direct(a0, 556) {
+        0 => { call(556, &[a0, u64::from(a1), a2, a3]) as u32 as i32 }
+        f => crate::ptr::direct_call(556, f, |g: extern "sysv64" fn(u64, u32, u64, u64) -> i32| g(a0, a1, a2, a3)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdWriteTimestamp2(a0: u64, a1: u64, a2: u64, a3: u32) {
-    call(557, &[a0, a1, a2, u64::from(a3)]);
+    match crate::ptr::direct(a0, 557) {
+        0 => { call(557, &[a0, a1, a2, u64::from(a3)]); }
+        f => crate::ptr::direct_call(557, f, |g: extern "sysv64" fn(u64, u64, u64, u32)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdWriteTimestamp2KHR(a0: u64, a1: u64, a2: u64, a3: u32) {
-    call(558, &[a0, a1, a2, u64::from(a3)]);
+    match crate::ptr::direct(a0, 558) {
+        0 => { call(558, &[a0, a1, a2, u64::from(a3)]); }
+        f => crate::ptr::direct_call(558, f, |g: extern "sysv64" fn(u64, u64, u64, u32)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdWriteBufferMarker2AMD(a0: u64, a1: u64, a2: u64, a3: u64, a4: u32) {
-    call(559, &[a0, a1, a2, a3, u64::from(a4)]);
+    match crate::ptr::direct(a0, 559) {
+        0 => { call(559, &[a0, a1, a2, a3, u64::from(a4)]); }
+        f => crate::ptr::direct_call(559, f, |g: extern "sysv64" fn(u64, u64, u64, u64, u32)| g(a0, a1, a2, a3, a4)),
+    }
 }
 
 pub extern "system" fn vkGetQueueCheckpointData2NV(a0: u64, a1: u64, a2: u64) {
-    call(560, &[a0, a1, a2]);
+    match crate::ptr::direct(a0, 560) {
+        0 => { call(560, &[a0, a1, a2]); }
+        f => crate::ptr::direct_call(560, f, |g: extern "sysv64" fn(u64, u64, u64)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkCopyMemoryToImageEXT(a0: u64, a1: u64) -> i32 {
@@ -2523,31 +3218,52 @@ pub extern "system" fn vkBindVideoSessionMemoryKHR(a0: u64, a1: u64, a2: u32, a3
 }
 
 pub extern "system" fn vkCmdDecodeVideoKHR(a0: u64, a1: u64) {
-    call(576, &[a0, a1]);
+    match crate::ptr::direct(a0, 576) {
+        0 => { call(576, &[a0, a1]); }
+        f => crate::ptr::direct_call(576, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdBeginVideoCodingKHR(a0: u64, a1: u64) {
-    call(577, &[a0, a1]);
+    match crate::ptr::direct(a0, 577) {
+        0 => { call(577, &[a0, a1]); }
+        f => crate::ptr::direct_call(577, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdControlVideoCodingKHR(a0: u64, a1: u64) {
-    call(578, &[a0, a1]);
+    match crate::ptr::direct(a0, 578) {
+        0 => { call(578, &[a0, a1]); }
+        f => crate::ptr::direct_call(578, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdEndVideoCodingKHR(a0: u64, a1: u64) {
-    call(579, &[a0, a1]);
+    match crate::ptr::direct(a0, 579) {
+        0 => { call(579, &[a0, a1]); }
+        f => crate::ptr::direct_call(579, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdEncodeVideoKHR(a0: u64, a1: u64) {
-    call(580, &[a0, a1]);
+    match crate::ptr::direct(a0, 580) {
+        0 => { call(580, &[a0, a1]); }
+        f => crate::ptr::direct_call(580, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdDecompressMemoryNV(a0: u64, a1: u32, a2: u64) {
-    call(581, &[a0, u64::from(a1), a2]);
+    match crate::ptr::direct(a0, 581) {
+        0 => { call(581, &[a0, u64::from(a1), a2]); }
+        f => crate::ptr::direct_call(581, f, |g: extern "sysv64" fn(u64, u32, u64)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkCmdDecompressMemoryIndirectCountNV(a0: u64, a1: u64, a2: u64, a3: u32) {
-    call(582, &[a0, a1, a2, u64::from(a3)]);
+    match crate::ptr::direct(a0, 582) {
+        0 => { call(582, &[a0, a1, a2, u64::from(a3)]); }
+        f => crate::ptr::direct_call(582, f, |g: extern "sysv64" fn(u64, u64, u64, u32)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCreateCuModuleNVX(a0: u64, a1: u64, a2: u64, a3: u64) -> i32 {
@@ -2567,7 +3283,10 @@ pub extern "system" fn vkDestroyCuFunctionNVX(a0: u64, a1: u64, a2: u64) {
 }
 
 pub extern "system" fn vkCmdCuLaunchKernelNVX(a0: u64, a1: u64) {
-    call(587, &[a0, a1]);
+    match crate::ptr::direct(a0, 587) {
+        0 => { call(587, &[a0, a1]); }
+        f => crate::ptr::direct_call(587, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkGetDescriptorSetLayoutSizeEXT(a0: u64, a1: u64, a2: u64) {
@@ -2583,15 +3302,24 @@ pub extern "system" fn vkGetDescriptorEXT(a0: u64, a1: u64, a2: u64, a3: u64) {
 }
 
 pub extern "system" fn vkCmdBindDescriptorBuffersEXT(a0: u64, a1: u32, a2: u64) {
-    call(591, &[a0, u64::from(a1), a2]);
+    match crate::ptr::direct(a0, 591) {
+        0 => { call(591, &[a0, u64::from(a1), a2]); }
+        f => crate::ptr::direct_call(591, f, |g: extern "sysv64" fn(u64, u32, u64)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkCmdSetDescriptorBufferOffsetsEXT(a0: u64, a1: u32, a2: u64, a3: u32, a4: u32, a5: u64, a6: u64) {
-    call(592, &[a0, u64::from(a1), a2, u64::from(a3), u64::from(a4), a5, a6]);
+    match crate::ptr::direct(a0, 592) {
+        0 => { call(592, &[a0, u64::from(a1), a2, u64::from(a3), u64::from(a4), a5, a6]); }
+        f => crate::ptr::direct_call(592, f, |g: extern "sysv64" fn(u64, u32, u64, u32, u32, u64, u64)| g(a0, a1, a2, a3, a4, a5, a6)),
+    }
 }
 
 pub extern "system" fn vkCmdBindDescriptorBufferEmbeddedSamplersEXT(a0: u64, a1: u32, a2: u64, a3: u32) {
-    call(593, &[a0, u64::from(a1), a2, u64::from(a3)]);
+    match crate::ptr::direct(a0, 593) {
+        0 => { call(593, &[a0, u64::from(a1), a2, u64::from(a3)]); }
+        f => crate::ptr::direct_call(593, f, |g: extern "sysv64" fn(u64, u32, u64, u32)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkGetBufferOpaqueCaptureDescriptorDataEXT(a0: u64, a1: u64, a2: u64) -> i32 {
@@ -2671,25 +3399,40 @@ pub extern "system" fn vkDestroyCudaFunctionNV(a0: u64, a1: u64, a2: u64) {
 }
 
 pub extern "system" fn vkCmdCudaLaunchKernelNV(a0: u64, a1: u64) {
-    call(613, &[a0, a1]);
+    match crate::ptr::direct(a0, 613) {
+        0 => { call(613, &[a0, a1]); }
+        f => crate::ptr::direct_call(613, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdBeginRendering(a0: u64, a1: u64) {
-    call(614, &[a0, a1]);
+    match crate::ptr::direct(a0, 614) {
+        0 => { call(614, &[a0, a1]); }
+        f => crate::ptr::direct_call(614, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdBeginRenderingKHR(a0: u64, a1: u64) {
-    call(615, &[a0, a1]);
+    match crate::ptr::direct(a0, 615) {
+        0 => { call(615, &[a0, a1]); }
+        f => crate::ptr::direct_call(615, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdEndRendering(a0: u64) {
-    call(616, &[a0]);
+    match crate::ptr::direct(a0, 616) {
+        0 => { call(616, &[a0]); }
+        f => crate::ptr::direct_call(616, f, |g: extern "sysv64" fn(u64)| g(a0)),
+    }
 }
 
 pub extern "system" fn vkCmdEndRenderingKHR(a0: u64) {
-    call(617, &[a0]);
+    match crate::ptr::direct(a0, 617) {
+        0 => { call(617, &[a0]); }
+        f => crate::ptr::direct_call(617, f, |g: extern "sysv64" fn(u64)| g(a0)),
+    }
 }
 
 pub extern "system" fn vkGetDescriptorSetLayoutHostMappingInfoVALVE(a0: u64, a1: u64, a2: u64) {
@@ -2705,7 +3448,10 @@ pub extern "system" fn vkCreateMicromapEXT(a0: u64, a1: u64, a2: u64, a3: u64) -
 }
 
 pub extern "system" fn vkCmdBuildMicromapsEXT(a0: u64, a1: u32, a2: u64) {
-    call(621, &[a0, u64::from(a1), a2]);
+    match crate::ptr::direct(a0, 621) {
+        0 => { call(621, &[a0, u64::from(a1), a2]); }
+        f => crate::ptr::direct_call(621, f, |g: extern "sysv64" fn(u64, u32, u64)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkBuildMicromapsEXT(a0: u64, a1: u64, a2: u32, a3: u64) -> i32 {
@@ -2717,7 +3463,10 @@ pub extern "system" fn vkDestroyMicromapEXT(a0: u64, a1: u64, a2: u64) {
 }
 
 pub extern "system" fn vkCmdCopyMicromapEXT(a0: u64, a1: u64) {
-    call(624, &[a0, a1]);
+    match crate::ptr::direct(a0, 624) {
+        0 => { call(624, &[a0, a1]); }
+        f => crate::ptr::direct_call(624, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCopyMicromapEXT(a0: u64, a1: u64, a2: u64) -> i32 {
@@ -2725,7 +3474,10 @@ pub extern "system" fn vkCopyMicromapEXT(a0: u64, a1: u64, a2: u64) -> i32 {
 }
 
 pub extern "system" fn vkCmdCopyMicromapToMemoryEXT(a0: u64, a1: u64) {
-    call(626, &[a0, a1]);
+    match crate::ptr::direct(a0, 626) {
+        0 => { call(626, &[a0, a1]); }
+        f => crate::ptr::direct_call(626, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCopyMicromapToMemoryEXT(a0: u64, a1: u64, a2: u64) -> i32 {
@@ -2733,7 +3485,10 @@ pub extern "system" fn vkCopyMicromapToMemoryEXT(a0: u64, a1: u64, a2: u64) -> i
 }
 
 pub extern "system" fn vkCmdCopyMemoryToMicromapEXT(a0: u64, a1: u64) {
-    call(628, &[a0, a1]);
+    match crate::ptr::direct(a0, 628) {
+        0 => { call(628, &[a0, a1]); }
+        f => crate::ptr::direct_call(628, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCopyMemoryToMicromapEXT(a0: u64, a1: u64, a2: u64) -> i32 {
@@ -2741,7 +3496,10 @@ pub extern "system" fn vkCopyMemoryToMicromapEXT(a0: u64, a1: u64, a2: u64) -> i
 }
 
 pub extern "system" fn vkCmdWriteMicromapsPropertiesEXT(a0: u64, a1: u32, a2: u64, a3: u32, a4: u64, a5: u32) {
-    call(630, &[a0, u64::from(a1), a2, u64::from(a3), a4, u64::from(a5)]);
+    match crate::ptr::direct(a0, 630) {
+        0 => { call(630, &[a0, u64::from(a1), a2, u64::from(a3), a4, u64::from(a5)]); }
+        f => crate::ptr::direct_call(630, f, |g: extern "sysv64" fn(u64, u32, u64, u32, u64, u32)| g(a0, a1, a2, a3, a4, a5)),
+    }
 }
 
 pub extern "system" fn vkWriteMicromapsPropertiesEXT(a0: u64, a1: u32, a2: u64, a3: u32, a4: u64, a5: u64, a6: u64) -> i32 {
@@ -2805,7 +3563,10 @@ pub extern "system" fn vkBindOpticalFlowSessionImageNV(a0: u64, a1: u64, a2: u32
 }
 
 pub extern "system" fn vkCmdOpticalFlowExecuteNV(a0: u64, a1: u64, a2: u64) {
-    call(646, &[a0, a1, a2]);
+    match crate::ptr::direct(a0, 646) {
+        0 => { call(646, &[a0, a1, a2]); }
+        f => crate::ptr::direct_call(646, f, |g: extern "sysv64" fn(u64, u64, u64)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkGetDeviceFaultInfoEXT(a0: u64, a1: u64, a2: u64) -> i32 {
@@ -2813,7 +3574,10 @@ pub extern "system" fn vkGetDeviceFaultInfoEXT(a0: u64, a1: u64, a2: u64) -> i32
 }
 
 pub extern "system" fn vkCmdSetDepthBias2EXT(a0: u64, a1: u64) {
-    call(648, &[a0, a1]);
+    match crate::ptr::direct(a0, 648) {
+        0 => { call(648, &[a0, a1]); }
+        f => crate::ptr::direct_call(648, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkReleaseSwapchainImagesEXT(a0: u64, a1: u64) -> i32 {
@@ -2845,7 +3609,10 @@ pub extern "system" fn vkGetShaderBinaryDataEXT(a0: u64, a1: u64, a2: u64, a3: u
 }
 
 pub extern "system" fn vkCmdBindShadersEXT(a0: u64, a1: u32, a2: u64, a3: u64) {
-    call(656, &[a0, u64::from(a1), a2, a3]);
+    match crate::ptr::direct(a0, 656) {
+        0 => { call(656, &[a0, u64::from(a1), a2, a3]); }
+        f => crate::ptr::direct_call(656, f, |g: extern "sysv64" fn(u64, u32, u64, u64)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkGetScreenBufferPropertiesQNX(a0: u64, a1: u64, a2: u64) -> i32 {
@@ -2869,43 +3636,73 @@ pub extern "system" fn vkCreateExecutionGraphPipelinesAMDX(a0: u64, a1: u64, a2:
 }
 
 pub extern "system" fn vkCmdInitializeGraphScratchMemoryAMDX(a0: u64, a1: u64, a2: u64, a3: u64) {
-    call(662, &[a0, a1, a2, a3]);
+    match crate::ptr::direct(a0, 662) {
+        0 => { call(662, &[a0, a1, a2, a3]); }
+        f => crate::ptr::direct_call(662, f, |g: extern "sysv64" fn(u64, u64, u64, u64)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdDispatchGraphAMDX(a0: u64, a1: u64, a2: u64, a3: u64) {
-    call(663, &[a0, a1, a2, a3]);
+    match crate::ptr::direct(a0, 663) {
+        0 => { call(663, &[a0, a1, a2, a3]); }
+        f => crate::ptr::direct_call(663, f, |g: extern "sysv64" fn(u64, u64, u64, u64)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdDispatchGraphIndirectAMDX(a0: u64, a1: u64, a2: u64, a3: u64) {
-    call(664, &[a0, a1, a2, a3]);
+    match crate::ptr::direct(a0, 664) {
+        0 => { call(664, &[a0, a1, a2, a3]); }
+        f => crate::ptr::direct_call(664, f, |g: extern "sysv64" fn(u64, u64, u64, u64)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdDispatchGraphIndirectCountAMDX(a0: u64, a1: u64, a2: u64, a3: u64) {
-    call(665, &[a0, a1, a2, a3]);
+    match crate::ptr::direct(a0, 665) {
+        0 => { call(665, &[a0, a1, a2, a3]); }
+        f => crate::ptr::direct_call(665, f, |g: extern "sysv64" fn(u64, u64, u64, u64)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdBindDescriptorSets2KHR(a0: u64, a1: u64) {
-    call(666, &[a0, a1]);
+    match crate::ptr::direct(a0, 666) {
+        0 => { call(666, &[a0, a1]); }
+        f => crate::ptr::direct_call(666, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdPushConstants2KHR(a0: u64, a1: u64) {
-    call(667, &[a0, a1]);
+    match crate::ptr::direct(a0, 667) {
+        0 => { call(667, &[a0, a1]); }
+        f => crate::ptr::direct_call(667, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdPushDescriptorSet2KHR(a0: u64, a1: u64) {
-    call(668, &[a0, a1]);
+    match crate::ptr::direct(a0, 668) {
+        0 => { call(668, &[a0, a1]); }
+        f => crate::ptr::direct_call(668, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdPushDescriptorSetWithTemplate2KHR(a0: u64, a1: u64) {
-    call(669, &[a0, a1]);
+    match crate::ptr::direct(a0, 669) {
+        0 => { call(669, &[a0, a1]); }
+        f => crate::ptr::direct_call(669, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetDescriptorBufferOffsets2EXT(a0: u64, a1: u64) {
-    call(670, &[a0, a1]);
+    match crate::ptr::direct(a0, 670) {
+        0 => { call(670, &[a0, a1]); }
+        f => crate::ptr::direct_call(670, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdBindDescriptorBufferEmbeddedSamplers2EXT(a0: u64, a1: u64) {
-    call(671, &[a0, a1]);
+    match crate::ptr::direct(a0, 671) {
+        0 => { call(671, &[a0, a1]); }
+        f => crate::ptr::direct_call(671, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkSetLatencySleepModeNV(a0: u64, a1: u64, a2: u64) -> i32 {
@@ -2925,7 +3722,10 @@ pub extern "system" fn vkGetLatencyTimingsNV(a0: u64, a1: u64, a2: u64) {
 }
 
 pub extern "system" fn vkQueueNotifyOutOfBandNV(a0: u64, a1: u64) {
-    call(676, &[a0, a1]);
+    match crate::ptr::direct(a0, 676) {
+        0 => { call(676, &[a0, a1]); }
+        f => crate::ptr::direct_call(676, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCreatePipelineBinariesKHR(a0: u64, a1: u64, a2: u64, a3: u64) -> i32 {
@@ -2954,19 +3754,31 @@ pub extern "system" fn vkGetRenderingAreaGranularity(a0: u64, a1: u64, a2: u64) 
 }
 
 pub extern "system" fn vkCmdSetPrimitiveRestartIndexEXT(a0: u64, a1: u32) {
-    call(683, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 683) {
+        0 => { call(683, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(683, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdCopyMemoryIndirectKHR(a0: u64, a1: u64) {
-    call(684, &[a0, a1]);
+    match crate::ptr::direct(a0, 684) {
+        0 => { call(684, &[a0, a1]); }
+        f => crate::ptr::direct_call(684, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdCopyMemoryToImageIndirectKHR(a0: u64, a1: u64) {
-    call(685, &[a0, a1]);
+    match crate::ptr::direct(a0, 685) {
+        0 => { call(685, &[a0, a1]); }
+        f => crate::ptr::direct_call(685, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdBeginCustomResolveEXT(a0: u64, a1: u64) {
-    call(686, &[a0, a1]);
+    match crate::ptr::direct(a0, 686) {
+        0 => { call(686, &[a0, a1]); }
+        f => crate::ptr::direct_call(686, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCreateSurfaceOHOS(a0: u64, a1: u64, a2: u64, a3: u64) -> i32 {
@@ -2982,11 +3794,17 @@ pub extern "system" fn vkGetPhysicalDeviceUbmPresentationSupportSEC(a0: u64, a1:
 }
 
 pub extern "system" fn vkCmdExecuteGeneratedCommandsEXT(a0: u64, a1: u32, a2: u64) {
-    call(690, &[a0, u64::from(a1), a2]);
+    match crate::ptr::direct(a0, 690) {
+        0 => { call(690, &[a0, u64::from(a1), a2]); }
+        f => crate::ptr::direct_call(690, f, |g: extern "sysv64" fn(u64, u32, u64)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkCmdPreprocessGeneratedCommandsEXT(a0: u64, a1: u64, a2: u64) {
-    call(691, &[a0, a1, a2]);
+    match crate::ptr::direct(a0, 691) {
+        0 => { call(691, &[a0, a1, a2]); }
+        f => crate::ptr::direct_call(691, f, |g: extern "sysv64" fn(u64, u64, u64)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkGetGeneratedCommandsMemoryRequirementsEXT(a0: u64, a1: u64, a2: u64) {
@@ -3019,12 +3837,18 @@ pub extern "system" fn vkUpdateIndirectExecutionSetShaderEXT(a0: u64, a1: u64, a
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdPushDescriptorSet(a0: u64, a1: u32, a2: u64, a3: u32, a4: u32, a5: u64) {
-    call(699, &[a0, u64::from(a1), a2, u64::from(a3), u64::from(a4), a5]);
+    match crate::ptr::direct(a0, 699) {
+        0 => { call(699, &[a0, u64::from(a1), a2, u64::from(a3), u64::from(a4), a5]); }
+        f => crate::ptr::direct_call(699, f, |g: extern "sysv64" fn(u64, u32, u64, u32, u32, u64)| g(a0, a1, a2, a3, a4, a5)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdPushDescriptorSetWithTemplate(a0: u64, a1: u64, a2: u64, a3: u32, a4: u64) {
-    call(700, &[a0, a1, a2, u64::from(a3), a4]);
+    match crate::ptr::direct(a0, 700) {
+        0 => { call(700, &[a0, a1, a2, u64::from(a3), a4]); }
+        f => crate::ptr::direct_call(700, f, |g: extern "sysv64" fn(u64, u64, u64, u32, u64)| g(a0, a1, a2, a3, a4)),
+    }
 }
 
 pub extern "system" fn vkGetClusterAccelerationStructureBuildSizesNV(a0: u64, a1: u64, a2: u64) {
@@ -3032,7 +3856,10 @@ pub extern "system" fn vkGetClusterAccelerationStructureBuildSizesNV(a0: u64, a1
 }
 
 pub extern "system" fn vkCmdBuildClusterAccelerationStructureIndirectNV(a0: u64, a1: u64) {
-    call(702, &[a0, a1]);
+    match crate::ptr::direct(a0, 702) {
+        0 => { call(702, &[a0, a1]); }
+        f => crate::ptr::direct_call(702, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkGetImageViewHandle64NVX(a0: u64, a1: u64) -> u64 {
@@ -3045,11 +3872,17 @@ pub extern "system" fn vkGetDeviceCombinedImageSamplerIndexNVX(a0: u64, a1: u64,
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdSetLineStipple(a0: u64, a1: u32, a2: u16) {
-    call(705, &[a0, u64::from(a1), u64::from(a2)]);
+    match crate::ptr::direct(a0, 705) {
+        0 => { call(705, &[a0, u64::from(a1), u64::from(a2)]); }
+        f => crate::ptr::direct_call(705, f, |g: extern "sysv64" fn(u64, u32, u16)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkCmdSetLineStippleKHR(a0: u64, a1: u32, a2: u16) {
-    call(706, &[a0, u64::from(a1), u64::from(a2)]);
+    match crate::ptr::direct(a0, 706) {
+        0 => { call(706, &[a0, u64::from(a1), u64::from(a2)]); }
+        f => crate::ptr::direct_call(706, f, |g: extern "sysv64" fn(u64, u32, u16)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkAntiLagUpdateAMD(a0: u64, a1: u64) {
@@ -3058,7 +3891,10 @@ pub extern "system" fn vkAntiLagUpdateAMD(a0: u64, a1: u64) {
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdBindIndexBuffer2(a0: u64, a1: u64, a2: u64, a3: u64, a4: u32) {
-    call(708, &[a0, a1, a2, a3, u64::from(a4)]);
+    match crate::ptr::direct(a0, 708) {
+        0 => { call(708, &[a0, a1, a2, a3, u64::from(a4)]); }
+        f => crate::ptr::direct_call(708, f, |g: extern "sysv64" fn(u64, u64, u64, u64, u32)| g(a0, a1, a2, a3, a4)),
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -3086,15 +3922,24 @@ pub extern "system" fn vkGetPartitionedAccelerationStructuresBuildSizesNV(a0: u6
 }
 
 pub extern "system" fn vkCmdBuildPartitionedAccelerationStructuresNV(a0: u64, a1: u64) {
-    call(714, &[a0, a1]);
+    match crate::ptr::direct(a0, 714) {
+        0 => { call(714, &[a0, a1]); }
+        f => crate::ptr::direct_call(714, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdDecompressMemoryEXT(a0: u64, a1: u64) {
-    call(715, &[a0, a1]);
+    match crate::ptr::direct(a0, 715) {
+        0 => { call(715, &[a0, a1]); }
+        f => crate::ptr::direct_call(715, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdDecompressMemoryIndirectCountEXT(a0: u64, a1: u64, a2: u64, a3: u64, a4: u32, a5: u32) {
-    call(716, &[a0, a1, a2, a3, u64::from(a4), u64::from(a5)]);
+    match crate::ptr::direct(a0, 716) {
+        0 => { call(716, &[a0, a1, a2, a3, u64::from(a4), u64::from(a5)]); }
+        f => crate::ptr::direct_call(716, f, |g: extern "sysv64" fn(u64, u64, u64, u64, u32, u32)| g(a0, a1, a2, a3, a4, a5)),
+    }
 }
 
 pub extern "system" fn vkWaitForPresent2KHR(a0: u64, a1: u64, a2: u64) -> i32 {
@@ -3102,11 +3947,17 @@ pub extern "system" fn vkWaitForPresent2KHR(a0: u64, a1: u64, a2: u64) -> i32 {
 }
 
 pub extern "system" fn vkCmdEndRendering2KHR(a0: u64, a1: u64) {
-    call(718, &[a0, a1]);
+    match crate::ptr::direct(a0, 718) {
+        0 => { call(718, &[a0, a1]); }
+        f => crate::ptr::direct_call(718, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdEndRendering2EXT(a0: u64, a1: u64) {
-    call(719, &[a0, a1]);
+    match crate::ptr::direct(a0, 719) {
+        0 => { call(719, &[a0, a1]); }
+        f => crate::ptr::direct_call(719, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -3115,7 +3966,10 @@ pub extern "system" fn vkGetImageSubresourceLayout2(a0: u64, a1: u64, a2: u64, a
 }
 
 pub extern "system" fn vkCmdBindTileMemoryQCOM(a0: u64, a1: u64) {
-    call(721, &[a0, a1]);
+    match crate::ptr::direct(a0, 721) {
+        0 => { call(721, &[a0, a1]); }
+        f => crate::ptr::direct_call(721, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkGetDeviceFaultReportsKHR(a0: u64, a1: u64, a2: u64, a3: u64) -> i32 {
@@ -3182,19 +4036,31 @@ pub extern "system" fn vkGetGpaDeviceClockInfoAMD(a0: u64, a1: u64) -> i32 {
 }
 
 pub extern "system" fn vkCmdBeginGpaSessionAMD(a0: u64, a1: u64) -> i32 {
-    call(737, &[a0, a1]) as u32 as i32
+    match crate::ptr::direct(a0, 737) {
+        0 => { call(737, &[a0, a1]) as u32 as i32 }
+        f => crate::ptr::direct_call(737, f, |g: extern "sysv64" fn(u64, u64) -> i32| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdEndGpaSessionAMD(a0: u64, a1: u64) -> i32 {
-    call(738, &[a0, a1]) as u32 as i32
+    match crate::ptr::direct(a0, 738) {
+        0 => { call(738, &[a0, a1]) as u32 as i32 }
+        f => crate::ptr::direct_call(738, f, |g: extern "sysv64" fn(u64, u64) -> i32| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdBeginGpaSampleAMD(a0: u64, a1: u64, a2: u64, a3: u64) -> i32 {
-    call(739, &[a0, a1, a2, a3]) as u32 as i32
+    match crate::ptr::direct(a0, 739) {
+        0 => { call(739, &[a0, a1, a2, a3]) as u32 as i32 }
+        f => crate::ptr::direct_call(739, f, |g: extern "sysv64" fn(u64, u64, u64, u64) -> i32| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdEndGpaSampleAMD(a0: u64, a1: u64, a2: u32) {
-    call(740, &[a0, a1, u64::from(a2)]);
+    match crate::ptr::direct(a0, 740) {
+        0 => { call(740, &[a0, a1, u64::from(a2)]); }
+        f => crate::ptr::direct_call(740, f, |g: extern "sysv64" fn(u64, u64, u32)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkGetGpaSessionStatusAMD(a0: u64, a1: u64) -> i32 {
@@ -3210,27 +4076,42 @@ pub extern "system" fn vkResetGpaSessionAMD(a0: u64, a1: u64) -> i32 {
 }
 
 pub extern "system" fn vkCmdCopyGpaSessionResultsAMD(a0: u64, a1: u64) {
-    call(744, &[a0, a1]);
+    match crate::ptr::direct(a0, 744) {
+        0 => { call(744, &[a0, a1]); }
+        f => crate::ptr::direct_call(744, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdBindDescriptorSets2(a0: u64, a1: u64) {
-    call(745, &[a0, a1]);
+    match crate::ptr::direct(a0, 745) {
+        0 => { call(745, &[a0, a1]); }
+        f => crate::ptr::direct_call(745, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdPushConstants2(a0: u64, a1: u64) {
-    call(746, &[a0, a1]);
+    match crate::ptr::direct(a0, 746) {
+        0 => { call(746, &[a0, a1]); }
+        f => crate::ptr::direct_call(746, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdPushDescriptorSet2(a0: u64, a1: u64) {
-    call(747, &[a0, a1]);
+    match crate::ptr::direct(a0, 747) {
+        0 => { call(747, &[a0, a1]); }
+        f => crate::ptr::direct_call(747, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdPushDescriptorSetWithTemplate2(a0: u64, a1: u64) {
-    call(748, &[a0, a1]);
+    match crate::ptr::direct(a0, 748) {
+        0 => { call(748, &[a0, a1]); }
+        f => crate::ptr::direct_call(748, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkSetLatencySleepModeLegacyNV(a0: u64, a1: u32, a2: u32, a3: u32) {
@@ -3250,7 +4131,10 @@ pub extern "system" fn vkGetLatencyTimingsLegacyNV(a0: u64, a1: u64) {
 }
 
 pub extern "system" fn vkQueueNotifyOutOfBandLegacyNV(a0: u64, a1: u32) {
-    call(753, &[a0, u64::from(a1)]);
+    match crate::ptr::direct(a0, 753) {
+        0 => { call(753, &[a0, u64::from(a1)]); }
+        f => crate::ptr::direct_call(753, f, |g: extern "sysv64" fn(u64, u32)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkGetSleepStatusLegacyNV(a0: u64, a1: u64) {
@@ -3263,24 +4147,39 @@ pub extern "system" fn vkShutdownLatencyDeviceLegacyNV(a0: u64) {
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdSetRenderingAttachmentLocations(a0: u64, a1: u64) {
-    call(756, &[a0, a1]);
+    match crate::ptr::direct(a0, 756) {
+        0 => { call(756, &[a0, a1]); }
+        f => crate::ptr::direct_call(756, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetRenderingAttachmentLocationsKHR(a0: u64, a1: u64) {
-    call(757, &[a0, a1]);
+    match crate::ptr::direct(a0, 757) {
+        0 => { call(757, &[a0, a1]); }
+        f => crate::ptr::direct_call(757, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn vkCmdSetRenderingInputAttachmentIndices(a0: u64, a1: u64) {
-    call(758, &[a0, a1]);
+    match crate::ptr::direct(a0, 758) {
+        0 => { call(758, &[a0, a1]); }
+        f => crate::ptr::direct_call(758, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetRenderingInputAttachmentIndicesKHR(a0: u64, a1: u64) {
-    call(759, &[a0, a1]);
+    match crate::ptr::direct(a0, 759) {
+        0 => { call(759, &[a0, a1]); }
+        f => crate::ptr::direct_call(759, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdSetDepthClampRangeEXT(a0: u64, a1: u32, a2: u64) {
-    call(760, &[a0, u64::from(a1), a2]);
+    match crate::ptr::direct(a0, 760) {
+        0 => { call(760, &[a0, u64::from(a1), a2]); }
+        f => crate::ptr::direct_call(760, f, |g: extern "sysv64" fn(u64, u32, u64)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkGetPhysicalDeviceCooperativeMatrixFlexibleDimensionsPropertiesNV(a0: u64, a1: u64, a2: u64) -> i32 {
@@ -3304,19 +4203,31 @@ pub extern "system" fn vkConvertCooperativeVectorMatrixNV(a0: u64, a1: u64) -> i
 }
 
 pub extern "system" fn vkCmdConvertCooperativeVectorMatrixNV(a0: u64, a1: u32, a2: u64) {
-    call(766, &[a0, u64::from(a1), a2]);
+    match crate::ptr::direct(a0, 766) {
+        0 => { call(766, &[a0, u64::from(a1), a2]); }
+        f => crate::ptr::direct_call(766, f, |g: extern "sysv64" fn(u64, u32, u64)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkCmdDispatchTileQCOM(a0: u64, a1: u64) {
-    call(767, &[a0, a1]);
+    match crate::ptr::direct(a0, 767) {
+        0 => { call(767, &[a0, a1]); }
+        f => crate::ptr::direct_call(767, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdBeginPerTileExecutionQCOM(a0: u64, a1: u64) {
-    call(768, &[a0, a1]);
+    match crate::ptr::direct(a0, 768) {
+        0 => { call(768, &[a0, a1]); }
+        f => crate::ptr::direct_call(768, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdEndPerTileExecutionQCOM(a0: u64, a1: u64) {
-    call(769, &[a0, a1]);
+    match crate::ptr::direct(a0, 769) {
+        0 => { call(769, &[a0, a1]); }
+        f => crate::ptr::direct_call(769, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCreateExternalComputeQueueNV(a0: u64, a1: u64, a2: u64, a3: u64) -> i32 {
@@ -3344,11 +4255,17 @@ pub extern "system" fn vkDestroyShaderInstrumentationARM(a0: u64, a1: u64, a2: u
 }
 
 pub extern "system" fn vkCmdBeginShaderInstrumentationARM(a0: u64, a1: u64) {
-    call(776, &[a0, a1]);
+    match crate::ptr::direct(a0, 776) {
+        0 => { call(776, &[a0, a1]); }
+        f => crate::ptr::direct_call(776, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdEndShaderInstrumentationARM(a0: u64) {
-    call(777, &[a0]);
+    match crate::ptr::direct(a0, 777) {
+        0 => { call(777, &[a0]); }
+        f => crate::ptr::direct_call(777, f, |g: extern "sysv64" fn(u64)| g(a0)),
+    }
 }
 
 pub extern "system" fn vkGetShaderInstrumentationValuesARM(a0: u64, a1: u64, a2: u64, a3: u64, a4: u32) -> i32 {
@@ -3388,7 +4305,10 @@ pub extern "system" fn vkGetDeviceTensorMemoryRequirementsARM(a0: u64, a1: u64, 
 }
 
 pub extern "system" fn vkCmdCopyTensorARM(a0: u64, a1: u64) {
-    call(787, &[a0, a1]);
+    match crate::ptr::direct(a0, 787) {
+        0 => { call(787, &[a0, a1]); }
+        f => crate::ptr::direct_call(787, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkGetTensorOpaqueCaptureDescriptorDataARM(a0: u64, a1: u64, a2: u64) -> i32 {
@@ -3428,7 +4348,10 @@ pub extern "system" fn vkDestroyDataGraphPipelineSessionARM(a0: u64, a1: u64, a2
 }
 
 pub extern "system" fn vkCmdDispatchDataGraphARM(a0: u64, a1: u64, a2: u64) {
-    call(797, &[a0, a1, a2]);
+    match crate::ptr::direct(a0, 797) {
+        0 => { call(797, &[a0, a1, a2]); }
+        f => crate::ptr::direct_call(797, f, |g: extern "sysv64" fn(u64, u64, u64)| g(a0, a1, a2)),
+    }
 }
 
 pub extern "system" fn vkGetDataGraphPipelineAvailablePropertiesARM(a0: u64, a1: u64, a2: u64, a3: u64) -> i32 {
@@ -3456,7 +4379,10 @@ pub extern "system" fn vkGetMemoryNativeBufferOHOS(a0: u64, a1: u64, a2: u64) ->
 }
 
 pub extern "system" fn vkQueueSetPerfHintQCOM(a0: u64, a1: u64) -> i32 {
-    call(804, &[a0, a1]) as u32 as i32
+    match crate::ptr::direct(a0, 804) {
+        0 => { call(804, &[a0, a1]) as u32 as i32 }
+        f => crate::ptr::direct_call(804, f, |g: extern "sysv64" fn(u64, u64) -> i32| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkEnumeratePhysicalDeviceQueueFamilyPerformanceCountersByRegionARM(a0: u64, a1: u32, a2: u64, a3: u64, a4: u64) -> i32 {
@@ -3464,7 +4390,10 @@ pub extern "system" fn vkEnumeratePhysicalDeviceQueueFamilyPerformanceCountersBy
 }
 
 pub extern "system" fn vkCmdSetComputeOccupancyPriorityNV(a0: u64, a1: u64) {
-    call(806, &[a0, a1]);
+    match crate::ptr::direct(a0, 806) {
+        0 => { call(806, &[a0, a1]); }
+        f => crate::ptr::direct_call(806, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkWriteSamplerDescriptorsEXT(a0: u64, a1: u32, a2: u64, a3: u64) -> i32 {
@@ -3476,15 +4405,24 @@ pub extern "system" fn vkWriteResourceDescriptorsEXT(a0: u64, a1: u32, a2: u64, 
 }
 
 pub extern "system" fn vkCmdBindSamplerHeapEXT(a0: u64, a1: u64) {
-    call(809, &[a0, a1]);
+    match crate::ptr::direct(a0, 809) {
+        0 => { call(809, &[a0, a1]); }
+        f => crate::ptr::direct_call(809, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdBindResourceHeapEXT(a0: u64, a1: u64) {
-    call(810, &[a0, a1]);
+    match crate::ptr::direct(a0, 810) {
+        0 => { call(810, &[a0, a1]); }
+        f => crate::ptr::direct_call(810, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdPushDataEXT(a0: u64, a1: u64) {
-    call(811, &[a0, a1]);
+    match crate::ptr::direct(a0, 811) {
+        0 => { call(811, &[a0, a1]); }
+        f => crate::ptr::direct_call(811, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkRegisterCustomBorderColorEXT(a0: u64, a1: u64, a2: u32, a3: u64) -> i32 {
@@ -3508,87 +4446,150 @@ pub extern "system" fn vkGetTensorOpaqueCaptureDataARM(a0: u64, a1: u32, a2: u64
 }
 
 pub extern "system" fn vkCmdCopyMemoryKHR(a0: u64, a1: u64) {
-    call(817, &[a0, a1]);
+    match crate::ptr::direct(a0, 817) {
+        0 => { call(817, &[a0, a1]); }
+        f => crate::ptr::direct_call(817, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdCopyMemoryToImageKHR(a0: u64, a1: u64) {
-    call(818, &[a0, a1]);
+    match crate::ptr::direct(a0, 818) {
+        0 => { call(818, &[a0, a1]); }
+        f => crate::ptr::direct_call(818, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdCopyImageToMemoryKHR(a0: u64, a1: u64) {
-    call(819, &[a0, a1]);
+    match crate::ptr::direct(a0, 819) {
+        0 => { call(819, &[a0, a1]); }
+        f => crate::ptr::direct_call(819, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdUpdateMemoryKHR(a0: u64, a1: u64, a2: u32, a3: u64, a4: u64) {
-    call(820, &[a0, a1, u64::from(a2), a3, a4]);
+    match crate::ptr::direct(a0, 820) {
+        0 => { call(820, &[a0, a1, u64::from(a2), a3, a4]); }
+        f => crate::ptr::direct_call(820, f, |g: extern "sysv64" fn(u64, u64, u32, u64, u64)| g(a0, a1, a2, a3, a4)),
+    }
 }
 
 pub extern "system" fn vkCmdFillMemoryKHR(a0: u64, a1: u64, a2: u32, a3: u32) {
-    call(821, &[a0, a1, u64::from(a2), u64::from(a3)]);
+    match crate::ptr::direct(a0, 821) {
+        0 => { call(821, &[a0, a1, u64::from(a2), u64::from(a3)]); }
+        f => crate::ptr::direct_call(821, f, |g: extern "sysv64" fn(u64, u64, u32, u32)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdCopyQueryPoolResultsToMemoryKHR(a0: u64, a1: u64, a2: u32, a3: u32, a4: u64, a5: u32, a6: u32) {
-    call(822, &[a0, a1, u64::from(a2), u64::from(a3), a4, u64::from(a5), u64::from(a6)]);
+    match crate::ptr::direct(a0, 822) {
+        0 => { call(822, &[a0, a1, u64::from(a2), u64::from(a3), a4, u64::from(a5), u64::from(a6)]); }
+        f => crate::ptr::direct_call(822, f, |g: extern "sysv64" fn(u64, u64, u32, u32, u64, u32, u32)| g(a0, a1, a2, a3, a4, a5, a6)),
+    }
 }
 
 pub extern "system" fn vkCmdBeginConditionalRendering2EXT(a0: u64, a1: u64) {
-    call(823, &[a0, a1]);
+    match crate::ptr::direct(a0, 823) {
+        0 => { call(823, &[a0, a1]); }
+        f => crate::ptr::direct_call(823, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdBindTransformFeedbackBuffers2EXT(a0: u64, a1: u32, a2: u32, a3: u64) {
-    call(824, &[a0, u64::from(a1), u64::from(a2), a3]);
+    match crate::ptr::direct(a0, 824) {
+        0 => { call(824, &[a0, u64::from(a1), u64::from(a2), a3]); }
+        f => crate::ptr::direct_call(824, f, |g: extern "sysv64" fn(u64, u32, u32, u64)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdBeginTransformFeedback2EXT(a0: u64, a1: u32, a2: u32, a3: u64) {
-    call(825, &[a0, u64::from(a1), u64::from(a2), a3]);
+    match crate::ptr::direct(a0, 825) {
+        0 => { call(825, &[a0, u64::from(a1), u64::from(a2), a3]); }
+        f => crate::ptr::direct_call(825, f, |g: extern "sysv64" fn(u64, u32, u32, u64)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdEndTransformFeedback2EXT(a0: u64, a1: u32, a2: u32, a3: u64) {
-    call(826, &[a0, u64::from(a1), u64::from(a2), a3]);
+    match crate::ptr::direct(a0, 826) {
+        0 => { call(826, &[a0, u64::from(a1), u64::from(a2), a3]); }
+        f => crate::ptr::direct_call(826, f, |g: extern "sysv64" fn(u64, u32, u32, u64)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdDrawIndirectByteCount2EXT(a0: u64, a1: u32, a2: u32, a3: u64, a4: u32, a5: u32) {
-    call(827, &[a0, u64::from(a1), u64::from(a2), a3, u64::from(a4), u64::from(a5)]);
+    match crate::ptr::direct(a0, 827) {
+        0 => { call(827, &[a0, u64::from(a1), u64::from(a2), a3, u64::from(a4), u64::from(a5)]); }
+        f => crate::ptr::direct_call(827, f, |g: extern "sysv64" fn(u64, u32, u32, u64, u32, u32)| g(a0, a1, a2, a3, a4, a5)),
+    }
 }
 
 pub extern "system" fn vkCmdWriteMarkerToMemoryAMD(a0: u64, a1: u64) {
-    call(828, &[a0, a1]);
+    match crate::ptr::direct(a0, 828) {
+        0 => { call(828, &[a0, a1]); }
+        f => crate::ptr::direct_call(828, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdBindIndexBuffer3KHR(a0: u64, a1: u64) {
-    call(829, &[a0, a1]);
+    match crate::ptr::direct(a0, 829) {
+        0 => { call(829, &[a0, a1]); }
+        f => crate::ptr::direct_call(829, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdBindVertexBuffers3KHR(a0: u64, a1: u32, a2: u32, a3: u64) {
-    call(830, &[a0, u64::from(a1), u64::from(a2), a3]);
+    match crate::ptr::direct(a0, 830) {
+        0 => { call(830, &[a0, u64::from(a1), u64::from(a2), a3]); }
+        f => crate::ptr::direct_call(830, f, |g: extern "sysv64" fn(u64, u32, u32, u64)| g(a0, a1, a2, a3)),
+    }
 }
 
 pub extern "system" fn vkCmdDrawIndirect2KHR(a0: u64, a1: u64) {
-    call(831, &[a0, a1]);
+    match crate::ptr::direct(a0, 831) {
+        0 => { call(831, &[a0, a1]); }
+        f => crate::ptr::direct_call(831, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdDrawIndexedIndirect2KHR(a0: u64, a1: u64) {
-    call(832, &[a0, a1]);
+    match crate::ptr::direct(a0, 832) {
+        0 => { call(832, &[a0, a1]); }
+        f => crate::ptr::direct_call(832, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdDrawIndirectCount2KHR(a0: u64, a1: u64) {
-    call(833, &[a0, a1]);
+    match crate::ptr::direct(a0, 833) {
+        0 => { call(833, &[a0, a1]); }
+        f => crate::ptr::direct_call(833, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdDrawIndexedIndirectCount2KHR(a0: u64, a1: u64) {
-    call(834, &[a0, a1]);
+    match crate::ptr::direct(a0, 834) {
+        0 => { call(834, &[a0, a1]); }
+        f => crate::ptr::direct_call(834, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdDrawMeshTasksIndirect2EXT(a0: u64, a1: u64) {
-    call(835, &[a0, a1]);
+    match crate::ptr::direct(a0, 835) {
+        0 => { call(835, &[a0, a1]); }
+        f => crate::ptr::direct_call(835, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdDrawMeshTasksIndirectCount2EXT(a0: u64, a1: u64) {
-    call(836, &[a0, a1]);
+    match crate::ptr::direct(a0, 836) {
+        0 => { call(836, &[a0, a1]); }
+        f => crate::ptr::direct_call(836, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCmdDispatchIndirect2KHR(a0: u64, a1: u64) {
-    call(837, &[a0, a1]);
+    match crate::ptr::direct(a0, 837) {
+        0 => { call(837, &[a0, a1]); }
+        f => crate::ptr::direct_call(837, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkCreateAccelerationStructure2KHR(a0: u64, a1: u64, a2: u64, a3: u64) -> i32 {
@@ -3600,7 +4601,10 @@ pub extern "system" fn vkGetPhysicalDeviceQueueFamilyDataGraphEngineOperationPro
 }
 
 pub extern "system" fn vkCmdSetDispatchParametersARM(a0: u64, a1: u64) {
-    call(840, &[a0, a1]);
+    match crate::ptr::direct(a0, 840) {
+        0 => { call(840, &[a0, a1]); }
+        f => crate::ptr::direct_call(840, f, |g: extern "sysv64" fn(u64, u64)| g(a0, a1)),
+    }
 }
 
 pub extern "system" fn vkGetPhysicalDeviceQueueFamilyDataGraphOpticalFlowImageFormatsARM(a0: u64, a1: u32, a2: u64, a3: u64, a4: u64, a5: u64) -> i32 {

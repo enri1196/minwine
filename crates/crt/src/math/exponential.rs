@@ -71,6 +71,19 @@ pub(super) fn tiny_odd(f: Format, x: u64, increases: bool, mode: Rounding) -> Ou
 }
 
 pub(super) fn exponential(f: Format, fun: Function, x: u64, mode: Rounding) -> Outcome {
+    // D827: `exp` to nearest from the fixed-point path when its error bound
+    // decides the rounding; the same bits as the series below.
+    if fun == Function::Exp
+        && mode == Rounding::NearestEven
+        && let Some(bits) = super::exp_fast::exp_nearest(f, x, super::exp_fast::WINDOW)
+    {
+        return super::exp_fast::outcome(bits);
+    }
+    exponential_series(f, fun, x, mode)
+}
+
+/// [`exponential`] by the series, for every input.
+pub(super) fn exponential_series(f: Format, fun: Function, x: u64, mode: Rounding) -> Outcome {
     let magnitude = f.magnitude(x);
     let negative = f.negative(x);
     let one = (f.bias() as u64) << f.fraction();

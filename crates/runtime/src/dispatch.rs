@@ -944,6 +944,14 @@ impl<H: Host> Runtime<H> {
                         self.watch_child(m);
                     }
                 }
+                // SetThreadDescription: the host thread takes the name too,
+                // for host tools (D827).
+                if nr == Sysno::NtSetInformationThread
+                    && call.args[1] as u32 == nt_types::sync::thread::NAME_INFORMATION
+                    && c == Completion::Return(NtStatus::SUCCESS)
+                {
+                    self.name_host_thread(call.args[0], call.args[2]);
+                }
                 if nr == Sysno::NtTerminateProcess && call.args[0] == 0 && c == Completion::Return(NtStatus::SUCCESS) {
                     // The broker ended the other threads: park them (D72).
                     self.threads.park_others(self.tid());
@@ -965,6 +973,17 @@ impl<H: Host> Runtime<H> {
                 completion(c)
             }
             Class::Local => self.local(call),
+        }
+    }
+
+    /// The guest thread behind `h` got the name at `info`: its host thread
+    /// is named after it, as `ps` and `/proc` show (D827).
+    fn name_host_thread(&self, h: u64, info: u64) {
+        let Some(g) = self.in_process.as_ref() else { return };
+        let (_, ctx) = self.gateway();
+        let Some(tid) = g.with_nt_layer(|nt| nt.thread_id_of(&ctx, Handle(h))) else { return };
+        if let Some(host) = self.threads.get(tid).map(|t| t.host_tid()).filter(|t| *t != 0) {
+            sys::thread::set_host_name(host, &crate::wait_trace::thread_name(&*self.mem, info));
         }
     }
 

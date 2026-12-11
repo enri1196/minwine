@@ -192,7 +192,17 @@ crate::abi_struct! {
         /// The thread's process-heap cache (D393): a block of the process
         /// heap, or NULL.
         pub heap_cache: u64 = 0x1900,
-        pub _r1: [u8; 0x6F8] = 0x1908,
+        /// The Vulkan command a direct call of `vulkan-1.dll` runs in the
+        /// host's driver (D827), plus 1; 0 outside one. The guest's thunk
+        /// writes it; the host's park and fault handlers read it.
+        pub vulkan_call: u64 = 0x1908,
+        /// Nonzero when a park was asked for during a direct call (D827):
+        /// the host's park handler sets it, and the thunk, which reads it
+        /// after clearing `vulkan_call`, enters the gate, which parks. Both
+        /// are plain accesses of this thread's own: a locked one after the
+        /// driver's call would wait for its write-combined command stores.
+        pub vulkan_park: u64 = 0x1910,
+        pub _r1: [u8; 0x6E8] = 0x1918,
     }
 }
 

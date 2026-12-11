@@ -630,25 +630,94 @@ impl FastIo {
     /// The host read, or the write of `data` (the write's guest data), in
     /// the file's serialization, without the NT-layer lock.
     /// `locks` are the process's byte-range locks (the NT layer's, D289).
-    pub fn run(self, data: &[u8], locks: &crate::locks::Locks) -> Transfer {
+    /// A read goes straight into the guest's buffer (`mem`) for as much as
+    /// the host's page cache holds (D827), and through the thread's staging
+    /// for the rest.
+    pub fn run(self, data: &[u8], locks: &crate::locks::Locks, mem: &dyn guest_mem::GuestMemory) -> Transfer {
         let f = &*self.file;
         let _serial = f.io.lock().unwrap_or_else(|p| p.into_inner());
+        let mut buffer = self.buffer;
         let (result, data) = if self.write {
             match write_file(f, self.append_only, locks, data, self.byte_offset) {
                 Ok(n) => (Ok((NtStatus::SUCCESS, n as u64)), Vec::new()),
                 Err(s) => (Err(s), Vec::new()),
             }
         } else {
-            let buf = READ_BUFFER.take();
-            match read_file(f, locks, self.length, self.byte_offset, buf) {
-                Ok(ReadResult::Data(buf)) => (Ok((NtStatus::SUCCESS, buf.len() as u64)), buf),
-                Ok(ReadResult::Partial(buf)) => (Ok((NtStatus::BUFFER_OVERFLOW, buf.len() as u64)), buf),
-                Ok(ReadResult::EndOfFile) => (Ok((NtStatus::END_OF_FILE, 0)), Vec::new()),
-                Err(s) => (Err(s), Vec::new()),
+            match read_direct(f, locks, self.length, self.byte_offset, self.buffer, mem) {
+                Direct::Done(r) => (r, Vec::new()),
+                Direct::Staged { offset, direct } => {
+                    buffer += direct as u64;
+                    let buf = READ_BUFFER.take();
+                    match read_file(f, locks, self.length - direct, offset, buf) {
+                        Ok(ReadResult::Data(buf)) => (Ok((NtStatus::SUCCESS, (direct + buf.len()) as u64)), buf),
+                        Ok(ReadResult::Partial(buf)) => {
+                            (Ok((NtStatus::BUFFER_OVERFLOW, (direct + buf.len()) as u64)), buf)
+                        }
+                        // The cached part was the whole file's rest.
+                        Ok(ReadResult::EndOfFile) if direct > 0 => (Ok((NtStatus::SUCCESS, direct as u64)), Vec::new()),
+                        Ok(ReadResult::EndOfFile) => (Ok((NtStatus::END_OF_FILE, 0)), Vec::new()),
+                        Err(s) => (Err(s), Vec::new()),
+                    }
+                }
             }
         };
-        Transfer { result, data, io_status: self.io_status, buffer: self.buffer }
+        Transfer { result, data, io_status: self.io_status, buffer }
     }
+}
+
+/// What [`read_direct`] did.
+enum Direct {
+    /// The whole read, its status and size.
+    Done(Result<(NtStatus, u64), NtStatus>),
+    /// `direct` bytes are in the guest's buffer; the rest is staged from
+    /// `offset`, the explicit offset of the next byte (the file position's
+    /// when none was given and nothing was read).
+    Staged { offset: Option<i64>, direct: usize },
+}
+
+/// A synchronous read of a regular file straight into the guest's buffer,
+/// as far as the host's page cache holds the data (D827). Its checks,
+/// offsets and position are [`read_file`]'s; a fault or an error hands the
+/// whole read to [`read_file`], which reports it as it always has (the data
+/// staged, then a faulting copy to the guest is the status).
+fn read_direct(
+    f: &FileObject,
+    locks: &crate::locks::Locks,
+    length: usize,
+    byte_offset: Option<i64>,
+    buffer: u64,
+    mem: &dyn guest_mem::GuestMemory,
+) -> Direct {
+    use std::os::fd::AsFd;
+    let staged = Direct::Staged { offset: byte_offset, direct: 0 };
+    if f.is_dir || length == 0 {
+        return staged;
+    }
+    let Ok(start) = explicit_offset(byte_offset).map(|o| o.unwrap_or(f.position())) else { return staged };
+    if locks.check(f, start, length as u64, false).is_err() {
+        return staged;
+    }
+    let room = usize::try_from((i64::MAX as u64).saturating_sub(start)).unwrap_or(usize::MAX);
+    let want = length.min(room);
+    let mut n = 0;
+    while n < want {
+        match mem.read_fd_cached(f.file.as_fd(), buffer + n as u64, want - n, start + n as u64) {
+            guest_mem::ReadInto::Read(0) => break,
+            guest_mem::ReadInto::Read(k) => n += k,
+            guest_mem::ReadInto::WouldBlock if n > 0 => {
+                f.set_position(start + n as u64);
+                return Direct::Staged { offset: Some((start + n as u64) as i64), direct: n };
+            }
+            guest_mem::ReadInto::WouldBlock | guest_mem::ReadInto::Fault | guest_mem::ReadInto::Error(_) => {
+                return staged;
+            }
+        }
+    }
+    if n == 0 {
+        return Direct::Done(Ok((NtStatus::END_OF_FILE, 0)));
+    }
+    f.set_position(start + n as u64);
+    Direct::Done(Ok((NtStatus::SUCCESS, n as u64)))
 }
 
 /// The order follows the I/O manager's: the file handle and its access,

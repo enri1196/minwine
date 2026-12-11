@@ -69,6 +69,7 @@ scenarios! {
     nested_seh_delivery_stays_fatal => true,
     abi_and_direction_flag => false,
     host_mapping_in_guest_hole_is_not_guest_storage => false,
+    cached_file_reads_go_straight_to_guest_pages => false,
 }
 
 #[test]
@@ -103,6 +104,36 @@ fn child() {
     let _alt = crate::signals::install_fault_handlers().unwrap();
     let m = mapped();
     match case.as_str() {
+        "cached_file_reads_go_straight_to_guest_pages" => {
+            use std::io::Write;
+            use std::os::fd::AsFd;
+            // Not the temporary directory: tmpfs has no RWF_NOWAIT reads.
+            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join(format!("read-into-{}", std::process::id()));
+            let data: Vec<u8> = (0..3 * PAGE).map(|i| (i * 7) as u8).collect();
+            std::fs::File::create(&path).unwrap().write_all(&data).unwrap();
+            let f = std::fs::File::open(&path).unwrap();
+            // Written just now, so in the page cache.
+            assert_eq!(m.read_fd_cached(f.as_fd(), BASE + 5, 100, 9), ReadInto::Read(100));
+            let mut back = [0u8; 100];
+            m.read(BASE + 5, &mut back).unwrap();
+            assert_eq!(back[..], data[9..109]);
+            // At and past the end of the file.
+            assert_eq!(m.read_fd_cached(f.as_fd(), BASE, 10, 3 * PAGE), ReadInto::Read(0));
+            assert_eq!(m.read_fd_cached(f.as_fd(), BASE, 2 * PAGE as usize, 3 * PAGE - 4), ReadInto::Read(4));
+            assert_eq!(m.read_fd_cached(f.as_fd(), BASE, 0, 0), ReadInto::Read(0));
+            // Outside the owned guest storage, or across its end.
+            assert_eq!(m.read_fd_cached(f.as_fd(), BASE + 2 * PAGE, 1, 0), ReadInto::Fault);
+            assert_eq!(m.read_fd_cached(f.as_fd(), BASE + PAGE, 2 * PAGE as usize, 0), ReadInto::Fault);
+            let mut host = [0u8; 4];
+            assert_eq!(m.read_fd_cached(f.as_fd(), host.as_mut_ptr() as u64, 4, 0), ReadInto::Fault);
+            assert_eq!(host, [0; 4]);
+            // A protected guest page is the kernel's EFAULT, not a signal.
+            mm::protect(BASE + PAGE, PAGE, Prot::R).unwrap();
+            assert_eq!(m.read_fd_cached(f.as_fd(), BASE + PAGE, 16, 0), ReadInto::Fault);
+            let _ = std::fs::remove_file(&path);
+        }
         "abi_and_direction_flag" => {
             let bytes = [0x5A; 8];
             for addr in [BASE, BASE + 2 * PAGE] {

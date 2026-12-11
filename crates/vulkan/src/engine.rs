@@ -83,6 +83,57 @@ pub trait Host {
         let _ = minor;
         None
     }
+
+    // Direct calls (D827): the guest's thunk calls these host functions
+    // itself, without the gate.
+
+    /// `device` was created: its [`direct`] commands' host functions, for
+    /// the guest to call directly.
+    fn publish_device(&self, device: u64, fns: &[(u16, Self::Fn)]) {
+        let _ = (device, fns);
+    }
+    /// `device` is about to be destroyed: no direct call may reach it from
+    /// now on. Called before the driver call that destroys it.
+    fn withdraw_device(&self, device: u64) {
+        let _ = device;
+    }
+}
+
+/// Whether the guest may call command `index`'s host function directly,
+/// without the gate (D827). Every such command:
+/// - takes a queue or a command buffer first, whose first word, the
+///   device's dispatch key, leads to the function (a device's own commands
+///   stay in the gate, where an unknown device answers D761's failure
+///   value);
+/// - is forwarded unchanged by the gate: not served here ([`Intercept`]),
+///   no `pAllocator` to clear, and offered by the host as it is (no hidden
+///   or minwine-served extension);
+/// - is not a window-system command (the swapchain, surface, display and
+///   presentation extensions), whose rules stay in the gate.
+///
+/// Its arguments, pointers included, reach the driver as the gate would
+/// pass them (D754 "Handles and memory"): Vulkan's types have the same
+/// layout on Windows and Linux x86-64.
+pub fn direct(index: u16) -> bool {
+    let Some(c) = COMMANDS.get(usize::from(index)) else { return false };
+    matches!(c.dispatch, vk::Dispatch::Queue | vk::Dispatch::CommandBuffer)
+        && c.allocator == 0
+        && c.ret != Ret::Ptr
+        && intercepts()[usize::from(index)].is_none()
+        && extensions::route(c) == Route::Host
+        && !window_system(c)
+}
+
+/// A command of a window-system extension (D754 §1 keeps them in the gate).
+fn window_system(c: &Command) -> bool {
+    const WORDS: [&str; 6] = ["swapchain", "surface", "display", "present", "low_latency", "hdr_metadata"];
+    match c.origin {
+        vk::Origin::Core(_) => false,
+        vk::Origin::Extensions(list) => list.iter().any(|&e| {
+            let name = vk::EXTENSIONS[usize::from(e)].name.to_ascii_lowercase();
+            WORDS.iter().any(|w| name.contains(w))
+        }),
+    }
 }
 
 /// A window acquired for a Vulkan surface: its token and the two Wayland
@@ -507,6 +558,10 @@ impl<F: Copy> Engine<F> {
             }
             Intercept::CreateInstance => self.create_instance(host, mem, scratch, a),
             Intercept::DestroyInstance => {
+                let devices = self.read().registry.devices_of(a[0]);
+                for d in devices {
+                    host.withdraw_device(d);
+                }
                 let (r, tokens) = self.forget_then_forward(host, command, index, a, |s| s.forget_instance(a[0]))?;
                 // Surfaces the program left behind (invalid use): their
                 // windows go back to the window system.
@@ -556,6 +611,7 @@ impl<F: Copy> Engine<F> {
             }
             Intercept::CreateDevice => self.create_device(host, mem, scratch, index, a),
             Intercept::DestroyDevice => {
+                host.withdraw_device(a[0]);
                 Ok(self.forget_then_forward(host, command, index, a, |s| s.forget_device(a[0]))?.0)
             }
             Intercept::GetDeviceQueue | Intercept::GetDeviceQueue2 => {
@@ -1160,6 +1216,8 @@ impl<F: Copy> Engine<F> {
         }
         let device = scratch.read_u64(out)?;
         let table = Table::device(|n| host.device_proc(instance, device, n));
+        let fns: Vec<(u16, F)> =
+            (0..COMMANDS.len() as u16).filter(|&i| direct(i)).filter_map(|i| Some((i, table.get(i)?))).collect();
         self.write().registry.add_device(physical, device, table)?;
         if mem.write_u64(a[3], device).is_err() {
             let destroy = {
@@ -1173,6 +1231,7 @@ impl<F: Copy> Engine<F> {
             }
             return Err(CallError::Fault);
         }
+        host.publish_device(device, &fns);
         Ok(r)
     }
 }

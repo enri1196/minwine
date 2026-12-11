@@ -16,6 +16,48 @@ pub use table::{BY_NAME, COMMANDS, EXTENSIONS, HEADER_VERSION, REGISTRY, STRUCTU
 /// longest command takes 15 parameters.
 pub const BLOCK_SLOTS: usize = 16;
 
+/// The `command` of a `MinwineVulkan` call that asks for the address of
+/// the host's [`FastDevices`] (D827) instead of running a command; the
+/// result slot gets it, 0 when there is none.
+pub const FAST_DEVICES: u16 = u16::MAX;
+
+/// How many devices [`FastDevices`] holds at once.
+pub const FAST_SLOTS: usize = 4;
+
+/// The host's directory of direct calls (D827): for each live device, its
+/// dispatch key and the table of the host functions `vulkan-1.dll` may call
+/// directly, by command index (0 for a command that takes the gate).
+///
+/// The dispatch key is the first word of every dispatchable object the
+/// device owns (the device, its queues, its command buffers): the Vulkan
+/// loader's pointer to the device's dispatch table, which the
+/// loader-driver interface puts there. The host publishes a table before
+/// its key and withdraws the key before the device is destroyed; the guest
+/// reads the key (acquire), then the table.
+#[repr(C)]
+#[derive(Debug)]
+pub struct FastDevices {
+    pub keys: [core::sync::atomic::AtomicU64; FAST_SLOTS],
+    /// Each slot's table: the address of `COMMANDS.len()` words.
+    pub tables: [core::sync::atomic::AtomicU64; FAST_SLOTS],
+}
+
+impl Default for FastDevices {
+    fn default() -> FastDevices {
+        FastDevices::new()
+    }
+}
+
+impl FastDevices {
+    /// No device.
+    pub const fn new() -> FastDevices {
+        FastDevices {
+            keys: [const { core::sync::atomic::AtomicU64::new(0) }; FAST_SLOTS],
+            tables: [const { core::sync::atomic::AtomicU64::new(0) }; FAST_SLOTS],
+        }
+    }
+}
+
 /// `VK_MAKE_API_VERSION(variant, major, minor, patch)`.
 pub const fn make_api_version(variant: u32, major: u32, minor: u32, patch: u32) -> u32 {
     (variant << 29) | (major << 22) | (minor << 12) | patch

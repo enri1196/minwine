@@ -19,8 +19,14 @@
 //! command on the thread, so that the fault handler names it first.
 
 use core::ffi::{CStr, c_char, c_void};
+use core::mem::offset_of;
 use std::cell::Cell;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
+
+use nt_types::abi::TebBlock;
+use nt_types::layout::{GUEST_END, GUEST_START};
+use nt_types::vulkan::{FAST_SLOTS, FastDevices};
 
 thread_local! {
     /// The `vulkan-1.dll` command this thread's gate call runs, plus 1; 0
@@ -44,6 +50,114 @@ pub(crate) fn running_command() -> Option<&'static str> {
     let n = RUNNING.with(Cell::get);
     let index = u16::try_from(n.checked_sub(1)?).ok()?;
     nt_types::vulkan::command(index).map(|c| c.name)
+}
+
+/// The name of the command a direct call (D827) runs on this thread, from
+/// its TEB block's `vulkan_call`. Async-signal-safe: `arch_prctl` and a
+/// read of the guest's TEB.
+pub(crate) fn direct_command() -> Option<&'static str> {
+    let w = teb_word(offset_of!(TebBlock, vulkan_call))?.load(Ordering::Relaxed);
+    let index = u16::try_from(w.checked_sub(1)?).ok()?;
+    nt_types::vulkan::command(index).map(|c| c.name)
+}
+
+/// For the park handler (D72): if the thread is inside a direct call, mark
+/// the park as pending in its TEB block (`vulkan_park`), which the guest's
+/// thunk acts on as the call returns by entering the gate (which parks),
+/// and answer true. The driver may hold locks of its own, so the thread is
+/// not parked inside it. Async-signal-safe.
+pub(crate) fn defer_park() -> bool {
+    let (Some(call), Some(park)) =
+        (teb_word(offset_of!(TebBlock, vulkan_call)), teb_word(offset_of!(TebBlock, vulkan_park)))
+    else {
+        return false;
+    };
+    // The handler interrupts this very thread, the only writer of
+    // `vulkan_call`: the thunk clears it before it reads `vulkan_park`, so
+    // either it sees this store or this handler sees 0 and parks at once.
+    if call.load(Ordering::Relaxed) == 0 {
+        return false;
+    }
+    park.store(1, Ordering::Relaxed);
+    true
+}
+
+/// A word at `offset` in the current guest thread's TEB block, `None` on a
+/// thread whose GS base is not a TEB in the guest range.
+fn teb_word(offset: usize) -> Option<&'static AtomicU64> {
+    let teb = crate::thread::gs_base().ok()?;
+    let at = teb.checked_add(offset as u64)?;
+    if teb == 0 || !(GUEST_START..GUEST_END).contains(&teb) || at.checked_add(8)? > GUEST_END {
+        return None;
+    }
+    // SAFETY: a guest thread's GS base is its TEB, two committed pages the
+    // runtime keeps for the thread's life (`Teb::ALLOC_SIZE`); the word is
+    // 8-byte aligned in it and is only accessed atomically here.
+    Some(unsafe { &*(at as *const AtomicU64) })
+}
+
+/// The directory of direct calls (D827) the guest's `vulkan-1.dll` reads.
+static FAST: FastDevices = FastDevices::new();
+/// Each slot's table, allocated at its first use and kept for the
+/// process's life (a thread that read a key just before its device went
+/// away still reads mapped memory).
+static TABLES: [OnceLock<Box<[AtomicU64]>>; FAST_SLOTS] = [const { OnceLock::new() }; FAST_SLOTS];
+/// Publications and withdrawals take turns.
+static FAST_TURN: Mutex<()> = Mutex::new(());
+
+/// The address of the directory, for `MinwineVulkan(FAST_DEVICES)`.
+pub fn fast_devices() -> u64 {
+    &raw const FAST as u64
+}
+
+/// The dispatch key of a device-level dispatchable handle the host's
+/// loader returned: its first word, the loader's pointer to the device's
+/// dispatch table (the loader-driver interface puts it there).
+fn dispatch_key(handle: u64) -> u64 {
+    if handle == 0 {
+        return 0;
+    }
+    // SAFETY: `handle` is a live device the host's vkCreateDevice just
+    // returned (or one about to be destroyed): a pointer to the driver's
+    // object, whose first word the loader owns.
+    unsafe { (handle as *const u64).read() }
+}
+
+/// `device` was created: its commands in `fns` may be called directly from
+/// the guest. The table is written before the key is published. Without a
+/// free slot the device keeps the gate for everything.
+pub fn publish_device(device: u64, fns: &[(u16, VkFn)]) {
+    let key = dispatch_key(device);
+    if key == 0 {
+        return;
+    }
+    let _turn = FAST_TURN.lock().unwrap_or_else(|p| p.into_inner());
+    let Some(slot) = (0..FAST_SLOTS).find(|&i| FAST.keys[i].load(Ordering::Relaxed) == 0) else { return };
+    let table = TABLES[slot].get_or_init(|| (0..nt_types::vulkan::COMMANDS.len()).map(|_| AtomicU64::new(0)).collect());
+    for e in table.iter() {
+        e.store(0, Ordering::Relaxed);
+    }
+    for (index, f) in fns {
+        if let Some(e) = table.get(usize::from(*index)) {
+            e.store(f.addr as u64, Ordering::Relaxed);
+        }
+    }
+    FAST.tables[slot].store(table.as_ptr() as u64, Ordering::Relaxed);
+    FAST.keys[slot].store(key, Ordering::Release);
+}
+
+/// `device` is about to be destroyed: its key leaves the directory.
+pub fn withdraw_device(device: u64) {
+    let key = dispatch_key(device);
+    if key == 0 {
+        return;
+    }
+    let _turn = FAST_TURN.lock().unwrap_or_else(|p| p.into_inner());
+    for k in &FAST.keys {
+        if k.load(Ordering::Relaxed) == key {
+            k.store(0, Ordering::Release);
+        }
+    }
 }
 
 /// A Vulkan function the host loader returned, with the command of the

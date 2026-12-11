@@ -48,3 +48,13 @@ iocp-pipes                    ready     guest   bench_iocp_pipes.exe      65536
 # M9 Task 46 (D741): GDI blits between memory DCs (no display; gdi32 imports).
 gdi-bitblt                    ready     guest   bench_gdi_bitblt.exe      2000
 gdi-stretchdib-8bpp           ready     guest   bench_gdi_stretchdib.exe  2000
+# D827: the engine's cost per call against Proton's: a wait on a signalled
+# event, cached reads of 4 KiB and 1 MiB, an open and close, and one Vulkan
+# command recorded through vulkan-1.dll (a host Vulkan driver is needed).
+wait-signalled                ready     guest   bench_wait_signalled.exe  1000000
+file-read-4k                  ready     guest   bench_file_read_4k.exe    200000
+file-read-1m                  ready     guest   bench_file_read_1m.exe    5000
+file-open-close               ready     guest   bench_file_open_close.exe 50000
+vk-set-viewport               ready     guest   bench_vk_viewport.exe     200000
+vk-bind-descriptor-sets       ready     guest   bench_vk_bind_sets.exe    200000
+vk-dispatch                   ready     guest   bench_vk_dispatch.exe     200000

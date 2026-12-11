@@ -36,6 +36,19 @@ pub fn gettid() -> u32 {
     rustix::thread::gettid().as_raw_nonzero().get() as u32
 }
 
+/// The `comm` of host thread `tid` of this process, as `ps` and `/proc`
+/// show it (D827): `name`'s first 15 bytes, cut at a character boundary,
+/// with control characters as `?`. A diagnostic only: nothing in the guest
+/// reads it. Errors are ignored (a thread that already ended).
+pub fn set_host_name(tid: u32, name: &str) {
+    let clean: String = name.chars().map(|c| if c.is_control() { '?' } else { c }).collect();
+    let mut end = clean.len().min(15);
+    while !clean.is_char_boundary(end) {
+        end -= 1;
+    }
+    let _ = std::fs::write(format!("/proc/self/task/{tid}/comm"), &clean.as_bytes()[..end]);
+}
+
 /// [`gettid`], asked once per thread (D600): for a diagnostic that names a
 /// lock's holder at every acquisition. A thread forked without an exec
 /// would answer its parent's id, which only misnames such a holder.
@@ -129,6 +142,18 @@ pub fn timer_slack() -> io::Result<u64> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_host_name_is_cut_to_fifteen_bytes() {
+        std::thread::spawn(|| {
+            let tid = super::gettid();
+            super::set_host_name(tid, "dxvk-submit\u{e9}\u{e9}\u{e9}xyz");
+            let comm = std::fs::read_to_string(format!("/proc/self/task/{tid}/comm")).unwrap();
+            assert_eq!(comm.trim_end(), "dxvk-submit\u{e9}\u{e9}");
+        })
+        .join()
+        .unwrap();
+    }
+
     use super::*;
 
     #[test]

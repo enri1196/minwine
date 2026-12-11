@@ -12,14 +12,17 @@
 //!
 //! Handles and pointers are the host's and the guest's own: nothing is
 //! translated here.
+//!
+//! A command of a queue or a command buffer calls the host's function
+//! directly when the host has published it (D827, [`ptr`]): no gate, no
+//! block, no lookup in the host.
 
 #![no_std]
 #![allow(non_snake_case)]
 
+mod ptr;
 #[rustfmt::skip]
 mod thunks;
-
-use guest_common::ptr;
 use nt_types::vulkan::{self as vk, BLOCK_SLOTS, Ret, result};
 use nt_types::{NtStatus, RawCall, Sysno};
 

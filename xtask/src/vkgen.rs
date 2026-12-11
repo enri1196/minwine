@@ -821,6 +821,8 @@ fn render_thunks(r: &Registry, order: &[&str]) -> String {
          //! The commands' thunks: each stores its arguments in a block and makes\n\
          //! one `MinwineVulkan` call (D754). Exported ones are named in\n\
          //! `exports.def`; the rest are reached through `vkGet*ProcAddr`.\n\
+         //! A command of a queue or a command buffer first asks for a direct\n\
+         //! call of the host's function (D827, `ptr::direct`).\n\
          \n\
          #![allow(non_snake_case, clippy::too_many_arguments, clippy::unnecessary_cast)]\n\
          \n\
@@ -854,12 +856,23 @@ fn render_thunks(r: &Registry, order: &[&str]) -> String {
         if r.exported(name) {
             let _ = writeln!(s, "#[unsafe(no_mangle)]");
         }
-        let _ = writeln!(
-            s,
-            "pub extern \"system\" fn {name}({}){ret} {{\n    call({index}, &[{}]){conv}\n}}\n",
-            params.join(", "),
-            args.join(", ")
-        );
+        let slow = format!("call({index}, &[{}]){conv}", args.join(", "));
+        let body = if matches!(shape.dispatch, "Queue" | "CommandBuffer") {
+            // D827: the host function's own type, the same parameters as
+            // the thunk's, for a System V call.
+            let types: Vec<&str> = classes.iter().map(|c| c.rust()).collect();
+            let names: Vec<String> = (0..classes.len()).map(|i| format!("a{i}")).collect();
+            format!(
+                "    match crate::ptr::direct(a0, {index}) {{\n        \
+                 0 => {{ {slow} }}\n        \
+                 f => crate::ptr::direct_call({index}, f, |g: extern \"sysv64\" fn({}){ret}| g({})),\n    }}",
+                types.join(", "),
+                names.join(", ")
+            )
+        } else {
+            format!("    {slow}")
+        };
+        let _ = writeln!(s, "pub extern \"system\" fn {name}({}){ret} {{\n{body}\n}}\n", params.join(", "));
         let _ = writeln!(table, "        {index} => {name} as *const () as usize,");
     }
     let _ = writeln!(
@@ -1014,5 +1027,20 @@ mod tests {
         assert_eq!(previous_order(&again)[..2], reordered[..2]);
         assert_eq!(previous_order(&again).len(), r.order.len());
         assert!(order(&r, &["vkGone".to_string()]).is_err());
+    }
+
+    /// D827: a command buffer's command asks for a direct call first, with
+    /// its own parameter types; an instance's command only takes the gate.
+    #[test]
+    fn command_buffer_thunks_try_a_direct_call() {
+        let r = Registry::parse(SAMPLE).unwrap();
+        let t = render_thunks(&r, &r.order.iter().map(String::as_str).collect::<Vec<_>>());
+        assert!(t.contains(
+            "pub extern \"system\" fn vkCmdSetDepthBias(a0: u64, a1: f32, a2: f32, a3: f32) {\n    \
+             match crate::ptr::direct(a0, 1) {\n        \
+             0 => { call(1, &[a0, u64::from(a1.to_bits()), u64::from(a2.to_bits()), u64::from(a3.to_bits())]); }\n        \
+             f => crate::ptr::direct_call(1, f, |g: extern \"sysv64\" fn(u64, f32, f32, f32)| g(a0, a1, a2, a3)),\n    }\n}"
+        ), "{t}");
+        assert!(t.contains("pub extern \"system\" fn vkCreateInstance(a0: u64, a1: u64, a2: u64) -> i32 {\n    call(0, &[a0, a1, a2]) as u32 as i32\n}"), "{t}");
     }
 }

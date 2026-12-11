@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-15
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D827
 - **Superseded by:** —
 
 **Decision.** A read or write of a synchronous file object that sets no

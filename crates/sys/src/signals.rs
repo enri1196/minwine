@@ -707,7 +707,10 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
     if crate::park::in_host() || !guest_rip(sig, rip, addr) {
         // Inside a Vulkan gate call this is, in all likelihood, a bad guest
         // pointer the driver was handed (D761): say which command first.
-        if let Some(name) = crate::vulkan::running_command() {
+        // A direct call (D827) records its command in the TEB instead.
+        if let Some(name) = crate::vulkan::running_command()
+            .or_else(|| if crate::park::in_host() { None } else { crate::vulkan::direct_command() })
+        {
             let line = vulkan_line(name);
             if !crate::terminal::diagnostic(line.as_bytes()) {
                 // One raw write(2), as in `fatal`.

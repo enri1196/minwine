@@ -202,6 +202,62 @@ impl GuestAccess {
         let result = unsafe { minwine_guest_copy(addr as *mut u8, data.as_ptr(), data.len()) };
         if result == 0 { Ok(()) } else { Err(CopyError::Fault) }
     }
+
+    /// Read up to `len` bytes of `fd` at `offset` straight into guest
+    /// memory at `addr`, if the page cache already holds them (D827):
+    /// `preadv2` with `RWF_NOWAIT`, so the ownership lease, held across the
+    /// call as for a guarded write, never waits for a disk. The kernel
+    /// copies to the guest's pages itself; a fault there is `EFAULT`, not a
+    /// signal. Bytes read (0 at the end of the file), or why not:
+    /// [`ReadInto::WouldBlock`] when the data is not cached.
+    pub fn read_fd_cached(&self, fd: std::os::fd::BorrowedFd<'_>, addr: u64, len: usize, offset: u64) -> ReadInto {
+        if len == 0 {
+            return ReadInto::Read(0);
+        }
+        let Some(end) = addr.checked_add(len as u64) else { return ReadInto::Fault };
+        if addr < self.start || end > self.end {
+            return ReadInto::Fault;
+        }
+        let Ok(offset) = i64::try_from(offset) else { return ReadInto::Error(libc::EINVAL) };
+        let Ok(mapping) = crate::mm::lease() else { return ReadInto::Fault };
+        if leased(&mapping, (0, 0), addr, len).is_err() {
+            return ReadInto::Fault;
+        }
+        let iov = libc::iovec { iov_base: addr as *mut libc::c_void, iov_len: len };
+        loop {
+            // SAFETY: `addr..addr + len` is guest storage owned under the
+            // held lease (no host object lives there, and it cannot be
+            // unmapped or given to the host meanwhile); the kernel writes it
+            // with user-copy semantics, so an unmapped or protected page is
+            // EFAULT. No Rust reference to it is formed.
+            let r = unsafe { libc::preadv2(std::os::fd::AsRawFd::as_raw_fd(&fd), &iov, 1, offset, libc::RWF_NOWAIT) };
+            if r >= 0 {
+                return ReadInto::Read(r as usize);
+            }
+            match std::io::Error::last_os_error().raw_os_error().unwrap_or(0) {
+                libc::EINTR => continue,
+                libc::EAGAIN => return ReadInto::WouldBlock,
+                libc::EFAULT => return ReadInto::Fault,
+                // A file system without RWF_NOWAIT for reads.
+                libc::EOPNOTSUPP => return ReadInto::WouldBlock,
+                e => return ReadInto::Error(e),
+            }
+        }
+    }
+}
+
+/// What [`GuestAccess::read_fd_cached`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadInto {
+    /// This many bytes; 0 at the end of the file.
+    Read(usize),
+    /// The data is not in the page cache (or the file system cannot say):
+    /// nothing was read.
+    WouldBlock,
+    /// The guest range is not the guest's, or a page of it faulted.
+    Fault,
+    /// The read failed with this errno.
+    Error(i32),
 }
 
 thread_local! {

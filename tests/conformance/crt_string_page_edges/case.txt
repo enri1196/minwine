@@ -1,0 +1,8 @@
+# D827: ucrtbase's 16-byte strlen and memcmp at a page end next to a
+# PAGE_NOACCESS page, at every alignment, and memcmp's sign by the first
+# differing byte as unsigned char (tests/guest-progs/crt_string_page_edges.c).
+# Self-checking: the C standard's rules, which Windows' CRT documents. No
+# native run, so no goldens.
+exe = crt_string_page_edges.exe
+since = M11
+oracle = no

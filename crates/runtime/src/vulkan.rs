@@ -70,6 +70,14 @@ impl Host for SysHost<'_> {
     fn adapter_luid(&self, minor: u32) -> Option<u64> {
         self.windows.adapter_luid(minor)
     }
+
+    fn publish_device(&self, device: u64, fns: &[(u16, VkFn)]) {
+        host::publish_device(device, fns);
+    }
+
+    fn withdraw_device(&self, device: u64) {
+        host::withdraw_device(device);
+    }
 }
 
 /// The guest's memory, for the engine.
@@ -108,6 +116,13 @@ pub(crate) fn call(
     block: &[u64; BLOCK_SLOTS],
     result: GuestPtr<u64>,
 ) -> NtStatus {
+    // D827: the address of the directory of direct calls.
+    if command == nt_types::vulkan::FAST_DEVICES {
+        return match mem.write_u64(result.addr(), host::fast_devices()) {
+            Ok(()) => NtStatus::SUCCESS,
+            Err(_) => NtStatus::ACCESS_VIOLATION,
+        };
+    }
     let mut scratch = HostScratch::new();
     let r = host::running(command, || engine().call(&SysHost { windows }, &Guest(mem), &mut scratch, command, block));
     if let Err(e) = r {
