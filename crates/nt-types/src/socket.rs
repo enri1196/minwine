@@ -341,6 +341,8 @@ pub mod opt {
     pub const IPV6_DROP_MEMBERSHIP: u32 = 27;
     /// `u32` interface index.
     pub const IPV6_MULTICAST_IF: u32 = 28;
+    /// The type-of-service byte (D806).
+    pub const IP_TOS: u32 = 29;
 }
 
 crate::abi_struct! {

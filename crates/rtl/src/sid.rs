@@ -74,10 +74,12 @@ pub enum WellKnown {
     Domain(u32),
 }
 
-/// `WELL_KNOWN_SID_TYPE` 0 to 71 (`winnt.h`'s values, the SIDs Learn's
-/// "Well-known SIDs" gives). `WinLogonIdsSid` (21) has no fixed SID (a
-/// logon session's) and is `None`; so are the types from 72 on, which
-/// minwine does not list (`limit well-known-sid-types`).
+/// `WELL_KNOWN_SID_TYPE` 0 to 99 (`winnt.h`'s values) as native run
+/// 48735496584 showed them (D806): the SIDs of Learn's "Well-known SIDs".
+/// `None` for the types Windows refused there with `ERROR_INVALID_PARAMETER`
+/// and no domain: `WinLogonIdsSid` (21, a logon session's), 72, 73, 75,
+/// 77, 80 and 83. From 100 on minwine lists nothing (`limit
+/// well-known-sid-types`).
 pub fn well_known(ty: u32) -> Option<WellKnown> {
     use WellKnown::{Domain, Fixed};
     const B: u32 = 32; // SECURITY_BUILTIN_DOMAIN_RID
@@ -153,6 +155,28 @@ pub fn well_known(ty: u32) -> Option<WellKnown> {
         69 => Fixed(16, &[0x4000]),
         70 => Fixed(5, &[33]),
         71 => Fixed(3, &[4]),
+        74 => Fixed(5, &[22]),
+        76 => Fixed(5, &[B, 573]),
+        78 => Fixed(5, &[B, 574]),
+        79 => Fixed(16, &[0x2100]),
+        81 => Fixed(2, &[1]),
+        82 => Fixed(5, &[65, 1]),
+        84 => Fixed(15, &[2, 1]),
+        85 => Fixed(15, &[3, 1]),
+        86 => Fixed(15, &[3, 2]),
+        87 => Fixed(15, &[3, 3]),
+        88 => Fixed(15, &[3, 4]),
+        89 => Fixed(15, &[3, 5]),
+        90 => Fixed(15, &[3, 6]),
+        91 => Fixed(15, &[3, 7]),
+        92 => Fixed(15, &[3, 9]),
+        93 => Fixed(15, &[3, 8]),
+        94 => Fixed(15, &[3, 10]),
+        95 => Fixed(5, &[B, 575]),
+        96 => Fixed(5, &[B, 576]),
+        97 => Fixed(5, &[B, 577]),
+        98 => Fixed(5, &[84, 0, 0, 0, 0, 0]),
+        99 => Fixed(5, &[B, 578]),
         _ => return None,
     })
 }
@@ -211,6 +235,11 @@ mod tests {
         assert_eq!(nt.1, 8);
         assert_eq!(well_known(21), None);
         assert_eq!(well_known(72), None);
+        assert_eq!(well_known(80), None);
+        assert_eq!(well_known(100), None);
+        let any_package = well_known_sid(well_known(84).unwrap(), None).unwrap();
+        assert_eq!(&any_package.0[..any_package.1], &[1, 2, 0, 0, 0, 0, 0, 15, 2, 0, 0, 0, 1, 0, 0, 0]);
+        assert_eq!(well_known_sid(well_known(98).unwrap(), None).unwrap().1, 32);
         assert_eq!(well_known_sid(WellKnown::Domain(500), None), None);
         let admin = well_known_sid(WellKnown::Domain(500), Some(([0, 0, 0, 0, 0, 5], &[21, 1, 2, 3]))).unwrap();
         assert_eq!(admin.1, 8 + 4 * 5);

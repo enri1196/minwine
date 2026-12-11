@@ -286,6 +286,13 @@ macro_rules! pod {
 pod!(u8, u16, u32, u64, u128, i8, i16, i32, i64, i128, f32, f64);
 pod!(
     nt_types::abi::UnicodeString,
+    // D807: d3dcompiler_47's reflection descriptions.
+    nt_types::abi::D3d11ShaderDesc,
+    nt_types::abi::D3d11ShaderBufferDesc,
+    nt_types::abi::D3d11ShaderVariableDesc,
+    nt_types::abi::D3d11ShaderTypeDesc,
+    nt_types::abi::D3d11ShaderInputBindDesc,
+    nt_types::abi::D3d11SignatureParameterDesc,
     // D794: BuildSecurityDescriptorW's arguments and the old descriptor.
     nt_types::abi::Trustee,
     nt_types::abi::ExplicitAccess,

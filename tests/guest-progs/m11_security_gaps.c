@@ -10,7 +10,9 @@
 //                       gives an object ACE (ACL revision 4); malformed
 //                       strings give Windows' errors with the size set to 0
 //   check wks-*         CreateWellKnownSid: BUILTIN\Users, LocalSystem, the
-//                       size needed, a domain account in the user's domain
+//                       size needed, a domain account in the domain given,
+//                       none without a domain, a NULL pSid (D806)
+//   check copysid-*     CopySid does not check the source (D806)
 //   check owner/group   GetTokenInformation: the owner is the user, the
 //                       primary group the user's domain's RID 513
 //   check dacl          the default DACL: GENERIC_ALL for the user, then
@@ -120,12 +122,29 @@ int entry(void) {
     size = sizeof sid;
     verify("wks-users", CreateWellKnownSid(WinBuiltinUsersSid, 0, sid, &size) && size == 16 &&
                             *GetSidSubAuthority(sid, 0) == 32 && *GetSidSubAuthority(sid, 1) == 545);
+    // A domain account: in the domain given (the user's SID less its RID);
+    // with no domain, ERROR_INVALID_PARAMETER as native run 48735496584
+    // showed (D806).
+    static BYTE domain[SECURITY_MAX_SID_SIZE];
+    CopySid(sizeof domain, domain, user);
+    domain[1] = (BYTE)(count - 1);
     size = sizeof sid;
-    int admin = CreateWellKnownSid(WinAccountAdministratorSid, 0, sid, &size) &&
+    int admin = CreateWellKnownSid(WinAccountAdministratorSid, domain, sid, &size) &&
                 *GetSidSubAuthorityCount(sid) == count && *GetSidSubAuthority(sid, count - 1) == 500;
     for (BYTE i = 0; admin && i + 1 < count; i++)
         admin = *GetSidSubAuthority(sid, i) == *GetSidSubAuthority(user, i);
     verify("wks-domain-account", admin);
+    size = sizeof sid;
+    SetLastError(0);
+    verify("wks-no-domain", !CreateWellKnownSid(WinAccountAdministratorSid, 0, sid, &size) &&
+                                GetLastError() == ERROR_INVALID_PARAMETER);
+    size = sizeof sid;
+    SetLastError(0);
+    verify("wks-null-sid", !CreateWellKnownSid(WinBuiltinUsersSid, 0, 0, &size) &&
+                               GetLastError() == ERROR_INVALID_PARAMETER && size == 16);
+    static BYTE bad[12] = {9, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0};
+    SetLastError(0);
+    verify("copysid-unchecked", CopySid(sizeof domain, domain, bad) && GetLastError() == 0 && domain[0] == 9);
     size = sizeof sid;
     SetLastError(0);
     verify("wks-unknown", !CreateWellKnownSid((WELL_KNOWN_SID_TYPE)1000, 0, sid, &size) &&

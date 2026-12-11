@@ -1,0 +1,6 @@
+; Exports of our d3dcompiler_47.dll (M11, D807): D3DReflect only. Its
+; ordinal is not observed; the loader binds a program's other static
+; imports of this DLL to fail-closed thunks.
+LIBRARY d3dcompiler_47.dll
+EXPORTS
+D3DReflect

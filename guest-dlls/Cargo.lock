@@ -473,6 +473,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "d3dcompiler_47"
+version = "0.0.0"
+dependencies = [
+ "dxbc",
+ "guest-build",
+ "guest-common",
+ "nt-types",
+]
+
+[[package]]
 name = "dbghelp"
 version = "0.0.0"
 dependencies = [
@@ -574,6 +584,13 @@ dependencies = [
  "controls",
  "guest-build",
  "guest-common",
+ "nt-types",
+]
+
+[[package]]
+name = "dxbc"
+version = "0.0.0"
+dependencies = [
  "nt-types",
 ]
 
@@ -752,6 +769,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a580c13f0ffc335ef42dd3f6b1a41b726051c5e1656d9a3aa6fddb3c5dfbbf9"
 dependencies = [
  "hybrid-array",
+]
+
+[[package]]
+name = "iphlpapi"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
 ]
 
 [[package]]
@@ -1181,6 +1206,15 @@ checksum = "b4a459cddafb3fe76b31fd8f1108007566c40301feb64dc7b54656eb7388172b"
 dependencies = [
  "crypto-bigint",
  "hmac",
+]
+
+[[package]]
+name = "rpcrt4"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "nt-types",
 ]
 
 [[package]]

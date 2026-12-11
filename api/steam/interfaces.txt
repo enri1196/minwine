@@ -569,3 +569,92 @@ callback 703 SteamAPICallCompleted_t m_hAsyncCall:u64 m_iCallback:callback-id m_
 # m_iCallback of the SteamAPICallCompleted_t that steam-check's run gets
 # for that call.
 callback 705 CheckFileSignature_t m_eCheckFileSignature:enum
+
+# God of War (2018)'s steam_api64.dll (D808): slots 0 to 75 from its flat
+# exports (target/steam-layer/gow, the "flat slots" table), all resolved;
+# no overloads, so the Linux slots are the same. A CSteamID argument is
+# an 8-byte class passed in a register on both sides (int); one returned
+# is sret-u64. FriendGameInfo_t (GetFriendGamePlayed) has no padding, so
+# its 8-byte and 4-byte packings agree. Reads of the user's and friends'
+# state are forwarded. Left unbridged: what changes the account or
+# reaches other people (SetPersonaName, rich presence, invites, played-
+# with, clan chat and friend messages, following), the overlay (the Steam
+# overlay layer is not loaded into minwine's Vulkan, D804) and the
+# overlay browser's protocol.
+interface SteamFriends017 76
+0  GetPersonaName                        forward   u64
+1  SetPersonaName                        unbridged u64 str
+2  GetPersonaState                       forward   i32
+3  GetFriendCount                        forward   i32 int
+4  GetFriendByIndex                      forward   sret-u64 int int
+5  GetFriendRelationship                 forward   i32 int
+6  GetFriendPersonaState                 forward   i32 int
+7  GetFriendPersonaName                  forward   u64 int
+8  GetFriendGamePlayed                   forward   bool int ptr
+9  GetFriendPersonaNameHistory           forward   u64 int int
+10 GetFriendSteamLevel                   forward   i32 int
+11 GetPlayerNickname                     forward   u64 int
+12 GetFriendsGroupCount                  forward   i32
+13 GetFriendsGroupIDByIndex              forward   i32 int
+14 GetFriendsGroupName                   forward   u64 int
+15 GetFriendsGroupMembersCount           forward   i32 int
+16 GetFriendsGroupMembersList            forward   void int ptr int
+17 HasFriend                             forward   bool int int
+18 GetClanCount                          forward   i32
+19 GetClanByIndex                        forward   sret-u64 int
+20 GetClanName                           forward   u64 int
+21 GetClanTag                            forward   u64 int
+22 GetClanActivityCounts                 forward   bool int ptr ptr ptr
+23 DownloadClanActivityCounts            forward   u64 ptr int
+24 GetFriendCountFromSource              forward   i32 int
+25 GetFriendFromSourceByIndex            forward   sret-u64 int int
+26 IsUserInSource                        forward   bool int int
+27 SetInGameVoiceSpeaking                unbridged void int int
+28 ActivateGameOverlay                   unbridged void str
+29 ActivateGameOverlayToUser             unbridged void str int
+30 ActivateGameOverlayToWebPage          unbridged void str int
+31 ActivateGameOverlayToStore            unbridged void int int
+32 SetPlayedWith                         unbridged void int
+33 ActivateGameOverlayInviteDialog       unbridged void int
+34 GetSmallFriendAvatar                  forward   i32 int
+35 GetMediumFriendAvatar                 forward   i32 int
+36 GetLargeFriendAvatar                  forward   i32 int
+37 RequestUserInformation                forward   bool int int
+38 RequestClanOfficerList                forward   u64 int
+39 GetClanOwner                          forward   sret-u64 int
+40 GetClanOfficerCount                   forward   i32 int
+41 GetClanOfficerByIndex                 forward   sret-u64 int int
+42 GetUserRestrictions                   forward   u32
+43 SetRichPresence                       unbridged bool str str
+44 ClearRichPresence                     unbridged void
+45 GetFriendRichPresence                 forward   u64 int str
+46 GetFriendRichPresenceKeyCount         forward   i32 int
+47 GetFriendRichPresenceKeyByIndex       forward   u64 int int
+48 RequestFriendRichPresence             forward   void int
+49 InviteUserToGame                      unbridged bool int str
+50 GetCoplayFriendCount                  forward   i32
+51 GetCoplayFriend                       forward   sret-u64 int
+52 GetFriendCoplayTime                   forward   i32 int
+53 GetFriendCoplayGame                   forward   u32 int
+54 JoinClanChatRoom                      unbridged u64 int
+55 LeaveClanChatRoom                     unbridged bool int
+56 GetClanChatMemberCount                forward   i32 int
+57 GetChatMemberByIndex                  forward   sret-u64 int int
+58 SendClanChatMessage                   unbridged bool int str
+59 GetClanChatMessage                    unbridged i32 int int ptr int ptr ptr
+60 IsClanChatAdmin                       forward   bool int int
+61 IsClanChatWindowOpenInSteam           forward   bool int
+62 OpenClanChatWindowInSteam             unbridged bool int
+63 CloseClanChatWindowInSteam            unbridged bool int
+64 SetListenForFriendsMessages           unbridged bool int
+65 ReplyToFriendMessage                  unbridged bool int str
+66 GetFriendMessage                      unbridged i32 int int ptr int ptr
+67 GetFollowerCount                      forward   u64 int
+68 IsFollowing                           forward   u64 int
+69 EnumerateFollowingList                forward   u64 int
+70 IsClanPublic                          forward   bool int
+71 IsClanOfficialGameGroup               forward   bool int
+72 GetNumChatsWithUnreadPriorityMessages forward   i32
+73 ActivateGameOverlayRemotePlayTogetherInviteDialog unbridged void int
+74 RegisterProtocolInOverlayBrowser      unbridged bool str
+75 ActivateGameOverlayInviteDialogConnectString unbridged void str

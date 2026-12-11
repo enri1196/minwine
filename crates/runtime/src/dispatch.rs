@@ -143,6 +143,8 @@ pub struct Runtime<H: Host> {
     pub(crate) init_routine: AtomicU64,
     /// The exe's `SizeOfStackReserve`, for threads that ask for no size.
     pub(crate) default_stack: AtomicU64,
+    /// The exe's `SizeOfStackCommit` (D805).
+    pub(crate) default_commit: AtomicU64,
     /// The `KUSER_SHARED_DATA` clock, kept as long as the process runs.
     clock: Mutex<Option<Clock>>,
     pub(crate) platform: OnceLock<platform::service::Client>,
@@ -309,6 +311,7 @@ impl<H: Host> Runtime<H> {
             context_restore: AtomicU64::new(0),
             init_routine: AtomicU64::new(0),
             default_stack: AtomicU64::new(0),
+            default_commit: AtomicU64::new(0),
             clock: Mutex::new(None),
             platform: OnceLock::new(),
             windows: Arc::new(Mutex::new(nt_layer::windows::Desktop::default())),
@@ -722,12 +725,14 @@ impl<H: Host> Runtime<H> {
     }
 
     /// Where threads start: `ntdll!RtlUserThreadStart`, if ntdll exports
-    /// it (D75). Also notes the exe's default stack reserve, and where
+    /// it (D75). Also notes the exe's default stack reserve and commit
+    /// (D805), and where
     /// guest faults resume: `ntdll!KiUserExceptionDispatcher` (D76), and
     /// what `DLL_THREAD_ATTACH` is called through:
     /// `ntdll!minwine_call_init_routine` (D687).
-    pub fn set_thread_start(&self, stack_reserve: u64) -> Option<u64> {
+    pub fn set_thread_start(&self, stack_reserve: u64, stack_commit: u64) -> Option<u64> {
         self.default_stack.store(stack_reserve, Ordering::Relaxed);
+        self.default_commit.store(stack_commit, Ordering::Relaxed);
         let ntdll = self.ntdll_entry()?.0;
         let export = |name: &str| {
             let symbol = Symbol::Name(name.into());

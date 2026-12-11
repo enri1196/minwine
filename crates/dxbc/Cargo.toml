@@ -1,0 +1,13 @@
+[package]
+name = "dxbc"
+description = "Compiled-shader containers (DXBC) as d3dcompiler_47's D3DReflect reads them (M11, D807): the chunks, RDEF's constant buffers, variables, types and bindings, the signatures, STAT and the instruction stream's declarations. no_std, no allocator; used by guest-dlls/d3dcompiler_47 and tested on the host."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+nt-types.workspace = true
+
+[lints]
+workspace = true

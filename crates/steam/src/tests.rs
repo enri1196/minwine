@@ -22,6 +22,10 @@ struct FakeHost {
     results: RefCell<Vec<Option<(u64, i32)>>>,
     hook_calls: RefCell<Vec<HookCall>>,
     dropped: RefCell<u64>,
+    /// Names `restore_environment` reports once, as if the client had
+    /// changed them; and how often it was asked.
+    changed_env: RefCell<Vec<String>>,
+    env_checks: RefCell<u32>,
 }
 
 impl Host for FakeHost {
@@ -82,6 +86,10 @@ impl Host for FakeHost {
         let call = (!q.is_empty()).then(|| q.remove(0));
         (call, std::mem::take(&mut *self.dropped.borrow_mut()))
     }
+    fn restore_environment(&self) -> Vec<String> {
+        *self.env_checks.borrow_mut() += 1;
+        std::mem::take(&mut *self.changed_env.borrow_mut())
+    }
 }
 
 /// Guest memory: strings at fixed addresses; writes land beside them.
@@ -138,7 +146,7 @@ fn mem() -> FakeMem {
     let mut m = FakeMem::default();
     m.put(CLIENT, b"SteamClient023\0");
     m.put(USER, b"SteamUser023\0");
-    m.put(UNKNOWN, b"SteamFriends017\0");
+    m.put(UNKNOWN, b"SteamFriends015\0");
     m.put(UNTERMINATED, &[b'x'; 80]);
     m.put(BARE, b"minwine-steam-check.bin\0");
     m.put(DOS_PATH, b"C:\\Games\\a.exe\0");
@@ -178,6 +186,23 @@ fn nothing_runs_before_init() {
     assert_eq!(r.call(op::METHOD, &[object::encode(1, 0), 0]), Err(CallError::UnknownObject));
 }
 
+/// D804: after every call, loading included, the engine has the host put
+/// back the environment the client changed, and names each variable once.
+#[test]
+fn the_clients_environment_changes_are_put_back_after_each_call() {
+    let r = Run::new();
+    *r.h.changed_env.borrow_mut() = vec!["STEAM_FOSSILIZE_DUMP_PATH".into(), "MESA_SHADER_CACHE_DIR".into()];
+    assert_eq!(r.call(op::INIT, &[1, 480]), Ok(1));
+    assert_eq!(*r.h.env_checks.borrow(), 1);
+    assert_eq!(r.lines.borrow().len(), 2);
+    assert!(r.lines.borrow()[0].contains("STEAM_FOSSILIZE_DUMP_PATH"));
+    assert!(r.call(op::CREATE_INTERFACE, &[CLIENT]).unwrap() != 0);
+    *r.h.changed_env.borrow_mut() = vec!["STEAM_FOSSILIZE_DUMP_PATH".into()];
+    let _ = r.call(op::IS_KNOWN_INTERFACE, &[CLIENT]);
+    assert_eq!(*r.h.env_checks.borrow(), 3);
+    assert_eq!(r.lines.borrow().len(), 2, "a name is reported once");
+}
+
 #[test]
 fn init_loads_once_with_the_first_app_id() {
     let r = Run::new();
@@ -203,7 +228,7 @@ fn interfaces_are_kept_by_number_and_version() {
     // A version the description lacks: NULL without asking the client.
     assert_eq!(r.call(op::CREATE_INTERFACE, &[UNKNOWN]), Ok(0));
     assert_eq!(*r.h.next.borrow(), 1);
-    assert!(r.lines.borrow()[0].contains("SteamFriends017 is not bridged"));
+    assert!(r.lines.borrow()[0].contains("SteamFriends015 is not bridged"));
     assert_eq!(r.call(op::CREATE_INTERFACE, &[UNTERMINATED]), Err(CallError::Fault));
     assert_eq!(r.call(op::CREATE_INTERFACE, &[0xdead]), Err(CallError::Fault));
     // GetISteamUser(user, pipe, "SteamUser023"): forwarded, then wrapped.

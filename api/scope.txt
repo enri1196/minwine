@@ -33,6 +33,8 @@ tier advapi32.dll                  later
 tier bcrypt.dll                    later
 tier ws2_32.dll                    later
 tier wsock32.dll                   later
+tier d3dcompiler_47.dll            later
+tier rpcrt4.dll                    later
 tier shell32.dll                   later
 tier shlwapi.dll                   later
 tier ole32.dll                     later
@@ -62,8 +64,8 @@ tier dwmapi.dll                    later
 tier dbghelp.dll                   later
 # D735: the absent DLLs (docs/absent-dlls.txt), tracked so the ledger gives
 # each of their exports an explicit post-M9 row (rules absent-*); winhttp
-# (D750), usp10 (D752), comdlg32 and winspool (D753) and secur32 (D779)
-# left the list and keep their tier lines here;
+# (D750), usp10 (D752), comdlg32 and winspool (D753), secur32 (D779) and
+# iphlpapi (D808) left the list and keep their tier lines here;
 # ws2_32 is tracked above.
 tier comdlg32.dll                  later
 tier dsound.dll                    later
@@ -213,11 +215,20 @@ plan setupapi.dll SetupDiGetClassDevsA|SetupDiEnumDeviceInfo|SetupDiGetDeviceReg
 # ------------------------------------------------------- M11 God of War sockets and SIDs
 # D801: wsock32, the Windows Sockets 1.1 DLL God of War (2018) imports by
 # ordinal: forwarders to ws2_32 and its own getsockopt/setsockopt.
-plan wsock32.dll getsockopt|setsockopt M11
+plan wsock32.dll getsockopt|setsockopt|recv|recvfrom M11
 plan wsock32.dll * later
 # D802: CreateWellKnownSid and CopySid, which m11_security_probe and
 # m11_security_gaps use.
 plan kernelbase.dll|advapi32.dll|api-ms-win-security-base-*.dll CreateWellKnownSid|CopySid M11
+# D807: d3dcompiler_47's D3DReflect, the one function God of War (2018)
+# imports from it; no compiler.
+plan d3dcompiler_47.dll D3DReflect M11
+# D808: rpcrt4's UuidCreate, the one function God of War (2018) imports
+# from it.
+plan rpcrt4.dll UuidCreate M11
+# D808: iphlpapi's GetAdaptersInfo, answering ERROR_NO_DATA (limit
+# iphlpapi-adapters); iphlpapi leaves the absent list.
+plan iphlpapi.dll GetAdaptersInfo M11
 
 # ------------------------------------------------------- image sections
 # M9 Task 46 (D445): NtQuerySection, which image sections need, and the

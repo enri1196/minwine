@@ -4,6 +4,8 @@
 //! - [`Client::open`]: `steamclient.so`, opened with `dlopen` once and kept
 //!   for the process's life, after `SteamAppId` is set in the host
 //!   environment: the library reads it while it loads (D787 §2, probe r9).
+//!   The environment is recorded then, and the library's own changes to it
+//!   are put back (D804, [`crate::hostenv`]).
 //! - [`Client::create_interface`], [`Client::is_known_interface`],
 //!   [`Client::release_thread_local_memory`],
 //!   [`Client::notify_missing_interface`]: its C exports.
@@ -127,8 +129,18 @@ impl Client {
     /// Set `SteamAppId` as `app_id` says, then load `path`. The handle is
     /// never closed: the client keeps threads and objects for the process's
     /// life.
+    ///
+    /// Before loading, the Fossilize layer is switched off for the process
+    /// (`DISABLE_VK_LAYER_VALVE_steam_fossilize_1=1`, the layer manifest's
+    /// own switch) and the environment is recorded ([`crate::hostenv::keep`]):
+    /// whatever the library changes in it is put back after each of its
+    /// calls (D804).
     pub fn open(path: &CStr, app_id: Option<u32>) -> Result<Client, OpenError> {
         set_app_id(app_id);
+        // SAFETY: both strings are NUL-terminated; run as set_app_id, before
+        // the library and its threads exist.
+        unsafe { libc::setenv(c"DISABLE_VK_LAYER_VALVE_steam_fossilize_1".as_ptr(), c"1".as_ptr(), 1) };
+        crate::hostenv::keep();
         Self::load(path)
     }
 

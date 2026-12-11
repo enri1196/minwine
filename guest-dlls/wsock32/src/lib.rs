@@ -1,6 +1,10 @@
 //! Our wsock32.dll (M11, D801): the Windows Sockets 1.1 DLL, which God of
 //! War (2018) imports by ordinal. Its functions forward to ws2_32's
-//! (`exports.def`), except `getsockopt` and `setsockopt`: a program built
+//! (`exports.def`), except `getsockopt`, `setsockopt`, `recv` and
+//! `recvfrom`, which are wsock32's own code on Windows (native run
+//! 48735496584, D806). What Windows' `recv` and `recvfrom` do beyond
+//! ws2_32's is not observed; minwine's call ws2_32's unchanged. For
+//! `getsockopt` and `setsockopt`, a program built
 //! with `winsock.h` passes the Windows Sockets 1.1 numbers of the
 //! `IPPROTO_IP` options, which differ from `ws2ipdef.h`'s that ws2_32
 //! takes (both are the Windows SDK's header constants). These two map the
@@ -24,6 +28,8 @@ guest_common::dll_entry!();
 guest_common::own_entry! {
     w32_getsockopt => getsockopt_1_1,
     w32_setsockopt => setsockopt_1_1,
+    w32_recv => recv_1_1,
+    w32_recvfrom => recvfrom_1_1,
 }
 
 /// `IPPROTO_IP`.
@@ -63,4 +69,15 @@ pub extern "system" fn getsockopt_1_1(s: u64, level: i32, name: i32, val: u64, l
 /// with the Windows Sockets 1.1 option numbers.
 pub extern "system" fn setsockopt_1_1(s: u64, level: i32, name: i32, val: u64, len: i32) -> i32 {
     imports::setsockopt(s, level, ws2_option(level, name), val, len)
+}
+
+/// `int recv(SOCKET s, char *buf, int len, int flags)`: ws2_32's (D806).
+pub extern "system" fn recv_1_1(s: u64, buf: u64, len: i32, flags: i32) -> i32 {
+    imports::recv(s, buf, len, flags)
+}
+
+/// `int recvfrom(SOCKET s, char *buf, int len, int flags, sockaddr *from,
+/// int *fromlen)`: ws2_32's (D806).
+pub extern "system" fn recvfrom_1_1(s: u64, buf: u64, len: i32, flags: i32, from: u64, fromlen: u64) -> i32 {
+    imports::recvfrom(s, buf, len, flags, from, fromlen)
 }

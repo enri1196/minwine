@@ -68,6 +68,7 @@ pub mod fs;
 pub mod futex;
 pub mod gate;
 pub mod guest_copy;
+pub mod hostenv;
 pub mod ip;
 pub mod kernel;
 #[cfg(all(feature = "math-reference", target_env = "gnu"))]

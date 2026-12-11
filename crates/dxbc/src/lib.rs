@@ -1,0 +1,372 @@
+//! Compiled-shader containers (DXBC) as `D3DReflect` reads them (M11,
+//! D807).
+//!
+//! `no_std`, no allocator, no `unsafe`; `guest-dlls/d3dcompiler_47` keeps
+//! a copy of the program's bytecode and answers `ID3D11ShaderReflection`'s
+//! methods from it through this crate. Names are answered as offsets in
+//! the container, which the DLL turns into addresses in its copy: every
+//! name returned here ends with a NUL inside its chunk.
+//!
+//! The container, RDEF, the signatures and STAT are read with the layouts
+//! of `nt_types::abi`'s `d3dcompiler.rs` (inferred: no SDK header declares
+//! them). The instruction stream's tokens are the WDK's
+//! `d3d11TokenizedProgramFormat.hpp`.
+
+#![no_std]
+
+use nt_types::abi::{
+    DxbcChunk, DxbcHeader, Plain, Rd11, RdefBinding, RdefConstantBuffer, RdefHeader, RdefMember, RdefType,
+    RdefVariable, RdefVariable5, SignatureElement, SignatureHeader, StatChunk, StatChunk5,
+};
+
+/// A chunk's four-character code.
+pub type FourCc = [u8; 4];
+
+/// A container whose header and chunk table are in range.
+#[derive(Clone, Copy, Debug)]
+pub struct Container<'a> {
+    bytes: &'a [u8],
+    chunks: u32,
+}
+
+/// One chunk's data, and where it starts in the container.
+#[derive(Clone, Copy, Debug)]
+pub struct Chunk<'a> {
+    pub data: &'a [u8],
+    pub start: u32,
+}
+
+fn at<T: Plain>(bytes: &[u8], offset: u32) -> Option<T> {
+    T::read_from(bytes.get(usize::try_from(offset).ok()?..)?)
+}
+
+impl<'a> Container<'a> {
+    /// `bytes` as a container: the `DXBC` magic, a total size within
+    /// `bytes`, and each chunk inside it. `bytes` is cut to the total size.
+    pub fn parse(bytes: &'a [u8]) -> Option<Self> {
+        let h: DxbcHeader = at(bytes, 0)?;
+        if &h.magic != b"DXBC" {
+            return None;
+        }
+        let bytes = bytes.get(..usize::try_from(h.total_size).ok()?)?;
+        let c = Container { bytes, chunks: h.chunk_count };
+        for i in 0..h.chunk_count {
+            c.chunk_at(i)?;
+        }
+        Some(c)
+    }
+
+    /// The container's size.
+    pub fn len(&self) -> usize {
+        self.bytes.len()
+    }
+
+    /// Whether the container has no bytes (never, once parsed).
+    pub fn is_empty(&self) -> bool {
+        self.bytes.is_empty()
+    }
+
+    fn chunk_at(&self, i: u32) -> Option<(FourCc, Chunk<'a>)> {
+        let table = u32::try_from(DxbcHeader::SIZE).ok()?.checked_add(i.checked_mul(4)?)?;
+        let offset: u32 = at(self.bytes, table)?;
+        let head: DxbcChunk = at(self.bytes, offset)?;
+        let start = offset.checked_add(u32::try_from(DxbcChunk::SIZE).ok()?)?;
+        let end = start.checked_add(head.size)?;
+        let data = self.bytes.get(usize::try_from(start).ok()?..usize::try_from(end).ok()?)?;
+        Some((head.fourcc, Chunk { data, start }))
+    }
+
+    /// The first chunk of `fourcc`.
+    pub fn chunk(&self, fourcc: &FourCc) -> Option<Chunk<'a>> {
+        (0..self.chunks).filter_map(|i| self.chunk_at(i)).find(|(f, _)| f == fourcc).map(|(_, c)| c)
+    }
+
+    /// The first chunk of any of `fourccs`, with its code.
+    pub fn any_chunk(&self, fourccs: &[FourCc]) -> Option<(FourCc, Chunk<'a>)> {
+        (0..self.chunks).filter_map(|i| self.chunk_at(i)).find(|(f, _)| fourccs.contains(f))
+    }
+}
+
+impl<'a> Chunk<'a> {
+    /// A `T` at `offset` in the data.
+    pub fn read<T: Plain>(&self, offset: u32) -> Option<T> {
+        at(self.data, offset)
+    }
+
+    /// The string at `offset` in the data, as its offset in the container,
+    /// if a NUL ends it inside the chunk.
+    pub fn string(&self, offset: u32) -> Option<u32> {
+        let tail = self.data.get(usize::try_from(offset).ok()?..)?;
+        tail.contains(&0).then_some(self.start + offset)
+    }
+
+    /// The string at `offset` in the data, without its NUL.
+    pub fn text(&self, offset: u32) -> Option<&'a [u8]> {
+        let tail = self.data.get(usize::try_from(offset).ok()?..)?;
+        tail.iter().position(|&b| b == 0).map(|n| &tail[..n])
+    }
+}
+
+/// RDEF: constant buffers, their variables and types, and bindings.
+#[derive(Clone, Copy, Debug)]
+pub struct Rdef<'a> {
+    pub chunk: Chunk<'a>,
+    pub header: RdefHeader,
+    rd11: Option<Rd11>,
+}
+
+/// A variable in RDEF, with shader model 5's texture and sampler fields
+/// (zero before it).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Variable {
+    pub base: RdefVariable,
+    pub sm5: RdefVariable5,
+}
+
+impl<'a> Rdef<'a> {
+    pub fn new(c: &Container<'a>) -> Option<Self> {
+        let chunk = c.chunk(b"RDEF")?;
+        let header: RdefHeader = chunk.read(0)?;
+        let rd11 = if header.major >= 5 {
+            let r: Rd11 = chunk.read(u32::try_from(RdefHeader::SIZE).ok()?)?;
+            (&r.magic == b"RD11").then_some(r)
+        } else {
+            None
+        };
+        Some(Rdef { chunk, header, rd11 })
+    }
+
+    fn size(&self, f: impl Fn(&Rd11) -> u32, default: usize) -> u32 {
+        self.rd11.as_ref().map_or(default as u32, f)
+    }
+
+    /// RD11's interface slot count (0 before shader model 5).
+    pub fn interface_slots(&self) -> u32 {
+        self.rd11.map_or(0, |r| r.interface_slots)
+    }
+
+    /// The creator string, as a container offset.
+    pub fn creator(&self) -> Option<u32> {
+        self.chunk.string(self.header.creator_offset)
+    }
+
+    pub fn constant_buffer(&self, i: u32) -> Option<RdefConstantBuffer> {
+        if i >= self.header.cb_count {
+            return None;
+        }
+        let stride = self.size(|r| r.cb_size, RdefConstantBuffer::SIZE);
+        self.chunk.read(self.header.cb_offset.checked_add(i.checked_mul(stride)?)?)
+    }
+
+    pub fn binding(&self, i: u32) -> Option<RdefBinding> {
+        if i >= self.header.binding_count {
+            return None;
+        }
+        let stride = self.size(|r| r.binding_size, RdefBinding::SIZE);
+        self.chunk.read(self.header.binding_offset.checked_add(i.checked_mul(stride)?)?)
+    }
+
+    pub fn variable(&self, cb: &RdefConstantBuffer, i: u32) -> Option<Variable> {
+        if i >= cb.variable_count {
+            return None;
+        }
+        let stride = self.size(|r| r.variable_size, RdefVariable::SIZE);
+        let offset = cb.variable_offset.checked_add(i.checked_mul(stride)?)?;
+        let base = self.chunk.read(offset)?;
+        let sm5 = if stride as usize >= RdefVariable::SIZE + RdefVariable5::SIZE {
+            self.chunk.read(offset + RdefVariable::SIZE as u32)?
+        } else {
+            RdefVariable5::default()
+        };
+        Some(Variable { base, sm5 })
+    }
+
+    /// The type at `offset`, and its name's container offset (shader
+    /// model 5 types carry one; `None` otherwise).
+    pub fn type_at(&self, offset: u32) -> Option<(RdefType, Option<u32>)> {
+        let t: RdefType = self.chunk.read(offset)?;
+        let size = self.size(|r| r.type_size, RdefType::SIZE);
+        // The name offset is the type description's last u32.
+        let name = (size as usize >= RdefType::SIZE + 4)
+            .then(|| self.chunk.read::<u32>(offset + size - 4))
+            .flatten()
+            .filter(|&n| n != 0)
+            .and_then(|n| self.chunk.string(n));
+        Some((t, name))
+    }
+
+    pub fn member(&self, t: &RdefType, i: u32) -> Option<RdefMember> {
+        if i >= u32::from(t.members) {
+            return None;
+        }
+        let stride = self.size(|r| r.member_size, RdefMember::SIZE);
+        self.chunk.read(t.member_offset.checked_add(i.checked_mul(stride)?)?)
+    }
+
+    /// The index of the constant buffer named `name`.
+    pub fn constant_buffer_named(&self, name: &[u8]) -> Option<u32> {
+        (0..self.header.cb_count)
+            .find(|&i| self.constant_buffer(i).and_then(|c| self.chunk.text(c.name_offset)) == Some(name))
+    }
+
+    /// The index of the binding named `name`.
+    pub fn binding_named(&self, name: &[u8]) -> Option<u32> {
+        (0..self.header.binding_count)
+            .find(|&i| self.binding(i).and_then(|b| self.chunk.text(b.name_offset)) == Some(name))
+    }
+
+    /// The constant buffer and index of the variable named `name`, the
+    /// first in buffer order.
+    pub fn variable_named(&self, name: &[u8]) -> Option<(u32, u32)> {
+        (0..self.header.cb_count).find_map(|c| {
+            let cb = self.constant_buffer(c)?;
+            (0..cb.variable_count)
+                .find(|&v| self.variable(&cb, v).and_then(|x| self.chunk.text(x.base.name_offset)) == Some(name))
+                .map(|v| (c, v))
+        })
+    }
+}
+
+/// Which signature.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Which {
+    Input,
+    Output,
+    PatchConstant,
+}
+
+/// A signature element with its stream and minimum precision.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Parameter {
+    pub element: SignatureElement,
+    /// The semantic name's container offset.
+    pub name: u32,
+    pub stream: u32,
+    pub min_precision: u32,
+}
+
+/// A signature chunk.
+#[derive(Clone, Copy, Debug)]
+pub struct Signature<'a> {
+    chunk: Chunk<'a>,
+    header: SignatureHeader,
+    /// The bytes before the element (a stream) and after it.
+    before: u32,
+    after: u32,
+}
+
+impl<'a> Signature<'a> {
+    pub fn new(c: &Container<'a>, which: Which) -> Option<Self> {
+        let codes: &[FourCc] = match which {
+            Which::Input => &[*b"ISGN", *b"ISG1"],
+            Which::Output => &[*b"OSGN", *b"OSG5", *b"OSG1"],
+            Which::PatchConstant => &[*b"PCSG", *b"PSG1"],
+        };
+        let (code, chunk) = c.any_chunk(codes)?;
+        let (before, after) = match &code {
+            b"ISG1" | b"OSG1" | b"PSG1" => (4, 4),
+            b"OSG5" => (4, 0),
+            _ => (0, 0),
+        };
+        Some(Signature { chunk, header: chunk.read(0)?, before, after })
+    }
+
+    pub fn count(&self) -> u32 {
+        self.header.count
+    }
+
+    pub fn parameter(&self, i: u32) -> Option<Parameter> {
+        if i >= self.header.count {
+            return None;
+        }
+        let stride = self.before + SignatureElement::SIZE as u32 + self.after;
+        let offset = self.header.offset.checked_add(i.checked_mul(stride)?)?;
+        let stream = if self.before != 0 { self.chunk.read(offset)? } else { 0 };
+        let element: SignatureElement = self.chunk.read(offset + self.before)?;
+        let min_precision =
+            if self.after != 0 { self.chunk.read(offset + self.before + SignatureElement::SIZE as u32)? } else { 0 };
+        let name = self.chunk.string(element.name_offset)?;
+        Some(Parameter { element, name, stream, min_precision })
+    }
+}
+
+/// STAT, zero when the container has none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Stat {
+    pub sm4: StatChunk,
+    pub sm5: StatChunk5,
+}
+
+pub fn stat(c: &Container<'_>) -> Stat {
+    let Some(chunk) = c.chunk(b"STAT") else { return Stat::default() };
+    Stat { sm4: chunk.read(0).unwrap_or_default(), sm5: chunk.read(StatChunk::SIZE as u32).unwrap_or_default() }
+}
+
+/// `D3D10_SB_OPCODE_CUSTOMDATA`, `D3D10_SB_OPCODE_DCL_INPUT_PS`,
+/// `D3D10_SB_OPCODE_DCL_INPUT_PS_SIV`, `D3D11_SB_OPCODE_DCL_THREAD_GROUP`
+/// (WDK).
+const OPCODE_CUSTOMDATA: u32 = 35;
+const OPCODE_DCL_INPUT_PS: u32 = 98;
+const OPCODE_DCL_INPUT_PS_SIV: u32 = 99;
+const OPCODE_DCL_THREAD_GROUP: u32 = 155;
+/// `D3D10_SB_INTERPOLATION_LINEAR_SAMPLE` and
+/// `D3D10_SB_INTERPOLATION_LINEAR_NOPERSPECTIVE_SAMPLE`.
+const INTERPOLATION_SAMPLE: [u32; 2] = [6, 7];
+
+/// What the instruction stream (SHEX or SHDR) declares.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Code {
+    /// The version token: minor (bits 0-3), major (4-7), program type
+    /// (16-31), as `D3D11_SHADER_DESC.Version` reports it.
+    pub version: u32,
+    /// `dcl_thread_group`'s x, y, z.
+    pub thread_group: Option<[u32; 3]>,
+    /// A pixel shader input interpolated per sample.
+    pub sample_frequency: bool,
+}
+
+impl Code {
+    pub fn major(&self) -> u32 {
+        (self.version >> 4) & 0xF
+    }
+    pub fn minor(&self) -> u32 {
+        self.version & 0xF
+    }
+}
+
+pub fn code(c: &Container<'_>) -> Option<Code> {
+    let (_, chunk) = c.any_chunk(&[*b"SHEX", *b"SHDR"])?;
+    let version: u32 = chunk.read(0)?;
+    let length: u32 = chunk.read(4)?;
+    let mut out = Code { version, ..Code::default() };
+    let mut i = 2u32;
+    while i < length {
+        let Some(token) = chunk.read::<u32>(i * 4) else { break };
+        let opcode = token & 0x7FF;
+        let len = if opcode == OPCODE_CUSTOMDATA {
+            chunk.read::<u32>((i + 1) * 4).unwrap_or(0)
+        } else {
+            (token >> 24) & 0x7F
+        };
+        match opcode {
+            OPCODE_DCL_THREAD_GROUP => {
+                let word = |k: u32| chunk.read::<u32>((i + k) * 4);
+                if let (Some(x), Some(y), Some(z)) = (word(1), word(2), word(3)) {
+                    out.thread_group = Some([x, y, z]);
+                }
+            }
+            OPCODE_DCL_INPUT_PS | OPCODE_DCL_INPUT_PS_SIV if INTERPOLATION_SAMPLE.contains(&((token >> 11) & 0xF)) => {
+                out.sample_frequency = true;
+            }
+            _ => {}
+        }
+        if len == 0 {
+            break;
+        }
+        i = i.saturating_add(len);
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests;

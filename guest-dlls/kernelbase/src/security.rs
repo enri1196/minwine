@@ -99,19 +99,19 @@ const INSUFFICIENT_BUFFER: u32 = 122;
 const NOT_ENOUGH_MEMORY: u32 = 8;
 
 /// `BOOL CopySid(DWORD nDestinationSidLength, PSID pDestinationSid, PSID
-/// pSourceSid)` (D802): the source's `GetLengthSid` bytes, when they fit
-/// (Learn: `ERROR_INSUFFICIENT_BUFFER` otherwise). A source that is not
-/// valid is `ERROR_INVALID_SID` (inferred).
+/// pSourceSid)` (D802, D806): the source's `GetLengthSid` bytes, when they
+/// fit (Learn: `ERROR_INSUFFICIENT_BUFFER` otherwise). The source is not
+/// checked: native run 48735496584 copied a SID of revision 9 with TRUE
+/// and last error 0 (D806).
 #[unsafe(no_mangle)]
 pub extern "system" fn CopySid(length: u32, dst: u64, src: u64) -> u32 {
-    let mut bytes = [0u8; rtl::sid::length(rtl::sid::MAX_SUB_AUTHORITIES)];
-    let Some(n) = sid_bytes(src, &mut bytes) else { return fail(INVALID_SID) };
+    let n = rtl::sid::length(GuestPtr::<u8>::new(src + 1).read());
     if (length as usize) < n {
         return fail(INSUFFICIENT_BUFFER);
     }
-    let out = GuestPtr::<u8>::new(dst);
-    for (i, &b) in bytes[..n].iter().enumerate() {
-        out.add(i).write(b);
+    let (from, to) = (GuestPtr::<u8>::new(src), GuestPtr::<u8>::new(dst));
+    for i in 0..n {
+        to.add(i).write(from.add(i).read());
     }
     1
 }
@@ -120,11 +120,14 @@ pub extern "system" fn CopySid(length: u32, dst: u64, src: u64) -> u32 {
 /// DomainSid, PSID pSid, DWORD *cbSid)` (D802): the SID of a
 /// `WELL_KNOWN_SID_TYPE` (`rtl::sid::well_known`). A domain's account
 /// (`WinAccountAdministratorSid` …) takes its RID after `DomainSid`'s
-/// sub-authorities; a NULL `DomainSid` is the computer's account domain
-/// (Learn), the prefix user's SID without its RID (D794). A `*cbSid` too
-/// small is `ERROR_INSUFFICIENT_BUFFER` with the size needed in `*cbSid`
-/// (Learn). An unknown type, a NULL `cbSid` and a `DomainSid` that is not
-/// valid are `ERROR_INVALID_PARAMETER` (inferred).
+/// sub-authorities. With a NULL `DomainSid` such a type is
+/// `ERROR_INVALID_PARAMETER`, as native run 48735496584 showed for types
+/// 38 to 50 (D806), though Learn says NULL means the local computer. A
+/// `*cbSid` too small is `ERROR_INSUFFICIENT_BUFFER` with the size needed
+/// in `*cbSid` (Learn); a NULL `pSid` with room is
+/// `ERROR_INVALID_PARAMETER`, the size written (observed, D806). An
+/// unknown type, a NULL `cbSid` and a `DomainSid` that is not valid are
+/// `ERROR_INVALID_PARAMETER` (inferred for the last two).
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateWellKnownSid(ty: u32, domain: u64, sid: u64, size: u64) -> u32 {
     use rtl::sid::{MAX_SUB_AUTHORITIES, WellKnown, length};
@@ -140,14 +143,8 @@ pub extern "system" fn CreateWellKnownSid(ty: u32, domain: u64, sid: u64, size: 
             Some(n) => n,
             None => return fail(INVALID_PARAMETER),
         },
-        // The computer's domain: the user's SID less its RID.
-        WellKnown::Domain(_) => match token_user(&mut d) {
-            Some(n) if n > 8 => {
-                d[1] -= 1;
-                n - 4
-            }
-            _ => return fail(INVALID_PARAMETER),
-        },
+        // No domain: refused, as Windows did (D806).
+        WellKnown::Domain(_) => return fail(INVALID_PARAMETER),
     };
     let decoded = if domain_len != 0 {
         match rtl::sid::decode(&d[..domain_len]) {
@@ -161,8 +158,11 @@ pub extern "system" fn CreateWellKnownSid(ty: u32, domain: u64, sid: u64, size: 
     let Some((bytes, n)) = rtl::sid::well_known_sid(w, parts) else { return fail(INVALID_PARAMETER) };
     let have = GuestPtr::<u32>::new(size).read();
     GuestPtr::<u32>::new(size).write(n as u32);
-    if sid == 0 || (have as usize) < n {
+    if (have as usize) < n {
         return fail(INSUFFICIENT_BUFFER);
+    }
+    if sid == 0 {
+        return fail(INVALID_PARAMETER);
     }
     let out = GuestPtr::<u8>::new(sid);
     for (i, &b) in bytes[..n].iter().enumerate() {

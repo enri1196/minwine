@@ -9,7 +9,6 @@
 # entry has its own `absent-<name>` rule in docs/m9-scope-rules.tsv.
 # One lowercase file name per line, sorted.
 dsound.dll
-iphlpapi.dll
 normaliz.dll
 opengl32.dll
 wldap32.dll

@@ -48,6 +48,10 @@ pub trait Host {
     fn device_proc(&self, instance: u64, device: u64, name: &str) -> Option<Self::Fn>;
     /// Calls `f` with `ints`, then `floats`; `rax` as the host left it.
     fn call(&self, f: Self::Fn, ints: &[u64], floats: &[f32]) -> u64;
+    /// Before `vkCreateInstance` and `vkCreateDevice`: the host
+    /// environment the driver and layers read then put back as minwine set
+    /// it (D804: the Steam client's cache variables).
+    fn before_create(&self) {}
 
     // The window system's side of the surface contract (D754 §1). Without
     // one (a headless run, a test) no window can be acquired.
@@ -981,6 +985,7 @@ impl<F: Copy> Engine<F> {
         set_field_u64(&mut copy, offset_of!(InstanceCreateInfo, pp_enabled_extension_names), names);
         let host_info = scratch.put(&copy);
         let out = scratch.alloc(8);
+        host.before_create();
         let Some(r) = self.call_named(host, 0, "vkCreateInstance", &[host_info, 0, out]) else {
             return Ok(vk_result(result::ERROR_INCOMPATIBLE_DRIVER));
         };
@@ -1050,6 +1055,7 @@ impl<F: Copy> Engine<F> {
         let host_info = scratch.put(&copy);
         let out = scratch.alloc(8);
         let f = self.read().registry.resolve(index, physical)?;
+        host.before_create();
         let r = self.raw(host, f, &COMMANDS[usize::from(index)], &block(&[physical, host_info, 0, out]));
         if r as i32 != result::SUCCESS {
             return Ok(r);

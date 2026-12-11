@@ -2418,8 +2418,8 @@ kernelbase.dll OpenProcessToken                        partial  tests=conformanc
 kernelbase.dll GetTokenInformation                     partial  tests=conformance:m9_second_instance,conformance:m11_token_user,nt_layer::tokens   # D543: TokenIntegrityLevel (medium); D794: TokenUser; other classes ERROR_CALL_NOT_IMPLEMENTED
 kernelbase.dll GetSidSubAuthority                      implemented   # D543: the address of sub-authority n, unchecked, last error 0 (as on Windows)
 kernelbase.dll GetSidSubAuthorityCount                 implemented   # D543: the address of the count, last error 0
-kernelbase.dll CopySid                                 tested   tests=conformance:m11_security_gaps   # the source's bytes when they fit; ERROR_INSUFFICIENT_BUFFER otherwise (D802)
-kernelbase.dll CreateWellKnownSid                      tested   tests=conformance:m11_security_gaps   # WELL_KNOWN_SID_TYPE 0-71 but WinLogonIdsSid; a NULL DomainSid is the computer's account domain (D802)
+kernelbase.dll CopySid                                 tested   tests=conformance:m11_security_gaps   # the source's GetLengthSid bytes when they fit, not checked; ERROR_INSUFFICIENT_BUFFER otherwise (D802, D806)
+kernelbase.dll CreateWellKnownSid                      tested   tests=conformance:m11_security_gaps   # WELL_KNOWN_SID_TYPE 0-99 as native run 48735496584 showed; a domain type without DomainSid ERROR_INVALID_PARAMETER (D802, D806)
 kernelbase.dll EqualSid                                tested   tests=conformance:m11_token_user   # byte equality of two valid SIDs; ERROR_INVALID_SID otherwise, inferred (D794)
 kernelbase.dll GetLengthSid                            implemented   # 8 + 4 * SubAuthorityCount, unchecked (D794)
 kernelbase.dll IsValidSid                              implemented   # revision 1, at most 15 sub-authorities (D794)
@@ -4921,8 +4921,8 @@ comdlg32.dll GetFileTitleW                            partial  tests=conformance
 # NtQuerySystemInformation(SystemFirmwareTableInformation); no ACPI or
 # FIRM tables. Self-checking case m11_firmware; m11_firmware_probe is the
 # native run's.
-kernelbase.dll GetSystemFirmwareTable                   partial  tests=conformance:m11_firmware,nt_layer::firmware   # 'RSMB': RawSMBIOSData and the synthesized table, any id (inferred); a short or NULL buffer the size with ERROR_INSUFFICIENT_BUFFER (inferred); 'ACPI', 'FIRM' ERROR_NOT_FOUND, another provider ERROR_INVALID_PARAMETER (inferred) (D797)
-kernelbase.dll EnumSystemFirmwareTables                 partial  tests=conformance:m11_firmware,nt_layer::firmware   # 'RSMB' one id, 0 (Learn); 'ACPI' and 'FIRM' none (0, limit firmware-acpi); another provider ERROR_INVALID_PARAMETER (inferred) (D797)
+kernelbase.dll GetSystemFirmwareTable                   partial  tests=conformance:m11_firmware,nt_layer::firmware   # 'RSMB': RawSMBIOSData and the synthesized table, any id; a short or NULL buffer the size with ERROR_INSUFFICIENT_BUFFER; success clears the last error; 'ACPI' ERROR_NOT_FOUND (limit firmware-acpi); 'FIRM' and another provider ERROR_INVALID_FUNCTION (D797, D806)
+kernelbase.dll EnumSystemFirmwareTables                 partial  tests=conformance:m11_firmware,nt_layer::firmware   # 'RSMB' one id, 0 (Learn); 'ACPI' none (0, limit firmware-acpi); 'FIRM' and another provider ERROR_INVALID_FUNCTION (D797, D806)
 
 # D800 (M11): God of War Ragnarok's monitor listing through setupapi, over
 # minwine's empty device tree (D764); self-checking case m11_setupapi.
@@ -4932,6 +4932,11 @@ setupapi.dll SetupDiGetDeviceRegistryPropertyA        partial  tests=conformance
 setupapi.dll SetupDiGetDeviceRegistryPropertyW        partial  tests=conformance:m11_setupapi   # an empty set has no device: ERROR_INVALID_PARAMETER, inferred (D800)
 setupapi.dll SetupDiGetDeviceInstanceIdW              partial  tests=conformance:m11_setupapi   # an empty set has no device: ERROR_INVALID_PARAMETER, inferred (D800)
 
-# M11 (D801): wsock32's own two functions; the rest forward to ws2_32.
+# M11 (D801, D806): wsock32's own four functions; the rest forward to ws2_32.
 wsock32.dll getsockopt                                 tested   tests=conformance:m11_security_gaps   # Windows Sockets 1.1 IPPROTO_IP option numbers mapped to ws2_32's, inferred (D801)
 wsock32.dll setsockopt                                 tested   tests=conformance:m11_security_gaps   # Windows Sockets 1.1 IPPROTO_IP option numbers mapped to ws2_32's, inferred (D801)
+wsock32.dll recv                                       implemented   # its own code as on Windows, calling ws2_32's (D806)
+wsock32.dll recvfrom                                   implemented   # its own code as on Windows, calling ws2_32's (D806)
+d3dcompiler_47.dll D3DReflect                          tested   tests=conformance:m11_d3dreflect,dxbc   # ID3D11ShaderReflection over a copy of the container; ID3D12ShaderReflection not answered; RDEF/STAT layouts inferred (D807)
+rpcrt4.dll UuidCreate                                  tested   tests=conformance:m11_rpcrt4   # a random version 4 UUID from ProcessPrng; RPC_S_INVALID_ARG for NULL inferred (D808)
+iphlpapi.dll GetAdaptersInfo                           partial  tests=conformance:m11_rpcrt4   # ERROR_NO_DATA: no adapters are reported (limit iphlpapi-adapters, D808)

@@ -8,9 +8,10 @@
 //!
 //! Documented (Learn): a NULL buffer gives the size needed; a buffer too
 //! small gives the size needed, greater than `BufferSize`; another failure
-//! is 0 with the last error. Inferred: the last error of a short buffer,
-//! `ERROR_INSUFFICIENT_BUFFER` (the status `STATUS_BUFFER_TOO_SMALL`'s),
-//! and each failure's error (the status's).
+//! is 0 with the last error. Observed (native run 48735496584, D806): a
+//! short or NULL buffer's last error is `ERROR_INSUFFICIENT_BUFFER`, and
+//! a success sets the last error to 0. Each failure's error is its
+//! status's.
 
 use core::mem::size_of;
 
@@ -50,6 +51,7 @@ fn query(provider: u32, action: u32, id: u32, buffer: u64, size: u32) -> u32 {
     }
     let table = GuestPtr::<SystemFirmwareTableInformation>::new(block.addr()).add(1).addr();
     copy(buffer, table, u64::from(length));
+    set_error(0);
     length
 }
 

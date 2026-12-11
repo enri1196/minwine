@@ -1,13 +1,16 @@
 ; Exports of our wsock32.dll (M11, D801): the Windows Sockets 1.1 DLL. The
 ; ordinals are the Windows Sockets 1.1 specification's (inet_addr 10,
 ; inet_ntoa 11, ioctlsocket 12, which ws2_32 numbers 11, 12 and 10), to be
-; observed on Windows by m11_wsock32_probe. Every function but getsockopt
-; and setsockopt forwards to ws2_32's of the same name; those two are the
-; DLL's own and map the Windows Sockets 1.1 IPPROTO_IP option numbers of
-; winsock.h to ws2_32's. Only the ws2_32 functions minwine has are listed;
+; observed on Windows by m11_wsock32_probe (run 48735496584: the same
+; ordinals, D806). Every function but getsockopt, setsockopt, recv and
+; recvfrom forwards to ws2_32's of the same name; those four are the DLL's
+; own code, as on Windows (D806): getsockopt and setsockopt map the Windows
+; Sockets 1.1 IPPROTO_IP option numbers of winsock.h to ws2_32's, recv and
+; recvfrom call ws2_32's. Only the ws2_32 functions minwine has are listed;
 ; the rest of wsock32 (the WSAAsync* lookups, the blocking hooks,
 ; getprotoby*, getservby*, TransmitFile, AcceptEx, the name-space and
-; service functions) is absent (D54).
+; service functions, and MSWSOCK's forwards from 24 and 1100 to 1142)
+; is absent (D54) until minwine has their targets.
 LIBRARY wsock32.dll
 EXPORTS
 accept = ws2_32.accept @1
@@ -25,8 +28,8 @@ ioctlsocket = ws2_32.ioctlsocket @12
 listen = ws2_32.listen @13
 ntohl = ws2_32.ntohl @14
 ntohs = ws2_32.ntohs @15
-recv = ws2_32.recv @16
-recvfrom = ws2_32.recvfrom @17
+recv = w32_recv @16
+recvfrom = w32_recvfrom @17
 select = ws2_32.select @18
 send = ws2_32.send @19
 sendto = ws2_32.sendto @20

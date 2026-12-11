@@ -802,15 +802,17 @@ fn firmware_table_lists_and_refusals() {
     assert_eq!(room(&t.m), 4, "the length needed");
     head(&t.m, b"RSMB", 0, 0, 16);
     assert_eq!(t.call(q(19, 0)), NtStatus::BUFFER_TOO_SMALL, "the room is the buffer's too");
-    for p in [b"ACPI", b"FIRM"] {
-        head(&t.m, p, 0, 0, 16);
-        assert_eq!(t.call(q(32, 0)), NtStatus::SUCCESS);
-        assert_eq!(room(&t.m), 0, "no tables");
-        head(&t.m, p, 1, u32::from_be_bytes(*b"PCAF"), 16);
-        assert_eq!(t.call(q(32, 0)), NtStatus::NOT_FOUND);
+    head(&t.m, b"ACPI", 0, 0, 16);
+    assert_eq!(t.call(q(32, 0)), NtStatus::SUCCESS);
+    assert_eq!(room(&t.m), 0, "no tables");
+    head(&t.m, b"ACPI", 1, u32::from_be_bytes(*b"PCAF"), 16);
+    assert_eq!(t.call(q(32, 0)), NtStatus::NOT_FOUND);
+    // D806: 'FIRM' and an unknown provider, enumerated or got, are
+    // ERROR_INVALID_FUNCTION's status.
+    for (p, action) in [(b"FIRM", 0), (b"FIRM", 1), (b"XXXX", 0), (b"XXXX", 1)] {
+        head(&t.m, p, action, 0, 16);
+        assert_eq!(t.call(q(32, 0)), NtStatus::INVALID_DEVICE_REQUEST);
     }
-    head(&t.m, b"XXXX", 0, 0, 16);
-    assert_eq!(t.call(q(32, 0)), NtStatus::INVALID_PARAMETER);
     head(&t.m, b"RSMB", 2, 0, 16);
     assert_eq!(t.call(q(32, 0)), NtStatus::INVALID_PARAMETER);
     assert_eq!(t.call(q(15, 0)), NtStatus::INFO_LENGTH_MISMATCH);

@@ -1,0 +1,8 @@
+# M11, D807: D3DReflect and ID3D11ShaderReflection over containers the
+# program assembles (tests/guest-progs/m11_d3dreflect.c). Self-checking:
+# FAIL lines where minwine's reading differs from the expectation.
+exe = m11_d3dreflect.exe
+since = M10
+oracle = no
+timeout-seconds = 60
+profiles = no-display

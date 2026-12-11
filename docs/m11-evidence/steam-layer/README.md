@@ -398,3 +398,77 @@ none prints a FAIL line.
   virtual-machine table. The list is the runner VM's and must not be
   copied (no VM values). The RSMB answers are relations only.
 - **Security and wsock32:** their observe lines are for D802 and D801.
+
+## Slice 8: Steam's environment, the thread stack, God of War to its first screen (D804 to D808)
+
+### Steam's shader-cache folder (D804)
+
+Steam owns `~/.local/share/Steam/steamapps/shadercache/`. minwine wrote
+into it before D804, and those files are **left where they are**, neither
+touched nor deleted. The listings below were taken read-only, with
+`find -printf` for mtime, type, size and path.
+
+**Written by minwine's process before D804** (the host Vulkan driver and
+the Fossilize layer, under the client's environment):
+
+- `1593500` (God of War), **2026-12-10 20:44:32**, GoW run d3:
+  `mesa_shader_cache_sf/d00116…/<GPU>/` with `index`, `foz_cache.foz` and
+  `foz_cache_idx.foz`.
+- `1593500`, **2026-12-11 07:47:37**, GoW run v2:
+  `fozpipelinesv6/steamapprun_pipeline_cache.923fa…/` with `TOUCH` and
+  `bucket.json`, and `radv_builtin_shaders/part0`… parts.
+- `2322010` (God of War Ragnarök), **2026-12-10 19:46:57**:
+  `mesa_shader_cache_sf/d00116…/<GPU>/` with `index`, `foz_cache.foz` and
+  `foz_cache_idx.foz`. This was the day of the Ragnarök runs under
+  minwine (r runs 18:51–19:20, d runs 20:13–20:16), so it is probably
+  Ragnarök under minwine. That is inferred: the time falls between the
+  two windows.
+
+**Probably Steam's own** (inferred): large `steam_cache.foz`,
+`replay_cache` and `foz_cache` files from its shader pre-caching:
+- `1593500`, 2026-12-10 18:45–19:10, when the folder was created;
+- `2322010`, 2026-12-10 20:23–20:26.
+
+The folder's older entries, from June to November 2026, are from earlier
+play of Ragnarök outside minwine.
+
+**After D804:** the listings were taken before run w1 and again after
+runs w1 to w9. They are identical:
+- `1593500`: 183 entries, newest 2026-12-11 07:47:37;
+- `2322010`: 191 entries, newest 2026-12-10 20:26:13;
+- `find -newermt "2026-12-11 08:26:44"` over both finds 0 files.
+
+Run w1 logged the 45 variables the client had changed, all put back in
+one batch after INIT. Mesa now writes to the launch's
+`target/gow-work/out/mesa-cache`, and DXVK to the prefix.
+
+### God of War (2018)
+
+| Run | Change | Where it stopped |
+|---|---|---|
+| w3 | D805: the thread reserve follows the image's 4 MiB | past the `__chkstk` overflow; `d3dcompiler_47.dll!D3DReflect` not implemented |
+| w4 | D807: d3dcompiler_47 | `rpcrt4.dll!UuidCreate` |
+| w5 | D808: rpcrt4 | `iphlpapi.dll!GetAdaptersInfo` |
+| w6 | D808: iphlpapi | `SteamFriends017` not bridged, then `0xC0000005` in the game's handler |
+| w7 | D808: SteamFriends017 | runs to the timeout; the frames show the first-run brightness screen through DXVK |
+| w8, w9 | Return through a virtual keyboard | still the brightness screen |
+
+- The frames are in `target/gow-work/frames/` (w7-t030 to w7-t195, w8-*
+  and w9-*). They are not committed.
+- `GetProcAddress` lookups that found nothing, without stopping the game:
+  - gdi32 `D3DKMTQueryAdapterInfo` and `D3DKMTEnumAdapters2`;
+  - kernelbase `GetTimeFormatEx`, `GetDateFormatEx`,
+    `EnumSystemLocalesEx` and `CompareStringEx`;
+  - kernel32 `GetLogicalProcessorInformation`;
+  - `dsound!DirectSoundCreate` (an absent DLL).
+
+### Native run 48735496584 under minwine (D806)
+
+The table of matching `observe` lines is in D806. For short:
+- security: 277 of 281;
+- the version probes: 45 of 49 and 18 of 20 (only the refused variants
+  differ);
+- firmware: 25 of 53 (the ACPI list and the table's contents differ by
+  decision);
+- wsock32: 35 of 79 (only the exports minwine lacks differ);
+- start_context: 3 of 4 (the start gap was 0x88 this time).

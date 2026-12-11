@@ -1,0 +1,23 @@
+[package]
+name = "rpcrt4"
+description = "Our rpcrt4.dll (M11, D808): UuidCreate, the one function God of War (2018) imports from it, over bcryptprimitives' ProcessPrng. No RPC runtime."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nt-types.workspace = true
+guest-common.workspace = true
+
+[build-dependencies]
+guest-build.workspace = true
+
+[lints]
+workspace = true

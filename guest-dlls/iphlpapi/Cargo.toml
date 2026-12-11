@@ -1,0 +1,22 @@
+[package]
+name = "iphlpapi"
+description = "Our iphlpapi.dll (M11, D808): GetAdaptersInfo, which God of War (2018) imports, answering that the machine has no adapter information (limit iphlpapi-adapters). The rest of iphlpapi is absent."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+guest-common.workspace = true
+
+[build-dependencies]
+guest-build.workspace = true
+
+[lints]
+workspace = true

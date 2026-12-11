@@ -32,6 +32,7 @@ mod audioclient;
 mod commctrl;
 mod commdlg;
 mod console;
+mod d3dcompiler;
 mod delayload;
 mod dinput;
 mod except;
@@ -91,6 +92,11 @@ pub use commdlg::{
 pub use console::{
     CharInfo, ConsoleCursorInfo, ConsoleReadConsoleControl, ConsoleScreenBufferInfo, ConsoleScreenBufferInfoEx, Coord,
     InputRecord, KeyEventRecord, SmallRect,
+};
+pub use d3dcompiler::{
+    D3d11ShaderBufferDesc, D3d11ShaderDesc, D3d11ShaderInputBindDesc, D3d11ShaderTypeDesc, D3d11ShaderVariableDesc,
+    D3d11SignatureParameterDesc, DxbcChunk, DxbcHeader, Rd11, RdefBinding, RdefConstantBuffer, RdefHeader, RdefMember,
+    RdefType, RdefVariable, RdefVariable5, SignatureElement, SignatureHeader, StatChunk, StatChunk5,
 };
 pub use delayload::{DelayloadInfo, DelayloadProcDescriptor, ImageDelayloadDescriptor};
 pub use dinput::{

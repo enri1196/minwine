@@ -1,4 +1,5 @@
-//! A new fiber's stack sizes (kernelbase `CreateFiberEx`, D795).
+//! A new fiber's or thread's stack sizes (kernelbase `CreateFiberEx`,
+//! D795; the runtime's `NtCreateThreadEx`, D805).
 //!
 //! Learn ("Thread Stack Size", which `CreateFiber` and `CreateFiberEx`
 //! point to): a size of zero takes the executable's default from its

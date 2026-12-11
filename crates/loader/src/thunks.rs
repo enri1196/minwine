@@ -173,14 +173,14 @@ mod tests {
     #[test]
     fn absent_dlls_come_from_the_doc() {
         let all: Vec<&str> = absent_dlls().collect();
-        assert!(all.contains(&"iphlpapi.dll") && all.contains(&"dsound.dll"));
+        assert!(all.contains(&"wldap32.dll") && all.contains(&"dsound.dll"));
         assert!(all.windows(2).all(|w| w[0] < w[1]), "sorted, no duplicates");
         for n in &all {
             assert_eq!(*n, crate::module_key(n));
             assert!(crate::process::image_path(n).is_ok());
         }
         assert!(is_absent_dll("dsound.dll"));
-        assert!(!is_absent_dll("kernel32.dll") && !is_absent_dll("msimg32.dll"));
+        assert!(!is_absent_dll("kernel32.dll") && !is_absent_dll("msimg32.dll") && !is_absent_dll("iphlpapi.dll"));
     }
 
     #[test]

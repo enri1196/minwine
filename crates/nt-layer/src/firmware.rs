@@ -15,11 +15,14 @@
 //! describe the host's processor and memory, so they are left out (a
 //! limit, D797).
 //!
-//! `'ACPI'` and `'FIRM'` have no tables in minwine: an empty list, and
-//! `STATUS_NOT_FOUND` for any id. Another provider or action is
-//! `STATUS_INVALID_PARAMETER`. The class's head and every status here are
-//! inferred (phnt; not documented, not yet observed: the
-//! `m11_firmware_probe` run will say).
+//! `'ACPI'` has no tables in minwine: an empty list, and
+//! `STATUS_NOT_FOUND` for any id (`ERROR_NOT_FOUND`, as native run
+//! 48735496584 showed for a missing ACPI table). `'FIRM'` and any other
+//! provider are `STATUS_INVALID_DEVICE_REQUEST`: that run showed
+//! `ERROR_INVALID_FUNCTION` for both, enumerated and got (D806; Learn:
+//! `'FIRM'` is "not supported for UEFI systems"). Another action is
+//! `STATUS_INVALID_PARAMETER`. The class's head and the statuses behind
+//! the observed errors are inferred (phnt).
 
 use guest_mem::{GuestPtr, Plain, to_bytes};
 use nt_types::NtStatus;
@@ -27,10 +30,7 @@ use nt_types::abi::{
     RawSmbiosData, SmbiosBiosInformation, SmbiosHeader, SmbiosSystemBoot, SmbiosSystemEnclosure,
     SmbiosSystemInformation, SystemFirmwareTableInformation,
 };
-use nt_types::memory::{
-    FIRMWARE_PROVIDER_ACPI, FIRMWARE_PROVIDER_FIRM, FIRMWARE_PROVIDER_RSMB, FIRMWARE_TABLE_ENUMERATE,
-    FIRMWARE_TABLE_GET,
-};
+use nt_types::memory::{FIRMWARE_PROVIDER_ACPI, FIRMWARE_PROVIDER_RSMB, FIRMWARE_TABLE_ENUMERATE, FIRMWARE_TABLE_GET};
 
 use crate::{NtLayer, NtReply, Output};
 
@@ -182,9 +182,10 @@ pub(crate) fn smbios_table(uuid: [u8; 16]) -> Vec<u8> {
 /// What the provider and action of `head` give, or the status.
 fn answer(b: &mut NtLayer, head: &SystemFirmwareTableInformation) -> Result<Vec<u8>, NtStatus> {
     let provider = head.provider_signature;
-    let known = matches!(provider, FIRMWARE_PROVIDER_RSMB | FIRMWARE_PROVIDER_ACPI | FIRMWARE_PROVIDER_FIRM);
+    // 'FIRM' answers as an unknown provider does (D806).
+    let known = matches!(provider, FIRMWARE_PROVIDER_RSMB | FIRMWARE_PROVIDER_ACPI);
     if !known {
-        return Err(NtStatus::INVALID_PARAMETER);
+        return Err(NtStatus::INVALID_DEVICE_REQUEST);
     }
     match (head.action, provider) {
         // The one table id, 0 (Learn).

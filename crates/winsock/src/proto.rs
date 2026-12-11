@@ -41,6 +41,7 @@ pub const SO_TYPE: i32 = 0x1008;
 /// `TCP_NODELAY`.
 pub const TCP_NODELAY: i32 = 1;
 /// `IP_*` (`ws2ipdef.h`).
+pub const IP_TOS: i32 = 3;
 pub const IP_TTL: i32 = 4;
 pub const IP_MULTICAST_IF: i32 = 9;
 pub const IP_MULTICAST_TTL: i32 = 10;
@@ -240,6 +241,8 @@ pub fn option(level: i32, name: i32) -> Result<Opt, u32> {
         (SOL_SOCKET, SO_TYPE) => o(opt::TYPE, Int, Any, false, true),
         (SOL_SOCKET, SO_ACCEPTCONN) => o(opt::ACCEPTCONN, Bool, Any, false, true),
         (IPPROTO_TCP, TCP_NODELAY) => o(opt::TCP_NODELAY, Bool, Stream, true, true),
+        // Set and read back on Windows (native run 48735496584, D806).
+        (IPPROTO_IP, IP_TOS) => o(opt::IP_TOS, Int, V4, true, true),
         (IPPROTO_IP, IP_TTL) => o(opt::IP_TTL, Int, V4, true, true),
         (IPPROTO_IP, IP_MULTICAST_TTL) => o(opt::IP_MULTICAST_TTL, Int, V4, true, true),
         (IPPROTO_IP, IP_MULTICAST_LOOP) => o(opt::IP_MULTICAST_LOOP, Bool, V4, true, true),

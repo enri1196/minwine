@@ -105,6 +105,10 @@ impl Host for SysHost {
         let (call, dropped) = sys::steam::next_hook_call();
         (call.map(|c| HookCall { hook: c.hook, severity: c.severity, text: c.text }), dropped)
     }
+
+    fn restore_environment(&self) -> Vec<String> {
+        sys::hostenv::restore()
+    }
 }
 
 /// The guest's memory, for the engine.

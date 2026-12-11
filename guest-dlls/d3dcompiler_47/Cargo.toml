@@ -1,0 +1,24 @@
+[package]
+name = "d3dcompiler_47"
+description = "Our d3dcompiler_47.dll (M11, D807): D3DReflect and ID3D11ShaderReflection over a copy of the program's compiled shader, read through crates/dxbc. No compiler."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nt-types.workspace = true
+guest-common.workspace = true
+dxbc.workspace = true
+
+[build-dependencies]
+guest-build.workspace = true
+
+[lints]
+workspace = true

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-11
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D806
 - **Superseded by:** —
 
 **Decision.** Native run 48656215886 (workflow `m11-steam-windows.yml`,

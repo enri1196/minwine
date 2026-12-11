@@ -21,9 +21,10 @@
 //                         "To be filled by O.E.M." placeholder
 //   check not-vm          type 0's extension byte 2 bit 4 is clear
 //   check acpi-missing    GetSystemFirmwareTable('ACPI', 'PCAF') is 0,
-//                         ERROR_NOT_FOUND (inferred)
-//   check bad-provider    an unknown provider is 0, ERROR_INVALID_PARAMETER
-//                         (inferred)
+//                         ERROR_NOT_FOUND (native run 48735496584, D806)
+//   check bad-provider    an unknown provider, and 'FIRM', are 0,
+//                         ERROR_INVALID_FUNCTION, enumerated and got (D806)
+//   check success-error   a success sets the last error to 0 (D806)
 //
 // Self-checking (D49): "FAIL <what>" for each difference, the failure count
 // as the exit code. The UUID is checked, never printed.
@@ -55,8 +56,13 @@ void entry(void) {
     verify("enum-rsmb", n == 4 && ids[0] == 0 && EnumSystemFirmwareTables(RSMB, 0, 0) == 4);
     verify("enum-rsmb-short", EnumSystemFirmwareTables(RSMB, ids, 2) == 4);
     SetLastError(0xdead);
-    verify("enum-acpi", EnumSystemFirmwareTables(ACPI, ids, sizeof ids) == 0 && GetLastError() == 0xdead);
-    verify("enum-firm", EnumSystemFirmwareTables(FIRM, ids, sizeof ids) == 0);
+    verify("enum-acpi", EnumSystemFirmwareTables(ACPI, ids, sizeof ids) == 0 && GetLastError() == 0);
+    SetLastError(0);
+    verify("enum-firm",
+           EnumSystemFirmwareTables(FIRM, ids, sizeof ids) == 0 && GetLastError() == ERROR_INVALID_FUNCTION);
+    SetLastError(0);
+    verify("enum-bad-provider", EnumSystemFirmwareTables(SIG('X', 'X', 'X', 'X'), ids, sizeof ids) == 0 &&
+                                    GetLastError() == ERROR_INVALID_FUNCTION);
 
     SetLastError(0);
     UINT size = GetSystemFirmwareTable(RSMB, 0, 0, 0);
@@ -64,7 +70,9 @@ void entry(void) {
     if (size <= 8 || size >= sizeof table)
         ExitProcess(failures);
     verify("short", GetSystemFirmwareTable(RSMB, 0, table, size - 1) == size);
+    SetLastError(0xdead);
     verify("get", GetSystemFirmwareTable(RSMB, 0, table, sizeof table) == size);
+    verify("success-error", GetLastError() == 0);
     DWORD length = *(DWORD *)(table + 4);
     verify("head", table[0] == 0 && table[1] == 3 && table[2] == 3 && table[3] == 0 && length == size - 8);
 
@@ -106,6 +114,9 @@ void entry(void) {
                                GetLastError() == ERROR_NOT_FOUND);
     SetLastError(0);
     verify("bad-provider", GetSystemFirmwareTable(SIG('X', 'X', 'X', 'X'), 0, table, sizeof table) == 0 &&
-                               GetLastError() == ERROR_INVALID_PARAMETER);
+                               GetLastError() == ERROR_INVALID_FUNCTION);
+    SetLastError(0);
+    verify("firm-get", GetSystemFirmwareTable(FIRM, 0xC0000, table, sizeof table) == 0 &&
+                           GetLastError() == ERROR_INVALID_FUNCTION);
     ExitProcess(failures);
 }

@@ -596,6 +596,9 @@ each DLL's `build.rs`.
 | secur32.dll (M10, D779) | `0x3FF8_3200_0000` |
 | steamclient64.dll (M11, D787) | `0x3FF8_3300_0000` |
 | wsock32.dll (M11, D801) | `0x3FF8_3400_0000` |
+| d3dcompiler_47.dll (M11, D807) | `0x3FF8_3500_0000` |
+| rpcrt4.dll (M11, D808) | `0x3FF8_3600_0000` |
+| iphlpapi.dll (M11, D808) | `0x3FF8_3700_0000` |
 
 The absent DLLs of `docs/absent-dlls.txt` (D735) are not built from
 `guest-dlls/`: `cargo xtask guest-dlls` writes each as a PE with no

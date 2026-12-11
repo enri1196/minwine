@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-10
 - **Milestone:** M11
-- **Amended by:** D799
+- **Amended by:** D799, D805
 - **Superseded by:** —
 
 **Decision.** kernelbase now implements the fiber family, and kernel32

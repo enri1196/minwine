@@ -1,0 +1,8 @@
+# M11, D808: rpcrt4's UuidCreate and iphlpapi's GetAdaptersInfo
+# (tests/guest-progs/m11_rpcrt4.c).
+# Self-checking: FAIL lines where minwine differs from the expectation.
+exe = m11_rpcrt4.exe
+since = M10
+oracle = no
+timeout-seconds = 60
+profiles = no-display

@@ -57,6 +57,11 @@ pub trait Host {
     fn warning_hook_fn(&self, k: usize) -> Option<u64>;
     /// The oldest queued hook call, and how many were dropped since.
     fn next_hook_call(&self) -> (Option<HookCall>, u64);
+    /// Put back the host environment variables the client changed since it
+    /// was loaded; their names (D804).
+    fn restore_environment(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// A callback as the Linux client gives it.
@@ -289,6 +294,23 @@ impl Engine {
 
     /// One `MinwineSteam` call: its result, or why it did not run.
     pub fn call(
+        &self,
+        host: &dyn Host,
+        mem: &dyn Memory,
+        log: &dyn Fn(&str),
+        operation: u64,
+        block: &[u64; BLOCK_SLOTS],
+    ) -> Result<u64, CallError> {
+        let r = self.dispatch(host, mem, log, operation, block);
+        // The client may have changed the host environment during the call
+        // (D804): put it back before anything else reads it.
+        for name in host.restore_environment() {
+            self.once(log, format!("steam: the client changed the host environment's {name}; put back (D804)"));
+        }
+        r
+    }
+
+    fn dispatch(
         &self,
         host: &dyn Host,
         mem: &dyn Memory,

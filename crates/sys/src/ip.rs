@@ -232,6 +232,7 @@ fn int_option(o: u32) -> Option<(i32, i32)> {
         opt::OOBINLINE => (libc::SOL_SOCKET, libc::SO_OOBINLINE),
         opt::DONTROUTE => (libc::SOL_SOCKET, libc::SO_DONTROUTE),
         opt::TCP_NODELAY => (libc::IPPROTO_TCP, libc::TCP_NODELAY),
+        opt::IP_TOS => (libc::IPPROTO_IP, libc::IP_TOS),
         opt::IP_TTL => (libc::IPPROTO_IP, libc::IP_TTL),
         opt::IP_MULTICAST_TTL => (libc::IPPROTO_IP, libc::IP_MULTICAST_TTL),
         opt::IP_MULTICAST_LOOP => (libc::IPPROTO_IP, libc::IP_MULTICAST_LOOP),

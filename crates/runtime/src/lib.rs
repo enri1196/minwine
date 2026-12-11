@@ -697,7 +697,7 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     rt.image_started(image_path);
     rt.set_peb(p.peb)?;
     rt.set_main_teb(p.teb)?;
-    let thread_start = rt.set_thread_start(image.stack_reserve);
+    let thread_start = rt.set_thread_start(image.stack_reserve, image.stack_commit);
 
     let host_gate_stack = sys::mm::HostStack::with_guard(HOST_GATE_STACK_SIZE, HOST_GATE_STACK_GUARD)
         .map_err(host_err("host gate stack"))?;

@@ -726,6 +726,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
+name = "dxbc"
+version = "0.0.0"
+dependencies = [
+ "nt-types",
+]
+
+[[package]]
 name = "ecb"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1733,6 +1740,7 @@ dependencies = [
  "nt-types",
  "pe",
  "platform",
+ "rtl",
  "steam",
  "sys",
  "text",

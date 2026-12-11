@@ -45,6 +45,12 @@ impl Host for SysHost<'_> {
         host::call(f, ints, floats).expect("the generator bounds every shape")
     }
 
+    fn before_create(&self) {
+        // The Steam client's changes, if any, were logged by the steam
+        // engine when they were first put back (D804).
+        sys::hostenv::restore();
+    }
+
     fn acquire_window(&self, hwnd: u64) -> Result<WaylandWindow, i32> {
         self.windows.acquire(hwnd)
     }

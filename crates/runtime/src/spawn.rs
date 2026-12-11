@@ -119,10 +119,12 @@ impl<H: Host> Runtime<H> {
         if start_at == 0 {
             return Err(NtStatus::NOT_SUPPORTED);
         }
-        let reserve = match (ct.max_stack_size, ct.stack_size) {
-            (0, 0) => self.default_stack.load(Ordering::Relaxed),
-            (max, commit) => max.max(commit),
-        };
+        let reserve = thread_reserve(
+            ct.stack_size,
+            ct.max_stack_size,
+            self.default_commit.load(Ordering::Relaxed),
+            self.default_stack.load(Ordering::Relaxed),
+        );
         let registration =
             gateway.with_nt_layer(|nt| nt.register_thread(ct.access, ct.attributes, ct.flags, ct.start))?;
         let gateway = self.main_gateway();
@@ -452,8 +454,36 @@ pub(crate) struct ThreadJob {
     registration: nt_layer::ThreadRegistration,
 }
 
+/// A new thread's stack reservation for `NtCreateThreadEx`'s `StackSize`
+/// (the commit) and `MaximumStackSize` (the reserve), D805: 0 takes the
+/// image's `SizeOfStackCommit` or `SizeOfStackReserve`, and a commit at
+/// least the reserve makes the reserve the commit rounded up to 1 MB
+/// (Learn, "Thread Stack Size"; `rtl::fiber::stack_sizes`). A commit below
+/// the reserve leaves the reserve alone: `CreateThread(dwStackSize = 64
+/// KiB)` gets the image's reserve, not 64 KiB. A size that overflows is
+/// `u64::MAX`, which [`process::build_thread`] refuses.
+fn thread_reserve(commit: u64, reserve: u64, image_commit: u64, image_reserve: u64) -> u64 {
+    rtl::fiber::stack_sizes(commit, reserve, image_commit, image_reserve).map_or(u64::MAX, |s| s.reserve)
+}
+
 #[cfg(test)]
 mod tests {
+
+    /// D805: God of War (2018)'s `CreateThread(dwStackSize = 64 KiB)`
+    /// threads get the image's 4 MiB reserve, not 64 KiB; an explicit
+    /// reserve is kept, and a commit at least the reserve rounds it to 1 MB.
+    #[test]
+    fn a_commit_below_the_reserve_keeps_the_images_reserve() {
+        const MB: u64 = 0x10_0000;
+        assert_eq!(thread_reserve(0x1_0000, 0, 0x1000, 4 * MB), 4 * MB);
+        assert_eq!(thread_reserve(0x3_0000, 0, 0x1000, 4 * MB), 4 * MB);
+        assert_eq!(thread_reserve(0, MB, 0x1000, 4 * MB), MB);
+        assert_eq!(thread_reserve(0, 0, 0x1000, 4 * MB), 4 * MB);
+        assert_eq!(thread_reserve(5 * MB, 0, 0x1000, 4 * MB), 5 * MB);
+        assert_eq!(thread_reserve(0x48_1000, 0, 0x1000, 4 * MB), 5 * MB);
+        assert_eq!(thread_reserve(0x2_0000, 0x1_0000, 0x1000, 4 * MB), MB);
+        assert_eq!(thread_reserve(u64::MAX, 0, 0x1000, MB), u64::MAX);
+    }
     use super::*;
     use crate::testing::{MockHost, VmMemory};
     use crate::vm::{MemType, Protect, Vm};

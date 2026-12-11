@@ -1,0 +1,6 @@
+; Exports of our rpcrt4.dll (M11, D808): UuidCreate only. Its ordinal is
+; not observed; the loader binds a program's other static imports of this
+; DLL to fail-closed thunks.
+LIBRARY rpcrt4.dll
+EXPORTS
+UuidCreate

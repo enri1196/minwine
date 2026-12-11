@@ -20,6 +20,7 @@ guest-mem.workspace = true
 loader.workspace = true
 nt-abi.workspace = true
 nt-types.workspace = true
+rtl.workspace = true
 pe.workspace = true
 manifest.workspace = true
 sys.workspace = true
