@@ -1,0 +1,26 @@
+observe pdata-parent.GetVersionExW 6.2 build<10240
+observe pdata-parent.RtlGetVersion 10.0 build>=10240
+observe pdata-parent.PEB.OSVersion 10.0 build>=10240
+observe pdata-parent.PEB.ImageSubsystemMajorVersion 6
+observe pdata-parent.PEB.ImageSubsystemMinorVersion 0
+observe pdata-parent.IsWindows10OrGreater FALSE err=1150
+observe pdata-parent.IsWindows8Point1OrGreater FALSE err=1150
+observe pdata-parent.IsWindows8OrGreater TRUE err=0
+observe pdata-os6-sub6.GetVersionExW 6.2 build<10240
+observe pdata-os6-sub6.RtlGetVersion 10.0 build>=10240
+observe pdata-os6-sub6.PEB.OSVersion 10.0 build>=10240
+observe pdata-os6-sub6.PEB.ImageSubsystemMajorVersion 6
+observe pdata-os6-sub6.PEB.ImageSubsystemMinorVersion 0
+observe pdata-os6-sub6.IsWindows10OrGreater FALSE err=1150
+observe pdata-os6-sub6.IsWindows8Point1OrGreater FALSE err=1150
+observe pdata-os6-sub6.IsWindows8OrGreater TRUE err=0
+observe pdata-os6-sub6.exit 0
+observe pdata-os10-sub10.exit 3221225595
+observe pdata-os10-sub10-gui.exit 3221225595
+observe pdata-os10-sub10-loadconfig.exit 3221225595
+observe pdata-os10-sub10-loadconfig-min.exit 3221225595
+observe pdata-os10-sub10-swaprun.exit 3221225595
+observe pdata-os10-sub10-linker14.16.exit 3221225595
+observe pdata-os10-sub10-reserve4m.exit 3221225595
+observe pdata-os10-sub10-checksum.exit 3221225595
+observe done 1

@@ -472,3 +472,18 @@ The table of matching `observe` lines is in D806. For short:
   decision);
 - wsock32: 35 of 79 (only the exports minwine lacks differ);
 - start_context: 3 of 4 (the start gap was 0x88 this time).
+
+### Native run 48747319914 (windows-2025, commit 8b7737b8)
+
+`run-48747319914/` is the artifact `m11-steam-windows-48747319914`, filed
+unedited. `sha256sum -c SHA256SUMS` passes. All six probes exit 0, and
+none prints a FAIL line.
+
+- **Subsystem 10.0:** each of D806's one-field variants still exits
+  0xC000007B, in both builds (with and without .pdata). The variants are
+  load config 0x100 and 0x70, NET_RUN_FROM_SWAP, linker 14.16, a 4 MiB
+  stack reserve, and a computed CheckSum. So none of these fields alone
+  explains why Windows refuses the probe while God of War (2018), with
+  subsystem 10.0, runs.
+- The question is parked. minwine's loader refuses no such image, and the
+  game is unaffected.
