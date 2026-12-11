@@ -650,6 +650,11 @@ pub fn fetch(root: &Path, targets: &[Target], ids: &[String], all: bool) -> Resu
         return Err("targets fetch: name a target or pass --all".into());
     }
     for t in chosen {
+        // A local-only target is the user's own copy (D811: Steam titles):
+        // minwine never downloads it.
+        if t.get("availability") == "local-only" {
+            return Err(format!("targets fetch: {} is local-only; minwine never downloads it", t.id));
+        }
         let case = load_case(root, t, &case_path(root, &t.id))?;
         for d in downloads(t, &case)? {
             let p = fetch_one(root, &d, true)?;

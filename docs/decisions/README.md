@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-798 entries: 787 active, 11 superseded.
+799 entries: 788 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -123,7 +123,7 @@ is in `claude.md`, section "Decisions".
 | D96 | Remove the transport after direct-path validation (M8a) | active | M8a | — | — | [D96-remove-the-transport-after-direct-path-validation-m8a.md](D96-remove-the-transport-after-direct-path-validation-m8a.md) |
 | D97 | Persistent prefixes and the C:/Z: namespace (M8a, checkpoint 5) | active | M8a | D289, D293 | — | [D97-persistent-prefixes-and-the-cz-namespace-m8a-checkpoint-5.md](D97-persistent-prefixes-and-the-cz-namespace-m8a-checkpoint-5.md) |
 | D98 | RWX memory, W+X images and instruction-cache flushing (M8a, checkpoint 6) | active | M8a | — | — | [D98-rwx-memory-wx-images-and-instruction-cache-flushing-m8a-checkpoint-6.md](D98-rwx-memory-wx-images-and-instruction-cache-flushing-m8a-checkpoint-6.md) |
-| D99 | Common benchmark workloads, the comparison runner, and target-set timing (M8a) | active | M8a | — | — | [D99-common-benchmark-workloads-the-comparison-runner-and-target-set-timing-m8a.md](D99-common-benchmark-workloads-the-comparison-runner-and-target-set-timing-m8a.md) |
+| D99 | Common benchmark workloads, the comparison runner, and target-set timing (M8a) | active | M8a | D811 | — | [D99-common-benchmark-workloads-the-comparison-runner-and-target-set-timing-m8a.md](D99-common-benchmark-workloads-the-comparison-runner-and-target-set-timing-m8a.md) |
 | D100 | API targets across the whole ladder and the finished-milestone check (M8a) | active | M8a | — | — | [D100-api-targets-across-the-whole-ladder-and-the-finished-milestone-check-m8a.md](D100-api-targets-across-the-whole-ladder-and-the-finished-milestone-check-m8a.md) |
 | D101 | Wine and GE-Proton pins, the Proton launch, and the bench-results branch (M8a) | active | M8a | — | — | [D101-wine-and-ge-proton-pins-the-proton-launch-and-the-bench-results-branch-m8a.md](D101-wine-and-ge-proton-pins-the-proton-launch-and-the-bench-results-branch-m8a.md) |
 | D102 | The installed znver4 Wine build is the Wine reference (from M8b) | active | — | — | — | [D102-the-installed-znver4-wine-build-is-the-wine-reference-from-m8b.md](D102-the-installed-znver4-wine-build-is-the-wine-reference-from-m8b.md) |
@@ -823,5 +823,6 @@ is in `claude.md`, section "Decisions".
 | D808 | M11: God of War (2018) to its first screen through DXVK: rpcrt4's UuidCreate, iphlpapi's GetAdaptersInfo with no adapters, SteamFriends017 (amends D735, D791) | active | M11 | — | — | [D808-m11-god-of-war-2018-to-its-first-screen-through-dxvk-rpcrt4-s-uuidcreate-iphlpapi-s-getadaptersinfo-with-no-adapters-steamfriends017-amends-d735-d791.md](D808-m11-god-of-war-2018-to-its-first-screen-through-dxvk-rpcrt4-s-uuidcreate-iphlpapi-s-getadaptersinfo-with-no-adapters-steamfriends017-amends-d735-d791.md) |
 | D809 | M11: God of War (2018) to gameplay: the focus stays when the seat's last keyboard goes (amends D367, D806) | active | M11 | — | — | [D809-m11-god-of-war-to-gameplay-the-focus-stays-when-the-seat-s-last-keyboard-goes-amends-d367-d806.md](D809-m11-god-of-war-to-gameplay-the-focus-stays-when-the-seat-s-last-keyboard-goes-amends-d367-d806.md) |
 | D810 | xtask keys clicks and moves a virtual pointer (amends D785) | active | M11 | — | — | [D810-xtask-keys-clicks-and-moves-a-virtual-pointer-amends-d785.md](D810-xtask-keys-clicks-and-moves-a-virtual-pointer-amends-d785.md) |
+| D811 | M10's target-set games: God of War (2018) for D3D11 and The Witcher 3 for D3D12 (amends D99) | active | M10 | — | — | [D811-m10-s-target-set-games-god-of-war-2018-for-d3d11-and-the-witcher-3-for-d3d12-amends-d99.md](D811-m10-s-target-set-games-god-of-war-2018-for-d3d11-and-the-witcher-3-for-d3d12-amends-d99.md) |
 
 <!-- index:end -->

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** M8a
-- **Amended by:** —
+- **Amended by:** D811
 - **Superseded by:** —
 
 Extends D91. Decided with the user on 2026-10-27: finish M8a on Windows

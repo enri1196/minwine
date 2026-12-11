@@ -70,6 +70,24 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   decision for the user). God of War (2018) still shows its "Windows 10"
   box until the native version probe (`m11-steam-windows.yml`) settles
   how Windows treats an exe whose subsystem version is 10 (D791).
+  Slice 7 (D797 to D803) takes the reported version from the image's OS
+  version, as native runs show, and adds SMBIOS, the games' Win32 gaps,
+  wsock32, SDDL and tokens as Windows showed them, and hot keys that fire
+  only for the focused window. Slice 8 puts Steam's environment back
+  after each client call (D804), sizes thread stacks by Learn's rule
+  (D805), applies native run 48735496584 (D806) and adds d3dcompiler_47's
+  `D3DReflect`, rpcrt4 and iphlpapi (D807, D808): God of War (2018)
+  renders its first screen through DXVK. Slice 9 finds the game drops
+  the first raw key after an activation, and keeps the focus when the
+  seat's last keyboard goes (D809). `cargo xtask keys` also clicks
+  (D810), and the game runs from its menu into gameplay. Native run
+  48747319914 shows none of six header fields explains Windows'
+  subsystem-10 refusal; the question is parked (D809). D811 records
+  M10's target-set games: God of War (2018) for D3D11 through DXVK
+  3.2.1, in gameplay since d8b852e9 under `--steam`, and The Witcher 3
+  for D3D12 through vkd3d-proton 3.2, in game since 2f2d4c3c (D782 to
+  D785), both `selected` in `tests/targets/manifest.txt` as local-only
+  Steam copies. The frame-time comparison against Proton is still to do.
 
 ## Implemented
 

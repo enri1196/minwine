@@ -13,7 +13,7 @@
 //! version = 20261103.abcdef0
 //! tier = win32                 console | win32 | d3d11 | d3d12 | vulkan | gl
 //! status = candidate           candidate | selected | rejected
-//! availability = free          free | local-only
+//! availability = free          free | local-only (the user's own copy, never fetched: D811)
 //! licence = MIT
 //! source = https://...         the official download page or file
 //! artifact = puzzles.exe       the file the hash covers, or - when not downloaded
@@ -258,7 +258,7 @@ mod tests {
     }
 
     #[test]
-    fn the_repository_manifest_selects_exactly_the_d242_and_d545_targets() {
+    fn the_repository_manifest_selects_exactly_the_d242_d545_and_d811_targets() {
         let root = util::root();
         let targets = parse(&util::read(&root.join(MANIFEST)).unwrap(), &|n| decision_recorded(&root, n)).unwrap();
         assert!(targets.len() >= 2);
@@ -267,11 +267,24 @@ mod tests {
         selected.sort_unstable();
         assert_eq!(
             selected,
-            ["chocolate-doom", "notepad-plus-plus", "openttd", "sumatrapdf", "unvanquished", "unvanquished-server"],
-            "D242 selects four, D545 the two launcher titles"
+            [
+                "chocolate-doom",
+                "god-of-war-2018",
+                "notepad-plus-plus",
+                "openttd",
+                "sumatrapdf",
+                "unvanquished",
+                "unvanquished-server",
+                "witcher3"
+            ],
+            "D242 selects four, D545 the two launcher titles, D811 the two 3D games"
         );
         for t in targets.iter().filter(|t| t.get("status") == "selected") {
-            let by = if t.id.starts_with("unvanquished") { "D545" } else { "D242" };
+            let by = match t.id.as_str() {
+                id if id.starts_with("unvanquished") => "D545",
+                "god-of-war-2018" | "witcher3" => "D811",
+                _ => "D242",
+            };
             assert_eq!(t.get("decision"), by, "{} is selected by {by}", t.id);
         }
         assert!(targets.iter().filter(|t| t.get("status") != "selected").all(|t| t.get("status") == "candidate"));
