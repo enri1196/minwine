@@ -14,24 +14,43 @@
 //! fixture = <file beside case.txt> <staged path>
 //! verify = <staged path> <sha256>          a staged file's pinned hash
 //! blocked = <reason>                        the case cannot run yet
+//! installed = <dir>                         a local-only target's installed
+//!                                           folder under the Steam library's
+//!                                           steamapps/common, used in place
+//! blank = <installed path>                  an empty read-only file over it
+//!                                           (repeated)
+//! steam-app = <appid>                       a Steam game: the user's running
+//!                                           Steam client is needed
+//! audio = private-sink                      sound into an owned PipeWire
+//!                                           instance only (D815)
+//! compositor = pixman|gles2 <W>x<H>         sway's renderer and output size
+//!                                           (default pixman 1280x800)
 //!
 //! [run <name>]                              one launch, in file order
 //! exe = <staged path>
 //! arg = <one argument>                      repeated, in order
 //! env = NAME=value                          the program's (guest) environment
+//! host-env = NAME=value                     the engine process's environment
 //! timeout-seconds = <1..3600>
+//! frametimes = mangohud <start s> <seconds> MangoHud's frame-time log
 //! step = sleep <ms> | wait-window <title glob> [seconds] | launch <arg>...
 //!      | key <[ctrl+|alt+|shift+|super+]key>... | text <string>
 //!      | click <x> <y> [left|middle|right] | capture <name> [<x> <y> <w> <h>]
-//! check = exit <code> | stdout-line <glob> | stderr-line <glob>
+//! check = exit <code> | timed-out | stdout-line <glob> | stderr-line <glob>
 //!       | stdout-count <n> <glob> | stderr-count <n> <glob>
 //!       | file-sha256 <staged path> <sha256> | file-same <staged path> <fixture>
 //!       | file-line <staged path> <glob> | launched-exit <code> <seconds>
+//!       | output-line <path in the run's output directory> <glob>
 //! ```
 //!
 //! Globs are `util::glob`'s (`*`, `?`, case-insensitive) over whole lines.
 //! A run passes only when every check holds, no step failed, it did not
-//! time out and no process was left behind.
+//! time out and no process was left behind. A run whose end is `check =
+//! timed-out` instead of `check = exit` is meant to be stopped by its
+//! timeout: then the whole process group is stopped (SIGTERM, five seconds,
+//! SIGKILL) before leftovers are looked for, and the timeout is its valid
+//! end. `output-line` reads a file the run wrote into its own output
+//! directory (`runs/<name>/`), such as DXVK's log.
 //!
 //! Downloads land in `target/targets-cache/<sha256>/<file>` and are kept only
 //! when their SHA-256 matches; a verified file is never fetched again. A run
@@ -55,6 +74,65 @@
 //! in output pixels) with `grim` into the run's directory. A run whose
 //! steps need a tool that is not on `PATH` is `not-run`, naming the tool,
 //! and its program is not started: a skipped step never passes.
+//!
+//! **Installed games** (D811). A local-only target is the user's own copy:
+//! `installed` names its folder under `$HOME/.local/share/Steam/steamapps/
+//! common`, which the run uses in place, never copied, staged into or
+//! removed. The manifest's `artifact` hash is checked against the installed
+//! file before the run and recorded (`verify` lines check more files). The
+//! engine runs in a private user and mount namespace (`unshare --user
+//! --map-root-user --mount`, then a nested `unshare --user` back to the
+//! user's uid and gid): the folder is remounted read-only, each `blank` path
+//! in it is an empty read-only file, `/dev/input`, `/dev/bus/usb`,
+//! `/run/udev` and `/dev/snd` are empty tmpfs mounts and every
+//! `/dev/hidraw*` is `/dev/null`. Leftovers are looked for in the run
+//! directory, never in the game folder.
+//!
+//! **Steam games.** `steam-app` needs `installed` and the user's Steam
+//! client: without a `steam` process the run is not-run (Steam is never
+//! started). minwine gets `run --steam` and the guest's `SteamAppId` and
+//! `SteamGameId`; Proton gets those, `STEAM_COMPAT_APP_ID`,
+//! `STEAM_COMPAT_INSTALL_PATH` (the game folder) and
+//! `STEAM_COMPAT_CLIENT_INSTALL_PATH` (the real Steam root, which Proton
+//! only reads: `legacycompat/` and `appcache/librarycache/<appid>`), and its
+//! `waitforexitandrun` verb, whose steam.exe the game's `SteamAPI_Init`
+//! needs.
+//!
+//! **Proton.** The pinned GE-Proton (D101) by default; `--proton <dir>`
+//! names another Proton folder holding a `proton` script, used read-only
+//! (its `version`, the script's hash and DXVK's `version` are recorded).
+//! Everything Proton writes stays in the run directory: the compatibility
+//! data (`engines/proton/compatdata`), `STEAM_COMPAT_SHADER_PATH`
+//! (`shadercache/`), `PROTON_LOG=1` into `proton-logs/`, `XDG_CACHE_HOME`
+//! (`cache/`), `MESA_SHADER_CACHE_DIR` (`cache/mesa/`), DXVK's log and state
+//! cache; protonfixes is off (`PROTONFIXES_DISABLE=1`) and no upscaler is
+//! fetched (`PROTON_{FSR4,DLSS,XESS,FFX3,FFX4}_UPGRADE=0`,
+//! `PROTON_USE_OPTISCALER=0`: `check_environment` drops each from the
+//! compat config). minwine's Mesa cache and DXVK log go there too.
+//!
+//! **Audio** (`audio = private-sink`, D815). The runner starts `xtask
+//! private-sink` (this binary) in `<run>/audio`, reached through a short
+//! link beside sway's directory, waits for its `ready`, and starts sway
+//! with the instance's runtime directory, so the compositor and PipeWire
+//! share it. Engines join through `XDG_RUNTIME_DIR` and
+//! `PIPEWIRE_RUNTIME_DIR`; `PIPEWIRE_REMOTE` is unset and `PULSE_SERVER`
+//! names a missing socket. minwine picks SDL's PipeWire driver itself
+//! (D467); Proton's winepulse is disabled and winealsa reaches the instance
+//! through ALSA's default device (pipewire-alsa). At the end the runner
+//! touches `audio/stop` and waits; `audio/sink.wav` and `audio/stats.txt`
+//! stay. The user's own PipeWire is never named.
+//!
+//! **Frame times.** `frametimes = mangohud <start> <seconds>` loads
+//! MangoHud's implicit Vulkan layer for that launch (`MANGOHUD=1`, no HUD,
+//! a log from `start` seconds for `seconds` into `runs/<name>/mangohud/`,
+//! an empty `MANGOHUD_CONFIGFILE` so the user's configuration is not read).
+//! Both engines present through the host Vulkan loader, so one layer
+//! measures both. The log's `frametime` column gives count, mean, median,
+//! p95, p99, the 1% low (the mean frame time of the slowest 1% of frames,
+//! and its fps), min, max, sample standard deviation and mean fps
+//! (`frame_stats`), written to `frametimes.tsv` (one row per such run) and
+//! `result.json`. `targets frametimes-compare <runA> <runB>` compares two
+//! runs' tables.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -65,6 +143,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::bench;
+use crate::compattool;
 use crate::conformance::{self, Ended};
 use crate::corpus::{self, safe_relative};
 use crate::m9check::{self, Json};
@@ -87,6 +166,15 @@ const DEFAULT_TIMEOUT_SECS: u64 = 120;
 const PROTON_INIT: Duration = Duration::from_secs(600);
 /// Host variables that would reach an audio server.
 const AUDIO_VARS: [&str; 3] = ["PULSE_SERVER", "PIPEWIRE_REMOTE", "PIPEWIRE_RUNTIME_DIR"];
+/// Host variables that choose SDL's audio driver (SDL 2's and SDL 3's names).
+const SDL_AUDIO_VARS: [&str; 2] = ["SDL_AUDIODRIVER", "SDL_AUDIO_DRIVER"];
+/// The user's MangoHud settings; a run sets its own or none.
+const MANGOHUD_VARS: [&str; 4] = ["MANGOHUD", "MANGOHUD_CONFIG", "MANGOHUD_CONFIGFILE", "MANGOHUD_DLSYM"];
+/// How long a timed-out run's processes get between SIGTERM and SIGKILL.
+const STOP_GRACE: Duration = Duration::from_secs(5);
+/// How long `private-sink` may take to come up, and to write its files.
+const AUDIO_READY: Duration = Duration::from_secs(30);
+const AUDIO_STOP: Duration = Duration::from_secs(60);
 const NAMED_KEYS: [&str; 15] = [
     "Return",
     "Escape",
@@ -198,12 +286,16 @@ pub enum Stream {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Check {
     Exit(i32),
+    /// The run is meant to end by its timeout.
+    TimedOut,
     Line(Stream, String),
     Count(Stream, usize, String),
     FileSha256(String, String),
     FileSame(String, String),
     FileLine(String, String),
     LaunchedExit(i32, Duration),
+    /// A line of a file in the run's own output directory.
+    OutputLine(String, String),
 }
 
 impl Check {
@@ -222,10 +314,21 @@ pub struct Run {
     pub exe: String,
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
+    /// Variables set on the engine's own process (`host-env`).
+    pub host_env: Vec<(String, String)>,
     pub timeout: Duration,
+    /// MangoHud's log: from this many seconds, for this many seconds.
+    pub frametimes: Option<(u64, u64)>,
     pub steps: Vec<Step>,
     /// Each with its case-file text, for reports.
     pub checks: Vec<(Check, String)>,
+}
+
+impl Run {
+    /// Whether the run's end is its timeout (`check = timed-out`).
+    fn ends_by_timeout(&self) -> bool {
+        self.checks.iter().any(|(c, _)| *c == Check::TimedOut)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -234,6 +337,16 @@ pub struct Case {
     pub companions: Vec<Download>,
     pub stages: Vec<Stage>,
     pub blocked: Option<String>,
+    /// A local-only target's installed folder under steamapps/common.
+    pub installed: Option<String>,
+    /// Installed paths covered by an empty read-only file.
+    pub blanks: Vec<String>,
+    /// The Steam app id of a Steam game.
+    pub steam_app: Option<String>,
+    /// Sound into D815's private sink instead of no audio.
+    pub audio: bool,
+    /// sway's renderer and output size (no shared runtime here).
+    pub compositor: sway::Options,
     pub runs: Vec<Run>,
 }
 
@@ -256,7 +369,25 @@ fn valid_key(s: &str) -> bool {
     mods_ok && (single || function || NAMED_KEYS.contains(&key))
 }
 
-fn parse_step(v: &str) -> std::result::Result<Step, String> {
+/// `NAME=value` for `env` and `host-env`.
+fn env_pair(v: &str) -> std::result::Result<(String, String), String> {
+    let (name, value) = v.split_once('=').ok_or("env takes NAME=value")?;
+    let ok = !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    if !ok || name == MARK {
+        return Err(format!("bad environment name {name:?}"));
+    }
+    Ok((name.into(), value.into()))
+}
+
+/// `<W>x<H>`, each 1 to 8192.
+fn output_size(s: &str) -> Option<(u32, u32)> {
+    let (w, h) = s.split_once('x')?;
+    let n = |v: &str| v.parse::<u32>().ok().filter(|n| (1..=8192).contains(n));
+    Some((n(w)?, n(h)?))
+}
+
+/// One step; `size` is the output's, for capture regions.
+fn parse_step(v: &str, size: (u32, u32)) -> std::result::Result<Step, String> {
     let (kind, rest) = v.split_once(' ').map_or((v, ""), |(k, r)| (k, r.trim()));
     let words: Vec<&str> = rest.split_whitespace().collect();
     let num = |s: &str| s.parse::<u64>().map_err(|_| format!("{s:?} is not a whole number"));
@@ -290,9 +421,7 @@ fn parse_step(v: &str) -> std::result::Result<Step, String> {
             let r: Vec<u32> = region.iter().map(n).collect::<std::result::Result<_, _>>()?;
             let region = match r.as_slice() {
                 [] => None,
-                [x, y, w, h] if *w > 0 && *h > 0 && x + w <= sway::SIZE.0 && y + h <= sway::SIZE.1 => {
-                    Some((*x, *y, *w, *h))
-                }
+                [x, y, w, h] if *w > 0 && *h > 0 && x + w <= size.0 && y + h <= size.1 => Some((*x, *y, *w, *h)),
                 _ => return Err(format!("capture {rest:?}: the region must lie inside the output")),
             };
             Ok(Step::Capture { name: name.to_string(), region })
@@ -309,6 +438,7 @@ fn parse_check(v: &str) -> std::result::Result<Check, String> {
     let path = |p: String| safe_relative(&p).map(|()| p);
     match kind {
         "exit" => Ok(Check::Exit(int(rest)?)),
+        "timed-out" if rest.is_empty() => Ok(Check::TimedOut),
         "stdout-line" | "stderr-line" if !rest.is_empty() => {
             let s = if kind == "stdout-line" { Stream::Stdout } else { Stream::Stderr };
             Ok(Check::Line(s, rest.to_string()))
@@ -337,13 +467,28 @@ fn parse_check(v: &str) -> std::result::Result<Check, String> {
             let (c, s) = two().ok_or_else(bad)?;
             Ok(Check::LaunchedExit(int(&c)?, Duration::from_secs(s.parse().map_err(|_| bad())?)))
         }
+        "output-line" => {
+            let (p, g) = two().ok_or_else(bad)?;
+            Ok(Check::OutputLine(path(p)?, g))
+        }
         _ => Err(bad()),
     }
 }
 
 /// Parse and validate a case file (`name` is its path, for messages).
 pub fn parse_case(id: &str, name: &str, text: &str) -> Result<Case> {
-    let mut case = Case { id: id.into(), companions: Vec::new(), stages: Vec::new(), blocked: None, runs: Vec::new() };
+    let mut case = Case {
+        id: id.into(),
+        companions: Vec::new(),
+        stages: Vec::new(),
+        blocked: None,
+        installed: None,
+        blanks: Vec::new(),
+        steam_app: None,
+        audio: false,
+        compositor: sway::Options::default(),
+        runs: Vec::new(),
+    };
     let mut timeouts: Vec<bool> = Vec::new();
     for (n, line) in util::data_lines(text) {
         let at = |msg: String| format!("{name}:{n}: {msg}");
@@ -357,7 +502,9 @@ pub fn parse_case(id: &str, name: &str, text: &str) -> Result<Case> {
                 exe: String::new(),
                 args: Vec::new(),
                 env: Vec::new(),
+                host_env: Vec::new(),
                 timeout: Duration::from_secs(DEFAULT_TIMEOUT_SECS),
+                frametimes: None,
                 steps: Vec::new(),
                 checks: Vec::new(),
             });
@@ -407,6 +554,27 @@ pub fn parse_case(id: &str, name: &str, text: &str) -> Result<Case> {
                     case.stages.push(Stage::Verify { path: path.to_string(), sha256: sha.to_string() });
                 }
                 ("blocked", _) if !v.is_empty() && case.blocked.is_none() => case.blocked = Some(v.into()),
+                ("installed", [dir]) if case.installed.is_none() => {
+                    safe_relative(dir).map_err(at)?;
+                    case.installed = Some(dir.to_string());
+                }
+                ("blank", [path]) => {
+                    safe_relative(path).map_err(at)?;
+                    case.blanks.push(path.to_string());
+                }
+                ("steam-app", [app])
+                    if case.steam_app.is_none()
+                        && !app.starts_with('0')
+                        && app.len() <= 10
+                        && app.bytes().all(|b| b.is_ascii_digit()) =>
+                {
+                    case.steam_app = Some(app.to_string())
+                }
+                ("audio", ["private-sink"]) if !case.audio => case.audio = true,
+                ("compositor", [renderer, size]) if sway::RENDERERS.contains(renderer) => {
+                    let size = output_size(size).ok_or_else(|| at(format!("compositor: bad size {size:?}")))?;
+                    case.compositor = sway::Options { renderer: renderer.to_string(), size, runtime: None };
+                }
                 _ => return Err(at(format!("unknown or malformed case key {k:?}"))),
             }
             continue;
@@ -417,14 +585,19 @@ pub fn parse_case(id: &str, name: &str, text: &str) -> Result<Case> {
                 run.exe = v.into();
             }
             "arg" if !v.is_empty() => run.args.push(v.into()),
-            "env" => {
-                let (name, value) = v.split_once('=').ok_or_else(|| at("env takes NAME=value".into()))?;
-                let ok = !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
-                if !ok || name == MARK {
-                    return Err(at(format!("bad environment name {name:?}")));
+            "env" => run.env.push(env_pair(v).map_err(at)?),
+            "host-env" => run.host_env.push(env_pair(v).map_err(at)?),
+            "frametimes" if run.frametimes.is_none() => match words.as_slice() {
+                ["mangohud", start, secs] => {
+                    let n = |s: &str| s.parse::<u64>().map_err(|_| at(format!("frametimes: {s:?} is not seconds")));
+                    let (start, secs) = (n(start)?, n(secs)?);
+                    if secs == 0 {
+                        return Err(at("frametimes: the log needs at least one second".into()));
+                    }
+                    run.frametimes = Some((start, secs));
                 }
-                run.env.push((name.into(), value.into()));
-            }
+                _ => return Err(at("frametimes takes `mangohud <start seconds> <seconds>`".into())),
+            },
             "timeout-seconds" if !timeouts.last().copied().unwrap_or(true) => {
                 let s: u64 = v.parse().map_err(|_| at("timeout-seconds takes a whole number".into()))?;
                 if !(1..=MAX_TIMEOUT_SECS).contains(&s) {
@@ -433,7 +606,7 @@ pub fn parse_case(id: &str, name: &str, text: &str) -> Result<Case> {
                 run.timeout = Duration::from_secs(s);
                 *timeouts.last_mut().expect("a run") = true;
             }
-            "step" => run.steps.push(parse_step(v).map_err(at)?),
+            "step" => run.steps.push(parse_step(v, case.compositor.size).map_err(at)?),
             "check" => run.checks.push((parse_check(v).map_err(at)?, v.to_string())),
             _ => return Err(at(format!("unknown, repeated or empty run key {k:?}"))),
         }
@@ -441,15 +614,29 @@ pub fn parse_case(id: &str, name: &str, text: &str) -> Result<Case> {
     if case.runs.is_empty() {
         return Err(format!("{name}: no [run <name>] section"));
     }
+    // An installed game is used in place: nothing is staged into it.
+    let staged = case.stages.iter().any(|s| !matches!(s, Stage::Verify { .. }));
+    if case.installed.is_some() && (staged || !case.companions.is_empty()) {
+        return Err(format!("{name}: an installed app takes no companion, unpack, copy or fixture (D811)"));
+    }
+    if case.installed.is_none() && (!case.blanks.is_empty() || case.steam_app.is_some()) {
+        return Err(format!("{name}: `blank` and `steam-app` need `installed`"));
+    }
     for r in &case.runs {
-        let exits = r.checks.iter().filter(|(c, _)| matches!(c, Check::Exit(_))).count();
+        let exits = r.checks.iter().filter(|(c, _)| matches!(c, Check::Exit(_) | Check::TimedOut)).count();
         let effects = r.checks.len() - exits;
         if r.exe.is_empty() || exits != 1 || effects == 0 {
             return Err(format!(
-                "{name}: run {}: needs an exe, one `check = exit` and at least one check of the program's \
-                 output or files (Task 45 item 3)",
+                "{name}: run {}: needs an exe, one `check = exit` (or `check = timed-out`) and at least one \
+                 check of the program's output or files (Task 45 item 3)",
                 r.name
             ));
+        }
+        // The log must be complete before the run is stopped.
+        if let Some((start, secs)) = r.frametimes
+            && start.saturating_add(secs) >= r.timeout.as_secs()
+        {
+            return Err(format!("{name}: run {}: the frame-time log must end before timeout-seconds", r.name));
         }
         let launches = r.steps.iter().filter(|s| matches!(s, Step::Launch(_))).count();
         let launched = r.checks.iter().filter(|(c, _)| matches!(c, Check::LaunchedExit(..))).count();
@@ -481,9 +668,14 @@ pub fn case_path(root: &Path, id: &str) -> PathBuf {
 /// Load the case of `t` from `path` and check it against the manifest:
 /// the fixtures exist, and each companion's hash is recorded in the
 /// manifest entry (so the downloads still grow only through D entries).
+/// A local-only target runs from its installed folder, and only it does.
 pub fn load_case(root: &Path, t: &Target, path: &Path) -> Result<Case> {
     let shown = path.strip_prefix(root).unwrap_or(path).display().to_string();
     let case = parse_case(&t.id, &shown, &util::read(path)?)?;
+    let local = t.get("availability") == "local-only";
+    if local != case.installed.is_some() {
+        return Err(format!("{shown}: `installed` is for a local-only target, and a local-only target needs it"));
+    }
     let entry: String = t.fields.values().cloned().collect::<Vec<_>>().join(" ");
     for c in &case.companions {
         if !entry.contains(&c.sha256) {
@@ -507,7 +699,9 @@ pub fn load_case(root: &Path, t: &Target, path: &Path) -> Result<Case> {
             }
         }
     }
-    artifact(t)?;
+    if !local {
+        artifact(t)?;
+    }
     Ok(case)
 }
 
@@ -631,7 +825,12 @@ pub fn fetch_one(root: &Path, d: &Download, download: bool) -> Result<PathBuf> {
     Ok(dest)
 }
 
+/// What a case downloads: the artifact and its companions; nothing for an
+/// installed app.
 fn downloads(t: &Target, case: &Case) -> Result<Vec<Download>> {
+    if case.installed.is_some() {
+        return Ok(Vec::new());
+    }
     let mut all = vec![artifact(t)?];
     all.extend(case.companions.iter().cloned());
     Ok(all)
@@ -668,7 +867,7 @@ pub fn fetch(root: &Path, targets: &[Target], ids: &[String], all: bool) -> Resu
 // ------------------------------------------------------------ staging
 
 /// Stage `case` from the verified cache into `app`.
-fn stage(root: &Path, t: &Target, case: &Case, app: &Path) -> Result<Vec<(String, String, String)>> {
+fn stage(root: &Path, t: &Target, case: &Case, app: &Path) -> Result<Staged> {
     let mut record = Vec::new();
     let downloads = downloads(t, case)?;
     std::fs::create_dir_all(app).map_err(|e| e.to_string())?;
@@ -718,6 +917,39 @@ fn stage(root: &Path, t: &Target, case: &Case, app: &Path) -> Result<Vec<(String
     Ok(record)
 }
 
+/// A local-only target's installed folder under `steam` (D811), used in
+/// place: never copied or written. The manifest's artifact must have its
+/// hash; `verify` lines check more files, and every `blank` path must be a
+/// file there. Returns the folder and the record of what was checked.
+fn installed_app(t: &Target, case: &Case, steam: &Path) -> Result<(PathBuf, Staged)> {
+    let dir = case.installed.as_deref().expect("an installed case");
+    let app = steam.join("steamapps/common").join(dir);
+    if !app.is_dir() {
+        return Err(format!("{}: the installed folder is missing", app.display()));
+    }
+    let artifact = app.join(t.get("artifact"));
+    let got = corpus::sha256(&artifact)?;
+    if got != t.get("sha256") {
+        return Err(format!("{}: sha256 {got}, the manifest pins {}", artifact.display(), t.get("sha256")));
+    }
+    let mut record = vec![(format!("installed {}", t.get("artifact")), artifact.display().to_string(), got)];
+    for s in &case.stages {
+        if let Stage::Verify { path, sha256 } = s {
+            let got = corpus::sha256(&app.join(path))?;
+            if got != *sha256 {
+                return Err(format!("installed {path}: sha256 {got}, pin is {sha256}"));
+            }
+            record.push((format!("installed {path}"), String::new(), got));
+        }
+    }
+    for b in &case.blanks {
+        if !app.join(b).is_file() {
+            return Err(format!("{}: `blank` names no file there", app.join(b).display()));
+        }
+    }
+    Ok((app, record))
+}
+
 // ------------------------------------------------------------ engines
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -735,31 +967,129 @@ impl EngineKind {
     }
 }
 
+/// Environment variables, in order.
+type Env = Vec<(String, String)>;
+/// A launch's session environment: variables removed, then set.
+type SessionEnv = (Vec<String>, Env);
+/// One `[run]`'s guest and host variables (`Launcher::run_env`).
+type RunEnv = (Env, Env);
+/// What a run staged or checked: a name, its source and its SHA-256.
+type Staged = Vec<(String, String, String)>;
+
+/// The private user and mount namespace an installed game runs in (see the
+/// module documentation), the same for both engines.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Sandbox {
+    unshare: PathBuf,
+    app: PathBuf,
+    /// The empty read-only file bound over each blank path.
+    empty: PathBuf,
+    blanks: Vec<String>,
+    uid: u32,
+    gid: u32,
+}
+
+/// The namespace's setup, run as its mapped root by `sh -c`. Arguments: the
+/// app folder, the empty file, the user's uid and gid, the number of blank
+/// paths, those paths, then the program and its arguments, which run as
+/// the user again in a nested user namespace. Exit codes 90 to 97 name the
+/// step that failed, on standard error too.
+const SANDBOX_SCRIPT: &str = r#"app=$1 empty=$2 uid=$3 gid=$4 n=$5
+shift 5
+fail() { echo "minwine targets sandbox: $1 failed" >&2; exit "$2"; }
+mount --bind "$app" "$app" && mount -o remount,bind,ro "$app" || fail "read-only $app" 90
+mount -t tmpfs -o mode=755 none /dev/input || fail /dev/input 93
+if [ -d /dev/bus/usb ]; then mount -t tmpfs -o mode=755 none /dev/bus/usb || fail /dev/bus/usb 94; fi
+for h in /dev/hidraw*; do if [ -e "$h" ]; then mount --bind /dev/null "$h" || fail "$h" 95; fi; done
+if [ -d /run/udev ]; then mount -t tmpfs -o mode=755 none /run/udev || fail /run/udev 96; fi
+if [ -d /dev/snd ]; then mount -t tmpfs -o mode=755 none /dev/snd || fail /dev/snd 97; fi
+while [ "$n" -gt 0 ]; do
+  mount --bind "$empty" "$app/$1" && mount -o remount,bind,ro "$app/$1" || fail "blank $1" 91
+  shift
+  n=$((n - 1))
+done
+cd "$app" || fail "cd $app" 92
+exec unshare --user --map-user="$uid" --map-group="$gid" "$@"
+"#;
+
+impl Sandbox {
+    /// `inner` (its program, arguments and environment) inside the
+    /// namespace, in the app folder.
+    fn wrap(&self, inner: &Command) -> Command {
+        let mut c = Command::new(&self.unshare);
+        c.args(["--user", "--map-root-user", "--mount", "sh", "-c", SANDBOX_SCRIPT, "sh"])
+            .arg(&self.app)
+            .arg(&self.empty)
+            .arg(self.uid.to_string())
+            .arg(self.gid.to_string())
+            .arg(self.blanks.len().to_string())
+            .args(&self.blanks)
+            .arg(inner.get_program())
+            .args(inner.get_args())
+            .current_dir(&self.app);
+        for (k, v) in inner.get_envs() {
+            match v {
+                Some(v) => c.env(k, v),
+                None => c.env_remove(k),
+            };
+        }
+        c
+    }
+}
+
+/// What a case asks of the host around either engine.
+#[derive(Clone, Debug, Default)]
+struct Host {
+    sandbox: Option<Sandbox>,
+    /// A Steam game's app id, and the Steam root.
+    steam: Option<(String, PathBuf)>,
+    /// D815's private sink instead of no audio.
+    audio: bool,
+}
+
 /// How a target is started under one engine, in one run directory.
 struct Launcher {
     kind: EngineKind,
     program: PathBuf,
     system32: PathBuf,
     prefix: PathBuf,
-    /// The engine's own variables (Proton's), set on the host process.
+    /// The run directory, where everything the engine writes goes.
+    run: PathBuf,
+    /// The engine's own variables, set on the host process.
     engine_env: Vec<(String, String)>,
+    /// Proton's verb.
+    verb: &'static str,
+    host: Host,
     /// Proton's wineserver and its environment, to stop it after a run.
     server: Option<(PathBuf, Vec<(String, String)>)>,
     metadata: Json,
 }
 
 /// The display and audio environment every launch gets: the nested
-/// compositor's socket, no X11, no session bus, no audio server.
-fn session_env(runtime: &Path, display: &str, token: &str) -> (Vec<String>, Vec<(String, String)>) {
-    let remove: Vec<String> = m9check::DISPLAY_VARS.iter().chain(AUDIO_VARS.iter()).map(|s| s.to_string()).collect();
-    let set = vec![
-        ("XDG_RUNTIME_DIR".to_string(), runtime.display().to_string()),
-        ("WAYLAND_DISPLAY".to_string(), display.to_string()),
-        ("SDL_AUDIODRIVER".to_string(), "dummy".to_string()),
-        ("PULSE_SERVER".to_string(), format!("unix:{}/no-audio", runtime.display())),
-        ("PIPEWIRE_REMOTE".to_string(), "minwine-targets-no-audio".to_string()),
-        (MARK.to_string(), token.to_string()),
-    ];
+/// compositor's socket, no X11, no session bus, none of the user's MangoHud
+/// settings, and no audio server; or with `audio`, the private PipeWire
+/// instance whose runtime directory the compositor shares (D815).
+fn session_env(runtime: &Path, display: &str, token: &str, audio: bool) -> SessionEnv {
+    let mut remove: Vec<String> = m9check::DISPLAY_VARS
+        .iter()
+        .chain(AUDIO_VARS.iter())
+        .chain(MANGOHUD_VARS.iter())
+        .map(|s| s.to_string())
+        .collect();
+    let rt = runtime.display().to_string();
+    let mut set =
+        vec![("XDG_RUNTIME_DIR".to_string(), rt.clone()), ("WAYLAND_DISPLAY".to_string(), display.to_string())];
+    if audio {
+        // minwine names SDL's PipeWire driver itself (D467).
+        remove.extend(SDL_AUDIO_VARS.iter().map(|s| s.to_string()));
+        set.push(("PIPEWIRE_RUNTIME_DIR".to_string(), rt.clone()));
+        set.push(("PULSE_SERVER".to_string(), format!("unix:{rt}/no-audio")));
+    } else {
+        set.push(("SDL_AUDIODRIVER".to_string(), "dummy".to_string()));
+        set.push(("PULSE_SERVER".to_string(), format!("unix:{rt}/no-audio")));
+        set.push(("PIPEWIRE_REMOTE".to_string(), "minwine-targets-no-audio".to_string()));
+    }
+    set.push((MARK.to_string(), token.to_string()));
     (remove, set)
 }
 
@@ -777,8 +1107,78 @@ fn offline_proxies() -> Vec<(String, String)> {
         .collect()
 }
 
+/// Set `k` in `env`, replacing an earlier value.
+fn set_var(env: &mut Vec<(String, String)>, k: &str, v: impl Into<String>) {
+    let v = v.into();
+    match env.iter_mut().find(|(n, _)| n == k) {
+        Some(e) => e.1 = v,
+        None => env.push((k.to_string(), v)),
+    }
+}
+
+/// A host path as the guest names it, on drive Z: (the root on both
+/// engines).
+fn windows_path(p: &Path) -> String {
+    format!("Z:{}", p.display()).replace('/', "\\")
+}
+
+/// The directories under the run directory that engines write into.
+const RUN_DIRS: [&str; 4] = ["cache/mesa", "cache/dxvk", "shadercache", "proton-logs"];
+
+/// Proton's environment on top of the bench adapter's `base`: everything
+/// it writes stays in `run`, nothing is downloaded, and a Steam game gets
+/// Steam's variables (see the module documentation).
+fn proton_env(mut env: Vec<(String, String)>, run: &Path, host: &Host) -> Vec<(String, String)> {
+    for (k, v) in env.iter_mut() {
+        if k == "WINEDLLOVERRIDES" {
+            // No target plays audio (the user's call, 2026-12-06), except into
+            // the private sink, which winealsa reaches through pipewire-alsa.
+            v.push_str(if host.audio { ";winepulse.drv=d" } else { ";winepulse.drv,winealsa.drv=d" });
+        }
+    }
+    let p = |rel: &str| run.join(rel).display().to_string();
+    // Proton's Wayland driver: the only display is the nested one.
+    set_var(&mut env, "PROTON_ENABLE_WAYLAND", "1");
+    set_var(&mut env, "STEAM_COMPAT_SHADER_PATH", p("shadercache"));
+    set_var(&mut env, "PROTON_LOG", "1");
+    set_var(&mut env, "PROTON_LOG_DIR", p("proton-logs"));
+    set_var(&mut env, "XDG_CACHE_HOME", p("cache"));
+    set_var(&mut env, "MESA_SHADER_CACHE_DIR", p("cache/mesa"));
+    set_var(&mut env, "PROTONFIXES_DISABLE", "1");
+    // `check_environment` drops each from the compat config when it is "0"
+    // (protonfixes/upscalers.py would fetch them otherwise; fsr4 is on by
+    // default).
+    for k in [
+        "PROTON_FSR4_UPGRADE",
+        "PROTON_DLSS_UPGRADE",
+        "PROTON_XESS_UPGRADE",
+        "PROTON_FFX3_UPGRADE",
+        "PROTON_FFX4_UPGRADE",
+        "PROTON_USE_OPTISCALER",
+    ] {
+        set_var(&mut env, k, "0");
+    }
+    if let Some((app_id, root)) = &host.steam {
+        for k in ["SteamAppId", "SteamGameId", "STEAM_COMPAT_APP_ID"] {
+            set_var(&mut env, k, app_id.clone());
+        }
+        if let Some(s) = &host.sandbox {
+            set_var(&mut env, "STEAM_COMPAT_INSTALL_PATH", s.app.display().to_string());
+        }
+        // Read only: legacycompat/ and appcache/librarycache/<appid>.
+        set_var(&mut env, "STEAM_COMPAT_CLIENT_INSTALL_PATH", root.display().to_string());
+    }
+    env
+}
+
+/// Proton's verb: a Steam game needs Proton's steam.exe (its
+/// `SteamAPI_Init` fails without it), which `waitforexitandrun` starts.
+fn proton_verb(host: &Host) -> &'static str {
+    if host.steam.is_some() { "waitforexitandrun" } else { "runinprefix" }
+}
+
 impl Launcher {
-    fn minwine(root: &Path, run: &Path, release: bool) -> Result<Launcher> {
+    fn minwine(root: &Path, run: &Path, release: bool, host: Host) -> Result<Launcher> {
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
         let mut build = Command::new(&cargo);
         build.current_dir(root).args(["build", "-q", "-p", "cli"]);
@@ -810,52 +1210,67 @@ impl Launcher {
             ("version", version.map_or(Json::Null, Json::Str)),
             ("system32_sha256sums_sha256", Json::str(corpus::sha256(&sums_file)?)),
         ]);
+        let mut engine_env = offline_proxies();
+        // The host's Mesa shader cache stays in the run directory.
+        engine_env.push(("MESA_SHADER_CACHE_DIR".into(), run.join("cache/mesa").display().to_string()));
         Ok(Launcher {
             kind: EngineKind::Minwine,
             program,
             system32,
             prefix: run.join("prefix"),
-            engine_env: offline_proxies(),
+            run: run.to_path_buf(),
+            engine_env,
+            verb: "run",
+            host,
             server: None,
             metadata,
         })
     }
 
-    /// The pinned GE-Proton (D101), as `cargo xtask bench` runs it: its
-    /// `proton` script with `runinprefix`, a compatibility-data directory
-    /// owned by the run.
-    fn proton(root: &Path, run: &Path) -> Result<Launcher> {
-        let pin = bench::pins(root)?
-            .into_iter()
-            .find(|p| p.engine == bench::Kind::Proton)
-            .ok_or("no Proton pin in tests/bench/engines.txt")?;
-        let script = pin.program(root);
+    /// Proton as `cargo xtask bench` runs it, a compatibility-data
+    /// directory owned by the run: the pinned GE-Proton (D101), or the
+    /// Proton folder `dir` (`--proton`), used read-only.
+    fn proton(root: &Path, run: &Path, dir: Option<&Path>, host: Host) -> Result<Launcher> {
+        let (script, pin) = match dir {
+            // Absolute: the sandbox starts it from the game folder.
+            Some(d) => (std::path::absolute(d).map_err(|e| format!("{}: {e}", d.display()))?.join("proton"), None),
+            None => {
+                let pin = bench::pins(root)?
+                    .into_iter()
+                    .find(|p| p.engine == bench::Kind::Proton)
+                    .ok_or("no Proton pin in tests/bench/engines.txt")?;
+                (pin.program(root), Some(pin))
+            }
+        };
         if !script.is_file() {
-            return Err(format!("{} is missing; run `cargo xtask bench-engines`", script.display()));
+            let how = if dir.is_some() {
+                "--proton names a folder holding a `proton` script"
+            } else {
+                "run `cargo xtask bench-engines`"
+            };
+            return Err(format!("{} is missing; {how}", script.display()));
         }
         let version = util::read(&script.with_file_name("version"))?;
-        if version.split_whitespace().nth(1) != Some(pin.name.as_str()) {
+        if let Some(pin) = &pin
+            && version.split_whitespace().nth(1) != Some(pin.name.as_str())
+        {
             return Err(format!("proton: version file says {:?}, pin is {}", version.trim(), pin.name));
         }
+        let dxvk = std::fs::read_to_string(script.with_file_name("files/lib/wine/dxvk/version")).ok();
         let engine = bench::Engine::proton(script.clone(), run);
-        let mut env = engine.env.clone();
-        for (k, v) in env.iter_mut() {
-            if k == "WINEDLLOVERRIDES" {
-                // No target plays audio (the user's call, 2026-12-06).
-                v.push_str(";winepulse.drv,winealsa.drv=d");
-            }
-        }
-        // Proton's Wayland driver: the only display is the nested one.
-        env.push(("PROTON_ENABLE_WAYLAND".into(), "1".into()));
+        let env = proton_env(engine.env.clone(), run, &host);
+        let verb = proton_verb(&host);
+        let opt = |v: Option<&str>| v.map_or(Json::Null, Json::str);
         let metadata = Json::obj(&[
             ("name", Json::str("proton")),
             ("program", Json::str(script.display().to_string())),
             ("sha256", Json::str(corpus::sha256(&script)?)),
             ("version", Json::str(version.trim())),
-            ("pin", Json::str(&pin.name)),
-            ("pin_url", Json::str(&pin.url)),
-            ("pin_sha512", Json::str(&pin.sha512)),
-            ("verb", Json::str("runinprefix")),
+            ("pin", opt(pin.as_ref().map(|p| p.name.as_str()))),
+            ("pin_url", opt(pin.as_ref().map(|p| p.url.as_str()))),
+            ("pin_sha512", opt(pin.as_ref().map(|p| p.sha512.as_str()))),
+            ("dxvk_version", opt(dxvk.as_deref().map(str::trim))),
+            ("verb", Json::str(verb)),
         ]);
         Ok(Launcher {
             kind: EngineKind::Proton,
@@ -863,33 +1278,98 @@ impl Launcher {
             program: script,
             system32: PathBuf::new(),
             prefix: engine.prefix.clone(),
+            run: run.to_path_buf(),
             engine_env: env,
+            verb,
+            host,
             metadata,
         })
     }
 
-    /// The command for `exe` (a staged path under `app`) with `args`.
-    fn command(&self, app: &Path, exe: &str, args: &[String], guest_env: &[(String, String)]) -> Command {
+    /// The guest and host variables of one `[run]` whose output directory
+    /// is `out`, besides the session's: the runner's (Steam's ids for
+    /// minwine's guest, DXVK's log and state cache in the run directory),
+    /// then the case's, no SDL audio without the private sink, MangoHud for
+    /// a measured run, and the case's `host-env` last.
+    fn run_env(&self, r: &Run, out: &Path) -> RunEnv {
+        let dxvk = [
+            ("DXVK_LOG_PATH".to_string(), windows_path(&out.join("dxvk"))),
+            ("DXVK_STATE_CACHE_PATH".to_string(), windows_path(&self.run.join("cache/dxvk"))),
+        ];
+        let (mut guest, mut host) = (Vec::new(), Vec::new());
+        match self.kind {
+            EngineKind::Minwine => {
+                if let Some((app_id, _)) = &self.host.steam {
+                    guest.push(("SteamAppId".to_string(), app_id.clone()));
+                    guest.push(("SteamGameId".to_string(), app_id.clone()));
+                }
+                guest.extend(dxvk);
+            }
+            EngineKind::Proton => host.extend(dxvk),
+        }
+        guest.extend(r.env.iter().cloned());
+        if !self.host.audio {
+            guest.push(("SDL_AUDIODRIVER".into(), "dummy".into()));
+        }
+        if let Some((start, secs)) = r.frametimes {
+            // MangoHud 0.8.4 writes no log with `no_display` (checked with
+            // vkcube, D819): the HUD stays on, FPS only and fully
+            // transparent, the same small overlay pass on both engines.
+            let folder = out.join("mangohud").display().to_string();
+            host.push(("MANGOHUD".into(), "1".into()));
+            host.push((
+                "MANGOHUD_CONFIG".into(),
+                format!("fps_only,alpha=0,background_alpha=0,autostart_log={start},log_duration={secs},output_folder={folder}"),
+            ));
+            host.push(("MANGOHUD_CONFIGFILE".into(), self.run.join("mangohud.conf").display().to_string()));
+        }
+        host.extend(r.host_env.iter().cloned());
+        (guest, host)
+    }
+
+    /// The command for `exe` (a path under `app`) with `args`: the engine's
+    /// own variables, then the session's, then `host`, in the sandbox of an
+    /// installed game.
+    fn command(&self, app: &Path, exe: &str, args: &[String], (guest, host): &RunEnv, session: &SessionEnv) -> Command {
         let mut cmd = Command::new(&self.program);
         match self.kind {
             EngineKind::Minwine => {
-                cmd.args(["run", "--console=none", "--prefix"]).arg(&self.prefix).arg("--system32").arg(&self.system32);
-                for (k, v) in guest_env {
+                cmd.arg("run");
+                if self.host.steam.is_some() {
+                    cmd.arg("--steam");
+                }
+                cmd.args(["--console=none", "--prefix"]).arg(&self.prefix).arg("--system32").arg(&self.system32);
+                for (k, v) in guest {
                     cmd.arg("--env").arg(format!("{k}={v}"));
                 }
             }
             EngineKind::Proton => {
-                cmd.arg("runinprefix");
-                cmd.envs(guest_env.iter().map(|(k, v)| (k, v)));
+                cmd.arg(self.verb);
+                cmd.envs(guest.iter().map(|(k, v)| (k, v)));
             }
         }
         cmd.arg(app.join(exe)).args(args).current_dir(app).envs(self.engine_env.iter().map(|(k, v)| (k, v)));
-        cmd
+        self.finish(cmd, session, host)
+    }
+
+    /// The session's variables and `host` on `cmd`, in the sandbox of an
+    /// installed game.
+    fn finish(&self, mut cmd: Command, session: &SessionEnv, host: &[(String, String)]) -> Command {
+        apply(&mut cmd, session);
+        if self.host.steam.is_some() {
+            // The Steam overlay's preload, should the caller have it.
+            cmd.env_remove("LD_PRELOAD");
+        }
+        cmd.envs(host.iter().map(|(k, v)| (k, v)));
+        match &self.host.sandbox {
+            Some(s) => s.wrap(&cmd),
+            None => cmd,
+        }
     }
 
     /// Proton creates its prefix on its first launch; that happens before
     /// any run, bounded and logged.
-    fn prepare(&self, out: &Path, env: &(Vec<String>, Vec<(String, String)>)) -> Result<()> {
+    fn prepare(&self, out: &Path, env: &SessionEnv) -> Result<()> {
         std::fs::create_dir_all(&self.prefix).map_err(|e| e.to_string())?;
         if self.kind != EngineKind::Proton {
             return Ok(());
@@ -898,7 +1378,7 @@ impl Launcher {
         std::fs::create_dir_all(client).map_err(|e| e.to_string())?;
         let mut cmd = Command::new(&self.program);
         cmd.args(["runinprefix", "cmd", "/c", "exit"]).envs(self.engine_env.iter().map(|(k, v)| (k, v)));
-        apply(&mut cmd, env);
+        let mut cmd = self.finish(cmd, env, &[]);
         let log = |n: &str| std::fs::File::create(out.join(n)).map_err(|e| e.to_string());
         cmd.stdin(Stdio::null()).stdout(log("proton-init.stdout")?).stderr(log("proton-init.stderr")?).process_group(0);
         let mut child = cmd.spawn().map_err(|e| format!("proton: {e}"))?;
@@ -954,7 +1434,7 @@ fn remove_server_dir(dir: &Path) -> Option<String> {
     Some(format!("wineserver directory {} ({})", dir.display(), names.join(" ")))
 }
 
-fn apply(cmd: &mut Command, env: &(Vec<String>, Vec<(String, String)>)) {
+fn apply(cmd: &mut Command, env: &SessionEnv) {
     for k in &env.0 {
         cmd.env_remove(k);
     }
@@ -1161,6 +1641,9 @@ impl Input {
 /// What a run needs besides its case: where it runs and how to launch.
 pub struct Exec<'a> {
     pub app: &'a Path,
+    /// The directory whose processes belong to the run (the app's, or for
+    /// an installed game the run directory, never the user's game folder).
+    pub scope: &'a Path,
     pub out: &'a Path,
     pub token: &'a str,
     /// The run's sway: `wait-window`'s socket and the input tools.
@@ -1202,6 +1685,8 @@ pub struct Outcome {
     pub steps: Vec<(String, std::result::Result<String, String>)>,
     pub checks: Vec<(String, bool, String)>,
     pub leaked: Vec<String>,
+    /// A measured run's frame times.
+    pub frametimes: Option<FrameStats>,
 }
 
 /// The processes (live, not zombies) whose environment holds `MARK=token`.
@@ -1317,20 +1802,26 @@ fn lines(bytes: &[u8]) -> Vec<String> {
     String::from_utf8_lossy(bytes).lines().map(|l| l.trim_end_matches('\r').to_string()).collect()
 }
 
+/// The run's results a check is judged against.
+struct Results<'a> {
+    ended: &'a Ended,
+    stdout: &'a [u8],
+    stderr: &'a [u8],
+    app: &'a Path,
+    fixtures: &'a Path,
+    /// The run's own output directory.
+    out: &'a Path,
+    launched: Option<&'a (Ended, Duration)>,
+}
+
 /// Judge one check against the run's results.
-fn judge(
-    c: &Check,
-    ended: &Ended,
-    stdout: &[u8],
-    stderr: &[u8],
-    app: &Path,
-    fixtures: &Path,
-    launched: Option<&(Ended, Duration)>,
-) -> (bool, String) {
+fn judge(c: &Check, r: &Results) -> (bool, String) {
+    let Results { ended, stdout, stderr, app, fixtures, out, launched } = *r;
     let stream = |s: &Stream| lines(if *s == Stream::Stdout { stdout } else { stderr });
     let file = |p: &str| std::fs::read(app.join(p)).map_err(|e| format!("{p}: {e}"));
     match c {
         Check::Exit(code) => (*ended == Ended::Exit(*code), format!("ended {ended}")),
+        Check::TimedOut => (matches!(ended, Ended::TimedOut(_)), format!("ended {ended}")),
         Check::Line(s, g) => match stream(s).into_iter().find(|l| util::glob(g, l)) {
             Some(l) => (true, format!("line {:?}", short(&l))),
             None => (false, "no matching line".into()),
@@ -1362,7 +1853,35 @@ fn judge(
             Some((e, t)) => (*e == Ended::Exit(*code) && t <= within, format!("ended {e} after {} ms", t.as_millis())),
             None => (false, "the launched process did not end".into()),
         },
+        Check::OutputLine(p, g) => match std::fs::read(out.join(p)) {
+            Ok(b) => match lines(&b).into_iter().find(|l| util::glob(g, l)) {
+                Some(l) => (true, format!("line {:?}", short(&l))),
+                None => (false, "no matching line".into()),
+            },
+            Err(e) => (false, format!("{p}: {e}")),
+        },
     }
+}
+
+/// Send `signal` (`-TERM`, `-KILL`) to exactly these processes.
+fn signal_exact(pids: &[u32], signal: &str) {
+    for pid in pids {
+        let _ = Command::new("kill").args([signal, &pid.to_string()]).stderr(Stdio::null()).status();
+    }
+}
+
+/// Stop a run that reached its timeout and ends by it: SIGTERM to its
+/// process group, [`STOP_GRACE`] for the program to go, then SIGKILL to
+/// what is left of the group and the program.
+fn stop_group(child: &mut Child, pgid: u32) {
+    signal_exact(&conformance::group_members(pgid), "-TERM");
+    let until = Instant::now() + STOP_GRACE;
+    while Instant::now() < until && !conformance::group_members(pgid).is_empty() {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    conformance::kill_exact(&conformance::group_members(pgid));
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 /// Run one `[run]` section: start the program, perform its steps, wait
@@ -1383,12 +1902,13 @@ pub fn execute(run: &Run, fixtures: &Path, x: &Exec) -> Result<Outcome> {
             steps: vec![(String::new(), Err(why))],
             checks: Vec::new(),
             leaked: Vec::new(),
+            frametimes: None,
         });
     }
     let mut holds = match x.input.hold(&run.steps, x.token, &out.join("input.log")) {
         Ok(h) => h,
         Err(e) => {
-            let leaked = sweep(x.app, &[], x.token);
+            let leaked = sweep(x.scope, &[], x.token);
             return Ok(Outcome {
                 name: run.name.clone(),
                 status: Status::Error,
@@ -1396,6 +1916,7 @@ pub fn execute(run: &Run, fixtures: &Path, x: &Exec) -> Result<Outcome> {
                 steps: vec![("hold input devices".into(), Err(e))],
                 checks: Vec::new(),
                 leaked,
+                frametimes: None,
             });
         }
     };
@@ -1508,8 +2029,12 @@ pub fn execute(run: &Run, fixtures: &Path, x: &Exec) -> Result<Outcome> {
                 };
             }
             if Instant::now() >= deadline {
-                let _ = child.kill();
-                let _ = child.wait();
+                if run.ends_by_timeout() {
+                    stop_group(&mut child, pgid);
+                } else {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
                 break Ended::TimedOut(run.timeout);
             }
             std::thread::sleep(Duration::from_millis(10));
@@ -1526,13 +2051,21 @@ pub fn execute(run: &Run, fixtures: &Path, x: &Exec) -> Result<Outcome> {
     (x.after)();
     let mut groups = vec![pgid];
     groups.extend(launched.as_ref().map(|l| l.pgid));
-    let leaked = sweep(x.app, &groups, x.token);
+    let leaked = sweep(x.scope, &groups, x.token);
     let stdout = std::fs::read(&out_path).unwrap_or_default();
     let stderr = std::fs::read(&err_path).unwrap_or_default();
-    let launched_end = launched.as_ref().and_then(|l| l.ended.as_ref());
+    let results = Results {
+        ended: &ended,
+        stdout: &stdout,
+        stderr: &stderr,
+        app: x.app,
+        fixtures,
+        out: &out,
+        launched: launched.as_ref().and_then(|l| l.ended.as_ref()),
+    };
     let mut checks = Vec::new();
     for (c, text) in &run.checks {
-        let (ok, detail) = judge(c, &ended, &stdout, &stderr, x.app, fixtures, launched_end);
+        let (ok, detail) = judge(c, &results);
         if let Some(p) = c.file()
             && x.app.join(p).is_file()
         {
@@ -1544,13 +2077,25 @@ pub fn execute(run: &Run, fixtures: &Path, x: &Exec) -> Result<Outcome> {
         }
         checks.push((text.clone(), ok, detail));
     }
+    // A measured run holds only with its frame times.
+    let mut frametimes = None;
+    if let Some((start, secs)) = run.frametimes {
+        let text = format!("frametimes = mangohud {start} {secs}");
+        match mangohud_stats(&out.join("mangohud")) {
+            Ok(f) => {
+                checks.push((text, true, f.summary()));
+                frametimes = Some(f);
+            }
+            Err(e) => checks.push((text, false, e)),
+        }
+    }
     let status = match stopped {
         Some(s) => s,
-        None if matches!(ended, Ended::TimedOut(_)) => Status::Timeout,
+        None if matches!(ended, Ended::TimedOut(_)) && !run.ends_by_timeout() => Status::Timeout,
         None if checks.iter().all(|c| c.1) && leaked.is_empty() => Status::Pass,
         None => Status::Fail,
     };
-    Ok(Outcome { name: run.name.clone(), status, ended: ended.to_string(), steps, checks, leaked })
+    Ok(Outcome { name: run.name.clone(), status, ended: ended.to_string(), steps, checks, leaked, frametimes })
 }
 
 fn outcome_json(o: &Outcome, root: &Path, out: &Path) -> Json {
@@ -1596,6 +2141,9 @@ fn outcome_json(o: &Outcome, root: &Path, out: &Path) -> Json {
             fields.push((key, Json::str(rel(p))));
         }
     }
+    if let Some(f) = &o.frametimes {
+        fields.push(("frametimes", f.json()));
+    }
     Json::obj(&fields)
 }
 
@@ -1612,10 +2160,12 @@ pub struct RunOptions {
     /// is labelled `experiment` and never counts.
     pub case_file: Option<PathBuf>,
     pub only: Option<String>,
+    /// A Proton folder (holding a `proton` script) instead of the pin.
+    pub proton: Option<PathBuf>,
 }
 
-const RUN_USAGE: &str =
-    "usage: targets run <id> --engine minwine|proton [--keep] [--debug|--release] [--case-file F] [--run R]";
+const RUN_USAGE: &str = "usage: targets run <id> --engine minwine|proton [--keep] [--debug|--release] [--case-file F] \
+                         [--run R] [--proton DIR]";
 
 pub fn parse_run_options(args: &[String]) -> Result<RunOptions> {
     let mut o = RunOptions::default();
@@ -1641,6 +2191,7 @@ pub fn parse_run_options(args: &[String]) -> Result<RunOptions> {
             }
             "--case-file" => o.case_file = Some(PathBuf::from(it.next().ok_or("--case-file needs a path")?)),
             "--run" => o.only = Some(it.next().ok_or("--run needs a run name")?.clone()),
+            "--proton" => o.proton = Some(PathBuf::from(it.next().ok_or("--proton needs a Proton folder")?)),
             s if !s.starts_with('-') && o.id.is_empty() => o.id = s.to_string(),
             other => return Err(format!("targets run: unexpected argument {other:?}")),
         }
@@ -1651,12 +2202,115 @@ pub fn parse_run_options(args: &[String]) -> Result<RunOptions> {
     if o.debug && o.engine != Some(EngineKind::Minwine) {
         return Err("targets run: --debug picks the minwine engine's build; Proton has none".into());
     }
+    if o.proton.is_some() && o.engine != Some(EngineKind::Proton) {
+        return Err("targets run: --proton picks the Proton engine's folder".into());
+    }
     Ok(o)
 }
 
 fn utc_stamp(root: &Path) -> String {
     m9check::command_text(root, &["date", "-u", "+%Y%m%dT%H%M%SZ"]).unwrap_or_else(|| "unknown-time".into())
 }
+
+/// D815's private PipeWire instance of a run with `audio = private-sink`.
+struct Audio {
+    child: Option<Child>,
+    /// `<run>/audio`.
+    dir: PathBuf,
+    /// The instance's runtime directory, which sway shares.
+    runtime: PathBuf,
+}
+
+impl Audio {
+    /// Start `xtask private-sink` (this binary, as `launch-audio.sh` did)
+    /// in `<run>/audio` for at most `seconds`, and wait until it is ready.
+    /// It is reached through the link `<short>/audio`: a Unix socket path
+    /// has at most 107 bytes, and sway's IPC socket goes into the
+    /// instance's runtime directory.
+    fn start(run: &Path, short: &Path, seconds: u64) -> Result<Audio> {
+        let dir = run.join("audio");
+        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let link = short.join("audio");
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&dir, &link).map_err(|e| format!("{}: {e}", link.display()))?;
+        let xtask = std::env::current_exe().map_err(|e| format!("private-sink: {e}"))?;
+        let log = run.join("private-sink.log");
+        let file = std::fs::File::create(&log).map_err(|e| format!("{}: {e}", log.display()))?;
+        let mut cmd = Command::new(&xtask);
+        cmd.args(["private-sink", "--dir"])
+            .arg(&link)
+            .args(["--seconds", &seconds.to_string()])
+            .stdin(Stdio::null())
+            .stdout(file.try_clone().map_err(|e| e.to_string())?)
+            .stderr(file)
+            .process_group(0);
+        let child = cmd.spawn().map_err(|e| format!("{}: {e}", xtask.display()))?;
+        let mut audio = Audio { child: Some(child), dir, runtime: PathBuf::new() };
+        let start = Instant::now();
+        while !link.join("ready").is_file() {
+            if let Some(Ok(Some(st))) = audio.child.as_mut().map(Child::try_wait) {
+                return Err(format!("private-sink ended ({st}) before it was ready; see {}", log.display()));
+            }
+            if start.elapsed() > AUDIO_READY {
+                return Err(format!(
+                    "private-sink was not ready within {} s; see {}",
+                    AUDIO_READY.as_secs(),
+                    log.display()
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let env = util::read(&link.join("env"))?;
+        audio.runtime = env
+            .lines()
+            .find_map(|l| l.strip_prefix("XDG_RUNTIME_DIR="))
+            .map(PathBuf::from)
+            .ok_or("private-sink: its env file names no XDG_RUNTIME_DIR")?;
+        // sway's IPC socket, `sway-ipc.<uid>.<pid>.sock`, goes there too.
+        let longest = audio.runtime.join("sway-ipc.4294967295.4194304.sock");
+        if longest.as_os_str().len() + 1 > crate::loopback::SOCKET_LIMIT {
+            return Err(format!("{}: too long for a Unix socket path; use a shorter TMPDIR", longest.display()));
+        }
+        Ok(audio)
+    }
+
+    /// Touch `stop`, wait for the instance to stop and write `sink.wav` and
+    /// `stats.txt`, then kill what is left of its group by PID. How it went.
+    fn stop(&mut self) -> String {
+        let Some(mut child) = self.child.take() else { return "stopped already".into() };
+        let pgid = child.id();
+        let _ = std::fs::write(self.dir.join("stop"), "");
+        let ended = conformance::run_bounded(&mut child, AUDIO_STOP).map_or_else(|e| e, |e| e.to_string());
+        let left = conformance::group_members(pgid);
+        conformance::kill_exact(&left);
+        match left.len() {
+            0 => format!("private-sink ended {ended}"),
+            n => format!("private-sink ended {ended}; {n} process(es) of its group killed"),
+        }
+    }
+}
+
+impl Drop for Audio {
+    fn drop(&mut self) {
+        let _ = self.stop();
+    }
+}
+
+/// Whether the user's Steam client runs (`pidof steam`); minwine never
+/// starts it.
+fn steam_running() -> bool {
+    Command::new("pidof").arg("steam").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+}
+
+/// The user's uid and gid, for the sandbox's nested namespace.
+fn ids() -> Result<(u32, u32)> {
+    use std::os::unix::fs::MetadataExt;
+    let m = std::fs::metadata("/proc/self").map_err(|e| format!("/proc/self: {e}"))?;
+    Ok((m.uid(), m.gid()))
+}
+
+/// The MangoHud implicit layer's manifest, for the metadata.
+const MANGOHUD_LAYER: &str = "/usr/share/vulkan/implicit_layer.d/MangoHud.x86_64.json";
 
 /// `targets run <id> --engine minwine|proton`.
 pub fn run(root: &Path, targets: &[Target], o: &RunOptions) -> Result<()> {
@@ -1678,10 +2332,29 @@ pub fn run(root: &Path, targets: &[Target], o: &RunOptions) -> Result<()> {
     for d in downloads(t, &case)? {
         fetch_one(root, &d, false)?;
     }
+    // A Steam game needs the user's own Steam client, never started here.
+    if case.steam_app.is_some() && !steam_running() {
+        return Err(format!(
+            "targets run: not-run: {} needs the user's Steam client and `pidof steam` found none; minwine never \
+             starts Steam",
+            t.id
+        ));
+    }
     // The compositor is sway (D733); without it nothing runs, and nothing passes.
     let sway_program = m9check::on_path("sway").ok_or("targets run: not-run: sway (D733) is not on PATH")?;
     let swaymsg_program =
         m9check::on_path("swaymsg").ok_or("targets run: not-run: swaymsg (sway, D733) is not on PATH")?;
+    // An installed game: its sandbox's tool, and its folder checked in place.
+    let installed = match &case.installed {
+        Some(_) => {
+            let unshare =
+                m9check::on_path("unshare").ok_or("targets run: not-run: unshare (util-linux) is not on PATH")?;
+            let steam = compattool::steam_root(None)?;
+            let (app, record) = installed_app(t, &case, &steam)?;
+            Some((unshare, steam, app, record))
+        }
+        None => None,
+    };
     let kind = o.engine.expect("checked");
     let dir = root.join(RUNS).join(&t.id).join(format!("{}-{}", utc_stamp(root), kind.name()));
     if dir.exists() {
@@ -1689,11 +2362,41 @@ pub fn run(root: &Path, targets: &[Target], o: &RunOptions) -> Result<()> {
     }
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let token = dir.display().to_string();
-    let app = dir.join("app");
-    let staged = stage(root, t, &case, &app)?;
+    let mut host = Host { audio: case.audio, ..Host::default() };
+    let (app, staged) = match &installed {
+        Some((unshare, steam, app, record)) => {
+            let empty = dir.join("blank");
+            util::write(&empty, "")?;
+            std::fs::set_permissions(&empty, std::fs::Permissions::from_mode(0o444)).map_err(|e| e.to_string())?;
+            let (uid, gid) = ids()?;
+            host.sandbox = Some(Sandbox {
+                unshare: unshare.clone(),
+                app: app.clone(),
+                empty,
+                blanks: case.blanks.clone(),
+                uid,
+                gid,
+            });
+            host.steam = case.steam_app.clone().map(|id| (id, steam.clone()));
+            (app.clone(), record.clone())
+        }
+        None => {
+            let app = dir.join("app");
+            let record = stage(root, t, &case, &app)?;
+            (app, record)
+        }
+    };
+    // The run's processes are looked for in its own directory, never in the
+    // user's game folder (a game the user runs there is not the run's).
+    let scope = if installed.is_some() { dir.clone() } else { app.clone() };
+    for d in RUN_DIRS {
+        std::fs::create_dir_all(dir.join(d)).map_err(|e| e.to_string())?;
+    }
+    // MangoHud reads this empty file instead of the user's configuration.
+    util::write(&dir.join("mangohud.conf"), "")?;
     let launcher = match kind {
-        EngineKind::Minwine => Launcher::minwine(root, &dir, !o.debug)?,
-        EngineKind::Proton => Launcher::proton(root, &dir)?,
+        EngineKind::Minwine => Launcher::minwine(root, &dir, !o.debug, host)?,
+        EngineKind::Proton => Launcher::proton(root, &dir, o.proton.as_deref(), host)?,
     };
     // A Unix socket path has at most 107 bytes, so sway's owned directory
     // is a short one under the temporary directory; its log and
@@ -1707,15 +2410,29 @@ pub fn run(root: &Path, targets: &[Target], o: &RunOptions) -> Result<()> {
             let _ = std::fs::copy(comp_dir.join(f), dir.join(f));
         }
     };
-    let comp = match sway::start(&sway_program, &swaymsg_program, &comp_dir, sway::START) {
+    // The private sink first: sway shares its runtime directory (D815).
+    let mut audio = None;
+    if case.audio {
+        let seconds = runs.iter().map(|r| r.timeout.as_secs()).sum::<u64>() + PROTON_INIT.as_secs() + 600;
+        match Audio::start(&dir, &comp_dir, seconds) {
+            Ok(a) => audio = Some(a),
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&comp_dir);
+                return Err(e);
+            }
+        }
+    }
+    let opts = sway::Options { runtime: audio.as_ref().map(|a| a.runtime.clone()), ..case.compositor.clone() };
+    let comp = match sway::start(&sway_program, &swaymsg_program, &comp_dir, &opts, sway::START) {
         Ok(c) => c,
         Err(e) => {
             keep_logs();
+            drop(audio);
             let _ = std::fs::remove_dir_all(&comp_dir);
             return Err(e);
         }
     };
-    let env = session_env(&comp.runtime, &comp.display, &token);
+    let env = session_env(&comp.runtime, &comp.display, &token, case.audio);
     let socket = comp.socket();
     let input = Input {
         socket: Some(socket.clone()),
@@ -1725,12 +2442,12 @@ pub fn run(root: &Path, targets: &[Target], o: &RunOptions) -> Result<()> {
         swaymsg: Some(swaymsg_program.clone()),
         grim: m9check::on_path("grim"),
     };
+    let runs_dir = dir.join("runs");
     let result = (|| -> Result<(Vec<Outcome>, Json)> {
         let commands: Vec<Json> = runs
             .iter()
             .map(|r| {
-                let mut c = launcher.command(&app, &r.exe, &r.args, &guest_env(r));
-                apply(&mut c, &env);
+                let c = launcher.command(&app, &r.exe, &r.args, &launcher.run_env(r, &runs_dir.join(&r.name)), &env);
                 command_json(&c, &env.0)
             })
             .collect();
@@ -1738,6 +2455,7 @@ pub fn run(root: &Path, targets: &[Target], o: &RunOptions) -> Result<()> {
             Ok(g) => g.into_iter().map(|(i, v)| format!("{i} {v}")).collect(),
             Err(e) => vec![format!("error: {e}")],
         };
+        let host = host_json(root, &case, &runs, &launcher, audio.as_ref());
         let metadata = metadata(
             root,
             &dir,
@@ -1748,6 +2466,7 @@ pub fn run(root: &Path, targets: &[Target], o: &RunOptions) -> Result<()> {
             &launcher,
             &Session { sway: &sway_program, comp: &comp, input: &input, globals: &globals },
             commands,
+            host,
         )?;
         util::write(&dir.join("metadata.json"), &metadata.render())?;
         launcher.prepare(&dir, &env)?;
@@ -1755,15 +2474,18 @@ pub fn run(root: &Path, targets: &[Target], o: &RunOptions) -> Result<()> {
         let stop = || launcher.stop_server();
         let mut outcomes = Vec::new();
         for r in &runs {
-            let guest = guest_env(r);
-            let command = |args: &[String]| {
-                let mut c = launcher.command(&app, &r.exe, args, &guest);
-                apply(&mut c, &env);
-                c
-            };
+            let out = runs_dir.join(&r.name);
+            // DXVK writes its log only into an existing directory.
+            std::fs::create_dir_all(out.join("dxvk")).map_err(|e| e.to_string())?;
+            if r.frametimes.is_some() {
+                std::fs::create_dir_all(out.join("mangohud")).map_err(|e| e.to_string())?;
+            }
+            let renv = launcher.run_env(r, &out);
+            let command = |args: &[String]| launcher.command(&app, &r.exe, args, &renv, &env);
             let x = Exec {
                 app: &app,
-                out: &dir.join("runs"),
+                scope: &scope,
+                out: &runs_dir,
                 token: &token,
                 input: &input,
                 command: &command,
@@ -1788,34 +2510,94 @@ pub fn run(root: &Path, targets: &[Target], o: &RunOptions) -> Result<()> {
     })();
     // sway goes on every path; its group is killed member by member.
     drop(comp);
+    let audio_end = audio.as_mut().map(Audio::stop);
     keep_logs();
     let _ = std::fs::remove_dir_all(&comp_dir);
     launcher.stop_server();
-    let mut leftover = sweep(&app, &[], &token);
+    let mut leftover = sweep(&scope, &[], &token);
     if launcher.kind == EngineKind::Proton
         && let Some(d) = wine_server_dir(&launcher.prefix.join("pfx"))
     {
         leftover.extend(remove_server_dir(&d));
     }
     let (outcomes, _) = result?;
+    if runs.iter().any(|r| r.frametimes.is_some()) {
+        util::write(&dir.join("frametimes.tsv"), &frametimes_tsv(kind.name(), &outcomes))?;
+    }
     let verdict = verdict(&outcomes, &leftover);
-    let result = Json::obj(&[
+    let mut fields = vec![
         ("schema", Json::str(RESULT_SCHEMA)),
         ("target", Json::str(&t.id)),
         ("engine", Json::str(kind.name())),
         ("experiment", Json::Bool(experiment)),
         ("verdict", Json::str(verdict)),
-        ("runs", Json::Arr(outcomes.iter().map(|x| outcome_json(x, root, &dir.join("runs"))).collect())),
+        ("runs", Json::Arr(outcomes.iter().map(|x| outcome_json(x, root, &runs_dir)).collect())),
         ("leaked_after_sway", Json::strs(&leftover)),
-    ]);
-    util::write(&dir.join("result.json"), &result.render())?;
+    ];
+    if let Some(end) = audio_end {
+        fields.push((
+            "audio",
+            Json::obj(&[
+                ("stopped", Json::str(end)),
+                ("wav", Json::str("audio/sink.wav")),
+                ("stats", Json::str("audio/stats.txt")),
+            ]),
+        ));
+    }
+    util::write(&dir.join("result.json"), &Json::obj(&fields).render())?;
     if !o.keep {
-        for d in [app.clone(), dir.join("prefix"), dir.join("engines")] {
+        // Caches are not results; logs, captures and frame times stay.
+        let mut gone = vec![dir.join("prefix"), dir.join("engines"), dir.join("cache"), dir.join("shadercache")];
+        // An installed game's folder is the user's: never removed.
+        if installed.is_none() {
+            gone.push(app.clone());
+        }
+        for d in gone {
             let _ = std::fs::remove_dir_all(d);
         }
     }
     println!("{} {}: verdict {verdict}; {}", t.id, kind.name(), dir.display());
     if verdict == "pass" { Ok(()) } else { Err(format!("targets run: {} under {}: {verdict}", t.id, kind.name())) }
+}
+
+/// What the case asked of the host, for the metadata.
+fn host_json(root: &Path, case: &Case, runs: &[&Run], launcher: &Launcher, audio: Option<&Audio>) -> Json {
+    let opt = |v: Option<String>| v.map_or(Json::Null, Json::Str);
+    let sandbox = launcher.host.sandbox.as_ref().map_or(Json::Null, |s| {
+        Json::obj(&[
+            ("tool", tool_json(root, "unshare", Some(&s.unshare), Some("--version"))),
+            ("app", Json::str(s.app.display().to_string())),
+            ("blanks", Json::strs(&s.blanks)),
+            (
+                "hidden",
+                Json::strs(&["/dev/input", "/dev/bus/usb", "/run/udev", "/dev/snd", "/dev/hidraw* (as /dev/null)"]),
+            ),
+            ("uid", Json::str(s.uid.to_string())),
+            ("gid", Json::str(s.gid.to_string())),
+        ])
+    });
+    let audio = match audio {
+        Some(a) => Json::obj(&[
+            ("mode", Json::str("private-sink (D815)")),
+            ("dir", Json::str("audio")),
+            ("runtime", Json::str(a.runtime.display().to_string())),
+        ]),
+        None => Json::str("none"),
+    };
+    let mangohud = if runs.iter().any(|r| r.frametimes.is_some()) {
+        let layer = Path::new(MANGOHUD_LAYER);
+        tool_json(root, "MangoHud layer", layer.is_file().then_some(layer), None)
+    } else {
+        Json::Null
+    };
+    Json::obj(&[
+        ("installed", opt(case.installed.clone())),
+        ("steam_app", opt(case.steam_app.clone())),
+        ("steam_client", if case.steam_app.is_some() { Json::str("running (pidof steam)") } else { Json::Null }),
+        ("sandbox", sandbox),
+        ("audio", audio),
+        ("mangohud", mangohud),
+    ])
 }
 
 /// `pass` when every run passed and nothing was left; `not-run` when the
@@ -1828,13 +2610,6 @@ fn verdict(outcomes: &[Outcome], leftover: &[String]) -> &'static str {
     } else {
         "pass"
     }
-}
-
-/// The program's environment: the case's, then no audio.
-fn guest_env(r: &Run) -> Vec<(String, String)> {
-    let mut env = r.env.clone();
-    env.push(("SDL_AUDIODRIVER".into(), "dummy".into()));
-    env
 }
 
 fn command_json(c: &Command, removed: &[String]) -> Json {
@@ -1890,6 +2665,7 @@ fn metadata(
     launcher: &Launcher,
     session: &Session,
     commands: Vec<Json>,
+    host: Json,
 ) -> Result<Json> {
     let opt = |v: Option<String>| v.map_or(Json::Null, Json::Str);
     let diff = Command::new("git").args(["diff", "HEAD"]).current_dir(root).output().map_err(|e| e.to_string())?;
@@ -1923,6 +2699,7 @@ fn metadata(
         ("uname", opt(m9check::command_text(root, &["uname", "-a"]))),
         ("files", Json::Arr(files)),
         ("engine", launcher.metadata.clone()),
+        ("host", host),
         (
             "compositor",
             Json::obj(&[
@@ -1931,9 +2708,9 @@ fn metadata(
                 ("config", Json::str(&config)),
                 ("config_sha256", Json::str(corpus::sha256(&comp.config)?)),
                 ("backend", Json::str("headless")),
-                ("renderer", Json::str(sway::RENDERER)),
+                ("renderer", Json::str(&comp.renderer)),
                 ("output", Json::str(sway::OUTPUT)),
-                ("output_size", Json::str(format!("{}x{}", sway::SIZE.0, sway::SIZE.1))),
+                ("output_size", Json::str(format!("{}x{}", comp.size.0, comp.size.1))),
                 ("seat", Json::str(sway::SEAT)),
                 ("display", Json::str(&comp.display)),
                 ("globals", Json::strs(session.globals)),
@@ -1958,6 +2735,325 @@ fn metadata(
         ),
         ("commands", Json::Arr(commands)),
     ]))
+}
+
+// ------------------------------------------------------------ frame times
+
+/// One measured launch's frame times, from MangoHud's log (in ms unless
+/// named otherwise).
+#[derive(Clone, Debug, PartialEq)]
+pub struct FrameStats {
+    /// The log's file name.
+    pub file: String,
+    pub frames: usize,
+    /// The frame times' sum.
+    pub seconds: f64,
+    pub mean_ms: f64,
+    pub median_ms: f64,
+    pub p95_ms: f64,
+    pub p99_ms: f64,
+    /// The mean frame time of the slowest 1% of frames (at least one),
+    /// and the frame rate that is.
+    pub low1_ms: f64,
+    pub low1_fps: f64,
+    pub min_ms: f64,
+    pub max_ms: f64,
+    /// The sample standard deviation.
+    pub stdev_ms: f64,
+    /// Frames over their summed time.
+    pub mean_fps: f64,
+    /// MangoHud's `elapsed` column in the first and last frame row, as
+    /// written (not interpreted).
+    pub elapsed: (String, String),
+}
+
+/// The statistics' names, in `frametimes.tsv`'s column order.
+pub const FRAME_COLUMNS: [&str; 12] = [
+    "frames",
+    "seconds",
+    "mean_ms",
+    "median_ms",
+    "p95_ms",
+    "p99_ms",
+    "low1_ms",
+    "low1_fps",
+    "min_ms",
+    "max_ms",
+    "stdev_ms",
+    "mean_fps",
+];
+
+impl FrameStats {
+    /// The statistics, as [`FRAME_COLUMNS`] names them.
+    pub fn values(&self) -> [f64; 12] {
+        [
+            self.frames as f64,
+            self.seconds,
+            self.mean_ms,
+            self.median_ms,
+            self.p95_ms,
+            self.p99_ms,
+            self.low1_ms,
+            self.low1_fps,
+            self.min_ms,
+            self.max_ms,
+            self.stdev_ms,
+            self.mean_fps,
+        ]
+    }
+
+    /// A line for reports.
+    fn summary(&self) -> String {
+        format!(
+            "{} frames in {:.1} s from {}: median {:.3} ms, p95 {:.3}, p99 {:.3}, 1% low {:.3} ms ({:.1} fps), \
+             mean {:.1} fps; elapsed {}..{}",
+            self.frames,
+            self.seconds,
+            self.file,
+            self.median_ms,
+            self.p95_ms,
+            self.p99_ms,
+            self.low1_ms,
+            self.low1_fps,
+            self.mean_fps,
+            self.elapsed.0,
+            self.elapsed.1
+        )
+    }
+
+    fn json(&self) -> Json {
+        let mut fields: Vec<(&str, Json)> = vec![("file", Json::str(&self.file))];
+        for (k, v) in FRAME_COLUMNS.iter().zip(self.values()) {
+            fields.push((k, Json::str(fmt_stat(k, v))));
+        }
+        fields.push(("elapsed_first", Json::str(&self.elapsed.0)));
+        fields.push(("elapsed_last", Json::str(&self.elapsed.1)));
+        Json::obj(&fields)
+    }
+}
+
+/// A statistic as `frametimes.tsv` writes it.
+fn fmt_stat(name: &str, v: f64) -> String {
+    if name == "frames" { format!("{v:.0}") } else { format!("{v:.3}") }
+}
+
+/// The statistics of frame times `ft` (ms), as [`FrameStats`] describes
+/// them; quantiles interpolate linearly (`bench::quantile`, D99).
+pub fn frame_stats(file: &str, ft: &[f64], elapsed: (String, String)) -> Result<FrameStats> {
+    if ft.len() < 2 || ft.iter().any(|v| !v.is_finite() || *v <= 0.0) {
+        return Err(format!("{file}: {} frame times, need at least 2 positive ones", ft.len()));
+    }
+    let mut sorted = ft.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let n = sorted.len();
+    let sum: f64 = sorted.iter().sum();
+    let mean = sum / n as f64;
+    let var = sorted.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / (n - 1) as f64;
+    let slow = n.div_ceil(100);
+    let low1 = sorted[n - slow..].iter().sum::<f64>() / slow as f64;
+    Ok(FrameStats {
+        file: file.to_string(),
+        frames: n,
+        seconds: sum / 1000.0,
+        mean_ms: mean,
+        median_ms: bench::quantile(&sorted, 0.5),
+        p95_ms: bench::quantile(&sorted, 0.95),
+        p99_ms: bench::quantile(&sorted, 0.99),
+        low1_ms: low1,
+        low1_fps: 1000.0 / low1,
+        min_ms: sorted[0],
+        max_ms: sorted[n - 1],
+        stdev_ms: var.sqrt(),
+        mean_fps: 1000.0 / mean,
+        elapsed,
+    })
+}
+
+/// A MangoHud log's frame rows.
+#[derive(Debug, PartialEq)]
+pub struct MangoLog {
+    /// The frame times, in ms.
+    pub times: Vec<f64>,
+    /// `elapsed` in the first and last frame row.
+    pub elapsed: (String, String),
+    /// Rows without a positive frame time.
+    pub skipped: usize,
+}
+
+/// A MangoHud CSV log: its frame times (ms) and the first and last
+/// `elapsed`. The preamble (`os,cpu,gpu,...` and its values, and with
+/// `log_versioning` a version and section lines) ends at the header line
+/// that names a `frametime` column; a row whose frame time does not parse
+/// as a positive number is skipped, and counted.
+pub fn parse_mangohud(text: &str) -> std::result::Result<MangoLog, String> {
+    let mut rows = text.lines();
+    let (ft, el) = loop {
+        let Some(l) = rows.next() else { return Err("no header line with a frametime column".into()) };
+        let cols: Vec<&str> = l.split(',').map(str::trim).collect();
+        if let Some(ft) = cols.iter().position(|c| *c == "frametime") {
+            break (ft, cols.iter().position(|c| *c == "elapsed"));
+        }
+    };
+    let (mut times, mut skipped) = (Vec::new(), 0);
+    let mut elapsed: (Option<String>, String) = (None, String::new());
+    for l in rows.filter(|l| !l.trim().is_empty()) {
+        let cols: Vec<&str> = l.split(',').map(str::trim).collect();
+        match cols.get(ft).and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite() && *v > 0.0) {
+            Some(v) => {
+                times.push(v);
+                let e = el.and_then(|i| cols.get(i)).unwrap_or(&"").to_string();
+                elapsed.0.get_or_insert_with(|| e.clone());
+                elapsed.1 = e;
+            }
+            None => skipped += 1,
+        }
+    }
+    Ok(MangoLog { times, elapsed: (elapsed.0.unwrap_or_default(), elapsed.1), skipped })
+}
+
+/// The frame times of the MangoHud log in `dir` with the most frames (a
+/// process that made no frames may leave a short one; `_summary.csv` files
+/// are MangoHud's own summaries).
+pub fn mangohud_stats(dir: &Path) -> std::result::Result<FrameStats, String> {
+    let mut logs: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.to_string_lossy().ends_with(".csv") && !p.to_string_lossy().ends_with("_summary.csv"))
+        .collect();
+    logs.sort();
+    let mut best: Option<(MangoLog, String)> = None;
+    let mut seen = Vec::new();
+    for p in &logs {
+        let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let text = std::fs::read_to_string(p).map_err(|e| format!("{name}: {e}"))?;
+        let log = parse_mangohud(&text).map_err(|e| format!("{name}: {e}"))?;
+        seen.push(format!("{name} ({} frames, {} rows skipped)", log.times.len(), log.skipped));
+        if best.as_ref().is_none_or(|b| log.times.len() > b.0.times.len()) {
+            best = Some((log, name));
+        }
+    }
+    let Some((log, name)) = best else {
+        return Err(format!(
+            "no MangoHud log in {} (was the layer loaded, and did the log end before the run?)",
+            dir.display()
+        ));
+    };
+    let mut f = frame_stats(&name, &log.times, log.elapsed)?;
+    if seen.len() > 1 {
+        f.file = format!("{name} (of {})", seen.join(", "));
+    }
+    Ok(f)
+}
+
+/// `frametimes.tsv`: one row per measured run.
+fn frametimes_tsv(engine: &str, outcomes: &[Outcome]) -> String {
+    let mut s = format!("run\tengine\t{}\tfile\n", FRAME_COLUMNS.join("\t"));
+    for o in outcomes {
+        if let Some(f) = &o.frametimes {
+            let v: Vec<String> = FRAME_COLUMNS.iter().zip(f.values()).map(|(k, v)| fmt_stat(k, v)).collect();
+            let _ = writeln!(s, "{}\t{engine}\t{}\t{}", o.name, v.join("\t"), f.file);
+        }
+    }
+    s
+}
+
+/// The rows of a run directory's `frametimes.tsv`: run, engine and the
+/// statistics.
+fn read_frametimes(dir: &Path) -> Result<Vec<(String, String, Vec<f64>)>> {
+    let path = dir.join("frametimes.tsv");
+    let text = util::read(&path)?;
+    let mut lines = text.lines();
+    let header: Vec<&str> = lines.next().unwrap_or_default().split('\t').collect();
+    if header.get(2..2 + FRAME_COLUMNS.len()) != Some(&FRAME_COLUMNS[..]) {
+        return Err(format!("{}: not a frametimes.tsv of this runner", path.display()));
+    }
+    let mut rows = Vec::new();
+    for l in lines.filter(|l| !l.is_empty()) {
+        let f: Vec<&str> = l.split('\t').collect();
+        let values: Option<Vec<f64>> =
+            f.get(2..2 + FRAME_COLUMNS.len()).and_then(|v| v.iter().map(|x| x.parse().ok()).collect());
+        let values = values.ok_or_else(|| format!("{}: malformed row {l:?}", path.display()))?;
+        rows.push((f[0].to_string(), f[1].to_string(), values));
+    }
+    if rows.is_empty() {
+        return Err(format!("{}: no measured run", path.display()));
+    }
+    Ok(rows)
+}
+
+/// The mean and sample standard deviation (0 for one value).
+fn mean_sd(v: &[f64]) -> (f64, f64) {
+    let n = v.len() as f64;
+    let mean = v.iter().sum::<f64>() / n;
+    let sd =
+        if v.len() < 2 { 0.0 } else { (v.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / (n - 1.0)).sqrt() };
+    (mean, sd)
+}
+
+/// The comparison of two runs' frame-time tables (`A` and `B` label the
+/// run directories): the rows, each statistic's mean and sample standard
+/// deviation over each run's measured launches, and B over A for the
+/// median, p95, p99 and mean fps.
+pub fn compare_frametimes(
+    a: &[(String, String, Vec<f64>)],
+    b: &[(String, String, Vec<f64>)],
+    labels: (&str, &str),
+) -> String {
+    let engine = |rows: &[(String, String, Vec<f64>)]| {
+        let mut e: Vec<&str> = rows.iter().map(|r| r.1.as_str()).collect();
+        e.dedup();
+        e.join("+")
+    };
+    let (ea, eb) = (engine(a), engine(b));
+    let mut s = format!("# frametimes-compare\n# A: {} ({ea})\n# B: {} ({eb})\n\n", labels.0, labels.1);
+    let _ = writeln!(s, "set\trun\tengine\t{}", FRAME_COLUMNS.join("\t"));
+    for (set, rows) in [("A", a), ("B", b)] {
+        for (run, eng, v) in rows {
+            let v: Vec<String> = FRAME_COLUMNS.iter().zip(v).map(|(k, x)| fmt_stat(k, *x)).collect();
+            let _ = writeln!(s, "{set}\t{run}\t{eng}\t{}", v.join("\t"));
+        }
+    }
+    let _ = writeln!(
+        s,
+        "\n# over the measured runs: mean and sample standard deviation; B/A of the means\n\
+         statistic\tA_mean\tA_stdev\tB_mean\tB_stdev\tB/A"
+    );
+    for (i, name) in FRAME_COLUMNS.iter().enumerate() {
+        let col = |rows: &[(String, String, Vec<f64>)]| mean_sd(&rows.iter().map(|r| r.2[i]).collect::<Vec<_>>());
+        let ((ma, sa), (mb, sb)) = (col(a), col(b));
+        let ratio = if ["median_ms", "p95_ms", "p99_ms", "mean_fps"].contains(name) {
+            format!("{:.4}", mb / ma)
+        } else {
+            "-".into()
+        };
+        let _ = writeln!(s, "{name}\t{ma:.3}\t{sa:.3}\t{mb:.3}\t{sb:.3}\t{ratio}");
+    }
+    let _ = writeln!(
+        s,
+        "\n# B/A above 1: B's frames take longer (median, p95, p99), or B renders more frames per second (mean_fps)."
+    );
+    s
+}
+
+/// `targets frametimes-compare <runA> <runB>`: print the comparison and
+/// write it into `<runB>/frametimes-compare-<A's name>.txt`.
+pub fn frametimes_compare(args: &[String]) -> Result<()> {
+    let [a, b] = args else {
+        return Err("usage: targets frametimes-compare <run directory A> <run directory B>".into());
+    };
+    let (a, b) = (PathBuf::from(a), PathBuf::from(b));
+    let text = compare_frametimes(
+        &read_frametimes(&a)?,
+        &read_frametimes(&b)?,
+        (&a.display().to_string(), &b.display().to_string()),
+    );
+    print!("{text}");
+    let name = a.file_name().unwrap_or_default().to_string_lossy();
+    let file = b.join(format!("frametimes-compare-{name}.txt"));
+    util::write(&file, &text)?;
+    println!("wrote {}", file.display());
+    Ok(())
 }
 
 #[cfg(test)]
@@ -2101,7 +3197,11 @@ mod tests {
     fn the_repository_cases_are_valid_and_fixtures_current() {
         let root = util::root();
         let ts = targets::parse(&util::read(&root.join(targets::MANIFEST)).unwrap(), &|_| true).unwrap();
-        assert!(check_cases(&root, &ts).unwrap() >= 4);
+        assert!(check_cases(&root, &ts).unwrap() >= 5);
+        let gow = ts.iter().find(|t| t.id == "god-of-war-2018").unwrap();
+        let c = load_case(&root, gow, &case_path(&root, &gow.id)).unwrap();
+        assert!(c.installed.is_some() && c.steam_app.is_some() && c.audio && c.runs.len() >= 2);
+        assert!(c.runs.iter().all(|r| r.ends_by_timeout()));
     }
 
     #[test]
@@ -2173,7 +3273,15 @@ mod tests {
             c.arg("-c").arg(&script).current_dir(&app2);
             c
         };
-        let x = Exec { app: &app, out: &dir.join("runs"), token: &token, input, command: &command, after: &|| {} };
+        let x = Exec {
+            app: &app,
+            scope: &app,
+            out: &dir.join("runs"),
+            token: &token,
+            input,
+            command: &command,
+            after: &|| {},
+        };
         execute(run, dir, &x).unwrap()
     }
 
@@ -2256,8 +3364,8 @@ mod tests {
         );
         // Text: every printable ASCII character is accepted; others are refused.
         let all: String = (' '..='~').collect();
-        assert!(parse_step(&format!("text x{all}")).is_ok());
-        assert!(parse_step("text café").unwrap_err().contains("no key types"));
+        assert!(parse_step(&format!("text x{all}"), sway::SIZE).is_ok());
+        assert!(parse_step("text café", sway::SIZE).unwrap_err().contains("no key types"));
     }
 
     #[test]
@@ -2458,11 +3566,521 @@ mod tests {
             steps: Vec::new(),
             checks: Vec::new(),
             leaked: Vec::new(),
+            frametimes: None,
         };
         assert_eq!(verdict(&[o(Status::Pass), o(Status::Pass)], &[]), "pass");
         assert_eq!(verdict(&[o(Status::Pass), o(Status::NotRun)], &[]), "not-run");
         assert_eq!(verdict(&[o(Status::NotRun), o(Status::Fail)], &[]), "fail");
         assert_eq!(verdict(&[o(Status::Timeout)], &[]), "fail");
         assert_eq!(verdict(&[o(Status::Pass)], &["1 leaked".into()]), "fail");
+    }
+
+    // ------------------------------------------------ installed games, Proton, frame times
+
+    const GOW: &str = "installed = GodOfWar\nblank = exec/crs-handler.exe\nblank = exec/crs-uploader.exe\n\
+                       steam-app = 1593500\naudio = private-sink\ncompositor = gles2 1920x1080\n";
+
+    #[test]
+    fn installed_steam_and_measured_cases_parse() {
+        let c = case(&format!(
+            "{GOW}[run m1]\nexe = GoW.exe\nenv = DXVK_CONFIG=dxgi.syncInterval=0;dxgi.maxFrameRate=0\n\
+             host-env = PROTON_LOG=0\ntimeout-seconds = 180\nframetimes = mangohud 60 60\n\
+             step = capture wide 1200 0 700 1080\ncheck = timed-out\ncheck = output-line dxvk/GoW_d3d11.log *DXVK*\n"
+        ))
+        .unwrap();
+        assert_eq!(c.installed.as_deref(), Some("GodOfWar"));
+        assert_eq!(c.blanks, ["exec/crs-handler.exe", "exec/crs-uploader.exe"]);
+        assert_eq!(c.steam_app.as_deref(), Some("1593500"));
+        assert!(c.audio);
+        assert_eq!((c.compositor.renderer.as_str(), c.compositor.size), ("gles2", (1920, 1080)));
+        let r = &c.runs[0];
+        assert_eq!(r.env, [("DXVK_CONFIG".to_string(), "dxgi.syncInterval=0;dxgi.maxFrameRate=0".to_string())]);
+        assert_eq!(r.host_env, [("PROTON_LOG".to_string(), "0".to_string())]);
+        assert_eq!(r.frametimes, Some((60, 60)));
+        assert_eq!(r.steps[0], Step::Capture { name: "wide".into(), region: Some((1200, 0, 700, 1080)) });
+        assert_eq!(r.checks[0].0, Check::TimedOut);
+        assert_eq!(r.checks[1].0, Check::OutputLine("dxvk/GoW_d3d11.log".into(), "*DXVK*".into()));
+        assert!(r.ends_by_timeout());
+        // The defaults: no installed app, no audio, pixman at 1280x800.
+        let plain = case("[run r]\nexe = a.exe\ncheck = exit 0\ncheck = stdout-line x\n").unwrap();
+        assert!(plain.installed.is_none() && !plain.audio && plain.compositor == sway::Options::default());
+        assert!(!plain.runs[0].ends_by_timeout());
+    }
+
+    #[test]
+    fn installed_steam_and_measured_cases_are_validated() {
+        let run = "[run r]\nexe = a.exe\ntimeout-seconds = 100\ncheck = timed-out\ncheck = stdout-line x\n";
+        assert!(case(&format!("{GOW}{run}")).is_ok());
+        for bad in [
+            "blank = exec/x.exe\n",
+            "steam-app = 7\n",
+            "installed = ../up\n",
+            "installed = G\nunpack = artifact .\n",
+            &format!("installed = G\ncompanion = c {H} https://e/a.zip\n"),
+            "installed = G\nfixture = f.txt f.txt\n",
+            "installed = G\nsteam-app = 01\n",
+            "installed = G\nsteam-app = 12a\n",
+            "audio = pulse\n",
+            "audio = private-sink\naudio = private-sink\n",
+            "compositor = vulkan 10x10\n",
+            "compositor = gles2 0x10\n",
+            "compositor = gles2 1920\n",
+        ] {
+            assert!(case(&format!("{bad}{run}")).is_err(), "{bad}");
+        }
+        assert!(case(&format!("installed = G\nverify = GoW.exe {H}\n{run}")).is_ok(), "verify checks in place");
+        for bad in [
+            "frametimes = mangohud 40 60\n",
+            "frametimes = mangohud 10 0\n",
+            "frametimes = fraps 1 2\n",
+            "frametimes = mangohud 1\n",
+            "frametimes = mangohud 1 2\nframetimes = mangohud 1 2\n",
+            "host-env = BAD-NAME=1\n",
+            "host-env = MINWINE_TARGET_RUN=x\n",
+            "check = timed-out now\n",
+            "check = exit 0\n",
+            "check = output-line ../x y\n",
+            "step = capture c 1200 0 100 10\n",
+        ] {
+            assert!(case(&format!("{run}{bad}")).is_err(), "{bad}");
+        }
+        assert!(case(&format!("{run}frametimes = mangohud 39 60\n")).is_ok());
+        // A wide region fits a wider output only.
+        assert!(case(&format!("compositor = pixman 1920x1080\n{run}step = capture c 1200 0 100 10\n")).is_ok());
+    }
+
+    #[test]
+    fn a_local_only_target_runs_from_its_installed_folder_only() {
+        let root = scratch("local-only");
+        let fields = |availability: &str| {
+            let mut f = std::collections::BTreeMap::new();
+            f.insert("availability".to_string(), availability.to_string());
+            f.insert("artifact".to_string(), "GoW.exe".to_string());
+            f.insert("source".to_string(), "the user's Steam library".to_string());
+            f
+        };
+        let path = root.join("case.txt");
+        let run = "[run r]\nexe = GoW.exe\ncheck = timed-out\ncheck = stdout-line x\n";
+        let local = Target { id: "g".into(), fields: fields("local-only") };
+        let free = Target { id: "g".into(), fields: fields("free") };
+        std::fs::write(&path, format!("installed = GodOfWar\n{run}")).unwrap();
+        let c = load_case(&root, &local, &path).unwrap();
+        assert!(downloads(&local, &c).unwrap().is_empty(), "nothing is downloaded");
+        assert!(load_case(&root, &free, &path).unwrap_err().contains("local-only"));
+        std::fs::write(&path, run).unwrap();
+        assert!(load_case(&root, &local, &path).unwrap_err().contains("needs it"));
+        // The installed folder: the artifact's hash, `verify` and blanks.
+        let steam = root.join("steam");
+        let app = steam.join("steamapps/common/GodOfWar");
+        std::fs::create_dir_all(app.join("exec")).unwrap();
+        std::fs::write(app.join("GoW.exe"), b"MZ").unwrap();
+        std::fs::write(app.join("exec/crs-handler.exe"), b"MZ").unwrap();
+        let hash = corpus::sha256(&app.join("GoW.exe")).unwrap();
+        let mut t = Target { id: "g".into(), fields: fields("local-only") };
+        t.fields.insert("sha256".into(), hash.clone());
+        let c = case(&format!("installed = GodOfWar\nblank = exec/crs-handler.exe\nverify = GoW.exe {hash}\n{run}"))
+            .unwrap();
+        let (got, record) = installed_app(&t, &c, &steam).unwrap();
+        assert_eq!(got, app);
+        assert_eq!(record.len(), 2);
+        assert_eq!(record[0].2, hash);
+        t.fields.insert("sha256".into(), H.into());
+        assert!(installed_app(&t, &c, &steam).unwrap_err().contains("the manifest pins"));
+        t.fields.insert("sha256".into(), hash);
+        let c = case(&format!("installed = GodOfWar\nblank = exec/crs-uploader.exe\n{run}")).unwrap();
+        assert!(installed_app(&t, &c, &steam).unwrap_err().contains("names no file"));
+        let c = case(&format!("installed = Other\n{run}")).unwrap();
+        assert!(installed_app(&t, &c, &steam).unwrap_err().contains("missing"));
+        assert_eq!(std::fs::read(app.join("GoW.exe")).unwrap(), b"MZ", "the folder is only read");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    fn envs(c: &Command) -> std::collections::BTreeMap<String, Option<String>> {
+        c.get_envs()
+            .map(|(k, v)| (k.to_string_lossy().into_owned(), v.map(|v| v.to_string_lossy().into_owned())))
+            .collect()
+    }
+
+    fn argv(c: &Command) -> Vec<String> {
+        std::iter::once(c.get_program()).chain(c.get_args()).map(|a| a.to_string_lossy().into_owned()).collect()
+    }
+
+    fn gow_host() -> Host {
+        Host {
+            sandbox: Some(Sandbox {
+                unshare: "/usr/bin/unshare".into(),
+                app: "/g/GodOfWar".into(),
+                empty: "/r/blank".into(),
+                blanks: vec!["exec/crs-handler.exe".into(), "exec/crs-uploader.exe".into()],
+                uid: 1000,
+                gid: 1001,
+            }),
+            steam: Some(("1593500".into(), "/steam".into())),
+            audio: true,
+        }
+    }
+
+    /// A launcher as `Launcher::minwine` and `Launcher::proton` make it,
+    /// without building or reading anything.
+    fn launcher(kind: EngineKind, host: Host) -> Launcher {
+        let run = PathBuf::from("/r");
+        let (program, engine_env, verb, prefix) = match kind {
+            EngineKind::Minwine => (
+                "/b/minwine",
+                vec![("MESA_SHADER_CACHE_DIR".to_string(), "/r/cache/mesa".to_string())],
+                "run",
+                "/r/prefix",
+            ),
+            EngineKind::Proton => (
+                "/p/proton",
+                proton_env(bench::Engine::proton("/p/proton".into(), &run).env, &run, &host),
+                proton_verb(&host),
+                "/r/engines/proton/compatdata",
+            ),
+        };
+        Launcher {
+            kind,
+            program: program.into(),
+            system32: "/s".into(),
+            prefix: prefix.into(),
+            run,
+            engine_env,
+            verb,
+            host,
+            server: None,
+            metadata: Json::Null,
+        }
+    }
+
+    fn measured_run() -> Run {
+        case(&format!(
+            "{GOW}[run m1]\nexe = GoW.exe\nenv = DXVK_CONFIG=dxgi.syncInterval=0\nhost-env = EXTRA=1\n\
+             timeout-seconds = 180\nframetimes = mangohud 60 50\ncheck = timed-out\ncheck = stdout-line x\n"
+        ))
+        .unwrap()
+        .runs
+        .remove(0)
+    }
+
+    #[test]
+    fn an_installed_steam_game_runs_in_the_sandbox_under_minwine() {
+        let l = launcher(EngineKind::Minwine, gow_host());
+        let r = measured_run();
+        let session = session_env(Path::new("/rt"), "wayland-1", "tok", true);
+        let c = l.command(Path::new("/g/GodOfWar"), "GoW.exe", &[], &l.run_env(&r, Path::new("/r/runs/m1")), &session);
+        let a = argv(&c);
+        // The namespace wrapper, as target/gow-work/launch.sh, then the engine.
+        let head = [
+            "/usr/bin/unshare",
+            "--user",
+            "--map-root-user",
+            "--mount",
+            "sh",
+            "-c",
+            SANDBOX_SCRIPT,
+            "sh",
+            "/g/GodOfWar",
+            "/r/blank",
+            "1000",
+            "1001",
+            "2",
+            "exec/crs-handler.exe",
+            "exec/crs-uploader.exe",
+            "/b/minwine",
+            "run",
+            "--steam",
+            "--console=none",
+            "--prefix",
+            "/r/prefix",
+            "--system32",
+            "/s",
+        ];
+        assert_eq!(a[..head.len()], head.map(String::from)[..]);
+        assert_eq!(a.last().unwrap(), "/g/GodOfWar/GoW.exe");
+        let guest: Vec<&str> = a.windows(2).filter(|w| w[0] == "--env").map(|w| w[1].as_str()).collect();
+        assert_eq!(
+            guest,
+            [
+                "SteamAppId=1593500",
+                "SteamGameId=1593500",
+                "DXVK_LOG_PATH=Z:\\r\\runs\\m1\\dxvk",
+                "DXVK_STATE_CACHE_PATH=Z:\\r\\cache\\dxvk",
+                "DXVK_CONFIG=dxgi.syncInterval=0",
+            ],
+            "the case's own variables last; no SDL dummy driver with the private sink"
+        );
+        assert_eq!(c.get_current_dir(), Some(Path::new("/g/GodOfWar")));
+        let e = envs(&c);
+        let set = |k: &str| e.get(k).cloned().flatten();
+        assert_eq!(set("MANGOHUD").as_deref(), Some("1"));
+        assert_eq!(
+            set("MANGOHUD_CONFIG").as_deref(),
+            Some(
+                "fps_only,alpha=0,background_alpha=0,autostart_log=60,log_duration=50,output_folder=/r/runs/m1/mangohud"
+            )
+        );
+        assert_eq!(set("MANGOHUD_CONFIGFILE").as_deref(), Some("/r/mangohud.conf"));
+        assert_eq!(set("XDG_RUNTIME_DIR").as_deref(), Some("/rt"));
+        assert_eq!(set("PIPEWIRE_RUNTIME_DIR").as_deref(), Some("/rt"));
+        assert_eq!(set("PULSE_SERVER").as_deref(), Some("unix:/rt/no-audio"));
+        assert_eq!(set("MESA_SHADER_CACHE_DIR").as_deref(), Some("/r/cache/mesa"));
+        assert_eq!(set("EXTRA").as_deref(), Some("1"));
+        assert_eq!(set(MARK).as_deref(), Some("tok"));
+        for gone in ["PIPEWIRE_REMOTE", "SDL_AUDIODRIVER", "SDL_AUDIO_DRIVER", "LD_PRELOAD", "DISPLAY"] {
+            assert_eq!(e.get(gone), Some(&None), "{gone} is removed");
+        }
+    }
+
+    #[test]
+    fn an_installed_steam_game_runs_in_the_same_sandbox_under_proton() {
+        let l = launcher(EngineKind::Proton, gow_host());
+        let r = measured_run();
+        let session = session_env(Path::new("/rt"), "wayland-1", "tok", true);
+        let c = l.command(Path::new("/g/GodOfWar"), "GoW.exe", &[], &l.run_env(&r, Path::new("/r/runs/m1")), &session);
+        let a = argv(&c);
+        assert_eq!(
+            a[..15],
+            argv(&launcher(EngineKind::Minwine, gow_host()).command(
+                Path::new("/g/GodOfWar"),
+                "GoW.exe",
+                &[],
+                &(Vec::new(), Vec::new()),
+                &session
+            ))[..15],
+            "the same wrapper"
+        );
+        assert_eq!(a[15..], ["/p/proton", "waitforexitandrun", "/g/GodOfWar/GoW.exe"].map(String::from)[..]);
+        let e = envs(&c);
+        let set = |k: &str| e.get(k).cloned().flatten();
+        for (k, v) in [
+            ("SteamAppId", "1593500"),
+            ("SteamGameId", "1593500"),
+            ("STEAM_COMPAT_APP_ID", "1593500"),
+            ("STEAM_COMPAT_INSTALL_PATH", "/g/GodOfWar"),
+            ("STEAM_COMPAT_CLIENT_INSTALL_PATH", "/steam"),
+            ("STEAM_COMPAT_DATA_PATH", "/r/engines/proton/compatdata"),
+            ("STEAM_COMPAT_SHADER_PATH", "/r/shadercache"),
+            ("PROTON_LOG", "1"),
+            ("PROTON_LOG_DIR", "/r/proton-logs"),
+            ("XDG_CACHE_HOME", "/r/cache"),
+            ("MESA_SHADER_CACHE_DIR", "/r/cache/mesa"),
+            ("DXVK_LOG_PATH", "Z:\\r\\runs\\m1\\dxvk"),
+            ("DXVK_STATE_CACHE_PATH", "Z:\\r\\cache\\dxvk"),
+            ("DXVK_CONFIG", "dxgi.syncInterval=0"),
+            ("PROTONFIXES_DISABLE", "1"),
+            ("PROTON_FSR4_UPGRADE", "0"),
+            ("PROTON_DLSS_UPGRADE", "0"),
+            ("PROTON_XESS_UPGRADE", "0"),
+            ("PROTON_FFX3_UPGRADE", "0"),
+            ("PROTON_FFX4_UPGRADE", "0"),
+            ("PROTON_USE_OPTISCALER", "0"),
+            ("PROTON_ENABLE_WAYLAND", "1"),
+            ("MANGOHUD", "1"),
+            ("PIPEWIRE_RUNTIME_DIR", "/rt"),
+            ("EXTRA", "1"),
+        ] {
+            assert_eq!(set(k).as_deref(), Some(v), "{k}");
+        }
+        // winealsa stays for the private sink (pipewire-alsa); winepulse goes.
+        assert!(set("WINEDLLOVERRIDES").unwrap().ends_with(";winedbg.exe=d;winepulse.drv=d"), "{e:?}");
+        assert_eq!(e.get("PIPEWIRE_REMOTE"), Some(&None));
+        // A case's host-env overrides the engine's own.
+        let mut quiet = r.clone();
+        quiet.host_env = vec![("PROTON_LOG".into(), "0".into())];
+        let c = l.command(Path::new("/g/GodOfWar"), "GoW.exe", &[], &l.run_env(&quiet, Path::new("/o")), &session);
+        assert_eq!(envs(&c).get("PROTON_LOG"), Some(&Some("0".to_string())));
+    }
+
+    #[test]
+    fn a_plain_proton_case_keeps_its_silent_staged_launch() {
+        let l = launcher(EngineKind::Proton, Host::default());
+        let mut r = measured_run();
+        r.frametimes = None;
+        let session = session_env(Path::new("/rt"), "wayland-1", "tok", false);
+        let c = l.command(Path::new("/r/app"), "a.exe", &["-x".into()], &l.run_env(&r, Path::new("/o")), &session);
+        assert_eq!(argv(&c), ["/p/proton", "runinprefix", "/r/app/a.exe", "-x"]);
+        let e = envs(&c);
+        let set = |k: &str| e.get(k).cloned().flatten();
+        assert!(set("WINEDLLOVERRIDES").unwrap().ends_with(";winepulse.drv,winealsa.drv=d"));
+        assert_eq!(set("STEAM_COMPAT_CLIENT_INSTALL_PATH").as_deref(), Some("/r/engines/proton/client"));
+        assert_eq!(set("SDL_AUDIODRIVER").as_deref(), Some("dummy"));
+        assert_eq!(set("PIPEWIRE_REMOTE").as_deref(), Some("minwine-targets-no-audio"));
+        assert_eq!(e.get("MANGOHUD"), Some(&None), "the user's MangoHud is not loaded");
+        assert!(set("SteamAppId").is_none() && set("STEAM_COMPAT_INSTALL_PATH").is_none());
+        // The minwine engine without the case keys: no --steam, no sandbox.
+        let l = launcher(EngineKind::Minwine, Host::default());
+        let c = l.command(Path::new("/r/app"), "a.exe", &[], &l.run_env(&r, Path::new("/o")), &session);
+        let a = argv(&c);
+        assert_eq!(a[..3], ["/b/minwine", "run", "--console=none"]);
+        assert!(a.contains(&"SDL_AUDIODRIVER=dummy".to_string()) && !a.iter().any(|x| x.starts_with("SteamAppId")));
+    }
+
+    const MANGOHUD_CSV: &str = "os,cpu,gpu,ram,kernel,driver,cpuscheduler\n\
+        Arch Linux,AMD Ryzen 9,AMD Radeon RX,64 GB,7.3.8-1-cachyos,Mesa 26.1,\n\
+        fps,frametime,cpu_load,cpu_power,gpu_load,cpu_temp,gpu_temp,gpu_core_clock,gpu_mem_clock,gpu_vram_used,\
+        gpu_power,ram_used,swap_used,process_rss,elapsed\n\
+        100.0,10.000,12,30,90,50,60,2500,1250,4.1,300,12.3,0,3.2,10000000\n\
+        50.0,20.000,12,30,90,50,60,2500,1250,4.1,300,12.3,0,3.2,30000000\n\
+        ,,,,\n\
+        125.0,8.000,12,30,90,50,60,2500,1250,4.1,300,12.3,0,3.2,38000000\n\
+        \n";
+
+    #[test]
+    fn mangohud_logs_are_read_past_their_preamble() {
+        let MangoLog { times: ft, elapsed, skipped } = parse_mangohud(MANGOHUD_CSV).unwrap();
+        assert_eq!(ft, [10.0, 20.0, 8.0]);
+        assert_eq!(elapsed, ("10000000".to_string(), "38000000".to_string()));
+        assert_eq!(skipped, 1);
+        // With log_versioning: a version and section lines first.
+        let versioned = format!(
+            "v1\n0.8.4\n---------------------SYSTEM INFO---------------------\n{}",
+            MANGOHUD_CSV.replacen("\nfps,", "\n--------------------FRAME METRICS--------------------\nfps,", 1)
+        );
+        assert_eq!(parse_mangohud(&versioned).unwrap().times, ft);
+        assert!(parse_mangohud("os,cpu\nx,y\n").is_err());
+        // The log with the most frames is taken; summaries are not logs.
+        let dir = scratch("mangohud");
+        assert!(mangohud_stats(&dir).unwrap_err().contains("no MangoHud log"));
+        std::fs::write(dir.join("GoW_2026-12-11_10-00-00.csv"), MANGOHUD_CSV).unwrap();
+        let short = MANGOHUD_CSV.lines().take(4).collect::<Vec<_>>().join("\n");
+        std::fs::write(dir.join("explorer_2026-12-11_10-00-00.csv"), short).unwrap();
+        std::fs::write(dir.join("GoW_2026-12-11_10-00-00_summary.csv"), "0.1% Min FPS,1% Min FPS\n1,2\n").unwrap();
+        let f = mangohud_stats(&dir).unwrap();
+        assert_eq!(f.frames, 3);
+        assert!(f.file.starts_with("GoW_2026-12-11_10-00-00.csv (of "), "{}", f.file);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn frame_statistics() {
+        let mut ft = vec![10.0; 99];
+        ft.push(50.0);
+        let f = frame_stats("x.csv", &ft, Default::default()).unwrap();
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        assert_eq!(f.frames, 100);
+        assert!(close(f.seconds, 1.04) && close(f.mean_ms, 10.4) && close(f.median_ms, 10.0));
+        assert!(close(f.p95_ms, 10.0) && close(f.p99_ms, 10.4), "linear interpolation: {f:?}");
+        assert!(close(f.low1_ms, 50.0) && close(f.low1_fps, 20.0), "the slowest 1%: one frame");
+        assert!(close(f.min_ms, 10.0) && close(f.max_ms, 50.0));
+        assert!(close(f.stdev_ms, 4.0), "sample standard deviation: {f:?}");
+        assert!(close(f.mean_fps, 1000.0 / 10.4));
+        // 150 frames: the slowest 1% is two frames.
+        let mut ft = vec![10.0; 148];
+        ft.extend([30.0, 50.0]);
+        let f = frame_stats("x.csv", &ft, Default::default()).unwrap();
+        assert!(close(f.low1_ms, 40.0) && close(f.low1_fps, 25.0));
+        assert!(frame_stats("x", &[1.0], Default::default()).is_err());
+        assert!(frame_stats("x", &[1.0, 0.0], Default::default()).is_err());
+        assert!(frame_stats("x", &[1.0, f64::NAN], Default::default()).is_err());
+    }
+
+    #[test]
+    fn frame_time_tables_are_written_read_and_compared() {
+        let dir = scratch("frametimes");
+        let stats = |name: &str, ms: f64| {
+            let f = frame_stats("GoW.csv", &[ms, ms, ms * 2.0], Default::default()).unwrap();
+            Outcome {
+                name: name.into(),
+                status: Status::Pass,
+                ended: String::new(),
+                steps: Vec::new(),
+                checks: Vec::new(),
+                leaked: Vec::new(),
+                frametimes: Some(f),
+            }
+        };
+        let (a, b) = (dir.join("a"), dir.join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        let mut warmup = stats("warmup", 1.0);
+        warmup.frametimes = None;
+        util::write(
+            &a.join("frametimes.tsv"),
+            &frametimes_tsv("minwine", &[warmup, stats("m1", 10.0), stats("m2", 12.0)]),
+        )
+        .unwrap();
+        util::write(&b.join("frametimes.tsv"), &frametimes_tsv("proton", &[stats("m1", 20.0), stats("m2", 24.0)]))
+            .unwrap();
+        let ra = read_frametimes(&a).unwrap();
+        assert_eq!(ra.len(), 2, "the warmup has no row");
+        assert_eq!((ra[0].0.as_str(), ra[0].1.as_str(), ra[0].2[0], ra[0].2[3]), ("m1", "minwine", 3.0, 10.0));
+        frametimes_compare(&[a.display().to_string(), b.display().to_string()]).unwrap();
+        let text = std::fs::read_to_string(b.join("frametimes-compare-a.txt")).unwrap();
+        assert!(text.contains("# A: ") && text.contains("(minwine)") && text.contains("(proton)"), "{text}");
+        assert!(text.lines().any(|l| l == "median_ms\t11.000\t1.414\t22.000\t2.828\t2.0000"), "{text}");
+        let fps = text.lines().find(|l| l.starts_with("mean_fps\t")).unwrap();
+        assert!(fps.ends_with("\t0.5000"), "{fps}");
+        assert!(text.lines().any(|l| l.starts_with("min_ms\t") && l.ends_with("\t-")));
+        assert!(text.contains("B\tm2\tproton\t3\t"), "{text}");
+        assert!(read_frametimes(&dir).is_err());
+        assert!(frametimes_compare(&[a.display().to_string()]).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_run_that_ends_by_its_timeout_is_stopped_whole_and_judged_by_its_checks() {
+        let dir = scratch("timed-out");
+        let text = "[run r]\nexe = fake.exe\ntimeout-seconds = 1\ncheck = timed-out\n\
+                    check = output-line log.txt written\n";
+        let run = parse_case("t", "c", text).unwrap().runs.remove(0);
+        // A child in the group ignores nothing: SIGTERM ends both.
+        let o = exec(&run, "echo written > ../runs/r/log.txt; sleep 30 & exec sleep 30", &dir);
+        assert_eq!(o.status, Status::Pass, "{o:?}");
+        assert!(o.ended.starts_with("timed out"), "{o:?}");
+        assert!(o.leaked.is_empty(), "the group was stopped, not leaked: {o:?}");
+        // One that ignores SIGTERM is killed after the grace.
+        let start = Instant::now();
+        let o = exec(&run, "echo written > ../runs/r/log.txt; trap '' TERM; sleep 30 & exec sleep 30", &dir);
+        assert_eq!(o.status, Status::Pass, "{o:?}");
+        assert!(start.elapsed() < Duration::from_secs(15));
+        // A process that left the group is still a leak.
+        let o = exec(&run, "echo written > ../runs/r/log.txt; setsid sleep 31 & exec sleep 30", &dir);
+        assert_eq!(o.status, Status::Fail, "{o:?}");
+        assert_eq!(o.leaked.len(), 1, "{o:?}");
+        // A program that exits early fails `timed-out`; a missing line fails.
+        assert_eq!(exec(&run, "echo written > ../runs/r/log.txt; exit 0", &dir).status, Status::Fail);
+        assert_eq!(exec(&run, "rm -f ../runs/r/log.txt; exec sleep 30", &dir).status, Status::Fail);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_measured_run_holds_only_with_its_frame_times() {
+        let dir = scratch("measured");
+        let text = "[run m]\nexe = fake.exe\ntimeout-seconds = 20\nframetimes = mangohud 1 2\ncheck = exit 0\n\
+                    check = stdout-line x\n";
+        let run = parse_case("t", "c", text).unwrap().runs.remove(0);
+        std::fs::create_dir_all(dir.join("runs/m/mangohud")).unwrap();
+        let o = exec(&run, "echo x", &dir);
+        assert_eq!(o.status, Status::Fail, "no log: {o:?}");
+        assert!(o.checks.last().unwrap().2.contains("no MangoHud log"), "{o:?}");
+        std::fs::write(dir.join("runs/m/mangohud/GoW_1.csv"), MANGOHUD_CSV).unwrap();
+        let o = exec(&run, "echo x", &dir);
+        assert_eq!(o.status, Status::Pass, "{o:?}");
+        assert_eq!(o.frametimes.as_ref().unwrap().frames, 3);
+        assert_eq!(o.checks.last().unwrap().0, "frametimes = mangohud 1 2");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_session_joins_the_private_sink_only_with_audio() {
+        let (remove, set) = session_env(Path::new("/rt"), "wayland-1", "tok", false);
+        let has = |set: &[(String, String)], k: &str| set.iter().any(|(n, _)| n == k);
+        assert!(has(&set, "PIPEWIRE_REMOTE") && has(&set, "SDL_AUDIODRIVER") && !has(&set, "PIPEWIRE_RUNTIME_DIR"));
+        assert!(remove.iter().any(|k| k == "MANGOHUD") && remove.iter().any(|k| k == "PIPEWIRE_RUNTIME_DIR"));
+        let (remove, set) = session_env(Path::new("/rt"), "wayland-1", "tok", true);
+        assert!(!has(&set, "PIPEWIRE_REMOTE") && !has(&set, "SDL_AUDIODRIVER"));
+        assert!(set.contains(&("PIPEWIRE_RUNTIME_DIR".into(), "/rt".into())));
+        assert!(set.contains(&("XDG_RUNTIME_DIR".into(), "/rt".into())));
+        assert!(remove.iter().any(|k| k == "SDL_AUDIO_DRIVER") && remove.iter().any(|k| k == "PIPEWIRE_REMOTE"));
+    }
+
+    #[test]
+    fn run_options_take_a_proton_folder_for_proton_only() {
+        let opts = |s: &str| parse_run_options(&s.split_whitespace().map(String::from).collect::<Vec<_>>());
+        let o = opts("god-of-war-2018 --engine proton --proton /p/proton-x --release").unwrap();
+        assert_eq!(o.proton.as_deref(), Some(Path::new("/p/proton-x")));
+        assert!(opts("g --engine minwine --proton /p").is_err());
+        assert!(opts("g --engine proton --proton").is_err());
+        assert!(opts("g --engine proton").unwrap().proton.is_none());
     }
 }

@@ -87,7 +87,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   3.2.1, in gameplay since d8b852e9 under `--steam`, and The Witcher 3
   for D3D12 through vkd3d-proton 3.2, in game since 2f2d4c3c (D782 to
   D785), both `selected` in `tests/targets/manifest.txt` as local-only
-  Steam copies. The frame-time comparison against Proton is still to do.
+  Steam copies. God of War's frame times are compared against the
+  user's Proton through `cargo xtask targets run` with MangoHud on both
+  engines (D819). At the idle main menu both hold the game's 160 fps
+  cap, but minwine's p95 and p99 are 8 to 9 % higher and its frame-time
+  spread is 2.8 times Proton's. The Witcher 3's comparison is still to
+  do.
   minwine is now a Steam compatibility tool: `cargo xtask compat-tool
   install` copies the release build into
   `compatibilitytools.d/minwine` (D812). `minwine steam-compat` maps

@@ -1,0 +1,32 @@
+# frametimes-compare
+# A: target/targets-run/god-of-war-2018/20261211T130407Z-proton (proton)
+# B: target/targets-run/god-of-war-2018/20261211T132625Z-minwine (minwine)
+
+set	run	engine	frames	seconds	mean_ms	median_ms	p95_ms	p99_ms	low1_ms	low1_fps	min_ms	max_ms	stdev_ms	mean_fps
+A	m1	proton	9599	59.995	6.250	6.248	6.489	6.707	6.858	145.814	5.434	7.143	0.162	159.996
+A	m2	proton	9599	59.995	6.250	6.246	6.425	6.680	6.829	146.427	5.484	7.065	0.124	159.996
+A	m3	proton	9599	59.995	6.250	6.248	6.442	6.730	6.889	145.169	5.317	7.714	0.139	159.996
+A	m4	proton	9598	59.989	6.250	6.250	6.452	6.654	6.824	146.551	5.243	7.205	0.143	159.996
+A	m5	proton	9599	59.996	6.250	6.246	6.538	6.883	7.114	140.560	4.310	8.444	0.199	159.995
+B	m1	minwine	9599	59.996	6.250	6.242	7.003	7.344	7.560	132.277	4.634	8.526	0.443	159.995
+B	m2	minwine	9599	59.995	6.250	6.243	6.989	7.322	7.547	132.505	4.278	8.250	0.436	159.996
+B	m3	minwine	9599	59.997	6.250	6.245	6.983	7.353	7.559	132.291	4.499	8.361	0.436	159.992
+B	m4	minwine	9599	59.995	6.250	6.244	7.000	7.335	7.523	132.920	4.594	8.315	0.437	159.996
+B	m5	minwine	9599	59.994	6.250	6.243	6.971	7.298	7.455	134.141	4.356	7.963	0.421	159.999
+
+# over the measured runs: mean and sample standard deviation; B/A of the means
+statistic	A_mean	A_stdev	B_mean	B_stdev	B/A
+frames	9598.800	0.447	9599.000	0.000	-
+seconds	59.994	0.003	59.995	0.001	-
+mean_ms	6.250	0.000	6.250	0.000	-
+median_ms	6.248	0.002	6.243	0.001	0.9993
+p95_ms	6.469	0.045	6.989	0.013	1.0804
+p99_ms	6.731	0.090	7.330	0.021	1.0891
+low1_ms	6.903	0.121	7.529	0.044	-
+low1_fps	144.904	2.490	132.827	0.779	-
+min_ms	5.158	0.483	4.472	0.152	-
+max_ms	7.514	0.579	8.283	0.206	-
+stdev_ms	0.153	0.029	0.435	0.008	-
+mean_fps	159.996	0.000	159.996	0.003	1.0000
+
+# B/A above 1: B's frames take longer (median, p95, p99), or B renders more frames per second (mean_fps).

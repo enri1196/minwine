@@ -7,7 +7,9 @@
 //! bindings and no window borders. Input reaches that instance only:
 //! xtask's own virtual keyboard (`wayland::Keyboard`, D734) and sway's own
 //! IPC (`swaymsg seat <seat> cursor ...`) for the pointer. Dropping the
-//! [`Sway`] kills its process group member by member.
+//! [`Sway`] kills its process group member by member. A case may choose
+//! the renderer and the output size ([`Options`]), and a run with audio
+//! shares the runtime directory of its private PipeWire instance (D815).
 
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
@@ -23,18 +25,39 @@ use crate::util::Result;
 pub const OUTPUT: &str = "HEADLESS-1";
 /// sway's default seat.
 pub const SEAT: &str = "seat0";
-/// The output's mode, fixed so window sizes and coordinates are too.
+/// The output's default mode, fixed so window sizes and coordinates are
+/// too; a case may name another (`compositor =`).
 pub const SIZE: (u32, u32) = (1280, 800);
 /// How long sway may take to create its sockets and output.
 pub const START: Duration = Duration::from_secs(15);
-/// The software renderer: no GPU dependency, and the same pixels for a
-/// capture on any host.
+/// The default, software renderer: no GPU dependency, and the same pixels
+/// for a capture on any host.
 pub const RENDERER: &str = "pixman";
+/// The renderers a case may choose. `gles2` runs on a render node, so a
+/// game's Vulkan swapchain (dmabufs) can be shown and captured.
+pub const RENDERERS: [&str; 2] = ["pixman", "gles2"];
+
+/// How one sway is started.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Options {
+    pub renderer: String,
+    pub size: (u32, u32),
+    /// A runtime directory another owned service already uses (D815's
+    /// private PipeWire instance), shared instead of a fresh one. sway
+    /// neither creates nor removes it.
+    pub runtime: Option<PathBuf>,
+}
+
+impl Default for Options {
+    fn default() -> Options {
+        Options { renderer: RENDERER.into(), size: SIZE, runtime: None }
+    }
+}
 /// Host variables that would point a client of this instance elsewhere.
 const SWAY_VARS: [&str; 2] = ["SWAYSOCK", "I3SOCK"];
 
-/// The configuration a run writes for its sway.
-pub fn config() -> String {
+/// The configuration a run writes for its sway, with an output of `size`.
+pub fn config(size: (u32, u32)) -> String {
     format!(
         "# Written by `cargo xtask targets run` for one target run (D733).\n\
          xwayland disable\n\
@@ -45,7 +68,7 @@ pub fn config() -> String {
          default_floating_border none\n\
          focus_follows_mouse no\n\
          seat {SEAT} hide_cursor 0\n",
-        SIZE.0, SIZE.1
+        size.0, size.1
     )
 }
 
@@ -61,6 +84,9 @@ pub struct Sway {
     pub ipc: PathBuf,
     /// The configuration file it was started with.
     pub config: PathBuf,
+    /// Its renderer and output size.
+    pub renderer: String,
+    pub size: (u32, u32),
 }
 
 impl Drop for Sway {
@@ -114,17 +140,24 @@ pub fn removed_vars() -> Vec<String> {
 }
 
 /// Start `program` (sway) headless in `dir`, which the caller owns: a fresh
-/// `XDG_RUNTIME_DIR` (mode 0700) and the configuration file are created
-/// inside it. Ready once its Wayland socket and its IPC socket exist and
-/// `swaymsg_program` reports the output at its fixed size.
-pub fn start(program: &Path, swaymsg_program: &Path, dir: &Path, limit: Duration) -> Result<Sway> {
-    let runtime = dir.join("runtime");
-    let _ = std::fs::remove_dir_all(&runtime);
-    std::fs::create_dir_all(&runtime).map_err(|e| format!("{}: {e}", runtime.display()))?;
-    std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o700))
-        .map_err(|e| format!("{}: {e}", runtime.display()))?;
+/// `XDG_RUNTIME_DIR` (mode 0700), unless `opts` names one to share, and the
+/// configuration file are created inside it. Ready once its Wayland socket
+/// and its IPC socket exist and `swaymsg_program` reports the output at its
+/// size.
+pub fn start(program: &Path, swaymsg_program: &Path, dir: &Path, opts: &Options, limit: Duration) -> Result<Sway> {
+    let runtime = match &opts.runtime {
+        Some(r) => r.clone(),
+        None => {
+            let runtime = dir.join("runtime");
+            let _ = std::fs::remove_dir_all(&runtime);
+            std::fs::create_dir_all(&runtime).map_err(|e| format!("{}: {e}", runtime.display()))?;
+            std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o700))
+                .map_err(|e| format!("{}: {e}", runtime.display()))?;
+            runtime
+        }
+    };
     let config_file = dir.join("sway.config");
-    std::fs::write(&config_file, config()).map_err(|e| format!("{}: {e}", config_file.display()))?;
+    std::fs::write(&config_file, config(opts.size)).map_err(|e| format!("{}: {e}", config_file.display()))?;
     let log = dir.join("sway.log");
     let file = std::fs::File::create(&log).map_err(|e| format!("{}: {e}", log.display()))?;
     let mut cmd = Command::new(program);
@@ -134,7 +167,7 @@ pub fn start(program: &Path, swaymsg_program: &Path, dir: &Path, limit: Duration
     }
     cmd.env("XDG_RUNTIME_DIR", &runtime)
         .env("WLR_BACKENDS", "headless")
-        .env("WLR_RENDERER", RENDERER)
+        .env("WLR_RENDERER", &opts.renderer)
         .env("WLR_LIBINPUT_NO_DEVICES", "1")
         .current_dir(dir)
         .stdin(Stdio::null())
@@ -150,6 +183,8 @@ pub fn start(program: &Path, swaymsg_program: &Path, dir: &Path, limit: Duration
         display: String::new(),
         ipc: PathBuf::new(),
         config: config_file,
+        renderer: opts.renderer.clone(),
+        size: opts.size,
     };
     let start = Instant::now();
     let mut last = String::new();
@@ -202,11 +237,12 @@ pub fn swaymsg(program: &Path, sway: &Sway, args: &[&str]) -> std::result::Resul
 fn output_ready(program: &Path, sway: &Sway) -> std::result::Result<(), String> {
     let json = swaymsg(program, sway, &["-r", "-t", "get_outputs"])?;
     let compact: String = json.chars().filter(|c| !c.is_whitespace()).collect();
-    let mode = format!("\"current_mode\":{{\"width\":{},\"height\":{}", SIZE.0, SIZE.1);
+    let (w, h) = sway.size;
+    let mode = format!("\"current_mode\":{{\"width\":{w},\"height\":{h}");
     if compact.contains(&format!("\"name\":\"{OUTPUT}\"")) && compact.contains(&mode) {
         Ok(())
     } else {
-        Err(format!("{OUTPUT} is not at {}x{} yet", SIZE.0, SIZE.1))
+        Err(format!("{OUTPUT} is not at {w}x{h} yet"))
     }
 }
 
@@ -230,7 +266,7 @@ mod tests {
 
     #[test]
     fn the_configuration_is_headless_and_has_no_helpers() {
-        let c = config();
+        let c = config(SIZE);
         for line in [
             "xwayland disable",
             "swaybg_command -",
@@ -261,11 +297,12 @@ mod tests {
             "swaymsg",
             "echo '[{\"name\": \"HEADLESS-1\", \"current_mode\": {\"width\": 1280, \"height\": 800}}]'",
         );
-        let s = start(&fake, &msg, &dir, Duration::from_secs(10)).unwrap();
+        let o = Options::default();
+        let s = start(&fake, &msg, &dir, &o, Duration::from_secs(10)).unwrap();
         assert_eq!(s.display, "wayland-1");
         assert!(s.ipc.ends_with("sway-ipc.1000.1.sock") && s.runtime.starts_with(&dir));
         assert_eq!(std::fs::metadata(&s.runtime).unwrap().permissions().mode() & 0o777, 0o700);
-        assert_eq!(std::fs::read_to_string(&s.config).unwrap(), config());
+        assert_eq!(std::fs::read_to_string(&s.config).unwrap(), config(SIZE));
         let pgid = s.pgid;
         drop(s);
         assert!(conformance::group_members(pgid).is_empty(), "no process outlives sway");
@@ -276,10 +313,22 @@ mod tests {
             "swaymsg-small",
             "echo '[{\"name\": \"HEADLESS-1\", \"current_mode\": {\"width\": 1920, \"height\": 1080}}]'",
         );
-        let e = start(&fake, &small, &dir, Duration::from_secs(1)).err().unwrap();
+        let e = start(&fake, &small, &dir, &o, Duration::from_secs(1)).err().unwrap();
         assert!(e.contains("not at 1280x800"), "{e}");
+        // A case's own size and a shared runtime directory, which stays.
+        let shared = dir.join("shared");
+        std::fs::create_dir_all(&shared).unwrap();
+        std::fs::write(shared.join("pipewire-0"), b"").unwrap();
+        let big = Options { renderer: "gles2".into(), size: (1920, 1080), runtime: Some(shared.clone()) };
+        let s = start(&fake, &small, &dir, &big, Duration::from_secs(10)).unwrap();
+        assert_eq!((s.runtime.as_path(), s.size, s.renderer.as_str()), (shared.as_path(), (1920, 1080), "gles2"));
+        assert!(std::fs::read_to_string(&s.config).unwrap().contains("mode 1920x1080 "));
+        drop(s);
+        assert!(shared.join("pipewire-0").is_file(), "a shared runtime directory is not replaced");
         let early = script(&bin, "early", "exit 3");
-        assert!(start(&early, &msg, &dir, Duration::from_secs(10)).err().unwrap().contains("exited while starting"));
+        assert!(
+            start(&early, &msg, &dir, &o, Duration::from_secs(10)).err().unwrap().contains("exited while starting")
+        );
         std::fs::remove_dir_all(dir).unwrap();
         std::fs::remove_dir_all(bin).unwrap();
     }

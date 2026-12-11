@@ -1,0 +1,123 @@
+# God of War (2018), Steam app 1593500 (D811). Format: xtask/src/target_run.rs.
+#
+# The frame-time comparison against Proton: the same workload under both
+# engines, measured by the same MangoHud layer.
+#
+# The game is the user's own Steam copy, used in place from
+# steamapps/common/GodOfWar and never copied: GoW.exe must have the
+# manifest's hash. Each launch runs in a private user and mount namespace
+# where the folder is read-only, the Crashpad handler and uploader are
+# empty read-only files (D790 option A), and the host's input and sound
+# devices are hidden. The user's Steam client must be running (minwine's
+# `run --steam`, Proton's steam.exe through `waitforexitandrun`); the run is
+# not-run without it.
+#
+# Sound goes into D815's private sink only: God of War under Proton crashes
+# in winmm when Wine has no audio driver, so both engines get the same
+# audio setup. sway renders with GLES2 on a render node at 1920x1080, so the
+# game's Vulkan swapchain can be shown and captured.
+#
+# Every launch: vsync off and no frame cap in DXVK on both sides
+# (DXVK_CONFIG, read by DXVK inside the guest), so the 60 Hz headless output
+# caps neither engine.
+#
+# warmup (a fresh prefix): wait for the first-run screens, then a harmless
+# key first (the game drops the first press after an activation, D809),
+# Return on the brightness screen (Confirm), Escape on the PlayStation
+# data-collection dialog (always declined), then idle at the main menu so
+# shader caches fill. Not measured.
+#
+# m1 to m5 (the same prefix): launch, no input at all, idle at the
+# 3D-rendered main menu; MangoHud logs 60 seconds from <start>. The
+# captures near the start and the end of the window show the main menu.
+# Each launch is stopped by its timeout (`check = timed-out`).
+#
+# Timings from the Proton pilot (the slower engine to boot): the brightness
+# screen by 90 s in a fresh prefix, the data-collection dialog by 150 s.
+installed = GodOfWar
+blank = exec/crs-handler.exe
+blank = exec/crs-uploader.exe
+steam-app = 1593500
+audio = private-sink
+compositor = gles2 1920x1080
+
+[run warmup]
+exe = GoW.exe
+env = DXVK_CONFIG=dxgi.syncInterval=0;dxgi.maxFrameRate=0
+timeout-seconds = 330
+step = sleep 90000
+step = capture warmup-brightness
+step = key F12          # harmless: the press the game drops (D809)
+step = sleep 2000
+step = key Return       # the brightness screen: Confirm
+step = sleep 58000
+step = capture warmup-data-collection
+step = key F12
+step = sleep 2000
+step = key Escape       # the data-collection dialog: Decline
+step = sleep 30000
+step = capture warmup-main-menu
+step = sleep 120000
+step = capture warmup-idle
+check = timed-out
+check = output-line dxvk/GoW_d3d11.log *DXVK*
+
+[run m1]
+exe = GoW.exe
+env = DXVK_CONFIG=dxgi.syncInterval=0;dxgi.maxFrameRate=0
+timeout-seconds = 200
+frametimes = mangohud 120 60
+step = sleep 125000
+step = capture m1-start
+step = sleep 50000
+step = capture m1-end
+check = timed-out
+check = output-line dxvk/GoW_d3d11.log *DXVK*
+
+[run m2]
+exe = GoW.exe
+env = DXVK_CONFIG=dxgi.syncInterval=0;dxgi.maxFrameRate=0
+timeout-seconds = 200
+frametimes = mangohud 120 60
+step = sleep 125000
+step = capture m2-start
+step = sleep 50000
+step = capture m2-end
+check = timed-out
+check = output-line dxvk/GoW_d3d11.log *DXVK*
+
+[run m3]
+exe = GoW.exe
+env = DXVK_CONFIG=dxgi.syncInterval=0;dxgi.maxFrameRate=0
+timeout-seconds = 200
+frametimes = mangohud 120 60
+step = sleep 125000
+step = capture m3-start
+step = sleep 50000
+step = capture m3-end
+check = timed-out
+check = output-line dxvk/GoW_d3d11.log *DXVK*
+
+[run m4]
+exe = GoW.exe
+env = DXVK_CONFIG=dxgi.syncInterval=0;dxgi.maxFrameRate=0
+timeout-seconds = 200
+frametimes = mangohud 120 60
+step = sleep 125000
+step = capture m4-start
+step = sleep 50000
+step = capture m4-end
+check = timed-out
+check = output-line dxvk/GoW_d3d11.log *DXVK*
+
+[run m5]
+exe = GoW.exe
+env = DXVK_CONFIG=dxgi.syncInterval=0;dxgi.maxFrameRate=0
+timeout-seconds = 200
+frametimes = mangohud 120 60
+step = sleep 125000
+step = capture m5-start
+step = sleep 50000
+step = capture m5-end
+check = timed-out
+check = output-line dxvk/GoW_d3d11.log *DXVK*

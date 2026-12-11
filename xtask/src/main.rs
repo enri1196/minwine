@@ -115,10 +115,12 @@ Checks
                                               loud only after a quiet probe passed (D529, D530)
   targets [--check] [--tier T] [--status S]   validate and list tests/targets/manifest.txt (plan §5.2)
   targets fetch <id>...|--all                 download and verify the selected targets' pinned files (Task 45)
-  targets run <id> --engine minwine|proton [--keep] [--debug|--release] [--case-file F] [--run R]
+  targets run <id> --engine minwine|proton [--keep] [--debug|--release] [--case-file F] [--run R] [--proton DIR]
                                               run a target's case in an owned nested cosmic-comp (Task 45),
-                                              with the release engine unless --debug (D741)
+                                              with the release engine unless --debug (D741); --proton names
+                                              a Proton folder instead of the pin
   targets fixtures                            write the generated target fixtures (the SumatraPDF PDFs)
+  targets frametimes-compare <runA> <runB>    compare two target runs' frametimes.tsv (MangoHud frame times)
   keys --socket <path> [--pause-ms N] [--hold-ms H] <key>... | --stdin
                                               type key combinations (`[ctrl+|alt+|shift+|super+]key`) through
                                               xtask's virtual keyboard (D734) on the nested compositor at <path>;

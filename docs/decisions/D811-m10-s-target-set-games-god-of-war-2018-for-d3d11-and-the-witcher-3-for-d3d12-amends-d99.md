@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-11
 - **Milestone:** M10
-- **Amended by:** —
+- **Amended by:** D819
 - **Superseded by:** —
 
 **Decision.** The user decided on 2026-12-11 ("Yes, record it") that

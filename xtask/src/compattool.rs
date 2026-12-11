@@ -51,7 +51,7 @@ const TOOLMANIFEST_VDF: &str = r#""manifest"
 
 /// The Steam root: `--steam-root DIR`, else `~/.local/share/Steam`, else
 /// where `~/.steam/root` points.
-fn steam_root(given: Option<PathBuf>) -> Result<PathBuf> {
+pub(crate) fn steam_root(given: Option<PathBuf>) -> Result<PathBuf> {
     if let Some(g) = given {
         return Ok(g);
     }
