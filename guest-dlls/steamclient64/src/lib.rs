@@ -326,6 +326,19 @@ pub(crate) fn sret(index: u16, slot: u16, this: u64, ret: u64, args: &[u64]) -> 
     ret
 }
 
+/// A method returning a `size`-byte struct through `ret` (MSVC's hidden
+/// pointer, D817): the host writes it there; zeros when the call failed.
+/// `ret` is returned.
+pub(crate) fn sret_struct(index: u16, slot: u16, this: u64, ret: u64, size: usize, args: &[u64]) -> u64 {
+    let mut with_ret = [0u64; BLOCK_SLOTS - 2];
+    with_ret[..args.len()].copy_from_slice(args);
+    with_ret[args.len()] = ret;
+    if forward(index, slot, this, &with_ret[..args.len() + 1]) != ret {
+        ptr::fill(ret, size as u64, 0);
+    }
+    ret
+}
+
 /// A slot the description does not convert.
 pub(crate) fn unbridged(index: u16, slot: u16) -> u64 {
     if first_time(index, slot) {

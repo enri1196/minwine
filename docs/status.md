@@ -103,7 +103,17 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   the Proton save. Nothing else of `pfx/` is used (D816). God of War
   plays its sound through minwine's WASAPI. `cargo xtask private-sink`
   records a test run's sound in D470's owned PipeWire instance, where
-  nobody hears it (D815).
+  nobody hears it (D815). With a gamepad, God of War reads XInput
+  through minwine's xinput1_4, and a scripted SDL virtual pad, fed live
+  through the test script's new `follow` line, took it from the menu to
+  an axe swing. The bridge now carries SteamInput006 and
+  SteamController008, struct returns through MSVC's hidden pointer
+  (`sret-<n>`), SteamUtils010's GetIPCountry and
+  IsSteamRunningOnSteamDeck, and three more callback layouts (D817). A
+  guest `dsound.dll` over WASAPI gives Bink's videos their sound: the
+  PlayStation Studios logo is no longer silent (D818). Steam's overlay
+  layer attaches to minwine's Vulkan instance under Steam's launch, but
+  draws nothing without Steam's overlay UI (D817, look only).
 
 ## Implemented
 

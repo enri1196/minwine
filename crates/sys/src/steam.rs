@@ -373,10 +373,12 @@ macro_rules! int_arg {
     };
 }
 
-/// Calls slot `slot` of `object` as `extern "C" fn(this, args[0], ..) -> u64`.
+/// Calls slot `slot` of `object` as `extern "C" fn([pre,] this, args[0],
+/// ..) -> R`: `pre` is the hidden struct-return pointer SysV passes before
+/// `this` (D817).
 macro_rules! shape {
-    ($object:ident, $slot:ident, $args:ident; $($i:literal)*) => {{
-        type Shape = unsafe extern "C" fn(u64, $(int_arg!($i),)*) -> u64;
+    ($r:ty; $([$pre:expr])? $object:ident, $slot:ident, $args:ident; $($i:literal)*) => {{
+        type Shape = unsafe extern "C" fn($(shape!(@u64 $pre),)? u64, $(int_arg!($i),)*) -> $r;
         // SAFETY: object is an interface object the client returned and the
         // steam crate keeps (it never passes another address); its first
         // word is its vtable.
@@ -387,13 +389,40 @@ macro_rules! shape {
         // SAFETY: as above: a slot of the vtable holds a function address.
         let f = unsafe { *entry };
         // SAFETY: the table says the method takes these integer and pointer
-        // arguments after `this`, in this order; 32-bit and bool
-        // parameters read the low part of their register or stack slot,
-        // and the steam crate masks the result by its return kind.
+        // arguments after `this`, in this order, and returns this shape;
+        // 32-bit and bool parameters read the low part of their register
+        // or stack slot, and the steam crate masks the result by its
+        // return kind.
         let g = unsafe { core::mem::transmute::<usize, Shape>(f) };
-        // SAFETY: as above.
-        unsafe { g($object, $($args[$i],)*) }
+        // SAFETY: as above; a `pre` pointer is a live buffer large enough
+        // for the struct.
+        unsafe { g($($pre,)? $object, $($args[$i],)*) }
     }};
+    (@u64 $e:expr) => { u64 };
+}
+
+/// Every argument count 0 to 14 of a shape.
+macro_rules! by_count {
+    ($r:ty; $([$pre:expr])? $object:ident, $slot:ident, $args:ident) => {
+        match $args.len() {
+            0 => shape!($r; $([$pre])? $object, $slot, $args;),
+            1 => shape!($r; $([$pre])? $object, $slot, $args; 0),
+            2 => shape!($r; $([$pre])? $object, $slot, $args; 0 1),
+            3 => shape!($r; $([$pre])? $object, $slot, $args; 0 1 2),
+            4 => shape!($r; $([$pre])? $object, $slot, $args; 0 1 2 3),
+            5 => shape!($r; $([$pre])? $object, $slot, $args; 0 1 2 3 4),
+            6 => shape!($r; $([$pre])? $object, $slot, $args; 0 1 2 3 4 5),
+            7 => shape!($r; $([$pre])? $object, $slot, $args; 0 1 2 3 4 5 6),
+            8 => shape!($r; $([$pre])? $object, $slot, $args; 0 1 2 3 4 5 6 7),
+            9 => shape!($r; $([$pre])? $object, $slot, $args; 0 1 2 3 4 5 6 7 8),
+            10 => shape!($r; $([$pre])? $object, $slot, $args; 0 1 2 3 4 5 6 7 8 9),
+            11 => shape!($r; $([$pre])? $object, $slot, $args; 0 1 2 3 4 5 6 7 8 9 10),
+            12 => shape!($r; $([$pre])? $object, $slot, $args; 0 1 2 3 4 5 6 7 8 9 10 11),
+            13 => shape!($r; $([$pre])? $object, $slot, $args; 0 1 2 3 4 5 6 7 8 9 10 11 12),
+            14 => shape!($r; $([$pre])? $object, $slot, $args; 0 1 2 3 4 5 6 7 8 9 10 11 12 13),
+            _ => return None,
+        }
+    };
 }
 
 /// Calls the Linux method at `slot` of `object` with `args` after `this`.
@@ -404,24 +433,28 @@ pub fn call_method(object: u64, slot: u16, args: &[u64]) -> Option<u64> {
     if object == 0 {
         return None;
     }
-    Some(match args.len() {
-        0 => shape!(object, slot, args;),
-        1 => shape!(object, slot, args; 0),
-        2 => shape!(object, slot, args; 0 1),
-        3 => shape!(object, slot, args; 0 1 2),
-        4 => shape!(object, slot, args; 0 1 2 3),
-        5 => shape!(object, slot, args; 0 1 2 3 4),
-        6 => shape!(object, slot, args; 0 1 2 3 4 5),
-        7 => shape!(object, slot, args; 0 1 2 3 4 5 6),
-        8 => shape!(object, slot, args; 0 1 2 3 4 5 6 7),
-        9 => shape!(object, slot, args; 0 1 2 3 4 5 6 7 8),
-        10 => shape!(object, slot, args; 0 1 2 3 4 5 6 7 8 9),
-        11 => shape!(object, slot, args; 0 1 2 3 4 5 6 7 8 9 10),
-        12 => shape!(object, slot, args; 0 1 2 3 4 5 6 7 8 9 10 11),
-        13 => shape!(object, slot, args; 0 1 2 3 4 5 6 7 8 9 10 11 12),
-        14 => shape!(object, slot, args; 0 1 2 3 4 5 6 7 8 9 10 11 12 13),
-        _ => return None,
-    })
+    Some(by_count!(u64; object, slot, args))
+}
+
+/// [`call_method`] for a method returning a 9- to 16-byte struct of
+/// integer-class members, which SysV returns in `rax:rdx` (D817).
+pub fn call_method_wide(object: u64, slot: u16, args: &[u64]) -> Option<u128> {
+    if object == 0 {
+        return None;
+    }
+    Some(by_count!(u128; object, slot, args))
+}
+
+/// [`call_method`] for a method returning a struct of more than 16 bytes,
+/// which SysV writes through a hidden pointer before `this` (D817): into
+/// `out`, which must be at least the struct's size.
+pub fn call_method_sret(object: u64, slot: u16, out: &mut [u8], args: &[u64]) -> Option<()> {
+    if object == 0 {
+        return None;
+    }
+    let pre = out.as_mut_ptr() as u64;
+    let _: u64 = by_count!(u64; [pre] object, slot, args);
+    Some(())
 }
 
 #[cfg(test)]
@@ -442,6 +475,41 @@ mod tests {
 
     extern "C" fn sum(this: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64) -> u64 {
         get(this) + a + b + c + d + e + f + g
+    }
+
+    #[repr(C)]
+    struct Pair(u64, u64);
+
+    extern "C" fn pair(this: u64, a: u64) -> Pair {
+        Pair(get(this), a)
+    }
+
+    #[repr(C)]
+    struct Big([u32; 10]);
+
+    extern "C" fn big(this: u64, a: u64) -> Big {
+        let mut b = Big([0; 10]);
+        b.0[0] = get(this) as u32;
+        b.0[9] = a as u32;
+        b
+    }
+
+    /// D817: a 16-byte struct comes back in rax:rdx, a 40-byte one through
+    /// the hidden pointer before `this`.
+    #[test]
+    fn struct_returns_by_size_class() {
+        // The addresses go through black_box, as the client's vtable is
+        // memory the compiler cannot see: otherwise release builds look
+        // through the transmuted call to a function of another signature.
+        let vtable =
+            [std::hint::black_box(pair as *const () as usize), std::hint::black_box(big as *const () as usize)];
+        let object = Object { vtable: vtable.as_ptr(), value: 7 };
+        let o = &object as *const Object as u64;
+        assert_eq!(call_method_wide(o, 0, &[9]), Some(7 | (9u128 << 64)));
+        let mut out = [0u8; 40];
+        assert_eq!(call_method_sret(o, 1, &mut out, &[5]), Some(()));
+        assert_eq!(out[0], 7);
+        assert_eq!(out[36], 5);
     }
 
     #[test]

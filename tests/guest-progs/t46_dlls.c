@@ -1,16 +1,17 @@
 // level: kernel32-only
-// link: msimg32 gdi32 sensapi wininet userenv bcryptprimitives advapi32 shell32 dsound
+// link: msimg32 gdi32 sensapi wininet userenv bcryptprimitives advapi32 shell32 opengl32
 // cflags: -ffreestanding -fno-builtin -D_WIN32_WINNT=0x0A00
 //
 // M9 Task 46 step 1 (D735 to D737): absent DLLs and the small DLLs.
 //
-// - Absent DLLs (D735): dsound.dll is imported statically and never
+// - Absent DLLs (D735): opengl32.dll is imported statically and never
 //   called, so the program loads and the import is a (fail-closed) thunk;
-//   iphlpapi.dll loads with LoadLibrary from System32, where its file
-//   exists, and GetProcAddress of a name (GetAdaptersAddresses, a function
-//   Windows' iphlpapi exports) or an ordinal in it is NULL with
-//   ERROR_PROC_NOT_FOUND or ERROR_INVALID_ORDINAL. (winspool.drv served
-//   here until comdlg32's slice 2 made it a guest DLL, D753 §8.)
+//   wldap32.dll loads with LoadLibrary from System32, where its file
+//   exists, and GetProcAddress of a name (ldap_initW, a function Windows'
+//   wldap32 exports) or an ordinal in it is NULL with ERROR_PROC_NOT_FOUND
+//   or ERROR_INVALID_ORDINAL. (winspool.drv served here until comdlg32's
+//   slice 2 made it a guest DLL, D753 §8; iphlpapi until D808 and dsound
+//   until D818 made them guest DLLs.)
 // - msimg32 (D737): its exports are gdi32's Gdi* functions; AlphaBlend,
 //   TransparentBlt and GradientFill draw into a 32-bpp DIB section.
 // - sensapi: IsNetworkAlive's arguments and a consistent answer (the
@@ -35,7 +36,7 @@
 #include <userenv.h>
 #include <shlobj.h>
 
-__declspec(dllimport) HRESULT WINAPI DirectSoundCreate(const GUID *, void **, void *);
+__declspec(dllimport) unsigned int WINAPI glGetError(void);
 __declspec(dllimport) BOOL WINAPI ProcessPrng(PBYTE, SIZE_T);
 
 static int failures;
@@ -103,31 +104,31 @@ static int ends_with_ci(const WCHAR *s, const WCHAR *tail) {
 
 static void absent_dlls(void) {
     // The static import is bound (to a thunk) and the module is loaded.
-    void *volatile import = (void *)DirectSoundCreate;
+    void *volatile import = (void *)glGetError;
     expect("absent-static-bound", import != 0, 1);
-    expect("absent-static-loaded", GetModuleHandleW(L"dsound.dll") != 0, 1);
+    expect("absent-static-loaded", GetModuleHandleW(L"opengl32.dll") != 0, 1);
     WCHAR path[MAX_PATH];
-    DWORD n = GetModuleFileNameW(GetModuleHandleW(L"dsound.dll"), path, MAX_PATH);
-    expect("absent-static-path", n > 0 && ends_with_ci(path, L"\\System32\\dsound.dll"), 1);
-    expect("absent-static-proc", GetProcAddress(GetModuleHandleW(L"dsound.dll"), "DirectSoundCreate8") == 0, 1);
+    DWORD n = GetModuleFileNameW(GetModuleHandleW(L"opengl32.dll"), path, MAX_PATH);
+    expect("absent-static-path", n > 0 && ends_with_ci(path, L"\\System32\\opengl32.dll"), 1);
+    expect("absent-static-proc", GetProcAddress(GetModuleHandleW(L"opengl32.dll"), "glGetString") == 0, 1);
     expect("absent-static-proc-error", GetLastError(), ERROR_PROC_NOT_FOUND);
     // The file is there, as on Windows.
-    expect("absent-file", GetFileAttributesW(L"C:\\Windows\\System32\\iphlpapi.dll") != INVALID_FILE_ATTRIBUTES, 1);
-    HMODULE w = LoadLibraryW(L"iphlpapi.dll");
+    expect("absent-file", GetFileAttributesW(L"C:\\Windows\\System32\\wldap32.dll") != INVALID_FILE_ATTRIBUTES, 1);
+    HMODULE w = LoadLibraryW(L"wldap32.dll");
     expect("absent-load", w != 0, 1);
     if (!w)
         return;
     n = GetModuleFileNameW(w, path, MAX_PATH);
-    expect("absent-load-path", n > 0 && ends_with_ci(path, L"\\System32\\iphlpapi.dll"), 1);
+    expect("absent-load-path", n > 0 && ends_with_ci(path, L"\\System32\\wldap32.dll"), 1);
     SetLastError(0);
-    expect("absent-proc-name", GetProcAddress(w, "GetAdaptersAddresses") == 0, 1);
+    expect("absent-proc-name", GetProcAddress(w, "ldap_initW") == 0, 1);
     expect("absent-proc-name-error", GetLastError(), ERROR_PROC_NOT_FOUND);
     // The absent image has no export table, so every ordinal misses; no
-    // record of Windows' iphlpapi ordinals is on file, so 1 stands for any.
+    // record of Windows' wldap32 ordinals is on file, so 1 stands for any.
     SetLastError(0);
     expect("absent-proc-ordinal", GetProcAddress(w, (LPCSTR)1) == 0, 1);
     expect("absent-proc-ordinal-error", GetLastError(), ERROR_INVALID_ORDINAL);
-    expect("absent-again", LoadLibraryW(L"IPHLPAPI.DLL") == w, 1);
+    expect("absent-again", LoadLibraryW(L"WLDAP32.DLL") == w, 1);
     expect("absent-free", FreeLibrary(w) && FreeLibrary(w), 1);
 }
 

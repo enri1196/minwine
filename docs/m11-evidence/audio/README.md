@@ -1,6 +1,6 @@
 # Game audio evidence (D815)
 
-Runs a1 to a6 took place on 2026-12-11, headless in the nested sway under
+Runs a1 to a7 took place on 2026-12-11, headless in the nested sway under
 `target/gow-work`, with God of War (2018) under `minwine run --steam`
 and the game folder read-only. No audio file is committed. The
 recordings stay in `target/gow-work/audio/`.
@@ -13,6 +13,7 @@ recordings stay in `target/gow-work/audio/`.
 | a4 | without `xaudio2_9.dll` | the same sound as a2 |
 | a5 | without `mmdevapi.dll` | silence |
 | a6 | full set | the evidence run: `gow-a6-stats.txt`, and the isolation watch below |
+| a7 | full set with D818's `dsound.dll` | sound from 25 s: the PlayStation Studios logo's Bink audio (25 to 33 s), then the game's from 34 s; `gow-a7-stats.txt`. The user's PipeWire had 10 clients before and 11 after (the extra one is `pw-mon`) |
 
 ## How a run is set up
 

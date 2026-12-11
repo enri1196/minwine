@@ -167,6 +167,10 @@ fn ret(word: &str) -> Option<String> {
         "u32" => "U32".into(),
         "u64" => "U64".into(),
         "sret-u64" => "SretU64".into(),
+        w if w.starts_with("sret-") => {
+            let n = w["sret-".len()..].parse::<u8>().ok().filter(|n| (1..=64).contains(n))?;
+            format!("Sret({n})")
+        }
         _ => format!("Interface({})", word.strip_prefix("interface:")?.parse::<u8>().ok()?),
     })
 }
@@ -228,7 +232,8 @@ fn parse(text: &str) -> Result<Desc> {
                         args.push(arg(w).ok_or_else(|| bad("unknown argument kind"))?);
                     }
                 }
-                if args.len() > MAX_ARGS {
+                // A struct return's guest pointer takes one more block slot.
+                if args.len() + usize::from(ret.starts_with("Sret(")) > MAX_ARGS {
                     return Err(bad("too many arguments"));
                 }
                 if let Some(i) = r.strip_prefix("interface:").and_then(|i| i.parse::<usize>().ok())
@@ -312,7 +317,7 @@ fn render_thunks(d: &Desc) -> String {
         "//! The interfaces' vtable thunks and the unbridged exports (D787):\n\
          //! each thunk makes one `MinwineSteam` call or logs.\n\n\
          #![allow(non_snake_case, clippy::too_many_arguments)]\n\n\
-         use crate::{forward, interface, sret, stub_export, unbridged, unbridged_export};\n\n",
+         use crate::{forward, interface, sret, sret_struct, stub_export, unbridged, unbridged_export};\n\n",
     );
     for (n, i) in d.interfaces.iter().enumerate() {
         let _ = writeln!(s, "// {} ({n})\n", i.version);
@@ -329,6 +334,10 @@ fn render_thunks(d: &Desc) -> String {
                     if m.ret == "SretU64" {
                         format!(
                             "pub extern \"system\" fn {f}(this: u64, ret: u64{p}) -> u64 {{\n    sret({n}, {slot}, this, ret, &[{a}])\n}}"
+                        )
+                    } else if let Some(size) = m.ret.strip_prefix("Sret(").and_then(|r| r.strip_suffix(')')) {
+                        format!(
+                            "pub extern \"system\" fn {f}(this: u64, ret: u64{p}) -> u64 {{\n    sret_struct({n}, {slot}, this, ret, {size}, &[{a}])\n}}"
                         )
                     } else if m.ret.starts_with("Interface") {
                         format!(

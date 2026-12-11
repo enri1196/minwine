@@ -578,6 +578,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "dsound"
+version = "0.0.0"
+dependencies = [
+ "nt-types",
+]
+
+[[package]]
+name = "dsound-dll"
+version = "0.0.0"
+dependencies = [
+ "dsound",
+ "guest-build",
+ "guest-common",
+ "nt-types",
+ "wasapi",
+]
+
+[[package]]
 name = "dwmapi"
 version = "0.0.0"
 dependencies = [

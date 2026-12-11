@@ -186,12 +186,17 @@ interface SteamUser023 33
 # (D790, observed under minwine). lsteamclient's SteamUtils010 names it
 # RunFrame, between GetAPICallFailureReason and GetIPCCallCount (read for
 # behaviour only; it lists GetAPICallResult, slot 13, apart).
+# D817: GetIPCountry and IsSteamRunningOnSteamDeck are forwarded, the
+# client's answers standing for Windows' (inferred: the same client logic
+# for the same account and machine; the country comes from Steam's
+# servers, the Deck answer from the client's running mode). The country
+# string stays in the client's memory, which the guest reads in place.
 interface SteamUtils010 39
 0  GetSecondsSinceAppActive              unbridged u32
 1  GetSecondsSinceComputerActive         unbridged u32
 2  GetConnectedUniverse                  unbridged i32
 3  GetServerRealTime                     unbridged u32
-4  GetIPCountry                          unbridged u64
+4  GetIPCountry                          forward   u64
 5  GetImageSize                          unbridged bool
 6  GetImageRGBA                          unbridged bool
 8  GetCurrentBatteryPower                unbridged u32
@@ -216,7 +221,7 @@ interface SteamUtils010 39
 29 SetVRHeadsetStreamingEnabled          unbridged void
 30 IsSteamChinaLauncher                  unbridged bool
 31 InitFilterText                        unbridged bool
-34 IsSteamRunningOnSteamDeck             unbridged bool
+34 IsSteamRunningOnSteamDeck             forward   bool
 36 SetGameLauncherMode                   unbridged void
 37 DismissFloatingGamepadTextInput       unbridged bool
 38 DismissGamepadTextInput               unbridged bool
@@ -505,18 +510,22 @@ interface SteamUser021 32
 # exports, all resolved. No overloads; lsteamclient's parameter structs
 # for SteamInput005 list the same 47 in the same order (read for
 # behaviour only). Handles (InputHandle_t and the action handles) are
-# u64, passed as int. GetDigitalActionData's 2-byte struct comes back in
-# rax on both sides, hence u32. Left unbridged: what returns a larger
-# struct (Windows through a hidden pointer, Linux in rax:rdx or memory:
-# analog data, motion data), what returns a file path (the glyphs: Linux
-# paths, D788), the manifest path, the action-event callback (a guest
-# function the client would call) and BWaitForData (it blocks).
+# u64, passed as int. D817: the action-data structs (digital 2 bytes,
+# analog 16, motion 40) come back through MSVC's hidden pointer on
+# Windows, as the flat wrappers' disassembly shows (`lea 0x30(%rsp),%rdx`
+# before the call, the struct read through rax after), hence sret-n;
+# D791's u32 for GetDigitalActionData was wrong. BWaitForData is
+# forwarded (it blocks in the client, holding no bridge lock). Left
+# unbridged: what returns a file path (the glyphs: Linux paths, D788), the
+# manifest path, the action-event callback (a guest function the client
+# would call) and ShowBindingPanel (Steam's binding editor in the overlay,
+# a configuration write; D817).
 interface SteamInput005 47
 0  Init                                  forward   bool int
 1  Shutdown                              forward   bool
 2  SetInputActionManifestFilePath        unbridged bool path
 3  RunFrame                              forward   void int
-4  BWaitForData                          unbridged bool int int
+4  BWaitForData                          forward   bool int int
 5  BNewDataAvailable                     forward   bool
 6  GetConnectedControllers               forward   i32 ptr
 7  EnableDeviceCallbacks                 forward   void
@@ -529,11 +538,11 @@ interface SteamInput005 47
 14 DeactivateAllActionSetLayers          forward   void int
 15 GetActiveActionSetLayers              forward   i32 int ptr
 16 GetDigitalActionHandle                forward   u64 str
-17 GetDigitalActionData                  forward   u32 int int
+17 GetDigitalActionData                  forward   sret-2 int int
 18 GetDigitalActionOrigins               forward   i32 int int int ptr
 19 GetStringForDigitalActionName         forward   u64 int
 20 GetAnalogActionHandle                 forward   u64 str
-21 GetAnalogActionData                   unbridged u64
+21 GetAnalogActionData                   forward   sret-16 int int
 22 GetAnalogActionOrigins                forward   i32 int int int ptr
 23 GetGlyphPNGForActionOrigin            unbridged u64 int int int
 24 GetGlyphSVGForActionOrigin            unbridged u64 int int
@@ -541,14 +550,14 @@ interface SteamInput005 47
 26 GetStringForActionOrigin              forward   u64 int
 27 GetStringForAnalogActionName          forward   u64 int
 28 StopAnalogActionMomentum              forward   void int int
-29 GetMotionData                         unbridged u64
+29 GetMotionData                         forward   sret-40 int
 30 TriggerVibration                      forward   void int int int
 31 TriggerVibrationExtended              forward   void int int int int int
 32 TriggerSimpleHapticEvent              forward   void int int int int int int
 33 SetLEDColor                           forward   void int int int int int
 34 Legacy_TriggerHapticPulse             forward   void int int int
 35 Legacy_TriggerRepeatedHapticPulse     forward   void int int int int int int
-36 ShowBindingPanel                      forward   bool int
+36 ShowBindingPanel                      unbridged bool int
 37 GetInputTypeForHandle                 forward   i32 int
 38 GetControllerForGamepadIndex          forward   u64 int
 39 GetGamepadIndexForController          forward   i32 int
@@ -561,6 +570,11 @@ interface SteamInput005 47
 46 GetSessionInputConfigurationSettings  forward   u32
 
 # ------------------------------------------------------------- callbacks
+# ISteamFriends' PersonaStateChange_t and FriendRichPresenceUpdate_t
+# (D817): members from the public API reference; the ids are what God of
+# War (2018)'s runs show (the "no layout" lines of D815's runs).
+callback 304 PersonaStateChange_t m_ulSteamID:u64 m_nChangeFlags:i32
+callback 336 FriendRichPresenceUpdate_t m_steamIDFriend:steamid m_nAppID:u32
 # The id is what steam_api64.dll's dispatcher registers its own handler
 # for (Deadlock's, 0x13b403d9d: `mov $0x2bf,%edx`); the handler reads the
 # call handle at offset 0.
@@ -569,6 +583,9 @@ callback 703 SteamAPICallCompleted_t m_hAsyncCall:u64 m_iCallback:callback-id m_
 # m_iCallback of the SteamAPICallCompleted_t that steam-check's run gets
 # for that call.
 callback 705 CheckFileSignature_t m_eCheckFileSignature:enum
+# ISteamUserStats' UserStatsReceived_t (D817): members from the public API
+# reference; the id is what God of War (2018)'s runs show.
+callback 1101 UserStatsReceived_t m_nGameID:u64 m_eResult:enum m_steamIDUser:steamid
 
 # God of War (2018)'s steam_api64.dll (D808): slots 0 to 75 from its flat
 # exports (target/steam-layer/gow, the "flat slots" table), all resolved;
@@ -658,3 +675,105 @@ interface SteamFriends017 76
 73 ActivateGameOverlayRemotePlayTogetherInviteDialog unbridged void int
 74 RegisterProtocolInOverlayBrowser      unbridged bool str
 75 ActivateGameOverlayInviteDialogConnectString unbridged void str
+
+# SteamInput006 (D817): God of War Ragnarok's steam_api64.dll asks for it;
+# slots 0 to 47 from its flat exports (target/steam-layer/gowr, the "flat
+# slots" table), no overloads. The same methods as SteamInput005 at the
+# same slots, with SetDualSenseTriggerEffect at 47, and the same rules:
+# reads and action queries forwarded, the action-data structs through
+# MSVC's hidden pointer (sret-n). Unbridged: the manifest path (a host
+# path, D788), the action-event callback (a guest function), the glyphs
+# (host file paths), ShowBindingPanel (Steam's binding editor in the
+# overlay: the configuration write) and SetDualSenseTriggerEffect (its
+# ScePadTriggerEffectParam is not described yet).
+interface SteamInput006 48
+0  Init                                  forward   bool int
+1  Shutdown                              forward   bool
+2  SetInputActionManifestFilePath        unbridged bool path
+3  RunFrame                              forward   void int
+4  BWaitForData                          forward   bool int int
+5  BNewDataAvailable                     forward   bool
+6  GetConnectedControllers               forward   i32 ptr
+7  EnableDeviceCallbacks                 forward   void
+8  EnableActionEventCallbacks            unbridged void fnptr
+9  GetActionSetHandle                    forward   u64 str
+10 ActivateActionSet                     forward   void int int
+11 GetCurrentActionSet                   forward   u64 int
+12 ActivateActionSetLayer                forward   void int int
+13 DeactivateActionSetLayer              forward   void int int
+14 DeactivateAllActionSetLayers          forward   void int
+15 GetActiveActionSetLayers              forward   i32 int ptr
+16 GetDigitalActionHandle                forward   u64 str
+17 GetDigitalActionData                  forward   sret-2 int int
+18 GetDigitalActionOrigins               forward   i32 int int int ptr
+19 GetStringForDigitalActionName         forward   u64 int
+20 GetAnalogActionHandle                 forward   u64 str
+21 GetAnalogActionData                   forward   sret-16 int int
+22 GetAnalogActionOrigins                forward   i32 int int int ptr
+23 GetGlyphPNGForActionOrigin            unbridged u64 int int int
+24 GetGlyphSVGForActionOrigin            unbridged u64 int int
+25 GetGlyphForActionOrigin_Legacy        unbridged u64 int
+26 GetStringForActionOrigin              forward   u64 int
+27 GetStringForAnalogActionName          forward   u64 int
+28 StopAnalogActionMomentum              forward   void int int
+29 GetMotionData                         forward   sret-40 int
+30 TriggerVibration                      forward   void int int int
+31 TriggerVibrationExtended              forward   void int int int int int
+32 TriggerSimpleHapticEvent              forward   void int int int int int int
+33 SetLEDColor                           forward   void int int int int int
+34 Legacy_TriggerHapticPulse             forward   void int int int
+35 Legacy_TriggerRepeatedHapticPulse     forward   void int int int int int int
+36 ShowBindingPanel                      unbridged bool int
+37 GetInputTypeForHandle                 forward   i32 int
+38 GetControllerForGamepadIndex          forward   u64 int
+39 GetGamepadIndexForController          forward   i32 int
+40 GetStringForXboxOrigin                forward   u64 int
+41 GetGlyphForXboxOrigin                 unbridged u64 int
+42 GetActionOriginFromXboxOrigin         forward   i32 int int
+43 TranslateActionOrigin                 forward   i32 int int
+44 GetDeviceBindingRevision              forward   bool int ptr ptr
+45 GetRemotePlaySessionID                forward   u32 int
+46 GetSessionInputConfigurationSettings  forward   u32
+47 SetDualSenseTriggerEffect             unbridged void int ptr
+
+# SteamController008 (D817): both God of War games' steam_api64.dll ask
+# for it; slots 0 to 33 from their flat exports (the "flat slots" tables),
+# no overloads; signatures from the public API reference
+# (ISteamController). The same rules as SteamInput006:
+# GetGlyphForActionOrigin and GetGlyphForXboxOrigin return host file
+# paths, and ShowBindingPanel is the configuration write.
+interface SteamController008 34
+0  Init                                  forward   bool
+1  Shutdown                              forward   bool
+2  RunFrame                              forward   void
+3  GetConnectedControllers               forward   i32 ptr
+4  GetActionSetHandle                    forward   u64 str
+5  ActivateActionSet                     forward   void int int
+6  GetCurrentActionSet                   forward   u64 int
+7  ActivateActionSetLayer                forward   void int int
+8  DeactivateActionSetLayer              forward   void int int
+9  DeactivateAllActionSetLayers          forward   void int
+10 GetActiveActionSetLayers              forward   i32 int ptr
+11 GetDigitalActionHandle                forward   u64 str
+12 GetDigitalActionData                  forward   sret-2 int int
+13 GetDigitalActionOrigins               forward   i32 int int int ptr
+14 GetAnalogActionHandle                 forward   u64 str
+15 GetAnalogActionData                   forward   sret-16 int int
+16 GetAnalogActionOrigins                forward   i32 int int int ptr
+17 GetGlyphForActionOrigin               unbridged u64 int
+18 GetStringForActionOrigin              forward   u64 int
+19 StopAnalogActionMomentum              forward   void int int
+20 GetMotionData                         forward   sret-40 int
+21 TriggerHapticPulse                    forward   void int int int
+22 TriggerRepeatedHapticPulse            forward   void int int int int int int
+23 TriggerVibration                      forward   void int int int
+24 SetLEDColor                           forward   void int int int int int
+25 ShowBindingPanel                      unbridged bool int
+26 GetInputTypeForHandle                 forward   i32 int
+27 GetControllerForGamepadIndex          forward   u64 int
+28 GetGamepadIndexForController          forward   i32 int
+29 GetStringForXboxOrigin                forward   u64 int
+30 GetGlyphForXboxOrigin                 unbridged u64 int
+31 GetActionOriginFromXboxOrigin         forward   i32 int int
+32 TranslateActionOrigin                 forward   i32 int int
+33 GetControllerBindingRevision          forward   bool int ptr ptr

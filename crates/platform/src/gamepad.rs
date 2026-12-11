@@ -15,6 +15,7 @@
 //! joystick <label> <vendor> <product> <axes> <buttons> <hats> <name...>
 //! hat <label> <hat> <position>
 //! sync
+//! follow
 //! ```
 //!
 //! - `attach` makes an SDL virtual joystick of type gamepad (15 buttons and
@@ -44,6 +45,12 @@
 //! - `sync` ends a step. The lines before the first `sync` are applied when
 //!   the gamepad part starts; each `XInputEnable(TRUE)` the program makes
 //!   applies the next step, then pumps, before it returns.
+//! - `follow` (D817) ends the script's steps: from there on, each complete
+//!   line in the file (the lines after `follow` in it, then any appended
+//!   later) is applied at the next pump, as it arrives, whatever the
+//!   program calls. It drives a program that never calls XInputEnable,
+//!   such as a game, from a test harness writing the file; `sync` is
+//!   ignored there.
 //!
 //! A line that fails (a failed check, an SDL error, a malformed line) is
 //! reported back; the runtime logs it as `gamepad-test FAIL <line>`.
@@ -78,6 +85,8 @@ pub fn test_script() -> Option<Result<String, String>> {
 pub struct Script {
     steps: Vec<Vec<(String, TestStep)>>,
     next: usize,
+    /// The byte offset in the script's text just after its `follow` line.
+    follow: Option<usize>,
 }
 
 const BUTTONS: [&str; 15] = [
@@ -197,19 +206,56 @@ impl Script {
     /// Parse a script's text; the first malformed line is the error.
     pub fn parse(text: &str) -> Result<Self, String> {
         let mut steps = vec![Vec::new()];
-        for (n, raw) in text.lines().enumerate() {
+        let mut at = 0;
+        for (n, raw) in text.split_inclusive('\n').enumerate() {
+            at += raw.len();
             let line = raw.trim();
             if line.is_empty() || line.starts_with('#') {
                 continue;
+            }
+            if line == "follow" {
+                return Ok(Script { steps, next: 0, follow: Some(at) });
             }
             match action(line).map_err(|e| format!("line {}: {e}", n + 1))? {
                 Some(a) => steps.last_mut().expect("a step").push((line.to_string(), a)),
                 None => steps.push(Vec::new()),
             }
         }
-        Ok(Script { steps, next: 0 })
+        Ok(Script { steps, next: 0, follow: None })
     }
 
+    /// Where the followed part of the file starts (D817): the byte offset
+    /// just after the `follow` line, if the script has one.
+    pub fn follow(&self) -> Option<usize> {
+        self.follow
+    }
+}
+
+/// Each followed line with its parsed step, as [`follow_lines`] gives them.
+pub type FollowedLines = Vec<(String, Result<TestStep, String>)>;
+
+/// The actions of the complete lines of `text` (a followed part of the
+/// script, D817), in order: each line with its action or why it failed.
+/// Comments, blank lines and `sync` are skipped. Returns how many bytes
+/// were taken (up to the last newline).
+pub fn follow_lines(text: &[u8]) -> (FollowedLines, usize) {
+    let taken = text.iter().rposition(|&b| b == b'\n').map_or(0, |p| p + 1);
+    let mut out = Vec::new();
+    for raw in String::from_utf8_lossy(&text[..taken]).lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        match action(line) {
+            Ok(Some(a)) => out.push((line.to_string(), Ok(a))),
+            Ok(None) => {}
+            Err(e) => out.push((line.to_string(), Err(e))),
+        }
+    }
+    (out, taken)
+}
+
+impl Script {
     /// The next step's lines, none once every step was taken.
     pub fn next_step(&mut self) -> Vec<(String, TestStep)> {
         let step = self.steps.get(self.next).cloned().unwrap_or_default();
@@ -341,5 +387,22 @@ mod tests {
             assert!(e.starts_with("line 2: "), "{bad}: {e}");
         }
         assert_eq!(Script::parse("").unwrap().next_step(), []);
+    }
+
+    /// D817: `follow` ends the steps; the followed lines are parsed as they
+    /// arrive, complete lines only.
+    #[test]
+    fn a_followed_script_takes_complete_lines() {
+        let text = "attach p1 045e 028e wired rumble Pad\nsync\nfollow\nbutton p1 south down\n";
+        let mut s = Script::parse(text).unwrap();
+        assert_eq!(s.follow(), Some(text.len() - "button p1 south down\n".len()));
+        assert_eq!(s.next_step().len(), 1);
+        assert!(s.next_step().is_empty(), "nothing after follow is a step");
+        let (lines, taken) = follow_lines(b"button p1 south up\n# c\nsync\npress p1\naxis p1 leftx 3");
+        assert_eq!(taken, "button p1 south up\n# c\nsync\npress p1\n".len());
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0].1, Ok(TestStep::Button { label: "p1".into(), button: 0, down: false }));
+        assert!(lines[1].1.is_err());
+        assert_eq!(follow_lines(b"axis p1 leftx 3").1, 0);
     }
 }

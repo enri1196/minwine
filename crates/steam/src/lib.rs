@@ -42,6 +42,17 @@ pub trait Host {
     /// Call the Linux method at `linux_slot` of `object`; `name` is for
     /// the fault handler.
     fn call(&self, name: &'static str, object: u64, linux_slot: u16, args: &[u64]) -> u64;
+    /// The same, for a method returning a struct of 9 to 16 bytes in
+    /// `rax:rdx` (D817): both registers, `rax` low.
+    fn call_wide(&self, name: &'static str, object: u64, linux_slot: u16, args: &[u64]) -> u128 {
+        u128::from(self.call(name, object, linux_slot, args))
+    }
+    /// The same, for a method returning a struct of more than 16 bytes
+    /// through a hidden pointer before `this` (D817): written to `out`.
+    fn call_sret(&self, name: &'static str, object: u64, linux_slot: u16, out: &mut [u8], args: &[u64]) {
+        let _ = (name, object, linux_slot, args);
+        out.fill(0);
+    }
     /// The host function answering "registered" (D787 §6).
     fn callback_registered_fn(&self) -> u64;
     /// `Steam_BGetCallback(pipe)`: the next callback, if any.
@@ -214,6 +225,7 @@ fn masked(ret: Ret, rax: u64) -> u64 {
         Ret::Bool => u64::from(rax & 0xff != 0),
         Ret::I32 | Ret::U32 => u64::from(rax as u32),
         Ret::U64 | Ret::SretU64 | Ret::Interface(_) => rax,
+        Ret::Sret(_) => 0,
     }
 }
 
@@ -431,6 +443,9 @@ impl Engine {
                         return Ok(0);
                     }
                 }
+                if let Ret::Sret(n) = m.ret {
+                    return self.struct_return(host, mem, m, address, args, block, usize::from(n));
+                }
                 if let Ret::Interface(n) = m.ret {
                     let wanted = read_cstr(mem, args[usize::from(n)])?;
                     let Some(i) = self.bridged(log, &wanted) else { return Ok(0) };
@@ -440,6 +455,45 @@ impl Engine {
                 Ok(masked(m.ret, host.call(m.name, address, m.linux, args)))
             }
         }
+    }
+
+    /// A method returning an `n`-byte struct (D817): the Linux call by its
+    /// size class, the bytes written at the guest's pointer (the block slot
+    /// after the arguments), which is the result.
+    #[allow(clippy::too_many_arguments)]
+    fn struct_return(
+        &self,
+        host: &dyn Host,
+        mem: &dyn Memory,
+        m: &Method,
+        address: u64,
+        args: &[u64],
+        block: &[u64; BLOCK_SLOTS],
+        n: usize,
+    ) -> Result<u64, CallError> {
+        let ret = block[2 + m.args.len()];
+        if ret == 0 || n > steam::MAX_SRET {
+            return Err(CallError::Fault);
+        }
+        // The struct's bytes as the Linux call left them: in rax, in
+        // rax:rdx (rax low), or in a buffer; its layout is the guest's.
+        let wide;
+        let mut buf = [0u8; steam::MAX_SRET];
+        let bytes: &[u8] = if n <= 16 {
+            wide = if n <= 8 {
+                u128::from(host.call(m.name, address, m.linux, args))
+            } else {
+                host.call_wide(m.name, address, m.linux, args)
+            }
+            .to_le_bytes();
+            wide.get(..n).ok_or(CallError::Fault)?
+        } else {
+            let out = buf.get_mut(..n).ok_or(CallError::Fault)?;
+            host.call_sret(m.name, address, m.linux, out, args);
+            out
+        };
+        mem.write(ret, bytes).map_err(|_| CallError::Fault)?;
+        Ok(ret)
     }
 
     /// The number of the host hook function for the warning hook that

@@ -720,6 +720,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "dsound"
+version = "0.0.0"
+dependencies = [
+ "nt-types",
+]
+
+[[package]]
 name = "dunce"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"

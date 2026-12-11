@@ -1,0 +1,13 @@
+[package]
+name = "dsound"
+description = "DirectSound's pure logic (M11, D818): dsound.h's HRESULTs, flags, limits and interface identifiers, the buffer descriptions and wave formats DirectSound accepts, Lock's regions and the play and write cursors, volume and pan in hundredths of a decibel, the channel matrices, and the resampling mixer guest-dlls/dsound runs on its mixing thread. no_std; tested on the host. Its one dependency is nt-types, for the Windows structures it reads and builds (D688 rule 5)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+nt-types.workspace = true
+
+[lints]
+workspace = true

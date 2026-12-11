@@ -1,0 +1,29 @@
+[package]
+# The package is not `dsound`: that is crates/dsound's, and one lockfile
+# cannot hold two path packages of one name. The library, and so the DLL,
+# is `dsound` (as winmm's, D505 item 1).
+name = "dsound-dll"
+description = "Our dsound.dll (M11, D818): DirectSoundCreate and DirectSoundCreate8, IDirectSound8 and IDirectSoundBuffer8 over our mmdevapi.dll, each device object's mixing thread a shared-mode WASAPI client that mixes the playing buffers (format, frequency, volume and pan) as Windows' DirectSound does since Vista."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+name = "dsound"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nt-types.workspace = true
+guest-common.workspace = true
+ds.workspace = true
+wasapi.workspace = true
+
+[build-dependencies]
+guest-build.workspace = true
+
+[lints]
+workspace = true

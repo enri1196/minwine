@@ -1,0 +1,18 @@
+; Exports of our dsound.dll (M11, D818) at Windows' ordinals: DirectSoundCreate
+; 1, DirectSoundEnumerateA 2, DirectSoundEnumerateW 3, DirectSoundCreate8 11.
+; No native export dump of dsound.dll is on file: the ordinals are the ones
+; Windows' dsound.dll is known to export them at (old programs import
+; DirectSoundCreate by ordinal 1), to confirm in a native run (D818). The
+; other eight exports of Windows' dsound.dll (DllCanUnloadNow 4,
+; DllGetClassObject 5, DirectSoundCaptureCreate 6, DirectSoundCaptureEnumerateA
+; 7, DirectSoundCaptureEnumerateW 8, GetDeviceID 9, DirectSoundFullDuplexCreate
+; 10, DirectSoundCaptureCreate8 12) stay absent: GetProcAddress returns NULL
+; and the runtime logs the name, and a static import of one binds to a
+; fail-closed thunk (D735's rule for what minwine does not implement).
+; DllMain is not exported (D11).
+LIBRARY dsound.dll
+EXPORTS
+DirectSoundCreate @1
+DirectSoundEnumerateA @2
+DirectSoundEnumerateW @3
+DirectSoundCreate8 @11

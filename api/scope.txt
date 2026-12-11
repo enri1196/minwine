@@ -64,8 +64,9 @@ tier dwmapi.dll                    later
 tier dbghelp.dll                   later
 # D735: the absent DLLs (docs/absent-dlls.txt), tracked so the ledger gives
 # each of their exports an explicit post-M9 row (rules absent-*); winhttp
-# (D750), usp10 (D752), comdlg32 and winspool (D753), secur32 (D779) and
-# iphlpapi (D808) left the list and keep their tier lines here;
+# (D750), usp10 (D752), comdlg32 and winspool (D753), secur32 (D779),
+# iphlpapi (D808) and dsound (D818) left the list and keep their tier lines
+# here;
 # ws2_32 is tracked above.
 tier comdlg32.dll                  later
 tier dsound.dll                    later
@@ -229,6 +230,10 @@ plan rpcrt4.dll UuidCreate M11
 # D808: iphlpapi's GetAdaptersInfo, answering ERROR_NO_DATA (limit
 # iphlpapi-adapters); iphlpapi leaves the absent list.
 plan iphlpapi.dll GetAdaptersInfo M11
+# D818: dsound's DirectSoundCreate, DirectSoundCreate8 and
+# DirectSoundEnumerateA/W, over our mmdevapi.dll (God of War (2018)'s Bink
+# videos); dsound leaves the absent list.
+plan dsound.dll DirectSoundCreate|DirectSoundCreate8|DirectSoundEnumerateA|DirectSoundEnumerateW M11
 
 # ------------------------------------------------------- image sections
 # M9 Task 46 (D445): NtQuerySection, which image sections need, and the

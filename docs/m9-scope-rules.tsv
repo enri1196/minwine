@@ -109,7 +109,7 @@ t46-usp10	^usp10[.]dll$	^(ScriptItemize|ScriptShape|ScriptPlace|ScriptLayout|Scr
 t46-comdlg32	^comdlg32[.]dll$	^(ChooseColorA|ChooseColorW|ChooseFontA|ChooseFontW|CommDlgExtendedError|DllCanUnloadNow|DllGetClassObject|GetOpenFileNameA|GetOpenFileNameW|GetSaveFileNameA|GetSaveFileNameW|PrintDlgA|PrintDlgExW|PrintDlgW)$	T46	target-blockers
 t46-winspool	^winspool[.]drv$	^(ClosePrinter|DeviceCapabilitiesW|DocumentPropertiesW|EnumPrintersW|GetDefaultPrinterW|GetPrinterW|OpenPrinterW)$	T46	target-blockers
 # D735: the absent DLLs (docs/absent-dlls.txt), one rule each:
-# comdlg32 and winspool (D753), secur32 (D779) and iphlpapi (D808) are no longer absent but keep their rules for their other exports. present in System32 with no
+# comdlg32 and winspool (D753), secur32 (D779), iphlpapi (D808) and dsound (D818) are no longer absent but keep their rules for their other exports. present in System32 with no
 # exports so programs load, every function explicitly post-M9 until a decision moves it.
 absent-comdlg32	^comdlg32[.]dll$	.	POST	absent-dll
 absent-dsound	^dsound[.]dll$	.	POST	absent-dll

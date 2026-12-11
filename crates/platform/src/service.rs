@@ -366,10 +366,30 @@ pub struct SdlBackend {
     owner: sys::sdl::Owner,
     /// The gamepad test script (D454), when one was given.
     script: Option<crate::gamepad::Script>,
+    /// A followed script (D817): its file and the offset read up to.
+    follow: Option<(std::fs::File, u64)>,
 }
 impl SdlBackend {
     pub fn new() -> Result<Self, String> {
-        Ok(Self { owner: sys::sdl::Owner::new()?, script: None })
+        Ok(Self { owner: sys::sdl::Owner::new()?, script: None, follow: None })
+    }
+
+    /// Apply the complete lines appended to a followed script since the
+    /// last pump (D817); a failed line is logged.
+    fn follow_script(&mut self) {
+        use std::io::{Read, Seek, SeekFrom};
+        let Some((file, at)) = self.follow.as_mut() else { return };
+        let mut buf = Vec::new();
+        if file.seek(SeekFrom::Start(*at)).is_err() || file.take(1 << 16).read_to_end(&mut buf).is_err() {
+            return;
+        }
+        let (lines, taken) = crate::gamepad::follow_lines(&buf);
+        *at += taken as u64;
+        for (line, step) in lines {
+            if let Err(e) = step.and_then(|s| self.owner.test_step(&s)) {
+                eprintln!("minwine: gamepad-test FAIL {line} ({e})");
+            }
+        }
     }
 
     /// Apply the script's next step: its failed lines, one per line.
@@ -396,7 +416,18 @@ impl Backend for SdlBackend {
                 }
                 let mut failed = Vec::new();
                 match script.map(|t| crate::gamepad::Script::parse(&t)) {
-                    Some(Ok(s)) => self.script = Some(s),
+                    Some(Ok(s)) => {
+                        // A followed script (D817): the file is read again
+                        // from just after its `follow` line, at each pump.
+                        if let Some(at) = s.follow() {
+                            let file = std::env::var_os(crate::gamepad::TEST_SCRIPT_VAR).map(std::fs::File::open);
+                            match file {
+                                Some(Ok(f)) => self.follow = Some((f, at as u64)),
+                                _ => failed = b"follow: the script file could not be opened again\n".to_vec(),
+                            }
+                        }
+                        self.script = Some(s)
+                    }
                     Some(Err(e)) => failed = format!("script: {e}\n").into_bytes(),
                     None => {}
                 }
@@ -456,9 +487,11 @@ impl Backend for SdlBackend {
         self.owner.initialize_video()
     }
     fn pump(&mut self) {
+        self.follow_script();
         self.owner.pump();
     }
     fn shutdown(&mut self) {
+        self.follow = None;
         self.owner.shutdown();
         self.owner.stop_gamepads();
     }

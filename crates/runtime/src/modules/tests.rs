@@ -518,20 +518,22 @@ fn an_absent_dll_loads_and_its_imports_fail_closed() {
     let (mut e, mut m) = (env(), modules());
     e.sys("kernel32.dll", plain_dll());
     e.sys("kernelbase.dll", plain_dll());
-    for n in ["dsound.dll", "wldap32.dll"] {
+    for n in ["normaliz.dll", "wldap32.dll"] {
         e.sys(n, pe::absent_dll_image(n));
     }
     let mut exe = fixture("fixexe.exe");
+    // `normaliz` with no extension (the loader adds `.dll`), in the 10
+    // bytes of `fixdll.dll`.
     while let Some(i) = exe.windows(10).position(|w| w.eq_ignore_ascii_case(b"fixdll.dll")) {
-        exe[i..i + 10].copy_from_slice(b"dsound.dll");
+        exe[i..i + 10].copy_from_slice(b"normaliz\0\0");
     }
     m.load_exe(&mut e, r"C:\app\app.exe", &exe).unwrap();
-    let w = m.get("dsound.dll").unwrap().clone();
+    let w = m.get("normaliz.dll").unwrap().clone();
     assert!(!w.synthetic);
-    assert_eq!(w.path, r"C:\Windows\System32\dsound.dll");
+    assert_eq!(w.path, r"C:\Windows\System32\normaliz.dll");
     let names: Vec<_> = (0..).map_while(|i| m.thunk_name(i)).collect();
-    assert!(names.contains(&"dsound.dll!fix_add"), "{names:?}");
-    assert!(names.contains(&"dsound.dll!#2"), "by ordinal: {names:?}");
+    assert!(names.contains(&"normaliz.dll!fix_add"), "{names:?}");
+    assert!(names.contains(&"normaliz.dll!#2"), "by ordinal: {names:?}");
     assert!(!e.logs.iter().any(|l| l.contains("not available")), "not synthesized: {:?}", e.logs);
     let d = m.load_dynamic(&mut e, &Request::Name("wldap32.dll".into()), Search::DEFAULT).unwrap();
     assert_eq!(m.by_base(d.base).unwrap().path, r"C:\Windows\System32\wldap32.dll");
@@ -540,7 +542,7 @@ fn an_absent_dll_loads_and_its_imports_fail_closed() {
         Err(NtStatus::PROCEDURE_NOT_FOUND)
     );
     assert_eq!(m.procedure(&mut e, w.base, &Symbol::Ordinal(3)).map(|r| r.0), Err(NtStatus::ORDINAL_NOT_FOUND));
-    assert_eq!(e.misses, ["wldap32.dll!ldap_initW (absent DLL, D735)", "dsound.dll!#3 (absent DLL, D735)"]);
+    assert_eq!(e.misses, ["wldap32.dll!ldap_initW (absent DLL, D735)", "normaliz.dll!#3 (absent DLL, D735)"]);
     // A miss in a DLL that is not absent is named too, without the marker;
     // nothing reaches the broker's log (stderr).
     let n = e.logs.len();

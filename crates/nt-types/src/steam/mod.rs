@@ -149,7 +149,18 @@ pub enum Ret {
     /// An 8-byte class: through a hidden pointer after `this` on Windows,
     /// in `rax` on Linux.
     SretU64,
+    /// A struct of `n` bytes returned by value (D817): through a hidden
+    /// pointer after `this` on Windows (MSVC returns every struct from an
+    /// instance method that way); on Linux in `rax` up to 8 bytes, in
+    /// `rax:rdx` up to 16 (integer-class members only), else through a
+    /// hidden pointer before `this`. The layouts agree; the host writes
+    /// the bytes at the guest's pointer, which follows the arguments in
+    /// the block.
+    Sret(u8),
 }
+
+/// The largest [`Ret::Sret`] struct.
+pub const MAX_SRET: usize = 64;
 
 /// An argument kind (after `this`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,0 +1,77 @@
+//! Our dsound.dll (M11, D818): DirectSound over our mmdevapi.dll, as
+//! Windows' DirectSound sits on WASAPI since Vista.
+//!
+//! - [`device`]: `DirectSoundCreate`, `DirectSoundCreate8`,
+//!   `DirectSoundEnumerateA/W` and the device object's `IDirectSound8`;
+//! - [`buffer`]: the primary and secondary buffers' `IDirectSoundBuffer8`;
+//! - [`mixer`]: each device object's mixing thread, a shared-mode WASAPI
+//!   client that mixes the playing buffers;
+//! - [`state`]: the process's table of device objects and buffers, under
+//!   one SRW lock, and the COM blocks the program holds;
+//! - [`com`]: the mixing thread's COM client of mmdevapi;
+//! - [`base`]: the log and the vtables.
+//!
+//! The logic that can be tested on the host is in `crates/dsound`.
+
+#![no_std]
+#![allow(non_snake_case)]
+
+extern crate alloc;
+
+guest_common::explicit_allocators_only!();
+
+#[cfg(windows)]
+core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
+
+/// `f!(function)`: a function's guest address, for a vtable or a thread.
+pub(crate) use guest_common::fn_addr as f;
+
+pub mod base;
+pub mod buffer;
+pub mod com;
+pub mod device;
+mod imports;
+pub mod mixer;
+pub mod ptr;
+pub mod state;
+
+const DLL_PROCESS_ATTACH: u32 = 1;
+
+/// The table and the vtables, made once at process attach; FALSE without
+/// memory.
+extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 {
+    if reason != DLL_PROCESS_ATTACH {
+        return 1;
+    }
+    u32::from(state::init() && device::init() && buffer::init())
+}
+
+guest_common::dll_entry!(dll_main);
+
+// Export `name` at its `exports.def` ordinal (D818).
+guest_common::own_entry! {
+    DirectSoundCreate, DirectSoundEnumerateA, DirectSoundEnumerateW, DirectSoundCreate8,
+}
+
+/// `HRESULT DirectSoundCreate(LPCGUID, LPDIRECTSOUND *, LPUNKNOWN)`: a
+/// device object that answers `IDirectSound`.
+pub extern "system" fn DirectSoundCreate(guid: u64, out: u64, outer: u64) -> u32 {
+    device::create(guid, out, outer, false)
+}
+
+/// `HRESULT DirectSoundCreate8(LPCGUID, LPDIRECTSOUND8 *, LPUNKNOWN)`: a
+/// device object that answers `IDirectSound8` too, its buffers
+/// `IDirectSoundBuffer8`.
+pub extern "system" fn DirectSoundCreate8(guid: u64, out: u64, outer: u64) -> u32 {
+    device::create(guid, out, outer, true)
+}
+
+/// `HRESULT DirectSoundEnumerateA(LPDSENUMCALLBACKA, LPVOID)`.
+pub extern "system" fn DirectSoundEnumerateA(callback: u64, context: u64) -> u32 {
+    device::enumerate(callback, context, false)
+}
+
+/// `HRESULT DirectSoundEnumerateW(LPDSENUMCALLBACKW, LPVOID)`.
+pub extern "system" fn DirectSoundEnumerateW(callback: u64, context: u64) -> u32 {
+    device::enumerate(callback, context, true)
+}

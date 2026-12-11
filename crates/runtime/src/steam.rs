@@ -70,6 +70,16 @@ impl Host for SysHost {
             .expect("the generated table bounds every argument count")
     }
 
+    fn call_wide(&self, name: &'static str, object: u64, linux_slot: u16, args: &[u64]) -> u128 {
+        sys::steam::running(name, || sys::steam::call_method_wide(object, linux_slot, args))
+            .expect("the generated table bounds every argument count")
+    }
+
+    fn call_sret(&self, name: &'static str, object: u64, linux_slot: u16, out: &mut [u8], args: &[u64]) {
+        sys::steam::running(name, || sys::steam::call_method_sret(object, linux_slot, out, args))
+            .expect("the generated table bounds every argument count")
+    }
+
     fn callback_registered_fn(&self) -> u64 {
         sys::steam::callback_registered_fn()
     }

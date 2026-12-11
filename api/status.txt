@@ -4940,3 +4940,11 @@ wsock32.dll recvfrom                                   implemented   # its own c
 d3dcompiler_47.dll D3DReflect                          tested   tests=conformance:m11_d3dreflect,dxbc   # ID3D11ShaderReflection over a copy of the container; ID3D12ShaderReflection not answered; RDEF/STAT layouts inferred (D807)
 rpcrt4.dll UuidCreate                                  tested   tests=conformance:m11_rpcrt4   # a random version 4 UUID from ProcessPrng; RPC_S_INVALID_ARG for NULL inferred (D808)
 iphlpapi.dll GetAdaptersInfo                           partial  tests=conformance:m11_rpcrt4   # ERROR_NO_DATA: no adapters are reported (limit iphlpapi-adapters, D808)
+
+# D818 (M11): dsound over our mmdevapi.dll, for God of War (2018)'s Bink
+# videos; the logic is in crates/dsound. No conformance case yet (it would
+# play audio).
+dsound.dll DirectSoundCreate                          partial  tests=dsound::tests   # the default render endpoint only (NULL, DSDEVID_DefaultPlayback, DSDEVID_DefaultVoicePlayback; another GUID DSERR_NODRIVER); IDirectSound8's methods and IDirectSoundBuffer8's (Lock, Play, Stop, cursors, volume, pan, frequency, primary format), one mixing thread per object, a shared-mode WASAPI client; no 3D, notifications, effects or primary-buffer writing (logged); answers Microsoft's pages, inferred where D818 says (D818)
+dsound.dll DirectSoundCreate8                         partial  tests=dsound::tests   # as DirectSoundCreate, the object answering IDirectSound8 and its buffers IDirectSoundBuffer8 (D818)
+dsound.dll DirectSoundEnumerateA                      partial  tests=dsound::tests   # the "Primary Sound Driver" entry (NULL GUID) only; no per-endpoint entry (D818)
+dsound.dll DirectSoundEnumerateW                      partial  tests=dsound::tests   # the "Primary Sound Driver" entry (NULL GUID) only; no per-endpoint entry (D818)

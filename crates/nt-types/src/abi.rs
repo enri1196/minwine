@@ -35,6 +35,7 @@ mod console;
 mod d3dcompiler;
 mod delayload;
 mod dinput;
+mod dsound;
 mod except;
 mod file;
 mod firmware;
@@ -104,6 +105,7 @@ pub use dinput::{
     DiDeviceObjectInstanceW, DiObjectDataFormat, DiPropDword, DiPropGuidAndPath, DiPropHeader, DiPropPointer,
     DiPropRange, DiPropString,
 };
+pub use dsound::{DSBUFFERDESC1_SIZE, DsBufferDesc, DsCaps, DsbCaps, IDirectSound8Vtbl, IDirectSoundBuffer8Vtbl};
 pub use except::{
     Address64, Context, DispatcherContext, ExceptionFrame, ExceptionRecord, JumpBuffer, KnonvolatileContextPointers,
     M128A, MachineFrame, RuntimeFunction, ScopeTable, ScopeTableEntry, SetjmpFloat128, StackFrame64, SymbolInfo,

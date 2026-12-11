@@ -475,3 +475,32 @@ fn a_path_argument_must_be_a_bare_name() {
     assert!(r.lines.borrow().iter().any(|l| l.contains("CheckFileSignature got a path")));
     assert_eq!(r.call(op::METHOD, &[utils, 19, 0]), Err(CallError::Fault));
 }
+
+/// D817: a struct return is written at the guest's pointer after the
+/// arguments, by its size class, and the pointer is the result.
+#[test]
+fn struct_returns_are_written_at_the_guests_pointer() {
+    let mut r = Run::new();
+    r.m.put(0x800, b"SteamController008\0");
+    r.call(op::INIT, &[1, 480]).unwrap();
+    let ctrl = r.call(op::CREATE_INTERFACE, &[0x800]).unwrap();
+    assert_ne!(ctrl, 0);
+    // GetDigitalActionData (2 bytes, rax on Linux).
+    *r.h.rax.borrow_mut() = 0xAAAA_0101;
+    assert_eq!(r.call(op::METHOD, &[ctrl, 12, 7, 9, OUT]), Ok(OUT));
+    assert_eq!(r.h.calls.borrow().last().unwrap().2, vec![7, 9], "the pointer is not an argument");
+    assert_eq!(r.m.get(OUT, 2), [1, 1]);
+    // GetAnalogActionData (16 bytes, rax:rdx; the fake's rdx is 0).
+    *r.h.rax.borrow_mut() = 0x3F80_0000_0000_0001;
+    assert_eq!(r.call(op::METHOD, &[ctrl, 15, 7, 9, OUT]), Ok(OUT));
+    assert_eq!(r.m.get(OUT, 16), [1, 0, 0, 0, 0, 0, 0x80, 0x3F, 0, 0, 0, 0, 0, 0, 0, 0]);
+    // GetMotionData (40 bytes, through the host's buffer).
+    r.m.put(OUT, &[0xEE; 40]);
+    assert_eq!(r.call(op::METHOD, &[ctrl, 20, 7, OUT]), Ok(OUT));
+    assert_eq!(r.m.get(OUT, 40), [0; 40]);
+    // No pointer, or one the guest cannot write: a fault, nothing written.
+    assert_eq!(r.call(op::METHOD, &[ctrl, 12, 7, 9, 0]), Err(CallError::Fault));
+    assert_eq!(r.call(op::METHOD, &[ctrl, 12, 7, 9, 0x10]), Err(CallError::Fault));
+    // ShowBindingPanel stays unbridged.
+    assert_eq!(r.call(op::METHOD, &[ctrl, 25, 7]), Err(CallError::NotBridged));
+}

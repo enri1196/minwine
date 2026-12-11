@@ -599,6 +599,7 @@ each DLL's `build.rs`.
 | d3dcompiler_47.dll (M11, D807) | `0x3FF8_3500_0000` |
 | rpcrt4.dll (M11, D808) | `0x3FF8_3600_0000` |
 | iphlpapi.dll (M11, D808) | `0x3FF8_3700_0000` |
+| dsound.dll (M11, D818) | `0x3FF8_3800_0000` |
 
 The absent DLLs of `docs/absent-dlls.txt` (D735) are not built from
 `guest-dlls/`: `cargo xtask guest-dlls` writes each as a PE with no
@@ -3691,6 +3692,7 @@ rumble <label> <low> <high>
 joystick <label> <vendor hex> <product hex> <axes> <buttons> <hats> <name...>
 hat <label> <hat> <position>
 sync
+follow
 ```
 
 `attach` makes an SDL virtual joystick of type gamepad (15 buttons, 6 axes,
@@ -3716,7 +3718,12 @@ as `gamepad-test FAIL <line> (<reason>)`. While a script runs, the gamepad
 part opens only the pads and joysticks the script attached: a real pad on
 the host gets no slot and a real joystick is not opened
 (`Owner::gamepads_virtual_only`). DirectInput's calls do not advance the
-steps; only `XInputEnable(TRUE)` does.
+steps; only `XInputEnable(TRUE)` does. `follow` (D817) ends the steps:
+the file is opened again at start and, at every pump, each complete line
+after the `follow` line (those in the file at start, then those appended
+later) is applied as it arrives, `sync` ignored; a failed line is logged
+the same way. It drives a program that never calls XInputEnable, a game,
+from a harness appending to the file.
 
 **`xinput1_4.dll`** (M9 Task 29, D452 to D456) is a guest DLL at
 `0x3FF8_1600_0000` that imports nothing; it reaches the runtime only
@@ -4537,6 +4544,54 @@ context was refused`, `xaudio2: the engine thread did not end within 10 s`,
 `xaudio2: combase's CoGetApartmentType is missing; the caller's COM state
 is not checked`.
 
+## M11 DirectSound (D818)
+
+The guest DLL **`dsound.dll`** (`0x3FF8_3800_0000`, imports ntdll and
+kernelbase; combase and mmdevapi are loaded by its mixing threads) is
+DirectSound over our mmdevapi.dll. It adds no window-bridge operation, no
+syscall and no host code: each device object's mixing thread is an
+ordinary WASAPI client (D500's layering), so the audio service sees it as
+one more shared-mode stream.
+
+**Exports**, at Windows' ordinals (not yet confirmed by a native export
+dump, D818): `DirectSoundCreate` 1, `DirectSoundEnumerateA` 2,
+`DirectSoundEnumerateW` 3, `DirectSoundCreate8` 11. Windows' other eight
+exports (`DllCanUnloadNow` 4, `DllGetClassObject` 5, the capture and
+full-duplex functions 6 to 8, 10 and 12, `GetDeviceID` 9) are absent
+(GetProcAddress NULL, D735's rule).
+
+**Objects.** Each COM object the program holds is a zeroed 16-byte
+process-heap block, `dsound::state::Object`: its vtable at 0 and its slot
+in the DLL's table at 8, reached only through `GuestPtr` projections (D688
+rules 1 and 2). A device object answers `IDirectSound8`'s 12 slots
+(`nt_types::abi::IDirectSound8Vtbl`), a buffer `IDirectSoundBuffer8`'s 24
+(`IDirectSoundBuffer8Vtbl`); one interface pointer serves every interface
+an object answers. Reference counts, formats, positions and the endpoint
+stream live in the table: process-heap boxes under one SRW lock, at most
+16 device objects and 1024 buffers (`DSERR_OUTOFMEMORY` and a log line
+past them). `DSBUFFERDESC` (40 bytes; the 24-byte DirectX 3 form is
+taken), `DSCAPS` (96) and `DSBCAPS` (20) are `nt_types::abi`'s
+`DsBufferDesc`, `DsCaps` and `DsbCaps`.
+
+**Mixing thread.** One per device object, started by `DirectSoundCreate`
+(which waits for its client: none is `DSERR_NODRIVER`) and ended by the
+object's last `Release` (waited for up to 10 s). It joins its own MTA,
+activates IAudioClient on the default render endpoint, and initializes it
+shared, event-driven, 40 ms, `AUTOCONVERTPCM | SRC_DEFAULT_QUALITY`, in
+the endpoint's mix format as 32-bit float `WAVEFORMATEXTENSIBLE` (at most
+8 channels). The stream starts at the first `Play` and runs, silent when
+nothing plays, until the thread ends. Buffers keep their device's table
+entry, so a buffer may outlive its device object's thread.
+
+**Log lines**, each once per process: `dsound: COM or mmdevapi is not
+available`, `dsound: no render endpoint took the stream`, `dsound: the
+mixing thread could not start`, `dsound: the render endpoint went`,
+`dsound: IDirectSoundNotify is not served`, `dsound: IDirectSound3DBuffer
+and IDirectSound3DListener are not served`, `dsound: a DSBCAPS_CTRL3D
+buffer plays without 3D processing`, `dsound: buffer effects (SetFX) are
+not served`, `dsound: writing the primary buffer is not served`,
+`dsound: SetSpeakerConfig changes nothing`, and the table-full lines.
+
 ## M9 console (D650 to D655, D658, D660)
 
 - **`MinwineConsole` = 154** (`Broker`, seven arguments: Handle, Operation,
@@ -5210,7 +5265,14 @@ is not checked`.
     version argument first: a version the table lacks is 0 without a call.
     `sret-u64` (MSVC's hidden return pointer, `CSteamID`): the host
     answers the value, the thunk writes it through the pointer and returns
-    the pointer. `Refuse` is logged once and answers 0. `CallbackCheck`
+    the pointer. `sret-<n>` (D817, a struct of `n` bytes, at most 64,
+    which MSVC returns from an instance method through the hidden
+    pointer): the thunk puts the pointer in the block slot after the
+    arguments; the host calls the Linux method by the struct's size class
+    (`rax` up to 8 bytes, `rax:rdx` up to 16, a host buffer passed before
+    `this` above that), writes the bytes at the pointer and answers it; a
+    NULL or unwritable pointer is `STATUS_ACCESS_VIOLATION` and the thunk
+    zeroes the struct. `Refuse` is logged once and answers 0. `CallbackCheck`
     passes the host's own function, which answers "registered", in place
     of the guest's. `WarningHook` (D788) passes one of the host's hook
     functions, one per such slot, in place of the guest's (NULL stays
