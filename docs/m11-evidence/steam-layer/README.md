@@ -379,3 +379,22 @@ Version (`m11_version_probe-stdout.txt`), observed:
   functions' errors (D797).
 - `m11_wsock32_probe`: wsock32's export table and option numbers (D801).
 - `m11_start_context`: a second sample of D799's 0x798 start gap.
+
+### Native run 48735496584 (windows-2025, commit 2b7e86ed)
+
+`run-48735496584/` is the artifact `m11-steam-windows-48735496584`, filed
+unedited. `sha256sum -c SHA256SUMS` passes. All six probes exit 0, and
+none prints a FAIL line.
+
+- **Version:** consistent with run 48656215886.
+  - With no manifest, OS 10.0 gives 10.0 at subsystem 6.0 and 6.2.
+  - An image with subsystem **6.3** or **10.0** did not start: 0xC000007B,
+    STATUS_INVALID_IMAGE_FORMAT. That held for a console and a GUI
+    program, and for a build with .pdata.
+  - God of War (2018), with subsystem 10.0, runs on Windows, so some other
+    property of these probe images matters. Still open; minwine's loader
+    does not refuse such images.
+- **Firmware:** the ACPI table list (`enum.acpi.*`) includes WAET, a
+  virtual-machine table. The list is the runner VM's and must not be
+  copied (no VM values). The RSMB answers are relations only.
+- **Security and wsock32:** their observe lines are for D802 and D801.

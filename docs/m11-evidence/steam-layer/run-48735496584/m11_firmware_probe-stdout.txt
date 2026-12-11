@@ -1,0 +1,53 @@
+observe enum.rsmb.null ret=4 err=122
+observe enum.rsmb ret=4 same-as-null=yes count=1 err=0
+observe enum.rsmb.first 0x0
+observe enum.acpi.null ret=28 err=122
+observe enum.acpi ret=28 same-as-null=yes count=7 err=0
+observe enum.acpi.has FACP 1
+observe enum.acpi.has APIC 1
+observe enum.acpi.has DSDT 0
+observe enum.acpi.has SSDT 0
+observe enum.acpi.has HPET 0
+observe enum.acpi.has MCFG 0
+observe enum.acpi.has BGRT 1
+observe enum.acpi.has WAET 1
+observe enum.acpi.has FPDT 0
+observe enum.acpi.has TPM2 0
+observe enum.firm.null ret=0 err=1
+observe enum.firm ret=0 same-as-null=yes count=0 err=1
+observe enum.bad.null ret=0 err=1
+observe enum.bad ret=0 same-as-null=yes count=0 err=1
+observe get.rsmb.null kib=1 err=122
+observe get.rsmb.short8 ret-zero=no ret-is-size=yes ret-gt-buffer=yes err=122
+observe get.rsmb.short-by-one ret-zero=no ret-is-size=yes ret-gt-buffer=yes err=122
+observe get.rsmb.zero-size-buffer ret-zero=no ret-is-size=yes ret-gt-buffer=yes err=122
+observe get.rsmb.id1 ret-zero=no ret-is-size=yes ret-gt-buffer=no err=0
+observe get.rsmb.id-rsmb ret-zero=no ret-is-size=yes ret-gt-buffer=no err=0
+observe get.bad-provider ret-zero=yes ret-is-size=no ret-gt-buffer=no err=1
+observe get.acpi.missing ret-zero=yes ret-is-size=no ret-gt-buffer=no err=1168
+observe get.acpi.facp-zero-size ret-zero=no ret-is-size=no ret-gt-buffer=yes err=122
+observe get.firm.c0000 ret-zero=yes ret-is-size=no ret-gt-buffer=no err=1
+observe get.rsmb.big-buffer ret-zero=no ret-is-size=yes ret-gt-buffer=no err=0
+observe get.rsmb ret-is-size=yes err=0
+observe head used20=0 major=3 minor=1 dmirev=0 length-is-size-minus-8=yes
+observe s index=0 type=0 length=0x1a strings=3
+observe t0 vendor=other version=other date=other segment=0x0 rom-size=0x0 characteristics=0x10098208 ext1=0x1 ext2=0x1c bios-release-ff=no ec-release-ff=yes ext-rom-size=0x0
+observe s index=1 type=1 length=0x1b strings=6
+observe t1 manufacturer=other product=other version=other serial=other uuid=other version-smbios-order=4 version-rfc-order=other variant-bits=2 wake-up=0x6 sku=other family=other
+observe s index=2 type=3 length=0x18 strings=5
+observe t3 manufacturer=other version=other serial=other asset=other type=0x3 states=0x3,0x3,0x3,0x2 height=0x0 cords=0x0 elements=0
+observe s index=3 type=2 length=0x11 strings=6
+observe t2 manufacturer=other product=other version=other serial=other asset=other features=0x1 board-type=0xa
+observe s index=4 type=4 length=0x33 strings=6
+observe s index=5 type=11 length=0x5 strings=3
+observe s index=6 type=16 length=0x17 strings=0
+observe s index=7 type=17 length=0x64 strings=6
+observe s index=8 type=19 length=0x1f strings=0
+observe s index=9 type=20 length=0x23 strings=0
+observe s index=10 type=17 length=0x64 strings=6
+observe s index=11 type=19 length=0x1f strings=0
+observe s index=12 type=20 length=0x23 strings=0
+observe s index=13 type=32 length=0xb strings=0
+observe s index=14 type=127 length=0x4 strings=0
+observe tail type127=yes bytes-after=0 structures=15
+observe done 1

@@ -1,0 +1,21 @@
+create suspended yes
+GetThreadContext yes err=2
+  got yes
+  initial rip yes
+  initial rcx yes
+  initial rdx yes
+observe initial-rsp-mod-16 0x8
+observe flags-after-get 0x100003
+observe stack-base-minus-rsp 0x88
+SetThreadContext yes err=2
+  set yes
+  read back yes
+  no get access yes
+resume yes
+wait yes
+  exit code yes
+  thread param yes
+  thread rdi yes
+  thread data yes
+  thread stack yes
+observe get-after-exit no err=31

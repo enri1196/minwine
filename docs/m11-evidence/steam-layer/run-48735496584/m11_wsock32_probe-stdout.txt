@@ -1,0 +1,79 @@
+observe wsock32.base 0x1
+observe wsock32.export 1 accept forward ws2_32.accept
+observe wsock32.export 2 bind forward ws2_32.bind
+observe wsock32.export 3 closesocket forward ws2_32.closesocket
+observe wsock32.export 4 connect forward ws2_32.connect
+observe wsock32.export 5 getpeername forward ws2_32.getpeername
+observe wsock32.export 6 getsockname forward ws2_32.getsockname
+observe wsock32.export 7 getsockopt code
+observe wsock32.export 8 htonl forward ws2_32.htonl
+observe wsock32.export 9 htons forward ws2_32.htons
+observe wsock32.export 10 inet_addr forward ws2_32.inet_addr
+observe wsock32.export 11 inet_ntoa forward ws2_32.inet_ntoa
+observe wsock32.export 12 ioctlsocket forward ws2_32.ioctlsocket
+observe wsock32.export 13 listen forward ws2_32.listen
+observe wsock32.export 14 ntohl forward ws2_32.ntohl
+observe wsock32.export 15 ntohs forward ws2_32.ntohs
+observe wsock32.export 16 recv code
+observe wsock32.export 17 recvfrom code
+observe wsock32.export 18 select forward ws2_32.select
+observe wsock32.export 19 send forward ws2_32.send
+observe wsock32.export 20 sendto forward ws2_32.sendto
+observe wsock32.export 21 setsockopt code
+observe wsock32.export 22 shutdown forward ws2_32.shutdown
+observe wsock32.export 23 socket forward ws2_32.socket
+observe wsock32.export 24 MigrateWinsockConfiguration forward MSWSOCK.MigrateWinsockConfiguration
+observe wsock32.export 51 gethostbyaddr forward ws2_32.gethostbyaddr
+observe wsock32.export 52 gethostbyname forward ws2_32.gethostbyname
+observe wsock32.export 53 getprotobyname forward ws2_32.getprotobyname
+observe wsock32.export 54 getprotobynumber forward ws2_32.getprotobynumber
+observe wsock32.export 55 getservbyname forward ws2_32.getservbyname
+observe wsock32.export 56 getservbyport forward ws2_32.getservbyport
+observe wsock32.export 57 gethostname forward ws2_32.gethostname
+observe wsock32.export 101 WSAAsyncSelect forward ws2_32.WSAAsyncSelect
+observe wsock32.export 102 WSAAsyncGetHostByAddr forward ws2_32.WSAAsyncGetHostByAddr
+observe wsock32.export 103 WSAAsyncGetHostByName forward ws2_32.WSAAsyncGetHostByName
+observe wsock32.export 104 WSAAsyncGetProtoByNumber forward ws2_32.WSAAsyncGetProtoByNumber
+observe wsock32.export 105 WSAAsyncGetProtoByName forward ws2_32.WSAAsyncGetProtoByName
+observe wsock32.export 106 WSAAsyncGetServByPort forward ws2_32.WSAAsyncGetServByPort
+observe wsock32.export 107 WSAAsyncGetServByName forward ws2_32.WSAAsyncGetServByName
+observe wsock32.export 108 WSACancelAsyncRequest forward ws2_32.WSACancelAsyncRequest
+observe wsock32.export 109 WSASetBlockingHook forward ws2_32.WSASetBlockingHook
+observe wsock32.export 110 WSAUnhookBlockingHook forward ws2_32.WSAUnhookBlockingHook
+observe wsock32.export 111 WSAGetLastError forward ws2_32.WSAGetLastError
+observe wsock32.export 112 WSASetLastError forward ws2_32.WSASetLastError
+observe wsock32.export 113 WSACancelBlockingCall forward ws2_32.WSACancelBlockingCall
+observe wsock32.export 114 WSAIsBlocking forward ws2_32.WSAIsBlocking
+observe wsock32.export 115 WSAStartup forward ws2_32.WSAStartup
+observe wsock32.export 116 WSACleanup forward ws2_32.WSACleanup
+observe wsock32.export 151 __WSAFDIsSet forward ws2_32.__WSAFDIsSet
+observe wsock32.export 500 WEP forward ws2_32.WEP
+observe wsock32.export 1000 WSApSetPostRoutine forward ws2_32.WSApSetPostRoutine
+observe wsock32.export 1100 inet_network forward MSWSOCK.inet_network
+observe wsock32.export 1101 getnetbyname forward MSWSOCK.getnetbyname
+observe wsock32.export 1102 rcmd forward MSWSOCK.rcmd
+observe wsock32.export 1103 rexec forward MSWSOCK.rexec
+observe wsock32.export 1104 rresvport forward MSWSOCK.rresvport
+observe wsock32.export 1105 sethostname forward MSWSOCK.sethostname
+observe wsock32.export 1106 dn_expand forward MSWSOCK.dn_expand
+observe wsock32.export 1107 WSARecvEx forward MSWSOCK.WSARecvEx
+observe wsock32.export 1108 s_perror forward MSWSOCK.s_perror
+observe wsock32.export 1109 GetAddressByNameA forward MSWSOCK.GetAddressByNameA
+observe wsock32.export 1110 GetAddressByNameW forward MSWSOCK.GetAddressByNameW
+observe wsock32.export 1111 EnumProtocolsA forward MSWSOCK.EnumProtocolsA
+observe wsock32.export 1112 EnumProtocolsW forward MSWSOCK.EnumProtocolsW
+observe wsock32.export 1113 GetTypeByNameA forward MSWSOCK.GetTypeByNameA
+observe wsock32.export 1114 GetTypeByNameW forward MSWSOCK.GetTypeByNameW
+observe wsock32.export 1115 GetNameByTypeA forward MSWSOCK.GetNameByTypeA
+observe wsock32.export 1116 GetNameByTypeW forward MSWSOCK.GetNameByTypeW
+observe wsock32.export 1117 SetServiceA forward MSWSOCK.SetServiceA
+observe wsock32.export 1118 SetServiceW forward MSWSOCK.SetServiceW
+observe wsock32.export 1119 GetServiceA forward MSWSOCK.GetServiceA
+observe wsock32.export 1120 GetServiceW forward MSWSOCK.GetServiceW
+observe wsock32.export 1130 NPLoadNameSpaces forward MSWSOCK.NPLoadNameSpaces
+observe wsock32.export 1140 TransmitFile forward MSWSOCK.TransmitFile
+observe wsock32.export 1141 AcceptEx forward MSWSOCK.AcceptEx
+observe wsock32.export 1142 GetAcceptExSockaddrs forward MSWSOCK.GetAcceptExSockaddrs
+observe wsock32.set-ip-ttl-1.1 result=0 error=0 ws2-ttl=set-value
+observe wsock32.get-ip-tos-1.1 result=0 error=0 value=ws2-tos
+observe done 1
