@@ -170,6 +170,14 @@ pub const MONITOR_DPI: u32 = 71;
 /// Allocated LUIDs (`NtAllocateLocallyUniqueId`) carry a process id in
 /// `HighPart`, so they never equal it.
 pub const ADAPTER_LUID: u64 = 0x0000_0000_0000_1000;
+/// How many adapter LUIDs there are from [`ADAPTER_LUID`] on (D825): the
+/// display adapter's, then one per other graphics card the host has, as
+/// minwine's `vulkan-1.dll` reports them for the cards' devices.
+pub const ADAPTER_LUIDS: u64 = 16;
+/// Is `luid` one of minwine's adapter LUIDs?
+pub const fn is_adapter_luid(luid: u64) -> bool {
+    luid >= ADAPTER_LUID && luid < ADAPTER_LUID + ADAPTER_LUIDS
+}
 
 /// `[device name* or 0, index, DISPLAY_DEVICE*, flags, ansi]`.
 pub const DISPLAY_DEVICE: u32 = 72;
@@ -315,7 +323,40 @@ pub const NETWORK: u32 = 116;
 /// breaking ([`uniscribe`] selectors, M9 Task 46, D752). usp10's, not
 /// user32's: it gives the thread no message queue.
 pub const UNISCRIBE: u32 = 117;
-pub const LAST: u32 = UNISCRIBE;
+/// `[index, out*]`: the `index`th monitor device (0-based, in display
+/// device order) as a [`monitor_device`] record (D825): what Windows' Plug
+/// and Play tree and the CCD target name hold for it. The value is 1, or 0
+/// past the last monitor. user32's and setupapi's; it gives the thread no
+/// message queue.
+pub const MONITOR_DEVICE: u32 = 118;
+pub const LAST: u32 = MONITOR_DEVICE;
+
+/// [`MONITOR_DEVICE`]'s record (D825): little-endian, at these offsets.
+pub mod monitor_device {
+    /// `n` of `\\.\DISPLAYn`, u32.
+    pub const NUMBER: usize = 0;
+    /// `DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY`, u32.
+    pub const TECHNOLOGY: usize = 4;
+    /// `DISPLAYCONFIG_TARGET_DEVICE_NAME_FLAGS`, u32: [`FRIENDLY_NAME_FROM_EDID`]
+    /// and [`EDID_IDS_VALID`].
+    pub const FLAGS: usize = 8;
+    /// `edidManufactureId`, u16.
+    pub const MANUFACTURER: usize = 12;
+    /// `edidProductCodeId`, u16.
+    pub const PRODUCT: usize = 14;
+    /// `connectorInstance`, u32.
+    pub const CONNECTOR_INSTANCE: usize = 16;
+    /// The monitor's friendly name, 64 UTF-16 units, NUL-padded.
+    pub const NAME: usize = 20;
+    /// The device instance id (`DISPLAY\ABC1234\4&...&0&UID4352`), 128
+    /// UTF-16 units, NUL-padded.
+    pub const INSTANCE: usize = 148;
+    pub const SIZE: usize = 404;
+    pub const FRIENDLY_NAME_FROM_EDID: u32 = 1;
+    pub const EDID_IDS_VALID: u32 = 4;
+    /// `GUID_DEVINTERFACE_MONITOR`, as the device path's last part.
+    pub const INTERFACE_GUID: &str = "{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}";
+}
 
 /// A RELATION CHILD_FROM_POINT flag of user32's own, above the u32 CWP_*
 /// flags: the mouse hit test, which window regions and layered windows'

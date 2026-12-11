@@ -64,6 +64,7 @@ pub mod threads;
 mod timers;
 pub mod vm;
 pub mod wait_trace;
+pub mod window_trace;
 
 #[cfg(test)]
 mod testing;
@@ -413,6 +414,8 @@ pub fn nt_layer(cfg: &RunConfig, number_of_processors: u32) -> Result<NtLayer, R
     if cfg.steam {
         publish_steam_client(&mut nt_layer);
     }
+    // The host's monitors' EDIDs, in memory only (D825).
+    nt_layer.set_device_keys(display_devices::registry_keys());
     Ok(nt_layer)
 }
 
@@ -774,6 +777,7 @@ mod audio;
 mod clipboard;
 mod cursor;
 mod dinput;
+mod display_devices;
 mod focus;
 mod gamepad;
 mod gdi_dc;

@@ -1,6 +1,7 @@
 //! The D3DKMT thunks DXVK 3.2.1 imports (D764), answered from what minwine
-//! has: one display adapter (`nt_types::window::ADAPTER_LUID`) and no
-//! kernel-mode display driver.
+//! has: one display adapter (`nt_types::window::ADAPTER_LUID`), the host's
+//! other graphics cards on the LUIDs after it (D825), and no kernel-mode
+//! display driver.
 //!
 //! - An adapter opened by that LUID and the devices created on it are
 //!   handles of a table in this DLL, which close and destroy take back.
@@ -18,7 +19,7 @@
 
 use guest_common::sync::SpinLock;
 use nt_types::abi::{D3dkmtCreateDevice, D3dkmtOpenAdapterFromLuid};
-use nt_types::window::ADAPTER_LUID;
+use nt_types::window::is_adapter_luid;
 
 use crate::ptr::{self, GuestPtr};
 
@@ -70,7 +71,8 @@ pub extern "system" fn D3DKMTOpenAdapterFromLuid(desc: u64) -> u32 {
     }
     let p = GuestPtr::<D3dkmtOpenAdapterFromLuid>::new(desc);
     let mut d = p.read();
-    if d.adapter_luid.to_u64() != ADAPTER_LUID {
+    // The display adapter's LUID, or another card's (D825).
+    if !is_adapter_luid(d.adapter_luid.to_u64()) {
         return INVALID_PARAMETER;
     }
     let Some(h) = insert(&mut TABLE.lock(), Slot::Adapter) else { return NO_MEMORY };

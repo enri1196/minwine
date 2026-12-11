@@ -26,10 +26,11 @@ use crate::dispatch::{DispatchError, Registry, Table};
 use crate::extensions::{self, Route};
 use crate::layout::{
     AcquireNextImageInfo, BaseStructure, CommandBufferAllocateInfo, DeviceCreateInfo, ExtensionProperties, Extent2D,
-    InstanceCreateInfo, MAX_DEVICE_GROUP_SIZE, MAX_EXTENSION_NAME_SIZE, PhysicalDeviceGroupProperties,
-    PhysicalDeviceProperties2, PhysicalDeviceSurfaceInfo2, PresentInfo, SurfaceCapabilities, SurfaceCapabilities2,
-    SurfaceCapabilities2Ext, SwapchainCreateInfo, WAYLAND_SURFACE_CREATE_INFO_KHR, WaylandSurfaceCreateInfo,
-    Win32SurfaceCreateInfo, field_u32, field_u64, set_field_u32, set_field_u64,
+    InstanceCreateInfo, MAX_DEVICE_GROUP_SIZE, MAX_EXTENSION_NAME_SIZE, PhysicalDeviceDrmProperties,
+    PhysicalDeviceGroupProperties, PhysicalDeviceIdProperties, PhysicalDeviceProperties2, PhysicalDeviceSurfaceInfo2,
+    PresentInfo, SurfaceCapabilities, SurfaceCapabilities2, SurfaceCapabilities2Ext, SwapchainCreateInfo,
+    WAYLAND_SURFACE_CREATE_INFO_KHR, WaylandSurfaceCreateInfo, Win32SurfaceCreateInfo, field_u32, field_u64,
+    set_field_u32, set_field_u64,
 };
 use crate::memory::{Fault, Memory, Scratch};
 use crate::surface::Snapshot;
@@ -75,6 +76,12 @@ pub trait Host {
     /// SDL's global `wl_display`, 0 for none.
     fn wayland_display(&self) -> u64 {
         0
+    }
+    /// The adapter LUID of the graphics card whose DRM primary node has
+    /// `minor` (`/dev/dri/card1` is 1), `None` for none (D825).
+    fn adapter_luid(&self, minor: u32) -> Option<u64> {
+        let _ = minor;
+        None
     }
 }
 
@@ -234,6 +241,8 @@ struct State<F> {
     instance_extensions: Option<Vec<(String, u32)>>,
     /// The device extensions offered per physical device.
     device_extensions: HashMap<u64, Vec<(String, u32)>>,
+    /// Each physical device's adapter LUID, once asked (D825).
+    luids: HashMap<u64, Option<u64>>,
     /// The instances created with `VK_KHR_win32_surface` enabled.
     win32_instances: HashSet<u64>,
     /// Each Win32 surface (D754 §1).
@@ -304,6 +313,7 @@ impl<F: Copy> Default for Engine<F> {
                 global_ready: false,
                 instance_extensions: None,
                 device_extensions: HashMap::new(),
+                luids: HashMap::new(),
                 win32_instances: HashSet::new(),
                 surfaces: HashMap::new(),
                 swapchains: HashMap::new(),
@@ -541,6 +551,7 @@ impl<F: Copy> Engine<F> {
             Intercept::GetPhysicalDeviceProperties2 => {
                 let r = self.forward(host, command, index, a)?;
                 clamp_version_at(mem, a[1] + offset_of!(PhysicalDeviceProperties2, properties) as u64)?;
+                self.fill_luid(host, mem, scratch, index, a[0], a[1])?;
                 Ok(r)
             }
             Intercept::CreateDevice => self.create_device(host, mem, scratch, index, a),
@@ -945,6 +956,93 @@ impl<F: Copy> Engine<F> {
         Ok(offered)
     }
 
+    /// `vkGetPhysicalDeviceProperties2`'s LUID (D825): on Windows the
+    /// driver reports its adapter's LUID, which DXGI and D3DKMT know the
+    /// adapter by; a Linux driver has none. When the guest chained
+    /// `VkPhysicalDeviceIDProperties` or `VkPhysicalDeviceVulkan11Properties`
+    /// and the host left the LUID invalid, the card's own LUID is written:
+    /// the host is asked for the device's DRM node
+    /// (`VK_EXT_physical_device_drm`), and the window system for that
+    /// card's LUID. A device without a DRM node (a CPU device) keeps none.
+    fn fill_luid<H: Host<Fn = F>>(
+        &self,
+        host: &H,
+        mem: &dyn Memory,
+        scratch: &mut dyn Scratch,
+        index: u16,
+        physical: u64,
+        props: u64,
+    ) -> Result<(), CallError> {
+        let next = |at: u64| mem.read_u64(at + offset_of!(BaseStructure, p_next) as u64);
+        let mut at = next(props)?;
+        let mut found = None;
+        for _ in 0..64 {
+            if at == 0 {
+                break;
+            }
+            let ty = mem.read_u32(at + offset_of!(BaseStructure, s_type) as u64)?;
+            if ty == STYPE_ID_PROPERTIES || ty == STYPE_VULKAN_1_1_PROPERTIES {
+                found = Some(at);
+                break;
+            }
+            at = next(at)?;
+        }
+        let Some(ids) = found else { return Ok(()) };
+        let field = |off: usize| ids + off as u64;
+        if mem.read_u32(field(offset_of!(PhysicalDeviceIdProperties, device_luid_valid)))? != 0 {
+            return Ok(());
+        }
+        let cached = self.read().luids.get(&physical).copied();
+        let luid = match cached {
+            Some(l) => l,
+            None => {
+                let l = self.drm_minor(host, scratch, index, physical)?.and_then(|m| host.adapter_luid(m));
+                self.write().luids.insert(physical, l);
+                l
+            }
+        };
+        if let Some(l) = luid {
+            mem.write_u64(field(offset_of!(PhysicalDeviceIdProperties, device_luid)), l)?;
+            mem.write_u32(field(offset_of!(PhysicalDeviceIdProperties, device_node_mask)), 1)?;
+            mem.write_u32(field(offset_of!(PhysicalDeviceIdProperties, device_luid_valid)), 1)?;
+        }
+        Ok(())
+    }
+
+    /// The DRM primary node's minor of `physical`, from the host driver;
+    /// `None` without `VK_EXT_physical_device_drm` or a primary node.
+    fn drm_minor<H: Host<Fn = F>>(
+        &self,
+        host: &H,
+        scratch: &mut dyn Scratch,
+        index: u16,
+        physical: u64,
+    ) -> Result<Option<u32>, CallError> {
+        let Some(enumerate) = vk::command_index("vkEnumerateDeviceExtensionProperties") else { return Ok(None) };
+        let e = self.read().registry.resolve(enumerate, physical)?;
+        let list =
+            host_extensions(scratch, |count, props| host.call(e, &[physical, 0, count, props], &[]) as u32 as i32)?;
+        if !list.iter().any(|(n, _)| n == "VK_EXT_physical_device_drm") {
+            return Ok(None);
+        }
+        let f = self.read().registry.resolve(index, physical)?;
+        // Host scratch is written once, when it is made (`put`).
+        let mut d = vec![0u8; size_of::<PhysicalDeviceDrmProperties>()];
+        set_field_u32(&mut d, offset_of!(PhysicalDeviceDrmProperties, s_type), STYPE_DRM_PROPERTIES);
+        let drm = scratch.put(&d);
+        // sType, pNext and the 824 bytes of VkPhysicalDeviceProperties.
+        let mut p = vec![0u8; PROPERTIES_2_SIZE];
+        set_field_u32(&mut p, offset_of!(BaseStructure, s_type), STYPE_PROPERTIES_2);
+        set_field_u64(&mut p, offset_of!(BaseStructure, p_next), drm);
+        let props2 = scratch.put(&p);
+        host.call(f, &[physical, props2], &[]);
+        let field = |off: usize| drm + off as u64;
+        if scratch.read_u32(field(offset_of!(PhysicalDeviceDrmProperties, has_primary)))? == 0 {
+            return Ok(None);
+        }
+        Ok(u32::try_from(scratch.read_u64(field(offset_of!(PhysicalDeviceDrmProperties, primary_minor)))?).ok())
+    }
+
     /// `vkCreateInstance(pCreateInfo, pAllocator, pInstance)`: the create
     /// info copied to host memory with the enabled extensions renamed, no
     /// layers, the callback structures out of its chain and no allocator.
@@ -1141,6 +1239,13 @@ fn put_names(scratch: &mut dyn Scratch, names: &[&str]) -> u64 {
         .collect();
     scratch.put(&ptrs)
 }
+
+const STYPE_PROPERTIES_2: u32 = 1_000_059_001;
+/// `sizeof(VkPhysicalDeviceProperties2)` on x64.
+const PROPERTIES_2_SIZE: usize = 840;
+const STYPE_ID_PROPERTIES: u32 = 1_000_071_004;
+const STYPE_VULKAN_1_1_PROPERTIES: u32 = 50;
+const STYPE_DRM_PROPERTIES: u32 = 1_000_353_000;
 
 fn clamp_version_at(mem: &dyn Memory, addr: u64) -> Result<(), Fault> {
     let v = mem.read_u32(addr)?;

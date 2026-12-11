@@ -27,9 +27,15 @@
 //!                                           network namespace (D822)
 //! compositor = pixman|gles2 <W>x<H>         sway's renderer and output size
 //!                                           (default pixman 1280x800)
+//! compositor = host                         the user's own Wayland session,
+//!                                           no owned sway; only sleep, mark,
+//!                                           log-frames and end steps (D826)
 //! profile-state = <path>                    a folder under the guest user's
 //!                                           profile that runs keep and put
 //!                                           back (D822)
+//! state-from = <name> <absolute folder>     a kept state copied from a host
+//!                                           folder before the runs, never
+//!                                           written back (D826)
 //!
 //! [run <name>]                              one launch, in file order
 //! exe = <staged path>
@@ -443,6 +449,11 @@ pub struct Case {
     pub profile_state: Option<String>,
     /// An installed game without a network (`network = none`, D822).
     pub no_network: bool,
+    /// Kept states copied in from a host folder before the first run
+    /// (`state-from = <name> <absolute folder>`, D826): a read-only copy of
+    /// a profile the user's own engine made, so a launch skips the
+    /// first-run screens without any input.
+    pub states_from: Vec<(String, PathBuf)>,
     pub runs: Vec<Run>,
 }
 
@@ -476,6 +487,54 @@ fn env_pair(v: &str) -> std::result::Result<(String, String), String> {
 }
 
 /// `<W>x<H>`, each 1 to 8192.
+/// `compositor = <renderer> <first output> [<more outputs>] [floating]
+/// [focus=<n>]` (D733, D824): an output is `WxH`, optionally `@<Hz>` (up to
+/// three decimals), and every output after the first `+X,Y`, its place in
+/// the layout.
+fn compositor_options(renderer: &str, first: &str, rest: &[&str]) -> std::result::Result<sway::Options, String> {
+    fn mode(s: &str) -> Option<((u32, u32), Option<u32>)> {
+        let (size, hz) = match s.split_once('@') {
+            Some((size, hz)) => (size, Some(hz)),
+            None => (s, None),
+        };
+        let refresh = match hz {
+            None => None,
+            Some(hz) => {
+                let (int, frac) = hz.split_once('.').unwrap_or((hz, ""));
+                if frac.len() > 3 || !frac.bytes().all(|b| b.is_ascii_digit()) {
+                    return None;
+                }
+                let int: u32 = int.parse().ok().filter(|v| (1..=1000).contains(v))?;
+                let frac: u32 = format!("{frac:0<3}").parse().ok()?;
+                Some(int * 1000 + frac)
+            }
+        };
+        Some((output_size(size)?, refresh))
+    }
+    let (size, refresh_mhz) = mode(first).ok_or_else(|| format!("compositor: bad size {first:?}"))?;
+    let mut o = sway::Options { renderer: renderer.to_string(), size, refresh_mhz, ..sway::Options::default() };
+    for w in rest {
+        if *w == "floating" && !o.floating {
+            o.floating = true;
+        } else if let Some(n) = w.strip_prefix("focus=")
+            && o.focus.is_none()
+        {
+            o.focus = Some(n.parse().map_err(|_| format!("compositor: bad focus {w:?}"))?);
+        } else {
+            let (m, pos) = w.split_once('+').ok_or_else(|| format!("compositor: {w:?} needs +X,Y"))?;
+            let (size, refresh_mhz) = mode(m).ok_or_else(|| format!("compositor: bad size {m:?}"))?;
+            let (x, y) = pos.split_once(',').ok_or_else(|| format!("compositor: bad position {pos:?}"))?;
+            let p = |v: &str| v.parse::<i32>().ok().filter(|v| (-16384..=16384).contains(v));
+            let pos = (p(x).ok_or("compositor: bad position")?, p(y).ok_or("compositor: bad position")?);
+            o.extra.push(sway::Extra { size, refresh_mhz, pos });
+        }
+    }
+    if o.focus.is_some_and(|n| n == 0 || n > 1 + o.extra.len()) {
+        return Err("compositor: focus names no output".into());
+    }
+    Ok(o)
+}
+
 fn output_size(s: &str) -> Option<(u32, u32)> {
     let (w, h) = s.split_once('x')?;
     let n = |v: &str| v.parse::<u32>().ok().filter(|n| (1..=8192).contains(n));
@@ -619,6 +678,7 @@ pub fn parse_case(id: &str, name: &str, text: &str) -> Result<Case> {
         compositor: sway::Options::default(),
         profile_state: None,
         no_network: false,
+        states_from: Vec::new(),
         runs: Vec::new(),
     };
     let mut timeouts: Vec<bool> = Vec::new();
@@ -706,9 +766,17 @@ pub fn parse_case(id: &str, name: &str, text: &str) -> Result<Case> {
                 }
                 ("audio", ["private-sink"]) if !case.audio => case.audio = true,
                 ("network", ["none"]) if !case.no_network => case.no_network = true,
-                ("compositor", [renderer, size]) if sway::RENDERERS.contains(renderer) => {
-                    let size = output_size(size).ok_or_else(|| at(format!("compositor: bad size {size:?}")))?;
-                    case.compositor = sway::Options { renderer: renderer.to_string(), size, runtime: None };
+                // The user's own session (D826): no owned compositor.
+                ("compositor", ["host"]) => case.compositor = sway::Options { host: true, ..sway::Options::default() },
+                ("compositor", [renderer, first, rest @ ..]) if sway::RENDERERS.contains(renderer) => {
+                    case.compositor = compositor_options(renderer, first, rest).map_err(at)?;
+                }
+                ("state-from", [name, _, ..]) if identifier(name) => {
+                    let from = v[name.len()..].trim();
+                    if !from.starts_with('/') {
+                        return Err(at("state-from takes a name and an absolute folder".into()));
+                    }
+                    case.states_from.push((name.to_string(), PathBuf::from(from)));
                 }
                 // A path with spaces (`Saved Games/...`): the whole value.
                 ("profile-state", [_, ..]) if case.profile_state.is_none() => {
@@ -816,6 +884,16 @@ pub fn parse_case(id: &str, name: &str, text: &str) -> Result<Case> {
         let launched = r.checks.iter().filter(|(c, _)| matches!(c, Check::LaunchedExit(..))).count();
         if launches > 1 || launched != launches {
             return Err(format!("{name}: run {}: a `launch` step needs exactly one `launched-exit` check", r.name));
+        }
+        // On the user's own session nothing is typed, clicked or captured
+        // (D826): only sleeps, marks, the frame log and the end.
+        if case.compositor.host
+            && r.steps.iter().any(|s| !matches!(s, Step::Sleep(_) | Step::Mark(_) | Step::LogFrames | Step::End))
+        {
+            return Err(format!(
+                "{name}: run {}: `compositor = host` takes only sleep, mark, log-frames and end steps",
+                r.name
+            ));
         }
     }
     Ok(case)
@@ -1371,16 +1449,22 @@ fn proton_verb(host: &Host) -> &'static str {
 }
 
 impl Launcher {
-    fn minwine(root: &Path, run: &Path, release: bool, host: Host) -> Result<Launcher> {
-        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-        let mut build = Command::new(&cargo);
-        build.current_dir(root).args(["build", "-q", "-p", "cli"]);
-        if release {
-            build.arg("--release");
-        }
-        util::run(&mut build)?;
-        let program = root.join(if release { "target/release/minwine" } else { "target/debug/minwine" });
-        let system32 = root.join("target/guest/system32");
+    fn minwine(root: &Path, run: &Path, release: bool, package: Option<&Path>, host: Host) -> Result<Launcher> {
+        let (program, system32) = match package {
+            // A packaged build as it is (D826): nothing is built.
+            Some(p) => (p.join("bin/minwine"), p.join("guest/system32")),
+            None => {
+                let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+                let mut build = Command::new(&cargo);
+                build.current_dir(root).args(["build", "-q", "-p", "cli"]);
+                if release {
+                    build.arg("--release");
+                }
+                util::run(&mut build)?;
+                let program = root.join(if release { "target/release/minwine" } else { "target/debug/minwine" });
+                (program, root.join("target/guest/system32"))
+            }
+        };
         // One line per guest DLL, hashed as a whole.
         let mut sums = String::new();
         let mut files: Vec<PathBuf> = std::fs::read_dir(&system32)
@@ -1399,6 +1483,7 @@ impl Launcher {
             ("name", Json::str("minwine")),
             ("program", Json::str(program.display().to_string())),
             ("profile", Json::str(if release { "release" } else { "debug" })),
+            ("package", package.map_or(Json::Null, |p| Json::str(p.display().to_string()))),
             ("sha256", Json::str(corpus::sha256(&program)?)),
             ("version", version.map_or(Json::Null, Json::Str)),
             ("system32_sha256sums_sha256", Json::str(corpus::sha256(&sums_file)?)),
@@ -1789,6 +1874,9 @@ pub struct Input {
     pub ipc: PathBuf,
     pub swaymsg: Option<PathBuf>,
     pub grim: Option<PathBuf>,
+    /// More than one output (D824): a whole capture takes every output, at
+    /// a quarter of the layout's size.
+    pub layout: bool,
 }
 
 /// How long one input or capture tool may run.
@@ -1976,6 +2064,7 @@ impl Input {
                 // pixels (D822).
                 let mut args = match region {
                     Some((x, y, w, h)) => vec!["-g".to_string(), format!("{x},{y} {w}x{h}")],
+                    None if self.layout => vec!["-s".to_string(), "0.25".to_string()],
                     None => vec!["-o".to_string(), sway::OUTPUT.to_string()],
                 };
                 args.push(file.display().to_string());
@@ -2692,10 +2781,13 @@ pub struct RunOptions {
     pub only: Option<String>,
     /// A Proton folder (holding a `proton` script) instead of the pin.
     pub proton: Option<PathBuf>,
+    /// A packaged minwine (`cargo xtask package`, D823) instead of this
+    /// tree's build (D826): its `bin/minwine` and `guest/system32`.
+    pub package: Option<PathBuf>,
 }
 
 const RUN_USAGE: &str = "usage: targets run <id> --engine minwine|proton [--keep] [--debug|--release] [--case-file F] \
-                         [--run R] [--proton DIR]";
+                         [--run R] [--proton DIR] [--package DIR]";
 
 pub fn parse_run_options(args: &[String]) -> Result<RunOptions> {
     let mut o = RunOptions::default();
@@ -2722,12 +2814,18 @@ pub fn parse_run_options(args: &[String]) -> Result<RunOptions> {
             "--case-file" => o.case_file = Some(PathBuf::from(it.next().ok_or("--case-file needs a path")?)),
             "--run" => o.only = Some(it.next().ok_or("--run needs a run name")?.clone()),
             "--proton" => o.proton = Some(PathBuf::from(it.next().ok_or("--proton needs a Proton folder")?)),
+            "--package" => {
+                o.package = Some(PathBuf::from(it.next().ok_or("--package needs a minwine package folder")?))
+            }
             s if !s.starts_with('-') && o.id.is_empty() => o.id = s.to_string(),
             other => return Err(format!("targets run: unexpected argument {other:?}")),
         }
     }
     if o.id.is_empty() || o.engine.is_none() {
         return Err(RUN_USAGE.into());
+    }
+    if o.package.is_some() && (o.engine != Some(EngineKind::Minwine) || o.debug) {
+        return Err("targets run: --package is a released minwine; not with Proton or --debug".into());
     }
     if o.debug && o.engine != Some(EngineKind::Minwine) {
         return Err("targets run: --debug picks the minwine engine's build; Proton has none".into());
@@ -2937,7 +3035,7 @@ pub fn run(root: &Path, targets: &[Target], o: &RunOptions) -> Result<()> {
     // MangoHud reads this empty file instead of the user's configuration.
     util::write(&dir.join("mangohud.conf"), "")?;
     let launcher = match kind {
-        EngineKind::Minwine => Launcher::minwine(root, &dir, !o.debug, host)?,
+        EngineKind::Minwine => Launcher::minwine(root, &dir, !o.debug, o.package.as_deref(), host)?,
         EngineKind::Proton => Launcher::proton(root, &dir, o.proton.as_deref(), host)?,
     };
     // A Unix socket path has at most 107 bytes, so sway's owned directory
@@ -2965,7 +3063,15 @@ pub fn run(root: &Path, targets: &[Target], o: &RunOptions) -> Result<()> {
         }
     }
     let opts = sway::Options { runtime: audio.as_ref().map(|a| a.runtime.clone()), ..case.compositor.clone() };
-    let comp = match sway::start(&sway_program, &swaymsg_program, &comp_dir, &opts, sway::START) {
+    let started = if opts.host {
+        // The user's session (D826): its socket by absolute path; the
+        // runtime directory stays the private sink's (or an owned one).
+        let runtime = opts.runtime.clone().unwrap_or_else(|| comp_dir.clone());
+        sway::Sway::host(runtime)
+    } else {
+        sway::start(&sway_program, &swaymsg_program, &comp_dir, &opts, sway::START)
+    };
+    let comp = match started {
         Ok(c) => c,
         Err(e) => {
             keep_logs();
@@ -2981,8 +3087,9 @@ pub fn run(root: &Path, targets: &[Target], o: &RunOptions) -> Result<()> {
         remove: sway::removed_vars().into_iter().chain(AUDIO_VARS.iter().map(|s| s.to_string())).collect(),
         env: comp.client_env(),
         ipc: comp.ipc.clone(),
-        swaymsg: Some(swaymsg_program.clone()),
-        grim: m9check::on_path("grim"),
+        swaymsg: (!opts.host).then(|| swaymsg_program.clone()),
+        grim: if opts.host { None } else { m9check::on_path("grim") },
+        layout: !case.compositor.extra.is_empty(),
     };
     let runs_dir = dir.join("runs");
     let result = (|| -> Result<(Vec<Outcome>, Json)> {
@@ -3014,6 +3121,10 @@ pub fn run(root: &Path, targets: &[Target], o: &RunOptions) -> Result<()> {
         launcher.prepare(&dir, &env)?;
         let fixtures = root.join(CASES).join(&t.id);
         let states = dir.join("states");
+        for (name, from) in &case.states_from {
+            // Copied, never written back (D826).
+            copy_tree(from, &states.join(name))?;
+        }
         let stop = || launcher.stop_server();
         let mut outcomes = Vec::new();
         for r in &runs {
@@ -3177,7 +3288,17 @@ fn load_state(prefix: &Path, rel: &str, kept: &Path, name: &str) -> Result<Strin
     if !kept.is_dir() {
         return Err(format!("load-state {name}: no state was kept under that name ({})", kept.display()));
     }
-    let target = profile_dir(prefix)?.join(rel);
+    let profile = match profile_dir(prefix) {
+        Ok(p) => p,
+        // A minwine prefix before its first launch (D826): the profile
+        // `minwine run` will use, `C:\Users\$USER`, made for the state.
+        Err(_) if !prefix.join("pfx").exists() && !prefix.join("drive_c").exists() => {
+            let user = std::env::var("USER").ok().filter(|u| !u.is_empty()).unwrap_or_else(|| "minwine".into());
+            prefix.join("drive_c/Users").join(user)
+        }
+        Err(e) => return Err(e),
+    };
+    let target = profile.join(rel);
     if target.exists() {
         std::fs::remove_dir_all(&target).map_err(|e| format!("{}: {e}", target.display()))?;
     }
@@ -3319,7 +3440,9 @@ fn metadata(
         .map(|(n, u, h)| Json::obj(&[("file", Json::str(n)), ("source", Json::str(u)), ("sha256", Json::str(h))]))
         .collect();
     let comp = session.comp;
-    let config = std::fs::read_to_string(&comp.config).map_err(|e| e.to_string())?;
+    let host_session = comp.renderer == "host";
+    let config =
+        if host_session { String::new() } else { std::fs::read_to_string(&comp.config).map_err(|e| e.to_string())? };
     // The keymap the virtual keyboard uploads (D734), beside the metadata.
     let keymap_file = dir.join("keymap.xkb");
     util::write(&keymap_file, &wayland::keymap())?;
@@ -3344,19 +3467,28 @@ fn metadata(
         ("host", host),
         (
             "compositor",
-            Json::obj(&[
-                ("tool", tool_json(root, "sway", Some(session.sway), Some("--version"))),
-                ("args", Json::strs(&["-c", "sway.config"])),
-                ("config", Json::str(&config)),
-                ("config_sha256", Json::str(corpus::sha256(&comp.config)?)),
-                ("backend", Json::str("headless")),
-                ("renderer", Json::str(&comp.renderer)),
-                ("output", Json::str(sway::OUTPUT)),
-                ("output_size", Json::str(format!("{}x{}", comp.size.0, comp.size.1))),
-                ("seat", Json::str(sway::SEAT)),
-                ("display", Json::str(&comp.display)),
-                ("globals", Json::strs(session.globals)),
-            ]),
+            if host_session {
+                // The user's own session (D826): only its socket and globals.
+                Json::obj(&[
+                    ("backend", Json::str("host")),
+                    ("display", Json::str(&comp.display)),
+                    ("globals", Json::strs(session.globals)),
+                ])
+            } else {
+                Json::obj(&[
+                    ("tool", tool_json(root, "sway", Some(session.sway), Some("--version"))),
+                    ("args", Json::strs(&["-c", "sway.config"])),
+                    ("config", Json::str(&config)),
+                    ("config_sha256", Json::str(corpus::sha256(&comp.config)?)),
+                    ("backend", Json::str("headless")),
+                    ("renderer", Json::str(&comp.renderer)),
+                    ("output", Json::str(sway::OUTPUT)),
+                    ("output_size", Json::str(format!("{}x{}", comp.size.0, comp.size.1))),
+                    ("seat", Json::str(sway::SEAT)),
+                    ("display", Json::str(&comp.display)),
+                    ("globals", Json::strs(session.globals)),
+                ])
+            },
         ),
         (
             "tools",
@@ -4305,6 +4437,7 @@ mod tests {
                 ),
             )),
             grim: Some(tool(&bin, "grim", &format!("{record}\nfor a; do last=$a; done; printf png > \"$last\""))),
+            layout: false,
         };
         let text = "[run r]\nexe = fake.exe\ntimeout-seconds = 20\nstep = launch second\nstep = sleep 200\n\
                     step = key ctrl+s Return\nstep = text Mw-\nstep = click 10 20 right\n\
@@ -5034,6 +5167,27 @@ mod tests {
         assert!(screen_value(&dark, &a, None).unwrap().1, "luma 18.8 is below 20");
         let bright = Screen::Luma { region: (0, 0, 8, 8), above: true, level: 20 };
         assert!(!screen_value(&bright, &a, None).unwrap().1);
+    }
+
+    #[test]
+    fn the_user_s_session_takes_no_input_and_states_come_from_host_folders() {
+        let host = format!(
+            "{GOW}compositor = host\nprofile-state = Saved Games/God of War\n\
+             state-from = user /home/u/Saved Games/God of War\n[run menu]\nexe = GoW.exe\nload-state = user\n\
+             timeout-seconds = 170\nframetimes = mangohud 110 45\nstep = sleep 165000\ncheck = timed-out\n\
+             check = stdout-line x\n"
+        );
+        let c = case(&host).unwrap();
+        assert!(c.compositor.host);
+        assert_eq!(c.states_from, [("user".to_string(), PathBuf::from("/home/u/Saved Games/God of War"))]);
+        let typed = host.replace("step = sleep 165000", "step = key Return\nstep = sleep 165000");
+        assert!(case(&typed).unwrap_err().contains("takes only sleep, mark, log-frames and end"));
+        assert!(case(&host.replace("user /home/u", "user home/u")).unwrap_err().contains("absolute folder"));
+        let opts = |s: &str| parse_run_options(&s.split_whitespace().map(String::from).collect::<Vec<_>>());
+        let o = opts("god-of-war-2018 --engine minwine --package /p/minwine").unwrap();
+        assert_eq!(o.package.as_deref(), Some(Path::new("/p/minwine")));
+        assert!(opts("god-of-war-2018 --engine proton --package /p/minwine").is_err());
+        assert!(opts("god-of-war-2018 --engine minwine --debug --package /p/minwine").is_err());
     }
 
     #[test]

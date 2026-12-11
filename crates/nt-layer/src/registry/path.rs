@@ -83,7 +83,7 @@ impl Registry {
             Node::Key(HiveRef::Store(HiveKind::Machine), ROOT) => {
                 self.mounted(MountParent::Machine, c).map(|i| Node::Key(HiveRef::Mount(i), ROOT))
             }
-            Node::Key(..) => None,
+            Node::Key(..) | Node::Device(_) => None,
         })
     }
 

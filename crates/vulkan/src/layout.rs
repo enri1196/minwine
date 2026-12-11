@@ -88,6 +88,42 @@ pub struct PhysicalDeviceProperties2 {
     pub properties: PhysicalDeviceProperties,
 }
 
+/// `VkPhysicalDeviceIDProperties` (D825), and the same fields at the same
+/// offsets at the head of `VkPhysicalDeviceVulkan11Properties`.
+#[derive(Debug)]
+#[repr(C)]
+pub struct PhysicalDeviceIdProperties {
+    pub s_type: u32,
+    pub p_next: u64,
+    pub device_uuid: [u8; 16],
+    pub driver_uuid: [u8; 16],
+    pub device_luid: [u8; 8],
+    pub device_node_mask: u32,
+    pub device_luid_valid: u32,
+}
+
+/// `VkPhysicalDeviceDrmPropertiesEXT` (D825).
+#[derive(Debug)]
+#[repr(C)]
+pub struct PhysicalDeviceDrmProperties {
+    pub s_type: u32,
+    pub p_next: u64,
+    pub has_primary: u32,
+    pub has_render: u32,
+    pub primary_major: i64,
+    pub primary_minor: i64,
+    pub render_major: i64,
+    pub render_minor: i64,
+}
+
+const _: () = {
+    assert!(core::mem::offset_of!(PhysicalDeviceIdProperties, device_luid) == 48);
+    assert!(core::mem::offset_of!(PhysicalDeviceIdProperties, device_node_mask) == 56);
+    assert!(core::mem::offset_of!(PhysicalDeviceIdProperties, device_luid_valid) == 60);
+    assert!(core::mem::size_of::<PhysicalDeviceDrmProperties>() == 56);
+    assert!(core::mem::offset_of!(PhysicalDeviceDrmProperties, primary_minor) == 32);
+};
+
 /// `VkExtensionProperties`.
 #[derive(Debug)]
 #[repr(C)]

@@ -66,6 +66,10 @@ impl Host for SysHost<'_> {
     fn wayland_display(&self) -> u64 {
         self.windows.wayland_display()
     }
+
+    fn adapter_luid(&self, minor: u32) -> Option<u64> {
+        self.windows.adapter_luid(minor)
+    }
 }
 
 /// The guest's memory, for the engine.

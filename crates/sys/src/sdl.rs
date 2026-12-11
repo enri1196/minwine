@@ -774,13 +774,32 @@ impl Owner {
     }
 
     /// Compositor fullscreen on or off: the desktop mode, never a display
-    /// mode change (D342).
-    pub fn set_fullscreen(&mut self, id: u64, on: bool) -> Result<(), String> {
+    /// mode change (D342), on display `display` when it is not 0 (D824).
+    /// SDL takes the fullscreen output from a pending display, which a
+    /// position centred on that display sets (Wayland cannot move a
+    /// toplevel, so the position itself is refused, and a fullscreen
+    /// window is moved to the display); the window then fullscreens there
+    /// (`xdg_toplevel.set_fullscreen` with that output).
+    pub fn set_fullscreen(&mut self, id: u64, on: bool, display: u32) -> Result<(), String> {
         let p = *self.windows.get(&id).ok_or("unknown native window")?;
         // SAFETY: live SDL window, current owner; NULL mode is the desktop mode.
         unsafe { sdl3_sys::video::SDL_SetWindowFullscreenMode(p, std::ptr::null()) };
+        if on && display != 0 {
+            let at = (sdl3_sys::video::SDL_WINDOWPOS_CENTERED_MASK | (display & 0xFFFF)) as i32;
+            // SAFETY: as above. The result is not looked at: a toplevel's
+            // position is refused on Wayland, after the pending display is set.
+            unsafe { sdl3_sys::video::SDL_SetWindowPosition(p, at, at) };
+        }
         // SAFETY: as above.
         if unsafe { sdl3_sys::video::SDL_SetWindowFullscreen(p, on) } { Ok(()) } else { Err(last_error()) }
+    }
+
+    /// Decorations on or off (D824): a Windows window without a caption
+    /// gets no title bar or border from the compositor.
+    pub fn set_bordered(&mut self, id: u64, on: bool) -> Result<(), String> {
+        let p = *self.windows.get(&id).ok_or("unknown native window")?;
+        // SAFETY: live SDL window, current owner.
+        if unsafe { sdl3_sys::video::SDL_SetWindowBordered(p, on) } { Ok(()) } else { Err(last_error()) }
     }
 
     /// Ask the compositor to minimize (1), maximize (2) or restore (0).

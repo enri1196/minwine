@@ -41,6 +41,11 @@ pub struct Output {
     /// The refresh rate in millihertz (0 when unknown).
     pub refresh_mhz: u32,
     pub primary: bool,
+    /// The connector the host's DRM device names it by (`DP-1`), when the
+    /// output could be matched to one (D825).
+    pub connector: Option<String>,
+    /// The monitor's EDID from the host, when it has one (D825).
+    pub edid: Option<crate::edid::Edid>,
 }
 
 /// A display mode, as EnumDisplaySettings lists it.
@@ -98,6 +103,12 @@ impl Monitor {
     /// EnumDisplaySettings' list: the usual sizes up to the native one and
     /// the native one, 32 bpp at the output's refresh, ordered as Windows
     /// orders them (width, then height; run r2 lists 13 modes, all 32 bpp).
+    ///
+    /// With an EDID (D825) the native size is listed at every refresh rate
+    /// the monitor lists for it as well, and so is every usual size (the
+    /// GPU scales them to the native timing, inferred from Windows' AMD and
+    /// NVIDIA drivers' lists); the EDID's other timings no larger than the
+    /// native size are added at their own rates.
     pub fn modes(&self) -> Vec<Mode> {
         const SIZES: &[(i32, i32)] = &[
             (640, 480),
@@ -127,15 +138,31 @@ impl Monitor {
             (3840, 2160),
         ];
         let n = self.native();
+        let hz = |mhz: u32| (mhz + 500) / 1000;
+        let mut rates = vec![n.hz];
+        let mut own: Vec<Mode> = Vec::new();
+        for t in self.output.edid.iter().flat_map(|e| e.timings.iter()) {
+            if t.width > n.width || t.height > n.height {
+                continue;
+            }
+            if (t.width, t.height) == (n.width, n.height) {
+                rates.push(hz(t.refresh_mhz));
+            } else {
+                own.push(Mode { bpp: 32, width: t.width, height: t.height, hz: hz(t.refresh_mhz) });
+            }
+        }
+        rates.sort_unstable();
+        rates.dedup();
         let mut v: Vec<Mode> = SIZES
             .iter()
+            .copied()
+            .chain(std::iter::once((n.width, n.height)))
             .filter(|(w, h)| *w <= n.width && *h <= n.height)
-            .map(|&(width, height)| Mode { bpp: 32, width, height, hz: n.hz })
+            .flat_map(|(width, height)| rates.iter().map(move |&hz| Mode { bpp: 32, width, height, hz }))
+            .chain(own)
             .collect();
-        if !v.iter().any(|m| m.width == n.width && m.height == n.height) {
-            v.push(n);
-        }
         v.sort_by_key(|m| (m.bpp, m.width, m.height, m.hz));
+        v.dedup();
         v
     }
 }
@@ -247,8 +274,15 @@ impl Topology {
                 changes.any = true;
             }
         }
-        // Primary first (the first output if none says so), then by position.
-        let primary = next.iter().position(|m| m.output.primary).unwrap_or(0);
+        // Primary first, then by position. Windows' primary monitor holds
+        // the virtual screen's origin (Learn, "The Virtual Screen"); Wayland
+        // has no primary, so the output at the compositor's logical origin is
+        // it (D824), else the one SDL calls primary, else the first.
+        let primary = next
+            .iter()
+            .position(|m| (m.output.logical.left, m.output.logical.top) == (0, 0))
+            .or_else(|| next.iter().position(|m| m.output.primary))
+            .unwrap_or(0);
         if !next.is_empty() {
             let p = next.remove(primary);
             next.sort_by_key(|m| (m.output.logical.left, m.output.logical.top, m.output.key));
@@ -524,7 +558,55 @@ mod tests {
             scale_milli: scale,
             refresh_mhz: 60_000,
             primary,
+            connector: None,
+            edid: None,
         }
+    }
+
+    /// The D824 desktop: a 4K output at the origin and a 3440x1440 one to
+    /// its right, 336 lower, with SDL naming the second primary.
+    #[test]
+    fn the_output_at_the_origin_is_primary_and_the_layout_is_kept() {
+        let mut t = Topology::default();
+        let dp2 = Output {
+            refresh_mhz: 59_973,
+            usable: Rect::sized(3840, 336, 3440, 1440),
+            ..out(9, "Fabrikam - UW34 - DP-2", 3840, 336, 3440, 1440, 1000, true)
+        };
+        let dp1 = Output {
+            refresh_mhz: 59_997,
+            usable: Rect::sized(0, 0, 3840, 2160),
+            ..out(4, "Contoso - Contoso 4K - DP-1", 0, 0, 3840, 2160, 1000, false)
+        };
+        t.update(&[dp2, dp1]);
+        let p = t.primary().unwrap();
+        assert_eq!((p.output.key, p.native().hz), (4, 60));
+        for view in [View::Physical, View::Dpi(96)] {
+            assert_eq!(t.rects(view), [Rect::sized(0, 0, 3840, 2160), Rect::sized(3840, 336, 3440, 1440)]);
+            assert_eq!(t.work(view), t.rects(view));
+            assert_eq!(t.virtual_screen(view), Rect::new(0, 0, 7280, 2160));
+        }
+        assert_eq!(t.monitors()[1].native().hz, 60);
+        // A window on the primary's rectangle is on the primary.
+        let r = Rect::sized(0, 0, 3840, 2160);
+        assert_eq!(t.from_rect(View::Physical, &r, DEFAULTTONULL), Some(p.handle));
+    }
+
+    /// With an EDID, the native size and the usual sizes are listed at
+    /// each rate the monitor lists for its native size, and its other
+    /// timings at their own (D825).
+    #[test]
+    fn modes_take_the_edid_refresh_rates() {
+        let mut t = Topology::default();
+        let edid = crate::edid::Edid::parse(&crate::edid::tests::sample()).unwrap();
+        let o = Output { refresh_mhz: 59_973, edid: Some(edid), ..out(1, "DP-2", 0, 0, 3440, 1440, 1000, true) };
+        t.update(&[o]);
+        let modes = t.primary().unwrap().modes();
+        let has = |w, h, hz| modes.iter().any(|m| (m.width, m.height, m.hz) == (w, h, hz));
+        assert!(has(3440, 1440, 60) && has(3440, 1440, 280), "{modes:?}");
+        assert!(has(1920, 1080, 280), "a usual size at the native timing's rate");
+        assert!(has(1920, 1080, 240), "the EDID's own timing");
+        assert!(!modes.iter().any(|m| m.width > 3440 || m.height > 1440));
     }
 
     #[test]

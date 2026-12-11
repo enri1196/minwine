@@ -5346,7 +5346,8 @@ DLLs, from what it has. The values two DLLs share, and the handles each
 hands out:
 
 - **The adapter LUID** `nt_types::window::ADAPTER_LUID` (`LowPart` 0x1000,
-  `HighPart` 0) is minwine's one display adapter: every path, mode and
+  `HighPart` 0) is minwine's display adapter (D825 adds the other cards'
+  LUIDs after it): every path, mode and
   device-info packet of user32's `QueryDisplayConfig` and
   `DisplayConfigGetDeviceInfo` names it, and gdi32's
   `D3DKMTOpenAdapterFromLuid` opens only it.
@@ -5361,8 +5362,43 @@ hands out:
 - **D3DKMT handles** (gdi32 `d3dkmt.rs`): adapters and devices in one
   table of 64, handle `0x4000_0000 | (slot + 1) << 6`.
 - **Device information sets** (setupapi, image base
-  `0x3FF8_2C00_0000`, no imports): up to 64 live, each the address of
-  its marker in the DLL; every set is empty.
+  `0x3FF8_2C00_0000`, ntdll's `NtOpenKey` its one import since D825):
+  up to 64 live, each the address of its marker in the DLL. A set of the
+  monitor interface class, the monitor setup class or all classes holds
+  the monitors (D825); any other set is empty. In
+  `SP_DEVICE_INTERFACE_DATA.Reserved` and `SP_DEVINFO_DATA.DevInst` a
+  monitor is its index in operation 118's order plus 1.
+
+## Monitor devices and adapter LUIDs (D825)
+
+- **The adapter LUIDs**: `ADAPTER_LUID` is the display adapter's, the
+  host card that drives the primary monitor (else the boot VGA card,
+  else the first); each other card has the next one, in DRM minor order,
+  up to `ADAPTER_LUIDS` (16) in all (`nt_types::window::is_adapter_luid`).
+  minwine's `vulkan-1.dll` writes a card's LUID, `deviceNodeMask` 1 and
+  `deviceLUIDValid` into `VkPhysicalDeviceIDProperties` and
+  `VkPhysicalDeviceVulkan11Properties` when the host driver left them
+  invalid, finding the card through `VK_EXT_physical_device_drm`'s primary
+  node. gdi32's `D3DKMTOpenAdapterFromLuid` opens any of them.
+- **Operation 118** (`nt_types::window::MONITOR_DEVICE`, `[index,
+  out*]`): the `index`th monitor in display device order as a 404-byte
+  record (`nt_types::window::monitor_device`): device number, output
+  technology, target name flags, EDID manufacturer and product ids,
+  connector instance, the EDID's monitor name (64 units) and the device
+  instance id (128 units). The value is 1, or 0 past the last monitor.
+  Like the power operation it does not make the thread a GUI thread's.
+- **Device instance ids**: `DISPLAY\<model>\4&<card's PCI vendor and
+  device ids, hex>&0&UID<4352 + the connector's index on its card>` for a
+  host monitor (`<model>` the EDID's PnP id and product code,
+  `ABC1234`), `DISPLAY\Default_Monitor\4&0&0&UID<256 + n>` for an output
+  minwine cannot match to a host connector. The interface's device path
+  is `\\?\` and the instance id with `#` for `\`, then
+  `#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}`.
+- **The `EDID` value**: `\REGISTRY\MACHINE\SYSTEM\CurrentControlSet`
+  (or `ControlSetNNN`) `\Enum\<instance id>\Device Parameters` is an
+  in-memory key of the NT layer (`Node::Device`): read-only, its one
+  value `EDID` (`REG_BINARY`) the host's bytes. It is never written to
+  the prefix nor logged.
 
 ## M10 wait trace (D820)
 
@@ -5408,3 +5444,26 @@ changes no number, layout or answer the guest sees.
   takes one process-wide lock; a raw log of hundreds of thousands of
   records adds its own pauses when it is rewritten. Use it to find which
   waits pace a program, not to measure its frame times.
+
+## Window trace and output connectors (D824, D825)
+
+Two diagnostics, off unless minwine's host environment sets them.
+
+- `MINWINE_TRACE_WINDOWS=<file>` writes `<file>.<host pid>`, one line per
+  event, each stamped in milliseconds from the trace's opening: a
+  top-level window's creation (thread, style, extended style, the
+  position and size asked and the rectangle given, owner), the native
+  window made for it, each placement minwine commits for a top-level
+  window (style, rectangle, `SWP_*` flags, visibility, show state,
+  compositor fullscreen, monitor, and what is sent to the compositor),
+  the display settings changes asked, and what the compositor reports
+  (the outputs' positions, sizes, pixels, refresh and primary flag, a
+  window's size, output, state and focus). Output names are not written:
+  a compositor's description can carry a monitor's serial number. It
+  changes nothing the guest sees.
+- `MINWINE_OUTPUT_CONNECTORS=<output>=<connector>,...` matches an output
+  whose name contains `<output>` to the host's DRM connector
+  `<connector>` (`DP-1`), before the usual matching by connector name and
+  EDID monitor name. A headless compositor's outputs then stand for the
+  host's monitors: their EDID, device ids and refresh rates. It changes
+  what the guest sees, as the host's own layout would.

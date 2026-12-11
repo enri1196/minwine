@@ -44,6 +44,8 @@ pub(crate) trait WindowSystem {
     fn release(&self, token: u64);
     fn snapshot(&self, token: u64) -> Option<Snapshot>;
     fn wayland_display(&self) -> u64;
+    /// The adapter LUID of the card with DRM minor `minor` (D825).
+    fn adapter_luid(&self, minor: u32) -> Option<u64>;
 }
 
 /// The process's surface state.
@@ -311,6 +313,17 @@ impl<H: Host> WindowSystem for Runtime<H> {
             return 0;
         }
         *self.wsi.display.get_or_init(|| d)
+    }
+
+    fn adapter_luid(&self, minor: u32) -> Option<u64> {
+        use crate::display_devices as dd;
+        self.display_ready();
+        let connector = {
+            let ui = lock(&self.windows);
+            ui.display.topology.primary().and_then(|m| m.output.connector.clone())
+        };
+        let display = connector.as_deref().and_then(dd::card_of);
+        dd::luid_of(&dd::cards(), display, minor)
     }
 }
 

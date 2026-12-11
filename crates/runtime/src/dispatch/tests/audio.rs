@@ -27,8 +27,8 @@ fn st(s: NtStatus) -> (u64, u32) {
 #[test]
 fn task_31_audio_operation_decodes_and_answers_without_a_platform() {
     let t = T::new("window-task31-audio");
-    assert_eq!(op::LAST, op::UNISCRIBE, "117 is the last operation (M9 Task 46, D752)");
-    assert_eq!(bridge(&t, op::UNISCRIBE + 1, &[]), Err(NtStatus::NOT_IMPLEMENTED));
+    assert_eq!(op::LAST, op::MONITOR_DEVICE, "118 is the last operation (D825)");
+    assert_eq!(bridge(&t, op::MONITOR_DEVICE + 1, &[]), Err(NtStatus::NOT_IMPLEMENTED));
     // sensapi's network operation answers from the host's interfaces: some
     // NETWORK_ALIVE_* flags, or ERROR_NOT_SUPPORTED, never an NT failure.
     match bridge(&t, op::NETWORK, &[nt_types::window::network::ALIVE]) {

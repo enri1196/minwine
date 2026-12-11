@@ -12,7 +12,8 @@ use super::{CallError, Engine, Host, WaylandWindow, read_handles};
 use crate::dispatch::DispatchError;
 use crate::layout::{
     BaseStructure, CommandBufferAllocateInfo, DeviceCreateInfo, ExtensionProperties, Extent2D, InstanceCreateInfo,
-    PresentInfo, SurfaceCapabilities, SwapchainCreateInfo, WaylandSurfaceCreateInfo, Win32SurfaceCreateInfo,
+    PhysicalDeviceDrmProperties, PhysicalDeviceIdProperties, PresentInfo, SurfaceCapabilities, SwapchainCreateInfo,
+    WaylandSurfaceCreateInfo, Win32SurfaceCreateInfo,
 };
 use crate::memory::fake::FakeMemory;
 use crate::memory::{Memory, Scratch};
@@ -71,7 +72,7 @@ const GLOBAL: [&str; 4] = [
     "vkCreateInstance",
     "vkEnumerateInstanceLayerProperties",
 ];
-const INSTANCE_LEVEL: [&str; 12] = [
+const INSTANCE_LEVEL: [&str; 13] = [
     "vkDestroyInstance",
     "vkCreateWaylandSurfaceKHR",
     "vkDestroySurfaceKHR",
@@ -80,6 +81,7 @@ const INSTANCE_LEVEL: [&str; 12] = [
     "vkGetPhysicalDeviceWaylandPresentationSupportKHR",
     "vkEnumeratePhysicalDevices",
     "vkGetPhysicalDeviceProperties",
+    "vkGetPhysicalDeviceProperties2",
     "vkEnumerateDeviceExtensionProperties",
     "vkCreateDevice",
     "vkGetDeviceProcAddr",
@@ -208,13 +210,29 @@ impl Host for FakeHost<'_> {
                 }
                 0
             }
+            "vkGetPhysicalDeviceProperties2" => {
+                // A Linux driver: no LUID; card 1's primary node.
+                let next = |at: u64| m.read_u64(at + offset_of!(BaseStructure, p_next) as u64).unwrap();
+                let mut p = next(i[1]);
+                while p != 0 {
+                    if m.read_u32(p + offset_of!(BaseStructure, s_type) as u64).unwrap() == 1_000_353_000 {
+                        let field = |off: usize| p + off as u64;
+                        m.write_u32(field(offset_of!(PhysicalDeviceDrmProperties, has_primary)), 1).unwrap();
+                        m.write_u64(field(offset_of!(PhysicalDeviceDrmProperties, primary_minor)), 1).unwrap();
+                    }
+                    p = next(p);
+                }
+                0
+            }
             "vkGetPhysicalDeviceProperties" => {
                 m.write_u32(i[1], make_api_version(0, 1, 5, 300)).unwrap();
                 0
             }
-            "vkEnumerateDeviceExtensionProperties" => {
-                self.extensions(&["VK_KHR_swapchain", "VK_KHR_external_memory_fd"], i[2], i[3])
-            }
+            "vkEnumerateDeviceExtensionProperties" => self.extensions(
+                &["VK_KHR_swapchain", "VK_KHR_external_memory_fd", "VK_EXT_physical_device_drm"],
+                i[2],
+                i[3],
+            ),
             "vkCreateDevice" => {
                 let names = m.read_u64(i[1] + offset_of!(DeviceCreateInfo, pp_enabled_extension_names) as u64);
                 let count = m.read_u32(i[1] + offset_of!(DeviceCreateInfo, enabled_extension_count) as u64);
@@ -312,6 +330,10 @@ impl Host for FakeHost<'_> {
 
     fn window_snapshot(&self, token: u64) -> Option<Snapshot> {
         if token == TOKEN { self.window.get() } else { None }
+    }
+
+    fn adapter_luid(&self, minor: u32) -> Option<u64> {
+        (minor == 1).then_some(0x1000)
     }
 
     fn wayland_display(&self) -> u64 {
@@ -510,10 +532,11 @@ fn proc_addrs() {
 fn devices_queues_and_command_buffers() {
     let m = FakeMemory::new();
     let (e, h) = setup(&m);
-    // Device extensions: the fd one is hidden.
+    // Device extensions: the fd one is hidden; the swapchain and DRM ones
+    // pass.
     let count = m.zeroed(4);
     assert_eq!(vk(call(&e, &h, "vkEnumerateDeviceExtensionProperties", &[PHYSICAL, 0, count, 0])), 0);
-    assert_eq!(m.read_u32(count), Ok(1));
+    assert_eq!(m.read_u32(count), Ok(2));
     // The queue dispatches to its device.
     assert_eq!(vk(call(&e, &h, "vkQueueWaitIdle", &[QUEUE])), 0);
     // Command buffers.
@@ -864,4 +887,27 @@ fn guest_counts_are_read_before_they_size_anything() {
     let many: Vec<u8> = (0..1000u64).flat_map(|i| (0x9000 + i).to_le_bytes()).collect();
     let handles = read_handles(&m, m.map(&many), 1000).unwrap();
     assert_eq!((handles.len(), handles[999]), (1000, 0x9000 + 999));
+}
+
+/// D825: the display card's device reports the adapter LUID in its ID
+/// properties, found through its DRM node; a LUID the driver set stays.
+#[test]
+fn the_adapter_luid_is_filled_in() {
+    let m = FakeMemory::new();
+    let (e, h) = setup(&m);
+    let other = node(&m, 1_000_059_000, 64, 0);
+    let ids = node(&m, 50, 128, other);
+    let props = node(&m, 1_000_059_001, 840, ids);
+    assert_eq!(vk(call(&e, &h, "vkGetPhysicalDeviceProperties2", &[PHYSICAL, props])), 0);
+    let luid = |ids: u64| ids + offset_of!(PhysicalDeviceIdProperties, device_luid) as u64;
+    let valid = |ids: u64| ids + offset_of!(PhysicalDeviceIdProperties, device_luid_valid) as u64;
+    assert_eq!(m.read_u64(luid(ids)), Ok(0x1000));
+    assert_eq!(m.read_u32(ids + offset_of!(PhysicalDeviceIdProperties, device_node_mask) as u64), Ok(1));
+    assert_eq!(m.read_u32(valid(ids)), Ok(1));
+    let ids = node(&m, 1_000_071_004, 64, 0);
+    m.write_u64(luid(ids), 0x77).unwrap();
+    m.write_u32(valid(ids), 1).unwrap();
+    let props = node(&m, 1_000_059_001, 840, ids);
+    assert_eq!(vk(call(&e, &h, "vkGetPhysicalDeviceProperties2", &[PHYSICAL, props])), 0);
+    assert_eq!(m.read_u64(luid(ids)), Ok(0x77), "the driver's own");
 }

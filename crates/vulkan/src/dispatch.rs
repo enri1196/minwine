@@ -8,6 +8,7 @@
 //! dropped when it is freed.
 
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::Arc;
 
 use nt_types::vulkan::{COMMANDS, Command, Dispatch};
@@ -53,6 +54,42 @@ impl<F: Copy> Table<F> {
     }
 }
 
+/// The handle maps' hasher (D826): every Vulkan call looks its first
+/// handle up, and SipHash was 3 % of the busiest DXVK thread's time (D820's
+/// profile). The keys are the host driver's handles, not chosen by an
+/// adversary, so the multiply-rotate hash of rustc's `FxHasher` serves.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct HandleHasher(u64);
+
+const SEED: u64 = 0x51_7c_c1_b7_27_22_0a_95;
+
+impl HandleHasher {
+    fn add(&mut self, v: u64) {
+        self.0 = (self.0.rotate_left(5) ^ v).wrapping_mul(SEED);
+    }
+}
+
+impl Hasher for HandleHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for c in bytes.chunks(8) {
+            let mut b = [0u8; 8];
+            b[..c.len()].copy_from_slice(c);
+            self.add(u64::from_le_bytes(b));
+        }
+    }
+    fn write_u64(&mut self, v: u64) {
+        self.add(v);
+    }
+    fn finish(&self) -> u64 {
+        // The high bits carry the multiply's mixing; hashbrown takes its
+        // control byte from the top 7 bits and the bucket from the low ones.
+        self.0.rotate_left(26)
+    }
+}
+
+/// A map keyed by handles, with [`HandleHasher`].
+pub type HandleMap<K, V> = HashMap<K, V, BuildHasherDefault<HandleHasher>>;
+
 /// Why a command cannot be dispatched.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DispatchError {
@@ -73,24 +110,24 @@ struct Device<F> {
 #[derive(Debug)]
 pub struct Registry<F> {
     global: Option<Arc<Table<F>>>,
-    instances: HashMap<u64, Arc<Table<F>>>,
-    physical: HashMap<u64, u64>,
-    devices: HashMap<u64, Device<F>>,
+    instances: HandleMap<u64, Arc<Table<F>>>,
+    physical: HandleMap<u64, u64>,
+    devices: HandleMap<u64, Device<F>>,
     /// Queues and command buffers: handle -> device.
-    children: HashMap<u64, u64>,
+    children: HandleMap<u64, u64>,
     /// (device, command pool) -> its command buffers.
-    pools: HashMap<(u64, u64), Vec<u64>>,
+    pools: HandleMap<(u64, u64), Vec<u64>>,
 }
 
 impl<F> Default for Registry<F> {
     fn default() -> Registry<F> {
         Registry {
             global: None,
-            instances: HashMap::new(),
-            physical: HashMap::new(),
-            devices: HashMap::new(),
-            children: HashMap::new(),
-            pools: HashMap::new(),
+            instances: HandleMap::default(),
+            physical: HandleMap::default(),
+            devices: HandleMap::default(),
+            children: HandleMap::default(),
+            pools: HandleMap::default(),
         }
     }
 }

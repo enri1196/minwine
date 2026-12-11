@@ -69,8 +69,13 @@ pub const HEAP_ZERO_MEMORY: u32 = 0x8;
 pub const HEAP_REALLOC_IN_PLACE_ONLY: u32 = 0x10;
 pub const HEAP_CREATE_ENABLE_EXECUTE: u32 = 0x0004_0000;
 
-/// Size of a segment's reservation.
+/// Size of the first segment's reservation.
 pub const SEGMENT: u64 = 4 << 20;
+/// The largest reservation a later segment doubles to (D826): each later
+/// segment reserves twice the one before, so a heap of gigabytes has a few
+/// dozen segments, not hundreds, and the ownership check that walks them
+/// on every free stays short. Only `COMMIT_STEP`s in use are committed.
+pub const MAX_SEGMENT: u64 = 256 << 20;
 /// The largest block served from a size class.
 pub const LARGE: u64 = 512 << 10;
 /// Requests above this fail (`MAXIMUM_ALLOCATION` on a 64-bit Windows is
@@ -230,6 +235,13 @@ fn tag(state: u64, class: usize) -> u64 {
     MAGIC << 32 | state << 16 | class as u64
 }
 
+/// The reservation of the segment after one of `newest` bytes, for a block
+/// of `size`: twice `newest` up to [`MAX_SEGMENT`], or what the block needs.
+fn next_segment(newest: u64, size: u64) -> u64 {
+    let grown = newest.saturating_mul(2).clamp(SEGMENT, MAX_SEGMENT);
+    grown.max((size + SEGMENT_HEADER).next_multiple_of(COMMIT_STEP))
+}
+
 /// A heap at `base`, valid if its header says so.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Heap(pub u64);
@@ -330,7 +342,13 @@ impl Heap {
             if self.fixed(m) {
                 return None;
             }
-            let seg_size = SEGMENT.max((size + SEGMENT_HEADER).next_multiple_of(COMMIT_STEP));
+            // Twice the newest segment, as the NT heap doubles its
+            // segments' reserve (Windows Internals; inferred, D826).
+            let newest = match self.get(m, H_SEGMENTS) {
+                0 => end - self.0,
+                seg => m.read_u64(seg + offset_of!(SegmentHeader, size) as u64),
+            };
+            let seg_size = next_segment(newest, size);
             let seg = m.reserve(seg_size)?;
             if !m.commit(seg, COMMIT_STEP, self.executable(m)) {
                 m.release(seg);
@@ -873,6 +891,27 @@ mod tests {
         assert!(!h.free(&mut m, b + 8), "not a block");
         assert_eq!(h.size(&m, b + 16), None);
         assert!(h.validate(&m, 0) && h.validate(&m, b) && !h.validate(&m, b + 16));
+    }
+
+    #[test]
+    fn later_segments_double_up_to_the_cap() {
+        let mut m = Mock::default();
+        let h = create(&mut m, 0, 0).unwrap();
+        let mut sizes = std::vec::Vec::new();
+        let mut seen = 0;
+        // Blocks of 256 KiB fill segments until three later ones exist.
+        while sizes.len() < 3 {
+            h.alloc(&mut m, 0, 256 << 10).unwrap();
+            let head = h.get(&m, H_SEGMENTS);
+            if head != seen {
+                seen = head;
+                sizes.push(m.read_u64(head + offset_of!(SegmentHeader, size) as u64));
+            }
+        }
+        assert_eq!(sizes, [8 << 20, 16 << 20, 32 << 20]);
+        assert_eq!(next_segment(128 << 20, 64), MAX_SEGMENT);
+        assert_eq!(next_segment(MAX_SEGMENT, 64), MAX_SEGMENT, "the cap");
+        assert_eq!(next_segment(MAX_SEGMENT, MAX_SEGMENT), MAX_SEGMENT + COMMIT_STEP, "a block's own need");
     }
 
     #[test]

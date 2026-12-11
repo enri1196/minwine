@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-11
 - **Milestone:** M10
-- **Amended by:** —
+- **Amended by:** D826
 - **Superseded by:** —
 
 **Decision.** The user parked the heavier comparison of God of War (2018)

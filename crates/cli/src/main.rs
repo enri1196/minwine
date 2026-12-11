@@ -81,6 +81,12 @@ sleeps, yields and timer sets (requested against actual times) to
 FILE.<pid> every 5 s; MINWINE_TRACE_WAITS_FROM and _FOR bound its window in
 seconds, MINWINE_TRACE_WAITS_RAW=N keeps N raw records (D820).
 
+MINWINE_TRACE_WINDOWS=FILE writes the top-level windows' creation, each
+placement minwine commits and what the compositor reports, one line each, to
+FILE.<pid> (D824). MINWINE_OUTPUT_CONNECTORS=OUTPUT=CONNECTOR,... stands an
+output whose name contains OUTPUT for the host's monitor on CONNECTOR (its
+EDID and device ids), for headless runs (D825).
+
 run exits with the guest's exit code (its low 8 bits); otherwise
 exit codes: 0 ok, 1 error, 2 usage, 3 not implemented yet";
 

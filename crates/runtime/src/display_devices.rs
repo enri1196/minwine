@@ -1,0 +1,329 @@
+//! The host's monitors and graphics cards behind the compositor's outputs
+//! (D825): which DRM connector shows each output, the monitor's EDID, and
+//! which card is the display adapter.
+//!
+//! Windows knows each monitor as a Plug and Play device with its EDID, on
+//! the adapter that drives it, and gives every adapter a LUID that its
+//! Vulkan driver reports too. A Wayland client sees outputs only; the
+//! kernel's DRM devices (`/sys/class/drm`, read-only) have the rest. An
+//! output is matched to a connected connector by the connector's name in
+//! the output's name (`DP-1` in smithay's "Contoso - Contoso 4K -
+//! DP-1" or wlroots' "... (DP-1)"), else by the monitor name in its EDID;
+//! an output nothing matches (a nested or headless compositor's) has no
+//! EDID.
+//!
+//! `MINWINE_OUTPUT_CONNECTORS=OUTPUT=CONNECTOR,...` (a diagnostic for
+//! headless runs) names the connector of an output whose name contains
+//! OUTPUT, so a headless layout can stand for the host's.
+//!
+//! EDIDs can carry a serial number: they stay in memory, are never logged,
+//! and only answer the guest's own read of its monitor's `EDID` value.
+
+use display::edid::Edid;
+use display::topology::Output;
+
+/// The diagnostic's host variable.
+pub const CONNECTORS_VAR: &str = "MINWINE_OUTPUT_CONNECTORS";
+
+const DRM: &str = "/sys/class/drm";
+
+/// A connected connector with a readable EDID.
+#[derive(Clone, Debug)]
+struct Connector {
+    /// The card's DRM minor (`card1` is 1).
+    card: u32,
+    /// The connector's name without the card (`DP-1`).
+    name: String,
+    edid: Edid,
+}
+
+/// The connected connectors, by card then name.
+fn connectors() -> Vec<Connector> {
+    let Ok(dir) = std::fs::read_dir(DRM) else { return Vec::new() };
+    let mut v: Vec<Connector> = dir
+        .flatten()
+        .filter_map(|e| {
+            let file = e.file_name().into_string().ok()?;
+            let (card, name) = file.strip_prefix("card")?.split_once('-')?;
+            let card: u32 = card.parse().ok()?;
+            let path = e.path();
+            let status = std::fs::read_to_string(path.join("status")).ok()?;
+            if status.trim() != "connected" {
+                return None;
+            }
+            let edid = Edid::parse(&std::fs::read(path.join("edid")).ok()?)?;
+            Some(Connector { card, name: name.to_string(), edid })
+        })
+        .collect();
+    v.sort_by(|a, b| (a.card, &a.name).cmp(&(b.card, &b.name)));
+    v
+}
+
+/// A monitor device (D825): the connector it is on and its device
+/// instance id, `DISPLAY\<model>\<instance>`.
+///
+/// Windows' instance part is the bus driver's (`5&2a4f1e6&0&UID4352` is a
+/// typical one, inferred from published device listings, not observed in
+/// a native run here): this one is `4&<card's PCI vendor and device
+/// ids>&0&UID<4352 + the connector's index on its card>`, stable across
+/// runs and free of anything private.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Monitor {
+    pub connector: String,
+    pub instance: String,
+    pub edid: Edid,
+}
+
+/// The host's monitor devices, read once per process.
+pub(crate) fn monitors() -> &'static [Monitor] {
+    static MONITORS: std::sync::OnceLock<Vec<Monitor>> = std::sync::OnceLock::new();
+    MONITORS.get_or_init(|| monitors_of(&connectors(), &cards()))
+}
+
+fn monitors_of(conns: &[Connector], cards: &[Card]) -> Vec<Monitor> {
+    let mut out = Vec::new();
+    for c in conns {
+        let index = conns.iter().filter(|o| o.card == c.card && o.name < c.name).count() as u32;
+        let ids =
+            cards.iter().find(|k| k.minor == c.card).map_or(0, |k| u32::from(k.vendor) << 16 | u32::from(k.device));
+        let instance = format!("DISPLAY\\{}\\4&{ids:x}&0&UID{}", c.edid.model_id(), 4352 + index);
+        out.push(Monitor { connector: c.name.clone(), instance, edid: c.edid.clone() });
+    }
+    out
+}
+
+/// The monitors' in-memory `Device Parameters` keys, each with its `EDID`
+/// (`REG_BINARY`).
+pub(crate) fn registry_keys() -> Vec<nt_layer::registry::DeviceKey> {
+    monitors()
+        .iter()
+        .map(|m| nt_layer::registry::DeviceKey {
+            instance: m.instance.clone(),
+            values: vec![("EDID".into(), nt_types::registry::value_type::BINARY, m.edid.bytes().to_vec())],
+        })
+        .collect()
+}
+
+/// The device instance id of a monitor without an EDID (a headless or
+/// nested compositor's output): Windows names a monitor it cannot identify
+/// `Default_Monitor` (inferred).
+pub(crate) fn default_instance(device: u32) -> String {
+    format!("DISPLAY\\Default_Monitor\\4&0&0&UID{}", 256 + device)
+}
+
+/// `DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY` of a DRM connector name; `OTHER`
+/// (-1) when it tells nothing.
+pub(crate) fn technology(connector: &str) -> u32 {
+    let kind = connector.rsplit_once('-').map_or(connector, |(k, _)| k);
+    match kind {
+        "eDP" => 11,
+        "DP" | "USB-C" => 10,
+        "HDMI-A" | "HDMI-B" | "HDMI" => 5,
+        "DVI-I" | "DVI-D" | "DVI-A" | "DVI" => 4,
+        "VGA" => 0,
+        "LVDS" => 6,
+        _ => 0xFFFF_FFFF,
+    }
+}
+
+/// The words of an output's name: separated by spaces and parentheses.
+fn words(name: &str) -> impl Iterator<Item = &str> {
+    name.split(|c: char| c.is_whitespace() || c == '(' || c == ')' || c == ',').filter(|w| !w.is_empty())
+}
+
+/// `MINWINE_OUTPUT_CONNECTORS`' pairs.
+fn forced() -> Vec<(String, String)> {
+    std::env::var(CONNECTORS_VAR)
+        .unwrap_or_default()
+        .split(',')
+        .filter_map(|p| p.split_once('=').map(|(a, b)| (a.trim().to_string(), b.trim().to_string())))
+        .filter(|(a, b)| !a.is_empty() && !b.is_empty())
+        .collect()
+}
+
+/// Match `outs` to `conns`: each connector at most once.
+fn matched(outs: &[Output], conns: &[Connector], forced: &[(String, String)]) -> Vec<Option<usize>> {
+    let mut used = vec![false; conns.len()];
+    let mut found = vec![None; outs.len()];
+    let take = |found: &mut Vec<Option<usize>>, used: &mut Vec<bool>, test: &dyn Fn(&Output, &Connector) -> bool| {
+        for (i, o) in outs.iter().enumerate() {
+            if found[i].is_some() {
+                continue;
+            }
+            let hits: Vec<usize> = (0..conns.len()).filter(|&j| !used[j] && test(o, &conns[j])).collect();
+            if let [j] = hits[..] {
+                found[i] = Some(j);
+                used[j] = true;
+            }
+        }
+    };
+    take(&mut found, &mut used, &|o, c| {
+        forced.iter().any(|(out, con)| o.name.contains(out.as_str()) && *con == c.name)
+    });
+    take(&mut found, &mut used, &|o, c| words(&o.name).any(|w| w == c.name));
+    take(&mut found, &mut used, &|o, c| c.edid.name.as_ref().is_some_and(|n| o.name.contains(n.as_str())));
+    found
+}
+
+/// Give each output its connector and EDID, when the host has them.
+pub(crate) fn attach(outs: &mut [Output]) {
+    let conns = connectors();
+    if conns.is_empty() {
+        return;
+    }
+    let found = matched(outs, &conns, &forced());
+    for (o, m) in outs.iter_mut().zip(found) {
+        if let Some(j) = m {
+            o.connector = Some(conns[j].name.clone());
+            o.edid = Some(conns[j].edid.clone());
+        }
+    }
+}
+
+/// A graphics card: its DRM minor and PCI ids.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Card {
+    pub minor: u32,
+    pub vendor: u16,
+    pub device: u16,
+    pub boot_vga: bool,
+}
+
+/// The host's cards, by minor.
+pub(crate) fn cards() -> Vec<Card> {
+    let Ok(dir) = std::fs::read_dir(DRM) else { return Vec::new() };
+    let hex = |p: std::path::PathBuf| {
+        std::fs::read_to_string(p).ok().and_then(|s| u16::from_str_radix(s.trim().trim_start_matches("0x"), 16).ok())
+    };
+    let mut v: Vec<Card> = dir
+        .flatten()
+        .filter_map(|e| {
+            let file = e.file_name().into_string().ok()?;
+            let minor: u32 = file.strip_prefix("card")?.parse().ok()?;
+            let dev = e.path().join("device");
+            Some(Card {
+                minor,
+                vendor: hex(dev.join("vendor"))?,
+                device: hex(dev.join("device"))?,
+                boot_vga: std::fs::read_to_string(dev.join("boot_vga")).is_ok_and(|s| s.trim() == "1"),
+            })
+        })
+        .collect();
+    v.sort_by_key(|c| c.minor);
+    v
+}
+
+/// The card of the connector `name` (`DP-1`), among the connected ones.
+pub(crate) fn card_of(connector: &str) -> Option<u32> {
+    let Ok(dir) = std::fs::read_dir(DRM) else { return None };
+    dir.flatten().find_map(|e| {
+        let file = e.file_name().into_string().ok()?;
+        let (card, name) = file.strip_prefix("card")?.split_once('-')?;
+        (name == connector && std::fs::read_to_string(e.path().join("status")).ok()?.trim() == "connected")
+            .then(|| card.parse().ok())
+            .flatten()
+    })
+}
+
+/// The adapter LUIDs (D825): the display adapter (`display`, the card that
+/// drives the primary monitor, else the boot VGA card, else the first) has
+/// `ADAPTER_LUID`, the other cards the next ones in minor order. The value
+/// is the LUID of card `minor`, `None` for a card the host does not have.
+pub(crate) fn luid_of(cards: &[Card], display: Option<u32>, minor: u32) -> Option<u64> {
+    use nt_types::window::{ADAPTER_LUID, ADAPTER_LUIDS};
+    let display = display
+        .filter(|d| cards.iter().any(|c| c.minor == *d))
+        .or_else(|| cards.iter().find(|c| c.boot_vga).map(|c| c.minor))
+        .or_else(|| cards.first().map(|c| c.minor))?;
+    if minor == display {
+        return Some(ADAPTER_LUID);
+    }
+    let rest = cards.iter().filter(|c| c.minor != display).position(|c| c.minor == minor)?;
+    (rest as u64 + 1 < ADAPTER_LUIDS).then_some(ADAPTER_LUID + rest as u64 + 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use display::Rect;
+
+    fn out(name: &str) -> Output {
+        Output {
+            key: 1,
+            name: name.into(),
+            logical: Rect::sized(0, 0, 10, 10),
+            usable: Rect::sized(0, 0, 10, 10),
+            pixels: (10, 10),
+            scale_milli: 1000,
+            refresh_mhz: 60_000,
+            primary: false,
+            connector: None,
+            edid: None,
+        }
+    }
+
+    /// A minimal valid EDID named `name`.
+    fn edid(name: &str) -> Edid {
+        let mut b = vec![0u8; 128];
+        b[..8].copy_from_slice(&[0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0]);
+        b[8] = 0x04;
+        b[9] = 0x21;
+        b[72..77].copy_from_slice(&[0, 0, 0, 0xFC, 0]);
+        for (i, c) in name.bytes().take(13).enumerate() {
+            b[77 + i] = c;
+        }
+        let sum = b[..127].iter().fold(0u8, |a, &x| a.wrapping_add(x));
+        b[127] = 0u8.wrapping_sub(sum);
+        Edid::parse(&b).unwrap()
+    }
+
+    #[test]
+    fn outputs_match_connectors_by_name_then_monitor_name() {
+        let conns = vec![
+            Connector { card: 1, name: "DP-1".into(), edid: edid("Contoso 4K") },
+            Connector { card: 1, name: "DP-2".into(), edid: edid("UW34") },
+            Connector { card: 0, name: "eDP-1".into(), edid: edid("Panel") },
+        ];
+        let outs = [
+            out("Fabrikam UW34 (unnamed)"),
+            out("Contoso - Contoso 4K - DP-1"),
+            out("Headless output 1"),
+            out("BOE 0x0BCA (eDP-1)"),
+        ];
+        assert_eq!(matched(&outs, &conns, &[]), [Some(1), Some(0), None, Some(2)]);
+        // The diagnostic stands a headless output for a connector.
+        let f = [("Headless output 1".to_string(), "DP-2".to_string())];
+        let outs = [out("Headless output 1"), out("Headless output 2")];
+        assert_eq!(matched(&outs, &conns, &f), [Some(1), None]);
+    }
+
+    #[test]
+    fn monitor_instances_and_technologies() {
+        let conns = vec![
+            Connector { card: 1, name: "DP-2".into(), edid: edid("B") },
+            Connector { card: 1, name: "DP-1".into(), edid: edid("A") },
+        ];
+        let cards = [Card { minor: 1, vendor: 0x1002, device: 0x7550, boot_vga: true }];
+        let m = monitors_of(&conns, &cards);
+        assert_eq!(m[0].instance, r"DISPLAY\AAA0000\4&10027550&0&UID4353");
+        assert_eq!(m[1].instance, r"DISPLAY\AAA0000\4&10027550&0&UID4352");
+        assert_eq!(technology("DP-1"), 10);
+        assert_eq!(technology("eDP-1"), 11);
+        assert_eq!(technology("HDMI-A-1"), 5);
+        assert_eq!(technology("HEADLESS-1"), 0xFFFF_FFFF);
+    }
+
+    #[test]
+    fn the_display_card_has_the_adapter_luid() {
+        use nt_types::window::ADAPTER_LUID;
+        let igpu = Card { minor: 0, vendor: 0x1002, device: 0x13C0, boot_vga: false };
+        let dgpu = Card { minor: 1, vendor: 0x1002, device: 0x7550, boot_vga: true };
+        let cards = [igpu, dgpu];
+        assert_eq!(luid_of(&cards, Some(1), 1), Some(ADAPTER_LUID));
+        assert_eq!(luid_of(&cards, Some(1), 0), Some(ADAPTER_LUID + 1));
+        // No monitor matched: the boot VGA card.
+        assert_eq!(luid_of(&cards, None, 1), Some(ADAPTER_LUID));
+        assert_eq!(luid_of(&cards, Some(0), 1), Some(ADAPTER_LUID + 1));
+        assert_eq!(luid_of(&cards, None, 7), None);
+    }
+}

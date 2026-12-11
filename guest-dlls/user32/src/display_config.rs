@@ -1,6 +1,7 @@
 //! The CCD display configuration (D764): `GetDisplayConfigBufferSizes`,
 //! `QueryDisplayConfig` and `DisplayConfigGetDeviceInfo`, answered from
-//! what `EnumDisplayDevicesW` and `EnumDisplaySettingsW` report.
+//! what `EnumDisplayDevicesW` and `EnumDisplaySettingsW` report, and the
+//! target names from the monitor devices (D825).
 //!
 //! The layouts are Learn's (`wingdi.h`). Each display minwine has (one
 //! adapter `\\.\DISPLAYn` with one monitor) is one active path: source
@@ -14,7 +15,7 @@
 use crate::geometry::{EnumDisplayDevicesW, EnumDisplaySettingsW};
 use crate::ptr::{self, GuestPtr};
 use nt_types::abi::{DevModeW, DisplayConfigDeviceInfoHeader, DisplayDeviceW};
-use nt_types::window::ADAPTER_LUID;
+use nt_types::window::{ADAPTER_LUID, monitor_device as md};
 
 const ERROR_SUCCESS: i32 = 0;
 const ERROR_INVALID_PARAMETER: i32 = 87;
@@ -58,6 +59,46 @@ struct Display {
     bpp: u32,
     x: i32,
     y: i32,
+    /// Its monitor device's record (D825), when the host has one.
+    device: Option<[u8; md::SIZE]>,
+}
+
+/// The monitor device record of display `n` (D825).
+fn monitor_device(n: u32) -> Option<[u8; md::SIZE]> {
+    let mut b = [0u8; md::SIZE];
+    for i in 0..MAX_DISPLAYS as u64 {
+        if crate::call(nt_types::window::MONITOR_DEVICE, &[i, ptr::addr_of(&mut b)]) == 0 {
+            return None;
+        }
+        if field32(&b, md::NUMBER) == n {
+            return Some(b);
+        }
+    }
+    None
+}
+
+fn field32(b: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
+}
+
+/// A record's UTF-16 text field of `units` units.
+fn units<const N: usize>(b: &[u8], at: usize) -> [u16; N] {
+    let mut out = [0u16; N];
+    for (i, o) in out.iter_mut().enumerate() {
+        *o = u16::from_le_bytes([b[at + 2 * i], b[at + 2 * i + 1]]);
+    }
+    out
+}
+
+impl Display {
+    /// The output technology: the monitor device's, else from the output's
+    /// name.
+    fn technology(&self) -> u32 {
+        match self.device {
+            Some(b) if field32(&b, md::TECHNOLOGY) != 0xFFFF_FFFF => field32(&b, md::TECHNOLOGY),
+            _ => technology(&self.output),
+        }
+    }
 }
 
 /// The displays attached to the desktop, in `EnumDisplayDevicesW`'s order.
@@ -95,6 +136,7 @@ fn displays(list: &mut [Option<Display>; MAX_DISPLAYS]) -> usize {
             bpp: dm.bits_per_pel,
             x: dm.position.x,
             y: dm.position.y,
+            device: monitor_device(n),
         });
         count += 1;
     }
@@ -134,7 +176,7 @@ pub extern "system" fn GetDisplayConfigBufferSizes(flags: u32, paths: u64, modes
 
 /// `DISPLAYCONFIG_OUTPUT_TECHNOLOGY` from the output's connector name
 /// (`DP-1`, `eDP-1`, `HDMI-A-1`, ...), the last word of its description
-/// (`LG Electronics - LG HDR 4K - DP-1`); `OTHER` when it tells nothing.
+/// (`Contoso - Contoso 4K - DP-1`); `OTHER` when it tells nothing.
 fn technology(output: &[u16]) -> u32 {
     let end = output.iter().position(|&u| u == 0).unwrap_or(output.len());
     let start = output[..end].iter().rposition(|&u| u == u16::from(b' ')).map_or(0, |i| i + 1);
@@ -155,6 +197,31 @@ fn technology(output: &[u16]) -> u32 {
     } else {
         0xFFFF_FFFF
     }
+}
+
+/// The `GUID_DEVINTERFACE_MONITOR` device path of a monitor device
+/// instance: `\\?\` and the instance id with `#` for `\`, then `#` and
+/// the interface class (Learn's `EDD_GET_DEVICE_INTERFACE_NAME` form).
+fn device_path(instance: &[u16; 128]) -> [u16; 128] {
+    let mut out = [0u16; 128];
+    let mut n = 0;
+    let mut put = |u: u16| {
+        if n < 127 {
+            out[n] = u;
+            n += 1;
+        }
+    };
+    for b in br"\\?\".iter() {
+        put(u16::from(*b));
+    }
+    for &u in instance.iter().take_while(|&&u| u != 0) {
+        put(if u == u16::from(b'\\') { u16::from(b'#') } else { u });
+    }
+    put(u16::from(b'#'));
+    for b in md::INTERFACE_GUID.bytes() {
+        put(u16::from(b));
+    }
+    out
 }
 
 /// A little-endian packet being filled.
@@ -187,7 +254,7 @@ fn path(d: &Display, index: u32) -> Packet<72> {
     p.u64(20, ADAPTER_LUID);
     p.u32(28, TARGET_BASE + d.n - 1);
     p.u32(32, 2 * index);
-    p.u32(36, technology(&d.output));
+    p.u32(36, d.technology());
     p.u32(40, 1);
     p.u32(44, 1);
     p.u32(48, d.hz);
@@ -283,8 +350,8 @@ pub extern "system" fn QueryDisplayConfig(
 
 /// `LONG DisplayConfigGetDeviceInfo(DISPLAYCONFIG_DEVICE_INFO_HEADER
 /// *requestPacket)`: the source's GDI name, the target's (its output's name
-/// as the friendly name, no EDID ids and no device path: minwine has no
-/// monitor devices), and the adapter's (its description; minwine's adapter
+/// as the friendly name, or its monitor device's EDID ids, EDID name and
+/// device path (D825)), and the adapter's (its description; minwine's adapter
 /// has no device path; the header's id is not looked at). Another type is `ERROR_NOT_SUPPORTED`; a short
 /// packet, another adapter or an unknown id `ERROR_INVALID_PARAMETER`.
 #[unsafe(no_mangle)]
@@ -318,9 +385,24 @@ pub extern "system" fn DisplayConfigGetDeviceInfo(packet: u64) -> i32 {
         GET_TARGET_NAME => {
             let Some(d) = find(id) else { return ERROR_INVALID_PARAMETER };
             let mut p = Packet([0; 400]);
-            // flags 0, outputTechnology, the EDID ids 0, connectorInstance 0.
-            p.u32(4, technology(&d.output));
-            p.text(16, 64, &d.output);
+            // flags, outputTechnology, the EDID ids, connectorInstance, the
+            // friendly name and the monitor's device path (D825).
+            p.u32(4, d.technology());
+            match d.device {
+                Some(b) => {
+                    let flags = field32(&b, md::FLAGS);
+                    p.u32(0, flags);
+                    p.0[8..12].copy_from_slice(&b[md::MANUFACTURER..md::MANUFACTURER + 4]);
+                    p.u32(12, field32(&b, md::CONNECTOR_INSTANCE));
+                    if flags & md::FRIENDLY_NAME_FROM_EDID != 0 {
+                        p.text(16, 64, &units::<64>(&b, md::NAME));
+                    } else {
+                        p.text(16, 64, &d.output);
+                    }
+                    p.text(144, 128, &device_path(&units::<128>(&b, md::INSTANCE)));
+                }
+                None => p.text(16, 64, &d.output),
+            }
             ptr::write_bytes(GuestPtr::new(packet + 20), &p.0);
         }
         _ => {

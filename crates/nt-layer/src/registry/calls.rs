@@ -83,6 +83,16 @@ pub(crate) fn view(r: &mut Registry, k: &KeyObject) -> Result<info::KeyView, NtS
             }
             v
         }
+        Node::Device(i) => {
+            let d = r.devices.get(i as usize).ok_or(NtStatus::KEY_DELETED)?;
+            info::KeyView {
+                values: d.values.len() as u32,
+                max_value_name: d.values.iter().map(|(n, ..)| 2 * n.encode_utf16().count() as u32).max().unwrap_or(0),
+                max_value_data: d.values.iter().map(|(_, _, v)| v.len() as u32).max().unwrap_or(0),
+                volatile: true,
+                ..Default::default()
+            }
+        }
         _ => {
             let children = virtual_children(r, k.node)?;
             info::KeyView {
@@ -125,7 +135,7 @@ fn virtual_children(r: &mut Registry, node: Node) -> Result<Vec<Vec<u16>>, NtSta
             v
         }
         Node::Apps => mounts_below(r, node),
-        Node::Key(..) => Vec::new(),
+        Node::Key(..) | Node::Device(_) => Vec::new(),
     })
 }
 
@@ -190,7 +200,11 @@ fn create(
     let root = root_of(b, &object)?;
     let name = object.name.unwrap_or_default();
     let open_link = options & opt::OPEN_LINK != 0;
-    let found = b.registry.resolve(root.as_deref(), &name, open_link, view32)?;
+    let found = match b.registry.device_at(root.as_deref(), &name) {
+        // A device key exists already (D825).
+        Some(i) => Found::Node { node: Node::Device(i), logical: None },
+        None => b.registry.resolve(root.as_deref(), &name, open_link, view32)?,
+    };
     let (node, logical, disp) = match found {
         Found::Node { node, logical } => {
             if let Node::Key(h, id) = node {
@@ -240,8 +254,14 @@ fn open(
     let granted = nt_types::registry::grant(access)?;
     let root = root_of(b, &object)?;
     let name = object.name.unwrap_or_default();
-    let found = b.registry.resolve(root.as_deref(), &name, options & opt::OPEN_LINK != 0, view32)?;
-    let Found::Node { node, logical } = found else { return Err(NtStatus::OBJECT_NAME_NOT_FOUND) };
+    let (node, logical) = match b.registry.device_at(root.as_deref(), &name) {
+        Some(i) => (Node::Device(i), None),
+        None => {
+            let found = b.registry.resolve(root.as_deref(), &name, options & opt::OPEN_LINK != 0, view32)?;
+            let Found::Node { node, logical } = found else { return Err(NtStatus::OBJECT_NAME_NOT_FOUND) };
+            (node, logical)
+        }
+    };
     if let Node::Key(h, id) = node {
         alive(&mut b.registry, h, id)?;
     }
@@ -281,6 +301,19 @@ fn subkey_view(r: &mut Registry, k: &KeyObject, index: u32) -> Result<info::KeyV
 
 /// A value's (name, type, data), by name or by index.
 fn value_of(r: &mut Registry, k: &KeyObject, by: Result<&[u16], u32>) -> Result<(Vec<u16>, u32, Vec<u8>), NtStatus> {
+    if let Node::Device(i) = k.node {
+        let d = r.devices.get(i as usize).ok_or(NtStatus::KEY_DELETED)?;
+        let found = match by {
+            Ok(name) => {
+                d.values.iter().find(|(n, ..)| registry::tree::eq_fold(&n.encode_utf16().collect::<Vec<u16>>(), name))
+            }
+            Err(i) => d.values.get(i as usize),
+        };
+        return found.map(|(n, t, v)| (n.encode_utf16().collect(), *t, v.clone())).ok_or(match by {
+            Ok(_) => NtStatus::OBJECT_NAME_NOT_FOUND,
+            Err(_) => NtStatus::NO_MORE_ENTRIES,
+        });
+    }
     let Node::Key(h, id) = k.node else {
         return Err(match by {
             Ok(_) => NtStatus::OBJECT_NAME_NOT_FOUND,

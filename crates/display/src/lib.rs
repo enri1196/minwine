@@ -14,6 +14,7 @@
 use nt_types::abi::{self, Plain};
 
 pub mod dpi;
+pub mod edid;
 pub mod metrics;
 pub mod topology;
 

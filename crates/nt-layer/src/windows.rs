@@ -313,6 +313,19 @@ pub struct Geometry {
     pub need_size: bool,
     /// Compositor fullscreen (D342).
     pub fullscreen: bool,
+    /// The monitor compositor fullscreen was asked on (D824): the one
+    /// whose rectangle the window covers, whichever output the compositor
+    /// first showed it on; 0 when not fullscreen.
+    pub fullscreen_monitor: u64,
+    /// Whether SDL was last asked for decorations (D824): a window with a
+    /// caption has them, one without (WS_POPUP) has none; `None` until a
+    /// commit sends it.
+    pub decorated: Option<bool>,
+    /// The compositor has reported an output for the window (D824). Its
+    /// first report is where the compositor chose to map it, not a move
+    /// by the program or the user: Wayland cannot place a toplevel, and on
+    /// Windows the window is where the program put it.
+    pub placed: bool,
     /// The monitor the compositor shows it on, and the DPI the window is
     /// at (a per-monitor window's old DPI until its WM_DPICHANGED).
     pub monitor: u64,

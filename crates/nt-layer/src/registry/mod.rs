@@ -39,6 +39,36 @@ pub enum Node {
     Apps,
     /// A key of a hive.
     Key(HiveRef, KeyId),
+    /// A device's `Device Parameters` key, kept in memory (D825), by index
+    /// in [`Registry`]'s device keys.
+    Device(u32),
+}
+
+/// A Plug and Play device's `Device Parameters` key (D825): below
+/// `\REGISTRY\MACHINE\SYSTEM\CurrentControlSet\Enum`, read-only, in
+/// memory only. A monitor's holds its `EDID`, which can carry the
+/// monitor's serial number: it is never written to the prefix, and `Debug`
+/// does not print the values' data.
+#[derive(Clone, PartialEq, Eq)]
+pub struct DeviceKey {
+    /// The device instance id: `DISPLAY\ABC1234\4&...&0&UID4352`.
+    pub instance: String,
+    /// Each value: name, type, data.
+    pub values: Vec<(String, u32, Vec<u8>)>,
+}
+
+impl std::fmt::Debug for DeviceKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let values: Vec<(&str, u32, usize)> = self.values.iter().map(|(n, t, d)| (n.as_str(), *t, d.len())).collect();
+        f.debug_struct("DeviceKey").field("instance", &self.instance).field("values", &values).finish()
+    }
+}
+
+impl DeviceKey {
+    /// The key's full NT name.
+    pub fn nt_name(&self) -> String {
+        format!(r"\REGISTRY\MACHINE\SYSTEM\CurrentControlSet\Enum\{}\Device Parameters", self.instance)
+    }
 }
 
 /// A key object: what one open (and its duplicates) refers to.
@@ -124,6 +154,8 @@ pub struct Registry {
     /// Set the first time a request is armed: the runtime starts the
     /// watcher thread (D306).
     pub(crate) watcher_wanted: bool,
+    /// The devices' in-memory keys (D825).
+    pub(crate) devices: Vec<DeviceKey>,
 }
 
 /// The user name a store is created with when `minwine run` did not make
@@ -252,6 +284,40 @@ impl Registry {
         }
     }
 
+    /// The device key `name` names (relative to `root`, else absolute):
+    /// `\REGISTRY\MACHINE\SYSTEM`, then `CurrentControlSet` or a
+    /// `ControlSetNNN`, then `Enum`, the instance id and `Device
+    /// Parameters`, in any case (D825).
+    pub(crate) fn device_at(&mut self, root: Option<&KeyObject>, name: &[u16]) -> Option<u32> {
+        let last: Vec<u16> = name.rsplit(|&c| c == b'\\' as u16).find(|c| !c.is_empty())?.to_vec();
+        let wanted: Vec<u16> = "Device Parameters".encode_utf16().collect();
+        if self.devices.is_empty() || !registry::tree::eq_fold(&last, &wanted) {
+            return None;
+        }
+        let mut full = match root {
+            Some(r) => self.key_name(r).ok()?,
+            None => String::new(),
+        };
+        full.push('\\');
+        full.push_str(&String::from_utf16(name).ok()?);
+        let comps: Vec<String> = full.split('\\').filter(|c| !c.is_empty()).map(str::to_ascii_uppercase).collect();
+        let [registry, machine, system, set, enumerator, rest @ ..] = &comps[..] else { return None };
+        if (registry, machine, system, enumerator)
+            != (&"REGISTRY".into(), &"MACHINE".into(), &"SYSTEM".into(), &"ENUM".into())
+            || !(set == "CURRENTCONTROLSET"
+                || set
+                    .strip_prefix("CONTROLSET")
+                    .is_some_and(|n| n.len() == 3 && n.bytes().all(|b| b.is_ascii_digit())))
+        {
+            return None;
+        }
+        let rest = rest.join("\\");
+        self.devices
+            .iter()
+            .position(|d| format!(r"{}\DEVICE PARAMETERS", d.instance.to_ascii_uppercase()) == rest)
+            .map(|i| i as u32)
+    }
+
     /// A key object's full NT name, as `KeyNameInformation` and
     /// `ObjectNameInformation` report it (D305).
     pub(crate) fn key_name(&mut self, k: &KeyObject) -> Result<String, NtStatus> {
@@ -259,6 +325,7 @@ impl Registry {
             Node::Registry => Ok(r"\REGISTRY".into()),
             Node::Users => Ok(r"\REGISTRY\USER".into()),
             Node::Apps => Ok(r"\REGISTRY\A".into()),
+            Node::Device(i) => self.devices.get(i as usize).map(DeviceKey::nt_name).ok_or(NtStatus::KEY_DELETED),
             Node::Key(h, id) => {
                 let mut name = self.hive_prefix(h)?;
                 let path = self.read(h, |t| {

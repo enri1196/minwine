@@ -1059,6 +1059,10 @@ impl<H: Host> Runtime<H> {
         let (x, y, cx, cy) = (cs.x, cs.y, cs.cx, cs.cy);
         self.display_ready();
         let rect = self.initial_rect(style, x, y, cx, cy);
+        crate::window_trace::trace_window!(
+            "create tid {} style {style:#010x} ex {ex_style:#x} asked ({x}, {y}, {cx}, {cy}) rect {rect:?} owner {owner:#x}",
+            ctx.tid
+        );
         self.ensure_queue(ctx.tid);
         // Shown only after WM_CREATE, by user32's ShowWindow.
         // A top-level window's hMenu is its menu bar (D370).
@@ -1113,6 +1117,7 @@ impl<H: Host> Runtime<H> {
                 Video::Create { id: hwnd, title, width: lw, height: lh, high_density, transparent }
             }
         };
+        crate::window_trace::trace_window!("native {hwnd:#x} {create:?}");
         if let Err(e) = self.native_window(create) {
             self.rollback_window(hwnd);
             return Err(e);
@@ -2817,11 +2822,13 @@ mod geometry_tests {
             scale_milli: scale,
             refresh_mhz: 60_000,
             primary,
+            connector: None,
+            edid: None,
         };
         let engine = Engine::new();
         let mut ui = Desktop::default();
         ui.display.known = true;
-        ui.display.topology.update(&[out(1, 2400, 1920, 1080, 2000, true), out(2, 0, 2400, 1350, 800, false)]);
+        ui.display.topology.update(&[out(1, 0, 1920, 1080, 2000, true), out(2, 1920, 2400, 1350, 800, false)]);
         let ctx = CallCtx { pid: 1, tid: 2 };
         ui.queues.create(ctx.tid, engine.ready_source());
         let class = Class {
@@ -2852,6 +2859,8 @@ mod geometry_tests {
             w.geo.rect = R::sized(140, 140, 420, 320);
             w.geo.monitor = primary;
             w.geo.monitor_dpi = 192;
+            // Shown and placed: the next output reported is a move (D824).
+            w.geo.placed = true;
         }
         let frames: FrameMap = Default::default();
         assert!(post_events(&mut ui, &frames, vec![WindowEvent::Display(hwnd, 2, 800)], 0).is_empty());
@@ -2895,7 +2904,7 @@ mod geometry_tests {
             refresh_mhz: 60_000,
             primary,
         };
-        let list = vec![info(1, 2400, 1920, 1080, 2000, true), info(2, 0, 1920, 1080, 1000, false)];
+        let list = vec![info(1, 0, 1920, 1080, 2000, true), info(2, 1920, 1920, 1080, 1000, false)];
         let events = vec![WindowEvent::Displays(list), WindowEvent::Display(hwnd, 2, 1000)];
         assert!(post_events(&mut ui, &frames, events, 2).is_empty());
         let mut dpi = Vec::new();

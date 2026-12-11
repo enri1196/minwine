@@ -104,7 +104,8 @@ pub(crate) const SW_CREATE_MINIMIZE: u32 = 0x102;
 
 /// The monitors the compositor reports, as `display` takes them.
 pub(crate) fn outputs(list: &[DisplayInfo]) -> Vec<Output> {
-    list.iter()
+    let mut v: Vec<Output> = list
+        .iter()
         .map(|d| {
             let logical = Rect::sized(d.x, d.y, d.w, d.h);
             Output {
@@ -116,9 +117,13 @@ pub(crate) fn outputs(list: &[DisplayInfo]) -> Vec<Output> {
                 scale_milli: d.scale_milli.max(1),
                 refresh_mhz: d.refresh_mhz,
                 primary: d.primary,
+                connector: None,
+                edid: None,
             }
         })
-        .collect()
+        .collect();
+    crate::display_devices::attach(&mut v);
+    v
 }
 
 /// The monitor minwine reports where no compositor answers (a run with
@@ -133,6 +138,8 @@ pub(crate) fn stand_in() -> Vec<Output> {
         scale_milli: 1000,
         refresh_mhz: 60_000,
         primary: true,
+        connector: None,
+        edid: None,
     }]
 }
 
@@ -411,6 +418,17 @@ fn pack(a: i32, b: i32) -> u64 {
 pub(crate) fn geometry_event(ui: &mut Desktop, e: &platform::video::WindowEvent, now: u64) {
     use platform::video::WindowEvent as E;
     match e {
+        // Names can carry a monitor's serial (wlroots' descriptions): left out.
+        E::Displays(list) => crate::window_trace::trace_window!(
+            "compositor displays {:?}",
+            list.iter().map(|d| (d.id, d.x, d.y, d.w, d.h, d.pixels, d.refresh_mhz, d.primary)).collect::<Vec<_>>()
+        ),
+        E::Size(..) | E::Display(..) | E::State(..) | E::Focus(..) => {
+            crate::window_trace::trace_window!("compositor {e:?}")
+        }
+        _ => {}
+    }
+    match e {
         E::Displays(list) => {
             if !ui.display.known {
                 return;
@@ -485,8 +503,23 @@ pub(crate) fn geometry_event(ui: &mut Desktop, e: &platform::video::WindowEvent,
             queue_private(ui, *h, private::SIZE, pack(r.left, r.top), pack(cw + fw, ch + fh), now);
         }
         E::Display(h, key, _scale) => {
-            let Some(m) = ui.display.topology.by_key(*key).cloned() else { return };
+            let Some(reported) = ui.display.topology.by_key(*key).cloned() else { return };
             let Ok(w) = ui.windows.get_mut(*h) else { return };
+            // The first output reported is the compositor's placement, and
+            // a fullscreen window stays on the monitor it covers (the
+            // compositor was asked to show it there): neither is a move by
+            // the program or the user, so the window stays on its record's
+            // monitor (D824).
+            let first = !std::mem::replace(&mut w.geo.placed, true);
+            let keep = first || w.geo.fullscreen;
+            let m = if keep {
+                let view = window_view(&ui.display, w);
+                let r = if w.geo.state == ShowState::Minimized { w.geo.normal } else { w.geo.rect };
+                let t = &ui.display.topology;
+                t.from_rect(view, &r, topology::DEFAULTTONEAREST).and_then(|h| t.get(h)).cloned().unwrap_or(reported)
+            } else {
+                reported
+            };
             let old = w.geo.monitor_dpi;
             w.geo.monitor = m.handle;
             let pm = w.geo.context.is_some_and(|c| c.awareness.per_monitor());
@@ -504,6 +537,7 @@ pub(crate) fn geometry_event(ui: &mut Desktop, e: &platform::video::WindowEvent,
             let Ok(w) = ui.windows.get(*h) else { return };
             let view = window_view(&ui.display, w);
             if !iconic
+                && !keep
                 && let Some((mr, _)) = ui.display.topology.rect_of(m.handle, view)
                 && ui.display.topology.from_rect(view, &rect, topology::DEFAULTTONULL) != Some(m.handle)
             {
@@ -549,6 +583,10 @@ struct Native {
     size: Option<(i32, i32)>,
     state: Option<u32>,
     fullscreen: Option<bool>,
+    /// The SDL display fullscreen goes to (D824).
+    fullscreen_display: Option<u32>,
+    /// Decorations on or off (D824).
+    decorated: Option<bool>,
 }
 
 impl<H: Host> Runtime<H> {
@@ -648,11 +686,12 @@ impl<H: Host> Runtime<H> {
 
     /// The Task 25 operations; `None` for another operation.
     pub(crate) fn geometry_call(&self, operation: u32, a: [u64; 12]) -> Option<R> {
-        if !(op::DPI..=op::DPI_CHANGE).contains(&operation) {
+        if !(op::DPI..=op::DPI_CHANGE).contains(&operation) && operation != op::MONITOR_DEVICE {
             return None;
         }
         self.display_ready();
         Some(match operation {
+            op::MONITOR_DEVICE => self.monitor_device(a),
             op::DPI => self.dpi_call(a),
             op::METRICS => self.metrics_call(a),
             op::ADJUST => self.adjust_call(a),
@@ -1077,6 +1116,7 @@ impl<H: Host> Runtime<H> {
         let mut devices: Vec<_> = t.monitors().iter().collect();
         devices.sort_by_key(|m| m.device);
         let primary = t.primary().map(|m| m.handle);
+        let mut id = String::new();
         let (dname, string, flags) = match dev {
             None => {
                 let Some(m) = devices.get(index as usize) else { return Ok(0) };
@@ -1088,6 +1128,8 @@ impl<H: Host> Runtime<H> {
                 if index != 0 {
                     return Ok(0);
                 }
+                let position = devices.iter().position(|d| d.device == n).unwrap_or(0) as u32;
+                id = monitor_device_id(&monitor_instance(m), a[3] & 1 != 0, position);
                 (format!(r"\\.\DISPLAY{n}\Monitor0"), m.output.name.clone(), 3)
             }
         };
@@ -1107,16 +1149,67 @@ impl<H: Host> Runtime<H> {
             let mut d = DisplayDeviceA { cb, state_flags: flags as u32, ..DisplayDeviceA::default() };
             text(&mut d.device_name, dname.bytes());
             text(&mut d.device_string, string.bytes());
+            text(&mut d.device_id, id.bytes());
             to_bytes(&d)
         } else {
             let mut d = DisplayDeviceW { cb, state_flags: flags as u32, ..DisplayDeviceW::default() };
             text(&mut d.device_name, dname.encode_utf16());
             text(&mut d.device_string, string.encode_utf16());
+            text(&mut d.device_id, id.encode_utf16());
             to_bytes(&d)
         };
         // A small cb is taken (run r3, device-small-cb): write what fits.
         let n = (cb as usize).clamp(4, b.len());
         self.write(out, &b[..n])?;
+        Ok(1)
+    }
+
+    /// `[index, out*]`: the `index`th monitor device's record (D825). A
+    /// monitor on a host connector has the host's EDID ids and name and
+    /// its device instance; one without (a headless output) is a
+    /// `Default_Monitor` with no EDID. `connectorInstance` counts the
+    /// monitors of one output technology from 1 when there are several,
+    /// else is 0 (Learn).
+    fn monitor_device(&self, a: [u64; 12]) -> R {
+        use crate::display_devices as dd;
+        use nt_types::window::monitor_device as md;
+        let (index, out) = (a[0] as usize, a[1]);
+        let ui = lock(&self.windows);
+        let mut devices: Vec<&topology::Monitor> = ui.display.topology.monitors().iter().collect();
+        devices.sort_by_key(|m| m.device);
+        let Some(m) = devices.get(index) else { return Ok(0) };
+        let tech = |m: &topology::Monitor| m.output.connector.as_deref().map_or(0xFFFF_FFFF, dd::technology);
+        let technology = tech(m);
+        let same: Vec<u32> = devices.iter().filter(|d| tech(d) == technology).map(|d| d.device).collect();
+        let connector_instance =
+            if same.len() > 1 { same.iter().position(|&d| d == m.device).map_or(0, |p| p as u32 + 1) } else { 0 };
+        let instance = monitor_instance(m);
+        let edid = m.output.edid.as_ref();
+        let mut flags = 0;
+        let (manufacturer, product) = edid.map_or((0, 0), |e| (e.manufacturer_id, e.product));
+        if edid.is_some() {
+            flags |= md::EDID_IDS_VALID;
+        }
+        let name = edid.and_then(|e| e.name.clone()).unwrap_or_default();
+        if !name.is_empty() {
+            flags |= md::FRIENDLY_NAME_FROM_EDID;
+        }
+        let number = m.device;
+        drop(ui);
+        let mut b = vec![0u8; md::SIZE];
+        b[md::NUMBER..md::NUMBER + 4].copy_from_slice(&number.to_le_bytes());
+        b[md::TECHNOLOGY..md::TECHNOLOGY + 4].copy_from_slice(&technology.to_le_bytes());
+        b[md::FLAGS..md::FLAGS + 4].copy_from_slice(&flags.to_le_bytes());
+        b[md::MANUFACTURER..md::MANUFACTURER + 2].copy_from_slice(&manufacturer.to_le_bytes());
+        b[md::PRODUCT..md::PRODUCT + 2].copy_from_slice(&product.to_le_bytes());
+        b[md::CONNECTOR_INSTANCE..md::CONNECTOR_INSTANCE + 4].copy_from_slice(&connector_instance.to_le_bytes());
+        for (i, u) in name.encode_utf16().take(63).enumerate() {
+            b[md::NAME + 2 * i..md::NAME + 2 * i + 2].copy_from_slice(&u.to_le_bytes());
+        }
+        for (i, u) in instance.encode_utf16().take(127).enumerate() {
+            b[md::INSTANCE + 2 * i..md::INSTANCE + 2 * i + 2].copy_from_slice(&u.to_le_bytes());
+        }
+        self.write(out, &b)?;
         Ok(1)
     }
 
@@ -1203,6 +1296,10 @@ impl<H: Host> Runtime<H> {
         const CDS_TEST: u32 = 2;
         const CDS_KNOWN: u32 = 0x7000_003F;
         let (name, dm, hwnd, flags, ansi) = (a[0], a[1], a[2], a[3] as u32, a[5] != 0);
+        crate::window_trace::trace_window!(
+            "change-display name {name:#x} devmode {dm:#x} hwnd {hwnd:#x} flags {flags:#x} ex {}",
+            a[4]
+        );
         let r = |v: i64| Ok(v as u64);
         // Unknown flags: DISP_CHANGE_FAILED with ERROR_INVALID_PARAMETER
         // (user32 turns this error into -1, run r2 cds-allflags).
@@ -1758,20 +1855,39 @@ impl<H: Host> Runtime<H> {
             } else if w.geo.state != ShowState::Minimized {
                 w.geo.asked = (lw, lh);
             }
-            // Fullscreen (D342): a borderless visible window covering its monitor.
-            let mon = window_monitor(display, w);
+            // Fullscreen (D342): a borderless visible window covering a
+            // monitor. The monitor is the one whose rectangle it covers, as
+            // MonitorFromWindow finds it on Windows, not the output the
+            // compositor first showed it on (D824): the compositor is asked
+            // for fullscreen on that output.
             let view = window_view(display, w);
-            let covers = display.topology.rect_of(mon, view).is_some_and(|(m, _)| m == nr);
+            let covered = display
+                .topology
+                .monitors()
+                .iter()
+                .map(|m| m.handle)
+                .find(|&h| display.topology.rect_of(h, view).is_some_and(|(m, _)| m == nr));
             let borderless = w.style & (WS_CAPTION | WS_THICKFRAME) == 0;
-            let fs = w.parent == 0 && w.visible && covers && borderless && w.geo.state == ShowState::Normal;
-            if fs != w.geo.fullscreen {
+            let fs = w.parent == 0 && w.visible && covered.is_some() && borderless && w.geo.state == ShowState::Normal;
+            let fs_monitor = if fs { covered.unwrap_or(0) } else { 0 };
+            if fs != w.geo.fullscreen || fs_monitor != w.geo.fullscreen_monitor {
                 w.geo.fullscreen = fs;
+                w.geo.fullscreen_monitor = fs_monitor;
                 native.fullscreen = Some(fs);
+                native.fullscreen_display = display.topology.get(fs_monitor).map(|m| m.output.key);
                 if !fs && w.geo.state != ShowState::Minimized {
                     native.size = Some((lw, lh));
                     w.geo.ask_size((lw, lh));
                 }
             }
+            // Decorations (D824): the compositor's title bar stands for a
+            // caption; a window without one (WS_POPUP) shows none.
+            let decorated = w.style & WS_CAPTION == WS_CAPTION;
+            if w.parent == 0 && !w.geo.own_frame && w.geo.decorated != Some(decorated) {
+                w.geo.decorated = Some(decorated);
+                native.decorated = Some(decorated);
+            }
+            let mon = if fs { fs_monitor } else { window_monitor(display, w) };
             let emulated = display.topology.get(mon).is_some_and(|m| m.emulated.is_some());
             let fit = fs && emulated;
             if kick && w.phase == nt_layer::windows::Phase::Live {
@@ -1845,6 +1961,22 @@ impl<H: Host> Runtime<H> {
         // Visibility may have changed: other processes see it (D538).
         lock(&self.windows).windows.publish(hwnd);
         self.write_windowpos(a[0], hwnd, after, final_rect, final_flags)?;
+        if crate::window_trace::get().is_some() {
+            let ui = lock(&self.windows);
+            if let Ok(w) = ui.windows.get(hwnd)
+                && w.parent == 0
+            {
+                crate::window_trace::trace_window!(
+                    "commit {hwnd:#x} style {:#010x} ex {:#x} rect {final_rect:?} flags {final_flags:#x} visible {} state {:?} fullscreen {} monitor {:#x} native {native:?}",
+                    w.style,
+                    w.ex_style,
+                    w.visible,
+                    w.geo.state,
+                    w.geo.fullscreen,
+                    w.geo.monitor
+                );
+            }
+        }
         self.apply_native(native);
         Ok(bits)
     }
@@ -1861,8 +1993,11 @@ impl<H: Host> Runtime<H> {
         {
             self.video(Video::State { id: n.hwnd, state: s });
         }
+        if let Some(on) = n.decorated {
+            self.video(Video::Decorated { id: n.hwnd, on });
+        }
         if let Some(on) = n.fullscreen {
-            self.video(Video::Fullscreen { id: n.hwnd, on });
+            self.video(Video::Fullscreen { id: n.hwnd, on, display: n.fullscreen_display.unwrap_or(0) });
         }
         if n.state == Some(0) {
             self.video(Video::State { id: n.hwnd, state: 0 });
@@ -2408,6 +2543,26 @@ impl<H: Host> Runtime<H> {
         self.write_answer(GuestPtr::new(a[2]), &answer)?;
         Ok(1)
     }
+}
+
+/// A monitor's device instance id (D825): the host monitor's on its
+/// connector, else a `Default_Monitor`.
+fn monitor_instance(m: &topology::Monitor) -> String {
+    use crate::display_devices as dd;
+    let host = m.output.connector.as_deref().and_then(|c| dd::monitors().iter().find(|h| h.connector == c));
+    host.map_or_else(|| dd::default_instance(m.device), |h| h.instance.clone())
+}
+
+/// `EnumDisplayDevices`' monitor `DeviceID` (D825): with
+/// `EDD_GET_DEVICE_INTERFACE_NAME` its `GUID_DEVINTERFACE_MONITOR` device
+/// path (Learn), else its hardware id, monitor class and index (inferred
+/// from published device listings: `MONITOR\ABC1234\{4d36e96e-...}\0001`).
+fn monitor_device_id(instance: &str, interface: bool, index: u32) -> String {
+    if interface {
+        return format!(r"\\?\{}#{}", instance.replace('\\', "#"), nt_types::window::monitor_device::INTERFACE_GUID);
+    }
+    let model = instance.split('\\').nth(1).unwrap_or("Default_Monitor");
+    format!(r"MONITOR\{model}\{{4d36e96e-e325-11ce-bfc1-08002be10318}}\{index:04}")
 }
 
 #[cfg(test)]

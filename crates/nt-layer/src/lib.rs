@@ -974,6 +974,13 @@ impl NtLayer {
         Ok(report)
     }
 
+    /// The host's devices' in-memory registry keys (D825): each monitor's
+    /// `Device Parameters` with its `EDID`, which only this process's own
+    /// reads see.
+    pub fn set_device_keys(&mut self, keys: Vec<registry::DeviceKey>) {
+        self.registry.devices = keys;
+    }
+
     /// Publish the registry notifications that changes completed (D306),
     /// under this lock, through `out`; the gateway calls it after every
     /// dispatch, so a process's own change has signalled its waiters when

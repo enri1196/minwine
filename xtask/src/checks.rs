@@ -788,7 +788,7 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 57] = [
     ),
     ("winspool.drv", 0x3ff8_2a00_0000, &[]),
     ("vulkan-1.dll", 0x3ff8_2b00_0000, &[]),
-    ("setupapi.dll", 0x3ff8_2c00_0000, &[]),
+    ("setupapi.dll", 0x3ff8_2c00_0000, &["ntdll.dll"]),
     ("hid.dll", 0x3ff8_2d00_0000, &[]),
     ("xinput9_1_0.dll", 0x3ff8_2e00_0000, &["xinput1_4.dll"]),
     ("powrprof.dll", 0x3ff8_2f00_0000, &[]),

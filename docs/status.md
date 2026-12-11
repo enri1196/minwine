@@ -133,6 +133,21 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   with a README, a testing-only notice and every third-party licence,
   built with its paths remapped and scanned for private values;
   `cargo xtask package-check` runs an extracted copy (D823).
+  On a desktop with two monitors God of War now opens on the primary
+  monitor (the one at the origin) and its borderless popup goes
+  fullscreen on the output it covers, without decorations: the
+  compositor's first placement of a window is no longer taken for a
+  move (D824, `MINWINE_TRACE_WINDOWS`). Monitors are Plug and Play
+  devices with the host's EDID (kept in memory), their device paths in
+  the CCD target names and setupapi, the EDID's refresh rates in
+  EnumDisplaySettings, and the display card's Vulkan device reports the
+  adapter LUID, so DXVK ties the monitors to its adapter (D825). The
+  heap's later segments double (to 256 MiB), so a free no longer walks
+  hundreds of them: on the user's desktop God of War's menu now paces as
+  under Proton (1% low 181.6 fps against 190.8; 141.2 before), measured
+  through `targets run`'s `compositor = host`, `state-from` and
+  `--package`; the Vulkan handle maps hash with a multiply-rotate hasher
+  (D826).
 
 ## Implemented
 

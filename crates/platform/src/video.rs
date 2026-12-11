@@ -43,8 +43,15 @@ pub enum Command {
         width: i32,
         height: i32,
     },
-    /// Compositor fullscreen on or off (D342).
+    /// Compositor fullscreen on or off (D342), on SDL display `display`
+    /// (D824: the monitor the window covers; 0 for SDL's own choice).
     Fullscreen {
+        id: u64,
+        on: bool,
+        display: u32,
+    },
+    /// Decorations on or off (D824): SDL_SetWindowBordered.
+    Decorated {
         id: u64,
         on: bool,
     },
@@ -197,6 +204,7 @@ impl Command {
             | Self::Popup { id, .. }
             | Self::Resize { id, .. }
             | Self::Fullscreen { id, .. }
+            | Self::Decorated { id, .. }
             | Self::State { id, .. }
             | Self::Place { id }
             | Self::Show { id, .. }
@@ -238,7 +246,8 @@ impl Command {
                 owner.create_popup(id, parent, (x, y, width, height), tooltip, high_density)?
             }
             Self::Resize { id, width, height } => owner.set_size(id, width, height)?,
-            Self::Fullscreen { id, on } => owner.set_fullscreen(id, on)?,
+            Self::Fullscreen { id, on, display } => owner.set_fullscreen(id, on, display)?,
+            Self::Decorated { id, on } => owner.set_bordered(id, on)?,
             Self::State { id, state } => owner.set_state(id, state)?,
             Self::Place { id } => {
                 let (d, scale, w, h, pw, ph) = owner.window_place(id)?;
