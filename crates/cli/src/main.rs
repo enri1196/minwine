@@ -2,6 +2,7 @@
 //!
 mod compat;
 mod prefix;
+mod shared_profile;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -9,7 +10,7 @@ use std::process::ExitCode;
 const USAGE: &str = "\
 usage:
   minwine run [--env K=V]... [--keep] [--app-id ID] [--console=auto|none]
-              [--new-console-terminal=COMMAND] [--steam]
+              [--new-console-terminal=COMMAND] [--steam] [--user NAME]
               [--prefix DIR] [--work-dir DIR] [--system32 DIR] [--status-fd N] <app.exe> [args...]
   minwine desktop-entry [--prefix DIR] [--app-id ID] [--output FILE] <app.exe>
   minwine steam-compat <verb> [args...]
@@ -24,7 +25,9 @@ Prefixes persist at $HOME/.local/share/minwine/prefix, or --prefix DIR.
 C: maps to drive_c; Z: maps to /. The exe directory is the initial cwd.
 Missing built DLLs are installed into C:\\Windows\\System32; existing names
 are retained. --system32 DIR overrides that directory for development.
---work-dir DIR maps C:\\work to DIR and selects it as cwd. --keep is a
+--user NAME names the prefix user, whose profile is C:\\Users\\NAME (default:
+$USER, else minwine); a prefix keeps the name it was made with, which its
+registry records. --work-dir DIR maps C:\\work to DIR and selects it as cwd. --keep is a
 deprecated no-op; prefixes and given directories are always kept.
 
 A program whose standard input, output or error is a terminal gets a
@@ -56,8 +59,9 @@ its exports (D790).
 steam-compat is the entry point Steam calls when minwine is a game's
 compatibility tool (D812, D813; `cargo xtask compat-tool install`): the verbs
 run, waitforexitandrun and runinprefix start the program with --steam in
-the prefix $STEAM_COMPAT_DATA_PATH/minwine (Proton's pfx/ beside it is
-never touched); getcompatpath and getnativepath convert a path;
+the prefix $STEAM_COMPAT_DATA_PATH/minwine as the user steamuser, whose
+profile is Proton's pfx/drive_c/users/steamuser when there is one, backed
+up once to minwine/backup first (D816; nothing else of pfx/ is touched); getcompatpath and getnativepath convert a path;
 destroyprefix removes nothing. Steam's install-script step
 (iscriptevaluator.exe) is skipped. The runs it starts set
 MINWINE_STEAM_LAUNCH=1: Steam's launch settings for the shader caches
@@ -91,6 +95,8 @@ struct RunOpts {
     /// `--new-console-terminal=COMMAND` (D655 item 2); None: the
     /// environment's `MINWINE_NEW_CONSOLE_TERMINAL`.
     new_console_terminal: Option<String>,
+    /// `--user NAME` (D816): the prefix user; None: `$USER`.
+    user: Option<String>,
     exe: PathBuf,
     args: Vec<String>,
 }
@@ -159,6 +165,7 @@ fn parse_args(argv: &[String]) -> Result<Command, String> {
                 console: true,
                 steam: false,
                 new_console_terminal: None,
+                user: None,
                 exe: PathBuf::new(),
                 args: Vec::new(),
             };
@@ -177,6 +184,16 @@ fn parse_args(argv: &[String]) -> Result<Command, String> {
                     "--console=auto" => o.console = true,
                     "--console=none" => o.console = false,
                     "--steam" => o.steam = true,
+                    "--user" => {
+                        if o.user.is_some() {
+                            return Err("--user may only be specified once".into());
+                        }
+                        let name = it.next().ok_or("--user needs a name")?;
+                        if !prefix::valid_component(name) {
+                            return Err(format!("--user: {name:?} is not a valid file name"));
+                        }
+                        o.user = Some(name.clone());
+                    }
                     t if t.starts_with("--new-console-terminal=") => {
                         let command = &t["--new-console-terminal=".len()..];
                         if command.trim().is_empty() {
@@ -316,7 +333,8 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
         Some(_) => return Err(std::io::Error::other("--prefix needs a nonempty directory")),
         None => prefix::default_path(std::env::var_os("HOME").map(PathBuf::from))?,
     };
-    let prefix = prefix::Prefix::new(&path, std::env::var("USER").ok().as_deref())?;
+    let user = o.user.clone().or_else(|| std::env::var("USER").ok());
+    let prefix = prefix::Prefix::new(&path, user.as_deref())?;
     if o.system32.is_none()
         && let Some(source) = default_system32()
     {
@@ -608,6 +626,14 @@ mod tests {
         ] {
             assert!(p(&args).is_err(), "{args:?}");
         }
+    }
+
+    #[test]
+    fn the_prefix_user_parses() {
+        let Command::Run(o) = p(&["run", "--user", "steamuser", "a.exe"]).unwrap() else { panic!() };
+        assert_eq!(o.user.as_deref(), Some("steamuser"));
+        assert!(p(&["run", "--user", "CON", "a.exe"]).unwrap_err().contains("--user"));
+        assert!(p(&["run", "--user", "a", "--user", "b", "a.exe"]).unwrap_err().contains("once"));
     }
 
     #[test]

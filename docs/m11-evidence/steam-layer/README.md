@@ -625,3 +625,35 @@ listings, grouped, with long numbers replaced by `<id>`.
 `<compatdata>/minwine/steam-compat.log` records each launch and its exit
 status, and DXVK logs to `<compatdata>/minwine/logs/`. To go back,
 choose a Proton build in the same list.
+
+## Shared profile (D816)
+
+Run s1 took place on 2026-12-11 through the same stand-in as the runs
+above, with a tool folder staged under `target/compat-work/steam` from
+the D816 build.
+
+1. **Before the run:**
+   - `pfx/` and the Steam root were listed (`snap.sh s1-before`);
+   - SHA-256 of `game.sav` and `steam_autocloud.vdf`;
+   - the D813 test prefix was moved aside to
+     `compatdata/1593500/minwine-d813-test`. It holds minwine's own save
+     from run c3, and nothing of Proton's.
+2. **The launch** logged the following (paths shortened to the per-game
+   folder `<cd>`):
+   - `profile: Proton's steamuser profile backed up once to
+     <cd>/minwine/backup/steamuser-2026-12-11; remove
+     <cd>/minwine/backup/steamuser-backed-up to back it up again`
+   - `profile: C:\Users\steamuser is Proton's
+     <cd>/pfx/drive_c/users/steamuser`
+3. **The main menu** offered CONTINUE, LOAD GAME and NEW GAME+
+   (`compat-tool-frames/shared-profile-main-menu.png`). The game was
+   ended there by its recorded PID, with nothing loaded or saved.
+4. **After the run:**
+   - all 2178 entries of `pfx/` were identical in type, size,
+     modification time, change time and mode;
+   - the two SHA-256 sums were unchanged;
+   - the backup's 2023 `game.sav` kept its modification time.
+
+The cache that run c3 left in `shadercache/1593500/mesa_shader_cache`
+(176 MB) was deleted by the main session on 2026-12-11, with the user's
+approval. It predates D814's single-file Mesa cache.

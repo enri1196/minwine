@@ -15,8 +15,9 @@
 //! - anything else: an error, as Proton's "Need a verb.".
 //!
 //! The per-game folder is `STEAM_COMPAT_DATA_PATH`; minwine's prefix is its
-//! subfolder `minwine/`. Proton's `pfx/` beside it is never read, moved or
-//! changed.
+//! subfolder `minwine/`. Of Proton's `pfx/` beside it, only the user
+//! profile `drive_c/users/steamuser` is used, as minwine's own (D816,
+//! `shared_profile`); the rest is never read, moved or changed.
 
 use std::ffi::OsString;
 use std::io::Write;
@@ -152,6 +153,12 @@ pub fn plan(
             argv.push(prefix.clone().into());
             argv.push("--system32".into());
             argv.push(tool.join("guest/system32").into());
+            // Proton's user, whose profile the prefix shares (D816), unless
+            // the prefix was made for another user before D816.
+            if !crate::shared_profile::predates(&prefix) {
+                argv.push("--user".into());
+                argv.push(crate::shared_profile::USER.into());
+            }
             let mut guest = Vec::new();
             for name in GUEST_VARS {
                 if let Some(v) = env(name).filter(|v| !v.is_empty()) {
@@ -283,6 +290,23 @@ pub fn main(argv: &[OsString]) -> ExitCode {
             }
             let program = argv.get(1).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
             log(Some(&prefix), &format!("{verb} {program}"));
+            // The profile shared with Proton's (D816), set up by one launch
+            // at a time.
+            let data = prefix.parent().expect("the prefix is in the per-game folder");
+            let profile_lock =
+                std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(prefix.join("profile.lock"));
+            if let Ok(l) = &profile_lock {
+                let _ = l.lock();
+            }
+            let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            match crate::shared_profile::share(data, &prefix, secs) {
+                Ok(lines) => lines.iter().for_each(|l| log(Some(&prefix), l)),
+                Err(e) => {
+                    log(Some(&prefix), &e);
+                    return ExitCode::FAILURE;
+                }
+            }
+            drop(profile_lock);
             // The folder's runs hold its lock shared; waitforexitandrun takes
             // it exclusively first, so it starts once the earlier runs ended.
             let lock =
@@ -363,6 +387,7 @@ mod tests {
         let argv: Vec<String> = argv.iter().map(|a| a.to_string_lossy().into_owned()).collect();
         let at = |s: &str| argv.iter().position(|a| a == s).unwrap();
         assert_eq!(argv[at("--prefix") + 1], "/s/compatdata/7/minwine");
+        assert_eq!(argv[at("--user") + 1], "steamuser");
         assert_eq!(argv[at("--system32") + 1], "/t/guest/system32");
         assert!(argv.contains(&"SteamAppId=7".to_string()));
         assert!(argv.contains(&"VKD3D_SHADER_CACHE_PATH=Z:\\s\\shadercache\\7\\vkd3d-proton".to_string()));
@@ -374,6 +399,14 @@ mod tests {
         assert!(set.contains(&("MESA_DISK_CACHE_SINGLE_FILE".into(), "1".into())));
         assert!(set.contains(&("PATH".into(), "/usr/bin".into())));
         assert_eq!(unset, ["LD_LIBRARY_PATH"]);
+        // The user's own launch plays on the user's own audio, as under
+        // Proton: nothing points PipeWire, PulseAudio or SDL elsewhere
+        // (D815).
+        let audio = ["PIPEWIRE_REMOTE", "PIPEWIRE_RUNTIME_DIR", "PULSE_SERVER", "SDL_AUDIO_DRIVER", "XDG_RUNTIME_DIR"];
+        assert!(
+            set.iter().all(|(k, _)| !audio.contains(&k.as_str())) && unset.iter().all(|k| !audio.contains(&k.as_str()))
+        );
+        assert!(!argv.iter().any(|a| audio.iter().any(|v| a.starts_with(v))));
         let Action::Run { wait, .. } = plan("run", &os(&["/g/game.exe"]), &env, Path::new("/t/bin/minwine")).unwrap()
         else {
             panic!()

@@ -19,7 +19,7 @@ pub fn default_path(home: Option<PathBuf>) -> io::Result<PathBuf> {
     Ok(home.join(".local/share/minwine/prefix"))
 }
 
-fn valid_component(name: &str) -> bool {
+pub fn valid_component(name: &str) -> bool {
     let device = name.split('.').next().unwrap_or(name).to_ascii_uppercase();
     let numbered =
         |p: &str| device.len() == 4 && device.starts_with(p) && (b'1'..=b'9').contains(&device.as_bytes()[3]);
@@ -162,11 +162,20 @@ fn known_folders(path: &Path, drive_c: &Path, user: &str) -> io::Result<()> {
     if marker.exists() {
         return Ok(());
     }
+    // A profile the prefix links to (Proton's, D816) was made by its own
+    // installation: it keeps the folders it has, and only the default
+    // user's are made here.
+    let linked = ensure_dir(drive_c, "Users")?
+        .read_dir()?
+        .filter_map(Result::ok)
+        .find(|e| e.file_name().to_str().is_some_and(|n| n.eq_ignore_ascii_case(user)))
+        .is_some_and(|e| e.file_type().is_ok_and(|t| t.is_symlink()));
+    let profiles: &[&str] = if linked { &["Default"] } else { &[user, "Default"] };
     // The User Shell Folders paths first, in their spelling (`Startup`,
     // where the folder table's default says `StartUp`); the table's
     // folders then reuse them, whatever their case.
     for (_, rel) in registry::seed::USER_SHELL_FOLDERS {
-        for u in [user, "Default"] {
+        for u in profiles {
             ensure_dir(drive_c, &format!("Users/{u}/{}", rel.replace('\\', "/")))?;
         }
     }
@@ -178,7 +187,8 @@ fn known_folders(path: &Path, drive_c: &Path, user: &str) -> io::Result<()> {
     for i in known::new_profile_folders() {
         let mut parts: Vec<&str> = Vec::new();
         let base = known::default_rel(i, |r| parts.push(r));
-        let users: &[&str] = if base == Fixed::Profile { &[user, "Default"] } else { &[user] };
+        // Only a profile folder depends on the user.
+        let users: &[&str] = if base == Fixed::Profile { profiles } else { &[user] };
         for u in users {
             let Some(mut rel) = fixed_dir(base, u) else { continue };
             for p in &parts {
@@ -335,7 +345,33 @@ mod tests {
         fs::remove_dir(c.join("Users/tester/Downloads")).unwrap();
         Prefix::new(&base, Some("tester")).unwrap();
         assert!(!c.join("Users/tester/Downloads").exists());
-        fs::remove_dir_all(base).unwrap();
+        fs::remove_dir_all(&base).unwrap();
+        // A profile the prefix links to (D816) gains only its Temp folder;
+        // the default user's folders and the common ones are made.
+        let other = base.with_extension("linked-profile");
+        let _ = fs::remove_dir_all(&other);
+        fs::create_dir_all(other.join("steamuser")).unwrap();
+        fs::create_dir_all(base.join("drive_c/Users")).unwrap();
+        std::os::unix::fs::symlink(other.join("steamuser"), base.join("drive_c/Users/steamuser")).unwrap();
+        Prefix::new(&base, Some("steamuser")).unwrap();
+        let mut made: Vec<_> = walk(&other.join("steamuser"));
+        made.sort();
+        assert_eq!(made, ["AppData", "AppData/Local", "AppData/Local/Temp"]);
+        assert!(c.join("Users/Default/Saved Games").is_dir() && c.join("Users/Public/Documents").is_dir());
+        assert!(c.join("ProgramData/Microsoft/Windows/Start Menu/Programs/Startup").is_dir());
+        let _ = [&base, &other].map(fs::remove_dir_all);
+    }
+
+    fn walk(d: &Path) -> Vec<String> {
+        let mut out = Vec::new();
+        for e in fs::read_dir(d).unwrap().map(Result::unwrap) {
+            out.push(e.file_name().to_string_lossy().into_owned());
+            if e.file_type().unwrap().is_dir() {
+                let sub = e.file_name().to_string_lossy().into_owned();
+                out.extend(walk(&e.path()).into_iter().map(|n| format!("{sub}/{n}")));
+            }
+        }
+        out
     }
 
     #[test]

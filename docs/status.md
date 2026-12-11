@@ -96,8 +96,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   Steam's install-script step skipped (D813). Under Steam's launch the
   shader caches go to Steam's per-game folder and the Fossilize layer
   stays on (D814). A stand-in for Steam's launch took God of War (2018)
-  to gameplay with its real compatdata. Saves made under minwine are not
-  in Steam Cloud, which reads Proton's `pfx/` (D813, open).
+  to gameplay with its real compatdata. The prefix user is now
+  `steamuser`, and its profile is Proton's `pfx/drive_c/users/steamuser`,
+  linked rather than copied and backed up once first. So saves are
+  shared with Proton and Steam Cloud, and God of War's main menu offers
+  the Proton save. Nothing else of `pfx/` is used (D816). God of War
+  plays its sound through minwine's WASAPI. `cargo xtask private-sink`
+  records a test run's sound in D470's owned PipeWire instance, where
+  nobody hears it (D815).
 
 ## Implemented
 

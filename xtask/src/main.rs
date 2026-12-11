@@ -22,6 +22,7 @@ mod m9;
 mod m9check;
 mod oracle;
 mod physical;
+mod privatesink;
 mod steamcheck;
 mod steamgen;
 mod sway;
@@ -122,6 +123,9 @@ Checks
                                               type key combinations (`[ctrl+|alt+|shift+|super+]key`) through
                                               xtask's virtual keyboard (D734) on the nested compositor at <path>;
                                               refuses the caller's own WAYLAND_DISPLAY socket
+  private-sink --dir DIR [--seconds N]        D470's owned PipeWire instance for a game run (D815): DIR/env joins it,
+                                              its default sink is recorded to DIR/sink.wav with DIR/stats.txt;
+                                              stops when DIR/stop exists or after N s (600)
   compat-tool install|uninstall|status [--steam-root DIR]
                                               minwine as a Steam compatibility tool (D812): a copy of the release
                                               build in <steam root>/compatibilitytools.d/minwine; restart Steam
@@ -393,6 +397,7 @@ fn main() -> ExitCode {
         "targets" => targets::run(&root, &args),
         "keys" => wayland::keys_command(&args),
         "compat-tool" => compattool::run(&root, &args),
+        "private-sink" => privatesink::run(&args),
         "sdl-build" => no_more(&args).and_then(|()| m9::sdl_build(&root)),
         "faudio-build" => no_more(&args).and_then(|()| m9::faudio_build(&root)),
         "faudio-check" => no_more(&args).and_then(|()| faudio::check(&root)).and_then(|e| report(e, "faudio-check")),
