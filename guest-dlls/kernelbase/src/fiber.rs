@@ -5,7 +5,11 @@
 //! (`gs:[0x20]`), which holds the running fiber's address, and the fiber's
 //! first pointer, its parameter.
 //!
-//! What each part rests on (nothing here is observed: no native run):
+//! What each part rests on. Native run 48656215886 (D799) observed four
+//! values: `ERROR_ALREADY_FIBER`, `ERROR_ALREADY_THREAD`, exit code 1
+//! when the running fiber deletes itself, and exit code 0 when a fiber's
+//! function returns (`RtlUserFiberStart`); they are named below as they
+//! were inferred before the run:
 //!
 //! - Documented (Learn, "Fibers" and each function's page): a fiber's
 //!   state is its stack, the registers a call preserves and its fiber

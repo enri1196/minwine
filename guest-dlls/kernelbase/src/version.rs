@@ -2,8 +2,10 @@
 //!
 //! `GetVersion`, `GetVersionEx` and `VerifyVersionInfo` report 6.2.9200,
 //! as Windows (and the oracle) does for a program without a compatibility
-//! manifest naming Windows 10 (D59); manifests are not read. `RtlGetVersion`
-//! and the PEB keep the real 10.0.26100 (D595).
+//! manifest naming Windows 10 (D59), and whose image header does not name
+//! Windows 10 as its operating system version (D799, native run
+//! 48656215886). `RtlGetVersion` and the PEB keep the real 10.0.26100
+//! (D595).
 
 use core::mem::{offset_of, size_of};
 
@@ -21,18 +23,46 @@ use crate::imports;
 const WIN8: Version =
     Version { major: 6, minor: 2, build: 9200, platform: 2, sp_major: 0, sp_minor: 0, suite: 0x100, product_type: 1 };
 
-/// The version the process manifest's `supportedOS` selects (D314, run
-/// r1), worked out once.
+/// The executable's `MajorOperatingSystemVersion` and
+/// `MinorOperatingSystemVersion`, (0, 0) without a readable header.
+fn image_os_version() -> (u16, u16) {
+    use guest_common::field;
+    use nt_types::abi::Peb;
+    use pe_core::image::{ImageDosHeader, ImageNtHeaders64};
+    let image = field!(ptr::peb(), Peb.image_base_address).read();
+    if image == 0 {
+        return (0, 0);
+    }
+    let dos = GuestPtr::<ImageDosHeader>::new(image).read();
+    if dos.e_magic != 0x5A4D {
+        return (0, 0);
+    }
+    let nt = GuestPtr::<ImageNtHeaders64>::new(image + u64::from(dos.e_lfanew)).read();
+    (nt.optional_header.major_operating_system_version, nt.optional_header.minor_operating_system_version)
+}
+
+/// The version a program is told (D799), worked out once: the higher of
+/// what the process manifest's `supportedOS` selects (D314, run r1) and
+/// what the executable's operating system version in its optional header
+/// names. Native run 48656215886 observed both: OS version 10.0 without a
+/// manifest gets 10.0, 6.0 gets 6.2, and the subsystem version plays no
+/// part. That an OS version of 6.3 gets 6.3 is inferred (not observed).
 fn compat() -> Version {
     use core::sync::atomic::{AtomicU8, Ordering};
     static OS: AtomicU8 = AtomicU8::new(0);
     let os = match OS.load(Ordering::Relaxed) {
         0 => {
-            let v = match manifest::policy::os(crate::actctx::process_blob().as_ref()) {
+            let manifest = match manifest::policy::os(crate::actctx::process_blob().as_ref()) {
                 manifest::policy::Os::Win8 => 1,
                 manifest::policy::Os::Win81 => 2,
                 manifest::policy::Os::Win10 => 3,
             };
+            let image = match image_os_version() {
+                (major, _) if major >= 10 => 3,
+                (6, minor) if minor >= 3 => 2,
+                _ => 1,
+            };
+            let v = manifest.max(image);
             OS.store(v, Ordering::Relaxed);
             v
         }

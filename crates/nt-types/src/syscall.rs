@@ -313,6 +313,15 @@ syscalls! {
     // calling thread itself.
     163 NtGetContextThread          Broker  2;
     164 NtSetContextThread          Broker  2;
+    // D798: the process token's privileges (M11, God of War) and job
+    // objects that record their limits and kill their child processes
+    // when the last handle closes.
+    165 NtAdjustPrivilegesToken     Broker  6;
+    166 NtCreateJobObject           Broker  3;
+    167 NtOpenJobObject             Broker  3;
+    168 NtAssignProcessToJobObject  Broker  2;
+    169 NtSetInformationJobObject   Broker  4;
+    170 NtQueryInformationJobObject Broker  5;
 }
 
 impl Sysno {
@@ -532,7 +541,14 @@ mod tests {
         assert_eq!(Sysno::from_raw(164), Some(Sysno::NtSetContextThread));
         assert_eq!(Sysno::NtGetContextThread.desc().class, Class::Broker);
         assert_eq!(Sysno::NtSetContextThread.desc().argc, 2);
-        assert_eq!(Sysno::from_raw(165), None);
+        // D798: appended after 164.
+        assert_eq!(Sysno::from_raw(165), Some(Sysno::NtAdjustPrivilegesToken));
+        assert_eq!(Sysno::NtAdjustPrivilegesToken.desc().argc, 6);
+        assert_eq!(Sysno::from_raw(166), Some(Sysno::NtCreateJobObject));
+        assert_eq!(Sysno::from_raw(170), Some(Sysno::NtQueryInformationJobObject));
+        assert_eq!(Sysno::NtQueryInformationJobObject.desc().class, Class::Broker);
+        assert_eq!(Sysno::NtSetInformationJobObject.desc().argc, 4);
+        assert_eq!(Sysno::from_raw(171), None);
     }
 
     #[test]

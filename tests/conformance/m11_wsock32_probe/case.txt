@@ -1,0 +1,9 @@
+# M11, D801: an observation-only probe of wsock32.dll
+# (tests/guest-progs/m11_wsock32_probe.c): its export table (ordinals,
+# names, forwarders) and its Windows Sockets 1.1 option numbers. No verdict
+# and no golden; the native run gives Windows' lines.
+exe = m11_wsock32_probe.exe
+since = M10
+oracle = no
+timeout-seconds = 60
+profiles = no-display

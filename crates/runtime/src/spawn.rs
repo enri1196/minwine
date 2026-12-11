@@ -141,7 +141,9 @@ impl<H: Host> Runtime<H> {
         };
         // What NtGetContextThread reports until the thread starts (D792).
         if let Some(g) = &self.in_process {
-            g.with_nt_layer(|nt| nt.set_start_context(tid, &initial_context(start_at, &ct, mem.stack_base)));
+            g.with_nt_layer(|nt| {
+                nt.set_start_context(tid, &initial_context(start_at, &ct, mem.stack_base - START_GAP))
+            });
         }
         if publish {
             let mut outputs = vec![Output::u64(ct.handle_out, handle.0)];
@@ -276,7 +278,7 @@ impl<H: Host> Runtime<H> {
         }
         let r = match restore {
             Some(at) => sys::entry::enter_guest(self.context_restore.load(Ordering::Relaxed), at, [at, 0, 0]),
-            None => sys::entry::enter_guest(job.start_at, job.mem.stack_base, [job.start, job.argument, 0]),
+            None => sys::entry::enter_guest(job.start_at, job.mem.stack_base - START_GAP, [job.start, job.argument, 0]),
         }
         .map_err(|e| RunError::Host { what: "entering a thread", err: e.to_string() })?;
         Ok(match r {
@@ -385,12 +387,20 @@ pub(crate) fn spawn_host_thread<H: Host>(
 /// area, then the return address (D792).
 const START_RSP_BELOW_TOP: u64 = 40;
 
+/// What a new thread's stack holds above that frame when it starts
+/// (D799): Windows' initial RSP for a new thread was 0x798 below its
+/// `StackBase` (native run 48656215886, once, on a windows-2025 runner;
+/// whether it varies with the processor's extended state size is not
+/// observed), so the frame starts 0x770 below the top. What Windows keeps
+/// there (the initial context record, inferred) is not reproduced.
+const START_GAP: u64 = 0x798 - START_RSP_BELOW_TOP;
+
 /// A new thread's context as it will start (D792): `RtlUserThreadStart`
 /// with the start routine in RCX and its argument in RDX, the RSP it is
 /// entered with, the user selectors and the default MXCSR and x87 control
 /// word (as `RtlInitializeContext` gives). Windows' RIP, RCX and RDX for a
-/// suspended thread are as widely described; its RSP is inferred, not
-/// observed.
+/// suspended thread are as widely described; its RSP, 0x798 below the
+/// stack base, was observed (D799).
 fn initial_context(start_at: u64, ct: &CreateThread, stack_top: u64) -> Context {
     let mut c = Context {
         context_flags: Context::FULL | Context::SEGMENTS,

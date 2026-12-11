@@ -15,6 +15,26 @@ fn short(b: u8) -> i16 {
     down | i16::from(b & 1)
 }
 
+/// `BOOL RegisterHotKey(HWND hWnd, int id, UINT fsModifiers, UINT vk)`
+/// (D798): recorded for the calling thread; the keystroke registered
+/// already is `ERROR_HOTKEY_ALREADY_REGISTERED`, another thread's window
+/// `ERROR_WINDOW_OF_OTHER_THREAD` (Learn). The hot key posts `WM_HOTKEY`
+/// only while a window of the process has the keyboard focus (D803): no
+/// keystroke is taken from the desktop (`limit hotkey-delivery`, nt-layer
+/// `hotkeys.rs`).
+#[unsafe(no_mangle)]
+pub extern "system" fn RegisterHotKey(hwnd: u64, id: i32, modifiers: u32, vk: u32) -> u32 {
+    call(op::KEYBOARD, &[k::HOTKEY_REGISTER, hwnd, i64::from(id) as u64, u64::from(modifiers), u64::from(vk)]) as u32
+}
+
+/// `BOOL UnregisterHotKey(HWND hWnd, int id)` (D798): the newest
+/// registration of the window and id (with no window, the thread's own);
+/// none is `ERROR_HOTKEY_NOT_REGISTERED` (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn UnregisterHotKey(hwnd: u64, id: i32) -> u32 {
+    call(op::KEYBOARD, &[k::HOTKEY_UNREGISTER, hwnd, i64::from(id) as u64]) as u32
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn GetKeyState(vk: i32) -> i16 {
     short(call(op::KEYBOARD, &[k::GET_KEY_STATE, i64::from(vk) as u64]) as u8)

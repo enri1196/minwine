@@ -2418,6 +2418,8 @@ kernelbase.dll OpenProcessToken                        partial  tests=conformanc
 kernelbase.dll GetTokenInformation                     partial  tests=conformance:m9_second_instance,conformance:m11_token_user,nt_layer::tokens   # D543: TokenIntegrityLevel (medium); D794: TokenUser; other classes ERROR_CALL_NOT_IMPLEMENTED
 kernelbase.dll GetSidSubAuthority                      implemented   # D543: the address of sub-authority n, unchecked, last error 0 (as on Windows)
 kernelbase.dll GetSidSubAuthorityCount                 implemented   # D543: the address of the count, last error 0
+kernelbase.dll CopySid                                 tested   tests=conformance:m11_security_gaps   # the source's bytes when they fit; ERROR_INSUFFICIENT_BUFFER otherwise (D802)
+kernelbase.dll CreateWellKnownSid                      tested   tests=conformance:m11_security_gaps   # WELL_KNOWN_SID_TYPE 0-71 but WinLogonIdsSid; a NULL DomainSid is the computer's account domain (D802)
 kernelbase.dll EqualSid                                tested   tests=conformance:m11_token_user   # byte equality of two valid SIDs; ERROR_INVALID_SID otherwise, inferred (D794)
 kernelbase.dll GetLengthSid                            implemented   # 8 + 4 * SubAuthorityCount, unchecked (D794)
 kernelbase.dll IsValidSid                              implemented   # revision 1, at most 15 sub-authorities (D794)
@@ -4130,7 +4132,7 @@ advapi32.dll CryptHashData                        partial  tests=conformance:t46
 advapi32.dll CryptGetHashParam                    partial  tests=conformance:t46_capi_hash,cng::capi   # HP_ALGID, HP_HASHSIZE, HP_HASHVAL (finishes the hash); size query and ERROR_MORE_DATA; other params NTE_BAD_TYPE (D747)
 advapi32.dll CryptDestroyHash                     partial  tests=conformance:t46_capi_hash,cng::capi   # NTE_BAD_HASH for a dead handle; a released context's hash is freed too (D747)
 advapi32.dll SystemFunction036                    partial  tests=conformance:t46_step2   # RtlGenRandom: bytes from ProcessPrng; advapi32's own, not cryptbase's forwarder (D738 item 6)
-kernel32.dll QueryInformationJobObject            partial  tests=conformance:t46_step2   # no job objects: ERROR_INVALID_HANDLE for every handle, inferred (D738 item 7)
+kernel32.dll QueryInformationJobObject            partial  tests=conformance:t46_step2,conformance:m11_win32_gaps   # the basic and extended limits as set; NULL is the process's job, ERROR_INVALID_HANDLE with none (inferred, D738 item 7); other classes ERROR_INVALID_FUNCTION (D798)
 kernel32.dll CreateToolhelp32Snapshot             partial  tests=conformance:t46_step2   # TH32CS_SNAPMODULE of the current process; limit toolhelp-system: processes, threads, heaps and other processes ERROR_NOT_SUPPORTED (D738 item 8)
 kernel32.dll Module32FirstW                       partial  tests=conformance:t46_step2   # the snapshot's first module; ERROR_BAD_LENGTH for a small dwSize inferred (D738 item 8)
 kernel32.dll Module32NextW                        partial  tests=conformance:t46_step2   # the next module, ERROR_NO_MORE_FILES after the last (D738 item 8)
@@ -4863,3 +4865,73 @@ msvcp140.dll ?_MP_Rem@std@@YAXQEA_K_K@Z             tested   tests=conformance:m
 msvcp140.dll ?uncaught_exception@std@@YA_NXZ        tested   tests=conformance:m11_msvcp_gaps   # vcruntime140's __uncaught_exception() (Learn) (D796)
 msvcp140.dll ?_W_Getdays@_Locinfo@std@@QEBAPEBGXZ   tested   tests=conformance:m11_msvcp_gaps   # the C names :Sun:Sunday:... in a malloc'd _W_Days, the old one freed (D796)
 msvcp140.dll ?_W_Getmonths@_Locinfo@std@@QEBAPEBGXZ tested   tests=conformance:m11_msvcp_gaps   # the C names :Jan:January:... in _W_Months (D796)
+
+# D798 (M11): the Win32 functions God of War 2018 and Ragnarok import that
+# minwine lacked; self-checking case m11_win32_gaps. Inferred parts are
+# labelled in each line and in D798.
+ntdll.dll NtAdjustPrivilegesToken                  partial  tests=conformance:m11_win32_gaps,nt_layer::tokens   # the process's own token: enable, disable, remove, DisableAllPrivileges, PreviousState (BUFFER_TOO_SMALL with the size, nothing changed), NOT_ALL_ASSIGNED for one not held; the standard user's five privileges, inferred (D798)
+ntdll.dll NtAssignProcessToJobObject               partial  tests=conformance:m11_win32_gaps   # this process's children and the process itself; a family member or host process NOT_SUPPORTED; nesting without its checks (D798)
+ntdll.dll NtCreateJobObject                        partial  tests=conformance:m11_win32_gaps   # names the process's own (OBJ_OPENIF); not waitable, not inheritable; limit job-names (D798)
+ntdll.dll NtOpenJobObject                          partial  tests=conformance:m11_win32_gaps   # a job of this process by name (D798)
+ntdll.dll NtQueryInformationJobObject              partial  tests=conformance:m11_win32_gaps   # the basic and extended limits as set, exact lengths (inferred); NULL the process's job, INVALID_HANDLE with none; other named classes NOT_IMPLEMENTED (D798)
+ntdll.dll NtSetInformationJobObject                partial  tests=conformance:m11_win32_gaps,nt_layer::jobs   # the basic and extended limits recorded; only KILL_ON_JOB_CLOSE acts (member children terminated with code 0, inferred); other named classes NOT_IMPLEMENTED (D798)
+ntdll.dll ZwAdjustPrivilegesToken                  partial  tests=conformance:m11_win32_gaps,nt_layer::tokens   # (alias of NtAdjustPrivilegesToken) (D798)
+ntdll.dll ZwAssignProcessToJobObject               partial  tests=conformance:m11_win32_gaps   # (alias of NtAssignProcessToJobObject) (D798)
+ntdll.dll ZwCreateJobObject                        partial  tests=conformance:m11_win32_gaps   # (alias of NtCreateJobObject) (D798)
+ntdll.dll ZwOpenJobObject                          partial  tests=conformance:m11_win32_gaps   # (alias of NtOpenJobObject) (D798)
+ntdll.dll ZwQueryInformationJobObject              partial  tests=conformance:m11_win32_gaps   # (alias of NtQueryInformationJobObject) (D798)
+ntdll.dll ZwSetInformationJobObject                partial  tests=conformance:m11_win32_gaps,nt_layer::jobs   # (alias of NtSetInformationJobObject) (D798)
+kernelbase.dll AdjustTokenPrivileges                    partial  tests=conformance:m11_win32_gaps,nt_layer::tokens   # NtAdjustPrivilegesToken: TRUE with ERROR_NOT_ALL_ASSIGNED for a privilege not held, ERROR_SUCCESS on a full success (Learn); the process's own token only (D798)
+kernelbase.dll DebugBreak                               tested   tests=conformance:m11_win32_gaps   # int3: STATUS_BREAKPOINT at the int3's address (D798)
+kernelbase.dll GetPriorityClass                         partial  tests=conformance:m11_win32_gaps   # this process's class as set (NORMAL at start); another process NORMAL_PRIORITY_CLASS, inferred (D798)
+kernelbase.dll ImpersonateSelf                          partial  tests=conformance:m11_win32_gaps   # no thread tokens: TRUE, the process's own identity; a level above SecurityDelegation ERROR_BAD_IMPERSONATION_LEVEL (inferred); limit impersonation-none (D798)
+kernelbase.dll QueryFullProcessImageNameA               tested   tests=conformance:m11_win32_gaps   # the W form's path in the ANSI code page, its size rules in bytes (D798)
+kernelbase.dll RevertToSelf                             tested   tests=conformance:m11_win32_gaps   # no impersonation to end: TRUE (D798)
+kernelbase.dll SetPriorityClass                         partial  tests=conformance:m11_win32_gaps   # this process's class recorded, not applied to the host (limit priority-class-not-applied); REALTIME recorded as HIGH (inferred); the background mode's errors; another process ERROR_NOT_SUPPORTED (D798)
+kernel32.dll GetPrivateProfileStringA                 partial  tests=conformance:m11_win32_gaps,rtl::profile::tests   # as the W form, through the ANSI code page (D798)
+kernel32.dll GetPrivateProfileStringW                 partial  tests=conformance:m11_win32_gaps,rtl::profile::tests   # the key's value, quotes discarded; NULL section or key lists names; the default without trailing blanks with ERROR_FILE_NOT_FOUND (inferred); size - 1 and size - 2 rules; limit profile-ini-mapping (D740, D798)
+kernel32.dll GetPrivateProfileIntA                    partial  tests=conformance:m11_win32_gaps,rtl::profile::tests   # as GetPrivateProfileIntW, ANSI names (D798)
+kernel32.dll GetPrivateProfileSectionA                partial  tests=conformance:m11_win32_gaps,rtl::profile::tests   # as the W form, through the ANSI code page (D798)
+kernel32.dll GetPrivateProfileSectionW                partial  tests=conformance:m11_win32_gaps,rtl::profile::tests   # the section's lines, comments left out, double-NUL; size - 2 when cut; limit profile-ini-mapping (D798)
+kernel32.dll GetPrivateProfileSectionNamesA           partial  tests=conformance:m11_win32_gaps,rtl::profile::tests   # as the W form, through the ANSI code page (D798)
+kernel32.dll WritePrivateProfileSectionA              partial  tests=conformance:m11_win32_gaps,rtl::profile::tests   # as the W form, through the ANSI code page (D798)
+kernel32.dll WritePrivateProfileSectionW              partial  tests=conformance:m11_win32_gaps,rtl::profile::tests   # replaces the section's lines or appends it; NULL deletes it (inferred); the file created when missing, its UTF-16, UTF-8 or ANSI kept; CRLF (inferred) (D798)
+kernel32.dll WritePrivateProfileStringA               partial  tests=conformance:m11_win32_gaps,rtl::profile::tests   # as the W form, through the ANSI code page (D798)
+kernel32.dll WritePrivateProfileStringW               partial  tests=conformance:m11_win32_gaps,rtl::profile::tests   # sets a key (after the section's last line) or adds the section; NULL key deletes the section, NULL value the key; NULL section the flush form (0); limit profile-ini-mapping (D798)
+kernel32.dll AssignProcessToJobObject                 partial  tests=conformance:m11_win32_gaps   # NtAssignProcessToJobObject: this process's children and itself (D798)
+kernel32.dll CreateJobObjectA                         partial  tests=conformance:m11_win32_gaps   # as the W form, the name through the ANSI code page (D798)
+kernel32.dll CreateJobObjectW                         partial  tests=conformance:m11_win32_gaps   # JOB_OBJECT_ALL_ACCESS; ERROR_ALREADY_EXISTS for an existing job, ERROR_INVALID_HANDLE for another object's name (Learn); Global\ and Local\ as D75; limit job-names (D798)
+kernel32.dll OpenJobObjectA                           partial  tests=conformance:m11_win32_gaps   # as the W form, the name through the ANSI code page (D798)
+kernel32.dll OpenJobObjectW                           partial  tests=conformance:m11_win32_gaps   # a job of this process by name (D798)
+kernel32.dll SetInformationJobObject                  partial  tests=conformance:m11_win32_gaps   # the basic and extended limits; only KILL_ON_JOB_CLOSE acts; limit job-limits (D798)
+kernel32.dll GetNumaNodeProcessorMask                 tested   tests=conformance:m11_win32_gaps   # node Node's mask in group 0 from GetLogicalProcessorInformationEx's NUMA records (D790); above the highest node ERROR_INVALID_PARAMETER, inferred (D798)
+advapi32.dll LookupPrivilegeValueA                    partial  tests=conformance:m11_win32_gaps,rtl::privilege   # as the W form; names taken byte for byte (ASCII) (D798)
+advapi32.dll LookupPrivilegeValueW                    partial  tests=conformance:m11_win32_gaps,rtl::privilege   # the SDK's SE_*_PRIVILEGE LUIDs 2 to 36, case ignored (inferred); ERROR_NO_SUCH_PRIVILEGE (inferred); another computer RPC_S_SERVER_UNAVAILABLE (inferred) (D798)
+user32.dll GetCursorInfo                            partial  tests=conformance:m11_win32_gaps   # cbSize 24 (else ERROR_INVALID_PARAMETER, inferred); CURSOR_SHOWING while ShowCursor's count is 0 or more (inferred), GetCursor, GetCursorPos (D798)
+user32.dll GetLastInputInfo                         partial  tests=conformance:m11_win32_gaps   # the last key or pointer event over the process's surfaces, else the first query's time (inferred); limit last-input-own-surfaces (D798)
+user32.dll LogicalToPhysicalPointForPerMonitorDPI   partial  tests=conformance:m11_win32_gaps   # the window's view to physical; the desktop unchanged, a point outside the window converted all the same (inferred) (D798)
+user32.dll PhysicalToLogicalPointForPerMonitorDPI   partial  tests=conformance:m11_win32_gaps   # physical to the window's view, as LogicalToPhysicalPointForPerMonitorDPI (D798)
+user32.dll RegisterHotKey                           partial  tests=conformance:m11_win32_gaps,nt_layer::hotkeys   # recorded per thread, ERROR_HOTKEY_ALREADY_REGISTERED and ERROR_WINDOW_OF_OTHER_THREAD (Learn); WM_HOTKEY only from the process's focused window: limit hotkey-delivery, hotkey-system-wide (D798, D803)
+user32.dll UnregisterHotKey                         partial  tests=conformance:m11_win32_gaps,nt_layer::hotkeys   # the newest of the window and id; none ERROR_HOTKEY_NOT_REGISTERED (inferred) (D798)
+comdlg32.dll GetFileTitleA                            tested   tests=conformance:m11_win32_gaps,commdlg::tests   # as the W form, sizes in bytes (D798)
+comdlg32.dll GetFileTitleW                            partial  tests=conformance:m11_win32_gaps,commdlg::tests   # the name after the last \, / or :, extension kept (inferred); the size needed with the NUL when short; an illegal name -1 (inferred) (D798)
+
+# D797 (M11): the firmware tables: a synthesized SMBIOS 3.3 table (types
+# 0, 1, 3, 32, 127; the UUID random per prefix; no host data) through
+# NtQuerySystemInformation(SystemFirmwareTableInformation); no ACPI or
+# FIRM tables. Self-checking case m11_firmware; m11_firmware_probe is the
+# native run's.
+kernelbase.dll GetSystemFirmwareTable                   partial  tests=conformance:m11_firmware,nt_layer::firmware   # 'RSMB': RawSMBIOSData and the synthesized table, any id (inferred); a short or NULL buffer the size with ERROR_INSUFFICIENT_BUFFER (inferred); 'ACPI', 'FIRM' ERROR_NOT_FOUND, another provider ERROR_INVALID_PARAMETER (inferred) (D797)
+kernelbase.dll EnumSystemFirmwareTables                 partial  tests=conformance:m11_firmware,nt_layer::firmware   # 'RSMB' one id, 0 (Learn); 'ACPI' and 'FIRM' none (0, limit firmware-acpi); another provider ERROR_INVALID_PARAMETER (inferred) (D797)
+
+# D800 (M11): God of War Ragnarok's monitor listing through setupapi, over
+# minwine's empty device tree (D764); self-checking case m11_setupapi.
+setupapi.dll SetupDiGetClassDevsA                     partial  tests=conformance:m11_setupapi   # SetupDiGetClassDevsW: an empty set, the enumerator not read (D764, D800)
+setupapi.dll SetupDiEnumDeviceInfo                    partial  tests=conformance:m11_setupapi   # ERROR_NO_MORE_ITEMS at once (Learn); a wrong cbSize ERROR_INVALID_USER_BUFFER, inferred (D800)
+setupapi.dll SetupDiGetDeviceRegistryPropertyA        partial  tests=conformance:m11_setupapi   # an empty set has no device: ERROR_INVALID_PARAMETER, inferred (D800)
+setupapi.dll SetupDiGetDeviceRegistryPropertyW        partial  tests=conformance:m11_setupapi   # an empty set has no device: ERROR_INVALID_PARAMETER, inferred (D800)
+setupapi.dll SetupDiGetDeviceInstanceIdW              partial  tests=conformance:m11_setupapi   # an empty set has no device: ERROR_INVALID_PARAMETER, inferred (D800)
+
+# M11 (D801): wsock32's own two functions; the rest forward to ws2_32.
+wsock32.dll getsockopt                                 tested   tests=conformance:m11_security_gaps   # Windows Sockets 1.1 IPPROTO_IP option numbers mapped to ws2_32's, inferred (D801)
+wsock32.dll setsockopt                                 tested   tests=conformance:m11_security_gaps   # Windows Sockets 1.1 IPPROTO_IP option numbers mapped to ws2_32's, inferred (D801)

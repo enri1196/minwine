@@ -779,6 +779,44 @@ fn system_information() {
     assert_eq!(t.call(c), NtStatus::INVALID_PARAMETER);
 }
 
+/// `SystemFirmwareTableInformation` (D797) without the prefix store: the
+/// lists and the refusals (the SMBIOS table itself: `firmware::tests`).
+#[test]
+fn firmware_table_lists_and_refusals() {
+    use nt_types::abi::SystemFirmwareTableInformation as Head;
+    let mut t = T::new("firmware");
+    let q = |len, rl| RawCall::new(Sysno::NtQuerySystemInformation, &[76, BUF, len, rl]);
+    let head = |m: &VecMemory, provider: &[u8; 4], action, id, room| {
+        let h =
+            Head { provider_signature: u32::from_be_bytes(*provider), action, table_id: id, table_buffer_length: room };
+        m.write(BUF, &guest_mem::to_bytes(&h)).unwrap();
+    };
+    let room = |m: &VecMemory| m.read_pod(GuestPtr::<Head>::new(BUF)).unwrap().table_buffer_length;
+    head(&t.m, b"RSMB", 0, 0, 16);
+    t.m.write(GuestPtr::<Head>::new(BUF).add(1).addr(), &[0xFF; 4]).unwrap();
+    assert_eq!(t.call(q(32, OUT)), NtStatus::SUCCESS);
+    let id = t.m.read_pod(GuestPtr::<Head>::new(BUF).add(1).cast::<u32>()).unwrap();
+    assert_eq!((room(&t.m), id, t.m.read_u32(OUT).unwrap()), (4, 0, 20), "the one id after the head");
+    head(&t.m, b"RSMB", 0, 0, 3);
+    assert_eq!(t.call(q(32, 0)), NtStatus::BUFFER_TOO_SMALL);
+    assert_eq!(room(&t.m), 4, "the length needed");
+    head(&t.m, b"RSMB", 0, 0, 16);
+    assert_eq!(t.call(q(19, 0)), NtStatus::BUFFER_TOO_SMALL, "the room is the buffer's too");
+    for p in [b"ACPI", b"FIRM"] {
+        head(&t.m, p, 0, 0, 16);
+        assert_eq!(t.call(q(32, 0)), NtStatus::SUCCESS);
+        assert_eq!(room(&t.m), 0, "no tables");
+        head(&t.m, p, 1, u32::from_be_bytes(*b"PCAF"), 16);
+        assert_eq!(t.call(q(32, 0)), NtStatus::NOT_FOUND);
+    }
+    head(&t.m, b"XXXX", 0, 0, 16);
+    assert_eq!(t.call(q(32, 0)), NtStatus::INVALID_PARAMETER);
+    head(&t.m, b"RSMB", 2, 0, 16);
+    assert_eq!(t.call(q(32, 0)), NtStatus::INVALID_PARAMETER);
+    assert_eq!(t.call(q(15, 0)), NtStatus::INFO_LENGTH_MISMATCH);
+    assert_eq!(t.call(RawCall::new(Sysno::NtQuerySystemInformation, &[76, 0, 32, 0])), NtStatus::ACCESS_VIOLATION);
+}
+
 // ------------------------------------------------------------ terminate
 
 #[test]

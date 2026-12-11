@@ -308,9 +308,11 @@ pub enum Object {
     ChildThread(Arc<crate::process::ChildProcess>),
     /// A registry key (D305).
     Key(Arc<crate::registry::KeyObject>),
-    /// A read-only process token (D543): every one is the same medium-level
-    /// token.
+    /// A process token (D543): every one is the same medium-level token;
+    /// the process's own can adjust its privileges (D798).
     Token,
+    /// A job (D798).
+    Job(Arc<crate::jobs::Job>),
 }
 
 /// `PROCESS_ALL_ACCESS` and `THREAD_ALL_ACCESS` (10.0.19045).

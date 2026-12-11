@@ -47,12 +47,14 @@ pub mod dirnotify;
 pub mod family;
 pub mod fastsync;
 pub mod files;
+mod firmware;
 mod fsctl;
 pub mod handles;
 pub mod http;
 mod idhash;
 mod info;
 pub mod inherit;
+pub mod jobs;
 pub mod locks;
 pub mod named;
 mod objects;
@@ -394,6 +396,10 @@ pub struct NtLayer {
     serving: Arc<Serving>,
     /// The children this process created, in creation order (D278).
     children: Vec<std::sync::Weak<process::ChildProcess>>,
+    /// The process token's privileges (D798).
+    pub(crate) privileges: tokens::Privileges,
+    /// The job this process is in (D798): the children it creates join it.
+    pub(crate) own_job: Option<Arc<jobs::JobCore>>,
     /// Family members opened by id that are not children (D534).
     members: Vec<std::sync::Weak<process::ChildProcess>>,
     /// Member objects the runtime has not started watching yet (D534).
@@ -509,6 +515,8 @@ impl NtLayer {
             exiting: None,
             serving: Arc::default(),
             children: Vec::new(),
+            privileges: tokens::Privileges::default(),
+            own_job: None,
             members: Vec::new(),
             member_watches: Vec::new(),
             steam_client: None,
@@ -1465,6 +1473,9 @@ impl NtLayer {
                 info::query_system(self, class, length, buffer.addr())
                     .map(|data| query_reply(buffer.addr(), data, return_length))
             }
+            NtRequest::QueryFirmwareTable { head, buffer, length, return_length } => {
+                firmware::query(self, head, buffer, length, return_length)
+            }
             NtRequest::QuerySystemInformationEx { class, input, buffer, length, return_length } => {
                 info::query_system_ex(self, class, &input, buffer.addr(), length, return_length)
             }
@@ -1508,6 +1519,26 @@ impl NtLayer {
                 threads::get_context(self, ctx, thread, context, &given)
             }
             NtRequest::SetContextThread { thread, given } => threads::set_context(self, ctx, thread, &given),
+            NtRequest::AdjustPrivilegesToken { token, disable_all, new_state, length, previous, return_length } => {
+                tokens::adjust(
+                    self,
+                    token,
+                    disable_all,
+                    new_state.as_deref().unwrap_or(&[]),
+                    length,
+                    previous,
+                    return_length,
+                )
+            }
+            NtRequest::CreateJobObject { handle_out, access, object } => {
+                jobs::create(self, handle_out, access, object.as_ref())
+            }
+            NtRequest::OpenJobObject { handle_out, access, object } => jobs::open(self, handle_out, access, &object),
+            NtRequest::AssignProcessToJobObject { job, process } => jobs::assign(self, job, process),
+            NtRequest::SetInformationJobObject { job, class, data } => jobs::set_information(self, job, class, &data),
+            NtRequest::QueryInformationJobObject { job, class, buffer, length, return_length } => {
+                jobs::query_information(self, job, class, buffer, length, return_length)
+            }
             NtRequest::SuspendResume { thread, resume, previous } => {
                 process::suspend_resume(self, thread, resume, previous)
                     .unwrap_or_else(|| threads::suspend_resume(self, ctx, thread, resume, previous))
@@ -1595,8 +1626,10 @@ impl NtLayer {
             // The shutdown commits: no pending request writes to the guest
             // or notifies from now on (D255).
             self.pending.close();
-            // Every handle closes at exit: the process's share-catalog
+            // Every handle closes at exit: the kill-on-close jobs it holds
+            // end their children (D798); the process's share-catalog
             // records go, and the deletes they carry happen (D295).
+            jobs::process_exit(self);
             if let Some(c) = self.share.take() {
                 c.leave();
             }
@@ -2041,6 +2074,7 @@ pub mod dinput;
 pub mod focus;
 pub mod gamepad;
 pub mod hooks;
+pub mod hotkeys;
 pub mod imm;
 pub mod keys;
 pub mod menus;

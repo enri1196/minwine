@@ -429,6 +429,99 @@ fn basic(h: u64) -> Result<ProcessBasicInformation, u32> {
     if NtStatus(s).is_success() { Ok(pbi) } else { Err(imports::RtlNtStatusToDosError(s)) }
 }
 
+// ---------------------------------------------------------------------------
+// Priority classes (D798 item 2).
+
+/// `IDLE_`, `BELOW_NORMAL_`, `NORMAL_`, `ABOVE_NORMAL_`, `HIGH_` and
+/// `REALTIME_PRIORITY_CLASS`, and `PROCESS_MODE_BACKGROUND_BEGIN`/`END`.
+const IDLE_PRIORITY_CLASS: u32 = 0x40;
+const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x4000;
+const NORMAL_PRIORITY_CLASS: u32 = 0x20;
+const ABOVE_NORMAL_PRIORITY_CLASS: u32 = 0x8000;
+const HIGH_PRIORITY_CLASS: u32 = 0x80;
+const REALTIME_PRIORITY_CLASS: u32 = 0x100;
+const PROCESS_MODE_BACKGROUND_BEGIN: u32 = 0x0010_0000;
+const PROCESS_MODE_BACKGROUND_END: u32 = 0x0020_0000;
+/// `ERROR_INVALID_PARAMETER`, `ERROR_NOT_SUPPORTED`,
+/// `ERROR_PROCESS_MODE_ALREADY_BACKGROUND`, `ERROR_PROCESS_MODE_NOT_BACKGROUND`.
+const INVALID_PARAMETER: u32 = 87;
+const NOT_SUPPORTED: u32 = 50;
+const PROCESS_MODE_ALREADY_BACKGROUND: u32 = 402;
+const PROCESS_MODE_NOT_BACKGROUND: u32 = 403;
+
+/// This process's priority class, and whether it is in background mode.
+static PRIORITY_CLASS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(NORMAL_PRIORITY_CLASS);
+static BACKGROUND: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// Is `h` this process: its pseudo handle, or a handle whose process id is
+/// its own? `Err` is the query's error.
+fn is_current_process(h: u64) -> Result<bool, u32> {
+    if h == Handle::CURRENT_PROCESS.0 {
+        return Ok(true);
+    }
+    Ok(basic(h)?.unique_process_id == u64::from(crate::process::GetCurrentProcessId()))
+}
+
+/// `BOOL SetPriorityClass(HANDLE hProcess, DWORD dwPriorityClass)` (D798
+/// item 2): one of Learn's six classes, or the background mode's begin or
+/// end on this process (Learn: `ERROR_PROCESS_MODE_ALREADY_BACKGROUND` and
+/// `ERROR_PROCESS_MODE_NOT_BACKGROUND`, and only the current process).
+/// Anything else is `ERROR_INVALID_PARAMETER` (inferred). The class is
+/// recorded for this process and read back by `GetPriorityClass`; nothing
+/// changes in the host's scheduling (`limit priority-class-not-applied`).
+/// `REALTIME_PRIORITY_CLASS` is recorded as `HIGH_PRIORITY_CLASS`: the
+/// standard user's token has no `SeIncreaseBasePriorityPrivilege` (D798
+/// item 5), and Windows then sets the high class (inferred, not observed).
+/// Another process is `ERROR_NOT_SUPPORTED` (`limit priority-class-other`).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetPriorityClass(process: u64, class: u32) -> u32 {
+    use core::sync::atomic::Ordering::Relaxed;
+    let recorded = match class {
+        IDLE_PRIORITY_CLASS
+        | BELOW_NORMAL_PRIORITY_CLASS
+        | NORMAL_PRIORITY_CLASS
+        | ABOVE_NORMAL_PRIORITY_CLASS
+        | HIGH_PRIORITY_CLASS => Some(class),
+        REALTIME_PRIORITY_CLASS => Some(HIGH_PRIORITY_CLASS),
+        PROCESS_MODE_BACKGROUND_BEGIN | PROCESS_MODE_BACKGROUND_END => None,
+        _ => return fail(INVALID_PARAMETER),
+    };
+    match is_current_process(process) {
+        Err(e) => return fail(e),
+        Ok(false) if recorded.is_none() => return fail(INVALID_PARAMETER),
+        Ok(false) => return fail(NOT_SUPPORTED),
+        Ok(true) => {}
+    }
+    match recorded {
+        Some(c) => PRIORITY_CLASS.store(c, Relaxed),
+        None => {
+            let begin = class == PROCESS_MODE_BACKGROUND_BEGIN;
+            if BACKGROUND.swap(begin, Relaxed) == begin {
+                return fail(if begin { PROCESS_MODE_ALREADY_BACKGROUND } else { PROCESS_MODE_NOT_BACKGROUND });
+            }
+        }
+    }
+    TRUE
+}
+
+/// `DWORD GetPriorityClass(HANDLE hProcess)` (D798 item 2): this process's
+/// class as last set (`NORMAL_PRIORITY_CLASS` at start, Learn's default),
+/// never the background mode (inferred); another process's is
+/// `NORMAL_PRIORITY_CLASS` (inferred: minwine does not keep a child's
+/// creation class, `limit priority-class-other`). A handle the query
+/// refuses is 0 with its error (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetPriorityClass(process: u64) -> u32 {
+    match is_current_process(process) {
+        Ok(true) => PRIORITY_CLASS.load(core::sync::atomic::Ordering::Relaxed),
+        Ok(false) => NORMAL_PRIORITY_CLASS,
+        Err(e) => {
+            base::set_error(e);
+            0
+        }
+    }
+}
+
 /// `BOOL GetExitCodeProcess(HANDLE hProcess, LPDWORD lpExitCode)`:
 /// `STILL_ACTIVE` (259) while it runs.
 #[unsafe(no_mangle)]

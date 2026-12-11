@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-10
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D802
 - **Superseded by:** —
 
 **Decision.** advapi32 exports

@@ -481,6 +481,10 @@ impl<H: Host> Runtime<H> {
             sel::SET_POS => self.set_pos(a[1] as i32, a[2] as i32, a[3] != 0),
             sel::CLIP => self.clip(a[1]),
             sel::GET_CLIP => self.get_clip(a[1]),
+            sel::LAST_INPUT => {
+                let now = self.now_ms();
+                Ok(*lock(&self.windows).input.last_input.get_or_insert(now))
+            }
             sel::REPLAY => {
                 let now = self.now_ms();
                 Ok(u64::from(replay(&mut lock(&self.windows), a[1] as u8, now)))

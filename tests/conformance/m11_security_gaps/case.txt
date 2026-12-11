@@ -1,0 +1,10 @@
+# M11, D801 and D802, self-checking (tests/guest-progs/m11_security_gaps.c):
+# what native run 48656215886 showed of SDDL and the token (spaces,
+# lowercase aliases, object ACEs, Windows' errors; the owner, primary group
+# and default DACL of a standard user's token), CreateWellKnownSid, and
+# wsock32's Windows Sockets 1.1 ordinals and option numbers.
+exe = m11_security_gaps.exe
+since = M10
+oracle = no
+timeout-seconds = 60
+profiles = no-display

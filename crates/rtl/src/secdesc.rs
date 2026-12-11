@@ -43,9 +43,6 @@ pub const REVOKE_ACCESS: u32 = 4;
 pub const SE_DACL_PRESENT: u16 = 0x0004;
 pub const SE_SACL_PRESENT: u16 = 0x0010;
 pub const SE_SELF_RELATIVE: u16 = 0x8000;
-/// The inheritance bits a new descriptor keeps from the old one:
-/// `SE_DACL/SACL_AUTO_INHERIT_REQ`, `_AUTO_INHERITED` and `_PROTECTED`.
-const KEPT_CONTROL: u16 = 0x3F00;
 /// `SECURITY_DESCRIPTOR_RELATIVE`'s size.
 pub const HEADER: usize = 20;
 const ACL_HEADER: usize = 8;
@@ -293,18 +290,20 @@ pub fn build(
         return Err(Error::InvalidParameter);
     }
     let mut out = Out { put, at: HEADER };
-    let mut control = SE_SELF_RELATIVE | old.map_or(0, |o| o.control & KEPT_CONTROL);
+    // Windows' control was SE_SELF_RELATIVE | SE_SACL_PRESENT |
+    // SE_DACL_PRESENT in every case native run 48656215886 tried (D802):
+    // the SACL present (NULL when the old descriptor has none), and the old
+    // descriptor's protected and auto-inherited bits not kept.
+    let mut control = SE_SELF_RELATIVE | SE_SACL_PRESENT;
     let mut offsets = [0u32; 4]; // owner, group, sacl, dacl
     if let Some(o) = old
         && o.control & SE_SACL_PRESENT != 0
+        && let Some(acl) = o.sacl
     {
-        control |= SE_SACL_PRESENT;
-        if let Some(acl) = o.sacl {
-            offsets[2] = out.at as u32;
-            let _checked = acl.aces()?.count();
-            for i in 0..acl.size() {
-                out.bytes(&[(acl.at)(i)]);
-            }
+        offsets[2] = out.at as u32;
+        let _checked = acl.aces()?.count();
+        for i in 0..acl.size() {
+            out.bytes(&[(acl.at)(i)]);
         }
     }
     let old_dacl = old.filter(|o| o.control & SE_DACL_PRESENT != 0);
@@ -444,12 +443,14 @@ mod tests {
         let user = sid(5, &USER);
         let e = Entry { mode: GRANT_ACCESS, mask: GA, inherit: 3, sid: user };
         let b = merge(None, &[e], Some(&user));
-        assert_eq!(u16_at(&b, 2), SE_SELF_RELATIVE | SE_DACL_PRESENT);
+        // Windows' control (native run 48656215886, build.no-old, D802).
+        assert_eq!(u16_at(&b, 2), 0x8014);
+        assert_eq!(u32_at(&b, 12), 0, "a NULL SACL");
         assert_eq!(dacl_of(&b)[0].1, 3);
         let owner = u32_at(&b, 4) as usize;
         assert_eq!(&b[owner..owner + user.1], &user.0[..user.1]);
         let kept = merge(Some(&sd_of("O:BAG:SYD:P(A;;GA;;;SY)")), &[], None);
-        assert_eq!(u16_at(&kept, 2) & 0x1000, 0x1000, "protected kept");
+        assert_eq!(u16_at(&kept, 2), 0x8014, "protected not kept (build.protected-old)");
         assert_ne!(u32_at(&kept, 4), 0, "owner kept");
         assert_eq!(merge(None, &[], None).len(), HEADER, "nothing at all");
         let bad = Entry { mode: 9, ..e };

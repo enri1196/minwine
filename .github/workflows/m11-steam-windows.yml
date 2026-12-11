@@ -1,7 +1,7 @@
 name: m11-steam-windows
 
-# M11 slice 6 native-Windows observation for the Steam-layer games' Win32
-# needs (D791 to D795). Manual only: evidence collection, never run on push
+# M11 slices 6 and 7 native-Windows observation for the Steam-layer games'
+# Win32 needs (D791 to D802). Manual only: evidence collection, never run on push
 # or pull request. No Steam and no game runs here: only minwine's own probe
 # programs.
 #
@@ -12,14 +12,24 @@ name: m11-steam-windows
 # with a SHA256SUMS file, as one artifact `m11-steam-windows-<run id>`.
 #
 #   m11_version_probe.exe    the version a program sees for OS/subsystem
-#                            versions 6.0 and 10.0 and a Windows 10
-#                            manifest (God of War (2018)'s case, D791)
-#   m11_security_probe.exe   SDDL byte order and errors (D793), the token
-#                            user, BuildExplicitAccessWithNameW and
-#                            BuildSecurityDescriptorW (D794)
-#   m11_start_context.exe    a suspended thread's initial context (D792)
-#   m11_peb_loader_lock.exe  PEB.LoaderLock's LockCount values (D791)
-#   m11_fibers.exe           the fiber family's inferred values (D795)
+#                            versions and a Windows 10 manifest (D791,
+#                            D799), and from which subsystem version, and
+#                            for which subsystem, Windows refuses the image
+#   m11_version_probe_pdata.exe  the same built with .pdata, subsystem-10
+#                            variants only (D799)
+#   m11_security_probe.exe   SDDL, the token, BuildExplicitAccessWithNameW
+#                            and BuildSecurityDescriptorW (D793, D794,
+#                            D802), CreateWellKnownSid and CopySid (D802)
+#   m11_firmware_probe.exe   GetSystemFirmwareTable and
+#                            EnumSystemFirmwareTables: the SMBIOS table's
+#                            structure as relations, the errors (D797)
+#   m11_wsock32_probe.exe    wsock32's export table and its option
+#                            numbers (D801)
+#   m11_start_context.exe    a suspended thread's initial context (D792),
+#                            a second sample of D799's 0x798
+#
+# Run 48656215886 (slice 6) ran the version, security, start-context,
+# loader-lock and fiber probes (D799).
 #
 # The probes print relations and Windows' own constants only: no SID,
 # name or path of the runner. The job makes no verdict; the self-checking
@@ -35,7 +45,7 @@ permissions:
 env:
   # Pinned toolchain for guest DLLs and test programs (same pin as ci.yml, D15).
   LLVM_MINGW_VERSION: "20261006"
-  PROBES: "m11_version_probe m11_security_probe m11_start_context m11_peb_loader_lock m11_fibers"
+  PROBES: "m11_version_probe m11_version_probe_pdata m11_security_probe m11_firmware_probe m11_wsock32_probe m11_start_context"
 
 jobs:
   build:

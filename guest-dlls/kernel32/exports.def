@@ -352,6 +352,8 @@ GetSystemCpuSetInformation = kernelbase.GetSystemCpuSetInformation
 GetSystemDirectoryA = kernelbase.GetSystemDirectoryA
 GetSystemDirectoryW = kernelbase.GetSystemDirectoryW
 GetSystemInfo = kernelbase.GetSystemInfo
+GetSystemFirmwareTable = kernelbase.GetSystemFirmwareTable
+EnumSystemFirmwareTables = kernelbase.EnumSystemFirmwareTables
 GetSystemTime = kernelbase.GetSystemTime
 GetSystemTimeAdjustment = kernelbase.GetSystemTimeAdjustment
 GetSystemTimeAsFileTime = kernelbase.GetSystemTimeAsFileTime
@@ -824,3 +826,28 @@ K32GetModuleFileNameExW = kernelbase.K32GetModuleFileNameExW
 K32GetModuleInformation = kernelbase.K32GetModuleInformation
 K32GetProcessMemoryInfo = kernelbase.K32GetProcessMemoryInfo
 ReadProcessMemory = kernelbase.ReadProcessMemory
+; D798: kernel32's own, as on Windows: the private profile files
+; (api-ms-win-core-privateprofile is hosted by kernel32), the job objects
+; (job-l2), GetNumaNodeProcessorMask (kernel32-legacy).
+GetPrivateProfileIntA
+GetPrivateProfileSectionA
+GetPrivateProfileSectionNamesA
+GetPrivateProfileSectionW
+GetPrivateProfileStringA
+GetPrivateProfileStringW
+WritePrivateProfileSectionA
+WritePrivateProfileSectionW
+WritePrivateProfileStringA
+WritePrivateProfileStringW
+AssignProcessToJobObject
+CreateJobObjectA
+CreateJobObjectW
+OpenJobObjectA
+OpenJobObjectW
+SetInformationJobObject
+GetNumaNodeProcessorMask
+; D798: kernelbase's (processthreads, debug-l1, psapi-ansi).
+DebugBreak = kernelbase.DebugBreak
+GetPriorityClass = kernelbase.GetPriorityClass
+QueryFullProcessImageNameA = kernelbase.QueryFullProcessImageNameA
+SetPriorityClass = kernelbase.SetPriorityClass

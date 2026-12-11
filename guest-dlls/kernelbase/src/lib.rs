@@ -46,6 +46,7 @@ pub mod file;
 pub mod file_version;
 pub mod fileops;
 pub mod find;
+pub mod firmware;
 mod imports;
 pub mod iocp;
 pub mod mapping;

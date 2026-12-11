@@ -130,6 +130,43 @@ pub mod io_completion {
     pub const MAX_REMOVE: usize = 1024;
 }
 
+/// Job objects (D798): `JOB_OBJECT_*` rights (`winnt.h`), the limit
+/// information classes and flags minwine reads. The generic mapping is
+/// inferred from the rights' names, not read from a native run.
+pub mod job {
+    use super::*;
+    pub const ASSIGN_PROCESS: u32 = 0x0001;
+    pub const SET_ATTRIBUTES: u32 = 0x0002;
+    pub const QUERY: u32 = 0x0004;
+    pub const TERMINATE: u32 = 0x0008;
+    pub const SET_SECURITY_ATTRIBUTES: u32 = 0x0010;
+    pub const ALL_ACCESS: u32 = STANDARD_RIGHTS_REQUIRED | SYNCHRONIZE | 0x1F;
+    pub const MAPPING: Mapping = Mapping {
+        read: STANDARD_RIGHTS | QUERY,
+        write: STANDARD_RIGHTS | ASSIGN_PROCESS | SET_ATTRIBUTES | TERMINATE,
+        execute: STANDARD_RIGHTS | SYNCHRONIZE,
+        all: ALL_ACCESS,
+    };
+    /// `JOBOBJECTINFOCLASS`: `JobObjectBasicLimitInformation` (a 64-byte
+    /// `JOBOBJECT_BASIC_LIMIT_INFORMATION`) and
+    /// `JobObjectExtendedLimitInformation` (a 144-byte
+    /// `JOBOBJECT_EXTENDED_LIMIT_INFORMATION`, the basic one first).
+    pub const BASIC_LIMIT_INFORMATION: u32 = 2;
+    pub const EXTENDED_LIMIT_INFORMATION: u32 = 9;
+    pub const BASIC_LIMIT_SIZE: usize = 64;
+    pub const EXTENDED_LIMIT_SIZE: usize = 144;
+    /// The highest class 10.0.19045 names (phnt's
+    /// `MaxJobObjectInfoClass` less one); higher is an invalid class.
+    pub const MAX_CLASS: u32 = 0x2F;
+    /// `JOB_OBJECT_LIMIT_*`: the basic structure's flags (0x1 to 0x80), the
+    /// extended one's (to `SUBSET_AFFINITY`), and the two minwine acts on.
+    pub const LIMIT_SCHEDULING_CLASS: u32 = 0x0080;
+    pub const LIMIT_SILENT_BREAKAWAY_OK: u32 = 0x1000;
+    pub const LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x2000;
+    pub const BASIC_LIMIT_VALID: u32 = 0x00FF;
+    pub const EXTENDED_LIMIT_VALID: u32 = 0x7FFF;
+}
+
 /// Process access rights (D278): `PROCESS_*`, and the process type's
 /// generic mapping (10.0.19045: read 0x20410, write 0x20BEA, execute
 /// 0x121001).

@@ -78,9 +78,9 @@ RtlUserThreadStart:
 // (D79), so an exception no handler on the fiber takes reaches the
 // unhandled-exception filter as on a thread's own stack. A start routine
 // that returns ends the thread (Learn, "Fibers": "If your fiber function
-// returns, the thread running the fiber exits."), with the routine's RAX
-// as the exit code: the routine is `VOID`, so the code is not documented;
-// RAX is inferred, as a thread's start routine's return value is its code.
+// returns, the thread running the fiber exits."), with exit code 0
+// whatever the routine left in RAX (native run 48656215886, D799: a
+// routine returning 0x77 ended its thread with 0).
 #[cfg(windows)]
 core::arch::global_asm!(
     r#"
@@ -96,7 +96,7 @@ RtlUserFiberStart:
     .seh_endprologue
     mov rcx, r13
     call r12
-    mov ecx, eax
+    xor ecx, ecx
     call {exit_thread}
     ud2
     .seh_endproc

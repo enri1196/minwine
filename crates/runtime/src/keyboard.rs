@@ -168,6 +168,32 @@ impl<H: Host> Runtime<H> {
                 let Some(l) = ui.keys.query_layout(tid, a[2]) else { return Ok(0xFFFF) };
                 Ok(u64::from(l.vk_key_scan(a[1] as u16)))
             }
+            sel::HOTKEY_REGISTER | sel::HOTKEY_UNREGISTER => {
+                // Recorded for the thread (D798); fired only from the key
+                // events of the process's own focused window (D803): no
+                // keystroke is taken from the desktop.
+                let mut ui = lock(&self.windows);
+                let (hwnd, id) = (a[1], a[2] as i32);
+                if hwnd != 0 && ui.windows.get(hwnd)?.owner.tid != tid {
+                    // ERROR_WINDOW_OF_OTHER_THREAD (Learn for RegisterHotKey).
+                    return Err(1408);
+                }
+                if a[0] == sel::HOTKEY_UNREGISTER {
+                    ui.hotkeys.unregister(tid, hwnd, id)?;
+                    return Ok(1);
+                }
+                if ui.input.note_restriction("hotkey-delivery") {
+                    drop(ui);
+                    self.log(
+                        "restriction hotkey-delivery protocol: hot keys are the process's only and fire only while \
+                         one of its windows has the keyboard focus; the keyboard is not grabbed",
+                    );
+                    ui = lock(&self.windows);
+                }
+                let nt_layer::windows::Desktop { hotkeys, windows, .. } = &mut *ui;
+                hotkeys.register(tid, hwnd, id, a[3] as u32, a[4] as u32, |h| windows.get(h).is_ok())?;
+                Ok(1)
+            }
             sel::KEY_NAME => {
                 let size = a[3] as usize;
                 if size < 2 {

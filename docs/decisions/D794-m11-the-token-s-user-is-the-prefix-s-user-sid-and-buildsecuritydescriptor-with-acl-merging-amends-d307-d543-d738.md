@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-10
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D802
 - **Superseded by:** —
 
 **Decision.** The user decided (slice 6 brief): the process token's user

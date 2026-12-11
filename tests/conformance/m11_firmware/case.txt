@@ -1,0 +1,11 @@
+# M11, D797, self-checking (tests/guest-progs/m11_firmware.c): minwine's
+# synthesized SMBIOS table through GetSystemFirmwareTable('RSMB') and
+# EnumSystemFirmwareTables: the RawSMBIOSData head, structures 0, 1, 3,
+# 32 and 127, the prefix's random version 4 UUID in SMBIOS order, the
+# placeholder strings, no ACPI or raw firmware tables, and the inferred
+# errors. The UUID is checked, never printed.
+exe = m11_firmware.exe
+since = M10
+oracle = no
+timeout-seconds = 60
+profiles = no-display

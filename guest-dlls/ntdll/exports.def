@@ -23,6 +23,8 @@ LdrShutdownProcess
 LdrShutdownThread
 LdrUnloadDll
 LdrUnlockLoaderLock
+NtAdjustPrivilegesToken
+NtAssignProcessToJobObject
 NtAlertThread
 NtAlertResumeThread
 NtQueueApcThreadEx
@@ -41,6 +43,7 @@ NtContinueEx
 NtCreateEvent
 NtCreateFile
 NtCreateIoCompletion
+NtCreateJobObject
 NtCreateKey
 NtCreateKeyTransacted
 NtCreateMutant
@@ -78,6 +81,7 @@ NtNotifyChangeMultipleKeys
 NtOpenEvent
 NtOpenFile
 NtOpenIoCompletion
+NtOpenJobObject
 NtOpenKey
 NtOpenKeyEx
 NtOpenMutant
@@ -96,6 +100,7 @@ NtQueryDirectoryFileEx
 NtQueryEvent
 NtQueryFullAttributesFile
 NtQueryInformationFile
+NtQueryInformationJobObject
 NtQueryInformationProcess
 NtQueryInformationToken
 NtQueryInformationThread
@@ -134,6 +139,7 @@ NtSetContextThread
 NtSetEvent
 NtSetEventBoostPriority
 NtSetInformationFile
+NtSetInformationJobObject
 NtSetInformationKey
 NtSetInformationObject
 NtSetInformationThread
@@ -483,6 +489,8 @@ _setjmp
 _setjmpex
 longjmp
 minwine_call_init_routine
+ZwAdjustPrivilegesToken = NtAdjustPrivilegesToken
+ZwAssignProcessToJobObject = NtAssignProcessToJobObject
 ZwAlertThreadByThreadId = NtAlertThreadByThreadId
 ZwAlertResumeThread = NtAlertResumeThread
 ZwQueueApcThreadEx = NtQueueApcThreadEx
@@ -500,6 +508,7 @@ ZwContinueEx = NtContinueEx
 ZwCreateEvent = NtCreateEvent
 ZwCreateFile = NtCreateFile
 ZwCreateIoCompletion = NtCreateIoCompletion
+ZwCreateJobObject = NtCreateJobObject
 ZwCreateKey = NtCreateKey
 ZwCreateKeyTransacted = NtCreateKeyTransacted
 ZwCreateMutant = NtCreateMutant
@@ -536,6 +545,7 @@ ZwNotifyChangeMultipleKeys = NtNotifyChangeMultipleKeys
 ZwOpenEvent = NtOpenEvent
 ZwOpenFile = NtOpenFile
 ZwOpenIoCompletion = NtOpenIoCompletion
+ZwOpenJobObject = NtOpenJobObject
 ZwOpenKey = NtOpenKey
 ZwOpenKeyEx = NtOpenKeyEx
 ZwOpenMutant = NtOpenMutant
@@ -554,6 +564,7 @@ ZwQueryDirectoryFileEx = NtQueryDirectoryFileEx
 ZwQueryEvent = NtQueryEvent
 ZwQueryFullAttributesFile = NtQueryFullAttributesFile
 ZwQueryInformationFile = NtQueryInformationFile
+ZwQueryInformationJobObject = NtQueryInformationJobObject
 ZwQueryInformationProcess = NtQueryInformationProcess
 ZwQueryInformationToken = NtQueryInformationToken
 ZwQueryInformationThread = NtQueryInformationThread
@@ -592,6 +603,7 @@ ZwSetContextThread = NtSetContextThread
 ZwSetEvent = NtSetEvent
 ZwSetEventBoostPriority = NtSetEventBoostPriority
 ZwSetInformationFile = NtSetInformationFile
+ZwSetInformationJobObject = NtSetInformationJobObject
 ZwSetInformationKey = NtSetInformationKey
 ZwSetInformationObject = NtSetInformationObject
 ZwSetInformationThread = NtSetInformationThread

@@ -46,6 +46,20 @@ pub const PROCESS_IMAGE_FILE_NAME_WIN32: u32 = 43;
 /// `SYSTEM_INFORMATION_CLASS`.
 pub const SYSTEM_BASIC_INFORMATION: u32 = 0;
 pub const SYSTEM_PROCESSOR_INFORMATION: u32 = 1;
+/// `SystemFirmwareTableInformation` (phnt's number, not observed): a
+/// `SYSTEM_FIRMWARE_TABLE_INFORMATION` in and out, the table after it
+/// (D797).
+pub const SYSTEM_FIRMWARE_TABLE_INFORMATION: u32 = 76;
+/// `SYSTEM_FIRMWARE_TABLE_ACTION` (phnt, inferred): list the provider's
+/// table ids, or get one table.
+pub const FIRMWARE_TABLE_ENUMERATE: u32 = 0;
+pub const FIRMWARE_TABLE_GET: u32 = 1;
+/// The firmware table providers Learn names, as the C multi-character
+/// constants `'ACPI'`, `'FIRM'` and `'RSMB'` (the first character in the
+/// high byte).
+pub const FIRMWARE_PROVIDER_ACPI: u32 = u32::from_be_bytes(*b"ACPI");
+pub const FIRMWARE_PROVIDER_FIRM: u32 = u32::from_be_bytes(*b"FIRM");
+pub const FIRMWARE_PROVIDER_RSMB: u32 = u32::from_be_bytes(*b"RSMB");
 /// `SystemLogicalProcessorAndGroupInformation` (phnt's number, not
 /// observed): `NtQuerySystemInformationEx`'s processor records, the input a
 /// `LOGICAL_PROCESSOR_RELATIONSHIP` (D777).

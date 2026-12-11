@@ -1,0 +1,9 @@
+# M11, D797, observation-only (tests/guest-progs/m11_firmware_probe.c):
+# the firmware tables' sizes, errors and structure relations for a native
+# run (no UUID, serial or vendor string printed). Here it only has to run
+# cleanly over minwine's own table; it always exits 0.
+exe = m11_firmware_probe.exe
+since = M10
+oracle = no
+timeout-seconds = 60
+profiles = no-display

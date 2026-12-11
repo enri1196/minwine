@@ -5,8 +5,10 @@
 //! pipe identity functions (M9 Task 15 follow-up, D347), and the UI-language
 //! entries ([`uilang`], M9 Task 41, D667 item 1), the resource updates
 //! ([`resupdate`], M9 Task 41 slice 4), the write-watch entries (M9 Task
-//! 52, D730), and the Toolhelp module snapshots ([`toolhelp`]) and
-//! `QueryInformationJobObject` (M9 Task 46 step 2, D738).
+//! 52, D730), and the Toolhelp module snapshots ([`toolhelp`]), the job
+//! objects ([`jobs`], D738, D798 item 6), the private profile files
+//! ([`profile`], D740, D798 item 1) and `GetNumaNodeProcessorMask` (D798
+//! item 4).
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -14,6 +16,7 @@
 extern crate alloc;
 
 mod imports;
+pub mod jobs;
 pub mod profile;
 pub mod resupdate;
 pub mod toolhelp;
@@ -237,18 +240,41 @@ pub extern "system" fn ReplaceFileA(
     imports::ReplaceFileW(p(&a), p(&b), p(&c), flags, exclude, reserved)
 }
 
-/// `BOOL QueryInformationJobObject(HANDLE hJob, JOBOBJECTINFOCLASS
-/// JobObjectInformationClass, LPVOID lpJobObjectInformation, DWORD
-/// cbJobObjectInformationLength, LPDWORD lpReturnLength)` (D738): kernel32's
-/// own, as on Windows (`api-ms-win-core-job-l2` is hosted by kernel32).
-/// minwine has no job objects, so no process is in a job and no handle is
-/// a job's: every call fails with `ERROR_INVALID_HANDLE` (NULL with no job,
-/// a bad handle, a handle of another type; inferred) and writes nothing.
+/// `BOOL GetNumaNodeProcessorMask(UCHAR Node, PULONGLONG ProcessorMask)`
+/// (D798 item 4), kernel32's own as on Windows
+/// (`api-ms-win-core-kernel32-legacy`): the mask of the NUMA node record
+/// `GetLogicalProcessorInformationEx` gives for `Node` in group 0, the
+/// calling thread's (Learn: a node in another group, or with no processors,
+/// has a zero mask), so it agrees with `GetNumaHighestNodeNumber` (D790). A
+/// node above the highest is `ERROR_INVALID_PARAMETER`, as is a NULL mask
+/// (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn QueryInformationJobObject(_job: u64, _class: u32, _info: u64, _len: u32, _ret: u64) -> u32 {
-    imports::SetLastError(ERROR_INVALID_HANDLE);
-    0
+pub extern "system" fn GetNumaNodeProcessorMask(node: u8, mask: u64) -> u32 {
+    use nt_types::abi::NumaNodeRelationship;
+    /// `RelationNumaNode`.
+    const RELATION_NUMA_NODE: u32 = 1;
+    if mask == 0 {
+        imports::SetLastError(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    let mut nodes = [NumaNodeRelationship::default(); 64];
+    let mut length = core::mem::size_of_val(&nodes) as u32;
+    if imports::GetLogicalProcessorInformationEx(
+        RELATION_NUMA_NODE,
+        ptr::addr_of(&mut nodes),
+        ptr::addr_of(&mut length),
+    ) == 0
+    {
+        return 0;
+    }
+    let n = (length as usize / core::mem::size_of::<NumaNodeRelationship>()).min(nodes.len());
+    let nodes = &nodes[..n];
+    let highest = nodes.iter().map(|r| r.node_number).max().unwrap_or(0);
+    if u32::from(node) > highest {
+        imports::SetLastError(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    let m = nodes.iter().find(|r| r.node_number == u32::from(node) && r.group == 0).map_or(0, |r| r.mask);
+    guest_common::ptr::GuestPtr::<u64>::new(mask).write(m);
+    1
 }
-
-/// `ERROR_INVALID_HANDLE`.
-const ERROR_INVALID_HANDLE: u32 = 6;

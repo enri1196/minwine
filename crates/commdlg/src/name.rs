@@ -207,6 +207,22 @@ pub fn with_extension(name: &[u16], ext: &[u16], out: &mut impl Sink) -> bool {
     out.extend(name) && (ext.is_empty() || (out.push(DOT) && out.extend(ext)))
 }
 
+/// `GetFileTitle`'s title of `path` (D798 item 8): the units after its last
+/// `\`, `/` or `:` (Learn: the name without its path), extension kept
+/// (inferred: Learn keeps it as the user's display preference says, and
+/// minwine models a preference that shows extensions). `None` for a name
+/// Learn calls illegal: empty (also a path that ends with a separator), or
+/// holding a wildcard or a character no file name can (inferred: Learn
+/// leaves the result for an illegal name unspecified).
+pub fn file_title(path: &[u16]) -> Option<&[u16]> {
+    let start = path.iter().rposition(|&c| c == BS || c == SLASH || c == COLON).map_or(0, |i| i + 1);
+    let title = &path[start..];
+    if title.is_empty() || has_wildcard(title) || has_invalid(title) {
+        return None;
+    }
+    Some(title)
+}
+
 /// Whether `s` is only spaces (an empty name).
 pub fn is_blank(s: &[u16]) -> bool {
     s.iter().all(|&c| c == SPACE)

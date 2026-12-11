@@ -20,6 +20,16 @@
 //   os10-sub6       OS 10.0, subsystem 6.0, no manifest
 //   os10-sub10      OS 10.0, subsystem 10.0, no manifest (God of War's)
 //   os6-sub6-win10  OS 6.0, subsystem 6.0, the Windows 10 manifest
+//   os10-sub6.2     OS 10.0, subsystem 6.2, no manifest
+//   os10-sub6.3     OS 10.0, subsystem 6.3, no manifest
+//   os10-sub10-gui  OS 10.0, subsystem 10.0, IMAGE_SUBSYSTEM_WINDOWS_GUI
+//
+// Native run 48656215886 (D799) saw os6-sub10 and os10-sub10 exit with
+// 0xC000007B before printing anything. The later variants look for why:
+// the subsystem version from which Windows refuses this image, and whether
+// a GUI program (as God of War is) is refused too. m11_version_probe_pdata
+// is this probe built with unwind tables (.pdata, as God of War has): it
+// runs the subsystem-10 variants only, named "pdata-<variant>".
 //
 // Each child prints GetVersionExW, RtlGetVersion, the PEB's OS version
 // fields, VerifyVersionInfoW(10.0) as IsWindows10OrGreater calls it, and
@@ -32,7 +42,11 @@
 
 NTSTATUS NTAPI RtlGetVersion(PRTL_OSVERSIONINFOW);
 
+#ifndef PROBE_PDATA
 static const char *variant_name = "parent";
+#else
+static const char *variant_name = "pdata-parent";
+#endif
 
 static void obs_num(const char *name, long long v) {
     out("observe ");
@@ -154,17 +168,26 @@ static const char manifest[] =
 
 typedef struct {
     const char *name;
-    WORD os, sub;
-    int manifest;
+    WORD os, sub, sub_minor;
+    int manifest, gui;
 } variant;
 
+#ifndef PROBE_PDATA
 static const variant variants[] = {
-    {"os6-sub6", 6, 6, 0},   {"os6-sub10", 6, 10, 0},       {"os10-sub6", 10, 6, 0},
-    {"os10-sub10", 10, 10, 0}, {"os6-sub6-win10", 6, 6, 1},
+    {"os6-sub6", 6, 6, 0, 0, 0},         {"os6-sub10", 6, 10, 0, 0, 0},     {"os10-sub6", 10, 6, 0, 0, 0},
+    {"os10-sub10", 10, 10, 0, 0, 0},     {"os6-sub6-win10", 6, 6, 0, 1, 0}, {"os10-sub6.2", 10, 6, 2, 0, 0},
+    {"os10-sub6.3", 10, 6, 3, 0, 0},     {"os10-sub10-gui", 10, 10, 0, 0, 1},
 };
+#else
+static const variant variants[] = {
+    {"pdata-os6-sub6", 6, 6, 0, 0, 0},
+    {"pdata-os10-sub10", 10, 10, 0, 0, 0},
+    {"pdata-os10-sub10-gui", 10, 10, 0, 0, 1},
+};
+#endif
 
 /// The copy at exe_path, with the optional header's OS and subsystem
-/// versions set (minor 0 each).
+/// versions set (the OS minor 0), and for a GUI variant the subsystem.
 static int write_copy(const variant *v) {
     HANDLE f = CreateFileW(self_path, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0);
     if (f == INVALID_HANDLE_VALUE)
@@ -179,7 +202,9 @@ static int write_copy(const variant *v) {
     *(WORD *)(opt + 40) = v->os; // MajorOperatingSystemVersion
     *(WORD *)(opt + 42) = 0;
     *(WORD *)(opt + 48) = v->sub; // MajorSubsystemVersion
-    *(WORD *)(opt + 50) = 0;
+    *(WORD *)(opt + 50) = v->sub_minor;
+    if (v->gui)
+        *(WORD *)(opt + 68) = IMAGE_SUBSYSTEM_WINDOWS_GUI; // Subsystem
     f = CreateFileW(exe_path, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
     if (f == INVALID_HANDLE_VALUE)
         return (int)GetLastError();

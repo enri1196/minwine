@@ -2297,6 +2297,8 @@ pub struct Desktop {
     pub power: crate::power::Power,
     /// Window hooks and the input held for low-level hooks (D442).
     pub hooks: crate::hooks::Hooks,
+    /// RegisterHotKey's registrations (D798).
+    pub hotkeys: crate::hotkeys::HotKeys,
     /// Monitors, DPI awareness and display modes (M9 Task 25).
     pub display: DisplayState,
 }

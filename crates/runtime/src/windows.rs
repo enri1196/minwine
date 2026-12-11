@@ -15,7 +15,7 @@ use crate::{
 };
 use gateway::Completion;
 use guest_mem::{GuestMemoryExt, GuestPtr, Plain};
-use keyboard::translate::{WM_CHAR, WM_KEYDOWN, WM_SYSCHAR};
+use keyboard::translate::{WM_CHAR, WM_KEYDOWN, WM_SYSCHAR, WM_SYSKEYDOWN};
 use nt_layer::{
     CallCtx,
     messages::{Envelope, Filter, Message, Next, SendKind, Wake, qs},
@@ -142,6 +142,8 @@ fn proc_flags(unicode: bool) -> u64 {
 type FrameMap = std::sync::Mutex<std::collections::HashMap<u64, platform::video::SharedFrame>>;
 
 const WM_INPUTLANGCHANGEREQUEST: u32 = 0x50;
+/// `WM_HOTKEY`.
+const WM_HOTKEY: u32 = 0x312;
 const INPUTLANGCHANGE_SYSCHARSET: u64 = 1;
 
 /// Post the platform's window events to the windows' queues: a close
@@ -178,6 +180,18 @@ fn deliver_events(ui: &mut Desktop, events: Vec<WindowEvent>, now: u64, hold: bo
     let mut lost = false;
     let mut composed = false;
     for e in events {
+        // GetLastInputInfo's time: a key or pointer event (D798), whatever
+        // a hook then does with it. A gamepad's input is not counted
+        // (inferred).
+        if matches!(
+            e,
+            WindowEvent::Key { reset: false, .. }
+                | WindowEvent::PointerMotion { .. }
+                | WindowEvent::PointerButton { .. }
+                | WindowEvent::PointerWheel { .. }
+        ) {
+            ui.input.last_input = Some(now);
+        }
         // Low-level hooks see input before the queues (D442).
         if hold && let Some(low) = crate::hooks::hold_for(ui, &e, now) {
             ui.hooks.hold(Box::new(e), low);
@@ -229,8 +243,38 @@ fn deliver_events(ui: &mut Desktop, events: Vec<WindowEvent>, now: u64, hold: bo
                         // Raw input first (D431); RIDEV_NOLEGACY leaves the
                         // key messages out, the key state still follows.
                         let legacy = !crate::rawinput::key(ui, raw, down, &messages, now, &mut errors);
-                        let Desktop { input, queues, mouse, display, .. } = &mut *ui;
+                        let Desktop { input, queues, mouse, display, hotkeys, windows, .. } = &mut *ui;
                         for (tid, mut m) in messages {
+                            // A hot key of the process (D803): only from the
+                            // key events of its own focused window. Its
+                            // key-down is not delivered as a key message
+                            // (inferred); WM_HOTKEY goes to the window's
+                            // thread, or to the registering thread.
+                            if matches!(m.message, WM_KEYDOWN | WM_SYSKEYDOWN)
+                                && let Some(h) = hotkeys.fired(m.wparam as u8, repeat, |vk| input.async_keys.down(vk))
+                            {
+                                input.key_removed(tid, &m);
+                                let to = if h.hwnd == 0 {
+                                    Some(h.tid)
+                                } else {
+                                    windows.get(h.hwnd).ok().map(|w| w.owner.tid)
+                                };
+                                let hot = Message {
+                                    hwnd: h.hwnd,
+                                    message: WM_HOTKEY,
+                                    wparam: h.id as u32 as u64,
+                                    lparam: u64::from(h.vk) << 16
+                                        | u64::from(h.modifiers & !nt_layer::hotkeys::MOD_NOREPEAT),
+                                    time: now as u32,
+                                    ..Message::default()
+                                };
+                                if let Some(to) = to
+                                    && let Err(e) = queues.post(to, hot, now)
+                                {
+                                    errors.push(format!("WM_HOTKEY for thread {to}: error {e}"));
+                                }
+                                continue;
+                            }
                             if !legacy {
                                 input.key_removed(tid, &m);
                                 continue;
@@ -443,6 +487,7 @@ impl<H: Host> Runtime<H> {
         QUEUE_KNOWN.with(|k| k.set((0, 0)));
         // Its hooks and the hooks that watch it go with it (D442).
         ui.hooks.end_thread(ctx.tid);
+        ui.hotkeys.end_thread(ctx.tid);
         ui.input.end_thread(ctx.tid);
         // Raw input registrations for its windows go (D431, r1
         // `reg-list-other-thread-gone`).
@@ -2861,6 +2906,76 @@ mod geometry_tests {
 mod key_tests {
     use super::*;
     use nt_layer::windows::Class;
+
+    /// A hot key fires from the focused window's key events (D803):
+    /// Ctrl+F10 posts WM_HOTKEY (id, then F10 and MOD_CONTROL) to the
+    /// window's thread, and F10's key-down is not delivered.
+    #[test]
+    fn a_hot_key_fires_while_the_window_has_the_focus() {
+        let engine = Engine::new();
+        let mut ui = Desktop::default();
+        let ctx = CallCtx { pid: 1, tid: 2 };
+        ui.queues.create(ctx.tid, engine.ready_source());
+        let class = Class {
+            pid: 1,
+            instance: 1,
+            name: "k".into(),
+            proc: 1,
+            style: 0,
+            class_extra: Vec::new(),
+            window_extra: 0,
+            icon: 0,
+            cursor: 0,
+            brush: 0,
+            menu: 0,
+            small_icon: 0,
+            live: 0,
+            unicode: true,
+            system: false,
+        };
+        let atom = ui.windows.register(class).unwrap();
+        let hwnd = ui.windows.reserve(atom, ctx, 0x10CF_0000, 0, 0, 40, 30).unwrap();
+        {
+            let w = ui.windows.get_mut(hwnd).unwrap();
+            w.phase = Phase::Live;
+            w.visible = true;
+        }
+        let Desktop { windows, input, .. } = &mut ui;
+        let (_, p) = input.set_foreground(windows, hwnd, true).unwrap();
+        while input.next(p).is_some() {}
+        let (_, p) = input.set_focus(windows, ctx.tid, hwnd).unwrap();
+        while input.next(p).is_some() {}
+        ui.hotkeys.register(2, hwnd, 7, nt_layer::hotkeys::MOD_CONTROL, 0x79, |_| true).unwrap();
+        let frames: FrameMap = Default::default();
+        // evdev 29 is the left Ctrl, 68 F10.
+        let key = |raw: u16, down: bool| WindowEvent::Key {
+            id: hwnd,
+            raw,
+            scancode: 0,
+            key: 0,
+            mods: 0,
+            down,
+            repeat: false,
+            reset: false,
+        };
+        let errors =
+            post_events(&mut ui, &frames, vec![key(29, true), key(68, true), key(68, false), key(29, false)], 9);
+        assert!(errors.is_empty(), "{errors:?}");
+        let mut got = Vec::new();
+        loop {
+            match ui.queues.next(ctx.tid, Filter::default(), true, u32::MAX, 9, &(), &|_| true) {
+                Next::Input(m) => {
+                    ui.input.key_removed(ctx.tid, &m);
+                    got.push((m.hwnd, m.message, m.wparam, m.lparam & 0xFFFF_FFFF));
+                }
+                Next::Message(m) => got.push((m.hwnd, m.message, m.wparam, m.lparam)),
+                _ => break,
+            }
+        }
+        assert!(got.contains(&(hwnd, WM_HOTKEY, 7, 0x0079_0002)), "{got:?}");
+        assert!(!got.iter().any(|g| matches!(g.1, 0x100 | 0x104) && g.2 == 0x79), "{got:?}");
+        assert!(got.iter().any(|g| g.1 == 0x100 && g.2 == 0x11), "Ctrl's own key-down: {got:?}");
+    }
 
     /// An input method's commit for a window without a context is its
     /// characters; one with a context gets the composition (D418, D419).

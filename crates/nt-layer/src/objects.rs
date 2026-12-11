@@ -79,6 +79,7 @@ pub(crate) fn duplicate(
                 Object::Sync(s) => crate::waits::mapping(s.kind).map(access),
                 Object::IoCompletion(_) => nt_types::sync::io_completion::MAPPING.map(access),
                 Object::Token => crate::tokens::map(access),
+                Object::Job(_) => nt_types::sync::job::MAPPING.map(access),
                 // Sections have their own rights; the file fallback below
                 // would map the generic rights wrongly (D170/D173).
                 // Duplicate MAXIMUM_ALLOWED grants zero, unlike create/open.
@@ -134,6 +135,7 @@ fn type_name(o: &Object) -> &'static str {
         Object::Thread(_) | Object::ChildThread(_) => "Thread",
         Object::Key(_) => "Key",
         Object::Token => "Token",
+        Object::Job(_) => "Job",
         Object::Sync(s) => match s.kind {
             nt_abi::SyncKind::Event => "Event",
             nt_abi::SyncKind::Mutant => "Mutant",
@@ -219,6 +221,7 @@ pub(crate) fn query(
                 Object::IoCompletion(p) => p.name.clone().unwrap_or_default(),
                 Object::Key(k) => b.registry.key_name(k).unwrap_or_default(),
                 Object::Token => String::new(),
+                Object::Job(j) => j.name.clone().unwrap_or_default(),
             };
             // OBJECT_NAME_INFORMATION: the string, then its text.
             let (units, bytes) = text(&name);

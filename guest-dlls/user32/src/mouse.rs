@@ -341,6 +341,29 @@ pub extern "system" fn GetCursorPos(pt: u64) -> u32 {
     call(op::MOUSE, &[sel::GET_POS, pt, 0]) as u32
 }
 
+/// `BOOL GetLastInputInfo(PLASTINPUTINFO plii)` (D798): the tick count of
+/// the last key or pointer event the process's surfaces received (Learn:
+/// the session's last input; minwine sees only its own surfaces', `limit
+/// last-input-own-surfaces`); before the first, the time of the first
+/// query (inferred). `cbSize` other than 8 is FALSE with
+/// `ERROR_INVALID_PARAMETER` (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetLastInputInfo(plii: u64) -> u32 {
+    use nt_types::abi::LastInputInfo;
+    let p = GuestPtr::<LastInputInfo>::new(plii);
+    if p.is_null() {
+        ptr::set_last_error(998);
+        return 0;
+    }
+    if field!(p, LastInputInfo.cb_size).read() as usize != core::mem::size_of::<LastInputInfo>() {
+        ptr::set_last_error(87);
+        return 0;
+    }
+    let t = call(op::MOUSE, &[sel::LAST_INPUT]);
+    field!(p, LastInputInfo.time).write(t as u32);
+    1
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn GetPhysicalCursorPos(pt: u64) -> u32 {
     call(op::MOUSE, &[sel::GET_POS, pt, 1]) as u32

@@ -9,7 +9,9 @@
 //! 6), and its MD5, SHA-1 and SHA-256 hashing (D747), and `GetUserNameA/W`
 //! (D782, `user.rs`), and
 //! `ConvertStringSecurityDescriptorToSecurityDescriptorA/W` (D793,
-//! `security.rs`). advapi32's other families (the rest of security, services, event
+//! `security.rs`), and `LookupPrivilegeValueA/W` (D798 item 5,
+//! `security.rs`; the privileges' adjustment, `ImpersonateSelf` and
+//! `RevertToSelf` forward to kernelbase). advapi32's other families (the rest of security, services, event
 //! log, the rest of cryptography) are not exported (D307).
 
 #![no_std]

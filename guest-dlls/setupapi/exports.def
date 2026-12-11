@@ -1,11 +1,17 @@
 ; Exports of our setupapi.dll (M10 slice 4, D764): the device-interface
 ; enumeration DXVK 3.2.1 imports, over minwine's device tree, which has no
 ; devices (a monitor's EDID is looked up through it), and the call that
-; frees a set.
+; frees a set. M11 (D800): God of War Ragnarok's device listing,
+; over the same empty tree.
 LIBRARY setupapi.dll
 EXPORTS
 SetupDiDestroyDeviceInfoList
+SetupDiEnumDeviceInfo
 SetupDiEnumDeviceInterfaces
+SetupDiGetClassDevsA
 SetupDiGetClassDevsW
+SetupDiGetDeviceInstanceIdW
 SetupDiGetDeviceInterfaceDetailW
+SetupDiGetDeviceRegistryPropertyA
+SetupDiGetDeviceRegistryPropertyW
 SetupDiOpenDevRegKey

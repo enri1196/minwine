@@ -323,6 +323,42 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// `TOKEN_OWNER` (`winnt.h`, `TokenOwner`). Written by nt-layer
+    /// `tokens.rs` (D802), the owner SID right after it.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TokenOwner {
+        /// `PSID Owner`.
+        pub owner: u64 = 0,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// `TOKEN_PRIMARY_GROUP` (`winnt.h`, `TokenPrimaryGroup`). Written by
+    /// nt-layer `tokens.rs` (D802), the group SID right after it.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TokenPrimaryGroup {
+        /// `PSID PrimaryGroup`.
+        pub primary_group: u64 = 0,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// `TOKEN_DEFAULT_DACL` (`winnt.h`, `TokenDefaultDacl`). Written by
+    /// nt-layer `tokens.rs` (D802), the ACL right after it.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TokenDefaultDacl {
+        /// `PACL DefaultDacl`.
+        pub default_dacl: u64 = 0,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 12, no_padding, plain)]
     /// `SID` (`winnt.h`) with one sub-authority, the SDK's `sizeof(SID)`: a
     /// SID has `SubAuthorityCount` of them. Written by nt-layer `tokens.rs`

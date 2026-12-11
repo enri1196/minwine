@@ -42,6 +42,19 @@ fn filters_pairs_and_extensions() {
 }
 
 #[test]
+fn file_titles() {
+    let t = |p: &str| name::file_title(&w(p)).map(s);
+    assert_eq!(t(r"C:\games\save.dat").as_deref(), Some("save.dat"));
+    assert_eq!(t("dir/sub/readme").as_deref(), Some("readme"));
+    assert_eq!(t("C:file.txt").as_deref(), Some("file.txt"));
+    assert_eq!(t("plain.ini").as_deref(), Some("plain.ini"));
+    assert_eq!(t(r"C:\games\"), None);
+    assert_eq!(t(""), None);
+    assert_eq!(t(r"C:\a\b*.txt"), None);
+    assert_eq!(t(r"C:\a\b|c"), None);
+}
+
+#[test]
 fn names_resolve_against_the_folder() {
     assert_eq!(resolve(r"C:\work", "a.txt").as_deref(), Some(r"C:\work\a.txt"));
     assert_eq!(resolve(r"C:\work\", "a.txt").as_deref(), Some(r"C:\work\a.txt"));

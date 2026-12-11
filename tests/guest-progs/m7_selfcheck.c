@@ -268,8 +268,12 @@ static void dynamic_function_tables(void) {
     VirtualFree(base, 0, MEM_RELEASE);
 }
 
+static volatile LONG idle_started;
+
+/// Runs guest code until the event `p` is set.
 static DWORD WINAPI idle(LPVOID p) {
-    (void)p;
+    InterlockedExchange(&idle_started, 1);
+    WaitForSingleObject((HANDLE)p, INFINITE);
     return 0;
 }
 
@@ -324,16 +328,21 @@ int entry(void) {
 
     dynamic_function_tables();
 
-    // Another thread's context is a non-goal (plan §1, D78).
-    HANDLE t = CreateThread(0, 0, idle, 0, CREATE_SUSPENDED, 0);
+    // Another running thread's context is a non-goal (plan §1, D78); one
+    // that has not started is not (D792, m11_start_context).
+    HANDLE go = CreateEventW(0, TRUE, FALSE, 0);
+    HANDLE t = CreateThread(0, 0, idle, go, 0, 0);
+    while (!idle_started)
+        Sleep(1);
     CONTEXT ctx;
     ctx.ContextFlags = CONTEXT_FULL;
     SetLastError(0);
     expect("another thread's context fails closed", !GetThreadContext(t, &ctx) && GetLastError() == ERROR_INVALID_FUNCTION);
     expect("setting another thread's context fails closed", !SetThreadContext(t, &ctx) && GetLastError() == ERROR_INVALID_FUNCTION);
-    ResumeThread(t);
+    SetEvent(go);
     WaitForSingleObject(t, INFINITE);
     CloseHandle(t);
+    CloseHandle(go);
 
     // Debug registers read as zero; setting one is not supported.
     ctx.ContextFlags = CONTEXT_DEBUG_REGISTERS;

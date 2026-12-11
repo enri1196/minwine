@@ -209,6 +209,12 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 162 | MinwineSteam | Local | 3 |
 | 163 | NtGetContextThread | Broker | 2 |
 | 164 | NtSetContextThread | Broker | 2 |
+| 165 | NtAdjustPrivilegesToken | Broker | 6 |
+| 166 | NtCreateJobObject | Broker | 3 |
+| 167 | NtOpenJobObject | Broker | 3 |
+| 168 | NtAssignProcessToJobObject | Broker | 2 |
+| 169 | NtSetInformationJobObject | Broker | 4 |
+| 170 | NtQueryInformationJobObject | Broker | 5 |
 
 Numbers 94 to 100 are the completion-port calls ("M9 completion ports and
 thread-pool I/O" below).
@@ -589,6 +595,7 @@ each DLL's `build.rs`.
 | cfgmgr32.dll (M10, D770) | `0x3FF8_3100_0000` |
 | secur32.dll (M10, D779) | `0x3FF8_3200_0000` |
 | steamclient64.dll (M11, D787) | `0x3FF8_3300_0000` |
+| wsock32.dll (M11, D801) | `0x3FF8_3400_0000` |
 
 The absent DLLs of `docs/absent-dlls.txt` (D735) are not built from
 `guest-dlls/`: `cargo xtask guest-dlls` writes each as a PE with no

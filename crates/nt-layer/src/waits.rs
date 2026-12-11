@@ -62,6 +62,7 @@ pub(crate) enum Named {
     Sync(Arc<SyncHandle>),
     Section(Arc<crate::sections::SectionObject>),
     Port(Arc<crate::ports::PortObject>),
+    Job(Arc<crate::jobs::Job>),
 }
 
 /// A namespace entry, held weakly.
@@ -70,6 +71,7 @@ enum WeakNamed {
     Sync(Weak<SyncHandle>),
     Section(Weak<crate::sections::SectionObject>),
     Port(Weak<crate::ports::PortObject>),
+    Job(Weak<crate::jobs::Job>),
 }
 
 impl WeakNamed {
@@ -78,6 +80,7 @@ impl WeakNamed {
             WeakNamed::Sync(w) => w.upgrade().map(Named::Sync),
             WeakNamed::Section(w) => w.upgrade().map(Named::Section),
             WeakNamed::Port(w) => w.upgrade().map(Named::Port),
+            WeakNamed::Job(w) => w.upgrade().map(Named::Job),
         }
     }
 
@@ -86,6 +89,7 @@ impl WeakNamed {
             WeakNamed::Sync(w) => w.strong_count() > 0,
             WeakNamed::Section(w) => w.strong_count() > 0,
             WeakNamed::Port(w) => w.strong_count() > 0,
+            WeakNamed::Job(w) => w.strong_count() > 0,
         }
     }
 }
@@ -120,6 +124,7 @@ impl Names {
             Named::Sync(s) => WeakNamed::Sync(Arc::downgrade(s)),
             Named::Section(s) => WeakNamed::Section(Arc::downgrade(s)),
             Named::Port(p) => WeakNamed::Port(Arc::downgrade(p)),
+            Named::Job(j) => WeakNamed::Job(Arc::downgrade(j)),
         };
         self.map.insert(name.to_string(), weak);
         Ok(())
@@ -541,7 +546,7 @@ fn waitable(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<SyncObject, NtStatu
     }
     // D173: check SYNCHRONIZE first; a section still is not waitable, nor
     // a key (which never holds SYNCHRONIZE, D305).
-    if matches!(e.object, Object::Section(_) | Object::Key(_) | Object::Token | Object::Socket(_)) {
+    if matches!(e.object, Object::Section(_) | Object::Key(_) | Object::Token | Object::Job(_) | Object::Socket(_)) {
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
     Ok(match &e.object {
@@ -562,7 +567,9 @@ fn waitable(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<SyncObject, NtStatu
         Object::Console(_) => b.always_signaled.clone(),
         // Signalled while a packet is queued; a wait takes none (D267).
         Object::IoCompletion(p) => p.obj.clone(),
-        Object::Section(_) | Object::Key(_) | Object::Token | Object::Socket(_) => unreachable!("refused above"),
+        Object::Section(_) | Object::Key(_) | Object::Token | Object::Job(_) | Object::Socket(_) => {
+            unreachable!("refused above")
+        }
     })
 }
 
@@ -700,7 +707,7 @@ fn waitable_ref(b: &NtLayer, h: Handle) -> Option<&SyncObject> {
         }
         Object::Console(_) => &b.always_signaled,
         Object::IoCompletion(p) => &p.obj,
-        Object::Section(_) | Object::Key(_) | Object::Token | Object::Socket(_) => return None,
+        Object::Section(_) | Object::Key(_) | Object::Token | Object::Job(_) | Object::Socket(_) => return None,
     })
 }
 

@@ -173,6 +173,11 @@ impl Registry {
         Ok(self.store()?.sid().to_string())
     }
 
+    /// The prefix machine's system UUID (D797), RFC 4122 order.
+    pub(crate) fn system_uuid(&mut self) -> Result<[u8; 16], NtStatus> {
+        Ok(self.store()?.system_uuid())
+    }
+
     pub(crate) fn mount(&self, i: u32) -> Result<&Mount, NtStatus> {
         self.mounts.get(i as usize).and_then(Option::as_ref).ok_or(NtStatus::KEY_DELETED)
     }

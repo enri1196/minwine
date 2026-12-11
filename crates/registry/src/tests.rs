@@ -991,6 +991,30 @@ fn an_interrupted_checkpoint_and_leftovers_are_repaired() {
 }
 
 #[test]
+fn the_system_uuid_is_random_version_4_and_kept_with_the_store() {
+    let p = scratch("system-uuid");
+    let s = open(&p, BOOT_A);
+    let u = s.system_uuid();
+    assert_eq!(u[6] >> 4, 4, "version 4");
+    assert_eq!(u[8] >> 6, 0b10, "the RFC 4122 variant");
+    assert_ne!(u, [0; 16]);
+    drop(s);
+    assert_eq!(open(&p, BOOT_A).system_uuid(), u, "persisted");
+    // An older prefix without one gets one, once.
+    std::fs::remove_file(Store::dir(&p).join("system.uuid")).unwrap();
+    let v = open(&p, BOOT_A).system_uuid();
+    assert_ne!(v, u);
+    assert_eq!(open(&p, BOOT_A).system_uuid(), v);
+    let other = scratch("system-uuid-other");
+    assert_ne!(open(&other, BOOT_A).system_uuid(), v, "each prefix its own");
+    // A store created again is a new machine.
+    std::fs::remove_file(hive_path(&p, HiveKind::Machine)).unwrap();
+    assert_ne!(open(&p, BOOT_A).system_uuid(), v);
+    let _ = std::fs::remove_dir_all(p);
+    let _ = std::fs::remove_dir_all(other);
+}
+
+#[test]
 fn a_store_whose_creation_never_finished_is_created_again() {
     let p = scratch("half-created");
     let s = open(&p, BOOT_A);

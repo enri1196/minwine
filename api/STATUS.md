@@ -8,13 +8,13 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 | DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| api-ms-win-core-* | 1671 | 511 | 76 | 311 | 2 | 771 | 0 | 30.6% |
+| api-ms-win-core-* | 1671 | 514 | 76 | 330 | 2 | 749 | 0 | 30.8% |
 | api-ms-win-crt-* | 2383 | 275 | 132 | 551 | 1 | 1424 | 0 | 11.5% |
-| kernel32.dll | 1669 | 521 | 90 | 189 | 2 | 867 | 0 | 31.2% |
-| ntdll.dll | 2522 | 430 | 28 | 221 | 0 | 1843 | 0 | 17.0% |
+| kernel32.dll | 1669 | 524 | 90 | 209 | 2 | 844 | 0 | 31.4% |
+| ntdll.dll | 2522 | 430 | 28 | 233 | 0 | 1831 | 0 | 17.0% |
 | ucrtbase.dll | 2387 | 275 | 132 | 551 | 1 | 1428 | 0 | 11.5% |
 | vcruntime140.dll | 71 | 20 | 6 | 5 | 0 | 40 | 0 | 28.2% |
-| **total** | 10703 | 2032 | 464 | 1828 | 6 | 6373 | 0 | 19.0% |
+| **total** | 10703 | 2038 | 464 | 1879 | 6 | 6316 | 0 | 19.0% |
 
 ### Core tier by target milestone
 
@@ -31,18 +31,18 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M8 | 1678 | 397 | 253 | 1026 | 2 | 0 |
 | M9 | 386 | 195 | 0 | 191 | 0 | 0 |
 | M10 | 117 | 21 | 1 | 95 | 0 | 0 |
-| M11 | 77 | 41 | 2 | 14 | 0 | 20 |
-| later | 5917 | 114 | 19 | 372 | 0 | 5412 |
-| wontfix | 959 | 4 | 8 | 6 | 0 | 941 |
+| M11 | 117 | 47 | 2 | 48 | 0 | 20 |
+| later | 5881 | 114 | 19 | 389 | 0 | 5359 |
+| wontfix | 955 | 4 | 8 | 6 | 0 | 937 |
 
 ## Later tier
 
 | DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| advapi32.dll | 879 | 7 | 7 | 101 | 0 | 764 | 0 | 0.8% |
+| advapi32.dll | 879 | 10 | 7 | 105 | 0 | 757 | 0 | 1.1% |
 | api-ms-win-appmodel-* | 62 | 0 | 0 | 0 | 0 | 62 | 0 | 0.0% |
 | api-ms-win-devices-* | 77 | 1 | 0 | 4 | 0 | 72 | 0 | 1.3% |
-| api-ms-win-downlevel-* | 595 | 47 | 5 | 102 | 0 | 441 | 0 | 7.9% |
+| api-ms-win-downlevel-* | 595 | 50 | 5 | 104 | 0 | 436 | 0 | 8.4% |
 | api-ms-win-eventing-* | 64 | 3 | 0 | 4 | 0 | 57 | 0 | 4.7% |
 | api-ms-win-eventlog-* | 3 | 0 | 0 | 0 | 0 | 3 | 0 | 0.0% |
 | api-ms-win-gaming-* | 30 | 0 | 0 | 0 | 0 | 30 | 0 | 0.0% |
@@ -53,7 +53,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | api-ms-win-perf-* | 9 | 0 | 0 | 0 | 0 | 9 | 0 | 0.0% |
 | api-ms-win-power-* | 25 | 0 | 0 | 1 | 0 | 24 | 0 | 0.0% |
 | api-ms-win-ro-* | 7 | 0 | 0 | 0 | 0 | 7 | 0 | 0.0% |
-| api-ms-win-security-* | 223 | 2 | 4 | 5 | 0 | 212 | 0 | 0.9% |
+| api-ms-win-security-* | 223 | 5 | 4 | 9 | 0 | 205 | 0 | 2.2% |
 | api-ms-win-service-* | 45 | 0 | 0 | 0 | 0 | 45 | 0 | 0.0% |
 | api-ms-win-shcore-* | 71 | 1 | 0 | 5 | 0 | 65 | 0 | 1.4% |
 | api-ms-win-shell-* | 3 | 0 | 0 | 0 | 0 | 3 | 0 | 0.0% |
@@ -62,7 +62,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | bcryptprimitives.dll | 10 | 1 | 0 | 0 | 0 | 9 | 0 | 10.0% |
 | cfgmgr32.dll | 281 | 1 | 0 | 4 | 0 | 276 | 0 | 0.4% |
 | comctl32.dll | 148 | 8 | 16 | 8 | 0 | 116 | 0 | 5.4% |
-| comdlg32.dll | 28 | 0 | 0 | 14 | 0 | 14 | 0 | 0.0% |
+| comdlg32.dll | 28 | 1 | 0 | 15 | 0 | 12 | 0 | 3.6% |
 | crypt32.dll | 298 | 0 | 0 | 10 | 0 | 288 | 0 | 0.0% |
 | dbghelp.dll | 231 | 9 | 0 | 7 | 0 | 215 | 0 | 3.9% |
 | dinput.dll | 7 | 5 | 0 | 0 | 0 | 2 | 0 | 71.4% |
@@ -84,11 +84,11 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | powrprof.dll | 141 | 0 | 0 | 1 | 0 | 140 | 0 | 0.0% |
 | secur32.dll | 106 | 0 | 0 | 2 | 0 | 104 | 0 | 0.0% |
 | sensapi.dll | 3 | 2 | 0 | 1 | 0 | 0 | 0 | 66.7% |
-| setupapi.dll | 759 | 1 | 0 | 4 | 0 | 754 | 0 | 0.1% |
+| setupapi.dll | 759 | 1 | 0 | 9 | 0 | 749 | 0 | 0.1% |
 | shcore.dll | 97 | 1 | 0 | 5 | 0 | 91 | 0 | 1.0% |
 | shell32.dll | 386 | 6 | 1 | 20 | 0 | 359 | 0 | 1.6% |
 | shlwapi.dll | 457 | 38 | 0 | 14 | 0 | 405 | 0 | 8.3% |
-| user32.dll | 981 | 112 | 85 | 239 | 0 | 545 | 0 | 11.4% |
+| user32.dll | 981 | 112 | 85 | 245 | 0 | 539 | 0 | 11.4% |
 | userenv.dll | 75 | 0 | 0 | 1 | 0 | 74 | 0 | 0.0% |
 | usp10.dll | 44 | 0 | 0 | 7 | 0 | 37 | 0 | 0.0% |
 | uxtheme.dll | 81 | 14 | 0 | 2 | 0 | 65 | 0 | 17.3% |
@@ -100,10 +100,11 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | wintrust.dll | 158 | 0 | 0 | 1 | 0 | 157 | 0 | 0.0% |
 | wldap32.dll | 245 | 0 | 0 | 0 | 0 | 245 | 0 | 0.0% |
 | ws2_32.dll | 197 | 0 | 0 | 51 | 0 | 146 | 0 | 0.0% |
+| wsock32.dll | 75 | 2 | 0 | 29 | 0 | 44 | 0 | 2.7% |
 | xaudio2_9.dll | 10 | 0 | 0 | 8 | 0 | 2 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 12555 | 467 | 134 | 1037 | 15 | 10902 | 0 | 3.7% |
+| **total** | 12630 | 479 | 134 | 1088 | 15 | 10914 | 0 | 3.8% |
 
 ### Later tier by target milestone
 
@@ -112,16 +113,17 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
 | M9 | 469 | 82 | 1 | 386 | 0 | 0 |
 | M10 | 104 | 26 | 1 | 62 | 15 | 0 |
-| later | 11811 | 245 | 125 | 545 | 0 | 10896 |
+| M11 | 29 | 9 | 0 | 20 | 0 | 0 |
+| later | 11857 | 248 | 125 | 576 | 0 | 10908 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
 
 ## Out of scope
 
-817 DLLs / API set families with 75634 exports are tracked in the reference but out of scope; 0 of them are implemented by us.
+816 DLLs / API set families with 75559 exports are tracked in the reference but out of scope; 0 of them are implemented by us.
 
 ## NT syscalls (gateway table)
 
-135 of 489 NT syscalls of the target build (10.0.26100) have a number in `nt-types` (506 known across all x64 builds).
+141 of 489 NT syscalls of the target build (10.0.26100) have a number in `nt-types` (506 known across all x64 builds).
 
 | nr | syscall | class | argc |
 |---:|---|---|---:|
@@ -286,3 +288,9 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 162 | MinwineSteam | Local | 3 |
 | 163 | NtGetContextThread | Broker | 2 |
 | 164 | NtSetContextThread | Broker | 2 |
+| 165 | NtAdjustPrivilegesToken | Broker | 6 |
+| 166 | NtCreateJobObject | Broker | 3 |
+| 167 | NtOpenJobObject | Broker | 3 |
+| 168 | NtAssignProcessToJobObject | Broker | 2 |
+| 169 | NtSetInformationJobObject | Broker | 4 |
+| 170 | NtQueryInformationJobObject | Broker | 5 |

@@ -186,6 +186,15 @@ pub enum NtRequest {
         length: u32,
         return_length: Option<GuestPtr<u32>>,
     },
+    /// `NtQuerySystemInformation(SystemFirmwareTableInformation, ...)`
+    /// (D797): the class's buffer is in and out, so its
+    /// `SYSTEM_FIRMWARE_TABLE_INFORMATION` head is copied in.
+    QueryFirmwareTable {
+        head: nt_types::abi::SystemFirmwareTableInformation,
+        buffer: GuestPtr<u8>,
+        length: u32,
+        return_length: Option<GuestPtr<u32>>,
+    },
     /// `NtQuerySystemInformationEx(SystemInformationClass, InputBuffer,
     /// InputBufferLength, SystemInformation, SystemInformationLength,
     /// ReturnLength)` (D777): the input copied in.
@@ -442,6 +451,53 @@ pub enum NtRequest {
     SetContextThread {
         thread: Handle,
         given: Box<abi::Context>,
+    },
+    /// `NtAdjustPrivilegesToken(TokenHandle, DisableAllPrivileges,
+    /// NewState, BufferLength, PreviousState, ReturnLength)` (D798):
+    /// `new_state` is the `TOKEN_PRIVILEGES` entries as (LUID, attributes),
+    /// `None` when `DisableAllPrivileges` makes it unread.
+    AdjustPrivilegesToken {
+        token: Handle,
+        disable_all: bool,
+        new_state: Option<Vec<(u64, u32)>>,
+        length: u32,
+        previous: u64,
+        return_length: Option<GuestPtr<u32>>,
+    },
+    /// `NtCreateJobObject(JobHandle, DesiredAccess, ObjectAttributes)`
+    /// (D798); `object` is `None` when NULL.
+    CreateJobObject {
+        handle_out: GuestPtr<Handle>,
+        access: u32,
+        object: Option<ObjectAttributes>,
+    },
+    /// `NtOpenJobObject(JobHandle, DesiredAccess, ObjectAttributes)` (D798).
+    OpenJobObject {
+        handle_out: GuestPtr<Handle>,
+        access: u32,
+        object: ObjectAttributes,
+    },
+    /// `NtAssignProcessToJobObject(JobHandle, ProcessHandle)` (D798).
+    AssignProcessToJobObject {
+        job: Handle,
+        process: Handle,
+    },
+    /// `NtSetInformationJobObject(JobHandle, JobObjectInformationClass,
+    /// JobObjectInformation, JobObjectInformationLength)` (D798).
+    SetInformationJobObject {
+        job: Handle,
+        class: u32,
+        data: Vec<u8>,
+    },
+    /// `NtQueryInformationJobObject(JobHandle, JobObjectInformationClass,
+    /// JobObjectInformation, JobObjectInformationLength, ReturnLength)`
+    /// (D798).
+    QueryInformationJobObject {
+        job: Handle,
+        class: u32,
+        buffer: GuestPtr<u8>,
+        length: u32,
+        return_length: Option<GuestPtr<u32>>,
     },
     /// `NtResumeThread` (`resume`) and `NtSuspendThread`.
     SuspendResume {
@@ -924,6 +980,19 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
             length: a[3] as u32,
             return_length: opt_out_ptr(a[4], 4)?,
         }),
+        Sysno::NtQuerySystemInformation if a[0] as u32 == nt_types::memory::SYSTEM_FIRMWARE_TABLE_INFORMATION => {
+            // A buffer short of the head (inferred: the status is phnt-era
+            // practice, not observed).
+            if (a[2] as u32 as usize) < nt_types::abi::SystemFirmwareTableInformation::SIZE {
+                return Err(NtStatus::INFO_LENGTH_MISMATCH);
+            }
+            Ok(NtRequest::QueryFirmwareTable {
+                head: mem.read_pod(GuestPtr::new(a[1]))?,
+                buffer: GuestPtr::new(a[1]),
+                length: a[2] as u32,
+                return_length: opt_out_ptr(a[3], 4)?,
+            })
+        }
         Sysno::NtQuerySystemInformation => Ok(NtRequest::QuerySystemInformation {
             class: a[0] as u32,
             buffer: GuestPtr::new(a[1]),
@@ -1314,6 +1383,86 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
                 NtRequest::SetContextThread { thread: Handle(a[0]), given }
             })
         }
+        Sysno::NtAdjustPrivilegesToken => {
+            // (TokenHandle, DisableAllPrivileges, NewState, BufferLength,
+            // PreviousState, ReturnLength). NewState is a TOKEN_PRIVILEGES:
+            // a ULONG count, then 12-byte LUID_AND_ATTRIBUTES entries.
+            let disable_all = a[1] as u8 != 0;
+            let new_state = if disable_all {
+                None
+            } else {
+                if a[2] == 0 {
+                    return Err(NtStatus::INVALID_PARAMETER);
+                }
+                if misaligned(a[2], 4) {
+                    return Err(NtStatus::DATATYPE_MISALIGNMENT);
+                }
+                let count = mem.read_pod(GuestPtr::<u32>::new(a[2]))? as usize;
+                if 4 + 12 * count > limits.max_info_len {
+                    return Err(NtStatus::INVALID_PARAMETER);
+                }
+                let bytes = mem.read_vec(a[2] + 4, 12 * count)?;
+                let entries = bytes
+                    .as_chunks::<12>()
+                    .0
+                    .iter()
+                    .map(|e| {
+                        let w = |i: usize| u32::from_le_bytes([e[i], e[i + 1], e[i + 2], e[i + 3]]);
+                        (u64::from(w(0)) | u64::from(w(4)) << 32, w(8))
+                    })
+                    .collect();
+                Some(entries)
+            };
+            if a[4] != 0 && misaligned(a[4], 4) {
+                return Err(NtStatus::DATATYPE_MISALIGNMENT);
+            }
+            Ok(NtRequest::AdjustPrivilegesToken {
+                token: Handle(a[0]),
+                disable_all,
+                new_state,
+                length: a[3] as u32,
+                previous: a[4],
+                return_length: opt_out_ptr(a[5], 4)?,
+            })
+        }
+        Sysno::NtCreateJobObject => {
+            // (JobHandle, DesiredAccess, ObjectAttributes)
+            let handle_out = out_ptr(a[0], 8)?;
+            let object = match a[2] {
+                0 => None,
+                p => Some(read_object_attributes(mem, p)?),
+            };
+            Ok(NtRequest::CreateJobObject { handle_out, access: a[1] as u32, object })
+        }
+        Sysno::NtOpenJobObject => {
+            // (JobHandle, DesiredAccess, ObjectAttributes)
+            let handle_out = out_ptr(a[0], 8)?;
+            Ok(NtRequest::OpenJobObject { handle_out, access: a[1] as u32, object: read_object_attributes(mem, a[2])? })
+        }
+        Sysno::NtAssignProcessToJobObject => {
+            Ok(NtRequest::AssignProcessToJobObject { job: Handle(a[0]), process: Handle(a[1]) })
+        }
+        Sysno::NtSetInformationJobObject => {
+            let (buffer, length) = (a[2], a[3] as u32 as usize);
+            if length > limits.max_info_len {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            if buffer == 0 && length != 0 {
+                return Err(NtStatus::ACCESS_VIOLATION);
+            }
+            Ok(NtRequest::SetInformationJobObject {
+                job: Handle(a[0]),
+                class: a[1] as u32,
+                data: mem.read_vec(buffer, length)?,
+            })
+        }
+        Sysno::NtQueryInformationJobObject => Ok(NtRequest::QueryInformationJobObject {
+            job: Handle(a[0]),
+            class: a[1] as u32,
+            buffer: GuestPtr::new(a[2]),
+            length: a[3] as u32,
+            return_length: opt_out_ptr(a[4], 4)?,
+        }),
         Sysno::NtResumeThread | Sysno::NtSuspendThread => Ok(NtRequest::SuspendResume {
             thread: Handle(a[0]),
             resume: nr == Sysno::NtResumeThread,

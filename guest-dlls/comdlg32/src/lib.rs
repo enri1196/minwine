@@ -8,6 +8,7 @@
 //! - [`print`]: `PrintDlg` and `PrintDlgEx`, over winspool's machine with
 //!   no printer installed (D753 §8).
 //! - `CommDlgExtendedError`, per thread (D753 §3, inferred).
+//! - `GetFileTitleA/W` (D798 item 8).
 //!
 //! The pure rules (filters, names, results, colours, sizes) are the host
 //! crate `commdlg`'s.
@@ -123,4 +124,33 @@ pub extern "system" fn DllGetClassObject(clsid: u64, iid: u64, out: u64) -> u32 
 #[unsafe(no_mangle)]
 pub extern "system" fn DllCanUnloadNow() -> u32 {
     com::can_unload_now()
+}
+
+// ------------------------------------------------------------ titles
+
+/// `short GetFileTitleW(LPCWSTR lpszFile, LPWSTR Buf, WORD cchSize)` (D798
+/// item 8): the name of the file without its path (`commdlg::name::
+/// file_title`, extension kept, inferred). 0 when it is copied with its
+/// NUL; when `cchSize` is too small (Learn: also NULL with 0, to ask), the
+/// size needed in characters with the NUL, nothing written; an illegal
+/// name (Learn: an unknown result) is -1 (inferred). Nothing touches the
+/// common dialog error.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetFileTitleW(file: u64, buf: u64, size: u16) -> i16 {
+    let path = text::read(file);
+    let Some(title) = commdlg::name::file_title(&path) else { return -1 };
+    if text::write(buf, usize::from(size), title) { 0 } else { (title.len() + 1).min(i16::MAX as usize) as i16 }
+}
+
+/// `short GetFileTitleA(LPCSTR lpszFile, LPSTR Buf, WORD cchSize)`: the W
+/// form's title in the ANSI code page, sizes in bytes.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetFileTitleA(file: u64, buf: u64, size: u16) -> i16 {
+    let path = text::read_a(file);
+    let Some(title) = commdlg::name::file_title(&path) else { return -1 };
+    if text::write_a(buf, usize::from(size), title) {
+        0
+    } else {
+        (text::to_a(title).len() + 1).min(i16::MAX as usize) as i16
+    }
 }

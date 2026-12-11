@@ -36,6 +36,7 @@ mod delayload;
 mod dinput;
 mod except;
 mod file;
+mod firmware;
 mod gdi;
 mod gdiplus;
 mod imm;
@@ -112,6 +113,10 @@ pub use file::{
     FilePipePeekBuffer, FilePipeWaitForBuffer, FileRenameInformation, FileStandardInformation, FileStreamInformation,
     FileZeroDataInformation,
 };
+pub use firmware::{
+    RawSmbiosData, SmbiosBiosInformation, SmbiosHeader, SmbiosSystemBoot, SmbiosSystemEnclosure,
+    SmbiosSystemInformation, SystemFirmwareTableInformation,
+};
 pub use gdi::{
     Bitmap, BitmapCoreHeader, BitmapInfo2, BitmapInfoHeader, D3dkmtCreateDevice, D3dkmtOpenAdapterFromLuid, DevModeA,
     DevModeW, DibSection, DisplayDeviceA, DisplayDeviceW, EnumLogFontExA, EnumLogFontExW, ExtLogPen, Fixed,
@@ -128,7 +133,7 @@ pub use info::{
     MutantOwnerInformation, ObjectBasicInformation, ObjectHandleFlagInformation, ObjectTypeInformation,
     ProcessBasicInformation, SectionBasicInformation, SectionImageInformation, SecurityDescriptor,
     SecurityDescriptorRelative, SemaphoreBasicInformation, Sid, SidAndAttributes, TimerBasicInformation,
-    TimerSetCoalescableTimerInfo, TokenMandatoryLabel, Trustee,
+    TimerSetCoalescableTimerInfo, TokenDefaultDacl, TokenMandatoryLabel, TokenOwner, TokenPrimaryGroup, Trustee,
 };
 pub use ldr::{LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo, PebLdrData};
 pub use mmdeviceapi::{
@@ -147,8 +152,8 @@ pub use plain::Plain;
 pub use plain::field_size;
 pub use pool::{TpCallbackEnvironV3, TpPoolStackInformation};
 pub use process::{
-    Curdir, KSystemTime, KuserSharedData, KuserSharedDataPage, MinwineQpc, Peb, RtlUserProcessParameters, Teb,
-    TebBlock, UserApcRecord,
+    Curdir, IoCounters, JobObjectBasicLimitInformation, JobObjectExtendedLimitInformation, KSystemTime,
+    KuserSharedData, KuserSharedDataPage, MinwineQpc, Peb, RtlUserProcessParameters, Teb, TebBlock, UserApcRecord,
 };
 pub use rawinput::{
     RawInputDevice, RawInputDeviceList, RawInputHeader, RawKeyboard, RawMouse, RidDeviceInfo, RidDeviceInfoKeyboard,
@@ -166,12 +171,12 @@ pub use rtl::{
 pub use shell::{DropFiles, LinkInfoHeader, ShItemId, ShardAppIdInfo, ShellLinkHeader, VolumeIdHeader};
 pub use user::{
     Accel, CbtActivateStruct, CbtCreateWnd, ChangeFilterStruct, ComboBoxInfo, CompareItemStruct, CopyDataStruct,
-    CreateStructW, CwpRetStruct, CwpStruct, DeleteItemStruct, DisplayConfigDeviceInfoHeader, DlgItemTemplate,
-    DlgItemTemplateEx, DlgTemplate, DlgTemplateEx, DrawItemStruct, DrawTextParams, FlashWInfo, HelpInfo, IconInfo,
-    IconMetricsA, IconMetricsW, KbdLlHookStruct, MeasureItemStruct, MenuBarInfo, MenuInfo, MenuItemInfoW, MinMaxInfo,
-    MonitorInfo, MonitorInfoExA, MonitorInfoExW, MouseHookStruct, MsLlHookStruct, Msg, MsgBoxParamsW, NcCalcSizeParams,
-    NmHdr, NonClientMetricsA, NonClientMetricsW, PaintStruct, Point, Rect, ScrollBarInfo, ScrollInfo, Size,
-    TrackMouseEvent, WindowInfo, WindowPlacement, WindowPos, WndClassExW, WndClassW,
+    CreateStructW, CursorInfo, CwpRetStruct, CwpStruct, DeleteItemStruct, DisplayConfigDeviceInfoHeader,
+    DlgItemTemplate, DlgItemTemplateEx, DlgTemplate, DlgTemplateEx, DrawItemStruct, DrawTextParams, FlashWInfo,
+    HelpInfo, IconInfo, IconMetricsA, IconMetricsW, KbdLlHookStruct, LastInputInfo, MeasureItemStruct, MenuBarInfo,
+    MenuInfo, MenuItemInfoW, MinMaxInfo, MonitorInfo, MonitorInfoExA, MonitorInfoExW, MouseHookStruct, MsLlHookStruct,
+    Msg, MsgBoxParamsW, NcCalcSizeParams, NmHdr, NonClientMetricsA, NonClientMetricsW, PaintStruct, Point, Rect,
+    ScrollBarInfo, ScrollInfo, Size, TrackMouseEvent, WindowInfo, WindowPlacement, WindowPos, WndClassExW, WndClassW,
 };
 pub use usp10::{
     Abc, GOffset, ScriptAnalysis, ScriptControl, ScriptItem, ScriptLogAttr, ScriptState, ScriptVisAttr, usp,

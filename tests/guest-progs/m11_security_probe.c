@@ -12,6 +12,8 @@
 //             in them, and the errors of malformed strings.
 //   token.*   the process token's user (TokenUser), owner, primary group
 //             and default DACL, and CheckTokenMembership for the user.
+//   wks.*     CreateWellKnownSid for types 0 to 99 and its argument
+//             errors; copysid.* CopySid's errors (D802)
 //   build.*   BuildExplicitAccessWithNameW("CURRENT_USER", ...) and
 //             BuildSecurityDescriptorW, the crash client's call first, then
 //             the ACCESS_MODE cases: the resulting descriptor's control
@@ -398,10 +400,114 @@ static void build_family(void) {
     build("build.owner-current-user", crash_client, ea, 1, &owner);
 }
 
+/// CreateWellKnownSid for each WELL_KNOWN_SID_TYPE 0 to 99 with a NULL
+/// DomainSid, then its argument errors, and CopySid's (D802). A SID prints
+/// as a relation (sid_rel); a logon session's SID (S-1-5-5-x-y) prints as
+/// "logon-session".
+static BYTE wks_buf[SECURITY_MAX_SID_SIZE];
+
+static void wks_family(void) {
+    for (DWORD t = 0; t < 100; t++) {
+        DWORD n = sizeof wks_buf;
+        SetLastError(0);
+        BOOL ok = CreateWellKnownSid((WELL_KNOWN_SID_TYPE)t, 0, wks_buf, &n);
+        put("observe wks.");
+        putd(t);
+        if (ok) {
+            const SID *s = (const SID *)wks_buf;
+            put(" ok size=");
+            putd(n);
+            put(" sid=");
+            if (s->IdentifierAuthority.Value[5] == 5 && s->SubAuthorityCount >= 1 && s->SubAuthority[0] == 5)
+                put("logon-session");
+            else
+                sid_rel(wks_buf);
+        } else {
+            put(" fail err=");
+            putd(GetLastError());
+            put(" size=");
+            putd(n);
+        }
+        put("\n");
+    }
+    // A domain account in a given domain (S-1-5-21-1-2-3: a constant).
+    static BYTE domain[SECURITY_MAX_SID_SIZE];
+    SID_IDENTIFIER_AUTHORITY nt = SECURITY_NT_AUTHORITY;
+    PSID d = 0;
+    if (AllocateAndInitializeSid(&nt, 4, 21, 1, 2, 3, 0, 0, 0, 0, &d)) {
+        CopySid(sizeof domain, domain, d);
+        FreeSid(d);
+        DWORD n = sizeof wks_buf;
+        BOOL ok = CreateWellKnownSid(WinAccountAdministratorSid, domain, wks_buf, &n);
+        const SID *s = (const SID *)wks_buf;
+        put("observe wks.given-domain-admin ");
+        put(ok ? "ok" : "fail");
+        put(" size=");
+        putd(n);
+        if (ok) {
+            put(" subs=");
+            putd(s->SubAuthorityCount);
+            put(" last=");
+            putd(s->SubAuthority[s->SubAuthorityCount - 1]);
+        }
+        put("\n");
+        n = sizeof wks_buf;
+        SetLastError(0);
+        ok = CreateWellKnownSid(WinBuiltinUsersSid, domain, wks_buf, &n);
+        put("observe wks.users-with-domain ");
+        put(ok ? "ok sid=" : "fail");
+        if (ok)
+            sid_rel(wks_buf);
+        put(" err=");
+        putd(GetLastError());
+        put("\n");
+    }
+    DWORD n = 4;
+    SetLastError(0);
+    BOOL ok = CreateWellKnownSid(WinBuiltinUsersSid, 0, wks_buf, &n);
+    put("observe wks.too-small ");
+    put(ok ? "TRUE" : "FALSE");
+    put(" err=");
+    putd(GetLastError());
+    put(" size=");
+    putd(n);
+    put("\n");
+    n = sizeof wks_buf;
+    SetLastError(0);
+    ok = CreateWellKnownSid(WinBuiltinUsersSid, 0, 0, &n);
+    put("observe wks.null-sid ");
+    put(ok ? "TRUE" : "FALSE");
+    put(" err=");
+    putd(GetLastError());
+    put(" size=");
+    putd(n);
+    put("\n");
+    // CopySid: too small, and a source that is not valid.
+    static BYTE bad[12] = {9, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0};
+    n = sizeof wks_buf;
+    CreateWellKnownSid(WinLocalSystemSid, 0, wks_buf, &n);
+    static BYTE copy[SECURITY_MAX_SID_SIZE];
+    SetLastError(0);
+    ok = CopySid(8, copy, wks_buf);
+    put("observe copysid.too-small ");
+    put(ok ? "TRUE" : "FALSE");
+    put(" err=");
+    putd(GetLastError());
+    put("\n");
+    SetLastError(0);
+    ok = CopySid(sizeof copy, copy, bad);
+    put("observe copysid.invalid ");
+    put(ok ? "TRUE" : "FALSE");
+    put(" err=");
+    putd(GetLastError());
+    put("\n");
+}
+
 void entry(void) {
     token_family(); // first: the user's SID for the relations
     sddl_family();
     build_family();
+    wks_family();
     put("observe done 1\n");
     ExitProcess(0);
 }

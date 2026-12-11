@@ -262,6 +262,7 @@ pub struct Store {
     dir: PathBuf,
     shared: Arc<Shared>,
     sid: String,
+    system_uuid: [u8; 16],
     machine: Hive,
     user: Hive,
     classes: Hive,
@@ -296,6 +297,40 @@ fn new_sid() -> Result<String, Error> {
     Ok(format!("S-1-5-21-{}-{}-{}-1001", w(0), w(1), w(2)))
 }
 
+/// The file of the prefix's system UUID (D797), 16 bytes in RFC 4122
+/// order, beside the hives.
+const SYSTEM_UUID: &str = "system.uuid";
+
+/// A new RFC 4122 random (version 4, variant 1) UUID, in RFC order (D797):
+/// random bytes, never the host's.
+fn new_system_uuid() -> Result<[u8; 16], Error> {
+    let mut u: [u8; 16] = random()?;
+    u[6] = (u[6] & 0x0F) | 0x40;
+    u[8] = (u[8] & 0x3F) | 0x80;
+    Ok(u)
+}
+
+/// The prefix's system UUID (D797), created the first time a store of the
+/// prefix is opened without one (the store lock held): it is the
+/// machine's, as the user SID is the user's.
+fn system_uuid(dir: &Path) -> Result<[u8; 16], Error> {
+    let path = dir.join(SYSTEM_UUID);
+    match std::fs::read(&path) {
+        Ok(b) => {
+            return <[u8; 16]>::try_from(b.as_slice())
+                .map_err(|_| Error::Corrupt(format!("{} is not 16 bytes", path.display())));
+        }
+        Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),
+        Err(_) => {}
+    }
+    let u = new_system_uuid()?;
+    let tmp = dir.join(format!("{SYSTEM_UUID}.tmp"));
+    write_new(&tmp, &u)?;
+    std::fs::rename(&tmp, &path)?;
+    sync_dir(dir)?;
+    Ok(u)
+}
+
 /// Create the store if `machine.hive` is missing (the store lock held).
 fn create_if_needed(dir: &Path, user: &str, boot: &BootId) -> Result<(), Error> {
     if dir.join("machine.hive").exists() {
@@ -309,13 +344,13 @@ fn create_if_needed(dir: &Path, user: &str, boot: &BootId) -> Result<(), Error> 
         }
         return Ok(());
     }
-    // A creation that never finished, or none yet: start over.
-    for k in HiveKind::ALL {
-        for p in files(dir, k) {
-            match std::fs::remove_file(&p) {
-                Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),
-                _ => {}
-            }
+    // A creation that never finished, or none yet: start over, the
+    // machine's UUID too (a new store is a new machine, D797).
+    let extra = [dir.join(SYSTEM_UUID)];
+    for p in HiveKind::ALL.into_iter().flat_map(|k| files(dir, k)).chain(extra) {
+        match std::fs::remove_file(&p) {
+            Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
         }
     }
     let sid = new_sid()?;
@@ -344,7 +379,7 @@ impl Store {
         std::fs::create_dir_all(&dir)?;
         let boot = boot_id()?;
         let shared = Shared::open(&dir, &boot)?;
-        let r = create_if_needed(&dir, user, &boot);
+        let r = create_if_needed(&dir, user, &boot).and_then(|()| system_uuid(&dir).map(drop));
         shared.unlock_store();
         r
     }
@@ -360,9 +395,9 @@ impl Store {
         let dir = Self::dir(prefix);
         std::fs::create_dir_all(&dir)?;
         let shared = Shared::open(&dir, &boot)?;
-        let created = create_if_needed(&dir, user, &boot);
+        let created = create_if_needed(&dir, user, &boot).and_then(|()| system_uuid(&dir));
         shared.unlock_store();
-        created?;
+        let system_uuid = created?;
         let shared = Arc::new(shared);
         let user_hive = Hive::open(&dir, HiveKind::User, shared.clone(), boot)?;
         let identity = String::from_utf16_lossy(user_hive.identity());
@@ -382,12 +417,18 @@ impl Store {
         for h in [&classes, &user_hive, &machine] {
             h.upgrade_seeds(&ctx)?;
         }
-        Ok(Store { dir, shared, sid, machine, user: user_hive, classes })
+        Ok(Store { dir, shared, sid, system_uuid, machine, user: user_hive, classes })
     }
 
     /// The prefix user's SID.
     pub fn sid(&self) -> &str {
         &self.sid
+    }
+
+    /// The prefix machine's system UUID (D797), RFC 4122 random, in RFC
+    /// order: the SMBIOS System Information's UUID.
+    pub fn system_uuid(&self) -> [u8; 16] {
+        self.system_uuid
     }
 
     /// Its directory, `<prefix>/registry`.

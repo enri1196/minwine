@@ -535,6 +535,60 @@ pub extern "system" fn NtQueryInformationToken(token: u64, class: u32, info: u64
     call(Sysno::NtQueryInformationToken, &[token, class as u64, info, length as u64, ret])
 }
 
+/// `NTSTATUS NtAdjustPrivilegesToken(HANDLE TokenHandle, BOOLEAN
+/// DisableAllPrivileges, PTOKEN_PRIVILEGES NewState, ULONG BufferLength,
+/// PTOKEN_PRIVILEGES PreviousState, PULONG ReturnLength)` (D798): the
+/// process's own token's privileges.
+#[unsafe(no_mangle)]
+pub extern "system" fn NtAdjustPrivilegesToken(
+    token: u64,
+    disable_all: u8,
+    new_state: u64,
+    length: u32,
+    previous: u64,
+    ret: u64,
+) -> u32 {
+    call(Sysno::NtAdjustPrivilegesToken, &[token, u64::from(disable_all), new_state, u64::from(length), previous, ret])
+}
+
+/// `NTSTATUS NtCreateJobObject(PHANDLE JobHandle, ACCESS_MASK
+/// DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes)` (D798).
+#[unsafe(no_mangle)]
+pub extern "system" fn NtCreateJobObject(job: u64, access: u32, attributes: u64) -> u32 {
+    call(Sysno::NtCreateJobObject, &[job, u64::from(access), attributes])
+}
+
+/// `NTSTATUS NtOpenJobObject(PHANDLE JobHandle, ACCESS_MASK DesiredAccess,
+/// POBJECT_ATTRIBUTES ObjectAttributes)` (D798).
+#[unsafe(no_mangle)]
+pub extern "system" fn NtOpenJobObject(job: u64, access: u32, attributes: u64) -> u32 {
+    call(Sysno::NtOpenJobObject, &[job, u64::from(access), attributes])
+}
+
+/// `NTSTATUS NtAssignProcessToJobObject(HANDLE JobHandle, HANDLE
+/// ProcessHandle)` (D798).
+#[unsafe(no_mangle)]
+pub extern "system" fn NtAssignProcessToJobObject(job: u64, process: u64) -> u32 {
+    call(Sysno::NtAssignProcessToJobObject, &[job, process])
+}
+
+/// `NTSTATUS NtSetInformationJobObject(HANDLE JobHandle,
+/// JOBOBJECTINFOCLASS JobObjectInformationClass, PVOID
+/// JobObjectInformation, ULONG JobObjectInformationLength)` (D798).
+#[unsafe(no_mangle)]
+pub extern "system" fn NtSetInformationJobObject(job: u64, class: u32, info: u64, length: u32) -> u32 {
+    call(Sysno::NtSetInformationJobObject, &[job, u64::from(class), info, u64::from(length)])
+}
+
+/// `NTSTATUS NtQueryInformationJobObject(HANDLE JobHandle,
+/// JOBOBJECTINFOCLASS JobObjectInformationClass, PVOID
+/// JobObjectInformation, ULONG JobObjectInformationLength, PULONG
+/// ReturnLength)` (D798).
+#[unsafe(no_mangle)]
+pub extern "system" fn NtQueryInformationJobObject(job: u64, class: u32, info: u64, length: u32, ret: u64) -> u32 {
+    call(Sysno::NtQueryInformationJobObject, &[job, u64::from(class), info, u64::from(length), ret])
+}
+
 /// `NTSTATUS NtCreateNamedPipeFile(PHANDLE FileHandle, ULONG DesiredAccess,
 /// POBJECT_ATTRIBUTES ObjectAttributes, PIO_STATUS_BLOCK IoStatusBlock, ULONG ShareAccess,
 /// ULONG CreateDisposition, ULONG CreateOptions, ULONG NamedPipeType, ULONG ReadMode,

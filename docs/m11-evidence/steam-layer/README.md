@@ -338,3 +338,44 @@ Version (`m11_version_probe-stdout.txt`), observed:
   subsystem 10.0 and runs on Windows, so the cause is open: possibly the
   probe's patch (MinorSubsystemVersion), not Windows. Their version
   answers were not observed.
+
+## Slice 7: the version rule, wsock32, SDDL and the token, hot keys (D797 to D803)
+
+- **God of War Ragnarok is parked** at the PlayStation PC SDK runtime's
+  message (D800). The user decided: no msiexec work and no unpacking of
+  the game's MSI. The runtime's installer is not run under minwine.
+- **God of War (2018)** gets past its version box with D799's rule:
+  the optional header's MajorOperatingSystemVersion, or a Windows 10
+  manifest, gives 10.0. With D801's wsock32.dll it then opens its window
+  and starts its DXVK device. A thread then overflows its stack at the
+  `__chkstk` probe (0xC00000FD). No frame has been presented yet.
+- **The Steam client library writes into Steam's folder.** The host
+  steamclient.so is loaded in-process (D787). It sets shader-cache
+  variables (the Fossilize layer's dump path, Mesa's and NVIDIA's cache
+  directories, DXVK's state cache), and from then on the host Vulkan
+  driver writes under `~/.local/share/Steam/steamapps/shadercache/`. This
+  breaks the rule that minwine writes nothing under Steam's folder, so
+  game runs are stopped until the user decides on a fix (D801).
+- **Hot keys** fire only from the process's own focused window, and the
+  keyboard is never grabbed (D803, the user's decision).
+
+### The native probe set for slice 7
+
+`.github/workflows/m11-steam-windows.yml` now runs these probes:
+
+- `m11_version_probe` with three more variants:
+  - OS 10.0 with subsystem 6.2;
+  - OS 10.0 with subsystem 6.3;
+  - OS 10.0 with subsystem 10.0, as a GUI program.
+
+  They are meant to tell from which subsystem version, and for which
+  subsystem, Windows refuses the image (D799).
+- `m11_version_probe_pdata`: the same probe built with `.pdata`, with its
+  subsystem-10.0 variants only.
+- `m11_security_probe`, which adds:
+  - `CreateWellKnownSid` for every type, printed as relations;
+  - `CopySid`'s errors (D802).
+- `m11_firmware_probe`: the SMBIOS table's structure and the firmware
+  functions' errors (D797).
+- `m11_wsock32_probe`: wsock32's export table and option numbers (D801).
+- `m11_start_context`: a second sample of D799's 0x798 start gap.

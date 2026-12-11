@@ -303,6 +303,11 @@ pod!(
     nt_types::abi::TimeFields,
     // D688 rule 5's shared Win32 structures.
     nt_types::abi::Point,
+    // D797: GetSystemFirmwareTable's head.
+    nt_types::abi::SystemFirmwareTableInformation,
+    // D798: GetCursorInfo and GetLastInputInfo.
+    nt_types::abi::CursorInfo,
+    nt_types::abi::LastInputInfo,
     nt_types::abi::Rect,
     nt_types::abi::Size,
     nt_types::abi::Msg,

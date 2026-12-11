@@ -334,6 +334,37 @@ pub extern "system" fn ShowCursor(show: u32) -> i32 {
     cur(c::SHOW, &[u64::from(show != 0)]) as i32
 }
 
+/// `BOOL GetCursorInfo(PCURSORINFO pci)` (D798): `cbSize` must be the
+/// structure's 24 bytes (Learn says the caller sets it; another size is
+/// `ERROR_INVALID_PARAMETER`, inferred). `flags` is `CURSOR_SHOWING` while
+/// ShowCursor's count is 0 or more (Learn), `hCursor` GetCursor's cursor,
+/// `ptScreenPos` GetCursorPos's point. That `flags` follows only the
+/// count (not a NULL cursor, nor `CURSOR_SUPPRESSED`, which needs touch or
+/// pen input) is inferred.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCursorInfo(pci: u64) -> u32 {
+    use guest_common::field;
+    use nt_types::abi::CursorInfo;
+    /// `CURSOR_SHOWING`.
+    const CURSOR_SHOWING: u32 = 1;
+    let p = GuestPtr::<CursorInfo>::new(pci);
+    if p.is_null() {
+        ptr::set_last_error(998);
+        return 0;
+    }
+    if field!(p, CursorInfo.cb_size).read() as usize != core::mem::size_of::<CursorInfo>() {
+        ptr::set_last_error(87);
+        return 0;
+    }
+    let showing = cur(c::SHOW_COUNT, &[]) as i64 as i32 >= 0;
+    field!(p, CursorInfo.flags).write(if showing { CURSOR_SHOWING } else { 0 });
+    field!(p, CursorInfo.h_cursor).write(GetCursor());
+    let mut pt = nt_types::abi::Point::default();
+    let ok = crate::mouse::GetCursorPos(ptr::addr_of(&mut pt));
+    field!(p, CursorInfo.pt_screen_pos).write(pt);
+    ok
+}
+
 /// A cursor or icon object (no error otherwise).
 pub(crate) fn is_image(h: u64) -> bool {
     call_e(op::CURSOR, &[c::VALID, h]).0 != 0

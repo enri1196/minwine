@@ -9,6 +9,7 @@ AddConsoleAliasA
 AddConsoleAliasW
 AddDllDirectory
 AddRefActCtx
+AdjustTokenPrivileges
 AllocConsole
 AllocConsoleWithOptions
 AllocateAndInitializeSid
@@ -77,6 +78,7 @@ CreateThreadpool
 CreateTimerQueue
 CreateTimerQueueTimer
 ChangeTimerQueueTimer
+DebugBreak = kb_DebugBreak
 DeleteTimerQueue
 DeleteTimerQueueEx
 DeleteTimerQueueTimer
@@ -259,6 +261,7 @@ GetNumberOfConsoleMouseButtons
 GetOEMCP
 GetOverlappedResult
 GetOverlappedResultEx
+GetPriorityClass
 GetProcAddress
 GetProcessHeap
 GetProcessHeaps
@@ -274,8 +277,11 @@ GetShortPathNameW
 FreeSid
 GetSidSubAuthority
 GetSidSubAuthorityCount
+CopySid
+CreateWellKnownSid
 EqualSid
 GetLengthSid
+ImpersonateSelf
 IsValidSid
 GetStartupInfoA
 GetStartupInfoW
@@ -284,6 +290,8 @@ GetSystemCpuSetInformation
 GetSystemDirectoryA
 GetSystemDirectoryW
 GetSystemInfo
+GetSystemFirmwareTable
+EnumSystemFirmwareTables
 GetSystemTime
 GetSystemTimeAdjustment
 GetSystemTimeAsFileTime
@@ -481,6 +489,7 @@ PostQueuedCompletionStatus
 PulseEvent
 QueryActCtxSettingsW
 QueryActCtxW
+QueryFullProcessImageNameA
 QueryFullProcessImageNameW
 QueryPerformanceCounter
 QueryPerformanceFrequency
@@ -564,6 +573,7 @@ ResetWriteWatch
 ResizePseudoConsole
 RestoreLastError
 ResumeThread
+RevertToSelf
 ScrollConsoleScreenBufferA
 ScrollConsoleScreenBufferW
 SearchPathA
@@ -600,6 +610,7 @@ SetEnvironmentVariableW
 SetErrorMode
 GetApplicationRestartSettings
 RegisterApplicationRestart
+SetPriorityClass
 UnregisterApplicationRestart
 WerGetFlags
 WerSetFlags

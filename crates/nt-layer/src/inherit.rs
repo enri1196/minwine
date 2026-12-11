@@ -401,6 +401,7 @@ impl NtLayer {
                         | Object::ChildThread(_)
                         | Object::Key(_)
                         | Object::Token
+                        | Object::Job(_)
                 )
             });
             if !crosses {
@@ -469,7 +470,8 @@ impl NtLayer {
                 | Object::Child(_)
                 | Object::ChildThread(_)
                 | Object::Key(_)
-                | Object::Token => {
+                | Object::Token
+                | Object::Job(_) => {
                     return Err(unsupported());
                 }
             };

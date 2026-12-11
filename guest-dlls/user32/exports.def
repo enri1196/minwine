@@ -143,6 +143,7 @@ GetClipboardSequenceNumber
 GetClipboardViewer
 GetComboBoxInfo
 GetCursor
+GetCursorInfo
 GetCursorPos
 GetDC
 GetDCEx
@@ -172,6 +173,7 @@ GetKeyboardLayoutNameW
 GetKeyboardState
 GetKeyboardType
 GetLastActivePopup
+GetLastInputInfo
 GetLayeredWindowAttributes
 GetListBoxInfo
 GetMenu
@@ -284,6 +286,7 @@ LoadStringA
 LoadStringW
 LockSetForegroundWindow
 LockWindowUpdate
+LogicalToPhysicalPointForPerMonitorDPI
 LookupIconIdFromDirectory
 LookupIconIdFromDirectoryEx
 MapDialogRect
@@ -316,6 +319,7 @@ OffsetRect
 OpenClipboard
 PeekMessageA
 PeekMessageW
+PhysicalToLogicalPointForPerMonitorDPI
 PostMessageA
 PostMessageW
 PostQuitMessage
@@ -331,6 +335,7 @@ RegisterClassW
 RegisterClipboardFormatA
 RegisterClipboardFormatW
 RegisterDeviceNotificationW
+RegisterHotKey
 RegisterRawInputDevices
 RegisterWindowMessageA
 RegisterWindowMessageW
@@ -425,6 +430,7 @@ UnloadKeyboardLayout
 UnregisterClassA
 UnregisterClassW
 UnregisterDeviceNotification
+UnregisterHotKey
 UpdateWindow
 ValidateRect
 ValidateRgn

@@ -23,6 +23,11 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn LdrLockLoaderLock(flags: u32, disposition: u64, cookie: u64) -> u32;
     fn LdrUnlockLoaderLock(flags: u32, cookie: u64) -> u32;
     fn NtClose(handle: u64) -> u32;
+    fn NtCreateJobObject(job: u64, access: u32, attributes: u64) -> u32;
+    fn NtOpenJobObject(job: u64, access: u32, attributes: u64) -> u32;
+    fn NtAssignProcessToJobObject(job: u64, process: u64) -> u32;
+    fn NtSetInformationJobObject(job: u64, class: u32, info: u64, length: u32) -> u32;
+    fn NtQueryInformationJobObject(job: u64, class: u32, info: u64, length: u32, ret: u64) -> u32;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
@@ -42,6 +47,18 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn CreateFileW(name: u64, access: u32, share: u32, sa: u64, disposition: u32, flags: u32, template: u64) -> u64;
     fn ReadFile(file: u64, buf: u64, n: u32, done: u64, overlapped: u64) -> u32;
     fn WriteFile(file: u64, buf: u64, n: u32, done: u64, overlapped: u64) -> u32;
+    fn SetFilePointerEx(file: u64, distance: i64, new: u64, method: u32) -> u32;
+    fn SetEndOfFile(file: u64) -> u32;
+    fn WideCharToMultiByte(
+        cp: u32,
+        flags: u32,
+        src: u64,
+        len: i32,
+        dst: u64,
+        dstlen: i32,
+        default: u64,
+        used: u64,
+    ) -> i32;
     fn GetFileSizeEx(file: u64, size: u64) -> u32;
     fn FlushFileBuffers(file: u64) -> u32;
     fn CloseHandle(h: u64) -> u32;
@@ -54,6 +71,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetCurrentProcessId() -> u32;
     fn OpenProcess(access: u32, inherit: u32, pid: u32) -> u64;
     fn GetProcessAffinityMask(process: u64, process_mask: u64, system_mask: u64) -> u32;
+    fn GetLogicalProcessorInformationEx(relationship: u32, buffer: u64, length: u64) -> u32;
     fn CreateFileMappingW(file: u64, sa: u64, protect: u32, hi: u32, lo: u32, name: u64) -> u64;
     fn MapViewOfFile(section: u64, access: u32, hi: u32, lo: u32, size: u64) -> u64;
     fn UnmapViewOfFile(address: u64) -> u32;

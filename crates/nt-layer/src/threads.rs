@@ -606,13 +606,15 @@ pub(crate) fn take_start_context(b: &NtLayer, tid: u32) -> Option<nt_types::abi:
 /// (D792), and its state: only one that has not passed its start gate
 /// (its context is the one it will start with). A thread that runs guest
 /// code is not stopped and read (`STATUS_NOT_IMPLEMENTED`, as before);
-/// one that ended, `STATUS_THREAD_IS_TERMINATING` (inferred).
+/// one that ended, `STATUS_UNSUCCESSFUL`: `GetThreadContext` on a thread
+/// that exited failed with `ERROR_GEN_FAILURE` (native run 48656215886,
+/// D799; the status is inferred from that error).
 fn unstarted_thread(b: &NtLayer, ctx: &CallCtx, h: Handle, needed: u32) -> Result<Arc<ThreadObject>, NtStatus> {
     let t = thread_of(b, ctx, h, needed)?;
     {
         let st = t.state();
         if st.exit_code.is_some() {
-            return Err(NtStatus::THREAD_IS_TERMINATING);
+            return Err(NtStatus::UNSUCCESSFUL);
         }
         if st.has_run() || st.start_context.is_none() {
             return Err(NtStatus::NOT_IMPLEMENTED);

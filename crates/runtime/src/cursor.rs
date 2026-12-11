@@ -132,6 +132,7 @@ impl<H: Host> Runtime<H> {
                 Ok(prev)
             }
             sel::GET => Ok(lock(&self.windows).cursors.current),
+            sel::SHOW_COUNT => Ok(lock(&self.windows).cursors.show_count as i64 as u64),
             sel::SHOW => {
                 let n = lock(&self.windows).cursors.show(a[1] != 0);
                 self.native_cursor();

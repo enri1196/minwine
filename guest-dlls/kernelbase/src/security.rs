@@ -1,7 +1,9 @@
 //! What Notepad++'s sender check needs (D543): read-only process tokens
 //! (`OpenProcessToken`, `GetTokenInformation` for `TokenIntegrityLevel`, the
 //! two SID readers), which advapi32 forwards here as Windows' does through
-//! the API sets, and `QueryFullProcessImageNameW`.
+//! the API sets, and `QueryFullProcessImageNameW`; D798 item 5: the
+//! privileges' adjustment (`AdjustTokenPrivileges`), `ImpersonateSelf` and
+//! `RevertToSelf`, and `QueryFullProcessImageNameA`.
 
 use guest_common::ptr::{self, GuestPtr};
 use nt_types::NtStatus;
@@ -96,6 +98,79 @@ const INVALID_PARAMETER: u32 = 87;
 const INSUFFICIENT_BUFFER: u32 = 122;
 const NOT_ENOUGH_MEMORY: u32 = 8;
 
+/// `BOOL CopySid(DWORD nDestinationSidLength, PSID pDestinationSid, PSID
+/// pSourceSid)` (D802): the source's `GetLengthSid` bytes, when they fit
+/// (Learn: `ERROR_INSUFFICIENT_BUFFER` otherwise). A source that is not
+/// valid is `ERROR_INVALID_SID` (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn CopySid(length: u32, dst: u64, src: u64) -> u32 {
+    let mut bytes = [0u8; rtl::sid::length(rtl::sid::MAX_SUB_AUTHORITIES)];
+    let Some(n) = sid_bytes(src, &mut bytes) else { return fail(INVALID_SID) };
+    if (length as usize) < n {
+        return fail(INSUFFICIENT_BUFFER);
+    }
+    let out = GuestPtr::<u8>::new(dst);
+    for (i, &b) in bytes[..n].iter().enumerate() {
+        out.add(i).write(b);
+    }
+    1
+}
+
+/// `BOOL CreateWellKnownSid(WELL_KNOWN_SID_TYPE WellKnownSidType, PSID
+/// DomainSid, PSID pSid, DWORD *cbSid)` (D802): the SID of a
+/// `WELL_KNOWN_SID_TYPE` (`rtl::sid::well_known`). A domain's account
+/// (`WinAccountAdministratorSid` …) takes its RID after `DomainSid`'s
+/// sub-authorities; a NULL `DomainSid` is the computer's account domain
+/// (Learn), the prefix user's SID without its RID (D794). A `*cbSid` too
+/// small is `ERROR_INSUFFICIENT_BUFFER` with the size needed in `*cbSid`
+/// (Learn). An unknown type, a NULL `cbSid` and a `DomainSid` that is not
+/// valid are `ERROR_INVALID_PARAMETER` (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateWellKnownSid(ty: u32, domain: u64, sid: u64, size: u64) -> u32 {
+    use rtl::sid::{MAX_SUB_AUTHORITIES, WellKnown, length};
+
+    if size == 0 {
+        return fail(INVALID_PARAMETER);
+    }
+    let Some(w) = rtl::sid::well_known(ty) else { return fail(INVALID_PARAMETER) };
+    let mut d = [0u8; length(MAX_SUB_AUTHORITIES)];
+    let domain_len = match w {
+        WellKnown::Fixed(..) => 0,
+        WellKnown::Domain(_) if domain != 0 => match sid_bytes(domain, &mut d) {
+            Some(n) => n,
+            None => return fail(INVALID_PARAMETER),
+        },
+        // The computer's domain: the user's SID less its RID.
+        WellKnown::Domain(_) => match token_user(&mut d) {
+            Some(n) if n > 8 => {
+                d[1] -= 1;
+                n - 4
+            }
+            _ => return fail(INVALID_PARAMETER),
+        },
+    };
+    let decoded = if domain_len != 0 {
+        match rtl::sid::decode(&d[..domain_len]) {
+            Some(v) => Some(v),
+            None => return fail(INVALID_PARAMETER),
+        }
+    } else {
+        None
+    };
+    let parts = decoded.as_ref().map(|(authority, subs, count)| (*authority, &subs[..*count]));
+    let Some((bytes, n)) = rtl::sid::well_known_sid(w, parts) else { return fail(INVALID_PARAMETER) };
+    let have = GuestPtr::<u32>::new(size).read();
+    GuestPtr::<u32>::new(size).write(n as u32);
+    if sid == 0 || (have as usize) < n {
+        return fail(INSUFFICIENT_BUFFER);
+    }
+    let out = GuestPtr::<u8>::new(sid);
+    for (i, &b) in bytes[..n].iter().enumerate() {
+        out.add(i).write(b);
+    }
+    1
+}
+
 /// QueryFullProcessImageNameW (D543): the main image's path, as
 /// `GetModuleFileNameW(0)` gives it in that process, through
 /// `NtQueryInformationProcess(ProcessImageFileNameWin32)`. Flags 0 only
@@ -135,6 +210,95 @@ pub extern "system" fn QueryFullProcessImageNameW(process: u64, flags: u32, out:
     }
     dst.add(units as usize).write(0);
     ptr::write_u32(size, units);
+    1
+}
+
+/// `BOOL QueryFullProcessImageNameA(HANDLE hProcess, DWORD dwFlags, LPSTR
+/// lpExeName, PDWORD lpdwSize)` (D798 item 4): the W form's name in the
+/// ANSI code page (D314), with the W form's rules counted in bytes: a
+/// buffer shorter than the name and its NUL is `ERROR_INSUFFICIENT_BUFFER`
+/// (Learn: `lpdwSize` is the buffer's size in characters on input, the
+/// characters written without the NUL on success).
+#[unsafe(no_mangle)]
+pub extern "system" fn QueryFullProcessImageNameA(process: u64, flags: u32, out: u64, size: u64) -> u32 {
+    /// `UNICODE_STRING`'s longest text, in units.
+    const MAX_UNITS: u32 = 0x7FFF;
+    if flags != 0 || size == 0 {
+        return fail(INVALID_PARAMETER);
+    }
+    let Some(name) = HeapBlock::new(2 * u64::from(MAX_UNITS) + 2) else {
+        return fail(NOT_ENOUGH_MEMORY);
+    };
+    let mut units = MAX_UNITS + 1;
+    if QueryFullProcessImageNameW(process, flags, name.addr(), ptr::addr_of(&mut units)) == 0 {
+        return 0;
+    }
+    let room = GuestPtr::<u32>::new(size);
+    let n = crate::base::to_ansi(name.addr(), units as usize, out, room.read() as usize);
+    if n > room.read() as usize || out == 0 {
+        return fail(INSUFFICIENT_BUFFER);
+    }
+    room.write(n as u32);
+    1
+}
+
+// ---------------------------------------------------------------------------
+// Privileges and impersonation (D798 item 5).
+
+/// `ERROR_NOT_ALL_ASSIGNED`, `ERROR_BAD_IMPERSONATION_LEVEL`.
+const NOT_ALL_ASSIGNED: u32 = 1300;
+const BAD_IMPERSONATION_LEVEL: u32 = 1346;
+/// `SecurityDelegation`, the last `SECURITY_IMPERSONATION_LEVEL`.
+const SECURITY_DELEGATION: u32 = 3;
+
+/// `BOOL AdjustTokenPrivileges(HANDLE TokenHandle, BOOL
+/// DisableAllPrivileges, PTOKEN_PRIVILEGES NewState, DWORD BufferLength,
+/// PTOKEN_PRIVILEGES PreviousState, PDWORD ReturnLength)` (D798 item 5):
+/// `NtAdjustPrivilegesToken`; its `STATUS_NOT_ALL_ASSIGNED` is TRUE with
+/// `ERROR_NOT_ALL_ASSIGNED`, a full success TRUE with `ERROR_SUCCESS`
+/// (Learn), a failure FALSE with the status's error.
+#[unsafe(no_mangle)]
+pub extern "system" fn AdjustTokenPrivileges(
+    token: u64,
+    disable_all: u32,
+    new_state: u64,
+    length: u32,
+    previous: u64,
+    ret: u64,
+) -> u32 {
+    let s = imports::NtAdjustPrivilegesToken(token, u8::from(disable_all != 0), new_state, length, previous, ret);
+    if s == NtStatus::NOT_ALL_ASSIGNED.to_raw() {
+        ptr::set_last_error(NOT_ALL_ASSIGNED);
+        return 1;
+    }
+    if !NtStatus(s).is_success() {
+        return bool_of(s);
+    }
+    ptr::set_last_error(0);
+    1
+}
+
+/// `BOOL ImpersonateSelf(SECURITY_IMPERSONATION_LEVEL ImpersonationLevel)`
+/// (D798 item 5). minwine has no thread tokens (D543): every thread acts
+/// with the process's token, which is the identity an impersonation of
+/// the process itself would carry, so the call changes nothing and is
+/// TRUE. A level outside `SecurityAnonymous` to `SecurityDelegation` is
+/// `ERROR_BAD_IMPERSONATION_LEVEL` (inferred). Not applied (`limit
+/// impersonation-none`): an anonymous or identification level's narrower
+/// access, and privileges adjusted for the thread alone.
+#[unsafe(no_mangle)]
+pub extern "system" fn ImpersonateSelf(level: u32) -> u32 {
+    if level > SECURITY_DELEGATION {
+        return fail(BAD_IMPERSONATION_LEVEL);
+    }
+    1
+}
+
+/// `BOOL RevertToSelf(void)` (D798 item 5): no thread is impersonating
+/// (`ImpersonateSelf` above), so there is nothing to end: TRUE (inferred:
+/// Windows answers TRUE for a thread with no impersonation token too).
+#[unsafe(no_mangle)]
+pub extern "system" fn RevertToSelf() -> u32 {
     1
 }
 

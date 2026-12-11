@@ -166,6 +166,10 @@ pub struct Input {
     /// One of the process's surfaces has the compositor's keyboard focus
     /// (its last focus event was a gain; M9 Task 26, D403).
     pub keyboard: bool,
+    /// GetLastInputInfo's time (D798): the message time of the last key or
+    /// pointer event the process's surfaces received; before the first,
+    /// the time of the first query.
+    pub last_input: Option<u64>,
     /// The restriction rows already logged (D376: once per process and kind).
     noted: Vec<String>,
     /// Windows shown without activation, until when (ms) a native focus on
@@ -205,6 +209,7 @@ impl Default for Input {
             native: true,
             native_window: 0,
             keyboard: false,
+            last_input: None,
             noted: Vec::new(),
             quiet: Vec::new(),
             asked: Vec::new(),

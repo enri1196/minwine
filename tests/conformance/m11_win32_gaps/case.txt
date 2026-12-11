@@ -1,0 +1,12 @@
+# M11, D798, self-checking (tests/guest-progs/m11_win32_gaps.c): the Win32
+# functions God of War 2018 and Ragnarok import that minwine lacked:
+# private profile files, priority classes, DebugBreak, the NUMA node mask,
+# QueryFullProcessImageNameA, job objects (a kill-on-close job ends its
+# child), privileges, GetCursorInfo, GetLastInputInfo, the per-monitor DPI
+# point conversions, hot keys and GetFileTitle. No native run yet: the
+# values D798 labels inferred are minwine's answers, not Windows'.
+exe = m11_win32_gaps.exe
+since = M10
+oracle = no
+timeout-seconds = 60
+profiles = no-display

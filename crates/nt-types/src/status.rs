@@ -11,6 +11,9 @@ pub struct NtStatus(pub u32);
 impl NtStatus {
     pub const SUCCESS: Self = Self(0x0000_0000);
     pub const PENDING: Self = Self(0x0000_0103);
+    /// `NtAdjustPrivilegesToken` found a privilege the token does not hold
+    /// (a success status, D798).
+    pub const NOT_ALL_ASSIGNED: Self = Self(0x0000_0106);
     pub const SOME_NOT_MAPPED: Self = Self(0x0000_0107);
     /// A notify-change request ended because its handle closed (D297).
     pub const NOTIFY_CLEANUP: Self = Self(0x0000_010B);
@@ -239,6 +242,7 @@ impl NtStatus {
         Some(match self.0 {
             0x0000_0000 => "STATUS_SUCCESS",
             0x0000_0103 => "STATUS_PENDING",
+            0x0000_0106 => "STATUS_NOT_ALL_ASSIGNED",
             0x0000_0107 => "STATUS_SOME_NOT_MAPPED",
             0x0000_010B => "STATUS_NOTIFY_CLEANUP",
             0x0000_010C => "STATUS_NOTIFY_ENUM_DIR",

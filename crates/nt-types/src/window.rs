@@ -1325,6 +1325,9 @@ pub mod mouse {
     pub const RAW_DATA: u64 = 14;
     /// `[RAWINPUT*, size*, cbSizeHeader]`: GetRawInputBuffer.
     pub const RAW_BUFFER: u64 = 15;
+    /// GetLastInputInfo (D798): the message time of the last input event
+    /// the process's surfaces received, or of the runtime's start.
+    pub const LAST_INPUT: u64 = 16;
     /// The hover timer's id on the tracked window (consumed by retrieval
     /// like the caret's, D430).
     pub const HOVER_TIMER: u64 = 0xFFFF_0B0E;
@@ -1531,6 +1534,11 @@ pub mod keyboard {
     /// `[lparam, buffer*, size]`: GetKeyNameTextW: the units copied (at
     /// most size - 1, then a terminator); 0 for size 0 or 1 or no name.
     pub const KEY_NAME: u64 = 13;
+    /// `[hwnd, id, modifiers, vk]`: RegisterHotKey (D798): recorded for
+    /// the calling thread, no system-wide key.
+    pub const HOTKEY_REGISTER: u64 = 14;
+    /// `[hwnd, id]`: UnregisterHotKey (D798).
+    pub const HOTKEY_UNREGISTER: u64 = 15;
 }
 
 /// [`QUERY`] selectors.
@@ -1945,6 +1953,8 @@ pub mod cursor {
     /// `[0, id]` a system bitmap (OBM_*), `[1, bits*, size]` a packed DIB
     /// (an RT_BITMAP resource): a new 32-bpp device bitmap.
     pub const BITMAP: u64 = 19;
+    /// GetCursorInfo's display state (D798): ShowCursor's count.
+    pub const SHOW_COUNT: u64 = 20;
 }
 
 crate::abi_struct! {
@@ -2058,6 +2068,12 @@ pub mod dpi {
     /// takes the window's context; the old context to restore with
     /// [`SET_THREAD`] afterwards, or 0 when they were the same.
     pub const ENTER: u64 = 15;
+    /// `[hwnd, POINT*]`: LogicalToPhysicalPointForPerMonitorDPI (D798):
+    /// the point from the window's view to physical coordinates; 0 for a
+    /// bad window.
+    pub const LOGICAL_TO_PHYSICAL: u64 = 16;
+    /// `[hwnd, POINT*]`: PhysicalToLogicalPointForPerMonitorDPI (D798).
+    pub const PHYSICAL_TO_LOGICAL: u64 = 17;
 }
 
 /// SetWindowPos steps ([`POS_BEGIN`] to [`POS_DEFAULT`]).

@@ -319,7 +319,7 @@ fn existing_name(
     }
     Some(match existing {
         Named::Section(sec) => open_existing(b, sec, granted, attributes, NtStatus::OBJECT_NAME_EXISTS, handle_out),
-        Named::Sync(_) | Named::Port(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        Named::Sync(_) | Named::Port(_) | Named::Job(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
     })
 }
 

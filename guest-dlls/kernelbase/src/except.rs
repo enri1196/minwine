@@ -26,6 +26,26 @@ const XSTATE_LEGACY_FLOATING_POINT: u32 = 0;
 const XSTATE_LEGACY_SSE: u32 = 1;
 const XSTATE_MASK_LEGACY: u64 = 3;
 
+// `void DebugBreak(void)` (D798 item 3): a breakpoint exception in the
+// calling thread (Learn), from an `int3`, which minwine raises as
+// `STATUS_BREAKPOINT` with the exception address at the `int3`, as Windows
+// does; with no handler and no debugger the process ends through the
+// unhandled-exception path (D79). A leaf in assembly: no stack use, so its
+// unwind entry has an empty prologue. The label is `kb_DebugBreak`,
+// exported as `DebugBreak = kb_DebugBreak` (a label is not a Rust export).
+#[cfg(windows)]
+core::arch::global_asm!(
+    ".text",
+    ".globl kb_DebugBreak",
+    ".def kb_DebugBreak; .scl 2; .type 32; .endef",
+    ".seh_proc kb_DebugBreak",
+    "kb_DebugBreak:",
+    ".seh_endprologue",
+    "int3",
+    "ret",
+    ".seh_endproc",
+);
+
 /// `VOID RaiseException(DWORD dwExceptionCode, DWORD dwExceptionFlags, DWORD nNumberOfArguments,
 /// const ULONG_PTR *lpArguments)`: at most 15 arguments; of the flags only
 /// `EXCEPTION_NONCONTINUABLE` stays.

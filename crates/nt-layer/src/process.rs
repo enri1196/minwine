@@ -195,6 +195,11 @@ impl ChildProcess {
         }
     }
 
+    /// Has the process not ended yet, as far as this process knows (D798)?
+    pub fn running(&self) -> bool {
+        lock(&self.state).exit.is_none()
+    }
+
     /// Block until the process has ended: `waitid` for a child, the pidfd
     /// becoming readable for a member (D534).
     pub fn wait_end(&self) {
@@ -634,6 +639,7 @@ impl NtLayer {
         };
         self.children.retain(|w| w.strong_count() > 0);
         self.children.push(Arc::downgrade(&c));
+        crate::jobs::join_own(self, &c);
         Ok((c, ph, th))
     }
 

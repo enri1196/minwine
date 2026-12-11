@@ -765,6 +765,22 @@ impl<H: Host> Runtime<H> {
                 ui.windows.get(a[1])?;
                 Ok(1)
             }
+            sel::LOGICAL_TO_PHYSICAL | sel::PHYSICAL_TO_LOGICAL => {
+                // Between the window's view and physical coordinates
+                // (D798, Learn: the window's transform). The desktop window
+                // is per-monitor aware, so its points do not change
+                // (inferred); a point outside the window converts all the
+                // same (inferred).
+                let at = GuestPtr::<Point>::new(a[2]);
+                let p = self.mem.read_pod(at).map_err(|_| BAD_POINTER)?;
+                let Desktop { windows, display, .. } = &*ui;
+                let view = if a[1] == DESKTOP_HWND { View::Physical } else { window_view(display, windows.get(a[1])?) };
+                let (from, to) =
+                    if a[0] == sel::LOGICAL_TO_PHYSICAL { (view, View::Physical) } else { (View::Physical, view) };
+                let (x, y) = display.topology.point(from, to, p.x, p.y);
+                self.mem.write_pod(at, &Point { x, y }).map_err(|_| BAD_POINTER)?;
+                Ok(1)
+            }
             sel::ENTER => {
                 // Windows runs a window procedure in its window's context
                 // (D339).

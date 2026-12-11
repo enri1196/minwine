@@ -34,7 +34,14 @@ fn convert(at: &dyn Fn(usize) -> u16, len: usize, revision: u32, out: u64, size:
     }
     let n = match rtl::sddl::convert(at, len, &mut |_, _| {}) {
         Ok(n) => n,
-        Err(e) => return fail(e.win32()),
+        Err(e) => {
+            // Windows sets the size to 0 when the string is malformed, and
+            // leaves it for a wrong revision (native run 48656215886, D802).
+            if size != 0 {
+                write_u32(size, 0);
+            }
+            return fail(e.win32());
+        }
     };
     let Some(block) = LocalBlock::new(n as u64) else { return fail(ERROR_NOT_ENOUGH_MEMORY) };
     let dst = GuestPtr::<u8>::new(block.addr());
@@ -363,4 +370,79 @@ pub extern "system" fn BuildSecurityDescriptorA(
     sd_out: u64,
 ) -> u32 {
     build_sd(owner, group, count, list, audit_count, old, size_out, sd_out, false)
+}
+
+// ---------------------------------------------------------------------------
+// Privilege names (D798 item 5).
+
+/// `ERROR_NO_SUCH_PRIVILEGE`, `RPC_S_SERVER_UNAVAILABLE`.
+const ERROR_NO_SUCH_PRIVILEGE: u32 = 1313;
+const RPC_S_SERVER_UNAVAILABLE: u32 = 1722;
+/// The longest name either form reads: a longer one names no privilege.
+const MAX_NAME: usize = 64;
+
+/// The LUID of the privilege whose name `unit` gives (NUL-terminated), on
+/// this computer, into `*luid` as {`LowPart`, `HighPart` 0}. A name not in
+/// the SDK's list is `ERROR_NO_SUCH_PRIVILEGE` (Learn: the function fails
+/// for a name it does not find; the code is inferred).
+fn lookup_privilege(remote: bool, unit: &dyn Fn(usize) -> u16, luid: u64) -> u32 {
+    if remote {
+        return fail(RPC_S_SERVER_UNAVAILABLE);
+    }
+    let mut name = [0u16; MAX_NAME + 1];
+    let mut n = 0;
+    while n <= MAX_NAME && unit(n) != 0 {
+        name[n] = unit(n);
+        n += 1;
+    }
+    let found = if n > MAX_NAME { None } else { rtl::privilege::lookup(name[..n].iter().copied()) };
+    let Some(low) = found else { return fail(ERROR_NO_SUCH_PRIVILEGE) };
+    if luid == 0 {
+        return fail(ERROR_INVALID_PARAMETER);
+    }
+    let out = GuestPtr::<u32>::new(luid);
+    out.write(low);
+    out.add(1).write(0);
+    TRUE
+}
+
+/// `BOOL LookupPrivilegeValueW(LPCWSTR lpSystemName, LPCWSTR lpName, PLUID
+/// lpLuid)` (D798 item 5): the LUID the SDK gives the privilege
+/// (`rtl::privilege`, ASCII case ignored, inferred). `lpSystemName` NULL,
+/// empty or this computer's name is the local system (Learn); another
+/// computer is `RPC_S_SERVER_UNAVAILABLE` (inferred: minwine reaches no
+/// other computer's LSA). A NULL name is `ERROR_INVALID_PARAMETER`
+/// (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn LookupPrivilegeValueW(system: u64, name: u64, luid: u64) -> u32 {
+    if name == 0 {
+        return fail(ERROR_INVALID_PARAMETER);
+    }
+    let unit = |i: usize| GuestPtr::<u16>::new(name).add(i).read();
+    lookup_privilege(!crate::local(system), &unit, luid)
+}
+
+/// `BOOL LookupPrivilegeValueA(LPCSTR lpSystemName, LPCSTR lpName, PLUID
+/// lpLuid)`: the W form's answer for the ANSI names. Privilege names are
+/// ASCII, so each byte is taken as its unit; so is the computer name's
+/// (`limit lookup-privilege-ansi`: a non-ASCII computer name is not
+/// converted through the code page).
+#[unsafe(no_mangle)]
+pub extern "system" fn LookupPrivilegeValueA(system: u64, name: u64, luid: u64) -> u32 {
+    if name == 0 {
+        return fail(ERROR_INVALID_PARAMETER);
+    }
+    let mut wide = [0u16; MAX_NAME + 1];
+    let remote = if system == 0 {
+        false
+    } else {
+        let mut n = 0;
+        while n < MAX_NAME && GuestPtr::<u8>::new(system).add(n).read() != 0 {
+            wide[n] = u16::from(GuestPtr::<u8>::new(system).add(n).read());
+            n += 1;
+        }
+        !crate::local(guest_common::ptr::addr_of(&mut wide))
+    };
+    let unit = |i: usize| u16::from(GuestPtr::<u8>::new(name).add(i).read());
+    lookup_privilege(remote, &unit, luid)
 }

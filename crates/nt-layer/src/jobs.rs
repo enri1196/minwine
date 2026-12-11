@@ -1,0 +1,351 @@
+//! Job objects (D798): `NtCreateJobObject`, `NtOpenJobObject`,
+//! `NtAssignProcessToJobObject` and the limit classes of
+//! `NtSetInformationJobObject` and `NtQueryInformationJobObject`.
+//!
+//! What minwine does with a job is what its games use one for: tie helper
+//! processes to their creator so that they end with it. A job records the
+//! limits it is given and its members; of the limits only
+//! `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` acts: when the job's last handle
+//! closes, or the process holding it ends, its member children are
+//! terminated (Learn's `JOBOBJECT_BASIC_LIMIT_INFORMATION`). The other
+//! limits are kept and read back but not enforced (`limit job-limits`).
+//!
+//! - A job [`Job`] is what handles hold; its [`JobCore`] (limits and
+//!   members) is shared with the process's own membership.
+//! - Members are this process's children, and the process itself; a
+//!   family member or host process is `STATUS_NOT_SUPPORTED` (`limit
+//!   job-members`). A child created later joins the job its creator is in,
+//!   unless the job allows silent breakaway (Learn).
+//! - A process may be assigned to more than one job (Windows 8's nested
+//!   jobs), without their hierarchy's checks (`limit job-nesting`).
+//! - Names are this process's own, like completion ports (D267): a job is
+//!   not visible to other processes by name, nor inherited (`limit
+//!   job-names`).
+//! - A job is not waitable here (`limit job-wait`): Windows signals one
+//!   when a time limit ends, which minwine does not enforce.
+
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use guest_mem::GuestPtr;
+use nt_abi::{NtReply, ObjectAttributes, Output};
+use nt_types::abi::{JobObjectBasicLimitInformation as Basic, JobObjectExtendedLimitInformation as Extended, Plain};
+use nt_types::file::OBJ_CASE_INSENSITIVE;
+use nt_types::sync::{OBJ_OPENIF, job, process as pr};
+use nt_types::{Handle, NtStatus};
+
+use crate::process::{ChildProcess, Proc};
+use crate::waits::{Named, new_entry, object_name};
+use crate::{NtLayer, Object};
+
+/// A job's state: its limits (the basic structure is the extended one's
+/// first part) and its member children.
+#[derive(Debug)]
+struct State {
+    limits: Extended,
+    members: Vec<Arc<ChildProcess>>,
+}
+
+/// What a job is, shared by its handles and its members.
+#[derive(Debug)]
+pub struct JobCore {
+    state: Mutex<State>,
+}
+
+fn lock(m: &Mutex<State>) -> MutexGuard<'_, State> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+impl JobCore {
+    fn new() -> JobCore {
+        JobCore { state: Mutex::new(State { limits: Extended::default(), members: Vec::new() }) }
+    }
+
+    fn flags(&self) -> u32 {
+        lock(&self.state).limits.basic.limit_flags
+    }
+
+    /// Add a child (once).
+    fn add(&self, c: &Arc<ChildProcess>) {
+        let mut st = lock(&self.state);
+        st.members.retain(|m| m.running());
+        if !st.members.iter().any(|m| Arc::ptr_eq(m, c)) {
+            st.members.push(c.clone());
+        }
+    }
+
+    /// Terminate the member children (exit code 0, inferred). The process
+    /// itself is not ended from here (`limit job-members`).
+    fn kill_members(&self) {
+        let members = std::mem::take(&mut lock(&self.state).members);
+        for m in members {
+            let _ = m.terminate(0);
+        }
+    }
+}
+
+/// A job, as handles see it. When the last handle goes, a kill-on-close
+/// job ends its member children.
+#[derive(Debug)]
+pub struct Job {
+    pub core: Arc<JobCore>,
+    /// The full NT name, for a named job.
+    pub name: Option<String>,
+}
+
+impl Drop for Job {
+    fn drop(&mut self) {
+        if self.core.flags() & job::LIMIT_KILL_ON_JOB_CLOSE != 0 {
+            self.core.kill_members();
+        }
+    }
+}
+
+/// `NtCreateJobObject`: a new job with no limits, or with `OBJ_OPENIF` the
+/// job of that name (`STATUS_OBJECT_NAME_EXISTS`).
+pub(crate) fn create(
+    b: &mut NtLayer,
+    handle_out: GuestPtr<Handle>,
+    access: u32,
+    object: Option<&ObjectAttributes>,
+) -> Result<NtReply, NtStatus> {
+    let attributes = object.map_or(0, |o| o.attributes);
+    let name = match object {
+        Some(o) => object_name(b, o)?,
+        None => None,
+    };
+    let granted = job::MAPPING.map(access);
+    if let Some(n) = &name
+        && let Some(existing) = b.names.find(n, attributes & OBJ_CASE_INSENSITIVE != 0)
+    {
+        if attributes & OBJ_OPENIF == 0 {
+            return Err(NtStatus::OBJECT_NAME_COLLISION);
+        }
+        let Named::Job(j) = existing else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };
+        let handle = b.handles.insert_entry(new_entry(Object::Job(j), granted, attributes))?;
+        return Ok(NtReply::Handle { status: NtStatus::OBJECT_NAME_EXISTS, handle, handle_out, extra: Vec::new() });
+    }
+    let j = Arc::new(Job { core: Arc::new(JobCore::new()), name: name.clone() });
+    let handle = b.handles.insert_entry(new_entry(Object::Job(j.clone()), granted, attributes))?;
+    if let Some(n) = &name
+        && let Err(s) = b.names.insert(n, Named::Job(j))
+    {
+        let _ = b.handles.remove(handle);
+        return Err(s);
+    }
+    Ok(NtReply::Handle { status: NtStatus::SUCCESS, handle, handle_out, extra: Vec::new() })
+}
+
+/// `NtOpenJobObject`: the job of that name.
+pub(crate) fn open(
+    b: &mut NtLayer,
+    handle_out: GuestPtr<Handle>,
+    access: u32,
+    object: &ObjectAttributes,
+) -> Result<NtReply, NtStatus> {
+    let name = object_name(b, object)?.ok_or(NtStatus::OBJECT_PATH_SYNTAX_BAD)?;
+    let found =
+        b.names.find(&name, object.attributes & OBJ_CASE_INSENSITIVE != 0).ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
+    let Named::Job(j) = found else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };
+    let handle = b.handles.insert_entry(new_entry(Object::Job(j), job::MAPPING.map(access), object.attributes))?;
+    Ok(NtReply::Handle { status: NtStatus::SUCCESS, handle, handle_out, extra: Vec::new() })
+}
+
+/// The job behind `h`, with `needed` access.
+fn job_of(b: &NtLayer, h: Handle, needed: u32) -> Result<Arc<Job>, NtStatus> {
+    if h.is_pseudo() {
+        return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+    }
+    let e = b.handles.get(h)?;
+    let Object::Job(j) = &e.object else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };
+    if e.access.0 & needed != needed {
+        return Err(NtStatus::ACCESS_DENIED);
+    }
+    Ok(j.clone())
+}
+
+/// `NtAssignProcessToJobObject`: the job needs `JOB_OBJECT_ASSIGN_PROCESS`,
+/// the process `PROCESS_SET_QUOTA` and `PROCESS_TERMINATE` (Learn's
+/// `AssignProcessToJobObject`). A process already in the job stays in it
+/// (inferred); one that has ended is `STATUS_PROCESS_IS_TERMINATING`
+/// (inferred).
+pub(crate) fn assign(b: &mut NtLayer, job_h: Handle, process: Handle) -> Result<NtReply, NtStatus> {
+    let j = job_of(b, job_h, job::ASSIGN_PROCESS)?;
+    match crate::process::process_of(b, process, pr::SET_QUOTA | pr::TERMINATE)? {
+        Proc::Current => b.own_job = Some(j.core.clone()),
+        Proc::Child(c) => {
+            if c.member.is_some() || c.host {
+                return Err(NtStatus::NOT_SUPPORTED);
+            }
+            if !c.running() {
+                return Err(NtStatus::PROCESS_IS_TERMINATING);
+            }
+            j.core.add(&c);
+        }
+    }
+    Ok(NtReply::Status(NtStatus::SUCCESS))
+}
+
+/// A child this process just created joins the job the process is in,
+/// unless that job allows silent breakaway (Learn's
+/// `JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK`). `CREATE_BREAKAWAY_FROM_JOB` is
+/// not read (`limit job-breakaway`).
+pub(crate) fn join_own(b: &NtLayer, c: &Arc<ChildProcess>) {
+    if let Some(core) = &b.own_job
+        && core.flags() & job::LIMIT_SILENT_BREAKAWAY_OK == 0
+    {
+        core.add(c);
+    }
+}
+
+/// The process is ending: every handle it holds closes, so the
+/// kill-on-close jobs it holds end their member children (Learn: the job
+/// closes with the last handle, and a process's handles close when it
+/// ends; minwine's jobs have no handles in other processes).
+pub(crate) fn process_exit(b: &NtLayer) {
+    for h in b.handles.values() {
+        if let Ok(e) = b.handles.get(h)
+            && let Object::Job(j) = &e.object
+            && j.core.flags() & job::LIMIT_KILL_ON_JOB_CLOSE != 0
+        {
+            j.core.kill_members();
+        }
+    }
+}
+
+/// Check and store a limit structure of `class`: the right length
+/// (`STATUS_INFO_LENGTH_MISMATCH` otherwise, inferred), flags of that
+/// structure only (Learn: the extended flags need the extended structure;
+/// the status is inferred), a scheduling class from 0 to 9 when its flag is
+/// set (Learn). The extended structure's `IoInfo` (reserved) and peak
+/// usages are not taken; a basic set leaves the memory limits zero.
+fn store(limits: &mut Extended, class: u32, data: &[u8]) -> Result<(), NtStatus> {
+    let (new, valid) = match class {
+        job::BASIC_LIMIT_INFORMATION if data.len() == Basic::SIZE => (
+            Extended { basic: Basic::read_from(data).ok_or(NtStatus::INFO_LENGTH_MISMATCH)?, ..Extended::default() },
+            job::BASIC_LIMIT_VALID,
+        ),
+        job::EXTENDED_LIMIT_INFORMATION if data.len() == Extended::SIZE => {
+            let e = Extended::read_from(data).ok_or(NtStatus::INFO_LENGTH_MISMATCH)?;
+            let kept = Extended {
+                basic: e.basic,
+                process_memory_limit: e.process_memory_limit,
+                job_memory_limit: e.job_memory_limit,
+                ..Extended::default()
+            };
+            (kept, job::EXTENDED_LIMIT_VALID)
+        }
+        _ => return Err(NtStatus::INFO_LENGTH_MISMATCH),
+    };
+    let flags = new.basic.limit_flags;
+    if flags & !valid != 0 {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    if flags & job::LIMIT_SCHEDULING_CLASS != 0 && new.basic.scheduling_class > 9 {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    *limits = new;
+    Ok(())
+}
+
+/// `NtSetInformationJobObject` (`JOB_OBJECT_SET_ATTRIBUTES`): the basic and
+/// extended limits; another named class is `STATUS_NOT_IMPLEMENTED`
+/// (`limit job-classes`), an unnamed one `STATUS_INVALID_INFO_CLASS`.
+pub(crate) fn set_information(b: &mut NtLayer, job_h: Handle, class: u32, data: &[u8]) -> Result<NtReply, NtStatus> {
+    let j = job_of(b, job_h, job::SET_ATTRIBUTES)?;
+    match class {
+        job::BASIC_LIMIT_INFORMATION | job::EXTENDED_LIMIT_INFORMATION => {
+            let mut st = lock(&j.core.state);
+            store(&mut st.limits, class, data)?;
+            Ok(NtReply::Status(NtStatus::SUCCESS))
+        }
+        1..=job::MAX_CLASS => Err(NtStatus::NOT_IMPLEMENTED),
+        _ => Err(NtStatus::INVALID_INFO_CLASS),
+    }
+}
+
+/// `NtQueryInformationJobObject` (`JOB_OBJECT_QUERY`): the limits stored
+/// (peak usages zero, `limit job-limits`). A NULL handle is the job this
+/// process is in, `STATUS_INVALID_HANDLE` when it is in none (D738 item 7's
+/// answer, kept).
+pub(crate) fn query_information(
+    b: &NtLayer,
+    job_h: Handle,
+    class: u32,
+    buffer: GuestPtr<u8>,
+    length: u32,
+    return_length: Option<GuestPtr<u32>>,
+) -> Result<NtReply, NtStatus> {
+    let core = if job_h == Handle::NULL {
+        b.own_job.clone().ok_or(NtStatus::INVALID_HANDLE)?
+    } else {
+        job_of(b, job_h, job::QUERY)?.core.clone()
+    };
+    let size = match class {
+        job::BASIC_LIMIT_INFORMATION => job::BASIC_LIMIT_SIZE,
+        job::EXTENDED_LIMIT_INFORMATION => job::EXTENDED_LIMIT_SIZE,
+        1..=job::MAX_CLASS => return Err(NtStatus::NOT_IMPLEMENTED),
+        _ => return Err(NtStatus::INVALID_INFO_CLASS),
+    };
+    if length as usize != size {
+        return Err(NtStatus::INFO_LENGTH_MISMATCH);
+    }
+    if buffer.addr() == 0 {
+        return Err(NtStatus::ACCESS_VIOLATION);
+    }
+    let limits = lock(&core.state).limits;
+    let mut data = guest_mem::to_bytes(&limits);
+    data.truncate(size);
+    let mut outputs = vec![Output::new(buffer.addr(), data)];
+    if let Some(rl) = return_length {
+        outputs.push(Output::u32(rl, size as u32));
+    }
+    Ok(NtReply::Out { status: NtStatus::SUCCESS, outputs })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn basic(flags: u32) -> Vec<u8> {
+        guest_mem::to_bytes(&Basic { limit_flags: flags, ..Basic::default() })
+    }
+
+    fn extended(e: Extended) -> Vec<u8> {
+        guest_mem::to_bytes(&e)
+    }
+
+    #[test]
+    fn limits_are_checked_and_stored() {
+        let mut l = Extended::default();
+        // Kill-on-close needs the extended structure.
+        assert_eq!(store(&mut l, job::BASIC_LIMIT_INFORMATION, &basic(0x2000)), Err(NtStatus::INVALID_PARAMETER));
+        assert_eq!(store(&mut l, job::BASIC_LIMIT_INFORMATION, &basic(0x20)), Ok(()));
+        assert_eq!(l.basic.limit_flags, 0x20);
+        let e = Extended {
+            basic: Basic { limit_flags: 0x3000, ..Basic::default() },
+            process_memory_limit: 1,
+            peak_process_memory_used: 7,
+            ..Extended::default()
+        };
+        assert_eq!(store(&mut l, job::EXTENDED_LIMIT_INFORMATION, &extended(e)), Ok(()));
+        assert_eq!(l.basic.limit_flags, 0x3000);
+        // The peak usage is not taken.
+        assert_eq!((l.process_memory_limit, l.peak_process_memory_used), (1, 0));
+        // Wrong lengths, unknown flags, a scheduling class above 9.
+        assert_eq!(store(&mut l, job::EXTENDED_LIMIT_INFORMATION, &basic(0)), Err(NtStatus::INFO_LENGTH_MISMATCH));
+        let unknown = Extended { basic: Basic { limit_flags: 0x10000, ..Basic::default() }, ..Extended::default() };
+        assert_eq!(
+            store(&mut l, job::EXTENDED_LIMIT_INFORMATION, &extended(unknown)),
+            Err(NtStatus::INVALID_PARAMETER)
+        );
+        let mut sched = Basic { limit_flags: 0x80, scheduling_class: 10, ..Basic::default() };
+        assert_eq!(
+            store(&mut l, job::BASIC_LIMIT_INFORMATION, &guest_mem::to_bytes(&sched)),
+            Err(NtStatus::INVALID_PARAMETER)
+        );
+        sched.scheduling_class = 9;
+        assert_eq!(store(&mut l, job::BASIC_LIMIT_INFORMATION, &guest_mem::to_bytes(&sched)), Ok(()));
+        // A basic set clears the extended memory limits.
+        assert_eq!(l.process_memory_limit, 0);
+    }
+}

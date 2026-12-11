@@ -37,11 +37,16 @@ CheckTokenMembership = kernelbase.CheckTokenMembership
 FreeSid = kernelbase.FreeSid
 GetSidSubAuthority = kernelbase.GetSidSubAuthority
 GetSidSubAuthorityCount = kernelbase.GetSidSubAuthorityCount
+CopySid = kernelbase.CopySid
+CreateWellKnownSid = kernelbase.CreateWellKnownSid
 EqualSid = kernelbase.EqualSid
 GetLengthSid = kernelbase.GetLengthSid
 IsValidSid = kernelbase.IsValidSid
+AdjustTokenPrivileges = kernelbase.AdjustTokenPrivileges
 GetTokenInformation = kernelbase.GetTokenInformation
+ImpersonateSelf = kernelbase.ImpersonateSelf
 OpenProcessToken = kernelbase.OpenProcessToken
+RevertToSelf = kernelbase.RevertToSelf
 RegCloseKey = kernelbase.RegCloseKey
 RegConnectRegistryA
 RegConnectRegistryExA
@@ -131,3 +136,7 @@ EventWriteTransfer = ntdll.EtwEventWriteTransfer
 EventSetInformation = ntdll.EtwEventSetInformation
 EventEnabled = ntdll.EtwEventEnabled
 EventProviderEnabled = ntdll.EtwEventProviderEnabled
+; D798: privilege names (src/security.rs), advapi32's own as on Windows
+; (api-ms-win-security-lsalookup-l2 is hosted by advapi32).
+LookupPrivilegeValueA
+LookupPrivilegeValueW

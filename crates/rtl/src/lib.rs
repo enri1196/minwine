@@ -28,7 +28,8 @@
 //! - [`delayload`], delay-load descriptors and their binding (D667 item 4);
 //! - [`sid`], SIDs and the process token's enabled groups (D738 item 12);
 //! - [`sddl`], security descriptor strings (D793);
-//! - [`secdesc`], `BuildSecurityDescriptorW`'s merge (D794).
+//! - [`secdesc`], `BuildSecurityDescriptorW`'s merge (D794);
+//! - [`privilege`], privilege names and their LUIDs (D798).
 
 #![no_std]
 
@@ -48,6 +49,7 @@ pub mod message;
 pub mod mui;
 pub mod number;
 pub mod path;
+pub mod privilege;
 pub mod profile;
 pub mod sddl;
 pub mod secdesc;

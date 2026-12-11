@@ -289,6 +289,31 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// `CURSORINFO` (`winuser.h`, D798): user32 `cursor.rs` GetCursorInfo.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CursorInfo {
+        pub cb_size: u32 = 0,
+        pub flags: u32 = 4,
+        pub h_cursor: u64 = 8,
+        pub pt_screen_pos: Point = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// `LASTINPUTINFO` (`winuser.h`, D798): user32 `mouse.rs`
+    /// GetLastInputInfo.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LastInputInfo {
+        pub cb_size: u32 = 0,
+        pub time: u32 = 4,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 32, no_padding, plain)]
     /// `FLASHWINFO` (`winuser.h`). Before: user32 `focus.rs` FlashWindowEx
     /// (cbSize 0, hwnd 8, dwFlags 16).

@@ -41,6 +41,23 @@ fn dpi(selector: u64, a: u64, b: u64) -> (u64, u32) {
     call_e(op::DPI, &[selector, a, b])
 }
 
+/// `BOOL LogicalToPhysicalPointForPerMonitorDPI(HWND hWnd, LPPOINT
+/// lpPoint)` (D798): the point from the window's DPI view to physical
+/// coordinates (Learn: the window's transform). A bad window is FALSE with
+/// `ERROR_INVALID_WINDOW_HANDLE`; a point outside the window converts all
+/// the same (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn LogicalToPhysicalPointForPerMonitorDPI(hwnd: u64, pt: u64) -> u32 {
+    call(op::DPI, &[sel::LOGICAL_TO_PHYSICAL, hwnd, pt]) as u32
+}
+
+/// `BOOL PhysicalToLogicalPointForPerMonitorDPI(HWND hWnd, LPPOINT
+/// lpPoint)` (D798): the reverse.
+#[unsafe(no_mangle)]
+pub extern "system" fn PhysicalToLogicalPointForPerMonitorDPI(hwnd: u64, pt: u64) -> u32 {
+    call(op::DPI, &[sel::PHYSICAL_TO_LOGICAL, hwnd, pt]) as u32
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn SetProcessDPIAware() -> u32 {
     dpi(sel::SET_AWARE, 0, 0).0 as u32
