@@ -850,6 +850,12 @@ impl NtLayer {
 
     /// `NtClose` from the host: a handle the host made for itself and no
     /// longer needs (a control event's thread, D654 item 4).
+    /// The id of the thread behind `h` (a pseudo handle or a thread
+    /// handle of this process), for diagnostics (D820).
+    pub fn thread_id_of(&self, ctx: &CallCtx, h: Handle) -> Option<u32> {
+        threads::tid_of(self, ctx, h, 0).ok()
+    }
+
     pub fn close_handle(&mut self, h: Handle) -> Result<(), NtStatus> {
         self.close(h).map(drop)
     }

@@ -63,6 +63,7 @@ mod spawn;
 pub mod threads;
 mod timers;
 pub mod vm;
+pub mod wait_trace;
 
 #[cfg(test)]
 mod testing;

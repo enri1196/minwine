@@ -90,9 +90,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   Steam copies. God of War's frame times are compared against the
   user's Proton through `cargo xtask targets run` with MangoHud on both
   engines (D819). At the idle main menu both hold the game's 160 fps
-  cap, but minwine's p95 and p99 are 8 to 9 % higher and its frame-time
-  spread is 2.8 times Proton's. The Witcher 3's comparison is still to
-  do.
+  cap. D819's wider minwine spread came from debug guest DLLs in the
+  run's System32. With release DLLs, minwine's p95 and p99 are within
+  1 % of Proton's, its frame-time stdev is 0.217 ms against 0.153, and
+  it uses slightly less CPU. `MINWINE_TRACE_WAITS` records waits for
+  diagnosis (D820). The Witcher 3's comparison is still to do.
   minwine is now a Steam compatibility tool: `cargo xtask compat-tool
   install` copies the release build into
   `compatibilitytools.d/minwine` (D812). `minwine steam-compat` maps

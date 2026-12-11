@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-11
 - **Milestone:** M10
-- **Amended by:** —
+- **Amended by:** D820
 - **Superseded by:** —
 
 **Decision.** The plan's M10 exit compares frame times against Proton. For

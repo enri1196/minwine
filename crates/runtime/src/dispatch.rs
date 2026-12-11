@@ -876,6 +876,17 @@ impl<H: Host> Runtime<H> {
         let Some(nr) = Sysno::from_raw(call.nr) else {
             return status(NtStatus::NOT_IMPLEMENTED);
         };
+        // The wait trace (D820), when `MINWINE_TRACE_WAITS` names a file.
+        if let Some(trace) = crate::wait_trace::get()
+            && let Some(kind) = crate::wait_trace::Kind::of(nr)
+        {
+            return self.dispatch_traced(trace, kind, nr, &call);
+        }
+        self.dispatch_nr(nr, &call)
+    }
+
+    /// Handle call `nr`, its record copied out.
+    pub(crate) fn dispatch_nr(&self, nr: Sysno, call: &RawCall) -> GateResult {
         match nr.desc().class {
             Class::Broker => {
                 // The APC routine of a read or write (D255) follows
@@ -900,11 +911,11 @@ impl<H: Host> Runtime<H> {
                 }
                 // kernelbase's CtrlRoutine (D654 item 4) stays mapped too.
                 if nr == Sysno::MinwineConsole
-                    && let Err(s) = self.pin_ctrl_routine(&call)
+                    && let Err(s) = self.pin_ctrl_routine(call)
                 {
                     return status(s);
                 }
-                let c = self.gw_call(&call);
+                let c = self.gw_call(call);
                 // The console changed (D655 item 3).
                 if nr == Sysno::MinwineConsole
                     && matches!(
@@ -953,7 +964,7 @@ impl<H: Host> Runtime<H> {
                 }
                 completion(c)
             }
-            Class::Local => self.local(&call),
+            Class::Local => self.local(call),
         }
     }
 

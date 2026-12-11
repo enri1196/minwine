@@ -76,6 +76,11 @@ MINWINE_LOOKUP_MISSES=FILE names every failed GetProcAddress or delay-load
 lookup (dll!name, dll!#ordinal) in FILE, once per process, appended; the
 program's answers and output are unchanged.
 
+MINWINE_TRACE_WAITS=FILE writes a summary of the guest's timed waits,
+sleeps, yields and timer sets (requested against actual times) to
+FILE.<pid> every 5 s; MINWINE_TRACE_WAITS_FROM and _FOR bound its window in
+seconds, MINWINE_TRACE_WAITS_RAW=N keeps N raw records (D820).
+
 run exits with the guest's exit code (its low 8 bits); otherwise
 exit codes: 0 ok, 1 error, 2 usage, 3 not implemented yet";
 

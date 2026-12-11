@@ -5363,3 +5363,48 @@ hands out:
 - **Device information sets** (setupapi, image base
   `0x3FF8_2C00_0000`, no imports): up to 64 live, each the address of
   its marker in the DLL; every set is empty.
+
+## M10 wait trace (D820)
+
+A diagnostic, off unless minwine's host environment names a file; it
+changes no number, layout or answer the guest sees.
+
+- `MINWINE_TRACE_WAITS=<file>` traces, per gate call, how long a guest
+  thread asked to wait and how long it waited: `NtDelayExecution`
+  (`delay`, `delay-0` for an interval of 0), `NtYieldExecution`,
+  `NtWaitForSingleObject`, `NtWaitForMultipleObjects`,
+  `NtSignalAndWaitForSingleObject`, `NtWaitForAlertByThreadId`,
+  `NtRemoveIoCompletion(Ex)` and a wait on a timer the trace saw armed
+  (`wait-timer`), each timed on the monotonic clock from the gate's entry
+  to its return. It also notes `NtSetTimer`, `NtSetTimerEx`,
+  `NtSetTimer2` (due time and period), `NtCancelTimer(2)`,
+  `NtSetTimerResolution` (the request and the answer),
+  `NtQueryTimerResolution`, the alerts (`NtAlertThreadByThreadId`) and
+  signals (`NtSetEvent`, `NtPulseEvent`, `NtReleaseSemaphore`) that end
+  other threads' waits, and the scheduling hints and names
+  `NtSetInformationThread` sets (priority, base priority, ideal
+  processor, priority boost, affinity, description).
+- Lateness: a delay's or timed-out wait's elapsed time less its request;
+  a timer-ended wait's elapsed time less the time to the timer's expiry at
+  its start; a wait another thread ended (`woken`): from that thread's
+  alert or signal to the return; a yield or `delay-0`: its elapsed time.
+- The summary, `<file>.<host pid>`, is rewritten every 5 s by the host
+  thread `minwine-wtrace` (a run ended by a signal still leaves one) and
+  once after the window: one row per (kind, guest thread, request rounded
+  to 10 µs below 1 ms, 100 µs below 100 ms, 1 ms above) with the outcome
+  counts and the lateness's mean, deviation, p50, p90, p99, min and max;
+  then each row's lateness histogram in 5 µs bins from 1 ms early to 20 ms
+  late; then the timer waits' time to expiry; then the thread hints set
+  (time, caller, target, information class, value, status) and the guest
+  thread ids with their host thread ids.
+- `MINWINE_TRACE_WAITS_FROM=<s>` and `MINWINE_TRACE_WAITS_FOR=<s>` bound
+  the window, in seconds after the trace opened (the first traced call);
+  hints and names count over the whole process life.
+- `MINWINE_TRACE_WAITS_RAW=<n>` writes the first `n` records of the window
+  (at most 1,000,000) to `<file>.<host pid>.raw`, one line each: start (µs
+  from the window's start), thread, kind, request, due-in, by-timer,
+  woken, elapsed, status, value.
+- Unset or empty, the gate pays one load per call. Set, every traced call
+  takes one process-wide lock; a raw log of hundreds of thousands of
+  records adds its own pauses when it is rewritten. Use it to find which
+  waits pace a program, not to measure its frame times.

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-807 entries: 796 active, 11 superseded.
+808 entries: 797 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -831,6 +831,7 @@ is in `claude.md`, section "Decisions".
 | D816 | The steam-compat prefix shares Proton's steamuser profile, backed up once (amends D813) | active | M11 | — | — | [D816-the-steam-compat-prefix-shares-proton-s-steamuser-profile-backed-up-once-amends-d813.md](D816-the-steam-compat-prefix-shares-proton-s-steamuser-profile-backed-up-once-amends-d813.md) |
 | D817 | God of War (2018) on a gamepad, SteamInput006 and SteamController008 with struct returns, and the Steam overlay looked at (amends D454, D791) | active | M11 | — | — | [D817-god-of-war-2018-on-a-gamepad-steaminput006-and-steamcontroller008-with-struct-returns-and-the-steam-overlay-looked-at-amends-d454-d791.md](D817-god-of-war-2018-on-a-gamepad-steaminput006-and-steamcontroller008-with-struct-returns-and-the-steam-overlay-looked-at-amends-d454-d791.md) |
 | D818 | dsound.dll over WASAPI, for Bink's video sound (amends D735) | active | M11 | — | — | [D818-dsound-dll-over-wasapi-for-bink-s-video-sound-amends-d735.md](D818-dsound-dll-over-wasapi-for-bink-s-video-sound-amends-d735.md) |
-| D819 | God of War (2018) frame times against Proton, through the targets runner, MangoHud on both engines (amends D99, D811) | active | M10 | — | — | [D819-god-of-war-2018-frame-times-against-proton-through-the-targets-runner-mangohud-on-both-engines-amends-d99-d811.md](D819-god-of-war-2018-frame-times-against-proton-through-the-targets-runner-mangohud-on-both-engines-amends-d99-d811.md) |
+| D819 | God of War (2018) frame times against Proton, through the targets runner, MangoHud on both engines (amends D99, D811) | active | M10 | D820 | — | [D819-god-of-war-2018-frame-times-against-proton-through-the-targets-runner-mangohud-on-both-engines-amends-d99-d811.md](D819-god-of-war-2018-frame-times-against-proton-through-the-targets-runner-mangohud-on-both-engines-amends-d99-d811.md) |
+| D820 | God of War (2018)'s wider frame-time spread was D819's debug guest DLLs, and a wait trace diagnostic (amends D819) | active | M10 | — | — | [D820-god-of-war-2018-s-wider-frame-time-spread-was-d819-s-debug-guest-dlls-and-a-wait-trace-diagnostic-amends-d819.md](D820-god-of-war-2018-s-wider-frame-time-spread-was-d819-s-debug-guest-dlls-and-a-wait-trace-diagnostic-amends-d819.md) |
 
 <!-- index:end -->
