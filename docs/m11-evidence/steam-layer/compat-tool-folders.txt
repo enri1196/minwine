@@ -1,0 +1,76 @@
+# D812-D814 run c3: the Steam root before and after (metadata only)
+#
+# Listings: find -printf of path, type, size, mtime over ~/.local/share/Steam (-xdev),
+# and of path, type, size, mtime, ctime, mode over steamapps/compatdata/1593500/pfx.
+# No file was opened. Numbers of 7 or more digits in paths are shown as <id>
+# (GoW's app id 1593500 included). Groups are the first four path components.
+#
+# s0: before the install; s1: after installing the tool, before run c3; s2: after run c3.
+
+## s0 -> s1 (cargo xtask compat-tool install)
+added	1	compatibilitytools.d/minwine
+added	3	compatibilitytools.d/minwine/bin
+added	1	compatibilitytools.d/minwine/compatibilitytool.vdf
+added	74	compatibilitytools.d/minwine/guest
+added	1	compatibilitytools.d/minwine/minwine-tool.txt
+added	1	compatibilitytools.d/minwine/toolmanifest.vdf
+changed	1	config/config.vdf
+changed	1	logs/cef_log.txt
+changed	1	logs/configstore_log.txt
+changed	1	logs/content_log.txt
+changed	1	logs/sitelicense_log.txt
+added	2	steamapps/downloading/<id>
+changed	2	steamapps/downloading/<id>
+changed	1	steamapps/downloading/state_1888930_1888931.patch
+
+## s1 -> s2 (run c3 through the installed tool)
+changed	1	config/DialogConfigOverlay_1920x1080.vdf
+changed	1	config/config.vdf
+changed	2	config/htmlcache/Default/Cache
+changed	1	config/htmlcache/Default/Cookies
+changed	1	config/htmlcache/Default/Cookies-journal
+changed	1	config/htmlcache/Default/DawnGraphiteCache
+changed	1	config/htmlcache/Default/DawnWebGPUCache
+changed	1	config/htmlcache/Default/GPUCache
+changed	1	config/htmlcache/Default/Local Storage
+changed	1	config/htmlcache/Default/Preferences
+changed	1	config/htmlcache/Default/Session Storage
+changed	1	config/htmlcache/Default/TransportSecurity
+changed	1	config/htmlcache/GrShaderCache/data_1
+changed	1	config/htmlcache/GraphiteDawnCache/data_1
+changed	1	config/htmlcache/Local State
+changed	1	config/htmlcache/ShaderCache/data_1
+changed	1	config/virtualgamepadinfo.txt
+changed	1	logs/cef_log.txt
+changed	1	logs/cloud_log.txt
+changed	1	logs/compat_log.txt
+changed	1	logs/configstore_log.txt
+changed	1	logs/console-linux.txt
+changed	1	logs/console_log.txt
+changed	1	logs/content_log.txt
+changed	1	logs/gameprocess_log.txt
+changed	1	logs/shader_log.txt
+changed	1	logs/sitelicense_log.txt
+changed	1	logs/stats_log.txt
+changed	1	logs/steamui_librarycache.txt
+changed	1	logs/streaming_log.txt
+changed	1	logs/webhelper.txt
+changed	1	logs/webhelper_js.txt
+changed	1	logs/workshop_log.txt
+changed	1	steamapps/appmanifest_1593500.acf
+added	156	steamapps/compatdata/<id>/minwine
+changed	5	steamapps/downloading/<id>/build
+changed	1	steamapps/downloading/state_1888930_1888931.patch
+added	3	steamapps/shadercache/<id>/DXVK_shader_cache
+added	1	steamapps/shadercache/<id>/fozpipelinesv6
+added	34081	steamapps/shadercache/<id>/mesa_shader_cache
+changed	2	steamapps/shadercache/<id>/radv_builtin_shaders
+added	1	steamapps/shadercache/<id>/vkd3d-proton
+changed	1	userdata/<id>/<id>/remotecache.vdf
+changed	1	userdata/<id>/config/librarycache
+changed	1	userdata/<id>/config/localconfig.vdf
+changed	1	userdata/<id>/gamerecordings/gamerecording.pb
+
+## compatdata/1593500/pfx
+entries s0: 2178, s1: 2178, s2: 2178
+s0 and s2 listings identical (paths, sizes, mtimes, ctimes, modes)

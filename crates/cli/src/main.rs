@@ -1,5 +1,6 @@
 //! `minwine`: run or inspect Windows x64 console programs.
 //!
+mod compat;
 mod prefix;
 
 use std::path::PathBuf;
@@ -11,6 +12,7 @@ usage:
               [--new-console-terminal=COMMAND] [--steam]
               [--prefix DIR] [--work-dir DIR] [--system32 DIR] [--status-fd N] <app.exe> [args...]
   minwine desktop-entry [--prefix DIR] [--app-id ID] [--output FILE] <app.exe>
+  minwine steam-compat <verb> [args...]
   minwine inspect <image>
   minwine doctor [--json] [--probe-display] [--probe-audio]
   minwine --version
@@ -50,6 +52,16 @@ When the Steam root (~/.steam/root) has Valve's steamclient64.dll, a copy
 of it takes that path and the bridge sits beside it: the game loads
 Valve's signed file, never runs its code, and reaches the bridge through
 its exports (D790).
+
+steam-compat is the entry point Steam calls when minwine is a game's
+compatibility tool (D812, D813; `cargo xtask compat-tool install`): the verbs
+run, waitforexitandrun and runinprefix start the program with --steam in
+the prefix $STEAM_COMPAT_DATA_PATH/minwine (Proton's pfx/ beside it is
+never touched); getcompatpath and getnativepath convert a path;
+destroyprefix removes nothing. Steam's install-script step
+(iscriptevaluator.exe) is skipped. The runs it starts set
+MINWINE_STEAM_LAUNCH=1: Steam's launch settings for the shader caches
+stand (the Fossilize layer is not switched off, D804, D814).
 
 doctor reports host capabilities (kernel facilities, io_uring, SDL) against
 the M9 profiles. --json prints the schema minwine-doctor/1. Display and audio
@@ -98,6 +110,8 @@ enum Command {
     Inspect(PathBuf),
     /// `minwine console-relay <socket>` (D655 item 2).
     ConsoleRelay(PathBuf),
+    /// `minwine steam-compat <verb> [args...]` (D813).
+    SteamCompat(Vec<String>),
     Doctor {
         json: bool,
         requested: platform::capability::ProbeRequest,
@@ -124,6 +138,7 @@ fn parse_args(argv: &[String]) -> Result<Command, String> {
             }
             Ok(Command::Doctor { json, requested })
         }
+        Some("steam-compat") => Ok(Command::SteamCompat(it.cloned().collect())),
         Some("console-relay") => match (it.next(), it.next()) {
             (Some(p), None) => Ok(Command::ConsoleRelay(PathBuf::from(p))),
             _ => Err("console-relay takes exactly one socket path".into()),
@@ -475,6 +490,9 @@ fn main() -> ExitCode {
         Ok(Command::Run(o)) => run(o),
         Ok(Command::DesktopEntry(o)) => desktop_entry(o),
         Ok(Command::ConsoleRelay(socket)) => console_relay(&socket),
+        Ok(Command::SteamCompat(args)) => {
+            compat::main(&args.into_iter().map(std::ffi::OsString::from).collect::<Vec<_>>())
+        }
         Err(e) => {
             eprintln!("minwine: {e}\n\n{USAGE}");
             ExitCode::from(2)

@@ -5,6 +5,7 @@ mod apisets;
 mod bench;
 mod checks;
 mod collation;
+mod compattool;
 mod conformance;
 mod corpus;
 mod coverage;
@@ -121,6 +122,9 @@ Checks
                                               type key combinations (`[ctrl+|alt+|shift+|super+]key`) through
                                               xtask's virtual keyboard (D734) on the nested compositor at <path>;
                                               refuses the caller's own WAYLAND_DISPLAY socket
+  compat-tool install|uninstall|status [--steam-root DIR]
+                                              minwine as a Steam compatibility tool (D812): a copy of the release
+                                              build in <steam root>/compatibilitytools.d/minwine; restart Steam
   ci [--release] [--without-math-reference]   fmt, clippy, tests, check-lints, check-guest-unsafe,
                                               check-nt-layer-deps, faudio-check, apiset-table --check, api-status --strict;
                                               --release builds clippy and every test in the release profile
@@ -388,6 +392,7 @@ fn main() -> ExitCode {
         "m9-check" => m9check::run(&root, &args),
         "targets" => targets::run(&root, &args),
         "keys" => wayland::keys_command(&args),
+        "compat-tool" => compattool::run(&root, &args),
         "sdl-build" => no_more(&args).and_then(|()| m9::sdl_build(&root)),
         "faudio-build" => no_more(&args).and_then(|()| m9::faudio_build(&root)),
         "faudio-check" => no_more(&args).and_then(|()| faudio::check(&root)).and_then(|e| report(e, "faudio-check")),

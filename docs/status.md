@@ -88,6 +88,16 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   for D3D12 through vkd3d-proton 3.2, in game since 2f2d4c3c (D782 to
   D785), both `selected` in `tests/targets/manifest.txt` as local-only
   Steam copies. The frame-time comparison against Proton is still to do.
+  minwine is now a Steam compatibility tool: `cargo xtask compat-tool
+  install` copies the release build into
+  `compatibilitytools.d/minwine` (D812). `minwine steam-compat` maps
+  Steam's verbs onto `minwine run --steam`, with the prefix in
+  `compatdata/<appid>/minwine` beside Proton's untouched `pfx/` and
+  Steam's install-script step skipped (D813). Under Steam's launch the
+  shader caches go to Steam's per-game folder and the Fossilize layer
+  stays on (D814). A stand-in for Steam's launch took God of War (2018)
+  to gameplay with its real compatdata. Saves made under minwine are not
+  in Steam Cloud, which reads Proton's `pfx/` (D813, open).
 
 ## Implemented
 

@@ -520,3 +520,108 @@ is copied here.
     and k5-f01 to f06.
 - **Steam's shadercache:** both app folders were listed read-only before
   and after the runs, with the same entries and modification times (D804).
+
+## Compatibility tool (D812 to D814)
+
+minwine as a Steam compatibility tool, run on 2026-12-11. Steam was
+running, but it was neither launched nor driven: nothing pressed Play.
+Each launch was a stand-in for Steam's, with the same command and
+environment. All runs were silent (no PipeWire socket, PULSE_SERVER at a
+missing socket, SDL's dummy audio driver) and headless, in the nested
+sway under `target/gow-work`, with the game folder read-only. The
+helpers are `target/gow-work/launch-compat.sh`,
+`target/compat-work/snap.sh` and `target/compat-work/diff.py`; none is
+committed.
+
+### What the stand-in sends
+
+- **Command:** `<tool>/bin/minwine steam-compat waitforexitandrun
+  '<game>/GoW.exe'`. This is the form Steam's `gameprocess_log.txt`
+  shows for a tool launch, without the Steam Linux Runtime entry the
+  tool does not ask for (D813). The working directory is the game's.
+- **Environment:**
+  - `SteamAppId`, `SteamGameId`, `SteamOverlayGameId`,
+    `STEAM_COMPAT_APP_ID`, `SteamClientLaunch=1`, `SteamEnv=1`;
+  - `STEAM_COMPAT_CLIENT_INSTALL_PATH`, `STEAM_COMPAT_DATA_PATH`,
+    `STEAM_COMPAT_INSTALL_PATH`, `STEAM_COMPAT_LIBRARY_PATHS`,
+    `STEAM_COMPAT_SHADER_PATH`, `STEAM_COMPAT_TOOL_PATHS`;
+  - `ENABLE_VK_LAYER_VALVE_steam_fossilize_1=1`,
+    `ENABLE_VK_LAYER_VALVE_steam_overlay_1=1`, and
+    `STEAM_FOSSILIZE_DUMP_PATH=<shader path>/fozpipelinesv6/steamapprun_pipeline_cache`;
+  - `LD_PRELOAD` of Steam's 32- and 64-bit `gameoverlayrenderer.so`.
+- **Sources:** the names come from Proton 11.0's `proton` script and
+  Steam's own process environment, so the set is inferred, not a
+  recorded launch. A real launch's environment is still to be
+  recorded.
+
+### Runs
+
+| Run | Tool | compatdata and shadercache | Result |
+|---|---|---|---|
+| c1 | `target/compat-work/steam/compatibilitytools.d/minwine` | throwaway, `target/compat-work/` | a fresh prefix in `compatdata/1593500/minwine/`; the brightness screen by 20 s. Fossilize took Steam's dump path |
+| c2 | the same | the same | brightness, data collection declined (Esc), NEW GAME, balanced, cutscene, then gameplay: the axe prompt, and left clicks swung the axe |
+| c3 | `~/.local/share/Steam/compatibilitytools.d/minwine` (installed) | GoW's real `compatdata/1593500` and `shadercache/1593500` | the same path to gameplay (frames below); the run ended on a TERM to `minwine run`, and the entry point logged `ended with status 1` (before D813's 128 + signal) |
+| c4 | throwaway | throwaway | after `MESA_DISK_CACHE_SINGLE_FILE` (D814): `mesa_shader_cache_sf/405914c3.../`, the bucket of Proton's RADV cache |
+
+The non-launch verbs went through the installed copy with a throwaway
+data path:
+
+- the `iscriptevaluator.exe` launch was skipped with status 0 and its
+  log line;
+- `getcompatpath` and `getnativepath` converted paths;
+- `destroyprefix` deleted nothing;
+- a missing data path gave status 1.
+
+Frames from run c3, in `compat-tool-frames/`:
+
+- `main-menu.png`;
+- `gameplay-axe-prompt.png`;
+- `gameplay-axe-swing.png`.
+
+### The Steam root before and after
+
+The summary is in `compat-tool-folders.txt`. It holds metadata-only
+listings, grouped, with long numbers replaced by `<id>`.
+
+- **The install** added only `compatibilitytools.d/minwine`. In the same
+  minute Steam itself updated `logs/content_log.txt` and another app's
+  download state.
+- **Run c3** added files in two places only:
+  - `steamapps/compatdata/1593500/minwine/` (156 entries);
+  - `steamapps/shadercache/1593500/`: `DXVK_shader_cache/`,
+    `fozpipelinesv6/` (one new recording), `mesa_shader_cache/`,
+    `vkd3d-proton/`, and two changed `radv_builtin_shaders` files.
+- **Proton's `pfx/`:** its 2,178 entries list the same before and after
+  (path, size, mtime, ctime, mode). Only metadata was listed; no file
+  there was opened.
+- **Everything else that changed was the Steam client's own writing.**
+  The Steam client tracked the `minwine run` process as the game, through
+  its own client connection, as for slice 9's `--steam` runs.
+  - What it changed: `config/config.vdf`, `userdata/<id>/config/localconfig.vdf`
+    and `librarycache`, `steamapps/appmanifest_1593500.acf`,
+    `userdata/<id>/<id>/remotecache.vdf`, `gamerecordings/gamerecording.pb`,
+    `config/DialogConfigOverlay_1920x1080.vdf`, `config/htmlcache`, and its
+    logs.
+  - Its logs say:
+    - `gameprocess_log.txt`: "AppID 1593500 adding PID ... as a tracked
+      process", then "no longer tracking".
+    - `cloud_log.txt`: AutoCloud on exit, looking in Proton's `pfx/` for
+      saves, then "Skipping un-modified file". Nothing was uploaded.
+    - `stats_log.txt`: "no upload needed".
+    - `shader_log.txt`: the shader manager crawled the game's shader
+      folder after exit.
+  - minwine's processes wrote none of these files. D813 records the
+    Steam Cloud consequence.
+
+### What the user does
+
+1. `cargo xtask compat-tool install`; `status` says whether it is the
+   current build.
+2. Restart Steam.
+3. The game's Properties, then Compatibility: force a Steam Play tool,
+   and choose "minwine".
+4. Play.
+
+`<compatdata>/minwine/steam-compat.log` records each launch and its exit
+status, and DXVK logs to `<compatdata>/minwine/logs/`. To go back,
+choose a Proton build in the same list.

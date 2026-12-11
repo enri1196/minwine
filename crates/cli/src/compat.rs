@@ -1,0 +1,426 @@
+//! `minwine steam-compat <verb> [args...]`: the entry point Steam calls
+//! when minwine is a game's compatibility tool (D812, D813). The tool's
+//! `toolmanifest.vdf` names it as `/bin/minwine steam-compat %verb%`.
+//!
+//! Steam's interface, as Proton's `proton` script (BSD-licensed, read for
+//! behaviour only) answers it:
+//! - `run`, `waitforexitandrun`: start the program named by the rest of
+//!   the command line; `waitforexitandrun` first waits until the earlier
+//!   runs in the same per-game folder ended (Proton: `wineserver -w`);
+//! - `runinprefix`: the same as `run`;
+//! - `getcompatpath`, `getnativepath`: a path converted to Windows' form or
+//!   back, printed on standard output (Proton: `winepath`);
+//! - `destroyprefix`: Proton removes its tracked prefix files; minwine
+//!   removes nothing (a prefix holds the user's saves) and says so;
+//! - anything else: an error, as Proton's "Need a verb.".
+//!
+//! The per-game folder is `STEAM_COMPAT_DATA_PATH`; minwine's prefix is its
+//! subfolder `minwine/`. Proton's `pfx/` beside it is never read, moved or
+//! changed.
+
+use std::ffi::OsString;
+use std::io::Write;
+use std::os::unix::process::ExitStatusExt;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+/// The subfolder of `STEAM_COMPAT_DATA_PATH` that holds minwine's prefix
+/// and its log; Proton's `pfx/` is a sibling minwine never touches.
+pub const PREFIX_DIR: &str = "minwine";
+
+/// The host environment marker `minwine run` reads (D814): launched by
+/// Steam as its compatibility tool, so Steam's own launch settings for
+/// the shader caches stand (the Fossilize layer is not switched off).
+pub const STEAM_LAUNCH_ENV: &str = "MINWINE_STEAM_LAUNCH";
+
+/// What a verb does.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Action {
+    /// Start `minwine run` with `argv` (after the binary) and the host
+    /// environment changes; `wait` first takes the folder's lock
+    /// exclusively.
+    Run { argv: Vec<OsString>, set: Vec<(String, OsString)>, unset: Vec<String>, wait: bool },
+    /// Print this line on standard output.
+    Print(String),
+    /// Do nothing, successfully, and log why.
+    Skip(String),
+}
+
+/// Variables of Steam's launch environment the game sees as Windows Steam
+/// gives them to a game it starts (inferred: Proton passes the whole
+/// environment through Wine; minwine passes these by name). The account
+/// name variables are left out.
+const GUEST_VARS: [&str; 5] = ["SteamAppId", "SteamGameId", "SteamOverlayGameId", "SteamClientLaunch", "SteamEnv"];
+
+/// `path` as Windows names it under minwine: inside the prefix's drive C as
+/// `C:\...`, anywhere else as `Z:\...` (Z: maps to /).
+pub fn compat_path(path: &Path, drive_c: &Path) -> String {
+    if let Ok(rest) = path.strip_prefix(drive_c) {
+        return format!("C:\\{}", rest.to_string_lossy().replace('/', "\\"));
+    }
+    format!("Z:{}", path.to_string_lossy().replace('/', "\\"))
+}
+
+/// A Windows path as the host names it: `C:` in the prefix's drive C, `Z:`
+/// at /; `None` for another drive or a relative path.
+pub fn native_path(win: &str, drive_c: &Path) -> Option<PathBuf> {
+    let b = win.as_bytes();
+    if b.len() < 2 || b[1] != b':' {
+        return None;
+    }
+    let rest = win[2..].trim_start_matches(['\\', '/']).replace('\\', "/");
+    match b[0].to_ascii_uppercase() {
+        b'C' => Some(drive_c.join(rest)),
+        b'Z' => Some(Path::new("/").join(rest)),
+        _ => None,
+    }
+}
+
+/// `ld_library_path` without the entries a Steam runtime adds: those inside
+/// the Steam client's folder `client`, or naming `steam-runtime` or
+/// `steamrt`.
+pub fn host_library_path(ld_library_path: &str, client: Option<&Path>) -> String {
+    let steam = |e: &str| {
+        e.contains("steam-runtime") || e.contains("steamrt") || client.is_some_and(|c| Path::new(e).starts_with(c))
+    };
+    ld_library_path.split(':').filter(|e| !e.is_empty() && !steam(e)).collect::<Vec<_>>().join(":")
+}
+
+/// `path` with each component spelled as the folder already spells it,
+/// compared without case as Windows names compare (`C:\users` is the
+/// prefix's `Users`); components with no such entry stay as given.
+fn existing_case(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        let given = c.as_os_str();
+        let found = std::fs::read_dir(if out.as_os_str().is_empty() { Path::new(".") } else { &out })
+            .ok()
+            .and_then(|d| {
+                d.flatten()
+                    .map(|e| e.file_name())
+                    .find(|n| n != given && n.to_string_lossy().eq_ignore_ascii_case(&given.to_string_lossy()))
+            })
+            .filter(|_| !out.join(given).exists());
+        out.push(found.as_deref().unwrap_or(given));
+    }
+    out
+}
+
+/// What `verb` with `args` does, from the environment `env` and the
+/// `minwine` binary at `minwine`.
+pub fn plan(
+    verb: &str,
+    args: &[OsString],
+    env: &dyn Fn(&str) -> Option<OsString>,
+    minwine: &Path,
+) -> Result<Action, String> {
+    let data = env("STEAM_COMPAT_DATA_PATH").filter(|d| !d.is_empty()).map(PathBuf::from);
+    let data = data.ok_or("no STEAM_COMPAT_DATA_PATH: Steam names the per-game folder")?;
+    let prefix = data.join(PREFIX_DIR);
+    let drive_c = prefix.join("drive_c");
+    match verb {
+        "getcompatpath" => {
+            let p = args.first().ok_or("getcompatpath needs a path")?;
+            Ok(Action::Print(compat_path(Path::new(p), &drive_c)))
+        }
+        "getnativepath" => {
+            let p = args.first().ok_or("getnativepath needs a path")?.to_string_lossy().into_owned();
+            let n = native_path(&p, &drive_c).ok_or_else(|| format!("getnativepath: no host path for {p}"))?;
+            let n = existing_case(&n);
+            Ok(Action::Print(n.to_string_lossy().into_owned()))
+        }
+        "destroyprefix" => Ok(Action::Skip(format!(
+            "destroyprefix: minwine removes nothing; its prefix {} holds the game's saves (remove it by hand)",
+            prefix.display()
+        ))),
+        "run" | "waitforexitandrun" | "runinprefix" => {
+            let exe = args.first().ok_or_else(|| format!("{verb} needs a program"))?;
+            let name = Path::new(exe).file_name().map(|n| n.to_string_lossy().to_ascii_lowercase());
+            // Steam's first-launch step: legacycompat's iscriptevaluator.exe
+            // runs the installscript.vdf redistributables (vcredist, DirectX,
+            // .NET). minwine brings its own CRT and Direct3D, and cannot run
+            // those installers yet: the step is skipped.
+            if name.as_deref() == Some("iscriptevaluator.exe") {
+                return Ok(Action::Skip(format!(
+                    "{verb}: skipped Steam's install-script step ({}): minwine cannot run the redistributable \
+                     installers yet, and brings its own CRT and Direct3D",
+                    Path::new(exe).display()
+                )));
+            }
+            let tool = minwine.parent().and_then(Path::parent).ok_or("the minwine binary has no tool folder")?;
+            let mut argv: Vec<OsString> = ["run", "--steam", "--console=none", "--prefix"].map(OsString::from).into();
+            argv.push(prefix.clone().into());
+            argv.push("--system32".into());
+            argv.push(tool.join("guest/system32").into());
+            let mut guest = Vec::new();
+            for name in GUEST_VARS {
+                if let Some(v) = env(name).filter(|v| !v.is_empty()) {
+                    guest.push(format!("{name}={}", v.to_string_lossy()));
+                }
+            }
+            if env("SteamAppId").is_none()
+                && let Some(id) = env("STEAM_COMPAT_APP_ID").filter(|v| !v.is_empty())
+            {
+                guest.push(format!("SteamAppId={}", id.to_string_lossy()));
+            }
+            // Where DXVK and vkd3d-proton keep their shader caches: in
+            // Steam's per-game shader folder when Steam names one (Steam
+            // removes it with the game), else where they keep them by
+            // default, the prefix's LocalAppData. Never the game's folder,
+            // which Steam owns. Their logs go to the prefix's `logs`.
+            let caches = env("STEAM_COMPAT_SHADER_PATH").filter(|v| !v.is_empty()).map(PathBuf::from);
+            if let Some(c) = &caches {
+                guest.push(format!("DXVK_SHADER_CACHE_PATH={}", compat_path(&c.join("DXVK_shader_cache"), &drive_c)));
+                guest.push(format!("VKD3D_SHADER_CACHE_PATH={}", compat_path(&c.join("vkd3d-proton"), &drive_c)));
+            }
+            let logs = prefix.join("logs");
+            guest.push(format!("DXVK_LOG_PATH={}", compat_path(&logs, &drive_c)));
+            for g in guest {
+                argv.push("--env".into());
+                argv.push(g.into());
+            }
+            argv.push("--".into());
+            argv.extend(args.iter().cloned());
+            let mut set = vec![(STEAM_LAUNCH_ENV.to_string(), OsString::from("1"))];
+            let mut unset = Vec::new();
+            // Mesa's cache in Steam's shader folder as Steam's layout has it,
+            // unless the launch names one: the single-file cache
+            // (`mesa_shader_cache_sf`), the one Steam's shader manager crawls
+            // after the game exits (its shader_log, D814 run c3) and the one
+            // Proton's runs of the game already filled.
+            if let Some(c) = &caches
+                && env("MESA_SHADER_CACHE_DIR").is_none()
+            {
+                set.push(("MESA_SHADER_CACHE_DIR".into(), c.clone().into()));
+                if env("MESA_DISK_CACHE_SINGLE_FILE").is_none() {
+                    set.push(("MESA_DISK_CACHE_SINGLE_FILE".into(), "1".into()));
+                }
+            }
+            // The host's own library and program paths, not the Steam
+            // runtime's (minwine is built against the host's libraries):
+            // steam.sh saves them as SYSTEM_LD_LIBRARY_PATH and SYSTEM_PATH
+            // before adding its runtime; without them, the library path's
+            // entries inside the Steam client's folder or a Steam runtime
+            // are dropped (inferred: steam.sh's own layout).
+            let ld = match env("SYSTEM_LD_LIBRARY_PATH") {
+                Some(v) => Some(v),
+                None => env("LD_LIBRARY_PATH").and_then(|v| {
+                    let client = env("STEAM_COMPAT_CLIENT_INSTALL_PATH").filter(|c| !c.is_empty());
+                    let kept = host_library_path(&v.to_string_lossy(), client.as_deref().map(Path::new));
+                    (kept != v.to_string_lossy()).then(|| kept.into())
+                }),
+            };
+            if let Some(v) = ld {
+                if v.is_empty() {
+                    unset.push("LD_LIBRARY_PATH".into())
+                } else {
+                    set.push(("LD_LIBRARY_PATH".into(), v))
+                }
+            }
+            if let Some(v) = env("SYSTEM_PATH").filter(|v| !v.is_empty()) {
+                set.push(("PATH".into(), v));
+            }
+            Ok(Action::Run { argv, set, unset, wait: verb == "waitforexitandrun" })
+        }
+        _ => Err(format!("unknown verb {verb:?}")),
+    }
+}
+
+/// One line in the folder's log, `<prefix>/steam-compat.log`.
+fn log(prefix: Option<&Path>, line: &str) {
+    eprintln!("minwine: steam-compat: {line}");
+    let Some(prefix) = prefix else { return };
+    if std::fs::create_dir_all(prefix).is_err() {
+        return;
+    }
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(prefix.join("steam-compat.log")) {
+        let _ = writeln!(f, "{secs} {line}");
+    }
+}
+
+/// `minwine steam-compat <verb> [args...]`.
+pub fn main(argv: &[OsString]) -> ExitCode {
+    let prefix =
+        std::env::var_os("STEAM_COMPAT_DATA_PATH").filter(|d| !d.is_empty()).map(|d| PathBuf::from(d).join(PREFIX_DIR));
+    let Some(verb) = argv.first().map(|v| v.to_string_lossy().into_owned()) else {
+        log(prefix.as_deref(), "need a verb");
+        return ExitCode::from(2);
+    };
+    let minwine = match std::env::current_exe() {
+        Ok(m) => m,
+        Err(e) => {
+            log(prefix.as_deref(), &format!("no minwine binary: {e}"));
+            return ExitCode::FAILURE;
+        }
+    };
+    let action = match plan(&verb, &argv[1..], &|n| std::env::var_os(n), &minwine) {
+        Ok(a) => a,
+        Err(e) => {
+            log(prefix.as_deref(), &e);
+            return ExitCode::FAILURE;
+        }
+    };
+    match action {
+        Action::Print(s) => {
+            println!("{s}");
+            ExitCode::SUCCESS
+        }
+        Action::Skip(why) => {
+            log(prefix.as_deref(), &why);
+            ExitCode::SUCCESS
+        }
+        Action::Run { argv: run, set, unset, wait } => {
+            let prefix = prefix.expect("plan needs the data path");
+            // The folders the run's logs and caches go to (DXVK and
+            // vkd3d-proton write only into existing ones).
+            for a in run.windows(2).filter(|w| w[0] == "--env").map(|w| w[1].to_string_lossy().into_owned()) {
+                for key in ["DXVK_LOG_PATH=", "DXVK_SHADER_CACHE_PATH=", "VKD3D_SHADER_CACHE_PATH="] {
+                    if let Some(dir) = a.strip_prefix(key).and_then(|w| native_path(w, &prefix.join("drive_c"))) {
+                        let _ = std::fs::create_dir_all(dir);
+                    }
+                }
+            }
+            let program = argv.get(1).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+            log(Some(&prefix), &format!("{verb} {program}"));
+            // The folder's runs hold its lock shared; waitforexitandrun takes
+            // it exclusively first, so it starts once the earlier runs ended.
+            let lock =
+                std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(prefix.join("session.lock"));
+            let lock = match lock {
+                Ok(f) => f,
+                Err(e) => {
+                    log(Some(&prefix), &format!("session lock: {e}"));
+                    return ExitCode::FAILURE;
+                }
+            };
+            if wait {
+                let _ = lock.lock();
+            }
+            let _ = lock.lock_shared();
+            let mut cmd = std::process::Command::new(&minwine);
+            cmd.args(&run);
+            for (k, v) in &set {
+                cmd.env(k, v);
+            }
+            for k in &unset {
+                cmd.env_remove(k);
+            }
+            match cmd.status() {
+                Ok(s) => {
+                    // A signal ends it as a shell reports one: 128 + signal.
+                    let code = s.code().unwrap_or_else(|| 128 + s.signal().unwrap_or(0));
+                    log(Some(&prefix), &format!("{verb} ended with status {code}"));
+                    ExitCode::from(code as u8)
+                }
+                Err(e) => {
+                    log(Some(&prefix), &format!("{verb}: {e}"));
+                    ExitCode::FAILURE
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    fn env_of(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<OsString> {
+        let m: HashMap<String, OsString> = pairs.iter().map(|(k, v)| (k.to_string(), OsString::from(v))).collect();
+        move |k| m.get(k).cloned()
+    }
+
+    fn os(a: &[&str]) -> Vec<OsString> {
+        a.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn paths_convert_both_ways() {
+        let c = Path::new("/d/minwine/drive_c");
+        assert_eq!(compat_path(Path::new("/games/a b/x.exe"), c), "Z:\\games\\a b\\x.exe");
+        assert_eq!(compat_path(Path::new("/d/minwine/drive_c/users/u"), c), "C:\\users\\u");
+        assert_eq!(native_path("Z:\\games\\x.exe", c), Some(PathBuf::from("/games/x.exe")));
+        assert_eq!(native_path("c:\\users\\u", c), Some(PathBuf::from("/d/minwine/drive_c/users/u")));
+        assert_eq!(native_path("D:\\x", c), None);
+        assert_eq!(native_path("x", c), None);
+    }
+
+    #[test]
+    fn a_launch_becomes_minwine_run_in_the_folder_s_own_subfolder() {
+        let env = env_of(&[
+            ("STEAM_COMPAT_DATA_PATH", "/s/compatdata/7"),
+            ("STEAM_COMPAT_SHADER_PATH", "/s/shadercache/7"),
+            ("SteamAppId", "7"),
+            ("SteamGameId", "7"),
+            ("SYSTEM_LD_LIBRARY_PATH", ""),
+            ("SYSTEM_PATH", "/usr/bin"),
+        ]);
+        let a = plan("waitforexitandrun", &os(&["/g/game.exe", "-x"]), &env, Path::new("/t/bin/minwine")).unwrap();
+        let Action::Run { argv, set, unset, wait } = a else { panic!("{a:?}") };
+        assert!(wait);
+        let argv: Vec<String> = argv.iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        let at = |s: &str| argv.iter().position(|a| a == s).unwrap();
+        assert_eq!(argv[at("--prefix") + 1], "/s/compatdata/7/minwine");
+        assert_eq!(argv[at("--system32") + 1], "/t/guest/system32");
+        assert!(argv.contains(&"SteamAppId=7".to_string()));
+        assert!(argv.contains(&"VKD3D_SHADER_CACHE_PATH=Z:\\s\\shadercache\\7\\vkd3d-proton".to_string()));
+        assert!(argv.contains(&"DXVK_SHADER_CACHE_PATH=Z:\\s\\shadercache\\7\\DXVK_shader_cache".to_string()));
+        assert!(argv.contains(&"DXVK_LOG_PATH=Z:\\s\\compatdata\\7\\minwine\\logs".to_string()));
+        assert_eq!(&argv[argv.len() - 3..], ["--", "/g/game.exe", "-x"]);
+        assert!(set.contains(&(STEAM_LAUNCH_ENV.into(), "1".into())));
+        assert!(set.contains(&("MESA_SHADER_CACHE_DIR".into(), "/s/shadercache/7".into())));
+        assert!(set.contains(&("MESA_DISK_CACHE_SINGLE_FILE".into(), "1".into())));
+        assert!(set.contains(&("PATH".into(), "/usr/bin".into())));
+        assert_eq!(unset, ["LD_LIBRARY_PATH"]);
+        let Action::Run { wait, .. } = plan("run", &os(&["/g/game.exe"]), &env, Path::new("/t/bin/minwine")).unwrap()
+        else {
+            panic!()
+        };
+        assert!(!wait);
+    }
+
+    #[test]
+    fn a_native_path_takes_the_folder_s_own_spelling() {
+        let d = std::env::temp_dir().join(format!("minwine-compat-case-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("drive_c/Users/minwine")).unwrap();
+        assert_eq!(existing_case(&d.join("drive_c/users/MINWINE/x")), d.join("drive_c/Users/minwine/x"));
+        assert_eq!(existing_case(&d.join("drive_c/Users")), d.join("drive_c/Users"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_steam_runtime_s_library_entries_are_dropped() {
+        let l = "/s/ubuntu12_32/steam-runtime/lib:/opt/x/lib:/s/ubuntu12_64:/home/u/steamrt64/pv/lib";
+        assert_eq!(host_library_path(l, Some(Path::new("/s"))), "/opt/x/lib");
+        let env = env_of(&[
+            ("STEAM_COMPAT_DATA_PATH", "/d"),
+            ("STEAM_COMPAT_CLIENT_INSTALL_PATH", "/s"),
+            ("LD_LIBRARY_PATH", "/s/a"),
+        ]);
+        let Action::Run { unset, .. } = plan("run", &os(&["/g/x.exe"]), &env, Path::new("/t/bin/minwine")).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(unset, ["LD_LIBRARY_PATH"]);
+    }
+
+    #[test]
+    fn the_install_script_step_and_destroyprefix_change_nothing() {
+        let env = env_of(&[("STEAM_COMPAT_DATA_PATH", "/s/compatdata/7")]);
+        let m = Path::new("/t/bin/minwine");
+        let a =
+            plan("run", &os(&["/s/legacycompat/iscriptevaluator.exe", "--get-current-step", "7"]), &env, m).unwrap();
+        assert!(matches!(a, Action::Skip(_)));
+        assert!(matches!(plan("destroyprefix", &[], &env, m).unwrap(), Action::Skip(_)));
+        assert!(plan("frobnicate", &[], &env, m).is_err());
+        assert!(plan("run", &[], &env, m).is_err());
+        assert!(plan("run", &os(&["/g/x.exe"]), &env_of(&[]), m).is_err(), "no data path");
+        assert_eq!(plan("getcompatpath", &os(&["/g/x.exe"]), &env, m).unwrap(), Action::Print("Z:\\g\\x.exe".into()));
+        assert_eq!(
+            plan("getnativepath", &os(&["C:\\users"]), &env, m).unwrap(),
+            Action::Print("/s/compatdata/7/minwine/drive_c/users".into())
+        );
+    }
+}

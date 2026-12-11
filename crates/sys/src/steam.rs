@@ -135,11 +135,18 @@ impl Client {
     /// own switch) and the environment is recorded ([`crate::hostenv::keep`]):
     /// whatever the library changes in it is put back after each of its
     /// calls (D804).
+    ///
+    /// Launched by Steam as its compatibility tool (`MINWINE_STEAM_LAUNCH=1`,
+    /// D814), the layer stays as Steam's launch environment set it: Steam's
+    /// shader pre-caching records into the game's own shader folder, as
+    /// under Proton. The environment is still recorded and put back.
     pub fn open(path: &CStr, app_id: Option<u32>) -> Result<Client, OpenError> {
         set_app_id(app_id);
-        // SAFETY: both strings are NUL-terminated; run as set_app_id, before
-        // the library and its threads exist.
-        unsafe { libc::setenv(c"DISABLE_VK_LAYER_VALVE_steam_fossilize_1".as_ptr(), c"1".as_ptr(), 1) };
+        if std::env::var_os("MINWINE_STEAM_LAUNCH").is_none_or(|v| v != "1") {
+            // SAFETY: both strings are NUL-terminated; run as set_app_id,
+            // before the library and its threads exist.
+            unsafe { libc::setenv(c"DISABLE_VK_LAYER_VALVE_steam_fossilize_1".as_ptr(), c"1".as_ptr(), 1) };
+        }
         crate::hostenv::keep();
         Self::load(path)
     }
