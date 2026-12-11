@@ -14,9 +14,13 @@ name: m11-steam-windows
 #   m11_version_probe.exe    the version a program sees for OS/subsystem
 #                            versions and a Windows 10 manifest (D791,
 #                            D799), and from which subsystem version, and
-#                            for which subsystem, Windows refuses the image
+#                            for which subsystem, Windows refuses the image;
+#                            six subsystem-10 copies each with one field of
+#                            God of War's (load config 0x100 or 0x70,
+#                            NET_RUN_FROM_SWAP, linker 14.16, 4 MiB reserve,
+#                            CheckSum; D806)
 #   m11_version_probe_pdata.exe  the same built with .pdata, subsystem-10
-#                            variants only (D799)
+#                            variants only (D799, D806)
 #   m11_security_probe.exe   SDDL, the token, BuildExplicitAccessWithNameW
 #                            and BuildSecurityDescriptorW (D793, D794,
 #                            D802), CreateWellKnownSid and CopySid (D802)

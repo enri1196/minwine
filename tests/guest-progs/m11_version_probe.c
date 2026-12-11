@@ -27,7 +27,14 @@
 // Native run 48656215886 (D799) saw os6-sub10 and os10-sub10 exit with
 // 0xC000007B before printing anything. The later variants look for why:
 // the subsystem version from which Windows refuses this image, and whether
-// a GUI program (as God of War is) is refused too. m11_version_probe_pdata
+// a GUI program (as God of War is) is refused too. Native run 48735496584
+// (D806) saw subsystem 6.3 and 10.0 refused for console and GUI alike, while
+// God of War (subsystem 10.0) runs. The "-loadconfig", "-loadconfig-min",
+// "-swaprun", "-linker14.16", "-reserve4m" and "-checksum" variants each
+// change one field of os10-sub10 toward God of War's headers: a load config
+// directory of 0x100 or 0x70 bytes (zero but its Size), the
+// NET_RUN_FROM_SWAP file characteristic, linker version 14.16, a 4 MiB stack
+// reserve, a computed CheckSum. m11_version_probe_pdata
 // is this probe built with unwind tables (.pdata, as God of War has): it
 // runs the subsystem-10 variants only, named "pdata-<variant>".
 //
@@ -166,23 +173,76 @@ static const char manifest[] =
     "</application></compatibility>\r\n"
     "</assembly>\r\n";
 
+/// One field of an OS 10.0 / subsystem 10.0 copy changed toward God of
+/// War (2018)'s headers (D806's proposed set): which.
+enum {
+    T_NONE,
+    T_LOADCONFIG,     // a load config directory of 0x100 bytes, as God of War's
+    T_LOADCONFIG_MIN, // a minimal load config directory of 0x70 bytes
+    T_SWAPRUN,        // IMAGE_FILE_NET_RUN_FROM_SWAP in the file characteristics
+    T_LINKER,         // linker version 14.16
+    T_RESERVE,        // SizeOfStackReserve 4 MiB
+    T_CHECKSUM,       // the optional header's CheckSum computed
+};
+
 typedef struct {
     const char *name;
     WORD os, sub, sub_minor;
-    int manifest, gui;
+    int manifest, gui, tweak;
 } variant;
+
+/// The load config directories a T_LOADCONFIG copy points at: zero but for
+/// their Size field (IMAGE_LOAD_CONFIG_DIRECTORY64's first DWORD), so no
+/// security cookie, guard or SEH data is claimed.
+__attribute__((used, aligned(16))) static const DWORD load_config_full[0x100 / 4] = {0x100};
+__attribute__((used, aligned(16))) static const DWORD load_config_min[0x70 / 4] = {0x70};
+
+/// The PE checksum of `n` bytes of `img` (the CheckSum field itself left
+/// out): 16-bit words summed with the carries folded in, plus the length.
+static DWORD pe_checksum(const BYTE *img, DWORD n, DWORD checksum_at) {
+    DWORD sum = 0;
+    for (DWORD i = 0; i + 1 < n; i += 2) {
+        if (i == checksum_at || i == checksum_at + 2)
+            continue;
+        sum += (DWORD)img[i] | (DWORD)img[i + 1] << 8;
+        sum = (sum & 0xFFFF) + (sum >> 16);
+    }
+    if (n & 1) {
+        sum += img[n - 1];
+        sum = (sum & 0xFFFF) + (sum >> 16);
+    }
+    sum = (sum & 0xFFFF) + (sum >> 16);
+    return sum + n;
+}
 
 #ifndef PROBE_PDATA
 static const variant variants[] = {
-    {"os6-sub6", 6, 6, 0, 0, 0},         {"os6-sub10", 6, 10, 0, 0, 0},     {"os10-sub6", 10, 6, 0, 0, 0},
-    {"os10-sub10", 10, 10, 0, 0, 0},     {"os6-sub6-win10", 6, 6, 0, 1, 0}, {"os10-sub6.2", 10, 6, 2, 0, 0},
-    {"os10-sub6.3", 10, 6, 3, 0, 0},     {"os10-sub10-gui", 10, 10, 0, 0, 1},
+    {"os6-sub6", 6, 6, 0, 0, 0, T_NONE},
+    {"os6-sub10", 6, 10, 0, 0, 0, T_NONE},
+    {"os10-sub6", 10, 6, 0, 0, 0, T_NONE},
+    {"os10-sub10", 10, 10, 0, 0, 0, T_NONE},
+    {"os6-sub6-win10", 6, 6, 0, 1, 0, T_NONE},
+    {"os10-sub6.2", 10, 6, 2, 0, 0, T_NONE},
+    {"os10-sub6.3", 10, 6, 3, 0, 0, T_NONE},
+    {"os10-sub10-gui", 10, 10, 0, 0, 1, T_NONE},
+    {"os10-sub10-loadconfig", 10, 10, 0, 0, 0, T_LOADCONFIG},
+    {"os10-sub10-loadconfig-min", 10, 10, 0, 0, 0, T_LOADCONFIG_MIN},
+    {"os10-sub10-swaprun", 10, 10, 0, 0, 0, T_SWAPRUN},
+    {"os10-sub10-linker14.16", 10, 10, 0, 0, 0, T_LINKER},
+    {"os10-sub10-reserve4m", 10, 10, 0, 0, 0, T_RESERVE},
+    {"os10-sub10-checksum", 10, 10, 0, 0, 0, T_CHECKSUM},
 };
 #else
 static const variant variants[] = {
-    {"pdata-os6-sub6", 6, 6, 0, 0, 0},
-    {"pdata-os10-sub10", 10, 10, 0, 0, 0},
-    {"pdata-os10-sub10-gui", 10, 10, 0, 0, 1},
+    {"pdata-os6-sub6", 6, 6, 0, 0, 0, T_NONE},
+    {"pdata-os10-sub10", 10, 10, 0, 0, 0, T_NONE},
+    {"pdata-os10-sub10-gui", 10, 10, 0, 0, 1, T_NONE},
+    {"pdata-os10-sub10-loadconfig", 10, 10, 0, 0, 0, T_LOADCONFIG},
+    {"pdata-os10-sub10-loadconfig-min", 10, 10, 0, 0, 0, T_LOADCONFIG_MIN},
+    {"pdata-os10-sub10-swaprun", 10, 10, 0, 0, 0, T_SWAPRUN},
+    {"pdata-os10-sub10-linker14.16", 10, 10, 0, 0, 0, T_LINKER},
+    {"pdata-os10-sub10-reserve4m", 10, 10, 0, 0, 0, T_RESERVE},
+    {"pdata-os10-sub10-checksum", 10, 10, 0, 0, 0, T_CHECKSUM},
 };
 #endif
 
@@ -205,6 +265,31 @@ static int write_copy(const variant *v) {
     *(WORD *)(opt + 50) = v->sub_minor;
     if (v->gui)
         *(WORD *)(opt + 68) = IMAGE_SUBSYSTEM_WINDOWS_GUI; // Subsystem
+    BYTE *base = (BYTE *)GetModuleHandleW(0);
+    switch (v->tweak) {
+    case T_LOADCONFIG: // DataDirectory[IMAGE_DIRECTORY_ENTRY_LOAD_CONFIG]
+        *(DWORD *)(opt + 192) = (DWORD)((const BYTE *)load_config_full - base);
+        *(DWORD *)(opt + 196) = sizeof load_config_full;
+        break;
+    case T_LOADCONFIG_MIN:
+        *(DWORD *)(opt + 192) = (DWORD)((const BYTE *)load_config_min - base);
+        *(DWORD *)(opt + 196) = sizeof load_config_min;
+        break;
+    case T_SWAPRUN: // FileHeader.Characteristics
+        *(WORD *)(image + pe + 22) |= IMAGE_FILE_NET_RUN_FROM_SWAP;
+        break;
+    case T_LINKER: // MajorLinkerVersion, MinorLinkerVersion
+        opt[2] = 14;
+        opt[3] = 16;
+        break;
+    case T_RESERVE: // SizeOfStackReserve
+        *(ULONGLONG *)(opt + 72) = 4 << 20;
+        break;
+    }
+    // The checksum last, over the copy as written.
+    *(DWORD *)(opt + 64) = 0;
+    if (v->tweak == T_CHECKSUM)
+        *(DWORD *)(opt + 64) = pe_checksum(image, n, (DWORD)(opt + 64 - image));
     f = CreateFileW(exe_path, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
     if (f == INVALID_HANDLE_VALUE)
         return (int)GetLastError();
