@@ -175,6 +175,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         Some("run") => return target_run::run(root, &load(root)?, &target_run::parse_run_options(&args[1..])?),
         Some("fixtures") if args.len() == 1 => return target_run::write_fixtures(root),
         Some("frametimes-compare") => return target_run::frametimes_compare(&args[1..]),
+        Some("timings-compare") => return target_run::timings_compare(&args[1..]),
         _ => {}
     }
     let (mut check_only, mut tier, mut status) = (false, None, None);

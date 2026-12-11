@@ -94,7 +94,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   run's System32. With release DLLs, minwine's p95 and p99 are within
   1 % of Proton's, its frame-time stdev is 0.217 ms against 0.153, and
   it uses slightly less CPU. `MINWINE_TRACE_WAITS` records waits for
-  diagnosis (D820). The Witcher 3's comparison is still to do.
+  diagnosis (D820). Release runs, the bench and `compat-tool install`
+  now refuse a debug or changed guest DLL set (D821). The heavier God of
+  War comparison (launch, New Game, frame times) is parked by the user
+  with no numbers claimed; its runner steps and the opening case are
+  kept, and the game offers no uncapped measurement through its own
+  settings (D822). The Witcher 3's comparison is still to do.
   minwine is now a Steam compatibility tool: `cargo xtask compat-tool
   install` copies the release build into
   `compatibilitytools.d/minwine` (D812). `minwine steam-compat` maps

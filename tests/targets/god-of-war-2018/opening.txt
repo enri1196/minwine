@@ -1,0 +1,215 @@
+# God of War (2018): launch to the main menu, New Game to the first
+# gameplay control, and the frame times there; minwine against Proton (D822).
+# Format: xtask/src/target_run.rs. The setup is case.txt's (D819): the
+# user's own Steam copy in place and read-only, the Crashpad files blank,
+# the running Steam client, D815's private sink, sway with GLES2 at
+# 1920x1080, DXVK's vsync and frame cap off on both engines.
+#
+# warmup (a fresh prefix): the first-run screens as in case.txt, then the
+# main menu for 60 s. Its profile folder is kept as the state `menu`.
+#
+# warm-opening, then m1 to m5: each launch starts from `menu` (load-state),
+# so all start from the same save. No input until the main menu.
+#   - logos: the first logo frame (Sony's, the region around its text
+#     brighter than luma 5);
+#   - menu: the interactive main menu, its three items' text (the masked
+#     main-menu.ppm) within 24 of the reference;
+#   - a harmless key (D809), Return on NEW GAME; difficulty: the SELECT
+#     DIFFICULTY items' text (difficulty.ppm) shown;
+#   - confirm: the mark just before Return on "Give me a balanced
+#     experience", the default;
+#   - prompt: the first gameplay control, "Press <mouse> to swing the
+#     Leviathan Axe." (axe-prompt.ppm, the text after the icon);
+#   - 5 s later MangoHud logs 60 s (log-frames), standing at the prompt
+#     with no input: the game's own frame cap holds (160 fps), D822;
+#   - then the run ends (end).
+# warm-opening warms the opening's caches and is left out of timings.tsv.
+#
+# Waits poll every 200 ms (POLL); marks are when the matching capture
+# started, in ms since the engine's launch.
+installed = GodOfWar
+blank = exec/crs-handler.exe
+blank = exec/crs-uploader.exe
+steam-app = 1593500
+audio = private-sink
+compositor = gles2 1920x1080
+profile-state = Saved Games/God of War
+
+[run warmup]
+exe = GoW.exe
+env = DXVK_CONFIG=dxgi.syncInterval=0;dxgi.maxFrameRate=0
+timeout-seconds = 330
+save-state = menu
+step = sleep 90000
+step = capture warmup-brightness
+step = key F12          # harmless: the press the game drops (D809)
+step = sleep 2000
+step = key Return       # the brightness screen: Confirm
+step = sleep 58000
+step = capture warmup-data-collection
+step = key F12
+step = sleep 2000
+step = key Escape       # the data-collection dialog: Decline
+step = wait-like warmup-menu main-menu.ppm 130 300 24 60
+step = sleep 60000
+step = capture warmup-idle
+step = end
+check = timed-out
+check = output-line dxvk/GoW_d3d11.log *DXVK*
+
+[run warm-opening]
+exe = GoW.exe
+env = DXVK_CONFIG=dxgi.syncInterval=0;dxgi.maxFrameRate=0
+timeout-seconds = 400
+load-state = menu
+step = wait-luma logos above 5 560 480 800 140 240
+step = wait-like menu main-menu.ppm 130 300 24 240
+step = sleep 2000
+step = key F12
+step = sleep 1500
+step = key Return       # NEW GAME
+step = wait-like difficulty difficulty.ppm 184 365 24 30
+step = sleep 2000
+step = mark confirm
+step = key Return       # Give me a balanced experience (the default)
+step = wait-like prompt axe-prompt.ppm 882 966 24 180
+step = sleep 5000
+step = capture prompt
+step = end
+check = timed-out
+check = output-line dxvk/GoW_d3d11.log *DXVK*
+
+[run m1]
+exe = GoW.exe
+env = DXVK_CONFIG=dxgi.syncInterval=0;dxgi.maxFrameRate=0
+timeout-seconds = 400
+load-state = menu
+save-state = m1-end
+frametimes = mangohud step 60
+step = wait-luma logos above 5 560 480 800 140 240
+step = wait-like menu main-menu.ppm 130 300 24 240
+step = sleep 2000
+step = key F12
+step = sleep 1500
+step = key Return       # NEW GAME
+step = wait-like difficulty difficulty.ppm 184 365 24 30
+step = sleep 2000
+step = mark confirm
+step = key Return       # Give me a balanced experience (the default)
+step = wait-like prompt axe-prompt.ppm 882 966 24 180
+step = sleep 5000
+step = capture prompt
+step = log-frames
+step = sleep 62000
+step = capture end
+step = end
+check = timed-out
+check = output-line dxvk/GoW_d3d11.log *DXVK*
+
+[run m2]
+exe = GoW.exe
+env = DXVK_CONFIG=dxgi.syncInterval=0;dxgi.maxFrameRate=0
+timeout-seconds = 400
+load-state = menu
+save-state = m2-end
+frametimes = mangohud step 60
+step = wait-luma logos above 5 560 480 800 140 240
+step = wait-like menu main-menu.ppm 130 300 24 240
+step = sleep 2000
+step = key F12
+step = sleep 1500
+step = key Return       # NEW GAME
+step = wait-like difficulty difficulty.ppm 184 365 24 30
+step = sleep 2000
+step = mark confirm
+step = key Return       # Give me a balanced experience (the default)
+step = wait-like prompt axe-prompt.ppm 882 966 24 180
+step = sleep 5000
+step = capture prompt
+step = log-frames
+step = sleep 62000
+step = capture end
+step = end
+check = timed-out
+check = output-line dxvk/GoW_d3d11.log *DXVK*
+
+[run m3]
+exe = GoW.exe
+env = DXVK_CONFIG=dxgi.syncInterval=0;dxgi.maxFrameRate=0
+timeout-seconds = 400
+load-state = menu
+save-state = m3-end
+frametimes = mangohud step 60
+step = wait-luma logos above 5 560 480 800 140 240
+step = wait-like menu main-menu.ppm 130 300 24 240
+step = sleep 2000
+step = key F12
+step = sleep 1500
+step = key Return       # NEW GAME
+step = wait-like difficulty difficulty.ppm 184 365 24 30
+step = sleep 2000
+step = mark confirm
+step = key Return       # Give me a balanced experience (the default)
+step = wait-like prompt axe-prompt.ppm 882 966 24 180
+step = sleep 5000
+step = capture prompt
+step = log-frames
+step = sleep 62000
+step = capture end
+step = end
+check = timed-out
+check = output-line dxvk/GoW_d3d11.log *DXVK*
+
+[run m4]
+exe = GoW.exe
+env = DXVK_CONFIG=dxgi.syncInterval=0;dxgi.maxFrameRate=0
+timeout-seconds = 400
+load-state = menu
+save-state = m4-end
+frametimes = mangohud step 60
+step = wait-luma logos above 5 560 480 800 140 240
+step = wait-like menu main-menu.ppm 130 300 24 240
+step = sleep 2000
+step = key F12
+step = sleep 1500
+step = key Return       # NEW GAME
+step = wait-like difficulty difficulty.ppm 184 365 24 30
+step = sleep 2000
+step = mark confirm
+step = key Return       # Give me a balanced experience (the default)
+step = wait-like prompt axe-prompt.ppm 882 966 24 180
+step = sleep 5000
+step = capture prompt
+step = log-frames
+step = sleep 62000
+step = capture end
+step = end
+check = timed-out
+check = output-line dxvk/GoW_d3d11.log *DXVK*
+
+[run m5]
+exe = GoW.exe
+env = DXVK_CONFIG=dxgi.syncInterval=0;dxgi.maxFrameRate=0
+timeout-seconds = 400
+load-state = menu
+save-state = m5-end
+frametimes = mangohud step 60
+step = wait-luma logos above 5 560 480 800 140 240
+step = wait-like menu main-menu.ppm 130 300 24 240
+step = sleep 2000
+step = key F12
+step = sleep 1500
+step = key Return       # NEW GAME
+step = wait-like difficulty difficulty.ppm 184 365 24 30
+step = sleep 2000
+step = mark confirm
+step = key Return       # Give me a balanced experience (the default)
+step = wait-like prompt axe-prompt.ppm 882 966 24 180
+step = sleep 5000
+step = capture prompt
+step = log-frames
+step = sleep 62000
+step = capture end
+step = end
+check = timed-out
+check = output-line dxvk/GoW_d3d11.log *DXVK*

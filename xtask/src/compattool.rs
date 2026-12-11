@@ -7,6 +7,8 @@
 //! - `bin/minwine` and `bin/minwine-child` (from `target/release/`);
 //! - `guest/system32` and `guest/licenses` (from `target/guest/`: the
 //!   guest DLLs, DXVK and vkd3d-proton with their licences);
+//! - `guest/system32.profile`, the guest DLL set's profile marker (D821):
+//!   install takes only a release set whose files still match it;
 //! - `compatibilitytool.vdf` (display name "minwine", from windows to
 //!   linux) and `toolmanifest.vdf` (the entry point
 //!   `/bin/minwine steam-compat %verb%`, no Steam Linux Runtime: minwine
@@ -21,6 +23,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::guest;
 use crate::util::{self, Result};
 
 /// The tool's folder name and Steam's internal name for it.
@@ -65,11 +68,12 @@ pub(crate) fn steam_root(given: Option<PathBuf>) -> Result<PathBuf> {
 
 /// The files `install` copies: (source under the checkout, destination
 /// under the tool folder).
-fn sources(root: &Path) -> [(PathBuf, &'static str); 4] {
+fn sources(root: &Path) -> [(PathBuf, &'static str); 5] {
     [
         (root.join("target/release/minwine"), "bin/minwine"),
         (root.join("target/release/minwine-child"), "bin/minwine-child"),
         (root.join("target/guest/system32"), "guest/system32"),
+        (guest::marker_path(&root.join(guest::SYSTEM32)), "guest/system32.profile"),
         (root.join("target/guest/licenses"), "guest/licenses"),
     ]
 }
@@ -95,7 +99,7 @@ fn copy_tree(src: &Path, dst: &Path) -> Result<u64> {
 
 /// The commit the checkout is at, for the marker, with `+changes` when the
 /// working tree differs from it.
-fn commit(root: &Path) -> String {
+pub(crate) fn commit(root: &Path) -> String {
     let git = |args: &[&str]| {
         std::process::Command::new("git")
             .arg("-C")
@@ -137,11 +141,14 @@ fn same_tree(a: &Path, b: &Path) -> bool {
 /// Write the tool into `tools/minwine`: built beside it first, then put in
 /// place, so a failed copy leaves the installed tool as it was.
 pub fn install(root: &Path, tools: &Path) -> Result<PathBuf> {
+    // D821: only a release guest DLL set whose files match its marker.
+    guest::require_release(&root.join(guest::SYSTEM32), "compat-tool install")?;
     for (src, _) in sources(root) {
         if !src.exists() {
             return Err(format!(
-                "compat-tool: {} is missing; run `cargo build --release -p cli`, `cargo xtask guest-dlls`, `cargo xtask dxvk-stage` and `cargo xtask vkd3d-stage` first",
-                src.display()
+                "compat-tool: {} is missing; run `cargo build --release -p cli`, `{}`, `cargo xtask dxvk-stage` and `cargo xtask vkd3d-stage` first",
+                src.display(),
+                guest::REBUILD
             ));
         }
     }
@@ -211,28 +218,39 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
                 println!("compat-tool: not installed in {}", tools.display());
             }
         }
-        Some("status") => {
-            let dest = tools.join(NAME);
-            match util::read(&dest.join(MARKER)) {
-                Ok(m) => {
-                    let installed = m.lines().find_map(|l| l.strip_prefix("commit ")).unwrap_or("unknown").to_string();
-                    let same = same_build(root, &dest);
-                    println!(
-                        "compat-tool: installed at {} from commit {installed}; {}",
-                        dest.display(),
-                        if same {
-                            "it is the checkout's current build"
-                        } else {
-                            "the checkout's build differs (reinstall to update)"
-                        }
-                    );
-                }
-                Err(_) => println!("compat-tool: not installed in {}", tools.display()),
-            }
-        }
+        Some("status") => println!("{}", status(root, &tools)),
         _ => return Err("usage: compat-tool install|uninstall|status [--steam-root DIR]".into()),
     }
     Ok(())
+}
+
+/// `status`'s report: the installed tool's commit, its guest DLL set's
+/// profile and commit (D821), and whether it is the checkout's build.
+fn status(root: &Path, tools: &Path) -> String {
+    let dest = tools.join(NAME);
+    let Ok(m) = util::read(&dest.join(MARKER)) else {
+        return format!("compat-tool: not installed in {}", tools.display());
+    };
+    let installed = m.lines().find_map(|l| l.strip_prefix("commit ")).unwrap_or("unknown").to_string();
+    let set = match guest::inspect(&dest.join("guest/system32")) {
+        guest::SetState::Matches(g) => format!("a {} guest DLL set from commit {}", g.profile.name(), g.commit),
+        guest::SetState::Changed(g, why) => format!(
+            "a {} guest DLL set from commit {} that no longer matches its marker ({why})",
+            g.profile.name(),
+            g.commit
+        ),
+        guest::SetState::Unmarked => "a guest DLL set of unknown profile (no marker: installed before D821)".into(),
+        guest::SetState::Unreadable(e) => format!("a guest DLL set whose marker cannot be read ({e})"),
+    };
+    format!(
+        "compat-tool: installed at {} from commit {installed}, with {set}; {}",
+        dest.display(),
+        if same_build(root, &dest) {
+            "it is the checkout's current build"
+        } else {
+            "the checkout's build differs (reinstall to update)"
+        }
+    )
 }
 
 #[cfg(test)]
@@ -254,10 +272,16 @@ mod tests {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, body).unwrap();
         }
+        let sys32 = root.join(guest::SYSTEM32);
+        guest::write_marker(&sys32, guest::Profile::Release, "abc", vec!["d3d11.dll".into()]).unwrap();
         let tools = base.join("Steam/compatibilitytools.d");
         let other = tools.join("Proton-x");
         std::fs::create_dir_all(&other).unwrap();
+        assert!(status(&root, &tools).contains("not installed"));
         let dest = install(&root, &tools).unwrap();
+        assert!(dest.join("guest/system32.profile").is_file());
+        let s = status(&root, &tools);
+        assert!(s.contains("a release guest DLL set from commit abc") && s.contains("current build"), "{s}");
         assert_eq!(std::fs::read_to_string(dest.join("bin/minwine")).unwrap(), "m");
         assert_eq!(std::fs::read_to_string(dest.join("guest/system32/d3d11.dll")).unwrap(), "d");
         let manifest = std::fs::read_to_string(dest.join("toolmanifest.vdf")).unwrap();
@@ -281,6 +305,40 @@ mod tests {
         // A folder named minwine that is not the tool is left alone.
         std::fs::create_dir_all(tools.join(NAME)).unwrap();
         assert!(uninstall(&tools).is_err() && install(&root, &tools).is_err());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// D821: install takes only a release set whose files match its
+    /// marker, and refuses before writing anything under the Steam root.
+    #[test]
+    fn install_refuses_a_debug_unmarked_or_changed_guest_set() {
+        let base = std::env::temp_dir().join(format!("minwine-compat-tool-set-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("repo");
+        for f in ["target/release/minwine", "target/release/minwine-child", "target/guest/licenses/l.txt"] {
+            let p = root.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, "x").unwrap();
+        }
+        let sys32 = root.join(guest::SYSTEM32);
+        std::fs::create_dir_all(&sys32).unwrap();
+        std::fs::write(sys32.join("ntdll.dll"), "n").unwrap();
+        let steam = base.join("Steam");
+        let tools = steam.join("compatibilitytools.d");
+        let refused = |want: &str| {
+            let e = install(&root, &tools).unwrap_err();
+            assert!(e.starts_with("compat-tool install: ") && e.contains(want), "{e}");
+            assert!(e.contains("Run `cargo xtask guest-dlls --release` first"), "{e}");
+            assert!(!steam.exists(), "nothing written under the Steam root");
+        };
+        refused("has no profile marker");
+        guest::write_marker(&sys32, guest::Profile::Debug, "abc", vec!["ntdll.dll".into()]).unwrap();
+        refused("holds a debug guest DLL set");
+        guest::write_marker(&sys32, guest::Profile::Release, "abc", vec!["ntdll.dll".into()]).unwrap();
+        std::fs::write(sys32.join("ntdll.dll"), "debug build").unwrap();
+        refused("no longer matches its marker");
+        guest::write_marker(&sys32, guest::Profile::Release, "abc", vec!["ntdll.dll".into()]).unwrap();
+        assert!(install(&root, &tools).is_ok());
         let _ = std::fs::remove_dir_all(&base);
     }
 }

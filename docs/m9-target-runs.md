@@ -103,8 +103,12 @@ states) are in `tests/targets/manifest.txt`. `cargo xtask targets` lists them;
   is accepted and changes nothing (D741, the user's call of 2026-12-07).
   `metadata.json` names the profile (`engine.profile`). The guest DLLs are
   whatever `target/guest/system32` holds, hashed in
-  `system32.sha256sums`: build them with `cargo xtask guest-dlls --release`
-  for a run that measures speed. Chocolate Doom's timedemo, the timed
+  `system32.sha256sums`. A release engine run refuses that set unless
+  `target/guest/system32.profile`, the marker `cargo xtask guest-dlls`
+  writes, says it is a release set and its files still match it (D821);
+  build them with `cargo xtask guest-dlls --release`. A `--debug` run
+  takes any set. `metadata.json` records the marker's profile, commit and
+  set hash (`engine.guest_set`). Chocolate Doom's timedemo, the timed
   target, ends in about 220 realtics with both release builds and 267
   with the debug engine (GE-Proton 11-7: 240 to 250;
   `docs/m9-evidence/task46-doom-perf/`).

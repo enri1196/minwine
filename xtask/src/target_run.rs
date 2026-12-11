@@ -23,8 +23,13 @@
 //!                                           Steam client is needed
 //! audio = private-sink                      sound into an owned PipeWire
 //!                                           instance only (D815)
+//! network = none                            an installed game in a private
+//!                                           network namespace (D822)
 //! compositor = pixman|gles2 <W>x<H>         sway's renderer and output size
 //!                                           (default pixman 1280x800)
+//! profile-state = <path>                    a folder under the guest user's
+//!                                           profile that runs keep and put
+//!                                           back (D822)
 //!
 //! [run <name>]                              one launch, in file order
 //! exe = <staged path>
@@ -32,10 +37,18 @@
 //! env = NAME=value                          the program's (guest) environment
 //! host-env = NAME=value                     the engine process's environment
 //! timeout-seconds = <1..3600>
-//! frametimes = mangohud <start s> <seconds> MangoHud's frame-time log
+//! frametimes = mangohud <start s>|step <seconds>
+//!                                           MangoHud's frame-time log
+//! load-state = <name>                       put a kept profile state in place
+//!                                           before the launch (D822)
+//! save-state = <name>                       keep the profile state after it
 //! step = sleep <ms> | wait-window <title glob> [seconds] | launch <arg>...
 //!      | key <[ctrl+|alt+|shift+|super+]key>... | text <string>
 //!      | click <x> <y> [left|middle|right] | capture <name> [<x> <y> <w> <h>]
+//!      | mark <name> | log-frames | end
+//!      | wait-like <name> <fixture.ppm> <x> <y> <max difference> <seconds>
+//!      | wait-unlike <name> <fixture.ppm> <x> <y> <min difference> <seconds>
+//!      | wait-luma <name> above|below <level> <x> <y> <w> <h> <seconds>
 //! check = exit <code> | timed-out | stdout-line <glob> | stderr-line <glob>
 //!       | stdout-count <n> <glob> | stderr-count <n> <glob>
 //!       | file-sha256 <staged path> <sha256> | file-same <staged path> <fixture>
@@ -132,7 +145,37 @@
 //! and its fps), min, max, sample standard deviation and mean fps
 //! (`frame_stats`), written to `frametimes.tsv` (one row per such run) and
 //! `result.json`. `targets frametimes-compare <runA> <runB>` compares two
-//! runs' tables.
+//! runs' tables. With `frametimes = mangohud step <seconds>` the log starts
+//! at the run's `log-frames` step instead: MangoHud listens on an abstract
+//! control socket (its `control` option, one name per run) and the step
+//! sends it `:logging=1;` (D822). The table also has the 0.1% low and the
+//! mean of MangoHud's `cpu_load` and `gpu_load` columns.
+//!
+//! **Time marks** (D822). `mark <name>` records the time since the
+//! engine's launch (its spawn). `wait-like` and `wait-luma` poll the output
+//! with `grim -t ppm` every [`POLL`] within their seconds: `wait-like` until
+//! the region at `x y` the size of the PPM fixture beside the case file
+//! differs from it by at most `max difference` (the mean absolute
+//! difference of the samples, 0 to 255; the fixture's magenta pixels,
+//! `255 0 255`, are not compared), `wait-unlike` until the difference is
+//! above `min difference` (the screen went away), `wait-luma` until the region's
+//! mean BT.601 luma, captured at 1/[`LUMA_SCALE`] of its size, is above or
+//! below `level`. Its mark is when the matching capture started, with the
+//! poll before it; the matching capture is kept as `capture-<name>.ppm`.
+//! The marks go into `result.json` and, but for runs named `warm...`,
+//! `timings.tsv`; `targets
+//! timings-compare <runA> <runB>` compares the intervals between them.
+//!
+//! `end`, the last step of a run that ends by its timeout, stops it there
+//! as the timeout would (D822).
+//!
+//! **Profile state** (D822). `profile-state` names a folder under the
+//! guest user's profile (`drive_c/Users/<user>` under minwine,
+//! `pfx/drive_c/users/steamuser` under Proton). `save-state = <name>`
+//! copies it into `<run>/states/<name>` after the launch;
+//! `load-state = <name>` replaces it with that copy before the launch, so
+//! every measured launch starts from the same save. Each records its
+//! files, bytes and digest.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -146,6 +189,7 @@ use crate::bench;
 use crate::compattool;
 use crate::conformance::{self, Ended};
 use crate::corpus::{self, safe_relative};
+use crate::guest;
 use crate::m9check::{self, Json};
 use crate::sway;
 use crate::targets::{self, Target};
@@ -175,6 +219,12 @@ const STOP_GRACE: Duration = Duration::from_secs(5);
 /// How long `private-sink` may take to come up, and to write its files.
 const AUDIO_READY: Duration = Duration::from_secs(30);
 const AUDIO_STOP: Duration = Duration::from_secs(60);
+/// A `wait-like` or `wait-luma` step's polls start this far apart (D822).
+pub const POLL: Duration = Duration::from_millis(200);
+/// `wait-luma` captures its region at 1/LUMA_SCALE of its size (D822).
+pub const LUMA_SCALE: u32 = 8;
+/// A `wait-luma` region's least width and height, in output pixels.
+const LUMA_MIN: u32 = 8;
 const NAMED_KEYS: [&str; 15] = [
     "Return",
     "Escape",
@@ -264,6 +314,33 @@ pub enum Step {
         name: String,
         region: Option<Region>,
     },
+    /// A named time mark: the time since the launch (D822).
+    Mark(String),
+    /// Poll the output until it shows `screen`; a time mark (D822).
+    Wait {
+        name: String,
+        screen: Screen,
+        limit: Duration,
+    },
+    /// Start MangoHud's log through its control socket (D822).
+    LogFrames,
+    /// End the run here, as its timeout would (D822).
+    End,
+}
+
+/// What a `wait-like` or `wait-luma` step waits for on the output (D822).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Screen {
+    /// The region at `at` the size of the PPM fixture `file` looks like it:
+    /// the mean absolute difference of their samples (0 to 255) is at most
+    /// `max`.
+    Like { file: String, at: (u32, u32), max: u32 },
+    /// The same region no longer looks like the fixture: the difference
+    /// is above `min` (a screen that went away).
+    Unlike { file: String, at: (u32, u32), min: u32 },
+    /// The region's mean luma (BT.601, 0 to 255), captured at
+    /// [`LUMA_SCALE`], is above (or below) `level`.
+    Luma { region: Region, above: bool, level: u32 },
 }
 
 impl Step {
@@ -271,7 +348,7 @@ impl Step {
     fn tool(&self) -> Option<&'static str> {
         match self {
             Step::Click(..) => Some("swaymsg"),
-            Step::Capture { .. } => Some("grim"),
+            Step::Capture { .. } | Step::Wait { .. } => Some("grim"),
             _ => None,
         }
     }
@@ -317,11 +394,25 @@ pub struct Run {
     /// Variables set on the engine's own process (`host-env`).
     pub host_env: Vec<(String, String)>,
     pub timeout: Duration,
-    /// MangoHud's log: from this many seconds, for this many seconds.
-    pub frametimes: Option<(u64, u64)>,
+    /// MangoHud's log: from when, for this many seconds.
+    pub frametimes: Option<(LogFrom, u64)>,
+    /// The profile state put in place before the launch (D822).
+    pub load_state: Option<String>,
+    /// The name the profile state is kept under after the launch (D822).
+    pub save_state: Option<String>,
     pub steps: Vec<Step>,
     /// Each with its case-file text, for reports.
     pub checks: Vec<(Check, String)>,
+}
+
+/// When a measured run's MangoHud log starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LogFrom {
+    /// This many seconds after MangoHud starts (`autostart_log`).
+    Seconds(u64),
+    /// At the run's `log-frames` step, through MangoHud's control socket
+    /// (D822).
+    Step,
 }
 
 impl Run {
@@ -347,6 +438,11 @@ pub struct Case {
     pub audio: bool,
     /// sway's renderer and output size (no shared runtime here).
     pub compositor: sway::Options,
+    /// The folder under the guest user's profile that `load-state` and
+    /// `save-state` replace and keep (D822).
+    pub profile_state: Option<String>,
+    /// An installed game without a network (`network = none`, D822).
+    pub no_network: bool,
     pub runs: Vec<Run>,
 }
 
@@ -426,6 +522,40 @@ fn parse_step(v: &str, size: (u32, u32)) -> std::result::Result<Step, String> {
             };
             Ok(Step::Capture { name: name.to_string(), region })
         }
+        ("mark", [name]) if identifier(name) => Ok(Step::Mark(name.to_string())),
+        ("log-frames", []) => Ok(Step::LogFrames),
+        ("end", []) => Ok(Step::End),
+        (kind @ ("wait-like" | "wait-unlike"), [name, file, x, y, limit, secs]) if identifier(name) => {
+            safe_relative(file)?;
+            if !file.ends_with(".ppm") {
+                return Err(format!("{kind}: {file:?} is not a .ppm fixture"));
+            }
+            let px = |s: &str| s.parse::<u32>().map_err(|_| format!("{s:?} is not a pixel count"));
+            let (x, y, limit) = (px(x)?, px(y)?, px(limit)?);
+            if x >= size.0 || y >= size.1 || limit > 255 {
+                return Err(format!("{kind} {rest:?}: the place must lie inside the output, the limit at most 255"));
+            }
+            let (file, at) = (file.to_string(), (x, y));
+            let screen = if kind == "wait-like" {
+                Screen::Like { file, at, max: limit }
+            } else {
+                Screen::Unlike { file, at, min: limit }
+            };
+            Ok(Step::Wait { name: name.to_string(), screen, limit: Duration::from_secs(num(secs)?) })
+        }
+        ("wait-luma", [name, way @ ("above" | "below"), level, x, y, w, h, secs]) if identifier(name) => {
+            let px = |s: &str| s.parse::<u32>().map_err(|_| format!("{s:?} is not a pixel count"));
+            let (level, x, y, w, h) = (px(level)?, px(x)?, px(y)?, px(w)?, px(h)?);
+            let fits = w >= LUMA_MIN && h >= LUMA_MIN && x + w <= size.0 && y + h <= size.1;
+            if !fits || level > 255 {
+                return Err(format!(
+                    "wait-luma {rest:?}: the region must lie inside the output, at least {LUMA_MIN} pixels each way, \
+                     the level at most 255"
+                ));
+            }
+            let screen = Screen::Luma { region: (x, y, w, h), above: *way == "above", level };
+            Ok(Step::Wait { name: name.to_string(), screen, limit: Duration::from_secs(num(secs)?) })
+        }
         _ => Err(format!("unknown or malformed step {v:?}")),
     }
 }
@@ -487,6 +617,8 @@ pub fn parse_case(id: &str, name: &str, text: &str) -> Result<Case> {
         steam_app: None,
         audio: false,
         compositor: sway::Options::default(),
+        profile_state: None,
+        no_network: false,
         runs: Vec::new(),
     };
     let mut timeouts: Vec<bool> = Vec::new();
@@ -505,6 +637,8 @@ pub fn parse_case(id: &str, name: &str, text: &str) -> Result<Case> {
                 host_env: Vec::new(),
                 timeout: Duration::from_secs(DEFAULT_TIMEOUT_SECS),
                 frametimes: None,
+                load_state: None,
+                save_state: None,
                 steps: Vec::new(),
                 checks: Vec::new(),
             });
@@ -571,9 +705,15 @@ pub fn parse_case(id: &str, name: &str, text: &str) -> Result<Case> {
                     case.steam_app = Some(app.to_string())
                 }
                 ("audio", ["private-sink"]) if !case.audio => case.audio = true,
+                ("network", ["none"]) if !case.no_network => case.no_network = true,
                 ("compositor", [renderer, size]) if sway::RENDERERS.contains(renderer) => {
                     let size = output_size(size).ok_or_else(|| at(format!("compositor: bad size {size:?}")))?;
                     case.compositor = sway::Options { renderer: renderer.to_string(), size, runtime: None };
+                }
+                // A path with spaces (`Saved Games/...`): the whole value.
+                ("profile-state", [_, ..]) if case.profile_state.is_none() => {
+                    safe_relative(v).map_err(at)?;
+                    case.profile_state = Some(v.to_string());
                 }
                 _ => return Err(at(format!("unknown or malformed case key {k:?}"))),
             }
@@ -590,14 +730,17 @@ pub fn parse_case(id: &str, name: &str, text: &str) -> Result<Case> {
             "frametimes" if run.frametimes.is_none() => match words.as_slice() {
                 ["mangohud", start, secs] => {
                     let n = |s: &str| s.parse::<u64>().map_err(|_| at(format!("frametimes: {s:?} is not seconds")));
-                    let (start, secs) = (n(start)?, n(secs)?);
+                    let from = if *start == "step" { LogFrom::Step } else { LogFrom::Seconds(n(start)?) };
+                    let secs = n(secs)?;
                     if secs == 0 {
                         return Err(at("frametimes: the log needs at least one second".into()));
                     }
-                    run.frametimes = Some((start, secs));
+                    run.frametimes = Some((from, secs));
                 }
-                _ => return Err(at("frametimes takes `mangohud <start seconds> <seconds>`".into())),
+                _ => return Err(at("frametimes takes `mangohud <start seconds>|step <seconds>`".into())),
             },
+            "load-state" if run.load_state.is_none() && identifier(v) => run.load_state = Some(v.into()),
+            "save-state" if run.save_state.is_none() && identifier(v) => run.save_state = Some(v.into()),
             "timeout-seconds" if !timeouts.last().copied().unwrap_or(true) => {
                 let s: u64 = v.parse().map_err(|_| at("timeout-seconds takes a whole number".into()))?;
                 if !(1..=MAX_TIMEOUT_SECS).contains(&s) {
@@ -619,8 +762,13 @@ pub fn parse_case(id: &str, name: &str, text: &str) -> Result<Case> {
     if case.installed.is_some() && (staged || !case.companions.is_empty()) {
         return Err(format!("{name}: an installed app takes no companion, unpack, copy or fixture (D811)"));
     }
-    if case.installed.is_none() && (!case.blanks.is_empty() || case.steam_app.is_some()) {
-        return Err(format!("{name}: `blank` and `steam-app` need `installed`"));
+    if case.installed.is_none() && (!case.blanks.is_empty() || case.steam_app.is_some() || case.no_network) {
+        return Err(format!("{name}: `blank`, `steam-app` and `network` need `installed`"));
+    }
+    if case.no_network && case.steam_app.is_some() {
+        return Err(format!(
+            "{name}: a Steam game needs the Steam client's local connection; `network = none` is not for it"
+        ));
     }
     for r in &case.runs {
         let exits = r.checks.iter().filter(|(c, _)| matches!(c, Check::Exit(_) | Check::TimedOut)).count();
@@ -633,10 +781,36 @@ pub fn parse_case(id: &str, name: &str, text: &str) -> Result<Case> {
             ));
         }
         // The log must be complete before the run is stopped.
-        if let Some((start, secs)) = r.frametimes
+        if let Some((LogFrom::Seconds(start), secs)) = r.frametimes
             && start.saturating_add(secs) >= r.timeout.as_secs()
         {
             return Err(format!("{name}: run {}: the frame-time log must end before timeout-seconds", r.name));
+        }
+        // A log started by a step: one `log-frames`, and sleeps after it
+        // that outlast the log (MangoHud writes it when it ends).
+        let starts = r.steps.iter().position(|s| *s == Step::LogFrames);
+        let by_step = matches!(r.frametimes, Some((LogFrom::Step, _)));
+        let after: Duration = starts.map_or(Duration::ZERO, |i| {
+            r.steps[i..].iter().map(|s| if let Step::Sleep(d) = s { *d } else { Duration::ZERO }).sum()
+        });
+        let count = r.steps.iter().filter(|s| **s == Step::LogFrames).count();
+        if by_step != (count == 1) || count > 1 {
+            return Err(format!(
+                "{name}: run {}: `frametimes = mangohud step <seconds>` and one `log-frames` step go together",
+                r.name
+            ));
+        }
+        if let Some((LogFrom::Step, secs)) = r.frametimes
+            && after <= Duration::from_secs(secs)
+        {
+            return Err(format!("{name}: run {}: the sleeps after `log-frames` must outlast the log", r.name));
+        }
+        let ends = r.steps.iter().filter(|s| **s == Step::End).count();
+        if ends > 0 && (ends > 1 || r.steps.last() != Some(&Step::End) || !r.ends_by_timeout()) {
+            return Err(format!("{name}: run {}: `end` is the last step of a run that ends by its timeout", r.name));
+        }
+        if (r.load_state.is_some() || r.save_state.is_some()) && case.profile_state.is_none() {
+            return Err(format!("{name}: run {}: `load-state` and `save-state` need `profile-state`", r.name));
         }
         let launches = r.steps.iter().filter(|s| matches!(s, Step::Launch(_))).count();
         let launched = r.checks.iter().filter(|(c, _)| matches!(c, Check::LaunchedExit(..))).count();
@@ -696,6 +870,18 @@ pub fn load_case(root: &Path, t: &Target, path: &Path) -> Result<Case> {
                 && !dir.join(f).is_file()
             {
                 return Err(format!("{shown}: run {}: expected file {f} is missing", r.name));
+            }
+        }
+        // A `wait-like` fixture is a PPM that fits the output where it is.
+        for s in &r.steps {
+            if let Step::Wait { screen: Screen::Like { file, at, .. } | Screen::Unlike { file, at, .. }, .. } = s {
+                let bytes =
+                    std::fs::read(dir.join(file)).map_err(|e| format!("{shown}: run {}: {file}: {e}", r.name))?;
+                let img = Ppm::parse(&bytes).map_err(|e| format!("{shown}: run {}: {file}: {e}", r.name))?;
+                let size = case.compositor.size;
+                if at.0 + img.width > size.0 || at.1 + img.height > size.1 {
+                    return Err(format!("{shown}: run {}: {file} at {at:?} does not fit the output", r.name));
+                }
             }
         }
     }
@@ -987,6 +1173,9 @@ struct Sandbox {
     blanks: Vec<String>,
     uid: u32,
     gid: u32,
+    /// A private network namespace with only a loopback that is down
+    /// (`network = none`, D822, as D779's Witcher 3 runs).
+    no_network: bool,
 }
 
 /// The namespace's setup, run as its mapped root by `sh -c`. Arguments: the
@@ -1017,7 +1206,11 @@ impl Sandbox {
     /// namespace, in the app folder.
     fn wrap(&self, inner: &Command) -> Command {
         let mut c = Command::new(&self.unshare);
-        c.args(["--user", "--map-root-user", "--mount", "sh", "-c", SANDBOX_SCRIPT, "sh"])
+        c.args(["--user", "--map-root-user", "--mount"]);
+        if self.no_network {
+            c.arg("--net");
+        }
+        c.args(["sh", "-c", SANDBOX_SCRIPT, "sh"])
             .arg(&self.app)
             .arg(&self.empty)
             .arg(self.uid.to_string())
@@ -1209,6 +1402,7 @@ impl Launcher {
             ("sha256", Json::str(corpus::sha256(&program)?)),
             ("version", version.map_or(Json::Null, Json::Str)),
             ("system32_sha256sums_sha256", Json::str(corpus::sha256(&sums_file)?)),
+            ("guest_set", guest::record_json(&system32)),
         ]);
         let mut engine_env = offline_proxies();
         // The host's Mesa shader cache stays in the run directory.
@@ -1311,15 +1505,21 @@ impl Launcher {
         if !self.host.audio {
             guest.push(("SDL_AUDIODRIVER".into(), "dummy".into()));
         }
-        if let Some((start, secs)) = r.frametimes {
+        if let Some((from, secs)) = r.frametimes {
             // MangoHud 0.8.4 writes no log with `no_display` (checked with
             // vkcube, D819): the HUD stays on, FPS only and fully
-            // transparent, the same small overlay pass on both engines.
+            // transparent, the same small overlay pass on both engines. A
+            // log started by a step is started through the control socket
+            // (D822).
             let folder = out.join("mangohud").display().to_string();
+            let begin = match from {
+                LogFrom::Seconds(start) => format!("autostart_log={start}"),
+                LogFrom::Step => format!("control={}", mangohud_control(&r.name)),
+            };
             host.push(("MANGOHUD".into(), "1".into()));
             host.push((
                 "MANGOHUD_CONFIG".into(),
-                format!("fps_only,alpha=0,background_alpha=0,autostart_log={start},log_duration={secs},output_folder={folder}"),
+                format!("fps_only,alpha=0,background_alpha=0,{begin},log_duration={secs},output_folder={folder}"),
             ));
             host.push(("MANGOHUD_CONFIGFILE".into(), self.run.join("mangohud.conf").display().to_string()));
         }
@@ -1439,6 +1639,138 @@ fn apply(cmd: &mut Command, env: &SessionEnv) {
         cmd.env_remove(k);
     }
     cmd.envs(env.1.iter().map(|(k, v)| (k, v)));
+}
+
+// ------------------------------------------------------------ screen tests
+
+/// A `wait-like` reference's pixel of this colour (magenta) is not
+/// compared (D822).
+pub const MASKED: [u8; 3] = [255, 0, 255];
+
+/// A binary PPM image (`P6`, samples up to 255), as `grim -t ppm` writes
+/// it and as `wait-like` fixtures are kept (D822).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ppm {
+    pub width: u32,
+    pub height: u32,
+    /// RGB, row by row.
+    pub rgb: Vec<u8>,
+}
+
+impl Ppm {
+    pub fn parse(bytes: &[u8]) -> std::result::Result<Ppm, String> {
+        // The magic, width, height and maximum: four tokens separated by
+        // whitespace (and `#` comments), then one whitespace byte.
+        let mut fields = Vec::new();
+        let mut i = 0;
+        while fields.len() < 4 {
+            while i < bytes.len() && (bytes[i].is_ascii_whitespace() || bytes[i] == b'#') {
+                if bytes[i] == b'#' {
+                    while i < bytes.len() && bytes[i] != b'\n' {
+                        i += 1;
+                    }
+                } else {
+                    i += 1;
+                }
+            }
+            let begin = i;
+            while i < bytes.len() && !bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            if begin == i {
+                return Err("not a binary PPM: the header ends early".into());
+            }
+            fields.push(String::from_utf8_lossy(&bytes[begin..i]).into_owned());
+        }
+        let n = |s: &str| s.parse::<u32>().ok().filter(|v| *v > 0);
+        let (Some(width), Some(height), Some(255)) = (n(&fields[1]), n(&fields[2]), n(&fields[3])) else {
+            return Err(format!("not a binary PPM with samples up to 255: {fields:?}"));
+        };
+        if fields[0] != "P6" {
+            return Err(format!("not a binary PPM: magic {:?}", fields[0]));
+        }
+        let rgb = bytes.get(i + 1..).unwrap_or_default();
+        let want = width as usize * height as usize * 3;
+        if rgb.len() != want {
+            return Err(format!("{width}x{height} needs {want} bytes of samples, the file has {}", rgb.len()));
+        }
+        Ok(Ppm { width, height, rgb: rgb.to_vec() })
+    }
+
+    /// The image as a binary PPM file.
+    #[cfg(test)]
+    pub fn bytes(&self) -> Vec<u8> {
+        let mut b = format!("P6\n{} {}\n255\n", self.width, self.height).into_bytes();
+        b.extend_from_slice(&self.rgb);
+        b
+    }
+
+    /// The mean absolute difference of this image's samples from those of
+    /// `reference`, an image of the same size (0 to 255). The reference's
+    /// [`MASKED`] pixels are left out: they mark what may change, such as a
+    /// moving background behind a menu's text.
+    pub fn difference(&self, reference: &Ppm) -> std::result::Result<f64, String> {
+        if (self.width, self.height) != (reference.width, reference.height) {
+            return Err(format!(
+                "a {}x{} capture against a {}x{} reference",
+                self.width, self.height, reference.width, reference.height
+            ));
+        }
+        let (mut sum, mut n) = (0u64, 0u64);
+        for (a, r) in self.rgb.as_chunks::<3>().0.iter().zip(reference.rgb.as_chunks::<3>().0) {
+            if *r != MASKED {
+                sum += a.iter().zip(r).map(|(x, y)| u64::from(x.abs_diff(*y))).sum::<u64>();
+                n += 3;
+            }
+        }
+        if n == 0 {
+            return Err("the reference is masked whole".into());
+        }
+        Ok(sum as f64 / n as f64)
+    }
+
+    /// The mean luma, BT.601 weights (0 to 255).
+    pub fn luma(&self) -> f64 {
+        let sum: f64 = self
+            .rgb
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|p| 0.299 * f64::from(p[0]) + 0.587 * f64::from(p[1]) + 0.114 * f64::from(p[2]))
+            .sum();
+        sum / (self.width as f64 * self.height as f64)
+    }
+}
+
+/// A screen test's value for a capture, and whether it holds.
+fn screen_value(screen: &Screen, img: &Ppm, reference: Option<&Ppm>) -> std::result::Result<(f64, bool), String> {
+    match screen {
+        Screen::Like { max, .. } => {
+            let d = img.difference(reference.ok_or("no reference image")?)?;
+            Ok((d, d <= f64::from(*max)))
+        }
+        Screen::Unlike { min, .. } => {
+            let d = img.difference(reference.ok_or("no reference image")?)?;
+            Ok((d, d > f64::from(*min)))
+        }
+        Screen::Luma { above, level, .. } => {
+            let l = img.luma();
+            Ok((l, if *above { l > f64::from(*level) } else { l < f64::from(*level) }))
+        }
+    }
+}
+
+/// A time mark of a run (D822): a `mark` step, a `wait-like` or
+/// `wait-luma` match or `log-frames`, in ms since the launch.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mark {
+    pub name: String,
+    /// When the step ran; for a wait, when the matching capture started.
+    pub ms: u64,
+    /// For a wait, when the poll before the match started: the screen
+    /// changed between the two.
+    pub previous_ms: Option<u64>,
+    pub detail: String,
 }
 
 // ------------------------------------------------------------ execution
@@ -1610,6 +1942,21 @@ impl Input {
         self.run("swaymsg", &args, token, log)
     }
 
+    /// Capture `region` of the output at 1/`scale` of its size as a PPM
+    /// into `file`, and read it (D822).
+    fn grab(&self, region: Region, scale: u32, file: &Path, token: &str) -> std::result::Result<Ppm, String> {
+        let log = file.with_file_name("input.log");
+        let (x, y, w, h) = region;
+        // A region, not `-o` as well: grim takes one or the other.
+        let mut args = vec!["-t".to_string(), "ppm".into(), "-g".into(), format!("{x},{y} {w}x{h}")];
+        if scale != 1 {
+            args.extend(["-s".to_string(), format!("{}", 1.0 / f64::from(scale))]);
+        }
+        args.push(file.display().to_string());
+        self.run("grim", &args, token, &log)?;
+        Ppm::parse(&std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?)
+    }
+
     /// Perform an input or capture step; `out` is the run's directory.
     fn step(&self, s: &Step, token: &str, out: &Path) -> std::result::Result<String, String> {
         let log = out.join("input.log");
@@ -1624,10 +1971,13 @@ impl Input {
             }
             Step::Capture { name, region } => {
                 let file = out.join(format!("capture-{name}.png"));
-                let mut args = vec!["-o".to_string(), sway::OUTPUT.to_string()];
-                if let Some((x, y, w, h)) = region {
-                    args.extend(["-g".to_string(), format!("{x},{y} {w}x{h}")]);
-                }
+                // grim takes an output or a region, not both; the one
+                // output is at 0,0 with scale 1, so a region is in its
+                // pixels (D822).
+                let mut args = match region {
+                    Some((x, y, w, h)) => vec!["-g".to_string(), format!("{x},{y} {w}x{h}")],
+                    None => vec!["-o".to_string(), sway::OUTPUT.to_string()],
+                };
                 args.push(file.display().to_string());
                 self.run("grim", &args, token, &log)?;
                 let hash = corpus::sha256(&file).map_err(|e| e.to_string())?;
@@ -1687,6 +2037,10 @@ pub struct Outcome {
     pub leaked: Vec<String>,
     /// A measured run's frame times.
     pub frametimes: Option<FrameStats>,
+    /// The run's time marks (D822).
+    pub marks: Vec<Mark>,
+    /// The profile state loaded before the launch and kept after it (D822).
+    pub state: Vec<String>,
 }
 
 /// The processes (live, not zombies) whose environment holds `MARK=token`.
@@ -1787,6 +2141,19 @@ fn step_text(s: &Step) -> String {
         Step::Click(x, y, b) => format!("click {x} {y} {}", b.name()),
         Step::Capture { name, region: None } => format!("capture {name}"),
         Step::Capture { name, region: Some((x, y, w, h)) } => format!("capture {name} {x} {y} {w} {h}"),
+        Step::Mark(name) => format!("mark {name}"),
+        Step::Wait { name, screen: Screen::Like { file, at, max }, limit } => {
+            format!("wait-like {name} {file} {} {} {max} {}", at.0, at.1, limit.as_secs())
+        }
+        Step::Wait { name, screen: Screen::Unlike { file, at, min }, limit } => {
+            format!("wait-unlike {name} {file} {} {} {min} {}", at.0, at.1, limit.as_secs())
+        }
+        Step::Wait { name, screen: Screen::Luma { region: (x, y, w, h), above, level }, limit } => {
+            let way = if *above { "above" } else { "below" };
+            format!("wait-luma {name} {way} {level} {x} {y} {w} {h} {}", limit.as_secs())
+        }
+        Step::LogFrames => "log-frames".into(),
+        Step::End => "end".into(),
     }
 }
 
@@ -1903,6 +2270,8 @@ pub fn execute(run: &Run, fixtures: &Path, x: &Exec) -> Result<Outcome> {
             checks: Vec::new(),
             leaked: Vec::new(),
             frametimes: None,
+            marks: Vec::new(),
+            state: Vec::new(),
         });
     }
     let mut holds = match x.input.hold(&run.steps, x.token, &out.join("input.log")) {
@@ -1917,6 +2286,8 @@ pub fn execute(run: &Run, fixtures: &Path, x: &Exec) -> Result<Outcome> {
                 checks: Vec::new(),
                 leaked,
                 frametimes: None,
+                marks: Vec::new(),
+                state: Vec::new(),
             });
         }
     };
@@ -1927,7 +2298,9 @@ pub fn execute(run: &Run, fixtures: &Path, x: &Exec) -> Result<Outcome> {
     let pgid = child.id();
     let mut launched: Option<Launched> = None;
     let mut steps = Vec::new();
+    let mut marks = Vec::new();
     let mut stopped: Option<Status> = None;
+    let mut end_now = false;
     for s in &run.steps {
         let left = deadline.saturating_duration_since(Instant::now());
         let r: std::result::Result<String, String> = match s {
@@ -1988,6 +2361,33 @@ pub fn execute(run: &Run, fixtures: &Path, x: &Exec) -> Result<Outcome> {
                 }
             }
             Step::Click(..) | Step::Capture { .. } => x.input.step(s, x.token, &out),
+            Step::Mark(name) => {
+                let ms = millis(start.elapsed());
+                marks.push(Mark { name: name.clone(), ms, previous_ms: None, detail: String::new() });
+                Ok(format!("{ms} ms after the launch"))
+            }
+            Step::Wait { name, screen, limit } => {
+                match wait_screen(name, screen, (*limit).min(left), x, &out, fixtures, start, &mut child) {
+                    Ok(m) => {
+                        let detail = m.detail.clone();
+                        marks.push(m);
+                        Ok(detail)
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+            Step::End => {
+                end_now = true;
+                Ok(format!("{} ms after the launch: stopped as at the timeout", millis(start.elapsed())))
+            }
+            Step::LogFrames => {
+                let ms = millis(start.elapsed());
+                log_frames(&run.name).map(|d| {
+                    let detail = format!("{ms} ms after the launch: {d}");
+                    marks.push(Mark { name: "log-frames".into(), ms, previous_ms: None, detail: d });
+                    detail
+                })
+            }
         };
         if let Some(l) = launched.as_mut() {
             l.poll();
@@ -2028,14 +2428,15 @@ pub fn execute(run: &Run, fixtures: &Path, x: &Exec) -> Result<Outcome> {
                     None => Ended::Signal(st.signal().unwrap_or(0)),
                 };
             }
-            if Instant::now() >= deadline {
+            // An `end` step ends the run as its timeout would, now.
+            if end_now || Instant::now() >= deadline {
                 if run.ends_by_timeout() {
                     stop_group(&mut child, pgid);
                 } else {
                     let _ = child.kill();
                     let _ = child.wait();
                 }
-                break Ended::TimedOut(run.timeout);
+                break Ended::TimedOut(if end_now { start.elapsed() } else { run.timeout });
             }
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -2079,8 +2480,12 @@ pub fn execute(run: &Run, fixtures: &Path, x: &Exec) -> Result<Outcome> {
     }
     // A measured run holds only with its frame times.
     let mut frametimes = None;
-    if let Some((start, secs)) = run.frametimes {
-        let text = format!("frametimes = mangohud {start} {secs}");
+    if let Some((from, secs)) = run.frametimes {
+        let from = match from {
+            LogFrom::Seconds(s) => s.to_string(),
+            LogFrom::Step => "step".into(),
+        };
+        let text = format!("frametimes = mangohud {from} {secs}");
         match mangohud_stats(&out.join("mangohud")) {
             Ok(f) => {
                 checks.push((text, true, f.summary()));
@@ -2095,7 +2500,114 @@ pub fn execute(run: &Run, fixtures: &Path, x: &Exec) -> Result<Outcome> {
         None if checks.iter().all(|c| c.1) && leaked.is_empty() => Status::Pass,
         None => Status::Fail,
     };
-    Ok(Outcome { name: run.name.clone(), status, ended: ended.to_string(), steps, checks, leaked, frametimes })
+    Ok(Outcome {
+        name: run.name.clone(),
+        status,
+        ended: ended.to_string(),
+        steps,
+        checks,
+        leaked,
+        frametimes,
+        marks,
+        state: Vec::new(),
+    })
+}
+
+fn millis(d: Duration) -> u64 {
+    u64::try_from(d.as_millis()).unwrap_or(u64::MAX)
+}
+
+/// Poll the output every [`POLL`] within `limit`, while `child` runs, until
+/// it shows `screen` (D822). The matching capture is kept as
+/// `capture-<name>.ppm`; when none matched, the last as
+/// `capture-<name>-last.ppm`. The mark's time is when the matching
+/// capture started, in ms since `start` (the launch).
+#[allow(clippy::too_many_arguments)]
+fn wait_screen(
+    name: &str,
+    screen: &Screen,
+    limit: Duration,
+    x: &Exec,
+    out: &Path,
+    fixtures: &Path,
+    start: Instant,
+    child: &mut Child,
+) -> std::result::Result<Mark, String> {
+    let (region, scale, reference) = match screen {
+        Screen::Like { file, at, .. } | Screen::Unlike { file, at, .. } => {
+            let path = fixtures.join(file);
+            let r = Ppm::parse(&std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?)
+                .map_err(|e| format!("{file}: {e}"))?;
+            ((at.0, at.1, r.width, r.height), 1, Some(r))
+        }
+        Screen::Luma { region, .. } => (*region, LUMA_SCALE, None),
+    };
+    let poll = out.join(format!("poll-{name}.ppm"));
+    let keep = |suffix: &str| {
+        let _ = std::fs::rename(&poll, out.join(format!("capture-{name}{suffix}.ppm")));
+    };
+    let until = Instant::now() + limit;
+    let (mut polls, mut previous, mut grim, mut grim_max) = (0u32, None, Duration::ZERO, Duration::ZERO);
+    loop {
+        let t0 = Instant::now();
+        let img = x.input.grab(region, scale, &poll, x.token)?;
+        let took = t0.elapsed();
+        polls += 1;
+        grim += took;
+        grim_max = grim_max.max(took);
+        let (value, holds) = screen_value(screen, &img, reference.as_ref())?;
+        let ms = millis(t0.duration_since(start));
+        let timing = format!(
+            "value {value:.1}, {polls} polls {} ms apart, grim {} ms mean and {} ms at most",
+            POLL.as_millis(),
+            grim.as_millis() / u128::from(polls),
+            grim_max.as_millis()
+        );
+        if holds {
+            keep("");
+            let before = previous.map_or("none".to_string(), |p: u64| format!("{p} ms"));
+            let detail = format!("matched at {ms} ms after the launch (the poll before: {before}); {timing}");
+            return Ok(Mark { name: name.to_string(), ms, previous_ms: previous, detail });
+        }
+        previous = Some(ms);
+        if let Ok(Some(st)) = child.try_wait() {
+            keep("-last");
+            return Err(format!("the program ended ({st}) before a match; {timing}"));
+        }
+        if Instant::now() >= until {
+            keep("-last");
+            return Err(format!("no match within {} s; {timing}", limit.as_secs()));
+        }
+        let next = (t0 + POLL).min(until);
+        std::thread::sleep(next.saturating_duration_since(Instant::now()));
+    }
+}
+
+/// The abstract Unix socket MangoHud listens on in run `run` (its
+/// `control` option; `%p` is not used, so one name per run).
+fn mangohud_control(run: &str) -> String {
+    format!("minwine-mangohud-{}-{run}", std::process::id())
+}
+
+/// Start MangoHud's log through its control socket (D822): `:logging=1;`,
+/// as MangoHud 0.8.4's `control.cpp` reads it. MangoHud greets with its
+/// version, which the detail names.
+fn log_frames(run: &str) -> std::result::Result<String, String> {
+    use std::io::{Read as _, Write as _};
+    use std::os::linux::net::SocketAddrExt;
+    use std::os::unix::net::{SocketAddr, UnixStream};
+    let name = mangohud_control(run);
+    let addr = SocketAddr::from_abstract_name(name.as_bytes()).map_err(|e| format!("{name}: {e}"))?;
+    let mut s = UnixStream::connect_addr(&addr).map_err(|e| format!("MangoHud's control socket @{name}: {e}"))?;
+    s.write_all(b":logging=1;").map_err(|e| format!("@{name}: {e}"))?;
+    s.set_read_timeout(Some(Duration::from_secs(2))).map_err(|e| e.to_string())?;
+    let mut buf = [0u8; 512];
+    let n = s.read(&mut buf).map_err(|e| format!("@{name}: no greeting: {e}"))?;
+    let greeting = String::from_utf8_lossy(&buf[..n]).into_owned();
+    if !greeting.contains(":MangoHudControlVersion=") {
+        return Err(format!("@{name} is not MangoHud's: {greeting:?}"));
+    }
+    Ok(format!("@{name}: logging=1 sent; greeting {}", short(&greeting)))
 }
 
 fn outcome_json(o: &Outcome, root: &Path, out: &Path) -> Json {
@@ -2143,6 +2655,24 @@ fn outcome_json(o: &Outcome, root: &Path, out: &Path) -> Json {
     }
     if let Some(f) = &o.frametimes {
         fields.push(("frametimes", f.json()));
+    }
+    if !o.marks.is_empty() {
+        let marks = o
+            .marks
+            .iter()
+            .map(|m| {
+                Json::obj(&[
+                    ("mark", Json::str(&m.name)),
+                    ("ms", Json::str(m.ms.to_string())),
+                    ("previous_ms", m.previous_ms.map_or(Json::Null, |p| Json::str(p.to_string()))),
+                    ("detail", Json::str(&m.detail)),
+                ])
+            })
+            .collect();
+        fields.push(("marks", Json::Arr(marks)));
+    }
+    if !o.state.is_empty() {
+        fields.push(("state", Json::strs(&o.state)));
     }
     Json::obj(&fields)
 }
@@ -2206,6 +2736,16 @@ pub fn parse_run_options(args: &[String]) -> Result<RunOptions> {
         return Err("targets run: --proton picks the Proton engine's folder".into());
     }
     Ok(o)
+}
+
+/// D821: a release engine run takes only a release guest DLL set whose
+/// files still match its marker; a `--debug` run takes any set, and Proton
+/// brings its own DLLs.
+fn check_guest_set(system32: &Path, o: &RunOptions) -> Result<()> {
+    if o.engine == Some(EngineKind::Minwine) && !o.debug {
+        guest::require_release(system32, "targets run")?;
+    }
+    Ok(())
 }
 
 fn utc_stamp(root: &Path) -> String {
@@ -2318,6 +2858,7 @@ pub fn run(root: &Path, targets: &[Target], o: &RunOptions) -> Result<()> {
     if t.get("status") != "selected" {
         return Err(format!("targets run: {} is not selected (only a D entry selects a target)", t.id));
     }
+    check_guest_set(&root.join(guest::SYSTEM32), o)?;
     let experiment = o.case_file.is_some();
     let case_file = o.case_file.clone().unwrap_or_else(|| case_path(root, &t.id));
     let case = load_case(root, t, &case_file)?;
@@ -2376,6 +2917,7 @@ pub fn run(root: &Path, targets: &[Target], o: &RunOptions) -> Result<()> {
                 blanks: case.blanks.clone(),
                 uid,
                 gid,
+                no_network: case.no_network,
             });
             host.steam = case.steam_app.clone().map(|id| (id, steam.clone()));
             (app.clone(), record.clone())
@@ -2471,6 +3013,7 @@ pub fn run(root: &Path, targets: &[Target], o: &RunOptions) -> Result<()> {
         util::write(&dir.join("metadata.json"), &metadata.render())?;
         launcher.prepare(&dir, &env)?;
         let fixtures = root.join(CASES).join(&t.id);
+        let states = dir.join("states");
         let stop = || launcher.stop_server();
         let mut outcomes = Vec::new();
         for r in &runs {
@@ -2491,7 +3034,15 @@ pub fn run(root: &Path, targets: &[Target], o: &RunOptions) -> Result<()> {
                 command: &command,
                 after: &stop,
             };
-            let outcome = execute(r, &fixtures, &x)?;
+            let mut state = Vec::new();
+            if let (Some(name), Some(rel)) = (&r.load_state, &case.profile_state) {
+                state.push(load_state(&launcher.prefix, rel, &states.join(name), name)?);
+            }
+            let mut outcome = execute(r, &fixtures, &x)?;
+            if let (Some(name), Some(rel)) = (&r.save_state, &case.profile_state) {
+                state.push(save_state(&launcher.prefix, rel, &states.join(name), name)?);
+            }
+            outcome.state = state;
             println!("{} {} [{}]: {} (ended {})", t.id, kind.name(), r.name, outcome.status.name(), outcome.ended);
             for (c, ok, d) in &outcome.checks {
                 println!("  check {c}: {} ({d})", if *ok { "ok" } else { "FAILED" });
@@ -2523,6 +3074,9 @@ pub fn run(root: &Path, targets: &[Target], o: &RunOptions) -> Result<()> {
     let (outcomes, _) = result?;
     if runs.iter().any(|r| r.frametimes.is_some()) {
         util::write(&dir.join("frametimes.tsv"), &frametimes_tsv(kind.name(), &outcomes))?;
+    }
+    if outcomes.iter().any(|o| !o.marks.is_empty()) {
+        util::write(&dir.join("timings.tsv"), &timings_tsv(kind.name(), &outcomes))?;
     }
     let verdict = verdict(&outcomes, &leftover);
     let mut fields = vec![
@@ -2560,6 +3114,93 @@ pub fn run(root: &Path, targets: &[Target], o: &RunOptions) -> Result<()> {
     if verdict == "pass" { Ok(()) } else { Err(format!("targets run: {} under {}: {verdict}", t.id, kind.name())) }
 }
 
+// ------------------------------------------------------------ profile state
+
+/// The guest user's profile folder in an engine's prefix (D822): the one
+/// folder under `drive_c/Users` (minwine) or `pfx/drive_c/users` (Proton)
+/// that is not a shared or default profile.
+fn profile_dir(prefix: &Path) -> Result<PathBuf> {
+    let pfx = prefix.join("pfx");
+    let drive = if pfx.join("drive_c").is_dir() { pfx.join("drive_c") } else { prefix.join("drive_c") };
+    let users = ["Users", "users"].iter().map(|u| drive.join(u)).find(|d| d.is_dir());
+    let users = users.ok_or_else(|| format!("{}: no Users folder", drive.display()))?;
+    let shared = ["public", "default", "default user", "all users"];
+    let mut found: Vec<PathBuf> = std::fs::read_dir(&users)
+        .map_err(|e| format!("{}: {e}", users.display()))?
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .filter(|e| !shared.contains(&e.file_name().to_string_lossy().to_lowercase().as_str()))
+        .map(|e| e.path())
+        .collect();
+    found.sort();
+    match found.as_slice() {
+        [one] => Ok(one.clone()),
+        _ => Err(format!("{}: {} user profiles, expected one", users.display(), found.len())),
+    }
+}
+
+/// Copy the tree `from` to `to` (which must not exist), files and folders.
+fn copy_tree(from: &Path, to: &Path) -> Result<()> {
+    std::fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()))?;
+    for e in std::fs::read_dir(from).map_err(|e| format!("{}: {e}", from.display()))?.flatten() {
+        let (src, dst) = (e.path(), to.join(e.file_name()));
+        let kind = e.file_type().map_err(|e| format!("{}: {e}", src.display()))?;
+        if kind.is_dir() {
+            copy_tree(&src, &dst)?;
+        } else if kind.is_file() {
+            std::fs::copy(&src, &dst).map_err(|e| format!("{}: {e}", src.display()))?;
+        } else {
+            return Err(format!("{}: neither a file nor a folder", src.display()));
+        }
+    }
+    Ok(())
+}
+
+/// A tree's files, bytes and digest: the SHA-256 of `sha256sum`'s lines
+/// for its files by relative path, in order (written to `sums`).
+fn tree_digest(dir: &Path, sums: &Path) -> Result<String> {
+    let files = util::walk(dir);
+    let mut text = String::new();
+    let mut bytes = 0u64;
+    for f in &files {
+        bytes += std::fs::metadata(f).map_err(|e| format!("{}: {e}", f.display()))?.len();
+        let rel = f.strip_prefix(dir).unwrap_or(f).display().to_string();
+        let _ = writeln!(text, "{}  {rel}", corpus::sha256(f)?);
+    }
+    util::write(sums, &text)?;
+    Ok(format!("{} files, {bytes} bytes, digest {}", files.len(), corpus::sha256(sums)?))
+}
+
+/// Put the kept state `kept` in place of `<profile>/<rel>` before a launch
+/// (D822): the folder is removed and the state copied in. How it went.
+fn load_state(prefix: &Path, rel: &str, kept: &Path, name: &str) -> Result<String> {
+    if !kept.is_dir() {
+        return Err(format!("load-state {name}: no state was kept under that name ({})", kept.display()));
+    }
+    let target = profile_dir(prefix)?.join(rel);
+    if target.exists() {
+        std::fs::remove_dir_all(&target).map_err(|e| format!("{}: {e}", target.display()))?;
+    }
+    copy_tree(kept, &target)?;
+    let digest = tree_digest(&target, &kept.with_extension("loaded.sha256sums"))?;
+    Ok(format!("loaded {name}: {digest}"))
+}
+
+/// Keep `<profile>/<rel>` as the state `name` after a launch (D822),
+/// replacing an earlier one of that name. How it went.
+fn save_state(prefix: &Path, rel: &str, kept: &Path, name: &str) -> Result<String> {
+    let source = profile_dir(prefix)?.join(rel);
+    if !source.is_dir() {
+        return Err(format!("save-state {name}: {rel} is not in the profile after the run"));
+    }
+    if kept.exists() {
+        std::fs::remove_dir_all(kept).map_err(|e| format!("{}: {e}", kept.display()))?;
+    }
+    copy_tree(&source, kept)?;
+    let digest = tree_digest(kept, &kept.with_extension("sha256sums"))?;
+    Ok(format!("saved {name}: {digest}"))
+}
+
 /// What the case asked of the host, for the metadata.
 fn host_json(root: &Path, case: &Case, runs: &[&Run], launcher: &Launcher, audio: Option<&Audio>) -> Json {
     let opt = |v: Option<String>| v.map_or(Json::Null, Json::Str);
@@ -2574,6 +3215,7 @@ fn host_json(root: &Path, case: &Case, runs: &[&Run], launcher: &Launcher, audio
             ),
             ("uid", Json::str(s.uid.to_string())),
             ("gid", Json::str(s.gid.to_string())),
+            ("network", Json::str(if s.no_network { "none (a private network namespace)" } else { "the host's" })),
         ])
     });
     let audio = match audio {
@@ -2762,13 +3404,22 @@ pub struct FrameStats {
     pub stdev_ms: f64,
     /// Frames over their summed time.
     pub mean_fps: f64,
+    /// The mean frame time of the slowest 0.1% of frames (at least one),
+    /// and the frame rate that is (D822).
+    pub low01_ms: f64,
+    pub low01_fps: f64,
+    /// The mean of MangoHud's `cpu_load` and `gpu_load` columns (%), NaN
+    /// without them (D822).
+    pub cpu_load: f64,
+    pub gpu_load: f64,
     /// MangoHud's `elapsed` column in the first and last frame row, as
     /// written (not interpreted).
     pub elapsed: (String, String),
 }
 
-/// The statistics' names, in `frametimes.tsv`'s column order.
-pub const FRAME_COLUMNS: [&str; 12] = [
+/// The statistics' names, in `frametimes.tsv`'s column order. The last
+/// four came with D822; a table without them reads them as NaN.
+pub const FRAME_COLUMNS: [&str; 16] = [
     "frames",
     "seconds",
     "mean_ms",
@@ -2781,11 +3432,17 @@ pub const FRAME_COLUMNS: [&str; 12] = [
     "max_ms",
     "stdev_ms",
     "mean_fps",
+    "low01_ms",
+    "low01_fps",
+    "cpu_load",
+    "gpu_load",
 ];
+/// How many of [`FRAME_COLUMNS`] every table has (D819's).
+const FRAME_COLUMNS_D819: usize = 12;
 
 impl FrameStats {
     /// The statistics, as [`FRAME_COLUMNS`] names them.
-    pub fn values(&self) -> [f64; 12] {
+    pub fn values(&self) -> [f64; 16] {
         [
             self.frames as f64,
             self.seconds,
@@ -2799,6 +3456,10 @@ impl FrameStats {
             self.max_ms,
             self.stdev_ms,
             self.mean_fps,
+            self.low01_ms,
+            self.low01_fps,
+            self.cpu_load,
+            self.gpu_load,
         ]
     }
 
@@ -2806,7 +3467,7 @@ impl FrameStats {
     fn summary(&self) -> String {
         format!(
             "{} frames in {:.1} s from {}: median {:.3} ms, p95 {:.3}, p99 {:.3}, 1% low {:.3} ms ({:.1} fps), \
-             mean {:.1} fps; elapsed {}..{}",
+             0.1% low {:.3} ms ({:.1} fps), mean {:.1} fps, cpu {:.1} %, gpu {:.1} %; elapsed {}..{}",
             self.frames,
             self.seconds,
             self.file,
@@ -2815,7 +3476,11 @@ impl FrameStats {
             self.p99_ms,
             self.low1_ms,
             self.low1_fps,
+            self.low01_ms,
+            self.low01_fps,
             self.mean_fps,
+            self.cpu_load,
+            self.gpu_load,
             self.elapsed.0,
             self.elapsed.1
         )
@@ -2849,8 +3514,11 @@ pub fn frame_stats(file: &str, ft: &[f64], elapsed: (String, String)) -> Result<
     let sum: f64 = sorted.iter().sum();
     let mean = sum / n as f64;
     let var = sorted.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / (n - 1) as f64;
-    let slow = n.div_ceil(100);
-    let low1 = sorted[n - slow..].iter().sum::<f64>() / slow as f64;
+    let slowest = |part: usize| {
+        let k = n.div_ceil(part);
+        sorted[n - k..].iter().sum::<f64>() / k as f64
+    };
+    let (low1, low01) = (slowest(100), slowest(1000));
     Ok(FrameStats {
         file: file.to_string(),
         frames: n,
@@ -2865,6 +3533,10 @@ pub fn frame_stats(file: &str, ft: &[f64], elapsed: (String, String)) -> Result<
         max_ms: sorted[n - 1],
         stdev_ms: var.sqrt(),
         mean_fps: 1000.0 / mean,
+        low01_ms: low01,
+        low01_fps: 1000.0 / low01,
+        cpu_load: f64::NAN,
+        gpu_load: f64::NAN,
         elapsed,
     })
 }
@@ -2878,6 +3550,9 @@ pub struct MangoLog {
     pub elapsed: (String, String),
     /// Rows without a positive frame time.
     pub skipped: usize,
+    /// The mean `cpu_load` and `gpu_load` of the frame rows, NaN without
+    /// the column.
+    pub loads: (f64, f64),
 }
 
 /// A MangoHud CSV log: its frame times (ms) and the first and last
@@ -2887,20 +3562,28 @@ pub struct MangoLog {
 /// as a positive number is skipped, and counted.
 pub fn parse_mangohud(text: &str) -> std::result::Result<MangoLog, String> {
     let mut rows = text.lines();
-    let (ft, el) = loop {
+    let (ft, el, cpu, gpu) = loop {
         let Some(l) = rows.next() else { return Err("no header line with a frametime column".into()) };
         let cols: Vec<&str> = l.split(',').map(str::trim).collect();
-        if let Some(ft) = cols.iter().position(|c| *c == "frametime") {
-            break (ft, cols.iter().position(|c| *c == "elapsed"));
+        let at = |name: &str| cols.iter().position(|c| *c == name);
+        if let Some(ft) = at("frametime") {
+            break (ft, at("elapsed"), at("cpu_load"), at("gpu_load"));
         }
     };
     let (mut times, mut skipped) = (Vec::new(), 0);
     let mut elapsed: (Option<String>, String) = (None, String::new());
+    let mut load_sums = [(0.0f64, 0usize); 2];
     for l in rows.filter(|l| !l.trim().is_empty()) {
         let cols: Vec<&str> = l.split(',').map(str::trim).collect();
         match cols.get(ft).and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite() && *v > 0.0) {
             Some(v) => {
                 times.push(v);
+                for (sum, col) in load_sums.iter_mut().zip([cpu, gpu]) {
+                    if let Some(x) = col.and_then(|i| cols.get(i)).and_then(|v| v.parse::<f64>().ok()) {
+                        sum.0 += x;
+                        sum.1 += 1;
+                    }
+                }
                 let e = el.and_then(|i| cols.get(i)).unwrap_or(&"").to_string();
                 elapsed.0.get_or_insert_with(|| e.clone());
                 elapsed.1 = e;
@@ -2908,7 +3591,9 @@ pub fn parse_mangohud(text: &str) -> std::result::Result<MangoLog, String> {
             None => skipped += 1,
         }
     }
-    Ok(MangoLog { times, elapsed: (elapsed.0.unwrap_or_default(), elapsed.1), skipped })
+    let mean = |(sum, n): (f64, usize)| if n == 0 { f64::NAN } else { sum / n as f64 };
+    let loads = (mean(load_sums[0]), mean(load_sums[1]));
+    Ok(MangoLog { times, elapsed: (elapsed.0.unwrap_or_default(), elapsed.1), skipped, loads })
 }
 
 /// The frame times of the MangoHud log in `dir` with the most frames (a
@@ -2940,6 +3625,7 @@ pub fn mangohud_stats(dir: &Path) -> std::result::Result<FrameStats, String> {
         ));
     };
     let mut f = frame_stats(&name, &log.times, log.elapsed)?;
+    (f.cpu_load, f.gpu_load) = log.loads;
     if seen.len() > 1 {
         f.file = format!("{name} (of {})", seen.join(", "));
     }
@@ -2965,15 +3651,17 @@ fn read_frametimes(dir: &Path) -> Result<Vec<(String, String, Vec<f64>)>> {
     let text = util::read(&path)?;
     let mut lines = text.lines();
     let header: Vec<&str> = lines.next().unwrap_or_default().split('\t').collect();
-    if header.get(2..2 + FRAME_COLUMNS.len()) != Some(&FRAME_COLUMNS[..]) {
+    // D819's tables have the first twelve columns; D822's all of them.
+    let have = header.iter().skip(2).zip(FRAME_COLUMNS).take_while(|(h, c)| *h == c).count();
+    if have != FRAME_COLUMNS_D819 && have != FRAME_COLUMNS.len() {
         return Err(format!("{}: not a frametimes.tsv of this runner", path.display()));
     }
     let mut rows = Vec::new();
     for l in lines.filter(|l| !l.is_empty()) {
         let f: Vec<&str> = l.split('\t').collect();
-        let values: Option<Vec<f64>> =
-            f.get(2..2 + FRAME_COLUMNS.len()).and_then(|v| v.iter().map(|x| x.parse().ok()).collect());
-        let values = values.ok_or_else(|| format!("{}: malformed row {l:?}", path.display()))?;
+        let values: Option<Vec<f64>> = f.get(2..2 + have).and_then(|v| v.iter().map(|x| x.parse().ok()).collect());
+        let mut values = values.ok_or_else(|| format!("{}: malformed row {l:?}", path.display()))?;
+        values.resize(FRAME_COLUMNS.len(), f64::NAN);
         rows.push((f[0].to_string(), f[1].to_string(), values));
     }
     if rows.is_empty() {
@@ -2994,7 +3682,7 @@ fn mean_sd(v: &[f64]) -> (f64, f64) {
 /// The comparison of two runs' frame-time tables (`A` and `B` label the
 /// run directories): the rows, each statistic's mean and sample standard
 /// deviation over each run's measured launches, and B over A for the
-/// median, p95, p99 and mean fps.
+/// mean, median, p95, p99, the lows, mean fps and CPU load.
 pub fn compare_frametimes(
     a: &[(String, String, Vec<f64>)],
     b: &[(String, String, Vec<f64>)],
@@ -3022,7 +3710,9 @@ pub fn compare_frametimes(
     for (i, name) in FRAME_COLUMNS.iter().enumerate() {
         let col = |rows: &[(String, String, Vec<f64>)]| mean_sd(&rows.iter().map(|r| r.2[i]).collect::<Vec<_>>());
         let ((ma, sa), (mb, sb)) = (col(a), col(b));
-        let ratio = if ["median_ms", "p95_ms", "p99_ms", "mean_fps"].contains(name) {
+        let ratio = if ["median_ms", "p95_ms", "p99_ms", "mean_fps", "mean_ms", "low1_ms", "low01_ms", "cpu_load"]
+            .contains(name)
+        {
             format!("{:.4}", mb / ma)
         } else {
             "-".into()
@@ -3031,7 +3721,8 @@ pub fn compare_frametimes(
     }
     let _ = writeln!(
         s,
-        "\n# B/A above 1: B's frames take longer (median, p95, p99), or B renders more frames per second (mean_fps)."
+        "\n# B/A above 1: B's frames take longer (mean, median, p95, p99, the 1% and 0.1% lows), B renders more \
+         frames per second (mean_fps), or B's system CPU load is higher (cpu_load, MangoHud's, %)."
     );
     s
 }
@@ -3051,6 +3742,161 @@ pub fn frametimes_compare(args: &[String]) -> Result<()> {
     print!("{text}");
     let name = a.file_name().unwrap_or_default().to_string_lossy();
     let file = b.join(format!("frametimes-compare-{name}.txt"));
+    util::write(&file, &text)?;
+    println!("wrote {}", file.display());
+    Ok(())
+}
+
+// ------------------------------------------------------------ timings
+
+/// `timings.tsv`: one row per time mark of each run (D822), in ms since
+/// the launch. A run whose name starts with `warm` warms caches and is left
+/// out.
+fn timings_tsv(engine: &str, outcomes: &[Outcome]) -> String {
+    let mut s = "run\tengine\tmark\tms\tprevious_ms\n".to_string();
+    for o in outcomes.iter().filter(|o| !o.name.starts_with("warm")) {
+        for m in &o.marks {
+            let prev = m.previous_ms.map_or("-".to_string(), |p| p.to_string());
+            let _ = writeln!(s, "{}\t{engine}\t{}\t{}\t{prev}", o.name, m.name, m.ms);
+        }
+    }
+    s
+}
+
+/// One run's marks: (run, engine, [(mark, ms)]) in file order.
+type Timings = Vec<(String, String, Vec<(String, f64)>)>;
+
+/// The runs of a run directory's `timings.tsv`.
+fn read_timings(dir: &Path) -> Result<Timings> {
+    let path = dir.join("timings.tsv");
+    let text = util::read(&path)?;
+    let mut lines = text.lines();
+    if lines.next() != Some("run\tengine\tmark\tms\tprevious_ms") {
+        return Err(format!("{}: not a timings.tsv of this runner", path.display()));
+    }
+    let mut runs: Timings = Vec::new();
+    for l in lines.filter(|l| !l.is_empty()) {
+        let f: Vec<&str> = l.split('\t').collect();
+        let (Some(run), Some(engine), Some(mark), Some(ms)) =
+            (f.first(), f.get(1), f.get(2), f.get(3).and_then(|v| v.parse::<f64>().ok()))
+        else {
+            return Err(format!("{}: malformed row {l:?}", path.display()));
+        };
+        match runs.last_mut() {
+            Some(r) if r.0 == *run => r.2.push((mark.to_string(), ms)),
+            _ => runs.push((run.to_string(), engine.to_string(), vec![(mark.to_string(), ms)])),
+        }
+    }
+    if runs.is_empty() {
+        return Err(format!("{}: no marks", path.display()));
+    }
+    Ok(runs)
+}
+
+/// The intervals the runs of a set share, in ms: `launch..<mark>` for
+/// each mark and `<a>..<b>` for each later mark, in the order of the
+/// first run's marks. Only runs holding every such mark count; the rest
+/// are named.
+fn intervals(runs: &Timings, names: &[String]) -> (Vec<(String, Vec<f64>)>, Vec<String>) {
+    let mut out: Vec<(String, Vec<f64>)> = Vec::new();
+    let mut points = vec!["launch".to_string()];
+    points.extend(names.iter().cloned());
+    for i in 0..points.len() {
+        for j in i + 1..points.len() {
+            out.push((format!("{}..{}", points[i], points[j]), Vec::new()));
+        }
+    }
+    let mut skipped = Vec::new();
+    for (run, _, marks) in runs {
+        let at = |n: &str| if n == "launch" { Some(0.0) } else { marks.iter().find(|m| m.0 == n).map(|m| m.1) };
+        let times: Option<Vec<f64>> = points.iter().map(|p| at(p)).collect();
+        let Some(times) = times else {
+            skipped.push(run.clone());
+            continue;
+        };
+        let mut k = 0;
+        for i in 0..times.len() {
+            for j in i + 1..times.len() {
+                out[k].1.push(times[j] - times[i]);
+                k += 1;
+            }
+        }
+    }
+    (out, skipped)
+}
+
+/// The comparison of two runs' time marks (D822): each interval's
+/// statistics over each set's runs, in seconds, and B over A of the means
+/// and medians.
+pub fn compare_timings(a: &Timings, b: &Timings, labels: (&str, &str)) -> String {
+    let engine = |rows: &Timings| {
+        let mut e: Vec<&str> = rows.iter().map(|r| r.1.as_str()).collect();
+        e.dedup();
+        e.join("+")
+    };
+    // The marks both sets' first runs have, in A's order.
+    let names: Vec<String> = a
+        .first()
+        .map(|r| r.2.iter().map(|m| m.0.clone()).filter(|n| b.iter().any(|r| r.2.iter().any(|m| m.0 == *n))).collect())
+        .unwrap_or_default();
+    let (ia, sa) = intervals(a, &names);
+    let (ib, sb) = intervals(b, &names);
+    let mut s =
+        format!("# timings-compare (seconds)\n# A: {} ({})\n# B: {} ({})\n", labels.0, engine(a), labels.1, engine(b));
+    for (set, skipped) in [("A", &sa), ("B", &sb)] {
+        if !skipped.is_empty() {
+            let _ = writeln!(s, "# {set}: runs without every mark, left out: {}", skipped.join(" "));
+        }
+    }
+    let _ = writeln!(
+        s,
+        "\ninterval\tA_n\tA_mean\tA_stdev\tA_median\tA_p95\tA_p99\tA_min\tA_max\t\
+         B_n\tB_mean\tB_stdev\tB_median\tB_p95\tB_p99\tB_min\tB_max\tB/A_mean\tB/A_median"
+    );
+    let stats = |v: &[f64]| -> (String, f64, f64) {
+        if v.is_empty() {
+            return ("0\t-\t-\t-\t-\t-\t-\t-".into(), f64::NAN, f64::NAN);
+        }
+        let mut sorted: Vec<f64> = v.iter().map(|x| x / 1000.0).collect();
+        sorted.sort_by(f64::total_cmp);
+        let (mean, sd) = mean_sd(&sorted);
+        let median = bench::quantile(&sorted, 0.5);
+        let text = format!(
+            "{}\t{mean:.3}\t{sd:.3}\t{median:.3}\t{:.3}\t{:.3}\t{:.3}\t{:.3}",
+            sorted.len(),
+            bench::quantile(&sorted, 0.95),
+            bench::quantile(&sorted, 0.99),
+            sorted[0],
+            sorted[sorted.len() - 1]
+        );
+        (text, mean, median)
+    };
+    for ((name, va), (_, vb)) in ia.iter().zip(&ib) {
+        let ((ta, ma, da), (tb, mb, db)) = (stats(va), stats(vb));
+        let _ = writeln!(s, "{name}\t{ta}\t{tb}\t{:.4}\t{:.4}", mb / ma, db / da);
+    }
+    let _ = writeln!(
+        s,
+        "\n# A mark's time is when its step ran (`mark`, `log-frames`) or when the matching capture started \
+         (`wait-like`, `wait-luma`, polled every {} ms); `launch` is the engine's spawn. Quantiles interpolate \
+         linearly. B/A above 1: B takes longer.",
+        POLL.as_millis()
+    );
+    s
+}
+
+/// `targets timings-compare <runA> <runB>`: print the comparison and write
+/// it into `<runB>/timings-compare-<A's name>.txt` (D822).
+pub fn timings_compare(args: &[String]) -> Result<()> {
+    let [a, b] = args else {
+        return Err("usage: targets timings-compare <run directory A> <run directory B>".into());
+    };
+    let (a, b) = (PathBuf::from(a), PathBuf::from(b));
+    let text =
+        compare_timings(&read_timings(&a)?, &read_timings(&b)?, (&a.display().to_string(), &b.display().to_string()));
+    print!("{text}");
+    let name = a.file_name().unwrap_or_default().to_string_lossy();
+    let file = b.join(format!("timings-compare-{name}.txt"));
     util::write(&file, &text)?;
     println!("wrote {}", file.display());
     Ok(())
@@ -3082,6 +3928,44 @@ mod tests {
         assert_eq!(env[0].0, "MINWINE_LOOKUP_MISSES");
         let v = PathBuf::from(env[0].1.unwrap());
         assert!(v.is_absolute() && v.ends_with("target/x/gui/lookup-misses"), "{v:?}");
+    }
+
+    #[test]
+    fn a_release_run_takes_only_a_matching_release_guest_set() {
+        let dir = std::env::temp_dir().join(format!("minwine-guest-set-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let sys32 = dir.join("system32");
+        std::fs::create_dir_all(&sys32).unwrap();
+        std::fs::write(sys32.join("ntdll.dll"), "n").unwrap();
+        let opts = |s: &str| parse_run_options(&s.split_whitespace().map(String::from).collect::<Vec<_>>());
+        let release = opts("t --engine minwine --release").unwrap();
+        let default = opts("t --engine minwine").unwrap();
+        let debug = opts("t --engine minwine --debug").unwrap();
+        let proton = opts("t --engine proton").unwrap();
+        let refused = |o: &RunOptions, want: &str| {
+            let e = check_guest_set(&sys32, o).unwrap_err();
+            assert!(e.starts_with("targets run: ") && e.contains(want), "{e}");
+            assert!(e.contains("Run `cargo xtask guest-dlls --release` first"), "{e}");
+        };
+        // Unmarked.
+        refused(&release, "has no profile marker");
+        refused(&default, "has no profile marker");
+        assert!(check_guest_set(&sys32, &debug).is_ok() && check_guest_set(&sys32, &proton).is_ok());
+        // Debug.
+        guest::write_marker(&sys32, guest::Profile::Debug, "abc", vec!["ntdll.dll".into()]).unwrap();
+        refused(&release, "holds a debug guest DLL set");
+        assert!(check_guest_set(&sys32, &debug).is_ok());
+        // Release, then changed after the marker (a mixed set).
+        guest::write_marker(&sys32, guest::Profile::Release, "abc", vec!["ntdll.dll".into()]).unwrap();
+        assert!(check_guest_set(&sys32, &release).is_ok() && check_guest_set(&sys32, &debug).is_ok());
+        std::fs::write(sys32.join("ntdll.dll"), "a debug ntdll").unwrap();
+        refused(&release, "no longer matches its marker");
+        assert!(check_guest_set(&sys32, &debug).is_ok());
+        // A marked file removed.
+        guest::write_marker(&sys32, guest::Profile::Release, "abc", vec!["ntdll.dll".into()]).unwrap();
+        std::fs::remove_file(sys32.join("ntdll.dll")).unwrap();
+        refused(&release, "ntdll.dll is missing");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3202,6 +4086,13 @@ mod tests {
         let c = load_case(&root, gow, &case_path(&root, &gow.id)).unwrap();
         assert!(c.installed.is_some() && c.steam_app.is_some() && c.audio && c.runs.len() >= 2);
         assert!(c.runs.iter().all(|r| r.ends_by_timeout()));
+        // The parked opening case (D822) still parses: warmup, warm-opening,
+        // m1 to m5, its reference frames beside it.
+        let o = load_case(&root, gow, &root.join(CASES).join(&gow.id).join("opening.txt")).unwrap();
+        assert_eq!(o.runs.len(), 7);
+        for f in ["main-menu.ppm", "difficulty.ppm", "axe-prompt.ppm"] {
+            assert!(root.join(CASES).join(&gow.id).join(f).is_file(), "{f}");
+        }
     }
 
     #[test]
@@ -3472,7 +4363,7 @@ mod tests {
             format!("swaymsg -s /rt/sway-ipc.sock seat seat0 cursor release button3 {session}"),
         ];
         assert_eq!(lines[..3], want.iter().map(String::as_str).collect::<Vec<_>>()[..]);
-        assert!(lines[3].starts_with("grim -o HEADLESS-1 -g 0,0 64x32 ") && lines[3].ends_with(session), "{got}");
+        assert!(lines[3].starts_with("grim -g 0,0 64x32 ") && lines[3].ends_with(session), "{got}");
         assert!(dir.join("runs/r/capture-page.png").is_file());
         let detail = o.steps[5].1.as_ref().unwrap();
         assert!(detail.starts_with("capture-page.png sha256 "), "{detail}");
@@ -3567,6 +4458,8 @@ mod tests {
             checks: Vec::new(),
             leaked: Vec::new(),
             frametimes: None,
+            marks: Vec::new(),
+            state: Vec::new(),
         };
         assert_eq!(verdict(&[o(Status::Pass), o(Status::Pass)], &[]), "pass");
         assert_eq!(verdict(&[o(Status::Pass), o(Status::NotRun)], &[]), "not-run");
@@ -3596,7 +4489,7 @@ mod tests {
         let r = &c.runs[0];
         assert_eq!(r.env, [("DXVK_CONFIG".to_string(), "dxgi.syncInterval=0;dxgi.maxFrameRate=0".to_string())]);
         assert_eq!(r.host_env, [("PROTON_LOG".to_string(), "0".to_string())]);
-        assert_eq!(r.frametimes, Some((60, 60)));
+        assert_eq!(r.frametimes, Some((LogFrom::Seconds(60), 60)));
         assert_eq!(r.steps[0], Step::Capture { name: "wide".into(), region: Some((1200, 0, 700, 1080)) });
         assert_eq!(r.checks[0].0, Check::TimedOut);
         assert_eq!(r.checks[1].0, Check::OutputLine("dxvk/GoW_d3d11.log".into(), "*DXVK*".into()));
@@ -3714,6 +4607,7 @@ mod tests {
                 blanks: vec!["exec/crs-handler.exe".into(), "exec/crs-uploader.exe".into()],
                 uid: 1000,
                 gid: 1001,
+                no_network: false,
             }),
             steam: Some(("1593500".into(), "/steam".into())),
             audio: true,
@@ -3927,8 +4821,9 @@ mod tests {
 
     #[test]
     fn mangohud_logs_are_read_past_their_preamble() {
-        let MangoLog { times: ft, elapsed, skipped } = parse_mangohud(MANGOHUD_CSV).unwrap();
+        let MangoLog { times: ft, elapsed, skipped, loads } = parse_mangohud(MANGOHUD_CSV).unwrap();
         assert_eq!(ft, [10.0, 20.0, 8.0]);
+        assert_eq!(loads, (12.0, 90.0), "the frame rows' mean cpu_load and gpu_load");
         assert_eq!(elapsed, ("10000000".to_string(), "38000000".to_string()));
         assert_eq!(skipped, 1);
         // With log_versioning: a version and section lines first.
@@ -3987,6 +4882,8 @@ mod tests {
                 checks: Vec::new(),
                 leaked: Vec::new(),
                 frametimes: Some(f),
+                marks: Vec::new(),
+                state: Vec::new(),
             }
         };
         let (a, b) = (dir.join("a"), dir.join("b"));
@@ -4037,6 +4934,20 @@ mod tests {
         let o = exec(&run, "echo written > ../runs/r/log.txt; setsid sleep 31 & exec sleep 30", &dir);
         assert_eq!(o.status, Status::Fail, "{o:?}");
         assert_eq!(o.leaked.len(), 1, "{o:?}");
+        // `end` stops it at once, as the timeout would.
+        let ending = parse_case("t", "c", &text.replace("timeout-seconds = 1", "timeout-seconds = 60\nstep = end"))
+            .unwrap()
+            .runs
+            .remove(0);
+        let start = Instant::now();
+        let o = exec(&ending, "echo written > ../runs/r/log.txt; sleep 30 & exec sleep 30", &dir);
+        assert_eq!(o.status, Status::Pass, "{o:?}");
+        assert!(start.elapsed() < Duration::from_secs(10) && o.leaked.is_empty(), "{o:?}");
+        for bad in ["step = end\nstep = sleep 1\n", "step = end\nstep = end\n"] {
+            assert!(parse_case("t", "c", &format!("{text}{bad}")).is_err(), "{bad}");
+        }
+        let exits = "[run r]\nexe = fake.exe\nstep = end\ncheck = exit 0\ncheck = stdout-line x\n";
+        assert!(parse_case("t", "c", exits).is_err(), "`end` is for a run that ends by its timeout");
         // A program that exits early fails `timed-out`; a missing line fails.
         assert_eq!(exec(&run, "echo written > ../runs/r/log.txt; exit 0", &dir).status, Status::Fail);
         assert_eq!(exec(&run, "rm -f ../runs/r/log.txt; exec sleep 30", &dir).status, Status::Fail);
@@ -4082,5 +4993,362 @@ mod tests {
         assert!(opts("g --engine minwine --proton /p").is_err());
         assert!(opts("g --engine proton --proton").is_err());
         assert!(opts("g --engine proton").unwrap().proton.is_none());
+    }
+
+    /// A solid `w`x`h` image of one colour.
+    fn solid(w: u32, h: u32, rgb: [u8; 3]) -> Ppm {
+        Ppm { width: w, height: h, rgb: rgb.repeat((w * h) as usize) }
+    }
+
+    #[test]
+    fn ppm_images_parse_and_compare() {
+        let a = solid(4, 2, [10, 20, 30]);
+        assert_eq!(Ppm::parse(&a.bytes()).unwrap(), a);
+        // grim's header, and a comment.
+        let mut with_comment = b"P6\n# by hand\n4 2\n255\n".to_vec();
+        with_comment.extend_from_slice(&a.rgb);
+        assert_eq!(Ppm::parse(&with_comment).unwrap(), a);
+        assert!(Ppm::parse(b"P5\n1 1\n255\n\x00").is_err(), "greyscale");
+        assert!(Ppm::parse(b"P6\n1 1\n65535\n\x00\x00\x00\x00\x00\x00").is_err(), "16-bit samples");
+        assert!(Ppm::parse(b"P6\n2 1\n255\n\x00\x00\x00").is_err(), "short");
+        assert!(Ppm::parse(b"P6\n2").is_err());
+        let b = solid(4, 2, [20, 20, 0]);
+        assert!((a.difference(&b).unwrap() - 40.0 / 3.0).abs() < 1e-9);
+        assert_eq!(a.difference(&a).unwrap(), 0.0);
+        assert!(a.difference(&solid(2, 4, [0; 3])).is_err());
+        // Masked pixels are not compared.
+        let mut masked = solid(4, 2, [255, 0, 255]);
+        masked.rgb[..3].copy_from_slice(&[10, 20, 40]);
+        assert!((a.difference(&masked).unwrap() - 10.0 / 3.0).abs() < 1e-9);
+        assert!(a.difference(&solid(4, 2, [255, 0, 255])).is_err(), "nothing to compare");
+        assert!((solid(2, 2, [255, 255, 255]).luma() - 255.0).abs() < 1e-9);
+        assert!((solid(2, 2, [100, 0, 0]).luma() - 29.9).abs() < 1e-9);
+        let like = Screen::Like { file: "r.ppm".into(), at: (0, 0), max: 13 };
+        assert!(!screen_value(&like, &a, Some(&b)).unwrap().1);
+        let like = Screen::Like { file: "r.ppm".into(), at: (0, 0), max: 14 };
+        assert!(screen_value(&like, &a, Some(&b)).unwrap().1);
+        let unlike = Screen::Unlike { file: "r.ppm".into(), at: (0, 0), min: 13 };
+        assert!(screen_value(&unlike, &a, Some(&b)).unwrap().1, "13.3 is above 13");
+        assert!(!screen_value(&unlike, &a, Some(&a)).unwrap().1);
+        let dark = Screen::Luma { region: (0, 0, 8, 8), above: false, level: 20 };
+        assert!(screen_value(&dark, &a, None).unwrap().1, "luma 18.8 is below 20");
+        let bright = Screen::Luma { region: (0, 0, 8, 8), above: true, level: 20 };
+        assert!(!screen_value(&bright, &a, None).unwrap().1);
+    }
+
+    #[test]
+    fn waits_marks_frame_logs_and_profile_states_parse_and_are_validated() {
+        let c = case(&format!(
+            "{GOW}profile-state = Saved Games/God of War\n[run warmup]\nexe = GoW.exe\ntimeout-seconds = 300\n\
+             save-state = menu\ncheck = timed-out\ncheck = stdout-line x\n[run m1]\nexe = GoW.exe\n\
+             timeout-seconds = 300\nload-state = menu\nsave-state = m1-end\nframetimes = mangohud step 30\n\
+             step = wait-like menu menu.ppm 120 290 12 180\nstep = mark confirm\n\
+             step = wait-luma loaded above 30 0 0 1920 1080 90\nstep = log-frames\nstep = sleep 31000\n\
+             check = timed-out\ncheck = stdout-line x\n"
+        ))
+        .unwrap();
+        assert_eq!(c.profile_state.as_deref(), Some("Saved Games/God of War"));
+        assert_eq!((c.runs[0].load_state.as_deref(), c.runs[0].save_state.as_deref()), (None, Some("menu")));
+        let r = &c.runs[1];
+        assert_eq!((r.load_state.as_deref(), r.save_state.as_deref()), (Some("menu"), Some("m1-end")));
+        assert_eq!(r.frametimes, Some((LogFrom::Step, 30)));
+        let like = Screen::Like { file: "menu.ppm".into(), at: (120, 290), max: 12 };
+        assert_eq!(r.steps[0], Step::Wait { name: "menu".into(), screen: like, limit: Duration::from_secs(180) });
+        assert_eq!(r.steps[1], Step::Mark("confirm".into()));
+        let luma = Screen::Luma { region: (0, 0, 1920, 1080), above: true, level: 30 };
+        assert_eq!(r.steps[2], Step::Wait { name: "loaded".into(), screen: luma, limit: Duration::from_secs(90) });
+        assert_eq!(r.steps[3], Step::LogFrames);
+        let unlike = parse_step("wait-unlike gone menu.ppm 120 290 100 30", (1920, 1080)).unwrap();
+        let screen = Screen::Unlike { file: "menu.ppm".into(), at: (120, 290), min: 100 };
+        assert_eq!(unlike, Step::Wait { name: "gone".into(), screen, limit: Duration::from_secs(30) });
+        assert_eq!(parse_step(&step_text(&unlike), (1920, 1080)).unwrap(), unlike);
+        for s in &r.steps[..4] {
+            assert_eq!(parse_step(&step_text(s), (1920, 1080)).unwrap(), *s, "{}", step_text(s));
+        }
+        assert_eq!(r.steps[0].tool(), Some("grim"));
+        let run = "[run r]\nexe = a.exe\ntimeout-seconds = 100\ncheck = timed-out\ncheck = stdout-line x\n";
+        for bad in [
+            "step = wait-like m menu.png 0 0 10 5\n",
+            "step = wait-like m ../m.ppm 0 0 10 5\n",
+            "step = wait-like m m.ppm 1920 0 10 5\n",
+            "step = wait-like m m.ppm 0 0 256 5\n",
+            "step = wait-like M m.ppm 0 0 10 5\n",
+            "step = wait-luma m above 300 0 0 64 64 5\n",
+            "step = wait-luma m over 30 0 0 64 64 5\n",
+            "step = wait-luma m above 30 0 0 4 64 5\n",
+            "step = wait-luma m above 30 1900 0 64 64 5\n",
+            "step = mark\n",
+            "step = log-frames now\n",
+            "step = log-frames\nstep = sleep 99000\n",
+            "frametimes = mangohud step 30\nstep = sleep 99000\n",
+            "frametimes = mangohud step 30\nstep = log-frames\nstep = sleep 30000\n",
+            "frametimes = mangohud step 30\nstep = log-frames\nstep = log-frames\nstep = sleep 31000\n",
+            "frametimes = mangohud 10 30\nstep = log-frames\nstep = sleep 31000\n",
+            "load-state = menu\n",
+            "save-state = Menu\n",
+        ] {
+            assert!(case(&format!("compositor = pixman 1920x1080\n{run}{bad}")).is_err(), "{bad}");
+        }
+        assert!(case(&format!("{run}frametimes = mangohud step 30\nstep = log-frames\nstep = sleep 31000\n")).is_ok());
+        assert!(case(&format!("profile-state = ../x\n{run}")).is_err());
+        assert!(case(&format!("profile-state = a\nprofile-state = b\n{run}")).is_err());
+    }
+
+    #[test]
+    fn a_wait_like_fixture_must_exist_and_fit_the_output() {
+        let root = scratch("wait-fixture");
+        let dir = root.join(CASES).join("t");
+        std::fs::create_dir_all(&dir).unwrap();
+        let t = Target {
+            id: "t".into(),
+            fields: [("availability", "public"), ("source", "https://e/a.zip"), ("artifact", "a.zip")]
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+        };
+        let body =
+            "[run r]\nexe = a.exe\nstep = wait-like m m.ppm 1271 0 10 5\ncheck = exit 0\ncheck = stdout-line x\n";
+        util::write(&dir.join("case.txt"), body).unwrap();
+        let path = case_path(&root, "t");
+        assert!(load_case(&root, &t, &path).unwrap_err().contains("m.ppm"), "missing");
+        std::fs::write(dir.join("m.ppm"), solid(10, 4, [1, 2, 3]).bytes()).unwrap();
+        assert!(load_case(&root, &t, &path).unwrap_err().contains("does not fit"), "1271 + 10 > 1280");
+        util::write(&dir.join("case.txt"), &body.replace("1271", "1270")).unwrap();
+        assert!(load_case(&root, &t, &path).is_ok());
+        std::fs::write(dir.join("m.ppm"), b"P3\n1 1\n255\n0 0 0\n").unwrap();
+        assert!(load_case(&root, &t, &path).is_err(), "not a binary PPM");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_wait_polls_the_output_until_it_matches_and_marks_the_time() {
+        let dir = scratch("wait");
+        let bin = scratch("wait-bin");
+        // A stand-in grim: the region is dark for its first three calls,
+        // then the reference; each call is counted.
+        let dark = solid(8, 4, [0, 0, 0]);
+        let lit = solid(8, 4, [200, 180, 160]);
+        std::fs::write(dir.join("ref.ppm"), lit.bytes()).unwrap();
+        std::fs::write(bin.join("dark.ppm"), dark.bytes()).unwrap();
+        let count = bin.join("count");
+        let grim = tool(
+            &bin,
+            "grim",
+            &format!(
+                "echo \"$*\" >> {calls}\nn=$(cat {count} 2>/dev/null || echo 0); n=$((n + 1)); echo $n > {count}\n\
+                 for a; do last=$a; done\nif [ $n -le 3 ]; then cp {dark} \"$last\"; else cp {lit} \"$last\"; fi",
+                calls = bin.join("calls").display(),
+                count = count.display(),
+                dark = bin.join("dark.ppm").display(),
+                lit = dir.join("ref.ppm").display(),
+            ),
+        );
+        let input = Input { grim: Some(grim), ..Input::default() };
+        let text = "[run r]\nexe = fake.exe\ntimeout-seconds = 20\nstep = mark start\n\
+                    step = wait-like lit ref.ppm 16 8 5 10\nstep = wait-luma bright above 100 0 0 64 32 10\n\
+                    check = exit 0\ncheck = stdout-line x\n";
+        let run = parse_case("t", "c", text).unwrap().runs.remove(0);
+        let o = exec_with(&run, "echo x; exec sleep 3", &dir, &input);
+        assert_eq!(o.status, Status::Pass, "{o:?}");
+        let names: Vec<&str> = o.marks.iter().map(|m| m.name.as_str()).collect();
+        assert_eq!(names, ["start", "lit", "bright"]);
+        let lit_mark = &o.marks[1];
+        // Four polls: three dark, POLL apart, then the match.
+        assert!(lit_mark.ms >= 3 * POLL.as_millis() as u64, "{lit_mark:?}");
+        assert!(lit_mark.previous_ms.is_some_and(|p| p < lit_mark.ms), "{lit_mark:?}");
+        assert!(lit_mark.detail.contains("4 polls 200 ms apart"), "{lit_mark:?}");
+        assert!(o.marks[2].previous_ms.is_none(), "the first poll matched");
+        assert!(dir.join("runs/r/capture-lit.ppm").is_file() && dir.join("runs/r/capture-bright.ppm").is_file());
+        let calls = std::fs::read_to_string(bin.join("calls")).unwrap();
+        let lines: Vec<&str> = calls.lines().collect();
+        assert!(lines[0].starts_with("-t ppm -g 16,8 8x4 "), "{calls}");
+        assert!(lines[4].starts_with("-t ppm -g 0,0 64x32 -s 0.125 "), "{calls}");
+        // No match: the step fails within its limit and keeps the last poll.
+        std::fs::write(&count, "-1000").unwrap();
+        let text = "[run r]\nexe = fake.exe\ntimeout-seconds = 20\nstep = wait-like lit ref.ppm 16 8 5 1\n\
+                    check = exit 0\ncheck = stdout-line x\n";
+        let run = parse_case("t", "c", text).unwrap().runs.remove(0);
+        let start = Instant::now();
+        let o = exec_with(&run, "echo x; exec sleep 5", &dir, &input);
+        assert_eq!(o.status, Status::Error, "{o:?}");
+        assert!(start.elapsed() < Duration::from_secs(4));
+        assert!(o.steps[0].1.as_ref().unwrap_err().contains("no match within 1 s"), "{o:?}");
+        assert!(dir.join("runs/r/capture-lit-last.ppm").is_file());
+        std::fs::remove_dir_all(dir).unwrap();
+        std::fs::remove_dir_all(bin).unwrap();
+    }
+
+    #[test]
+    fn log_frames_starts_mangohud_s_log_through_its_control_socket() {
+        use std::io::{Read as _, Write as _};
+        use std::os::linux::net::SocketAddrExt;
+        use std::os::unix::net::{SocketAddr, UnixListener};
+        let run = "log-frames-test";
+        assert!(log_frames(run).unwrap_err().contains("control socket"), "nothing listens");
+        let addr = SocketAddr::from_abstract_name(mangohud_control(run).as_bytes()).unwrap();
+        let listener = UnixListener::bind_addr(&addr).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut c, _) = listener.accept().unwrap();
+            c.write_all(b":MangoHudControlVersion=1;:DeviceName=GPU;:MangoHudVersion=MangoHud 0.8.4;").unwrap();
+            let mut buf = [0u8; 64];
+            let n = c.read(&mut buf).unwrap();
+            String::from_utf8_lossy(&buf[..n]).into_owned()
+        });
+        let detail = log_frames(run).unwrap();
+        assert_eq!(server.join().unwrap(), ":logging=1;");
+        assert!(detail.contains("MangoHudVersion=MangoHud 0.8.4"), "{detail}");
+        // The run's MangoHud listens there, and logs no earlier.
+        let l = launcher(EngineKind::Minwine, gow_host());
+        let r = case(&format!(
+            "{GOW}[run m1]\nexe = GoW.exe\ntimeout-seconds = 180\nframetimes = mangohud step 50\n\
+             step = log-frames\nstep = sleep 51000\ncheck = timed-out\ncheck = stdout-line x\n"
+        ))
+        .unwrap()
+        .runs
+        .remove(0);
+        let (_, host) = l.run_env(&r, Path::new("/r/runs/m1"));
+        let config = &host.iter().find(|(k, _)| k == "MANGOHUD_CONFIG").unwrap().1;
+        assert!(config.contains(&format!(",control={},log_duration=50,", mangohud_control("m1"))), "{config}");
+        assert!(!config.contains("autostart_log"), "{config}");
+    }
+
+    #[test]
+    fn profile_states_are_kept_and_put_back_in_either_engine_s_prefix() {
+        let dir = scratch("state");
+        // minwine's prefix and Proton's compatibility data.
+        let minwine = dir.join("prefix");
+        for d in ["drive_c/Users/Default", "drive_c/Users/Public", "drive_c/Users/someone/Saved Games/Game/7"] {
+            std::fs::create_dir_all(minwine.join(d)).unwrap();
+        }
+        let proton = dir.join("compatdata");
+        for d in ["pfx/drive_c/users/Public", "pfx/drive_c/users/steamuser"] {
+            std::fs::create_dir_all(proton.join(d)).unwrap();
+        }
+        assert_eq!(profile_dir(&minwine).unwrap(), minwine.join("drive_c/Users/someone"));
+        assert_eq!(profile_dir(&proton).unwrap(), proton.join("pfx/drive_c/users/steamuser"));
+        std::fs::create_dir_all(minwine.join("drive_c/Users/other")).unwrap();
+        assert!(profile_dir(&minwine).unwrap_err().contains("2 user profiles"));
+        std::fs::remove_dir_all(minwine.join("drive_c/Users/other")).unwrap();
+        assert!(profile_dir(&dir).is_err());
+        let rel = "Saved Games/Game";
+        let save = minwine.join("drive_c/Users/someone").join(rel);
+        std::fs::write(save.join("7/game.sav"), "after the warmup").unwrap();
+        let states = dir.join("states");
+        let kept = save_state(&minwine, rel, &states.join("menu"), "menu").unwrap();
+        assert!(kept.starts_with("saved menu: 1 files, 16 bytes, digest "), "{kept}");
+        // A launch changes the save; the state puts it back exactly.
+        std::fs::write(save.join("7/game.sav"), "a new game").unwrap();
+        std::fs::write(save.join("7/slot1.sav"), "more").unwrap();
+        let loaded = load_state(&minwine, rel, &states.join("menu"), "menu").unwrap();
+        assert_eq!(loaded.replace("loaded", "saved"), kept);
+        assert_eq!(std::fs::read_to_string(save.join("7/game.sav")).unwrap(), "after the warmup");
+        assert!(!save.join("7/slot1.sav").exists());
+        // Into Proton's profile, where the folder did not exist.
+        let loaded = load_state(&proton, rel, &states.join("menu"), "menu").unwrap();
+        assert_eq!(loaded.replace("loaded", "saved"), kept);
+        assert!(proton.join("pfx/drive_c/users/steamuser/Saved Games/Game/7/game.sav").is_file());
+        assert!(load_state(&minwine, rel, &states.join("none"), "none").unwrap_err().contains("no state was kept"));
+        assert!(save_state(&minwine, "Saved Games/Other", &states.join("x"), "x").is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn timings_are_written_read_and_compared() {
+        let dir = scratch("timings");
+        let mark =
+            |name: &str, ms: u64| Mark { name: name.into(), ms, previous_ms: Some(ms - 100), detail: String::new() };
+        let outcome = |name: &str, marks: Vec<Mark>| Outcome {
+            name: name.into(),
+            status: Status::Pass,
+            ended: String::new(),
+            steps: Vec::new(),
+            checks: Vec::new(),
+            leaked: Vec::new(),
+            frametimes: None,
+            marks,
+            state: Vec::new(),
+        };
+        let (a, b) = (dir.join("a"), dir.join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        let set = |menu: u64, load: u64| {
+            vec![
+                outcome("warmup", Vec::new()),
+                outcome("warm-opening", vec![mark("menu", 1000)]),
+                outcome("m1", vec![mark("menu", menu), mark("confirm", menu + 1000), mark("loaded", menu + load)]),
+                outcome(
+                    "m2",
+                    vec![mark("menu", menu + 200), mark("confirm", menu + 1200), mark("loaded", menu + 200 + load)],
+                ),
+            ]
+        };
+        let ta = timings_tsv("proton", &set(20_000, 11_000));
+        assert!(ta.starts_with("run\tengine\tmark\tms\tprevious_ms\nm1\tproton\tmenu\t20000\t19900\n"), "{ta}");
+        util::write(&a.join("timings.tsv"), &ta).unwrap();
+        let mut tb = set(10_000, 6_000);
+        tb.push(outcome("m3", vec![mark("menu", 9_000)]));
+        util::write(&b.join("timings.tsv"), &timings_tsv("minwine", &tb)).unwrap();
+        let ra = read_timings(&a).unwrap();
+        assert_eq!(ra.len(), 2, "the warmup has no marks");
+        assert_eq!(
+            ra[1].2,
+            [("menu".to_string(), 20_200.0), ("confirm".into(), 21_200.0), ("loaded".into(), 31_200.0)]
+        );
+        timings_compare(&[a.display().to_string(), b.display().to_string()]).unwrap();
+        let text = std::fs::read_to_string(b.join("timings-compare-a.txt")).unwrap();
+        let row = |name: &str| text.lines().find(|l| l.starts_with(&format!("{name}\t"))).unwrap().to_string();
+        assert!(row("launch..menu").starts_with("launch..menu\t2\t20.100\t0.141\t20.100\t"), "{text}");
+        assert!(row("launch..menu").ends_with("\t0.5025\t0.5025"), "{text}");
+        assert!(row("confirm..loaded").contains("\t2\t10.000\t0.000\t10.000\t"), "{text}");
+        assert!(row("confirm..loaded").ends_with("\t0.5000\t0.5000"), "{text}");
+        assert!(text.contains("# B: runs without every mark, left out: m3"), "{text}");
+        assert!(read_timings(&dir).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_lows_and_loads_are_in_the_table_and_older_tables_still_read() {
+        // 2000 frames: the slowest 0.1% is two frames, the slowest 1% twenty.
+        let mut ft = vec![10.0; 1990];
+        ft.extend([20.0; 8]);
+        ft.extend([40.0, 60.0]);
+        let f = frame_stats("x.csv", &ft, Default::default()).unwrap();
+        assert!((f.low01_ms - 50.0).abs() < 1e-9 && (f.low01_fps - 20.0).abs() < 1e-9, "{f:?}");
+        assert!((f.low1_ms - 18.0).abs() < 1e-9, "{f:?}");
+        assert!(f.cpu_load.is_nan(), "no log, no load");
+        let dir = scratch("old-table");
+        // D819's table: twelve statistics.
+        let old = "run\tengine\tframes\tseconds\tmean_ms\tmedian_ms\tp95_ms\tp99_ms\tlow1_ms\tlow1_fps\tmin_ms\t\
+                   max_ms\tstdev_ms\tmean_fps\tfile\nm1\tproton\t3\t0.1\t1\t2\t3\t4\t5\t6\t7\t8\t9\t10\tGoW.csv\n";
+        util::write(&dir.join("frametimes.tsv"), old).unwrap();
+        let rows = read_frametimes(&dir).unwrap();
+        assert_eq!(rows[0].2.len(), FRAME_COLUMNS.len());
+        assert_eq!(rows[0].2[11], 10.0);
+        assert!(rows[0].2[12..].iter().all(|v| v.is_nan()));
+        util::write(&dir.join("frametimes.tsv"), &old.replace("\tmean_fps\t", "\tfps\t")).unwrap();
+        assert!(read_frametimes(&dir).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_game_without_a_network_runs_in_a_private_network_namespace() {
+        let c =
+            case("installed = W3\nnetwork = none\n[run r]\nexe = bin/w.exe\ncheck = exit 0\ncheck = stdout-line x\n")
+                .unwrap();
+        assert!(c.no_network);
+        let run = "[run r]\nexe = a.exe\ncheck = exit 0\ncheck = stdout-line x\n";
+        for bad in ["network = none\n", "installed = W\nnetwork = host\n", &format!("{GOW}network = none\n")] {
+            assert!(case(&format!("{bad}{run}")).is_err(), "{bad}");
+        }
+        let mut host = gow_host();
+        host.steam = None;
+        if let Some(s) = host.sandbox.as_mut() {
+            s.no_network = true;
+        }
+        let l = launcher(EngineKind::Minwine, host);
+        let r = measured_run();
+        let session = session_env(Path::new("/rt"), "wayland-1", "tok", true);
+        let c = l.command(Path::new("/g/GodOfWar"), "GoW.exe", &[], &l.run_env(&r, Path::new("/r/runs/m1")), &session);
+        assert_eq!(argv(&c)[..6], ["/usr/bin/unshare", "--user", "--map-root-user", "--mount", "--net", "sh"]);
     }
 }

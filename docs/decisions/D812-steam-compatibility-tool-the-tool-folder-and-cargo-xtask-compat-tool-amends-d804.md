@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-11
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D821
 - **Superseded by:** —
 
 **Decision.** minwine becomes a Steam compatibility tool, the plan's M11

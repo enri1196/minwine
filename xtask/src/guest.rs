@@ -23,25 +23,258 @@ pub fn build_dlls(root: &Path, release: bool) -> Result<()> {
     util::run(&mut cmd)?;
     let profile = if release { "release" } else { "debug" };
     let out_dir = ws.join("target").join(GUEST_TARGET).join(profile);
-    let sys32 = root.join("target/guest/system32");
+    let sys32 = root.join(SYSTEM32);
     std::fs::create_dir_all(&sys32).map_err(|e| e.to_string())?;
-    let mut n = 0;
+    // D821: the old marker goes first, so a copy that fails part way leaves
+    // an unmarked folder, which no release run or install takes.
+    let marker = marker_path(&sys32);
+    match std::fs::remove_file(&marker) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{}: {e}", marker.display())),
+        _ => {}
+    }
+    let mut written = Vec::new();
     for e in std::fs::read_dir(&out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?.flatten() {
         let p = e.path();
         if p.extension().is_some_and(|x| x == "dll") {
             let file = p.file_name().unwrap().to_string_lossy().into_owned();
-            let dst = match DLL_FILE_NAMES.iter().find(|(lib, _)| *lib == file) {
-                Some((_, dll)) => sys32.join(dll),
-                None => sys32.join(installed_name(&ws, &p)),
+            let name = match DLL_FILE_NAMES.iter().find(|(lib, _)| *lib == file) {
+                Some((_, dll)) => std::ffi::OsString::from(*dll),
+                None => installed_name(&ws, &p),
             };
+            let dst = sys32.join(&name);
             std::fs::copy(&p, &dst).map_err(|e| format!("{}: {e}", dst.display()))?;
-            n += 1;
+            written.push(name.to_string_lossy().into_owned());
         }
     }
-    println!("copied {n} DLLs to {}", sys32.display());
+    println!("copied {} DLLs to {}", written.len(), sys32.display());
     let absent = write_absent_dlls(&sys32)?;
-    println!("wrote {absent} absent DLLs (docs/absent-dlls.txt, D735) to {}", sys32.display());
+    println!("wrote {} absent DLLs (docs/absent-dlls.txt, D735) to {}", absent.len(), sys32.display());
+    written.extend(absent);
+    let profile = if release { Profile::Release } else { Profile::Debug };
+    let m = write_marker(&sys32, profile, &crate::compattool::commit(root), written)?;
+    println!(
+        "wrote {} ({} set of {} files, commit {}, D821)",
+        marker.display(),
+        m.profile.name(),
+        m.files.len(),
+        m.commit
+    );
     Ok(())
+}
+
+/// Where `guest-dlls` puts the guest DLLs, relative to the checkout.
+pub const SYSTEM32: &str = "target/guest/system32";
+
+/// The command that makes a set every release run takes (D821).
+pub const REBUILD: &str = "cargo xtask guest-dlls --release";
+
+/// The profile a guest DLL set was built in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Profile {
+    Debug,
+    Release,
+}
+
+impl Profile {
+    pub fn name(self) -> &'static str {
+        match self {
+            Profile::Debug => "debug",
+            Profile::Release => "release",
+        }
+    }
+}
+
+/// D821: what `guest-dlls` wrote into a System32 folder, kept beside it
+/// in `<folder>.profile` (`target/guest/system32.profile`), never inside
+/// it: the folder is the guest's `C:\Windows\System32`, where Windows has
+/// no such file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Marker {
+    pub profile: Profile,
+    /// The checkout's commit (`compattool::commit`: `+changes` when the
+    /// working tree differed from it).
+    pub commit: String,
+    /// [`set_sha256`] of `files`.
+    pub set_sha256: String,
+    /// The files `guest-dlls` wrote, sorted: the built DLLs and D735's
+    /// absent ones. Staged DLLs (DXVK, vkd3d-proton) are not in it.
+    pub files: Vec<String>,
+}
+
+impl Marker {
+    pub fn render(&self) -> String {
+        format!(
+            "# The guest DLL set `cargo xtask guest-dlls` wrote into the folder beside this file (D821).\n\
+             # set-sha256 is the SHA-256 of `sha256sum <files>` run in that folder.\n\
+             profile = {}\ncommit = {}\nset-sha256 = {}\nfiles = {}\n",
+            self.profile.name(),
+            self.commit,
+            self.set_sha256,
+            self.files.join(" ")
+        )
+    }
+
+    pub fn parse(text: &str) -> Result<Marker> {
+        let mut fields = std::collections::BTreeMap::new();
+        for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+            let (k, v) = line.split_once('=').ok_or_else(|| format!("not `key = value`: {line:?}"))?;
+            if fields.insert(k.trim(), v.trim()).is_some() {
+                return Err(format!("{} given twice", k.trim()));
+            }
+        }
+        let field = |k: &str| fields.get(k).copied().ok_or_else(|| format!("no {k}"));
+        let profile = match field("profile")? {
+            "debug" => Profile::Debug,
+            "release" => Profile::Release,
+            o => return Err(format!("profile {o:?} is neither debug nor release")),
+        };
+        let commit = field("commit")?.to_string();
+        let set_sha256 = field("set-sha256")?.to_string();
+        if set_sha256.len() != 64 || !set_sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(format!("set-sha256 {set_sha256:?} is not a SHA-256"));
+        }
+        let files: Vec<String> = field("files")?.split_whitespace().map(str::to_string).collect();
+        if files.is_empty() {
+            return Err("files is empty".into());
+        }
+        if let Some(bad) = files.iter().find(|f| f.contains(['/', '\\']) || f.starts_with('.')) {
+            return Err(format!("file name {bad:?} is not a name in the folder"));
+        }
+        Ok(Marker { profile, commit, set_sha256, files })
+    }
+}
+
+/// The marker of the System32 folder `sys32`: `<sys32>.profile`, beside it.
+pub fn marker_path(sys32: &Path) -> PathBuf {
+    let mut name = sys32.file_name().unwrap_or_default().to_os_string();
+    name.push(".profile");
+    sys32.with_file_name(name)
+}
+
+/// The SHA-256 of `sha256sum <files>`'s output, run in `sys32`: one
+/// `<sha256>  <name>` line per file, in the order given.
+pub fn set_sha256(sys32: &Path, files: &[String]) -> Result<String> {
+    if let Some(gone) = files.iter().find(|f| !sys32.join(f).is_file()) {
+        return Err(format!("{gone} is missing"));
+    }
+    let sums = util::output(Command::new("sha256sum").arg("--").args(files).current_dir(sys32))?;
+    sha256_of_text(&sums)
+}
+
+fn sha256_of_text(text: &str) -> Result<String> {
+    use std::io::Write as _;
+    use std::process::Stdio;
+    let mut child = Command::new("sha256sum")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("sha256sum: {e}"))?;
+    child.stdin.take().expect("piped").write_all(text.as_bytes()).map_err(|e| format!("sha256sum: {e}"))?;
+    let out = child.wait_with_output().map_err(|e| format!("sha256sum: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("sha256sum: {}", out.status));
+    }
+    String::from_utf8_lossy(&out.stdout)
+        .split_whitespace()
+        .next()
+        .map(str::to_string)
+        .ok_or_else(|| "sha256sum printed nothing".into())
+}
+
+/// Write `sys32`'s marker for `files` (sorted here), hashing them as they
+/// are now.
+pub fn write_marker(sys32: &Path, profile: Profile, commit: &str, mut files: Vec<String>) -> Result<Marker> {
+    files.sort();
+    files.dedup();
+    let m = Marker { profile, commit: commit.to_string(), set_sha256: set_sha256(sys32, &files)?, files };
+    util::write(&marker_path(sys32), &m.render())?;
+    Ok(m)
+}
+
+/// What a System32 folder's marker says about the folder.
+#[derive(Debug, PartialEq, Eq)]
+pub enum SetState {
+    /// No marker beside it.
+    Unmarked,
+    /// A marker that cannot be read.
+    Unreadable(String),
+    /// The marked files are as `guest-dlls` wrote them.
+    Matches(Marker),
+    /// A marked file was changed, replaced or removed since (why).
+    Changed(Marker, String),
+}
+
+pub fn inspect(sys32: &Path) -> SetState {
+    let path = marker_path(sys32);
+    let text = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return SetState::Unmarked,
+        Err(e) => return SetState::Unreadable(e.to_string()),
+    };
+    let m = match Marker::parse(&text) {
+        Ok(m) => m,
+        Err(e) => return SetState::Unreadable(e),
+    };
+    match set_sha256(sys32, &m.files) {
+        Ok(h) if h == m.set_sha256 => SetState::Matches(m),
+        Ok(h) => SetState::Changed(m, format!("its files now hash to {h}")),
+        Err(e) => SetState::Changed(m, e),
+    }
+}
+
+/// D821: refuse (for `what`, e.g. `targets run`) anything but a release
+/// set whose files still match its marker.
+pub fn require_release(sys32: &Path, what: &str) -> Result<Marker> {
+    let (dir, marker) = (sys32.display(), marker_path(sys32));
+    let marker = marker.display();
+    Err(match inspect(sys32) {
+        SetState::Matches(m) if m.profile == Profile::Release => return Ok(m),
+        SetState::Matches(m) => format!(
+            "{what}: {dir} holds a debug guest DLL set ({marker}: commit {}); a release run takes only release \
+             guest DLLs (D821, D820). Run `{REBUILD}` first",
+            m.commit
+        ),
+        SetState::Unmarked => format!(
+            "{what}: {dir} has no profile marker ({marker} is missing), so its guest DLLs may be a debug or an \
+             older build (D821). Run `{REBUILD}` first"
+        ),
+        SetState::Unreadable(e) => {
+            format!(
+                "{what}: {marker} cannot be read ({e}), so {dir}'s profile is unknown (D821). Run `{REBUILD}` first"
+            )
+        }
+        SetState::Changed(m, why) => format!(
+            "{what}: {dir} no longer matches its marker ({marker}: a {} set of commit {}; {why}), so it is a \
+             stale or mixed set (D821). Run `{REBUILD}` first",
+            m.profile.name(),
+            m.commit
+        ),
+    })
+}
+
+/// The set's record for a run's metadata: (key, value), `None` when the
+/// marker does not say. `profile` is `debug`, `release`, `unmarked` or
+/// `unreadable`; `matches` whether the files still hash to the marker's
+/// `set-sha256`.
+pub fn record(sys32: &Path) -> [(&'static str, Option<String>); 4] {
+    let (profile, m, matches) = match inspect(sys32) {
+        SetState::Unmarked => ("unmarked".to_string(), None, None),
+        SetState::Unreadable(_) => ("unreadable".to_string(), None, None),
+        SetState::Matches(m) => (m.profile.name().to_string(), Some(m), Some(true)),
+        SetState::Changed(m, _) => (m.profile.name().to_string(), Some(m), Some(false)),
+    };
+    [
+        ("profile", Some(profile)),
+        ("commit", m.as_ref().map(|m| m.commit.clone())),
+        ("set_sha256", m.map(|m| m.set_sha256)),
+        ("matches", matches.map(|b| if b { "yes" } else { "no" }.to_string())),
+    ]
+}
+
+/// [`record`] as a JSON object, for `targets run`'s `metadata.json`.
+pub fn record_json(sys32: &Path) -> crate::m9check::Json {
+    use crate::m9check::Json;
+    Json::Obj(record(sys32).into_iter().map(|(k, v)| (k.to_string(), v.map_or(Json::Null, Json::Str))).collect())
 }
 
 /// The name a built DLL takes in System32: its `exports.def`'s `LIBRARY`
@@ -60,14 +293,14 @@ fn installed_name(ws: &Path, built: &Path) -> std::ffi::OsString {
 
 /// D735: each DLL of `docs/absent-dlls.txt` as a PE with no exports, so a
 /// program importing it loads and its imports fail closed by name.
-fn write_absent_dlls(sys32: &Path) -> Result<usize> {
-    let mut n = 0;
+fn write_absent_dlls(sys32: &Path) -> Result<Vec<String>> {
+    let mut names = Vec::new();
     for name in loader::thunks::absent_dlls() {
         let dst = sys32.join(name);
         std::fs::write(&dst, pe::absent_dll_image(name)).map_err(|e| format!("{}: {e}", dst.display()))?;
-        n += 1;
+        names.push(name.to_string());
     }
-    Ok(n)
+    Ok(names)
 }
 
 /// Build level declared in a test program's header (plan §3.2):
@@ -304,5 +537,100 @@ mod tests {
         assert!(level_of("int x;").is_err());
         assert!(level_of("// level: bogus").is_err());
         assert_eq!(header_value("// cflags: -DFOO -O2\n", "cflags"), Some("-DFOO -O2"));
+    }
+
+    fn temp_sys32(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("minwine-guest-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let sys32 = dir.join("system32");
+        std::fs::create_dir_all(&sys32).unwrap();
+        sys32
+    }
+
+    #[test]
+    fn the_marker_sits_beside_the_folder_and_round_trips() {
+        assert_eq!(marker_path(Path::new("/r/target/guest/system32")), Path::new("/r/target/guest/system32.profile"));
+        assert_eq!(marker_path(Path::new("/t/minwine/guest/system32")), Path::new("/t/minwine/guest/system32.profile"));
+        let m = Marker {
+            profile: Profile::Release,
+            commit: "3b471dc4abcd+changes".into(),
+            set_sha256: "a".repeat(64),
+            files: vec!["kernel32.dll".into(), "ntdll.dll".into(), "winspool.drv".into()],
+        };
+        let text = m.render();
+        assert!(text.contains("\nprofile = release\ncommit = 3b471dc4abcd+changes\n"), "{text}");
+        assert!(text.contains("\nfiles = kernel32.dll ntdll.dll winspool.drv\n"), "{text}");
+        assert_eq!(Marker::parse(&text).unwrap(), m);
+        let debug = Marker { profile: Profile::Debug, ..m.clone() };
+        assert_eq!(Marker::parse(&debug.render()).unwrap().profile, Profile::Debug);
+        // Unknown keys are ignored; anything malformed is refused.
+        assert_eq!(Marker::parse(&format!("{text}future = x\n")).unwrap(), m);
+        for bad in [
+            text.replace("profile = release", "profile = fast"),
+            text.replace("profile = release\n", ""),
+            text.replace(&"a".repeat(64), "abc"),
+            text.replace("files = kernel32.dll", "files = ../kernel32.dll"),
+            text.replace("files = kernel32.dll ntdll.dll winspool.drv", "files ="),
+            format!("{text}commit = again\n"),
+            format!("{text}no equals sign\n"),
+        ] {
+            assert!(Marker::parse(&bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_set_hash_is_sha256sum_of_the_listed_files() {
+        let sys32 = temp_sys32("hash");
+        std::fs::write(sys32.join("a.dll"), "a").unwrap();
+        std::fs::write(sys32.join("b.dll"), "b").unwrap();
+        std::fs::write(sys32.join("d3d11.dll"), "staged, not listed").unwrap();
+        let files = vec!["a.dll".to_string(), "b.dll".to_string()];
+        // sha256("a"), sha256("b"), then the hash of those two lines.
+        let sums = "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb  a.dll\n\
+                    3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d  b.dll\n";
+        assert_eq!(set_sha256(&sys32, &files).unwrap(), sha256_of_text(sums).unwrap());
+        assert_eq!(
+            sha256_of_text("").unwrap(),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "sha256sum of stdin"
+        );
+        // The order is the marker's (sorted), and a missing file is named.
+        assert_ne!(set_sha256(&sys32, &files).unwrap(), set_sha256(&sys32, &["b.dll".into(), "a.dll".into()]).unwrap());
+        assert_eq!(set_sha256(&sys32, &["c.dll".into()]).unwrap_err(), "c.dll is missing");
+        let _ = std::fs::remove_dir_all(sys32.parent().unwrap());
+    }
+
+    #[test]
+    fn inspect_tells_unmarked_matching_changed_and_unreadable_sets_apart() {
+        let sys32 = temp_sys32("inspect");
+        std::fs::write(sys32.join("ntdll.dll"), "n").unwrap();
+        std::fs::write(sys32.join("kernel32.dll"), "k").unwrap();
+        assert_eq!(inspect(&sys32), SetState::Unmarked);
+        assert_eq!(record(&sys32)[0], ("profile", Some("unmarked".into())));
+        let m = write_marker(&sys32, Profile::Release, "abc", vec!["ntdll.dll".into(), "kernel32.dll".into()]).unwrap();
+        assert_eq!(m.files, ["kernel32.dll", "ntdll.dll"], "sorted");
+        assert_eq!(inspect(&sys32), SetState::Matches(m.clone()));
+        assert_eq!(require_release(&sys32, "x").unwrap(), m);
+        assert_eq!(
+            record(&sys32),
+            [
+                ("profile", Some("release".into())),
+                ("commit", Some("abc".into())),
+                ("set_sha256", Some(m.set_sha256.clone())),
+                ("matches", Some("yes".into())),
+            ]
+        );
+        // A file outside the list (a staged DLL) does not change the set.
+        std::fs::write(sys32.join("dxgi.dll"), "dxvk").unwrap();
+        assert_eq!(inspect(&sys32), SetState::Matches(m.clone()));
+        // One listed DLL replaced: a mixed set.
+        std::fs::write(sys32.join("ntdll.dll"), "another build").unwrap();
+        assert!(matches!(inspect(&sys32), SetState::Changed(ref c, _) if *c == m));
+        assert_eq!(record(&sys32)[3], ("matches", Some("no".into())));
+        std::fs::write(marker_path(&sys32), "profile = release\n").unwrap();
+        assert!(matches!(inspect(&sys32), SetState::Unreadable(_)));
+        let e = require_release(&sys32, "x").unwrap_err();
+        assert!(e.contains("cannot be read") && e.ends_with("Run `cargo xtask guest-dlls --release` first"), "{e}");
+        let _ = std::fs::remove_dir_all(sys32.parent().unwrap());
     }
 }

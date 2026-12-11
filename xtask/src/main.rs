@@ -65,7 +65,8 @@ API coverage
   steam-check                                 SteamAPI_Init as app 480 under minwine, with the user's Steam (D787)
 
 Builds
-  guest-dlls [--release]                      build guest-dlls/ into target/guest/system32/
+  guest-dlls [--release]                      build guest-dlls/ into target/guest/system32/, marked as a debug or
+                                              release set in target/guest/system32.profile (D821)
   guest-progs                                 build tests/guest-progs/*.c, *.cpp, *.def
   oracle [--wine <path>] [case...]            record golden outputs under Wine
   conformance [--corpus] [--repeat N] [--keep-prefix] [case...]
@@ -118,9 +119,11 @@ Checks
   targets run <id> --engine minwine|proton [--keep] [--debug|--release] [--case-file F] [--run R] [--proton DIR]
                                               run a target's case in an owned nested cosmic-comp (Task 45),
                                               with the release engine unless --debug (D741); --proton names
-                                              a Proton folder instead of the pin
+                                              a Proton folder instead of the pin; the release engine refuses a
+                                              debug, unmarked or changed guest DLL set (D821)
   targets fixtures                            write the generated target fixtures (the SumatraPDF PDFs)
   targets frametimes-compare <runA> <runB>    compare two target runs' frametimes.tsv (MangoHud frame times)
+  targets timings-compare <runA> <runB>       compare two target runs' timings.tsv (time marks, D822)
   keys --socket <path> [--pause-ms N] [--hold-ms H] <key>... | --stdin
                                               type key combinations (`[ctrl+|alt+|shift+|super+]key`) through
                                               xtask's virtual keyboard (D734) on the nested compositor at <path>;
@@ -130,7 +133,9 @@ Checks
                                               stops when DIR/stop exists or after N s (600)
   compat-tool install|uninstall|status [--steam-root DIR]
                                               minwine as a Steam compatibility tool (D812): a copy of the release
-                                              build in <steam root>/compatibilitytools.d/minwine; restart Steam
+                                              build in <steam root>/compatibilitytools.d/minwine; restart Steam;
+                                              install takes only a release guest DLL set, status names its profile
+                                              and commit (D821)
   ci [--release] [--without-math-reference]   fmt, clippy, tests, check-lints, check-guest-unsafe,
                                               check-nt-layer-deps, faudio-check, apiset-table --check, api-status --strict;
                                               --release builds clippy and every test in the release profile

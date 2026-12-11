@@ -271,6 +271,10 @@ fn metadata(root: &Path, minwine: &Path, kind: &str) -> Result<String> {
     for dll in ["ntdll.dll", "kernelbase.dll", "kernel32.dll"] {
         text.push_str(&format!("guest-dll-sha256={}\n", hash(&root.join("target/guest/system32").join(dll))?));
     }
+    // D821: the guest DLL set's marker (`target/guest/system32.profile`).
+    for (key, value) in guest::record(&root.join(guest::SYSTEM32)) {
+        text.push_str(&format!("guest-set-{}={}\n", key.replace('_', "-"), value.as_deref().unwrap_or("-")));
+    }
     text.push_str(&host_conditions());
     Ok(text)
 }
@@ -1227,6 +1231,8 @@ pub fn compare(root: &Path, opts: Options) -> Result<()> {
     let workloads = ready(root, &opts.only)?;
     let minwine = build_cli(root)?;
     guest::build_dlls(root, true)?;
+    // D821: the set just built is the release one its marker names.
+    guest::require_release(&root.join(guest::SYSTEM32), "bench")?;
     guest::build_progs(root)?;
     let run = create_run_dir(&root.join("target/bench").join(short_revision(root)?).join(host_name()?))?;
     let pins = pins(root)?;
