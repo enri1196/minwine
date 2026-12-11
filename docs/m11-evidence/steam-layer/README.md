@@ -487,3 +487,36 @@ none prints a FAIL line.
   subsystem 10.0, runs.
 - The question is parked. minwine's loader refuses no such image, and the
   game is unaffected.
+
+## Slice 9: raw keyboard input, God of War (2018) to gameplay (D809, D810)
+
+All runs were silent and headless, in the nested sway under
+`target/gow-work` (game folder read-only, Mesa cache under `out/`). Keys
+were sent with `cargo xtask keys --stdin` (D785), and the mouse with
+D810's pointer lines. The frames are in `target/gow-work/frames/`; none
+is copied here.
+
+- **k2, k3 (traced builds):** each key became a WM_INPUT and a key
+  message. God of War read every record it took, 40 bytes each with
+  RID_INPUT.
+  - The game itself drops the WM_INPUT of the first press after an
+    activation. Its window procedure accepts raw keys only after a key
+    message (D809).
+  - The second Return confirmed the brightness screen.
+  - The PlayStation data-collection dialog was declined (Esc), then the
+    main menu followed.
+- **Keyboard re-creation:** each new virtual keyboard brought a
+  compositor focus loss and gain, and minwine turned the loss into a
+  deactivation. Slice 8's wtype presses were therefore all first presses.
+  D809 keeps the focus when the seat's last keyboard goes.
+- **k5 (with D809):**
+  - The saved settings skip the brightness screen and lead to the main
+    menu.
+  - Return on a re-created keyboard opened NEW GAME, then SELECT
+    DIFFICULTY.
+  - The cutscene led into gameplay ("Press [mouse] to swing the
+    Leviathan Axe").
+  - Left clicks swung the axe and felled the tree; the frames are k5-e03
+    and k5-f01 to f06.
+- **Steam's shadercache:** both app folders were listed read-only before
+  and after the runs, with the same entries and modification times (D804).

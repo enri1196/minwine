@@ -179,7 +179,11 @@ fn deliver_events(ui: &mut Desktop, events: Vec<WindowEvent>, now: u64, hold: bo
     // then a gain: only a loss nothing regains leaves the process (D367).
     let mut lost = false;
     let mut composed = false;
+    // The previous event was a focus loss (for the seat's last keyboard
+    // going with it, D809).
+    let mut lost_just_now = false;
     for e in events {
+        let was_loss = std::mem::replace(&mut lost_just_now, matches!(e, WindowEvent::Focus(_, false)));
         // GetLastInputInfo's time: a key or pointer event (D798), whatever
         // a hook then does with it. A gamepad's input is not counted
         // (inferred).
@@ -334,6 +338,15 @@ fn deliver_events(ui: &mut Desktop, events: Vec<WindowEvent>, now: u64, hold: bo
                 }
             }
             WindowEvent::Keyboard(false) => {
+                // The compositor takes the keyboard focus away with the
+                // seat's last keyboard (wl_keyboard.leave): Windows keeps
+                // the foreground window and the focus when a keyboard goes
+                // (D809, inferred: no native run removes a keyboard), so a
+                // loss that came only with the keyboard is not the
+                // process's. Its keys are still released below.
+                if was_loss {
+                    lost = false;
+                }
                 let Desktop { keys, input, .. } = &mut *ui;
                 keys.focus_lost(input);
                 ui.dinput.keyboard_reset();
@@ -3336,6 +3349,54 @@ mod key_tests {
         post_events(&mut ui, &frames, vec![key(48, false)], 20);
         assert_eq!(drain(&mut ui), [(WM_INPUT, 0x30, 1, 0x42, 0x101)]);
         assert_eq!(ui.input.state(ctx.tid).keys.0[0x42] & 0x80, 0);
+    }
+
+    /// D809: the compositor's focus loss that comes with the seat's last
+    /// keyboard going keeps the process's foreground; a loss alone ends it.
+    #[test]
+    fn a_keyboard_going_keeps_the_focus() {
+        let engine = Engine::new();
+        let mut ui = Desktop::default();
+        let ctx = CallCtx { pid: 1, tid: 2 };
+        ui.queues.create(ctx.tid, engine.ready_source());
+        let class = Class {
+            pid: 1,
+            instance: 1,
+            name: "k".into(),
+            proc: 1,
+            style: 0,
+            class_extra: Vec::new(),
+            window_extra: 0,
+            icon: 0,
+            cursor: 0,
+            brush: 0,
+            menu: 0,
+            small_icon: 0,
+            live: 0,
+            unicode: true,
+            system: false,
+        };
+        let atom = ui.windows.register(class).unwrap();
+        let hwnd = ui.windows.reserve(atom, ctx, 0x10CF_0000, 0, 0, 40, 30).unwrap();
+        {
+            let w = ui.windows.get_mut(hwnd).unwrap();
+            w.phase = Phase::Live;
+            w.visible = true;
+        }
+        let Desktop { windows, input, .. } = &mut ui;
+        let (_, p) = input.set_foreground(windows, hwnd, true).unwrap();
+        while input.next(p).is_some() {}
+        let frames: FrameMap = Default::default();
+        post_events(&mut ui, &frames, vec![WindowEvent::Keyboard(true), WindowEvent::Focus(hwnd, true)], 5);
+        assert_eq!(ui.input.native_window, hwnd);
+        post_events(&mut ui, &frames, vec![WindowEvent::Focus(hwnd, false), WindowEvent::Keyboard(false)], 6);
+        assert_eq!((ui.input.native_window, ui.input.foreground_window()), (hwnd, hwnd));
+        assert!(!ui.raw.keyboard);
+        // The next keyboard's focus gain finds the window foreground.
+        post_events(&mut ui, &frames, vec![WindowEvent::Keyboard(true), WindowEvent::Focus(hwnd, true)], 7);
+        assert_eq!((ui.input.native_window, ui.input.foreground_window()), (hwnd, hwnd));
+        post_events(&mut ui, &frames, vec![WindowEvent::Focus(hwnd, false)], 8);
+        assert_eq!(ui.input.native_window, 0);
     }
 }
 

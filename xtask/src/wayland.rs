@@ -256,7 +256,67 @@ pub fn wait_window(socket: &Path, wanted: &dyn Fn(&Toplevel) -> bool, limit: Dur
 /// A virtual pointer held on the compositor's default seat. Dropping it
 /// closes the connection, which removes the device.
 pub struct PointerHold {
-    _conn: Conn,
+    conn: Conn,
+    next_id: u32,
+    start: Instant,
+}
+
+/// The virtual pointer's object id (`hold_pointer`'s).
+const POINTER_ID: u32 = 5;
+
+/// The evdev code of a button name (`linux/input-event-codes.h`).
+fn button_code(name: &str) -> Option<u32> {
+    match name {
+        "left" => Some(0x110),
+        "right" => Some(0x111),
+        "middle" => Some(0x112),
+        _ => None,
+    }
+}
+
+impl PointerHold {
+    /// Button `code` (evdev) pressed or released, then `frame`.
+    pub fn button(&mut self, code: u32, down: bool, limit: Duration) -> Result<()> {
+        let mut args = Vec::new();
+        put_u32(&mut args, self.start.elapsed().as_millis() as u32);
+        put_u32(&mut args, code);
+        put_u32(&mut args, u32::from(down));
+        self.conn.send(&message(POINTER_ID, 2, &args))?;
+        self.conn.send(&message(POINTER_ID, 4, &[]))?;
+        self.roundtrip(limit)
+    }
+
+    /// Relative motion `dx`, `dy` (wl_fixed), then `frame`.
+    pub fn motion(&mut self, dx: f64, dy: f64, limit: Duration) -> Result<()> {
+        let mut args = Vec::new();
+        put_u32(&mut args, self.start.elapsed().as_millis() as u32);
+        put_u32(&mut args, (dx * 256.0) as i32 as u32);
+        put_u32(&mut args, (dy * 256.0) as i32 as u32);
+        self.conn.send(&message(POINTER_ID, 0, &args))?;
+        self.conn.send(&message(POINTER_ID, 4, &[]))?;
+        self.roundtrip(limit)
+    }
+
+    /// `wl_display.sync`, and wait for its `done`; a protocol error ends it.
+    fn roundtrip(&mut self, limit: Duration) -> Result<()> {
+        let id = self.next_id;
+        self.next_id += 1;
+        let mut args = Vec::new();
+        put_u32(&mut args, id);
+        self.conn.send(&message(DISPLAY, 0, &args))?;
+        let start = Instant::now();
+        loop {
+            if start.elapsed() > limit {
+                return Err("wayland: the virtual pointer's requests were not confirmed".into());
+            }
+            let Some((obj, op, args)) = self.conn.next()? else { continue };
+            match (obj, op) {
+                (DISPLAY, 0) => return Err(display_error(&args)),
+                (o, 0) if o == id => return Ok(()),
+                _ => {}
+            }
+        }
+    }
 }
 
 /// Create a virtual pointer on the default seat of the compositor at
@@ -265,7 +325,7 @@ pub struct PointerHold {
 pub fn hold_pointer(socket: &Path, limit: Duration) -> Result<PointerHold> {
     // New ids follow the registry's (1 to 3), in order.
     const MANAGER: u32 = 4;
-    const POINTER: u32 = 5;
+    const POINTER: u32 = POINTER_ID;
     const SYNC: u32 = 6;
     let start = Instant::now();
     let (mut c, globals) = registry(socket, limit)?;
@@ -293,7 +353,7 @@ pub fn hold_pointer(socket: &Path, limit: Duration) -> Result<PointerHold> {
         let Some((obj, op, args)) = c.next()? else { continue };
         match (obj, op) {
             (DISPLAY, 0) => return Err(display_error(&args)),
-            (SYNC, 0) => return Ok(PointerHold { _conn: c }),
+            (SYNC, 0) => return Ok(PointerHold { conn: c, next_id: 7, start }),
             _ => {}
         }
     }
@@ -551,7 +611,9 @@ pub fn describe(events: &[KeyEvent]) -> String {
 }
 
 /// `cargo xtask keys --socket <path> [--pause-ms N] [--hold-ms H] <key>...`
-/// or `--stdin`, which keeps one keyboard and reads `<key> [hold-ms]` lines:
+/// or `--stdin`, which keeps one keyboard and reads `<key> [hold-ms]` lines
+/// (and, through a virtual pointer, `button:<left|right|middle> [hold-ms]`
+/// and `move <dx> <dy>` lines, D810):
 /// each key combination typed through a [`Keyboard`] held on the compositor
 /// at `path`, `N` ms apart (default 300), its key held `H` ms (default 0)
 /// before its release, for driving a program in a nested
@@ -595,10 +657,39 @@ pub fn keys_command(args: &[String]) -> Result<()> {
     if stdin {
         // One keyboard for the whole session: lines `<key> [hold-ms]`,
         // until end of input.
+        let mut pointer: Option<PointerHold> = None;
         for line in std::io::stdin().lines() {
             let line = line.map_err(|e| format!("keys: stdin: {e}"))?;
             let mut words = line.split_whitespace();
             let Some(k) = words.next() else { continue };
+            // The pointer (D810): `button:<left|right|middle> [hold-ms]`
+            // and `move <dx> <dy>`, through a virtual pointer made at its
+            // first use and held for the session.
+            if let Some(b) = k.strip_prefix("button:") {
+                let code = button_code(b).ok_or_else(|| format!("keys: no button {b:?}"))?;
+                let held = Duration::from_millis(words.next().and_then(|w| w.parse().ok()).unwrap_or(0));
+                if pointer.is_none() {
+                    pointer = Some(hold_pointer(&socket, Duration::from_secs(10))?);
+                }
+                let p = pointer.as_mut().expect("held");
+                p.button(code, true, Duration::from_secs(10))?;
+                std::thread::sleep(held);
+                p.button(code, false, Duration::from_secs(10))?;
+                println!("keys: button {b} held {} ms", held.as_millis());
+                continue;
+            }
+            if k == "move" {
+                let mut n = || words.next().and_then(|w| w.parse::<f64>().ok());
+                let (Some(dx), Some(dy)) = (n(), n()) else {
+                    return Err("keys: move needs <dx> <dy>".into());
+                };
+                if pointer.is_none() {
+                    pointer = Some(hold_pointer(&socket, Duration::from_secs(10))?);
+                }
+                pointer.as_mut().expect("held").motion(dx, dy, Duration::from_secs(10))?;
+                println!("keys: move {dx} {dy}");
+                continue;
+            }
             let held = Duration::from_millis(words.next().and_then(|w| w.parse().ok()).unwrap_or(0));
             let ev = combo_events(k)?;
             let split = ev.iter().position(|e| matches!(e, KeyEvent::Key(_, false))).unwrap_or(ev.len());

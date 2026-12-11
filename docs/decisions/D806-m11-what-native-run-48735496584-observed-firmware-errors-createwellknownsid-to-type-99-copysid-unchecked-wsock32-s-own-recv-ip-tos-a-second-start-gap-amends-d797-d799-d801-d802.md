@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-11
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D809
 - **Superseded by:** —
 
 **Decision.** minwine follows what native run 48735496584 showed
