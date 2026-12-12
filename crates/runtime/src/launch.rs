@@ -194,7 +194,7 @@ impl<H: Host> Runtime<H> {
         }
         // The image: found, a PE32+ x86-64 executable (D278).
         let image = utf16_string(&req.image)?;
-        let bytes = self.read_file(&format!(r"\??\{image}"))?;
+        let bytes = self.read_image(&format!(r"\??\{image}"))?;
         // D281: an empty file is a bad image (193); a non-empty file with no PE
         // signature at e_lfanew is not an image at all (216).
         if bytes.is_empty() {

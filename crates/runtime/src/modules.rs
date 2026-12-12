@@ -74,7 +74,8 @@ const _: () = assert!(TLS_ARRAY_SIZE as usize >= 8 * MAX_MODULES);
 /// What the loader needs from the process.
 pub trait ModuleEnv {
     type H: Host;
-    /// The bytes of the file at an NT path, through the broker.
+    /// The bytes of the image file (a DLL) at an NT path, through the
+    /// broker (`Client::read_image`, D831).
     fn read_file(&mut self, nt_path: &str) -> Result<Vec<u8>, NtStatus>;
     /// Run `f` on the VA manager. Not called while a broker call is in
     /// progress, so implementations may lock.
@@ -611,22 +612,16 @@ impl Modules {
         };
         let image = pe::parse(&bytes).map_err(LoadError::Pe)?;
         loader::process::check_image(&image, &key, true)?;
+        // The file's bytes go before the imports load, which may read more
+        // files: only the laid-out image stays (D831).
+        let mapped = pe::map(&bytes, &image);
+        drop(bytes);
         if let Some(sc) = self.signed_steam_client.clone()
             && path.eq_ignore_ascii_case(&sc.client)
         {
-            return self.map_signed_client(
-                env,
-                &key,
-                &path,
-                &image,
-                pe::map(&bytes, &image),
-                &sc.bridge,
-                search,
-                depth,
-                added,
-            );
+            return self.map_signed_client(env, &key, &path, &image, mapped, &sc.bridge, search, depth, added);
         }
-        self.map_and_bind(env, &key, &path, &image, pe::map(&bytes, &image), search, depth, added, false)
+        self.map_and_bind(env, &key, &path, &image, mapped, search, depth, added, false)
     }
 
     /// D790: map the user's Valve-signed Steam client DLL so that none of

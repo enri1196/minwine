@@ -322,6 +322,21 @@ fn loads_an_exe_without_imports_and_refuses_the_wrong_kinds() {
     assert_eq!(status_of(&m.load_dll(&mut e, "junk.dll", "").unwrap_err()), NtStatus::INVALID_IMAGE_FORMAT);
 }
 
+/// D831: past `pe::MAX_IMAGE_SIZE` (2 GiB of `SizeOfImage`) an image is
+/// `STATUS_INVALID_IMAGE_FORMAT`, before anything is reserved.
+#[test]
+fn an_image_past_the_size_limit_is_an_invalid_image() {
+    let (mut e, mut m) = (env(), modules());
+    let mut b = plain_dll();
+    let size_of_image = u32_at(&b, 0x3C) + 24 + 56;
+    b[size_of_image..size_of_image + 4].copy_from_slice(&(pe::MAX_IMAGE_SIZE + 0x1000).to_le_bytes());
+    e.sys("huge.dll", b);
+    let err = m.load_dll(&mut e, "huge.dll", "").unwrap_err();
+    assert!(matches!(err, RunError::Load(LoadError::Pe(pe::PeError::BadSizeOfImage(_)))), "{err:?}");
+    assert_eq!(status_of(&err), NtStatus::INVALID_IMAGE_FORMAT);
+    assert!(m.get("huge.dll").is_none());
+}
+
 #[test]
 fn the_ldr_lists_follow_load_and_initialization_order() {
     let (mut e, mut m) = (env(), modules());

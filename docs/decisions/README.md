@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-818 entries: 807 active, 11 superseded.
+819 entries: 808 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -843,5 +843,6 @@ is in `claude.md`, section "Decisions".
 | D828 | M9 Task 47: API scope, status and the M9 ledger reconciled; the ledger generated and checked by api-status (amends D224, D245, D246, D738, D798) | active | M9 | — | — | [D828-m9-task-47-api-scope-status-and-the-m9-ledger-reconciled-the-ledger-generated-and-checked-by-api-status-amends-d224-d245-d246-d738-d798.md](D828-m9-task-47-api-scope-status-and-the-m9-ledger-reconciled-the-ledger-generated-and-checked-by-api-status-amends-d224-d245-d246-d738-d798.md) |
 | D829 | Fixed-point maths fast paths for log, pow, exp2, trig and inverse trig; God of War (2018) gameplay ahead of Proton (amends D99, D827) | active | M11 | D830 | — | [D829-fixed-point-maths-fast-paths-for-log-pow-exp2-trig-and-inverse-trig-god-of-war-2018-gameplay-ahead-of-proton-amends-d99-d827.md](D829-fixed-point-maths-fast-paths-for-log-pow-exp2-trig-and-inverse-trig-god-of-war-2018-gameplay-ahead-of-proton-amends-d99-d827.md) |
 | D830 | Device-level Vulkan commands call the driver directly, and a 64-bit first tier for binary64 maths (amends D99, D754, D761, D827, D829) | active | M11 | — | — | [D830-device-level-vulkan-commands-call-the-driver-directly-and-a-64-bit-first-tier-for-binary64-maths-amends-d99-d754-d761-d827-d829.md](D830-device-level-vulkan-commands-call-the-driver-directly-and-a-64-bit-first-tier-for-binary64-maths-amends-d99-d754-d761-d827-d829.md) |
+| D831 | Image files have no 256 MiB read limit: the loader reads up to 4 GiB of an image, and SizeOfImage stays at 2 GiB | active | M11 | — | — | [D831-image-files-have-no-256-mib-read-limit-the-loader-reads-up-to-4-gib-of-an-image-and-sizeofimage-stays-at-2-gib.md](D831-image-files-have-no-256-mib-read-limit-the-loader-reads-up-to-4-gib-of-an-image-and-sizeofimage-stays-at-2-gib.md) |
 
 <!-- index:end -->

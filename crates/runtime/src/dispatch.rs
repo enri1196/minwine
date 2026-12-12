@@ -227,7 +227,7 @@ pub(crate) struct Env<'a, H: Host> {
 impl<H: Host> ModuleEnv for Env<'_, H> {
     type H = H;
     fn read_file(&mut self, nt_path: &str) -> Result<Vec<u8>, NtStatus> {
-        self.rt.read_file(nt_path)
+        self.rt.read_image(nt_path)
     }
     fn log(&mut self, msg: &str) {
         self.rt.log(msg);
@@ -681,9 +681,15 @@ impl<H: Host> Runtime<H> {
         }
     }
 
-    /// Read a whole file through the broker.
+    /// Read a whole file that is not an image through the broker
+    /// ([`Client::read_file`]).
     pub fn read_file(&self, nt_path: &str) -> Result<Vec<u8>, NtStatus> {
         self.with_client(|c| c.read_file(nt_path))
+    }
+
+    /// Read an image file through the broker ([`Client::read_image`], D831).
+    pub fn read_image(&self, nt_path: &str) -> Result<Vec<u8>, NtStatus> {
+        self.with_client(|c| c.read_image(nt_path))
     }
 
     /// Open a directory through the broker; the handle stays open.

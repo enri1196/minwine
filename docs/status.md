@@ -980,6 +980,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   clear a page's bit, protection changes keep it. Unlike Windows, a read
   that first touches a page and the untouched rest of a read request's
   buffer are not reported (D730); the current process only.
+- Images of any file size (M11, D831): exes and DLLs past 256 MiB load
+  (Hogwarts Legacy's exe is 368 MiB); the loader reads at most an image
+  file's first 4 GiB, which holds everything the PE format addresses, and
+  `SizeOfImage` past 2 GiB is `STATUS_INVALID_IMAGE_FORMAT`. Not observed
+  natively.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

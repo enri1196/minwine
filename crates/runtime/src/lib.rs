@@ -660,7 +660,7 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     live_fast_sync(rt)?;
     let image_path = &startup.image_path;
     let exe = rt
-        .read_file(&format!(r"\??\{image_path}"))
+        .read_image(&format!(r"\??\{image_path}"))
         .map_err(|status| RunError::Status { what: format!("reading {image_path}"), status })?;
     let (image, base) = rt.load_process_modules(image_path, &exe)?;
     // The app identity, before any window (D375).
@@ -671,6 +671,9 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
         what: format!("the side-by-side configuration of {image_path} (manifest error {e:?})"),
         status: NtStatus(e.status()),
     })?;
+    // The file's bytes are not needed past here; this thread runs the guest
+    // until the process ends, so they go now (D831).
+    drop(exe);
     if let Some(c) = context.as_deref() {
         rt.manifest_dpi(c);
     }

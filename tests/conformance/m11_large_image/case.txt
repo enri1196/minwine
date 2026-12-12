@@ -1,0 +1,11 @@
+# M11, D831, self-checking (tests/guest-progs/m11_large_image.c): a DLL
+# and an exe of 256 MiB + 64 KiB of section data, which the program writes
+# into C:\work as files with holes, load: LoadLibraryA reads the marker at
+# the end of the big section, and CreateProcessA's child exits with 42.
+# Before D831 any image file over 256 MiB failed with
+# STATUS_INSUFFICIENT_RESOURCES. No native run yet.
+exe = m11_large_image.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = no-display

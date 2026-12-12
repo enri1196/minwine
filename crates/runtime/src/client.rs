@@ -47,9 +47,19 @@ nt_types::abi_struct! {
 const NAME_MAX: u64 = (offset_of!(Scratch, data) - offset_of!(Scratch, name_buf)) as u64;
 const DATA_MAX: u64 = SCRATCH_SIZE - offset_of!(Scratch, data) as u64;
 
-/// Largest file the runtime reads (an image), so a hostile file cannot
-/// make it allocate without bound.
+/// Largest file [`Client::read_file`] reads whole: the files that are not
+/// images, application manifests (D314), of which the runtime needs a few
+/// KiB. A bigger one is `STATUS_INSUFFICIENT_RESOURCES` rather than read
+/// into host memory; it is no limit of Windows'. Images have their own
+/// reader, [`Client::read_image`], without this bound (D831).
 pub const MAX_FILE: u64 = 256 << 20;
+
+/// The most of an image file [`Client::read_image`] reads: its first 4 GiB.
+/// The PE format addresses file data with 32-bit offsets
+/// (`PointerToRawData + SizeOfRawData`, which `pe` refuses to overflow), so
+/// nothing the loader reads lies beyond; how large an image may be is
+/// `pe`'s `SizeOfImage` check (`MAX_IMAGE_SIZE`, 2 GiB), D831.
+pub const IMAGE_READ_MAX: u64 = 1 << 32;
 
 /// Makes broker calls with arguments in guest memory at `scratch`
 /// (committed read-write, [`SCRATCH_SIZE`] bytes).
@@ -123,19 +133,28 @@ impl Client<'_> {
         Ok(self.mem.read_pod(field!(info, FileStandardInformation.end_of_file))? as u64)
     }
 
-    /// Read a whole regular file, at most [`MAX_FILE`] bytes.
+    /// Read a whole regular file that is not an image, at most [`MAX_FILE`]
+    /// bytes.
     pub fn read_file(&self, path: &str) -> Result<Vec<u8>, NtStatus> {
+        self.read_with(path, |size| if size > MAX_FILE { Err(NtStatus::INSUFFICIENT_RESOURCES) } else { Ok(size) })
+    }
+
+    /// Read an image file (an exe or a DLL) for the loader: the whole file,
+    /// or its first [`IMAGE_READ_MAX`] bytes when it is longer (D831).
+    pub fn read_image(&self, path: &str) -> Result<Vec<u8>, NtStatus> {
+        self.read_with(path, |size| Ok(size.min(IMAGE_READ_MAX)))
+    }
+
+    /// Open `path`, read the number of bytes `len` makes of its size, close.
+    fn read_with(&self, path: &str, len: impl FnOnce(u64) -> Result<u64, NtStatus>) -> Result<Vec<u8>, NtStatus> {
         let h = self.open(path, access::FILE_GENERIC_READ, options::FILE_NON_DIRECTORY_FILE)?;
-        let r = self.read_all(h);
+        let r = self.size(h).and_then(len).and_then(|size| self.read_all(h, size));
         let _ = self.close(h);
         r
     }
 
-    fn read_all(&self, h: Handle) -> Result<Vec<u8>, NtStatus> {
-        let size = self.size(h)?;
-        if size > MAX_FILE {
-            return Err(NtStatus::INSUFFICIENT_RESOURCES);
-        }
+    /// The first `size` bytes of `h`, fewer if it ends first.
+    fn read_all(&self, h: Handle, size: u64) -> Result<Vec<u8>, NtStatus> {
         let s = GuestPtr::<Scratch>::new(self.scratch);
         let (iosb, data) = (field!(s, Scratch.iosb), field!(s, Scratch.data).addr());
         let mut out = Vec::with_capacity(size as usize);
@@ -211,6 +230,71 @@ mod tests {
         assert_eq!(gw.with_nt_layer(|b| b.handles().len()), 4, "read_file closed its handles");
         let long = format!(r"\??\C:\work\{}", "x".repeat(4000));
         assert_eq!(c.open(&long, access::FILE_GENERIC_READ, 0), Err(NtStatus::NAME_TOO_LONG));
+        // A read stops at the length asked for (an image's first 4 GiB).
+        let prefix = c.read_with(r"\??\C:\Windows\System32\big.dll", |_| Ok(70_000)).unwrap();
+        assert_eq!(prefix, data[..70_000]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A sparse x64 exe of `0x600 + n` bytes: `.text` (`mov eax, 42; ret`)
+    /// and a read-write `.big` section of `n` raw bytes ending in
+    /// `BIGIMAGE`.
+    fn sparse_image(path: &std::path::Path, n: u32) {
+        let mut h = vec![0u8; 0x600];
+        let put = |h: &mut Vec<u8>, at: usize, v: &[u8]| h[at..at + v.len()].copy_from_slice(v);
+        put(&mut h, 0, b"MZ");
+        put(&mut h, 0x3C, &0x40u32.to_le_bytes());
+        put(&mut h, 0x40, b"PE\0\0");
+        put(&mut h, 0x44, &0x8664u16.to_le_bytes());
+        put(&mut h, 0x46, &2u16.to_le_bytes());
+        put(&mut h, 0x54, &240u16.to_le_bytes());
+        put(&mut h, 0x56, &0x22u16.to_le_bytes());
+        let o = 0x58;
+        put(&mut h, o, &0x20Bu16.to_le_bytes());
+        put(&mut h, o + 16, &0x1000u32.to_le_bytes());
+        put(&mut h, o + 24, &0x1_4000_0000u64.to_le_bytes());
+        put(&mut h, o + 32, &0x1000u32.to_le_bytes());
+        put(&mut h, o + 36, &0x200u32.to_le_bytes());
+        put(&mut h, o + 40, &6u16.to_le_bytes());
+        put(&mut h, o + 48, &6u16.to_le_bytes());
+        put(&mut h, o + 56, &((0x2000 + n).div_ceil(0x1000) * 0x1000).to_le_bytes());
+        put(&mut h, o + 60, &0x400u32.to_le_bytes());
+        put(&mut h, o + 68, &3u16.to_le_bytes());
+        put(&mut h, o + 108, &16u32.to_le_bytes());
+        let sections =
+            [(b".text", 0x10, 0x1000, 0x200, 0x400, 0x6000_0020u32), (b".big\0", n, 0x2000, n, 0x600, 0xC000_0040)];
+        for (i, (name, vsize, rva, raw_size, raw, chars)) in sections.into_iter().enumerate() {
+            let t = o + 240 + 40 * i;
+            put(&mut h, t, name);
+            for (k, v) in [vsize, rva, raw_size, raw].into_iter().enumerate() {
+                put(&mut h, t + 8 + 4 * k, &v.to_le_bytes());
+            }
+            put(&mut h, t + 36, &chars.to_le_bytes());
+        }
+        put(&mut h, 0x400, &[0xB8, 0x2A, 0, 0, 0, 0xC3]);
+        let f = std::fs::File::create(path).unwrap();
+        use std::os::unix::fs::FileExt;
+        f.write_all_at(&h, 0).unwrap();
+        f.write_all_at(b"BIGIMAGE", 0x600 + u64::from(n) - 8).unwrap();
+    }
+
+    /// D831: an image over the old 256 MiB bound is read whole and parses;
+    /// a file that is not an image keeps [`MAX_FILE`].
+    #[test]
+    fn images_past_256_mib_are_read_whole() {
+        let (gw, mem, dir) = setup("image");
+        let n = (256 << 20) + 0x1000;
+        sparse_image(&dir.join("a/Big.exe"), n);
+        let c = Client { gw: &gw, mem: &*mem, ctx: CallCtx { pid: 1, tid: 1 }, scratch: SCRATCH };
+        let bytes = c.read_image(r"\??\C:\a\big.exe").unwrap();
+        assert_eq!(bytes.len() as u64, 0x600 + u64::from(n));
+        assert!(bytes.len() as u64 > MAX_FILE);
+        assert_eq!(&bytes[bytes.len() - 8..], b"BIGIMAGE");
+        let image = pe::parse(&bytes).unwrap();
+        assert_eq!(image.size_of_image, 0x2000 + n);
+        drop(bytes);
+        assert_eq!(c.read_file(r"\??\C:\a\big.exe"), Err(NtStatus::INSUFFICIENT_RESOURCES), "not as a manifest");
+        assert_eq!(gw.with_nt_layer(|b| b.handles().len()), 3, "both reads closed their handles");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
