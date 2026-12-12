@@ -5232,6 +5232,77 @@ not served`, `dsound: writing the primary buffer is not served`,
   `VK_ERROR_INCOMPATIBLE_DRIVER`, the enumerations are empty and
   `vkEnumerateInstanceVersion` answers 1.4.363.
 
+## M10 direct Vulkan calls (D827, D830)
+
+`vulkan-1.dll` calls a device command's host driver function itself, on
+the guest thread's stack and without the gate, when the host has published
+that function. Everything else takes syscall 159 as above.
+
+- **The directory** is the host's `nt_types::vulkan::FastDevices`: four
+  slots (`FAST_SLOTS`), each a dispatch key and the address of a table of
+  `COMMANDS.len()` words, one host function address per command index (0:
+  take the gate). `MinwineVulkan(FAST_DEVICES = 0xFFFF, block, result)`
+  writes its address to `result` (0 when there is none); the DLL asks once
+  per process. The host writes a table before its key (release) and keeps
+  every table for the process's life; a fifth live device keeps the gate
+  for everything.
+- **A dispatch key** is the first word of a device, queue or command
+  buffer handle: the Vulkan loader's pointer to the device's dispatch
+  table, which the loader-driver interface puts there. `vkCreateDevice`
+  publishes the device's key; `vkDestroyDevice` and `vkDestroyInstance`
+  withdraw it before the driver destroys the device.
+- **What is published**, decided from the command table alone
+  (`vulkan::engine::path`): every command whose first parameter is a
+  device, a queue or a command buffer and that the gate would forward
+  unchanged: not one the engine serves itself (its intercepts:
+  `vkGetDeviceProcAddr`, `vkGetDeviceQueue(2)`, `vkDestroyDevice`, the
+  command pool and command buffer allocation commands, the swapchain
+  commands, `vkQueuePresentKHR`), not one that returns a function pointer,
+  not one routed other than to the host as it is (`extensions::route`:
+  debug markers and labels, external memory and semaphore handles, CUDA,
+  AMDX), not a window-system command (swapchain, surface, display,
+  present, low latency, HDR metadata), and not one that may run a
+  compiler or similar deep driver work on the calling thread
+  (`engine::driver_work`: every `vkCreate*Pipelines*`,
+  `vkCreateShaderModule`, `vkCreateShadersEXT`,
+  `vkCreatePipelineBinariesKHR`, `vkCreateCuModuleNVX`,
+  `vkCompileDeferredNV`, `vkDeferredOperationJoinKHR`, the shader
+  disassembly queries `vkGetPipelineExecutableInternalRepresentationsKHR`
+  and `vkGetShaderInfoAMD`, and the host builds and copies of
+  acceleration structures and micromaps). Those keep the gate's 8 MiB
+  host stack (D761 §1): a direct call runs on the guest thread's stack,
+  whose reserve the program chooses. The device's own
+  `vkGetDeviceProcAddr` answers the address, for the commands the device
+  enabled; a NULL answer leaves the word 0. On a pinned 1.4.363 registry
+  591 of the 842 commands may be published; the 251 others always take
+  the gate, among them every global, instance and physical-device command.
+- **A thunk** of a device-level command reads its first argument's first
+  word and looks for that key in the directory's slots; a hit and a
+  nonzero word make the direct call. A command with a
+  `const VkAllocationCallbacks*` parameter calls directly only when every
+  such argument is NULL; a non-NULL one takes the gate, which passes the
+  host NULL (above). A NULL handle takes the gate. A handle that is not a
+  readable pointer faults in the thunk, in guest code, as a guest access
+  violation (inferred to match Windows' loader trampolines, which read
+  the same word; not observed). A readable handle whose key is not
+  published takes the gate (D761's failure values).
+- **The TEB block** words `vulkan_call` (`0x1908`) and `vulkan_park`
+  (`0x1910`): while a direct call runs, `vulkan_call` is its command index
+  plus 1. A park request that arrives meanwhile is deferred: the host sets
+  `vulkan_park`, and the thunk, after the call, clears both words and
+  makes an `NtYieldExecution` gate call, which parks on its way out. A
+  fault while `vulkan_call` is set first writes a line naming the command
+  (D761). A thread blocked in a driver wait (`vkWaitForFences`,
+  `vkWaitSemaphores`, `vkDeviceWaitIdle`, `vkQueueWaitIdle`) parks when
+  the driver returns, the same as one blocked in a gated call, whose park
+  is flagged in host code and taken at the gate's exit.
+- **`MINWINE_VULKAN_GATE_COUNTS`** (minwine's host environment): set, not
+  empty and not `0` or `off`, it counts each command that takes the gate
+  (`FAST_DEVICES` excluded) and writes, through the runtime's log when the
+  process ends (`NtTerminateProcess` of the current process), one line
+  with the total and one per command, most used first:
+  `vulkan: gate <count> <name>`. Unset, the gate pays one load per call.
+
 ## M11 steamclient64.dll's call (D787, D788)
 
 - **The guest DLL** `steamclient64.dll` (image base `0x3FF8_3300_0000`,

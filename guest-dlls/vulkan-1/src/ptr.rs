@@ -1,9 +1,11 @@
 //! vulkan-1.dll's direct calls (D827): the only `unsafe` of this DLL.
 //!
-//! A command whose first parameter is a queue or a command buffer may call
-//! the host's driver function itself, without the gate, when the host has
-//! published that function in its directory (`nt_types::vulkan::
-//! FastDevices`). The object's first word is its device's dispatch key
+//! A command whose first parameter is a device, a queue or a command buffer
+//! may call the host's driver function itself, without the gate, when the
+//! host has published that function in its directory (`nt_types::vulkan::
+//! FastDevices`): every command the gate would forward unchanged, those
+//! with a `pAllocator` only when it is NULL (the thunk passes a NULL handle
+//! here otherwise). The object's first word is its device's dispatch key
 //! (the Vulkan loader's pointer to the device's dispatch table, which the
 //! loader-driver interface puts there); the key leads to the device's
 //! table of host functions. The call is a System V call made from this
@@ -41,8 +43,9 @@ fn directory() -> u64 {
     }
 }
 
-/// The host function of command `index` for the queue or command buffer
-/// `handle`, or 0 when the call takes the gate.
+/// The host function of command `index` for the device, queue or command
+/// buffer `handle`, or 0 when the call takes the gate (a NULL `handle`
+/// always does).
 #[inline(always)]
 pub(crate) fn direct(handle: u64, index: u16) -> u64 {
     if handle == 0 {
@@ -52,9 +55,10 @@ pub(crate) fn direct(handle: u64, index: u16) -> u64 {
     if d == 1 {
         return 0;
     }
-    // SAFETY: a queue or command buffer is a pointer to its driver object,
-    // whose first word is the loader's; an invalid handle faults here, in
-    // guest code, as it does in Windows' loader (D827). The directory is
+    // SAFETY: a device, queue or command buffer is a pointer to its driver
+    // object, whose first word is the loader's; an invalid handle faults
+    // here, in guest code, as it does in Windows' loader (D827; inferred
+    // from the loader's trampolines, not observed). The directory is
     // the host's static `FastDevices`, alive for the process's life.
     let (key, dir) = unsafe { ((handle as *const u64).read_volatile(), &*(d as *const FastDevices)) };
     for i in 0..FAST_SLOTS {

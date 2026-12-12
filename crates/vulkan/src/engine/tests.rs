@@ -586,10 +586,11 @@ fn devices_queues_and_command_buffers() {
         vk(call(&e, &h, "vkCreateDevice", &[PHYSICAL, m.map(&dinfo), 0, dev])),
         result::ERROR_EXTENSION_NOT_PRESENT
     );
-    // D827: the device offered its queue's and command buffers' commands
-    // for direct calls, and nothing of the device's own or the window
+    // D827, and every device-level command by default: the device offered
+    // the commands the gate forwards unchanged (its own too; vkCreateBuffer
+    // with a NULL pAllocator), and nothing served here or of the window
     // system's.
-    assert_eq!(h.seen.borrow().published, [(DEVICE, vec!["vkQueueWaitIdle", "vkCmdSetDepthBias"])]);
+    assert_eq!(h.seen.borrow().published, [(DEVICE, vec!["vkQueueWaitIdle", "vkCreateBuffer", "vkCmdSetDepthBias"])]);
     // Destroying the device forgets its queues, after withdrawing it.
     call(&e, &h, "vkDestroyDevice", &[DEVICE, 0]).unwrap();
     assert_eq!(h.seen.borrow().withdrawn, [DEVICE]);
@@ -931,25 +932,114 @@ fn the_adapter_luid_is_filled_in() {
     assert_eq!(m.read_u64(luid(ids)), Ok(0x77), "the driver's own");
 }
 
-/// D827: which commands may be called directly.
+/// D827, and every device-level command by default: which commands may be
+/// called directly, which only with a NULL `pAllocator`, and why the rest
+/// keep the gate.
 #[test]
 fn direct_commands() {
-    let direct = |n: &str| super::direct(command_index(n).unwrap());
-    for n in ["vkCmdDraw", "vkCmdSetViewport", "vkCmdBindDescriptorSets", "vkQueueSubmit", "vkEndCommandBuffer"] {
-        assert!(direct(n), "{n}");
-    }
+    use super::{Gated, Path};
+    let path = |n: &str| super::path(command_index(n).unwrap());
     for n in [
-        // The device's own: an unknown device is D761's failure value.
+        "vkCmdDraw",
+        "vkCmdSetViewport",
+        "vkCmdBindDescriptorSets",
+        "vkQueueSubmit",
+        "vkEndCommandBuffer",
+        // A device's own, forwarded unchanged.
+        "vkWriteResourceDescriptorsEXT",
+        "vkGetSemaphoreCounterValue",
+        "vkResetCommandPool",
+        "vkResetFences",
+        "vkUpdateDescriptorSets",
+        "vkGetBufferDeviceAddress",
+        // Blocking: the gate defers a park the same way (D72).
+        "vkWaitForFences",
+        "vkWaitSemaphores",
         "vkDeviceWaitIdle",
-        "vkCreateBuffer",
-        "vkAllocateCommandBuffers",
-        // Served by minwine or the window system's.
-        "vkQueuePresentKHR",
-        "vkAcquireNextImageKHR",
-        "vkCreateInstance",
-        "vkGetPhysicalDeviceProperties",
+        "vkQueueWaitIdle",
+        "vkGetQueryPoolResults",
     ] {
-        assert!(!direct(n), "{n}");
+        assert_eq!(path(n), Path::Direct, "{n}");
     }
+    for n in ["vkCreateBuffer", "vkDestroyBufferView", "vkAllocateMemory", "vkCreatePipelineLayout", "vkCreateFence"] {
+        assert_eq!(path(n), Path::DirectWithoutAllocator, "{n}");
+    }
+    for (n, why) in [
+        ("vkCreateInstance", Gated::NotDeviceLevel),
+        ("vkGetPhysicalDeviceProperties", Gated::NotDeviceLevel),
+        ("vkEnumeratePhysicalDevices", Gated::NotDeviceLevel),
+        ("vkCreateDevice", Gated::NotDeviceLevel),
+        ("vkGetDeviceProcAddr", Gated::Served),
+        ("vkDestroyDevice", Gated::Served),
+        ("vkGetDeviceQueue", Gated::Served),
+        ("vkAllocateCommandBuffers", Gated::Served),
+        ("vkFreeCommandBuffers", Gated::Served),
+        ("vkDestroyCommandPool", Gated::Served),
+        ("vkQueuePresentKHR", Gated::Served),
+        ("vkAcquireNextImageKHR", Gated::Served),
+        ("vkCreateSwapchainKHR", Gated::Served),
+        ("vkGetSwapchainImagesKHR", Gated::WindowSystem),
+        ("vkSetHdrMetadataEXT", Gated::WindowSystem),
+        ("vkGetMemoryFdKHR", Gated::NotHost),
+        ("vkGetMemoryWin32HandleKHR", Gated::NotHost),
+        ("vkSetDebugUtilsObjectNameEXT", Gated::NotHost),
+        // Compilers and other deep driver work keep the gate's 8 MiB stack
+        // (D761 §1).
+        ("vkCreateGraphicsPipelines", Gated::DriverWork),
+        ("vkCreateComputePipelines", Gated::DriverWork),
+        ("vkCreateRayTracingPipelinesKHR", Gated::DriverWork),
+        ("vkCreateRayTracingPipelinesNV", Gated::DriverWork),
+        ("vkCreateDataGraphPipelinesARM", Gated::DriverWork),
+        ("vkCreateShaderModule", Gated::DriverWork),
+        ("vkCreateShadersEXT", Gated::DriverWork),
+        ("vkCreatePipelineBinariesKHR", Gated::DriverWork),
+        ("vkCreateCuModuleNVX", Gated::DriverWork),
+        ("vkCompileDeferredNV", Gated::DriverWork),
+        ("vkDeferredOperationJoinKHR", Gated::DriverWork),
+        ("vkGetPipelineExecutableInternalRepresentationsKHR", Gated::DriverWork),
+        ("vkGetShaderInfoAMD", Gated::DriverWork),
+        ("vkBuildAccelerationStructuresKHR", Gated::DriverWork),
+        ("vkBuildMicromapsEXT", Gated::DriverWork),
+        ("vkCopyAccelerationStructureKHR", Gated::DriverWork),
+        ("vkCopyAccelerationStructureToMemoryKHR", Gated::DriverWork),
+        ("vkCopyMemoryToAccelerationStructureKHR", Gated::DriverWork),
+        ("vkCopyMicromapEXT", Gated::DriverWork),
+        ("vkCopyMicromapToMemoryEXT", Gated::DriverWork),
+        ("vkCopyMemoryToMicromapEXT", Gated::DriverWork),
+    ] {
+        assert_eq!(path(n), Path::Gate(why), "{n}");
+    }
+    assert!(super::direct(command_index("vkDestroyBufferView").unwrap()), "published, the thunk checks pAllocator");
+    assert!(!super::direct(command_index("vkDestroyDevice").unwrap()));
     assert!(!super::direct(u16::MAX));
+    // Bounded work next to them stays direct: recording a build, a shader's
+    // stored binary, a pipeline cache, a pipeline's statistics.
+    for n in [
+        "vkCmdBuildAccelerationStructuresKHR",
+        "vkCmdCopyAccelerationStructureKHR",
+        "vkGetShaderBinaryDataEXT",
+        "vkGetPipelineCacheData",
+        "vkGetPipelineExecutableStatisticsKHR",
+        "vkWriteAccelerationStructuresPropertiesKHR",
+    ] {
+        assert_eq!(path(n), Path::Direct, "{n}");
+    }
+    for n in ["vkCreateShaderInstrumentationARM", "vkCreatePipelineCache", "vkCreatePipelineLayout"] {
+        assert_eq!(path(n), Path::DirectWithoutAllocator, "{n}");
+    }
+    // Every pipeline creation of the table keeps the gate.
+    for c in nt_types::vulkan::COMMANDS {
+        if c.name.starts_with("vkCreate") && c.name.contains("Pipelines") {
+            assert!(matches!(path(c.name), Path::Gate(_)), "{}", c.name);
+        }
+    }
+    // Every direct command is a device-level one the gate forwards: never
+    // served here, never a function pointer.
+    for (i, c) in nt_types::vulkan::COMMANDS.iter().enumerate() {
+        if super::direct(i as u16) {
+            assert!(c.dispatch.is_device_level() && c.ret != nt_types::vulkan::Ret::Ptr, "{}", c.name);
+            assert!(super::intercepts()[i].is_none(), "{}", c.name);
+            assert_eq!(c.allocator != 0, path(c.name) == Path::DirectWithoutAllocator, "{}", c.name);
+        }
+    }
 }

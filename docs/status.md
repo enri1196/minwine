@@ -33,7 +33,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   Win32's extent, out-of-date and lost-surface rules, with the review's
   fixes for threads and failures (D761). The cases `m10_vulkan_headless`
   and `m10_vulkan_window` pass under minwine on lavapipe and RADV; the
-  compositor inventory runs are still to do. Game
+  compositor inventory runs are still to do. Queue, command-buffer and
+  device commands the gate would forward unchanged call the host driver
+  directly from `vulkan-1.dll` (D827, D830). Game
   compatibility (M11) has begun with D787, the Steam client bridge: slice
   1 is in (syscall 162, the guest `steamclient64.dll` over the user's
   Linux `steamclient.so`, the Steam client's process object and registry

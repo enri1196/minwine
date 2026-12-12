@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-12
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D830
 - **Superseded by:** —
 
 **Decision.** `log`, `log2`, `log10`, `pow`, `exp2`, `sin`, `cos`, `tan`,

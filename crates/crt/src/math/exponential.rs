@@ -80,6 +80,15 @@ pub(super) fn exponential(f: Format, fun: Function, x: u64, mode: Rounding) -> O
     {
         return finish(f, Outcome::exact(bits));
     }
+    // Binary64 `exp` to nearest from the 64-bit first tier (`fast::double`).
+    if fun == Function::Exp
+        && mode == Rounding::NearestEven
+        && matches!(f, Format::Binary64)
+        && super::fast::double_on()
+        && let Some(bits) = super::fast::exp_double(x, super::fast::WINDOW)
+    {
+        return super::exp_fast::outcome(bits);
+    }
     // D827: `exp` to nearest from the fixed-point path when its error bound
     // decides the rounding; the same bits as the series below.
     if fun == Function::Exp

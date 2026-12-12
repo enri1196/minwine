@@ -7,10 +7,11 @@ use std::vec::Vec;
 
 use super::super::circular::circular_with;
 use super::super::elementary::{atan_wide, elementary_with, log_wide};
-use super::super::exponential::exponential_series;
+use super::super::exponential::{exp_wide, exp2_wide, exponential_series};
+use super::super::fast_constants::{EXP2_Q124, RSQRT_SEED};
 use super::super::logarithm::logarithm_with;
 use super::super::wide::Wide;
-use super::super::{Format, Function, Outcome, Rounding};
+use super::super::{Environment, Format, Function, Operations, Outcome, Rounding, evaluate};
 use super::*;
 
 /// xorshift64*, deterministic.
@@ -39,13 +40,49 @@ pub(super) fn single_on() -> bool {
     SINGLE.with(core::cell::Cell::get)
 }
 
-/// The runs: binary64; binary32 through the Q62 paths; binary32 through
-/// the Q124 paths alone.
-const RUNS: [(Format, bool, &str); 3] = [
+std::thread_local! {
+    static DOUBLE: core::cell::Cell<bool> = const { core::cell::Cell::new(true) };
+    static DOUBLE_WINDOW: core::cell::Cell<u32> = const { core::cell::Cell::new(0) };
+}
+
+/// Whether binary64 arguments try the 64-bit first tier ([`super::double`]).
+pub(super) fn double_on() -> bool {
+    DOUBLE.with(core::cell::Cell::get)
+}
+
+/// The first tier's window: the caller's, or a narrower one a test sets
+/// (nonzero) to force declines.
+pub(super) fn double_window(window: u32) -> u32 {
+    match DOUBLE_WINDOW.with(core::cell::Cell::get) {
+        0 => window,
+        w => w,
+    }
+}
+
+/// The runs: each format through its first tier (binary64's 64-bit paths,
+/// binary32's Q62 ones), then through the Q124 paths alone.
+const RUNS: [(Format, bool, &str); 4] = [
     (Format::Binary64, true, "binary64"),
+    (Format::Binary64, false, "binary64/Q124"),
     (Format::Binary32, true, "binary32"),
     (Format::Binary32, false, "binary32/Q124"),
 ];
+
+/// Switches the first tier of `f` on or off for this thread.
+fn first_tier(f: Format, on: bool) {
+    match f {
+        Format::Binary64 => DOUBLE.with(|s| s.set(on)),
+        Format::Binary32 => SINGLE.with(|s| s.set(on)),
+    }
+}
+
+/// Whether the first tier of `f` is on.
+fn first_on(f: Format) -> bool {
+    match f {
+        Format::Binary64 => double_on(),
+        Format::Binary32 => single_on(),
+    }
+}
 const NEAREST: Rounding = Rounding::NearestEven;
 const DIRECTED: [Rounding; 3] = [Rounding::Up, Rounding::Down, Rounding::TowardZero];
 
@@ -70,20 +107,21 @@ fn one(f: Format) -> u64 {
 }
 
 /// Fast against slow for one function on `inputs`: all outcomes equal;
-/// returns how many the fast path answered (`answered` probes it).
+/// returns how many the first tier answered and how many any fast path
+/// answered (`answered` probes both, in that order).
 fn agree(
     name: &str,
     inputs: &[(u64, u64)],
     public: impl Fn(u64, u64, Rounding) -> Outcome,
     slow: impl Fn(u64, u64, Rounding) -> Outcome,
-    answered: impl Fn(u64, u64) -> bool,
-) -> usize {
-    let mut count = 0;
+    answered: impl Fn(u64, u64) -> (bool, bool),
+) -> (usize, usize) {
+    let mut count = (0, 0);
     for &(x, y) in inputs {
         assert_eq!(public(x, y, NEAREST), slow(x, y, NEAREST), "{name} {x:#x} {y:#x}");
-        if answered(x, y) {
-            count += 1;
-        }
+        let (first, any) = answered(x, y);
+        count.0 += usize::from(first);
+        count.1 += usize::from(any);
     }
     // Directed modes never take the fast paths: still equal, on a sample.
     for &(x, y) in inputs.iter().step_by(97) {
@@ -226,98 +264,109 @@ fn inverse_sine_inputs(f: Format, n: usize, seed: u64) -> Vec<(u64, u64)> {
 
 // ------------------------------------------------------------ per function
 
-/// Runs every function on `n` inputs per format; returns the counts the
-/// fast paths answered, per (function, format).
-fn run_all(n: usize, seed: u64) -> Vec<(&'static str, &'static str, usize, usize)> {
-    let mut out = Vec::new();
-    for (f, single, label) in RUNS {
-        SINGLE.with(|s| s.set(single));
-        for fun in [Function::Log, Function::Log2, Function::Log10] {
-            let inputs = log_inputs(f, n, seed ^ fun as u64);
-            let count = agree(
-                fun.name(),
-                &inputs,
-                |x, _, m| logarithm_with(f, fun, x, m, true),
-                |x, _, m| logarithm_with(f, fun, x, m, false),
-                |x, _| log_nearest(f, fun, x, WINDOW).is_some(),
-            );
-            out.push((fun.name(), label, count, inputs.len()));
-        }
-        let inputs = pow_inputs(f, n, seed ^ 0x51);
-        let count = agree(
-            "pow",
-            &inputs,
-            |x, y, m| elementary_with(f, Function::Pow, x, y, m, true),
-            |x, y, m| elementary_with(f, Function::Pow, x, y, m, false),
-            |x, y| pow_nearest(f, f.magnitude(x), y, WINDOW).is_some(),
-        );
-        out.push(("pow", label, count, inputs.len()));
-        let inputs = exp2_inputs(f, n, seed ^ 0x52);
-        let count = agree(
-            "exp2",
-            &inputs,
-            |x, _, m| super::super::exponential::exponential(f, Function::Exp2, x, m),
-            |x, _, m| exponential_series(f, Function::Exp2, x, m),
-            |x, _| exp2_nearest(f, x, WINDOW).is_some(),
-        );
-        out.push(("exp2", label, count, inputs.len()));
-        let inputs = exp_inputs(f, n, seed ^ 0x57);
-        let count = agree(
-            "exp",
-            &inputs,
-            |x, _, m| super::super::exponential::exponential(f, Function::Exp, x, m),
-            |x, _, m| exponential_series(f, Function::Exp, x, m),
-            |x, _| match f {
-                Format::Binary32 if single_on() => super::single::exp_nearest(x, WINDOW).is_some(),
-                _ => super::super::exp_fast::exp_nearest(f, x, super::super::exp_fast::WINDOW).is_some(),
-            },
-        );
-        out.push(("exp", label, count, inputs.len()));
-        for fun in [Function::Sin, Function::Cos, Function::Tan] {
-            let inputs = trig_inputs(f, n, seed ^ 0x53 ^ fun as u64);
-            let count = agree(
-                fun.name(),
-                &inputs,
-                |x, _, m| circular_with(f, fun, x, m, true),
-                |x, _, m| circular_with(f, fun, x, m, false),
-                |x, _| {
-                    let b = super::super::convert(f, Format::Binary64, x, super::super::Environment::NEAREST).bits;
-                    circular_nearest(f, fun, b, WINDOW).is_some()
-                },
-            );
-            out.push((fun.name(), label, count, inputs.len()));
-        }
-        let inputs = atan_inputs(f, n, seed ^ 0x54);
-        let count = agree(
-            "atan",
-            &inputs,
-            |x, _, m| elementary_with(f, Function::Atan, x, 0, m, true),
-            |x, _, m| elementary_with(f, Function::Atan, x, 0, m, false),
-            |x, _| atan_nearest(f, x, WINDOW).is_some(),
-        );
-        out.push(("atan", label, count, inputs.len()));
-        let inputs = atan2_inputs(f, n, seed ^ 0x55);
-        let count = agree(
-            "atan2",
-            &inputs,
-            |y, x, m| elementary_with(f, Function::Atan2, y, x, m, true),
-            |y, x, m| elementary_with(f, Function::Atan2, y, x, m, false),
-            |y, x| atan2_nearest(f, y, x, WINDOW).is_some(),
-        );
-        out.push(("atan2", label, count, inputs.len()));
-        for fun in [Function::Asin, Function::Acos] {
-            let inputs = inverse_sine_inputs(f, n, seed ^ 0x56 ^ fun as u64);
-            let count = agree(
-                fun.name(),
-                &inputs,
-                |x, _, m| elementary_with(f, fun, x, 0, m, true),
-                |x, _, m| elementary_with(f, fun, x, 0, m, false),
-                |x, _| inverse_sine_nearest(f, fun, x, WINDOW).is_some(),
-            );
-            out.push((fun.name(), label, count, inputs.len()));
-        }
+/// Whether the first tier of `f` (binary64's 64-bit paths, binary32's Q62
+/// ones), when on, answers `fun` at `(x, y)` (`pow`: base and exponent;
+/// `atan2`: `y` then `x`).
+fn first_answers(f: Format, fun: Function, x: u64, y: u64) -> bool {
+    if !first_on(f) {
+        return false;
     }
-    SINGLE.with(|s| s.set(true));
+    let b = super::super::convert(f, Format::Binary64, x, super::super::Environment::NEAREST).bits;
+    match (f, fun) {
+        (Format::Binary64, Function::Log | Function::Log2 | Function::Log10) => double::log_nearest(fun, x, WINDOW),
+        (Format::Binary64, Function::Pow) => double::pow_nearest(f.magnitude(x), y, WINDOW),
+        (Format::Binary64, Function::Exp2) => double::exp2_nearest(x, WINDOW),
+        (Format::Binary64, Function::Exp) => double::exp_nearest(x, WINDOW),
+        (Format::Binary64, Function::Sin | Function::Cos | Function::Tan) => {
+            reduce(b).and_then(|(q, r, err, negative)| double::circular_nearest(fun, q, r, err, negative, WINDOW))
+        }
+        (Format::Binary64, Function::Atan) => double::atan_nearest(x, WINDOW),
+        (Format::Binary64, Function::Atan2) => double::atan2_nearest(x, y, WINDOW),
+        (Format::Binary64, Function::Asin | Function::Acos) => double::inverse_sine_nearest(fun, x, WINDOW),
+        (_, Function::Log | Function::Log2 | Function::Log10) => single::log_nearest(fun, x, WINDOW),
+        (_, Function::Pow) => single::pow_nearest(f.magnitude(x), y, WINDOW),
+        (_, Function::Exp2) => single::exp2_nearest(x, WINDOW),
+        (_, Function::Exp) => single::exp_nearest(x, WINDOW),
+        (_, Function::Sin | Function::Cos | Function::Tan) => single::circular_nearest(fun, b, WINDOW),
+        (_, Function::Atan) => single::atan_nearest(x, WINDOW),
+        (_, Function::Atan2) => single::atan2_nearest(x, y, WINDOW),
+        (_, Function::Asin | Function::Acos) => single::inverse_sine_nearest(fun, x, WINDOW),
+        _ => unreachable!(),
+    }
+    .is_some()
+}
+
+/// Whether any fast path (first tier or Q124) answers `fun` at `(x, y)`.
+fn any_answers(f: Format, fun: Function, x: u64, y: u64) -> bool {
+    match fun {
+        Function::Log | Function::Log2 | Function::Log10 => log_nearest(f, fun, x, WINDOW).is_some(),
+        Function::Pow => pow_nearest(f, f.magnitude(x), y, WINDOW).is_some(),
+        Function::Exp2 => exp2_nearest(f, x, WINDOW).is_some(),
+        Function::Exp => {
+            first_answers(f, fun, x, y)
+                || super::super::exp_fast::exp_nearest(f, x, super::super::exp_fast::WINDOW).is_some()
+        }
+        Function::Sin | Function::Cos | Function::Tan => {
+            let b = super::super::convert(f, Format::Binary64, x, super::super::Environment::NEAREST).bits;
+            circular_nearest(f, fun, b, WINDOW).is_some()
+        }
+        Function::Atan => atan_nearest(f, x, WINDOW).is_some(),
+        Function::Atan2 => atan2_nearest(f, x, y, WINDOW).is_some(),
+        Function::Asin | Function::Acos => inverse_sine_nearest(f, fun, x, WINDOW).is_some(),
+        _ => unreachable!(),
+    }
+}
+
+/// The functions with fast paths, their inputs (`n`, a seed) and the public
+/// and slow forms ((x, y, mode) to outcome) for format `f`.
+type Inputs = fn(Format, usize, u64) -> Vec<(u64, u64)>;
+const FUNCTIONS: [(Function, Inputs, u64); 13] = [
+    (Function::Log, log_inputs, Function::Log as u64),
+    (Function::Log2, log_inputs, Function::Log2 as u64),
+    (Function::Log10, log_inputs, Function::Log10 as u64),
+    (Function::Pow, pow_inputs, 0x51),
+    (Function::Exp2, exp2_inputs, 0x52),
+    (Function::Exp, exp_inputs, 0x57),
+    (Function::Sin, trig_inputs, 0x53 ^ Function::Sin as u64),
+    (Function::Cos, trig_inputs, 0x53 ^ Function::Cos as u64),
+    (Function::Tan, trig_inputs, 0x53 ^ Function::Tan as u64),
+    (Function::Atan, atan_inputs, 0x54),
+    (Function::Atan2, atan2_inputs, 0x55),
+    (Function::Asin, inverse_sine_inputs, 0x56 ^ Function::Asin as u64),
+    (Function::Acos, inverse_sine_inputs, 0x56 ^ Function::Acos as u64),
+];
+
+/// `fun`'s outcome with the fast paths (`fast`) or without, as the public
+/// function computes it.
+fn outcome(f: Format, fun: Function, x: u64, y: u64, mode: Rounding, fast: bool) -> Outcome {
+    match fun {
+        Function::Log | Function::Log2 | Function::Log10 => logarithm_with(f, fun, x, mode, fast),
+        Function::Exp | Function::Exp2 if fast => super::super::exponential::exponential(f, fun, x, mode),
+        Function::Exp | Function::Exp2 => exponential_series(f, fun, x, mode),
+        Function::Sin | Function::Cos | Function::Tan => circular_with(f, fun, x, mode, fast),
+        _ => elementary_with(f, fun, x, y, mode, fast),
+    }
+}
+
+/// Runs every function on `n` inputs per run; returns, per (function,
+/// run), the counts the first tier and any fast path answered, and `n`.
+fn run_all(n: usize, seed: u64) -> Vec<(&'static str, &'static str, usize, usize, usize)> {
+    let mut out = Vec::new();
+    for (f, first, label) in RUNS {
+        first_tier(f, first);
+        for (fun, inputs, salt) in FUNCTIONS {
+            let inputs = inputs(f, n, seed ^ salt);
+            let (first, any) = agree(
+                fun.name(),
+                &inputs,
+                |x, y, m| outcome(f, fun, x, y, m, true),
+                |x, y, m| outcome(f, fun, x, y, m, false),
+                |x, y| (first_answers(f, fun, x, y), any_answers(f, fun, x, y)),
+            );
+            out.push((fun.name(), label, first, any, inputs.len()));
+        }
+        first_tier(f, true);
+    }
     out
 }
 
@@ -325,23 +374,34 @@ fn run_all(n: usize, seed: u64) -> Vec<(&'static str, &'static str, usize, usize
 /// it answers most of its inputs.
 #[test]
 fn fast_paths_agree_with_the_existing_paths() {
-    for (name, f, count, n) in run_all(1_500, 0x9E37_79B9_7F4A_7C15) {
+    for (name, f, first, any, n) in run_all(1_500, 0x9E37_79B9_7F4A_7C15) {
         // pow's inputs include |y| beyond the path's range; trig's include
         // huge arguments (answered too) and asin/acos values next to 1.
-        assert!(count * 2 > n, "{name} {f}: answered {count} of {n}");
+        assert!(any * 2 > n, "{name} {f}: answered {any} of {n}");
+        // Where a first tier runs, it answers nearly all the fast paths do
+        // (binary64's first tier leaves trig arguments beyond 2^24 out).
+        if !f.ends_with("Q124") {
+            assert!(first * 10 >= any * 8, "{name} {f}: first tier {first} of {any}");
+        }
     }
 }
 
-/// The large comparison (D829's evidence): 1,000,000 inputs per function
-/// and format (`MINWINE_FAST_N` sets another count). `cargo test -p crt
-/// --release -- --ignored large_comparison --nocapture`.
+/// The large comparison (D829's evidence, and the binary64 first tier's):
+/// 1,000,000 inputs per function and run (`MINWINE_FAST_N` sets another
+/// count), then the special values. `cargo test -p crt --release --
+/// --ignored large_comparison --nocapture`.
 #[test]
 #[ignore = "minutes in a release build; run by hand for the record"]
 fn large_comparison() {
     let n = std::env::var("MINWINE_FAST_N").ok().and_then(|v| v.parse().ok()).unwrap_or(1_000_000);
-    for (name, f, count, n) in run_all(n, 0xD1B5_4A32_D192_ED03) {
-        std::println!("{name:6} {f:13}: {n} inputs equal, fast path answered {count}");
+    for (name, f, first, any, n) in run_all(n, 0xD1B5_4A32_D192_ED03) {
+        std::println!(
+            "{name:6} {f:13}: {n} inputs equal; first tier answered {first}, Q124 tier {}, existing path {}",
+            any - first,
+            n - any
+        );
     }
+    std::println!("special values: {} outcomes equal", specials_agree());
 }
 
 /// The ambiguous-rounding fallback: with a window of 2^-58 (binary64) or
@@ -460,6 +520,246 @@ fn edges_agree() {
     }
 }
 
+/// No square root: the functions compared here never ask for one.
+struct Unused;
+impl Operations for Unused {
+    fn sqrt(&self, _: Format, _: u64, _: Rounding) -> Outcome {
+        unreachable!()
+    }
+}
+
+/// Special binary64 values (and their binary32 counterparts below): signed
+/// zeros, infinities, quiet and signaling NaNs, subnormals, the format's
+/// limits, values next to 1, multiples of pi/2, the edges of each path's
+/// range (`exp`'s 708, `exp2`'s 2^10 and 2^11, `pow`'s 2^9, trig's 2^24).
+const SPECIALS64: [u64; 44] = [
+    0,
+    1 << 63,
+    0x7ff0_0000_0000_0000,
+    0xfff0_0000_0000_0000,
+    0x7ff8_0000_0000_0000,
+    0x7ff0_0000_0000_0001,
+    0xfff8_0000_0000_0123,
+    0x0010_0000_0000_0000,
+    0x0000_0000_0000_0001,
+    0x800f_ffff_ffff_ffff,
+    0x7fef_ffff_ffff_ffff,
+    0xffef_ffff_ffff_ffff,
+    0x3ff0_0000_0000_0000,
+    0xbff0_0000_0000_0000,
+    0x3ff0_0000_0000_0001,
+    0x3fef_ffff_ffff_ffff,
+    0xbfef_ffff_ffff_ffff,
+    0x3fe0_0000_0000_0000,
+    0x4000_0000_0000_0000,
+    0xc000_0000_0000_0000,
+    0x4008_0000_0000_0000,
+    0x4024_0000_0000_0000,
+    0x3ff9_21fb_5444_2d18,
+    0x4009_21fb_5444_2d18,
+    0x4012_d97c_7f33_29d4,
+    0x44b5_2d02_c7e1_4af6,
+    0x4170_0000_0000_0000,
+    0x4340_0000_0000_0000,
+    0x4086_2e42_fefa_39ef,
+    0x4086_2000_0000_0000,
+    0xc087_4910_d52d_3051,
+    0x408f_fe00_0000_0000,
+    0x4090_0000_0000_0000,
+    0x4090_0200_0000_0000,
+    0x409f_ff00_0000_0000,
+    0xc090_c900_0000_0000,
+    0x4080_0000_0000_0000,
+    0x407f_fe00_0000_0000,
+    0x3c90_0000_0000_0000,
+    0x3c80_0000_0000_0000,
+    0x01a5_6e1f_c2f8_f359,
+    0x7e37_e43c_8800_759c,
+    0x3fe8_0000_0000_0000,
+    0xbfe8_0000_0000_0000,
+];
+
+/// [`SPECIALS64`] as binary32: each value converted, plus binary32's own
+/// NaNs, subnormals and limits.
+fn specials(f: Format) -> Vec<u64> {
+    match f {
+        Format::Binary64 => SPECIALS64.to_vec(),
+        Format::Binary32 => {
+            let mut out: Vec<u64> = SPECIALS64
+                .iter()
+                .map(|&b| super::super::convert(Format::Binary64, f, b, Environment::NEAREST).bits)
+                .collect();
+            out.extend([0x7f80_0001, 0x7fc0_0000, 0xffc0_0123, 1, 0x8000_0001, 0x007f_ffff, 0x7f7f_ffff, 0x3f80_0001]);
+            out
+        }
+    }
+}
+
+/// Every function with a fast path, on the special values (all pairs for
+/// `pow` and `atan2`), through [`evaluate`] in every rounding mode and with
+/// DAZ and FTZ: the first tiers on and off give the same outcomes. Returns
+/// how many outcomes were compared.
+fn specials_agree() -> usize {
+    let environments = [
+        Environment::NEAREST,
+        Environment { rounding: Rounding::Up, ..Environment::NEAREST },
+        Environment { rounding: Rounding::Down, ..Environment::NEAREST },
+        Environment { rounding: Rounding::TowardZero, ..Environment::NEAREST },
+        Environment { daz: true, ftz: true, ..Environment::NEAREST },
+    ];
+    let mut count = 0;
+    for f in FORMATS {
+        let values = specials(f);
+        for (fun, _, _) in FUNCTIONS {
+            let pairs: Vec<(u64, u64)> = if matches!(fun, Function::Pow | Function::Atan2) {
+                values.iter().flat_map(|&x| values.iter().map(move |&y| (x, y))).collect()
+            } else {
+                values.iter().map(|&x| (x, 0)).collect()
+            };
+            for (x, y) in pairs {
+                for env in environments {
+                    let on = evaluate(f, fun, [x, y, 0], 0, env, &Unused);
+                    first_tier(f, false);
+                    let off = evaluate(f, fun, [x, y, 0], 0, env, &Unused);
+                    first_tier(f, true);
+                    assert_eq!(on, off, "{} {f:?} {x:#x} {y:#x} {env:?}", fun.name());
+                    count += 1;
+                }
+            }
+        }
+    }
+    count
+}
+
+#[test]
+fn special_values_agree() {
+    assert!(specials_agree() > 40_000);
+}
+
+/// The first tier's answer for `fun` at `(x, y)` within `window` (`pow`:
+/// the magnitude's bits), binary64.
+fn first_answer(fun: Function, x: u64, y: u64, window: u32) -> Option<u64> {
+    let f = Format::Binary64;
+    match fun {
+        Function::Log | Function::Log2 | Function::Log10 => double::log_nearest(fun, x, window),
+        Function::Pow => double::pow_nearest(f.magnitude(x), y, window),
+        Function::Exp2 => double::exp2_nearest(x, window),
+        Function::Exp => double::exp_nearest(x, window),
+        Function::Sin | Function::Cos | Function::Tan => {
+            reduce(x).and_then(|(q, r, err, negative)| double::circular_nearest(fun, q, r, err, negative, window))
+        }
+        Function::Atan => double::atan_nearest(x, window),
+        Function::Atan2 => double::atan2_nearest(x, y, window),
+        _ => double::inverse_sine_nearest(fun, x, window),
+    }
+}
+
+/// The binary64 first tier's own close calls: with its window narrowed to
+/// 2^-56 (from 2^-100), about one value in ten falls inside it and goes on
+/// to the Q124 tier. Every public outcome is still the existing path's, and
+/// every first-tier answer given at 2^-56 is the existing bits.
+#[test]
+fn first_tier_close_calls_take_the_next_tier() {
+    let f = Format::Binary64;
+    for (fun, inputs, salt) in FUNCTIONS {
+        let (mut declined, mut decided) = (0, 0);
+        for (x, y) in inputs(f, 1_500, 0x5EED ^ salt) {
+            let slow = outcome(f, fun, x, y, NEAREST, false);
+            DOUBLE_WINDOW.with(|w| w.set(56));
+            let public = outcome(f, fun, x, y, NEAREST, true);
+            DOUBLE_WINDOW.with(|w| w.set(0));
+            assert_eq!(public, slow, "{} {x:#x} {y:#x}", fun.name());
+            // Exact powers never reach the fast paths.
+            if fun == Function::Pow && slow.flags & super::super::INEXACT == 0 {
+                continue;
+            }
+            match first_answer(fun, x, y, 56) {
+                Some(bits) => {
+                    decided += 1;
+                    assert_eq!(bits, if fun == Function::Pow { f.magnitude(slow.bits) } else { slow.bits });
+                }
+                None if first_answer(fun, x, y, WINDOW).is_some() => declined += 1,
+                None => {}
+            }
+        }
+        assert!(declined >= 20 && decided >= 500, "{}: {declined} declined, {decided} decided", fun.name());
+    }
+}
+
+/// Directed rounding never takes a fast path: binary64 outcomes with the
+/// fast paths on are the existing ones in all three directed modes.
+#[test]
+fn directed_modes_skip_the_first_tier() {
+    let f = Format::Binary64;
+    for (fun, inputs, salt) in FUNCTIONS {
+        for (x, y) in inputs(f, 400, 0xD1EC ^ salt) {
+            for mode in DIRECTED {
+                let fast = outcome(f, fun, x, y, mode, true);
+                assert_eq!(fast, outcome(f, fun, x, y, mode, false), "{} {x:#x} {y:#x} {mode:?}", fun.name());
+            }
+        }
+    }
+}
+
+/// The first tier's helpers within their stated bounds, against exact
+/// integer arithmetic or the existing wide evaluations: `quotient` within 3
+/// units, `root` within 4 units of its 64-bit mantissa (2.25 for the root
+/// and one for the comparison's floor), `exp_core` within `ERR_CORE`,
+/// `ln_parts` within its `err`.
+#[test]
+fn first_tier_bounds() {
+    let mut rng = Rng(0x0DD5_EED5);
+    let random = |rng: &mut Rng, drop: u64| (u128::from(rng.next()) << 64 | u128::from(rng.next())) >> rng.below(drop);
+    for _ in 0..20_000 {
+        let (n, d) = (random(&mut rng, 127), random(&mut rng, 127));
+        if n == 0 || d == 0 {
+            continue;
+        }
+        let (q, e) = double::quotient(n, d);
+        assert!(q >= 1 << 63);
+        // n / d 2^-e = (nn / dd) 2^k for the normalized nn, dd.
+        let (nn, dd) = (n << n.leading_zeros(), d << d.leading_zeros());
+        let k = -e + d.leading_zeros() as i32 - n.leading_zeros() as i32;
+        assert!((62..=64).contains(&k), "{k}");
+        let exact = long_quotient(nn, k as u32, dd);
+        assert!(u128::from(q).abs_diff(exact) <= 3, "{n:#x}/{d:#x}: {q:#x} vs {exact:#x}");
+    }
+    for _ in 0..20_000 {
+        let v = random(&mut rng, 126) >> 2;
+        if v == 0 {
+            continue;
+        }
+        let ve = -(rng.below(250) as i32);
+        let r = double::root(v, ve);
+        assert!(r.m >= 1 << 63);
+        // m^2 2^(2e) against v 2^ve: m against floor(sqrt(v 2^(ve - 2e))).
+        let shift = ve - 2 * r.e;
+        assert!((1..=255).contains(&shift), "{shift}");
+        let exact = big_isqrt(v, shift as u32);
+        assert!(u128::from(r.m).abs_diff(exact) <= 4, "sqrt {v:#x} 2^{ve}: {:#x} vs {exact:#x}", r.m);
+    }
+    for _ in 0..20_000 {
+        let j = rng.below(64) as usize;
+        // |r| < 0.00542: below 2^126.48 in Q134.
+        let bound = (1i128 << 126) + (1i128 << 125) - (1i128 << 122);
+        let r134 = (i128::from(rng.next() as i64) << 63) % bound;
+        let p = double::exp_core(j, r134);
+        let wide = exp2_wide(Wide::new(j as u128, 120 - 6, false)).mul(exp_wide(Wide::fixed(r134 >> 14)));
+        let expected = wide.to_scaled(124) as u128;
+        assert!(p.abs_diff(expected) <= double::ERR_CORE, "2^({j}/64) e^{r134:#x}: {p:#x} vs {expected:#x}");
+    }
+    for _ in 0..20_000 {
+        let x = rng.next() & 0x7fff_ffff_ffff_ffff;
+        if x == 0 || x >= 0x7ff0_0000_0000_0000 {
+            continue;
+        }
+        let (_, s, err) = double::ln_parts(x);
+        let (m, _) = Format::Binary64.normalized(x);
+        let expected = log_wide(Wide::new(u128::from(m), 120 - 52, false)).to_scaled(124);
+        assert!(s.abs_diff(expected) <= err + (1 << 10), "ln {x:#x}: {s:#x} vs {expected:#x} ({err})");
+    }
+}
+
 /// The tables against the independent existing evaluations (D126, D128).
 #[test]
 fn tables_agree_with_the_existing_series() {
@@ -479,6 +779,18 @@ fn tables_agree_with_the_existing_series() {
     assert_eq!(PI_Q124 >> 4, super::super::elementary_constants::PI);
     // pi/2 split for the reduction.
     assert_eq!(HALF_PI_HI_Q100, HALF_PI_Q124 >> 24);
+    // The binary64 first tier's tables: 2^(j/64) against exp2_wide, and the
+    // reciprocal square root seeds over their whole intervals.
+    for (j, &t) in EXP2_Q124.iter().enumerate() {
+        let expected = to_q124(exp2_wide(Wide::new(j as u128, 120 - 6, false)));
+        assert!(t.abs_diff(expected) < 1 << 10, "2^({j}/64)");
+    }
+    for (k, &s) in RSQRT_SEED.iter().enumerate() {
+        let (i, s) = (k as u64 + 128, u64::from(s));
+        for v in [i, i + 1] {
+            assert!((s * s * v).abs_diff(1 << 39) < (1 << 31) + (1 << 28), "seed {i}");
+        }
+    }
 }
 
 /// The two integer helpers within their stated bounds.
@@ -569,17 +881,6 @@ fn big_isqrt(v: u128, shift: u32) -> u128 {
 #[test]
 #[ignore = "timing, by hand"]
 fn cost_per_call() {
-    use super::super::{Environment, Operations, evaluate};
-    struct NoSqrt;
-    impl Operations for NoSqrt {
-        fn sqrt(&self, _: Format, _: u64, _: Rounding) -> Outcome {
-            unreachable!()
-        }
-    }
-    let f = Format::Binary32;
-    let xs: Vec<u64> = (0..1024).map(|i| u64::from((0.01f32 + i as f32 * 0.0039).to_bits())).collect();
-    let ys: Vec<u64> = (0..1024).map(|i| u64::from((-3.0f32 + i as f32 * 0.0058).to_bits())).collect();
-    let us: Vec<u64> = (0..1024).map(|i| u64::from((-0.99f32 + i as f32 * 0.0019).to_bits())).collect();
     let time = |name: &str, g: &dyn Fn(usize) -> u64| {
         let n = 2_000_000;
         let start = std::time::Instant::now();
@@ -591,21 +892,50 @@ fn cost_per_call() {
         std::println!("{name:28} {ns:8.1} ns  ({acc:x})");
     };
     let env = Environment::NEAREST;
-    time("evaluate expf", &|i| evaluate(f, Function::Exp, [xs[i], 0, 0], 0, env, &NoSqrt).bits);
-    time("evaluate powf", &|i| evaluate(f, Function::Pow, [xs[i], ys[i], 0], 0, env, &NoSqrt).bits);
-    time("evaluate sinf", &|i| evaluate(f, Function::Sin, [ys[i], 0, 0], 0, env, &NoSqrt).bits);
-    time("evaluate logf", &|i| evaluate(f, Function::Log, [xs[i], 0, 0], 0, env, &NoSqrt).bits);
-    time("evaluate atan2f", &|i| evaluate(f, Function::Atan2, [xs[i], ys[i], 0], 0, env, &NoSqrt).bits);
-    time("evaluate acosf", &|i| evaluate(f, Function::Acos, [us[i], 0, 0], 0, env, &NoSqrt).bits);
-    time("evaluate tanf", &|i| evaluate(f, Function::Tan, [ys[i], 0, 0], 0, env, &NoSqrt).bits);
-    time("evaluate asinf", &|i| evaluate(f, Function::Asin, [us[i], 0, 0], 0, env, &NoSqrt).bits);
-    time("evaluate exp2f", &|i| evaluate(f, Function::Exp2, [ys[i], 0, 0], 0, env, &NoSqrt).bits);
-    time("evaluate pow f64", &|i| {
-        let x = f64::from(f32::from_bits(xs[i] as u32)).to_bits();
-        let y = f64::from(f32::from_bits(ys[i] as u32)).to_bits();
-        evaluate(Format::Binary64, Function::Pow, [x, y, 0], 0, env, &NoSqrt).bits
-    });
-    time("divide", &|i| divide(u128::from(xs[i]) << 70, u128::from(ys[i]) << 40).0 as u64);
+    // The bench_math_* inputs: bench_math.h's generator over each range.
+    let mut seed = 0x2545_f491u32;
+    let mut uniform = |lo: f64, hi: f64| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        lo + (hi - lo) * f64::from(seed >> 8) / 16_777_216.0
+    };
+    let mut range = |lo: f64, hi: f64| (0..1024).map(|_| uniform(lo, hi)).collect::<Vec<f64>>();
+    let cases: [(Function, Vec<f64>, Vec<f64>); 13] = [
+        (Function::Log, range(0.001, 1000.0), Vec::new()),
+        (Function::Log2, range(0.001, 1000.0), Vec::new()),
+        (Function::Log10, range(0.001, 1000.0), Vec::new()),
+        (Function::Pow, range(0.01, 4.0), range(-3.0, 3.0)),
+        (Function::Exp, range(-20.0, 20.0), Vec::new()),
+        (Function::Exp2, range(-20.0, 20.0), Vec::new()),
+        (Function::Sin, range(-10.0, 10.0), Vec::new()),
+        (Function::Cos, range(-10.0, 10.0), Vec::new()),
+        (Function::Tan, range(-1.5, 1.5), Vec::new()),
+        (Function::Atan, range(-10.0, 10.0), Vec::new()),
+        (Function::Atan2, range(-10.0, 10.0), range(-10.0, 10.0)),
+        (Function::Asin, range(-0.99, 0.99), Vec::new()),
+        (Function::Acos, range(-0.99, 0.99), Vec::new()),
+    ];
+    for f in [Format::Binary64, Format::Binary32] {
+        for (fun, xs, ys) in &cases {
+            let bits = |v: f64| match f {
+                Format::Binary64 => v.to_bits(),
+                Format::Binary32 => u64::from((v as f32).to_bits()),
+            };
+            let xs: Vec<u64> = xs.iter().map(|&v| bits(v)).collect();
+            let ys: Vec<u64> = if ys.is_empty() { std::vec![0; 1024] } else { ys.iter().map(|&v| bits(v)).collect() };
+            for on in [true, false] {
+                first_tier(f, on);
+                let label = std::format!("{} {f:?}{}", fun.name(), if on { "" } else { " (Q124)" });
+                time(&label, &|i| evaluate(f, *fun, [xs[i], ys[i], 0], 0, env, &Unused).bits);
+            }
+            first_tier(f, true);
+            if f == Format::Binary64 {
+                // The first tier alone, without evaluate's dispatch.
+                let label = std::format!("{} first tier alone", fun.name());
+                time(&label, &|i| first_answer(*fun, xs[i], ys[i], WINDOW).unwrap_or(0));
+            }
+        }
+    }
+    time("divide", &|i| divide(u128::from(i as u64 + 1) << 70, u128::from(i as u64 + 7) << 40).0 as u64);
 }
 
 /// D829's `small` without a `Big` against the `Big` one: random magnitudes

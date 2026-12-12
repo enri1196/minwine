@@ -17,6 +17,7 @@
 
 use core::mem::offset_of;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{OnceLock, RwLock};
 
 use nt_types::vulkan::{self as vk, BLOCK_SLOTS, COMMANDS, Command, Ret, result, stype};
@@ -99,29 +100,125 @@ pub trait Host {
     }
 }
 
-/// Whether the guest may call command `index`'s host function directly,
-/// without the gate (D827). Every such command:
-/// - takes a queue or a command buffer first, whose first word, the
-///   device's dispatch key, leads to the function (a device's own commands
-///   stay in the gate, where an unknown device answers D761's failure
-///   value);
+/// How a command's thunk reaches the host's function (D827, extended to
+/// every device-level command by default).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Path {
+    /// Called directly, without the gate, when its handle's device is in
+    /// the directory.
+    Direct,
+    /// [`Path::Direct`] when every `pAllocator` argument is NULL; a
+    /// non-NULL one takes the gate, which passes NULL (D754 "Filtering").
+    DirectWithoutAllocator,
+    /// Always the gate.
+    Gate(Gated),
+}
+
+/// Why a command keeps the gate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gated {
+    /// Its first parameter is not a device, a queue or a command buffer:
+    /// a global, instance or physical-device command (rare, and many are
+    /// served here).
+    NotDeviceLevel,
+    /// Served here ([`Intercept`]): procedure addresses, device and queue
+    /// lifetimes, command buffers, surfaces and swapchains.
+    Served,
+    /// It returns a function pointer (`vkGetDeviceProcAddr`).
+    FunctionPointer,
+    /// Its extension is hidden or served by minwine ([`Route`]).
+    NotHost,
+    /// A window-system command: swapchain, surface, display, present, low
+    /// latency, HDR metadata (D754 §1).
+    WindowSystem,
+    /// It may compile shaders or run other deep driver work on the calling
+    /// thread ([`driver_work`]): it needs the gate's 8 MiB host stack
+    /// (D761 §1), not a guest thread's, whose reserve the program chooses.
+    DriverWork,
+}
+
+/// The path of command `index`, derived from the command table alone. A
+/// direct command:
+/// - takes a device, a queue or a command buffer first, whose first word,
+///   the device's dispatch key, leads to the function; a handle whose key
+///   the directory does not hold takes the gate, where an unknown device
+///   answers D761's failure value;
 /// - is forwarded unchanged by the gate: not served here ([`Intercept`]),
-///   no `pAllocator` to clear, and offered by the host as it is (no hidden
-///   or minwine-served extension);
-/// - is not a window-system command (the swapchain, surface, display and
-///   presentation extensions), whose rules stay in the gate.
+///   and offered by the host as it is (no hidden or minwine-served
+///   extension); a `pAllocator` the gate would clear is checked for NULL
+///   by the thunk ([`Path::DirectWithoutAllocator`]);
+/// - is not a window-system command, whose rules stay in the gate;
+/// - does no driver work deeper than a guest stack may hold
+///   ([`driver_work`]).
 ///
 /// Its arguments, pointers included, reach the driver as the gate would
 /// pass them (D754 "Handles and memory"): Vulkan's types have the same
 /// layout on Windows and Linux x86-64.
+pub fn path(index: u16) -> Path {
+    let Some(c) = COMMANDS.get(usize::from(index)) else { return Path::Gate(Gated::NotDeviceLevel) };
+    let gated = if !c.dispatch.is_device_level() {
+        Gated::NotDeviceLevel
+    } else if intercepts()[usize::from(index)].is_some() {
+        Gated::Served
+    } else if c.ret == Ret::Ptr {
+        Gated::FunctionPointer
+    } else if extensions::route(c) != Route::Host {
+        Gated::NotHost
+    } else if window_system(c) {
+        Gated::WindowSystem
+    } else if driver_work(c) {
+        Gated::DriverWork
+    } else if c.allocator != 0 {
+        return Path::DirectWithoutAllocator;
+    } else {
+        return Path::Direct;
+    };
+    Path::Gate(gated)
+}
+
+/// Whether the host publishes command `index`'s function for direct calls
+/// ([`path`]).
 pub fn direct(index: u16) -> bool {
-    let Some(c) = COMMANDS.get(usize::from(index)) else { return false };
-    matches!(c.dispatch, vk::Dispatch::Queue | vk::Dispatch::CommandBuffer)
-        && c.allocator == 0
-        && c.ret != Ret::Ptr
-        && intercepts()[usize::from(index)].is_none()
-        && extensions::route(c) == Route::Host
-        && !window_system(c)
+    !matches!(path(index), Path::Gate(_))
+}
+
+/// A device-level command that may run a compiler or similarly deep driver
+/// work on the calling thread, by its name:
+/// - every pipeline creation (`vkCreate*Pipelines*`: graphics, compute,
+///   ray tracing, data graph, execution graph), the shader and module
+///   creations (`vkCreateShaderModule`, `vkCreateShadersEXT`, CUDA and Cu
+///   modules) and pipeline binaries, which may compile from create infos;
+/// - deferred compiles: `vkCompileDeferredNV`, and
+///   `vkDeferredOperationJoinKHR`, which runs a deferred operation's work
+///   on the joining thread;
+/// - shader disassembly (`vkGetPipelineExecutableInternalRepresentationsKHR`,
+///   `vkGetShaderInfoAMD`), which a driver may produce with its compiler's
+///   disassembler (inferred);
+/// - host builds and copies of acceleration structures and micromaps
+///   (`vkBuild*`, `vkCopy*` outside a command buffer), the driver's BVH
+///   builder on the CPU.
+///
+/// Every other direct command is bounded driver work (object creation,
+/// memory, descriptors, queries, synchronisation), as a command buffer's
+/// recording is (D827); that is inferred from what the commands do.
+fn driver_work(c: &Command) -> bool {
+    const COMPILES: [&str; 9] = [
+        "CreateShaderModule",
+        "CreateShaders",
+        "CreateCuModule",
+        "CreateCudaModule",
+        "CreatePipelineBinaries",
+        "CompileDeferred",
+        "DeferredOperationJoin",
+        "GetPipelineExecutableInternalRepresentations",
+        "GetShaderInfo",
+    ];
+    let n = c.name.strip_prefix("vk").unwrap_or(c.name);
+    let pipelines = n.starts_with("Create") && n.contains("Pipelines");
+    let host_build = !n.starts_with("Cmd")
+        && (n.starts_with("Build") || n.starts_with("Copy"))
+        && (n.contains("AccelerationStructure") || n.contains("Micromap"));
+    pipelines || host_build || COMPILES.iter().any(|p| n.starts_with(p))
 }
 
 /// A command of a window-system extension (D754 §1 keeps them in the gate).
@@ -287,7 +384,6 @@ const GROUP_PROPERTIES: u64 = size_of::<PhysicalDeviceGroupProperties>() as u64;
 #[derive(Debug, Default)]
 struct State<F> {
     registry: Registry<F>,
-    global_ready: bool,
     /// The instance extensions offered, once asked.
     instance_extensions: Option<Vec<(String, u32)>>,
     /// The device extensions offered per physical device.
@@ -354,6 +450,10 @@ impl<F: Copy> State<F> {
 #[derive(Debug)]
 pub struct Engine<F> {
     state: RwLock<State<F>>,
+    /// The global table is in the registry: read without the lock, so a
+    /// forwarded call takes the shared lock once, not twice (each a locked
+    /// instruction on a cache line every Vulkan thread shares).
+    global_ready: AtomicBool,
 }
 
 impl<F: Copy> Default for Engine<F> {
@@ -361,7 +461,6 @@ impl<F: Copy> Default for Engine<F> {
         Engine {
             state: RwLock::new(State {
                 registry: Registry::new(),
-                global_ready: false,
                 instance_extensions: None,
                 device_extensions: HashMap::new(),
                 luids: HashMap::new(),
@@ -369,6 +468,7 @@ impl<F: Copy> Default for Engine<F> {
                 surfaces: HashMap::new(),
                 swapchains: HashMap::new(),
             }),
+            global_ready: AtomicBool::new(false),
         }
     }
 }
@@ -418,13 +518,12 @@ impl<F: Copy> Engine<F> {
     }
 
     fn ensure_global<H: Host<Fn = F>>(&self, host: &H) {
-        if self.read().global_ready {
+        if self.global_ready.load(Ordering::Acquire) {
             return;
         }
         let table = Table::global(|n| host.instance_proc(0, n));
-        let mut s = self.write();
-        s.registry.set_global(table);
-        s.global_ready = true;
+        self.write().registry.set_global(table);
+        self.global_ready.store(true, Ordering::Release);
     }
 
     /// The host function for `index` with first argument `first`, and the

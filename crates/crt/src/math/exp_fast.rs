@@ -226,7 +226,9 @@ mod tests {
                         decided += 1;
                         assert_eq!(outcome(bits), series, "{f:?} {x:#x}");
                     }
-                    None if exp_nearest(f, x, 200).is_some() || exp_nearest(f, x, WINDOW).is_some() => {
+                    // 127, not more: `p >> window` with `p` below 2^118 is
+                    // then 0, and the shift stays in range in debug builds.
+                    None if exp_nearest(f, x, 127).is_some() || exp_nearest(f, x, WINDOW).is_some() => {
                         declined += 1;
                         assert_eq!(exponential(f, Function::Exp, x, Rounding::NearestEven), series, "{f:?} {x:#x}");
                     }

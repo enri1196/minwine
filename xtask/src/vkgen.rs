@@ -811,6 +811,20 @@ fn render(r: &Registry, order: &[&str]) -> Result<String> {
     Ok(s)
 }
 
+/// Whether a command's thunk first asks for a direct call (D827): its first
+/// parameter is a device, a queue or a command buffer, whose first word is
+/// the device's dispatch key. The host publishes a function only for the
+/// commands its gate forwards unchanged (`vulkan::engine::path`); for the
+/// others the directory answers 0 and the thunk takes the gate.
+fn direct_try(shape: &Shape) -> bool {
+    matches!(shape.dispatch, "Device" | "Queue" | "CommandBuffer") && shape.ret != "Ptr"
+}
+
+/// The parameters that are a `const VkAllocationCallbacks*`.
+fn allocator_params(shape: &Shape) -> Vec<u32> {
+    (0..16).filter(|&i| shape.allocator & (1 << i) != 0).collect()
+}
+
 /// The guest thunks of `vulkan-1.dll` (D754 "The DLL"): one typed Win64
 /// function per command that has known parameter types, in table order.
 fn render_thunks(r: &Registry, order: &[&str]) -> String {
@@ -821,8 +835,9 @@ fn render_thunks(r: &Registry, order: &[&str]) -> String {
          //! The commands' thunks: each stores its arguments in a block and makes\n\
          //! one `MinwineVulkan` call (D754). Exported ones are named in\n\
          //! `exports.def`; the rest are reached through `vkGet*ProcAddr`.\n\
-         //! A command of a queue or a command buffer first asks for a direct\n\
-         //! call of the host's function (D827, `ptr::direct`).\n\
+         //! A command of a device, a queue or a command buffer first asks for a\n\
+         //! direct call of the host's function (D827, `ptr::direct`), with a\n\
+         //! NULL `pAllocator` only.\n\
          \n\
          #![allow(non_snake_case, clippy::too_many_arguments, clippy::unnecessary_cast)]\n\
          \n\
@@ -857,13 +872,22 @@ fn render_thunks(r: &Registry, order: &[&str]) -> String {
             let _ = writeln!(s, "#[unsafe(no_mangle)]");
         }
         let slow = format!("call({index}, &[{}]){conv}", args.join(", "));
-        let body = if matches!(shape.dispatch, "Queue" | "CommandBuffer") {
+        let body = if direct_try(shape) {
             // D827: the host function's own type, the same parameters as
             // the thunk's, for a System V call.
             let types: Vec<&str> = classes.iter().map(|c| c.rust()).collect();
             let names: Vec<String> = (0..classes.len()).map(|i| format!("a{i}")).collect();
+            // A pAllocator other than NULL takes the gate, which passes the
+            // driver NULL (D754 "Filtering"): a NULL handle never goes direct.
+            let handle = match allocator_params(shape).as_slice() {
+                [] => "a0".to_string(),
+                params => {
+                    let nulls: Vec<String> = params.iter().map(|p| format!("a{p} == 0")).collect();
+                    format!("if {} {{ a0 }} else {{ 0 }}", nulls.join(" && "))
+                }
+            };
             format!(
-                "    match crate::ptr::direct(a0, {index}) {{\n        \
+                "    match crate::ptr::direct({handle}, {index}) {{\n        \
                  0 => {{ {slow} }}\n        \
                  f => crate::ptr::direct_call({index}, f, |g: extern \"sysv64\" fn({}){ret}| g({})),\n    }}",
                 types.join(", "),
@@ -1042,5 +1066,59 @@ mod tests {
              f => crate::ptr::direct_call(1, f, |g: extern \"sysv64\" fn(u64, f32, f32, f32)| g(a0, a1, a2, a3)),\n    }\n}"
         ), "{t}");
         assert!(t.contains("pub extern \"system\" fn vkCreateInstance(a0: u64, a1: u64, a2: u64) -> i32 {\n    call(0, &[a0, a1, a2]) as u32 as i32\n}"), "{t}");
+    }
+
+    /// A device's commands ask for a direct call too; one with a
+    /// `pAllocator` asks only when it is NULL (a NULL handle never goes
+    /// direct), so a non-NULL one reaches the gate, which clears it.
+    #[test]
+    fn device_thunks_try_a_direct_call_with_a_null_allocator_only() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<registry>
+  <types>
+    <type category="handle"><type>VK_DEFINE_HANDLE</type>(<name>VkDevice</name>)</type>
+    <type category="handle"><type>VK_DEFINE_HANDLE</type>(<name>VkPhysicalDevice</name>)</type>
+    <type category="handle"><type>VK_DEFINE_NON_DISPATCHABLE_HANDLE</type>(<name>VkThing</name>)</type>
+  </types>
+  <commands>
+    <command><proto><type>VkResult</type> <name>vkResetThing</name></proto>
+      <param><type>VkDevice</type> <name>device</name></param>
+      <param><type>uint32_t</type> <name>count</name></param>
+      <param>const <type>VkThing</type>* <name>pThings</name></param></command>
+    <command><proto><type>void</type> <name>vkDestroyThing</name></proto>
+      <param><type>VkDevice</type> <name>device</name></param>
+      <param><type>VkThing</type> <name>thing</name></param>
+      <param>const <type>VkAllocationCallbacks</type>* <name>pAllocator</name></param></command>
+    <command><proto><type>void</type> <name>vkGetPhysicalThing</name></proto>
+      <param><type>VkPhysicalDevice</type> <name>physicalDevice</name></param>
+      <param><type>VkThing</type>* <name>pThing</name></param></command>
+  </commands>
+  <feature api="vulkan" name="VK_VERSION_1_0" number="1.0">
+    <require><command name="vkResetThing"/><command name="vkDestroyThing"/><command name="vkGetPhysicalThing"/></require>
+  </feature>
+  <extensions/>
+</registry>"#;
+        let r = Registry::parse(xml).unwrap();
+        assert_eq!(r.shapes["vkDestroyThing"].allocator, 0b100);
+        let t = render_thunks(&r, &r.order.iter().map(String::as_str).collect::<Vec<_>>());
+        assert!(t.contains(
+            "pub extern \"system\" fn vkResetThing(a0: u64, a1: u32, a2: u64) -> i32 {\n    \
+             match crate::ptr::direct(a0, 0) {\n        \
+             0 => { call(0, &[a0, u64::from(a1), a2]) as u32 as i32 }\n        \
+             f => crate::ptr::direct_call(0, f, |g: extern \"sysv64\" fn(u64, u32, u64) -> i32| g(a0, a1, a2)),\n    }\n}"
+        ), "{t}");
+        assert!(
+            t.contains(
+                "pub extern \"system\" fn vkDestroyThing(a0: u64, a1: u64, a2: u64) {\n    \
+             match crate::ptr::direct(if a2 == 0 { a0 } else { 0 }, 1) {\n        \
+             0 => { call(1, &[a0, a1, a2]); }\n        \
+             f => crate::ptr::direct_call(1, f, |g: extern \"sysv64\" fn(u64, u64, u64)| g(a0, a1, a2)),\n    }\n}"
+            ),
+            "{t}"
+        );
+        assert!(
+            t.contains("pub extern \"system\" fn vkGetPhysicalThing(a0: u64, a1: u64) {\n    call(2, &[a0, a1]);\n}"),
+            "{t}"
+        );
     }
 }

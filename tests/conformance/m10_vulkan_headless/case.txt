@@ -9,7 +9,9 @@
 # compute dispatch into host-visible memory (hand-assembled SPIR-V,
 # data[i] = 3 * i + 7); float arguments (vkCmdSetLineWidth,
 # vkCmdSetDepthBias), an unknown handle (minwine's failure values, D761:
-# VK_ERROR_UNKNOWN for a VkResult, VK_FALSE for a VkBool32), and teardown,
+# VK_ERROR_UNKNOWN for a VkResult, VK_FALSE for a VkBool32; the unknown
+# device is readable memory, since a device command reads its handle's
+# first word in vulkan-1.dll), and teardown,
 # with a second instance that enables VK_KHR_win32_surface when offered
 # (vkCreateWin32SurfaceKHR on a NULL window is
 # VK_ERROR_INITIALIZATION_FAILED). The host needs a Vulkan

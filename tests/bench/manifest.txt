@@ -58,6 +58,13 @@ file-open-close               ready     guest   bench_file_open_close.exe 50000
 vk-set-viewport               ready     guest   bench_vk_viewport.exe     200000
 vk-bind-descriptor-sets       ready     guest   bench_vk_bind_sets.exe    200000
 vk-dispatch                   ready     guest   bench_vk_dispatch.exe     200000
+# Device commands called straight from vulkan-1.dll when the gate is not
+# needed: one that does not block, a create/destroy pair with a NULL
+# pAllocator, and VK_EXT_descriptor_heap's descriptor write ("unsupported"
+# on a driver without it).
+vk-reset-fences               ready     guest   bench_vk_reset_fences.exe 200000
+vk-create-destroy-buffer-view ready     guest   bench_vk_create_destroy_buffer_view.exe 100000
+vk-write-resource-descriptors ready     guest   bench_vk_write_resource_descriptors.exe 200000
 # D829: one ucrtbase maths call (found with GetProcAddress, so each engine
 # runs its own ucrtbase), over 1,024 fixed inputs in a range games use.
 math-powf                     ready     guest   bench_math_powf.exe       200000
@@ -73,3 +80,14 @@ math-expf                     ready     guest   bench_math_expf.exe       200000
 math-exp2f                    ready     guest   bench_math_exp2f.exe      200000
 math-logf                     ready     guest   bench_math_logf.exe       200000
 math-log                      ready     guest   bench_math_log.exe        200000
+# The binary64 functions D829 had no workload for, same pattern.
+math-cos                      ready     guest   bench_math_cos.exe        200000
+math-tan                      ready     guest   bench_math_tan.exe        200000
+math-exp                      ready     guest   bench_math_exp.exe        200000
+math-exp2                     ready     guest   bench_math_exp2.exe       200000
+math-log2                     ready     guest   bench_math_log2.exe       200000
+math-log10                    ready     guest   bench_math_log10.exe      200000
+math-atan                     ready     guest   bench_math_atan.exe       200000
+math-atan2                    ready     guest   bench_math_atan2.exe      200000
+math-asin                     ready     guest   bench_math_asin.exe       200000
+math-acos                     ready     guest   bench_math_acos.exe       200000

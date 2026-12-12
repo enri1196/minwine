@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-09
 - **Milestone:** M10
-- **Amended by:** D827
+- **Amended by:** D827, D830
 - **Superseded by:** —
 
 **Decision.** The code review of M10 slices 1 to 3 (D754, merged as PR

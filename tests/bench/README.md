@@ -114,6 +114,9 @@ time (D829). The `vk-*` workloads load
 | `vk-set-viewport` | one `vkCmdSetViewport` recorded into a primary command buffer through vulkan-1.dll; the buffer is ended (checked), reset and begun again every 1,000 commands (D827) |
 | `vk-bind-descriptor-sets` | `vk-set-viewport`'s loop with one `vkCmdBindDescriptorSets` of one storage-buffer set for a compute pipeline (D827) |
 | `vk-dispatch` | `vk-set-viewport`'s loop with one `vkCmdDispatch(1, 1, 1)` of that bound compute pipeline (D827) |
+| `vk-reset-fences` | one `vkResetFences` of one unsignalled fence, result checked: a device command that does not block |
+| `vk-create-destroy-buffer-view` | one `vkCreateBufferView` (R32_UINT, whole buffer; result and handle checked) and its `vkDestroyBufferView`, both with a NULL `pAllocator` |
+| `vk-write-resource-descriptors` | one `vkWriteResourceDescriptorsEXT` of a storage-buffer descriptor into host memory (Vulkan 1.4, `VK_EXT_descriptor_heap`), result checked; fails as `unsupported` on a driver without the extension |
 | `math-powf` | one `powf` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829) |
 | `math-pow` | one `pow` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829) |
 | `math-sinf` | one `sinf` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829) |
@@ -127,6 +130,16 @@ time (D829). The `vk-*` workloads load
 | `math-exp2f` | one `exp2f` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829) |
 | `math-logf` | one `logf` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829) |
 | `math-log` | one `log` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829) |
+| `math-cos` | one `cos` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829's pattern) |
+| `math-tan` | one `tan` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829's pattern) |
+| `math-exp` | one `exp` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829's pattern) |
+| `math-exp2` | one `exp2` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829's pattern) |
+| `math-log2` | one `log2` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829's pattern) |
+| `math-log10` | one `log10` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829's pattern) |
+| `math-atan` | one `atan` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829's pattern) |
+| `math-atan2` | one `atan2` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829's pattern) |
+| `math-asin` | one `asin` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829's pattern) |
+| `math-acos` | one `acos` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829's pattern) |
 
 The window-message workloads use message-only windows (a parent of
 `HWND_MESSAGE`), so they need no display: Wine and Proton run without

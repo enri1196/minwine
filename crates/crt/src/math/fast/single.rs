@@ -319,8 +319,9 @@ fn angle(y: Real, x: Real, x_negative: bool, err_in: u128) -> Option<(u128, i32,
         let err_t = (err_t >> shift) + 1;
         let j = (t + (1 << 55)) >> 56;
         let numerator = t - (j << 56);
-        let denominator = ONE + ((i128::from(t) * i128::from(j)) >> 6) as i64;
-        let d = (u128::from(numerator.unsigned_abs()) << 62) / denominator as u128;
+        // Up to 2^63 (t = 1, j = 64): unsigned.
+        let denominator = ONE as u64 + ((i128::from(t) * i128::from(j)) >> 6) as u64;
+        let d = (u128::from(numerator.unsigned_abs()) << 62) / u128::from(denominator);
         let d = if numerator < 0 { -(d as i64) } else { d as i64 };
         (ATAN[j as usize] + atan_small(d), 2 * err_t + 8)
     };

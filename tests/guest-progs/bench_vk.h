@@ -12,6 +12,12 @@
 // on a graphics-capable buffer. No Vulkan header: the types are from the
 // specification, x86-64 only, every handle a uint64_t. Structures are
 // statics (zeroed) filled field by field: no memset without a CRT.
+//
+// The device-command workloads (vk-reset-fences, vk-create-destroy-buffer-view,
+// vk-write-resource-descriptors) time one device command, not a recording:
+// they use the device, the buffer and the vk_* settings below, and need not
+// begin the command buffer. A device the driver cannot create with the
+// extensions or features a workload asks for fails as "unsupported".
 
 #include "bench.h"
 
@@ -299,9 +305,21 @@ static VkCommandBufferAllocateInfo cbai;
 static VkCommandBufferBeginInfo begin_info;
 static VkViewport viewport;
 
+// What a workload may set before vk_setup: the API version's minor number,
+// the device's extensions and feature chain, the buffer's usage and its
+// memory allocation's chain.
+static unsigned vk_api_minor = 1;
+static const void *vk_device_next;
+static const char *const *vk_device_extensions;
+static unsigned vk_device_extension_count;
+static unsigned vk_buffer_usage = 0x20; // STORAGE_BUFFER
+static const void *vk_memory_next;
+
 /// What a workload records: the command buffer and everything bound.
 struct vk_bench {
     VkHandle cb, layout, set, pipeline;
+    VkHandle instance, physical, device, buffer, memory;
+    PFN_GetProcAddr gipa, gdpa;
     PFN_BeginCommandBuffer begin;
     PFN_EndCommandBuffer end;
     PFN_ResetCommandBuffer reset;
@@ -333,7 +351,7 @@ static struct vk_bench vk_setup(void) {
     if (!gipa)
         bench_fail("vkGetInstanceProcAddr");
     app.sType = 0;
-    app.apiVersion = (1u << 22) | (1u << 12);
+    app.apiVersion = (1u << 22) | (vk_api_minor << 12);
     ici.sType = 1;
     ici.pApplicationInfo = &app;
     VkHandle instance = 0;
@@ -369,14 +387,20 @@ static struct vk_bench vk_setup(void) {
     dci.sType = 3;
     dci.queueCreateInfoCount = 1;
     dci.pQueueCreateInfos = &qci;
+    dci.pNext = vk_device_next;
+    dci.enabledExtensionCount = vk_device_extension_count;
+    dci.ppEnabledExtensionNames = vk_device_extensions;
     VkHandle device = 0;
-    vk_check(((PFN_CreateDevice)need(gipa, instance, "vkCreateDevice"))(pd, &dci, 0, &device), "vkCreateDevice");
+    r = ((PFN_CreateDevice)need(gipa, instance, "vkCreateDevice"))(pd, &dci, 0, &device);
+    if (r == -7 || r == -8) // EXTENSION_NOT_PRESENT, FEATURE_NOT_PRESENT
+        bench_fail("unsupported: vkCreateDevice without an extension or feature the workload needs");
+    vk_check(r, "vkCreateDevice");
     PFN_GetProcAddr gdpa = (PFN_GetProcAddr)need(gipa, instance, "vkGetDeviceProcAddr");
 
     // A storage buffer in any memory type it allows.
     bci.sType = 12;
     bci.size = 256;
-    bci.usage = 0x20; // STORAGE_BUFFER
+    bci.usage = vk_buffer_usage;
     VkHandle buffer = 0;
     vk_check(((PFN_Create)need(gdpa, device, "vkCreateBuffer"))(device, &bci, 0, &buffer), "vkCreateBuffer");
     ((PFN_GetBufferMemoryRequirements)need(gdpa, device, "vkGetBufferMemoryRequirements"))(device, buffer, &req);
@@ -387,6 +411,7 @@ static struct vk_bench vk_setup(void) {
     mai.sType = 5;
     mai.allocationSize = req.size;
     mai.memoryTypeIndex = type;
+    mai.pNext = vk_memory_next;
     VkHandle mem = 0;
     vk_check(((PFN_Create)need(gdpa, device, "vkAllocateMemory"))(device, &mai, 0, &mem), "vkAllocateMemory");
     vk_check(((PFN_BindBufferMemory)need(gdpa, device, "vkBindBufferMemory"))(device, buffer, mem, 0),
@@ -471,11 +496,18 @@ static struct vk_bench vk_setup(void) {
     viewport.width = 1280.0f;
     viewport.height = 720.0f;
     viewport.maxDepth = 1.0f;
+    b.instance = instance;
+    b.physical = pd;
+    b.device = device;
+    b.buffer = buffer;
+    b.memory = mem;
+    b.gipa = gipa;
+    b.gdpa = gdpa;
     return b;
 }
 
 /// Begin the buffer with the pipeline and its set bound.
-static void vk_begin(const struct vk_bench *b) {
+__attribute__((unused)) static void vk_begin(const struct vk_bench *b) {
     vk_check(b->begin(b->cb, &begin_info), "vkBeginCommandBuffer");
     b->bind_pipeline(b->cb, 1, b->pipeline); // COMPUTE
     b->bind_sets(b->cb, 1, b->layout, 0, 1, &b->set, 0, 0);
@@ -483,7 +515,7 @@ static void vk_begin(const struct vk_bench *b) {
 
 /// End the buffer (checked) and reset it for the next batch: the batch's
 /// commands count as checked.
-static long long vk_rebegin(const struct vk_bench *b, long long batch) {
+__attribute__((unused)) static long long vk_rebegin(const struct vk_bench *b, long long batch) {
     vk_check(b->end(b->cb), "vkEndCommandBuffer");
     vk_check(b->reset(b->cb, 0), "vkResetCommandBuffer");
     vk_begin(b);

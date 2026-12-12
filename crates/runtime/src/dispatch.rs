@@ -915,6 +915,10 @@ impl<H: Host> Runtime<H> {
                 {
                     return status(s);
                 }
+                // The process ends: the Vulkan gate counts, when asked for.
+                if nr == Sysno::NtTerminateProcess && call.args[0] == Handle::CURRENT_PROCESS.0 {
+                    crate::vulkan::report_gate_counts(&|m: &str| self.log(m));
+                }
                 let c = self.gw_call(call);
                 // The console changed (D655 item 3).
                 if nr == Sysno::MinwineConsole

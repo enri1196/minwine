@@ -8,6 +8,7 @@
 
 use std::collections::BTreeSet;
 use std::ffi::CString;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
@@ -123,6 +124,9 @@ pub(crate) fn call(
             Err(_) => NtStatus::ACCESS_VIOLATION,
         };
     }
+    if let Some(counts) = gate_counts() {
+        counts[usize::from(command)].fetch_add(1, Ordering::Relaxed);
+    }
     let mut scratch = HostScratch::new();
     let r = host::running(command, || engine().call(&SysHost { windows }, &Guest(mem), &mut scratch, command, block));
     if let Err(e) = r {
@@ -136,6 +140,54 @@ pub(crate) fn call(
         Err(CallError::Fault) => NtStatus::ACCESS_VIOLATION,
         Err(CallError::Dispatch(_)) => NtStatus::INVALID_HANDLE,
     }
+}
+
+/// The host variable that turns on the count of the commands that take the
+/// gate rather than a direct call.
+pub const GATE_COUNTS_VAR: &str = "MINWINE_VULKAN_GATE_COUNTS";
+
+/// Whether a value of [`GATE_COUNTS_VAR`] turns the count on: set, not
+/// empty, not `0` or `off`.
+fn counts_wanted(value: Option<&std::ffi::OsStr>) -> bool {
+    value.is_some_and(|v| !v.is_empty() && v != "0" && !v.eq_ignore_ascii_case("off"))
+}
+
+/// One counter per command, when [`GATE_COUNTS_VAR`] asks for them; the
+/// variable is read once. Off, a gate call pays one load and a branch.
+fn gate_counts() -> Option<&'static [AtomicU64]> {
+    static COUNTS: OnceLock<Option<Box<[AtomicU64]>>> = OnceLock::new();
+    COUNTS
+        .get_or_init(|| {
+            counts_wanted(std::env::var_os(GATE_COUNTS_VAR).as_deref())
+                .then(|| nt_types::vulkan::COMMANDS.iter().map(|_| AtomicU64::new(0)).collect())
+        })
+        .as_deref()
+}
+
+/// The process ends: the counts of the commands that took the gate, through
+/// `log`, once, when they are on.
+pub(crate) fn report_gate_counts(log: &dyn Fn(&str)) {
+    static REPORTED: AtomicBool = AtomicBool::new(false);
+    let Some(counts) = gate_counts() else { return };
+    if REPORTED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let counts: Vec<u64> = counts.iter().map(|c| c.load(Ordering::Relaxed)).collect();
+    for line in gate_count_lines(&counts) {
+        log(&line);
+    }
+}
+
+/// The report's lines: a total, then each command with a count, most
+/// first (by name on a tie).
+fn gate_count_lines(counts: &[u64]) -> Vec<String> {
+    let mut used: Vec<(u64, &str)> =
+        counts.iter().zip(nt_types::vulkan::COMMANDS).filter(|(n, _)| **n != 0).map(|(&n, c)| (n, c.name)).collect();
+    used.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(b.1)));
+    let total: u64 = used.iter().map(|(n, _)| n).sum();
+    let mut lines = vec![format!("vulkan: {total} calls of {} commands took the gate ({GATE_COUNTS_VAR})", used.len())];
+    lines.extend(used.iter().map(|(n, name)| format!("vulkan: gate {n:>12} {name}")));
+    lines
 }
 
 /// The diagnostic of a failed `void` command (invariant 5), once per
@@ -178,5 +230,39 @@ mod tests {
         report_void(&log, draw, CallError::Fault);
         report_void(&log, submit, unknown);
         assert_eq!(lines.borrow().len(), 1, "once per command; a VkResult command shows its failure itself");
+    }
+
+    #[test]
+    fn the_gate_count_is_asked_for_by_a_value_that_is_not_off() {
+        use std::ffi::OsStr;
+        assert!(!counts_wanted(None));
+        for off in ["", "0", "off", "OFF"] {
+            assert!(!counts_wanted(Some(OsStr::new(off))), "{off:?}");
+        }
+        for on in ["1", "yes", "on"] {
+            assert!(counts_wanted(Some(OsStr::new(on))), "{on:?}");
+        }
+    }
+
+    #[test]
+    fn gate_counts_list_the_commands_used_most_first() {
+        let index = |n: &str| usize::from(nt_types::vulkan::command_index(n).unwrap());
+        let mut counts = vec![0u64; nt_types::vulkan::COMMANDS.len()];
+        counts[index("vkResetFences")] = 3;
+        counts[index("vkDestroyBufferView")] = 51;
+        counts[index("vkAcquireNextImageKHR")] = 3;
+        assert_eq!(
+            gate_count_lines(&counts),
+            [
+                "vulkan: 57 calls of 3 commands took the gate (MINWINE_VULKAN_GATE_COUNTS)",
+                "vulkan: gate           51 vkDestroyBufferView",
+                "vulkan: gate            3 vkAcquireNextImageKHR",
+                "vulkan: gate            3 vkResetFences",
+            ]
+        );
+        assert_eq!(
+            gate_count_lines(&vec![0; nt_types::vulkan::COMMANDS.len()]),
+            ["vulkan: 0 calls of 0 commands took the gate (MINWINE_VULKAN_GATE_COUNTS)"]
+        );
     }
 }

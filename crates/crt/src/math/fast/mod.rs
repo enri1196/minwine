@@ -19,7 +19,9 @@
 //! (`fast_constants.rs`), each rounded to nearest.
 //!
 //! A binary32 argument tries [`single`]'s Q62 paths first (64-bit
-//! multiplies); what they decline comes here.
+//! multiplies); what they decline comes here. A binary64 argument tries
+//! [`double`]'s first tier the same way (64-bit polynomials around exact
+//! 128-bit parts, bounds near 2^-62 of the value).
 
 use super::exp_fast::exp_q116;
 use super::fast_constants::{
@@ -28,11 +30,33 @@ use super::fast_constants::{
 };
 use super::{Format, Function};
 
+mod double;
 mod single;
 #[cfg(test)]
 mod tests;
 
+pub(super) use double::exp_nearest as exp_double;
 pub(super) use single::exp_nearest as exp_single;
+
+/// Whether binary64 arguments try [`double`] first: always, except in the
+/// tests that compare the Q124 paths' binary64 answers.
+#[inline]
+pub(super) fn double_on() -> bool {
+    #[cfg(test)]
+    return tests::double_on();
+    #[cfg(not(test))]
+    true
+}
+
+/// The window [`double`] is given: the caller's, except in the tests that
+/// widen it to force its declines.
+#[inline]
+fn double_window(window: u32) -> u32 {
+    #[cfg(test)]
+    return tests::double_window(window);
+    #[cfg(not(test))]
+    window
+}
 
 /// Whether binary32 arguments try [`single`] first: always, except in the
 /// tests that compare the Q124 paths' binary32 answers.
@@ -224,6 +248,12 @@ pub(super) fn log_nearest(f: Format, fun: Function, x: u64, window: u32) -> Opti
     {
         return Some(bits);
     }
+    if matches!(f, Format::Binary64)
+        && double_on()
+        && let Some(bits) = double::log_nearest(fun, x, double_window(window))
+    {
+        return Some(bits);
+    }
     let (k, s) = ln_parts(f, x);
     // v = k ln 2 + s: Q124 while |k| <= 4 (|v| < 3.5, and log2's 5.1), else
     // Q116 (|v| < 746, log2's 1075).
@@ -276,6 +306,12 @@ pub(super) fn pow_nearest(f: Format, a: u64, y: u64, window: u32) -> Option<u64>
     {
         return Some(bits);
     }
+    if matches!(f, Format::Binary64)
+        && double_on()
+        && let Some(bits) = double::pow_nearest(a, y, double_window(window))
+    {
+        return Some(bits);
+    }
     let fraction = f.fraction() as i32;
     let (my, ey) = f.normalized(f.magnitude(y));
     if fraction + ey >= 9 || ey < -116 {
@@ -298,13 +334,21 @@ pub(super) fn pow_nearest(f: Format, a: u64, y: u64, window: u32) -> Option<u64>
     nearest(f, p, n - 116, 128 + (p >> window))
 }
 
-/// `exp2(x)` for the finite `x` with `2^-54 <= |x| < 2^11`, not an
+/// `exp2(x)` for the finite `x` with `2^-54 <= |x| < 2^10`, not an
 /// integer (those are exact), rounded to nearest: the bits, inexact and
-/// normal.
+/// normal. (From 2^10 on the result overflows or is subnormal, which this
+/// path declines anyway; `|x|` near 2^11 would overflow `exp2_q116`'s
+/// rounding addition.)
 pub(super) fn exp2_nearest(f: Format, x: u64, window: u32) -> Option<u64> {
     if matches!(f, Format::Binary32)
         && single_on()
         && let Some(bits) = single::exp2_nearest(x, window)
+    {
+        return Some(bits);
+    }
+    if matches!(f, Format::Binary64)
+        && double_on()
+        && let Some(bits) = double::exp2_nearest(x, double_window(window))
     {
         return Some(bits);
     }
@@ -313,7 +357,7 @@ pub(super) fn exp2_nearest(f: Format, x: u64, window: u32) -> Option<u64> {
         return None;
     }
     let (m, e) = f.normalized(f.magnitude(x));
-    if fraction + e < -54 || fraction + e >= 11 || 116 + e < 0 {
+    if fraction + e < -54 || fraction + e >= 10 || 116 + e < 0 {
         return None;
     }
     let mut v = i128::from(m) << (116 + e);
@@ -329,26 +373,20 @@ pub(super) fn exp2_nearest(f: Format, x: u64, window: u32) -> Option<u64> {
 
 // ------------------------------------------------------------ circular
 
-/// `sin`, `cos` or `tan` of the binary64 value `b` (finite, not tiny for
-/// format `f`; a binary32 argument is converted exactly), rounded to
-/// nearest in `f`: the bits, inexact and normal.
+/// The reduced argument of the finite binary64 value `b` (not tiny):
+/// `(quadrant, r, err_r, negative)`, `r` in Q124 within `err_r` units, and
+/// whether the result's sign flips (as [`circular_nearest`] applies it).
 ///
-/// Reduction: `|x| < 1/2` needs none (`r = x`, exact in Q124). Up to
-/// 2^24, `k = round(x 2/pi)` and `r = x - k pi/2` with pi/2 in two parts
-/// (`HI` at Q100, exact products; `LO` at Q164): `r` is within 2 units of
-/// Q124, `|r| < 0.786`. Beyond, D129's exact reduction (`radians`), whose
-/// residual is within 2^-118 relative: 64 units.
-pub(super) fn circular_nearest(f: Format, fun: Function, b: u64, window: u32) -> Option<u64> {
-    if matches!(f, Format::Binary32)
-        && single_on()
-        && let Some(bits) = single::circular_nearest(fun, b, window)
-    {
-        return Some(bits);
-    }
+/// `|x| < 1/2` needs none (`r = x`, exact in Q124). Up to 2^24, `k =
+/// round(x 2/pi)` and `r = x - k pi/2` with pi/2 in two parts (`HI` at
+/// Q100, exact products; `LO` at Q164): `r` is within 2 units of Q124, `|r|
+/// < 0.786`. Beyond, D129's exact reduction (`radians`), whose residual is
+/// within 2^-118 relative: 64 units.
+fn reduce(b: u64) -> Option<(u8, i128, u128, bool)> {
     let negative = b >> 63 != 0;
     let (m, e) = Format::Binary64.normalized(b & !(1 << 63));
     let exponent = e + 52;
-    let (quadrant, r, err_r, negative) = if exponent < -1 {
+    Some(if exponent < -1 {
         (0u8, i128::from(m) << (124 + e), 0u128, negative)
     } else if exponent < 24 {
         let x = i128::from(m) << (100 + e);
@@ -358,7 +396,28 @@ pub(super) fn circular_nearest(f: Format, fun: Function, b: u64, window: u32) ->
     } else {
         let (quadrant, r) = super::reduction::radians(b).ok()?;
         (quadrant, r.to_scaled(124), 64, false)
-    };
+    })
+}
+
+/// `sin`, `cos` or `tan` of the binary64 value `b` (finite, not tiny for
+/// format `f`; a binary32 argument is converted exactly), rounded to
+/// nearest in `f`: the bits, inexact and normal.
+///
+/// The reduction is [`reduce`]'s, shared with [`double`]'s first tier.
+pub(super) fn circular_nearest(f: Format, fun: Function, b: u64, window: u32) -> Option<u64> {
+    if matches!(f, Format::Binary32)
+        && single_on()
+        && let Some(bits) = single::circular_nearest(fun, b, window)
+    {
+        return Some(bits);
+    }
+    let (quadrant, r, err_r, negative) = reduce(b)?;
+    if matches!(f, Format::Binary64)
+        && double_on()
+        && let Some(bits) = double::circular_nearest(fun, quadrant, r, err_r, negative, double_window(window))
+    {
+        return Some(bits);
+    }
     let square = mul124(r, r);
     let sine = |w: i128| {
         let mut p = SIN_Q124[15];
@@ -513,6 +572,12 @@ pub(super) fn atan2_nearest(f: Format, y: u64, x: u64, window: u32) -> Option<u6
     {
         return Some(bits);
     }
+    if matches!(f, Format::Binary64)
+        && double_on()
+        && let Some(bits) = double::atan2_nearest(y, x, double_window(window))
+    {
+        return Some(bits);
+    }
     let (p, e, err) = angle(Real::of(f, y), Real::of(f, x), f.negative(x))?;
     let bits = nearest(f, p, e, err + (p >> window))?;
     Some(if f.negative(y) { bits | f.sign() } else { bits })
@@ -524,6 +589,12 @@ pub(super) fn atan_nearest(f: Format, x: u64, window: u32) -> Option<u64> {
     if matches!(f, Format::Binary32)
         && single_on()
         && let Some(bits) = single::atan_nearest(x, window)
+    {
+        return Some(bits);
+    }
+    if matches!(f, Format::Binary64)
+        && double_on()
+        && let Some(bits) = double::atan_nearest(x, double_window(window))
     {
         return Some(bits);
     }
@@ -541,6 +612,12 @@ pub(super) fn inverse_sine_nearest(f: Format, fun: Function, x: u64, window: u32
     if matches!(f, Format::Binary32)
         && single_on()
         && let Some(bits) = single::inverse_sine_nearest(fun, x, window)
+    {
+        return Some(bits);
+    }
+    if matches!(f, Format::Binary64)
+        && double_on()
+        && let Some(bits) = double::inverse_sine_nearest(fun, x, double_window(window))
     {
         return Some(bits);
     }

@@ -910,7 +910,11 @@ int main(void) {
     {
         PFN_vkVoidFunction raw = gdpa(device, "vkDeviceWaitIdle");
         PFN_HandleOnly wait_idle = (PFN_HandleOnly)raw;
-        expect("V-handle an unknown device", wait_idle(0x1234567800ull), VK_ERROR_UNKNOWN);
+        // A device command reads its handle's first word (the loader's
+        // dispatch key) in vulkan-1.dll, so the unknown device is readable
+        // memory with a key no device has; an unreadable one faults there.
+        static const uint64_t not_a_device[2] = {0x1234567800ull, 0};
+        expect("V-handle an unknown device", wait_idle((VkHandle)(uintptr_t)not_a_device), VK_ERROR_UNKNOWN);
         uint32_t c = 0;
         expect("V-handle an unknown instance", enumerate_physical_devices(0x1234567800ull, &c, NULL),
                VK_ERROR_UNKNOWN);

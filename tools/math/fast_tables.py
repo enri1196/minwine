@@ -142,6 +142,41 @@ def check_recip(table):
             assert abs(z_num) <= 1024, (j, r)
 
 
+def exp2_table():
+    """2^(j/64) * ONE, j = 0..63: exp(j ln 2 / 64) by its Taylor series, with
+    ln 2 at WORK bits (one unit lost per term at most, under 100 terms)."""
+    out = []
+    for j in range(64):
+        x = div(j * LN2, 64)
+        total, term, k = ONE, ONE, 1
+        while term:
+            term = div(term * x, ONE * k)
+            total += term
+            k += 1
+        out.append(total)
+    return out
+
+
+def rsqrt_seeds():
+    """S[i - 128] = round(2^15 / sqrt(V)) at the middle of V in [i/512, (i+1)/512),
+    i = 128..511: the reciprocal square root seeds of the binary64 asin/acos
+    path (fast::double). Over each bucket, |S^2 V 2^-30 - 1| < 2^-8 + 2^-11, so
+    the seed's relative error is below 2^-9 + 2^-12."""
+    out = []
+    for i in range(128, 512):
+        # sqrt(2^40 / (2i + 1)), rounded: the larger of s, s + 1 whose square
+        # is below the target plus a half.
+        s = isqrt((1 << 40) // (2 * i + 1))
+        while (2 * s + 1) ** 2 * (2 * i + 1) <= 4 << 40:
+            s += 1
+        assert s < 1 << 16
+        bound = (1 << 31) + (1 << 28)
+        assert abs(s * s * i - (1 << 39)) < bound, i
+        assert abs(s * s * (i + 1) - (1 << 39)) < bound, i
+        out.append(s)
+    return out
+
+
 def fmt(v):
     digits = f"{v:x}"
     return "0x" + digits
@@ -200,6 +235,18 @@ def emit():
     lines += ["];", "", "/// 1 / (2n)!, Q124, n = 0..=17 (cosine).", "pub(super) const COS_Q124: [i128; 18] = ["]
     for n in range(18):
         lines.append(f"    {fmt(rounded(div(ONE, factorial(2 * n)), 124))},")
+    lines += ["];", "", "/// 2^(j / 64), Q124, j = 0..=63 (the binary64 first tier's exponential).",
+              "pub(super) const EXP2_Q124: [i128; 64] = ["]
+    for v in exp2_table():
+        lines.append(f"    {fmt(rounded(v, 124))},")
+    seeds = rsqrt_seeds()
+    lines += ["];", "",
+              "/// Reciprocal square root seeds, Q15: round(2^15 / sqrt(V)) at the middle of",
+              "/// V in [i/512, (i+1)/512), index i - 128 for i = 128..=511; relative error",
+              "/// below 2^-9 + 2^-12 over each interval (checked by the generator).",
+              "pub(super) const RSQRT_SEED: [u16; 384] = ["]
+    for i in range(0, 384, 16):
+        lines.append("    " + ", ".join(str(s) for s in seeds[i:i + 16]) + ",")
     lines += ["];", ""]
     return "\n".join(lines)
 
