@@ -29,7 +29,9 @@
 //! - [`sid`], SIDs and the process token's enabled groups (D738 item 12);
 //! - [`sddl`], security descriptor strings (D793);
 //! - [`secdesc`], `BuildSecurityDescriptorW`'s merge (D794);
-//! - [`privilege`], privilege names and their LUIDs (D798).
+//! - [`privilege`], privilege names and their LUIDs (D798);
+//! - [`stackwalk`], the guest call stack of a fatal end, for minwine's
+//!   diagnostic (D843).
 
 #![no_std]
 
@@ -54,6 +56,7 @@ pub mod profile;
 pub mod sddl;
 pub mod secdesc;
 pub mod sid;
+pub mod stackwalk;
 pub mod time;
 pub mod uilang;
 pub mod unwind;

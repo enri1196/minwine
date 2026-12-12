@@ -913,6 +913,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   failed GetProcAddress or delay-load lookup is named `dll!name` or
   `dll!#ordinal` in FILE, once per process; unset, nothing is written.
   Target runs keep it in each run's directory.
+- The crash stack (D843): a guest fault that ends the process (a fast
+  fail, a stack overflow, a bad stack, or an exception nothing handled)
+  logs the thread's registers and its guest call stack on stderr, one
+  ` #N module+0xOFFSET (0xADDRESS)` line per frame (at most 64), how the
+  walk ended and, when unwinding failed, a heuristic scan of the stack for
+  words pointing into loaded code. Always on; the exit status is unchanged.
 - Winsock (M9 Task 46, D749): ws2_32.dll exports 51 functions at their
   Windows ordinals (BSD sockets, select, WSAPoll, WSAEventSelect and the
   WSA event calls, WSAIoctl's FIONBIO, FIONREAD and

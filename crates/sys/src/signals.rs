@@ -196,6 +196,67 @@ thread_local! {
     static COPY_READY: Cell<bool> = const { Cell::new(false) };
     /// The host-extension call this thread runs, if any ([`in_host_call`]).
     static HOST_CALL: Cell<Option<(&'static str, &'static str)>> = const { Cell::new(None) };
+    /// Set while the thread runs the fatal report ([`set_fatal_report`]).
+    static REPORTING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The registers of a fault in guest code that ends the process (D843),
+/// as [`set_fatal_report`]'s report gets them.
+#[derive(Clone, Copy, Debug)]
+pub struct FatalContext {
+    /// RAX to R15 in the Win64 order (the `CONTEXT`'s): RAX, RCX, RDX,
+    /// RBX, RSP, RBP, RSI, RDI, R8 to R15.
+    pub gpr: [u64; 16],
+    pub rip: u64,
+    pub eflags: u64,
+    /// The thread's GS base, its TEB (0 if unknown).
+    pub teb: u64,
+}
+
+/// The report of a fatal guest fault (D843).
+static FATAL_REPORT: std::sync::OnceLock<fn(&FatalContext)> = std::sync::OnceLock::new();
+
+/// Install `report`, which the fault handler calls once, after the fault's
+/// own line, when a fault in guest code ends the process (`__fastfail`, a
+/// stack overflow, a stack an exception frame does not fit on). It runs in
+/// the handler, on the alternate signal stack: it must not allocate or
+/// lock what the faulting thread may hold, reads guest memory only through
+/// guarded copies (a fault in one is recovered as usual) and writes with
+/// [`fatal_line`]. The first report installed stays.
+pub fn set_fatal_report(report: fn(&FatalContext)) {
+    let _ = FATAL_REPORT.set(report);
+}
+
+/// One more line of a fatal fault's report, written where the fault's own
+/// line goes (async-signal-safe): `minwine: `, `text`, a newline.
+pub fn fatal_line(text: &[u8]) {
+    let mut l = Line::new();
+    l.push(b"minwine: ");
+    l.push(text);
+    l.push(b"\n");
+    write_diagnostic(l.as_bytes());
+}
+
+/// Write a fatal diagnostic: to the CLI's diagnostic fd when its reporting
+/// is active, else with one raw write(2) to stderr. Async-signal-safe.
+fn write_diagnostic(bytes: &[u8]) {
+    if !crate::terminal::diagnostic(bytes) {
+        let _ = rustix::io::write(rustix::stdio::stderr(), bytes);
+    }
+}
+
+/// Run the fatal report (D843) for a guest fault with registers `g`, once
+/// per thread.
+fn report_guest_fault(g: &[u64; reg::COUNT]) {
+    let Some(report) = FATAL_REPORT.get() else { return };
+    if REPORTING.with(|r| r.replace(true)) {
+        return;
+    }
+    // The delivery that failed, if any, is over: a fault in one of the
+    // report's guarded reads is recovered, not a nested fault.
+    DELIVERING.with(|d| d.set(None));
+    let teb = crate::thread::gs_base().unwrap_or(0);
+    report(&FatalContext { gpr: GPR.map(|r| g[r]), rip: g[reg::RIP], eflags: g[reg::EFL], teb });
 }
 
 pub(crate) fn copy_ready() -> bool {
@@ -332,15 +393,15 @@ pub fn host_call() -> Option<(&'static str, &'static str)> {
 }
 
 /// End the process with `code`, reporting the fault (async-signal-safe).
-fn fatal(sig: i32, code: u32, rip: u64, addr: u64, reason: &[u8]) -> ! {
+/// `guest` is the registers of a fault in guest code: the fatal report
+/// (D843) follows the fault's line.
+fn fatal(sig: i32, code: u32, rip: u64, addr: u64, reason: &[u8], guest: Option<&[u64; reg::COUNT]>) -> ! {
     // A console's terminal state goes back first (D652 item 1).
     crate::tty::restore_armed();
     let selected = crate::terminal::select(crate::terminal::Kind::Fault, code);
-    let line = fault_line(sig, code, rip, addr, reason);
-    let bytes = line.as_bytes();
-    if !crate::terminal::diagnostic(bytes) {
-        // One raw write(2): async-signal-safe, no lock or allocation.
-        let _ = rustix::io::write(rustix::stdio::stderr(), bytes);
+    write_diagnostic(fault_line(sig, code, rip, addr, reason).as_bytes());
+    if let Some(g) = guest {
+        report_guest_fault(g);
     }
     // SAFETY: _exit(2) is async-signal-safe and does not return.
     unsafe { libc::_exit(selected as i32) }
@@ -708,7 +769,7 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
     let rip = g[reg::RIP];
 
     if let Some(first) = DELIVERING.with(Cell::get) {
-        fatal(first.sig, first.code, first.rip, first.addr, b"nested fault");
+        fatal(first.sig, first.code, first.rip, first.addr, b"nested fault", None);
     }
     if let Some(recovery) = crate::guest_copy::recovery(sig, si_code, addr, rip, g[reg::RDI], g[reg::RSI], g[reg::RCX])
     {
@@ -724,7 +785,7 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
     let (code, _) = status_for(sig);
     let dispatcher = DISPATCHER.with(Cell::get);
     if dispatcher == 0 {
-        fatal(sig, code, rip, addr, b"");
+        fatal(sig, code, rip, addr, b"", None);
     }
     if crate::park::in_host() || !guest_rip(sig, rip, addr) {
         // Inside a Vulkan gate call this is, in all likelihood, a bad guest
@@ -746,16 +807,16 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
                 let _ = rustix::io::write(rustix::stdio::stderr(), line.as_bytes());
             }
         }
-        fatal(sig, code, rip, addr, b"in host code");
+        fatal(sig, code, rip, addr, b"in host code", None);
     }
     if si_code <= 0 {
         // Sent with kill(2) or tgkill(2), not raised by an instruction.
-        fatal(sig, code, rip, addr, b"not a fault");
+        fatal(sig, code, rip, addr, b"not a fault", None);
     }
     let (guard_lo, guard_hi) = GUARD.with(Cell::get);
     let overflow = NtStatus::STACK_OVERFLOW.to_raw();
     if (sig == SIGSEGV || sig == SIGBUS) && (guard_lo..guard_hi).contains(&addr) {
-        fatal(sig, overflow, rip, addr, b"stack overflow");
+        fatal(sig, overflow, rip, addr, b"stack overflow", Some(&g));
     }
 
     // From here a fault (reading the instruction, writing the frame) is a
@@ -769,7 +830,7 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
     };
     let gs = if sig == SIGFPE && si_code == FPE_INTDIV { crate::thread::gs_base().ok() } else { None };
     let Some(mut e) = classify(sig, si_code, addr, &g, gs, fetch) else {
-        fatal(sig, NtStatus::STACK_BUFFER_OVERRUN.to_raw(), rip, addr, b"fast fail");
+        fatal(sig, NtStatus::STACK_BUFFER_OVERRUN.to_raw(), rip, addr, b"fast fail", Some(&g));
     };
     // SAFETY: as for `gregs`.
     let fpregs = unsafe { &raw const (*uc).uc_mcontext.fpregs };
@@ -795,10 +856,10 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
     DELIVERING.with(|d| d.set(Some(First { sig, code: e.code, rip, addr })));
     let rsp = g[reg::RSP];
     let Some(at) = frame_address(rsp) else {
-        fatal(sig, e.code, rip, addr, b"bad stack");
+        fatal(sig, e.code, rip, addr, b"bad stack", Some(&g));
     };
     if at < guard_hi && rsp > guard_lo {
-        fatal(sig, overflow, rip, addr, b"stack overflow");
+        fatal(sig, overflow, rip, addr, b"stack overflow", Some(&g));
     }
     let mut frame = [0u8; size_of::<ExceptionFrame>()];
     build_frame(&e, &g, fx.as_ref()).write_to(&mut frame);

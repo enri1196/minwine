@@ -47,6 +47,7 @@ pub mod callbacks;
 pub mod children;
 pub mod client;
 pub mod clock;
+mod crash;
 mod ctrl;
 pub mod dispatch;
 pub mod extension;

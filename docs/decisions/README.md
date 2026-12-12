@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-830 entries: 819 active, 11 superseded.
+831 entries: 820 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -855,5 +855,6 @@ is in `claude.md`, section "Decisions".
 | D840 | M11: image size limits from native run 48995863837: SizeOfImage below 0x7FFFF000 and image files below 4 GiB (amends D831) | active | M11 | — | — | [D840-m11-image-size-limits-from-native-run-48995863837-sizeofimage-below-0x7ffff000-and-image-files-below-4-gib-amends-d831.md](D840-m11-image-size-limits-from-native-run-48995863837-sizeofimage-below-0x7ffff000-and-image-files-below-4-gib-amends-d831.md) |
 | D841 | M11: `minwine run` lasts until every guest process has ended, and ends as its first process | active | M11 | — | — | [D841-m11-minwine-run-lasts-until-every-guest-process-has-ended-and-ends-as-its-first-process.md](D841-m11-minwine-run-lasts-until-every-guest-process-has-ended-and-ends-as-its-first-process.md) |
 | D842 | M11: SteamUtils010 GetSteamUILanguage and SteamUser021 GetAuthSessionTicket forwarded (amends D791) | active | M11 | — | — | [D842-m11-steamutils010-getsteamuilanguage-and-steamuser021-getauthsessionticket-forwarded-amends-d791.md](D842-m11-steamutils010-getsteamuilanguage-and-steamuser021-getauthsessionticket-forwarded-amends-d791.md) |
+| D843 | A fatal guest fault logs the guest call stack | active | M11 | — | — | [D843-a-fatal-guest-fault-logs-the-guest-call-stack.md](D843-a-fatal-guest-fault-logs-the-guest-call-stack.md) |
 
 <!-- index:end -->

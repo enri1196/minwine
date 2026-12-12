@@ -31,17 +31,18 @@
 
 use core::cell::Cell;
 use core::mem::{offset_of, size_of};
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use guest_common::field;
 use nt_types::abi::{
-    ClientId, ExceptionFrame, ExceptionRecord, JumpBuffer, KnonvolatileContextPointers, MachineFrame, Teb,
+    ClientId, ExceptionFrame, ExceptionRecord, JumpBuffer, KnonvolatileContextPointers, MachineFrame, Peb, Teb,
     TebActiveFrame, ThreadBasicInformation, XmmSaveArea32, disposition as disp,
 };
 use nt_types::layout::{GUEST_END, GUEST_START};
 use nt_types::sync::thread as th;
 use nt_types::{Handle, NtStatus, Sysno};
 use rtl::except::{Dispatched, DispatcherContext, Env, HandlerCall, Lookup, ScopeEnv};
+use rtl::stackwalk;
 use rtl::unwind::{self, Context, Error, Memory, RuntimeFunction, UNW_FLAG_NHANDLER};
 
 use crate::heap::HeapBlock;
@@ -670,7 +671,7 @@ fn raise_nested(status: NtStatus, record: u64) -> ! {
         ..ExceptionRecord::default()
     };
     RtlRaiseException(addr_of(&mut r));
-    second_chance(addr_of(&mut r))
+    second_chance(addr_of(&mut r), 0)
 }
 
 #[cfg_attr(not(windows), allow(dead_code))] // called from the assembly, which is Windows-only
@@ -678,20 +679,37 @@ extern "system" fn ki_user_exception_dispatcher(record: u64, context: u64) -> ! 
     if dispatch_exception(record, context) {
         RtlRestoreContext(context, 0)
     }
-    second_chance(record)
+    second_chance(record, context)
 }
 
-/// Nothing handled the exception: log it and end the process with its
-/// code (D78, D79).
-fn second_chance(record: u64) -> ! {
-    let code = field!(record_at(record), ExceptionRecord.exception_code).read();
-    log_unhandled(record);
-    stubs::NtTerminateProcess(Handle::CURRENT_PROCESS.0, code);
+/// Nothing handled the exception: log it (and its stack, when `context`
+/// is not 0) and end the process with its code (D78, D79, D843).
+fn second_chance(record: u64, context: u64) -> ! {
+    log_unhandled(record, context);
+    stubs::NtTerminateProcess(Handle::CURRENT_PROCESS.0, exit_code(record));
     guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
 }
 
-/// `unhandled exception 0x<code> at 0x<address>`, through `MinwineLog`.
-pub(crate) fn log_unhandled(record: u64) {
+/// Set once an unhandled exception's stack report (D843) has started; the
+/// process ends after it.
+static REPORTING: AtomicBool = AtomicBool::new(false);
+/// The code of the exception whose stack is reported.
+static REPORTED_CODE: AtomicU32 = AtomicU32::new(0);
+
+/// The status an unhandled exception ends the process with: its code, or,
+/// once a stack report has started, the reported exception's code, so an
+/// exception the report itself raises (a corrupt module list) does not
+/// change the exit status (D843).
+fn exit_code(record: u64) -> u32 {
+    if REPORTING.load(Ordering::Acquire) {
+        return REPORTED_CODE.load(Ordering::Acquire);
+    }
+    field!(record_at(record), ExceptionRecord.exception_code).read()
+}
+
+/// `unhandled exception 0x<code> at 0x<address>`, through `MinwineLog`,
+/// then the stack of `context` when it is not 0 (D843).
+pub(crate) fn log_unhandled(record: u64, context: u64) {
     let mut line = [0u8; 64];
     let mut n = 0;
     let mut text = |line: &mut [u8; 64], t: &[u8]| {
@@ -705,6 +723,33 @@ pub(crate) fn log_unhandled(record: u64) {
     text(&mut line, b" at ");
     text(&mut line, format_hex(&mut hex, field!(r, ExceptionRecord.exception_address).read(), 1));
     stubs::minwine_log(&line[..n]);
+    if context != 0 {
+        log_stack(field!(r, ExceptionRecord.exception_code).read(), context);
+    }
+}
+
+/// The registers and call stack of the unhandled exception's `context`,
+/// through `MinwineLog` (D843). The stack is read through [`Walk`] (the
+/// thread's stack and the images only); the module list and its names
+/// through [`Raw`], which is ntdll's own list. Only the first report of the
+/// process runs: an exception it raises ends the process with the reported
+/// code ([`exit_code`]).
+fn log_stack(code: u32, context: u64) {
+    if REPORTING.load(Ordering::Acquire) {
+        stubs::minwine_log(b"call stack not shown: another report (D843) has started");
+        return;
+    }
+    REPORTED_CODE.store(code, Ordering::Release);
+    if REPORTING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let c = ptr::read_context(context);
+    let walk = Walk::new(0, context);
+    let ldr = field!(ptr::peb(), Peb.ldr).read();
+    let find = |pc: u64| Ok(lookup(pc));
+    let module = |addr: u64| stackwalk::module_at(&Raw, ldr, addr);
+    let p = stackwalk::Process { mem: &walk, lookup: &find, module: &module, stack_base: walk.stack.1 };
+    stackwalk::report(&p, &c, &mut |line| stubs::minwine_log(line));
 }
 
 /// `0x` and `v` in upper-case hex, at least `min` digits.
@@ -726,7 +771,7 @@ pub extern "system" fn NtRaiseException(record: u64, context: u64, first_chance:
     if first_chance != 0 && dispatch_exception(record, context) {
         RtlRestoreContext(context, 0)
     }
-    second_chance(record)
+    second_chance(record, context)
 }
 
 /// Unwind `c` from the function it is in to that function's caller.
@@ -749,14 +794,14 @@ pub extern "system" fn RtlRaiseException(record: u64) {
     let mut c = Context::default();
     ptr::capture_context(&mut c);
     if !unwind_to_caller(&mut c) {
-        second_chance(record);
+        second_chance(record, 0);
     }
     field!(record_at(record), ExceptionRecord.exception_address).write(c.rip);
     let context = addr_of(&mut c);
     if dispatch_exception(record, context) {
         RtlRestoreContext(context, 0)
     }
-    second_chance(record)
+    second_chance(record, context)
 }
 
 /// `VOID RtlRaiseStatus(NTSTATUS Status)`: a noncontinuable exception.
@@ -1169,7 +1214,8 @@ pub(crate) extern "system" fn thread_start_handler(record: u64, _frame: u64, con
     // Never set reads as 0, which is not an encoded NULL.
     let encoded = UNHANDLED_FILTER.load(Ordering::Acquire);
     let filter = if encoded == 0 { 0 } else { crate::process::RtlDecodePointer(encoded) };
-    if filter != 0 {
+    // An exception a stack report raised (D843) ends the process unfiltered.
+    if filter != 0 && !REPORTING.load(Ordering::Acquire) {
         let mut pointers = [record, context];
         if ptr::call1(filter, addr_of(&mut pointers)) as i32 == disp::FILTER_CONTINUE_EXECUTION {
             return disp::CONTINUE_EXECUTION;
@@ -1181,11 +1227,8 @@ pub(crate) extern "system" fn thread_start_handler(record: u64, _frame: u64, con
     if stubs::user_apc_frame_active() {
         stubs::run_user_apcs();
     }
-    log_unhandled(record);
-    stubs::NtTerminateProcess(
-        Handle::CURRENT_PROCESS.0,
-        field!(record_at(record), ExceptionRecord.exception_code).read(),
-    );
+    log_unhandled(record, context);
+    stubs::NtTerminateProcess(Handle::CURRENT_PROCESS.0, exit_code(record));
     guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
 }
 

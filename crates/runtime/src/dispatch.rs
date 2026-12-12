@@ -767,6 +767,8 @@ impl<H: Host> Runtime<H> {
     /// ntdll exports `KiUserExceptionDispatcher`; `deallocation_stack` is
     /// the base of its stack, the guard page. Without it, faults stay fatal.
     pub(crate) fn arm_faults(&self, deallocation_stack: u64) -> Option<sys::signals::Armed> {
+        // A fatal fault in guest code reports the guest's stack (D843).
+        crate::crash::install();
         let dispatcher = self.exception_dispatcher.load(Ordering::Relaxed);
         (dispatcher != 0).then(|| sys::signals::arm(dispatcher, deallocation_stack, deallocation_stack + PAGE_SIZE))
     }
