@@ -12,6 +12,11 @@ use crate::util::{self, Result};
 ///
 /// A warning rule prints one summary line; `list_warnings` prints each
 /// warning instead.
+/// The crates that may hold `unsafe` (D92, D837): they opt out of the
+/// workspace's `unsafe_code = forbid`, and deny an undocumented unsafe block
+/// and two unsafe operations in one block.
+const UNSAFE_CRATES: [&str; 2] = ["crates/sys", "crates/steam-sys"];
+
 pub fn lints(root: &Path, list_warnings: bool) -> Vec<String> {
     let mut errs = Vec::new();
     let mut manifests = vec![root.join("xtask/Cargo.toml")];
@@ -26,13 +31,17 @@ pub fn lints(root: &Path, list_warnings: bool) -> Vec<String> {
         let Ok(text) = util::read(&m) else { continue };
         let uses_workspace =
             text.lines().map(str::trim).collect::<Vec<_>>().windows(2).any(|w| w == ["[lints]", "workspace = true"]);
-        let is_sys = m.parent().is_some_and(|p| p.ends_with("crates/sys"));
-        if is_sys {
+        // D92: sys holds the host's `unsafe`; D837 adds steam-sys, the
+        // Steam client library's FFI, under the same rules.
+        let unsafe_crate = UNSAFE_CRATES.iter().find(|c| m.parent().is_some_and(|p| p.ends_with(c)));
+        if let Some(name) = unsafe_crate {
             if uses_workspace {
-                errs.push(format!("{}: sys must not inherit unsafe_code = forbid", m.display()));
+                errs.push(format!("{}: {name} must not inherit unsafe_code = forbid", m.display()));
             }
-            if !text.contains("undocumented_unsafe_blocks = \"deny\"") {
-                errs.push(format!("{}: sys must deny clippy::undocumented_unsafe_blocks", m.display()));
+            for lint in ["undocumented_unsafe_blocks", "multiple_unsafe_ops_per_block"] {
+                if !text.contains(&format!("{lint} = \"deny\"")) {
+                    errs.push(format!("{}: {name} must deny clippy::{lint}", m.display()));
+                }
             }
         } else if !uses_workspace {
             errs.push(format!("{}: missing `[lints]\\nworkspace = true`", m.display()));

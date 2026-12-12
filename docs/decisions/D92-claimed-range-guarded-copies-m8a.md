@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** M8a
-- **Amended by:** D312
+- **Amended by:** D312, D837
 - **Superseded by:** —
 
 `sys::guest_copy::GuestAccess` is the safe capability for copying bytes to

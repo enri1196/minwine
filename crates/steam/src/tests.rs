@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use super::*;
-use nt_types::steam::{Field, client_call};
+use steam_abi::{Field, client_call};
 
 /// A client whose objects are numbers: `CreateInterface` and the
 /// `GetISteam*` methods answer 0x1000 + a counter, each call is recorded.
@@ -26,6 +26,8 @@ struct FakeHost {
     /// changed them; and how often it was asked.
     changed_env: RefCell<Vec<String>>,
     env_checks: RefCell<u32>,
+    /// Whether the Linux client runs, for CLIENT (D837).
+    running: bool,
 }
 
 impl Host for FakeHost {
@@ -89,6 +91,9 @@ impl Host for FakeHost {
     fn restore_environment(&self) -> Vec<String> {
         *self.env_checks.borrow_mut() += 1;
         std::mem::take(&mut *self.changed_env.borrow_mut())
+    }
+    fn client_running(&self) -> bool {
+        self.running
     }
 }
 
@@ -503,4 +508,56 @@ fn struct_returns_are_written_at_the_guests_pointer() {
     assert_eq!(r.call(op::METHOD, &[ctrl, 12, 7, 9, 0x10]), Err(CallError::Fault));
     // ShowBindingPanel stays unbridged.
     assert_eq!(r.call(op::METHOD, &[ctrl, 25, 7]), Err(CallError::NotBridged));
+}
+
+/// D837: the helper's CLIENT question needs no INIT; it answers 0 without a
+/// running client, else the client DLL's Windows path in the guest's
+/// buffer, which must hold it and its NUL.
+#[test]
+fn the_helper_learns_whether_the_client_runs_and_its_dll_path() {
+    let mut r = Run::new();
+    assert_eq!(r.call(op::CLIENT, &[OUT, 64]), Ok(0));
+    assert!(r.m.0.borrow().get(&OUT).is_none(), "nothing written");
+    r.h.running = true;
+    let want = r"C:\Program Files (x86)\Steam\steamclient64.dll";
+    assert_eq!(client_dll_path(), want);
+    let n = want.len() as u64 + 1;
+    assert_eq!(r.call(op::CLIENT, &[OUT, n]), Ok(1));
+    let units: Vec<u16> = r.m.get(OUT, 2 * n as usize).chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    assert_eq!(String::from_utf16(&units[..units.len() - 1]).unwrap(), want);
+    assert_eq!(units.last(), Some(&0));
+    assert_eq!(r.call(op::CLIENT, &[OUT, n - 1]), Err(CallError::Fault), "no room for the NUL");
+    assert_eq!(r.call(op::CLIENT, &[0, n]), Err(CallError::Fault));
+    assert_eq!(r.call(op::CLIENT, &[0x10, n]), Err(CallError::Fault), "an unwritable buffer");
+    assert_eq!(r.call(op::COUNT, &[]), Err(CallError::NotBridged));
+    assert!(r.h.opened.borrow().is_empty(), "the library is never loaded for it");
+}
+
+/// D837: the extension's statuses (moved from the runtime) and its block.
+#[test]
+fn the_extension_maps_failures_to_distinct_statuses_and_wants_a_whole_block() {
+    use crate::extension::{block_of, provide, serve, status_of};
+    let all = [CallError::Fault, CallError::NotLoaded, CallError::UnknownObject, CallError::NotBridged];
+    let mut s: Vec<u32> = all.iter().map(|e| status_of(e).to_raw()).collect();
+    s.sort();
+    s.dedup();
+    assert_eq!(s.len(), 4);
+    assert_eq!(status_of(&CallError::NotLoaded), nt_types::NtStatus::DLL_NOT_FOUND);
+    let bytes: Vec<u8> = (1..=16u64).flat_map(u64::to_le_bytes).collect();
+    assert_eq!(block_of(&bytes), Ok(core::array::from_fn(|i| i as u64 + 1)));
+    for n in [0, 8, steam_abi::BLOCK_SIZE - 1, steam_abi::BLOCK_SIZE + 8] {
+        assert_eq!(block_of(&vec![0; n]), Err(nt_types::NtStatus::INVALID_PARAMETER), "{n}");
+    }
+    let r = Run::new();
+    let log = |_: &str| {};
+    // Before INIT a method is "not loaded"; an unknown operation is not
+    // implemented; a short block is refused before the engine runs.
+    let b: Vec<u8> = block(&[CLIENT]).iter().flat_map(|v| v.to_le_bytes()).collect();
+    assert_eq!(serve(&r.e, &r.h, &r.m, &log, op::IS_KNOWN_INTERFACE, &b), Err(nt_types::NtStatus::DLL_NOT_FOUND));
+    assert_eq!(serve(&r.e, &r.h, &r.m, &log, op::COUNT, &b), Err(nt_types::NtStatus::NOT_IMPLEMENTED));
+    assert_eq!(serve(&r.e, &r.h, &r.m, &log, op::INIT, &b[..8]), Err(nt_types::NtStatus::INVALID_PARAMETER));
+    assert!(r.h.opened.borrow().is_empty());
+    // The provider knows only the Steam id.
+    assert!(provide(steam_abi::EXTENSION_ID).is_some());
+    assert!(provide(steam_abi::EXTENSION_ID + 1).is_none());
 }

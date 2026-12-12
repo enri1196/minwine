@@ -33,7 +33,7 @@ fn main() -> ExitCode {
         .filter(|c| !c.trim().is_empty())
         .zip(entry.as_ref().map(|e| e.with_file_name("minwine")))
         .map(|(command, minwine)| runtime::newconsole::NewConsoleTerminal { command, minwine });
-    match runtime::run_child(sock, entry, terminal) {
+    match runtime::run_child(sock, entry, terminal, &steam::extension::provide) {
         Ok(code) => {
             let code = sys::terminal::select(sys::terminal::Kind::Guest, code);
             std::process::exit(code as i32)

@@ -337,6 +337,8 @@ dependencies = [
  "registry",
  "runtime",
  "shell",
+ "steam",
+ "steam-abi",
  "sys",
 ]
 
@@ -1748,7 +1750,6 @@ dependencies = [
  "pe",
  "platform",
  "rtl",
- "steam",
  "sys",
  "text",
  "uniscribe",
@@ -2104,7 +2105,29 @@ dependencies = [
 name = "steam"
 version = "0.0.0"
 dependencies = [
+ "guest-mem",
  "nt-types",
+ "runtime",
+ "steam-abi",
+ "steam-sys",
+ "sys",
+]
+
+[[package]]
+name = "steam-abi"
+version = "0.0.0"
+dependencies = [
+ "nt-types",
+]
+
+[[package]]
+name = "steam-sys"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "nt-types",
+ "steam-abi",
+ "sys",
 ]
 
 [[package]]

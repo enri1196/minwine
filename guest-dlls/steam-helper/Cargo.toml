@@ -1,0 +1,25 @@
+[package]
+name = "steam-helper"
+description = "minwine's steam.exe (M11, D837): under --steam it records the user's Linux Steam client in the registry as the Windows client does, then runs the game as its child and returns its exit code."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "steam"
+path = "src/main.rs"
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nt-types.workspace = true
+steam-abi.workspace = true
+guest-common.workspace = true
+
+[build-dependencies]
+guest-build.workspace = true
+
+[lints]
+workspace = true

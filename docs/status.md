@@ -128,6 +128,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   PlayStation Studios logo is no longer silent (D818). Steam's overlay
   layer attaches to minwine's Vulkan instance under Steam's launch, but
   draws nothing without Steam's overlay UI (D817, look only).
+  The core no longer holds any Steam code (D837). The bridge reaches the
+  host through the generic host-extension call (syscall 172; 162 is
+  retired), which only the CLI's `--steam` enables. D790's signed-client
+  mapping is an entry of a generic export-redirect table, which child
+  processes inherit. `ActiveProcess` and `InstallPath` are written by a
+  guest `steam.exe` helper, which the CLI runs with the game as its
+  argument and which runs the game as its child.
   `cargo xtask package` builds a test build for outside testers,
   `target/package/minwine-<commit>-x86_64.tar.xz` with `SHA256SUMS`:
   the release build in compat-tool's layout, usable as a Steam tool or

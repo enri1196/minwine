@@ -49,6 +49,7 @@ pub mod client;
 pub mod clock;
 mod ctrl;
 pub mod dispatch;
+pub mod extension;
 pub mod identity;
 pub mod image_section;
 pub mod io;
@@ -299,15 +300,9 @@ pub struct RunConfig {
     /// The terminal command new consoles run (`--new-console-terminal`,
     /// D655 item 2); None: new consoles are headless.
     pub new_console_terminal: Option<newconsole::NewConsoleTerminal>,
-    /// The Steam client bridge (`--steam`, D787): name the host's running
-    /// Steam client in the registry so a game's `steam_api64.dll` finds
-    /// it.
-    pub steam: bool,
-    /// D790: the prefix's `C:\Program Files (x86)\Steam\steamclient64.dll`
-    /// is a copy of the user's Valve-signed client DLL, with the bridge
-    /// beside it: the loader maps Valve's image without running any of its
-    /// code and points each of its exports at the bridge's.
-    pub steam_signed_client: bool,
+    /// The host extensions and export redirects the embedder set up
+    /// (D837); its children inherit them.
+    pub host: extension::HostSetup,
 }
 
 /// The NT layer's launcher for new consoles' terminal, when the user named
@@ -411,30 +406,9 @@ pub fn nt_layer(cfg: &RunConfig, number_of_processors: u32) -> Result<NtLayer, R
         nt_layer.attach_host_console(&title).map_err(host_err("the console"))?;
     }
     nt_layer.set_console_terminal(console_launcher(&cfg.new_console_terminal));
-    if cfg.steam {
-        publish_steam_client(&mut nt_layer);
-    }
     // The host's monitors' EDIDs, in memory only (D825).
     nt_layer.set_device_keys(display_devices::registry_keys());
     Ok(nt_layer)
-}
-
-/// D787: the host's running Steam client, published for `--steam`. No
-/// client is not an error: `SteamAPI_Init` then says Steam is not running,
-/// as on Windows.
-fn publish_steam_client(nt_layer: &mut NtLayer) {
-    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
-        eprintln!("minwine: steam: HOME is not set; no Steam client is published");
-        return;
-    };
-    match ::steam::discover(&home) {
-        None => eprintln!("minwine: steam: no running Steam client (~/.steam/steam.pid); none is published"),
-        Some(host_pid) => {
-            if let Err(status) = nt_layer.publish_steam_client(host_pid) {
-                eprintln!("minwine: steam: publishing the Steam client failed: {status:?}");
-            }
-        }
-    }
 }
 
 /// Host startup parameters, including NT-layer identity and allocated handles (D93).
@@ -461,7 +435,8 @@ struct Startup {
 
 /// Run one process with direct in-process NT dispatch (D93). This is not a
 /// reusable embedding API: guest-range and signal state live until host exit.
-pub fn run(cfg: RunConfig) -> Result<u32, RunError> {
+/// `extensions` gives the host extensions `cfg.host` enables (D837).
+pub fn run(cfg: RunConfig, extensions: extension::Provider<'_>) -> Result<u32, RunError> {
     let vm = claim_guest_range()?;
     let nproc = number_of_processors();
     let mut nt_layer = nt_layer(&cfg, nproc)?;
@@ -488,28 +463,35 @@ pub fn run(cfg: RunConfig) -> Result<u32, RunError> {
     let mem = direct_memory()?;
     let gw = Arc::new(InProcessGateway::new(nt_layer, mem, Limits::default()));
     let rt = Runtime::new_in_process(vm, gw, startup.identity.main_thread);
+    set_up_host(&rt, &cfg.host, extensions);
     if let Some(child_entry) = cfg.child_entry {
         let new_console_terminal = cfg.new_console_terminal.as_ref().map(|t| t.command.clone());
-        let _ = rt.launch.set(launch::Launch { child_entry, prefix, new_console_terminal });
+        let _ = rt.launch.set(launch::Launch { child_entry, prefix, new_console_terminal, host: cfg.host });
     }
     if let Some(id) = cfg.app_id {
         let _ = rt.app_declared.set(id);
     }
-    if cfg.steam && cfg.steam_signed_client {
-        use nt_layer::steam::{BRIDGE_DLL, CLIENT_DLL, client_dir_path};
-        rt.with_modules(|m, _| m.set_signed_steam_client(&client_dir_path(CLIENT_DLL), &client_dir_path(BRIDGE_DLL)));
-    }
     run_prepared(rt, startup)
+}
+
+/// The embedder's host setup for `rt` (D837): its extensions, from
+/// `provider`, and the loader's export redirects.
+fn set_up_host(rt: &Runtime<LinuxHost>, host: &extension::HostSetup, provider: extension::Provider<'_>) {
+    let table = extension::Table::from_ids(&host.extensions, provider, &|m| rt.log(m));
+    let _ = rt.extensions.set(table);
+    rt.with_modules(|m, _| m.set_export_redirects(host.redirects.clone()));
 }
 
 /// The private child entry (D278): build this process from the bootstrap on
 /// `sock` (descriptor 3), acknowledge, and run it. Before the acknowledgement
 /// every failure is acknowledged with its NTSTATUS and returned. The terminal
-/// channel (descriptor 4) is the caller's to install first.
+/// channel (descriptor 4) is the caller's to install first. `extensions`
+/// gives the host extensions the bootstrap's setup enables (D837).
 pub fn run_child(
     sock: std::os::fd::OwnedFd,
     child_entry: Option<PathBuf>,
     new_console_terminal: Option<newconsole::NewConsoleTerminal>,
+    extensions: extension::Provider<'_>,
 ) -> Result<u32, RunError> {
     use std::os::fd::AsFd;
     let refuse = |sock: &std::os::fd::OwnedFd, what: String, status: NtStatus| {
@@ -543,9 +525,16 @@ pub fn run_child(
     let mem = direct_memory().map_err(|e| refuse(&sock, e.to_string(), NtStatus::NO_MEMORY))?;
     let gw = Arc::new(InProcessGateway::new(nt_layer, mem, Limits::default()));
     let rt = Runtime::new_in_process(vm, gw, identity.main_thread);
+    // The creator's host setup, inherited (D837).
+    set_up_host(&rt, &boot.host, extensions);
     if let Some(child_entry) = child_entry {
         let new_console_terminal = new_console_terminal.map(|t| t.command);
-        let _ = rt.launch.set(launch::Launch { child_entry, prefix: boot.prefix.clone(), new_console_terminal });
+        let _ = rt.launch.set(launch::Launch {
+            child_entry,
+            prefix: boot.prefix.clone(),
+            new_console_terminal,
+            host: boot.host.clone(),
+        });
     }
     rt.start_family_timers().map_err(|s| refuse(&sock, "the timers' io_uring reactor".into(), s))?;
     let suspended = boot.thread_flags & 1 != 0;
@@ -797,7 +786,6 @@ mod power;
 mod rawinput;
 mod scroll;
 mod shape;
-mod steam;
 mod text;
 mod uniscribe;
 mod vulkan;

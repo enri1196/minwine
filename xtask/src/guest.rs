@@ -11,6 +11,10 @@ pub const GUEST_TARGET: &str = "x86_64-pc-windows-gnu";
 /// file, the DLL's).
 const DLL_FILE_NAMES: [(&str, &str); 1] = [("vulkan_1.dll", "vulkan-1.dll")];
 
+/// The guest programs the guest workspace builds, copied beside the DLLs
+/// (D837).
+const GUEST_EXES: [&str; 1] = ["steam.exe"];
+
 /// `cargo xtask guest-dlls [--release]`: build the separate guest workspace
 /// and copy the DLLs to `target/guest/system32/`.
 pub fn build_dlls(root: &Path, release: bool) -> Result<()> {
@@ -65,6 +69,14 @@ pub fn build_dlls_into(
         }
     }
     println!("copied {} DLLs to {}", written.len(), sys32.display());
+    // The guest programs minwine installs (D837's `steam.exe`, which the CLI
+    // copies into the prefix under `--steam`): beside the DLLs, so a build
+    // or a package carries them as one set.
+    for exe in GUEST_EXES {
+        let (src, dst) = (out_dir.join(exe), sys32.join(exe));
+        std::fs::copy(&src, &dst).map_err(|e| format!("{}: {e}", src.display()))?;
+        written.push((*exe).to_string());
+    }
     let absent = write_absent_dlls(&sys32)?;
     println!("wrote {} absent DLLs (docs/absent-dlls.txt, D735) to {}", absent.len(), sys32.display());
     written.extend(absent);

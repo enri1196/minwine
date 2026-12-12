@@ -1,6 +1,6 @@
 [package]
 name = "steam"
-description = "The Steam client bridge's host rules (M11, D787): steamclient64.dll's objects, the generated method table's conversions, the app ID and the host client's discovery. Safe code; the library and its calls are sys::steam."
+description = "The Steam client bridge's host rules (M11, D787) and its host extension (D837): steamclient64.dll's objects, the generated method table's conversions, the app ID and the host client's discovery. Safe code; the library and its calls are steam-sys."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,6 +8,11 @@ publish.workspace = true
 
 [dependencies]
 nt-types.workspace = true
+steam-abi.workspace = true
+steam-sys.workspace = true
+sys.workspace = true
+guest-mem.workspace = true
+runtime.workspace = true
 
 [lints]
 workspace = true

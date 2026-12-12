@@ -47,8 +47,8 @@ impl Host for SysHost<'_> {
     }
 
     fn before_create(&self) {
-        // The Steam client's changes, if any, were logged by the steam
-        // engine when they were first put back (D804).
+        // A host extension's changes to the environment, if any, were logged
+        // by that extension when they were first put back (D804, D837).
         sys::hostenv::restore();
     }
 

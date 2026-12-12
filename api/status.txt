@@ -4612,7 +4612,7 @@ vulkan-1.dll vkCmdSetRenderingInputAttachmentIndices           implemented   # V
 # which a game's steam_api64.dll loads from the registry's ActiveProcess
 # value. The exports are generated from api/steam/interfaces.txt
 # (cargo xtask steam-gen); the bridged ones forward to the user's Linux
-# steamclient.so through MinwineSteam. `cargo xtask steam-check` ran
+# steamclient.so through the Steam host extension (D837). `cargo xtask steam-check` ran
 # SteamAPI_InitFlat as app 480 through them on 2026-12-10 (a manual check:
 # CI has no Steam). Not bridged yet: logged once, they return 0.
 steamclient64.dll Breakpad_SteamMiniDumpInit                               stub         # minwine has no Steam crash reporter: logged once, does nothing (D787)
@@ -4621,9 +4621,9 @@ steamclient64.dll Breakpad_SteamSetAppID                                   stub 
 steamclient64.dll Breakpad_SteamSetSteamID                                 stub         # minwine has no Steam crash reporter: logged once, does nothing (D787)
 steamclient64.dll Breakpad_SteamWriteMiniDumpSetComment                    stub         # minwine has no Steam crash reporter: logged once, does nothing (D787)
 steamclient64.dll Breakpad_SteamWriteMiniDumpUsingExceptionInfoWithBuildId stub         # minwine has no Steam crash reporter: logged once, does nothing (D787)
-steamclient64.dll CreateInterface                                          partial  tests=steam::tests,nt_types::steam::tests   # the interface versions api/steam/interfaces.txt describes (D787); others NULL
+steamclient64.dll CreateInterface                                          partial  tests=steam::tests,steam_abi::tests   # the interface versions api/steam/interfaces.txt describes (D787); others NULL
 steamclient64.dll Steam_BConnected                                         stub         # not bridged yet: logged once, returns 0 (D787)
-steamclient64.dll Steam_BGetCallback                                       partial  tests=steam::tests,nt_types::steam::tests   # converted to the Windows layout by callback id for the callbacks api/steam/interfaces.txt describes; others passed as the client laid them out, logged (D788)
+steamclient64.dll Steam_BGetCallback                                       partial  tests=steam::tests,steam_abi::tests   # converted to the Windows layout by callback id for the callbacks api/steam/interfaces.txt describes; others passed as the client laid them out, logged (D788)
 steamclient64.dll Steam_BLoggedOn                                          stub         # not bridged yet: logged once, returns 0 (D787)
 steamclient64.dll Steam_BReleaseSteamPipe                                  stub         # not bridged yet: logged once, returns 0 (D787)
 steamclient64.dll Steam_ConnectToGlobalUser                                stub         # not bridged yet: logged once, returns 0 (D787)

@@ -216,7 +216,6 @@ a retired number stays as a `reserved (retired <name>)` row.
 | 159 | MinwineVulkan | Local | 3 |
 | 160 | NtQuerySystemInformationEx | Broker | 6 |
 | 161 | MinwinePowerInformation | Broker | 3 |
-| 162 | MinwineSteam | Local | 3 |
 | 163 | NtGetContextThread | Broker | 2 |
 | 164 | NtSetContextThread | Broker | 2 |
 | 165 | NtAdjustPrivilegesToken | Broker | 6 |
@@ -226,6 +225,10 @@ a retired number stays as a `reserved (retired <name>)` row.
 | 169 | NtSetInformationJobObject | Broker | 4 |
 | 170 | NtQueryInformationJobObject | Broker | 5 |
 | 171 | NtFlushProcessWriteBuffers | Local | 0 |
+| 172 | MinwineExtension | Local | 5 |
+
+Number 162 (`MinwineSteam`, D787) is retired (D837): it is not in the
+table, decodes as unknown, and is never reused.
 
 Numbers 94 to 100 are the completion-port calls ("M9 completion ports and
 thread-pool I/O" below).
@@ -258,6 +261,49 @@ threads, a handle count and times. A buffer too small is
 `NtQueryInformationProcess` answers `ProcessHandleCount` (20, D832): a
 4-byte count of the process's handles, or 8 bytes (the count twice, no
 high watermark kept); another length `STATUS_INFO_LENGTH_MISMATCH`.
+
+### Host extensions (D837)
+
+`MinwineExtension(ULONG Extension, ULONG64 Operation, PVOID Block,
+ULONG BlockSize, PULONG64 Result)` (172) is a generic call to a host
+extension: code the embedder (the `minwine` CLI) registers with the runtime
+by a `u32` id. The runtime knows no extension by name.
+
+- **The table.** `runtime::run` and `runtime::run_child` take a provider
+  from the embedder, and `RunConfig.host` lists the ids to enable. Each
+  id the provider gives is in the process's table. A child gets its
+  creator's ids through bootstrap section 12 (below).
+- **The call.** The runtime copies the block in (at most
+  `nt_types::extension::MAX_BLOCK`, 256 bytes), gives it and the operation
+  to the extension, and writes the extension's `u64` result at `Result`.
+- **Statuses.**
+  - An id not in the table: `STATUS_NOT_IMPLEMENTED`.
+  - `BlockSize` above 256: `STATUS_INVALID_PARAMETER_4`.
+  - A NULL or unreadable block with a nonzero size:
+    `STATUS_ACCESS_VIOLATION`.
+  - A misaligned or unwritable `Result`: the pointer checks' status.
+  - The extension's own failure status passes through unchanged, and
+    `Result` is not written.
+- **Number 162** (`MinwineSteam`, D787) is retired: it decodes as unknown
+  (`STATUS_NOT_IMPLEMENTED`), and its number is never reused.
+- **The Steam extension** (id 1, `crates/steam`, enabled only by
+  `--steam`) takes a 128-byte block of 16 slots. Its operations and their
+  slots are `steam_abi::op`'s (D787, D788). Operation 10, `CLIENT`, is the
+  `steam.exe` helper's: slot 0 a buffer of UTF-16 units, slot 1 its
+  length. The result is 1 with the client DLL's Windows path written there,
+  NUL-terminated, or 0 when no Linux Steam client runs.
+  - A block of another size: `STATUS_INVALID_PARAMETER`.
+  - A fault in the block's strings: `STATUS_ACCESS_VIOLATION`.
+  - No client library: `STATUS_DLL_NOT_FOUND`.
+  - An object the host never returned: `STATUS_INVALID_HANDLE`.
+  - A slot the table does not convert: `STATUS_NOT_IMPLEMENTED`.
+- **Export redirects.** `RunConfig.host` also carries the loader's export
+  redirects, each a module's DOS path and a target's. A DLL loaded from a
+  module path is mapped without running it, and each export jumps to the
+  target's export of the same name, or to a fail-closed thunk (D790's
+  rule, now generic). Under `--steam` with the user's Valve-signed client,
+  the one redirect is `C:\Program Files (x86)\Steam\steamclient64.dll` to
+  `minwine_steamclient64.dll` beside it.
 
 `MinwinePowerInformation(level, output, length)` (161, D778) is
 powrprof's `CallNtPowerInformation` (ntdll's `NtPowerInformation`
@@ -629,6 +675,21 @@ each DLL's `build.rs`.
 | iphlpapi.dll (M11, D808) | `0x3FF8_3700_0000` |
 | dsound.dll (M11, D818) | `0x3FF8_3800_0000` |
 | psapi.dll (M11, D832) | `0x3FF8_3900_0000` |
+
+One guest program is built with the DLLs: `steam.exe` (M11, D837), with a
+preferred base of `0x1_4000_0000`, a program's usual base. It is a console
+program entered at `mainCRTStartup`, and it imports only from
+kernelbase.dll. `cargo xtask guest-dlls` copies it beside the DLLs. Under
+`--steam`, the CLI installs it as `C:\Program Files (x86)\Steam\steam.exe`
+and runs `steam.exe <program> <args>`.
+
+- **When the Linux Steam client runs**, `steam.exe` writes
+  `HKCU\Software\Valve\Steam\ActiveProcess` (volatile: `pid` its own
+  process id, `SteamClientDll64`, `SteamClientDll`) and `InstallPath` of
+  `HKLM\SOFTWARE\WOW6432Node\Valve\Steam`.
+- **Then it runs the rest of its command line** as its child, without
+  handle inheritance. When the child ends, it sets `pid` to 0 and exits
+  with the child's exit code.
 
 The absent DLLs of `docs/absent-dlls.txt` (D735) are not built from
 `guest-dlls/`: `cargo xtask guest-dlls` writes each as a PE with no
@@ -1553,14 +1614,17 @@ guests.
 
 - **The child bootstrap (D271, D274; `crates/runtime/src/children.rs`).** A
   `SOCK_SEQPACKET` socketpair carries a 32-byte hello (`MWBOOT\0\1`, protocol
-  version 2 since D328, 3 since D651, 4 since D655, 5 since D662, 6 since D674, descriptor count, metadata length) with `SCM_RIGHTS`
+  version 2 since D328, 3 since D651, 4 since D655, 5 since D662, 6 since D674, 7 since D837, descriptor count, metadata length) with `SCM_RIGHTS`
   descriptors in batches of at most 253; descriptor 0 is a memfd sealed with
-  `SHRINK|GROW|WRITE|SEAL` holding the metadata (`MWBOOTMD`, version 6,
+  `SHRINK|GROW|WRITE|SEAL` holding the metadata (`MWBOOTMD`, version 7,
   tagged critical sections: process ids and flags (since D662 the child's
   initial `ConsoleFlags`, bit 0 only, after the thread flags), image, command line,
   environment, current directory, prefix, standard handles, family, handle
   records; optional: the console, section 10, and since D674 the runtime
-  data, section 11, "M9 CreateProcess" below), descriptor 1 the family
+  data, section 11, "M9 CreateProcess" below; since D837 the host setup,
+  section 12 `HOST`: a `u32` count and that many extension ids, then a
+  `u32` count of export redirects, each two UTF-16 paths (a `u32` unit
+  count, then the units), the module's and the target's), descriptor 1 the family
   arena, the rest one per file object,
   directory or section backing. The child answers `MWBOOTOK` and an
   NTSTATUS. Strings are UTF-16 units copied as they are (lossless). The
@@ -5339,28 +5403,31 @@ that function. Everything else takes syscall 159 as above.
   with the total and one per command, most used first:
   `vulkan: gate <count> <name>`. Unset, the gate pays one load per call.
 
-## M11 steamclient64.dll's call (D787, D788)
+## M11 steamclient64.dll's call (D787, D788, D837)
 
 - **The guest DLL** `steamclient64.dll` (image base `0x3FF8_3300_0000`,
   imports from ntdll only) is `guest-dlls/steamclient64`, installed by
   `minwine run --steam` at `C:\Program Files (x86)\Steam\steamclient64.dll`
-  and named there by `HKCU\Software\Valve\Steam\ActiveProcess\SteamClientDll64`.
+  and named there by `HKCU\Software\Valve\Steam\ActiveProcess\SteamClientDll64`,
+  which the `steam.exe` helper writes (D837, "Host extensions" above).
   It exports the 41 names of Valve's Windows `steamclient64.dll`
   (`exports.def`, generated). Its interface objects are 16 bytes, the
   vtable then the host object, in a fixed pool of 256; each vtable slot is
   a thunk generated from `api/steam/interfaces.txt` (`cargo xtask
-  steam-gen`) that fills a block and makes one `MinwineSteam` call.
-- **The table** is `nt_types::steam::INTERFACES` (generated): per
+  steam-gen`) that fills a block and makes one Steam extension call.
+- **The table** is `steam_abi::INTERFACES` (generated): per
   interface version its vtable length and its named slots, each with its
   Linux slot, conversion (`Forward`, `Refuse`, `CallbackCheck`,
   `Unbridged`, `WarningHook`), return kind and argument kinds (`Int`,
   `Ptr`, `Str`, `FnPtr`, `Path`). An interface's index is
   its position; versions are appended. A slot that is not named, or is
   `Unbridged`, never reaches the host: its thunk logs once and returns 0.
-- **Syscall 162** `MinwineSteam(op, block, result)` (Local): `op` one of
-  `nt_types::steam::op`, `block` 16 `u64` slots copied in by the decode
-  (NULL or unreadable: `STATUS_ACCESS_VIOLATION`), `result` a writable
-  `u64`; one past the last operation is `STATUS_INVALID_PARAMETER_1`.
+- **The call** is `MinwineExtension(1, op, block, 128, result)` (syscall
+  172, D837; syscall 162 `MinwineSteam` until then): `op` one of
+  `steam_abi::op`, `block` 16 `u64` slots copied in by the decode (NULL or
+  unreadable: `STATUS_ACCESS_VIOLATION`; another size:
+  `STATUS_INVALID_PARAMETER`), `result` a writable `u64`; an operation
+  past the last is `STATUS_NOT_IMPLEMENTED`.
   - `INIT` (0): slot 0 is 1 when slot 1 holds an app ID. The host sets
     `SteamAppId` in its environment (or removes it), then loads
     `$STEAM_COMPAT_CLIENT_INSTALL_PATH/linux64/steamclient.so`, else
@@ -5402,14 +5469,14 @@ that function. Everything else takes syscall 159 as above.
     (`Steam_IsKnownInterface` is the client's answer, not the table's:
     `SteamAPI_Init` checks every version its SDK lists).
   - `BGET_CALLBACK` (6, D788): slot 0 the pipe, slot 1 the guest's
-    `CallbackMsg_t` (`nt_types::steam::CallbackMsg`, 24 bytes:
+    `CallbackMsg_t` (`steam_abi::CallbackMsg`, 24 bytes:
     `m_hSteamUser` i32 at 0, `m_iCallback` i32 at 4, `m_pubParam` at 8,
     `m_cubParam` i32 at 16; Linux's, `LinuxCallbackMsg`, is 20 bytes with
     4-byte packing). The result is 0 when the pipe has none, else 1 with
     the message written: its payload is a host buffer, 8-byte
     aligned and writable, in the Windows layout, that stays until
     `FREE_LAST_CALLBACK` of the pipe or its next callback. The payload is
-    converted by `m_iCallback` through `nt_types::steam::CALLBACKS`
+    converted by `m_iCallback` through `steam_abi::CALLBACKS`
     (generated: each struct's members with 8-byte packing for Windows and
     4-byte for Linux); a `callback-size` member is rewritten to the
     Windows size of the callback its `callback-id` member names. An id the
@@ -5428,7 +5495,7 @@ that function. Everything else takes syscall 159 as above.
     the client's `bool`.
   - `NEXT_CLIENT_CALL` (9): slot 0 a guest buffer, slot 1 its size (more
     than 24). The result is 0 when nothing is queued, else 1 with
-    a `nt_types::steam::ClientCall` header written: kind (u32, 1 = the
+    a `steam_abi::ClientCall` header written: kind (u32, 1 = the
     warning hook) at 0, the first argument (i32, the severity) at 4, the
     guest function at 8, the text's length (u32) at 16, the text at 24
     and its NUL (at most 1023 bytes, cut to the buffer). A queued message
@@ -5437,24 +5504,20 @@ that function. Everything else takes syscall 159 as above.
     `Steam_BGetCallback` drains this queue on its own thread, calling each
     function (`void __cdecl (int, const char *)`), before it asks for a
     callback.
+  - `CLIENT` (10, D837): the `steam.exe` helper's question ("Host
+    extensions" above). The library is not loaded for it.
   - Pointers passed to the client unread are not checked: a bad one faults
-    in host code and ends the process after a line naming the method
-    (D787, D761's exception to invariant 2).
+    in host code and ends the process after a line naming the library and
+    the method (`sys::signals::in_host_call`; D787, D761's exception to
+    invariant 2).
 - **The app ID** the guest DLL sends is `SteamAppId` from its own
   environment, else the number at the start of `steam_appid.txt` in its
-  current directory (`nt_types::steam::parse_app_id`).
-- **The Steam client process**: `minwine run --steam` gives the host's
-  running Steam client (`~/.steam/steam.pid`, its executable inside
-  `~/.steam/root`) a Windows process id and writes it as
-  `ActiveProcess\pid` (`REG_DWORD`, in a volatile `ActiveProcess` key
-  below persistent `Software\Valve\Steam`), with `SteamClientDll64` and
-  `SteamClientDll`. `NtOpenProcess` of that id with rights within
-  `PROCESS_QUERY_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION |
-  SYNCHRONIZE` gives a process object over the client's pidfd: exit status
-  `STATUS_PENDING` while it runs, `STATUS_NOT_SUPPORTED` once it has ended
-  (no code is invented), waits end when it does. Other rights are
-  `STATUS_ACCESS_DENIED`; an ended client (or a reused host pid) is
-  `STATUS_INVALID_PARAMETER`. Top-level process only in slice 1.
+  current directory (`steam_abi::parse_app_id`).
+- **The Steam client process** (D837): `ActiveProcess\pid` names the
+  `steam.exe` helper, a guest process that runs as long as the game, when
+  the host's Steam client runs (`~/.steam/steam.pid`, its executable
+  inside `~/.steam/root`). Until D837 it named a query-only process object
+  over the host client's pidfd, which the NT layer no longer has.
 
 ## M10 what DXVK's DLLs import (D764)
 

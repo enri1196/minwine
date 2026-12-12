@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-10
 - **Milestone:** M11
-- **Amended by:** D788, D789, D790, D804
+- **Amended by:** D788, D789, D790, D804, D837
 - **Superseded by:** —
 
 **Decision.** minwine's Steam client bridge (D444's "Steam client bridge")

@@ -1,7 +1,7 @@
 //! `cargo xtask steam-gen [--check]`: the Steam client bridge's tables
 //! (D787) from minwine's own description, `api/steam/interfaces.txt`.
 //!
-//! It writes the shared table (`nt_types::steam`), the guest DLL's thunks
+//! It writes the shared table (`steam_abi`, D837), the guest DLL's thunks
 //! and its `exports.def`. Interfaces and slots keep the order of the file:
 //! an interface's index is its position, so a new version is appended.
 //! Callback structs (D788) get both layouts: 8-byte packing (Windows) and
@@ -13,11 +13,11 @@ use std::path::Path;
 use crate::util::{self, Result};
 
 pub const INPUT: &str = "api/steam/interfaces.txt";
-pub const TABLE: &str = "crates/nt-types/src/steam/table.rs";
+pub const TABLE: &str = "crates/steam-abi/src/table.rs";
 pub const THUNKS: &str = "guest-dlls/steamclient64/src/thunks.rs";
 pub const DEF: &str = "guest-dlls/steamclient64/exports.def";
 
-/// The most arguments after `this` (`nt_types::steam::MAX_METHOD_ARGS`).
+/// The most arguments after `this` (`steam_abi::MAX_METHOD_ARGS`).
 const MAX_ARGS: usize = 14;
 
 pub fn run(root: &Path, args: &[String]) -> Result<()> {
@@ -315,7 +315,7 @@ fn render_thunks(d: &Desc) -> String {
     let mut s = format!("// {HEADER}\n");
     s.push_str(
         "//! The interfaces' vtable thunks and the unbridged exports (D787):\n\
-         //! each thunk makes one `MinwineSteam` call or logs.\n\n\
+         //! each thunk makes one Steam extension call (D837) or logs.\n\n\
          #![allow(non_snake_case, clippy::too_many_arguments)]\n\n\
          use crate::{forward, interface, sret, sret_struct, stub_export, unbridged, unbridged_export};\n\n",
     );

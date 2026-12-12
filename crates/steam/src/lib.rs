@@ -1,9 +1,12 @@
-//! The Steam client bridge's host rules (M11, D787).
+//! The Steam client bridge's host rules (M11, D787), and the host extension
+//! that serves them (D837).
 //!
-//! - [`Engine`]: one per guest process. It serves `MinwineSteam`: loads the
-//!   user's client library once with the guest's app ID, keeps the client
-//!   objects the guest holds (by number, never by address), and runs each
-//!   method call through the generated table (`nt_types::steam`): a
+//! - [`extension`]: the Steam host extension, registered by the CLI under
+//!   `--steam` ([`extension::provide`]); the runtime knows only its id.
+//! - [`Engine`]: one per guest process. It serves the extension's calls:
+//!   loads the user's client library once with the guest's app ID, keeps
+//!   the client objects the guest holds (by number, never by address), and
+//!   runs each method call through the generated table (`steam_abi`): a
 //!   forwarded call, a refused one, the callback check, an interface
 //!   wrapped by its version, a warning hook.
 //! - Callbacks (D788): `Steam_BGetCallback`'s and `Steam_GetAPICallResult`'s
@@ -11,13 +14,16 @@
 //!   callback id ([`convert`]), and the queue of client-to-guest calls
 //!   (the warning hooks) a guest thread drains.
 //! - [`discover`]: the host's running Steam client (`~/.steam/steam.pid`,
-//!   checked against the Steam root), for the process object the registry
-//!   value `ActiveProcess\pid` names (D787 §3).
+//!   checked against the Steam root), which the guest `steam.exe` helper
+//!   asks about before it names itself the Steam process (D837).
 //! - [`library_candidates`]: where the client library is looked for.
 //!
-//! The library and the calls are behind [`Host`] (`sys::steam` in the
-//! runtime), guest memory behind [`Memory`], so the rules are tested here
+//! The library and the calls are behind [`Host`] (`steam_sys` in
+//! [`host`]), guest memory behind [`Memory`], so the rules are tested here
 //! with fakes.
+
+pub mod extension;
+pub mod host;
 
 use std::collections::BTreeSet;
 use std::ffi::CString;
@@ -26,9 +32,9 @@ use std::sync::{Mutex, MutexGuard};
 
 use nt_types::abi::Plain;
 
-use nt_types::steam::{
-    self, Arg, BLOCK_SLOTS, Callback, CallbackMsg, ClientCall, Conv, MAX_VERSION, Method, Ret, Role, client_call,
-    object, op,
+use steam_abi::{
+    self as steam, Arg, BLOCK_SLOTS, Callback, CallbackMsg, ClientCall, Conv, MAX_VERSION, Method, Ret, Role,
+    client_call, object, op,
 };
 
 /// The client library, as the engine uses it.
@@ -72,6 +78,10 @@ pub trait Host {
     /// was loaded; their names (D804).
     fn restore_environment(&self) -> Vec<String> {
         Vec::new()
+    }
+    /// Whether the user's Linux Steam client runs ([`discover`], D837).
+    fn client_running(&self) -> bool {
+        false
     }
 }
 
@@ -304,7 +314,7 @@ impl Engine {
         i
     }
 
-    /// One `MinwineSteam` call: its result, or why it did not run.
+    /// One Steam extension call: its result, or why it did not run.
     pub fn call(
         &self,
         host: &dyn Host,
@@ -365,6 +375,7 @@ impl Engine {
             }
             op::GET_API_CALL_RESULT => self.get_api_call_result(host, mem, log, block),
             op::NEXT_CLIENT_CALL => self.next_client_call(host, mem, log, block[0], block[1]),
+            op::CLIENT => client(host, mem, block[0], block[1]),
             _ => Err(CallError::NotBridged),
         }
     }
@@ -670,6 +681,31 @@ impl Engine {
             return Ok(1);
         }
     }
+}
+
+/// CLIENT (D837): when the client runs, its DLL's Windows path, UTF-16 and
+/// NUL-terminated, into the guest's buffer of `units` units at `addr`.
+fn client(host: &dyn Host, mem: &dyn Memory, addr: u64, units: u64) -> Result<u64, CallError> {
+    if !host.client_running() {
+        return Ok(0);
+    }
+    let path: Vec<u8> = client_dll_path().encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+    if addr == 0 || units < (path.len() / 2) as u64 {
+        return Err(CallError::Fault);
+    }
+    mem.write(addr, &path).map_err(|_| CallError::Fault)?;
+    Ok(1)
+}
+
+/// `C:\Program Files (x86)\Steam\steamclient64.dll`, the client DLL's
+/// Windows path, which `ActiveProcess\SteamClientDll64` names.
+pub fn client_dll_path() -> String {
+    format!(r"{}\{}", steam::CLIENT_DIR, steam::CLIENT_DLL)
+}
+
+/// `<CLIENT_DIR>\<name>`: a file of the Steam folder, as a Windows path.
+pub fn client_dir_path(name: &str) -> String {
+    format!(r"{}\{name}", steam::CLIENT_DIR)
 }
 
 /// The host's running Steam client: its host pid, when

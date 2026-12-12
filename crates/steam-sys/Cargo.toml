@@ -1,0 +1,26 @@
+[package]
+name = "steam-sys"
+description = "The user's Linux steamclient.so for the Steam client bridge (M11, D787, D837): dlopen, its exports, the vtable callers and the warning-hook functions. Host unsafe code, audited like sys's (D92 exception, D837)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+nt-types.workspace = true
+steam-abi.workspace = true
+sys.workspace = true
+libc.workspace = true
+
+# Deliberately NOT `workspace = true`: like `sys`, this crate may use unsafe
+# code (D837's exception to D92's rule), but every unsafe block needs a
+# `// SAFETY:` comment, holds one unsafe operation, and unsafe fns must not
+# contain implicit unsafe operations. `cargo xtask check-lints` verifies that
+# only `sys` and this crate opt out.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"

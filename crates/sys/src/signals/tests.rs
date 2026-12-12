@@ -85,6 +85,26 @@ fn vulkan_line_names_the_command() {
     assert!(vulkan_line(longest).as_bytes().ends_with(b"(D761)\n"), "{longest}");
 }
 
+/// D837: a host extension's call is named in the fault line, and recorded
+/// per thread, nested calls restoring the outer one.
+#[test]
+fn host_calls_are_recorded_per_thread_and_named() {
+    assert_eq!(host_call(), None);
+    in_host_call("a.dll", "Outer", || {
+        assert_eq!(host_call(), Some(("a.dll", "Outer")));
+        in_host_call("a.dll", "Inner", || assert_eq!(host_call(), Some(("a.dll", "Inner"))));
+        assert_eq!(host_call(), Some(("a.dll", "Outer")));
+        std::thread::spawn(|| assert_eq!(host_call(), None, "per thread")).join().unwrap();
+    });
+    assert_eq!(host_call(), None);
+    let l = host_call_line("a.dll", "Iface001::Method");
+    assert_eq!(
+        std::str::from_utf8(l.as_bytes()).unwrap(),
+        "minwine: fault in host code during a.dll's Iface001::Method: the host library was most likely given a \
+         bad pointer, which ends the process (D761)\n"
+    );
+}
+
 const RIP: u64 = 0x1_4000_1000;
 
 fn regs() -> [u64; reg::COUNT] {

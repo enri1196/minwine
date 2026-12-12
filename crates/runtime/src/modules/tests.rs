@@ -720,13 +720,17 @@ fn export_jumps_must_fit_in_code_and_not_overlap() {
     assert!(export_jump_sites(&image, vec![(0x2000, 7)]).is_err(), ".rdata is not code");
 }
 
+fn redirect(module: &str, target: &str) -> ExportRedirect {
+    ExportRedirect { module: module.into(), target: target.into() }
+}
+
 #[test]
-fn a_signed_steam_client_is_mapped_without_running_it_and_jumps_to_the_bridge() {
+fn a_redirected_dll_is_mapped_without_running_it_and_jumps_to_its_target() {
     let (mut e, mut m) = (env(), modules());
     m.end_process_start();
     e.app("sc.dll", signed_client_like());
     e.app("bridge.dll", signed_client_like());
-    m.set_signed_steam_client(r"C:\app\sc.dll", r"C:\app\bridge.dll");
+    m.set_export_redirects(vec![redirect(r"C:\app\sc.dll", r"C:\app\bridge.dll")]);
     let l = m.load_dynamic(&mut e, &Request::Name("sc.dll".into()), Search::DEFAULT).unwrap();
     let bridge = m.get("bridge.dll").expect("the bridge loads under its own name").base;
     let client = m.get("sc.dll").unwrap();
@@ -736,9 +740,9 @@ fn a_signed_steam_client_is_mapped_without_running_it_and_jumps_to_the_bridge() 
     assert_eq!(steps, [("bridge.dll", true), ("sc.dll", false)], "the bridge's DllMain runs, the client's never");
     let jump = e.vm.host().peek(l.base + 0x1000, EXPORT_JUMP_SIZE);
     assert_eq!(jump, export_jump(bridge + 0x1000), "DllEntry leads to the bridge's DllEntry");
-    assert!(e.logs.iter().any(|s| s.contains("1 exports lead to bridge.dll (D790)")), "{:?}", e.logs);
+    assert!(e.logs.iter().any(|s| s.contains("1 exports lead to bridge.dll (D790, D837)")), "{:?}", e.logs);
 
-    // Without the client path, the same image loads as any DLL.
+    // Without the redirect, the same image loads as any DLL.
     let (mut e, mut m) = (env(), modules());
     m.end_process_start();
     e.app("sc.dll", signed_client_like());
@@ -748,12 +752,12 @@ fn a_signed_steam_client_is_mapped_without_running_it_and_jumps_to_the_bridge() 
 }
 
 #[test]
-fn a_signed_client_export_the_bridge_lacks_fails_closed() {
+fn a_redirected_export_the_target_lacks_fails_closed() {
     let (mut e, mut m) = (env(), modules());
     m.end_process_start();
     e.app("sc.dll", signed_client_like());
     e.app("bridge.dll", plain_dll());
-    m.set_signed_steam_client(r"C:\app\sc.dll", r"C:\app\bridge.dll");
+    m.set_export_redirects(vec![redirect(r"C:\app\sc.dll", r"C:\app\bridge.dll")]);
     let l = m.load_dynamic(&mut e, &Request::Name("sc.dll".into()), Search::DEFAULT).unwrap();
     let jump = e.vm.host().peek(l.base + 0x1000, EXPORT_JUMP_SIZE);
     assert_eq!(jump[..6], [0xff, 0x25, 0, 0, 0, 0]);
@@ -763,12 +767,12 @@ fn a_signed_client_export_the_bridge_lacks_fails_closed() {
 }
 
 #[test]
-fn a_signed_client_with_a_forwarded_export_is_refused() {
+fn a_redirected_dll_with_a_forwarded_export_is_refused() {
     let (mut e, mut m) = (env(), modules());
     m.end_process_start();
     e.app("sc.dll", fixture("fixdll.dll"));
     e.app("bridge.dll", plain_dll());
-    m.set_signed_steam_client(r"C:\app\sc.dll", r"C:\app\bridge.dll");
+    m.set_export_redirects(vec![redirect(r"C:\app\sc.dll", r"C:\app\bridge.dll")]);
     let err = m.load_dynamic(&mut e, &Request::Name("sc.dll".into()), Search::DEFAULT).unwrap_err();
     assert_eq!(status_of(&err), NtStatus::INVALID_IMAGE_FORMAT);
     assert!(m.get("sc.dll").is_none() && m.get("bridge.dll").is_none(), "the load is rolled back");

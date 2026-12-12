@@ -173,7 +173,7 @@ pub(crate) fn assign(b: &mut NtLayer, job_h: Handle, process: Handle) -> Result<
     match crate::process::process_of(b, process, pr::SET_QUOTA | pr::TERMINATE)? {
         Proc::Current => b.own_job = Some(j.core.clone()),
         Proc::Child(c) => {
-            if c.member.is_some() || c.host {
+            if c.member.is_some() {
                 return Err(NtStatus::NOT_SUPPORTED);
             }
             if !c.running() {

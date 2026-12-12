@@ -194,6 +194,8 @@ thread_local! {
     static DELIVERING: Cell<Option<First>> = const { Cell::new(None) };
     /// The thread owns a live alternate stack and all handlers are installed.
     static COPY_READY: Cell<bool> = const { Cell::new(false) };
+    /// The host-extension call this thread runs, if any ([`in_host_call`]).
+    static HOST_CALL: Cell<Option<(&'static str, &'static str)>> = const { Cell::new(None) };
 }
 
 pub(crate) fn copy_ready() -> bool {
@@ -300,13 +302,33 @@ fn vulkan_line(name: &str) -> Line {
     l
 }
 
-/// The line naming the Steam client method a host fault happened in (D787).
-fn steam_line(name: &str) -> Line {
+/// The line naming the host-extension call a host fault happened in
+/// (D761, D837): `owner`'s `name`, as [`in_host_call`] recorded them.
+fn host_call_line(owner: &str, name: &str) -> Line {
     let mut l = Line::new();
-    l.push(b"minwine: fault in host code during steamclient64.dll's ");
+    l.push(b"minwine: fault in host code during ");
+    l.push(owner.as_bytes());
+    l.push(b"'s ");
     l.push(name.as_bytes());
-    l.push(b": the Steam client was most likely given a bad pointer, which ends the process (D787, D761)\n");
+    l.push(b": the host library was most likely given a bad pointer, which ends the process (D761)\n");
     l
+}
+
+/// Runs `f`, a call into a host library on behalf of the guest (a host
+/// extension's, D837), with `owner` (the guest DLL it serves) and `name`
+/// (the function or method) recorded on the thread: a fault in host code
+/// during it is reported with both before the process ends (D761).
+pub fn in_host_call<R>(owner: &'static str, name: &'static str, f: impl FnOnce() -> R) -> R {
+    let outer = HOST_CALL.with(|r| r.replace(Some((owner, name))));
+    let result = f();
+    HOST_CALL.with(|r| r.set(outer));
+    result
+}
+
+/// What [`in_host_call`] records on this thread, if anything.
+/// Async-signal-safe: a thread-local read.
+pub fn host_call() -> Option<(&'static str, &'static str)> {
+    HOST_CALL.with(Cell::get)
 }
 
 /// End the process with `code`, reporting the fault (async-signal-safe).
@@ -717,9 +739,9 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
                 let _ = rustix::io::write(rustix::stdio::stderr(), line.as_bytes());
             }
         }
-        // Inside a Steam call, the same for the client's method (D787).
-        if let Some(name) = crate::steam::running_method() {
-            let line = steam_line(name);
+        // Inside a host extension's call, the same for its function (D837).
+        if let Some((owner, name)) = host_call() {
+            let line = host_call_line(owner, name);
             if !crate::terminal::diagnostic(line.as_bytes()) {
                 let _ = rustix::io::write(rustix::stdio::stderr(), line.as_bytes());
             }

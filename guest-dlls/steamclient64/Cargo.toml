@@ -1,6 +1,6 @@
 [package]
 name = "steamclient64"
-description = "Our steamclient64.dll (M11, D787): the Steam client's exports and interface vtables as generated thunks, each one MinwineSteam call to the user's Linux steamclient.so."
+description = "Our steamclient64.dll (M11, D787): the Steam client's exports and interface vtables as generated thunks, each one call of the Steam host extension (D837) to the user's Linux steamclient.so."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,6 +14,7 @@ bench = false
 
 [dependencies]
 nt-types.workspace = true
+steam-abi.workspace = true
 guest-common.workspace = true
 
 [build-dependencies]

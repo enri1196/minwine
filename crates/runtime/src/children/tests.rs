@@ -171,6 +171,7 @@ fn sample(fd_count: u32) -> Bootstrap {
         ],
         console: None,
         runtime_data: None,
+        host: Default::default(),
     }
 }
 
@@ -483,7 +484,8 @@ fn header_versions_and_sections_are_checked() {
     assert_eq!(malformed(patch(8, &3u16.to_le_bytes())), "unsupported metadata version");
     assert_eq!(malformed(patch(8, &4u16.to_le_bytes())), "unsupported metadata version");
     assert_eq!(malformed(patch(8, &5u16.to_le_bytes())), "unsupported metadata version");
-    assert_eq!(malformed(patch(8, &7u16.to_le_bytes())), "unsupported metadata version");
+    assert_eq!(malformed(patch(8, &6u16.to_le_bytes())), "unsupported metadata version");
+    assert_eq!(malformed(patch(8, &8u16.to_le_bytes())), "unsupported metadata version");
     assert_eq!(malformed(patch(16, &1u64.to_le_bytes())), "length does not match");
     let secs = sections(&good);
     assert_eq!(secs.len(), 9);
@@ -779,4 +781,37 @@ fn a_pipe_end_record_survives_a_round_trip_and_is_checked() {
     }
     bytes.truncate(n - 8);
     assert!(decode(&bytes, 7).is_err());
+}
+
+/// D837: the host section carries the creator's extension ids and export
+/// redirects; an empty setup writes no section; its counts are bounded.
+#[test]
+fn a_host_section_round_trips_and_is_checked() {
+    let b = sample(6);
+    assert_eq!(sections(&encode(&b)).len(), 9, "no host section for an empty setup");
+    let mut b = sample(6);
+    b.host = crate::extension::HostSetup {
+        extensions: vec![1, 0x8000_0001],
+        redirects: vec![crate::modules::ExportRedirect {
+            module: r"C:\dir\a.dll".into(),
+            target: "C:\\dir\\b\u{e9}.dll".into(),
+        }],
+    };
+    let bytes = encode(&b);
+    assert_eq!(decode(&bytes, 6).unwrap(), b);
+    let (sec, t) = *sections(&bytes).last().unwrap();
+    assert_eq!(t, tag::HOST);
+    let patch = |at: usize, v: &[u8]| {
+        let mut m = bytes.clone();
+        m[at..at + v.len()].copy_from_slice(v);
+        decode(&m, 6)
+    };
+    let too_many = (crate::extension::MAX_EXTENSIONS as u32 + 1).to_le_bytes();
+    assert_eq!(malformed(patch(sec + 8, &too_many)), "too many host extensions");
+    // The redirect count follows the two ids.
+    let too_many = (crate::extension::MAX_REDIRECTS as u32 + 1).to_le_bytes();
+    assert_eq!(malformed(patch(sec + 8 + 12, &too_many)), "too many export redirects");
+    // A lone surrogate in a path.
+    let first_unit = sec + 8 + 16 + 4;
+    assert_eq!(malformed(patch(first_unit, &0xD800u16.to_le_bytes())), "an export redirect is not UTF-16");
 }

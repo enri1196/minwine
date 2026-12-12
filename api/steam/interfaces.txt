@@ -1,6 +1,6 @@
 # minwine's description of the Steam client's interfaces and exports
 # (D787). `cargo xtask steam-gen` turns it into
-# crates/nt-types/src/steam/table.rs, guest-dlls/steamclient64/src/thunks.rs
+# crates/steam-abi/src/table.rs, guest-dlls/steamclient64/src/thunks.rs
 # and guest-dlls/steamclient64/exports.def; `steam-gen --check` (in ci)
 # says when they are stale.
 #

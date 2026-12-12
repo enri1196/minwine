@@ -550,3 +550,33 @@ mod uniscribe;
 mod windows;
 mod write_watch;
 mod xaudio2;
+
+/// D837: `MinwineExtension` through the dispatcher: a registered id gets
+/// its block and its result is written; an id nothing is registered under,
+/// a runtime with no table, and the retired `MinwineSteam` number 162 are
+/// `STATUS_NOT_IMPLEMENTED`; a bad block pointer is an error status.
+#[test]
+fn extension_calls_reach_only_registered_extensions() {
+    struct Echo;
+    impl crate::extension::Extension for Echo {
+        fn call(&self, c: &crate::extension::Call<'_>) -> Result<u64, NtStatus> {
+            Ok(c.operation * 1000 + c.block.len() as u64)
+        }
+    }
+    let t = T::new("extension");
+    let (block, result) = (t.page + 0x400, t.page + 0x500);
+    t.mem.write(block, &[1; 16]).unwrap();
+    let ext = |id: u64, size: u64, block: u64| RawCall::new(Sysno::MinwineExtension, &[id, 4, block, size, result]);
+    assert_eq!(t.status(ext(1, 16, block)), NtStatus::NOT_IMPLEMENTED, "no table yet");
+    let mut table = crate::extension::Table::default();
+    table.insert(1, Arc::new(Echo));
+    t.rt.extensions.set(table).unwrap();
+    assert_eq!(t.status(ext(1, 16, block)), NtStatus::SUCCESS);
+    assert_eq!(t.mem.read_u64(result).unwrap(), 4016);
+    assert_eq!(t.status(ext(2, 16, block)), NtStatus::NOT_IMPLEMENTED);
+    assert_eq!(t.status(ext(1, 16, 0xdead_0000)), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.status(ext(1, 16, 0)), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.status(ext(1, 4096, block)), NtStatus::INVALID_PARAMETER_4);
+    let retired = RawCall { nr: 162, argc: 3, args: [0; 16] };
+    assert_eq!(t.status(retired), NtStatus::NOT_IMPLEMENTED, "D787's MinwineSteam is retired");
+}

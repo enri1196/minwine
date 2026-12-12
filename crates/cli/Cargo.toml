@@ -29,6 +29,8 @@ sys.workspace = true
 platform.workspace = true
 registry.workspace = true
 shell.workspace = true
+steam.workspace = true
+steam-abi.workspace = true
 
 [lints]
 workspace = true

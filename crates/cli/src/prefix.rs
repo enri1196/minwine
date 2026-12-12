@@ -4,8 +4,8 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use nt_layer::steam::{BRIDGE_DLL, CLIENT_DLL};
 use shell::known::{self, Fixed};
+use steam_abi::{BRIDGE_DLL, CLIENT_DLL, HELPER_EXE};
 
 pub struct Prefix {
     pub drive_c: PathBuf,
@@ -237,8 +237,9 @@ impl Prefix {
         Ok(())
     }
 
-    /// The Steam client bridge's DLLs in `C:\Program Files (x86)\Steam`,
-    /// Steam's default Windows folder (D787, D790). With `valve`, the
+    /// The Steam client bridge's DLLs and the `steam.exe` helper (D837) in
+    /// `C:\Program Files (x86)\Steam`, Steam's default Windows folder
+    /// (D787, D790). With `valve`, the
     /// bytes of the user's own Valve-signed `steamclient64.dll` (a PE32+
     /// x64 DLL), the folder gets a copy of it as `steamclient64.dll` and
     /// the bridge as `minwine_steamclient64.dll`: the loader maps Valve's
@@ -252,7 +253,11 @@ impl Prefix {
         let bridge = fs::read(source.join(BRIDGE)).map_err(|e| {
             io::Error::other(format!("{}: {e} (run `cargo xtask guest-dlls`)", source.join(BRIDGE).display()))
         })?;
+        let helper = fs::read(source.join(HELPER_EXE)).map_err(|e| {
+            io::Error::other(format!("{}: {e} (run `cargo xtask guest-dlls`)", source.join(HELPER_EXE).display()))
+        })?;
         let dir = ensure_dir(&self.drive_c, "Program Files (x86)/Steam")?;
+        keep_equal(&dir, HELPER_EXE, &helper)?;
         match valve {
             Some(valve) => {
                 keep_equal(&dir, CLIENT_DLL, valve)?;
@@ -383,10 +388,13 @@ mod tests {
         fs::create_dir_all(&source).unwrap();
         assert!(p.install_steam_client(&source, None).is_err(), "a missing build is an error");
         fs::write(source.join("steamclient64.dll"), b"one").unwrap();
+        assert!(p.install_steam_client(&source, None).is_err(), "so is a build without the helper");
+        fs::write(source.join("steam.exe"), b"helper").unwrap();
         assert!(!p.install_steam_client(&source, None).unwrap());
         let dir = p.drive_c.join("Program Files (x86)/Steam");
         let dll = dir.join("steamclient64.dll");
         assert_eq!(fs::read(&dll).unwrap(), b"one");
+        assert_eq!(fs::read(dir.join("steam.exe")).unwrap(), b"helper", "D837: the helper beside the client");
         fs::write(source.join("steamclient64.dll"), b"two").unwrap();
         p.install_steam_client(&source, None).unwrap();
         assert_eq!(fs::read(&dll).unwrap(), b"two", "a newer build replaces it");

@@ -1,11 +1,14 @@
 //! The user's Linux Steam client library for `steamclient64.dll` (M11,
-//! D787).
+//! D787), moved out of `sys` by D837: Steam's host code lives in its own
+//! crates, never in the core. Like `sys`, this crate holds host `unsafe`
+//! (D837's exception to D92's rule): every block has a `// SAFETY:` comment
+//! and one unsafe operation.
 //!
 //! - [`Client::open`]: `steamclient.so`, opened with `dlopen` once and kept
 //!   for the process's life, after `SteamAppId` is set in the host
 //!   environment: the library reads it while it loads (D787 §2, probe r9).
 //!   The environment is recorded then, and the library's own changes to it
-//!   are put back (D804, [`crate::hostenv`]).
+//!   are put back (D804, `sys::hostenv`).
 //! - [`Client::create_interface`], [`Client::is_known_interface`],
 //!   [`Client::release_thread_local_memory`],
 //!   [`Client::notify_missing_interface`]: its C exports.
@@ -26,32 +29,20 @@
 //! runs in the host's address space (D89). A bad pointer that reaches the
 //! client faults in host code, which ends the process, as for Vulkan (D761,
 //! an exception to invariant 2); [`running`] records the method on the
-//! thread so that the fault handler names it first.
+//! thread (`sys::signals::in_host_call`) so that the fault handler names
+//! it first.
 
 use core::ffi::{CStr, c_char, c_void};
-use std::cell::Cell;
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
-thread_local! {
-    /// The Steam method this thread's gate call runs, if any. Read by the
-    /// fault handler (a const-initialized cell: no lazy initialization).
-    static RUNNING: Cell<Option<&'static str>> = const { Cell::new(None) };
-}
+/// The guest DLL the client's calls serve, as the fault line names it.
+const OWNER: &str = "steamclient64.dll";
 
-/// Runs `f`, a `MinwineSteam` call of the method `name`, with the name
-/// recorded on the thread for the fault handler.
+/// Runs `f`, a Steam extension call of the method `name`, with the name
+/// recorded on the thread for the fault handler (D761, D837).
 pub fn running<R>(name: &'static str, f: impl FnOnce() -> R) -> R {
-    let outer = RUNNING.with(|r| r.replace(Some(name)));
-    let result = f();
-    RUNNING.with(|r| r.set(outer));
-    result
-}
-
-/// The method [`running`] records on this thread, if any.
-/// Async-signal-safe: a thread-local read.
-pub(crate) fn running_method() -> Option<&'static str> {
-    RUNNING.with(Cell::get)
+    sys::signals::in_host_call(OWNER, name, f)
 }
 
 type CreateInterface = unsafe extern "C" fn(*const c_char, *mut i32) -> *mut c_void;
@@ -132,7 +123,7 @@ impl Client {
     ///
     /// Before loading, the Fossilize layer is switched off for the process
     /// (`DISABLE_VK_LAYER_VALVE_steam_fossilize_1=1`, the layer manifest's
-    /// own switch) and the environment is recorded ([`crate::hostenv::keep`]):
+    /// own switch) and the environment is recorded ([`sys::hostenv::keep`]):
     /// whatever the library changes in it is put back after each of its
     /// calls (D804).
     ///
@@ -147,7 +138,7 @@ impl Client {
             // before the library and its threads exist.
             unsafe { libc::setenv(c"DISABLE_VK_LAYER_VALVE_steam_fossilize_1".as_ptr(), c"1".as_ptr(), 1) };
         }
-        crate::hostenv::keep();
+        sys::hostenv::keep();
         Self::load(path)
     }
 
@@ -228,7 +219,7 @@ impl Client {
             return None;
         }
         use nt_types::abi::Plain;
-        let m = nt_types::steam::LinuxCallbackMsg::read_from(&msg).expect("24 bytes hold the 20");
+        let m = steam_abi::LinuxCallbackMsg::read_from(&msg).expect("24 bytes hold the 20");
         Some(RawCallback { user: m.user, id: m.id, param: m.param, size: m.size })
     }
 
@@ -533,12 +524,12 @@ mod tests {
 
     #[test]
     fn the_running_method_is_recorded_per_call() {
-        assert_eq!(running_method(), None);
+        assert_eq!(sys::signals::host_call(), None);
         running("SteamUser023::GetSteamID", || {
-            assert_eq!(running_method(), Some("SteamUser023::GetSteamID"));
-            std::thread::spawn(|| assert_eq!(running_method(), None, "per thread")).join().unwrap();
+            assert_eq!(sys::signals::host_call(), Some((OWNER, "SteamUser023::GetSteamID")));
+            std::thread::spawn(|| assert_eq!(sys::signals::host_call(), None, "per thread")).join().unwrap();
         });
-        assert_eq!(running_method(), None);
+        assert_eq!(sys::signals::host_call(), None);
     }
 
     #[test]

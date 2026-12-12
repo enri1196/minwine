@@ -1484,12 +1484,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "steam-abi"
+version = "0.0.0"
+dependencies = [
+ "nt-types",
+]
+
+[[package]]
+name = "steam-helper"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "nt-types",
+ "steam-abi",
+]
+
+[[package]]
 name = "steamclient64"
 version = "0.0.0"
 dependencies = [
  "guest-build",
  "guest-common",
  "nt-types",
+ "steam-abi",
 ]
 
 [[package]]

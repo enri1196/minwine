@@ -29,8 +29,9 @@ const META_MAGIC: [u8; 8] = *b"MWBOOTMD";
 /// The protocol and metadata version (D271; 2 since D328's standard
 /// handles; 3 since D651's console section; 4 since D655's headless and
 /// new consoles in it; 5 since D662's console flags in the process
-/// section; 6 since D674's runtime data section).
-pub const VERSION: u32 = 6;
+/// section; 6 since D674's runtime data section; 7 since D837's host
+/// section).
+pub const VERSION: u32 = 7;
 const HELLO_SIZE: usize = Hello::SIZE;
 const HEADER_SIZE: usize = MetaHeader::SIZE;
 /// Longest metadata accepted.
@@ -44,6 +45,8 @@ const MAX_STRING: usize = 1 << 20;
 const CRITICAL: u16 = 1;
 /// The most runtime data a child takes: `cbReserved2` is a WORD.
 pub const MAX_RUNTIME_DATA: usize = 65_535;
+/// The longest export redirect path, in UTF-16 units (D837).
+const MAX_PATH_UNITS: usize = 32_767;
 
 /// Section tags (D271).
 mod tag {
@@ -67,8 +70,12 @@ mod tag {
     /// [`MAX_RUNTIME_DATA`](super::MAX_RUNTIME_DATA)) and the bytes.
     /// Optional: a child without it has an empty `RuntimeData`.
     pub const RUNTIME_DATA: u16 = 11;
+    /// The creator's host setup (D837): the host extension ids its embedder
+    /// enabled and the loader's export redirects, which the child inherits.
+    /// Optional: a child without it has none.
+    pub const HOST: u16 = 12;
     /// The optional sections.
-    pub const OPTIONAL: [u16; 2] = [CONSOLE, RUNTIME_DATA];
+    pub const OPTIONAL: [u16; 3] = [CONSOLE, RUNTIME_DATA, HOST];
     /// The sections every bootstrap has.
     pub const ALL: [u16; 9] =
         [PROCESS, IMAGE, COMMAND_LINE, ENVIRONMENT, CURRENT_DIRECTORY, PREFIX, STD_HANDLES, FAMILY, HANDLES];
@@ -260,6 +267,8 @@ pub struct Bootstrap {
     /// `STARTUPINFO.lpReserved2`'s bytes, the child's `RuntimeData` (D674
     /// item 7): `None`, or 1 to [`MAX_RUNTIME_DATA`] bytes.
     pub runtime_data: Option<Vec<u8>>,
+    /// The creator's host setup (D837); empty, no section is written.
+    pub host: crate::extension::HostSetup,
 }
 
 /// Why a bootstrap failed.
@@ -531,6 +540,20 @@ pub fn encode(b: &Bootstrap) -> Vec<u8> {
         p.0.extend(d);
         body.section(tag::RUNTIME_DATA, p);
     }
+    let host = b.host != crate::extension::HostSetup::default();
+    if host {
+        let mut p = Writer::default();
+        p.u32(b.host.extensions.len() as u32);
+        for &id in &b.host.extensions {
+            p.u32(id);
+        }
+        p.u32(b.host.redirects.len() as u32);
+        for r in &b.host.redirects {
+            p.units(&r.module.encode_utf16().collect::<Vec<u16>>());
+            p.units(&r.target.encode_utf16().collect::<Vec<u16>>());
+        }
+        body.section(tag::HOST, p);
+    }
     let mut out = Writer::default();
     out.value(&MetaHeader {
         magic: META_MAGIC,
@@ -538,7 +561,7 @@ pub fn encode(b: &Bootstrap) -> Vec<u8> {
         header_size: HEADER_SIZE as u16,
         reserved0: 0,
         length: (HEADER_SIZE + body.0.len()) as u64,
-        count: tag::ALL.len() as u32 + b.console.is_some() as u32 + b.runtime_data.is_some() as u32,
+        count: tag::ALL.len() as u32 + b.console.is_some() as u32 + b.runtime_data.is_some() as u32 + host as u32,
         reserved1: 0,
     });
     out.0.extend(body.0);
@@ -940,6 +963,27 @@ pub fn decode(bytes: &[u8], fd_count: u32) -> R<Bootstrap> {
                     return Err(bad("bad runtime data length"));
                 }
                 b.runtime_data = Some(p.take(n)?.to_vec());
+            }
+            tag::HOST => {
+                let n = p.u32()? as usize;
+                if n > crate::extension::MAX_EXTENSIONS {
+                    return Err(bad("too many host extensions"));
+                }
+                for _ in 0..n {
+                    b.host.extensions.push(p.u32()?);
+                }
+                let n = p.u32()? as usize;
+                if n > crate::extension::MAX_REDIRECTS {
+                    return Err(bad("too many export redirects"));
+                }
+                let path = |p: &mut Reader<'_>| {
+                    String::from_utf16(&p.units(MAX_PATH_UNITS)?).map_err(|_| bad("an export redirect is not UTF-16"))
+                };
+                for _ in 0..n {
+                    let module = path(&mut p)?;
+                    let target = path(&mut p)?;
+                    b.host.redirects.push(crate::modules::ExportRedirect { module, target });
+                }
             }
             tag::HANDLES => {
                 let n = p.u32()? as usize;

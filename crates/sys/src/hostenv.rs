@@ -1,14 +1,13 @@
-//! The host process environment kept as minwine set it (D804).
+//! The host process environment kept as minwine set it (D804, D837).
 //!
-//! The user's Steam client library (`steamclient.so`, D787) runs in
-//! minwine's process. When it starts a game's session it sets shader-cache
-//! variables in the process environment (the Fossilize layer's switch and
-//! dump path, Mesa's, NVIDIA's and DXVK's cache paths, the overlay layer's
-//! switch), and from then on the host Vulkan driver and layers write under
-//! the Steam folder. minwine never writes there, so the environment is
-//! recorded before the library loads ([`keep`]) and every variable the
-//! library added, changed or removed is put back afterwards ([`restore`]):
-//! the whole difference, not a list of names.
+//! A host library a host extension loads into minwine's process (D837) may
+//! change the process environment, for instance shader-cache variables
+//! that make the host Vulkan driver and layers write elsewhere (D804). So
+//! the extension records the environment before the library loads
+//! ([`keep`]), and every variable the library added, changed or removed is
+//! put back afterwards ([`restore`]): after each of the extension's calls,
+//! and before each Vulkan instance or device is created. The whole
+//! difference is put back, not a list of names.
 //!
 //! [`restore`] is cheap when nothing changed: it compares the `environ`
 //! array's entries (one pointer per variable) with those it saw last, and
@@ -199,7 +198,7 @@ mod tests {
         list.iter().map(|(n, v)| (n.as_bytes().to_vec(), v.as_bytes().to_vec())).collect()
     }
 
-    /// What the Steam client did to the environment (D804): variables
+    /// What a host library did to the environment (D804): variables
     /// added, one changed, one removed. The restore puts back exactly the
     /// recorded environment, whatever the names.
     #[test]
@@ -207,25 +206,25 @@ mod tests {
         let kept = vars(&[
             ("HOME", "/h"),
             ("MESA_SHADER_CACHE_DIR", "/own"),
-            ("DISABLE_VK_LAYER_VALVE_steam_fossilize_1", "1"),
-            ("SteamAppId", "480"),
+            ("DISABLE_VK_LAYER_EXAMPLE_1", "1"),
+            ("APP_ID", "480"),
         ]);
         let mut env = Fake(kept.clone());
-        env.0.insert(b"ENABLE_VK_LAYER_VALVE_steam_fossilize_1".to_vec(), b"1".to_vec());
-        env.0.insert(b"STEAM_FOSSILIZE_DUMP_PATH".to_vec(), b"/steam/x".to_vec());
-        env.0.insert(b"__GL_SHADER_DISK_CACHE_PATH".to_vec(), b"/steam/y".to_vec());
-        env.0.insert(b"MESA_SHADER_CACHE_DIR".to_vec(), b"/steam/z".to_vec());
-        env.0.remove(b"DISABLE_VK_LAYER_VALVE_steam_fossilize_1".as_slice());
+        env.0.insert(b"ENABLE_VK_LAYER_EXAMPLE_1".to_vec(), b"1".to_vec());
+        env.0.insert(b"LAYER_DUMP_PATH".to_vec(), b"/lib/x".to_vec());
+        env.0.insert(b"__GL_SHADER_DISK_CACHE_PATH".to_vec(), b"/lib/y".to_vec());
+        env.0.insert(b"MESA_SHADER_CACHE_DIR".to_vec(), b"/lib/z".to_vec());
+        env.0.remove(b"DISABLE_VK_LAYER_EXAMPLE_1".as_slice());
         let names = restore_with(&mut env, &kept);
         assert_eq!(env.0, kept);
         assert_eq!(
             names,
             [
                 "MESA_SHADER_CACHE_DIR",
-                "ENABLE_VK_LAYER_VALVE_steam_fossilize_1",
-                "STEAM_FOSSILIZE_DUMP_PATH",
+                "ENABLE_VK_LAYER_EXAMPLE_1",
+                "LAYER_DUMP_PATH",
                 "__GL_SHADER_DISK_CACHE_PATH",
-                "DISABLE_VK_LAYER_VALVE_steam_fossilize_1",
+                "DISABLE_VK_LAYER_EXAMPLE_1",
             ]
         );
         // Nothing changed: nothing to do.

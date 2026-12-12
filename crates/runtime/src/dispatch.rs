@@ -210,6 +210,10 @@ pub struct Runtime<H: Host> {
     /// The lookup-miss log (D745): opened at the first miss, `None` when
     /// it is off or could not be opened.
     misses: OnceLock<Option<crate::misses::MissLog>>,
+    /// The host extensions the embedder enabled for this process (D837):
+    /// set once at start; unset, every `MinwineExtension` call is
+    /// `STATUS_NOT_IMPLEMENTED`.
+    pub(crate) extensions: OnceLock<crate::extension::Table>,
 }
 
 impl<H: Host> std::fmt::Debug for Runtime<H> {
@@ -337,6 +341,7 @@ impl<H: Host> Runtime<H> {
             audio_start: OnceLock::new(),
             xaudio2: OnceLock::new(),
             misses: OnceLock::new(),
+            extensions: OnceLock::new(),
         }
     }
 
@@ -1236,10 +1241,14 @@ impl<H: Host> Runtime<H> {
             LocalRequest::Vulkan { command, block, result } => {
                 status(crate::vulkan::call(self, &|m| self.log(m), mem, command, &block, result))
             }
-            // D787: steamclient64.dll's call, outside every runtime lock.
-            LocalRequest::Steam { op, block, result } => {
-                status(crate::steam::call(&|m| self.log(m), mem, op, &block, result))
-            }
+            // D837: a host extension's call, outside every runtime lock.
+            LocalRequest::Extension { extension, operation, block, result } => status(crate::extension::call(
+                self.extensions.get(),
+                &|m| self.log(m),
+                mem,
+                (extension, operation, &block),
+                result,
+            )),
             // The VA manager is unlocked again before copy-out, which
             // consults it.
             other => {

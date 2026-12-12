@@ -652,28 +652,35 @@ mod local_calls {
     }
 
     #[test]
-    fn steam_call_copies_its_block_in() {
-        // D787: the operation is checked, the block read once, the result
-        // slot probed for alignment only.
+    fn extension_call_copies_its_block_in() {
+        // D837: the block is read once, its size bounded; the result slot is
+        // probed for alignment only; the id's upper half is ignored.
         let m = mem();
         let block: Vec<u8> = (1..=16u64).flat_map(|v| v.to_le_bytes()).collect();
         m.write(NAME, &block).unwrap();
-        let c = RawCall::new(Sysno::MinwineSteam, &[nt_types::steam::op::METHOD, NAME, OUT]);
+        let c = RawCall::new(Sysno::MinwineExtension, &[0xdead_0000_0000_0007, 3, NAME, 128, OUT]);
         assert_eq!(
             local::decode(&c, &m),
-            Ok(LocalRequest::Steam {
-                op: nt_types::steam::op::METHOD,
-                block: core::array::from_fn(|i| i as u64 + 1),
+            Ok(LocalRequest::Extension {
+                extension: 7,
+                operation: 3,
+                block: block.clone(),
                 result: GuestPtr::new(OUT)
             })
         );
-        let call = |a: &[u64]| local::decode(&RawCall::new(Sysno::MinwineSteam, a), &m);
-        assert_eq!(call(&[nt_types::steam::op::COUNT, NAME, OUT]), Err(NtStatus::INVALID_PARAMETER_1));
-        assert_eq!(call(&[u64::MAX, NAME, OUT]), Err(NtStatus::INVALID_PARAMETER_1));
-        assert_eq!(call(&[0, 0, OUT]), Err(NtStatus::ACCESS_VIOLATION));
-        assert_eq!(call(&[0, 0xdead_0000, OUT]), Err(NtStatus::ACCESS_VIOLATION));
-        assert_eq!(call(&[0, NAME, 0]), Err(NtStatus::ACCESS_VIOLATION));
-        assert_eq!(call(&[0, NAME, OUT + 4]), Err(NtStatus::DATATYPE_MISALIGNMENT));
+        let call = |a: &[u64]| local::decode(&RawCall::new(Sysno::MinwineExtension, a), &m);
+        // An empty block reads nothing, even at NULL.
+        assert_eq!(
+            call(&[1, 0, 0, 0, OUT]),
+            Ok(LocalRequest::Extension { extension: 1, operation: 0, block: Vec::new(), result: GuestPtr::new(OUT) })
+        );
+        let max = nt_types::extension::MAX_BLOCK as u64;
+        assert_eq!(call(&[1, 0, NAME, max + 1, OUT]), Err(NtStatus::INVALID_PARAMETER_4));
+        assert_eq!(call(&[1, 0, NAME, u64::MAX, OUT]), Err(NtStatus::INVALID_PARAMETER_4));
+        assert_eq!(call(&[1, 0, 0, 8, OUT]), Err(NtStatus::ACCESS_VIOLATION));
+        assert_eq!(call(&[1, 0, 0xdead_0000, 8, OUT]), Err(NtStatus::ACCESS_VIOLATION));
+        assert_eq!(call(&[1, 0, NAME, 8, 0]), Err(NtStatus::ACCESS_VIOLATION));
+        assert_eq!(call(&[1, 0, NAME, 8, OUT + 4]), Err(NtStatus::DATATYPE_MISALIGNMENT));
     }
 
     #[test]

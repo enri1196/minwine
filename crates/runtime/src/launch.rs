@@ -36,6 +36,8 @@ pub struct Launch {
     /// The terminal command new consoles run (`--new-console-terminal`,
     /// D655 item 2): children get it as [`NEW_CONSOLE_TERMINAL`].
     pub new_console_terminal: Option<String>,
+    /// The embedder's host setup, which children inherit (D837).
+    pub host: crate::extension::HostSetup,
 }
 
 /// The environment variable naming the terminal command of new consoles
@@ -301,6 +303,8 @@ impl<H: Host> Runtime<H> {
             // STARTUPINFO.lpReserved2's bytes, for the child's RuntimeData
             // (D674 item 7).
             runtime_data: req.runtime_data.clone(),
+            // The host extensions and export redirects (D837).
+            host: launch.host.clone(),
         };
 
         // Everything the child needs, prepared before the clone.

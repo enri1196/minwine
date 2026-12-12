@@ -1,0 +1,13 @@
+[package]
+name = "steam-abi"
+description = "The Steam client bridge's shared tables (M11, D787, D837): the extension id, the operations, the interface, export and callback tables steamclient64.dll and the host agree on. no_std, for the guest DLLs too."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+nt-types.workspace = true
+
+[lints]
+workspace = true

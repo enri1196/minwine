@@ -86,7 +86,6 @@ pub mod sdl;
 pub mod shm;
 pub mod signals;
 pub mod socket;
-pub mod steam;
 pub mod terminal;
 pub mod thread;
 pub mod timer;

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-11
 - **Milestone:** M11
-- **Amended by:** D812, D814
+- **Amended by:** D812, D814, D837
 - **Superseded by:** —
 
 **Decision.** Decided by the user (slice 8 brief). It ends a breach of an

@@ -186,8 +186,52 @@ pub fn configure(dll: Dll) {
     if !env("TARGET").contains("windows") {
         return;
     }
+    link_imports(&manifest, &out, dll.imports);
+    for arg in [
+        "-nostdlib".to_string(),
+        "-Wl,--entry=DllMainCRTStartup".into(),
+        format!("-Wl,--image-base={:#x}", dll.image_base),
+        "-Wl,--no-insert-timestamp".into(),
+    ] {
+        println!("cargo:rustc-cdylib-link-arg={arg}");
+    }
+}
 
-    for dep in dll.imports {
+/// Per-program settings: a guest `.exe` minwine installs (D837's
+/// `steam.exe`), a console program entered at `mainCRTStartup`.
+#[derive(Debug)]
+pub struct Exe {
+    /// Preferred image base; must match `docs/abi.md`.
+    pub image_base: u64,
+    /// Sibling guest DLL crates the program imports from (directory names).
+    pub imports: &'static [&'static str],
+}
+
+/// [`configure`] for a program: its imports and link arguments. It has no
+/// `exports.def`.
+pub fn configure_exe(exe: Exe) {
+    let manifest = PathBuf::from(env("CARGO_MANIFEST_DIR"));
+    let out = PathBuf::from(env("OUT_DIR"));
+    println!("cargo:rerun-if-env-changed=DLLTOOL");
+    if !env("TARGET").contains("windows") {
+        return;
+    }
+    link_imports(&manifest, &out, exe.imports);
+    for arg in [
+        "-nostdlib".to_string(),
+        "-Wl,--entry=mainCRTStartup".into(),
+        "-Wl,--subsystem,console".into(),
+        format!("-Wl,--image-base={:#x}", exe.image_base),
+        "-Wl,--no-insert-timestamp".into(),
+    ] {
+        println!("cargo:rustc-link-arg-bins={arg}");
+    }
+}
+
+/// The import libraries of `imports` (sibling crates' `exports.def`) and
+/// the empty libgcc archives, in `out`, which joins the link search path.
+fn link_imports(manifest: &Path, out: &Path, imports: &[&str]) {
+    for dep in imports {
         let dep_def = manifest.join("..").join(dep).join("exports.def");
         println!("cargo:rerun-if-changed={}", dep_def.display());
         let text = std::fs::read_to_string(&dep_def).unwrap_or_else(|e| panic!("{}: {e}", dep_def.display()));
@@ -202,15 +246,6 @@ pub fn configure(dll: Dll) {
         std::fs::write(out.join(lib), EMPTY_ARCHIVE).expect("write empty archive");
     }
     println!("cargo:rustc-link-search=native={}", out.display());
-
-    for arg in [
-        "-nostdlib".to_string(),
-        "-Wl,--entry=DllMainCRTStartup".into(),
-        format!("-Wl,--image-base={:#x}", dll.image_base),
-        "-Wl,--no-insert-timestamp".into(),
-    ] {
-        println!("cargo:rustc-cdylib-link-arg={arg}");
-    }
 }
 
 fn import_lib(def: &Path, lib: &Path) {

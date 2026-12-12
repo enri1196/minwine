@@ -48,13 +48,15 @@ prints a .desktop file running the program through minwine with that id,
 or writes it to FILE with the program's icon beside it as ID.png; it
 installs nothing.
 
---steam turns on the Steam client bridge (D787): the prefix gets minwine's
-steamclient64.dll in C:\\Program Files (x86)\\Steam, and the registry names
-the host's running Steam client, so a game's steam_api64.dll reaches it.
-When the Steam root (~/.steam/root) has Valve's steamclient64.dll, a copy
-of it takes that path and the bridge sits beside it: the game loads
-Valve's signed file, never runs its code, and reaches the bridge through
-its exports (D790).
+--steam turns on the Steam client bridge (D787, D837): the prefix gets
+minwine's steamclient64.dll and steam.exe in C:\\Program Files (x86)\\Steam,
+and minwine runs that steam.exe with the program and its arguments. When
+the host's Steam client runs, steam.exe names it in the registry, as the
+Windows client does, so a game's steam_api64.dll reaches it; then it runs
+the program as its child and exits with its exit code. When the Steam root
+(~/.steam/root) has Valve's steamclient64.dll, a copy of it takes that path
+and the bridge sits beside it: the game loads Valve's signed file, never
+runs its code, and reaches the bridge through its exports (D790).
 
 steam-compat is the entry point Steam calls when minwine is a game's
 compatibility tool (D812, D813; `cargo xtask compat-tool install`): the verbs
@@ -305,7 +307,7 @@ fn run(o: RunOpts) -> ExitCode {
     }
     // This original host main thread owns the platform pump; runtime runs
     // every guest entry (including initial DLL/TLS calls) on registered workers.
-    let r = runtime::run(cfg);
+    let r = runtime::run(cfg, &steam::extension::provide);
     match r {
         // The entry point returned or the guest exited: that is the exit
         // code. Linux keeps its low 8 bits, as the oracle records them.
@@ -351,12 +353,16 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
     {
         prefix.install(&source)?;
     }
-    // D787: the Steam client DLL, from the same directory; D790: with the
-    // user's own Valve-signed one at the client path when Steam has it.
+    // D787: the Steam client DLL and D837's steam.exe, from the same
+    // directory; D790: with the user's own Valve-signed DLL at the client
+    // path when Steam has it.
     let mut steam_signed_client = false;
-    if o.steam
-        && let Some(source) = o.system32.clone().or_else(default_system32)
-    {
+    if o.steam {
+        let source = o
+            .system32
+            .clone()
+            .or_else(default_system32)
+            .ok_or_else(|| std::io::Error::other("--steam: no guest DLL directory beside minwine"))?;
         let valve = valve_steam_client();
         steam_signed_client = prefix.install_steam_client(&source, valve.as_deref())?;
         if !steam_signed_client {
@@ -376,10 +382,18 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
     };
     let mut env = loader_environment(&prefix.user);
     env.extend(o.env.iter().cloned());
+    // D837: under --steam the process is steam.exe, which runs the program.
+    let (image_path, args, host) = if o.steam {
+        let mut args = vec![image_path];
+        args.extend(o.args.iter().cloned());
+        (steam::client_dir_path(steam_abi::HELPER_EXE), args, steam_host(steam_signed_client))
+    } else {
+        (image_path, o.args.clone(), runtime::extension::HostSetup::default())
+    };
     Ok(runtime::RunConfig {
         image_path,
         current_directory,
-        args: o.args.clone(),
+        args,
         env,
         drive_c: prefix.drive_c,
         system32: o.system32.clone(),
@@ -389,16 +403,30 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
         app_id: o.app_id.clone(),
         console: o.console,
         new_console_terminal: new_console_terminal(o.new_console_terminal.clone(), std::env::current_exe().ok()),
-        steam: o.steam,
-        steam_signed_client,
+        host,
     })
+}
+
+/// D837: what `--steam` asks of the runtime: the Steam extension, and with
+/// the user's Valve-signed client DLL (D790) its exports redirected to the
+/// bridge beside it.
+fn steam_host(signed_client: bool) -> runtime::extension::HostSetup {
+    let redirects = if signed_client {
+        vec![runtime::modules::ExportRedirect {
+            module: steam::client_dll_path(),
+            target: steam::client_dir_path(steam_abi::BRIDGE_DLL),
+        }]
+    } else {
+        Vec::new()
+    };
+    runtime::extension::HostSetup { extensions: vec![steam_abi::EXTENSION_ID], redirects }
 }
 
 /// D790: the bytes of the user's Valve-signed `steamclient64.dll`, in the
 /// Steam root `~/.steam/root`, when it is a PE32+ x64 DLL. Read only.
 fn valve_steam_client() -> Option<Vec<u8>> {
     let home = PathBuf::from(std::env::var_os("HOME")?);
-    let bytes = std::fs::read(home.join(".steam/root").join(nt_layer::steam::CLIENT_DLL)).ok()?;
+    let bytes = std::fs::read(home.join(".steam/root").join(steam_abi::CLIENT_DLL)).ok()?;
     prefix::is_pe32plus_dll(&bytes).then_some(bytes)
 }
 

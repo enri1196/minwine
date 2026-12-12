@@ -289,7 +289,6 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 159 | MinwineVulkan | Local | 3 |
 | 160 | NtQuerySystemInformationEx | Broker | 6 |
 | 161 | MinwinePowerInformation | Broker | 3 |
-| 162 | MinwineSteam | Local | 3 |
 | 163 | NtGetContextThread | Broker | 2 |
 | 164 | NtSetContextThread | Broker | 2 |
 | 165 | NtAdjustPrivilegesToken | Broker | 6 |
@@ -299,3 +298,4 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 169 | NtSetInformationJobObject | Broker | 4 |
 | 170 | NtQueryInformationJobObject | Broker | 5 |
 | 171 | NtFlushProcessWriteBuffers | Local | 0 |
+| 172 | MinwineExtension | Local | 5 |

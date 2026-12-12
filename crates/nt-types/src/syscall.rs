@@ -305,9 +305,8 @@ syscalls! {
     // per processor (M10, The Witcher 3): level, output, length. ntdll's
     // `NtPowerInformation` stays unexported (wontfix, D436).
     161 MinwinePowerInformation     Broker  3;
-    // D787: steamclient64.dll's one call (M11, `nt_types::steam`):
-    // operation, argument block, result slot.
-    162 MinwineSteam                Local   3;
+    // 162 retired: MinwineSteam (D787), replaced by the generic
+    // MinwineExtension (172, D837).
     // D792: another thread's context (M11, God of War Ragnarok): only a
     // thread that has not passed its start gate; ntdll answers for the
     // calling thread itself.
@@ -325,6 +324,9 @@ syscalls! {
     // D832: a process-wide write barrier (M11, The Last of Us Part I):
     // `membarrier` on the host's threads of the process.
     171 NtFlushProcessWriteBuffers  Local   0;
+    // D837: a host extension the embedder registered (`nt_types::extension`):
+    // extension id, operation, argument block, its size, result slot.
+    172 MinwineExtension            Local   5;
 }
 
 impl Sysno {
@@ -535,10 +537,8 @@ mod tests {
         assert_eq!(Sysno::from_raw(161), Some(Sysno::MinwinePowerInformation));
         assert_eq!(Sysno::MinwinePowerInformation.desc().class, Class::Broker);
         assert_eq!(Sysno::MinwinePowerInformation.desc().argc, 3);
-        // D787: appended after 161.
-        assert_eq!(Sysno::from_raw(162), Some(Sysno::MinwineSteam));
-        assert_eq!(Sysno::MinwineSteam.desc().class, Class::Local);
-        assert_eq!(Sysno::MinwineSteam.desc().argc, 3);
+        // D787's 162 is retired (D837): never reused.
+        assert_eq!(Sysno::from_raw(162), None);
         // D792: appended after 162.
         assert_eq!(Sysno::from_raw(163), Some(Sysno::NtGetContextThread));
         assert_eq!(Sysno::from_raw(164), Some(Sysno::NtSetContextThread));
@@ -555,7 +555,11 @@ mod tests {
         assert_eq!(Sysno::from_raw(171), Some(Sysno::NtFlushProcessWriteBuffers));
         assert_eq!(Sysno::NtFlushProcessWriteBuffers.desc().class, Class::Local);
         assert_eq!(Sysno::NtFlushProcessWriteBuffers.desc().argc, 0);
-        assert_eq!(Sysno::from_raw(172), None);
+        // D837: appended after 171.
+        assert_eq!(Sysno::from_raw(172), Some(Sysno::MinwineExtension));
+        assert_eq!(Sysno::MinwineExtension.desc().class, Class::Local);
+        assert_eq!(Sysno::MinwineExtension.desc().argc, 5);
+        assert_eq!(Sysno::from_raw(173), None);
     }
 
     #[test]

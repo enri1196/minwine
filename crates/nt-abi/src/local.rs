@@ -299,12 +299,15 @@ pub enum LocalRequest {
         block: [u64; nt_types::vulkan::BLOCK_SLOTS],
         result: GuestPtr<u64>,
     },
-    /// `MinwineSteam(Op, Block, Result)` (D787): an operation of
-    /// `nt_types::steam::op`, its argument block copied in, and the slot
-    /// its result goes to.
-    Steam {
-        op: u64,
-        block: [u64; nt_types::steam::BLOCK_SLOTS],
+    /// `MinwineExtension(Extension, Operation, Block, BlockSize, Result)`
+    /// (D837): a host extension's id, an operation the extension defines,
+    /// its argument block copied in (at most
+    /// [`nt_types::extension::MAX_BLOCK`] bytes), and the slot its result
+    /// goes to.
+    Extension {
+        extension: u32,
+        operation: u64,
+        block: Vec<u8>,
         result: GuestPtr<u64>,
     },
     /// `NtResetWriteWatch(ProcessHandle, BaseAddress, RegionSize)` (D730).
@@ -850,18 +853,23 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
             let block = core::array::from_fn(|i| u64::from_le_bytes(bytes[8 * i..8 * i + 8].try_into().unwrap()));
             Ok(LocalRequest::Vulkan { command, block, result })
         }
-        // D787: the same shape as MinwineVulkan's; an unknown operation is
-        // refused before anything is read.
-        Sysno::MinwineSteam => {
-            let op = Some(a[0]).filter(|&o| o < nt_types::steam::op::COUNT).ok_or(NtStatus::INVALID_PARAMETER_1)?;
-            let result = out_ptr(a[2], 8)?;
-            if a[1] == 0 {
-                return Err(NtStatus::ACCESS_VIOLATION);
+        // D837: the id is a ULONG (its upper half undefined); the block is
+        // copied in once, here. Whether anything is registered under the id
+        // is the runtime's to say.
+        Sysno::MinwineExtension => {
+            let size = usize::try_from(a[3])
+                .ok()
+                .filter(|&n| n <= nt_types::extension::MAX_BLOCK)
+                .ok_or(NtStatus::INVALID_PARAMETER_4)?;
+            let result = out_ptr(a[4], 8)?;
+            let mut block = vec![0u8; size];
+            if size != 0 {
+                if a[2] == 0 {
+                    return Err(NtStatus::ACCESS_VIOLATION);
+                }
+                mem.read(a[2], &mut block)?;
             }
-            let mut bytes = [0u8; 8 * nt_types::steam::BLOCK_SLOTS];
-            mem.read(a[1], &mut bytes)?;
-            let block = core::array::from_fn(|i| u64::from_le_bytes(bytes[8 * i..8 * i + 8].try_into().unwrap()));
-            Ok(LocalRequest::Steam { op, block, result })
+            Ok(LocalRequest::Extension { extension: a[0] as u32, operation: a[1], block, result })
         }
         _ => Err(NtStatus::NOT_IMPLEMENTED),
     }

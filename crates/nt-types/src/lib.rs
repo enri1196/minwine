@@ -10,6 +10,7 @@
 pub mod abi;
 pub mod console;
 pub mod create_process;
+pub mod extension;
 pub mod fastsync;
 pub mod file;
 pub mod http;
@@ -19,7 +20,6 @@ pub mod registry;
 pub mod section;
 pub mod socket;
 pub mod status;
-pub mod steam;
 pub mod sync;
 pub mod syscall;
 pub mod vulkan;
