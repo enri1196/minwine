@@ -85,6 +85,21 @@ pub mod op {
     /// completion that does not fit stays queued: `STATUS_BUFFER_TOO_SMALL`
     /// with the size in `ReturnLength`.
     pub const DRAIN: u32 = 13;
+    /// Handle a request. Input `u32`, a [`super::redirect`] policy: which
+    /// redirects the request's next receive follows (D835).
+    pub const SET_REDIRECTS: u32 = 14;
+}
+
+/// [`op::SET_REDIRECTS`]' policies (D835).
+pub mod redirect {
+    /// None: a redirect response is the final response
+    /// (`INTERNET_FLAG_NO_AUTO_REDIRECT`, `WINHTTP_OPTION_REDIRECT_POLICY_NEVER`).
+    pub const NEVER: u32 = 0;
+    /// Every one but HTTPS to HTTP, the default (D750 item 5).
+    pub const NOT_TO_HTTP: u32 = 1;
+    /// Every one (`INTERNET_FLAG_IGNORE_REDIRECT_TO_HTTP`,
+    /// `WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS`).
+    pub const ALWAYS: u32 = 2;
 }
 
 /// [`SessionHeader::proxy`]: how a session's requests find a proxy.
@@ -272,7 +287,12 @@ pub mod error {
     pub const INCORRECT_HANDLE_STATE: u32 = 12019;
     pub const CANNOT_CONNECT: u32 = 12029;
     pub const CONNECTION_ERROR: u32 = 12030;
+    pub const INVALID_OPTION: u32 = 12009;
+    pub const BAD_OPTION_LENGTH: u32 = 12010;
     pub const HEADER_NOT_FOUND: u32 = 12150;
+    pub const INVALID_HEADER: u32 = 12153;
+    pub const INVALID_QUERY_REQUEST: u32 = 12154;
+    pub const HEADER_ALREADY_EXISTS: u32 = 12155;
     pub const INVALID_SERVER_RESPONSE: u32 = 12152;
     pub const REDIRECT_FAILED: u32 = 12156;
     pub const SECURE_FAILURE: u32 = 12175;

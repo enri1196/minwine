@@ -13,11 +13,29 @@
 //! REDGalaxy64.dll import, asks the same question as sensapi's
 //! `IsNetworkAlive` (D737): window-bridge operation 116 judges the host's
 //! network interfaces. Nothing is sent on the network.
+//!
+//! The HTTP client The Last of Us Part I and Hogwarts Legacy import (M11,
+//! D835): [`client`] (handles, open, connect, request, send, read, close)
+//! over winhttp's host path, `MinwineHttp` and `crates/http`; [`query`]
+//! (`HttpQueryInfo`); [`options`] (`InternetSetOption`,
+//! `InternetQueryOption`); `InternetCreateUrlW` and
+//! `InternetTimeToSystemTimeW` here, over `inet::wininet`.
 
 #![no_std]
 #![allow(non_snake_case)]
 
+extern crate alloc;
+
+mod client;
+mod imports;
+mod options;
+mod query;
+mod text;
+
+use alloc::vec::Vec;
+
 use guest_common::ptr::{self, GuestPtr};
+use imports::ProcessHeap;
 use inet::{Part, Text, Unit, Want};
 use nt_types::abi::{Plain, UrlComponents};
 use nt_types::{NtStatus, RawCall, Sysno, window as op};
@@ -27,8 +45,35 @@ core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")))
 
 guest_common::dll_entry!();
 
-const ERROR_INVALID_PARAMETER: u32 = 87;
-const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
+guest_common::explicit_allocators_only!();
+
+pub(crate) type Bytes = Vec<u8, ProcessHeap>;
+
+pub(crate) fn bytes() -> Bytes {
+    Vec::new_in(ProcessHeap::new())
+}
+
+// Win32 and wininet errors (Learn, wininet.h).
+pub(crate) const ERROR_INVALID_HANDLE: u32 = 6;
+pub(crate) const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
+pub(crate) const ERROR_NOT_SUPPORTED: u32 = 50;
+pub(crate) const ERROR_INVALID_PARAMETER: u32 = 87;
+pub(crate) const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
+pub(crate) const ERROR_INTERNAL_ERROR: u32 = nt_types::http::error::INTERNAL_ERROR;
+pub(crate) const ERROR_INCORRECT_HANDLE_TYPE: u32 = nt_types::http::error::INCORRECT_HANDLE_TYPE;
+pub(crate) const ERROR_INCORRECT_HANDLE_STATE: u32 = nt_types::http::error::INCORRECT_HANDLE_STATE;
+
+/// Set the last error; FALSE.
+pub(crate) fn fail(e: u32) -> u32 {
+    ptr::set_last_error(e);
+    0
+}
+
+/// NULL with the last error set.
+pub(crate) fn fail_null(e: u32) -> u64 {
+    ptr::set_last_error(e);
+    0
+}
 /// `ICU_DECODE`, `ICU_ESCAPE`.
 const ICU_DECODE: u32 = 0x1000_0000;
 const ICU_ESCAPE: u32 = 0x8000_0000;
@@ -167,4 +212,106 @@ pub extern "system" fn InternetGetConnectedState(flags: u64, _reserved: u32) -> 
         GuestPtr::<u32>::new(flags).write(lan | INTERNET_RAS_INSTALLED);
     }
     u32::from(connected)
+}
+
+/// Write `t` as a `SYSTEMTIME` (eight `WORD`s) at `at`.
+pub(crate) fn write_systemtime(at: u64, t: inet::wininet::SystemTime) {
+    let p = GuestPtr::<u16>::new(at);
+    for (i, v) in
+        [t.year, t.month, t.day_of_week, t.day, t.hour, t.minute, t.second, t.milliseconds].into_iter().enumerate()
+    {
+        p.add(i).write(v);
+    }
+}
+
+/// `BOOL InternetTimeToSystemTimeW(LPCWSTR lpszTime, SYSTEMTIME *pst, DWORD
+/// dwReserved)` (D835 item 7): an HTTP date (`inet::wininet::parse_time`);
+/// FALSE with `ERROR_INVALID_PARAMETER` for NULL or a string that is not
+/// one (chosen).
+#[unsafe(no_mangle)]
+pub extern "system" fn InternetTimeToSystemTimeW(time: u64, st: u64, _reserved: u32) -> u32 {
+    if time == 0 || st == 0 {
+        return fail(ERROR_INVALID_PARAMETER);
+    }
+    let text = Url::<u16> { at: time, len: ptr::wcslen(time), _unit: core::marker::PhantomData };
+    match inet::wininet::parse_time(&text) {
+        Some(t) => {
+            write_systemtime(st, t);
+            1
+        }
+        None => fail(ERROR_INVALID_PARAMETER),
+    }
+}
+
+/// A component of `URL_COMPONENTSW` for `InternetCreateUrlW`: NULL is
+/// none; a length of 0 means up to the NUL (Learn).
+fn component_in(p: u64, len: u32) -> Result<Vec<u16, ProcessHeap>, u32> {
+    let mut v = Vec::new_in(ProcessHeap::new());
+    if p == 0 {
+        return Ok(v);
+    }
+    let n = if len == 0 { ptr::wcslen(p) } else { len as usize };
+    v.try_reserve_exact(n).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)?;
+    v.extend((0..n).map(|i| GuestPtr::<u16>::new(p).add(i).read()));
+    Ok(v)
+}
+
+fn create_url(uc: u64, flags: u32, buf: u64, len: u64) -> Result<u32, u32> {
+    if uc == 0 || len == 0 {
+        return Err(ERROR_INVALID_PARAMETER);
+    }
+    let c = GuestPtr::<UrlComponents>::new(uc).read();
+    if c.struct_size as usize != UrlComponents::SIZE {
+        return Err(ERROR_INVALID_PARAMETER);
+    }
+    let scheme = component_in(c.scheme, c.scheme_length)?;
+    let host = component_in(c.host_name, c.host_name_length)?;
+    let user = component_in(c.user_name, c.user_name_length)?;
+    let password = component_in(c.password, c.password_length)?;
+    let path = component_in(c.url_path, c.url_path_length)?;
+    let extra = component_in(c.extra_info, c.extra_info_length)?;
+    let parts = inet::wininet::UrlParts {
+        scheme: &scheme,
+        scheme_id: c.n_scheme,
+        host: &host,
+        port: c.port,
+        user: &user,
+        password: &password,
+        path: &path,
+        extra: &extra,
+    };
+    let mut url: Vec<u16, ProcessHeap> = Vec::new_in(ProcessHeap::new());
+    let mut oom = false;
+    let n = inet::wininet::create_url(&parts, flags & ICU_ESCAPE != 0, |u| {
+        if url.try_reserve(1).is_ok() {
+            url.push(u);
+        } else {
+            oom = true;
+        }
+    })?;
+    if oom {
+        return Err(ERROR_NOT_ENOUGH_MEMORY);
+    }
+    if buf == 0 || (ptr::read_u32(len) as usize) <= n {
+        // Learn: the size needed in bytes, the NUL included.
+        ptr::write_u32(len, ((n + 1) * 2) as u32);
+        return Err(ERROR_INSUFFICIENT_BUFFER);
+    }
+    let out = GuestPtr::<u16>::new(buf);
+    for (i, &u) in url.iter().enumerate() {
+        out.add(i).write(u);
+    }
+    out.add(n).write(0);
+    ptr::write_u32(len, n as u32);
+    Ok(1)
+}
+
+/// `BOOL InternetCreateUrlW(LPURL_COMPONENTSW lpUrlComponents, DWORD
+/// dwFlags, LPWSTR lpszUrl, LPDWORD lpdwUrlLength)` (D835 item 8):
+/// `lpdwUrlLength` is the buffer's size in characters; it gets the URL's
+/// length without the NUL, or with `ERROR_INSUFFICIENT_BUFFER` the bytes
+/// needed (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn InternetCreateUrlW(uc: u64, flags: u32, buf: u64, len: u64) -> u32 {
+    create_url(uc, flags, buf, len).unwrap_or_else(fail)
 }

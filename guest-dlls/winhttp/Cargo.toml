@@ -16,7 +16,7 @@ bench = false
 nt-types.workspace = true
 guest-common.workspace = true
 inet.workspace = true
-certs.workspace = true
+machine-roots.workspace = true
 
 [build-dependencies]
 guest-build.workspace = true

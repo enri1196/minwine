@@ -257,6 +257,7 @@ pub fn fit(cap: u32, len: usize) -> Result<(), u32> {
 }
 
 pub mod winhttp;
+pub mod wininet;
 
 #[cfg(test)]
 mod tests;

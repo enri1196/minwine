@@ -811,7 +811,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   GdiTransparentBlt and GdiGradientFill; no dithering below 24 bpp),
   sensapi.dll (IsNetworkAlive from the host's network interfaces;
   IsDestinationReachableA/W are ERROR_CALL_NOT_IMPLEMENTED as on Vista and
-  later), wininet.dll (InternetCrackUrlA/W only), userenv.dll
+  later), wininet.dll (InternetCrackUrlA/W; its HTTP client came with
+  D835), userenv.dll
   (GetUserProfileDirectoryW: the prefix user's profile for every token) and
   bcryptprimitives.dll (ProcessPrng from `\Device\CNG`).
 - The functions the targets and the corpus reached after the absent DLLs
@@ -932,8 +933,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   machine root store. Every operation is a future on the io_uring
   reactor (D751); asynchronous sessions get their completions through a
   per-process completion queue and run their callbacks on one callback
-  thread per process, with no thread per request. Not implemented:
-  WinHttpWriteData,
+  thread per process, with no thread per request. M11 added
+  WinHttpAddRequestHeaders, WinHttpSetOption, WinHttpCheckPlatform and the
+  two proxy queries (D835). Not implemented: WinHttpWriteData, most
   options, authentication, WebSockets, connection reuse across requests,
   the informational callbacks (resolving, connecting, sending); every
   other export is absent and fails closed. No native run yet.
@@ -1009,6 +1011,17 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   4 GiB answer their version (Hogwarts Legacy's 368 MiB exe); a file with
   no resource directory is `ERROR_RESOURCE_TYPE_NOT_FOUND`. Observed in
   native run 48995863837.
+- wininet's HTTP client and five more winhttp functions (M11, D835), for
+  The Last of Us Part I, Hogwarts Legacy and God of War Ragnarok:
+  `InternetOpen`, `InternetConnect`, `HttpOpenRequest`, `HttpSendRequest`,
+  `HttpQueryInfo` (A and W), `HttpAddRequestHeadersW`, `InternetReadFile`,
+  `InternetSetOptionA/W`, `InternetQueryOptionA`, `InternetCloseHandle`,
+  `InternetCreateUrlW` and `InternetTimeToSystemTimeW`, a synchronous
+  layer over winhttp's HTTP stack (the same `MinwineHttp` operations,
+  plus a per-request redirect policy); `WinHttpAddRequestHeaders`,
+  `WinHttpSetOption`, `WinHttpCheckPlatform` and the two proxy queries (no
+  proxy). Asynchronous wininet, FTP, certificate-ignoring flags and body
+  decoding are not implemented. Not observed natively.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

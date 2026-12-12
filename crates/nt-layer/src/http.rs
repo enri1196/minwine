@@ -21,11 +21,13 @@ use guest_mem::GuestPtr;
 /// The process's executor of winhttp's futures (D751 item 1).
 pub use http_client::rt::Exec;
 use http_client::rt::{DEFERRED, Reactor, Signal, Sink};
-use http_client::{Answer, Fail, Op, Proxy, Request, Session, Target};
+use http_client::{Answer, Fail, Op, Proxy, Redirects, Request, Session, Target};
 use nt_abi::{NtReply, Output};
 use nt_types::Handle;
 use nt_types::abi::Plain;
-use nt_types::http::{self as nh, Completion, HeadersHeader, Outcome, Timeouts, error, op, proxy, request_flags};
+use nt_types::http::{
+    self as nh, Completion, HeadersHeader, Outcome, Timeouts, error, op, proxy, redirect, request_flags,
+};
 use nt_types::status::NtStatus;
 use std::collections::{HashMap, VecDeque};
 use std::os::fd::OwnedFd;
@@ -280,7 +282,7 @@ pub(crate) fn request(
     return_length: Option<GuestPtr<u32>>,
 ) -> Result<Done, NtStatus> {
     let reply = |o: Outcome, rest: &[u8]| out(output, output_length, o, &[rest], return_length).map(Done::Reply);
-    if !(op::OPEN_SESSION..=op::DRAIN).contains(&operation) {
+    if !(op::OPEN_SESSION..=op::SET_REDIRECTS).contains(&operation) {
         return Err(NtStatus::INVALID_PARAMETER);
     }
     match operation {
@@ -409,6 +411,21 @@ pub(crate) fn request(
         op::CANCEL => {
             slot.cancel.set();
             return reply(Outcome::ok(0), &[]);
+        }
+        op::SET_REDIRECTS => {
+            let policy = match u32::read_from(&input).ok_or(NtStatus::INVALID_PARAMETER)? {
+                redirect::NEVER => Redirects::Never,
+                redirect::NOT_TO_HTTP => Redirects::NotToHttp,
+                redirect::ALWAYS => Redirects::Always,
+                _ => return Err(NtStatus::INVALID_PARAMETER),
+            };
+            return match lock(&slot.st).req.as_mut() {
+                Some(r) => {
+                    r.redirect_policy = policy;
+                    reply(Outcome::ok(0), &[])
+                }
+                None => reply(failed(error::INCORRECT_HANDLE_STATE), &[]),
+            };
         }
         op::HEADERS => {
             let st = lock(&slot.st);

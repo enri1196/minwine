@@ -3322,7 +3322,8 @@ extended pen, has type byte 0x50 in its handle (Windows' number).
 - **Guest DLLs** msimg32 (forwarders to gdi32's `GdiAlphaBlend`,
   `GdiTransparentBlt`, `GdiGradientFill`), sensapi, wininet, userenv and
   bcryptprimitives, at the bases in the table above. wininet imports
-  nothing; userenv imports ntdll and kernelbase; bcryptprimitives ntdll.
+  ntdll since D835 (it had no imports before); userenv imports ntdll and
+  kernelbase; bcryptprimitives ntdll.
 - **Operation 116** (`nt_types::window::NETWORK`, `[selector]`), sensapi's;
   it does not make the thread a GUI thread. Selector 0 ALIVE: the
   `NETWORK_ALIVE_*` flags of the host's interfaces (`/sys/class/net/*/flags`
@@ -3394,7 +3395,11 @@ extended pen, has type byte 0x50 in its handle (Windows' number).
   Input and output are each at most `MAX_TRANSFER` (1 MiB). The operations
   (`nt_types::http::op`) are 1 OPEN_SESSION, 2 ADD_ROOT, 3 SET_TIMEOUTS,
   4 OPEN_REQUEST, 5 SEND, 6 RECEIVE, 7 HEADERS, 8 AVAILABLE, 9 READ,
-  10 CANCEL, 11 CLOSE, 12 QUEUE and 13 DRAIN (D751). Every output starts
+  10 CANCEL, 11 CLOSE, 12 QUEUE, 13 DRAIN (D751) and 14 SET_REDIRECTS
+  (D835: a request's redirect policy before SEND, a `u32` from
+  `nt_types::http::redirect`, 0 NEVER, 1 NOT_TO_HTTP, the default, 2
+  ALWAYS; another value is `STATUS_INVALID_PARAMETER`, a session id
+  `ERROR_WINHTTP_INCORRECT_HANDLE_TYPE`). Every output starts
   with an `Outcome` (16 bytes: the WinHTTP or Win32 error, 0 for success;
   the TLS failure flags; a count; the redirects followed); OPEN_SESSION and
   OPEN_REQUEST follow it with the `u64` id, HEADERS and a RECEIVE's
@@ -3424,6 +3429,17 @@ extended pen, has type byte 0x50 in its handle (Windows' number).
   discards a queued completion and ends a synchronous call waiting on it
   with that error. Without a ring the waiting thread (the synchronous
   caller, or DRAIN's) runs the executor in turns, at most 10 ms apart.
+
+## M11 wininet.dll's HTTP client (D835)
+
+- **wininet.dll** (`guest-dlls/wininet`, base `0x3FF8_2000_0000`) imports
+  ntdll. Its HTTP client is a guest layer over `158 MinwineHttp`, the
+  operations winhttp.dll uses: `InternetOpen` is OPEN_SESSION (and
+  ADD_ROOT for the machine roots), `HttpOpenRequest` OPEN_REQUEST,
+  SET_TIMEOUTS and SET_REDIRECTS, `HttpSendRequest` SEND and RECEIVE,
+  `HttpQueryInfo` HEADERS, `InternetReadFile` READ, `InternetCloseHandle`
+  CLOSE. Every call is synchronous. An `HINTERNET` is the address of one
+  of wininet's own objects, checked against its table of live handles.
 
 ## M9 private fonts and glyph data (D439)
 

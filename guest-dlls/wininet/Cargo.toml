@@ -1,6 +1,6 @@
 [package]
 name = "wininet"
-description = "Our wininet.dll (M9 Task 46, D737): InternetCrackUrlA and InternetCrackUrlW over crates/inet; the rest of wininet is absent."
+description = "Our wininet.dll (M9 Task 46, D737; M11, D835): InternetCrackUrlA/W over crates/inet, InternetGetConnectedState, and the HTTP client the three M11 games import, its requests on the host through MinwineHttp as winhttp's are."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -16,6 +16,7 @@ bench = false
 nt-types.workspace = true
 guest-common.workspace = true
 inet.workspace = true
+machine-roots.workspace = true
 
 [build-dependencies]
 guest-build.workspace = true

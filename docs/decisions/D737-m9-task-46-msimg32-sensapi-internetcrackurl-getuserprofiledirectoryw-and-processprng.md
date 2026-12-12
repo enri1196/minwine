@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-07
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D835
 - **Superseded by:** —
 
 **Decision.** Five small DLLs become guest DLLs. Each exports only the

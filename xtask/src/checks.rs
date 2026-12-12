@@ -772,7 +772,7 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 58] = [
     ("version.dll", 0x3ff8_1d00_0000, &["ntdll.dll"]),
     ("msimg32.dll", 0x3ff8_1e00_0000, &[]),
     ("sensapi.dll", 0x3ff8_1f00_0000, &[]),
-    ("wininet.dll", 0x3ff8_2000_0000, &[]),
+    ("wininet.dll", 0x3ff8_2000_0000, &["ntdll.dll"]),
     ("userenv.dll", 0x3ff8_2100_0000, &["ntdll.dll", "kernelbase.dll"]),
     ("bcryptprimitives.dll", 0x3ff8_2200_0000, &["ntdll.dll"]),
     ("crypt32.dll", 0x3ff8_2300_0000, &["ntdll.dll", "kernelbase.dll", "bcrypt.dll"]),

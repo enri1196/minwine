@@ -1,11 +1,16 @@
 ; Exports of our winhttp.dll (D750): the twelve functions OpenTTD 15.3
-; imports. Every other winhttp function is absent (D54, D735): a
+; imports, and the five Hogwarts Legacy and God of War Ragnarok import
+; (D835). Every other winhttp function is absent (D54, D735): a
 ; fail-closed thunk for a static import, NULL from GetProcAddress.
 LIBRARY winhttp.dll
 EXPORTS
+WinHttpAddRequestHeaders
+WinHttpCheckPlatform
 WinHttpCloseHandle
 WinHttpConnect
 WinHttpCrackUrl
+WinHttpGetDefaultProxyConfiguration
+WinHttpGetIEProxyConfigForCurrentUser
 WinHttpOpen
 WinHttpOpenRequest
 WinHttpQueryDataAvailable
@@ -13,5 +18,6 @@ WinHttpQueryHeaders
 WinHttpReadData
 WinHttpReceiveResponse
 WinHttpSendRequest
+WinHttpSetOption
 WinHttpSetStatusCallback
 WinHttpSetTimeouts

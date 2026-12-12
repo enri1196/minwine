@@ -369,6 +369,13 @@ plan kernel32.dll|kernelbase.dll|api-ms-win-core-file-*.dll ReOpenFile|CreateSym
 # D796: the ucrtbase and vcruntime140 functions God of War (2018) and
 # God of War Ragnarok import that minwine lacked (msvcp140's are M8's).
 plan ucrtbase.dll|api-ms-win-crt-*.dll _chmod|_ctime64|_filelengthi64|freopen|_mbschr|_mbsnbcpy|_mktemp_s|qsort_s|strncat_s|_telli64|_ui64tow_s|_utime64|wcsncat_s|wcsrtombs|wcstok|_wcsupr|_wfreopen M11
+
+# ------------------------------------------------------- M11 three games: wininet and winhttp
+# D835: wininet's HTTP client (The Last of Us Part I's W forms, Hogwarts
+# Legacy's A forms) and the five winhttp functions Hogwarts Legacy and God
+# of War Ragnarok import. Every other export of both stays later.
+plan wininet.dll InternetOpenA|InternetOpenW|InternetConnectA|InternetConnectW|HttpOpenRequestA|HttpOpenRequestW|HttpAddRequestHeadersW|HttpSendRequestA|HttpSendRequestW|HttpQueryInfoA|HttpQueryInfoW|InternetReadFile|InternetQueryOptionA|InternetSetOptionA|InternetSetOptionW|InternetCloseHandle|InternetCreateUrlW|InternetTimeToSystemTimeW M11
+plan winhttp.dll WinHttpAddRequestHeaders|WinHttpSetOption|WinHttpCheckPlatform|WinHttpGetDefaultProxyConfiguration|WinHttpGetIEProxyConfigForCurrentUser M11
 plan vcruntime140.dll __intrinsic_setjmp|longjmp|__uncaught_exception|__uncaught_exceptions M11
 
 # ------------------------------------------------------- M11 God of War Win32

@@ -1,0 +1,21 @@
+[package]
+name = "machine-roots"
+description = "winhttp.dll's and wininet.dll's shared code (D750 item 7, D835): the server-authentication roots of the prefix's machine root store, read through ntdll's registry calls."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+# no_std, linked into the two cdylibs: the std test harness cannot link it.
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nt-types.workspace = true
+guest-common.workspace = true
+certs.workspace = true
+
+[lints]
+workspace = true

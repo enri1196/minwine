@@ -14,7 +14,10 @@
 //!   asynchronous operation) waits on, drains, and turns into status
 //!   callbacks.
 //! - [`crack`]: `WinHttpCrackUrl`; [`query`]: `WinHttpQueryHeaders`;
-//!   [`roots`]: the prefix's machine root store for TLS.
+//!   the `machine-roots` crate: the prefix's machine root store for TLS
+//!   (shared with wininet, D835); [`options`]:
+//!   `WinHttpAddRequestHeaders`, `WinHttpSetOption` and the proxy and
+//!   platform queries (D835).
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -23,8 +26,8 @@ extern crate alloc;
 
 mod crack;
 mod imports;
+mod options;
 mod query;
-mod roots;
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -154,6 +157,15 @@ struct Inet {
     ended: bool,
     /// `MinwineHttp`'s `HEADERS` answer after the response arrived.
     headers: Option<Bytes>,
+    /// The timeouts the host holds for this session or request (D835).
+    timeouts: nh::Timeouts,
+    /// A connect's session handle (D835).
+    session: u64,
+    /// A session's or a request's `nh::redirect` policy (D835).
+    redirects: u32,
+    /// A request's headers from `WinHttpAddRequestHeaders`: `Name: value`
+    /// lines, each ended by CRLF, sent before each send's own (D835).
+    added: Bytes,
 }
 
 impl Inet {
@@ -174,6 +186,10 @@ impl Inet {
             closing: false,
             ended: false,
             headers: None,
+            timeouts: nh::Timeouts::DEFAULT,
+            session: 0,
+            redirects: nh::redirect::NOT_TO_HTTP,
+            added: bytes(),
         }
     }
 }
@@ -662,7 +678,10 @@ fn open(agent: u64, access: u32, proxy: u64, bypass: u64, flags: u32) -> Result<
         return Err(r.error);
     }
     let id = u64::read_from(&rest).ok_or(ERROR_WINHTTP_INTERNAL_ERROR)?;
-    roots::add_machine_roots(id);
+    // The prefix's machine roots for TLS (D750 item 7).
+    machine_roots::for_each_server_root(|cert| {
+        let _ = call(id, op::ADD_ROOT, cert, Outcome::SIZE);
+    });
     insert(Inet::new(Kind::Session, flags & WINHTTP_FLAG_ASYNC != 0, id, Callback::default()), id)
 }
 
@@ -738,6 +757,7 @@ pub extern "system" fn WinHttpConnect(session: u64, server: u64, port: u64, rese
             return Err(ERROR_INVALID_PARAMETER);
         }
         let mut o = Inet::new(Kind::Connect, asynchronous, host, cb);
+        o.session = session;
         o.server = name;
         o.port = port as u16;
         let h = insert(o, 0)?;
@@ -772,11 +792,15 @@ fn open_request(
     accept: u64,
     flags: u32,
 ) -> Result<u64, u32> {
-    let (asynchronous, session, cb, port, server) = with_kind(connect, Kind::Connect, |o| {
+    let (asynchronous, session, cb, port, server, parent) = with_kind(connect, Kind::Connect, |o| {
         let mut s = bytes();
         s.extend_from_slice(&o.server);
-        (o.asynchronous, o.host, o.cb, o.port, s)
+        (o.asynchronous, o.host, o.cb, o.port, s, o.session)
     })?;
+    // The session's timeouts (the host copies them into the request) and
+    // redirect policy (D835).
+    let (timeouts, redirects) =
+        with_any(parent, |o| (o.timeouts, o.redirects)).unwrap_or((nh::Timeouts::DEFAULT, nh::redirect::NOT_TO_HTTP));
     let known = WINHTTP_FLAG_SECURE
         | WINHTTP_FLAG_ESCAPE_PERCENT
         | WINHTTP_FLAG_NULL_CODEPAGE
@@ -852,9 +876,23 @@ fn open_request(
         }
         u64::read_from(&rest).ok_or(ERROR_WINHTTP_INTERNAL_ERROR)
     })();
+    let made = made.and_then(|id| {
+        if redirects != nh::redirect::NOT_TO_HTTP {
+            let r = outcome(id, op::SET_REDIRECTS, &redirects.to_le_bytes());
+            if r.error != 0 {
+                let _ = call(id, op::CLOSE, &[], Outcome::SIZE);
+                return Err(r.error);
+            }
+        }
+        Ok(id)
+    });
     match made {
         Ok(id) => {
-            with_any(h, |o| o.host = id);
+            with_any(h, |o| {
+                o.host = id;
+                o.timeouts = timeouts;
+                o.redirects = redirects;
+            });
         }
         Err(e) => {
             drop(HANDLES.remove(h));
@@ -908,7 +946,11 @@ pub extern "system" fn WinHttpSetTimeouts(h: u64, resolve: u32, connect: u32, se
         let mut rec = [0u8; 16];
         t.write_to(&mut rec);
         let r = outcome(host, op::SET_TIMEOUTS, &rec);
-        if r.error != 0 { Err(r.error) } else { Ok(1) }
+        if r.error != 0 {
+            return Err(r.error);
+        }
+        with_any(h, |o| o.timeouts = t);
+        Ok(1)
     })();
     r.unwrap_or_else(fail)
 }
@@ -938,14 +980,22 @@ fn send_request(
     total: u32,
     context: u64,
 ) -> Result<u32, u32> {
-    let (host, asynchronous) = with_kind(h, Kind::Request, |o| {
-        if o.busy || o.phase == SENT { Err(ERROR_WINHTTP_INCORRECT_HANDLE_STATE) } else { Ok((o.host, o.asynchronous)) }
+    let (host, asynchronous, mut text) = with_kind(h, Kind::Request, |o| {
+        if o.busy || o.phase == SENT {
+            return Err(ERROR_WINHTTP_INCORRECT_HANDLE_STATE);
+        }
+        // The headers WinHttpAddRequestHeaders added come first (D835).
+        let mut added = bytes();
+        added.try_reserve(o.added.len()).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)?;
+        added.extend_from_slice(&o.added);
+        Ok((o.host, o.asynchronous, added))
     })??;
-    let text = match (headers, headers_len) {
+    let own = match (headers, headers_len) {
         (0, _) | (_, 0) => bytes(),
         (p, u32::MAX) => utf8(p, None)?,
         (p, n) => utf8(p, Some(n as usize))?,
     };
+    push(&mut text, &own)?;
     let (optional, optional_len) = if optional == 0 || optional_len == 0 { (0, 0) } else { (optional, optional_len) };
     if total != 0 && total < optional_len {
         return Err(ERROR_INVALID_PARAMETER);

@@ -252,10 +252,26 @@ struct Live {
     early: Option<hyper::Result<Response<Incoming>>>,
 }
 
+/// Which redirects a request follows (D835): WinHTTP's
+/// `WINHTTP_OPTION_REDIRECT_POLICY` and `WINHTTP_DISABLE_REDIRECTS`,
+/// wininet's `INTERNET_FLAG_NO_AUTO_REDIRECT` and
+/// `INTERNET_FLAG_IGNORE_REDIRECT_TO_HTTP`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Redirects {
+    /// None: the redirect response is the final response.
+    Never,
+    /// Every one but HTTPS to HTTP (Windows' default, D750 item 5).
+    #[default]
+    NotToHttp,
+    /// Every one.
+    Always,
+}
+
 /// One WinHTTP request.
 pub struct Request {
     session: Arc<Session>,
     pub timeouts: Timeouts,
+    pub redirect_policy: Redirects,
     target: Target,
     url: Url,
     method: Method,
@@ -428,6 +444,7 @@ impl Request {
         Ok(Request {
             session,
             timeouts,
+            redirect_policy: Redirects::default(),
             url,
             method,
             target,
@@ -662,15 +679,16 @@ impl Request {
         b.body(Full::new(self.body.clone())).map_err(|_| Fail::err(error::INVALID_PARAMETER))
     }
 
-    /// The URL a response redirects to, under Windows' default policy
-    /// (D750 item 5), if it is followed.
+    /// The URL a response redirects to, if it is followed under the
+    /// request's policy (D750 item 5, D835).
     fn redirect(&self, resp: &Response<Incoming>) -> Option<Url> {
-        if !matches!(resp.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
+        if self.redirect_policy == Redirects::Never || !matches!(resp.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
             return None;
         }
         let loc = resp.headers().get(header::LOCATION)?.to_str().ok()?;
         let next = self.url.join(loc)?;
-        (!(self.url.secure && !next.secure)).then_some(next)
+        let downgrade = self.url.secure && !next.secure;
+        (!downgrade || self.redirect_policy == Redirects::Always).then_some(next)
     }
 
     /// `WinHttpReceiveResponse`: the final response's headers. Returns the

@@ -291,7 +291,8 @@ static void wininet(void) {
     expect("crack-a-host", aeq(ahost, "files.example.org"), 1);
     expect("crack-a-port", a.nPort, INTERNET_DEFAULT_FTP_PORT);
     expect("crack-a-path", a.dwUrlPathLength, 4);
-    expect("wininet-no-open", GetProcAddress(GetModuleHandleW(L"wininet.dll"), "InternetOpenW") == 0, 1);
+    // InternetOpenW is exported since D835; InternetOpenUrlW is still absent.
+    expect("wininet-no-open-url", GetProcAddress(GetModuleHandleW(L"wininet.dll"), "InternetOpenUrlW") == 0, 1);
 }
 
 // ------------------------------------------------------------ userenv

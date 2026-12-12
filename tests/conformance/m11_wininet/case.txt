@@ -1,0 +1,16 @@
+# M11, D835, self-checking (tests/guest-progs/m11_wininet.c): wininet.dll's
+# HTTP client, the functions The Last of Us Part I (W) and Hogwarts Legacy
+# (A) import, against the program's own loopback HTTP/1.1 server (a winsock
+# thread on 127.0.0.1; nothing leaves the machine). Handles and their
+# hierarchy, state and type errors; open, connect, request, header edits,
+# send, HttpQueryInfo (numbers, text, CUSTOM with the name in the buffer
+# and its index, raw blocks, a SYSTEMTIME, the request headers),
+# InternetReadFile to its TRUE-with-0 end, redirects followed and not, a
+# large body, a timeout, TLS against a plain server and a refused
+# connection, in both the W and the A forms; the options; InternetCreateUrlW
+# and InternetTimeToSystemTimeW. Learn's rules; D835's chosen answers print
+# as observe lines. No native run (the native-run budget was spent, D835).
+exe = m11_wininet.exe
+since = M11
+oracle = no
+timeout-seconds = 60

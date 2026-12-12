@@ -1,0 +1,14 @@
+# M11, D835, self-checking (tests/guest-progs/m11_winhttp_options.c): the
+# five winhttp.dll functions Hogwarts Legacy and God of War Ragnarok import,
+# against the program's own loopback HTTP/1.1 server (a winsock thread on
+# 127.0.0.1; nothing leaves the machine). WinHttpCheckPlatform, the two
+# proxy queries (no proxy), WinHttpAddRequestHeaders' modifiers seen by the
+# server, and WinHttpSetOption: redirect policy on a request and a session,
+# DISABLE_FEATURE's redirects, a receive timeout, context value, secure
+# protocols, decompression, handle kinds and an unknown option. Learn's
+# rules; D835's chosen answers print as observe lines. No native run (the
+# native-run budget was spent, D835).
+exe = m11_winhttp_options.exe
+since = M11
+oracle = no
+timeout-seconds = 60

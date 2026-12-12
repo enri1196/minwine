@@ -370,3 +370,46 @@ fn process_exit_ends_requests_in_flight() {
         rx.recv_timeout(std::time::Duration::from_secs(5)).expect("each connection closed");
     }
 }
+
+#[test]
+fn set_redirects_takes_a_policy_on_a_request() {
+    // D835: wininet's INTERNET_FLAG_NO_AUTO_REDIRECT and WinHTTP's redirect
+    // policy, on the request's next receive.
+    let mut t = T::new("http-redirects");
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for s in l.incoming().flatten() {
+            let mut r = BufReader::new(s.try_clone().unwrap());
+            loop {
+                let mut line = String::new();
+                if r.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
+            }
+            let mut w = s;
+            let _ = write!(w, "HTTP/1.1 302 Found\r\nLocation: /next\r\nContent-Length: 0\r\n\r\n");
+        }
+    });
+    let s = session(&mut t);
+    let (_, r) = request(&mut t, s, port, "/x");
+    // A session, a short input, a policy that does not exist.
+    let never = nh::redirect::NEVER.to_le_bytes();
+    let (st, out) = call(&mut t, s, op::SET_REDIRECTS, &never, 16);
+    assert_eq!((st, outcome(&out).error), (NtStatus::SUCCESS, error::INCORRECT_HANDLE_TYPE));
+    assert_eq!(call(&mut t, r, op::SET_REDIRECTS, &[0, 0], 16).0, NtStatus::INVALID_PARAMETER);
+    assert_eq!(call(&mut t, r, op::SET_REDIRECTS, &7u32.to_le_bytes(), 16).0, NtStatus::INVALID_PARAMETER);
+    assert_eq!(call(&mut t, 999, op::SET_REDIRECTS, &never, 16).0, NtStatus::INVALID_HANDLE);
+    let (st, out) = call(&mut t, r, op::SET_REDIRECTS, &never, 16);
+    assert_eq!((st, outcome(&out)), (NtStatus::SUCCESS, Outcome::ok(0)));
+    let mut send = vec![0u8; 8];
+    nh::SendHeader { headers_len: 0, total: 0 }.write_to(&mut send);
+    assert_eq!(outcome(&call(&mut t, r, op::SEND, &send, 16).1).error, 0);
+    let (_, out) = call(&mut t, r, op::RECEIVE, &[], 0x1000);
+    assert_eq!(outcome(&out), Outcome::ok(0), "no redirect followed");
+    let h = HeadersHeader::read_from(&out[16..]).unwrap();
+    assert_eq!(h.status, 302);
+    assert_eq!(h.redirects_len, 0);
+    assert_eq!(call(&mut t, r, op::CLOSE, &[], 16).0, NtStatus::SUCCESS);
+    assert_eq!(call(&mut t, s, op::CLOSE, &[], 16).0, NtStatus::SUCCESS);
+}

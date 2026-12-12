@@ -14,7 +14,7 @@ pub mod tls;
 pub mod url;
 
 pub use proxy::Proxy;
-pub use request::{Answer, Fail, Head, Op, Request, Session, Target};
+pub use request::{Answer, Fail, Head, Op, Redirects, Request, Session, Target};
 
 #[cfg(test)]
 mod tests;

@@ -6,7 +6,7 @@
 //! waiting thread takes turns (D751 item 1).
 
 use crate::proxy::{Proxy, Server};
-use crate::request::{Answer, Fail, Op, Request, Session, Target};
+use crate::request::{Answer, Fail, Op, Redirects, Request, Session, Target};
 use crate::rt::{Exec, Reactor, Sink};
 use crate::url::{Escape, Url, request_target};
 use nt_types::http::{Timeouts, error, secure};
@@ -454,6 +454,32 @@ fn redirects_followed_and_bounded() {
     assert_eq!(r.redirects(), [format!("http://127.0.0.1:{port}/plain")]);
     let looped = fetch(&session(), target(false, "127.0.0.1", port, "GET", "/loop"), "", b"");
     assert_eq!(looped.err(), Some(Fail::err(error::REDIRECT_FAILED)));
+}
+
+#[test]
+fn a_request_that_follows_no_redirect_answers_the_redirect() {
+    // D835: wininet's INTERNET_FLAG_NO_AUTO_REDIRECT, WinHTTP's
+    // WINHTTP_OPTION_REDIRECT_POLICY_NEVER.
+    let port = http_server();
+    let e = exec();
+    let mut r = Request::open(session(), target(false, "127.0.0.1", port, "GET", "/redirect")).unwrap();
+    r.redirect_policy = Redirects::Never;
+    let (r, a) = run(&e, r, Op::Send { headers: String::new(), body: Vec::new() });
+    a.unwrap();
+    let (r, a) = run(&e, r, Op::Receive);
+    assert_eq!(a, Ok(Answer::Received(0)));
+    let head = r.head().unwrap();
+    assert_eq!(head.status, 302);
+    assert!(head.headers.iter().any(|(n, v)| n == "location" && v == "plain"));
+    assert!(r.redirects().is_empty());
+    // The loop that fails under the default policy ends at its first answer.
+    let mut r = Request::open(session(), target(false, "127.0.0.1", port, "GET", "/loop")).unwrap();
+    r.redirect_policy = Redirects::Never;
+    let (r, a) = run(&e, r, Op::Send { headers: String::new(), body: Vec::new() });
+    a.unwrap();
+    let (r, a) = run(&e, r, Op::Receive);
+    assert_eq!(a, Ok(Answer::Received(0)));
+    assert_eq!(r.head().unwrap().status, 302);
 }
 
 #[test]

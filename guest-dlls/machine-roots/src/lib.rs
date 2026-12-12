@@ -1,14 +1,30 @@
-//! The prefix's machine root store for TLS (D750 item 7): each
+//! winhttp.dll's and wininet.dll's shared code: the prefix's machine root
+//! store for TLS (D750 item 7, D835). Each
 //! `HKLM\SOFTWARE\Microsoft\SystemCertificates\ROOT\Certificates\<SHA-1>`
 //! `Blob` (D739 item 5) whose certificate may authenticate servers is
-//! handed to the session with `ADD_ROOT`, besides the host's CA bundle.
+//! given to the caller, which hands it to its session with `ADD_ROOT`,
+//! besides the host's CA bundle.
+//!
+//! Each DLL links its own copy. Nothing here is `#[no_mangle]` (D11).
+
+#![no_std]
+#![allow(non_snake_case)]
+
+extern crate alloc;
+
+mod imports;
 
 use guest_common::ptr::addr_of;
 use nt_types::abi::{BuffPtr, KeyBasicInformation, KeyValuePartialInformation, ObjectAttributes, Plain, UnicodeString};
-use nt_types::http::{Outcome, op};
 
-use crate::imports as k;
-use crate::{Bytes, bytes, call};
+use imports as k;
+use imports::ProcessHeap;
+
+type Bytes = alloc::vec::Vec<u8, ProcessHeap>;
+
+fn bytes() -> Bytes {
+    alloc::vec::Vec::new_in(ProcessHeap::new())
+}
 
 const OBJ_CASE_INSENSITIVE: u32 = 0x40;
 const KEY_READ: u32 = 0x2_0019;
@@ -76,8 +92,8 @@ fn query(mut f: impl FnMut(&mut Bytes, &mut u32) -> u32) -> Option<Bytes> {
     }
 }
 
-/// Add each server-authentication root of the machine store to `session`.
-pub fn add_machine_roots(session: u64) {
+/// `f` on the DER of each server-authentication root of the machine store.
+pub fn for_each_server_root(mut f: impl FnMut(&[u8])) {
     let Some(store) = open_key(0, &ROOT_STORE) else { return };
     for i in 0..MAX_ROOTS {
         let Some(info) = query(|b, got| {
@@ -88,8 +104,7 @@ pub fn add_machine_roots(session: u64) {
         let Some(head) = KeyBasicInformation::read_from(&info) else { break };
         let at = KeyBasicInformation::SIZE;
         let Some(raw) = info.get(at..at + head.name_length as usize) else { break };
-        let mut name: alloc::vec::Vec<u16, crate::imports::ProcessHeap> =
-            alloc::vec::Vec::new_in(crate::imports::ProcessHeap::new());
+        let mut name: alloc::vec::Vec<u16, ProcessHeap> = alloc::vec::Vec::new_in(ProcessHeap::new());
         if name.try_reserve_exact(raw.len() / 2).is_err() {
             break;
         }
@@ -115,6 +130,6 @@ pub fn add_machine_roots(session: u64) {
         if usage.is_some_and(|u| !u.windows(SERVER_AUTH.len()).any(|w| w == SERVER_AUTH)) {
             continue;
         }
-        let _ = call(session, op::ADD_ROOT, cert, Outcome::SIZE);
+        f(cert);
     }
 }
