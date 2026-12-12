@@ -1,0 +1,199 @@
+name: m11-three-games-windows
+
+# M11 native-Windows observation for the three games (The Last of Us Part I,
+# Hogwarts Legacy, God of War Ragnarok): the Win32, CRT, dialog, signature
+# and large-image behaviour their imports need that no filed run shows.
+# Manual only: evidence collection, never run on push or pull request. No
+# game runs here: only minwine's own probe programs.
+#
+# Job `build` (Linux, pinned llvm-mingw) builds the probes the same way
+# `cargo xtask guest-progs` does. It also makes the signature probe's
+# inputs: hello.exe as built (m11_unsigned.exe), and hello.exe signed with a
+# throwaway self-signed code-signing certificate made in the job
+# (m11_signed.exe), by tools/authenticode/sign.py (Python standard library
+# and the openssl command line; the key never leaves the job). When the
+# runner's apt has osslsigncode, it checks that file independently and
+# signs a second copy with the same key (m11_signed_osslsigncode.exe); the
+# probe reports that file absent otherwise. Everything is retained with its
+# SHA256 and the commit it was built from.
+#
+# Job `run` (windows-2025) checks the hashes, runs each probe with a 300 s
+# limit, and retains its stdout, stderr and exit code with a SHA256SUMS
+# file, as one artifact `m11-three-games-windows-<run id>`.
+#
+#   m11_sysinfo_probe.exe    GetLogicalProcessorInformation (buffer
+#                            protocol, kinds and their order, caches, against
+#                            the Ex form), FlushProcessWriteBuffers,
+#                            K32GetPerformanceInfo, the toolhelp process and
+#                            thread walks, the NUMA functions,
+#                            K32EnumProcessModulesEx and
+#                            K32GetModuleFileNameExA, GetProcessHandleCount,
+#                            GetCurrentPackageId, kernel32's Reg* exports
+#   m11_nls_probe.exe        Get{Number,Currency,Date,Time}FormatEx in several
+#                            locales, CompareStringEx, EnumSystemLocalesEx,
+#                            the geo functions, ResolveLocaleName, the
+#                            default-locale relations
+#   m11_filemem_probe.exe    ReOpenFile, VirtualAlloc2, VirtualAlloc2FromApp,
+#                            NtAllocateVirtualMemoryEx, CreateSymbolicLinkW
+#                            with and without the privilege and the
+#                            unprivileged flag
+#   m11_crt_probe.exe        ucrtbase _wtoi64, the _stat/_fstat variants,
+#                            rename, _heapchk, _time32; vcruntime __RTtypeid,
+#                            __std_type_info_name; msvcp140 _Mtx/_Cnd/_Thrd,
+#                            _Locimp and codecvt<wchar_t>
+#   m11_msgbox_probe.exe     MessageBoxW's size and place for short, long and
+#                            multi-line messages, owned and unowned; each box
+#                            closed by the probe
+#   m11_signature_probe.exe  imagehlp's certificate table, crypt32's message
+#                            verification, decoding, EKU, time validity and
+#                            stores, WinVerifyTrust and the WTHelper walk, on
+#                            the signed, unsigned and tampered copies and on
+#                            Windows files from a fixed list
+#   m11_large_image_probe.exe  LoadLibraryExW, NtCreateSection(SEC_IMAGE),
+#                            CreateProcessW and GetFileVersionInfoW against
+#                            SizeOfImage around 2 GiB, 256 MiB of section
+#                            data and overlays past 256 MiB and 4 GiB (D831)
+#
+# The probes print relations and Windows' own constants only: no address,
+# pid, path, SID, user or machine name of the runner, and no count or size
+# of its hardware. The job makes no verdict.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Pinned toolchain for guest DLLs and test programs (same pin as ci.yml, D15).
+  LLVM_MINGW_VERSION: "20261006"
+  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe"
+
+jobs:
+  build:
+    name: build the M11 three-games probes with the pinned llvm-mingw
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+
+      - name: Install llvm-mingw
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$LLVM_MINGW_VERSION" -R mstorsjo/llvm-mingw \
+            -p "llvm-mingw-${LLVM_MINGW_VERSION}-ucrt-ubuntu-*-x86_64.tar.xz" -D "$RUNNER_TEMP"
+          tar -xJf "$RUNNER_TEMP"/llvm-mingw-*.tar.xz -C "$RUNNER_TEMP"
+          echo "$(ls -d "$RUNNER_TEMP"/llvm-mingw-*-x86_64)/bin" >> "$GITHUB_PATH"
+
+      - run: x86_64-w64-mingw32-clang --version
+
+      - name: Build the guest DLLs and test programs
+        run: |
+          cargo xtask guest-dlls --release
+          cargo xtask guest-progs
+
+      - name: Copy the probes and the unsigned input
+        run: |
+          mkdir -p build-output
+          for p in $PROBES; do cp "target/guest-progs/$p.exe" build-output/; done
+          cp target/guest-progs/hello.exe build-output/m11_unsigned.exe
+
+      - name: Sign hello.exe with a throwaway certificate (tools/authenticode/sign.py)
+        run: |
+          openssl version
+          python3 tools/authenticode/sign.py target/guest-progs/hello.exe build-output/m11_signed.exe "$RUNNER_TEMP/sign"
+          cp "$RUNNER_TEMP/sign/cert.pem" build-output/m11_signer_cert.pem
+
+      - name: Cross-check with osslsigncode and sign a second copy (optional)
+        continue-on-error: true
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y osslsigncode
+          osslsigncode --version || true
+          set +e
+          osslsigncode verify -CAfile "$RUNNER_TEMP/sign/cert.pem" -in build-output/m11_signed.exe \
+            > build-output/osslsigncode-verify.txt 2>&1
+          echo "osslsigncode verify exit $?" >> build-output/osslsigncode-verify.txt
+          set -e
+          cat build-output/osslsigncode-verify.txt
+          osslsigncode sign -certs "$RUNNER_TEMP/sign/cert.pem" -key "$RUNNER_TEMP/sign/key.pem" -h sha256 \
+            -in target/guest-progs/hello.exe -out build-output/m11_signed_osslsigncode.exe
+
+      - name: Record the binaries, their hashes and the commit they were built from
+        run: |
+          (cd build-output && sha256sum *.exe *.pem > SHA256SUMS)
+          echo "$GITHUB_SHA" > build-output/source-revision.txt
+          cat build-output/SHA256SUMS build-output/source-revision.txt
+
+      - name: Retain the built binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: m11-three-games-exe-${{ github.run_id }}
+          path: build-output/
+          if-no-files-found: error
+
+  run:
+    name: run the M11 three-games probes on Windows Server 2025
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - name: Download the built binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: m11-three-games-exe-${{ github.run_id }}
+          path: binary
+
+      - name: Check the binaries are the ones that were built
+        shell: pwsh
+        run: |
+          foreach ($line in Get-Content binary/SHA256SUMS) {
+            $expected, $name = $line -split '\s+', 2
+            $name = $name.TrimStart('*')
+            $actual = (Get-FileHash -Algorithm SHA256 "binary/$name").Hash.ToLower()
+            "$name expected $expected actual $actual"
+            if ($actual -ne $expected.ToLower()) { throw "$name hash differs from the build job" }
+          }
+
+      - name: Run each probe and record its outputs
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force evidence | Out-Null
+          Copy-Item binary/source-revision.txt evidence/
+          if (Test-Path binary/osslsigncode-verify.txt) { Copy-Item binary/osslsigncode-verify.txt evidence/ }
+          foreach ($p in $env:PROBES -split ' ') {
+            $exe = (Resolve-Path "binary/$p.exe").Path
+            $start = Get-Date
+            $proc = Start-Process -FilePath $exe -NoNewWindow -PassThru `
+              -RedirectStandardOutput "evidence/$p-stdout.txt" -RedirectStandardError "evidence/$p-stderr.txt"
+            if (-not $proc.WaitForExit(300000)) {
+              $proc.Kill()
+              "timeout" | Out-File -Encoding ascii "evidence/$p-exit.txt"
+            } else {
+              "$($proc.ExitCode)" | Out-File -Encoding ascii "evidence/$p-exit.txt"
+            }
+            "== $p exit $(Get-Content evidence/$p-exit.txt) after $([int]((Get-Date) - $start).TotalSeconds) s"
+            Get-Content "evidence/$p-stdout.txt"
+          }
+
+      - name: Hash the outputs
+        if: always()
+        shell: pwsh
+        run: |
+          Get-ChildItem -Path evidence -File | Where-Object { $_.Name -ne 'SHA256SUMS' } | ForEach-Object {
+            "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())  $($_.Name)"
+          } | Out-File -Encoding ascii evidence/SHA256SUMS
+          Get-Content evidence/SHA256SUMS
+
+      - name: Retain the evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m11-three-games-windows-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: warn
