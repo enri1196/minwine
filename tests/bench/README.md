@@ -63,7 +63,8 @@ failure or any other output fail the run instead of producing a timing.
 Imports must be standard Windows exports, never `Minwine*`: ntdll, kernel32
 and kernelbase, plus the CRT for `printf`, advapi32 for the `registry-*`
 workloads, user32 for the four window-message workloads (D547) and gdi32
-for the `gdi-*` workloads (D741). The `vk-*` workloads load
+for the `gdi-*` workloads (D741). The `math-*` workloads load `ucrtbase.dll` at run
+time (D829). The `vk-*` workloads load
 `vulkan-1.dll` at run time and need a host Vulkan driver (D827).
 
 | workload | what one operation is |
@@ -113,6 +114,19 @@ for the `gdi-*` workloads (D741). The `vk-*` workloads load
 | `vk-set-viewport` | one `vkCmdSetViewport` recorded into a primary command buffer through vulkan-1.dll; the buffer is ended (checked), reset and begun again every 1,000 commands (D827) |
 | `vk-bind-descriptor-sets` | `vk-set-viewport`'s loop with one `vkCmdBindDescriptorSets` of one storage-buffer set for a compute pipeline (D827) |
 | `vk-dispatch` | `vk-set-viewport`'s loop with one `vkCmdDispatch(1, 1, 1)` of that bound compute pipeline (D827) |
+| `math-powf` | one `powf` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829) |
+| `math-pow` | one `pow` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829) |
+| `math-sinf` | one `sinf` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829) |
+| `math-sin` | one `sin` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829) |
+| `math-cosf` | one `cosf` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829) |
+| `math-tanf` | one `tanf` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829) |
+| `math-atan2f` | one `atan2f` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829) |
+| `math-acosf` | one `acosf` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829) |
+| `math-asinf` | one `asinf` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829) |
+| `math-expf` | one `expf` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829) |
+| `math-exp2f` | one `exp2f` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829) |
+| `math-logf` | one `logf` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829) |
+| `math-log` | one `log` call of the engine's own `ucrtbase.dll` (`GetProcAddress`), cycling over 1,024 fixed inputs; the result checked to lie in the function's range (D829) |
 
 The window-message workloads use message-only windows (a parent of
 `HWND_MESSAGE`), so they need no display: Wine and Proton run without

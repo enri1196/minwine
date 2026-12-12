@@ -79,6 +79,18 @@ fn mul_q116(a: i128, b: i128) -> i128 {
     if negative { -q } else { q }
 }
 
+/// `e^r` in Q116 for `|r| < 0.35` in Q116: the degree-27 Taylor polynomial
+/// by Horner's rule, truncating at 2^-116 at each step (relative error below
+/// 2^-110, the module's budget without the reduction). Also used by D829's
+/// `pow` and `exp2` paths.
+pub(super) fn exp_q116(r: i128) -> i128 {
+    let mut p = INV_FACTORIAL_Q116[INV_FACTORIAL_Q116.len() - 1];
+    for c in INV_FACTORIAL_Q116.iter().rev().skip(1) {
+        p = c + mul_q116(p, r);
+    }
+    p
+}
+
 /// `exp(x)` for the finite `x` (bits of format `f`) rounded to nearest
 /// even, when this path decides it within `window` (normally
 /// [`WINDOW`]): the result's bits, always inexact and normal. `None` sends
@@ -113,12 +125,8 @@ pub(super) fn exp_nearest(f: Format, x: u64, window: u32) -> Option<u64> {
     }
     let k = (((xq >> 84) * INV_LN2_Q32) + (1 << 63)) >> 64;
     let r = xq - k * LN2_Q116;
-    let mut p = INV_FACTORIAL_Q116[INV_FACTORIAL_Q116.len() - 1];
-    for c in INV_FACTORIAL_Q116.iter().rev().skip(1) {
-        p = c + mul_q116(p, r);
-    }
     // p is e^r in Q116, in (0.70, 1.42): its leading bit is 115 or 116.
-    let p = p as u128;
+    let p = exp_q116(r) as u128;
     let lead = 127 - p.leading_zeros() as i32;
     let exponent = k as i32 + lead - 116;
     let drop = (lead - f.fraction() as i32) as u32;

@@ -120,7 +120,11 @@ fn finish_outcome_in(
     out: crt::math::Outcome,
     state: State,
 ) -> u64 {
-    let arg2 = if function.takes_exponent() || function.takes_order() {
+    // D829: the second argument is only for a `_matherr` report; no
+    // conversion when there is none.
+    let arg2 = if out.error == Error::None {
+        0.0
+    } else if function.takes_exponent() || function.takes_order() {
         f64::from(exponent)
     } else {
         f64::from_bits(crt::math::convert(format, Format::Binary64, args[1], crt::math::Environment::NEAREST).bits)

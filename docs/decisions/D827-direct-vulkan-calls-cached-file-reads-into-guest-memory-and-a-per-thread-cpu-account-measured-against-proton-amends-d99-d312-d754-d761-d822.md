@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-11
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D829
 - **Superseded by:** —
 
 **Decision.** God of War (2018) ran at 60 % of Proton's frame rate on a

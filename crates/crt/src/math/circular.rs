@@ -19,6 +19,11 @@ pub(super) fn sincos_wide(r: Wide) -> (Wide, Wide) {
 }
 
 pub(super) fn circular(f: Format, fun: Function, x: u64, mode: Rounding) -> Outcome {
+    circular_with(f, fun, x, mode, true)
+}
+
+/// [`circular`], with D829's fast path to nearest when `fast`.
+pub(super) fn circular_with(f: Format, fun: Function, x: u64, mode: Rounding, fast: bool) -> Outcome {
     if f.magnitude(x) == f.infinity() {
         return invalid(f);
     }
@@ -34,6 +39,12 @@ pub(super) fn circular(f: Format, fun: Function, x: u64, mode: Rounding) -> Outc
         return super::exponential::tiny_odd(f, x, fun == Function::Tan, mode);
     }
     let bits = convert(f, Format::Binary64, x, Environment::NEAREST).bits;
+    if fast
+        && mode == Rounding::NearestEven
+        && let Some(out) = super::fast::circular_nearest(f, fun, bits, super::fast::WINDOW)
+    {
+        return finish(f, Outcome::exact(out));
+    }
     let Ok((quadrant, r)) = super::reduction::radians(bits) else {
         // Never guess a quadrant. The D129 interval/CF proof excludes this
         // structural failure for finite inputs; any occurrence fails sampling.

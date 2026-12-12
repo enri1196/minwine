@@ -165,7 +165,8 @@ fn exact_dyadic_power(f: Format, x: u64, y: u64, mode: Rounding, negative: bool)
     Some(Wide::new(u128::from(result), result_exponent as i32 + 120, negative).pack(f, mode))
 }
 
-pub(super) fn power(f: Format, x: u64, y: u64, mode: Rounding) -> Outcome {
+/// `pow`, with D829's fast path to nearest when `fast`.
+pub(super) fn power_with(f: Format, x: u64, y: u64, mode: Rounding, fast: bool) -> Outcome {
     if y == (f.bias() as u64) << f.fraction() {
         return Outcome::exact(x);
     }
@@ -211,6 +212,12 @@ pub(super) fn power(f: Format, x: u64, y: u64, mode: Rounding) -> Outcome {
     if let Some(out) = exact_dyadic_power(f, ax, y, mode, negative) {
         return out;
     }
+    if fast
+        && mode == Rounding::NearestEven
+        && let Some(bits) = super::fast::pow_nearest(f, ax, y, super::fast::WINDOW)
+    {
+        return finish(f, Outcome::exact(f.signed(bits, negative)));
+    }
     let mut result = if odd.is_some() && b.exponent <= 6 {
         let n = b.to_scaled(0) as i32;
         let mut remaining = n.unsigned_abs();
@@ -237,12 +244,17 @@ pub(super) fn power(f: Format, x: u64, y: u64, mode: Rounding) -> Outcome {
 }
 
 pub(super) fn elementary(f: Format, fun: Function, x: u64, y: u64, mode: Rounding) -> Outcome {
+    elementary_with(f, fun, x, y, mode, true)
+}
+
+/// [`elementary`], with D829's fast paths to nearest when `fast`.
+pub(super) fn elementary_with(f: Format, fun: Function, x: u64, y: u64, mode: Rounding, fast: bool) -> Outcome {
     let ax = f.magnitude(x);
     let ay = f.magnitude(y);
     let one = (f.bias() as u64) << f.fraction();
     let negative = f.negative(x);
     if fun == Function::Pow {
-        return power(f, x, y, mode);
+        return power_with(f, x, y, mode, fast);
     }
     if fun == Function::Hypot {
         if ax == 0 {
@@ -297,6 +309,14 @@ pub(super) fn elementary(f: Format, fun: Function, x: u64, y: u64, mode: Roundin
         if ay == 0 || ax == f.infinity() {
             return finish(f, Wide::fixed(HALF_PI).pack_signed(f, mode, negative));
         }
+        // D829: the fixed-point path declines the ratios below 2^-60, which
+        // include the tiny-ratio rule below.
+        if fast
+            && mode == Rounding::NearestEven
+            && let Some(bits) = super::fast::atan2_nearest(f, x, y, super::fast::WINDOW)
+        {
+            return finish(f, Outcome::exact(bits));
+        }
         let numerator = Wide::from_bits(f, x);
         let denominator = Wide::from_bits(f, y);
         let mut ratio = numerator.div(denominator);
@@ -344,6 +364,16 @@ pub(super) fn elementary(f: Format, fun: Function, x: u64, y: u64, mode: Roundin
             }
             Function::Asin | Function::Sinh | Function::Atanh => return super::exponential::tiny_odd(f, x, true, mode),
             _ => {}
+        }
+    }
+    if fast && mode == Rounding::NearestEven {
+        let bits = match fun {
+            Function::Atan => super::fast::atan_nearest(f, x, super::fast::WINDOW),
+            Function::Asin | Function::Acos => super::fast::inverse_sine_nearest(f, fun, x, super::fast::WINDOW),
+            _ => None,
+        };
+        if let Some(bits) = bits {
+            return finish(f, Outcome::exact(bits));
         }
     }
     let a = Wide::from_bits(f, ax);

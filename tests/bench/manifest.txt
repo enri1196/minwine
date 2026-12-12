@@ -58,3 +58,18 @@ file-open-close               ready     guest   bench_file_open_close.exe 50000
 vk-set-viewport               ready     guest   bench_vk_viewport.exe     200000
 vk-bind-descriptor-sets       ready     guest   bench_vk_bind_sets.exe    200000
 vk-dispatch                   ready     guest   bench_vk_dispatch.exe     200000
+# D829: one ucrtbase maths call (found with GetProcAddress, so each engine
+# runs its own ucrtbase), over 1,024 fixed inputs in a range games use.
+math-powf                     ready     guest   bench_math_powf.exe       200000
+math-pow                      ready     guest   bench_math_pow.exe        200000
+math-sinf                     ready     guest   bench_math_sinf.exe       200000
+math-sin                      ready     guest   bench_math_sin.exe        200000
+math-cosf                     ready     guest   bench_math_cosf.exe       200000
+math-tanf                     ready     guest   bench_math_tanf.exe       200000
+math-atan2f                   ready     guest   bench_math_atan2f.exe     200000
+math-acosf                    ready     guest   bench_math_acosf.exe      200000
+math-asinf                    ready     guest   bench_math_asinf.exe      200000
+math-expf                     ready     guest   bench_math_expf.exe       200000
+math-exp2f                    ready     guest   bench_math_exp2f.exe      200000
+math-logf                     ready     guest   bench_math_logf.exe       200000
+math-log                      ready     guest   bench_math_log.exe        200000

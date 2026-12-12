@@ -333,7 +333,11 @@ pub fn publish(flags: u32) {
         return;
     }
     let old = mxcsr();
-    load_mxcsr(old | flags);
+    // D829: most calls find their flags already raised (a game's INEXACT
+    // stays set); LDMXCSR is then a no-op and is skipped.
+    if old | flags != old {
+        load_mxcsr(old | flags);
+    }
     let pending = flags & !(old >> 7);
     if pending == 0 {
         return;

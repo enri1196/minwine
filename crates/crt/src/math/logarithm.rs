@@ -52,6 +52,12 @@ fn normalized(value: &Big, exponent: i32) -> (i128, i32) {
 }
 
 pub(super) fn logarithm(f: Format, fun: Function, x: u64, mode: Rounding) -> Outcome {
+    logarithm_with(f, fun, x, mode, true)
+}
+
+/// [`logarithm`], with D829's fast path for `log`, `log2` and `log10` to
+/// nearest when `fast` (the tests compare both).
+pub(super) fn logarithm_with(f: Format, fun: Function, x: u64, mode: Rounding, fast: bool) -> Outcome {
     let one = (f.bias() as u64) << f.fraction();
     let magnitude = f.magnitude(x);
     let neg = f.negative(x);
@@ -81,6 +87,15 @@ pub(super) fn logarithm(f: Format, fun: Function, x: u64, mode: Rounding) -> Out
     if plus_one && magnitude < ((f.bias() - 54) as u64) << f.fraction() {
         let predecessor = mode == Rounding::Down || (mode == Rounding::TowardZero && !neg);
         let bits = if predecessor { if neg { x + 1 } else { x - 1 } } else { x };
+        return inexact(f, Outcome::exact(bits));
+    }
+    // D829: the fixed-point path, except log2's exact powers of two.
+    if fast
+        && mode == Rounding::NearestEven
+        && !plus_one
+        && !(fun == Function::Log2 && f.normalized(x).0 == 1 << f.fraction())
+        && let Some(bits) = super::fast::log_nearest(f, fun, x, super::fast::WINDOW)
+    {
         return inexact(f, Outcome::exact(bits));
     }
     let (m, e) = f.decode(x);
