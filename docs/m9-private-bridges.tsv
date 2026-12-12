@@ -1,0 +1,21 @@
+# M9 private bridges (M9 Task 01 section 5 of docs/m9-ledger.awk; reconciled by Task 47, D828).
+# New M9 internal obligations with no Windows export: the ledger prints one `minwine-private` row
+# each, disposition M9-private-new, with the owner and status below. Read by docs/m9-ledger.awk;
+# `cargo xtask api-status --check` checks the tests= references as it checks api/status.txt.
+#
+# Columns: bridge <TAB> owner <TAB> status <TAB> decisions <TAB> tests=<id>,<id> <TAB> scope and limits
+#   status   tested | partial, with the words of api/status.txt; the ABI of each is in docs/abi.md
+#            under the decisions named, and the owning task's execution record is the evidence.
+platform-request-family	T03	tested	D230 D231 D232	tests=conformance:m9_platform_video,conformance:m9_callback_abi	the original-main service request family (docs/abi.md "M9 original-main service and callback bridge")
+guest-callback-frame	T03	tested	D230 D231 D232	tests=conformance:m9_callback_abi	the Win64 callback frame and its reentrancy (docs/abi.md, same section)
+window-queue-bridge	T04	tested	D233 D234 D235 D236 D237	tests=conformance:m9_window,conformance:m9_wnd_state	the user32 window bridge and per-thread queues (docs/abi.md "M9 user32 window bridge")
+timer-scheduler-bridge	T08	tested	D253	tests=conformance:m9_timer,conformance:m9_timerqueue	the shared timerfd scheduler (docs/abi.md "M9 timers")
+io-request-family	T09	tested	D255	tests=nt_layer::tests::m9_io,nt_layer::pending::tests,conformance:m9_uring	the pending-request registry, terminal completion and NT decoding (docs/abi.md "M9 read and write requests")
+io-reactor-bridge	T10	tested	D257 D258	tests=conformance:m9_uring,conformance:m9_uring_held,conformance:m9_uring_disabled,conformance:m9_cancel_sync	the io_uring reactor and NtCancelIoFileEx (docs/abi.md "M9 io_uring reactor")
+iocp-packet-bridge	T12	tested	D267 D268 D269	tests=conformance:m9_iocp,conformance:m9_iocp_pending,conformance:m9_tpio	no private call was added: completion packets go through the existing Notify::post_port path (Task 12 record); the obligation is that path
+child-bootstrap-protocol	T13	tested	D271 D272 D273 D274	tests=conformance:m9_createprocess,conformance:m9_stdinherit,conformance:m9_childpipe	the child bootstrap, inherited handles and the process family (docs/abi.md "M9 child bootstrap")
+com-marshal-bridge	T21	tested	D318 D319 D320 D321 D322	tests=conformance:m9_com,conformance:m9_com_pump,conformance:m9_com_nowindow	combase's in-process cross-apartment call path and the pump hook; the standard marshaling subset of D320 only
+sent-message-bridge	T23	tested	D329 D330 D331 D332 D333 D334	tests=conformance:m9_msg,conformance:m9_com_pump	sent messages, modal reentrancy and MsgWait (docs/abi.md "M9 window messages")
+input-device-bridge	T28	tested	D429 D430 D431 D432	tests=conformance:m9_mouse_raw,conformance:m9_mouse_raw_nodisplay,conformance:m9_mouse_controls	the pointer path, raw input and relative mode (docs/abi.md "M9 mouse, cursor and raw input")
+audio-service-bridge	T31	partial	D467 D468 D469 D472 D473 D474 D475 D478	tests=conformance:m9_audio_service	the SDL audio service under the owned PipeWire instance; the physical-device path is Task 48's (D530), unverified until then
+xaudio2-service-bridge	T34	partial	D549 D550 D551 D552 D553 D554 D555 D556 D557 D558 D559 D560 D561 D562	tests=conformance:m9_xaudio2,conformance:m9_xaudio2_stress,conformance:m9_xaudio2_freed	operation 115 to FAudio's engine thread; physical playback, device loss after OnCriticalError and the 64-channel mastering voice are Task 48's (Task 34 record, limitations item 2)

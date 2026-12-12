@@ -46,7 +46,9 @@ const HELP: &str = "\
 cargo xtask <command>
 
 API coverage
-  api-status [--check] [--strict] [--write]   coverage report against api/reference (text, or --write api/STATUS.md)
+  api-status [--check] [--strict] [--write]   coverage report against api/reference (text, or --write api/STATUS.md
+                                              and the M9 ledger docs/m9-api-scope.tsv); --check also checks every
+                                              tests= reference, docs/abi.md's syscall table and the ledger (D828)
   api-status --list <dll-glob> [--target M4] [--status missing]
                                               one line per function: dll, name, target, status
   api-status --corpus <dir> [--top N]         per-program import coverage + most-needed missing functions
@@ -207,7 +209,13 @@ fn api_status(mut args: Vec<String>) -> Result<()> {
     let write = take_flag(&mut args, "--write");
     no_more(&args)?;
     if check || strict {
-        report(coverage::check(&m, strict), if strict { "api-status --strict" } else { "api-status --check" })?;
+        // D828: the tests= references, docs/abi.md's syscall table and the
+        // generated M9 ledger are checked with the model.
+        let mut errs = coverage::check(&m, strict);
+        errs.extend(coverage::check_test_refs(&m, &root));
+        errs.extend(coverage::check_syscall_table(&root));
+        errs.extend(coverage::check_ledger(&m, &root));
+        report(errs, if strict { "api-status --strict" } else { "api-status --check" })?;
         let md = coverage::render_markdown(&m);
         let current = util::read(&root.join(coverage::STATUS_MD)).unwrap_or_default();
         if md != current {
@@ -219,6 +227,8 @@ fn api_status(mut args: Vec<String>) -> Result<()> {
     if write {
         util::write(&root.join(coverage::STATUS_MD), &coverage::render_markdown(&m))?;
         println!("wrote {}", coverage::STATUS_MD);
+        util::write(&root.join(coverage::LEDGER), &coverage::ledger(&m, &root)?)?;
+        println!("wrote {}", coverage::LEDGER);
     } else {
         print!("{}", coverage::render_text(&m));
     }

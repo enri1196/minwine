@@ -39,7 +39,7 @@ target, so each function is implemented and tracked once.
 
 ```sh
 cargo xtask api-status                       # summary table per DLL (core and later tiers)
-cargo xtask api-status --write               # regenerate api/STATUS.md (committed)
+cargo xtask api-status --write               # regenerate api/STATUS.md and docs/m9-api-scope.tsv (committed)
 cargo xtask api-status --check               # consistency
 cargo xtask api-status --strict              # also fail on any unplanned core-tier function; CI runs this
 
@@ -66,13 +66,24 @@ cargo xtask api-status --corpus tests/corpus/bin --top 50
 - an `nt-types` syscall is not a real syscall of the target build;
 - a `tier` pattern matches nothing;
 - `api/apiset.txt` has a malformed line or lists a contract twice;
+- a `tests=` reference of `api/status.txt` or `docs/m9-private-bridges.tsv`
+  names no test (D828): `conformance:<case>` must be a directory under
+  `tests/conformance/`, and `<crate>::<path>` a module or function of a
+  workspace crate (followed through its `mod` declarations) or one of its
+  integration tests;
+- an ntdll `Zw` export's status differs from its `Nt` form's (D828; the
+  documented exceptions are `ZwAlertThread` and `ZwTestAlert`, D246);
+- `docs/abi.md`'s syscall table differs from `nt_types::SYSCALLS` (D828;
+  retired numbers stay as `reserved` rows);
+- the M9 ledger generator fails, or `docs/m9-api-scope.tsv` differs from
+  what it makes now (D828);
 - `api/STATUS.md` is out of date.
 
 `--strict` (CI) also fails when:
 
 - a core-tier export has no target (*unplanned*);
 - a core-tier export targets a finished milestone (up to the last finished
-  one, M7) but is still `missing`. Implement it or move it with an explicit
+  one, `conformance::IMPLEMENTED`, now M8) but is still `missing`. Implement it or move it with an explicit
   rule; a `stub` with its reason is an explicit state and passes (D100).
 
 ## How it drives the work
@@ -123,17 +134,30 @@ IMPLEMENTED remains 7.
 the `noref` implementation DLLs and the M9 private bridges to an owner task, a
 disposition and a family. It is generated, not hand-edited: the rules are
 `docs/m9-scope-rules.tsv` (first match wins) and the generator is
-`docs/m9-ledger.awk`:
+`docs/m9-ledger.awk`. The private bridges, which have no export, are
+`docs/m9-private-bridges.tsv` (bridge, owner, status, decisions, tests, scope).
+Since Task 47 (D828) `cargo xtask api-status --write` writes the ledger and
+`--check` compares it; by hand the recipe is:
 
 ```sh
-cargo xtask api-status --list '*' > target/m9/task-01/post-change-reference-rows.tsv
+cargo xtask api-status --list '*' > target/m9/task-47/rows.tsv
 { printf 'dll\tname\ttier\ttarget\tstatus\towner\tdisposition\tfamily\trule\n';
   awk -v rules=docs/m9-scope-rules.tsv -v scope=api/scope.txt -v status=api/status.txt \
-      -f docs/m9-ledger.awk target/m9/task-01/post-change-reference-rows.tsv | LC_ALL=C sort; } \
+      -v bridges=docs/m9-private-bridges.tsv \
+      -f docs/m9-ledger.awk target/m9/task-47/rows.tsv | LC_ALL=C sort; } \
   > docs/m9-api-scope.tsv
 ```
 
 The generator exits 1 on an unowned row, on an M9-target row that only a post-M9
-rule matches, or on an owner that conflicts with the coverage target. The ledger
+rule matches, on an owner that conflicts with the coverage target, on a row
+listed twice, on a row better than `missing` with a `later` or `unplanned`
+target left to the `post-tracked` catch-all, on two different task owners
+matching one row without a `#shadow` line in the rules file, on an unused
+`#shadow` line and on a rule that owns no row (D828). The ledger
 does not change any target or status: `api/scope.txt` targets change only through
 the decisions and task reconciliation recorded in `docs/m9-implementation-tasks.md`.
+
+Task 47 (D828) closed the ledger: every M9-bounded row with evidence has an
+M9 `plan` line in `api/scope.txt`; the 14 missing ones stay `later` and,
+with the 22 kept `wontfix` rows, the partial M9 rows and the private
+bridges, are listed in `docs/m9-release-exceptions.md`.

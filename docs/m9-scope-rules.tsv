@@ -19,6 +19,12 @@
 #   M9-bounded           Tnn rule, target later or unplanned (proposed M9 scope; promotion in Task 47)
 #   post-M9              POST rule, not an M9 obligation
 #
+# Intended first matches over another task's rule (D828): `#shadow<TAB>first<TAB>later<TAB>why`. The
+# generator refuses any row that a later rule of a different Tnn owner also matches unless its pair
+# is declared here, and refuses a declaration no row uses.
+#shadow	nls-extra-post	ui-language	language-group enumeration is an NLS extra, not MUI (D181 P3/P4)
+#shadow	ui-language	registry-win32	RegLoadMUIString is the MUI string loader Task 41 owns (D181 P1/P2)
+#
 # ---- Task 46: reached blockers of the selected targets (D435, D436, D437, D438) ----
 # Static imports of Chocolate Doom (and its SDL2), Notepad++ and SumatraPDF that the owning tasks
 # left out: shell32's (D325: imported-only, for Task 46), ole32's PropVariantClear (D365), the
@@ -108,17 +114,19 @@ t46-usp10	^usp10[.]dll$	^(ScriptItemize|ScriptShape|ScriptPlace|ScriptLayout|Scr
 # absent-* rules below (D753 §9).
 t46-comdlg32	^comdlg32[.]dll$	^(ChooseColorA|ChooseColorW|ChooseFontA|ChooseFontW|CommDlgExtendedError|DllCanUnloadNow|DllGetClassObject|GetOpenFileNameA|GetOpenFileNameW|GetSaveFileNameA|GetSaveFileNameW|PrintDlgA|PrintDlgExW|PrintDlgW)$	T46	target-blockers
 t46-winspool	^winspool[.]drv$	^(ClosePrinter|DeviceCapabilitiesW|DocumentPropertiesW|EnumPrintersW|GetDefaultPrinterW|GetPrinterW|OpenPrinterW)$	T46	target-blockers
-# D735: the absent DLLs (docs/absent-dlls.txt), one rule each:
-# comdlg32 and winspool (D753), secur32 (D779), iphlpapi (D808) and dsound (D818) are no longer absent but keep their rules for their other exports. present in System32 with no
-# exports so programs load, every function explicitly post-M9 until a decision moves it.
-absent-comdlg32	^comdlg32[.]dll$	.	POST	absent-dll
-absent-dsound	^dsound[.]dll$	.	POST	absent-dll
-absent-iphlpapi	^iphlpapi[.]dll$	.	POST	absent-dll
+# D735: the absent DLLs (docs/absent-dlls.txt: normaliz, opengl32, wldap32), present in System32 with
+# no exports so programs load, every function explicitly post-M9 until a decision moves it. Task 47
+# (D828): the DLLs that have left the absent list since get a rule each that names what they are now:
+# comdlg32 and winspool (D753, Task 46's names above), secur32 (D779, M10), iphlpapi (D808, M11) and
+# dsound (D818, M11).
+comdlg32-rest	^comdlg32[.]dll$	.	POST	comdlg32-unowned-post-m9
+dsound-m11	^dsound[.]dll$	.	POST	dsound-over-wasapi-m11-post-m9
+iphlpapi-m11	^iphlpapi[.]dll$	.	POST	iphlpapi-m11-post-m9
 absent-normaliz	^normaliz[.]dll$	.	POST	absent-dll
 absent-opengl32	^opengl32[.]dll$	.	POST	absent-dll
-absent-secur32	^secur32[.]dll$	.	POST	absent-dll
+secur32-m10	^secur32[.]dll$	.	POST	secur32-sspi-m10-post-m9
 absent-wldap32	^wldap32[.]dll$	.	POST	absent-dll
-absent-winspool	^winspool[.]drv$	.	POST	absent-dll
+winspool-rest	^winspool[.]drv$	.	POST	winspool-unowned-post-m9
 # ---- CRT (ucrtbase and api-ms-win-crt-*; msvcrt is post-M9 by the catch-all) ----
 conio-crt	^(ucrtbase[.]dll|api-ms-win-crt-.*[.]dll)$	^(conio_common_.*|cget(w)?s(_s)?|cput(w)?s|beep|kbhit|get(w)?ch(e)?(_nolock)?|put(w)?ch(_nolock)?|unget(w)?ch(_nolock)?)$	T40	crt-conio
 process-crt	^(ucrtbase[.]dll|api-ms-win-crt-.*[.]dll)$	^(cwait|wexec[a-z]*|exec[a-z]*|wspawn[a-z]*|spawn[a-z]*|wpopen|popen|pclose|pipe|wsystem|system|loaddll|unloaddll|getdllprocaddr|execute_onexit_table)$	T42	crt-process
@@ -213,5 +221,56 @@ xaudio2-undocumented-post	^xaudio2_9[.]dll$	^(XAudio2CreateV2_9|XAudio2CreateWit
 xaudio2-faudio	^xaudio2_9[.]dll$	^(XAudio2Create|XAudio2CreateWithVersionInfo|CreateAudioReverb|CreateAudioReverbV2_8|CreateAudioVolumeMeter|CreateFX|X3DAudioInitialize|X3DAudioCalculate)$	T34	xaudio2-faudio-facade
 # ---- Task 52: write watches (D729, D730) ----
 write-watch	^(ntdll|kernel32|kernelbase|api-ms-win-core-memory-.*)[.]dll$	^(Nt|Zw)?(GetWriteWatch|ResetWriteWatch)$	T52	write-watch
+# ---- Task 47 (D828): exports implemented under the catch-all, each given its owner ----
+# Decision 3 of D828: every tracked row with a status better than missing and a later or unplanned
+# target has an explicit rule. An M9 task that implemented it (from api/status.txt, the decisions,
+# the tests and the commit that added it) owns it; work after M9 (M10's Notepad++ hand-over, DXVK and
+# The Witcher 3; M11's Steam bridge and God of War) gets a named POST rule whose family says so.
+t04-window-text-class	^(user32)[.]dll$	^(GetWindowTextA|GetWindowTextLengthA|GetWindowTextLengthW|SetClassLongA|SetClassLongPtrA|SetWindowTextA)$	T04	window-class-queue-core
+t08-timer-followup	^(ntdll)[.]dll$	^(NtQueryTimerResolution|ZwCancelTimer2|ZwCreateTimer2|ZwOpenTimer|ZwQueryTimer|ZwQueryTimerResolution|ZwSetTimer2|ZwSetTimerEx|ZwSetTimerResolution)$	T08	timers-scheduler
+t12-iocp-followup	^(api-ms-win-core-kernel32-legacy-l1-1-0|ntdll)[.]dll$	^(SetFileCompletionNotificationModes|ZwOpenIoCompletion|ZwQueryIoCompletion|ZwRemoveIoCompletionEx|ZwSetIoCompletionEx)$	T12	iocp-threadpool-io
+t14-process-zw	^(ntdll)[.]dll$	^(ZwGetNextProcess|ZwOpenProcess)$	T14	createprocess-lifecycle
+t15-pipe-followup	^(api-ms-win-core-kernel32-legacy-l1-1-0|api-ms-win-core-namedpipe-l1-2-1|kernel32|kernelbase)[.]dll$	^(CreateNamedPipeA|GetNamedPipeClientProcessId|GetNamedPipeHandleStateW|GetNamedPipeServerProcessId)$	T15	pipes-named-anonymous
+t16-dirnotify-zw	^(ntdll)[.]dll$	^(ZwNotifyChangeDirectoryFileEx)$	T16	directory-notifications
+t25-dpi-contracts	^(api-ms-win-ntuser-sysparams-l1-1-0|api-ms-win-shcore-scaling-l1-1-0|api-ms-win-shcore-scaling-l1-1-1)[.]dll$	^(ChangeDisplaySettingsExW|EnumDisplayDevicesW|EnumDisplayMonitors|EnumDisplaySettingsExW|EnumDisplaySettingsW|GetDpiForMonitor|GetMonitorInfoW|GetProcessDpiAwareness|GetScaleFactorForDevice|GetScaleFactorForMonitor|GetSystemMetrics|SetProcessDpiAwareness|SystemParametersInfoW)$	T25	dpi-monitors-resize
+t26-user32-window-relations	^(user32)[.]dll$	^(AllowSetForegroundWindow|BringWindowToTop|ChildWindowFromPoint|EnumChildWindows|EnumThreadWindows|EnumWindows|FindWindowA|FindWindowExA|FindWindowExW|FindWindowW|FlashWindowEx|GetAncestor|GetClassInfoExA|GetClassInfoExW|GetClassNameA|GetClassNameW|GetDlgCtrlID|GetDlgItem|GetLastActivePopup|GetTopWindow|GetWindow|GetWindowInfo|IsChild|LockSetForegroundWindow|LockWindowUpdate|WindowFromDC)$	T26	focus-clipboard-cursor-popups
+t26-user32-clipboard-props	^(user32)[.]dll$	^(AddClipboardFormatListener|ChangeClipboardChain|EnumPropsA|EnumPropsExA|EnumPropsExW|EnumPropsW|GetClipboardFormatNameA|GetClipboardFormatNameW|GetClipboardSequenceNumber|GetClipboardViewer|GetOpenClipboardWindow|GetPropA|GetPropW|RegisterWindowMessageA|RegisterWindowMessageW|RemoveClipboardFormatListener|RemovePropA|RemovePropW|SetClipboardViewer|SetPropA|SetPropW)$	T26	focus-clipboard-cursor-popups
+t26-user32-cursor-icons-caret	^(user32)[.]dll$	^(CopyImage|CreateCaret|CreateCursor|CreateIcon|CreateIconFromResource|CreateIconFromResourceEx|CreateIconIndirect|DestroyCaret|DrawIcon|DrawIconEx|GetCaretBlinkTime|GetCaretPos|GetIconInfo|HideCaret|LoadBitmapA|LoadBitmapW|LoadImageA|LoadImageW|LookupIconIdFromDirectory|LookupIconIdFromDirectoryEx|MessageBeep|SetCaretPos|ShowCaret)$	T26	focus-clipboard-cursor-popups
+t26-user32-menus	^(user32)[.]dll$	^(CheckMenuItem|CheckMenuRadioItem|CreateMenu|DeleteMenu|DrawMenuBar|EnableMenuItem|EndMenu|GetMenu|GetMenuBarInfo|GetMenuDefaultItem|GetMenuInfo|GetMenuItemCount|GetMenuItemID|GetMenuItemInfoW|GetMenuState|GetMenuStringW|GetSubMenu|GetSystemMenu|InsertMenuA|InsertMenuItemW|InsertMenuW|IsMenu|LoadMenuA|LoadMenuW|ModifyMenuA|ModifyMenuW|RemoveMenu|SetMenu|SetMenuDefaultItem|SetMenuInfo|SetMenuItemBitmaps|SetMenuItemInfoW)$	T26	user32-menus
+t26-user32-dialogs	^(user32)[.]dll$	^(CheckDlgButton|CheckRadioButton|CreateDialogIndirectParamA|CreateDialogIndirectParamW|CreateDialogParamA|CreateDialogParamW|DefDlgProcA|DefDlgProcW|DialogBoxIndirectParamA|DialogBoxIndirectParamW|DialogBoxParamA|DialogBoxParamW|EndDialog|GetDialogBaseUnits|GetDlgItemInt|GetDlgItemTextA|GetDlgItemTextW|GetNextDlgGroupItem|GetNextDlgTabItem|IsDialogMessageA|IsDialogMessageW|IsDlgButtonChecked|MapDialogRect|MessageBoxA|MessageBoxExA|MessageBoxExW|MessageBoxIndirectA|MessageBoxIndirectW|MessageBoxW|SendDlgItemMessageA|SendDlgItemMessageW|SetDlgItemInt|SetDlgItemTextA|SetDlgItemTextW)$	T26	user32-dialogs-messagebox
+t26-user32-drawing	^(user32)[.]dll$	^(CharLowerBuffW|CharLowerW|CharToOemA|CharToOemBuffA|CharToOemBuffW|CharToOemW|CharUpperBuffW|CharUpperW|CopyRect|DrawEdge|DrawFocusRect|DrawFrameControl|DrawTextExW|DrawTextW|EqualRect|FrameRect|GetSysColor|GetSysColorBrush|InflateRect|IntersectRect|IsCharAlphaNumericW|IsCharAlphaW|IsCharLowerW|IsCharUpperW|IsRectEmpty|OemToCharA|OemToCharBuffA|OemToCharW|OffsetRect|PtInRect|SetRect|SetRectEmpty|SubtractRect|UnionRect|wsprintfW|wvsprintfW)$	T26	user32-drawing-helpers
+t26-user32-scroll-list	^(user32)[.]dll$	^(EnableScrollBar|GetComboBoxInfo|GetListBoxInfo|GetScrollBarInfo|GetScrollInfo|GetScrollPos|GetScrollRange|ScrollWindow|ScrollWindowEx|SetScrollInfo|SetScrollPos|SetScrollRange|ShowScrollBar)$	T26	user32-scroll-list-combo
+t26-gdi-text-fonts	^(gdi32)[.]dll$	^(CreateFontIndirectW|CreateFontW|EnumFontFamiliesA|EnumFontFamiliesExW|EnumFontFamiliesW|ExtTextOutA|ExtTextOutW|GetBkColor|GetBkMode|GetTextAlign|GetTextColor|GetTextExtentExPointA|GetTextExtentExPointW|GetTextExtentPoint32A|GetTextExtentPoint32W|GetTextExtentPointW|GetTextMetricsW|SetBkColor|SetBkMode|SetTextAlign|SetTextColor|TextOutA|TextOutW)$	T26	gdi-text-fonts
+t26-comctl32-extra	^(comctl32)[.]dll$	^(DestroyPropertySheetPage|DllGetVersion|ImageList_GetImageCount|TaskDialog)$	T26	comctl32-targets
+t28-menu-mouse	^(user32)[.]dll$	^(GetMenuItemRect|MenuItemFromPoint)$	T28	mouse-cursor-raw-input
+t40-oem	^(ntdll)[.]dll$	^(RtlOemToUnicodeN)$	T40	console-terminal-core
+# post-M9 work: M10 (D543 Notepad++'s hand-over; D764 DXVK; D769 to D781 The Witcher 3) and M11
+# (D787 to D806: the Steam bridge, God of War (2018) and Ragnarok, wsock32), and a later-tier API set
+# whose host row an earlier milestone implemented (D181).
+m10-notepadpp-handover	^(advapi32|api-ms-win-core-psapi-l1-1-0|api-ms-win-downlevel-advapi32-l1-1-0|api-ms-win-security-base-l1-1-0|kernel32|kernelbase|ntdll|user32)[.]dll$	^(ChangeWindowMessageFilter|GetSidSubAuthority|GetSidSubAuthorityCount|GetTokenInformation|NtOpenProcessToken|NtOpenProcessTokenEx|NtQueryInformationToken|OpenProcessToken|QueryFullProcessImageNameW|ZwOpenProcessToken|ZwOpenProcessTokenEx|ZwQueryInformationToken)$	POST	notepadpp-handover-m10-post-m9
+m10-dxvk-witcher	^(api-ms-win-devices-config-l1-1-1|api-ms-win-downlevel-ole32-l1-1-0|api-ms-win-ntuser-sysparams-l1-1-0|api-ms-win-power-base-l1-1-0|vcruntime140)[.]dll$	^(CM_Get_DevNode_PropertyW|CM_Get_Device_ID_ListW|CM_Get_Device_ID_List_SizeW|CM_Locate_DevNodeW|CM_MapCrToWin32Err|CallNtPowerInformation|CoInitializeSecurity|DisplayConfigGetDeviceInfo|GetDisplayConfigBufferSizes|QueryDisplayConfig|wcschr|wcsrchr|wcsstr)$	POST	dxvk-witcher-m10-post-m9
+m11-security	^(advapi32|api-ms-win-downlevel-advapi32-l1-1-0|api-ms-win-security-base-l1-1-0|kernelbase)[.]dll$	^(BuildExplicitAccessWithNameA|BuildExplicitAccessWithNameW|BuildSecurityDescriptorA|BuildSecurityDescriptorW|BuildTrusteeWithNameA|BuildTrusteeWithNameW|ConvertStringSecurityDescriptorToSecurityDescriptorA|ConvertStringSecurityDescriptorToSecurityDescriptorW|EqualSid|GetLengthSid|IsValidSid)$	POST	gow-security-m11-post-m9
+m11-gow-win32	^(api-ms-win-core-privateprofile-l1-1-0|api-ms-win-core-privateprofile-l1-1-1|api-ms-win-downlevel-advapi32-l1-1-0|kernel32)[.]dll$	^(AdjustTokenPrivileges|CopySid|CreateWellKnownSid|GetPrivateProfileIntA|GetPrivateProfileSectionA|GetPrivateProfileSectionNamesA|GetPrivateProfileSectionW|GetPrivateProfileStringA|GetPrivateProfileStringW|ImpersonateSelf|RevertToSelf|WritePrivateProfileSectionA|WritePrivateProfileSectionW|WritePrivateProfileStringA|WritePrivateProfileStringW)$	POST	gow-win32-m11-post-m9
+m11-steam-gow-runtime	^(api-ms-win-core-memory-l1-1-1|api-ms-win-crt-locale-l1-1-0|api-ms-win-crt-runtime-l1-1-0|kernel32|kernelbase|msvcrt|shell32|ucrtbase|user32|vcruntime140)[.]dll$	^(GetLargePageMinimum|MapVirtualKeyExA|ShellExecuteA|ShellExecuteW|get_narrow_winmain_command_line|get_purecall_handler|get_terminate|get_wide_winmain_command_line|lc_locale_name_func|lock_locales|pctype_func|set_purecall_handler|set_terminate|set_unexpected|unlock_locales|vsprintf)$	POST	steam-gow-runtime-m11-post-m9
+m11-wsock32	^wsock32[.]dll$	.	POST	wsock32-m11-post-m9
+earlier-contracts-later-tier	^(api-ms-win-downlevel-version-l1-1-0)[.]dll$	^(GetFileVersionInfoExW|GetFileVersionInfoSizeExW|VerFindFileA|VerFindFileW)$	POST	later-tier-contract-of-earlier-row-post-m9
+# ---- Task 47 (D828): the families D828 makes explicit instead of the catch-all ----
+# user32, GDI, audio, input, COM and crypto, and the DLLs added after M9's ledger (Steam, Vulkan,
+# D3D shader reflection, RPC, setup and device configuration): their rows no earlier rule owns are
+# post-M9 by name, not by the tier default.
+user32-rest	^user32[.]dll$	.	POST	user32-unowned-post-m9
+gdi-rest	^(gdi32|msimg32|gdiplus|usp10)[.]dll$	.	POST	gdi-unowned-post-m9
+audio-rest	^(winmm|mmdevapi|xaudio2_9)[.]dll$	.	POST	audio-unowned-post-m9
+input-rest	^(xinput1_4|imm32)[.]dll$	.	POST	input-unowned-post-m9
+input-m10	^(hid|xinput9_1_0)[.]dll$	.	POST	input-hid-xinput9-m10-post-m9
+com-rest	^(ole32|combase|oleaut32|api-ms-win-core-com-.*|api-ms-win-downlevel-ole32-.*)[.]dll$	.	POST	com-unowned-post-m9
+crypto-rest	^(bcrypt|bcryptprimitives|crypt32|wintrust|ext-ms-win-cng-rng-.*)[.]dll$	.	POST	crypto-unowned-post-m9
+crypto-capi-rest	^(advapi32|api-ms-win-security-cryptoapi-.*)[.]dll$	^Crypt	POST	crypto-unowned-post-m9
+vulkan-m10	^vulkan-1[.]dll$	.	POST	vulkan-loader-m10-post-m9
+devices-m10	^(cfgmgr32|powrprof|avrt|api-ms-win-devices-config-.*|api-ms-win-power-base-.*)[.]dll$	.	POST	devices-power-m10-post-m9
+steamclient64-m11	^steamclient64[.]dll$	.	POST	steam-bridge-m11-post-m9
+d3dcompiler-m11	^d3dcompiler_47[.]dll$	.	POST	d3dcompiler-reflection-m11-post-m9
+rpcrt4-m11	^rpcrt4[.]dll$	.	POST	rpcrt4-m11-post-m9
+setupapi-rest	^setupapi[.]dll$	.	POST	setupapi-unowned-post-m9
 # ---- catch-all: every other tracked row is explicitly post-M9 (dispositions in the generator) ----
 post-tracked	.	.	POST	tier-default-post-m9

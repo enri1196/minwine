@@ -153,6 +153,11 @@ fn is_private(name: &str) -> bool {
     name.starts_with("minwine_")
 }
 
+/// The Zw forms whose Nt twins are exported while they are not: D246 kept
+/// them post-M9 rows, and D828 keeps them so (the user's decision of
+/// 2026-12-12).
+const ZW_NOT_ALIASED: [&str; 2] = ["ZwAlertThread", "ZwTestAlert"];
+
 pub fn is_contract(dll: &str) -> bool {
     dll.starts_with("api-ms-") || dll.starts_with("ext-ms-")
 }
@@ -627,6 +632,25 @@ pub fn check(m: &Model, strict: bool) -> Vec<String> {
         }
     }
 
+    // A Zw export is its Nt twin's alias: the same status (D828), but for
+    // the Zw forms D246 left unexported.
+    if let Some(names) = m.reference.get("ntdll.dll") {
+        for zw in names.iter().filter(|n| n.starts_with("Zw")) {
+            let nt = format!("Nt{}", &zw[2..]);
+            if !names.contains(&nt) || ZW_NOT_ALIASED.contains(&zw.as_str()) {
+                continue;
+            }
+            let (s_nt, s_zw) = (m.status_of("ntdll.dll", &nt), m.status_of("ntdll.dll", zw));
+            if s_nt != s_zw {
+                errs.push(format!(
+                    "ntdll.dll {zw} is {} but its Nt form {nt} is {}: a Zw export is the Nt one's alias",
+                    s_zw.label(),
+                    s_nt.label()
+                ));
+            }
+        }
+    }
+
     if strict {
         for (dll, names) in &m.reference {
             if m.tier(dll) != Tier::Core {
@@ -661,6 +685,277 @@ pub fn check(m: &Model, strict: bool) -> Vec<String> {
                 first.join(", "),
                 if names.len() > 5 { ", ..." } else { "" }
             ));
+        }
+    }
+    errs
+}
+
+// ---------------------------------------------------------------- M9 ledger
+
+/// The M9 ownership ledger (D224), generated (D828).
+pub const LEDGER: &str = "docs/m9-api-scope.tsv";
+const LEDGER_AWK: &str = "docs/m9-ledger.awk";
+const LEDGER_RULES: &str = "docs/m9-scope-rules.tsv";
+/// The M9 private bridges: owner, status and evidence (D828).
+const BRIDGES: &str = "docs/m9-private-bridges.tsv";
+const LEDGER_HEADER: &str = "dll\tname\ttier\ttarget\tstatus\towner\tdisposition\tfamily\trule\n";
+
+/// `docs/m9-api-scope.tsv` as the recipe in `docs/m9-ledger.awk`'s header
+/// makes it: the generator over `--list '*'`'s rows, its lines sorted as
+/// `LC_ALL=C sort` sorts them (by bytes), under the header line. The
+/// generator's own errors (an unowned row, a post-M9 rule over an M9 row,
+/// an implemented row under the catch-all, an undeclared rule shadow, ...)
+/// are the error.
+pub fn ledger(m: &Model, root: &Path) -> Result<String> {
+    use std::io::Write as _;
+    use std::process::{Command, Stdio};
+    let rows = list(m, "*", None, None)?;
+    let mut child = Command::new("awk")
+        .current_dir(root)
+        .args(["-v", &format!("rules={LEDGER_RULES}"), "-v", &format!("scope={SCOPE}")])
+        .args(["-v", &format!("status={STATUS}"), "-v", &format!("bridges={BRIDGES}"), "-f", LEDGER_AWK])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("awk (for {LEDGER}): {e}"))?;
+    let mut stdin = child.stdin.take().ok_or("awk: no stdin")?;
+    // A thread feeds the rows while the output is read, so neither pipe fills.
+    let feeder = std::thread::spawn(move || stdin.write_all(rows.as_bytes()));
+    let out = child.wait_with_output().map_err(|e| format!("awk (for {LEDGER}): {e}"))?;
+    feeder.join().map_err(|_| "awk: the row feeder panicked")?.map_err(|e| format!("awk's input: {e}"))?;
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    if !out.status.success() {
+        let errors: Vec<&str> = stderr.lines().filter(|l| l.starts_with("M9 ledger error")).collect();
+        return Err(format!("{LEDGER_AWK} failed ({}): {}", out.status, errors.join("; ")));
+    }
+    let text = String::from_utf8(out.stdout).map_err(|e| format!("{LEDGER_AWK}: {e}"))?;
+    let mut lines: Vec<&str> = text.lines().collect();
+    lines.sort_unstable();
+    let mut s = String::from(LEDGER_HEADER);
+    for l in lines {
+        s.push_str(l);
+        s.push('\n');
+    }
+    Ok(s)
+}
+
+/// `--check`: the committed ledger is the one the generator makes now.
+pub fn check_ledger(m: &Model, root: &Path) -> Vec<String> {
+    match ledger(m, root) {
+        Ok(s) if s == util::read(&root.join(LEDGER)).unwrap_or_default() => Vec::new(),
+        Ok(_) => vec![format!("{LEDGER} is out of date: run `cargo xtask api-status --write`")],
+        Err(e) => vec![e],
+    }
+}
+
+// ---------------------------------------------------------------- test references
+
+/// Every `tests=` reference of `api/status.txt` and of the private bridges
+/// names a test that exists (D828): `conformance:<case>` a directory under
+/// `tests/conformance/`; `<crate>::<path>` a module or function of a
+/// workspace crate under `crates/` (or xtask), or of one of its
+/// integration tests (`crates/<crate>/tests/<file>.rs`). Paths are
+/// followed through `mod` declarations (files, `mod.rs` and inline
+/// modules); the last segment may be a function.
+pub fn check_test_refs(m: &Model, root: &Path) -> Vec<String> {
+    let crates = crate_dirs(root);
+    let mut known: BTreeMap<String, Option<String>> = BTreeMap::new();
+    let mut why = |t: &str| known.entry(t.to_string()).or_insert_with(|| resolve_test(root, &crates, t)).clone();
+    let mut errs = Vec::new();
+    for ((dll, name), e) in &m.status {
+        for t in &e.tests {
+            if let Some(w) = why(t) {
+                errs.push(format!("{STATUS}:{}: {dll} {name}: tests= {t:?} {w}", e.line));
+            }
+        }
+    }
+    match util::read(&root.join(BRIDGES)) {
+        Ok(text) => {
+            for (n, l) in data_lines(&text) {
+                let f: Vec<&str> = l.split('\t').collect();
+                let tests = f.get(4).and_then(|t| t.strip_prefix("tests="));
+                let Some(tests) = tests.filter(|_| f.len() == 6) else {
+                    errs.push(format!("{BRIDGES}:{n}: expected six tab-separated fields, the fifth tests=..."));
+                    continue;
+                };
+                for t in tests.split(',').filter(|t| !t.is_empty()) {
+                    if let Some(w) = why(t) {
+                        errs.push(format!("{BRIDGES}:{n}: {}: tests= {t:?} {w}", f[0]));
+                    }
+                }
+            }
+        }
+        Err(e) => errs.push(e),
+    }
+    errs
+}
+
+/// Workspace crate name (`-` as `_`) -> its directory.
+fn crate_dirs(root: &Path) -> BTreeMap<String, PathBuf> {
+    let mut dirs: Vec<PathBuf> =
+        std::fs::read_dir(root.join("crates")).map(|r| r.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+    dirs.push(root.join("xtask"));
+    let mut out = BTreeMap::new();
+    for d in dirs {
+        let Ok(toml) = util::read(&d.join("Cargo.toml")) else { continue };
+        let mut in_package = false;
+        for l in toml.lines().map(str::trim) {
+            if l.starts_with('[') {
+                in_package = l == "[package]";
+            } else if in_package
+                && let Some(v) = l.strip_prefix("name").map(str::trim_start).and_then(|v| v.strip_prefix('='))
+            {
+                out.insert(v.trim().trim_matches('"').replace('-', "_"), d.clone());
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// Why `t` names no test, or `None` when it does.
+fn resolve_test(root: &Path, crates: &BTreeMap<String, PathBuf>, t: &str) -> Option<String> {
+    if let Some(case) = t.strip_prefix("conformance:") {
+        let ok = !case.is_empty() && !case.contains('/') && root.join("tests/conformance").join(case).is_dir();
+        return (!ok).then(|| "names no case under tests/conformance/".into());
+    }
+    let segs: Vec<&str> = t.split("::").collect();
+    if segs.len() < 2 || segs.iter().any(|s| s.is_empty()) {
+        return Some("is neither conformance:<case> nor <crate>::<path>".into());
+    }
+    let Some(dir) = crates.get(&segs[0].replace('-', "_")) else {
+        return Some(format!("names no workspace crate {:?}", segs[0]));
+    };
+    let src = dir.join("src");
+    let lib = if src.join("lib.rs").is_file() { src.join("lib.rs") } else { src.join("main.rs") };
+    let read = |p: &Path| std::fs::read_to_string(p).ok();
+    let Some(text) = read(&lib) else { return Some(format!("{} cannot be read", lib.display())) };
+    // An integration test, `crates/<crate>/tests/<file>.rs`.
+    let it = dir.join("tests").join(format!("{}.rs", segs[1]));
+    let (mut file, mut text, mut moddir, rest) = if declared(&text, "mod", segs[1]).is_none() && it.is_file() {
+        let Some(t) = read(&it) else { return Some(format!("{} cannot be read", it.display())) };
+        (it.clone(), t, it.with_extension(""), &segs[2..])
+    } else {
+        (lib, text, src, &segs[1..])
+    };
+    let rel = |p: &Path| p.strip_prefix(root).unwrap_or(p).display().to_string();
+    for (i, s) in rest.iter().enumerate() {
+        match declared(&text, "mod", s) {
+            Some(Decl::Inline) => moddir = moddir.join(s),
+            Some(Decl::File(path)) => {
+                let next = match path {
+                    Some(p) => file.parent().unwrap_or(root).join(p),
+                    None => {
+                        let (a, b) = (moddir.join(format!("{s}.rs")), moddir.join(s).join("mod.rs"));
+                        if a.is_file() { a } else { b }
+                    }
+                };
+                let Some(t) = read(&next) else { return Some(format!("module {s} has no file {}", rel(&next))) };
+                moddir = if next.ends_with("mod.rs") {
+                    next.parent().unwrap_or(root).into()
+                } else {
+                    next.with_extension("")
+                };
+                file = next;
+                text = t;
+            }
+            None if i + 1 == rest.len() && declared(&text, "fn", s).is_some() => {}
+            None => return Some(format!("no module or test {s} in {}", rel(&file))),
+        }
+    }
+    None
+}
+
+#[derive(Debug, PartialEq)]
+enum Decl {
+    /// `mod x { ... }`, or `fn x(`.
+    Inline,
+    /// `mod x;`, with its `#[path = "..."]` if it has one.
+    File(Option<String>),
+}
+
+/// A `mod <name>` or `fn <name>` declaration in `text` (`kw` is `mod` or
+/// `fn`), by tokens: the keyword, then the name, then `;` or `{` (a module)
+/// or `(` or `<` (a function).
+fn declared(text: &str, kw: &str, name: &str) -> Option<Decl> {
+    let ident = |c: char| c.is_alphanumeric() || c == '_';
+    for (at, _) in text.match_indices(name) {
+        let before = text[..at].trim_end_matches([' ', '\t']);
+        let Some(head) = before.strip_suffix(kw) else { continue };
+        if before.len() == at || head.chars().next_back().is_some_and(ident) {
+            continue;
+        }
+        let after = text[at + name.len()..].trim_start();
+        match (kw, after.chars().next()) {
+            ("fn", Some('(' | '<')) => return Some(Decl::Inline),
+            ("mod", Some('{')) => return Some(Decl::Inline),
+            ("mod", Some(';')) => {
+                // `#[path = "..."]` right before the declaration (its
+                // visibility between them).
+                let head = head.trim_end();
+                let head = head
+                    .strip_suffix("pub")
+                    .or_else(|| head.strip_suffix(')').and_then(|h| h.rfind("pub(").map(|i| &h[..i])))
+                    .unwrap_or(head);
+                let path = head.trim_end().strip_suffix("\"]").and_then(|h| {
+                    let i = h.rfind("#[path")?;
+                    Some(h[i..].split_once('"')?.1.to_string())
+                });
+                return Some(Decl::File(path));
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+// ---------------------------------------------------------------- syscall table
+
+const ABI: &str = "docs/abi.md";
+
+/// `docs/abi.md`'s "Syscall numbers" table is `nt_types::SYSCALLS`, row for
+/// row: number, name, class and argument count (D828).
+pub fn check_syscall_table(root: &Path) -> Vec<String> {
+    match util::read(&root.join(ABI)) {
+        Ok(text) => syscall_table_errors(&text),
+        Err(e) => vec![e],
+    }
+}
+
+fn syscall_table_errors(abi: &str) -> Vec<String> {
+    let mut errs = Vec::new();
+    let mut rows: BTreeMap<u32, (String, String, String)> = BTreeMap::new();
+    let mut in_section = false;
+    for (n, l) in abi.lines().enumerate() {
+        if l.starts_with("## ") {
+            in_section = l == "## Syscall numbers";
+            continue;
+        }
+        if !in_section || !l.starts_with('|') {
+            continue;
+        }
+        let c: Vec<&str> = l.trim_matches('|').split('|').map(str::trim).collect();
+        let Ok(nr) = c[0].parse::<u32>() else { continue };
+        if c.len() != 4 {
+            errs.push(format!("{ABI}:{}: expected `| nr | syscall | class | argc |`", n + 1));
+        } else if rows.insert(nr, (c[1].into(), c[2].into(), c[3].into())).is_some() {
+            errs.push(format!("{ABI}:{}: syscall number {nr} listed twice", n + 1));
+        }
+    }
+    for d in nt_types::SYSCALLS {
+        let nr = d.nr as u32;
+        let want = (d.name.to_string(), format!("{:?}", d.class), d.argc.to_string());
+        match rows.remove(&nr) {
+            Some(got) if got == want => {}
+            Some(got) => errs.push(format!("{ABI}: syscall {nr} is {got:?} in the table but {want:?} in nt-types")),
+            None => errs.push(format!("{ABI}: syscall {nr} ({}) is missing from the table", d.name)),
+        }
+    }
+    // A retired number is never reused: it stays as a `reserved` row.
+    for (nr, (name, ..)) in rows {
+        if !name.starts_with("reserved (retired ") {
+            errs.push(format!("{ABI}: syscall {nr} ({name}) is in the table but not in nt-types"));
         }
     }
     errs
@@ -972,6 +1267,92 @@ mod tests {
             .exports
             .extend(m.reference["ntdll.dll"].iter().filter(|n| *n != "NtWriteFile").map(|n| (n.clone(), None)));
         assert!(overdue(&m).is_empty(), "exported without a status line counts as a stub");
+    }
+
+    #[test]
+    fn a_zw_export_has_its_nt_forms_status() {
+        let mut m = model();
+        m.syscalls = nt_types::SYSCALLS.iter().map(|d| (d.name.to_string(), true, true)).collect();
+        m.reference
+            .entry("ntdll.dll".into())
+            .or_default()
+            .extend(nt_types::SYSCALLS.iter().filter(|d| d.name.starts_with("Ldr")).map(|d| d.name.to_string()));
+        let names = ["ZwWriteFile", "ZwAlertThread", "NtAlertThread"].map(String::from);
+        m.reference.get_mut("ntdll.dll").unwrap().extend(names);
+        let zw = |m: &Model| check(m, false).into_iter().filter(|e| e.contains("Nt one's alias")).collect::<Vec<_>>();
+        let e = zw(&m);
+        assert!(e.len() == 1 && e[0].contains("ZwWriteFile is missing but its Nt form NtWriteFile is tested"), "{e:?}");
+        // The alias forwards to the Nt export: the same status.
+        m.guest.get_mut("ntdll.dll").unwrap().exports.insert("ZwWriteFile".into(), Some("ntdll.NtWriteFile".into()));
+        assert!(zw(&m).is_empty(), "{:?}", zw(&m));
+        // D246's unexported ZwAlertThread is the documented exception.
+        m.guest.get_mut("ntdll.dll").unwrap().exports.insert("NtAlertThread".into(), None);
+        m.status.insert(
+            ("ntdll.dll".into(), "NtAlertThread".into()),
+            StatusEntry { status: Status::Tested, tests: vec!["t".into()], line: 3 },
+        );
+        assert!(zw(&m).is_empty(), "{:?}", zw(&m));
+    }
+
+    #[test]
+    fn the_abi_syscall_table_is_nt_types() {
+        let row =
+            |d: &nt_types::SyscallDesc| format!("| {} | {} | {:?} | {} |\n", d.nr as u32, d.name, d.class, d.argc);
+        let mut table =
+            String::from("# ABI\n\n## Syscall numbers\n\n| nr | syscall | class | argc |\n|---:|---|---|---:|\n");
+        for d in nt_types::SYSCALLS {
+            table.push_str(&row(d));
+        }
+        table.push_str("| 9999 | reserved (retired MinwineOld) | — | — |\n\n## Next\n\n| 1 | not | the | table |\n");
+        assert!(syscall_table_errors(&table).is_empty(), "{:?}", syscall_table_errors(&table));
+        let first = &nt_types::SYSCALLS[0];
+        let wrong = table.replacen(&row(first), &format!("| {} | {} | Local | 99 |\n", first.nr as u32, first.name), 1);
+        let e = syscall_table_errors(&wrong);
+        assert!(e.len() == 1 && e[0].contains("in the table but"), "{e:?}");
+        let gone = table.replacen(&row(first), "", 1);
+        assert!(syscall_table_errors(&gone)[0].contains("is missing from the table"));
+        let extra = table.replace("reserved (retired MinwineOld)", "NtSomethingNew");
+        assert!(syscall_table_errors(&extra)[0].contains("NtSomethingNew) is in the table but not in nt-types"));
+        let twice = table.replacen("## Next", &format!("{}\n## Next", row(first)), 1);
+        assert!(syscall_table_errors(&twice).iter().any(|e| e.contains("listed twice")));
+    }
+
+    #[test]
+    fn declarations_are_found_by_tokens() {
+        let text = "mod a;\npub mod b { }\npub(crate) mod c;\n#[path = \"x/d.rs\"]\nmod d;\nfn e() {}\nfn f<T>() {}\n\
+                    mod tests_more;\n// mod g;x\nlet mod_h = 1;\n";
+        assert_eq!(declared(text, "mod", "a"), Some(Decl::File(None)));
+        assert_eq!(declared(text, "mod", "b"), Some(Decl::Inline));
+        assert_eq!(declared(text, "mod", "c"), Some(Decl::File(None)));
+        assert_eq!(declared(text, "mod", "d"), Some(Decl::File(Some("x/d.rs".into()))));
+        assert_eq!(declared(text, "fn", "e"), Some(Decl::Inline));
+        assert_eq!(declared(text, "fn", "f"), Some(Decl::Inline));
+        assert_eq!(declared(text, "mod", "tests"), None, "a longer name is another module");
+        assert_eq!(declared(text, "mod", "e"), None);
+        assert_eq!(declared(text, "mod", "h"), None);
+    }
+
+    #[test]
+    fn test_references_resolve_in_this_workspace() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let crates = crate_dirs(root);
+        for ok in ["xtask::coverage::tests", "xtask::coverage::tests::grouping", "nt_layer::family"] {
+            assert_eq!(resolve_test(root, &crates, ok), None, "{ok}");
+        }
+        for bad in [
+            "xtask::coverage::tests::no_such_test",
+            "xtask::no_such_module",
+            "no_such_crate::tests",
+            "conformance:no_such_case",
+            "conformance:",
+            "xtask",
+            "xtask::",
+        ] {
+            assert!(resolve_test(root, &crates, bad).is_some(), "{bad}");
+        }
+        let case = std::fs::read_dir(root.join("tests/conformance")).unwrap().flatten().find(|e| e.path().is_dir());
+        let case = format!("conformance:{}", case.unwrap().file_name().to_string_lossy());
+        assert_eq!(resolve_test(root, &crates, &case), None, "{case}");
     }
 
     #[test]

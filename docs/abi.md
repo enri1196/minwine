@@ -50,6 +50,8 @@ verifies that every `Nt*` name is a real syscall of 10.0.26100 (D596), that
 every `Ldr*` name (the loader's `Local` calls, D47) is an ntdll export, and
 that a `Minwine*` name (a runtime-private call with no Windows counterpart,
 D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
+It also compares this table with `nt_types::SYSCALLS`, row for row (D828);
+a retired number stays as a `reserved (retired <name>)` row.
 
 | nr | syscall | class | argc |
 |---:|---|---|---:|
@@ -135,6 +137,7 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 80 | NtFlushVirtualMemory | Local | 4 |
 | 81 | MinwinePlatformRequest | Local | 4 |
 | 82 | MinwineCallback | Local | 5 |
+| 83 | MinwineWindow | Local | 3 |
 | 84 | NtQueueApcThread | Local | 5 |
 | 85 | NtAlertThread | Broker | 1 |
 | 86 | NtTestAlert | Local | 0 |
@@ -145,6 +148,13 @@ D54, D65) is not exported by our ntdll; it may be `Local` or `Broker`.
 | 91 | NtSetTimer | Local | 7 |
 | 92 | NtCancelTimer | Local | 2 |
 | 93 | NtCancelIoFile | Broker | 2 |
+| 94 | NtCreateIoCompletion | Broker | 4 |
+| 95 | NtOpenIoCompletion | Broker | 3 |
+| 96 | NtSetIoCompletion | Broker | 5 |
+| 97 | NtSetIoCompletionEx | Broker | 6 |
+| 98 | NtRemoveIoCompletion | Broker | 5 |
+| 99 | NtRemoveIoCompletionEx | Broker | 6 |
+| 100 | NtQueryIoCompletion | Broker | 5 |
 | 101 | MinwineCreateProcess | Local | 1 |
 | 102 | NtOpenProcess | Broker | 4 |
 | 103 | NtGetNextProcess | Broker | 5 |

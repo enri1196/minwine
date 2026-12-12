@@ -10,7 +10,7 @@ those DLLs.
 - Plan: [`docs/plan.md`](docs/plan.md)
 - Decisions: [`docs/decisions/README.md`](docs/decisions/README.md)
 - Guest ABI: [`docs/abi.md`](docs/abi.md)
-- API coverage: [`docs/api-coverage.md`](docs/api-coverage.md) and [`api/STATUS.md`](api/STATUS.md)
+- API coverage: [`docs/api-coverage.md`](docs/api-coverage.md), [`api/STATUS.md`](api/STATUS.md) and M9's release exceptions [`docs/m9-release-exceptions.md`](docs/m9-release-exceptions.md)
 
 ## How it differs from Wine
 
@@ -68,7 +68,7 @@ those DLLs.
 ## Quick start
 
 ```sh
-cargo xtask ci                      # fmt, clippy, tests, lint and unsafe checks, API coverage --strict
+cargo xtask ci                      # fmt, clippy, tests, lint and unsafe checks, API coverage --strict (with the M9 ledger)
 cargo xtask guest-dlls              # build the guest DLLs into target/guest/system32
 cargo xtask guest-progs             # build tests/guest-progs/*.c
 cargo run -p cli -- run target/guest-progs/hello.exe
