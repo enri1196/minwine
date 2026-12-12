@@ -112,6 +112,7 @@ NtQueryMultipleValueKey
 NtQueryMutant
 NtQueryObject
 NtQuerySection
+NtQuerySecurityObject
 NtQueryOpenSubKeys
 NtQueryOpenSubKeysEx
 NtQueryPerformanceCounter
@@ -147,6 +148,7 @@ NtSetInformationObject
 NtSetInformationThread
 NtSetIoCompletion
 NtSetIoCompletionEx
+NtSetSecurityObject
 NtSetTimer
 NtSetTimer2
 NtSetTimerEx
@@ -578,6 +580,7 @@ ZwQueryMultipleValueKey = NtQueryMultipleValueKey
 ZwQueryMutant = NtQueryMutant
 ZwQueryObject = NtQueryObject
 ZwQuerySection = NtQuerySection
+ZwQuerySecurityObject = NtQuerySecurityObject
 ZwQueryOpenSubKeys = NtQueryOpenSubKeys
 ZwQueryOpenSubKeysEx = NtQueryOpenSubKeysEx
 ZwQueryPerformanceCounter = NtQueryPerformanceCounter
@@ -613,6 +616,7 @@ ZwSetInformationObject = NtSetInformationObject
 ZwSetInformationThread = NtSetInformationThread
 ZwSetIoCompletion = NtSetIoCompletion
 ZwSetIoCompletionEx = NtSetIoCompletionEx
+ZwSetSecurityObject = NtSetSecurityObject
 ZwSetTimer = NtSetTimer
 ZwSetTimer2 = NtSetTimer2
 ZwSetTimerEx = NtSetTimerEx

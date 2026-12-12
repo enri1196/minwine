@@ -1054,6 +1054,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - Hard links (M11, D839): `CreateHardLinkW`/`A` over
   `FileLinkInformation` and host hard links. Not observed natively; the
   golden is Wine's.
+- Security descriptors of files and keys (M11, D844):
+  `NtQuerySecurityObject`/`NtSetSecurityObject` (syscalls 174, 175),
+  `GetNamedSecurityInfoW`/`A`, `GetSecurityInfo`, `SetNamedSecurityInfoW`/`A`,
+  `SetSecurityInfo` and `SetEntriesInAclW`/`A`. A file's descriptor is an
+  xattr of its host inode, inherited down by Learn's ACE inheritance rules
+  where none is stored; a filesystem without user xattrs is
+  `ERROR_NOT_SUPPORTED`. Records only, no access checks (D89). Not observed
+  natively; the case is self-checking, as Wine differs.
 - `minwine run` waits for every guest process of the run and exits with
   the first one's code or signal (M11, D841), through a supervisor that
   is a child subreaper.

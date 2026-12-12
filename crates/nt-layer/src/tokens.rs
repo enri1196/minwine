@@ -309,7 +309,7 @@ fn encoded<T: Plain>(v: T) -> Vec<u8> {
 
 /// The user's SID with its last sub-authority (the RID) replaced by `rid`:
 /// another account of the user's machine domain.
-fn domain_sid(user_sid: &[u8], rid: u32) -> Vec<u8> {
+pub(crate) fn domain_sid(user_sid: &[u8], rid: u32) -> Vec<u8> {
     let Some((authority, mut subs, count)) = rtl::sid::decode(user_sid).filter(|&(_, _, n)| n > 0) else {
         return user_sid.to_vec();
     };
@@ -396,7 +396,7 @@ pub(crate) fn query(
 }
 
 /// The prefix's user SID's bytes (D794).
-fn user_sid(b: &mut NtLayer) -> Result<Vec<u8>, NtStatus> {
+pub(crate) fn user_sid(b: &mut NtLayer) -> Result<Vec<u8>, NtStatus> {
     let sid = b.registry.sid()?;
     crate::registry::security::sid(&sid).ok_or(NtStatus::INTERNAL_ERROR)
 }

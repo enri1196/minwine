@@ -1,0 +1,12 @@
+# M11, D844, self-checking (tests/guest-progs/m11_named_security.c):
+# GetNamedSecurityInfoW/A, GetSecurityInfo, SetNamedSecurityInfoW,
+# SetSecurityInfo and SetEntriesInAclW/A on a temporary folder and a
+# registry key. Wine 11.23 is not Windows here (D844: file DACLs follow the
+# host mode bits, nothing is inherited, SetEntriesInAclW with a NULL NewAcl
+# faults), so there is no golden: the expected values are Learn's ACE
+# inheritance rules and D844's inferences. No native run yet.
+exe = m11_named_security.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

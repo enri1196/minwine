@@ -576,6 +576,10 @@ pub(crate) fn dispatch(b: &mut NtLayer, ctx: &CallCtx, r: KeyRequest) -> Result<
             arm(b, ctx, key, notify, io_status, filter, watch_tree, count, subordinate)
         }
         K::QuerySecurity { key, info, buffer, length, needed } => {
+            // A file's or a directory's (NtQuerySecurityObject, D844).
+            if crate::filesec::is_file(b, key) {
+                return crate::filesec::query(b, key, info, buffer, length, needed);
+            }
             if info & security::SACL != 0 {
                 return Err(NtStatus::ACCESS_DENIED);
             }
@@ -589,6 +593,9 @@ pub(crate) fn dispatch(b: &mut NtLayer, ctx: &CallCtx, r: KeyRequest) -> Result<
             Ok(NtReply::Out { status: NtStatus::SUCCESS, outputs })
         }
         K::SetSecurity { key, info, descriptor } => {
+            if crate::filesec::is_file(b, key) {
+                return crate::filesec::set(b, key, info, &descriptor);
+            }
             if info & security::SACL != 0 {
                 return Err(NtStatus::ACCESS_DENIED);
             }
@@ -606,6 +613,7 @@ pub(crate) fn dispatch(b: &mut NtLayer, ctx: &CallCtx, r: KeyRequest) -> Result<
             let (h, id) = hive_key(&k)?;
             let current = security_of(&mut b.registry, &k)?;
             let new = security::merge(&current, info, &descriptor).ok_or(NtStatus::INVALID_PARAMETER)?;
+            let new = security::dacl_control(new, info, &descriptor);
             b.registry.write(h, |t| t.set_security(id, Some(&new)))?;
             b.registry.check();
             Ok(NtReply::Status(NtStatus::SUCCESS))

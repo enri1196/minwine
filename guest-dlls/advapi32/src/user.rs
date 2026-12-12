@@ -16,7 +16,7 @@ const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
 /// No name to give (inferred: Windows' token always has one).
 const ERROR_NONE_MAPPED: u32 = 1332;
 /// `UNLEN`.
-const UNLEN: usize = 256;
+pub(crate) const UNLEN: usize = 256;
 const CP_ACP: u32 = 0;
 
 fn fail(e: u32) -> u32 {
@@ -25,7 +25,7 @@ fn fail(e: u32) -> u32 {
 }
 
 /// The user's name in `buf`, its length in units (no NUL), or `None`.
-fn name(buf: &mut [u16; UNLEN + 1]) -> Option<usize> {
+pub(crate) fn name(buf: &mut [u16; UNLEN + 1]) -> Option<usize> {
     let var: [u16; 9] = [b'U', b'S', b'E', b'R', b'N', b'A', b'M', b'E', 0].map(u16::from);
     let n = k::GetEnvironmentVariableW(var.as_ptr() as u64, buf.as_mut_ptr() as u64, buf.len() as u32) as usize;
     (n != 0 && n <= UNLEN).then_some(n)

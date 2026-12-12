@@ -113,8 +113,9 @@ const TRUSTEE_IS_NAME: u32 = 1;
 /// `NOT_USED_ACCESS`.
 const NOT_USED_ACCESS: u32 = 0;
 /// The most access entries one call takes (minwine's bound, `limit
-/// build-sd-entries`): they are kept on the stack.
-const MAX_ENTRIES: usize = 32;
+/// build-sd-entries`, and `SetEntriesInAclW`'s, D844): they are kept on the
+/// stack.
+pub(crate) const MAX_ENTRIES: usize = 32;
 /// `TokenUser`, `TOKEN_QUERY`, `NtCurrentProcess()`.
 const TOKEN_USER: u32 = 1;
 const TOKEN_QUERY: u32 = 0x8;
@@ -159,7 +160,7 @@ pub extern "system" fn BuildExplicitAccessWithNameA(ea: u64, name: u64, permissi
 }
 
 /// The SID at guest address `p`, if its header is valid.
-fn read_sid(p: u64) -> Option<Sid> {
+pub(crate) fn read_sid(p: u64) -> Option<Sid> {
     let src = GuestPtr::<u8>::new(p);
     let mut out: Sid = ([0; sid::length(sid::MAX_SUB_AUTHORITIES)], 0);
     let mut header = [0u8; 8];
@@ -185,7 +186,7 @@ struct TokenUserBuf {
 }
 
 /// The process token's user (D794): the prefix's user SID.
-fn current_user() -> Option<Sid> {
+pub(crate) fn current_user() -> Option<Sid> {
     let mut token = 0u64;
     if k::NtOpenProcessToken(CURRENT_PROCESS, TOKEN_QUERY, guest_common::ptr::addr_of(&mut token)) != 0 {
         return None;
@@ -220,20 +221,51 @@ fn name_is(p: u64, wide: bool, text: &str) -> bool {
 }
 
 /// A trustee's SID: a SID trustee's own, or `CURRENT_USER`'s (Learn's
-/// special name for the calling thread's user). Other names are
-/// `ERROR_NONE_MAPPED` (`limit trustee-names`: minwine has no account
-/// database to look names up in); other forms and multiple trustees are
-/// `ERROR_INVALID_PARAMETER` (inferred).
-fn trustee_sid(multiple: u64, form: u32, name: u64, wide: bool) -> Result<Sid, u32> {
+/// special name for the calling thread's user). A name is also one of the
+/// well-known accounts (`rtl::account`, D844) or the user's own account
+/// name (`GetUserNameW`'s, ASCII case ignored, with or without a domain);
+/// other names are `ERROR_NONE_MAPPED` (`limit trustee-names`: minwine has
+/// no account database to look names up in); other forms and multiple
+/// trustees are `ERROR_INVALID_PARAMETER` (inferred).
+pub(crate) fn trustee_sid(multiple: u64, form: u32, name: u64, wide: bool) -> Result<Sid, u32> {
     if multiple != 0 || name == 0 {
         return Err(ERROR_INVALID_PARAMETER);
     }
     match form {
         TRUSTEE_IS_SID => read_sid(name).ok_or(ERROR_INVALID_SID),
         TRUSTEE_IS_NAME if name_is(name, wide, "CURRENT_USER") => current_user().ok_or(ERROR_NONE_MAPPED),
-        TRUSTEE_IS_NAME => Err(ERROR_NONE_MAPPED),
+        TRUSTEE_IS_NAME => account_sid(name, wide).ok_or(ERROR_NONE_MAPPED),
         _ => Err(ERROR_INVALID_PARAMETER),
     }
+}
+
+/// The SID of account name `p` (UTF-16 when `wide`, else each byte a unit:
+/// `limit trustee-names-ansi`), a well-known one or the user's (D844).
+fn account_sid(p: u64, wide: bool) -> Option<Sid> {
+    const MAX: usize = 256;
+    let mut units = [0u16; MAX];
+    let unit = |i: usize| -> u16 {
+        if wide { GuestPtr::<u16>::new(p).add(i).read() } else { u16::from(GuestPtr::<u8>::new(p).add(i).read()) }
+    };
+    let mut n = 0;
+    while n < MAX && unit(n) != 0 {
+        units[n] = unit(n);
+        n += 1;
+    }
+    if n == MAX {
+        return None;
+    }
+    let name = &units[..n];
+    if let Some(s) = rtl::account::well_known(name) {
+        return Some(s);
+    }
+    // The user's own name, alone or after a domain.
+    let account = name.rsplit(|&c| c == u16::from(b'\\')).next().unwrap_or(name);
+    let mut user = [0u16; crate::user::UNLEN + 1];
+    let len = crate::user::name(&mut user)?;
+    let fold = |c: u16| if (u16::from(b'a')..=u16::from(b'z')).contains(&c) { c - 32 } else { c };
+    let same = account.len() == len && account.iter().zip(&user[..len]).all(|(&a, &b)| fold(a) == fold(b));
+    if same { current_user() } else { None }
 }
 
 fn trustee_at(p: u64, wide: bool) -> Result<Option<Sid>, u32> {

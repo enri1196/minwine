@@ -376,6 +376,13 @@ plan ntdll.dll NtAllocateVirtualMemoryEx|ZwAllocateVirtualMemoryEx M11
 plan kernelbase.dll|api-ms-win-core-memory-*.dll VirtualAlloc2|VirtualAlloc2FromApp M11
 plan kernel32.dll|kernelbase.dll|api-ms-win-core-file-*.dll CreateHardLinkA|CreateHardLinkW M11
 
+# ------------------------------------------------------- M11 three games: object security
+# D844: an object's security by name or handle and SetEntriesInAcl (The Last
+# of Us Part I's save folder), advapi32's own code (ntmarta's on Windows),
+# over NtQuerySecurityObject and NtSetSecurityObject.
+plan advapi32.dll|api-ms-win-security-provider-ansi-*.dll GetNamedSecurityInfoA|GetNamedSecurityInfoW|GetSecurityInfo|SetNamedSecurityInfoA|SetNamedSecurityInfoW|SetSecurityInfo|SetEntriesInAclA|SetEntriesInAclW M11
+plan ntdll.dll NtQuerySecurityObject|ZwQuerySecurityObject|NtSetSecurityObject|ZwSetSecurityObject M11
+
 # ------------------------------------------------------- M11 God of War CRT
 # D796: the ucrtbase and vcruntime140 functions God of War (2018) and
 # God of War Ragnarok import that minwine lacked (msvcp140's are M8's).

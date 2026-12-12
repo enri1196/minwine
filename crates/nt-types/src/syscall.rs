@@ -331,6 +331,10 @@ syscalls! {
     // `Local`, on the VA manager, with its address requirements and NUMA
     // node parameters.
     173 NtAllocateVirtualMemoryEx   Local   7;
+    // D844: an object's security descriptor (M11, The Last of Us Part I's
+    // GetNamedSecurityInfoW): keys as 137 and 138, files and directories.
+    174 NtQuerySecurityObject       Broker  5;
+    175 NtSetSecurityObject         Broker  3;
 }
 
 impl Sysno {
@@ -567,7 +571,13 @@ mod tests {
         assert_eq!(Sysno::from_raw(173), Some(Sysno::NtAllocateVirtualMemoryEx));
         assert_eq!(Sysno::NtAllocateVirtualMemoryEx.desc().class, Class::Local);
         assert_eq!(Sysno::NtAllocateVirtualMemoryEx.desc().argc, 7);
-        assert_eq!(Sysno::from_raw(174), None);
+        // D844: appended after 173.
+        assert_eq!(Sysno::from_raw(174), Some(Sysno::NtQuerySecurityObject));
+        assert_eq!(Sysno::NtQuerySecurityObject.desc().class, Class::Broker);
+        assert_eq!(Sysno::NtQuerySecurityObject.desc().argc, 5);
+        assert_eq!(Sysno::from_raw(175), Some(Sysno::NtSetSecurityObject));
+        assert_eq!(Sysno::NtSetSecurityObject.desc().argc, 3);
+        assert_eq!(Sysno::from_raw(176), None);
     }
 
     #[test]

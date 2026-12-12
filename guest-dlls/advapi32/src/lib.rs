@@ -11,13 +11,16 @@
 //! `ConvertStringSecurityDescriptorToSecurityDescriptorA/W` (D793,
 //! `security.rs`), and `LookupPrivilegeValueA/W` (D798 item 5,
 //! `security.rs`; the privileges' adjustment, `ImpersonateSelf` and
-//! `RevertToSelf` forward to kernelbase). advapi32's other families (the rest of security, services, event
+//! `RevertToSelf` forward to kernelbase), and the named and handle
+//! security functions and `SetEntriesInAclA/W` (D844, `secinfo.rs`).
+//! advapi32's other families (the rest of security, services, event
 //! log, the rest of cryptography) are not exported (D307).
 
 #![no_std]
 #![allow(non_snake_case)]
 
 mod imports;
+mod secinfo;
 mod security;
 mod user;
 

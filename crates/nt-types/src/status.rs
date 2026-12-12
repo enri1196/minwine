@@ -226,6 +226,8 @@ impl NtStatus {
     pub const INVALID_ACL: Self = Self(0xC000_0077);
     pub const INVALID_SID: Self = Self(0xC000_0078);
     pub const INVALID_SECURITY_DESCR: Self = Self(0xC000_0079);
+    /// An owner the caller may not assign (D844).
+    pub const INVALID_OWNER: Self = Self(0xC000_005A);
 
     /// `NT_SUCCESS(status)`: success and informational codes.
     pub const fn is_success(self) -> bool {
@@ -291,6 +293,7 @@ impl NtStatus {
             0xC000_0055 => "STATUS_LOCK_NOT_GRANTED",
             0xC000_0056 => "STATUS_DELETE_PENDING",
             0xC000_0059 => "STATUS_REVISION_MISMATCH",
+            0xC000_005A => "STATUS_INVALID_OWNER",
             0xC000_0061 => "STATUS_PRIVILEGE_NOT_HELD",
             0xC000_007A => "STATUS_PROCEDURE_NOT_FOUND",
             0xC000_007B => "STATUS_INVALID_IMAGE_FORMAT",

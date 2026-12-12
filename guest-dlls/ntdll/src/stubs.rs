@@ -571,6 +571,22 @@ pub extern "system" fn NtAdjustPrivilegesToken(
     call(Sysno::NtAdjustPrivilegesToken, &[token, u64::from(disable_all), new_state, u64::from(length), previous, ret])
 }
 
+/// `NTSTATUS NtQuerySecurityObject(HANDLE Handle, SECURITY_INFORMATION
+/// SecurityInformation, PSECURITY_DESCRIPTOR SecurityDescriptor, ULONG
+/// Length, PULONG LengthNeeded)` (D844): a key's, a file's or a
+/// directory's descriptor, self-relative.
+#[unsafe(no_mangle)]
+pub extern "system" fn NtQuerySecurityObject(handle: u64, info: u32, sd: u64, length: u32, needed: u64) -> u32 {
+    call(Sysno::NtQuerySecurityObject, &[handle, u64::from(info), sd, u64::from(length), needed])
+}
+
+/// `NTSTATUS NtSetSecurityObject(HANDLE Handle, SECURITY_INFORMATION
+/// SecurityInformation, PSECURITY_DESCRIPTOR SecurityDescriptor)` (D844).
+#[unsafe(no_mangle)]
+pub extern "system" fn NtSetSecurityObject(handle: u64, info: u32, sd: u64) -> u32 {
+    call(Sysno::NtSetSecurityObject, &[handle, u64::from(info), sd])
+}
+
 /// `NTSTATUS NtCreateJobObject(PHANDLE JobHandle, ACCESS_MASK
 /// DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes)` (D798).
 #[unsafe(no_mangle)]

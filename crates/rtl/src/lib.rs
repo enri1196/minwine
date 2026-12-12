@@ -28,13 +28,16 @@
 //! - [`delayload`], delay-load descriptors and their binding (D667 item 4);
 //! - [`sid`], SIDs and the process token's enabled groups (D738 item 12);
 //! - [`sddl`], security descriptor strings (D793);
-//! - [`secdesc`], `BuildSecurityDescriptorW`'s merge (D794);
+//! - [`secdesc`], `BuildSecurityDescriptorW`'s merge (D794),
+//!   `SetEntriesInAclW` and ACE inheritance (D844);
+//! - [`account`], the names of the well-known accounts (D844);
 //! - [`privilege`], privilege names and their LUIDs (D798);
 //! - [`stackwalk`], the guest call stack of a fatal end, for minwine's
 //!   diagnostic (D843).
 
 #![no_std]
 
+pub mod account;
 pub mod bytechar;
 pub mod case;
 pub mod console;

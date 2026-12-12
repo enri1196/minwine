@@ -23,6 +23,16 @@ BuildSecurityDescriptorA
 BuildSecurityDescriptorW
 BuildTrusteeWithNameA
 BuildTrusteeWithNameW
+; D844: an object's security by name or handle, and SetEntriesInAcl
+; (src/secinfo.rs), ntmarta's on Windows.
+GetNamedSecurityInfoA
+GetNamedSecurityInfoW
+GetSecurityInfo
+SetEntriesInAclA
+SetEntriesInAclW
+SetNamedSecurityInfoA
+SetNamedSecurityInfoW
+SetSecurityInfo
 ; D782: the user's name (src/user.rs).
 GetUserNameA
 GetUserNameW

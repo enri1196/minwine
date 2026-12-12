@@ -17,6 +17,8 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn NtOpenProcessToken(process: u64, access: u32, token: u64) -> u32;
     fn NtQueryInformationToken(token: u64, class: u32, info: u64, length: u32, ret: u64) -> u32;
     fn NtClose(handle: u64) -> u32;
+    fn NtQuerySecurityObject(handle: u64, info: u32, sd: u64, length: u32, needed: u64) -> u32;
+    fn NtSetSecurityObject(handle: u64, info: u32, sd: u64) -> u32;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
@@ -41,6 +43,12 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn LocalFree(mem: u64) -> u64;
     fn GetEnvironmentVariableW(name: u64, out: u64, size: u32) -> u32;
     fn WideCharToMultiByte(cp: u32, flags: u32, w: u64, wn: i32, out: u64, n: i32, default: u64, used: u64) -> i32;
+    fn RegGetKeySecurity(key: u64, info: u32, sd: u64, size: u64) -> u32;
+    fn RegSetKeySecurity(key: u64, info: u32, sd: u64) -> u32;
+    fn CreateFileW(name: u64, access: u32, share: u32, sa: u64, disposition: u32, flags: u32, template: u64) -> u64;
+    fn GetFileAttributesW(name: u64) -> u32;
+    fn GetFullPathNameW(name: u64, size: u32, out: u64, file_part: u64) -> u32;
+    fn GetLastError() -> u32;
 }
 
 // D738 item 6: the random-number part of the CryptoAPI and RtlGenRandom

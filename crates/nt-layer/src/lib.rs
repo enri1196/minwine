@@ -47,6 +47,7 @@ pub mod dirnotify;
 pub mod family;
 pub mod fastsync;
 pub mod files;
+mod filesec;
 mod firmware;
 mod fsctl;
 pub mod handles;

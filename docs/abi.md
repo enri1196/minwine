@@ -227,6 +227,8 @@ a retired number stays as a `reserved (retired <name>)` row.
 | 171 | NtFlushProcessWriteBuffers | Local | 0 |
 | 172 | MinwineExtension | Local | 5 |
 | 173 | NtAllocateVirtualMemoryEx | Local | 7 |
+| 174 | NtQuerySecurityObject | Broker | 5 |
+| 175 | NtSetSecurityObject | Broker | 3 |
 
 Number 162 (`MinwineSteam`, D787) is retired (D837): it is not in the
 table, decodes as unknown, and is never reused.
@@ -1811,7 +1813,8 @@ guests.
   `NtSetSecurityObject`'s arguments (`Handle, SecurityInformation,
   SecurityDescriptor[, Length, LengthNeeded]`) on key handles only; they
   are kernelbase's `RegGetKeySecurity` and `RegSetKeySecurity` (D307).
-  Windows' two exports stay post-M9 rows.
+  Windows' two exports are 174 and 175 since D844 ("M11 security
+  descriptors of files" below).
 - **Hive files.** `NtSaveKey(Ex)` writes regf 1.3 (format 1) or 1.5
   (format 2) through the file handle (`registry::regf`); `NtLoadKey(Ex)`
   mounts a file directly below `\REGISTRY\MACHINE` or `\REGISTRY\USER`, or,
@@ -5712,3 +5715,39 @@ Two diagnostics, off unless minwine's host environment sets them.
   give the tag in `EaSize`, for the classes that have that field.
 - **Ordinary host symlinks.** One whose text has no marker stays
   transparent (D97).
+
+## M11 security descriptors of files (D844)
+
+- **`NtQuerySecurityObject` = 174** (`Broker`, argc 5: Handle,
+  SecurityInformation, SecurityDescriptor, Length, LengthNeeded) and
+  **`NtSetSecurityObject` = 175** (`Broker`, argc 3: Handle,
+  SecurityInformation, SecurityDescriptor). ntdll exports both and their
+  `Zw*` aliases. They decode as 137 and 138 (the same request): a key handle
+  goes to the key's descriptor (D307), a file or directory handle to the
+  file's; any other handle is `STATUS_OBJECT_TYPE_MISMATCH`.
+- **Access.** A query of the owner, group or DACL needs `READ_CONTROL`, a
+  set of the DACL `WRITE_DAC`, of the owner or group `WRITE_OWNER`; the SACL
+  needs `ACCESS_SYSTEM_SECURITY`, which no handle is granted (the token
+  holds no `SeSecurityPrivilege`, D798): `STATUS_ACCESS_DENIED`. A query
+  that does not fit is `STATUS_BUFFER_TOO_SMALL` with the size in
+  `LengthNeeded`.
+- **A file's descriptor.** A set stores the merged self-relative
+  descriptor in the xattr `user.minwine.sd` of the host inode, so it
+  follows renames and hard links. A filesystem without user xattrs is
+  `STATUS_NOT_SUPPORTED`: nothing is stored. A file without one has the
+  descriptor it would have been created with: the nearest host ancestor's
+  stored descriptor, or above every directory a synthesized one (owner the
+  token's user, group the user's domain `-513`, DACL SYSTEM, Administrators
+  and the user `FILE_ALL_ACCESS` inherited by files and folders), passed
+  down level by level by Learn's ACE inheritance rules
+  (`rtl::secdesc::inherit`); an inherited descriptor's control is
+  `SE_SELF_RELATIVE | SE_DACL_AUTO_INHERITED | SE_DACL_PRESENT` (0x8404).
+- **Owner.** A set's owner may be the token's user only; another is
+  `STATUS_INVALID_OWNER` (0xC000005A, `ERROR_INVALID_OWNER` 1307).
+- **DACL control.** A set of the DACL takes `SE_DACL_AUTO_INHERITED` and
+  `SE_DACL_PROTECTED` from the new descriptor; then
+  `PROTECTED_DACL_SECURITY_INFORMATION` (0x80000000) sets the protection
+  and `UNPROTECTED_DACL_SECURITY_INFORMATION` (0x20000000) clears it, for
+  keys too.
+- **Not access control.** The descriptors are records: nothing checks an
+  open against them (D89).

@@ -241,6 +241,40 @@ pub fn merge(sd: &[u8], info: u32, new: &[u8]) -> Option<Vec<u8>> {
     Some(build(control & !(0x0004 | 0x0010), owner.as_deref(), group.as_deref(), sacl.as_deref(), dacl.as_deref()))
 }
 
+/// `PROTECTED_DACL_SECURITY_INFORMATION` and
+/// `UNPROTECTED_DACL_SECURITY_INFORMATION` (`winnt.h`).
+pub const PROTECTED_DACL: u32 = 0x8000_0000;
+pub const UNPROTECTED_DACL: u32 = 0x2000_0000;
+/// `SE_DACL_AUTO_INHERITED`, `SE_DACL_PROTECTED`.
+const AUTO_INHERITED: u16 = 0x0400;
+const PROTECTED: u16 = 0x1000;
+
+/// `merged`, a set's result, with the DACL's control bits of the new
+/// descriptor `new` when `info` sets the DACL (D844): its
+/// `SE_DACL_AUTO_INHERITED` and `SE_DACL_PROTECTED`, then
+/// `PROTECTED_DACL_SECURITY_INFORMATION` sets the protection and
+/// `UNPROTECTED_DACL_SECURITY_INFORMATION` clears it (Learn's
+/// `SECURITY_INFORMATION`).
+pub fn dacl_control(mut merged: Vec<u8>, info: u32, new: &[u8]) -> Vec<u8> {
+    let (Some(mut head), Some(n)) =
+        (SecurityDescriptorRelative::read_from(&merged), SecurityDescriptorRelative::read_from(new))
+    else {
+        return merged;
+    };
+    if info & DACL == 0 {
+        return merged;
+    }
+    let keep = AUTO_INHERITED | PROTECTED;
+    head.control = head.control & !keep | n.control & keep;
+    if info & PROTECTED_DACL != 0 {
+        head.control |= PROTECTED;
+    } else if info & UNPROTECTED_DACL != 0 {
+        head.control &= !PROTECTED;
+    }
+    head.write_to(&mut merged);
+    merged
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

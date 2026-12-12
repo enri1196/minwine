@@ -449,6 +449,48 @@ pub fn set_sparse(fd: BorrowedFd<'_>, on: bool) -> io::Result<()> {
     }
 }
 
+// ---------------------------------------------------------- M11 (D844)
+//
+// A file's or directory's own security descriptor, kept in a user xattr as
+// the sparse flag is. Safe `rustix` calls through the path, so a descriptor
+// opened `O_PATH` reaches its inode too.
+
+/// The user xattr that holds a file's self-relative security descriptor
+/// (D844).
+pub const SECURITY_XATTR: &str = "user.minwine.sd";
+
+/// The most bytes a stored descriptor may have: a descriptor's parts are at
+/// most an ACL of 64 KiB each and two SIDs.
+pub const MAX_SECURITY_XATTR: usize = 4 * 65536;
+
+/// The descriptor stored for `path`, `None` when it has none or the
+/// filesystem keeps no user xattrs.
+pub fn security_xattr_at(path: &std::path::Path) -> Option<Vec<u8>> {
+    // Most descriptors fit a page; a larger one is read again in full.
+    let mut b = vec![0u8; 4096];
+    let got = match rustix::fs::getxattr(path, SECURITY_XATTR, &mut b[..]) {
+        Err(rustix::io::Errno::RANGE) => {
+            b = vec![0u8; MAX_SECURITY_XATTR];
+            rustix::fs::getxattr(path, SECURITY_XATTR, &mut b[..]).ok()?
+        }
+        r => r.ok()?,
+    };
+    b.truncate(got);
+    (got != 0).then_some(b)
+}
+
+/// The descriptor stored for the open file `fd`.
+pub fn security_xattr(fd: BorrowedFd<'_>) -> Option<Vec<u8>> {
+    security_xattr_at(std::path::Path::new(&format!("/proc/self/fd/{}", fd.as_raw_fd())))
+}
+
+/// Store `sd` for the open file `fd`. A filesystem without user xattrs
+/// fails with `EOPNOTSUPP`.
+pub fn set_security_xattr(fd: BorrowedFd<'_>, sd: &[u8]) -> io::Result<()> {
+    let path = format!("/proc/self/fd/{}", fd.as_raw_fd());
+    Ok(rustix::fs::setxattr(path.as_str(), SECURITY_XATTR, sd, rustix::fs::XattrFlags::empty())?)
+}
+
 /// The data extents of `file` within `[from, to)`, as `(start, end)` cut to
 /// the range, through `SEEK_DATA`/`SEEK_HOLE` on a second open file
 /// description, so no handle's file offset moves. A filesystem that cannot
@@ -756,6 +798,22 @@ mod tests {
         set_sparse(f.as_fd(), false).unwrap();
         assert!(!is_sparse(f.as_fd()));
         set_sparse(f.as_fd(), false).unwrap();
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_security_descriptor_is_an_xattr_of_any_size() {
+        let d = scratch("security-xattr");
+        let dir = std::fs::File::open(&d).unwrap();
+        assert_eq!(security_xattr(dir.as_fd()), None);
+        match set_security_xattr(dir.as_fd(), b"small") {
+            Err(e) if e.raw_os_error() == Some(95) => return, // no user xattrs here
+            r => r.unwrap(),
+        }
+        assert_eq!(security_xattr(dir.as_fd()).as_deref(), Some(&b"small"[..]));
+        let big: Vec<u8> = (0..5000u32).map(|i| i as u8).collect();
+        set_security_xattr(dir.as_fd(), &big).unwrap();
+        assert_eq!(security_xattr_at(&d), Some(big), "past a page, by path");
         std::fs::remove_dir_all(&d).unwrap();
     }
 

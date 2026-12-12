@@ -796,3 +796,115 @@ fn device_parameters_keys_are_in_memory_and_read_only() {
     let (s, _) = r.open(m, r"SYSTEM\CurrentControlSet\Enum\DISPLAY", ka::READ, 0);
     assert_eq!(s, NtStatus::OBJECT_NAME_NOT_FOUND);
 }
+
+/// `NtQuerySecurityObject` and `NtSetSecurityObject` on files and
+/// directories (D844): the inherited default, a set DACL stored with the
+/// file and passed down to new children (generic rights mapped, split for
+/// a directory), the owner rule, the access each part needs, and the
+/// argument errors.
+#[test]
+fn file_security_descriptors() {
+    use crate::registry::security::{acl, build, parts, sid as bsid};
+    use nt_types::file::{access as fa, disposition as fd, options as fo};
+    let p = Prefix::new("filesec");
+    let mut r = R::new(&p);
+    let user = bsid(&r.b.registry.sid().unwrap()).unwrap();
+    const RC: u32 = 0x2_0000;
+    const WD: u32 = 0x4_0000;
+    const WO: u32 = 0x8_0000;
+    let create = |r: &mut R, name: &str, access: u32, dir: bool| -> Handle {
+        r.oa(Handle::NULL, name);
+        r.m.write_u64(OUT, 0).unwrap();
+        let kind = if dir { fo::FILE_DIRECTORY_FILE } else { fo::FILE_NON_DIRECTORY_FILE };
+        let options = (kind | fo::FILE_SYNCHRONOUS_IO_NONALERT) as u64;
+        let a = (access | fa::SYNCHRONIZE) as u64;
+        let s = r.call(Sysno::NtCreateFile, &[OUT, a, OA, IOSB, 0, 0x80, 7, fd::FILE_OPEN_IF as u64, options, 0, 0]);
+        assert_eq!(s, NtStatus::SUCCESS, "{name}");
+        Handle(r.m.read_u64(OUT).unwrap())
+    };
+    let q = |r: &mut R, h: Handle, info: u32, len: u32| -> (NtStatus, u32, Vec<u8>) {
+        r.m.write_u32(RLEN, 0).unwrap();
+        let s = r.call(Sysno::NtQuerySecurityObject, &[h.0, info as u64, BUF, len as u64, RLEN]);
+        let n = r.m.read_u32(RLEN).unwrap();
+        let sd = if s == NtStatus::SUCCESS { r.m.read_vec(BUF, n as usize).unwrap() } else { Vec::new() };
+        (s, n, sd)
+    };
+    // (type, flags, mask, sid) of a descriptor's DACL.
+    let aces = |sd: &[u8]| -> Vec<(u8, u8, u32, Vec<u8>)> {
+        let d = parts(sd).unwrap().4.unwrap();
+        let mut at = 8;
+        (0..u16::from_le_bytes([d[4], d[5]]))
+            .map(|_| {
+                let size = u16::from_le_bytes([d[at + 2], d[at + 3]]) as usize;
+                let e = (
+                    d[at],
+                    d[at + 1],
+                    u32::from_le_bytes(d[at + 4..at + 8].try_into().unwrap()),
+                    d[at + 8..at + size].to_vec(),
+                );
+                at += size;
+                e
+            })
+            .collect()
+    };
+    let dir = create(&mut r, r"\??\C:\sec", RC | WD | WO, true);
+    // The default: the user's, with the profile's three entries inherited.
+    let (s, n, sd) = q(&mut r, dir, 7, 4096);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(n as usize, sd.len());
+    let (control, owner, group, sacl, _) = parts(&sd).unwrap();
+    assert_eq!((control, owner.as_deref(), sacl), (0x8404, Some(&user[..]), None));
+    assert!(group.is_some());
+    let a = aces(&sd);
+    assert_eq!(a.iter().map(|e| (e.0, e.1, e.2)).collect::<Vec<_>>(), [(0, 0x13, 0x1F_01FF); 3]);
+    assert_eq!(a[2].3, user);
+    assert_eq!(q(&mut r, dir, 4, 8).0, NtStatus::BUFFER_TOO_SMALL);
+    assert_eq!(q(&mut r, dir, 4, 8).1, 20 + 8 + 20 + 24 + 36, "the size needed: SYSTEM 20, BA 24, user 36");
+    assert_eq!(q(&mut r, dir, 8, 4096).0, NtStatus::ACCESS_DENIED, "a SACL needs ACCESS_SYSTEM_SECURITY");
+    let ro = create(&mut r, r"\??\C:\sec", fa::FILE_READ_ATTRIBUTES, true);
+    assert_eq!(q(&mut r, ro, 4, 4096).0, NtStatus::ACCESS_DENIED, "READ_CONTROL");
+    let f = create(&mut r, r"\??\C:\sec\plain.txt", RC, false);
+    assert_eq!(aces(&q(&mut r, f, 4, 4096).2).iter().map(|e| e.1).collect::<Vec<_>>(), [0x10; 3], "a file's");
+    // Set a protected DACL: Everyone, GENERIC_ALL, OICI.
+    let everyone = bsid("S-1-1-0").unwrap();
+    let d = acl(&[(3, 0x1000_0000, everyone.clone())]);
+    r.m.write(DATA, &build(0, None, None, None, Some(&d))).unwrap();
+    let set = |r: &mut R, h: Handle, info: u32| r.call(Sysno::NtSetSecurityObject, &[h.0, info as u64, DATA]);
+    assert_eq!(set(&mut r, ro, 4), NtStatus::ACCESS_DENIED, "WRITE_DAC");
+    match set(&mut r, dir, 0x8000_0004) {
+        NtStatus::SUCCESS => {}
+        NtStatus::NOT_SUPPORTED => return, // no user xattrs on this host filesystem
+        s => panic!("set: {s:?}"),
+    }
+    let (_, _, sd) = q(&mut r, dir, 5, 4096);
+    assert_eq!(u16::from_le_bytes([sd[2], sd[3]]) & 0x1400, 0x1000, "protected, not auto-inherited");
+    assert_eq!(aces(&sd), [(0, 3, 0x1000_0000, everyone.clone())]);
+    assert_eq!(parts(&sd).unwrap().1.as_deref(), Some(&user[..]), "the owner kept");
+    // Another handle, and new children, see it.
+    let again = create(&mut r, r"\??\C:\sec", RC, true);
+    assert_eq!(aces(&q(&mut r, again, 4, 4096).2).len(), 1);
+    let child = create(&mut r, r"\??\C:\sec\new.txt", RC, false);
+    assert_eq!(aces(&q(&mut r, child, 4, 4096).2), [(0, 0x10, 0x1F_01FF, everyone.clone())]);
+    let sub = create(&mut r, r"\??\C:\sec\sub", RC, true);
+    let a = aces(&q(&mut r, sub, 4, 4096).2);
+    assert_eq!(a.iter().map(|e| (e.1, e.2)).collect::<Vec<_>>(), [(0x10, 0x1F_01FF), (0x1B, 0x1000_0000)]);
+    // The owner: the user, not Administrators.
+    r.m.write(DATA, &build(0, Some(&bsid("S-1-5-32-544").unwrap()), None, None, None)).unwrap();
+    assert_eq!(set(&mut r, dir, 1), NtStatus::INVALID_OWNER);
+    r.m.write(DATA, &build(0, Some(&user), None, None, None)).unwrap();
+    assert_eq!(set(&mut r, dir, 1), NtStatus::SUCCESS);
+    assert_eq!(set(&mut r, dir, 2), NtStatus::INVALID_PARAMETER, "no group in it");
+    assert_eq!(set(&mut r, dir, 0), NtStatus::SUCCESS, "nothing to set");
+    assert_eq!(set(&mut r, dir, 8), NtStatus::ACCESS_DENIED, "a SACL");
+    // Bad arguments.
+    assert_eq!(r.call(Sysno::NtSetSecurityObject, &[dir.0, 4, 0]), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(q(&mut r, Handle(0x1234), 4, 4096).0, NtStatus::INVALID_HANDLE);
+    assert_eq!(q(&mut r, Handle(u64::MAX), 4, 4096).0, NtStatus::OBJECT_TYPE_MISMATCH, "the process pseudo-handle");
+    assert_eq!(r.call(Sysno::NtQuerySecurityObject, &[dir.0, 4, BUF, 4096, 0]), NtStatus::ACCESS_VIOLATION);
+    // A key through the same call.
+    let sid = r.b.registry.sid().unwrap();
+    let (s, k) = r.open(Handle::NULL, &format!(r"\Registry\User\{sid}\Software"), ka::READ, 0);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(q(&mut r, k, 1, 4096).1, 36, "a key's owner, as MinwineQueryKeySecurity");
+    let _ = std::fs::remove_dir_all(p.0.join("drive_c/sec"));
+}

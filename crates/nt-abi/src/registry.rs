@@ -169,7 +169,9 @@ pub enum KeyRequest {
         buffer: Option<(GuestPtr<u8>, u32)>,
         required: Option<GuestPtr<u32>>,
     },
-    /// `MinwineQueryKeySecurity` (D307): `NtQuerySecurityObject`'s arguments.
+    /// `MinwineQueryKeySecurity` (D307) and `NtQuerySecurityObject` (D844,
+    /// a key's, a file's or a directory's): `NtQuerySecurityObject`'s
+    /// arguments.
     QuerySecurity {
         key: Handle,
         info: u32,
@@ -177,7 +179,8 @@ pub enum KeyRequest {
         length: u32,
         needed: GuestPtr<u32>,
     },
-    /// `MinwineSetKeySecurity` (D307): the descriptor made self-relative.
+    /// `MinwineSetKeySecurity` (D307) and `NtSetSecurityObject` (D844): the
+    /// descriptor made self-relative.
     SetSecurity {
         key: Handle,
         info: u32,
@@ -488,7 +491,7 @@ pub(crate) fn decode(nr: Sysno, a: &[u64], mem: &dyn GuestMemory) -> Result<NtRe
                 required: Some(out_ptr(a[3], 4)?),
             })
         }
-        Sysno::MinwineQueryKeySecurity => {
+        Sysno::MinwineQueryKeySecurity | Sysno::NtQuerySecurityObject => {
             // (Handle, SecurityInformation, SecurityDescriptor, Length, LengthNeeded)
             k(KeyRequest::QuerySecurity {
                 key: Handle(a[0]),
@@ -498,7 +501,7 @@ pub(crate) fn decode(nr: Sysno, a: &[u64], mem: &dyn GuestMemory) -> Result<NtRe
                 needed: out_ptr(a[4], 4)?,
             })
         }
-        Sysno::MinwineSetKeySecurity => k(KeyRequest::SetSecurity {
+        Sysno::MinwineSetKeySecurity | Sysno::NtSetSecurityObject => k(KeyRequest::SetSecurity {
             key: Handle(a[0]),
             info: a[1] as u32,
             descriptor: read_security_descriptor(mem, a[2])?,

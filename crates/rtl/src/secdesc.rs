@@ -330,6 +330,208 @@ pub fn build(
     Ok(size)
 }
 
+// ---------------------------------------------------------------------------
+// SetEntriesInAcl and ACE inheritance (D844).
+
+/// `SetEntriesInAclW`'s ACL (D844): `entries` applied to `old` as
+/// [`build`] applies them to a descriptor's DACL (the same modes, the same
+/// canonical order), written through `put(offset, bytes)` from offset 0;
+/// returns its size. A `put` that keeps nothing measures it. With no
+/// entries the old ACL is copied as it is (inferred: nothing to merge).
+pub fn set_entries(old: Option<Acl>, entries: &[Entry], put: &mut dyn FnMut(usize, &[u8])) -> Result<usize, Error> {
+    if entries.iter().any(|e| !(GRANT_ACCESS..=REVOKE_ACCESS).contains(&e.mode) || e.inherit & !INHERIT_MASK != 0) {
+        return Err(Error::InvalidParameter);
+    }
+    if let Some(acl) = old {
+        if acl.size() < ACL_HEADER {
+            return Err(Error::InvalidAcl);
+        }
+        let _checked = acl.aces()?.count();
+        if entries.is_empty() {
+            let mut out = Out { put, at: 0 };
+            for i in 0..acl.size() {
+                out.bytes(&[(acl.at)(i)]);
+            }
+            return Ok(out.at);
+        }
+    }
+    let mut out = Out { put, at: 0 };
+    dacl(old, entries, &mut out)?;
+    Ok(out.at)
+}
+
+/// A generic mapping: what `GENERIC_READ`, `GENERIC_WRITE`,
+/// `GENERIC_EXECUTE` and `GENERIC_ALL` stand for on one object type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Mapping {
+    pub read: u32,
+    pub write: u32,
+    pub execute: u32,
+    pub all: u32,
+}
+
+/// Files and directories (`FILE_GENERIC_READ`, `FILE_GENERIC_WRITE`,
+/// `FILE_GENERIC_EXECUTE`, `FILE_ALL_ACCESS`, `winnt.h`).
+pub const FILE_MAPPING: Mapping =
+    Mapping { read: 0x0012_0089, write: 0x0012_0116, execute: 0x0012_00A0, all: 0x001F_01FF };
+/// Registry keys (`KEY_READ`, `KEY_WRITE`, `KEY_EXECUTE`,
+/// `KEY_ALL_ACCESS`, `winnt.h`).
+pub const KEY_MAPPING: Mapping =
+    Mapping { read: 0x0002_0019, write: 0x0002_0006, execute: 0x0002_0019, all: 0x000F_003F };
+
+const GENERIC_READ: u32 = 0x8000_0000;
+const GENERIC_WRITE: u32 = 0x4000_0000;
+const GENERIC_EXECUTE: u32 = 0x2000_0000;
+const GENERIC_ALL: u32 = 0x1000_0000;
+const GENERIC: u32 = GENERIC_READ | GENERIC_WRITE | GENERIC_EXECUTE | GENERIC_ALL;
+
+/// `mask` with its generic rights replaced by the specific ones `m`
+/// gives them (`MapGenericMask`).
+pub const fn map_generic(mask: u32, m: &Mapping) -> u32 {
+    let mut out = mask & !GENERIC;
+    if mask & GENERIC_READ != 0 {
+        out |= m.read;
+    }
+    if mask & GENERIC_WRITE != 0 {
+        out |= m.write;
+    }
+    if mask & GENERIC_EXECUTE != 0 {
+        out |= m.execute;
+    }
+    if mask & GENERIC_ALL != 0 {
+        out |= m.all;
+    }
+    out
+}
+
+/// ACE flags (`winnt.h`).
+pub const OBJECT_INHERIT: u8 = 0x01;
+pub const CONTAINER_INHERIT: u8 = 0x02;
+pub const NO_PROPAGATE_INHERIT: u8 = 0x04;
+pub const INHERIT_ONLY: u8 = 0x08;
+pub const INHERITED_ACE: u8 = INHERITED;
+/// `SE_DACL_AUTO_INHERITED`, `SE_DACL_PROTECTED`.
+pub const SE_DACL_AUTO_INHERITED: u16 = 0x0400;
+pub const SE_DACL_PROTECTED: u16 = 0x1000;
+
+/// `CREATOR OWNER` (S-1-3-0) and `CREATOR GROUP` (S-1-3-1).
+const CREATOR: [u8; 8] = [1, 1, 0, 0, 0, 0, 0, 3];
+
+/// What a new or re-inheriting object gets of its parent (D844).
+#[derive(Clone, Copy, Debug)]
+pub struct Child<'a> {
+    /// A container (a directory, a key) or not (a file).
+    pub container: bool,
+    /// The object type's generic mapping.
+    pub mapping: &'a Mapping,
+    /// The SIDs `CREATOR OWNER` and `CREATOR GROUP` stand for.
+    pub owner: Option<&'a Sid>,
+    pub group: Option<&'a Sid>,
+}
+
+/// The ACL an object gets (D844): `own`'s explicit entries (those without
+/// `INHERITED_ACE`, in their order), then what `parent`'s allow and deny
+/// entries pass down to `child`, each flagged `INHERITED_ACE`, in the
+/// parent's order. Learn's "ACE inheritance rules":
+/// - a container child takes `CONTAINER_INHERIT` entries as effective
+///   ones, keeping `OBJECT_INHERIT | CONTAINER_INHERIT` unless
+///   `NO_PROPAGATE_INHERIT`; an `OBJECT_INHERIT`-only entry comes as
+///   inherit-only, for the container's own children (none with
+///   `NO_PROPAGATE_INHERIT`);
+/// - a non-container child takes `OBJECT_INHERIT` entries as effective
+///   ones, with no inheritance flags.
+///
+/// An effective entry has its generic rights mapped and `CREATOR OWNER` or
+/// `CREATOR GROUP` replaced by the SID it stands for; one that also passes
+/// further down is split, the inherit-only copy keeping the rights and the
+/// SID as they were (inferred from `CreatePrivateObjectSecurity`'s
+/// remarks, not observed). Other entry types are not inherited
+/// (`limit acl-inherit-types`). Written through `put` from offset 0;
+/// returns the size.
+pub fn inherit(
+    own: Option<Acl>,
+    parent: Option<Acl>,
+    child: &Child,
+    put: &mut dyn FnMut(usize, &[u8]),
+) -> Result<usize, Error> {
+    fn bump(count: &mut u16) -> Result<(), Error> {
+        *count = count.checked_add(1).ok_or(Error::InvalidAcl)?;
+        Ok(())
+    }
+    let mut out = Out { put, at: ACL_HEADER };
+    let mut count: u16 = 0;
+    let mut revision = ACL_REVISION;
+    if let Some(acl) = own {
+        revision = revision.max(acl.revision());
+        for a in acl.aces()?.filter(|a| a.flags & INHERITED == 0) {
+            out.copy(&acl, a);
+            bump(&mut count)?;
+        }
+    }
+    if let Some(acl) = parent {
+        for a in acl.aces()?.filter(|a| a.ty == ACCESS_ALLOWED || a.ty == ACCESS_DENIED) {
+            let f = a.flags;
+            let (oi, ci, np) = (f & OBJECT_INHERIT != 0, f & CONTAINER_INHERIT != 0, f & NO_PROPAGATE_INHERIT != 0);
+            let mut sid: Sid = ([0; sid::length(sid::MAX_SUB_AUTHORITIES)], 0);
+            let len = sid::length((acl.at)(a.start + 9).min(sid::MAX_SUB_AUTHORITIES));
+            if 8 + len > a.size {
+                return Err(Error::InvalidAcl);
+            }
+            for (i, b) in sid.0[..len].iter_mut().enumerate() {
+                *b = (acl.at)(a.start + 8 + i);
+            }
+            sid.1 = len;
+            let mask = acl.mask(a);
+            // (effective, flags passed further down) for this child.
+            let (effective, onward) = if child.container {
+                if ci {
+                    (true, if np { 0 } else { f & (OBJECT_INHERIT | CONTAINER_INHERIT) })
+                } else if oi && !np {
+                    (false, OBJECT_INHERIT)
+                } else {
+                    continue;
+                }
+            } else if oi {
+                (true, 0)
+            } else {
+                continue;
+            };
+            let creator = sid.1 == 12 && sid.0[..8] == CREATOR && sid.0[9..12] == [0, 0, 0] && sid.0[8] <= 1;
+            let stands_for = match (creator, sid.0[8]) {
+                (true, 0) => child.owner,
+                (true, _) => child.group,
+                _ => None,
+            };
+            let special = mask & GENERIC != 0 || stands_for.is_some();
+            if effective {
+                if special || onward == 0 {
+                    let s = stands_for.copied().unwrap_or(sid);
+                    out.ace(a.ty, INHERITED, map_generic(mask, child.mapping), &s)?;
+                    bump(&mut count)?;
+                    if onward != 0 {
+                        out.ace(a.ty, onward | INHERIT_ONLY | INHERITED, mask, &sid)?;
+                        bump(&mut count)?;
+                    }
+                } else {
+                    out.ace(a.ty, onward | INHERITED, mask, &sid)?;
+                    bump(&mut count)?;
+                }
+            } else {
+                out.ace(a.ty, onward | INHERIT_ONLY | INHERITED, mask, &sid)?;
+                bump(&mut count)?;
+            }
+        }
+    }
+    let size = u16::try_from(out.at).map_err(|_| Error::InvalidAcl)?;
+    let end = out.at;
+    out.at = 0;
+    out.bytes(&[revision, 0]);
+    out.bytes(&size.to_le_bytes());
+    out.bytes(&count.to_le_bytes());
+    out.bytes(&[0, 0]);
+    Ok(end)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -455,5 +657,105 @@ mod tests {
         assert_eq!(merge(None, &[], None).len(), HEADER, "nothing at all");
         let bad = Entry { mode: 9, ..e };
         assert_eq!(build(None, None, None, &[bad], &mut |_, _| {}), Err(Error::InvalidParameter));
+    }
+
+    /// An ACL's bytes through [`set_entries`].
+    fn set(old: Option<&[u8]>, entries: &[Entry]) -> Result<Vec<u8>, Error> {
+        let at = |i: usize| old.map_or(0, |b| b[i]);
+        let acl = old.map(|_| Acl { at: &at });
+        let n = set_entries(acl, entries, &mut |_, _| {})?;
+        let mut buf = std::vec![0u8; n];
+        set_entries(acl, entries, &mut |o, x| buf[o..o + x.len()].copy_from_slice(x))?;
+        Ok(buf)
+    }
+
+    /// An ACL's entries as (type, flags, mask, sid bytes).
+    fn aces_of(acl: &[u8]) -> Vec<(u8, u8, u32, Vec<u8>)> {
+        let mut at = 8;
+        (0..u16_at(acl, 4))
+            .map(|_| {
+                let size = u16_at(acl, at + 2) as usize;
+                let e = (acl[at], acl[at + 1], u32_at(acl, at + 4), acl[at + 8..at + size].to_vec());
+                at += size;
+                e
+            })
+            .collect()
+    }
+
+    /// The DACL of an SDDL descriptor.
+    fn dacl_bytes(s: &str) -> Vec<u8> {
+        let b = sd_of(s);
+        let d = u32_at(&b, 16) as usize;
+        b[d..d + u16_at(&b, d + 2) as usize].to_vec()
+    }
+
+    #[test]
+    fn set_entries_builds_an_acl_alone() {
+        let everyone = sid(1, &[0]);
+        let e = Entry { mode: GRANT_ACCESS, mask: GA, inherit: 3, sid: everyone };
+        let acl = set(None, &[e]).unwrap();
+        // ACL_REVISION, the size, one entry, then the entry.
+        assert_eq!((acl[0], u16_at(&acl, 2) as usize, u16_at(&acl, 4)), (2, acl.len(), 1));
+        assert_eq!(aces_of(&acl), [(0, 3, GA, everyone.0[..12].to_vec())]);
+        // Merged into an old ACL: the grant first among the explicit allow
+        // entries, the inherited one last; a deny entry leads.
+        let old = dacl_bytes("D:(A;ID;FA;;;SY)(A;;FR;;;BU)(D;;FW;;;BG)");
+        let acl = set(Some(&old), &[e]).unwrap();
+        let types: Vec<(u8, u8)> = aces_of(&acl).iter().map(|a| (a.0, a.1)).collect();
+        assert_eq!(types, [(1, 0), (0, 3), (0, 0), (0, 0x10)]);
+        // No entries: a copy of the old one.
+        assert_eq!(aces_of(&set(Some(&old), &[]).unwrap()), aces_of(&old));
+        assert_eq!(set(None, &[Entry { mode: 5, ..e }]), Err(Error::InvalidParameter), "an audit mode");
+        let mut short = old.clone();
+        short[2] = 9;
+        assert_eq!(set(Some(&short), &[e]), Err(Error::InvalidAcl));
+    }
+
+    /// The ACL [`inherit`] gives.
+    fn inherited(own: Option<&[u8]>, parent: &[u8], container: bool, owner: Option<&Sid>) -> Vec<u8> {
+        let at_o = |i: usize| own.map_or(0, |b| b[i]);
+        let at_p = |i: usize| parent[i];
+        let child = Child { container, mapping: &FILE_MAPPING, owner, group: None };
+        let own = own.map(|_| Acl { at: &at_o });
+        let p = Some(Acl { at: &at_p });
+        let n = inherit(own, p, &child, &mut |_, _| {}).unwrap();
+        let mut buf = std::vec![0u8; n];
+        let m = inherit(own, p, &child, &mut |o, x| buf[o..o + x.len()].copy_from_slice(x)).unwrap();
+        assert_eq!((n, u16_at(&buf, 2) as usize), (m, n));
+        buf
+    }
+
+    #[test]
+    fn inheritance_follows_learns_rules() {
+        // OICI, CI, OI, OI|NP, CI|NP, IO|OICI, and an explicit-only entry.
+        let parent = dacl_bytes(
+            "D:(A;OICI;FA;;;SY)(A;CI;FR;;;BU)(A;OI;FW;;;BG)(A;OINP;FX;;;WD)(A;CINP;FR;;;AU)(A;OICIIO;FA;;;BA)(A;;FA;;;LS)",
+        );
+        let flags = |acl: &[u8]| aces_of(acl).iter().map(|a| a.1).collect::<Vec<_>>();
+        let dir = inherited(None, &parent, true, None);
+        assert_eq!(flags(&dir), [0x13, 0x12, 0x19, 0x10, 0x13]);
+        let file = inherited(None, &parent, false, None);
+        assert_eq!(flags(&file), [0x10, 0x10, 0x10, 0x10]);
+        assert!(aces_of(&file).iter().all(|a| a.2 & 0xF000_0000 == 0));
+        // A generic entry splits for a container: the effective one mapped,
+        // the inherit-only one as it was; CREATOR OWNER becomes the owner.
+        let user = sid(5, &USER);
+        let parent = dacl_bytes("D:(A;OICI;GA;;;WD)(A;OICIIO;GA;;;CO)");
+        let dir = aces_of(&inherited(None, &parent, true, Some(&user)));
+        assert_eq!(
+            dir.iter().map(|a| (a.1, a.2)).collect::<Vec<_>>(),
+            [(0x10, 0x1F_01FF), (0x1B, GA), (0x10, 0x1F_01FF), (0x1B, GA)]
+        );
+        assert_eq!(dir[2].3, user.0[..user.1].to_vec());
+        assert_eq!(dir[3].3, sid(3, &[0]).0[..12].to_vec());
+        // The object's own explicit entries come first, its inherited ones
+        // are replaced by the parent's.
+        let own = dacl_bytes("D:(D;;FW;;;BU)(A;ID;FR;;;BG)");
+        let file = aces_of(&inherited(Some(&own), &parent, false, Some(&user)));
+        assert_eq!(
+            file.iter().map(|a| (a.0, a.1, a.2)).collect::<Vec<_>>(),
+            [(1, 0, 0x12_0116), (0, 0x10, 0x1F_01FF), (0, 0x10, 0x1F_01FF)]
+        );
+        assert_eq!(map_generic(0xA000_0001, &KEY_MAPPING), 0x2_0019 | 1);
     }
 }

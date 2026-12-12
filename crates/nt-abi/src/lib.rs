@@ -1665,7 +1665,9 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
         | Sysno::NtQueryOpenSubKeys
         | Sysno::NtQueryOpenSubKeysEx
         | Sysno::MinwineQueryKeySecurity
-        | Sysno::MinwineSetKeySecurity => registry::decode(nr, a, mem),
+        | Sysno::MinwineSetKeySecurity
+        | Sysno::NtQuerySecurityObject
+        | Sysno::NtSetSecurityObject => registry::decode(nr, a, mem),
         Sysno::NtNotifyChangeDirectoryFile | Sysno::NtNotifyChangeDirectoryFileEx => {
             let io_status = io_status_ptr(a[4])?;
             let (buffer, length) = (a[5], a[6] as u32);
