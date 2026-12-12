@@ -39,7 +39,7 @@ or earlier internal designs. This plan therefore selects a fresh host baseline:
 - Preserve observable Windows API behavior, guest memory fault handling, original
   code provenance, and measurable regression tests. Removing host compatibility
   obligations does not remove the runtime's purpose of running Windows software.
-  Existing public guest syscall numbers remain append-only under `claude.md`;
+  Existing public guest syscall numbers remain append-only under `CLAUDE.md`;
   there is no need to renumber them to adopt a new backend. New internal bridge
   and prefix-state formats need no legacy migration layer.
 
@@ -57,7 +57,7 @@ scanout or low input latency merely because a protocol exists.
 
 ## 2. Verified starting map and implications
 
-Read [../claude.md](../claude.md), [plan.md](plan.md),
+Read [../CLAUDE.md](../CLAUDE.md), [plan.md](plan.md),
 [../README.md](../README.md), [status.md](status.md), [decisions/](decisions/README.md),
 [abi.md](abi.md), [api-coverage.md](api-coverage.md),
 [../api/STATUS.md](../api/STATUS.md) and [../api/scope.txt](../api/scope.txt).

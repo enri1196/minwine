@@ -8,6 +8,37 @@ performance and breadth come first, in that order.
 privileges, as under Wine. There is no security boundary anywhere: the
 nt-layer crate owns NT semantics; M8a removed the ring/child-process split. Never keep, add or shape code to preserve isolation.
 
+## MANDATORY: codegraph for all code, every agent, every task
+
+This rule is not optional and applies to the main session, every subagent
+and every other session working in this repository. The user enforces it.
+
+1. **Use the whole codegraph toolset, not only `codegraph_explore`.** Each
+   question has its tool (table in "Exploring code" below):
+   `codegraph_search` to find a symbol, `codegraph_node` for one symbol,
+   `codegraph_callers` / `codegraph_callees` for call relationships,
+   `codegraph_impact` before every edit, `codegraph_files` to list code,
+   `codegraph_status` to check the index, `codegraph_explore` to survey an
+   area or read several symbols at once. Using `codegraph_explore` for a
+   job a narrower tool does is a violation.
+2. **If a codegraph tool is deferred, load it first** with ToolSearch:
+   `select:mcp__codegraph__codegraph_search,mcp__codegraph__codegraph_node,mcp__codegraph__codegraph_callers,mcp__codegraph__codegraph_callees,mcp__codegraph__codegraph_impact,mcp__codegraph__codegraph_files,mcp__codegraph__codegraph_status`.
+3. **`grep`, `rg`, `find`, `cat`, `head`, `tail`, `sed`, `awk` and the Read
+   tool are forbidden on code files** (`.rs`, `.c`, `.h`, `.cpp`, `.S`,
+   `.asm`, `build.rs`), with exactly three exceptions, each named in your
+   report:
+   - the exact lines you are about to Edit, after codegraph located them;
+   - files listed in codegraph's staleness banner;
+   - calls through struct fields that codegraph does not resolve.
+   Shell tools stay allowed on non-code files: docs, `.txt`, `.tsv`, `.def`,
+   `.toml`, YAML, logs, perf and bench output.
+4. **`codegraph_impact` before every edit** of a function, type or constant,
+   with the callers it found listed in the report or commit message.
+5. **Every report lists the codegraph tools used and for what.** A report
+   without that list is incomplete.
+6. **Every brief to a subagent or another session copies this section**
+   (or points at it by name and requires it).
+
 Read these before a non-trivial task:
 
 | file | read it for |
@@ -94,9 +125,10 @@ guess.
     `0x3FF8_0000_0000`), so map their addresses to symbols with
     `x86_64-w64-mingw32-nm -n target/guest/system32/<dll>`.
 
-## Exploring code: codegraph first
+## Exploring code: codegraph is mandatory
 
-Use the codegraph MCP tools for every question about Rust code. Reach for
+The codegraph MCP tools are required for every question about code (Rust, C
+guest programs, build scripts); see "MANDATORY" at the top. Reach for
 `grep`, `find`, `cat` or `sed` only for files that are not indexed code (docs,
 `.def`, `.txt`, `.tsv`, CI YAML) or for an exact line you are about to edit.
 Codegraph gives the symbol, its kind, its location, its callers and callees,

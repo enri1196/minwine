@@ -77,7 +77,7 @@ others happen between a parent and its child.
 | Phase | Work | Output | Needs |
 |---|---|---|---|
 | 0 | **Done.** This plan and the first version of the probe | `docs/launcher-plan.md`, `tests/guest-progs/m9_launcher_probe.c`, `tests/conformance/m9_launcher_probe/case.txt` | — |
-| 1 | **Done** (runs r1 45891538951 and r2 45894988321, §6.2). Native run of the probe; file the evidence | `docs/m9-evidence/launcher-probe-r1-windows/` | the user's yes for each workflow run (claude.md) |
+| 1 | **Done** (runs r1 45891538951 and r2 45894988321, §6.2). Native run of the probe; file the evidence | `docs/m9-evidence/launcher-probe-r1-windows/` | the user's yes for each workflow run (CLAUDE.md) |
 | 1b | **Done** (§6.1). Run the probe under minwine and list the differences | a table in this plan, §6 | — |
 | 2 | **Fixture and D533 done:** `m9_launcher` passes all eleven checks natively (run 45896115707, `docs/m9-evidence/launcher-r1-windows/`) and is `ok` under minwine with eight xfail. **Still open:** second-root support in the conformance runner, needed only from phase 3b. `m9_launcher` self-checking fixture; second-root support in the conformance runner | fixture, case, xtask change, D entry | phase 1 |
 | 3a | **Done.** `OpenProcess` for every family member (D534, B7) and named sections across a family (D535, B3); both checks pass under minwine and are off `xfail`. Open: the file cleanup and the creation race D535 lists. | D entry, nt-layer | phase 2 |

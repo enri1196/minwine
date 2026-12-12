@@ -176,4 +176,4 @@ read-only page (`0x7FFD_0000`).
 - **`cli`** is the `minwine` command.
 
 Where each kind of new code goes, and the invariants it must keep, are in
-[`claude.md`](claude.md).
+[`CLAUDE.md`](CLAUDE.md).
