@@ -1,0 +1,191 @@
+observe probe-work-directory yes
+observe begin-reopen 
+observe reopen-kernelbase-same-address no
+observe reopen-original-opened yes
+observe reopen-read-share-rw yes 0 distinct=yes
+observe reopen-read-share-rw-reads-from-0 01
+observe reopen-original-position-after 5
+observe reopen-same-final-path yes
+observe reopen-read-only-reopen-write-fails yes
+observe reopen-read-only-reopen-write-error 5
+observe reopen-write-share-rw yes 0 distinct=yes
+observe reopen-write-visible-through-original AB23
+observe reopen-read-share-none no 32
+observe reopen-read-share-read-only no 32
+observe reopen-access-0 yes 0 distinct=yes
+observe reopen-delete-access no 32
+observe reopen-flag-overlapped yes 0 distinct=yes
+observe reopen-flag-no-buffering yes 0 distinct=yes
+observe reopen-flag-sequential yes 0 distinct=yes
+observe reopen-attribute-normal no 87
+observe reopen-attribute-hidden no 87
+observe reopen-flag-delete-on-close no 32
+observe reopen-file-still-there-after-delete-on-close-reopen yes
+observe reopen-flag-open-reparse-point yes 0 distinct=yes
+observe reopen-flag-backup-semantics yes 0 distinct=yes
+observe reopen-security-flags no 87
+observe reopen-rename-while-open yes
+observe reopen-after-rename no 6
+observe reopen-write-from-read-only-original yes 0 distinct=yes
+observe reopen-from-exclusive-original no 32
+observe reopen-directory no 5
+observe reopen-directory-backup-semantics no 5
+observe reopen-anonymous-pipe no 231
+observe reopen-event no 6
+observe reopen-invalid-handle-value no 6
+observe reopen-null-handle no 161
+observe reopen-bad-handle no 6
+observe begin-valloc2 
+observe missing VirtualAlloc2
+observe valloc2-null-process 1 0
+observe valloc2-plain yes 0 64k-aligned=yes state=0x1000 type=0x20000 protect=0x4
+observe valloc2-size-1 yes 0 64k-aligned=yes state=0x1000 type=0x20000 protect=0x4
+observe valloc2-size-0 no 87
+observe valloc2-reserve-only yes 0 64k-aligned=yes state=0x2000 type=0x20000 protect=0x0
+observe valloc2-commit-only-no-base yes 0 64k-aligned=yes state=0x1000 type=0x20000 protect=0x4
+observe valloc2-execute-readwrite yes 0 64k-aligned=yes state=0x1000 type=0x20000 protect=0x40
+observe valloc2-execute-read yes 0 64k-aligned=yes state=0x1000 type=0x20000 protect=0x20
+observe valloc2-protect-0 no 87
+observe valloc2-params-count-1-null no 87
+observe valloc2-highest-2g yes 0 end-at-or-below-highest=yes 64k-aligned=yes state=0x1000 type=0x20000 protect=0x4
+observe valloc2-lowest-16t yes 0 at-or-above-lowest=yes 64k-aligned=yes state=0x1000 type=0x20000 protect=0x4
+observe valloc2-window-16t-4g yes 0 at-or-above-lowest=yes end-at-or-below-highest=yes 64k-aligned=yes state=0x1000 type=0x20000 protect=0x4
+observe valloc2-align-1m yes 0 aligned=yes 64k-aligned=yes state=0x1000 type=0x20000 protect=0x4
+observe valloc2-align-1g yes 0 aligned=yes 64k-aligned=yes state=0x1000 type=0x20000 protect=0x4
+observe valloc2-align-64k yes 0 aligned=yes 64k-aligned=yes state=0x1000 type=0x20000 protect=0x4
+observe valloc2-align-4k no 87
+observe valloc2-align-192k no 87
+observe valloc2-highest-not-ffff no 87
+observe valloc2-lowest-not-64k no 87
+observe valloc2-lowest-above-highest no 87
+observe valloc2-window-64k-size-128k no 87
+observe valloc2-base-with-requirements no 87
+observe valloc2-two-requirements no 87
+observe valloc2-numa-node-0 yes 0 64k-aligned=yes state=0x1000 type=0x20000 protect=0x4
+observe valloc2-numa-node-63 no 87
+observe valloc2-numa-node-mandatory-0 no 87
+observe valloc2-type-invalid-0 no 87
+observe valloc2-type-max no 87
+observe valloc2-type-200 no 87
+observe valloc2-attribute-flags-0 yes 0 64k-aligned=yes state=0x1000 type=0x20000 protect=0x4
+observe valloc2-requirements-reserved-bits no 87
+observe valloc2-requirements-all-zero yes 0 64k-aligned=yes state=0x1000 type=0x20000 protect=0x4
+observe valloc2-requirements-null-pointer no 998
+observe valloc2-placeholder-readwrite no 87
+observe valloc2-placeholder-without-reserve no 87
+observe valloc2-placeholder-with-commit no 87
+observe valloc2-placeholder 1 0
+observe valloc2-placeholder-query state=0x2000 type=0x20000 protect=0x0 region-is-128k=yes
+observe valloc2-commit-in-placeholder no 487
+observe valloc2-replace-whole-128k-at-64k no 487
+observe valloc2-split 1 0
+observe valloc2-replace-first-half yes 0 at-base=yes 64k-aligned=yes state=0x1000 type=0x20000 protect=0x4
+observe valloc2-second-half-query state=0x2000 type=0x20000 protect=0x0
+observe valloc2-replace-second-half-reserve-only yes 0 at-base=yes 64k-aligned=yes state=0x2000 type=0x20000 protect=0x0
+observe valloc2-release-first 1 0
+observe valloc2-release-second 1 0
+observe valloc2-coalesce 1 0
+observe valloc2-coalesced-region-is-128k yes
+observe begin-fromapp 
+observe missing VirtualAlloc2FromApp
+observe fromapp-plain yes 0 64k-aligned=yes state=0x1000 type=0x20000 protect=0x4
+observe fromapp-execute-readwrite no 87
+observe fromapp-execute-read no 87
+observe fromapp-execute no 87
+observe fromapp-highest-2g yes 0 end-at-or-below-highest=yes 64k-aligned=yes state=0x1000 type=0x20000 protect=0x4
+observe missing VirtualAllocFromApp
+observe fromapp-virtual-alloc-from-app-execute-readwrite 0 87
+observe begin-ntex 
+observe ntex-plain 0x0 size-rounded-to-4k=yes size-out=0x10000 64k-aligned=yes
+observe ntex-size-1 0x0 size-rounded-to-4k=yes size-out=0x1000 64k-aligned=yes
+observe ntex-size-0 0xc000000d
+observe ntex-base-unaligned 0x0 size-rounded-to-4k=yes size-out=0x3000 64k-aligned=yes at-base-rounded-down=yes
+observe ntex-null-base-pointer 0xc0000005
+observe ntex-null-size-pointer 0xc0000005
+observe ntex-protect-0 0xc0000045
+observe ntex-type-0 0xc000000d
+observe ntex-params-count-1-null 0xc000000d
+observe ntex-highest-2g 0x0 size-rounded-to-4k=yes size-out=0x10000 64k-aligned=yes
+observe ntex-align-192k 0xc000000d
+observe ntex-highest-not-ffff 0xc000000d
+observe ntex-lowest-not-64k 0xc000000d
+observe ntex-lowest-above-highest 0xc000000d
+observe ntex-base-with-requirements 0xc000000d
+observe ntex-two-requirements 0xc000000d
+observe ntex-numa-node-63 0xc000000d
+observe ntex-type-invalid-0 0xc000000d
+observe ntex-type-200 0xc000000d
+observe ntex-placeholder 0x0 size-rounded-to-4k=yes size-out=0x20000 64k-aligned=yes
+observe ntex-placeholder-readwrite 0xc000000d
+observe begin-symlink 
+observe symlink-token elevated=yes privilege-held=yes privilege-enabled=no
+observe symlink-developer-mode-value 1
+observe symlink-file-absolute 1 0 last-error-after-success=0
+observe symlink-file-absolute attributes=0x420
+observe symlink-file-absolute reparse ok=yes tag=0xa000000c flags=0x0 data-length-is-12-plus-names=yes returned-is-8-plus-data=yes print-first=yes substitute-offset=88 print-offset-is-after=yes nul-between=no print-is-target=yes substitute-is-target=no substitute-is-nt-prefixed-target=yes relative=0
+observe symlink-file-absolute find attributes-same=yes reserved0=0xa000000c size-zero=yes
+observe symlink-file-absolute open-through=yes final-path-is-target-name=yes reads=[target]
+observe symlink-existing-name 0 183 last-error-after-success=-1
+observe symlink-over-existing-file 0 183 last-error-after-success=-1
+observe symlink-file-relative 1 0 last-error-after-success=0
+observe symlink-file-relative attributes=0x420
+observe symlink-file-relative reparse ok=yes tag=0xa000000c flags=0x1 data-length-is-12-plus-names=yes returned-is-8-plus-data=yes print-first=yes substitute-offset=10 print-offset-is-after=yes nul-between=no print-is-target=yes substitute-is-target=yes substitute-is-nt-prefixed-target=no relative=1
+observe symlink-file-relative find attributes-same=yes reserved0=0xa000000c size-zero=yes
+observe symlink-file-relative open-through=yes final-path-is-target-name=yes reads=[target]
+observe symlink-file-relative-dot 1 0 last-error-after-success=0
+observe symlink-file-relative-dot attributes=0x420
+observe symlink-file-relative-dot reparse ok=yes tag=0xa000000c flags=0x1 data-length-is-12-plus-names=yes returned-is-8-plus-data=yes print-first=yes substitute-offset=14 print-offset-is-after=yes nul-between=no print-is-target=yes substitute-is-target=yes substitute-is-nt-prefixed-target=no relative=1
+observe symlink-file-relative-dot find attributes-same=yes reserved0=0xa000000c size-zero=yes
+observe symlink-file-relative-dot open-through=yes final-path-is-target-name=no reads=[target]
+observe symlink-directory 1 0 last-error-after-success=0
+observe symlink-directory attributes=0x410
+observe symlink-directory reparse ok=yes tag=0xa000000c flags=0x0 data-length-is-12-plus-names=yes returned-is-8-plus-data=yes print-first=yes substitute-offset=86 print-offset-is-after=yes nul-between=no print-is-target=yes substitute-is-target=no substitute-is-nt-prefixed-target=yes relative=0
+observe symlink-directory find attributes-same=yes reserved0=0xa000000c size-zero=yes
+observe symlink-directory open-through=yes final-path-is-target-name=yes
+observe symlink-directory-without-flag 1 0 last-error-after-success=0
+observe symlink-directory-without-flag attributes=0x420
+observe symlink-directory-without-flag reparse ok=yes tag=0xa000000c flags=0x0 data-length-is-12-plus-names=yes returned-is-8-plus-data=yes print-first=yes substitute-offset=86 print-offset-is-after=yes nul-between=no print-is-target=yes substitute-is-target=no substitute-is-nt-prefixed-target=yes relative=0
+observe symlink-directory-without-flag find attributes-same=yes reserved0=0xa000000c size-zero=yes
+observe symlink-directory-without-flag open-through=no error=5
+observe symlink-file-with-directory-flag 1 0 last-error-after-success=0
+observe symlink-file-with-directory-flag attributes=0x410
+observe symlink-file-with-directory-flag reparse ok=yes tag=0xa000000c flags=0x0 data-length-is-12-plus-names=yes returned-is-8-plus-data=yes print-first=yes substitute-offset=88 print-offset-is-after=yes nul-between=no print-is-target=yes substitute-is-target=no substitute-is-nt-prefixed-target=yes relative=0
+observe symlink-file-with-directory-flag find attributes-same=yes reserved0=0xa000000c size-zero=yes
+observe symlink-file-with-directory-flag open-through=no error=267
+observe symlink-missing-target 1 0 last-error-after-success=0
+observe symlink-missing-target attributes=0x420
+observe symlink-missing-target reparse ok=yes tag=0xa000000c flags=0x0 data-length-is-12-plus-names=yes returned-is-8-plus-data=yes print-first=yes substitute-offset=86 print-offset-is-after=yes nul-between=no print-is-target=yes substitute-is-target=no substitute-is-nt-prefixed-target=yes relative=0
+observe symlink-missing-target find attributes-same=yes reserved0=0xa000000c size-zero=yes
+observe symlink-missing-target open-through=no error=2
+observe symlink-flag-allow-unprivileged 1 0 last-error-after-success=0
+observe symlink-flags-directory-allow-unprivileged 1 0 last-error-after-success=0
+observe symlink-flag-4 1 0 last-error-after-success=0
+observe symlink-flag-0x80000000 1 0 last-error-after-success=0
+observe symlink-empty-target 0 4392 last-error-after-success=-1
+observe symlink-missing-parent 0 3 last-error-after-success=-1
+observe symlink-forward-slashes 1 0 last-error-after-success=0
+observe symlink-forward-slashes attributes=0x420
+observe symlink-forward-slashes reparse ok=yes tag=0xa000000c flags=0x1 data-length-is-12-plus-names=yes returned-is-8-plus-data=yes print-first=yes substitute-offset=18 print-offset-is-after=yes nul-between=no print-is-target=yes substitute-is-target=yes substitute-is-nt-prefixed-target=no relative=1
+observe symlink-forward-slashes find attributes-same=yes reserved0=0xa000000c size-zero=yes
+observe symlink-forward-slashes open-through=no error=123
+observe symlink-nt-path-target 1 0 last-error-after-success=0
+observe symlink-nt-path-target attributes=0x410
+observe symlink-nt-path-target reparse ok=yes tag=0xa000000c flags=0x1 data-length-is-12-plus-names=yes returned-is-8-plus-data=yes print-first=yes substitute-offset=28 print-offset-is-after=yes nul-between=no print-is-target=yes substitute-is-target=yes substitute-is-nt-prefixed-target=no relative=0
+observe symlink-nt-path-target find attributes-same=yes reserved0=0xa000000c size-zero=yes
+observe symlink-nt-path-target open-through=no error=123
+observe symlink-null-target 0 87 last-error-after-success=-1
+observe symlink-null-link 0 87 last-error-after-success=-1
+observe symlink-delete-file-link yes
+observe symlink-target-kept yes
+observe symlink-delete-file-on-directory-link no
+observe symlink-delete-file-on-directory-link-error 5
+observe symlink-remove-directory-link yes
+observe symlink-directory-target-kept yes
+observe symlink-remove-privilege 1 0
+observe symlink-token-after-removal elevated=yes privilege-held=no privilege-enabled=no
+observe symlink-unprivileged-file 0 1314 last-error-after-success=-1
+observe symlink-unprivileged-file-allow-flag 1 0 last-error-after-success=0
+observe symlink-unprivileged-directory-allow-flag 1 0 last-error-after-success=0
+observe symlink-unprivileged-existing-name 0 1314 last-error-after-success=-1
+observe probe-work-directory-removed no
+observe done 1

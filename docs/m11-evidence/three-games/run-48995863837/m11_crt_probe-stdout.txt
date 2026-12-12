@@ -1,0 +1,115 @@
+observe probe-ucrtbase-loaded yes
+observe probe-vcruntime140-loaded yes
+observe probe-msvcp140-loaded yes
+observe probe-work-directory yes
+observe begin-ucrt 
+observe ucrt-wtoi64 123 123 errno=0
+observe ucrt-wtoi64 min -9223372036854775808 errno=0
+observe ucrt-wtoi64 max 9223372036854775807 errno=0
+observe ucrt-wtoi64 max-plus-1 9223372036854775807 errno=34
+observe ucrt-wtoi64 min-minus-1 -9223372036854775808 errno=34
+observe ucrt-wtoi64 huge 9223372036854775807 errno=34
+observe ucrt-wtoi64 spaces-plus-trailing 42 errno=0
+observe ucrt-wtoi64 tab-newline -7 errno=0
+observe ucrt-wtoi64 empty 0 errno=0
+observe ucrt-wtoi64 hex 0 errno=0
+observe ucrt-wtoi64 arabic-indic-12 12 errno=0
+observe ucrt-wtoi64 fullwidth-34 34 errno=0
+observe ucrt-wtoi64 devanagari-5 5 errno=0
+observe ucrt-wtoi64 nbsp-5 5 errno=0
+observe ucrt-wtoi64 ideographic-space-6 6 errno=0
+observe ucrt-wtoi64 double-sign 0 errno=0
+observe ucrt-wtoi64-null 0 errno=22 handler=1
+observe ucrt-stat-file stat64=0/0 stat64i32=0/0 stat32i64=0/0 mode=0x81b6 nlink=1 ino=0 uid=0 gid=0 dev-is-rdev=yes dev-is-drive-c=no size64=0xa mtime-after-2020=yes i32-head-same=yes i32-size-field=0xa i32-times-same=yes i32-untouched=no 32i64-size-same=yes 32i64-mtime-same=yes 32i64-untouched=no
+observe ucrt-stat-read-only stat64=0/0 stat64i32=0/0 stat32i64=0/0 mode=0x8124 nlink=1 ino=0 uid=0 gid=0 dev-is-rdev=yes dev-is-drive-c=no size64=0xa mtime-after-2020=yes i32-head-same=yes i32-size-field=0xa i32-times-same=yes i32-untouched=no 32i64-size-same=yes 32i64-mtime-same=yes 32i64-untouched=no
+observe ucrt-stat-directory stat64=0/0 stat64i32=0/0 stat32i64=0/0 mode=0x41ff nlink=1 ino=0 uid=0 gid=0 dev-is-rdev=yes dev-is-drive-c=no size64=0x0 mtime-after-2020=yes i32-head-same=yes i32-size-field=0x0 i32-times-same=yes i32-untouched=no 32i64-size-same=yes 32i64-mtime-same=yes 32i64-untouched=no
+observe ucrt-stat-directory-trailing-backslash stat64=0/0 stat64i32=0/0 stat32i64=0/0 mode=0x41ff nlink=1 ino=0 uid=0 gid=0 dev-is-rdev=yes dev-is-drive-c=no size64=0x0 mtime-after-2020=yes i32-head-same=yes i32-size-field=0x0 i32-times-same=yes i32-untouched=no 32i64-size-same=yes 32i64-mtime-same=yes 32i64-untouched=no
+observe ucrt-stat-file-trailing-backslash stat64=-1/2 stat64i32=-1/2 stat32i64=-1/2 i32-head-same=no i32-size-field=0x0 i32-times-same=yes i32-untouched=no 32i64-size-same=yes 32i64-mtime-same=yes 32i64-untouched=no
+observe ucrt-stat-missing stat64=-1/2 stat64i32=-1/2 stat32i64=-1/2 i32-head-same=no i32-size-field=0x0 i32-times-same=yes i32-untouched=no 32i64-size-same=yes 32i64-mtime-same=yes 32i64-untouched=no
+observe ucrt-stat-root-c stat64=0/0 stat64i32=0/0 stat32i64=0/0 mode=0x41ff nlink=1 ino=0 uid=0 gid=0 dev-is-rdev=yes dev-is-drive-c=yes size64=0x3000 mtime-after-2020=yes i32-head-same=yes i32-size-field=0x3000 i32-times-same=yes i32-untouched=no 32i64-size-same=yes 32i64-mtime-same=yes 32i64-untouched=no
+observe ucrt-stat-drive-c-no-slash stat64=-1/2 stat64i32=-1/2 stat32i64=-1/2 i32-head-same=no i32-size-field=0x0 i32-times-same=yes i32-untouched=no 32i64-size-same=yes 32i64-mtime-same=yes 32i64-untouched=no
+observe ucrt-stat-wildcard stat64=-1/2 stat64i32=-1/2 stat32i64=-1/2 i32-head-same=no i32-size-field=0x0 i32-times-same=yes i32-untouched=no 32i64-size-same=yes 32i64-mtime-same=yes 32i64-untouched=no
+observe ucrt-stat64i32-null-path -1 errno=22 handler=1
+observe ucrt-stat64i32-null-buffer -1 errno=22 handler=1
+observe ucrt-big-file-sparse yes
+observe ucrt-big-file-made yes
+observe ucrt-stat-past-4g stat64=0/0 stat64i32=-1/132 stat32i64=0/0 mode=0x81b6 nlink=1 ino=0 uid=0 gid=0 dev-is-rdev=yes dev-is-drive-c=no size64=0x100000010 mtime-after-2020=yes i32-head-same=no i32-size-field=0x0 i32-times-same=no i32-untouched=no 32i64-size-same=yes 32i64-mtime-same=yes 32i64-untouched=no
+observe ucrt-stat-past-2g stat64=0/0 stat64i32=-1/132 stat32i64=0/0 mode=0x81b6 nlink=1 ino=0 uid=0 gid=0 dev-is-rdev=yes dev-is-drive-c=no size64=0x80000010 mtime-after-2020=yes i32-head-same=no i32-size-field=0x0 i32-times-same=no i32-untouched=no 32i64-size-same=yes 32i64-mtime-same=yes 32i64-untouched=no
+observe ucrt-fstat-file 0 errno=0 fstat64=0 mode=0x81b6 mode-same=yes nlink=1 size-field=0xa dev=0 times-same=yes
+observe ucrt-fstat-past-4g -1 errno=132 fstat64=0 mode=0x0 mode-same=no nlink=0 size-field=0x0 dev=0 times-same=no
+observe ucrt-fstat-past-2g -1 errno=132 fstat64=0 mode=0x0 mode-same=no nlink=0 size-field=0x0 dev=0 times-same=no
+observe ucrt-fstat-pipe 0 errno=0 mode=0x1000 nlink=1 dev=3 size-field=0x0 mtime-zero=yes
+observe ucrt-fstat-bad-fd -1 errno=9 handler=1
+observe ucrt-fstat-fd-minus-1 -1 errno=9 handler=1
+observe ucrt-fstat-null-buffer -1 errno=22 handler=1
+observe ucrt-rename-file 0 errno=0 handler=0
+observe ucrt-rename-onto-existing -1 errno=17 handler=0
+observe ucrt-rename-onto-existing-source-kept yes
+observe ucrt-rename-missing-source -1 errno=2 handler=0
+observe ucrt-rename-into-missing-directory -1 errno=2 handler=0
+observe ucrt-rename-directory 0 errno=0 handler=0
+observe ucrt-rename-directory-onto-existing-directory -1 errno=17 handler=0
+observe ucrt-rename-file-onto-directory -1 errno=17 handler=0
+observe ucrt-rename-to-same-name 0 errno=0 handler=0
+observe ucrt-rename-open-file -1 errno=13 handler=0
+observe ucrt-rename-null-old -1 errno=2 handler=0
+observe ucrt-rename-null-new -1 errno=2 handler=0
+observe ucrt-rename-empty-new -1 errno=2 handler=0
+observe ucrt-heapchk -2 errno=0 handler=0
+observe ucrt-time32-between-time64-calls yes
+observe ucrt-time32-stores-result yes
+observe ucrt-time32-null 1 errno=0 handler=0
+observe begin-rtti 
+observe rtti-rttypeid-signature-1-is-descriptor 0x1 12345
+observe rtti-rttypeid-signature-0-is-descriptor 0x1 12345
+observe rtti-rttypeid-null exception 0xe06d7363
+observe rtti-rttypeid-null-vtable exception 0xe06d7363
+observe rtti-name [.?AVFoo@@] [class Foo] cached=yes second-call-same=yes
+observe rtti-name [.?AUBar@ns@@] [struct ns::Bar] cached=yes second-call-same=yes
+observe rtti-name [.H] [int] cached=yes second-call-same=yes
+observe rtti-name [.PEAX] [void * __ptr64] cached=yes second-call-same=yes
+observe rtti-name [.PEBD] [char const * __ptr64] cached=yes second-call-same=yes
+observe rtti-name [.?AV?$vector@HV?$allocator@H@std@@@std@@] [class std::vector<int,class std::allocator<int> >] cached=yes second-call-same=yes
+observe rtti-name [.?AW4Color@@] [enum Color] cached=yes second-call-same=yes
+observe rtti-name [.?AV<lambda_1>@?1??main@@YAHXZ@] [class `int __cdecl main(void)'::`2'::<lambda_1>] cached=yes second-call-same=yes
+observe rtti-name [.N] [double] cached=yes second-call-same=yes
+observe rtti-name [.?AVtype_info@@] [class type_info] cached=yes second-call-same=yes
+observe rtti-name [.?AUFoo@@] [struct Foo] cached=yes second-call-same=yes
+observe rtti-name [.?AVFoo] [class ?? ::Foo] cached=yes second-call-same=yes
+observe rtti-name [garbage] [ ?? ::rbage] cached=yes second-call-same=yes
+observe rtti-name [] [ ??] cached=yes second-call-same=yes
+observe rtti-name [.?AV?$basic_ostream@_WU?$char_traits@_W@std@@@std@@] [class std::basic_ostream<wchar_t,struct std::char_traits<wchar_t> >] cached=yes second-call-same=yes
+observe rtti-root-list-non-empty yes
+observe rtti-destroy-list-empties-root no
+observe rtti-destroy-list-clears-cached-pointer no
+observe begin-msvcp 
+observe msvcp-mtx-init 0x1 0 handle-set=yes lock=0 trylock-while-held=0
+observe msvcp-mtx-init 0x2 0 handle-set=yes lock=0 trylock-while-held=3
+observe msvcp-mtx-init 0x4 0 handle-set=yes lock=0 trylock-while-held=3
+observe msvcp-mtx-init 0x101 0 handle-set=yes lock=0 trylock-while-held=0
+observe msvcp-mtx-init 0x102 0 handle-set=yes lock=0 trylock-while-held=0
+observe msvcp-mtx-init 0x104 0 handle-set=yes lock=0 trylock-while-held=0
+observe msvcp-mtx-init 0x0 0 handle-set=yes lock=0 trylock-while-held=3
+observe msvcp-mtx-init 0x8 0 handle-set=yes lock=0 trylock-while-held=3
+observe msvcp-mtx-init 0x200 0 handle-set=yes lock=0 trylock-while-held=3
+observe msvcp-mtx-init 0x7fffffff 0 handle-set=yes lock=0 trylock-while-held=0
+observe msvcp-cnd-init 0 handle-set=yes signal=0 broadcast=0
+observe msvcp-thrd-start 0 handle-set=yes id-is-thread-id=yes id-is-callee-id=yes exit-code=77 arg-passed=yes
+observe msvcp-codecvt-wchar-id-unstamped-at-start yes
+observe msvcp-codecvt-ctor returns-this=yes refs-field=0
+observe msvcp-codecvt-in ascii 0 consumed=3 produced=3 units=[0x61,0x62,0x63] state-zero=yes
+observe msvcp-codecvt-in high-bytes 0 consumed=4 produced=4 units=[0x80,0xa0,0xe9,0xff] state-zero=yes
+observe msvcp-codecvt-in utf8-e-acute 0 consumed=2 produced=2 units=[0xc3,0xa9] state-zero=yes
+observe msvcp-codecvt-in short-output 1 consumed=2 produced=2 units=[0x61,0x62] state-zero=yes
+observe msvcp-codecvt-in empty 0 consumed=0 produced=0 units=[] state-zero=yes
+observe msvcp-codecvt-in nul-inside 0 consumed=3 produced=3 units=[0x61,0x0,0x62] state-zero=yes
+observe msvcp-codecvt-in output-0 1 consumed=0 produced=0 units=[] state-zero=yes
+observe msvcp-facet-refs decref-to-1-null=yes decref-to-0-is-this=yes
+observe msvcp-codecvt-dtor-exception 0x0
+observe msvcp-locale-init-non-null yes
+observe msvcp-locale-init-same-twice yes
+observe msvcp-new-locimp non-null=yes differs-from-global=yes refs=1
+observe msvcp-addfac id-positive=yes count-above-id=yes facet-at-id=1 facet-refs=1
+observe msvcp-yarn-assign returns-this=yes copied=yes null-clears=yes
+observe probe-work-directory-removed yes
+observe done 1

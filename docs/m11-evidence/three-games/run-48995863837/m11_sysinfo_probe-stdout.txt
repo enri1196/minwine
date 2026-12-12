@@ -1,0 +1,279 @@
+observe probe-kernelbase-loaded yes
+observe probe-psapi-loaded yes
+observe begin-glpi 
+observe glpi-record-size 32
+observe glpi-null-buffer 0 122 len-positive=yes len-multiple-of-32=yes
+observe glpi-short-1 0 122 len-is-need=yes len-unchanged=no first-byte-untouched=no
+observe glpi-short-record 0 122 len-is-need=yes len-unchanged=no first-byte-untouched=no
+observe glpi-exact 1 12345 len-is-need=yes len-unchanged=yes first-byte-untouched=no
+observe glpi-larger-64 1 12345 len-is-need=yes len-unchanged=no first-byte-untouched=no
+observe glpi-zero-len-buffer 0 122 len-is-need=yes len-unchanged=no first-byte-untouched=yes
+observe glpi-null-length 0 87
+observe glpi-null-buffer-with-length 0 998
+observe glpi-null-buffer-with-length-len-is-need yes
+observe glpi-kinds-first-seen 3 0 2 1 
+observe glpi-kind-runs 3 0 2 1 
+observe glpi-relation-group-present no
+observe glpi-sorted-by-kind no
+observe glpi-cores-ascending-by-first-processor yes
+observe glpi-caches-ordered-level-type-processor no
+observe glpi-caches-ordered-processor-level-type no
+observe glpi-private-caches-follow-their-core yes
+observe glpi-cache-kinds-present 1d 1i 2u 3u 
+observe glpi-first-core-group core L1d L1i L2u L3u kind1 
+observe glpi-core-flags-is-smt yes
+observe glpi-numa-node-0-present yes
+observe glpi-cache-line-64 yes
+observe glpi-cache-associativity-nonzero yes
+observe glpi-core-package-rest-zero yes
+observe glpi-ex-has-other-kinds-than-0-to-4 yes
+observe glpi-every-record-matches-an-ex-record yes
+observe glpi-as-many-records-as-ex-group0 yes
+observe glpi-same-order-as-ex yes
+observe glpi-same-order-as-ex-sorted-by-kind no
+observe begin-flush 
+observe flush-returns-twice yes
+observe flush-under-100ms yes
+observe flush-kernelbase-same-address yes
+observe begin-toolhelp 
+observe toolhelp-processentry32w-size 568
+observe toolhelp-threadentry32-size 28
+observe toolhelp-moduleentry32w-size 1080
+observe toolhelp-snap-process 1 12345
+observe toolhelp-first-size-0 0 24 dwSize-kept=yes pid-written=no
+observe toolhelp-first-size-minus-1 0 24 dwSize-kept=yes pid-written=no
+observe toolhelp-first-size-ansi 0 24 dwSize-kept=yes pid-written=no
+observe toolhelp-first-size-plus-8 0 24 dwSize-kept=yes pid-written=no
+observe toolhelp-first-null-entry 0 24
+observe toolhelp-first 1 12345
+observe toolhelp-first-pid-0 yes
+observe toolhelp-first-name-is-system-process yes
+observe toolhelp-first-parent-0 yes
+observe toolhelp-first-dwsize-kept yes
+observe toolhelp-next-at-end 0 18
+observe toolhelp-next-after-end 0 18
+observe toolhelp-second-is-pid-4-system yes
+observe toolhelp-more-than-2-processes yes
+observe toolhelp-own-process-entries 1
+observe toolhelp-usage-heap-module-flags-zero yes
+observe toolhelp-names-have-no-path yes
+observe toolhelp-own-name-is-exe-base-name yes
+observe toolhelp-own-pri-class-base 6
+observe toolhelp-own-threads-ge-2 yes
+observe toolhelp-own-parent-is-inherited-from yes
+observe toolhelp-first-again-restarts yes
+observe toolhelp-thread-first-on-process-snapshot 1 12345
+observe toolhelp-snap-thread 1 12345
+observe toolhelp-thread-first-size-0 0 24 tid-written=no
+observe toolhelp-thread-first-size-minus-1 0 24 tid-written=no
+observe toolhelp-thread-first-size-plus-8 0 24 tid-written=no
+observe toolhelp-thread-next-at-end 0 18
+observe toolhelp-threads-of-other-processes-listed yes
+observe toolhelp-own-thread-count-is-process-entry-count yes
+observe toolhelp-calling-thread-listed yes
+observe toolhelp-highest-priority-thread-listed yes
+observe toolhelp-calling-thread-base-pri 6
+observe toolhelp-highest-priority-thread-base-pri 8
+observe toolhelp-thread-usage-zero yes
+observe toolhelp-thread-delta-pri-zero yes
+observe toolhelp-thread-flags-zero yes
+observe toolhelp-process-first-on-thread-snapshot 1 12345
+observe toolhelp-snap-module-pid-0 1 12345
+observe toolhelp-module-first yes
+observe toolhelp-module-first-is-exe yes
+observe toolhelp-module-base-is-hmodule yes
+observe toolhelp-module-path-is-module-file-name yes
+observe toolhelp-module-name-is-base-name yes
+observe toolhelp-module-id 1
+observe toolhelp-module-glbl-cnt 65535
+observe toolhelp-module-proc-cnt 65535
+observe toolhelp-module-pid-is-own yes
+observe toolhelp-module-kernel32-listed yes
+observe toolhelp-module-count-is-enum-process-modules yes
+observe toolhelp-snap-flags-0 0xe8 12345
+observe toolhelp-snap-module-bad-pid 0xffffffffffffffff 87
+observe toolhelp-snap-process-bad-pid-ignored 0x1 12345
+observe begin-perf 
+observe perf-struct-size 104
+observe perf-cb-0 0 24 cb-field-written=no cb-field-is-size=no past-struct-untouched=yes
+observe perf-cb-4 0 24 cb-field-written=no cb-field-is-size=no past-struct-untouched=yes
+observe perf-cb-size-1 0 24 cb-field-written=no cb-field-is-size=no past-struct-untouched=yes
+observe perf-cb-size 1 12345 cb-field-written=yes cb-field-is-size=yes past-struct-untouched=yes
+observe perf-cb-size+8 1 12345 cb-field-written=yes cb-field-is-size=yes past-struct-untouched=yes
+observe perf-null exception 0xc0000005
+observe perf-page-size-4096 yes
+observe perf-page-size-is-system-info yes
+observe perf-commit-total-le-limit yes
+observe perf-commit-peak-ge-total yes
+observe perf-physical-available-le-total yes
+observe perf-system-cache-le-physical yes
+observe perf-kernel-total-is-paged-plus-nonpaged yes
+observe perf-physical-total-pages-is-total-phys yes
+observe perf-physical-total-within-1pct-of-total-phys yes
+observe perf-commit-limit-pages-is-total-page-file yes
+observe perf-commit-total-within-5pct-of-page-file-used yes
+observe perf-physical-available-within-5pct-of-avail-phys yes
+observe perf-handles-gt-processes yes
+observe perf-threads-ge-processes yes
+observe perf-processes-positive yes
+observe perf-processes-within-5-of-toolhelp yes
+observe perf-psapi-same-address-as-k32 no
+observe begin-numa 
+observe numa-node-of-0 1 12345
+observe numa-node-of-0-value 0
+observe numa-node-past-last 0 87
+observe numa-node-past-last-value 255
+observe numa-node-of-255 0 87
+observe numa-node-of-255-value 255
+observe numa-node-null exception 0xc0000005
+observe numa-ex-node-of-0 1 12345
+observe numa-ex-node-of-0-value 0
+observe numa-ex-node-past-last 0 87
+observe numa-ex-node-past-last-value 65535
+observe numa-ex-group-1 0 87
+observe numa-ex-group-1-value 65535
+observe numa-ex-reserved-1 0 87
+observe numa-ex-reserved-1-value 65535
+observe numa-ex-null-node exception 0xc0000005
+observe numa-ex-null-processor exception 0xc0000005
+observe numa-one-node yes
+observe numa-ex-every-processor-in-node-0 yes
+observe numa-mask-ex-node-0 1 12345
+observe numa-mask-ex-is-node-mask yes
+observe numa-mask-ex-is-system-affinity yes
+observe numa-mask-ex-group 0
+observe numa-mask-ex-reserved-zero yes
+observe numa-mask-ex-node-1 0 87
+observe numa-mask-ex-node-1-untouched yes
+observe numa-mask-ex-node-ffff 0 87
+observe numa-mask-ex-null exception 0xc0000005
+observe begin-psapi 
+observe psapi-ex-default 1 12345 needed-is-enum-process-modules=yes same-list=yes needed-zero=no
+observe psapi-ex-32bit 1 299 needed-is-enum-process-modules=no same-list=no needed-zero=yes
+observe psapi-ex-64bit 1 12345 needed-is-enum-process-modules=yes same-list=yes needed-zero=no
+observe psapi-ex-all 1 299 needed-is-enum-process-modules=yes same-list=yes needed-zero=no
+observe psapi-ex-flag-4 0 87 needed-is-enum-process-modules=no same-list=no needed-zero=no
+observe psapi-ex-flag-ff 1 299 needed-is-enum-process-modules=yes same-list=yes needed-zero=no
+observe psapi-ex-one-slot 1 299 needed-is-full=yes first-is-exe=yes
+observe psapi-ex-zero-cb-null-array 1 299
+observe psapi-ex-zero-cb-needed-is-full yes
+observe psapi-ex-null-needed 0 998
+observe psapi-ex-bad-handle 0 6
+observe psapi-ex-limited-handle 0 5
+observe psapi-name-ex-exe yes 12345 same-text=yes
+observe psapi-name-ex-kernel32-same yes
+observe psapi-name-ex-5-units 4 12345 unit4-nul=yes unit5-untouched=yes prefix-same=yes
+observe psapi-name-ex-0-units 0 122
+observe psapi-name-ex-0-units-untouched yes
+observe psapi-name-ex-bad-module 0 6
+observe psapi-name-ex-bad-process 0 6
+observe psapi-name-ex-limited-handle 49 12345
+observe psapi-name-ex-opened-handle-same yes
+observe begin-handles 
+observe handles-count 1 12345
+observe handles-count-positive yes
+observe handles-event-adds-1 yes
+observe handles-close-removes-1 yes
+observe handles-null-count exception 0xc0000005
+observe handles-bad-handle 0 6
+observe handles-limited-handle 1 12345
+observe handles-thread-handle 0 6
+observe begin-package 
+observe package-id-len-0 15700 12345
+observe package-id-len-0-after 0
+observe package-id-buffer 15700 12345
+observe package-id-buffer-len-unchanged yes
+observe package-id-null-len 87 12345
+observe package-full-name-len-0 15700 12345
+observe package-full-name-len-0-after 0
+observe package-family-name-len-0 15700 12345
+observe package-aumid-len-0 15703 12345
+observe package-process-family-name-len-0 15700 12345
+observe begin-reg 
+observe reg-export RegCloseKey code
+observe reg-export RegCopyTreeW code
+observe reg-export RegCreateKeyExA code
+observe reg-export RegCreateKeyExW code
+observe reg-export RegDeleteKeyExA code
+observe reg-export RegDeleteKeyExW code
+observe reg-export RegDeleteTreeA code
+observe reg-export RegDeleteTreeW code
+observe reg-export RegDeleteValueA code
+observe reg-export RegDeleteValueW code
+observe reg-export RegDisablePredefinedCacheEx code
+observe reg-export RegEnumKeyExA code
+observe reg-export RegEnumKeyExW code
+observe reg-export RegEnumValueA code
+observe reg-export RegEnumValueW code
+observe reg-export RegFlushKey code
+observe reg-export RegGetKeySecurity code
+observe reg-export RegGetValueA code
+observe reg-export RegGetValueW code
+observe reg-export RegLoadKeyA code
+observe reg-export RegLoadKeyW code
+observe reg-export RegLoadMUIStringA code
+observe reg-export RegLoadMUIStringW code
+observe reg-export RegNotifyChangeKeyValue code
+observe reg-export RegOpenCurrentUser code
+observe reg-export RegOpenKeyExA code
+observe reg-export RegOpenKeyExW code
+observe reg-export RegOpenUserClassesRoot code
+observe reg-export RegQueryInfoKeyA code
+observe reg-export RegQueryInfoKeyW code
+observe reg-export RegQueryValueExA code
+observe reg-export RegQueryValueExW code
+observe reg-export RegRestoreKeyA code
+observe reg-export RegRestoreKeyW code
+observe reg-export RegSaveKeyExA code
+observe reg-export RegSaveKeyExW code
+observe reg-export RegSetKeySecurity code
+observe reg-export RegSetValueExA code
+observe reg-export RegSetValueExW code
+observe reg-export RegUnLoadKeyA code
+observe reg-export RegUnLoadKeyW code
+observe reg-export RegisterApplicationRecoveryCallback code
+observe reg-export RegisterApplicationRestart code
+observe reg-export RegisterBadMemoryNotification code
+observe reg-export RegisterConsoleIME code
+observe reg-export RegisterConsoleOS2 code
+observe reg-export RegisterConsoleVDM code
+observe reg-export RegisterWaitForInputIdle code
+observe reg-export RegisterWaitForSingleObject code
+observe reg-export RegisterWaitForSingleObjectEx code
+observe reg-export RegisterWaitUntilOOBECompleted code
+observe reg-export RegisterWowBaseHandlers code
+observe reg-export RegisterWowExec code
+observe reg-export-count 53
+observe reg-open-same-address-as-advapi32 no
+observe reg-query-same-address-as-advapi32 no
+observe reg-close-same-address-as-advapi32 no
+observe reg-open-same-address-as-kernelbase no
+observe reg-kernel32-open 0 12345
+observe reg-kernel32-query-size 0 12345
+observe reg-kernel32-query-type 1
+observe reg-kernel32-query-short 234 12345
+observe reg-kernel32-query-short-cb-is-need yes
+observe reg-kernel32-query 0 12345
+observe reg-kernel32-query-is-build-number yes
+observe reg-kernel32-query-terminated yes
+observe reg-kernel32-query-missing 2 12345
+observe reg-kernel32-open-missing 2 12345
+observe reg-kernel32-close 6 12345
+observe reg-kernel32-close-again 6 12345
+observe reg-kernel32-open-bad-root 6 12345
+observe reg-kernel32-close-predefined 0 12345
+observe reg-advapi32-open 0 12345
+observe reg-advapi32-query-size 0 12345
+observe reg-advapi32-query-type 1
+observe reg-advapi32-query-short 234 12345
+observe reg-advapi32-query-short-cb-is-need yes
+observe reg-advapi32-query 0 12345
+observe reg-advapi32-query-is-build-number yes
+observe reg-advapi32-query-terminated yes
+observe reg-advapi32-query-missing 2 12345
+observe reg-advapi32-open-missing 2 12345
+observe reg-advapi32-close 6 12345
+observe reg-advapi32-close-again 6 12345
+observe reg-advapi32-open-bad-root 6 12345
+observe reg-advapi32-close-predefined 0 12345
+observe done 1
