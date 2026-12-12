@@ -1022,6 +1022,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `WinHttpSetOption`, `WinHttpCheckPlatform` and the two proxy queries (no
   proxy). Asynchronous wininet, FTP, certificate-ignoring flags and body
   decoding are not implemented. Not observed natively.
+- Thread description results (M11, D836): `SetThreadDescription` and
+  `GetThreadDescription` return `HRESULT_FROM_NT` of their status, success
+  included (`0x10000000`, not `S_OK`). The Last of Us Part I asserts the
+  result nonzero when it creates a thread. Inferred from the game and the
+  SDK's definition, not observed natively; Wine agrees.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

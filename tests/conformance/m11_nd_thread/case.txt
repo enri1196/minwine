@@ -1,0 +1,9 @@
+# M11, D836 (tests/guest-progs/m11_nd_thread.c): The Last of Us Part I's
+# ndsys::CreateThread, call for call: a suspended CreateThread, then
+# SetThreadDescription, whose HRESULT the game asserts nonzero (it is
+# HRESULT_FROM_NT(STATUS_SUCCESS), 0x10000000), SetThreadPriority,
+# SetThreadAffinityMask and ResumeThread; GetThreadDescription's HRESULT
+# and text, an empty description, an event handle and a bad handle.
+# Golden output from the pinned Wine, which answers as Windows (D836).
+exe = m11_nd_thread.exe
+since = M11

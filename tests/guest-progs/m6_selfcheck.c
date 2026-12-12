@@ -3,7 +3,8 @@
 //
 // M6: what the pinned Wine (11.20) lacks or does differently from
 // Windows, checked by the program itself (D49): SetThreadpoolWaitEx,
-// SetThreadIdealProcessorEx, the thread description's HRESULTs,
+// SetThreadIdealProcessorEx, the thread description's HRESULTs (which D836
+// found to be Wine's after all: HRESULT_FROM_NT(STATUS_SUCCESS), 0x10000000),
 // MutantOwnerInformation, the wait calls' parameter statuses and the
 // thread query's length and class checks, and the plan's non-goals, which
 // fail closed (suspending or terminating a running thread, zeroing a TLS
@@ -46,9 +47,12 @@ static void thread_extras(void) {
     expect("GetThreadIdealProcessorEx sees it", GetThreadIdealProcessorEx(GetCurrentThread(), &now) && now.Number == 1);
     want.Group = 1;
     expect("group 1 does not exist", !SetThreadIdealProcessorEx(GetCurrentThread(), &want, 0));
-    expect("SetThreadDescription is S_OK", SetThreadDescription(GetCurrentThread(), L"m6") == S_OK);
+    const HRESULT nt_success = (HRESULT)0x10000000; // HRESULT_FROM_NT(STATUS_SUCCESS), D836
+    expect("SetThreadDescription is HRESULT_FROM_NT(STATUS_SUCCESS)",
+           SetThreadDescription(GetCurrentThread(), L"m6") == nt_success);
     PWSTR d = 0;
-    expect("GetThreadDescription is S_OK", GetThreadDescription(GetCurrentThread(), &d) == S_OK && d && d[0] == 'm');
+    expect("GetThreadDescription is HRESULT_FROM_NT(STATUS_SUCCESS)",
+           GetThreadDescription(GetCurrentThread(), &d) == nt_success && d && d[0] == 'm');
     LocalFree(d);
 }
 

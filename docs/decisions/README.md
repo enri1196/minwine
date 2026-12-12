@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-823 entries: 812 active, 11 superseded.
+824 entries: 813 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -99,7 +99,7 @@ is in `claude.md`, section "Decisions".
 | D72 | Process exit with threads running (decided before M6) | active | — | — | — | [D72-process-exit-with-threads-running-decided-before-m6.md](D72-process-exit-with-threads-running-decided-before-m6.md) |
 | D73 | Locking inside the guest process (decided before M6) | active | — | D791 | — | [D73-locking-inside-the-guest-process-decided-before-m6.md](D73-locking-inside-the-guest-process-decided-before-m6.md) |
 | D74 | Smaller M6 defaults (decided before M6) | active | — | — | — | [D74-smaller-m6-defaults-decided-before-m6.md](D74-smaller-m6-defaults-decided-before-m6.md) |
-| D75 | M6 scope, the thread model in detail, and refinements of D69 to D74 (M6) | active | M6 | D436, D536, D795, D805 | — | [D75-m6-scope-the-thread-model-in-detail-and-refinements-of-d69-to-d74-m6.md](D75-m6-scope-the-thread-model-in-detail-and-refinements-of-d69-to-d74-m6.md) |
+| D75 | M6 scope, the thread model in detail, and refinements of D69 to D74 (M6) | active | M6 | D436, D536, D795, D805, D836 | — | [D75-m6-scope-the-thread-model-in-detail-and-refinements-of-d69-to-d74-m6.md](D75-m6-scope-the-thread-model-in-detail-and-refinements-of-d69-to-d74-m6.md) |
 | D76 | Host signals become guest exceptions (decided before M7) | active | — | — | — | [D76-host-signals-become-guest-exceptions-decided-before-m7.md](D76-host-signals-become-guest-exceptions-decided-before-m7.md) |
 | D77 | The unwinder and function lookup (decided before M7) | active | — | — | — | [D77-the-unwinder-and-function-lookup-decided-before-m7.md](D77-the-unwinder-and-function-lookup-decided-before-m7.md) |
 | D78 | No new syscalls: continuing, raising and thread contexts stay in the guest (decided before M7) | active | — | D792 | — | [D78-no-new-syscalls-continuing-raising-and-thread-contexts-stay-in-the-guest-decided-before-m7.md](D78-no-new-syscalls-continuing-raising-and-thread-contexts-stay-in-the-guest-decided-before-m7.md) |
@@ -848,5 +848,6 @@ is in `claude.md`, section "Decisions".
 | D833 | ReOpenFile and symbolic links: marked host symlinks as reparse points, and a token without the symlink privilege (amends D282, D302) | active | M11 | — | — | [D833-reopenfile-and-symbolic-links-marked-host-symlinks-as-reparse-points-and-a-token-without-the-symlink-privilege-amends-d282-d302.md](D833-reopenfile-and-symbolic-links-marked-host-symlinks-as-reparse-points-and-a-token-without-the-symlink-privilege-amends-d282-d302.md) |
 | D834 | GetFileVersionInfo reads only the headers and the resource section, so files of any size answer, and a missing resource directory is ERROR_RESOURCE_TYPE_NOT_FOUND (amends D197) | active | M11 | — | — | [D834-getfileversioninfo-reads-only-the-headers-and-the-resource-section-so-files-of-any-size-answer-and-a-missing-resource-directory-is-error-resource-type-not-found-amends-d197.md](D834-getfileversioninfo-reads-only-the-headers-and-the-resource-section-so-files-of-any-size-answer-and-a-missing-resource-directory-is-error-resource-type-not-found-amends-d197.md) |
 | D835 | M11: wininet.dll's HTTP client over MinwineHttp, and five more winhttp.dll functions (amends D737, D750) | active | M11 | — | — | [D835-m11-wininet-http-client-over-minwinehttp-and-five-more-winhttp-functions-amends-d737-d750.md](D835-m11-wininet-http-client-over-minwinehttp-and-five-more-winhttp-functions-amends-d737-d750.md) |
+| D836 | M11: the thread description functions return HRESULT_FROM_NT of their status, success included (amends D75) | active | M11 | — | — | [D836-m11-the-thread-description-functions-return-hresult-from-nt-of-their-status-success-included-amends-d75.md](D836-m11-the-thread-description-functions-return-hresult-from-nt-of-their-status-success-included-amends-d75.md) |
 
 <!-- index:end -->

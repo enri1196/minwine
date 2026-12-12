@@ -1,0 +1,23 @@
+create suspended yes
+set description hr 0x10000000
+set description retval nonzero yes
+set description succeeded yes
+get description hr 0x10000000
+get description text yes
+set priority yes err=0
+process affinity yes err=0
+set affinity retval nonzero yes
+previous mask within the process mask yes
+resume previous count 1
+wait yes
+exit code 7
+thread saw its description yes
+set empty description hr 0x10000000
+get empty description hr 0x10000000
+empty description text yes
+set description on an event hr 0xd0000024
+get description on an event hr 0xd0000024
+get description on an event clears the pointer yes
+set description on a bad handle hr 0xd0000008
+get description on a bad handle hr 0xd0000008
+get description on a bad handle clears the pointer yes

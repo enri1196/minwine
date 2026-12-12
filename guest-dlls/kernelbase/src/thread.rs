@@ -474,9 +474,12 @@ pub extern "system" fn GetThreadIOPendingFlag(h: u64, pending: u64) -> u32 {
     TRUE
 }
 
-/// `HRESULT_FROM_NT`.
+/// `HRESULT_FROM_NT`, which sets `FACILITY_NT_BIT` on every status, success
+/// included (D836): the thread description functions return 0x10000000, not
+/// `S_OK`, when they succeed. The Last of Us Part I asserts
+/// SetThreadDescription's result nonzero.
 fn hresult(s: u32) -> u32 {
-    if s == 0 { 0 } else { s | 0x1000_0000 }
+    s | 0x1000_0000
 }
 
 /// `HRESULT SetThreadDescription(HANDLE hThread, PCWSTR lpThreadDescription)`
@@ -514,7 +517,7 @@ pub extern "system" fn GetThreadDescription(h: u64, out: u64) -> u32 {
     ptr::copy(copy.addr(), name.buffer.addr(), 2 * units);
     // The caller's, for `LocalFree`.
     write_u64(out, copy.into_raw());
-    0
+    hresult(0)
 }
 
 /// `VOID GetCurrentThreadStackLimits(PULONG_PTR LowLimit, PULONG_PTR HighLimit)`
