@@ -28,6 +28,9 @@ pub mod flags {
     /// A descriptor for metadata only: nothing is opened for I/O, so no
     /// device or FIFO side effect is possible.
     pub const O_PATH: i32 = OFlags::PATH.bits() as i32;
+    /// The final component is not followed: with [`O_PATH`], a descriptor
+    /// for a symlink itself.
+    pub const O_NOFOLLOW: i32 = OFlags::NOFOLLOW.bits() as i32;
 }
 
 /// Too many symbolic links.
@@ -102,9 +105,12 @@ pub struct Stat {
     ctime: (i64, i64),
     /// The birth time, when the host filesystem reports one.
     btime: Option<(i64, u32)>,
+    /// A symlink the NT layer presents as a reparse point ([`Stat::as_link`]).
+    reparse: bool,
 }
 
 const S_IFMT: u32 = 0o170000;
+const S_IFLNK: u32 = 0o120000;
 const S_IFDIR: u32 = 0o040000;
 const S_IFREG: u32 = 0o100000;
 
@@ -135,6 +141,22 @@ impl Stat {
     }
     pub fn is_file(&self) -> bool {
         self.mode & S_IFMT == S_IFREG
+    }
+    /// A symlink's own metadata ([`lstat_in`], or an `O_PATH | O_NOFOLLOW`
+    /// descriptor's).
+    pub fn is_symlink(&self) -> bool {
+        self.mode & S_IFMT == S_IFLNK
+    }
+    /// Presented as a reparse point ([`Stat::as_link`]).
+    pub fn is_reparse(&self) -> bool {
+        self.reparse
+    }
+    /// A symlink's metadata as a reparse point's: a directory or a regular
+    /// file (as `directory` says) of size 0, its times and identity the
+    /// link's own.
+    pub fn as_link(self, directory: bool) -> Stat {
+        let kind = if directory { S_IFDIR } else { S_IFREG };
+        Stat { mode: kind | (self.mode & 0o7777), size: 0, blocks: 0, reparse: true, ..self }
     }
     pub fn atime(&self) -> i64 {
         self.atime.0
@@ -184,6 +206,7 @@ impl From<&std::fs::Metadata> for Stat {
             mtime: (m.mtime(), m.mtime_nsec()),
             ctime: (m.ctime(), m.ctime_nsec()),
             btime,
+            reparse: false,
         }
     }
 }
@@ -203,6 +226,7 @@ impl From<&rustix::fs::Statx> for Stat {
             mtime: t(&s.stx_mtime),
             ctime: t(&s.stx_ctime),
             btime: has_btime.then_some((s.stx_btime.tv_sec, s.stx_btime.tv_nsec)),
+            reparse: false,
         }
     }
 }
@@ -224,6 +248,40 @@ pub fn stat_in(dir: BorrowedFd<'_>, name: &[u8]) -> io::Result<Stat> {
         }
         Err(e) => Err(e.into()),
     }
+}
+
+/// The metadata of `name` (one path component) in `dir` itself: a symlink
+/// is not followed (`AT_SYMLINK_NOFOLLOW`).
+pub fn lstat_in(dir: BorrowedFd<'_>, name: &[u8]) -> io::Result<Stat> {
+    use rustix::fs::{AtFlags, StatxFlags};
+    let cname = single_component(name)?;
+    let flags = StatxFlags::BASIC_STATS | StatxFlags::BTIME;
+    match rustix::fs::statx(dir, cname.as_c_str(), AtFlags::SYMLINK_NOFOLLOW, flags) {
+        Ok(s) => Ok(Stat::from(&s)),
+        Err(e) if e == rustix::io::Errno::NOSYS || e == rustix::io::Errno::PERM => {
+            let fd = open_at(dir, name, flags::O_PATH | flags::O_NOFOLLOW, 0)?;
+            Ok(Stat::from(&std::fs::File::from(fd).metadata()?))
+        }
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// The text of the symlink `name` (one path component) in `dir`.
+pub fn readlink_in(dir: BorrowedFd<'_>, name: &[u8]) -> io::Result<Vec<u8>> {
+    let name = single_component(name)?;
+    Ok(rustix::fs::readlinkat(dir, name.as_c_str(), Vec::new())?.into_bytes())
+}
+
+/// The text of the symlink an `O_PATH | O_NOFOLLOW` descriptor names
+/// (`readlinkat` with an empty path); `ENOENT` when `fd` is not a symlink.
+pub fn readlink_fd(fd: BorrowedFd<'_>) -> io::Result<Vec<u8>> {
+    Ok(rustix::fs::readlinkat(fd, c"", Vec::new())?.into_bytes())
+}
+
+/// Make `name` (one path component) in `dir` a symlink holding `target`.
+pub fn symlink_in(target: &[u8], dir: BorrowedFd<'_>, name: &[u8]) -> io::Result<()> {
+    let (target, name) = (cstring(target)?, single_component(name)?);
+    Ok(rustix::fs::symlinkat(target.as_c_str(), dir, name.as_c_str())?)
 }
 
 /// Remove `name` (one path component) from `dir`: a file, or with
@@ -585,6 +643,38 @@ mod tests {
         let sub = std::fs::File::open(d.join("dir")).unwrap();
         unlink_in(sub.as_fd(), b"f", false).unwrap();
         unlink_in(r, b"dir", true).unwrap();
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn symlinks_are_made_read_and_stat_without_following() {
+        let d = scratch("symlink");
+        std::fs::write(d.join("f"), b"hello").unwrap();
+        let root = std::fs::File::open(&d).unwrap();
+        let r = root.as_fd();
+        symlink_in(b"/./././x/f", r, b"abs").unwrap();
+        symlink_in(b"f", r, b"rel").unwrap();
+        assert_eq!(symlink_in(b"f", r, b"rel").unwrap_err().raw_os_error(), Some(EEXIST));
+        assert_eq!(symlink_in(b"f", r, b"a/b").unwrap_err().raw_os_error(), Some(EINVAL));
+        assert_eq!(symlink_in(b"a\0b", r, b"nul").unwrap_err().raw_os_error(), Some(EINVAL));
+        assert_eq!(readlink_in(r, b"abs").unwrap(), b"/./././x/f");
+        assert_eq!(readlink_in(r, b"rel").unwrap(), b"f");
+        assert_eq!(readlink_in(r, b"f").unwrap_err().raw_os_error(), Some(EINVAL), "not a link");
+        assert_eq!(readlink_in(r, b"missing").unwrap_err().raw_os_error(), Some(ENOENT));
+        // The link's own metadata, and through an O_PATH descriptor.
+        let own = lstat_in(r, b"rel").unwrap();
+        assert!(own.is_symlink() && !own.is_file() && !own.is_reparse());
+        assert!(stat_in(r, b"rel").unwrap().is_file(), "stat_in follows");
+        assert!(lstat_in(r, b"f").unwrap().is_file());
+        let fd = open_at(r, b"rel", flags::O_PATH | flags::O_NOFOLLOW, 0).unwrap();
+        assert_eq!(readlink_fd(fd.as_fd()).unwrap(), b"f");
+        let plain = open_at(r, b"f", flags::O_PATH | flags::O_NOFOLLOW, 0).unwrap();
+        assert_eq!(readlink_fd(plain.as_fd()).unwrap_err().raw_os_error(), Some(ENOENT));
+        // As a reparse point: a directory or a file of size 0.
+        let dir = own.as_link(true);
+        assert!(dir.is_dir() && dir.is_reparse() && dir.is_empty());
+        let file = own.as_link(false);
+        assert!(file.is_file() && file.is_reparse() && file.is_empty());
         std::fs::remove_dir_all(&d).unwrap();
     }
 

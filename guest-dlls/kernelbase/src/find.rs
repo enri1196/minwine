@@ -16,7 +16,7 @@ use nt_types::abi::{
     FileBothDirInformation, FileDirectoryInformation, FileFullDirInformation, FileStreamInformation, FileTime,
     Win32FindDataW, Win32FindStreamData,
 };
-use nt_types::file::{access as acc, info_class as ic, options as opt, share};
+use nt_types::file::{access as acc, attribute, info_class as ic, options as opt, share};
 
 use crate::base::{
     self, BuffPtr, FALSE, INVALID_HANDLE_VALUE, IoStatusBlock, NtPath, TRUE, UnicodeString, Wide, err, fail,
@@ -91,7 +91,15 @@ fn fill(data: u64, entry: u64, class: u32) {
     let eof = field!(e, FileDirectoryInformation.end_of_file).read() as u64;
     field!(d, Win32FindDataW.file_size_high).write((eof >> 32) as u32);
     field!(d, Win32FindDataW.file_size_low).write(eof as u32);
-    field!(d, Win32FindDataW.reserved0).write(0);
+    // A reparse point's tag, which both classes carry in `EaSize` (run
+    // 48995863837 `find reserved0=0xa000000c`, D833).
+    let attributes = field!(e, FileDirectoryInformation.file_attributes).read();
+    let tag = if attributes & attribute::REPARSE_POINT != 0 {
+        field!(GuestPtr::<FileFullDirInformation>::new(entry), FileFullDirInformation.ea_size).read()
+    } else {
+        0
+    };
+    field!(d, Win32FindDataW.reserved0).write(tag);
     field!(d, Win32FindDataW.reserved1).write(0);
     let name = GuestSlice::from(field!(d, Win32FindDataW.file_name));
     let n = (field!(e, FileDirectoryInformation.file_name_length).read() as usize / 2).min(name.len() - 1);

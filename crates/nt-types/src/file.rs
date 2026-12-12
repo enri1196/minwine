@@ -355,6 +355,9 @@ pub mod fsctl {
     /// `FILE_DEVICE_FILE_SYSTEM`: the device type of every code here;
     /// `DeviceIoControl` sends these to `NtFsControlFile`.
     pub const DEVICE_FILE_SYSTEM: u32 = 9;
+    /// `FSCTL_SET_REPARSE_POINT` (41, METHOD_BUFFERED, FILE_SPECIAL_ACCESS):
+    /// input a `REPARSE_DATA_BUFFER` (D833).
+    pub const SET_REPARSE_POINT: u32 = 0x0009_00A4;
     /// `FSCTL_GET_REPARSE_POINT` (42, METHOD_BUFFERED, FILE_ANY_ACCESS).
     pub const GET_REPARSE_POINT: u32 = 0x0009_00A8;
     /// `FSCTL_SET_SPARSE` (49, METHOD_BUFFERED, FILE_SPECIAL_ACCESS).
@@ -374,6 +377,26 @@ pub mod fsctl {
     pub const MAX_COPY_RANGE: u64 = 1 << 20;
     /// NTFS's sparse allocation unit with 4 KiB clusters (D302).
     pub const SPARSE_UNIT: u64 = 64 * 1024;
+}
+
+/// `REPARSE_DATA_BUFFER` (`ntifs.h`) as `FSCTL_SET_REPARSE_POINT` takes
+/// and `FSCTL_GET_REPARSE_POINT` returns it (D833): `ReparseTag` (u32),
+/// `ReparseDataLength` (u16, the bytes after the 8-byte header),
+/// `Reserved` (u16); for a symlink then `SubstituteNameOffset`,
+/// `SubstituteNameLength`, `PrintNameOffset`, `PrintNameLength` (u16 each,
+/// bytes, offsets into `PathBuffer`), `Flags` (u32) and `PathBuffer`.
+pub mod reparse {
+    /// `IO_REPARSE_TAG_SYMLINK`.
+    pub const TAG_SYMLINK: u32 = 0xA000_000C;
+    /// `SYMLINK_FLAG_RELATIVE`: the substitute name is relative to the
+    /// link's directory.
+    pub const SYMLINK_FLAG_RELATIVE: u32 = 1;
+    /// The header before the tag's data.
+    pub const HEADER: usize = 8;
+    /// Where a symlink's `PathBuffer` starts.
+    pub const SYMLINK_PATHS: usize = 20;
+    /// `MAXIMUM_REPARSE_DATA_BUFFER_SIZE`.
+    pub const MAX_BUFFER: usize = 16 * 1024;
 }
 
 /// Device control codes (`NtDeviceIoControlFile`, D575):

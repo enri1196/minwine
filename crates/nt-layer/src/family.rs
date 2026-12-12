@@ -1326,6 +1326,33 @@ impl Family {
         ((parent as usize) < MEMBER_CAP).then(|| self.get(self.member_off(parent) + M_PID))
     }
 
+    /// The live members, this one included, in slot order (D832, for
+    /// `SystemProcessInformation`): each one's Windows process id, its
+    /// creator's (0 for a root member) and the image path it recorded
+    /// (empty when none, or one too long to store).
+    pub fn live_members(&self) -> Vec<(u32, u32, Vec<u16>)> {
+        let _g = self.lock();
+        let mut out = Vec::new();
+        for i in 0..MEMBER_CAP as u32 {
+            let m = self.member_off(i);
+            if self.get(m + M_STATE) != LIVE {
+                continue;
+            }
+            let parent = self.get(m + M_PARENT);
+            let parent_pid = if (parent as usize) < MEMBER_CAP { self.get(self.member_off(parent) + M_PID) } else { 0 };
+            let o = self.image_off(i);
+            let n = if self.get(o + IM_LONG) != 0 { 0 } else { (self.get(o + IM_LEN) as usize).min(IMAGE_UNITS) };
+            let image = (0..n)
+                .map(|k| {
+                    let w = self.get(o + IM_UNITS + 4 * (k / 2));
+                    if k % 2 == 0 { w as u16 } else { (w >> 16) as u16 }
+                })
+                .collect();
+            out.push((self.get(m + M_PID), parent_pid, image));
+        }
+        out
+    }
+
     /// This member is ending with `code` (D534): other members holding a
     /// handle to it read the code once its pidfd fires.
     pub fn record_exit_code(&self, code: u32) {

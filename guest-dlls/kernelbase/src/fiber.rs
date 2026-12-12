@@ -45,7 +45,9 @@
 //! one per fiber, inferred from phnt's `FIBER`): every fiber of a thread
 //! shares it.
 
-use core::mem::{offset_of, size_of};
+#[cfg(windows)] // the switch's `global_asm!`, Windows-only
+use core::mem::offset_of;
+use core::mem::size_of;
 
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};

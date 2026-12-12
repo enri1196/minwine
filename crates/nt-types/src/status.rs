@@ -163,6 +163,11 @@ impl NtStatus {
     /// M9 Task 17 (D302): `FSCTL_GET_REPARSE_POINT` on a file that is not
     /// one (`ERROR_NOT_A_REPARSE_POINT`, 4390).
     pub const NOT_A_REPARSE_POINT: Self = Self(0xC000_0275);
+    /// M11 (D833): a reserved reparse tag (`ERROR_REPARSE_TAG_INVALID`, 4393).
+    pub const IO_REPARSE_TAG_INVALID: Self = Self(0xC000_0276);
+    /// M11 (D833): a reparse buffer whose lengths or names are wrong; an
+    /// empty symlink target (`ERROR_INVALID_REPARSE_DATA`, 4392).
+    pub const IO_REPARSE_DATA_INVALID: Self = Self(0xC000_0278);
     // M7: exceptions.
     pub const GUARD_PAGE_VIOLATION: Self = Self(0x8000_0001);
     pub const IN_PAGE_ERROR: Self = Self(0xC000_0006);

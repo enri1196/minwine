@@ -147,6 +147,71 @@ pub extern "system" fn CreateFileA(
     CreateFileW(w.ptr(), access, share, sa, creation, flags, template)
 }
 
+/// `HANDLE ReOpenFile(HANDLE hOriginalFile, DWORD dwDesiredAccess, DWORD dwShareMode,
+/// DWORD dwFlagsAndAttributes)`: a new open of the file `original` names,
+/// relative to it with no name (D833). Attribute and `SECURITY_*` bits are
+/// `ERROR_INVALID_PARAMETER`; a directory is refused (always
+/// `FILE_NON_DIRECTORY_FILE`); the sharing checks are a new open's.
+#[unsafe(no_mangle)]
+pub extern "system" fn ReOpenFile(original: u64, access: u32, share: u32, flags: u32) -> u64 {
+    // Attributes, SECURITY_SQOS_PRESENT and the SQOS level bits (run
+    // 48995863837: FILE_ATTRIBUTE_NORMAL, _HIDDEN and SECURITY_* are 87).
+    if flags & 0x001F_FFFF != 0 {
+        base::set_error(err::INVALID_PARAMETER);
+        return INVALID_HANDLE_VALUE;
+    }
+    let mut options = opt::FILE_NON_DIRECTORY_FILE;
+    if flags & flag::OVERLAPPED == 0 {
+        options |= opt::FILE_SYNCHRONOUS_IO_NONALERT;
+    }
+    if flags & flag::WRITE_THROUGH != 0 {
+        options |= opt::FILE_WRITE_THROUGH;
+    }
+    if flags & flag::NO_BUFFERING != 0 {
+        options |= opt::FILE_NO_INTERMEDIATE_BUFFERING;
+    }
+    if flags & flag::RANDOM_ACCESS != 0 {
+        options |= opt::FILE_RANDOM_ACCESS;
+    }
+    if flags & flag::SEQUENTIAL_SCAN != 0 {
+        options |= opt::FILE_SEQUENTIAL_ONLY;
+    }
+    let mut access = access | acc::SYNCHRONIZE | acc::FILE_READ_ATTRIBUTES;
+    if flags & flag::DELETE_ON_CLOSE != 0 {
+        options |= opt::FILE_DELETE_ON_CLOSE;
+        access |= acc::DELETE;
+    }
+    if flags & flag::BACKUP_SEMANTICS != 0 {
+        options |= opt::FILE_OPEN_FOR_BACKUP_INTENT;
+    }
+    if flags & flag::OPEN_REPARSE_POINT != 0 {
+        options |= opt::FILE_OPEN_REPARSE_POINT;
+    }
+    let case = if flags & flag::POSIX_SEMANTICS != 0 { 0 } else { OBJ_CASE_INSENSITIVE };
+    // No name: the NULL handle is STATUS_OBJECT_PATH_SYNTAX_BAD (161).
+    let mut oa = ObjectAttributes::new(0, case);
+    oa.root_directory = original;
+    let (mut h, mut iosb) = (0u64, IoStatusBlock::default());
+    let s = imports::NtCreateFile(
+        addr_of(&mut h),
+        access,
+        addr_of(&mut oa),
+        addr_of(&mut iosb),
+        0,
+        0,
+        share,
+        d::FILE_OPEN,
+        options,
+        0,
+        0,
+    );
+    if s != 0 {
+        base::nt_error(s);
+        return INVALID_HANDLE_VALUE;
+    }
+    h
+}
+
 /// `HANDLE CreateFile2(LPCWSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode,
 /// DWORD dwCreationDisposition, LPCREATEFILE2_EXTENDED_PARAMETERS pCreateExParams)`
 #[unsafe(no_mangle)]

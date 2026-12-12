@@ -310,6 +310,25 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 20, no_padding, plain)]
+    /// `REPARSE_DATA_BUFFER` of `IO_REPARSE_TAG_SYMLINK` up to `PathBuffer`,
+    /// which follows at 20 (D833). Offsets and lengths are in bytes, the
+    /// offsets from `PathBuffer`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SymlinkReparseHeader {
+        pub tag: u32 = 0,
+        pub data_length: u16 = 4,
+        pub reserved: u16 = 6,
+        pub substitute_name_offset: u16 = 8,
+        pub substitute_name_length: u16 = 10,
+        pub print_name_offset: u16 = 12,
+        pub print_name_length: u16 = 14,
+        pub flags: u32 = 16,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 80, no_padding, plain)]
     /// `FILE_ID_FULL_DIR_INFORMATION` up to `FileName`, which follows at 80
     /// (`NAME_ID_FULL`, `FILE_ID_FULL` 72).

@@ -33,6 +33,8 @@ tier advapi32.dll                  later
 tier bcrypt.dll                    later
 tier ws2_32.dll                    later
 tier wsock32.dll                   later
+# D832: psapi.dll, the process status DLL The Last of Us Part I loads.
+tier psapi.dll                     later
 tier d3dcompiler_47.dll            later
 tier rpcrt4.dll                    later
 tier shell32.dll                   later
@@ -358,6 +360,11 @@ plan advapi32.dll GetUserNameA|GetUserNameW M10
 plan kernel32.dll|kernelbase.dll|api-ms-win-core-fibers-*.dll ConvertFiberToThread|ConvertThreadToFiber|ConvertThreadToFiberEx|CreateFiber|CreateFiberEx|DeleteFiber|SwitchToFiber|IsThreadAFiber M11
 plan ntdll.dll RtlUserFiberStart M11
 
+# ------------------------------------------------------- M11 three games: reopen and symbolic links
+# D833: ReOpenFile and CreateSymbolicLinkA/W, from native run 48995863837.
+# Before the broad `later` rules for ReOpenFile and CreateSymbolicLink*.
+plan kernel32.dll|kernelbase.dll|api-ms-win-core-file-*.dll ReOpenFile|CreateSymbolicLinkA|CreateSymbolicLinkW M11
+
 # ------------------------------------------------------- M11 God of War CRT
 # D796: the ucrtbase and vcruntime140 functions God of War (2018) and
 # God of War Ragnarok import that minwine lacked (msvcp140's are M8's).
@@ -388,6 +395,22 @@ plan setupapi.dll SetupDiGetClassDevsA|SetupDiEnumDeviceInfo|SetupDiGetDeviceReg
 # ordinal: forwarders to ws2_32 and its own getsockopt/setsockopt.
 plan wsock32.dll getsockopt|setsockopt|recv|recvfrom M11
 plan wsock32.dll * later
+
+# ------------------------------------------------------- M11 three games, slice 3a
+# D832: what The Last of Us Part I, Hogwarts Legacy and God of War Ragnarok
+# import or look up and minwine lacked (native run 48995863837 of
+# m11_sysinfo_probe). Before the package won't-fix and the Reg* later rules
+# below, so first match wins.
+plan ntdll.dll NtFlushProcessWriteBuffers|ZwFlushProcessWriteBuffers M11
+plan kernel32.dll|kernelbase.dll|api-ms-win-core-*.dll GetLogicalProcessorInformation|FlushProcessWriteBuffers|GetNumaProcessorNode|GetNumaProcessorNodeEx|GetNumaNodeProcessorMaskEx|GetProcessHandleCount|K32EnumProcessModulesEx|K32GetModuleFileNameExA|K32GetPerformanceInfo M11
+plan kernel32.dll|api-ms-win-core-toolhelp-*.dll Process32First|Process32FirstW|Process32Next|Process32NextW|Thread32First|Thread32Next M11
+plan kernel32.dll|kernelbase.dll|api-ms-win-appmodel-runtime-*.dll GetCurrentPackageId|GetCurrentPackageFullName|GetCurrentPackageFamilyName|GetCurrentApplicationUserModelId|GetPackageFamilyName M11
+plan kernel32.dll RegCloseKey|RegCopyTreeW|RegCreateKeyExA|RegCreateKeyExW|RegDeleteKeyExA|RegDeleteKeyExW|RegDeleteTreeA|RegDeleteTreeW|RegDeleteValueA|RegDeleteValueW|RegDisablePredefinedCacheEx|RegEnumKeyExA|RegEnumKeyExW|RegEnumValueA|RegEnumValueW|RegFlushKey|RegGetKeySecurity|RegGetValueA|RegGetValueW|RegLoadKeyA|RegLoadKeyW|RegNotifyChangeKeyValue|RegOpenCurrentUser|RegOpenKeyExA|RegOpenKeyExW|RegOpenUserClassesRoot|RegQueryInfoKeyA|RegQueryInfoKeyW|RegQueryValueExA|RegQueryValueExW|RegRestoreKeyA|RegRestoreKeyW|RegSaveKeyExA|RegSaveKeyExW|RegSetKeySecurity|RegSetValueExA|RegSetValueExW M11
+# kernel32's RegLoadMUIStringA/W keep the M9 target of their M9 Task 41 owner
+# (docs/m9-api-scope.tsv), as kernelbase's do.
+plan kernel32.dll RegLoadMUIStringA|RegLoadMUIStringW M9
+plan psapi.dll EnumProcessModules|EnumProcessModulesEx|EnumProcesses|GetModuleBaseNameA|GetModuleBaseNameW|GetModuleFileNameExA|GetModuleFileNameExW|GetModuleInformation|GetPerformanceInfo|GetProcessMemoryInfo M11
+plan psapi.dll * later
 # D802: CreateWellKnownSid and CopySid, which m11_security_probe and
 # m11_security_gaps use.
 plan kernelbase.dll|advapi32.dll|api-ms-win-security-base-*.dll CreateWellKnownSid|CopySid M11
@@ -3124,3 +3147,48 @@ plan msvcrt.dll|advapi32.dll|bcrypt.dll|ws2_32.dll|shell32.dll|shlwapi.dll|ole32
 # themselves (COM, structured storage, app-model and storage brokers): the
 # contracts take their hosts' target.
 plan combase.dll|coml2.dll|windows.storage.onecore.dll|shcore.dll|dbgcore.dll|twinapi.appcore.dll|clipc.dll|wintypes.dll *   later
+
+# D832 (D120): Windows' kernel32.dll exports these Reg* functions as code of
+# its own (native run 48995863837 of m11_sysinfo_probe, reg-export); The Last
+# of Us Part I imports RegOpenKeyExA, RegQueryValueExA and RegCloseKey from
+# kernel32. mingw-w64's import library leaves them out. RegUnLoadKeyA/W, also
+# kernel32 exports natively, are left out until minwine has them (D832).
+ref kernel32.dll RegCloseKey
+ref kernel32.dll RegCopyTreeW
+ref kernel32.dll RegCreateKeyExA
+ref kernel32.dll RegCreateKeyExW
+ref kernel32.dll RegDeleteKeyExA
+ref kernel32.dll RegDeleteKeyExW
+ref kernel32.dll RegDeleteTreeA
+ref kernel32.dll RegDeleteTreeW
+ref kernel32.dll RegDeleteValueA
+ref kernel32.dll RegDeleteValueW
+ref kernel32.dll RegDisablePredefinedCacheEx
+ref kernel32.dll RegEnumKeyExA
+ref kernel32.dll RegEnumKeyExW
+ref kernel32.dll RegEnumValueA
+ref kernel32.dll RegEnumValueW
+ref kernel32.dll RegFlushKey
+ref kernel32.dll RegGetKeySecurity
+ref kernel32.dll RegGetValueA
+ref kernel32.dll RegGetValueW
+ref kernel32.dll RegLoadKeyA
+ref kernel32.dll RegLoadKeyW
+ref kernel32.dll RegLoadMUIStringA
+ref kernel32.dll RegLoadMUIStringW
+ref kernel32.dll RegNotifyChangeKeyValue
+ref kernel32.dll RegOpenCurrentUser
+ref kernel32.dll RegOpenKeyExA
+ref kernel32.dll RegOpenKeyExW
+ref kernel32.dll RegOpenUserClassesRoot
+ref kernel32.dll RegQueryInfoKeyA
+ref kernel32.dll RegQueryInfoKeyW
+ref kernel32.dll RegQueryValueExA
+ref kernel32.dll RegQueryValueExW
+ref kernel32.dll RegRestoreKeyA
+ref kernel32.dll RegRestoreKeyW
+ref kernel32.dll RegSaveKeyExA
+ref kernel32.dll RegSaveKeyExW
+ref kernel32.dll RegSetKeySecurity
+ref kernel32.dll RegSetValueExA
+ref kernel32.dll RegSetValueExW

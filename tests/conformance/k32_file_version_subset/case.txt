@@ -3,7 +3,9 @@
 # D767: the A sizes are 2n + 4 (native run 48496565596,
 # docs/m10-evidence/dxvk/run-48496565596/). D768: the W sizes are too
 # (native run 48503769901, docs/m10-evidence/dxvk/run-48503769901/), and
-# a W copy with that room leaves it zero (inferred).
+# a W copy with that room leaves it zero (inferred). D834: a file with no
+# resource directory is ERROR_RESOURCE_TYPE_NOT_FOUND, 1813 (native run
+# 48995863837, docs/m11-evidence/three-games/run-48995863837/).
 exe = k32_file_version_subset.exe
 since = M8
 oracle = no

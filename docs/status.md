@@ -985,6 +985,30 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   file's first 4 GiB, which holds everything the PE format addresses, and
   `SizeOfImage` past 2 GiB is `STATUS_INVALID_IMAGE_FORMAT`. Not observed
   natively.
+- `ReOpenFile` and symbolic links (M11, D833), from native run 48995863837:
+  a reopen through the handle with Windows' sharing and error answers;
+  `CreateSymbolicLinkW`/`A` make `IO_REPARSE_TAG_SYMLINK` links (marked
+  host symlinks) that read back, list, open through and delete as Windows'
+  do. minwine's token has no `SeCreateSymbolicLinkPrivilege`, so links need
+  `SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE` and developer mode
+  (`AllowDevelopmentWithoutDevLicense`) on, as for a standard Windows user.
+- Processor records, process lists and performance counts (M11, D832), as
+  native run 48995863837 shows them: `GetLogicalProcessorInformation` over
+  the Ex records, `FlushProcessWriteBuffers` (host `membarrier`), toolhelp
+  process and thread snapshots (`Process32First/Next[W]`,
+  `Thread32First/Next`) over `SystemProcessInformation` (idle, System and
+  the prefix's processes; other processes' threads not listed),
+  `K32GetPerformanceInfo` and a new psapi.dll, the NUMA processor
+  functions, `K32EnumProcessModulesEx`, `K32GetModuleFileNameExA`,
+  `GetProcessHandleCount`, the package functions (no package), and
+  kernel32's own `Reg*` entries.
+- Version resources of files of any size (M11, D834):
+  `GetFileVersionInfo*` and its size functions read only an image's
+  headers and the raw data of its resource section, as Windows maps the
+  file as a data file, so images past 256 MiB and files with overlays past
+  4 GiB answer their version (Hogwarts Legacy's 368 MiB exe); a file with
+  no resource directory is `ERROR_RESOURCE_TYPE_NOT_FOUND`. Observed in
+  native run 48995863837.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

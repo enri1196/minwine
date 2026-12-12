@@ -82,6 +82,8 @@ CreateSemaphoreA = kernelbase.CreateSemaphoreA
 CreateSemaphoreExA = kernelbase.CreateSemaphoreExA
 CreateSemaphoreExW = kernelbase.CreateSemaphoreExW
 CreateSemaphoreW = kernelbase.CreateSemaphoreW
+CreateSymbolicLinkA = kernelbase.CreateSymbolicLinkA
+CreateSymbolicLinkW = kernelbase.CreateSymbolicLinkW
 CreateThread = kernelbase.CreateThread
 CreateThreadpool = kernelbase.CreateThreadpool
 CreateThreadpoolCleanupGroup = kernelbase.CreateThreadpoolCleanupGroup
@@ -95,6 +97,12 @@ ChangeTimerQueueTimer = kernelbase.ChangeTimerQueueTimer
 DeleteTimerQueue = kernelbase.DeleteTimerQueue
 DeleteTimerQueueEx = kernelbase.DeleteTimerQueueEx
 DeleteTimerQueueTimer = kernelbase.DeleteTimerQueueTimer
+GetCurrentApplicationUserModelId = kernelbase.GetCurrentApplicationUserModelId
+GetCurrentPackageFamilyName = kernelbase.GetCurrentPackageFamilyName
+GetCurrentPackageFullName = kernelbase.GetCurrentPackageFullName
+GetCurrentPackageId = kernelbase.GetCurrentPackageId
+GetPackageFamilyName = kernelbase.GetPackageFamilyName
+GetProcessHandleCount = kernelbase.GetProcessHandleCount
 ; M9 Task 08 follow-up (D346): kernel32's own code, as on Windows.
 CreateToolhelp32Snapshot
 CreateWaitableTimerA
@@ -205,6 +213,7 @@ FlsSetValue = kernelbase.FlsSetValue
 FlushConsoleInputBuffer = kernelbase.FlushConsoleInputBuffer
 FlushFileBuffers = kernelbase.FlushFileBuffers
 FlushInstructionCache = kernelbase.FlushInstructionCache
+FlushProcessWriteBuffers = kernelbase.FlushProcessWriteBuffers
 FlushViewOfFile = kernelbase.FlushViewOfFile
 FormatMessageA = kernelbase.FormatMessageA
 FormatMessageW = kernelbase.FormatMessageW
@@ -313,6 +322,7 @@ GetLocalTime = kernelbase.GetLocalTime
 GetLogicalDriveStringsA = kernelbase.GetLogicalDriveStringsA
 GetLogicalDriveStringsW = kernelbase.GetLogicalDriveStringsW
 GetLogicalDrives = kernelbase.GetLogicalDrives
+GetLogicalProcessorInformation = kernelbase.GetLogicalProcessorInformation
 GetLogicalProcessorInformationEx = kernelbase.GetLogicalProcessorInformationEx
 GetLongPathNameA = kernelbase.GetLongPathNameA
 GetLongPathNameW = kernelbase.GetLongPathNameW
@@ -326,6 +336,8 @@ GetNamedPipeHandleStateW = kernelbase.GetNamedPipeHandleStateW
 GetNamedPipeInfo = kernelbase.GetNamedPipeInfo
 GetNativeSystemInfo = kernelbase.GetNativeSystemInfo
 GetNumaHighestNodeNumber = kernelbase.GetNumaHighestNodeNumber
+GetNumaNodeProcessorMaskEx = kernelbase.GetNumaNodeProcessorMaskEx
+GetNumaProcessorNodeEx = kernelbase.GetNumaProcessorNodeEx
 GetNumberOfConsoleInputEvents = kernelbase.GetNumberOfConsoleInputEvents
 GetNumberOfConsoleMouseButtons = kernelbase.GetNumberOfConsoleMouseButtons
 GetOEMCP = kernelbase.GetOEMCP
@@ -520,6 +532,7 @@ QueueUserAPC = kernelbase.QueueUserAPC
 QueueUserWorkItem = kernelbase.QueueUserWorkItem
 RaiseException = kernelbase.RaiseException
 RaiseFailFastException = kernelbase.RaiseFailFastException
+ReOpenFile = kernelbase.ReOpenFile
 ReadConsoleA = kernelbase.ReadConsoleA
 ReadConsoleInputA = kernelbase.ReadConsoleInputA
 ReadConsoleInputExA = kernelbase.ReadConsoleInputExA
@@ -820,10 +833,13 @@ ReplaceFileA
 ; D771: kernelbase's process status functions.
 K32EnumProcesses = kernelbase.K32EnumProcesses
 K32EnumProcessModules = kernelbase.K32EnumProcessModules
+K32EnumProcessModulesEx = kernelbase.K32EnumProcessModulesEx
 K32GetModuleBaseNameA = kernelbase.K32GetModuleBaseNameA
 K32GetModuleBaseNameW = kernelbase.K32GetModuleBaseNameW
+K32GetModuleFileNameExA = kernelbase.K32GetModuleFileNameExA
 K32GetModuleFileNameExW = kernelbase.K32GetModuleFileNameExW
 K32GetModuleInformation = kernelbase.K32GetModuleInformation
+K32GetPerformanceInfo = kernelbase.K32GetPerformanceInfo
 K32GetProcessMemoryInfo = kernelbase.K32GetProcessMemoryInfo
 ReadProcessMemory = kernelbase.ReadProcessMemory
 ; D798: kernel32's own, as on Windows: the private profile files
@@ -851,3 +867,53 @@ DebugBreak = kernelbase.DebugBreak
 GetPriorityClass = kernelbase.GetPriorityClass
 QueryFullProcessImageNameA = kernelbase.QueryFullProcessImageNameA
 SetPriorityClass = kernelbase.SetPriorityClass
+; M11 slice 3a (D832): kernel32's own, as on Windows: the process and
+; thread snapshots (api-ms-win-core-toolhelp and kernel32-legacy are hosted
+; by kernel32) and GetNumaProcessorNode (kernel32-legacy); the registry
+; functions as entries of its own jumping to kernelbase's (lib.rs).
+RegCloseKey = k32_RegCloseKey
+RegCopyTreeW = k32_RegCopyTreeW
+RegCreateKeyExA = k32_RegCreateKeyExA
+RegCreateKeyExW = k32_RegCreateKeyExW
+RegDeleteKeyExA = k32_RegDeleteKeyExA
+RegDeleteKeyExW = k32_RegDeleteKeyExW
+RegDeleteTreeA = k32_RegDeleteTreeA
+RegDeleteTreeW = k32_RegDeleteTreeW
+RegDeleteValueA = k32_RegDeleteValueA
+RegDeleteValueW = k32_RegDeleteValueW
+RegDisablePredefinedCacheEx = k32_RegDisablePredefinedCacheEx
+RegEnumKeyExA = k32_RegEnumKeyExA
+RegEnumKeyExW = k32_RegEnumKeyExW
+RegEnumValueA = k32_RegEnumValueA
+RegEnumValueW = k32_RegEnumValueW
+RegFlushKey = k32_RegFlushKey
+RegGetKeySecurity = k32_RegGetKeySecurity
+RegGetValueA = k32_RegGetValueA
+RegGetValueW = k32_RegGetValueW
+RegLoadKeyA = k32_RegLoadKeyA
+RegLoadKeyW = k32_RegLoadKeyW
+RegLoadMUIStringA = k32_RegLoadMUIStringA
+RegLoadMUIStringW = k32_RegLoadMUIStringW
+RegNotifyChangeKeyValue = k32_RegNotifyChangeKeyValue
+RegOpenCurrentUser = k32_RegOpenCurrentUser
+RegOpenKeyExA = k32_RegOpenKeyExA
+RegOpenKeyExW = k32_RegOpenKeyExW
+RegOpenUserClassesRoot = k32_RegOpenUserClassesRoot
+RegQueryInfoKeyA = k32_RegQueryInfoKeyA
+RegQueryInfoKeyW = k32_RegQueryInfoKeyW
+RegQueryValueExA = k32_RegQueryValueExA
+RegQueryValueExW = k32_RegQueryValueExW
+RegRestoreKeyA = k32_RegRestoreKeyA
+RegRestoreKeyW = k32_RegRestoreKeyW
+RegSaveKeyExA = k32_RegSaveKeyExA
+RegSaveKeyExW = k32_RegSaveKeyExW
+RegSetKeySecurity = k32_RegSetKeySecurity
+RegSetValueExA = k32_RegSetValueExA
+RegSetValueExW = k32_RegSetValueExW
+Process32First
+Process32FirstW
+Process32Next
+Process32NextW
+Thread32First
+Thread32Next
+GetNumaProcessorNode

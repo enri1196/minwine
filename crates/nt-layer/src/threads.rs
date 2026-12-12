@@ -173,6 +173,19 @@ impl Threads {
         self.live.len()
     }
 
+    /// Each thread that has not exited, in thread-id order (D832, for
+    /// `SystemProcessInformation`): its id, its priority (base and dynamic
+    /// are the same, minwine applies no boost) and its start address.
+    pub(crate) fn listing(&self) -> Vec<(u32, i32, u64)> {
+        self.live
+            .iter()
+            .map(|(&tid, t)| {
+                let st = t.state();
+                (tid, priority_of(st.priority), st.start_address)
+            })
+            .collect()
+    }
+
     /// The calling thread.
     pub(crate) fn current(&self, ctx: &CallCtx) -> Result<Arc<ThreadObject>, NtStatus> {
         self.live.get(&ctx.tid).cloned().ok_or(NtStatus::THREAD_IS_TERMINATING)

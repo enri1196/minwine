@@ -66,6 +66,26 @@ pub fn gettid_cached() -> u32 {
     })
 }
 
+// ------------------------------------------------------------ write barrier
+
+/// `FlushProcessWriteBuffers` (D832): every thread of the process passes a
+/// full memory barrier before this returns. `membarrier`'s private
+/// expedited command interrupts the CPUs running the process's threads
+/// (registered at the first call); where the kernel lacks it, the global
+/// command, which waits for every CPU to pass a scheduling point (slower,
+/// as strong); with neither, a fence on the calling thread only.
+pub fn flush_process_write_buffers() {
+    use rustix::thread::{MembarrierCommand as Cmd, membarrier};
+    static PRIVATE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let private = *PRIVATE.get_or_init(|| membarrier(Cmd::RegisterPrivateExpedited).is_ok());
+    if private && membarrier(Cmd::PrivateExpedited).is_ok() {
+        return;
+    }
+    if membarrier(Cmd::Global).is_err() {
+        std::sync::atomic::fence(std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 // ------------------------------------------------------------ timer slack
 
 /// The timer slack every guest thread should run with, in nanoseconds
@@ -189,6 +209,16 @@ mod tests {
         })
         .join()
         .unwrap();
+    }
+
+    #[test]
+    fn the_process_write_barrier_returns_and_is_quick_after_the_first() {
+        flush_process_write_buffers();
+        let t = std::time::Instant::now();
+        for _ in 0..10 {
+            flush_process_write_buffers();
+        }
+        assert!(t.elapsed() < std::time::Duration::from_secs(2));
     }
 
     #[test]

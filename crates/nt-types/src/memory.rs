@@ -39,6 +39,9 @@ pub const MEMORY_BASIC_INFORMATION: u32 = 0;
 pub const PROCESS_BASIC_INFORMATION: u32 = 0;
 /// `ProcessTimes`: a `KERNEL_USER_TIMES` (D278).
 pub const PROCESS_TIMES: u32 = 4;
+/// `ProcessHandleCount` (phnt's number, not observed): a `ULONG`, or a
+/// `PROCESS_HANDLE_INFORMATION` (count and high watermark) (D832).
+pub const PROCESS_HANDLE_COUNT: u32 = 20;
 pub const PROCESS_COOKIE: u32 = 36;
 /// `ProcessImageFileNameWin32` (D543): the image path as a UNICODE_STRING.
 pub const PROCESS_IMAGE_FILE_NAME_WIN32: u32 = 43;
@@ -46,6 +49,10 @@ pub const PROCESS_IMAGE_FILE_NAME_WIN32: u32 = 43;
 /// `SYSTEM_INFORMATION_CLASS`.
 pub const SYSTEM_BASIC_INFORMATION: u32 = 0;
 pub const SYSTEM_PROCESSOR_INFORMATION: u32 = 1;
+/// `SystemProcessInformation` (`winternl.h`, Learn): a
+/// `SYSTEM_PROCESS_INFORMATION` per process, each followed by its threads'
+/// `SYSTEM_THREAD_INFORMATION` and its image name (D832).
+pub const SYSTEM_PROCESS_INFORMATION: u32 = 5;
 /// `SystemFirmwareTableInformation` (phnt's number, not observed): a
 /// `SYSTEM_FIRMWARE_TABLE_INFORMATION` in and out, the table after it
 /// (D797).

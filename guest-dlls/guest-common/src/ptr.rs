@@ -343,6 +343,21 @@ pod!(
     nt_types::abi::StackFrame64,
     nt_types::abi::SymbolInfo,
     nt_types::abi::ProcessMemoryCountersEx,
+    // D832: GetLogicalProcessorInformation, GetPerformanceInfo, Toolhelp
+    // and the process list.
+    nt_types::abi::SystemLogicalProcessorInformation,
+    nt_types::abi::LogicalProcessorCoreInformation,
+    nt_types::abi::LogicalProcessorNumaInformation,
+    nt_types::abi::LogicalProcessorCacheInformation,
+    nt_types::abi::ProcessorRelationship,
+    nt_types::abi::NumaNodeRelationship,
+    nt_types::abi::CacheRelationship,
+    nt_types::abi::PerformanceInformation,
+    nt_types::abi::ProcessEntry32W,
+    nt_types::abi::ProcessEntry32A,
+    nt_types::abi::ThreadEntry32,
+    nt_types::abi::SystemProcessInformation,
+    nt_types::abi::SystemThreadInformation,
     nt_types::abi::Win32FindStreamData,
     nt_types::abi::ByHandleFileInformation,
     nt_types::abi::Win32FileAttributeData,
@@ -356,6 +371,8 @@ pod!(
     // The named-pipe control buffers (the step 7 audit's §C unit 2).
     nt_types::abi::FilePipePeekBuffer,
     nt_types::abi::FilePipeWaitForBuffer,
+    // The symbolic link reparse data CreateSymbolicLinkW builds (D833).
+    nt_types::abi::SymlinkReparseHeader,
     // File information and CopyFile2 (the step 7 audit's §C unit 4).
     nt_types::abi::FileRenameInformation,
     // The directory and stream entries `find.rs` reads (part 2's §H unit 7).

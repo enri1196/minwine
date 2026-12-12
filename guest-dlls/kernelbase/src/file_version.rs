@@ -13,9 +13,9 @@ pub(crate) fn read_whole(name: u64, flags: u32) -> Option<Vec<u8, ProcessHeap>> 
     bytes(name, flags)
 }
 
-/// The file's bytes in a `Vec` of kernelbase's, which `ReadFile` fills in
-/// place and the parsers then borrow (D688 rule 7: no view of guest memory).
-fn bytes(name: u64, flags: u32) -> Option<Vec<u8, ProcessHeap>> {
+/// The file `name` names, opened for reading (`f` gets its handle), or
+/// `None` with the error set.
+fn with_file<T>(name: u64, flags: u32, f: impl FnOnce(u64) -> Option<T>) -> Option<T> {
     if name == 0 || read_u16(name) == 0 || flags & !7 != 0 {
         base::set_error(err::INVALID_PARAMETER);
         return None;
@@ -24,7 +24,100 @@ fn bytes(name: u64, flags: u32) -> Option<Vec<u8, ProcessHeap>> {
     if h == u64::MAX {
         return None;
     }
-    let result = (|| {
+    let result = f(h);
+    let e = ptr::last_error();
+    process::CloseHandle(h);
+    base::set_error(e);
+    result
+}
+
+/// Fill `buf` from offset `at` of the file `h`; a short read is
+/// `ERROR_HANDLE_EOF` (38).
+fn read_at(h: u64, at: u64, buf: &mut [u8]) -> Option<()> {
+    if buf.is_empty() {
+        return Some(());
+    }
+    if file::SetFilePointerEx(h, at as i64, 0, 0) == 0 {
+        return None;
+    }
+    let mut read = 0u32;
+    if file::ReadFile(h, buf.as_mut_ptr() as u64, buf.len() as u32, addr_of(&mut read), 0) == 0 {
+        return None;
+    }
+    if read as usize != buf.len() {
+        base::set_error(38);
+        return None;
+    }
+    Some(())
+}
+
+/// The first bytes of an image read for its headers, and the most read
+/// when its section table ends past them (D834).
+const HEAD: u64 = 64 * 1024;
+const HEAD_MAX: u64 = 16 * 1024 * 1024;
+/// The most raw data of the resource section read (D834): a bound on
+/// kernelbase's heap, not a Windows limit (`ERROR_NOT_ENOUGH_MEMORY`).
+const RESOURCE_MAX: u32 = 256 * 1024 * 1024;
+
+/// What the version lookup reads of the image `name` (D834): its headers
+/// and the raw data of its resource section, as one buffer in which that
+/// section's `PointerToRawData` names where the data now is
+/// ([`resource_file::resource_ranges`]). Windows maps the file as a data
+/// file and touches only these pages, so the file's size does not matter:
+/// an image of any size, or with an overlay past 4 GiB, is read in a few
+/// KiB (native run 48995863837). Headers that do not parse come back as
+/// read, for `resource_file::version` to fail on as it fails on the whole
+/// file.
+fn resources(name: u64, flags: u32) -> Option<Vec<u8, ProcessHeap>> {
+    with_file(name, flags, |h| {
+        let mut len = 0u64;
+        if file::GetFileSizeEx(h, addr_of(&mut len)) == 0 {
+            return None;
+        }
+        let zeros = |n: usize| {
+            let b = base::zeros::<u8>(n);
+            if b.is_none() {
+                base::set_error(err::NOT_ENOUGH_MEMORY);
+            }
+            b
+        };
+        let mut want = HEAD;
+        loop {
+            let n = len.min(want) as usize;
+            let mut head = zeros(n)?;
+            read_at(h, 0, &mut head)?;
+            let r = match resource_file::resource_ranges(&head) {
+                Err(resource_file::PeError::Truncated) if (n as u64) < len && want < HEAD_MAX => {
+                    want = HEAD_MAX;
+                    continue;
+                }
+                Err(_) => return Some(head),
+                Ok(r) => r,
+            };
+            let Some(s) = r.section else {
+                head.truncate(r.headers);
+                return Some(head);
+            };
+            if s.size > RESOURCE_MAX {
+                base::set_error(err::NOT_ENOUGH_MEMORY);
+                return None;
+            }
+            // The data the file has; a section cut short stays short, and
+            // the lookup fails on it as on the whole file.
+            let data = len.saturating_sub(u64::from(s.offset)).min(u64::from(s.size)) as usize;
+            let mut b = zeros(r.headers + data)?;
+            b[..r.headers].copy_from_slice(&head[..r.headers]);
+            read_at(h, u64::from(s.offset), &mut b[r.headers..])?;
+            b[s.pointer_at..s.pointer_at + 4].copy_from_slice(&(r.headers as u32).to_le_bytes());
+            return Some(b);
+        }
+    })
+}
+
+/// The file's bytes in a `Vec` of kernelbase's, which `ReadFile` fills in
+/// place and the parsers then borrow (D688 rule 7: no view of guest memory).
+fn bytes(name: u64, flags: u32) -> Option<Vec<u8, ProcessHeap>> {
+    with_file(name, flags, |h| {
         let mut len = 0u64;
         if file::GetFileSizeEx(h, addr_of(&mut len)) == 0 {
             return None;
@@ -50,21 +143,20 @@ fn bytes(name: u64, flags: u32) -> Option<Vec<u8, ProcessHeap>> {
             return None;
         }
         Some(b)
-    })();
-    let e = ptr::last_error();
-    process::CloseHandle(h);
-    base::set_error(e);
-    result
+    })
 }
 /// `f` of the file's `VS_VERSIONINFO` block (its `wLength` bytes), or
-/// `None` with the error set.
+/// `None` with the error set. A file with no resource directory is
+/// `ERROR_RESOURCE_TYPE_NOT_FOUND` (1813: observed, native run 48995863837,
+/// D834); one without RT_VERSION `ERROR_RESOURCE_NAME_NOT_FOUND` (1814,
+/// D197, not observed).
 fn with_version<T>(name: u64, flags: u32, f: impl FnOnce(&[u8]) -> Option<T>) -> Option<T> {
-    let file = bytes(name, flags)?;
+    let file = resources(name, flags)?;
     match resource_file::version(&file) {
         Ok(v) => f(v),
         Err(e) => {
             base::set_error(match e {
-                resource_file::PeError::MissingResource => 1812,
+                resource_file::PeError::MissingResource => 1813,
                 resource_file::PeError::MissingVersion => 1814,
                 _ => 13,
             });

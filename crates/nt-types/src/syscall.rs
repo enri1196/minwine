@@ -322,6 +322,9 @@ syscalls! {
     168 NtAssignProcessToJobObject  Broker  2;
     169 NtSetInformationJobObject   Broker  4;
     170 NtQueryInformationJobObject Broker  5;
+    // D832: a process-wide write barrier (M11, The Last of Us Part I):
+    // `membarrier` on the host's threads of the process.
+    171 NtFlushProcessWriteBuffers  Local   0;
 }
 
 impl Sysno {
@@ -548,7 +551,11 @@ mod tests {
         assert_eq!(Sysno::from_raw(170), Some(Sysno::NtQueryInformationJobObject));
         assert_eq!(Sysno::NtQueryInformationJobObject.desc().class, Class::Broker);
         assert_eq!(Sysno::NtSetInformationJobObject.desc().argc, 4);
-        assert_eq!(Sysno::from_raw(171), None);
+        // D832: appended after 170.
+        assert_eq!(Sysno::from_raw(171), Some(Sysno::NtFlushProcessWriteBuffers));
+        assert_eq!(Sysno::NtFlushProcessWriteBuffers.desc().class, Class::Local);
+        assert_eq!(Sysno::NtFlushProcessWriteBuffers.desc().argc, 0);
+        assert_eq!(Sysno::from_raw(172), None);
     }
 
     #[test]

@@ -8,13 +8,13 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 | DLL | total | tested | implemented | partial | stub | missing | unplanned | % tested |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| api-ms-win-core-* | 1671 | 514 | 76 | 330 | 2 | 749 | 0 | 30.8% |
+| api-ms-win-core-* | 1671 | 527 | 76 | 334 | 2 | 732 | 0 | 31.5% |
 | api-ms-win-crt-* | 2383 | 275 | 132 | 551 | 1 | 1424 | 0 | 11.5% |
-| kernel32.dll | 1669 | 524 | 90 | 209 | 2 | 844 | 0 | 31.4% |
-| ntdll.dll | 2522 | 430 | 28 | 233 | 0 | 1831 | 0 | 17.0% |
+| kernel32.dll | 1708 | 543 | 90 | 252 | 2 | 821 | 0 | 31.8% |
+| ntdll.dll | 2522 | 432 | 28 | 233 | 0 | 1829 | 0 | 17.1% |
 | ucrtbase.dll | 2387 | 275 | 132 | 551 | 1 | 1428 | 0 | 11.5% |
 | vcruntime140.dll | 71 | 20 | 6 | 5 | 0 | 40 | 0 | 28.2% |
-| **total** | 10703 | 2038 | 464 | 1879 | 6 | 6316 | 0 | 19.0% |
+| **total** | 10742 | 2072 | 464 | 1926 | 6 | 6274 | 0 | 19.3% |
 
 ### Core tier by target milestone
 
@@ -29,11 +29,11 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M6 | 394 | 376 | 0 | 18 | 0 | 0 |
 | M7 | 151 | 68 | 35 | 48 | 0 | 0 |
 | M8 | 1678 | 397 | 253 | 1026 | 2 | 0 |
-| M9 | 865 | 309 | 1 | 555 | 0 | 0 |
+| M9 | 867 | 309 | 1 | 557 | 0 | 0 |
 | M10 | 117 | 21 | 1 | 95 | 0 | 0 |
-| M11 | 115 | 47 | 2 | 46 | 0 | 20 |
-| later | 5410 | 2 | 18 | 31 | 0 | 5359 |
-| wontfix | 949 | 2 | 8 | 2 | 0 | 937 |
+| M11 | 194 | 81 | 2 | 91 | 0 | 20 |
+| later | 5373 | 2 | 18 | 31 | 0 | 5322 |
+| wontfix | 944 | 2 | 8 | 2 | 0 | 932 |
 
 ## Later tier
 
@@ -83,6 +83,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | oleaut32.dll | 412 | 0 | 0 | 32 | 0 | 380 | 0 | 0.0% |
 | opengl32.dll | 368 | 0 | 0 | 0 | 0 | 368 | 0 | 0.0% |
 | powrprof.dll | 141 | 0 | 0 | 1 | 0 | 140 | 0 | 0.0% |
+| psapi.dll | 27 | 0 | 0 | 10 | 0 | 17 | 0 | 0.0% |
 | rpcrt4.dll | 572 | 1 | 0 | 0 | 0 | 571 | 571 | 0.2% |
 | secur32.dll | 106 | 0 | 0 | 2 | 0 | 104 | 0 | 0.0% |
 | sensapi.dll | 3 | 2 | 0 | 1 | 0 | 0 | 0 | 66.7% |
@@ -106,7 +107,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | xaudio2_9.dll | 10 | 0 | 0 | 8 | 0 | 2 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 13231 | 481 | 136 | 1091 | 15 | 11508 | 599 | 3.6% |
+| **total** | 13258 | 481 | 136 | 1101 | 15 | 11525 | 599 | 3.6% |
 
 ### Later tier by target milestone
 
@@ -115,18 +116,18 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
 | M9 | 1337 | 322 | 110 | 905 | 0 | 0 |
 | M10 | 104 | 26 | 1 | 62 | 15 | 0 |
-| M11 | 38 | 11 | 2 | 25 | 0 | 0 |
-| later | 10982 | 8 | 16 | 55 | 0 | 10903 |
+| M11 | 53 | 11 | 2 | 35 | 0 | 5 |
+| later | 10994 | 8 | 16 | 55 | 0 | 10915 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
 | unplanned | 599 | 0 | 0 | 0 | 0 | 599 |
 
 ## Out of scope
 
-814 DLLs / API set families with 74958 exports are tracked in the reference but out of scope; 0 of them are implemented by us.
+813 DLLs / API set families with 74931 exports are tracked in the reference but out of scope; 0 of them are implemented by us.
 
 ## NT syscalls (gateway table)
 
-141 of 489 NT syscalls of the target build (10.0.26100) have a number in `nt-types` (506 known across all x64 builds).
+142 of 489 NT syscalls of the target build (10.0.26100) have a number in `nt-types` (506 known across all x64 builds).
 
 | nr | syscall | class | argc |
 |---:|---|---|---:|
@@ -297,3 +298,4 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 168 | NtAssignProcessToJobObject | Broker | 2 |
 | 169 | NtSetInformationJobObject | Broker | 4 |
 | 170 | NtQueryInformationJobObject | Broker | 5 |
+| 171 | NtFlushProcessWriteBuffers | Local | 0 |

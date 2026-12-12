@@ -282,6 +282,64 @@ pub extern "system" fn LoadPackagedLibrary(_name: u64, _reserved: u32) -> u64 {
     0
 }
 
+// The package identity calls (D832): a minwine process is never packaged.
+// Native run 48995863837 (`package-*`): each returns
+// `APPMODEL_ERROR_NO_PACKAGE` (15700), or `APPMODEL_ERROR_NO_APPLICATION`
+// (15703) for the user model id, leaves the length and the buffer as they
+// were and does not touch the last error; a NULL length pointer returns
+// `ERROR_INVALID_PARAMETER` (observed for `GetCurrentPackageId`, inferred
+// for the others).
+
+/// `APPMODEL_ERROR_NO_APPLICATION`.
+const APPMODEL_NO_APPLICATION: u32 = 15703;
+
+/// The answer of a package query with length pointer `length`.
+fn no_package(length: u64, error: u32) -> u32 {
+    if length == 0 { err::INVALID_PARAMETER } else { error }
+}
+
+/// `LONG GetCurrentPackageId(UINT32 *bufferLength, BYTE *buffer)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCurrentPackageId(length: u64, _buffer: u64) -> u32 {
+    no_package(length, err::APPMODEL_NO_PACKAGE)
+}
+
+/// `LONG GetCurrentPackageFullName(UINT32 *packageFullNameLength, PWSTR
+/// packageFullName)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCurrentPackageFullName(length: u64, _name: u64) -> u32 {
+    no_package(length, err::APPMODEL_NO_PACKAGE)
+}
+
+/// `LONG GetCurrentPackageFamilyName(UINT32 *packageFamilyNameLength, PWSTR
+/// packageFamilyName)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCurrentPackageFamilyName(length: u64, _name: u64) -> u32 {
+    no_package(length, err::APPMODEL_NO_PACKAGE)
+}
+
+/// `LONG GetCurrentApplicationUserModelId(UINT32
+/// *applicationUserModelIdLength, PWSTR applicationUserModelId)`
+#[unsafe(no_mangle)]
+pub extern "system" fn GetCurrentApplicationUserModelId(length: u64, _id: u64) -> u32 {
+    no_package(length, APPMODEL_NO_APPLICATION)
+}
+
+/// `LONG GetPackageFamilyName(HANDLE hProcess, UINT32
+/// *packageFamilyNameLength, PWSTR packageFamilyName)`: no process minwine
+/// runs is packaged. A handle that names no process is
+/// `ERROR_INVALID_HANDLE` (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetPackageFamilyName(process: u64, length: u64, _name: u64) -> u32 {
+    let saved = guest_common::ptr::last_error();
+    if process != u64::MAX && crate::create::GetProcessId(process) == 0 {
+        let e = guest_common::ptr::last_error();
+        base::set_error(saved);
+        return e;
+    }
+    no_package(length, err::APPMODEL_NO_PACKAGE)
+}
+
 /// `BOOL FreeLibrary(HMODULE hLibModule)`
 #[unsafe(no_mangle)]
 pub extern "system" fn FreeLibrary(h: u64) -> u32 {

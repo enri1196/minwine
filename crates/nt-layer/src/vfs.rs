@@ -637,6 +637,15 @@ impl Vfs {
                     let host = keep(parent, &host_name);
                     return Ok(Opened { file, meta, is_dir: false, information: FILE_CREATED, host });
                 }
+                // A directory link whose target is a file (D833; run
+                // 48995863837 `symlink-file-with-directory-flag
+                // open-through=no error=267`).
+                Err(e)
+                    if e.raw_os_error() == Some(sys::fs::ENOTDIR)
+                        && Self::link_at(parent, &host_name).is_some_and(|l| l.directory) =>
+                {
+                    return Err(NtStatus::NOT_A_DIRECTORY);
+                }
                 Err(e) => return Err(host_status(&e, NtStatus::OBJECT_NAME_NOT_FOUND)),
             };
         let probe = File::from(probe);
@@ -711,8 +720,21 @@ impl Vfs {
         };
         let parent = self.walk(*root, parents)?;
         let name = self.find(&parent, last)?.ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
-        let m =
-            sys::fs::stat_in(parent.as_fd(), &name).map_err(|e| host_status(&e, NtStatus::OBJECT_NAME_NOT_FOUND))?;
+        // The name itself first: a symlink reparse point is reported, not
+        // followed (D833); any other symlink is followed (D97).
+        let own =
+            sys::fs::lstat_in(parent.as_fd(), &name).map_err(|e| host_status(&e, NtStatus::OBJECT_NAME_NOT_FOUND))?;
+        let m = if own.is_symlink() {
+            if let Some(link) = Self::link_at(&parent, &name) {
+                if *trailing_separator && !link.directory {
+                    return Err(NtStatus::OBJECT_NAME_INVALID);
+                }
+                return Ok((own.as_link(link.directory), false));
+            }
+            sys::fs::stat_in(parent.as_fd(), &name).map_err(|e| host_status(&e, NtStatus::OBJECT_NAME_NOT_FOUND))?
+        } else {
+            own
+        };
         if !(m.is_file() || m.is_dir()) {
             return Err(NtStatus::ACCESS_DENIED);
         }
@@ -733,10 +755,19 @@ impl Vfs {
         let mut out = Vec::new();
         for raw in names {
             let Some(name) = windows_name(&raw) else { continue };
-            let Ok(meta) = sys::fs::stat_in(dir.as_fd(), &raw) else { continue };
+            // A symlink reparse point is listed as itself (D833).
+            let Ok(own) = sys::fs::lstat_in(dir.as_fd(), &raw) else { continue };
+            let meta = match own.is_symlink().then(|| Self::link_at(dir, &raw)) {
+                None => own,
+                Some(Some(link)) => own.as_link(link.directory),
+                Some(None) => {
+                    let Ok(m) = sys::fs::stat_in(dir.as_fd(), &raw) else { continue };
+                    m
+                }
+            };
             if meta.is_file() || meta.is_dir() {
                 // One xattr read per file (D302).
-                let sparse = meta.is_file() && sys::fs::is_sparse_in(dir.as_fd(), &raw);
+                let sparse = meta.is_file() && !meta.is_reparse() && sys::fs::is_sparse_in(dir.as_fd(), &raw);
                 out.push(DirEntry { name, meta, sparse });
             }
         }
@@ -771,6 +802,116 @@ impl Vfs {
     /// Is the directory open as `dir` empty?
     pub fn is_empty_dir(dir: &File) -> Result<bool, NtStatus> {
         Ok(sys::fs::list_dir(dir.as_fd()).map_err(|e| host_status(&e, NtStatus::OBJECT_PATH_NOT_FOUND))?.is_empty())
+    }
+
+    /// The symlink reparse point `name` in `parent` is, if it is one (D833).
+    pub(crate) fn link_at(parent: &File, name: &[u8]) -> Option<crate::reparse::Link> {
+        crate::reparse::decode(&sys::fs::readlink_in(parent.as_fd(), name).ok()?)
+    }
+
+    /// `FILE_OPEN_REPARSE_POINT` (D833): the symlink reparse point `path`
+    /// names, opened itself (an `O_PATH | O_NOFOLLOW` descriptor), a
+    /// directory if it was created as one. `None` when `path` is not one, or
+    /// for a disposition that replaces it (the ordinary open goes on).
+    pub fn open_link(&self, path: &NtPath, mode: &OpenMode) -> Result<Option<Opened>, NtStatus> {
+        use nt_types::file::disposition::{FILE_CREATE, FILE_OPEN, FILE_OPEN_IF};
+        use sys::fs::flags::{O_NOFOLLOW, O_PATH};
+        let NtPath::File { root, components, trailing_separator } = path else { return Ok(None) };
+        let Some((last, parents)) = components.split_last().filter(|_| !self.overlay_root(*root, components)) else {
+            return Ok(None);
+        };
+        let Ok(parent_dir) = self.walk_dir(*root, parents) else { return Ok(None) };
+        let parent = parent_dir.file();
+        let Some(name) = self.find(parent, last)? else { return Ok(None) };
+        let Some(link) = Self::link_at(parent, &name) else { return Ok(None) };
+        match mode.disposition {
+            FILE_OPEN | FILE_OPEN_IF => {}
+            FILE_CREATE => return Err(NtStatus::OBJECT_NAME_COLLISION),
+            _ => return Ok(None),
+        }
+        if link.directory && mode.non_directory {
+            return Err(NtStatus::FILE_IS_A_DIRECTORY);
+        }
+        if !link.directory && (mode.directory || *trailing_separator) {
+            return Err(NtStatus::NOT_A_DIRECTORY);
+        }
+        let fd = sys::fs::open_at(parent.as_fd(), &name, O_PATH | O_NOFOLLOW, 0)
+            .map_err(|e| host_status(&e, NtStatus::OBJECT_NAME_NOT_FOUND))?;
+        let file = File::from(fd);
+        let meta = metadata(&file)?;
+        if !meta.file_type().is_symlink() {
+            // Replaced since: the ordinary open sees what is there now.
+            return Ok(None);
+        }
+        let host = mode
+            .keep_name
+            .then(|| parent.try_clone().ok().map(|p| HostName { parent: p, name: name.clone() }))
+            .flatten();
+        let information = nt_types::file::created::FILE_OPENED;
+        Ok(Some(Opened { file, meta, is_dir: link.directory, information, host }))
+    }
+
+    /// The directory and host name of `path` (a [`NtPath::File`] below a
+    /// root), which must exist.
+    pub fn locate(&self, path: &NtPath) -> Result<(File, Vec<u8>), NtStatus> {
+        let NtPath::File { root, components, .. } = path else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };
+        let Some((last, parents)) = components.split_last().filter(|_| !self.overlay_root(*root, components)) else {
+            return Err(NtStatus::ACCESS_DENIED);
+        };
+        let parent = self.walk(*root, parents)?;
+        let name = self.find(&parent, last)?.ok_or(NtStatus::OBJECT_NAME_NOT_FOUND)?;
+        Ok((parent, name))
+    }
+
+    /// The host path of a descriptor.
+    fn fd_path(f: &File) -> Option<Vec<u8>> {
+        use std::os::fd::AsRawFd;
+        use std::os::unix::ffi::OsStringExt;
+        let p = std::fs::read_link(format!("/proc/self/fd/{}", f.as_raw_fd())).ok()?;
+        Some(p.into_os_string().into_vec())
+    }
+
+    /// The host path `path` (a [`NtPath::File`]) names (D833): each
+    /// existing component as the host spells it, the rest as given.
+    pub fn host_path(&self, path: &NtPath) -> Result<Vec<u8>, NtStatus> {
+        let NtPath::File { root, components, .. } = path else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };
+        let (base, skip) = self.base(*root, components);
+        let mut out = Self::fd_path(base).ok_or(NtStatus::ACCESS_DENIED)?;
+        let mut dir = base.try_clone().ok();
+        for c in &components[skip..] {
+            let found = match &dir {
+                Some(d) => self.find(d, c)?,
+                None => None,
+            };
+            let name = found.unwrap_or_else(|| c.as_bytes().to_vec());
+            dir = dir.and_then(|d| sys::fs::open_at(d.as_fd(), &name, O_RDONLY | O_DIRECTORY, 0).ok().map(File::from));
+            if out.last() != Some(&b'/') {
+                out.push(b'/');
+            }
+            out.extend_from_slice(&name);
+        }
+        Ok(out)
+    }
+
+    /// The DOS path of the host path `host` (D833): below `C:` when it is
+    /// in the prefix's drive or an overlay, otherwise below `Z:`.
+    pub fn dos_path(&self, host: &[u8]) -> String {
+        let under = |base: &File, dos: &str| -> Option<String> {
+            let b = Self::fd_path(base)?;
+            let rest = host.strip_prefix(b.as_slice())?;
+            if !(rest.is_empty() || rest.starts_with(b"/")) {
+                return None;
+            }
+            Some(format!("{dos}{}", String::from_utf8_lossy(rest).replace('/', "\\")))
+        };
+        let found = self
+            .system32
+            .as_ref()
+            .and_then(|s| under(s, r"C:\Windows\System32"))
+            .or_else(|| self.work.as_ref().and_then(|w| under(w, r"C:\work")))
+            .or_else(|| under(&self.drive_c, "C:"));
+        let s = found.unwrap_or_else(|| format!("Z:{}", String::from_utf8_lossy(host).replace('/', "\\")));
+        if s.ends_with(':') { s + "\\" } else { s }
     }
 }
 

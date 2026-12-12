@@ -18,6 +18,7 @@
 //! - [`time`], [`version`], [`string`], [`console`], [`error`]
 //!   (`FormatMessage`);
 //! - [`security`]: read-only process tokens (D543);
+//! - [`symlink`]: symbolic links (M11, D833);
 //! - [`uilang`]: UI-language settings and information (M9 Task 41, D667);
 //! - [`except`]: `RaiseException`, the unhandled-exception filter, thread
 //!   contexts and the extended context (M7).
@@ -66,6 +67,7 @@ pub mod resource;
 pub mod security;
 pub mod shlwapi;
 pub mod string;
+pub mod symlink;
 pub mod sync;
 pub mod thread;
 pub mod time;

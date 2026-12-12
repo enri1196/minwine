@@ -547,7 +547,7 @@ fn basic_info() -> Option<SystemBasicInformation> {
 
 /// The sandbox's memory, in bytes: (physical, user address space). The
 /// guest is the machine's only user (D58), so all of it is available.
-fn memory() -> Option<(u64, u64)> {
+pub(crate) fn memory() -> Option<(u64, u64)> {
     let b = basic_info()?;
     let page = b.page_size as u64;
     let pages = b.number_of_physical_pages as u64;

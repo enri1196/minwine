@@ -1077,6 +1077,260 @@ crate::abi_struct! {
     }
 }
 
+crate::abi_struct! {
+    #[layout(size = 104, no_padding, plain)]
+    /// `PERFORMANCE_INFORMATION` (`psapi.h`): `K32GetPerformanceInfo`'s
+    /// answer (D832). Sizes are in pages.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PerformanceInformation {
+        /// `cb`.
+        pub cb: u32 = 0,
+        /// The hole before `CommitTotal`.
+        pub _pad0: u32 = 4,
+        pub commit_total: u64 = 8,
+        pub commit_limit: u64 = 16,
+        pub commit_peak: u64 = 24,
+        pub physical_total: u64 = 32,
+        pub physical_available: u64 = 40,
+        pub system_cache: u64 = 48,
+        pub kernel_total: u64 = 56,
+        pub kernel_paged: u64 = 64,
+        pub kernel_nonpaged: u64 = 72,
+        /// `PageSize`, in bytes.
+        pub page_size: u64 = 80,
+        pub handle_count: u32 = 88,
+        pub process_count: u32 = 92,
+        pub thread_count: u32 = 96,
+        /// The tail padding.
+        pub _pad1: u32 = 100,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 256, no_padding, plain)]
+    /// `SYSTEM_PROCESS_INFORMATION` (`winternl.h` names a few fields; the
+    /// rest are phnt `ntexapi.h`'s, x64, inferred), the fixed part of one
+    /// process's entry of `NtQuerySystemInformation(SystemProcessInformation)`
+    /// (D832). Its `SYSTEM_THREAD_INFORMATION`s follow it, then the image
+    /// name its `ImageName` points to. Written by nt-layer `info.rs`; read
+    /// by kernel32 `toolhelp.rs` and kernelbase `psapi.rs`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SystemProcessInformation {
+        /// Bytes to the next entry; 0 in the last.
+        pub next_entry_offset: u32 = 0,
+        pub number_of_threads: u32 = 4,
+        pub working_set_private_size: u64 = 8,
+        pub hard_fault_count: u32 = 16,
+        pub number_of_threads_high_watermark: u32 = 20,
+        pub cycle_time: u64 = 24,
+        pub create_time: u64 = 32,
+        pub user_time: u64 = 40,
+        pub kernel_time: u64 = 48,
+        /// The image's base name; empty for the idle process.
+        pub image_name: super::UnicodeString = 56,
+        /// `KPRIORITY BasePriority`.
+        pub base_priority: i32 = 72,
+        /// The hole before `UniqueProcessId`.
+        pub _pad0: u32 = 76,
+        pub unique_process_id: u64 = 80,
+        pub inherited_from_unique_process_id: u64 = 88,
+        pub handle_count: u32 = 96,
+        pub session_id: u32 = 100,
+        pub unique_process_key: u64 = 104,
+        pub peak_virtual_size: u64 = 112,
+        pub virtual_size: u64 = 120,
+        pub page_fault_count: u32 = 128,
+        /// The hole before `PeakWorkingSetSize`.
+        pub _pad1: u32 = 132,
+        pub peak_working_set_size: u64 = 136,
+        pub working_set_size: u64 = 144,
+        pub quota_peak_paged_pool_usage: u64 = 152,
+        pub quota_paged_pool_usage: u64 = 160,
+        pub quota_peak_non_paged_pool_usage: u64 = 168,
+        pub quota_non_paged_pool_usage: u64 = 176,
+        pub pagefile_usage: u64 = 184,
+        pub peak_pagefile_usage: u64 = 192,
+        pub private_page_count: u64 = 200,
+        /// `ReadOperationCount` to `OtherTransferCount`.
+        pub io_counters: [u64; 6] = 208,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 80, no_padding, plain)]
+    /// `SYSTEM_THREAD_INFORMATION` (`winternl.h`/phnt `ntexapi.h`, x64,
+    /// inferred): one thread of a [`SystemProcessInformation`] entry (D832).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SystemThreadInformation {
+        pub kernel_time: u64 = 0,
+        pub user_time: u64 = 8,
+        pub create_time: u64 = 16,
+        pub wait_time: u32 = 24,
+        /// The hole before `StartAddress`.
+        pub _pad0: u32 = 28,
+        pub start_address: u64 = 32,
+        pub client_id: ClientId = 40,
+        /// `KPRIORITY Priority`: the dynamic priority.
+        pub priority: i32 = 56,
+        /// `KPRIORITY BasePriority`.
+        pub base_priority: i32 = 60,
+        pub context_switches: u32 = 64,
+        /// `KTHREAD_STATE`.
+        pub thread_state: u32 = 68,
+        /// `KWAIT_REASON`.
+        pub wait_reason: u32 = 72,
+        /// The tail padding.
+        pub _pad1: u32 = 76,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 568, no_padding, plain)]
+    /// `PROCESSENTRY32W` (`tlhelp32.h`): one process of a Toolhelp snapshot
+    /// (D832). kernel32 `toolhelp.rs` copies it out to the caller's.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ProcessEntry32W {
+        /// `dwSize`.
+        pub size: u32 = 0,
+        /// `cntUsage`: 0 (Learn: no longer used).
+        pub cnt_usage: u32 = 4,
+        pub process_id: u32 = 8,
+        /// The hole before `th32DefaultHeapID`.
+        pub _pad0: u32 = 12,
+        /// `th32DefaultHeapID`: 0.
+        pub default_heap_id: u64 = 16,
+        /// `th32ModuleID`: 0.
+        pub module_id: u32 = 24,
+        pub cnt_threads: u32 = 28,
+        pub parent_process_id: u32 = 32,
+        /// `LONG pcPriClassBase`.
+        pub pri_class_base: i32 = 36,
+        /// `dwFlags`: 0.
+        pub flags: u32 = 40,
+        /// `szExeFile`: `MAX_PATH` units, the base name, NUL-terminated.
+        pub exe_file: [u16; 260] = 44,
+        /// The tail padding.
+        pub _pad1: u32 = 564,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 304, no_padding, plain)]
+    /// `PROCESSENTRY32` (`tlhelp32.h`): [`ProcessEntry32W`] with a `CHAR`
+    /// name (D832).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ProcessEntry32A {
+        pub size: u32 = 0,
+        pub cnt_usage: u32 = 4,
+        pub process_id: u32 = 8,
+        pub _pad0: u32 = 12,
+        pub default_heap_id: u64 = 16,
+        pub module_id: u32 = 24,
+        pub cnt_threads: u32 = 28,
+        pub parent_process_id: u32 = 32,
+        pub pri_class_base: i32 = 36,
+        pub flags: u32 = 40,
+        /// `szExeFile`: `MAX_PATH` bytes in the ANSI code page.
+        pub exe_file: [u8; 260] = 44,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 28, no_padding, plain)]
+    /// `THREADENTRY32` (`tlhelp32.h`): one thread of a Toolhelp snapshot
+    /// (D832).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ThreadEntry32 {
+        /// `dwSize`.
+        pub size: u32 = 0,
+        /// `cntUsage`: 0.
+        pub cnt_usage: u32 = 4,
+        pub thread_id: u32 = 8,
+        pub owner_process_id: u32 = 12,
+        /// `LONG tpBasePri`.
+        pub base_pri: i32 = 16,
+        /// `LONG tpDeltaPri`: 0 (Learn: no longer used).
+        pub delta_pri: i32 = 20,
+        /// `dwFlags`: 0.
+        pub flags: u32 = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// `SYSTEM_LOGICAL_PROCESSOR_INFORMATION` (`winnt.h`, x64):
+    /// `GetLogicalProcessorInformation`'s record (D832), its union as the
+    /// `ULONGLONG Reserved[2]` member. The other members are the
+    /// `LogicalProcessor*Information` records below.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SystemLogicalProcessorInformation {
+        pub processor_mask: u64 = 0,
+        pub relationship: u32 = 8,
+        /// The hole before the union.
+        pub _pad0: u32 = 12,
+        pub reserved: [u64; 2] = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// `SYSTEM_LOGICAL_PROCESSOR_INFORMATION` with its `ProcessorCore`
+    /// member (`RelationProcessorCore`, `RelationProcessorPackage`, D832).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LogicalProcessorCoreInformation {
+        pub processor_mask: u64 = 0,
+        pub relationship: u32 = 8,
+        pub _pad0: u32 = 12,
+        /// `ProcessorCore.Flags`.
+        pub flags: u8 = 16,
+        pub _rest: [u8; 15] = 17,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// `SYSTEM_LOGICAL_PROCESSOR_INFORMATION` with its `NumaNode` member
+    /// (`RelationNumaNode`, D832).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LogicalProcessorNumaInformation {
+        pub processor_mask: u64 = 0,
+        pub relationship: u32 = 8,
+        pub _pad0: u32 = 12,
+        /// `NumaNode.NodeNumber`.
+        pub node_number: u32 = 16,
+        pub _rest: [u32; 3] = 20,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, no_padding, plain)]
+    /// `SYSTEM_LOGICAL_PROCESSOR_INFORMATION` with its `CACHE_DESCRIPTOR`
+    /// member (`RelationCache`, D832).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LogicalProcessorCacheInformation {
+        pub processor_mask: u64 = 0,
+        pub relationship: u32 = 8,
+        pub _pad0: u32 = 12,
+        pub level: u8 = 16,
+        pub associativity: u8 = 17,
+        pub line_size: u16 = 18,
+        pub cache_size: u32 = 20,
+        /// `PROCESSOR_CACHE_TYPE`.
+        pub cache_type: u32 = 24,
+        pub _rest: u32 = 28,
+    }
+}
+
 // ---------------------------------------------------------------- processor records (D777)
 //
 // `SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX` (`winnt.h`, Learn) with one

@@ -772,7 +772,7 @@ fn system_information() {
     assert_eq!(t.call(q(0, 0, 64, 0)), NtStatus::ACCESS_VIOLATION);
     assert_eq!(t.call(q(0, u64::MAX - 7, 64, 0)), NtStatus::ACCESS_VIOLATION);
     assert_eq!(t.call(q(0, BUF + 1, 64, 0)), NtStatus::DATATYPE_MISALIGNMENT);
-    assert_eq!(t.call(q(5, BUF, 64, 0)), NtStatus::NOT_IMPLEMENTED);
+    assert_eq!(t.call(q(2, BUF, 64, 0)), NtStatus::NOT_IMPLEMENTED);
     assert_eq!(t.call(q(0xFFFF, BUF, 64, 0)), NtStatus::INVALID_INFO_CLASS);
     let mut c = q(0, BUF, 64, 0);
     c.argc = 3;
@@ -855,6 +855,8 @@ fn unknown_and_local_calls_fail_closed() {
 }
 
 mod inherit;
+mod m11_reparse;
+mod m11_sysinfo;
 mod m4;
 mod m6;
 mod m9_async;

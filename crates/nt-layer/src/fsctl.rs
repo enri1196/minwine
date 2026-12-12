@@ -1,6 +1,7 @@
 //! `NtFsControlFile` on a file that is not a pipe end (M9 Task 17, D302):
-//! the sparse flag, zeroed and allocated ranges in 64 KiB units, the
-//! reparse and compression queries, and minwine's private range copy.
+//! the sparse flag, zeroed and allocated ranges in 64 KiB units, symlink
+//! reparse points (D833), the compression query, and minwine's private
+//! range copy.
 //!
 //! Each request is checked under the NT-layer lock and runs on the blocking
 //! executor without it (D95, D255): its one terminal completion publishes
@@ -30,13 +31,17 @@ pub(crate) fn serves(b: &NtLayer, h: Handle) -> bool {
 
 /// Check the request under the lock and hand it to the blocking executor.
 pub(crate) fn prepare(b: &mut NtLayer, ctx: &CallCtx, req: NtRequest) -> Result<Prepared, NtStatus> {
-    let NtRequest::FsControlFile { file, notify, io_status, code, input, output, output_length } = req else {
+    let NtRequest::FsControlFile { file, notify, io_status, code, mut input, output, output_length } = req else {
         unreachable!("only NtFsControlFile")
     };
     let e = b.handles.get(file)?;
     let (object, access) = (e.object.clone(), e.access);
     let Object::File(f) = &object else { unreachable!("serves() admitted a file") };
     let f = f.clone();
+    // Symlink reparse points (D833): done or built under the lock.
+    if matches!(code, fsctl::SET_REPARSE_POINT | fsctl::GET_REPARSE_POINT) {
+        input = crate::reparse::control(b, &f, access, code, &input, output_length)?;
+    }
     let source = check(b, &f, access, code, &input, output_length)?;
     let event = crate::files::event_of(b, notify)?;
     let mode = crate::files::mode_of(&object);
@@ -111,8 +116,8 @@ fn check(
                 return Err(NtStatus::BUFFER_TOO_SMALL);
             }
         }
-        // minwine has no reparse points.
-        fsctl::GET_REPARSE_POINT => return Err(NtStatus::NOT_A_REPARSE_POINT),
+        // Checked by `reparse::control` (D833).
+        fsctl::GET_REPARSE_POINT | fsctl::SET_REPARSE_POINT => {}
         fsctl::GET_COMPRESSION => {
             if output_length < 2 {
                 return Err(NtStatus::BUFFER_TOO_SMALL);
@@ -171,6 +176,14 @@ pub(crate) fn execute(
         }
         // COMPRESSION_FORMAT_NONE.
         fsctl::GET_COMPRESSION => Ok((NtStatus::SUCCESS, 2, vec![0, 0])),
+        // Done under the lock (D833).
+        fsctl::SET_REPARSE_POINT => Ok((NtStatus::SUCCESS, 0, vec![])),
+        // The buffer `reparse::control` built, cut to the output.
+        fsctl::GET_REPARSE_POINT => {
+            let n = input.len().min(length);
+            let status = if n < input.len() { NtStatus::BUFFER_OVERFLOW } else { NtStatus::SUCCESS };
+            Ok((status, n as u64, input[..n].to_vec()))
+        }
         fsctl::MINWINE_COPY_RANGE => match source {
             Some(src) => {
                 let d = DuplicateExtentsData::read_from(input).expect("checked");

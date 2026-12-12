@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-06
 - **Milestone:** M8b
-- **Amended by:** —
+- **Amended by:** D834
 - **Superseded by:** —
 
 Recorded 2026-11-06 after the passing D196 checkpoint, before Phase 2

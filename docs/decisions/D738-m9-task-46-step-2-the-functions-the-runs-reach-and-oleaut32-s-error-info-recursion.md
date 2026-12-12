@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-07
 - **Milestone:** M9
-- **Amended by:** D747, D794, D798, D828
+- **Amended by:** D747, D794, D798, D828, D832
 - **Superseded by:** —
 
 **Decision.** Task 46 step 2 runs each failing target and corpus program,

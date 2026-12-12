@@ -172,6 +172,59 @@ pub fn has_resources(file: &[u8]) -> Result<bool, PeError> {
     Ok(img.res.0 != 0 && img.res.1 != 0)
 }
 
+/// The parts of a raw image file that its resource lookups read (D834):
+/// the bytes from the start of the file to the end of its section table,
+/// and the raw data of the section that holds the resource directory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ResourceRanges {
+    /// The end of the section table: the file's first `headers` bytes.
+    pub headers: usize,
+    /// The section holding the resource directory; `None` when the file
+    /// has no resource directory, or no section's raw data holds it.
+    pub section: Option<RawRange>,
+}
+
+/// A section's raw data in the file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RawRange {
+    /// The file offset of the section header's `PointerToRawData`.
+    pub pointer_at: usize,
+    /// `PointerToRawData` and `SizeOfRawData`.
+    pub offset: u32,
+    pub size: u32,
+}
+
+/// [`ResourceRanges`] of the image whose first bytes are `head` (which must
+/// reach the end of its section table, else [`PeError::Truncated`]). A file
+/// made of those headers followed by the section's raw data, with that
+/// section's `PointerToRawData` set to where the data now starts, answers
+/// every lookup of this module as the whole file does, when the data a
+/// lookup returns lies in that section, as a linker writes it (D834): a
+/// large image needs only these bytes read, as a data-file mapping of it
+/// touches only their pages.
+pub fn resource_ranges(head: &[u8]) -> Result<ResourceRanges, PeError> {
+    let img = Raw::new(head)?;
+    let headers = img.sections as usize + size_of::<ImageSectionHeader>() * img.count;
+    let (rva, size) = img.res;
+    let mut section = None;
+    if rva != 0 && size != 0 {
+        for i in 0..img.count {
+            let s = img.headers.section(img.sections, i as u64);
+            let (start, raw) = (s.virtual_address()?, s.size_of_raw_data()?);
+            // `Raw::raw`'s test, so the section found is the one it maps.
+            if rva >= start && rva - start <= raw && size <= raw - (rva - start) {
+                section = Some(RawRange {
+                    pointer_at: (s.addr() as usize) + offset_of!(ImageSectionHeader, pointer_to_raw_data),
+                    offset: s.pointer_to_raw_data()?,
+                    size: raw,
+                });
+                break;
+            }
+        }
+    }
+    Ok(ResourceRanges { headers, section })
+}
+
 /// The entry of directory `dir` whose key is the name `name` (ASCII,
 /// compared without regard to case, as resource names are).
 fn named_child(b: &[u8], dir: usize, name: &str) -> Result<Option<usize>, PeError> {
@@ -486,6 +539,89 @@ mod tests {
         string_values(&bad, |at, n| seen.push((at, n)));
         assert!(seen.is_empty());
         string_values(&block[..1], |_, _| panic!("no strings"));
+    }
+
+    /// An image whose `.rsrc` (RVA 0x2000) holds an RT_VERSION/1/0x409 tree
+    /// and a `VS_VERSION_INFO` block, its raw data at file offset `raw`
+    /// (`None`: no resource directory, no `.rsrc`).
+    fn image(raw: Option<u32>) -> std::vec::Vec<u8> {
+        extern crate std;
+        let p16 = |b: &mut [u8], o: usize, v: u16| b[o..o + 2].copy_from_slice(&v.to_le_bytes());
+        let p32 = |b: &mut [u8], o: usize, v: u32| b[o..o + 4].copy_from_slice(&v.to_le_bytes());
+        let mut fixed = [0u8; 52];
+        fixed[..4].copy_from_slice(&VS_FFI_SIGNATURE.to_le_bytes());
+        fixed[8..12].copy_from_slice(&0x0001_0002u32.to_le_bytes());
+        let block = node("VS_VERSION_INFO", false, &fixed, 52, &[]);
+        let mut rsrc = std::vec![0u8; 0x60];
+        p16(&mut rsrc, 0x0e, 1);
+        p32(&mut rsrc, 0x10, 16);
+        p32(&mut rsrc, 0x14, 0x8000_0018);
+        p16(&mut rsrc, 0x26, 1);
+        p32(&mut rsrc, 0x28, 1);
+        p32(&mut rsrc, 0x2c, 0x8000_0030);
+        p16(&mut rsrc, 0x3e, 1);
+        p32(&mut rsrc, 0x40, 0x409);
+        p32(&mut rsrc, 0x44, 0x48);
+        p32(&mut rsrc, 0x48, 0x2060);
+        p32(&mut rsrc, 0x4c, block.len() as u32);
+        rsrc.extend_from_slice(&block);
+        rsrc.resize(0x200, 0);
+        let mut f = std::vec![0u8; 0x400];
+        p16(&mut f, 0, IMAGE_DOS_SIGNATURE);
+        p32(&mut f, 0x3c, 0x40);
+        p32(&mut f, 0x40, IMAGE_NT_SIGNATURE);
+        p16(&mut f, 0x44, IMAGE_FILE_MACHINE_AMD64);
+        p16(&mut f, 0x46, if raw.is_some() { 2 } else { 1 });
+        p16(&mut f, 0x54, 240);
+        p16(&mut f, 0x58, IMAGE_NT_OPTIONAL_HDR64_MAGIC);
+        p32(&mut f, 0x58 + 108, 16);
+        // `.text`, raw data at 0x400.
+        f[0x148..0x14d].copy_from_slice(b".text");
+        p32(&mut f, 0x148 + 8, 0x10);
+        p32(&mut f, 0x148 + 12, 0x1000);
+        p32(&mut f, 0x148 + 16, 0x200);
+        p32(&mut f, 0x148 + 20, 0x400);
+        f.resize(0x600, 0);
+        if let Some(raw) = raw {
+            p32(&mut f, 0x58 + 112 + 16, 0x2000);
+            p32(&mut f, 0x58 + 112 + 20, 0x60 + block.len() as u32);
+            f[0x170..0x175].copy_from_slice(b".rsrc");
+            p32(&mut f, 0x170 + 8, 0x1000);
+            p32(&mut f, 0x170 + 12, 0x2000);
+            p32(&mut f, 0x170 + 16, 0x200);
+            p32(&mut f, 0x170 + 20, raw);
+            f.resize(raw as usize, 0);
+            f.extend_from_slice(&rsrc);
+        }
+        f
+    }
+
+    #[test]
+    fn the_headers_and_the_resource_section_answer_as_the_whole_file() {
+        extern crate std;
+        // The resource data far into the file, as past a large section.
+        let whole = image(Some(0x4_0000));
+        let r = resource_ranges(&whole[..0x400]).unwrap();
+        assert_eq!(r.headers, 0x148 + 2 * 40);
+        let s = r.section.unwrap();
+        assert_eq!((s.pointer_at, s.offset, s.size), (0x170 + 20, 0x4_0000, 0x200));
+        let mut compact = whole[..r.headers].to_vec();
+        compact.extend_from_slice(&whole[s.offset as usize..][..s.size as usize]);
+        compact[s.pointer_at..s.pointer_at + 4].copy_from_slice(&(r.headers as u32).to_le_bytes());
+        assert_eq!(version(&compact), version(&whole));
+        assert_eq!(u32at(version(&compact).unwrap(), 48), Ok(0x0001_0002));
+        // Data cut short is still an error, as in the whole file.
+        assert_eq!(version(&compact[..r.headers + 0x80]), Err(PeError::Truncated));
+        // No resource directory: only the headers, and no section.
+        let bare = image(None);
+        let r = resource_ranges(&bare).unwrap();
+        assert_eq!((r.headers, r.section), (0x148 + 40, None));
+        assert_eq!(version(&bare[..r.headers]), Err(PeError::MissingResource));
+        // Headers cut before the end of the section table.
+        assert_eq!(resource_ranges(&whole[..0x150]), Err(PeError::Truncated));
+        for n in 0..200 {
+            assert!(resource_ranges(&whole[..n]).is_err());
+        }
     }
 
     #[test]

@@ -62,6 +62,7 @@ NtEnumerateKey
 NtEnumerateValueKey
 NtFlushBuffersFile
 NtFlushInstructionCache
+NtFlushProcessWriteBuffers
 NtFlushKey
 NtFlushVirtualMemory
 NtFreeVirtualMemory
@@ -527,6 +528,7 @@ ZwEnumerateKey = NtEnumerateKey
 ZwEnumerateValueKey = NtEnumerateValueKey
 ZwFlushBuffersFile = NtFlushBuffersFile
 ZwFlushInstructionCache = NtFlushInstructionCache
+ZwFlushProcessWriteBuffers = NtFlushProcessWriteBuffers
 ZwFlushKey = NtFlushKey
 ZwFlushVirtualMemory = NtFlushVirtualMemory
 ZwFreeVirtualMemory = NtFreeVirtualMemory

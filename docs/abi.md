@@ -225,6 +225,7 @@ a retired number stays as a `reserved (retired <name>)` row.
 | 168 | NtAssignProcessToJobObject | Broker | 2 |
 | 169 | NtSetInformationJobObject | Broker | 4 |
 | 170 | NtQueryInformationJobObject | Broker | 5 |
+| 171 | NtFlushProcessWriteBuffers | Local | 0 |
 
 Numbers 94 to 100 are the completion-port calls ("M9 completion ports and
 thread-pool I/O" below).
@@ -240,6 +241,23 @@ unknown relationship or a wrong input length `STATUS_INVALID_PARAMETER`.
 The records' layout is `nt_types::abi`'s `ProcessorRelationship`,
 `NumaNodeRelationship`, `CacheRelationship`, `GroupRelationship` and
 `SystemCpuSetInformation`.
+
+`NtFlushProcessWriteBuffers()` (171, D832) takes no arguments and returns
+`STATUS_SUCCESS` once every thread of the process has passed a memory
+barrier: the runtime calls the host's `membarrier` (private expedited,
+registered at the first call; global, then a fence, where the host lacks
+it). `NtQuerySystemInformation` answers `SystemProcessInformation` (5,
+D832): one `SYSTEM_PROCESS_INFORMATION` (256 bytes, `nt_types::abi`'s
+`SystemProcessInformation`) per process, each followed by its
+`SYSTEM_THREAD_INFORMATION`s (80 bytes) and its NUL-terminated name, the
+entry padded to 8 bytes and `NextEntryOffset` 0 on the last. The list is
+the idle process (pid 0, no name), `System` (pid 4), then the live members
+of the prefix's process family; only the calling process's entry carries
+threads, a handle count and times. A buffer too small is
+`STATUS_INFO_LENGTH_MISMATCH` with the length needed in `ReturnLength`.
+`NtQueryInformationProcess` answers `ProcessHandleCount` (20, D832): a
+4-byte count of the process's handles, or 8 bytes (the count twice, no
+high watermark kept); another length `STATUS_INFO_LENGTH_MISMATCH`.
 
 `MinwinePowerInformation(level, output, length)` (161, D778) is
 powrprof's `CallNtPowerInformation` (ntdll's `NtPowerInformation`
@@ -610,6 +628,7 @@ each DLL's `build.rs`.
 | rpcrt4.dll (M11, D808) | `0x3FF8_3600_0000` |
 | iphlpapi.dll (M11, D808) | `0x3FF8_3700_0000` |
 | dsound.dll (M11, D818) | `0x3FF8_3800_0000` |
+| psapi.dll (M11, D832) | `0x3FF8_3900_0000` |
 
 The absent DLLs of `docs/absent-dlls.txt` (D735) are not built from
 `guest-dlls/`: `cargo xtask guest-dlls` writes each as a PE with no
@@ -1741,7 +1760,8 @@ guests.
   takes `FSCTL_SET_SPARSE` (0x900C4), `FSCTL_SET_ZERO_DATA` (0x980C8),
   `FSCTL_QUERY_ALLOCATED_RANGES` (0x940CF, `FILE_ALLOCATED_RANGE_BUFFER`
   records of 16 bytes as output), `FSCTL_GET_REPARSE_POINT` (0x900A8,
-  always `STATUS_NOT_A_REPARSE_POINT`), `FSCTL_GET_COMPRESSION` (0x9003C,
+  `STATUS_NOT_A_REPARSE_POINT` but for a symbolic link, D833),
+  `FSCTL_SET_REPARSE_POINT` (0x900A4, D833), `FSCTL_GET_COMPRESSION` (0x9003C,
   the 2-byte `COMPRESSION_FORMAT_NONE`) and minwine's private copy below;
   any other code on a file is `STATUS_INVALID_DEVICE_REQUEST`. The input is
   copied in once (at most `Limits::max_info_len`); the request is a Task 09
@@ -5548,3 +5568,36 @@ Two diagnostics, off unless minwine's host environment sets them.
   EDID monitor name. A headless compositor's outputs then stand for the
   host's monitors: their EDID, device ids and refresh rates. It changes
   what the guest sees, as the host's own layout would.
+
+## M11 reopened files and symbolic links (D833)
+
+- **A reopen.** `NtCreateFile`/`NtOpenFile` with `RootDirectory` a file
+  handle (not a directory or a pipe end) and no name (a NULL or empty
+  `ObjectName`) opens that handle's file again. The open's sharing checks
+  are a new open's. A file renamed or replaced since the handle's open is
+  `STATUS_INVALID_HANDLE`. A NULL root with a NULL name is
+  `STATUS_OBJECT_PATH_SYNTAX_BAD`. A pipe end whose client end is taken is
+  `STATUS_PIPE_NOT_AVAILABLE`.
+- **`FSCTL_SET_REPARSE_POINT` (0x900A4)** on an empty file or directory
+  opened with `FILE_WRITE_DATA` or `FILE_WRITE_ATTRIBUTES` takes an
+  `IO_REPARSE_TAG_SYMLINK` (0xA000000C) `REPARSE_DATA_BUFFER` of at most
+  16 KiB. The answers:
+  - `STATUS_IO_REPARSE_TAG_INVALID` (0xC0000276) for a tag of 0 or 1;
+  - `STATUS_IO_REPARSE_DATA_INVALID` (0xC0000278, 4392) for a malformed
+    buffer or an empty substitute name;
+  - `STATUS_NOT_SUPPORTED` for another tag, a file with data, or an
+    absolute substitute that is not on a drive.
+
+  The file becomes the link. Its host form is a symlink whose text starts
+  with `/./././` (an absolute target's host path) or `./././` (a relative
+  substitute, `\` as `/` and `/` as U+2215), and ends in `/.` for a
+  directory link.
+- **`FSCTL_GET_REPARSE_POINT` (0x900A8)** on such a link (opened with
+  `FILE_OPEN_REPARSE_POINT`) answers the buffer, print name first, the
+  substitute right after it. Less than 8 bytes of output is
+  `STATUS_BUFFER_TOO_SMALL`; a cut buffer is `STATUS_BUFFER_OVERFLOW`.
+- **Metadata of a link.** The link has `FILE_ATTRIBUTE_REPARSE_POINT` and
+  size 0. `FileAttributeTagInformation` gives the tag. Directory listings
+  give the tag in `EaSize`, for the classes that have that field.
+- **Ordinary host symlinks.** One whose text has no marker stays
+  transparent (D97).

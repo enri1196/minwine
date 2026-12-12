@@ -300,3 +300,182 @@ pub extern "system" fn ReadProcessMemory(h: u64, base: u64, buffer: u64, size: u
     }
     TRUE
 }
+
+// ------------------------------------------------------------ M11 (D832)
+
+/// `PROCESS_QUERY_INFORMATION` and `PROCESS_VM_READ`, which listing a
+/// process's modules needs (Learn).
+const PROCESS_QUERY_INFORMATION: u32 = 0x400;
+const PROCESS_VM_READ: u32 = 0x10;
+/// `ERROR_PARTIAL_COPY`.
+const ERROR_PARTIAL_COPY: u32 = 299;
+/// `LIST_MODULES_32BIT` and `LIST_MODULES_64BIT`.
+const LIST_MODULES_32BIT: u32 = 0x1;
+const LIST_MODULES_64BIT: u32 = 0x2;
+
+/// The access handle `h` grants (`NtQueryObject(ObjectBasicInformation)`);
+/// every right for the pseudo handle.
+fn granted(h: u64) -> u32 {
+    if h == u64::MAX {
+        return u32::MAX;
+    }
+    let mut basic = [0u32; 14];
+    let size = size_of_val(&basic) as u32;
+    if imports::NtQueryObject(h, 0, addr_of(&mut basic), size, 0) != 0 {
+        return 0;
+    }
+    basic[1]
+}
+
+/// `BOOL K32EnumProcessModulesEx(HANDLE hProcess, HMODULE *lphModule, DWORD
+/// cb, LPDWORD lpcbNeeded, DWORD dwFilterFlag)` (D832). Native run
+/// 48995863837 (`psapi-ex-*`): `LIST_MODULES_DEFAULT` (0) and
+/// `LIST_MODULES_64BIT` list as `K32EnumProcessModules`;
+/// `LIST_MODULES_32BIT` alone lists nothing (needed 0) and succeeds with
+/// `ERROR_PARTIAL_COPY` set, as `LIST_MODULES_ALL` (and 0xFF) does after
+/// the full list; 4 is `ERROR_INVALID_PARAMETER`; a NULL `lpcbNeeded` is
+/// `ERROR_NOACCESS`; a bad handle `ERROR_INVALID_HANDLE`; a handle without
+/// `PROCESS_QUERY_INFORMATION | PROCESS_VM_READ` `ERROR_ACCESS_DENIED`. The
+/// rule over the flag bits (inferred from those values): no bit of 3 set
+/// but some other bit is invalid; bit 0x2, or 0, lists the 64-bit modules;
+/// bit 0x1 sets `ERROR_PARTIAL_COPY`, this process having no 32-bit ones.
+#[unsafe(no_mangle)]
+pub extern "system" fn K32EnumProcessModulesEx(h: u64, modules: u64, cb: u32, needed: u64, filter: u32) -> u32 {
+    if let Err(e) = own(h) {
+        return fail(e);
+    }
+    let need = PROCESS_QUERY_INFORMATION | PROCESS_VM_READ;
+    if granted(h) & need != need {
+        return fail(err::ACCESS_DENIED);
+    }
+    if filter & (LIST_MODULES_32BIT | LIST_MODULES_64BIT) == 0 && filter != 0 {
+        return fail(err::INVALID_PARAMETER);
+    }
+    if needed == 0 {
+        return fail(err::NOACCESS);
+    }
+    if filter == 0 || filter & LIST_MODULES_64BIT != 0 {
+        K32EnumProcessModules(h, modules, cb, needed);
+    } else {
+        write_u32(needed, 0);
+    }
+    if filter & LIST_MODULES_32BIT != 0 {
+        base::set_error(ERROR_PARTIAL_COPY);
+    }
+    TRUE
+}
+
+/// `DWORD K32GetModuleFileNameExA(HANDLE hProcess, HMODULE hModule, LPSTR
+/// lpFilename, DWORD nSize)` (D832): the wide name in the ANSI code page.
+/// Native run 48995863837: a buffer too short gets `nSize - 1` characters
+/// and a NUL and returns `nSize - 1` (`psapi-name-ex-5-units 4`); 0 is
+/// `ERROR_INSUFFICIENT_BUFFER` with the buffer untouched; a bad module or
+/// process handle is `ERROR_INVALID_HANDLE`; a limited handle works.
+#[unsafe(no_mangle)]
+pub extern "system" fn K32GetModuleFileNameExA(h: u64, module: u64, out: u64, size: u32) -> u32 {
+    let mut w = [0u16; 1024];
+    let n = K32GetModuleFileNameExW(h, module, addr_of(&mut w), w.len() as u32);
+    if n == 0 {
+        return 0;
+    }
+    if size == 0 {
+        return fail(err::INSUFFICIENT_BUFFER);
+    }
+    let mut a = [0u8; 3 * 1024];
+    let len = base::to_ansi(addr_of(&mut w), n as usize, addr_of(&mut a), a.len());
+    let copied = len.min(size as usize - 1);
+    ptr::copy(out, addr_of(&mut a), copied as u64);
+    GuestPtr::<u8>::new(out).add(copied).write(0);
+    copied as u32
+}
+
+/// The process list `NtQuerySystemInformation(SystemProcessInformation)`
+/// gives (D832), in a heap block; `None` without memory.
+pub(crate) fn process_list() -> Option<crate::imports::HeapBlock> {
+    use nt_types::memory::SYSTEM_PROCESS_INFORMATION;
+    let mut size = 0u32;
+    imports::NtQuerySystemInformation(SYSTEM_PROCESS_INFORMATION, 0, 0, addr_of(&mut size));
+    // A few tries: the list can grow between the size query and the copy.
+    for _ in 0..4 {
+        let room = size.saturating_add(4096);
+        let block = crate::imports::HeapBlock::new(u64::from(room))?;
+        let s = imports::NtQuerySystemInformation(SYSTEM_PROCESS_INFORMATION, block.addr(), room, addr_of(&mut size));
+        if s == 0 {
+            return Some(block);
+        }
+    }
+    None
+}
+
+/// The process, thread and handle counts of [`process_list`]: each
+/// process counts at least one thread (a process listed without its
+/// threads still has one, inferred).
+fn process_counts() -> (u32, u32, u32) {
+    use nt_types::abi::SystemProcessInformation;
+    let Some(list) = process_list() else { return (0, 0, 0) };
+    let (mut processes, mut threads, mut handles) = (0u32, 0u32, 0u32);
+    let mut at = list.addr();
+    loop {
+        let p = GuestPtr::<SystemProcessInformation>::new(at).read();
+        processes += 1;
+        threads += p.number_of_threads.max(1);
+        handles += p.handle_count;
+        if p.next_entry_offset == 0 {
+            break;
+        }
+        at += u64::from(p.next_entry_offset);
+    }
+    (processes, threads, handles)
+}
+
+/// `BOOL K32GetPerformanceInfo(PPERFORMANCE_INFORMATION
+/// pPerformanceInformation, DWORD cb)` (D832). Native run 48995863837
+/// (`perf-*`): a `cb` short of the 104-byte structure is `ERROR_BAD_LENGTH`
+/// with nothing written; a larger one fills the 104 bytes; `cb` is written
+/// back as 104; NULL faults. The page counts are `GlobalMemoryStatusEx`'s
+/// in pages, as the run relates them: physical total and available,
+/// commit limit the page file's total, commit total (and peak) its used
+/// part (0 in minwine, which reports the page file as free). minwine has
+/// no system cache or kernel pools (0). The counts are the process list's.
+#[unsafe(no_mangle)]
+pub extern "system" fn K32GetPerformanceInfo(info: u64, cb: u32) -> u32 {
+    use nt_types::abi::PerformanceInformation;
+    const ERROR_BAD_LENGTH: u32 = 24;
+    if (cb as usize) < size_of::<PerformanceInformation>() {
+        return fail(ERROR_BAD_LENGTH);
+    }
+    let page = nt_types::layout::PAGE_SIZE;
+    let Some((phys, _)) = crate::memory::memory() else { return fail(err::INVALID_PARAMETER) };
+    let (processes, threads, handles) = process_counts();
+    GuestPtr::<PerformanceInformation>::new(info).write(PerformanceInformation {
+        cb: size_of::<PerformanceInformation>() as u32,
+        commit_total: 0,
+        commit_limit: phys / page,
+        commit_peak: 0,
+        physical_total: phys / page,
+        physical_available: phys / page,
+        page_size: page,
+        handle_count: handles,
+        process_count: processes,
+        thread_count: threads,
+        ..Default::default()
+    });
+    TRUE
+}
+
+/// `BOOL GetProcessHandleCount(HANDLE hProcess, PDWORD pdwHandleCount)`
+/// (D832): `NtQueryInformationProcess(ProcessHandleCount)`. Native run
+/// 48995863837 (`handles-*`): it follows a handle created and closed; a
+/// bad handle and a thread handle are `ERROR_INVALID_HANDLE`; a limited
+/// handle works; a NULL count faults.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetProcessHandleCount(h: u64, count: u64) -> u32 {
+    let mut n = 0u32;
+    let s = imports::NtQueryInformationProcess(h, nt_types::memory::PROCESS_HANDLE_COUNT, addr_of(&mut n), 4, 0);
+    if s != 0 {
+        base::nt_error(s);
+        return 0;
+    }
+    write_u32(count, n);
+    TRUE
+}

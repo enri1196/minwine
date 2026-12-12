@@ -1583,10 +1583,12 @@ pub(crate) fn times(m: &Stat) -> [u64; 4] {
 /// `FILE_ATTRIBUTE_*` of a host file: a directory, or an archived file,
 /// read-only when the owner may not write it, sparse with its flag (D302).
 pub fn attributes(m: &Stat, sparse: bool) -> u32 {
+    // A symlink reparse point (D833).
+    let reparse = if m.is_reparse() { attr::REPARSE_POINT } else { 0 };
     if m.is_dir() {
-        return attr::DIRECTORY;
+        return attr::DIRECTORY | reparse;
     }
-    let mut a = attr::ARCHIVE;
+    let mut a = attr::ARCHIVE | reparse;
     if m.mode() & 0o200 == 0 {
         a |= attr::READONLY;
     }
@@ -1746,7 +1748,9 @@ pub(crate) fn query_information(
         }
     };
     let m = Stat::from(&f.file.metadata().map_err(|e| io_status(&e))?);
-    let sparse = m.is_file() && sys::fs::is_sparse(std::os::fd::AsFd::as_fd(&f.file));
+    // A symlink reparse point opened itself (D833).
+    let m = if m.is_symlink() { m.as_link(f.is_dir) } else { m };
+    let sparse = m.is_file() && !m.is_reparse() && sys::fs::is_sparse(std::os::fd::AsFd::as_fd(&f.file));
     let pending = f.share.as_ref().is_some_and(|r| r.pending());
     let id = file_id(&b.ids, &m);
     let name = utf16_bytes(&volume_path(&f.nt_path()));
@@ -1764,7 +1768,8 @@ pub(crate) fn query_information(
         }
         ic::FILE_NETWORK_OPEN_INFORMATION => to_bytes(&network_open(&m, sparse)),
         ic::FILE_ATTRIBUTE_TAG_INFORMATION => {
-            to_bytes(&FileAttributeTagInformation { file_attributes: attributes(&m, sparse), reparse_tag: 0 })
+            let reparse_tag = if m.is_reparse() { nt_types::file::reparse::TAG_SYMLINK } else { 0 };
+            to_bytes(&FileAttributeTagInformation { file_attributes: attributes(&m, sparse), reparse_tag })
         }
         ic::FILE_ID_INFORMATION => to_bytes(&FileIdInformation {
             volume_serial_number: VOLUME_SERIAL as u64,
@@ -2202,6 +2207,10 @@ pub(crate) fn set_information(
 /// is refused unless `flags` ignore it, as Windows does.
 pub(crate) fn deletable(file: &std::fs::File, is_dir: bool, flags: u32) -> Result<(), NtStatus> {
     let m = file.metadata().map_err(|e| io_status(&e))?;
+    // A symlink reparse point goes as a name, whatever its target (D833).
+    if m.file_type().is_symlink() {
+        return Ok(());
+    }
     if is_dir && !Vfs::is_empty_dir(file)? {
         return Err(NtStatus::DIRECTORY_NOT_EMPTY);
     }
@@ -2438,15 +2447,19 @@ fn dir_entry(class: u32, e: &DirEntry, id: u64, name: &[u8], full: u32) -> Vec<u
             ..Default::default()
         };
         let id = id as i64;
+        // EaSize holds a reparse point's tag (`WIN32_FIND_DATA.dwReserved0`, D833).
+        let ea_size = if e.meta.is_reparse() { nt_types::file::reparse::TAG_SYMLINK } else { 0 };
         match class {
             ic::FILE_DIRECTORY_INFORMATION => to_bytes(&dir),
-            ic::FILE_FULL_DIRECTORY_INFORMATION => to_bytes(&FileFullDirInformation { dir, ..Default::default() }),
+            ic::FILE_FULL_DIRECTORY_INFORMATION => to_bytes(&FileFullDirInformation { dir, ea_size }),
             ic::FILE_ID_FULL_DIRECTORY_INFORMATION => {
-                to_bytes(&FileIdFullDirInformation { dir, file_id: id, ..Default::default() })
+                to_bytes(&FileIdFullDirInformation { dir, ea_size, file_id: id, ..Default::default() })
             }
-            ic::FILE_BOTH_DIRECTORY_INFORMATION => to_bytes(&FileBothDirInformation { dir, ..Default::default() }),
+            ic::FILE_BOTH_DIRECTORY_INFORMATION => {
+                to_bytes(&FileBothDirInformation { dir, ea_size, ..Default::default() })
+            }
             ic::FILE_ID_BOTH_DIRECTORY_INFORMATION => {
-                to_bytes(&FileIdBothDirInformation { dir, file_id: id, ..Default::default() })
+                to_bytes(&FileIdBothDirInformation { dir, ea_size, file_id: id, ..Default::default() })
             }
             _ => unreachable!("dir_name_offset admitted it"),
         }

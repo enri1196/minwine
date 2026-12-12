@@ -63,6 +63,7 @@ pub mod pipes;
 pub mod ports;
 pub mod process;
 pub mod registry;
+mod reparse;
 pub mod sections;
 pub mod share;
 pub mod sockets;
@@ -430,6 +431,10 @@ pub struct NtLayer {
     /// `FreeConsole` for a later `AllocConsole` or `AttachConsole`.
     pub(crate) console_group: u32,
 }
+
+/// A file reopened through its own handle (D833): its path and its host
+/// identity (device, inode).
+type Reopen = (NtPath, (u64, u64));
 
 impl NtLayer {
     pub fn new(streams: Streams, vfs: Vfs, system: SystemInfo) -> Self {
@@ -1482,6 +1487,11 @@ impl NtLayer {
             NtRequest::QueryInformationToken { token, class, buffer, length, return_length } => {
                 tokens::query(self, token, class, buffer.addr(), length, return_length)
             }
+            NtRequest::QuerySystemInformation { class, buffer, length, return_length }
+                if class == nt_types::memory::SYSTEM_PROCESS_INFORMATION =>
+            {
+                info::query_processes(self, buffer.addr(), length, return_length)
+            }
             NtRequest::QuerySystemInformation { class, buffer, length, return_length } => {
                 info::query_system(self, class, length, buffer.addr())
                     .map(|data| query_reply(buffer.addr(), data, return_length))
@@ -1774,6 +1784,24 @@ impl NtLayer {
 
     /// Normalize an object name: absolute, or relative to a directory
     /// handle.
+    /// A relative open with no name whose root is a file (not a directory,
+    /// not a pipe end): the reopen of that file (D833). Its current path and
+    /// its host identity; `None` for every other open.
+    fn reopen_target(&self, object: &nt_abi::ObjectAttributes) -> Result<Option<Reopen>, NtStatus> {
+        use std::os::unix::fs::MetadataExt;
+        if object.root == Handle::NULL || object.root.is_pseudo() || object.name.as_ref().is_some_and(|n| !n.is_empty())
+        {
+            return Ok(None);
+        }
+        let Ok(entry) = self.handles.get(object.root) else { return Ok(None) };
+        let Object::File(f) = &entry.object else { return Ok(None) };
+        if f.is_dir || f.pipe.is_some() {
+            return Ok(None);
+        }
+        let m = f.file.metadata().map_err(|_| NtStatus::INVALID_HANDLE)?;
+        Ok(Some((f.nt_path(), (m.dev(), m.ino()))))
+    }
+
     pub(crate) fn normalize(&self, object: &nt_abi::ObjectAttributes) -> Result<NtPath, NtStatus> {
         let name = object.name.as_deref().map(vfs::utf16_name).transpose()?;
         if object.root == Handle::NULL {
@@ -1880,7 +1908,12 @@ impl NtLayer {
             let name = name.to_vec();
             return named::open_client(self, &cf, &name, access);
         }
-        let path = self.normalize(&cf.object)?;
+        // A file reopened through its own handle (ReOpenFile, D833): its
+        // current name, and the identity the new open must find there.
+        let (path, reopen) = match self.reopen_target(&cf.object)? {
+            Some((path, id)) => (path, Some(id)),
+            None => (self.normalize(&cf.object)?, None),
+        };
 
         let (object, information) = match path {
             NtPath::NullDevice => (Object::NullDevice, nt_types::file::created::FILE_OPENED),
@@ -1904,8 +1937,11 @@ impl NtLayer {
                 let cat = self.catalog()?;
                 let doc = o & opt::FILE_DELETE_ON_CLOSE != 0;
                 let mut retried = false;
+                // A symlink reparse point is opened itself (D833).
+                let link_only = o & opt::FILE_OPEN_REPARSE_POINT != 0;
                 let (opened, meta, rec) = loop {
-                    let opened = match self.vfs.open(&path, &mode) {
+                    let linked = if link_only { self.vfs.open_link(&path, &mode)? } else { None };
+                    let opened = match linked.map_or_else(|| self.vfs.open(&path, &mode), Ok) {
                         // The name of a file whose delete is pending (D292 rule 5).
                         Err(NtStatus::OBJECT_NAME_COLLISION) => {
                             let Ok(m) = self.vfs.stat(&path) else { return Err(NtStatus::OBJECT_NAME_COLLISION) };
@@ -1919,8 +1955,15 @@ impl NtLayer {
                                 Err(crate::share::Refused::Status(s)) => return Err(s),
                             }
                         }
+                        // The name no longer leads to the file (D833).
+                        Err(NtStatus::OBJECT_NAME_NOT_FOUND | NtStatus::OBJECT_PATH_NOT_FOUND) if reopen.is_some() => {
+                            return Err(NtStatus::INVALID_HANDLE);
+                        }
                         r => r?,
                     };
+                    if reopen.is_some_and(|id| id != (opened.meta.dev(), opened.meta.ino())) {
+                        return Err(NtStatus::INVALID_HANDLE);
+                    }
                     // Vfs opens without truncating: a sharing failure must leave data intact.
                     // The open's own stat (D390).
                     let meta = opened.meta.clone();

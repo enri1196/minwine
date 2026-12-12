@@ -313,8 +313,10 @@ static void toolhelp(void) {
     expect("snap-empty-first", Module32FirstW(empty, &me), 0);
     expect("snap-empty-first-error", GetLastError(), ERROR_NO_MORE_FILES);
     CloseHandle(empty);
-    expect("snap-processes", CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) == INVALID_HANDLE_VALUE, 1);
-    expect("snap-processes-error", GetLastError(), ERROR_NOT_SUPPORTED);
+    // Process snapshots exist since D832 (m11_sysinfo checks them); another
+    // process's modules (System, pid 4) stay ERROR_NOT_SUPPORTED (D738 item 8).
+    expect("snap-other-modules", CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, 4) == INVALID_HANDLE_VALUE, 1);
+    expect("snap-other-modules-error", GetLastError(), ERROR_NOT_SUPPORTED);
 }
 
 // ------------------------------------------------------------ WER flags

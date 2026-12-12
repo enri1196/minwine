@@ -1264,6 +1264,13 @@ pub extern "system" fn NtYieldExecution() -> u32 {
     call(Sysno::NtYieldExecution, &[])
 }
 
+/// `NTSTATUS NtFlushProcessWriteBuffers(VOID)` (D832): a write barrier
+/// across the process's threads.
+#[unsafe(no_mangle)]
+pub extern "system" fn NtFlushProcessWriteBuffers() -> u32 {
+    call(Sysno::NtFlushProcessWriteBuffers, &[])
+}
+
 /// `NTSTATUS NtWaitForAlertByThreadId(PVOID Address, PLARGE_INTEGER Timeout)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtWaitForAlertByThreadId(address: u64, timeout: u64) -> u32 {

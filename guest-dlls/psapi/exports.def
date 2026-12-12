@@ -1,0 +1,23 @@
+; Exports of our psapi.dll (M11, D832): the process status DLL. On Windows
+; its functions are psapi's own code, at addresses other than kernel32's
+; K32* forwarders (native run 48995863837, perf-psapi-same-address-as-k32
+; no), each running kernelbase's K32* function of the same purpose; here
+; each is a label that jumps through psapi's import of that kernelbase
+; function. Only the functions minwine's kernelbase has are listed; the
+; rest of psapi (EmptyWorkingSet, EnumDeviceDrivers, EnumPageFilesA/W,
+; GetDeviceDriverBaseNameA/W, GetDeviceDriverFileNameA/W,
+; GetMappedFileNameA/W, GetProcessImageFileNameA/W, GetWsChanges,
+; GetWsChangesEx, InitializeProcessForWsWatch, QueryWorkingSet,
+; QueryWorkingSetEx) is absent (D54) until kernelbase has them.
+LIBRARY psapi.dll
+EXPORTS
+EnumProcessModules = ps_K32EnumProcessModules
+EnumProcessModulesEx = ps_K32EnumProcessModulesEx
+EnumProcesses = ps_K32EnumProcesses
+GetModuleBaseNameA = ps_K32GetModuleBaseNameA
+GetModuleBaseNameW = ps_K32GetModuleBaseNameW
+GetModuleFileNameExA = ps_K32GetModuleFileNameExA
+GetModuleFileNameExW = ps_K32GetModuleFileNameExW
+GetModuleInformation = ps_K32GetModuleInformation
+GetPerformanceInfo = ps_K32GetPerformanceInfo
+GetProcessMemoryInfo = ps_K32GetProcessMemoryInfo

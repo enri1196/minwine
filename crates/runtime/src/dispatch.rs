@@ -1074,6 +1074,10 @@ impl<H: Host> Runtime<H> {
                 std::thread::yield_now();
                 status(NtStatus::SUCCESS)
             }
+            LocalRequest::FlushProcessWriteBuffers => {
+                sys::thread::flush_process_write_buffers();
+                status(NtStatus::SUCCESS)
+            }
             LocalRequest::WaitForAlert { address: _, timeout } => {
                 let Some(cur) = threads::current() else { return status(NtStatus::INTERNAL_ERROR) };
                 let until = timeout.map(|t| deadline(t, self.time.system_time()));

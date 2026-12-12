@@ -73,6 +73,8 @@ CreateSemaphoreA
 CreateSemaphoreExA
 CreateSemaphoreExW
 CreateSemaphoreW
+CreateSymbolicLinkA
+CreateSymbolicLinkW
 CreateThread
 CreateThreadpool
 CreateTimerQueue
@@ -140,6 +142,7 @@ FlsSetValue
 FlushConsoleInputBuffer
 FlushFileBuffers
 FlushInstructionCache
+FlushProcessWriteBuffers
 FlushViewOfFile
 FormatMessageA
 FormatMessageW
@@ -243,6 +246,7 @@ GetLocalTime
 GetLogicalDriveStringsA
 GetLogicalDriveStringsW
 GetLogicalDrives
+GetLogicalProcessorInformation
 GetLogicalProcessorInformationEx
 GetLongPathNameA
 GetLongPathNameW
@@ -256,6 +260,8 @@ GetNamedPipeHandleStateW
 GetNamedPipeInfo
 GetNativeSystemInfo
 GetNumaHighestNodeNumber
+GetNumaNodeProcessorMaskEx
+GetNumaProcessorNodeEx
 GetNumberOfConsoleInputEvents
 GetNumberOfConsoleMouseButtons
 GetOEMCP
@@ -499,6 +505,7 @@ QueueUserAPC
 QueueUserWorkItem
 RaiseException
 RaiseFailFastException
+ReOpenFile
 ReadConsoleA
 ReadConsoleInputA
 ReadConsoleInputExA
@@ -754,7 +761,13 @@ EncodePointer = ntdll.RtlEncodePointer
 EncodeSystemPointer = ntdll.RtlEncodeSystemPointer
 EnterCriticalSection = ntdll.RtlEnterCriticalSection
 FreeLibraryWhenCallbackReturns = ntdll.TpCallbackUnloadDllOnCompletion
+GetCurrentApplicationUserModelId
+GetCurrentPackageFamilyName
+GetCurrentPackageFullName
+GetCurrentPackageId
 GetEnvironmentStrings = GetEnvironmentStringsA
+GetPackageFamilyName
+GetProcessHandleCount
 HeapAlloc = ntdll.RtlAllocateHeap
 HeapReAlloc = ntdll.RtlReAllocateHeap
 HeapSize = ntdll.RtlSizeHeap
@@ -912,9 +925,12 @@ EventProviderEnabled = ntdll.EtwEventProviderEnabled
 ; D771: the process status functions (psapi.rs), as api-ms-win-core-psapi hosts them.
 K32EnumProcesses
 K32EnumProcessModules
+K32EnumProcessModulesEx
 K32GetModuleBaseNameA
 K32GetModuleBaseNameW
+K32GetModuleFileNameExA
 K32GetModuleFileNameExW
 K32GetModuleInformation
+K32GetPerformanceInfo
 K32GetProcessMemoryInfo
 ReadProcessMemory

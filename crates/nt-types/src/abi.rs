@@ -119,7 +119,7 @@ pub use file::{
     FileIdInformation, FileNameInformation, FileNamesInformation, FileNetworkOpenInformation,
     FileNotifyExtendedInformation, FileNotifyInformation, FilePipeInformation, FilePipeLocalInformation,
     FilePipePeekBuffer, FilePipeWaitForBuffer, FileRenameInformation, FileStandardInformation, FileStreamInformation,
-    FileZeroDataInformation,
+    FileZeroDataInformation, SymlinkReparseHeader,
 };
 pub use firmware::{
     RawSmbiosData, SmbiosBiosInformation, SmbiosHeader, SmbiosSystemBoot, SmbiosSystemEnclosure,
@@ -194,12 +194,14 @@ pub use win32::{
     ByHandleFileInformation, CacheRelationship, ClientId, Copyfile2ChunkFinished, Copyfile2ChunkStarted,
     Copyfile2ExtendedParameters, Copyfile2Message, Copyfile2StreamFinished, Copyfile2StreamStarted, CpInfo, CpInfoExA,
     CpInfoExW, Createfile2ExtendedParameters, DynamicTimeZoneInformation, ExceptionPointers, FileMuiInfo, FileTime,
-    GroupRelationship, Guid, Luid, MemoryBasicInformation, MemoryStatus, MemoryStatusEx, ModuleEntry32W, ModuleInfo,
-    NumaNodeRelationship, OsVersionInfoExA, Overlapped, ProcessInformation, ProcessMemoryCountersEx, ProcessorNumber,
-    ProcessorPowerInformation, ProcessorRelationship, SecurityAttributes, SecurityFunctionTable, StartupInfoExW,
-    StartupInfoW, SystemBasicInformation, SystemCpuSetInformation, SystemInfo, SystemPowerStatus,
-    SystemProcessorInformation, SystemTime, ThreadBasicInformation, TimeZoneInformation, Win32FileAttributeData,
-    Win32FindDataW, Win32FindStreamData,
+    GroupRelationship, Guid, LogicalProcessorCacheInformation, LogicalProcessorCoreInformation,
+    LogicalProcessorNumaInformation, Luid, MemoryBasicInformation, MemoryStatus, MemoryStatusEx, ModuleEntry32W,
+    ModuleInfo, NumaNodeRelationship, OsVersionInfoExA, Overlapped, PerformanceInformation, ProcessEntry32A,
+    ProcessEntry32W, ProcessInformation, ProcessMemoryCountersEx, ProcessorNumber, ProcessorPowerInformation,
+    ProcessorRelationship, SecurityAttributes, SecurityFunctionTable, StartupInfoExW, StartupInfoW,
+    SystemBasicInformation, SystemCpuSetInformation, SystemInfo, SystemLogicalProcessorInformation, SystemPowerStatus,
+    SystemProcessInformation, SystemProcessorInformation, SystemThreadInformation, SystemTime, ThreadBasicInformation,
+    ThreadEntry32, TimeZoneInformation, Win32FileAttributeData, Win32FindDataW, Win32FindStreamData,
 };
 pub use wincrypt::{
     BcryptEccKeyBlob, BcryptRsaKeyBlob, CertContext, CertExtension, CertInfo, CertPublicKeyInfo, CmsgSignerInfo,

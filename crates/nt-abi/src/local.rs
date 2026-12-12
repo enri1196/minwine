@@ -157,6 +157,8 @@ pub enum LocalRequest {
     },
     /// `NtYieldExecution()`.
     Yield,
+    /// `NtFlushProcessWriteBuffers()` (D832).
+    FlushProcessWriteBuffers,
     /// `NtTestAlert()` (D246): take the calling thread's alert, or run its
     /// user APCs.
     TestAlert,
@@ -709,6 +711,7 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
             None => Err(NtStatus::ACCESS_VIOLATION),
         },
         Sysno::NtYieldExecution => Ok(LocalRequest::Yield),
+        Sysno::NtFlushProcessWriteBuffers => Ok(LocalRequest::FlushProcessWriteBuffers),
         Sysno::NtTestAlert => Ok(LocalRequest::TestAlert),
         Sysno::MinwineNextUserApc => Ok(LocalRequest::NextUserApc { apc: out_ptr(a[0], 8)? }),
         Sysno::MinwineUserApcFrame => match a[0] {

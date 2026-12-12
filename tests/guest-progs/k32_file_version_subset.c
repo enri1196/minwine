@@ -48,6 +48,7 @@ void entry(void){
  HANDLE f=CreateFileW(L"resource-fixture.dll",GENERIC_WRITE,0,0,CREATE_ALWAYS,0,0);DWORD written;
  WriteFile(f,rf_file,100,&written,0);CloseHandle(f);verify("truncated PE",sw(L"resource-fixture.dll",0)==0);
  rf_make();rf32(0x98+128,0);rf32(0x98+132,0);f=CreateFileW(L"resource-fixture.dll",GENERIC_WRITE,0,0,CREATE_ALWAYS,0,0);WriteFile(f,rf_file,sizeof rf_file,&written,0);CloseHandle(f);
- SetLastError(0);verify("missing resource directory",sw(L"resource-fixture.dll",0)==0&&GetLastError()==1812);
+ // D834: ERROR_RESOURCE_TYPE_NOT_FOUND, as native run 48995863837 answered.
+ SetLastError(0);verify("missing resource directory",sw(L"resource-fixture.dll",0)==0&&GetLastError()==1813);
  ExitProcess(failures?1:0);
 }

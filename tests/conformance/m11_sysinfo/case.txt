@@ -1,0 +1,14 @@
+# M11, D832, self-checking (tests/guest-progs/m11_sysinfo.c): the kernel32
+# functions The Last of Us Part I, Hogwarts Legacy and God of War Ragnarok
+# import or look up and minwine lacked (GetLogicalProcessorInformation,
+# FlushProcessWriteBuffers, the toolhelp process and thread snapshots,
+# K32GetPerformanceInfo and psapi.dll, the NUMA processor functions,
+# K32EnumProcessModulesEx, K32GetModuleFileNameExA, GetProcessHandleCount,
+# the package functions, kernel32's own Reg* entries), checked against
+# native run 48995863837 of m11_sysinfo_probe
+# (docs/m11-evidence/three-games/run-48995863837, D777, D781, D832).
+exe = m11_sysinfo.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

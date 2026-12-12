@@ -220,6 +220,12 @@ fn open_client(b: &mut NtLayer, server: &Arc<FileObject>, cf: &CreateFile, acces
     if !p.server || p.named.is_some() {
         return Err(NtStatus::PIPE_NOT_AVAILABLE);
     }
+    // A taken client end first: reopening the read end of a connected pair
+    // is ERROR_PIPE_BUSY, not a direction error (run 48995863837
+    // `reopen-anonymous-pipe no 231`, D833).
+    if p.client.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
+        return Err(NtStatus::PIPE_NOT_AVAILABLE);
+    }
     // The client end has the other direction; the data right of the
     // server's direction would need a duplex instance (step 2).
     let wants_read = access & acc::FILE_READ_DATA != 0;

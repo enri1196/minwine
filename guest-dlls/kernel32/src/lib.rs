@@ -40,6 +40,52 @@ guest_common::own_entry! {
     ResetWriteWatch,
 }
 
+// M11 slice 3a (D832): kernel32's registry functions are entries of its own
+// too (native run 48995863837 `reg-export ... code`, at addresses other than
+// advapi32's and kernelbase's), each jumping to kernelbase's.
+guest_common::own_entry! {
+    import "k32_":
+    RegCloseKey,
+    RegCopyTreeW,
+    RegCreateKeyExA,
+    RegCreateKeyExW,
+    RegDeleteKeyExA,
+    RegDeleteKeyExW,
+    RegDeleteTreeA,
+    RegDeleteTreeW,
+    RegDeleteValueA,
+    RegDeleteValueW,
+    RegDisablePredefinedCacheEx,
+    RegEnumKeyExA,
+    RegEnumKeyExW,
+    RegEnumValueA,
+    RegEnumValueW,
+    RegFlushKey,
+    RegGetKeySecurity,
+    RegGetValueA,
+    RegGetValueW,
+    RegLoadKeyA,
+    RegLoadKeyW,
+    RegLoadMUIStringA,
+    RegLoadMUIStringW,
+    RegNotifyChangeKeyValue,
+    RegOpenCurrentUser,
+    RegOpenKeyExA,
+    RegOpenKeyExW,
+    RegOpenUserClassesRoot,
+    RegQueryInfoKeyA,
+    RegQueryInfoKeyW,
+    RegQueryValueExA,
+    RegQueryValueExW,
+    RegRestoreKeyA,
+    RegRestoreKeyW,
+    RegSaveKeyExA,
+    RegSaveKeyExW,
+    RegSetKeySecurity,
+    RegSetValueExA,
+    RegSetValueExW,
+}
+
 // kernel32 is forwarders to kernelbase and ntdll (M4): nothing to initialise.
 guest_common::dll_entry!();
 
@@ -277,4 +323,19 @@ pub extern "system" fn GetNumaNodeProcessorMask(node: u8, mask: u64) -> u32 {
     let m = nodes.iter().find(|r| r.node_number == u32::from(node) && r.group == 0).map_or(0, |r| r.mask);
     guest_common::ptr::GuestPtr::<u64>::new(mask).write(m);
     1
+}
+
+/// `BOOL GetNumaProcessorNode(UCHAR Processor, PUCHAR NodeNumber)` (D832),
+/// kernel32's own as on Windows (`api-ms-win-core-kernel32-legacy`): group
+/// 0's processor through `GetNumaProcessorNodeEx`. Native run 48995863837:
+/// a processor past the last is `ERROR_INVALID_PARAMETER` with the node
+/// 0xFF; a NULL node faults.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetNumaProcessorNode(processor: u8, node: u64) -> u32 {
+    // PROCESSOR_NUMBER: Group 0, Number, Reserved 0.
+    let mut number = u32::from(processor) << 16;
+    let mut ex = 0u16;
+    let ok = imports::GetNumaProcessorNodeEx(ptr::addr_of(&mut number), ptr::addr_of(&mut ex));
+    guest_common::ptr::GuestPtr::<u8>::new(node).write(if ok != 0 { ex as u8 } else { 0xFF });
+    ok
 }

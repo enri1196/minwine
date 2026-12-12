@@ -1,0 +1,16 @@
+# M11, D834, self-checking (tests/guest-progs/m11_file_version_large.c):
+# GetFileVersionInfoSizeW/A and GetFileVersionInfoW/A on DLLs the program
+# writes into C:\work as files with holes: the version resource before and
+# after 256 MiB + 64 KiB of section data, and ahead of overlays that take
+# the file past 256 MiB and past 4 GiB, answers 1.2.3.4; the same image
+# with no resource directory fails with ERROR_RESOURCE_TYPE_NOT_FOUND
+# (1813), the handle zeroed. Observed on Windows by m11_large_image_probe,
+# native run 48995863837 (docs/m11-evidence/three-games/run-48995863837/,
+# the *-version-size and *-version-info lines). Before D834 every file over
+# 256 MiB failed with ERROR_NOT_ENOUGH_MEMORY (D197) and a missing resource
+# directory with 1812.
+exe = m11_file_version_large.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = no-display

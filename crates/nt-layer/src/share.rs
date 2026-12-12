@@ -722,6 +722,14 @@ impl Locked<'_> {
         }
         let path = self.read_name(n - 1);
         let p = std::path::Path::new(OsStr::from_bytes(&path));
+        // A symlink reparse point's entry is the link's own (D833).
+        if let Ok(l) = std::fs::symlink_metadata(p)
+            && l.file_type().is_symlink()
+            && (l.dev(), l.ino()) == self.ident(i)
+        {
+            let _ = std::fs::remove_file(p);
+            return;
+        }
         if let Ok(m) = std::fs::metadata(p)
             && (m.dev(), m.ino()) == self.ident(i)
         {

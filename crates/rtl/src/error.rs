@@ -150,6 +150,8 @@ const TABLE: &[(u32, u32)] = &[
     (0xC000_0243, 1224),  // USER_MAPPED_FILE
     (0xC000_0264, 288),   // RESOURCE_NOT_OWNED -> ERROR_NOT_OWNER
     (0xC000_0275, 4390),  // NOT_A_REPARSE_POINT (D302)
+    (0xC000_0276, 4393),  // IO_REPARSE_TAG_INVALID -> ERROR_REPARSE_TAG_INVALID (D833)
+    (0xC000_0278, 4392),  // IO_REPARSE_DATA_INVALID -> ERROR_INVALID_REPARSE_DATA (D833)
     (0xC00B_0001, 15100), // MUI_FILE_NOT_FOUND (D668, run r2 of m9_mui_probe)
     (0xC00B_0002, 15101), // MUI_INVALID_FILE ([MS-ERREF])
     (0xC00B_0006, 15105), // MUI_FILE_NOT_LOADED (D668, run r2 of m9_mui_probe)
@@ -195,6 +197,7 @@ mod tests {
         assert_eq!(dos_error(0xC000_0022), 5);
         assert_eq!(dos_error(0xC000_012F), 216, "a non-image file (D281)");
         assert_eq!(dos_error(0xC000_00A3), 21, "an unusable share catalog (D294)");
+        assert_eq!(dos_error(0xC000_0278), 4392, "an empty symlink target (D833)");
         assert_eq!(dos_error(0xC000_0056), 5, "a delete pending (D292)");
         assert_eq!(dos_error(0x0000_010B), 745, "a notify request cleaned up (D297)");
         assert_eq!(dos_error(0x0000_010C), 1022, "a notify overflow (D297)");
