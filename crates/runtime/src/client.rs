@@ -54,12 +54,19 @@ const DATA_MAX: u64 = SCRATCH_SIZE - offset_of!(Scratch, data) as u64;
 /// reader, [`Client::read_image`], without this bound (D831).
 pub const MAX_FILE: u64 = 256 << 20;
 
-/// The most of an image file [`Client::read_image`] reads: its first 4 GiB.
-/// The PE format addresses file data with 32-bit offsets
-/// (`PointerToRawData + SizeOfRawData`, which `pe` refuses to overflow), so
-/// nothing the loader reads lies beyond; how large an image may be is
-/// `pe`'s `SizeOfImage` check (`MAX_IMAGE_SIZE`, 2 GiB), D831.
-pub const IMAGE_READ_MAX: u64 = 1 << 32;
+/// The longest image file [`Client::read_image`] reads: a file of 4 GiB or
+/// more is `STATUS_INVALID_FILE_FOR_SECTION`, as Windows refuses an image
+/// section of it (193 for a load or a process; native run 48995863837,
+/// `overlay-4g`, D840 amending D831). The PE format addresses file data
+/// with 32-bit offsets, so no image needs more; how large an image may be
+/// is `pe`'s `SizeOfImage` check (`MAX_IMAGE_SIZE`).
+pub const MAX_IMAGE_FILE: u64 = u32::MAX as u64;
+
+/// How much of an image file of `size` bytes is read: all of it, or none
+/// past [`MAX_IMAGE_FILE`].
+fn image_len(size: u64) -> Result<u64, NtStatus> {
+    if size > MAX_IMAGE_FILE { Err(NtStatus::INVALID_FILE_FOR_SECTION) } else { Ok(size) }
+}
 
 /// Makes broker calls with arguments in guest memory at `scratch`
 /// (committed read-write, [`SCRATCH_SIZE`] bytes).
@@ -140,9 +147,9 @@ impl Client<'_> {
     }
 
     /// Read an image file (an exe or a DLL) for the loader: the whole file,
-    /// or its first [`IMAGE_READ_MAX`] bytes when it is longer (D831).
+    /// at most [`MAX_IMAGE_FILE`] bytes (D831, D840).
     pub fn read_image(&self, path: &str) -> Result<Vec<u8>, NtStatus> {
-        self.read_with(path, |size| Ok(size.min(IMAGE_READ_MAX)))
+        self.read_with(path, image_len)
     }
 
     /// Open `path`, read the number of bytes `len` makes of its size, close.
@@ -295,6 +302,17 @@ mod tests {
         drop(bytes);
         assert_eq!(c.read_file(r"\??\C:\a\big.exe"), Err(NtStatus::INSUFFICIENT_RESOURCES), "not as a manifest");
         assert_eq!(gw.with_nt_layer(|b| b.handles().len()), 3, "both reads closed their handles");
+        // D840: an image file of 4 GiB or more (an overlay past the
+        // sections) is refused without being read, as native run
+        // 48995863837's `overlay-4g`; one byte less would be read.
+        sparse_image(&dir.join("a/Over.exe"), 0x1000);
+        let f = std::fs::OpenOptions::new().write(true).open(dir.join("a/Over.exe")).unwrap();
+        f.set_len(1 << 32).unwrap();
+        assert_eq!(c.read_image(r"\??\C:\a\over.exe"), Err(NtStatus::INVALID_FILE_FOR_SECTION));
+        drop(f);
+        assert_eq!(super::image_len(MAX_IMAGE_FILE), Ok(MAX_IMAGE_FILE));
+        assert_eq!(super::image_len(MAX_IMAGE_FILE + 1), Err(NtStatus::INVALID_FILE_FOR_SECTION));
+        assert_eq!(gw.with_nt_layer(|b| b.handles().len()), 3, "the refused read closed its handle");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

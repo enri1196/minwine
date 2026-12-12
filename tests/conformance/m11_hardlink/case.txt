@@ -1,0 +1,7 @@
+# M11, D839: CreateHardLinkW/A over NtSetInformationFile(FileLinkInformation)
+# and a host hard link (tests/guest-progs/m11_hardlink.c). No native run
+# observed hard links; the golden is Wine's (cargo xtask oracle).
+exe = m11_hardlink.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display

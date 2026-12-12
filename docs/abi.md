@@ -226,6 +226,7 @@ a retired number stays as a `reserved (retired <name>)` row.
 | 170 | NtQueryInformationJobObject | Broker | 5 |
 | 171 | NtFlushProcessWriteBuffers | Local | 0 |
 | 172 | MinwineExtension | Local | 5 |
+| 173 | NtAllocateVirtualMemoryEx | Local | 7 |
 
 Number 162 (`MinwineSteam`, D787) is retired (D837): it is not in the
 table, decodes as unknown, and is never reused.
@@ -261,6 +262,37 @@ threads, a handle count and times. A buffer too small is
 `NtQueryInformationProcess` answers `ProcessHandleCount` (20, D832): a
 4-byte count of the process's handles, or 8 bytes (the count twice, no
 high watermark kept); another length `STATUS_INFO_LENGTH_MISMATCH`.
+
+`NtAllocateVirtualMemoryEx(ProcessHandle, *BaseAddress, *RegionSize,
+AllocationType, PageProtection, ExtendedParameters, ParameterCount)` (173,
+D838) is `NtAllocateVirtualMemory` with ZeroBits 0 and an array of 16-byte
+`MEM_EXTENDED_PARAMETER`s (a type in the low 8 bits of the first word, the
+other 56 bits reserved, then the value). The call is `Local`: the runtime
+copies the array in, at most 16 entries.
+
+- **AddressRequirements (1)**: a pointer to a 24-byte
+  `MEM_ADDRESS_REQUIREMENTS` (lowest start, highest end, alignment; 0 is
+  "none" for each), copied in; NULL is `STATUS_ACCESS_VIOLATION`. With it
+  the base must be NULL, the lowest address a multiple of 64 KiB, the
+  highest one less than a multiple of 64 KiB and at most
+  0x7FFF_FFFE_FFFF, the lowest below the highest, the alignment a power of
+  two of at least 64 KiB, and the window at least the size; otherwise
+  `STATUS_INVALID_PARAMETER`. The reservation is the lowest free base in
+  the window on the alignment (the guest range ends at 64 TiB);
+  `STATUS_NO_MEMORY` when none is free.
+- **NumaNode (2)**: a node the processor records name (D777); another
+  node or a value past 32 bits `STATUS_INVALID_PARAMETER`. Memory has no
+  node affinity.
+- **AttributeFlags (5)**: 0 is taken; other flags, and the partition (3),
+  user-physical (4) and image-machine (6) parameters, are
+  `STATUS_NOT_SUPPORTED`.
+- **Shape**: type 0 or 7 and up, reserved bits, a type given twice, or a
+  count with a NULL array are `STATUS_INVALID_PARAMETER`.
+- **Placeholders**: `MEM_RESERVE_PLACEHOLDER` (0x40000) without
+  `MEM_RESERVE`, with `MEM_COMMIT` or with a protection other than
+  `PAGE_NOACCESS` is `STATUS_INVALID_PARAMETER`; a valid placeholder
+  request, and `MEM_REPLACE_PLACEHOLDER` (0x4000), are
+  `STATUS_NOT_SUPPORTED` (minwine has no placeholders).
 
 ### Host extensions (D837)
 

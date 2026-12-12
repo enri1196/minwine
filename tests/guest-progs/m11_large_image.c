@@ -14,8 +14,16 @@
 //   exe        large.exe (no imports, `mov eax, 42; ret`) starts with
 //              CreateProcessA and exits with 42
 //
+// D840 (amends D831), against native run 48995863837 of
+// m11_large_image_probe (docs/m11-evidence/three-games/run-48995863837/):
+//
+//   too-big    SizeOfImage 0x7FFFF000 and 0xF0000000: LoadLibraryA and
+//              CreateProcessA fail with 193 (the probe's gap-* lines)
+//   overlay    a valid image in a file of 4 GiB (a hole after the image):
+//              193 for both (the probe's overlay-4g lines)
+//
 // Self-checking (D49): "FAIL <what>" for each difference, the failure count
-// as the exit code. No native run yet. It removes what it writes.
+// as the exit code. It removes what it writes.
 
 #include "k32.h"
 
@@ -45,8 +53,9 @@ static void p32(unsigned o, unsigned v) {
 }
 
 /// Headers (0x400 bytes), `.text` at RVA 0x1000 (file 0x400), `.big` at
-/// RVA 0x2000 (file 0x600, BIG bytes); SizeOfImage 0x2000 + BIG.
-static int write_image(const char *name, int dll) {
+/// RVA 0x2000 (file 0x600, BIG bytes); SizeOfImage `soi` (0: 0x2000 + BIG),
+/// the file `length` bytes long (0: the image's own end).
+static int write_image_as(const char *name, int dll, unsigned soi, LONGLONG length) {
     for (unsigned i = 0; i < sizeof head; i++)
         head[i] = 0;
     head[0] = 'M';
@@ -67,7 +76,7 @@ static int write_image(const char *name, int dll) {
     p32(o + 36, 0x200);
     p16(o + 40, 6);
     p16(o + 48, 6);
-    p32(o + 56, 0x2000 + BIG);
+    p32(o + 56, soi ? soi : 0x2000 + BIG);
     p32(o + 60, 0x400);
     p16(o + 68, 3);
     p16(o + 70, 0x100); // NX compatible; not relocatable
@@ -106,8 +115,48 @@ static int write_image(const char *name, int dll) {
     at.QuadPart = 0x600 + (LONGLONG)BIG - 8;
     ok = ok && SetFilePointerEx(f, at, 0, FILE_BEGIN);
     ok = ok && WriteFile(f, "BIGIMAGE", 8, &w, 0) && w == 8;
+    if (length) {
+        at.QuadPart = length;
+        ok = ok && SetFilePointerEx(f, at, 0, FILE_BEGIN) && SetEndOfFile(f);
+    }
     CloseHandle(f);
     return ok;
+}
+
+static int write_image(const char *name, int dll) {
+    return write_image_as(name, dll, 0, 0);
+}
+
+/// LoadLibraryA of a DLL, and CreateProcessA of an exe, written with this
+/// SizeOfImage and file length, both fail with 193 (D840).
+static void refused(const char *label, unsigned soi, LONGLONG length) {
+    out(label);
+    out("\n");
+    verify("  dll written", write_image_as("refused.dll", 1, soi, length));
+    SetLastError(0);
+    HMODULE m = LoadLibraryA("C:\\work\\refused.dll");
+    DWORD e = GetLastError();
+    verify("  load fails with 193", m == 0 && e == ERROR_BAD_EXE_FORMAT);
+    if (m)
+        FreeLibrary(m);
+    verify("  dll removed", DeleteFileA("refused.dll") != 0);
+    verify("  exe written", write_image_as("refused.exe", 0, soi, length));
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+    for (unsigned i = 0; i < sizeof si; i++)
+        ((char *)&si)[i] = 0;
+    si.cb = sizeof si;
+    char cmd[] = "refused.exe";
+    SetLastError(0);
+    int started = CreateProcessA("C:\\work\\refused.exe", cmd, 0, 0, FALSE, 0, 0, 0, &si, &pi) != 0;
+    e = GetLastError();
+    verify("  process fails with 193", !started && e == ERROR_BAD_EXE_FORMAT);
+    if (started) {
+        WaitForSingleObject(pi.hProcess, 60000);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+    verify("  exe removed", DeleteFileA("refused.exe") != 0);
 }
 
 static void dll(void) {
@@ -149,5 +198,8 @@ static void exe(void) {
 void entry(void) {
     dll();
     exe();
+    refused("size-7ffff000", 0x7FFFF000u, 0);
+    refused("size-f0000000", 0xF0000000u, 0);
+    refused("overlay-4g", 0, 0x100000000LL);
     ExitProcess(failures);
 }

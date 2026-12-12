@@ -43,8 +43,12 @@ pub use imports::{Import, ImportDll, imports};
 pub use reloc::{REL_ABSOLUTE, REL_DIR64, reloc_sites, relocate};
 pub use tls::{MAX_TLS_CALLBACKS, Tls, tls};
 
-/// Upper bound on `SizeOfImage` we accept (2 GiB).
-pub const MAX_IMAGE_SIZE: u32 = 0x8000_0000;
+/// The largest `SizeOfImage` accepted. Windows refuses 0x7FFFF000 and
+/// above (`STATUS_INVALID_IMAGE_FORMAT` for an image section, 193 for a
+/// load or a process; native run 48995863837, `m11_large_image_probe`);
+/// 0x10012000 loads there. That a size one page below loads is inferred
+/// (D840, amends D831).
+pub const MAX_IMAGE_SIZE: u32 = 0x7FFF_E000;
 /// Windows' limit on the number of sections.
 pub const MAX_SECTIONS: usize = 96;
 pub const PAGE_SIZE: u32 = 0x1000;

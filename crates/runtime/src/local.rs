@@ -18,10 +18,10 @@
 use std::sync::Mutex;
 
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
-use nt_abi::local::LocalRequest;
+use nt_abi::local::{ExtendedAllocation, LocalRequest};
 use nt_abi::{NtReply, Output};
 use nt_types::abi::MemoryBasicInformation;
-use nt_types::layout::{GUEST_END, GUEST_START, PAGE_SIZE};
+use nt_types::layout::{ALLOCATION_GRANULARITY, GUEST_END, GUEST_START, PAGE_SIZE};
 use nt_types::memory::*;
 use nt_types::{Handle, NtStatus};
 
@@ -100,6 +100,18 @@ pub fn handle<H: Host>(vm: &mut Vm<H>, req: LocalRequest) -> NtReply {
             protect,
         } => current(process)
             .and_then(|()| allocate(vm, base, zero_bits, size, allocation_type, protect))
+            .map(|(b, s)| base_and_size(base_ptr, b, size_ptr, s)),
+        LocalRequest::AllocateVirtualMemoryEx {
+            process,
+            base_ptr,
+            base,
+            size_ptr,
+            size,
+            allocation_type,
+            protect,
+            extended,
+        } => current(process)
+            .and_then(|()| allocate_ex(vm, base, size, allocation_type, protect, &extended))
             .map(|(b, s)| base_and_size(base_ptr, b, size_ptr, s)),
         LocalRequest::FreeVirtualMemory { process, base_ptr, base, size_ptr, size, free_type } => current(process)
             .and_then(|()| free(vm, base, size, free_type))
@@ -362,6 +374,77 @@ fn allocate<H: Host>(
         }
         _ => Err(NtStatus::NOT_MAPPED_VIEW),
     }
+}
+
+/// `NtAllocateVirtualMemoryEx` (D838): `NtAllocateVirtualMemory` with
+/// ZeroBits 0, or, with `MEM_ADDRESS_REQUIREMENTS`, a new private
+/// reservation inside the window and on the alignment it names. Native
+/// run 48995863837 (m11_filemem_probe) gives the checks, all
+/// `STATUS_INVALID_PARAMETER`: a base with requirements, a lowest address
+/// off the 64 KiB granularity, a highest address not ending a granule,
+/// the lowest above the highest, an alignment that is not a power of two
+/// of at least 64 KiB, a window smaller than the size; 0 means "none" for
+/// each. A highest address past the user range is refused too (inferred).
+/// The placeholder types: `MEM_RESERVE_PLACEHOLDER` without `MEM_RESERVE`,
+/// with `MEM_COMMIT` or with a protection other than `PAGE_NOACCESS` is
+/// `STATUS_INVALID_PARAMETER` (observed); minwine has no placeholders, so
+/// a valid placeholder request is `STATUS_NOT_SUPPORTED`. The NUMA node
+/// is the dispatcher's to check; memory has no node affinity here.
+fn allocate_ex<H: Host>(
+    vm: &mut Vm<H>,
+    base: u64,
+    size: u64,
+    allocation_type: u32,
+    protect: u32,
+    extended: &ExtendedAllocation,
+) -> Result<(u64, u64), NtStatus> {
+    if allocation_type & (MEM_RESERVE_PLACEHOLDER | MEM_REPLACE_PLACEHOLDER) != 0 {
+        if allocation_type & MEM_RESERVE_PLACEHOLDER != 0
+            && (allocation_type & MEM_RESERVE == 0
+                || allocation_type & (MEM_COMMIT | MEM_REPLACE_PLACEHOLDER) != 0
+                || protect != PAGE_NOACCESS)
+        {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
+        return Err(NtStatus::NOT_SUPPORTED);
+    }
+    let Some(r) = extended.requirements else {
+        return allocate(vm, base, 0, size, allocation_type, protect);
+    };
+    if base != 0 || size == 0 {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    let window_end = match r.highest {
+        0 => u64::MAX,
+        h if h > HIGHEST_USER_ADDRESS || !(h + 1).is_multiple_of(ALLOCATION_GRANULARITY) => {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
+        h => h + 1,
+    };
+    let alignment = if r.alignment == 0 { ALLOCATION_GRANULARITY } else { r.alignment };
+    let size = size.checked_next_multiple_of(PAGE_SIZE).ok_or(NtStatus::INVALID_PARAMETER)?;
+    if !r.lowest.is_multiple_of(ALLOCATION_GRANULARITY)
+        || r.lowest >= window_end
+        || !alignment.is_power_of_two()
+        || alignment < ALLOCATION_GRANULARITY
+        || window_end - r.lowest < size
+    {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    // A new reservation: the requirements place it. Write watches, the
+    // resets, physical and large pages are not taken with them here.
+    if allocation_type & (MEM_WRITE_WATCH | MEM_PHYSICAL | MEM_LARGE_PAGES) != 0 {
+        return Err(NtStatus::NOT_SUPPORTED);
+    }
+    if allocation_type & !(MEM_COMMIT | MEM_RESERVE | MEM_TOP_DOWN) != 0
+        || allocation_type & (MEM_COMMIT | MEM_RESERVE) == 0
+    {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    let prot = protection(protect, MemType::Private)?;
+    let commit = (allocation_type & MEM_COMMIT != 0).then_some(prot);
+    let start = vm.reserve_in((r.lowest, window_end, alignment), size, prot, commit).map_err(protect_status)?;
+    Ok((start, size))
 }
 
 fn free<H: Host>(vm: &mut Vm<H>, base: u64, size: u64, free_type: u32) -> Result<(u64, u64), NtStatus> {

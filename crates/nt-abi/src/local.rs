@@ -6,7 +6,8 @@
 
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
 use nt_types::abi::{
-    ClientId, CountedReasonContextHead, Plain, TimerBasicInformation, TimerSetCoalescableTimerInfo, UserApcRecord,
+    ClientId, CountedReasonContextHead, MemAddressRequirements, MemExtendedParameter, Plain, TimerBasicInformation,
+    TimerSetCoalescableTimerInfo, UserApcRecord,
 };
 use nt_types::{Class, Handle, NtStatus, RawCall, Sysno};
 
@@ -40,6 +41,19 @@ pub enum LocalRequest {
         size: u64,
         allocation_type: u32,
         protect: u32,
+    },
+    /// `NtAllocateVirtualMemoryEx(ProcessHandle, *BaseAddress, *RegionSize,
+    /// AllocationType, PageProtection, ExtendedParameters, ParameterCount)`
+    /// (D838): the extended parameters copied in and checked for shape.
+    AllocateVirtualMemoryEx {
+        process: Handle,
+        base_ptr: GuestPtr<u64>,
+        base: u64,
+        size_ptr: GuestPtr<u64>,
+        size: u64,
+        allocation_type: u32,
+        protect: u32,
+        extended: ExtendedAllocation,
     },
     /// `NtFreeVirtualMemory(ProcessHandle, *BaseAddress, *RegionSize,
     /// FreeType)`.
@@ -495,6 +509,72 @@ fn thread_attributes(mem: &dyn GuestMemory, list: u64) -> Result<ThreadAttribute
     Ok((client_id, teb))
 }
 
+/// `MEM_ADDRESS_REQUIREMENTS`, copied in (D838).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AddressRequirements {
+    pub lowest: u64,
+    pub highest: u64,
+    pub alignment: u64,
+}
+
+/// What `NtAllocateVirtualMemoryEx`'s extended parameters ask (D838).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ExtendedAllocation {
+    pub requirements: Option<AddressRequirements>,
+    pub numa_node: Option<u32>,
+}
+
+/// The most extended parameters taken (an inferred bound: there are six
+/// types, each at most once).
+const MAX_EXTENDED_PARAMETERS: u64 = 16;
+
+/// Copy in and check `NtAllocateVirtualMemoryEx`'s `MEM_EXTENDED_PARAMETER`
+/// array (D838; native run 48995863837 of m11_filemem_probe): a count with
+/// a NULL array, a type 0 or past the last, reserved bits, a type given
+/// twice, or a NUMA node past a `ULONG` are `STATUS_INVALID_PARAMETER`; a
+/// NULL `MEM_ADDRESS_REQUIREMENTS` is an access violation. AttributeFlags
+/// 0 means nothing; other flags and the partition, user-physical and
+/// image-machine parameters are `STATUS_NOT_SUPPORTED` (inferred, D838).
+fn extended_allocation(mem: &dyn GuestMemory, array: u64, count: u64) -> Result<ExtendedAllocation, NtStatus> {
+    use nt_types::memory::*;
+    let mut out = ExtendedAllocation::default();
+    if count == 0 {
+        return Ok(out);
+    }
+    if array == 0 || count > MAX_EXTENDED_PARAMETERS {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    let raw = mem.read_vec(array, (count * MEM_EXTENDED_PARAMETER_SIZE) as usize)?;
+    let mut seen = 0u32;
+    for p in
+        raw.as_chunks::<{ MemExtendedParameter::SIZE }>().0.iter().filter_map(|p| MemExtendedParameter::read_from(p))
+    {
+        let (word, value) = (p.type_and_reserved, p.value);
+        let kind = word as u8;
+        if word >> 8 != 0 || kind == 0 || kind >= MEM_EXTENDED_PARAMETER_MAX || seen & (1 << kind) != 0 {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
+        seen |= 1 << kind;
+        match kind {
+            MEM_EXTENDED_PARAMETER_ADDRESS_REQUIREMENTS => {
+                let r = mem.read_vec(value, MemAddressRequirements::SIZE)?;
+                let r = MemAddressRequirements::read_from(&r).ok_or(NtStatus::ACCESS_VIOLATION)?;
+                out.requirements = Some(AddressRequirements {
+                    lowest: r.lowest_starting_address,
+                    highest: r.highest_ending_address,
+                    alignment: r.alignment,
+                });
+            }
+            MEM_EXTENDED_PARAMETER_NUMA_NODE => {
+                out.numa_node = Some(u32::try_from(value).map_err(|_| NtStatus::INVALID_PARAMETER)?);
+            }
+            MEM_EXTENDED_PARAMETER_ATTRIBUTE_FLAGS if value == 0 => {}
+            _ => return Err(NtStatus::NOT_SUPPORTED),
+        }
+    }
+    Ok(out)
+}
+
 /// Read an in/out `PVOID`/`SIZE_T` pointer: not NULL, 8-byte aligned,
 /// readable.
 fn in_out(mem: &dyn GuestMemory, addr: u64) -> Result<(GuestPtr<u64>, u64), NtStatus> {
@@ -601,6 +681,22 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
                 size,
                 allocation_type: a[4] as u32,
                 protect: a[5] as u32,
+            })
+        }
+        Sysno::NtAllocateVirtualMemoryEx => {
+            let (base_ptr, base) = in_out(mem, a[1])?;
+            let (size_ptr, size) = in_out(mem, a[2])?;
+            // ULONG ParameterCount: the upper half of the register is undefined.
+            let extended = extended_allocation(mem, a[5], u64::from(a[6] as u32))?;
+            Ok(LocalRequest::AllocateVirtualMemoryEx {
+                process: Handle(a[0]),
+                base_ptr,
+                base,
+                size_ptr,
+                size,
+                allocation_type: a[3] as u32,
+                protect: a[4] as u32,
+                extended,
             })
         }
         Sysno::NtFreeVirtualMemory => {

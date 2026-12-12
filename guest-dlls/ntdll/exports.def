@@ -30,6 +30,7 @@ NtAlertResumeThread
 NtQueueApcThreadEx
 NtAlertThreadByThreadId
 NtAllocateVirtualMemory
+NtAllocateVirtualMemoryEx
 NtCancelIoFile
 NtCancelIoFileEx
 NtCancelSynchronousIoFile
@@ -496,6 +497,7 @@ ZwAlertThreadByThreadId = NtAlertThreadByThreadId
 ZwAlertResumeThread = NtAlertResumeThread
 ZwQueueApcThreadEx = NtQueueApcThreadEx
 ZwAllocateVirtualMemory = NtAllocateVirtualMemory
+ZwAllocateVirtualMemoryEx = NtAllocateVirtualMemoryEx
 ZwCancelIoFile = NtCancelIoFile
 ZwCancelIoFileEx = NtCancelIoFileEx
 ZwCancelSynchronousIoFile = NtCancelSynchronousIoFile

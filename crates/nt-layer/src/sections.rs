@@ -533,6 +533,9 @@ struct ImageRequest {
     catalog: Option<(Arc<crate::share::Catalog>, (u64, u64))>,
 }
 
+/// The longest file an image section is made of (D840): 4 GiB less a byte.
+pub const MAX_IMAGE_FILE: u64 = u32::MAX as u64;
+
 /// Phase 2 of an image section: read, validate, lay out in a memfd, record
 /// in the catalog (D445).
 fn image_core(
@@ -544,6 +547,11 @@ fn image_core(
     use std::os::unix::fs::FileExt;
     let _io = f.io.lock().unwrap_or_else(|p| p.into_inner());
     let m = f.file.metadata().map_err(|e| host_status(&e))?;
+    // A file of 4 GiB or more is no image file (native run 48995863837,
+    // `overlay-4g`, D840), whatever it holds; it is not read.
+    if m.len() > MAX_IMAGE_FILE {
+        return Err(NtStatus::INVALID_FILE_FOR_SECTION);
+    }
     let len = usize::try_from(m.len()).map_err(|_| NtStatus::INVALID_IMAGE_FORMAT)?;
     let mut bytes = vec![0u8; len];
     f.file.read_exact_at(&mut bytes, 0).map_err(|e| host_status(&e))?;

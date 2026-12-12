@@ -1,0 +1,20 @@
+setup yes
+links-before 1
+link-w yes
+link-reads-same yes
+links-after 2
+links-of-new-name 2
+write-through-new yes
+old-name-sees-write yes
+link-existing-file no err=183
+existing-file-kept yes
+link-existing-directory no err=183
+link-missing-source no err=2
+link-missing-directory no err=3
+link-a yes
+link-a-reads-same yes
+links-three 3
+delete-first-name yes
+others-remain yes
+links-after-delete 2
+cleanup yes

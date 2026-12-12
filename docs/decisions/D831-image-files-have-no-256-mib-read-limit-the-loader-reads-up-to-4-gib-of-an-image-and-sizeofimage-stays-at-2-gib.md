@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-12
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D840
 - **Superseded by:** —
 
 **Decision.** The runtime reads image files (the process's exe at start,

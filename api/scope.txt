@@ -365,6 +365,17 @@ plan ntdll.dll RtlUserFiberStart M11
 # Before the broad `later` rules for ReOpenFile and CreateSymbolicLink*.
 plan kernel32.dll|kernelbase.dll|api-ms-win-core-file-*.dll ReOpenFile|CreateSymbolicLinkA|CreateSymbolicLinkW M11
 
+# ------------------------------------------------------- M11 three games: locales, VirtualAlloc2, hard links
+# D838: the locale and geo functions The Last of Us Part I imports
+# (CompareStringEx, GetNumberFormatEx) with their family, from native run
+# 48995863837; NtAllocateVirtualMemoryEx and VirtualAlloc2/FromApp
+# (EOSSDK-Win64-Shipping.dll). D839: CreateHardLinkA/W. Before the broad
+# `later` rules for them.
+plan kernel32.dll|kernelbase.dll|api-ms-win-core-*.dll GetNumberFormatW|GetNumberFormatEx|GetCurrencyFormatW|GetCurrencyFormatEx|GetDateFormatEx|GetTimeFormatEx|EnumSystemLocalesEx|CompareStringEx|ResolveLocaleName|GetUserGeoID|GetUserDefaultGeoName|GetGeoInfoW|GetGeoInfoEx M11
+plan ntdll.dll NtAllocateVirtualMemoryEx|ZwAllocateVirtualMemoryEx M11
+plan kernelbase.dll|api-ms-win-core-memory-*.dll VirtualAlloc2|VirtualAlloc2FromApp M11
+plan kernel32.dll|kernelbase.dll|api-ms-win-core-file-*.dll CreateHardLinkA|CreateHardLinkW M11
+
 # ------------------------------------------------------- M11 God of War CRT
 # D796: the ucrtbase and vcruntime140 functions God of War (2018) and
 # God of War Ragnarok import that minwine lacked (msvcp140's are M8's).

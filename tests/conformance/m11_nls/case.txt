@@ -1,0 +1,13 @@
+# M11, D838, self-checking (tests/guest-progs/m11_nls.c): the locale
+# functions The Last of Us Part I imports and minwine lacked
+# (CompareStringEx, GetNumberFormatEx) and their neighbours
+# (GetCurrencyFormatEx/W, GetNumberFormatW, GetDateFormatEx, GetTimeFormatEx,
+# EnumSystemLocalesEx, ResolveLocaleName, GetUserGeoID, GetGeoInfoW,
+# GetGeoInfoEx, GetUserDefaultGeoName), checked against native run
+# 48995863837 of m11_nls_probe (docs/m11-evidence/three-games/run-48995863837,
+# D107, D183, D838).
+exe = m11_nls.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

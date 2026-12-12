@@ -989,11 +989,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   clear a page's bit, protection changes keep it. Unlike Windows, a read
   that first touches a page and the untouched rest of a read request's
   buffer are not reported (D730); the current process only.
-- Images of any file size (M11, D831): exes and DLLs past 256 MiB load
-  (Hogwarts Legacy's exe is 368 MiB); the loader reads at most an image
-  file's first 4 GiB, which holds everything the PE format addresses, and
-  `SizeOfImage` past 2 GiB is `STATUS_INVALID_IMAGE_FORMAT`. Not observed
-  natively.
+- Images of any file size (M11, D831, D840): exes and DLLs past 256 MiB
+  load (Hogwarts Legacy's exe is 368 MiB). As native run 48995863837
+  shows, `SizeOfImage` 0x7FFFF000 and above is `STATUS_INVALID_IMAGE_FORMAT`
+  (193), and an image file of 4 GiB or more is
+  `STATUS_INVALID_FILE_FOR_SECTION` (193), neither read.
 - `ReOpenFile` and symbolic links (M11, D833), from native run 48995863837:
   a reopen through the handle with Windows' sharing and error answers;
   `CreateSymbolicLinkW`/`A` make `IO_REPARSE_TAG_SYMLINK` links (marked
@@ -1034,6 +1034,25 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   included (`0x10000000`, not `S_OK`). The Last of Us Part I asserts the
   result nonzero when it creates a thread. Inferred from the game and the
   SDK's definition, not observed natively; Wine agrees.
+- Locale numbers, currencies and geo data (M11, D838), from native run
+  48995863837, for en-US and the invariant locale: `GetNumberFormat*`,
+  `GetCurrencyFormat*`, `GetDateFormatEx`, `GetTimeFormatEx` (and the
+  invariant locale's date and time pictures in the W functions),
+  `EnumSystemLocalesEx`, `CompareStringEx`, `ResolveLocaleName`,
+  `GetUserGeoID`, `GetUserDefaultGeoName`, `GetGeoInfoW`/`Ex`. Other
+  locales are `ERROR_INVALID_PARAMETER`.
+- `NtAllocateVirtualMemoryEx` (syscall 173), `VirtualAlloc2` and
+  `VirtualAlloc2FromApp` (M11, D838): address requirements, a NUMA node,
+  zero attribute flags, with the run's errors; placeholders are
+  `ERROR_NOT_SUPPORTED`.
+- Hard links (M11, D839): `CreateHardLinkW`/`A` over
+  `FileLinkInformation` and host hard links. Not observed natively; the
+  golden is Wine's.
+- `minwine run` waits for every guest process of the run and exits with
+  the first one's code or signal (M11, D841), through a supervisor that
+  is a child subreaper.
+- The Steam bridge forwards SteamUtils010's `GetSteamUILanguage` and
+  SteamUser021's `GetAuthSessionTicket` (M11, D842).
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

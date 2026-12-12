@@ -872,6 +872,76 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 40, no_padding, plain)]
+    /// `NUMBERFMTW` (`winnls.h`). Today: kernelbase `nls.rs`
+    /// `caller_format` (D838) reads it whole.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NumberFmtW {
+        pub num_digits: u32 = 0,
+        pub leading_zero: u32 = 4,
+        pub grouping: u32 = 8,
+        /// The hole before `lpDecimalSep`.
+        pub _pad0: u32 = 12,
+        /// `LPWSTR lpDecimalSep`.
+        pub decimal_sep: u64 = 16,
+        /// `LPWSTR lpThousandSep`.
+        pub thousand_sep: u64 = 24,
+        pub negative_order: u32 = 32,
+        /// The hole at the end.
+        pub _pad1: u32 = 36,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 48, no_padding, plain)]
+    /// `CURRENCYFMTW` (`winnls.h`): [`NumberFmtW`]'s members, then
+    /// `PositiveOrder` in its end hole and `lpCurrencySymbol`. Today:
+    /// kernelbase `nls.rs` `currency_format` (D838) reads it whole.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CurrencyFmtW {
+        pub num_digits: u32 = 0,
+        pub leading_zero: u32 = 4,
+        pub grouping: u32 = 8,
+        pub _pad0: u32 = 12,
+        pub decimal_sep: u64 = 16,
+        pub thousand_sep: u64 = 24,
+        pub negative_order: u32 = 32,
+        pub positive_order: u32 = 36,
+        /// `LPWSTR lpCurrencySymbol`.
+        pub currency_symbol: u64 = 40,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// `MEM_EXTENDED_PARAMETER` (`winnt.h`): `Type` in the low 8 bits of
+    /// the first `DWORD64`, 56 reserved bits above it, then the value's
+    /// union (a `DWORD64`, a pointer, a handle or a `ULONG`). Today: nt-abi
+    /// `local.rs` `extended_allocation` (D838) reads the array.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MemExtendedParameter {
+        pub type_and_reserved: u64 = 0,
+        pub value: u64 = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// `MEM_ADDRESS_REQUIREMENTS` (`winnt.h`). Today: nt-abi `local.rs`
+    /// `extended_allocation` (D838).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MemAddressRequirements {
+        pub lowest_starting_address: u64 = 0,
+        pub highest_ending_address: u64 = 8,
+        pub alignment: u64 = 16,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 80, no_padding)]
     /// `FILEMUIINFO` (`winnls.h`): the fixed part, then `abBuffer`, where
     /// the variable data starts (the program's buffer goes on past 80).

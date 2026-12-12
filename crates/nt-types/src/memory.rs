@@ -27,6 +27,25 @@ pub const MEM_PHYSICAL: u32 = 0x40_0000;
 pub const MEM_IMAGE: u32 = 0x100_0000;
 pub const MEM_RESET_UNDO: u32 = 0x100_0000;
 pub const MEM_LARGE_PAGES: u32 = 0x2000_0000;
+/// The placeholder allocation types (`VirtualAlloc2`, D838).
+pub const MEM_REPLACE_PLACEHOLDER: u32 = 0x4000;
+pub const MEM_RESERVE_PLACEHOLDER: u32 = 0x4_0000;
+
+/// `MEM_EXTENDED_PARAMETER_TYPE` (`winnt.h`): an extended parameter's
+/// `Type`, its low 8 bits; the other 56 are reserved, 0 (D838).
+pub const MEM_EXTENDED_PARAMETER_ADDRESS_REQUIREMENTS: u8 = 1;
+pub const MEM_EXTENDED_PARAMETER_NUMA_NODE: u8 = 2;
+pub const MEM_EXTENDED_PARAMETER_PARTITION_HANDLE: u8 = 3;
+pub const MEM_EXTENDED_PARAMETER_USER_PHYSICAL_HANDLE: u8 = 4;
+pub const MEM_EXTENDED_PARAMETER_ATTRIBUTE_FLAGS: u8 = 5;
+pub const MEM_EXTENDED_PARAMETER_IMAGE_MACHINE: u8 = 6;
+/// `MemExtendedParameterMax`: the first value that is not a type.
+pub const MEM_EXTENDED_PARAMETER_MAX: u8 = 7;
+/// `sizeof(MEM_EXTENDED_PARAMETER)`: the type word and a 64-bit value.
+pub const MEM_EXTENDED_PARAMETER_SIZE: u64 = 16;
+/// `sizeof(MEM_ADDRESS_REQUIREMENTS)`: LowestStartingAddress,
+/// HighestEndingAddress, Alignment.
+pub const MEM_ADDRESS_REQUIREMENTS_SIZE: u64 = 24;
 
 /// `GetWriteWatch`'s and `NtGetWriteWatch`'s one flag: reset the pages
 /// returned (D730).

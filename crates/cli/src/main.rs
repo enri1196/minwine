@@ -286,6 +286,22 @@ fn load(path: &PathBuf) -> Result<pe::Image, String> {
 }
 
 fn run(o: RunOpts) -> ExitCode {
+    // D841: this process stays until every guest process of the run has
+    // ended and ends as the program did; a child runs the program. Still
+    // one thread here, as the fork needs.
+    match sys::supervise::fork_root() {
+        Ok(sys::supervise::Role::Root) => {}
+        Ok(sys::supervise::Role::Supervisor(s)) => {
+            // Guest processes run the private child entry (D278).
+            let guest = std::env::current_exe()
+                .ok()
+                .map(|e| e.with_file_name("minwine-child"))
+                .map(|g| g.canonicalize().unwrap_or(g));
+            let ending = s.wait(|pid| guest.as_deref().is_some_and(|g| sys::supervise::runs(pid, g)));
+            sys::supervise::end_as(ending)
+        }
+        Err(e) => eprintln!("minwine: no supervisor ({e}): the run ends with its first process"),
+    }
     if let Err(e) = sys::terminal::initialize(o.status_fd) {
         eprintln!("minwine: --status-fd: {e}");
         return ExitCode::from(2);

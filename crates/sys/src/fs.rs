@@ -45,6 +45,7 @@ pub const ENOSPC: i32 = Errno::NOSPC.raw_os_error();
 pub const EXDEV: i32 = Errno::XDEV.raw_os_error();
 pub const ENOTEMPTY: i32 = Errno::NOTEMPTY.raw_os_error();
 pub const EBUSY: i32 = Errno::BUSY.raw_os_error();
+pub const EPERM: i32 = Errno::PERM.raw_os_error();
 
 /// Most entries [`list_dir`] returns, so a huge host directory cannot
 /// exhaust the broker's memory (plan §8, invariant 5).
@@ -305,6 +306,14 @@ pub fn rename_in(
     let (from, to) = (single_component(from)?, single_component(to)?);
     let flags = if replace { RenameFlags::empty() } else { RenameFlags::NOREPLACE };
     Ok(rustix::fs::renameat_with(from_dir, from.as_c_str(), to_dir, to.as_c_str(), flags)?)
+}
+
+/// Give the file `from` in `from_dir` the further name `to` in `to_dir`
+/// (single components): a hard link (`linkat`). A symlink `from` is linked
+/// itself, not followed; an existing `to` fails with `EEXIST`.
+pub fn link_in(from_dir: BorrowedFd<'_>, from: &[u8], to_dir: BorrowedFd<'_>, to: &[u8]) -> io::Result<()> {
+    let (from, to) = (single_component(from)?, single_component(to)?);
+    Ok(rustix::fs::linkat(from_dir, from.as_c_str(), to_dir, to.as_c_str(), AtFlags::empty())?)
 }
 
 /// The names in the directory `dir`, without `.` and `..`. Reads through a
@@ -643,6 +652,27 @@ mod tests {
         let sub = std::fs::File::open(d.join("dir")).unwrap();
         unlink_in(sub.as_fd(), b"f", false).unwrap();
         unlink_in(r, b"dir", true).unwrap();
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn hard_links_are_further_names_of_one_file() {
+        let d = scratch("hardlink");
+        std::fs::write(d.join("f"), b"one").unwrap();
+        std::fs::write(d.join("taken"), b"").unwrap();
+        std::os::unix::fs::symlink("f", d.join("sym")).unwrap();
+        let root = std::fs::File::open(&d).unwrap();
+        let r = root.as_fd();
+        link_in(r, b"f", r, b"g").unwrap();
+        std::fs::write(d.join("g"), b"two").unwrap();
+        assert_eq!(std::fs::read(d.join("f")).unwrap(), b"two", "one file, two names");
+        assert_eq!(stat_in(r, b"f").unwrap().nlink, 2);
+        assert_eq!(link_in(r, b"f", r, b"taken").unwrap_err().raw_os_error(), Some(EEXIST));
+        assert_eq!(link_in(r, b"f", r, b"a/b").unwrap_err().raw_os_error(), Some(EINVAL));
+        assert_eq!(link_in(r, b"missing", r, b"h").unwrap_err().raw_os_error(), Some(ENOENT));
+        // The symlink itself gets the name.
+        link_in(r, b"sym", r, b"sym2").unwrap();
+        assert_eq!(std::fs::read_link(d.join("sym2")).unwrap(), std::path::Path::new("f"));
         std::fs::remove_dir_all(&d).unwrap();
     }
 

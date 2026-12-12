@@ -55,6 +55,8 @@ CreateFileA
 CreateFileMappingA
 CreateFileMappingW
 CreateFileW
+CreateHardLinkA
+CreateHardLinkW
 CreateIoCompletionPort
 CreateMutexA
 CreateMutexExA
@@ -693,6 +695,8 @@ VerifyVersionInfoW
 VirtualAlloc
 VirtualAllocEx
 VirtualAllocExNuma
+VirtualAlloc2
+VirtualAlloc2FromApp
 VirtualFree
 VirtualFreeEx
 VirtualLock
@@ -842,6 +846,19 @@ CompareStringA
 CompareStringW
 GetDateFormatW
 GetTimeFormatW
+GetDateFormatEx
+GetTimeFormatEx
+GetNumberFormatW
+GetNumberFormatEx
+GetCurrencyFormatW
+GetCurrencyFormatEx
+EnumSystemLocalesEx
+CompareStringEx
+ResolveLocaleName
+GetUserGeoID
+GetUserDefaultGeoName
+GetGeoInfoW
+GetGeoInfoEx
 LCMapStringW
 LCMapStringEx
     FindResourceA

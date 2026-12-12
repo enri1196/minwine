@@ -224,17 +224,22 @@ fn retired_transport_entry_points_are_usage_errors() {
 }
 
 #[test]
-fn the_guest_runs_in_this_process_and_host_signals_keep_their_identity() {
+fn the_guest_runs_in_one_root_process_and_host_signals_keep_their_identity() {
     use std::os::unix::process::ExitStatusExt;
     let exe = scratch_exe("spin.exe", &min_with_code(&common::SPIN));
     let mut child = KillOnDrop(minwine().arg(&exe).stderr(Stdio::piped()).spawn().unwrap());
-    wait_started(&mut child.0);
+    let root = wait_started(&mut child.0);
+    // `minwine run` supervises one root (D841), which runs the runtime and
+    // the guest in its own process: it starts no runtime child.
     let pid = child.0.id();
-    for task in std::fs::read_dir(format!("/proc/{pid}/task")).unwrap() {
+    assert_eq!(common::children_of(pid), [root]);
+    for task in std::fs::read_dir(format!("/proc/{root}/task")).unwrap() {
         let tid = task.unwrap().file_name();
-        let children = std::fs::read_to_string(format!("/proc/{pid}/task/{}/children", tid.to_string_lossy())).unwrap();
+        let children =
+            std::fs::read_to_string(format!("/proc/{root}/task/{}/children", tid.to_string_lossy())).unwrap();
         assert!(children.trim().is_empty(), "minwine spawned a runtime child: {children}");
     }
+    // A signal to `minwine run` reaches the guest, and the run ends by it.
     assert!(Command::new("kill").args(["-TERM", &pid.to_string()]).status().unwrap().success());
     assert_eq!(child.0.wait().unwrap().signal(), Some(15));
 }

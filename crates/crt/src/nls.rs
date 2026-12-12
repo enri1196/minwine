@@ -462,6 +462,249 @@ pub fn cstr(o: Ordering) -> i32 {
     }
 }
 
+// ------------------------------------------------------------ D838: invariant data, numbers, currency
+
+/// The invariant locale's pictures and currency symbol (native run
+/// 48995863837 of m11_nls_probe, D838). Its numbers, separators, orders,
+/// day and month names and AM/PM are English (United States)'s.
+pub const INVARIANT_SHORT_DATE: &str = "MM/dd/yyyy";
+pub const INVARIANT_LONG_DATE: &str = "dddd, dd MMMM yyyy";
+pub const INVARIANT_YEAR_MONTH: &str = "yyyy MMMM";
+pub const INVARIANT_TIME_FORMAT: &str = "HH:mm:ss";
+pub const INVARIANT_CURRENCY: &str = "\u{a4}";
+/// English (United States)'s LOCALE_SCURRENCY.
+pub const EN_US_CURRENCY: &str = "$";
+
+/// The number part of a NUMBERFMTW or CURRENCYFMTW.
+#[derive(Clone, Copy, Debug)]
+pub struct NumberFormat<'a> {
+    pub digits: u32,
+    pub leading_zero: u32,
+    pub grouping: u32,
+    pub decimal: &'a [u16],
+    pub thousand: &'a [u16],
+}
+
+/// Both locales' NUMBERFMT: 2 digits, a leading zero, groups of three,
+/// "." and "," (LOCALE_IDIGITS, LOCALE_ILZERO, LOCALE_SGROUPING "3;0").
+pub const DECIMAL: [u16; 1] = [b'.' as u16];
+pub const THOUSAND: [u16; 1] = [b',' as u16];
+pub const LOCALE_NUMBER: NumberFormat<'static> =
+    NumberFormat { digits: 2, leading_zero: 1, grouping: 3, decimal: &DECIMAL, thousand: &THOUSAND };
+/// LOCALE_INEGNUMBER, LOCALE_ICURRENCY and LOCALE_INEGCURR of both locales.
+pub const LOCALE_NEGATIVE_NUMBER: u32 = 1;
+pub const LOCALE_POSITIVE_CURRENCY: u32 = 0;
+pub const LOCALE_NEGATIVE_CURRENCY: u32 = 0;
+
+/// Whether a caller's format is one Windows takes (run 48995863837): at
+/// most 9 digits, LeadingZero 0 or 1, separators of 1 to 3 units.
+pub fn valid_number_format(f: &NumberFormat) -> bool {
+    f.digits <= 9 && f.leading_zero <= 1 && (1..=3).contains(&f.decimal.len()) && (1..=3).contains(&f.thousand.len())
+}
+
+/// The digits a value can have here (an inferred bound; Windows formats a
+/// 30-digit integer, run 48995863837).
+const MAX_DIGITS: usize = 400;
+
+/// A value parsed and rounded to its fraction digits.
+#[derive(Debug)]
+pub struct Rounded {
+    negative: bool,
+    /// The integer digits, then the fraction digits, from `start`.
+    d: [u8; MAX_DIGITS + 1],
+    start: usize,
+    int_len: usize,
+    frac: usize,
+}
+
+fn digit(c: u16) -> Option<u8> {
+    if (u16::from(b'0')..=u16::from(b'9')).contains(&c) { Some((c - u16::from(b'0')) as u8) } else { None }
+}
+
+/// Parse the value string of GetNumberFormat/GetCurrencyFormat (`len`
+/// units of `v`) and round it to `frac` fraction digits. Run 48995863837:
+/// an optional leading '-', digits, optionally '.' and digits, at least one
+/// digit; '+', blanks, exponents or other characters fail. Rounding is
+/// decimal half-up (1.005 is 1.01, 2.675 is 2.68), and a value that rounds
+/// to zero loses its sign ("-0.004" is "0.00").
+pub fn parse_number(v: impl Fn(usize) -> u16, len: usize, frac: usize) -> Option<Rounded> {
+    let negative = len > 0 && v(0) == u16::from(b'-');
+    let mut i = usize::from(negative);
+    let mut int_start = i;
+    while i < len && digit(v(i)).is_some() {
+        i += 1;
+    }
+    let int_end = i;
+    let (mut frac_start, mut frac_end) = (i, i);
+    if i < len && v(i) == u16::from(b'.') {
+        i += 1;
+        frac_start = i;
+        while i < len && digit(v(i)).is_some() {
+            i += 1;
+        }
+        frac_end = i;
+    }
+    if i != len || (int_end == int_start && frac_end == frac_start) {
+        return None;
+    }
+    while int_start < int_end && v(int_start) == u16::from(b'0') {
+        int_start += 1;
+    }
+    let int_len = int_end - int_start;
+    if int_len + frac >= MAX_DIGITS {
+        return None;
+    }
+    let mut r = Rounded { negative, d: [0; MAX_DIGITS + 1], start: 1, int_len, frac };
+    for k in 0..int_len {
+        r.d[1 + k] = digit(v(int_start + k)).unwrap_or(0);
+    }
+    for k in 0..frac {
+        let at = frac_start + k;
+        r.d[1 + int_len + k] = if at < frac_end { digit(v(at)).unwrap_or(0) } else { 0 };
+    }
+    let next = frac_start + frac;
+    if next < frac_end && digit(v(next)).unwrap_or(0) >= 5 {
+        let mut k = int_len + frac;
+        loop {
+            if k == 0 {
+                // Every digit was 9: the carry is a new leading 1.
+                r.d[0] = 1;
+                r.start = 0;
+                r.int_len += 1;
+                break;
+            }
+            if r.d[k] == 9 {
+                r.d[k] = 0;
+                k -= 1;
+            } else {
+                r.d[k] += 1;
+                break;
+            }
+        }
+    }
+    r.negative = negative && r.d[r.start..r.start + r.int_len + r.frac].iter().any(|&x| x != 0);
+    Some(r)
+}
+
+/// Whether a separator goes before the integer digit with `n` digits to
+/// its right, by the NUMBERFMT Grouping (run 48995863837): its decimal
+/// digits are the group sizes from the right; a final 0 stops repetition,
+/// otherwise the last size repeats ("32" 12,34,56,78,901; "320"
+/// 123456,78,901). A 0 before the end ends the groups (inferred).
+fn group_boundary(grouping: u32, n: usize) -> bool {
+    let mut sizes = [0usize; 10];
+    let mut count = 0;
+    let mut g = grouping;
+    while g != 0 {
+        sizes[count] = (g % 10) as usize;
+        g /= 10;
+        count += 1;
+    }
+    sizes[..count].reverse();
+    let mut repeat = true;
+    if let Some(zero) = sizes[..count].iter().position(|&s| s == 0) {
+        count = zero;
+        repeat = false;
+    }
+    if count == 0 {
+        return false;
+    }
+    let mut at = 0;
+    for &s in &sizes[..count] {
+        at += s;
+        if at == n {
+            return true;
+        }
+        if at > n {
+            return false;
+        }
+    }
+    let last = sizes[count - 1];
+    repeat && n > at && (n - at).is_multiple_of(last)
+}
+
+fn put_units(out: &mut impl FnMut(u16), s: &[u16]) {
+    s.iter().for_each(|&c| out(c));
+}
+
+/// The absolute value of `r` by `f`'s digits, separators and grouping.
+fn put_magnitude(r: &Rounded, f: &NumberFormat, out: &mut impl FnMut(u16)) {
+    let int = &r.d[r.start..r.start + r.int_len];
+    if int.is_empty() {
+        if f.leading_zero != 0 {
+            out(u16::from(b'0'));
+        }
+    } else {
+        for (i, &x) in int.iter().enumerate() {
+            if i > 0 && group_boundary(f.grouping, int.len() - i) {
+                put_units(out, f.thousand);
+            }
+            out(u16::from(b'0') + u16::from(x));
+        }
+    }
+    if r.frac > 0 {
+        put_units(out, f.decimal);
+        for &x in &r.d[r.start + r.int_len..r.start + r.int_len + r.frac] {
+            out(u16::from(b'0') + u16::from(x));
+        }
+    }
+}
+
+/// Lay out a pattern: `n` the magnitude, `$` the symbol, `-` the sign;
+/// anything else is itself.
+fn put_pattern(pattern: &str, r: &Rounded, f: &NumberFormat, symbol: &[u16], out: &mut impl FnMut(u16)) {
+    for b in pattern.bytes() {
+        match b {
+            b'n' => put_magnitude(r, f, out),
+            b'$' => put_units(out, symbol),
+            c => out(u16::from(c)),
+        }
+    }
+}
+
+/// NUMBERFMT NegativeOrder 0 to 4 (Learn's table; run 48995863837).
+const NUMBER_NEGATIVE: [&str; 5] = ["(n)", "-n", "- n", "n-", "n -"];
+/// CURRENCYFMT PositiveOrder 0 to 3 and NegativeOrder 0 to 15 (run
+/// 48995863837).
+const CURRENCY_POSITIVE: [&str; 4] = ["$n", "n$", "$ n", "n $"];
+const CURRENCY_NEGATIVE: [&str; 16] = [
+    "($n)", "-$n", "$-n", "$n-", "(n$)", "-n$", "n-$", "n$-", "-n $", "-$ n", "n $-", "$ n-", "$ -n", "n- $", "($ n)",
+    "(n $)",
+];
+
+/// Whether NUMBERFMT's NegativeOrder is valid.
+pub fn valid_number_order(negative: u32) -> bool {
+    (negative as usize) < NUMBER_NEGATIVE.len()
+}
+
+/// Whether CURRENCYFMT's orders are valid.
+pub fn valid_currency_orders(positive: u32, negative: u32) -> bool {
+    (positive as usize) < CURRENCY_POSITIVE.len() && (negative as usize) < CURRENCY_NEGATIVE.len()
+}
+
+/// GetNumberFormat's text for a parsed value (orders already checked).
+pub fn put_number(r: &Rounded, f: &NumberFormat, negative_order: u32, out: &mut impl FnMut(u16)) {
+    let pattern = if r.negative { NUMBER_NEGATIVE[negative_order as usize % NUMBER_NEGATIVE.len()] } else { "n" };
+    put_pattern(pattern, r, f, &[], out);
+}
+
+/// GetCurrencyFormat's text for a parsed value (orders already checked).
+pub fn put_currency(
+    r: &Rounded,
+    f: &NumberFormat,
+    positive: u32,
+    negative: u32,
+    symbol: &[u16],
+    out: &mut impl FnMut(u16),
+) {
+    let pattern = if r.negative {
+        CURRENCY_NEGATIVE[negative as usize % CURRENCY_NEGATIVE.len()]
+    } else {
+        CURRENCY_POSITIVE[positive as usize % CURRENCY_POSITIVE.len()]
+    };
+    put_pattern(pattern, r, f, symbol, out);
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;
@@ -537,6 +780,135 @@ mod tests {
         // Counts are explicit: one unit of each compares equal.
         assert_eq!(cstr(compare(at(ab), 1, at(ac), 1, 0)), CSTR_EQUAL);
         assert_eq!(cstr(compare(at(ab), 0, at(ac), 0, 0)), CSTR_EQUAL);
+    }
+
+    fn number_str(value: &str, f: &NumberFormat, order: u32) -> Option<String> {
+        let v = units(value);
+        let r = parse_number(|i| v[i], v.len(), f.digits as usize)?;
+        let mut out = Vec::new();
+        put_number(&r, f, order, &mut |c| out.push(c));
+        Some(String::from_utf16(&out).unwrap())
+    }
+
+    fn currency_str(value: &str, f: &NumberFormat, pos: u32, neg: u32, symbol: &str) -> String {
+        let (v, s) = (units(value), units(symbol));
+        let r = parse_number(|i| v[i], v.len(), f.digits as usize).unwrap();
+        let mut out = Vec::new();
+        put_currency(&r, f, pos, neg, &s, &mut |c| out.push(c));
+        String::from_utf16(&out).unwrap()
+    }
+
+    // Native run 48995863837, m11_nls_probe (D838).
+    #[test]
+    fn numbers() {
+        let f = LOCALE_NUMBER;
+        let n = |v: &str| number_str(v, &f, LOCALE_NEGATIVE_NUMBER);
+        assert_eq!(n("1234567.891").as_deref(), Some("1,234,567.89"));
+        assert_eq!(n("-1234.5").as_deref(), Some("-1,234.50"));
+        assert_eq!(n(".5").as_deref(), Some("0.50"));
+        assert_eq!(n("-0").as_deref(), Some("0.00"));
+        assert_eq!(n("999.999").as_deref(), Some("1,000.00"));
+        assert_eq!(n("-.25").as_deref(), Some("-0.25"));
+        assert_eq!(n("00012.3400").as_deref(), Some("12.34"));
+        assert_eq!(n("1.005").as_deref(), Some("1.01"));
+        assert_eq!(n("2.675").as_deref(), Some("2.68"));
+        assert_eq!(n("9.995").as_deref(), Some("10.00"));
+        assert_eq!(
+            n("123456789012345678901234567890.123").as_deref(),
+            Some("123,456,789,012,345,678,901,234,567,890.12")
+        );
+        for bad in ["12a", "1e5", "", " 12", "+12", "-", "."] {
+            assert_eq!(n(bad), None, "{bad}");
+        }
+        let with = |digits: u32, v: &str| number_str(v, &NumberFormat { digits, ..f }, 1);
+        assert_eq!(with(0, "0.5").as_deref(), Some("1"));
+        assert_eq!(with(0, "-2.5").as_deref(), Some("-3"));
+        assert_eq!(with(0, "-0.004").as_deref(), Some("0"));
+        assert_eq!(with(0, "999.999").as_deref(), Some("1,000"));
+        assert_eq!(with(1, "1.015").as_deref(), Some("1.0"));
+        assert_eq!(with(3, "-0.004").as_deref(), Some("-0.004"));
+        assert_eq!(with(9, "0.0001").as_deref(), Some("0.000100000"));
+        let lz = NumberFormat { leading_zero: 0, ..f };
+        assert_eq!(number_str("0.5", &lz, 1).as_deref(), Some(".50"));
+        assert_eq!(number_str("-0.5", &lz, 1).as_deref(), Some("-.50"));
+        let orders = ["(1,234.50)", "-1,234.50", "- 1,234.50", "1,234.50-", "1,234.50 -"];
+        for (o, want) in orders.iter().enumerate() {
+            assert_eq!(number_str("-1234.5", &f, o as u32).as_deref(), Some(*want));
+        }
+        assert!(valid_number_order(4) && !valid_number_order(5));
+        let grouping = [
+            (0, "12345678901.50"),
+            (3, "12,345,678,901.50"),
+            (32, "12,34,56,78,901.50"),
+            (30, "12345678,901.50"),
+            (320, "123456,78,901.50"),
+            (330, "12345,678,901.50"),
+            (3210, "12345,6,78,901.50"),
+            (4, "123,4567,8901.50"),
+            (9, "12,345678901.50"),
+            (10, "1234567890,1.50"),
+            (99, "12,345678901.50"),
+        ];
+        for (g, want) in grouping {
+            assert_eq!(number_str("12345678901.5", &NumberFormat { grouping: g, ..f }, 1).as_deref(), Some(want));
+        }
+        let sep = units("abcd");
+        assert!(valid_number_format(&f));
+        assert!(!valid_number_format(&NumberFormat { digits: 10, ..f }));
+        assert!(!valid_number_format(&NumberFormat { leading_zero: 2, ..f }));
+        assert!(!valid_number_format(&NumberFormat { decimal: &sep, ..f }));
+        assert!(!valid_number_format(&NumberFormat { thousand: &[], ..f }));
+    }
+
+    #[test]
+    fn currency() {
+        let f = LOCALE_NUMBER;
+        let c = |v: &str, p: u32, n: u32| currency_str(v, &f, p, n, "$");
+        assert_eq!(c("1234567.891", 0, 0), "$1,234,567.89");
+        assert_eq!(c("-1234.5", 0, 0), "($1,234.50)");
+        assert_eq!(currency_str("-1234.5", &f, 0, 0, INVARIANT_CURRENCY), "(\u{a4}1,234.50)");
+        let positive = ["$1,234.50", "1,234.50$", "$ 1,234.50", "1,234.50 $"];
+        for (o, want) in positive.iter().enumerate() {
+            assert_eq!(c("1234.5", o as u32, 0), *want);
+        }
+        let negative = [
+            "($1,234.50)",
+            "-$1,234.50",
+            "$-1,234.50",
+            "$1,234.50-",
+            "(1,234.50$)",
+            "-1,234.50$",
+            "1,234.50-$",
+            "1,234.50$-",
+            "-1,234.50 $",
+            "-$ 1,234.50",
+            "1,234.50 $-",
+            "$ 1,234.50-",
+            "$ -1,234.50",
+            "1,234.50- $",
+            "($ 1,234.50)",
+            "(1,234.50 $)",
+        ];
+        for (o, want) in negative.iter().enumerate() {
+            assert_eq!(c("-1234.5", 0, o as u32), *want);
+        }
+        assert!(valid_currency_orders(3, 15) && !valid_currency_orders(4, 0) && !valid_currency_orders(0, 16));
+        assert_eq!(currency_str("1234.5", &f, 3, 0, "EUR"), "1,234.50 EUR");
+        assert_eq!(currency_str("1234.5", &f, 3, 0, ""), "1,234.50 ");
+        assert_eq!(currency_str("2.5", &NumberFormat { digits: 0, ..f }, 3, 0, "$"), "3 $");
+    }
+
+    #[test]
+    fn invariant_pictures() {
+        let d = date(2024, 2, 29).unwrap();
+        assert_eq!(date_str(INVARIANT_SHORT_DATE, &d), "02/29/2024");
+        assert_eq!(date_str(INVARIANT_LONG_DATE, &d), "Thursday, 29 February 2024");
+        assert_eq!(date_str(INVARIANT_YEAR_MONTH, &d), "2024 February");
+        assert_eq!(time_str(INVARIANT_TIME_FORMAT, 13, 5, 9, 0), "13:05:09");
+        assert_eq!(time_str(INVARIANT_TIME_FORMAT, 0, 30, 0, 0), "00:30:00");
+        assert_eq!(time_str(INVARIANT_TIME_FORMAT, 13, 5, 9, TIME_NOSECONDS), "13:05");
+        assert_eq!(time_str(INVARIANT_TIME_FORMAT, 0, 30, 0, TIME_NOMINUTESORSECONDS), "00");
+        assert_eq!(time_str(INVARIANT_TIME_FORMAT, 13, 5, 9, TIME_FORCE24HOURFORMAT), "13:05:09");
     }
 
     #[test]

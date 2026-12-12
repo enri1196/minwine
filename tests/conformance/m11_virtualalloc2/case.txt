@@ -1,0 +1,11 @@
+# M11, D838, self-checking (tests/guest-progs/m11_virtualalloc2.c):
+# VirtualAlloc2, VirtualAlloc2FromApp and NtAllocateVirtualMemoryEx (syscall
+# 173) with address requirements, NUMA nodes, attribute flags and the
+# placeholder checks, against native run 48995863837 of m11_filemem_probe
+# (docs/m11-evidence/three-games/run-48995863837, D838). A valid
+# placeholder request is ERROR_NOT_SUPPORTED here (D838).
+exe = m11_virtualalloc2.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

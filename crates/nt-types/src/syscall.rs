@@ -327,6 +327,10 @@ syscalls! {
     // D837: a host extension the embedder registered (`nt_types::extension`):
     // extension id, operation, argument block, its size, result slot.
     172 MinwineExtension            Local   5;
+    // D838: VirtualAlloc2's call (M11, The Last of Us Part I's EOS SDK):
+    // `Local`, on the VA manager, with its address requirements and NUMA
+    // node parameters.
+    173 NtAllocateVirtualMemoryEx   Local   7;
 }
 
 impl Sysno {
@@ -559,7 +563,11 @@ mod tests {
         assert_eq!(Sysno::from_raw(172), Some(Sysno::MinwineExtension));
         assert_eq!(Sysno::MinwineExtension.desc().class, Class::Local);
         assert_eq!(Sysno::MinwineExtension.desc().argc, 5);
-        assert_eq!(Sysno::from_raw(173), None);
+        // D838: appended after 172.
+        assert_eq!(Sysno::from_raw(173), Some(Sysno::NtAllocateVirtualMemoryEx));
+        assert_eq!(Sysno::NtAllocateVirtualMemoryEx.desc().class, Class::Local);
+        assert_eq!(Sysno::NtAllocateVirtualMemoryEx.desc().argc, 7);
+        assert_eq!(Sysno::from_raw(174), None);
     }
 
     #[test]

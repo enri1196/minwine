@@ -90,6 +90,10 @@ cargo run -p cli -- doctor          # what this host supports
 | `--app-id ID` | the windows' app id (default `minwine.<exe name>`, D375, D400) |
 | `--status-fd N` | report the terminal NTSTATUS on an inherited pipe (`docs/abi.md`) |
 
+`minwine run` returns when the last process the program started has ended,
+with the first process's exit code (D841), so a launcher that exits early
+does not end the run.
+
 The initial directory is the executable's real directory. Built DLLs missing
 from the prefix are copied in; existing ones are kept, so use `--system32`
 for development builds. `minwine desktop-entry app.exe` prints a `.desktop`

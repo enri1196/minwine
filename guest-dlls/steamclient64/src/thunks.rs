@@ -534,8 +534,8 @@ pub extern "system" fn s3_22(_this: u64) -> u64 {
     unbridged(3, 22)
 }
 
-pub extern "system" fn s3_23(_this: u64) -> u64 {
-    unbridged(3, 23)
+pub extern "system" fn s3_23(this: u64) -> u64 {
+    forward(3, 23, this, &[])
 }
 
 pub extern "system" fn s3_24(_this: u64) -> u64 {
@@ -1656,8 +1656,8 @@ pub extern "system" fn s12_12(_this: u64) -> u64 {
     unbridged(12, 12)
 }
 
-pub extern "system" fn s12_13(_this: u64) -> u64 {
-    unbridged(12, 13)
+pub extern "system" fn s12_13(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
+    forward(12, 13, this, &[a0, a1, a2])
 }
 
 pub extern "system" fn s12_14(_this: u64) -> u64 {

@@ -80,15 +80,24 @@ pub const READ_STDIN: [u8; 140] = [
     0x33, 0x00, 0x00, 0x00, 0x48, 0x81, 0xc4, 0xd8, 0x00, 0x00, 0x00, 0xc3,
 ];
 
-/// Wait until the runtime has started its guest and clock host threads.
+/// The children of process `pid` (its main thread's).
+pub fn children_of(pid: u32) -> Vec<u32> {
+    let list = std::fs::read_to_string(format!("/proc/{pid}/task/{pid}/children")).unwrap_or_default();
+    list.split_whitespace().filter_map(|p| p.parse().ok()).collect()
+}
+
+/// Wait until the runtime has started its guest and clock host threads in
+/// the root, `minwine run`'s one child (D841); returns the root's pid.
 /// This also proves the launcher has exec'd the actual minwine process.
-pub fn wait_started(child: &mut std::process::Child) {
+pub fn wait_started(child: &mut std::process::Child) -> u32 {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         assert!(child.try_wait().unwrap().is_none(), "minwine exited before startup");
-        let tasks = std::fs::read_dir(format!("/proc/{}/task", child.id())).unwrap().count();
-        if tasks >= 3 {
-            return;
+        if let [root] = children_of(child.id())[..] {
+            let tasks = std::fs::read_dir(format!("/proc/{root}/task")).map_or(0, |d| d.count());
+            if tasks >= 3 {
+                return root;
+            }
         }
         assert!(Instant::now() < deadline, "minwine never started its guest threads");
         std::thread::sleep(Duration::from_millis(5));

@@ -433,3 +433,80 @@ fn pending_delete_names_are_bounded() {
     assert!(!host(&a, "work/n0").exists());
     assert_eq!(records(&mut a), (0, 0));
 }
+
+/// `FileLinkInformation` to the NT path `path` (`ReplaceIfExists` as the
+/// union's low byte).
+fn link_nt(t: &mut T, h: Handle, path: &str, replace: bool) -> NtStatus {
+    let units: Vec<u8> = path.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let mut d = vec![0u8; 20];
+    d[0] = replace as u8;
+    d[16..20].copy_from_slice(&(units.len() as u32).to_le_bytes());
+    d.extend(units);
+    set(t, h, ic::FILE_LINK_INFORMATION, &d)
+}
+
+fn link(t: &mut T, h: Handle, rel: &str, replace: bool) -> NtStatus {
+    link_nt(t, h, &format!(r"\??\C:\{}", rel.replace('/', r"\")), replace)
+}
+
+/// D839: a hard link is a further name of one host file.
+#[test]
+fn a_link_is_a_further_name_and_replaces_only_when_asked() {
+    use std::os::unix::fs::MetadataExt;
+    let (mut a, mut b) = pair("link");
+    std::fs::write(host(&a, "work/src"), b"src").unwrap();
+    std::fs::write(host(&a, "work/taken"), b"taken").unwrap();
+    std::fs::create_dir(host(&a, "work/dir")).unwrap();
+    // No right on the file is needed for a further name.
+    let s = held(&mut a, "work/src", acc::FILE_READ_ATTRIBUTES, ALL);
+    assert_eq!(link(&mut a, s, "work/new", false), NtStatus::SUCCESS);
+    assert_eq!(
+        std::fs::metadata(host(&a, "work/new")).unwrap().ino(),
+        std::fs::metadata(host(&a, "work/src")).unwrap().ino()
+    );
+    assert_eq!(std::fs::metadata(host(&a, "work/src")).unwrap().nlink(), 2);
+    // A name with no separator stays in the file's directory.
+    assert_eq!(link_nt(&mut a, s, "near", false), NtStatus::SUCCESS);
+    assert_eq!(std::fs::read(host(&a, "work/near")).unwrap(), b"src");
+    // An existing name: a collision, case-insensitively too, unless replaced.
+    assert_eq!(link(&mut a, s, "work/taken", false), NtStatus::OBJECT_NAME_COLLISION);
+    assert_eq!(link(&mut a, s, "work/TAKEN", false), NtStatus::OBJECT_NAME_COLLISION);
+    assert_eq!(std::fs::read(host(&a, "work/taken")).unwrap(), b"taken");
+    // Rule 12: a target another process holds is not replaced.
+    let t = held(&mut b, "work/taken", acc::FILE_READ_ATTRIBUTES, ALL);
+    assert_eq!(link(&mut a, s, "work/taken", true), NtStatus::ACCESS_DENIED);
+    b.close(t);
+    assert_eq!(link(&mut a, s, "work/TAKEN", true), NtStatus::SUCCESS);
+    assert_eq!(std::fs::read(host(&a, "work/taken")).unwrap(), b"src", "the existing spelling is replaced");
+    assert!(!host(&a, "work/TAKEN").exists());
+    // Its own name again, replaced: nothing changes.
+    assert_eq!(link(&mut a, s, "work/src", true), NtStatus::SUCCESS);
+    assert_eq!(std::fs::metadata(host(&a, "work/src")).unwrap().nlink(), 4);
+    // A directory target is not replaced; a missing directory is a path.
+    assert_eq!(link(&mut a, s, "work/dir", false), NtStatus::OBJECT_NAME_COLLISION);
+    assert_eq!(link(&mut a, s, "work/dir", true), NtStatus::ACCESS_DENIED);
+    assert!(host(&a, "work/dir").is_dir());
+    assert_eq!(link(&mut a, s, "work/missing/x", false), NtStatus::OBJECT_PATH_NOT_FOUND);
+    // Another drive (a short name: the test's information limit).
+    assert_eq!(link_nt(&mut a, s, r"\??\Z:\tmp\x", false), NtStatus::NOT_SAME_DEVICE);
+    // Bad arguments: an odd, empty or huge name length; a short buffer.
+    let mut d = vec![0u8; 20];
+    d[16..20].copy_from_slice(&3u32.to_le_bytes());
+    d.extend([b'a', 0, b'b', 0]);
+    assert_eq!(set(&mut a, s, ic::FILE_LINK_INFORMATION, &d), NtStatus::INVALID_PARAMETER, "odd length");
+    d[16..20].copy_from_slice(&0u32.to_le_bytes());
+    assert_eq!(set(&mut a, s, ic::FILE_LINK_INFORMATION, &d), NtStatus::INVALID_PARAMETER, "empty name");
+    d[16..20].copy_from_slice(&0xFFFF_FFF0u32.to_le_bytes());
+    assert_eq!(set(&mut a, s, ic::FILE_LINK_INFORMATION, &d), NtStatus::INVALID_PARAMETER, "huge length");
+    assert_eq!(set(&mut a, s, ic::FILE_LINK_INFORMATION, &[0u8; 8]), NtStatus::INFO_LENGTH_MISMATCH);
+    a.close(s);
+    // A directory has no hard links.
+    let dh = held(&mut a, "work/dir", acc::FILE_READ_ATTRIBUTES, ALL);
+    assert_eq!(link(&mut a, dh, "work/dir2", false), NtStatus::FILE_IS_A_DIRECTORY);
+    a.close(dh);
+    // A stale handle, and a handle that is not a file.
+    assert_eq!(link(&mut a, s, "work/stale", false), NtStatus::INVALID_HANDLE);
+    assert_eq!(link(&mut a, Handle::CURRENT_PROCESS, "work/proc", false), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert!(!host(&a, "work/stale").exists() && !host(&a, "work/proc").exists());
+    assert_eq!(records(&mut a), (0, 0));
+}

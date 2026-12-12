@@ -546,6 +546,53 @@ impl<H: Host> Vm<H> {
         }
     }
 
+    /// The lowest free base at or above `from`, a multiple of `align` (a
+    /// power of two, at least the granularity), whose `size` bytes end at
+    /// or below `end`.
+    fn find_free_aligned(&self, from: u64, end: u64, size: u64, align: u64) -> Option<u64> {
+        let end = end.min(self.end);
+        let mut cursor = from.max(self.start).checked_next_multiple_of(align)?;
+        for r in self.regions.values() {
+            if r.granule_end() <= cursor {
+                continue;
+            }
+            if cursor.checked_add(size)? <= r.base {
+                break;
+            }
+            cursor = r.granule_end().checked_next_multiple_of(align)?;
+        }
+        (cursor.checked_add(size)? <= end).then_some(cursor)
+    }
+
+    /// A private reservation of `size` bytes (and its commit with `commit`)
+    /// at the lowest free base in `low..end` that is a multiple of `align`
+    /// (`NtAllocateVirtualMemoryEx`'s `MEM_ADDRESS_REQUIREMENTS`, D838).
+    pub fn reserve_in(
+        &mut self,
+        (low, end, align): (u64, u64, u64),
+        size: u64,
+        protect: Protect,
+        commit: Option<Protect>,
+    ) -> Result<u64, VmError> {
+        let size = align_up(size, PAGE_SIZE).filter(|&s| s > 0).ok_or(VmError::InvalidParameter)?;
+        if !align.is_power_of_two() || align < ALLOCATION_GRANULARITY {
+            return Err(VmError::InvalidParameter);
+        }
+        let mut from = low;
+        for _ in 0..MAX_PLACEMENT_RETRIES {
+            let base = self.find_free_aligned(from, end, size, align).ok_or(VmError::NoMemory { size })?;
+            match self.host_reserve(base, size, commit, false) {
+                Ok(()) => {
+                    self.insert(base, size, MemType::Private, protect.to_win32(), commit, false);
+                    return Ok(base);
+                }
+                Err(HostError::Occupied) => from = base + align,
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Err(VmError::NoMemory { size })
+    }
+
     fn insert(
         &mut self,
         base: u64,

@@ -11,7 +11,8 @@
 // - flags outside the documented ones are ERROR_INVALID_FLAGS (Wine
 //   ignores them).
 // D183 subset choices (not Windows observations): the invariant locale's
-// data, other locales, unretained LCTYPEs and reading-layout marks fail
+// GetLocaleInfo data (its dates and times format since D838), other
+// locales, unretained LCTYPEs and reading-layout marks fail
 // visibly. CompareStringW orders every character since D185
 // (k32_collation21, k32_collation21_windows).
 #include <stdio.h>
@@ -59,8 +60,11 @@ int main(void) {
           GetLocaleInfoW(0x409, LOCALE_SDAYNAME1 | LOCALE_RETURN_GENITIVE_NAMES, b, 64) == 7 && lstrcmpW(b, L"Monday") == 0);
     check("subset: DATE_LTRREADING marks", fails_with(GetDateFormatW(0x409, DATE_LTRREADING, &st, NULL, b, 64), ERROR_CALL_NOT_IMPLEMENTED));
     check("Windows: DATE_MONTHDAY invalid for W", fails_with(GetDateFormatW(0x409, DATE_MONTHDAY, &st, NULL, b, 64), ERROR_INVALID_FLAGS));
-    check("subset: invariant dates", fails_with(GetDateFormatW(LOCALE_INVARIANT, 0, &st, NULL, b, 64), ERROR_CALL_NOT_IMPLEMENTED));
-    check("subset: invariant times", fails_with(GetTimeFormatW(LOCALE_INVARIANT, 0, &st, NULL, b, 64), ERROR_CALL_NOT_IMPLEMENTED));
+    // D838: the invariant pictures of native run 48995863837 (m11_nls_probe).
+    check("Windows: invariant dates",
+          GetDateFormatW(LOCALE_INVARIANT, 0, &st, NULL, b, 64) == 11 && lstrcmpW(b, L"02/29/2024") == 0);
+    check("Windows: invariant times",
+          GetTimeFormatW(LOCALE_INVARIANT, 0, &st, NULL, b, 64) == 9 && lstrcmpW(b, L"13:05:09") == 0);
     check("subset: other locales' dates", fails_with(GetDateFormatW(0x407, 0, &st, NULL, b, 64), ERROR_INVALID_PARAMETER));
     check("subset: other locales' order", fails_with(CompareStringW(0x407, 0, L"a", -1, L"a", -1), ERROR_INVALID_PARAMETER));
     return failed;

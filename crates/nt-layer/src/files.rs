@@ -2067,7 +2067,10 @@ pub(crate) fn set_information(
     }
     let min = match class {
         ic::FILE_BASIC_INFORMATION => FileBasicInformation::SIZE,
-        ic::FILE_RENAME_INFORMATION | ic::FILE_RENAME_INFORMATION_EX => FileRenameInformation::SIZE,
+        // FILE_LINK_INFORMATION has FILE_RENAME_INFORMATION's layout.
+        ic::FILE_RENAME_INFORMATION | ic::FILE_RENAME_INFORMATION_EX | ic::FILE_LINK_INFORMATION => {
+            FileRenameInformation::SIZE
+        }
         ic::FILE_DISPOSITION_INFORMATION => 1,
         ic::FILE_DISPOSITION_INFORMATION_EX => 4,
         ic::FILE_POSITION_INFORMATION | ic::FILE_ALLOCATION_INFORMATION | ic::FILE_END_OF_FILE_INFORMATION => 8,
@@ -2175,13 +2178,18 @@ pub(crate) fn set_information(
             need(acc::DELETE)?;
             dispose(&f, flags)
         }
-        ic::FILE_RENAME_INFORMATION | ic::FILE_RENAME_INFORMATION_EX => {
-            need(acc::DELETE)?;
+        ic::FILE_RENAME_INFORMATION | ic::FILE_RENAME_INFORMATION_EX | ic::FILE_LINK_INFORMATION => {
+            // A new name for the file needs no right on it (D839,
+            // inferred); a rename takes the old one away, so it needs DELETE.
+            if class != ic::FILE_LINK_INFORMATION {
+                need(acc::DELETE)?;
+            }
             // At least `SIZE` bytes (`min` above); the name follows them.
             let info = FileRenameInformation::read_from(data).ok_or(NtStatus::INFO_LENGTH_MISMATCH)?;
             const NAME: usize = FileRenameInformation::SIZE;
             // `ReplaceIfExists` is the union's low byte.
-            let flags = if class == ic::FILE_RENAME_INFORMATION { (info.flags as u8 != 0) as u32 } else { info.flags };
+            let flags =
+                if class == ic::FILE_RENAME_INFORMATION_EX { info.flags } else { (info.flags as u8 != 0) as u32 };
             let root = Handle(info.root_directory);
             let len = info.file_name_length as usize;
             if !len.is_multiple_of(2) || data.len() < NAME + len || len == 0 {
@@ -2190,6 +2198,9 @@ pub(crate) fn set_information(
             let units: Vec<u16> =
                 data[NAME..NAME + len].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
             let name = vfs::utf16_name(&units)?;
+            if class == ic::FILE_LINK_INFORMATION {
+                return link(b, &f, root, &name, flags & rename_ex::REPLACE_IF_EXISTS != 0);
+            }
             rename(
                 b,
                 &f,
@@ -2243,16 +2254,11 @@ pub(crate) fn dispose(f: &FileObject, flags: u32) -> Result<(), NtStatus> {
     rec.dispose(true, posix, image_check, Some(&path))
 }
 
-/// `FileRenameInformation`: a name with no separator stays in the same
-/// directory; otherwise it is relative to `root`, or an absolute NT path.
-fn rename(
-    b: &mut NtLayer,
-    f: &Arc<FileObject>,
-    root: Handle,
-    name: &str,
-    replace: bool,
-    posix: bool,
-) -> Result<(), NtStatus> {
+/// The new name of `FileRenameInformation` and `FileLinkInformation`: a
+/// name with no separator stays in `f`'s directory; otherwise it is
+/// relative to `root`, or an absolute NT path. Another drive is
+/// `STATUS_NOT_SAME_DEVICE`.
+fn target_path(b: &NtLayer, f: &Arc<FileObject>, root: Handle, name: &str) -> Result<NtPath, NtStatus> {
     let from = f.nt_path();
     let target = if root != Handle::NULL {
         let base = match &b.handles.get(root)?.object {
@@ -2277,9 +2283,56 @@ fn rename(
         vfs::normalize_absolute(name)?
     };
     match (&from, &target) {
-        (NtPath::File { root: a, .. }, NtPath::File { root: c, .. }) if a == c => {}
-        _ => return Err(NtStatus::NOT_SAME_DEVICE),
+        (NtPath::File { root: a, .. }, NtPath::File { root: c, .. }) if a == c => Ok(target),
+        _ => Err(NtStatus::NOT_SAME_DEVICE),
     }
+}
+
+/// `FileLinkInformation` (D839): a further name for the file, a host hard
+/// link. A directory has no hard links (`STATUS_FILE_IS_A_DIRECTORY`). An
+/// existing target is replaced only with `replace`, and not when any
+/// process has it open (D292 rule 12, as a rename); the file's own name
+/// is left as it is.
+fn link(b: &mut NtLayer, f: &Arc<FileObject>, root: Handle, name: &str, replace: bool) -> Result<(), NtStatus> {
+    if f.is_dir {
+        return Err(NtStatus::FILE_IS_A_DIRECTORY);
+    }
+    let target = target_path(b, f, root, name)?;
+    if replace {
+        match b.vfs.stat(&target) {
+            Ok(meta) => {
+                let mine = f.file.metadata().map_err(|e| io_status(&e))?;
+                if (meta.dev(), meta.ino()) == (mine.dev(), mine.ino()) {
+                    return Ok(());
+                }
+                b.catalog()?.replace_check((meta.dev(), meta.ino()))?;
+            }
+            Err(NtStatus::OBJECT_NAME_NOT_FOUND) => {}
+            Err(status) => return Err(status),
+        }
+    }
+    // A handle without DELETE keeps no host name: the file's current one.
+    let host = f.host.lock().unwrap_or_else(|p| p.into_inner());
+    match host.as_ref() {
+        Some(h) => b.vfs.link(h, &target, replace),
+        None => {
+            let mine = f.file.metadata().map_err(|e| io_status(&e))?;
+            let h = b.vfs.host_name(&f.nt_path(), (mine.dev(), mine.ino()))?;
+            b.vfs.link(&h, &target, replace)
+        }
+    }
+}
+
+/// `FileRenameInformation`: the new name as [`target_path`] resolves it.
+fn rename(
+    b: &mut NtLayer,
+    f: &Arc<FileObject>,
+    root: Handle,
+    name: &str,
+    replace: bool,
+    posix: bool,
+) -> Result<(), NtStatus> {
+    let target = target_path(b, f, root, name)?;
     // A target any process has open, even attribute-only, is not replaced
     // (D292 rule 12), unless it is this file; a POSIX rename replaces it
     // (rule 13).

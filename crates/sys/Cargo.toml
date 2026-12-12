@@ -35,3 +35,9 @@ multiple_unsafe_ops_per_block = "deny"
 [[test]]
 name = "sdl_audio"
 harness = false
+
+# `minwine run`'s supervisor (D841) makes the test process a child
+# subreaper and reaps any child: it runs alone, on the main thread.
+[[test]]
+name = "supervise"
+harness = false

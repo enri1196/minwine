@@ -713,7 +713,11 @@ fn file_information_malicious_arguments() {
     assert_eq!(t.call(set(h, 7, 14)), NtStatus::INFO_LENGTH_MISMATCH);
     assert_eq!(t.call(set(h, 8, 99)), NtStatus::INVALID_INFO_CLASS);
     assert_eq!(t.call(set(h, 8, 13)), NtStatus::ACCESS_DENIED, "FileDispositionInformation without DELETE");
-    assert_eq!(t.call(set(h, 8, 11)), NtStatus::NOT_IMPLEMENTED, "FileLinkInformation");
+    assert_eq!(
+        t.call(set(h, 8, 11)),
+        NtStatus::INFO_LENGTH_MISMATCH,
+        "FileLinkInformation shorter than its head (D839)"
+    );
     assert_eq!(t.call(set(Handle::CURRENT_THREAD, 8, 14)), NtStatus::OBJECT_TYPE_MISMATCH);
     assert_eq!(t.call(set(Handle(0x999), 8, 14)), NtStatus::INVALID_HANDLE);
     assert_eq!(t.call(set(STD_INPUT, 8, 14)), NtStatus::SUCCESS, "positions of streams are not kept");

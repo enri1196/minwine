@@ -232,6 +232,12 @@ const MOVEFILE_DELAY_UNTIL_REBOOT: u32 = 4;
 /// replacing a file there when `replace`: `FileRenameInformation`'s status
 /// (`STATUS_NO_MEMORY` when the request cannot be built).
 fn rename_open(h: u64, to: u64, replace: bool) -> u32 {
+    name_open(h, to, replace, ic::FILE_RENAME_INFORMATION)
+}
+
+/// Give the file open as `h` the DOS path `to` through `class`,
+/// `FileRenameInformation` or `FileLinkInformation` (one layout).
+fn name_open(h: u64, to: u64, replace: bool, class: u32) -> u32 {
     let target = match NtPath::new(to) {
         Ok(p) => p,
         Err(s) => return s,
@@ -249,7 +255,42 @@ fn rename_open(h: u64, to: u64, replace: bool) -> u32 {
         ..Default::default()
     });
     ptr::copy(info.addr() + head, target.us.buffer.addr(), n);
-    file::set_info(h, ic::FILE_RENAME_INFORMATION, info.addr(), (head + n) as u32)
+    file::set_info(h, class, info.addr(), (head + n) as u32)
+}
+
+/// `BOOL CreateHardLinkW(LPCWSTR lpFileName, LPCWSTR lpExistingFileName,
+/// LPSECURITY_ATTRIBUTES lpSecurityAttributes)` (D839): the existing file,
+/// opened for its attributes without following a symlink, gets the new
+/// name through `FileLinkInformation`, never replacing one. An existing
+/// name is `ERROR_ALREADY_EXISTS`, a directory `ERROR_ACCESS_DENIED`,
+/// another drive `ERROR_NOT_SAME_DEVICE`. The security attributes are not
+/// kept: a link shares its file's.
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateHardLinkW(new: u64, existing: u64, _security: u64) -> u32 {
+    if new == 0 || existing == 0 {
+        return fail(err::INVALID_PARAMETER);
+    }
+    let h = match base::open_dos(existing, acc::FILE_WRITE_ATTRIBUTES, opt::FILE_OPEN_REPARSE_POINT) {
+        Ok(h) => h,
+        Err(s) => return bool_of(s),
+    };
+    let s = name_open(h, new, false, ic::FILE_LINK_INFORMATION);
+    base::close(h);
+    bool_of(s)
+}
+
+/// `BOOL CreateHardLinkA(LPCSTR lpFileName, LPCSTR lpExistingFileName,
+/// LPSECURITY_ATTRIBUTES lpSecurityAttributes)`: both names through the
+/// ANSI code page (D314), then [`CreateHardLinkW`].
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateHardLinkA(new: u64, existing: u64, security: u64) -> u32 {
+    if new == 0 || existing == 0 {
+        return fail(err::INVALID_PARAMETER);
+    }
+    match (Wide::from_ansi(new), Wide::from_ansi(existing)) {
+        (Some(n), Some(e)) => CreateHardLinkW(n.ptr(), e.ptr(), security),
+        _ => fail(err::NOT_ENOUGH_MEMORY),
+    }
 }
 
 /// `BOOL MoveFileWithProgressW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName,

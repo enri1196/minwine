@@ -1,9 +1,13 @@
-# M11, D831, self-checking (tests/guest-progs/m11_large_image.c): a DLL
-# and an exe of 256 MiB + 64 KiB of section data, which the program writes
-# into C:\work as files with holes, load: LoadLibraryA reads the marker at
-# the end of the big section, and CreateProcessA's child exits with 42.
-# Before D831 any image file over 256 MiB failed with
-# STATUS_INSUFFICIENT_RESOURCES. No native run yet.
+# M11, D831, D840, self-checking (tests/guest-progs/m11_large_image.c): a
+# DLL and an exe of 256 MiB + 64 KiB of section data, which the program
+# writes into C:\work as files with holes, load: LoadLibraryA reads the
+# marker at the end of the big section, and CreateProcessA's child exits
+# with 42. Before D831 any image file over 256 MiB failed with
+# STATUS_INSUFFICIENT_RESOURCES. D840: SizeOfImage 0x7FFFF000 and
+# 0xF0000000, and a valid image in a file of 4 GiB, fail both calls with
+# 193, as native run 48995863837 of m11-three-games-windows showed
+# (docs/m11-evidence/three-games/run-48995863837/m11_large_image_probe-stdout.txt,
+# its gap-*, bss-* and overlay-4g lines).
 exe = m11_large_image.exe
 since = M11
 oracle = no

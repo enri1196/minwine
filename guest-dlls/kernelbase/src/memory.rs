@@ -51,6 +51,64 @@ pub extern "system" fn VirtualAllocExNuma(
     VirtualAllocEx(process, addr, size, kind, protect)
 }
 
+/// `PVOID VirtualAlloc2(HANDLE Process, PVOID BaseAddress, SIZE_T Size,
+/// ULONG AllocationType, ULONG PageProtection, MEM_EXTENDED_PARAMETER
+/// *ExtendedParameters, ULONG ParameterCount)` (D838):
+/// `NtAllocateVirtualMemoryEx`; a NULL process is the current one (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn VirtualAlloc2(
+    process: u64,
+    addr: u64,
+    size: u64,
+    kind: u32,
+    protect: u32,
+    parameters: u64,
+    count: u32,
+) -> u64 {
+    let process = if process == 0 { base::CURRENT_PROCESS } else { process };
+    let (mut at, mut sz) = (addr, size);
+    let s = imports::NtAllocateVirtualMemoryEx(
+        process,
+        addr_of(&mut at),
+        addr_of(&mut sz),
+        kind,
+        protect,
+        parameters,
+        count,
+    );
+    if s != 0 {
+        base::nt_error(s);
+        return 0;
+    }
+    at
+}
+
+/// `PVOID VirtualAlloc2FromApp(HANDLE Process, PVOID BaseAddress, SIZE_T
+/// Size, ULONG AllocationType, ULONG PageProtection, MEM_EXTENDED_PARAMETER
+/// *ExtendedParameters, ULONG ParameterCount)` (D838): `VirtualAlloc2`
+/// without executable protections, which are `ERROR_INVALID_PARAMETER`
+/// (Learn; native run 48995863837).
+#[unsafe(no_mangle)]
+pub extern "system" fn VirtualAlloc2FromApp(
+    process: u64,
+    addr: u64,
+    size: u64,
+    kind: u32,
+    protect: u32,
+    parameters: u64,
+    count: u32,
+) -> u64 {
+    const EXECUTE: u32 = nt_types::memory::PAGE_EXECUTE
+        | nt_types::memory::PAGE_EXECUTE_READ
+        | nt_types::memory::PAGE_EXECUTE_READWRITE
+        | nt_types::memory::PAGE_EXECUTE_WRITECOPY;
+    if protect & EXECUTE != 0 {
+        fail(err::INVALID_PARAMETER);
+        return 0;
+    }
+    VirtualAlloc2(process, addr, size, kind, protect, parameters, count)
+}
+
 /// `BOOL VirtualFreeEx(HANDLE hProcess, LPVOID lpAddress, SIZE_T dwSize, DWORD dwFreeType)`
 #[unsafe(no_mangle)]
 pub extern "system" fn VirtualFreeEx(process: u64, addr: u64, size: u64, kind: u32) -> u32 {

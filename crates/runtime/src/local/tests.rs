@@ -699,3 +699,156 @@ fn nt_get_write_watch_over_decommitted_and_reserved_pages() {
     assert_eq!(w.pages(base, 0x1_0000, base), [3], "r1 `after-commit-2-4-write-3`, decommit");
     assert_eq!(w.pages(base + 4 * PAGE_SIZE, PAGE_SIZE, base), Vec::<u64>::new(), "r1 `decommitted-only`");
 }
+
+// ------------------------------------------------------------ D838: NtAllocateVirtualMemoryEx
+
+/// Where the tests put the extended parameters and the requirements.
+const PARAMS: u64 = 0x1002_0000;
+const REQUIREMENTS: u64 = 0x1003_0000;
+
+impl T {
+    /// `NtAllocateVirtualMemoryEx` with the `(type word, value)` parameters
+    /// at [`PARAMS`].
+    fn alloc_ex(&mut self, base: u64, size: u64, ty: u32, prot: u32, params: &[(u64, u64)]) -> NtStatus {
+        self.set(base, size);
+        for (i, (word, value)) in params.iter().enumerate() {
+            let at = PARAMS + 16 * i as u64;
+            self.m.write_pod(GuestPtr::<u64>::new(at), word).unwrap();
+            self.m.write_pod(GuestPtr::<u64>::new(at + 8), value).unwrap();
+        }
+        let array = if params.is_empty() { 0 } else { PARAMS };
+        self.call(RawCall::new(
+            Sysno::NtAllocateVirtualMemoryEx,
+            &[u64::MAX, ARGS, SIZE.addr(), ty as u64, prot as u64, array, params.len() as u64],
+        ))
+    }
+
+    /// Write a `MEM_ADDRESS_REQUIREMENTS` at [`REQUIREMENTS`]; its parameter.
+    fn requirements(&self, lowest: u64, highest: u64, alignment: u64) -> (u64, u64) {
+        for (i, v) in [lowest, highest, alignment].iter().enumerate() {
+            self.m.write_pod(GuestPtr::<u64>::new(REQUIREMENTS + 8 * i as u64), v).unwrap();
+        }
+        (1, REQUIREMENTS)
+    }
+}
+
+fn t_ex() -> T {
+    let t = T::new();
+    t.m.map(PARAMS, 0x100).map(REQUIREMENTS, 0x100);
+    t
+}
+
+// Native run 48995863837, m11_filemem_probe (D838).
+#[test]
+fn allocate_ex_without_parameters_is_allocate() {
+    let mut t = t_ex();
+    let rw = MEM_RESERVE | MEM_COMMIT;
+    assert_eq!(t.alloc_ex(0, 0x1_0000, rw, PAGE_READWRITE, &[]), NtStatus::SUCCESS);
+    let (base, size) = t.out();
+    assert!(base.is_multiple_of(0x1_0000) && size == 0x1_0000);
+    assert_eq!(t.alloc_ex(0, 0, rw, PAGE_READWRITE, &[]), NtStatus::INVALID_PARAMETER, "size 0");
+    assert_eq!(t.alloc_ex(0, 0x1000, rw, 0, &[]), NtStatus::INVALID_PAGE_PROTECTION, "protect 0");
+    assert_eq!(t.alloc_ex(0, 0x1000, 0, PAGE_READWRITE, &[]), NtStatus::INVALID_PARAMETER, "type 0");
+    assert_eq!(t.alloc_ex(0, 0x1000, MEM_COMMIT, PAGE_READWRITE, &[]), NtStatus::SUCCESS, "commit-only, no base");
+    assert_eq!(t.alloc_ex(0, 0x1000, rw, PAGE_READWRITE, &[(5, 0)]), NtStatus::SUCCESS, "AttributeFlags 0");
+    assert_eq!(t.alloc_ex(0, 0x1000, rw, PAGE_READWRITE, &[(5, 1)]), NtStatus::NOT_SUPPORTED, "AttributeFlags");
+    assert_eq!(t.alloc_ex(0, 0x1000, rw, PAGE_READWRITE, &[(3, 4)]), NtStatus::NOT_SUPPORTED, "a partition");
+}
+
+#[test]
+fn allocate_ex_parameter_shapes() {
+    let mut t = t_ex();
+    let rw = MEM_RESERVE | MEM_COMMIT;
+    // A count with a NULL array.
+    t.set(0, 0x1000);
+    let null_array = RawCall::new(
+        Sysno::NtAllocateVirtualMemoryEx,
+        &[u64::MAX, ARGS, SIZE.addr(), rw as u64, PAGE_READWRITE as u64, 0, 1],
+    );
+    assert_eq!(t.call(null_array), NtStatus::INVALID_PARAMETER);
+    for (what, params) in [
+        ("type 0", vec![(0, 0)]),
+        ("type 7 (Max)", vec![(7, 0)]),
+        ("type 200", vec![(200, 0)]),
+        ("reserved bits", vec![(1 | 1 << 8, REQUIREMENTS)]),
+        ("node past a ULONG", vec![(2, 0x8000_0000_0000_0000)]),
+        ("two requirements", vec![(1, REQUIREMENTS), (1, REQUIREMENTS)]),
+    ] {
+        t.requirements(0, 0, 0);
+        assert_eq!(t.alloc_ex(0, 0x1000, rw, PAGE_READWRITE, &params), NtStatus::INVALID_PARAMETER, "{what}");
+    }
+    assert_eq!(t.alloc_ex(0, 0x1000, rw, PAGE_READWRITE, &[(1, 0)]), NtStatus::ACCESS_VIOLATION, "NULL requirements");
+    assert_eq!(t.alloc_ex(0, 0x1000, rw, PAGE_READWRITE, &[(2, 0)]), NtStatus::SUCCESS, "node 0");
+    let all_zero = t.requirements(0, 0, 0);
+    assert_eq!(t.alloc_ex(0, 0x1000, rw, PAGE_READWRITE, &[all_zero]), NtStatus::SUCCESS, "zero requirements");
+    // The in/out pointers.
+    let null_base = RawCall::new(
+        Sysno::NtAllocateVirtualMemoryEx,
+        &[u64::MAX, 0, SIZE.addr(), rw as u64, PAGE_READWRITE as u64, 0, 0],
+    );
+    assert_eq!(t.call(null_base), NtStatus::ACCESS_VIOLATION);
+    let null_size =
+        RawCall::new(Sysno::NtAllocateVirtualMemoryEx, &[u64::MAX, ARGS, 0, rw as u64, PAGE_READWRITE as u64, 0, 0]);
+    assert_eq!(t.call(null_size), NtStatus::ACCESS_VIOLATION);
+    let other_process = RawCall::new(
+        Sysno::NtAllocateVirtualMemoryEx,
+        &[0x44, ARGS, SIZE.addr(), rw as u64, PAGE_READWRITE as u64, 0, 0],
+    );
+    t.set(0, 0x1000);
+    assert_eq!(t.call(other_process), NtStatus::INVALID_HANDLE);
+}
+
+#[test]
+fn allocate_ex_address_requirements() {
+    let mut t = t_ex();
+    let rw = MEM_RESERVE | MEM_COMMIT;
+    let p = PAGE_READWRITE;
+    // Alignment: 1 MiB and 1 GiB bases.
+    for align in [0x1_0000u64, 0x10_0000, 0x4000_0000] {
+        let r = t.requirements(0, 0, align);
+        assert_eq!(t.alloc_ex(0, 0x1_0000, rw, p, &[r]), NtStatus::SUCCESS, "{align:#x}");
+        let (base, size) = t.out();
+        assert!(base.is_multiple_of(align) && size == 0x1_0000, "{base:#x}");
+    }
+    // A window: lowest 16 TiB, 4 GiB wide; highest 0x7fffffff.
+    let r = t.requirements(0x1000_0000_0000, 0x1000_FFFF_FFFF, 0);
+    assert_eq!(t.alloc_ex(0, 0x2_0000, rw, p, &[r]), NtStatus::SUCCESS);
+    let (base, _) = t.out();
+    assert!((0x1000_0000_0000..=0x1000_FFFE_0000).contains(&base));
+    let r = t.requirements(0, 0x7FFF_FFFF, 0);
+    assert_eq!(t.alloc_ex(0, 0x1_0000, rw, p, &[r]), NtStatus::SUCCESS);
+    assert!(t.out().0 + 0x1_0000 <= 0x8000_0000);
+    // A window holding exactly the size, then nothing left in it.
+    let r = t.requirements(0x2000_0000_0000, 0x2000_0001_FFFF, 0);
+    assert_eq!(t.alloc_ex(0, 0x2_0000, MEM_RESERVE, p, &[r]), NtStatus::SUCCESS);
+    assert_eq!(t.out().0, 0x2000_0000_0000);
+    assert_eq!(t.alloc_ex(0, 0x2_0000, MEM_RESERVE, p, &[r]), NtStatus::NO_MEMORY);
+    for (what, low, high, align) in [
+        ("alignment 4K", 0, 0, 0x1000),
+        ("alignment 192K", 0, 0, 0x3_0000),
+        ("highest not ending a granule", 0, 0x7FFF_F000, 0),
+        ("lowest off the granularity", 0x1000, 0, 0),
+        ("lowest above highest", 0x2_0000, 0x1_FFFF, 0),
+        ("a 64K window for 128K", 0x10_0000, 0x10_FFFF, 0),
+        ("highest past the user range", 0, 0xFFFF_FFFF_FFFF, 0),
+    ] {
+        let r = t.requirements(low, high, align);
+        assert_eq!(t.alloc_ex(0, 0x2_0000, rw, p, &[r]), NtStatus::INVALID_PARAMETER, "{what}");
+    }
+    let r = t.requirements(0, 0, 0);
+    assert_eq!(t.alloc_ex(0x100_0000, 0x1000, rw, p, &[r]), NtStatus::INVALID_PARAMETER, "a base with requirements");
+    assert_eq!(t.alloc_ex(0, 0x1000, rw | MEM_WRITE_WATCH, p, &[r]), NtStatus::NOT_SUPPORTED);
+}
+
+#[test]
+fn allocate_ex_placeholders() {
+    let mut t = t_ex();
+    let ph = MEM_RESERVE | MEM_RESERVE_PLACEHOLDER;
+    assert_eq!(t.alloc_ex(0, 0x1_0000, ph, PAGE_NOACCESS, &[]), NtStatus::NOT_SUPPORTED, "valid, not supported");
+    assert_eq!(t.alloc_ex(0, 0x1_0000, ph, PAGE_READWRITE, &[]), NtStatus::INVALID_PARAMETER, "read-write");
+    let no_reserve = MEM_RESERVE_PLACEHOLDER;
+    assert_eq!(t.alloc_ex(0, 0x1_0000, no_reserve, PAGE_NOACCESS, &[]), NtStatus::INVALID_PARAMETER);
+    assert_eq!(t.alloc_ex(0, 0x1_0000, ph | MEM_COMMIT, PAGE_NOACCESS, &[]), NtStatus::INVALID_PARAMETER);
+    let replace = MEM_RESERVE | MEM_REPLACE_PLACEHOLDER;
+    assert_eq!(t.alloc_ex(0x100_0000, 0x1_0000, replace, PAGE_READWRITE, &[]), NtStatus::NOT_SUPPORTED);
+}

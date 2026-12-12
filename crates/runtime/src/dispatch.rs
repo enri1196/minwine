@@ -1249,6 +1249,12 @@ impl<H: Host> Runtime<H> {
                 (extension, operation, &block),
                 result,
             )),
+            // D838: a NUMA node the processor records do not name.
+            LocalRequest::AllocateVirtualMemoryEx { extended, .. }
+                if extended.numa_node.is_some_and(|n| !self.numa_node_exists(n)) =>
+            {
+                status(NtStatus::INVALID_PARAMETER)
+            }
             // The VA manager is unlocked again before copy-out, which
             // consults it.
             other => {
@@ -1273,6 +1279,16 @@ impl<H: Host> Runtime<H> {
                 }
                 reply(r, mem)
             }
+        }
+    }
+
+    /// Whether `node` is a NUMA node of the processor records the NT layer
+    /// reports (D777): `NtAllocateVirtualMemoryEx`'s node parameter (D838;
+    /// run 48995863837 refuses node 63 on a one-node machine).
+    fn numa_node_exists(&self, node: u32) -> bool {
+        match &self.in_process {
+            Some(g) => g.with_nt_layer(|nt| nt.topology().lps.iter().any(|lp| lp.node == node)),
+            None => node == 0,
         }
     }
 

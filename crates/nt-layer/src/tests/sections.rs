@@ -762,6 +762,16 @@ fn image_section_statuses_follow_the_memory_manager() {
     // An x86 image is a valid image section.
     let x86 = t.mapped_file("x86.dll", &tiny_image(0x14c, true, 0x1000_0000, 0x2102), RO_FILE);
     assert_eq!(c(&mut t, x86), NtStatus::SUCCESS);
+    // D840: a valid image in a file of 4 GiB (an overlay after it) is
+    // STATUS_INVALID_FILE_FOR_SECTION (native run 48995863837, overlay-4g).
+    let over = t.mapped_file("over.dll", &tiny_image(0x8664, false, 0x1_8000_0000, 0x2022), RO_FILE);
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(t._dirs.path("work/over.dll"))
+        .unwrap()
+        .set_len(crate::sections::MAX_IMAGE_FILE + 1)
+        .unwrap();
+    assert_eq!(c(&mut t, over), NtStatus::INVALID_FILE_FOR_SECTION);
 }
 
 impl T {

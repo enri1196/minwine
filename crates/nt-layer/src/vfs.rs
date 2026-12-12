@@ -799,6 +799,63 @@ impl Vfs {
         Ok(HostName { parent, name })
     }
 
+    /// Give the host file `from` the further name `to` (a [`NtPath::File`]
+    /// under a drive): a hard link (D839). With `replace` an existing `to`
+    /// is replaced in one step (the link is made under a private name and
+    /// renamed over it); without, it is `STATUS_OBJECT_NAME_COLLISION`.
+    pub fn link(&self, from: &HostName, to: &NtPath, replace: bool) -> Result<(), NtStatus> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let NtPath::File { root, components, .. } = to else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };
+        if self.overlay_root(*root, components) {
+            return Err(NtStatus::ACCESS_DENIED);
+        }
+        let Some((last, parents)) = components.split_last() else { return Err(NtStatus::ACCESS_DENIED) };
+        let parent = self.walk(*root, parents)?;
+        let existing = self.find(&parent, last)?;
+        let link_status = |e: std::io::Error| match e.raw_os_error() {
+            Some(sys::fs::EEXIST) => NtStatus::OBJECT_NAME_COLLISION,
+            Some(sys::fs::EPERM) | Some(sys::fs::EISDIR) => NtStatus::ACCESS_DENIED,
+            Some(sys::fs::EXDEV) => NtStatus::NOT_SAME_DEVICE,
+            _ => host_status(&e, NtStatus::OBJECT_PATH_NOT_FOUND),
+        };
+        self.names.lock().unwrap_or_else(|p| p.into_inner()).clear();
+        let Some(name) = existing else {
+            return sys::fs::link_in(from.parent.as_fd(), &from.name, parent.as_fd(), last.as_bytes())
+                .map_err(link_status);
+        };
+        if !replace {
+            return Err(NtStatus::OBJECT_NAME_COLLISION);
+        }
+        let temp = format!(".minwine-link-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+        sys::fs::link_in(from.parent.as_fd(), &from.name, parent.as_fd(), temp.as_bytes()).map_err(link_status)?;
+        sys::fs::rename_in(parent.as_fd(), temp.as_bytes(), parent.as_fd(), &name, true).map_err(|e| {
+            let _ = sys::fs::unlink_in(parent.as_fd(), temp.as_bytes(), false);
+            match e.raw_os_error() {
+                Some(sys::fs::EISDIR) | Some(sys::fs::ENOTDIR) | Some(sys::fs::ENOTEMPTY) => NtStatus::ACCESS_DENIED,
+                _ => host_status(&e, NtStatus::ACCESS_DENIED),
+            }
+        })
+    }
+
+    /// The host name the file `id` (device, inode) has at `path` now, for a
+    /// file opened without keeping its name ([`OpenMode::keep_name`]).
+    /// `STATUS_ACCESS_DENIED` when that name is a root or now names
+    /// another file.
+    pub fn host_name(&self, path: &NtPath, id: (u64, u64)) -> Result<HostName, NtStatus> {
+        let NtPath::File { root, components, .. } = path else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };
+        let Some((last, parents)) = components.split_last().filter(|_| !self.overlay_root(*root, components)) else {
+            return Err(NtStatus::ACCESS_DENIED);
+        };
+        let parent = self.walk(*root, parents)?;
+        let name = self.find(&parent, last)?.ok_or(NtStatus::ACCESS_DENIED)?;
+        let m = sys::fs::lstat_in(parent.as_fd(), &name).map_err(|_| NtStatus::ACCESS_DENIED)?;
+        if (m.dev(), m.ino()) != id {
+            return Err(NtStatus::ACCESS_DENIED);
+        }
+        Ok(HostName { parent, name })
+    }
+
     /// Is the directory open as `dir` empty?
     pub fn is_empty_dir(dir: &File) -> Result<bool, NtStatus> {
         Ok(sys::fs::list_dir(dir.as_fd()).map_err(|e| host_status(&e, NtStatus::OBJECT_PATH_NOT_FOUND))?.is_empty())

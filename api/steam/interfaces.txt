@@ -191,6 +191,9 @@ interface SteamUser023 33
 # for the same account and machine; the country comes from Steam's
 # servers, the Deck answer from the client's running mode). The country
 # string stays in the client's memory, which the guest reads in place.
+# D842: GetSteamUILanguage is forwarded the same way (the client's
+# language name, read in place; inferred to be Windows' answer for the
+# same account, as D817's country).
 interface SteamUtils010 39
 0  GetSecondsSinceAppActive              unbridged u32
 1  GetSecondsSinceComputerActive         unbridged u32
@@ -212,7 +215,7 @@ interface SteamUtils010 39
 19 CheckFileSignature                    forward   u64 path
 21 GetEnteredGamepadTextLength           unbridged u32
 22 GetEnteredGamepadTextInput            unbridged bool
-23 GetSteamUILanguage                    unbridged u64
+23 GetSteamUILanguage                    forward   u64
 24 IsSteamRunningInVR                    unbridged bool
 25 SetOverlayNotificationInset           unbridged void
 26 IsSteamInBigPictureMode               unbridged bool
@@ -472,6 +475,10 @@ interface SteamClient020 41
 # exports, all resolved. As for SteamUser023, only the user handle, the
 # logged-on state and the user's id are forwarded; the rest is named and
 # left unbridged (auth tickets, voice, encrypted app tickets, licences).
+# D842: GetAuthSessionTicket(pTicket, cbMaxTicket, pcbTicket) is forwarded:
+# SteamUser021 predates the identity argument SteamUser023 added (Valve's
+# API reference), its arguments are a buffer, an int and a ULONG pointer,
+# which the Linux client writes in place, and it returns the HAuthTicket.
 interface SteamUser021 32
 0  GetHSteamUser                         forward   i32
 1  BLoggedOn                             forward   bool
@@ -486,7 +493,7 @@ interface SteamUser021 32
 10 GetVoice                              unbridged i32
 11 DecompressVoice                       unbridged i32
 12 GetVoiceOptimalSampleRate             unbridged u32
-13 GetAuthSessionTicket                  unbridged u32
+13 GetAuthSessionTicket                  forward   u32 ptr int ptr
 14 BeginAuthSession                      unbridged i32
 15 EndAuthSession                        unbridged void
 16 CancelAuthTicket                      unbridged void

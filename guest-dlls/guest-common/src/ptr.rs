@@ -394,6 +394,8 @@ pod!(
     nt_types::abi::CpInfo,
     nt_types::abi::CpInfoExW,
     nt_types::abi::CpInfoExA,
+    nt_types::abi::NumberFmtW,
+    nt_types::abi::CurrencyFmtW,
     nt_types::abi::SystemTime,
     nt_types::abi::TimeZoneInformation,
     nt_types::abi::DynamicTimeZoneInformation,

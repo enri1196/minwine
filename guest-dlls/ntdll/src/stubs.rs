@@ -286,6 +286,26 @@ pub extern "system" fn NtAllocateVirtualMemory(
     call(Sysno::NtAllocateVirtualMemory, &[process, base, zero_bits, size, allocation_type as u64, protect as u64])
 }
 
+/// `NTSTATUS NtAllocateVirtualMemoryEx(HANDLE ProcessHandle, PVOID
+/// *BaseAddress, PSIZE_T RegionSize, ULONG AllocationType, ULONG
+/// PageProtection, PMEM_EXTENDED_PARAMETER ExtendedParameters, ULONG
+/// ExtendedParameterCount)` (D838)
+#[unsafe(no_mangle)]
+pub extern "system" fn NtAllocateVirtualMemoryEx(
+    process: u64,
+    base: u64,
+    size: u64,
+    allocation_type: u32,
+    protect: u32,
+    parameters: u64,
+    count: u32,
+) -> u32 {
+    call(
+        Sysno::NtAllocateVirtualMemoryEx,
+        &[process, base, size, allocation_type as u64, protect as u64, parameters, count as u64],
+    )
+}
+
 /// `NTSTATUS NtFreeVirtualMemory(HANDLE ProcessHandle, PVOID *BaseAddress,
 /// PSIZE_T RegionSize, ULONG FreeType)`
 #[unsafe(no_mangle)]
