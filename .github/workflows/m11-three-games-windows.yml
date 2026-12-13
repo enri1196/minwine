@@ -53,6 +53,12 @@ name: m11-three-games-windows
 #                            CreateProcessW and GetFileVersionInfoW against
 #                            SizeOfImage around 2 GiB, 256 MiB of section
 #                            data and overlays past 256 MiB and 4 GiB (D831)
+#   m11_exports_probe.exe    the export tables of the loaded kernel32,
+#                            kernelbase and ntdll (code or forwarder, and
+#                            the module a code entry's first jump goes
+#                            through); wtsapi32's and uiautomationcore's
+#                            error answers (D858); GetProcessMitigationPolicy
+#                            for the current process
 #
 # The probes print relations and Windows' own constants only: no address,
 # pid, path, SID, user or machine name of the runner, and no count or size
@@ -67,7 +73,7 @@ permissions:
 env:
   # Pinned toolchain for guest DLLs and test programs (same pin as ci.yml, D15).
   LLVM_MINGW_VERSION: "20261006"
-  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe"
+  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe m11_exports_probe"
 
 jobs:
   build:
