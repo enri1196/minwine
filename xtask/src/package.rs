@@ -459,15 +459,26 @@ Keep that copy until you are sure you no longer need it.
 Logs
 ----
 
-Each launch from Steam is logged in
+For a game started from Steam, minwine keeps its logs in the game's folder
 
-  steamapps/compatdata/<appid>/minwine/steam-compat.log
+  steamapps/compatdata/<appid>/minwine/
 
 in the Steam library folder that holds the game, for example
-~/.local/share/Steam/steamapps/compatdata/<appid>/minwine/steam-compat.log.
-DXVK, which draws Direct3D 8 to 11 games, writes its logs into the logs
-folder beside it. From the command line, minwine writes its messages to the
-terminal.
+~/.local/share/Steam/steamapps/compatdata/<appid>/minwine/. There:
+
+- logs/minwine-<date>T<time>Z.log holds everything minwine printed during
+  one launch, its messages, warnings and crash reports included. Each launch
+  makes a new file, named after its date and time in UTC; the 10 newest are
+  kept. This is the main file to send;
+- steam-compat.log lists each launch, the name of its log file, and how it
+  ended;
+- logs/vkd3d-proton.log (Direct3D 12 games) and the DXVK logs in the same
+  folder, named after the game's program (Direct3D 8 to 11 games), are
+  written again by each launch.
+
+You do not need to start Steam from a terminal to get them; if you do,
+minwine's messages also show there. From the command line, minwine writes
+its messages to the terminal.
 
 
 Reporting a problem
@@ -475,8 +486,10 @@ Reporting a problem
 
 Please send:
 
-- the game's steam-compat.log, and the files in the logs folder beside it
-  if there are any; or, from the command line, what minwine printed;
+- the log of the launch that went wrong, logs/minwine-<date>T<time>Z.log
+  (the newest one, if you have not started the game since), together with
+  steam-compat.log and, for that launch, the vkd3d-proton and DXVK logs in
+  the logs folder; or, from the command line, what minwine printed;
 - the game's name and its appid;
 - your distribution and its version, your GPU, and your graphics driver and
   its version (`vulkaninfo --summary` shows the GPU and the driver);
@@ -484,8 +497,8 @@ Please send:
 - this build's name, {label} (also in minwine-build.txt).
 
 Never send your Steam account name, your Steam ID, passwords, or anything
-from Steam's own folders other than the files above. Read the log before
-you send it: it names files and folders on your computer, which can
+from Steam's own folders other than the files above. Read the logs before
+you send them: they name files and folders on your computer, which can
 include your user name. Remove anything you do not want to share.
 
 
@@ -1833,7 +1846,12 @@ mod tests {
             "PipeWire",
             "compatibilitytools.d",
             "bin/minwine run",
-            "steamapps/compatdata/<appid>/minwine/steam-compat.log",
+            "steamapps/compatdata/<appid>/minwine/",
+            "logs/minwine-<date>T<time>Z.log",
+            "the main file to send",
+            "logs/vkd3d-proton.log",
+            "steam-compat.log",
+            "Read the logs before",
             "pfx/drive_c/users/steamuser",
             "backup/steamuser-<date>",
             "Never send your Steam account name, your Steam ID",

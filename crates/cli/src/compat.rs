@@ -24,6 +24,7 @@ use std::io::Write;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::thread::JoinHandle;
 
 /// The subfolder of `STEAM_COMPAT_DATA_PATH` that holds minwine's prefix
 /// and its log; Proton's `pfx/` is a sibling minwine never touches.
@@ -52,6 +53,9 @@ pub enum Action {
 /// environment through Wine; minwine passes these by name). The account
 /// name variables are left out.
 const GUEST_VARS: [&str; 5] = ["SteamAppId", "SteamGameId", "SteamOverlayGameId", "SteamClientLaunch", "SteamEnv"];
+
+/// vkd3d-proton's log in the prefix's `logs` folder (D866).
+pub const VKD3D_LOG: &str = "vkd3d-proton.log";
 
 /// `path` as Windows names it under minwine: inside the prefix's drive C as
 /// `C:\...`, anywhere else as `Z:\...` (Z: maps to /).
@@ -180,8 +184,18 @@ pub fn plan(
                 guest.push(format!("DXVK_SHADER_CACHE_PATH={}", compat_path(&c.join("DXVK_shader_cache"), &drive_c)));
                 guest.push(format!("VKD3D_SHADER_CACHE_PATH={}", compat_path(&c.join("vkd3d-proton"), &drive_c)));
             }
-            let logs = prefix.join("logs");
+            let logs = prefix.join(crate::game_log::DIR);
             guest.push(format!("DXVK_LOG_PATH={}", compat_path(&logs, &drive_c)));
+            // vkd3d-proton's log is one file, rewritten by each launch as
+            // DXVK's are (D866). A file the launch names (a Steam launch
+            // option) is kept, a host path as Windows names it; the guest
+            // sees only the variables minwine passes it.
+            let vkd3d_log = match env("VKD3D_LOG_FILE").filter(|v| !v.is_empty()) {
+                Some(v) if v.as_encoded_bytes().starts_with(b"/") => compat_path(Path::new(&v), &drive_c),
+                Some(v) => v.to_string_lossy().into_owned(),
+                None => compat_path(&logs.join(VKD3D_LOG), &drive_c),
+            };
+            guest.push(format!("VKD3D_LOG_FILE={vkd3d_log}"));
             for g in guest {
                 argv.push("--env".into());
                 argv.push(g.into());
@@ -279,14 +293,8 @@ pub fn main(argv: &[OsString]) -> ExitCode {
         }
         Action::Run { argv: run, set, unset, wait } => {
             let prefix = prefix.expect("plan needs the data path");
-            // The folders the run's logs and caches go to (DXVK and
-            // vkd3d-proton write only into existing ones).
-            for a in run.windows(2).filter(|w| w[0] == "--env").map(|w| w[1].to_string_lossy().into_owned()) {
-                for key in ["DXVK_LOG_PATH=", "DXVK_SHADER_CACHE_PATH=", "VKD3D_SHADER_CACHE_PATH="] {
-                    if let Some(dir) = a.strip_prefix(key).and_then(|w| native_path(w, &prefix.join("drive_c"))) {
-                        let _ = std::fs::create_dir_all(dir);
-                    }
-                }
+            for dir in run_folders(&run, &prefix.join("drive_c")) {
+                let _ = std::fs::create_dir_all(dir);
             }
             let program = argv.get(1).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
             log(Some(&prefix), &format!("{verb} {program}"));
@@ -298,8 +306,7 @@ pub fn main(argv: &[OsString]) -> ExitCode {
             if let Ok(l) = &profile_lock {
                 let _ = l.lock();
             }
-            let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-            match crate::shared_profile::share(data, &prefix, secs) {
+            match crate::shared_profile::share(data, &prefix, now_secs()) {
                 Ok(lines) => lines.iter().for_each(|l| log(Some(&prefix), l)),
                 Err(e) => {
                     log(Some(&prefix), &e);
@@ -330,20 +337,80 @@ pub fn main(argv: &[OsString]) -> ExitCode {
             for k in &unset {
                 cmd.env_remove(k);
             }
-            match cmd.status() {
+            let head = format!("minwine {}: steam-compat {verb} {program}", env!("CARGO_PKG_VERSION"));
+            let captured = capture(&prefix, &mut cmd, &head);
+            let child = cmd.spawn();
+            // The pipe's write ends go with the command: the log ends when
+            // the run's own processes have closed theirs.
+            drop(cmd);
+            let (code, line) = match child.and_then(|mut c| c.wait()) {
                 Ok(s) => {
                     // A signal ends it as a shell reports one: 128 + signal.
                     let code = s.code().unwrap_or_else(|| 128 + s.signal().unwrap_or(0));
-                    log(Some(&prefix), &format!("{verb} ended with status {code}"));
-                    ExitCode::from(code as u8)
+                    (ExitCode::from(code as u8), format!("{verb} ended with status {code}"))
                 }
-                Err(e) => {
-                    log(Some(&prefix), &format!("{verb}: {e}"));
-                    ExitCode::FAILURE
-                }
+                Err(e) => (ExitCode::FAILURE, format!("{verb}: {e}")),
+            };
+            log(Some(&prefix), &line);
+            if let Some(Ok(mut f)) = captured.map(JoinHandle::join) {
+                let _ = writeln!(f, "minwine: steam-compat: {line}");
             }
+            code
         }
     }
+}
+
+/// Seconds since 1970.
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// The folders a run's `--env` names for logs and caches, as host paths:
+/// DXVK and vkd3d-proton write only into existing ones. For
+/// `VKD3D_LOG_FILE`, a file, its folder.
+pub fn run_folders(run: &[OsString], drive_c: &Path) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    for a in run.windows(2).filter(|w| w[0] == "--env").map(|w| w[1].to_string_lossy().into_owned()) {
+        for key in ["DXVK_LOG_PATH=", "DXVK_SHADER_CACHE_PATH=", "VKD3D_SHADER_CACHE_PATH="] {
+            dirs.extend(a.strip_prefix(key).and_then(|w| native_path(w, drive_c)));
+        }
+        if let Some(file) = a.strip_prefix("VKD3D_LOG_FILE=").and_then(|w| native_path(w, drive_c)) {
+            dirs.extend(file.parent().map(Path::to_path_buf));
+        }
+    }
+    dirs
+}
+
+/// The run's standard output and error into a new launch log in the
+/// prefix's `logs` folder, headed by `head`, and copied to this process's
+/// standard error (D866). `None`, logged, leaves them inherited: the log
+/// never stops a launch. The thread ends when every writer has closed the
+/// pipe and returns the log file.
+fn capture(prefix: &Path, cmd: &mut std::process::Command, head: &str) -> Option<JoinHandle<std::fs::File>> {
+    let dir = prefix.join(crate::game_log::DIR);
+    let fallback = |what: String| {
+        log(Some(prefix), &format!("log: {what}; minwine's output goes only to the inherited stdout and stderr"))
+    };
+    let (path, mut file, lines) = match crate::game_log::open(&dir, now_secs()) {
+        Ok(o) => o,
+        Err(e) => {
+            fallback(format!("{}: {e}", dir.display()));
+            return None;
+        }
+    };
+    lines.iter().for_each(|l| log(Some(prefix), l));
+    let _ = writeln!(file, "{head}");
+    let (read, out, err) = match std::io::pipe().and_then(|(r, w)| Ok((r, w.try_clone()?, w))) {
+        Ok(p) => p,
+        Err(e) => {
+            let _ = writeln!(file, "minwine: steam-compat: no pipe for the output: {e}");
+            fallback(format!("no pipe: {e}"));
+            return None;
+        }
+    };
+    cmd.stdout(out).stderr(err);
+    log(Some(prefix), &format!("log: {}", path.display()));
+    Some(crate::game_log::tee(read, file, std::io::stderr(), crate::game_log::MAX_BYTES))
 }
 
 #[cfg(test)]
@@ -393,6 +460,9 @@ mod tests {
         assert!(argv.contains(&"VKD3D_SHADER_CACHE_PATH=Z:\\s\\shadercache\\7\\vkd3d-proton".to_string()));
         assert!(argv.contains(&"DXVK_SHADER_CACHE_PATH=Z:\\s\\shadercache\\7\\DXVK_shader_cache".to_string()));
         assert!(argv.contains(&"DXVK_LOG_PATH=Z:\\s\\compatdata\\7\\minwine\\logs".to_string()));
+        assert!(argv.contains(&"VKD3D_LOG_FILE=Z:\\s\\compatdata\\7\\minwine\\logs\\vkd3d-proton.log".to_string()));
+        // vkd3d-proton keeps its default level (D866).
+        assert!(!argv.iter().any(|a| a.starts_with("VKD3D_DEBUG") || a.starts_with("VKD3D_SHADER_DEBUG")));
         assert_eq!(&argv[argv.len() - 3..], ["--", "/g/game.exe", "-x"]);
         assert!(set.contains(&(STEAM_LAUNCH_ENV.into(), "1".into())));
         assert!(set.contains(&("MESA_SHADER_CACHE_DIR".into(), "/s/shadercache/7".into())));
@@ -421,6 +491,80 @@ mod tests {
         assert_eq!(existing_case(&d.join("drive_c/users/MINWINE/x")), d.join("drive_c/Users/minwine/x"));
         assert_eq!(existing_case(&d.join("drive_c/Users")), d.join("drive_c/Users"));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn vkd3d_proton_s_log_file_unless_the_launch_names_one_and_the_folders_made_for_it() {
+        let argv_of = |pairs: &[(&str, &str)]| {
+            let Action::Run { argv, .. } =
+                plan("run", &os(&["/g/x.exe"]), &env_of(pairs), Path::new("/t/bin/minwine")).unwrap()
+            else {
+                panic!()
+            };
+            argv
+        };
+        let data = ("STEAM_COMPAT_DATA_PATH", "/d/7");
+        let value = |argv: &[OsString]| {
+            let all: Vec<_> = argv.iter().filter_map(|a| a.to_str()?.strip_prefix("VKD3D_LOG_FILE=")).collect();
+            assert_eq!(all.len(), 1, "{argv:?}");
+            all[0].to_string()
+        };
+        let ours = argv_of(&[data]);
+        assert_eq!(value(&ours), "Z:\\d\\7\\minwine\\logs\\vkd3d-proton.log");
+        // A host path, as Windows names it; a Windows path as given; an
+        // empty one is not one.
+        assert_eq!(value(&argv_of(&[data, ("VKD3D_LOG_FILE", "/tmp/v.log")])), "Z:\\tmp\\v.log");
+        assert_eq!(value(&argv_of(&[data, ("VKD3D_LOG_FILE", "/d/7/minwine/drive_c/v.log")])), "C:\\v.log");
+        assert_eq!(value(&argv_of(&[data, ("VKD3D_LOG_FILE", "C:\\v\\v.log")])), "C:\\v\\v.log");
+        assert_eq!(value(&argv_of(&[data, ("VKD3D_LOG_FILE", "")])), "Z:\\d\\7\\minwine\\logs\\vkd3d-proton.log");
+        // The folders made before the run: the logs folder once for each
+        // variable naming it, the caches' when Steam names them.
+        let drive_c = Path::new("/d/7/minwine/drive_c");
+        let logs = PathBuf::from("/d/7/minwine/logs");
+        assert_eq!(run_folders(&ours, drive_c), [logs.clone(), logs.clone()]);
+        let shaders = argv_of(&[data, ("STEAM_COMPAT_SHADER_PATH", "/c/7"), ("VKD3D_LOG_FILE", "C:\\v\\v.log")]);
+        assert_eq!(
+            run_folders(&shaders, drive_c),
+            [PathBuf::from("/c/7/DXVK_shader_cache"), PathBuf::from("/c/7/vkd3d-proton"), logs, drive_c.join("v"),]
+        );
+    }
+
+    fn tmp(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("minwine-compat-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn a_run_s_output_is_captured_in_its_launch_log() {
+        let prefix = tmp("capture");
+        let mut cmd = std::process::Command::new("sh");
+        cmd.args(["-c", "echo out; echo err >&2; echo out2"]);
+        let t = capture(&prefix, &mut cmd, "head").expect("a launch log");
+        let status = cmd.spawn().and_then(|mut c| c.wait()).unwrap();
+        drop(cmd);
+        assert!(status.success());
+        let mut f = t.join().unwrap();
+        writeln!(f, "tail").unwrap();
+        let logs: Vec<_> = std::fs::read_dir(prefix.join("logs")).unwrap().flatten().map(|e| e.path()).collect();
+        assert_eq!(logs.len(), 1);
+        assert_eq!(std::fs::read_to_string(&logs[0]).unwrap(), "head\nout\nerr\nout2\ntail\n");
+        let compat_log = std::fs::read_to_string(prefix.join("steam-compat.log")).unwrap();
+        assert!(compat_log.contains(&format!("log: {}", logs[0].display())), "{compat_log}");
+        let _ = std::fs::remove_dir_all(&prefix);
+    }
+
+    #[test]
+    fn a_launch_log_that_cannot_be_made_leaves_the_output_inherited() {
+        let prefix = tmp("nolog");
+        std::fs::write(prefix.join("logs"), b"a file where the folder goes").unwrap();
+        let mut cmd = std::process::Command::new("true");
+        assert!(capture(&prefix, &mut cmd, "head").is_none());
+        assert!(cmd.status().unwrap().success());
+        let compat_log = std::fs::read_to_string(prefix.join("steam-compat.log")).unwrap();
+        assert!(compat_log.contains("goes only to the inherited stdout and stderr"), "{compat_log}");
+        let _ = std::fs::remove_dir_all(&prefix);
     }
 
     #[test]

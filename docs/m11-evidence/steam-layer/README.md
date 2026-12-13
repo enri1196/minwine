@@ -626,6 +626,11 @@ listings, grouped, with long numbers replaced by `<id>`.
 status, and DXVK logs to `<compatdata>/minwine/logs/`. To go back,
 choose a Proton build in the same list.
 
+Since D866, each launch also writes minwine's whole standard output and
+error to `<compatdata>/minwine/logs/minwine-<UTC date-time>.log` (the 10
+newest are kept), named in `steam-compat.log`, and vkd3d-proton logs to
+`logs/vkd3d-proton.log`.
+
 ## Shared profile (D816)
 
 Run s1 took place on 2026-12-11 through the same stand-in as the runs

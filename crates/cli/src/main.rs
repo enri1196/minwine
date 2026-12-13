@@ -1,6 +1,7 @@
 //! `minwine`: run or inspect Windows x64 console programs.
 //!
 mod compat;
+mod game_log;
 mod host_roots;
 mod prefix;
 mod shared_profile;

@@ -142,6 +142,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   with a README, a testing-only notice and every third-party licence,
   built with its paths remapped and scanned for private values;
   `cargo xtask package-check` runs an extracted copy (D823).
+  Each launch from Steam writes minwine's whole output, guest messages
+  and crash reports included, to its own
+  `compatdata/<appid>/minwine/logs/minwine-<UTC date-time>.log` (the 10
+  newest kept, each at most 64 MiB) as well as to standard error, and
+  vkd3d-proton logs to `logs/vkd3d-proton.log` beside DXVK's logs; the
+  package README names these files as the ones to send (D866).
   On a desktop with two monitors God of War now opens on the primary
   monitor (the one at the origin) and its borderless popup goes
   fullscreen on the output it covers, without decorations: the
