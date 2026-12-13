@@ -1,0 +1,19 @@
+# M11, D858, self-checking (tests/guest-progs/m11_hogwarts_dlls.c): what
+# Hogwarts Legacy's main exe imports that minwine lacked. wtsapi32.dll and
+# uiautomationcore.dll are guest DLLs: WTSRegisterSessionNotification and
+# WTSUnRegisterSessionNotification are TRUE for a window and FALSE with
+# ERROR_INVALID_PARAMETER for a NULL or destroyed window or other flags
+# (inferred), and no WM_WTSSESSION_CHANGE arrives; with no UI Automation
+# client, UiaClientsAreListening is FALSE, the raise calls are S_OK with the
+# provider's references unchanged (Learn), UiaReturnRawElementProvider(hwnd,
+# 0, 0, NULL) is 0 (Learn), and the NULL and non-window arguments are
+# E_INVALIDARG (inferred). Two lines check minwine's limits, not Windows'
+# answers: uia-host-window-limit (E_NOTIMPL, Windows makes a host provider)
+# and uia-return-root-limit (0, Windows returns a client key). mfplat.dll,
+# mf.dll and mfreadwrite.dll are absent DLLs (D735). No golden (D49): Wine's
+# wtsapi32 accepts any window and flags, and no native run has been made.
+exe = m11_hogwarts_dlls.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

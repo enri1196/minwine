@@ -40,6 +40,10 @@ zeno = { version = "=0.3.3", default-features = false, features = ["eval", "std"
 # guest bytes. Default features off: no SSE paths (`sse`), no std (`std`
 # only adds runtime CPU detection and std::error::Error).
 zune-png = { version = "=0.5.2", default-features = false }
+# MSZIP data in cabinet files (D859): raw deflate, in zune-png's closure at
+# this version, made a direct dependency of crates/redist. No defaults (no
+# zlib or gzip wrappers).
+zune-inflate = { version = "=0.2.54", default-features = false }
 # Uniscribe (M9 Task 46, D752): usp10's itemization, bidi levels and breaks
 # on the host (crates/uniscribe), and harfrust for its single-font shaping
 # (crates/text). All are in cosmic-text's closure at these versions, so the
@@ -166,6 +170,7 @@ platform = { path = "crates/platform" }
 gpu-driver = { path = "crates/gpu-driver", features = ["alloc"] }
 winsock = { path = "crates/winsock" }
 http-client = { path = "crates/http" }
+redist = { path = "crates/redist" }
 
 [profile.dev]
 panic = "unwind"

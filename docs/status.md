@@ -284,6 +284,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   registry views, names 14.52.37025.0, the version that minwine's
   `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll` carry in their
   version resources (seed level 15, so existing prefixes gain it).
+- Microsoft's MFC from Steam's copy of the Visual C++ redistributable (M11,
+  D859): under `--steam`, minwine finds `VC_redist.x64.exe` in the Steam
+  libraries' `Steamworks Shared/_CommonRedist/vcredist/<year>/`, unpacks
+  its Burn containers and MSZIP cabinets in Rust, and puts
+  `mfc140u.dll` (14.52.37025.0 today) in the prefix's System32, once per
+  bundle. Under `--system32` the prefix's System32 answers for the names
+  minwine's set lacks. Without Steam's copy, MFC stays missing. MFC's
+  imports that minwine lacks are not implemented.
 - DirectInput (M9 Task 30, D459 to D465):
   - new `dinput8.dll` (DirectInput8Create) and the legacy `dinput.dll`
     (DirectInputCreateA/W/Ex), from one guest crate, with their class
@@ -1126,6 +1134,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   (`E_NOINTERFACE`). AGS 6.1's `agsDriverExtensionsDX12_CreateDevice` then
   creates a plain D3D12 device with no AMD extensions;
   `agsDriverExtensionsDX12_CreateFromDevice` still reports no driver.
+- Hogwarts Legacy's main exe loads (M11, D858): `wtsapi32.dll` registers
+  windows for session notifications (TRUE; no `WM_WTSSESSION_CHANGE` is
+  ever sent, since the session never changes) and `uiautomationcore.dll`
+  answers as Windows does with no UI Automation client
+  (`UiaClientsAreListening` FALSE, the raise calls S_OK; no host provider
+  objects, E_NOTIMPL). `mfplat.dll`, `mf.dll` and `mfreadwrite.dll` are
+  absent DLLs (D735).
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

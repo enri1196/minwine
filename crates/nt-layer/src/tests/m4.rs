@@ -512,6 +512,25 @@ fn hidden_system32_files_are_not_listed() {
     assert_eq!(t.names(class), [".", "..", "nvapi64.dll"]);
 }
 
+/// D859: under the System32 overlay, the prefix's own System32 files the
+/// overlay lacks are listed and open; the overlay's names win.
+#[test]
+fn the_prefix_system32_files_are_listed_under_the_overlay() {
+    let mut t = t("prefix-system32");
+    std::fs::create_dir_all(t._dirs.path("Windows/System32")).unwrap();
+    t.put("system32/atiadlxx.dll", b"MZ");
+    t.put("Windows/System32/mfc140u.dll", b"MZ");
+    t.put("Windows/System32/NTDLL.DLL", b"the prefix's");
+    let class = ic::FILE_NAMES_INFORMATION;
+    let d = t.dir(r"\??\C:\Windows\System32", acc::FILE_LIST_DIRECTORY);
+    assert_eq!(t.list(d, class, 0x8000, false, None, false), NtStatus::SUCCESS);
+    assert_eq!(t.names(class), [".", "..", "atiadlxx.dll", "mfc140u.dll", "ntdll.dll"]);
+    assert_eq!(t.list(d, class, 0x8000, false, Some("mfc*"), true), NtStatus::SUCCESS);
+    assert_eq!(t.names(class), ["mfc140u.dll"]);
+    let (s, _) = t.create(0, r"\??\C:\Windows\System32\MFC140U.dll", RW, disp::FILE_OPEN, SYNC);
+    assert_eq!(s, NtStatus::SUCCESS);
+}
+
 #[test]
 fn path_attribute_queries() {
     let mut t = t("attrs");

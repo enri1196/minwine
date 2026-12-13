@@ -1607,6 +1607,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "uiautomationcore"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+]
+
+[[package]]
 name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1813,6 +1821,14 @@ dependencies = [
  "guest-build",
  "guest-common",
  "nt-types",
+]
+
+[[package]]
+name = "wtsapi32"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
 ]
 
 [[package]]

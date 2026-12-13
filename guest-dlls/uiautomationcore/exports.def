@@ -1,0 +1,10 @@
+; Exports of our uiautomationcore.dll (M11, D858): the UI Automation
+; provider functions Hogwarts Legacy imports, answering as Windows does
+; with no UI Automation client running.
+LIBRARY uiautomationcore.dll
+EXPORTS
+UiaClientsAreListening
+UiaHostProviderFromHwnd
+UiaRaiseAutomationEvent
+UiaRaiseAutomationPropertyChangedEvent
+UiaReturnRawElementProvider

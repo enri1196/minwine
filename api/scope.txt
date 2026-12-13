@@ -121,6 +121,14 @@ tier xinput1_2.dll                 later
 tier xinput1_1.dll                 later
 tier x3daudio1_7.dll               later
 tier xapofx1_5.dll                 later
+# D858: wtsapi32 and uiautomationcore, minwine's guest DLLs for what
+# Hogwarts Legacy's main exe imports, and mfplat, mf and mfreadwrite,
+# absent DLLs (D735) it imports.
+tier wtsapi32.dll                  later
+tier uiautomationcore.dll          later
+tier mfplat.dll                    later
+tier mf.dll                        later
+tier mfreadwrite.dll               later
 tier api-ms-win-*                  later
 
 # kernelbase has no mingw-w64 import library; kernel32's list covers it.
@@ -557,6 +565,11 @@ plan atiadlxx.dll|nvapi64.dll|amdxc64.dll * M11
 plan xinput1_3.dll XInputEnable|XInputGetBatteryInformation|XInputGetCapabilities|XInputGetDSoundAudioDeviceGuids|XInputGetKeystroke|XInputGetState|XInputSetState M11
 plan xinput1_2.dll|xinput1_1.dll XInputEnable|XInputGetCapabilities|XInputGetDSoundAudioDeviceGuids|XInputGetState|XInputSetState M11
 plan xinput1_3.dll|xinput1_2.dll|xinput1_1.dll|x3daudio1_7.dll|xapofx1_5.dll * later
+# D858: the functions Hogwarts Legacy's main exe imports from wtsapi32 and
+# uiautomationcore; mfplat, mf and mfreadwrite are absent DLLs (D735).
+plan wtsapi32.dll WTSRegisterSessionNotification|WTSUnRegisterSessionNotification M11
+plan uiautomationcore.dll UiaClientsAreListening|UiaHostProviderFromHwnd|UiaRaiseAutomationEvent|UiaRaiseAutomationPropertyChangedEvent|UiaReturnRawElementProvider M11
+plan wtsapi32.dll|uiautomationcore.dll|mfplat.dll|mf.dll|mfreadwrite.dll * later
 # D849: gdi32's adapter enumeration and queries through the kernel thunks.
 plan gdi32.dll D3DKMTEnumAdapters|D3DKMTEnumAdapters2|D3DKMTQueryAdapterInfo M11
 

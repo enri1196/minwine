@@ -105,7 +105,10 @@ Adrenalin 26.11.2 and NVIDIA cards as the host driver's version. Values set unde
 prefix replace the class key's values of the same name. With an NVIDIA
 card under NVIDIA's driver, DXVK reports it as NVIDIA (D856). With an
 AMD card, AMD GPU Services finds AMD's D3D12 driver, `amdxc64.dll`, and
-creates its D3D12 device without AMD's extensions (D857).
+creates its D3D12 device without AMD's extensions (D857). Under `--steam`,
+Microsoft's `mfc140u.dll` comes from the Visual C++ redistributable the
+user's Steam downloaded, unpacked into the prefix's System32; minwine
+never ships or downloads it (D859).
 
 The initial directory is the executable's real directory. Built DLLs missing
 from the prefix are copied in; existing ones are kept, so use `--system32`

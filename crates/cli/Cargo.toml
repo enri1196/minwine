@@ -31,6 +31,13 @@ registry.workspace = true
 shell.workspace = true
 steam.workspace = true
 steam-abi.workspace = true
+# D859: MFC from the Visual C++ redistributable Steam downloaded, and the
+# bundle's SHA-256 in the prefix's marker.
+redist.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+redist = { workspace = true, features = ["fixtures"] }
 
 [lints]
 workspace = true

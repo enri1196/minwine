@@ -75,6 +75,9 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | hid.dll | 44 | 1 | 0 | 10 | 0 | 33 | 0 | 2.3% |
 | imm32.dll | 137 | 19 | 8 | 12 | 0 | 98 | 0 | 13.9% |
 | iphlpapi.dll | 348 | 0 | 0 | 1 | 0 | 347 | 0 | 0.0% |
+| mf.dll | 91 | 0 | 0 | 0 | 0 | 91 | 0 | 0.0% |
+| mfplat.dll | 241 | 0 | 0 | 0 | 0 | 241 | 0 | 0.0% |
+| mfreadwrite.dll | 5 | 0 | 0 | 0 | 0 | 5 | 0 | 0.0% |
 | mmdevapi.dll | 33 | 1 | 0 | 2 | 0 | 30 | 0 | 3.0% |
 | msimg32.dll | 5 | 0 | 0 | 3 | 0 | 2 | 0 | 0.0% |
 | msvcrt.dll | 1255 | 114 | 7 | 55 | 0 | 1079 | 0 | 9.1% |
@@ -91,6 +94,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | shcore.dll | 97 | 1 | 0 | 5 | 0 | 91 | 0 | 1.0% |
 | shell32.dll | 386 | 6 | 1 | 20 | 0 | 359 | 0 | 1.6% |
 | shlwapi.dll | 457 | 38 | 0 | 14 | 0 | 405 | 0 | 8.3% |
+| uiautomationcore.dll | 99 | 1 | 0 | 3 | 1 | 94 | 0 | 1.0% |
 | user32.dll | 981 | 112 | 85 | 245 | 0 | 539 | 0 | 11.4% |
 | userenv.dll | 75 | 0 | 0 | 1 | 0 | 74 | 0 | 0.0% |
 | usp10.dll | 44 | 0 | 0 | 7 | 0 | 37 | 0 | 0.0% |
@@ -104,6 +108,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | wldap32.dll | 245 | 0 | 0 | 0 | 0 | 245 | 0 | 0.0% |
 | ws2_32.dll | 197 | 0 | 0 | 51 | 0 | 146 | 0 | 0.0% |
 | wsock32.dll | 75 | 2 | 2 | 27 | 0 | 44 | 0 | 2.7% |
+| wtsapi32.dll | 68 | 0 | 0 | 2 | 0 | 66 | 0 | 0.0% |
 | x3daudio1_7.dll | 2 | 0 | 0 | 0 | 0 | 2 | 0 | 0.0% |
 | xapofx1_5.dll | 1 | 0 | 0 | 0 | 0 | 1 | 0 | 0.0% |
 | xaudio2_9.dll | 10 | 0 | 0 | 8 | 0 | 2 | 0 | 0.0% |
@@ -112,7 +117,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | xinput1_3.dll | 7 | 0 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 13278 | 481 | 136 | 1155 | 15 | 11491 | 599 | 3.6% |
+| **total** | 13782 | 482 | 136 | 1160 | 16 | 11988 | 599 | 3.5% |
 
 ### Later tier by target milestone
 
@@ -121,14 +126,14 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
 | M9 | 1337 | 322 | 110 | 905 | 0 | 0 |
 | M10 | 104 | 26 | 1 | 62 | 15 | 0 |
-| M11 | 107 | 11 | 2 | 89 | 0 | 5 |
-| later | 10960 | 8 | 16 | 55 | 0 | 10881 |
+| M11 | 114 | 12 | 2 | 94 | 1 | 5 |
+| later | 11457 | 8 | 16 | 55 | 0 | 11378 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
 | unplanned | 599 | 0 | 0 | 0 | 0 | 599 |
 
 ## Out of scope
 
-808 DLLs / API set families with 74911 exports are tracked in the reference but out of scope; 0 of them are implemented by us.
+803 DLLs / API set families with 74407 exports are tracked in the reference but out of scope; 0 of them are implemented by us.
 
 ## NT syscalls (gateway table)
 

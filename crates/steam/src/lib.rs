@@ -17,11 +17,14 @@
 //!   checked against the Steam root), which the guest `steam.exe` helper
 //!   asks about before it names itself the Steam process (D837).
 //! - [`library_candidates`]: where the client library is looked for.
+//! - [`common_redist`]: where Steam keeps the Steamworks Common
+//!   Redistributables, the Visual C++ bundle among them (D859).
 //!
 //! The library and the calls are behind [`Host`] (`steam_sys` in
 //! [`host`]), guest memory behind [`Memory`], so the rules are tested here
 //! with fakes.
 
+pub mod common_redist;
 pub mod extension;
 pub mod host;
 

@@ -719,6 +719,8 @@ each DLL's `build.rs`.
 | xinput1_2.dll (M11, D852) | `0x3FF8_3D00_0000` |
 | xinput1_1.dll (M11, D852) | `0x3FF8_3E00_0000` |
 | amdxc64.dll (M11, D857) | `0x3FF8_3F00_0000` |
+| wtsapi32.dll (M11, D858) | `0x3FF8_4000_0000` |
+| uiautomationcore.dll (M11, D858) | `0x3FF8_4100_0000` |
 
 One guest program is built with the DLLs: `steam.exe` (M11, D837), with a
 preferred base of `0x1_4000_0000`, a program's usual base. It is a console
@@ -996,7 +998,10 @@ Handle values are multiples of 4, and the low two bits are ignored, as on Window
 
 C: is the persistent prefix's drive_c; Z: is the host root. Both use ordinary
 host symlinks and case-insensitive component lookup. --system32 and --work-dir
-retain explicit C: development overlays. Default image/current-directory names
+retain explicit C: development overlays. Under --system32, a name directly in
+`C:\Windows\System32` that the overlay lacks opens, stats and lists from the
+prefix's own `drive_c/Windows/System32`; the overlay wins for every name it
+has, and new files go to the overlay (D859). Default image/current-directory names
 are C: paths when inside drive_c and Z: paths otherwise. The command line,
 process parameters, PEB/LDR full names and DLL application search use those
 same paths. Current-directory storage retains its existing 260-unit bound;
@@ -3442,6 +3447,25 @@ extended pen, has type byte 0x50 in its handle (Windows' number).
 - **bcryptprimitives' ProcessPrng** opens `\Device\CNG` once per process
   and issues `IOCTL_KSEC_RNG` requests of at most 64 MiB through
   `NtDeviceIoControlFile`, as bcrypt does (D571).
+
+## M11 wtsapi32.dll and uiautomationcore.dll (D858)
+
+Two guest DLLs, at the bases in the table above, with no new operation or
+syscall:
+
+- **wtsapi32.dll** imports only user32 (`IsWindow`). It exports
+  `WTSRegisterSessionNotification` and `WTSUnRegisterSessionNotification`:
+  TRUE for a window (and flags 0 or 1 for the first), else FALSE with
+  ERROR_INVALID_PARAMETER. No registration is kept and no
+  `WM_WTSSESSION_CHANGE` is ever sent: the session never changes.
+- **uiautomationcore.dll** imports only user32 (`IsWindow`). It
+  exports `UiaClientsAreListening` (FALSE), `UiaRaiseAutomationEvent` and
+  `UiaRaiseAutomationPropertyChangedEvent` (S_OK, E_INVALIDARG for a NULL
+  provider, the provider untouched), `UiaHostProviderFromHwnd`
+  (E_INVALIDARG for a NULL out pointer or a non-window, else E_NOTIMPL,
+  the out pointer NULL) and `UiaReturnRawElementProvider` (0). The two
+  limits are logged once per process as `uiautomationcore: ... (D858)`.
+- `mfplat.dll`, `mf.dll` and `mfreadwrite.dll` are absent DLLs (D735).
 
 ## M9 Winsock (D749)
 

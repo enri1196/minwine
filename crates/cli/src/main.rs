@@ -387,6 +387,14 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
                  minwine's bridge at the client path, which a SteamStub-wrapped game rejects (D790)"
             );
         }
+        // D859: MFC from the Visual C++ redistributable the user's Steam
+        // downloaded. Without one, MFC stays missing and the loader says so.
+        if let Some(bundle) = steam::common_redist::find_vc_redist_x64() {
+            match prefix.install_vc_redist(&bundle) {
+                Ok(report) => report.iter().for_each(|line| eprintln!("minwine: {line}")),
+                Err(e) => eprintln!("minwine: redist: {e}; MFC stays missing (D859)"),
+            }
+        }
     }
     let exe = o.exe.canonicalize()?;
     let app = exe.parent().ok_or_else(|| std::io::Error::other("exe has no directory"))?;

@@ -5153,3 +5153,18 @@ xinput1_1.dll XInputGetCapabilities                  partial  tests=conformance:
 xinput1_1.dll XInputGetDSoundAudioDeviceGuids        partial  tests=conformance:m11_xinput_redist   # xinput9_1_0's, at ordinal 4 (D770, D852)
 xinput1_1.dll XInputGetState                         partial  tests=conformance:m11_xinput_redist   # xinput1_4's, at the redistributable's ordinal 5 (D852)
 xinput1_1.dll XInputSetState                         partial  tests=conformance:m11_xinput_redist   # xinput1_4's, at the redistributable's ordinal 6 (D852)
+
+# wtsapi32 (M11, D858): the session notification registration Hogwarts
+# Legacy imports. The session never changes, so no WM_WTSSESSION_CHANGE is
+# ever sent; that is Windows' answer for such a session, not a stub (D858).
+# No registration is kept. The error code is inferred (Learn names none).
+wtsapi32.dll WTSRegisterSessionNotification          partial  tests=conformance:m11_hogwarts_dlls   # TRUE for a window and NOTIFY_FOR_THIS_SESSION or NOTIFY_FOR_ALL_SESSIONS; a NULL or non-window hWnd or other flags FALSE with ERROR_INVALID_PARAMETER (inferred); never a WM_WTSSESSION_CHANGE (D858)
+wtsapi32.dll WTSUnRegisterSessionNotification        partial  tests=conformance:m11_hogwarts_dlls   # TRUE for a window, registered or not (no registration is kept); a NULL or non-window hWnd FALSE with ERROR_INVALID_PARAMETER (inferred) (D858)
+
+# uiautomationcore (M11, D858): the UI Automation provider functions Hogwarts
+# Legacy imports, as Windows answers with no UI Automation client running.
+uiautomationcore.dll UiaClientsAreListening          tested   tests=conformance:m11_hogwarts_dlls   # FALSE: no client subscribes to events under minwine (Learn, D858)
+uiautomationcore.dll UiaRaiseAutomationEvent         partial  tests=conformance:m11_hogwarts_dlls   # S_OK, nothing raised, the provider's references unchanged (no client, Learn); a NULL provider E_INVALIDARG (inferred) (D858)
+uiautomationcore.dll UiaRaiseAutomationPropertyChangedEvent partial  tests=conformance:m11_hogwarts_dlls   # as UiaRaiseAutomationEvent; the VARIANTs are not read (D858)
+uiautomationcore.dll UiaHostProviderFromHwnd         stub     tests=conformance:m11_hogwarts_dlls   # no host provider objects: E_NOTIMPL with a NULL provider for a window, logged once; E_INVALIDARG for a NULL out pointer or a NULL or non-window hwnd (inferred). Only a UI Automation client asks for it (get_HostRawElementProvider), and none runs (D858)
+uiautomationcore.dll UiaReturnRawElementProvider     partial  tests=conformance:m11_hogwarts_dlls   # 0: Learn's answer for (hwnd, 0, 0, NULL); with a provider a limit (no client can connect, Windows returns a key), logged once (D858)

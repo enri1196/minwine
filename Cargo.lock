@@ -334,8 +334,10 @@ dependencies = [
  "nt-types",
  "pe",
  "platform",
+ "redist",
  "registry",
  "runtime",
+ "sha2",
  "shell",
  "steam",
  "steam-abi",
@@ -1677,6 +1679,15 @@ dependencies = [
  "bytemuck",
  "font-types 0.12.7",
  "once_cell",
+]
+
+[[package]]
+name = "redist"
+version = "0.0.0"
+dependencies = [
+ "nt-types",
+ "pe-core",
+ "zune-inflate",
 ]
 
 [[package]]

@@ -9,6 +9,9 @@
 # entry has its own `absent-<name>` rule in docs/m9-scope-rules.tsv, but for
 # msvcp140_2, whose exports no reference list has (D852).
 # One lowercase file name per line, sorted.
+mf.dll
+mfplat.dll
+mfreadwrite.dll
 msvcp140_2.dll
 normaliz.dll
 opengl32.dll

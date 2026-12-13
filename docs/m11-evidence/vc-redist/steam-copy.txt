@@ -1,0 +1,100 @@
+# D859: the Visual C++ 2015-2022 redistributable in the user's Steam library,
+# observed on 2026-12-13. Read only; Steam's file was not changed.
+# Values below come from reading the file as data (PE headers, the .wixburn
+# section, the cabinet headers). Nothing here comes from Wine.
+
+## The file
+
+path      ~/.local/share/Steam/steamapps/common/Steamworks Shared/_CommonRedist/vcredist/2022/VC_redist.x64.exe
+size      18863152
+sha256    7aca0477c32519e54d888102ecf02495c8c05f83d61858a73bf75958ddc29835
+          (the same SHA-256 as the 14.52.37025.0 download filed for D855)
+other year folders present: 2012 2013 2015 2019 2022
+
+## The .wixburn section (a WiX Burn bundle)
+
+section raw offset       447488, raw size 512
++0   magic               0x00F14300
++4   version             2
++8   bundle GUID         (16 bytes, not used)
++24  stub size           479744
++28  original checksum   0x0009F90E
++32  original signature offset 619800
++36  original signature size   10144
++40  container format    1 (cabinet)
++44  container count     2
++48  container sizes     140056, 18223057
+
+container 0 (the UX container, not read)  at 479744 (= stub size), size 140056, starts with "MSCF"
+container 1 (the payload container)       at 629944 (= 619800 + 10144), size 18223057, starts with "MSCF"
+end of the last container                 18853001
+certificate table (data directory 4)      at 18853008, size 10144 (the file's own Authenticode signature)
+
+## Container 1: the payload cabinet
+
+cabinet 1.3, 18223057 bytes, 1 folder (MSZIP), 6 files, flags 0x0 (no reserve)
+  a0 212992   (MSI database)
+  a1 212992   (MSI database)
+  a2 212992   (MSI database)
+  a3 11265725 (package cabinet: 28 files keyed <name>_arm64, among them mfc140.dll_arm64)
+  a4 1061096
+  a5 5688806  (package cabinet, vcRuntimeAdditional_amd64)
+
+a5: cabinet with flags 0x4 (RESERVE_PRESENT, 20 header reserve bytes: a
+signed cabinet), cbCabinet 5678710 (the remaining 10096 bytes are its
+signature), 371 MSZIP data blocks, 14 files:
+  mfc140.dll_amd64 mfc140chs.dll_amd64 mfc140cht.dll_amd64 mfc140deu.dll_amd64
+  mfc140enu.dll_amd64 mfc140esn.dll_amd64 mfc140fra.dll_amd64 mfc140ita.dll_amd64
+  mfc140jpn.dll_amd64 mfc140kor.dll_amd64 mfc140rus.dll_amd64 mfc140u.dll_amd64
+  mfcm140.dll_amd64 mfcm140u.dll_amd64
+
+## What minwine took
+
+mfc140u.dll_amd64 -> <prefix>/drive_c/Windows/System32/mfc140u.dll
+  size       5644648
+  version    14.52.37025.0 (VS_FIXEDFILEINFO)
+  sha256     4adc7ef3ab52d71e932bc05921cd76e2e7c083ffaf5aefc578fc0cef18948bc0
+  unpacking  0.04 s in release (cargo test -p redist --release -- --ignored)
+
+marker <prefix>/.redist-vc-x64 after the first run:
+  source = <the path above>
+  size = 18863152
+  mtime = 1796925570.969585667
+  sha256 = 7aca0477c32519e54d888102ecf02495c8c05f83d61858a73bf75958ddc29835
+  dll = mfc140u.dll 14.52.37025.0 4adc7ef3ab52d71e932bc05921cd76e2e7c083ffaf5aefc578fc0cef18948bc0
+
+## mfc140u.dll's imports that minwine lacks
+
+1004 imports in all (static and delay-loaded, from 33 DLLs), checked
+against the release build's guest DLL exports and forwarders on
+2026-12-13. 299 are missing; the full list is in
+mfc140u-missing-imports.tsv (kind, DLL, function, state).
+
+static, 198:
+  ADVAPI32.dll       3   GetFileSecurityW SetFileSecurityW IsTextUnicode
+  KERNEL32.dll       7   GlobalFindAtomW GlobalGetAtomNameW GetAtomNameW GetThreadLocale
+                         GetProfileIntW GlobalAddAtomW GlobalDeleteAtom
+  api-ms-win-crt-*  33   (convert 4, filesystem 1, heap 2, multibyte 14, runtime 1,
+                         stdio 3, string 8)
+  GDI32.dll         66
+  ole32.dll         57
+  USER32.dll        19
+  OLEAUT32.dll       5   ordinals 417-421
+  SHLWAPI.dll        2   UrlUnescapeW StrFormatKBSizeW
+  UxTheme.dll        6
+delay-loaded, 101:
+  CRYPT32.dll 2, gdiplus.dll 13, SHELL32.dll 7, WININET.dll 29, WINSPOOL.DRV 1,
+  and four DLLs minwine does not have: ODBC32.dll 32, OLEACC.dll 3,
+  oledlg.dll 10, urlmon.dll 4
+
+## The first run with it (TLOU r22-mfc, 2026-12-13)
+
+minwine: redist: mfc140u.dll 14.52.37025.0 from .../vcredist/2022/VC_redist.x64.exe (D859)
+...the D3D12 device and the 1920x1080 swap chain are created, as in r21...
+minwine[guest]: kernel32.dll!GetProfileIntW is not implemented: terminating with STATUS_NOT_IMPLEMENTED
+
+Among the game's modules only mfc140u.dll imports GetProfileIntW, and only
+CChromaEditorLibrary64.dll (and its 32-bit twin) import mfc140u.dll, which
+tlou-i.exe names as a string (a LoadLibrary target, not an import). So the
+Razer DLL and mfc140u.dll were mapped, and mfc140u.dll's code ran and called
+GetProfileIntW (inferred from the import tables; the run has no loader trace).

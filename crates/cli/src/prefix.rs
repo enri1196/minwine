@@ -132,6 +132,79 @@ fn replace(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
     result
 }
 
+/// [`replace`] of the file at `path`.
+fn replace_at(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else {
+        return Err(io::Error::other(format!("{}: not a file path", path.display())));
+    };
+    replace(dir, name, bytes)
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The marker of the DLLs taken from a Visual C++ redistributable (D859),
+/// beside `drive_c`.
+const REDIST_MARKER: &str = ".redist-vc-x64";
+
+/// A DLL the marker records: the name it was installed under, its file
+/// version (`none` without one) and the SHA-256 of the bundle's copy.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct RedistDll {
+    name: String,
+    version: String,
+    sha256: String,
+}
+
+/// The marker: `key = value` lines for the bundle, a `dll = name version
+/// sha256` line per DLL.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct RedistMarker {
+    source: String,
+    size: String,
+    mtime: String,
+    sha256: String,
+    dlls: Vec<RedistDll>,
+}
+
+impl RedistMarker {
+    fn parse(text: &str) -> Self {
+        let mut m = Self::default();
+        for line in text.lines() {
+            let Some((key, value)) = line.split_once(" = ") else { continue };
+            match key {
+                "source" => m.source = value.into(),
+                "size" => m.size = value.into(),
+                "mtime" => m.mtime = value.into(),
+                "sha256" => m.sha256 = value.into(),
+                "dll" => {
+                    if let [name, version, sha256] = value.split(' ').collect::<Vec<_>>()[..] {
+                        m.dlls.push(RedistDll { name: name.into(), version: version.into(), sha256: sha256.into() });
+                    }
+                }
+                _ => {}
+            }
+        }
+        m
+    }
+
+    fn text(&self) -> String {
+        let mut t = String::from(
+            "# The DLLs minwine took from a Visual C++ redistributable the user's Steam downloaded (D859).\n",
+        );
+        for (k, v) in [("source", &self.source), ("size", &self.size), ("mtime", &self.mtime), ("sha256", &self.sha256)]
+        {
+            t.push_str(&format!("{k} = {v}\n"));
+        }
+        for d in &self.dlls {
+            t.push_str(&format!("dll = {} {} {}\n", d.name, d.version, d.sha256));
+        }
+        t
+    }
+}
+
 /// Where a fixed known folder lives below `drive_c`, for `user` (D326).
 fn fixed_dir(f: Fixed, user: &str) -> Option<String> {
     Some(match f {
@@ -271,6 +344,93 @@ impl Prefix {
         }
     }
 
+    /// D859: the DLLs `redist::vc::MFC` names, Microsoft's own, taken from
+    /// the Visual C++ redistributable `bundle` the user's Steam downloaded,
+    /// into the prefix's `C:\Windows\System32`, where Microsoft's installer
+    /// puts them. A marker beside `drive_c` records the bundle (path, size,
+    /// modification time, SHA-256) and each DLL taken: while the bundle is
+    /// unchanged and the DLLs are there, nothing is read. A DLL is written
+    /// where missing, and replaced only when it holds what an earlier
+    /// bundle gave; another file of that name stays. The bundle is only
+    /// read. Returns what to report: nothing when the prefix is current.
+    pub fn install_vc_redist(&self, bundle: &Path) -> io::Result<Vec<String>> {
+        let meta = fs::metadata(bundle)?;
+        let stamp = |m: &fs::Metadata| {
+            use std::os::unix::fs::MetadataExt;
+            format!("{}.{:09}", m.mtime(), m.mtime_nsec())
+        };
+        let marker_path = self.drive_c.parent().unwrap_or(&self.drive_c).join(REDIST_MARKER);
+        let marker = fs::read_to_string(&marker_path).map(|t| RedistMarker::parse(&t)).unwrap_or_default();
+        let source = bundle.to_string_lossy().into_owned();
+        let all_present = || -> io::Result<bool> {
+            for name in redist::vc::MFC {
+                if !present(&self.system32, name)? || !marker.dlls.iter().any(|d| d.name.eq_ignore_ascii_case(name)) {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        };
+        if marker.source == source
+            && marker.size == meta.len().to_string()
+            && marker.mtime == stamp(&meta)
+            && all_present()?
+        {
+            return Ok(Vec::new());
+        }
+        let bytes = fs::read(bundle)?;
+        let sha = sha256_hex(&bytes);
+        let mut next = RedistMarker {
+            source,
+            size: bytes.len().to_string(),
+            mtime: stamp(&meta),
+            sha256: sha.clone(),
+            dlls: Vec::new(),
+        };
+        if marker.sha256 == sha && all_present()? {
+            next.dlls = marker.dlls;
+            replace_at(&marker_path, next.text().as_bytes())?;
+            return Ok(Vec::new());
+        }
+        let taken = redist::vc::take(&bytes, redist::vc::MFC)
+            .map_err(|e| io::Error::other(format!("{}: {e}", bundle.display())))?;
+        let mut report = Vec::new();
+        for t in taken {
+            let version = t.version.map_or_else(|| "none".to_string(), redist::vc::version_text);
+            let dll_sha = sha256_hex(&t.bytes);
+            let existing = fs::read_dir(&self.system32)?
+                .flatten()
+                .find(|e| e.file_name().to_str().is_some_and(|n| n.eq_ignore_ascii_case(&t.name)))
+                .map(|e| e.file_name());
+            let ours = |old: &[u8]| {
+                marker.dlls.iter().any(|d| d.name.eq_ignore_ascii_case(&t.name) && d.sha256 == sha256_hex(old))
+            };
+            let line = match existing {
+                None => {
+                    publish(&self.system32, &t.name, &t.bytes)?;
+                    format!("redist: {} {version} from {} (D859)", t.name, bundle.display())
+                }
+                Some(n) => {
+                    let old = fs::read(self.system32.join(&n))?;
+                    if old == t.bytes || ours(&old) {
+                        if old != t.bytes {
+                            replace(&self.system32, n.to_str().unwrap_or(&t.name), &t.bytes)?;
+                        }
+                        format!("redist: {} {version} from {} (D859)", t.name, bundle.display())
+                    } else {
+                        format!(
+                            "redist: kept the prefix's own System32\\{} (not from a Steam redistributable, D859)",
+                            n.to_string_lossy()
+                        )
+                    }
+                }
+            };
+            report.push(line);
+            next.dlls.push(RedistDll { name: t.name, version, sha256: dll_sha });
+        }
+        replace_at(&marker_path, next.text().as_bytes())?;
+        Ok(report)
+    }
+
     pub fn dos_path(&self, path: &Path) -> io::Result<String> {
         let path = path.canonicalize()?;
         let (drive, rest) = match path.strip_prefix(&self.drive_c) {
@@ -406,6 +566,65 @@ mod tests {
         assert_eq!(fs::read(&dll).unwrap(), b"valve 2", "a Steam update is taken at the next launch");
         assert!(!is_pe32plus_dll(b"valve"));
         fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn mfc_comes_from_the_steam_redistributable_once_and_follows_it() {
+        use redist::fixture::{vc_bundle, x64_dll};
+        let base = std::env::temp_dir().join(format!("minwine-prefix-redist-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let p = Prefix::new(&base.join("prefix"), Some("tester")).unwrap();
+        let steam = base.join("steam");
+        fs::create_dir_all(&steam).unwrap();
+        let bundle = steam.join("VC_redist.x64.exe");
+        let first = x64_dll(b"mfc one");
+        fs::write(&bundle, vc_bundle(&[("mfc140u.dll_amd64", &first)])).unwrap();
+        let dll = p.drive_c.join("Windows/System32/mfc140u.dll");
+        let report = p.install_vc_redist(&bundle).unwrap();
+        assert_eq!(report.len(), 1);
+        assert!(report[0].starts_with("redist: mfc140u.dll none from "), "{report:?}");
+        assert_eq!(fs::read(&dll).unwrap(), first);
+        let marker = fs::read_to_string(base.join("prefix/.redist-vc-x64")).unwrap();
+        assert!(marker.contains(&format!("sha256 = {}\n", sha256_hex(&fs::read(&bundle).unwrap()))), "{marker}");
+        assert!(marker.contains(&format!("dll = mfc140u.dll none {}\n", sha256_hex(&first))), "{marker}");
+        // Unchanged: nothing read, nothing said.
+        assert!(p.install_vc_redist(&bundle).unwrap().is_empty());
+        // A removed DLL comes back.
+        fs::remove_file(&dll).unwrap();
+        assert_eq!(p.install_vc_redist(&bundle).unwrap().len(), 1);
+        assert_eq!(fs::read(&dll).unwrap(), first);
+        // A Steam update replaces the DLL an earlier bundle gave.
+        let second = x64_dll(b"mfc two");
+        fs::write(&bundle, vc_bundle(&[("mfc140u.dll_amd64", &second)])).unwrap();
+        assert_eq!(p.install_vc_redist(&bundle).unwrap().len(), 1);
+        assert_eq!(fs::read(&dll).unwrap(), second);
+        // A file of that name that no bundle gave stays, and is said so.
+        fs::write(&dll, b"the program's own").unwrap();
+        let third = x64_dll(b"mfc three");
+        fs::write(&bundle, vc_bundle(&[("mfc140u.dll_amd64", &third)])).unwrap();
+        let report = p.install_vc_redist(&bundle).unwrap();
+        assert!(report[0].starts_with("redist: kept the prefix's own System32\\mfc140u.dll"), "{report:?}");
+        assert_eq!(fs::read(&dll).unwrap(), b"the program's own");
+        assert!(p.install_vc_redist(&bundle).unwrap().is_empty(), "and the prefix is current");
+        // A bundle without MFC is an error that changes nothing.
+        fs::write(&bundle, vc_bundle(&[("other.dll_amd64", &third)])).unwrap();
+        assert!(p.install_vc_redist(&bundle).is_err());
+        assert_eq!(fs::read(&dll).unwrap(), b"the program's own");
+        assert!(p.install_vc_redist(&base.join("absent.exe")).is_err());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn the_redist_marker_round_trips() {
+        let m = RedistMarker {
+            source: "/s/a = b/VC_redist.x64.exe".into(),
+            size: "18863152".into(),
+            mtime: "1765000000.000000001".into(),
+            sha256: "ab".into(),
+            dlls: vec![RedistDll { name: "mfc140u.dll".into(), version: "14.52.37025.0".into(), sha256: "cd".into() }],
+        };
+        assert_eq!(RedistMarker::parse(&m.text()), m);
+        assert_eq!(RedistMarker::parse("garbage\ndll = too few\n"), RedistMarker::default());
     }
 
     #[test]

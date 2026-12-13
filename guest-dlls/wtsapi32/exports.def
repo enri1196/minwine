@@ -1,0 +1,7 @@
+; Exports of our wtsapi32.dll (M11, D858): the session notification
+; registration Hogwarts Legacy imports. The session never changes, so no
+; WM_WTSSESSION_CHANGE is ever sent.
+LIBRARY wtsapi32.dll
+EXPORTS
+WTSRegisterSessionNotification
+WTSUnRegisterSessionNotification

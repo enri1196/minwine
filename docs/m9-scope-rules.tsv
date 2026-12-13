@@ -131,6 +131,13 @@ absent-xapofx1_5	^xapofx1_5[.]dll$	.	POST	absent-dll
 secur32-m10	^secur32[.]dll$	.	POST	secur32-sspi-m10-post-m9
 absent-wldap32	^wldap32[.]dll$	.	POST	absent-dll
 winspool-rest	^winspool[.]drv$	.	POST	winspool-unowned-post-m9
+# D858: what Hogwarts Legacy's main exe imports from DLLs minwine lacked: wtsapi32 and
+# uiautomationcore are guest DLLs (M11); mfplat, mf and mfreadwrite are absent DLLs (D735).
+wtsapi32-m11	^wtsapi32[.]dll$	.	POST	session-notification-m11-post-m9
+uiautomationcore-m11	^uiautomationcore[.]dll$	.	POST	uiautomation-provider-m11-post-m9
+absent-mf	^mf[.]dll$	.	POST	absent-dll
+absent-mfplat	^mfplat[.]dll$	.	POST	absent-dll
+absent-mfreadwrite	^mfreadwrite[.]dll$	.	POST	absent-dll
 # ---- CRT (ucrtbase and api-ms-win-crt-*; msvcrt is post-M9 by the catch-all) ----
 conio-crt	^(ucrtbase[.]dll|api-ms-win-crt-.*[.]dll)$	^(conio_common_.*|cget(w)?s(_s)?|cput(w)?s|beep|kbhit|get(w)?ch(e)?(_nolock)?|put(w)?ch(_nolock)?|unget(w)?ch(_nolock)?)$	T40	crt-conio
 process-crt	^(ucrtbase[.]dll|api-ms-win-crt-.*[.]dll)$	^(cwait|wexec[a-z]*|exec[a-z]*|wspawn[a-z]*|spawn[a-z]*|wpopen|popen|pclose|pipe|wsystem|system|loaddll|unloaddll|getdllprocaddr|execute_onexit_table)$	T42	crt-process
