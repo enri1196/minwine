@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-852 entries: 841 active, 11 superseded.
+853 entries: 842 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -877,5 +877,6 @@ is in `claude.md`, section "Decisions".
 | D862 | M11: mfc140u's KERNEL32 imports: the win.ini profile forms, atom tables and the thread locale | active | M11 | — | — | [D862-m11-mfc140u-kernel32-imports-win-ini-profile-forms-atom-tables-and-the-thread-locale.md](D862-m11-mfc140u-kernel32-imports-win-ini-profile-forms-atom-tables-and-the-thread-locale.md) |
 | D863 | M11: the host's CA bundle becomes the prefix's AuthRoot store, trusted for code signing (amends D739) | active | M11 | — | — | [D863-m11-the-host-s-ca-bundle-becomes-the-prefix-s-authroot-store-trusted-for-code-signing-amends-d739.md](D863-m11-the-host-s-ca-bundle-becomes-the-prefix-s-authroot-store-trusted-for-code-signing-amends-d739.md) |
 | D864 | M11: UCRT's T size prefix with s and c takes the format string's width | active | M11 | — | — | [D864-m11-ucrt-s-t-size-prefix-with-s-and-c-takes-the-format-string-s-width.md](D864-m11-ucrt-s-t-size-prefix-with-s-and-c-takes-the-format-string-s-width.md) |
+| D867 | A path attribute query looks up the host without the NT-layer lock | active | M11 | — | — | [D867-path-attribute-host-lookup-outside-the-nt-layer-lock.md](D867-path-attribute-host-lookup-outside-the-nt-layer-lock.md) |
 
 <!-- index:end -->

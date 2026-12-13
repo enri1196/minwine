@@ -2609,14 +2609,52 @@ pub(crate) fn query_directory(
     Ok((status, out))
 }
 
-/// The metadata `NtQueryAttributesFile` reports for a path.
-pub(crate) fn path_attributes(b: &mut NtLayer, path: &NtPath, full: bool) -> Result<Vec<u8>, NtStatus> {
-    let (m, sparse) = match path {
-        NtPath::NullDevice | NtPath::NamedPipeRoot | NtPath::CngDevice | NtPath::Console(_) => {
-            return Err(NtStatus::INVALID_DEVICE_REQUEST);
+/// `NtQueryAttributesFile`'s host lookup of a path, to run without the
+/// NT-layer lock: the namespace it reads is shared and fixed once the
+/// guest runs ([`Vfs`]'s roots, hidden names; the name cache has its own
+/// lock).
+#[derive(Debug)]
+pub struct StatOp {
+    vfs: Arc<Vfs>,
+    path: NtPath,
+    info: u64,
+    full: bool,
+}
+
+/// A path's host metadata, for [`finish_attributes`] under the lock.
+#[derive(Debug)]
+pub struct Statted {
+    m: Stat,
+    sparse: bool,
+    info: u64,
+    full: bool,
+}
+
+impl StatOp {
+    pub(crate) fn run(self) -> crate::Unblocked {
+        match self.vfs.stat_sparse(&self.path) {
+            Ok((m, sparse)) => {
+                crate::Unblocked::Finish(crate::Finish::Stat(Statted { m, sparse, info: self.info, full: self.full }))
+            }
+            Err(s) => crate::Unblocked::Reply(NtReply::Status(s)),
         }
-        NtPath::File { .. } => b.vfs.stat_sparse(path)?,
-    };
+    }
+}
+
+/// The lookup `NtQueryAttributesFile` makes for a path.
+pub(crate) fn path_attributes(b: &NtLayer, path: NtPath, info: u64, full: bool) -> Result<StatOp, NtStatus> {
+    match path {
+        NtPath::NullDevice | NtPath::NamedPipeRoot | NtPath::CngDevice | NtPath::Console(_) => {
+            Err(NtStatus::INVALID_DEVICE_REQUEST)
+        }
+        NtPath::File { .. } => Ok(StatOp { vfs: b.vfs.clone(), path, info, full }),
+    }
+}
+
+/// The metadata `NtQueryAttributesFile` reports, under the NT-layer lock
+/// again, after the host lookup.
+pub(crate) fn finish_attributes(b: &mut NtLayer, s: Statted) -> Result<NtReply, NtStatus> {
+    let Statted { m, sparse, info, full } = s;
     // A file whose delete is pending is not found by name: `STATUS_DELETE_PENDING`
     // (D292, D295). Without a catalog there is nothing to say.
     if let Ok(cat) = b.catalog() {
@@ -2626,7 +2664,8 @@ pub(crate) fn path_attributes(b: &mut NtLayer, path: &NtPath, full: bool) -> Res
             Err(crate::share::Refused::Status(s)) => return Err(s),
         }
     }
-    Ok(if full { to_bytes(&network_open(&m, sparse)) } else { to_bytes(&basic(&m, sparse)) })
+    let data = if full { to_bytes(&network_open(&m, sparse)) } else { to_bytes(&basic(&m, sparse)) };
+    Ok(NtReply::Out { status: NtStatus::SUCCESS, outputs: vec![nt_abi::Output::new(info, data)] })
 }
 
 #[cfg(test)]

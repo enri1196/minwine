@@ -233,6 +233,9 @@ pub enum Blocking {
     /// A winhttp request's send, receive, available or read, or a drain of
     /// the completion queue (D750, D751).
     Http(http::Wait),
+    /// `NtQueryAttributesFile`'s host lookup (the share catalog's check
+    /// follows under the lock).
+    Stat(files::StatOp),
 }
 
 /// How a blocking call ended.
@@ -260,6 +263,8 @@ pub enum Finish {
     Section(sections::Prepared),
     /// Insert an accepted connection's handle (D749).
     Accept(sockets::Accepted),
+    /// A path query's delete-pending check and reply (D292, D295).
+    Stat(files::Statted),
 }
 
 impl Blocking {
@@ -289,6 +294,7 @@ impl Blocking {
             Blocking::Console(w) => return Unblocked::Reply(w.run()),
             Blocking::Socket(w) => return w.run(),
             Blocking::Http(w) => return w.run(),
+            Blocking::Stat(op) => return op.run(),
             Blocking::Wait(w) => w.run(),
             Blocking::Remove(r) => r.run(),
             Blocking::PipeWait(w) => return Unblocked::Reply(w.run()),
@@ -339,7 +345,8 @@ pub struct NtLayer {
     handles: HandleTable,
     std_handles: [Handle; 3],
     streams: Streams,
-    vfs: Vfs,
+    /// Shared, so a path query's host work runs without this lock.
+    vfs: Arc<Vfs>,
     system: SystemInfo,
     /// The processors' layout (D777): the host's, read at the first
     /// query and kept for the process.
@@ -485,7 +492,7 @@ impl NtLayer {
             handles,
             std_handles,
             streams,
-            vfs,
+            vfs: Arc::new(vfs),
             system,
             topology: std::sync::OnceLock::new(),
             exit_status: None,
@@ -986,7 +993,9 @@ impl NtLayer {
     /// Hide these `C:\Windows\System32` file names from the process (D848):
     /// a vendor's driver DLLs on a host without that vendor's card.
     pub fn hide_system32_files(&mut self, names: Vec<String>) {
-        self.vfs.hide_system32(names);
+        // At set-up, before any guest thread runs: no path query holds a
+        // clone of the namespace yet.
+        Arc::get_mut(&mut self.vfs).expect("hidden names are set before the guest runs").hide_system32(names);
     }
 
     /// The values of the prefix key `HKLM\<path>` (name, type, data), in
@@ -1191,6 +1200,7 @@ impl NtLayer {
         match f {
             Finish::Section(prepared) => sections::finish(self, prepared),
             Finish::Accept(a) => sockets::finish_accept(self, a),
+            Finish::Stat(s) => files::finish_attributes(self, s).unwrap_or_else(NtReply::Status),
         }
     }
 
@@ -1402,9 +1412,13 @@ impl NtLayer {
                 files::set_information(self, ctx, file, class, &data)
                     .map(|()| NtReply::io(NtStatus::SUCCESS, 0, io_status))
             }
-            NtRequest::QueryAttributesFile { object, info, full } => self
-                .query_attributes(ctx, &object, full)
-                .map(|data| NtReply::Out { status: NtStatus::SUCCESS, outputs: vec![Output::new(info.addr(), data)] }),
+            // The host lookup runs without this lock.
+            NtRequest::QueryAttributesFile { object, info, full } => {
+                return match self.query_attributes(ctx, &object, info.addr(), full) {
+                    Ok(op) => Handled::Block(Blocking::Stat(op)),
+                    Err(s) => Handled::Reply(NtReply::Status(s)),
+                };
+            }
             NtRequest::QueryDirectoryFile {
                 file,
                 io_status,
@@ -1843,10 +1857,11 @@ impl NtLayer {
         &mut self,
         _ctx: &CallCtx,
         object: &nt_abi::ObjectAttributes,
+        info: u64,
         full: bool,
-    ) -> Result<Vec<u8>, NtStatus> {
+    ) -> Result<files::StatOp, NtStatus> {
         let path = self.normalize(object)?;
-        files::path_attributes(self, &path, full)
+        files::path_attributes(self, path, info, full)
     }
 
     /// `NtDeleteFile`: open for delete, mark, close (Windows deletes on

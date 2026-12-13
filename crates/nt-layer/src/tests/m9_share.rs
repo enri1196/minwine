@@ -434,6 +434,42 @@ fn pending_delete_names_are_bounded() {
     assert_eq!(records(&mut a), (0, 0));
 }
 
+/// `NtQueryAttributesFile`'s host lookup runs without the NT-layer lock; the
+/// delete-pending check follows under the lock again (D292, D295), so a
+/// delete marked between the two is seen. A missing name ends at the lookup.
+#[test]
+fn a_path_query_checks_delete_pending_after_its_host_lookup() {
+    let (mut a, _b) = pair("stat-split");
+    std::fs::write(host(&a, "work/f"), b"x").unwrap();
+    let lookup = |t: &mut T, rel: &str| {
+        t.set_name(0, &format!(r"\??\C:\{}", rel.replace('/', r"\")));
+        let call = RawCall::new(Sysno::NtQueryAttributesFile, &[OA, BUF]);
+        let req = nt_abi::decode(&call, &t.m, &Limits::default()).unwrap();
+        match t.b.dispatch(&CTX, req) {
+            Handled::Block(op @ Blocking::Stat(_)) => op.run(),
+            other => panic!("{other:?}"),
+        }
+    };
+    match lookup(&mut a, "work/absent") {
+        Unblocked::Reply(r) => assert_eq!(r, NtReply::Status(NtStatus::OBJECT_NAME_NOT_FOUND)),
+        other => panic!("{other:?}"),
+    }
+    // Found by the lookup, then marked for delete before the check.
+    let Unblocked::Finish(f) = lookup(&mut a, "work/f") else { panic!("no finish") };
+    let h = held(&mut a, "work/f", acc::DELETE, ALL);
+    assert_eq!(disposition(&mut a, h, dx::DELETE), NtStatus::SUCCESS);
+    assert_eq!(a.b.finish(&CTX, f), NtReply::Status(NtStatus::DELETE_PENDING));
+    // Reset: the check passes and the attributes go to the buffer.
+    assert_eq!(disposition(&mut a, h, 0), NtStatus::SUCCESS);
+    let Unblocked::Finish(f) = lookup(&mut a, "work/f") else { panic!("no finish") };
+    assert!(matches!(a.b.finish(&CTX, f), NtReply::Out { status: NtStatus::SUCCESS, .. }));
+    // Marked and closed: the name is gone before the lookup.
+    assert_eq!(disposition(&mut a, h, dx::DELETE), NtStatus::SUCCESS);
+    a.close(h);
+    assert_eq!(query_attributes(&mut a, "work/f"), NtStatus::OBJECT_NAME_NOT_FOUND);
+    assert_eq!(records(&mut a), (0, 0));
+}
+
 /// `FileLinkInformation` to the NT path `path` (`ReplaceIfExists` as the
 /// union's low byte).
 fn link_nt(t: &mut T, h: Handle, path: &str, replace: bool) -> NtStatus {
