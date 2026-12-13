@@ -1,0 +1,14 @@
+# M11, D857, self-checking (tests/guest-progs/m11_amdxc64.c, `absent`):
+# with MINWINE_TEST_GPUS naming an Intel card and an NVIDIA card under
+# nouveau, no adapter is listed and amdxc64.dll is absent from System32
+# (lookup, listing and LoadLibrary, which fails with ERROR_MOD_NOT_FOUND),
+# as on a Windows machine without AMD's driver (D848). No golden (D49) and
+# no native run.
+exe = m11_amdxc64.exe
+args = absent
+since = M11
+oracle = no
+timeout-seconds = 60
+input = gpus.txt gpus.txt
+host-env = MINWINE_TEST_GPUS=gpus.txt
+profiles = no-display

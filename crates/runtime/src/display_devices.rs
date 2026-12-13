@@ -480,10 +480,10 @@ mod tests {
         let nouveau = gpu(0, 0x10DE, 0x2704, true, "nouveau");
         assert_eq!(
             hidden_driver_files(std::slice::from_ref(&nouveau), Some("565.77")),
-            ["atiadlxx.dll", "nvapi64.dll"]
+            ["atiadlxx.dll", "amdxc64.dll", "nvapi64.dll"]
         );
         let nvidia = gpu(0, 0x10DE, 0x2704, true, "nvidia");
-        assert_eq!(hidden_driver_files(std::slice::from_ref(&nvidia), Some("565.77")), ["atiadlxx.dll"]);
+        assert_eq!(hidden_driver_files(std::slice::from_ref(&nvidia), Some("565.77")), ["atiadlxx.dll", "amdxc64.dll"]);
         assert!(class_keys(&[nouveau], Some("565.77"), |_| Vec::new()).is_empty());
         let k = class_keys(&[nvidia], Some("565.77"), |_| Vec::new());
         assert_eq!(value(&k[0], "DriverVersion").unwrap().2, sz("32.0.15.6577"));

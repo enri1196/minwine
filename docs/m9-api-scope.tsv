@@ -878,6 +878,7 @@ advapi32.dll	WmiSetSingleItemW	later	later	missing	POST	post-M9	tier-default-pos
 advapi32.dll	Wow64Win32ApiEntry	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 advapi32.dll	WriteEncryptedFileRaw	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 advapi32.dll	ord_1000	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+amdxc64.dll	AmdExtD3DCreateInterface	later	M11	stub	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-appmodel-runtime-l1-1-0.dll	ClosePackageInfo	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-appmodel-runtime-l1-1-0.dll	CreateDeviceAccessInstance	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-appmodel-runtime-l1-1-0.dll	GetApplicationUserModelId	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

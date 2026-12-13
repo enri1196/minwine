@@ -1112,6 +1112,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   cases are self-checking. Where `nvapi64.dll` is present the guest
   environment holds `DXVK_ENABLE_NVAPI=1`, so DXVK reports an NVIDIA card
   as NVIDIA (D856).
+- AMD's D3D12 driver for AMD GPU Services (M11, D857): on an AMD card,
+  gdi32's `D3DKMTQueryAdapterInfo` answers `KMTQAITYPE_UMDRIVERNAME` for
+  D3D12 with `System32\amdxc64.dll`, and that DLL (present only with an
+  AMD card) exports `AmdExtD3DCreateInterface`, which offers no extension
+  (`E_NOINTERFACE`). AGS 6.1's `agsDriverExtensionsDX12_CreateDevice` then
+  creates a plain D3D12 device with no AMD extensions;
+  `agsDriverExtensionsDX12_CreateFromDevice` still reports no driver.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

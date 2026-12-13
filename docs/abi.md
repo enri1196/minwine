@@ -718,6 +718,7 @@ each DLL's `build.rs`.
 | xinput1_3.dll (M11, D852) | `0x3FF8_3C00_0000` |
 | xinput1_2.dll (M11, D852) | `0x3FF8_3D00_0000` |
 | xinput1_1.dll (M11, D852) | `0x3FF8_3E00_0000` |
+| amdxc64.dll (M11, D857) | `0x3FF8_3F00_0000` |
 
 One guest program is built with the DLLs: `steam.exe` (M11, D837), with a
 preferred base of `0x1_4000_0000`, a program's usual base. It is a console
@@ -5840,3 +5841,13 @@ Two diagnostics, off unless minwine's host environment sets them.
   `D3DKMTQueryAdapterInfo` answers `KMTQAITYPE` 3, 6, 8, 13, 15, 18, 30,
   31, 42 and 49 from the card and its class key (`gpu_driver::kmt`), any
   other type `STATUS_NOT_SUPPORTED`.
+- **AMD's D3D12 user-mode driver** (D857): `D3DKMTQueryAdapterInfo` type
+  1 (`KMTQAITYPE_UMDRIVERNAME`, `D3DKMT_UMDFILENAMEINFO`, 524 bytes) with
+  `Version` 3 (`KMTUMDVERSION_DX12`) on an AMD adapter answers
+  `<NtSystemRoot>\System32\amdxc64.dll`, NUL-terminated, the rest of
+  `UmdFileName` zeroed; any other version or vendor is
+  `STATUS_NOT_SUPPORTED`. **`amdxc64.dll`** (`0x3FF8_3F00_0000`, imports
+  ntdll) is hidden from `System32` without an AMD card, like
+  `atiadlxx.dll`; it exports only `AmdExtD3DCreateInterface`, which
+  answers `E_NOINTERFACE` with a NULL object for every interface id
+  (`E_POINTER` for a NULL `ppvObject`, `E_INVALIDARG` for a NULL `riid`).

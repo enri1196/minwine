@@ -687,8 +687,11 @@ static void kmt(void) {
         num("kmt-umdrivername", qai(h, 1, big, 64));
         fail_if(qai(h, 13, 0, 4) != STATUS_INVALID_PARAMETER_, "a NULL buffer");
         fail_if(qai(h, 6, big, 11) != STATUS_INVALID_PARAMETER_ || qai(h, 6, big, 13) != STATUS_INVALID_PARAMETER_, "a wrong size");
-        fail_if(qai(h, 1, big, 64) != STATUS_NOT_SUPPORTED_ || qai(h, 24, &v, 4) != STATUS_NOT_SUPPORTED_ || qai(h, 999, &v, 4) != STATUS_NOT_SUPPORTED_,
-                "UMDRIVERNAME, the WDDM 2.0 caps and an unknown type are not supported");
+        // UMDRIVERNAME is answered (D857, m11_amdxc64), in a
+        // D3DKMT_UMDFILENAMEINFO of 524 bytes only.
+        fail_if(qai(h, 1, big, 64) != STATUS_INVALID_PARAMETER_, "UMDRIVERNAME in a buffer of another size");
+        fail_if(qai(h, 24, &v, 4) != STATUS_NOT_SUPPORTED_ || qai(h, 999, &v, 4) != STATUS_NOT_SUPPORTED_,
+                "the WDDM 2.0 caps and an unknown type are not supported");
         unsigned ids[7] = {1, 0, 0, 0, 0, 0, 0};
         fail_if(qai(h, 31, ids, 28) != STATUS_INVALID_PARAMETER_, "physical adapter 1");
         fail_if(qai(0x12345, 13, &v, 4) != STATUS_INVALID_PARAMETER_, "a handle that is no adapter's");

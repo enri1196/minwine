@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-844 entries: 833 active, 11 superseded.
+845 entries: 834 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -860,8 +860,8 @@ is in `claude.md`, section "Decisions".
 | D845 | M11: one display driver identity, the display class keys served in memory | active | M11 | — | — | [D845-m11-one-display-driver-identity-the-display-class-keys-served-in-memory.md](D845-m11-one-display-driver-identity-the-display-class-keys-served-in-memory.md) |
 | D846 | M11: the AMD driver identity is a chosen Adrenalin release, 26.11.2, overridable in the prefix | active | M11 | — | — | [D846-m11-the-amd-driver-identity-is-a-chosen-adrenalin-release-26-11-2-overridable-in-the-prefix.md](D846-m11-the-amd-driver-identity-is-a-chosen-adrenalin-release-26-11-2-overridable-in-the-prefix.md) |
 | D847 | M11: the NVIDIA driver identity is the host driver's version in its Windows forms | active | M11 | — | — | [D847-m11-the-nvidia-driver-identity-is-the-host-driver-s-version-in-its-windows-forms.md](D847-m11-the-nvidia-driver-identity-is-the-host-driver-s-version-in-its-windows-forms.md) |
-| D848 | M11: atiadlxx.dll and nvapi64.dll, present only for their vendor's cards | active | M11 | D856 | — | [D848-m11-atiadlxx-dll-and-nvapi64-dll-present-only-for-their-vendor-s-cards.md](D848-m11-atiadlxx-dll-and-nvapi64-dll-present-only-for-their-vendor-s-cards.md) |
-| D849 | M11: gdi32 enumerates and describes adapters through D3DKMT, from the display driver identity | active | M11 | — | — | [D849-m11-gdi32-enumerates-and-describes-adapters-through-d3dkmt-from-the-display-driver-identity.md](D849-m11-gdi32-enumerates-and-describes-adapters-through-d3dkmt-from-the-display-driver-identity.md) |
+| D848 | M11: atiadlxx.dll and nvapi64.dll, present only for their vendor's cards | active | M11 | D856, D857 | — | [D848-m11-atiadlxx-dll-and-nvapi64-dll-present-only-for-their-vendor-s-cards.md](D848-m11-atiadlxx-dll-and-nvapi64-dll-present-only-for-their-vendor-s-cards.md) |
+| D849 | M11: gdi32 enumerates and describes adapters through D3DKMT, from the display driver identity | active | M11 | D857 | — | [D849-m11-gdi32-enumerates-and-describes-adapters-through-d3dkmt-from-the-display-driver-identity.md](D849-m11-gdi32-enumerates-and-describes-adapters-through-d3dkmt-from-the-display-driver-identity.md) |
 | D850 | M11: the clock rates and DXGI adapter fields a game reports, which come from minwine and which do not | active | M11 | — | — | [D850-m11-the-clock-rates-and-dxgi-adapter-fields-a-game-reports-which-come-from-minwine-and-which-do-not.md](D850-m11-the-clock-rates-and-dxgi-adapter-fields-a-game-reports-which-come-from-minwine-and-which-do-not.md) |
 | D851 | Guest diagnostics fit a game run: 4096 lines, a host variable, repeats dropped, and Steam's notices folded (amends D804) | active | M11 | — | — | [D851-guest-diagnostics-fit-a-game-run-4096-lines-a-host-variable-repeats-dropped-and-steam-s-notices-folded-amends-d804.md](D851-guest-diagnostics-fit-a-game-run-4096-lines-a-host-variable-repeats-dropped-and-steam-s-notices-folded-amends-d804.md) |
 | D852 | M11: xinput1_3, xinput1_2 and xinput1_1 as minwine guest DLLs over xinput1_4, and three absent DLLs for Hogwarts Legacy (amends D444, D770) | active | M11 | D855 | — | [D852-m11-xinput1-3-xinput1-2-and-xinput1-1-as-minwine-guest-dlls-over-xinput1-4-and-three-absent-dlls-for-hogwarts-legacy.md](D852-m11-xinput1-3-xinput1-2-and-xinput1-1-as-minwine-guest-dlls-over-xinput1-4-and-three-absent-dlls-for-hogwarts-legacy.md) |
@@ -869,5 +869,6 @@ is in `claude.md`, section "Decisions".
 | D854 | MINWINE_EXIT_STACK also logs an exception that reaches UnhandledExceptionFilter, before the program's filter | active | M11 | — | — | [D854-minwine-exit-stack-also-logs-an-exception-that-reaches-unhandledexceptionfilter-before-the-programs-filter.md](D854-minwine-exit-stack-also-logs-an-exception-that-reaches-unhandledexceptionfilter-before-the-programs-filter.md) |
 | D855 | M11: the Visual C++ runtime key, and version resources at the redistributable's 14.52.37025.0 (amends D852) | active | M11 | — | — | [D855-m11-the-visual-c-runtime-key-and-version-resources-at-the-redistributable-s-14-52-37025-0.md](D855-m11-the-visual-c-runtime-key-and-version-resources-at-the-redistributable-s-14-52-37025-0.md) |
 | D856 | M11: DXVK_ENABLE_NVAPI=1 in the guest environment where nvapi64.dll is present (amends D762, D848) | active | M11 | — | — | [D856-m11-dxvk-enable-nvapi-1-in-the-guest-environment-where-nvapi64-dll-is-present.md](D856-m11-dxvk-enable-nvapi-1-in-the-guest-environment-where-nvapi64-dll-is-present.md) |
+| D857 | M11: amdxc64.dll and D3DKMT's UMD name for AMD cards, so AGS 6.1 creates its DX12 device | active | M11 | — | — | [D857-m11-amdxc64-dll-and-d3dkmt-s-umd-name-for-amd-cards-so-ags-6-1-creates-its-dx12-device.md](D857-m11-amdxc64-dll-and-d3dkmt-s-umd-name-for-amd-cards-so-ags-6-1-creates-its-dx12-device.md) |
 
 <!-- index:end -->

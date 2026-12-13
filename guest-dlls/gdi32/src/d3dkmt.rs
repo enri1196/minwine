@@ -17,6 +17,8 @@
 //!   `D3DKMTQueryAdapterInfo` (D849) answer from the display driver
 //!   identity: the adapters with a class key (D845), in adapter LUID order,
 //!   each found through the runtime's record of the card behind its LUID.
+//!   `KMTQAITYPE_UMDRIVERNAME` names an AMD card's D3D12 user-mode driver,
+//!   minwine's `System32\amdxc64.dll` (D857).
 //!
 //! The layouts are `d3dkmthk.h`'s. Every status here is inferred (Windows
 //! answers from its display driver); `m10_dxvk_imports` records what Windows
@@ -30,7 +32,7 @@ use guest_common::log::{Once, log};
 use guest_common::sync::SpinLock;
 use nt_types::abi::{
     D3dkmtAdapterInfo, D3dkmtCreateDevice, D3dkmtEnumAdapters, D3dkmtEnumAdapters2, D3dkmtOpenAdapterFromLuid,
-    D3dkmtQueryAdapterInfo, SystemBasicInformation,
+    D3dkmtQueryAdapterInfo, KuserSharedData, SystemBasicInformation,
 };
 use nt_types::window::{self as op, ADAPTER_BOOT_VGA, ADAPTER_LUIDS, AdapterRecord, is_adapter_luid};
 
@@ -380,6 +382,8 @@ fn query(luid: u64, ty: u32, data: u64, size: usize) -> u32 {
         }
         return NOT_SUPPORTED;
     };
+    // The Windows directory, which begins a user-mode driver's path (D857).
+    let root = field!(ptr::kuser_shared_data(), KuserSharedData.nt_system_root).read();
     let a = kmt::Adapter {
         id: l.key.id,
         bus: l.key.bus,
@@ -393,6 +397,7 @@ fn query(luid: u64, ty: u32, data: u64, size: usize) -> u32 {
         // Windows lets an adapter share half of the system's memory
         // (inferred, D849).
         shared_memory: physical_memory() / 2,
+        system_root: &root[..root.iter().position(|&u| u == 0).unwrap_or(root.len())],
     };
     let mut buf = [0u8; 2080];
     let b = &mut buf[..expected];

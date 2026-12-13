@@ -186,9 +186,24 @@ impl Card<'_> {
     }
 }
 
-/// The vendor DLLs (D848): each present in `System32` only when a card
-/// of its vendor has a driver.
-pub const DRIVER_FILES: [(u16, &str); 2] = [(AMD, "atiadlxx.dll"), (NVIDIA, "nvapi64.dll")];
+/// AMD's D3D12 user-mode driver, the DLL whose `AmdExtD3DCreateInterface`
+/// AMD GPU Services asks for its extensions (D857).
+pub const AMD_D3D12_UMD: &str = "amdxc64.dll";
+
+/// `KMTUMDVERSION_DX12`: the `D3DKMT_UMDFILENAMEINFO.Version` that names
+/// an adapter's D3D12 user-mode driver (`d3dkmthk.h`).
+pub const UMD_VERSION_DX12: u32 = 3;
+
+/// The vendor DLLs (D848, D857): each present in `System32` only when a
+/// card of its vendor has a driver.
+pub const DRIVER_FILES: [(u16, &str); 3] = [(AMD, "atiadlxx.dll"), (AMD, AMD_D3D12_UMD), (NVIDIA, "nvapi64.dll")];
+
+/// The user-mode driver file of minwine's that a `vendor` card's driver
+/// names for UMD version `version` (D857): AMD's D3D12 one. `None` for the
+/// others, which minwine does not have.
+pub fn umd_file(vendor: u16, version: u32) -> Option<&'static str> {
+    (vendor == AMD && version == UMD_VERSION_DX12).then_some(AMD_D3D12_UMD)
+}
 
 /// The vendor DLLs present for these cards.
 pub fn driver_files<'a, 'c: 'a>(

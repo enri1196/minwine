@@ -127,12 +127,24 @@ fn each_vendor_dll_is_present_only_with_its_driver() {
     let intel = card(0x8086, "i915", None);
     let present = |cards: &[Card<'_>]| driver_files(cards.iter()).collect::<alloc::vec::Vec<_>>();
     let hidden = |cards: &[Card<'_>]| hidden_files(cards.iter()).collect::<alloc::vec::Vec<_>>();
-    assert_eq!(present(&[amd]), ["atiadlxx.dll"]);
+    assert_eq!(present(&[amd]), ["atiadlxx.dll", "amdxc64.dll"]);
     assert_eq!(hidden(&[amd]), ["nvapi64.dll"]);
     assert_eq!(present(&[intel, nv]), ["nvapi64.dll"]);
-    assert_eq!(hidden(&[nouveau]), ["atiadlxx.dll", "nvapi64.dll"]);
-    assert_eq!(present(&[amd, nv]), ["atiadlxx.dll", "nvapi64.dll"]);
+    assert_eq!(hidden(&[nouveau]), ["atiadlxx.dll", "amdxc64.dll", "nvapi64.dll"]);
+    assert_eq!(present(&[amd, nv]), ["atiadlxx.dll", "amdxc64.dll", "nvapi64.dll"]);
     assert!(present(&[]).is_empty());
+}
+
+/// D857: only AMD's D3D12 user-mode driver is minwine's; DX9 to DX11 and
+/// the other vendors' are not.
+#[test]
+fn the_umd_files_are_amds_d3d12_one_only() {
+    assert_eq!(umd_file(AMD, UMD_VERSION_DX12), Some("amdxc64.dll"));
+    for version in [0, 1, 2, 4, u32::MAX] {
+        assert_eq!(umd_file(AMD, version), None, "version {version}");
+    }
+    assert_eq!(umd_file(NVIDIA, UMD_VERSION_DX12), None);
+    assert_eq!(umd_file(0x8086, UMD_VERSION_DX12), None);
 }
 
 #[test]

@@ -1,0 +1,20 @@
+# M11, D857, self-checking (tests/guest-progs/m11_amdxc64.c, `injected`):
+# with MINWINE_TEST_GPUS naming gpus.txt (two AMD cards and an NVIDIA
+# card), D3DKMTQueryAdapterInfo(KMTQAITYPE_UMDRIVERNAME, KMTUMDVERSION_DX12)
+# names System32\amdxc64.dll for each AMD adapter and is
+# STATUS_NOT_SUPPORTED for the NVIDIA one and for the other UMD versions;
+# the path loads, and AmdExtD3DCreateInterface answers E_NOINTERFACE with a
+# NULL object for AMD GPU Services 6.1's two interface ids, E_INVALIDARG
+# for a NULL riid and E_POINTER for a NULL ppvObject. Wine has no AMD
+# driver identity, so there is no golden (D49); the layouts are
+# d3dkmthk.h's, the signature and IAmdExtD3DFactory's id AmdExtD3D.h's
+# (GPUOpen-Tools/common_src_amddxext, MIT). No native run: no AMD Windows
+# runner exists. The cards are invented, no real machine's.
+exe = m11_amdxc64.exe
+args = injected
+since = M11
+oracle = no
+timeout-seconds = 60
+input = gpus.txt gpus.txt
+host-env = MINWINE_TEST_GPUS=gpus.txt
+profiles = no-display

@@ -14,7 +14,7 @@ use nt_types::abi::{
     D3dkmtSegmentGroupSizeInfo, D3dkmtSegmentSizeInfo, Luid, Plain,
 };
 
-use crate::HardwareId;
+use crate::{HardwareId, umd_file};
 
 pub const SUCCESS: u32 = 0;
 pub const INVALID_PARAMETER: u32 = 0xC000_000D;
@@ -27,6 +27,8 @@ pub const MAX_ENUM_ADAPTERS: usize = 16;
 
 /// The `KMTQUERYADAPTERINFOTYPE` values minwine answers.
 pub mod qai {
+    /// `D3DKMT_UMDFILENAMEINFO` (D857).
+    pub const UMDRIVERNAME: u32 = 1;
     /// `D3DKMT_SEGMENTSIZEINFO`.
     pub const GETSEGMENTSIZE: u32 = 3;
     /// `D3DKMT_ADAPTERADDRESS`.
@@ -81,12 +83,23 @@ pub struct Adapter<'a> {
     pub memory: Option<u64>,
     /// The system memory it may share, in bytes.
     pub shared_memory: u64,
+    /// The Windows directory (`KUSER_SHARED_DATA.NtSystemRoot`, UTF-16
+    /// without its NUL): the user-mode driver's path starts with it (D857).
+    pub system_root: &'a [u16],
 }
+
+/// `MAX_PATH`: the length of `D3DKMT_UMDFILENAMEINFO.UmdFileName`.
+const MAX_PATH: usize = 260;
+
+/// `D3DKMT_UMDFILENAMEINFO`: `KMTUMDVERSION Version` (in), then `WCHAR
+/// UmdFileName[MAX_PATH]` (out).
+pub const UMD_FILE_NAME_INFO_SIZE: usize = 4 + 2 * MAX_PATH;
 
 /// The size `D3DKMTQueryAdapterInfo`'s buffer must have for `ty`; `None`
 /// for a type minwine does not answer.
 pub fn size_of(ty: u32) -> Option<usize> {
     Some(match ty {
+        qai::UMDRIVERNAME => UMD_FILE_NAME_INFO_SIZE,
         qai::GETSEGMENTSIZE => D3dkmtSegmentSizeInfo::SIZE,
         qai::ADAPTERADDRESS => D3dkmtAdapterAddress::SIZE,
         qai::ADAPTERREGISTRYINFO => D3dkmtAdapterRegistryInfo::SIZE,
@@ -120,10 +133,15 @@ pub fn version_quad(s: &str) -> Option<u64> {
 /// - A buffer not of the type's size, or a physical adapter index other
 ///   than 0 (each adapter is one physical adapter):
 ///   `STATUS_INVALID_PARAMETER` (inferred).
+/// - `KMTQAITYPE_UMDRIVERNAME` for a user-mode driver minwine does not
+///   have (any but an AMD card's D3D12 one): `STATUS_NOT_SUPPORTED` (D857).
 pub fn query(a: &Adapter<'_>, ty: u32, data: &mut [u8]) -> u32 {
     let Some(size) = size_of(ty) else { return NOT_SUPPORTED };
     if data.len() != size {
         return INVALID_PARAMETER;
+    }
+    if ty == qai::UMDRIVERNAME {
+        return umd_file_name(a, data);
     }
     let dedicated = a.memory.unwrap_or(0);
     // DedicatedSystemMemorySize 0: no carve-out is known.
@@ -202,6 +220,31 @@ pub fn query(a: &Adapter<'_>, ty: u32, data: &mut [u8]) -> u32 {
     SUCCESS
 }
 
+/// `KMTQAITYPE_UMDRIVERNAME` (D857): the full path of the user-mode driver
+/// of the `Version` in `data`, `<NtSystemRoot>\System32\<file>`, with its
+/// NUL; the rest of `UmdFileName` is zeroed and `Version` kept. Windows
+/// answers its driver store's path (`DriverStore\FileRepository\...`,
+/// inferred); minwine's driver DLLs are in `System32`. Only AMD's D3D12
+/// driver is minwine's: any other is `STATUS_NOT_SUPPORTED`, as is a path
+/// longer than `MAX_PATH`.
+fn umd_file_name(a: &Adapter<'_>, data: &mut [u8]) -> u32 {
+    let version = u32::from_le_bytes([data[0], data[1], data[2], data[3]]);
+    let Some(file) = umd_file(a.id.vendor, version) else { return NOT_SUPPORTED };
+    let mut name = [0u16; MAX_PATH];
+    let parts = a.system_root.iter().copied().chain("\\System32\\".encode_utf16()).chain(file.encode_utf16());
+    for (n, u) in parts.enumerate() {
+        // One unit is left for the NUL.
+        if n == MAX_PATH - 1 {
+            return NOT_SUPPORTED;
+        }
+        name[n] = u;
+    }
+    for (d, u) in data[4..].as_chunks_mut::<2>().0.iter_mut().zip(name) {
+        *d = u.to_le_bytes();
+    }
+    SUCCESS
+}
+
 /// A `D3DKMT_ADAPTERINFO` record: no precise present regions preferred
 /// (inferred).
 pub fn adapter_info(handle: u32, luid: u64, sources: u32) -> D3dkmtAdapterInfo {
@@ -217,6 +260,9 @@ pub fn adapter_info(handle: u32, luid: u64, sources: u32) -> D3dkmtAdapterInfo {
 mod tests {
     use super::*;
 
+    /// `C:\Windows`, as `NtSystemRoot` holds it.
+    const ROOT: [u16; 10] = [0x43, 0x3A, 0x5C, 0x57, 0x69, 0x6E, 0x64, 0x6F, 0x77, 0x73];
+
     fn card() -> Adapter<'static> {
         Adapter {
             id: HardwareId { vendor: 0x1002, device: 0x7A11, subsys: 0x0B36_1002, revision: 0xC1 },
@@ -229,6 +275,7 @@ mod tests {
             driver_version: "32.0.32029.2010",
             memory: Some(12_868_124_672),
             shared_memory: 8 << 30,
+            system_root: &ROOT,
         }
     }
 
@@ -301,7 +348,12 @@ mod tests {
     #[test]
     fn bad_sizes_indexes_and_types_are_refused() {
         let a = card();
-        for (ty, size) in [(qai::ADAPTERADDRESS, 12), (qai::GETSEGMENTSIZE, 24), (qai::ADAPTERREGISTRYINFO, 2080)] {
+        for (ty, size) in [
+            (qai::ADAPTERADDRESS, 12),
+            (qai::GETSEGMENTSIZE, 24),
+            (qai::ADAPTERREGISTRYINFO, 2080),
+            (qai::UMDRIVERNAME, 524),
+        ] {
             assert_eq!(size_of(ty), Some(size));
             assert_eq!(ask(&a, ty, size - 1).0, INVALID_PARAMETER, "type {ty} short");
             assert_eq!(ask(&a, ty, size + 1).0, INVALID_PARAMETER, "type {ty} long");
@@ -311,14 +363,52 @@ mod tests {
         assert_eq!(answer_to(&a, qai::PHYSICALADAPTERDEVICEIDS, one).0, INVALID_PARAMETER, "physical adapter 1");
         let one = D3dkmtSegmentGroupSizeInfo { physical_adapter_index: 1, ..D3dkmtSegmentGroupSizeInfo::default() };
         assert_eq!(answer_to(&a, qai::GETSEGMENTGROUPSIZE, one).0, INVALID_PARAMETER);
-        // UMDRIVERNAME (1), WDDM_2_0_CAPS (24), an unknown value.
-        for ty in [0, 1, 4, 17, 24, 1000, u32::MAX] {
+        // UMDRIVERPRIVATE (0), WDDM_2_0_CAPS (24), an unknown value.
+        for ty in [0, 4, 17, 24, 1000, u32::MAX] {
             assert_eq!(ask(&a, ty, 4).0, NOT_SUPPORTED, "type {ty}");
         }
         let unversioned = Adapter { driver_version: "26.11", ..card() };
         assert_eq!(ask(&unversioned, qai::UMD_DRIVER_VERSION, 8).0, NOT_SUPPORTED);
         let no_size = Adapter { memory: None, ..card() };
         assert_eq!(answer::<D3dkmtSegmentSizeInfo>(&no_size, qai::GETSEGMENTSIZE).dedicated_video_memory_size, 0);
+    }
+
+    /// `KMTQAITYPE_UMDRIVERNAME` for UMD `version`: the status, the
+    /// `Version` field after the call, the name up to its NUL, and whether
+    /// every unit after the NUL is 0.
+    fn umd(a: &Adapter<'_>, version: u32) -> (u32, u32, alloc::string::String, bool) {
+        let mut b = [0xAAu8; UMD_FILE_NAME_INFO_SIZE];
+        b[..4].copy_from_slice(&version.to_le_bytes());
+        let st = query(a, qai::UMDRIVERNAME, &mut b);
+        let units: alloc::vec::Vec<u16> = b[4..].as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).collect();
+        let n = units.iter().position(|&u| u == 0).unwrap_or(units.len());
+        let rest_zero = units[n..].iter().all(|&u| u == 0);
+        let v = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+        (st, v, alloc::string::String::from_utf16_lossy(&units[..n]), rest_zero)
+    }
+
+    /// D857: an AMD card's D3D12 user-mode driver is minwine's
+    /// `System32\amdxc64.dll`; its other versions and other vendors' are
+    /// not supported, the buffer left as it was.
+    #[test]
+    fn the_umd_name_is_amds_d3d12_driver_in_system32() {
+        let a = card();
+        let (st, v, name, rest_zero) = umd(&a, crate::UMD_VERSION_DX12);
+        assert_eq!((st, v, name.as_str(), rest_zero), (SUCCESS, 3, "C:\\Windows\\System32\\amdxc64.dll", true));
+        for version in [0, 1, 2, 4, u32::MAX] {
+            let (st, v, name, _) = umd(&a, version);
+            assert_eq!((st, v), (NOT_SUPPORTED, version), "version {version}");
+            assert!(name.chars().all(|c| c == '\u{AAAA}'), "the buffer is untouched");
+        }
+        for vendor in [0x10DE, 0x8086] {
+            let other = Adapter { id: HardwareId { vendor, ..card().id }, ..card() };
+            assert_eq!(umd(&other, 3).0, NOT_SUPPORTED, "vendor {vendor:#x}");
+        }
+        // A Windows directory too long for MAX_PATH with the file's name.
+        let long = [0x41u16; 240];
+        assert_eq!(umd(&Adapter { system_root: &long, ..card() }, 3).0, NOT_SUPPORTED);
+        let fits = [0x41u16; 259 - 21];
+        assert_eq!(umd(&Adapter { system_root: &fits, ..card() }, 3).0, SUCCESS, "259 units and the NUL");
     }
 
     #[test]

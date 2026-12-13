@@ -46,6 +46,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "amdxc64"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+]
+
+[[package]]
 name = "atiadlxx"
 version = "0.0.0"
 dependencies = [

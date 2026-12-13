@@ -1,0 +1,193 @@
+AMD GPU Services 6.1: agsDriverExtensionsDX12_CreateDevice, read from the binary
+================================================================================
+
+What: how AMD GPU Services (AGS) 6.1.0.0, as The Last of Us Part I ships it,
+finds AMD's D3D12 user-mode driver (amdxc64.dll), what it calls in it, and how
+it creates the D3D12 device. Read with x86_64-w64-mingw32-objdump -d -M intel
+from the game's own file; no code or data is copied into minwine (D1). The
+interface definitions minwine uses come from AMD's public header only (D857).
+
+File:    steamapps/common/The Last of Us Part I/amd_ags_x64.dll
+SHA-256: 311328f5e06202b83880b6f4917dddca9fc2157c960933d17857a119d7c8169f
+Image base 0x180000000; imports KERNEL32 and USER32 only. Addresses below are
+VAs at that base. IAT slots used here:
+  0x18001b008 GetModuleHandleA     0x18001b010 LoadLibraryA
+  0x18001b000 GetModuleFileNameA   0x18001b018 FreeLibrary
+  0x18001b020 GetProcAddress       0x18001b028 LoadLibraryW
+
+AGS context fields used (offsets into the AGSContext AGS allocates):
+  +0x1b8  HMODULE of d3d12.dll
+  +0x1c0  HMODULE of the D3D12 user-mode driver (amdxc64.dll)
+  +0x1c8  the ID3D12Device* created or given
+  +0x1d0  the extensionsSupported bits last reported
+  +0x1d8  IAmdExtD3DFactory*   +0x1e0 shader intrinsics interface
+  +0x1e8  UAV slot interface   +0x1f0 IAmdExtD3DDevice1 (markers)
+  +0x1f8  application info interface
+
+
+1. Exports
+----------
+agsDriverExtensionsDX12_CreateDevice      RVA 0x3ba0 (ordinal 27)
+agsDriverExtensionsDX12_CreateFromDevice  RVA 0x3d90 (ordinal 28)
+agsDriverExtensionsDX12_DestroyDevice     RVA 0x3e50 (ordinal 30)
+
+AGSReturnCode values seen (amd_ags.h 6.x): 0 SUCCESS, 1 FAILURE,
+2 INVALID_ARGS, 4 MISSING_D3D_DLL, 6 NO_AMD_DRIVER_INSTALLED.
+
+
+2. agsDriverExtensionsDX12_CreateDevice(context, creationParams,
+   extensionParams, returnedParams)   (0x180003ba0)
+-------------------------------------------------------------------------
+a. Arguments (0x180003bb6..0x180003bd5): context, returnedParams,
+   creationParams and creationParams->pAdapter must be non-NULL, else
+   return 2 (AGS_INVALID_ARGS). So this path always has an adapter.
+   creationParams: pAdapter at 0, iid at 8, FeatureLevel at 0x18.
+   extensionParams (may be NULL): pAppName 0, pEngineName 8, appVersion
+   0x10, engineVersion 0x14, uavSlot 0x18.
+b. returnedParams->pDevice and ->extensionsSupported are zeroed.
+c. call 0x1800039c0(context, pAdapter): find the driver (section 3). A
+   non-zero result is returned as is, with no device
+   (0x180003bf6: test eax,eax / jne 0x180003d2a).
+d. GetProcAddress(context+0x1c0, "AmdExtD3DCreateInterface")
+   (0x180003c1f). NULL -> step g.
+e. AmdExtD3DCreateInterface(NULL, &IID_C4200955, &obj)   (0x180003c47:
+   xor ecx,ecx / call rax). The HRESULT is not checked: only obj
+   (0x180003c51: test r11,r11 / je 0x180003d42). obj NULL -> step g.
+f. obj->vtbl[3](obj, pAdapter, FeatureLevel, &iid, &context->device
+   (+0x1c8), createInfo-or-NULL)   (0x180003ce4: call [rax+0x18]).
+   createInfo, on the stack, when extensionParams has a name: {type 1,
+   pNext 0, pAppName, appVersion, pEngineName, engineVersion}.
+   Success: extensionsSupported |= 0x8 (appRegistration), obj->Release()
+   (vtbl[2]), then step h. Failure: obj->Release(), then step g.
+g. Without the extension path: GetProcAddress(context+0x1b8 (d3d12.dll),
+   "D3D12CreateDevice") (0x180003d50) and D3D12CreateDevice(pAdapter,
+   FeatureLevel, &iid, &context->device) (0x180003d70). NULL proc: E_FAIL.
+   A failed HRESULT returns 1 (AGS_FAILURE) without a device
+   (0x180003d7a: mov eax,1).
+h. returnedParams->pDevice = context->device; call 0x180003690 (section 4)
+   with uavSlot (0 without extensionParams); return 0 (AGS_SUCCESS).
+
+So once the driver DLL is found, a DLL without AmdExtD3DCreateInterface,
+or one that answers no object for IID_C4200955, still gets a device from
+D3D12CreateDevice and AGS_SUCCESS. Only failing to find the driver
+(step c) or D3D12CreateDevice failing (step g) leaves no device.
+
+
+3. Finding the driver: 0x1800039c0(context, pAdapter)
+-----------------------------------------------------
+a. context+0x1b8 = LoadLibraryA("d3d12.dll") (0x1800039ea). NULL -> 4
+   (AGS_MISSING_D3D_DLL).
+b. pAdapter NULL (only from CreateFromDevice, section 5):
+   0x180001c90("amdxc64.dll", "amdxc32.dll"): for each name,
+   GetModuleHandleA(name); if loaded, GetModuleFileNameA and
+   LoadLibraryA(that path) (a reference of AGS's own). Nothing is loaded
+   from disk by name: the driver must already be in the process.
+c. pAdapter non-NULL (CreateDevice):
+   - gdi32 = LoadLibraryA("gdi32.dll"); GetProcAddress of
+     "D3DKMTQueryAdapterInfo" and "D3DKMTOpenAdapterFromLuid";
+   - pAdapter->GetDesc(&desc) (IDXGIAdapter vtbl slot 8, [r8+0x40]);
+     DXGI_ADAPTER_DESC is 0x130 bytes, AdapterLuid at 0x128;
+   - D3DKMTOpenAdapterFromLuid({AdapterLuid, hAdapter}) (0x180003aef); a
+     negative NTSTATUS skips the rest;
+   - D3DKMTQueryAdapterInfo({hAdapter, Type 1, pData, 0x20c})
+     (0x180003b23): Type 1 is KMTQAITYPE_UMDRIVERNAME, pData a
+     D3DKMT_UMDFILENAMEINFO {Version = 3 (KMTUMDVERSION_DX12), WCHAR
+     UmdFileName[260]}, 0x20c = 524 bytes;
+   - FreeLibrary(gdi32);
+   - status 0: LoadLibraryW(UmdFileName) (0x180003b60), the full path the
+     kernel thunk gave; else no module.
+d. context+0x1c0 = that module; NULL -> 6 (AGS_NO_AMD_DRIVER_INSTALLED),
+   else 0 (0x180003b66..0x180003b78).
+
+This is why minwine's r19 run failed: gdi32 answered type 1
+STATUS_NOT_SUPPORTED (r19 minwine.log: "D3DKMTQueryAdapterInfo type 1 not
+supported"), AGS returned 6 from CreateDevice with no device, and the game
+turned that into E_FAIL and asserted. A file trace showed no amdxc64.dll
+open because AGS never reached LoadLibraryW.
+
+
+4. Extension discovery after a device exists: 0x180003690
+---------------------------------------------------------
+a. GetProcAddress(context+0x1c0, "AmdExtD3DCreateInterface"); NULL ->
+   nothing (extensionsSupported stays as it is).
+b. AmdExtD3DCreateInterface(device, &IID_IAmdExtD3DFactory,
+   &context+0x1d8) (0x1800036d7). A failed HRESULT or a NULL factory ->
+   nothing more: no extension is reported, the call still succeeds.
+c. With a factory (factory->CreateInterface, vtbl[3], (device, riid,
+   &out)):
+   - IID_BA019D53 -> +0x1e0; its vtbl[4](n) asked for n = 1..8 (all
+     succeeding sets bit 0x1), 9..10 (0x2), 0xe..0xf (0x20), 0x10 (0x80),
+     0x11 (0x40), 0x13 (0x100), 0x12 (0x200), 0x14 (0x400), 0x15 (0x800);
+   - IID_E6144584 -> +0x1e8; present: bit 0x10, and with a uavSlot its
+     vtbl[6](uavSlot, 0); then +0x1e0's vtbl[5]() non-zero clears the
+     intrinsic bits;
+   - IID_IAmdExtD3DDevice1 (4BBCAF68) -> +0x1f0; present: bit 0x4
+     (user markers);
+   - IID_BE9A8C6A -> +0x1f8; present: its vtbl[7](0, &zero, 4).
+d. context+0x1d0 = extensionsSupported.
+
+
+5. agsDriverExtensionsDX12_CreateFromDevice(context, device, extParams,
+   returned)   (0x180003d90)
+-----------------------------------------------------------------------
+NULL context, device or returned -> 2. context+0x1c8 = device; call
+0x1800039c0(context, NULL): the GetModuleHandleA path of 3b. amdxc64.dll
+not already loaded -> 6, no extension. Then section 4.
+The Last of Us Part I calls CreateDevice, not CreateFromDevice.
+
+
+6. Interface ids (GUID form of the 16 bytes in .rdata)
+------------------------------------------------------
+0x18001b4c0 {014937EC-9288-446F-A9AC-D75A8E3A984F}  IAmdExtD3DFactory
+            (AmdExtD3D.h, GPUOpen-Tools/common_src_amddxext, MIT)
+0x18001b4d0 {BA019D53-CCAB-4CBD-B56A-7230ED4330AD}  not in AMD's public
+            headers (the shader intrinsics interface, by its use)
+0x18001b4e0 {E6144584-03DE-439C-9C0B-43AE6D009BC6}  not public (UAV slot)
+0x18001b4f0 {4BBCAF68-EAF7-4FA4-B653-CB458C334A4E}  IAmdExtD3DDevice1
+            (AmdExtD3DDeviceApi.h, same repository)
+0x18001b500 {BE9A8C6A-868E-490D-8FBF-29DAC2650F3B}  not public (app info)
+0x18001b530 {C4200955-FD57-481A-BD22-947174C6C698}  not public (asked with
+            a NULL device; its vtbl[3] creates the device)
+
+AmdExtD3DCreateInterface's signature (AmdExtD3D.h):
+  HRESULT __cdecl AmdExtD3DCreateInterface(IUnknown *pOuter, REFIID riid,
+                                           void **ppvObject);
+
+
+7. With no AMD driver at all
+----------------------------
+CreateDevice returns 6 (AGS_NO_AMD_DRIVER_INSTALLED) with no device; there
+is no fallback to a plain D3D12CreateDevice inside AGS when the driver DLL
+cannot be found. With the driver DLL present but its extension entry point
+missing or answering nothing (an older AMD driver), AGS creates the device
+with D3D12CreateDevice and reports no extension (2g, 4b).
+
+
+8. The minimum minwine needs (D857)
+-----------------------------------
+- gdi32's D3DKMTQueryAdapterInfo answering KMTQAITYPE_UMDRIVERNAME,
+  Version KMTUMDVERSION_DX12, on an AMD adapter, with the full path of a
+  loadable DLL;
+- that DLL exporting AmdExtD3DCreateInterface, answering E_NOINTERFACE with
+  a NULL object: AGS then takes 2g and 4b.
+No preload is needed for CreateDevice: AGS LoadLibraryW's the path itself.
+
+
+9. Run r21-amdxc (target/game-analysis/tlou/runs/r21-amdxc, not committed)
+------------------------------------------------------------------------
+- gdi32: "D3DKMTQueryAdapterInfo type 1 answered";
+- amdxc64: AmdExtD3DCreateInterface asked for {C4200955-...} (2e) and
+  {014937EC-...} (4b), both E_NOINTERFACE; and for
+  {B58D6601-7401-4234-8180-6FEBFC0E484C}, an id that is in
+  amd_fidelityfx_dx12.dll (file offset 0x33a60), not in AGS;
+- vkd3d-proton created a third device (vkd3d.log: a third "DX Ultimate
+  supported!") and a 1920x1080 swapchain; no AGS assert;
+- then an access violation: a call through NULL at tlou-i.exe+0x131D02A
+  (return address +0x131D02C), the global at 0x14816B7F8, which
+  tlou-i.exe+0x1E49360 sets from GetProcAddress(CChromaEditorLibrary64,
+  "PluginGetMaxColumn"). CChromaEditorLibrary64.dll (Razer Chroma) imports
+  mfc140u.dll, which neither minwine's System32 nor the run's prefix has, so
+  its LoadLibraryW fails (inferred from its import table: the run logged no
+  load failure), the loader at tlou-i.exe+0x1E46760 returns before any
+  GetProcAddress, and the game calls the pointer anyway. crs-client.dll's
+  handler then ends the process with 0xFFFF7001. The screen stayed black.
