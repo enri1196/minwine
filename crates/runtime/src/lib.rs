@@ -407,8 +407,10 @@ pub fn nt_layer(cfg: &RunConfig, number_of_processors: u32) -> Result<NtLayer, R
         nt_layer.attach_host_console(&title).map_err(host_err("the console"))?;
     }
     nt_layer.set_console_terminal(console_launcher(&cfg.new_console_terminal));
-    // The host's monitors' EDIDs, in memory only (D825).
-    nt_layer.set_device_keys(display_devices::registry_keys());
+    // The host's monitors' EDIDs and display adapters' class keys, in
+    // memory only, and the vendor driver DLLs its cards have (D825, D845,
+    // D848).
+    display_devices::set_up(&mut nt_layer);
     Ok(nt_layer)
 }
 
@@ -518,6 +520,8 @@ pub fn run_child(
     let system = SystemInfo { number_of_processors: nproc, physical_pages: SystemInfo::DEFAULT_PHYSICAL_PAGES };
     let mut nt_layer = children::nt_layer(&boot, &mut fds, Streams::host(), system)
         .map_err(|s| refuse(&sock, "the child's NT layer".into(), s))?;
+    // The same display devices as the creator's (D825, D845, D848).
+    display_devices::set_up(&mut nt_layer);
     nt_layer.set_console_terminal(console_launcher(&new_console_terminal));
     children::start_console(&boot, &mut nt_layer).map_err(|s| refuse(&sock, "the child's console".into(), s))?;
     nt_layer.set_cookie(random_u32());

@@ -98,10 +98,99 @@ pub(crate) fn registry_keys() -> Vec<nt_layer::registry::DeviceKey> {
     monitors()
         .iter()
         .map(|m| nt_layer::registry::DeviceKey {
-            instance: m.instance.clone(),
+            path: format!(r"Enum\{}\Device Parameters", m.instance),
             values: vec![("EDID".into(), nt_types::registry::value_type::BINARY, m.edid.bytes().to_vec())],
         })
         .collect()
+}
+
+/// The host's graphics cards as `platform` reads them, once per process,
+/// with the NVIDIA driver's version (D845, D847); a test file's under
+/// `MINWINE_TEST_GPUS`.
+fn host_cards() -> &'static (Vec<platform::gpu::Card>, Option<String>) {
+    static CARDS: std::sync::OnceLock<(Vec<platform::gpu::Card>, Option<String>)> = std::sync::OnceLock::new();
+    CARDS.get_or_init(platform::gpu::host)
+}
+
+/// `card` as `gpu_driver` describes it.
+fn driver_card<'a>(card: &'a platform::gpu::Card, nvidia_version: Option<&'a str>) -> gpu_driver::Card<'a> {
+    gpu_driver::Card {
+        vendor: card.vendor,
+        device: card.device,
+        subsys_vendor: card.subsys_vendor,
+        subsys_device: card.subsys_device,
+        revision: card.revision,
+        class: card.class,
+        bus: card.bus,
+        slot: card.slot,
+        function: card.function,
+        kernel_driver: &card.driver,
+        vram: card.vram,
+        name: card.name.as_deref(),
+        nvidia_version: (card.vendor == gpu_driver::NVIDIA).then_some(nvidia_version).flatten(),
+    }
+}
+
+/// The display class keys (D845) of `cards`: one per card a driver of
+/// minwine's describes, numbered from `0000` in adapter LUID order (D825,
+/// the boot VGA card first: the compositor's primary output is not known
+/// yet), each value of the prefix's override key for its vendor (D846)
+/// replacing the one of its name. `overrides` gives a vendor's override
+/// values.
+pub(crate) fn class_keys(
+    cards: &[platform::gpu::Card],
+    nvidia_version: Option<&str>,
+    mut overrides: impl FnMut(u16) -> Vec<(String, u32, Vec<u8>)>,
+) -> Vec<nt_layer::registry::DeviceKey> {
+    let luids: Vec<Card> = cards
+        .iter()
+        .map(|c| Card { minor: c.minor, vendor: c.vendor, device: c.device, boot_vga: c.boot_vga })
+        .collect();
+    let mut ordered: Vec<&platform::gpu::Card> = cards.iter().collect();
+    ordered.sort_by_key(|c| luid_of(&luids, None, c.minor).unwrap_or(u64::MAX));
+    let mut keys = Vec::new();
+    for card in ordered {
+        let values = gpu_driver::class_values(&driver_card(card, nvidia_version));
+        if values.is_empty() {
+            continue;
+        }
+        let mut values: Vec<(String, u32, Vec<u8>)> =
+            values.into_iter().map(|(n, d)| (n.to_string(), d.reg_type(), d.bytes())).collect();
+        for (name, ty, data) in overrides(card.vendor) {
+            match values.iter_mut().find(|(n, ..)| n.eq_ignore_ascii_case(&name)) {
+                Some(v) => *v = (v.0.clone(), ty, data),
+                None => values.push((name, ty, data)),
+            }
+        }
+        let mut path = String::new();
+        let _ = gpu_driver::class_key(keys.len() as u32, &mut path);
+        keys.push(nt_layer::registry::DeviceKey { path, values });
+    }
+    keys
+}
+
+/// The vendor driver DLLs `cards` do not have, hidden from `System32`
+/// (D848).
+pub(crate) fn hidden_driver_files(cards: &[platform::gpu::Card], nvidia_version: Option<&str>) -> Vec<String> {
+    let cards: Vec<gpu_driver::Card<'_>> = cards.iter().map(|c| driver_card(c, nvidia_version)).collect();
+    gpu_driver::hidden_files(cards.iter()).map(str::to_string).collect()
+}
+
+/// A process's view of the host's display devices: the monitors' and the
+/// display adapters' in-memory keys (D825, D845) and the vendor driver
+/// DLLs its cards make present (D848).
+pub(crate) fn set_up(nt: &mut nt_layer::NtLayer) {
+    let (cards, nvidia_version) = host_cards();
+    let mut keys = registry_keys();
+    keys.extend(class_keys(cards, nvidia_version.as_deref(), |vendor| {
+        let mut name = String::new();
+        let _ = gpu_driver::override_name(vendor, &mut name);
+        let mut path: Vec<&str> = gpu_driver::OVERRIDE_PARENT.to_vec();
+        path.push(&name);
+        nt.machine_values(&path)
+    }));
+    nt.set_device_keys(keys);
+    nt.hide_system32_files(hidden_driver_files(cards, nvidia_version.as_deref()));
 }
 
 /// The device instance id of a monitor without an EDID (a headless or
@@ -311,6 +400,53 @@ mod tests {
         assert_eq!(technology("eDP-1"), 11);
         assert_eq!(technology("HDMI-A-1"), 5);
         assert_eq!(technology("HEADLESS-1"), 0xFFFF_FFFF);
+    }
+
+    fn gpu(minor: u32, vendor: u16, device: u16, boot_vga: bool, driver: &str) -> platform::gpu::Card {
+        platform::gpu::Card {
+            minor,
+            vendor,
+            device,
+            revision: 0xC0,
+            class: 0x03_0000,
+            bus: minor as u8 + 3,
+            driver: driver.into(),
+            boot_vga,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn class_keys_follow_the_adapter_luids_and_take_overrides() {
+        let igpu = gpu(0, 0x1002, 0x13C0, false, "amdgpu");
+        let dgpu = gpu(1, 0x1002, 0x7550, true, "amdgpu");
+        let intel = gpu(2, 0x8086, 0x56A0, false, "i915");
+        let sz = |s: &str| s.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
+        let keys = class_keys(&[igpu.clone(), dgpu, intel.clone()], None, |v| {
+            assert_eq!(v, 0x1002);
+            vec![("radeonsoftwareversion".into(), 1, sz("26.12.1")), ("Extra".into(), 4, vec![1, 0, 0, 0])]
+        });
+        let class = r"Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+        assert_eq!(keys.len(), 2, "the Intel card has no driver of minwine's");
+        assert_eq!(keys[0].path, format!(r"{class}\0000"));
+        assert_eq!(keys[1].path, format!(r"{class}\0001"));
+        let value = |k: &nt_layer::registry::DeviceKey, n: &str| k.values.iter().find(|v| v.0 == n).cloned();
+        let location = value(&keys[0], "LocationInformation").unwrap();
+        assert_eq!(location.2, sz("PCI bus 4, device 0, function 0"), "the boot VGA card first");
+        assert_eq!(value(&keys[0], "RadeonSoftwareVersion").unwrap().2, sz("26.12.1"), "overridden, its name kept");
+        assert_eq!(value(&keys[1], "Extra").unwrap().1, 4, "added");
+        assert_eq!(value(&keys[1], "DriverVersion").unwrap().2, sz("32.0.32029.2010"));
+        assert_eq!(hidden_driver_files(&[igpu.clone(), intel.clone()], None), ["nvapi64.dll"]);
+        let nouveau = gpu(0, 0x10DE, 0x2704, true, "nouveau");
+        assert_eq!(
+            hidden_driver_files(std::slice::from_ref(&nouveau), Some("565.77")),
+            ["atiadlxx.dll", "nvapi64.dll"]
+        );
+        let nvidia = gpu(0, 0x10DE, 0x2704, true, "nvidia");
+        assert_eq!(hidden_driver_files(std::slice::from_ref(&nvidia), Some("565.77")), ["atiadlxx.dll"]);
+        assert!(class_keys(&[nouveau], Some("565.77"), |_| Vec::new()).is_empty());
+        let k = class_keys(&[nvidia], Some("565.77"), |_| Vec::new());
+        assert_eq!(value(&k[0], "DriverVersion").unwrap().2, sz("32.0.15.6577"));
     }
 
     #[test]

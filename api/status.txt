@@ -5083,3 +5083,44 @@ winhttp.dll WinHttpSetOption                   partial  tests=conformance:m11_wi
 winhttp.dll WinHttpCheckPlatform               partial  tests=conformance:m11_winhttp_options   # TRUE (D835 item 10)
 winhttp.dll WinHttpGetDefaultProxyConfiguration partial  tests=conformance:m11_winhttp_options   # NO_PROXY with NULL strings: no WinHTTP proxy settings (chosen, D835 item 10)
 winhttp.dll WinHttpGetIEProxyConfigForCurrentUser partial  tests=conformance:m11_winhttp_options   # no autodetect, NULL strings: no IE proxy settings (chosen, D835 item 10)
+
+# atiadlxx (M11, D845, D846, D848). Not a Windows DLL: AMD's ADL, installed with
+# the AMD driver; present only on a host with an AMD card. Answers from the
+# display class keys; conformance:m11_gpu_driver checks it with MINWINE_TEST_GPUS.
+atiadlxx.dll ADL2_Main_Control_Create                      tested       tests=conformance:m11_gpu_driver,conformance:m11_gpu_driver_absent
+atiadlxx.dll ADL2_Main_Control_Destroy                     tested       tests=conformance:m11_gpu_driver
+atiadlxx.dll ADL2_Adapter_NumberOfAdapters_Get             tested       tests=conformance:m11_gpu_driver
+atiadlxx.dll ADL2_Adapter_AdapterInfoX2_Get                partial      tests=conformance:m11_gpu_driver # the AMD class keys (D845); the UDID has no device instance (inferred, D848)
+atiadlxx.dll ADL2_Adapter_AdapterInfoX4_Get                partial      tests=conformance:m11_gpu_driver # as AdapterInfoX2, iInfoMask 0: no information bit claimed (D848)
+atiadlxx.dll ADL2_Adapter_MemoryInfo_Get                   partial      tests=conformance:m11_gpu_driver # the size of the class key; memory type empty and bandwidth 0 (the host has neither, D848)
+atiadlxx.dll ADL2_Adapter_MemoryInfo2_Get                  partial      tests=conformance:m11_gpu_driver # as MemoryInfo, all of it visible (D848)
+atiadlxx.dll ADL2_Graphics_Versions_Get                    implemented   # 26.20.29.02 (D846); the Catalyst version empty (not published)
+atiadlxx.dll ADL2_Graphics_VersionsX2_Get                  partial      tests=conformance:m11_gpu_driver # 26.20.29.02 and 26.11.2 (D846); the Catalyst version and web link empty (not published)
+atiadlxx.dll ADL2_Adapter_ASICFamilyType_Get               stub         tests=conformance:m11_gpu_driver # ADL_ERR_NOT_SUPPORTED: the host has no ASIC family, compute units or clocks without the amdgpu ioctl; AGS 6.1 tolerates it (D848)
+atiadlxx.dll ADL2_Adapter_Graphic_Core_Info_Get            stub          # ADL_ERR_NOT_SUPPORTED: the host has no ASIC family, compute units or clocks without the amdgpu ioctl; AGS 6.1 tolerates it (D848)
+atiadlxx.dll ADL2_GcnAsicInfo_Get                          stub          # ADL_ERR_NOT_SUPPORTED: the host has no ASIC family, compute units or clocks without the amdgpu ioctl; AGS 6.1 tolerates it (D848)
+atiadlxx.dll ADL_Adapter_ObservedGameClockInfo_Get         stub          # ADL_ERR_NOT_SUPPORTED: the host has no ASIC family, compute units or clocks without the amdgpu ioctl; AGS 6.1 tolerates it (D848)
+atiadlxx.dll ADL2_Overdrive_Caps                           stub         tests=conformance:m11_gpu_driver # ADL_ERR_NOT_SUPPORTED: the host has no Overdrive without the amdgpu ioctl; AGS 6.1 tolerates it (D848)
+atiadlxx.dll ADL2_Overdrive6_Capabilities_Get              stub          # ADL_ERR_NOT_SUPPORTED: the host has no Overdrive without the amdgpu ioctl; AGS 6.1 tolerates it (D848)
+atiadlxx.dll ADL2_Overdrive6_StateInfo_Get                 stub          # ADL_ERR_NOT_SUPPORTED: the host has no Overdrive without the amdgpu ioctl; AGS 6.1 tolerates it (D848)
+atiadlxx.dll ADL2_OverdriveN_Capabilities_Get              stub          # ADL_ERR_NOT_SUPPORTED: the host has no Overdrive without the amdgpu ioctl; AGS 6.1 tolerates it (D848)
+atiadlxx.dll ADL2_OverdriveN_SystemClocks_Get              stub          # ADL_ERR_NOT_SUPPORTED: the host has no Overdrive without the amdgpu ioctl; AGS 6.1 tolerates it (D848)
+atiadlxx.dll ADL2_OverdriveN_MemoryClocks_Get              stub          # ADL_ERR_NOT_SUPPORTED: the host has no Overdrive without the amdgpu ioctl; AGS 6.1 tolerates it (D848)
+atiadlxx.dll ADL2_OverdriveN_PowerLimit_Get                stub          # ADL_ERR_NOT_SUPPORTED: the host has no Overdrive without the amdgpu ioctl; AGS 6.1 tolerates it (D848)
+atiadlxx.dll ADL2_OverdriveN_CapabilitiesX2_Get            stub          # ADL_ERR_NOT_SUPPORTED: the host has no Overdrive without the amdgpu ioctl; AGS 6.1 tolerates it (D848)
+atiadlxx.dll ADL2_OverdriveN_SystemClocksX2_Get            stub          # ADL_ERR_NOT_SUPPORTED: the host has no Overdrive without the amdgpu ioctl; AGS 6.1 tolerates it (D848)
+atiadlxx.dll ADL2_OverdriveN_MemoryClocksX2_Get            stub          # ADL_ERR_NOT_SUPPORTED: the host has no Overdrive without the amdgpu ioctl; AGS 6.1 tolerates it (D848)
+atiadlxx.dll ADL2_Overdrive8_Init_Setting_Get              stub          # ADL_ERR_NOT_SUPPORTED: the host has no Overdrive without the amdgpu ioctl; AGS 6.1 tolerates it (D848)
+atiadlxx.dll ADL2_Display_DisplayMapConfig_Get             stub         tests=conformance:m11_gpu_driver # ADL_ERR_NOT_SUPPORTED: the host has no display configuration without the amdgpu ioctl; AGS 6.1 tolerates it (D848)
+atiadlxx.dll ADL2_Display_SLSMapIndex_Get                  stub          # ADL_ERR_NOT_SUPPORTED: the host has no display configuration without the amdgpu ioctl; AGS 6.1 tolerates it (D848)
+atiadlxx.dll ADL2_Display_SLSMapConfig_Get                 stub          # ADL_ERR_NOT_SUPPORTED: the host has no display configuration without the amdgpu ioctl; AGS 6.1 tolerates it (D848)
+atiadlxx.dll ADL2_Display_Modes_Get                        stub          # ADL_ERR_NOT_SUPPORTED: the host has no display configuration without the amdgpu ioctl; AGS 6.1 tolerates it (D848)
+atiadlxx.dll ADL2_Display_SourceContentAttribute_Get       stub          # ADL_ERR_NOT_SUPPORTED: the host has no display configuration without the amdgpu ioctl; AGS 6.1 tolerates it (D848)
+atiadlxx.dll ADL2_Display_SourceContentAttribute_Set       stub          # ADL_ERR_NOT_SUPPORTED: the host has no display configuration without the amdgpu ioctl; AGS 6.1 tolerates it (D848)
+atiadlxx.dll ADL2_Display_DDCInfo2_Get                     stub          # ADL_ERR_NOT_SUPPORTED: the host has no display configuration without the amdgpu ioctl; AGS 6.1 tolerates it (D848)
+atiadlxx.dll ADL2_Display_DisplayInfo_Get                  stub          # ADL_ERR_NOT_SUPPORTED: the host has no display configuration without the amdgpu ioctl; AGS 6.1 tolerates it (D848)
+atiadlxx.dll ADL2_Display_FreeSync_Cap                     stub          # ADL_ERR_NOT_SUPPORTED: the host has no display configuration without the amdgpu ioctl; AGS 6.1 tolerates it (D848)
+
+# nvapi64 (M11, D845, D847, D848). Not a Windows DLL: NVIDIA's, installed with
+# its driver; present only under NVIDIA's own Linux driver.
+nvapi64.dll nvapi_QueryInterface                       partial      tests=conformance:m11_gpu_driver   # Initialize, Unload, GetInterfaceVersionString, SYS_GetDriverAndBranchVersion, EnumPhysical/LogicalGPUs, GPU_GetFullName, GetPCIIdentifiers, GetPhysicalFrameBufferSize; any other id NULL, logged once (D848)

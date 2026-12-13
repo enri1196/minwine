@@ -1,0 +1,6 @@
+# The host's display cards for m11_gpu_driver_absent (MINWINE_TEST_GPUS,
+# D845, D848): an Intel card and an NVIDIA card under nouveau. Neither has
+# a driver identity, so there is no class key, no atiadlxx.dll and no
+# nvapi64.dll.
+card 0 8086 a780 1458 d000 04 030000 0 2 0 i915 1 - -
+card 1 10de 2704 10de 167c a1 030000 1 0 0 nouveau 0 - -

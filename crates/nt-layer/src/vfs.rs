@@ -292,6 +292,9 @@ pub struct Vfs {
     sections: std::sync::OnceLock<Option<std::os::fd::OwnedFd>>,
     /// `<prefix>/run/`, made on first use (D537).
     run: std::sync::OnceLock<Option<std::os::fd::OwnedFd>>,
+    /// The `C:\Windows\System32` files this process does not see (D848):
+    /// a vendor's driver DLLs on a host without that vendor's card.
+    hidden: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -342,7 +345,32 @@ impl Vfs {
             pipes: std::sync::OnceLock::new(),
             sections: std::sync::OnceLock::new(),
             run: std::sync::OnceLock::new(),
+            hidden: Vec::new(),
         })
+    }
+
+    /// Hide these `C:\Windows\System32` file names (D848): an open or a
+    /// query of one finds nothing, a create is denied, and a listing of
+    /// `System32` leaves it out.
+    pub fn hide_system32(&mut self, names: Vec<String>) {
+        self.hidden = names;
+    }
+
+    /// Is `components` (below `root`) a hidden `System32` file?
+    fn hidden(&self, root: Root, components: &[String]) -> bool {
+        matches!((root, components), (Root::C, [w, s, n])
+            if eq_fold(w, "Windows") && eq_fold(s, "System32") && self.hidden.iter().any(|h| eq_fold(h, n)))
+    }
+
+    /// The hidden names of the directory `dir`: [`Vfs::hide_system32`]'s
+    /// for `C:\Windows\System32`, none for any other.
+    pub fn hidden_in(&self, dir: &NtPath) -> &[String] {
+        match dir {
+            NtPath::File { root: Root::C, components, .. } if matches!(&components[..], [w, s] if eq_fold(w, "Windows") && eq_fold(s, "System32")) => {
+                &self.hidden
+            }
+            _ => &[],
+        }
     }
 
     /// Use `dir` as the named pipes' directory instead of
@@ -548,6 +576,9 @@ impl Vfs {
             return Err(NtStatus::INVALID_PARAMETER);
         }
         let creates = matches!(mode.disposition, FILE_SUPERSEDE | FILE_CREATE | FILE_OPEN_IF | FILE_OVERWRITE_IF);
+        if self.hidden(*root, components) {
+            return Err(if creates { NtStatus::ACCESS_DENIED } else { NtStatus::OBJECT_NAME_NOT_FOUND });
+        }
         if creates {
             self.names.lock().unwrap_or_else(|p| p.into_inner()).clear();
         }
@@ -714,6 +745,9 @@ impl Vfs {
         let NtPath::File { root, components, trailing_separator } = path else {
             return Err(NtStatus::OBJECT_TYPE_MISMATCH);
         };
+        if self.hidden(*root, components) {
+            return Err(NtStatus::OBJECT_NAME_NOT_FOUND);
+        }
         let Some((last, parents)) = components.split_last().filter(|_| !self.overlay_root(*root, components)) else {
             let m = self.walk(*root, components)?.metadata().map_err(|_| NtStatus::ACCESS_DENIED)?;
             return Ok((sys::fs::Stat::from(&m), false));
@@ -1047,6 +1081,47 @@ mod tests {
             vfs.open(&file(Root::C, &["work", "missing"]), &mode(FILE_OPEN, true, false, false)).unwrap_err(),
             NtStatus::OBJECT_NAME_NOT_FOUND
         );
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// A hidden `System32` file (D848) is absent for an open and a query,
+    /// a create of it is denied, and only `System32`'s listing leaves it
+    /// out; the same name elsewhere is untouched.
+    #[test]
+    fn hidden_system32_files_are_absent() {
+        use nt_types::file::disposition::*;
+        let d = std::env::temp_dir().join(format!("minwine-vfs-hidden-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("c/Windows")).unwrap();
+        std::fs::create_dir_all(d.join("sys32")).unwrap();
+        for f in ["atiadlxx.dll", "nvapi64.dll", "kernel32.dll"] {
+            std::fs::write(d.join("sys32").join(f), b"MZ").unwrap();
+        }
+        std::fs::write(d.join("c/nvapi64.dll"), b"MZ").unwrap();
+        let mut vfs = Vfs::new(&Roots { drive_c: &d.join("c"), system32: Some(&d.join("sys32")), work: None }).unwrap();
+        vfs.hide_system32(vec!["nvapi64.dll".into()]);
+        let mode = |disposition| OpenMode {
+            disposition,
+            directory: false,
+            non_directory: false,
+            read: true,
+            write: false,
+            keep_name: false,
+        };
+        let sys = |n: &str| file(Root::C, &["Windows", "System32", n]);
+        assert!(vfs.open(&sys("atiadlxx.dll"), &mode(FILE_OPEN)).is_ok());
+        assert_eq!(vfs.open(&sys("NVAPI64.DLL"), &mode(FILE_OPEN)).unwrap_err(), NtStatus::OBJECT_NAME_NOT_FOUND);
+        assert_eq!(vfs.open(&sys("nvapi64.dll"), &mode(FILE_OVERWRITE)).unwrap_err(), NtStatus::OBJECT_NAME_NOT_FOUND);
+        for create in [FILE_CREATE, FILE_OPEN_IF, FILE_SUPERSEDE, FILE_OVERWRITE_IF] {
+            assert_eq!(vfs.open(&sys("nvapi64.dll"), &mode(create)).unwrap_err(), NtStatus::ACCESS_DENIED);
+        }
+        assert_eq!(vfs.stat(&sys("nvapi64.dll")).unwrap_err(), NtStatus::OBJECT_NAME_NOT_FOUND);
+        assert!(vfs.stat(&sys("kernel32.dll")).is_ok());
+        // Elsewhere, and a deeper path, are not hidden.
+        assert!(vfs.open(&file(Root::C, &["nvapi64.dll"]), &mode(FILE_OPEN)).is_ok());
+        assert_eq!(vfs.hidden_in(&file(Root::C, &["windows", "SYSTEM32"])), ["nvapi64.dll".to_string()]);
+        assert!(vfs.hidden_in(&file(Root::C, &["Windows"])).is_empty());
+        assert!(vfs.hidden_in(&file(Root::Z, &["Windows", "System32"])).is_empty());
         std::fs::remove_dir_all(d).unwrap();
     }
 

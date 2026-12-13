@@ -976,11 +976,30 @@ impl NtLayer {
         Ok(report)
     }
 
-    /// The host's devices' in-memory registry keys (D825): each monitor's
-    /// `Device Parameters` with its `EDID`, which only this process's own
-    /// reads see.
+    /// The host's devices' in-memory registry keys (D825, D845): each
+    /// monitor's `Device Parameters` with its `EDID`, and each display
+    /// adapter's class key, which only this process's own reads see.
     pub fn set_device_keys(&mut self, keys: Vec<registry::DeviceKey>) {
         self.registry.devices = keys;
+    }
+
+    /// Hide these `C:\Windows\System32` file names from the process (D848):
+    /// a vendor's driver DLLs on a host without that vendor's card.
+    pub fn hide_system32_files(&mut self, names: Vec<String>) {
+        self.vfs.hide_system32(names);
+    }
+
+    /// The values of the prefix key `HKLM\<path>` (name, type, data), in
+    /// creation order; none when the key or the store is absent. For the
+    /// runtime's prefix settings (D846).
+    pub fn machine_values(&mut self, path: &[&str]) -> Vec<(String, u32, Vec<u8>)> {
+        let comps: Vec<Vec<u16>> = path.iter().map(|c| c.encode_utf16().collect()).collect();
+        let comps: Vec<&[u16]> = comps.iter().map(Vec::as_slice).collect();
+        let read = self.registry.read(registry::HiveRef::Store(::registry::HiveKind::Machine), |t| {
+            let key = t.key(t.lookup(::registry::tree::ROOT, &comps)?)?;
+            Some(key.values().iter().map(|v| (String::from_utf16_lossy(&v.name), v.ty, v.data.clone())).collect())
+        });
+        read.ok().flatten().unwrap_or_default()
     }
 
     /// Publish the registry notifications that changes completed (D306),

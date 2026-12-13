@@ -766,7 +766,7 @@ fn device_parameters_keys_are_in_memory_and_read_only() {
     let mut r = R::new(&p);
     let edid: Vec<u8> = (0u8..128).collect();
     r.b.set_device_keys(vec![crate::registry::DeviceKey {
-        instance: r"DISPLAY\MWX1234\4&10027550&0&UID4352".into(),
+        path: r"Enum\DISPLAY\MWX1234\4&10027550&0&UID4352\Device Parameters".into(),
         values: vec![("EDID".into(), 3, edid.clone())],
     }]);
     let name =
@@ -795,6 +795,85 @@ fn device_parameters_keys_are_in_memory_and_read_only() {
     // The store has no such key.
     let (s, _) = r.open(m, r"SYSTEM\CurrentControlSet\Enum\DISPLAY", ka::READ, 0);
     assert_eq!(s, NtStatus::OBJECT_NAME_NOT_FOUND);
+}
+
+/// `NtLayer::machine_values` (D846's prefix override): a prefix key's
+/// values in creation order, none for an absent key.
+#[test]
+fn machine_values_read_a_prefix_key() {
+    let p = Prefix::new("machine-values");
+    let mut r = R::new(&p);
+    let m = machine(&mut r);
+    let mut path = String::from("SOFTWARE");
+    let mut k = Handle::NULL;
+    for c in ["minwine", "DisplayDriver", "VEN_1002"] {
+        path = format!(r"{path}\{c}");
+        let (s, h, _) = r.create(m, &path, ka::ALL, 0);
+        assert_eq!(s, NtStatus::SUCCESS, "{path}");
+        k = h;
+    }
+    assert_eq!(r.set(k, "RadeonSoftwareVersion", 1, &sz("26.12.1")), NtStatus::SUCCESS);
+    assert_eq!(r.set(k, "DriverVersion", 1, &sz("32.0.1")), NtStatus::SUCCESS);
+    let v = r.b.machine_values(&["SOFTWARE", "minwine", "DisplayDriver", "ven_1002"]);
+    assert_eq!(
+        v,
+        [("RadeonSoftwareVersion".to_string(), 1, sz("26.12.1")), ("DriverVersion".to_string(), 1, sz("32.0.1"))]
+    );
+    assert!(r.b.machine_values(&["SOFTWARE", "minwine", "DisplayDriver", "VEN_10DE"]).is_empty());
+    assert!(r.b.machine_values(&["SOFTWARE", "minwine", "DisplayDriver", "VEN_1002", "Absent"]).is_empty());
+}
+
+/// A display adapter's class key (D845) is a device key too: served from
+/// memory under `Control\Class`, read-only, in any control set and case.
+#[test]
+fn display_class_keys_are_in_memory_and_read_only() {
+    let p = Prefix::new("class-keys");
+    let mut r = R::new(&p);
+    let class = r"Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+    r.b.set_device_keys(vec![
+        crate::registry::DeviceKey {
+            path: format!(r"{class}\0000"),
+            values: vec![
+                ("DriverVersion".into(), 1, sz("32.0.32029.2010")),
+                ("HardwareInformation.qwMemorySize".into(), 11, 16u64.to_le_bytes().to_vec()),
+            ],
+        },
+        crate::registry::DeviceKey { path: format!(r"{class}\0001"), values: vec![("DriverDesc".into(), 1, sz("B"))] },
+    ]);
+    let name = format!(r"\Registry\Machine\SYSTEM\CurrentControlSet\{class}\0000");
+    let (s, k) = r.open(Handle::NULL, &name, ka::READ, 0);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(r.name_of(k), format!(r"\REGISTRY\MACHINE\SYSTEM\CurrentControlSet\{class}\0000"));
+    let (s, b, rl) = r.query_value(k, "driverversion", vc::PARTIAL, 256);
+    assert_eq!((s, rl), (NtStatus::SUCCESS, 12 + 32));
+    assert_eq!(&b[12..12 + 32], &sz("32.0.32029.2010")[..]);
+    let (s, b, _) = r.query_value(k, "HardwareInformation.qwMemorySize", vc::PARTIAL, 256);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(u32::from_le_bytes(b[4..8].try_into().unwrap()), 11, "REG_QWORD");
+    // A buffer too small for the data: the fixed part and the length.
+    let (s, _, rl) = r.query_value(k, "DriverVersion", vc::PARTIAL, 12);
+    assert_eq!((s, rl), (NtStatus::BUFFER_OVERFLOW, 12 + 32));
+    assert_eq!(r.query_value(k, "DriverDesc", vc::PARTIAL, 256).0, NtStatus::OBJECT_NAME_NOT_FOUND, "the other key's");
+    assert_eq!(r.set(k, "DriverVersion", 1, &sz("1")), NtStatus::ACCESS_DENIED, "read-only");
+    let m = machine(&mut r);
+    let (s, k1) = r.open(m, &format!(r"system\controlset001\{}\0001", class.to_lowercase()), ka::READ, 0);
+    assert_eq!(s, NtStatus::SUCCESS, "relative, another control set and case");
+    assert_eq!(r.query_value(k1, "DriverDesc", vc::PARTIAL, 256).0, NtStatus::SUCCESS);
+    for bad in [
+        format!(r"SYSTEM\CurrentControlSet\{class}\0002"),
+        format!(r"SYSTEM\ControlSet1\{class}\0000"),
+        format!(r"SOFTWARE\{class}\0000"),
+    ] {
+        assert_eq!(r.open(m, &bad, ka::READ, 0).0, NtStatus::OBJECT_NAME_NOT_FOUND, "{bad}");
+    }
+    // A create of an existing in-memory key opens it; it cannot be
+    // written.
+    let (s, k2, disposition) = r.create(m, &format!(r"SYSTEM\CurrentControlSet\{class}\0001"), ka::READ, 0);
+    assert_eq!(s, NtStatus::SUCCESS);
+    assert_eq!(disposition, 2, "REG_OPENED_EXISTING_KEY");
+    assert_eq!(r.set(k2, "DriverDesc", 1, &sz("C")), NtStatus::ACCESS_DENIED);
+    assert_eq!(r.close(k), NtStatus::SUCCESS);
+    assert_eq!(r.query_value(k, "DriverVersion", vc::PARTIAL, 256).0, NtStatus::INVALID_HANDLE, "a stale handle");
 }
 
 /// `NtQuerySecurityObject` and `NtSetSecurityObject` on files and

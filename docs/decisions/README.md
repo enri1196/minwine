@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-832 entries: 821 active, 11 superseded.
+836 entries: 825 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -857,5 +857,9 @@ is in `claude.md`, section "Decisions".
 | D842 | M11: SteamUtils010 GetSteamUILanguage and SteamUser021 GetAuthSessionTicket forwarded (amends D791) | active | M11 | — | — | [D842-m11-steamutils010-getsteamuilanguage-and-steamuser021-getauthsessionticket-forwarded-amends-d791.md](D842-m11-steamutils010-getsteamuilanguage-and-steamuser021-getauthsessionticket-forwarded-amends-d791.md) |
 | D843 | A fatal guest fault logs the guest call stack | active | M11 | — | — | [D843-a-fatal-guest-fault-logs-the-guest-call-stack.md](D843-a-fatal-guest-fault-logs-the-guest-call-stack.md) |
 | D844 | M11: object security by name and handle, file descriptors in an xattr, and SetEntriesInAcl (amends D307, D794) | active | M11 | — | — | [D844-m11-object-security-by-name-and-handle-file-descriptors-in-an-xattr-and-setentriesinacl-amends-d307-d794.md](D844-m11-object-security-by-name-and-handle-file-descriptors-in-an-xattr-and-setentriesinacl-amends-d307-d794.md) |
+| D845 | M11: one display driver identity, the display class keys served in memory | active | M11 | — | — | [D845-m11-one-display-driver-identity-the-display-class-keys-served-in-memory.md](D845-m11-one-display-driver-identity-the-display-class-keys-served-in-memory.md) |
+| D846 | M11: the AMD driver identity is a chosen Adrenalin release, 26.11.2, overridable in the prefix | active | M11 | — | — | [D846-m11-the-amd-driver-identity-is-a-chosen-adrenalin-release-26-11-2-overridable-in-the-prefix.md](D846-m11-the-amd-driver-identity-is-a-chosen-adrenalin-release-26-11-2-overridable-in-the-prefix.md) |
+| D847 | M11: the NVIDIA driver identity is the host driver's version in its Windows forms | active | M11 | — | — | [D847-m11-the-nvidia-driver-identity-is-the-host-driver-s-version-in-its-windows-forms.md](D847-m11-the-nvidia-driver-identity-is-the-host-driver-s-version-in-its-windows-forms.md) |
+| D848 | M11: atiadlxx.dll and nvapi64.dll, present only for their vendor's cards | active | M11 | — | — | [D848-m11-atiadlxx-dll-and-nvapi64-dll-present-only-for-their-vendor-s-cards.md](D848-m11-atiadlxx-dll-and-nvapi64-dll-present-only-for-their-vendor-s-cards.md) |
 
 <!-- index:end -->

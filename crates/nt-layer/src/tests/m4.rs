@@ -488,6 +488,30 @@ fn directory_scans() {
     assert_eq!(t.call(ex(4)), NtStatus::NOT_SUPPORTED, "SL_INDEX_SPECIFIED");
 }
 
+/// A hidden `System32` file (D848) is left out of `System32`'s listing,
+/// cannot be opened, and is reported absent; another directory's file of
+/// the same name is listed.
+#[test]
+fn hidden_system32_files_are_not_listed() {
+    let mut t = t("hidden");
+    t.put("system32/nvapi64.dll", b"MZ");
+    t.put("system32/atiadlxx.dll", b"MZ");
+    t.put("work/nvapi64.dll", b"MZ");
+    t.b.hide_system32_files(vec!["NVAPI64.dll".into()]);
+    let class = ic::FILE_NAMES_INFORMATION;
+    let d = t.dir(r"\??\C:\Windows\System32", acc::FILE_LIST_DIRECTORY);
+    assert_eq!(t.list(d, class, 0x8000, false, None, false), NtStatus::SUCCESS);
+    assert_eq!(t.names(class), [".", "..", "atiadlxx.dll", "ntdll.dll"]);
+    assert_eq!(t.list(d, class, 0x8000, false, Some("nvapi*"), true), NtStatus::NO_SUCH_FILE);
+    let (s, _) = t.create(0, r"\??\C:\Windows\System32\nvapi64.dll", RW, disp::FILE_OPEN, SYNC);
+    assert_eq!(s, NtStatus::OBJECT_NAME_NOT_FOUND);
+    let (s, _) = t.create(0, r"\??\C:\Windows\System32\nvapi64.dll", RW, disp::FILE_CREATE, SYNC);
+    assert_eq!(s, NtStatus::ACCESS_DENIED);
+    let w = t.dir(r"\??\C:\work", acc::FILE_LIST_DIRECTORY);
+    assert_eq!(t.list(w, class, 0x8000, false, None, false), NtStatus::SUCCESS);
+    assert_eq!(t.names(class), [".", "..", "nvapi64.dll"]);
+}
+
 #[test]
 fn path_attribute_queries() {
     let mut t = t("attrs");

@@ -269,6 +269,7 @@ crypto-capi-rest	^(advapi32|api-ms-win-security-cryptoapi-.*)[.]dll$	^Crypt	POST
 vulkan-m10	^vulkan-1[.]dll$	.	POST	vulkan-loader-m10-post-m9
 devices-m10	^(cfgmgr32|powrprof|avrt|api-ms-win-devices-config-.*|api-ms-win-power-base-.*)[.]dll$	.	POST	devices-power-m10-post-m9
 steamclient64-m11	^steamclient64[.]dll$	.	POST	steam-bridge-m11-post-m9
+gpu-driver-m11	^(atiadlxx|nvapi64)[.]dll$	.	POST	gpu-driver-m11-post-m9
 d3dcompiler-m11	^d3dcompiler_47[.]dll$	.	POST	d3dcompiler-reflection-m11-post-m9
 rpcrt4-m11	^rpcrt4[.]dll$	.	POST	rpcrt4-m11-post-m9
 setupapi-rest	^setupapi[.]dll$	.	POST	setupapi-unowned-post-m9

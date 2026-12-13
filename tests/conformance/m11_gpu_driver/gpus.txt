@@ -1,0 +1,8 @@
+# The host's display cards for m11_gpu_driver (MINWINE_TEST_GPUS, D845):
+# card MINOR VENDOR DEVICE SUBSYS_VENDOR SUBSYS_DEVICE REVISION CLASS BUS SLOT FUNCTION DRIVER BOOT_VGA VRAM NAME...
+# An AMD RX 9070 XT driving the display, an AMD iGPU with no name and no
+# VRAM size, and an NVIDIA card under NVIDIA's driver 565.77.
+card 1 1002 7550 1458 2424 c0 030000 3 0 0 amdgpu 1 17095983104 AMD Radeon RX 9070 XT
+card 0 1002 13c0 1458 d000 cb 030000 21 0 0 amdgpu 0 - -
+card 2 10de 2704 10de 167c a1 030000 1 0 0 nvidia 0 - NVIDIA GeForce RTX 4080
+nvidia-version 565.77

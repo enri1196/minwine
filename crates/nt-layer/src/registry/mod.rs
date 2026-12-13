@@ -39,20 +39,22 @@ pub enum Node {
     Apps,
     /// A key of a hive.
     Key(HiveRef, KeyId),
-    /// A device's `Device Parameters` key, kept in memory (D825), by index
-    /// in [`Registry`]'s device keys.
+    /// A device key kept in memory (D825, D845), by index in
+    /// [`Registry`]'s device keys.
     Device(u32),
 }
 
-/// A Plug and Play device's `Device Parameters` key (D825): below
-/// `\REGISTRY\MACHINE\SYSTEM\CurrentControlSet\Enum`, read-only, in
-/// memory only. A monitor's holds its `EDID`, which can carry the
-/// monitor's serial number: it is never written to the prefix, and `Debug`
-/// does not print the values' data.
+/// A key below `\REGISTRY\MACHINE\SYSTEM\CurrentControlSet` that the NT
+/// layer serves from memory, read-only: a Plug and Play device's `Device
+/// Parameters` key (D825; a monitor's holds its `EDID`, which can carry the
+/// monitor's serial number) or a display adapter's class key (D845). It is
+/// never written to the prefix, and `Debug` does not print the values'
+/// data.
 #[derive(Clone, PartialEq, Eq)]
 pub struct DeviceKey {
-    /// The device instance id: `DISPLAY\ABC1234\4&...&0&UID4352`.
-    pub instance: String,
+    /// The key's path below `CurrentControlSet`:
+    /// `Enum\DISPLAY\ABC1234\4&...&0&UID4352\Device Parameters`.
+    pub path: String,
     /// Each value: name, type, data.
     pub values: Vec<(String, u32, Vec<u8>)>,
 }
@@ -60,14 +62,19 @@ pub struct DeviceKey {
 impl std::fmt::Debug for DeviceKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let values: Vec<(&str, u32, usize)> = self.values.iter().map(|(n, t, d)| (n.as_str(), *t, d.len())).collect();
-        f.debug_struct("DeviceKey").field("instance", &self.instance).field("values", &values).finish()
+        f.debug_struct("DeviceKey").field("path", &self.path).field("values", &values).finish()
     }
 }
 
 impl DeviceKey {
     /// The key's full NT name.
     pub fn nt_name(&self) -> String {
-        format!(r"\REGISTRY\MACHINE\SYSTEM\CurrentControlSet\Enum\{}\Device Parameters", self.instance)
+        format!(r"\REGISTRY\MACHINE\SYSTEM\CurrentControlSet\{}", self.path)
+    }
+
+    /// The last component of its path.
+    fn leaf(&self) -> &str {
+        self.path.rsplit('\\').next().unwrap_or("")
     }
 }
 
@@ -286,12 +293,12 @@ impl Registry {
 
     /// The device key `name` names (relative to `root`, else absolute):
     /// `\REGISTRY\MACHINE\SYSTEM`, then `CurrentControlSet` or a
-    /// `ControlSetNNN`, then `Enum`, the instance id and `Device
-    /// Parameters`, in any case (D825).
+    /// `ControlSetNNN`, then the key's path, in any case (D825, D845).
     pub(crate) fn device_at(&mut self, root: Option<&KeyObject>, name: &[u16]) -> Option<u32> {
-        let last: Vec<u16> = name.rsplit(|&c| c == b'\\' as u16).find(|c| !c.is_empty())?.to_vec();
-        let wanted: Vec<u16> = "Device Parameters".encode_utf16().collect();
-        if self.devices.is_empty() || !registry::tree::eq_fold(&last, &wanted) {
+        let last = String::from_utf16(name.rsplit(|&c| c == b'\\' as u16).find(|c| !c.is_empty())?).ok()?;
+        // Most opens name no device key: only those whose last component
+        // is a device key's go on to the full name.
+        if !self.devices.iter().any(|d| d.leaf().eq_ignore_ascii_case(&last)) {
             return None;
         }
         let mut full = match root {
@@ -301,9 +308,8 @@ impl Registry {
         full.push('\\');
         full.push_str(&String::from_utf16(name).ok()?);
         let comps: Vec<String> = full.split('\\').filter(|c| !c.is_empty()).map(str::to_ascii_uppercase).collect();
-        let [registry, machine, system, set, enumerator, rest @ ..] = &comps[..] else { return None };
-        if (registry, machine, system, enumerator)
-            != (&"REGISTRY".into(), &"MACHINE".into(), &"SYSTEM".into(), &"ENUM".into())
+        let [registry, machine, system, set, rest @ ..] = &comps[..] else { return None };
+        if (registry, machine, system) != (&"REGISTRY".into(), &"MACHINE".into(), &"SYSTEM".into())
             || !(set == "CURRENTCONTROLSET"
                 || set
                     .strip_prefix("CONTROLSET")
@@ -312,10 +318,7 @@ impl Registry {
             return None;
         }
         let rest = rest.join("\\");
-        self.devices
-            .iter()
-            .position(|d| format!(r"{}\DEVICE PARAMETERS", d.instance.to_ascii_uppercase()) == rest)
-            .map(|i| i as u32)
+        self.devices.iter().position(|d| d.path.to_ascii_uppercase() == rest).map(|i| i as u32)
     }
 
     /// A key object's full NT name, as `KeyNameInformation` and

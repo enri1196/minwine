@@ -94,6 +94,15 @@ cargo run -p cli -- doctor          # what this host supports
 with the first process's exit code (D841), so a launcher that exits early
 does not end the run.
 
+Programs see the host's graphics cards as a Windows driver installs them
+(D845 to D848): each AMD card, and each NVIDIA card under NVIDIA's own
+driver, has a display class key in the registry, and the vendor's
+`atiadlxx.dll` (AMD Display Library) or `nvapi64.dll` (NVAPI) is in
+`System32` only when such a card is present. AMD cards answer as Adrenalin
+26.11.2 and NVIDIA cards as the host driver's version. Values set under
+`HKLM\SOFTWARE\minwine\DisplayDriver\VEN_1002` (or `VEN_10DE`) in the
+prefix replace the class key's values of the same name.
+
 The initial directory is the executable's real directory. Built DLLs missing
 from the prefix are copied in; existing ones are kept, so use `--system32`
 for development builds. `minwine desktop-entry app.exe` prints a `.desktop`

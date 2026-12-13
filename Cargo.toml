@@ -163,6 +163,7 @@ xaudio2 = { path = "crates/xaudio2" }
 sys = { path = "crates/sys" }
 registry = { path = "crates/registry" }
 platform = { path = "crates/platform" }
+gpu-driver = { path = "crates/gpu-driver", features = ["alloc"] }
 winsock = { path = "crates/winsock" }
 http-client = { path = "crates/http" }
 

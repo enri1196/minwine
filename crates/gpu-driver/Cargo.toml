@@ -1,0 +1,15 @@
+[package]
+name = "gpu-driver"
+description = "The display driver identity (M11, D845-D848): the display class key's values for a host card, the AMD release minwine answers as and the NVIDIA version mapping. no_std; the guest atiadlxx.dll and nvapi64.dll use its parsers."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# The class key's values (`class_values`) and the hidden driver files:
+# the host's side. The guest DLLs use the allocation-free parsers only.
+alloc = []
+
+[lints]
+workspace = true

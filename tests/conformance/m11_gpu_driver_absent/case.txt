@@ -1,0 +1,14 @@
+# M11, D845, D848, self-checking (tests/guest-progs/m11_gpu_driver.c,
+# `absent`): with MINWINE_TEST_GPUS naming an Intel card and an NVIDIA card
+# under nouveau, no card has a driver identity: there is no display class
+# key, and atiadlxx.dll and nvapi64.dll are absent from System32 (lookup,
+# listing and LoadLibrary, which fails with ERROR_MOD_NOT_FOUND). No
+# golden (D49) and no native run.
+exe = m11_gpu_driver.exe
+args = absent
+since = M11
+oracle = no
+timeout-seconds = 60
+input = gpus.txt gpus.txt
+host-env = MINWINE_TEST_GPUS=gpus.txt
+profiles = no-display

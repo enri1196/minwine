@@ -25,6 +25,7 @@ pe.workspace = true
 manifest.workspace = true
 sys.workspace = true
 platform.workspace = true
+gpu-driver.workspace = true
 xaudio2.workspace = true
 # D754: vulkan-1.dll's host rules and engine.
 vulkan.workspace = true

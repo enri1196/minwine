@@ -105,6 +105,10 @@ tier bcryptprimitives.dll          later
 tier vulkan-1.dll                  later
 # D787: steamclient64.dll, the Steam client bridge's guest half (M11).
 tier steamclient64.dll             later
+# D848: atiadlxx.dll and nvapi64.dll, the GPU vendors' driver libraries (M11,
+# The Last of Us Part I's AMD GPU Services and NVAPI clients).
+tier atiadlxx.dll                  later
+tier nvapi64.dll                   later
 tier api-ms-win-*                  later
 
 # kernelbase has no mingw-w64 import library; kernel32's list covers it.
@@ -124,6 +128,11 @@ noref vulkan-1.dll
 # exports from the export table of Valve's own steamclient64.dll
 # (api/steam/interfaces.txt).
 noref steamclient64.dll
+# Nor have atiadlxx and nvapi64 (D848): not Windows DLLs but AMD's and
+# NVIDIA's, installed with their drivers. atiadlxx's 33 exports are the
+# names amd_ags_x64.dll 6.1 looks up; nvapi64's one is nvapi.h's.
+noref atiadlxx.dll
+noref nvapi64.dll
 
 # ------------------------------------------------------- M9 Task 47
 # D828, the user's decisions of 2026-12-12, placed first so these exact rules win.
@@ -521,6 +530,10 @@ plan vulkan-1.dll * M10
 # ------------------------------------------------------- M11 Steam
 # D787: the Steam client bridge's exports are M11's.
 plan steamclient64.dll * M11
+
+# ------------------------------------------------------- M11 GPU drivers
+# D848: the GPU vendors' driver libraries, M11's (The Last of Us Part I).
+plan atiadlxx.dll|nvapi64.dll * M11
 
 # ------------------------------------------------------- API set contracts
 # D667 item 1 (M9 Task 41, the user's standing rule that rows for names

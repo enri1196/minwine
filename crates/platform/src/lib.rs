@@ -9,10 +9,13 @@
 //! - [`capability`]: pure classification of those facts into checks and
 //!   profiles. Unit tests drive it with synthetic facts.
 //! - [`report`]: the JSON rendering used by `minwine doctor --json`.
+//! - [`gpu`]: the host's graphics cards, read-only, for the display driver
+//!   identity (D845, D847).
 
 pub mod audio;
 pub mod capability;
 pub mod gamepad;
+pub mod gpu;
 pub mod host;
 pub mod report;
 

@@ -709,6 +709,8 @@ each DLL's `build.rs`.
 | iphlpapi.dll (M11, D808) | `0x3FF8_3700_0000` |
 | dsound.dll (M11, D818) | `0x3FF8_3800_0000` |
 | psapi.dll (M11, D832) | `0x3FF8_3900_0000` |
+| atiadlxx.dll (M11, D848) | `0x3FF8_3A00_0000` |
+| nvapi64.dll (M11, D848) | `0x3FF8_3B00_0000` |
 
 One guest program is built with the DLLs: `steam.exe` (M11, D837), with a
 preferred base of `0x1_4000_0000`, a program's usual base. It is a console
@@ -5751,3 +5753,44 @@ Two diagnostics, off unless minwine's host environment sets them.
   keys too.
 - **Not access control.** The descriptors are records: nothing checks an
   open against them (D89).
+
+## M11 display driver identity (D845 to D848)
+
+- **Display class keys** (D845): `\REGISTRY\MACHINE\SYSTEM\CurrentControlSet`
+  (or `ControlSetNNN`) `\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\NNNN`
+  is an in-memory, read-only key of the NT layer, like the monitors'
+  `Device Parameters` keys: one per host card with a driver identity (an
+  AMD card; an NVIDIA card under NVIDIA's own driver), numbered `0000`
+  upwards in adapter LUID order, so `0000` drives the display. Values:
+  `DriverDesc`, `ProviderName`, `DriverVersion`, `MatchingDeviceId`
+  (`REG_SZ`); `HardwareInformation.qwMemorySize` (`REG_QWORD`, only when
+  the host knows the size); `HardwareInformation.AdapterString`
+  (`REG_BINARY`, UTF-16, no NUL); `HardwareID` (`REG_MULTI_SZ`) and
+  `LocationInformation` (`REG_SZ`, "PCI bus B, device D, function F");
+  for AMD also `RadeonSoftwareVersion` and `ReleaseVersion`. A write or
+  a create below it is `STATUS_ACCESS_DENIED`; the parent key is not
+  enumerable. Nothing is written to the prefix. The guest crate
+  `guest-dlls/display-class` reads them for `atiadlxx.dll` and
+  `nvapi64.dll`.
+- **Versions**: AMD answers as Adrenalin 26.11.2 (`DriverVersion`
+  32.0.32029.2010, driver 26.20.29.02; D846, chosen); NVIDIA as the host
+  driver, 565.77 being `32.0.15.6577`, `NvU32` 56577, branch `r565_00`
+  (D847).
+- **Override**: the values of the prefix key
+  `HKLM\SOFTWARE\minwine\DisplayDriver\VEN_1002` (or `VEN_10DE`) replace
+  the class keys' values of the same name for that vendor's cards, or are
+  added; read when the runtime starts (D846).
+- **Hidden System32 files** (D848): `atiadlxx.dll` without an AMD card,
+  `nvapi64.dll` without an NVIDIA card under NVIDIA's driver. In
+  `System32` such a name opens and stats as `STATUS_OBJECT_NAME_NOT_FOUND`,
+  is `STATUS_ACCESS_DENIED` to create, and is left out of directory
+  listings, so `LoadLibrary` fails with `ERROR_MOD_NOT_FOUND` (126).
+- **Test cards** (tests only): `MINWINE_TEST_GPUS` names a text file read
+  instead of the host's sysfs: `card MINOR VENDOR DEVICE SUBSYS_VENDOR
+  SUBSYS_DEVICE REVISION CLASS BUS SLOT FUNCTION DRIVER BOOT_VGA VRAM
+  NAME...` lines (ids, class and PCI address in hex; `VRAM` bytes or `-`;
+  `NAME` the rest of the line or `-`) and an optional `nvidia-version X`
+  line (`platform::gpu::parse_test_file`).
+- **`atiadlxx.dll`** (`0x3FF8_3A00_0000`, imports ntdll and user32) and
+  **`nvapi64.dll`** (`0x3FF8_3B00_0000`, imports ntdll): what they answer
+  is in D848 and `api/status.txt`.

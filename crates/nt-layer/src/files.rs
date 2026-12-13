@@ -2556,6 +2556,9 @@ pub(crate) fn query_directory(
             DirEntry { name: "..".into(), meta: me, sparse: false },
         ];
         entries.extend(Vfs::list(&f.file)?);
+        // A vendor's driver DLLs that this host's cards do not have (D848).
+        let hidden = b.vfs.hidden_in(&f.path.lock().unwrap_or_else(|p| p.into_inner())).to_vec();
+        entries.retain(|e| !hidden.iter().any(|h| h.eq_ignore_ascii_case(&e.name)));
         entries.retain(|e| {
             let n: Vec<u16> = e.name.encode_utf16().collect();
             rtl::wildcard::matches(expr, &n, true)

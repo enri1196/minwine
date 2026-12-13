@@ -3,7 +3,7 @@
 # Build with `cargo xtask guest-dlls` from the repository root.
 [workspace]
 resolver = "3"
-members = ["guest-build", "guest-common", "ntdll", "kernelbase", "kernel32", "ucrtbase", "vcruntime140", "vcruntime140_1", "vcruntime-eh", "msvcrt", "msvcp140", "user32", "advapi32", "combase", "ole32", "oleaut32", "shlwapi", "shell32", "gdi32", "shcore", "comctl32", "imm32", "uxtheme", "dwmapi", "dbghelp", "xinput1_4", "dinput-core", "dinput8", "dinput", "mmdevapi", "winmm", "xaudio2_9", "bcrypt", "version", "bcryptprimitives", "msimg32", "sensapi", "wininet", "userenv", "crypt32", "wintrust", "gdiplus", "ws2_32", "winhttp", "machine-roots", "usp10", "winspool", "comdlg32", "vulkan-1", "setupapi", "hid", "xinput9_1_0", "powrprof", "avrt", "cfgmgr32", "secur32", "steamclient64", "steam-helper", "wsock32", "d3dcompiler_47", "rpcrt4", "iphlpapi", "dsound", "psapi"]
+members = ["guest-build", "guest-common", "ntdll", "kernelbase", "kernel32", "ucrtbase", "vcruntime140", "vcruntime140_1", "vcruntime-eh", "msvcrt", "msvcp140", "user32", "advapi32", "combase", "ole32", "oleaut32", "shlwapi", "shell32", "gdi32", "shcore", "comctl32", "imm32", "uxtheme", "dwmapi", "dbghelp", "xinput1_4", "dinput-core", "dinput8", "dinput", "mmdevapi", "winmm", "xaudio2_9", "bcrypt", "version", "bcryptprimitives", "msimg32", "sensapi", "wininet", "userenv", "crypt32", "wintrust", "gdiplus", "ws2_32", "winhttp", "machine-roots", "usp10", "winspool", "comdlg32", "vulkan-1", "setupapi", "hid", "xinput9_1_0", "powrprof", "avrt", "cfgmgr32", "secur32", "steamclient64", "steam-helper", "wsock32", "d3dcompiler_47", "rpcrt4", "iphlpapi", "dsound", "psapi", "display-class", "atiadlxx", "nvapi64"]
 
 [workspace.package]
 version = "0.0.0"
@@ -22,6 +22,8 @@ undocumented_unsafe_blocks = "deny"
 
 [workspace.dependencies]
 nt-types = { path = "../crates/nt-types" }
+# The display driver identity's parsers (D845), without its allocating part.
+gpu-driver = { path = "../crates/gpu-driver", default-features = false }
 steam-abi = { path = "../crates/steam-abi" }
 rtl = { path = "../crates/rtl" }
 pe-core = { path = "../crates/pe-core" }
@@ -38,6 +40,7 @@ guest-build = { path = "guest-build" }
 vcruntime-eh = { path = "vcruntime-eh" }
 dinput-core = { path = "dinput-core" }
 machine-roots = { path = "machine-roots" }
+display-class = { path = "display-class" }
 wasapi = { path = "../crates/wasapi" }
 xaudio2 = { path = "../crates/xaudio2" }
 dxbc = { path = "../crates/dxbc" }
