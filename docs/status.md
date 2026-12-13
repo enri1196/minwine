@@ -913,6 +913,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   failed GetProcAddress or delay-load lookup is named `dll!name` or
   `dll!#ordinal` in FILE, once per process; unset, nothing is written.
   Target runs keep it in each run's directory.
+- Guest diagnostics (D851): `minwine[guest]:` lines are printed once per
+  distinct text, at most 4096 per process; `MINWINE_GUEST_LOG_LIMIT=<n>`
+  sets the limit, `0` removes it. The Steam layer names the host variables
+  the client changed in one line per call (D804).
 - The crash stack (D843): a guest fault that ends the process (a fast
   fail, a stack overflow, a bad stack, or an exception nothing handled)
   logs the thread's registers and its guest call stack on stderr, one

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-836 entries: 825 active, 11 superseded.
+837 entries: 826 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -816,7 +816,7 @@ is in `claude.md`, section "Decisions".
 | D801 | M11: God of War (2018) past its version box, and wsock32 as the Windows Sockets 1.1 DLL over ws2_32 | active | M11 | D806 | — | [D801-m11-god-of-war-2018-past-its-version-box-wsock32-as-the-windows-sockets-1-1-dll-over-ws2-32.md](D801-m11-god-of-war-2018-past-its-version-box-wsock32-as-the-windows-sockets-1-1-dll-over-ws2-32.md) |
 | D802 | M11: SDDL, BuildSecurityDescriptor and the token as native run 48656215886 showed them; CreateWellKnownSid and CopySid (amends D793, D794) | active | M11 | D806 | — | [D802-m11-sddl-buildsecuritydescriptor-and-the-token-as-native-run-48656215886-showed-them-createwellknownsid-and-copysid-amends-d793-d794.md](D802-m11-sddl-buildsecuritydescriptor-and-the-token-as-native-run-48656215886-showed-them-createwellknownsid-and-copysid-amends-d793-d794.md) |
 | D803 | M11: hot keys fire only from the process's own focused window (amends D798) | active | M11 | — | — | [D803-m11-hot-keys-fire-only-from-the-process-s-own-focused-window-amends-d798.md](D803-m11-hot-keys-fire-only-from-the-process-s-own-focused-window-amends-d798.md) |
-| D804 | M11: the Steam client's changes to the host environment put back, and the Fossilize layer switched off (amends D787) | active | M11 | D812, D814, D837 | — | [D804-m11-the-steam-client-s-changes-to-the-host-environment-put-back-and-the-fossilize-layer-switched-off-amends-d787.md](D804-m11-the-steam-client-s-changes-to-the-host-environment-put-back-and-the-fossilize-layer-switched-off-amends-d787.md) |
+| D804 | M11: the Steam client's changes to the host environment put back, and the Fossilize layer switched off (amends D787) | active | M11 | D812, D814, D837, D851 | — | [D804-m11-the-steam-client-s-changes-to-the-host-environment-put-back-and-the-fossilize-layer-switched-off-amends-d787.md](D804-m11-the-steam-client-s-changes-to-the-host-environment-put-back-and-the-fossilize-layer-switched-off-amends-d787.md) |
 | D805 | M11: a new thread's stack reserve follows the image's SizeOfStackReserve when the commit is below it (amends D75, D795) | active | M11 | — | — | [D805-m11-a-new-thread-s-stack-reserve-follows-the-image-s-sizeofstackreserve-when-the-commit-is-below-it-amends-d75-d795.md](D805-m11-a-new-thread-s-stack-reserve-follows-the-image-s-sizeofstackreserve-when-the-commit-is-below-it-amends-d75-d795.md) |
 | D806 | M11: what native run 48735496584 observed: firmware errors, CreateWellKnownSid to type 99, CopySid unchecked, wsock32's own recv, IP_TOS, a second start gap (amends D797, D799, D801, D802) | active | M11 | D809 | — | [D806-m11-what-native-run-48735496584-observed-firmware-errors-createwellknownsid-to-type-99-copysid-unchecked-wsock32-s-own-recv-ip-tos-a-second-start-gap-amends-d797-d799-d801-d802.md](D806-m11-what-native-run-48735496584-observed-firmware-errors-createwellknownsid-to-type-99-copysid-unchecked-wsock32-s-own-recv-ip-tos-a-second-start-gap-amends-d797-d799-d801-d802.md) |
 | D807 | M11: d3dcompiler_47's D3DReflect and ID3D11ShaderReflection over DXBC, without a compiler | active | M11 | — | — | [D807-m11-d3dcompiler-47-s-d3dreflect-and-id3d11shaderreflection-over-dxbc-without-a-compiler.md](D807-m11-d3dcompiler-47-s-d3dreflect-and-id3d11shaderreflection-over-dxbc-without-a-compiler.md) |
@@ -861,5 +861,6 @@ is in `claude.md`, section "Decisions".
 | D846 | M11: the AMD driver identity is a chosen Adrenalin release, 26.11.2, overridable in the prefix | active | M11 | — | — | [D846-m11-the-amd-driver-identity-is-a-chosen-adrenalin-release-26-11-2-overridable-in-the-prefix.md](D846-m11-the-amd-driver-identity-is-a-chosen-adrenalin-release-26-11-2-overridable-in-the-prefix.md) |
 | D847 | M11: the NVIDIA driver identity is the host driver's version in its Windows forms | active | M11 | — | — | [D847-m11-the-nvidia-driver-identity-is-the-host-driver-s-version-in-its-windows-forms.md](D847-m11-the-nvidia-driver-identity-is-the-host-driver-s-version-in-its-windows-forms.md) |
 | D848 | M11: atiadlxx.dll and nvapi64.dll, present only for their vendor's cards | active | M11 | — | — | [D848-m11-atiadlxx-dll-and-nvapi64-dll-present-only-for-their-vendor-s-cards.md](D848-m11-atiadlxx-dll-and-nvapi64-dll-present-only-for-their-vendor-s-cards.md) |
+| D851 | Guest diagnostics fit a game run: 4096 lines, a host variable, repeats dropped, and Steam's notices folded (amends D804) | active | M11 | — | — | [D851-guest-diagnostics-fit-a-game-run-4096-lines-a-host-variable-repeats-dropped-and-steam-s-notices-folded-amends-d804.md](D851-guest-diagnostics-fit-a-game-run-4096-lines-a-host-variable-repeats-dropped-and-steam-s-notices-folded-amends-d804.md) |
 
 <!-- index:end -->

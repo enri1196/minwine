@@ -192,20 +192,57 @@ fn nothing_runs_before_init() {
 }
 
 /// D804: after every call, loading included, the engine has the host put
-/// back the environment the client changed, and names each variable once.
+/// back the environment the client changed, and names each variable once,
+/// the names of one call in one line (D851).
 #[test]
 fn the_clients_environment_changes_are_put_back_after_each_call() {
     let r = Run::new();
     *r.h.changed_env.borrow_mut() = vec!["STEAM_FOSSILIZE_DUMP_PATH".into(), "MESA_SHADER_CACHE_DIR".into()];
     assert_eq!(r.call(op::INIT, &[1, 480]), Ok(1));
     assert_eq!(*r.h.env_checks.borrow(), 1);
-    assert_eq!(r.lines.borrow().len(), 2);
-    assert!(r.lines.borrow()[0].contains("STEAM_FOSSILIZE_DUMP_PATH"));
+    assert_eq!(
+        *r.lines.borrow(),
+        ["steam: the client changed the host environment's STEAM_FOSSILIZE_DUMP_PATH, \
+             MESA_SHADER_CACHE_DIR; put back (D804)"]
+    );
     assert!(r.call(op::CREATE_INTERFACE, &[CLIENT]).unwrap() != 0);
     *r.h.changed_env.borrow_mut() = vec!["STEAM_FOSSILIZE_DUMP_PATH".into()];
     let _ = r.call(op::IS_KNOWN_INTERFACE, &[CLIENT]);
     assert_eq!(*r.h.env_checks.borrow(), 3);
-    assert_eq!(r.lines.borrow().len(), 2, "a name is reported once");
+    assert_eq!(r.lines.borrow().len(), 1, "a name is reported once");
+    // Only the names not reported before are named.
+    *r.h.changed_env.borrow_mut() = vec!["MESA_SHADER_CACHE_DIR".into(), "DXVK_STATE_CACHE_PATH".into()];
+    let _ = r.call(op::IS_KNOWN_INTERFACE, &[CLIENT]);
+    assert_eq!(
+        r.lines.borrow()[1],
+        "steam: the client changed the host environment's DXVK_STATE_CACHE_PATH; put back (D804)"
+    );
+    assert_eq!(r.lines.borrow().len(), 2);
+}
+
+/// D851: many names go in as few lines as fit the `MinwineLog` bound, each
+/// whole, in order.
+#[test]
+fn environment_notices_fold_into_lines_within_the_log_bound() {
+    assert!(env_notices(&[]).is_empty());
+    let names: Vec<String> = (0..45).map(|i| format!("AMD_VK_PIPELINE_CACHE_VARIABLE_{i:02}")).collect();
+    let lines = env_notices(&names);
+    assert!(lines.len() > 1 && lines.len() < 6, "{}", lines.len());
+    let mut back = Vec::new();
+    for l in &lines {
+        assert!(l.len() <= MAX_NOTICE, "{l}");
+        let list = l
+            .strip_prefix("steam: the client changed the host environment's ")
+            .and_then(|l| l.strip_suffix("; put back (D804)"))
+            .unwrap();
+        back.extend(list.split(", ").map(String::from));
+    }
+    assert_eq!(back, names);
+    // A name longer than a line gets a line of its own.
+    let long = "X".repeat(600);
+    let lines = env_notices(&["A".into(), long.clone(), "B".into()]);
+    assert_eq!(lines.len(), 3);
+    assert!(lines[1].contains(&long));
 }
 
 #[test]

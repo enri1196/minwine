@@ -5,17 +5,44 @@
 //! Every line is printed as `minwine[guest]: ...`, distinct from the host's
 //! `minwine: ...` lines, with control characters and invalid UTF-8
 //! escaped, so a message can neither forge a second line nor send a
-//! terminal escape sequence. The number of messages is capped.
+//! terminal escape sequence. A message identical to one already printed is
+//! dropped, and the number of messages is capped (D851).
 
+use std::collections::HashSet;
+use std::hash::{Hash, Hasher};
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 
 /// The prefix of every guest diagnostic line.
 pub const PREFIX: &str = "minwine[guest]: ";
 
-/// Most `MinwineLog` messages printed per process; the next one prints a
-/// single "suppressed" line, and the rest are dropped (D67).
-pub const MAX_MESSAGES: u32 = 64;
+/// Most `MinwineLog` messages printed per process by default; the next one
+/// prints a single "suppressed" line, and the rest are dropped (D851).
+pub const DEFAULT_LIMIT: u32 = 4096;
+
+/// The host environment variable that sets the limit: a number of lines,
+/// `0` for none (D851). The runtime reads it; this crate only parses it.
+pub const LIMIT_VAR: &str = "MINWINE_GUEST_LOG_LIMIT";
+
+/// Most distinct messages remembered for dropping repeats: the memory
+/// bound when there is no limit (8 bytes a message, D851).
+pub const MAX_REMEMBERED: usize = 65_536;
+
+/// The limit a value of [`LIMIT_VAR`] sets: unset or empty is
+/// [`DEFAULT_LIMIT`], `0` is no limit (`None`), any other decimal number is
+/// that many lines. Anything else is an error naming the value; the caller
+/// keeps the default.
+pub fn parse_limit(value: Option<&std::ffi::OsStr>) -> Result<Option<u32>, String> {
+    let Some(v) = value.filter(|v| !v.is_empty()) else { return Ok(Some(DEFAULT_LIMIT)) };
+    match v.to_str().map(str::trim).and_then(|s| s.parse::<u32>().ok()) {
+        Some(0) => Ok(None),
+        Some(n) => Ok(Some(n)),
+        None => Err(format!(
+            "{LIMIT_VAR}={}: not a number of lines; the default of {DEFAULT_LIMIT} applies (D851)",
+            sanitize(v.as_encoded_bytes())
+        )),
+    }
+}
 
 /// `bytes` as one printable line: valid UTF-8 kept, control characters
 /// (newlines included) and invalid bytes written as `\xNN`, `\u{..}` or
@@ -43,21 +70,49 @@ pub fn sanitize(bytes: &[u8]) -> String {
     out
 }
 
-/// Where guest diagnostics go, with the per-process cap.
+/// Where guest diagnostics go, with the per-process limit and the record
+/// of the messages printed, for dropping repeats.
 pub struct Diagnostics {
     out: Arc<Mutex<Box<dyn Write + Send>>>,
     printed: u32,
+    /// The most messages printed; `None` for no limit.
+    limit: Option<u32>,
+    /// The suppression line was printed: nothing more is.
+    closed: bool,
+    /// Hashes of the printed messages, at most [`MAX_REMEMBERED`].
+    seen: HashSet<u64>,
+    /// Repeats dropped so far.
+    repeats: u64,
 }
 
 impl std::fmt::Debug for Diagnostics {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Diagnostics").field("printed", &self.printed).finish_non_exhaustive()
+        f.debug_struct("Diagnostics")
+            .field("printed", &self.printed)
+            .field("limit", &self.limit)
+            .field("repeats", &self.repeats)
+            .finish_non_exhaustive()
     }
+}
+
+/// A message's text, hashed with fixed keys (`DefaultHasher::new`): the
+/// same for every message of the process.
+fn text_hash(text: &str) -> u64 {
+    let mut h = std::hash::DefaultHasher::new();
+    text.hash(&mut h);
+    h.finish()
 }
 
 impl Diagnostics {
     pub fn new(out: Box<dyn Write + Send>) -> Self {
-        Diagnostics { out: Arc::new(Mutex::new(out)), printed: 0 }
+        Diagnostics {
+            out: Arc::new(Mutex::new(out)),
+            printed: 0,
+            limit: Some(DEFAULT_LIMIT),
+            closed: false,
+            seen: HashSet::new(),
+            repeats: 0,
+        }
     }
 
     /// The host process's stderr.
@@ -65,16 +120,37 @@ impl Diagnostics {
         Self::new(Box::new(std::io::stderr()))
     }
 
+    /// The same, printing at most `limit` messages (`None`: no limit).
+    pub fn with_limit(mut self, limit: Option<u32>) -> Self {
+        self.limit = limit;
+        self
+    }
+
     /// Select and count a message under the NT lock; write it afterwards.
+    /// A message whose text was already printed is dropped and not counted.
     pub fn prepare(&mut self, bytes: &[u8]) -> Option<DiagnosticWrite> {
-        if self.printed > MAX_MESSAGES {
+        if self.closed {
             return None;
         }
-        self.printed += 1;
-        let line = if self.printed > MAX_MESSAGES {
-            format!("{PREFIX}(further guest messages suppressed)\n")
+        let text = sanitize(bytes);
+        let hash = text_hash(&text);
+        if self.seen.contains(&hash) {
+            self.repeats += 1;
+            return None;
+        }
+        let line = if self.limit.is_some_and(|l| self.printed >= l) {
+            self.closed = true;
+            format!(
+                "{PREFIX}(further guest messages suppressed after {} lines and {} repeats; \
+                 {LIMIT_VAR} raises the limit, 0 removes it)\n",
+                self.printed, self.repeats
+            )
         } else {
-            format!("{PREFIX}{}\n", sanitize(bytes))
+            self.printed += 1;
+            if self.seen.len() < MAX_REMEMBERED {
+                self.seen.insert(hash);
+            }
+            format!("{PREFIX}{text}\n")
         };
         Some(DiagnosticWrite { out: self.out.clone(), line })
     }
@@ -146,18 +222,96 @@ mod tests {
         }
     }
 
+    fn lines_of(c: &Capture) -> Vec<String> {
+        String::from_utf8(c.0.lock().unwrap().clone()).unwrap().lines().map(String::from).collect()
+    }
+
     #[test]
     fn messages_are_capped() {
         let c = Capture::default();
         let mut d = Diagnostics::new(Box::new(c.clone()));
-        for i in 0..200 {
+        for i in 0..DEFAULT_LIMIT + 200 {
             d.message(format!("m{i}").as_bytes());
         }
-        let text = String::from_utf8(c.0.lock().unwrap().clone()).unwrap();
-        let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines.len() as u32, MAX_MESSAGES + 1);
+        let lines = lines_of(&c);
+        assert_eq!(lines.len() as u32, DEFAULT_LIMIT + 1);
         assert_eq!(lines[0], "minwine[guest]: m0");
-        assert_eq!(lines[MAX_MESSAGES as usize - 1], format!("minwine[guest]: m{}", MAX_MESSAGES - 1));
-        assert_eq!(lines[MAX_MESSAGES as usize], "minwine[guest]: (further guest messages suppressed)");
+        assert_eq!(lines[DEFAULT_LIMIT as usize - 1], format!("minwine[guest]: m{}", DEFAULT_LIMIT - 1));
+        assert_eq!(
+            lines[DEFAULT_LIMIT as usize],
+            "minwine[guest]: (further guest messages suppressed after 4096 lines and 0 repeats; \
+             MINWINE_GUEST_LOG_LIMIT raises the limit, 0 removes it)"
+        );
+    }
+
+    #[test]
+    fn a_set_limit_caps_and_none_removes_the_cap() {
+        let c = Capture::default();
+        let mut d = Diagnostics::new(Box::new(c.clone())).with_limit(Some(3));
+        for i in 0..10 {
+            d.message(format!("m{i}").as_bytes());
+        }
+        let lines = lines_of(&c);
+        assert_eq!(lines.len(), 4);
+        assert_eq!(lines[2], "minwine[guest]: m2");
+        assert!(lines[3].starts_with("minwine[guest]: (further guest messages suppressed after 3 lines"));
+
+        let c = Capture::default();
+        let mut d = Diagnostics::new(Box::new(c.clone())).with_limit(None);
+        let n = DEFAULT_LIMIT as usize + 1000;
+        for i in 0..n {
+            d.message(format!("m{i}").as_bytes());
+        }
+        let lines = lines_of(&c);
+        assert_eq!(lines.len(), n, "no suppression line");
+        assert_eq!(lines[n - 1], format!("minwine[guest]: m{}", n - 1));
+    }
+
+    #[test]
+    fn the_limit_variable_parses() {
+        use std::ffi::OsStr;
+        assert_eq!(parse_limit(None), Ok(Some(DEFAULT_LIMIT)));
+        assert_eq!(parse_limit(Some(OsStr::new(""))), Ok(Some(DEFAULT_LIMIT)));
+        assert_eq!(parse_limit(Some(OsStr::new("0"))), Ok(None), "0 removes the limit");
+        assert_eq!(parse_limit(Some(OsStr::new("100000"))), Ok(Some(100_000)));
+        assert_eq!(parse_limit(Some(OsStr::new(" 12 "))), Ok(Some(12)));
+        for bad in ["-1", "many", "4294967296", "1e3"] {
+            let e = parse_limit(Some(OsStr::new(bad))).unwrap_err();
+            assert!(e.starts_with(&format!("MINWINE_GUEST_LOG_LIMIT={bad}: ")), "{e}");
+        }
+        let e = parse_limit(Some(OsStr::new("a\nminwine: forged"))).unwrap_err();
+        assert!(!e.contains('\n'), "{e}");
+    }
+
+    #[test]
+    fn repeats_are_dropped_and_not_counted() {
+        let c = Capture::default();
+        let mut d = Diagnostics::new(Box::new(c.clone())).with_limit(Some(3));
+        for m in ["a", "b", "a", "a\n", "b", "c", "a", "d", "a"] {
+            d.message(m.as_bytes());
+        }
+        assert_eq!(
+            lines_of(&c),
+            [
+                "minwine[guest]: a",
+                "minwine[guest]: b",
+                "minwine[guest]: c",
+                "minwine[guest]: (further guest messages suppressed after 3 lines and 4 repeats; \
+                 MINWINE_GUEST_LOG_LIMIT raises the limit, 0 removes it)",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_record_of_printed_messages_is_bounded() {
+        let mut d = Diagnostics::new(Box::new(std::io::sink())).with_limit(None);
+        for i in 0..MAX_REMEMBERED + 10 {
+            d.message(format!("m{i}").as_bytes());
+        }
+        assert_eq!(d.seen.len(), MAX_REMEMBERED);
+        // A message past the bound is not remembered: it prints again.
+        let last = format!("m{}", MAX_REMEMBERED + 9);
+        assert!(d.prepare(last.as_bytes()).is_some());
+        assert!(d.prepare(b"m0").is_none());
     }
 }

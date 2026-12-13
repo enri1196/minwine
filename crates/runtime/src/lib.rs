@@ -379,6 +379,20 @@ pub fn claim_guest_range() -> Result<Arc<Mutex<Vm<LinuxHost>>>, RunError> {
     Ok(Arc::new(Mutex::new(Vm::new(LinuxHost::new(), GUEST_START, GUEST_END))))
 }
 
+/// The guest diagnostics on the host's stderr, with the line limit the
+/// host variable `MINWINE_GUEST_LOG_LIMIT` sets (D851). A value that is not
+/// a number is reported on the same stream, and the default applies.
+fn guest_diagnostics() -> ::nt_layer::Diagnostics {
+    let d = ::nt_layer::Diagnostics::stderr();
+    match ::nt_layer::diag::parse_limit(std::env::var_os(::nt_layer::diag::LIMIT_VAR).as_deref()) {
+        Ok(limit) => d.with_limit(limit),
+        Err(m) => {
+            (d.line_writer())(&m);
+            d
+        }
+    }
+}
+
 /// The NT layer for `cfg`: the virtual FS over its directories, the host's
 /// std streams, and a fresh process cookie (D65).
 pub fn nt_layer(cfg: &RunConfig, number_of_processors: u32) -> Result<NtLayer, RunError> {
@@ -386,6 +400,7 @@ pub fn nt_layer(cfg: &RunConfig, number_of_processors: u32) -> Result<NtLayer, R
     let vfs = Vfs::new(&roots).map_err(host_err("opening the virtual file system"))?;
     let system = SystemInfo { number_of_processors, physical_pages: SystemInfo::DEFAULT_PHYSICAL_PAGES };
     let mut nt_layer = NtLayer::new(Streams::host(), vfs, system);
+    nt_layer.set_diagnostics(guest_diagnostics());
     nt_layer.set_cookie(random_u32());
     // The processors' layout (D777), read from sysfs once for the process.
     let topology = ::nt_layer::topology::Topology::from_host(sys::cpu::read().as_ref(), number_of_processors);
@@ -520,6 +535,7 @@ pub fn run_child(
     let system = SystemInfo { number_of_processors: nproc, physical_pages: SystemInfo::DEFAULT_PHYSICAL_PAGES };
     let mut nt_layer = children::nt_layer(&boot, &mut fds, Streams::host(), system)
         .map_err(|s| refuse(&sock, "the child's NT layer".into(), s))?;
+    nt_layer.set_diagnostics(guest_diagnostics());
     // The same display devices as the creator's (D825, D845, D848).
     display_devices::set_up(&mut nt_layer);
     nt_layer.set_console_terminal(console_launcher(&new_console_terminal));

@@ -198,6 +198,34 @@ fn bare_name(name: &[u8]) -> bool {
     !name.is_empty() && !name.iter().any(|b| matches!(b, b'\\' | b'/' | b':'))
 }
 
+/// The longest notice line: `MinwineLog`'s bound, past which the runtime
+/// cuts a message (D66, `nt_abi::MAX_LOG_LEN`).
+const MAX_NOTICE: usize = 512;
+
+/// The D804 notices for the variables `names`, put back: one line naming
+/// them all, split into more only where a line would pass [`MAX_NOTICE`]
+/// (D851). A name too long for a line of its own is still given one.
+fn env_notices(names: &[String]) -> Vec<String> {
+    const HEAD: &str = "steam: the client changed the host environment's ";
+    const TAIL: &str = "; put back (D804)";
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for name in names {
+        if !line.is_empty() && HEAD.len() + line.len() + ", ".len() + name.len() + TAIL.len() > MAX_NOTICE {
+            lines.push(format!("{HEAD}{line}{TAIL}"));
+            line.clear();
+        }
+        if !line.is_empty() {
+            line.push_str(", ");
+        }
+        line.push_str(name);
+    }
+    if !line.is_empty() {
+        lines.push(format!("{HEAD}{line}{TAIL}"));
+    }
+    lines
+}
+
 /// The number of the leading `u64`s of a block a call reads.
 fn arg_slice<'a>(block: &'a [u64; BLOCK_SLOTS], m: &Method) -> &'a [u64] {
     &block[2..2 + m.args.len()]
@@ -325,9 +353,15 @@ impl Engine {
     ) -> Result<u64, CallError> {
         let r = self.dispatch(host, mem, log, operation, block);
         // The client may have changed the host environment during the call
-        // (D804): put it back before anything else reads it.
-        for name in host.restore_environment() {
-            self.once(log, format!("steam: the client changed the host environment's {name}; put back (D804)"));
+        // (D804): put it back before anything else reads it. The names not
+        // reported before go in one line, or a few long ones (D851).
+        let names = host.restore_environment();
+        let fresh: Vec<String> = {
+            let mut s = self.lock();
+            names.into_iter().filter(|n| s.reported.insert(format!("\0env {n}"))).collect()
+        };
+        for line in env_notices(&fresh) {
+            log(&line);
         }
         r
     }

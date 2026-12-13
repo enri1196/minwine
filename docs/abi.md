@@ -375,7 +375,11 @@ logs the function's name and terminates the process with
 `MinwineLog(Message, Length)` is the runtime's diagnostic line: at most
 512 bytes (`Length` is a `ULONG`; more is `STATUS_INVALID_PARAMETER`),
 printed by the broker as `minwine[guest]: ...` with control characters
-escaped, at most 64 per process (D66, D67).
+escaped (D66). A message identical to one already printed is dropped and
+not counted; at most 4096 are printed per process, then one line says how
+many were printed and how many repeats were dropped, and the rest are
+dropped. The host variable `MINWINE_GUEST_LOG_LIMIT=<n>` sets the limit,
+`0` removes it (D851).
 Numbers 39, 60 and 61 are retired and never reused. Raw calls to them return
 `STATUS_NOT_IMPLEMENTED`. Process PEB registration and thread allocation/start
 are typed host operations (D93, D96), unreachable through guest syscall data.
