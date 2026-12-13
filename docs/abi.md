@@ -422,7 +422,7 @@ gate entry.
 | what | address | notes |
 |---|---|---|
 | guest range | `0x1_0000` to `0x4000_0000_0000` (exclusive) | every guest mapping lies here (D26) |
-| `KUSER_SHARED_DATA` | `0x7FFE_0000` | one page, read-only to the guest; the time fields are live, rewritten every 15.625 ms (D31, D53). At `+0xF00`, past Windows' structure, minwine's performance counter mapping: `ULONG Sequence` (0 = none: use `NtQueryPerformanceCounter`), `ULONG` reserved, `ULONG64 Scale`, `LONG64 Offset`; the counter is `(lfence; rdtsc) * Scale >> 64` plus `Offset`, read again if `Sequence` changed (D109) |
+| `KUSER_SHARED_DATA` | `0x7FFE_0000` | one page, read-only to the guest; the time fields are live, rewritten every 15.625 ms (D31, D53). At `+0xF00`, past Windows' structure, minwine's performance counter mapping: `ULONG Sequence` (0 = none: use `NtQueryPerformanceCounter`), `ULONG` reserved, `ULONG64 Scale`, `LONG64 Offset`; the counter is `(lfence; rdtsc) * Scale >> 64` plus `Offset`, read again if `Sequence` changed (D109). At `+0xF18`, minwine's `ULONG` diagnostic flags, set once before the guest runs: bit 0 (`EXIT_STACK`) when the host variable `MINWINE_EXIT_STACK=1` is set, so ntdll logs the call stack of a process that ends itself with a non-zero status (D853); the other bits are 0 |
 | gate page | `0x7FFD_0000` | read-only; first 8 bytes = address of `sys::gate::gate_entry` (D32, D39) |
 | fast-sync arena | `0x7FF0_0000` | `0xA_0000` bytes, read-write: the handle entries and state words of the fast path for events and semaphores (D421) and the threads' alert words (D423), below |
 
@@ -715,6 +715,9 @@ each DLL's `build.rs`.
 | psapi.dll (M11, D832) | `0x3FF8_3900_0000` |
 | atiadlxx.dll (M11, D848) | `0x3FF8_3A00_0000` |
 | nvapi64.dll (M11, D848) | `0x3FF8_3B00_0000` |
+| xinput1_3.dll (M11, D852) | `0x3FF8_3C00_0000` |
+| xinput1_2.dll (M11, D852) | `0x3FF8_3D00_0000` |
+| xinput1_1.dll (M11, D852) | `0x3FF8_3E00_0000` |
 
 One guest program is built with the DLLs: `steam.exe` (M11, D837), with a
 preferred base of `0x1_4000_0000`, a program's usual base. It is a console
@@ -3898,6 +3901,26 @@ touched. SET_STATE and AUDIO get the caller's pointers, read only for a
 connected slot; when the operation answers ERROR_NOACCESS, the DLL makes
 the same reads and writes itself, which raise the access violation. The
 DLL sets the last error to 0 when the answer carries `LAST_ERROR_ZERO`.
+
+**The older XInput DLLs** (D770, D852) are guest DLLs over xinput1_4 that
+import only it: `xinput9_1_0.dll` (`0x3FF8_2E00_0000`) and the DirectX
+June 2010 redistributable's `xinput1_3.dll` (`0x3FF8_3C00_0000`),
+`xinput1_2.dll` (`0x3FF8_3D00_0000`) and `xinput1_1.dll`
+(`0x3FF8_3E00_0000`), each at the names and ordinals of the real DLL's
+export table (`docs/m11-evidence/xinput-redist` for the three
+redistributable ones): xinput1_3 `XInputGetState` 2, `XInputSetState` 3,
+`XInputGetCapabilities` 4, `XInputEnable` 5,
+`XInputGetDSoundAudioDeviceGuids` 6, `XInputGetBatteryInformation` 7,
+`XInputGetKeystroke` 8 and, without a name, 100 (`XInputGetStateEx`);
+xinput1_2 and xinput1_1 `XInputEnable` 2, `XInputGetCapabilities` 3,
+`XInputGetDSoundAudioDeviceGuids` 4, `XInputGetState` 5, `XInputSetState`
+6. Each export is an entry that jumps through the import of xinput1_4's
+function of the same name (ordinal 100 by ordinal), except
+`XInputGetDSoundAudioDeviceGuids`, shared by the four
+(`guest-dlls/xinput-legacy`): `GUID_NULL` twice for a connected pad,
+xinput1_4's answer for an empty slot. An `exports.def` alias given an
+ordinal and `NONAME` (`Name = label @N NONAME`) gets
+`-export:Name=label,@N,NONAME`. None has a `DllMain` export (D11).
 
 ## M9 DirectInput (D460 to D463)
 

@@ -687,17 +687,27 @@ crate::abi_struct! {
 crate::abi_struct! {
     #[layout(size = 0x1000, no_padding)]
     /// The read-only page at `layout::KUSER_SHARED_DATA`: Windows'
-    /// [`KuserSharedData`], then minwine's [`MinwineQpc`] at 0xF00. The
-    /// host writes it through its own mapping, field by field at these
-    /// offsets (`offset_of!`); the guest reads it through projections.
+    /// [`KuserSharedData`], then minwine's [`MinwineQpc`] at 0xF00 and
+    /// minwine's diagnostic flags at 0xF18 ([`KuserSharedDataPage::EXIT_STACK`],
+    /// D853). The host writes it through its own mapping, field by field at
+    /// these offsets (`offset_of!`); the guest reads it through projections.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct KuserSharedDataPage {
         pub data: KuserSharedData = 0,
         pub _r0: [u8; 0x7E0] = 0x720,
         pub minwine_qpc: MinwineQpc = 0xF00,
-        pub _r1: [u8; 0xE8] = 0xF18,
+        pub minwine_flags: u32 = 0xF18,
+        pub _r1: [u8; 0xE4] = 0xF1C,
     }
+}
+
+impl KuserSharedDataPage {
+    /// `minwine_flags` bit: the host variable `MINWINE_EXIT_STACK=1` is set,
+    /// so ntdll logs the call stack of a process that ends itself with a
+    /// non-zero status (D853). The runtime sets the flags once, before the
+    /// guest runs.
+    pub const EXIT_STACK: u32 = 1;
 }
 
 crate::abi_struct! {

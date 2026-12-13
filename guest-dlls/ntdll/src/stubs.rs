@@ -129,9 +129,14 @@ pub(crate) fn minwine_log(msg: &[u8]) {
     call(Sysno::MinwineLog, &[msg.as_ptr() as u64, msg.len() as u64]);
 }
 
-/// `NTSTATUS NtTerminateProcess(HANDLE ProcessHandle, NTSTATUS ExitStatus)`
+/// `NTSTATUS NtTerminateProcess(HANDLE ProcessHandle, NTSTATUS ExitStatus)`.
+/// Ending this process with a non-zero status under `MINWINE_EXIT_STACK=1`
+/// logs the caller's stack first (D853); another process's end does not.
 #[unsafe(no_mangle)]
 pub extern "system" fn NtTerminateProcess(process: u64, exit_status: u32) -> u32 {
+    if crate::except::exit_stack_wanted(exit_status) && crate::except::is_this_process(process) {
+        crate::except::log_exit_stack(exit_status);
+    }
     call(Sysno::NtTerminateProcess, &[process, exit_status as u64])
 }
 

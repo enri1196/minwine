@@ -83,6 +83,11 @@ pub extern "system" fn RtlTryAcquirePebLock() -> u32 {
 /// stays held through the detach calls.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlExitUserProcess(status: u32) -> ! {
+    // Before anything is locked or detached, so the stack is the caller's
+    // (D853).
+    if crate::except::exit_stack_wanted(status) {
+        crate::except::log_exit_stack(status);
+    }
     let mut cookie = 0u64;
     stubs::LdrLockLoaderLock(0, 0, addr_of(&mut cookie));
     RtlAcquirePebLock();

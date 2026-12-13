@@ -48,7 +48,8 @@ fn env(k: &str) -> String {
 /// The forwarders (`Name = dll.Func`) and aliases (`Name = Other`) of
 /// `exports.def`, as (`Name`, target) pairs. A forwarder given an ordinal
 /// (`Name = dll.Func @N`, version.dll's, D667 item 1) has `,@N` after its
-/// target, as the linker's `-export:` takes it.
+/// target, as the linker's `-export:` takes it, and an ordinal-only alias
+/// (`Name = label @N NONAME`, xinput1_3's, D852) `,@N,NONAME`.
 pub fn forwarders(def: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let mut in_exports = false;
@@ -72,10 +73,13 @@ pub fn forwarders(def: &str) -> Vec<(String, String)> {
             let mut toks = target.split_whitespace();
             let target = toks.next().unwrap_or("");
             if !target.is_empty() && !line.contains("==") {
-                let ord = toks.find_map(|t| t.strip_prefix('@').and_then(|n| n.parse::<u32>().ok()));
-                let target = match ord {
-                    Some(n) => format!("{target},@{n}"),
-                    None => target.to_string(),
+                let rest: Vec<&str> = toks.collect();
+                let ord = rest.iter().find_map(|t| t.strip_prefix('@').and_then(|n| n.parse::<u32>().ok()));
+                let noname = rest.iter().any(|t| t.eq_ignore_ascii_case("NONAME"));
+                let target = match (ord, noname) {
+                    (Some(n), true) => format!("{target},@{n},NONAME"),
+                    (Some(n), false) => format!("{target},@{n}"),
+                    (None, _) => target.to_string(),
                 };
                 out.push((name.trim().to_string(), target));
             }
@@ -293,6 +297,17 @@ mod tests {
         assert!(ordinals(def).is_empty());
         let asm = forwarders_asm(&forwarders(def), &ordinals(def));
         assert!(asm.contains(".ascii \" -export:VerLanguageNameA=KERNEL32.VerLanguageNameA,@14\""));
+    }
+
+    #[test]
+    fn ordinal_only_aliases_keep_noname() {
+        let def = "LIBRARY xinput1_3.dll\nEXPORTS\nXInputGetStateEx = x13_XInputGetStateEx @100 NONAME\n";
+        assert_eq!(
+            forwarders(def),
+            vec![("XInputGetStateEx".to_string(), "x13_XInputGetStateEx,@100,NONAME".to_string())]
+        );
+        let asm = forwarders_asm(&forwarders(def), &ordinals(def));
+        assert!(asm.contains(".ascii \" -export:XInputGetStateEx=x13_XInputGetStateEx,@100,NONAME\""));
     }
 
     #[test]

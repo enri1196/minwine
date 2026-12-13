@@ -1,0 +1,45 @@
+# Hogwarts Legacy's bootstrap prerequisite check (D852), observed 2026-12-13
+#
+# File: <Steam library>/steamapps/common/Hogwarts Legacy/HogwartsLegacy.exe (app 990080,
+# buildid 26707981), 289792 bytes,
+# sha256 65949bcc2ccf488b10a4793ed08a53529ce19fe1e7edea16b7cbebb2dcc0d107.
+# Read with x86_64-w64-mingw32-objdump -p (imports) and -d (the function at RVA 0x1000) and
+# the UTF-16 strings of .rdata; nothing was run for this note. Addresses are VAs at the
+# image's preferred base 0x140000000. This is a description of the check, not its code.
+
+Imports used by the check: ADVAPI32 RegOpenKeyExW, RegQueryValueExW, RegCloseKey; KERNEL32
+LoadLibraryW, GetModuleFileNameW; SHLWAPI PathCombineW, PathCanonicalizeW,
+PathRemoveFileSpecW; USER32 MessageBoxW, wsprintfW.
+
+The check (function at 0x140001000, called once from 0x14000178a; its second argument is
+the folder of the bootstrap itself, from GetModuleFileNameW, PathCanonicalizeW and
+PathRemoveFileSpecW at 0x1400015d9..0x1400015f4):
+
+1. Visual C++ (the message line "Microsoft Visual C++ Runtime", 0x1400154b0) is missing when
+   any of these fails:
+   a. RegOpenKeyExW(HKEY_LOCAL_MACHINE,
+      "SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64", 0, 0x20019 (KEY_READ), &key)
+      returns 0 (0x140001087). No KEY_WOW64_* flag: a 64-bit process reads the 64-bit view.
+   b. Four RegQueryValueExW(key, name, 0, 0, &value, &size=4) calls read the DWORD values
+      "Major", "Minor", "Bld" and "Rbld" (0x1400010cb, 0x14000110f, 0x140001152,
+      0x140001195); a value whose query fails counts as 0. The type is not checked.
+   c. (Major, Minor, Bld, Rbld) compared in that order must be at least
+      (14, 24, 28127, 4) = 14.24.28127.4 (cmp 0xe, 0x18, 0x6ddf, 4 at 0x1400011a5..0x1400011c1).
+   d. Then the function at 0x1400014b0 for "msvcp140_2.dll" and for "vcruntime140_1.dll":
+      LoadLibraryW(name); if that fails, LoadLibraryW(PathCombineW(<bootstrap folder>, name)).
+      A NULL from both is a failure. The modules loaded are not freed.
+   e. RegCloseKey(key) on both paths.
+2. DirectX (the message line "DirectX Runtime", 0x140015510) is missing when
+   LoadLibraryW("XINPUT1_3.DLL") and LoadLibraryW(PathCombineW(<bootstrap folder>,
+   "XINPUT1_3.DLL")) both return NULL (0x140001219..0x140001264).
+3. With a line missing, MessageBoxW shows "The following component(s) are required to run
+   this program:\n\n%s" plus "\nWould you like to install them now?" (0x140015540,
+   0x140015640) when Engine\Extras\Redist\en-us\UE4PrereqSetup_x64.exe exists under the
+   bootstrap folder (GetFileAttributesW at 0x1400012c7), and the bootstrap does not start the
+   game. Otherwise it starts Phoenix\Binaries\Win64\HogwartsLegacy.exe.
+
+Under minwine before D852 (runs r1 and r4-bootstrap under target/game-analysis/hogwarts):
+both lines shown. With D852, XINPUT1_3.DLL loads (minwine's guest DLL) and msvcp140_2.dll
+loads (an absent DLL), so only step 1a-1c remains: minwine's registry has no
+HKLM\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64 key. Whether to add it, and with
+which values, is the user's call (not decided in D852).

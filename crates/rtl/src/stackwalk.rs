@@ -16,20 +16,25 @@
 //! load-order list ([`module_at`]) and their functions in their exception
 //! directories ([`lookup`]); ntdll uses its own lookup (the inverted
 //! function table).
+//!
+//! [`exit_report`] is the same walk for a process that ends itself with a
+//! non-zero status under `MINWINE_EXIT_STACK=1` (D853): a header line, the
+//! frames of the exiting thread from the exit's caller on, each with its
+//! nearest export ([`nearest_export`]).
 
 use core::mem::{offset_of, size_of};
 
-use nt_types::abi::{LdrDataTableEntry, ListEntry, Peb, PebLdrData, Teb, UnicodeString};
+use nt_types::abi::{KuserSharedDataPage, LdrDataTableEntry, ListEntry, Peb, PebLdrData, Plain, Teb, UnicodeString};
 use nt_types::layout::{GUEST_END, GUEST_START};
 use pe_core::image::{
     Format, IMAGE_DOS_SIGNATURE, IMAGE_NT_OPTIONAL_HDR64_MAGIC, IMAGE_NT_SIGNATURE, IMAGE_SCN_MEM_EXECUTE,
-    ImageHeaders, Reader,
+    ImageExportDirectory, ImageHeaders, Reader,
 };
 
 use crate::except::Lookup;
 use crate::unwind::{
-    Context, Error, Memory, RuntimeFunction, UNW_FLAG_NHANDLER, read_u16, read_u32, read_u64, search_table,
-    virtual_unwind,
+    Context, Error, MAX_CHAIN, Memory, RuntimeFunction, UNW_FLAG_CHAININFO, UNW_FLAG_NHANDLER, read_u16, read_u32,
+    read_u64, read_value, search_table, virtual_unwind,
 };
 
 /// Most frames walked and printed.
@@ -46,6 +51,8 @@ const MAX_SECTIONS: u16 = 96;
 pub const MAX_NAME: usize = 64;
 /// `IMAGE_DIRECTORY_ENTRY_EXCEPTION`.
 const IMAGE_DIRECTORY_ENTRY_EXCEPTION: u32 = 3;
+/// `IMAGE_DIRECTORY_ENTRY_EXPORT`.
+const IMAGE_DIRECTORY_ENTRY_EXPORT: u32 = 0;
 
 /// A loaded module, from its `LDR_DATA_TABLE_ENTRY`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,24 +172,103 @@ pub fn lookup<M: Memory + ?Sized>(m: &M, ldr: u64, pc: u64) -> Result<Lookup, Er
 
 /// Is `addr` inside an executable section of `module`'s image?
 pub fn in_code<M: Memory + ?Sized>(m: &M, module: &Module, addr: u64) -> bool {
+    code_section(m, module, addr).is_some()
+}
+
+/// The executable section of `module`'s image that holds `addr`: its RVA
+/// range, start inclusive, end exclusive.
+fn code_section<M: Memory + ?Sized>(m: &M, module: &Module, addr: u64) -> Option<(u64, u64)> {
     if addr < module.base || addr - module.base >= module.size {
-        return false;
+        return None;
     }
     let rva = addr - module.base;
     let r = Headers(m);
-    let Some(nt) = nt_headers(&r, module.base) else { return false };
-    let h = ImageHeaders::new(&r, nt);
-    let (Ok(count), Ok(optional)) = (h.number_of_sections(), h.size_of_optional_header()) else { return false };
+    let h = ImageHeaders::new(&r, nt_headers(&r, module.base)?);
+    let (Ok(count), Ok(optional)) = (h.number_of_sections(), h.size_of_optional_header()) else { return None };
     let first = h.section_table(optional);
-    (0..u64::from(count.min(MAX_SECTIONS))).any(|i| {
+    (0..u64::from(count.min(MAX_SECTIONS))).find_map(|i| {
         let s = h.section(first, i);
-        match (s.virtual_size(), s.virtual_address(), s.characteristics()) {
-            (Ok(size), Ok(va), Ok(chars)) => {
-                chars & IMAGE_SCN_MEM_EXECUTE != 0 && rva >= u64::from(va) && rva < u64::from(va) + u64::from(size)
-            }
-            _ => false,
-        }
+        let (Ok(size), Ok(va), Ok(chars)) = (s.virtual_size(), s.virtual_address(), s.characteristics()) else {
+            return None;
+        };
+        let (va, end) = (u64::from(va), u64::from(va) + u64::from(size));
+        (chars & IMAGE_SCN_MEM_EXECUTE != 0 && rva >= va && rva < end).then_some((va, end))
     })
+}
+
+/// Export names read at most, per address (bounds a corrupt directory).
+pub const MAX_EXPORTS: u32 = 1 << 16;
+
+/// The export of `module` nearest at or below `addr`, in the executable
+/// section that holds `addr` and not below `function`, the start address of
+/// the function holding `addr` when its unwind data names it
+/// ([`function_start`]): an export below that start is another function's
+/// (D853). Returns the export's name (the first [`MAX_NAME`] bytes, each
+/// printable ASCII byte as itself and any other as `?`), the name's length
+/// and `addr`'s offset from it. Forwarders and exports in other sections
+/// are skipped; only named exports count, the first [`MAX_EXPORTS`] names.
+/// Without `function` (a leaf), an unexported function after an export
+/// reads as that export plus an offset.
+pub fn nearest_export<M: Memory + ?Sized>(
+    m: &M,
+    module: &Module,
+    addr: u64,
+    function: Option<u64>,
+) -> Option<([u8; MAX_NAME], usize, u64)> {
+    let (section, hi) = code_section(m, module, addr)?;
+    let rva = addr - module.base;
+    let lo = match function {
+        Some(start) => section.max(start.checked_sub(module.base)?),
+        None => section,
+    };
+    let r = Headers(m);
+    let h = ImageHeaders::new(&r, nt_headers(&r, module.base)?);
+    if h.number_of_rva_and_sizes(Format::Pe32Plus).ok()? < IMAGE_DIRECTORY_ENTRY_EXPORT + 1 {
+        return None;
+    }
+    let d = h.data_directory(Format::Pe32Plus, IMAGE_DIRECTORY_ENTRY_EXPORT).ok()?;
+    if d.virtual_address == 0 || (d.size as usize) < size_of::<ImageExportDirectory>() {
+        return None;
+    }
+    let dir = module.base + u64::from(d.virtual_address);
+    // `NumberOfFunctions` to `AddressOfNameOrdinals`: five ULONGs.
+    const _: () = assert!(
+        offset_of!(ImageExportDirectory, address_of_name_ordinals)
+            == offset_of!(ImageExportDirectory, number_of_functions) + 16
+    );
+    let [functions, names, function_rvas, name_rvas, ordinals]: [u32; 5] =
+        read_value(m, dir + offset_of!(ImageExportDirectory, number_of_functions) as u64).ok()?;
+    let names = names.min(MAX_EXPORTS);
+    let [function_rvas, name_rvas, ordinals] =
+        [function_rvas, name_rvas, ordinals].map(|rva| module.base + u64::from(rva));
+    let forwarder = |f: u32| f >= d.virtual_address && f - d.virtual_address < d.size;
+    // The best function RVA so far and its name's index.
+    let mut best: Option<(u64, u64)> = None;
+    for i in 0..u64::from(names) {
+        let ordinal: u16 = element(m, ordinals, i)?;
+        if u32::from(ordinal) >= functions {
+            continue;
+        }
+        let f: u32 = element(m, function_rvas, u64::from(ordinal))?;
+        let f64 = u64::from(f);
+        if forwarder(f) || f64 > rva || f64 < lo || f64 >= hi || best.is_some_and(|(b, _)| b >= f64) {
+            continue;
+        }
+        best = Some((f64, i));
+    }
+    let (f, i) = best?;
+    let name_at = module.base + u64::from(element::<u32, M>(m, name_rvas, i)?);
+    let mut name = [0u8; MAX_NAME];
+    let mut n = 0;
+    while n < MAX_NAME {
+        let mut b = [0u8; 1];
+        if !m.read(name_at + n as u64, &mut b) || b[0] == 0 {
+            break;
+        }
+        name[n] = if (0x20..0x7F).contains(&b[0]) { b[0] } else { b'?' };
+        n += 1;
+    }
+    (n != 0).then_some((name, n, rva - f))
 }
 
 /// Why a walk stopped.
@@ -384,6 +470,54 @@ fn push_address<M: Memory + ?Sized>(l: &mut Line, p: &Process<'_, M>, addr: u64)
     l.push(b"(").hex(addr, 1).push(b")");
 }
 
+/// The `i`th `T` of the array at `array`, `None` if unreadable.
+fn element<T: Plain, M: Memory + ?Sized>(m: &M, array: u64, i: u64) -> Option<T> {
+    read_value(m, array.checked_add(i.checked_mul(T::SIZE as u64)?)?).ok()
+}
+
+/// The start address of the function holding `pc`, from the unwind entry
+/// `lookup` finds for it, past chained unwind information to the primary
+/// entry (at most [`MAX_CHAIN`] links). `None` for a leaf, host code or
+/// unreadable unwind data.
+pub fn function_start<M: Memory + ?Sized>(
+    m: &M,
+    lookup: &dyn Fn(u64) -> Result<Lookup, Error>,
+    pc: u64,
+) -> Option<u64> {
+    let Ok(Lookup::Function { image_base, entry, .. }) = lookup(pc) else { return None };
+    let (mut begin, mut info) = (entry.begin_address, entry.unwind_data);
+    for _ in 0..MAX_CHAIN {
+        // UNWIND_INFO's header: version and flags, prologue size, code
+        // count, frame register.
+        let at = image_base + u64::from(info);
+        let header: [u8; 4] = read_value(m, at).ok()?;
+        if (header[0] >> 3) & UNW_FLAG_CHAININFO as u8 == 0 {
+            return Some(image_base + u64::from(begin));
+        }
+        // The chained RUNTIME_FUNCTION follows the codes, which take an even
+        // number of 2-byte slots.
+        let codes = u64::from(header[2]);
+        let chained: RuntimeFunction = read_value(m, at + 4 + 2 * ((codes + 1) & !1)).ok()?;
+        (begin, info) = (chained.begin_address, chained.unwind_data);
+    }
+    None
+}
+
+/// ` module!Export+0xN` after an address whose module has an export at or
+/// below it ([`nearest_export`]); nothing otherwise. A return address is
+/// looked up one byte back, in the call that precedes it: a call may be a
+/// function's last instruction, so the address may begin the next one.
+fn push_export<M: Memory + ?Sized>(l: &mut Line, p: &Process<'_, M>, addr: u64, return_address: bool) {
+    let back = u64::from(return_address);
+    let Some(probe) = addr.checked_sub(back) else { return };
+    let Some(module) = (p.module)(probe) else { return };
+    let function = function_start(p.mem, p.lookup, probe);
+    if let Some((name, n, offset)) = nearest_export(p.mem, &module, probe, function) {
+        l.push(b" ").push(if module.name_len == 0 { b"?" } else { module.name() });
+        l.push(b"!").push(&name[..n]).push(b"+").hex(offset + back, 1);
+    }
+}
+
 /// The report of the context `ctx`, one line at a time to `out` (without
 /// a prefix or a newline): the registers, the frames, how the walk ended
 /// and, when unwinding failed, the scan.
@@ -399,10 +533,54 @@ pub fn report<M: Memory + ?Sized>(p: &Process<'_, M>, ctx: &Context, out: &mut d
     let mut l = Line::new();
     l.push(b" rip=").hex(ctx.rip, 16).push(b" eflags=").hex(u64::from(ctx.eflags), 8);
     out(l.as_bytes());
+    frames(p, ctx, 0, false, out);
+}
+
+/// Is the exit report (D853) wanted for an exit with `status`, under the
+/// `KUSER_SHARED_DATA` page's minwine `flags`? Only with
+/// [`KuserSharedDataPage::EXIT_STACK`] set and a non-zero status: an exit
+/// with 0 is the ordinary end.
+pub fn exit_report_wanted(flags: u32, status: u32) -> bool {
+    flags & KuserSharedDataPage::EXIT_STACK != 0 && status != 0
+}
+
+/// The report of a process that ends itself with `status` (D853): a header
+/// line, then the frames from `ctx` without the first `skip` (the report's
+/// own and the exiting function's), renumbered from 0, each with its
+/// nearest export ([`nearest_export`]) when it has one; how the walk ended
+/// and, when unwinding failed, the scan, as in [`report`].
+pub fn exit_report<M: Memory + ?Sized>(
+    p: &Process<'_, M>,
+    ctx: &Context,
+    status: u32,
+    skip: usize,
+    out: &mut dyn FnMut(&[u8]),
+) {
+    let mut l = Line::new();
+    l.push(b"process exits with status ").hex(u64::from(status), 8).push(b" (MINWINE_EXIT_STACK, D853):");
+    out(l.as_bytes());
+    frames(p, ctx, skip, true, out);
+}
+
+/// The frames of `ctx` from the `skip`th on, how the walk ended and, when
+/// unwinding failed, the scan; with `names`, each address gets its nearest
+/// export.
+fn frames<M: Memory + ?Sized>(p: &Process<'_, M>, ctx: &Context, skip: usize, names: bool, out: &mut dyn FnMut(&[u8])) {
+    // Frame 0 is the context's PC; every other frame, and a scan hit, a
+    // return address (or a word that may be one).
+    let address = |l: &mut Line, addr: u64, return_address: bool| {
+        push_address(l, p, addr);
+        if names {
+            push_export(l, p, addr, return_address);
+        }
+    };
     let (ended, sp) = walk(p.mem, p.lookup, ctx, p.stack_base, &mut |i, f| {
+        if i < skip {
+            return;
+        }
         let mut l = Line::new();
-        l.push(b" #").dec(i as u64).push(b" ");
-        push_address(&mut l, p, f.pc);
+        l.push(b" #").dec((i - skip) as u64).push(b" ");
+        address(&mut l, f.pc, i > 0);
         out(l.as_bytes());
     });
     let mut l = Line::new();
@@ -411,7 +589,7 @@ pub fn report<M: Memory + ?Sized>(p: &Process<'_, M>, ctx: &Context, out: &mut d
         Ended::Host => l.push(b"host code (the thread's start)"),
         Ended::ZeroReturn => l.push(b"a zero return address"),
         Ended::StackBase => l.push(b"the stack's base"),
-        Ended::Limit => l.dec(MAX_FRAMES as u64).push(b" frames, the most shown"),
+        Ended::Limit => l.dec(MAX_FRAMES.saturating_sub(skip) as u64).push(b" frames, the most shown"),
         Ended::Unwind(Error::Fault(a)) => l.push(b"unwinding failed: unreadable memory at ").hex(a, 1),
         Ended::Unwind(_) => l.push(b"unwinding failed: bad unwind data"),
         Ended::NoProgress => l.push(b"unwinding failed: the stack did not grow"),
@@ -427,7 +605,7 @@ pub fn report<M: Memory + ?Sized>(p: &Process<'_, M>, ctx: &Context, out: &mut d
     let hits = scan(p.mem, sp, p.stack_base, &is_code, &mut |at, v| {
         let mut l = Line::new();
         l.push(b" scan rsp+").hex(at.wrapping_sub(sp & !7), 1).push(b": ");
-        push_address(&mut l, p, v);
+        address(&mut l, v, true);
         out(l.as_bytes());
     });
     if hits == 0 {

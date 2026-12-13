@@ -1,0 +1,18 @@
+# M11, D852, self-checking (tests/guest-progs/m11_xinput_redist.c):
+# xinput1_3.dll, xinput1_2.dll and xinput1_1.dll load from System32, export
+# the DirectX June 2010 redistributable's names at its ordinals
+# (docs/m11-evidence/xinput-redist), xinput1_3's ordinal 100 without a
+# name, and answer as xinput1_4 does with no pad: 1167 on pad 0, 160 on
+# user index 4 (D453). The empty test script nopads.txt, named by
+# MINWINE_TEST_GAMEPADS, keeps the host's real pads out (D457). No golden
+# (D49): Wine is not the reference for these DLLs, and no native run has
+# the redistributable installed.
+exe = m11_xinput_redist.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+input = nopads.txt nopads.txt
+host-env = MINWINE_TEST_GAMEPADS=nopads.txt
+stderr-lacks = minwine[guest]: gamepad-test FAIL
+profiles = no-display
+release-profiles = no-display

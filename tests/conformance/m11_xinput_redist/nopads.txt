@@ -1,0 +1,3 @@
+# An empty test script (D454, D457, docs/abi.md "Test script"): with a
+# script, minwine opens only the pads the script attaches, and this one
+# attaches none, so every slot is empty whatever pads the host has.

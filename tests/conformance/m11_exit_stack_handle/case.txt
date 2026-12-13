@@ -1,0 +1,14 @@
+# M11, D853, self-checking (tests/guest-progs/m11_exit_stack.c, `handle`):
+# with MINWINE_EXIT_STACK=1, TerminateProcess with a real handle to the
+# process itself (OpenProcess of its own id) is a self-exit too: the exit
+# report is logged before the process ends with 4. No golden (D49) and no
+# native run.
+exe = m11_exit_stack.exe
+args = handle
+since = M11
+oracle = no
+expect-exit = 4
+timeout-seconds = 60
+host-env = MINWINE_EXIT_STACK=1
+profiles = no-display
+stderr-has = minwine[guest]: process exits with status 0x00000004 (MINWINE_EXIT_STACK, D853):

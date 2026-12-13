@@ -1,0 +1,17 @@
+# M11, D853, self-checking (tests/guest-progs/m11_exit_stack.c, `exit`):
+# with MINWINE_EXIT_STACK=1, ExitProcess(3) three calls deep logs the exit
+# report before the process ends with 3: the header with the status, then
+# the frames down to the thread's start. Which frame is the program's first
+# depends on what the built kernelbase inlines; case m11_exit_stack_rtl
+# checks it. minwine's own diagnostic, no Windows behaviour: no golden (D49)
+# and no native run.
+exe = m11_exit_stack.exe
+args = exit
+since = M11
+oracle = no
+expect-exit = 3
+timeout-seconds = 60
+host-env = MINWINE_EXIT_STACK=1
+profiles = no-display
+stderr-has = minwine[guest]: process exits with status 0x00000003 (MINWINE_EXIT_STACK, D853):
+stderr-has = minwine[guest]:  walk ended: host code (the thread's start)

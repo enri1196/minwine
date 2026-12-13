@@ -1,0 +1,14 @@
+; Exports of our xinput1_1.dll (M11, D852): the export table of the
+; DirectX June 2010 redistributable's xinput1_1.dll (Apr2006_xinput_x64.cab,
+; docs/m11-evidence/xinput-redist), the same names and ordinals as
+; xinput1_2's, as own entries as there (not forwarders): four jump through
+; the import of xinput1_4's function of the same name and
+; XInputGetDSoundAudioDeviceGuids is xinput-legacy's. DllMain (ordinal 1
+; there) is not exported (D11).
+LIBRARY xinput1_1.dll
+EXPORTS
+XInputEnable = x11_XInputEnable @2
+XInputGetCapabilities = x11_XInputGetCapabilities @3
+XInputGetDSoundAudioDeviceGuids @4
+XInputGetState = x11_XInputGetState @5
+XInputSetState = x11_XInputSetState @6

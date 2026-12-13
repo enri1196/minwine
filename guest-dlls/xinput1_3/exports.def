@@ -1,0 +1,19 @@
+; Exports of our xinput1_3.dll (M11 Hogwarts Legacy, D852): the export
+; table of the DirectX June 2010 redistributable's xinput1_3.dll
+; (APR2007_xinput_x64.cab, docs/m11-evidence/xinput-redist), as own
+; entries as there (not forwarders): seven jump through the import of
+; xinput1_4's function of the same name, XInputGetDSoundAudioDeviceGuids is
+; xinput-legacy's, and ordinal 100 (XInputGetStateEx, no name as there) is
+; xinput1_4's ordinal 100. Its ordinals 101 to 103 (no name) are not
+; exported: xinput1_4 does not export them either (D453). DllMain (ordinal
+; 1 there) is not exported (D11).
+LIBRARY xinput1_3.dll
+EXPORTS
+XInputGetState = x13_XInputGetState @2
+XInputSetState = x13_XInputSetState @3
+XInputGetCapabilities = x13_XInputGetCapabilities @4
+XInputEnable = x13_XInputEnable @5
+XInputGetDSoundAudioDeviceGuids @6
+XInputGetBatteryInformation = x13_XInputGetBatteryInformation @7
+XInputGetKeystroke = x13_XInputGetKeystroke @8
+XInputGetStateEx = x13_XInputGetStateEx @100 NONAME

@@ -119,11 +119,15 @@ t46-winspool	^winspool[.]drv$	^(ClosePrinter|DeviceCapabilitiesW|DocumentPropert
 # (D828): the DLLs that have left the absent list since get a rule each that names what they are now:
 # comdlg32 and winspool (D753, Task 46's names above), secur32 (D779, M10), iphlpapi (D808, M11) and
 # dsound (D818, M11).
+# D852 adds x3daudio1_7 and xapofx1_5 (Hogwarts Legacy's static imports) and msvcp140_2, whose
+# exports no reference list has, so it has no rows and no rule.
 comdlg32-rest	^comdlg32[.]dll$	.	POST	comdlg32-unowned-post-m9
 dsound-m11	^dsound[.]dll$	.	POST	dsound-over-wasapi-m11-post-m9
 iphlpapi-m11	^iphlpapi[.]dll$	.	POST	iphlpapi-m11-post-m9
 absent-normaliz	^normaliz[.]dll$	.	POST	absent-dll
 absent-opengl32	^opengl32[.]dll$	.	POST	absent-dll
+absent-x3daudio1_7	^x3daudio1_7[.]dll$	.	POST	absent-dll
+absent-xapofx1_5	^xapofx1_5[.]dll$	.	POST	absent-dll
 secur32-m10	^secur32[.]dll$	.	POST	secur32-sspi-m10-post-m9
 absent-wldap32	^wldap32[.]dll$	.	POST	absent-dll
 winspool-rest	^winspool[.]drv$	.	POST	winspool-unowned-post-m9
@@ -263,6 +267,7 @@ gdi-rest	^(gdi32|msimg32|gdiplus|usp10)[.]dll$	.	POST	gdi-unowned-post-m9
 audio-rest	^(winmm|mmdevapi|xaudio2_9)[.]dll$	.	POST	audio-unowned-post-m9
 input-rest	^(xinput1_4|imm32)[.]dll$	.	POST	input-unowned-post-m9
 input-m10	^(hid|xinput9_1_0)[.]dll$	.	POST	input-hid-xinput9-m10-post-m9
+input-m11	^xinput1_[123][.]dll$	.	POST	input-xinput-redist-m11-post-m9
 com-rest	^(ole32|combase|oleaut32|api-ms-win-core-com-.*|api-ms-win-downlevel-ole32-.*)[.]dll$	.	POST	com-unowned-post-m9
 crypto-rest	^(bcrypt|bcryptprimitives|crypt32|wintrust|ext-ms-win-cng-rng-.*)[.]dll$	.	POST	crypto-unowned-post-m9
 crypto-capi-rest	^(advapi32|api-ms-win-security-cryptoapi-.*)[.]dll$	^Crypt	POST	crypto-unowned-post-m9

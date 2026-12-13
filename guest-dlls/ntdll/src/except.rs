@@ -35,10 +35,11 @@ use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use guest_common::field;
 use nt_types::abi::{
-    ClientId, ExceptionFrame, ExceptionRecord, JumpBuffer, KnonvolatileContextPointers, MachineFrame, Peb, Teb,
-    TebActiveFrame, ThreadBasicInformation, XmmSaveArea32, disposition as disp,
+    ClientId, ExceptionFrame, ExceptionRecord, JumpBuffer, KnonvolatileContextPointers, KuserSharedDataPage,
+    MachineFrame, Peb, ProcessBasicInformation, Teb, TebActiveFrame, ThreadBasicInformation, XmmSaveArea32,
+    disposition as disp,
 };
-use nt_types::layout::{GUEST_END, GUEST_START};
+use nt_types::layout::{GUEST_END, GUEST_START, KUSER_SHARED_DATA};
 use nt_types::sync::thread as th;
 use nt_types::{Handle, NtStatus, Sysno};
 use rtl::except::{Dispatched, DispatcherContext, Env, HandlerCall, Lookup, ScopeEnv};
@@ -750,6 +751,59 @@ fn log_stack(code: u32, context: u64) {
     let module = |addr: u64| stackwalk::module_at(&Raw, ldr, addr);
     let p = stackwalk::Process { mem: &walk, lookup: &find, module: &module, stack_base: walk.stack.1 };
     stackwalk::report(&p, &c, &mut |line| stubs::minwine_log(line));
+}
+
+// ------------------------------------------------------------ exit report (D853)
+
+/// Set once the process's exit report (D853) has started.
+static EXIT_REPORTED: AtomicBool = AtomicBool::new(false);
+
+/// Is the exit report (D853) wanted for a self-exit with `status`: the
+/// runtime set the `MINWINE_EXIT_STACK` flag, the status is not 0, and
+/// neither this report nor an unhandled exception's (D843) has run.
+pub(crate) fn exit_stack_wanted(status: u32) -> bool {
+    let page = GuestPtr::<KuserSharedDataPage>::new(KUSER_SHARED_DATA);
+    stackwalk::exit_report_wanted(field!(page, KuserSharedDataPage.minwine_flags).read(), status)
+        && !EXIT_REPORTED.load(Ordering::Acquire)
+        && !REPORTING.load(Ordering::Acquire)
+}
+
+/// The exiting thread's call stack, through `MinwineLog` (D853), read as
+/// [`log_stack`] reads it. The caller is the exiting export
+/// (`RtlExitUserProcess`, `NtTerminateProcess`), checked
+/// [`exit_stack_wanted`] first and calls this before anything is torn
+/// down; the walk starts here and skips this frame and the export's, so
+/// frame 0 is the export's caller. Never inlined: the two frames skipped
+/// must be there. Once per process.
+#[inline(never)]
+pub(crate) fn log_exit_stack(status: u32) {
+    if EXIT_REPORTED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let mut c = Context::default();
+    ptr::capture_context(&mut c);
+    let walk = Walk::new(0, 0);
+    let ldr = field!(ptr::peb(), Peb.ldr).read();
+    let find = |pc: u64| Ok(lookup(pc));
+    let module = |addr: u64| stackwalk::module_at(&Raw, ldr, addr);
+    let p = stackwalk::Process { mem: &walk, lookup: &find, module: &module, stack_base: walk.stack.1 };
+    stackwalk::exit_report(&p, &c, status, 2, &mut |line| stubs::minwine_log(line));
+}
+
+/// Does `process` name this process: its pseudo handle, or a handle whose
+/// process id is this one's? NULL (every thread but the caller's) does not.
+pub(crate) fn is_this_process(process: u64) -> bool {
+    if process == Handle::CURRENT_PROCESS.0 {
+        return true;
+    }
+    if process == 0 {
+        return false;
+    }
+    let mut pbi = ProcessBasicInformation::default();
+    let size = size_of::<ProcessBasicInformation>() as u32;
+    let s = stubs::NtQueryInformationProcess(process, 0, addr_of(&mut pbi), size, 0);
+    let own = field!(ptr::this_teb(), Teb.client_id).read().unique_process;
+    s == NtStatus::SUCCESS.to_raw() && pbi.unique_process_id == own
 }
 
 /// `0x` and `v` in upper-case hex, at least `min` digits.

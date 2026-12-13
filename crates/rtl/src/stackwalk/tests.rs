@@ -268,3 +268,139 @@ fn lines_format_numbers_and_cut_at_capacity() {
     }
     assert_eq!(l.as_bytes().len(), 192);
 }
+
+// ------------------------------------------------------------ D853
+
+/// The export directory at RVA 0xC000 of [`process`]'s image: `First` at
+/// F1 (0x1000), `Second` at F2 (0x1100), `Data` at 0x800 (outside the
+/// executable section), and a name whose ordinal is past the functions.
+fn with_exports(m: &mut Mem) {
+    const DIR: u64 = BASE + 0xC000;
+    let opt = NT + offset_of!(ImageNtHeaders64, optional_header) as u64;
+    let dir = opt + offset_of!(ImageOptionalHeader64, data_directory) as u64;
+    m.put_u32(dir, 0xC000);
+    m.put_u32(dir + 4, 0x400);
+    let field = |f: usize| DIR + f as u64;
+    m.put_u32(field(offset_of!(ImageExportDirectory, number_of_functions)), 3);
+    m.put_u32(field(offset_of!(ImageExportDirectory, number_of_names)), 4);
+    m.put_u32(field(offset_of!(ImageExportDirectory, address_of_functions)), 0xC100);
+    m.put_u32(field(offset_of!(ImageExportDirectory, address_of_names)), 0xC140);
+    m.put_u32(field(offset_of!(ImageExportDirectory, address_of_name_ordinals)), 0xC180);
+    for (i, f) in [0x1000u32, 0x1100, 0x800].into_iter().enumerate() {
+        m.put_u32(BASE + 0xC100 + 4 * i as u64, f);
+    }
+    for (i, (ordinal, name)) in [(0u16, "First"), (1, "Second"), (2, "Data"), (7, "Past")].into_iter().enumerate() {
+        let at = 0xC200 + 0x20 * i as u32;
+        m.put(BASE + u64::from(at), name.as_bytes());
+        m.put_u32(BASE + 0xC140 + 4 * i as u64, at);
+        m.put(BASE + 0xC180 + 2 * i as u64, &ordinal.to_le_bytes());
+    }
+}
+
+/// The exit report's lines for `c`, without `skip` frames.
+fn exit_lines(m: &Mem, c: &Context, status: u32, skip: usize) -> Vec<String> {
+    let find = |pc: u64| lookup(m, LDR, pc);
+    let module = |a: u64| module_at(m, LDR, a);
+    let p = Process { mem: m, lookup: &find, module: &module, stack_base: 0 };
+    let mut out = Vec::new();
+    exit_report(&p, c, status, skip, &mut |l| out.push(String::from_utf8(l.to_vec()).unwrap()));
+    out
+}
+
+#[test]
+fn the_exit_report_is_wanted_for_a_non_zero_status_under_the_flag_only() {
+    let on = KuserSharedDataPage::EXIT_STACK;
+    assert!(exit_report_wanted(on, 3));
+    assert!(exit_report_wanted(on | 0x10, 0xFFFF_7001));
+    assert!(!exit_report_wanted(on, 0), "an exit with 0 is the ordinary end");
+    assert!(!exit_report_wanted(0, 3), "off without the variable");
+    assert!(!exit_report_wanted(0x10, 3));
+}
+
+#[test]
+fn the_exit_report_skips_its_own_frames_and_names_the_nearest_export() {
+    let mut m = process();
+    with_exports(&mut m);
+    let l = exit_lines(&m, &ctx(BASE + 0x1008, SP0), 0xFFFF_7001, 1);
+    assert_eq!(
+        l,
+        [
+            "process exits with status 0xFFFF7001 (MINWINE_EXIT_STACK, D853):",
+            " #0 test.exe+0x1108 (0x10001108) test.exe!Second+0x8",
+            " #1 test.exe+0x1208 (0x10001208)",
+            " walk ended: host code (the thread's start)",
+        ]
+    );
+    // F3 (0x1200) is not exported: its unwind entry starts after `Second`,
+    // so the frame gets no name. Chained to F1's entry, F3 is part of F1,
+    // which starts at 0x1000: the nearest export from there is `Second`.
+    let chained = 0xA000u32;
+    m.put(BASE + u64::from(chained), &[1 | (UNW_FLAG_CHAININFO as u8) << 3, 0, 0, 0]);
+    m.put_u32(BASE + u64::from(chained) + 4, 0x1000);
+    m.put_u32(BASE + u64::from(chained) + 8, 0x1100);
+    m.put_u32(BASE + u64::from(chained) + 12, m.get_u32(TABLE + 8));
+    m.put_u32(TABLE + 2 * 12 + 8, chained);
+    let l = exit_lines(&m, &ctx(BASE + 0x1008, SP0), 1, 1);
+    assert_eq!(l[2], " #1 test.exe+0x1208 (0x10001208) test.exe!Second+0x108");
+    let find = |pc: u64| lookup(&m, LDR, pc);
+    assert_eq!(function_start(&m, &find, BASE + 0x1207), Some(BASE + 0x1000));
+    // Without exports, module+offset only; a status is printed with 8 digits.
+    let l = exit_lines(&process(), &ctx(BASE + 0x1008, SP0), 3, 0);
+    assert_eq!(l[0], "process exits with status 0x00000003 (MINWINE_EXIT_STACK, D853):");
+    assert_eq!(l[1], " #0 test.exe+0x1008 (0x10001008)");
+    // Skipping every frame leaves the end line.
+    let l = exit_lines(&process(), &ctx(BASE + 0x1008, SP0), 3, 5);
+    assert_eq!(l[1..], [" walk ended: host code (the thread's start)"]);
+}
+
+#[test]
+fn the_nearest_export_is_in_the_same_executable_section() {
+    let mut m = process();
+    with_exports(&mut m);
+    let module = module_at(&m, LDR, BASE).unwrap();
+    let named = |addr: u64| {
+        nearest_export(&m, &module, addr, None)
+            .map(|(name, n, off)| (String::from_utf8(name[..n].to_vec()).unwrap(), off))
+    };
+    assert_eq!(named(BASE + 0x1000), Some(("First".into(), 0)));
+    assert_eq!(named(BASE + 0x10FF), Some(("First".into(), 0xFF)));
+    assert_eq!(named(BASE + 0x1FFF), Some(("Second".into(), 0xEFF)));
+    assert_eq!(named(BASE + 0x900), None, "Data is not code, and 0x900 is no code either");
+    assert_eq!(named(BASE + 0x2000), None, "past the executable section");
+    assert_eq!(named(BASE - 1), None);
+    // Not below the start of the function holding the address.
+    assert_eq!(nearest_export(&m, &module, BASE + 0x1208, Some(BASE + 0x1200)), None);
+    let (_, _, off) = nearest_export(&m, &module, BASE + 0x1108, Some(BASE + 0x1100)).unwrap();
+    assert_eq!(off, 8);
+    let find = |pc: u64| lookup(&m, LDR, pc);
+    assert_eq!(function_start(&m, &find, BASE + 0x1208), Some(BASE + 0x1200));
+    assert_eq!(function_start(&m, &find, BASE + 0x1800), None, "a leaf");
+    assert_eq!(function_start(&m, &find, HOST), None);
+    // A long name is cut, a byte that is not printable shows as `?`.
+    let long = [b'x'; 100];
+    m.put(BASE + 0xC220, &long);
+    m.put(BASE + 0xC221, &[0x01]);
+    let (name, n, _) = nearest_export(&m, &module, BASE + 0x1100, None).unwrap();
+    assert_eq!(n, MAX_NAME);
+    assert_eq!(&name[..3], b"x?x");
+}
+
+#[test]
+fn a_corrupt_export_directory_names_nothing() {
+    let mut m = process();
+    with_exports(&mut m);
+    let module = module_at(&m, LDR, BASE).unwrap();
+    // More names than the arrays hold: the read past the image ends it.
+    m.put_u32(BASE + 0xC000 + offset_of!(ImageExportDirectory, number_of_names) as u64, u32::MAX);
+    m.put_u32(BASE + 0xC000 + offset_of!(ImageExportDirectory, address_of_name_ordinals) as u64, 0xFFF0);
+    assert_eq!(nearest_export(&m, &module, BASE + 0x1100, None), None);
+    // A directory too small, or none.
+    let mut m = process();
+    with_exports(&mut m);
+    let opt = NT + offset_of!(ImageNtHeaders64, optional_header) as u64;
+    let dir = opt + offset_of!(ImageOptionalHeader64, data_directory) as u64;
+    m.put_u32(dir + 4, 8);
+    assert_eq!(nearest_export(&m, &module, BASE + 0x1100, None), None);
+    m.put_u32(dir, 0);
+    assert_eq!(nearest_export(&m, &module, BASE + 0x1100, None), None);
+}

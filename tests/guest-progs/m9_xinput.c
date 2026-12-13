@@ -26,6 +26,12 @@
 // - NOT-SHIPPED: xinputuap.dll is not shipped (D452 item 3; xinput9_1_0.dll
 //   is since D770): `load-<dll>` may be "absent 126", and then that DLL has
 //   no other line;
+// - REDIST: xinput1_3.dll, xinput1_2.dll and xinput1_1.dll are minwine's
+//   since D852, and r1's runner had no DirectX redistributable: their
+//   `load-<dll>` may be "loaded 0" where r1 has "absent 126", and then
+//   their `exports-`, `export-` and `location-` lines, which r1 has not,
+//   are not compared here (case m11_xinput_redist checks them against the
+//   real DLLs' export tables);
 // - TIMING: `timing-*` describe the host's speed: present, in the form
 //   "<=N", not compared.
 // `export-<dll>` lines are matched by their ordinal (the first value), not
@@ -338,6 +344,11 @@ static int dll_absent(const char *k, unsigned kn) {
     return same_n(v, vn, "absent 126", 10);
 }
 
+/// REDIST: a line of a redistributable XInput DLL minwine ships (D852).
+static int redist_dll(const char *k, unsigned kn) {
+    return ends(k, kn, "-xinput1_3") || ends(k, kn, "-xinput1_2") || ends(k, kn, "-xinput1_1");
+}
+
 /// UNEXPORTED: xinput1_4's ordinals minwine does not export (D453).
 static int unexported(const char *k, unsigned kn, const char *ord, unsigned on) {
     static const char *const ords[] = {"101", "102", "103", "104", "109"};
@@ -402,6 +413,9 @@ static void compare(void) {
             fail_line("NOT-SHIPPED", g, gl, x, xn);
             continue;
         }
+        if (g && redist_dll(k, xk) && starts(k, xk, "load-") && same_n(wval, wv, "absent 126", 10) &&
+            same_n(gval, gv, "loaded 0", 8))
+            continue;
         if (!g && (unexported(k, xk, ord, on) || dllmain(k, xk, ord, on)))
             continue;
         if (g && same_n(k, xk, "byname-DllMain", 14) && same_n(gval, gv, "no", 2))
@@ -454,6 +468,8 @@ static void extra(void) {
         const char *v = value_of(l, ln, &vn);
         const char *ord = is_export_key(k, lk) ? word(v, vn, 0, &on) : 0;
         if (find_in(NATIVE, slen(NATIVE), k, lk, occ, ord, on, &xl))
+            continue;
+        if (redist_dll(k, lk) && !starts(k, lk, "load-"))
             continue;
         failures++;
         out("FAIL probe extra ");

@@ -5127,3 +5127,27 @@ atiadlxx.dll ADL2_Display_FreeSync_Cap                     stub          # ADL_E
 # nvapi64 (M11, D845, D847, D848). Not a Windows DLL: NVIDIA's, installed with
 # its driver; present only under NVIDIA's own Linux driver.
 nvapi64.dll nvapi_QueryInterface                       partial      tests=conformance:m11_gpu_driver   # Initialize, Unload, GetInterfaceVersionString, SYS_GetDriverAndBranchVersion, EnumPhysical/LogicalGPUs, GPU_GetFullName, GetPCIIdentifiers, GetPhysicalFrameBufferSize; any other id NULL, logged once (D848)
+
+# xinput1_3, xinput1_2 and xinput1_1 (M11, D852): the DirectX June 2010
+# redistributable's names and ordinals, each an entry jumping to xinput1_4's
+# function of the same name (D452); XInputGetDSoundAudioDeviceGuids is
+# xinput9_1_0's (xinput-legacy). Ordinal 100 of xinput1_3 has no name, as
+# there. Connected pads are xinput1_4's (m9_xinput_scripted).
+xinput1_3.dll XInputGetState                         partial  tests=conformance:m11_xinput_redist   # xinput1_4's, at the redistributable's ordinal 2 (D852)
+xinput1_3.dll XInputSetState                         partial  tests=conformance:m11_xinput_redist   # xinput1_4's, at the redistributable's ordinal 3 (D852)
+xinput1_3.dll XInputGetCapabilities                  partial  tests=conformance:m11_xinput_redist   # xinput1_4's, at the redistributable's ordinal 4 (D852)
+xinput1_3.dll XInputEnable                           partial  tests=conformance:m11_xinput_redist   # xinput1_4's, at the redistributable's ordinal 5 (D852)
+xinput1_3.dll XInputGetDSoundAudioDeviceGuids        partial  tests=conformance:m11_xinput_redist   # xinput9_1_0's: GUID_NULL twice for a connected pad, xinput1_4's error otherwise, at ordinal 6 (D770, D852)
+xinput1_3.dll XInputGetBatteryInformation            partial  tests=conformance:m11_xinput_redist   # xinput1_4's, at the redistributable's ordinal 7 (D852)
+xinput1_3.dll XInputGetKeystroke                     partial  tests=conformance:m11_xinput_redist   # xinput1_4's, at the redistributable's ordinal 8 (D852)
+xinput1_3.dll XInputGetStateEx                       partial  tests=conformance:m11_xinput_redist   # ordinal 100, no name: xinput1_4's ordinal 100 (D453, D852)
+xinput1_2.dll XInputEnable                           partial  tests=conformance:m11_xinput_redist   # xinput1_4's, at the redistributable's ordinal 2 (D852)
+xinput1_2.dll XInputGetCapabilities                  partial  tests=conformance:m11_xinput_redist   # xinput1_4's, at the redistributable's ordinal 3 (D852)
+xinput1_2.dll XInputGetDSoundAudioDeviceGuids        partial  tests=conformance:m11_xinput_redist   # xinput9_1_0's, at ordinal 4 (D770, D852)
+xinput1_2.dll XInputGetState                         partial  tests=conformance:m11_xinput_redist   # xinput1_4's, at the redistributable's ordinal 5 (D852)
+xinput1_2.dll XInputSetState                         partial  tests=conformance:m11_xinput_redist   # xinput1_4's, at the redistributable's ordinal 6 (D852)
+xinput1_1.dll XInputEnable                           partial  tests=conformance:m11_xinput_redist   # xinput1_4's, at the redistributable's ordinal 2 (D852)
+xinput1_1.dll XInputGetCapabilities                  partial  tests=conformance:m11_xinput_redist   # xinput1_4's, at the redistributable's ordinal 3 (D852)
+xinput1_1.dll XInputGetDSoundAudioDeviceGuids        partial  tests=conformance:m11_xinput_redist   # xinput9_1_0's, at ordinal 4 (D770, D852)
+xinput1_1.dll XInputGetState                         partial  tests=conformance:m11_xinput_redist   # xinput1_4's, at the redistributable's ordinal 5 (D852)
+xinput1_1.dll XInputSetState                         partial  tests=conformance:m11_xinput_redist   # xinput1_4's, at the redistributable's ordinal 6 (D852)

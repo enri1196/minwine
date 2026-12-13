@@ -1,0 +1,11 @@
+# M11, D853, self-checking (tests/guest-progs/m11_exit_stack.c, `exit`):
+# without MINWINE_EXIT_STACK, ExitProcess(3) logs no exit report: the
+# report is off by default. No golden (D49) and no native run.
+exe = m11_exit_stack.exe
+args = exit
+since = M11
+oracle = no
+expect-exit = 3
+timeout-seconds = 60
+profiles = no-display
+stderr-lacks = minwine[guest]: process exits with status

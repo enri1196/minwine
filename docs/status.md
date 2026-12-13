@@ -276,6 +276,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   - the m9_xinput fixture against run r1 (on Windows and under minwine),
     43 scripted steps on SDL virtual pads, and a physical session with a
     DualSense and a Steam Controller (D457).
+  - the DirectX redistributable's `xinput1_3.dll`, `xinput1_2.dll` and
+    `xinput1_1.dll` (M11, D852), minwine's own over xinput1_4 at the real
+    DLLs' names and ordinals, as `xinput9_1_0.dll` is (D770).
 - DirectInput (M9 Task 30, D459 to D465):
   - new `dinput8.dll` (DirectInput8Create) and the legacy `dinput.dll`
     (DirectInputCreateA/W/Ex), from one guest crate, with their class
@@ -923,6 +926,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   ` #N module+0xOFFSET (0xADDRESS)` line per frame (at most 64), how the
   walk ended and, when unwinding failed, a heuristic scan of the stack for
   words pointing into loaded code. Always on; the exit status is unchanged.
+- The exit stack (D853): with `MINWINE_EXIT_STACK=1`, a process that ends
+  itself with a non-zero status (ExitProcess, RtlExitUserProcess, or
+  TerminateProcess/NtTerminateProcess of itself) logs
+  `process exits with status 0x........ (MINWINE_EXIT_STACK, D853):` and
+  the exiting thread's call stack from the exit's caller on, in D843's
+  frame lines plus ` module!Export+0xN` for a frame whose function has an
+  export at or before it, before any DLL is detached. Status 0 and ending
+  another process log nothing; off by default.
 - Winsock (M9 Task 46, D749): ws2_32.dll exports 51 functions at their
   Windows ordinals (BSD sockets, select, WSAPoll, WSAEventSelect and the
   WSA event calls, WSAIoctl's FIONBIO, FIONREAD and

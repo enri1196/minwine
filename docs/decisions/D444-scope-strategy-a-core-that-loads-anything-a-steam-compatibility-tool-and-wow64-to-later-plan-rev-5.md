@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-25
 - **Milestone:** —
-- **Amended by:** D787
+- **Amended by:** D787, D852
 - **Superseded by:** —
 
 Decided by the user on 2026-11-25, after the M9 Task 46 runs of

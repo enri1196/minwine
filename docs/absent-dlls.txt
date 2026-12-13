@@ -6,8 +6,12 @@
 # LoadLibrary succeeds; GetProcAddress returns NULL (ERROR_PROC_NOT_FOUND)
 # and the runtime logs the name looked up. No per-DLL code is written for an
 # entry. An entry leaves this list when minwine implements its DLL. Each
-# entry has its own `absent-<name>` rule in docs/m9-scope-rules.tsv.
+# entry has its own `absent-<name>` rule in docs/m9-scope-rules.tsv, but for
+# msvcp140_2, whose exports no reference list has (D852).
 # One lowercase file name per line, sorted.
+msvcp140_2.dll
 normaliz.dll
 opengl32.dll
 wldap32.dll
+x3daudio1_7.dll
+xapofx1_5.dll

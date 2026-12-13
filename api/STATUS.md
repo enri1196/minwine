@@ -104,10 +104,15 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | wldap32.dll | 245 | 0 | 0 | 0 | 0 | 245 | 0 | 0.0% |
 | ws2_32.dll | 197 | 0 | 0 | 51 | 0 | 146 | 0 | 0.0% |
 | wsock32.dll | 75 | 2 | 2 | 27 | 0 | 44 | 0 | 2.7% |
+| x3daudio1_7.dll | 2 | 0 | 0 | 0 | 0 | 2 | 0 | 0.0% |
+| xapofx1_5.dll | 1 | 0 | 0 | 0 | 0 | 1 | 0 | 0.0% |
 | xaudio2_9.dll | 10 | 0 | 0 | 8 | 0 | 2 | 0 | 0.0% |
+| xinput1_1.dll | 5 | 0 | 0 | 5 | 0 | 0 | 0 | 0.0% |
+| xinput1_2.dll | 5 | 0 | 0 | 5 | 0 | 0 | 0 | 0.0% |
+| xinput1_3.dll | 7 | 0 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 13258 | 481 | 136 | 1138 | 15 | 11488 | 599 | 3.6% |
+| **total** | 13278 | 481 | 136 | 1155 | 15 | 11491 | 599 | 3.6% |
 
 ### Later tier by target milestone
 
@@ -116,14 +121,14 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
 | M9 | 1337 | 322 | 110 | 905 | 0 | 0 |
 | M10 | 104 | 26 | 1 | 62 | 15 | 0 |
-| M11 | 90 | 11 | 2 | 72 | 0 | 5 |
-| later | 10957 | 8 | 16 | 55 | 0 | 10878 |
+| M11 | 107 | 11 | 2 | 89 | 0 | 5 |
+| later | 10960 | 8 | 16 | 55 | 0 | 10881 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
 | unplanned | 599 | 0 | 0 | 0 | 0 | 599 |
 
 ## Out of scope
 
-813 DLLs / API set families with 74931 exports are tracked in the reference but out of scope; 0 of them are implemented by us.
+808 DLLs / API set families with 74911 exports are tracked in the reference but out of scope; 0 of them are implemented by us.
 
 ## NT syscalls (gateway table)
 

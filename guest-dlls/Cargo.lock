@@ -1834,6 +1834,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "xinput-legacy"
+version = "0.0.0"
+dependencies = [
+ "guest-common",
+ "nt-types",
+]
+
+[[package]]
+name = "xinput1_1"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "xinput-legacy",
+]
+
+[[package]]
+name = "xinput1_2"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "xinput-legacy",
+]
+
+[[package]]
+name = "xinput1_3"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "xinput-legacy",
+]
+
+[[package]]
 name = "xinput1_4"
 version = "0.0.0"
 dependencies = [
@@ -1848,7 +1883,7 @@ version = "0.0.0"
 dependencies = [
  "guest-build",
  "guest-common",
- "nt-types",
+ "xinput-legacy",
 ]
 
 [[package]]

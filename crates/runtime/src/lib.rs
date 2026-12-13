@@ -337,11 +337,15 @@ pub fn random_u32() -> u32 {
 
 /// Make `KUSER_SHARED_DATA` live: its contents move to a shared page that
 /// replaces the anonymous one `process::map_fixed_pages` mapped, and a
-/// host thread keeps its clocks current (D53).
+/// host thread keeps its clocks current (D53). minwine's diagnostic flags
+/// go in once, from the host environment (D853).
 fn live_kuser_shared_data(time: clock::TimeBase, processors: u32) -> Result<clock::Clock, RunError> {
     let page = std::sync::Arc::new(sys::mm::SharedPage::new().map_err(host_err("KUSER_SHARED_DATA"))?);
     page.write(0, &loader::process::kuser_shared_data()).map_err(host_err("KUSER_SHARED_DATA"))?;
     clock::static_fields(&page, processors, SystemInfo::DEFAULT_PHYSICAL_PAGES, random_u32())
+        .map_err(host_err("KUSER_SHARED_DATA"))?;
+    let flags = crash::minwine_flags(std::env::var_os(crash::EXIT_STACK_VAR).as_deref());
+    page.store_u32(core::mem::offset_of!(nt_types::abi::KuserSharedDataPage, minwine_flags), flags)
         .map_err(host_err("KUSER_SHARED_DATA"))?;
     page.map_into_guest(nt_types::layout::KUSER_SHARED_DATA).map_err(host_err("KUSER_SHARED_DATA"))?;
     clock::Clock::start(page, time).map_err(host_err("the clock thread"))

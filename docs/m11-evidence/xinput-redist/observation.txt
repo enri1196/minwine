@@ -1,0 +1,168 @@
+# The export tables of the DirectX June 2010 redistributable's x64 XInput DLLs (D852)
+#
+# Source: Steam's copy of the redistributable on the user's machine (Steamworks Shared,
+# depot of app 228980), _CommonRedist/DirectX/Jun2010/<cab>. Each x64 cab was extracted with
+# cabextract 1.11 into an empty scratch folder; nothing in it was run. Only the export tables
+# were read, with x86_64-w64-mingw32-objdump -p (GNU Binutils 2.47); the sections below are its
+# output, cut to the export table (addresses are RVAs inside the DLL). No binary is filed.
+# Observed 2026-12-13.
+#
+# sha256 of the cabs:
+#   10f2bcfcc38d3150bc80eb0030a1cd40084f1ec028dc927543c485d54ec35022  Oct2005_xinput_x64.cab
+#   48da57aa045a877053a481802fdb3ec5782615d9ad85a8c06612bd80272e75d7  Apr2006_xinput_x64.cab
+#   a54c7820f37b5e70068b801263c7efcc26b6404555a968094227e8bbaf5c22c5  AUG2006_xinput_x64.cab
+#   e7a09f8235cc587cc63f583e39fbc75008d9677c8bb4dcc11cb8d0178a5153ac  APR2007_xinput_x64.cab
+# sha256 of the DLLs in them:
+#   81c6dfcd7bcb4f2b2580a98c8e66a3eb624b44f48b80f42a1f8134e448171cc9  Oct2005/xinput9_1_0.dll
+#   87c7f921bbf171fa04f7c2adaf8b25d4bf152d12c6b99771da42f3af07f78987  Apr2006/xinput1_1.dll
+#   77055b6a144c4017acd0a8b34520cf9a84be6b9c75db40f7a708b9f4e38aa138  AUG2006/xinput1_2.dll
+#   756cad002e1553cfa1a91ebe8c1b9380ffabe0b4b1916c4a4db802396ddfbef8  APR2007/xinput1_3.dll
+#
+# Which cab holds which DLL: Oct2005 xinput9_1_0, Apr2006 xinput1_1, AUG2006 xinput1_2,
+# APR2007 xinput1_3 (cabextract's file list).
+
+== APR2007/xinput1_3.dll
+The Export Tables (interpreted .text section contents)
+
+Export Flags 			0
+Time/Date stamp 		46144856
+Major/Minor 			0/0
+Name 				0000000000015c14 XINPUT1_3.dll
+Ordinal Base 			1
+Number in:
+	Export Address Table 		00000067
+	[Name Pointer/Ordinal] Table	00000008
+Table Addresses
+	Export Address Table 		0000000000015a48
+	Name Pointer Table 		0000000000015be4
+	Ordinal Table 			0000000000015c04
+
+Export Address Table -- Ordinal Base 1
+	          Ordinal  Address  Type
+	[   0] +base[   1] 00002780 Export RVA
+	[   1] +base[   2] 00002980 Export RVA
+	[   2] +base[   3] 00002db0 Export RVA
+	[   3] +base[   4] 00002f60 Export RVA
+	[   4] +base[   5] 00003190 Export RVA
+	[   5] +base[   6] 00003ad0 Export RVA
+	[   6] +base[   7] 00003380 Export RVA
+	[   7] +base[   8] 00003e30 Export RVA
+	[  99] +base[ 100] 00002c00 Export RVA
+	[ 100] +base[ 101] 00003730 Export RVA
+	[ 101] +base[ 102] 000039a0 Export RVA
+	[ 102] +base[ 103] 00003250 Export RVA
+
+[Ordinal/Name Pointer] Table -- Ordinal Base 1
+	          Ordinal   Hint Name
+	[   0] +base[   1]  0000 DllMain
+	[   4] +base[   5]  0001 XInputEnable
+	[   6] +base[   7]  0002 XInputGetBatteryInformation
+	[   3] +base[   4]  0003 XInputGetCapabilities
+	[   5] +base[   6]  0004 XInputGetDSoundAudioDeviceGuids
+	[   7] +base[   8]  0005 XInputGetKeystroke
+	[   1] +base[   2]  0006 XInputGetState
+	[   2] +base[   3]  0007 XInputSetState
+
+
+== AUG2006/xinput1_2.dll
+The Export Tables (interpreted .text section contents)
+
+Export Flags 			0
+Time/Date stamp 		44ca3417
+Major/Minor 			0/0
+Name 				00000000000116a4 XINPUT1_2.dll
+Ordinal Base 			1
+Number in:
+	Export Address Table 		00000006
+	[Name Pointer/Ordinal] Table	00000006
+Table Addresses
+	Export Address Table 		0000000000011668
+	Name Pointer Table 		0000000000011680
+	Ordinal Table 			0000000000011698
+
+Export Address Table -- Ordinal Base 1
+	          Ordinal  Address  Type
+	[   0] +base[   1] 00002bc0 Export RVA
+	[   1] +base[   2] 00003500 Export RVA
+	[   2] +base[   3] 00003300 Export RVA
+	[   3] +base[   4] 000035c0 Export RVA
+	[   4] +base[   5] 00002ea0 Export RVA
+	[   5] +base[   6] 00003160 Export RVA
+
+[Ordinal/Name Pointer] Table -- Ordinal Base 1
+	          Ordinal   Hint Name
+	[   0] +base[   1]  0000 DllMain
+	[   1] +base[   2]  0001 XInputEnable
+	[   2] +base[   3]  0002 XInputGetCapabilities
+	[   3] +base[   4]  0003 XInputGetDSoundAudioDeviceGuids
+	[   4] +base[   5]  0004 XInputGetState
+	[   5] +base[   6]  0005 XInputSetState
+
+
+== Apr2006/xinput1_1.dll
+The Export Tables (interpreted .text section contents)
+
+Export Flags 			0
+Time/Date stamp 		442d8312
+Major/Minor 			0/0
+Name 				0000000000011684 XINPUT1_1.dll
+Ordinal Base 			1
+Number in:
+	Export Address Table 		00000006
+	[Name Pointer/Ordinal] Table	00000006
+Table Addresses
+	Export Address Table 		0000000000011648
+	Name Pointer Table 		0000000000011660
+	Ordinal Table 			0000000000011678
+
+Export Address Table -- Ordinal Base 1
+	          Ordinal  Address  Type
+	[   0] +base[   1] 00002bc0 Export RVA
+	[   1] +base[   2] 000034a0 Export RVA
+	[   2] +base[   3] 000032a0 Export RVA
+	[   3] +base[   4] 00003560 Export RVA
+	[   4] +base[   5] 00002ea0 Export RVA
+	[   5] +base[   6] 00003100 Export RVA
+
+[Ordinal/Name Pointer] Table -- Ordinal Base 1
+	          Ordinal   Hint Name
+	[   0] +base[   1]  0000 DllMain
+	[   1] +base[   2]  0001 XInputEnable
+	[   2] +base[   3]  0002 XInputGetCapabilities
+	[   3] +base[   4]  0003 XInputGetDSoundAudioDeviceGuids
+	[   4] +base[   5]  0004 XInputGetState
+	[   5] +base[   6]  0005 XInputSetState
+
+
+== Oct2005/xinput9_1_0.dll
+The Export Tables (interpreted .text section contents)
+
+Export Flags 			0
+Time/Date stamp 		4394e6d4
+Major/Minor 			0/0
+Name 				0000000000010e2a XINPUT9_1_0.dll
+Ordinal Base 			1
+Number in:
+	Export Address Table 		00000005
+	[Name Pointer/Ordinal] Table	00000005
+Table Addresses
+	Export Address Table 		0000000000010df8
+	Name Pointer Table 		0000000000010e0c
+	Ordinal Table 			0000000000010e20
+
+Export Address Table -- Ordinal Base 1
+	          Ordinal  Address  Type
+	[   0] +base[   1] 00002be0 Export RVA
+	[   1] +base[   2] 00003320 Export RVA
+	[   2] +base[   3] 00003520 Export RVA
+	[   3] +base[   4] 00002ec0 Export RVA
+	[   4] +base[   5] 00003180 Export RVA
+
+[Ordinal/Name Pointer] Table -- Ordinal Base 1
+	          Ordinal   Hint Name
+	[   0] +base[   1]  0000 DllMain
+	[   1] +base[   2]  0001 XInputGetCapabilities
+	[   2] +base[   3]  0002 XInputGetDSoundAudioDeviceGuids
+	[   3] +base[   4]  0003 XInputGetState
+	[   4] +base[   5]  0004 XInputSetState
+

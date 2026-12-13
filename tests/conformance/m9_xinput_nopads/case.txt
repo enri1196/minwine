@@ -1,7 +1,7 @@
 # M9 Task 29 (D452 to D457): case m9_xinput's comparison under minwine
 # (tests/guest-progs/m9_xinput.c, default mode: m9_xinput_probe.exe
 # against native probe run r1, run 45830642271, under the fixture's rules
-# DIRECTORY, DLLMAIN, UNEXPORTED, NOT-SHIPPED and TIMING). The empty test
+# DIRECTORY, DLLMAIN, UNEXPORTED, NOT-SHIPPED, REDIST (D852) and TIMING). The empty test
 # script nopads.txt, named by MINWINE_TEST_GAMEPADS, makes minwine open
 # only scripted pads, so a real pad on the host (as in the physical
 # session) cannot turn a disconnected slot into a connected one. On

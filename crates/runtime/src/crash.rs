@@ -11,7 +11,14 @@
 //! directories (the runtime's own module list sits behind a lock). Its
 //! lines go where the fault's line goes (`sys::signals::fatal_line`), not
 //! through `MinwineLog`, which would need a broker call from the handler.
+//!
+//! The exit report of D853 runs in ntdll; the runtime only tells it, through
+//! the `KUSER_SHARED_DATA` page's minwine flags, whether the host variable
+//! `MINWINE_EXIT_STACK` asks for it ([`minwine_flags`]).
 
+use std::ffi::OsStr;
+
+use nt_types::abi::KuserSharedDataPage;
 use rtl::stackwalk::{self, Process};
 use rtl::unwind::{Context, Memory};
 use sys::guest_copy::GuestAccess;
@@ -47,4 +54,27 @@ fn report(f: &sys::signals::FatalContext) {
     let module = |addr: u64| stackwalk::module_at(&m, ldr, addr);
     let p = Process { mem: &m, lookup: &lookup, module: &module, stack_base };
     stackwalk::report(&p, &ctx, &mut |line| sys::signals::fatal_line(line));
+}
+
+/// The host variable that turns on the exit report (D853).
+pub(crate) const EXIT_STACK_VAR: &str = "MINWINE_EXIT_STACK";
+
+/// The `KUSER_SHARED_DATA` page's minwine flags for the value of
+/// [`EXIT_STACK_VAR`]: [`KuserSharedDataPage::EXIT_STACK`] for `1`, none
+/// otherwise (unset, `0`, anything else). Off by default (D853).
+pub(crate) fn minwine_flags(exit_stack: Option<&OsStr>) -> u32 {
+    if exit_stack == Some(OsStr::new("1")) { KuserSharedDataPage::EXIT_STACK } else { 0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_minwine_exit_stack_1_sets_the_exit_stack_flag() {
+        assert_eq!(minwine_flags(Some(OsStr::new("1"))), KuserSharedDataPage::EXIT_STACK);
+        for off in [None, Some(""), Some("0"), Some("yes"), Some(" 1"), Some("11")] {
+            assert_eq!(minwine_flags(off.map(OsStr::new)), 0, "{off:?}");
+        }
+    }
 }

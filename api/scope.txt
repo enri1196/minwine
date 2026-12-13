@@ -109,6 +109,15 @@ tier steamclient64.dll             later
 # The Last of Us Part I's AMD GPU Services and NVAPI clients).
 tier atiadlxx.dll                  later
 tier nvapi64.dll                   later
+# D852: the DirectX June 2010 redistributable's xinput1_3, xinput1_2 and
+# xinput1_1, minwine's guest DLLs over xinput1_4 (Hogwarts Legacy imports
+# xinput1_3), and x3daudio1_7 and xapofx1_5, absent DLLs (D735) its main
+# exe imports.
+tier xinput1_3.dll                 later
+tier xinput1_2.dll                 later
+tier xinput1_1.dll                 later
+tier x3daudio1_7.dll               later
+tier xapofx1_5.dll                 later
 tier api-ms-win-*                  later
 
 # kernelbase has no mingw-w64 import library; kernel32's list covers it.
@@ -534,6 +543,12 @@ plan steamclient64.dll * M11
 # ------------------------------------------------------- M11 GPU drivers
 # D848: the GPU vendors' driver libraries, M11's (The Last of Us Part I).
 plan atiadlxx.dll|nvapi64.dll * M11
+# D852: xinput1_3, xinput1_2 and xinput1_1 over xinput1_4, at the
+# redistributable's names and ordinals; x3daudio1_7 and xapofx1_5 are
+# absent DLLs (D735), none of their functions scheduled.
+plan xinput1_3.dll XInputEnable|XInputGetBatteryInformation|XInputGetCapabilities|XInputGetDSoundAudioDeviceGuids|XInputGetKeystroke|XInputGetState|XInputSetState M11
+plan xinput1_2.dll|xinput1_1.dll XInputEnable|XInputGetCapabilities|XInputGetDSoundAudioDeviceGuids|XInputGetState|XInputSetState M11
+plan xinput1_3.dll|xinput1_2.dll|xinput1_1.dll|x3daudio1_7.dll|xapofx1_5.dll * later
 # D849: gdi32's adapter enumeration and queries through the kernel thunks.
 plan gdi32.dll D3DKMTEnumAdapters|D3DKMTEnumAdapters2|D3DKMTQueryAdapterInfo M11
 

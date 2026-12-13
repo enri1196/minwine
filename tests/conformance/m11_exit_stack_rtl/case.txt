@@ -1,0 +1,16 @@
+# M11, D853, self-checking (tests/guest-progs/m11_exit_stack.c, `rtl`):
+# with MINWINE_EXIT_STACK=1, ntdll's RtlExitUserProcess(6) called directly
+# from the program logs the exit report whose frame 0 is the program's
+# caller, named by module and offset, before the process ends with 6. No
+# golden (D49) and no native run.
+exe = m11_exit_stack.exe
+args = rtl
+since = M11
+oracle = no
+expect-exit = 6
+timeout-seconds = 60
+host-env = MINWINE_EXIT_STACK=1
+profiles = no-display
+stderr-has = minwine[guest]: process exits with status 0x00000006 (MINWINE_EXIT_STACK, D853):
+stderr-has = minwine[guest]:  #0 m11_exit_stack.exe+0x
+stderr-has = minwine[guest]:  #1 m11_exit_stack.exe+0x
