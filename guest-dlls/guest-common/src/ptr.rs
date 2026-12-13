@@ -367,6 +367,11 @@ pod!(
     // The D3DKMT and display-configuration packets (D764).
     nt_types::abi::D3dkmtOpenAdapterFromLuid,
     nt_types::abi::D3dkmtCreateDevice,
+    // D849: gdi32's adapter enumeration and queries.
+    nt_types::abi::D3dkmtAdapterInfo,
+    nt_types::abi::D3dkmtEnumAdapters2,
+    nt_types::abi::D3dkmtQueryAdapterInfo,
+    nt_types::window::AdapterRecord,
     nt_types::abi::DisplayConfigDeviceInfoHeader,
     // The named-pipe control buffers (the step 7 audit's §C unit 2).
     nt_types::abi::FilePipePeekBuffer,

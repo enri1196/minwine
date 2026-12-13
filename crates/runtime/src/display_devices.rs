@@ -169,6 +169,25 @@ pub(crate) fn class_keys(
     keys
 }
 
+/// The display adapters in adapter LUID order (D825, D849): each host card
+/// with its LUID, `display` being the card that drives the primary
+/// monitor (else the boot VGA card). The cards are `platform`'s, a test
+/// file's under `MINWINE_TEST_GPUS`, as the class keys' are.
+pub(crate) fn adapters(display: Option<u32>) -> Vec<(u64, &'static platform::gpu::Card)> {
+    adapters_of(&host_cards().0, display)
+}
+
+fn adapters_of(cards: &[platform::gpu::Card], display: Option<u32>) -> Vec<(u64, &platform::gpu::Card)> {
+    let luids: Vec<Card> = cards
+        .iter()
+        .map(|c| Card { minor: c.minor, vendor: c.vendor, device: c.device, boot_vga: c.boot_vga })
+        .collect();
+    let mut v: Vec<(u64, &platform::gpu::Card)> =
+        cards.iter().filter_map(|c| luid_of(&luids, display, c.minor).map(|l| (l, c))).collect();
+    v.sort_by_key(|(l, _)| *l);
+    v
+}
+
 /// The vendor driver DLLs `cards` do not have, hidden from `System32`
 /// (D848).
 pub(crate) fn hidden_driver_files(cards: &[platform::gpu::Card], nvidia_version: Option<&str>) -> Vec<String> {
@@ -392,10 +411,10 @@ mod tests {
             Connector { card: 1, name: "DP-2".into(), edid: edid("B") },
             Connector { card: 1, name: "DP-1".into(), edid: edid("A") },
         ];
-        let cards = [Card { minor: 1, vendor: 0x1002, device: 0x7550, boot_vga: true }];
+        let cards = [Card { minor: 1, vendor: 0x1002, device: 0x7A11, boot_vga: true }];
         let m = monitors_of(&conns, &cards);
-        assert_eq!(m[0].instance, r"DISPLAY\AAA0000\4&10027550&0&UID4353");
-        assert_eq!(m[1].instance, r"DISPLAY\AAA0000\4&10027550&0&UID4352");
+        assert_eq!(m[0].instance, r"DISPLAY\AAA0000\4&10027a11&0&UID4353");
+        assert_eq!(m[1].instance, r"DISPLAY\AAA0000\4&10027a11&0&UID4352");
         assert_eq!(technology("DP-1"), 10);
         assert_eq!(technology("eDP-1"), 11);
         assert_eq!(technology("HDMI-A-1"), 5);
@@ -407,7 +426,7 @@ mod tests {
             minor,
             vendor,
             device,
-            revision: 0xC0,
+            revision: 0xC1,
             class: 0x03_0000,
             bus: minor as u8 + 3,
             driver: driver.into(),
@@ -418,8 +437,8 @@ mod tests {
 
     #[test]
     fn class_keys_follow_the_adapter_luids_and_take_overrides() {
-        let igpu = gpu(0, 0x1002, 0x13C0, false, "amdgpu");
-        let dgpu = gpu(1, 0x1002, 0x7550, true, "amdgpu");
+        let igpu = gpu(0, 0x1002, 0x16A5, false, "amdgpu");
+        let dgpu = gpu(1, 0x1002, 0x7A11, true, "amdgpu");
         let intel = gpu(2, 0x8086, 0x56A0, false, "i915");
         let sz = |s: &str| s.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
         let keys = class_keys(&[igpu.clone(), dgpu, intel.clone()], None, |v| {
@@ -452,8 +471,8 @@ mod tests {
     #[test]
     fn the_display_card_has_the_adapter_luid() {
         use nt_types::window::ADAPTER_LUID;
-        let igpu = Card { minor: 0, vendor: 0x1002, device: 0x13C0, boot_vga: false };
-        let dgpu = Card { minor: 1, vendor: 0x1002, device: 0x7550, boot_vga: true };
+        let igpu = Card { minor: 0, vendor: 0x1002, device: 0x16A5, boot_vga: false };
+        let dgpu = Card { minor: 1, vendor: 0x1002, device: 0x7A11, boot_vga: true };
         let cards = [igpu, dgpu];
         assert_eq!(luid_of(&cards, Some(1), 1), Some(ADAPTER_LUID));
         assert_eq!(luid_of(&cards, Some(1), 0), Some(ADAPTER_LUID + 1));
@@ -461,5 +480,15 @@ mod tests {
         assert_eq!(luid_of(&cards, None, 1), Some(ADAPTER_LUID));
         assert_eq!(luid_of(&cards, Some(0), 1), Some(ADAPTER_LUID + 1));
         assert_eq!(luid_of(&cards, None, 7), None);
+    }
+
+    #[test]
+    fn adapters_are_listed_in_luid_order() {
+        use nt_types::window::ADAPTER_LUID;
+        let cards = [gpu(0, 0x1002, 0x16A5, false, "amdgpu"), gpu(1, 0x1002, 0x7A11, true, "amdgpu")];
+        let order = |display| adapters_of(&cards, display).iter().map(|(l, c)| (*l, c.minor)).collect::<Vec<_>>();
+        assert_eq!(order(None), [(ADAPTER_LUID, 1), (ADAPTER_LUID + 1, 0)], "the boot VGA card first");
+        assert_eq!(order(Some(0)), [(ADAPTER_LUID, 0), (ADAPTER_LUID + 1, 1)], "the primary monitor's card first");
+        assert!(adapters_of(&[], None).is_empty());
     }
 }

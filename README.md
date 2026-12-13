@@ -95,11 +95,12 @@ with the first process's exit code (D841), so a launcher that exits early
 does not end the run.
 
 Programs see the host's graphics cards as a Windows driver installs them
-(D845 to D848): each AMD card, and each NVIDIA card under NVIDIA's own
+(D845 to D849): each AMD card, and each NVIDIA card under NVIDIA's own
 driver, has a display class key in the registry, and the vendor's
 `atiadlxx.dll` (AMD Display Library) or `nvapi64.dll` (NVAPI) is in
-`System32` only when such a card is present. AMD cards answer as Adrenalin
-26.11.2 and NVIDIA cards as the host driver's version. Values set under
+`System32` only when such a card is present. gdi32's D3DKMT adapter
+enumeration and queries list the same cards (D849). AMD cards answer as
+Adrenalin 26.11.2 and NVIDIA cards as the host driver's version. Values set under
 `HKLM\SOFTWARE\minwine\DisplayDriver\VEN_1002` (or `VEN_10DE`) in the
 prefix replace the class key's values of the same name.
 

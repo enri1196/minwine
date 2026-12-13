@@ -1213,6 +1213,41 @@ impl<H: Host> Runtime<H> {
         Ok(1)
     }
 
+    /// [`op::ADAPTER`] (D849): the `index`th display adapter in adapter
+    /// LUID order, as `vulkan-1.dll` numbers the cards (`wsi`'s
+    /// `adapter_luid`): the card driving the primary monitor first. The
+    /// display adapter's sources are the monitors minwine shows. Called
+    /// before the thread gets a message queue (`window_call`).
+    pub(crate) fn adapter(&self, a: [u64; 12]) -> R {
+        use crate::display_devices as dd;
+        use nt_types::abi::Plain;
+        use nt_types::window::{ADAPTER_BOOT_VGA, AdapterRecord};
+        let (index, out) = (a[0] as usize, a[1]);
+        let (connector, monitors) = {
+            let ui = lock(&self.windows);
+            let t = &ui.display.topology;
+            (t.primary().and_then(|m| m.output.connector.clone()), t.monitors().len() as u32)
+        };
+        let display = connector.as_deref().and_then(dd::card_of);
+        let Some((luid, card)) = dd::adapters(display).into_iter().nth(index) else { return Ok(0) };
+        let record = AdapterRecord {
+            luid,
+            bus: u32::from(card.bus),
+            slot: u32::from(card.slot),
+            function: u32::from(card.function),
+            vendor: card.vendor,
+            device: card.device,
+            class: card.class,
+            flags: if card.boot_vga { ADAPTER_BOOT_VGA } else { 0 },
+            sources: if luid == nt_types::window::ADAPTER_LUID { monitors } else { 0 },
+            _pad: 0,
+        };
+        let mut b = [0u8; AdapterRecord::SIZE];
+        record.write_to(&mut b);
+        self.write(out, &b)?;
+        Ok(1)
+    }
+
     /// The DEVMODEW (or DEVMODEA) bytes of a mode (run r2, enum-*): up to
     /// `dmDisplayFrequency`, and the W form's last 32 bytes for the Ex call.
     fn devmode(m: Mode, pos: (i32, i32), current: bool, ex: bool, ansi: bool) -> Vec<u8> {

@@ -1,6 +1,6 @@
 [package]
 name = "display-class"
-description = "atiadlxx.dll's and nvapi64.dll's shared code (D845): the display adapters' class keys, read through ntdll's registry calls."
+description = "atiadlxx.dll's, nvapi64.dll's and gdi32's D3DKMT shared code (D845, D849): the display adapters' class keys, read through ntdll's registry calls."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -15,7 +15,8 @@
 //! - [`driver_files`] and [`hidden_files`]: which vendor DLLs a host's
 //!   cards make present in `System32` (D848);
 //! - the parsers the guest DLLs share ([`parse_hardware_id`],
-//!   [`parse_location`]), which allocate nothing.
+//!   [`parse_location`]), which allocate nothing;
+//! - [`kmt`]: gdi32's D3DKMT adapter records and answers (D849).
 
 #![no_std]
 
@@ -210,7 +211,7 @@ pub fn hidden_files<'a, 'c: 'a>(
 }
 
 /// A device's PCI hardware id, the first of its `HardwareID` strings:
-/// `PCI\VEN_1002&DEV_7550&SUBSYS_24241458&REV_C0` (Learn, "Identifiers
+/// `PCI\VEN_1002&DEV_7A11&SUBSYS_0B361002&REV_C1` (Learn, "Identifiers
 /// for PCI Devices").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HardwareId {
@@ -222,7 +223,7 @@ pub struct HardwareId {
 }
 
 impl HardwareId {
-    /// `PCI\VEN_1002&DEV_7550&SUBSYS_24241458&REV_C0`.
+    /// `PCI\VEN_1002&DEV_7A11&SUBSYS_0B361002&REV_C1`.
     pub fn write(&self, out: &mut impl Write) -> fmt::Result {
         write!(
             out,
@@ -321,6 +322,8 @@ impl<const N: usize> Write for Text<N> {
         Ok(())
     }
 }
+
+pub mod kmt;
 
 #[cfg(any(feature = "alloc", test))]
 mod class;

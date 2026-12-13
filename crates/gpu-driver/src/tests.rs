@@ -5,17 +5,17 @@ use super::*;
 fn card(vendor: u16, driver: &'static str, version: Option<&'static str>) -> Card<'static> {
     Card {
         vendor,
-        device: 0x7550,
-        subsys_vendor: 0x1458,
-        subsys_device: 0x2424,
-        revision: 0xC0,
+        device: 0x7A11,
+        subsys_vendor: 0x1002,
+        subsys_device: 0x0B36,
+        revision: 0xC1,
         class: 0x03_0000,
         bus: 3,
         slot: 0,
         function: 0,
         kernel_driver: driver,
-        vram: Some(17_095_983_104),
-        name: Some("AMD Radeon RX 9070 XT"),
+        vram: Some(12_868_124_672),
+        name: Some("AMD Radeon Test GPU"),
         nvidia_version: version,
     }
 }
@@ -49,15 +49,15 @@ fn nvidia_versions_map_to_their_windows_forms() {
 
 #[test]
 fn hardware_ids_and_locations_round_trip() {
-    let id = HardwareId { vendor: 0x1002, device: 0x7550, subsys: 0x2424_1458, revision: 0xC0 };
+    let id = HardwareId { vendor: 0x1002, device: 0x7A11, subsys: 0x0B36_1002, revision: 0xC1 };
     let s = text(|s| id.write(s));
-    assert_eq!(s, r"PCI\VEN_1002&DEV_7550&SUBSYS_24241458&REV_C0");
+    assert_eq!(s, r"PCI\VEN_1002&DEV_7A11&SUBSYS_0B361002&REV_C1");
     assert_eq!(parse_hardware_id(&s), Some(id));
     assert_eq!(
         parse_hardware_id(r"pci\ven_10de&dev_2704"),
         Some(HardwareId { vendor: 0x10DE, device: 0x2704, subsys: 0, revision: 0 })
     );
-    for bad in ["", r"USB\VID_1234", r"PCI\DEV_7550", r"PCI\VEN_&DEV_7550"] {
+    for bad in ["", r"USB\VID_1234", r"PCI\DEV_7A11", r"PCI\VEN_&DEV_7A11"] {
         assert_eq!(parse_hardware_id(bad), None, "{bad:?}");
     }
     let l = text(|s| write_location(3, 0, 1, s));
@@ -80,11 +80,11 @@ fn hardware_ids_and_locations_round_trip() {
 fn an_amd_card_has_the_chosen_release() {
     let v = class_values(&card(AMD, "amdgpu", None));
     let get = |n: &str| v.iter().find(|(k, _)| *k == n).map(|(_, d)| d.clone());
-    assert_eq!(get(names::DRIVER_DESC), Some(Data::Sz("AMD Radeon RX 9070 XT".into())));
+    assert_eq!(get(names::DRIVER_DESC), Some(Data::Sz("AMD Radeon Test GPU".into())));
     assert_eq!(get(names::PROVIDER_NAME), Some(Data::Sz("Advanced Micro Devices, Inc.".into())));
     assert_eq!(get(names::DRIVER_VERSION), Some(Data::Sz("32.0.32029.2010".into())));
-    assert_eq!(get(names::MATCHING_DEVICE_ID), Some(Data::Sz(r"pci\ven_1002&dev_7550".into())));
-    assert_eq!(get(names::MEMORY_SIZE), Some(Data::Qword(17_095_983_104)));
+    assert_eq!(get(names::MATCHING_DEVICE_ID), Some(Data::Sz(r"pci\ven_1002&dev_7a11".into())));
+    assert_eq!(get(names::MEMORY_SIZE), Some(Data::Qword(12_868_124_672)));
     assert_eq!(get(names::RADEON_SOFTWARE_VERSION), Some(Data::Sz("26.11.2".into())));
     assert_eq!(get(names::RELEASE_VERSION), Some(Data::Sz("26.20.29.02".into())));
     assert_eq!(get(names::LOCATION), Some(Data::Sz("PCI bus 3, device 0, function 0".into())));
@@ -92,10 +92,10 @@ fn an_amd_card_has_the_chosen_release() {
     assert_eq!(
         ids,
         [
-            r"PCI\VEN_1002&DEV_7550&SUBSYS_24241458&REV_C0",
-            r"PCI\VEN_1002&DEV_7550&SUBSYS_24241458",
-            r"PCI\VEN_1002&DEV_7550&CC_030000",
-            r"PCI\VEN_1002&DEV_7550&CC_0300",
+            r"PCI\VEN_1002&DEV_7A11&SUBSYS_0B361002&REV_C1",
+            r"PCI\VEN_1002&DEV_7A11&SUBSYS_0B361002",
+            r"PCI\VEN_1002&DEV_7A11&CC_030000",
+            r"PCI\VEN_1002&DEV_7A11&CC_0300",
         ]
     );
     // No name: the generic one; no memory size: no value.

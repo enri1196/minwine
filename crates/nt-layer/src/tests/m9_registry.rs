@@ -766,16 +766,16 @@ fn device_parameters_keys_are_in_memory_and_read_only() {
     let mut r = R::new(&p);
     let edid: Vec<u8> = (0u8..128).collect();
     r.b.set_device_keys(vec![crate::registry::DeviceKey {
-        path: r"Enum\DISPLAY\MWX1234\4&10027550&0&UID4352\Device Parameters".into(),
+        path: r"Enum\DISPLAY\MWX1234\4&10027a11&0&UID4352\Device Parameters".into(),
         values: vec![("EDID".into(), 3, edid.clone())],
     }]);
     let name =
-        r"\Registry\Machine\SYSTEM\CurrentControlSet\Enum\DISPLAY\MWX1234\4&10027550&0&UID4352\Device Parameters";
+        r"\Registry\Machine\SYSTEM\CurrentControlSet\Enum\DISPLAY\MWX1234\4&10027a11&0&UID4352\Device Parameters";
     let (s, k) = r.open(Handle::NULL, name, ka::READ, 0);
     assert_eq!(s, NtStatus::SUCCESS);
     assert_eq!(
         r.name_of(k),
-        r"\REGISTRY\MACHINE\SYSTEM\CurrentControlSet\Enum\DISPLAY\MWX1234\4&10027550&0&UID4352\Device Parameters"
+        r"\REGISTRY\MACHINE\SYSTEM\CurrentControlSet\Enum\DISPLAY\MWX1234\4&10027a11&0&UID4352\Device Parameters"
     );
     let (s, b, rl) = r.query_value(k, "edid", vc::PARTIAL, 256);
     assert_eq!((s, rl), (NtStatus::SUCCESS, 12 + 128));
@@ -786,11 +786,11 @@ fn device_parameters_keys_are_in_memory_and_read_only() {
     assert_eq!(r.set(k, "EDID", 3, &[1, 2]), NtStatus::ACCESS_DENIED, "read-only");
     let m = machine(&mut r);
     let (s, k2) =
-        r.open(m, r"system\ControlSet001\enum\display\mwx1234\4&10027550&0&UID4352\device parameters", ka::READ, 0);
+        r.open(m, r"system\ControlSet001\enum\display\mwx1234\4&10027a11&0&UID4352\device parameters", ka::READ, 0);
     assert_eq!(s, NtStatus::SUCCESS, "relative, another control set and case");
     assert_eq!(r.query_value(k2, "EDID", vc::PARTIAL, 256).0, NtStatus::SUCCESS);
     let (s, _) =
-        r.open(m, r"SYSTEM\CurrentControlSet\Enum\DISPLAY\MWX1234\4&10027550&0&UID4353\Device Parameters", ka::READ, 0);
+        r.open(m, r"SYSTEM\CurrentControlSet\Enum\DISPLAY\MWX1234\4&10027a11&0&UID4353\Device Parameters", ka::READ, 0);
     assert_eq!(s, NtStatus::OBJECT_NAME_NOT_FOUND, "another instance");
     // The store has no such key.
     let (s, _) = r.open(m, r"SYSTEM\CurrentControlSet\Enum\DISPLAY", ka::READ, 0);

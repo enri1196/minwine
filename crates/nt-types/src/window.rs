@@ -329,7 +329,43 @@ pub const UNISCRIBE: u32 = 117;
 /// past the last monitor. user32's and setupapi's; it gives the thread no
 /// message queue.
 pub const MONITOR_DEVICE: u32 = 118;
-pub const LAST: u32 = MONITOR_DEVICE;
+/// `[index, out*]`: the `index`th display adapter (0-based, in adapter
+/// LUID order: [`ADAPTER_LUID`] first, D825) as an [`AdapterRecord`]
+/// (D849): the host card behind each adapter LUID. The value is 1, or 0
+/// past the last. gdi32's D3DKMT functions'; it gives the thread no
+/// message queue.
+pub const ADAPTER: u32 = 119;
+pub const LAST: u32 = ADAPTER;
+
+crate::abi_struct! {
+    #[layout(size = 40, no_padding, plain)]
+    /// [`ADAPTER`]'s record (D849): the host card behind an adapter LUID.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AdapterRecord {
+        /// The adapter's LUID (`LowPart` in the low half).
+        pub luid: u64 = 0,
+        /// The card's PCI bus, device and function.
+        pub bus: u32 = 8,
+        pub slot: u32 = 12,
+        pub function: u32 = 16,
+        /// Its PCI vendor and device ids.
+        pub vendor: u16 = 20,
+        pub device: u16 = 22,
+        /// Its PCI class code (`0x030000`).
+        pub class: u32 = 24,
+        /// [`ADAPTER_BOOT_VGA`].
+        pub flags: u32 = 28,
+        /// The monitors minwine shows on it: all of them for the display
+        /// adapter, 0 for the others.
+        pub sources: u32 = 32,
+        pub _pad: u32 = 36,
+    }
+}
+
+/// [`AdapterRecord::flags`]: the firmware's boot display card (sysfs
+/// `boot_vga`).
+pub const ADAPTER_BOOT_VGA: u32 = 1;
 
 /// [`MONITOR_DEVICE`]'s record (D825): little-endian, at these offsets.
 pub mod monitor_device {

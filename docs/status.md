@@ -1071,7 +1071,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   is a child subreaper.
 - The Steam bridge forwards SteamUtils010's `GetSteamUILanguage` and
   SteamUser021's `GetAuthSessionTicket` (M11, D842).
-- The display driver identity (M11, D845 to D848): each AMD card, and
+- The display driver identity (M11, D845 to D849): each AMD card, and
   each NVIDIA card under NVIDIA's own driver, has an in-memory, read-only
   display class key (`Control\Class\{4d36e968-...}\NNNN`) with its name,
   PCI ids, location, memory size and driver version: Adrenalin 26.11.2
@@ -1082,7 +1082,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   and display functions answer `ADL_ERR_NOT_SUPPORTED`); `nvapi64.dll`'s
   `nvapi_QueryInterface` gives the driver version, the GPUs, their names,
   PCI ids and memory. Each DLL is in `System32` only when its vendor's card
-  is present. Not observed natively (no AMD or NVIDIA Windows runner); the
+  is present. gdi32's `D3DKMTEnumAdapters`, `D3DKMTEnumAdapters2` and
+  `D3DKMTQueryAdapterInfo` list the same cards in LUID order and answer ten
+  query types (address, type, driver model and versions, PCI ids, segment
+  sizes; D849). Not observed natively (no AMD or NVIDIA Windows runner); the
   cases are self-checking.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).

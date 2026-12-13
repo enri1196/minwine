@@ -1,12 +1,16 @@
-# M11, D845 to D848, self-checking (tests/guest-progs/m11_gpu_driver.c,
+# M11, D845 to D850, self-checking (tests/guest-progs/m11_gpu_driver.c,
 # `injected`): with MINWINE_TEST_GPUS naming gpus.txt, the display class
 # keys (in memory, read-only, numbered in adapter LUID order), and
 # atiadlxx.dll and nvapi64.dll loaded as AMD GPU Services 6.1 and an NVAPI
 # client load them, every answer checked against its class key, D846's
 # chosen Adrenalin 26.11.2 and D847's mapping of NVIDIA 565.77. Wine has
 # neither identity, so there is no golden (D49): the expected values are the
-# ADL SDK's and NVAPI's headers' and the decisions'. No native run: no AMD
-# or NVIDIA Windows runner exists.
+# ADL SDK's and NVAPI's headers' and the decisions'. D849 adds gdi32's
+# D3DKMTEnumAdapters, D3DKMTEnumAdapters2 and D3DKMTQueryAdapterInfo (each
+# adapter against its class key, LUIDs in D825 order, the documented bad
+# argument statuses) and D850 CallNtPowerInformation(ProcessorInformation)
+# bounds. The cards in gpus.txt are invented, no real machine's. No native
+# run: no AMD or NVIDIA Windows runner exists.
 exe = m11_gpu_driver.exe
 args = injected
 since = M11

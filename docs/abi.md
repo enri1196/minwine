@@ -5758,7 +5758,7 @@ Two diagnostics, off unless minwine's host environment sets them.
 - **Not access control.** The descriptors are records: nothing checks an
   open against them (D89).
 
-## M11 display driver identity (D845 to D848)
+## M11 display driver identity (D845 to D849)
 
 - **Display class keys** (D845): `\REGISTRY\MACHINE\SYSTEM\CurrentControlSet`
   (or `ControlSetNNN`) `\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\NNNN`
@@ -5798,3 +5798,17 @@ Two diagnostics, off unless minwine's host environment sets them.
 - **`atiadlxx.dll`** (`0x3FF8_3A00_0000`, imports ntdll and user32) and
   **`nvapi64.dll`** (`0x3FF8_3B00_0000`, imports ntdll): what they answer
   is in D848 and `api/status.txt`.
+- **Operation 119** (`nt_types::window::ADAPTER`, `LAST` is now 119,
+  `[index, out*]`, D849): the `index`th host card in adapter LUID order
+  as a 40-byte record (`nt_types::window::AdapterRecord`): LUID (u64, offset 0),
+  PCI bus, slot and function (u32 at 8, 12, 16), vendor and device id
+  (u16 at 20, 22), PCI class (u32 at 24), flags (u32 at 28, `ADAPTER_BOOT_VGA` 1)
+  and video sources (u32 at 32: the monitor count for `ADAPTER_LUID`,
+  else 0). The value is 1, or 0 past the last card. Like operation 118 it
+  does not make the thread a GUI thread's.
+- **D3DKMT adapters** (gdi32, D849): `D3DKMTEnumAdapters` and
+  `D3DKMTEnumAdapters2` list the cards that have a display class key, in
+  LUID order, each a new handle of the D3DKMT table (above);
+  `D3DKMTQueryAdapterInfo` answers `KMTQAITYPE` 3, 6, 8, 13, 15, 18, 30,
+  31, 42 and 49 from the card and its class key (`gpu_driver::kmt`), any
+  other type `STATUS_NOT_SUPPORTED`.

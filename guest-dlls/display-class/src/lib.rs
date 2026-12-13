@@ -120,8 +120,8 @@ fn qword(key: &Key, name: &str) -> Option<u64> {
 }
 
 /// The adapter of class key `index`, if the key exists and names a PCI
-/// device.
-fn adapter(index: u32) -> Option<Adapter> {
+/// device (gdi32's D3DKMT functions read every key, D849).
+pub fn adapter(index: u32) -> Option<Adapter> {
     let mut path = Text::<160>::default();
     core::fmt::Write::write_str(&mut path, "\\Registry\\Machine\\SYSTEM\\CurrentControlSet\\").ok()?;
     gpu_driver::class_key(index, &mut path).ok()?;

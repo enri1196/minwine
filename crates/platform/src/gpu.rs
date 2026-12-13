@@ -204,7 +204,7 @@ mod tests {
     #[test]
     fn a_test_file_stands_for_the_host() {
         let text = "# an AMD and an NVIDIA card\n\
-                    card 1 1002 7550 1458 2424 c0 30000 3 0 0 amdgpu 1 17095983104 AMD Radeon RX 9070 XT\n\
+                    card 1 1002 7a11 1002 0b36 c1 30000 a 0 0 amdgpu 1 12868124672 AMD Radeon Test GPU\n\
                     card 0 10de 2704 10de 1234 a1 30000 1 0 0 nvidia 0 - -\n\
                     nvidia-version 565.77\n";
         let (c, v) = parse_test_file(text).unwrap();
@@ -212,17 +212,17 @@ mod tests {
         assert_eq!((c[0].minor, c[0].vendor, c[0].name.as_deref(), c[0].vram), (0, 0x10DE, None, None));
         assert_eq!(
             (c[1].subsys_vendor, c[1].subsys_device, c[1].revision, c[1].class),
-            (0x1458, 0x2424, 0xC0, 0x03_0000)
+            (0x1002, 0x0B36, 0xC1, 0x03_0000)
         );
-        assert_eq!((c[1].bus, c[1].driver.as_str(), c[1].boot_vga), (3, "amdgpu", true));
-        assert_eq!(c[1].name.as_deref(), Some("AMD Radeon RX 9070 XT"));
-        assert_eq!(c[1].vram, Some(17_095_983_104));
+        assert_eq!((c[1].bus, c[1].driver.as_str(), c[1].boot_vga), (0x0A, "amdgpu", true));
+        assert_eq!(c[1].name.as_deref(), Some("AMD Radeon Test GPU"));
+        assert_eq!(c[1].vram, Some(12_868_124_672));
         for bad in [
             "card 1 1002",
-            "card x 1002 7550 0 0 0 0 0 0 0 a 0 - -",
+            "card x 1002 7a11 0 0 0 0 0 0 0 a 0 - -",
             "gpu 1",
             "nvidia-version",
-            "card 1 zz 7550 0 0 0 0 0 0 0 a 0 - -",
+            "card 1 zz 7a11 0 0 0 0 0 0 0 a 0 - -",
         ] {
             assert!(parse_test_file(bad).is_err(), "{bad}");
         }
@@ -256,35 +256,35 @@ mod tests {
         let root = tmp("amd");
         let amd = [
             ("vendor", "0x1002\n"),
-            ("device", "0x7550\n"),
-            ("subsystem_vendor", "0x1458\n"),
-            ("subsystem_device", "0x2424\n"),
-            ("revision", "0xc0\n"),
+            ("device", "0x7a11\n"),
+            ("subsystem_vendor", "0x1002\n"),
+            ("subsystem_device", "0x0b36\n"),
+            ("revision", "0xc1\n"),
             ("class", "0x030000\n"),
             ("boot_vga", "1\n"),
-            ("mem_info_vram_total", "17095983104\n"),
+            ("mem_info_vram_total", "12868124672\n"),
         ];
-        fake(&root, 1, "0000:03:00.0", &amd, "amdgpu");
-        let igpu = [("vendor", "0x1002"), ("device", "0x13c0"), ("revision", "0xcb"), ("boot_vga", "0")];
-        fake(&root, 0, "0000:0e:00.0", &igpu, "amdgpu");
+        fake(&root, 1, "0000:0a:00.0", &amd, "amdgpu");
+        let igpu = [("vendor", "0x1002"), ("device", "0x16a5"), ("revision", "0xd4"), ("boot_vga", "0")];
+        fake(&root, 0, "0000:31:00.0", &igpu, "amdgpu");
         fs::create_dir_all(root.join("usr/share/libdrm")).unwrap();
         fs::write(
             root.join("usr/share/libdrm/amdgpu.ids"),
-            "# list\n1.0.0\n7550,\tC0,\tAMD Radeon RX 9070 XT\n7550,\tC3,\tAMD Radeon RX 9070\n",
+            "# list\n1.0.0\n7A11,\tC1,\tAMD Radeon Test GPU\n7A11,\tC3,\tAMD Radeon Test GPU Lite\n",
         )
         .unwrap();
         let c = cards(&root);
         assert_eq!(c.len(), 2);
-        assert_eq!((c[0].minor, c[0].device, c[0].bus, c[0].name.as_deref()), (0, 0x13C0, 0x0E, None));
+        assert_eq!((c[0].minor, c[0].device, c[0].bus, c[0].name.as_deref()), (0, 0x16A5, 0x31, None));
         assert_eq!(c[0].vram, None);
         let d = &c[1];
         assert_eq!(
             (d.vendor, d.device, d.subsys_vendor, d.subsys_device, d.revision),
-            (0x1002, 0x7550, 0x1458, 0x2424, 0xC0)
+            (0x1002, 0x7A11, 0x1002, 0x0B36, 0xC1)
         );
-        assert_eq!((d.bus, d.slot, d.function, d.class), (3, 0, 0, 0x03_0000));
-        assert_eq!((d.driver.as_str(), d.boot_vga, d.vram), ("amdgpu", true, Some(17_095_983_104)));
-        assert_eq!(d.name.as_deref(), Some("AMD Radeon RX 9070 XT"));
+        assert_eq!((d.bus, d.slot, d.function, d.class), (0x0A, 0, 0, 0x03_0000));
+        assert_eq!((d.driver.as_str(), d.boot_vga, d.vram), ("amdgpu", true, Some(12_868_124_672)));
+        assert_eq!(d.name.as_deref(), Some("AMD Radeon Test GPU"));
         assert_eq!(nvidia_version(&root), None);
         let _ = fs::remove_dir_all(&root);
     }
@@ -314,7 +314,7 @@ mod tests {
     #[test]
     fn a_card_without_ids_or_address_is_left_out() {
         let root = tmp("bad");
-        fake(&root, 0, "not-an-address", &[("vendor", "0x1002"), ("device", "0x7550")], "amdgpu");
+        fake(&root, 0, "not-an-address", &[("vendor", "0x1002"), ("device", "0x7a11")], "amdgpu");
         fake(&root, 1, "0000:05:00.0", &[("vendor", "zz")], "amdgpu");
         fs::create_dir_all(root.join("sys/class/drm/card1-DP-1")).unwrap();
         fs::create_dir_all(root.join("sys/class/drm/renderD128")).unwrap();

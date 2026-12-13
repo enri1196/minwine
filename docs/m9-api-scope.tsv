@@ -7580,8 +7580,8 @@ gdi32.dll	D3DKMTDispMgrSourceOperation	later	later	missing	POST	post-M9	gdi-unow
 gdi32.dll	D3DKMTDispMgrTargetOperation	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
 gdi32.dll	D3DKMTDisplayPortOperation	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
 gdi32.dll	D3DKMTDuplicateHandle	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
-gdi32.dll	D3DKMTEnumAdapters	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
-gdi32.dll	D3DKMTEnumAdapters2	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
+gdi32.dll	D3DKMTEnumAdapters	later	M11	partial	POST	post-M9	gdi-unowned-post-m9	gdi-rest
+gdi32.dll	D3DKMTEnumAdapters2	later	M11	partial	POST	post-M9	gdi-unowned-post-m9	gdi-rest
 gdi32.dll	D3DKMTEnumAdapters3	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
 gdi32.dll	D3DKMTEscape	later	M10	stub	POST	post-M9	gdi-unowned-post-m9	gdi-rest
 gdi32.dll	D3DKMTEvict	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
@@ -7663,7 +7663,7 @@ gdi32.dll	D3DKMTPresentMultiPlaneOverlay	later	later	missing	POST	post-M9	gdi-un
 gdi32.dll	D3DKMTPresentMultiPlaneOverlay2	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
 gdi32.dll	D3DKMTPresentMultiPlaneOverlay3	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
 gdi32.dll	D3DKMTPresentRedirected	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
-gdi32.dll	D3DKMTQueryAdapterInfo	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
+gdi32.dll	D3DKMTQueryAdapterInfo	later	M11	partial	POST	post-M9	gdi-unowned-post-m9	gdi-rest
 gdi32.dll	D3DKMTQueryAllocationResidency	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
 gdi32.dll	D3DKMTQueryClockCalibration	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest
 gdi32.dll	D3DKMTQueryFSEBlock	later	later	missing	POST	post-M9	gdi-unowned-post-m9	gdi-rest

@@ -13,20 +13,30 @@
 //! - `D3DKMTEscape` reaches no driver: `STATUS_NOT_SUPPORTED` for minwine's
 //!   adapter, `STATUS_INVALID_PARAMETER` for any other handle.
 //!
+//! - `D3DKMTEnumAdapters`, `D3DKMTEnumAdapters2` and
+//!   `D3DKMTQueryAdapterInfo` (D849) answer from the display driver
+//!   identity: the adapters with a class key (D845), in adapter LUID order,
+//!   each found through the runtime's record of the card behind its LUID.
+//!
 //! The layouts are `d3dkmthk.h`'s. Every status here is inferred (Windows
 //! answers from its display driver); `m10_dxvk_imports` records what Windows
 //! returns for the same calls.
 
+use core::fmt::Write;
+
+use gpu_driver::{Text, kmt};
+use guest_common::field;
+use guest_common::log::{Once, log};
 use guest_common::sync::SpinLock;
-use nt_types::abi::{D3dkmtCreateDevice, D3dkmtOpenAdapterFromLuid};
-use nt_types::window::is_adapter_luid;
+use nt_types::abi::{
+    D3dkmtAdapterInfo, D3dkmtCreateDevice, D3dkmtEnumAdapters, D3dkmtEnumAdapters2, D3dkmtOpenAdapterFromLuid,
+    D3dkmtQueryAdapterInfo, SystemBasicInformation,
+};
+use nt_types::window::{self as op, ADAPTER_BOOT_VGA, ADAPTER_LUIDS, AdapterRecord, is_adapter_luid};
 
-use crate::ptr::{self, GuestPtr};
+use crate::ptr::{self, GuestPtr, GuestSlice};
 
-const SUCCESS: u32 = 0;
-const INVALID_PARAMETER: u32 = 0xC000_000D;
-const NOT_SUPPORTED: u32 = 0xC000_00BB;
-const NO_MEMORY: u32 = 0xC000_0017;
+use kmt::{BUFFER_TOO_SMALL, INVALID_PARAMETER, NO_MEMORY, NOT_SUPPORTED, SUCCESS};
 
 const SLOTS: usize = 64;
 /// A handle is this bit and its slot plus 1, shifted by 6 (the low bits
@@ -36,7 +46,8 @@ const HANDLE_BASE: u32 = 0x4000_0000;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Slot {
     Free,
-    Adapter,
+    /// An adapter and its LUID.
+    Adapter(u64),
     /// A device and its adapter's slot.
     Device(usize),
 }
@@ -75,7 +86,7 @@ pub extern "system" fn D3DKMTOpenAdapterFromLuid(desc: u64) -> u32 {
     if !is_adapter_luid(d.adapter_luid.to_u64()) {
         return INVALID_PARAMETER;
     }
-    let Some(h) = insert(&mut TABLE.lock(), Slot::Adapter) else { return NO_MEMORY };
+    let Some(h) = insert(&mut TABLE.lock(), Slot::Adapter(d.adapter_luid.to_u64())) else { return NO_MEMORY };
     d.h_adapter = h;
     p.write(d);
     SUCCESS
@@ -90,7 +101,7 @@ pub extern "system" fn D3DKMTCloseAdapter(desc: u64) -> u32 {
     }
     let mut t = TABLE.lock();
     match slot_of(ptr::read_u32(desc)) {
-        Some(i) if t[i] == Slot::Adapter => {
+        Some(i) if matches!(t[i], Slot::Adapter(_)) => {
             t[i] = Slot::Free;
             SUCCESS
         }
@@ -107,7 +118,7 @@ pub extern "system" fn D3DKMTCreateDevice(desc: u64) -> u32 {
         return INVALID_PARAMETER;
     }
     let mut t = TABLE.lock();
-    let Some(a) = slot_of(ptr::read_u32(desc)).filter(|&i| t[i] == Slot::Adapter) else {
+    let Some(a) = slot_of(ptr::read_u32(desc)).filter(|&i| matches!(t[i], Slot::Adapter(_))) else {
         return INVALID_PARAMETER;
     };
     let Some(h) = insert(&mut t, Slot::Device(a)) else { return NO_MEMORY };
@@ -149,9 +160,248 @@ pub extern "system" fn D3DKMTEscape(desc: u64) -> u32 {
     }
     let t = TABLE.lock();
     match slot_of(ptr::read_u32(desc)) {
-        Some(i) if t[i] == Slot::Adapter => NOT_SUPPORTED,
+        Some(i) if matches!(t[i], Slot::Adapter(_)) => NOT_SUPPORTED,
         _ => INVALID_PARAMETER,
     }
+}
+
+/// The bridge's record of display adapter `index`, in adapter LUID order
+/// (D849); `None` past the last.
+fn host_adapter(index: u64) -> Option<AdapterRecord> {
+    let mut r = AdapterRecord::default();
+    (crate::call_e(op::ADAPTER, &[index, ptr::addr_of(&mut r)]).0 == 1).then_some(r)
+}
+
+/// An adapter D3DKMT lists: its LUID, the bridge's record of its card and
+/// its class key.
+#[derive(Clone, Copy)]
+struct Listed {
+    rec: AdapterRecord,
+    key: display_class::Adapter,
+}
+
+/// The class key (D845) of the card `rec` describes: the one at its PCI
+/// address with its ids.
+fn class_key(rec: &AdapterRecord) -> Option<display_class::Adapter> {
+    for index in 0..64 {
+        let a = display_class::adapter(index)?;
+        if (a.bus, a.slot, a.function) == (rec.bus, rec.slot, rec.function)
+            && (a.id.vendor, a.id.device) == (rec.vendor, rec.device)
+        {
+            return Some(a);
+        }
+    }
+    None
+}
+
+/// The adapter of LUID `luid`, when its card has a class key.
+fn adapter_of(luid: u64) -> Option<Listed> {
+    (0..ADAPTER_LUIDS)
+        .map_while(host_adapter)
+        .find(|r| r.luid == luid)
+        .and_then(|rec| Some(Listed { rec, key: class_key(&rec)? }))
+}
+
+/// The adapters D3DKMT lists (D849): the cards with a class key, the
+/// cards a driver of minwine's describes, in adapter LUID order.
+fn listed(out: &mut [Option<Listed>; kmt::MAX_ENUM_ADAPTERS]) -> usize {
+    let mut n = 0;
+    for rec in (0..ADAPTER_LUIDS).map_while(host_adapter) {
+        if n < out.len()
+            && let Some(key) = class_key(&rec)
+        {
+            out[n] = Some(Listed { rec, key });
+            n += 1;
+        }
+    }
+    n
+}
+
+/// Open a handle on each of the `n` listed adapters and write their
+/// `D3DKMT_ADAPTERINFO` records into `out`; `STATUS_NO_MEMORY`, opening
+/// none, when the table is full.
+fn open_listed(list: &[Option<Listed>; kmt::MAX_ENUM_ADAPTERS], n: usize, out: GuestPtr<D3dkmtAdapterInfo>) -> u32 {
+    let mut handles = [0u32; kmt::MAX_ENUM_ADAPTERS];
+    {
+        let mut t = TABLE.lock();
+        for (i, l) in list.iter().take(n).enumerate() {
+            let luid = l.map_or(0, |l| l.rec.luid);
+            match insert(&mut t, Slot::Adapter(luid)) {
+                Some(h) => handles[i] = h,
+                None => {
+                    for h in &handles[..i] {
+                        if let Some(s) = slot_of(*h) {
+                            t[s] = Slot::Free;
+                        }
+                    }
+                    return NO_MEMORY;
+                }
+            }
+        }
+    }
+    for (i, l) in list.iter().take(n).enumerate() {
+        let Some(l) = l else { continue };
+        out.add(i).write(kmt::adapter_info(handles[i], l.rec.luid, l.rec.sources));
+    }
+    SUCCESS
+}
+
+/// The lines logged once: bit 0 `D3DKMTEnumAdapters`, bit 1
+/// `D3DKMTEnumAdapters2`, bit 2 an adapter without a class key.
+static NOTED: Once = Once::new();
+/// `D3DKMTQueryAdapterInfo`'s types logged: bit `Type` (63 for 63 and
+/// above), the first time each is asked for.
+static TYPES: Once = Once::new();
+
+fn note_enum(bit: u64, name: &str, n: usize) {
+    if NOTED.first(1 << bit) {
+        let mut t = Text::<96>::default();
+        let _ = write!(t, "gdi32: {name} lists {n} adapter(s) (D849)");
+        log(&[t.as_bytes()]);
+    }
+}
+
+fn note_type(ty: u32, status: u32) {
+    if TYPES.first(1 << ty.min(63)) {
+        let mut t = Text::<128>::default();
+        let what = match status {
+            SUCCESS => "answered",
+            NOT_SUPPORTED => "not supported",
+            _ => "refused",
+        };
+        let _ = write!(t, "gdi32: D3DKMTQueryAdapterInfo type {ty} {what} ({status:#010x}, D849)");
+        log(&[t.as_bytes()]);
+    }
+}
+
+/// `NTSTATUS D3DKMTEnumAdapters2(const D3DKMT_ENUMADAPTERS2 *)`:
+/// `NumAdapters` at 0, `pAdapters` at 8 (D849). A NULL `pAdapters` asks
+/// for the count (Learn's remarks; its table lists it as
+/// `STATUS_INVALID_PARAMETER`, which the remarks' first call contradicts);
+/// an array short of them is `STATUS_BUFFER_TOO_SMALL` with the count
+/// written (inferred: Learn leaves `NumAdapters` undefined). Each record's
+/// handle is a new one, which `D3DKMTCloseAdapter` closes (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn D3DKMTEnumAdapters2(desc: u64) -> u32 {
+    if desc == 0 {
+        return INVALID_PARAMETER;
+    }
+    let p = GuestPtr::<D3dkmtEnumAdapters2>::new(desc);
+    let d = p.read();
+    let mut list = [None; kmt::MAX_ENUM_ADAPTERS];
+    let n = listed(&mut list);
+    note_enum(1, "D3DKMTEnumAdapters2", n);
+    let count = D3dkmtEnumAdapters2 { num_adapters: n as u32, ..d };
+    if d.adapters != 0 {
+        if (d.num_adapters as usize) < n {
+            p.write(count);
+            return BUFFER_TOO_SMALL;
+        }
+        let st = open_listed(&list, n, GuestPtr::new(d.adapters));
+        if st != SUCCESS {
+            return st;
+        }
+    }
+    p.write(count);
+    SUCCESS
+}
+
+/// `NTSTATUS D3DKMTEnumAdapters(D3DKMT_ENUMADAPTERS *)`: `NumAdapters` at
+/// 0, then 16 `D3DKMT_ADAPTERINFO` records (D849): the same adapters as
+/// `D3DKMTEnumAdapters2`, each with a new handle.
+#[unsafe(no_mangle)]
+pub extern "system" fn D3DKMTEnumAdapters(desc: u64) -> u32 {
+    if desc == 0 {
+        return INVALID_PARAMETER;
+    }
+    let mut list = [None; kmt::MAX_ENUM_ADAPTERS];
+    let n = listed(&mut list);
+    note_enum(0, "D3DKMTEnumAdapters", n);
+    let p = GuestPtr::<D3dkmtEnumAdapters>::new(desc);
+    let st = open_listed(&list, n, GuestSlice::from(field!(p, D3dkmtEnumAdapters.adapters)).ptr());
+    if st != SUCCESS {
+        return st;
+    }
+    field!(p, D3dkmtEnumAdapters.num_adapters).write(n as u32);
+    SUCCESS
+}
+
+/// The physical memory the system has, in bytes (`SYSTEM_BASIC_INFORMATION`).
+fn physical_memory() -> u64 {
+    let mut b = SystemBasicInformation::default();
+    let size = core::mem::size_of::<SystemBasicInformation>() as u32;
+    if crate::imports::NtQuerySystemInformation(0, ptr::addr_of(&mut b), size, 0) != 0 {
+        return 0;
+    }
+    u64::from(b.page_size) * u64::from(b.number_of_physical_pages)
+}
+
+/// `NTSTATUS D3DKMTQueryAdapterInfo(const D3DKMT_QUERYADAPTERINFO *)`:
+/// `hAdapter` at 0, `Type` at 4, `pPrivateDriverData` at 8,
+/// `PrivateDriverDataSize` at 16 (D849). The types `gpu_driver::kmt`
+/// answers, from the adapter's class key and card; any other type is
+/// `STATUS_NOT_SUPPORTED`. Each type is logged the first time it is asked
+/// for. A NULL descriptor or buffer, a handle that is no open adapter's
+/// and a buffer of another size than the type's are
+/// `STATUS_INVALID_PARAMETER` (Learn: "Parameters were validated and
+/// determined to be incorrect").
+#[unsafe(no_mangle)]
+pub extern "system" fn D3DKMTQueryAdapterInfo(desc: u64) -> u32 {
+    if desc == 0 {
+        return INVALID_PARAMETER;
+    }
+    let d = GuestPtr::<D3dkmtQueryAdapterInfo>::new(desc).read();
+    let (ty, data, size) = (d.ty, d.private_driver_data, d.private_driver_data_size as usize);
+    let luid = {
+        let t = TABLE.lock();
+        match slot_of(d.h_adapter).map(|i| t[i]) {
+            Some(Slot::Adapter(luid)) => luid,
+            _ => return INVALID_PARAMETER,
+        }
+    };
+    let st = query(luid, ty, data, size);
+    note_type(ty, st);
+    st
+}
+
+fn query(luid: u64, ty: u32, data: u64, size: usize) -> u32 {
+    if data == 0 {
+        return INVALID_PARAMETER;
+    }
+    let Some(expected) = kmt::size_of(ty) else { return NOT_SUPPORTED };
+    if size != expected {
+        return INVALID_PARAMETER;
+    }
+    let Some(l) = adapter_of(luid) else {
+        // An adapter LUID without a card, or a card without a driver
+        // identity (D848): nothing to answer from.
+        if NOTED.first(1 << 2) {
+            log(&[b"gdi32: D3DKMTQueryAdapterInfo on an adapter without a class key: STATUS_NOT_SUPPORTED (D849)"]);
+        }
+        return NOT_SUPPORTED;
+    };
+    let a = kmt::Adapter {
+        id: l.key.id,
+        bus: l.key.bus,
+        slot: l.key.slot,
+        function: l.key.function,
+        pci_class: l.rec.class,
+        boot_vga: l.rec.flags & ADAPTER_BOOT_VGA != 0,
+        name: l.key.name.as_str(),
+        driver_version: l.key.driver_version.as_str(),
+        memory: l.key.memory,
+        // Windows lets an adapter share half of the system's memory
+        // (inferred, D849).
+        shared_memory: physical_memory() / 2,
+    };
+    let mut buf = [0u8; 2080];
+    let b = &mut buf[..expected];
+    ptr::read_bytes_into(GuestPtr::new(data), b);
+    let st = kmt::query(&a, ty, b);
+    if st == SUCCESS {
+        ptr::write_bytes(GuestPtr::new(data), b);
+    }
+    st
 }
 
 /// The calls that would make an object minwine does not have.

@@ -10,12 +10,15 @@
 // ADL2_Main_Control_Create with a malloc callback; the adapters, their
 // UDID's VEN_/DEV_/REV_, the primary display, the versions and memory) and
 // nvapi64.dll as an NVAPI client does (nvapi_QueryInterface by interface
-// id). Each answer is compared with the class key it comes from.
+// id). Each answer is compared with the class key it comes from. D849
+// adds gdi32's D3DKMTEnumAdapters, D3DKMTEnumAdapters2 and
+// D3DKMTQueryAdapterInfo (each answer against its class key, and the bad
+// arguments), and CallNtPowerInformation's processor clock records.
 //
 // Modes (the first argument):
 //   host      print what the host's identity gives; no verdict, exit 0.
 //   injected  the conformance identity of tests/conformance/m11_gpu_driver
-//             (MINWINE_TEST_GPUS: an AMD RX 9070 XT, an AMD iGPU, an
+//             (MINWINE_TEST_GPUS: an invented AMD card, an AMD iGPU, an
 //             NVIDIA card under driver 565.77): every value is checked.
 //   absent    m11_gpu_driver_absent's identity (an Intel card and an NVIDIA
 //             card under nouveau): neither DLL is in System32.
@@ -493,14 +496,253 @@ static void nvapi(void) {
     fail_if(unload() != -4, "a second unload");
 }
 
+// ------------------------------------------------------------ D3DKMT (D849)
+
+typedef LONG(WINAPI *Kmt)(void *);
+typedef struct {
+    UINT handle;
+    DWORD luid_low;
+    LONG luid_high;
+    ULONG sources;
+    BOOL precise;
+} AdapterInfo;
+typedef struct {
+    ULONG count;
+    AdapterInfo *adapters;
+} EnumAdapters2;
+typedef struct {
+    ULONG count;
+    AdapterInfo adapters[16];
+} EnumAdapters1;
+typedef struct {
+    UINT handle;
+    UINT type;
+    void *data;
+    UINT size;
+} QueryInfo;
+
+#define STATUS_INVALID_PARAMETER_ ((LONG)0xC000000D)
+#define STATUS_NOT_SUPPORTED_ ((LONG)0xC00000BB)
+#define STATUS_BUFFER_TOO_SMALL_ ((LONG)0xC0000023)
+
+static Kmt kmt_enum2, kmt_enum1, kmt_query, kmt_close, kmt_open;
+
+static LONG qai(UINT handle, UINT type, void *data, UINT size) {
+    QueryInfo q = {handle, type, data, size};
+    return kmt_query(&q);
+}
+
+// The number after "VEN_" etc. in a class key's HardwareID.
+static unsigned id_field(const char *hwid, const char *tag, int digits) {
+    return after(hwid, tag, digits);
+}
+
+// "32.0.32029.2010" as a 64-bit file version.
+static unsigned long long quad(const char *s) {
+    unsigned long long v = 0;
+    for (int i = 0; i < 4; i++) {
+        unsigned p = 0;
+        while (*s >= '0' && *s <= '9')
+            p = p * 10 + (*s++ - '0');
+        if (*s == '.')
+            s++;
+        v = v << 16 | p;
+    }
+    return v;
+}
+
+static unsigned char registry_info[2080];
+
+// One listed adapter's answers, checked against class key `k`.
+static void kmt_adapter(int i, const AdapterInfo *a) {
+    const ClassKey *k = i < nkeys ? &keys[i] : 0;
+    unsigned addr[3] = {0, 0, 0}, type = 0, wddm = 0, count = 0;
+    unsigned ids[7] = {0, 0, 0, 0, 0, 0, 0};
+    unsigned long long seg[3] = {0, 0, 0}, umd = 0;
+    LONG st_addr = qai(a->handle, 6, addr, sizeof addr);
+    LONG s_type = qai(a->handle, 15, &type, 4);
+    LONG s_wddm = qai(a->handle, 13, &wddm, 4);
+    LONG s_count = qai(a->handle, 30, &count, 4);
+    LONG s_ids = qai(a->handle, 31, ids, 28);
+    LONG s_seg = qai(a->handle, 3, seg, sizeof seg);
+    LONG s_umd = qai(a->handle, 18, &umd, 8);
+    LONG s_reg = qai(a->handle, 8, registry_info, sizeof registry_info);
+    char name[128];
+    int n = 0;
+    for (; n < 127 && registry_info[2 * n]; n++)
+        name[n] = (char)registry_info[2 * n];
+    name[n] = 0;
+    out("kmt-adapter ");
+    dec(i);
+    out(" luid ");
+    hex(((unsigned long long)(unsigned)a->luid_high << 32) | a->luid_low);
+    out(" sources ");
+    dec(a->sources);
+    out(" address ");
+    dec(addr[0]);
+    out(".");
+    dec(addr[1]);
+    out(".");
+    dec(addr[2]);
+    out(" type ");
+    hex(type);
+    out(" wddm ");
+    dec(wddm);
+    out(" ids ");
+    hex(ids[1]);
+    out(":");
+    hex(ids[2]);
+    out(" sub ");
+    hex(ids[3]);
+    out(":");
+    hex(ids[4]);
+    out(" rev ");
+    hex(ids[5]);
+    out(" dedicated-MiB ");
+    dec((long long)(seg[0] >> 20));
+    out(" shared-nonzero ");
+    out(seg[2] ? "yes" : "no");
+    out(" umd ");
+    hex(umd);
+    out(" name \"");
+    out(name);
+    out("\"\n");
+    fail_if(st_addr || s_type || s_wddm || s_count || s_ids || s_seg || s_umd || s_reg, "a listed adapter's answers");
+    fail_if(a->handle == 0 || a->precise != 0, "the record's handle and flag");
+    fail_if(a->luid_high != 0 || a->luid_low != 0x1000u + (unsigned)i, "the LUIDs in order from ADAPTER_LUID (D825)");
+    fail_if(count != 1 || wddm != 3200 || !(type & 1), "one physical adapter, WDDM 3.2, renders");
+    if (!k)
+        return;
+    // "PCI bus B, device D, function F", compared field by field.
+    unsigned bus = 0, dev = 0, fn = 0;
+    const char *p = k->location + 8;
+    while (*p >= '0' && *p <= '9')
+        bus = bus * 10 + (*p++ - '0');
+    while (*p && (*p < '0' || *p > '9'))
+        p++;
+    while (*p >= '0' && *p <= '9')
+        dev = dev * 10 + (*p++ - '0');
+    while (*p && (*p < '0' || *p > '9'))
+        p++;
+    while (*p >= '0' && *p <= '9')
+        fn = fn * 10 + (*p++ - '0');
+    int same_ids = ids[1] == id_field(k->hwid, "VEN_", 4) && ids[2] == id_field(k->hwid, "DEV_", 4) &&
+                   (ids[4] << 16 | ids[3]) == id_field(k->hwid, "SUBSYS_", 8) && ids[5] == id_field(k->hwid, "REV_", 2);
+    check("kmt-matches-its-class-key", same_ids && addr[0] == bus && addr[1] == dev && addr[2] == fn && eq(name, k->desc));
+    fail_if(!same_ids, "device ids are the class key's");
+    fail_if(addr[0] != bus || addr[1] != dev || addr[2] != fn, "address is the class key's location");
+    fail_if(!eq(name, k->desc), "AdapterString is DriverDesc");
+    fail_if(umd != quad(k->version), "UMD version is DriverVersion");
+    fail_if(seg[0] != (k->has_memory ? k->memory : 0) || seg[1] != 0, "segment sizes");
+}
+
+static void kmt(void) {
+    HMODULE g = LoadLibraryA("gdi32.dll");
+    kmt_enum2 = (Kmt)GetProcAddress(g, "D3DKMTEnumAdapters2");
+    kmt_enum1 = (Kmt)GetProcAddress(g, "D3DKMTEnumAdapters");
+    kmt_query = (Kmt)GetProcAddress(g, "D3DKMTQueryAdapterInfo");
+    kmt_close = (Kmt)GetProcAddress(g, "D3DKMTCloseAdapter");
+    kmt_open = (Kmt)GetProcAddress(g, "D3DKMTOpenAdapterFromLuid");
+    check("kmt-exports", kmt_enum2 && kmt_enum1 && kmt_query && kmt_close && kmt_open);
+    fail_if(!kmt_enum2 || !kmt_enum1 || !kmt_query || !kmt_close || !kmt_open, "the D3DKMT exports");
+    if (!kmt_enum2 || !kmt_enum1 || !kmt_query || !kmt_close || !kmt_open)
+        return;
+    fail_if(kmt_enum2(0) != STATUS_INVALID_PARAMETER_, "EnumAdapters2(NULL)");
+    fail_if(kmt_enum1(0) != STATUS_INVALID_PARAMETER_, "EnumAdapters(NULL)");
+    fail_if(kmt_query(0) != STATUS_INVALID_PARAMETER_, "QueryAdapterInfo(NULL)");
+    EnumAdapters2 e = {0, 0};
+    LONG s = kmt_enum2(&e);
+    num("kmt-enum2-count-status", s);
+    num("kmt-adapters", e.count);
+    fail_if(s != 0 || (int)e.count != nkeys, "the adapters are the class keys");
+    static AdapterInfo list[16];
+    if (e.count > 1) {
+        EnumAdapters2 small = {1, list};
+        fail_if(kmt_enum2(&small) != STATUS_BUFFER_TOO_SMALL_ || small.count != e.count, "a short array");
+    }
+    e.adapters = list;
+    s = kmt_enum2(&e);
+    fail_if(s != 0, "EnumAdapters2");
+    for (ULONG i = 0; s == 0 && i < e.count && i < 16; i++)
+        kmt_adapter((int)i, &list[i]);
+    static EnumAdapters1 e1;
+    s = kmt_enum1(&e1);
+    fail_if(s != 0 || e1.count != e.count, "EnumAdapters lists the same count");
+    for (ULONG i = 0; s == 0 && i < e1.count && i < e.count; i++) {
+        fail_if(e1.adapters[i].luid_low != list[i].luid_low || e1.adapters[i].handle == list[i].handle, "EnumAdapters: same LUIDs, new handles");
+        UINT h = e1.adapters[i].handle;
+        kmt_close(&h);
+    }
+    if (e.count) {
+        UINT h = list[0].handle;
+        unsigned v = 0;
+        static unsigned char big[64];
+        num("kmt-null-data", qai(h, 13, 0, 4));
+        num("kmt-short-size", qai(h, 6, big, 11));
+        num("kmt-umdrivername", qai(h, 1, big, 64));
+        fail_if(qai(h, 13, 0, 4) != STATUS_INVALID_PARAMETER_, "a NULL buffer");
+        fail_if(qai(h, 6, big, 11) != STATUS_INVALID_PARAMETER_ || qai(h, 6, big, 13) != STATUS_INVALID_PARAMETER_, "a wrong size");
+        fail_if(qai(h, 1, big, 64) != STATUS_NOT_SUPPORTED_ || qai(h, 24, &v, 4) != STATUS_NOT_SUPPORTED_ || qai(h, 999, &v, 4) != STATUS_NOT_SUPPORTED_,
+                "UMDRIVERNAME, the WDDM 2.0 caps and an unknown type are not supported");
+        unsigned ids[7] = {1, 0, 0, 0, 0, 0, 0};
+        fail_if(qai(h, 31, ids, 28) != STATUS_INVALID_PARAMETER_, "physical adapter 1");
+        fail_if(qai(0x12345, 13, &v, 4) != STATUS_INVALID_PARAMETER_, "a handle that is no adapter's");
+        // An adapter opened by its LUID answers as the listed one.
+        struct {
+            DWORD low;
+            LONG high;
+            UINT handle;
+        } open = {list[0].luid_low, list[0].luid_high, 0};
+        unsigned a1[3] = {0, 0, 0}, a2[3] = {1, 1, 1};
+        fail_if(kmt_open(&open) != 0 || qai(open.handle, 6, a1, 12) != 0 || qai(h, 6, a2, 12) != 0 || a1[0] != a2[0] || a1[1] != a2[1] || a1[2] != a2[2],
+                "an adapter opened by LUID");
+        kmt_close(&open.handle);
+    }
+    for (ULONG i = 0; i < e.count && i < 16; i++) {
+        UINT h = list[i].handle;
+        fail_if(kmt_close(&h) != 0, "closing a listed adapter");
+        if (i == 0) {
+            unsigned v = 0;
+            num("kmt-stale-handle", qai(h, 13, &v, 4));
+            fail_if(qai(h, 13, &v, 4) != STATUS_INVALID_PARAMETER_ || kmt_close(&h) != STATUS_INVALID_PARAMETER_, "a closed handle");
+        }
+    }
+}
+
+// ------------------------------------------------------------ CPU clock (D850)
+
+typedef LONG(WINAPI *PowerInformation)(int, void *, ULONG, void *, ULONG);
+typedef struct {
+    ULONG number, max_mhz, current_mhz, mhz_limit, max_idle, current_idle;
+} ProcessorPower;
+
+static void power(void) {
+    HMODULE p = LoadLibraryA("powrprof.dll");
+    PowerInformation f = p ? (PowerInformation)GetProcAddress(p, "CallNtPowerInformation") : 0;
+    check("power-loaded", f != 0);
+    if (!f)
+        return;
+    static ProcessorPower records[256];
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    ULONG n = si.dwNumberOfProcessors > 256 ? 256 : si.dwNumberOfProcessors;
+    LONG s = f(11, 0, 0, records, n * sizeof *records);
+    num("power-status", s);
+    int nonzero = s == 0 && records[0].max_mhz != 0;
+    int bounded = s == 0 && records[0].current_mhz <= records[0].mhz_limit && records[0].mhz_limit <= records[0].max_mhz;
+    check("power-max-mhz-nonzero", nonzero);
+    check("power-current-within-limit", bounded);
+    fail_if(s != 0 || !bounded, "ProcessorInformation (D778)");
+}
+
 static void expect_injected(void) {
     // tests/conformance/m11_gpu_driver/gpus.txt.
     fail_if(nkeys != 3, "three class keys");
     if (nkeys != 3)
         return;
-    fail_if(!eq(keys[0].desc, "AMD Radeon RX 9070 XT") || !eq(keys[0].version, "32.0.32029.2010"), "key 0000: the display card");
-    fail_if(!eq(keys[0].hwid, "PCI\\VEN_1002&DEV_7550&SUBSYS_24241458&REV_C0") || !eq(keys[0].location, "PCI bus 3, device 0, function 0"), "key 0000 ids");
-    fail_if(!keys[0].has_memory || keys[0].memory != 17095983104ull, "key 0000 memory");
+    fail_if(!eq(keys[0].desc, "AMD Radeon Test GPU") || !eq(keys[0].version, "32.0.32029.2010"), "key 0000: the display card");
+    fail_if(!eq(keys[0].hwid, "PCI\\VEN_1002&DEV_7A11&SUBSYS_0B361002&REV_C1") || !eq(keys[0].location, "PCI bus 10, device 0, function 0"), "key 0000 ids");
+    fail_if(!keys[0].has_memory || keys[0].memory != 12868124672ull, "key 0000 memory");
     fail_if(!eq(keys[1].desc, "AMD Radeon(TM) Graphics") || keys[1].has_memory != 0, "key 0001: the iGPU, unnamed, no memory size");
     fail_if(!eq(keys[2].desc, "NVIDIA GeForce RTX 4080") || !eq(keys[2].version, "32.0.15.6577"), "key 0002: NVIDIA 565.77 (D847)");
 }
@@ -532,6 +774,8 @@ void entry(void) {
     fail_if(aty == 1, "atiadlxy.dll (the 32-bit name) is not provided");
     adl();
     nvapi();
+    kmt();
+    power();
     if (eq(mode, "injected")) {
         expect_injected();
         fail_if(ati != 1 || nv != 1, "both DLLs present");

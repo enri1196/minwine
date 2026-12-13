@@ -534,6 +534,8 @@ plan steamclient64.dll * M11
 # ------------------------------------------------------- M11 GPU drivers
 # D848: the GPU vendors' driver libraries, M11's (The Last of Us Part I).
 plan atiadlxx.dll|nvapi64.dll * M11
+# D849: gdi32's adapter enumeration and queries through the kernel thunks.
+plan gdi32.dll D3DKMTEnumAdapters|D3DKMTEnumAdapters2|D3DKMTQueryAdapterInfo M11
 
 # ------------------------------------------------------- API set contracts
 # D667 item 1 (M9 Task 41, the user's standing rule that rows for names

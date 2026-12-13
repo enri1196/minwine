@@ -70,7 +70,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | dinput8.dll | 6 | 3 | 0 | 0 | 0 | 3 | 0 | 50.0% |
 | dsound.dll | 12 | 0 | 0 | 4 | 0 | 8 | 0 | 0.0% |
 | dwmapi.dll | 41 | 1 | 0 | 2 | 0 | 38 | 0 | 2.4% |
-| gdi32.dll | 971 | 9 | 0 | 93 | 15 | 854 | 0 | 0.9% |
+| gdi32.dll | 971 | 9 | 0 | 96 | 15 | 851 | 0 | 0.9% |
 | gdiplus.dll | 630 | 0 | 0 | 40 | 0 | 590 | 0 | 0.0% |
 | hid.dll | 44 | 1 | 0 | 10 | 0 | 33 | 0 | 2.3% |
 | imm32.dll | 137 | 19 | 8 | 12 | 0 | 98 | 0 | 13.9% |
@@ -107,7 +107,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | xaudio2_9.dll | 10 | 0 | 0 | 8 | 0 | 2 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 13258 | 481 | 136 | 1135 | 15 | 11491 | 599 | 3.6% |
+| **total** | 13258 | 481 | 136 | 1138 | 15 | 11488 | 599 | 3.6% |
 
 ### Later tier by target milestone
 
@@ -116,8 +116,8 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
 | M9 | 1337 | 322 | 110 | 905 | 0 | 0 |
 | M10 | 104 | 26 | 1 | 62 | 15 | 0 |
-| M11 | 87 | 11 | 2 | 69 | 0 | 5 |
-| later | 10960 | 8 | 16 | 55 | 0 | 10881 |
+| M11 | 90 | 11 | 2 | 72 | 0 | 5 |
+| later | 10957 | 8 | 16 | 55 | 0 | 10878 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
 | unplanned | 599 | 0 | 0 | 0 | 0 | 599 |
 

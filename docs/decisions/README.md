@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-837 entries: 826 active, 11 superseded.
+839 entries: 828 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -861,6 +861,8 @@ is in `claude.md`, section "Decisions".
 | D846 | M11: the AMD driver identity is a chosen Adrenalin release, 26.11.2, overridable in the prefix | active | M11 | — | — | [D846-m11-the-amd-driver-identity-is-a-chosen-adrenalin-release-26-11-2-overridable-in-the-prefix.md](D846-m11-the-amd-driver-identity-is-a-chosen-adrenalin-release-26-11-2-overridable-in-the-prefix.md) |
 | D847 | M11: the NVIDIA driver identity is the host driver's version in its Windows forms | active | M11 | — | — | [D847-m11-the-nvidia-driver-identity-is-the-host-driver-s-version-in-its-windows-forms.md](D847-m11-the-nvidia-driver-identity-is-the-host-driver-s-version-in-its-windows-forms.md) |
 | D848 | M11: atiadlxx.dll and nvapi64.dll, present only for their vendor's cards | active | M11 | — | — | [D848-m11-atiadlxx-dll-and-nvapi64-dll-present-only-for-their-vendor-s-cards.md](D848-m11-atiadlxx-dll-and-nvapi64-dll-present-only-for-their-vendor-s-cards.md) |
+| D849 | M11: gdi32 enumerates and describes adapters through D3DKMT, from the display driver identity | active | M11 | — | — | [D849-m11-gdi32-enumerates-and-describes-adapters-through-d3dkmt-from-the-display-driver-identity.md](D849-m11-gdi32-enumerates-and-describes-adapters-through-d3dkmt-from-the-display-driver-identity.md) |
+| D850 | M11: the clock rates and DXGI adapter fields a game reports, which come from minwine and which do not | active | M11 | — | — | [D850-m11-the-clock-rates-and-dxgi-adapter-fields-a-game-reports-which-come-from-minwine-and-which-do-not.md](D850-m11-the-clock-rates-and-dxgi-adapter-fields-a-game-reports-which-come-from-minwine-and-which-do-not.md) |
 | D851 | Guest diagnostics fit a game run: 4096 lines, a host variable, repeats dropped, and Steam's notices folded (amends D804) | active | M11 | — | — | [D851-guest-diagnostics-fit-a-game-run-4096-lines-a-host-variable-repeats-dropped-and-steam-s-notices-folded-amends-d804.md](D851-guest-diagnostics-fit-a-game-run-4096-lines-a-host-variable-repeats-dropped-and-steam-s-notices-folded-amends-d804.md) |
 
 <!-- index:end -->

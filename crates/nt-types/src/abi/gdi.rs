@@ -872,3 +872,141 @@ crate::abi_struct! {
         pub _pad3: u32 = 60,
     }
 }
+
+crate::abi_struct! {
+    #[layout(size = 20, no_padding, plain)]
+    /// `D3DKMT_ADAPTERINFO` (`d3dkmthk.h`): one adapter of
+    /// `D3DKMTEnumAdapters` and `D3DKMTEnumAdapters2` (D849).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct D3dkmtAdapterInfo {
+        pub h_adapter: u32 = 0,
+        pub adapter_luid: Luid = 4,
+        pub num_of_sources: u32 = 12,
+        pub precise_present_regions_preferred: u32 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 324, no_padding, plain)]
+    /// `D3DKMT_ENUMADAPTERS` (`d3dkmthk.h`): the count, then
+    /// `MAX_ENUM_ADAPTERS` (16) records (D849).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct D3dkmtEnumAdapters {
+        pub num_adapters: u32 = 0,
+        pub adapters: [D3dkmtAdapterInfo; 16] = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// `D3DKMT_ENUMADAPTERS2` (`d3dkmthk.h`): the count in and out, and the
+    /// caller's array of `D3DKMT_ADAPTERINFO` or NULL (D849).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct D3dkmtEnumAdapters2 {
+        pub num_adapters: u32 = 0,
+        pub _pad: u32 = 4,
+        pub adapters: u64 = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// `D3DKMT_QUERYADAPTERINFO` (`d3dkmthk.h`): the adapter, the
+    /// `KMTQUERYADAPTERINFOTYPE` and the caller's buffer (D849).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct D3dkmtQueryAdapterInfo {
+        pub h_adapter: u32 = 0,
+        pub ty: u32 = 4,
+        pub private_driver_data: u64 = 8,
+        pub private_driver_data_size: u32 = 16,
+        pub _pad: u32 = 20,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, no_padding, plain)]
+    /// `D3DKMT_SEGMENTSIZEINFO` (`d3dkmthk.h`), `KMTQAITYPE_GETSEGMENTSIZE`'s
+    /// answer (D849).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct D3dkmtSegmentSizeInfo {
+        pub dedicated_video_memory_size: u64 = 0,
+        pub dedicated_system_memory_size: u64 = 8,
+        pub shared_system_memory_size: u64 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 12, no_padding, plain)]
+    /// `D3DKMT_ADAPTERADDRESS` (`d3dkmthk.h`): the PCI bus, device and
+    /// function (D849).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct D3dkmtAdapterAddress {
+        pub bus_number: u32 = 0,
+        pub device_number: u32 = 4,
+        pub function_number: u32 = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 2080, no_padding, plain)]
+    /// `D3DKMT_ADAPTERREGISTRYINFO` (`d3dkmthk.h`): four `MAX_PATH` UTF-16
+    /// strings (D849).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct D3dkmtAdapterRegistryInfo {
+        pub adapter_string: [u16; 260] = 0,
+        pub bios_string: [u16; 260] = 520,
+        pub dac_type: [u16; 260] = 1040,
+        pub chip_type: [u16; 260] = 1560,
+    }
+}
+
+impl Default for D3dkmtAdapterRegistryInfo {
+    fn default() -> D3dkmtAdapterRegistryInfo {
+        D3dkmtAdapterRegistryInfo {
+            adapter_string: [0; 260],
+            bios_string: [0; 260],
+            dac_type: [0; 260],
+            chip_type: [0; 260],
+        }
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 28, no_padding, plain)]
+    /// `D3DKMT_QUERY_DEVICE_IDS` (`d3dkmthk.h`): the physical adapter's
+    /// index in, its `D3DKMT_DEVICE_IDS` out (D849).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct D3dkmtQueryDeviceIds {
+        pub physical_adapter_index: u32 = 0,
+        pub vendor_id: u32 = 4,
+        pub device_id: u32 = 8,
+        pub sub_vendor_id: u32 = 12,
+        pub sub_system_id: u32 = 16,
+        pub revision_id: u32 = 20,
+        pub bus_type: u32 = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 56, no_padding, plain)]
+    /// `D3DKMT_SEGMENTGROUPSIZEINFO` (`d3dkmthk.h`): the physical adapter's
+    /// index in, its segment sizes out (D849).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct D3dkmtSegmentGroupSizeInfo {
+        pub physical_adapter_index: u32 = 0,
+        pub _pad: u32 = 4,
+        pub legacy_info: D3dkmtSegmentSizeInfo = 8,
+        pub local_memory: u64 = 32,
+        pub non_local_memory: u64 = 40,
+        pub non_budget_memory: u64 = 48,
+    }
+}
