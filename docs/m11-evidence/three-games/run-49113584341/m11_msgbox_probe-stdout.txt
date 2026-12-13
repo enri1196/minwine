@@ -1,0 +1,44 @@
+observe display-work-area 1024x720 origin-zero=yes screen=1024x768
+observe display-message-font height=-12 face=[Segoe\u0020UI] tm-height=15 avechar=6 maxchar=31
+observe display-system-dpi 96
+observe begin-boxes 
+observe box-long-one-line-length 605
+observe box-medium-length 123
+observe box-very-long-length 6002
+observe box-short window=136x140 client=120x101 width-permille-of-work=132 height-permille-of-work=194 inside-work=yes centre-dx-work=30 centre-dy-work=53 left-at-work-left=no top-at-work-top=no buttons=1 icon=no style=0x94c801c5 exstyle=0x10101
+observe box-short text=80x15 text-length-kept=yes width-in-avechar-x100=1333 lines=1 height-rem=2 one-line-extent=78 width-permille-of-extent=1025 width-permille-of-work=78 drawtext-height=13 drawtext-height-is-static=no drawtext-width-le-static=yes drawtext-wide=78 editcontrol-height=13 text-left-in-client=19 text-top-in-window=54 font-is-message-font=no
+observe box-short result=1
+observe box-medium window=426x153 client=410x114 width-permille-of-work=416 height-permille-of-work=212 inside-work=yes centre-dx-work=30 centre-dy-work=52 left-at-work-left=no top-at-work-top=no buttons=1 icon=no style=0x94c801c5 exstyle=0x10101
+observe box-medium text=369x28 text-length-kept=yes width-in-avechar-x100=6150 lines=2 height-rem=2 one-line-extent=655 width-permille-of-extent=563 width-permille-of-work=360 drawtext-height=26 drawtext-height-is-static=no drawtext-width-le-static=yes drawtext-wide=368 editcontrol-height=26 text-left-in-client=19 text-top-in-window=54 font-is-message-font=no
+observe box-medium result=1
+observe box-long-one-line window=426x244 client=410x205 width-permille-of-work=416 height-permille-of-work=338 inside-work=yes centre-dx-work=30 centre-dy-work=53 left-at-work-left=no top-at-work-top=no buttons=1 icon=no style=0x94c801c5 exstyle=0x10101
+observe box-long-one-line text=369x119 text-length-kept=yes width-in-avechar-x100=6150 lines=9 height-rem=2 one-line-extent=3209 width-permille-of-extent=114 width-permille-of-work=360 drawtext-height=117 drawtext-height-is-static=no drawtext-width-le-static=yes drawtext-wide=368 editcontrol-height=117 text-left-in-client=19 text-top-in-window=54 font-is-message-font=no
+observe box-long-one-line result=1
+observe box-long-one-line-owned window=426x244 client=410x205 width-permille-of-work=416 height-permille-of-work=338 inside-work=yes centre-dx-work=30 centre-dy-work=53 left-at-work-left=no top-at-work-top=no centre-dx-owner=302 centre-dy-owner=223 buttons=1 icon=no style=0x94c801c5 exstyle=0x10101
+observe box-long-one-line-owned text=369x119 text-length-kept=yes width-in-avechar-x100=6150 lines=9 height-rem=2 one-line-extent=3209 width-permille-of-extent=114 width-permille-of-work=360 drawtext-height=117 drawtext-height-is-static=no drawtext-width-le-static=yes drawtext-wide=368 editcontrol-height=117 text-left-in-client=19 text-top-in-window=54 font-is-message-font=no
+observe box-long-one-line-owned result=1
+observe box-long-one-line-error-icon window=420x270 client=404x231 width-permille-of-work=410 height-permille-of-work=375 inside-work=yes centre-dx-work=30 centre-dy-work=53 left-at-work-left=no top-at-work-top=no buttons=1 icon=yes style=0x94c801c5 exstyle=0x10101
+observe box-long-one-line-error-icon text=314x145 text-length-kept=yes width-in-avechar-x100=5233 lines=11 height-rem=2 one-line-extent=3209 width-permille-of-extent=97 width-permille-of-work=306 drawtext-height=143 drawtext-height-is-static=no drawtext-width-le-static=yes drawtext-wide=312 editcontrol-height=143 text-left-in-client=70 text-top-in-window=54 font-is-message-font=no
+observe box-long-one-line-error-icon result=1
+observe box-long-one-line-yes-no-cancel window=426x244 client=410x205 width-permille-of-work=416 height-permille-of-work=338 inside-work=yes centre-dx-work=30 centre-dy-work=53 left-at-work-left=no top-at-work-top=no buttons=3 icon=no style=0x94c801c5 exstyle=0x10101
+observe box-long-one-line-yes-no-cancel text=369x119 text-length-kept=yes width-in-avechar-x100=6150 lines=9 height-rem=2 one-line-extent=3209 width-permille-of-extent=114 width-permille-of-work=360 drawtext-height=117 drawtext-height-is-static=no drawtext-width-le-static=yes drawtext-wide=368 editcontrol-height=117 text-left-in-client=19 text-top-in-window=54 font-is-message-font=no
+observe box-long-one-line-yes-no-cancel result=2
+observe box-unbreakable window=426x192 client=410x153 width-permille-of-work=416 height-permille-of-work=266 inside-work=yes centre-dx-work=30 centre-dy-work=53 left-at-work-left=no top-at-work-top=no buttons=1 icon=no style=0x94c801c5 exstyle=0x10101
+observe box-unbreakable text=369x67 text-length-kept=yes width-in-avechar-x100=6150 lines=5 height-rem=2 one-line-extent=1730 width-permille-of-extent=213 width-permille-of-work=360 drawtext-height=13 drawtext-height-is-static=no drawtext-width-le-static=no drawtext-wide=1730 editcontrol-height=65 text-left-in-client=19 text-top-in-window=54 font-is-message-font=no
+observe box-unbreakable result=1
+observe box-sixty-lines window=133x907 client=117x868 width-permille-of-work=129 height-permille-of-work=1259 inside-work=no centre-dx-work=30 centre-dy-work=93 left-at-work-left=no top-at-work-top=yes buttons=1 icon=no style=0x94c801c5 exstyle=0x10101
+observe box-sixty-lines text=77x782 text-length-kept=yes width-in-avechar-x100=1283 lines=60 height-rem=2 one-line-extent=2393 width-permille-of-extent=32 width-permille-of-work=75 drawtext-height=780 drawtext-height-is-static=no drawtext-width-le-static=yes drawtext-wide=34 editcontrol-height=780 text-left-in-client=19 text-top-in-window=54 font-is-message-font=no
+observe box-sixty-lines result=1
+observe box-very-long window=778x725 client=762x686 width-permille-of-work=759 height-permille-of-work=1006 inside-work=no centre-dx-work=30 centre-dy-work=2 left-at-work-left=no top-at-work-top=yes buttons=1 icon=no style=0x94c801c5 exstyle=0x10101
+observe box-very-long text=722x600 text-length-kept=yes width-in-avechar-x100=12033 lines=46 height-rem=2 one-line-extent=31816 width-permille-of-extent=22 width-permille-of-work=705 drawtext-height=598 drawtext-height-is-static=no drawtext-width-le-static=yes drawtext-wide=721 editcontrol-height=598 text-left-in-client=19 text-top-in-window=54 font-is-message-font=no
+observe box-very-long result=1
+observe box-long-caption window=427x140 client=411x101 width-permille-of-work=416 height-permille-of-work=194 inside-work=yes centre-dx-work=30 centre-dy-work=53 left-at-work-left=no top-at-work-top=no buttons=1 icon=no style=0x94c801c5 exstyle=0x10101
+observe box-long-caption text=371x15 text-length-kept=yes width-in-avechar-x100=6183 lines=1 height-rem=2 one-line-extent=78 width-permille-of-extent=4756 width-permille-of-work=362 drawtext-height=13 drawtext-height-is-static=no drawtext-width-le-static=yes drawtext-wide=78 editcontrol-height=13 text-left-in-client=19 text-top-in-window=54 font-is-message-font=no
+observe box-long-caption result=1
+observe box-short-owned window=136x140 client=120x101 width-permille-of-work=132 height-permille-of-work=194 inside-work=yes centre-dx-work=30 centre-dy-work=53 left-at-work-left=no top-at-work-top=no centre-dx-owner=302 centre-dy-owner=223 buttons=1 icon=no style=0x94c801c5 exstyle=0x10101
+observe box-short-owned text=80x15 text-length-kept=yes width-in-avechar-x100=1333 lines=1 height-rem=2 one-line-extent=78 width-permille-of-extent=1025 width-permille-of-work=78 drawtext-height=13 drawtext-height-is-static=no drawtext-width-le-static=yes drawtext-wide=78 editcontrol-height=13 text-left-in-client=19 text-top-in-window=54 font-is-message-font=no
+observe box-short-owned result=1
+observe box-long-one-line-topmost window=426x244 client=410x205 width-permille-of-work=416 height-permille-of-work=338 inside-work=yes centre-dx-work=30 centre-dy-work=53 left-at-work-left=no top-at-work-top=no buttons=1 icon=no style=0x94c801c5 exstyle=0x10101
+observe box-long-one-line-topmost text=369x119 text-length-kept=yes width-in-avechar-x100=6150 lines=9 height-rem=2 one-line-extent=3209 width-permille-of-extent=114 width-permille-of-work=360 drawtext-height=117 drawtext-height-is-static=no drawtext-width-le-static=yes drawtext-wide=368 editcontrol-height=117 text-left-in-client=19 text-top-in-window=54 font-is-message-font=no
+observe box-long-one-line-topmost result=1
+observe done 1
