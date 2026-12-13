@@ -1152,6 +1152,16 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   window property names (D378) and kept per process; and
   `GetThreadLocale`/`SetThreadLocale` over the TEB's `CurrentLocale`
   (0x409, en-US only).
+- mfc140u's missing CRT imports (M11, D865): `_recalloc`, `_expand` (in
+  place only), `_resetstkoflw`, the wide string functions (`wcsspn`,
+  `wcscspn`, `wcspbrk`, `_wcsrev`, `_wcsicoll`, `_wcslwr_s`, `_wcsupr_s`,
+  `wmemcpy_s`), `fgetws`, `fputws`, `clearerr_s`, `_itow_s`, `_ltow_s`,
+  `_ultow_s`, `_wtol`, `_wmakepath_s`, and the `_mbs` functions mfc140u
+  calls by characters of the ANSI code page (`_mbsspn`, `_mbscspn`,
+  `_mbspbrk`, `_mbsrchr`, `_mbsstr`, `_mbscmp`, `_mbsicmp`, `_mbscoll`,
+  `_mbsicoll`, `_mbsrev`, `_mbslwr_s`, `_mbsupr_s`, `_mbsinc`,
+  `_ismbcspace`). Case changes cover single-byte characters; collation is
+  the C locale's.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

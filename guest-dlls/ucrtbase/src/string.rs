@@ -565,6 +565,186 @@ pub extern "C" fn _mbsnbcpy(dst: u64, src: u64, count: u64) -> u64 {
     dst
 }
 
+// ------------------------------------- multibyte strings (D865, mfc140u.dll)
+//
+// `crt::mbstring` decides over the bytes up to the terminator, the lead
+// bytes `mb_lead`'s (the multibyte code page, D435); single bytes map
+// through the locale's `tolower` and `toupper`. The functions that Learn
+// says validate their parameters treat NULL as an invalid parameter
+// (`EINVAL`).
+
+/// A guest string, changed in place.
+struct GuestBytes(u64);
+
+impl crt::mbstring::Bytes for GuestBytes {
+    fn get(&self, i: usize) -> u8 {
+        GuestPtr::<u8>::new(self.0).add(i).read()
+    }
+    fn set(&mut self, i: usize, b: u8) {
+        GuestPtr::<u8>::new(self.0).add(i).write(b)
+    }
+}
+
+fn lower_byte(b: u8) -> u8 {
+    tolower(i32::from(b)) as u8
+}
+
+fn upper_byte(b: u8) -> u8 {
+    toupper(i32::from(b)) as u8
+}
+
+/// `size_t _mbsspn(const unsigned char *str, const unsigned char
+/// *strCharSet)`: NULL is `EINVAL` and 0 (Learn).
+#[unsafe(no_mangle)]
+pub extern "C" fn _mbsspn(s: u64, set: u64) -> u64 {
+    if s == 0 || set == 0 {
+        return invalid::fail(0);
+    }
+    crt::mbstring::spn(cstr(s), cstr(set), mb_lead) as u64
+}
+
+/// `size_t _mbscspn(const unsigned char *str, const unsigned char
+/// *strCharSet)`: NULL is `EINVAL` and 0 (Learn "strcspn, ...: _mbscspn
+/// validates").
+#[unsafe(no_mangle)]
+pub extern "C" fn _mbscspn(s: u64, set: u64) -> u64 {
+    if s == 0 || set == 0 {
+        return invalid::fail(0);
+    }
+    crt::mbstring::cspn(cstr(s), cstr(set), mb_lead) as u64
+}
+
+/// `unsigned char *_mbspbrk(const unsigned char *str, const unsigned char
+/// *strCharSet)`: NULL is `EINVAL` and NULL (Learn).
+#[unsafe(no_mangle)]
+pub extern "C" fn _mbspbrk(s: u64, set: u64) -> u64 {
+    if s == 0 || set == 0 {
+        return invalid::fail(0);
+    }
+    crt::mbstring::pbrk(cstr(s), cstr(set), mb_lead).map_or(0, |i| s + i as u64)
+}
+
+/// `unsigned char *_mbsrchr(const unsigned char *str, unsigned int c)`: the
+/// last character equal to `c` (a double-byte one as `lead << 8 | trail`),
+/// 0 the terminator; NULL is `EINVAL` and NULL (Learn).
+#[unsafe(no_mangle)]
+pub extern "C" fn _mbsrchr(s: u64, c: u32) -> u64 {
+    if s == 0 {
+        return invalid::fail(0);
+    }
+    crt::mbstring::rchr(cstr(s), c, mb_lead).map_or(0, |i| s + i as u64)
+}
+
+/// `unsigned char *_mbsstr(const unsigned char *str, const unsigned char
+/// *strSearch)`: a match starts on a character; NULL is `EINVAL` and NULL
+/// (Learn).
+#[unsafe(no_mangle)]
+pub extern "C" fn _mbsstr(s: u64, sub: u64) -> u64 {
+    if s == 0 || sub == 0 {
+        return invalid::fail(0);
+    }
+    crt::mbstring::find(cstr(s), cstr(sub), mb_lead).map_or(0, |i| s + i as u64)
+}
+
+/// `int _mbscmp(const unsigned char *string1, const unsigned char
+/// *string2)`: by character value; NULL is `EINVAL` and `_NLSCMPERROR`
+/// (Learn).
+#[unsafe(no_mangle)]
+pub extern "C" fn _mbscmp(a: u64, b: u64) -> i32 {
+    if a == 0 || b == 0 {
+        return invalid::fail(NLSCMPERROR);
+    }
+    crt::mbstring::cmp(cstr(a), cstr(b), mb_lead, |c| c)
+}
+
+/// `int _mbsicmp(const unsigned char *string1, const unsigned char
+/// *string2)`: single bytes compared in lowercase (Learn); NULL is `EINVAL`
+/// and `_NLSCMPERROR`.
+#[unsafe(no_mangle)]
+pub extern "C" fn _mbsicmp(a: u64, b: u64) -> i32 {
+    if a == 0 || b == 0 {
+        return invalid::fail(NLSCMPERROR);
+    }
+    crt::mbstring::cmp(cstr(a), cstr(b), mb_lead, lower_byte)
+}
+
+/// `int _mbscoll(const unsigned char *string1, const unsigned char
+/// *string2)`: `_mbscmp`'s order, as `strcoll` is byte order in every
+/// locale minwine has (D764); NULL is `EINVAL` and `_NLSCMPERROR`.
+#[unsafe(no_mangle)]
+pub extern "C" fn _mbscoll(a: u64, b: u64) -> i32 {
+    _mbscmp(a, b)
+}
+
+/// `int _mbsicoll(const unsigned char *string1, const unsigned char
+/// *string2)`: `_mbsicmp`'s order, as `_mbscoll` is `_mbscmp`'s.
+#[unsafe(no_mangle)]
+pub extern "C" fn _mbsicoll(a: u64, b: u64) -> i32 {
+    _mbsicmp(a, b)
+}
+
+/// `unsigned char *_mbsrev(unsigned char *str)`: the characters reversed in
+/// place, each double-byte character's bytes in order (Learn); an
+/// incomplete last character is cut (inferred). NULL is `EINVAL` and NULL
+/// (Learn).
+#[unsafe(no_mangle)]
+pub extern "C" fn _mbsrev(s: u64) -> u64 {
+    if s == 0 {
+        return invalid::fail(0);
+    }
+    crt::mbstring::rev(&mut GuestBytes(s), strlen(s), mb_lead);
+    s
+}
+
+/// `_mbslwr_s`/`_mbsupr_s`: `crt::secure::in_place`'s checks (as
+/// `_wcslwr_s`), then each single-byte character through the locale's
+/// `tolower` or `toupper`.
+fn mb_case_s(s: u64, size: u64, upper: bool) -> i32 {
+    let len = if s != 0 && size != 0 { bounded(s, size).len() as u64 } else { 0 };
+    if let Err(crt::secure::Outcome::Fail { errno: e, clear }) = crt::secure::in_place(s != 0, size, len) {
+        if clear {
+            ptr::write_u8(s, 0);
+        }
+        invalid::parameter();
+        errno::set(e);
+        return e;
+    }
+    let map = if upper { upper_byte } else { lower_byte };
+    crt::mbstring::map_case(&mut GuestBytes(s), len as usize, mb_lead, map);
+    0
+}
+
+/// `errno_t _mbslwr_s(unsigned char *str, size_t numberOfElements)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _mbslwr_s(s: u64, size: u64) -> i32 {
+    mb_case_s(s, size, false)
+}
+
+/// `errno_t _mbsupr_s(unsigned char *str, size_t numberOfElements)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _mbsupr_s(s: u64, size: u64) -> i32 {
+    mb_case_s(s, size, true)
+}
+
+/// `unsigned char *_mbsinc(const unsigned char *current)`: the next
+/// character, two bytes past a lead byte (Learn). NULL is the invalid
+/// parameter with `EINVAL`; the answer is NULL (Learn says the function
+/// "returns EINVAL", which a pointer cannot be; NULL inferred).
+#[unsafe(no_mangle)]
+pub extern "C" fn _mbsinc(s: u64) -> u64 {
+    if s == 0 {
+        return invalid::fail(0);
+    }
+    s + crt::mbstring::width(ptr::read_u8(s), mb_lead) as u64
+}
+
+/// `int _ismbcspace(unsigned int c)`: nonzero (`_SPACE`, as `isspace`)
+/// for 0x20 and 0x09 to 0x0D (Learn's "_ismbc routines" table).
+#[unsafe(no_mangle)]
+pub extern "C" fn _ismbcspace(c: u32) -> i32 {
+    if crt::mbstring::mbc_space(c) { SPACE as i32 } else { 0 }
+}
+
 /// `wchar_t *_wcsupr(wchar_t *str)` (D796), Learn "_strupr, ..., _wcsupr":
 /// each unit through the locale's `towupper`, in place, the string
 /// returned. A NULL string is an invalid parameter: Learn says the
@@ -869,6 +1049,80 @@ pub extern "C" fn wcsstr(s: u64, sub: u64) -> u64 {
             (0..m as usize).all(|k| p.add(k).read() == sub.add(k).read())
         })
         .unwrap_or(0)
+}
+
+/// Whether unit `c` is one of the units of the wide string `set`.
+fn in_wide_set(set: u64, c: u16) -> bool {
+    let p = GuestPtr::<u16>::new(set);
+    let mut i = 0usize;
+    loop {
+        match p.add(i).read() {
+            0 => return false,
+            d if d == c => return true,
+            _ => i += 1,
+        }
+    }
+}
+
+/// The index of the first unit of `s` for which `stop` holds, or of its
+/// terminator.
+fn wide_scan(s: u64, stop: impl Fn(u16) -> bool) -> u64 {
+    let p = GuestPtr::<u16>::new(s);
+    let mut i = 0usize;
+    loop {
+        let c = p.add(i).read();
+        if c == 0 || stop(c) {
+            return i as u64;
+        }
+        i += 1;
+    }
+}
+
+/// `size_t wcsspn(const wchar_t *str, const wchar_t *strCharSet)` (D865):
+/// no parameter validation (Learn).
+#[unsafe(no_mangle)]
+pub extern "C" fn wcsspn(s: u64, set: u64) -> u64 {
+    wide_scan(s, |c| !in_wide_set(set, c))
+}
+
+/// `size_t wcscspn(const wchar_t *str, const wchar_t *strCharSet)` (D865):
+/// no parameter validation (Learn).
+#[unsafe(no_mangle)]
+pub extern "C" fn wcscspn(s: u64, set: u64) -> u64 {
+    wide_scan(s, |c| in_wide_set(set, c))
+}
+
+/// `wchar_t *wcspbrk(const wchar_t *str, const wchar_t *strCharSet)`
+/// (D865): NULL when no unit of `str` is in the set; no parameter
+/// validation (Learn).
+#[unsafe(no_mangle)]
+pub extern "C" fn wcspbrk(s: u64, set: u64) -> u64 {
+    let at = GuestPtr::<u16>::new(s).add(wide_scan(s, |c| in_wide_set(set, c)) as usize);
+    if at.read() == 0 { 0 } else { at.addr() }
+}
+
+/// `wchar_t *_wcsrev(wchar_t *str)` (D865): the units reversed in place,
+/// the terminator kept; no parameter validation (Learn, as `_strrev`).
+#[unsafe(no_mangle)]
+pub extern "C" fn _wcsrev(s: u64) -> u64 {
+    let p = GuestPtr::<u16>::new(s);
+    let (mut i, mut j) = (0usize, wlen(s) as usize);
+    while i + 1 < j {
+        j -= 1;
+        let (a, b) = (p.add(i).read(), p.add(j).read());
+        p.add(i).write(b);
+        p.add(j).write(a);
+        i += 1;
+    }
+    s
+}
+
+/// `int _wcsicoll(const wchar_t *a, const wchar_t *b)` (D865): `_wcsicmp`'s
+/// order, as `wcscoll` is ordinal (D182); NULL is an invalid parameter
+/// (`_NLSCMPERROR`).
+#[unsafe(no_mangle)]
+pub extern "C" fn _wcsicoll(a: u64, b: u64) -> i32 {
+    _wcsicmp(a, b)
 }
 
 /// `wchar_t *_wcsdup(const wchar_t *s)`

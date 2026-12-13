@@ -47,6 +47,58 @@ pub fn fits(s: &Split, buffers: [(bool, usize); 4]) -> bool {
     parts.iter().zip(buffers).all(|(&(a, b), (given, size))| !given || b - a < size)
 }
 
+/// The units `_makepath_s` composes (D865, Learn "_makepath_s,
+/// _wmakepath_s") from the drive, directory, file name and extension,
+/// `lens[k]` units each (0 for NULL or empty), unit `i` of component `k`
+/// being `at(k, i)`, given one by one to `put`. Learn: the drive gets a
+/// colon when it lacks one, the directory a `\` when it ends in neither `\`
+/// nor `/`, the extension a leading `.` when it has none. Inferred: the
+/// drive is its first unit, as a drive letter is one.
+fn compose(lens: [usize; 4], at: &impl Fn(usize, usize) -> u32, put: &mut impl FnMut(u32)) {
+    if lens[0] > 0 {
+        put(at(0, 0));
+        put(COLON);
+    }
+    for i in 0..lens[1] {
+        put(at(1, i));
+    }
+    if lens[1] > 0 && !is_separator(at(1, lens[1] - 1)) {
+        put(u32::from(b'\\'));
+    }
+    for i in 0..lens[2] {
+        put(at(2, i));
+    }
+    if lens[3] > 0 && at(3, 0) != DOT {
+        put(DOT);
+    }
+    for i in 0..lens[3] {
+        put(at(3, i));
+    }
+}
+
+/// `_makepath_s`'s path in a buffer of `size` units: `put(i, unit)` for
+/// each unit and the terminator, and the length without it; `None`, with
+/// nothing put, when the path and its terminator do not fit.
+pub fn make_by(
+    lens: [usize; 4],
+    at: impl Fn(usize, usize) -> u32,
+    size: usize,
+    mut put: impl FnMut(usize, u32),
+) -> Option<usize> {
+    let mut n = 0usize;
+    compose(lens, &at, &mut |_| n += 1);
+    if n >= size {
+        return None;
+    }
+    let mut i = 0usize;
+    compose(lens, &at, &mut |u| {
+        put(i, u);
+        i += 1;
+    });
+    put(n, 0);
+    Some(n)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -88,5 +140,50 @@ mod tests {
         assert!(fits(&s, [(true, 3), (true, 4), (true, 5), (true, 5)]));
         assert!(!fits(&s, [(true, 2), (false, 0), (false, 0), (false, 0)]));
         assert!(fits(&s, [(false, 0), (false, 0), (false, 0), (false, 0)]));
+    }
+
+    /// `make_by` over four strings in a buffer of `size` units.
+    fn make(parts: [&str; 4], size: usize) -> Option<([u32; 64], usize)> {
+        let u = parts.map(units);
+        let mut out = [0xffu32; 64];
+        let n = make_by(u.map(|(_, n)| n), |k, i| u[k].0[i], size, |i, c| out[i] = c)?;
+        assert_eq!(out[n], 0, "terminated");
+        Some((out, n))
+    }
+
+    fn made(parts: [&str; 4]) -> [u8; 64] {
+        let (out, n) = make(parts, 64).unwrap();
+        let mut b = [0u8; 64];
+        for (d, &c) in b.iter_mut().zip(&out[..n]) {
+            *d = c as u8;
+        }
+        b
+    }
+
+    fn text(b: &[u8; 64]) -> &str {
+        core::str::from_utf8(&b[..b.iter().position(|&c| c == 0).unwrap()]).unwrap()
+    }
+
+    #[test]
+    fn makepath_follows_learn() {
+        // Learn's example.
+        let p = made(["c", r"\sample\crt\", "crt_makepath_s", "c"]);
+        assert_eq!(text(&p), r"c:\sample\crt\crt_makepath_s.c");
+        assert_eq!(text(&made(["d:", "dir", "name", ".txt"])), r"d:dir\name.txt");
+        assert_eq!(text(&made(["", "a/b/", "f", ""])), "a/b/f");
+        assert_eq!(text(&made(["", "", "f", "e"])), "f.e");
+        assert_eq!(text(&made(["", "", "", ""])), "");
+        assert_eq!(text(&made(["x", "", "", ""])), "x:");
+        assert_eq!(text(&made(["", r"\", "", ".."])), r"\..");
+        assert_eq!(text(&made(["", "d", "", "e"])), r"d\.e");
+    }
+
+    #[test]
+    fn makepath_needs_room_for_the_terminator() {
+        // "c:d\f.e" is 7 units.
+        assert_eq!(make(["c", "d", "f", "e"], 8).map(|(_, n)| n), Some(7));
+        assert!(make(["c", "d", "f", "e"], 7).is_none());
+        assert!(make(["", "", "", ""], 0).is_none());
+        assert_eq!(make(["", "", "", ""], 1).map(|(_, n)| n), Some(0));
     }
 }

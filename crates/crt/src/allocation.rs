@@ -12,10 +12,49 @@ pub fn retry(mut allocate: impl FnMut() -> u64, mut handler: impl FnMut() -> boo
     }
 }
 
+/// `_HEAP_MAXREQ` on x64: the largest request the heap functions take.
+pub const HEAP_MAXREQ: u64 = 0xFFFF_FFFF_FFFF_FFE0;
+
+/// `_recalloc`'s byte count (D865, Learn "_recalloc"): `count * size`, or
+/// `None` (`ENOMEM`) when it overflows or exceeds [`HEAP_MAXREQ`].
+pub fn array_bytes(count: u64, size: u64) -> Option<u64> {
+    count.checked_mul(size).filter(|&n| n <= HEAP_MAXREQ)
+}
+
+/// The bytes `_recalloc` zeroes after resizing a block of `old` bytes to
+/// `new`: `(offset, length)` of the grown part, `None` when it did not
+/// grow.
+pub fn grown(old: u64, new: u64) -> Option<(u64, u64)> {
+    (new > old).then(|| (old, new - old))
+}
+
+/// `_expand`'s request (D865, Learn "_expand"): `None` (`ENOMEM`) above
+/// [`HEAP_MAXREQ`]; 0 asks for one byte, as `malloc(0)` does (D104;
+/// inferred for `_expand`).
+pub fn expand_bytes(size: u64) -> Option<u64> {
+    (size <= HEAP_MAXREQ).then_some(size.max(1))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use core::cell::Cell;
+
+    #[test]
+    fn recalloc_and_expand_sizes() {
+        assert_eq!(array_bytes(4, 8), Some(32));
+        assert_eq!(array_bytes(0, u64::MAX), Some(0));
+        assert_eq!(array_bytes(u64::MAX, 2), None);
+        assert_eq!(array_bytes(1, HEAP_MAXREQ), Some(HEAP_MAXREQ));
+        assert_eq!(array_bytes(1, HEAP_MAXREQ + 1), None);
+        assert_eq!(grown(16, 64), Some((16, 48)));
+        assert_eq!(grown(64, 16), None);
+        assert_eq!(grown(16, 16), None);
+        assert_eq!(grown(0, 8), Some((0, 8)));
+        assert_eq!(expand_bytes(0), Some(1));
+        assert_eq!(expand_bytes(100), Some(100));
+        assert_eq!(expand_bytes(HEAP_MAXREQ + 1), None);
+    }
 
     #[test]
     fn handler_runs_between_failure_and_successful_retry() {

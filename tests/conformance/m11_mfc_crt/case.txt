@@ -1,0 +1,14 @@
+# M11, D865 (tests/guest-progs/m11_mfc_crt.c): the 33 CRT functions
+# Microsoft's mfc140u.dll imports that minwine lacked (The Last of Us Part
+# I, run r25 stopped at _recalloc): _recalloc, _expand, _resetstkoflw, the
+# wide string functions (_wcsrev, _wcsicoll, wcsspn, wcscspn, wcspbrk,
+# _wcslwr_s, _wcsupr_s, wmemcpy_s), fgetws, fputws, clearerr_s, _itow_s,
+# _ltow_s, _ultow_s, _wtol, _wmakepath_s, and the _mbs functions with
+# _ismbcspace in the single-byte startup code page, each against Learn.
+# Golden from Wine 11.23: the checks where Wine departs from Learn (the
+# invalid-parameter handler and NULL arguments, D865) run only in
+# m11_mfc_crt_learn.
+exe = m11_mfc_crt.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display

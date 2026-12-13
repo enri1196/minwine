@@ -710,16 +710,44 @@ const WEOF: u16 = 0xffff;
 /// converts it; one that does not map is `EILSEQ` and `WEOF` (D764).
 #[unsafe(no_mangle)]
 pub extern "C" fn fputwc(c: u16, file: u64) -> u16 {
-    with(file, WEOF, |s| {
-        if s.binary() {
-            let b = c.to_le_bytes();
-            return if s.write(b.as_ptr() as u64, 2) == 2 { c } else { WEOF };
+    with(file, WEOF, |s| put_wide(s, c))
+}
+
+/// `fputwc`'s write of `c` to the locked stream `s`: `c`, or `WEOF`.
+fn put_wide(s: &Stream, c: u16) -> u16 {
+    if s.binary() {
+        let b = c.to_le_bytes();
+        return if s.write(b.as_ptr() as u64, 2) == 2 { c } else { WEOF };
+    }
+    let Some((b, n)) = crate::locale::wide_to_mb(u32::from(c)) else {
+        errno::set(crate::errno::EILSEQ);
+        return WEOF;
+    };
+    if s.write(b.as_ptr() as u64, n as u64) == n as u64 { c } else { WEOF }
+}
+
+/// `int fputws(const wchar_t *str, FILE *stream)` (D865, Learn "fputs,
+/// fputws"): each unit as `fputwc` writes it, under one lock; 0, or `EOF`
+/// at the first unit that fails. A NULL string or stream is an invalid
+/// parameter (`EINVAL`, `EOF`).
+#[unsafe(no_mangle)]
+pub extern "C" fn fputws(text: u64, file: u64) -> i32 {
+    if text == 0 {
+        return invalid::fail(EOF);
+    }
+    let p = GuestPtr::<u16>::new(text);
+    with(file, EOF, |s| {
+        let mut i = 0usize;
+        loop {
+            let c = p.add(i).read();
+            if c == 0 {
+                return 0;
+            }
+            if put_wide(s, c) == WEOF {
+                return EOF;
+            }
+            i += 1;
         }
-        let Some((b, n)) = crate::locale::wide_to_mb(u32::from(c)) else {
-            errno::set(crate::errno::EILSEQ);
-            return WEOF;
-        };
-        if s.write(b.as_ptr() as u64, n as u64) == n as u64 { c } else { WEOF }
     })
 }
 
@@ -737,42 +765,77 @@ pub extern "C" fn putwc(c: u16, file: u64) -> u16 {
 /// sequence that does not convert is `EILSEQ` and `WEOF` (D764).
 #[unsafe(no_mangle)]
 pub extern "C" fn getwc(file: u64) -> u16 {
-    with(file, WEOF, |s| {
-        if s.binary() {
-            let Some(lo) = s.read_byte() else { return WEOF };
-            let Some(hi) = s.read_byte() else { return WEOF };
-            return u16::from_le_bytes([lo, hi]);
+    with(file, WEOF, get_wide)
+}
+
+/// `getwc`'s read from the locked stream `s`: a character, or `WEOF`.
+fn get_wide(s: &Stream) -> u16 {
+    if s.binary() {
+        let Some(lo) = s.read_byte() else { return WEOF };
+        let Some(hi) = s.read_byte() else { return WEOF };
+        return u16::from_le_bytes([lo, hi]);
+    }
+    let Some(first) = s.read_byte() else { return WEOF };
+    let mut bytes = [first, 0, 0, 0];
+    let need = match first {
+        0xc2..=0xdf => 2,
+        0xe0..=0xef => 3,
+        0xf0..=0xf4 => 4,
+        _ => 1,
+    };
+    let utf8 = crate::locale::state().get(2) == crt::locale::Locale::Utf8;
+    let mut n = 1;
+    while utf8 && n < need {
+        match s.read_byte() {
+            Some(b) => bytes[n] = b,
+            None => break,
         }
-        let Some(first) = s.read_byte() else { return WEOF };
-        let mut bytes = [first, 0, 0, 0];
-        let need = match first {
-            0xc2..=0xdf => 2,
-            0xe0..=0xef => 3,
-            0xf0..=0xf4 => 4,
-            _ => 1,
-        };
-        let utf8 = crate::locale::state().get(2) == crt::locale::Locale::Utf8;
-        let mut n = 1;
-        while utf8 && n < need {
-            match s.read_byte() {
-                Some(b) => bytes[n] = b,
-                None => break,
-            }
-            n += 1;
-        }
-        match crate::locale::mb_to_wide(&bytes[..n]) {
-            Some((units, count, _)) => {
-                if count == 1 {
-                    units[0]
-                } else {
-                    0xfffd
-                }
-            }
-            None => {
-                errno::set(crate::errno::EILSEQ);
-                WEOF
+        n += 1;
+    }
+    match crate::locale::mb_to_wide(&bytes[..n]) {
+        Some((units, count, _)) => {
+            if count == 1 {
+                units[0]
+            } else {
+                0xfffd
             }
         }
+        None => {
+            errno::set(crate::errno::EILSEQ);
+            WEOF
+        }
+    }
+}
+
+/// `wchar_t *fgetws(wchar_t *str, int numChars, FILE *stream)` (D865, Learn
+/// "fgets, fgetws"): up to `numChars - 1` characters as `getwc` reads them,
+/// through the first newline, under one lock; NULL when nothing was read.
+/// A NULL string or stream, or `numChars <= 0`, is an invalid parameter
+/// (`EINVAL`, NULL).
+#[unsafe(no_mangle)]
+pub extern "C" fn fgetws(buffer: u64, n: i32, file: u64) -> u64 {
+    if buffer == 0 || n <= 0 {
+        return invalid::fail(0);
+    }
+    let out = GuestPtr::<u16>::new(buffer);
+    with(file, 0, |s| {
+        let mut i = 0u64;
+        while i + 1 < n as u64 {
+            let c = get_wide(s);
+            if c == WEOF {
+                break;
+            }
+            out.add(i as usize).write(c);
+            i += 1;
+            if c == u16::from(b'\n') {
+                break;
+            }
+        }
+        if i == 0 {
+            return 0;
+        }
+        out.add(i as usize).write(0);
+        buffer
     })
 }
 
@@ -916,6 +979,17 @@ pub extern "C" fn clearerr(file: u64) {
         s.clear(ERROR | AT_EOF);
         s.unlock();
     }
+}
+
+/// `errno_t clearerr_s(FILE *stream)` (D865, Learn "clearerr_s"):
+/// `clearerr`, 0; a NULL stream is an invalid parameter (`EINVAL`).
+#[unsafe(no_mangle)]
+pub extern "C" fn clearerr_s(file: u64) -> i32 {
+    let Some(s) = checked(file) else { return EINVAL };
+    s.lock();
+    s.clear(ERROR | AT_EOF);
+    s.unlock();
+    0
 }
 
 /// `void _lock_file(FILE *stream)`

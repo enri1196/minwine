@@ -103,3 +103,32 @@ pub extern "C" fn _splitpath(path: u64, d: u64, r: u64, f: u64, e: u64) {
 pub extern "C" fn _wsplitpath(path: u64, d: u64, r: u64, f: u64, e: u64) {
     split_unbounded(path, [d, r, f, e], 2)
 }
+
+/// `errno_t _wmakepath_s(wchar_t *path, size_t sizeInWords, const wchar_t
+/// *drive, const wchar_t *dir, const wchar_t *fname, const wchar_t *ext)`
+/// (D865): `crt::splitpath::make_by`'s path. Learn's table: a NULL path or
+/// a size of 0 is `EINVAL` through the handler, the buffer unchanged; each
+/// component may be NULL. A path too long for the buffer is `ERANGE`
+/// through the handler with an empty string left (inferred, as the other
+/// `_s` functions treat a destination too small).
+#[unsafe(no_mangle)]
+pub extern "C" fn _wmakepath_s(path: u64, size: u64, drive: u64, dir: u64, fname: u64, ext: u64) -> i32 {
+    if path == 0 || size == 0 {
+        return invalid::fail(EINVAL);
+    }
+    let parts = [drive, dir, fname, ext];
+    let lens = parts.map(|p| if p == 0 { 0 } else { ptr::wcslen(p) });
+    let made = splitpath::make_by(
+        lens,
+        |k, i| unit_at(parts[k], i, 2),
+        usize::try_from(size).unwrap_or(usize::MAX),
+        |i, u| put(path, i, u, 2),
+    );
+    if made.is_none() {
+        put(path, 0, 0, 2);
+        invalid::parameter();
+        errno::set(ERANGE);
+        return ERANGE;
+    }
+    0
+}

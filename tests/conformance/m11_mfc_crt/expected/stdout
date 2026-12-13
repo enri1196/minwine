@@ -1,0 +1,86 @@
+_recalloc grows to count * size: ok
+_recalloc keeps the old bytes, zeroes the rest: ok
+_recalloc shrinks: ok
+_recalloc overflow: NULL, ENOMEM, no handler: ok
+_recalloc overflow leaves the block: ok
+_recalloc size 0 frees: NULL: ok
+_recalloc NULL is calloc: ok
+_expand shrinks in place: ok
+_expand failure leaves the block: ok
+_resetstkoflw outside an overflow: ok
+_wcsrev: ok
+_wcsrev empty: ok
+_wcsicoll equal ignoring case: ok
+_wcsicoll order: ok
+wcsspn Learn's example: ok
+wcsspn none: ok
+wcscspn: ok
+wcspbrk: ok
+_wcslwr_s: ok
+_wcsupr_s with the exact size: ok
+_wcslwr_s size below the length: EINVAL, cleared: ok
+_wcsupr_s NULL: EINVAL: ok
+wmemcpy_s copies count units: ok
+wmemcpy_s count 0: nothing: ok
+wmemcpy_s too small: ERANGE, handler: ok
+wmemcpy_s too small zeroes destSize units: ok
+wmemcpy_s NULL source: EINVAL, zeroed: ok
+wmemcpy_s NULL destination: EINVAL: ok
+fopen for writing: ok
+fputws: ok
+fopen for reading: ok
+fgetws through the newline: ok
+fgetws numChars - 1 characters: ok
+fgetws to the end: ok
+fgetws at the end: NULL: ok
+clearerr_s clears the end-of-file indicator: ok
+clearerr_s NULL: EINVAL, handler: ok
+_itow_s negative in base 10: ok
+_itow_s negative in base 16 is unsigned: ok
+_ltow_s base 2: ok
+_ultow_s base 36: ok
+_itow_s one unit short: ERANGE, empty, handler: ok
+_itow_s exact size: ok
+_ultow_s radix 37: EINVAL, empty: ok
+_ltow_s NULL buffer: EINVAL: ok
+_wtol: ok
+_wtol saturates with ERANGE: ok
+_wmakepath_s Learn's example: ok
+_wmakepath_s colon, separator and dot: ok
+_wmakepath_s NULL parts: ok
+_wmakepath_s empty parts: ok
+_wmakepath_s exact size: ok
+_wmakepath_s NULL path: EINVAL: ok
+_wmakepath_s size 0: EINVAL, unchanged: ok
+_wmakepath_s one unit short: ERANGE, empty: ok
+_mbspbrk: ok
+_mbspbrk none: ok
+_mbsspn Learn's example: ok
+_mbscspn: ok
+_mbscspn none: ok
+_mbsrchr: ok
+_mbsstr: ok
+_mbsstr none: ok
+_mbscmp equal: ok
+_mbscmp less: ok
+_mbscmp longer is greater: ok
+_mbscmp is case-sensitive: ok
+_mbsicmp equal ignoring case: ok
+_mbsicmp folds to lowercase: ok
+_mbscoll: ok
+_mbsicoll: ok
+_mbsrev: ok
+_mbslwr_s: ok
+_mbsupr_s with the exact size: ok
+_mbslwr_s size below the length: EINVAL, handler: ok
+_mbsinc single byte: ok
+_ismbcspace white space: ok
+_ismbcspace others: ok
+_mbsspn NULL: 0, EINVAL, handler: ok
+_mbsrchr NULL: NULL, EINVAL, handler: ok
+_mbscmp NULL: _NLSCMPERROR, EINVAL, handler: ok
+_mbsicmp NULL: _NLSCMPERROR, EINVAL, handler: ok
+_mbsicoll NULL: _NLSCMPERROR, EINVAL, handler: ok
+_mbsrev NULL: NULL, EINVAL, handler: ok
+_mbsupr_s NULL: EINVAL, handler: ok
+failures: 0

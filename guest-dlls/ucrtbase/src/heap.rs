@@ -6,6 +6,8 @@
 
 use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 
+use nt_types::abi::Teb;
+
 use crate::errno::{self, EINVAL, ENOMEM};
 use crate::imports::{GetProcessHeap, RtlAllocateHeap, RtlFreeHeap, RtlReAllocateHeap, RtlSizeHeap};
 use crate::invalid;
@@ -123,6 +125,72 @@ pub extern "C" fn _msize(block: u64) -> u64 {
         return u64::MAX;
     }
     RtlSizeHeap(heap(), 0, block)
+}
+
+/// `HEAP_REALLOC_IN_PLACE_ONLY`.
+const IN_PLACE_ONLY: u32 = 0x10;
+
+/// `void *_recalloc(void *block, size_t count, size_t size)` (D865, Learn
+/// "_recalloc"): `realloc` to `count * size` bytes, the bytes past the
+/// block's old `_msize` zeroed. A product that overflows or exceeds
+/// `_HEAP_MAXREQ` is `ENOMEM` without the handler; a size of 0 frees the
+/// block and returns NULL, as `realloc`.
+#[unsafe(no_mangle)]
+pub extern "C" fn _recalloc(block: u64, count: u64, size: u64) -> u64 {
+    let Some(n) = crt::allocation::array_bytes(count, size) else {
+        errno::set(ENOMEM);
+        return 0;
+    };
+    let old = if block == 0 { 0 } else { RtlSizeHeap(heap(), 0, block) };
+    let p = realloc(block, n);
+    if p != 0
+        && old != u64::MAX
+        && let Some((at, len)) = crt::allocation::grown(old, n)
+    {
+        guest_common::ptr::fill(p + at, len, 0);
+    }
+    p
+}
+
+/// `void *_expand(void *block, size_t size)` (D865, Learn "_expand"): the
+/// block resized without moving, `HeapReAlloc` with
+/// `HEAP_REALLOC_IN_PLACE_ONLY`. The heap shrinks a block in place, and
+/// grows it within the room its size class leaves; past that the answer is
+/// NULL with `ENOMEM` (Learn: "errno indicates the nature of the failure";
+/// `ENOMEM` inferred). A NULL block is an invalid parameter (`EINVAL`); a
+/// size above `_HEAP_MAXREQ` is `ENOMEM`.
+#[unsafe(no_mangle)]
+pub extern "C" fn _expand(block: u64, size: u64) -> u64 {
+    if block == 0 {
+        return invalid::fail(0);
+    }
+    let Some(n) = crt::allocation::expand_bytes(size) else {
+        errno::set(ENOMEM);
+        return 0;
+    };
+    let p = RtlReAllocateHeap(heap(), IN_PLACE_ONLY, block, n);
+    if p == 0 {
+        errno::set(ENOMEM);
+    }
+    p
+}
+
+/// The page size.
+const PAGE: u64 = 0x1000;
+
+/// `int _resetstkoflw(void)` (D865, Learn "_resetstkoflw"): restores the
+/// stack's guard page after a stack overflow; nonzero on success, 0 when
+/// there is not a page of stack left above the stack limit to run in
+/// (Learn's failure case). minwine commits a thread's whole stack and
+/// keeps the page below it reserved (never committed), so an overflow
+/// changes no page's protection and there is nothing to restore: the
+/// answer is only the room left (inferred).
+#[unsafe(no_mangle)]
+pub extern "C" fn _resetstkoflw() -> i32 {
+    let mut here = 0u8;
+    let sp = guest_common::ptr::addr_of(&mut here);
+    let limit = guest_common::field!(guest_common::ptr::this_teb(), Teb.stack_limit).read();
+    i32::from(sp >= limit.saturating_add(PAGE))
 }
 
 /// `intptr_t _get_heap_handle(void)`

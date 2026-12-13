@@ -235,6 +235,92 @@ pub fn clock_value(now: i64, start: i64, frequency: i64) -> i32 {
     if (0..=i128::from(i32::MAX)).contains(&ms) { ms as i32 } else { -1 }
 }
 
+/// `_strlwr_s`, `_wcslwr_s`, `_mbslwr_s` and their `upr` forms (D865,
+/// Learn "_strlwr_s, ..."): may the string be changed in place? `len` is
+/// its length measured up to `size` units (`size` when it is not
+/// terminated within them). Learn: a NULL string, and a size less than the
+/// string's length, are `EINVAL`. Inferred: a size of 0 is `EINVAL` too and
+/// leaves the buffer alone; an unterminated string is cleared, as the
+/// other `_s` functions clear a destination they reject.
+pub fn in_place(s: bool, size: u64, len: u64) -> Result<(), Outcome> {
+    if !s || size == 0 {
+        return Err(fail(EINVAL, false));
+    }
+    if len >= size {
+        return Err(fail(EINVAL, true));
+    }
+    Ok(())
+}
+
+/// What `memcpy_s` and `wmemcpy_s` do (D865, Learn's error table).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MemCopy {
+    /// A count of 0: nothing, and 0.
+    Nothing,
+    /// Copy `count` units.
+    Copy,
+    /// Report an invalid parameter, return and set `errno`; `zero` clears
+    /// the destination's `size` units.
+    Fail { errno: i32, zero: bool },
+}
+
+/// `memcpy_s(dest, size, src, count)`, `size` and `count` in the same units.
+pub fn mem_copy(dst: bool, size: u64, src: bool, count: u64) -> MemCopy {
+    if count == 0 {
+        MemCopy::Nothing
+    } else if !dst {
+        MemCopy::Fail { errno: EINVAL, zero: false }
+    } else if !src {
+        MemCopy::Fail { errno: EINVAL, zero: true }
+    } else if size < count {
+        MemCopy::Fail { errno: ERANGE, zero: true }
+    } else {
+        MemCopy::Copy
+    }
+}
+
+/// The text of `v` in `radix` (2 to 36), a minus sign first when `neg`,
+/// lowercase digits, as `_itoa` writes it: its length in `out`.
+pub fn int_text(mut v: u64, neg: bool, radix: u32, out: &mut [u8; 66]) -> usize {
+    let mut tmp = [0u8; 64];
+    let mut n = 0;
+    loop {
+        let d = (v % u64::from(radix)) as u8;
+        tmp[n] = if d < 10 { b'0' + d } else { b'a' + d - 10 };
+        n += 1;
+        v /= u64::from(radix);
+        if v == 0 {
+            break;
+        }
+    }
+    let mut k = 0;
+    if neg {
+        out[0] = b'-';
+        k = 1;
+    }
+    for &c in tmp[..n].iter().rev() {
+        out[k] = c;
+        k += 1;
+    }
+    k
+}
+
+/// `_itoa_s` and its forms (Learn "_itoa_s, _itow_s functions"): a NULL
+/// buffer or a size of 0 is `EINVAL`, the buffer untouched; a radix outside
+/// 2 to 36 `EINVAL` and text of `len` units that does not fit with its
+/// terminator `ERANGE`, both with an empty string left in the buffer.
+pub fn int_text_s(buf: bool, size: u64, radix: i32, len: u64) -> Outcome {
+    if !buf || size == 0 {
+        fail(EINVAL, false)
+    } else if !(2..=36).contains(&radix) {
+        fail(EINVAL, true)
+    } else if len + 1 > size {
+        fail(ERANGE, true)
+    } else {
+        Write { at: 0, n: len, ret: 0 }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -361,5 +447,61 @@ mod tests {
         assert_eq!(clock_value(i64::MAX, 0, 1000), -1);
         assert_eq!(clock_value(0, 10, 1000), -1);
         assert_eq!(clock_value(i64::from(i32::MAX), 0, 1000), i32::MAX);
+    }
+
+    #[test]
+    fn in_place_case_checks() {
+        assert_eq!(in_place(true, 8, 7), Ok(()));
+        assert_eq!(in_place(true, 1, 0), Ok(()));
+        assert_eq!(in_place(false, 8, 0), Err(Fail { errno: EINVAL, clear: false }));
+        assert_eq!(in_place(true, 0, 0), Err(Fail { errno: EINVAL, clear: false }));
+        // Not terminated within the size (Learn's "less than the length").
+        assert_eq!(in_place(true, 4, 4), Err(Fail { errno: EINVAL, clear: true }));
+    }
+
+    #[test]
+    fn mem_copy_follows_the_error_table() {
+        assert_eq!(mem_copy(false, 0, false, 0), MemCopy::Nothing);
+        assert_eq!(mem_copy(true, 4, true, 0), MemCopy::Nothing);
+        assert_eq!(mem_copy(false, 8, true, 4), MemCopy::Fail { errno: EINVAL, zero: false });
+        assert_eq!(mem_copy(true, 8, false, 4), MemCopy::Fail { errno: EINVAL, zero: true });
+        assert_eq!(mem_copy(true, 3, true, 4), MemCopy::Fail { errno: ERANGE, zero: true });
+        assert_eq!(mem_copy(true, 0, true, 1), MemCopy::Fail { errno: ERANGE, zero: true });
+        assert_eq!(mem_copy(true, 4, true, 4), MemCopy::Copy);
+    }
+
+    fn text(v: u64, neg: bool, radix: u32) -> ([u8; 66], usize) {
+        let mut out = [0u8; 66];
+        let n = int_text(v, neg, radix, &mut out);
+        (out, n)
+    }
+
+    #[test]
+    fn integer_text() {
+        let (o, n) = text(0, false, 10);
+        assert_eq!(&o[..n], b"0");
+        let (o, n) = text(12345, true, 10);
+        assert_eq!(&o[..n], b"-12345");
+        let (o, n) = text(255, false, 16);
+        assert_eq!(&o[..n], b"ff");
+        let (o, n) = text(u64::MAX, false, 2);
+        assert_eq!(n, 64);
+        assert!(o[..64].iter().all(|&c| c == b'1'));
+        let (o, n) = text(1u64 << 63, true, 2);
+        assert_eq!(n, 65);
+        assert_eq!(o[0], b'-');
+        let (o, n) = text(35, false, 36);
+        assert_eq!(&o[..n], b"z");
+    }
+
+    #[test]
+    fn integer_text_s_checks() {
+        assert_eq!(int_text_s(false, 8, 10, 1), Fail { errno: EINVAL, clear: false });
+        assert_eq!(int_text_s(true, 0, 10, 1), Fail { errno: EINVAL, clear: false });
+        assert_eq!(int_text_s(true, 8, 1, 1), Fail { errno: EINVAL, clear: true });
+        assert_eq!(int_text_s(true, 8, 37, 1), Fail { errno: EINVAL, clear: true });
+        assert_eq!(int_text_s(true, 3, 10, 3), Fail { errno: ERANGE, clear: true });
+        assert_eq!(int_text_s(true, 4, 10, 3), Write { at: 0, n: 3, ret: 0 });
+        assert_eq!(int_text_s(true, 2, 36, 1), Write { at: 0, n: 1, ret: 0 });
     }
 }

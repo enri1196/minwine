@@ -46,6 +46,7 @@ pub mod errtext;
 pub mod float;
 pub mod iostream;
 pub mod math;
+pub mod mbstring;
 pub mod multprec;
 pub mod pathroot;
 pub mod printf;

@@ -94,6 +94,12 @@ pub extern "C" fn _wtoi(s: u64) -> i32 {
     integer(s, 0, 10, true, 32, true) as i32
 }
 
+/// `long _wtol(const wchar_t *s)` (D865): `long` is 32 bits, so `_wtoi`.
+#[unsafe(no_mangle)]
+pub extern "C" fn _wtol(s: u64) -> i32 {
+    _wtoi(s)
+}
+
 fn floating(s: u64, end: u64, wide: bool) -> f64 {
     if end != 0 {
         ptr::write_u64(end, s);
@@ -279,34 +285,56 @@ pub extern "C" fn _ui64toa_s(value: u64, buf: u64, size: u64, radix: i32) -> i32
 /// in them ("_itoa_s, _itow_s functions", Microsoft Learn).
 #[unsafe(no_mangle)]
 pub extern "C" fn _ui64tow_s(value: u64, buf: u64, size: u64, radix: i32) -> i32 {
-    if buf == 0 || size == 0 {
-        return invalid::fail(EINVAL);
-    }
+    to_wide_text_s(value, false, buf, size, radix)
+}
+
+/// The wide `_s` forms (D796, D865): `crt::secure::int_text_s`'s checks and
+/// `crt::secure::int_text`'s digits, in UTF-16 units, `size` counted in
+/// them ("_itoa_s, _itow_s functions", Microsoft Learn).
+fn to_wide_text_s(v: u64, neg: bool, buf: u64, size: u64, radix: i32) -> i32 {
+    let mut text = [0u8; 66];
+    let len = if (2..=36).contains(&radix) { crt::secure::int_text(v, neg, radix as u32, &mut text) } else { 0 };
     let out = GuestPtr::<u16>::new(buf);
-    out.write(0);
-    if !(2..=36).contains(&radix) {
-        return invalid::fail(EINVAL);
-    }
-    let mut tmp = [0u8; 64];
-    let mut n = 0usize;
-    let mut v = value;
-    loop {
-        let d = (v % radix as u64) as u8;
-        tmp[n] = if d < 10 { b'0' + d } else { b'a' + d - 10 };
-        n += 1;
-        v /= radix as u64;
-        if v == 0 {
-            break;
+    match crt::secure::int_text_s(buf != 0, size, radix, len as u64) {
+        crt::secure::Outcome::Write { n, .. } => {
+            for (i, &c) in text[..n as usize].iter().enumerate() {
+                out.add(i).write(u16::from(c));
+            }
+            out.add(n as usize).write(0);
+            0
+        }
+        crt::secure::Outcome::Fail { errno: e, clear } => {
+            if clear {
+                out.write(0);
+            }
+            invalid::parameter();
+            errno::set(e);
+            e
         }
     }
-    if n as u64 + 1 > size {
-        invalid::parameter();
-        errno::set(ERANGE);
-        return ERANGE;
+}
+
+/// `errno_t _itow_s(int value, wchar_t *buffer, size_t size, int radix)`
+/// (D865): as `_itoa_s`, negative only in base 10, in UTF-16 units.
+#[unsafe(no_mangle)]
+pub extern "C" fn _itow_s(value: i32, buf: u64, size: u64, radix: i32) -> i32 {
+    if radix == 10 && value < 0 {
+        to_wide_text_s(u64::from(value.unsigned_abs()), true, buf, size, radix)
+    } else {
+        to_wide_text_s(u64::from(value as u32), false, buf, size, radix)
     }
-    for (i, &c) in tmp[..n].iter().rev().enumerate() {
-        out.add(i).write(u16::from(c));
-    }
-    out.add(n).write(0);
-    0
+}
+
+/// `errno_t _ltow_s(long value, wchar_t *buffer, size_t size, int radix)`
+/// (D865): `long` is 32 bits, so `_itow_s`.
+#[unsafe(no_mangle)]
+pub extern "C" fn _ltow_s(value: i32, buf: u64, size: u64, radix: i32) -> i32 {
+    _itow_s(value, buf, size, radix)
+}
+
+/// `errno_t _ultow_s(unsigned long value, wchar_t *buffer, size_t size, int
+/// radix)` (D865)
+#[unsafe(no_mangle)]
+pub extern "C" fn _ultow_s(value: u32, buf: u64, size: u64, radix: i32) -> i32 {
+    to_wide_text_s(u64::from(value), false, buf, size, radix)
 }
