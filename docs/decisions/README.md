@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-854 entries: 843 active, 11 superseded.
+856 entries: 845 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -336,7 +336,7 @@ is in `claude.md`, section "Decisions".
 | D309 | M9 Task 19: RtlUpcaseUnicodeChar is Windows' measured table | active | M9 | — | — | [D309-m9-task-19-rtlupcaseunicodechar-is-windows-measured-table.md](D309-m9-task-19-rtlupcaseunicodechar-is-windows-measured-table.md) |
 | D310 | The thread that ends the process is not waited for at teardown | active | M9 | — | — | [D310-the-thread-that-ends-the-process-is-not-waited-for-at-teardown.md](D310-the-thread-that-ends-the-process-is-not-waited-for-at-teardown.md) |
 | D311 | Registry commits skip the file check while the shared sequence and files generation stand (amends D304) | active | M9 | — | — | [D311-registry-commits-skip-the-file-check-while-the-shared-sequence-and-files-generation-stand.md](D311-registry-commits-skip-the-file-check-while-the-shared-sequence-and-files-generation-stand.md) |
-| D312 | Synchronous transfers skip the request table, and guest copies take fewer leases (amends D95, D255, D92, D106, D302) | active | M9 | D827 | — | [D312-synchronous-transfers-skip-the-request-table-and-guest-copies-take-fewer-leases.md](D312-synchronous-transfers-skip-the-request-table-and-guest-copies-take-fewer-leases.md) |
+| D312 | Synchronous transfers skip the request table, and guest copies take fewer leases (amends D95, D255, D92, D106, D302) | active | M9 | D827, D868 | — | [D312-synchronous-transfers-skip-the-request-table-and-guest-copies-take-fewer-leases.md](D312-synchronous-transfers-skip-the-request-table-and-guest-copies-take-fewer-leases.md) |
 | D313 | M9 Task 20: manifest parsing with xmlparser, its limits, and the compiled context format | active | M9 | D319 | — | [D313-m9-task-20-manifest-parsing-with-xmlparser-limits-and-the-compiled-context-format.md](D313-m9-task-20-manifest-parsing-with-xmlparser-limits-and-the-compiled-context-format.md) |
 | D314 | M9 Task 20: the process manifest, version, code page and DPI at startup (amends D59, D48) | active | M9 | D595, D799 | — | [D314-m9-task-20-the-process-manifest-version-code-page-and-dpi-at-startup-amends-d59-d48.md](D314-m9-task-20-the-process-manifest-version-code-page-and-dpi-at-startup-amends-d59-d48.md) |
 | D315 | M9 Task 20: activation contexts: handles, stacks, cookies and inheritance | active | M9 | D685, D687 | — | [D315-m9-task-20-activation-contexts-handles-stacks-cookies-and-inheritance.md](D315-m9-task-20-activation-contexts-handles-stacks-cookies-and-inheritance.md) |
@@ -879,5 +879,7 @@ is in `claude.md`, section "Decisions".
 | D864 | M11: UCRT's T size prefix with s and c takes the format string's width | active | M11 | — | — | [D864-m11-ucrt-s-t-size-prefix-with-s-and-c-takes-the-format-string-s-width.md](D864-m11-ucrt-s-t-size-prefix-with-s-and-c-takes-the-format-string-s-width.md) |
 | D865 | M11: the CRT functions mfc140u imports: heap in place, wide and multibyte strings, wide stream text, secure conversions | active | M11 | — | — | [D865-m11-the-crt-functions-mfc140u-imports-heap-in-place-wide-and-multibyte-strings-wide-stream-text-secure-conversions.md](D865-m11-the-crt-functions-mfc140u-imports-heap-in-place-wide-and-multibyte-strings-wide-stream-text-secure-conversions.md) |
 | D866 | Each Steam launch writes minwine's output to a log file in the prefix, and vkd3d-proton logs beside DXVK (amends D813, D823) | active | M11 | — | — | [D866-each-steam-launch-writes-minwine-s-output-to-a-log-file-in-the-prefix-and-vkd3d-proton-logs-beside-dxvk-amends-d813-d823.md](D866-each-steam-launch-writes-minwine-s-output-to-a-log-file-in-the-prefix-and-vkd3d-proton-logs-beside-dxvk-amends-d813-d823.md) |
+| D867 | A path attribute query looks up the host without the NT-layer lock | active | M11 | — | — | [D867-path-attribute-host-lookup-outside-the-nt-layer-lock.md](D867-path-attribute-host-lookup-outside-the-nt-layer-lock.md) |
+| D868 | A reply's outputs are written under one ownership lease (amends D312) | active | M11 | — | — | [D868-a-reply-s-outputs-are-written-under-one-ownership-lease.md](D868-a-reply-s-outputs-are-written-under-one-ownership-lease.md) |
 
 <!-- index:end -->

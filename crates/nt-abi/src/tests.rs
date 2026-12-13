@@ -525,6 +525,43 @@ fn complete_reports_unwritable_outputs() {
 }
 
 #[test]
+fn complete_stops_a_multi_output_reply_at_the_first_fault() {
+    // Up to the inline batch's four parts and past it (a heap batch): the
+    // outputs before the bad one are written, the ones after it are not,
+    // and the status is ACCESS_VIOLATION whatever the reply's own.
+    for (count, bad) in [(2, 1), (3, 1), (4, 3), (6, 1), (6, 4)] {
+        let m = mem();
+        let mut outputs: Vec<Output> =
+            (0..count).map(|i| Output::new(OUT + 8 * i as u64, vec![0xA0 + i as u8; 4])).collect();
+        outputs[bad].addr = 0x99_0000;
+        let r = NtReply::Out { status: NtStatus::BUFFER_OVERFLOW, outputs };
+        assert_eq!(complete(&r, &m), Completion { status: NtStatus::ACCESS_VIOLATION, orphan: None }, "{count}/{bad}");
+        for i in 0..count {
+            let want = if i < bad { [0xA0 + i as u8; 4] } else { [0; 4] };
+            assert_eq!(m.read_vec(OUT + 8 * i as u64, 4).unwrap(), want, "{count}/{bad}: output {i}");
+        }
+    }
+    // A wrapping address faults too; an empty output is written anywhere.
+    let m = mem();
+    let r = NtReply::Out {
+        status: NtStatus::SUCCESS,
+        outputs: vec![
+            Output::new(OUT, vec![1; 4]),
+            Output::new(u64::MAX - 1, vec![2; 4]),
+            Output::new(OUT + 8, vec![3; 4]),
+        ],
+    };
+    assert_eq!(complete(&r, &m).status, NtStatus::ACCESS_VIOLATION);
+    assert_eq!(m.read_vec(OUT, 12).unwrap(), [1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]);
+    let r = NtReply::Out {
+        status: NtStatus::SUCCESS,
+        outputs: vec![Output::new(0, Vec::new()), Output::new(OUT, vec![4; 4]), Output::new(u64::MAX, Vec::new())],
+    };
+    assert_eq!(complete(&r, &m).status, NtStatus::SUCCESS);
+    assert_eq!(m.read_vec(OUT, 4).unwrap(), [4; 4]);
+}
+
+#[test]
 fn complete_created_handle() {
     let m = mem();
     let r = NtReply::Created {

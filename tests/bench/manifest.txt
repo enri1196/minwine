@@ -54,6 +54,9 @@ gdi-stretchdib-8bpp           ready     guest   bench_gdi_stretchdib.exe  2000
 wait-signalled                ready     guest   bench_wait_signalled.exe  1000000
 file-read-4k                  ready     guest   bench_file_read_4k.exe    200000
 file-read-1m                  ready     guest   bench_file_read_1m.exe    5000
+# The paired overlapped read of file-read-4k: the same cached 4 KiB read on a
+# FILE_FLAG_OVERLAPPED handle, waited on with GetOverlappedResult.
+file-read-4k-overlapped       ready     guest   bench_file_read_overlapped_4k.exe 200000
 file-open-close               ready     guest   bench_file_open_close.exe 50000
 vk-set-viewport               ready     guest   bench_vk_viewport.exe     200000
 vk-bind-descriptor-sets       ready     guest   bench_vk_bind_sets.exe    200000

@@ -2013,12 +2013,23 @@ pub fn complete(reply: &NtReply, mem: &dyn GuestMemory) -> Completion {
     match reply {
         NtReply::Status(s) => done(*s),
         NtReply::Out { status, outputs } => {
-            for o in outputs {
-                if let Err(e) = mem.write(o.addr, &o.data) {
-                    return done(e.into());
+            // One batch: the writes `write` would make one by one, in order,
+            // stopping at the first fault with the earlier ones kept, under
+            // one ownership lease for the reply (D312).
+            const INLINE: usize = 4;
+            let r = if outputs.len() <= INLINE {
+                let mut parts: [(u64, &[u8]); INLINE] = [(0, &[]); INLINE];
+                for (p, o) in parts.iter_mut().zip(outputs) {
+                    *p = (o.addr, &o.data);
                 }
+                mem.write_parts(&parts[..outputs.len()])
+            } else {
+                mem.write_parts(&outputs.iter().map(|o| (o.addr, &o.data[..])).collect::<Vec<_>>())
+            };
+            match r {
+                Ok(()) => done(*status),
+                Err(e) => done(e.into()),
             }
-            done(*status)
         }
         NtReply::Created { handle, handle_out, io_status, information } => {
             if let Err(e) = mem.write_u64(handle_out.addr(), handle.0) {
