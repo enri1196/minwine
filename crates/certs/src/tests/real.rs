@@ -12,8 +12,9 @@ use super::{Rc, collect, now};
 use crate::cert::Cert;
 use crate::name::{self, Para};
 use crate::pe::Image;
+use crate::pem::{HOST_BUNDLES, base64_decode, certificate_blocks};
 use crate::pkcs7::SignedData;
-use crate::roots::{Anchor, pinned};
+use crate::roots::{Anchor, Usages, pinned};
 use crate::trust::{Policy, verify_file};
 use crate::{CERT_KEY_IDENTIFIER_PROP_ID, Property, property, status};
 
@@ -102,6 +103,66 @@ fn sumatrapdf_verifies_and_names_its_signer() {
     let only: Vec<Anchor<'static>> =
         pinned().filter(|a| a.cert.subject != pinned().nth(3).unwrap().cert.subject).collect();
     assert_eq!(verify_file(&mut Rc, &bytes, &only, &Policy::of_flags(0, now())).result, status::TRUST_E_TIME_STAMP);
+}
+
+/// The host's CA bundle as `minwine run` finds it (D863): `SSL_CERT_FILE`,
+/// else the first of [`HOST_BUNDLES`] that exists; `None` without one.
+fn host_bundle() -> Option<(PathBuf, Vec<Vec<u8>>)> {
+    let path = match std::env::var_os("SSL_CERT_FILE").filter(|f| !f.is_empty()) {
+        Some(f) => PathBuf::from(f),
+        None => HOST_BUNDLES.iter().map(PathBuf::from).find(|p| p.exists())?,
+    };
+    let text = std::fs::read(&path).ok()?;
+    let mut out = Vec::new();
+    for block in certificate_blocks(&text) {
+        let mut der = std::vec![0u8; block.len()];
+        let n = base64_decode(block, &mut der)?;
+        der.truncate(n);
+        out.push(der);
+    }
+    Some((path, out))
+}
+
+/// Hogwarts Legacy's `steam_api64.dll` (Steamworks SDK 1.65, Valve's
+/// DigiCert-signed copy, D863) against the host's CA bundle: the user's own
+/// files, not in CI (`cargo test -p certs -- --ignored`), and a pass
+/// without them.
+#[test]
+#[ignore = "reads the user's Steam library and the host's CA bundle"]
+fn hogwarts_legacy_steam_api64_verifies_through_the_host_bundle() {
+    let Some(home) = std::env::var_os("HOME") else { return };
+    let path = Path::new(&home).join(
+        ".local/share/Steam/steamapps/common/Hogwarts Legacy/Engine/Binaries/ThirdParty/Steamworks/Steamv165/Win64/steam_api64.dll",
+    );
+    let Ok(bytes) = std::fs::read(&path) else {
+        std::eprintln!("skipped: no {}", path.display());
+        return;
+    };
+    let Some((bundle, ders)) = host_bundle() else {
+        std::eprintln!("skipped: no host CA bundle");
+        return;
+    };
+    let (_, _, display) = signer_strings(&bytes);
+    assert_eq!(display, "Valve Corp.");
+    // Before D863: the pinned roots only (the prefix's ROOT store is empty).
+    let v = verify_file(&mut Rc, &bytes, &anchors(), &Policy::of_flags(0, now()));
+    std::eprintln!("pinned roots only: {:#x}", v.result);
+    assert_eq!(v.result, status::TRUST_E_TIME_STAMP, "the timestamp's chain fails first");
+    let image = Image::parse(&bytes).unwrap();
+    let sd = SignedData::parse(image.signature).unwrap();
+    let signer = sd.find_cert(sd.signer(0).unwrap().sid).unwrap();
+    let want = crate::chain::Want { time: now(), purpose: Some(crate::oid::CODE_SIGNING) };
+    let chain = |a: &[Anchor<'_>]| crate::chain::verify(&mut Rc, &signer, sd.certificates(), a, want);
+    std::eprintln!("pinned roots only, the signer's chain: {:#x}", chain(&anchors()));
+    assert_eq!(chain(&anchors()), status::CERT_E_UNTRUSTEDROOT);
+    // After: the pinned roots and every root of the host's bundle, each for
+    // every usage, as wintrust reads them from the AuthRoot store.
+    let mut all = anchors();
+    all.extend(ders.iter().map(|d| Anchor { cert: Cert::parse(d).unwrap(), usages: Usages::All }));
+    let v = verify_file(&mut Rc, &bytes, &all, &Policy::of_flags(0, now()));
+    std::eprintln!("with {} ({} roots): {:#x}", bundle.display(), ders.len(), v.result);
+    assert_eq!(v.result, status::ERROR_SUCCESS, "{:#x}", v.result);
+    assert_eq!(chain(&all), status::ERROR_SUCCESS);
 }
 
 #[test]

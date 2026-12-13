@@ -412,6 +412,7 @@ pub fn teb(info: &TebInfo) -> Vec<u8> {
         thread_local_storage_pointer: 0,
         process_environment_block: info.peb,
         deallocation_stack: info.deallocation_stack,
+        current_locale: Teb::DEFAULT_LOCALE,
         ..Teb::default()
     }
     .write_to(&mut b);

@@ -171,6 +171,7 @@ gpu-driver = { path = "crates/gpu-driver", features = ["alloc"] }
 winsock = { path = "crates/winsock" }
 http-client = { path = "crates/http" }
 redist = { path = "crates/redist" }
+certs = { path = "crates/certs" }
 
 [profile.dev]
 panic = "unwind"

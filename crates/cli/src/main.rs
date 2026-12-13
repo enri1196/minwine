@@ -1,6 +1,7 @@
 //! `minwine`: run or inspect Windows x64 console programs.
 //!
 mod compat;
+mod host_roots;
 mod prefix;
 mod shared_profile;
 
@@ -364,6 +365,11 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
     };
     let user = o.user.clone().or_else(|| std::env::var("USER").ok());
     let prefix = prefix::Prefix::new(&path, user.as_deref())?;
+    // D863: the host's CA bundle as the prefix's AuthRoot store, which
+    // wintrust trusts beside the pinned roots.
+    if let Some(line) = host_roots::import(&path, &prefix.user) {
+        eprintln!("minwine: {line}");
+    }
     if o.system32.is_none()
         && let Some(source) = default_system32()
     {

@@ -52,9 +52,15 @@ crate::abi_struct! {
         pub thread_local_storage_pointer: u64 = 0x58,
         pub process_environment_block: u64 = 0x60,
         pub last_error_value: u32 = 0x68,
-        /// `CountOfOwnedCriticalSections` to `WorkingOnBehalfTicket`
+        /// `CountOfOwnedCriticalSections` to `WOW32Reserved`.
+        pub _r3: [u8; 0x9C] = 0x6C,
+        /// `LCID CurrentLocale`: the thread's locale, which
+        /// `GetThreadLocale` answers and `SetThreadLocale` sets (D862; phnt's
+        /// name and offset, the field's use inferred).
+        pub current_locale: u32 = 0x108,
+        /// `FpSoftwareStatusRegister` to `WorkingOnBehalfTicket`
         /// (`ActivationStack` at 0x290 among them).
-        pub _r3: [u8; 0x254] = 0x6C,
+        pub _r3b: [u8; 0x1B4] = 0x10C,
         /// `NTSTATUS ExceptionCode`: what `KiRaiseUserExceptionDispatcher`
         /// raises (M7).
         pub exception_code: u32 = 0x2C0,
@@ -129,6 +135,11 @@ impl Teb {
     /// while the thread is a fiber, from `ConvertThreadToFiber` to
     /// `ConvertFiberToThread`.
     pub const HAS_FIBER_DATA: u16 = 1 << 2;
+    /// A new thread's `CurrentLocale` (D862): the user's default LCID,
+    /// English (United States), minwine's only locale (D107), which
+    /// `GetUserDefaultLCID` answers and Windows' `GetThreadLocale` answered
+    /// on a fresh thread (focus probe run r3, `thread-locale 0x409`).
+    pub const DEFAULT_LOCALE: u32 = 0x409;
 }
 
 impl Default for Teb {
@@ -148,7 +159,9 @@ impl Default for Teb {
             thread_local_storage_pointer: 0,
             process_environment_block: 0,
             last_error_value: 0,
-            _r3: [0; 0x254],
+            _r3: [0; 0x9C],
+            current_locale: 0,
+            _r3b: [0; 0x1B4],
             exception_code: 0,
             _pad0: 0,
             activation_context_stack_pointer: 0,

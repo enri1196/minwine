@@ -790,6 +790,8 @@ EnumSystemLocalesW = k32_EnumSystemLocalesW
 CompareStringOrdinal = k32_CompareStringOrdinal
 GetUserDefaultLCID = k32_GetUserDefaultLCID
 IsValidLocale = k32_IsValidLocale
+GetThreadLocale = k32_GetThreadLocale
+SetThreadLocale = k32_SetThreadLocale
 GetUserDefaultLocaleName = k32_GetUserDefaultLocaleName
 GetSystemDefaultLocaleName = k32_GetSystemDefaultLocaleName
 LocaleNameToLCID = k32_LocaleNameToLCID
@@ -885,6 +887,33 @@ OpenJobObjectA
 OpenJobObjectW
 SetInformationJobObject
 GetNumaNodeProcessorMask
+; D862: kernel32's own, as on Windows (native run 49113584341): the win.ini
+; profile functions over the private-profile ones, and the local and global
+; atom functions.
+GetProfileIntA
+GetProfileIntW
+GetProfileSectionA
+GetProfileSectionW
+GetProfileStringA
+GetProfileStringW
+WriteProfileSectionA
+WriteProfileSectionW
+WriteProfileStringA
+WriteProfileStringW
+AddAtomA
+AddAtomW
+DeleteAtom
+FindAtomA
+FindAtomW
+GetAtomNameA
+GetAtomNameW
+GlobalAddAtomA
+GlobalAddAtomW
+GlobalDeleteAtom
+GlobalFindAtomA
+GlobalFindAtomW
+GlobalGetAtomNameA
+GlobalGetAtomNameW
 ; D798: kernelbase's (processthreads, debug-l1, psapi-ansi).
 DebugBreak = k32_DebugBreak
 GetPriorityClass = k32_GetPriorityClass

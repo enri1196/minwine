@@ -288,6 +288,8 @@ fn teb_fields_and_null_tls_pointer() {
     assert_eq!(t.last_error_value, 0);
     assert_eq!(t.deallocation_stack, 0x10_0000);
     assert_eq!(t.tls_slots, [0; 64]);
+    assert_eq!(t.current_locale, 0x409, "the user's default LCID (D862)");
+    assert_eq!(u32::from_le_bytes(b[0x108..0x10C].try_into().unwrap()), 0x409, "CurrentLocale is at 0x108");
     assert!(b[Teb::SIZE..].iter().all(|&x| x == 0), "minwine's slots past the structure start NULL");
 }
 

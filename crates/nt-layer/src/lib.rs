@@ -2140,6 +2140,7 @@ fn known_file_class(class: u32) -> bool {
 mod tests;
 
 pub mod accels;
+pub mod atoms;
 pub mod clipboard;
 pub mod cursors;
 pub mod dinput;

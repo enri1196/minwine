@@ -1,9 +1,10 @@
 //! Our wintrust.dll (M9 Task 46 step 3, D739 §4): `WinVerifyTrust` with
 //! `WINTRUST_ACTION_GENERIC_VERIFY_V2` on a file. The verdict is
 //! `crates/certs`' (`certs::trust`): the PE digest, the signer, the
-//! timestamp and the chain, offline. The trusted roots are the pinned ones
-//! and the machine's root store, read from the registry at each call
-//! (D739 §5). Hashes and signatures go through bcrypt.dll ([`Bcrypt`]).
+//! timestamp and the chain, offline. The trusted roots are the pinned ones,
+//! the machine's root store (D739 §5) and its `AuthRoot` store, the host's
+//! CA bundle that `minwine run` puts there (D863), read from the registry at
+//! each call. Hashes and signatures go through bcrypt.dll ([`Bcrypt`]).
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -57,8 +58,8 @@ const KEY_BASIC_INFORMATION: u32 = 0;
 const KEY_VALUE_PARTIAL_INFORMATION: u32 = 2;
 const STATUS_BUFFER_OVERFLOW: u32 = 0x8000_0005;
 const STATUS_BUFFER_TOO_SMALL: u32 = 0xC000_0023;
-/// Root store entries read, and the largest `Blob` taken.
-const MAX_ROOTS: u32 = 256;
+/// Entries read from each store, and the largest `Blob` taken.
+const MAX_ROOTS: u32 = 1024;
 const MAX_BLOB: usize = 1 << 16;
 
 type Bytes = Vec<u8, ProcessHeap>;
@@ -83,6 +84,8 @@ const fn wide<const N: usize>(s: &str) -> [u16; N] {
 }
 
 static ROOT_STORE: [u16; 73] = wide(r"\Registry\Machine\SOFTWARE\Microsoft\SystemCertificates\ROOT\Certificates");
+static AUTH_ROOT_STORE: [u16; 77] =
+    wide(r"\Registry\Machine\SOFTWARE\Microsoft\SystemCertificates\AuthRoot\Certificates");
 static BLOB: [u16; 4] = wide("Blob");
 
 /// bcrypt.dll's exports for `certs::bcrypt`.
@@ -203,10 +206,18 @@ fn query(mut call: impl FnMut(&mut Bytes, &mut u32) -> u32) -> Option<Bytes> {
     }
 }
 
-/// The `Blob` values of the machine's root store (D739 §5).
+/// The `Blob` values of the machine's root stores: `ROOT` (D739 §5) and
+/// `AuthRoot` (D863).
 fn machine_roots() -> Vec<Bytes, ProcessHeap> {
     let mut out = Vec::new_in(ProcessHeap::new());
-    let Some(store) = open_key(0, &ROOT_STORE) else { return out };
+    store_blobs(&ROOT_STORE, &mut out);
+    store_blobs(&AUTH_ROOT_STORE, &mut out);
+    out
+}
+
+/// Append the `Blob` values of the store at `path`.
+fn store_blobs(path: &[u16], out: &mut Vec<Bytes, ProcessHeap>) {
+    let Some(store) = open_key(0, path) else { return };
     for i in 0..MAX_ROOTS {
         let Some(info) = query(|b, got| {
             k::NtEnumerateKey(store.0, i, KEY_BASIC_INFORMATION, b.as_mut_ptr() as u64, b.len() as u32, addr_of(got))
@@ -245,7 +256,6 @@ fn machine_roots() -> Vec<Bytes, ProcessHeap> {
         }
         out.push(blob);
     }
-    out
 }
 
 /// What `WTD_STATEACTION_VERIFY` hands back: the verdict it reached.

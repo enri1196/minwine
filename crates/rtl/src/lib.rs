@@ -33,11 +33,13 @@
 //! - [`account`], the names of the well-known accounts (D844);
 //! - [`privilege`], privilege names and their LUIDs (D798);
 //! - [`stackwalk`], the guest call stack of a fatal end, for minwine's
-//!   diagnostic (D843).
+//!   diagnostic (D843);
+//! - [`atom`], the naming rules of atom tables (D862).
 
 #![no_std]
 
 pub mod account;
+pub mod atom;
 pub mod bytechar;
 pub mod case;
 pub mod console;

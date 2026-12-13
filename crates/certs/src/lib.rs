@@ -6,6 +6,7 @@
 //!   attributes, `SpcIndirectDataContent` and `TSTInfo`.
 //! - [`name`]: `CertNameToStr` and `CertGetNameString`.
 //! - [`pe`]: a PE's attribute certificate table and Authenticode digest.
+//! - [`pem`]: PEM certificate bundles (the host's CA bundle, D863).
 //! - [`crypto`]: hashes and signature checks through the caller's
 //!   [`crypto::Crypto`] (bcrypt.dll's exports in the guest).
 //! - [`chain`], [`roots`], [`trust`]: chains to the pinned roots and the
@@ -29,6 +30,7 @@ pub mod layout;
 pub mod name;
 pub mod oid;
 pub mod pe;
+pub mod pem;
 pub mod pkcs7;
 pub mod roots;
 pub mod status;

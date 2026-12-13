@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-07
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D863
 - **Superseded by:** —
 
 **Decision.** crypt32.dll and wintrust.dll become guest DLLs and leave

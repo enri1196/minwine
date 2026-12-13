@@ -1,0 +1,10 @@
+# M11, D864 (tests/guest-progs/m11_printf_tsize.c): UCRT's `T` size
+# prefix with `s` and `c`, an argument as wide as the format string, in
+# sprintf_s, _snprintf_s, swprintf_s, _snwprintf_s,
+# __stdio_common_vsnwprintf_s (options 4 and 0) and the _p functions.
+# mfc140u.dll's _snwprintf_s(L"%TsMFC140%Ts.DLL") call, observed in The
+# Last of Us Part I run r24. Learn's "Format specification syntax: printf
+# and wprintf functions" lists no `T`; the rule is inferred (D864) and the
+# oracle agrees with it.
+exe = m11_printf_tsize.exe
+since = M10

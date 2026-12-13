@@ -863,7 +863,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   timestamps and the chain to four pinned public roots (the ones that
   anchor the selected programs) or the machine's root store in the
   registry, offline (revocation is never fetched). Notepad++'s and
-  SumatraPDF's own signatures verify. Then (D740): version.dll's
+  SumatraPDF's own signatures verify. Since D863 every root of the host's
+  CA bundle is trusted too: `minwine run` copies the bundle into the
+  prefix's `AuthRoot` store, so Hogwarts Legacy's DigiCert-signed
+  `steam_api64.dll` verifies. Then (D740): version.dll's
   GetFileVersionInfoW/SizeW and VerQueryValueW, GetPrivateProfileSectionNamesW
   and GetPrivateProfileIntW, the application-restart registration,
   PathMatchSpecW, AssocQueryStringW (the command string) and
@@ -1141,6 +1144,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   (`UiaClientsAreListening` FALSE, the raise calls S_OK; no host provider
   objects, E_NOTIMPL). `mfplat.dll`, `mf.dll` and `mfreadwrite.dll` are
   absent DLLs (D735).
+- mfc140u's missing KERNEL32 imports (M11, D862): the win.ini profile
+  functions (`GetProfileInt`, `GetProfileString`, `GetProfileSection`,
+  `WriteProfileString`, `WriteProfileSection`) over the private-profile
+  ones; local and global atom tables (`AddAtom`, `FindAtom`, `DeleteAtom`,
+  `GetAtomName` and their `Global` forms), the global one shared with
+  window property names (D378) and kept per process; and
+  `GetThreadLocale`/`SetThreadLocale` over the TEB's `CurrentLocale`
+  (0x409, en-US only).
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

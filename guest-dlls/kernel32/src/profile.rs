@@ -591,6 +591,81 @@ pub extern "system" fn WritePrivateProfileSectionA(section: u64, string: u64, na
     WritePrivateProfileSectionW(addr(&s), w.as_ptr() as u64, addr(&f))
 }
 
+// ------------------------------------------------------------ win.ini (D862)
+//
+// `GetProfile*` and `WriteProfile*` are the private-profile functions on
+// win.ini in the Windows directory (Learn), which a NULL file name names
+// here ([`file_name`]). Learn's `IniFileMapping` redirection of win.ini's
+// sections to the registry is not consulted, as for the private-profile
+// functions (`limit profile-ini-mapping`): with no win.ini, every value is
+// the caller's default.
+
+/// `UINT GetProfileIntW(LPCWSTR lpAppName, LPCWSTR lpKeyName, INT nDefault)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetProfileIntW(section: u64, key: u64, default: i32) -> u32 {
+    GetPrivateProfileIntW(section, key, default, 0)
+}
+
+/// `UINT GetProfileIntA(LPCSTR lpAppName, LPCSTR lpKeyName, INT nDefault)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetProfileIntA(section: u64, key: u64, default: i32) -> u32 {
+    GetPrivateProfileIntA(section, key, default, 0)
+}
+
+/// `DWORD GetProfileStringW(LPCWSTR lpAppName, LPCWSTR lpKeyName, LPCWSTR
+/// lpDefault, LPWSTR lpReturnedString, DWORD nSize)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetProfileStringW(section: u64, key: u64, default: u64, out: u64, size: u32) -> u32 {
+    GetPrivateProfileStringW(section, key, default, out, size, 0)
+}
+
+/// `DWORD GetProfileStringA(LPCSTR lpAppName, LPCSTR lpKeyName, LPCSTR
+/// lpDefault, LPSTR lpReturnedString, DWORD nSize)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetProfileStringA(section: u64, key: u64, default: u64, out: u64, size: u32) -> u32 {
+    GetPrivateProfileStringA(section, key, default, out, size, 0)
+}
+
+/// `DWORD GetProfileSectionW(LPCWSTR lpAppName, LPWSTR lpReturnedString,
+/// DWORD nSize)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetProfileSectionW(section: u64, out: u64, size: u32) -> u32 {
+    GetPrivateProfileSectionW(section, out, size, 0)
+}
+
+/// `DWORD GetProfileSectionA(LPCSTR lpAppName, LPSTR lpReturnedString,
+/// DWORD nSize)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetProfileSectionA(section: u64, out: u64, size: u32) -> u32 {
+    GetPrivateProfileSectionA(section, out, size, 0)
+}
+
+/// `BOOL WriteProfileStringW(LPCWSTR lpAppName, LPCWSTR lpKeyName, LPCWSTR
+/// lpString)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn WriteProfileStringW(section: u64, key: u64, string: u64) -> u32 {
+    WritePrivateProfileStringW(section, key, string, 0)
+}
+
+/// `BOOL WriteProfileStringA(LPCSTR lpAppName, LPCSTR lpKeyName, LPCSTR
+/// lpString)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn WriteProfileStringA(section: u64, key: u64, string: u64) -> u32 {
+    WritePrivateProfileStringA(section, key, string, 0)
+}
+
+/// `BOOL WriteProfileSectionW(LPCWSTR lpAppName, LPCWSTR lpString)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn WriteProfileSectionW(section: u64, string: u64) -> u32 {
+    WritePrivateProfileSectionW(section, string, 0)
+}
+
+/// `BOOL WriteProfileSectionA(LPCSTR lpAppName, LPCSTR lpString)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn WriteProfileSectionA(section: u64, string: u64) -> u32 {
+    WritePrivateProfileSectionA(section, string, 0)
+}
+
 /// `BOOL GetStringTypeExA(LCID Locale, DWORD dwInfoType, LPCSTR lpSrcStr,
 /// int cchSrc, LPWORD lpCharType)` (D740 item 6): kernel32's own
 /// (`api-ms-win-core-localization-ansi` is hosted by kernel32). Each byte

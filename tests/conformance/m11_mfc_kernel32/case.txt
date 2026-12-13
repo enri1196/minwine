@@ -1,0 +1,14 @@
+# M11, D862, self-checking (tests/guest-progs/m11_mfc_kernel32.c): the
+# KERNEL32 functions Microsoft's mfc140u.dll imports that minwine lacked
+# (The Last of Us Part I): the win.ini profile functions over the
+# private-profile ones, the local and global atom functions (integer atoms,
+# reference counts, names, the global table shared with window properties
+# as focus probe run r3 shows, D378), and GetThreadLocale/SetThreadLocale
+# (run r3 thread-locale 0x409). No golden (D49): the error codes D862
+# labels inferred and the per-process global table are minwine's answers,
+# and no native run has been made.
+exe = m11_mfc_kernel32.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

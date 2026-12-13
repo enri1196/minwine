@@ -1,0 +1,11 @@
+sprintf_s %Ts: ok
+sprintf_s %Tc: ok
+_snprintf_s %Ts %Tc: ok
+swprintf_s %Ts: ok
+swprintf_s %Tc: ok
+_snwprintf_s MFC's name: ok
+__stdio_common_vsnwprintf_s options 4: ok
+__stdio_common_vsnwprintf_s options 0: ok
+_sprintf_p %2$Ts %1$Ts: ok
+_swprintf_p %2$Ts %1$Ts: ok
+failures: 0

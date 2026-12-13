@@ -335,7 +335,11 @@ pub const MONITOR_DEVICE: u32 = 118;
 /// past the last. gdi32's D3DKMT functions'; it gives the thread no
 /// message queue.
 pub const ADAPTER: u32 = 119;
-pub const LAST: u32 = ADAPTER;
+/// `[selector, table, ...]`: the process's atom tables ([`atom`] selectors,
+/// M11, D862). kernel32's, not user32's: it gives the thread no message
+/// queue.
+pub const ATOM: u32 = 120;
+pub const LAST: u32 = ATOM;
 
 crate::abi_struct! {
     #[layout(size = 40, no_padding, plain)]
@@ -2082,6 +2086,29 @@ pub mod prop {
     /// `[buffer*, capacity]` (name: a string atom): the atom's name with a
     /// NUL, at most `capacity` units; the value is its length.
     pub const ATOM_NAME: u64 = 4;
+}
+
+/// [`ATOM`] selectors (D862): `[selector, table, ...]`, the table
+/// [`atom::LOCAL`] or [`atom::GLOBAL`].
+pub mod atom {
+    /// The process's local atom table (`AddAtom`).
+    pub const LOCAL: u64 = 0;
+    /// The process's global atom table (`GlobalAddAtom`), which window
+    /// properties' names share (D378).
+    pub const GLOBAL: u64 = 1;
+    /// `[name, units]`: AddAtom. `name` is an atom when at most 0xFFFF,
+    /// else the address of `units` UTF-16 units (no NUL). The value is the
+    /// atom.
+    pub const ADD: u64 = 0;
+    /// `[name, units]`: FindAtom, as [`ADD`] without adding.
+    pub const FIND: u64 = 1;
+    /// `[atom]`: DeleteAtom; the value is 0.
+    pub const DELETE: u64 = 2;
+    /// `[atom, buffer*]`: the atom's name (`#n` for an integer atom) and a
+    /// NUL into a buffer of [`NAME_UNITS`] units; the value is its length.
+    pub const NAME: u64 = 3;
+    /// The units of [`NAME`]'s buffer: the longest name and its NUL.
+    pub const NAME_UNITS: usize = 256;
 }
 
 crate::abi_struct! {

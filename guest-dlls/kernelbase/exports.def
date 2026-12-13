@@ -834,6 +834,9 @@ EnumSystemLocalesW
 CompareStringOrdinal
 GetUserDefaultLCID
 IsValidLocale
+; D862: the thread locale (TEB CurrentLocale).
+GetThreadLocale
+SetThreadLocale
 GetUserDefaultLocaleName
 GetSystemDefaultLocaleName
 LocaleNameToLCID

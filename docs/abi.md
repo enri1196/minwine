@@ -5875,3 +5875,25 @@ Two diagnostics, off unless minwine's host environment sets them.
   `atiadlxx.dll`; it exports only `AmdExtD3DCreateInterface`, which
   answers `E_NOINTERFACE` with a NULL object for every interface id
   (`E_POINTER` for a NULL `ppvObject`, `E_INVALIDARG` for a NULL `riid`).
+
+## M11 atom tables and the thread locale (D862)
+
+- **Operation 120** (`nt_types::window::ATOM`, `LAST` is now 120,
+  `[selector, table, a, b]`), kernel32's; like `POWER` (D436) it does not
+  make the thread a GUI thread's. `table` is `atom::LOCAL` (0, the
+  process's local table) or `atom::GLOBAL` (1, the window atom table of
+  D378, so window property names are global atoms). Selectors
+  (`nt_types::window::atom`):
+  - `ADD` (0) and `FIND` (1), `[name, units]`: `name` at most 0xFFFF is an
+    atom (`MAKEINTATOM`); otherwise it points at `units` UTF-16 units
+    without a NUL (kernel32 copies the string and converts ANSI names
+    first; at most `NAME_UNITS`, 256, are read). The value is the atom.
+  - `DELETE` (2), `[atom]`: one reference less; the value is 0.
+  - `NAME` (3), `[atom, buffer*]`: the atom's name and a NUL into a
+    buffer of `NAME_UNITS` units (`#n` for an integer atom); the value is
+    its length.
+  - Failures are Win32 errors: 87 (bad integer name, name over 255, atom
+    0), 123 (empty name), 2 (not found), 6 (stale atom), 8 (table full).
+- **`TEB.CurrentLocale`** (x64 offset 0x108, the phnt name): the thread
+  locale `GetThreadLocale` reads and `SetThreadLocale` writes. The loader
+  sets it to 0x409 in every new TEB (`Teb::DEFAULT_LOCALE`).

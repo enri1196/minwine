@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-849 entries: 838 active, 11 superseded.
+852 entries: 841 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -751,7 +751,7 @@ is in `claude.md`, section "Decisions".
 | D736 | bcryptprimitives.dll's ProcessPrng moves from M11 to M9 (amends D195, D568) | active | M9 | D742 | — | [D736-bcryptprimitives-processprng-moves-from-m11-to-m9-amends-d195-d568.md](D736-bcryptprimitives-processprng-moves-from-m11-to-m9-amends-d195-d568.md) |
 | D737 | M9 Task 46: msimg32, sensapi, InternetCrackUrl, GetUserProfileDirectoryW and ProcessPrng | active | M9 | D835 | — | [D737-m9-task-46-msimg32-sensapi-internetcrackurl-getuserprofiledirectoryw-and-processprng.md](D737-m9-task-46-msimg32-sensapi-internetcrackurl-getuserprofiledirectoryw-and-processprng.md) |
 | D738 | M9 Task 46 step 2: the functions the runs reach, and oleaut32's error-info recursion | active | M9 | D747, D794, D798, D828, D832 | — | [D738-m9-task-46-step-2-the-functions-the-runs-reach-and-oleaut32-s-error-info-recursion.md](D738-m9-task-46-step-2-the-functions-the-runs-reach-and-oleaut32-s-error-info-recursion.md) |
-| D739 | M9 Task 46 step 3: crypt32's signed-message subset and wintrust's Authenticode verification (amends D735) | active | M9 | — | — | [D739-m9-task-46-step-3-crypt32-s-signed-message-subset-and-wintrust-s-authenticode-verification.md](D739-m9-task-46-step-3-crypt32-s-signed-message-subset-and-wintrust-s-authenticode-verification.md) |
+| D739 | M9 Task 46 step 3: crypt32's signed-message subset and wintrust's Authenticode verification (amends D735) | active | M9 | D863 | — | [D739-m9-task-46-step-3-crypt32-s-signed-message-subset-and-wintrust-s-authenticode-verification.md](D739-m9-task-46-step-3-crypt32-s-signed-message-subset-and-wintrust-s-authenticode-verification.md) |
 | D740 | M9 Task 46 step 3: the functions the runs reach after crypt32 and wintrust | active | M9 | D798 | — | [D740-m9-task-46-step-3-the-functions-the-runs-reach-after-crypt32-and-wintrust.md](D740-m9-task-46-step-3-the-functions-the-runs-reach-after-crypt32-and-wintrust.md) |
 | D741 | Target runs use the release engine; GDI blit fast paths and presenting a frame copy | active | M9 | D821 | — | [D741-target-runs-use-the-release-engine-gdi-blit-fast-paths-and-presenting-a-frame-copy.md](D741-target-runs-use-the-release-engine-gdi-blit-fast-paths-and-presenting-a-frame-copy.md) |
 | D742 | M9 Task 46: corpus confirmation; fd, 7za, busybox64u, bat, lz4 and ninja lose needs=M9, rg loses needs=M11 (amends D179, D195, D736) | active | M9 | — | — | [D742-m9-task-46-corpus-confirmation-fd-7za-busybox64u-bat-lz4-and-ninja-lose-needs-m9-rg-loses-needs-m11.md](D742-m9-task-46-corpus-confirmation-fd-7za-busybox64u-bat-lz4-and-ninja-lose-needs-m9-rg-loses-needs-m11.md) |
@@ -874,5 +874,8 @@ is in `claude.md`, section "Decisions".
 | D859 | M11: Microsoft's mfc140u.dll from the Visual C++ redistributable the user's Steam downloaded, and the prefix's System32 under the overlay (amends D444, D97) | active | M11 | — | — | [D859-m11-microsoft-s-mfc140u-dll-from-the-visual-c-redistributable-the-user-s-steam-downloaded-and-the-prefix-s-system32-under-the-overlay-amends-d444-d97.md](D859-m11-microsoft-s-mfc140u-dll-from-the-visual-c-redistributable-the-user-s-steam-downloaded-and-the-prefix-s-system32-under-the-overlay-amends-d444-d97.md) |
 | D860 | M11: kernel32 exports code where Windows' kernel32 has code, and forwarders with Windows' targets (amends D682) | active | M11 | — | — | [D860-m11-kernel32-exports-code-where-windows-kernel32-has-code-and-forwarders-with-windows-targets-amends-d682.md](D860-m11-kernel32-exports-code-where-windows-kernel32-has-code-and-forwarders-with-windows-targets-amends-d682.md) |
 | D861 | M11: GetProcessMitigationPolicy answers Windows' defaults for a default process | active | M11 | — | — | [D861-m11-getprocessmitigationpolicy-answers-windows-defaults-for-a-default-process.md](D861-m11-getprocessmitigationpolicy-answers-windows-defaults-for-a-default-process.md) |
+| D862 | M11: mfc140u's KERNEL32 imports: the win.ini profile forms, atom tables and the thread locale | active | M11 | — | — | [D862-m11-mfc140u-kernel32-imports-win-ini-profile-forms-atom-tables-and-the-thread-locale.md](D862-m11-mfc140u-kernel32-imports-win-ini-profile-forms-atom-tables-and-the-thread-locale.md) |
+| D863 | M11: the host's CA bundle becomes the prefix's AuthRoot store, trusted for code signing (amends D739) | active | M11 | — | — | [D863-m11-the-host-s-ca-bundle-becomes-the-prefix-s-authroot-store-trusted-for-code-signing-amends-d739.md](D863-m11-the-host-s-ca-bundle-becomes-the-prefix-s-authroot-store-trusted-for-code-signing-amends-d739.md) |
+| D864 | M11: UCRT's T size prefix with s and c takes the format string's width | active | M11 | — | — | [D864-m11-ucrt-s-t-size-prefix-with-s-and-c-takes-the-format-string-s-width.md](D864-m11-ucrt-s-t-size-prefix-with-s-and-c-takes-the-format-string-s-width.md) |
 
 <!-- index:end -->

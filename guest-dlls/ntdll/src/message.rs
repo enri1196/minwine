@@ -122,6 +122,7 @@ fn format_message(
         count_output: false,
         msvcrt_sizes: false,
         positional: false,
+        t_size: false,
     };
     let mut out = Buffer { addr: GuestPtr::new(buffer), cap: u64::from(size / 2), n: 0, insert_start: 0 };
     let insert = |ins: &Insert, put: &mut dyn FnMut(u16)| -> Result<(), Error> {

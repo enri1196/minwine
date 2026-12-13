@@ -35,6 +35,10 @@ steam-abi.workspace = true
 # bundle's SHA-256 in the prefix's marker.
 redist.workspace = true
 sha2.workspace = true
+# D863: the host's CA bundle as the prefix's AuthRoot store: certificates
+# checked by crates/certs, their SHA-1 the entries' names.
+certs.workspace = true
+sha1.workspace = true
 
 [dev-dependencies]
 redist = { workspace = true, features = ["fixtures"] }

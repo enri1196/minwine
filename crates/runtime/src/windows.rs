@@ -2019,6 +2019,10 @@ impl<H: Host> Runtime<H> {
         if let Some(r) = self.network_call(operation, a) {
             return r.map_err(Error::Win);
         }
+        // Nor do kernel32's atom functions (D862).
+        if let Some(r) = self.atom_call(operation, a) {
+            return r.map_err(Error::Win);
+        }
         // Nor does usp10's (D752).
         if let Some(r) = self.uniscribe_call(operation, a) {
             return r.map_err(Error::Win);

@@ -261,6 +261,33 @@ pub extern "system" fn IsValidLocale(lcid: u32, flags: u32) -> u32 {
     if lcid == 0x409 { TRUE } else { FALSE }
 }
 
+/// `LCID GetThreadLocale(void)` (D862): the TEB's `CurrentLocale`, which
+/// the host sets to the user's default LCID for each new thread
+/// (`Teb::DEFAULT_LOCALE`; focus probe run r3 `thread-locale 0x409`).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetThreadLocale() -> u32 {
+    use nt_types::abi::Teb;
+    field!(ptr::this_teb(), Teb.current_locale).read()
+}
+
+/// `BOOL SetThreadLocale(LCID Locale)` (D862): `LOCALE_USER_DEFAULT` and
+/// `LOCALE_SYSTEM_DEFAULT` are stored as the LCID they stand for (inferred),
+/// English (United States) and `LOCALE_INVARIANT` (Learn lists it) as
+/// given. Any other locale is FALSE with `ERROR_INVALID_PARAMETER` (the
+/// code inferred): minwine has no other locale (D107), where Windows takes
+/// any installed one.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetThreadLocale(lcid: u32) -> u32 {
+    use nt_types::abi::Teb;
+    let stored = match lcid {
+        0x400 | 0x800 | 0x409 => GetUserDefaultLCID(),
+        LOCALE_INVARIANT => LOCALE_INVARIANT,
+        _ => return fail(err::INVALID_PARAMETER),
+    };
+    field!(ptr::this_teb(), Teb.current_locale).write(stored);
+    TRUE
+}
+
 // ------------------------------------------------------------ D183: locale basics
 
 use crt::nls::{self, Info};

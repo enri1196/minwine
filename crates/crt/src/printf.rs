@@ -5,8 +5,8 @@
 //! units to an [`Out`]. It is generic over the unit type: `u8` for the
 //! narrow functions, `u16` for the wide ones. Format specifications are
 //! Windows': the `h`, `hh`, `l`, `ll`, `L`, `w`, `I`, `I32`, `I64`, `j`,
-//! `z` and `t` sizes, `%Z`, `%p` as 16 uppercase digits, `%n` only when
-//! enabled, and `long double` as `double`.
+//! `z` and `t` sizes, UCRT's `T` with `s` and `c` (D864), `%Z`, `%p` as 16
+//! uppercase digits, `%n` only when enabled, and `long double` as `double`.
 //!
 //! Padding follows UCRT: spaces before the prefix unless `-` or `0`, the
 //! prefix (sign, `0x`), zeros if `0` and not `-`, the text, then spaces if
@@ -81,6 +81,9 @@ pub struct Config {
     pub msvcrt_sizes: bool,
     /// `%n$` and `*n$` are accepted (`__stdio_common_v*printf_p`, D182).
     pub positional: bool,
+    /// UCRT's `T` size prefix is accepted: `%Ts` and `%Tc` take an
+    /// argument as wide as the format string (D864).
+    pub t_size: bool,
 }
 
 impl Config {
@@ -158,6 +161,8 @@ enum Size {
     LongDouble,
     /// `w`.
     Wide,
+    /// `T`: as wide as the format string (with `s` and `c` only).
+    Same,
 }
 
 /// The padded output of one conversion: `prefix` and the text, with
@@ -368,7 +373,8 @@ fn plan<C: Unit, E: Env>(fmt: u64, env: &E) -> Result<bool, Error> {
                 }
             }
         }
-        while matches!(at(p), 0x68 | 0x6c | 0x4c | 0x77 | 0x6a | 0x7a | 0x74 | 0x49 | 0x33 | 0x32 | 0x36 | 0x34) {
+        while matches!(at(p), 0x68 | 0x6c | 0x4c | 0x77 | 0x6a | 0x7a | 0x74 | 0x54 | 0x49 | 0x33 | 0x32 | 0x36 | 0x34)
+        {
             p += step;
         }
         let conv = at(p);
@@ -510,6 +516,10 @@ fn run<C: Unit, E: Env, O: Out<C>>(
                     size = Size::Ptr;
                     c = next(env, &mut p);
                 }
+                b'T' if cfg.t_size => {
+                    size = Size::Same;
+                    c = next(env, &mut p);
+                }
                 b'I' => {
                     let (a, b) = (peek(env, p, 0), peek(env, p, 1));
                     if a == u32::from(b'6') && b == u32::from(b'4') {
@@ -530,6 +540,10 @@ fn run<C: Unit, E: Env, O: Out<C>>(
             return Err(Error::Invalid);
         }
         let conv = c as u8;
+        // `T` goes with `s` and `c` only (D864).
+        if size == Size::Same && !matches!(conv, b's' | b'c') {
+            return Err(Error::Invalid);
+        }
         if let Some(n) = index {
             env.seek(n - 1);
         }
@@ -597,11 +611,13 @@ fn run<C: Unit, E: Env, O: Out<C>>(
 }
 
 /// Whether a `%c`/`%s` argument is wide. `upper` is `%C`/`%S`, which
-/// mean the other width.
+/// mean the other width; `T` is the format string's width whatever the
+/// options (D864).
 fn is_wide<C: Unit>(upper: bool, size: Size, cfg: &Config) -> bool {
     match size {
         Size::Short => false,
         Size::Long | Size::Wide => true,
+        Size::Same => C::WIDE,
         _ => {
             let natural = C::WIDE && cfg.options & LEGACY_WIDE_SPECIFIERS != 0;
             natural != upper
@@ -847,8 +863,14 @@ mod tests {
         }
     }
 
-    const CFG: Config =
-        Config { options: 0x24, mxcsr: 0x1f80, count_output: false, msvcrt_sizes: false, positional: false };
+    const CFG: Config = Config {
+        options: 0x24,
+        mxcsr: 0x1f80,
+        count_output: false,
+        msvcrt_sizes: false,
+        positional: false,
+        t_size: true,
+    };
 
     enum A<'a> {
         I(i64),
@@ -1051,5 +1073,34 @@ mod tests {
         let mut out: Vec<u8> = Vec::new();
         format(f, &mut m, &mut out, &CFG).unwrap();
         assert_eq!(out, b"[hell]");
+    }
+
+    #[test]
+    fn t_takes_the_format_string_s_width() {
+        use A::{I, S, W};
+        // Narrow: `%Ts` and `%Tc` are narrow, with width, precision and `-`.
+        assert_eq!(
+            p(
+                "[%Ts][%6Ts][%-6Ts|][%.2Ts][%Tc][%3Tc][%-3Tc|]",
+                &[S("abc"), S("abc"), S("abc"), S("abc"), I(b'x' as i64), I(b'y' as i64), I(b'z' as i64)]
+            ),
+            "[abc][   abc][abc   |][ab][x][  y][z  |]"
+        );
+        assert_eq!(p("[%Ts]", &[I(0)]), "[(null)]");
+        // Wide: wide whatever LEGACY_WIDE_SPECIFIERS says. MFC's own call
+        // (options 4, D864).
+        assert_eq!(wp("%TsMFC140%Ts.DLL", &[W(""), W("u")], 4), "MFC140u.DLL");
+        assert_eq!(wp("[%6Ts][%-4.2Ts|][%Tc]", &[W("ab"), W("xyz"), I(0x263a)], 0x24), "[    ab][xy  |][\u{263a}]");
+        assert_eq!(wp("[%Ts][%3Tc]", &[W("w"), I(b'q' as i64)], 0x20), "[w][  q]");
+        // With positions too.
+        let pos = Config { positional: true, ..CFG };
+        assert_eq!(run8("%2$Ts %1$Ts", &[S("b"), S("a")], pos).unwrap(), "a b");
+        // Only `s` and `c` take `T`; `S`, `C` and the rest are invalid.
+        for f in ["%TS", "%TC", "%Td", "%TZ", "%Tn", "%T"] {
+            assert_eq!(run8(f, &[S("a")], CFG), Err(Error::Invalid), "{f}");
+        }
+        // Without the option (msvcrt, ntdll) `T` is not a size.
+        let off = Config { t_size: false, ..CFG };
+        assert_eq!(run8("%Ts", &[S("a")], off), Err(Error::Invalid));
     }
 }

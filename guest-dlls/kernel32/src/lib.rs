@@ -7,14 +7,16 @@
 //! ([`resupdate`], M9 Task 41 slice 4), the write-watch entries (M9 Task
 //! 52, D730), and the Toolhelp module snapshots ([`toolhelp`]), the job
 //! objects ([`jobs`], D738, D798 item 6), the private profile files
-//! ([`profile`], D740, D798 item 1) and `GetNumaNodeProcessorMask` (D798
-//! item 4).
+//! ([`profile`], D740, D798 item 1; the win.ini forms, D862),
+//! `GetNumaNodeProcessorMask` (D798 item 4) and the atom functions
+//! ([`atom`], D862).
 
 #![no_std]
 #![allow(non_snake_case)]
 
 extern crate alloc;
 
+pub mod atom;
 mod imports;
 pub mod jobs;
 pub mod profile;

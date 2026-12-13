@@ -28,7 +28,14 @@ use crate::stdio::{self, Stream};
 const OPTIONS: u64 = LEGACY_MSVCRT_COMPATIBILITY | LEGACY_THREE_DIGIT_EXPONENTS | LEGACY_WIDE_SPECIFIERS;
 
 fn config() -> Config {
-    Config { options: OPTIONS, mxcsr: crate::ptr::mxcsr(), count_output: true, msvcrt_sizes: true, positional: false }
+    Config {
+        options: OPTIONS,
+        mxcsr: crate::ptr::mxcsr(),
+        count_output: true,
+        msvcrt_sizes: true,
+        positional: false,
+        t_size: false,
+    }
 }
 
 struct GuestEnv {

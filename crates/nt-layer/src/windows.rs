@@ -549,8 +549,9 @@ pub struct Windows {
     top: Vec<u64>,
     /// The process's message-only windows, oldest first (D543).
     message: Vec<u64>,
-    /// The process's string atoms (D366: property names), `0xC000 + index`.
-    atoms: Vec<Vec<u16>>,
+    /// The process's global atom table (D366: property names; D378; D862:
+    /// kernel32's global atom functions).
+    pub atoms: crate::atoms::Atoms,
     /// The desktop window's properties (any thread may set them, run r3
     /// prop-set-desktop).
     desktop_props: Vec<(u16, u64)>,
@@ -1761,36 +1762,24 @@ pub enum PropName {
     Text(Vec<u16>),
 }
 
-fn fold(t: &[u16]) -> String {
-    String::from_utf16_lossy(t).to_uppercase()
-}
-
-/// M9 Task 26 (D366): the atom table and window properties.
+/// M9 Task 26 (D366): the atom table and window properties. The table is
+/// the process's global atom table (D378, D862).
 impl Windows {
-    /// The atom of string `t`, if it is one (case-insensitive).
+    /// The atom of string `t`, if it is one (case-insensitive; `#n` is the
+    /// integer atom n, D862).
     pub fn find_atom(&self, t: &[u16]) -> Option<u16> {
-        let f = fold(t);
-        self.atoms.iter().position(|a| fold(a) == f).map(|i| 0xC000 + i as u16)
+        self.atoms.find(crate::atoms::Arg::Text(t)).ok()
     }
 
-    /// The atom of string `t`, added when new; at most 255 characters.
+    /// The atom of string `t`, added when new and never removed (D378); at
+    /// most 255 characters.
     pub fn add_atom(&mut self, t: &[u16]) -> Result<u16> {
-        if let Some(a) = self.find_atom(t) {
-            return Ok(a);
-        }
-        if t.len() > 255 {
-            return Err(87);
-        }
-        if self.atoms.len() >= 0x3FFF {
-            return Err(8);
-        }
-        self.atoms.push(t.to_vec());
-        Ok(0xC000 + (self.atoms.len() - 1) as u16)
+        self.atoms.add_pinned(crate::atoms::Arg::Text(t))
     }
 
     /// The name of string atom `a`.
     pub fn atom_name(&self, a: u16) -> Option<&[u16]> {
-        a.checked_sub(0xC000).and_then(|i| self.atoms.get(i as usize)).map(Vec::as_slice)
+        self.atoms.name(a)
     }
 
     /// The property list of `hwnd` (`desktop` names the desktop window).
@@ -2308,6 +2297,9 @@ pub struct Desktop {
     pub dinput: crate::dinput::DirectInput,
     /// SetThreadExecutionState's states (D436).
     pub power: crate::power::Power,
+    /// The process's local atom table (`AddAtom`, D862); the global one is
+    /// [`Windows::atoms`].
+    pub local_atoms: crate::atoms::Atoms,
     /// Window hooks and the input held for low-level hooks (D442).
     pub hooks: crate::hooks::Hooks,
     /// RegisterHotKey's registrations (D798).

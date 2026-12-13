@@ -66,6 +66,7 @@ pub(crate) fn config(options: u64) -> Config {
         count_output: COUNT_OUTPUT.load(Ordering::Relaxed) != 0,
         msvcrt_sizes: false,
         positional: false,
+        t_size: true,
     }
 }
 
