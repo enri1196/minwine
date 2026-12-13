@@ -6,7 +6,11 @@
 # user index 4 (D453). The empty test script nopads.txt, named by
 # MINWINE_TEST_GAMEPADS, keeps the host's real pads out (D457). No golden
 # (D49): Wine is not the reference for these DLLs, and no native run has
-# the redistributable installed.
+# the redistributable installed. D855 adds the Visual C++ v14 runtime's key
+# (HKLM\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64, both views)
+# checked against the file version of minwine's msvcp140.dll,
+# vcruntime140.dll and vcruntime140_1.dll and the bootstrap's floor
+# 14.24.28127.4 (docs/m11-evidence/vc-redist, hogwarts-bootstrap).
 exe = m11_xinput_redist.exe
 since = M11
 oracle = no

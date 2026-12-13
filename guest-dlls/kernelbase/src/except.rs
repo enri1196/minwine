@@ -82,9 +82,11 @@ pub extern "system" fn SetUnhandledExceptionFilter(filter: u64) -> u64 {
 /// `RtlUserThreadStart`, D79). The program's filter decides; its
 /// `EXCEPTION_CONTINUE_SEARCH`, or no filter, is the default action:
 /// with no debugger and no error reporting, `EXCEPTION_EXECUTE_HANDLER`,
-/// which ends the process.
+/// which ends the process. Under `MINWINE_EXIT_STACK=1`, ntdll first logs
+/// the exception's record, registers and call stack (D854).
 #[unsafe(no_mangle)]
 pub extern "system" fn UnhandledExceptionFilter(pointers: u64) -> i32 {
+    imports::minwine_report_unhandled(pointers);
     let encoded = TOP_FILTER.load(Ordering::Acquire);
     let filter = if encoded == 0 { 0 } else { imports::RtlDecodePointer(encoded) };
     if filter != 0 {

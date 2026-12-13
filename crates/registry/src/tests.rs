@@ -417,7 +417,7 @@ fn a_level_4_store_gains_the_mmdevice_enumerator_class() {
         seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
     }
     assert_eq!(t.seed_level(), seed::LEVEL);
-    assert_eq!(seed::LEVEL, 14);
+    assert_eq!(seed::LEVEL, 15);
     let c = t.key(find(&t, class).unwrap()).unwrap();
     // D507: the class's name (level 6), as native runs r1 and r2 show it.
     assert_eq!(c.value(&u("")).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, seed::sz("MMDeviceEnumerator class"))));
@@ -1514,4 +1514,66 @@ fn a_level_13_store_takes_windows_spelling_of_the_known_dlls() {
     let k = t.key(find(&t, seed::KNOWN_DLLS_KEY).unwrap()).unwrap();
     assert_eq!(k.value(&u("PSAPI")).unwrap().data, seed::sz("PSAPI.DLL"));
     assert_eq!(k.value(&u("SHELL32")).unwrap().data, seed::sz("mine.dll"));
+}
+
+/// Level 15 (D855): a new store, and a store seeded at level 14, hold the
+/// Visual C++ runtime's x64 key, in both views, with the redistributable's
+/// six values in its tables' order, at the version the runtime DLLs report;
+/// a value a program set there is kept. No x86 runtime key.
+#[test]
+fn stores_hold_the_vc_runtime_key_at_the_dlls_version() {
+    let want = [
+        ("Version", REG_SZ, seed::sz("v14.52.37025.00")),
+        ("Installed", REG_DWORD, seed::dword(1)),
+        ("Major", REG_DWORD, seed::dword(14)),
+        ("Minor", REG_DWORD, seed::dword(52)),
+        ("Bld", REG_DWORD, seed::dword(37025)),
+        ("Rbld", REG_DWORD, seed::dword(0)),
+    ];
+    assert_eq!(nt_types::redist::VC_RUNTIME, [14, 52, 37025, 0]);
+    assert_eq!(seed::vc_runtime_version_string([14, 40, 33816, 5]), "v14.40.33816.05");
+    // A new store.
+    let p = scratch("vc-runtime-seed");
+    let s = open(&p, BOOT_A);
+    let want_values: Vec<SeedValue> = want.iter().map(|(n, t, d)| (n.to_string(), *t, d.clone())).collect();
+    for path in [seed::VC_RUNTIMES_X64, seed::VC_RUNTIMES_X64_WOW64] {
+        let id = lookup(&s, HiveKind::Machine, path).unwrap();
+        let got: Vec<SeedValue> = s
+            .hive(HiveKind::Machine)
+            .read(|t| {
+                t.key(id)
+                    .unwrap()
+                    .values()
+                    .iter()
+                    .map(|v| (String::from_utf16_lossy(&v.name), v.ty, v.data.clone()))
+                    .collect()
+            })
+            .unwrap();
+        assert_eq!(got, want_values, "{path}");
+    }
+    // The bootstrap opens it as `...\Runtimes\x64` (names are case-blind).
+    assert!(lookup(&s, HiveKind::Machine, r"SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64").is_some());
+    assert!(lookup(&s, HiveKind::Machine, r"SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X86").is_none());
+    drop(s);
+    let _ = std::fs::remove_dir_all(p);
+    // A level 14 store, with a value a program set.
+    let mut t = Tree::new(1);
+    let ctx = seed::Context { sid: "S-1-5-21-1-2-3-1001", user: "u" };
+    let comps: Vec<Vec<u16>> = seed::VC_RUNTIMES_X64.split('\\').map(u).collect();
+    {
+        let mut txn = crate::Txn::new(&mut t, 1, BOOT_A);
+        let mut id = ROOT;
+        for c in &comps {
+            id = txn.create_key(id, c, None, 0).unwrap().0;
+        }
+        txn.set_value(id, &u("Rbld"), REG_DWORD, &seed::dword(9)).unwrap();
+        txn.set_seed_level(14).unwrap();
+        seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
+    }
+    assert_eq!(t.seed_level(), seed::LEVEL);
+    let refs: Vec<&[u16]> = comps.iter().map(Vec::as_slice).collect();
+    let k = t.key(t.lookup(ROOT, &refs).unwrap()).unwrap();
+    assert_eq!(k.value(&u("Rbld")).unwrap().data, seed::dword(9), "the program's value");
+    assert_eq!(k.value(&u("Bld")).unwrap().data, seed::dword(37025));
+    assert_eq!(k.value(&u("Installed")).unwrap().data, seed::dword(1));
 }

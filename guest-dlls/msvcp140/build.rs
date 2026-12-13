@@ -7,4 +7,6 @@ fn main() {
         image_base: 0x3ff8_0700_0000,
         imports: &["ntdll", "ucrtbase", "vcruntime140"],
     });
+    // D855: the Visual C++ redistributable's version.
+    guest_build::vc_runtime_version("msvcp140.dll", "minwine C++ standard library");
 }

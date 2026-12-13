@@ -1,0 +1,62 @@
+# The Visual C++ v14 x64 redistributable's version and runtime key (D855), observed 2026-12-13
+#
+# Source: Microsoft's permalink for the latest supported x64 redistributable,
+# https://aka.ms/vc14/vc_redist.x64.exe, named on Microsoft Learn's "Latest Supported Visual C++
+# Redistributable Downloads" (updated 2026-08-04), which gives no version number for v14 and says
+# to read the download's file version. Downloaded on 2026-12-13 with curl; it redirected to
+#   https://download.visualstudio.microsoft.com/download/pr/abe25094-a33b-4d5d-8ada-f9e2e1bdd7a0/
+#   7ACA0477C32519E54D888102ECF02495C8C05F83D61858A73BF75958DDC29835/VC_redist.x64.exe
+# Nothing was run. The bundle was opened with cabextract 1.11 into an empty scratch folder; the
+# payload cabinets the same way; the MSIs' tables were read with gsf (libgsf) and a short Python
+# reader of the MSI string pool and table streams (read-only). No binary is filed.
+#
+# sha256:
+#   7aca0477c32519e54d888102ecf02495c8c05f83d61858a73bf75958ddc29835  VC_redist.x64.exe
+#   08a602fd83a8894423166042d5187c8ef42fd897a0ba4a5ec921990a2e471787  vc_runtimeMinimum_x64.msi
+#   83cd625d7f8417ae852a2d74f2a0afdbe7f2c138aea05b83e33b1da75d534ea3  vc_runtimeAdditional_x64.msi
+#   fdc1722b704bdd0aa487f00a830bebd8ac698e2406099b424bfb5c873dc39e22  vcRuntimeMinimum_amd64/cab1.cab
+#   dc1a23807996fa7876a73df67568e1d447e11c100bdcd55bd93c16102b342264  msvcp140.dll (amd64)
+#   79fff492268d30dd8a9b0d36ad40f9fb1128fe9c94f3b1fb5059f31a38584055  vcruntime140.dll (amd64)
+#   6355ae86da8aa1ae02abd22dec90ef1cf84157eb208312380674dfe056912a47  vcruntime140_1.dll (amd64)
+
+== The bundle (its VS_VERSIONINFO and its Burn manifest)
+FileVersion = 14.52.37025.0, ProductVersion = 14.52.37025.0
+ProductName = Microsoft Visual C++ v14 Redistributable (x64) - 14.52.37025
+MsiPackage vcRuntimeMinimum_x64    Version 14.52.37025  InstallCondition (VersionNT64) AND NOT (Arm64_Check = "ARM64")
+MsiPackage vcRuntimeAdditional_x64 Version 14.52.37025  InstallCondition (VersionNT64) AND NOT (Arm64_Check = "ARM64")
+MsiPackage vcRuntime_arm64         Version 14.52.37025  InstallCondition Arm64_Check = "ARM64"
+
+== The x64 runtime DLLs (vcRuntimeMinimum_amd64/cab1.cab), their VS_FIXEDFILEINFO and strings
+msvcp140.dll        file 14.52.37025.0 product 14.52.37025.0 FileFlagsMask 0x3f FileOS 0x4 FileType 0x2 (VFT_DLL)
+vcruntime140.dll    file 14.52.37025.0 product 14.52.37025.0 FileFlagsMask 0x3f FileOS 0x4 FileType 0x2
+vcruntime140_1.dll  file 14.52.37025.0 product 14.52.37025.0
+msvcp140_1.dll, msvcp140_2.dll, msvcp140_atomic_wait.dll, msvcp140_codecvt_ids.dll,
+vcruntime140_threads.dll: 14.52.37025.0
+String table 040904B0: CompanyName "Microsoft Corporation", FileDescription "Microsoft® C Runtime
+Library", ProductName "Microsoft® Visual Studio®", InternalName and OriginalFilename the DLL's
+file name, FileVersion and ProductVersion "14.52.37025.0", LegalCopyright.
+
+== The Registry table of vc_runtimeMinimum_x64.msi (vc_runtimeAdditional_x64.msi has the same
+== rows for this key), rows naming the key, in table order. Root 2 is HKEY_LOCAL_MACHINE; "#n" is
+== a REG_DWORD, other text a REG_SZ (Windows Installer's Registry table rules).
+Key SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64 Name Version   Value v14.52.37025.00 Component C_x64_Runtime_Detection
+Key SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64 Name Version   Value v14.52.37025.00 Component C_x64_64bit_Runtime_Detection
+Key SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64 Name Installed Value #1     Component C_x64_Runtime_Detection
+Key SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64 Name Major     Value #14    Component C_x64_Runtime_Detection
+Key SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64 Name Minor     Value #52    Component C_x64_Runtime_Detection
+Key SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64 Name Bld       Value #37025 Component C_x64_Runtime_Detection
+Key SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64 Name Rbld      Value #00    Component C_x64_Runtime_Detection
+Key SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64 Name Installed Value #1     Component C_x64_64bit_Runtime_Detection
+Key SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64 Name Major     Value #14    Component C_x64_64bit_Runtime_Detection
+Key SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64 Name Minor     Value #52    Component C_x64_64bit_Runtime_Detection
+Key SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64 Name Bld       Value #37025 Component C_x64_64bit_Runtime_Detection
+Key SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64 Name Rbld      Value #00    Component C_x64_64bit_Runtime_Detection
+
+== The Component table's attributes of the two components
+C_x64_Runtime_Detection        Attributes 0x4   (registry key path; not msidbComponentAttributes64bit: the 32-bit view)
+C_x64_64bit_Runtime_Detection  Attributes 0x104 (registry key path, msidbComponentAttributes64bit 0x100: the 64-bit view)
+
+The same MSI also writes SOFTWARE\Microsoft\DevDiv\VC\Servicing\14.0 keys (SP, RuntimeMinimum
+Install, InstallerType "MSI", SPName "RTM", UpdateVersion ...); they are not taken (D855).
+Not observed: the order in which Windows Installer writes the values (the key's enumeration
+order on Windows), and a Windows machine's key itself.

@@ -1,0 +1,7 @@
+; Exports of our amdxc64.dll (M11, D857): the entry point of AMD's D3D12
+; driver extensions, which AMD GPU Services 6.1 (The Last of Us Part I's
+; amd_ags_x64.dll) looks up in the user-mode driver D3DKMT names. AMD's
+; own DLL is the driver and has more; the rest are absent (D54).
+LIBRARY amdxc64.dll
+EXPORTS
+AmdExtD3DCreateInterface

@@ -1,0 +1,13 @@
+# M11, D848, D856, self-checking (tests/guest-progs/m11_gpu_driver.c,
+# `amd`): with MINWINE_TEST_GPUS naming one AMD card, atiadlxx.dll is in
+# System32 and nvapi64.dll is not, so DXVK_ENABLE_NVAPI is absent from the
+# environment (D856), where m11_gpu_driver's NVIDIA card under NVIDIA's
+# driver has it set to 1. No golden (D49) and no native run.
+exe = m11_gpu_driver.exe
+args = amd
+since = M11
+oracle = no
+timeout-seconds = 60
+input = gpus.txt gpus.txt
+host-env = MINWINE_TEST_GPUS=gpus.txt
+profiles = no-display

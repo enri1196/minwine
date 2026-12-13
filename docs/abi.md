@@ -422,7 +422,7 @@ gate entry.
 | what | address | notes |
 |---|---|---|
 | guest range | `0x1_0000` to `0x4000_0000_0000` (exclusive) | every guest mapping lies here (D26) |
-| `KUSER_SHARED_DATA` | `0x7FFE_0000` | one page, read-only to the guest; the time fields are live, rewritten every 15.625 ms (D31, D53). At `+0xF00`, past Windows' structure, minwine's performance counter mapping: `ULONG Sequence` (0 = none: use `NtQueryPerformanceCounter`), `ULONG` reserved, `ULONG64 Scale`, `LONG64 Offset`; the counter is `(lfence; rdtsc) * Scale >> 64` plus `Offset`, read again if `Sequence` changed (D109). At `+0xF18`, minwine's `ULONG` diagnostic flags, set once before the guest runs: bit 0 (`EXIT_STACK`) when the host variable `MINWINE_EXIT_STACK=1` is set, so ntdll logs the call stack of a process that ends itself with a non-zero status (D853); the other bits are 0 |
+| `KUSER_SHARED_DATA` | `0x7FFE_0000` | one page, read-only to the guest; the time fields are live, rewritten every 15.625 ms (D31, D53). At `+0xF00`, past Windows' structure, minwine's performance counter mapping: `ULONG Sequence` (0 = none: use `NtQueryPerformanceCounter`), `ULONG` reserved, `ULONG64 Scale`, `LONG64 Offset`; the counter is `(lfence; rdtsc) * Scale >> 64` plus `Offset`, read again if `Sequence` changed (D109). At `+0xF18`, minwine's `ULONG` diagnostic flags, set once before the guest runs: bit 0 (`EXIT_STACK`) when the host variable `MINWINE_EXIT_STACK=1` is set, so ntdll logs the call stack of a process that ends itself with a non-zero status (D853) and, through its private export `VOID minwine_report_unhandled(PEXCEPTION_POINTERS)`, which kernelbase's `UnhandledExceptionFilter` calls first, the record, registers and call stack of an exception that reaches that filter (D854); the other bits are 0 |
 | gate page | `0x7FFD_0000` | read-only; first 8 bytes = address of `sys::gate::gate_entry` (D32, D39) |
 | fast-sync arena | `0x7FF0_0000` | `0xA_0000` bytes, read-write: the handle entries and state words of the fast path for events and semaphores (D421) and the threads' alert words (D423), below |
 
@@ -5812,6 +5812,11 @@ Two diagnostics, off unless minwine's host environment sets them.
   `System32` such a name opens and stats as `STATUS_OBJECT_NAME_NOT_FOUND`,
   is `STATUS_ACCESS_DENIED` to create, and is left out of directory
   listings, so `LoadLibrary` fails with `ERROR_MOD_NOT_FOUND` (126).
+- **`DXVK_ENABLE_NVAPI`** (D856): where `nvapi64.dll` is present, the
+  first process's environment block holds `DXVK_ENABLE_NVAPI=1`, so
+  DXVK's DXGI reports NVIDIA cards as NVIDIA; elsewhere the variable is
+  not set. A variable the run sets itself (`--env`) replaces it, and child
+  processes inherit it with the block. Windows has no such variable.
 - **Test cards** (tests only): `MINWINE_TEST_GPUS` names a text file read
   instead of the host's sysfs: `card MINOR VENDOR DEVICE SUBSYS_VENDOR
   SUBSYS_DEVICE REVISION CLASS BUS SLOT FUNCTION DRIVER BOOT_VGA VRAM

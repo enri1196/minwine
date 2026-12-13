@@ -404,3 +404,122 @@ fn a_corrupt_export_directory_names_nothing() {
     m.put_u32(dir, 0);
     assert_eq!(nearest_export(&m, &module, BASE + 0x1100, None), None);
 }
+
+// ------------------------------------------------------------ D854
+
+/// An `EXCEPTION_POINTERS`, its record and its context, in [`LDR`]'s region.
+const POINTERS: u64 = LDR + 0x8000;
+const RECORD: u64 = LDR + 0x8100;
+const CONTEXT: u64 = LDR + 0x8200;
+
+/// [`POINTERS`] to `r` at [`RECORD`] and `c` at [`CONTEXT`].
+fn with_exception(m: &mut Mem, r: &ExceptionRecord, c: &Context) {
+    m.put_u64(POINTERS, RECORD);
+    m.put_u64(POINTERS + 8, CONTEXT);
+    let mut b = [0u8; size_of::<ExceptionRecord>()];
+    r.write_to(&mut b);
+    m.put(RECORD, &b);
+    let mut b = [0u8; size_of::<Context>()];
+    c.write_to(&mut b);
+    m.put(CONTEXT, &b);
+}
+
+/// The filter report's lines for the `EXCEPTION_POINTERS` at `pointers`.
+fn filter_lines(m: &Mem, pointers: u64) -> Vec<String> {
+    let find = |pc: u64| lookup(m, LDR, pc);
+    let module = |a: u64| module_at(m, LDR, a);
+    let p = Process { mem: m, lookup: &find, module: &module, stack_base: STACK + STACK_SIZE as u64 };
+    let mut out = Vec::new();
+    filter_report(&p, pointers, &mut |l| out.push(String::from_utf8(l.to_vec()).unwrap()));
+    out
+}
+
+#[test]
+fn the_filter_report_is_wanted_under_the_exit_stack_flag_only() {
+    let on = KuserSharedDataPage::EXIT_STACK;
+    assert!(filter_report_wanted(on));
+    assert!(filter_report_wanted(on | 0x10));
+    assert!(!filter_report_wanted(0), "off without the variable");
+    assert!(!filter_report_wanted(0x10));
+}
+
+#[test]
+fn the_filter_report_prints_the_record_then_the_context_and_its_frames() {
+    let mut m = process();
+    with_exports(&mut m);
+    let mut r = ExceptionRecord {
+        exception_code: 0xE000_1234,
+        exception_flags: ExceptionRecord::NONCONTINUABLE,
+        exception_address: BASE + 0x1104,
+        number_parameters: 5,
+        ..ExceptionRecord::default()
+    };
+    r.exception_information[..5].copy_from_slice(&[1, 2, 3, 4, 0xFFFF_0000_0000_0005]);
+    let mut c = ctx(BASE + 0x1008, SP0);
+    c.r12 = 0x0123_4567_89AB_CDEF;
+    with_exception(&mut m, &r, &c);
+    let l = filter_lines(&m, POINTERS);
+    assert_eq!(
+        l[..5],
+        [
+            "exception 0xE0001234 reaches UnhandledExceptionFilter (MINWINE_EXIT_STACK, D854):",
+            " flags=0x00000001 address=test.exe+0x1104 (0x10001104) test.exe!Second+0x4",
+            " parameters: 5",
+            " [0]=0x0000000000000001 [1]=0x0000000000000002 [2]=0x0000000000000003 [3]=0x0000000000000004",
+            " [4]=0xFFFF000000000005",
+        ]
+    );
+    // Then D843's report of the context: its registers and frames.
+    assert_eq!(l[5], "guest context and call stack (D843):");
+    assert!(l[9].starts_with(" r12=0x0123456789ABCDEF"), "{}", l[9]);
+    assert_eq!(l[10], " rip=0x0000000010001008 eflags=0x00000000");
+    assert_eq!(
+        frames(&l),
+        [" #0 test.exe+0x1008 (0x10001008)", " #1 test.exe+0x1108 (0x10001108)", " #2 test.exe+0x1208 (0x10001208)"]
+    );
+    assert_eq!(ended(&l), " walk ended: host code (the thread's start)");
+}
+
+#[test]
+fn the_filter_report_bounds_the_parameters_and_names_a_chained_record() {
+    let mut m = process();
+    let r = ExceptionRecord {
+        exception_code: 0x8000_0003,
+        exception_record: 0x1234_5000,
+        exception_address: HOST,
+        number_parameters: 20,
+        exception_information: [7; 15],
+        ..ExceptionRecord::default()
+    };
+    with_exception(&mut m, &r, &ctx(BASE + 0x1008, SP0));
+    let l = filter_lines(&m, POINTERS);
+    assert_eq!(l[0], "exception 0x80000003 reaches UnhandledExceptionFilter (MINWINE_EXIT_STACK, D854):");
+    assert_eq!(l[1], " flags=0x00000000 address=? (0x7FFF00000000)");
+    assert_eq!(l[2], " parameters: 20 (the first 15 shown, all a record holds)");
+    assert!(
+        l[6].starts_with(" [12]=0x0000000000000007 [13]=") && l[6].ends_with("[14]=0x0000000000000007"),
+        "{}",
+        l[6]
+    );
+    assert_eq!(l[7], " chained record at 0x12345000");
+    assert_eq!(l[8], "guest context and call stack (D843):");
+}
+
+#[test]
+fn an_unreadable_pointer_record_or_context_ends_the_filter_report() {
+    let mut m = process();
+    let r = ExceptionRecord { exception_code: 0xC000_0005, ..ExceptionRecord::default() };
+    with_exception(&mut m, &r, &ctx(BASE + 0x1008, SP0));
+    let header = "exception reaches UnhandledExceptionFilter (MINWINE_EXIT_STACK, D854):";
+    assert_eq!(filter_lines(&m, 0x10), [header, " EXCEPTION_POINTERS not readable at 0x10"]);
+    assert_eq!(filter_lines(&m, u64::MAX - 3), [header, " EXCEPTION_POINTERS not readable at 0xFFFFFFFFFFFFFFFC"]);
+    m.put_u64(POINTERS, 0x20);
+    assert_eq!(filter_lines(&m, POINTERS), [header, " exception record not readable at 0x20"]);
+    m.put_u64(POINTERS, RECORD);
+    m.put_u64(POINTERS + 8, 0);
+    let l = filter_lines(&m, POINTERS);
+    assert_eq!(l[0], "exception 0xC0000005 reaches UnhandledExceptionFilter (MINWINE_EXIT_STACK, D854):");
+    assert_eq!(l[2..], [" parameters: 0", " no context record"]);
+    m.put_u64(POINTERS + 8, 0x30);
+    assert_eq!(filter_lines(&m, POINTERS).last().unwrap(), " context record not readable at 0x30");
+}

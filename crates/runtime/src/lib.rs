@@ -475,7 +475,9 @@ pub fn run(cfg: RunConfig, extensions: extension::Provider<'_>) -> Result<u32, R
         image_path: cfg.image_path,
         current_directory: cfg.current_directory,
         args: cfg.args,
-        env: cfg.env,
+        // The display drivers' variables (D856), then the program's own,
+        // which replace them.
+        env: display_devices::host_driver_environment().into_iter().chain(cfg.env).collect(),
         command_line: None,
         environment_block: None,
         resume: None,

@@ -9,7 +9,8 @@
 # D3DKMTEnumAdapters, D3DKMTEnumAdapters2 and D3DKMTQueryAdapterInfo (each
 # adapter against its class key, LUIDs in D825 order, the documented bad
 # argument statuses) and D850 CallNtPowerInformation(ProcessorInformation)
-# bounds. The cards in gpus.txt are invented, no real machine's. No native
+# bounds. D856: DXVK_ENABLE_NVAPI is 1 in the environment, as nvapi64.dll
+# is present. The cards in gpus.txt are invented, no real machine's. No native
 # run: no AMD or NVIDIA Windows runner exists.
 exe = m11_gpu_driver.exe
 args = injected

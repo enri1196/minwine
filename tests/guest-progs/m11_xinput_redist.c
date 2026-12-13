@@ -1,4 +1,5 @@
 // level: kernel32-only
+// link: advapi32 version
 // cflags: -ffreestanding -fno-builtin -D_WIN32_WINNT=0x0A00
 //
 // M11, Hogwarts Legacy (D852): xinput1_3.dll, xinput1_2.dll and
@@ -13,6 +14,13 @@
 // ones: ERROR_DEVICE_NOT_CONNECTED for a valid empty slot,
 // ERROR_BAD_ARGUMENTS for user index 4 (D453); XInputGetBatteryInformation
 // writes BATTERY_TYPE_DISCONNECTED for an empty slot (D453).
+//
+// D855 adds the bootstrap's other prerequisite: the Visual C++ v14 runtime's
+// key HKLM\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64, opened and
+// read as the bootstrap does (docs/m11-evidence/hogwarts-bootstrap), its
+// Installed, Major, Minor, Bld, Rbld and Version values compared with the
+// file version of minwine's msvcp140.dll, vcruntime140.dll and
+// vcruntime140_1.dll, and the same key in the 32-bit view.
 //
 // Self-checking (D49, oracle = no): Wine is not the reference for these
 // DLLs, and GitHub's Windows runners have no DirectX redistributable (r1 of
@@ -227,10 +235,113 @@ static void one(const WCHAR *file, const char *dll, const struct export *e, cons
     line(dll, "free", FreeLibrary(m));
 }
 
+/// A REG_DWORD value of `k`; 0xFFFFFFFF when it is missing or not a DWORD.
+static DWORD reg_dword(HKEY k, const WCHAR *name) {
+    DWORD v = 0, size = sizeof v, type = 0;
+    if (RegQueryValueExW(k, name, 0, &type, (BYTE *)&v, &size) != ERROR_SUCCESS || type != REG_DWORD || size != 4)
+        return 0xFFFFFFFF;
+    return v;
+}
+
+/// The file version of System32's `dll` (VS_FIXEDFILEINFO), 0 without one.
+static int file_version(const WCHAR *dll, DWORD *ms, DWORD *ls) {
+    static BYTE block[8192];
+    WCHAR path[MAX_PATH];
+    UINT n = GetSystemDirectoryW(path, MAX_PATH);
+    if (n == 0 || n > MAX_PATH - 40)
+        return 0;
+    path[n++] = '\\';
+    for (unsigned i = 0; dll[i]; i++)
+        path[n++] = dll[i];
+    path[n] = 0;
+    DWORD handle = 0, size = GetFileVersionInfoSizeW(path, &handle);
+    if (size == 0 || size > sizeof block || !GetFileVersionInfoW(path, 0, size, block))
+        return 0;
+    VS_FIXEDFILEINFO *fi = 0;
+    UINT len = 0;
+    if (!VerQueryValueW(block, L"\\", (void **)&fi, &len) || len < sizeof *fi)
+        return 0;
+    *ms = fi->dwFileVersionMS;
+    *ls = fi->dwFileVersionLS;
+    return 1;
+}
+
+/// `v<major>.<minor>.<build>.<revision, two digits>` into `out`.
+static void version_text(WCHAR *out, const DWORD v[4]) {
+    unsigned n = 0;
+    out[n++] = 'v';
+    for (int i = 0; i < 4; i++) {
+        WCHAR d[12];
+        int k = 0;
+        DWORD x = v[i];
+        do {
+            d[k++] = (WCHAR)('0' + x % 10);
+            x /= 10;
+        } while (x);
+        if (i == 3 && k < 2)
+            d[k++] = '0';
+        while (k)
+            out[n++] = d[--k];
+        if (i < 3)
+            out[n++] = '.';
+    }
+    out[n] = 0;
+}
+
+/// D855: the Visual C++ v14 runtime's key, as Hogwarts Legacy's bootstrap
+/// reads it, against the version minwine's runtime DLLs report.
+static void vc_runtime(void) {
+    static const WCHAR key[] = L"SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x64";
+    HKEY k;
+    LONG r = RegOpenKeyExW(HKEY_LOCAL_MACHINE, key, 0, KEY_READ, &k);
+    line("vc-runtime", "key-opens", r == ERROR_SUCCESS);
+    if (r != ERROR_SUCCESS)
+        return;
+    DWORD v[4] = {reg_dword(k, L"Major"), reg_dword(k, L"Minor"), reg_dword(k, L"Bld"), reg_dword(k, L"Rbld")};
+    line("vc-runtime", "installed-1", reg_dword(k, L"Installed") == 1);
+    out("vc-runtime version ");
+    for (int i = 0; i < 4; i++) {
+        dec(v[i]);
+        out(i < 3 ? "." : "\n");
+    }
+    // The bootstrap's comparison: (Major, Minor, Bld, Rbld) >= 14.24.28127.4.
+    static const DWORD floor[4] = {14, 24, 28127, 4};
+    int cmp = 0;
+    for (int i = 0; i < 4 && cmp == 0; i++)
+        cmp = v[i] > floor[i] ? 1 : v[i] < floor[i] ? -1 : 0;
+    line("vc-runtime", "at-least-14.24.28127.4", cmp >= 0);
+    WCHAR want[48], got[48];
+    version_text(want, v);
+    DWORD size = sizeof got - sizeof(WCHAR), type = 0;
+    r = RegQueryValueExW(k, L"Version", 0, &type, (BYTE *)got, &size);
+    got[r == ERROR_SUCCESS ? size / sizeof(WCHAR) : 0] = 0;
+    int same = r == ERROR_SUCCESS && type == REG_SZ;
+    for (unsigned i = 0; same && (want[i] || got[i]); i++)
+        same = want[i] == got[i];
+    line("vc-runtime", "version-string-matches", same);
+    RegCloseKey(k);
+    static const WCHAR *const dlls[] = {L"msvcp140.dll", L"vcruntime140.dll", L"vcruntime140_1.dll"};
+    static const char *const names[] = {"msvcp140", "vcruntime140", "vcruntime140_1"};
+    for (int i = 0; i < 3; i++) {
+        DWORD ms = 0, ls = 0;
+        int has = file_version(dlls[i], &ms, &ls);
+        line(names[i], "version-resource", has);
+        line(names[i], "version-matches-vc-runtime-key", has && ms == (v[0] << 16 | v[1]) && ls == (v[2] << 16 | v[3]));
+    }
+    HKEY k32;
+    r = RegOpenKeyExW(HKEY_LOCAL_MACHINE, key, 0, KEY_READ | KEY_WOW64_32KEY, &k32);
+    line("vc-runtime", "wow64-32-key-opens", r == ERROR_SUCCESS);
+    if (r == ERROR_SUCCESS) {
+        line("vc-runtime", "wow64-32-key-bld-matches", reg_dword(k32, L"Bld") == v[2]);
+        RegCloseKey(k32);
+    }
+}
+
 void entry(void) {
     one(L"XINPUT1_3.DLL", "xinput1_3", x13, not_x13, 1);
     one(L"xinput1_2.dll", "xinput1_2", x12, not_x12, 0);
     one(L"xinput1_1.dll", "xinput1_1", x12, not_x12, 0);
+    vc_runtime();
     out(failures ? "m11 xinput redist: fail\n" : "m11 xinput redist: pass\n");
     ExitProcess(failures > 255 ? 255 : failures);
 }

@@ -1,0 +1,6 @@
+# The host's display cards for m11_gpu_driver_amd (MINWINE_TEST_GPUS, D845,
+# D856): one AMD card driving the display, with invented ids, no real
+# machine's. It has a driver identity, so atiadlxx.dll is in System32;
+# there is no NVIDIA card, so there is no nvapi64.dll and no
+# DXVK_ENABLE_NVAPI.
+card 0 1002 7a11 1002 0b36 c1 030000 a 0 0 amdgpu 1 12868124672 AMD Radeon Test GPU

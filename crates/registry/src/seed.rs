@@ -19,14 +19,15 @@
 //! level 12 (Task 46, D753 §4) the common file dialogs' classes
 //! ([`dialog_entries`]), level 13 (M10, D778) the KnownDLLs key and the
 //! MMCSS task keys ([`m10_entries`]), level 14 (D781) the KnownDLLs data
-//! as Windows spells it and the Games task's values.
+//! as Windows spells it and the Games task's values, level 15 (D855) the
+//! Visual C++ runtime's key ([`vc_runtime_entries`]).
 
 use crate::hive::Txn;
 use crate::tree::{ROOT, flags};
 use crate::{Error, HiveKind, utf16};
 
 /// The newest seed level.
-pub const LEVEL: u32 = 14;
+pub const LEVEL: u32 = 15;
 
 pub const REG_SZ: u32 = 1;
 pub const REG_EXPAND_SZ: u32 = 2;
@@ -712,6 +713,48 @@ fn uilang_entries() -> Vec<Entry> {
     ]
 }
 
+/// `HKLM\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64`, spelled as
+/// the x64 redistributable's MSIs write it (D855).
+pub const VC_RUNTIMES_X64: &str = r"SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64";
+/// The same key in the 32-bit view, which the x64 redistributable writes
+/// too (D855).
+pub const VC_RUNTIMES_X64_WOW64: &str = r"SOFTWARE\Wow6432Node\Microsoft\VisualStudio\14.0\VC\Runtimes\X64";
+
+/// The Visual C++ v14 runtime's `Version` value: `v` and the version, its
+/// revision in two digits (`v14.52.37025.00`), as the redistributable
+/// writes it.
+pub fn vc_runtime_version_string(v: [u16; 4]) -> String {
+    format!("v{}.{}.{}.{:02}", v[0], v[1], v[2], v[3])
+}
+
+/// Level 15 (D855): the key the Visual C++ v14 x64 redistributable writes,
+/// for the runtime minwine's own msvcp140, vcruntime140 and vcruntime140_1
+/// are, in both registry views as its two detection components write it.
+/// The values are those of the Registry tables of
+/// `vc_runtimeMinimum_x64.msi` and `vc_runtimeAdditional_x64.msi` of
+/// redistributable 14.52.37025.0, in the tables' row order
+/// (`docs/m11-evidence/vc-redist/observation.txt`); the version is
+/// `nt_types::redist::VC_RUNTIME`, which the DLLs' version resources carry
+/// too. No `Runtimes\X86` key: that is the x86 redistributable's, and
+/// minwine has no 32-bit runtime (plan §1).
+fn vc_runtime_entries() -> Vec<Entry> {
+    let v = nt_types::redist::VC_RUNTIME;
+    let values = || {
+        vec![
+            ("Version", REG_SZ, sz(&vc_runtime_version_string(v))),
+            ("Installed", REG_DWORD, dword(1)),
+            ("Major", REG_DWORD, dword(u32::from(v[0]))),
+            ("Minor", REG_DWORD, dword(u32::from(v[1]))),
+            ("Bld", REG_DWORD, dword(u32::from(v[2]))),
+            ("Rbld", REG_DWORD, dword(u32::from(v[3]))),
+        ]
+    };
+    [VC_RUNTIMES_X64, VC_RUNTIMES_X64_WOW64]
+        .into_iter()
+        .map(|path| Entry { level: 15, hive: HiveKind::Machine, path, flags: 0, values: values() })
+        .collect()
+}
+
 /// Add the entries of `hive` newer than the tree's seed level, where
 /// missing, and raise the level to [`LEVEL`].
 pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Result<(), Error> {
@@ -727,7 +770,8 @@ pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Res
         .chain(cng_entries())
         .chain(uilang_entries())
         .chain(dialog_entries())
-        .chain(m10_entries());
+        .chain(m10_entries())
+        .chain(vc_runtime_entries());
     let old = superseded();
     for e in all.filter(|e| e.hive == hive && e.level > from) {
         let comps: Vec<&str> = e.path.split('\\').collect();

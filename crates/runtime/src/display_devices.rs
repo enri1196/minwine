@@ -195,6 +195,27 @@ pub(crate) fn hidden_driver_files(cards: &[platform::gpu::Card], nvidia_version:
     gpu_driver::hidden_files(cards.iter()).map(str::to_string).collect()
 }
 
+/// The variable that tells DXVK NVAPI is there (`DXVK_ENABLE_NVAPI`, D856):
+/// DXVK 3.2.1 then reports an NVIDIA card under NVIDIA's own driver with
+/// its own vendor id instead of AMD's, as Windows does.
+pub const DXVK_ENABLE_NVAPI: &str = "DXVK_ENABLE_NVAPI";
+
+/// The guest environment variables `cards` call for (D856): DXVK's NVAPI
+/// switch, `1` exactly when `nvapi64.dll` is present (D848's rule). The
+/// program's own variables come after these and replace them.
+pub(crate) fn driver_environment(cards: &[platform::gpu::Card], nvidia_version: Option<&str>) -> Vec<(String, String)> {
+    let cards: Vec<gpu_driver::Card<'_>> = cards.iter().map(|c| driver_card(c, nvidia_version)).collect();
+    let nvapi = gpu_driver::driver_files(cards.iter()).any(|f| f == "nvapi64.dll");
+    if nvapi { vec![(DXVK_ENABLE_NVAPI.to_string(), "1".to_string())] } else { Vec::new() }
+}
+
+/// [`driver_environment`] of the host's cards (a test file's under
+/// `MINWINE_TEST_GPUS`).
+pub(crate) fn host_driver_environment() -> Vec<(String, String)> {
+    let (cards, nvidia_version) = host_cards();
+    driver_environment(cards, nvidia_version.as_deref())
+}
+
 /// A process's view of the host's display devices: the monitors' and the
 /// display adapters' in-memory keys (D825, D845) and the vendor driver
 /// DLLs its cards make present (D848).
@@ -466,6 +487,31 @@ mod tests {
         assert!(class_keys(&[nouveau], Some("565.77"), |_| Vec::new()).is_empty());
         let k = class_keys(&[nvidia], Some("565.77"), |_| Vec::new());
         assert_eq!(value(&k[0], "DriverVersion").unwrap().2, sz("32.0.15.6577"));
+    }
+
+    /// D856: DXVK's NVAPI switch is set exactly when nvapi64.dll is present
+    /// (D848): an NVIDIA card under NVIDIA's driver with a version, alone or
+    /// beside an AMD card; not for AMD or Intel cards alone, nouveau, or
+    /// NVIDIA's driver without a readable version.
+    #[test]
+    fn dxvk_learns_of_nvapi_only_where_nvapi64_is_present() {
+        let amd = gpu(1, 0x1002, 0x7A11, true, "amdgpu");
+        let intel = gpu(0, 0x8086, 0x56A0, true, "i915");
+        let nvidia = gpu(2, 0x10DE, 0x2704, false, "nvidia");
+        let nouveau = gpu(2, 0x10DE, 0x2704, false, "nouveau");
+        let set = vec![(DXVK_ENABLE_NVAPI.to_string(), "1".to_string())];
+        assert_eq!(driver_environment(std::slice::from_ref(&nvidia), Some("565.77")), set);
+        assert_eq!(driver_environment(&[amd.clone(), nvidia.clone()], Some("565.77")), set);
+        assert!(driver_environment(std::slice::from_ref(&amd), None).is_empty());
+        assert!(driver_environment(&[intel.clone(), nouveau], Some("565.77")).is_empty());
+        assert!(driver_environment(std::slice::from_ref(&nvidia), None).is_empty(), "no driver version");
+        assert!(driver_environment(&[intel], None).is_empty());
+        assert!(driver_environment(&[], None).is_empty());
+        // The same rule as the hidden files.
+        for (cards, v) in [(vec![amd.clone()], None), (vec![amd, nvidia], Some("565.77"))] {
+            let hidden = hidden_driver_files(&cards, v).contains(&"nvapi64.dll".to_string());
+            assert_eq!(driver_environment(&cards, v).is_empty(), hidden);
+        }
     }
 
     #[test]

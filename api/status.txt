@@ -2845,6 +2845,7 @@ ntdll.dll RtlQueryInformationActivationContext         partial  tests=conformanc
 ntdll.dll RtlReleaseActivationContext                  partial  tests=conformance:m9_actctx,manifest::tests
 ntdll.dll RtlZombifyActivationContext                  partial  tests=conformance:m9_actctx,manifest::tests
 ntdll.dll minwine_call_init_routine                    partial  tests=conformance:k32_tlsthreads,conformance:m9_actctx   # private (D687): the runtime calls DllMain(DLL_THREAD_ATTACH) through it, under a frame of NULL with Flags 0x20 on a thread that has an activation stack; partial: a private hook
+ntdll.dll minwine_report_unhandled                     partial  tests=conformance:m11_exit_stack_filter,conformance:m11_exit_stack_break,conformance:m11_exit_stack_filter_off   # private (D854): kernelbase's UnhandledExceptionFilter calls it first; under MINWINE_EXIT_STACK=1 it logs the exception's record, registers and call stack once per process; partial: a private hook
 kernelbase.dll ActivateActCtx                          partial  tests=conformance:m9_actctx
 kernelbase.dll AddRefActCtx                            partial  tests=conformance:m9_actctx
 kernelbase.dll CreateActCtxA                           partial  tests=conformance:m9_actctx   # kernel32's on Windows; here forwarded to kernelbase (D315)

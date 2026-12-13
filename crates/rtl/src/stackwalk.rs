@@ -21,10 +21,17 @@
 //! non-zero status under `MINWINE_EXIT_STACK=1` (D853): a header line, the
 //! frames of the exiting thread from the exit's caller on, each with its
 //! nearest export ([`nearest_export`]).
+//!
+//! [`filter_report`] is, under the same variable (D854), the record and the
+//! faulting context of an exception that reaches `UnhandledExceptionFilter`,
+//! logged before the program's top-level filter runs, then [`report`]'s
+//! registers and frames.
 
 use core::mem::{offset_of, size_of};
 
-use nt_types::abi::{KuserSharedDataPage, LdrDataTableEntry, ListEntry, Peb, PebLdrData, Plain, Teb, UnicodeString};
+use nt_types::abi::{
+    ExceptionRecord, KuserSharedDataPage, LdrDataTableEntry, ListEntry, Peb, PebLdrData, Plain, Teb, UnicodeString,
+};
 use nt_types::layout::{GUEST_END, GUEST_START};
 use pe_core::image::{
     Format, IMAGE_DOS_SIGNATURE, IMAGE_NT_OPTIONAL_HDR64_MAGIC, IMAGE_NT_SIGNATURE, IMAGE_SCN_MEM_EXECUTE,
@@ -560,6 +567,79 @@ pub fn exit_report<M: Memory + ?Sized>(
     l.push(b"process exits with status ").hex(u64::from(status), 8).push(b" (MINWINE_EXIT_STACK, D853):");
     out(l.as_bytes());
     frames(p, ctx, skip, true, out);
+}
+
+/// Is the filter report (D854) wanted under the `KUSER_SHARED_DATA` page's
+/// minwine `flags`? With [`KuserSharedDataPage::EXIT_STACK`] set, the flag
+/// of D853's exit report: the same opt-in diagnostic.
+pub fn filter_report_wanted(flags: u32) -> bool {
+    flags & KuserSharedDataPage::EXIT_STACK != 0
+}
+
+/// Parameters printed per line of [`filter_report`].
+const PARAMETERS_PER_LINE: usize = 4;
+
+/// The report of an exception that reaches `UnhandledExceptionFilter`
+/// (D854), from the `EXCEPTION_POINTERS` at `pointers`, all read through
+/// `p.mem`: a header line with the code, then the flags and the address
+/// (with its nearest export), the parameters, the chained record when there
+/// is one, and [`report`]'s registers and frames of the context record. An
+/// unreadable pointer, record or context ends the report with a line that
+/// says so.
+pub fn filter_report<M: Memory + ?Sized>(p: &Process<'_, M>, pointers: u64, out: &mut dyn FnMut(&[u8])) {
+    let unreadable = |out: &mut dyn FnMut(&[u8]), what: &[u8], at: u64| {
+        let mut l = Line::new();
+        l.push(what).push(b" not readable at ").hex(at, 1);
+        out(l.as_bytes());
+    };
+    let (Ok(record), Some(Ok(context))) =
+        (read_u64(p.mem, pointers), pointers.checked_add(8).map(|a| read_u64(p.mem, a)))
+    else {
+        out(b"exception reaches UnhandledExceptionFilter (MINWINE_EXIT_STACK, D854):");
+        return unreadable(out, b" EXCEPTION_POINTERS", pointers);
+    };
+    let mut bytes = [0u8; size_of::<ExceptionRecord>()];
+    let Some(r) = p.mem.read(record, &mut bytes).then(|| ExceptionRecord::read_from(&bytes)).flatten() else {
+        out(b"exception reaches UnhandledExceptionFilter (MINWINE_EXIT_STACK, D854):");
+        return unreadable(out, b" exception record", record);
+    };
+    let mut l = Line::new();
+    l.push(b"exception ").hex(u64::from(r.exception_code), 8);
+    l.push(b" reaches UnhandledExceptionFilter (MINWINE_EXIT_STACK, D854):");
+    out(l.as_bytes());
+    let mut l = Line::new();
+    l.push(b" flags=").hex(u64::from(r.exception_flags), 8).push(b" address=");
+    push_address(&mut l, p, r.exception_address);
+    push_export(&mut l, p, r.exception_address, false);
+    out(l.as_bytes());
+    let n = r.number_parameters as usize;
+    let shown = n.min(ExceptionRecord::MAXIMUM_PARAMETERS);
+    let mut l = Line::new();
+    l.push(b" parameters: ").dec(n as u64);
+    if shown < n {
+        l.push(b" (the first ").dec(shown as u64).push(b" shown, all a record holds)");
+    }
+    out(l.as_bytes());
+    for (row, values) in r.exception_information[..shown].chunks(PARAMETERS_PER_LINE).enumerate() {
+        let mut l = Line::new();
+        for (i, v) in values.iter().enumerate() {
+            l.push(b" [").dec((PARAMETERS_PER_LINE * row + i) as u64).push(b"]=").hex(*v, 16);
+        }
+        out(l.as_bytes());
+    }
+    if r.exception_record != 0 {
+        let mut l = Line::new();
+        l.push(b" chained record at ").hex(r.exception_record, 1);
+        out(l.as_bytes());
+    }
+    if context == 0 {
+        return out(b" no context record");
+    }
+    let mut c = Context::default();
+    if crate::unwind::read_context(p.mem, context, &mut c).is_err() {
+        return unreadable(out, b" context record", context);
+    }
+    report(p, &c, out);
 }
 
 /// The frames of `ctx` from the `skip`th on, how the walk ended and, when

@@ -1,0 +1,20 @@
+# M11, D854, self-checking (tests/guest-progs/m11_exit_stack.c, `filter`):
+# with MINWINE_EXIT_STACK=1, RaiseException(0xE0001234, 0, 2, args) that
+# nothing handles reaches kernelbase's UnhandledExceptionFilter, which logs
+# the record (code, flags, address, parameters) and D843's registers and
+# frames before the program's top-level filter ends the process with
+# TerminateProcess(-1, 7); D853's exit report follows. minwine's own
+# diagnostic, no Windows behaviour: no golden (D49) and no native run.
+exe = m11_exit_stack.exe
+args = filter
+since = M11
+oracle = no
+expect-exit = 7
+timeout-seconds = 60
+host-env = MINWINE_EXIT_STACK=1
+profiles = no-display
+stderr-has = minwine[guest]: exception 0xE0001234 reaches UnhandledExceptionFilter (MINWINE_EXIT_STACK, D854):
+stderr-has = minwine[guest]:  parameters: 2
+stderr-has = minwine[guest]:  [0]=0x0000000000001111 [1]=0x0000000000002222
+stderr-has = minwine[guest]: guest context and call stack (D843):
+stderr-has = minwine[guest]: process exits with status 0x00000007 (MINWINE_EXIT_STACK, D853):

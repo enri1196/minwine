@@ -1,0 +1,13 @@
+# M11, D854, self-checking (tests/guest-progs/m11_exit_stack.c, `filter`):
+# without MINWINE_EXIT_STACK, the exception that reaches
+# UnhandledExceptionFilter logs no filter report: the report is off by
+# default. The program's filter still ends the process with 7. No golden
+# (D49) and no native run.
+exe = m11_exit_stack.exe
+args = filter
+since = M11
+oracle = no
+expect-exit = 7
+timeout-seconds = 60
+profiles = no-display
+stderr-lacks = reaches UnhandledExceptionFilter

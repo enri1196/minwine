@@ -102,7 +102,8 @@ driver, has a display class key in the registry, and the vendor's
 enumeration and queries list the same cards (D849). AMD cards answer as
 Adrenalin 26.11.2 and NVIDIA cards as the host driver's version. Values set under
 `HKLM\SOFTWARE\minwine\DisplayDriver\VEN_1002` (or `VEN_10DE`) in the
-prefix replace the class key's values of the same name.
+prefix replace the class key's values of the same name. With an NVIDIA
+card under NVIDIA's driver, DXVK reports it as NVIDIA (D856).
 
 The initial directory is the executable's real directory. Built DLLs missing
 from the prefix are copied in; existing ones are kept, so use `--system32`

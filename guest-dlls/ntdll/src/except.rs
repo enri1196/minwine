@@ -790,6 +790,37 @@ pub(crate) fn log_exit_stack(status: u32) {
     stackwalk::exit_report(&p, &c, status, 2, &mut |line| stubs::minwine_log(line));
 }
 
+// ------------------------------------------------------------ filter report (D854)
+
+/// Set once the process's filter report (D854) has started.
+static FILTER_REPORTED: AtomicBool = AtomicBool::new(false);
+
+/// `VOID minwine_report_unhandled(PEXCEPTION_POINTERS ExceptionPointers)`:
+/// minwine's private export (D854), which kernelbase's
+/// `UnhandledExceptionFilter` calls before anything else. With the
+/// `MINWINE_EXIT_STACK` flag set, the exception's record, the registers of
+/// its context and the call stack from it, through `MinwineLog`
+/// (`rtl::stackwalk::filter_report`), once per process; nothing otherwise,
+/// and nothing once D843's report has started. The pointers, the record and
+/// the context are read through [`Walk`] (the thread's stack and the
+/// images), so a bad pointer ends the report with a line, not a fault.
+#[unsafe(no_mangle)]
+pub extern "system" fn minwine_report_unhandled(pointers: u64) {
+    let page = GuestPtr::<KuserSharedDataPage>::new(KUSER_SHARED_DATA);
+    if !stackwalk::filter_report_wanted(field!(page, KuserSharedDataPage.minwine_flags).read())
+        || REPORTING.load(Ordering::Acquire)
+        || FILTER_REPORTED.swap(true, Ordering::AcqRel)
+    {
+        return;
+    }
+    let walk = Walk::new(0, 0);
+    let ldr = field!(ptr::peb(), Peb.ldr).read();
+    let find = |pc: u64| Ok(lookup(pc));
+    let module = |addr: u64| stackwalk::module_at(&Raw, ldr, addr);
+    let p = stackwalk::Process { mem: &walk, lookup: &find, module: &module, stack_base: walk.stack.1 };
+    stackwalk::filter_report(&p, pointers, &mut |line| stubs::minwine_log(line));
+}
+
 /// Does `process` name this process: its pseudo handle, or a handle whose
 /// process id is this one's? NULL (every thread but the caller's) does not.
 pub(crate) fn is_this_process(process: u64) -> bool {

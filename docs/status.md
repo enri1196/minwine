@@ -279,6 +279,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   - the DirectX redistributable's `xinput1_3.dll`, `xinput1_2.dll` and
     `xinput1_1.dll` (M11, D852), minwine's own over xinput1_4 at the real
     DLLs' names and ordinals, as `xinput9_1_0.dll` is (D770).
+- The Visual C++ runtime as its redistributable installs it (M11, D855):
+  `HKLM\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64`, in both
+  registry views, names 14.52.37025.0, the version that minwine's
+  `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll` carry in their
+  version resources (seed level 15, so existing prefixes gain it).
 - DirectInput (M9 Task 30, D459 to D465):
   - new `dinput8.dll` (DirectInput8Create) and the legacy `dinput.dll`
     (DirectInputCreateA/W/Ex), from one guest crate, with their class
@@ -934,6 +939,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   frame lines plus ` module!Export+0xN` for a frame whose function has an
   export at or before it, before any DLL is detached. Status 0 and ending
   another process log nothing; off by default.
+- The filter report (D854): with `MINWINE_EXIT_STACK=1`, an exception that
+  reaches `UnhandledExceptionFilter` logs
+  `exception 0x........ reaches UnhandledExceptionFilter (MINWINE_EXIT_STACK, D854):`,
+  its flags, address and parameters, then D843's registers and call stack
+  of its context, before the program's top-level filter runs (a filter that
+  ends the process, as a crash reporter does, no longer hides the fault).
+  Once per process; off by default.
 - Winsock (M9 Task 46, D749): ws2_32.dll exports 51 functions at their
   Windows ordinals (BSD sockets, select, WSAPoll, WSAEventSelect and the
   WSA event calls, WSAIoctl's FIONBIO, FIONREAD and
@@ -1097,7 +1109,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `D3DKMTQueryAdapterInfo` list the same cards in LUID order and answer ten
   query types (address, type, driver model and versions, PCI ids, segment
   sizes; D849). Not observed natively (no AMD or NVIDIA Windows runner); the
-  cases are self-checking.
+  cases are self-checking. Where `nvapi64.dll` is present the guest
+  environment holds `DXVK_ENABLE_NVAPI=1`, so DXVK reports an NVIDIA card
+  as NVIDIA (D856).
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

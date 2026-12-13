@@ -6,5 +6,9 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[dependencies]
+# D855: the Visual C++ runtime version the version resources carry.
+nt-types.workspace = true
+
 [lints]
 workspace = true

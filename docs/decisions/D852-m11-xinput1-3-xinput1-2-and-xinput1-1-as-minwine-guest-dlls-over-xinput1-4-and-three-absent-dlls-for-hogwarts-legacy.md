@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-13
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D855
 - **Superseded by:** —
 
 **Decision.** `xinput1_3.dll`, `xinput1_2.dll` and `xinput1_1.dll`, the

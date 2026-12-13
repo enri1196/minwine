@@ -22,6 +22,11 @@
 //             NVIDIA card under driver 565.77): every value is checked.
 //   absent    m11_gpu_driver_absent's identity (an Intel card and an NVIDIA
 //             card under nouveau): neither DLL is in System32.
+//   amd       m11_gpu_driver_amd's identity (one invented AMD card):
+//             atiadlxx.dll only.
+//
+// D856: DXVK_ENABLE_NVAPI is 1 in the environment exactly when nvapi64.dll
+// is in System32 (injected), and absent otherwise (absent, amd).
 //
 // Self-checking (D49, oracle = no): Wine has neither DLL's identity, and no
 // native AMD or NVIDIA run exists (GitHub's Windows runners have no GPU).
@@ -749,9 +754,9 @@ static void expect_injected(void) {
 
 // The mode word on the command line, "host" without one.
 static const char *mode_word(void) {
-    static const char *const modes[] = {"injected", "absent"};
+    static const char *const modes[] = {"injected", "absent", "amd"};
     const WCHAR *cl = GetCommandLineW();
-    for (unsigned m = 0; m < 2; m++)
+    for (unsigned m = 0; m < 3; m++)
         for (unsigned i = 1; cl[i]; i++) {
             unsigned j = 0;
             while (modes[m][j] && cl[i + j] == (WCHAR)modes[m][j])
@@ -782,6 +787,13 @@ void entry(void) {
     }
     if (eq(mode, "absent"))
         fail_if(ati != 0 || nv != 0 || nkeys != 0, "no DLL and no class key");
+    if (eq(mode, "amd"))
+        fail_if(ati != 1 || nv != 0 || nkeys != 1 || amd_keys != 1, "atiadlxx.dll and one AMD class key, no nvapi64.dll");
+    // DXVK reports an NVIDIA card as NVIDIA when nvapi64.dll is there (D856).
+    char nvapi_env[16];
+    DWORD n = GetEnvironmentVariableA("DXVK_ENABLE_NVAPI", nvapi_env, sizeof nvapi_env);
+    line("env-dxvk-enable-nvapi", n == 0 ? "absent" : n < sizeof nvapi_env ? nvapi_env : "long");
+    fail_if((nv == 1) != (n == 1 && eq(nvapi_env, "1")), "DXVK_ENABLE_NVAPI=1 exactly when nvapi64.dll is present (D856)");
     num("failures", failures);
     ExitProcess((UINT)(failures > 255 ? 255 : failures));
 }

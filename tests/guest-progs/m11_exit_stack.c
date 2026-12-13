@@ -12,7 +12,13 @@
 // - `quiet`: what logs nothing: it starts itself as a `wait` child, ends the
 //   child with TerminateProcess(child, 5) (another process), and then
 //   ExitProcess(0) (status 0);
-// - `wait`: the child, which sleeps until it is ended.
+// - `wait`: the child, which sleeps until it is ended;
+// - `filter` (D854): a top-level filter (SetUnhandledExceptionFilter) that
+//   ends the process with TerminateProcess(-1, 7), then
+//   RaiseException(0xE0001234, 0, 2, {0x1111, 0x2222}): minwine's filter
+//   report must come before the program's filter runs;
+// - `break` (D854): the same filter, then an `int3` with r12 holding
+//   0x0123456789ABCDEF, as The Last of Us Part I's assert does.
 // stdout shows only that the calls ran; the process's exit code is the
 // status it chose.
 
@@ -81,6 +87,16 @@ static void end_a_child(void) {
     CloseHandle(pi.hProcess);
 }
 
+/// The program's top-level filter: it ends the process with 7, as a crash
+/// reporter does, so the default action (D843's report) never runs.
+static LONG WINAPI top_filter(EXCEPTION_POINTERS *p) {
+    (void)p;
+    out("top-level filter\n");
+    TerminateProcess(GetCurrentProcess(), 7);
+    out("unreachable: TerminateProcess returned\n");
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
 __attribute__((noinline)) static int finish(const WCHAR *mode) {
     out("depth 3\n");
     if (is(mode, "wait")) {
@@ -96,6 +112,16 @@ __attribute__((noinline)) static int finish(const WCHAR *mode) {
         if (rtl_exit)
             rtl_exit(6);
         out("unreachable: no RtlExitUserProcess\n");
+    } else if (is(mode, "filter")) {
+        SetUnhandledExceptionFilter(top_filter);
+        ULONG_PTR args[2] = {0x1111, 0x2222};
+        RaiseException(0xE0001234, 0, 2, args);
+        out("unreachable: RaiseException returned\n");
+    } else if (is(mode, "break")) {
+        SetUnhandledExceptionFilter(top_filter);
+        register unsigned long long r12 __asm__("r12") = 0x0123456789ABCDEFull;
+        __asm__ volatile("int3" : : "r"(r12) : "memory");
+        out("unreachable: int3 returned\n");
     } else if (is(mode, "quiet")) {
         end_a_child();
         ExitProcess(0);

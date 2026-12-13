@@ -267,6 +267,94 @@ fn import_lib(def: &Path, lib: &Path) {
     panic!("no dlltool found (tried {tools:?}); install llvm-mingw or set DLLTOOL");
 }
 
+/// A DLL's `VS_VERSIONINFO` resource (D855): its file and product version,
+/// its file name and a description.
+#[derive(Debug)]
+pub struct VersionInfo<'a> {
+    /// Major, minor, build, revision.
+    pub version: [u16; 4],
+    /// `OriginalFilename` and `InternalName` (`msvcp140.dll`).
+    pub file_name: &'a str,
+    pub description: &'a str,
+}
+
+/// The resource script of `v`: resource 1 of `RT_VERSION`, the fixed part
+/// laid out as Microsoft's own runtime DLLs have it (`FILEOS`
+/// `VOS__WINDOWS32`, `FILETYPE` `VFT_DLL`, flags mask 0x3F), one US English
+/// Unicode string table (`040904B0`) naming minwine as the company and the
+/// product, and its translation. The strings must be printable ASCII
+/// without a quote.
+pub fn version_rc(v: &VersionInfo<'_>) -> String {
+    for s in [v.file_name, v.description] {
+        assert!(s.bytes().all(|b| (b' '..=b'~').contains(&b) && b != b'"'), "version string {s:?}");
+    }
+    let [a, b, c, d] = v.version;
+    let dotted = format!("{a}.{b}.{c}.{d}");
+    let mut s = String::new();
+    let _ = writeln!(s, "1 VERSIONINFO");
+    let _ = writeln!(s, "FILEVERSION {a},{b},{c},{d}");
+    let _ = writeln!(s, "PRODUCTVERSION {a},{b},{c},{d}");
+    s.push_str("FILEFLAGSMASK 0x3F\nFILEFLAGS 0x0\nFILEOS 0x4\nFILETYPE 0x2\nFILESUBTYPE 0x0\n");
+    s.push_str("BEGIN\n  BLOCK \"StringFileInfo\"\n  BEGIN\n    BLOCK \"040904B0\"\n    BEGIN\n");
+    for (k, val) in [
+        ("CompanyName", "minwine"),
+        ("FileDescription", v.description),
+        ("FileVersion", &dotted),
+        ("InternalName", v.file_name),
+        ("OriginalFilename", v.file_name),
+        ("ProductName", "minwine"),
+        ("ProductVersion", &dotted),
+    ] {
+        let _ = writeln!(s, "      VALUE \"{k}\", \"{val}\"");
+    }
+    s.push_str(
+        "    END\n  END\n  BLOCK \"VarFileInfo\"\n  BEGIN\n    VALUE \"Translation\", 0x409, 1200\n  END\nEND\n",
+    );
+    s
+}
+
+/// Link `v` into the DLL as its version resource: the script in `OUT_DIR`,
+/// compiled to a COFF object by llvm-mingw's windres without the
+/// preprocessor (`$WINDRES` overrides), passed to the linker. Nothing on a
+/// host `cargo check`.
+pub fn version_resource(v: &VersionInfo<'_>) {
+    println!("cargo:rerun-if-env-changed=WINDRES");
+    if !env("TARGET").contains("windows") {
+        return;
+    }
+    let out = PathBuf::from(env("OUT_DIR"));
+    let rc = out.join("version.rc");
+    let obj = out.join("version.res.o");
+    std::fs::write(&rc, version_rc(v)).expect("write version.rc");
+    let tools: Vec<String> = match std::env::var("WINDRES") {
+        Ok(t) => vec![t],
+        Err(_) => vec!["llvm-windres".into(), "x86_64-w64-mingw32-windres".into()],
+    };
+    for tool in &tools {
+        let status = Command::new(tool)
+            .args(["--no-preprocess", "-F", "pe-x86-64", "-O", "coff", "-i"])
+            .arg(&rc)
+            .arg("-o")
+            .arg(&obj)
+            .status();
+        match status {
+            Ok(s) if s.success() => {
+                println!("cargo:rustc-cdylib-link-arg={}", obj.display());
+                return;
+            }
+            Ok(s) => panic!("{tool} failed on {}: {s}", rc.display()),
+            Err(_) => continue,
+        }
+    }
+    panic!("no windres found (tried {tools:?}); install llvm-mingw or set WINDRES");
+}
+
+/// The version resource of one of minwine's Visual C++ v14 runtime DLLs:
+/// the redistributable version `nt_types::redist::VC_RUNTIME` (D855).
+pub fn vc_runtime_version(file_name: &str, description: &str) {
+    version_resource(&VersionInfo { version: nt_types::redist::VC_RUNTIME, file_name, description });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -345,5 +433,29 @@ mod tests {
         let asm = forwarders_asm(&[], &ordinals(def));
         assert!(asm.contains(".ascii \" -export:SysAllocString,@2\""));
         assert!(asm.contains(".ascii \" -export:Ex,@100,NONAME\""));
+    }
+
+    #[test]
+    fn version_scripts_carry_the_version_and_the_names() {
+        let v = VersionInfo { version: [14, 52, 37025, 0], file_name: "msvcp140.dll", description: "C++ library" };
+        let rc = version_rc(&v);
+        assert!(rc.starts_with("1 VERSIONINFO\nFILEVERSION 14,52,37025,0\nPRODUCTVERSION 14,52,37025,0\n"));
+        for line in [
+            "      VALUE \"FileVersion\", \"14.52.37025.0\"",
+            "      VALUE \"ProductVersion\", \"14.52.37025.0\"",
+            "      VALUE \"OriginalFilename\", \"msvcp140.dll\"",
+            "      VALUE \"FileDescription\", \"C++ library\"",
+            "    VALUE \"Translation\", 0x409, 1200",
+            "FILETYPE 0x2",
+        ] {
+            assert!(rc.lines().any(|l| l == line), "{line}");
+        }
+        assert_eq!(nt_types::redist::VC_RUNTIME, [14, 52, 37025, 0], "D855");
+    }
+
+    #[test]
+    #[should_panic(expected = "version string")]
+    fn version_scripts_refuse_a_quote() {
+        version_rc(&VersionInfo { version: [1, 0, 0, 0], file_name: "a\".dll", description: "" });
     }
 }

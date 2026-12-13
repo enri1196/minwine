@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-13
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D854
 - **Superseded by:** —
 
 With the host variable `MINWINE_EXIT_STACK=1`, a process that ends itself
