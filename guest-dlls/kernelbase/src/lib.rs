@@ -52,6 +52,7 @@ mod imports;
 pub mod iocp;
 pub mod mapping;
 pub mod memory;
+pub mod mitigation;
 pub mod module;
 pub mod mui;
 pub mod notify;

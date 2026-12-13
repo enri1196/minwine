@@ -221,9 +221,10 @@ pub extern "system" fn CreateThread(sa: u64, stack: u64, start: u64, parameter: 
     CreateRemoteThreadEx(Handle::CURRENT_PROCESS.0, sa, stack, start, parameter, flags, 0, tid)
 }
 
-/// `void ExitThread(DWORD dwExitCode)`
-#[unsafe(no_mangle)]
-pub extern "system" fn ExitThread(code: u32) -> ! {
+/// End the calling thread with `code`, as `ExitThread` does: kernelbase
+/// exports `ExitThread` as Windows' does, a forwarder to
+/// `NTDLL.RtlExitUserThread` (D860).
+pub fn exit_thread(code: u32) -> ! {
     imports::RtlExitUserThread(code);
     guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
 }

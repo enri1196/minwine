@@ -158,6 +158,13 @@ fn is_private(name: &str) -> bool {
 /// 2026-12-12).
 const ZW_NOT_ALIASED: [&str; 2] = ["ZwAlertThread", "ZwTestAlert"];
 
+/// Import entries (D860): `Name = <prefix>Name` in the DLL's `exports.def`
+/// is a label guest-build generates, which jumps through the DLL's import
+/// of `Name` from the first of these DLLs that exports it. The entry runs
+/// that function, so without a status line of its own it takes the
+/// function's status, as a forwarder does.
+const IMPORT_ENTRIES: [(&str, &str, &[&str]); 1] = [("kernel32.dll", "k32_", &["kernelbase.dll", "ntdll.dll"])];
+
 pub fn is_contract(dll: &str) -> bool {
     dll.starts_with("api-ms-") || dll.starts_with("ext-ms-")
 }
@@ -262,6 +269,7 @@ impl Model {
             }
         }
 
+        let mut entries = Vec::new();
         for p in util::walk(&root.join("guest-dlls")) {
             if p.file_name().is_some_and(|n| n == "exports.def") {
                 let d = defs::parse(&util::read(&p)?);
@@ -272,11 +280,39 @@ impl Model {
                 for e in d.exports.iter().filter(|e| e.noname) {
                     m.ordinal_only.insert((lib.clone(), e.name.clone()));
                 }
+                for (dll, prefix, _) in IMPORT_ENTRIES.iter().filter(|(dll, _, _)| *dll == lib) {
+                    entries.extend(
+                        d.exports
+                            .iter()
+                            .filter(|e| e.internal.as_deref().and_then(|i| i.strip_prefix(prefix)) == Some(&e.name))
+                            .map(|e| (dll.to_string(), e.name.clone())),
+                    );
+                }
                 let exports = d.exports.into_iter().map(|e| (e.name, e.forward)).collect();
                 m.guest.insert(lib, GuestDll { def_path: p, exports });
             }
         }
+        m.resolve_import_entries(&entries);
         Ok(m)
+    }
+
+    /// Make each import entry `(dll, name)` without a status line of its own
+    /// a forwarder to the DLL its label jumps to ([`IMPORT_ENTRIES`]).
+    fn resolve_import_entries(&mut self, entries: &[(String, String)]) {
+        for (dll, name) in entries {
+            if self.status.contains_key(&(dll.clone(), name.clone())) {
+                continue;
+            }
+            let Some((_, _, from)) = IMPORT_ENTRIES.iter().find(|(d, _, _)| d == dll) else { continue };
+            let Some(target) = from.iter().find(|t| self.guest.get(**t).is_some_and(|g| g.exports.contains_key(name)))
+            else {
+                continue;
+            };
+            let fwd = format!("{}.{name}", target.trim_end_matches(".dll"));
+            if let Some(e) = self.guest.get_mut(dll).and_then(|g| g.exports.get_mut(name)) {
+                *e = Some(fwd);
+            }
+        }
     }
 
     fn tier(&self, dll: &str) -> Tier {
@@ -1159,6 +1195,29 @@ mod tests {
             "via API set"
         );
         assert_eq!(m.status_of("user32.dll", "MessageBoxW"), Status::Missing);
+    }
+
+    #[test]
+    fn an_import_entry_takes_its_functions_status() {
+        let mut m = model();
+        let k32 = &mut m.guest.get_mut("kernel32.dll").unwrap().exports;
+        k32.insert("ExitProcess".into(), None);
+        k32.insert("Beep".into(), None);
+        k32.insert("NtWriteFile".into(), None);
+        m.status.insert(
+            ("kernel32.dll".into(), "Beep".into()),
+            StatusEntry { status: Status::Partial, tests: vec![], line: 3 },
+        );
+        let entries = ["ExitProcess", "Beep", "NtWriteFile", "Missing"].map(|n| ("kernel32.dll".to_string(), n.into()));
+        m.resolve_import_entries(&entries);
+        let k32 = &m.guest["kernel32.dll"].exports;
+        assert_eq!(k32["ExitProcess"].as_deref(), Some("kernelbase.ExitProcess"));
+        assert_eq!(k32["NtWriteFile"].as_deref(), Some("ntdll.NtWriteFile"), "the second DLL of the list");
+        assert_eq!(k32["Beep"], None, "its own status line keeps it direct");
+        assert_eq!(m.status_of("kernel32.dll", "ExitProcess"), Status::Implemented);
+        assert_eq!(m.status_of("kernel32.dll", "NtWriteFile"), Status::Tested);
+        assert_eq!(m.status_of("kernel32.dll", "Beep"), Status::Partial);
+        assert!(!k32.contains_key("Missing"));
     }
 
     #[test]

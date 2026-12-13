@@ -106,7 +106,7 @@ DosDateTimeToFileTime
 DuplicateHandle
 EnterSynchronizationBarrier
 ExitProcess
-ExitThread
+ExitThread = NTDLL.RtlExitUserThread
 ExpandEnvironmentStringsA
 ExpandEnvironmentStringsW
 ExpungeConsoleCommandHistoryA
@@ -144,7 +144,7 @@ FlsSetValue
 FlushConsoleInputBuffer
 FlushFileBuffers
 FlushInstructionCache
-FlushProcessWriteBuffers
+FlushProcessWriteBuffers = NTDLL.NtFlushProcessWriteBuffers
 FlushViewOfFile
 FormatMessageA
 FormatMessageW
@@ -204,8 +204,8 @@ GetCurrentDirectoryA
 GetCurrentDirectoryW
 GetCurrentProcess
 GetCurrentProcessId
-GetCurrentProcessorNumber
-GetCurrentProcessorNumberEx
+GetCurrentProcessorNumber = NTDLL.RtlGetCurrentProcessorNumber
+GetCurrentProcessorNumberEx = NTDLL.RtlGetCurrentProcessorNumberEx
 GetCurrentThread
 GetCurrentThreadId
 GetCurrentThreadStackLimits
@@ -276,6 +276,7 @@ GetProcessHeaps
 GetProcessId
 GetProcessAffinityMask
 GetProcessIdOfThread
+GetProcessMitigationPolicy
 GetProcessTimes
 GetProductInfo
 GetQueuedCompletionStatus
@@ -580,7 +581,7 @@ ReplaceFileW
 ResetEvent
 ResetWriteWatch
 ResizePseudoConsole
-RestoreLastError
+RestoreLastError = NTDLL.RtlRestoreLastWin32Error
 ResumeThread
 RevertToSelf
 ScrollConsoleScreenBufferA

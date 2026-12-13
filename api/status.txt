@@ -373,8 +373,6 @@ kernelbase.dll GetCurrentDirectoryA                         tested   tests=confo
 kernelbase.dll GetCurrentDirectoryW                         tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll GetCurrentProcess                            tested   tests=conformance:k32_basics,conformance:k32_more
 kernelbase.dll GetCurrentProcessId                          tested   tests=conformance:k32_more
-kernelbase.dll GetCurrentProcessorNumber                    tested   tests=conformance:k32_more
-kernelbase.dll GetCurrentProcessorNumberEx                  tested   tests=conformance:k32_more
 kernelbase.dll GetCurrentThread                             tested   tests=conformance:k32_more
 kernelbase.dll GetCurrentThreadId                           tested   tests=conformance:k32_more
 kernelbase.dll GetDiskFreeSpaceA                            tested   tests=conformance:k32_more
@@ -636,7 +634,6 @@ kernelbase.dll RemoveDirectoryA                             tested   tests=confo
 kernelbase.dll RemoveDirectoryW                             tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll RemoveDllDirectory                      partial    # D179: a live slot cookie removes the directory; any other cookie is ERROR_INVALID_PARAMETER (unverified)
 kernelbase.dll ResizePseudoConsole                          tested   tests=nt_layer::tests::m9_console_alloc   # D655 item 4: the PTY's size and the record's; WINDOW_BUFFER_SIZE_EVENT with ENABLE_WINDOW_INPUT
-kernelbase.dll RestoreLastError                             tested   tests=conformance:k32_more
 kernelbase.dll ScrollConsoleScreenBufferA                   implemented   # console: on the shadow, fill through the output code page, clip (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
 kernelbase.dll ScrollConsoleScreenBufferW                   tested   tests=conformance:m9_console   # console: on the shadow, uncovered source filled, clip (D653 item 4, D658 item 4); no console: error 6 (D57, D651)
 kernelbase.dll SearchPathA                                  tested   tests=conformance:k32_more,rtl::path
@@ -773,7 +770,6 @@ kernelbase.dll CreateThreadpoolWait                     tested   tests=conforman
 kernelbase.dll CreateThreadpoolWork                     tested   tests=conformance:k32_pool
 kernelbase.dll DeleteSynchronizationBarrier             tested   tests=conformance:k32_locks
 kernelbase.dll EnterSynchronizationBarrier              tested   tests=conformance:k32_locks
-kernelbase.dll ExitThread                               tested   tests=conformance:k32_threads
 kernelbase.dll GetCurrentThreadStackLimits              tested   tests=conformance:k32_threads
 kernelbase.dll GetExitCodeThread                        tested   tests=conformance:k32_threads
 kernelbase.dll GetProcessIdOfThread                     tested   tests=conformance:k32_threads
@@ -4992,11 +4988,11 @@ kernelbase.dll GetGeoInfoEx                            partial  tests=conformanc
 # 48995863837 of m11_sysinfo_probe. kernel32 forwards the kernelbase ones.
 ntdll.dll NtFlushProcessWriteBuffers                 tested   tests=conformance:m11_sysinfo,sys::thread::tests   # syscall 171 (Local): the host's membarrier(MEMBARRIER_CMD_PRIVATE_EXPEDITED), MEMBARRIER_CMD_GLOBAL or a fence where the host lacks it (D832)
 ntdll.dll ZwFlushProcessWriteBuffers                 tested   tests=conformance:m11_sysinfo,sys::thread::tests   # (alias of NtFlushProcessWriteBuffers)
-kernelbase.dll FlushProcessWriteBuffers              tested   tests=conformance:m11_sysinfo   # NtFlushProcessWriteBuffers (D832)
 kernelbase.dll GetLogicalProcessorInformation        tested   tests=conformance:m11_sysinfo,nt_layer::topology::tests   # GetLogicalProcessorInformationEx(RelationAll)'s group 0 records of relationships 0 to 3, in its order; the size protocol and errors of run 48995863837; a short buffer gets the whole records that fit, inferred (D832)
 kernelbase.dll GetNumaProcessorNodeEx                tested   tests=conformance:m11_sysinfo   # the NUMA record whose group 0 mask holds the processor; another group, a reserved byte or an unknown processor ERROR_INVALID_PARAMETER with node 0xFFFF (run 48995863837, D832)
 kernelbase.dll GetNumaNodeProcessorMaskEx            tested   tests=conformance:m11_sysinfo   # the node's group mask; an unknown node ERROR_INVALID_PARAMETER, the output untouched (run 48995863837, D832)
 kernelbase.dll GetProcessHandleCount                 tested   tests=conformance:m11_sysinfo,nt_layer::tests::m11_sysinfo   # NtQueryInformationProcess(ProcessHandleCount): the calling process's handle table; another live process's count not read (D832)
+kernelbase.dll GetProcessMitigationPolicy            tested   tests=conformance:m11_exports   # policies 0-18 answer Windows Server 26100's defaults for a default process (native run 49113584341), every process alike; minwine enforces none of them (D861, D89)
 kernelbase.dll K32EnumProcessModulesEx               tested   tests=conformance:m11_sysinfo   # K32EnumProcessModules's list for the default and 64-bit filters; LIST_MODULES_32BIT an empty list with ERROR_PARTIAL_COPY; other bits ERROR_INVALID_PARAMETER (run 48995863837, D832)
 kernelbase.dll K32GetModuleFileNameExA               partial  tests=conformance:m11_sysinfo   # K32GetModuleFileNameExW's name in the ANSI code page, truncated with a NUL; the calling process only (D771, D832)
 kernelbase.dll K32GetPerformanceInfo                 partial  tests=conformance:m11_sysinfo   # GlobalMemoryStatusEx's memory in pages (commit total 0, no system cache or kernel pools); the counts of the process list, at least one thread per process, inferred (D832)

@@ -340,14 +340,6 @@ pub extern "system" fn GetLogicalProcessorInformation(buffer: u64, returned: u64
     TRUE
 }
 
-/// `VOID FlushProcessWriteBuffers(void)` (D832): every thread of the
-/// process passes a memory barrier (`NtFlushProcessWriteBuffers`, the
-/// host's `membarrier`).
-#[unsafe(no_mangle)]
-pub extern "system" fn FlushProcessWriteBuffers() {
-    imports::NtFlushProcessWriteBuffers();
-}
-
 /// The NUMA node records (D777: one group each), how many.
 fn numa_records(nodes: &mut [NumaNodeRelationship; 64]) -> usize {
     let mut length = size_of_val(nodes) as u32;

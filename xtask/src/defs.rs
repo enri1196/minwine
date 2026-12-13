@@ -22,6 +22,9 @@ pub struct DefExport {
     pub data: bool,
     /// `dll.Func` or `dll.#12` when this export forwards to another DLL.
     pub forward: Option<String>,
+    /// The symbol of `Name = internal` (no dot): the DLL's own code under
+    /// another name.
+    pub internal: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -95,13 +98,13 @@ fn parse_export(line: &str) -> Option<DefExport> {
     if name.is_empty() {
         return None;
     }
-    let mut forward = None;
+    let (mut forward, mut internal) = (None, None);
     if let Some(pos) = rest.find("==") {
         // `Name [DATA] == Other`: `Name` only exists in the import library;
         // the DLL's export table entry is `Other`.
         let target = unquote(rest[pos + 2..].split_whitespace().next()?).to_string();
         let data = rest[..pos].split_whitespace().any(|t| t == "DATA");
-        return Some(DefExport { name: target, ordinal: None, noname: false, data, forward: None });
+        return Some(DefExport { name: target, ordinal: None, noname: false, data, forward: None, internal: None });
     }
     if let Some(r) = rest.strip_prefix('=') {
         let r = r.trim_start();
@@ -109,10 +112,12 @@ fn parse_export(line: &str) -> Option<DefExport> {
         let target = unquote(&r[..tend]);
         if target.contains('.') {
             forward = Some(target.to_string());
+        } else {
+            internal = Some(target.to_string());
         }
         rest = r[tend..].trim_start();
     }
-    let mut e = DefExport { name, ordinal: None, noname: false, data: false, forward };
+    let mut e = DefExport { name, ordinal: None, noname: false, data: false, forward, internal };
     let mut toks = rest.split_whitespace().peekable();
     while let Some(t) = toks.next() {
         match t.to_ascii_uppercase().as_str() {
@@ -157,6 +162,8 @@ mod tests {
         assert!(d.exports[2].noname);
         assert_eq!(d.exports[3].forward.as_deref(), Some("kernelbase.ExitProcess"));
         assert_eq!(d.exports[6].forward, None, "internal rename, not a forwarder");
+        assert_eq!(d.exports[6].internal.as_deref(), Some("Bar"));
+        assert_eq!(d.exports[3].internal, None);
         assert_eq!(d.exports[6].ordinal, Some(7));
         assert!(d.exports[7].data);
     }

@@ -353,7 +353,7 @@ pub extern "system" fn FreeLibrary(h: u64) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn FreeLibraryAndExitThread(h: u64, code: u32) -> ! {
     FreeLibrary(h);
-    crate::thread::ExitThread(code)
+    crate::thread::exit_thread(code)
 }
 
 /// `FARPROC GetProcAddress(HMODULE hModule, LPCSTR lpProcName)`: by name, or

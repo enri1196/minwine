@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-845 entries: 834 active, 11 superseded.
+847 entries: 836 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -694,7 +694,7 @@ is in `claude.md`, section "Decisions".
 | D679 | M9 Task 42 slice 4: `system`, `_popen` and `_pclose` as built | active | M9 | D680 | — | [D679-m9-task-42-slice-4-system-popen-and-pclose-as-built.md](D679-m9-task-42-slice-4-system-popen-and-pclose-as-built.md) |
 | D680 | M9 Task 42: native run r1 of m9_crtshell applied (amends D679) | active | M9 | — | — | [D680-m9-task-42-native-run-r1-of-m9-crtshell-applied-amends-d679.md](D680-m9-task-42-native-run-r1-of-m9-crtshell-applied-amends-d679.md) |
 | D681 | M9 Task 42 close-out: CRT process, pipe and interpreter wrappers | active | M9 | — | — | [D681-m9-task-42-close-out-crt-process-pipe-and-interpreter-wrappers.md](D681-m9-task-42-close-out-crt-process-pipe-and-interpreter-wrappers.md) |
-| D682 | Idiomatic Rust in the guest DLLs: typed owners, shared crates and checked rules (amends D14, D623) | active | M9 | D688 | — | [D682-idiomatic-rust-in-the-guest-dlls-typed-owners-shared-crates-and-checked-rules.md](D682-idiomatic-rust-in-the-guest-dlls-typed-owners-shared-crates-and-checked-rules.md) |
+| D682 | Idiomatic Rust in the guest DLLs: typed owners, shared crates and checked rules (amends D14, D623) | active | M9 | D688, D860 | — | [D682-idiomatic-rust-in-the-guest-dlls-typed-owners-shared-crates-and-checked-rules.md](D682-idiomatic-rust-in-the-guest-dlls-typed-owners-shared-crates-and-checked-rules.md) |
 | D683 | Step 7 audit defects fixed: guest memory borrows, Windows layouts and copied activation contexts | active | M9 | D684 | — | [D683-step-7-audit-defects-fixed-guest-memory-borrows-windows-layouts-and-copied-activation-contexts.md](D683-step-7-audit-defects-fixed-guest-memory-borrows-windows-layouts-and-copied-activation-contexts.md) |
 | D684 | Activation frame Flags are 0x28, as Windows writes them (native run r4) | active | M9 | — | — | [D684-activation-frame-flags-are-0x28-as-windows-writes-them-native-run-r4.md](D684-activation-frame-flags-are-0x28-as-windows-writes-them-native-run-r4.md) |
 | D685 | A new thread's inherited activation frame owns its reference, and a thread's activation stack is freed at exit | active | M9 | D686 | — | [D685-a-new-thread-s-inherited-activation-frame-owns-its-reference-and-a-thread-s-activation-stack-is-freed-at-exit.md](D685-a-new-thread-s-inherited-activation-frame-owns-its-reference-and-a-thread-s-activation-stack-is-freed-at-exit.md) |
@@ -870,5 +870,7 @@ is in `claude.md`, section "Decisions".
 | D855 | M11: the Visual C++ runtime key, and version resources at the redistributable's 14.52.37025.0 (amends D852) | active | M11 | — | — | [D855-m11-the-visual-c-runtime-key-and-version-resources-at-the-redistributable-s-14-52-37025-0.md](D855-m11-the-visual-c-runtime-key-and-version-resources-at-the-redistributable-s-14-52-37025-0.md) |
 | D856 | M11: DXVK_ENABLE_NVAPI=1 in the guest environment where nvapi64.dll is present (amends D762, D848) | active | M11 | — | — | [D856-m11-dxvk-enable-nvapi-1-in-the-guest-environment-where-nvapi64-dll-is-present.md](D856-m11-dxvk-enable-nvapi-1-in-the-guest-environment-where-nvapi64-dll-is-present.md) |
 | D857 | M11: amdxc64.dll and D3DKMT's UMD name for AMD cards, so AGS 6.1 creates its DX12 device | active | M11 | — | — | [D857-m11-amdxc64-dll-and-d3dkmt-s-umd-name-for-amd-cards-so-ags-6-1-creates-its-dx12-device.md](D857-m11-amdxc64-dll-and-d3dkmt-s-umd-name-for-amd-cards-so-ags-6-1-creates-its-dx12-device.md) |
+| D860 | M11: kernel32 exports code where Windows' kernel32 has code, and forwarders with Windows' targets (amends D682) | active | M11 | — | — | [D860-m11-kernel32-exports-code-where-windows-kernel32-has-code-and-forwarders-with-windows-targets-amends-d682.md](D860-m11-kernel32-exports-code-where-windows-kernel32-has-code-and-forwarders-with-windows-targets-amends-d682.md) |
+| D861 | M11: GetProcessMitigationPolicy answers Windows' defaults for a default process | active | M11 | — | — | [D861-m11-getprocessmitigationpolicy-answers-windows-defaults-for-a-default-process.md](D861-m11-getprocessmitigationpolicy-answers-windows-defaults-for-a-default-process.md) |
 
 <!-- index:end -->

@@ -454,6 +454,8 @@ plan ntdll.dll NtFlushProcessWriteBuffers|ZwFlushProcessWriteBuffers M11
 plan kernel32.dll|kernelbase.dll|api-ms-win-core-*.dll GetLogicalProcessorInformation|FlushProcessWriteBuffers|GetNumaProcessorNode|GetNumaProcessorNodeEx|GetNumaNodeProcessorMaskEx|GetProcessHandleCount|K32EnumProcessModulesEx|K32GetModuleFileNameExA|K32GetPerformanceInfo M11
 plan kernel32.dll|api-ms-win-core-toolhelp-*.dll Process32First|Process32FirstW|Process32Next|Process32NextW|Thread32First|Thread32Next M11
 plan kernel32.dll|kernelbase.dll|api-ms-win-appmodel-runtime-*.dll GetCurrentPackageId|GetCurrentPackageFullName|GetCurrentPackageFamilyName|GetCurrentApplicationUserModelId|GetPackageFamilyName M11
+# D861: GetProcessMitigationPolicy, Windows' answers for a default process (native run 49113584341).
+plan kernel32.dll|kernelbase.dll|api-ms-win-core-processthreads-*.dll GetProcessMitigationPolicy M11
 plan kernel32.dll RegCloseKey|RegCopyTreeW|RegCreateKeyExA|RegCreateKeyExW|RegDeleteKeyExA|RegDeleteKeyExW|RegDeleteTreeA|RegDeleteTreeW|RegDeleteValueA|RegDeleteValueW|RegDisablePredefinedCacheEx|RegEnumKeyExA|RegEnumKeyExW|RegEnumValueA|RegEnumValueW|RegFlushKey|RegGetKeySecurity|RegGetValueA|RegGetValueW|RegLoadKeyA|RegLoadKeyW|RegNotifyChangeKeyValue|RegOpenCurrentUser|RegOpenKeyExA|RegOpenKeyExW|RegOpenUserClassesRoot|RegQueryInfoKeyA|RegQueryInfoKeyW|RegQueryValueExA|RegQueryValueExW|RegRestoreKeyA|RegRestoreKeyW|RegSaveKeyExA|RegSaveKeyExW|RegSetKeySecurity|RegSetValueExA|RegSetValueExW M11
 # kernel32's RegLoadMUIStringA/W keep the M9 target of their M9 Task 41 owner
 # (docs/m9-api-scope.tsv), as kernelbase's do.

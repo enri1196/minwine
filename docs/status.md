@@ -1112,6 +1112,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   cases are self-checking. Where `nvapi64.dll` is present the guest
   environment holds `DXVK_ENABLE_NVAPI=1`, so DXVK reports an NVIDIA card
   as NVIDIA (D856).
+- kernel32's export table as Windows' (M11, D860), from native run
+  49113584341: each name it shares with Windows' kernel32 is code where
+  Windows' is code (an entry jumping to kernelbase's or ntdll's function,
+  generated from `exports.def`) and a forwarder where Windows' forwards,
+  with Windows' `NTDLL.` targets; API-set forwarders go to kernelbase.
+  `GetProcessMitigationPolicy` (D861) answers Windows' defaults for a
+  default process; minwine enforces no mitigation.
 - AMD's D3D12 driver for AMD GPU Services (M11, D857): on an AMD card,
   gdi32's `D3DKMTQueryAdapterInfo` answers `KMTQAITYPE_UMDRIVERNAME` for
   D3D12 with `System32\amdxc64.dll`, and that DLL (present only with an

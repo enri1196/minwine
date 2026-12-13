@@ -11,33 +11,9 @@ use crate::imports;
 
 const ERROR_INVALID_PARAMETER: u32 = 87;
 
-// kernel32's entries that run kernelbase's function of the same name: an
-// assembly label `k32_<name>` that jumps through kernel32's import of it,
-// exported as `<name>` (`exports.def`'s `<name> = k32_<name>`). A Rust
-// function of that name would be the import's own symbol, so the entry
-// would call itself.
-guest_common::own_entry! {
-    import "k32_":
-    EnumLanguageGroupLocalesW,
-    EnumUILanguagesW,
-    GetProcessPreferredUILanguages,
-    GetSystemDefaultUILanguage,
-    GetSystemPreferredUILanguages,
-    GetThreadPreferredUILanguages,
-    GetThreadUILanguage,
-    GetUILanguageInfo,
-    GetUserDefaultUILanguage,
-    GetUserPreferredUILanguages,
-    IsValidLanguageGroup,
-    SetProcessPreferredUILanguages,
-    SetThreadPreferredUILanguages,
-    SetThreadUILanguage,
-    VerLanguageNameA,
-    VerLanguageNameW,
-    // M9 Task 41 slice 3 (D667 items 1 and 6).
-    GetFileMUIInfo,
-    GetFileMUIPath,
-}
+// kernel32's entries that run kernelbase's function of the same name are
+// `exports.def`'s `<name> = k32_<name>` lines, labels guest-build generates
+// (D860; `lib.rs`).
 
 /// The ASCII string at `w` (a language name, LANGID or LCID: never
 /// anything else) as bytes with a NUL.

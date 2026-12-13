@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-02
 - **Milestone:** M9
-- **Amended by:** D688
+- **Amended by:** D688, D860
 - **Superseded by:** —
 
 **Decision.** The guest DLLs move from C idioms to typed Rust, as

@@ -147,20 +147,6 @@ pub extern "system" fn OutputDebugStringW(_s: u64) {}
 #[unsafe(no_mangle)]
 pub extern "system" fn OutputDebugStringA(_s: u64) {}
 
-/// `DWORD GetCurrentProcessorNumber(void)`
-#[unsafe(no_mangle)]
-pub extern "system" fn GetCurrentProcessorNumber() -> u32 {
-    0
-}
-
-/// `void GetCurrentProcessorNumberEx(PPROCESSOR_NUMBER ProcNumber)`
-#[unsafe(no_mangle)]
-pub extern "system" fn GetCurrentProcessorNumberEx(n: u64) {
-    if n != 0 {
-        write_u32(n, 0);
-    }
-}
-
 /// `BOOL IsWow64Process(HANDLE hProcess, PBOOL Wow64Process)`: never.
 #[unsafe(no_mangle)]
 pub extern "system" fn IsWow64Process(_process: u64, wow64: u64) -> u32 {
@@ -498,11 +484,5 @@ pub extern "system" fn GetLastError() -> u32 {
 /// `void SetLastError(DWORD dwErrCode)`
 #[unsafe(no_mangle)]
 pub extern "system" fn SetLastError(code: u32) {
-    ptr::set_last_error(code)
-}
-
-/// `void RestoreLastError(DWORD dwErrCode)`
-#[unsafe(no_mangle)]
-pub extern "system" fn RestoreLastError(code: u32) {
     ptr::set_last_error(code)
 }

@@ -359,7 +359,7 @@ pub extern "system" fn SwitchToFiber(fiber: u64) {
 pub extern "system" fn DeleteFiber(fiber: u64) {
     let t = ptr::this_teb();
     if fiber == field!(t, Teb.fiber_data).read() {
-        crate::thread::ExitThread(DELETED_SELF_EXIT_CODE);
+        crate::thread::exit_thread(DELETED_SELF_EXIT_CODE);
     }
     let f = GuestPtr::<Fiber>::new(fiber);
     let fls = field!(f, Fiber.fls_data).read();

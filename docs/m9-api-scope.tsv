@@ -1998,7 +1998,7 @@ api-ms-win-core-processthreads-l1-1-1.dll	GetCurrentProcessorNumber	core	M4	test
 api-ms-win-core-processthreads-l1-1-1.dll	GetCurrentProcessorNumberEx	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-processthreads-l1-1-1.dll	GetCurrentThreadStackLimits	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-processthreads-l1-1-1.dll	GetProcessHandleCount	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-core-processthreads-l1-1-1.dll	GetProcessMitigationPolicy	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-core-processthreads-l1-1-1.dll	GetProcessMitigationPolicy	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-processthreads-l1-1-1.dll	GetThreadContext	core	M7	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-processthreads-l1-1-1.dll	GetThreadIdealProcessorEx	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-processthreads-l1-1-1.dll	GetThreadTimes	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -10310,7 +10310,7 @@ kernel32.dll	GetProcessId	core	M9	tested	T14	M9	createprocess-lifecycle	process-
 kernel32.dll	GetProcessIdOfThread	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetProcessInformation	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetProcessIoCounters	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-kernel32.dll	GetProcessMitigationPolicy	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+kernel32.dll	GetProcessMitigationPolicy	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetProcessPreferredUILanguages	core	M9	tested	T41	M9	ui-language-mui-resources	ui-language
 kernel32.dll	GetProcessPriorityBoost	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernel32.dll	GetProcessShutdownParameters	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -11406,7 +11406,6 @@ kernelbase.dll	EnumTimeFormatsW	core	later	missing	POST	post-M9	tier-default-pos
 kernelbase.dll	EnumUILanguagesW	core	M9	tested	T41	M9	ui-language-mui-resources	ui-language
 kernelbase.dll	EqualSid	core	unplanned	tested	POST	post-M9	gow-security-m11-post-m9	m11-security
 kernelbase.dll	ExitProcess	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
-kernelbase.dll	ExitThread	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	ExpandEnvironmentStringsA	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	ExpandEnvironmentStringsW	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	ExpungeConsoleCommandHistoryA	core	M4	implemented	POST	post-M9	tier-default-post-m9	post-tracked
@@ -11451,7 +11450,6 @@ kernelbase.dll	FlsSetValue	core	M4	tested	POST	post-M9	tier-default-post-m9	post
 kernelbase.dll	FlushConsoleInputBuffer	core	M4	tested	T40	M9-owned-earlier	console-terminal-core	console
 kernelbase.dll	FlushFileBuffers	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	FlushInstructionCache	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
-kernelbase.dll	FlushProcessWriteBuffers	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	FlushViewOfFile	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	FoldStringW	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	FormatMessageA	core	M4	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -11525,8 +11523,6 @@ kernelbase.dll	GetCurrentPackageFullName	core	M11	tested	POST	post-M9	tier-defau
 kernelbase.dll	GetCurrentPackageId	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetCurrentProcess	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetCurrentProcessId	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
-kernelbase.dll	GetCurrentProcessorNumber	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
-kernelbase.dll	GetCurrentProcessorNumberEx	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetCurrentThread	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetCurrentThreadId	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetCurrentThreadStackLimits	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -11625,6 +11621,7 @@ kernelbase.dll	GetProcessHeap	core	M4	tested	POST	post-M9	tier-default-post-m9	p
 kernelbase.dll	GetProcessHeaps	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetProcessId	core	M9	tested	T14	M9	createprocess-lifecycle	process-create
 kernelbase.dll	GetProcessIdOfThread	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
+kernelbase.dll	GetProcessMitigationPolicy	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	GetProcessPreferredUILanguages	core	M9	tested	T41	M9	ui-language-mui-resources	ui-language
 kernelbase.dll	GetProcessTimes	core	M9	tested	T14	M9	createprocess-lifecycle	process-create
 kernelbase.dll	GetProductInfo	core	M4	implemented	POST	post-M9	tier-default-post-m9	post-tracked
@@ -11988,7 +11985,6 @@ kernelbase.dll	ResizePseudoConsole	core	M4	tested	POST	post-M9	tier-default-post
 kernelbase.dll	ResolveDelayLoadedAPI	core	M9	partial	T41	M9	ui-language-mui-resources	ui-language
 kernelbase.dll	ResolveDelayLoadsFromDll	core	M9	partial	T41	M9	ui-language-mui-resources	ui-language
 kernelbase.dll	ResolveLocaleName	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
-kernelbase.dll	RestoreLastError	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	RestoreThreadPreferredUILanguages	core	M9	tested	T41	M9	ui-language-mui-resources	ui-language
 kernelbase.dll	ResumeThread	core	M6	tested	T14	M9-owned-earlier	createprocess-lifecycle	process-create
 kernelbase.dll	RevertToSelf	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
