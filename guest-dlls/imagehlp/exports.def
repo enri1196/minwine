@@ -1,0 +1,9 @@
+; Exports of our imagehlp.dll (M11, D884): the three certificate table
+; functions, from Microsoft's documentation and native runs 48995863837 and
+; 49113584341. Every other imagehlp function is absent (D54): a fail-closed
+; thunk for a static import, NULL from GetProcAddress.
+LIBRARY imagehlp.dll
+EXPORTS
+ImageEnumerateCertificates
+ImageGetCertificateData
+ImageGetCertificateHeader

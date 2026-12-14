@@ -110,7 +110,10 @@ Microsoft's `mfc140u.dll` comes from the Visual C++ redistributable the
 user's Steam downloaded, unpacked into the prefix's System32; minwine
 never ships or downloads it (D859). kernel32 has the win.ini profile, atom
 table and thread locale functions that DLL imports (D862), and ucrtbase
-its CRT imports (D865).
+its CRT imports (D865). minwine's own `imagehlp.dll` reads a PE file's
+attribute certificate table (`ImageEnumerateCertificates`,
+`ImageGetCertificateHeader`, `ImageGetCertificateData`) with the errors
+Windows gave in native runs; the rest of imagehlp is absent (D884).
 
 The initial directory is the executable's real directory. Built DLLs missing
 from the prefix are copied in; existing ones are kept, so use `--system32`

@@ -817,6 +817,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "imagehlp"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "pe-core",
+]
+
+[[package]]
 name = "imm32"
 version = "0.0.0"
 dependencies = [

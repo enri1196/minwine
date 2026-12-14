@@ -9,6 +9,8 @@
 //!   (D181; the RT_MUI configuration, M9 Task 41, D667 item 6).
 //! - [`resource_write`]: the resource-update writer (M9 Task 41 slice 4,
 //!   D672).
+//! - [`certificates`]: the attribute certificate table of a PE file,
+//!   imagehlp's certificate functions (M11, D884).
 //!
 //! No allocation, std, guest pointers or unsafe: every offset is a checked
 //! slice or a read through the caller's [`image::Reader`], so the code is
@@ -16,6 +18,7 @@
 
 #![cfg_attr(not(test), no_std)]
 
+pub mod certificates;
 pub mod image;
 pub mod resource_file;
 pub mod resource_write;

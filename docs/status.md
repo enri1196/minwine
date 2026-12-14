@@ -1171,6 +1171,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - `_putenv_s` (M11, D883), the narrow `_wputenv_s`: both set, replace and
   remove (empty value) a variable in both CRT tables and the OS block
   (D211); a NULL name or value is `EINVAL`.
+- `imagehlp.dll` (M11, D884), a guest DLL with the attribute certificate
+  table functions: `ImageEnumerateCertificates` (count and indices per
+  type filter), `ImageGetCertificateHeader` and `ImageGetCertificateData`
+  (the entry's bytes, with the `ERROR_INSUFFICIENT_BUFFER` size protocol),
+  with the errors Windows gave in native runs 48995863837 and 49113584341
+  (a table that does not end the file is `ERROR_BAD_EXE_FORMAT`). The rest
+  of imagehlp is absent.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

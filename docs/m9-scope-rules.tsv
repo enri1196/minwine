@@ -135,6 +135,8 @@ winspool-rest	^winspool[.]drv$	.	POST	winspool-unowned-post-m9
 # uiautomationcore are guest DLLs (M11); mfplat, mf and mfreadwrite are absent DLLs (D735).
 wtsapi32-m11	^wtsapi32[.]dll$	.	POST	session-notification-m11-post-m9
 uiautomationcore-m11	^uiautomationcore[.]dll$	.	POST	uiautomation-provider-m11-post-m9
+# D884: imagehlp's certificate table functions, a guest DLL (M11); the rest of imagehlp is absent.
+imagehlp-m11	^imagehlp[.]dll$	.	POST	certificate-table-m11-post-m9
 absent-mf	^mf[.]dll$	.	POST	absent-dll
 absent-mfplat	^mfplat[.]dll$	.	POST	absent-dll
 absent-mfreadwrite	^mfreadwrite[.]dll$	.	POST	absent-dll

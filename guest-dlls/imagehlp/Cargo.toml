@@ -1,0 +1,23 @@
+[package]
+name = "imagehlp"
+description = "Our imagehlp.dll (M11, D884): the attribute certificate table functions ImageEnumerateCertificates, ImageGetCertificateHeader and ImageGetCertificateData over the caller's file handle, the table logic in pe-core's certificates. The rest of imagehlp is absent."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+guest-common.workspace = true
+pe-core.workspace = true
+
+[build-dependencies]
+guest-build.workspace = true
+
+[lints]
+workspace = true

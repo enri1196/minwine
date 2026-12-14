@@ -5174,6 +5174,14 @@ uiautomationcore.dll UiaRaiseAutomationPropertyChangedEvent partial  tests=confo
 uiautomationcore.dll UiaHostProviderFromHwnd         stub     tests=conformance:m11_hogwarts_dlls   # no host provider objects: E_NOTIMPL with a NULL provider for a window, logged once; E_INVALIDARG for a NULL out pointer or a NULL or non-window hwnd (inferred). Only a UI Automation client asks for it (get_HostRawElementProvider), and none runs (D858)
 uiautomationcore.dll UiaReturnRawElementProvider     partial  tests=conformance:m11_hogwarts_dlls   # 0: Learn's answer for (hwnd, 0, 0, NULL); with a provider a limit (no client can connect, Windows returns a key), logged once (D858)
 
+# imagehlp (M11, D884): the certificate table functions a target program
+# imports, over the caller's file handle (pe_core::certificates). The
+# errors are the ones Windows gave in native runs 48995863837 and
+# 49113584341; the rules no run observed are D884's, inferred.
+imagehlp.dll ImageEnumerateCertificates            partial  tests=conformance:m11_imagehlp_certificates,pe_core::certificates::tests   # count per TypeFilter (CERT_SECTION_TYPE_ANY all), the first IndexCount indices; no table count 0; table not ending the file ERROR_BAD_EXE_FORMAT before the count pointer; NULL count or unreadable handle ERROR_INVALID_PARAMETER (observed); a malformed entry ERROR_BAD_EXE_FORMAT (inferred) (D884)
+imagehlp.dll ImageGetCertificateHeader             partial  tests=conformance:m11_imagehlp_certificates,pe_core::certificates::tests   # the entry's first sizeof(WIN_CERTIFICATE) bytes (12 inferred, past 8 observed); NULL, past the table, no table or a table not ending the file ERROR_INVALID_PARAMETER (observed) (D884)
+imagehlp.dll ImageGetCertificateData               partial  tests=conformance:m11_imagehlp_certificates,pe_core::certificates::tests   # the whole entry and its dwLength; short or no buffer ERROR_INSUFFICIENT_BUFFER with the length needed, buffer untouched; NULL RequiredLength or past the table ERROR_INVALID_PARAMETER (observed); a NULL buffer is a size query (inferred) (D884)
+
 # M11 (D862): the KERNEL32 functions Microsoft's mfc140u.dll imports that
 # minwine lacked (a target program Part I), with their families. kernel32's
 # own code, as on Windows (native run 49113584341); the atom tables are the

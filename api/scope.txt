@@ -129,6 +129,9 @@ tier uiautomationcore.dll          later
 tier mfplat.dll                    later
 tier mf.dll                        later
 tier mfreadwrite.dll               later
+# D884: imagehlp.dll, minwine's guest DLL for the certificate table
+# functions a target program imports.
+tier imagehlp.dll                  later
 tier api-ms-win-*                  later
 
 # kernelbase has no mingw-w64 import library; kernel32's list covers it.
@@ -579,6 +582,9 @@ plan xinput1_3.dll|xinput1_2.dll|xinput1_1.dll|x3daudio1_7.dll|xapofx1_5.dll * l
 plan wtsapi32.dll WTSRegisterSessionNotification|WTSUnRegisterSessionNotification M11
 plan uiautomationcore.dll UiaClientsAreListening|UiaHostProviderFromHwnd|UiaRaiseAutomationEvent|UiaRaiseAutomationPropertyChangedEvent|UiaReturnRawElementProvider M11
 plan wtsapi32.dll|uiautomationcore.dll|mfplat.dll|mf.dll|mfreadwrite.dll * later
+# D884: imagehlp's three certificate table functions; the rest is absent.
+plan imagehlp.dll ImageEnumerateCertificates|ImageGetCertificateHeader|ImageGetCertificateData M11
+plan imagehlp.dll * later
 # D849: gdi32's adapter enumeration and queries through the kernel thunks.
 plan gdi32.dll D3DKMTEnumAdapters|D3DKMTEnumAdapters2|D3DKMTQueryAdapterInfo M11
 

@@ -1,0 +1,12 @@
+# M11, D884: imagehlp's ImageEnumerateCertificates, ImageGetCertificateHeader
+# and ImageGetCertificateData on fixtures the program makes from its own
+# file (tests/guest-progs/m11_imagehlp_certificates.c). Self-checking, no
+# golden: Wine is not the oracle here. FAIL lines are where minwine differs
+# from Learn or from what Windows answered in native runs 48995863837 and
+# 49113584341 (docs/m11-evidence/three-games, m11_signature_probe-stdout.txt);
+# "observe" lines are D884's inferred answers.
+exe = m11_imagehlp_certificates.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

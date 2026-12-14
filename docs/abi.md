@@ -722,6 +722,7 @@ each DLL's `build.rs`.
 | wtsapi32.dll (M11, D858) | `0x3FF8_4000_0000` |
 | uiautomationcore.dll (M11, D858) | `0x3FF8_4100_0000` |
 | cryptsp.dll (M11, D880) | `0x3FF8_4200_0000` |
+| imagehlp.dll (M11, D884) | `0x3FF8_4300_0000` |
 
 One guest program is built with the DLLs: `steam.exe` (M11, D837), with a
 preferred base of `0x1_4000_0000`, a program's usual base. It is a console
@@ -3476,6 +3477,30 @@ syscall:
   the out pointer NULL) and `UiaReturnRawElementProvider` (0). The two
   limits are logged once per process as `uiautomationcore: ... (D858)`.
 - `mfplat.dll`, `mf.dll` and `mfreadwrite.dll` are absent DLLs (D735).
+
+## M11 imagehlp.dll (D884)
+
+A guest DLL at the base in the table above, with no new operation or
+syscall. It imports `GetFileSizeEx`, `SetFilePointerEx` and `ReadFile`
+from kernelbase and exports three functions over the PE attribute
+certificate table (data directory entry 4, a file offset and a size; the
+table logic is `pe_core::certificates`):
+
+- **`ImageEnumerateCertificates`**: the count of entries of `TypeFilter`'s
+  type (`CERT_SECTION_TYPE_ANY` 0xFF: all), and the first `IndexCount`
+  indices into `Indices` when it is not NULL. No table: count 0. A table
+  that does not end the file or a malformed one: `ERROR_BAD_EXE_FORMAT`,
+  before the count pointer is looked at. A NULL count or a handle that
+  cannot be read: `ERROR_INVALID_PARAMETER`.
+- **`ImageGetCertificateHeader`**: the entry's first
+  `sizeof(WIN_CERTIFICATE)` (12) bytes. Every failure
+  `ERROR_INVALID_PARAMETER`.
+- **`ImageGetCertificateData`**: the whole entry, `dwLength` bytes, and
+  `*RequiredLength` set to it. A NULL buffer or one shorter than the entry:
+  `ERROR_INSUFFICIENT_BUFFER` with `*RequiredLength` the length needed.
+  Other failures `ERROR_INVALID_PARAMETER`.
+- The handle's file pointer is put back before each call returns. The
+  rest of imagehlp is absent (D54).
 
 ## M9 Winsock (D749)
 
