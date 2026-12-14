@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-863 entries: 852 active, 11 superseded.
+864 entries: 853 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -888,5 +888,6 @@ is in `claude.md`, section "Decisions".
 | D873 | The registry watcher remembers what its locked delivery reached (amends D870) | active | M11 | — | — | [D873-the-registry-watcher-remembers-what-its-locked-delivery-reached.md](D873-the-registry-watcher-remembers-what-its-locked-delivery-reached.md) |
 | D874 | Installers are in scope: NSIS, Inno Setup and MSI, in M11 (amends D800, D813) | active | M11 | D875 | — | [D874-installers-are-in-scope-nsis-inno-setup-and-msi-in-m11-amends-d800-d813.md](D874-installers-are-in-scope-nsis-inno-setup-and-msi-in-m11-amends-d800-d813.md) |
 | D875 | 32-bit guests (WoW64) are scheduled in M11, ahead of installer slice 1 (amends D444, D874) | active | M11 | — | — | [D875-32-bit-guests-wow64-are-scheduled-in-m11-ahead-of-installer-slice-1-amends-d444-d874.md](D875-32-bit-guests-wow64-are-scheduled-in-m11-ahead-of-installer-slice-1-amends-d444-d874.md) |
+| D876 | 32-bit guests run in the same process as the 64-bit runtime (WoW64 design) | active | M11 | — | — | [D876-32-bit-guests-run-in-the-64-bit-process-wow64-design-in-the-same-process.md](D876-32-bit-guests-run-in-the-64-bit-process-wow64-design-in-the-same-process.md) |
 
 <!-- index:end -->
