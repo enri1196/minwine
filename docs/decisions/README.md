@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-858 entries: 847 active, 11 superseded.
+859 entries: 848 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -116,7 +116,7 @@ is in `claude.md`, section "Decisions".
 | D89 | Pivot: a fast runtime, not a sandbox; the new trust model (plan rev. 4, after M7) | active | — | — | — | [D89-pivot-a-fast-runtime-not-a-sandbox-the-new-trust-model-plan-rev-4-after-m7.md](D89-pivot-a-fast-runtime-not-a-sandbox-the-new-trust-model-plan-rev-4-after-m7.md) |
 | D90 | NT-layer naming and the mechanical M8a checkpoint (M8a) | active | M8a | — | — | [D90-nt-layer-naming-and-the-mechanical-m8a-checkpoint-m8a.md](D90-nt-layer-naming-and-the-mechanical-m8a-checkpoint-m8a.md) |
 | D91 | M8a benchmark scaffold and common-workload protocol (M8a) | active | M8a | — | — | [D91-m8a-benchmark-scaffold-and-common-workload-protocol-m8a.md](D91-m8a-benchmark-scaffold-and-common-workload-protocol-m8a.md) |
-| D92 | Claimed-range guarded copies (M8a) | active | M8a | D312, D837 | — | [D92-claimed-range-guarded-copies-m8a.md](D92-claimed-range-guarded-copies-m8a.md) |
+| D92 | Claimed-range guarded copies (M8a) | active | M8a | D312, D837, D871 | — | [D92-claimed-range-guarded-copies-m8a.md](D92-claimed-range-guarded-copies-m8a.md) |
 | D93 | Typed startup and slot-free in-process lifecycle (M8a) | active | M8a | — | — | [D93-typed-startup-and-slot-free-in-process-lifecycle-m8a.md](D93-typed-startup-and-slot-free-in-process-lifecycle-m8a.md) |
 | D94 | Dedicated full-status descriptor (M8a) | active | M8a | — | — | [D94-dedicated-full-status-descriptor-m8a.md](D94-dedicated-full-status-descriptor-m8a.md) |
 | D95 | Synchronous data I/O outside the NT-layer mutex (M8a) | active | M8a | D255, D289, D312, D361 | — | [D95-synchronous-data-io-outside-the-nt-layer-mutex-m8a.md](D95-synchronous-data-io-outside-the-nt-layer-mutex-m8a.md) |
@@ -336,7 +336,7 @@ is in `claude.md`, section "Decisions".
 | D309 | M9 Task 19: RtlUpcaseUnicodeChar is Windows' measured table | active | M9 | — | — | [D309-m9-task-19-rtlupcaseunicodechar-is-windows-measured-table.md](D309-m9-task-19-rtlupcaseunicodechar-is-windows-measured-table.md) |
 | D310 | The thread that ends the process is not waited for at teardown | active | M9 | — | — | [D310-the-thread-that-ends-the-process-is-not-waited-for-at-teardown.md](D310-the-thread-that-ends-the-process-is-not-waited-for-at-teardown.md) |
 | D311 | Registry commits skip the file check while the shared sequence and files generation stand (amends D304) | active | M9 | — | — | [D311-registry-commits-skip-the-file-check-while-the-shared-sequence-and-files-generation-stand.md](D311-registry-commits-skip-the-file-check-while-the-shared-sequence-and-files-generation-stand.md) |
-| D312 | Synchronous transfers skip the request table, and guest copies take fewer leases (amends D95, D255, D92, D106, D302) | active | M9 | D827, D868 | — | [D312-synchronous-transfers-skip-the-request-table-and-guest-copies-take-fewer-leases.md](D312-synchronous-transfers-skip-the-request-table-and-guest-copies-take-fewer-leases.md) |
+| D312 | Synchronous transfers skip the request table, and guest copies take fewer leases (amends D95, D255, D92, D106, D302) | active | M9 | D827, D868, D871 | — | [D312-synchronous-transfers-skip-the-request-table-and-guest-copies-take-fewer-leases.md](D312-synchronous-transfers-skip-the-request-table-and-guest-copies-take-fewer-leases.md) |
 | D313 | M9 Task 20: manifest parsing with xmlparser, its limits, and the compiled context format | active | M9 | D319 | — | [D313-m9-task-20-manifest-parsing-with-xmlparser-limits-and-the-compiled-context-format.md](D313-m9-task-20-manifest-parsing-with-xmlparser-limits-and-the-compiled-context-format.md) |
 | D314 | M9 Task 20: the process manifest, version, code page and DPI at startup (amends D59, D48) | active | M9 | D595, D799 | — | [D314-m9-task-20-the-process-manifest-version-code-page-and-dpi-at-startup-amends-d59-d48.md](D314-m9-task-20-the-process-manifest-version-code-page-and-dpi-at-startup-amends-d59-d48.md) |
 | D315 | M9 Task 20: activation contexts: handles, stacks, cookies and inheritance | active | M9 | D685, D687 | — | [D315-m9-task-20-activation-contexts-handles-stacks-cookies-and-inheritance.md](D315-m9-task-20-activation-contexts-handles-stacks-cookies-and-inheritance.md) |
@@ -880,8 +880,9 @@ is in `claude.md`, section "Decisions".
 | D865 | M11: the CRT functions mfc140u imports: heap in place, wide and multibyte strings, wide stream text, secure conversions | active | M11 | — | — | [D865-m11-the-crt-functions-mfc140u-imports-heap-in-place-wide-and-multibyte-strings-wide-stream-text-secure-conversions.md](D865-m11-the-crt-functions-mfc140u-imports-heap-in-place-wide-and-multibyte-strings-wide-stream-text-secure-conversions.md) |
 | D866 | Each Steam launch writes minwine's output to a log file in the prefix, and vkd3d-proton logs beside DXVK (amends D813, D823) | active | M11 | — | — | [D866-each-steam-launch-writes-minwine-s-output-to-a-log-file-in-the-prefix-and-vkd3d-proton-logs-beside-dxvk-amends-d813-d823.md](D866-each-steam-launch-writes-minwine-s-output-to-a-log-file-in-the-prefix-and-vkd3d-proton-logs-beside-dxvk-amends-d813-d823.md) |
 | D867 | A path attribute query looks up the host without the NT-layer lock | active | M11 | — | — | [D867-path-attribute-host-lookup-outside-the-nt-layer-lock.md](D867-path-attribute-host-lookup-outside-the-nt-layer-lock.md) |
-| D868 | A reply's outputs are written under one ownership lease (amends D312) | active | M11 | — | — | [D868-a-reply-s-outputs-are-written-under-one-ownership-lease.md](D868-a-reply-s-outputs-are-written-under-one-ownership-lease.md) |
+| D868 | A reply's outputs are written under one ownership lease (amends D312) | active | M11 | D871 | — | [D868-a-reply-s-outputs-are-written-under-one-ownership-lease.md](D868-a-reply-s-outputs-are-written-under-one-ownership-lease.md) |
 | D869 | The reactor is woken after the NT-layer lock is released (amends D257) | active | M11 | — | — | [D869-the-reactor-is-woken-after-the-nt-layer-lock-is-released.md](D869-the-reactor-is-woken-after-the-nt-layer-lock-is-released.md) |
 | D870 | The registry watcher catches up outside the NT-layer lock (amends D306) | active | M11 | — | — | [D870-the-registry-watcher-catches-up-outside-the-nt-layer-lock.md](D870-the-registry-watcher-catches-up-outside-the-nt-layer-lock.md) |
+| D871 | Guest writes inside a remembered run skip the ownership lease (amends D92, D312, D868) | active | M11 | — | — | [D871-guest-writes-inside-a-remembered-run-skip-the-ownership-lease.md](D871-guest-writes-inside-a-remembered-run-skip-the-ownership-lease.md) |
 
 <!-- index:end -->

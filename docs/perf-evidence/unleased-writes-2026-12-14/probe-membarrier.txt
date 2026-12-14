@@ -1,0 +1,99 @@
+== base r1
+post    threads=1 ns_per_op=498 ops_per_s=2006480
+peek    threads=1 ns_per_op=183 ops_per_s=5445584
+atom    threads=1 ns_per_op=141 ops_per_s=7083156
+post    threads=4 ns_per_op=557 ops_per_s=1793086
+peek    threads=4 ns_per_op=214 ops_per_s=4671751
+atom    threads=4 ns_per_op=140 ops_per_s=7134385
+post    threads=16 ns_per_op=754 ops_per_s=1324951
+peek    threads=16 ns_per_op=302 ops_per_s=3302745
+atom    threads=16 ns_per_op=152 ops_per_s=6555670
+failures 0
+== pad r1
+post    threads=1 ns_per_op=507 ops_per_s=1970948
+peek    threads=1 ns_per_op=184 ops_per_s=5414331
+atom    threads=1 ns_per_op=144 ops_per_s=6932168
+post    threads=4 ns_per_op=467 ops_per_s=2140491
+peek    threads=4 ns_per_op=188 ops_per_s=5310004
+atom    threads=4 ns_per_op=95 ops_per_s=10508893
+post    threads=16 ns_per_op=765 ops_per_s=1306932
+peek    threads=16 ns_per_op=301 ops_per_s=3321135
+atom    threads=16 ns_per_op=141 ops_per_s=7058564
+failures 0
+== new r1
+post    threads=1 ns_per_op=452 ops_per_s=2210335
+peek    threads=1 ns_per_op=156 ops_per_s=6389368
+atom    threads=1 ns_per_op=138 ops_per_s=7241653
+post    threads=4 ns_per_op=409 ops_per_s=2442293
+peek    threads=4 ns_per_op=156 ops_per_s=6381824
+atom    threads=4 ns_per_op=83 ops_per_s=11949572
+post    threads=16 ns_per_op=771 ops_per_s=1296809
+peek    threads=16 ns_per_op=301 ops_per_s=3317117
+atom    threads=16 ns_per_op=144 ops_per_s=6933535
+failures 0
+== base r2
+post    threads=1 ns_per_op=499 ops_per_s=2002483
+peek    threads=1 ns_per_op=184 ops_per_s=5413745
+atom    threads=1 ns_per_op=139 ops_per_s=7155891
+post    threads=4 ns_per_op=544 ops_per_s=1836808
+peek    threads=4 ns_per_op=212 ops_per_s=4706491
+atom    threads=4 ns_per_op=137 ops_per_s=7284514
+post    threads=16 ns_per_op=758 ops_per_s=1319191
+peek    threads=16 ns_per_op=301 ops_per_s=3318503
+atom    threads=16 ns_per_op=151 ops_per_s=6593791
+failures 0
+== pad r2
+post    threads=1 ns_per_op=513 ops_per_s=1949013
+peek    threads=1 ns_per_op=183 ops_per_s=5440548
+atom    threads=1 ns_per_op=143 ops_per_s=6964273
+post    threads=4 ns_per_op=457 ops_per_s=2184264
+peek    threads=4 ns_per_op=175 ops_per_s=5702676
+atom    threads=4 ns_per_op=84 ops_per_s=11860813
+post    threads=16 ns_per_op=761 ops_per_s=1313014
+peek    threads=16 ns_per_op=302 ops_per_s=3306823
+atom    threads=16 ns_per_op=140 ops_per_s=7120272
+failures 0
+== new r2
+post    threads=1 ns_per_op=445 ops_per_s=2242856
+peek    threads=1 ns_per_op=158 ops_per_s=6319914
+atom    threads=1 ns_per_op=136 ops_per_s=7310743
+post    threads=4 ns_per_op=413 ops_per_s=2419162
+peek    threads=4 ns_per_op=156 ops_per_s=6387684
+atom    threads=4 ns_per_op=86 ops_per_s=11538350
+post    threads=16 ns_per_op=773 ops_per_s=1293460
+peek    threads=16 ns_per_op=303 ops_per_s=3289490
+atom    threads=16 ns_per_op=142 ops_per_s=6996645
+failures 0
+== base r3
+post    threads=1 ns_per_op=494 ops_per_s=2020263
+peek    threads=1 ns_per_op=185 ops_per_s=5399713
+atom    threads=1 ns_per_op=140 ops_per_s=7134957
+post    threads=4 ns_per_op=549 ops_per_s=1819600
+peek    threads=4 ns_per_op=216 ops_per_s=4618271
+atom    threads=4 ns_per_op=142 ops_per_s=6996615
+post    threads=16 ns_per_op=758 ops_per_s=1317644
+peek    threads=16 ns_per_op=303 ops_per_s=3290011
+atom    threads=16 ns_per_op=153 ops_per_s=6519595
+failures 0
+== pad r3
+post    threads=1 ns_per_op=514 ops_per_s=1943275
+peek    threads=1 ns_per_op=185 ops_per_s=5399713
+atom    threads=1 ns_per_op=144 ops_per_s=6901073
+post    threads=4 ns_per_op=465 ops_per_s=2147760
+peek    threads=4 ns_per_op=189 ops_per_s=5267663
+atom    threads=4 ns_per_op=85 ops_per_s=11703092
+post    threads=16 ns_per_op=766 ops_per_s=1305141
+peek    threads=16 ns_per_op=302 ops_per_s=3300864
+atom    threads=16 ns_per_op=140 ops_per_s=7104417
+failures 0
+== new r3
+post    threads=1 ns_per_op=451 ops_per_s=2214348
+peek    threads=1 ns_per_op=158 ops_per_s=6327311
+atom    threads=1 ns_per_op=141 ops_per_s=7088930
+post    threads=4 ns_per_op=420 ops_per_s=2375416
+peek    threads=4 ns_per_op=155 ops_per_s=6446725
+atom    threads=4 ns_per_op=85 ops_per_s=11764359
+post    threads=16 ns_per_op=771 ops_per_s=1296788
+peek    threads=16 ns_per_op=299 ops_per_s=3333836
+atom    threads=16 ns_per_op=142 ops_per_s=7023134
+failures 0

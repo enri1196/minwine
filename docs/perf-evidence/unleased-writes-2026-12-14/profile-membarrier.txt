@@ -1,0 +1,52 @@
+    41.52%  [.] <std::sys::sync::mutex::futex::Mutex>::lock_contended
+                                                        0x841f0f
+     6.88%  [k] 0000000000000000
+                                  0x841f0f
+     5.84%  [.] minwine_guest_copy
+     4.27%  [.] <runtime::dispatch::Runtime<runtime::LinuxHost>>::next
+                       0x841f0f
+     3.66%  [.] <runtime::dispatch::Runtime<runtime::LinuxHost>>::window_call
+                       0x841f0f
+     3.58%  [.] runtime::dispatch::lock::<runtime::modules::Modules>
+     3.51%  [.] core::ptr::drop_glue::<std::sync::poison::PoisonError<std::sync::poison::mutex::MutexGuard<tokio::sync::oneshot::Receiver<core::result::Result<hyper::upgrade::Upgraded, hyper::error::Error>>>>>
+                                  0x841f0f
+     2.98%  [.] <runtime::dispatch::Runtime<runtime::LinuxHost>>::dispatch
+     2.32%  [.] <runtime::dispatch::Runtime<runtime::LinuxHost>>::present_dirty
+                       0x841f0f
+     2.03%  [k] 0000000000000000
+     1.95%  [.] nt_abi::window::decode
+     1.85%  [.] <nt_layer::messages::Queues>::next
+                                  0x841f0f
+     1.62%  [.] <sys::guest_copy::GuestAccess>::read_unleased
+     1.33%  [.] <runtime::dispatch::Runtime<runtime::LinuxHost>>::local
+     1.26%  [.] sys::gate::minwine_gate_dispatch
+     1.10%  [.] sys::gate::gate_entry
+     0.98%  [.] <sys::guest_copy::GuestAccess>::write_unleased
+     0.98%  [.] <display::topology::Topology>::rects
+                                  0x841f0f
+     0.84%  [.] 0x00000000001b7d13
+     0.66%  [.] __libc_calloc
+     0.51%  [.] runtime::mouse::pointer_plan
+     0.47%  [.] cfree
+    41.52%  -      -            
+            |--36.16%--0x841f0f
+            |          |--18.21%--runtime::dispatch::lock::<runtime::modules::Modules>
+            |          |          |--11.07%--<std::sys::sync::mutex::futex::Mutex>::spin (inlined)
+            |          |          |           --1.52%--<core::sync::atomic::Atomic<u32>>::load (inlined)
+            |          |           --2.97%--std::sys::sync::futex::unix::futex_wait (inlined)
+            |          |--14.29%--<runtime::dispatch::Runtime<runtime::LinuxHost>>::next
+            |          |          |--9.06%--new<nt_layer::windows::Desktop> (inlined)
+            |          |          |          |--5.24%--<std::sys::sync::mutex::futex::Mutex>::spin (inlined)
+            |          |          |          |           --0.76%--<core::sync::atomic::Atomic<u32>>::load (inlined)
+            |          |          |           --1.54%--std::sys::sync::futex::unix::futex_wait (inlined)
+            |          |           --5.23%--lock (inlined)
+            |          |                     |--3.20%--<std::sys::sync::mutex::futex::Mutex>::spin (inlined)
+            |          |                      --0.77%--std::sys::sync::futex::unix::futex_wait (inlined)
+            |           --3.56%--atom_call<runtime::LinuxHost> (inlined)
+            |                     |--1.99%--<std::sys::sync::mutex::futex::Mutex>::spin (inlined)
+            |                      --0.65%--std::sys::sync::futex::unix::futex_wait (inlined)
+             --5.36%--sys::gate::gate_entry
+                        --5.36%--<runtime::dispatch::Runtime<runtime::LinuxHost>>::local
+                                   --5.35%--runtime::dispatch::lock::<runtime::modules::Modules>
+                                             |--3.31%--<std::sys::sync::mutex::futex::Mutex>::spin (inlined)
+                                              --0.85%--std::sys::sync::futex::unix::futex_wait (inlined)

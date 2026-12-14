@@ -83,6 +83,9 @@ impl GuestAccess {
     /// lease: the copies [`GuestAccess::write`] would make one after the
     /// other. The first failure stops them; earlier parts stay written.
     pub fn write_parts(&self, parts: &[(u64, &[u8])]) -> Result<(), CopyError> {
+        if let Some(r) = self.write_unleased(parts) {
+            return r;
+        }
         let regions = crate::mm::lease().map_err(|_| CopyError::Fault)?;
         let mut run = (0, 0);
         for &(addr, data) in parts {
@@ -183,10 +186,56 @@ impl GuestAccess {
         (crate::mm::owned_version_acquire() == version).then_some(result)
     }
 
+    /// A write without the ownership lease: when every part lies in a run
+    /// this thread found owned under the version [`crate::mm::InFlight`]
+    /// read, copy them in order, as [`GuestAccess::write_parts`] does. The
+    /// in-flight mark holds off any ownership change until the copies are
+    /// done, so they land in guest storage. `None` (a part outside a known
+    /// run, or a thread past its slot) asks for the leased copy; nothing is
+    /// written then.
+    fn write_unleased(&self, parts: &[(u64, &[u8])]) -> Option<Result<(), CopyError>> {
+        let (_in_flight, version) = crate::mm::InFlight::enter()?;
+        let runs = RUNS.with(Cell::get);
+        for &(addr, data) in parts {
+            let end = addr.checked_add(data.len() as u64)?;
+            if !data.is_empty() && !runs.iter().any(|&(v, s, e)| v == version && s <= addr && end <= e) {
+                return None;
+            }
+        }
+        for &(addr, data) in parts {
+            if data.is_empty() {
+                continue;
+            }
+            if let Err(e) = self.check(addr, data.as_ptr() as u64, data.len()) {
+                return Some(Err(e));
+            }
+            let active = ActiveGuard::enter(Active {
+                guest: addr,
+                host: data.as_ptr() as u64,
+                len: data.len() as u64,
+                write: true,
+            });
+            let _active = match active {
+                Ok(a) => a,
+                Err(e) => return Some(Err(e)),
+            };
+            // SAFETY: as for `write`: the range was owned guest storage
+            // under `version`, and the in-flight mark keeps it so until the
+            // copy is done. `data` is a disjoint host slice.
+            if unsafe { minwine_guest_copy(addr as *mut u8, data.as_ptr(), data.len()) } != 0 {
+                return Some(Err(CopyError::Fault));
+            }
+        }
+        Some(Ok(()))
+    }
+
     /// Copy into guest memory. An error does not roll back a written prefix.
     pub fn write(&self, addr: u64, data: &[u8]) -> Result<(), CopyError> {
         if data.is_empty() {
             return Ok(());
+        }
+        if let Some(r) = self.write_unleased(&[(addr, data)]) {
+            return r;
         }
         self.check(addr, data.as_ptr() as u64, data.len())?;
         let _mapping = crate::mm::lease().map_err(|_| CopyError::Fault)?;

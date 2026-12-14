@@ -80,7 +80,21 @@ impl Prot {
 static GUEST_RANGE: OnceLock<(u64, u64)> = OnceLock::new();
 /// Actual sys-owned mappings, distinct from Windows reservation bookkeeping.
 /// No callbacks/VM lock acquisition occur under a copy's read lease.
-static OWNED: RwLock<BTreeMap<u64, u64>> = RwLock::new(BTreeMap::new());
+static OWNED: Line<RwLock<BTreeMap<u64, u64>>> = Line(RwLock::new(BTreeMap::new()));
+
+/// A static on cache lines of its own (128 bytes: adjacent-line prefetch).
+/// Every leased copy writes the ownership lock's word and every copy reads
+/// the version, so neither may share a line with the other or with
+/// anything else a copy touches.
+#[repr(align(128))]
+struct Line<T>(T);
+
+impl<T> std::ops::Deref for Line<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
 
 fn covers(regions: &BTreeMap<u64, u64>, addr: u64, end: u64) -> bool {
     let mut at = addr;
@@ -98,15 +112,101 @@ fn covers(regions: &BTreeMap<u64, u64>, addr: u64, end: u64) -> bool {
 /// context. Unmapping cannot expose a host allocation until the lease drops.
 /// Bumped whenever the ownership map may change (under its write lock),
 /// so a run a copy found owned can be remembered until then.
-static OWNED_VERSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static OWNED_VERSION: Line<std::sync::atomic::AtomicU64> = Line(std::sync::atomic::AtomicU64::new(0));
 
 /// The ownership map for a change: every holder of a lease has left, and
 /// later leases see the new version.
+/// Every copy that entered [`InFlight`] without the lease has left, too.
 fn owned_write() -> io::Result<std::sync::RwLockWriteGuard<'static, BTreeMap<u64, u64>>> {
     let g = OWNED.write().map_err(|_| io::Error::other("guest mapping ownership lock poisoned"))?;
     // A locked RMW: visible to every thread before the change itself.
     OWNED_VERSION.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    wait_in_flight();
     Ok(g)
+}
+
+/// One thread's count of copies in flight without the lease, alone on its
+/// cache lines: only its owner writes it, so the locked add that enters
+/// is never contended.
+#[repr(align(128))]
+struct Slot {
+    busy: std::sync::atomic::AtomicU32,
+    taken: std::sync::atomic::AtomicBool,
+}
+
+/// Every slot ever made. A thread takes a free one at its first unleased
+/// copy and frees it when it exits, so there are as many as the most
+/// threads that copied at once.
+static SLOTS: std::sync::Mutex<Vec<&'static Slot>> = std::sync::Mutex::new(Vec::new());
+
+struct Taken(&'static Slot);
+
+impl Drop for Taken {
+    fn drop(&mut self) {
+        self.0.taken.store(false, std::sync::atomic::Ordering::Release);
+    }
+}
+
+thread_local! {
+    static SLOT: Taken = Taken(take_slot());
+}
+
+fn take_slot() -> &'static Slot {
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    let mut slots = SLOTS.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(s) = slots.iter().find(|s| !s.taken.load(Ordering::Acquire)) {
+        s.taken.store(true, Ordering::Relaxed);
+        return s;
+    }
+    let s: &'static Slot = Box::leak(Box::new(Slot { busy: AtomicU32::new(0), taken: AtomicBool::new(true) }));
+    slots.push(s);
+    s
+}
+
+/// After the version moved, wait for every copy in flight to leave. Both
+/// sides use a locked RMW then a load (`SeqCst`), so a copy either shows in
+/// its slot here or reads the new version and takes the lease.
+fn wait_in_flight() {
+    use std::sync::atomic::Ordering;
+    for s in SLOTS.lock().unwrap_or_else(|p| p.into_inner()).iter() {
+        let mut spins = 0u32;
+        while s.busy.load(Ordering::SeqCst) != 0 {
+            spins += 1;
+            if spins < 256 {
+                std::hint::spin_loop();
+            } else {
+                std::thread::yield_now();
+            }
+        }
+    }
+}
+
+/// A copy into guest memory without the ownership lease: while it lives,
+/// the calling thread's slot shows it, and no ownership change completes
+/// ([`owned_write`] waits for it). Nothing in it may block or lock.
+pub(crate) struct InFlight(&'static Slot);
+
+impl InFlight {
+    /// Enter, with the ownership version: a run the thread found owned
+    /// under that version stays owned until this drops. `None` when the
+    /// thread is exiting (its slot is gone): the copy takes the lease.
+    pub(crate) fn enter() -> Option<(InFlight, u64)> {
+        use std::sync::atomic::Ordering;
+        let slot = SLOT.try_with(|t| t.0).ok()?;
+        slot.busy.fetch_add(1, Ordering::SeqCst);
+        Some((InFlight(slot), OWNED_VERSION.load(Ordering::SeqCst)))
+    }
+}
+
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        use std::sync::atomic::{Ordering, compiler_fence};
+        compiler_fence(Ordering::SeqCst);
+        // Only this thread writes the count (a nested entry, none is
+        // expected, restores it first). Release: the copy's stores land
+        // before an unmap can follow.
+        self.0.busy.store(self.0.busy.load(Ordering::Relaxed) - 1, Ordering::Release);
+    }
 }
 
 /// The version of the ownership map, read under a lease.
@@ -814,6 +914,110 @@ pub(crate) mod tests {
             assert!(mem.read(a, &mut b).is_err(), "round {round}: a read after the unmap");
             assert!(mem.read_parts(&mut [(a, &mut b[..])]).is_err());
         }
+    }
+
+    #[test]
+    fn writes_without_a_lease_never_outlive_an_ownership_change() {
+        claim();
+        let _alt = crate::signals::install_fault_handlers().unwrap();
+        let mem = crate::guest_copy::GuestAccess::new().unwrap();
+        let a = 0x2000_0070_0000;
+        let mut b = [0u8; 4];
+        for round in 0..3u8 {
+            map_fixed_noreplace(a, 0x1000, Prot::RW).unwrap();
+            // The first write finds the run under the lease, the next ones
+            // reuse it without one, alone and in batches.
+            for i in 0..3u8 {
+                mem.write(a, &[round + i; 4]).unwrap();
+                mem.read(a, &mut b).unwrap();
+                assert_eq!(b, [round + i; 4]);
+            }
+            mem.write_parts(&[(a, &[9; 2]), (a + 2, &[8; 2])]).unwrap();
+            mem.read(a, &mut b).unwrap();
+            assert_eq!(b, [9, 9, 8, 8]);
+            unmap(a, 0x1000).unwrap();
+            // The remembered run is stale now: the hole is not guest storage.
+            assert!(mem.write(a, &[1; 4]).is_err(), "round {round}: a write after the unmap");
+            assert!(mem.write_parts(&[(a, &[1; 4])]).is_err());
+        }
+    }
+
+    #[test]
+    fn an_ownership_change_waits_for_unleased_copies_in_flight() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::mpsc;
+        claim();
+        let a = 0x2000_0090_0000;
+        map_fixed_noreplace(a, 0x1000, Prot::RW).unwrap();
+        let (entered, go) = (mpsc::channel(), mpsc::channel::<()>());
+        let copier = std::thread::spawn(move || {
+            let (in_flight, _) = InFlight::enter().expect("the thread has a slot");
+            entered.0.send(()).unwrap();
+            go.1.recv().unwrap();
+            drop(in_flight);
+        });
+        entered.1.recv().unwrap();
+        let done = std::sync::Arc::new(AtomicBool::new(false));
+        let unmapper = {
+            let done = done.clone();
+            std::thread::spawn(move || {
+                unmap(a, 0x1000).unwrap();
+                done.store(true, Ordering::Release);
+            })
+        };
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert!(!done.load(Ordering::Acquire), "the unmap finished while a copy was in flight");
+        go.0.send(()).unwrap();
+        copier.join().unwrap();
+        unmapper.join().unwrap();
+        assert!(done.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn a_racing_unleased_write_never_lands_in_a_host_mapping() {
+        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+        claim();
+        let _alt = crate::signals::install_fault_handlers().unwrap();
+        let a = 0x2000_0080_0000;
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let landed = std::sync::Arc::new(AtomicU64::new(0));
+        let writers: Vec<_> = (0..4)
+            .map(|_| {
+                let (stop, landed) = (stop.clone(), landed.clone());
+                std::thread::spawn(move || {
+                    let _alt = crate::signals::install_fault_handlers().unwrap();
+                    let mem = crate::guest_copy::GuestAccess::new().unwrap();
+                    while !stop.load(Ordering::Relaxed) {
+                        if mem.write(a + 0x10, &[0xAB; 8]).is_ok() {
+                            landed.fetch_add(1, Ordering::Relaxed);
+                        }
+                    }
+                })
+            })
+            .collect();
+        for _ in 0..1000 {
+            map_fixed_noreplace(a, 0x1000, Prot::RW).unwrap();
+            let before = landed.load(Ordering::Relaxed);
+            while landed.load(Ordering::Relaxed) < before + 8 {
+                std::hint::spin_loop();
+            }
+            unmap(a, 0x1000).unwrap();
+            // Host memory where the guest page was: no copy may reach it.
+            let (rw, flags) = (ProtFlags::READ | ProtFlags::WRITE, MapFlags::PRIVATE | MapFlags::FIXED_NOREPLACE);
+            // SAFETY: a test mapping in the claimed range's hole just left
+            // by `unmap`; only this test maps there, and it unmaps it below.
+            let p = unsafe { rustix::mm::mmap_anonymous(a as *mut _, PAGE as usize, rw, flags) }.unwrap();
+            std::thread::sleep(std::time::Duration::from_micros(200));
+            let mut host = [0u8; 8];
+            let at = (p as *const u8).wrapping_add(0x10);
+            // SAFETY: `at` is inside `p`, this test's live, readable host page.
+            unsafe { core::ptr::copy_nonoverlapping(at, host.as_mut_ptr(), 8) };
+            // SAFETY: the page mapped above, no longer used.
+            unsafe { rustix::mm::munmap(p, PAGE as usize) }.unwrap();
+            assert_eq!(host, [0; 8], "a guest write landed in host memory");
+        }
+        stop.store(true, Ordering::Relaxed);
+        writers.into_iter().for_each(|w| w.join().unwrap());
     }
 
     #[test]

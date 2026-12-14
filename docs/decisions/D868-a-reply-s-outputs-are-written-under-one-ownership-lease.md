@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-13
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D871
 - **Superseded by:** —
 
 `nt_abi::complete` writes an `NtReply::Out` reply's outputs with one `GuestMemory::write_parts` batch, so the reply takes one ownership lease instead of one per output. The batch makes the same copies, in the same order, and stops at the first fault with the earlier outputs kept, so statuses and written bytes are unchanged. `Created` replies keep separate writes, because the orphan rule depends on which write failed. `Handle` replies are not changed.
