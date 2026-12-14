@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-862 entries: 851 active, 11 superseded.
+863 entries: 852 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -457,7 +457,7 @@ is in `claude.md`, section "Decisions".
 | D441 | M9 Task 46: PNG images in icon and cursor resources (amends D369, D434) | active | M9 | — | — | [D441-m9-task-46-png-images-in-icon-and-cursor-resources-amends-d369-d434.md](D441-m9-task-46-png-images-in-icon-and-cursor-resources-amends-d369-d434.md) |
 | D442 | M9 Task 46: window hooks (amends D329, D330, D367, D376, D395, D397, D406, D412, D429, D430) | active | M9 | — | — | [D442-m9-task-46-window-hooks-amends-d329-d330-d367-d376-d395-d397-d406-d412-d429-d430.md](D442-m9-task-46-window-hooks-amends-d329-d330-d367-d376-d395-d397-d406-d412-d429-d430.md) |
 | D443 | M9 Task 46: layered windows, window regions, GetDCEx, InvalidateRgn and message filters (amends D336, D337, D366, D376, D401, D430) | active | M9 | — | — | [D443-m9-task-46-layered-windows-window-regions-getdcex-invalidatergn-and-message-filters-amends-d336-d337-d366-d376-d401-d430.md](D443-m9-task-46-layered-windows-window-regions-getdcex-invalidatergn-and-message-filters-amends-d336-d337-d366-d376-d401-d430.md) |
-| D444 | Scope strategy: a core that loads anything, a Steam compatibility tool, and WoW64 to later (plan rev. 5) | active | — | D787, D852, D859 | — | [D444-scope-strategy-a-core-that-loads-anything-a-steam-compatibility-tool-and-wow64-to-later-plan-rev-5.md](D444-scope-strategy-a-core-that-loads-anything-a-steam-compatibility-tool-and-wow64-to-later-plan-rev-5.md) |
+| D444 | Scope strategy: a core that loads anything, a Steam compatibility tool, and WoW64 to later (plan rev. 5) | active | — | D787, D852, D859, D875 | — | [D444-scope-strategy-a-core-that-loads-anything-a-steam-compatibility-tool-and-wow64-to-later-plan-rev-5.md](D444-scope-strategy-a-core-that-loads-anything-a-steam-compatibility-tool-and-wow64-to-later-plan-rev-5.md) |
 | D445 | M9 Task 46: image sections, dbghelp and LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR (amends D170, D179, D224, D293) | active | M9 | — | — | [D445-m9-task-46-image-sections-dbghelp-and-load-library-search-dll-load-dir-amends-d170-d179-d224-d293.md](D445-m9-task-46-image-sections-dbghelp-and-load-library-search-dll-load-dir-amends-d170-d179-d224-d293.md) |
 | D446 | M9 Task 28: menus by mouse: the bar click, popup hit testing, cascades and the dismissing click (amends D370, D386, D412, D415, D430) | active | M9 | — | — | [D446-m9-task-28-menus-by-mouse-the-bar-click-popup-hit-testing-cascades-and-the-dismissing-click-amends-d370-d386-d412-d415-d430.md](D446-m9-task-28-menus-by-mouse-the-bar-click-popup-hit-testing-cascades-and-the-dismissing-click-amends-d370-d386-d412-d415-d430.md) |
 | D447 | M9 Task 28: the m9_mouse_raw fixture and its rules (amends D430) | active | M9 | D448, D449 | — | [D447-m9-task-28-the-m9-mouse-raw-fixture-and-its-rules-amends-d430.md](D447-m9-task-28-the-m9-mouse-raw-fixture-and-its-rules-amends-d430.md) |
@@ -886,6 +886,7 @@ is in `claude.md`, section "Decisions".
 | D871 | Guest writes inside a remembered run skip the ownership lease (amends D92, D312, D868) | active | M11 | — | — | [D871-guest-writes-inside-a-remembered-run-skip-the-ownership-lease.md](D871-guest-writes-inside-a-remembered-run-skip-the-ownership-lease.md) |
 | D872 | A path query looks up again after a delete event of its process (amends D867) | active | M11 | — | — | [D872-a-path-query-looks-up-again-after-a-delete-event-of-its-process.md](D872-a-path-query-looks-up-again-after-a-delete-event-of-its-process.md) |
 | D873 | The registry watcher remembers what its locked delivery reached (amends D870) | active | M11 | — | — | [D873-the-registry-watcher-remembers-what-its-locked-delivery-reached.md](D873-the-registry-watcher-remembers-what-its-locked-delivery-reached.md) |
-| D874 | Installers are in scope: NSIS, Inno Setup and MSI, in M11 (amends D800, D813) | active | M11 | — | — | [D874-installers-are-in-scope-nsis-inno-setup-and-msi-in-m11-amends-d800-d813.md](D874-installers-are-in-scope-nsis-inno-setup-and-msi-in-m11-amends-d800-d813.md) |
+| D874 | Installers are in scope: NSIS, Inno Setup and MSI, in M11 (amends D800, D813) | active | M11 | D875 | — | [D874-installers-are-in-scope-nsis-inno-setup-and-msi-in-m11-amends-d800-d813.md](D874-installers-are-in-scope-nsis-inno-setup-and-msi-in-m11-amends-d800-d813.md) |
+| D875 | 32-bit guests (WoW64) are scheduled in M11, ahead of installer slice 1 (amends D444, D874) | active | M11 | — | — | [D875-32-bit-guests-wow64-are-scheduled-in-m11-ahead-of-installer-slice-1-amends-d444-d874.md](D875-32-bit-guests-wow64-are-scheduled-in-m11-ahead-of-installer-slice-1-amends-d444-d874.md) |
 
 <!-- index:end -->
