@@ -1,11 +1,11 @@
-//! SHCreateDirectoryExW (M10 Witcher 3, D776): a directory and its
-//! missing parents, as witcher3.exe creates its folder under Documents.
+//! SHCreateDirectoryExW (M10 target program, D776): a directory and its
+//! missing parents, as the program's executable creates its folder under Documents.
 //!
 //! Learn: the path is fully qualified, at most 248 characters with the
 //! terminator; a relative path is ERROR_BAD_PATHNAME, a longer one
 //! ERROR_FILENAME_EXCED_RANGE, an existing directory ERROR_ALREADY_EXISTS
 //! or ERROR_FILE_EXISTS; missing intermediate folders "are created as
-//! well". witcher3.exe treats 0, ERROR_ALREADY_EXISTS and ERROR_CANCELLED
+//! well". the program's executable treats 0, ERROR_ALREADY_EXISTS and ERROR_CANCELLED
 //! as success, so the existing directory's code is CreateDirectoryW's
 //! ERROR_ALREADY_EXISTS. Inferred, and observed by m10_witcher_imports's
 //! native run: "relative" is PathIsRelativeW's test (no leading backslash

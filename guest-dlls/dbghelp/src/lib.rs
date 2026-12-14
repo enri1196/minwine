@@ -4,7 +4,7 @@
 //! `ImageNtHeader` is what Notepad++ 8.9.9 imports to read a plugin's
 //! machine type; `ImageRvaToVa` and `ImageDirectoryEntryToData` are
 //! `RtlImageRvaToVa` and `RtlImageDirectoryEntryToData`. The symbol
-//! handler's crash-reporting part The Witcher 3 imports is in [`sym`]
+//! handler's crash-reporting part The target program imports is in [`sym`]
 //! (D774); minidumps and the rest are not provided (D444 tier 3: only when
 //! a target needs it).
 

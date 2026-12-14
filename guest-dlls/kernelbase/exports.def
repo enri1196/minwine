@@ -333,8 +333,10 @@ GetVersionExW
 GetVolumeInformationA
 GetVolumeInformationByHandleW
 GetVolumeInformationW
+GetVolumeNameForVolumeMountPointW
 GetVolumePathNameA
 GetVolumePathNameW
+GetVolumePathNamesForVolumeNameW
 GetWindowsDirectoryA
 GetWindowsDirectoryW
 GetWriteWatch
@@ -955,3 +957,18 @@ K32GetModuleInformation
 K32GetPerformanceInfo
 K32GetProcessMemoryInfo
 ReadProcessMemory
+; D880: absolute security descriptors and ACLs (security.rs), as
+; api-ms-win-security-base hosts them; the ANSI forms of five NLS functions
+; (nls.rs), which Windows' kernel32 jumps to (run 49113584341).
+InitializeSecurityDescriptor
+SetSecurityDescriptorDacl
+SetSecurityDescriptorOwner
+SetSecurityDescriptorGroup
+InitializeAcl
+AddAccessAllowedAce
+MapGenericMask
+LCMapStringA
+GetStringTypeA
+GetDateFormatA
+GetTimeFormatA
+EnumSystemLocalesA

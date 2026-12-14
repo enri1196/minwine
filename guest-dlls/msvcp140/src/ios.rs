@@ -214,6 +214,89 @@ pub extern "C" fn setw(ret: u64, n: i64) -> u64 {
     ret
 }
 
+// ------------------------------------------------------- ios_base, D881
+
+/// `bool ios_base::bad() const`.
+#[unsafe(export_name = "?bad@ios_base@std@@QEBA_NXZ")]
+pub extern "C" fn bad(this: u64) -> u8 {
+    u8::from(rdstate(this) & BADBIT != 0)
+}
+
+/// `bool ios_base::eof() const`.
+#[unsafe(export_name = "?eof@ios_base@std@@QEBA_NXZ")]
+pub extern "C" fn eof(this: u64) -> u8 {
+    u8::from(rdstate(this) & EOFBIT != 0)
+}
+
+/// `bool ios_base::fail() const`: failbit or badbit.
+#[unsafe(export_name = "?fail@ios_base@std@@QEBA_NXZ")]
+pub extern "C" fn fail(this: u64) -> u8 {
+    u8::from(rdstate(this) & (BADBIT | FAILBIT) != 0)
+}
+
+/// `explicit ios_base::operator bool() const`: `!fail()`.
+#[unsafe(export_name = "??Bios_base@std@@QEBA_NXZ")]
+pub extern "C" fn operator_bool(this: u64) -> u8 {
+    u8::from(fail(this) == 0)
+}
+
+/// `iostate ios_base::rdstate() const`.
+#[unsafe(export_name = "?rdstate@ios_base@std@@QEBAHXZ")]
+pub extern "C" fn rdstate_export(this: u64) -> i32 {
+    rdstate(this)
+}
+
+/// `iostate ios_base::exceptions() const`: the exception mask.
+#[unsafe(export_name = "?exceptions@ios_base@std@@QEBAHXZ")]
+pub extern "C" fn exceptions_get(this: u64) -> i32 {
+    field!(base(this), IosBase.except).read()
+}
+
+/// `fmtflags ios_base::setf(fmtflags)`: the flags added, the old ones back.
+#[unsafe(export_name = "?setf@ios_base@std@@QEAAHH@Z")]
+pub extern "C" fn setf_add(this: u64, f: i32) -> i32 {
+    let old = flags_of(this);
+    field!(base(this), IosBase.fmtfl).write(old | (f & FMTMASK));
+    old
+}
+
+/// `locale ios_base::getloc() const`, through the hidden pointer.
+#[unsafe(export_name = "?getloc@ios_base@std@@QEBA?AVlocale@2@XZ")]
+pub extern "C" fn getloc(this: u64, ret: u64) -> u64 {
+    locale::copy(ret, field!(base(this), IosBase.ploc).read());
+    ret
+}
+
+/// The function `setprecision` stores in its `_Smanip`: `precision(n)`.
+extern "C" fn setprecision_fn(ios: u64, n: i64) {
+    precision_set(ios, n);
+}
+
+/// `_Smanip<streamsize> setprecision(streamsize)`, as [`setw`].
+#[unsafe(export_name = "?setprecision@std@@YA?AU?$_Smanip@_J@1@_J@Z")]
+pub extern "C" fn setprecision(ret: u64, n: i64) -> u64 {
+    let r = GuestPtr::<Smanip>::new(ret);
+    field!(r, Smanip.pfun).write(setprecision_fn as extern "C" fn(u64, i64) as usize as u64);
+    field!(r, Smanip.manarg).write(n);
+    ret
+}
+
+/// The function `setiosflags` stores in its `_Smanip<int>`: `setf(mask)`.
+extern "C" fn setiosflags_fn(ios: u64, mask: i32) {
+    setf_add(ios, mask);
+}
+
+/// `_Smanip<int> setiosflags(int mask)` ([std.manip]), returned through
+/// the hidden pointer: the function, then the `int` (its upper half
+/// zero).
+#[unsafe(export_name = "?setiosflags@std@@YA?AU?$_Smanip@H@1@H@Z")]
+pub extern "C" fn setiosflags(ret: u64, mask: i32) -> u64 {
+    let r = GuestPtr::<Smanip>::new(ret);
+    field!(r, Smanip.pfun).write(setiosflags_fn as extern "C" fn(u64, i32) as usize as u64);
+    field!(r, Smanip.manarg).write(i64::from(mask as u32));
+    ret
+}
+
 // ------------------------------------------------------------- basic_ios
 
 /// `basic_ios::basic_ios()`: the members' default initializers, nothing
@@ -251,6 +334,15 @@ pub extern "C" fn clear_export(this: u64, state: i32, reraise: u64) {
 #[unsafe(export_name = "?setstate@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z")]
 pub extern "C" fn setstate_export(this: u64, state: i32, reraise: u64) {
     setstate(this, state, reraise as u8 != 0);
+}
+
+/// `void ios_base::exceptions(iostate)`: the exception mask. A state
+/// already set under the new mask throws `ios_base::failure`, as `clear`
+/// does (the mask is stored as given).
+#[unsafe(export_name = "?exceptions@ios_base@std@@QEAAXH@Z")]
+pub extern "C" fn exceptions_export(this: u64, mask: i32) {
+    field!(base(this), IosBase.except).write(mask);
+    base_clear(this, rdstate(this), false);
 }
 
 /// `char basic_ios::fill() const`.

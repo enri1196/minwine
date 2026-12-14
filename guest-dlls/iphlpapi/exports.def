@@ -1,6 +1,8 @@
-; Exports of our iphlpapi.dll (M11, D808): GetAdaptersInfo only. Its
-; ordinal is not observed; the loader binds a program's other static
+; Exports of our iphlpapi.dll (M11, D808): GetAdaptersInfo, and
+; GetAdaptersAddresses (D880). Their
+; ordinals are not observed; the loader binds a program's other static
 ; imports of this DLL to fail-closed thunks (D735's behaviour for the rest).
 LIBRARY iphlpapi.dll
 EXPORTS
 GetAdaptersInfo
+GetAdaptersAddresses

@@ -441,3 +441,124 @@ pub extern "system" fn CheckTokenMembership(token: u64, sid: u64, member: u64) -
     ptr::write_u32(member, u32::from(is_user || s::is_enabled_group(&bytes[..len])));
     1
 }
+
+// ---------------------------------------------------------------------------
+// Absolute security descriptors and ACLs built in place (M11, D880): what
+// a third-party DLL's local server and the Agility SDK's d3dconfig build before
+// they create an object. advapi32 forwards these here, as Windows' does
+// through `api-ms-win-security-base-l1` (native run 49113584341: kernelbase
+// has them as code). The decisions are `rtl::acl`'s; a bad pointer faults
+// (inferred).
+
+use nt_types::abi::{AccessAllowedAce, Plain, SecurityDescriptor};
+use rtl::acl::{self, Part};
+
+/// `BOOL InitializeSecurityDescriptor(PSECURITY_DESCRIPTOR
+/// pSecurityDescriptor, DWORD dwRevision)` (Learn): an absolute descriptor
+/// with no parts.
+#[unsafe(no_mangle)]
+pub extern "system" fn InitializeSecurityDescriptor(sd: u64, revision: u32) -> u32 {
+    match acl::init_security_descriptor(revision) {
+        Ok(v) => {
+            GuestPtr::<SecurityDescriptor>::new(sd).write(v);
+            1
+        }
+        Err(e) => fail(e.win32()),
+    }
+}
+
+/// One part of the absolute descriptor at `sd` set (`rtl::acl::set_part`).
+fn set_sd_part(sd: u64, part: Part, value: u64, defaulted: u32) -> u32 {
+    let p = GuestPtr::<SecurityDescriptor>::new(sd);
+    match acl::set_part(p.read(), part, value, defaulted != 0) {
+        Ok(v) => {
+            p.write(v);
+            1
+        }
+        Err(e) => fail(e.win32()),
+    }
+}
+
+/// `BOOL SetSecurityDescriptorDacl(PSECURITY_DESCRIPTOR
+/// pSecurityDescriptor, BOOL bDaclPresent, PACL pDacl, BOOL
+/// bDaclDefaulted)` (Learn): `bDaclPresent` FALSE clears
+/// `SE_DACL_PRESENT` and ignores the other two.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetSecurityDescriptorDacl(sd: u64, present: u32, dacl: u64, defaulted: u32) -> u32 {
+    let part = if present != 0 { Part::Dacl } else { Part::NoDacl };
+    set_sd_part(sd, part, dacl, defaulted)
+}
+
+/// `BOOL SetSecurityDescriptorOwner(PSECURITY_DESCRIPTOR
+/// pSecurityDescriptor, PSID pOwner, BOOL bOwnerDefaulted)` (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetSecurityDescriptorOwner(sd: u64, owner: u64, defaulted: u32) -> u32 {
+    set_sd_part(sd, Part::Owner, owner, defaulted)
+}
+
+/// `BOOL SetSecurityDescriptorGroup(PSECURITY_DESCRIPTOR
+/// pSecurityDescriptor, PSID pGroup, BOOL bGroupDefaulted)` (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetSecurityDescriptorGroup(sd: u64, group: u64, defaulted: u32) -> u32 {
+    set_sd_part(sd, Part::Group, group, defaulted)
+}
+
+/// Write the 8-byte `ACL` or `ACCESS_ALLOWED_ACE` head `v` at `at`.
+fn put<T: Plain>(at: u64, v: &T) {
+    let mut b = [0u8; 8];
+    v.write_to(&mut b);
+    ptr::write_bytes(GuestPtr::new(at), &b[..T::SIZE]);
+}
+
+/// `BOOL InitializeAcl(PACL pAcl, DWORD nAclLength, DWORD dwAclRevision)`
+/// (Learn): the header of an empty ACL; the bytes after it are left as
+/// they are.
+#[unsafe(no_mangle)]
+pub extern "system" fn InitializeAcl(p: u64, len: u32, revision: u32) -> u32 {
+    match acl::init_acl(len, revision) {
+        Ok(h) => {
+            put(p, &h);
+            1
+        }
+        Err(e) => fail(e.win32()),
+    }
+}
+
+/// `BOOL AddAccessAllowedAce(PACL pAcl, DWORD dwAceRevision, DWORD
+/// AccessMask, PSID pSid)` (Learn): an allow entry with no inheritance
+/// flags after the ACL's entries.
+#[unsafe(no_mangle)]
+pub extern "system" fn AddAccessAllowedAce(p: u64, revision: u32, mask: u32, sid: u64) -> u32 {
+    let mut header = [0u8; 8];
+    ptr::read_bytes_into(GuestPtr::new(sid), &mut header);
+    let bytes = GuestPtr::<u8>::new(p);
+    let read = |i: usize| bytes.add(i).read();
+    let added = match acl::add_allowed(&read, revision, 0, mask, &header) {
+        Ok(a) => a,
+        Err(e) => return fail(e.win32()),
+    };
+    put(p + added.offset as u64, &added.ace);
+    let len = rtl::sid::length(header[1]);
+    let (from, to) = (GuestPtr::<u8>::new(sid), bytes.add(added.offset + AccessAllowedAce::SIZE));
+    for i in 0..len {
+        to.add(i).write(from.add(i).read());
+    }
+    put(p, &added.header);
+    1
+}
+
+/// `void MapGenericMask(PDWORD AccessMask, PGENERIC_MAPPING
+/// GenericMapping)` (Learn): the generic rights replaced by the specific
+/// rights the mapping gives them (`rtl::secdesc::map_generic`).
+#[unsafe(no_mangle)]
+pub extern "system" fn MapGenericMask(mask: u64, mapping: u64) {
+    let m = GuestPtr::<u32>::new(mapping);
+    let mapping = rtl::secdesc::Mapping {
+        read: m.read(),
+        write: m.add(1).read(),
+        execute: m.add(2).read(),
+        all: m.add(3).read(),
+    };
+    let p = GuestPtr::<u32>::new(mask);
+    p.write(rtl::secdesc::map_generic(p.read(), &mapping));
+}

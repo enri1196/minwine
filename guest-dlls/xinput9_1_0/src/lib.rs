@@ -1,4 +1,4 @@
-//! Our xinput9_1_0.dll (M10 Witcher 3, D770): the XInput 9.1.0 functions.
+//! Our xinput9_1_0.dll (M10 target program, D770): the XInput 9.1.0 functions.
 //! On Windows they are the DLL's own code at ordinals 2 to 5 (task29 run
 //! r1); here three are entries that jump through the import of xinput1_4's
 //! function of the same name (D452), and

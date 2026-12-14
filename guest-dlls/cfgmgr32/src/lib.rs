@@ -1,5 +1,5 @@
-//! Our cfgmgr32.dll (M10 Witcher 3, D770): the device-node calls Intel's
-//! XeSS and XeLL libraries import to find an Intel adapter.
+//! Our cfgmgr32.dll (M10 target program, D770): the device-node calls Intel's
+//! a third-party library and a third-party library libraries import to find an Intel adapter.
 //!
 //! minwine has no Plug and Play device tree (D764): only the root device
 //! node exists, with no children and no properties, so

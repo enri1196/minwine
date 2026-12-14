@@ -1,5 +1,5 @@
 //! Our wtsapi32.dll (M11, D858): the session notification registration
-//! Hogwarts Legacy imports, `WTSRegisterSessionNotification` and
+//! a target program imports, `WTSRegisterSessionNotification` and
 //! `WTSUnRegisterSessionNotification`.
 //!
 //! A minwine process runs in one session that never changes: no other

@@ -55,6 +55,15 @@ pub extern "C" fn dtor(p: u64) {
     install(p - VBASE);
 }
 
+/// The virtual-base destructor (`??_D`): `this` is the `basic_ostream`
+/// subobject itself, where [`dtor`] takes the virtual base (the place
+/// [`dtor`] adds [`VBASE`] to). Passing `this` straight to [`dtor`] wrote
+/// the vtable pointers `VBASE` bytes too low and faulted (2026-12-14).
+#[unsafe(export_name = "??_D?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAXXZ")]
+pub extern "C" fn vbase_dtor(this: u64) {
+    dtor(this + VBASE);
+}
+
 /// The deleting destructor in the vftable: `this` is the `ios_base`;
 /// the vtordisp before it gives the object.
 pub extern "C" fn os_del(p: u64, flags: u32) -> u64 {
@@ -291,5 +300,37 @@ pub extern "C" fn insert_float(this: u64, v: f32) -> u64 {
 
 #[unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@N@Z")]
 pub extern "C" fn insert_double(this: u64, v: f64) -> u64 {
+    insert(this, Num::Float(v))
+}
+
+/// `operator<<(short)` (D881), [ostream.inserters.arithmetic]: as a `long`,
+/// through `unsigned short` when the base field is oct or hex.
+#[unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@F@Z")]
+pub extern "C" fn insert_short(this: u64, v: u64) -> u64 {
+    let base = ios::flags_of(vbase(this)) & iostream::flags::BASEFIELD;
+    let long = if base == iostream::flags::OCT || base == iostream::flags::HEX {
+        i32::from(v as u16)
+    } else {
+        i32::from(v as u16 as i16)
+    };
+    insert(this, Num::Int(Int::Long(long)))
+}
+
+/// `operator<<(long)` (D881): 32 bits on Win64.
+#[unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@J@Z")]
+pub extern "C" fn insert_long(this: u64, v: u64) -> u64 {
+    insert(this, Num::Int(Int::Long(v as u32 as i32)))
+}
+
+/// `operator<<(unsigned long)` (D881): 32 bits on Win64.
+#[unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@K@Z")]
+pub extern "C" fn insert_ulong(this: u64, v: u64) -> u64 {
+    insert(this, Num::Int(Int::ULong(v as u32)))
+}
+
+/// `operator<<(long double)` (D881): Microsoft's `long double` is a
+/// `double`, passed in the same register.
+#[unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@O@Z")]
+pub extern "C" fn insert_long_double(this: u64, v: f64) -> u64 {
     insert(this, Num::Float(v))
 }

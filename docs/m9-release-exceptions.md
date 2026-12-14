@@ -129,7 +129,7 @@ one under the `post-tracked` catch-all). Among them:
   `_lock_locales`, `_unlock_locales`, `___lc_locale_name_func`,
   `__pctype_func`, vcruntime140's purecall handlers and `set_unexpected`)
   are owned by `m11-steam-gow-runtime`; vcruntime140's `wcschr`,
-  `wcsrchr` and `wcsstr` by `m10-dxvk-witcher`. Their targets stay `later`.
+  `wcsrchr` and `wcsstr` by `m10-dxvk-target`. Their targets stay `later`.
 - The api-ms-win-downlevel-version contract rows of D181's version
   functions are `later`-tier rows under `earlier-contracts-later-tier`.
 - wsock32's forwarders (D801) are M11 rows under `m11-wsock32`.

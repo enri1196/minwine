@@ -28,6 +28,7 @@ EXPORTS
 ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAVios_base@1@AEAV21@@Z@Z
 ?always_noconv@codecvt_base@std@@QEBA_NXZ
 ?cerr@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A  DATA
+?clog@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A  DATA
 ?cin@std@@3V?$basic_istream@DU?$char_traits@D@std@@@1@A  DATA
 ?classic@locale@std@@SAAEBV12@XZ
 ?clear@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z
@@ -100,7 +101,7 @@ _Thrd_join
 ?xsgetn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEAD_J@Z
 ?xsputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA_JPEBD_J@Z
 ; D773: the in-place mutex and condition variable functions, the thread
-; helpers and the clocks Streamline's and XeSS's DLLs import (The Witcher 3).
+; helpers and the clocks a third-party SDK's and a third-party library's DLLs import (The target program).
 _Mtx_init_in_situ
 _Mtx_destroy_in_situ
 _Mtx_current_owns
@@ -119,7 +120,7 @@ _Query_perf_frequency
 _Xtime_get_ticks
 ?_Throw_C_error@std@@YAXH@Z
 ?_Fiopen@std@@YAPEAU_iobuf@@PEB_WHH@Z
-; D796: what God of War (2018) and God of War Ragnarok import that
+; D796: what a target program and a target program import that
 ; minwine lacked.
 ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@@Z
 ??Bid@locale@std@@QEAA_KXZ
@@ -131,5 +132,76 @@ _Mbrtowc
 ?_MP_Mul@std@@YAXQEA_K_K1@Z
 ?_MP_Rem@std@@YAXQEA_K_K@Z
 ?uncaught_exception@std@@YA_NXZ
+?uncaught_exceptions@std@@YAHXZ
+?exceptions@ios_base@std@@QEAAXH@Z
+??_D?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAXXZ
 ?_W_Getdays@_Locinfo@std@@QEBAPEBGXZ
 ?_W_Getmonths@_Locinfo@std@@QEBAPEBGXZ
+; D881: msvcp140 imports of an application's modules: the seven locale::id
+; data objects, ctype<char>, facet, _Locinfo, _Yarn, time_put<char>, and
+; stream members.
+?id@?$ctype@D@std@@2V0locale@2@A  DATA
+?id@?$codecvt@_WDU_Mbstatet@@@std@@2V0locale@2@A  DATA
+?id@?$collate@D@std@@2V0locale@2@A  DATA
+?id@?$ctype@_W@std@@2V0locale@2@A  DATA
+?id@?$numpunct@D@std@@2V0locale@2@A  DATA
+?id@?$numpunct@_W@std@@2V0locale@2@A  DATA
+?id@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@2V0locale@2@A  DATA
+??0facet@locale@std@@IEAA@_K@Z
+??1facet@locale@std@@MEAA@XZ
+?_Incref@facet@locale@std@@UEAAXXZ
+?_Decref@facet@locale@std@@UEAAPEAV_Facet_base@3@XZ
+?_Init@locale@std@@CAPEAV_Locimp@12@_N@Z
+?_Getcat@?$ctype@D@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z
+?tolower@?$ctype@D@std@@QEBADD@Z
+?tolower@?$ctype@D@std@@QEBAPEBDPEADPEBD@Z
+??4?$_Yarn@D@std@@QEAAAEAV01@PEBD@Z
+?c_str@?$_Yarn@D@std@@QEBAPEBDXZ
+??0_Locinfo@std@@QEAA@PEBD@Z
+??1_Locinfo@std@@QEAA@XZ
+?_Getfalse@_Locinfo@std@@QEBAPEBDXZ
+?_Gettrue@_Locinfo@std@@QEBAPEBDXZ
+?_Getlconv@_Locinfo@std@@QEBAPEBUlconv@@XZ
+?_Getcat@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z
+?put@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@QEBA?AV?$ostreambuf_iterator@DU?$char_traits@D@std@@@2@V32@AEAVios_base@2@DPEBUtm@@DD@Z
+?put@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@QEBA?AV?$ostreambuf_iterator@DU?$char_traits@D@std@@@2@V32@AEAVios_base@2@DPEBUtm@@PEBD3@Z
+?_Xinvalid_argument@std@@YAXPEBD@Z
+?_Random_device@std@@YAIXZ
+?underflow@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHXZ
+?seekoff@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA?AV?$fpos@U_Mbstatet@@@2@_JHH@Z
+?seekpos@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA?AV?$fpos@U_Mbstatet@@@2@V32@H@Z
+?_Init@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXPEAPEAD0PEAH001@Z
+?gbump@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXH@Z
+?pbump@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXH@Z
+?setg@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXPEAD00@Z
+?setp@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXPEAD0@Z
+?setp@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXPEAD00@Z
+?_Gnavail@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBA_JXZ
+?_Pnavail@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBA_JXZ
+?_Gndec@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAPEADXZ
+?in_avail@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAA_JXZ
+?pubsync@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ
+?snextc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ
+?pbackfail@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHH@Z
+?seekg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@V?$fpos@U_Mbstatet@@@2@@Z
+?_Ipfx@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA_N_N@Z
+?gcount@?$basic_istream@DU?$char_traits@D@std@@@std@@QEBA_JXZ
+?get@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAHXZ
+?get@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@AEAD@Z
+?peek@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAHXZ
+?putback@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@D@Z
+?readsome@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA_JPEAD_J@Z
+??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@F@Z
+??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@J@Z
+??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@K@Z
+??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@O@Z
+?bad@ios_base@std@@QEBA_NXZ
+?eof@ios_base@std@@QEBA_NXZ
+?fail@ios_base@std@@QEBA_NXZ
+??Bios_base@std@@QEBA_NXZ
+?rdstate@ios_base@std@@QEBAHXZ
+?exceptions@ios_base@std@@QEBAHXZ
+?setf@ios_base@std@@QEAAHH@Z
+?getloc@ios_base@std@@QEBA?AVlocale@2@XZ
+?setprecision@std@@YA?AU?$_Smanip@_J@1@_J@Z
+?setiosflags@std@@YA?AU?$_Smanip@H@1@H@Z

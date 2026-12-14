@@ -1,0 +1,15 @@
+; Exports of our cryptsp.dll (M11, D880): the CryptoAPI functions minwine
+; has, each a forwarder to advapi32's of the same name (the reverse of
+; Windows, whose advapi32 forwards to cryptsp). The rest of cryptsp (key
+; containers, keys, signatures) is absent: a static import binds to a
+; fail-closed thunk (D54) until advapi32 has it.
+LIBRARY cryptsp.dll
+EXPORTS
+CryptAcquireContextA = advapi32.CryptAcquireContextA
+CryptAcquireContextW = advapi32.CryptAcquireContextW
+CryptCreateHash = advapi32.CryptCreateHash
+CryptDestroyHash = advapi32.CryptDestroyHash
+CryptGenRandom = advapi32.CryptGenRandom
+CryptGetHashParam = advapi32.CryptGetHashParam
+CryptHashData = advapi32.CryptHashData
+CryptReleaseContext = advapi32.CryptReleaseContext

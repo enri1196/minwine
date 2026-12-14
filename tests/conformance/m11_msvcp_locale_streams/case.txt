@@ -1,0 +1,14 @@
+# M11, D881: msvcp140 names an application's modules import that D881
+# implements: the seven locale::id data objects, ctype<char> (_Getcat,
+# tolower, its table and vftable), locale::facet, locale::_Init,
+# _Locinfo("C") and _Yarn<char>, basic_streambuf<char>'s members,
+# basic_istream<char> and ios_base members, the short, long, unsigned long
+# and long double inserters, setprecision, setiosflags, time_put<char> and
+# _Random_device (tests/guest-progs/m11_msvcp_locale_streams.c).
+# Self-checking: FAIL lines where minwine differs from the expectation;
+# "observe" lines are D881's inferred answers. No native run yet.
+exe = m11_msvcp_locale_streams.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

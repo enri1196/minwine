@@ -15,6 +15,11 @@
 //!   is built against the host's libraries);
 //! - `minwine-tool.txt`, the marker naming the commit it was built from.
 //!
+//! `install-package <tarball>` installs a package (`cargo xtask package`)
+//! as its own folder, `minwine-<label>`, shown in Steam as `minwine
+//! <label>`, beside `minwine` (D877). Its name and display name are
+//! written for that folder; `minwine` is left alone.
+//!
 //! `uninstall` removes that folder only, and only when the marker is in
 //! it. Nothing else under the Steam root is written; Steam's own
 //! configuration (`config.vdf`, `localconfig.vdf`) is never touched.
@@ -203,6 +208,68 @@ pub(crate) fn stage(build: &Build, dest: &Path, commit: &str) -> Result<u64> {
     Ok(bytes)
 }
 
+/// `compatibilitytool.vdf` for a tool whose internal name is `name` and
+/// whose display name is `display` (D877).
+fn compatibilitytool_vdf(name: &str, display: &str) -> String {
+    format!(
+        "\"compatibilitytools\"\n{{\n  \"compat_tools\"\n  {{\n    \"{name}\"\n    {{\n      \"install_path\" \".\"\n      \
+         \"display_name\" \"{display}\"\n      \"from_oslist\"  \"windows\"\n      \"to_oslist\"    \"linux\"\n    }}\n  }}\n}}\n"
+    )
+}
+
+/// The label a package's file name carries: `minwine-<label>-x86_64.tar.xz`.
+fn package_label(tarball: &Path) -> Result<String> {
+    let name = tarball.file_name().and_then(|f| f.to_str()).unwrap_or_default();
+    name.strip_prefix("minwine-")
+        .and_then(|s| s.strip_suffix("-x86_64.tar.xz"))
+        .filter(|l| {
+            l.starts_with(|c: char| c.is_ascii_digit())
+                && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+        })
+        .map(str::to_string)
+        .ok_or_else(|| format!("compat-tool: {name} is not a package name (minwine-<label>-x86_64.tar.xz)"))
+}
+
+/// Install a package as `tools/minwine-<label>` (D877). It is extracted
+/// beside its destination and renamed into place, so a failed extraction
+/// leaves the installed tools as they were. A folder of that name that is
+/// not minwine's is refused.
+pub fn install_package(tarball: &Path, tools: &Path) -> Result<PathBuf> {
+    let label = package_label(tarball)?;
+    if !tarball.is_file() {
+        return Err(format!("compat-tool: {} is not a file", tarball.display()));
+    }
+    let folder = format!("{NAME}-{label}");
+    let display = format!("minwine {label}");
+    std::fs::create_dir_all(tools).map_err(|e| format!("{}: {e}", tools.display()))?;
+    let dest = tools.join(&folder);
+    if dest.exists() && !dest.join(MARKER).is_file() {
+        return Err(format!("compat-tool: {} exists and is not minwine's; leaving it", dest.display()));
+    }
+    let staging = tools.join(format!(".{folder}-install-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&staging);
+    std::fs::create_dir_all(&staging).map_err(|e| format!("{}: {e}", staging.display()))?;
+    let placed = (|| -> Result<()> {
+        util::run(std::process::Command::new("tar").arg("-xf").arg(tarball).arg("-C").arg(&staging))?;
+        let extracted = staging.join(NAME);
+        if !extracted.join(MARKER).is_file() {
+            return Err(format!("compat-tool: {} holds no {MARKER}; not a minwine package", tarball.display()));
+        }
+        let target = staging.join(&folder);
+        std::fs::rename(&extracted, &target).map_err(|e| format!("{}: {e}", target.display()))?;
+        let vdf = target.join("compatibilitytool.vdf");
+        std::fs::write(&vdf, compatibilitytool_vdf(&folder, &display))
+            .map_err(|e| format!("{}: {e}", vdf.display()))?;
+        if dest.exists() {
+            std::fs::remove_dir_all(&dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+        }
+        std::fs::rename(&target, &dest).map_err(|e| format!("{} -> {}: {e}", target.display(), dest.display()))
+    })();
+    let _ = std::fs::remove_dir_all(&staging);
+    placed?;
+    Ok(dest)
+}
+
 /// Remove `tools/minwine` when it is minwine's; false when absent.
 pub fn uninstall(tools: &Path) -> Result<bool> {
     let dest = tools.join(NAME);
@@ -219,11 +286,15 @@ pub fn uninstall(tools: &Path) -> Result<bool> {
 pub fn run(root: &Path, args: &[String]) -> Result<()> {
     let mut given = None;
     let mut verb = None;
+    let mut tarball = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--steam-root" => given = Some(PathBuf::from(it.next().ok_or("--steam-root needs a directory")?)),
-            "install" | "uninstall" | "status" if verb.is_none() => verb = Some(a.clone()),
+            "install" | "uninstall" | "status" | "install-package" if verb.is_none() => verb = Some(a.clone()),
+            other if verb.as_deref() == Some("install-package") && tarball.is_none() => {
+                tarball = Some(PathBuf::from(other));
+            }
             other => {
                 return Err(format!("usage: compat-tool install|uninstall|status [--steam-root DIR], not {other:?}"));
             }
@@ -244,6 +315,15 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
             } else {
                 println!("compat-tool: not installed in {}", tools.display());
             }
+        }
+        Some("install-package") => {
+            let t = tarball.ok_or("usage: compat-tool install-package <tarball> [--steam-root DIR]")?;
+            let label = package_label(&t)?;
+            let dest = install_package(&t, &tools)?;
+            println!(
+                "compat-tool: installed {}; restart Steam, then choose \"minwine {label}\" in a game's Properties > Compatibility",
+                dest.display()
+            );
         }
         Some("status") => println!("{}", status(root, &tools)),
         _ => return Err("usage: compat-tool install|uninstall|status [--steam-root DIR]".into()),
@@ -332,6 +412,45 @@ mod tests {
         // A folder named minwine that is not the tool is left alone.
         std::fs::create_dir_all(tools.join(NAME)).unwrap();
         assert!(uninstall(&tools).is_err() && install(&root, &tools).is_err());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_package_installs_as_its_own_labelled_tool_beside_minwine() {
+        let base = std::env::temp_dir().join(format!("minwine-install-package-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let pkg = base.join("pkg").join(NAME);
+        std::fs::create_dir_all(pkg.join("bin")).unwrap();
+        std::fs::write(pkg.join(MARKER), "minwine compatibility tool (D812)\n").unwrap();
+        std::fs::write(pkg.join("compatibilitytool.vdf"), COMPATIBILITYTOOL_VDF).unwrap();
+        std::fs::write(pkg.join("bin/minwine"), "m").unwrap();
+        let tarball = base.join("minwine-0.0.0-1-x86_64.tar.xz");
+        util::run(
+            std::process::Command::new("tar").arg("-cJf").arg(&tarball).arg("-C").arg(base.join("pkg")).arg(NAME),
+        )
+        .unwrap();
+        let tools = base.join("Steam/compatibilitytools.d");
+        let existing = tools.join(NAME);
+        std::fs::create_dir_all(existing.join("bin")).unwrap();
+        std::fs::write(existing.join(MARKER), "older minwine").unwrap();
+        let dest = install_package(&tarball, &tools).unwrap();
+        assert_eq!(dest, tools.join("minwine-0.0.0-1"));
+        let vdf = std::fs::read_to_string(dest.join("compatibilitytool.vdf")).unwrap();
+        assert!(vdf.contains("\"minwine-0.0.0-1\"") && vdf.contains("\"display_name\" \"minwine 0.0.0-1\""), "{vdf}");
+        assert_eq!(std::fs::read_to_string(dest.join("bin/minwine")).unwrap(), "m");
+        assert!(existing.join(MARKER).is_file(), "the minwine tool stays");
+        // Installing the same package again replaces its own folder.
+        install_package(&tarball, &tools).unwrap();
+        assert!(dest.join("bin/minwine").is_file());
+        // A folder of the label that is not minwine's is refused, and kept.
+        let other = tools.join("minwine-0.0.0-2");
+        std::fs::create_dir_all(&other).unwrap();
+        let tarball2 = base.join("minwine-0.0.0-2-x86_64.tar.xz");
+        std::fs::copy(&tarball, &tarball2).unwrap();
+        assert!(install_package(&tarball2, &tools).is_err() && other.is_dir());
+        // Names that are not packages are refused.
+        assert!(package_label(Path::new("minwine-x.tar.xz")).is_err());
+        assert_eq!(package_label(Path::new("/p/minwine-0.0.0-1-dirty-x86_64.tar.xz")).unwrap(), "0.0.0-1-dirty");
         let _ = std::fs::remove_dir_all(&base);
     }
 

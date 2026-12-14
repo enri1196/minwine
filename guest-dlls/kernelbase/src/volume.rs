@@ -312,6 +312,94 @@ fn path_drive(name: u64) -> Result<u16, u32> {
     }
 }
 
+/// `ERROR_NOT_A_REPARSE_POINT`.
+const ERROR_NOT_A_REPARSE_POINT: u32 = 4390;
+
+/// The UTF-16 units of the NUL-terminated string at `s`, without the NUL.
+fn units(s: u64) -> impl Iterator<Item = u16> + Clone {
+    (0..ptr::wcslen(s)).map(move |i| GuestPtr::<u16>::new(s).add(i).read())
+}
+
+/// `BOOL GetVolumeNameForVolumeMountPointW(LPCWSTR lpszVolumeMountPoint, LPWSTR lpszVolumeName,
+/// DWORD cchBufferLength)` (D882): the volume GUID path of the C: or Z:
+/// volume (`rtl::volume`) for its root, `X:\` or `\\?\X:\`, or for the GUID
+/// path itself. minwine has no mounted folders, so an existing folder fails
+/// with `ERROR_NOT_A_REPARSE_POINT`, and a missing one with its open error.
+/// Learn requires the trailing backslash and gives no error codes; each
+/// code here is inferred: NULL `ERROR_INVALID_PARAMETER`, no trailing
+/// backslash `ERROR_INVALID_NAME`, under 50 units `ERROR_FILENAME_EXCED_RANGE`
+/// (as `GetVolumePathNameW`).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetVolumeNameForVolumeMountPointW(mount: u64, out: u64, size: u32) -> u32 {
+    use rtl::volume::MountPoint;
+    if mount == 0 {
+        return fail(err::INVALID_PARAMETER);
+    }
+    let drive = match rtl::volume::mount_point(units(mount)) {
+        MountPoint::Volume(d) => d,
+        MountPoint::NoTrailingBackslash => return fail(err::INVALID_NAME),
+        MountPoint::Other => {
+            return match volume_handle(mount) {
+                Ok(h) => {
+                    base::close(h);
+                    fail(ERROR_NOT_A_REPARSE_POINT)
+                }
+                Err(s) => bool_of(s),
+            };
+        }
+    };
+    let path = rtl::volume::guid_path(drive);
+    if (size as usize) < path.len() + 1 {
+        return fail(err::FILENAME_EXCED_RANGE);
+    }
+    if out == 0 {
+        return fail(err::INVALID_PARAMETER);
+    }
+    for (i, &c) in path.iter().chain(&[0]).enumerate() {
+        GuestPtr::<u16>::new(out).add(i).write(c);
+    }
+    TRUE
+}
+
+/// `BOOL GetVolumePathNamesForVolumeNameW(LPCWSTR lpszVolumeName, LPWCH lpszVolumePathNames,
+/// DWORD cchBufferLength, PDWORD lpcchReturnLength)` (D882): the C: or Z:
+/// volume's one drive path, `X:\`, as a double-NUL-terminated list of 5
+/// units. Learn: a short buffer fails with `ERROR_MORE_DATA` and the
+/// required size in `*lpcchReturnLength`; on success it receives the units
+/// copied. A short buffer keeps the whole strings that fit (Learn's "as
+/// much of the list as possible"; the cut is inferred). Inferred: NULL name
+/// `ERROR_INVALID_PARAMETER`, a GUID path of no volume `ERROR_FILE_NOT_FOUND`,
+/// any other string `ERROR_INVALID_NAME`; a NULL buffer counts as no room
+/// and a NULL length pointer is not written.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetVolumePathNamesForVolumeNameW(name: u64, out: u64, size: u32, ret: u64) -> u32 {
+    if name == 0 {
+        return fail(err::INVALID_PARAMETER);
+    }
+    let Some(drive) = rtl::volume::drive_of_guid_path(units(name)) else {
+        let form = rtl::volume::is_guid_path_form(units(name));
+        return fail(if form { err::FILE_NOT_FOUND } else { err::INVALID_NAME });
+    };
+    let list = rtl::volume::path_names(drive);
+    let room = if out == 0 { 0 } else { size as usize };
+    let fits = room >= list.len();
+    // Whole strings only: the path and its NUL, then the closing NUL.
+    let copied = if fits {
+        list.len()
+    } else if room >= list.len() - 1 {
+        list.len() - 1
+    } else {
+        0
+    };
+    for (i, &c) in list[..copied].iter().enumerate() {
+        GuestPtr::<u16>::new(out).add(i).write(c);
+    }
+    if ret != 0 {
+        write_u32(ret, list.len() as u32);
+    }
+    if fits { TRUE } else { fail(err::MORE_DATA) }
+}
+
 /// `BOOL DeviceIoControl(HANDLE hDevice, DWORD dwIoControlCode, LPVOID
 /// lpInBuffer, DWORD nInBufferSize, LPVOID lpOutBuffer, DWORD nOutBufferSize,
 /// LPDWORD lpBytesReturned, LPOVERLAPPED lpOverlapped)` (D302): a file system

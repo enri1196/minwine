@@ -649,8 +649,9 @@ mod tests {
         fs::write(&bundle, vc_bundle(&[("mfc140u.dll_amd64", &first)])).unwrap();
         let dll = p.drive_c.join("Windows/System32/mfc140u.dll");
         let report = p.install_vc_redist(&bundle).unwrap();
-        assert_eq!(report.len(), 1);
+        assert_eq!(report.len(), 2, "one line per DLL taken (D878)");
         assert!(report[0].starts_with("redist: mfc140u.dll none from "), "{report:?}");
+        assert!(report[1].starts_with("redist: msvcp140_1.dll none from "), "{report:?}");
         assert_eq!(fs::read(&dll).unwrap(), first);
         let marker = fs::read_to_string(base.join("prefix/.redist-vc-x64")).unwrap();
         assert!(marker.contains(&format!("sha256 = {}\n", sha256_hex(&fs::read(&bundle).unwrap()))), "{marker}");
@@ -659,12 +660,12 @@ mod tests {
         assert!(p.install_vc_redist(&bundle).unwrap().is_empty());
         // A removed DLL comes back.
         fs::remove_file(&dll).unwrap();
-        assert_eq!(p.install_vc_redist(&bundle).unwrap().len(), 1);
+        assert_eq!(p.install_vc_redist(&bundle).unwrap().len(), 2);
         assert_eq!(fs::read(&dll).unwrap(), first);
         // A Steam update replaces the DLL an earlier bundle gave.
         let second = x64_dll(b"mfc two");
         fs::write(&bundle, vc_bundle(&[("mfc140u.dll_amd64", &second)])).unwrap();
-        assert_eq!(p.install_vc_redist(&bundle).unwrap().len(), 1);
+        assert_eq!(p.install_vc_redist(&bundle).unwrap().len(), 2);
         assert_eq!(fs::read(&dll).unwrap(), second);
         // A file of that name that no bundle gave stays, and is said so.
         fs::write(&dll, b"the program's own").unwrap();

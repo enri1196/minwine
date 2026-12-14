@@ -13,15 +13,20 @@
 //! `security.rs`; the privileges' adjustment, `ImpersonateSelf` and
 //! `RevertToSelf` forward to kernelbase), and the named and handle
 //! security functions and `SetEntriesInAclA/W` (D844, `secinfo.rs`).
-//! advapi32's other families (the rest of security, services, event
-//! log, the rest of cryptography) are not exported (D307).
+//! D880 adds the event log's writer (`eventlog.rs`), the service manager's
+//! client over an empty database (`services.rs`), `BuildTrusteeWithSidW`,
+//! and forwarders to kernelbase's absolute descriptor and ACL functions.
+//! advapi32's other families (the rest of security, the rest of services
+//! and the event log, the rest of cryptography) are not exported (D307).
 
 #![no_std]
 #![allow(non_snake_case)]
 
+mod eventlog;
 mod imports;
 mod secinfo;
 mod security;
+mod services;
 mod user;
 
 use cng::capi;

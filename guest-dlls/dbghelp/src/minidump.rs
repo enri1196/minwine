@@ -1,4 +1,4 @@
-//! `MiniDumpWriteDump` (M10, D782): the minidump The Witcher 3's crash
+//! `MiniDumpWriteDump` (M10, D782): the minidump The target program's crash
 //! handler writes, for the calling process.
 //!
 //! The file follows Learn's `minidumpapiset.h` layout: a

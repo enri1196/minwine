@@ -7,7 +7,7 @@ use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 use crt::abi::OnexitTable;
 use crt::argv::{self, ArgSink};
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, GuestSlice};
+use guest_common::ptr::{self, GuestPtr};
 use nt_types::abi::Win32FindDataW;
 
 use crate::errno::{self, EINVAL, ENOMEM, ERANGE};
@@ -1085,29 +1085,63 @@ pub extern "C" fn _wputenv(text: u64) -> i32 {
     putenv_impl(text, true)
 }
 
-/// `errno_t _wputenv_s(const wchar_t *name, const wchar_t *value)`: NULL
-/// arguments are invalid parameters (`EINVAL`); an empty value removes the
-/// variable, as `_wputenv("name=")` does.
-#[unsafe(no_mangle)]
-pub extern "C" fn _wputenv_s(name: u64, value: u64) -> i32 {
+/// `_putenv_s` and `_wputenv_s` (D883): a NULL `varname` or `value_string`
+/// is the invalid parameter, `EINVAL` returned and set (Learn's table); an
+/// empty value removes the variable (Learn), as `_putenv("name=")` does.
+/// An empty name or one holding `=` is `EINVAL` too (inferred: Learn does
+/// not say). The "name=value" text goes through `putenv_impl`, so both CRT
+/// tables and the OS block change together (D211). A failure that set no
+/// errno (an allocation) is `ENOMEM` (inferred).
+fn putenv_s_impl(name: u64, value: u64, wide: bool) -> i32 {
     if name == 0 || value == 0 {
         return invalid::fail(EINVAL);
     }
-    let (n, v) = (ptr::wcslen(name) as u64, ptr::wcslen(value) as u64);
-    if n == 0 || GuestSlice::new(GuestPtr::<u16>::new(name), n as usize).iter().any(|c| c == u16::from(b'=')) {
+    let unit = if wide { 2 } else { 1 };
+    let len = |s: u64| if wide { ptr::wcslen(s) } else { ptr::strlen(s) } as u64;
+    let (n, v) = (len(name), len(value));
+    if n == 0 || (0..n).any(|i| unit_at(name, i, unit) == u32::from(b'=')) {
         return invalid::fail(EINVAL);
     }
-    let text = heap::alloc(2 * (n + v + 2), false);
+    let text = heap::alloc(unit * (n + v + 2), false);
     if text == 0 {
         errno::set(ENOMEM);
         return ENOMEM;
     }
-    ptr::copy(text, name, 2 * n);
-    let units = GuestPtr::<u16>::new(text);
-    units.add(n as usize).write(u16::from(b'='));
-    ptr::copy(text + 2 * (n + 1), value, 2 * v);
-    units.add((n + 1 + v) as usize).write(0);
-    let r = putenv_impl(text, true);
+    ptr::copy(text, name, unit * n);
+    ptr::copy(text + unit * (n + 1), value, unit * v);
+    if wide {
+        let units = GuestPtr::<u16>::new(text);
+        units.add(n as usize).write(u16::from(b'='));
+        units.add((n + 1 + v) as usize).write(0);
+    } else {
+        let bytes = GuestPtr::<u8>::new(text);
+        bytes.add(n as usize).write(b'=');
+        bytes.add((n + 1 + v) as usize).write(0);
+    }
+    let saved = errno::get();
+    errno::set(0);
+    let r = putenv_impl(text, wide);
     heap::release(text);
-    if r == 0 { 0 } else { errno::get() }
+    let e = errno::get();
+    if r == 0 {
+        errno::set(saved);
+        return 0;
+    }
+    if e != 0 {
+        return e;
+    }
+    errno::set(ENOMEM);
+    ENOMEM
+}
+
+/// `errno_t _putenv_s(const char *varname, const char *value_string)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _putenv_s(name: u64, value: u64) -> i32 {
+    putenv_s_impl(name, value, false)
+}
+
+/// `errno_t _wputenv_s(const wchar_t *varname, const wchar_t *value_string)`
+#[unsafe(no_mangle)]
+pub extern "C" fn _wputenv_s(name: u64, value: u64) -> i32 {
+    putenv_s_impl(name, value, true)
 }

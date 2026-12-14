@@ -9,7 +9,7 @@
 //! puts the RTTI complete object locator (D169: none yet).
 
 #[cfg(windows)]
-use crate::{except, ios, istream, locale, ostream, streambuf};
+use crate::{except, ios, istream, locale, ostream, streambuf, timeput};
 
 use guest_common::ptr::Pod;
 
@@ -84,6 +84,22 @@ minwine_msvcp_vt_codecvt:
     .quad {cvt_del}, {facet_incref}, {facet_decref}, {cvt_true}, {cvt_one}, {cvt_one}
     .quad {cvt_in}, {cvt_out}, {cvt_unshift}, {cvt_length}
 
+    // D881: locale::facet, ctype<char> (the do_* overloads in Microsoft's
+    // reversed order, layout.rs's CtypeSlot) and time_put<char>.
+    .quad 0
+    .globl minwine_msvcp_vt_facet
+minwine_msvcp_vt_facet:
+    .quad {facet_del}, {facet_incref}, {facet_decref}
+    .quad 0
+    .globl minwine_msvcp_vt_ctype
+minwine_msvcp_vt_ctype:
+    .quad {facet_del}, {facet_incref}, {facet_decref}, {ct_tolower_range}, {ct_tolower}
+    .quad {ct_toupper_range}, {ct_toupper}, {ct_widen_range}, {ct_widen}, {ct_narrow_range}, {ct_narrow}
+    .quad 0
+    .globl minwine_msvcp_vt_time_put
+minwine_msvcp_vt_time_put:
+    .quad {facet_del}, {facet_incref}, {facet_decref}, {tp_do_put}
+
     // The exceptions: (deleting destructor, what).
     .quad 0
     .globl minwine_msvcp_vt_exception
@@ -104,6 +120,10 @@ minwine_msvcp_vt_length_error:
     .quad 0
     .globl minwine_msvcp_vt_out_of_range
 minwine_msvcp_vt_out_of_range:
+    .quad {exc_del}, {exc_what}
+    .quad 0
+    .globl minwine_msvcp_vt_invalid_argument
+minwine_msvcp_vt_invalid_argument:
     .quad {exc_del}, {exc_what}
     .quad 0
     .globl minwine_msvcp_vt_bad_function_call
@@ -180,6 +200,18 @@ minwine_msvcp_ti_failure:
     .rva {exc_dtor}
     .long 0
     .rva minwine_msvcp_cta_failure
+    .globl minwine_msvcp_ti_invalid_argument
+minwine_msvcp_ti_invalid_argument:
+    .long 0
+    .rva {exc_dtor}
+    .long 0
+    .rva minwine_msvcp_cta_invalid_argument
+    .globl minwine_msvcp_ti_runtime_error
+minwine_msvcp_ti_runtime_error:
+    .long 0
+    .rva {exc_dtor}
+    .long 0
+    .rva minwine_msvcp_cta_runtime_error
 
     // CatchableTypeArrays, most derived first.
 minwine_msvcp_cta_bad_alloc:
@@ -201,6 +233,12 @@ minwine_msvcp_cta_system_error:
 minwine_msvcp_cta_failure:
     .long 5
     .rva minwine_msvcp_ct_failure, minwine_msvcp_ct_system_error, minwine_msvcp_ct__system_error
+    .rva minwine_msvcp_ct_runtime_error, minwine_msvcp_ct_exception
+minwine_msvcp_cta_invalid_argument:
+    .long 3
+    .rva minwine_msvcp_ct_invalid_argument, minwine_msvcp_ct_logic_error, minwine_msvcp_ct_exception
+minwine_msvcp_cta_runtime_error:
+    .long 2
     .rva minwine_msvcp_ct_runtime_error, minwine_msvcp_ct_exception
 
     // CatchableType (properties, pType, PMD (mdisp, pdisp, vdisp),
@@ -230,6 +268,11 @@ minwine_msvcp_ct_out_of_range:
     .rva minwine_msvcp_td_out_of_range
     .long 0, -1, 0, 0x18
     .rva {copy_out_of_range}
+minwine_msvcp_ct_invalid_argument:
+    .long 0
+    .rva minwine_msvcp_td_invalid_argument
+    .long 0, -1, 0, 0x18
+    .rva {copy_invalid_argument}
 minwine_msvcp_ct_bad_function_call:
     .long 0
     .rva minwine_msvcp_td_bad_function_call
@@ -278,6 +321,10 @@ minwine_msvcp_td_length_error:
 minwine_msvcp_td_out_of_range:
     .quad minwine_msvcp_vt_type_info, 0
     .asciz ".?AVout_of_range@std@@"
+    .p2align 3
+minwine_msvcp_td_invalid_argument:
+    .quad minwine_msvcp_vt_type_info, 0
+    .asciz ".?AVinvalid_argument@std@@"
     .p2align 3
 minwine_msvcp_td_bad_function_call:
     .quad minwine_msvcp_vt_type_info, 0
@@ -341,6 +388,17 @@ minwine_msvcp_td_failure:
     cvt_out = sym locale::cvt_out,
     cvt_unshift = sym locale::cvt_unshift,
     cvt_length = sym locale::cvt_length,
+    facet_del = sym locale::facet_del,
+    ct_tolower_range = sym locale::ct_tolower_range,
+    ct_tolower = sym locale::ct_tolower,
+    ct_toupper_range = sym locale::ct_toupper_range,
+    ct_toupper = sym locale::ct_toupper,
+    ct_widen_range = sym locale::ct_widen_range,
+    ct_widen = sym locale::ct_widen,
+    ct_narrow_range = sym locale::ct_narrow_range,
+    ct_narrow = sym locale::ct_narrow,
+    tp_do_put = sym timeput::tp_do_put,
+    copy_invalid_argument = sym except::copy_invalid_argument,
     exc_del = sym except::exc_del,
     exc_what = sym except::exc_what,
     bfc_what = sym except::bfc_what,
@@ -401,6 +459,12 @@ tables! {
     vb_iostream_os = minwine_msvcp_vb_iostream_os;
     vt_locimp = minwine_msvcp_vt_locimp;
     vt_codecvt = minwine_msvcp_vt_codecvt;
+    vt_facet = minwine_msvcp_vt_facet;
+    vt_ctype = minwine_msvcp_vt_ctype;
+    vt_time_put = minwine_msvcp_vt_time_put;
+    vt_invalid_argument = minwine_msvcp_vt_invalid_argument;
+    ti_invalid_argument = minwine_msvcp_ti_invalid_argument;
+    ti_runtime_error = minwine_msvcp_ti_runtime_error;
     vt_exception = minwine_msvcp_vt_exception;
     vt_bad_alloc = minwine_msvcp_vt_bad_alloc;
     vt_logic_error = minwine_msvcp_vt_logic_error;
@@ -433,3 +497,8 @@ pub fn mxcsr() -> u32 {
 /// From *, const From *, const From *&, To *, To *, To *&) const`, eight
 /// integer arguments (Win64: four in registers, four on the stack).
 pub type DoConvert = extern "system" fn(u64, u64, u64, u64, u64, u64, u64, u64) -> u64;
+
+/// `time_put::do_put(ostreambuf_iterator, ios_base &, char, const tm *, char,
+/// char) const` (D881): `this`, the hidden result pointer, the iterator by
+/// reference, then five more; eight integer arguments, as [`DoConvert`].
+pub type DoPut = DoConvert;

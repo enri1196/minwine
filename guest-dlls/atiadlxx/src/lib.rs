@@ -1,5 +1,5 @@
 //! Our atiadlxx.dll (M11, D848): the AMD Display Library, as far as AMD
-//! GPU Services (AGS) 6.1 uses it. The Last of Us Part I's `amd_ags_x64.dll`
+//! GPU Services (AGS) 6.1 uses it. a target program Part I's `a third-party DLL`
 //! loads it, reads the AMD adapters and the driver's versions, and checks
 //! the Adrenalin version against the game's minimum.
 //!

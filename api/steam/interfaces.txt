@@ -182,7 +182,7 @@ interface SteamUser023 33
 
 # Slot 9 from Deadlock's init code and flat exports; the other names as for
 # SteamUser023 (33 was ambiguous there).
-# Slot 14 has no flat export in either DLL; God of War Ragnarok calls it
+# Slot 14 has no flat export in either DLL; a target program calls it
 # (D790, observed under minwine). lsteamclient's SteamUtils010 names it
 # RunFrame, between GetAPICallFailureReason and GetIPCCallCount (read for
 # behaviour only; it lists GetAPICallResult, slot 13, apart).
@@ -229,7 +229,7 @@ interface SteamUtils010 39
 37 DismissFloatingGamepadTextInput       unbridged bool
 38 DismissGamepadTextInput               unbridged bool
 
-# God of War Ragnarok's steam_api64.dll (SDK with SteamClient021, D789):
+# a target program's steam_api64.dll (SDK with SteamClient021, D789):
 # slots 0 to 38 from its flat exports, 32 from its init code
 # (0x13b406ed5). 20, 30 and 31 have no flat export there and stay
 # anonymous. No overloads: the Linux slots are the same.
@@ -271,7 +271,7 @@ interface SteamClient021 39
 37 GetISteamParties                      forward   interface:2 int int str
 38 GetISteamRemotePlay                   forward   interface:2 int int str
 
-# God of War Ragnarok's SteamStub payload asks for SteamClient017 and then
+# a target program's SteamStub payload asks for SteamClient017 and then
 # SteamClient014; given NULL for SteamClient014 it looks for steam.exe in
 # Steam's InstallPath and ends the process with exit code 53 (D789,
 # observed under minwine). Past the signed-client gate (D790) it calls
@@ -300,7 +300,7 @@ interface SteamClient014 34
 17 GetISteamRemoteStorage                forward   interface:2 int int str
 18 GetISteamScreenshots                  forward   interface:2 int int str
 
-# God of War Ragnarok's SteamStub payload asks SteamClient014 for
+# a target program's SteamStub payload asks SteamClient014 for
 # SteamUtils007 and calls slots 2 and 9 (D790, observed under minwine). No
 # shipped DLL here has its flat exports: those two are where SteamUtils010
 # has them above, and lsteamclient's SteamUtils007 lists the same order
@@ -309,7 +309,7 @@ interface SteamUtils007 30
 2  GetConnectedUniverse                  forward   i32
 9  GetAppID                              forward   u32
 
-# God of War Ragnarok's SteamStub payload, past SteamUtils007, asks
+# a target program's SteamStub payload, past SteamUtils007, asks
 # SteamClient014 for SteamUser017 (D790, observed under minwine). Slots 0
 # to 2 are where SteamUser023 has them above, and lsteamclient's
 # SteamUser017 lists the same first three (read for behaviour only). The
@@ -327,7 +327,7 @@ interface SteamUser017 24
 interface STEAMAPPTICKET_INTERFACE_VERSION001 1
 0  GetAppOwnershipTicketData             forward   u32 int ptr int ptr ptr ptr ptr
 
-# God of War Ragnarok's steam_api64.dll (D790): slots 0 to 32 from its
+# a target program's steam_api64.dll (D790): slots 0 to 32 from its
 # flat exports (target/steam-layer/gowr, the "flat slots" table); the game
 # asks for it right after SteamAPI_Init. No overloads, and lsteamclient's
 # STEAMAPPS_INTERFACE_VERSION008 lists the same order (read for behaviour
@@ -370,7 +370,7 @@ interface STEAMAPPS_INTERFACE_VERSION008 33
 31 GetBetaInfo                           forward   bool int ptr ptr ptr int ptr int
 32 SetActiveBeta                         unbridged bool str
 
-# God of War Ragnarok's steam_api64.dll (D790): slots 0 to 44 from its
+# a target program's steam_api64.dll (D790): slots 0 to 44 from its
 # flat exports. Five methods are overloaded; MSVC puts the float/double
 # overload of each first (the flat exports: GetStatFloat 1, GetStatInt32
 # 2), lsteamclient's STEAMUSERSTATS_INTERFACE_VERSION012 lists the int
@@ -427,7 +427,7 @@ interface STEAMUSERSTATS_INTERFACE_VERSION012 45
 43 GetAchievementProgressLimitsFloat     forward   bool str ptr ptr linux=44
 44 GetAchievementProgressLimitsInt32     forward   bool str ptr ptr linux=43
 
-# God of War (2018)'s steam_api64.dll (SDK with SteamClient020, D791):
+# a target program's steam_api64.dll (SDK with SteamClient020, D791):
 # slots 0 to 40 from its flat exports (target/steam-layer/gow, the "flat
 # slots" table), 34 from its init code (0x13b406e0d, the same call
 # SteamClient021's 32 is). 20, 25, 32 and 33 have no flat export there
@@ -471,7 +471,7 @@ interface SteamClient020 41
 39 GetISteamParties                      forward   interface:2 int int str
 40 GetISteamRemotePlay                   forward   interface:2 int int str
 
-# God of War (2018)'s steam_api64.dll (D791): slots 0 to 31 from its flat
+# a target program's steam_api64.dll (D791): slots 0 to 31 from its flat
 # exports, all resolved. As for SteamUser023, only the user handle, the
 # logged-on state and the user's id are forwarded; the rest is named and
 # left unbridged (auth tickets, voice, encrypted app tickets, licences).
@@ -513,7 +513,7 @@ interface SteamUser021 32
 30 GetDurationControl                    unbridged u64
 31 BSetDurationControlOnlineState        unbridged bool
 
-# God of War (2018)'s steam_api64.dll (D791): slots 0 to 46 from its flat
+# a target program's steam_api64.dll (D791): slots 0 to 46 from its flat
 # exports, all resolved. No overloads; lsteamclient's parameter structs
 # for SteamInput005 list the same 47 in the same order (read for
 # behaviour only). Handles (InputHandle_t and the action handles) are
@@ -591,10 +591,10 @@ callback 703 SteamAPICallCompleted_t m_hAsyncCall:u64 m_iCallback:callback-id m_
 # for that call.
 callback 705 CheckFileSignature_t m_eCheckFileSignature:enum
 # ISteamUserStats' UserStatsReceived_t (D817): members from the public API
-# reference; the id is what God of War (2018)'s runs show.
+# reference; the id is what a target program's runs show.
 callback 1101 UserStatsReceived_t m_nGameID:u64 m_eResult:enum m_steamIDUser:steamid
 
-# God of War (2018)'s steam_api64.dll (D808): slots 0 to 75 from its flat
+# a target program's steam_api64.dll (D808): slots 0 to 75 from its flat
 # exports (target/steam-layer/gow, the "flat slots" table), all resolved;
 # no overloads, so the Linux slots are the same. A CSteamID argument is
 # an 8-byte class passed in a register on both sides (int); one returned
@@ -683,7 +683,7 @@ interface SteamFriends017 76
 74 RegisterProtocolInOverlayBrowser      unbridged bool str
 75 ActivateGameOverlayInviteDialogConnectString unbridged void str
 
-# SteamInput006 (D817): God of War Ragnarok's steam_api64.dll asks for it;
+# SteamInput006 (D817): a target program's steam_api64.dll asks for it;
 # slots 0 to 47 from its flat exports (target/steam-layer/gowr, the "flat
 # slots" table), no overloads. The same methods as SteamInput005 at the
 # same slots, with SetDualSenseTriggerEffect at 47, and the same rules:
@@ -743,7 +743,7 @@ interface SteamInput006 48
 46 GetSessionInputConfigurationSettings  forward   u32
 47 SetDualSenseTriggerEffect             unbridged void int ptr
 
-# SteamController008 (D817): both God of War games' steam_api64.dll ask
+# SteamController008 (D817): both a target program games' steam_api64.dll ask
 # for it; slots 0 to 33 from their flat exports (the "flat slots" tables),
 # no overloads; signatures from the public API reference
 # (ISteamController). The same rules as SteamInput006:

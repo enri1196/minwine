@@ -312,7 +312,7 @@ pub struct LoaderLock {
 /// itself stays the runtime's; each change is written to that section's
 /// `LockCount`, `RecursionCount` and `OwningThread`, so a program that
 /// asks whether the calling thread holds the loader lock (by comparing
-/// `OwningThread` with its `TEB.ClientId.UniqueThread`, as God of War's
+/// `OwningThread` with its `TEB.ClientId.UniqueThread`, as a target program's
 /// crash client does) gets the answer.
 struct PebView {
     mem: Arc<dyn guest_mem::GuestMemory>,

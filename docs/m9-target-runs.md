@@ -38,7 +38,7 @@ states) are in `tests/targets/manifest.txt`. `cargo xtask targets` lists them;
 | `putty` | PuTTY 0.85 | MIT | the.earth.li/~sgtatham/putty | `d01fdb5a…a26c87` | none; dialog-only script, no network | not found |
 | `notepad-plus-plus` | Notepad++ 8.9.9 portable | GPL-3.0-or-later | GitHub releases (notepad-plus-plus) | `96a82169…8761b7` | none | not found |
 | `sumatrapdf` | SumatraPDF 3.6.1 portable | GPL-3.0 | sumatrapdfreader.org | `98b33a51…77a544` | `-bench <file>`, `-for-testing` | not found |
-| `powder-toy` | The Powder Toy 100.1.400 | GPL-3.0 | GitHub releases (The-Powder-Toy) | `df32b616…bf460c3` | `open <save>` + `disable-network`; no benchmark | Steam app 1148350 is native Linux on ProtonDB; no Proton tier |
+| `powder-toy` | The Powder Toy 100.1.400 | GPL-3.0 | GitHub releases (The-Powder-Toy) | `df32b616…bf460c3` | `open <save>` + `disable-network`; no benchmark | a Steam app is native Linux on ProtonDB; no Proton tier |
 | `chocolate-doom` | Chocolate Doom 3.1.1 + Freedoom 0.13.0 | GPL-2.0-or-later; BSD-3-Clause | GitHub releases (chocolate-doom, freedoom) | `58c34c61…49581f` | `-timedemo demo1` | not found |
 | `openttd` | OpenTTD 15.3 | GPL-2.0-only | cdn.openttd.org | `61c0a6a4…2eeb34c` | none; `-v win32` GDI driver | ProtonDB page for app 1536610 exists, mixed reports, no tier confirmed |
 | `winmerge` | WinMerge 2.16.60 portable | GPL-2.0-or-later | GitHub releases (WinMerge) | `be3f850e…342522` | command-line report | not found |

@@ -1,4 +1,4 @@
-; Exports of our xinput9_1_0.dll (M10 Witcher 3, D770): the four
+; Exports of our xinput9_1_0.dll (M10 target program, D770): the four
 ; functions at Windows' ordinals (task29 run r1, `export-xinput9_1_0`), as
 ; own entries as on Windows (not forwarders): three jump through the
 ; import of xinput1_4's function of the same name, and

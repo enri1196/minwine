@@ -1260,7 +1260,7 @@ struct Sandbox {
     uid: u32,
     gid: u32,
     /// A private network namespace with only a loopback that is down
-    /// (`network = none`, D822, as D779's Witcher 3 runs).
+    /// (`network = none`, D822, as D779's target program runs).
     no_network: bool,
 }
 

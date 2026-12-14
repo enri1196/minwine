@@ -1979,6 +1979,7 @@ msvcp140.dll ?_Xlength_error@std@@YAXPEBD@Z               tested   tests=conform
 msvcp140.dll ?_Xout_of_range@std@@YAXPEBD@Z               tested   tests=conformance:msvcp140_abi
 msvcp140.dll ?always_noconv@codecvt_base@std@@QEBA_NXZ    tested   tests=conformance:msvcp140_abi
 msvcp140.dll ?cerr@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A partial  tests=conformance:msvcp140_abi   # over ucrtbase stdout/stderr with no buffer of its own (synchronized with stdio, D169); cerr unitbuf and tied to cout
+msvcp140.dll ?clog@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A partial  tests=conformance:m11_witcher3_gaps   # its own filebuf over ucrtbase stderr, no buffer of its own (D169); neither tied nor unitbuf ([narrow.stream.objects]; MSVC's own tie not observed); the tests check construction, good and flush only, not output (D880)
 msvcp140.dll ?cin@std@@3V?$basic_istream@DU?$char_traits@D@std@@@1@A partial  tests=conformance:msvcp140_abi,conformance:msvcp140_untested   # over ucrtbase stdin with no buffer of its own; tied to cout; reading from cin itself is not tested
 msvcp140.dll ?classic@locale@std@@SAAEBV12@XZ             tested   tests=conformance:msvcp140_abi
 msvcp140.dll ?clear@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z tested   tests=conformance:msvcp140_abi   # ios_base::failure (system_error, iostream category) when exceptions() asks
@@ -2249,7 +2250,8 @@ ucrtbase.dll _byteswap_ulong tested tests=conformance:crt_corpus21
 ucrtbase.dll _wassert partial tests=conformance:crt_wassert # D182: stderr message (blank line after it, as the oracle) then abort; no message box for Windows-subsystem programs
 ucrtbase.dll _heapmin stub # D182: success stub for corpus-python's import; releases nothing; no test
 ucrtbase.dll _wputenv partial tests=conformance:crt_corpus21,conformance:crt_closure_putenv_os # D211 CRT/OS synchronization covered; post-mutation initial-environment snapshots remain open
-ucrtbase.dll _wputenv_s partial tests=conformance:crt_corpus21 # _wputenv's subset; NULL arguments EINVAL
+ucrtbase.dll _wputenv_s partial tests=conformance:crt_corpus21,conformance:m11_crt_environment # _wputenv's table update; NULL name or value EINVAL, empty value removes (Learn); empty name or '=' in it EINVAL, allocation failure ENOMEM (inferred) (D883)
+ucrtbase.dll _putenv_s partial tests=conformance:m11_crt_environment # narrow _wputenv_s: both CRT tables and the OS block (D211); NULL name or value EINVAL, empty value removes (Learn); empty name or '=' in it EINVAL, allocation failure ENOMEM (inferred) (D883)
 # D182 file batch: crt_files21 has oracle goldens (two identical captures);
 # crt_files21_windows checks the argument handling Wine skips. Learn pages for
 # these were cited by title only in this session, so argument-check details stay
@@ -4845,7 +4847,7 @@ advapi32.dll SetNamedSecurityInfoA                partial  tests=conformance:m11
 advapi32.dll SetNamedSecurityInfoW                partial  tests=conformance:m11_named_security,nt_layer::tests::m9_registry,rtl::secdesc   # owner, group, DACL of files (an xattr; ERROR_NOT_SUPPORTED without user xattrs) and keys; PROTECTED/UNPROTECTED_DACL; an unprotected DACL gets the parent's inheritable entries (Learn's rules); owner only the token's user (ERROR_INVALID_OWNER); a SACL ERROR_PRIVILEGE_NOT_HELD; limit security-propagation: children with their own descriptor not updated (D844)
 advapi32.dll SetSecurityInfo                      partial  tests=conformance:m11_named_security   # as SetNamedSecurityInfoW on the handle; limit security-handle-inherit: the DACL set as given, no parent entries added (D844)
 advapi32.dll GetUserNameA                             partial  tests=conformance:m10_witcher_imports   # as GetUserNameW, in the ANSI code page (D782)
-# M11 (D796): the CRT functions God of War (2018) and Ragnarok import that minwine lacked.
+# M11 (D796): the CRT functions a target program and target program import that minwine lacked.
 ucrtbase.dll _chmod                                 tested   tests=conformance:m11_crt_gaps   # _wchmod on the widened name: _S_IWRITE clears FILE_ATTRIBUTE_READONLY, else set; NULL EINVAL with the handler (Learn) (D796)
 ucrtbase.dll _ctime64                               tested   tests=conformance:m11_crt_gaps   # asctime(_localtime64(t)) in the thread's asctime buffer, _localtime64's errors (Learn) (D796)
 ucrtbase.dll _filelengthi64                         tested   tests=conformance:m11_crt_gaps   # the end offset, the position restored; a bad descriptor EBADF with the handler (Learn) (D796)
@@ -4875,10 +4877,13 @@ msvcp140.dll ?_MP_Get@std@@YA_KQEA_K@Z              tested   tests=conformance:m
 msvcp140.dll ?_MP_Mul@std@@YAXQEA_K_K1@Z            tested   tests=conformance:m11_msvcp_gaps,crt::multprec::tests   # the 128-bit product, old contents ignored (D796)
 msvcp140.dll ?_MP_Rem@std@@YAXQEA_K_K@Z             tested   tests=conformance:m11_msvcp_gaps,crt::multprec::tests   # the value mod m, m 0 as 2^64 (inferred) (D796)
 msvcp140.dll ?uncaught_exception@std@@YA_NXZ        tested   tests=conformance:m11_msvcp_gaps   # vcruntime140's __uncaught_exception() (Learn) (D796)
+msvcp140.dll ?uncaught_exceptions@std@@YAHXZ        implemented   # 0 or 1 from __uncaught_exception: a second exception unwinding is not counted (the game imports it, 2026-12-14)
+msvcp140.dll ?exceptions@ios_base@std@@QEAAXH@Z        implemented   # sets the mask, then clear(state) throws ios_base::failure if masked (the game imports it, 2026-12-14)
+msvcp140.dll ??_D?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAXXZ        implemented   # the virtual-base destructor: this is the basic_ostream subobject, dtor gets this + VBASE (the game imports it; a first try crashed, 2026-12-14)
 msvcp140.dll ?_W_Getdays@_Locinfo@std@@QEBAPEBGXZ   tested   tests=conformance:m11_msvcp_gaps   # the C names :Sun:Sunday:... in a malloc'd _W_Days, the old one freed (D796)
 msvcp140.dll ?_W_Getmonths@_Locinfo@std@@QEBAPEBGXZ tested   tests=conformance:m11_msvcp_gaps   # the C names :Jan:January:... in _W_Months (D796)
 
-# D798 (M11): the Win32 functions God of War 2018 and Ragnarok import that
+# D798 (M11): the Win32 functions a target program 2018 and target program import that
 # minwine lacked; self-checking case m11_win32_gaps. Inferred parts are
 # labelled in each line and in D798.
 ntdll.dll NtAdjustPrivilegesToken                  partial  tests=conformance:m11_win32_gaps,nt_layer::tokens   # the process's own token: enable, disable, remove, DisableAllPrivileges, PreviousState (BUFFER_TOO_SMALL with the size, nothing changed), NOT_ALL_ASSIGNED for one not held; the standard user's five privileges, inferred (D798)
@@ -4940,7 +4945,7 @@ comdlg32.dll GetFileTitleW                            partial  tests=conformance
 kernelbase.dll GetSystemFirmwareTable                   partial  tests=conformance:m11_firmware,nt_layer::firmware   # 'RSMB': RawSMBIOSData and the synthesized table, any id; a short or NULL buffer the size with ERROR_INSUFFICIENT_BUFFER; success clears the last error; 'ACPI' ERROR_NOT_FOUND (limit firmware-acpi); 'FIRM' and another provider ERROR_INVALID_FUNCTION (D797, D806)
 kernelbase.dll EnumSystemFirmwareTables                 partial  tests=conformance:m11_firmware,nt_layer::firmware   # 'RSMB' one id, 0 (Learn); 'ACPI' none (0, limit firmware-acpi); 'FIRM' and another provider ERROR_INVALID_FUNCTION (D797, D806)
 
-# D800 (M11): God of War Ragnarok's monitor listing through setupapi, over
+# D800 (M11): a target program's monitor listing through setupapi, over
 # minwine's empty device tree (D764); self-checking case m11_setupapi.
 setupapi.dll SetupDiGetClassDevsA                     partial  tests=conformance:m11_setupapi   # SetupDiGetClassDevsW: an empty set, the enumerator not read (D764, D800)
 setupapi.dll SetupDiEnumDeviceInfo                    partial  tests=conformance:m11_setupapi   # ERROR_NO_MORE_ITEMS at once (Learn); a wrong cbSize ERROR_INVALID_USER_BUFFER, inferred (D800)
@@ -4957,7 +4962,7 @@ d3dcompiler_47.dll D3DReflect                          tested   tests=conformanc
 rpcrt4.dll UuidCreate                                  tested   tests=conformance:m11_rpcrt4   # a random version 4 UUID from ProcessPrng; RPC_S_INVALID_ARG for NULL inferred (D808)
 iphlpapi.dll GetAdaptersInfo                           partial  tests=conformance:m11_rpcrt4   # ERROR_NO_DATA: no adapters are reported (limit iphlpapi-adapters, D808)
 
-# D818 (M11): dsound over our mmdevapi.dll, for God of War (2018)'s Bink
+# D818 (M11): dsound over our mmdevapi.dll, for a target program's Bink
 # videos; the logic is in crates/dsound. No conformance case yet (it would
 # play audio).
 dsound.dll DirectSoundCreate                          partial  tests=dsound::tests   # the default render endpoint only (NULL, DSDEVID_DefaultPlayback, DSDEVID_DefaultVoicePlayback; another GUID DSERR_NODRIVER); IDirectSound8's methods and IDirectSoundBuffer8's (Lock, Play, Stop, cursors, volume, pan, frequency, primary format), one mixing thread per object, a shared-mode WASAPI client; no 3D, notifications, effects or primary-buffer writing (logged); answers Microsoft's pages, inferred where D818 says (D818)
@@ -4983,8 +4988,8 @@ kernelbase.dll GetUserGeoID                            partial  tests=conformanc
 kernelbase.dll GetUserDefaultGeoName                   partial  tests=conformance:m11_nls   # "US" (D838)
 kernelbase.dll GetGeoInfoW                             partial  tests=conformance:m11_nls   # four locations (US, DE, JP, World) and the types run 48995863837 answered; the rest 120 or 87 (D838)
 kernelbase.dll GetGeoInfoEx                            partial  tests=conformance:m11_nls   # GetGeoInfoW by ISO or M.49 name; GEO_NATION and GEO_LCID 1004 (D838)
-# M11 slice 3a (D832): what The Last of Us Part I, Hogwarts Legacy and God of
-# War Ragnarok import or look up and minwine lacked, against native run
+# M11 slice 3a (D832): what a target program Part I, a target program and God of
+# War target program import or look up and minwine lacked, against native run
 # 48995863837 of m11_sysinfo_probe. kernel32 forwards the kernelbase ones.
 ntdll.dll NtFlushProcessWriteBuffers                 tested   tests=conformance:m11_sysinfo,sys::thread::tests   # syscall 171 (Local): the host's membarrier(MEMBARRIER_CMD_PRIVATE_EXPEDITED), MEMBARRIER_CMD_GLOBAL or a fence where the host lacks it (D832)
 ntdll.dll ZwFlushProcessWriteBuffers                 tested   tests=conformance:m11_sysinfo,sys::thread::tests   # (alias of NtFlushProcessWriteBuffers)
@@ -5154,14 +5159,14 @@ xinput1_1.dll XInputGetDSoundAudioDeviceGuids        partial  tests=conformance:
 xinput1_1.dll XInputGetState                         partial  tests=conformance:m11_xinput_redist   # xinput1_4's, at the redistributable's ordinal 5 (D852)
 xinput1_1.dll XInputSetState                         partial  tests=conformance:m11_xinput_redist   # xinput1_4's, at the redistributable's ordinal 6 (D852)
 
-# wtsapi32 (M11, D858): the session notification registration Hogwarts
+# wtsapi32 (M11, D858): the session notification registration target
 # Legacy imports. The session never changes, so no WM_WTSSESSION_CHANGE is
 # ever sent; that is Windows' answer for such a session, not a stub (D858).
 # No registration is kept. The error code is inferred (Learn names none).
 wtsapi32.dll WTSRegisterSessionNotification          partial  tests=conformance:m11_hogwarts_dlls   # TRUE for a window and NOTIFY_FOR_THIS_SESSION or NOTIFY_FOR_ALL_SESSIONS; a NULL or non-window hWnd or other flags FALSE with ERROR_INVALID_PARAMETER (inferred); never a WM_WTSSESSION_CHANGE (D858)
 wtsapi32.dll WTSUnRegisterSessionNotification        partial  tests=conformance:m11_hogwarts_dlls   # TRUE for a window, registered or not (no registration is kept); a NULL or non-window hWnd FALSE with ERROR_INVALID_PARAMETER (inferred) (D858)
 
-# uiautomationcore (M11, D858): the UI Automation provider functions Hogwarts
+# uiautomationcore (M11, D858): the UI Automation provider functions target
 # Legacy imports, as Windows answers with no UI Automation client running.
 uiautomationcore.dll UiaClientsAreListening          tested   tests=conformance:m11_hogwarts_dlls   # FALSE: no client subscribes to events under minwine (Learn, D858)
 uiautomationcore.dll UiaRaiseAutomationEvent         partial  tests=conformance:m11_hogwarts_dlls   # S_OK, nothing raised, the provider's references unchanged (no client, Learn); a NULL provider E_INVALIDARG (inferred) (D858)
@@ -5170,7 +5175,7 @@ uiautomationcore.dll UiaHostProviderFromHwnd         stub     tests=conformance:
 uiautomationcore.dll UiaReturnRawElementProvider     partial  tests=conformance:m11_hogwarts_dlls   # 0: Learn's answer for (hwnd, 0, 0, NULL); with a provider a limit (no client can connect, Windows returns a key), logged once (D858)
 
 # M11 (D862): the KERNEL32 functions Microsoft's mfc140u.dll imports that
-# minwine lacked (The Last of Us Part I), with their families. kernel32's
+# minwine lacked (a target program Part I), with their families. kernel32's
 # own code, as on Windows (native run 49113584341); the atom tables are the
 # process's, kept by the host behind the window bridge's atom operation.
 kernel32.dll GetProfileIntW                          partial  tests=conformance:m11_mfc_kernel32,rtl::profile::tests   # GetPrivateProfileIntW on win.ini in the Windows directory; a missing file or key the default; limit profile-ini-mapping (D862)
@@ -5201,7 +5206,7 @@ kernelbase.dll GetThreadLocale                       tested   tests=conformance:
 kernelbase.dll SetThreadLocale                       partial  tests=conformance:m11_mfc_kernel32   # LOCALE_USER_DEFAULT and LOCALE_SYSTEM_DEFAULT stored as 0x409, 0x409 and LOCALE_INVARIANT as given; any other LCID FALSE with ERROR_INVALID_PARAMETER: minwine has no other locale (D107, D862)
 
 # M11 (D865): the CRT functions Microsoft's mfc140u.dll imports that minwine
-# lacked (The Last of Us Part I, run r25). m11_mfc_crt is Wine's golden;
+# lacked (a target program Part I, run r25). m11_mfc_crt is Wine's golden;
 # m11_mfc_crt_learn adds the invalid-parameter paths Wine does not follow.
 ucrtbase.dll _recalloc                               tested   tests=conformance:m11_mfc_crt,conformance:m11_mfc_crt_learn,crt::allocation::tests   # realloc to count*size, the bytes past the old _msize zeroed; an overflowing product or one above _HEAP_MAXREQ NULL with ENOMEM (Learn) (D865)
 ucrtbase.dll _expand                                 tested   tests=conformance:m11_mfc_crt,conformance:m11_mfc_crt_learn,crt::allocation::tests   # HeapReAlloc with HEAP_REALLOC_IN_PLACE_ONLY: shrinking and growth within the block's capacity in place, else NULL with ENOMEM and the block kept; NULL EINVAL with the handler (Learn); size 0 one byte (inferred) (D865)
@@ -5236,3 +5241,109 @@ ucrtbase.dll _mbslwr_s                               partial  tests=conformance:
 ucrtbase.dll _mbsupr_s                               partial  tests=conformance:m11_mfc_crt,crt::mbstring::tests,crt::secure::tests   # single-byte characters uppercased in place, _wcslwr_s's checks (Learn); double-byte characters unchanged (inferred) (D865)
 ucrtbase.dll _mbsinc                                 tested   tests=conformance:m11_mfc_crt,crt::mbstring::tests   # past one character, two bytes after a lead byte (Learn); a NULL string NULL, EINVAL with the handler (inferred) (D865)
 ucrtbase.dll _ismbcspace                             partial  tests=conformance:m11_mfc_crt,crt::mbstring::tests   # 0x20 and 0x09 to 0x0D (Learn's isspace set); double-byte characters never (inferred) (D865)
+
+# M11, D880: what The target program's own DLLs import that minwine lacked.
+kernelbase.dll InitializeSecurityDescriptor        partial  tests=conformance:m11_witcher3_gaps,rtl::acl   # an empty absolute descriptor; revision not 1 ERROR_UNKNOWN_REVISION (inferred) (D880)
+kernelbase.dll SetSecurityDescriptorDacl           partial  tests=conformance:m11_witcher3_gaps,rtl::acl   # DACL, SE_DACL_PRESENT and SE_DACL_DEFAULTED (Learn); revision and self-relative refusals inferred (D880)
+kernelbase.dll SetSecurityDescriptorOwner          partial  tests=conformance:m11_witcher3_gaps,rtl::acl   # owner and SE_OWNER_DEFAULTED (Learn); revision and self-relative refusals inferred (D880)
+kernelbase.dll SetSecurityDescriptorGroup          partial  tests=conformance:m11_witcher3_gaps,rtl::acl   # group and SE_GROUP_DEFAULTED (Learn); revision and self-relative refusals inferred (D880)
+kernelbase.dll InitializeAcl                       partial  tests=conformance:m11_witcher3_gaps,rtl::acl   # an empty ACL header; short ERROR_INSUFFICIENT_BUFFER, revision outside 2..4 or over 0xFFFF ERROR_INVALID_PARAMETER (inferred) (D880)
+kernelbase.dll AddAccessAllowedAce                 partial  tests=conformance:m11_witcher3_gaps,rtl::acl   # an allow ACE after the ACL's entries, the revision raised; full ERROR_ALLOTTED_SPACE_EXCEEDED; bad SID, revision and ACL errors inferred (D880)
+kernelbase.dll MapGenericMask                      tested   tests=conformance:m11_witcher3_gaps   # rtl::secdesc::map_generic over the caller's GENERIC_MAPPING (Learn) (D880)
+kernelbase.dll LCMapStringA                        partial  tests=conformance:m11_witcher3_gaps   # LCMapStringW's case mapping (D178) through code page 1252, or the process ACP with LOCALE_USE_CP_ACP (D880)
+kernelbase.dll GetStringTypeA                      partial  tests=conformance:m11_witcher3_gaps   # GetStringTypeW per byte through code page 1252, as GetStringTypeExA (D210, D880)
+kernelbase.dll GetDateFormatA                      partial  tests=conformance:m11_witcher3_gaps   # GetDateFormatW's text in ANSI, the picture widened (D187, D880)
+kernelbase.dll GetTimeFormatA                      partial  tests=conformance:m11_witcher3_gaps   # GetTimeFormatW's text in ANSI, the picture widened (D188, D880)
+kernelbase.dll EnumSystemLocalesA                  partial  tests=conformance:m11_witcher3_gaps   # EnumSystemLocalesW's one locale, 00000409, as ANSI (D177, D880)
+advapi32.dll BuildTrusteeWithSidW                  tested   tests=conformance:m11_witcher3_gaps   # TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, the SID's address (Learn) (D880)
+advapi32.dll RegisterEventSourceW                  partial  tests=conformance:m11_witcher3_gaps   # a handle (at most 64 open); another server RPC_S_SERVER_UNAVAILABLE, NULL source ERROR_INVALID_PARAMETER (inferred); limit eventlog-minwine-log (D880)
+advapi32.dll ReportEventW                          partial  tests=conformance:m11_witcher3_gaps   # one minwine log line: source, type, event id, strings; category, SID and raw data not kept; limit eventlog-minwine-log (D880)
+advapi32.dll DeregisterEventSource                 tested   tests=conformance:m11_witcher3_gaps   # closes RegisterEventSourceW's handle; another ERROR_INVALID_HANDLE (D880)
+advapi32.dll OpenSCManagerW                        partial  tests=conformance:m11_witcher3_gaps   # a manager handle over an empty database (limit services-none); other database ERROR_DATABASE_DOES_NOT_EXIST; other computer RPC_S_SERVER_UNAVAILABLE (inferred) (D880)
+advapi32.dll OpenSCManagerA                        partial  tests=conformance:m11_witcher3_gaps   # OpenSCManagerW, names in code page 1252 (D880)
+advapi32.dll OpenServiceW                          partial  tests=conformance:m11_witcher3_gaps   # ERROR_SERVICE_DOES_NOT_EXIST: no service exists (limit services-none); NULL or empty name ERROR_INVALID_NAME (inferred) (D880)
+advapi32.dll OpenServiceA                          partial  tests=conformance:m11_witcher3_gaps   # OpenServiceW, the name in code page 1252 (D880)
+advapi32.dll CloseServiceHandle                    tested   tests=conformance:m11_witcher3_gaps   # closes a manager handle; any other ERROR_INVALID_HANDLE (D880)
+advapi32.dll StartServiceCtrlDispatcherW           partial  tests=conformance:m11_witcher3_gaps   # ERROR_FAILED_SERVICE_CONTROLLER_CONNECT: no process runs as a service (Learn); NULL table ERROR_INVALID_PARAMETER (inferred) (D880)
+advapi32.dll QueryServiceStatus                    partial  tests=conformance:m11_witcher3_gaps   # ERROR_INVALID_HANDLE: no service handle exists (limit services-none) (D880)
+advapi32.dll StartServiceA                         partial  # ERROR_INVALID_HANDLE: no service handle exists (limit services-none) (D880)
+advapi32.dll StartServiceW                         partial  # ERROR_INVALID_HANDLE: no service handle exists (limit services-none) (D880)
+advapi32.dll ControlService                        partial  # ERROR_INVALID_HANDLE: no service handle exists (limit services-none) (D880)
+advapi32.dll QueryServiceConfigW                   partial  # ERROR_INVALID_HANDLE: no service handle exists (limit services-none) (D880)
+advapi32.dll QueryServiceConfig2W                  partial  # ERROR_INVALID_HANDLE: no service handle exists (limit services-none) (D880)
+advapi32.dll ChangeServiceConfigW                  partial  # ERROR_INVALID_HANDLE: no service handle exists (limit services-none) (D880)
+advapi32.dll ChangeServiceConfig2W                 partial  # ERROR_INVALID_HANDLE: no service handle exists (limit services-none) (D880)
+advapi32.dll DeleteService                         partial  # ERROR_INVALID_HANDLE: no service handle exists (limit services-none) (D880)
+iphlpapi.dll GetAdaptersAddresses                  partial  tests=conformance:m11_witcher3_gaps   # ERROR_NO_DATA: no adapters reported (limit iphlpapi-adapters, D808); bad family, Reserved or NULL size ERROR_INVALID_PARAMETER (Learn) (D880)
+# M11 (D881): msvcp140 names an application's modules import: the seven
+# locale::id data objects, ctype<char>, locale::facet, _Locinfo, _Yarn<char>,
+# time_put<char> and stream members, at the msvcp140 ABI of docs/abi.md.
+msvcp140.dll ?id@?$ctype@D@std@@2V0locale@2@A    tested   tests=conformance:m11_msvcp_locale_streams   # a locale::id (one size_t) stamped from _Id_cnt at attach for the classic locale's ctype<char>; Windows' value after attach not observed (D881)
+msvcp140.dll ?id@?$codecvt@_WDU_Mbstatet@@@std@@2V0locale@2@A tested   tests=conformance:m11_msvcp_locale_streams   # a locale::id, zero until operator size_t stamps it (the header's protocol; Windows' value after attach not observed) (D881)
+msvcp140.dll ?id@?$collate@D@std@@2V0locale@2@A  tested   tests=conformance:m11_msvcp_locale_streams   # a locale::id, zero until operator size_t stamps it (inferred) (D881)
+msvcp140.dll ?id@?$ctype@_W@std@@2V0locale@2@A   tested   tests=conformance:m11_msvcp_locale_streams   # a locale::id, zero until operator size_t stamps it (inferred) (D881)
+msvcp140.dll ?id@?$numpunct@D@std@@2V0locale@2@A tested   tests=conformance:m11_msvcp_locale_streams   # a locale::id, zero until operator size_t stamps it (inferred) (D881)
+msvcp140.dll ?id@?$numpunct@_W@std@@2V0locale@2@A tested   tests=conformance:m11_msvcp_locale_streams   # a locale::id, zero until operator size_t stamps it (inferred) (D881)
+msvcp140.dll ?id@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@2V0locale@2@A tested   tests=conformance:m11_msvcp_locale_streams   # a locale::id, zero until operator size_t stamps it (inferred) (D881)
+msvcp140.dll ??0facet@locale@std@@IEAA@_K@Z      tested   tests=conformance:m11_msvcp_locale_streams   # the facet vftable and _Myrefs = refs (D881)
+msvcp140.dll ??1facet@locale@std@@MEAA@XZ        tested   tests=conformance:m11_msvcp_locale_streams   # the facet vftable back; nothing freed (D881)
+msvcp140.dll ?_Incref@facet@locale@std@@UEAAXXZ  tested   tests=conformance:m11_msvcp_locale_streams   # interlocked _Myrefs + 1 (D881)
+msvcp140.dll ?_Decref@facet@locale@std@@UEAAPEAV_Facet_base@3@XZ tested   tests=conformance:m11_msvcp_locale_streams   # interlocked _Myrefs - 1; the facet when it reaches 0, else NULL (D881)
+msvcp140.dll ?_Init@locale@std@@CAPEAV_Locimp@12@_N@Z tested   tests=conformance:m11_msvcp_locale_streams   # the global (classic) _Locimp, one more reference when asked (D881)
+msvcp140.dll ?_Getcat@?$ctype@D@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z partial  tests=conformance:m11_msvcp_locale_streams   # a new "C" ctype<char> with no references for a null *ppf, _X_CTYPE (2); every locale is the classic one (D169) (D881)
+msvcp140.dll ?tolower@?$ctype@D@std@@QEBADD@Z    tested   tests=conformance:m11_msvcp_locale_streams   # do_tolower through the vftable; the "C" locale maps ASCII letters only (D881)
+msvcp140.dll ?tolower@?$ctype@D@std@@QEBAPEBDPEADPEBD@Z tested   tests=conformance:m11_msvcp_locale_streams   # do_tolower of the range in place, last back (D881)
+msvcp140.dll ??4?$_Yarn@D@std@@QEAAAEAV01@PEBD@Z tested   tests=conformance:m11_msvcp_locale_streams   # a malloc copy replaces the old string, freed; NULL empties; its own string kept (D881)
+msvcp140.dll ?c_str@?$_Yarn@D@std@@QEBAPEBDXZ    tested   tests=conformance:m11_msvcp_locale_streams   # the string, or the yarn's own empty one (D881)
+msvcp140.dll ??0_Locinfo@std@@QEAA@PEBD@Z        partial  tests=conformance:m11_msvcp_locale_streams   # the locale lock held; _Oldlocname = setlocale(LC_ALL, NULL), _Newlocname = setlocale(LC_ALL, name) or "*" (the header's "switch to a named locale"); tested with "C"; NULL throws runtime_error (inferred) (D881)
+msvcp140.dll ??1_Locinfo@std@@QEAA@XZ            implemented   # setlocale back to a nonempty _Oldlocname, the yarns freed, the lock released (D881)
+msvcp140.dll ?_Getfalse@_Locinfo@std@@QEBAPEBDXZ tested   tests=conformance:m11_msvcp_locale_streams   # "false" (D881)
+msvcp140.dll ?_Gettrue@_Locinfo@std@@QEBAPEBDXZ  tested   tests=conformance:m11_msvcp_locale_streams   # "true" (D881)
+msvcp140.dll ?_Getlconv@_Locinfo@std@@QEBAPEBUlconv@@XZ tested   tests=conformance:m11_msvcp_locale_streams   # ucrtbase's localeconv() (D881)
+msvcp140.dll ?_Getcat@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z partial  tests=conformance:m11_msvcp_locale_streams   # a new facet with no references for a null *ppf, _X_TIME (5); "C" names only (D881)
+msvcp140.dll ?put@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@QEBA?AV?$ostreambuf_iterator@DU?$char_traits@D@std@@@2@V32@AEAVios_base@2@DPEBUtm@@DD@Z partial  tests=conformance:m11_msvcp_locale_streams   # do_put through the vftable: ucrtbase strftime of one specifier (and modifier) into the iterator; a field over 255 characters is dropped (D881)
+msvcp140.dll ?put@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@QEBA?AV?$ostreambuf_iterator@DU?$char_traits@D@std@@@2@V32@AEAVios_base@2@DPEBUtm@@PEBD3@Z partial  tests=conformance:m11_msvcp_locale_streams   # [locale.time.put.members]: literals copied, % with an optional E or O modifier to do_put; a trailing % copied (inferred) (D881)
+msvcp140.dll ?_Xinvalid_argument@std@@YAXPEBD@Z  implemented   # throws invalid_argument(msg) (logic_error, exception) through _CxxThrowException; not caught in a test (D881)
+msvcp140.dll ?_Random_device@std@@YAIXZ          implemented   # ucrtbase rand_s; out_of_range when it fails (the type inferred) (D881)
+msvcp140.dll ?underflow@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHXZ tested   tests=conformance:m11_msvcp_locale_streams   # the base's eof (D881)
+msvcp140.dll ?seekoff@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA?AV?$fpos@U_Mbstatet@@@2@_JHH@Z tested   tests=conformance:m11_msvcp_locale_streams   # the base's pos_type(-1) (D881)
+msvcp140.dll ?seekpos@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA?AV?$fpos@U_Mbstatet@@@2@V32@H@Z tested   tests=conformance:m11_msvcp_locale_streams   # the base's pos_type(-1) (D881)
+msvcp140.dll ?_Init@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXPEAPEAD0PEAH001@Z tested   tests=conformance:m11_msvcp_locale_streams   # the get and put pointers and counts at the given addresses (D881)
+msvcp140.dll ?gbump@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXH@Z tested   tests=conformance:m11_msvcp_locale_streams   # (D881)
+msvcp140.dll ?pbump@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXH@Z tested   tests=conformance:m11_msvcp_locale_streams   # (D881)
+msvcp140.dll ?setg@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXPEAD00@Z tested   tests=conformance:m11_msvcp_locale_streams   # (D881)
+msvcp140.dll ?setp@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXPEAD0@Z tested   tests=conformance:m11_msvcp_locale_streams   # (D881)
+msvcp140.dll ?setp@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXPEAD00@Z tested   tests=conformance:m11_msvcp_locale_streams   # the put pointer given (D881)
+msvcp140.dll ?_Gnavail@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBA_JXZ tested   tests=conformance:m11_msvcp_locale_streams   # (D881)
+msvcp140.dll ?_Pnavail@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBA_JXZ tested   tests=conformance:m11_msvcp_locale_streams   # (D881)
+msvcp140.dll ?_Gndec@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAPEADXZ tested   tests=conformance:m11_msvcp_locale_streams   # (D881)
+msvcp140.dll ?in_avail@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAA_JXZ tested   tests=conformance:m11_msvcp_locale_streams   # the get area's count, else showmanyc() ([streambuf.pub.get]) (D881)
+msvcp140.dll ?pubsync@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ tested   tests=conformance:m11_msvcp_locale_streams   # sync() (D881)
+msvcp140.dll ?snextc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ tested   tests=conformance:m11_msvcp_locale_streams   # (D881)
+msvcp140.dll ?pbackfail@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHH@Z tested   tests=conformance:m11_msvcp_locale_streams   # the base's eof (D881)
+msvcp140.dll ?seekg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@V?$fpos@U_Mbstatet@@@2@@Z tested   tests=conformance:m11_msvcp_locale_streams   # eofbit cleared, pubseekpos, failbit when it fails (D881)
+msvcp140.dll ?_Ipfx@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA_N_N@Z tested   tests=conformance:m11_msvcp_locale_streams   # the sentry's test: state, tied flush, white space unless noskip (D881)
+msvcp140.dll ?gcount@?$basic_istream@DU?$char_traits@D@std@@@std@@QEBA_JXZ tested   tests=conformance:m11_msvcp_locale_streams   # (D881)
+msvcp140.dll ?get@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAHXZ tested   tests=conformance:m11_msvcp_locale_streams   # [istream.unformatted]: one character counted; at the end eof with eofbit and failbit (D881)
+msvcp140.dll ?get@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@AEAD@Z tested   tests=conformance:m11_msvcp_locale_streams   # get(), stored unless eof (D881)
+msvcp140.dll ?peek@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAHXZ tested   tests=conformance:m11_msvcp_locale_streams   # the next character left in place; eofbit at the end (D881)
+msvcp140.dll ?putback@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@D@Z tested   tests=conformance:m11_msvcp_locale_streams   # eofbit cleared, sputbackc; badbit when it fails (D881)
+msvcp140.dll ?readsome@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA_JPEAD_J@Z tested   tests=conformance:m11_msvcp_locale_streams   # in_avail(): -1 eofbit, else read of at most n; failbit when the sentry fails (D881)
+msvcp140.dll ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@F@Z tested   tests=conformance:m11_msvcp_locale_streams   # [ostream.inserters.arithmetic]: as long, through unsigned short for oct and hex (D881)
+msvcp140.dll ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@J@Z tested   tests=conformance:m11_msvcp_locale_streams   # 32-bit long (D881)
+msvcp140.dll ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@K@Z tested   tests=conformance:m11_msvcp_locale_streams   # 32-bit unsigned long (D881)
+msvcp140.dll ??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@O@Z tested   tests=conformance:m11_msvcp_locale_streams   # long double is a double (D881)
+msvcp140.dll ?bad@ios_base@std@@QEBA_NXZ         tested   tests=conformance:m11_msvcp_locale_streams   # (D881)
+msvcp140.dll ?eof@ios_base@std@@QEBA_NXZ         tested   tests=conformance:m11_msvcp_locale_streams   # (D881)
+msvcp140.dll ?fail@ios_base@std@@QEBA_NXZ        tested   tests=conformance:m11_msvcp_locale_streams   # failbit or badbit (D881)
+msvcp140.dll ??Bios_base@std@@QEBA_NXZ           tested   tests=conformance:m11_msvcp_locale_streams   # !fail() (D881)
+msvcp140.dll ?rdstate@ios_base@std@@QEBAHXZ      tested   tests=conformance:m11_msvcp_locale_streams   # (D881)
+msvcp140.dll ?exceptions@ios_base@std@@QEBAHXZ   tested   tests=conformance:m11_msvcp_locale_streams   # the exception mask (D881)
+msvcp140.dll ?setf@ios_base@std@@QEAAHH@Z        tested   tests=conformance:m11_msvcp_locale_streams   # flags added, the old ones back (D881)
+msvcp140.dll ?getloc@ios_base@std@@QEBA?AVlocale@2@XZ tested   tests=conformance:m11_msvcp_locale_streams   # a copy of the stream's locale through the hidden pointer (D881)
+msvcp140.dll ?setprecision@std@@YA?AU?$_Smanip@_J@1@_J@Z tested   tests=conformance:m11_msvcp_locale_streams   # {precision setter, n} through the hidden pointer (D881)
+msvcp140.dll ?setiosflags@std@@YA?AU?$_Smanip@H@1@H@Z tested   tests=conformance:m11_msvcp_locale_streams   # {setf(mask), mask} through the hidden pointer ([std.manip]) (D881)
+# M11 (D882): the volume GUID paths of the C: and Z: volumes, each GUID
+# derived from its drive letter (rtl::volume).
+kernelbase.dll GetVolumeNameForVolumeMountPointW   partial  tests=conformance:m11_volume_names,rtl::volume   # \\?\Volume{GUID}\ of C: or Z: for X:\, \\?\X:\ or the GUID path (D882); no mounted folders: an existing folder ERROR_NOT_A_REPARSE_POINT, a missing one its open error; Learn gives no codes: NULL ERROR_INVALID_PARAMETER, no trailing backslash ERROR_INVALID_NAME, under 50 units ERROR_FILENAME_EXCED_RANGE (all inferred) (D882)
+kernelbase.dll GetVolumePathNamesForVolumeNameW    partial  tests=conformance:m11_volume_names,rtl::volume   # the volume's one drive path, X:\, as a double-NUL list of 5 units; short buffer ERROR_MORE_DATA and the size needed, success the units copied (Learn); whole strings kept in a short buffer, unknown GUID ERROR_FILE_NOT_FOUND, other string ERROR_INVALID_NAME, NULL ERROR_INVALID_PARAMETER (inferred) (D882)

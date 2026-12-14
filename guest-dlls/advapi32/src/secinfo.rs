@@ -1,7 +1,7 @@
 //! An object's security descriptor by name or handle, and ACLs built from
 //! explicit access entries (M11, D844): `GetNamedSecurityInfoA/W`,
 //! `GetSecurityInfo`, `SetNamedSecurityInfoA/W`, `SetSecurityInfo` and
-//! `SetEntriesInAclA/W`. The Last of Us Part I reads and sets its save
+//! `SetEntriesInAclA/W`. a target program Part I reads and sets its save
 //! folder's DACL with them. On Windows they are ntmarta's, reached through
 //! advapi32; minwine has no ntmarta.dll, so advapi32 holds them.
 //!

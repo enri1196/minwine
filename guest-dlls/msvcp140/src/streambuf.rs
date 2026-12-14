@@ -9,7 +9,7 @@
 //! through the object's own vftable.
 
 use guest_common::field;
-use guest_common::ptr::{GuestPtr, addr_of, call1, call2, call3, call5, copy, fill, read_u8, write_u8};
+use guest_common::ptr::{GuestPtr, addr_of, call1, call2, call3, call4, call5, copy, fill, read_u8, write_u8};
 
 use crate::layout::{Filebuf, Fpos, Streambuf, StreambufSlot as Slot, vfn};
 use crate::{imports, locale, ptr};
@@ -201,6 +201,14 @@ pub fn pubseekoff(this: u64, off: i64, way: i32, which: i32) -> i64 {
     pos.myoff.wrapping_add(pos.fpos)
 }
 
+/// `pubseekpos(pos, which)` (D881): `seekpos()` with the 24-byte position
+/// by reference, the result as a `streamoff`.
+pub fn pubseekpos(this: u64, pos: u64, which: i32) -> i64 {
+    let mut ret = Fpos::default();
+    call4(vfn(this, Slot::Seekpos), this, addr_of(&mut ret), pos, which as u32 as u64);
+    ret.myoff.wrapping_add(ret.fpos)
+}
+
 /// `seekoff` with the result written to `ret` (for `tellg`).
 pub fn seekoff_into(this: u64, ret: u64, off: i64, way: i32, which: i32) {
     call5(vfn(this, Slot::Seekoff), this, ret, off as u64, way as u32 as u64, which as u32 as u64);
@@ -253,7 +261,8 @@ pub extern "C" fn sb_eof1(_this: u64, _c: i32) -> i32 {
     EOF
 }
 
-/// `underflow()` of the base: `eof`.
+/// `underflow()` of the base: `eof`. Exported since D881.
+#[unsafe(export_name = "?underflow@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHXZ")]
 pub extern "C" fn sb_eof0(_this: u64) -> i32 {
     EOF
 }
@@ -329,12 +338,14 @@ pub fn bad_pos(ret: u64) -> u64 {
     ret
 }
 
-/// `seekoff()` of the base: `pos_type(off_type(-1))`.
+/// `seekoff()` of the base: `pos_type(off_type(-1))`. Exported since D881.
+#[unsafe(export_name = "?seekoff@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA?AV?$fpos@U_Mbstatet@@@2@_JHH@Z")]
 pub extern "C" fn sb_seekoff(_this: u64, ret: u64, _off: i64, _way: i32, _which: i32) -> u64 {
     bad_pos(ret)
 }
 
-/// `seekpos()` of the base: `pos_type(off_type(-1))`.
+/// `seekpos()` of the base: `pos_type(off_type(-1))`. Exported since D881.
+#[unsafe(export_name = "?seekpos@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAA?AV?$fpos@U_Mbstatet@@@2@V32@H@Z")]
 pub extern "C" fn sb_seekpos(_this: u64, ret: u64, _pos: u64, _which: i32) -> u64 {
     bad_pos(ret)
 }
@@ -449,6 +460,114 @@ pub extern "C" fn _Pninc(this: u64) -> u64 {
 #[unsafe(export_name = "?_Init@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXXZ")]
 pub extern "C" fn _Init(this: u64) {
     init_areas(this);
+}
+
+// ------------------------------------------------------------ D881
+
+/// `void _Init(char **gf, char **gn, int *gc, char **pf, char **pn, int
+/// *pc)`: the get and put pointers and counts live where these point.
+#[unsafe(export_name = "?_Init@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXPEAPEAD0PEAH001@Z")]
+pub extern "C" fn init_at(this: u64, gf: u64, gn: u64, gc: u64, pf: u64, pn: u64, pc: u64) {
+    let s = sb(this);
+    field!(s, Streambuf.igfirst).write(gf);
+    field!(s, Streambuf.ipfirst).write(pf);
+    field!(s, Streambuf.ignext).write(gn);
+    field!(s, Streambuf.ipnext).write(pn);
+    field!(s, Streambuf.igcount).write(gc);
+    field!(s, Streambuf.ipcount).write(pc);
+}
+
+/// `void gbump(int)`: the get pointer moves on `n`.
+#[unsafe(export_name = "?gbump@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXH@Z")]
+pub extern "C" fn gbump_export(this: u64, n: i32) {
+    gbump(this, n);
+}
+
+/// `void pbump(int)`: the put pointer moves on `n`.
+#[unsafe(export_name = "?pbump@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXH@Z")]
+pub extern "C" fn pbump_export(this: u64, n: i32) {
+    pbump(this, n);
+}
+
+/// `void setg(char *first, char *next, char *last)`.
+#[unsafe(export_name = "?setg@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXPEAD00@Z")]
+pub extern "C" fn setg_export(this: u64, first: u64, next: u64, last: u64) {
+    setg(this, first, next, last);
+}
+
+/// `void setp(char *first, char *last)`: the put pointer at `first`.
+#[unsafe(export_name = "?setp@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXPEAD0@Z")]
+pub extern "C" fn setp_export(this: u64, first: u64, last: u64) {
+    setp(this, first, last);
+}
+
+/// `void setp(char *first, char *next, char *last)`, Microsoft's form with
+/// the put pointer given.
+#[unsafe(export_name = "?setp@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXPEAD00@Z")]
+pub extern "C" fn setp_next(this: u64, first: u64, next: u64, last: u64) {
+    ipfirst(this).write(first);
+    ipnext(this).write(next);
+    ipcount(this).write(last.wrapping_sub(next) as i32);
+}
+
+/// `streamsize _Gnavail() const`: the characters left in the get area.
+#[unsafe(export_name = "?_Gnavail@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBA_JXZ")]
+pub extern "C" fn gnavail_export(this: u64) -> i64 {
+    gnavail(this)
+}
+
+/// `streamsize _Pnavail() const`: the room left in the put area.
+#[unsafe(export_name = "?_Pnavail@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEBA_JXZ")]
+pub extern "C" fn pnavail_export(this: u64) -> i64 {
+    pnavail(this)
+}
+
+/// `char *_Gndec()`: the get pointer one back, which it returns.
+#[unsafe(export_name = "?_Gndec@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAPEADXZ")]
+pub extern "C" fn gndec(this: u64) -> u64 {
+    let c = igcount(this);
+    c.write(c.read() + 1);
+    let n = ignext(this);
+    let p = n.read().wrapping_sub(1);
+    n.write(p);
+    p
+}
+
+/// `streamsize in_avail()` ([streambuf.pub.get]): the get area's count if
+/// it has any, else `showmanyc()`.
+#[unsafe(export_name = "?in_avail@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAA_JXZ")]
+pub extern "C" fn in_avail(this: u64) -> i64 {
+    let n = gnavail(this);
+    if n > 0 { n } else { call1(vfn(this, Slot::Showmanyc), this) as i64 }
+}
+
+/// `int pubsync()`: `sync()`.
+#[unsafe(export_name = "?pubsync@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ")]
+pub extern "C" fn pubsync_export(this: u64) -> i32 {
+    pubsync(this)
+}
+
+/// `int snextc()`: step past the current character, then the next one.
+#[unsafe(export_name = "?snextc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAAHXZ")]
+pub extern "C" fn snextc_export(this: u64) -> i32 {
+    snextc(this)
+}
+
+/// `virtual int pbackfail(int)` of the base: `eof`.
+#[unsafe(export_name = "?pbackfail@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHH@Z")]
+pub extern "C" fn pbackfail(_this: u64, _c: i32) -> i32 {
+    EOF
+}
+
+/// `int sputbackc(char)` (inline in `streambuf`; used by `putback`): back
+/// one if the previous character matches, else `pbackfail(c)`.
+pub fn sputbackc(this: u64, c: u8) -> i32 {
+    let g = gptr_of(this);
+    if g != 0 && eback_of(this) < g && GuestPtr::<u8>::new(g - 1).read() == c {
+        uchar(gndec(this))
+    } else {
+        v_pbackfail(this, i32::from(c))
+    }
 }
 
 // ------------------------------------------------- the standard filebufs

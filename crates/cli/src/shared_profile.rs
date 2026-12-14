@@ -279,7 +279,7 @@ mod tests {
         d
     }
 
-    /// A per-game folder with a Proton profile like God of War's.
+    /// A per-game folder with a Proton profile like a target program's.
     fn game(tag: &str) -> (PathBuf, PathBuf) {
         let data = tmp(tag);
         let p = proton_profile(&data);

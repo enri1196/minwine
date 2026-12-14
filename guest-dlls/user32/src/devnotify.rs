@@ -1,6 +1,6 @@
-//! Device notifications (M10 Witcher 3, D775): RegisterDeviceNotificationW
+//! Device notifications (M10 target program, D775): RegisterDeviceNotificationW
 //! and UnregisterDeviceNotification, as Wwise's motion plug-in in
-//! witcher3.exe registers its window for every device interface class
+//! the program's executable registers its window for every device interface class
 //! (`DEVICE_NOTIFY_ALL_INTERFACE_CLASSES`) and stores the handle unchecked.
 //!
 //! minwine models no device arrival or removal (setupapi and cfgmgr32

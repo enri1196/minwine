@@ -1,5 +1,5 @@
 //! `GetUserNameA/W` (M10, D782): the name of the user the process runs as,
-//! which The Witcher 3's crash handler asks for.
+//! which The target program's crash handler asks for.
 //!
 //! Windows takes it from the thread's or process's token (inferred). Minwine's
 //! one user is the one whose profile the loader set up, and whose name it

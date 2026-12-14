@@ -1,6 +1,6 @@
 [package]
 name = "rpcrt4"
-description = "Our rpcrt4.dll (M11, D808): UuidCreate, the one function God of War (2018) imports from it, over bcryptprimitives' ProcessPrng. No RPC runtime."
+description = "Our rpcrt4.dll (M11, D808): UuidCreate, the one function a target program imports from it, over bcryptprimitives' ProcessPrng. No RPC runtime."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

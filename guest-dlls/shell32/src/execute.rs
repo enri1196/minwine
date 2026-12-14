@@ -1,4 +1,4 @@
-//! ShellExecuteA and ShellExecuteW (D789): God of War Ragnarok's SteamStub
+//! ShellExecuteA and ShellExecuteW (D789): a target program's SteamStub
 //! payload imports ShellExecuteA, and its loader fails the game when the
 //! import is missing ('B', ERROR_PROC_NOT_FOUND).
 //!

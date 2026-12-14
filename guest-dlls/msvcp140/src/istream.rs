@@ -208,6 +208,130 @@ pub extern "C" fn seekg(this: u64, off: i64, way: i32) -> u64 {
     this
 }
 
+/// `basic_istream& seekg(pos_type)` (D881): the 24-byte position by
+/// reference; as the other `seekg`, eofbit cleared first.
+#[unsafe(export_name = "?seekg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@V?$fpos@U_Mbstatet@@@2@@Z")]
+pub extern "C" fn seekg_pos(this: u64, pos: u64) -> u64 {
+    let ios = vbase(this);
+    let mut state = 0;
+    ios::clear(ios, ios::rdstate(ios) & !EOFBIT, false);
+    sentry(this, true);
+    if ios::rdstate(ios) & (BADBIT | FAILBIT) == 0 && streambuf::pubseekpos(ios::rdbuf_of(ios), pos, IN) == -1 {
+        state |= FAILBIT;
+    }
+    sentry_end(this);
+    ios::setstate(ios, state, false);
+    this
+}
+
+/// `bool _Ipfx(bool noskip)` (D881): the sentry's test, as our own
+/// extractors use it; the program's inlined sentry has locked the buffer.
+#[unsafe(export_name = "?_Ipfx@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA_N_N@Z")]
+pub extern "C" fn ipfx_export(this: u64, noskip: u64) -> u8 {
+    u8::from(ipfx(this, noskip as u8 != 0))
+}
+
+/// `streamsize gcount() const`: the characters the last unformatted input
+/// function extracted.
+#[unsafe(export_name = "?gcount@?$basic_istream@DU?$char_traits@D@std@@@std@@QEBA_JXZ")]
+pub extern "C" fn gcount(this: u64) -> i64 {
+    chcount(this).read()
+}
+
+/// `int_type get()` ([istream.unformatted]): one character, counted; at
+/// the end `eof` with eofbit and failbit.
+#[unsafe(export_name = "?get@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAHXZ")]
+pub extern "C" fn get(this: u64) -> i32 {
+    let ios = vbase(this);
+    let mut state = 0;
+    chcount(this).write(0);
+    let c = if sentry(this, true) {
+        let sb = ios::rdbuf_of(ios);
+        let c = streambuf::sgetc(sb);
+        if c == EOF {
+            state |= EOFBIT | FAILBIT;
+        } else {
+            streambuf::sbumpc(sb);
+            chcount(this).write(1);
+        }
+        c
+    } else {
+        EOF
+    };
+    sentry_end(this);
+    ios::setstate(ios, state, false);
+    c
+}
+
+/// `basic_istream& get(char& c)`: `get()`, stored in `c` unless it is `eof`.
+#[unsafe(export_name = "?get@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@AEAD@Z")]
+pub extern "C" fn get_char(this: u64, out: u64) -> u64 {
+    let c = get(this);
+    if c != EOF {
+        guest_common::ptr::write_u8(out, c as u8);
+    }
+    this
+}
+
+/// `int_type peek()`: the next character, left in place; `eof` with eofbit
+/// at the end, `eof` alone when the sentry fails.
+#[unsafe(export_name = "?peek@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAHXZ")]
+pub extern "C" fn peek(this: u64) -> i32 {
+    let ios = vbase(this);
+    let mut state = 0;
+    chcount(this).write(0);
+    let c = if sentry(this, true) {
+        let c = streambuf::sgetc(ios::rdbuf_of(ios));
+        if c == EOF {
+            state |= EOFBIT;
+        }
+        c
+    } else {
+        EOF
+    };
+    sentry_end(this);
+    ios::setstate(ios, state, false);
+    c
+}
+
+/// `basic_istream& putback(char)`: eofbit cleared first, then
+/// `sputbackc`; badbit if it fails.
+#[unsafe(export_name = "?putback@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@D@Z")]
+pub extern "C" fn putback(this: u64, c: u64) -> u64 {
+    let ios = vbase(this);
+    let mut state = 0;
+    chcount(this).write(0);
+    ios::clear(ios, ios::rdstate(ios) & !EOFBIT, false);
+    if sentry(this, true) && streambuf::sputbackc(ios::rdbuf_of(ios), c as u8) == EOF {
+        state |= BADBIT;
+    }
+    sentry_end(this);
+    ios::setstate(ios, state, false);
+    this
+}
+
+/// `streamsize readsome(char*, streamsize n)`: failbit when the sentry
+/// fails; eofbit when `in_avail()` is -1; otherwise `read` of at most `n`
+/// of the characters available. The count extracted back.
+#[unsafe(export_name = "?readsome@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA_JPEAD_J@Z")]
+pub extern "C" fn readsome(this: u64, s: u64, n: i64) -> i64 {
+    let ios = vbase(this);
+    let mut state = 0;
+    chcount(this).write(0);
+    let ok = sentry(this, true);
+    let avail = if ok { streambuf::in_avail(ios::rdbuf_of(ios)) } else { 0 };
+    sentry_end(this);
+    if !ok {
+        state |= FAILBIT;
+    } else if avail < 0 {
+        state |= EOFBIT;
+    } else if n > 0 && avail > 0 {
+        read(this, s, avail.min(n));
+    }
+    ios::setstate(ios, state, false);
+    chcount(this).read()
+}
+
 /// `pos_type tellg()`, through the hidden pointer.
 #[unsafe(export_name = "?tellg@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAA?AV?$fpos@U_Mbstatet@@@2@XZ")]
 pub extern "C" fn tellg(this: u64, ret: u64) -> u64 {

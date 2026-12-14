@@ -63,10 +63,13 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
             src.short
         ));
     }
-    let label = src.label();
-    let name = format!("minwine-{label}-{ARCH}");
     let work = root.join(WORK);
     let home = PathBuf::from(std::env::var_os("HOME").ok_or("package: no HOME")?);
+    // D877: the label is the workspace version and this build's count.
+    let version = workspace_version(root)?;
+    let count = read_count(&home, &version) + 1;
+    let label = package_label(&version, count, src.dirty);
+    let name = format!("minwine-{label}-{ARCH}");
     let cargo_home = std::env::var_os("CARGO_HOME").map_or_else(|| home.join(".cargo"), PathBuf::from);
     let sysroot =
         PathBuf::from(util::output(Command::new("rustc").args(["--print", "sysroot"]).current_dir(root))?.trim());
@@ -187,6 +190,8 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
             .arg(compattool::NAME),
     )?;
     std::fs::rename(&partial, &tarball).map_err(|e| format!("{}: {e}", tarball.display()))?;
+    // D877: the count goes up only for a package that was written.
+    util::write(&count_path(&home), &format!("{version} {count}\n"))?;
     let sums = write_sums(&out)?;
     let packed = std::fs::metadata(&tarball).map_err(|e| e.to_string())?.len();
     let report = format!(
@@ -233,9 +238,69 @@ impl Source {
         let date = git(&["log", "-1", "--format=%cI"])?.trim().to_string();
         Ok(Source { hash, short, dirty, time, date })
     }
+}
 
-    fn label(&self) -> String {
-        if self.dirty { format!("{}-dirty", self.short) } else { self.short.clone() }
+/// The workspace's version (`[workspace.package] version`), `0.0.0` today.
+fn workspace_version(root: &Path) -> Result<String> {
+    let text = util::read(&root.join("Cargo.toml"))?;
+    let mut in_workspace_package = false;
+    for line in text.lines() {
+        let t = line.trim();
+        if t.starts_with('[') {
+            in_workspace_package = t == "[workspace.package]";
+        } else if in_workspace_package
+            && let Some(v) = t.strip_prefix("version").and_then(|r| r.trim_start().strip_prefix('='))
+        {
+            return Ok(v.trim().trim_matches('"').to_string());
+        }
+    }
+    Err("package: Cargo.toml names no [workspace.package] version".into())
+}
+
+/// The package count file (D877), outside the repository: `<version> <N>`.
+fn count_path(home: &Path) -> PathBuf {
+    home.join(".local/share/minwine/package-count")
+}
+
+/// How many packages were built at `version`: 0 when none, or when the file
+/// names another version.
+fn read_count(home: &Path, version: &str) -> u32 {
+    let Ok(text) = std::fs::read_to_string(count_path(home)) else { return 0 };
+    let mut it = text.split_whitespace();
+    match (it.next(), it.next().and_then(|n| n.parse::<u32>().ok())) {
+        (Some(v), Some(n)) if v == version => n,
+        _ => 0,
+    }
+}
+
+/// `<version>-<count>`, with D823's `-dirty` stamp for a tree that differs
+/// from its commit.
+fn package_label(version: &str, count: u32, dirty: bool) -> String {
+    if dirty { format!("{version}-{count}-dirty") } else { format!("{version}-{count}") }
+}
+
+/// The one package tarball of the latest count (D877).
+fn latest_tarball(root: &Path, home: &Path) -> Result<PathBuf> {
+    let version = workspace_version(root)?;
+    let count = read_count(home, &version);
+    if count == 0 {
+        return Err(format!("package-check: no package at {version} yet; run `cargo xtask package` first"));
+    }
+    let prefix = format!("minwine-{version}-{count}-");
+    let out = root.join(OUT);
+    let found: Vec<PathBuf> = std::fs::read_dir(&out)
+        .map_err(|e| format!("{}: {e}", out.display()))?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|f| f.to_str())
+                .is_some_and(|f| f.starts_with(&prefix) && f.ends_with(&format!("-{ARCH}.tar.xz")))
+        })
+        .collect();
+    match found.as_slice() {
+        [one] => Ok(one.clone()),
+        _ => Err(format!("package-check: expected one package named {prefix}*, found {}", found.len())),
     }
 }
 
@@ -1474,8 +1539,8 @@ fn scan_tree(dir: &Path, tokens: &[Token]) -> Result<(usize, u64, Vec<String>)> 
 pub fn check(root: &Path, args: &[String]) -> Result<()> {
     let tarball = match args {
         [] => {
-            let label = Source::of(root)?.label();
-            root.join(OUT).join(format!("minwine-{label}-{ARCH}.tar.xz"))
+            let home = PathBuf::from(std::env::var_os("HOME").ok_or("package-check: no HOME")?);
+            latest_tarball(root, &home)?
         }
         [t] if !t.starts_with('-') => PathBuf::from(t),
         _ => return Err(format!("usage: package-check [TARBALL], not {args:?}")),

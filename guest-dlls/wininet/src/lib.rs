@@ -9,12 +9,12 @@
 //! caller's buffer, `%xx`-decoded with `ICU_DECODE` or `ICU_ESCAPE`), and
 //! the structure is written back whole.
 //!
-//! `InternetGetConnectedState` (M10, D780), which witcher3.exe and
-//! REDGalaxy64.dll import, asks the same question as sensapi's
+//! `InternetGetConnectedState` (M10, D780), which the program's executable and
+//! a third-party DLL import, asks the same question as sensapi's
 //! `IsNetworkAlive` (D737): window-bridge operation 116 judges the host's
 //! network interfaces. Nothing is sent on the network.
 //!
-//! The HTTP client The Last of Us Part I and Hogwarts Legacy import (M11,
+//! The HTTP client a target program Part I and a target program import (M11,
 //! D835): [`client`] (handles, open, connect, request, send, read, close)
 //! over winhttp's host path, `MinwineHttp` and `crates/http`; [`query`]
 //! (`HttpQueryInfo`); [`options`] (`InternetSetOption`,

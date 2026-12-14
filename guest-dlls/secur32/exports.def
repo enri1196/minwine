@@ -1,4 +1,4 @@
-; Exports of our secur32.dll (M10 Witcher 3, D779): the SSPI dispatch
+; Exports of our secur32.dll (M10 target program, D779): the SSPI dispatch
 ; tables, whose security packages minwine does not have.
 LIBRARY secur32.dll
 EXPORTS

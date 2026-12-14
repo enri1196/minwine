@@ -542,6 +542,82 @@ nt_types::abi_struct! {
     }
 }
 
+nt_types::abi_struct! {
+    #[layout(size = 0x20, no_padding)]
+    /// `_Ctypevec` (`xlocinfo.h`, D881): what `ctype<char>` keeps of the
+    /// locale's `LC_CTYPE`. A program's inlined `ctype<char>::is` reads
+    /// `_Table` (offset 0x18 in the facet, checked against the accessor
+    /// `ctype<char>::table` of Microsoft's msvcp140 14.51.36247.0).
+    #[repr(C)]
+    pub struct Ctypevec {
+        pub page: u32 = 0,
+        /// The hole before `_Table`.
+        pub _pad0: u32 = 4,
+        /// `const short *`: the class of each byte, indexed 0 to 255.
+        pub table: u64 = 8,
+        /// Nonzero when the facet owns `_Table`.
+        pub delfl: i32 = 0x10,
+        /// The hole before `_LocaleName`.
+        pub _pad1: u32 = 0x14,
+        pub localename: u64 = 0x18,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 0x30, no_padding)]
+    /// `ctype<char>` (`xlocale`, D881): `facet`, then `_Ctype`.
+    #[repr(C)]
+    pub struct Ctype {
+        pub facet: Facet = 0,
+        pub ctype: Ctypevec = 0x10,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 0x10, no_padding)]
+    /// `ostreambuf_iterator<char>` (`iterator`, D881): `_Failed`, then
+    /// `_Strbuf`. Passed by reference to a copy and returned through the
+    /// hidden pointer (16 bytes, Win64).
+    #[repr(C)]
+    pub struct OstreambufIter {
+        pub failed: u8 = 0,
+        /// The hole before `_Strbuf`.
+        pub _pad0: [u8; 7] = 1,
+        pub strbuf: u64 = 8,
+    }
+}
+
+slots! {
+    /// `ctype<char>`'s vftable (D881): a facet's three slots, then each
+    /// pair of `do_*` overloads in Microsoft's (reversed) order, as the
+    /// exported `??_7?$ctype@D@std@@6B@` of Microsoft's msvcp140
+    /// 14.51.36247.0 orders them.
+    CtypeSlot {
+        Del = 0,
+        Incref = 1,
+        Decref = 2,
+        TolowerRange = 3,
+        Tolower = 4,
+        ToupperRange = 5,
+        Toupper = 6,
+        WidenRange = 7,
+        Widen = 8,
+        NarrowRange = 9,
+        Narrow = 10,
+    }
+}
+
+slots! {
+    /// `time_put<char>`'s vftable (D881): a facet's three slots, then
+    /// `do_put`, as Microsoft's `??_7` of the class orders them.
+    TimePutSlot {
+        Del = 0,
+        Incref = 1,
+        Decref = 2,
+        DoPut = 3,
+    }
+}
+
 /// Virtual function `slot` of the object at `this` (its vfptr is at 0).
 pub fn vfn(this: u64, slot: impl Into<usize>) -> u64 {
     let vftable = GuestPtr::<u64>::new(GuestPtr::<u64>::new(this).read());

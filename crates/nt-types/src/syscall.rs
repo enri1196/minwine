@@ -299,20 +299,20 @@ syscalls! {
     // D754: vulkan-1.dll's one call (M10, `nt_types::vulkan`): command
     // index, argument block, result slot.
     159 MinwineVulkan               Local   3;
-    // D777: the processor records and CPU sets (M10, The Witcher 3).
+    // D777: the processor records and CPU sets (M10, The target program).
     160 NtQuerySystemInformationEx  Broker  6;
     // D778: powrprof's `ProcessorInformation`, `PROCESSOR_POWER_INFORMATION`
-    // per processor (M10, The Witcher 3): level, output, length. ntdll's
+    // per processor (M10, The target program): level, output, length. ntdll's
     // `NtPowerInformation` stays unexported (wontfix, D436).
     161 MinwinePowerInformation     Broker  3;
     // 162 retired: MinwineSteam (D787), replaced by the generic
     // MinwineExtension (172, D837).
-    // D792: another thread's context (M11, God of War Ragnarok): only a
+    // D792: another thread's context (M11, a target program): only a
     // thread that has not passed its start gate; ntdll answers for the
     // calling thread itself.
     163 NtGetContextThread          Broker  2;
     164 NtSetContextThread          Broker  2;
-    // D798: the process token's privileges (M11, God of War) and job
+    // D798: the process token's privileges (M11, a target program) and job
     // objects that record their limits and kill their child processes
     // when the last handle closes.
     165 NtAdjustPrivilegesToken     Broker  6;
@@ -321,17 +321,17 @@ syscalls! {
     168 NtAssignProcessToJobObject  Broker  2;
     169 NtSetInformationJobObject   Broker  4;
     170 NtQueryInformationJobObject Broker  5;
-    // D832: a process-wide write barrier (M11, The Last of Us Part I):
+    // D832: a process-wide write barrier (M11, a target program Part I):
     // `membarrier` on the host's threads of the process.
     171 NtFlushProcessWriteBuffers  Local   0;
     // D837: a host extension the embedder registered (`nt_types::extension`):
     // extension id, operation, argument block, its size, result slot.
     172 MinwineExtension            Local   5;
-    // D838: VirtualAlloc2's call (M11, The Last of Us Part I's EOS SDK):
+    // D838: VirtualAlloc2's call (M11, a target program Part I's EOS SDK):
     // `Local`, on the VA manager, with its address requirements and NUMA
     // node parameters.
     173 NtAllocateVirtualMemoryEx   Local   7;
-    // D844: an object's security descriptor (M11, The Last of Us Part I's
+    // D844: an object's security descriptor (M11, a target program Part I's
     // GetNamedSecurityInfoW): keys as 137 and 138, files and directories.
     174 NtQuerySecurityObject       Broker  5;
     175 NtSetSecurityObject         Broker  3;

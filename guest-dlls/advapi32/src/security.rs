@@ -1,7 +1,7 @@
 //! `ConvertStringSecurityDescriptorToSecurityDescriptorA/W` (M11, D793):
 //! a security descriptor string (SDDL) turned into a self-relative
 //! security descriptor in `LocalAlloc` memory, which the caller frees with
-//! `LocalFree` (Learn). God of War Ragnarok's crash client asks for one
+//! `LocalFree` (Learn). a target program's crash client asks for one
 //! before it creates its objects. The grammar and what it leaves out are
 //! `rtl::sddl`'s. On Windows the function is sechost's, which advapi32
 //! forwards to; minwine has no sechost.dll, so advapi32 holds it.
@@ -134,6 +134,16 @@ pub extern "system" fn BuildTrusteeWithNameW(trustee: u64, name: u64) {
 #[unsafe(no_mangle)]
 pub extern "system" fn BuildTrusteeWithNameA(trustee: u64, name: u64) {
     BuildTrusteeWithNameW(trustee, name);
+}
+
+/// `VOID BuildTrusteeWithSidW(PTRUSTEE_W pTrustee, PSID pSid)` (Learn,
+/// M11, D880): a trustee of form `TRUSTEE_IS_SID`, type
+/// `TRUSTEE_IS_UNKNOWN`, no multiple trustee, the SID's address in
+/// `ptstrName`. The SID is not read.
+#[unsafe(no_mangle)]
+pub extern "system" fn BuildTrusteeWithSidW(trustee: u64, sid: u64) {
+    let t = Trustee { trustee_form: TRUSTEE_IS_SID, name: sid, ..Default::default() };
+    GuestPtr::<Trustee>::new(trustee).write(t);
 }
 
 /// `VOID BuildExplicitAccessWithNameW(PEXPLICIT_ACCESS_W pExplicitAccess,

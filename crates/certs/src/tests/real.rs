@@ -123,7 +123,7 @@ fn host_bundle() -> Option<(PathBuf, Vec<Vec<u8>>)> {
     Some((path, out))
 }
 
-/// Hogwarts Legacy's `steam_api64.dll` (Steamworks SDK 1.65, Valve's
+/// a target program's `steam_api64.dll` (Steamworks SDK 1.65, Valve's
 /// DigiCert-signed copy, D863) against the host's CA bundle: the user's own
 /// files, not in CI (`cargo test -p certs -- --ignored`), and a pass
 /// without them.

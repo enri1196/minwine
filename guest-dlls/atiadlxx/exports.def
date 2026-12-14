@@ -1,6 +1,6 @@
 ; Exports of our atiadlxx.dll (M11, D848): the AMD Display Library
-; functions AMD GPU Services 6.1 looks up (The Last of Us Part I's
-; amd_ags_x64.dll). Windows' DLL has many more; the rest are absent (D54).
+; functions AMD GPU Services 6.1 looks up (a target program Part I's
+; a third-party DLL). Windows' DLL has many more; the rest are absent (D54).
 ; The ASIC, Overdrive and display functions answer ADL_ERR_NOT_SUPPORTED.
 LIBRARY atiadlxx.dll
 EXPORTS

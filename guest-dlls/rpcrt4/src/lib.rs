@@ -1,4 +1,4 @@
-//! Our rpcrt4.dll (M11, D808): `UuidCreate`, which God of War (2018)
+//! Our rpcrt4.dll (M11, D808): `UuidCreate`, which a target program
 //! imports. No RPC runtime.
 
 #![no_std]

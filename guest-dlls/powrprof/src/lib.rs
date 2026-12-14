@@ -1,5 +1,5 @@
-//! Our powrprof.dll (M10 Witcher 3, D770, D778): `CallNtPowerInformation`.
-//! The Witcher 3 asks it `ProcessorInformation` (a
+//! Our powrprof.dll (M10 target program, D770, D778): `CallNtPowerInformation`.
+//! The target program asks it `ProcessorInformation` (a
 //! `PROCESSOR_POWER_INFORMATION` per processor) for the CPU's clock rates,
 //! and logs 0 MHz when the call fails.
 //!

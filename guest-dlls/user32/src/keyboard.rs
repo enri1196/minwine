@@ -80,7 +80,7 @@ pub extern "system" fn GetKeyboardLayoutNameW(name: u64) -> u32 {
     call(op::KEYBOARD, &[k::LAYOUT_NAME, name]) as u32
 }
 
-/// GetKeyboardLayoutNameA (M10 Witcher 3, D775): the KLID's eight hex
+/// GetKeyboardLayoutNameA (M10 target program, D775): the KLID's eight hex
 /// digits as bytes, written by the host as W's units are. A bad buffer
 /// faults in the caller, an access violation it can catch, as on Windows
 /// (D781: observed for NULL, native run 48535403403): the buffer's first

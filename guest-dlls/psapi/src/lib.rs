@@ -1,5 +1,5 @@
 //! Our psapi.dll (M11, D832): the process status DLL, which programs built
-//! with `PSAPI_VERSION=1` import (The Last of Us Part I's probe found it
+//! with `PSAPI_VERSION=1` import (a target program Part I's probe found it
 //! missing). Each export is psapi's own label, jumping through the DLL's
 //! import of kernelbase's `K32*` function: on Windows psapi's functions are
 //! code of their own, at addresses other than kernel32's `K32*` (native run

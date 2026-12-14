@@ -1,6 +1,7 @@
-//! `std::cin`, `std::cout` and `std::cerr` (D169): constructed at process
-//! attach over `basic_filebuf` objects on ucrtbase's `stdin`, `stdout` and
-//! `stderr`, which keep no buffer of their own (synchronized with stdio).
+//! `std::cin`, `std::cout` and `std::cerr` (D169), and `std::clog` (M11,
+//! D880): constructed at process attach over `basic_filebuf` objects on
+//! ucrtbase's `stdin`, `stdout` and `stderr`, which keep no buffer of their
+//! own (synchronized with stdio).
 
 use core::sync::atomic::AtomicU64;
 
@@ -32,9 +33,13 @@ pub static COUT: [AtomicU64; OS] = [const { AtomicU64::new(0) }; OS];
 #[unsafe(export_name = "?cerr@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A")]
 pub static CERR: [AtomicU64; OS] = [const { AtomicU64::new(0) }; OS];
 
+#[unsafe(export_name = "?clog@std@@3V?$basic_ostream@DU?$char_traits@D@std@@@1@A")]
+pub static CLOG: [AtomicU64; OS] = [const { AtomicU64::new(0) }; OS];
+
 static FB_IN: [AtomicU64; FB] = [const { AtomicU64::new(0) }; FB];
 static FB_OUT: [AtomicU64; FB] = [const { AtomicU64::new(0) }; FB];
 static FB_ERR: [AtomicU64; FB] = [const { AtomicU64::new(0) }; FB];
+static FB_LOG: [AtomicU64; FB] = [const { AtomicU64::new(0) }; FB];
 
 /// `std::_Raise_handler`: the handler `_RAISE` calls when exceptions are
 /// disabled; null until a program sets it.
@@ -62,4 +67,10 @@ pub fn attach() {
     field!(ios::bios(e), BasicIos.tiestr).write(cout);
     let flags = field!(ios::base(e), IosBase.fmtfl);
     flags.write(flags.read() | crt::iostream::flags::UNITBUF);
+    // clog (D880): its own filebuf on stderr, neither tied nor
+    // unit-buffered ([narrow.stream.objects] asks neither; what MSVC's own
+    // clog sets is not observed).
+    let flog = a(&FB_LOG);
+    streambuf::filebuf_init(flog, imports::__acrt_iob_func(2));
+    ostream::ctor(a(&CLOG), flog, 1, 1);
 }

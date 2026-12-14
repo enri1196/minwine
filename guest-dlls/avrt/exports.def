@@ -1,4 +1,4 @@
-; Exports of our avrt.dll (M10 Witcher 3, D770): the MMCSS thread calls
+; Exports of our avrt.dll (M10 target program, D770): the MMCSS thread calls
 ; XAudio2 9's redistributable imports, at Windows' ordinals (task32 run r1,
 ; `export-avrt`).
 LIBRARY avrt.dll

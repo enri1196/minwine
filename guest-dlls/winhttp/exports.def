@@ -1,5 +1,5 @@
 ; Exports of our winhttp.dll (D750): the twelve functions OpenTTD 15.3
-; imports, and the five Hogwarts Legacy and God of War Ragnarok import
+; imports, and the five a target program and a target program import
 ; (D835). Every other winhttp function is absent (D54, D735): a
 ; fail-closed thunk for a static import, NULL from GetProcAddress.
 LIBRARY winhttp.dll

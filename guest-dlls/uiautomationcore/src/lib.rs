@@ -1,5 +1,5 @@
 //! Our uiautomationcore.dll (M11, D858): the UI Automation provider
-//! functions Hogwarts Legacy (Unreal Engine's accessibility layer)
+//! functions a target program (Unreal Engine's accessibility layer)
 //! imports, answering as Windows does when no UI Automation client, such as
 //! a screen reader, is running.
 //!

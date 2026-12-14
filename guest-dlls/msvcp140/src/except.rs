@@ -165,6 +165,22 @@ pub extern "C" fn x_out_of_range(msg: u64) -> ! {
     throw(&mut obj, ptr::ti_out_of_range())
 }
 
+/// `[[noreturn]] void _Xinvalid_argument(const char*)` (D881):
+/// `invalid_argument(msg)`, a `logic_error`.
+#[unsafe(export_name = "?_Xinvalid_argument@std@@YAXPEBD@Z")]
+pub extern "C" fn x_invalid_argument(msg: u64) -> ! {
+    let mut obj = exception(ptr::vt_invalid_argument());
+    owned_message(&mut obj, msg);
+    throw(&mut obj, ptr::ti_invalid_argument())
+}
+
+/// `throw runtime_error(msg)` (D881), `msg` NUL-terminated.
+pub fn runtime_error(msg: &'static [u8]) -> ! {
+    let mut obj = exception(ptr::vt_runtime_error());
+    owned_message(&mut obj, sz(msg));
+    throw(&mut obj, ptr::ti_runtime_error())
+}
+
 /// `[[noreturn]] void _Xbad_function_call()`: `bad_function_call()`.
 #[unsafe(export_name = "?_Xbad_function_call@std@@YAXXZ")]
 pub extern "C" fn x_bad_function_call() -> ! {
@@ -256,6 +272,9 @@ pub extern "C" fn copy_length_error(dst: u64, src: u64) -> u64 {
 }
 pub extern "C" fn copy_out_of_range(dst: u64, src: u64) -> u64 {
     copy_into(dst, src, ptr::vt_out_of_range(), false)
+}
+pub extern "C" fn copy_invalid_argument(dst: u64, src: u64) -> u64 {
+    copy_into(dst, src, ptr::vt_invalid_argument(), false)
 }
 pub extern "C" fn copy_bad_function_call(dst: u64, src: u64) -> u64 {
     copy_into(dst, src, ptr::vt_bad_function_call(), false)
@@ -382,4 +401,13 @@ pub extern "C" fn get_new_handler() -> u64 {
 #[unsafe(export_name = "?uncaught_exception@std@@YA_NXZ")]
 pub extern "C" fn uncaught_exception() -> u8 {
     u8::from(imports::__uncaught_exception() != 0)
+}
+
+/// `int uncaught_exceptions() noexcept` (C++17): how many exceptions are
+/// being processed. minwine's frame handler tells only whether one is
+/// (`__uncaught_exception`), so this answers 0 or 1; a second exception
+/// thrown while another unwinds is not counted.
+#[unsafe(export_name = "?uncaught_exceptions@std@@YAHXZ")]
+pub extern "C" fn uncaught_exceptions() -> i32 {
+    i32::from(imports::__uncaught_exception() != 0)
 }

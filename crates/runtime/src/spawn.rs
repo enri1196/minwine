@@ -469,7 +469,7 @@ fn thread_reserve(commit: u64, reserve: u64, image_commit: u64, image_reserve: u
 #[cfg(test)]
 mod tests {
 
-    /// D805: God of War (2018)'s `CreateThread(dwStackSize = 64 KiB)`
+    /// D805: a target program's `CreateThread(dwStackSize = 64 KiB)`
     /// threads get the image's 4 MiB reserve, not 64 KiB; an explicit
     /// reserve is kept, and a commit at least the reserve rounds it to 1 MB.
     #[test]

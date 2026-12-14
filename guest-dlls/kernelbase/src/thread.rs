@@ -477,7 +477,7 @@ pub extern "system" fn GetThreadIOPendingFlag(h: u64, pending: u64) -> u32 {
 
 /// `HRESULT_FROM_NT`, which sets `FACILITY_NT_BIT` on every status, success
 /// included (D836): the thread description functions return 0x10000000, not
-/// `S_OK`, when they succeed. The Last of Us Part I asserts
+/// `S_OK`, when they succeed. a target program Part I asserts
 /// SetThreadDescription's result nonzero.
 fn hresult(s: u32) -> u32 {
     s | 0x1000_0000

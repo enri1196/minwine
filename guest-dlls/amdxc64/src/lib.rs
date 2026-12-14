@@ -4,7 +4,7 @@
 //! (`KMTQAITYPE_UMDRIVERNAME`, which gdi32 answers with this DLL's path for
 //! an AMD card), loads it, and asks it for its extension interfaces; when it
 //! has none, AGS creates the device with `D3D12CreateDevice` and reports no
-//! extension (docs/m11-evidence/tlou-ags/ags-dx12-createdevice.txt).
+//! extension (docs/m11-evidence/target-ags/ags-dx12-createdevice.txt).
 //!
 //! minwine implements none of AMD's extension interfaces: every interface id
 //! is answered `E_NOINTERFACE` with a NULL object, and logged once through

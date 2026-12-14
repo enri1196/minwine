@@ -19,7 +19,7 @@
 //! - [`caps`]: `GetCaps`' and `GetSpeakerConfig`'s answers.
 //!
 //! Each rule says where it comes from: Microsoft's DirectSound
-//! documentation, what Bink (`bink2w64.dll`, God of War 2018) is seen to
+//! documentation, what Bink (`bink2w64.dll`, a target program 2018) is seen to
 //! call, or minwine's inference, labelled "inferred" (no native run of
 //! DirectSound is on file yet).
 

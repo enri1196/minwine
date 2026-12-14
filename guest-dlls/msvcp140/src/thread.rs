@@ -3,7 +3,7 @@
 //! the `_Thrd_t` and `_Mtx_internal_imp_t` layouts of
 //! `__msvc_threads_core.hpp`; and (D773) the in-place mutex and condition
 //! variable functions, `_Thrd_detach`/`_sleep`/`_yield`, and the clocks
-//! of `xtimec.h` that Streamline's and XeSS's DLLs import.
+//! of `xtimec.h` that a third-party SDK's and a third-party library's DLLs import.
 
 use guest_common::field;
 use guest_common::ptr::{GuestPtr, addr_of, teb_read_u32, write_u32};

@@ -1,5 +1,5 @@
-; Exports of our powrprof.dll (M10 Witcher 3, D770): the power information
-; call The Witcher 3 imports.
+; Exports of our powrprof.dll (M10 target program, D770): the power information
+; call The target program imports.
 LIBRARY powrprof.dll
 EXPORTS
 CallNtPowerInformation

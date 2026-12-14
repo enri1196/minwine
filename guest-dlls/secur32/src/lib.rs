@@ -1,7 +1,7 @@
-//! Our secur32.dll (M10 Witcher 3, D779): the Security Support Provider
+//! Our secur32.dll (M10 target program, D779): the Security Support Provider
 //! Interface's dispatch tables, `InitSecurityInterfaceW` and `A`.
 //!
-//! REDGalaxy64.dll's libcurl (schannel) loads secur32 and takes its table
+//! a third-party DLL's a third-party DLL (schannel) loads secur32 and takes its table
 //! at `curl_global_init`; without one, initialisation fails and the game
 //! aborts. Windows always has security packages (Negotiate, NTLM,
 //! Kerberos, Schannel and others). minwine has none: a limit of

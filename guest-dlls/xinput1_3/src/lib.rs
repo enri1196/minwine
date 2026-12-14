@@ -1,4 +1,4 @@
-//! Our xinput1_3.dll (M11 Hogwarts Legacy, D852): XInput 1.3, which on
+//! Our xinput1_3.dll (M11 a target program, D852): XInput 1.3, which on
 //! Windows comes from the DirectX June 2010 redistributable. minwine's is
 //! its own DLL over xinput1_4 (D452), at the redistributable's ordinals 2
 //! to 8 and 100: seven entries jump through the import of xinput1_4's

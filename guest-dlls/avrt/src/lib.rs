@@ -1,4 +1,4 @@
-//! Our avrt.dll (M10 Witcher 3, D770): a thread's association with a
+//! Our avrt.dll (M10 target program, D770): a thread's association with a
 //! Multimedia Class Scheduler Service task, as `xaudio2_9redist.dll`
 //! makes one for its audio thread.
 //!

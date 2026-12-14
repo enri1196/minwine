@@ -150,3 +150,33 @@ EventProviderEnabled = ntdll.EtwEventProviderEnabled
 ; (api-ms-win-security-lsalookup-l2 is hosted by advapi32).
 LookupPrivilegeValueA
 LookupPrivilegeValueW
+; D880: absolute descriptors and ACLs forward to kernelbase, as Windows'
+; do through api-ms-win-security-base; BuildTrusteeWithSidW; the event
+; log's writer (eventlog.rs); the service manager's client over an empty
+; database (services.rs).
+InitializeSecurityDescriptor = kernelbase.InitializeSecurityDescriptor
+SetSecurityDescriptorDacl = kernelbase.SetSecurityDescriptorDacl
+SetSecurityDescriptorOwner = kernelbase.SetSecurityDescriptorOwner
+SetSecurityDescriptorGroup = kernelbase.SetSecurityDescriptorGroup
+InitializeAcl = kernelbase.InitializeAcl
+AddAccessAllowedAce = kernelbase.AddAccessAllowedAce
+MapGenericMask = kernelbase.MapGenericMask
+BuildTrusteeWithSidW
+RegisterEventSourceW
+ReportEventW
+DeregisterEventSource
+OpenSCManagerA
+OpenSCManagerW
+OpenServiceA
+OpenServiceW
+CloseServiceHandle
+StartServiceCtrlDispatcherW
+QueryServiceStatus
+StartServiceA
+StartServiceW
+ControlService
+QueryServiceConfigW
+QueryServiceConfig2W
+ChangeServiceConfigW
+ChangeServiceConfig2W
+DeleteService

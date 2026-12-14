@@ -113,3 +113,4 @@ extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 
 }
 
 pub mod nls;
+pub mod nls_a;

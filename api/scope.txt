@@ -33,7 +33,7 @@ tier advapi32.dll                  later
 tier bcrypt.dll                    later
 tier ws2_32.dll                    later
 tier wsock32.dll                   later
-# D832: psapi.dll, the process status DLL The Last of Us Part I loads.
+# D832: psapi.dll, the process status DLL a target program Part I loads.
 tier psapi.dll                     later
 tier d3dcompiler_47.dll            later
 tier rpcrt4.dll                    later
@@ -106,14 +106,14 @@ tier vulkan-1.dll                  later
 # D787: steamclient64.dll, the Steam client bridge's guest half (M11).
 tier steamclient64.dll             later
 # D848: atiadlxx.dll and nvapi64.dll, the GPU vendors' driver libraries (M11,
-# The Last of Us Part I's AMD GPU Services and NVAPI clients).
+# a target program Part I's AMD GPU Services and NVAPI clients).
 tier atiadlxx.dll                  later
 tier nvapi64.dll                   later
 # D857: amdxc64.dll, AMD's D3D12 user-mode driver, for its extension entry
 # point (M11, AMD GPU Services 6.1's DX12 device creation).
 tier amdxc64.dll                   later
 # D852: the DirectX June 2010 redistributable's xinput1_3, xinput1_2 and
-# xinput1_1, minwine's guest DLLs over xinput1_4 (Hogwarts Legacy imports
+# xinput1_1, minwine's guest DLLs over xinput1_4 (a target program imports
 # xinput1_3), and x3daudio1_7 and xapofx1_5, absent DLLs (D735) its main
 # exe imports.
 tier xinput1_3.dll                 later
@@ -122,7 +122,7 @@ tier xinput1_1.dll                 later
 tier x3daudio1_7.dll               later
 tier xapofx1_5.dll                 later
 # D858: wtsapi32 and uiautomationcore, minwine's guest DLLs for what
-# Hogwarts Legacy's main exe imports, and mfplat, mf and mfreadwrite,
+# a target program's main exe imports, and mfplat, mf and mfreadwrite,
 # absent DLLs (D735) it imports.
 tier wtsapi32.dll                  later
 tier uiautomationcore.dll          later
@@ -150,7 +150,7 @@ noref vulkan-1.dll
 noref steamclient64.dll
 # Nor have atiadlxx and nvapi64 (D848): not Windows DLLs but AMD's and
 # NVIDIA's, installed with their drivers. atiadlxx's 33 exports are the
-# names amd_ags_x64.dll 6.1 looks up; nvapi64's one is nvapi.h's.
+# names a third-party DLL 6.1 looks up; nvapi64's one is nvapi.h's.
 noref atiadlxx.dll
 noref nvapi64.dll
 # Nor has amdxc64 (D857): AMD's D3D12 user-mode driver; its one export is
@@ -347,8 +347,8 @@ plan setupapi.dll SetupDiGetClassDevsW|SetupDiEnumDeviceInterfaces|SetupDiGetDev
 plan kernelbase.dll|kernel32.dll|api-ms-win-core-file-l2-*.dll ReplaceFileW M10
 plan kernel32.dll|api-ms-win-core-file-ansi-l2-*.dll ReplaceFileA M10
 
-# ------------------------------------------------------- M10 Witcher 3
-# D770 to D780: what The Witcher 3's DX12 build and its middleware import
+# ------------------------------------------------------- M10 target program
+# D770 to D780: what The target program's DX12 build and its middleware import
 # beyond what minwine had, in the order the launch reached them, placed
 # first so these exact rules win; the rest of each DLL keeps its own rules
 # below. The five DLLs D770 adds are tiered below with the absent DLLs.
@@ -381,12 +381,12 @@ plan combase.dll|ole32.dll CoInitializeSecurity M10
 plan kernel32.dll|kernelbase.dll|api-ms-win-core-localization-*.dll GetUserDefaultLocaleName|GetSystemDefaultLocaleName|LocaleNameToLCID|LCIDToLocaleName|IsValidLocaleName M10
 plan ucrtbase.dll _splitpath_s|_wsplitpath_s|_splitpath|_wsplitpath|_dupenv_s|_wdupenv_s|_wgetenv_s M10
 plan kernel32.dll|kernelbase.dll|api-ms-win-core-sysinfo-*.dll|api-ms-win-core-processthreads-*.dll GetLogicalProcessorInformationEx|GetSystemCpuSetInformation|SetThreadSelectedCpuSets|SetThreadInformation M10
-# D782: what The Witcher 3's crash handler calls: the minidump and the
+# D782: what The target program's crash handler calls: the minidump and the
 # user's name.
 plan dbghelp.dll MiniDumpWriteDump M10
 plan advapi32.dll GetUserNameA|GetUserNameW M10
 
-# ------------------------------------------------------- M11 God of War (2018)
+# ------------------------------------------------------- M11 a target program
 # D795: the fiber family the game's kernel32!CreateFiber stopped on (D791),
 # with ntdll's RtlUserFiberStart, where a new fiber starts.
 plan kernel32.dll|kernelbase.dll|api-ms-win-core-fibers-*.dll ConvertFiberToThread|ConvertThreadToFiber|ConvertThreadToFiberEx|CreateFiber|CreateFiberEx|DeleteFiber|SwitchToFiber|IsThreadAFiber M11
@@ -398,7 +398,7 @@ plan ntdll.dll RtlUserFiberStart M11
 plan kernel32.dll|kernelbase.dll|api-ms-win-core-file-*.dll ReOpenFile|CreateSymbolicLinkA|CreateSymbolicLinkW M11
 
 # ------------------------------------------------------- M11 three games: locales, VirtualAlloc2, hard links
-# D838: the locale and geo functions The Last of Us Part I imports
+# D838: the locale and geo functions a target program Part I imports
 # (CompareStringEx, GetNumberFormatEx) with their family, from native run
 # 48995863837; NtAllocateVirtualMemoryEx and VirtualAlloc2/FromApp
 # (EOSSDK-Win64-Shipping.dll). D839: CreateHardLinkA/W. Before the broad
@@ -415,27 +415,31 @@ plan kernel32.dll|kernelbase.dll|api-ms-win-core-file-*.dll CreateHardLinkA|Crea
 plan advapi32.dll|api-ms-win-security-provider-ansi-*.dll GetNamedSecurityInfoA|GetNamedSecurityInfoW|GetSecurityInfo|SetNamedSecurityInfoA|SetNamedSecurityInfoW|SetSecurityInfo|SetEntriesInAclA|SetEntriesInAclW M11
 plan ntdll.dll NtQuerySecurityObject|ZwQuerySecurityObject|NtSetSecurityObject|ZwSetSecurityObject M11
 
-# ------------------------------------------------------- M11 God of War CRT
-# D796: the ucrtbase and vcruntime140 functions God of War (2018) and
-# God of War Ragnarok import that minwine lacked (msvcp140's are M8's).
+# ------------------------------------------------------- M11 a target program CRT
+# D796: the ucrtbase and vcruntime140 functions a target program and
+# a target program import that minwine lacked (msvcp140's are M8's).
 plan ucrtbase.dll|api-ms-win-crt-*.dll _chmod|_ctime64|_filelengthi64|freopen|_mbschr|_mbsnbcpy|_mktemp_s|qsort_s|strncat_s|_telli64|_ui64tow_s|_utime64|wcsncat_s|wcsrtombs|wcstok|_wcsupr|_wfreopen M11
 
 # ------------------------------------------------------- M11 three games: mfc140u CRT
-# D865: the ucrtbase functions Microsoft's mfc140u.dll (The Last of Us
+# D865: the ucrtbase functions Microsoft's mfc140u.dll (a target program
 # Part I) imports that minwine lacked.
 plan ucrtbase.dll|api-ms-win-crt-*.dll _recalloc|_expand|_resetstkoflw|_wcsrev|_wcsicoll|_wcslwr_s|wcsspn|wcscspn|wcspbrk|_wcsupr_s|wmemcpy_s|fgetws|fputws|clearerr_s|_itow_s|_ltow_s|_ultow_s|_wtol|_wmakepath_s|_mbspbrk|_mbsicoll|_mbscmp|_ismbcspace|_mbsrchr|_mbscoll|_mbsspn|_mbsrev|_mbslwr_s|_mbsupr_s|_mbscspn|_mbsicmp|_mbsstr|_mbsinc M11
 
+# ------------------------------------------------------- M11 CRT environment
+# D883: the narrow _wputenv_s a program's launcher unsets variables with.
+plan ucrtbase.dll|api-ms-win-crt-*.dll _putenv_s M11
+
 # ------------------------------------------------------- M11 three games: wininet and winhttp
-# D835: wininet's HTTP client (The Last of Us Part I's W forms, Hogwarts
-# Legacy's A forms) and the five winhttp functions Hogwarts Legacy and God
-# of War Ragnarok import. Every other export of both stays later.
+# D835: wininet's HTTP client (a target program Part I's W forms, target
+# Legacy's A forms) and the five winhttp functions a target program and God
+# of War target program import. Every other export of both stays later.
 plan wininet.dll InternetOpenA|InternetOpenW|InternetConnectA|InternetConnectW|HttpOpenRequestA|HttpOpenRequestW|HttpAddRequestHeadersW|HttpSendRequestA|HttpSendRequestW|HttpQueryInfoA|HttpQueryInfoW|InternetReadFile|InternetQueryOptionA|InternetSetOptionA|InternetSetOptionW|InternetCloseHandle|InternetCreateUrlW|InternetTimeToSystemTimeW M11
 plan winhttp.dll WinHttpAddRequestHeaders|WinHttpSetOption|WinHttpCheckPlatform|WinHttpGetDefaultProxyConfiguration|WinHttpGetIEProxyConfigForCurrentUser M11
 plan vcruntime140.dll __intrinsic_setjmp|longjmp|__uncaught_exception|__uncaught_exceptions M11
 
-# ------------------------------------------------------- M11 God of War Win32
-# D798: the kernel32, advapi32, user32 and comdlg32 functions God of War
-# (2018) and God of War Ragnarok import that minwine lacked, with ntdll's
+# ------------------------------------------------------- M11 a target program Win32
+# D798: the kernel32, advapi32, user32 and comdlg32 functions a target program
+# (2018) and a target program import that minwine lacked, with ntdll's
 # token and job calls under them. QueryInformationJobObject is M9's since D828 (above).
 plan kernel32.dll|kernelbase.dll|api-ms-win-core-processthreads-*.dll|api-ms-win-core-debug-*.dll|api-ms-win-core-psapi-ansi-*.dll|api-ms-win-core-kernel32-legacy-*.dll SetPriorityClass|GetPriorityClass|DebugBreak|QueryFullProcessImageNameA|GetNumaNodeProcessorMask M11
 plan kernel32.dll|api-ms-win-core-job-*.dll CreateJobObjectA|CreateJobObjectW|OpenJobObjectA|OpenJobObjectW|AssignProcessToJobObject|SetInformationJobObject M11
@@ -444,22 +448,22 @@ plan advapi32.dll|kernelbase.dll|api-ms-win-security-base-*.dll|api-ms-win-secur
 plan user32.dll GetCursorInfo|GetLastInputInfo|LogicalToPhysicalPointForPerMonitorDPI|PhysicalToLogicalPointForPerMonitorDPI|RegisterHotKey|UnregisterHotKey M11
 plan comdlg32.dll GetFileTitleA|GetFileTitleW M11
 
-# ------------------------------------------------------- M11 God of War firmware
-# D797: the SMBIOS table God of War Ragnarok reads (a synthesized one; no
+# ------------------------------------------------------- M11 a target program firmware
+# D797: the SMBIOS table a target program reads (a synthesized one; no
 # ACPI or raw firmware tables). Before the firmware won't-fix rules below.
 plan kernel32.dll|kernelbase.dll|api-ms-win-core-sysinfo-*.dll GetSystemFirmwareTable|EnumSystemFirmwareTables M11
-# D800: the setupapi calls God of War Ragnarok lists monitor devices with,
+# D800: the setupapi calls a target program lists monitor devices with,
 # over minwine's empty device tree (D764).
 plan setupapi.dll SetupDiGetClassDevsA|SetupDiEnumDeviceInfo|SetupDiGetDeviceRegistryPropertyA|SetupDiGetDeviceRegistryPropertyW|SetupDiGetDeviceInstanceIdW M11
 
-# ------------------------------------------------------- M11 God of War sockets and SIDs
-# D801: wsock32, the Windows Sockets 1.1 DLL God of War (2018) imports by
+# ------------------------------------------------------- M11 a target program sockets and SIDs
+# D801: wsock32, the Windows Sockets 1.1 DLL a target program imports by
 # ordinal: forwarders to ws2_32 and its own getsockopt/setsockopt.
 plan wsock32.dll getsockopt|setsockopt|recv|recvfrom M11
 plan wsock32.dll * later
 
 # ------------------------------------------------------- M11 three games, slice 3a
-# D832: what The Last of Us Part I, Hogwarts Legacy and God of War Ragnarok
+# D832: what a target program Part I, a target program and a target program
 # import or look up and minwine lacked (native run 48995863837 of
 # m11_sysinfo_probe). Before the package won't-fix and the Reg* later rules
 # below, so first match wins.
@@ -478,17 +482,17 @@ plan psapi.dll * later
 # D802: CreateWellKnownSid and CopySid, which m11_security_probe and
 # m11_security_gaps use.
 plan kernelbase.dll|advapi32.dll|api-ms-win-security-base-*.dll CreateWellKnownSid|CopySid M11
-# D807: d3dcompiler_47's D3DReflect, the one function God of War (2018)
+# D807: d3dcompiler_47's D3DReflect, the one function a target program
 # imports from it; no compiler.
 plan d3dcompiler_47.dll D3DReflect M11
-# D808: rpcrt4's UuidCreate, the one function God of War (2018) imports
+# D808: rpcrt4's UuidCreate, the one function a target program imports
 # from it.
 plan rpcrt4.dll UuidCreate M11
 # D808: iphlpapi's GetAdaptersInfo, answering ERROR_NO_DATA (limit
 # iphlpapi-adapters); iphlpapi leaves the absent list.
 plan iphlpapi.dll GetAdaptersInfo M11
 # D818: dsound's DirectSoundCreate, DirectSoundCreate8 and
-# DirectSoundEnumerateA/W, over our mmdevapi.dll (God of War (2018)'s Bink
+# DirectSoundEnumerateA/W, over our mmdevapi.dll (a target program's Bink
 # videos); dsound leaves the absent list.
 plan dsound.dll DirectSoundCreate|DirectSoundCreate8|DirectSoundEnumerateA|DirectSoundEnumerateW M11
 
@@ -562,7 +566,7 @@ plan vulkan-1.dll * M10
 plan steamclient64.dll * M11
 
 # ------------------------------------------------------- M11 GPU drivers
-# D848: the GPU vendors' driver libraries, M11's (The Last of Us Part I).
+# D848: the GPU vendors' driver libraries, M11's (a target program Part I).
 plan atiadlxx.dll|nvapi64.dll|amdxc64.dll * M11
 # D852: xinput1_3, xinput1_2 and xinput1_1 over xinput1_4, at the
 # redistributable's names and ordinals; x3daudio1_7 and xapofx1_5 are
@@ -570,7 +574,7 @@ plan atiadlxx.dll|nvapi64.dll|amdxc64.dll * M11
 plan xinput1_3.dll XInputEnable|XInputGetBatteryInformation|XInputGetCapabilities|XInputGetDSoundAudioDeviceGuids|XInputGetKeystroke|XInputGetState|XInputSetState M11
 plan xinput1_2.dll|xinput1_1.dll XInputEnable|XInputGetCapabilities|XInputGetDSoundAudioDeviceGuids|XInputGetState|XInputSetState M11
 plan xinput1_3.dll|xinput1_2.dll|xinput1_1.dll|x3daudio1_7.dll|xapofx1_5.dll * later
-# D858: the functions Hogwarts Legacy's main exe imports from wtsapi32 and
+# D858: the functions a target program's main exe imports from wtsapi32 and
 # uiautomationcore; mfplat, mf and mfreadwrite are absent DLLs (D735).
 plan wtsapi32.dll WTSRegisterSessionNotification|WTSUnRegisterSessionNotification M11
 plan uiautomationcore.dll UiaClientsAreListening|UiaHostProviderFromHwnd|UiaRaiseAutomationEvent|UiaRaiseAutomationPropertyChangedEvent|UiaReturnRawElementProvider M11

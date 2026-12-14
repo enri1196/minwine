@@ -34,11 +34,15 @@
 //! - [`privilege`], privilege names and their LUIDs (D798);
 //! - [`stackwalk`], the guest call stack of a fatal end, for minwine's
 //!   diagnostic (D843);
-//! - [`atom`], the naming rules of atom tables (D862).
+//! - [`atom`], the naming rules of atom tables (D862);
+//! - [`acl`], absolute security descriptors and ACLs edited in place
+//!   (D880);
+//! - [`volume`], the volume GUID paths of the C: and Z: drives (D882).
 
 #![no_std]
 
 pub mod account;
+pub mod acl;
 pub mod atom;
 pub mod bytechar;
 pub mod case;
@@ -67,6 +71,7 @@ pub mod uilang;
 pub mod unwind;
 pub mod utf8;
 pub mod version;
+pub mod volume;
 pub mod wildcard;
 
 /// Compare two strings of `T`, after `fold`: the difference of the first

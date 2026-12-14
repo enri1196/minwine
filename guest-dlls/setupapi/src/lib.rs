@@ -31,7 +31,7 @@
 //! (inferred); so are the errors of a device or interface the set does not
 //! have (`ERROR_INVALID_PARAMETER`).
 //!
-//! M11 (D800): God of War Ragnarok lists `GUID_DEVINTERFACE_MONITOR`
+//! M11 (D800): a target program lists `GUID_DEVINTERFACE_MONITOR`
 //! devices through the ANSI `SetupDiGetClassDevsA` (flags `DIGCF_PRESENT |
 //! DIGCF_DEVICEINTERFACE`) and `SetupDiEnumDeviceInfo`, then asks each
 //! device for registry properties and its instance id: the same devices.

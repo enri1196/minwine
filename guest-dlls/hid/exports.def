@@ -1,5 +1,5 @@
-; Exports of our hid.dll (M10 Witcher 3, D770): the HID functions The
-; Witcher 3 imports, over minwine's device tree, which has no HID
+; Exports of our hid.dll (M10 target program, D770): the HID functions The
+; target program imports, over minwine's device tree, which has no HID
 ; collections.
 LIBRARY hid.dll
 EXPORTS

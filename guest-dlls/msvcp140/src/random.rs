@@ -15,6 +15,22 @@ fn store(w: u64, v: MpArr) {
 
 const _: () = assert!(MP_LEN == 5);
 
+static INVALID_RANDOM_DEVICE: &[u8] = b"invalid random_device value\0";
+
+/// `unsigned int _Random_device()` (D881), what `random_device::operator()`
+/// calls: ucrtbase's `rand_s`. When it has no value, an `out_of_range`
+/// ("invalid random_device value") is thrown, an exception derived from
+/// `exception` as [rand.device] asks; which type Microsoft's msvcp140
+/// throws is inferred, not observed.
+#[unsafe(export_name = "?_Random_device@std@@YAIXZ")]
+pub extern "C" fn random_device() -> u32 {
+    let mut v = 0u32;
+    if crate::imports::rand_s(guest_common::ptr::addr_of(&mut v)) != 0 {
+        crate::except::x_out_of_range(INVALID_RANDOM_DEVICE.as_ptr() as u64);
+    }
+    v
+}
+
 /// `unsigned long long _MP_Get(_MP_arr)`.
 #[unsafe(export_name = "?_MP_Get@std@@YA_KQEA_K@Z")]
 pub extern "C" fn mp_get(w: u64) -> u64 {

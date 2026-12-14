@@ -46,7 +46,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   converted to the Windows layout by callback id, and the warning hooks
   queued for the thread that asks for callbacks; steam-check gets a
   read-only request's callback and call result through
-  `SteamAPI_RunCallbacks`. Slice 3 (D789) runs God of War Ragnarok:
+  `SteamAPI_RunCallbacks`. Slice 3 (D789) runs a target program:
   its SteamStub wrapper finds the client, loads the bridge and gets
   SteamClient017 and SteamClient014. It then rejects the bridge DLL with
   "Application load error 3", which by third-party measurements is
@@ -61,15 +61,15 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   Slice 5 serves them for a thread that has not started (D792,
   syscalls 163 and 164), points `PEB.LoaderLock` at a section that
   mirrors the loader lock (D791), and converts security descriptor
-  strings (D793). It also runs God of War (2018), the D3D11 target,
+  strings (D793). It also runs a target program, the D3D11 target,
   past its SteamStub, `SteamAPI_Init` and DXVK's D3D11 start (D791,
   SteamClient020, SteamUser021, SteamInput005). Slice 6 makes the
   token's user the prefix's own user SID and implements
   `BuildSecurityDescriptorW` with ACL merging (D794), the fiber family
   (D795) and the CRT functions both games import (D796); both games now
-  get past their crash client. Ragnarok reaches its D3D12 device through
+  get past their crash client. target program reaches its D3D12 device through
   VKD3D and stops at `GetSystemFirmwareTable` (the SMBIOS table, a
-  decision for the user). God of War (2018) still shows its "Windows 10"
+  decision for the user). a target program still shows its "Windows 10"
   box until the native version probe (`m11-steam-windows.yml`) settles
   how Windows treats an exe whose subsystem version is 10 (D791).
   Slice 7 (D797 to D803) takes the reported version from the image's OS
@@ -78,18 +78,18 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   only for the focused window. Slice 8 puts Steam's environment back
   after each client call (D804), sizes thread stacks by Learn's rule
   (D805), applies native run 48735496584 (D806) and adds d3dcompiler_47's
-  `D3DReflect`, rpcrt4 and iphlpapi (D807, D808): God of War (2018)
+  `D3DReflect`, rpcrt4 and iphlpapi (D807, D808): a target program
   renders its first screen through DXVK. Slice 9 finds the game drops
   the first raw key after an activation, and keeps the focus when the
   seat's last keyboard goes (D809). `cargo xtask keys` also clicks
   (D810), and the game runs from its menu into gameplay. Native run
   48747319914 shows none of six header fields explains Windows'
   subsystem-10 refusal; the question is parked (D809). D811 records
-  M10's target-set games: God of War (2018) for D3D11 through DXVK
-  3.2.1, in gameplay since d8b852e9 under `--steam`, and The Witcher 3
+  M10's target-set games: a target program for D3D11 through DXVK
+  3.2.1, in gameplay since d8b852e9 under `--steam`, and The target program
   for D3D12 through vkd3d-proton 3.2, in game since 2f2d4c3c (D782 to
   D785), both `selected` in `tests/targets/manifest.txt` as local-only
-  Steam copies. God of War's frame times are compared against the
+  Steam copies. a target program's frame times are compared against the
   user's Proton through `cargo xtask targets run` with MangoHud on both
   engines (D819). At the idle main menu both hold the game's 160 fps
   cap. D819's wider minwine spread came from debug guest DLLs in the
@@ -101,7 +101,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   War comparison (launch, New Game, frame times) is parked by the user
   with no numbers claimed; its runner steps and the opening case are
   kept, and the game offers no uncapped measurement through its own
-  settings (D822). The Witcher 3's comparison is still to do.
+  settings (D822). The target program's comparison is still to do.
   minwine is now a Steam compatibility tool: `cargo xtask compat-tool
   install` copies the release build into
   `compatibilitytools.d/minwine` (D812). `minwine steam-compat` maps
@@ -109,15 +109,15 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `compatdata/<appid>/minwine` beside Proton's untouched `pfx/` and
   Steam's install-script step skipped (D813). Under Steam's launch the
   shader caches go to Steam's per-game folder and the Fossilize layer
-  stays on (D814). A stand-in for Steam's launch took God of War (2018)
+  stays on (D814). A stand-in for Steam's launch took a target program
   to gameplay with its real compatdata. The prefix user is now
   `steamuser`, and its profile is Proton's `pfx/drive_c/users/steamuser`,
   linked rather than copied and backed up once first. So saves are
-  shared with Proton and Steam Cloud, and God of War's main menu offers
-  the Proton save. Nothing else of `pfx/` is used (D816). God of War
+  shared with Proton and Steam Cloud, and a target program's main menu offers
+  the Proton save. Nothing else of `pfx/` is used (D816). a target program
   plays its sound through minwine's WASAPI. `cargo xtask private-sink`
   records a test run's sound in D470's owned PipeWire instance, where
-  nobody hears it (D815). With a gamepad, God of War reads XInput
+  nobody hears it (D815). With a gamepad, a target program reads XInput
   through minwine's xinput1_4, and a scripted SDL virtual pad, fed live
   through the test script's new `follow` line, took it from the menu to
   an axe swing. The bridge now carries SteamInput006 and
@@ -148,7 +148,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   newest kept, each at most 64 MiB) as well as to standard error, and
   vkd3d-proton logs to `logs/vkd3d-proton.log` beside DXVK's logs; the
   package README names these files as the ones to send (D866).
-  On a desktop with two monitors God of War now opens on the primary
+  On a desktop with two monitors a target program now opens on the primary
   monitor (the one at the origin) and its borderless popup goes
   fullscreen on the output it covers, without decorations: the
   compositor's first placement of a window is no longer taken for a
@@ -158,7 +158,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   EnumDisplaySettings, and the display card's Vulkan device reports the
   adapter LUID, so DXVK ties the monitors to its adapter (D825). The
   heap's later segments double (to 256 MiB), so a free no longer walks
-  hundreds of them: on the user's desktop God of War's menu now paces as
+  hundreds of them: on the user's desktop a target program's menu now paces as
   under Proton (1% low 181.6 fps against 190.8; 141.2 before), measured
   through `targets run`'s `compositor = host`, `state-from` and
   `--package`; the Vulkan handle maps hash with a multiply-rotate hasher
@@ -871,7 +871,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   registry, offline (revocation is never fetched). Notepad++'s and
   SumatraPDF's own signatures verify. Since D863 every root of the host's
   CA bundle is trusted too: `minwine run` copies the bundle into the
-  prefix's `AuthRoot` store, so Hogwarts Legacy's DigiCert-signed
+  prefix's `AuthRoot` store, so a target program's DigiCert-signed
   `steam_api64.dll` verifies. Then (D740): version.dll's
   GetFileVersionInfoW/SizeW and VerQueryValueW, GetPrivateProfileSectionNamesW
   and GetPrivateProfileIntW, the application-restart registration,
@@ -1040,7 +1040,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   that first touches a page and the untouched rest of a read request's
   buffer are not reported (D730); the current process only.
 - Images of any file size (M11, D831, D840): exes and DLLs past 256 MiB
-  load (Hogwarts Legacy's exe is 368 MiB). As native run 48995863837
+  load (a target program's exe is 368 MiB). As native run 48995863837
   shows, `SizeOfImage` 0x7FFFF000 and above is `STATUS_INVALID_IMAGE_FORMAT`
   (193), and an image file of 4 GiB or more is
   `STATUS_INVALID_FILE_FOR_SECTION` (193), neither read.
@@ -1065,11 +1065,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `GetFileVersionInfo*` and its size functions read only an image's
   headers and the raw data of its resource section, as Windows maps the
   file as a data file, so images past 256 MiB and files with overlays past
-  4 GiB answer their version (Hogwarts Legacy's 368 MiB exe); a file with
+  4 GiB answer their version (a target program's 368 MiB exe); a file with
   no resource directory is `ERROR_RESOURCE_TYPE_NOT_FOUND`. Observed in
   native run 48995863837.
 - wininet's HTTP client and five more winhttp functions (M11, D835), for
-  The Last of Us Part I, Hogwarts Legacy and God of War Ragnarok:
+  a target program Part I, a target program and a target program:
   `InternetOpen`, `InternetConnect`, `HttpOpenRequest`, `HttpSendRequest`,
   `HttpQueryInfo` (A and W), `HttpAddRequestHeadersW`, `InternetReadFile`,
   `InternetSetOptionA/W`, `InternetQueryOptionA`, `InternetCloseHandle`,
@@ -1081,7 +1081,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   decoding are not implemented. Not observed natively.
 - Thread description results (M11, D836): `SetThreadDescription` and
   `GetThreadDescription` return `HRESULT_FROM_NT` of their status, success
-  included (`0x10000000`, not `S_OK`). The Last of Us Part I asserts the
+  included (`0x10000000`, not `S_OK`). a target program Part I asserts the
   result nonzero when it creates a thread. Inferred from the game and the
   SDK's definition, not observed natively; Wine agrees.
 - Locale numbers, currencies and geo data (M11, D838), from native run
@@ -1143,7 +1143,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   (`E_NOINTERFACE`). AGS 6.1's `agsDriverExtensionsDX12_CreateDevice` then
   creates a plain D3D12 device with no AMD extensions;
   `agsDriverExtensionsDX12_CreateFromDevice` still reports no driver.
-- Hogwarts Legacy's main exe loads (M11, D858): `wtsapi32.dll` registers
+- a target program's main exe loads (M11, D858): `wtsapi32.dll` registers
   windows for session notifications (TRUE; no `WM_WTSSESSION_CHANGE` is
   ever sent, since the session never changes) and `uiautomationcore.dll`
   answers as Windows does with no UI Automation client
@@ -1168,6 +1168,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `_mbsicoll`, `_mbsrev`, `_mbslwr_s`, `_mbsupr_s`, `_mbsinc`,
   `_ismbcspace`). Case changes cover single-byte characters; collation is
   the C locale's.
+- `_putenv_s` (M11, D883), the narrow `_wputenv_s`: both set, replace and
+  remove (empty value) a variable in both CRT tables and the OS block
+  (D211); a NULL name or value is `EINVAL`.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

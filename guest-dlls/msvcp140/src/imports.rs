@@ -49,6 +49,13 @@ guest_common::imports! { "minwine_ucrtbase", raw_ucrtbase;
     fn ___mb_cur_max_func() -> i32;
     fn ___lc_locale_name_func() -> u64;
     fn _errno() -> u64;
+    // D881: `_Locinfo`'s locale switch, `_Getlconv`, the classic
+    // `ctype<char>` table, `random_device` and `time_put`.
+    fn setlocale(category: i32, locale: u64) -> u64;
+    fn localeconv() -> u64;
+    fn __pctype_func() -> u64;
+    fn rand_s(value: u64) -> i32;
+    fn strftime(buffer: u64, max: u64, format: u64, tm: u64) -> u64;
 }
 
 guest_common::imports! { "minwine_vcruntime140", raw_vcruntime140;

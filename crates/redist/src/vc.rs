@@ -12,9 +12,11 @@
 use crate::burn::{self, BurnError};
 use crate::cab::{CabError, Cabinet};
 
-/// The DLLs taken (D859): MFC's Unicode library, which programs link
-/// against (a Razer Chroma DLL The Last of Us Part I ships imports it).
-pub const MFC: &[&str] = &["mfc140u.dll"];
+/// The DLLs taken (D859, D878): MFC's Unicode library, which programs link
+/// against (a Razer Chroma DLL a target program Part I ships imports it), and
+/// `msvcp140_1.dll`, the C++ library's second part, which The target program's
+/// `a third-party DLL` imports.
+pub const MFC: &[&str] = &["mfc140u.dll", "msvcp140_1.dll"];
 
 /// A file key's architecture suffix for x64.
 const AMD64: &str = "_amd64";
@@ -162,7 +164,10 @@ mod tests {
         let got = take(&redist(), &["mfc140u.dll", "msvcp140.dll"]).unwrap();
         assert_eq!(got[0], Taken { name: "mfc140u.dll".into(), bytes: x64_dll(b"unicode"), version: None });
         assert_eq!(got[1].bytes, x64_dll(b"msvcp"));
-        assert_eq!(take(&redist(), MFC).unwrap()[0].bytes, x64_dll(b"unicode"), "never the ARM64 file");
+        let both = take(&redist(), MFC).unwrap();
+        assert_eq!(both[0].bytes, x64_dll(b"unicode"), "never the ARM64 file");
+        assert_eq!(both[1].name, "msvcp140_1.dll");
+        assert_eq!(both[1].bytes, x64_dll(b"msvcp1"));
     }
 
     #[test]
@@ -200,8 +205,11 @@ mod tests {
             return;
         };
         let got = take(&exe, MFC).unwrap();
+        assert_eq!(got.len(), MFC.len());
         assert_eq!(&got[0].bytes[..2], b"MZ");
-        eprintln!("mfc140u.dll {}", got[0].version.map_or("(no version)".into(), version_text));
-        assert!(got[0].version.is_some());
+        for g in &got {
+            eprintln!("{} {}", g.name, g.version.map_or("(no version)".into(), version_text));
+            assert!(g.version.is_some(), "{}", g.name);
+        }
     }
 }

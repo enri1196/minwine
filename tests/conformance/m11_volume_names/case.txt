@@ -1,0 +1,10 @@
+# M11, D882: GetVolumeNameForVolumeMountPointW and
+# GetVolumePathNamesForVolumeNameW over the C: and Z: volumes, each with a
+# volume GUID derived from its drive letter (tests/guest-progs/m11_volume_names.c).
+# Self-checking: FAIL lines where minwine differs from Learn or D882;
+# "observe" lines are D882's inferred answers. No native run yet.
+exe = m11_volume_names.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

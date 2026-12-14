@@ -1,6 +1,6 @@
 ; Exports of our wininet.dll (D737): InternetCrackUrlA and
 ; InternetCrackUrlW, InternetGetConnectedState (D780), and the HTTP client
-; The Last of Us Part I and Hogwarts Legacy import (D835). Every other
+; a target program Part I and a target program import (D835). Every other
 ; wininet function is absent (D54, D735):
 ; a fail-closed thunk for a static import, NULL from GetProcAddress.
 LIBRARY wininet.dll

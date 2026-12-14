@@ -1,6 +1,6 @@
 [package]
 name = "iphlpapi"
-description = "Our iphlpapi.dll (M11, D808): GetAdaptersInfo, which God of War (2018) imports, answering that the machine has no adapter information (limit iphlpapi-adapters). The rest of iphlpapi is absent."
+description = "Our iphlpapi.dll (M11, D808): GetAdaptersInfo, which a target program imports, answering that the machine has no adapter information (limit iphlpapi-adapters). The rest of iphlpapi is absent."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

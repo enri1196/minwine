@@ -1,4 +1,4 @@
-//! Our hid.dll (M10 Witcher 3, D770): the HID functions The Witcher 3
+//! Our hid.dll (M10 target program, D770): the HID functions The target program
 //! imports. A program finds HID collections through setupapi's
 //! `GUID_DEVINTERFACE_HID` interfaces, and minwine's device tree has none
 //! (D764), so no handle it can open is a HID collection and no preparsed

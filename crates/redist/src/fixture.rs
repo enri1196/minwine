@@ -247,7 +247,7 @@ pub fn vc_bundle(x64: &[(&str, &[u8])]) -> Vec<u8> {
     let arm_dll = x64_dll(b"arm64");
     let arm = stored(&[("mfc140u.dll_arm64", &arm_dll)]);
     let minimum_dll = x64_dll(b"msvcp");
-    let minimum = stored(&[("msvcp140.dll_amd64", &minimum_dll)]);
+    let minimum = stored(&[("msvcp140.dll_amd64", &minimum_dll), ("msvcp140_1.dll_amd64", &x64_dll(b"msvcp1"))]);
     let additional = stored(x64);
     let payload = stored(&[("a0", b"\xD0\xCF\x11\xE0 msi"), ("a3", &arm), ("a4", &minimum), ("a5", &additional)]);
     bundle(&[ux, payload], 0x100, crate::burn::VERSION, crate::burn::FORMAT_CABINET)

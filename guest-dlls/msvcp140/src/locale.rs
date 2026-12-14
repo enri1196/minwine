@@ -4,14 +4,15 @@
 //! One `_Locimp` is the classic and the global locale; it holds our
 //! `codecvt` facet at the index its `id` got from `_Id_cnt` at process
 //! attach. A program's inlined `use_facet` finds it there, or makes one with
-//! `_Getcat`.
+//! `_Getcat`. Since D881 the classic locale holds a "C" `ctype<char>` the
+//! same way, and the `locale::id`s of seven more facets are exported.
 
 use core::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 
 use guest_common::field;
-use guest_common::ptr::{GuestFn, GuestPtr, atomic_add_i32, read_u64, write_u64};
+use guest_common::ptr::{GuestFn, GuestPtr, atomic_add_i32, call2, call3, read_u8, read_u64, write_u8, write_u64};
 
-use crate::layout::{Facet, FacetSlot, Locale, Locimp, Yarn, vfn};
+use crate::layout::{Ctype, CtypeSlot, Ctypevec, Facet, FacetSlot, Locale, Locimp, Yarn, vfn};
 use crate::{except, imports, lock, ptr};
 
 /// `codecvt_base::noconv`.
@@ -31,20 +32,59 @@ pub static CODECVT_ID: AtomicU64 = AtomicU64::new(0);
 #[unsafe(export_name = "?_Id_cnt@id@locale@std@@0HA")]
 pub static ID_CNT: AtomicI32 = AtomicI32::new(0);
 
+/// `ctype<char>::id` (D881): stamped at attach, like `codecvt`'s, for the
+/// classic locale's `ctype<char>` facet.
+#[unsafe(export_name = "?id@?$ctype@D@std@@2V0locale@2@A")]
+pub static CTYPE_ID: AtomicU64 = AtomicU64::new(0);
+
+// The `locale::id`s of the facets whose code is the program's own, or not
+// ours yet (D881). Each is one `size_t`, zero until `operator size_t`
+// stamps it from `_Id_cnt` on first use (the header's protocol); what
+// value Microsoft's msvcp140 holds in each after its attach is not
+// observed.
+
+/// `codecvt<wchar_t, char, _Mbstatet>::id`.
+#[unsafe(export_name = "?id@?$codecvt@_WDU_Mbstatet@@@std@@2V0locale@2@A")]
+pub static CODECVT_W_ID: AtomicU64 = AtomicU64::new(0);
+/// `collate<char>::id`.
+#[unsafe(export_name = "?id@?$collate@D@std@@2V0locale@2@A")]
+pub static COLLATE_ID: AtomicU64 = AtomicU64::new(0);
+/// `ctype<wchar_t>::id`.
+#[unsafe(export_name = "?id@?$ctype@_W@std@@2V0locale@2@A")]
+pub static CTYPE_W_ID: AtomicU64 = AtomicU64::new(0);
+/// `numpunct<char>::id`.
+#[unsafe(export_name = "?id@?$numpunct@D@std@@2V0locale@2@A")]
+pub static NUMPUNCT_ID: AtomicU64 = AtomicU64::new(0);
+/// `numpunct<wchar_t>::id`.
+#[unsafe(export_name = "?id@?$numpunct@_W@std@@2V0locale@2@A")]
+pub static NUMPUNCT_W_ID: AtomicU64 = AtomicU64::new(0);
+/// `time_put<char, ostreambuf_iterator<char>>::id` (its facet is
+/// `timeput`'s).
+#[unsafe(export_name = "?id@?$time_put@DV?$ostreambuf_iterator@DU?$char_traits@D@std@@@std@@@std@@2V0locale@2@A")]
+pub static TIME_PUT_ID: AtomicU64 = AtomicU64::new(0);
+
 // The static objects, in atomic words of each class's size and alignment.
 const LOCIMP_WORDS: usize = size_of::<Locimp>() / 8;
 const FACET_WORDS: usize = size_of::<Facet>() / 8;
 const LOCALE_WORDS: usize = size_of::<Locale>() / 8;
+const CTYPE_WORDS: usize = size_of::<Ctype>() / 8;
 const _: () = {
     assert!(size_of::<[AtomicU64; LOCIMP_WORDS]>() == size_of::<Locimp>());
     assert!(size_of::<[AtomicU64; FACET_WORDS]>() == size_of::<Facet>());
     assert!(size_of::<[AtomicU64; LOCALE_WORDS]>() == size_of::<Locale>());
+    assert!(size_of::<[AtomicU64; CTYPE_WORDS]>() == size_of::<Ctype>());
     assert!(align_of::<AtomicU64>() >= align_of::<Locimp>());
 };
 
 static LOCIMP: [AtomicU64; LOCIMP_WORDS] = [const { AtomicU64::new(0) }; LOCIMP_WORDS];
 static FACETVEC: [AtomicU64; FACETS] = [const { AtomicU64::new(0) }; FACETS];
 static CODECVT: [AtomicU64; FACET_WORDS] = [const { AtomicU64::new(0) }; FACET_WORDS];
+/// The classic locale's `ctype<char>` (D881).
+static CTYPE: [AtomicU64; CTYPE_WORDS] = [const { AtomicU64::new(0) }; CTYPE_WORDS];
+/// The "C" locale's class table, ucrtbase's `__pctype_func()` at attach.
+static CLASSIC_TABLE: AtomicU64 = AtomicU64::new(0);
+/// The "C" locale's code page, `___lc_codepage_func()` at attach.
+static CLASSIC_PAGE: AtomicU64 = AtomicU64::new(0);
 /// The object `locale::classic()` returns.
 static CLASSIC: [AtomicU64; LOCALE_WORDS] = [const { AtomicU64::new(0) }; LOCALE_WORDS];
 static NAME: [u8; 2] = *b"C\0";
@@ -70,11 +110,17 @@ fn our_codecvt() -> u64 {
     CODECVT.as_ptr() as u64
 }
 
+fn our_ctype() -> u64 {
+    CTYPE.as_ptr() as u64
+}
+
 /// Build the classic locale (process attach, before the streams).
 pub fn attach() {
     lock::enter(0);
     let id = ID_CNT.fetch_add(1, Ordering::Relaxed) + 1;
     CODECVT_ID.store(id as u64, Ordering::Relaxed);
+    let ctype_id = ID_CNT.fetch_add(1, Ordering::Relaxed) + 1;
+    CTYPE_ID.store(ctype_id as u64, Ordering::Relaxed);
     lock::leave(0);
     let id = id as usize;
     let cvt = our_codecvt();
@@ -84,6 +130,17 @@ pub fn attach() {
     if id < FACETS {
         FACETVEC[id].store(cvt, Ordering::Relaxed);
     }
+    // D881: the classic `ctype<char>`, over the "C" table ucrtbase gives
+    // now (a process starts in the "C" locale).
+    CLASSIC_TABLE.store(imports::__pctype_func(), Ordering::Relaxed);
+    CLASSIC_PAGE.store(u64::from(imports::___lc_codepage_func()), Ordering::Relaxed);
+    let ct = our_ctype();
+    ctype_init(ct, 1);
+    let ctype_id = ctype_id as usize;
+    if ctype_id < FACETS {
+        FACETVEC[ctype_id].store(ct, Ordering::Relaxed);
+    }
+    let id = id.max(ctype_id);
     let imp = GuestPtr::<Locimp>::new(locimp());
     let base = field!(imp, Locimp.facet);
     field!(base, Facet.vfptr).write(ptr::vt_locimp());
@@ -99,18 +156,22 @@ pub fn attach() {
     field!(loc(classic()), Locale.ptr).write(imp.addr());
 }
 
-/// `void _Incref()` of a facet: `_MT_INCR` of `_Myrefs`.
+/// `void _Incref()` of a facet: `_MT_INCR` of `_Myrefs`. Exported since
+/// D881.
+#[unsafe(export_name = "?_Incref@facet@locale@std@@UEAAXXZ")]
 pub extern "C" fn facet_incref(this: u64) {
     atomic_add_i32(field!(facet(this), Facet.myrefs).addr(), 1);
 }
 
 /// `_Facet_base *_Decref()`: the facet when the count reaches zero.
+/// Exported since D881.
+#[unsafe(export_name = "?_Decref@facet@locale@std@@UEAAPEAV_Facet_base@3@XZ")]
 pub extern "C" fn facet_decref(this: u64) -> u64 {
     if atomic_add_i32(field!(facet(this), Facet.myrefs).addr(), -1) == 0 { this } else { 0 }
 }
 
 fn is_static(this: u64) -> bool {
-    this == locimp() || this == our_codecvt()
+    this == locimp() || this == our_codecvt() || this == our_ctype()
 }
 
 /// The scalar deleting destructor of a facet allocated with `malloc`.
@@ -324,4 +385,154 @@ pub extern "C" fn codecvt_unshift(t: u64, s: u64, f2: u64, l2: u64, m2: u64) -> 
 /// Whether the facet's `always_noconv()` holds.
 pub fn noconv(cvt: u64) -> bool {
     cvt == our_codecvt() || always_noconv(cvt) != 0
+}
+
+// ------------------------------------------------------------ D881
+
+/// The deleting destructor of the facets made here (`facet` itself,
+/// `ctype<char>`, `time_put<char>`): `malloc` blocks, freed unless static.
+pub extern "C" fn facet_del(this: u64, flags: u32) -> u64 {
+    facet_delete(this, flags)
+}
+
+/// `locale::facet::facet(size_t refs)`: the facet vftable and `_Myrefs`.
+#[unsafe(export_name = "??0facet@locale@std@@IEAA@_K@Z")]
+pub extern "C" fn facet_ctor(this: u64, refs: u64) -> u64 {
+    field!(facet(this), Facet.vfptr).write(ptr::vt_facet());
+    field!(facet(this), Facet.myrefs).write(refs as u32);
+    this
+}
+
+/// `locale::facet::~facet()`: the facet vftable back; nothing to free.
+#[unsafe(export_name = "??1facet@locale@std@@MEAA@XZ")]
+pub extern "C" fn facet_dtor(this: u64) {
+    field!(facet(this), Facet.vfptr).write(ptr::vt_facet());
+}
+
+/// `static _Locimp *locale::_Init(bool do_incref)`: the global locale's
+/// `_Locimp` (here the classic one), with one more reference if asked; the
+/// inlined `locale()` constructor calls it with `true`.
+#[unsafe(export_name = "?_Init@locale@std@@CAPEAV_Locimp@12@_N@Z")]
+pub extern "C" fn locale_init(do_incref: u64) -> u64 {
+    let p = locimp();
+    if do_incref as u8 != 0 {
+        facet_incref(p);
+    }
+    p
+}
+
+/// A `ctype<char>` of the "C" locale at `f`, with `refs` references: the
+/// classic table, not owned (`_Delfl` 0), and no locale name.
+fn ctype_init(f: u64, refs: u32) {
+    let c = GuestPtr::<Ctype>::new(f);
+    let base = field!(c, Ctype.facet);
+    field!(base, Facet.vfptr).write(ptr::vt_ctype());
+    field!(base, Facet.myrefs).write(refs);
+    field!(base, Facet._pad0).write(0);
+    let v = field!(c, Ctype.ctype);
+    field!(v, Ctypevec.page).write(CLASSIC_PAGE.load(Ordering::Relaxed) as u32);
+    field!(v, Ctypevec._pad0).write(0);
+    field!(v, Ctypevec.table).write(CLASSIC_TABLE.load(Ordering::Relaxed));
+    field!(v, Ctypevec.delfl).write(0);
+    field!(v, Ctypevec._pad1).write(0);
+    field!(v, Ctypevec.localename).write(0);
+}
+
+/// `_Tolower` and `_Toupper` of the "C" locale: ASCII letters only.
+fn c_lower(c: u8) -> u8 {
+    c.to_ascii_lowercase()
+}
+
+fn c_upper(c: u8) -> u8 {
+    c.to_ascii_uppercase()
+}
+
+/// Map each byte of `[first, last)` in place; `last` back.
+fn map_range(first: u64, last: u64, f: fn(u8) -> u8) -> u64 {
+    let mut p = first;
+    while p < last {
+        write_u8(p, f(read_u8(p)));
+        p += 1;
+    }
+    last
+}
+
+/// Copy `[first, last)` to `dest` unchanged; `last` back.
+fn copy_range(first: u64, last: u64, dest: u64) -> u64 {
+    if last > first {
+        guest_common::ptr::copy(dest, first, last - first);
+    }
+    last
+}
+
+/// `ctype<char>::do_tolower(char *first, const char *last) const`.
+pub extern "C" fn ct_tolower_range(_this: u64, first: u64, last: u64) -> u64 {
+    map_range(first, last, c_lower)
+}
+
+/// `ctype<char>::do_tolower(char) const`.
+pub extern "C" fn ct_tolower(_this: u64, c: u64) -> u8 {
+    c_lower(c as u8)
+}
+
+/// `ctype<char>::do_toupper(char *first, const char *last) const`.
+pub extern "C" fn ct_toupper_range(_this: u64, first: u64, last: u64) -> u64 {
+    map_range(first, last, c_upper)
+}
+
+/// `ctype<char>::do_toupper(char) const`.
+pub extern "C" fn ct_toupper(_this: u64, c: u64) -> u8 {
+    c_upper(c as u8)
+}
+
+/// `ctype<char>::do_widen(const char *first, const char *last, char *dest)
+/// const`: the bytes as they are ([facet.ctype.char.virtuals]).
+pub extern "C" fn ct_widen_range(_this: u64, first: u64, last: u64, dest: u64) -> u64 {
+    copy_range(first, last, dest)
+}
+
+/// `ctype<char>::do_widen(char) const`.
+pub extern "C" fn ct_widen(_this: u64, c: u64) -> u8 {
+    c as u8
+}
+
+/// `ctype<char>::do_narrow(const char *first, const char *last, char dflt,
+/// char *dest) const`: the bytes as they are.
+pub extern "C" fn ct_narrow_range(_this: u64, first: u64, last: u64, _dflt: u64, dest: u64) -> u64 {
+    copy_range(first, last, dest)
+}
+
+/// `ctype<char>::do_narrow(char, char dflt) const`.
+pub extern "C" fn ct_narrow(_this: u64, c: u64, _dflt: u64) -> u8 {
+    c as u8
+}
+
+/// `static size_t ctype<char>::_Getcat(const locale::facet **ppf, const
+/// locale *ploc)`: a new "C" `ctype<char>` with no references for `*ppf`
+/// if it is null (every locale here is the classic one); the category
+/// `_X_CTYPE`.
+#[unsafe(export_name = "?_Getcat@?$ctype@D@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z")]
+pub extern "C" fn ctype_getcat(ppf: u64, _ploc: u64) -> u64 {
+    if ppf != 0 && read_u64(ppf) == 0 {
+        let f = imports::malloc(size_of::<Ctype>() as u64);
+        if f == 0 {
+            except::bad_alloc();
+        }
+        ctype_init(f, 0);
+        write_u64(ppf, f);
+    }
+    X_CTYPE
+}
+
+/// `char ctype<char>::tolower(char) const`: `do_tolower`.
+#[unsafe(export_name = "?tolower@?$ctype@D@std@@QEBADD@Z")]
+pub extern "C" fn ctype_tolower(this: u64, c: u64) -> u8 {
+    call2(vfn(this, CtypeSlot::Tolower), this, c & 0xFF) as u8
+}
+
+/// `const char *ctype<char>::tolower(char *first, const char *last) const`:
+/// `do_tolower`.
+#[unsafe(export_name = "?tolower@?$ctype@D@std@@QEBAPEBDPEADPEBD@Z")]
+pub extern "C" fn ctype_tolower_range(this: u64, first: u64, last: u64) -> u64 {
+    call3(vfn(this, CtypeSlot::TolowerRange), this, first, last)
 }

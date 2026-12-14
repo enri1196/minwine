@@ -1,7 +1,7 @@
 //! Our d3dcompiler_47.dll (M11, D807): `D3DReflect` and the shader
 //! reflection interfaces of `d3d11shader.h` (`ID3D11ShaderReflection`,
 //! `ID3D11ShaderReflectionConstantBuffer`, `...Variable`, `...Type`). No
-//! compiler: God of War (2018) imports `D3DReflect` alone.
+//! compiler: a target program imports `D3DReflect` alone.
 //!
 //! `D3DReflect` copies the program's compiled shader to the process heap
 //! and makes a reflection object over the copy; every method reads the

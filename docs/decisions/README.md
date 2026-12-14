@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-864 entries: 853 active, 11 superseded.
+871 entries: 860 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -889,5 +889,12 @@ is in `claude.md`, section "Decisions".
 | D874 | Installers are in scope: NSIS, Inno Setup and MSI, in M11 (amends D800, D813) | active | M11 | D875 | — | [D874-installers-are-in-scope-nsis-inno-setup-and-msi-in-m11-amends-d800-d813.md](D874-installers-are-in-scope-nsis-inno-setup-and-msi-in-m11-amends-d800-d813.md) |
 | D875 | 32-bit guests (WoW64) are scheduled in M11, ahead of installer slice 1 (amends D444, D874) | active | M11 | — | — | [D875-32-bit-guests-wow64-are-scheduled-in-m11-ahead-of-installer-slice-1-amends-d444-d874.md](D875-32-bit-guests-wow64-are-scheduled-in-m11-ahead-of-installer-slice-1-amends-d444-d874.md) |
 | D876 | 32-bit guests run in the same process as the 64-bit runtime (WoW64 design) | active | M11 | — | — | [D876-32-bit-guests-run-in-the-64-bit-process-wow64-design-in-the-same-process.md](D876-32-bit-guests-run-in-the-64-bit-process-wow64-design-in-the-same-process.md) |
+| D877 | The package label is the workspace version and a build count; a package installs beside `minwine` in Steam (amends D812, D823) | active | M11 | — | — | [D877-the-package-label-is-the-workspace-version-and-a-build-count-and-a-package-installs-beside-minwine-in-steam-amends-d812-d823.md](D877-the-package-label-is-the-workspace-version-and-a-build-count-and-a-package-installs-beside-minwine-in-steam-amends-d812-d823.md) |
+| D878 | M11: `msvcp140_1.dll` joins `mfc140u.dll` from the Visual C++ redistributable the user's Steam downloaded (amends D859) | active | M11 | — | — | [D878-m11-msvcp140-1-dll-joins-mfc140u-from-the-steam-redistributable-amends-d859.md](D878-m11-msvcp140-1-dll-joins-mfc140u-from-the-steam-redistributable-amends-d859.md) |
+| D879 | M11: `dnsapi.dll` is a known DLL that is synthesized and fails closed (amends D54) | active | M11 | — | — | [D879-m11-dnsapi-dll-is-synthesized-and-fails-closed-as-a-known-dll-amends-d54.md](D879-m11-dnsapi-dll-is-synthesized-and-fails-closed-as-a-known-dll-amends-d54.md) |
+| D880 | M11: Missing Windows imports of a target program: implemented, left fail-closed, or not applicable | active | M11 | D882 | — | [D880-m11-missing-windows-imports-of-a-target-program-implemented-left-fail-closed-or-not-applicable.md](D880-m11-missing-windows-imports-of-a-target-program-implemented-left-fail-closed-or-not-applicable.md) |
+| D881 | M11: msvcp140's locale data objects, ctype<char>, time_put<char> and stream members; the rest of the batch stays fail-closed | active | M11 | — | — | [D881-m11-msvcp140-locale-data-objects-ctype-time-put-and-stream-members-left-fail-closed-or-not-applicable.md](D881-m11-msvcp140-locale-data-objects-ctype-time-put-and-stream-members-left-fail-closed-or-not-applicable.md) |
+| D882 | M11: Volume GUID paths of the C: and Z: volumes, derived from the drive letter (amends D880) | active | M11 | — | — | [D882-m11-volume-guid-paths-of-the-c-and-z-volumes-derived-from-the-drive-letter-amends-d880.md](D882-m11-volume-guid-paths-of-the-c-and-z-volumes-derived-from-the-drive-letter-amends-d880.md) |
+| D883 | M11: _putenv_s and _wputenv_s, their argument rules and the environment they change | active | M11 | — | — | [D883-m11-putenv-s-and-wputenv-s-argument-rules-and-the-shared-environment.md](D883-m11-putenv-s-and-wputenv-s-argument-rules-and-the-shared-environment.md) |
 
 <!-- index:end -->

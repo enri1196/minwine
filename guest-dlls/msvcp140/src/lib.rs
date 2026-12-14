@@ -7,7 +7,8 @@
 //!   [`stdstream`]: `cin`, `cout` and `cerr`;
 //! - [`locale`]: the classic locale and `codecvt<char, char, _Mbstatet>`;
 //!   [`locinfo`]: `_Locinfo`'s `_Getcvt` and wide names, `_Mbrtowc`;
-//!   [`random`]: `<random>`'s `_MP_*` helpers (D796);
+//!   [`random`]: `<random>`'s `_MP_*` helpers (D796); [`timeput`]:
+//!   `time_put<char>` (D881);
 //! - [`except`]: the exceptions we throw and their categories;
 //! - [`lock`]: `_Lockit`; [`thread`]: the `xthreads.h` helpers;
 //!   [`fiopen`]: `_Fiopen`;
@@ -34,6 +35,7 @@ pub mod stdstream;
 #[allow(non_snake_case)]
 pub mod streambuf;
 pub mod thread;
+pub mod timeput;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));

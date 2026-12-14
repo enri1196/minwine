@@ -1,0 +1,11 @@
+# M11, D883 (with D211): ucrtbase's _putenv_s and _wputenv_s set, replace
+# and remove a variable in both CRT tables and the OS block; NULL arguments
+# are EINVAL (tests/guest-progs/m11_crt_environment.c).
+# https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/putenv-s-wputenv-s
+# Self-checking: FAIL lines where minwine differs from Learn, D211 or D883;
+# "observe" lines are D883's inferred answers. No native run yet.
+exe = m11_crt_environment.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

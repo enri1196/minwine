@@ -1,6 +1,6 @@
 //! `WinHttpAddRequestHeaders`, `WinHttpSetOption`, `WinHttpCheckPlatform`
-//! and the two proxy queries (M11, D835), which Hogwarts Legacy and God of
-//! War Ragnarok import. Each works on the handles and host objects of
+//! and the two proxy queries (M11, D835), which a target program and God of
+//! War target program import. Each works on the handles and host objects of
 //! lib.rs; nothing here talks to the network.
 
 use guest_common::ptr::{self, GuestPtr};

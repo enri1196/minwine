@@ -721,6 +721,7 @@ each DLL's `build.rs`.
 | amdxc64.dll (M11, D857) | `0x3FF8_3F00_0000` |
 | wtsapi32.dll (M11, D858) | `0x3FF8_4000_0000` |
 | uiautomationcore.dll (M11, D858) | `0x3FF8_4100_0000` |
+| cryptsp.dll (M11, D880) | `0x3FF8_4200_0000` |
 
 One guest program is built with the DLLs: `steam.exe` (M11, D837), with a
 preferred base of `0x1_4000_0000`, a program's usual base. It is a console
@@ -805,7 +806,8 @@ glslang.exe's inlined code also reads was checked against its machine code.
   `fwrite`, `fread`, `fputc`, `fgetc`, `ungetc`, `_fseeki64`, `_ftelli64`,
   `setvbuf`, `_lock_file`, `_unlock_file`, and since D796
   `___lc_codepage_func`, `___mb_cur_max_func`, `___lc_locale_name_func`,
-  `_errno`) and vcruntime140 (`_CxxThrowException`, `__std_exception_copy`,
+  `_errno`, and since D881 `setlocale`, `localeconv`, `__pctype_func`,
+  `rand_s`, `strftime`) and vcruntime140 (`_CxxThrowException`, `__std_exception_copy`,
   `__std_exception_destroy`, and since D796 `__uncaught_exception`).
 - **Entry point:** at process attach, the `_Lockit` locks, the classic
   locale, the error categories, then `cin`, `cout`, `cerr`.
@@ -830,6 +832,9 @@ glslang.exe's inlined code also reads was checked against its machine code.
 | `_Yarn<wchar_t>` (`xlocinfo`, D796) | 10 | 0 `_Myptr`; 8 `_Nul` (u16) |
 | `_Locinfo` (`xlocinfo`, D796) | 68 | 0 `_Lock`; 8 `_Days`; 18 `_Months` (`_Yarn<char>`); 28 `_W_Days`; 38 `_W_Months` (`_Yarn<wchar_t>`); 48 `_Oldlocname`; 58 `_Newlocname` |
 | `_Cvtvec` (`xlocinfo.h`, D796) | 2C | 0 `_Page` (u32); 4 `_Mbcurmax` (u32); 8 `_Isclocale` (int); C `_Isleadbyte` (32 bytes, a bit per byte value) |
+| `_Ctypevec` (`xlocinfo.h`, D881) | 20 | 0 `_Page` (u32); 8 `_Table`; 10 `_Delfl` (int); 18 `_LocaleName` |
+| `ctype<char>` (`xlocale`, D881) | 30 | `facet`; 10 `_Ctype` (`_Ctypevec`: `_Table` at 18, as Microsoft's accessor `ctype<char>::table` reads it) |
+| `ostreambuf_iterator<char>` (`iterator`, D881) | 10 | 0 `_Failed` (bool); 8 `_Strbuf` |
 | `_MP_arr` (`random`, D796) | 28 | five `unsigned long long`; the contents between calls are msvcp140's own (D796) |
 | `exception` (`vcruntime_exception.h`, D165) | 18 | 0 vfptr; 8 `_What`; 10 `_DoFree` |
 | `system_error`, `ios_base::failure` (`system_error`, `xiosbase`) | 28 | `exception`; 18 `_Mycode._Myval`; 20 `_Mycode._Mycat` |
@@ -846,7 +851,12 @@ glslang.exe's inlined code also reads was checked against its machine code.
   `basic_filebuf` and `basic_stringbuf` tables agree). A facet: 0
   destructor, 1 `_Incref`, 2 `_Decref`; `codecvt` adds 3
   `do_always_noconv`, 4 `do_max_length`, 5 `do_encoding`, 6 `do_in`, 7
-  `do_out`, 8 `do_unshift`, 9 `do_length`. `error_category`: 0 destructor, 1
+  `do_out`, 8 `do_unshift`, 9 `do_length`; `ctype<char>` (D881) adds 3
+  `do_tolower(char *, const char *)`, 4 `do_tolower(char)`, 5 and 6 the
+  same for `do_toupper`, 7 `do_widen` of a range, 8 `do_widen(char)`, 9
+  `do_narrow` of a range, 10 `do_narrow(char, char)`; `time_put<char>`
+  (D881) adds 3 `do_put`. Both orders were read from the exported `??_7`
+  vftables of Microsoft's msvcp140.dll 14.51.36247.0. `error_category`: 0 destructor, 1
   `name`, 2 `message`, 3 `default_error_condition`, 4
   `equivalent(const error_code&, int)`, 5 `equivalent(int, const
   error_condition&)` (overloads in reverse order). An exception: 0
@@ -856,8 +866,8 @@ glslang.exe's inlined code also reads was checked against its machine code.
 - **D796's four rows** (`_Yarn<wchar_t>`, `_Locinfo`, `_Cvtvec`,
   `_MP_arr`) are inferred from the public headers' declarations as
   remembered, not checked against the pinned commit nor against a game's
-  machine code: the programs that call them (God of War 2018 and
-  Ragnarok) were not disassembled.
+  machine code: the programs that call them (a target program 2018 and
+  target program) were not disassembled.
 - **Virtual base tables:** `{0, offset of basic_ios from the vbptr}`: 0x10
   (ostream), 0x18 (istream), 0x20 and 0x10 (iostream's two vbptrs).
 - **Calling forms.** A constructor of a class with a virtual base takes the

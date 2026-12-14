@@ -1,0 +1,12 @@
+# M11, D880: the functions The Witcher 3's own DLLs import that D880
+# implements: kernelbase's absolute descriptor and ACL functions, the
+# event log's writer, the service manager over an empty database, five
+# ANSI NLS forms, GetAdaptersAddresses, cryptsp.dll's forwarders and
+# msvcp140's std::clog (tests/guest-progs/m11_witcher3_gaps.c).
+# Self-checking: FAIL lines where minwine differs from the expectation;
+# "observe" lines are D880's inferred answers. No native run yet.
+exe = m11_witcher3_gaps.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

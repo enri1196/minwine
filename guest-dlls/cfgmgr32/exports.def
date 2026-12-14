@@ -1,5 +1,5 @@
-; Exports of our cfgmgr32.dll (M10 Witcher 3, D770): the device-node calls
-; XeSS and XeLL import, over minwine's device tree, which has no devices.
+; Exports of our cfgmgr32.dll (M10 target program, D770): the device-node calls
+; a third-party library and a third-party library import, over minwine's device tree, which has no devices.
 LIBRARY cfgmgr32.dll
 EXPORTS
 CM_Get_DevNode_PropertyW
