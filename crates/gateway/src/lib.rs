@@ -47,11 +47,11 @@ fn registry_watcher(nt: std::sync::Weak<Mutex<NtLayer>>, mem: Arc<dyn GuestMemor
     let mut looked = None;
     loop {
         let alive = watch_pass(&store, &mut looked, |_| {
-            let Some(nt) = nt.upgrade() else { return false };
+            let nt = nt.upgrade()?;
             let mut b = nt.lock().unwrap_or_else(|p| p.into_inner());
-            b.poll_registry();
+            let reached = b.poll_registry();
             b.publish_registry(&mut GuestCopy(&*mem));
-            true
+            Some(reached)
         });
         if !alive || nt.strong_count() == 0 {
             return;
@@ -61,23 +61,31 @@ fn registry_watcher(nt: std::sync::Weak<Mutex<NtLayer>>, mem: Arc<dyn GuestMemor
     }
 }
 
-/// One look of the registry watcher (D870): catch the store's hives up with
-/// no NT-layer lock held, then run `locked` (the lock, the delivery and the
-/// publication) only if a hive's sequence moved since the last look that
-/// ran it; `locked` gets the sequences caught up to. A catch-up may wait
-/// for another process's checkpoint; the delivery under the lock then finds
-/// every hive fresh. False if `locked` found the NT layer gone.
+/// One look of the registry watcher (D870, D873): catch the store's hives
+/// up with no NT-layer lock held, then run `locked` (the lock, the delivery
+/// and the publication) only if a hive's sequence differs from what the
+/// last `locked` delivered up to; `locked` gets the sequences caught up to.
+/// A catch-up may wait for another process's checkpoint; the delivery
+/// under the lock then usually finds every hive fresh. `looked` keeps what
+/// `locked` returns, the sequences the delivery reached, so a hive it left
+/// behind is looked at again by the next pass. False if `locked` found the
+/// NT layer gone (`None`).
 fn watch_pass(
     store: &registry::Store,
     looked: &mut Option<[Option<u64>; 3]>,
-    locked: impl FnOnce(&[Option<u64>; 3]) -> bool,
+    locked: impl FnOnce(&[Option<u64>; 3]) -> Option<[Option<u64>; 3]>,
 ) -> bool {
     let now = registry::HiveKind::ALL.map(|k| store.hive(k).sequence().ok());
     if *looked == Some(now) {
         return true;
     }
-    *looked = Some(now);
-    locked(&now)
+    match locked(&now) {
+        Some(reached) => {
+            *looked = Some(reached);
+            true
+        }
+        None => false,
+    }
 }
 
 /// Guarded guest copies for a request's publication (D255).
@@ -521,10 +529,11 @@ mod tests {
         let other = Store::open(&dir, "it").unwrap();
         let mut looked = None;
         let mut locks = Vec::new();
+        // The delivery under the lock reaches what was caught up to.
         let mut pass = |looked: &mut Option<_>| {
             watch_pass(&here, looked, |now| {
                 locks.push(now[HiveKind::User as usize]);
-                true
+                Some(*now)
             })
         };
         assert!(pass(&mut looked), "the first look");
@@ -543,7 +552,48 @@ mod tests {
         assert!(pass(&mut looked), "nothing moved again");
         assert_eq!(locks.len(), 2, "{locks:?}");
         assert_eq!(locks[1], Some(committed), "caught up before the lock");
-        assert!(!watch_pass(&here, &mut None, |_| false), "the NT layer is gone");
+        assert!(!watch_pass(&here, &mut None, |_| None), "the NT layer is gone");
+        drop((here, other));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// D873: a hive the delivery under the lock left behind (its sequence
+    /// could not be read there) is looked at again: the next pass locks,
+    /// though the watcher's own catch-up saw nothing new.
+    #[test]
+    fn a_hive_the_locked_delivery_left_behind_locks_again() {
+        use registry::{HiveKind, Store};
+        let dir = std::env::temp_dir().join(format!("minwine-gateway-{}-behind", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let here = Store::open(&dir, "it").unwrap();
+        let other = Store::open(&dir, "it").unwrap();
+        let mut looked = None;
+        let user = HiveKind::User as usize;
+        assert!(watch_pass(&here, &mut looked, |now| Some(*now)), "the first look");
+        let name: Vec<u16> = "Behind".encode_utf16().collect();
+        other.hive(HiveKind::User).write(|t| t.create_key(registry::ROOT, &name, None, 0).map(|_| ())).unwrap();
+        let committed = other.hive(HiveKind::User).sequence().unwrap();
+        // The delivery could not read the user hive: it stays behind.
+        let mut locks = 0;
+        assert!(watch_pass(&here, &mut looked, |now| {
+            locks += 1;
+            assert_eq!(now[user], Some(committed), "caught up before the lock");
+            let mut reached = *now;
+            reached[user] = None;
+            Some(reached)
+        }));
+        // Nothing new outside the lock, yet the next pass locks again, and
+        // that delivery reaches the commit.
+        assert!(watch_pass(&here, &mut looked, |now| {
+            locks += 1;
+            Some(*now)
+        }));
+        assert!(watch_pass(&here, &mut looked, |now| {
+            locks += 1;
+            Some(*now)
+        }));
+        assert_eq!(locks, 2, "the hive left behind locks once more, then nothing moved");
+        assert_eq!(looked.map(|l| l[user]), Some(Some(committed)));
         drop((here, other));
         std::fs::remove_dir_all(dir).unwrap();
     }

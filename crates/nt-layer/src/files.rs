@@ -2621,6 +2621,8 @@ pub struct StatOp {
     path: NtPath,
     info: u64,
     full: bool,
+    /// The share catalog's delete events before the lookup (D872).
+    seen: u64,
 }
 
 /// A path's host metadata, for [`finish_attributes`] under the lock.
@@ -2630,13 +2632,16 @@ pub struct Statted {
     sparse: bool,
     info: u64,
     full: bool,
+    path: NtPath,
+    seen: u64,
 }
 
 impl StatOp {
     pub(crate) fn run(self) -> crate::Unblocked {
-        match self.vfs.stat_sparse(&self.path) {
+        let StatOp { vfs, path, info, full, seen } = self;
+        match vfs.stat_sparse(&path) {
             Ok((m, sparse)) => {
-                crate::Unblocked::Finish(crate::Finish::Stat(Statted { m, sparse, info: self.info, full: self.full }))
+                crate::Unblocked::Finish(crate::Finish::Stat(Statted { m, sparse, info, full, path, seen }))
             }
             Err(s) => crate::Unblocked::Reply(NtReply::Status(s)),
         }
@@ -2649,18 +2654,32 @@ pub(crate) fn path_attributes(b: &NtLayer, path: NtPath, info: u64, full: bool) 
         NtPath::NullDevice | NtPath::NamedPipeRoot | NtPath::CngDevice | NtPath::Console(_) => {
             Err(NtStatus::INVALID_DEVICE_REQUEST)
         }
-        NtPath::File { .. } => Ok(StatOp { vfs: b.vfs.clone(), path, info, full }),
+        NtPath::File { .. } => {
+            // A catalog made after this sees its events from 0 (D872).
+            let seen = b.share.as_ref().map_or(0, |c| c.events());
+            Ok(StatOp { vfs: b.vfs.clone(), path, info, full, seen })
+        }
     }
 }
 
 /// The metadata `NtQueryAttributesFile` reports, under the NT-layer lock
 /// again, after the host lookup.
 pub(crate) fn finish_attributes(b: &mut NtLayer, s: Statted) -> Result<NtReply, NtStatus> {
-    let Statted { m, sparse, info, full } = s;
+    let Statted { mut m, mut sparse, info, full, path, seen } = s;
     // A file whose delete is pending is not found by name: `STATUS_DELETE_PENDING`
     // (D292, D295). Without a catalog there is nothing to say.
     if let Ok(cat) = b.catalog() {
-        match cat.check_name((m.dev(), m.ino())) {
+        let checked = match cat.check_name_since((m.dev(), m.ino()), seen) {
+            Some(checked) => checked,
+            // A delete of this process was set, cleared or carried out
+            // since the lookup began: the lookup again, under the lock, as
+            // before D867 (D872).
+            None => {
+                (m, sparse) = b.vfs.stat_sparse(&path)?;
+                cat.check_name((m.dev(), m.ino()))
+            }
+        };
+        match checked {
             Ok(()) => {}
             Err(crate::share::Refused::Gone) => return Err(NtStatus::OBJECT_NAME_NOT_FOUND),
             Err(crate::share::Refused::Status(s)) => return Err(s),

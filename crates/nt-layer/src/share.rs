@@ -22,7 +22,7 @@ use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{FileExt, MetadataExt};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use nt_types::NtStatus;
@@ -253,6 +253,11 @@ pub struct Catalog {
     slot: u32,
     /// The member left (process exit): its records are gone.
     left: AtomicBool,
+    /// This process's delete events (D872): bumped under the catalog lock
+    /// when a delete disposition is set or cleared, a delete-on-close file
+    /// object closes, or a pending delete unlinks a name. Process-local,
+    /// not in the shared map.
+    events: AtomicU64,
 }
 
 fn not_ready<E>(_: E) -> NtStatus {
@@ -331,7 +336,8 @@ impl Catalog {
         init(&file)?;
         let map = SharedMap::map(file.as_fd(), LEN).map_err(not_ready)?;
         let mine = sys::shm::reopen(file.as_fd()).map_err(not_ready)?;
-        let mut cat = Catalog { map, file, mine, slot: u32::MAX, left: AtomicBool::new(false) };
+        let mut cat =
+            Catalog { map, file, mine, slot: u32::MAX, left: AtomicBool::new(false), events: AtomicU64::new(0) };
         let slot = {
             let g = cat.lock()?;
             g.sweep_all();
@@ -448,13 +454,26 @@ impl Catalog {
     /// `Ok` unless its delete is pending. A delete a dead process left is
     /// carried out here ([`Refused::Gone`], D295).
     pub fn check_name(&self, id: (u64, u64)) -> Result<(), Refused> {
-        let g = self.lock()?;
-        let Some(i) = g.find(id) else { return Ok(()) };
-        if g.get(Locked::e(i) + F_FLAGS) & E_PENDING == 0 {
-            return Ok(());
-        }
-        g.sweep_entry(id);
-        Err(if g.find(id).is_some() { Refused::Status(NtStatus::DELETE_PENDING) } else { Refused::Gone })
+        self.lock()?.check_name(id)
+    }
+
+    /// How many delete events this process has had (D872): a path query
+    /// records it before its host lookup.
+    pub fn events(&self) -> u64 {
+        self.events.load(Ordering::Acquire)
+    }
+
+    /// [`Catalog::check_name`] for a host lookup made when
+    /// [`Catalog::events`] was `seen`: `None`, with nothing checked, when a
+    /// delete event of this process came between (D872), and the lookup
+    /// must be made again.
+    pub fn check_name_since(&self, id: (u64, u64), seen: u64) -> Option<Result<(), Refused>> {
+        let g = match self.lock() {
+            Ok(g) => g,
+            Err(s) => return Some(Err(Refused::Status(s))),
+        };
+        // Read under the catalog lock, which every bump holds.
+        (self.events() == seen).then(|| g.check_name(id))
     }
 
     /// May a rename replace the file `id` (D292 rule 12)? Not while any
@@ -550,6 +569,21 @@ impl Locked<'_> {
     }
     fn set64(&self, off: usize, v: u64) {
         self.0.map.u64_at(off).store(v, Ordering::Relaxed)
+    }
+
+    /// A delete event of this process (D872), under the lock.
+    fn bump(&self) {
+        self.0.events.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// [`Catalog::check_name`], locked.
+    fn check_name(&self, id: (u64, u64)) -> Result<(), Refused> {
+        let Some(i) = self.find(id) else { return Ok(()) };
+        if self.get(Self::e(i) + F_FLAGS) & E_PENDING == 0 {
+            return Ok(());
+        }
+        self.sweep_entry(id);
+        Err(if self.find(id).is_some() { Refused::Status(NtStatus::DELETE_PENDING) } else { Refused::Gone })
     }
 
     fn ident(&self, i: u32) -> (u64, u64) {
@@ -752,12 +786,14 @@ impl Locked<'_> {
         let e = Self::e(i);
         if flags & R_DOC != 0 {
             self.set(e + F_FLAGS, self.get(e + F_FLAGS) | E_DOC);
+            self.bump();
         }
         if flags & R_POSIX != 0 {
             // The name goes with the setter's close; the file stays open
             // for the others (rule 8).
             self.unlink_name(i);
             self.set(e + F_FLAGS, self.get(e + F_FLAGS) & !E_POSIX);
+            self.bump();
         }
         // Unlinked first, then cleared (D295).
         let mut prev: Option<u32> = None;
@@ -778,6 +814,7 @@ impl Locked<'_> {
         if self.get(e + F_HEAD) == 0 {
             if self.get(e + F_FLAGS) & (E_DISP | E_DOC) != 0 {
                 self.unlink_name(i);
+                self.bump();
             }
             self.free_entry(i);
         }
@@ -906,6 +943,7 @@ impl Locked<'_> {
             if let Some(i) = self.find(id) {
                 if self.get(Self::e(i) + F_FLAGS) & (E_DISP | E_DOC) != 0 {
                     self.unlink_name(i);
+                    self.bump();
                 }
                 self.free_entry(i);
             }
@@ -1000,6 +1038,7 @@ impl Rec {
                     flags &= !E_POSIX;
                 }
                 g.set(e + F_FLAGS, flags);
+                g.bump();
                 return Ok(());
             }
             g.name(g.get(o + R_FILE), path.ok_or(NtStatus::ACCESS_DENIED)?)?;
@@ -1009,6 +1048,7 @@ impl Rec {
             } else {
                 g.set(e + F_FLAGS, g.get(e + F_FLAGS) | E_DISP);
             }
+            g.bump();
             Ok(())
         })
     }

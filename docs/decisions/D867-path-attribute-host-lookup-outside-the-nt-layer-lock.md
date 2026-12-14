@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-13
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D872
 - **Superseded by:** —
 
 `NtQueryAttributesFile` and `NtQueryFullAttributesFile` normalize their name under the NT-layer lock, run the host lookup (`Vfs::stat_sparse`) without it, and take the lock again only for the share catalog's delete-pending check (D292, D295) and the reply. The lookup runs in a `Blocking::Stat` op that holds an `Arc<Vfs>`. A name that is missing or refused ends at the lookup and does not take the lock a second time.

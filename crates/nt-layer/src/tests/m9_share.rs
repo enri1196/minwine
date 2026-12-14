@@ -470,6 +470,76 @@ fn a_path_query_checks_delete_pending_after_its_host_lookup() {
     assert_eq!(records(&mut a), (0, 0));
 }
 
+/// D872: a delete event of the process between a path query's host lookup
+/// and its catalog check makes the check look the name up again, under the
+/// lock; without one the query ends as before.
+#[test]
+fn a_delete_event_during_a_path_query_repeats_its_lookup() {
+    let (mut a, _b) = pair("stat-again");
+    let lookup = |t: &mut T, rel: &str| {
+        t.set_name(0, &format!(r"\??\C:\{}", rel.replace('/', r"\")));
+        let call = RawCall::new(Sysno::NtQueryAttributesFile, &[OA, BUF]);
+        let req = nt_abi::decode(&call, &t.m, &Limits::default()).unwrap();
+        match t.b.dispatch(&CTX, req) {
+            Handled::Block(op @ Blocking::Stat(_)) => match op.run() {
+                Unblocked::Finish(f) => f,
+                other => panic!("{other:?}"),
+            },
+            other => panic!("{other:?}"),
+        }
+    };
+    let success = |r: NtReply| matches!(r, NtReply::Out { status: NtStatus::SUCCESS, .. });
+
+    // Looked up before the process had a catalog; marked and closed
+    // before the check: the name is gone, not found.
+    std::fs::write(host(&a, "work/f"), b"x").unwrap();
+    let f = lookup(&mut a, "work/f");
+    let h = held(&mut a, "work/f", acc::DELETE, ALL);
+    assert_eq!(disposition(&mut a, h, dx::DELETE), NtStatus::SUCCESS);
+    a.close(h);
+    assert_eq!(a.b.finish(&CTX, f), NtReply::Status(NtStatus::OBJECT_NAME_NOT_FOUND));
+    assert!(!host(&a, "work/f").exists());
+
+    // Marked before the lookup, closed between the lookup and the check.
+    std::fs::write(host(&a, "work/f"), b"x").unwrap();
+    let h = held(&mut a, "work/f", acc::DELETE, ALL);
+    assert_eq!(disposition(&mut a, h, dx::DELETE), NtStatus::SUCCESS);
+    let f = lookup(&mut a, "work/f");
+    a.close(h);
+    assert_eq!(a.b.finish(&CTX, f), NtReply::Status(NtStatus::OBJECT_NAME_NOT_FOUND));
+
+    // Marked between the lookup and the check: still there, pending.
+    std::fs::write(host(&a, "work/f"), b"x").unwrap();
+    let h = held(&mut a, "work/f", acc::DELETE, ALL);
+    let f = lookup(&mut a, "work/f");
+    assert_eq!(disposition(&mut a, h, dx::DELETE), NtStatus::SUCCESS);
+    assert_eq!(a.b.finish(&CTX, f), NtReply::Status(NtStatus::DELETE_PENDING));
+    assert_eq!(disposition(&mut a, h, 0), NtStatus::SUCCESS);
+
+    // Renamed and then marked between the lookup and the check: the old
+    // name is not found, not pending.
+    let f = lookup(&mut a, "work/f");
+    assert_eq!(rename(&mut a, h, "work/g", 0), NtStatus::SUCCESS);
+    assert_eq!(disposition(&mut a, h, dx::DELETE), NtStatus::SUCCESS);
+    assert_eq!(a.b.finish(&CTX, f), NtReply::Status(NtStatus::OBJECT_NAME_NOT_FOUND));
+    assert_eq!(query_attributes(&mut a, "work/g"), NtStatus::DELETE_PENDING);
+    assert_eq!(disposition(&mut a, h, 0), NtStatus::SUCCESS);
+
+    // A rename alone is no delete event: the answer is the lookup's, which
+    // was right when it was made.
+    let f = lookup(&mut a, "work/g");
+    assert_eq!(rename(&mut a, h, "work/f", 0), NtStatus::SUCCESS);
+    assert!(success(a.b.finish(&CTX, f)));
+    a.close(h);
+
+    // No delete event: the lookup's own result, not looked up again (the
+    // host name removed behind the catalog's back is not seen).
+    let f = lookup(&mut a, "work/f");
+    std::fs::remove_file(host(&a, "work/f")).unwrap();
+    assert!(success(a.b.finish(&CTX, f)));
+    assert_eq!(records(&mut a), (0, 0));
+}
+
 /// `FileLinkInformation` to the NT path `path` (`ReplaceIfExists` as the
 /// union's low byte).
 fn link_nt(t: &mut T, h: Handle, path: &str, replace: bool) -> NtStatus {

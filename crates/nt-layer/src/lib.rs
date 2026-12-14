@@ -1031,9 +1031,11 @@ impl NtLayer {
     }
 
     /// Another process may have changed the registry: catch up and
-    /// complete what it matches (the watcher thread, D306).
-    pub fn poll_registry(&mut self) {
-        self.registry.check();
+    /// complete what it matches (the watcher thread, D306). The sequence
+    /// each store hive was delivered up to, `None` for a hive left behind
+    /// (D873).
+    pub fn poll_registry(&mut self) -> [Option<u64>; 3] {
+        self.registry.check()
     }
 
     /// The store whose change counter the watcher thread sleeps on, once a

@@ -117,20 +117,25 @@ impl Registry {
 
     /// Catch the store's hives up and deliver what changed since the last
     /// look: after this process's own commits, and when the watcher thread
-    /// wakes for another process's (D306).
-    pub(crate) fn check(&mut self) {
-        let Some(store) = self.opened_store().cloned() else { return };
+    /// wakes for another process's (D306). The sequence each hive was
+    /// delivered up to, `None` for a hive whose sequence could not be read
+    /// (left behind, D873).
+    pub(crate) fn check(&mut self) -> [Option<u64>; 3] {
+        let mut reached = [None; 3];
+        let Some(store) = self.opened_store().cloned() else { return reached };
         if self.watched.iter().all(|w| w.strong_count() == 0) {
             // Nobody watches: just follow the sequence.
             for k in HiveKind::ALL {
-                self.seen[k as usize] = store.hive(k).sequence().unwrap_or(self.seen[k as usize]);
+                reached[k as usize] = store.hive(k).sequence().ok();
+                self.seen[k as usize] = reached[k as usize].unwrap_or(self.seen[k as usize]);
             }
-            return;
+            return reached;
         }
         for k in HiveKind::ALL {
             let h = store.hive(k);
             let since = self.seen[k as usize];
             let Ok(now) = h.sequence() else { continue };
+            reached[k as usize] = Some(now);
             if now == since {
                 continue;
             }
@@ -142,6 +147,7 @@ impl Registry {
             }
             self.seen[k as usize] = now;
         }
+        reached
     }
 
     /// The last handle of `k` closed: its armed request completes with

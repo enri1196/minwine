@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-14
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D873
 - **Superseded by:** —
 
 When the registry watcher thread (D306) wakes, it catches the store's three hives up before it takes the NT-layer lock. It then takes the lock only if a hive's sequence moved since the last look that took it. Under the lock it delivers and publishes as before, and finds every hive already fresh. A wake that changed nothing, such as the one-second timeout of an idle wait, no longer takes the lock. The user approved this on 2026-12-14.

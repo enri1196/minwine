@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-859 entries: 848 active, 11 superseded.
+861 entries: 850 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -879,10 +879,12 @@ is in `claude.md`, section "Decisions".
 | D864 | M11: UCRT's T size prefix with s and c takes the format string's width | active | M11 | — | — | [D864-m11-ucrt-s-t-size-prefix-with-s-and-c-takes-the-format-string-s-width.md](D864-m11-ucrt-s-t-size-prefix-with-s-and-c-takes-the-format-string-s-width.md) |
 | D865 | M11: the CRT functions mfc140u imports: heap in place, wide and multibyte strings, wide stream text, secure conversions | active | M11 | — | — | [D865-m11-the-crt-functions-mfc140u-imports-heap-in-place-wide-and-multibyte-strings-wide-stream-text-secure-conversions.md](D865-m11-the-crt-functions-mfc140u-imports-heap-in-place-wide-and-multibyte-strings-wide-stream-text-secure-conversions.md) |
 | D866 | Each Steam launch writes minwine's output to a log file in the prefix, and vkd3d-proton logs beside DXVK (amends D813, D823) | active | M11 | — | — | [D866-each-steam-launch-writes-minwine-s-output-to-a-log-file-in-the-prefix-and-vkd3d-proton-logs-beside-dxvk-amends-d813-d823.md](D866-each-steam-launch-writes-minwine-s-output-to-a-log-file-in-the-prefix-and-vkd3d-proton-logs-beside-dxvk-amends-d813-d823.md) |
-| D867 | A path attribute query looks up the host without the NT-layer lock | active | M11 | — | — | [D867-path-attribute-host-lookup-outside-the-nt-layer-lock.md](D867-path-attribute-host-lookup-outside-the-nt-layer-lock.md) |
+| D867 | A path attribute query looks up the host without the NT-layer lock | active | M11 | D872 | — | [D867-path-attribute-host-lookup-outside-the-nt-layer-lock.md](D867-path-attribute-host-lookup-outside-the-nt-layer-lock.md) |
 | D868 | A reply's outputs are written under one ownership lease (amends D312) | active | M11 | D871 | — | [D868-a-reply-s-outputs-are-written-under-one-ownership-lease.md](D868-a-reply-s-outputs-are-written-under-one-ownership-lease.md) |
 | D869 | The reactor is woken after the NT-layer lock is released (amends D257) | active | M11 | — | — | [D869-the-reactor-is-woken-after-the-nt-layer-lock-is-released.md](D869-the-reactor-is-woken-after-the-nt-layer-lock-is-released.md) |
-| D870 | The registry watcher catches up outside the NT-layer lock (amends D306) | active | M11 | — | — | [D870-the-registry-watcher-catches-up-outside-the-nt-layer-lock.md](D870-the-registry-watcher-catches-up-outside-the-nt-layer-lock.md) |
+| D870 | The registry watcher catches up outside the NT-layer lock (amends D306) | active | M11 | D873 | — | [D870-the-registry-watcher-catches-up-outside-the-nt-layer-lock.md](D870-the-registry-watcher-catches-up-outside-the-nt-layer-lock.md) |
 | D871 | Guest writes inside a remembered run skip the ownership lease (amends D92, D312, D868) | active | M11 | — | — | [D871-guest-writes-inside-a-remembered-run-skip-the-ownership-lease.md](D871-guest-writes-inside-a-remembered-run-skip-the-ownership-lease.md) |
+| D872 | A path query looks up again after a delete event of its process (amends D867) | active | M11 | — | — | [D872-a-path-query-looks-up-again-after-a-delete-event-of-its-process.md](D872-a-path-query-looks-up-again-after-a-delete-event-of-its-process.md) |
+| D873 | The registry watcher remembers what its locked delivery reached (amends D870) | active | M11 | — | — | [D873-the-registry-watcher-remembers-what-its-locked-delivery-reached.md](D873-the-registry-watcher-remembers-what-its-locked-delivery-reached.md) |
 
 <!-- index:end -->
