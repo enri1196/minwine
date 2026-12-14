@@ -38,19 +38,46 @@ pub trait NtGateway: Send + Sync {
     fn call(&self, ctx: CallCtx, call: &RawCall) -> Completion;
 }
 
-/// The registry watcher (D306): sleep on the store's change counter, then
-/// catch up and publish what another process's commit completed. Ends when
-/// the NT layer is gone.
+/// The registry watcher (D306, D870): sleep on the store's change counter,
+/// then catch up and publish what another process's commit completed. Ends
+/// when the NT layer is gone.
 fn registry_watcher(nt: std::sync::Weak<Mutex<NtLayer>>, mem: Arc<dyn GuestMemory>, store: Arc<registry::Store>) {
+    // Read before the first look: a commit after it wakes the wait below.
     let mut seen = store.change_counter();
+    let mut looked = None;
     loop {
+        let alive = watch_pass(&store, &mut looked, |_| {
+            let Some(nt) = nt.upgrade() else { return false };
+            let mut b = nt.lock().unwrap_or_else(|p| p.into_inner());
+            b.poll_registry();
+            b.publish_registry(&mut GuestCopy(&*mem));
+            true
+        });
+        if !alive || nt.strong_count() == 0 {
+            return;
+        }
         store.wait_change(seen, std::time::Duration::from_secs(1));
         seen = store.change_counter();
-        let Some(nt) = nt.upgrade() else { return };
-        let mut b = nt.lock().unwrap_or_else(|p| p.into_inner());
-        b.poll_registry();
-        b.publish_registry(&mut GuestCopy(&*mem));
     }
+}
+
+/// One look of the registry watcher (D870): catch the store's hives up with
+/// no NT-layer lock held, then run `locked` (the lock, the delivery and the
+/// publication) only if a hive's sequence moved since the last look that
+/// ran it; `locked` gets the sequences caught up to. A catch-up may wait
+/// for another process's checkpoint; the delivery under the lock then finds
+/// every hive fresh. False if `locked` found the NT layer gone.
+fn watch_pass(
+    store: &registry::Store,
+    looked: &mut Option<[Option<u64>; 3]>,
+    locked: impl FnOnce(&[Option<u64>; 3]) -> bool,
+) -> bool {
+    let now = registry::HiveKind::ALL.map(|k| store.hive(k).sequence().ok());
+    if *looked == Some(now) {
+        return true;
+    }
+    *looked = Some(now);
+    locked(&now)
 }
 
 /// Guarded guest copies for a request's publication (D255).
@@ -479,6 +506,45 @@ mod tests {
         assert_eq!(reply.recv_timeout(Duration::from_secs(5)).unwrap(), Completion::Park);
         worker.join().unwrap();
         assert_eq!(gateway.with_nt_layer(|nt| nt.register_thread(0, 0, 0, 0)), Err(NtStatus::PROCESS_IS_TERMINATING));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// D870: the watcher takes the NT-layer lock for its first look and for
+    /// another process's commit, never for a wake that changed nothing, and
+    /// the hives are caught up before the lock.
+    #[test]
+    fn the_watcher_locks_only_when_a_hive_moved() {
+        use registry::{HiveKind, Store};
+        let dir = std::env::temp_dir().join(format!("minwine-gateway-{}-watch", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let here = Store::open(&dir, "it").unwrap();
+        let other = Store::open(&dir, "it").unwrap();
+        let mut looked = None;
+        let mut locks = Vec::new();
+        let mut pass = |looked: &mut Option<_>| {
+            watch_pass(&here, looked, |now| {
+                locks.push(now[HiveKind::User as usize]);
+                true
+            })
+        };
+        assert!(pass(&mut looked), "the first look");
+        assert!(pass(&mut looked), "nothing moved");
+        let name: Vec<u16> = "Watched".encode_utf16().collect();
+        let value: Vec<u16> = "v".encode_utf16().collect();
+        other
+            .hive(HiveKind::User)
+            .write(|t| {
+                let (k, _) = t.create_key(registry::ROOT, &name, None, 0)?;
+                t.set_value(k, &value, 4, &1u32.to_le_bytes())
+            })
+            .unwrap();
+        let committed = other.hive(HiveKind::User).sequence().unwrap();
+        assert!(pass(&mut looked), "another process committed");
+        assert!(pass(&mut looked), "nothing moved again");
+        assert_eq!(locks.len(), 2, "{locks:?}");
+        assert_eq!(locks[1], Some(committed), "caught up before the lock");
+        assert!(!watch_pass(&here, &mut None, |_| false), "the NT layer is gone");
+        drop((here, other));
         std::fs::remove_dir_all(dir).unwrap();
     }
     mod apc;
