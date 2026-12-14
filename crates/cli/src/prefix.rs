@@ -295,19 +295,51 @@ impl Prefix {
 
     /// Install complete copies only when the name is absent. Atomic link
     /// publication tolerates concurrent launchers; existing DLLs stay intact.
-    pub fn install(&self, source: &Path) -> io::Result<()> {
+    /// Returns a line for each DLL the run will lack (in neither place) and
+    /// each kept DLL that differs from `source`'s copy, for the user.
+    pub fn install(&self, source: &Path) -> io::Result<Vec<String>> {
+        let (mut missing, mut differ) = (Vec::new(), Vec::new());
         for name in ["ntdll.dll", "kernelbase.dll", "kernel32.dll", "user32.dll", "ucrtbase.dll", "msvcrt.dll"] {
-            if present(&self.system32, name)? {
-                continue;
-            }
             let bytes = match fs::read(source.join(name)) {
-                Ok(b) => b,
-                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                Ok(b) => Some(b),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => None,
                 Err(e) => return Err(e),
             };
-            publish(&self.system32, name, &bytes)?;
+            let kept = fs::read_dir(&self.system32)?
+                .flatten()
+                .find(|e| e.file_name().to_str().is_some_and(|n| n.eq_ignore_ascii_case(name)))
+                .map(|e| e.path());
+            match (kept, bytes) {
+                (Some(path), Some(bytes)) => {
+                    if fs::read(&path)? != bytes {
+                        differ.push(name);
+                    }
+                }
+                (Some(_), None) => {}
+                (None, Some(bytes)) => publish(&self.system32, name, &bytes)?,
+                (None, None) => missing.push(name),
+            }
         }
-        Ok(())
+        let mut notes = Vec::new();
+        if !missing.is_empty() {
+            notes.push(format!(
+                "{} in neither {} nor the prefix's System32 ({}); build the guest DLLs with `cargo xtask guest-dlls` \
+                 or pass --system32 DIR",
+                missing.join(", "),
+                source.display(),
+                self.system32.display()
+            ));
+        }
+        if !differ.is_empty() {
+            notes.push(format!(
+                "the prefix's copies of {} differ from the build in {} and are kept; pass --system32 {} to run the \
+                 built DLLs",
+                differ.join(", "),
+                source.display(),
+                source.display()
+            ));
+        }
+        Ok(notes)
     }
 
     /// The Steam client bridge's DLLs and the `steam.exe` helper (D837) in
@@ -565,6 +597,42 @@ mod tests {
         assert!(p.install_steam_client(&source, Some(b"valve 2")).unwrap());
         assert_eq!(fs::read(&dll).unwrap(), b"valve 2", "a Steam update is taken at the next launch");
         assert!(!is_pe32plus_dll(b"valve"));
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    /// The guest DLLs: installed where missing, kept when present, and a
+    /// note for each one the run will lack or that differs from the build.
+    #[test]
+    fn the_guest_dlls_are_installed_where_missing_and_differences_are_noted() {
+        let base = std::env::temp_dir().join(format!("minwine-prefix-install-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let p = Prefix::new(&base, Some("tester")).unwrap();
+        let source = base.join("build");
+        fs::create_dir_all(&source).unwrap();
+        let notes = p.install(&source).unwrap();
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(
+            notes[0].starts_with(
+                "ntdll.dll, kernelbase.dll, kernel32.dll, user32.dll, ucrtbase.dll, msvcrt.dll in neither "
+            ),
+            "{notes:?}"
+        );
+        let names = ["ntdll.dll", "kernelbase.dll", "kernel32.dll", "user32.dll", "ucrtbase.dll", "msvcrt.dll"];
+        for name in names {
+            fs::write(source.join(name), b"one").unwrap();
+        }
+        assert_eq!(p.install(&source).unwrap(), Vec::<String>::new());
+        assert_eq!(fs::read(p.drive_c.join("Windows/System32/ntdll.dll")).unwrap(), b"one");
+        fs::write(source.join("ntdll.dll"), b"two").unwrap();
+        let notes = p.install(&source).unwrap();
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(
+            notes[0].starts_with("the prefix's copies of ntdll.dll differ from ")
+                && notes[0].ends_with("the built DLLs")
+        );
+        assert_eq!(fs::read(p.drive_c.join("Windows/System32/ntdll.dll")).unwrap(), b"one", "existing names are kept");
+        fs::remove_file(source.join("kernel32.dll")).unwrap();
+        assert_eq!(p.install(&source).unwrap().len(), 1, "a kept DLL the build lacks is no note");
         fs::remove_dir_all(base).unwrap();
     }
 

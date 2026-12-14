@@ -485,14 +485,18 @@ impl Drop for Reactor {
 /// Queue a command and wake the thread; the command back if the reactor
 /// does not run or the queue is full.
 fn push(shared: &Shared, c: Command) -> Result<(), Command> {
-    {
-        let mut q = lock(&shared.queue);
-        if q.run != Run::Running || q.commands.len() >= QUEUE_CAPACITY {
-            return Err(c);
-        }
-        q.commands.push_back(c);
-    }
+    push_unwoken(shared, c)?;
     let _ = sys::notify::signal(&shared.wake);
+    Ok(())
+}
+
+/// [`push`] without the eventfd write: the caller signals later.
+fn push_unwoken(shared: &Shared, c: Command) -> Result<(), Command> {
+    let mut q = lock(&shared.queue);
+    if q.run != Run::Running || q.commands.len() >= QUEUE_CAPACITY {
+        return Err(c);
+    }
+    q.commands.push_back(c);
     Ok(())
 }
 
@@ -546,11 +550,21 @@ impl Executor for Handle {
     }
 
     fn submit(&self, job: AsyncJob) -> Result<(), (AsyncJob, NtStatus)> {
-        match push(&self.0, Command::Submit(job)) {
+        self.submit_unwoken(job)?;
+        self.wake();
+        Ok(())
+    }
+
+    fn submit_unwoken(&self, job: AsyncJob) -> Result<(), (AsyncJob, NtStatus)> {
+        match push_unwoken(&self.0, Command::Submit(job)) {
             Ok(()) => Ok(()),
             Err(Command::Submit(job)) => Err((job, NtStatus::INSUFFICIENT_RESOURCES)),
             Err(_) => unreachable!("the command given back"),
         }
+    }
+
+    fn wake(&self) {
+        let _ = sys::notify::signal(&self.0.wake);
     }
 
     fn cancel(&self, ticket: CancelTicket) -> bool {

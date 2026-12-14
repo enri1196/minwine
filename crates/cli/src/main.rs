@@ -25,8 +25,10 @@ terminal record on an inherited writable nonblocking pipe, fd >= 3.
 
 Prefixes persist at $HOME/.local/share/minwine/prefix, or --prefix DIR.
 C: maps to drive_c; Z: maps to /. The exe directory is the initial cwd.
-Missing built DLLs are installed into C:\\Windows\\System32; existing names
-are retained. --system32 DIR overrides that directory for development.
+The built DLLs, from ../guest/system32 beside this binary (where `cargo xtask
+guest-dlls` puts them), are installed into C:\\Windows\\System32 where
+missing; existing names are retained, with a note when they differ from the
+build's. --system32 DIR overrides that directory for development.
 --user NAME names the prefix user, whose profile is C:\\Users\\NAME (default:
 $USER, else minwine); a prefix keeps the name it was made with, which its
 registry records. --work-dir DIR maps C:\\work to DIR and selects it as cwd. --keep is a
@@ -374,7 +376,9 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
     if o.system32.is_none()
         && let Some(source) = default_system32()
     {
-        prefix.install(&source)?;
+        for line in prefix.install(&source)? {
+            eprintln!("minwine: {line}");
+        }
     }
     // D787: the Steam client DLL and D837's steam.exe, from the same
     // directory; D790: with the user's own Valve-signed DLL at the client

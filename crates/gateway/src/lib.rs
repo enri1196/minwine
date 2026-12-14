@@ -128,15 +128,25 @@ impl InProcessGateway {
     /// where it must; `None` if the thread must park (D72).
     fn run(&self, ctx: &CallCtx, mut req: NtRequest) -> Option<NtReply> {
         loop {
+            // A read or write the executor takes wakes it after the lock is
+            // released: the wake is a system call (D869).
+            let transfer = matches!(req, NtRequest::ReadFile { .. } | NtRequest::WriteFile { .. });
             let handled = {
                 let mut b = self.lock();
                 if !b.serves(ctx.tid) {
                     return None;
                 }
-                let h = b.dispatch(ctx, req);
+                let h = if transfer {
+                    nt_layer::pending::with_deferred_wake(|| b.dispatch(ctx, req))
+                } else {
+                    b.dispatch(ctx, req)
+                };
                 self.after_dispatch(&mut b);
                 h
             };
+            if transfer {
+                nt_layer::pending::wake_deferred();
+            }
             match handled {
                 Handled::Reply(r) => return Some(r),
                 // A waited request (D361) that must wait is handed to the
@@ -259,7 +269,10 @@ impl InProcessGateway {
         if t.write && data.capacity() <= WRITE_BUFFER_KEEP {
             WRITE_BUFFER.set(data);
         }
-        let status = self.lock().complete_transfer(ctx, outcome?, &mut GuestCopy(&*self.mem));
+        // Bound before the lock: a call that goes down the ordinary path
+        // must not take the NT-layer lock again here for nothing.
+        let outcome = outcome?;
+        let status = self.lock().complete_transfer(ctx, outcome, &mut GuestCopy(&*self.mem));
         Some(status.map_or(Completion::Park, Completion::Return))
     }
 }

@@ -34,6 +34,9 @@ struct Fake {
     refuse_submit: StdMutex<Option<NtStatus>>,
     /// `cancel` cannot take tickets.
     refuse_cancel: StdMutex<bool>,
+    /// Jobs taken by `submit_unwoken`, and the wakes since.
+    unwoken: StdMutex<usize>,
+    wakes: StdMutex<usize>,
 }
 
 impl Executor for Fake {
@@ -49,6 +52,14 @@ impl Executor for Fake {
         }
         self.jobs.lock().unwrap().push(job);
         Ok(())
+    }
+    fn submit_unwoken(&self, job: AsyncJob) -> Result<(), (AsyncJob, NtStatus)> {
+        self.submit(job)?;
+        *self.unwoken.lock().unwrap() += 1;
+        Ok(())
+    }
+    fn wake(&self) {
+        *self.wakes.lock().unwrap() += 1;
     }
     fn cancel(&self, ticket: CancelTicket) -> bool {
         if *self.refuse_cancel.lock().unwrap() {
@@ -179,6 +190,32 @@ fn executor_refusals_fail_the_call_without_a_guest_write() {
     assert!(!t.is_set(e), "reset at submission, not set after an immediate error");
     assert!(t.b.next_user_apc(&CTX).is_none());
     assert!(t.b.requests().is_empty() && t.b.requests().staged() == 0);
+}
+
+/// Inside `with_deferred_wake` a submitted job is queued unwoken and the
+/// executor is woken once, by `wake_deferred`, after the dispatch; outside
+/// it the ordinary `submit` wakes it.
+#[test]
+fn a_deferred_wake_reaches_the_executor_after_the_dispatch() {
+    let (mut t, fake) = T::with_fake("async-defer");
+    let f = t.async_file("work/a.bin", b"abc", RW_ACCESS);
+    let e = t.async_event(true);
+    let st = pending::with_deferred_wake(|| t.rw(Sysno::NtWriteFile, f, e, IOSB, 3, PAST_END));
+    assert_eq!(st, NtStatus::PENDING);
+    assert_eq!((*fake.unwoken.lock().unwrap(), *fake.wakes.lock().unwrap()), (1, 0), "queued, not yet woken");
+    pending::wake_deferred();
+    assert_eq!(*fake.wakes.lock().unwrap(), 1);
+    pending::wake_deferred();
+    assert_eq!(*fake.wakes.lock().unwrap(), 1, "one wake per deferral");
+    assert_eq!(t.rw(Sysno::NtWriteFile, f, e, IOSB + 0x40, 3, PAST_END), NtStatus::PENDING);
+    assert_eq!(*fake.unwoken.lock().unwrap(), 1, "outside a deferral: `submit`");
+    assert_eq!(fake.jobs.lock().unwrap().len(), 2);
+    // A refusal inside a deferral owes no wake.
+    *fake.refuse_submit.lock().unwrap() = Some(NtStatus::INSUFFICIENT_RESOURCES);
+    let st = pending::with_deferred_wake(|| t.rw(Sysno::NtWriteFile, f, e, IOSB + 0x80, 3, PAST_END));
+    assert_eq!(st, NtStatus::INSUFFICIENT_RESOURCES);
+    pending::wake_deferred();
+    assert_eq!(*fake.wakes.lock().unwrap(), 1);
 }
 
 #[test]

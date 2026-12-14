@@ -1,0 +1,126 @@
+diff --git a/crates/gateway/src/lib.rs b/crates/gateway/src/lib.rs
+index ee352320..2845d946 100644
+--- a/crates/gateway/src/lib.rs
++++ b/crates/gateway/src/lib.rs
+@@ -120,8 +120,12 @@ impl InProcessGateway {
+     /// The NT layer, locked. A poisoned lock means a handler panicked
+     /// earlier; the gate has already terminated the
+     /// guest then (plan §4.2), and the state is only read on the way out.
+-    fn lock(&self) -> MutexGuard<'_, NtLayer> {
+-        self.nt_layer.lock().unwrap_or_else(|p| p.into_inner())
++    #[track_caller]
++    fn lock(&self) -> lockstat::Timed<'_> {
++        let line = std::panic::Location::caller().line();
++        let t0 = std::time::Instant::now();
++        let g = self.nt_layer.lock().unwrap_or_else(|p| p.into_inner());
++        lockstat::Timed::new(g, line, t0)
+     }
+ 
+     /// Run a decoded request to its reply, blocking without the NT-layer lock
+@@ -133,6 +137,13 @@ impl InProcessGateway {
+                 if !b.serves(ctx.tid) {
+                     return None;
+                 }
++                b.line = match &req {
++                    NtRequest::RemoveIoCompletion { .. } => 901,
++                    NtRequest::ReadFile { .. } => 902,
++                    NtRequest::WriteFile { .. } => 903,
++                    NtRequest::Close { .. } => 904,
++                    _ => 900,
++                };
+                 let h = b.dispatch(ctx, req);
+                 self.after_dispatch(&mut b);
+                 h
+@@ -209,7 +220,7 @@ impl InProcessGateway {
+ 
+     /// Access NT state for typed host setup, supervision and tests (D93).
+     pub fn with_nt_layer<R>(&self, f: impl FnOnce(&mut NtLayer) -> R) -> R {
+-        f(&mut self.lock())
++        f(&mut *self.lock())
+     }
+ 
+     /// The same adapter the runtime uses for typed in-process setup (D93).
+@@ -475,3 +486,41 @@ mod tests {
+     mod transfer;
+     mod waits;
+ }
++
++/// TEMPORARY lock statistics (throwaway worktree only).
++mod lockstat {
++    use super::*;
++    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
++    const N: usize = 1024;
++    static COUNT: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];
++    static WAIT: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];
++    static HOLD: [AtomicU64; N] = [const { AtomicU64::new(0) }; N];
++    static TOTAL: AtomicU64 = AtomicU64::new(0);
++    pub struct Timed<'a> { g: MutexGuard<'a, NtLayer>, pub line: usize, at: std::time::Instant }
++    impl<'a> Timed<'a> {
++        pub fn new(g: MutexGuard<'a, NtLayer>, line: u32, t0: std::time::Instant) -> Self {
++            let at = std::time::Instant::now();
++            let line = (line as usize).min(N - 1);
++            WAIT[line].fetch_add((at - t0).as_nanos() as u64, Relaxed);
++            Timed { g, line, at }
++        }
++    }
++    impl std::ops::Deref for Timed<'_> { type Target = NtLayer; fn deref(&self) -> &NtLayer { &self.g } }
++    impl std::ops::DerefMut for Timed<'_> { fn deref_mut(&mut self) -> &mut NtLayer { &mut self.g } }
++    impl Drop for Timed<'_> {
++        fn drop(&mut self) {
++            HOLD[self.line].fetch_add(self.at.elapsed().as_nanos() as u64, Relaxed);
++            COUNT[self.line].fetch_add(1, Relaxed);
++            if TOTAL.fetch_add(1, Relaxed) % 50_000 == 49_999 {
++                let mut s = String::from("LOCKSTAT");
++                for i in 0..N {
++                    let c = COUNT[i].load(Relaxed);
++                    if c > 0 {
++                        s += &format!(" L{i}:n={c},wait={},hold={}", WAIT[i].load(Relaxed), HOLD[i].load(Relaxed));
++                    }
++                }
++                eprintln!("{s}");
++            }
++        }
++    }
++}
+diff --git a/crates/runtime/src/io.rs b/crates/runtime/src/io.rs
+index a58ea130..7648c1ff 100644
+--- a/crates/runtime/src/io.rs
++++ b/crates/runtime/src/io.rs
+@@ -492,7 +492,17 @@ fn push(shared: &Shared, c: Command) -> Result<(), Command> {
+         }
+         q.commands.push_back(c);
+     }
++    let t0 = std::time::Instant::now();
+     let _ = sys::notify::signal(&shared.wake);
++    {
++        use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
++        static N: AtomicU64 = AtomicU64::new(0);
++        static T: AtomicU64 = AtomicU64::new(0);
++        let t = T.fetch_add(t0.elapsed().as_nanos() as u64, Relaxed);
++        if N.fetch_add(1, Relaxed) % 50_000 == 49_999 {
++            eprintln!("PUSHSTAT n={} signal_ns_avg={}", N.load(Relaxed), t / N.load(Relaxed));
++        }
++    }
+     Ok(())
+ }
+ 
+@@ -811,6 +821,19 @@ impl Loop {
+     /// the completion queue is read again (shared memory, no system call),
+     /// so a later expiry waits behind at most one publication.
+     fn publish(&mut self, batch: &mut VecDeque<Cqe>, wake: &Holder) -> Result<(), String> {
++        {
++            use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
++            static B: AtomicU64 = AtomicU64::new(0);
++            static C: AtomicU64 = AtomicU64::new(0);
++            static H: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
++            let n = batch.len() as u64;
++            C.fetch_add(n, Relaxed);
++            H[(n as usize).min(5)].fetch_add(1, Relaxed);
++            if B.fetch_add(1, Relaxed) % 20_000 == 19_999 {
++                let h: Vec<u64> = H.iter().map(|x| x.load(Relaxed)).collect();
++                eprintln!("BATCHSTAT batches={} cqes={} hist0..5+={:?}", B.load(Relaxed), C.load(Relaxed), h);
++            }
++        }
+         self.timers_first(batch)?;
+         while let Some(c) = batch.pop_front() {
+             match split(c.user_data) {

@@ -241,6 +241,44 @@ pub struct AsyncJob {
     pub file: std::sync::Arc<crate::FileObject>,
 }
 
+thread_local! {
+    /// Set while [`with_deferred_wake`] runs on this thread.
+    static DEFER_WAKE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The executor owed a wake by a job submitted meanwhile.
+    static OWED_WAKE: std::cell::Cell<Option<std::sync::Arc<dyn Executor>>> = const { std::cell::Cell::new(None) };
+}
+
+/// Run `f` (a dispatch under the NT-layer lock) so that an executor it
+/// hands a job is not woken from inside it: the caller calls
+/// [`wake_deferred`] once the lock is released. Thread-local, so a call
+/// that submits nothing writes no shared state for it.
+pub fn with_deferred_wake<R>(f: impl FnOnce() -> R) -> R {
+    DEFER_WAKE.set(true);
+    let r = f();
+    DEFER_WAKE.set(false);
+    r
+}
+
+/// Wake the executor a job submitted under [`with_deferred_wake`] is owed
+/// to, if any. Called without the NT-layer lock.
+#[inline(never)]
+pub fn wake_deferred() {
+    if let Some(executor) = OWED_WAKE.take() {
+        executor.wake();
+    }
+}
+
+/// Submit `job` to `executor`, waking it now, or, inside
+/// [`with_deferred_wake`], once the caller has released the lock.
+pub(crate) fn submit_job(executor: &std::sync::Arc<dyn Executor>, job: AsyncJob) -> Result<(), (AsyncJob, NtStatus)> {
+    if !DEFER_WAKE.get() {
+        return executor.submit(job);
+    }
+    executor.submit_unwoken(job)?;
+    OWED_WAKE.set(Some(executor.clone()));
+    Ok(())
+}
+
 /// An executor that runs requests after their call has returned
 /// `STATUS_PENDING` (Task 10's io_uring reactor, D257). Its methods are
 /// called under the NT-layer lock: none may wait. It reports each job's one
@@ -253,6 +291,15 @@ pub trait Executor: Send + Sync + std::fmt::Debug {
     /// Take a submitted job. `Err` hands it back: it never began, and the
     /// call fails with the status.
     fn submit(&self, job: AsyncJob) -> Result<(), (AsyncJob, NtStatus)>;
+    /// [`Executor::submit`] without waking the executor's thread: the
+    /// caller calls [`Executor::wake`] once it has released the NT-layer
+    /// lock. By default the same as `submit`.
+    fn submit_unwoken(&self, job: AsyncJob) -> Result<(), (AsyncJob, NtStatus)> {
+        self.submit(job)
+    }
+    /// Wake the executor's thread for jobs taken by
+    /// [`Executor::submit_unwoken`]. Called without the NT-layer lock.
+    fn wake(&self) {}
     /// Ask it to cancel a job of its. `false` if it cannot take the ticket
     /// (stopped): the caller then completes the ticket as not found.
     fn cancel(&self, ticket: CancelTicket) -> bool;

@@ -915,7 +915,9 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
             return Ok(Prepared::Block(io_op(b, object, access, work)));
         }
         let job = b.submit_request(id);
-        return match executor.submit(pending::AsyncJob { job, file: f.clone() }) {
+        // Under the gateway the executor is woken once the NT-layer lock is
+        // released (`pending::with_deferred_wake`, D869).
+        return match pending::submit_job(&executor, pending::AsyncJob { job, file: f.clone() }) {
             Ok(()) => {
                 b.pending.pend(id).expect("a submitted request of an asynchronous file object");
                 Ok(Prepared::Pending)

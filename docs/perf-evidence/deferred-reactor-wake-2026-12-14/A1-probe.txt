@@ -1,0 +1,510 @@
+### round=1 build=base
+broker  threads=1 ns_per_call=5793 calls_per_s=172617
+control threads=1 ns_per_call=4 calls_per_s=216684723
+close    threads=1 ns_per_call=66 calls_per_s=14932059
+broker  threads=2 ns_per_call=3256 calls_per_s=307101
+control threads=2 ns_per_call=2 calls_per_s=380952380
+close    threads=2 ns_per_call=48 calls_per_s=20649424
+broker  threads=4 ns_per_call=1835 calls_per_s=544735
+control threads=4 ns_per_call=2 calls_per_s=470311581
+close    threads=4 ns_per_call=87 calls_per_s=11415688
+broker  threads=8 ns_per_call=1888 calls_per_s=529499
+control threads=8 ns_per_call=1 calls_per_s=583941605
+close    threads=8 ns_per_call=127 calls_per_s=7872620
+broker  threads=16 ns_per_call=1811 calls_per_s=552101
+control threads=16 ns_per_call=1 calls_per_s=635803695
+close    threads=16 ns_per_call=140 calls_per_s=7122554
+failures 0
+### round=1 build=a1
+broker  threads=1 ns_per_call=5972 calls_per_s=167425
+control threads=1 ns_per_call=5 calls_per_s=182815356
+close    threads=1 ns_per_call=67 calls_per_s=14826895
+broker  threads=2 ns_per_call=3303 calls_per_s=302740
+control threads=2 ns_per_call=3 calls_per_s=325998370
+close    threads=2 ns_per_call=54 calls_per_s=18346940
+broker  threads=4 ns_per_call=1865 calls_per_s=535935
+control threads=4 ns_per_call=2 calls_per_s=451467268
+close    threads=4 ns_per_call=91 calls_per_s=10894284
+broker  threads=8 ns_per_call=1921 calls_per_s=520426
+control threads=8 ns_per_call=1 calls_per_s=605831124
+close    threads=8 ns_per_call=131 calls_per_s=7610675
+broker  threads=16 ns_per_call=1861 calls_per_s=537281
+control threads=16 ns_per_call=1 calls_per_s=591169406
+close    threads=16 ns_per_call=143 calls_per_s=6977591
+failures 0
+### round=1 build=cand
+broker  threads=1 ns_per_call=5865 calls_per_s=170493
+control threads=1 ns_per_call=4 calls_per_s=204708290
+close    threads=1 ns_per_call=71 calls_per_s=13973310
+broker  threads=2 ns_per_call=3254 calls_per_s=307233
+control threads=2 ns_per_call=3 calls_per_s=321543408
+close    threads=2 ns_per_call=52 calls_per_s=19162594
+broker  threads=4 ns_per_call=1820 calls_per_s=549415
+control threads=4 ns_per_call=2 calls_per_s=417754569
+close    threads=4 ns_per_call=98 calls_per_s=10145074
+broker  threads=8 ns_per_call=1869 calls_per_s=534788
+control threads=8 ns_per_call=1 calls_per_s=604914933
+close    threads=8 ns_per_call=144 calls_per_s=6939173
+broker  threads=16 ns_per_call=1878 calls_per_s=532389
+control threads=16 ns_per_call=1 calls_per_s=676818950
+close    threads=16 ns_per_call=157 calls_per_s=6357544
+failures 0
+### round=2 build=base
+broker  threads=1 ns_per_call=5884 calls_per_s=169949
+control threads=1 ns_per_call=4 calls_per_s=238948626
+close    threads=1 ns_per_call=71 calls_per_s=14002660
+broker  threads=2 ns_per_call=3286 calls_per_s=304283
+control threads=2 ns_per_call=3 calls_per_s=271739130
+close    threads=2 ns_per_call=48 calls_per_s=20726462
+broker  threads=4 ns_per_call=1815 calls_per_s=550864
+control threads=4 ns_per_call=2 calls_per_s=478755236
+close    threads=4 ns_per_call=88 calls_per_s=11253182
+broker  threads=8 ns_per_call=1892 calls_per_s=528461
+control threads=8 ns_per_call=1 calls_per_s=534045393
+close    threads=8 ns_per_call=128 calls_per_s=7752877
+broker  threads=16 ns_per_call=1842 calls_per_s=542821
+control threads=16 ns_per_call=1 calls_per_s=569192458
+close    threads=16 ns_per_call=145 calls_per_s=6855786
+failures 0
+### round=2 build=a1
+broker  threads=1 ns_per_call=5720 calls_per_s=174813
+control threads=1 ns_per_call=4 calls_per_s=215053763
+close    threads=1 ns_per_call=65 calls_per_s=15223017
+broker  threads=2 ns_per_call=3324 calls_per_s=300777
+control threads=2 ns_per_call=3 calls_per_s=321285140
+close    threads=2 ns_per_call=56 calls_per_s=17794385
+broker  threads=4 ns_per_call=1845 calls_per_s=541906
+control threads=4 ns_per_call=2 calls_per_s=464576074
+close    threads=4 ns_per_call=97 calls_per_s=10289918
+broker  threads=8 ns_per_call=1886 calls_per_s=529993
+control threads=8 ns_per_call=1 calls_per_s=566772936
+close    threads=8 ns_per_call=132 calls_per_s=7553333
+broker  threads=16 ns_per_call=1837 calls_per_s=544326
+control threads=16 ns_per_call=1 calls_per_s=574197021
+close    threads=16 ns_per_call=141 calls_per_s=7075685
+failures 0
+### round=2 build=cand
+broker  threads=1 ns_per_call=5733 calls_per_s=174428
+control threads=1 ns_per_call=6 calls_per_s=166527893
+close    threads=1 ns_per_call=72 calls_per_s=13828389
+broker  threads=2 ns_per_call=3313 calls_per_s=301768
+control threads=2 ns_per_call=3 calls_per_s=324939073
+close    threads=2 ns_per_call=51 calls_per_s=19581925
+broker  threads=4 ns_per_call=1835 calls_per_s=544842
+control threads=4 ns_per_call=2 calls_per_s=430107526
+close    threads=4 ns_per_call=90 calls_per_s=10991426
+broker  threads=8 ns_per_call=1946 calls_per_s=513859
+control threads=8 ns_per_call=1 calls_per_s=545330606
+close    threads=8 ns_per_call=141 calls_per_s=7061928
+broker  threads=16 ns_per_call=2019 calls_per_s=495236
+control threads=16 ns_per_call=1 calls_per_s=610104861
+close    threads=16 ns_per_call=156 calls_per_s=6378924
+failures 0
+### round=3 build=base
+broker  threads=1 ns_per_call=5715 calls_per_s=174977
+control threads=1 ns_per_call=5 calls_per_s=193050193
+close    threads=1 ns_per_call=69 calls_per_s=14431055
+broker  threads=2 ns_per_call=3299 calls_per_s=303064
+control threads=2 ns_per_call=3 calls_per_s=306044376
+close    threads=2 ns_per_call=59 calls_per_s=16697278
+broker  threads=4 ns_per_call=1882 calls_per_s=531198
+control threads=4 ns_per_call=2 calls_per_s=486618004
+close    threads=4 ns_per_call=88 calls_per_s=11344299
+broker  threads=8 ns_per_call=1920 calls_per_s=520624
+control threads=8 ns_per_call=1 calls_per_s=541455160
+close    threads=8 ns_per_call=127 calls_per_s=7857851
+broker  threads=16 ns_per_call=1876 calls_per_s=533025
+control threads=16 ns_per_call=1 calls_per_s=599475458
+close    threads=16 ns_per_call=142 calls_per_s=6999615
+failures 0
+### round=3 build=a1
+broker  threads=1 ns_per_call=5793 calls_per_s=172616
+control threads=1 ns_per_call=5 calls_per_s=170940170
+close    threads=1 ns_per_call=69 calls_per_s=14410260
+broker  threads=2 ns_per_call=3299 calls_per_s=303074
+control threads=2 ns_per_call=2 calls_per_s=334728033
+close    threads=2 ns_per_call=52 calls_per_s=19040365
+broker  threads=4 ns_per_call=1852 calls_per_s=539830
+control threads=4 ns_per_call=2 calls_per_s=402617010
+close    threads=4 ns_per_call=85 calls_per_s=11709773
+broker  threads=8 ns_per_call=1944 calls_per_s=514257
+control threads=8 ns_per_call=1 calls_per_s=573888091
+close    threads=8 ns_per_call=120 calls_per_s=8317434
+broker  threads=16 ns_per_call=1923 calls_per_s=519871
+control threads=16 ns_per_call=1 calls_per_s=598019061
+close    threads=16 ns_per_call=134 calls_per_s=7457469
+failures 0
+### round=3 build=cand
+broker  threads=1 ns_per_call=5674 calls_per_s=176219
+control threads=1 ns_per_call=4 calls_per_s=225988700
+close    threads=1 ns_per_call=71 calls_per_s=13926606
+broker  threads=2 ns_per_call=3297 calls_per_s=303249
+control threads=2 ns_per_call=3 calls_per_s=270819228
+close    threads=2 ns_per_call=52 calls_per_s=19047619
+broker  threads=4 ns_per_call=1879 calls_per_s=531919
+control threads=4 ns_per_call=2 calls_per_s=465928945
+close    threads=4 ns_per_call=100 calls_per_s=9918543
+broker  threads=8 ns_per_call=1897 calls_per_s=526897
+control threads=8 ns_per_call=1 calls_per_s=527009222
+close    threads=8 ns_per_call=141 calls_per_s=7057816
+broker  threads=16 ns_per_call=1852 calls_per_s=539943
+control threads=16 ns_per_call=1 calls_per_s=618716163
+close    threads=16 ns_per_call=156 calls_per_s=6393287
+failures 0
+### round=4 build=base
+broker  threads=1 ns_per_call=5796 calls_per_s=172509
+control threads=1 ns_per_call=4 calls_per_s=232018561
+close    threads=1 ns_per_call=64 calls_per_s=15535187
+broker  threads=2 ns_per_call=3254 calls_per_s=307221
+control threads=2 ns_per_call=2 calls_per_s=384985563
+close    threads=2 ns_per_call=48 calls_per_s=20600504
+broker  threads=4 ns_per_call=1835 calls_per_s=544879
+control threads=4 ns_per_call=2 calls_per_s=443704936
+close    threads=4 ns_per_call=87 calls_per_s=11380448
+broker  threads=8 ns_per_call=1906 calls_per_s=524508
+control threads=8 ns_per_call=1 calls_per_s=587587219
+close    threads=8 ns_per_call=129 calls_per_s=7699155
+broker  threads=16 ns_per_call=1815 calls_per_s=550692
+control threads=16 ns_per_call=1 calls_per_s=585865983
+close    threads=16 ns_per_call=140 calls_per_s=7117168
+failures 0
+### round=4 build=a1
+broker  threads=1 ns_per_call=5775 calls_per_s=173150
+control threads=1 ns_per_call=4 calls_per_s=233372228
+close    threads=1 ns_per_call=69 calls_per_s=14440433
+broker  threads=2 ns_per_call=3296 calls_per_s=303371
+control threads=2 ns_per_call=3 calls_per_s=309597523
+close    threads=2 ns_per_call=71 calls_per_s=13943112
+broker  threads=4 ns_per_call=1846 calls_per_s=541647
+control threads=4 ns_per_call=2 calls_per_s=418191322
+close    threads=4 ns_per_call=83 calls_per_s=11950643
+broker  threads=8 ns_per_call=1941 calls_per_s=515071
+control threads=8 ns_per_call=1 calls_per_s=597237775
+close    threads=8 ns_per_call=123 calls_per_s=8125415
+broker  threads=16 ns_per_call=1914 calls_per_s=522273
+control threads=16 ns_per_call=1 calls_per_s=580762250
+close    threads=16 ns_per_call=133 calls_per_s=7466848
+failures 0
+### round=4 build=cand
+broker  threads=1 ns_per_call=5730 calls_per_s=174511
+control threads=1 ns_per_call=5 calls_per_s=196270853
+close    threads=1 ns_per_call=74 calls_per_s=13344898
+broker  threads=2 ns_per_call=3282 calls_per_s=304689
+control threads=2 ns_per_call=2 calls_per_s=425531914
+close    threads=2 ns_per_call=47 calls_per_s=20913939
+broker  threads=4 ns_per_call=1851 calls_per_s=540015
+control threads=4 ns_per_call=2 calls_per_s=456881781
+close    threads=4 ns_per_call=99 calls_per_s=10089544
+broker  threads=8 ns_per_call=1855 calls_per_s=538956
+control threads=8 ns_per_call=1 calls_per_s=612323000
+close    threads=8 ns_per_call=137 calls_per_s=7292483
+broker  threads=16 ns_per_call=1817 calls_per_s=550223
+control threads=16 ns_per_call=1 calls_per_s=619554695
+close    threads=16 ns_per_call=151 calls_per_s=6609958
+failures 0
+### round=5 build=base
+broker  threads=1 ns_per_call=5738 calls_per_s=174265
+control threads=1 ns_per_call=5 calls_per_s=171821305
+close    threads=1 ns_per_call=68 calls_per_s=14616677
+broker  threads=2 ns_per_call=3266 calls_per_s=306154
+control threads=2 ns_per_call=2 calls_per_s=340136054
+close    threads=2 ns_per_call=70 calls_per_s=14132777
+broker  threads=4 ns_per_call=1839 calls_per_s=543656
+control threads=4 ns_per_call=2 calls_per_s=408163265
+close    threads=4 ns_per_call=87 calls_per_s=11395199
+broker  threads=8 ns_per_call=1921 calls_per_s=520551
+control threads=8 ns_per_call=1 calls_per_s=554592720
+close    threads=8 ns_per_call=119 calls_per_s=8398553
+broker  threads=16 ns_per_call=1854 calls_per_s=539291
+control threads=16 ns_per_call=1 calls_per_s=595238095
+close    threads=16 ns_per_call=135 calls_per_s=7395594
+failures 0
+### round=5 build=a1
+broker  threads=1 ns_per_call=5857 calls_per_s=170713
+control threads=1 ns_per_call=5 calls_per_s=195694716
+close    threads=1 ns_per_call=70 calls_per_s=14091453
+broker  threads=2 ns_per_call=3324 calls_per_s=300836
+control threads=2 ns_per_call=2 calls_per_s=362647325
+close    threads=2 ns_per_call=47 calls_per_s=21058173
+broker  threads=4 ns_per_call=1851 calls_per_s=540105
+control threads=4 ns_per_call=2 calls_per_s=492004920
+close    threads=4 ns_per_call=68 calls_per_s=14590818
+broker  threads=8 ns_per_call=1925 calls_per_s=519361
+control threads=8 ns_per_call=1 calls_per_s=548885077
+close    threads=8 ns_per_call=131 calls_per_s=7623004
+broker  threads=16 ns_per_call=1844 calls_per_s=542195
+control threads=16 ns_per_call=1 calls_per_s=621238594
+close    threads=16 ns_per_call=139 calls_per_s=7178589
+failures 0
+### round=5 build=cand
+broker  threads=1 ns_per_call=5729 calls_per_s=174529
+control threads=1 ns_per_call=5 calls_per_s=191387559
+close    threads=1 ns_per_call=71 calls_per_s=14025245
+broker  threads=2 ns_per_call=3271 calls_per_s=305636
+control threads=2 ns_per_call=2 calls_per_s=337837837
+close    threads=2 ns_per_call=53 calls_per_s=18827959
+broker  threads=4 ns_per_call=1831 calls_per_s=546123
+control threads=4 ns_per_call=2 calls_per_s=450450450
+close    threads=4 ns_per_call=100 calls_per_s=9925188
+broker  threads=8 ns_per_call=1904 calls_per_s=525024
+control threads=8 ns_per_call=1 calls_per_s=601729973
+close    threads=8 ns_per_call=141 calls_per_s=7073918
+broker  threads=16 ns_per_call=1864 calls_per_s=536250
+control threads=16 ns_per_call=1 calls_per_s=526056222
+close    threads=16 ns_per_call=157 calls_per_s=6358529
+failures 0
+### round=6 build=base
+broker  threads=1 ns_per_call=5703 calls_per_s=175330
+control threads=1 ns_per_call=3 calls_per_s=258064516
+close    threads=1 ns_per_call=67 calls_per_s=14885382
+broker  threads=2 ns_per_call=3259 calls_per_s=306814
+control threads=2 ns_per_call=3 calls_per_s=328137817
+close    threads=2 ns_per_call=48 calls_per_s=20442581
+broker  threads=4 ns_per_call=1830 calls_per_s=546353
+control threads=4 ns_per_call=2 calls_per_s=412158681
+close    threads=4 ns_per_call=89 calls_per_s=11148582
+broker  threads=8 ns_per_call=1897 calls_per_s=526896
+control threads=8 ns_per_call=1 calls_per_s=550964187
+close    threads=8 ns_per_call=125 calls_per_s=7947348
+broker  threads=16 ns_per_call=1802 calls_per_s=554889
+control threads=16 ns_per_call=1 calls_per_s=555362721
+close    threads=16 ns_per_call=140 calls_per_s=7105316
+failures 0
+### round=6 build=a1
+broker  threads=1 ns_per_call=6023 calls_per_s=166029
+control threads=1 ns_per_call=5 calls_per_s=190114068
+close    threads=1 ns_per_call=64 calls_per_s=15386982
+broker  threads=2 ns_per_call=3415 calls_per_s=292814
+control threads=2 ns_per_call=3 calls_per_s=264026402
+close    threads=2 ns_per_call=50 calls_per_s=19797079
+broker  threads=4 ns_per_call=1840 calls_per_s=543362
+control threads=4 ns_per_call=2 calls_per_s=472255017
+close    threads=4 ns_per_call=90 calls_per_s=11089701
+broker  threads=8 ns_per_call=1863 calls_per_s=536736
+control threads=8 ns_per_call=1 calls_per_s=558074642
+close    threads=8 ns_per_call=120 calls_per_s=8278531
+broker  threads=16 ns_per_call=1800 calls_per_s=555269
+control threads=16 ns_per_call=1 calls_per_s=564473452
+close    threads=16 ns_per_call=133 calls_per_s=7464131
+failures 0
+### round=6 build=cand
+broker  threads=1 ns_per_call=5800 calls_per_s=172398
+control threads=1 ns_per_call=6 calls_per_s=158478605
+close    threads=1 ns_per_call=71 calls_per_s=14076576
+broker  threads=2 ns_per_call=3307 calls_per_s=302378
+control threads=2 ns_per_call=3 calls_per_s=298284862
+close    threads=2 ns_per_call=53 calls_per_s=18821757
+broker  threads=4 ns_per_call=1844 calls_per_s=542221
+control threads=4 ns_per_call=2 calls_per_s=432900432
+close    threads=4 ns_per_call=100 calls_per_s=9987016
+broker  threads=8 ns_per_call=1881 calls_per_s=531399
+control threads=8 ns_per_call=1 calls_per_s=538539212
+close    threads=8 ns_per_call=137 calls_per_s=7288994
+broker  threads=16 ns_per_call=1829 calls_per_s=546457
+control threads=16 ns_per_call=1 calls_per_s=582029829
+close    threads=16 ns_per_call=158 calls_per_s=6324835
+failures 0
+### round=7 build=base
+broker  threads=1 ns_per_call=5710 calls_per_s=175114
+control threads=1 ns_per_call=5 calls_per_s=193798449
+close    threads=1 ns_per_call=67 calls_per_s=14796182
+broker  threads=2 ns_per_call=3311 calls_per_s=301940
+control threads=2 ns_per_call=2 calls_per_s=341588385
+close    threads=2 ns_per_call=49 calls_per_s=20268558
+broker  threads=4 ns_per_call=1825 calls_per_s=547683
+control threads=4 ns_per_call=2 calls_per_s=367309458
+close    threads=4 ns_per_call=85 calls_per_s=11755543
+broker  threads=8 ns_per_call=1880 calls_per_s=531772
+control threads=8 ns_per_call=1 calls_per_s=575953923
+close    threads=8 ns_per_call=117 calls_per_s=8509099
+broker  threads=16 ns_per_call=1806 calls_per_s=553665
+control threads=16 ns_per_call=1 calls_per_s=607441154
+close    threads=16 ns_per_call=136 calls_per_s=7326409
+failures 0
+### round=7 build=a1
+broker  threads=1 ns_per_call=5917 calls_per_s=168999
+control threads=1 ns_per_call=5 calls_per_s=177462289
+close    threads=1 ns_per_call=71 calls_per_s=14030164
+broker  threads=2 ns_per_call=3356 calls_per_s=297972
+control threads=2 ns_per_call=3 calls_per_s=281888653
+close    threads=2 ns_per_call=52 calls_per_s=18944775
+broker  threads=4 ns_per_call=1880 calls_per_s=531699
+control threads=4 ns_per_call=2 calls_per_s=356188780
+close    threads=4 ns_per_call=92 calls_per_s=10798990
+broker  threads=8 ns_per_call=1915 calls_per_s=522041
+control threads=8 ns_per_call=1 calls_per_s=578452639
+close    threads=8 ns_per_call=126 calls_per_s=7892426
+broker  threads=16 ns_per_call=1858 calls_per_s=538080
+control threads=16 ns_per_call=1 calls_per_s=578871201
+close    threads=16 ns_per_call=142 calls_per_s=7017528
+failures 0
+### round=7 build=cand
+broker  threads=1 ns_per_call=5714 calls_per_s=175003
+control threads=1 ns_per_call=4 calls_per_s=237529691
+close    threads=1 ns_per_call=68 calls_per_s=14606003
+broker  threads=2 ns_per_call=3281 calls_per_s=304733
+control threads=2 ns_per_call=2 calls_per_s=352112676
+close    threads=2 ns_per_call=50 calls_per_s=19625159
+broker  threads=4 ns_per_call=1868 calls_per_s=535172
+control threads=4 ns_per_call=2 calls_per_s=448933782
+close    threads=4 ns_per_call=98 calls_per_s=10178505
+broker  threads=8 ns_per_call=1885 calls_per_s=530496
+control threads=8 ns_per_call=1 calls_per_s=591278640
+close    threads=8 ns_per_call=140 calls_per_s=7096728
+broker  threads=16 ns_per_call=1801 calls_per_s=554945
+control threads=16 ns_per_call=1 calls_per_s=614911606
+close    threads=16 ns_per_call=156 calls_per_s=6378466
+failures 0
+### round=8 build=base
+broker  threads=1 ns_per_call=5816 calls_per_s=171924
+control threads=1 ns_per_call=3 calls_per_s=275482093
+close    threads=1 ns_per_call=63 calls_per_s=15671524
+broker  threads=2 ns_per_call=3343 calls_per_s=299088
+control threads=2 ns_per_call=2 calls_per_s=404040404
+close    threads=2 ns_per_call=49 calls_per_s=20007002
+broker  threads=4 ns_per_call=1856 calls_per_s=538597
+control threads=4 ns_per_call=1 calls_per_s=500939261
+close    threads=4 ns_per_call=95 calls_per_s=10515247
+broker  threads=8 ns_per_call=1904 calls_per_s=525038
+control threads=8 ns_per_call=1 calls_per_s=545702592
+close    threads=8 ns_per_call=130 calls_per_s=7675627
+broker  threads=16 ns_per_call=1836 calls_per_s=544617
+control threads=16 ns_per_call=1 calls_per_s=611270296
+close    threads=16 ns_per_call=145 calls_per_s=6850928
+failures 0
+### round=8 build=a1
+broker  threads=1 ns_per_call=5736 calls_per_s=174318
+control threads=1 ns_per_call=7 calls_per_s=140944326
+close    threads=1 ns_per_call=70 calls_per_s=14262283
+broker  threads=2 ns_per_call=3290 calls_per_s=303915
+control threads=2 ns_per_call=2 calls_per_s=348432055
+close    threads=2 ns_per_call=48 calls_per_s=20445716
+broker  threads=4 ns_per_call=1874 calls_per_s=533612
+control threads=4 ns_per_call=2 calls_per_s=457665903
+close    threads=4 ns_per_call=90 calls_per_s=10994901
+broker  threads=8 ns_per_call=1927 calls_per_s=518764
+control threads=8 ns_per_call=1 calls_per_s=504095778
+close    threads=8 ns_per_call=131 calls_per_s=7626274
+broker  threads=16 ns_per_call=1809 calls_per_s=552696
+control threads=16 ns_per_call=1 calls_per_s=572450805
+close    threads=16 ns_per_call=145 calls_per_s=6882830
+failures 0
+### round=8 build=cand
+broker  threads=1 ns_per_call=5862 calls_per_s=170586
+control threads=1 ns_per_call=6 calls_per_s=164473684
+close    threads=1 ns_per_call=68 calls_per_s=14683209
+broker  threads=2 ns_per_call=3322 calls_per_s=300959
+control threads=2 ns_per_call=3 calls_per_s=278745644
+close    threads=2 ns_per_call=58 calls_per_s=17113763
+broker  threads=4 ns_per_call=1874 calls_per_s=533396
+control threads=4 ns_per_call=2 calls_per_s=455321570
+close    threads=4 ns_per_call=101 calls_per_s=9826440
+broker  threads=8 ns_per_call=1887 calls_per_s=529713
+control threads=8 ns_per_call=1 calls_per_s=537995965
+close    threads=8 ns_per_call=141 calls_per_s=7047340
+broker  threads=16 ns_per_call=1814 calls_per_s=551004
+control threads=16 ns_per_call=1 calls_per_s=603773584
+close    threads=16 ns_per_call=161 calls_per_s=6202451
+failures 0
+### round=9 build=base
+broker  threads=1 ns_per_call=5791 calls_per_s=172668
+control threads=1 ns_per_call=4 calls_per_s=228571428
+close    threads=1 ns_per_call=66 calls_per_s=15065913
+broker  threads=2 ns_per_call=3251 calls_per_s=307585
+control threads=2 ns_per_call=3 calls_per_s=328947368
+close    threads=2 ns_per_call=72 calls_per_s=13854253
+broker  threads=4 ns_per_call=1845 calls_per_s=541905
+control threads=4 ns_per_call=2 calls_per_s=418410041
+close    threads=4 ns_per_call=90 calls_per_s=11064547
+broker  threads=8 ns_per_call=1882 calls_per_s=531232
+control threads=8 ns_per_call=1 calls_per_s=582665695
+close    threads=8 ns_per_call=128 calls_per_s=7797118
+broker  threads=16 ns_per_call=1818 calls_per_s=549925
+control threads=16 ns_per_call=1 calls_per_s=622931672
+close    threads=16 ns_per_call=143 calls_per_s=6976191
+failures 0
+### round=9 build=a1
+broker  threads=1 ns_per_call=5833 calls_per_s=171422
+control threads=1 ns_per_call=5 calls_per_s=173913043
+close    threads=1 ns_per_call=73 calls_per_s=13550135
+broker  threads=2 ns_per_call=3261 calls_per_s=306632
+control threads=2 ns_per_call=3 calls_per_s=330851943
+close    threads=2 ns_per_call=53 calls_per_s=18844812
+broker  threads=4 ns_per_call=1848 calls_per_s=540939
+control threads=4 ns_per_call=2 calls_per_s=430802369
+close    threads=4 ns_per_call=97 calls_per_s=10285420
+broker  threads=8 ns_per_call=1914 calls_per_s=522349
+control threads=8 ns_per_call=1 calls_per_s=589318600
+close    threads=8 ns_per_call=127 calls_per_s=7813224
+broker  threads=16 ns_per_call=1829 calls_per_s=546720
+control threads=16 ns_per_call=1 calls_per_s=620155038
+close    threads=16 ns_per_call=136 calls_per_s=7319170
+failures 0
+### round=9 build=cand
+broker  threads=1 ns_per_call=5695 calls_per_s=175588
+control threads=1 ns_per_call=4 calls_per_s=239520958
+close    threads=1 ns_per_call=71 calls_per_s=14073604
+broker  threads=2 ns_per_call=3296 calls_per_s=303383
+control threads=2 ns_per_call=3 calls_per_s=323624595
+close    threads=2 ns_per_call=67 calls_per_s=14890369
+broker  threads=4 ns_per_call=1854 calls_per_s=539235
+control threads=4 ns_per_call=2 calls_per_s=387221684
+close    threads=4 ns_per_call=99 calls_per_s=10071761
+broker  threads=8 ns_per_call=1937 calls_per_s=516209
+control threads=8 ns_per_call=1 calls_per_s=626959247
+close    threads=8 ns_per_call=134 calls_per_s=7454689
+broker  threads=16 ns_per_call=1850 calls_per_s=540473
+control threads=16 ns_per_call=1 calls_per_s=605487228
+close    threads=16 ns_per_call=152 calls_per_s=6543793
+failures 0
+### round=10 build=base
+broker  threads=1 ns_per_call=5719 calls_per_s=174836
+control threads=1 ns_per_call=5 calls_per_s=184501845
+close    threads=1 ns_per_call=65 calls_per_s=15206812
+broker  threads=2 ns_per_call=3253 calls_per_s=307364
+control threads=2 ns_per_call=3 calls_per_s=308166409
+close    threads=2 ns_per_call=45 calls_per_s=21988895
+broker  threads=4 ns_per_call=1832 calls_per_s=545716
+control threads=4 ns_per_call=2 calls_per_s=462160600
+close    threads=4 ns_per_call=87 calls_per_s=11410477
+broker  threads=8 ns_per_call=1884 calls_per_s=530743
+control threads=8 ns_per_call=1 calls_per_s=535654502
+close    threads=8 ns_per_call=126 calls_per_s=7878086
+broker  threads=16 ns_per_call=1871 calls_per_s=534319
+control threads=16 ns_per_call=1 calls_per_s=567476502
+close    threads=16 ns_per_call=142 calls_per_s=7009228
+failures 0
+### round=10 build=a1
+broker  threads=1 ns_per_call=5694 calls_per_s=175603
+control threads=1 ns_per_call=4 calls_per_s=242718446
+close    threads=1 ns_per_call=66 calls_per_s=15051173
+broker  threads=2 ns_per_call=3257 calls_per_s=306943
+control threads=2 ns_per_call=3 calls_per_s=268456375
+close    threads=2 ns_per_call=63 calls_per_s=15809026
+broker  threads=4 ns_per_call=1834 calls_per_s=545149
+control threads=4 ns_per_call=2 calls_per_s=488400488
+close    threads=4 ns_per_call=78 calls_per_s=12745551
+broker  threads=8 ns_per_call=1900 calls_per_s=526078
+control threads=8 ns_per_call=1 calls_per_s=586510263
+close    threads=8 ns_per_call=132 calls_per_s=7538102
+broker  threads=16 ns_per_call=1838 calls_per_s=543993
+control threads=16 ns_per_call=1 calls_per_s=582241630
+close    threads=16 ns_per_call=145 calls_per_s=6871582
+failures 0
+### round=10 build=cand
+broker  threads=1 ns_per_call=5707 calls_per_s=175208
+control threads=1 ns_per_call=4 calls_per_s=210748155
+close    threads=1 ns_per_call=69 calls_per_s=14455044
+broker  threads=2 ns_per_call=3270 calls_per_s=305785
+control threads=2 ns_per_call=2 calls_per_s=358102059
+close    threads=2 ns_per_call=50 calls_per_s=19801980
+broker  threads=4 ns_per_call=1857 calls_per_s=538368
+control threads=4 ns_per_call=2 calls_per_s=457927876
+close    threads=4 ns_per_call=98 calls_per_s=10195498
+broker  threads=8 ns_per_call=1929 calls_per_s=518206
+control threads=8 ns_per_call=1 calls_per_s=538720538
+close    threads=8 ns_per_call=136 calls_per_s=7301968
+broker  threads=16 ns_per_call=1804 calls_per_s=554016
+control threads=16 ns_per_call=1 calls_per_s=607671857
+close    threads=16 ns_per_call=151 calls_per_s=6597747
+failures 0

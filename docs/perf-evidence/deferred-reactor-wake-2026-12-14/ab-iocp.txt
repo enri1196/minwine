@@ -1,0 +1,6 @@
+base benchmark run: <repo>/target/lockstat-wt/target/bench/3bc17f908a4d/cachyos-pc/1797239609801630073-50065 | iocp-pipes | ns-per-op | 2041.182 (47.673) | 
+cand benchmark run: <repo>/target/bench/3bc17f908a4d-dirty/cachyos-pc/1797239694377015800-62004 | iocp-pipes | ns-per-op | 1768.236 (47.314) | 
+cand benchmark run: <repo>/target/bench/3bc17f908a4d-dirty/cachyos-pc/1797239778356619935-73938 | iocp-pipes | ns-per-op | 1750.352 (33.548) | 
+base benchmark run: <repo>/target/lockstat-wt/target/bench/3bc17f908a4d/cachyos-pc/1797239862299189499-85857 | iocp-pipes | ns-per-op | 2037.190 (33.122) | 
+base benchmark run: <repo>/target/lockstat-wt/target/bench/3bc17f908a4d/cachyos-pc/1797239946814614093-97789 | iocp-pipes | ns-per-op | 2049.132 (36.731) | 
+cand benchmark run: <repo>/target/bench/3bc17f908a4d-dirty/cachyos-pc/1797240031379129052-109733 | iocp-pipes | ns-per-op | 1753.658 (28.867) | 
