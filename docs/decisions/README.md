@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-871 entries: 860 active, 11 superseded.
+873 entries: 862 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -896,5 +896,7 @@ is in `claude.md`, section "Decisions".
 | D881 | M11: msvcp140's locale data objects, ctype<char>, time_put<char> and stream members; the rest of the batch stays fail-closed | active | M11 | — | — | [D881-m11-msvcp140-locale-data-objects-ctype-time-put-and-stream-members-left-fail-closed-or-not-applicable.md](D881-m11-msvcp140-locale-data-objects-ctype-time-put-and-stream-members-left-fail-closed-or-not-applicable.md) |
 | D882 | M11: Volume GUID paths of the C: and Z: volumes, derived from the drive letter (amends D880) | active | M11 | — | — | [D882-m11-volume-guid-paths-of-the-c-and-z-volumes-derived-from-the-drive-letter-amends-d880.md](D882-m11-volume-guid-paths-of-the-c-and-z-volumes-derived-from-the-drive-letter-amends-d880.md) |
 | D883 | M11: _putenv_s and _wputenv_s, their argument rules and the environment they change | active | M11 | — | — | [D883-m11-putenv-s-and-wputenv-s-argument-rules-and-the-shared-environment.md](D883-m11-putenv-s-and-wputenv-s-argument-rules-and-the-shared-environment.md) |
+| D884 | M11: imagehlp.dll as a minwine guest DLL with the three certificate table functions | active | M11 | — | — | [D884-imagehlp-guest-dll.md](D884-imagehlp-guest-dll.md) |
+| D885 | The MSI reader uses the msi and cfb crates; cabinets stay on zune-inflate | active | M11 | — | — | [D885-msi-reader-crates.md](D885-msi-reader-crates.md) |
 
 <!-- index:end -->
