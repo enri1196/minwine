@@ -338,7 +338,7 @@ vanilla Wine, heap and SEH.
 
 ### M11: Game compatibility (open-ended, measured)
 - Work through the target set (§5.2) in rank order. For each title: a scripted run (start, menu, a fixed in-game scene or benchmark mode), a pass/fail state and frame-time statistics against Proton.
-- Typical areas: `NtQuerySystemInformation` breadth, CPU topology, `winhttp`/`ws2_32` networking, `dbghelp`, `crypt32` hashing (`bcrypt.dll` moved to M9, D195), `setupapi`, `hid`, `dinput`, shader caches, launchers' child processes, raw `syscall` instructions through Syscall User Dispatch.
+- Typical areas: `NtQuerySystemInformation` breadth, CPU topology, `winhttp`/`ws2_32` networking, `dbghelp`, `crypt32` hashing (`bcrypt.dll` moved to M9, D195), `setupapi`, `hid`, `dinput`, shader caches, launchers' child processes, installers (NSIS, Inno Setup and MSI through `msi.dll` and `msiexec`, D874), raw `syscall` instructions through Syscall User Dispatch.
 - **Steam compatibility tool (D444).** A folder Steam discovers (`compatibilitytool.vdf`, `toolmanifest.vdf`) whose entry point maps Steam's per-game environment (`STEAM_COMPAT_DATA_PATH` and the rest of Valve's compat-tool interface) onto `minwine run --prefix`, and minwine's own Steam client bridge: a guest `steamclient64.dll` forwarding the Steamworks interfaces through the host bridge to the Linux client's `steamclient.so`, with the registry keys and prefix layout `steam_api64.dll` looks for. Original code; Proton's lsteamclient is a behaviour reference only. Each part gets its own D entry when started.
 - **Exit per release:** the target-set pass count and the Proton comparison are published in `docs/targets.md`; a regression in either blocks the release.
 
@@ -361,7 +361,7 @@ The goal is to account for **every known API**, not just the ones we happen to h
 - The list is chosen with the user tier by tier, once minwine can run that tier (`console` from the M8b corpus, `win32` before M9's exit, the 3D tiers in M10), and recorded in D entries (D99); it grows only through D entries, so the pass rate is comparable across releases. The manifest and runner are created with the first tier that needs them.
 
 ### Later (not scheduled)
-32-bit guests (WoW64; an open possibility, D444), .NET, installers (NSIS, Inno Setup, MSI), video playback (Media Foundation, through a permissive decoder stack), printing, full GDI rendering, a native D3D-to-Vulkan path of our own if DXVK/vkd3d-proton ever limit performance, and an optional external isolation mode (a container or Landlock wrapper around the whole process, never an internal split).
+32-bit guests (WoW64; an open possibility, D444), .NET, video playback (Media Foundation, through a permissive decoder stack), printing, full GDI rendering, a native D3D-to-Vulkan path of our own if DXVK/vkd3d-proton ever limit performance, and an optional external isolation mode (a container or Landlock wrapper around the whole process, never an internal split).
 
 ## 6. Testing and measurement
 

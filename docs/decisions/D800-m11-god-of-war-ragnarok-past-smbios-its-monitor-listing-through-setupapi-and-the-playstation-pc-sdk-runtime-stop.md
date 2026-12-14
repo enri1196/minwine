@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-10
 - **Milestone:** M11
-- **Amended by:** D825
+- **Amended by:** D825, D874
 - **Superseded by:** —
 
 **Decision.** With D797's SMBIOS table, God of War Ragnarok gets past
