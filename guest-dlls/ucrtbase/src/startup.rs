@@ -146,12 +146,13 @@ impl ArgSink for Fill {
 
 /// Split the command line at `line` (units of `unit` bytes) into one
 /// block: the pointer table, then the strings. Returns (argc, table).
-fn build_argv(line: u64, unit: u64) -> Option<(usize, u64)> {
+/// An allocation failure is `ENOMEM` in `st` (D154).
+fn build_argv(st: errno::State, line: u64, unit: u64) -> Option<(usize, u64)> {
     let at = |i: usize| unit_at(line, i as u64, unit);
     let mut count = Count::default();
     argv::split(at, &mut count);
     let table_size = 8 * (count.args as u64 + 1);
-    let block = heap::alloc(table_size + unit * count.units as u64, false);
+    let block = heap::alloc_in(st, table_size + unit * count.units as u64, false);
     if block == 0 {
         return None;
     }
@@ -165,8 +166,10 @@ fn build_argv(line: u64, unit: u64) -> Option<(usize, u64)> {
 const ARGV_UNEXPANDED: i32 = 1;
 const ARGV_EXPANDED: i32 = 2;
 
-/// A growable table of pointers on the heap.
+/// A growable table of pointers on the heap; its growth fails with
+/// `ENOMEM` in `st` (D154).
 struct List {
+    st: errno::State,
     p: u64,
     len: u64,
     cap: u64,
@@ -176,7 +179,11 @@ impl List {
     fn push(&mut self, v: u64) -> bool {
         if self.len == self.cap {
             let cap = (self.cap * 2).max(16);
-            let p = if self.p == 0 { heap::alloc(8 * cap, false) } else { heap::realloc(self.p, 8 * cap) };
+            let p = if self.p == 0 {
+                heap::alloc_in(self.st, 8 * cap, false)
+            } else {
+                heap::realloc_in(self.st, self.p, 8 * cap)
+            };
             if p == 0 {
                 return false;
             }
@@ -224,7 +231,10 @@ fn less(a: u64, b: u64, unit: u64) -> bool {
 }
 
 /// Append to `out` the files matching the wildcard argument `arg`, each
-/// with the pattern's directory part, sorted. Returns how many.
+/// with the pattern's directory part, sorted. Returns how many. A narrow
+/// pattern is widened with the application locale's file code page, so
+/// only the plain `_configure_narrow_argv` comes here with narrow units:
+/// its OS-mode twin waits for the OS locale (D888).
 fn matches(arg: u64, unit: u64, out: &mut List) -> Option<u64> {
     let pattern = if unit == 2 { arg } else { crate::stdio::widen(arg) };
     if pattern == 0 {
@@ -246,7 +256,7 @@ fn matches(arg: u64, unit: u64, out: &mut List) -> Option<u64> {
             let skip = dot && (len == 1 || (len == 2 && GuestPtr::<u16>::new(name).add(1).read() == 0x2e));
             if !skip {
                 // The wide path: the pattern's directory, then the name.
-                let wide = heap::alloc(2 * (prefix + len + 1), false);
+                let wide = heap::alloc_in(out.st, 2 * (prefix + len + 1), false);
                 if wide == 0 {
                     ok = false;
                     break;
@@ -257,7 +267,7 @@ fn matches(arg: u64, unit: u64, out: &mut List) -> Option<u64> {
                     wide
                 } else {
                     let size = WideCharToMultiByte(CP_ACP, 0, wide, -1, 0, 0, 0, 0);
-                    let narrow = if size > 0 { heap::alloc(size as u64, false) } else { 0 };
+                    let narrow = if size > 0 { heap::alloc_in(out.st, size as u64, false) } else { 0 };
                     if narrow != 0 {
                         WideCharToMultiByte(CP_ACP, 0, wide, -1, narrow, size, 0, 0);
                     }
@@ -295,11 +305,11 @@ fn matches(arg: u64, unit: u64, out: &mut List) -> Option<u64> {
 /// with `*` or `?` becomes the files it matches (sorted, with its
 /// directory part), or stays as it is if none match ("Expanding wildcard
 /// arguments", Microsoft Learn).
-fn expand(argc: usize, table: u64, unit: u64) -> Option<(usize, u64)> {
+fn expand(st: errno::State, argc: usize, table: u64, unit: u64) -> Option<(usize, u64)> {
     if !(1..argc).any(|i| has_wildcard(table_slot(table, i as u64).read(), unit)) {
         return Some((argc, table));
     }
-    let mut out = List { p: 0, len: 0, cap: 0 };
+    let mut out = List { st, p: 0, len: 0, cap: 0 };
     for i in 0..argc {
         let arg = table_slot(table, i as u64).read();
         let found = if i > 0 && has_wildcard(arg, unit) { matches(arg, unit, &mut out)? } else { 0 };
@@ -315,16 +325,18 @@ fn expand(argc: usize, table: u64, unit: u64) -> Option<(usize, u64)> {
     Some((out.len as usize - 1, out.p))
 }
 
-fn configure_argv(mode: i32, wide: bool) -> i32 {
+/// The one argument table of both CRT states (D888), built with the
+/// errors of `st` (D154).
+fn configure_argv(st: errno::State, mode: i32, wide: bool) -> i32 {
     match mode {
         0 => return 0,
         ARGV_UNEXPANDED => {}
         ARGV_EXPANDED => {}
-        _ => return invalid::fail(EINVAL),
+        _ => return invalid::fail_in(st, EINVAL),
     }
     let (line, unit, slot) = if wide { (GetCommandLineW(), 2, &WARGV) } else { (GetCommandLineA(), 1, &ARGV) };
-    let built = build_argv(line, unit);
-    let built = if mode == ARGV_EXPANDED { built.and_then(|(argc, t)| expand(argc, t, unit)) } else { built };
+    let built = build_argv(st, line, unit);
+    let built = if mode == ARGV_EXPANDED { built.and_then(|(argc, t)| expand(st, argc, t, unit)) } else { built };
     match built {
         Some((argc, table)) => {
             ARGC.store(argc as i32, Ordering::Relaxed);
@@ -333,22 +345,28 @@ fn configure_argv(mode: i32, wide: bool) -> i32 {
             0
         }
         None => {
-            errno::set(ENOMEM);
+            errno::set_in(st, ENOMEM);
             ENOMEM
         }
     }
 }
 
-/// `errno_t _configure_narrow_argv(_crt_argv_mode mode)`
+/// `errno_t _configure_narrow_argv(_crt_argv_mode mode)`. Its OS-mode twin
+/// waits for the OS locale: the expansion widens with the locale's file
+/// code page (D888).
 #[unsafe(no_mangle)]
 pub extern "C" fn _configure_narrow_argv(mode: i32) -> i32 {
-    configure_argv(mode, false)
+    configure_argv(errno::State::App, mode, false)
 }
 
-/// `errno_t _configure_wide_argv(_crt_argv_mode mode)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _configure_wide_argv(mode: i32) -> i32 {
-    configure_argv(mode, true)
+fn configure_wide_argv_in(st: errno::State, mode: i32) -> i32 {
+    configure_argv(st, mode, true)
+}
+
+twin! {
+    /// `errno_t _configure_wide_argv(_crt_argv_mode mode)`: the shared
+    /// `__wargv` (D888).
+    _configure_wide_argv, _o__configure_wide_argv => configure_wide_argv_in(mode: i32) -> i32
 }
 
 /// `int *__p___argc(void)`
@@ -924,10 +942,14 @@ pub extern "C" fn _execute_onexit_table(table: u64) -> i32 {
     }
 }
 
-/// `int _crt_atexit(_PVFV f)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _crt_atexit(f: u64) -> i32 {
-    _register_onexit_function(table_addr(&EXE_ATEXIT), f)
+fn crt_atexit_in(st: errno::State, f: u64) -> i32 {
+    register_onexit_in(st, table_addr(&EXE_ATEXIT), f)
+}
+
+twin! {
+    /// `int _crt_atexit(_PVFV f)`: the one table `exit` runs for both CRT
+    /// states (D888); the twin's growth reports in the OS `errno` (D886).
+    _crt_atexit, _o__crt_atexit => crt_atexit_in(f: u64) -> i32
 }
 
 /// `int _crt_at_quick_exit(_PVFV f)`

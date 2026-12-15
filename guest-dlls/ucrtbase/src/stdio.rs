@@ -447,7 +447,12 @@ impl Stream {
     /// Release the buffer and the slot; close the descriptor. False if the
     /// final flush or the close failed.
     fn close(&self) -> bool {
-        let mut ok = self.flush();
+        self.close_in(State::App)
+    }
+
+    /// [`Stream::close`] with the flush and close errors recorded in `st`.
+    fn close_in(&self, st: State) -> bool {
+        let mut ok = self.flush_in(st);
         if self.flags() & OWN_BUFFER != 0 {
             heap::release(self.base.load(R));
         }
@@ -455,7 +460,7 @@ impl Stream {
         self.cnt.store(0, R);
         self.pushback.store(0, R);
         let fd = self.fd.swap(-1, R);
-        if fd >= 0 && lowio::flags(fd) & lowio::FOPEN != 0 && lowio::_close(fd) != 0 {
+        if fd >= 0 && lowio::flags(fd) & lowio::FOPEN != 0 && lowio::close_in(st, fd) != 0 {
             ok = false;
         }
         self.flags.store(0, Ordering::Release);
@@ -517,11 +522,17 @@ pub fn init() {
 
 /// Flush every stream that is writing. False if any failed.
 pub fn flush_all() -> bool {
+    flush_all_in(State::App)
+}
+
+/// [`flush_all`] over the one stream table of both CRT states (D888), with
+/// write errors recorded in `st`.
+pub fn flush_all_in(st: State) -> bool {
     let mut ok = true;
     for s in &STREAMS {
         if s.flags() & IN_USE != 0 && s.flags() & WRITING != 0 {
             s.lock();
-            ok &= s.flush();
+            ok &= s.flush_in(st);
             s.unlock();
         }
     }
@@ -652,14 +663,22 @@ twin! {
     fputs, _o_fputs => fputs_in(text: u64, file: u64) -> i32
 }
 
-/// `int puts(const char *str)`
-#[unsafe(no_mangle)]
-pub extern "C" fn puts(text: u64) -> i32 {
+// `stdout` and `stdin` below are the one stream table's (D888): the twins
+// differ in the state their errors go to.
+
+fn puts_in(st: State, text: u64) -> i32 {
     if text == 0 {
-        return invalid::fail(EOF);
+        return invalid::fail_in(st, EOF);
     }
     let n = ptr::strlen(text) as u64;
-    with(__acrt_iob_func(1), EOF, |s| if s.write(text, n) == n && s.write_byte(b'\n') { 0 } else { EOF })
+    with_in(st, __acrt_iob_func(1), EOF, |s| {
+        if s.write_in(st, text, n) == n && s.write_byte_in(st, b'\n') { 0 } else { EOF }
+    })
+}
+
+twin! {
+    /// `int puts(const char *str)`
+    puts, _o_puts => puts_in(text: u64) -> i32
 }
 
 fn fputc_in(st: State, c: i32, file: u64) -> i32 {
@@ -688,10 +707,13 @@ twin! {
     _fputc_nolock, _o__fputc_nolock => fputc_nolock_in(c: i32, file: u64) -> i32
 }
 
-/// `int putchar(int c)`
-#[unsafe(no_mangle)]
-pub extern "C" fn putchar(c: i32) -> i32 {
-    fputc(c, __acrt_iob_func(1))
+fn putchar_in(st: State, c: i32) -> i32 {
+    fputc_in(st, c, __acrt_iob_func(1))
+}
+
+twin! {
+    /// `int putchar(int c)`
+    putchar, _o_putchar => putchar_in(c: i32) -> i32
 }
 
 fn fgetc_in(st: State, file: u64) -> i32 {
@@ -717,10 +739,13 @@ twin! {
     _fgetc_nolock, _o__fgetc_nolock => fgetc_nolock_in(file: u64) -> i32
 }
 
-/// `int getchar(void)`
-#[unsafe(no_mangle)]
-pub extern "C" fn getchar() -> i32 {
-    fgetc(__acrt_iob_func(0))
+fn getchar_in(st: State) -> i32 {
+    fgetc_in(st, __acrt_iob_func(0))
+}
+
+twin! {
+    /// `int getchar(void)`
+    getchar, _o_getchar => getchar_in() -> i32
 }
 
 twin! {
@@ -938,20 +963,27 @@ pub extern "C" fn ungetwc(c: u16, file: u64) -> u16 {
     if ungetc(i32::from(b[0]), file) == EOF { WEOF } else { c }
 }
 
-/// `int fflush(FILE *stream)`: NULL flushes every stream.
-#[unsafe(no_mangle)]
-pub extern "C" fn fflush(file: u64) -> i32 {
+fn fflush_in(st: State, file: u64) -> i32 {
     if file == 0 {
-        return if flush_all() { 0 } else { EOF };
+        return if flush_all_in(st) { 0 } else { EOF };
     }
-    with(file, EOF, |s| if s.flush() { 0 } else { EOF })
+    with_in(st, file, EOF, |s| if s.flush_in(st) { 0 } else { EOF })
 }
 
-/// `int _flushall(void)`: the number of open streams.
-#[unsafe(no_mangle)]
-pub extern "C" fn _flushall() -> i32 {
-    flush_all();
+twin! {
+    /// `int fflush(FILE *stream)`: NULL flushes every stream of the one
+    /// table (D888).
+    fflush, _o_fflush => fflush_in(file: u64) -> i32
+}
+
+fn flushall_in(st: State) -> i32 {
+    flush_all_in(st);
     STREAMS.iter().filter(|s| s.flags() & IN_USE != 0).count() as i32
+}
+
+twin! {
+    /// `int _flushall(void)`: the number of open streams.
+    _flushall, _o__flushall => flushall_in() -> i32
 }
 
 const IOFBF: i32 = 0x0000;
@@ -1009,29 +1041,36 @@ twin! {
     setbuf, _o_setbuf => setbuf_in(file: u64, buffer: u64)
 }
 
-/// `int fclose(FILE *stream)`
-#[unsafe(no_mangle)]
-pub extern "C" fn fclose(file: u64) -> i32 {
-    let Some(s) = checked(file) else { return EOF };
+fn fclose_in(st: State, file: u64) -> i32 {
+    let Some(s) = checked_in(st, file) else { return EOF };
     s.lock();
-    let ok = s.close();
+    let ok = s.close_in(st);
     s.unlock();
     if ok { 0 } else { EOF }
 }
 
-/// `int _fcloseall(void)`: closes every stream but the standard ones.
-#[unsafe(no_mangle)]
-pub extern "C" fn _fcloseall() -> i32 {
+twin! {
+    /// `int fclose(FILE *stream)`: either state's stream (D888).
+    fclose, _o_fclose => fclose_in(file: u64) -> i32
+}
+
+fn fcloseall_in(st: State) -> i32 {
     let mut n = 0;
     for s in STREAMS.iter().skip(3) {
         if s.flags() & IN_USE != 0 {
             s.lock();
-            s.close();
+            s.close_in(st);
             s.unlock();
             n += 1;
         }
     }
     n
+}
+
+twin! {
+    /// `int _fcloseall(void)`: closes every stream of the one table but
+    /// the standard ones (D888).
+    _fcloseall, _o__fcloseall => fcloseall_in() -> i32
 }
 
 fn fileno_in(st: State, file: u64) -> i32 {

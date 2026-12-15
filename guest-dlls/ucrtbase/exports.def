@@ -1197,3 +1197,32 @@ _o_setbuf
 _o_setvbuf
 _o_ungetc
 _o__unlock_file
+; M11 (D888): the OS-mode twins whose state native run r1 shows shared with
+; the application (argv and the command line, _commode, the app type, the
+; heap handle, _umask, the stream table, the on-exit tables exit runs).
+; A twin that reports no error is an alias; the others are their own
+; functions over the plain one's core, reporting in the OS CRT state (D154).
+; _o__configure_narrow_argv waits for the OS locale (its expansion widens
+; with the locale's file code page).
+_o___p___argc = __p___argc
+_o___p___argv = __p___argv
+_o___p___wargv = __p___wargv
+_o___p__acmdln = __p__acmdln
+_o__get_narrow_winmain_command_line = _get_narrow_winmain_command_line
+_o___p__commode = __p__commode
+_o__set_app_type = _set_app_type
+_o__get_heap_handle = _get_heap_handle
+_o__umask = _umask
+_o___acrt_iob_func = __acrt_iob_func
+_o__exit = _exit
+_o__configure_wide_argv
+_o__crt_atexit
+_o_puts
+_o_putchar
+_o_getchar
+_o_fflush
+_o__flushall
+_o_fclose
+_o__fcloseall
+_o_exit
+_o__cexit

@@ -18,7 +18,7 @@ use guest_common::field;
 use guest_common::ptr;
 use guest_common::sync::CriticalSectionStorage;
 
-use crate::errno::{Ptd, ptd};
+use crate::errno::{Ptd, State, ptd};
 use crate::imports::{ExitProcess, RtlEnterCriticalSection, RtlInitializeCriticalSection, RtlLeaveCriticalSection};
 use crate::startup::{EXE_ATEXIT, EXE_QUICK_EXIT, TLS_EXIT_CALLBACK, table_addr};
 use crate::{signal, stdio};
@@ -64,6 +64,12 @@ enum Cleanup {
 }
 
 fn terminate_c(cleanup: Cleanup) {
+    terminate_c_in(State::App, cleanup);
+}
+
+/// The C termination over the one set of on-exit tables and the one stream
+/// table of both CRT states (D888); a flush's write errors go to `st`.
+fn terminate_c_in(st: State, cleanup: Cleanup) {
     lock();
     let first = !TERMINATED.swap(true, Ordering::AcqRel);
     unlock();
@@ -77,7 +83,7 @@ fn terminate_c(cleanup: Cleanup) {
                 ptr::call3(cb, 0, 0, 0);
             }
             crate::startup::_execute_onexit_table(table_addr(&EXE_ATEXIT));
-            stdio::flush_all();
+            stdio::flush_all_in(st);
         }
         Cleanup::Quick => {
             crate::startup::_execute_onexit_table(table_addr(&EXE_QUICK_EXIT));
@@ -87,10 +93,14 @@ fn terminate_c(cleanup: Cleanup) {
 }
 
 fn end(code: i32, cleanup: Cleanup) -> ! {
+    end_in(State::App, code, cleanup)
+}
+
+fn end_in(st: State, code: i32, cleanup: Cleanup) -> ! {
     if cleanup != Cleanup::Full {
         NO_FLUSH.store(true, Ordering::Release);
     }
-    terminate_c(cleanup);
+    terminate_c_in(st, cleanup);
     ExitProcess(code as u32);
     crate::ptr::fastfail(FAST_FAIL_FATAL_APP_EXIT)
 }
@@ -99,6 +109,13 @@ fn end(code: i32, cleanup: Cleanup) -> ! {
 #[unsafe(no_mangle)]
 pub extern "C" fn exit(status: i32) -> ! {
     end(status, Cleanup::Full)
+}
+
+/// `exit`'s OS-mode twin (D154, D888): the application's `atexit`
+/// functions and streams, which both CRT states share.
+#[unsafe(no_mangle)]
+pub extern "C" fn _o_exit(status: i32) -> ! {
+    end_in(State::Os, status, Cleanup::Full)
 }
 
 /// `void _exit(int status)`
@@ -123,6 +140,12 @@ pub extern "C" fn quick_exit(status: i32) -> ! {
 #[unsafe(no_mangle)]
 pub extern "C" fn _cexit() {
     terminate_c(Cleanup::Full);
+}
+
+/// `_cexit`'s OS-mode twin (D154, D888): as [`_o_exit`], then returns.
+#[unsafe(no_mangle)]
+pub extern "C" fn _o__cexit() {
+    terminate_c_in(State::Os, Cleanup::Full);
 }
 
 /// `void _c_exit(void)`

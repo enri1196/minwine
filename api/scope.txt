@@ -463,6 +463,17 @@ plan ucrtbase.dll|api-ms-win-crt-*.dll _o_ungetc|_o__unlock_file|_o__strdup|_o__
 plan ucrtbase.dll|api-ms-win-crt-*.dll _o__gmtime64_s|_o__mkgmtime64|_o__wasctime_s|_o__findclose|_o__getdrive|_o__waccess|_o__wchmod|_o__wfullpath M11
 plan ucrtbase.dll|api-ms-win-crt-*.dll _o__wgetcwd|_o__wmkdir|_o__wremove|_o__wrmdir|_o__wstat64|_o__wstat64i32|_o__wunlink M11
 
+# D888: the OS-mode twins whose state native run r1 of m11_os_twins_probe
+# shows shared with the application (argv and the command line, _commode,
+# the app type, the heap handle, _umask, the stream table, the on-exit
+# tables exit runs). _o__configure_narrow_argv stays later: its expansion
+# widens with the locale's file code page, and the OS locale is its own.
+# _o___p__acmdln is exported too but keeps its later line below: the M9
+# ledger owns it under T46, whose rule cannot take an M11 target.
+plan ucrtbase.dll|api-ms-win-crt-*.dll _o___p___argc|_o___p___argv|_o___p___wargv|_o__get_narrow_winmain_command_line|_o___p__commode|_o__set_app_type|_o__get_heap_handle|_o__umask M11
+plan ucrtbase.dll|api-ms-win-crt-*.dll _o___acrt_iob_func|_o__exit|_o__configure_wide_argv|_o__crt_atexit|_o_puts|_o_putchar|_o_getchar|_o_fflush M11
+plan ucrtbase.dll|api-ms-win-crt-*.dll _o__flushall|_o_fclose|_o__fcloseall|_o_exit|_o__cexit M11
+
 # ------------------------------------------------------- M11 three games: wininet and winhttp
 # D835: wininet's HTTP client (a target program Part I's W forms, target
 # Legacy's A forms) and the five winhttp functions a target program and God
@@ -1680,14 +1691,9 @@ plan ucrtbase.dll _o____lc_codepage_func later
 plan ucrtbase.dll _o____lc_collate_cp_func later
 plan ucrtbase.dll _o____lc_locale_name_func later
 plan ucrtbase.dll _o____mb_cur_max_func later
-plan ucrtbase.dll _o___acrt_iob_func later
 plan ucrtbase.dll _o___daylight later
 plan ucrtbase.dll _o___dstbias later
-plan ucrtbase.dll _o___p___argc later
-plan ucrtbase.dll _o___p___argv later
-plan ucrtbase.dll _o___p___wargv later
 plan ucrtbase.dll _o___p__acmdln later
-plan ucrtbase.dll _o___p__commode later
 plan ucrtbase.dll _o___p__environ later
 plan ucrtbase.dll _o___p__fmode later
 plan ucrtbase.dll _o___p__mbcasemap later
@@ -1744,17 +1750,14 @@ plan ucrtbase.dll _o__atoldbl_l later
 plan ucrtbase.dll _o__atoll_l later
 plan ucrtbase.dll _o__callnewh later
 plan ucrtbase.dll _o__calloc_base later
-plan ucrtbase.dll _o__cexit later
 plan ucrtbase.dll _o__chdir later
 plan ucrtbase.dll _o__chdrive later
 plan ucrtbase.dll _o__chmod later
 plan ucrtbase.dll _o__chsize later
 plan ucrtbase.dll _o__configthreadlocale later
 plan ucrtbase.dll _o__configure_narrow_argv later
-plan ucrtbase.dll _o__configure_wide_argv later
 plan ucrtbase.dll _o__creat later
 plan ucrtbase.dll _o__create_locale later
-plan ucrtbase.dll _o__crt_atexit later
 plan ucrtbase.dll _o__ctime32_s later
 plan ucrtbase.dll _o__ctime64_s later
 plan ucrtbase.dll _o__difftime32 later
@@ -1763,9 +1766,7 @@ plan ucrtbase.dll _o__ecvt later
 plan ucrtbase.dll _o__ecvt_s later
 plan ucrtbase.dll _o__endthread later
 plan ucrtbase.dll _o__eof later
-plan ucrtbase.dll _o__exit later
 plan ucrtbase.dll _o__fclose_nolock later
-plan ucrtbase.dll _o__fcloseall later
 plan ucrtbase.dll _o__fcvt later
 plan ucrtbase.dll _o__fcvt_s later
 plan ucrtbase.dll _o__fdopen later
@@ -1782,7 +1783,6 @@ plan ucrtbase.dll _o__findnext32 later
 plan ucrtbase.dll _o__findnext32i64 later
 plan ucrtbase.dll _o__findnext64 later
 plan ucrtbase.dll _o__findnext64i32 later
-plan ucrtbase.dll _o__flushall later
 plan ucrtbase.dll _o__fputchar later
 plan ucrtbase.dll _o__fputwc_nolock later
 plan ucrtbase.dll _o__fputwchar later
@@ -1809,10 +1809,8 @@ plan ucrtbase.dll _o__gcvt_s later
 plan ucrtbase.dll _o__get_daylight later
 plan ucrtbase.dll _o__get_dstbias later
 plan ucrtbase.dll _o__get_fmode later
-plan ucrtbase.dll _o__get_heap_handle later
 plan ucrtbase.dll _o__get_initial_narrow_environment later
 plan ucrtbase.dll _o__get_initial_wide_environment later
-plan ucrtbase.dll _o__get_narrow_winmain_command_line later
 plan ucrtbase.dll _o__get_pgmptr later
 plan ucrtbase.dll _o__get_terminate later
 plan ucrtbase.dll _o__get_timezone later
@@ -2074,7 +2072,6 @@ plan ucrtbase.dll _o__searchenv later
 plan ucrtbase.dll _o__searchenv_s later
 plan ucrtbase.dll _o__seh_filter_exe later
 plan ucrtbase.dll _o__set_abort_behavior later
-plan ucrtbase.dll _o__set_app_type later
 plan ucrtbase.dll _o__set_fmode later
 plan ucrtbase.dll _o__set_new_handler later
 plan ucrtbase.dll _o__set_new_mode later
@@ -2138,7 +2135,6 @@ plan ucrtbase.dll _o__tzset later
 plan ucrtbase.dll _o__ui64tow later
 plan ucrtbase.dll _o__ultoa_s later
 plan ucrtbase.dll _o__ultow later
-plan ucrtbase.dll _o__umask later
 plan ucrtbase.dll _o__umask_s later
 plan ucrtbase.dll _o__ungetc_nolock later
 plan ucrtbase.dll _o__ungetwc_nolock later
@@ -2246,9 +2242,6 @@ plan ucrtbase.dll _o_atof later
 plan ucrtbase.dll _o_bsearch_s later
 plan ucrtbase.dll _o_btowc later
 plan ucrtbase.dll _o_calloc later
-plan ucrtbase.dll _o_exit later
-plan ucrtbase.dll _o_fclose later
-plan ucrtbase.dll _o_fflush later
 plan ucrtbase.dll _o_fgetwc later
 plan ucrtbase.dll _o_fgetws later
 plan ucrtbase.dll _o_fopen later
@@ -2258,7 +2251,6 @@ plan ucrtbase.dll _o_fputws later
 plan ucrtbase.dll _o_fread_s later
 plan ucrtbase.dll _o_freopen later
 plan ucrtbase.dll _o_freopen_s later
-plan ucrtbase.dll _o_getchar later
 plan ucrtbase.dll _o_getenv later
 plan ucrtbase.dll _o_getenv_s later
 plan ucrtbase.dll _o_gets later
@@ -2306,8 +2298,6 @@ plan ucrtbase.dll _o_mbstowcs later
 plan ucrtbase.dll _o_mbstowcs_s later
 plan ucrtbase.dll _o_mbtowc later
 plan ucrtbase.dll _o_memcpy_s later
-plan ucrtbase.dll _o_putchar later
-plan ucrtbase.dll _o_puts later
 plan ucrtbase.dll _o_putwc later
 plan ucrtbase.dll _o_putwchar later
 plan ucrtbase.dll _o_raise later

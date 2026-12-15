@@ -5,10 +5,18 @@
 // K2 (adapters over the plain function's core), less the 28 the native run
 // of m11_os_twins_probe moved to the locale class (the wide ctype
 // functions, the case-insensitive compares and the floating-point
-// conversions). Every plain function and twin is found by name in
-// ucrtbase, so a missing export is a FAIL line, not a load failure.
+// conversions). Then (D888) the twins whose state native run r1 of the
+// probe (GitHub run 49624938243, docs/m11-evidence/os-twins/) shows shared
+// with the application: argv, the command line, _commode, the app type, the
+// heap handle, _umask, the stream table and the on-exit tables exit runs;
+// each of those checks names the r1 line it rests on. Every plain function
+// and twin is found by name in ucrtbase, so a missing export is a FAIL
+// line, not a load failure.
 //
 //   k1.*     the alias returns what the plain function returns
+//   same.*   the twin returns the plain function's very pointer (D888)
+//   shared.* the twin acts on the state the application sees (D888)
+//   child.*  an exit twin in a child process: exit code and markers
 //   ok.*     the twin's success result equals the plain function's
 //   os.*     a failing twin sets the OS errno (and _doserrno where named),
 //            calls the OS invalid-parameter handler when the plain function
@@ -152,6 +160,10 @@ static const char *const NAMES[] = {
     "_fputc_nolock", "fputs", "fread", "fseek", "_fseeki64", "fsetpos", "ftell", "_ftelli64", "fwrite",
     "_get_stream_buffer_pointers", "getc", "_lock_file", "putc", "rewind", "setbuf", "setvbuf", "ungetc",
     "_unlock_file",
+    // D888: shared state
+    "__p___argc", "__p___argv", "__p___wargv", "__p__acmdln", "_get_narrow_winmain_command_line", "__p__commode",
+    "_set_app_type", "_get_heap_handle", "_umask", "_configure_wide_argv", "__acrt_iob_func", "puts", "putchar",
+    "getchar", "fflush", "_flushall", "fclose", "_fcloseall", "exit", "_exit", "_cexit", "_crt_atexit",
 };
 
 static int resolve_all(void) {
@@ -813,6 +825,253 @@ static void streams(void) {
     APP_ERR(fwrite, EINVAL, 1, P(Fio, fwrite)((void *)"x", 1, 1, NULL));
 }
 
+// ------------------------------------------- shared state (D888, run r1)
+
+typedef int *(*PInt)(void);
+typedef char ***(*PArgv)(void);
+typedef wchar_t ***(*PWargv)(void);
+typedef char **(*PCmdln)(void);
+typedef char *(*NarrowCmd)(void);
+typedef intptr_t (*HeapHandle)(void);
+typedef void (*SetAppType)(int);
+typedef int (*IntOfInt)(int);
+typedef int (*IntOfVoid)(void);
+typedef FILE *(*Iob)(unsigned);
+typedef int (*Puts)(const char *);
+
+static long long size_of(const char *path) {
+    WIN32_FILE_ATTRIBUTE_DATA d;
+    if (!GetFileAttributesExA(path, GetFileExInfoStandard, &d))
+        return -1;
+    return ((long long)d.nFileSizeHigh << 32) | d.nFileSizeLow;
+}
+
+static void shared_process(void) {
+    // r1 process-p-argc, process-p-argv, process-p-wargv, process-p-acmdln,
+    // process-acmdln-value, process-p-commode: same.
+    SAME("same", __p___argc, P(PInt, __p___argc)(), O(PInt, __p___argc)());
+    SAME("same", __p___argv, P(PArgv, __p___argv)(), O(PArgv, __p___argv)());
+    SAME("same", __p___wargv, P(PWargv, __p___wargv)(), O(PWargv, __p___wargv)());
+    SAME("same", __p__acmdln, P(PCmdln, __p__acmdln)(), O(PCmdln, __p__acmdln)());
+    SAME("same", __p__acmdln.value, *P(PCmdln, __p__acmdln)(), *O(PCmdln, __p__acmdln)());
+    SAME("same", __p__commode, P(PInt, __p__commode)(), O(PInt, __p__commode)());
+    // r1 process-narrow-winmain-cmdline: same.
+    SAME("same", _get_narrow_winmain_command_line, P(NarrowCmd, _get_narrow_winmain_command_line)(),
+         O(NarrowCmd, _get_narrow_winmain_command_line)());
+    // r1 process-heap-handle, process-heap-handle-vs-process-heap: same.
+    check("same", "_get_heap_handle",
+          O(HeapHandle, _get_heap_handle)() == P(HeapHandle, _get_heap_handle)() &&
+              O(HeapHandle, _get_heap_handle)() == (intptr_t)GetProcessHeap());
+
+    // r1 process-configure-wide-argv 0, process-o-configure-wide-argv 0,
+    // process-app-wargv-after-twin other, process-wargv-value other: the
+    // twin replaces the table the application's __p___wargv returns.
+    int pr = P(IntOfInt, _configure_wide_argv)(1);
+    wchar_t **before = *P(PWargv, __p___wargv)();
+    int orr = O(IntOfInt, _configure_wide_argv)(1);
+    wchar_t **after = *P(PWargv, __p___wargv)();
+    int argc = *P(PInt, __p___argc)();
+    check("shared", "_configure_wide_argv", pr == 0 && orr == 0 && before && after && after != before);
+    check("shared", "_configure_wide_argv.table",
+          *O(PWargv, __p___wargv)() == after && argc >= 1 && after[0] && after[argc] == NULL);
+    // r1 process-o-argc-matches yes.
+    check("shared", "_configure_wide_argv.argc", *O(PInt, __p___argc)() == argc);
+    OS_ERR(_configure_wide_argv, EINVAL, 1, 0, O(IntOfInt, _configure_wide_argv)(7));
+    APP_ERR(_configure_wide_argv, EINVAL, 1, P(IntOfInt, _configure_wide_argv)(7));
+    check("shared", "_configure_wide_argv.kept", *P(PWargv, __p___wargv)() == after);
+
+    // r1 process-app-type 0, process-app-type-after-o-set-gui 2.
+    IntOfVoid query = (IntOfVoid)sym("_query_app_type");
+    int t0 = query();
+    O(SetAppType, _set_app_type)(2);
+    check("shared", "_set_app_type", query() == 2);
+    P(SetAppType, _set_app_type)(t0);
+    check("shared", "_set_app_type.restored", query() == t0);
+
+    // r1 settings-app-umask-after-os-set 0x80: _o__umask sets the
+    // application's mask.
+    int old = O(IntOfInt, _umask)(_S_IWRITE);
+    check("shared", "_umask", P(IntOfInt, _umask)(old) == _S_IWRITE);
+    check("shared", "_umask.restored", O(IntOfInt, _umask)(old) == old);
+}
+
+static void shared_streams(void) {
+    // r1 streams-stdout-twin-vs-plain, streams-stdin-twin-vs-plain: same.
+    for (unsigned i = 0; i < 3; i++)
+        SAME("same", __acrt_iob_func, P(Iob, __acrt_iob_func)(i), O(Iob, __acrt_iob_func)(i));
+
+    char name[MAX_PATH];
+    snprintf(name, sizeof name, "%smw_os_twins_shared.txt", tmpa);
+    FILE *f = fopen(name, "wb");
+    check("ok", "fopen.shared", f != NULL);
+    if (!f)
+        return;
+    // r1 streams-size-buffered 0, streams-size-after-o-fflush-null 3.
+    fputs("abc", f);
+    check("shared", "fflush.buffered", size_of(name) == 0);
+    check("shared", "fflush.null", O(FileInt, fflush)(NULL) == 0 && size_of(name) == 3);
+    // r1 streams-o-flushall-count 4 = streams-flushall-count 4,
+    // streams-size-after-o-flushall 6: the same streams, flushed.
+    fputs("def", f);
+    int n = O(IntOfVoid, _flushall)();
+    check("shared", "_flushall", size_of(name) == 6 && n == P(IntOfVoid, _flushall)());
+    fputs("g", f);
+    check("shared", "fflush", O(FileInt, fflush)(f) == 0 && size_of(name) == 7);
+    // r1 streams-plain-fclose-of-os-stream 0, streams-os-stream-size 3:
+    // one table, so either state closes the other's stream, flushed.
+    fputs("h", f);
+    int open = P(IntOfVoid, _flushall)();
+    check("shared", "fclose", O(FileInt, fclose)(f) == 0 && size_of(name) == 8 && P(IntOfVoid, _flushall)() == open - 1);
+    remove(name);
+    OS_ERR(fclose, EINVAL, 1, 0, O(FileInt, fclose)(NULL));
+    APP_ERR(fclose, EINVAL, 1, P(FileInt, fclose)(NULL));
+
+    // r1 streams-o-puts-line yes: _o_puts and _o_putchar write to the one
+    // stdout (this program's own output line).
+    fflush(stdout);
+    check("shared", "putchar", O(IntOfInt, putchar)('#') == '#');
+    check("shared", "puts", O(Puts, puts)(" m11_os_twins: _o_putchar and _o_puts on stdout") >= 0);
+    OS_ERR(puts, EINVAL, 1, 0, O(Puts, puts)(NULL));
+    APP_ERR(puts, EINVAL, 1, P(Puts, puts)(NULL));
+    // r1 streams-stdin-twin-vs-plain same: the twin reads the one stdin.
+    check("shared", "getchar", ungetc('q', stdin) == 'q' && O(IntOfVoid, getchar)() == 'q');
+    check("ok", "getchar.plain", ungetc('r', stdin) == 'r' && P(IntOfVoid, getchar)() == 'r');
+}
+
+// --------------------------------------------- exit twins, in children (D888)
+
+typedef void (*ExitFn)(int);
+typedef void (*VoidFn)(void);
+typedef int (*AtexitFn)(void (*)(void));
+
+static const char *child_role;
+
+static void marker(char *out, const char *role, const char *what) {
+    snprintf(out, MAX_PATH, "%smw_os_twins_%s.%s", tmpa, role, what);
+}
+
+static void touch(const char *what) {
+    char path[MAX_PATH];
+    marker(path, child_role, what);
+    HANDLE h = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    if (h != INVALID_HANDLE_VALUE)
+        CloseHandle(h);
+}
+
+static void __cdecl mark_atexit(void) {
+    touch("atexit");
+}
+
+static void __cdecl mark_os_atexit(void) {
+    touch("osatexit");
+}
+
+// A child: an application atexit function and a buffered application
+// stream ("data", not flushed), as the probe's children, then the role's
+// twin. 0x77 means the role returned as it should, 0x78 that a check made
+// in the child failed, 0x76 that a twin which must not return did.
+static int exit_child(const char *role) {
+    char flushed[MAX_PATH], atexit_marker[MAX_PATH];
+    child_role = role;
+    marker(flushed, role, "flushed");
+    marker(atexit_marker, role, "atexit");
+    P(AtexitFn, _crt_atexit)(mark_atexit);
+    FILE *f = fopen(flushed, "wb");
+    if (!f)
+        ExitProcess(0x75);
+    fputs("data", f);
+    if (strcmp(role, "exit") == 0) {
+        O(ExitFn, exit)(5);
+    } else if (strcmp(role, "cexit") == 0) {
+        O(VoidFn, _cexit)();
+        // The twin itself ran the atexit function and flushed.
+        ExitProcess(size_of(flushed) == 4 && size_of(atexit_marker) == 0 ? 0x77 : 0x78);
+    } else if (strcmp(role, "uexit") == 0) {
+        O(ExitFn, _exit)(7);
+    } else if (strcmp(role, "crtatexit") == 0) {
+        O(AtexitFn, _crt_atexit)(mark_os_atexit);
+        P(ExitFn, exit)(4);
+    } else if (strcmp(role, "fcloseall") == 0) {
+        int n = O(IntOfVoid, _fcloseall)();
+        ExitProcess(n == 1 && size_of(flushed) == 4 ? 0x77 : 0x78);
+    }
+    ExitProcess(0x76);
+    return 1;
+}
+
+static void clear_markers(const char *role) {
+    static const char *const what[] = {"flushed", "atexit", "osatexit"};
+    char path[MAX_PATH];
+    for (unsigned i = 0; i < 3; i++) {
+        marker(path, role, what[i]);
+        DeleteFileA(path);
+    }
+}
+
+static DWORD run_child(const char *role) {
+    char self[MAX_PATH], line[MAX_PATH + 64];
+    GetModuleFileNameA(NULL, self, MAX_PATH);
+    snprintf(line, sizeof line, "\"%s\" child %s", self, role);
+    clear_markers(role);
+    STARTUPINFOA si = {sizeof si};
+    PROCESS_INFORMATION pi;
+    DWORD code = 0xFFFFFFFF;
+    if (CreateProcessA(NULL, line, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+        if (WaitForSingleObject(pi.hProcess, 20000) != WAIT_OBJECT_0)
+            TerminateProcess(pi.hProcess, 0x7ffd);
+        GetExitCodeProcess(pi.hProcess, &code);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+    return code;
+}
+
+static int has(const char *role, const char *what) {
+    char path[MAX_PATH];
+    marker(path, role, what);
+    return size_of(path) >= 0;
+}
+
+static long long marker_size(const char *role, const char *what) {
+    char path[MAX_PATH];
+    marker(path, role, what);
+    return size_of(path);
+}
+
+static void exits(void) {
+    // r1 child-exit code=0x5 atexit=yes flushed=yes.
+    DWORD code = run_child("exit");
+    check("child", "exit.code", code == 5);
+    check("child", "exit.atexit", has("exit", "atexit"));
+    check("child", "exit.flushed", marker_size("exit", "flushed") == 4);
+    clear_markers("exit");
+    // r1 child-cexit code=0x77 atexit=yes flushed=yes returned=yes; the
+    // child checks the flush right after the twin returns.
+    code = run_child("cexit");
+    check("child", "_cexit.returned", code == 0x77);
+    check("child", "_cexit.atexit", has("cexit", "atexit"));
+    clear_markers("cexit");
+    // r1 child-uexit code=0x7 atexit=no. Its flushed=yes is not asserted:
+    // the stream reached the file after the process ended, which
+    // separates no twin behaviour from the plain _exit's (D888).
+    code = run_child("uexit");
+    check("child", "_exit.code", code == 7);
+    check("child", "_exit.atexit", !has("uexit", "atexit"));
+    clear_markers("uexit");
+    // r1 child-crtatexit code=0x4 atexit=yes handler=yes: a function
+    // registered with _o__crt_atexit runs at the plain exit.
+    code = run_child("crtatexit");
+    check("child", "_crt_atexit.code", code == 4);
+    check("child", "_crt_atexit.os", has("crtatexit", "osatexit"));
+    check("child", "_crt_atexit.atexit", has("crtatexit", "atexit"));
+    clear_markers("crtatexit");
+    // r1 child-fcloseall-count 1, child-fcloseall code=0x77 flushed=yes:
+    // the twin closes the application's stream, flushed.
+    code = run_child("fcloseall");
+    check("child", "_fcloseall", code == 0x77);
+    clear_markers("fcloseall");
+}
+
 int main(int argc, char **argv) {
     ucrt = GetModuleHandleW(L"ucrtbase.dll");
     if (!ucrt)
@@ -821,8 +1080,12 @@ int main(int argc, char **argv) {
         printf("FAIL ucrtbase\n");
         return 1;
     }
+    GetTempPathW(MAX_PATH, tmp);
+    GetTempPathA(MAX_PATH, tmpa);
     if (argc > 1 && strcmp(argv[1], "noreturn") == 0)
         return noreturn_child();
+    if (argc > 2 && strcmp(argv[1], "child") == 0)
+        return exit_child(argv[2]);
     if (!resolve_all() || !sym("_o__errno") || !sym("_o__get_doserrno") || !sym("_o__set_doserrno") ||
         !sym("_o__set_thread_local_invalid_parameter_handler")) {
         printf("FAIL resolve\n");
@@ -836,8 +1099,6 @@ int main(int argc, char **argv) {
     os_set_dos = (SetDos)sym("_o__set_doserrno");
     P(SetHandler, _set_thread_local_invalid_parameter_handler)(app_handler);
     O(SetHandler, _set_thread_local_invalid_parameter_handler)(os_handler);
-    GetTempPathW(MAX_PATH, tmp);
-    GetTempPathA(MAX_PATH, tmpa);
 
     k1();
     convert();
@@ -846,6 +1107,9 @@ int main(int argc, char **argv) {
     invalid_and_threads();
     descriptors();
     streams();
+    shared_process();
+    shared_streams();
+    exits();
 
     printf("m11_os_twins: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

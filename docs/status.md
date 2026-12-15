@@ -1186,6 +1186,17 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   The wide ctype functions, the case-insensitive compares and the
   floating-point conversions, which read the OS state's own locale, have
   no twin yet.
+- 22 OS-mode CRT twins over the state both CRT states share (M11, D888,
+  native run 49624938243): `argv`, `__argc`, `__wargv`, `_acmdln` and the
+  narrow WinMain command line (the same pointers; `_o__configure_wide_argv`
+  replaces the table the application sees), `_commode`, the app type, the
+  heap handle, `_umask`, the stream table (`_o___acrt_iob_func`, `_o_puts`,
+  `_o_putchar`, `_o_getchar`, `_o_fflush`, `_o__flushall`, `_o_fclose`,
+  `_o__fcloseall`) and the exit paths (`_o_exit` and `_o__cexit` run the
+  application's `atexit` functions and flush its streams, `_o__exit` runs
+  neither, `_o__crt_atexit` registers into the table `exit` runs). Errors go
+  to the OS `errno` and invalid-parameter handler (D154).
+  `_o__configure_narrow_argv` waits for the OS locale.
 - `imagehlp.dll` (M11, D884), a guest DLL with the attribute certificate
   table functions: `ImageEnumerateCertificates` (count and indices per
   type filter), `ImageGetCertificateHeader` and `ImageGetCertificateData`

@@ -1,12 +1,18 @@
-# M11, D154, D886, D887 (tests/guest-progs/m11_os_twins.c): the OS-mode
+# M11, D154, D886, D887, D888 (tests/guest-progs/m11_os_twins.c): the OS-mode
 # twins of D887's K1 (aliases) and K2 (adapters over the plain function's
 # core) classes, less the 28 the native run of m11_os_twins_probe moved to
-# the locale class. Each twin's success result equals the plain function's;
-# each failing twin sets the OS errno (and _doserrno for the wide names),
-# calls the OS thread-local invalid-parameter handler, and leaves the
-# application's errno, _doserrno and handler alone; once per family the
-# plain function leaves the OS state alone. _o__invalid_parameter_noinfo_noreturn
-# runs in a child, whose OS handler ends it with 77.
+# the locale class, and the twins whose state that run (GitHub run
+# 49624938243, docs/m11-evidence/os-twins/run-49624938243/) shows shared
+# with the application (D888): argv, the command line, _commode, the app
+# type, the heap handle, _umask, the stream table and the on-exit tables.
+# Each twin's success result equals the plain function's, and a shared-state
+# twin returns the plain function's very pointer or acts on the state the
+# application sees; each failing twin sets the OS errno (and _doserrno for
+# the wide names), calls the OS thread-local invalid-parameter handler, and
+# leaves the application's errno, _doserrno and handler alone; once per
+# family the plain function leaves the OS state alone.
+# _o__invalid_parameter_noinfo_noreturn and the exit twins run in children,
+# checked by exit code and marker files against run 49624938243's child lines.
 # Self-checking (D49): Wine is not the reference for the OS state; FAIL
 # lines name the twin and the check.
 exe = m11_os_twins.exe
