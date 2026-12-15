@@ -1,0 +1,348 @@
+# M11 OS-mode twins whose plain function ucrtbase exports: one row per twin, class per D887.
+# Made by hand from the ucrtbase sources (codegraph) and docs/m9-evidence/task42-crtproc-r3-windows; the list is the
+# ucrtbase _o_ exports of api/reference/exports-x64.tsv that guest-dlls/ucrtbase/exports.def lacks while it exports the plain name (2026-12-15).
+# Classes: K1 alias, K2 errno/doserrno/invalid-handler adapter, K2L locale, K2S other page-listed state, K3 state the page is silent on.
+twin	plain	class	states	family	notes
+_o__get_wide_winmain_command_line	_get_wide_winmain_command_line	K1	none	command-line	ours uses GetCommandLineW; flag: UCRT builds it from _wcmdln, which is K3 state (does the OS state have its own?)
+_o__aligned_free	_aligned_free	K1	none	heap-free	frees through the process heap; no handler, no errno
+_o_free	free	K1	none	heap-free	frees through the process heap; no handler, no errno
+_o__free_base	_free_base	K1	none	heap-free	frees through the process heap; no handler, no errno
+_o__heapmin	_heapmin	K1	none	heap-misc	_heapmin is a recorded success stub; _resetstkoflw reads the TEB only
+_o__resetstkoflw	_resetstkoflw	K1	none	heap-misc	_heapmin is a recorded success stub; _resetstkoflw reads the TEB only
+_o__ismbcspace	_ismbcspace	K1	none	pure-string	no CRT state; memset is global_asm in guest-common intrinsics.rs
+_o_memset	memset	K1	none	pure-string	no CRT state; memset is global_asm in guest-common intrinsics.rs
+_o__tolower	_tolower	K1	none	pure-string	no CRT state; memset is global_asm in guest-common intrinsics.rs
+_o__toupper	_toupper	K1	none	pure-string	no CRT state; memset is global_asm in guest-common intrinsics.rs
+_o_wcscpy	wcscpy	K1	none	pure-string	no CRT state; memset is global_asm in guest-common intrinsics.rs
+_o__seh_filter_dll	_seh_filter_dll	K1	none	seh-filter	returns 0 (continue search); reads no signal table
+_o__endthreadex	_endthreadex	K1	none	thread-exit	ExitThread only
+_o_iswalnum	iswalnum	K1	none	wide-ctype	Unicode tables, no locale read; flag: Learn says towlower/towupper and isw* use LC_CTYPE, and UCRT's "C" locale maps ASCII only in towlower; if that holds ours is wrong for both twins alike, so the alias stays correct
+_o_iswalpha	iswalpha	K1	none	wide-ctype	Unicode tables, no locale read; flag: Learn says towlower/towupper and isw* use LC_CTYPE, and UCRT's "C" locale maps ASCII only in towlower; if that holds ours is wrong for both twins alike, so the alias stays correct
+_o_iswcntrl	iswcntrl	K1	none	wide-ctype	Unicode tables, no locale read; flag: Learn says towlower/towupper and isw* use LC_CTYPE, and UCRT's "C" locale maps ASCII only in towlower; if that holds ours is wrong for both twins alike, so the alias stays correct
+_o_iswctype	iswctype	K1	none	wide-ctype	Unicode tables, no locale read; flag: Learn says towlower/towupper and isw* use LC_CTYPE, and UCRT's "C" locale maps ASCII only in towlower; if that holds ours is wrong for both twins alike, so the alias stays correct
+_o_iswdigit	iswdigit	K1	none	wide-ctype	Unicode tables, no locale read; flag: Learn says towlower/towupper and isw* use LC_CTYPE, and UCRT's "C" locale maps ASCII only in towlower; if that holds ours is wrong for both twins alike, so the alias stays correct
+_o_iswgraph	iswgraph	K1	none	wide-ctype	Unicode tables, no locale read; flag: Learn says towlower/towupper and isw* use LC_CTYPE, and UCRT's "C" locale maps ASCII only in towlower; if that holds ours is wrong for both twins alike, so the alias stays correct
+_o_iswlower	iswlower	K1	none	wide-ctype	Unicode tables, no locale read; flag: Learn says towlower/towupper and isw* use LC_CTYPE, and UCRT's "C" locale maps ASCII only in towlower; if that holds ours is wrong for both twins alike, so the alias stays correct
+_o_iswprint	iswprint	K1	none	wide-ctype	Unicode tables, no locale read; flag: Learn says towlower/towupper and isw* use LC_CTYPE, and UCRT's "C" locale maps ASCII only in towlower; if that holds ours is wrong for both twins alike, so the alias stays correct
+_o_iswpunct	iswpunct	K1	none	wide-ctype	Unicode tables, no locale read; flag: Learn says towlower/towupper and isw* use LC_CTYPE, and UCRT's "C" locale maps ASCII only in towlower; if that holds ours is wrong for both twins alike, so the alias stays correct
+_o_iswspace	iswspace	K1	none	wide-ctype	Unicode tables, no locale read; flag: Learn says towlower/towupper and isw* use LC_CTYPE, and UCRT's "C" locale maps ASCII only in towlower; if that holds ours is wrong for both twins alike, so the alias stays correct
+_o_iswupper	iswupper	K1	none	wide-ctype	Unicode tables, no locale read; flag: Learn says towlower/towupper and isw* use LC_CTYPE, and UCRT's "C" locale maps ASCII only in towlower; if that holds ours is wrong for both twins alike, so the alias stays correct
+_o_iswxdigit	iswxdigit	K1	none	wide-ctype	Unicode tables, no locale read; flag: Learn says towlower/towupper and isw* use LC_CTYPE, and UCRT's "C" locale maps ASCII only in towlower; if that holds ours is wrong for both twins alike, so the alias stays correct
+_o_towlower	towlower	K1	none	wide-ctype	Unicode tables, no locale read; flag: Learn says towlower/towupper and isw* use LC_CTYPE, and UCRT's "C" locale maps ASCII only in towlower; if that holds ours is wrong for both twins alike, so the alias stays correct
+_o_towupper	towupper	K1	none	wide-ctype	Unicode tables, no locale read; flag: Learn says towlower/towupper and isw* use LC_CTYPE, and UCRT's "C" locale maps ASCII only in towlower; if that holds ours is wrong for both twins alike, so the alias stays correct
+_o_atof	atof	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o_atoi	atoi	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o__atoi64	_atoi64	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o_atol	atol	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o_atoll	atoll	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o__i64toa	_i64toa	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o__i64toa_s	_i64toa_s	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o__itoa	_itoa	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o__itoa_s	_itoa_s	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o__itow_s	_itow_s	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o__ltoa	_ltoa	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o__ltow_s	_ltow_s	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o_strtod	strtod	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o_strtof	strtof	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o__strtoi64	_strtoi64	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o_strtol	strtol	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o_strtoll	strtoll	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o__strtoui64	_strtoui64	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o_strtoul	strtoul	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o_strtoull	strtoull	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o__ui64toa	_ui64toa	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o__ui64toa_s	_ui64toa_s	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o__ui64tow_s	_ui64tow_s	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o__ultoa	_ultoa	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o__ultow_s	_ultow_s	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o_wcstod	wcstod	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o__wcstoi64	_wcstoi64	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o_wcstol	wcstol	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o_wcstoll	wcstoll	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o__wcstoui64	_wcstoui64	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o_wcstoul	wcstoul	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o_wcstoull	wcstoull	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o__wtof	_wtof	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o__wtoi	_wtoi	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o__wtol	_wtol	K2	errno,invalid-handler	convert	pure crt::strto core; flag: Windows reads the LC_NUMERIC decimal point and LC_CTYPE spaces, ours does not (the plain function shares the gap)
+_o__aligned_msize	_aligned_msize	K2	errno,invalid-handler	heap-query	no new-handler retry
+_o__expand	_expand	K2	errno,invalid-handler	heap-query	no new-handler retry
+_o__msize	_msize	K2	errno,invalid-handler	heap-query	no new-handler retry
+_o__invalid_parameter_noinfo	_invalid_parameter_noinfo	K2	invalid-handler	invalid-parameter	the twin must call the OS handler (D154); _noreturn then fast-fails
+_o__invalid_parameter_noinfo_noreturn	_invalid_parameter_noinfo_noreturn	K2	invalid-handler	invalid-parameter	the twin must call the OS handler (D154); _noreturn then fast-fails
+_o__chsize_s	_chsize_s	K2	errno,doserrno,invalid-handler,descriptor-table	lowio	the descriptor table is shared (r3: _o__pipe hit EMFILE on the app's full table, D675 item 8)
+_o__close	_close	K2	errno,doserrno,invalid-handler,descriptor-table	lowio	the descriptor table is shared (r3: _o__pipe hit EMFILE on the app's full table, D675 item 8)
+_o__commit	_commit	K2	errno,doserrno,invalid-handler,descriptor-table	lowio	the descriptor table is shared (r3: _o__pipe hit EMFILE on the app's full table, D675 item 8)
+_o__dup	_dup	K2	errno,doserrno,invalid-handler,descriptor-table	lowio	the descriptor table is shared (r3: _o__pipe hit EMFILE on the app's full table, D675 item 8)
+_o__dup2	_dup2	K2	errno,doserrno,invalid-handler,descriptor-table	lowio	the descriptor table is shared (r3: _o__pipe hit EMFILE on the app's full table, D675 item 8)
+_o__filelengthi64	_filelengthi64	K2	errno,doserrno,invalid-handler,descriptor-table	lowio	the descriptor table is shared (r3: _o__pipe hit EMFILE on the app's full table, D675 item 8)
+_o__fstat64	_fstat64	K2	errno,doserrno,invalid-handler,descriptor-table	lowio	the descriptor table is shared (r3: _o__pipe hit EMFILE on the app's full table, D675 item 8)
+_o__futime64	_futime64	K2	errno,doserrno,invalid-handler,descriptor-table	lowio	the descriptor table is shared (r3: _o__pipe hit EMFILE on the app's full table, D675 item 8)
+_o__get_osfhandle	_get_osfhandle	K2	errno,doserrno,invalid-handler,descriptor-table	lowio	the descriptor table is shared (r3: _o__pipe hit EMFILE on the app's full table, D675 item 8)
+_o__isatty	_isatty	K2	errno,doserrno,invalid-handler,descriptor-table	lowio	the descriptor table is shared (r3: _o__pipe hit EMFILE on the app's full table, D675 item 8)
+_o__locking	_locking	K2	errno,doserrno,invalid-handler,descriptor-table	lowio	the descriptor table is shared (r3: _o__pipe hit EMFILE on the app's full table, D675 item 8)
+_o__lseek	_lseek	K2	errno,doserrno,invalid-handler,descriptor-table	lowio	the descriptor table is shared (r3: _o__pipe hit EMFILE on the app's full table, D675 item 8)
+_o__lseeki64	_lseeki64	K2	errno,doserrno,invalid-handler,descriptor-table	lowio	the descriptor table is shared (r3: _o__pipe hit EMFILE on the app's full table, D675 item 8)
+_o__read	_read	K2	errno,doserrno,invalid-handler,descriptor-table	lowio	the descriptor table is shared (r3: _o__pipe hit EMFILE on the app's full table, D675 item 8)
+_o__setmode	_setmode	K2	errno,doserrno,invalid-handler,descriptor-table	lowio	the descriptor table is shared (r3: _o__pipe hit EMFILE on the app's full table, D675 item 8)
+_o__telli64	_telli64	K2	errno,doserrno,invalid-handler,descriptor-table	lowio	the descriptor table is shared (r3: _o__pipe hit EMFILE on the app's full table, D675 item 8)
+_o__write	_write	K2	errno,doserrno,invalid-handler,descriptor-table	lowio	the descriptor table is shared (r3: _o__pipe hit EMFILE on the app's full table, D675 item 8)
+_o__splitpath	_splitpath	K2	errno,invalid-handler	path-split	flag: the narrow _splitpath forms are not MBCS-aware in ours
+_o__splitpath_s	_splitpath_s	K2	errno,invalid-handler	path-split	flag: the narrow _splitpath forms are not MBCS-aware in ours
+_o__wmakepath_s	_wmakepath_s	K2	errno,invalid-handler	path-split	flag: the narrow _splitpath forms are not MBCS-aware in ours
+_o__wsplitpath	_wsplitpath	K2	errno,invalid-handler	path-split	flag: the narrow _splitpath forms are not MBCS-aware in ours
+_o__wsplitpath_s	_wsplitpath_s	K2	errno,invalid-handler	path-split	flag: the narrow _splitpath forms are not MBCS-aware in ours
+_o_strcat_s	strcat_s	K2	errno,invalid-handler	secure-string	_s copies and tokenizers with a caller context
+_o_strcpy_s	strcpy_s	K2	errno,invalid-handler	secure-string	_s copies and tokenizers with a caller context
+_o_strerror_s	strerror_s	K2	errno,invalid-handler	secure-string	_s copies and tokenizers with a caller context
+_o_strncat_s	strncat_s	K2	errno,invalid-handler	secure-string	_s copies and tokenizers with a caller context
+_o_strncpy_s	strncpy_s	K2	errno,invalid-handler	secure-string	_s copies and tokenizers with a caller context
+_o_strtok_s	strtok_s	K2	errno,invalid-handler	secure-string	_s copies and tokenizers with a caller context
+_o_wcscat_s	wcscat_s	K2	errno,invalid-handler	secure-string	_s copies and tokenizers with a caller context
+_o_wcscpy_s	wcscpy_s	K2	errno,invalid-handler	secure-string	_s copies and tokenizers with a caller context
+_o_wcsncat_s	wcsncat_s	K2	errno,invalid-handler	secure-string	_s copies and tokenizers with a caller context
+_o_wcsncpy_s	wcsncpy_s	K2	errno,invalid-handler	secure-string	_s copies and tokenizers with a caller context
+_o_wcstok_s	wcstok_s	K2	errno,invalid-handler	secure-string	_s copies and tokenizers with a caller context
+_o_wmemcpy_s	wmemcpy_s	K2	errno,invalid-handler	secure-string	_s copies and tokenizers with a caller context
+_o_bsearch	bsearch	K2	errno,invalid-handler	sort-search	rand_s does not touch the rand seed
+_o_qsort	qsort	K2	errno,invalid-handler	sort-search	rand_s does not touch the rand seed
+_o_qsort_s	qsort_s	K2	errno,invalid-handler	sort-search	rand_s does not touch the rand seed
+_o_rand_s	rand_s	K2	errno,invalid-handler	sort-search	rand_s does not touch the rand seed
+_o_clearerr	clearerr	K2	errno,invalid-handler	stream-op	operates on the FILE passed in; no table walk, no locale read (narrow bytes)
+_o_clearerr_s	clearerr_s	K2	errno,invalid-handler	stream-op	operates on the FILE passed in; no table walk, no locale read (narrow bytes)
+_o_feof	feof	K2	errno,invalid-handler	stream-op	operates on the FILE passed in; no table walk, no locale read (narrow bytes)
+_o_ferror	ferror	K2	errno,invalid-handler	stream-op	operates on the FILE passed in; no table walk, no locale read (narrow bytes)
+_o_fgetc	fgetc	K2	errno,invalid-handler	stream-op	operates on the FILE passed in; no table walk, no locale read (narrow bytes)
+_o__fgetc_nolock	_fgetc_nolock	K2	errno,invalid-handler	stream-op	operates on the FILE passed in; no table walk, no locale read (narrow bytes)
+_o_fgetpos	fgetpos	K2	errno,invalid-handler	stream-op	operates on the FILE passed in; no table walk, no locale read (narrow bytes)
+_o_fgets	fgets	K2	errno,invalid-handler	stream-op	operates on the FILE passed in; no table walk, no locale read (narrow bytes)
+_o__fileno	_fileno	K2	errno,invalid-handler	stream-op	operates on the FILE passed in; no table walk, no locale read (narrow bytes)
+_o_fputc	fputc	K2	errno,invalid-handler	stream-op	operates on the FILE passed in; no table walk, no locale read (narrow bytes)
+_o__fputc_nolock	_fputc_nolock	K2	errno,invalid-handler	stream-op	operates on the FILE passed in; no table walk, no locale read (narrow bytes)
+_o_fputs	fputs	K2	errno,invalid-handler	stream-op	operates on the FILE passed in; no table walk, no locale read (narrow bytes)
+_o_fread	fread	K2	errno,invalid-handler	stream-op	operates on the FILE passed in; no table walk, no locale read (narrow bytes)
+_o_fseek	fseek	K2	errno,invalid-handler	stream-op	operates on the FILE passed in; no table walk, no locale read (narrow bytes)
+_o__fseeki64	_fseeki64	K2	errno,invalid-handler	stream-op	operates on the FILE passed in; no table walk, no locale read (narrow bytes)
+_o_fsetpos	fsetpos	K2	errno,invalid-handler	stream-op	operates on the FILE passed in; no table walk, no locale read (narrow bytes)
+_o_ftell	ftell	K2	errno,invalid-handler	stream-op	operates on the FILE passed in; no table walk, no locale read (narrow bytes)
+_o__ftelli64	_ftelli64	K2	errno,invalid-handler	stream-op	operates on the FILE passed in; no table walk, no locale read (narrow bytes)
+_o_fwrite	fwrite	K2	errno,invalid-handler	stream-op	operates on the FILE passed in; no table walk, no locale read (narrow bytes)
+_o__get_stream_buffer_pointers	_get_stream_buffer_pointers	K2	errno,invalid-handler	stream-op	operates on the FILE passed in; no table walk, no locale read (narrow bytes)
+_o_getc	getc	K2	errno,invalid-handler	stream-op	operates on the FILE passed in; no table walk, no locale read (narrow bytes)
+_o__lock_file	_lock_file	K2	errno,invalid-handler	stream-op	operates on the FILE passed in; no table walk, no locale read (narrow bytes)
+_o_putc	putc	K2	errno,invalid-handler	stream-op	operates on the FILE passed in; no table walk, no locale read (narrow bytes)
+_o_rewind	rewind	K2	errno,invalid-handler	stream-op	operates on the FILE passed in; no table walk, no locale read (narrow bytes)
+_o_setbuf	setbuf	K2	errno,invalid-handler	stream-op	operates on the FILE passed in; no table walk, no locale read (narrow bytes)
+_o_setvbuf	setvbuf	K2	errno,invalid-handler	stream-op	operates on the FILE passed in; no table walk, no locale read (narrow bytes)
+_o_ungetc	ungetc	K2	errno,invalid-handler	stream-op	operates on the FILE passed in; no table walk, no locale read (narrow bytes)
+_o__unlock_file	_unlock_file	K2	errno,invalid-handler	stream-op	operates on the FILE passed in; no table walk, no locale read (narrow bytes)
+_o__stricmp	_stricmp	K2	errno,invalid-handler	string-compare	ours reads no locale; flag: Learn says these use LC_CTYPE/LC_COLLATE, so they may move to K2L once the locale family is settled
+_o__strnicmp	_strnicmp	K2	errno,invalid-handler	string-compare	ours reads no locale; flag: Learn says these use LC_CTYPE/LC_COLLATE, so they may move to K2L once the locale family is settled
+_o_wcscoll	wcscoll	K2	errno,invalid-handler	string-compare	ours reads no locale; flag: Learn says these use LC_CTYPE/LC_COLLATE, so they may move to K2L once the locale family is settled
+_o__wcsicmp	_wcsicmp	K2	errno,invalid-handler	string-compare	ours reads no locale; flag: Learn says these use LC_CTYPE/LC_COLLATE, so they may move to K2L once the locale family is settled
+_o__wcsicoll	_wcsicoll	K2	errno,invalid-handler	string-compare	ours reads no locale; flag: Learn says these use LC_CTYPE/LC_COLLATE, so they may move to K2L once the locale family is settled
+_o__wcslwr_s	_wcslwr_s	K2	errno,invalid-handler	string-compare	ours reads no locale; flag: Learn says these use LC_CTYPE/LC_COLLATE, so they may move to K2L once the locale family is settled
+_o__wcsnicmp	_wcsnicmp	K2	errno,invalid-handler	string-compare	ours reads no locale; flag: Learn says these use LC_CTYPE/LC_COLLATE, so they may move to K2L once the locale family is settled
+_o__wcsupr	_wcsupr	K2	errno,invalid-handler	string-compare	ours reads no locale; flag: Learn says these use LC_CTYPE/LC_COLLATE, so they may move to K2L once the locale family is settled
+_o__wcsupr_s	_wcsupr_s	K2	errno,invalid-handler	string-compare	ours reads no locale; flag: Learn says these use LC_CTYPE/LC_COLLATE, so they may move to K2L once the locale family is settled
+_o__strdup	_strdup	K2	errno	string-dup	internal allocation (heap::alloc retry; D886 precedent keeps the app new mode, see K2S heap)
+_o__wcsdup	_wcsdup	K2	errno	string-dup	internal allocation (heap::alloc retry; D886 precedent keeps the app new mode, see K2S heap)
+_o__beginthread	_beginthread	K2	errno,doserrno,invalid-handler	thread-start	allocation of the start block; the thread itself runs the plain CRT
+_o__beginthreadex	_beginthreadex	K2	errno,doserrno,invalid-handler	thread-start	allocation of the start block; the thread itself runs the plain CRT
+_o_asctime_s	asctime_s	K2	errno,invalid-handler	time-pure	caller buffers, no time zone read
+_o__difftime64	_difftime64	K2	errno,invalid-handler	time-pure	caller buffers, no time zone read
+_o__gmtime64_s	_gmtime64_s	K2	errno,invalid-handler	time-pure	caller buffers, no time zone read
+_o__mkgmtime64	_mkgmtime64	K2	errno,invalid-handler	time-pure	caller buffers, no time zone read
+_o__wasctime_s	_wasctime_s	K2	errno,invalid-handler	time-pure	caller buffers, no time zone read
+_o__findclose	_findclose	K2	errno,doserrno,invalid-handler	wide-files	wide names, no code page conversion
+_o__getdrive	_getdrive	K2	errno,doserrno,invalid-handler	wide-files	wide names, no code page conversion
+_o__waccess	_waccess	K2	errno,doserrno,invalid-handler	wide-files	wide names, no code page conversion
+_o__wchmod	_wchmod	K2	errno,doserrno,invalid-handler	wide-files	wide names, no code page conversion
+_o__wfullpath	_wfullpath	K2	errno,doserrno,invalid-handler	wide-files	wide names, no code page conversion
+_o__wgetcwd	_wgetcwd	K2	errno,doserrno,invalid-handler	wide-files	wide names, no code page conversion
+_o__wmkdir	_wmkdir	K2	errno,doserrno,invalid-handler	wide-files	wide names, no code page conversion
+_o__wremove	_wremove	K2	errno,doserrno,invalid-handler	wide-files	wide names, no code page conversion
+_o__wrename	_wrename	K2	errno,doserrno,invalid-handler	wide-files	wide names, no code page conversion
+_o__wrmdir	_wrmdir	K2	errno,doserrno,invalid-handler	wide-files	wide names, no code page conversion
+_o__wstat64	_wstat64	K2	errno,doserrno,invalid-handler	wide-files	wide names, no code page conversion
+_o__wstat64i32	_wstat64i32	K2	errno,doserrno,invalid-handler	wide-files	wide names, no code page conversion
+_o__wunlink	_wunlink	K2	errno,doserrno,invalid-handler	wide-files	wide names, no code page conversion
+_o__strlwr	_strlwr	K2L	locale,errno,invalid-handler	case-map	tolower/toupper per byte
+_o__strupr	_strupr	K2L	locale,errno,invalid-handler	case-map	tolower/toupper per byte
+_o_isalnum	isalnum	K2L	locale	ctype	narrow() and case_byte read the locale code page; question: is the OS locale "C" for ever, or does it follow the app's setlocale?
+_o_isalpha	isalpha	K2L	locale	ctype	narrow() and case_byte read the locale code page; question: is the OS locale "C" for ever, or does it follow the app's setlocale?
+_o_isblank	isblank	K2L	locale	ctype	narrow() and case_byte read the locale code page; question: is the OS locale "C" for ever, or does it follow the app's setlocale?
+_o_iscntrl	iscntrl	K2L	locale	ctype	narrow() and case_byte read the locale code page; question: is the OS locale "C" for ever, or does it follow the app's setlocale?
+_o__isctype	_isctype	K2L	locale	ctype	narrow() and case_byte read the locale code page; question: is the OS locale "C" for ever, or does it follow the app's setlocale?
+_o_isdigit	isdigit	K2L	locale	ctype	narrow() and case_byte read the locale code page; question: is the OS locale "C" for ever, or does it follow the app's setlocale?
+_o_isgraph	isgraph	K2L	locale	ctype	narrow() and case_byte read the locale code page; question: is the OS locale "C" for ever, or does it follow the app's setlocale?
+_o_islower	islower	K2L	locale	ctype	narrow() and case_byte read the locale code page; question: is the OS locale "C" for ever, or does it follow the app's setlocale?
+_o_isprint	isprint	K2L	locale	ctype	narrow() and case_byte read the locale code page; question: is the OS locale "C" for ever, or does it follow the app's setlocale?
+_o_ispunct	ispunct	K2L	locale	ctype	narrow() and case_byte read the locale code page; question: is the OS locale "C" for ever, or does it follow the app's setlocale?
+_o_isspace	isspace	K2L	locale	ctype	narrow() and case_byte read the locale code page; question: is the OS locale "C" for ever, or does it follow the app's setlocale?
+_o_isupper	isupper	K2L	locale	ctype	narrow() and case_byte read the locale code page; question: is the OS locale "C" for ever, or does it follow the app's setlocale?
+_o_isxdigit	isxdigit	K2L	locale	ctype	narrow() and case_byte read the locale code page; question: is the OS locale "C" for ever, or does it follow the app's setlocale?
+_o___pctype_func	__pctype_func	K2L	locale	ctype	narrow() and case_byte read the locale code page; question: is the OS locale "C" for ever, or does it follow the app's setlocale?
+_o_tolower	tolower	K2L	locale	ctype	narrow() and case_byte read the locale code page; question: is the OS locale "C" for ever, or does it follow the app's setlocale?
+_o_toupper	toupper	K2L	locale	ctype	narrow() and case_byte read the locale code page; question: is the OS locale "C" for ever, or does it follow the app's setlocale?
+_o__configthreadlocale	_configthreadlocale	K2L	locale	locale-api	the OS copy of GLOBAL; ___lc_locale_name_func rewrites the process LOCALE_NAMES array; localeconv uses the per-thread lconv
+_o____lc_codepage_func	___lc_codepage_func	K2L	locale	locale-api	the OS copy of GLOBAL; ___lc_locale_name_func rewrites the process LOCALE_NAMES array; localeconv uses the per-thread lconv
+_o____lc_locale_name_func	___lc_locale_name_func	K2L	locale	locale-api	the OS copy of GLOBAL; ___lc_locale_name_func rewrites the process LOCALE_NAMES array; localeconv uses the per-thread lconv
+_o_localeconv	localeconv	K2L	locale	locale-api	the OS copy of GLOBAL; ___lc_locale_name_func rewrites the process LOCALE_NAMES array; localeconv uses the per-thread lconv
+_o____mb_cur_max_func	___mb_cur_max_func	K2L	locale	locale-api	the OS copy of GLOBAL; ___lc_locale_name_func rewrites the process LOCALE_NAMES array; localeconv uses the per-thread lconv
+_o_setlocale	setlocale	K2L	locale	locale-api	the OS copy of GLOBAL; ___lc_locale_name_func rewrites the process LOCALE_NAMES array; localeconv uses the per-thread lconv
+_o_mbstowcs	mbstowcs	K2L	locale,errno,invalid-handler	multibyte	code page conversions; mbstowcs_s/wcstombs_s fail through fail_s; wcrtomb/wcsrtombs reset their state
+_o_mbstowcs_s	mbstowcs_s	K2L	locale,errno,invalid-handler	multibyte	code page conversions; mbstowcs_s/wcstombs_s fail through fail_s; wcrtomb/wcsrtombs reset their state
+_o_mbtowc	mbtowc	K2L	locale,errno,invalid-handler	multibyte	code page conversions; mbstowcs_s/wcstombs_s fail through fail_s; wcrtomb/wcsrtombs reset their state
+_o_wcrtomb	wcrtomb	K2L	locale,errno,invalid-handler	multibyte	code page conversions; mbstowcs_s/wcstombs_s fail through fail_s; wcrtomb/wcsrtombs reset their state
+_o_wcsrtombs	wcsrtombs	K2L	locale,errno,invalid-handler	multibyte	code page conversions; mbstowcs_s/wcstombs_s fail through fail_s; wcrtomb/wcsrtombs reset their state
+_o_wcstombs	wcstombs	K2L	locale,errno,invalid-handler	multibyte	code page conversions; mbstowcs_s/wcstombs_s fail through fail_s; wcrtomb/wcsrtombs reset their state
+_o_wcstombs_s	wcstombs_s	K2L	locale,errno,invalid-handler	multibyte	code page conversions; mbstowcs_s/wcstombs_s fail through fail_s; wcrtomb/wcsrtombs reset their state
+_o_wctomb	wctomb	K2L	locale,errno,invalid-handler	multibyte	code page conversions; mbstowcs_s/wcstombs_s fail through fail_s; wcrtomb/wcsrtombs reset their state
+_o__access	_access	K2L	locale,errno,doserrno,invalid-handler	narrow-files	narrow names convert through locale::file_codepage (stdio::widen)
+_o__chmod	_chmod	K2L	locale,errno,doserrno,invalid-handler	narrow-files	narrow names convert through locale::file_codepage (stdio::widen)
+_o__findfirst64i32	_findfirst64i32	K2L	locale,errno,doserrno,invalid-handler	narrow-files	narrow names convert through locale::file_codepage (stdio::widen)
+_o__findnext64i32	_findnext64i32	K2L	locale,errno,doserrno,invalid-handler	narrow-files	narrow names convert through locale::file_codepage (stdio::widen)
+_o__fullpath	_fullpath	K2L	locale,errno,doserrno,invalid-handler	narrow-files	narrow names convert through locale::file_codepage (stdio::widen)
+_o__mkdir	_mkdir	K2L	locale,errno,doserrno,invalid-handler	narrow-files	narrow names convert through locale::file_codepage (stdio::widen)
+_o__mktemp_s	_mktemp_s	K2L	locale,errno,doserrno,invalid-handler	narrow-files	narrow names convert through locale::file_codepage (stdio::widen)
+_o_remove	remove	K2L	locale,errno,doserrno,invalid-handler	narrow-files	narrow names convert through locale::file_codepage (stdio::widen)
+_o__stat64	_stat64	K2L	locale,errno,doserrno,invalid-handler	narrow-files	narrow names convert through locale::file_codepage (stdio::widen)
+_o__unlink	_unlink	K2L	locale,errno,doserrno,invalid-handler	narrow-files	narrow names convert through locale::file_codepage (stdio::widen)
+_o__utime64	_utime64	K2L	locale,errno,doserrno,invalid-handler,umask,fmode	narrow-files	narrow name; our umask and fmode reads have no effect on the result
+_o___stdio_common_vfscanf	__stdio_common_vfscanf	K2L	locale,errno,invalid-handler	scanf	the _locale_t argument is ignored; mb/wide conversion through the locale; vfscanf/vfwscanf operate on the FILE passed in
+_o___stdio_common_vfwscanf	__stdio_common_vfwscanf	K2L	locale,errno,invalid-handler	scanf	the _locale_t argument is ignored; mb/wide conversion through the locale; vfscanf/vfwscanf operate on the FILE passed in
+_o___stdio_common_vsscanf	__stdio_common_vsscanf	K2L	locale,errno,invalid-handler	scanf	the _locale_t argument is ignored; mb/wide conversion through the locale; vfscanf/vfwscanf operate on the FILE passed in
+_o___stdio_common_vswscanf	__stdio_common_vswscanf	K2L	locale,errno,invalid-handler	scanf	the _locale_t argument is ignored; mb/wide conversion through the locale; vfscanf/vfwscanf operate on the FILE passed in
+_o_fgetws	fgetws	K2L	locale,errno,invalid-handler	wide-stream	text-mode conversion through the locale
+_o_fputws	fputws	K2L	locale,errno,invalid-handler	wide-stream	text-mode conversion through the locale
+_o_freopen	freopen	K2S	fmode,locale,errno,invalid-handler	fmode	reuses the FILE passed in; parse_mode reads fmode; freopen/freopen_s convert the narrow name through the locale
+_o_freopen_s	freopen_s	K2S	fmode,locale,errno,invalid-handler	fmode	reuses the FILE passed in; parse_mode reads fmode; freopen/freopen_s convert the narrow name through the locale
+_o__get_fmode	_get_fmode	K2S	fmode	fmode	the OS copy of FMODE; question: initial value and whether it follows _set_fmode
+_o__open_osfhandle	_open_osfhandle	K2S	fmode	fmode	the OS copy of FMODE; question: initial value and whether it follows _set_fmode
+_o___p__fmode	__p__fmode	K2S	fmode	fmode	the OS copy of FMODE; question: initial value and whether it follows _set_fmode
+_o__set_fmode	_set_fmode	K2S	fmode	fmode	the OS copy of FMODE; question: initial value and whether it follows _set_fmode
+_o__wfreopen	_wfreopen	K2S	fmode,locale,errno,invalid-handler	fmode	reuses the FILE passed in; parse_mode reads fmode; freopen/freopen_s convert the narrow name through the locale
+_o__aligned_malloc	_aligned_malloc	K2S	new-handler,new-mode,errno	heap-alloc	retry through _query_new_mode/_callnewh; D886 kept the app's new mode and handler for _o__register_onexit_function; question: does _o_malloc call the app's handler?
+_o__aligned_offset_malloc	_aligned_offset_malloc	K2S	new-handler,new-mode,errno	heap-alloc	retry through _query_new_mode/_callnewh; D886 kept the app's new mode and handler for _o__register_onexit_function; question: does _o_malloc call the app's handler?
+_o__aligned_offset_realloc	_aligned_offset_realloc	K2S	new-handler,new-mode,errno	heap-alloc	retry through _query_new_mode/_callnewh; D886 kept the app's new mode and handler for _o__register_onexit_function; question: does _o_malloc call the app's handler?
+_o__aligned_offset_recalloc	_aligned_offset_recalloc	K2S	new-handler,new-mode,errno	heap-alloc	retry through _query_new_mode/_callnewh; D886 kept the app's new mode and handler for _o__register_onexit_function; question: does _o_malloc call the app's handler?
+_o__aligned_realloc	_aligned_realloc	K2S	new-handler,new-mode,errno	heap-alloc	retry through _query_new_mode/_callnewh; D886 kept the app's new mode and handler for _o__register_onexit_function; question: does _o_malloc call the app's handler?
+_o__aligned_recalloc	_aligned_recalloc	K2S	new-handler,new-mode,errno	heap-alloc	retry through _query_new_mode/_callnewh; D886 kept the app's new mode and handler for _o__register_onexit_function; question: does _o_malloc call the app's handler?
+_o_calloc	calloc	K2S	new-handler,new-mode,errno	heap-alloc	retry through _query_new_mode/_callnewh; D886 kept the app's new mode and handler for _o__register_onexit_function; question: does _o_malloc call the app's handler?
+_o__calloc_base	_calloc_base	K2S	new-handler,new-mode,errno	heap-alloc	retry through _query_new_mode/_callnewh; D886 kept the app's new mode and handler for _o__register_onexit_function; question: does _o_malloc call the app's handler?
+_o_malloc	malloc	K2S	new-handler,new-mode,errno	heap-alloc	retry through _query_new_mode/_callnewh; D886 kept the app's new mode and handler for _o__register_onexit_function; question: does _o_malloc call the app's handler?
+_o__malloc_base	_malloc_base	K2S	new-handler,new-mode,errno	heap-alloc	retry through _query_new_mode/_callnewh; D886 kept the app's new mode and handler for _o__register_onexit_function; question: does _o_malloc call the app's handler?
+_o_realloc	realloc	K2S	new-handler,new-mode,errno	heap-alloc	retry through _query_new_mode/_callnewh; D886 kept the app's new mode and handler for _o__register_onexit_function; question: does _o_malloc call the app's handler?
+_o__realloc_base	_realloc_base	K2S	new-handler,new-mode,errno	heap-alloc	retry through _query_new_mode/_callnewh; D886 kept the app's new mode and handler for _o__register_onexit_function; question: does _o_malloc call the app's handler?
+_o__recalloc	_recalloc	K2S	new-handler,new-mode,errno	heap-alloc	retry through _query_new_mode/_callnewh; D886 kept the app's new mode and handler for _o__register_onexit_function; question: does _o_malloc call the app's handler?
+_o__callnewh	_callnewh	K2S	new-handler,new-mode	new-handler	the OS copy of NEW_HANDLER/NEW_MODE; question: initial OS values
+_o__set_new_handler	_set_new_handler	K2S	new-handler,new-mode	new-handler	the OS copy of NEW_HANDLER/NEW_MODE; question: initial OS values
+_o__set_new_mode	_set_new_mode	K2S	new-handler,new-mode	new-handler	the OS copy of NEW_HANDLER/NEW_MODE; question: initial OS values
+_o_rand	rand	K2S	rand-seed	rand	per-thread Ptd.rand (seed 1); question: is the first _o_rand 41 and independent of srand?
+_o_srand	srand	K2S	rand-seed	rand	per-thread Ptd.rand (seed 1); question: is the first _o_rand 41 and independent of srand?
+_o__seh_filter_exe	_seh_filter_exe	K2S	signal-handlers	seh-filter	reads HANDLERS (SIGFPE, SIGSEGV, SIGILL); there is no _o_signal, so the OS table can only hold defaults
+_o_strerror	strerror	K2S	strerror-buffer	strerror	page-listed buffer; ours returns a constant table entry, so an alias would be correct unless the probe shows separate buffers
+_o__get_terminate	_get_terminate	K2S	terminate-handler	terminate	Ptd.terminate; question: initial value and whether it sees set_terminate
+_o_set_terminate	set_terminate	K2S	terminate-handler	terminate	Ptd.terminate; question: initial value and whether it sees set_terminate
+_o_asctime	asctime	K2S	asctime-buffer,gmtime-buffer,errno	time-buffer	Ptd.tm, Ptd.asctime, Ptd.wasctime; question: same buffer as the plain function?
+_o__gmtime64	_gmtime64	K2S	asctime-buffer,gmtime-buffer,errno	time-buffer	Ptd.tm, Ptd.asctime, Ptd.wasctime; question: same buffer as the plain function?
+_o__wasctime	_wasctime	K2S	asctime-buffer,gmtime-buffer,errno	time-buffer	Ptd.tm, Ptd.asctime, Ptd.wasctime; question: same buffer as the plain function?
+_o___daylight	__daylight	K2S	timezone	timezone	TIMEZONE/DAYLIGHT/DSTBIAS/TZNAME; question: OS values before and after the app's _tzset
+_o___dstbias	__dstbias	K2S	timezone	timezone	TIMEZONE/DAYLIGHT/DSTBIAS/TZNAME; question: OS values before and after the app's _tzset
+_o__get_daylight	_get_daylight	K2S	timezone	timezone	TIMEZONE/DAYLIGHT/DSTBIAS/TZNAME; question: OS values before and after the app's _tzset
+_o__get_dstbias	_get_dstbias	K2S	timezone	timezone	TIMEZONE/DAYLIGHT/DSTBIAS/TZNAME; question: OS values before and after the app's _tzset
+_o__get_timezone	_get_timezone	K2S	timezone	timezone	TIMEZONE/DAYLIGHT/DSTBIAS/TZNAME; question: OS values before and after the app's _tzset
+_o__get_tzname	_get_tzname	K2S	timezone	timezone	TIMEZONE/DAYLIGHT/DSTBIAS/TZNAME; question: OS values before and after the app's _tzset
+_o___timezone	__timezone	K2S	timezone	timezone	TIMEZONE/DAYLIGHT/DSTBIAS/TZNAME; question: OS values before and after the app's _tzset
+_o___tzname	__tzname	K2S	timezone	timezone	TIMEZONE/DAYLIGHT/DSTBIAS/TZNAME; question: OS values before and after the app's _tzset
+_o_strtok	strtok	K2S	strtok-buffer,wcstok-buffer	token-buffer	Ptd.strtok/Ptd.wcstok; question: does _o_strtok(NULL) continue the app's scan?
+_o_wcstok	wcstok	K2S	strtok-buffer,wcstok-buffer	token-buffer	Ptd.strtok/Ptd.wcstok; question: does _o_strtok(NULL) continue the app's scan?
+_o__configure_narrow_argv	_configure_narrow_argv	K3	argv,command-line	argv	question: same pointers as the plain functions; does _o__configure_narrow_argv change the app's argv?
+_o__configure_wide_argv	_configure_wide_argv	K3	argv,command-line	argv	question: same pointers as the plain functions; does _o__configure_narrow_argv change the app's argv?
+_o__get_narrow_winmain_command_line	_get_narrow_winmain_command_line	K3	argv,command-line	argv	question: same pointers as the plain functions; does _o__configure_narrow_argv change the app's argv?
+_o___p___argc	__p___argc	K3	argv,command-line	argv	question: same pointers as the plain functions; does _o__configure_narrow_argv change the app's argv?
+_o___p___argv	__p___argv	K3	argv,command-line	argv	question: same pointers as the plain functions; does _o__configure_narrow_argv change the app's argv?
+_o___p___wargv	__p___wargv	K3	argv,command-line	argv	question: same pointers as the plain functions; does _o__configure_narrow_argv change the app's argv?
+_o___p__acmdln	__p__acmdln	K3	argv,command-line	argv	question: same pointers as the plain functions; does _o__configure_narrow_argv change the app's argv?
+_o__dupenv_s	_dupenv_s	K3	environment,errno,invalid-handler	environment	r3 established: _o_getenv uses a narrow table snapshotted at startup, _o__wgetenv a wide table built on first use (startup.rs OS_SNAPSHOT/OS_ENVIRON/OS_WENVIRON); question: do _o__putenv writes reach the app's getenv and the process environment?
+_o__get_initial_narrow_environment	_get_initial_narrow_environment	K3	environment,errno,invalid-handler	environment	r3 established: _o_getenv uses a narrow table snapshotted at startup, _o__wgetenv a wide table built on first use (startup.rs OS_SNAPSHOT/OS_ENVIRON/OS_WENVIRON); question: do _o__putenv writes reach the app's getenv and the process environment?
+_o__get_initial_wide_environment	_get_initial_wide_environment	K3	environment,errno,invalid-handler	environment	r3 established: _o_getenv uses a narrow table snapshotted at startup, _o__wgetenv a wide table built on first use (startup.rs OS_SNAPSHOT/OS_ENVIRON/OS_WENVIRON); question: do _o__putenv writes reach the app's getenv and the process environment?
+_o_getenv	getenv	K3	environment,errno,invalid-handler	environment	r3 established: _o_getenv uses a narrow table snapshotted at startup, _o__wgetenv a wide table built on first use (startup.rs OS_SNAPSHOT/OS_ENVIRON/OS_WENVIRON); question: do _o__putenv writes reach the app's getenv and the process environment?
+_o_getenv_s	getenv_s	K3	environment,errno,invalid-handler	environment	r3 established: _o_getenv uses a narrow table snapshotted at startup, _o__wgetenv a wide table built on first use (startup.rs OS_SNAPSHOT/OS_ENVIRON/OS_WENVIRON); question: do _o__putenv writes reach the app's getenv and the process environment?
+_o__initialize_narrow_environment	_initialize_narrow_environment	K3	environment,errno,invalid-handler	environment	r3 established: _o_getenv uses a narrow table snapshotted at startup, _o__wgetenv a wide table built on first use (startup.rs OS_SNAPSHOT/OS_ENVIRON/OS_WENVIRON); question: do _o__putenv writes reach the app's getenv and the process environment?
+_o__initialize_wide_environment	_initialize_wide_environment	K3	environment,errno,invalid-handler	environment	r3 established: _o_getenv uses a narrow table snapshotted at startup, _o__wgetenv a wide table built on first use (startup.rs OS_SNAPSHOT/OS_ENVIRON/OS_WENVIRON); question: do _o__putenv writes reach the app's getenv and the process environment?
+_o___p__environ	__p__environ	K3	environment,errno,invalid-handler	environment	r3 established: _o_getenv uses a narrow table snapshotted at startup, _o__wgetenv a wide table built on first use (startup.rs OS_SNAPSHOT/OS_ENVIRON/OS_WENVIRON); question: do _o__putenv writes reach the app's getenv and the process environment?
+_o___p__wenviron	__p__wenviron	K3	environment,errno,invalid-handler	environment	r3 established: _o_getenv uses a narrow table snapshotted at startup, _o__wgetenv a wide table built on first use (startup.rs OS_SNAPSHOT/OS_ENVIRON/OS_WENVIRON); question: do _o__putenv writes reach the app's getenv and the process environment?
+_o__putenv	_putenv	K3	environment,errno,invalid-handler	environment	r3 established: _o_getenv uses a narrow table snapshotted at startup, _o__wgetenv a wide table built on first use (startup.rs OS_SNAPSHOT/OS_ENVIRON/OS_WENVIRON); question: do _o__putenv writes reach the app's getenv and the process environment?
+_o__putenv_s	_putenv_s	K3	environment,errno,invalid-handler	environment	r3 established: _o_getenv uses a narrow table snapshotted at startup, _o__wgetenv a wide table built on first use (startup.rs OS_SNAPSHOT/OS_ENVIRON/OS_WENVIRON); question: do _o__putenv writes reach the app's getenv and the process environment?
+_o__wdupenv_s	_wdupenv_s	K3	environment,errno,invalid-handler	environment	r3 established: _o_getenv uses a narrow table snapshotted at startup, _o__wgetenv a wide table built on first use (startup.rs OS_SNAPSHOT/OS_ENVIRON/OS_WENVIRON); question: do _o__putenv writes reach the app's getenv and the process environment?
+_o__wgetenv	_wgetenv	K3	environment,errno,invalid-handler	environment	r3 established: _o_getenv uses a narrow table snapshotted at startup, _o__wgetenv a wide table built on first use (startup.rs OS_SNAPSHOT/OS_ENVIRON/OS_WENVIRON); question: do _o__putenv writes reach the app's getenv and the process environment?
+_o__wgetenv_s	_wgetenv_s	K3	environment,errno,invalid-handler	environment	r3 established: _o_getenv uses a narrow table snapshotted at startup, _o__wgetenv a wide table built on first use (startup.rs OS_SNAPSHOT/OS_ENVIRON/OS_WENVIRON); question: do _o__putenv writes reach the app's getenv and the process environment?
+_o__wputenv	_wputenv	K3	environment,errno,invalid-handler	environment	r3 established: _o_getenv uses a narrow table snapshotted at startup, _o__wgetenv a wide table built on first use (startup.rs OS_SNAPSHOT/OS_ENVIRON/OS_WENVIRON); question: do _o__putenv writes reach the app's getenv and the process environment?
+_o__wputenv_s	_wputenv_s	K3	environment,errno,invalid-handler	environment	r3 established: _o_getenv uses a narrow table snapshotted at startup, _o__wgetenv a wide table built on first use (startup.rs OS_SNAPSHOT/OS_ENVIRON/OS_WENVIRON); question: do _o__putenv writes reach the app's getenv and the process environment?
+_o_abort	abort	K3	onexit-table,stream-table,signal-handlers,abort-behavior	exit	in-process termination; question: which onexit table runs, are app streams flushed, which SIGABRT handler runs, which abort behaviour applies (child-process cases)
+_o__cexit	_cexit	K3	onexit-table,stream-table,signal-handlers,abort-behavior	exit	in-process termination; question: which onexit table runs, are app streams flushed, which SIGABRT handler runs, which abort behaviour applies (child-process cases)
+_o__crt_atexit	_crt_atexit	K3	onexit-table,stream-table,signal-handlers,abort-behavior	exit	in-process termination; question: which onexit table runs, are app streams flushed, which SIGABRT handler runs, which abort behaviour applies (child-process cases)
+_o__exit	_exit	K3	onexit-table,stream-table,signal-handlers,abort-behavior	exit	in-process termination; question: which onexit table runs, are app streams flushed, which SIGABRT handler runs, which abort behaviour applies (child-process cases)
+_o_exit	exit	K3	onexit-table,stream-table,signal-handlers,abort-behavior	exit	in-process termination; question: which onexit table runs, are app streams flushed, which SIGABRT handler runs, which abort behaviour applies (child-process cases)
+_o_raise	raise	K3	onexit-table,stream-table,signal-handlers,abort-behavior	exit	in-process termination; question: which onexit table runs, are app streams flushed, which SIGABRT handler runs, which abort behaviour applies (child-process cases)
+_o__set_abort_behavior	_set_abort_behavior	K3	onexit-table,stream-table,signal-handlers,abort-behavior	exit	in-process termination; question: which onexit table runs, are app streams flushed, which SIGABRT handler runs, which abort behaviour applies (child-process cases)
+_o_terminate	terminate	K3	onexit-table,stream-table,signal-handlers,abort-behavior	exit	in-process termination; question: which onexit table runs, are app streams flushed, which SIGABRT handler runs, which abort behaviour applies (child-process cases)
+_o__sopen_s	_sopen_s	K3	umask,fmode,errno,doserrno,invalid-handler,descriptor-table	lowio-open	open_wide reads UMASK and fmode; the descriptor table is shared (r3)
+_o__wsopen_s	_wsopen_s	K3	umask,fmode,errno,doserrno,invalid-handler,descriptor-table	lowio-open	open_wide reads UMASK and fmode; the descriptor table is shared (r3)
+_o__ismbblead	_ismbblead	K3	mbcs-codepage,locale,errno,invalid-handler	mbcs	ours uses GetACP for the mbcs code page and has no _setmbcp; _o__setmbcp/_o__getmbcp exist on Windows; question: is the OS mbcs code page separate?
+_o__mbschr	_mbschr	K3	mbcs-codepage,locale,errno,invalid-handler	mbcs	ours uses GetACP for the mbcs code page and has no _setmbcp; _o__setmbcp/_o__getmbcp exist on Windows; question: is the OS mbcs code page separate?
+_o__mbscmp	_mbscmp	K3	mbcs-codepage,locale,errno,invalid-handler	mbcs	ours uses GetACP for the mbcs code page and has no _setmbcp; _o__setmbcp/_o__getmbcp exist on Windows; question: is the OS mbcs code page separate?
+_o__mbscoll	_mbscoll	K3	mbcs-codepage,locale,errno,invalid-handler	mbcs	ours uses GetACP for the mbcs code page and has no _setmbcp; _o__setmbcp/_o__getmbcp exist on Windows; question: is the OS mbcs code page separate?
+_o__mbscspn	_mbscspn	K3	mbcs-codepage,locale,errno,invalid-handler	mbcs	ours uses GetACP for the mbcs code page and has no _setmbcp; _o__setmbcp/_o__getmbcp exist on Windows; question: is the OS mbcs code page separate?
+_o__mbsicmp	_mbsicmp	K3	mbcs-codepage,locale,errno,invalid-handler	mbcs	ours uses GetACP for the mbcs code page and has no _setmbcp; _o__setmbcp/_o__getmbcp exist on Windows; question: is the OS mbcs code page separate?
+_o__mbsicoll	_mbsicoll	K3	mbcs-codepage,locale,errno,invalid-handler	mbcs	ours uses GetACP for the mbcs code page and has no _setmbcp; _o__setmbcp/_o__getmbcp exist on Windows; question: is the OS mbcs code page separate?
+_o__mbsinc	_mbsinc	K3	mbcs-codepage,locale,errno,invalid-handler	mbcs	ours uses GetACP for the mbcs code page and has no _setmbcp; _o__setmbcp/_o__getmbcp exist on Windows; question: is the OS mbcs code page separate?
+_o__mbslwr_s	_mbslwr_s	K3	mbcs-codepage,locale,errno,invalid-handler	mbcs	ours uses GetACP for the mbcs code page and has no _setmbcp; _o__setmbcp/_o__getmbcp exist on Windows; question: is the OS mbcs code page separate?
+_o__mbsnbcpy	_mbsnbcpy	K3	mbcs-codepage,locale,errno,invalid-handler	mbcs	ours uses GetACP for the mbcs code page and has no _setmbcp; _o__setmbcp/_o__getmbcp exist on Windows; question: is the OS mbcs code page separate?
+_o__mbspbrk	_mbspbrk	K3	mbcs-codepage,locale,errno,invalid-handler	mbcs	ours uses GetACP for the mbcs code page and has no _setmbcp; _o__setmbcp/_o__getmbcp exist on Windows; question: is the OS mbcs code page separate?
+_o__mbsrchr	_mbsrchr	K3	mbcs-codepage,locale,errno,invalid-handler	mbcs	ours uses GetACP for the mbcs code page and has no _setmbcp; _o__setmbcp/_o__getmbcp exist on Windows; question: is the OS mbcs code page separate?
+_o__mbsrev	_mbsrev	K3	mbcs-codepage,locale,errno,invalid-handler	mbcs	ours uses GetACP for the mbcs code page and has no _setmbcp; _o__setmbcp/_o__getmbcp exist on Windows; question: is the OS mbcs code page separate?
+_o__mbsspn	_mbsspn	K3	mbcs-codepage,locale,errno,invalid-handler	mbcs	ours uses GetACP for the mbcs code page and has no _setmbcp; _o__setmbcp/_o__getmbcp exist on Windows; question: is the OS mbcs code page separate?
+_o__mbsstr	_mbsstr	K3	mbcs-codepage,locale,errno,invalid-handler	mbcs	ours uses GetACP for the mbcs code page and has no _setmbcp; _o__setmbcp/_o__getmbcp exist on Windows; question: is the OS mbcs code page separate?
+_o__mbsupr_s	_mbsupr_s	K3	mbcs-codepage,locale,errno,invalid-handler	mbcs	ours uses GetACP for the mbcs code page and has no _setmbcp; _o__setmbcp/_o__getmbcp exist on Windows; question: is the OS mbcs code page separate?
+_o_mbrlen	mbrlen	K3	mbstate,locale,errno,invalid-handler	mbstate	internal static mbstate when ps is NULL; question: shared with the plain function?
+_o_mbrtowc	mbrtowc	K3	mbstate,locale,errno,invalid-handler	mbstate	internal static mbstate when ps is NULL; question: shared with the plain function?
+_o___stdio_common_vfprintf	__stdio_common_vfprintf	K3	printf-count-output,locale,errno,invalid-handler	printf	COUNT_OUTPUT (_set_printf_count_output, which has no twin); question: does the OS copy follow the app's _set_printf_count_output(1)?
+_o___stdio_common_vfprintf_p	__stdio_common_vfprintf_p	K3	printf-count-output,locale,errno,invalid-handler	printf	COUNT_OUTPUT (_set_printf_count_output, which has no twin); question: does the OS copy follow the app's _set_printf_count_output(1)?
+_o___stdio_common_vfprintf_s	__stdio_common_vfprintf_s	K3	printf-count-output,locale,errno,invalid-handler	printf	COUNT_OUTPUT (_set_printf_count_output, which has no twin); question: does the OS copy follow the app's _set_printf_count_output(1)?
+_o___stdio_common_vfwprintf	__stdio_common_vfwprintf	K3	printf-count-output,locale,errno,invalid-handler	printf	COUNT_OUTPUT (_set_printf_count_output, which has no twin); question: does the OS copy follow the app's _set_printf_count_output(1)?
+_o___stdio_common_vfwprintf_p	__stdio_common_vfwprintf_p	K3	printf-count-output,locale,errno,invalid-handler	printf	COUNT_OUTPUT (_set_printf_count_output, which has no twin); question: does the OS copy follow the app's _set_printf_count_output(1)?
+_o___stdio_common_vfwprintf_s	__stdio_common_vfwprintf_s	K3	printf-count-output,locale,errno,invalid-handler	printf	COUNT_OUTPUT (_set_printf_count_output, which has no twin); question: does the OS copy follow the app's _set_printf_count_output(1)?
+_o___stdio_common_vsnprintf_s	__stdio_common_vsnprintf_s	K3	printf-count-output,locale,errno,invalid-handler	printf	COUNT_OUTPUT (_set_printf_count_output, which has no twin); question: does the OS copy follow the app's _set_printf_count_output(1)?
+_o___stdio_common_vsnwprintf_s	__stdio_common_vsnwprintf_s	K3	printf-count-output,locale,errno,invalid-handler	printf	COUNT_OUTPUT (_set_printf_count_output, which has no twin); question: does the OS copy follow the app's _set_printf_count_output(1)?
+_o___stdio_common_vsprintf	__stdio_common_vsprintf	K3	printf-count-output,locale,errno,invalid-handler	printf	COUNT_OUTPUT (_set_printf_count_output, which has no twin); question: does the OS copy follow the app's _set_printf_count_output(1)?
+_o___stdio_common_vsprintf_p	__stdio_common_vsprintf_p	K3	printf-count-output,locale,errno,invalid-handler	printf	COUNT_OUTPUT (_set_printf_count_output, which has no twin); question: does the OS copy follow the app's _set_printf_count_output(1)?
+_o___stdio_common_vsprintf_s	__stdio_common_vsprintf_s	K3	printf-count-output,locale,errno,invalid-handler	printf	COUNT_OUTPUT (_set_printf_count_output, which has no twin); question: does the OS copy follow the app's _set_printf_count_output(1)?
+_o___stdio_common_vswprintf	__stdio_common_vswprintf	K3	printf-count-output,locale,errno,invalid-handler	printf	COUNT_OUTPUT (_set_printf_count_output, which has no twin); question: does the OS copy follow the app's _set_printf_count_output(1)?
+_o___stdio_common_vswprintf_p	__stdio_common_vswprintf_p	K3	printf-count-output,locale,errno,invalid-handler	printf	COUNT_OUTPUT (_set_printf_count_output, which has no twin); question: does the OS copy follow the app's _set_printf_count_output(1)?
+_o___stdio_common_vswprintf_s	__stdio_common_vswprintf_s	K3	printf-count-output,locale,errno,invalid-handler	printf	COUNT_OUTPUT (_set_printf_count_output, which has no twin); question: does the OS copy follow the app's _set_printf_count_output(1)?
+_o__get_heap_handle	_get_heap_handle	K3	heap-handle	process-settings	question: same heap as _get_heap_handle?
+_o___p__commode	__p__commode	K3	commode	process-settings	question: same pointer as __p__commode?
+_o__set_app_type	_set_app_type	K3	app-type	process-settings	question: does _o__set_app_type change _query_app_type?
+_o__umask	_umask	K3	umask	process-settings	question: separate umask?
+_o___acrt_iob_func	__acrt_iob_func	K3	stream-table,fmode,locale,errno,invalid-handler	stream-table	STREAMS[512]; question: one table or two (same stdout FILE, does _o__flushall/_o_fflush(NULL)/_o__fcloseall see app streams, does fclose accept an _o_fopen FILE)? fclose also releases the FILE's slot
+_o_fclose	fclose	K3	stream-table,fmode,locale,errno,invalid-handler	stream-table	STREAMS[512]; question: one table or two (same stdout FILE, does _o__flushall/_o_fflush(NULL)/_o__fcloseall see app streams, does fclose accept an _o_fopen FILE)? fclose also releases the FILE's slot
+_o__fcloseall	_fcloseall	K3	stream-table,fmode,locale,errno,invalid-handler	stream-table	STREAMS[512]; question: one table or two (same stdout FILE, does _o__flushall/_o_fflush(NULL)/_o__fcloseall see app streams, does fclose accept an _o_fopen FILE)? fclose also releases the FILE's slot
+_o__fdopen	_fdopen	K3	stream-table,fmode,locale,errno,invalid-handler	stream-table	STREAMS[512]; question: one table or two (same stdout FILE, does _o__flushall/_o_fflush(NULL)/_o__fcloseall see app streams, does fclose accept an _o_fopen FILE)? fclose also releases the FILE's slot
+_o_fflush	fflush	K3	stream-table,fmode,locale,errno,invalid-handler	stream-table	STREAMS[512]; question: one table or two (same stdout FILE, does _o__flushall/_o_fflush(NULL)/_o__fcloseall see app streams, does fclose accept an _o_fopen FILE)? fclose also releases the FILE's slot
+_o__flushall	_flushall	K3	stream-table,fmode,locale,errno,invalid-handler	stream-table	STREAMS[512]; question: one table or two (same stdout FILE, does _o__flushall/_o_fflush(NULL)/_o__fcloseall see app streams, does fclose accept an _o_fopen FILE)? fclose also releases the FILE's slot
+_o_fopen	fopen	K3	stream-table,fmode,locale,errno,invalid-handler	stream-table	STREAMS[512]; question: one table or two (same stdout FILE, does _o__flushall/_o_fflush(NULL)/_o__fcloseall see app streams, does fclose accept an _o_fopen FILE)? fclose also releases the FILE's slot
+_o_fopen_s	fopen_s	K3	stream-table,fmode,locale,errno,invalid-handler	stream-table	STREAMS[512]; question: one table or two (same stdout FILE, does _o__flushall/_o_fflush(NULL)/_o__fcloseall see app streams, does fclose accept an _o_fopen FILE)? fclose also releases the FILE's slot
+_o__fsopen	_fsopen	K3	stream-table,fmode,locale,errno,invalid-handler	stream-table	STREAMS[512]; question: one table or two (same stdout FILE, does _o__flushall/_o_fflush(NULL)/_o__fcloseall see app streams, does fclose accept an _o_fopen FILE)? fclose also releases the FILE's slot
+_o_getchar	getchar	K3	stream-table,fmode,locale,errno,invalid-handler	stream-table	STREAMS[512]; question: one table or two (same stdout FILE, does _o__flushall/_o_fflush(NULL)/_o__fcloseall see app streams, does fclose accept an _o_fopen FILE)? fclose also releases the FILE's slot
+_o_putchar	putchar	K3	stream-table,fmode,locale,errno,invalid-handler	stream-table	STREAMS[512]; question: one table or two (same stdout FILE, does _o__flushall/_o_fflush(NULL)/_o__fcloseall see app streams, does fclose accept an _o_fopen FILE)? fclose also releases the FILE's slot
+_o_puts	puts	K3	stream-table,fmode,locale,errno,invalid-handler	stream-table	STREAMS[512]; question: one table or two (same stdout FILE, does _o__flushall/_o_fflush(NULL)/_o__fcloseall see app streams, does fclose accept an _o_fopen FILE)? fclose also releases the FILE's slot
+_o__wfopen	_wfopen	K3	stream-table,fmode,locale,errno,invalid-handler	stream-table	STREAMS[512]; question: one table or two (same stdout FILE, does _o__flushall/_o_fflush(NULL)/_o__fcloseall see app streams, does fclose accept an _o_fopen FILE)? fclose also releases the FILE's slot
+_o__endthread	_endthread	K3	thread-handle	thread-end	Ptd.thread_handle; question: does _o__endthread close a _beginthread handle?
+_o__localtime64	_localtime64	K3	timezone,environment,errno,invalid-handler	timezone-env	_tzset reads TZ through the app's getenv; question: which environment does the OS copy read?
+_o__localtime64_s	_localtime64_s	K3	timezone,environment,errno,invalid-handler	timezone-env	_tzset reads TZ through the app's getenv; question: which environment does the OS copy read?
+_o__mktime64	_mktime64	K3	timezone,environment,errno,invalid-handler	timezone-env	_tzset reads TZ through the app's getenv; question: which environment does the OS copy read?
+_o_strftime	strftime	K3	timezone,environment,locale,errno,invalid-handler	timezone-env	as _tzset, plus LC_TIME
+_o__tzset	_tzset	K3	timezone,environment,errno,invalid-handler	timezone-env	_tzset reads TZ through the app's getenv; question: which environment does the OS copy read?
