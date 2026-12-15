@@ -1014,7 +1014,12 @@ host symlinks and case-insensitive component lookup. --system32 and --work-dir
 retain explicit C: development overlays. Under --system32, a name directly in
 `C:\Windows\System32` that the overlay lacks opens, stats and lists from the
 prefix's own `drive_c/Windows/System32`; the overlay wins for every name it
-has, and new files go to the overlay (D859). Default image/current-directory names
+has (D859). A change to a name directly in `C:\Windows\System32` is made in
+the prefix's own System32, never in the overlay (D894): a new file or folder
+is created there; an overlay file opened for writing, superseding,
+overwriting or `DELETE` is first copied there; a rename or hard link to such
+a name lands there. A first folder below System32 the overlay lacks is
+walked from the prefix's System32. Default image/current-directory names
 are C: paths when inside drive_c and Z: paths otherwise. The command line,
 process parameters, PEB/LDR full names and DLL application search use those
 same paths. Current-directory storage retains its existing 260-unit bound;

@@ -120,10 +120,14 @@ records, summary information): the package and the view's SQL are read
 on the host, the SQL parsed by the `sqlparser` crate (D889, D890). It also
 installs and removes packages per machine (`MsiInstallProduct`,
 `MsiConfigureProduct`, the product queries, and minwine's own
-`msiexec.exe` with `/i`, `/x`, `/qn` and `/l*v`): the standard actions of
-the execute sequence run as a script that rolls back on failure, and the
-product is registered as native Windows registers it (D891, D892, D893).
-There is no installer UI.
+`msiexec.exe` with `/i`, `/x`, `/quiet`, `/qn` and `/l*v`): the standard
+actions of the execute sequence run as a script that rolls back on
+failure, and the product is registered as native Windows registers it
+(D891, D892, D893). The Visual C++ runtime's `vc_runtimeMinimum_x64.msi`
+installs with `msiexec /i ... /quiet` (D895); under the System32 overlay an
+installer's System32 files go to the prefix, and minwine's own DLLs still
+load for their names (D894). There is no installer UI, and DLL custom
+actions do not run yet.
 
 The initial directory is the executable's real directory. Built DLLs missing
 from the prefix are copied in; existing ones are kept, so use `--system32`

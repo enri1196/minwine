@@ -1196,9 +1196,16 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `MsiEnumProducts` and `MsiEnumRelatedProducts`, W and A; minwine's
   `msiexec.exe` takes `/i`, `/x`, the UI and log options and properties.
   Per-machine registration in the layout native run 49606840429 shows.
-  Self-checking case `m11_msi_install` (one expected failure: the registry
-  seed has no `Session Manager\Environment` values for AppSearch). No UI,
+  Self-checking case `m11_msi_install`, with `msiexec /i ... /quiet`. No UI,
   per-user installs, patches or custom-action DLLs.
+- The MSI engine's exit (M11, installer slice 3e, D895): the Visual C++
+  runtime's `vc_runtimeMinimum_x64.msi` installs, repeats and uninstalls
+  under `msiexec /quiet` (`NOVSUI=1`, as its bundle passes; the uninstall
+  needs `IGNOREDEPENDENCIES=ALL` while DLL custom actions do not run).
+  Hand run with 84 checks, `docs/m11-evidence/msi-engine/`. Under the
+  System32 overlay, writes to `C:\Windows\System32` go to the prefix's own
+  System32 (D894). Registry seed level 16: the system environment's
+  `PROCESSOR_ARCHITECTURE`.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 
