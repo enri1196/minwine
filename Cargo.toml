@@ -185,6 +185,7 @@ winsock = { path = "crates/winsock" }
 http-client = { path = "crates/http" }
 redist = { path = "crates/redist" }
 msi-package = { path = "crates/msi-package" }
+msi-engine = { path = "crates/msi-engine" }
 certs = { path = "crates/certs" }
 
 [profile.dev]

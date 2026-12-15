@@ -1,0 +1,777 @@
+observe probe-imagehlp-loaded yes
+observe probe-crypt32-loaded yes
+observe probe-wintrust-loaded yes
+observe probe-bcrypt-loaded yes
+observe probe-work-directory yes
+observe begin-self 
+observe self-file present
+observe self-enum-any 1 0 count=1 index0=0
+observe self-enum-pkcs-signed-data-no-indices 1 count=1
+observe self-enum-x509 1 count=0
+observe self-enum-null-count 0 87
+observe self-security-directory present=yes at-8-aligned=yes ends-file=yes size-8-aligned=yes
+observe self-header-0 1 0 length-is-directory-size=yes revision=0x200 type=2 cert-byte-untouched=no
+observe self-header-past-count 0 87
+observe self-header-null 0 87
+observe self-data-size 0 122 need-is-header-length=yes
+observe self-data-one-short 0 122 length-out-is-need=yes untouched=yes
+observe self-data 1 0 header-same=yes length-out=yes der-sequence=yes padding=3 bytes-are-file=yes
+observe self-data-past-count 0 87
+observe self-data-null-length 0 87
+observe self-enum-closed-handle 0 87
+observe self-verify size 1 0x0 cb-positive=yes full 1 0x0 cb-same=yes signer=yes content-is-sequence=yes
+observe self-verify one-short 0 234 cb-is-need=yes
+observe self-content-digest alg=256 length=32 matches-file=yes
+observe self-decode-spc-indirect 1 0x0 size-positive=yes data-oid=1.3.6.1.4.1.311.2.1.15 digest-oid=2.16.840.1.101.3.4.2.1 digest-length=32
+observe self-signer simple 21 [minwine probe signer] length-is-strlen-plus-1=yes
+observe self-signer friendly 21 [minwine probe signer] length-is-strlen-plus-1=yes
+observe self-signer cn 21 [minwine probe signer] length-is-strlen-plus-1=yes
+observe self-signer o 14 [minwine probe] length-is-strlen-plus-1=yes
+observe self-signer c 1 [] length-is-strlen-plus-1=yes
+observe self-signer rdn 41 [CN=minwine probe signer, O=minwine probe] length-is-strlen-plus-1=yes
+observe self-signer issuer-simple 21 [minwine probe signer] length-is-strlen-plus-1=yes
+observe self-signer issuer-cn 21 [minwine probe signer] length-is-strlen-plus-1=yes
+observe self-signer email 1 [] length-is-strlen-plus-1=yes
+observe self-signer type-99 1 [] length-is-strlen-plus-1=yes
+observe self-signer size-query 21 0
+observe self-signer one-char 1 first-nul=yes
+observe self-signer four-chars 1 []
+observe self-signer eku-any size 1 0x80092004 cb-positive=yes
+observe self-signer eku-any 1 0x80092004 count=1 1.3.6.1.5.5.7.3.3
+observe self-signer eku-any one-short 0 234 cb-is-need=yes
+observe self-signer eku-ext-only size 1 0x0 cb-positive=yes
+observe self-signer eku-ext-only 1 0x0 count=1 1.3.6.1.5.5.7.3.3
+observe self-signer eku-ext-only one-short 0 234 cb-is-need=yes
+observe self-signer eku-prop-only size 0 0x80092004 cb-positive=no
+observe self-signer time-now 0 day-before=-1 not-before=0 not-after=0 not-after-plus-100ns=1 day-after=1 version=2 serial-bytes=20
+observe self-decode-cert-to-be-signed 1 0x0 size-positive=yes one-short=0/234 cb-is-need=yes
+observe self-decode-garbage 0x0 2148086027
+observe self-decode-garbage-error 0x3039 12345
+observe self-verify-index-1 size 1 0x0 cb-positive=yes full 0 0x8009200e cb-same=no signer=no content-is-sequence=no
+observe self-verify-cbsize-0 size 0 0x80070057 cb-positive=no full 0 0x80070057 cb-same=yes signer=no content-is-sequence=no
+observe self-verify-pkcs7-only size 1 0x0 cb-positive=yes full 0 0x80092004 cb-same=no signer=no content-is-sequence=no
+observe self-verify-x509-only size 0 0x80070057 cb-positive=no full 0 0x80070057 cb-same=yes signer=no content-is-sequence=no
+observe self-verify-truncated size 0 0x80093102 cb-positive=no full 0 0x80093102 cb-same=yes signer=no content-is-sequence=no
+observe self-verify-garbage size 0 0x8009310b cb-positive=no full 0 0x8009310b cb-same=yes signer=no content-is-sequence=no
+observe self-store-pkcs7 yes 0x0 count=1 duplicate-is-same-pointer=yes free-dup=1
+observe self-collection open=yes add=1 0x0 count-is-member=yes add-null=1/0x3039
+observe self-store-close-check 1 0
+observe self-free-signer 1 12345
+observe self-wvt-revoke-none 0x800b0109 state=yes over-5s=no
+observe self-walk provider-data=yes signers=1 final-error=0x800b0109 ui-choice=1
+observe self-walk-signer-1-null yes
+observe self-walk-counter-0 no
+observe self-walk-signer chain=1 error=0x0 type=0 counter-signers=0 chain-context=yes
+observe self-walk-cert 0 [minwine probe signer] self-signed=1 trusted-root=0 test=0 commercial=0 error=0x800b0109 confidence=0x11100000 revoked-reason=0
+observe self-walk-cert-past-chain-null yes
+observe self-chain-top eku-any size 1 0x80092004 cb-positive=yes
+observe self-chain-top eku-any 1 0x80092004 count=1 1.3.6.1.5.5.7.3.3
+observe self-chain-top eku-any one-short 0 234 cb-is-need=yes
+observe self-chain-top eku-ext-only size 1 0x0 cb-positive=yes
+observe self-chain-top eku-ext-only 1 0x0 count=1 1.3.6.1.5.5.7.3.3
+observe self-chain-top eku-ext-only one-short 0 234 cb-is-need=yes
+observe self-chain-top eku-prop-only size 0 0x80092004 cb-positive=no
+observe self-wvt-revocation-check-none-flag 0x800b0109 state=yes over-5s=no
+observe self-wvt-whole-chain-cache-only 0x800b0109 state=yes over-5s=no
+observe self-wvt-whole-chain 0x800b0109 state=yes over-5s=no
+observe self-wvt-chain-exclude-root 0x800b0109 state=yes over-5s=no
+observe begin-ossl 
+observe ossl-file present
+observe ossl-enum-any 1 0 count=1 index0=0
+observe ossl-enum-pkcs-signed-data-no-indices 1 count=1
+observe ossl-enum-x509 1 count=0
+observe ossl-enum-null-count 0 87
+observe ossl-security-directory present=yes at-8-aligned=yes ends-file=yes size-8-aligned=yes
+observe ossl-header-0 1 0 length-is-directory-size=yes revision=0x200 type=2 cert-byte-untouched=no
+observe ossl-header-past-count 0 87
+observe ossl-header-null 0 87
+observe ossl-data-size 0 122 need-is-header-length=yes
+observe ossl-data-one-short 0 122 length-out-is-need=yes untouched=yes
+observe ossl-data 1 0 header-same=yes length-out=yes der-sequence=yes padding=5 bytes-are-file=yes
+observe ossl-data-past-count 0 87
+observe ossl-data-null-length 0 87
+observe ossl-enum-closed-handle 0 87
+observe ossl-verify size 1 0x0 cb-positive=yes full 1 0x0 cb-same=yes signer=yes content-is-sequence=yes
+observe ossl-verify one-short 0 234 cb-is-need=yes
+observe ossl-content-digest alg=256 length=32 matches-file=yes
+observe ossl-decode-spc-indirect 1 0x0 size-positive=yes data-oid=1.3.6.1.4.1.311.2.1.15 digest-oid=2.16.840.1.101.3.4.2.1 digest-length=32
+observe ossl-signer simple 21 [minwine probe signer] length-is-strlen-plus-1=yes
+observe ossl-signer friendly 21 [minwine probe signer] length-is-strlen-plus-1=yes
+observe ossl-signer cn 21 [minwine probe signer] length-is-strlen-plus-1=yes
+observe ossl-signer o 14 [minwine probe] length-is-strlen-plus-1=yes
+observe ossl-signer c 1 [] length-is-strlen-plus-1=yes
+observe ossl-signer rdn 41 [CN=minwine probe signer, O=minwine probe] length-is-strlen-plus-1=yes
+observe ossl-signer issuer-simple 21 [minwine probe signer] length-is-strlen-plus-1=yes
+observe ossl-signer issuer-cn 21 [minwine probe signer] length-is-strlen-plus-1=yes
+observe ossl-signer email 1 [] length-is-strlen-plus-1=yes
+observe ossl-signer type-99 1 [] length-is-strlen-plus-1=yes
+observe ossl-signer size-query 21 0
+observe ossl-signer one-char 1 first-nul=yes
+observe ossl-signer four-chars 1 []
+observe ossl-signer eku-any size 1 0x80092004 cb-positive=yes
+observe ossl-signer eku-any 1 0x80092004 count=1 1.3.6.1.5.5.7.3.3
+observe ossl-signer eku-any one-short 0 234 cb-is-need=yes
+observe ossl-signer eku-ext-only size 1 0x0 cb-positive=yes
+observe ossl-signer eku-ext-only 1 0x0 count=1 1.3.6.1.5.5.7.3.3
+observe ossl-signer eku-ext-only one-short 0 234 cb-is-need=yes
+observe ossl-signer eku-prop-only size 0 0x80092004 cb-positive=no
+observe ossl-signer time-now 0 day-before=-1 not-before=0 not-after=0 not-after-plus-100ns=1 day-after=1 version=2 serial-bytes=20
+observe ossl-decode-cert-to-be-signed 1 0x0 size-positive=yes one-short=0/234 cb-is-need=yes
+observe ossl-decode-garbage 0x0 2148086027
+observe ossl-decode-garbage-error 0x3039 12345
+observe ossl-verify-index-1 size 1 0x0 cb-positive=yes full 0 0x8009200e cb-same=no signer=no content-is-sequence=no
+observe ossl-verify-cbsize-0 size 0 0x80070057 cb-positive=no full 0 0x80070057 cb-same=yes signer=no content-is-sequence=no
+observe ossl-verify-pkcs7-only size 1 0x0 cb-positive=yes full 0 0x80092004 cb-same=no signer=no content-is-sequence=no
+observe ossl-verify-x509-only size 0 0x80070057 cb-positive=no full 0 0x80070057 cb-same=yes signer=no content-is-sequence=no
+observe ossl-verify-truncated size 0 0x80093102 cb-positive=no full 0 0x80093102 cb-same=yes signer=no content-is-sequence=no
+observe ossl-verify-garbage size 0 0x8009310b cb-positive=no full 0 0x8009310b cb-same=yes signer=no content-is-sequence=no
+observe ossl-store-pkcs7 yes 0x0 count=1 duplicate-is-same-pointer=yes free-dup=1
+observe ossl-collection open=yes add=1 0x0 count-is-member=yes add-null=1/0x3039
+observe ossl-store-close-check 1 0
+observe ossl-free-signer 1 12345
+observe ossl-wvt-revoke-none 0x800b0109 state=yes over-5s=no
+observe ossl-walk provider-data=yes signers=1 final-error=0x800b0109 ui-choice=1
+observe ossl-walk-signer-1-null yes
+observe ossl-walk-counter-0 no
+observe ossl-walk-signer chain=1 error=0x0 type=0 counter-signers=0 chain-context=yes
+observe ossl-walk-cert 0 [minwine probe signer] self-signed=1 trusted-root=0 test=0 commercial=0 error=0x800b0109 confidence=0x11100000 revoked-reason=0
+observe ossl-walk-cert-past-chain-null yes
+observe ossl-chain-top eku-any size 1 0x80092004 cb-positive=yes
+observe ossl-chain-top eku-any 1 0x80092004 count=1 1.3.6.1.5.5.7.3.3
+observe ossl-chain-top eku-any one-short 0 234 cb-is-need=yes
+observe ossl-chain-top eku-ext-only size 1 0x0 cb-positive=yes
+observe ossl-chain-top eku-ext-only 1 0x0 count=1 1.3.6.1.5.5.7.3.3
+observe ossl-chain-top eku-ext-only one-short 0 234 cb-is-need=yes
+observe ossl-chain-top eku-prop-only size 0 0x80092004 cb-positive=no
+observe ossl-wvt-revocation-check-none-flag 0x800b0109 state=yes over-5s=no
+observe ossl-wvt-whole-chain-cache-only 0x800b0109 state=yes over-5s=no
+observe ossl-wvt-whole-chain 0x800b0109 state=yes over-5s=no
+observe ossl-wvt-chain-exclude-root 0x800b0109 state=yes over-5s=no
+observe begin-unsigned 
+observe unsigned-file present
+observe unsigned-enum-any 1 0 count=0 index0=3435973836
+observe unsigned-enum-pkcs-signed-data-no-indices 1 count=0
+observe unsigned-enum-x509 1 count=0
+observe unsigned-enum-null-count 0 87
+observe unsigned-security-directory present=no at-8-aligned=yes ends-file=no size-8-aligned=yes
+observe unsigned-header-0 0 87
+observe unsigned-header-past-count 0 87
+observe unsigned-header-null 0 87
+observe unsigned-wvt-revoke-none 0x800b0100 state=yes over-5s=no
+observe unsigned-walk provider-data=yes signers=0 final-error=0x800b0100 ui-choice=1
+observe unsigned-walk-signer-1-null yes
+observe unsigned-walk-counter-0 no
+observe unsigned-wvt-revocation-check-none-flag 0x800b0100 state=yes over-5s=no
+observe begin-code 
+observe code-file present
+observe code-enum-any 1 0 count=1 index0=0
+observe code-enum-pkcs-signed-data-no-indices 1 count=1
+observe code-enum-x509 1 count=0
+observe code-enum-null-count 0 87
+observe code-security-directory present=yes at-8-aligned=yes ends-file=yes size-8-aligned=yes
+observe code-header-0 1 0 length-is-directory-size=yes revision=0x200 type=2 cert-byte-untouched=no
+observe code-header-past-count 0 87
+observe code-header-null 0 87
+observe code-data-size 0 122 need-is-header-length=yes
+observe code-data-one-short 0 122 length-out-is-need=yes untouched=yes
+observe code-data 1 0 header-same=yes length-out=yes der-sequence=yes padding=3 bytes-are-file=yes
+observe code-data-past-count 0 87
+observe code-data-null-length 0 87
+observe code-enum-closed-handle 0 87
+observe code-verify size 1 0x0 cb-positive=yes full 1 0x0 cb-same=yes signer=yes content-is-sequence=yes
+observe code-verify one-short 0 234 cb-is-need=yes
+observe code-content-digest alg=256 length=32 matches-file=no
+observe code-decode-spc-indirect 1 0x0 size-positive=yes data-oid=1.3.6.1.4.1.311.2.1.15 digest-oid=2.16.840.1.101.3.4.2.1 digest-length=32
+observe code-signer simple 21 [minwine probe signer] length-is-strlen-plus-1=yes
+observe code-signer friendly 21 [minwine probe signer] length-is-strlen-plus-1=yes
+observe code-signer cn 21 [minwine probe signer] length-is-strlen-plus-1=yes
+observe code-signer o 14 [minwine probe] length-is-strlen-plus-1=yes
+observe code-signer c 1 [] length-is-strlen-plus-1=yes
+observe code-signer rdn 41 [CN=minwine probe signer, O=minwine probe] length-is-strlen-plus-1=yes
+observe code-signer issuer-simple 21 [minwine probe signer] length-is-strlen-plus-1=yes
+observe code-signer issuer-cn 21 [minwine probe signer] length-is-strlen-plus-1=yes
+observe code-signer email 1 [] length-is-strlen-plus-1=yes
+observe code-signer type-99 1 [] length-is-strlen-plus-1=yes
+observe code-signer size-query 21 0
+observe code-signer one-char 1 first-nul=yes
+observe code-signer four-chars 1 []
+observe code-signer eku-any size 1 0x80092004 cb-positive=yes
+observe code-signer eku-any 1 0x80092004 count=1 1.3.6.1.5.5.7.3.3
+observe code-signer eku-any one-short 0 234 cb-is-need=yes
+observe code-signer eku-ext-only size 1 0x0 cb-positive=yes
+observe code-signer eku-ext-only 1 0x0 count=1 1.3.6.1.5.5.7.3.3
+observe code-signer eku-ext-only one-short 0 234 cb-is-need=yes
+observe code-signer eku-prop-only size 0 0x80092004 cb-positive=no
+observe code-signer time-now 0 day-before=-1 not-before=0 not-after=0 not-after-plus-100ns=1 day-after=1 version=2 serial-bytes=20
+observe code-decode-cert-to-be-signed 1 0x0 size-positive=yes one-short=0/234 cb-is-need=yes
+observe code-decode-garbage 0x0 2148086027
+observe code-decode-garbage-error 0x3039 12345
+observe code-free-signer 1 12345
+observe code-wvt-revoke-none 0x80096010 state=yes over-5s=no
+observe code-walk provider-data=yes signers=1 final-error=0x80096010 ui-choice=1
+observe code-walk-signer-1-null yes
+observe code-walk-counter-0 no
+observe code-walk-signer chain=1 error=0x0 type=0 counter-signers=0 chain-context=yes
+observe code-walk-cert 0 [minwine probe signer] self-signed=1 trusted-root=0 test=0 commercial=0 error=0x0 confidence=0x11100000 revoked-reason=0
+observe code-walk-cert-past-chain-null yes
+observe code-chain-top eku-any size 1 0x80092004 cb-positive=yes
+observe code-chain-top eku-any 1 0x80092004 count=1 1.3.6.1.5.5.7.3.3
+observe code-chain-top eku-any one-short 0 234 cb-is-need=yes
+observe code-chain-top eku-ext-only size 1 0x0 cb-positive=yes
+observe code-chain-top eku-ext-only 1 0x0 count=1 1.3.6.1.5.5.7.3.3
+observe code-chain-top eku-ext-only one-short 0 234 cb-is-need=yes
+observe code-chain-top eku-prop-only size 0 0x80092004 cb-positive=no
+observe code-wvt-revocation-check-none-flag 0x80096010 state=yes over-5s=no
+observe begin-sig 
+observe sig-file present
+observe sig-enum-any 1 0 count=1 index0=0
+observe sig-enum-pkcs-signed-data-no-indices 1 count=1
+observe sig-enum-x509 1 count=0
+observe sig-enum-null-count 0 87
+observe sig-security-directory present=yes at-8-aligned=yes ends-file=yes size-8-aligned=yes
+observe sig-header-0 1 0 length-is-directory-size=yes revision=0x200 type=2 cert-byte-untouched=no
+observe sig-header-past-count 0 87
+observe sig-header-null 0 87
+observe sig-data-size 0 122 need-is-header-length=yes
+observe sig-data-one-short 0 122 length-out-is-need=yes untouched=yes
+observe sig-data 1 0 header-same=yes length-out=yes der-sequence=yes padding=3 bytes-are-file=yes
+observe sig-data-past-count 0 87
+observe sig-data-null-length 0 87
+observe sig-enum-closed-handle 0 87
+observe sig-verify size 1 0x0 cb-positive=yes full 0 0xc000a000 cb-same=no signer=no content-is-sequence=no
+observe sig-wvt-revoke-none 0x800b0100 state=yes over-5s=no
+observe sig-walk provider-data=yes signers=1 final-error=0x800b0100 ui-choice=1
+observe sig-walk-signer-1-null yes
+observe sig-walk-counter-0 no
+observe sig-walk-signer chain=1 error=0xc000a000 type=0 counter-signers=0 chain-context=yes
+observe sig-walk-cert 0 [minwine probe signer] self-signed=1 trusted-root=0 test=0 commercial=0 error=0x0 confidence=0x11100000 revoked-reason=0
+observe sig-walk-cert-past-chain-null yes
+observe sig-chain-top eku-any size 1 0x80092004 cb-positive=yes
+observe sig-chain-top eku-any 1 0x80092004 count=1 1.3.6.1.5.5.7.3.3
+observe sig-chain-top eku-any one-short 0 234 cb-is-need=yes
+observe sig-chain-top eku-ext-only size 1 0x0 cb-positive=yes
+observe sig-chain-top eku-ext-only 1 0x0 count=1 1.3.6.1.5.5.7.3.3
+observe sig-chain-top eku-ext-only one-short 0 234 cb-is-need=yes
+observe sig-chain-top eku-prop-only size 0 0x80092004 cb-positive=no
+observe sig-wvt-revocation-check-none-flag 0x800b0100 state=yes over-5s=no
+observe begin-tail 
+observe tail-file present
+observe tail-enum-any 0 193 count=52428 index0=3435973836
+observe tail-enum-pkcs-signed-data-no-indices 0 count=52428
+observe tail-enum-x509 0 count=52428
+observe tail-enum-null-count 0 193
+observe tail-security-directory present=yes at-8-aligned=yes ends-file=no size-8-aligned=yes
+observe tail-header-0 0 87
+observe tail-header-past-count 0 87
+observe tail-header-null 0 87
+observe tail-wvt-revoke-none 0x800b0100 state=yes over-5s=no
+observe tail-walk provider-data=yes signers=0 final-error=0x800b0100 ui-choice=1
+observe tail-walk-signer-1-null yes
+observe tail-walk-counter-0 no
+observe tail-wvt-revocation-check-none-flag 0x800b0100 state=yes over-5s=no
+observe begin-ms-ntoskrnl 
+observe ms-ntoskrnl-file embedded-signature
+observe ms-ntoskrnl-enum-any 1 0 count=1 index0=0
+observe ms-ntoskrnl-enum-pkcs-signed-data-no-indices 1 count=1
+observe ms-ntoskrnl-enum-x509 1 count=0
+observe ms-ntoskrnl-enum-null-count 0 87
+observe ms-ntoskrnl-security-directory present=yes at-8-aligned=yes ends-file=yes size-8-aligned=yes
+observe ms-ntoskrnl-header-0 1 0 length-is-directory-size=yes revision=0x200 type=2 cert-byte-untouched=no
+observe ms-ntoskrnl-header-past-count 0 87
+observe ms-ntoskrnl-header-null 0 87
+observe ms-ntoskrnl-data-size 0 122 need-is-header-length=yes
+observe ms-ntoskrnl-data-one-short 0 122 length-out-is-need=yes untouched=yes
+observe ms-ntoskrnl-data 1 0 header-same=yes length-out=yes der-sequence=yes padding=5 bytes-are-file=yes
+observe ms-ntoskrnl-data-past-count 0 87
+observe ms-ntoskrnl-data-null-length 0 87
+observe ms-ntoskrnl-enum-closed-handle 0 87
+observe ms-ntoskrnl-verify size 1 0x0 cb-positive=yes full 1 0x0 cb-same=yes signer=yes content-is-sequence=yes
+observe ms-ntoskrnl-verify one-short 0 234 cb-is-need=yes
+observe ms-ntoskrnl-content-digest alg=256 length=32 matches-file=yes
+observe ms-ntoskrnl-decode-spc-indirect 1 0x0 size-positive=yes data-oid=1.3.6.1.4.1.311.2.1.15 digest-oid=2.16.840.1.101.3.4.2.1 digest-length=32
+observe ms-ntoskrnl-signer simple 18 [Microsoft Windows] length-is-strlen-plus-1=yes
+observe ms-ntoskrnl-signer friendly 18 [Microsoft Windows] length-is-strlen-plus-1=yes
+observe ms-ntoskrnl-signer cn 18 [Microsoft Windows] length-is-strlen-plus-1=yes
+observe ms-ntoskrnl-signer o 22 [Microsoft Corporation] length-is-strlen-plus-1=yes
+observe ms-ntoskrnl-signer c 3 [US] length-is-strlen-plus-1=yes
+observe ms-ntoskrnl-signer rdn 77 [C=US, S=Washington, L=Redmond, O=Microsoft Corporation, CN=Microsoft Windows] length-is-strlen-plus-1=yes
+observe ms-ntoskrnl-signer issuer-simple 53 [Microsoft Windows Production PCA 2026 RSA2048-SHA256] length-is-strlen-plus-1=yes
+observe ms-ntoskrnl-signer issuer-cn 53 [Microsoft Windows Production PCA 2026 RSA2048-SHA256] length-is-strlen-plus-1=yes
+observe ms-ntoskrnl-signer email 1 [] length-is-strlen-plus-1=yes
+observe ms-ntoskrnl-signer type-99 1 [] length-is-strlen-plus-1=yes
+observe ms-ntoskrnl-signer size-query 18 0
+observe ms-ntoskrnl-signer one-char 1 first-nul=yes
+observe ms-ntoskrnl-signer four-chars 1 []
+observe ms-ntoskrnl-signer eku-any size 1 0x80092004 cb-positive=yes
+observe ms-ntoskrnl-signer eku-any 1 0x80092004 count=2 1.3.6.1.4.1.311.10.3.6 1.3.6.1.5.5.7.3.3
+observe ms-ntoskrnl-signer eku-any one-short 0 234 cb-is-need=yes
+observe ms-ntoskrnl-signer eku-ext-only size 1 0x0 cb-positive=yes
+observe ms-ntoskrnl-signer eku-ext-only 1 0x0 count=2 1.3.6.1.4.1.311.10.3.6 1.3.6.1.5.5.7.3.3
+observe ms-ntoskrnl-signer eku-ext-only one-short 0 234 cb-is-need=yes
+observe ms-ntoskrnl-signer eku-prop-only size 0 0x80092004 cb-positive=no
+observe ms-ntoskrnl-signer time-now 0 day-before=-1 not-before=0 not-after=0 not-after-plus-100ns=1 day-after=1 version=2 serial-bytes=19
+observe ms-ntoskrnl-decode-cert-to-be-signed 1 0x0 size-positive=yes one-short=0/234 cb-is-need=yes
+observe ms-ntoskrnl-decode-garbage 0x0 2148086027
+observe ms-ntoskrnl-decode-garbage-error 0x3039 12345
+observe ms-ntoskrnl-verify-index-1 size 1 0x0 cb-positive=yes full 0 0x8009200e cb-same=no signer=no content-is-sequence=no
+observe ms-ntoskrnl-verify-cbsize-0 size 0 0x80070057 cb-positive=no full 0 0x80070057 cb-same=yes signer=no content-is-sequence=no
+observe ms-ntoskrnl-verify-pkcs7-only size 1 0x0 cb-positive=yes full 0 0x80092004 cb-same=no signer=no content-is-sequence=no
+observe ms-ntoskrnl-verify-x509-only size 0 0x80070057 cb-positive=no full 0 0x80070057 cb-same=yes signer=no content-is-sequence=no
+observe ms-ntoskrnl-verify-truncated size 0 0x80093102 cb-positive=no full 0 0x80093102 cb-same=yes signer=no content-is-sequence=no
+observe ms-ntoskrnl-verify-garbage size 0 0x8009310b cb-positive=no full 0 0x8009310b cb-same=yes signer=no content-is-sequence=no
+observe ms-ntoskrnl-store-pkcs7 yes 0x0 count=2 duplicate-is-same-pointer=yes free-dup=1
+observe ms-ntoskrnl-collection open=yes add=1 0x0 count-is-member=yes add-null=1/0x3039
+observe ms-ntoskrnl-store-close-check 1 0
+observe ms-ntoskrnl-free-signer 1 12345
+observe ms-ntoskrnl-wvt-revoke-none 0x0 state=yes over-5s=no
+observe ms-ntoskrnl-walk provider-data=yes signers=1 final-error=0x0 ui-choice=1
+observe ms-ntoskrnl-walk-signer-1-null yes
+observe ms-ntoskrnl-walk-counter-0 yes
+observe ms-ntoskrnl-walk-signer chain=3 error=0x0 type=0 counter-signers=1 chain-context=yes
+observe ms-ntoskrnl-walk-cert 0 [Microsoft Windows] self-signed=0 trusted-root=0 test=0 commercial=0 error=0x0 confidence=0x11100000 revoked-reason=0
+observe ms-ntoskrnl-walk-cert 1 [Microsoft Windows Production PCA 2026 RSA2048-SHA256] self-signed=0 trusted-root=0 test=0 commercial=0 error=0x0 confidence=0x11100000 revoked-reason=0
+observe ms-ntoskrnl-walk-cert 2 [Microsoft Root Certificate Authority 2010] self-signed=1 trusted-root=1 test=0 commercial=0 error=0x0 confidence=0x11100000 revoked-reason=0
+observe ms-ntoskrnl-walk-cert-past-chain-null yes
+observe ms-ntoskrnl-chain-top eku-any size 1 0x80092004 cb-positive=yes
+observe ms-ntoskrnl-chain-top eku-any 1 0x80092004 count=0
+observe ms-ntoskrnl-chain-top eku-any one-short 0 234 cb-is-need=yes
+observe ms-ntoskrnl-chain-top eku-ext-only size 0 0x80092004 cb-positive=no
+observe ms-ntoskrnl-chain-top eku-prop-only size 0 0x80092004 cb-positive=no
+observe ms-ntoskrnl-wvt-revocation-check-none-flag 0x0 state=yes over-5s=no
+observe ms-ntoskrnl-wvt-whole-chain-cache-only 0x0 state=yes over-5s=no
+observe ms-ntoskrnl-wvt-whole-chain 0x0 state=yes over-5s=no
+observe ms-ntoskrnl-wvt-chain-exclude-root 0x0 state=yes over-5s=no
+observe begin-ms-ntfs-sys 
+observe ms-ntfs-sys-file embedded-signature
+observe ms-ntfs-sys-enum-any 1 0 count=1 index0=0
+observe ms-ntfs-sys-enum-pkcs-signed-data-no-indices 1 count=1
+observe ms-ntfs-sys-enum-x509 1 count=0
+observe ms-ntfs-sys-enum-null-count 0 87
+observe ms-ntfs-sys-security-directory present=yes at-8-aligned=yes ends-file=yes size-8-aligned=yes
+observe ms-ntfs-sys-header-0 1 0 length-is-directory-size=yes revision=0x200 type=2 cert-byte-untouched=no
+observe ms-ntfs-sys-header-past-count 0 87
+observe ms-ntfs-sys-header-null 0 87
+observe ms-ntfs-sys-data-size 0 122 need-is-header-length=yes
+observe ms-ntfs-sys-data-one-short 0 122 length-out-is-need=yes untouched=yes
+observe ms-ntfs-sys-data 1 0 header-same=yes length-out=yes der-sequence=yes padding=7 bytes-are-file=yes
+observe ms-ntfs-sys-data-past-count 0 87
+observe ms-ntfs-sys-data-null-length 0 87
+observe ms-ntfs-sys-enum-closed-handle 0 87
+observe ms-ntfs-sys-verify size 1 0x0 cb-positive=yes full 1 0x0 cb-same=yes signer=yes content-is-sequence=yes
+observe ms-ntfs-sys-verify one-short 0 234 cb-is-need=yes
+observe ms-ntfs-sys-content-digest alg=256 length=32 matches-file=yes
+observe ms-ntfs-sys-decode-spc-indirect 1 0x0 size-positive=yes data-oid=1.3.6.1.4.1.311.2.1.15 digest-oid=2.16.840.1.101.3.4.2.1 digest-length=32
+observe ms-ntfs-sys-signer simple 18 [Microsoft Windows] length-is-strlen-plus-1=yes
+observe ms-ntfs-sys-signer friendly 18 [Microsoft Windows] length-is-strlen-plus-1=yes
+observe ms-ntfs-sys-signer cn 18 [Microsoft Windows] length-is-strlen-plus-1=yes
+observe ms-ntfs-sys-signer o 22 [Microsoft Corporation] length-is-strlen-plus-1=yes
+observe ms-ntfs-sys-signer c 3 [US] length-is-strlen-plus-1=yes
+observe ms-ntfs-sys-signer rdn 77 [C=US, S=Washington, L=Redmond, O=Microsoft Corporation, CN=Microsoft Windows] length-is-strlen-plus-1=yes
+observe ms-ntfs-sys-signer issuer-simple 53 [Microsoft Windows Production PCA 2026 RSA2048-SHA256] length-is-strlen-plus-1=yes
+observe ms-ntfs-sys-signer issuer-cn 53 [Microsoft Windows Production PCA 2026 RSA2048-SHA256] length-is-strlen-plus-1=yes
+observe ms-ntfs-sys-signer email 1 [] length-is-strlen-plus-1=yes
+observe ms-ntfs-sys-signer type-99 1 [] length-is-strlen-plus-1=yes
+observe ms-ntfs-sys-signer size-query 18 0
+observe ms-ntfs-sys-signer one-char 1 first-nul=yes
+observe ms-ntfs-sys-signer four-chars 1 []
+observe ms-ntfs-sys-signer eku-any size 1 0x80092004 cb-positive=yes
+observe ms-ntfs-sys-signer eku-any 1 0x80092004 count=2 1.3.6.1.4.1.311.10.3.6 1.3.6.1.5.5.7.3.3
+observe ms-ntfs-sys-signer eku-any one-short 0 234 cb-is-need=yes
+observe ms-ntfs-sys-signer eku-ext-only size 1 0x0 cb-positive=yes
+observe ms-ntfs-sys-signer eku-ext-only 1 0x0 count=2 1.3.6.1.4.1.311.10.3.6 1.3.6.1.5.5.7.3.3
+observe ms-ntfs-sys-signer eku-ext-only one-short 0 234 cb-is-need=yes
+observe ms-ntfs-sys-signer eku-prop-only size 0 0x80092004 cb-positive=no
+observe ms-ntfs-sys-signer time-now 0 day-before=-1 not-before=0 not-after=0 not-after-plus-100ns=1 day-after=1 version=2 serial-bytes=19
+observe ms-ntfs-sys-decode-cert-to-be-signed 1 0x0 size-positive=yes one-short=0/234 cb-is-need=yes
+observe ms-ntfs-sys-decode-garbage 0x0 2148086027
+observe ms-ntfs-sys-decode-garbage-error 0x3039 12345
+observe ms-ntfs-sys-verify-index-1 size 1 0x0 cb-positive=yes full 0 0x8009200e cb-same=no signer=no content-is-sequence=no
+observe ms-ntfs-sys-verify-cbsize-0 size 0 0x80070057 cb-positive=no full 0 0x80070057 cb-same=yes signer=no content-is-sequence=no
+observe ms-ntfs-sys-verify-pkcs7-only size 1 0x0 cb-positive=yes full 0 0x80092004 cb-same=no signer=no content-is-sequence=no
+observe ms-ntfs-sys-verify-x509-only size 0 0x80070057 cb-positive=no full 0 0x80070057 cb-same=yes signer=no content-is-sequence=no
+observe ms-ntfs-sys-verify-truncated size 0 0x80093102 cb-positive=no full 0 0x80093102 cb-same=yes signer=no content-is-sequence=no
+observe ms-ntfs-sys-verify-garbage size 0 0x8009310b cb-positive=no full 0 0x8009310b cb-same=yes signer=no content-is-sequence=no
+observe ms-ntfs-sys-store-pkcs7 yes 0x0 count=2 duplicate-is-same-pointer=yes free-dup=1
+observe ms-ntfs-sys-collection open=yes add=1 0x0 count-is-member=yes add-null=1/0x3039
+observe ms-ntfs-sys-store-close-check 1 0
+observe ms-ntfs-sys-free-signer 1 12345
+observe ms-ntfs-sys-wvt-revoke-none 0x0 state=yes over-5s=no
+observe ms-ntfs-sys-walk provider-data=yes signers=1 final-error=0x0 ui-choice=1
+observe ms-ntfs-sys-walk-signer-1-null yes
+observe ms-ntfs-sys-walk-counter-0 yes
+observe ms-ntfs-sys-walk-signer chain=3 error=0x0 type=0 counter-signers=1 chain-context=yes
+observe ms-ntfs-sys-walk-cert 0 [Microsoft Windows] self-signed=0 trusted-root=0 test=0 commercial=0 error=0x0 confidence=0x11100000 revoked-reason=0
+observe ms-ntfs-sys-walk-cert 1 [Microsoft Windows Production PCA 2026 RSA2048-SHA256] self-signed=0 trusted-root=0 test=0 commercial=0 error=0x0 confidence=0x11100000 revoked-reason=0
+observe ms-ntfs-sys-walk-cert 2 [Microsoft Root Certificate Authority 2010] self-signed=1 trusted-root=1 test=0 commercial=0 error=0x0 confidence=0x11100000 revoked-reason=0
+observe ms-ntfs-sys-walk-cert-past-chain-null yes
+observe ms-ntfs-sys-chain-top eku-any size 1 0x80092004 cb-positive=yes
+observe ms-ntfs-sys-chain-top eku-any 1 0x80092004 count=0
+observe ms-ntfs-sys-chain-top eku-any one-short 0 234 cb-is-need=yes
+observe ms-ntfs-sys-chain-top eku-ext-only size 0 0x80092004 cb-positive=no
+observe ms-ntfs-sys-chain-top eku-prop-only size 0 0x80092004 cb-positive=no
+observe ms-ntfs-sys-wvt-revocation-check-none-flag 0x0 state=yes over-5s=no
+observe ms-ntfs-sys-wvt-whole-chain-cache-only 0x0 state=yes over-5s=no
+observe ms-ntfs-sys-wvt-whole-chain 0x0 state=yes over-5s=no
+observe ms-ntfs-sys-wvt-chain-exclude-root 0x0 state=yes over-5s=no
+observe begin-ms-ci-dll 
+observe ms-ci-dll-file embedded-signature
+observe ms-ci-dll-enum-any 1 0 count=1 index0=0
+observe ms-ci-dll-enum-pkcs-signed-data-no-indices 1 count=1
+observe ms-ci-dll-enum-x509 1 count=0
+observe ms-ci-dll-enum-null-count 0 87
+observe ms-ci-dll-security-directory present=yes at-8-aligned=yes ends-file=yes size-8-aligned=yes
+observe ms-ci-dll-header-0 1 0 length-is-directory-size=yes revision=0x200 type=2 cert-byte-untouched=no
+observe ms-ci-dll-header-past-count 0 87
+observe ms-ci-dll-header-null 0 87
+observe ms-ci-dll-data-size 0 122 need-is-header-length=yes
+observe ms-ci-dll-data-one-short 0 122 length-out-is-need=yes untouched=yes
+observe ms-ci-dll-data 1 0 header-same=yes length-out=yes der-sequence=yes padding=1 bytes-are-file=yes
+observe ms-ci-dll-data-past-count 0 87
+observe ms-ci-dll-data-null-length 0 87
+observe ms-ci-dll-enum-closed-handle 0 87
+observe ms-ci-dll-verify size 1 0x0 cb-positive=yes full 1 0x0 cb-same=yes signer=yes content-is-sequence=yes
+observe ms-ci-dll-verify one-short 0 234 cb-is-need=yes
+observe ms-ci-dll-content-digest alg=256 length=32 matches-file=yes
+observe ms-ci-dll-decode-spc-indirect 1 0x0 size-positive=yes
+observe ms-ci-dll-signer simple 18 [Microsoft Windows] length-is-strlen-plus-1=yes
+observe ms-ci-dll-signer friendly 18 [Microsoft Windows] length-is-strlen-plus-1=yes
+observe ms-ci-dll-signer cn 18 [Microsoft Windows] length-is-strlen-plus-1=yes
+observe ms-ci-dll-signer o 22 [Microsoft Corporation] length-is-strlen-plus-1=yes
+observe ms-ci-dll-signer c 3 [US] length-is-strlen-plus-1=yes
+observe ms-ci-dll-signer rdn 77 [C=US, S=Washington, L=Redmond, O=Microsoft Corporation, CN=Microsoft Windows] length-is-strlen-plus-1=yes
+observe ms-ci-dll-signer issuer-simple 53 [Microsoft Windows Production PCA 2026 RSA2048-SHA256] length-is-strlen-plus-1=yes
+observe ms-ci-dll-signer issuer-cn 53 [Microsoft Windows Production PCA 2026 RSA2048-SHA256] length-is-strlen-plus-1=yes
+observe ms-ci-dll-signer email 1 [] length-is-strlen-plus-1=yes
+observe ms-ci-dll-signer type-99 1 [] length-is-strlen-plus-1=yes
+observe ms-ci-dll-signer size-query 18 0
+observe ms-ci-dll-signer one-char 1 first-nul=yes
+observe ms-ci-dll-signer four-chars 1 []
+observe ms-ci-dll-signer eku-any size 1 0x80092004 cb-positive=yes
+observe ms-ci-dll-signer eku-any 1 0x80092004 count=2 1.3.6.1.4.1.311.10.3.6 1.3.6.1.5.5.7.3.3
+observe ms-ci-dll-signer eku-any one-short 0 234 cb-is-need=yes
+observe ms-ci-dll-signer eku-ext-only size 1 0x0 cb-positive=yes
+observe ms-ci-dll-signer eku-ext-only 1 0x0 count=2 1.3.6.1.4.1.311.10.3.6 1.3.6.1.5.5.7.3.3
+observe ms-ci-dll-signer eku-ext-only one-short 0 234 cb-is-need=yes
+observe ms-ci-dll-signer eku-prop-only size 0 0x80092004 cb-positive=no
+observe ms-ci-dll-signer time-now 0 day-before=-1 not-before=0 not-after=0 not-after-plus-100ns=1 day-after=1 version=2 serial-bytes=19
+observe ms-ci-dll-decode-cert-to-be-signed 1 0x0 size-positive=yes one-short=0/234 cb-is-need=yes
+observe ms-ci-dll-decode-garbage 0x0 2148086027
+observe ms-ci-dll-decode-garbage-error 0x3039 12345
+observe ms-ci-dll-verify-index-1 size 1 0x0 cb-positive=yes full 0 0x8009200e cb-same=no signer=no content-is-sequence=no
+observe ms-ci-dll-verify-cbsize-0 size 0 0x80070057 cb-positive=no full 0 0x80070057 cb-same=yes signer=no content-is-sequence=no
+observe ms-ci-dll-verify-pkcs7-only size 1 0x0 cb-positive=yes full 0 0x80092004 cb-same=no signer=no content-is-sequence=no
+observe ms-ci-dll-verify-x509-only size 0 0x80070057 cb-positive=no full 0 0x80070057 cb-same=yes signer=no content-is-sequence=no
+observe ms-ci-dll-verify-truncated size 0 0x80093102 cb-positive=no full 0 0x80093102 cb-same=yes signer=no content-is-sequence=no
+observe ms-ci-dll-verify-garbage size 0 0x8009310b cb-positive=no full 0 0x8009310b cb-same=yes signer=no content-is-sequence=no
+observe ms-ci-dll-store-pkcs7 yes 0x0 count=2 duplicate-is-same-pointer=yes free-dup=1
+observe ms-ci-dll-collection open=yes add=1 0x0 count-is-member=yes add-null=1/0x3039
+observe ms-ci-dll-store-close-check 1 0
+observe ms-ci-dll-free-signer 1 12345
+observe ms-ci-dll-wvt-revoke-none 0x0 state=yes over-5s=no
+observe ms-ci-dll-walk provider-data=yes signers=1 final-error=0x0 ui-choice=1
+observe ms-ci-dll-walk-signer-1-null yes
+observe ms-ci-dll-walk-counter-0 yes
+observe ms-ci-dll-walk-signer chain=3 error=0x0 type=0 counter-signers=1 chain-context=yes
+observe ms-ci-dll-walk-cert 0 [Microsoft Windows] self-signed=0 trusted-root=0 test=0 commercial=0 error=0x0 confidence=0x11100000 revoked-reason=0
+observe ms-ci-dll-walk-cert 1 [Microsoft Windows Production PCA 2026 RSA2048-SHA256] self-signed=0 trusted-root=0 test=0 commercial=0 error=0x0 confidence=0x11100000 revoked-reason=0
+observe ms-ci-dll-walk-cert 2 [Microsoft Root Certificate Authority 2010] self-signed=1 trusted-root=1 test=0 commercial=0 error=0x0 confidence=0x11100000 revoked-reason=0
+observe ms-ci-dll-walk-cert-past-chain-null yes
+observe ms-ci-dll-chain-top eku-any size 1 0x80092004 cb-positive=yes
+observe ms-ci-dll-chain-top eku-any 1 0x80092004 count=0
+observe ms-ci-dll-chain-top eku-any one-short 0 234 cb-is-need=yes
+observe ms-ci-dll-chain-top eku-ext-only size 0 0x80092004 cb-positive=no
+observe ms-ci-dll-chain-top eku-prop-only size 0 0x80092004 cb-positive=no
+observe ms-ci-dll-wvt-revocation-check-none-flag 0x0 state=yes over-5s=no
+observe ms-ci-dll-wvt-whole-chain-cache-only 0x0 state=yes over-5s=no
+observe ms-ci-dll-wvt-whole-chain 0x0 state=yes over-5s=no
+observe ms-ci-dll-wvt-chain-exclude-root 0x0 state=yes over-5s=no
+observe begin-ms-clr-dll 
+observe ms-clr-dll-file embedded-signature
+observe ms-clr-dll-enum-any 1 0 count=1 index0=0
+observe ms-clr-dll-enum-pkcs-signed-data-no-indices 1 count=1
+observe ms-clr-dll-enum-x509 1 count=0
+observe ms-clr-dll-enum-null-count 0 87
+observe ms-clr-dll-security-directory present=yes at-8-aligned=yes ends-file=yes size-8-aligned=yes
+observe ms-clr-dll-header-0 1 0 length-is-directory-size=yes revision=0x200 type=2 cert-byte-untouched=no
+observe ms-clr-dll-header-past-count 0 87
+observe ms-clr-dll-header-null 0 87
+observe ms-clr-dll-data-size 0 122 need-is-header-length=yes
+observe ms-clr-dll-data-one-short 0 122 length-out-is-need=yes untouched=yes
+observe ms-clr-dll-data 1 0 header-same=yes length-out=yes der-sequence=yes padding=3 bytes-are-file=yes
+observe ms-clr-dll-data-past-count 0 87
+observe ms-clr-dll-data-null-length 0 87
+observe ms-clr-dll-enum-closed-handle 0 87
+observe ms-clr-dll-verify size 1 0x0 cb-positive=yes full 1 0x0 cb-same=yes signer=yes content-is-sequence=yes
+observe ms-clr-dll-verify one-short 0 234 cb-is-need=yes
+observe ms-clr-dll-content-digest alg=256 length=32 matches-file=yes
+observe ms-clr-dll-decode-spc-indirect 1 0x0 size-positive=yes data-oid=1.3.6.1.4.1.311.2.1.15 digest-oid=2.16.840.1.101.3.4.2.1 digest-length=32
+observe ms-clr-dll-signer simple 22 [Microsoft Corporation] length-is-strlen-plus-1=yes
+observe ms-clr-dll-signer friendly 22 [Microsoft Corporation] length-is-strlen-plus-1=yes
+observe ms-clr-dll-signer cn 22 [Microsoft Corporation] length-is-strlen-plus-1=yes
+observe ms-clr-dll-signer o 22 [Microsoft Corporation] length-is-strlen-plus-1=yes
+observe ms-clr-dll-signer c 3 [US] length-is-strlen-plus-1=yes
+observe ms-clr-dll-signer rdn 81 [C=US, S=Washington, L=Redmond, O=Microsoft Corporation, CN=Microsoft Corporation] length-is-strlen-plus-1=yes
+observe ms-clr-dll-signer issuer-simple 32 [Microsoft Code Signing PCA 2024] length-is-strlen-plus-1=yes
+observe ms-clr-dll-signer issuer-cn 32 [Microsoft Code Signing PCA 2024] length-is-strlen-plus-1=yes
+observe ms-clr-dll-signer email 1 [] length-is-strlen-plus-1=yes
+observe ms-clr-dll-signer type-99 1 [] length-is-strlen-plus-1=yes
+observe ms-clr-dll-signer size-query 22 0
+observe ms-clr-dll-signer one-char 1 first-nul=yes
+observe ms-clr-dll-signer four-chars 1 []
+observe ms-clr-dll-signer eku-any size 1 0x80092004 cb-positive=yes
+observe ms-clr-dll-signer eku-any 1 0x80092004 count=2 1.3.6.1.4.1.311.76.8.1 1.3.6.1.5.5.7.3.3
+observe ms-clr-dll-signer eku-any one-short 0 234 cb-is-need=yes
+observe ms-clr-dll-signer eku-ext-only size 1 0x0 cb-positive=yes
+observe ms-clr-dll-signer eku-ext-only 1 0x0 count=2 1.3.6.1.4.1.311.76.8.1 1.3.6.1.5.5.7.3.3
+observe ms-clr-dll-signer eku-ext-only one-short 0 234 cb-is-need=yes
+observe ms-clr-dll-signer eku-prop-only size 0 0x80092004 cb-positive=no
+observe ms-clr-dll-signer time-now 0 day-before=-1 not-before=0 not-after=0 not-after-plus-100ns=1 day-after=1 version=2 serial-bytes=19
+observe ms-clr-dll-decode-cert-to-be-signed 1 0x0 size-positive=yes one-short=0/234 cb-is-need=yes
+observe ms-clr-dll-decode-garbage 0x0 2148086027
+observe ms-clr-dll-decode-garbage-error 0x3039 12345
+observe ms-clr-dll-verify-index-1 size 1 0x0 cb-positive=yes full 0 0x8009200e cb-same=no signer=no content-is-sequence=no
+observe ms-clr-dll-verify-cbsize-0 size 0 0x80070057 cb-positive=no full 0 0x80070057 cb-same=yes signer=no content-is-sequence=no
+observe ms-clr-dll-verify-pkcs7-only size 1 0x0 cb-positive=yes full 0 0x80092004 cb-same=no signer=no content-is-sequence=no
+observe ms-clr-dll-verify-x509-only size 0 0x80070057 cb-positive=no full 0 0x80070057 cb-same=yes signer=no content-is-sequence=no
+observe ms-clr-dll-verify-truncated size 0 0x80093102 cb-positive=no full 0 0x80093102 cb-same=yes signer=no content-is-sequence=no
+observe ms-clr-dll-verify-garbage size 0 0x8009310b cb-positive=no full 0 0x8009310b cb-same=yes signer=no content-is-sequence=no
+observe ms-clr-dll-store-pkcs7 yes 0x0 count=2 duplicate-is-same-pointer=yes free-dup=1
+observe ms-clr-dll-collection open=yes add=1 0x0 count-is-member=yes add-null=1/0x3039
+observe ms-clr-dll-store-close-check 1 0
+observe ms-clr-dll-free-signer 1 12345
+observe ms-clr-dll-wvt-revoke-none 0x0 state=yes over-5s=no
+observe ms-clr-dll-walk provider-data=yes signers=1 final-error=0x0 ui-choice=1
+observe ms-clr-dll-walk-signer-1-null yes
+observe ms-clr-dll-walk-counter-0 yes
+observe ms-clr-dll-walk-signer chain=3 error=0x0 type=0 counter-signers=1 chain-context=yes
+observe ms-clr-dll-walk-cert 0 [Microsoft Corporation] self-signed=0 trusted-root=0 test=0 commercial=0 error=0x0 confidence=0x11100000 revoked-reason=0
+observe ms-clr-dll-walk-cert 1 [Microsoft Code Signing PCA 2024] self-signed=0 trusted-root=0 test=0 commercial=0 error=0x0 confidence=0x11100000 revoked-reason=0
+observe ms-clr-dll-walk-cert 2 [Microsoft Root Certificate Authority 2011] self-signed=1 trusted-root=1 test=0 commercial=0 error=0x0 confidence=0x11100000 revoked-reason=0
+observe ms-clr-dll-walk-cert-past-chain-null yes
+observe ms-clr-dll-chain-top eku-any size 1 0x80092004 cb-positive=yes
+observe ms-clr-dll-chain-top eku-any 1 0x80092004 count=0
+observe ms-clr-dll-chain-top eku-any one-short 0 234 cb-is-need=yes
+observe ms-clr-dll-chain-top eku-ext-only size 0 0x80092004 cb-positive=no
+observe ms-clr-dll-chain-top eku-prop-only size 0 0x80092004 cb-positive=no
+observe ms-clr-dll-wvt-revocation-check-none-flag 0x0 state=yes over-5s=no
+observe ms-clr-dll-wvt-whole-chain-cache-only 0x0 state=yes over-5s=no
+observe ms-clr-dll-wvt-whole-chain 0x0 state=yes over-5s=no
+observe ms-clr-dll-wvt-chain-exclude-root 0x0 state=yes over-5s=no
+observe begin-ms-msedge 
+observe ms-msedge-file embedded-signature
+observe ms-msedge-enum-any 1 0 count=1 index0=0
+observe ms-msedge-enum-pkcs-signed-data-no-indices 1 count=1
+observe ms-msedge-enum-x509 1 count=0
+observe ms-msedge-enum-null-count 0 87
+observe ms-msedge-security-directory present=yes at-8-aligned=yes ends-file=yes size-8-aligned=yes
+observe ms-msedge-header-0 1 0 length-is-directory-size=yes revision=0x200 type=2 cert-byte-untouched=no
+observe ms-msedge-header-past-count 0 87
+observe ms-msedge-header-null 0 87
+observe ms-msedge-data-size 0 122 need-is-header-length=yes
+observe ms-msedge-data-one-short 0 122 length-out-is-need=yes untouched=yes
+observe ms-msedge-data 1 0 header-same=yes length-out=yes der-sequence=yes padding=7 bytes-are-file=yes
+observe ms-msedge-data-past-count 0 87
+observe ms-msedge-data-null-length 0 87
+observe ms-msedge-enum-closed-handle 0 87
+observe ms-msedge-verify size 1 0x0 cb-positive=yes full 1 0x0 cb-same=yes signer=yes content-is-sequence=yes
+observe ms-msedge-verify one-short 0 234 cb-is-need=yes
+observe ms-msedge-content-digest alg=256 length=32 matches-file=yes
+observe ms-msedge-decode-spc-indirect 1 0x0 size-positive=yes data-oid=1.3.6.1.4.1.311.2.1.15 digest-oid=2.16.840.1.101.3.4.2.1 digest-length=32
+observe ms-msedge-signer simple 22 [Microsoft Corporation] length-is-strlen-plus-1=yes
+observe ms-msedge-signer friendly 22 [Microsoft Corporation] length-is-strlen-plus-1=yes
+observe ms-msedge-signer cn 22 [Microsoft Corporation] length-is-strlen-plus-1=yes
+observe ms-msedge-signer o 22 [Microsoft Corporation] length-is-strlen-plus-1=yes
+observe ms-msedge-signer c 3 [US] length-is-strlen-plus-1=yes
+observe ms-msedge-signer rdn 81 [C=US, S=Washington, L=Redmond, O=Microsoft Corporation, CN=Microsoft Corporation] length-is-strlen-plus-1=yes
+observe ms-msedge-signer issuer-simple 32 [Microsoft Code Signing PCA 2024] length-is-strlen-plus-1=yes
+observe ms-msedge-signer issuer-cn 32 [Microsoft Code Signing PCA 2024] length-is-strlen-plus-1=yes
+observe ms-msedge-signer email 1 [] length-is-strlen-plus-1=yes
+observe ms-msedge-signer type-99 1 [] length-is-strlen-plus-1=yes
+observe ms-msedge-signer size-query 22 0
+observe ms-msedge-signer one-char 1 first-nul=yes
+observe ms-msedge-signer four-chars 1 []
+observe ms-msedge-signer eku-any size 1 0x80092004 cb-positive=yes
+observe ms-msedge-signer eku-any 1 0x80092004 count=2 1.3.6.1.4.1.311.10.3.21 1.3.6.1.5.5.7.3.3
+observe ms-msedge-signer eku-any one-short 0 234 cb-is-need=yes
+observe ms-msedge-signer eku-ext-only size 1 0x0 cb-positive=yes
+observe ms-msedge-signer eku-ext-only 1 0x0 count=2 1.3.6.1.4.1.311.10.3.21 1.3.6.1.5.5.7.3.3
+observe ms-msedge-signer eku-ext-only one-short 0 234 cb-is-need=yes
+observe ms-msedge-signer eku-prop-only size 0 0x80092004 cb-positive=no
+observe ms-msedge-signer time-now 0 day-before=-1 not-before=0 not-after=0 not-after-plus-100ns=1 day-after=1 version=2 serial-bytes=19
+observe ms-msedge-decode-cert-to-be-signed 1 0x0 size-positive=yes one-short=0/234 cb-is-need=yes
+observe ms-msedge-decode-garbage 0x0 2148086027
+observe ms-msedge-decode-garbage-error 0x3039 12345
+observe ms-msedge-free-signer 1 12345
+observe ms-msedge-wvt-revoke-none 0x0 state=yes over-5s=no
+observe ms-msedge-walk provider-data=yes signers=1 final-error=0x0 ui-choice=1
+observe ms-msedge-walk-signer-1-null yes
+observe ms-msedge-walk-counter-0 yes
+observe ms-msedge-walk-signer chain=3 error=0x0 type=0 counter-signers=1 chain-context=yes
+observe ms-msedge-walk-cert 0 [Microsoft Corporation] self-signed=0 trusted-root=0 test=0 commercial=0 error=0x0 confidence=0x11100000 revoked-reason=0
+observe ms-msedge-walk-cert 1 [Microsoft Code Signing PCA 2024] self-signed=0 trusted-root=0 test=0 commercial=0 error=0x0 confidence=0x11100000 revoked-reason=0
+observe ms-msedge-walk-cert 2 [Microsoft Root Certificate Authority 2011] self-signed=1 trusted-root=1 test=0 commercial=0 error=0x0 confidence=0x11100000 revoked-reason=0
+observe ms-msedge-walk-cert-past-chain-null yes
+observe ms-msedge-chain-top eku-any size 1 0x80092004 cb-positive=yes
+observe ms-msedge-chain-top eku-any 1 0x80092004 count=0
+observe ms-msedge-chain-top eku-any one-short 0 234 cb-is-need=yes
+observe ms-msedge-chain-top eku-ext-only size 0 0x80092004 cb-positive=no
+observe ms-msedge-chain-top eku-prop-only size 0 0x80092004 cb-positive=no
+observe ms-msedge-wvt-revocation-check-none-flag 0x0 state=yes over-5s=no
+observe begin-ms-defender-mpcmdrun 
+observe ms-defender-mpcmdrun-file embedded-signature
+observe ms-defender-mpcmdrun-enum-any 1 0 count=1 index0=0
+observe ms-defender-mpcmdrun-enum-pkcs-signed-data-no-indices 1 count=1
+observe ms-defender-mpcmdrun-enum-x509 1 count=0
+observe ms-defender-mpcmdrun-enum-null-count 0 87
+observe ms-defender-mpcmdrun-security-directory present=yes at-8-aligned=yes ends-file=yes size-8-aligned=yes
+observe ms-defender-mpcmdrun-header-0 1 0 length-is-directory-size=yes revision=0x200 type=2 cert-byte-untouched=no
+observe ms-defender-mpcmdrun-header-past-count 0 87
+observe ms-defender-mpcmdrun-header-null 0 87
+observe ms-defender-mpcmdrun-data-size 0 122 need-is-header-length=yes
+observe ms-defender-mpcmdrun-data-one-short 0 122 length-out-is-need=yes untouched=yes
+observe ms-defender-mpcmdrun-data 1 0 header-same=yes length-out=yes der-sequence=yes padding=1 bytes-are-file=yes
+observe ms-defender-mpcmdrun-data-past-count 0 87
+observe ms-defender-mpcmdrun-data-null-length 0 87
+observe ms-defender-mpcmdrun-enum-closed-handle 0 87
+observe ms-defender-mpcmdrun-verify size 1 0x0 cb-positive=yes full 1 0x0 cb-same=yes signer=yes content-is-sequence=yes
+observe ms-defender-mpcmdrun-verify one-short 0 234 cb-is-need=yes
+observe ms-defender-mpcmdrun-content-digest alg=256 length=32 matches-file=yes
+observe ms-defender-mpcmdrun-decode-spc-indirect 1 0x0 size-positive=yes
+observe ms-defender-mpcmdrun-signer simple 28 [Microsoft Windows Publisher] length-is-strlen-plus-1=yes
+observe ms-defender-mpcmdrun-signer friendly 28 [Microsoft Windows Publisher] length-is-strlen-plus-1=yes
+observe ms-defender-mpcmdrun-signer cn 28 [Microsoft Windows Publisher] length-is-strlen-plus-1=yes
+observe ms-defender-mpcmdrun-signer o 22 [Microsoft Corporation] length-is-strlen-plus-1=yes
+observe ms-defender-mpcmdrun-signer c 3 [US] length-is-strlen-plus-1=yes
+observe ms-defender-mpcmdrun-signer rdn 87 [C=US, S=Washington, L=Redmond, O=Microsoft Corporation, CN=Microsoft Windows Publisher] length-is-strlen-plus-1=yes
+observe ms-defender-mpcmdrun-signer issuer-simple 38 [Microsoft Windows Production PCA 2011] length-is-strlen-plus-1=yes
+observe ms-defender-mpcmdrun-signer issuer-cn 38 [Microsoft Windows Production PCA 2011] length-is-strlen-plus-1=yes
+observe ms-defender-mpcmdrun-signer email 1 [] length-is-strlen-plus-1=yes
+observe ms-defender-mpcmdrun-signer type-99 1 [] length-is-strlen-plus-1=yes
+observe ms-defender-mpcmdrun-signer size-query 28 0
+observe ms-defender-mpcmdrun-signer one-char 1 first-nul=yes
+observe ms-defender-mpcmdrun-signer four-chars 1 []
+observe ms-defender-mpcmdrun-signer eku-any size 1 0x80092004 cb-positive=yes
+observe ms-defender-mpcmdrun-signer eku-any 1 0x80092004 count=3 1.3.6.1.4.1.311.10.3.22 1.3.6.1.4.1.311.10.3.6 1.3.6.1.5.5.7.3.3
+observe ms-defender-mpcmdrun-signer eku-any one-short 0 234 cb-is-need=yes
+observe ms-defender-mpcmdrun-signer eku-ext-only size 1 0x0 cb-positive=yes
+observe ms-defender-mpcmdrun-signer eku-ext-only 1 0x0 count=3 1.3.6.1.4.1.311.10.3.22 1.3.6.1.4.1.311.10.3.6 1.3.6.1.5.5.7.3.3
+observe ms-defender-mpcmdrun-signer eku-ext-only one-short 0 234 cb-is-need=yes
+observe ms-defender-mpcmdrun-signer eku-prop-only size 0 0x80092004 cb-positive=no
+observe ms-defender-mpcmdrun-signer time-now 1 day-before=-1 not-before=0 not-after=0 not-after-plus-100ns=1 day-after=1 version=2 serial-bytes=19
+observe ms-defender-mpcmdrun-decode-cert-to-be-signed 1 0x0 size-positive=yes one-short=0/234 cb-is-need=yes
+observe ms-defender-mpcmdrun-decode-garbage 0x0 2148086027
+observe ms-defender-mpcmdrun-decode-garbage-error 0x3039 12345
+observe ms-defender-mpcmdrun-free-signer 1 12345
+observe ms-defender-mpcmdrun-wvt-revoke-none 0x0 state=yes over-5s=no
+observe ms-defender-mpcmdrun-walk provider-data=yes signers=1 final-error=0x0 ui-choice=1
+observe ms-defender-mpcmdrun-walk-signer-1-null yes
+observe ms-defender-mpcmdrun-walk-counter-0 yes
+observe ms-defender-mpcmdrun-walk-signer chain=3 error=0x0 type=0 counter-signers=1 chain-context=yes
+observe ms-defender-mpcmdrun-walk-cert 0 [Microsoft Windows Publisher] self-signed=0 trusted-root=0 test=0 commercial=0 error=0x0 confidence=0x11100000 revoked-reason=0
+observe ms-defender-mpcmdrun-walk-cert 1 [Microsoft Windows Production PCA 2011] self-signed=0 trusted-root=0 test=0 commercial=0 error=0x0 confidence=0x11100000 revoked-reason=0
+observe ms-defender-mpcmdrun-walk-cert 2 [Microsoft Root Certificate Authority 2010] self-signed=1 trusted-root=1 test=0 commercial=0 error=0x0 confidence=0x11100000 revoked-reason=0
+observe ms-defender-mpcmdrun-walk-cert-past-chain-null yes
+observe ms-defender-mpcmdrun-chain-top eku-any size 1 0x80092004 cb-positive=yes
+observe ms-defender-mpcmdrun-chain-top eku-any 1 0x80092004 count=0
+observe ms-defender-mpcmdrun-chain-top eku-any one-short 0 234 cb-is-need=yes
+observe ms-defender-mpcmdrun-chain-top eku-ext-only size 0 0x80092004 cb-positive=no
+observe ms-defender-mpcmdrun-chain-top eku-prop-only size 0 0x80092004 cb-positive=no
+observe ms-defender-mpcmdrun-wvt-revocation-check-none-flag 0x0 state=yes over-5s=no
+observe begin-ms-kernel32-catalog 
+observe ms-kernel32-catalog-file embedded-signature
+observe ms-kernel32-catalog-enum-any 1 0 count=1 index0=0
+observe ms-kernel32-catalog-enum-pkcs-signed-data-no-indices 1 count=1
+observe ms-kernel32-catalog-enum-x509 1 count=0
+observe ms-kernel32-catalog-enum-null-count 0 87
+observe ms-kernel32-catalog-security-directory present=yes at-8-aligned=yes ends-file=yes size-8-aligned=yes
+observe ms-kernel32-catalog-header-0 1 0 length-is-directory-size=yes revision=0x200 type=2 cert-byte-untouched=no
+observe ms-kernel32-catalog-header-past-count 0 87
+observe ms-kernel32-catalog-header-null 0 87
+observe ms-kernel32-catalog-data-size 0 122 need-is-header-length=yes
+observe ms-kernel32-catalog-data-one-short 0 122 length-out-is-need=yes untouched=yes
+observe ms-kernel32-catalog-data 1 0 header-same=yes length-out=yes der-sequence=yes padding=2 bytes-are-file=yes
+observe ms-kernel32-catalog-data-past-count 0 87
+observe ms-kernel32-catalog-data-null-length 0 87
+observe ms-kernel32-catalog-enum-closed-handle 0 87
+observe ms-kernel32-catalog-verify size 1 0x0 cb-positive=yes full 1 0x0 cb-same=yes signer=yes content-is-sequence=yes
+observe ms-kernel32-catalog-verify one-short 0 234 cb-is-need=yes
+observe ms-kernel32-catalog-content-digest alg=256 length=32 matches-file=yes
+observe ms-kernel32-catalog-decode-spc-indirect 1 0x0 size-positive=yes data-oid=1.3.6.1.4.1.311.2.1.15 digest-oid=2.16.840.1.101.3.4.2.1 digest-length=32
+observe ms-kernel32-catalog-signer simple 18 [Microsoft Windows] length-is-strlen-plus-1=yes
+observe ms-kernel32-catalog-signer friendly 18 [Microsoft Windows] length-is-strlen-plus-1=yes
+observe ms-kernel32-catalog-signer cn 18 [Microsoft Windows] length-is-strlen-plus-1=yes
+observe ms-kernel32-catalog-signer o 22 [Microsoft Corporation] length-is-strlen-plus-1=yes
+observe ms-kernel32-catalog-signer c 3 [US] length-is-strlen-plus-1=yes
+observe ms-kernel32-catalog-signer rdn 77 [C=US, S=Washington, L=Redmond, O=Microsoft Corporation, CN=Microsoft Windows] length-is-strlen-plus-1=yes
+observe ms-kernel32-catalog-signer issuer-simple 53 [Microsoft Windows Production PCA 2026 RSA2048-SHA256] length-is-strlen-plus-1=yes
+observe ms-kernel32-catalog-signer issuer-cn 53 [Microsoft Windows Production PCA 2026 RSA2048-SHA256] length-is-strlen-plus-1=yes
+observe ms-kernel32-catalog-signer email 1 [] length-is-strlen-plus-1=yes
+observe ms-kernel32-catalog-signer type-99 1 [] length-is-strlen-plus-1=yes
+observe ms-kernel32-catalog-signer size-query 18 0
+observe ms-kernel32-catalog-signer one-char 1 first-nul=yes
+observe ms-kernel32-catalog-signer four-chars 1 []
+observe ms-kernel32-catalog-signer eku-any size 1 0x80092004 cb-positive=yes
+observe ms-kernel32-catalog-signer eku-any 1 0x80092004 count=4 1.3.6.1.4.1.311.10.3.24 1.3.6.1.4.1.311.10.3.37 1.3.6.1.4.1.311.10.3.6 1.3.6.1.5.5.7.3.3
+observe ms-kernel32-catalog-signer eku-any one-short 0 234 cb-is-need=yes
+observe ms-kernel32-catalog-signer eku-ext-only size 1 0x0 cb-positive=yes
+observe ms-kernel32-catalog-signer eku-ext-only 1 0x0 count=4 1.3.6.1.4.1.311.10.3.24 1.3.6.1.4.1.311.10.3.37 1.3.6.1.4.1.311.10.3.6 1.3.6.1.5.5.7.3.3
+observe ms-kernel32-catalog-signer eku-ext-only one-short 0 234 cb-is-need=yes
+observe ms-kernel32-catalog-signer eku-prop-only size 0 0x80092004 cb-positive=no
+observe ms-kernel32-catalog-signer time-now 0 day-before=-1 not-before=0 not-after=0 not-after-plus-100ns=1 day-after=1 version=2 serial-bytes=19
+observe ms-kernel32-catalog-decode-cert-to-be-signed 1 0x0 size-positive=yes one-short=0/234 cb-is-need=yes
+observe ms-kernel32-catalog-decode-garbage 0x0 2148086027
+observe ms-kernel32-catalog-decode-garbage-error 0x3039 12345
+observe ms-kernel32-catalog-free-signer 1 12345
+observe ms-kernel32-catalog-wvt-revoke-none 0x0 state=yes over-5s=no
+observe ms-kernel32-catalog-walk provider-data=yes signers=1 final-error=0x0 ui-choice=1
+observe ms-kernel32-catalog-walk-signer-1-null yes
+observe ms-kernel32-catalog-walk-counter-0 yes
+observe ms-kernel32-catalog-walk-signer chain=3 error=0x0 type=0 counter-signers=1 chain-context=yes
+observe ms-kernel32-catalog-walk-cert 0 [Microsoft Windows] self-signed=0 trusted-root=0 test=0 commercial=0 error=0x0 confidence=0x11100000 revoked-reason=0
+observe ms-kernel32-catalog-walk-cert 1 [Microsoft Windows Production PCA 2026 RSA2048-SHA256] self-signed=0 trusted-root=0 test=0 commercial=0 error=0x0 confidence=0x11100000 revoked-reason=0
+observe ms-kernel32-catalog-walk-cert 2 [Microsoft Root Certificate Authority 2010] self-signed=1 trusted-root=1 test=0 commercial=0 error=0x0 confidence=0x11100000 revoked-reason=0
+observe ms-kernel32-catalog-walk-cert-past-chain-null yes
+observe ms-kernel32-catalog-chain-top eku-any size 1 0x80092004 cb-positive=yes
+observe ms-kernel32-catalog-chain-top eku-any 1 0x80092004 count=0
+observe ms-kernel32-catalog-chain-top eku-any one-short 0 234 cb-is-need=yes
+observe ms-kernel32-catalog-chain-top eku-ext-only size 0 0x80092004 cb-positive=no
+observe ms-kernel32-catalog-chain-top eku-prop-only size 0 0x80092004 cb-positive=no
+observe ms-kernel32-catalog-wvt-revocation-check-none-flag 0x0 state=yes over-5s=no
+observe begin-ms-notepad-catalog 
+observe ms-notepad-catalog-file no-embedded-signature
+observe ms-notepad-catalog-enum-any 1 0 count=0 index0=3435973836
+observe ms-notepad-catalog-enum-pkcs-signed-data-no-indices 1 count=0
+observe ms-notepad-catalog-enum-x509 1 count=0
+observe ms-notepad-catalog-enum-null-count 0 87
+observe ms-notepad-catalog-security-directory present=no at-8-aligned=yes ends-file=no size-8-aligned=yes
+observe ms-notepad-catalog-header-0 0 87
+observe ms-notepad-catalog-header-past-count 0 87
+observe ms-notepad-catalog-header-null 0 87
+observe ms-notepad-catalog-wvt-revoke-none 0x800b0100 state=yes over-5s=no
+observe ms-notepad-catalog-walk provider-data=yes signers=0 final-error=0x800b0100 ui-choice=1
+observe ms-notepad-catalog-walk-signer-1-null yes
+observe ms-notepad-catalog-walk-counter-0 no
+observe ms-notepad-catalog-wvt-revocation-check-none-flag 0x800b0100 state=yes over-5s=no
+observe begin-once 
+observe once-wvt-unknown-action 0x800b0001 0
+observe once-wvt-cbstruct-0 0x1 1
+observe once-wvt-null-file-info exception 0xc0000005
+observe once-wvt-missing-file 0x80092003 2148081667
+observe once-wvt-hwnd-null 0x800b0109 2148204809
+observe once-wvt-union-99 0x57 87
+observe once-wvt-null-data exception 0xc0000005
+observe once-wvt-text-file 0x800b0003 2148204547
+observe once-system-root yes 0x0 count-positive=yes count-ge-10=yes duplicate-is-same-pointer=yes store-of-dup-is-store=yes
+observe once-enum-null-store exception 0xc0000005
+observe once-system-root-close 1 0
+observe once-system-my-opens 1 0
+observe once-system-new-name-opens 1 0
+observe once-openstore-system-root-readonly 1 0
+observe once-openstore-memory 1 0
+observe once-openstore-unknown-provider 0x0 2
+observe once-cryptmemalloc-16 yes
+observe once-cryptmemalloc-0-non-null yes
+observe once-cryptmemrealloc-keeps-data yes
+observe once-cryptmemfree-null-returns yes
+observe probe-work-directory-removed yes
+observe done 1

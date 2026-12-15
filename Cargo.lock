@@ -1412,6 +1412,14 @@ name = "msi-engine"
 version = "0.0.0"
 
 [[package]]
+name = "msi-install"
+version = "0.0.0"
+dependencies = [
+ "msi-engine",
+ "msi-package",
+]
+
+[[package]]
 name = "msi-package"
 version = "0.0.0"
 dependencies = [

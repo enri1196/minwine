@@ -1,0 +1,2623 @@
+tokens 14
+before.state -1
+session.open 0
+session.initial.property VersionNT = 602
+session.initial.property VersionNT64 = 602
+session.initial.property WindowsBuild = 9200
+session.initial.property ServicePackLevel = 0
+session.initial.property ServicePackLevelMinor = 0
+session.initial.property MsiNTProductType = 3
+session.initial.property Msix64 = 25
+session.initial.property MsiAMD64 = 25
+session.initial.property Intel = 25
+session.initial.property Intel64 = 
+session.initial.property ALLUSERS = 1
+session.initial.property MSIINSTALLPERUSER = 
+session.initial.property Privileged = 1
+session.initial.property AdminUser = 1
+session.initial.property Installed = 
+session.initial.property ProductState = -1
+session.initial.property INSTALLLEVEL = 
+session.initial.property UILevel = 2
+session.initial.property VersionMsi = 5.00
+session.initial.property ProductCode = {4D696E77-696E-4500-8000-000000000001}
+session.initial.property ProductName = Minwine Fixture
+session.initial.property ProductLanguage = 1033
+session.initial.property SystemLanguageID = 1033
+session.initial.property UserLanguageID = 1033
+session.initial.property TerminalServer = 
+session.initial.property ROOTDRIVE = 
+session.initial.property TARGETDIR = 
+session.initial.property SourceDir = 
+session.initial.property SOURCEDIR = 
+session.initial.property OriginalDatabase = <SRC>\m11_msi_install.msi
+session.initial.property DATABASE = <SRC>\m11_msi_install.msi
+session.initial.property PackageCode = {4D696E77-696E-4500-8000-0000000000AA}
+session.initial.property MsiRunningElevated = 1
+session.initial.property Preselected = 
+session.initial.property ACTION = 
+session.initial.property EXECUTEACTION = 
+session.initial.property ARCH = 
+session.initial.property MAJOR = 
+session.initial.property RELATED = 
+session.initial.property GREETING = 
+session.initial.property ProgramFiles64Folder = <PF>\
+session.initial.property ProgramFilesFolder = <PF86>\
+session.initial.property CommonFiles64Folder = <PF>\Common Files\
+session.initial.property CommonFilesFolder = <PF86>\Common Files\
+session.initial.property System64Folder = <SYS>\
+session.initial.property SystemFolder = <SYSWOW64>\
+session.initial.property System16Folder = 
+session.initial.property WindowsFolder = <WIN>\
+session.initial.property WindowsVolume = C:\
+session.initial.property TempFolder = <TEMP>\
+session.initial.property AppDataFolder = <PROFILE>\AppData\Roaming\
+session.initial.property LocalAppDataFolder = <PROFILE>\AppData\Local\
+session.initial.property CommonAppDataFolder = <PD>\
+session.initial.property PersonalFolder = <PROFILE>\Documents\
+session.initial.property DesktopFolder = C:\Users\Public\Desktop\
+session.initial.property StartMenuFolder = <PD>\Microsoft\Windows\Start Menu\
+session.initial.property ProgramMenuFolder = <PD>\Microsoft\Windows\Start Menu\Programs\
+session.initial.property StartupFolder = <PD>\Microsoft\Windows\Start Menu\Programs\Startup\
+session.initial.property FontsFolder = <WIN>\Fonts\
+session.initial.property FavoritesFolder = <PROFILE>\Favorites\
+session.initial.property SendToFolder = <PROFILE>\AppData\Roaming\Microsoft\Windows\SendTo\
+session.initial.property TemplateFolder = <PD>\Microsoft\Windows\Templates\
+session.initial.property NetHoodFolder = <PROFILE>\AppData\Roaming\Microsoft\Windows\Network Shortcuts\
+session.initial.property PrintHoodFolder = <PROFILE>\AppData\Roaming\Microsoft\Windows\Printer Shortcuts\
+session.initial.property RecentFolder = <PROFILE>\AppData\Roaming\Microsoft\Windows\Recent\
+session.initial.property MyPicturesFolder = <PROFILE>\Pictures\
+session.initial.property AdminToolsFolder = <PD>\Microsoft\Windows\Start Menu\Programs\Administrative Tools\
+session.initial.property CommonAppDataFolder = <PD>\
+session.initial.property MsiLogFileLocation = 
+session.initial.property INSTALLDIR = 
+session.initial.property DATADIR = 
+session.action FindRelatedProducts 0
+session.action AppSearch 0
+session.action LaunchConditions 0
+session.action CostInitialize 0
+session.action FileCost 0
+session.action CostFinalize 0
+session.costed.property VersionNT = 602
+session.costed.property VersionNT64 = 602
+session.costed.property WindowsBuild = 9200
+session.costed.property ServicePackLevel = 0
+session.costed.property ServicePackLevelMinor = 0
+session.costed.property MsiNTProductType = 3
+session.costed.property Msix64 = 25
+session.costed.property MsiAMD64 = 25
+session.costed.property Intel = 25
+session.costed.property Intel64 = 
+session.costed.property ALLUSERS = 1
+session.costed.property MSIINSTALLPERUSER = 
+session.costed.property Privileged = 1
+session.costed.property AdminUser = 1
+session.costed.property Installed = 
+session.costed.property ProductState = -1
+session.costed.property INSTALLLEVEL = 1
+session.costed.property UILevel = 2
+session.costed.property VersionMsi = 5.00
+session.costed.property ProductCode = {4D696E77-696E-4500-8000-000000000001}
+session.costed.property ProductName = Minwine Fixture
+session.costed.property ProductLanguage = 1033
+session.costed.property SystemLanguageID = 1033
+session.costed.property UserLanguageID = 1033
+session.costed.property TerminalServer = 
+session.costed.property ROOTDRIVE = D:\
+session.costed.property TARGETDIR = D:\
+session.costed.property SourceDir = 
+session.costed.property SOURCEDIR = 
+session.costed.property OriginalDatabase = <SRC>\m11_msi_install.msi
+session.costed.property DATABASE = <SRC>\m11_msi_install.msi
+session.costed.property PackageCode = {4D696E77-696E-4500-8000-0000000000AA}
+session.costed.property MsiRunningElevated = 1
+session.costed.property Preselected = 
+session.costed.property ACTION = 
+session.costed.property EXECUTEACTION = 
+session.costed.property ARCH = AMD64
+session.costed.property MAJOR = #10
+session.costed.property RELATED = 
+session.costed.property GREETING = 
+session.costed.property ProgramFiles64Folder = <PF>\
+session.costed.property ProgramFilesFolder = <PF86>\
+session.costed.property CommonFiles64Folder = <PF>\Common Files\
+session.costed.property CommonFilesFolder = <PF86>\Common Files\
+session.costed.property System64Folder = <SYS>\
+session.costed.property SystemFolder = <SYSWOW64>\
+session.costed.property System16Folder = 
+session.costed.property WindowsFolder = <WIN>\
+session.costed.property WindowsVolume = C:\
+session.costed.property TempFolder = <TEMP>\
+session.costed.property AppDataFolder = <PROFILE>\AppData\Roaming\
+session.costed.property LocalAppDataFolder = <PROFILE>\AppData\Local\
+session.costed.property CommonAppDataFolder = <PD>\
+session.costed.property PersonalFolder = <PROFILE>\Documents\
+session.costed.property DesktopFolder = C:\Users\Public\Desktop\
+session.costed.property StartMenuFolder = <PD>\Microsoft\Windows\Start Menu\
+session.costed.property ProgramMenuFolder = <PD>\Microsoft\Windows\Start Menu\Programs\
+session.costed.property StartupFolder = <PD>\Microsoft\Windows\Start Menu\Programs\Startup\
+session.costed.property FontsFolder = <WIN>\Fonts\
+session.costed.property FavoritesFolder = <PROFILE>\Favorites\
+session.costed.property SendToFolder = <PROFILE>\AppData\Roaming\Microsoft\Windows\SendTo\
+session.costed.property TemplateFolder = <PD>\Microsoft\Windows\Templates\
+session.costed.property NetHoodFolder = <PROFILE>\AppData\Roaming\Microsoft\Windows\Network Shortcuts\
+session.costed.property PrintHoodFolder = <PROFILE>\AppData\Roaming\Microsoft\Windows\Printer Shortcuts\
+session.costed.property RecentFolder = <PROFILE>\AppData\Roaming\Microsoft\Windows\Recent\
+session.costed.property MyPicturesFolder = <PROFILE>\Pictures\
+session.costed.property AdminToolsFolder = <PD>\Microsoft\Windows\Start Menu\Programs\Administrative Tools\
+session.costed.property CommonAppDataFolder = <PD>\
+session.costed.property MsiLogFileLocation = 
+session.costed.property INSTALLDIR = <PF>\Minwine Fixture\
+session.costed.property DATADIR = <PF>\Minwine Fixture\data\
+session.target TARGETDIR 0 D:\
+session.target ProgramFiles64Folder 0 <PF>\
+session.target INSTALLDIR 0 <PF>\Minwine Fixture\
+session.target DATADIR 0 <PF>\Minwine Fixture\data\
+session.feature Main 0 installed 2 action 3
+session.feature Extra 0 installed 2 action -1
+session.component Core 0 installed 2 action 3
+session.component Legacy 0 installed 2 action 3
+session.component Data 0 installed 2 action 3
+session.component Broken 0 installed 2 action -1
+session.component Extra 0 installed 2 action -1
+session.component LegacyFile 0 installed 2 action 3
+session.condition VersionNT64 1
+session.condition BLOCK 0
+session.condition &Main = 3 1
+session.condition $Core = 3 1
+session.condition ?Core = 2 1
+session.condition !Main = 2 1
+session.condition &Extra = 3 0
+session.condition $Broken = 3 0
+session.condition NOT Installed 1
+session.format 0 Minwine Fixture|<PF>\Minwine Fixture\app.txt|<PF>\Minwine Fixture\|<PF>\Minwine Fixture\Read Me.txt|AMD64|[|
+install1.result 0
+install1.log encoding utf-16
+install1.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+install1.log note Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer 3: 2 
+install1.log note Note: 1: 2262 2: DigitalSignature 3: -2147287038 
+install1.log note Note: 1: 2205 2:  3: MsiFileHash 
+install1.log note Note: 1: 2205 2:  3: Control 
+install1.log note Note: 1: 2205 2:  3: Error 
+install1.log note Note: 1: 2262 2: AdminProperties 3: -2147287038 
+install1.log note Note: 1: 2898 2: MS Sans Serif 3: MS Sans Serif 4: 0 5: 16 
+install1.log note Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\MS Setup (ACME)\User Info 3: 2 
+install1.log note Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\MS Setup (ACME)\User Info 3: 2 
+install1.log note Note: 1: 2205 2:  3: PatchPackage 
+install1.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+install1.log note Note: 1: 2205 2:  3: ActionText 
+install1.log Action start INSTALL.
+install1.log note Note: 1: 2205 2:  3: ActionText 
+install1.log Action start FindRelatedProducts.
+install1.log note Note: 1: 2205 2:  3: ActionText 
+install1.log Action ended FindRelatedProducts. Return value 1.
+install1.log Action start AppSearch.
+install1.log note Note: 1: 2262 2: Signature 3: -2147287038 
+install1.log note Note: 1: 2262 2: Signature 3: -2147287038 
+install1.log note Note: 1: 2205 2:  3: ActionText 
+install1.log Action ended AppSearch. Return value 1.
+install1.log Action start LaunchConditions.
+install1.log note Note: 1: 2205 2:  3: ActionText 
+install1.log Action ended LaunchConditions. Return value 1.
+install1.log Action start ValidateProductID.
+install1.log note Note: 1: 2205 2:  3: ActionText 
+install1.log Action ended ValidateProductID. Return value 1.
+install1.log note Note: 1: 2205 2:  3: Patch 
+install1.log note Note: 1: 2205 2:  3: PatchPackage 
+install1.log note Note: 1: 2205 2:  3: MsiPatchHeaders 
+install1.log note Note: 1: 2205 2:  3: __MsiPatchFileList 
+install1.log note Note: 1: 2205 2:  3: PatchPackage 
+install1.log note Note: 1: 2228 2:  3: PatchPackage 4: SELECT `DiskId`, `PatchId`, `LastSequence` FROM `Media`, `PatchPackage` WHERE `Media`.`DiskId`=`PatchPackage`.`Media_` ORDER BY `DiskId`  
+install1.log note Note: 1: 2205 2:  3: Patch 
+install1.log Action start CostInitialize.
+install1.log note Note: 1: 2205 2:  3: ActionText 
+install1.log Action ended CostInitialize. Return value 1.
+install1.log note Note: 1: 2205 2:  3: MsiAssembly 
+install1.log note Note: 1: 2205 2:  3: Class 
+install1.log note Note: 1: 2205 2:  3: Extension 
+install1.log note Note: 1: 2205 2:  3: TypeLib 
+install1.log Action start FileCost.
+install1.log note Note: 1: 2205 2:  3: ActionText 
+install1.log Action ended FileCost. Return value 1.
+install1.log note Note: 1: 2235 2:  3: ExtendedType 4: SELECT `Action`,`Type`,`Source`,`Target`, NULL, `ExtendedType` FROM `CustomAction` WHERE `Action` = 'SetGreeting' 
+install1.log Action start SetGreeting.
+install1.log note Note: 1: 2205 2:  3: ActionText 
+install1.log Action ended SetGreeting. Return value 1.
+install1.log note Note: 1: 2205 2:  3: Patch 
+install1.log note Note: 1: 2205 2:  3: Condition 
+install1.log note Note: 1: 2205 2:  3: MsiAssembly 
+install1.log note Note: 1: 2228 2:  3: MsiAssembly 4:  SELECT `MsiAssembly`.`Attributes`, `MsiAssembly`.`File_Application`, `MsiAssembly`.`File_Manifest`,  `Component`.`KeyPath` FROM `MsiAssembly`, `Component` WHERE  `MsiAssembly`.`Component_` = `Component`.`Component` AND `MsiAssembly`.`Component_` = ? 
+install1.log Action start CostFinalize.
+install1.log note Note: 1: 2205 2:  3: ActionText 
+install1.log Action ended CostFinalize. Return value 1.
+install1.log note Note: 1: 2235 2:  3: ExtendedType 4: SELECT `Action`,`Type`,`Source`,`Target`, NULL, `ExtendedType` FROM `CustomAction` WHERE `Action` = 'SetDataDir' 
+install1.log Action start SetDataDir.
+install1.log note Note: 1: 2205 2:  3: ActionText 
+install1.log Action ended SetDataDir. Return value 1.
+install1.log note Note: 1: 2205 2:  3: Dialog 
+install1.log note Note: 1: 2205 2:  3: BindImage 
+install1.log note Note: 1: 2205 2:  3: ProgId 
+install1.log note Note: 1: 2205 2:  3: PublishComponent 
+install1.log note Note: 1: 2205 2:  3: SelfReg 
+install1.log note Note: 1: 2205 2:  3: Extension 
+install1.log note Note: 1: 2205 2:  3: Font 
+install1.log note Note: 1: 2205 2:  3: Shortcut 
+install1.log note Note: 1: 2205 2:  3: Class 
+install1.log note Note: 1: 2205 2:  3: Icon 
+install1.log note Note: 1: 2205 2:  3: TypeLib 
+install1.log Action start InstallValidate.
+install1.log note Note: 1: 2205 2:  3: _RemoveFilePath 
+install1.log note Note: 1: 2205 2:  3: MsiFileHash 
+install1.log note Note: 1: 2205 2:  3: BindImage 
+install1.log note Note: 1: 2205 2:  3: ProgId 
+install1.log note Note: 1: 2205 2:  3: PublishComponent 
+install1.log note Note: 1: 2205 2:  3: SelfReg 
+install1.log note Note: 1: 2205 2:  3: Extension 
+install1.log note Note: 1: 2205 2:  3: Font 
+install1.log note Note: 1: 2205 2:  3: Shortcut 
+install1.log note Note: 1: 2205 2:  3: Class 
+install1.log note Note: 1: 2205 2:  3: Icon 
+install1.log note Note: 1: 2205 2:  3: TypeLib 
+install1.log note Note: 1: 2727 2:  
+install1.log note Note: 1: 2205 2:  3: FilesInUse 
+install1.log note Note: 1: 2727 2:  
+install1.log note Note: 1: 2205 2:  3: ActionText 
+install1.log Action ended InstallValidate. Return value 1.
+install1.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+install1.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+install1.log Action start InstallInitialize.
+install1.log note Note: 1: 2205 2:  3: ActionText 
+install1.log Action ended InstallInitialize. Return value 1.
+install1.log note Note: 1: 2205 2:  3: Error 
+install1.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 22 
+install1.log Action start RemoveExistingProducts.
+install1.log note Note: 1: 2205 2:  3: Error 
+install1.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 23 
+install1.log note Note: 1: 2205 2:  3: Error 
+install1.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 16 
+install1.log note Note: 1: 2205 2:  3: Error 
+install1.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 21 
+install1.log note Note: 1: 2205 2:  3: ActionText 
+install1.log Action ended RemoveExistingProducts. Return value 1.
+install1.log note Note: 1: 2205 2:  3: MsiPatchCertificate 
+install1.log note Note: 1: 2262 2: SourceHash 3: -2147287038 
+install1.log note Note: 1: 2205 2:  3: ActionText 
+install1.log note Note: 1: 2205 2:  3: ActionText 
+install1.log note Note: 1: 2205 2:  3: ActionText 
+install1.log Action start ProcessComponents.
+install1.log note Note: 1: 2205 2:  3: ActionText 
+install1.log Action ended ProcessComponents. Return value 1.
+install1.log Action start UnpublishFeatures.
+install1.log note Note: 1: 2205 2:  3: ActionText 
+install1.log Action ended UnpublishFeatures. Return value 1.
+install1.log Action start RemoveRegistryValues.
+install1.log note Note: 1: 2205 2:  3: ActionText 
+install1.log Action ended RemoveRegistryValues. Return value 1.
+install1.log note Note: 1: 2205 2:  3: RemoveFile 
+install1.log note Note: 1: 2205 2:  3: RemoveFile 
+install1.log Action start RemoveFiles.
+install1.log note Note: 1: 2205 2:  3: ActionText 
+install1.log Action ended RemoveFiles. Return value 0.
+install1.log Action start InstallFiles.
+install1.log note Note: 1: 2205 2:  3: Patch 
+install1.log note Note: 1: 2228 2:  3: Patch 4: SELECT `Patch`.`File_`, `Patch`.`Header`, `Patch`.`Attributes`, `Patch`.`Sequence`, `Patch`.`StreamRef_` FROM `Patch` WHERE `Patch`.`File_` = ? AND `Patch`.`#_MsiActive`=? ORDER BY `Patch`.`Sequence` 
+install1.log note Note: 1: 2205 2:  3: Error 
+install1.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1302 
+install1.log note Note: 1: 2205 2:  3: MsiSFCBypass 
+install1.log note Note: 1: 2228 2:  3: MsiSFCBypass 4: SELECT `File_` FROM `MsiSFCBypass` WHERE `File_` = ? 
+install1.log note Note: 1: 2205 2:  3: MsiPatchHeaders 
+install1.log note Note: 1: 2228 2:  3: MsiPatchHeaders 4: SELECT `Header` FROM `MsiPatchHeaders` WHERE `StreamRef` = ? 
+install1.log note Note: 1: 2205 2:  3: PatchPackage 
+install1.log note Note: 1: 2205 2:  3: MsiPatchHeaders 
+install1.log note Note: 1: 2205 2:  3: PatchPackage 
+install1.log note Note: 1: 2205 2:  3: ActionText 
+install1.log Action ended InstallFiles. Return value 1.
+install1.log Action start WriteRegistryValues.
+install1.log note Note: 1: 2205 2:  3: ActionText 
+install1.log Action ended WriteRegistryValues. Return value 1.
+install1.log Action start RegisterUser.
+install1.log note Note: 1: 2205 2:  3: ActionText 
+install1.log Action ended RegisterUser. Return value 1.
+install1.log note Note: 1: 2205 2:  3: Error 
+install1.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1302 
+install1.log Action start RegisterProduct.
+install1.log note Note: 1: 2205 2:  3: ActionText 
+install1.log Action ended RegisterProduct. Return value 1.
+install1.log Action start PublishFeatures.
+install1.log note Note: 1: 2205 2:  3: ActionText 
+install1.log Action ended PublishFeatures. Return value 1.
+install1.log note Note: 1: 2205 2:  3: Icon 
+install1.log note Note: 1: 2228 2:  3: Icon 4: SELECT `Name`, `Data` FROM `Icon` 
+install1.log Action start PublishProduct.
+install1.log note Note: 1: 2205 2:  3: ActionText 
+install1.log Action ended PublishProduct. Return value 1.
+install1.log note Note: 1: 2265 2:  3: -2147287035 
+install1.log note Note: 1: 2318 2:  
+install1.log note Note: 1: 2318 2:  
+install1.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+install1.log op Header
+install1.log Action start InstallFinalize.
+install1.log op ProductInfo
+install1.log op DialogInfo
+install1.log op DialogInfo
+install1.log op RollbackInfo
+install1.log op SetBaseline
+install1.log op SetBaseline
+install1.log op ActionStart
+install1.log op ProgressTotal
+install1.log op UnregisterSharedComponentProvider
+install1.log note Note: 1: 1402 2: UNKNOWN\Components\77E696D4E6960054080000000000005C 3: 2 
+install1.log note Note: 1: 1402 2: UNKNOWN\Components\77E696D4E6960054080000000000005C 3: 2 
+install1.log op ComponentUnregister
+install1.log note Note: 1: 1402 2: UNKNOWN\Components\77E696D4E6960054080000000000005C 3: 2 
+install1.log note Note: 1: 1402 2: UNKNOWN\Components\77E696D4E6960054080000000000005C 3: 2 
+install1.log op ProgressTotal
+install1.log op ComponentRegister
+install1.log op ComponentRegister
+install1.log op ComponentRegister
+install1.log op ComponentRegister
+install1.log op ComponentRegister
+install1.log op ActionStart
+install1.log op ProgressTotal
+install1.log op SetTargetFolder
+install1.log op SetSourceFolder
+install1.log op ChangeMedia
+install1.log op FileCopy
+install1.log op FileCopy
+install1.log op SetTargetFolder
+install1.log op SetSourceFolder
+install1.log op FileCopy
+install1.log op SetTargetFolder
+install1.log op SetSourceFolder
+install1.log op FileCopy
+install1.log op CacheSizeFlush
+install1.log op ActionStart
+install1.log op ProgressTotal
+install1.log op RegOpenKey
+install1.log op RegAddValue
+install1.log op RegOpenKey
+install1.log op RegAddValue
+install1.log op RegOpenKey
+install1.log op RegAddValue
+install1.log op RegAddValue
+install1.log op RegAddValue
+install1.log op RegAddValue
+install1.log op RegAddValue
+install1.log op RegAddValue
+install1.log op RegAddValue
+install1.log op RegAddValue
+install1.log op RegAddValue
+install1.log op RegAddValue
+install1.log op RegAddValue
+install1.log op RegAddValue
+install1.log op RegAddValue
+install1.log op RegAddValue
+install1.log op RegOpenKey
+install1.log op RegOpenKey
+install1.log op RegCreateKey
+install1.log op ActionStart
+install1.log op ChangeMedia
+install1.log op DatabaseCopy
+install1.log note Note: 1: 1402 2: UNKNOWN\Products\77E696D4E69600540800000000000010\InstallProperties 3: 2 
+install1.log note Note: 1: 2318 2: <WIN>\Installer\<cached>.msi 
+install1.log op ProductRegister
+install1.log op ProductCPDisplayInfoRegister
+install1.log op ActionStart
+install1.log op FeaturePublish
+install1.log op FeaturePublish
+install1.log op ActionStart
+install1.log op CleanupConfigData
+install1.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\Patches 3: 2 
+install1.log op RegisterPatchOrder
+install1.log note Note: 1: 1402 2: UNKNOWN\Products\77E696D4E69600540800000000000010\Patches 3: 2 
+install1.log op ProductPublish
+install1.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010 3: 2 
+install1.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010 3: 2 
+install1.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010 3: 2 
+install1.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010 3: 2 
+install1.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010 3: 2 
+install1.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010 3: 2 
+install1.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010 3: 2 
+install1.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010 3: 2 
+install1.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010 3: 2 
+install1.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010 3: 2 
+install1.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010 3: 2 
+install1.log op UpgradeCodePublish
+install1.log op SourceListPublish
+install1.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010\SourceList 3: 2 
+install1.log op ProductPublishClient
+install1.log op SourceListRegisterLastUsed
+install1.log op End
+install1.log note Note: 1: 2265 2:  3: -2147287035 
+install1.log note Note: 1: 2265 2:  3: -2147287035 
+install1.log note Note: 1: 2318 2:  
+install1.log note Note: 1: 2318 2:  
+install1.log Action ended InstallFinalize. Return value 1.
+install1.log Action ended INSTALL. Return value 1.
+install1.log property(S) ProductCode = {4D696E77-696E-4500-8000-000000000001}
+install1.log property(S) UpgradeCode = {4D696E77-696E-4500-8000-0000000000FF}
+install1.log property(S) ProductLanguage = 1033
+install1.log property(S) ALLUSERS = 1
+install1.log property(S) SecureCustomProperties = RELATED
+install1.log property(S) TARGETDIR = D:\
+install1.log property(S) SourceDir = <SRC>\
+install1.log property(S) ProgramFiles64Folder = <PF>\
+install1.log property(S) INSTALLDIR = <PF>\Minwine Fixture\
+install1.log property(S) DATADIR = <PF>\Minwine Fixture\Data Set\
+install1.log property(S) GREETING = Hello from Minwine Fixture
+install1.log property(S) ARCH = AMD64
+install1.log property(S) MAJOR = #10
+install1.log property(S) MsiLogFileLocation = <SRC>\install1.log
+install1.log property(S) PackageCode = {4D696E77-696E-4500-8000-0000000000AA}
+install1.log property(S) ProductState = -1
+install1.log property(S) CURRENTDIRECTORY = D:\a\minwine\minwine
+install1.log property(S) VersionMsi = 5.00
+install1.log property(S) VersionNT = 603
+install1.log property(S) VersionNT64 = 603
+install1.log property(S) WindowsBuild = 9600
+install1.log property(S) ServicePackLevel = 0
+install1.log property(S) MsiNTProductType = 3
+install1.log property(S) MsiAMD64 = 25
+install1.log property(S) Msix64 = 25
+install1.log property(S) Intel = 25
+install1.log property(S) AdminUser = 1
+install1.log property(S) MsiRunningElevated = 1
+install1.log property(S) Privileged = 1
+install1.log property(S) DATABASE = <WIN>\Installer\<cached>.msi
+install1.log property(S) OriginalDatabase = <SRC>\m11_msi_install.msi
+install1.log property(S) UILevel = 2
+install1.log property(S) ACTION = INSTALL
+install1.log property(S) ROOTDRIVE = D:\
+install1.log property(S) CostingComplete = 1
+install1.log property(S) OutOfDiskSpace = 0
+install1.log property(S) INSTALLLEVEL = 1
+install1.log property(S) SOURCEDIR = <SRC>\
+install1.log property(S) ProductToBeRegistered = 1
+install1.log note Note: 1: 1707 
+install1.log note Note: 1: 2205 2:  3: Error 
+install1.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1707 
+install1.log note Note: 1: 2205 2:  3: Error 
+install1.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1709 
+install1.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+install1.log note Note: 1: 2265 2:  3: -2147287035 
+install1.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+install1.diff + HKLM32\SOFTWARE\MinwineFixture
+install1.diff + HKLM32\SOFTWARE\MinwineFixture :: View (1) = 32
+install1.diff + HKLM64\SOFTWARE\Classes\Installer\Features\77E696D4E69600540800000000000010
+install1.diff + HKLM64\SOFTWARE\Classes\Installer\Features\77E696D4E69600540800000000000010 :: Extra (1) = 
+install1.diff + HKLM64\SOFTWARE\Classes\Installer\Features\77E696D4E69600540800000000000010 :: Main (1) = 
+install1.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010
+install1.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: AdvertiseFlags (4) = 388
+install1.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: Assignment (4) = 1
+install1.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: AuthorizedLUAApp (4) = 0
+install1.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: Clients (7) = :||
+install1.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: DeploymentFlags (4) = 3
+install1.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: InstanceType (4) = 0
+install1.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: Language (4) = 1033
+install1.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: PackageCode (1) = 77E696D4E696005408000000000000AA
+install1.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: ProductName (1) = Minwine Fixture
+install1.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: Version (4) = 16908291
+install1.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010\SourceList
+install1.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010\SourceList :: LastUsedSource (2) = n;1;<SRC>\
+install1.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010\SourceList :: PackageName (1) = m11_msi_install.msi
+install1.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010\SourceList\Media
+install1.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010\SourceList\Media :: 1 (1) = ;
+install1.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010\SourceList\Net
+install1.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010\SourceList\Net :: 1 (2) = <SRC>\
+install1.diff + HKLM64\SOFTWARE\Classes\Installer\UpgradeCodes\77E696D4E696005408000000000000FF
+install1.diff + HKLM64\SOFTWARE\Classes\Installer\UpgradeCodes\77E696D4E696005408000000000000FF :: 77E696D4E69600540800000000000010 (1) = 
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\Folders :: <PF>\Minwine Fixture\ (1) = 
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\Folders :: <PF>\Minwine Fixture\Data Set\ (1) = 
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UpgradeCodes\77E696D4E696005408000000000000FF
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UpgradeCodes\77E696D4E696005408000000000000FF :: 77E696D4E69600540800000000000010 (1) = 
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000001C
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000001C :: 77E696D4E69600540800000000000010 (1) = <PF>\Minwine Fixture\app.txt
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000002C
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000002C :: 77E696D4E69600540800000000000010 (1) = 02:\SOFTWARE\MinwineFixture\View
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000003C
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000003C :: 77E696D4E69600540800000000000010 (1) = <PF>\Minwine Fixture\Data Set\data.bin
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000004C
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000004C :: 77E696D4E69600540800000000000010 (1) = 
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000006C
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000006C :: 77E696D4E69600540800000000000010 (1) = <PF>\Minwine Fixture\legacy.txt
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\Features
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\Features :: Extra (1) = pRms@E''3=S$!!!CtnBh
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\Features :: Main (1) = pRms@E''3=S$!!!?OV%gpRms@E''3=S$!!!@XrEgpRms@E''3=S$!!!Ab3bgpRms@E''3=S$!!!BkR~gpRms@E''3=S$!!!D~._h
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: AuthorizedCDFPrefix (1) = 
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: Comments (1) = 
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: Contact (1) = 
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: DisplayName (1) = Minwine Fixture
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: DisplayVersion (1) = 1.2.3
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: EstimatedSize (4) = 3
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: HelpLink (1) = 
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: HelpTelephone (1) = 
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: InstallDate (1) = <TODAY>
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: InstallLocation (1) = 
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: InstallSource (1) = <SRC>\
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: Language (4) = 1033
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: LocalPackage (1) = <WIN>\Installer\<cached>.msi
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: ModifyPath (2) = MsiExec.exe /I{4D696E77-696E-4500-8000-000000000001}
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: Publisher (1) = minwine
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: Readme (1) = 
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: Size (1) = 
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: URLInfoAbout (1) = 
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: URLUpdateInfo (1) = 
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: UninstallString (2) = MsiExec.exe /I{4D696E77-696E-4500-8000-000000000001}
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: Version (4) = 16908291
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: VersionMajor (4) = 1
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: VersionMinor (4) = 2
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: WindowsInstaller (4) = 1
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\Patches
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\Patches :: AllPatches (1) = 
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\Usage
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001}
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: AuthorizedCDFPrefix (1) = 
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: Comments (1) = 
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: Contact (1) = 
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: DisplayName (1) = Minwine Fixture
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: DisplayVersion (1) = 1.2.3
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: EstimatedSize (4) = 3
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: HelpLink (1) = 
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: HelpTelephone (1) = 
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: InstallDate (1) = <TODAY>
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: InstallLocation (1) = 
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: InstallSource (1) = <SRC>\
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: Language (4) = 1033
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: ModifyPath (2) = MsiExec.exe /I{4D696E77-696E-4500-8000-000000000001}
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: Publisher (1) = minwine
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: Readme (1) = 
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: Size (1) = 
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: URLInfoAbout (1) = 
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: URLUpdateInfo (1) = 
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: UninstallString (2) = MsiExec.exe /I{4D696E77-696E-4500-8000-000000000001}
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: Version (4) = 16908291
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: VersionMajor (4) = 1
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: VersionMinor (4) = 2
+install1.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: WindowsInstaller (4) = 1
+install1.diff + HKLM64\SOFTWARE\MinwineFixture
+install1.diff + HKLM64\SOFTWARE\MinwineFixture :: @ (1) = default
+install1.diff + HKLM64\SOFTWARE\MinwineFixture :: AppPath (1) = <PF>\Minwine Fixture\app.txt
+install1.diff + HKLM64\SOFTWARE\MinwineFixture :: Arch (1) = AMD64
+install1.diff + HKLM64\SOFTWARE\MinwineFixture :: Binary (3) = 0102ff
+install1.diff + HKLM64\SOFTWARE\MinwineFixture :: CoreDir (1) = <PF>\Minwine Fixture\
+install1.diff + HKLM64\SOFTWARE\MinwineFixture :: Count (4) = 42
+install1.diff + HKLM64\SOFTWARE\MinwineFixture :: DataDir (1) = <PF>\Minwine Fixture\Data Set\
+install1.diff + HKLM64\SOFTWARE\MinwineFixture :: Expand (2) = <PF>\x
+install1.diff + HKLM64\SOFTWARE\MinwineFixture :: Greeting (1) = Hello from Minwine Fixture
+install1.diff + HKLM64\SOFTWARE\MinwineFixture :: Hash (1) = #literal
+install1.diff + HKLM64\SOFTWARE\MinwineFixture :: Major (4) = 10
+install1.diff + HKLM64\SOFTWARE\MinwineFixture :: Multi (7) = one|two|three||
+install1.diff + HKLM64\SOFTWARE\MinwineFixture :: Related (1) = 
+install1.diff + HKLM64\SOFTWARE\MinwineFixture :: Version (1) = 1.2.3
+install1.diff + HKLM64\SOFTWARE\MinwineFixture\Auto
+install1.diff + HKLM64\SOFTWARE\MinwineFixture\Auto :: Where (1) = 1
+install1.diff + HKLM64\SOFTWARE\MinwineFixture\Plus
+install1.diff + file <PF>\Minwine Fixture\Data Set\ (dir)
+install1.diff + file <PF>\Minwine Fixture\Data Set\data.bin size 5000 attrs 0x20 written 2025-09-01 12:00:00
+install1.diff + file <PF>\Minwine Fixture\Read Me.txt size 10 attrs 0x20 written 2025-09-01 12:00:00
+install1.diff + file <PF>\Minwine Fixture\app.txt size 21 attrs 0x20 written 2025-09-01 12:00:00
+install1.diff + file <PF>\Minwine Fixture\legacy.txt size 18 attrs 0x20 written 2025-09-01 12:00:00
+install1.diff + file <WIN>\Installer\<cached>.msi size 36864 attrs 0x20 written 2026-12-15 17:54:47
+install1.diff + file <WIN>\Installer\SourceHash{4D696E77-696E-4500-8000-000000000001} size 20480 attrs 0x20 written 2026-12-15 17:55:30
+install1.diff.changes 120
+install1.state 5
+install1.info VersionString 0 1.2.3
+install1.info InstalledProductName 0 Minwine Fixture
+install1.info Publisher 0 minwine
+install1.info InstallDate 0 <TODAY>
+install1.info InstallLocation 0 
+install1.info InstallSource 0 <SRC>\
+install1.info LocalPackage 0 <WIN>\Installer\<cached>.msi
+install1.info Language 0 1033
+install1.info Version 0 16908291
+install1.info AssignmentType 0 1
+install1.info PackageCode 0 {4D696E77-696E-4500-8000-0000000000AA}
+install1.info PackageName 0 m11_msi_install.msi
+install1.info ProductID 0 
+install1.info RegCompany 0 
+install1.info RegOwner 0 
+install1.info Transforms 0 
+install1.info InstanceType 0 0
+install1.info ProductName 0 Minwine Fixture
+install1.info LastUsedSource 0 n;1;<SRC>\
+install1.info LastUsedType 0 n;1;<SRC>\
+install1.info MediaPackagePath 0 
+install1.info DiskPrompt 0 
+install1.info HelpLink 0 
+install1.info URLInfoAbout 0 
+install1.info VersionMajor 0 1
+install1.info VersionMinor 0 2
+install1.feature Main 3
+install1.feature Extra 2
+install1.component C1 path 3 <PF>\Minwine Fixture\app.txt
+install1.component C1 locate 3
+install1.component C1 product 0 {4D696E77-696E-4500-8000-000000000001}
+install1.component C2 path 3 02:\SOFTWARE\MinwineFixture\View
+install1.component C2 locate 3
+install1.component C2 product 0 {4D696E77-696E-4500-8000-000000000001}
+install1.component C3 path 3 <PF>\Minwine Fixture\Data Set\data.bin
+install1.component C3 locate 3
+install1.component C3 product 0 {4D696E77-696E-4500-8000-000000000001}
+install1.component C4 path -7 
+install1.component C4 locate -7
+install1.component C4 product 0 {4D696E77-696E-4500-8000-000000000001}
+install1.component C5 path -1 
+install1.component C5 locate -1
+install1.component C5 product 1607 
+install1.component C6 path 3 <PF>\Minwine Fixture\legacy.txt
+install1.component C6 locate 3
+install1.component C6 product 0 {4D696E77-696E-4500-8000-000000000001}
+install1.related 0 0 {4D696E77-696E-4500-8000-000000000001}
+install1.related 1 259 
+install1.enum_products_has_it 1
+install1.enum_feature 0 0 Main 
+install1.enum_feature 1 0 Extra 
+install1.enum_feature 2 259  
+install1.cached_package size 36864 source 36864 same_bytes 1
+repeat.result 0
+repeat.log encoding utf-16
+repeat.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+repeat.log note Note: 1: 2205 2:  3: MsiFileHash 
+repeat.log note Note: 1: 2205 2:  3: Control 
+repeat.log note Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer 3: 2 
+repeat.log note Note: 1: 2205 2:  3: Error 
+repeat.log note Note: 1: 2262 2: AdminProperties 3: -2147287038 
+repeat.log note Note: 1: 2898 2: MS Sans Serif 3: MS Sans Serif 4: 0 5: 16 
+repeat.log note Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\MS Setup (ACME)\User Info 3: 2 
+repeat.log note Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\MS Setup (ACME)\User Info 3: 2 
+repeat.log note Note: 1: 2205 2:  3: PatchPackage 
+repeat.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+repeat.log note Note: 1: 2205 2:  3: ActionText 
+repeat.log Action start INSTALL.
+repeat.log note Note: 1: 2205 2:  3: ActionText 
+repeat.log Action start FindRelatedProducts.
+repeat.log note Note: 1: 2205 2:  3: ActionText 
+repeat.log Action ended FindRelatedProducts. Return value 0.
+repeat.log Action start AppSearch.
+repeat.log note Note: 1: 2262 2: Signature 3: -2147287038 
+repeat.log note Note: 1: 2262 2: Signature 3: -2147287038 
+repeat.log note Note: 1: 2205 2:  3: ActionText 
+repeat.log Action ended AppSearch. Return value 1.
+repeat.log Action start LaunchConditions.
+repeat.log note Note: 1: 2205 2:  3: ActionText 
+repeat.log Action ended LaunchConditions. Return value 1.
+repeat.log Action start ValidateProductID.
+repeat.log note Note: 1: 2205 2:  3: ActionText 
+repeat.log Action ended ValidateProductID. Return value 1.
+repeat.log note Note: 1: 2205 2:  3: Patch 
+repeat.log note Note: 1: 2205 2:  3: PatchPackage 
+repeat.log note Note: 1: 2205 2:  3: MsiPatchHeaders 
+repeat.log note Note: 1: 2205 2:  3: __MsiPatchFileList 
+repeat.log note Note: 1: 2205 2:  3: PatchPackage 
+repeat.log note Note: 1: 2228 2:  3: PatchPackage 4: SELECT `DiskId`, `PatchId`, `LastSequence` FROM `Media`, `PatchPackage` WHERE `Media`.`DiskId`=`PatchPackage`.`Media_` ORDER BY `DiskId`  
+repeat.log note Note: 1: 2205 2:  3: Patch 
+repeat.log Action start CostInitialize.
+repeat.log note Note: 1: 2205 2:  3: ActionText 
+repeat.log Action ended CostInitialize. Return value 1.
+repeat.log note Note: 1: 2205 2:  3: MsiAssembly 
+repeat.log note Note: 1: 2205 2:  3: Class 
+repeat.log note Note: 1: 2205 2:  3: Extension 
+repeat.log note Note: 1: 2205 2:  3: TypeLib 
+repeat.log Action start FileCost.
+repeat.log note Note: 1: 2205 2:  3: ActionText 
+repeat.log Action ended FileCost. Return value 1.
+repeat.log note Note: 1: 2235 2:  3: ExtendedType 4: SELECT `Action`,`Type`,`Source`,`Target`, NULL, `ExtendedType` FROM `CustomAction` WHERE `Action` = 'SetGreeting' 
+repeat.log Action start SetGreeting.
+repeat.log note Note: 1: 2205 2:  3: ActionText 
+repeat.log Action ended SetGreeting. Return value 1.
+repeat.log note Note: 1: 2205 2:  3: MsiAssembly 
+repeat.log note Note: 1: 2228 2:  3: MsiAssembly 4:  SELECT `MsiAssembly`.`Attributes`, `MsiAssembly`.`File_Application`, `MsiAssembly`.`File_Manifest`,  `Component`.`KeyPath` FROM `MsiAssembly`, `Component` WHERE  `MsiAssembly`.`Component_` = `Component`.`Component` AND `MsiAssembly`.`Component_` = ? 
+repeat.log note Note: 1: 2205 2:  3: Patch 
+repeat.log note Note: 1: 2205 2:  3: Condition 
+repeat.log Action start CostFinalize.
+repeat.log note Note: 1: 2205 2:  3: ActionText 
+repeat.log Action ended CostFinalize. Return value 1.
+repeat.log note Note: 1: 2205 2:  3: Dialog 
+repeat.log note Note: 1: 2205 2:  3: BindImage 
+repeat.log note Note: 1: 2205 2:  3: ProgId 
+repeat.log note Note: 1: 2205 2:  3: PublishComponent 
+repeat.log note Note: 1: 2205 2:  3: SelfReg 
+repeat.log note Note: 1: 2205 2:  3: Extension 
+repeat.log note Note: 1: 2205 2:  3: Font 
+repeat.log note Note: 1: 2205 2:  3: Shortcut 
+repeat.log note Note: 1: 2205 2:  3: Class 
+repeat.log note Note: 1: 2205 2:  3: Icon 
+repeat.log note Note: 1: 2205 2:  3: TypeLib 
+repeat.log Action start InstallValidate.
+repeat.log note Note: 1: 2205 2:  3: BindImage 
+repeat.log note Note: 1: 2205 2:  3: ProgId 
+repeat.log note Note: 1: 2205 2:  3: PublishComponent 
+repeat.log note Note: 1: 2205 2:  3: SelfReg 
+repeat.log note Note: 1: 2205 2:  3: Extension 
+repeat.log note Note: 1: 2205 2:  3: Font 
+repeat.log note Note: 1: 2205 2:  3: Shortcut 
+repeat.log note Note: 1: 2205 2:  3: Class 
+repeat.log note Note: 1: 2205 2:  3: Icon 
+repeat.log note Note: 1: 2205 2:  3: TypeLib 
+repeat.log note Note: 1: 2727 2:  
+repeat.log note Note: 1: 2205 2:  3: FilesInUse 
+repeat.log note Note: 1: 2727 2:  
+repeat.log note Note: 1: 2205 2:  3: ActionText 
+repeat.log Action ended InstallValidate. Return value 1.
+repeat.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+repeat.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+repeat.log Action start InstallInitialize.
+repeat.log note Note: 1: 2205 2:  3: ActionText 
+repeat.log Action ended InstallInitialize. Return value 1.
+repeat.log Action start RemoveExistingProducts.
+repeat.log note Note: 1: 2205 2:  3: ActionText 
+repeat.log Action ended RemoveExistingProducts. Return value 0.
+repeat.log Action start ProcessComponents.
+repeat.log note Note: 1: 2205 2:  3: ActionText 
+repeat.log Action ended ProcessComponents. Return value 1.
+repeat.log Action start UnpublishFeatures.
+repeat.log note Note: 1: 2205 2:  3: ActionText 
+repeat.log Action ended UnpublishFeatures. Return value 1.
+repeat.log Action start RemoveRegistryValues.
+repeat.log note Note: 1: 2205 2:  3: ActionText 
+repeat.log Action ended RemoveRegistryValues. Return value 1.
+repeat.log note Note: 1: 2205 2:  3: RemoveFile 
+repeat.log note Note: 1: 2205 2:  3: RemoveFile 
+repeat.log Action start RemoveFiles.
+repeat.log note Note: 1: 2205 2:  3: ActionText 
+repeat.log Action ended RemoveFiles. Return value 0.
+repeat.log note Note: 1: 2205 2:  3: Patch 
+repeat.log note Note: 1: 2228 2:  3: Patch 4: SELECT `Patch`.`File_`, `Patch`.`Header`, `Patch`.`Attributes`, `Patch`.`Sequence`, `Patch`.`StreamRef_` FROM `Patch` WHERE `Patch`.`File_` = ? AND `Patch`.`#_MsiActive`=? ORDER BY `Patch`.`Sequence` 
+repeat.log note Note: 1: 2205 2:  3: Error 
+repeat.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1302 
+repeat.log note Note: 1: 2205 2:  3: MsiSFCBypass 
+repeat.log note Note: 1: 2228 2:  3: MsiSFCBypass 4: SELECT `File_` FROM `MsiSFCBypass` WHERE `File_` = ? 
+repeat.log note Note: 1: 2205 2:  3: MsiPatchHeaders 
+repeat.log note Note: 1: 2228 2:  3: MsiPatchHeaders 4: SELECT `Header` FROM `MsiPatchHeaders` WHERE `StreamRef` = ? 
+repeat.log Action start InstallFiles.
+repeat.log note Note: 1: 2205 2:  3: ActionText 
+repeat.log Action ended InstallFiles. Return value 1.
+repeat.log Action start WriteRegistryValues.
+repeat.log note Note: 1: 2205 2:  3: ActionText 
+repeat.log Action ended WriteRegistryValues. Return value 1.
+repeat.log Action start RegisterUser.
+repeat.log note Note: 1: 2205 2:  3: ActionText 
+repeat.log Action ended RegisterUser. Return value 0.
+repeat.log note Note: 1: 2318 2:  
+repeat.log note Note: 1: 2205 2:  3: ActionText 
+repeat.log note Note: 1: 2205 2:  3: ActionText 
+repeat.log note Note: 1: 2205 2:  3: ActionText 
+repeat.log Action start RegisterProduct.
+repeat.log note Note: 1: 2205 2:  3: ActionText 
+repeat.log Action ended RegisterProduct. Return value 1.
+repeat.log Action start PublishFeatures.
+repeat.log note Note: 1: 2205 2:  3: ActionText 
+repeat.log Action ended PublishFeatures. Return value 1.
+repeat.log Action start PublishProduct.
+repeat.log note Note: 1: 2205 2:  3: ActionText 
+repeat.log Action ended PublishProduct. Return value 1.
+repeat.log note Note: 1: 2265 2:  3: -2147287035 
+repeat.log note Note: 1: 2318 2:  
+repeat.log note Note: 1: 2318 2:  
+repeat.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+repeat.log op Header
+repeat.log Action start InstallFinalize.
+repeat.log op ProductInfo
+repeat.log op DialogInfo
+repeat.log op DialogInfo
+repeat.log op RollbackInfo
+repeat.log op SetBaseline
+repeat.log op SetBaseline
+repeat.log op ActionStart
+repeat.log op UpdateEstimatedSize
+repeat.log op ProductCPDisplayInfoRegister
+repeat.log op ActionStart
+repeat.log op CleanupConfigData
+repeat.log op RegisterPatchOrder
+repeat.log op SourceListRegisterLastUsed
+repeat.log op End
+repeat.log note Note: 1: 2265 2:  3: -2147287035 
+repeat.log note Note: 1: 2265 2:  3: -2147287035 
+repeat.log note Note: 1: 2318 2:  
+repeat.log note Note: 1: 2318 2:  
+repeat.log Action ended InstallFinalize. Return value 1.
+repeat.log Action ended INSTALL. Return value 1.
+repeat.log property(S) ProductCode = {4D696E77-696E-4500-8000-000000000001}
+repeat.log property(S) UpgradeCode = {4D696E77-696E-4500-8000-0000000000FF}
+repeat.log property(S) ProductLanguage = 1033
+repeat.log property(S) ALLUSERS = 1
+repeat.log property(S) SecureCustomProperties = RELATED
+repeat.log property(S) TARGETDIR = D:\
+repeat.log property(S) SourceDir = <SRC>\
+repeat.log property(S) ProgramFiles64Folder = <PF>\
+repeat.log property(S) INSTALLDIR = <PF>\Minwine Fixture\
+repeat.log property(S) DATADIR = <PF>\Minwine Fixture\Data Set\
+repeat.log property(S) GREETING = Hello from Minwine Fixture
+repeat.log property(S) ARCH = AMD64
+repeat.log property(S) MAJOR = #10
+repeat.log property(S) MsiLogFileLocation = <SRC>\repeat.log
+repeat.log property(S) PackageCode = {4D696E77-696E-4500-8000-0000000000AA}
+repeat.log property(S) ProductState = 5
+repeat.log property(S) ProductToBeRegistered = 1
+repeat.log property(S) CURRENTDIRECTORY = D:\a\minwine\minwine
+repeat.log property(S) VersionMsi = 5.00
+repeat.log property(S) VersionNT = 603
+repeat.log property(S) VersionNT64 = 603
+repeat.log property(S) WindowsBuild = 9600
+repeat.log property(S) ServicePackLevel = 0
+repeat.log property(S) MsiNTProductType = 3
+repeat.log property(S) MsiAMD64 = 25
+repeat.log property(S) Msix64 = 25
+repeat.log property(S) Intel = 25
+repeat.log property(S) AdminUser = 1
+repeat.log property(S) MsiRunningElevated = 1
+repeat.log property(S) Privileged = 1
+repeat.log property(S) Installed = 00:00:00
+repeat.log property(S) DATABASE = <WIN>\Installer\<cached>.msi
+repeat.log property(S) OriginalDatabase = <SRC>\m11_msi_install.msi
+repeat.log property(S) UILevel = 2
+repeat.log property(S) ACTION = INSTALL
+repeat.log property(S) ROOTDRIVE = D:\
+repeat.log property(S) CostingComplete = 1
+repeat.log property(S) OutOfDiskSpace = 0
+repeat.log property(S) INSTALLLEVEL = 1
+repeat.log property(S) SOURCEDIR = <SRC>\
+repeat.log note Note: 1: 1728 
+repeat.log note Note: 1: 2205 2:  3: Error 
+repeat.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1728 
+repeat.log note Note: 1: 2205 2:  3: Error 
+repeat.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1709 
+repeat.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+repeat.log note Note: 1: 2265 2:  3: -2147287035 
+repeat.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+repeat.diff.changes 0
+msiexec_x.exit 0
+msiexec_x.log encoding utf-16
+msiexec_x.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+msiexec_x.log note Note: 1: 2205 2:  3: MsiFileHash 
+msiexec_x.log note Note: 1: 2205 2:  3: Control 
+msiexec_x.log note Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer 3: 2 
+msiexec_x.log note Note: 1: 2205 2:  3: Error 
+msiexec_x.log note Note: 1: 2262 2: AdminProperties 3: -2147287038 
+msiexec_x.log note Note: 1: 2898 2: MS Sans Serif 3: MS Sans Serif 4: 0 5: 16 
+msiexec_x.log note Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\MS Setup (ACME)\User Info 3: 2 
+msiexec_x.log note Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\MS Setup (ACME)\User Info 3: 2 
+msiexec_x.log note Note: 1: 2205 2:  3: PatchPackage 
+msiexec_x.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+msiexec_x.log note Note: 1: 2205 2:  3: ActionText 
+msiexec_x.log Action start INSTALL.
+msiexec_x.log note Note: 1: 2205 2:  3: ActionText 
+msiexec_x.log Action start FindRelatedProducts.
+msiexec_x.log note Note: 1: 2205 2:  3: ActionText 
+msiexec_x.log Action ended FindRelatedProducts. Return value 0.
+msiexec_x.log Action start AppSearch.
+msiexec_x.log note Note: 1: 2262 2: Signature 3: -2147287038 
+msiexec_x.log note Note: 1: 2262 2: Signature 3: -2147287038 
+msiexec_x.log note Note: 1: 2205 2:  3: ActionText 
+msiexec_x.log Action ended AppSearch. Return value 1.
+msiexec_x.log Action start LaunchConditions.
+msiexec_x.log note Note: 1: 2205 2:  3: ActionText 
+msiexec_x.log Action ended LaunchConditions. Return value 1.
+msiexec_x.log Action start ValidateProductID.
+msiexec_x.log note Note: 1: 2205 2:  3: ActionText 
+msiexec_x.log Action ended ValidateProductID. Return value 1.
+msiexec_x.log note Note: 1: 2205 2:  3: Patch 
+msiexec_x.log note Note: 1: 2205 2:  3: PatchPackage 
+msiexec_x.log note Note: 1: 2205 2:  3: MsiPatchHeaders 
+msiexec_x.log note Note: 1: 2205 2:  3: __MsiPatchFileList 
+msiexec_x.log note Note: 1: 2205 2:  3: PatchPackage 
+msiexec_x.log note Note: 1: 2228 2:  3: PatchPackage 4: SELECT `DiskId`, `PatchId`, `LastSequence` FROM `Media`, `PatchPackage` WHERE `Media`.`DiskId`=`PatchPackage`.`Media_` ORDER BY `DiskId`  
+msiexec_x.log note Note: 1: 2205 2:  3: Patch 
+msiexec_x.log Action start CostInitialize.
+msiexec_x.log note Note: 1: 2205 2:  3: ActionText 
+msiexec_x.log Action ended CostInitialize. Return value 1.
+msiexec_x.log note Note: 1: 2205 2:  3: MsiAssembly 
+msiexec_x.log note Note: 1: 2205 2:  3: Class 
+msiexec_x.log note Note: 1: 2205 2:  3: Extension 
+msiexec_x.log note Note: 1: 2205 2:  3: TypeLib 
+msiexec_x.log Action start FileCost.
+msiexec_x.log note Note: 1: 2205 2:  3: ActionText 
+msiexec_x.log Action ended FileCost. Return value 1.
+msiexec_x.log note Note: 1: 2235 2:  3: ExtendedType 4: SELECT `Action`,`Type`,`Source`,`Target`, NULL, `ExtendedType` FROM `CustomAction` WHERE `Action` = 'SetGreeting' 
+msiexec_x.log Action start SetGreeting.
+msiexec_x.log note Note: 1: 2205 2:  3: ActionText 
+msiexec_x.log Action ended SetGreeting. Return value 1.
+msiexec_x.log note Note: 1: 2205 2:  3: MsiAssembly 
+msiexec_x.log note Note: 1: 2228 2:  3: MsiAssembly 4:  SELECT `MsiAssembly`.`Attributes`, `MsiAssembly`.`File_Application`, `MsiAssembly`.`File_Manifest`,  `Component`.`KeyPath` FROM `MsiAssembly`, `Component` WHERE  `MsiAssembly`.`Component_` = `Component`.`Component` AND `MsiAssembly`.`Component_` = ? 
+msiexec_x.log note Note: 1: 2205 2:  3: Patch 
+msiexec_x.log note Note: 1: 2205 2:  3: Condition 
+msiexec_x.log Action start CostFinalize.
+msiexec_x.log note Note: 1: 2205 2:  3: ActionText 
+msiexec_x.log Action ended CostFinalize. Return value 1.
+msiexec_x.log note Note: 1: 2205 2:  3: Dialog 
+msiexec_x.log note Note: 1: 2205 2:  3: BindImage 
+msiexec_x.log note Note: 1: 2205 2:  3: ProgId 
+msiexec_x.log note Note: 1: 2205 2:  3: PublishComponent 
+msiexec_x.log note Note: 1: 2205 2:  3: SelfReg 
+msiexec_x.log note Note: 1: 2205 2:  3: Extension 
+msiexec_x.log note Note: 1: 2205 2:  3: Font 
+msiexec_x.log note Note: 1: 2205 2:  3: Shortcut 
+msiexec_x.log note Note: 1: 2205 2:  3: Class 
+msiexec_x.log note Note: 1: 2205 2:  3: Icon 
+msiexec_x.log note Note: 1: 2205 2:  3: TypeLib 
+msiexec_x.log Action start InstallValidate.
+msiexec_x.log note Note: 1: 2205 2:  3: _RemoveFilePath 
+msiexec_x.log note Note: 1: 2205 2:  3: BindImage 
+msiexec_x.log note Note: 1: 2205 2:  3: ProgId 
+msiexec_x.log note Note: 1: 2205 2:  3: PublishComponent 
+msiexec_x.log note Note: 1: 2205 2:  3: SelfReg 
+msiexec_x.log note Note: 1: 2205 2:  3: Extension 
+msiexec_x.log note Note: 1: 2205 2:  3: Font 
+msiexec_x.log note Note: 1: 2205 2:  3: Shortcut 
+msiexec_x.log note Note: 1: 2205 2:  3: Class 
+msiexec_x.log note Note: 1: 2205 2:  3: Icon 
+msiexec_x.log note Note: 1: 2205 2:  3: TypeLib 
+msiexec_x.log note Note: 1: 2727 2:  
+msiexec_x.log note Note: 1: 2205 2:  3: FilesInUse 
+msiexec_x.log note Note: 1: 2727 2:  
+msiexec_x.log note Note: 1: 2205 2:  3: ActionText 
+msiexec_x.log Action ended InstallValidate. Return value 1.
+msiexec_x.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+msiexec_x.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+msiexec_x.log note Note: 1: 2205 2:  3: ActionText 
+msiexec_x.log note Note: 1: 2205 2:  3: ActionText 
+msiexec_x.log note Note: 1: 2205 2:  3: ActionText 
+msiexec_x.log Action start InstallInitialize.
+msiexec_x.log note Note: 1: 2205 2:  3: Icon 
+msiexec_x.log note Note: 1: 2228 2:  3: Icon 4: SELECT `Name`, `Data` FROM `Icon` 
+msiexec_x.log note Note: 1: 2205 2:  3: ActionText 
+msiexec_x.log Action ended InstallInitialize. Return value 1.
+msiexec_x.log Action start RemoveExistingProducts.
+msiexec_x.log note Note: 1: 2205 2:  3: ActionText 
+msiexec_x.log Action ended RemoveExistingProducts. Return value 0.
+msiexec_x.log Action start ProcessComponents.
+msiexec_x.log note Note: 1: 2205 2:  3: ActionText 
+msiexec_x.log Action ended ProcessComponents. Return value 1.
+msiexec_x.log Action start UnpublishFeatures.
+msiexec_x.log note Note: 1: 2205 2:  3: ActionText 
+msiexec_x.log Action ended UnpublishFeatures. Return value 1.
+msiexec_x.log Action start RemoveRegistryValues.
+msiexec_x.log note Note: 1: 2205 2:  3: ActionText 
+msiexec_x.log Action ended RemoveRegistryValues. Return value 1.
+msiexec_x.log note Note: 1: 2205 2:  3: RemoveFile 
+msiexec_x.log Action start RemoveFiles.
+msiexec_x.log note Note: 1: 2205 2:  3: RemoveFile 
+msiexec_x.log note Note: 1: 2205 2:  3: ActionText 
+msiexec_x.log Action ended RemoveFiles. Return value 0.
+msiexec_x.log note Note: 1: 2205 2:  3: Patch 
+msiexec_x.log note Note: 1: 2228 2:  3: Patch 4: SELECT `Patch`.`File_`, `Patch`.`Header`, `Patch`.`Attributes`, `Patch`.`Sequence`, `Patch`.`StreamRef_` FROM `Patch` WHERE `Patch`.`File_` = ? AND `Patch`.`#_MsiActive`=? ORDER BY `Patch`.`Sequence` 
+msiexec_x.log note Note: 1: 2205 2:  3: Error 
+msiexec_x.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1302 
+msiexec_x.log note Note: 1: 2205 2:  3: MsiSFCBypass 
+msiexec_x.log note Note: 1: 2228 2:  3: MsiSFCBypass 4: SELECT `File_` FROM `MsiSFCBypass` WHERE `File_` = ? 
+msiexec_x.log note Note: 1: 2205 2:  3: MsiPatchHeaders 
+msiexec_x.log note Note: 1: 2228 2:  3: MsiPatchHeaders 4: SELECT `Header` FROM `MsiPatchHeaders` WHERE `StreamRef` = ? 
+msiexec_x.log Action start InstallFiles.
+msiexec_x.log note Note: 1: 2205 2:  3: ActionText 
+msiexec_x.log Action ended InstallFiles. Return value 1.
+msiexec_x.log Action start WriteRegistryValues.
+msiexec_x.log note Note: 1: 2205 2:  3: ActionText 
+msiexec_x.log Action ended WriteRegistryValues. Return value 1.
+msiexec_x.log Action start RegisterUser.
+msiexec_x.log note Note: 1: 2205 2:  3: ActionText 
+msiexec_x.log Action ended RegisterUser. Return value 0.
+msiexec_x.log Action start RegisterProduct.
+msiexec_x.log note Note: 1: 2205 2:  3: ActionText 
+msiexec_x.log Action ended RegisterProduct. Return value 1.
+msiexec_x.log Action start PublishFeatures.
+msiexec_x.log note Note: 1: 2205 2:  3: ActionText 
+msiexec_x.log Action ended PublishFeatures. Return value 1.
+msiexec_x.log Action start PublishProduct.
+msiexec_x.log note Note: 1: 2205 2:  3: ActionText 
+msiexec_x.log Action ended PublishProduct. Return value 1.
+msiexec_x.log note Note: 1: 2265 2:  3: -2147287035 
+msiexec_x.log note Note: 1: 2318 2:  
+msiexec_x.log note Note: 1: 2318 2:  
+msiexec_x.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+msiexec_x.log op Header
+msiexec_x.log Action start InstallFinalize.
+msiexec_x.log op ProductInfo
+msiexec_x.log op DialogInfo
+msiexec_x.log op DialogInfo
+msiexec_x.log op RollbackInfo
+msiexec_x.log op SetBaseline
+msiexec_x.log op SetBaseline
+msiexec_x.log op ActionStart
+msiexec_x.log op ProductUnregister
+msiexec_x.log note Note: 1: 1402 2: UNKNOWN\Products\77E696D4E69600540800000000000010\Transforms 3: 2 
+msiexec_x.log note Note: 1: 1402 2: UNKNOWN\Products\77E696D4E69600540800000000000010\Transforms 3: 2 
+msiexec_x.log note Note: 1: 1402 2: UNKNOWN\Products\77E696D4E69600540800000000000010\Usage 3: 2 
+msiexec_x.log op ProductCPDisplayInfoUnregister
+msiexec_x.log op ProductUnpublish
+msiexec_x.log op UpgradeCodeUnpublish
+msiexec_x.log op ProductUnpublishClient
+msiexec_x.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010 3: 2 
+msiexec_x.log op SourceListUnpublish
+msiexec_x.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010\SourceList 3: 2 
+msiexec_x.log op ActionStart
+msiexec_x.log op ProgressTotal
+msiexec_x.log op UnregisterSharedComponentProvider
+msiexec_x.log op ComponentUnregister
+msiexec_x.log op UnregisterSharedComponentProvider
+msiexec_x.log op ComponentUnregister
+msiexec_x.log op UnregisterSharedComponentProvider
+msiexec_x.log op ComponentUnregister
+msiexec_x.log op UnregisterSharedComponentProvider
+msiexec_x.log op ComponentUnregister
+msiexec_x.log op UnregisterSharedComponentProvider
+msiexec_x.log op ComponentUnregister
+msiexec_x.log op ActionStart
+msiexec_x.log op FeatureUnpublish
+msiexec_x.log note Note: 1: 1402 2: UNKNOWN\Installer\Features\77E696D4E69600540800000000000010 3: 2 
+msiexec_x.log op FeatureUnpublish
+msiexec_x.log note Note: 1: 1402 2: UNKNOWN\Installer\Features\77E696D4E69600540800000000000010 3: 2 
+msiexec_x.log op ActionStart
+msiexec_x.log op ProgressTotal
+msiexec_x.log op RegOpenKey
+msiexec_x.log op RegRemoveValue
+msiexec_x.log op RegOpenKey
+msiexec_x.log op RegRemoveValue
+msiexec_x.log op RegOpenKey
+msiexec_x.log op RegRemoveValue
+msiexec_x.log op RegRemoveValue
+msiexec_x.log op RegRemoveValue
+msiexec_x.log op RegRemoveValue
+msiexec_x.log op RegRemoveValue
+msiexec_x.log op RegRemoveValue
+msiexec_x.log op RegRemoveValue
+msiexec_x.log op RegRemoveValue
+msiexec_x.log op RegRemoveValue
+msiexec_x.log op RegRemoveValue
+msiexec_x.log op RegRemoveValue
+msiexec_x.log op RegRemoveValue
+msiexec_x.log op RegRemoveValue
+msiexec_x.log op RegRemoveValue
+msiexec_x.log op RegOpenKey
+msiexec_x.log op RegRemoveKey
+msiexec_x.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\SOFTWARE\MinwineFixture\Owned 3: 2 
+msiexec_x.log op RegOpenKey
+msiexec_x.log op ActionStart
+msiexec_x.log op ProgressTotal
+msiexec_x.log op SetTargetFolder
+msiexec_x.log op FileRemove
+msiexec_x.log note Note: 1: 2318 2:  
+msiexec_x.log note Note: 1: 2318 2:  
+msiexec_x.log op SetTargetFolder
+msiexec_x.log op FileRemove
+msiexec_x.log note Note: 1: 2318 2:  
+msiexec_x.log note Note: 1: 2318 2:  
+msiexec_x.log op SetTargetFolder
+msiexec_x.log op FileRemove
+msiexec_x.log note Note: 1: 2318 2:  
+msiexec_x.log note Note: 1: 2318 2:  
+msiexec_x.log op FileRemove
+msiexec_x.log note Note: 1: 2318 2:  
+msiexec_x.log op ActionStart
+msiexec_x.log op CleanupConfigData
+msiexec_x.log op RegisterPatchOrder
+msiexec_x.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010\Patches 3: 2 
+msiexec_x.log op RegisterPatchOrder
+msiexec_x.log op CleanupConfigData
+msiexec_x.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\Patches 3: 2 
+msiexec_x.log op End
+msiexec_x.log note Note: 1: 2265 2:  3: -2147287035 
+msiexec_x.log note Note: 1: 2265 2:  3: -2147287035 
+msiexec_x.log note Note: 1: 2318 2:  
+msiexec_x.log note Note: 1: 2318 2:  
+msiexec_x.log note Note: 1: 2318 2:  
+msiexec_x.log Action ended InstallFinalize. Return value 1.
+msiexec_x.log Action ended INSTALL. Return value 1.
+msiexec_x.log property(S) ProductCode = {4D696E77-696E-4500-8000-000000000001}
+msiexec_x.log property(S) UpgradeCode = {4D696E77-696E-4500-8000-0000000000FF}
+msiexec_x.log property(S) ProductLanguage = 1033
+msiexec_x.log property(S) ALLUSERS = 1
+msiexec_x.log property(S) SecureCustomProperties = RELATED
+msiexec_x.log property(S) TARGETDIR = D:\
+msiexec_x.log property(S) ProgramFiles64Folder = <PF>\
+msiexec_x.log property(S) INSTALLDIR = <PF>\Minwine Fixture\
+msiexec_x.log property(S) DATADIR = <PF>\Minwine Fixture\Data Set\
+msiexec_x.log property(S) GREETING = Hello from Minwine Fixture
+msiexec_x.log property(S) ARCH = AMD64
+msiexec_x.log property(S) MAJOR = #10
+msiexec_x.log property(S) MsiLogFileLocation = <SRC>\msiexec_x.log
+msiexec_x.log property(S) PackageCode = {4D696E77-696E-4500-8000-0000000000AA}
+msiexec_x.log property(S) ProductState = 5
+msiexec_x.log property(S) REMOVE = ALL
+msiexec_x.log property(S) CURRENTDIRECTORY = <SRC>
+msiexec_x.log property(S) VersionMsi = 5.00
+msiexec_x.log property(S) VersionNT = 603
+msiexec_x.log property(S) VersionNT64 = 603
+msiexec_x.log property(S) WindowsBuild = 9600
+msiexec_x.log property(S) ServicePackLevel = 0
+msiexec_x.log property(S) MsiNTProductType = 3
+msiexec_x.log property(S) MsiAMD64 = 25
+msiexec_x.log property(S) Msix64 = 25
+msiexec_x.log property(S) Intel = 25
+msiexec_x.log property(S) AdminUser = 1
+msiexec_x.log property(S) MsiRunningElevated = 1
+msiexec_x.log property(S) Privileged = 1
+msiexec_x.log property(S) Installed = 00:00:00
+msiexec_x.log property(S) DATABASE = <WIN>\Installer\<cached>.msi
+msiexec_x.log property(S) OriginalDatabase = <WIN>\Installer\<cached>.msi
+msiexec_x.log property(S) UILevel = 2
+msiexec_x.log property(S) Preselected = 1
+msiexec_x.log property(S) ACTION = INSTALL
+msiexec_x.log property(S) ROOTDRIVE = D:\
+msiexec_x.log property(S) CostingComplete = 1
+msiexec_x.log property(S) OutOfDiskSpace = 0
+msiexec_x.log property(S) INSTALLLEVEL = 1
+msiexec_x.log note Note: 1: 1724 
+msiexec_x.log note Note: 1: 2205 2:  3: Error 
+msiexec_x.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1724 
+msiexec_x.log note Note: 1: 2205 2:  3: Error 
+msiexec_x.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1709 
+msiexec_x.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+msiexec_x.log note Note: 1: 2265 2:  3: -2147287035 
+msiexec_x.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+msiexec_x.diff - HKLM32\SOFTWARE\MinwineFixture
+msiexec_x.diff - HKLM32\SOFTWARE\MinwineFixture :: View (1) = 32
+msiexec_x.diff - HKLM64\SOFTWARE\Classes\Installer\Features\77E696D4E69600540800000000000010
+msiexec_x.diff - HKLM64\SOFTWARE\Classes\Installer\Features\77E696D4E69600540800000000000010 :: Extra (1) = 
+msiexec_x.diff - HKLM64\SOFTWARE\Classes\Installer\Features\77E696D4E69600540800000000000010 :: Main (1) = 
+msiexec_x.diff - HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010
+msiexec_x.diff - HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: AdvertiseFlags (4) = 388
+msiexec_x.diff - HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: Assignment (4) = 1
+msiexec_x.diff - HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: AuthorizedLUAApp (4) = 0
+msiexec_x.diff - HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: Clients (7) = :||
+msiexec_x.diff - HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: DeploymentFlags (4) = 3
+msiexec_x.diff - HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: InstanceType (4) = 0
+msiexec_x.diff - HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: Language (4) = 1033
+msiexec_x.diff - HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: PackageCode (1) = 77E696D4E696005408000000000000AA
+msiexec_x.diff - HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: ProductName (1) = Minwine Fixture
+msiexec_x.diff - HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: Version (4) = 16908291
+msiexec_x.diff - HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010\SourceList
+msiexec_x.diff - HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010\SourceList :: LastUsedSource (2) = n;1;<SRC>\
+msiexec_x.diff - HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010\SourceList :: PackageName (1) = m11_msi_install.msi
+msiexec_x.diff - HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010\SourceList\Media
+msiexec_x.diff - HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010\SourceList\Media :: 1 (1) = ;
+msiexec_x.diff - HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010\SourceList\Net
+msiexec_x.diff - HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010\SourceList\Net :: 1 (2) = <SRC>\
+msiexec_x.diff - HKLM64\SOFTWARE\Classes\Installer\UpgradeCodes\77E696D4E696005408000000000000FF
+msiexec_x.diff - HKLM64\SOFTWARE\Classes\Installer\UpgradeCodes\77E696D4E696005408000000000000FF :: 77E696D4E69600540800000000000010 (1) = 
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\Folders :: <PF>\Minwine Fixture\ (1) = 
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\Folders :: <PF>\Minwine Fixture\Data Set\ (1) = 
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UpgradeCodes\77E696D4E696005408000000000000FF
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UpgradeCodes\77E696D4E696005408000000000000FF :: 77E696D4E69600540800000000000010 (1) = 
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000001C
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000001C :: 77E696D4E69600540800000000000010 (1) = <PF>\Minwine Fixture\app.txt
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000002C
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000002C :: 77E696D4E69600540800000000000010 (1) = 02:\SOFTWARE\MinwineFixture\View
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000003C
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000003C :: 77E696D4E69600540800000000000010 (1) = <PF>\Minwine Fixture\Data Set\data.bin
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000004C
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000004C :: 77E696D4E69600540800000000000010 (1) = 
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000006C
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000006C :: 77E696D4E69600540800000000000010 (1) = <PF>\Minwine Fixture\legacy.txt
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\Features
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\Features :: Extra (1) = pRms@E''3=S$!!!CtnBh
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\Features :: Main (1) = pRms@E''3=S$!!!?OV%gpRms@E''3=S$!!!@XrEgpRms@E''3=S$!!!Ab3bgpRms@E''3=S$!!!BkR~gpRms@E''3=S$!!!D~._h
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: AuthorizedCDFPrefix (1) = 
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: Comments (1) = 
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: Contact (1) = 
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: DisplayName (1) = Minwine Fixture
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: DisplayVersion (1) = 1.2.3
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: EstimatedSize (4) = 3
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: HelpLink (1) = 
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: HelpTelephone (1) = 
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: InstallDate (1) = <TODAY>
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: InstallLocation (1) = 
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: InstallSource (1) = <SRC>\
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: Language (4) = 1033
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: LocalPackage (1) = <WIN>\Installer\<cached>.msi
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: ModifyPath (2) = MsiExec.exe /I{4D696E77-696E-4500-8000-000000000001}
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: Publisher (1) = minwine
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: Readme (1) = 
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: Size (1) = 
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: URLInfoAbout (1) = 
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: URLUpdateInfo (1) = 
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: UninstallString (2) = MsiExec.exe /I{4D696E77-696E-4500-8000-000000000001}
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: Version (4) = 16908291
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: VersionMajor (4) = 1
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: VersionMinor (4) = 2
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: WindowsInstaller (4) = 1
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\Patches
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\Patches :: AllPatches (1) = 
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\Usage
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001}
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: AuthorizedCDFPrefix (1) = 
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: Comments (1) = 
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: Contact (1) = 
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: DisplayName (1) = Minwine Fixture
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: DisplayVersion (1) = 1.2.3
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: EstimatedSize (4) = 3
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: HelpLink (1) = 
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: HelpTelephone (1) = 
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: InstallDate (1) = <TODAY>
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: InstallLocation (1) = 
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: InstallSource (1) = <SRC>\
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: Language (4) = 1033
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: ModifyPath (2) = MsiExec.exe /I{4D696E77-696E-4500-8000-000000000001}
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: Publisher (1) = minwine
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: Readme (1) = 
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: Size (1) = 
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: URLInfoAbout (1) = 
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: URLUpdateInfo (1) = 
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: UninstallString (2) = MsiExec.exe /I{4D696E77-696E-4500-8000-000000000001}
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: Version (4) = 16908291
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: VersionMajor (4) = 1
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: VersionMinor (4) = 2
+msiexec_x.diff - HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: WindowsInstaller (4) = 1
+msiexec_x.diff - HKLM64\SOFTWARE\MinwineFixture :: @ (1) = default
+msiexec_x.diff - HKLM64\SOFTWARE\MinwineFixture :: AppPath (1) = <PF>\Minwine Fixture\app.txt
+msiexec_x.diff - HKLM64\SOFTWARE\MinwineFixture :: Arch (1) = AMD64
+msiexec_x.diff - HKLM64\SOFTWARE\MinwineFixture :: Binary (3) = 0102ff
+msiexec_x.diff - HKLM64\SOFTWARE\MinwineFixture :: CoreDir (1) = <PF>\Minwine Fixture\
+msiexec_x.diff - HKLM64\SOFTWARE\MinwineFixture :: Count (4) = 42
+msiexec_x.diff - HKLM64\SOFTWARE\MinwineFixture :: DataDir (1) = <PF>\Minwine Fixture\Data Set\
+msiexec_x.diff - HKLM64\SOFTWARE\MinwineFixture :: Expand (2) = <PF>\x
+msiexec_x.diff - HKLM64\SOFTWARE\MinwineFixture :: Greeting (1) = Hello from Minwine Fixture
+msiexec_x.diff - HKLM64\SOFTWARE\MinwineFixture :: Hash (1) = #literal
+msiexec_x.diff - HKLM64\SOFTWARE\MinwineFixture :: Major (4) = 10
+msiexec_x.diff - HKLM64\SOFTWARE\MinwineFixture :: Multi (7) = one|two|three||
+msiexec_x.diff - HKLM64\SOFTWARE\MinwineFixture :: Related (1) = 
+msiexec_x.diff - HKLM64\SOFTWARE\MinwineFixture :: Version (1) = 1.2.3
+msiexec_x.diff - HKLM64\SOFTWARE\MinwineFixture\Auto
+msiexec_x.diff - HKLM64\SOFTWARE\MinwineFixture\Auto :: Where (1) = 1
+msiexec_x.diff - file <PF>\Minwine Fixture\Data Set\ (dir)
+msiexec_x.diff - file <PF>\Minwine Fixture\Data Set\data.bin size 5000 attrs 0x20 written 2025-09-01 12:00:00
+msiexec_x.diff - file <PF>\Minwine Fixture\Read Me.txt size 10 attrs 0x20 written 2025-09-01 12:00:00
+msiexec_x.diff - file <PF>\Minwine Fixture\app.txt size 21 attrs 0x20 written 2025-09-01 12:00:00
+msiexec_x.diff - file <PF>\Minwine Fixture\legacy.txt size 18 attrs 0x20 written 2025-09-01 12:00:00
+msiexec_x.diff - file <WIN>\Installer\<cached>.msi size 36864 attrs 0x20 written 2026-12-15 17:54:47
+msiexec_x.diff - file <WIN>\Installer\SourceHash{4D696E77-696E-4500-8000-000000000001} size 20480 attrs 0x20 written 2026-12-15 17:55:30
+msiexec_x.diff.changes 118
+msiexec_x.left.diff + HKLM64\SOFTWARE\MinwineFixture
+msiexec_x.left.diff + HKLM64\SOFTWARE\MinwineFixture\Plus
+msiexec_x.left.diff.changes 2
+msiexec_x.state -1
+fail.result 1603
+fail.log encoding utf-16
+fail.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+fail.log note Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer 3: 2 
+fail.log note Note: 1: 2262 2: DigitalSignature 3: -2147287038 
+fail.log note Note: 1: 2205 2:  3: MsiFileHash 
+fail.log note Note: 1: 2205 2:  3: Control 
+fail.log note Note: 1: 2205 2:  3: Error 
+fail.log note Note: 1: 2262 2: AdminProperties 3: -2147287038 
+fail.log note Note: 1: 2898 2: MS Sans Serif 3: MS Sans Serif 4: 0 5: 16 
+fail.log note Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\MS Setup (ACME)\User Info 3: 2 
+fail.log note Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\MS Setup (ACME)\User Info 3: 2 
+fail.log note Note: 1: 2205 2:  3: PatchPackage 
+fail.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+fail.log note Note: 1: 2205 2:  3: ActionText 
+fail.log Action start INSTALL.
+fail.log note Note: 1: 2205 2:  3: ActionText 
+fail.log Action start FindRelatedProducts.
+fail.log note Note: 1: 2205 2:  3: ActionText 
+fail.log Action ended FindRelatedProducts. Return value 1.
+fail.log Action start AppSearch.
+fail.log note Note: 1: 2262 2: Signature 3: -2147287038 
+fail.log note Note: 1: 2262 2: Signature 3: -2147287038 
+fail.log note Note: 1: 2205 2:  3: ActionText 
+fail.log Action ended AppSearch. Return value 1.
+fail.log Action start LaunchConditions.
+fail.log note Note: 1: 2205 2:  3: ActionText 
+fail.log Action ended LaunchConditions. Return value 1.
+fail.log Action start ValidateProductID.
+fail.log note Note: 1: 2205 2:  3: ActionText 
+fail.log Action ended ValidateProductID. Return value 1.
+fail.log note Note: 1: 2205 2:  3: Patch 
+fail.log note Note: 1: 2205 2:  3: PatchPackage 
+fail.log note Note: 1: 2205 2:  3: MsiPatchHeaders 
+fail.log note Note: 1: 2205 2:  3: __MsiPatchFileList 
+fail.log note Note: 1: 2205 2:  3: PatchPackage 
+fail.log note Note: 1: 2228 2:  3: PatchPackage 4: SELECT `DiskId`, `PatchId`, `LastSequence` FROM `Media`, `PatchPackage` WHERE `Media`.`DiskId`=`PatchPackage`.`Media_` ORDER BY `DiskId`  
+fail.log note Note: 1: 2205 2:  3: Patch 
+fail.log Action start CostInitialize.
+fail.log note Note: 1: 2205 2:  3: ActionText 
+fail.log Action ended CostInitialize. Return value 1.
+fail.log note Note: 1: 2205 2:  3: MsiAssembly 
+fail.log note Note: 1: 2205 2:  3: Class 
+fail.log note Note: 1: 2205 2:  3: Extension 
+fail.log note Note: 1: 2205 2:  3: TypeLib 
+fail.log Action start FileCost.
+fail.log note Note: 1: 2205 2:  3: ActionText 
+fail.log Action ended FileCost. Return value 1.
+fail.log note Note: 1: 2235 2:  3: ExtendedType 4: SELECT `Action`,`Type`,`Source`,`Target`, NULL, `ExtendedType` FROM `CustomAction` WHERE `Action` = 'SetGreeting' 
+fail.log Action start SetGreeting.
+fail.log note Note: 1: 2205 2:  3: ActionText 
+fail.log Action ended SetGreeting. Return value 1.
+fail.log note Note: 1: 2205 2:  3: Patch 
+fail.log note Note: 1: 2205 2:  3: Condition 
+fail.log note Note: 1: 2205 2:  3: MsiAssembly 
+fail.log note Note: 1: 2228 2:  3: MsiAssembly 4:  SELECT `MsiAssembly`.`Attributes`, `MsiAssembly`.`File_Application`, `MsiAssembly`.`File_Manifest`,  `Component`.`KeyPath` FROM `MsiAssembly`, `Component` WHERE  `MsiAssembly`.`Component_` = `Component`.`Component` AND `MsiAssembly`.`Component_` = ? 
+fail.log Action start CostFinalize.
+fail.log note Note: 1: 2205 2:  3: ActionText 
+fail.log Action ended CostFinalize. Return value 1.
+fail.log note Note: 1: 2235 2:  3: ExtendedType 4: SELECT `Action`,`Type`,`Source`,`Target`, NULL, `ExtendedType` FROM `CustomAction` WHERE `Action` = 'SetDataDir' 
+fail.log Action start SetDataDir.
+fail.log note Note: 1: 2205 2:  3: ActionText 
+fail.log Action ended SetDataDir. Return value 1.
+fail.log note Note: 1: 2205 2:  3: Dialog 
+fail.log note Note: 1: 2205 2:  3: BindImage 
+fail.log note Note: 1: 2205 2:  3: ProgId 
+fail.log note Note: 1: 2205 2:  3: PublishComponent 
+fail.log note Note: 1: 2205 2:  3: SelfReg 
+fail.log note Note: 1: 2205 2:  3: Extension 
+fail.log note Note: 1: 2205 2:  3: Font 
+fail.log note Note: 1: 2205 2:  3: Shortcut 
+fail.log note Note: 1: 2205 2:  3: Class 
+fail.log note Note: 1: 2205 2:  3: Icon 
+fail.log note Note: 1: 2205 2:  3: TypeLib 
+fail.log Action start InstallValidate.
+fail.log note Note: 1: 2205 2:  3: _RemoveFilePath 
+fail.log note Note: 1: 2205 2:  3: MsiFileHash 
+fail.log note Note: 1: 2205 2:  3: BindImage 
+fail.log note Note: 1: 2205 2:  3: ProgId 
+fail.log note Note: 1: 2205 2:  3: PublishComponent 
+fail.log note Note: 1: 2205 2:  3: SelfReg 
+fail.log note Note: 1: 2205 2:  3: Extension 
+fail.log note Note: 1: 2205 2:  3: Font 
+fail.log note Note: 1: 2205 2:  3: Shortcut 
+fail.log note Note: 1: 2205 2:  3: Class 
+fail.log note Note: 1: 2205 2:  3: Icon 
+fail.log note Note: 1: 2205 2:  3: TypeLib 
+fail.log note Note: 1: 2727 2:  
+fail.log note Note: 1: 2205 2:  3: FilesInUse 
+fail.log note Note: 1: 2727 2:  
+fail.log note Note: 1: 2205 2:  3: ActionText 
+fail.log Action ended InstallValidate. Return value 1.
+fail.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+fail.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+fail.log Action start InstallInitialize.
+fail.log note Note: 1: 2205 2:  3: ActionText 
+fail.log Action ended InstallInitialize. Return value 1.
+fail.log note Note: 1: 2205 2:  3: Error 
+fail.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 22 
+fail.log Action start RemoveExistingProducts.
+fail.log note Note: 1: 2205 2:  3: Error 
+fail.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 23 
+fail.log note Note: 1: 2205 2:  3: Error 
+fail.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 16 
+fail.log note Note: 1: 2205 2:  3: Error 
+fail.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 21 
+fail.log note Note: 1: 2205 2:  3: ActionText 
+fail.log Action ended RemoveExistingProducts. Return value 1.
+fail.log note Note: 1: 2205 2:  3: MsiPatchCertificate 
+fail.log note Note: 1: 2262 2: SourceHash 3: -2147287038 
+fail.log note Note: 1: 2205 2:  3: ActionText 
+fail.log note Note: 1: 2205 2:  3: ActionText 
+fail.log note Note: 1: 2205 2:  3: ActionText 
+fail.log Action start ProcessComponents.
+fail.log note Note: 1: 2205 2:  3: ActionText 
+fail.log Action ended ProcessComponents. Return value 1.
+fail.log Action start UnpublishFeatures.
+fail.log note Note: 1: 2205 2:  3: ActionText 
+fail.log Action ended UnpublishFeatures. Return value 1.
+fail.log Action start RemoveRegistryValues.
+fail.log note Note: 1: 2205 2:  3: ActionText 
+fail.log Action ended RemoveRegistryValues. Return value 1.
+fail.log note Note: 1: 2205 2:  3: RemoveFile 
+fail.log note Note: 1: 2205 2:  3: RemoveFile 
+fail.log Action start RemoveFiles.
+fail.log note Note: 1: 2205 2:  3: ActionText 
+fail.log Action ended RemoveFiles. Return value 0.
+fail.log Action start InstallFiles.
+fail.log note Note: 1: 2205 2:  3: Patch 
+fail.log note Note: 1: 2228 2:  3: Patch 4: SELECT `Patch`.`File_`, `Patch`.`Header`, `Patch`.`Attributes`, `Patch`.`Sequence`, `Patch`.`StreamRef_` FROM `Patch` WHERE `Patch`.`File_` = ? AND `Patch`.`#_MsiActive`=? ORDER BY `Patch`.`Sequence` 
+fail.log note Note: 1: 2205 2:  3: Error 
+fail.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1302 
+fail.log note Note: 1: 2205 2:  3: MsiSFCBypass 
+fail.log note Note: 1: 2228 2:  3: MsiSFCBypass 4: SELECT `File_` FROM `MsiSFCBypass` WHERE `File_` = ? 
+fail.log note Note: 1: 2205 2:  3: MsiPatchHeaders 
+fail.log note Note: 1: 2228 2:  3: MsiPatchHeaders 4: SELECT `Header` FROM `MsiPatchHeaders` WHERE `StreamRef` = ? 
+fail.log note Note: 1: 2205 2:  3: PatchPackage 
+fail.log note Note: 1: 2205 2:  3: MsiPatchHeaders 
+fail.log note Note: 1: 2205 2:  3: PatchPackage 
+fail.log note Note: 1: 2205 2:  3: ActionText 
+fail.log Action ended InstallFiles. Return value 1.
+fail.log Action start WriteRegistryValues.
+fail.log note Note: 1: 2205 2:  3: ActionText 
+fail.log Action ended WriteRegistryValues. Return value 1.
+fail.log Action start RegisterUser.
+fail.log note Note: 1: 2205 2:  3: ActionText 
+fail.log Action ended RegisterUser. Return value 1.
+fail.log note Note: 1: 2205 2:  3: Error 
+fail.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1302 
+fail.log Action start RegisterProduct.
+fail.log note Note: 1: 2205 2:  3: ActionText 
+fail.log Action ended RegisterProduct. Return value 1.
+fail.log Action start PublishFeatures.
+fail.log note Note: 1: 2205 2:  3: ActionText 
+fail.log Action ended PublishFeatures. Return value 1.
+fail.log note Note: 1: 2205 2:  3: Icon 
+fail.log note Note: 1: 2228 2:  3: Icon 4: SELECT `Name`, `Data` FROM `Icon` 
+fail.log Action start PublishProduct.
+fail.log note Note: 1: 2205 2:  3: ActionText 
+fail.log Action ended PublishProduct. Return value 1.
+fail.log note Note: 1: 2265 2:  3: -2147287035 
+fail.log note Note: 1: 2318 2:  
+fail.log note Note: 1: 2318 2:  
+fail.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+fail.log op Header
+fail.log Action start InstallFinalize.
+fail.log op ProductInfo
+fail.log op DialogInfo
+fail.log op DialogInfo
+fail.log op RollbackInfo
+fail.log op SetBaseline
+fail.log op SetBaseline
+fail.log op ActionStart
+fail.log op ProgressTotal
+fail.log op UnregisterSharedComponentProvider
+fail.log note Note: 1: 1402 2: UNKNOWN\Components\77E696D4E6960054080000000000005C 3: 2 
+fail.log note Note: 1: 1402 2: UNKNOWN\Components\77E696D4E6960054080000000000005C 3: 2 
+fail.log op ComponentUnregister
+fail.log note Note: 1: 1402 2: UNKNOWN\Components\77E696D4E6960054080000000000005C 3: 2 
+fail.log note Note: 1: 1402 2: UNKNOWN\Components\77E696D4E6960054080000000000005C 3: 2 
+fail.log op ProgressTotal
+fail.log op ComponentRegister
+fail.log op ComponentRegister
+fail.log op ComponentRegister
+fail.log op ComponentRegister
+fail.log op ComponentRegister
+fail.log op ActionStart
+fail.log op ProgressTotal
+fail.log op SetTargetFolder
+fail.log op SetSourceFolder
+fail.log op ChangeMedia
+fail.log op FileCopy
+fail.log op FileCopy
+fail.log op SetTargetFolder
+fail.log op SetSourceFolder
+fail.log op FileCopy
+fail.log op SetTargetFolder
+fail.log op SetSourceFolder
+fail.log op FileCopy
+fail.log op FileCopy
+fail.log note Note: 1: 1334 2: broken.txt 3: fixture.cab 
+fail.log note Note: 1: 2205 2:  3: Error 
+fail.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1334 
+fail.log note Note: 1: 2205 2:  3: Error 
+fail.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1709 
+fail.log note Product: Minwine Fixture -- Error 1334. The file 'broken.txt' cannot be installed because the file cannot be found in cabinet file 'fixture.cab'. This could indicate a network error, an error reading from the CD-ROM, or a problem with this package.
+fail.log note Error 1334. The file 'broken.txt' cannot be installed because the file cannot be found in cabinet file 'fixture.cab'. This could indicate a network error, an error reading from the CD-ROM, or a problem with this package.
+fail.log note Note: 1: 2265 2:  3: -2147287035 
+fail.log Action ended InstallFinalize. Return value 3.
+fail.log note Note: 1: 2318 2:  
+fail.log op Header
+fail.log op DialogInfo
+fail.log op DialogInfo
+fail.log op RollbackInfo
+fail.log op ActionStart
+fail.log op SetTargetFolder
+fail.log op ProductInfo
+fail.log op FileRemove
+fail.log note Note: 1: 2318 2:  
+fail.log op FileRemove
+fail.log note Note: 1: 2318 2:  
+fail.log op SetTargetFolder
+fail.log op FileRemove
+fail.log note Note: 1: 2318 2:  
+fail.log note Note: 1: 2318 2:  
+fail.log op SetTargetFolder
+fail.log op FileRemove
+fail.log note Note: 1: 2318 2:  
+fail.log op FileRemove
+fail.log note Note: 1: 2318 2:  
+fail.log op ActionStart
+fail.log op ComponentUnregister
+fail.log op ComponentUnregister
+fail.log op ComponentUnregister
+fail.log op ComponentUnregister
+fail.log op ComponentUnregister
+fail.log op End
+fail.log note Error in rollback skipped.	Return: 5
+fail.log note Note: 1: 2318 2:  
+fail.log note Note: 1: 2318 2:  
+fail.log Action ended INSTALL. Return value 3.
+fail.log property(S) ProductCode = {4D696E77-696E-4500-8000-000000000001}
+fail.log property(S) UpgradeCode = {4D696E77-696E-4500-8000-0000000000FF}
+fail.log property(S) ProductLanguage = 1033
+fail.log property(S) ALLUSERS = 1
+fail.log property(S) SecureCustomProperties = RELATED
+fail.log property(S) TARGETDIR = D:\
+fail.log property(S) SourceDir = <SRC>\
+fail.log property(S) ProgramFiles64Folder = <PF>\
+fail.log property(S) INSTALLDIR = <PF>\Minwine Fixture\
+fail.log property(S) DATADIR = <PF>\Minwine Fixture\Data Set\
+fail.log property(S) GREETING = Hello from Minwine Fixture
+fail.log property(S) ARCH = AMD64
+fail.log property(S) MAJOR = #10
+fail.log property(S) MsiLogFileLocation = <SRC>\fail.log
+fail.log property(S) PackageCode = {4D696E77-696E-4500-8000-0000000000AA}
+fail.log property(S) ProductState = -1
+fail.log property(S) CURRENTDIRECTORY = D:\a\minwine\minwine
+fail.log property(S) VersionMsi = 5.00
+fail.log property(S) VersionNT = 603
+fail.log property(S) VersionNT64 = 603
+fail.log property(S) WindowsBuild = 9600
+fail.log property(S) ServicePackLevel = 0
+fail.log property(S) MsiNTProductType = 3
+fail.log property(S) MsiAMD64 = 25
+fail.log property(S) Msix64 = 25
+fail.log property(S) Intel = 25
+fail.log property(S) AdminUser = 1
+fail.log property(S) MsiRunningElevated = 1
+fail.log property(S) Privileged = 1
+fail.log property(S) DATABASE = <WIN>\Installer\<cached>.msi
+fail.log property(S) OriginalDatabase = <SRC>\m11_msi_install.msi
+fail.log property(S) UILevel = 2
+fail.log property(S) ACTION = INSTALL
+fail.log property(S) ROOTDRIVE = D:\
+fail.log property(S) CostingComplete = 1
+fail.log property(S) OutOfDiskSpace = 0
+fail.log property(S) INSTALLLEVEL = 1
+fail.log property(S) SOURCEDIR = <SRC>\
+fail.log property(S) ProductToBeRegistered = 1
+fail.log note Note: 1: 1708 
+fail.log note Note: 1: 2205 2:  3: Error 
+fail.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1708 
+fail.log note Note: 1: 2205 2:  3: Error 
+fail.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1709 
+fail.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+fail.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+fail.diff.changes 0
+fail.state -1
+stop.result 1603
+stop.log encoding utf-16
+stop.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+stop.log note Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer 3: 2 
+stop.log note Note: 1: 2262 2: DigitalSignature 3: -2147287038 
+stop.log note Note: 1: 2205 2:  3: MsiFileHash 
+stop.log note Note: 1: 2205 2:  3: Control 
+stop.log note Note: 1: 2205 2:  3: Error 
+stop.log note Note: 1: 2262 2: AdminProperties 3: -2147287038 
+stop.log note Note: 1: 2898 2: MS Sans Serif 3: MS Sans Serif 4: 0 5: 16 
+stop.log note Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\MS Setup (ACME)\User Info 3: 2 
+stop.log note Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\MS Setup (ACME)\User Info 3: 2 
+stop.log note Note: 1: 2205 2:  3: PatchPackage 
+stop.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+stop.log note Note: 1: 2205 2:  3: ActionText 
+stop.log Action start INSTALL.
+stop.log note Note: 1: 2205 2:  3: ActionText 
+stop.log Action start FindRelatedProducts.
+stop.log note Note: 1: 2205 2:  3: ActionText 
+stop.log Action ended FindRelatedProducts. Return value 1.
+stop.log Action start AppSearch.
+stop.log note Note: 1: 2262 2: Signature 3: -2147287038 
+stop.log note Note: 1: 2262 2: Signature 3: -2147287038 
+stop.log note Note: 1: 2205 2:  3: ActionText 
+stop.log Action ended AppSearch. Return value 1.
+stop.log Action start LaunchConditions.
+stop.log note Note: 1: 2205 2:  3: ActionText 
+stop.log Action ended LaunchConditions. Return value 1.
+stop.log Action start ValidateProductID.
+stop.log note Note: 1: 2205 2:  3: ActionText 
+stop.log Action ended ValidateProductID. Return value 1.
+stop.log note Note: 1: 2205 2:  3: Patch 
+stop.log note Note: 1: 2205 2:  3: PatchPackage 
+stop.log note Note: 1: 2205 2:  3: MsiPatchHeaders 
+stop.log note Note: 1: 2205 2:  3: __MsiPatchFileList 
+stop.log note Note: 1: 2205 2:  3: PatchPackage 
+stop.log note Note: 1: 2228 2:  3: PatchPackage 4: SELECT `DiskId`, `PatchId`, `LastSequence` FROM `Media`, `PatchPackage` WHERE `Media`.`DiskId`=`PatchPackage`.`Media_` ORDER BY `DiskId`  
+stop.log note Note: 1: 2205 2:  3: Patch 
+stop.log Action start CostInitialize.
+stop.log note Note: 1: 2205 2:  3: ActionText 
+stop.log Action ended CostInitialize. Return value 1.
+stop.log note Note: 1: 2205 2:  3: MsiAssembly 
+stop.log note Note: 1: 2205 2:  3: Class 
+stop.log note Note: 1: 2205 2:  3: Extension 
+stop.log note Note: 1: 2205 2:  3: TypeLib 
+stop.log Action start FileCost.
+stop.log note Note: 1: 2205 2:  3: ActionText 
+stop.log Action ended FileCost. Return value 1.
+stop.log note Note: 1: 2235 2:  3: ExtendedType 4: SELECT `Action`,`Type`,`Source`,`Target`, NULL, `ExtendedType` FROM `CustomAction` WHERE `Action` = 'SetGreeting' 
+stop.log Action start SetGreeting.
+stop.log note Note: 1: 2205 2:  3: ActionText 
+stop.log Action ended SetGreeting. Return value 1.
+stop.log note Note: 1: 2205 2:  3: Patch 
+stop.log note Note: 1: 2205 2:  3: Condition 
+stop.log note Note: 1: 2205 2:  3: MsiAssembly 
+stop.log note Note: 1: 2228 2:  3: MsiAssembly 4:  SELECT `MsiAssembly`.`Attributes`, `MsiAssembly`.`File_Application`, `MsiAssembly`.`File_Manifest`,  `Component`.`KeyPath` FROM `MsiAssembly`, `Component` WHERE  `MsiAssembly`.`Component_` = `Component`.`Component` AND `MsiAssembly`.`Component_` = ? 
+stop.log Action start CostFinalize.
+stop.log note Note: 1: 2205 2:  3: ActionText 
+stop.log Action ended CostFinalize. Return value 1.
+stop.log note Note: 1: 2235 2:  3: ExtendedType 4: SELECT `Action`,`Type`,`Source`,`Target`, NULL, `ExtendedType` FROM `CustomAction` WHERE `Action` = 'SetDataDir' 
+stop.log Action start SetDataDir.
+stop.log note Note: 1: 2205 2:  3: ActionText 
+stop.log Action ended SetDataDir. Return value 1.
+stop.log note Note: 1: 2205 2:  3: Dialog 
+stop.log note Note: 1: 2205 2:  3: BindImage 
+stop.log note Note: 1: 2205 2:  3: ProgId 
+stop.log note Note: 1: 2205 2:  3: PublishComponent 
+stop.log note Note: 1: 2205 2:  3: SelfReg 
+stop.log note Note: 1: 2205 2:  3: Extension 
+stop.log note Note: 1: 2205 2:  3: Font 
+stop.log note Note: 1: 2205 2:  3: Shortcut 
+stop.log note Note: 1: 2205 2:  3: Class 
+stop.log note Note: 1: 2205 2:  3: Icon 
+stop.log note Note: 1: 2205 2:  3: TypeLib 
+stop.log Action start InstallValidate.
+stop.log note Note: 1: 2205 2:  3: _RemoveFilePath 
+stop.log note Note: 1: 2205 2:  3: MsiFileHash 
+stop.log note Note: 1: 2205 2:  3: BindImage 
+stop.log note Note: 1: 2205 2:  3: ProgId 
+stop.log note Note: 1: 2205 2:  3: PublishComponent 
+stop.log note Note: 1: 2205 2:  3: SelfReg 
+stop.log note Note: 1: 2205 2:  3: Extension 
+stop.log note Note: 1: 2205 2:  3: Font 
+stop.log note Note: 1: 2205 2:  3: Shortcut 
+stop.log note Note: 1: 2205 2:  3: Class 
+stop.log note Note: 1: 2205 2:  3: Icon 
+stop.log note Note: 1: 2205 2:  3: TypeLib 
+stop.log note Note: 1: 2727 2:  
+stop.log note Note: 1: 2205 2:  3: FilesInUse 
+stop.log note Note: 1: 2727 2:  
+stop.log note Note: 1: 2205 2:  3: ActionText 
+stop.log Action ended InstallValidate. Return value 1.
+stop.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+stop.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+stop.log Action start InstallInitialize.
+stop.log note Note: 1: 2205 2:  3: ActionText 
+stop.log Action ended InstallInitialize. Return value 1.
+stop.log note Note: 1: 2205 2:  3: Error 
+stop.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 22 
+stop.log Action start RemoveExistingProducts.
+stop.log note Note: 1: 2205 2:  3: Error 
+stop.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 23 
+stop.log note Note: 1: 2205 2:  3: Error 
+stop.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 16 
+stop.log note Note: 1: 2205 2:  3: Error 
+stop.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 21 
+stop.log note Note: 1: 2205 2:  3: ActionText 
+stop.log Action ended RemoveExistingProducts. Return value 1.
+stop.log note Note: 1: 2205 2:  3: MsiPatchCertificate 
+stop.log note Note: 1: 2262 2: SourceHash 3: -2147287038 
+stop.log note Note: 1: 2205 2:  3: ActionText 
+stop.log note Note: 1: 2205 2:  3: ActionText 
+stop.log note Note: 1: 2205 2:  3: ActionText 
+stop.log Action start ProcessComponents.
+stop.log note Note: 1: 2205 2:  3: ActionText 
+stop.log Action ended ProcessComponents. Return value 1.
+stop.log Action start UnpublishFeatures.
+stop.log note Note: 1: 2205 2:  3: ActionText 
+stop.log Action ended UnpublishFeatures. Return value 1.
+stop.log Action start RemoveRegistryValues.
+stop.log note Note: 1: 2205 2:  3: ActionText 
+stop.log Action ended RemoveRegistryValues. Return value 1.
+stop.log note Note: 1: 2205 2:  3: RemoveFile 
+stop.log note Note: 1: 2205 2:  3: RemoveFile 
+stop.log Action start RemoveFiles.
+stop.log note Note: 1: 2205 2:  3: ActionText 
+stop.log Action ended RemoveFiles. Return value 0.
+stop.log Action start InstallFiles.
+stop.log note Note: 1: 2205 2:  3: Patch 
+stop.log note Note: 1: 2228 2:  3: Patch 4: SELECT `Patch`.`File_`, `Patch`.`Header`, `Patch`.`Attributes`, `Patch`.`Sequence`, `Patch`.`StreamRef_` FROM `Patch` WHERE `Patch`.`File_` = ? AND `Patch`.`#_MsiActive`=? ORDER BY `Patch`.`Sequence` 
+stop.log note Note: 1: 2205 2:  3: Error 
+stop.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1302 
+stop.log note Note: 1: 2205 2:  3: MsiSFCBypass 
+stop.log note Note: 1: 2228 2:  3: MsiSFCBypass 4: SELECT `File_` FROM `MsiSFCBypass` WHERE `File_` = ? 
+stop.log note Note: 1: 2205 2:  3: MsiPatchHeaders 
+stop.log note Note: 1: 2228 2:  3: MsiPatchHeaders 4: SELECT `Header` FROM `MsiPatchHeaders` WHERE `StreamRef` = ? 
+stop.log note Note: 1: 2205 2:  3: PatchPackage 
+stop.log note Note: 1: 2205 2:  3: MsiPatchHeaders 
+stop.log note Note: 1: 2205 2:  3: PatchPackage 
+stop.log note Note: 1: 2205 2:  3: ActionText 
+stop.log Action ended InstallFiles. Return value 1.
+stop.log note Note: 1: 2235 2:  3: ExtendedType 4: SELECT `Action`,`Type`,`Source`,`Target`, NULL, `ExtendedType` FROM `CustomAction` WHERE `Action` = 'StopIt' 
+stop.log Action start StopIt.
+stop.log note Note: 1: 2205 2:  3: Error 
+stop.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1709 
+stop.log note Note: 1: 2265 2:  3: -2147287035 
+stop.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+stop.log Action ended StopIt. Return value 3.
+stop.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+stop.log Action ended INSTALL. Return value 3.
+stop.log property(S) ProductCode = {4D696E77-696E-4500-8000-000000000001}
+stop.log property(S) UpgradeCode = {4D696E77-696E-4500-8000-0000000000FF}
+stop.log property(S) ProductLanguage = 1033
+stop.log property(S) ALLUSERS = 1
+stop.log property(S) SecureCustomProperties = RELATED
+stop.log property(S) TARGETDIR = D:\
+stop.log property(S) SourceDir = <SRC>\
+stop.log property(S) ProgramFiles64Folder = <PF>\
+stop.log property(S) INSTALLDIR = <PF>\Minwine Fixture\
+stop.log property(S) DATADIR = <PF>\Minwine Fixture\Data Set\
+stop.log property(S) GREETING = Hello from Minwine Fixture
+stop.log property(S) ARCH = AMD64
+stop.log property(S) MAJOR = #10
+stop.log property(S) MsiLogFileLocation = <SRC>\stop.log
+stop.log property(S) PackageCode = {4D696E77-696E-4500-8000-0000000000AA}
+stop.log property(S) ProductState = -1
+stop.log property(S) CURRENTDIRECTORY = D:\a\minwine\minwine
+stop.log property(S) VersionMsi = 5.00
+stop.log property(S) VersionNT = 603
+stop.log property(S) VersionNT64 = 603
+stop.log property(S) WindowsBuild = 9600
+stop.log property(S) ServicePackLevel = 0
+stop.log property(S) MsiNTProductType = 3
+stop.log property(S) MsiAMD64 = 25
+stop.log property(S) Msix64 = 25
+stop.log property(S) Intel = 25
+stop.log property(S) AdminUser = 1
+stop.log property(S) MsiRunningElevated = 1
+stop.log property(S) Privileged = 1
+stop.log property(S) DATABASE = <WIN>\Installer\<cached>.msi
+stop.log property(S) OriginalDatabase = <SRC>\m11_msi_install.msi
+stop.log property(S) UILevel = 2
+stop.log property(S) ACTION = INSTALL
+stop.log property(S) ROOTDRIVE = D:\
+stop.log property(S) CostingComplete = 1
+stop.log property(S) OutOfDiskSpace = 0
+stop.log property(S) INSTALLLEVEL = 1
+stop.log property(S) SOURCEDIR = <SRC>\
+stop.log note Note: 1: 1708 
+stop.log note Note: 1: 2205 2:  3: Error 
+stop.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1708 
+stop.log note Note: 1: 2205 2:  3: Error 
+stop.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1709 
+stop.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+stop.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+stop.diff + file <WIN>\Installer\SourceHash{4D696E77-696E-4500-8000-000000000001} size 20480 attrs 0x20 written 2026-12-15 17:57:08
+stop.diff.changes 1
+stop.state -1
+block.result 1603
+block.log encoding utf-16
+block.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+block.log note Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer 3: 2 
+block.log note Note: 1: 2262 2: DigitalSignature 3: -2147287038 
+block.log note Note: 1: 2205 2:  3: MsiFileHash 
+block.log note Note: 1: 2205 2:  3: Control 
+block.log note Note: 1: 2205 2:  3: Error 
+block.log note Note: 1: 2262 2: AdminProperties 3: -2147287038 
+block.log note Note: 1: 2898 2: MS Sans Serif 3: MS Sans Serif 4: 0 5: 16 
+block.log note Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\MS Setup (ACME)\User Info 3: 2 
+block.log note Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\MS Setup (ACME)\User Info 3: 2 
+block.log note Note: 1: 2205 2:  3: PatchPackage 
+block.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+block.log note Note: 1: 2205 2:  3: ActionText 
+block.log Action start INSTALL.
+block.log note Note: 1: 2205 2:  3: ActionText 
+block.log Action start FindRelatedProducts.
+block.log note Note: 1: 2205 2:  3: ActionText 
+block.log Action ended FindRelatedProducts. Return value 1.
+block.log Action start AppSearch.
+block.log note Note: 1: 2262 2: Signature 3: -2147287038 
+block.log note Note: 1: 2262 2: Signature 3: -2147287038 
+block.log note Note: 1: 2205 2:  3: ActionText 
+block.log Action ended AppSearch. Return value 1.
+block.log Action start LaunchConditions.
+block.log note Note: 1: 2205 2:  3: Error 
+block.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1709 
+block.log Action ended LaunchConditions. Return value 3.
+block.log Action ended INSTALL. Return value 3.
+block.log property(S) ProductCode = {4D696E77-696E-4500-8000-000000000001}
+block.log property(S) UpgradeCode = {4D696E77-696E-4500-8000-0000000000FF}
+block.log property(S) ProductLanguage = 1033
+block.log property(S) ALLUSERS = 1
+block.log property(S) SecureCustomProperties = RELATED
+block.log property(S) ProgramFiles64Folder = <PF>\
+block.log property(S) ARCH = AMD64
+block.log property(S) MAJOR = #10
+block.log property(S) MsiLogFileLocation = <SRC>\block.log
+block.log property(S) PackageCode = {4D696E77-696E-4500-8000-0000000000AA}
+block.log property(S) ProductState = -1
+block.log property(S) CURRENTDIRECTORY = D:\a\minwine\minwine
+block.log property(S) VersionMsi = 5.00
+block.log property(S) VersionNT = 603
+block.log property(S) ACTION = INSTALL
+block.log property(S) VersionNT64 = 603
+block.log property(S) WindowsBuild = 9600
+block.log property(S) ServicePackLevel = 0
+block.log property(S) MsiNTProductType = 3
+block.log property(S) MsiAMD64 = 25
+block.log property(S) Msix64 = 25
+block.log property(S) Intel = 25
+block.log property(S) AdminUser = 1
+block.log property(S) MsiRunningElevated = 1
+block.log property(S) Privileged = 1
+block.log property(S) DATABASE = <WIN>\Installer\<cached>.msi
+block.log property(S) OriginalDatabase = <SRC>\m11_msi_install.msi
+block.log property(S) UILevel = 2
+block.log note Note: 1: 1708 
+block.log note Note: 1: 2205 2:  3: Error 
+block.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1708 
+block.log note Note: 1: 2205 2:  3: Error 
+block.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1709 
+block.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+block.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+block.diff + file <WIN>\Installer\SourceHash{4D696E77-696E-4500-8000-000000000001} size 20480 attrs 0x20 written 2026-12-15 17:57:08
+block.diff.changes 1
+block.state -1
+addlocal.exit 0
+addlocal.log encoding utf-16
+addlocal.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+addlocal.log note Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer 3: 2 
+addlocal.log note Note: 1: 2262 2: DigitalSignature 3: -2147287038 
+addlocal.log note Note: 1: 2205 2:  3: MsiFileHash 
+addlocal.log note Note: 1: 2205 2:  3: Control 
+addlocal.log note Note: 1: 2205 2:  3: Error 
+addlocal.log note Note: 1: 2262 2: AdminProperties 3: -2147287038 
+addlocal.log note Note: 1: 2898 2: MS Sans Serif 3: MS Sans Serif 4: 0 5: 16 
+addlocal.log note Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\MS Setup (ACME)\User Info 3: 2 
+addlocal.log note Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\MS Setup (ACME)\User Info 3: 2 
+addlocal.log note Note: 1: 2205 2:  3: PatchPackage 
+addlocal.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+addlocal.log note Note: 1: 2205 2:  3: ActionText 
+addlocal.log Action start INSTALL.
+addlocal.log note Note: 1: 2205 2:  3: ActionText 
+addlocal.log Action start FindRelatedProducts.
+addlocal.log note Note: 1: 2205 2:  3: ActionText 
+addlocal.log Action ended FindRelatedProducts. Return value 1.
+addlocal.log Action start AppSearch.
+addlocal.log note Note: 1: 2262 2: Signature 3: -2147287038 
+addlocal.log note Note: 1: 2262 2: Signature 3: -2147287038 
+addlocal.log note Note: 1: 2205 2:  3: ActionText 
+addlocal.log Action ended AppSearch. Return value 1.
+addlocal.log Action start LaunchConditions.
+addlocal.log note Note: 1: 2205 2:  3: ActionText 
+addlocal.log Action ended LaunchConditions. Return value 1.
+addlocal.log Action start ValidateProductID.
+addlocal.log note Note: 1: 2205 2:  3: ActionText 
+addlocal.log Action ended ValidateProductID. Return value 1.
+addlocal.log note Note: 1: 2205 2:  3: Patch 
+addlocal.log note Note: 1: 2205 2:  3: PatchPackage 
+addlocal.log note Note: 1: 2205 2:  3: MsiPatchHeaders 
+addlocal.log note Note: 1: 2205 2:  3: __MsiPatchFileList 
+addlocal.log note Note: 1: 2205 2:  3: PatchPackage 
+addlocal.log note Note: 1: 2228 2:  3: PatchPackage 4: SELECT `DiskId`, `PatchId`, `LastSequence` FROM `Media`, `PatchPackage` WHERE `Media`.`DiskId`=`PatchPackage`.`Media_` ORDER BY `DiskId`  
+addlocal.log note Note: 1: 2205 2:  3: Patch 
+addlocal.log Action start CostInitialize.
+addlocal.log note Note: 1: 2205 2:  3: ActionText 
+addlocal.log Action ended CostInitialize. Return value 1.
+addlocal.log note Note: 1: 2205 2:  3: MsiAssembly 
+addlocal.log note Note: 1: 2205 2:  3: Class 
+addlocal.log note Note: 1: 2205 2:  3: Extension 
+addlocal.log note Note: 1: 2205 2:  3: TypeLib 
+addlocal.log Action start FileCost.
+addlocal.log note Note: 1: 2205 2:  3: ActionText 
+addlocal.log Action ended FileCost. Return value 1.
+addlocal.log note Note: 1: 2235 2:  3: ExtendedType 4: SELECT `Action`,`Type`,`Source`,`Target`, NULL, `ExtendedType` FROM `CustomAction` WHERE `Action` = 'SetGreeting' 
+addlocal.log Action start SetGreeting.
+addlocal.log note Note: 1: 2205 2:  3: ActionText 
+addlocal.log Action ended SetGreeting. Return value 1.
+addlocal.log note Note: 1: 2205 2:  3: Patch 
+addlocal.log note Note: 1: 2205 2:  3: Condition 
+addlocal.log note Note: 1: 2205 2:  3: MsiAssembly 
+addlocal.log note Note: 1: 2228 2:  3: MsiAssembly 4:  SELECT `MsiAssembly`.`Attributes`, `MsiAssembly`.`File_Application`, `MsiAssembly`.`File_Manifest`,  `Component`.`KeyPath` FROM `MsiAssembly`, `Component` WHERE  `MsiAssembly`.`Component_` = `Component`.`Component` AND `MsiAssembly`.`Component_` = ? 
+addlocal.log Action start CostFinalize.
+addlocal.log note Note: 1: 2205 2:  3: ActionText 
+addlocal.log Action ended CostFinalize. Return value 1.
+addlocal.log note Note: 1: 2235 2:  3: ExtendedType 4: SELECT `Action`,`Type`,`Source`,`Target`, NULL, `ExtendedType` FROM `CustomAction` WHERE `Action` = 'SetDataDir' 
+addlocal.log Action start SetDataDir.
+addlocal.log note Note: 1: 2205 2:  3: ActionText 
+addlocal.log Action ended SetDataDir. Return value 1.
+addlocal.log note Note: 1: 2205 2:  3: Dialog 
+addlocal.log note Note: 1: 2205 2:  3: BindImage 
+addlocal.log note Note: 1: 2205 2:  3: ProgId 
+addlocal.log note Note: 1: 2205 2:  3: PublishComponent 
+addlocal.log note Note: 1: 2205 2:  3: SelfReg 
+addlocal.log note Note: 1: 2205 2:  3: Extension 
+addlocal.log note Note: 1: 2205 2:  3: Font 
+addlocal.log note Note: 1: 2205 2:  3: Shortcut 
+addlocal.log note Note: 1: 2205 2:  3: Class 
+addlocal.log note Note: 1: 2205 2:  3: Icon 
+addlocal.log note Note: 1: 2205 2:  3: TypeLib 
+addlocal.log Action start InstallValidate.
+addlocal.log note Note: 1: 2205 2:  3: _RemoveFilePath 
+addlocal.log note Note: 1: 2205 2:  3: MsiFileHash 
+addlocal.log note Note: 1: 2205 2:  3: BindImage 
+addlocal.log note Note: 1: 2205 2:  3: ProgId 
+addlocal.log note Note: 1: 2205 2:  3: PublishComponent 
+addlocal.log note Note: 1: 2205 2:  3: SelfReg 
+addlocal.log note Note: 1: 2205 2:  3: Extension 
+addlocal.log note Note: 1: 2205 2:  3: Font 
+addlocal.log note Note: 1: 2205 2:  3: Shortcut 
+addlocal.log note Note: 1: 2205 2:  3: Class 
+addlocal.log note Note: 1: 2205 2:  3: Icon 
+addlocal.log note Note: 1: 2205 2:  3: TypeLib 
+addlocal.log note Note: 1: 2727 2:  
+addlocal.log note Note: 1: 2205 2:  3: FilesInUse 
+addlocal.log note Note: 1: 2727 2:  
+addlocal.log note Note: 1: 2205 2:  3: ActionText 
+addlocal.log Action ended InstallValidate. Return value 1.
+addlocal.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+addlocal.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+addlocal.log Action start InstallInitialize.
+addlocal.log note Note: 1: 2205 2:  3: ActionText 
+addlocal.log Action ended InstallInitialize. Return value 1.
+addlocal.log note Note: 1: 2205 2:  3: Error 
+addlocal.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 22 
+addlocal.log Action start RemoveExistingProducts.
+addlocal.log note Note: 1: 2205 2:  3: Error 
+addlocal.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 23 
+addlocal.log note Note: 1: 2205 2:  3: Error 
+addlocal.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 16 
+addlocal.log note Note: 1: 2205 2:  3: Error 
+addlocal.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 21 
+addlocal.log note Note: 1: 2205 2:  3: ActionText 
+addlocal.log Action ended RemoveExistingProducts. Return value 1.
+addlocal.log note Note: 1: 2205 2:  3: MsiPatchCertificate 
+addlocal.log note Note: 1: 2262 2: SourceHash 3: -2147287038 
+addlocal.log note Note: 1: 2205 2:  3: ActionText 
+addlocal.log note Note: 1: 2205 2:  3: ActionText 
+addlocal.log note Note: 1: 2205 2:  3: ActionText 
+addlocal.log Action start ProcessComponents.
+addlocal.log note Note: 1: 2205 2:  3: ActionText 
+addlocal.log Action ended ProcessComponents. Return value 1.
+addlocal.log Action start UnpublishFeatures.
+addlocal.log note Note: 1: 2205 2:  3: ActionText 
+addlocal.log Action ended UnpublishFeatures. Return value 1.
+addlocal.log Action start RemoveRegistryValues.
+addlocal.log note Note: 1: 2205 2:  3: ActionText 
+addlocal.log Action ended RemoveRegistryValues. Return value 1.
+addlocal.log note Note: 1: 2205 2:  3: RemoveFile 
+addlocal.log note Note: 1: 2205 2:  3: RemoveFile 
+addlocal.log Action start RemoveFiles.
+addlocal.log note Note: 1: 2205 2:  3: ActionText 
+addlocal.log Action ended RemoveFiles. Return value 0.
+addlocal.log Action start InstallFiles.
+addlocal.log note Note: 1: 2205 2:  3: Patch 
+addlocal.log note Note: 1: 2228 2:  3: Patch 4: SELECT `Patch`.`File_`, `Patch`.`Header`, `Patch`.`Attributes`, `Patch`.`Sequence`, `Patch`.`StreamRef_` FROM `Patch` WHERE `Patch`.`File_` = ? AND `Patch`.`#_MsiActive`=? ORDER BY `Patch`.`Sequence` 
+addlocal.log note Note: 1: 2205 2:  3: Error 
+addlocal.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1302 
+addlocal.log note Note: 1: 2205 2:  3: MsiSFCBypass 
+addlocal.log note Note: 1: 2228 2:  3: MsiSFCBypass 4: SELECT `File_` FROM `MsiSFCBypass` WHERE `File_` = ? 
+addlocal.log note Note: 1: 2205 2:  3: MsiPatchHeaders 
+addlocal.log note Note: 1: 2228 2:  3: MsiPatchHeaders 4: SELECT `Header` FROM `MsiPatchHeaders` WHERE `StreamRef` = ? 
+addlocal.log note Note: 1: 2205 2:  3: PatchPackage 
+addlocal.log note Note: 1: 2205 2:  3: MsiPatchHeaders 
+addlocal.log note Note: 1: 2205 2:  3: PatchPackage 
+addlocal.log note Note: 1: 2205 2:  3: ActionText 
+addlocal.log Action ended InstallFiles. Return value 1.
+addlocal.log Action start WriteRegistryValues.
+addlocal.log note Note: 1: 2205 2:  3: ActionText 
+addlocal.log Action ended WriteRegistryValues. Return value 1.
+addlocal.log Action start RegisterUser.
+addlocal.log note Note: 1: 2205 2:  3: ActionText 
+addlocal.log Action ended RegisterUser. Return value 1.
+addlocal.log note Note: 1: 2205 2:  3: Error 
+addlocal.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1302 
+addlocal.log Action start RegisterProduct.
+addlocal.log note Note: 1: 2205 2:  3: ActionText 
+addlocal.log Action ended RegisterProduct. Return value 1.
+addlocal.log Action start PublishFeatures.
+addlocal.log note Note: 1: 2205 2:  3: ActionText 
+addlocal.log Action ended PublishFeatures. Return value 1.
+addlocal.log note Note: 1: 2205 2:  3: Icon 
+addlocal.log note Note: 1: 2228 2:  3: Icon 4: SELECT `Name`, `Data` FROM `Icon` 
+addlocal.log Action start PublishProduct.
+addlocal.log note Note: 1: 2205 2:  3: ActionText 
+addlocal.log Action ended PublishProduct. Return value 1.
+addlocal.log note Note: 1: 2265 2:  3: -2147287035 
+addlocal.log note Note: 1: 2318 2:  
+addlocal.log note Note: 1: 2318 2:  
+addlocal.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+addlocal.log op Header
+addlocal.log Action start InstallFinalize.
+addlocal.log op ProductInfo
+addlocal.log op DialogInfo
+addlocal.log op DialogInfo
+addlocal.log op RollbackInfo
+addlocal.log op SetBaseline
+addlocal.log op SetBaseline
+addlocal.log op ActionStart
+addlocal.log op ProgressTotal
+addlocal.log op ComponentRegister
+addlocal.log op ComponentRegister
+addlocal.log op ComponentRegister
+addlocal.log op ComponentRegister
+addlocal.log op ComponentRegister
+addlocal.log op ComponentRegister
+addlocal.log op ActionStart
+addlocal.log op ProgressTotal
+addlocal.log op SetTargetFolder
+addlocal.log op SetSourceFolder
+addlocal.log op ChangeMedia
+addlocal.log op FileCopy
+addlocal.log op FileCopy
+addlocal.log op SetTargetFolder
+addlocal.log op SetSourceFolder
+addlocal.log op FileCopy
+addlocal.log op SetTargetFolder
+addlocal.log op SetSourceFolder
+addlocal.log op FileCopy
+addlocal.log op FileCopy
+addlocal.log op CacheSizeFlush
+addlocal.log op ActionStart
+addlocal.log op ProgressTotal
+addlocal.log op RegOpenKey
+addlocal.log op RegAddValue
+addlocal.log op RegOpenKey
+addlocal.log op RegAddValue
+addlocal.log op RegOpenKey
+addlocal.log op RegAddValue
+addlocal.log op RegAddValue
+addlocal.log op RegAddValue
+addlocal.log op RegAddValue
+addlocal.log op RegAddValue
+addlocal.log op RegAddValue
+addlocal.log op RegAddValue
+addlocal.log op RegAddValue
+addlocal.log op RegAddValue
+addlocal.log op RegAddValue
+addlocal.log op RegAddValue
+addlocal.log op RegAddValue
+addlocal.log op RegAddValue
+addlocal.log op RegAddValue
+addlocal.log op RegAddValue
+addlocal.log op RegOpenKey
+addlocal.log op RegOpenKey
+addlocal.log op RegCreateKey
+addlocal.log op ActionStart
+addlocal.log op ChangeMedia
+addlocal.log op DatabaseCopy
+addlocal.log note Note: 1: 1402 2: UNKNOWN\Products\77E696D4E69600540800000000000010\InstallProperties 3: 2 
+addlocal.log note Note: 1: 2318 2: <WIN>\Installer\<cached>.msi 
+addlocal.log op ProductRegister
+addlocal.log op ProductCPDisplayInfoRegister
+addlocal.log op ActionStart
+addlocal.log op FeaturePublish
+addlocal.log op FeaturePublish
+addlocal.log op ActionStart
+addlocal.log op CleanupConfigData
+addlocal.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\Patches 3: 2 
+addlocal.log op RegisterPatchOrder
+addlocal.log note Note: 1: 1402 2: UNKNOWN\Products\77E696D4E69600540800000000000010\Patches 3: 2 
+addlocal.log op ProductPublish
+addlocal.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010 3: 2 
+addlocal.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010 3: 2 
+addlocal.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010 3: 2 
+addlocal.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010 3: 2 
+addlocal.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010 3: 2 
+addlocal.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010 3: 2 
+addlocal.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010 3: 2 
+addlocal.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010 3: 2 
+addlocal.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010 3: 2 
+addlocal.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010 3: 2 
+addlocal.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010 3: 2 
+addlocal.log op UpgradeCodePublish
+addlocal.log op SourceListPublish
+addlocal.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010\SourceList 3: 2 
+addlocal.log op ProductPublishClient
+addlocal.log op SourceListRegisterLastUsed
+addlocal.log op End
+addlocal.log note Note: 1: 2265 2:  3: -2147287035 
+addlocal.log note Note: 1: 2265 2:  3: -2147287035 
+addlocal.log note Note: 1: 2318 2:  
+addlocal.log note Note: 1: 2318 2:  
+addlocal.log Action ended InstallFinalize. Return value 1.
+addlocal.log Action ended INSTALL. Return value 1.
+addlocal.log property(S) ProductCode = {4D696E77-696E-4500-8000-000000000001}
+addlocal.log property(S) UpgradeCode = {4D696E77-696E-4500-8000-0000000000FF}
+addlocal.log property(S) ProductLanguage = 1033
+addlocal.log property(S) ALLUSERS = 1
+addlocal.log property(S) SecureCustomProperties = RELATED
+addlocal.log property(S) TARGETDIR = D:\
+addlocal.log property(S) SourceDir = <SRC>\
+addlocal.log property(S) ProgramFiles64Folder = <PF>\
+addlocal.log property(S) INSTALLDIR = <PF>\Minwine Fixture\
+addlocal.log property(S) DATADIR = <PF>\Minwine Fixture\Data Set\
+addlocal.log property(S) GREETING = Hello from Minwine Fixture
+addlocal.log property(S) ARCH = AMD64
+addlocal.log property(S) MAJOR = #10
+addlocal.log property(S) MsiLogFileLocation = <SRC>\addlocal.log
+addlocal.log property(S) PackageCode = {4D696E77-696E-4500-8000-0000000000AA}
+addlocal.log property(S) ProductState = -1
+addlocal.log property(S) ADDLOCAL = ALL
+addlocal.log property(S) CURRENTDIRECTORY = <SRC>
+addlocal.log property(S) VersionMsi = 5.00
+addlocal.log property(S) VersionNT = 603
+addlocal.log property(S) VersionNT64 = 603
+addlocal.log property(S) WindowsBuild = 9600
+addlocal.log property(S) ServicePackLevel = 0
+addlocal.log property(S) MsiNTProductType = 3
+addlocal.log property(S) MsiAMD64 = 25
+addlocal.log property(S) Msix64 = 25
+addlocal.log property(S) Intel = 25
+addlocal.log property(S) AdminUser = 1
+addlocal.log property(S) MsiRunningElevated = 1
+addlocal.log property(S) Privileged = 1
+addlocal.log property(S) DATABASE = <WIN>\Installer\<cached>.msi
+addlocal.log property(S) OriginalDatabase = <SRC>\m11_msi_install.msi
+addlocal.log property(S) UILevel = 2
+addlocal.log property(S) Preselected = 1
+addlocal.log property(S) ACTION = INSTALL
+addlocal.log property(S) ROOTDRIVE = D:\
+addlocal.log property(S) CostingComplete = 1
+addlocal.log property(S) OutOfDiskSpace = 0
+addlocal.log property(S) INSTALLLEVEL = 1
+addlocal.log property(S) SOURCEDIR = <SRC>\
+addlocal.log property(S) ProductToBeRegistered = 1
+addlocal.log note Note: 1: 1707 
+addlocal.log note Note: 1: 2205 2:  3: Error 
+addlocal.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1707 
+addlocal.log note Note: 1: 2205 2:  3: Error 
+addlocal.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1709 
+addlocal.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+addlocal.log note Note: 1: 2265 2:  3: -2147287035 
+addlocal.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+addlocal.diff + HKLM32\SOFTWARE\MinwineFixture
+addlocal.diff + HKLM32\SOFTWARE\MinwineFixture :: View (1) = 32
+addlocal.diff + HKLM64\SOFTWARE\Classes\Installer\Features\77E696D4E69600540800000000000010
+addlocal.diff + HKLM64\SOFTWARE\Classes\Installer\Features\77E696D4E69600540800000000000010 :: Extra (1) = 
+addlocal.diff + HKLM64\SOFTWARE\Classes\Installer\Features\77E696D4E69600540800000000000010 :: Main (1) = 
+addlocal.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010
+addlocal.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: AdvertiseFlags (4) = 388
+addlocal.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: Assignment (4) = 1
+addlocal.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: AuthorizedLUAApp (4) = 0
+addlocal.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: Clients (7) = :||
+addlocal.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: DeploymentFlags (4) = 3
+addlocal.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: InstanceType (4) = 0
+addlocal.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: Language (4) = 1033
+addlocal.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: PackageCode (1) = 77E696D4E696005408000000000000AA
+addlocal.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: ProductName (1) = Minwine Fixture
+addlocal.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010 :: Version (4) = 16908291
+addlocal.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010\SourceList
+addlocal.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010\SourceList :: LastUsedSource (2) = n;1;<SRC>\
+addlocal.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010\SourceList :: PackageName (1) = m11_msi_install.msi
+addlocal.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010\SourceList\Media
+addlocal.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010\SourceList\Media :: 1 (1) = ;
+addlocal.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010\SourceList\Net
+addlocal.diff + HKLM64\SOFTWARE\Classes\Installer\Products\77E696D4E69600540800000000000010\SourceList\Net :: 1 (2) = <SRC>\
+addlocal.diff + HKLM64\SOFTWARE\Classes\Installer\UpgradeCodes\77E696D4E696005408000000000000FF
+addlocal.diff + HKLM64\SOFTWARE\Classes\Installer\UpgradeCodes\77E696D4E696005408000000000000FF :: 77E696D4E69600540800000000000010 (1) = 
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\Folders :: <PF>\Minwine Fixture\ (1) = 
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\Folders :: <PF>\Minwine Fixture\Data Set\ (1) = 
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UpgradeCodes\77E696D4E696005408000000000000FF
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UpgradeCodes\77E696D4E696005408000000000000FF :: 77E696D4E69600540800000000000010 (1) = 
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000001C
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000001C :: 77E696D4E69600540800000000000010 (1) = <PF>\Minwine Fixture\app.txt
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000002C
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000002C :: 77E696D4E69600540800000000000010 (1) = 02:\SOFTWARE\MinwineFixture\View
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000003C
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000003C :: 77E696D4E69600540800000000000010 (1) = <PF>\Minwine Fixture\Data Set\data.bin
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000004C
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000004C :: 77E696D4E69600540800000000000010 (1) = 
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000005C
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000005C :: 77E696D4E69600540800000000000010 (1) = <PF>\Minwine Fixture\extra.txt
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000006C
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Components\77E696D4E6960054080000000000006C :: 77E696D4E69600540800000000000010 (1) = <PF>\Minwine Fixture\legacy.txt
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\Features
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\Features :: Extra (1) = pRms@E''3=S$!!!CtnBh
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\Features :: Main (1) = pRms@E''3=S$!!!?OV%gpRms@E''3=S$!!!@XrEgpRms@E''3=S$!!!Ab3bgpRms@E''3=S$!!!BkR~gpRms@E''3=S$!!!D~._h
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: AuthorizedCDFPrefix (1) = 
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: Comments (1) = 
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: Contact (1) = 
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: DisplayName (1) = Minwine Fixture
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: DisplayVersion (1) = 1.2.3
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: EstimatedSize (4) = 8
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: HelpLink (1) = 
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: HelpTelephone (1) = 
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: InstallDate (1) = <TODAY>
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: InstallLocation (1) = 
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: InstallSource (1) = <SRC>\
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: Language (4) = 1033
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: LocalPackage (1) = <WIN>\Installer\<cached>.msi
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: ModifyPath (2) = MsiExec.exe /I{4D696E77-696E-4500-8000-000000000001}
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: Publisher (1) = minwine
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: Readme (1) = 
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: Size (1) = 
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: URLInfoAbout (1) = 
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: URLUpdateInfo (1) = 
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: UninstallString (2) = MsiExec.exe /I{4D696E77-696E-4500-8000-000000000001}
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: Version (4) = 16908291
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: VersionMajor (4) = 1
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: VersionMinor (4) = 2
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\InstallProperties :: WindowsInstaller (4) = 1
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\Patches
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\Patches :: AllPatches (1) = 
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\Usage
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001}
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: AuthorizedCDFPrefix (1) = 
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: Comments (1) = 
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: Contact (1) = 
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: DisplayName (1) = Minwine Fixture
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: DisplayVersion (1) = 1.2.3
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: EstimatedSize (4) = 8
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: HelpLink (1) = 
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: HelpTelephone (1) = 
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: InstallDate (1) = <TODAY>
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: InstallLocation (1) = 
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: InstallSource (1) = <SRC>\
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: Language (4) = 1033
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: ModifyPath (2) = MsiExec.exe /I{4D696E77-696E-4500-8000-000000000001}
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: Publisher (1) = minwine
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: Readme (1) = 
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: Size (1) = 
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: URLInfoAbout (1) = 
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: URLUpdateInfo (1) = 
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: UninstallString (2) = MsiExec.exe /I{4D696E77-696E-4500-8000-000000000001}
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: Version (4) = 16908291
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: VersionMajor (4) = 1
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: VersionMinor (4) = 2
+addlocal.diff + HKLM64\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4D696E77-696E-4500-8000-000000000001} :: WindowsInstaller (4) = 1
+addlocal.diff + HKLM64\SOFTWARE\MinwineFixture :: @ (1) = default
+addlocal.diff + HKLM64\SOFTWARE\MinwineFixture :: AppPath (1) = <PF>\Minwine Fixture\app.txt
+addlocal.diff + HKLM64\SOFTWARE\MinwineFixture :: Arch (1) = AMD64
+addlocal.diff + HKLM64\SOFTWARE\MinwineFixture :: Binary (3) = 0102ff
+addlocal.diff + HKLM64\SOFTWARE\MinwineFixture :: CoreDir (1) = <PF>\Minwine Fixture\
+addlocal.diff + HKLM64\SOFTWARE\MinwineFixture :: Count (4) = 42
+addlocal.diff + HKLM64\SOFTWARE\MinwineFixture :: DataDir (1) = <PF>\Minwine Fixture\Data Set\
+addlocal.diff + HKLM64\SOFTWARE\MinwineFixture :: Expand (2) = <PF>\x
+addlocal.diff + HKLM64\SOFTWARE\MinwineFixture :: Extra (1) = 1
+addlocal.diff + HKLM64\SOFTWARE\MinwineFixture :: Greeting (1) = Hello from Minwine Fixture
+addlocal.diff + HKLM64\SOFTWARE\MinwineFixture :: Hash (1) = #literal
+addlocal.diff + HKLM64\SOFTWARE\MinwineFixture :: Major (4) = 10
+addlocal.diff + HKLM64\SOFTWARE\MinwineFixture :: Multi (7) = one|two|three||
+addlocal.diff + HKLM64\SOFTWARE\MinwineFixture :: Related (1) = 
+addlocal.diff + HKLM64\SOFTWARE\MinwineFixture :: Version (1) = 1.2.3
+addlocal.diff + HKLM64\SOFTWARE\MinwineFixture\Auto
+addlocal.diff + HKLM64\SOFTWARE\MinwineFixture\Auto :: Where (1) = 1
+addlocal.diff + file <PF>\Minwine Fixture\Data Set\ (dir)
+addlocal.diff + file <PF>\Minwine Fixture\Data Set\data.bin size 5000 attrs 0x20 written 2025-09-01 12:00:00
+addlocal.diff + file <PF>\Minwine Fixture\Read Me.txt size 10 attrs 0x20 written 2025-09-01 12:00:00
+addlocal.diff + file <PF>\Minwine Fixture\app.txt size 21 attrs 0x20 written 2025-09-01 12:00:00
+addlocal.diff + file <PF>\Minwine Fixture\extra.txt size 15 attrs 0x20 written 2025-09-01 12:00:00
+addlocal.diff + file <PF>\Minwine Fixture\legacy.txt size 18 attrs 0x20 written 2025-09-01 12:00:00
+addlocal.diff + file <WIN>\Installer\<cached>.msi size 36864 attrs 0x20 written 2026-12-15 17:54:47
+addlocal.diff + file <WIN>\Installer\SourceHash{4D696E77-696E-4500-8000-000000000001} size 20480 attrs 0x20 written 2026-12-15 17:58:03
+addlocal.diff.changes 122
+addlocal.state 5
+addlocal.info VersionString 0 1.2.3
+addlocal.info InstalledProductName 0 Minwine Fixture
+addlocal.info Publisher 0 minwine
+addlocal.info InstallDate 0 <TODAY>
+addlocal.info InstallLocation 0 
+addlocal.info InstallSource 0 <SRC>\
+addlocal.info LocalPackage 0 <WIN>\Installer\<cached>.msi
+addlocal.info Language 0 1033
+addlocal.info Version 0 16908291
+addlocal.info AssignmentType 0 1
+addlocal.info PackageCode 0 {4D696E77-696E-4500-8000-0000000000AA}
+addlocal.info PackageName 0 m11_msi_install.msi
+addlocal.info ProductID 0 
+addlocal.info RegCompany 0 
+addlocal.info RegOwner 0 
+addlocal.info Transforms 0 
+addlocal.info InstanceType 0 0
+addlocal.info ProductName 0 Minwine Fixture
+addlocal.info LastUsedSource 0 n;1;<SRC>\
+addlocal.info LastUsedType 0 n;1;<SRC>\
+addlocal.info MediaPackagePath 0 
+addlocal.info DiskPrompt 0 
+addlocal.info HelpLink 0 
+addlocal.info URLInfoAbout 0 
+addlocal.info VersionMajor 0 1
+addlocal.info VersionMinor 0 2
+addlocal.feature Main 3
+addlocal.feature Extra 3
+addlocal.component C1 path 3 <PF>\Minwine Fixture\app.txt
+addlocal.component C1 locate 3
+addlocal.component C1 product 0 {4D696E77-696E-4500-8000-000000000001}
+addlocal.component C2 path 3 02:\SOFTWARE\MinwineFixture\View
+addlocal.component C2 locate 3
+addlocal.component C2 product 0 {4D696E77-696E-4500-8000-000000000001}
+addlocal.component C3 path 3 <PF>\Minwine Fixture\Data Set\data.bin
+addlocal.component C3 locate 3
+addlocal.component C3 product 0 {4D696E77-696E-4500-8000-000000000001}
+addlocal.component C4 path -7 
+addlocal.component C4 locate -7
+addlocal.component C4 product 0 {4D696E77-696E-4500-8000-000000000001}
+addlocal.component C5 path 3 <PF>\Minwine Fixture\extra.txt
+addlocal.component C5 locate 3
+addlocal.component C5 product 0 {4D696E77-696E-4500-8000-000000000001}
+addlocal.component C6 path 3 <PF>\Minwine Fixture\legacy.txt
+addlocal.component C6 locate 3
+addlocal.component C6 product 0 {4D696E77-696E-4500-8000-000000000001}
+addlocal.related 0 0 {4D696E77-696E-4500-8000-000000000001}
+addlocal.related 1 259 
+addlocal.enum_products_has_it 1
+addlocal.enum_feature 0 0 Main 
+addlocal.enum_feature 1 0 Extra 
+addlocal.enum_feature 2 259  
+addlocal.cached_package size 36864 source 36864 same_bytes 1
+addlocal_x.exit 0
+addlocal_x.log encoding utf-16
+addlocal_x.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+addlocal_x.log note Note: 1: 2205 2:  3: MsiFileHash 
+addlocal_x.log note Note: 1: 2205 2:  3: Control 
+addlocal_x.log note Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer 3: 2 
+addlocal_x.log note Note: 1: 2205 2:  3: Error 
+addlocal_x.log note Note: 1: 2262 2: AdminProperties 3: -2147287038 
+addlocal_x.log note Note: 1: 2898 2: MS Sans Serif 3: MS Sans Serif 4: 0 5: 16 
+addlocal_x.log note Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\MS Setup (ACME)\User Info 3: 2 
+addlocal_x.log note Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\MS Setup (ACME)\User Info 3: 2 
+addlocal_x.log note Note: 1: 2205 2:  3: PatchPackage 
+addlocal_x.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+addlocal_x.log note Note: 1: 2205 2:  3: ActionText 
+addlocal_x.log Action start INSTALL.
+addlocal_x.log note Note: 1: 2205 2:  3: ActionText 
+addlocal_x.log Action start FindRelatedProducts.
+addlocal_x.log note Note: 1: 2205 2:  3: ActionText 
+addlocal_x.log Action ended FindRelatedProducts. Return value 0.
+addlocal_x.log Action start AppSearch.
+addlocal_x.log note Note: 1: 2262 2: Signature 3: -2147287038 
+addlocal_x.log note Note: 1: 2262 2: Signature 3: -2147287038 
+addlocal_x.log note Note: 1: 2205 2:  3: ActionText 
+addlocal_x.log Action ended AppSearch. Return value 1.
+addlocal_x.log Action start LaunchConditions.
+addlocal_x.log note Note: 1: 2205 2:  3: ActionText 
+addlocal_x.log Action ended LaunchConditions. Return value 1.
+addlocal_x.log Action start ValidateProductID.
+addlocal_x.log note Note: 1: 2205 2:  3: ActionText 
+addlocal_x.log Action ended ValidateProductID. Return value 1.
+addlocal_x.log note Note: 1: 2205 2:  3: Patch 
+addlocal_x.log note Note: 1: 2205 2:  3: PatchPackage 
+addlocal_x.log note Note: 1: 2205 2:  3: MsiPatchHeaders 
+addlocal_x.log note Note: 1: 2205 2:  3: __MsiPatchFileList 
+addlocal_x.log note Note: 1: 2205 2:  3: PatchPackage 
+addlocal_x.log note Note: 1: 2228 2:  3: PatchPackage 4: SELECT `DiskId`, `PatchId`, `LastSequence` FROM `Media`, `PatchPackage` WHERE `Media`.`DiskId`=`PatchPackage`.`Media_` ORDER BY `DiskId`  
+addlocal_x.log note Note: 1: 2205 2:  3: Patch 
+addlocal_x.log Action start CostInitialize.
+addlocal_x.log note Note: 1: 2205 2:  3: ActionText 
+addlocal_x.log Action ended CostInitialize. Return value 1.
+addlocal_x.log note Note: 1: 2205 2:  3: MsiAssembly 
+addlocal_x.log note Note: 1: 2205 2:  3: Class 
+addlocal_x.log note Note: 1: 2205 2:  3: Extension 
+addlocal_x.log note Note: 1: 2205 2:  3: TypeLib 
+addlocal_x.log Action start FileCost.
+addlocal_x.log note Note: 1: 2205 2:  3: ActionText 
+addlocal_x.log Action ended FileCost. Return value 1.
+addlocal_x.log note Note: 1: 2235 2:  3: ExtendedType 4: SELECT `Action`,`Type`,`Source`,`Target`, NULL, `ExtendedType` FROM `CustomAction` WHERE `Action` = 'SetGreeting' 
+addlocal_x.log Action start SetGreeting.
+addlocal_x.log note Note: 1: 2205 2:  3: ActionText 
+addlocal_x.log Action ended SetGreeting. Return value 1.
+addlocal_x.log note Note: 1: 2205 2:  3: MsiAssembly 
+addlocal_x.log note Note: 1: 2228 2:  3: MsiAssembly 4:  SELECT `MsiAssembly`.`Attributes`, `MsiAssembly`.`File_Application`, `MsiAssembly`.`File_Manifest`,  `Component`.`KeyPath` FROM `MsiAssembly`, `Component` WHERE  `MsiAssembly`.`Component_` = `Component`.`Component` AND `MsiAssembly`.`Component_` = ? 
+addlocal_x.log note Note: 1: 2205 2:  3: Patch 
+addlocal_x.log note Note: 1: 2205 2:  3: Condition 
+addlocal_x.log Action start CostFinalize.
+addlocal_x.log note Note: 1: 2205 2:  3: ActionText 
+addlocal_x.log Action ended CostFinalize. Return value 1.
+addlocal_x.log note Note: 1: 2205 2:  3: Dialog 
+addlocal_x.log note Note: 1: 2205 2:  3: BindImage 
+addlocal_x.log note Note: 1: 2205 2:  3: ProgId 
+addlocal_x.log note Note: 1: 2205 2:  3: PublishComponent 
+addlocal_x.log note Note: 1: 2205 2:  3: SelfReg 
+addlocal_x.log note Note: 1: 2205 2:  3: Extension 
+addlocal_x.log note Note: 1: 2205 2:  3: Font 
+addlocal_x.log note Note: 1: 2205 2:  3: Shortcut 
+addlocal_x.log note Note: 1: 2205 2:  3: Class 
+addlocal_x.log note Note: 1: 2205 2:  3: Icon 
+addlocal_x.log note Note: 1: 2205 2:  3: TypeLib 
+addlocal_x.log Action start InstallValidate.
+addlocal_x.log note Note: 1: 2205 2:  3: _RemoveFilePath 
+addlocal_x.log note Note: 1: 2205 2:  3: BindImage 
+addlocal_x.log note Note: 1: 2205 2:  3: ProgId 
+addlocal_x.log note Note: 1: 2205 2:  3: PublishComponent 
+addlocal_x.log note Note: 1: 2205 2:  3: SelfReg 
+addlocal_x.log note Note: 1: 2205 2:  3: Extension 
+addlocal_x.log note Note: 1: 2205 2:  3: Font 
+addlocal_x.log note Note: 1: 2205 2:  3: Shortcut 
+addlocal_x.log note Note: 1: 2205 2:  3: Class 
+addlocal_x.log note Note: 1: 2205 2:  3: Icon 
+addlocal_x.log note Note: 1: 2205 2:  3: TypeLib 
+addlocal_x.log note Note: 1: 2727 2:  
+addlocal_x.log note Note: 1: 2205 2:  3: FilesInUse 
+addlocal_x.log note Note: 1: 2727 2:  
+addlocal_x.log note Note: 1: 2205 2:  3: ActionText 
+addlocal_x.log Action ended InstallValidate. Return value 1.
+addlocal_x.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+addlocal_x.log note Note: 1: 2203 2: <WIN>\Installer\inprogressinstallinfo.ipi 3: -2147287038 
+addlocal_x.log note Note: 1: 2205 2:  3: ActionText 
+addlocal_x.log note Note: 1: 2205 2:  3: ActionText 
+addlocal_x.log note Note: 1: 2205 2:  3: ActionText 
+addlocal_x.log Action start InstallInitialize.
+addlocal_x.log note Note: 1: 2205 2:  3: Icon 
+addlocal_x.log note Note: 1: 2228 2:  3: Icon 4: SELECT `Name`, `Data` FROM `Icon` 
+addlocal_x.log note Note: 1: 2205 2:  3: ActionText 
+addlocal_x.log Action ended InstallInitialize. Return value 1.
+addlocal_x.log Action start RemoveExistingProducts.
+addlocal_x.log note Note: 1: 2205 2:  3: ActionText 
+addlocal_x.log Action ended RemoveExistingProducts. Return value 0.
+addlocal_x.log Action start ProcessComponents.
+addlocal_x.log note Note: 1: 2205 2:  3: ActionText 
+addlocal_x.log Action ended ProcessComponents. Return value 1.
+addlocal_x.log Action start UnpublishFeatures.
+addlocal_x.log note Note: 1: 2205 2:  3: ActionText 
+addlocal_x.log Action ended UnpublishFeatures. Return value 1.
+addlocal_x.log Action start RemoveRegistryValues.
+addlocal_x.log note Note: 1: 2205 2:  3: ActionText 
+addlocal_x.log Action ended RemoveRegistryValues. Return value 1.
+addlocal_x.log note Note: 1: 2205 2:  3: RemoveFile 
+addlocal_x.log Action start RemoveFiles.
+addlocal_x.log note Note: 1: 2205 2:  3: RemoveFile 
+addlocal_x.log note Note: 1: 2205 2:  3: ActionText 
+addlocal_x.log Action ended RemoveFiles. Return value 0.
+addlocal_x.log note Note: 1: 2205 2:  3: Patch 
+addlocal_x.log note Note: 1: 2228 2:  3: Patch 4: SELECT `Patch`.`File_`, `Patch`.`Header`, `Patch`.`Attributes`, `Patch`.`Sequence`, `Patch`.`StreamRef_` FROM `Patch` WHERE `Patch`.`File_` = ? AND `Patch`.`#_MsiActive`=? ORDER BY `Patch`.`Sequence` 
+addlocal_x.log note Note: 1: 2205 2:  3: Error 
+addlocal_x.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1302 
+addlocal_x.log note Note: 1: 2205 2:  3: MsiSFCBypass 
+addlocal_x.log note Note: 1: 2228 2:  3: MsiSFCBypass 4: SELECT `File_` FROM `MsiSFCBypass` WHERE `File_` = ? 
+addlocal_x.log note Note: 1: 2205 2:  3: MsiPatchHeaders 
+addlocal_x.log note Note: 1: 2228 2:  3: MsiPatchHeaders 4: SELECT `Header` FROM `MsiPatchHeaders` WHERE `StreamRef` = ? 
+addlocal_x.log Action start InstallFiles.
+addlocal_x.log note Note: 1: 2205 2:  3: ActionText 
+addlocal_x.log Action ended InstallFiles. Return value 1.
+addlocal_x.log Action start WriteRegistryValues.
+addlocal_x.log note Note: 1: 2205 2:  3: ActionText 
+addlocal_x.log Action ended WriteRegistryValues. Return value 1.
+addlocal_x.log Action start RegisterUser.
+addlocal_x.log note Note: 1: 2205 2:  3: ActionText 
+addlocal_x.log Action ended RegisterUser. Return value 0.
+addlocal_x.log Action start RegisterProduct.
+addlocal_x.log note Note: 1: 2205 2:  3: ActionText 
+addlocal_x.log Action ended RegisterProduct. Return value 1.
+addlocal_x.log Action start PublishFeatures.
+addlocal_x.log note Note: 1: 2205 2:  3: ActionText 
+addlocal_x.log Action ended PublishFeatures. Return value 1.
+addlocal_x.log Action start PublishProduct.
+addlocal_x.log note Note: 1: 2205 2:  3: ActionText 
+addlocal_x.log Action ended PublishProduct. Return value 1.
+addlocal_x.log note Note: 1: 2265 2:  3: -2147287035 
+addlocal_x.log note Note: 1: 2318 2:  
+addlocal_x.log note Note: 1: 2318 2:  
+addlocal_x.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+addlocal_x.log op Header
+addlocal_x.log Action start InstallFinalize.
+addlocal_x.log op ProductInfo
+addlocal_x.log op DialogInfo
+addlocal_x.log op DialogInfo
+addlocal_x.log op RollbackInfo
+addlocal_x.log op SetBaseline
+addlocal_x.log op SetBaseline
+addlocal_x.log op ActionStart
+addlocal_x.log op ProductUnregister
+addlocal_x.log note Note: 1: 1402 2: UNKNOWN\Products\77E696D4E69600540800000000000010\Transforms 3: 2 
+addlocal_x.log note Note: 1: 1402 2: UNKNOWN\Products\77E696D4E69600540800000000000010\Transforms 3: 2 
+addlocal_x.log note Note: 1: 1402 2: UNKNOWN\Products\77E696D4E69600540800000000000010\Usage 3: 2 
+addlocal_x.log op ProductCPDisplayInfoUnregister
+addlocal_x.log op ProductUnpublish
+addlocal_x.log op UpgradeCodeUnpublish
+addlocal_x.log op ProductUnpublishClient
+addlocal_x.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010 3: 2 
+addlocal_x.log op SourceListUnpublish
+addlocal_x.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010\SourceList 3: 2 
+addlocal_x.log op ActionStart
+addlocal_x.log op ProgressTotal
+addlocal_x.log op UnregisterSharedComponentProvider
+addlocal_x.log op ComponentUnregister
+addlocal_x.log op UnregisterSharedComponentProvider
+addlocal_x.log op ComponentUnregister
+addlocal_x.log op UnregisterSharedComponentProvider
+addlocal_x.log op ComponentUnregister
+addlocal_x.log op UnregisterSharedComponentProvider
+addlocal_x.log op ComponentUnregister
+addlocal_x.log op UnregisterSharedComponentProvider
+addlocal_x.log op ComponentUnregister
+addlocal_x.log op UnregisterSharedComponentProvider
+addlocal_x.log op ComponentUnregister
+addlocal_x.log op ActionStart
+addlocal_x.log op FeatureUnpublish
+addlocal_x.log note Note: 1: 1402 2: UNKNOWN\Installer\Features\77E696D4E69600540800000000000010 3: 2 
+addlocal_x.log op FeatureUnpublish
+addlocal_x.log note Note: 1: 1402 2: UNKNOWN\Installer\Features\77E696D4E69600540800000000000010 3: 2 
+addlocal_x.log op ActionStart
+addlocal_x.log op ProgressTotal
+addlocal_x.log op RegOpenKey
+addlocal_x.log op RegRemoveValue
+addlocal_x.log op RegOpenKey
+addlocal_x.log op RegRemoveValue
+addlocal_x.log op RegOpenKey
+addlocal_x.log op RegRemoveValue
+addlocal_x.log op RegRemoveValue
+addlocal_x.log op RegRemoveValue
+addlocal_x.log op RegRemoveValue
+addlocal_x.log op RegRemoveValue
+addlocal_x.log op RegRemoveValue
+addlocal_x.log op RegRemoveValue
+addlocal_x.log op RegRemoveValue
+addlocal_x.log op RegRemoveValue
+addlocal_x.log op RegRemoveValue
+addlocal_x.log op RegRemoveValue
+addlocal_x.log op RegRemoveValue
+addlocal_x.log op RegRemoveValue
+addlocal_x.log op RegRemoveValue
+addlocal_x.log op RegRemoveValue
+addlocal_x.log op RegOpenKey
+addlocal_x.log op RegRemoveKey
+addlocal_x.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\SOFTWARE\MinwineFixture\Owned 3: 2 
+addlocal_x.log op RegOpenKey
+addlocal_x.log op ActionStart
+addlocal_x.log op ProgressTotal
+addlocal_x.log op SetTargetFolder
+addlocal_x.log op FileRemove
+addlocal_x.log note Note: 1: 2318 2:  
+addlocal_x.log note Note: 1: 2318 2:  
+addlocal_x.log op SetTargetFolder
+addlocal_x.log op FileRemove
+addlocal_x.log note Note: 1: 2318 2:  
+addlocal_x.log note Note: 1: 2318 2:  
+addlocal_x.log op SetTargetFolder
+addlocal_x.log op FileRemove
+addlocal_x.log note Note: 1: 2318 2:  
+addlocal_x.log note Note: 1: 2318 2:  
+addlocal_x.log op FileRemove
+addlocal_x.log note Note: 1: 2318 2:  
+addlocal_x.log note Note: 1: 2318 2:  
+addlocal_x.log op FileRemove
+addlocal_x.log note Note: 1: 2318 2:  
+addlocal_x.log op ActionStart
+addlocal_x.log op CleanupConfigData
+addlocal_x.log op RegisterPatchOrder
+addlocal_x.log note Note: 1: 1402 2: UNKNOWN\Installer\Products\77E696D4E69600540800000000000010\Patches 3: 2 
+addlocal_x.log op RegisterPatchOrder
+addlocal_x.log op CleanupConfigData
+addlocal_x.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products\77E696D4E69600540800000000000010\Patches 3: 2 
+addlocal_x.log op End
+addlocal_x.log note Note: 1: 2265 2:  3: -2147287035 
+addlocal_x.log note Note: 1: 2265 2:  3: -2147287035 
+addlocal_x.log note Note: 1: 2318 2:  
+addlocal_x.log note Note: 1: 2318 2:  
+addlocal_x.log note Note: 1: 2318 2:  
+addlocal_x.log Action ended InstallFinalize. Return value 1.
+addlocal_x.log Action ended INSTALL. Return value 1.
+addlocal_x.log property(S) ProductCode = {4D696E77-696E-4500-8000-000000000001}
+addlocal_x.log property(S) UpgradeCode = {4D696E77-696E-4500-8000-0000000000FF}
+addlocal_x.log property(S) ProductLanguage = 1033
+addlocal_x.log property(S) ALLUSERS = 1
+addlocal_x.log property(S) SecureCustomProperties = RELATED
+addlocal_x.log property(S) TARGETDIR = D:\
+addlocal_x.log property(S) ProgramFiles64Folder = <PF>\
+addlocal_x.log property(S) INSTALLDIR = <PF>\Minwine Fixture\
+addlocal_x.log property(S) DATADIR = <PF>\Minwine Fixture\Data Set\
+addlocal_x.log property(S) GREETING = Hello from Minwine Fixture
+addlocal_x.log property(S) ARCH = AMD64
+addlocal_x.log property(S) MAJOR = #10
+addlocal_x.log property(S) MsiLogFileLocation = <SRC>\addlocal_x.log
+addlocal_x.log property(S) PackageCode = {4D696E77-696E-4500-8000-0000000000AA}
+addlocal_x.log property(S) ProductState = 5
+addlocal_x.log property(S) REMOVE = ALL
+addlocal_x.log property(S) CURRENTDIRECTORY = <SRC>
+addlocal_x.log property(S) VersionMsi = 5.00
+addlocal_x.log property(S) VersionNT = 603
+addlocal_x.log property(S) VersionNT64 = 603
+addlocal_x.log property(S) WindowsBuild = 9600
+addlocal_x.log property(S) ServicePackLevel = 0
+addlocal_x.log property(S) MsiNTProductType = 3
+addlocal_x.log property(S) MsiAMD64 = 25
+addlocal_x.log property(S) Msix64 = 25
+addlocal_x.log property(S) Intel = 25
+addlocal_x.log property(S) AdminUser = 1
+addlocal_x.log property(S) MsiRunningElevated = 1
+addlocal_x.log property(S) Privileged = 1
+addlocal_x.log property(S) Installed = 00:00:00
+addlocal_x.log property(S) DATABASE = <WIN>\Installer\<cached>.msi
+addlocal_x.log property(S) OriginalDatabase = <SRC>\m11_msi_install.msi
+addlocal_x.log property(S) UILevel = 2
+addlocal_x.log property(S) Preselected = 1
+addlocal_x.log property(S) ACTION = INSTALL
+addlocal_x.log property(S) ROOTDRIVE = D:\
+addlocal_x.log property(S) CostingComplete = 1
+addlocal_x.log property(S) OutOfDiskSpace = 0
+addlocal_x.log property(S) INSTALLLEVEL = 1
+addlocal_x.log note Note: 1: 1724 
+addlocal_x.log note Note: 1: 2205 2:  3: Error 
+addlocal_x.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1724 
+addlocal_x.log note Note: 1: 2205 2:  3: Error 
+addlocal_x.log note Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1709 
+addlocal_x.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+addlocal_x.log note Note: 1: 2265 2:  3: -2147287035 
+addlocal_x.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+addlocal_x.left.diff + HKLM64\SOFTWARE\MinwineFixture
+addlocal_x.left.diff + HKLM64\SOFTWARE\MinwineFixture\Plus
+addlocal_x.left.diff.changes 2
+errors.missing_package 2
+errors.null_package 87
+errors.unknown_product_state -1
+errors.bad_product_state -2
+errors.configure_absent 1605
+errors.msiexec_x_absent.exit 1605
+errors.msiexec_x_absent.log encoding utf-16
+errors.msiexec_x_absent.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+errors.msiexec_x_absent.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+errors.msiexec_i_missing.exit 1619
+errors.msiexec_i_missing.log encoding utf-16
+errors.msiexec_i_missing.log note Note: 1: 2203 2: <SRC>\missing.msi 3: -2147287038 
+errors.msiexec_i_missing.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+errors.msiexec_i_missing.log note Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+END
