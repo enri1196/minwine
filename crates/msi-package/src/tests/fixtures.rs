@@ -204,3 +204,411 @@ fn guest_case_queries() {
     assert_eq!(run("SELECT `Name`, `Data` FROM `Binary` ORDER BY `Name`", &[]).len(), 2);
     assert_eq!(p.stream("Binary.Blob").unwrap(), blob());
 }
+
+/// The files of the install fixture's cabinet: (File key, bytes). The
+/// File table names `broken.txt` too, which the cabinet leaves out, so an
+/// install that takes its component (`FAIL=1`) fails while running the
+/// script and rolls back.
+pub(crate) fn install_files() -> Vec<(&'static str, Vec<u8>)> {
+    vec![
+        ("app.txt", b"minwine fixture app\r\n".to_vec()),
+        ("readme.txt", b"Read me.\r\n".to_vec()),
+        ("data.bin", (0..5000u32).map(|i| (i * 13 % 256) as u8).collect()),
+        ("legacy.txt", b"32-bit component\r\n".to_vec()),
+        ("extra.txt", b"extra feature\r\n".to_vec()),
+    ]
+}
+
+/// The GUIDs of the install fixture: `{4D696E77-696E-4500-8000-0000000000xx}`.
+pub(crate) fn fixture_guid(last: u8) -> String {
+    format!("{{4D696E77-696E-4500-8000-0000000000{last:02X}}}")
+}
+
+/// The install fixture (D891): a per-machine x64 package that installs
+/// files from an embedded cabinet, registry values of every Registry
+/// table form in the 64-bit and 32-bit views, and runs the engine's own
+/// custom action types (19, 35, 51), AppSearch's raw registry search, a
+/// launch condition and an Upgrade row. Native Windows installs it in the
+/// observation probe `m11_msi_install_probe.c`; minwine's engine installs
+/// it in 3e. Its bytes are the same on every run.
+pub(crate) fn install_package() -> Vec<u8> {
+    let mut db = msi::Package::create(PackageType::Installer, Cursor::new(Vec::new())).unwrap();
+    {
+        let info = db.summary_info_mut();
+        info.set_title("Installation Database");
+        info.set_subject("Minwine Fixture");
+        info.set_author("minwine");
+        info.set_arch("x64");
+        info.set_languages(&[LanguageId::from(1033)]);
+        info.set_page_count(500);
+        info.set_word_count(2);
+        info.set_creating_application("msi-package fixtures");
+        info.set_creation_time(UNIX_EPOCH + Duration::from_secs(1_700_000_000));
+        info.set_uuid(uuid::Uuid::parse_str(&fixture_guid(0xAA)).unwrap());
+    }
+    let s = |v: &str| Value::from(v);
+    let n = || Value::Null;
+    let i = |v: i32| Value::Int(v);
+    let id = |name: &str, len| Column::build(name).primary_key().id_string(len);
+    let table = |db: &mut msi::Package<Cursor<Vec<u8>>>, name: &str, columns: Vec<Column>, rows: Vec<Vec<Value>>| {
+        db.create_table(name, columns).unwrap();
+        if !rows.is_empty() {
+            db.insert_rows(rows.into_iter().fold(Insert::into(name), Insert::row)).unwrap();
+        }
+    };
+    let sequence = || {
+        vec![
+            id("Action", 72),
+            Column::build("Condition").nullable().string(255),
+            Column::build("Sequence").nullable().int16(),
+        ]
+    };
+    let props = [
+        ("ProductCode", fixture_guid(0x01)),
+        ("UpgradeCode", fixture_guid(0xFF)),
+        ("ProductName", "Minwine Fixture".into()),
+        ("ProductVersion", "1.2.3".into()),
+        ("ProductLanguage", "1033".into()),
+        ("Manufacturer", "minwine".into()),
+        ("ALLUSERS", "1".into()),
+        ("SecureCustomProperties", "RELATED".into()),
+    ];
+    table(
+        &mut db,
+        "Property",
+        vec![id("Property", 72), Column::build("Value").localizable().text_string(0)],
+        props.iter().map(|(k, v)| vec![s(k), s(v)]).collect(),
+    );
+    table(
+        &mut db,
+        "Directory",
+        vec![
+            id("Directory", 72),
+            Column::build("Directory_Parent").nullable().id_string(72),
+            Column::build("DefaultDir").localizable().string(255),
+        ],
+        vec![
+            vec![s("TARGETDIR"), n(), s("SourceDir")],
+            vec![s("ProgramFiles64Folder"), s("TARGETDIR"), s(".")],
+            vec![s("INSTALLDIR"), s("ProgramFiles64Folder"), s("MinFix|Minwine Fixture")],
+            vec![s("DATADIR"), s("INSTALLDIR"), s("data")],
+        ],
+    );
+    table(
+        &mut db,
+        "Feature",
+        vec![
+            id("Feature", 38),
+            Column::build("Feature_Parent").nullable().id_string(38),
+            Column::build("Title").nullable().localizable().text_string(64),
+            Column::build("Description").nullable().localizable().text_string(255),
+            Column::build("Display").nullable().int16(),
+            Column::build("Level").int16(),
+            Column::build("Directory_").nullable().id_string(72),
+            Column::build("Attributes").int16(),
+        ],
+        vec![
+            vec![s("Main"), n(), s("Main"), s("Installed by default"), i(1), i(1), s("INSTALLDIR"), i(0)],
+            vec![s("Extra"), n(), s("Extra"), s("Above INSTALLLEVEL"), i(2), i(3), n(), i(0)],
+        ],
+    );
+    // 256 is msidbComponentAttributes64bit, 4 msidbComponentAttributesRegistryKeyPath.
+    let comp = |name: &str, guid: u8, dir: &str, attrs: i32, cond: Option<&str>, key: &str| {
+        vec![s(name), s(&fixture_guid(guid)), s(dir), i(attrs), cond.map_or(Value::Null, s), s(key)]
+    };
+    table(
+        &mut db,
+        "Component",
+        vec![
+            id("Component", 72),
+            Column::build("ComponentId").nullable().string(38),
+            Column::build("Directory_").id_string(72),
+            Column::build("Attributes").int16(),
+            Column::build("Condition").nullable().string(255),
+            Column::build("KeyPath").nullable().id_string(72),
+        ],
+        vec![
+            comp("Core", 0xC1, "INSTALLDIR", 256, None, "app.txt"),
+            comp("Legacy", 0xC2, "INSTALLDIR", 4, None, "LegacyView"),
+            comp("Data", 0xC3, "DATADIR", 256, None, "data.bin"),
+            comp("Broken", 0xC4, "INSTALLDIR", 256, Some("FAIL"), "broken.txt"),
+            comp("Extra", 0xC5, "INSTALLDIR", 256, None, "extra.txt"),
+            comp("LegacyFile", 0xC6, "INSTALLDIR", 0, None, "legacy.txt"),
+        ],
+    );
+    table(
+        &mut db,
+        "FeatureComponents",
+        vec![id("Feature_", 38), id("Component_", 72)],
+        [
+            ("Main", "Core"),
+            ("Main", "Legacy"),
+            ("Main", "Data"),
+            ("Main", "Broken"),
+            ("Main", "LegacyFile"),
+            ("Extra", "Extra"),
+        ]
+        .iter()
+        .map(|(f, c)| vec![s(f), s(c)])
+        .collect(),
+    );
+    let sizes: std::collections::BTreeMap<&str, usize> = install_files().iter().map(|(k, b)| (*k, b.len())).collect();
+    let file = |key: &str, comp: &str, name: &str, seq: i32| {
+        let size = sizes.get(key).copied().unwrap_or(10) as i32;
+        vec![s(key), s(comp), s(name), i(size), n(), n(), i(0), i(seq)]
+    };
+    table(
+        &mut db,
+        "File",
+        vec![
+            id("File", 72),
+            Column::build("Component_").id_string(72),
+            Column::build("FileName").localizable().string(255),
+            Column::build("FileSize").int32(),
+            Column::build("Version").nullable().string(72),
+            Column::build("Language").nullable().string(20),
+            Column::build("Attributes").nullable().int16(),
+            Column::build("Sequence").int32(),
+        ],
+        vec![
+            file("app.txt", "Core", "app.txt", 1),
+            file("readme.txt", "Core", "readme.txt|Read Me.txt", 2),
+            file("data.bin", "Data", "data.bin", 3),
+            file("legacy.txt", "LegacyFile", "legacy.txt", 4),
+            file("broken.txt", "Broken", "broken.txt", 5),
+            file("extra.txt", "Extra", "extra.txt", 6),
+        ],
+    );
+    table(
+        &mut db,
+        "Media",
+        vec![
+            Column::build("DiskId").primary_key().int16(),
+            Column::build("LastSequence").int32(),
+            Column::build("DiskPrompt").nullable().localizable().text_string(64),
+            Column::build("Cabinet").nullable().string(255),
+            Column::build("VolumeLabel").nullable().text_string(32),
+            Column::build("Source").nullable().string(72),
+        ],
+        vec![vec![i(1), i(6), n(), s("#fixture.cab"), n(), n()]],
+    );
+    let reg = |key: &str, root: i32, path: &str, name: Option<&str>, value: Option<&str>, comp: &str| {
+        vec![s(key), i(root), s(path), name.map_or(Value::Null, s), value.map_or(Value::Null, s), s(comp)]
+    };
+    let k = r"SOFTWARE\MinwineFixture";
+    table(
+        &mut db,
+        "Registry",
+        vec![
+            id("Registry", 72),
+            Column::build("Root").int16(),
+            Column::build("Key").localizable().string(255),
+            Column::build("Name").nullable().localizable().string(255),
+            Column::build("Value").nullable().localizable().text_string(0),
+            Column::build("Component_").id_string(72),
+        ],
+        vec![
+            reg("RegDefault", 2, k, None, Some("default"), "Core"),
+            reg("RegVersion", 2, k, Some("Version"), Some("[ProductVersion]"), "Core"),
+            reg("RegCount", 2, k, Some("Count"), Some("#42"), "Core"),
+            reg("RegBinary", 2, k, Some("Binary"), Some("#x0102FF"), "Core"),
+            reg("RegExpand", 2, k, Some("Expand"), Some("#%[ProgramFiles64Folder]x"), "Core"),
+            reg("RegMulti", 2, k, Some("Multi"), Some("one[~]two[~]three"), "Core"),
+            reg("RegHash", 2, k, Some("Hash"), Some("##literal"), "Core"),
+            reg("RegArch", 2, k, Some("Arch"), Some("[ARCH]"), "Core"),
+            reg("RegMajor", 2, k, Some("Major"), Some("[MAJOR]"), "Core"),
+            reg("RegGreeting", 2, k, Some("Greeting"), Some("[GREETING]"), "Core"),
+            reg("RegDataDir", 2, k, Some("DataDir"), Some("[DATADIR]"), "Core"),
+            reg("RegAppPath", 2, k, Some("AppPath"), Some("[#app.txt]"), "Core"),
+            reg("RegCompDir", 2, k, Some("CoreDir"), Some("[$Core]"), "Core"),
+            reg("RegRelated", 2, k, Some("Related"), Some("[RELATED]"), "Core"),
+            reg("RegAllUsers", -1, r"Software\MinwineFixture\Auto", Some("Where"), Some("[ALLUSERS]"), "Core"),
+            reg("RegOwned", 2, r"SOFTWARE\MinwineFixture\Owned", Some("-"), None, "Core"),
+            reg("RegPlus", 2, r"SOFTWARE\MinwineFixture\Plus", Some("+"), None, "Core"),
+            reg("LegacyView", 2, k, Some("View"), Some("32"), "Legacy"),
+            reg("ExtraReg", 2, k, Some("Extra"), Some("1"), "Extra"),
+        ],
+    );
+    table(
+        &mut db,
+        "CustomAction",
+        vec![
+            id("Action", 72),
+            Column::build("Type").int16(),
+            Column::build("Source").nullable().id_string(72),
+            Column::build("Target").nullable().string(255),
+        ],
+        vec![
+            vec![s("SetGreeting"), i(51), s("GREETING"), s("Hello from [ProductName]")],
+            vec![s("SetDataDir"), i(35), s("DATADIR"), s("[INSTALLDIR]Data Set")],
+            vec![s("StopIt"), i(19), n(), s("Stopped by STOP: [ProductName].")],
+        ],
+    );
+    table(
+        &mut db,
+        "LaunchCondition",
+        vec![
+            Column::build("Condition").primary_key().string(255),
+            Column::build("Description").localizable().text_string(255),
+        ],
+        vec![vec![s("NOT BLOCK"), s("Blocked: [ProductName].")]],
+    );
+    table(
+        &mut db,
+        "Upgrade",
+        vec![
+            Column::build("UpgradeCode").primary_key().string(38),
+            Column::build("VersionMin").primary_key().nullable().string(20),
+            Column::build("VersionMax").primary_key().nullable().string(20),
+            Column::build("Language").primary_key().nullable().string(255),
+            Column::build("Attributes").primary_key().int32(),
+            Column::build("Remove").nullable().string(255),
+            Column::build("ActionProperty").id_string(72),
+        ],
+        // 2 msidbUpgradeAttributesOnlyDetect, 256 VersionMinInclusive.
+        vec![vec![s(&fixture_guid(0xFF)), s("0.0.1"), n(), n(), i(258), n(), s("RELATED")]],
+    );
+    table(
+        &mut db,
+        "AppSearch",
+        vec![id("Property", 72), id("Signature_", 72)],
+        vec![vec![s("ARCH"), s("ArchSig")], vec![s("MAJOR"), s("MajorSig")]],
+    );
+    // Type 2 is msidbLocatorTypeRawValue, 16 msidbLocatorType64bit.
+    table(
+        &mut db,
+        "RegLocator",
+        vec![
+            id("Signature_", 72),
+            Column::build("Root").int16(),
+            Column::build("Key").string(255),
+            Column::build("Name").nullable().string(255),
+            Column::build("Type").nullable().int16(),
+        ],
+        vec![
+            vec![
+                s("ArchSig"),
+                i(2),
+                s(r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+                s("PROCESSOR_ARCHITECTURE"),
+                i(2),
+            ],
+            vec![
+                s("MajorSig"),
+                i(2),
+                s(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"),
+                s("CurrentMajorVersionNumber"),
+                i(18),
+            ],
+        ],
+    );
+    table(
+        &mut db,
+        "Signature",
+        vec![
+            id("Signature", 72),
+            Column::build("FileName").string(255),
+            Column::build("MinVersion").nullable().string(20),
+            Column::build("MaxVersion").nullable().string(20),
+            Column::build("MinSize").nullable().int32(),
+            Column::build("MaxSize").nullable().int32(),
+            Column::build("MinDate").nullable().int32(),
+            Column::build("MaxDate").nullable().int32(),
+            Column::build("Languages").nullable().string(255),
+        ],
+        Vec::new(),
+    );
+    let seq = |rows: &[(&str, Option<&str>, i32)]| -> Vec<Vec<Value>> {
+        rows.iter().map(|(a, c, q)| vec![s(a), c.map_or(Value::Null, s), i(*q)]).collect()
+    };
+    table(
+        &mut db,
+        "InstallUISequence",
+        sequence(),
+        seq(&[
+            ("FindRelatedProducts", None, 25),
+            ("AppSearch", None, 50),
+            ("LaunchConditions", None, 100),
+            ("CostInitialize", None, 800),
+            ("FileCost", None, 900),
+            ("CostFinalize", None, 1000),
+            ("ExecuteAction", None, 1300),
+        ]),
+    );
+    table(
+        &mut db,
+        "InstallExecuteSequence",
+        sequence(),
+        seq(&[
+            ("FindRelatedProducts", None, 25),
+            ("AppSearch", None, 50),
+            ("LaunchConditions", None, 100),
+            ("ValidateProductID", None, 700),
+            ("CostInitialize", None, 800),
+            ("FileCost", None, 900),
+            ("SetGreeting", None, 950),
+            ("CostFinalize", None, 1000),
+            ("SetDataDir", Some("NOT Installed"), 1001),
+            ("InstallValidate", None, 1400),
+            ("InstallInitialize", None, 1500),
+            ("RemoveExistingProducts", None, 1501),
+            ("ProcessComponents", None, 1600),
+            ("UnpublishFeatures", None, 1800),
+            ("RemoveRegistryValues", None, 2600),
+            ("RemoveFiles", None, 3500),
+            ("InstallFiles", None, 4000),
+            ("StopIt", Some("STOP"), 4500),
+            ("WriteRegistryValues", None, 5000),
+            ("RegisterUser", None, 6000),
+            ("RegisterProduct", None, 6100),
+            ("PublishFeatures", None, 6300),
+            ("PublishProduct", None, 6400),
+            ("InstallFinalize", None, 6600),
+        ]),
+    );
+    let files = install_files();
+    let entries: Vec<(&str, &[u8])> = files.iter().map(|(k, b)| (*k, b.as_slice())).collect();
+    db.write_stream("fixture.cab").unwrap().write_all(&redist::fixture::stored(&entries)).unwrap();
+    let mut bytes = db.into_inner().unwrap().into_inner();
+    zero_root_times(&mut bytes);
+    bytes
+}
+
+fn install_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/msi/install.msi")
+}
+
+#[test]
+fn install_fixture() {
+    let built = install_package();
+    assert_eq!(built, install_package(), "the package must be the same on every build");
+    if std::env::var_os("MSI_WRITE_FIXTURES").is_some() {
+        std::fs::create_dir_all(install_path().parent().unwrap()).unwrap();
+        std::fs::write(install_path(), &built).unwrap();
+        return;
+    }
+    let have = std::fs::read(install_path()).unwrap_or_else(|e| panic!("{}: {e}", install_path().display()));
+    assert!(
+        have == built,
+        "install.msi differs from what the test makes: MSI_WRITE_FIXTURES=1 cargo test -p msi-package fixtures"
+    );
+}
+
+/// The reader sees what the install fixture says: every file but
+/// `broken.txt` in the embedded cabinet, and the directories resolved.
+#[test]
+fn install_fixture_reads_back() {
+    let mut p = crate::Package::open(install_package()).unwrap();
+    let dirs = p.directories(&|_| None).unwrap();
+    let rows = p.files(&dirs).unwrap();
+    let data = rows.iter().find(|f| f.key == "data.bin").unwrap();
+    assert_eq!(data.target, ["SourceDir", "Minwine Fixture", "data", "data.bin"]);
+    let present: Vec<crate::File> = rows.iter().filter(|f| f.key != "broken.txt").cloned().collect();
+    let mut got = p.extract(&present).unwrap();
+    got.sort();
+    let mut want: Vec<(String, Vec<u8>)> = install_files().into_iter().map(|(k, b)| (k.to_string(), b)).collect();
+    want.sort();
+    assert_eq!(got, want);
+    let broken: Vec<crate::File> = rows.into_iter().filter(|f| f.key == "broken.txt").collect();
+    assert!(p.extract(&broken).is_err());
+}

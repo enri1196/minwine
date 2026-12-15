@@ -141,3 +141,15 @@ mov eax, 99                          ; not reached
 add rsp, 0xD8
 ret
 ```
+
+## `msi/install.msi`
+
+Installer slice 3d's install fixture (D891): a per-machine x64 Windows
+Installer package with an embedded cabinet, Registry rows of every value
+form in both registry views, custom actions of types 19, 35 and 51, raw
+`RegLocator` searches, a launch condition and a detect-only `Upgrade` row.
+`crates/msi-package/src/tests/fixtures.rs` builds it; write it with
+`MSI_WRITE_FIXTURES=1 cargo test -p msi-package fixtures`. A plain
+`cargo test -p msi-package` fails when the committed file differs. The
+native probe `tests/guest-progs/m11_msi_install_probe.c` installs it on
+Windows (`m11-three-games-windows.yml`).

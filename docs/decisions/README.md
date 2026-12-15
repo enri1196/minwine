@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-878 entries: 867 active, 11 superseded.
+879 entries: 868 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -903,5 +903,6 @@ is in `claude.md`, section "Decisions".
 | D888 | msi-engine is no_std without alloc and follows the documented grammars, with inferred rules marked | active | M11 | — | — | [D888-msi-engine-is-no-std-without-alloc-and-follows-the-documented-grammars-with-inferred-rules-marked.md](D888-msi-engine-is-no-std-without-alloc-and-follows-the-documented-grammars-with-inferred-rules-marked.md) |
 | D889 | MSI SQL is parsed on the host by sqlparser 0.64.0 and evaluated over msi-package's tables | active | M11 | — | — | [D889-msi-sql-is-parsed-on-the-host-by-sqlparser-and-evaluated-over-msi-package-tables.md](D889-msi-sql-is-parsed-on-the-host-by-sqlparser-and-evaluated-over-msi-package-tables.md) |
 | D890 | msi.dll slice 3c is read-only, with the documented database, view, record and summary functions; its test package is written by an msi-package test | active | M11 | — | — | [D890-msi-dll-slice-3c-is-read-only-with-the-documented-database-view-record-and-summary-functions.md](D890-msi-dll-slice-3c-is-read-only-with-the-documented-database-view-record-and-summary-functions.md) |
+| D891 | M11 installer slice 3d: the install runs the execute sequence as a script with rollback, takes product registration from a native probe, and is tested on an msi-package fixture | active | M11 | — | — | [D891-m11-installer-slice-3d-runs-the-execute-sequence-as-a-script-with-rollback-observes-registration-natively-and-tests-on-an-msi-package-fixture.md](D891-m11-installer-slice-3d-runs-the-execute-sequence-as-a-script-with-rollback-observes-registration-natively-and-tests-on-an-msi-package-fixture.md) |
 
 <!-- index:end -->

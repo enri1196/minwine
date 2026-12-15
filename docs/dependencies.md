@@ -214,6 +214,10 @@ requires 0.16 (D886).
 Its one dependency, `log` 0.4.34 (crate SHA-256 in `Cargo.lock`), was already in `Cargo.lock`, so
 the closure adds one package.
 
+`uuid` 1.29.3 (§1i, already in the `msi` closure) is also a direct dev-dependency of
+`msi-package`, pinned `=1.29.3` with no default features: the install fixture's package code
+goes through `SummaryInfo::set_uuid` (D891). It adds no package to `Cargo.lock`.
+
 ## 1e. CI-only test inputs (D477, D511)
 
 Downloaded only inside a GitHub Actions job, never on a development host,

@@ -14,6 +14,7 @@ sqlparser.workspace = true
 
 [dev-dependencies]
 redist = { workspace = true, features = ["fixtures"] }
+uuid.workspace = true
 
 [lints]
 workspace = true
