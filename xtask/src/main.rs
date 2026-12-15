@@ -141,7 +141,7 @@ Checks
                                               build in <steam root>/compatibilitytools.d/minwine; restart Steam;
                                               install takes only a release guest DLL set, status names its profile
                                               and commit (D821)
-  package [--allow-dirty]                     a tarball for outside testers (D823): release host binaries and guest DLLs
+  package [--allow-dirty] [--label NAME]      a tarball for outside testers (D823): release host binaries and guest DLLs
                                               built with build paths remapped, laid out as compat-tool's folder with a
                                               glibc-checking bin/minwine, README, notices and every third-party licence;
                                               scanned for private values; target/package/minwine-<commit>-x86_64.tar.xz

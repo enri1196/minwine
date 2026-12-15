@@ -1,4 +1,4 @@
-//! `cargo xtask package [--allow-dirty]` and `cargo xtask package-check
+//! `cargo xtask package [--allow-dirty] [--label NAME]` and `cargo xtask package-check
 //! [TARBALL]` (D823): minwine as a tarball for outside testers.
 //!
 //! `package` builds the release host binaries and a release guest DLL set
@@ -49,10 +49,16 @@ const ALLOWED_NEEDED: [&str; 7] =
 
 pub fn run(root: &Path, args: &[String]) -> Result<()> {
     let mut allow_dirty = false;
-    for a in args {
+    let mut named: Option<String> = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
         match a.as_str() {
             "--allow-dirty" => allow_dirty = true,
-            other => return Err(format!("usage: package [--allow-dirty], not {other:?}")),
+            "--label" => {
+                let n = it.next().ok_or("package: --label needs a name")?;
+                named = Some(label_name(n)?.to_string());
+            }
+            other => return Err(format!("usage: package [--allow-dirty] [--label NAME], not {other:?}")),
         }
     }
     let src = Source::of(root)?;
@@ -65,10 +71,14 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     }
     let work = root.join(WORK);
     let home = PathBuf::from(std::env::var_os("HOME").ok_or("package: no HOME")?);
-    // D877: the label is the workspace version and this build's count.
+    // D877: the label is the workspace version and this build's count; D886:
+    // or the name given with --label, which leaves the count alone.
     let version = workspace_version(root)?;
     let count = read_count(&home, &version) + 1;
-    let label = package_label(&version, count, src.dirty);
+    let label = match &named {
+        Some(n) => named_label(&version, n, src.dirty),
+        None => package_label(&version, count, src.dirty),
+    };
     let name = format!("minwine-{label}-{ARCH}");
     let cargo_home = std::env::var_os("CARGO_HOME").map_or_else(|| home.join(".cargo"), PathBuf::from);
     let sysroot =
@@ -190,8 +200,11 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
             .arg(compattool::NAME),
     )?;
     std::fs::rename(&partial, &tarball).map_err(|e| format!("{}: {e}", tarball.display()))?;
-    // D877: the count goes up only for a package that was written.
-    util::write(&count_path(&home), &format!("{version} {count}\n"))?;
+    // D877: the count goes up only for a package that was written, and
+    // only for a counted one (D886).
+    if named.is_none() {
+        util::write(&count_path(&home), &format!("{version} {count}\n"))?;
+    }
     let sums = write_sums(&out)?;
     let packed = std::fs::metadata(&tarball).map_err(|e| e.to_string())?.len();
     let report = format!(
@@ -277,6 +290,31 @@ fn read_count(home: &Path, version: &str) -> u32 {
 /// from its commit.
 fn package_label(version: &str, count: u32, dirty: bool) -> String {
     if dirty { format!("{version}-{count}-dirty") } else { format!("{version}-{count}") }
+}
+
+/// A `--label` name (D886): lowercase ASCII letters, digits and inner
+/// hyphens, starting with a letter so that it never reads as a count, and
+/// not `dirty`.
+fn label_name(name: &str) -> Result<&str> {
+    let ok = name.len() <= 32
+        && name.starts_with(|c: char| c.is_ascii_lowercase())
+        && !name.ends_with('-')
+        && !name.contains("--")
+        && name != "dirty"
+        && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    if ok {
+        Ok(name)
+    } else {
+        Err(format!(
+            "package: --label {name:?} is not a label name: up to 32 lowercase letters, digits and hyphens, starting \
+             with a letter, not `dirty` (D886)"
+        ))
+    }
+}
+
+/// `<version>-<name>`, with D823's `-dirty` stamp (D886).
+fn named_label(version: &str, name: &str, dirty: bool) -> String {
+    if dirty { format!("{version}-{name}-dirty") } else { format!("{version}-{name}") }
 }
 
 /// The one package tarball of the latest count (D877).
@@ -1674,6 +1712,18 @@ pub fn check(root: &Path, args: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn labels_named_and_counted() {
+        assert_eq!(package_label("0.0.0", 3, false), "0.0.0-3");
+        assert_eq!(named_label("0.0.0", label_name("nvidia").unwrap(), false), "0.0.0-nvidia");
+        assert_eq!(named_label("0.0.0", "nvidia", true), "0.0.0-nvidia-dirty");
+        assert_eq!(label_name("rtx-4090"), Ok("rtx-4090"));
+        for bad in ["", "1", "7nvidia", "NVIDIA", "nv_idia", "nv.idia", "nvidia-", "nv--idia", "dirty", "-nvidia"] {
+            assert!(label_name(bad).is_err(), "{bad:?}");
+        }
+        assert!(label_name(&"a".repeat(33)).is_err());
+    }
 
     fn temp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("minwine-package-{name}-{}", std::process::id()));
