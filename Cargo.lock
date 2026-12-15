@@ -1408,6 +1408,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "msi-engine"
+version = "0.0.0"
+
+[[package]]
 name = "msi-package"
 version = "0.0.0"
 dependencies = [

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-875 entries: 864 active, 11 superseded.
+876 entries: 865 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -900,5 +900,6 @@ is in `claude.md`, section "Decisions".
 | D885 | The MSI reader uses the msi and cfb crates; cabinets stay on zune-inflate | active | M11 | D886 | — | [D885-msi-reader-crates.md](D885-msi-reader-crates.md) |
 | D886 | The MSI reader (installer slice 2) starts ahead of WoW64, in crates/msi-package (amends D874, D875, D885) | active | M11 | — | — | [D886-the-msi-reader-starts-ahead-of-wow64-in-crates-msi-package-amends-d874-d875-d885.md](D886-the-msi-reader-starts-ahead-of-wow64-in-crates-msi-package-amends-d874-d875-d885.md) |
 | D887 | The MSI engine (installer slice 3): msi.dll drives the install, the host reads the package through MinwineMsi | active | M11 | — | — | [D887-the-msi-engine-msi-dll-drives-the-install-and-the-host-reads-the-package-through-minwinemsi.md](D887-the-msi-engine-msi-dll-drives-the-install-and-the-host-reads-the-package-through-minwinemsi.md) |
+| D888 | msi-engine is no_std without alloc and follows the documented grammars, with inferred rules marked | active | M11 | — | — | [D888-msi-engine-is-no-std-without-alloc-and-follows-the-documented-grammars-with-inferred-rules-marked.md](D888-msi-engine-is-no-std-without-alloc-and-follows-the-documented-grammars-with-inferred-rules-marked.md) |
 
 <!-- index:end -->
