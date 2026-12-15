@@ -74,11 +74,14 @@ fn wide_class(c: u32) -> u32 {
     m
 }
 
-fn narrow(c: i32, mask: u32) -> i32 {
+/// The class bits of byte `c` in state `st`'s `LC_CTYPE` locale: bytes
+/// above 0x7F have classes only in a code page 1252 locale (r1
+/// `locale-os-isalpha-e4` 0 in the OS state's "C").
+fn narrow(st: State, c: i32, mask: u32) -> i32 {
     if (0..0x80).contains(&c) {
         return (class(c as u32) & mask) as i32;
     }
-    if (0x80..=0xff).contains(&c) && crate::locale::___lc_codepage_func() == 1252 {
+    if (0x80..=0xff).contains(&c) && crate::locale::codepage_in(st) == 1252 {
         let u = rtl::cp1252::to_unicode(c as u8);
         return (wide_class(u32::from(u)) & mask) as i32;
     }
@@ -105,68 +108,93 @@ pub fn init() {
     }
 }
 
-/// `const unsigned short *__pctype_func(void)`: the current locale's
-/// character-class table, indexable from -1 (EOF) to 255.
-#[unsafe(no_mangle)]
-pub extern "C" fn __pctype_func() -> u64 {
-    let table = if crate::locale::___lc_codepage_func() == 1252 { &PCTYPE_1252 } else { &PCTYPE_C };
+twin! {
+    /// `const unsigned short *__pctype_func(void)`: the current locale's
+    /// character-class table, indexable from -1 (EOF) to 255.
+    __pctype_func, _o___pctype_func => pctype_in() -> u64
+}
+
+fn pctype_in(st: State) -> u64 {
+    let table = if crate::locale::codepage_in(st) == 1252 { &PCTYPE_1252 } else { &PCTYPE_C };
     &table[128] as *const AtomicU16 as u64
 }
 
+/// Each narrow class function and its OS-mode twin, which reads the OS
+/// state's locale (D889).
 macro_rules! ctype {
-    ($($name:ident = $mask:expr;)*) => {$(
+    ($($name:ident, $o_name:ident = $mask:expr;)*) => {$(
         #[doc = concat!("`int ", stringify!($name), "(int c)`")]
         #[unsafe(no_mangle)]
         pub extern "C" fn $name(c: i32) -> i32 {
-            narrow(c, $mask)
+            narrow(State::App, c, $mask)
+        }
+
+        #[doc = concat!("`", stringify!($name), "`'s OS-mode twin: the OS state's locale (D889).")]
+        #[unsafe(no_mangle)]
+        pub extern "C" fn $o_name(c: i32) -> i32 {
+            narrow(State::Os, c, $mask)
         }
     )*};
 }
 
 ctype! {
-    isalpha = ALPHA;
-    isupper = UPPER;
-    islower = LOWER;
-    isdigit = DIGIT;
-    isxdigit = HEX;
-    isspace = SPACE;
-    ispunct = PUNCT;
-    isalnum = ALPHA | DIGIT;
-    isprint = BLANK | PUNCT | ALPHA | DIGIT;
-    isgraph = PUNCT | ALPHA | DIGIT;
-    iscntrl = CONTROL;
+    isalpha, _o_isalpha = ALPHA;
+    isupper, _o_isupper = UPPER;
+    islower, _o_islower = LOWER;
+    isdigit, _o_isdigit = DIGIT;
+    isxdigit, _o_isxdigit = HEX;
+    isspace, _o_isspace = SPACE;
+    ispunct, _o_ispunct = PUNCT;
+    isalnum, _o_isalnum = ALPHA | DIGIT;
+    isprint, _o_isprint = BLANK | PUNCT | ALPHA | DIGIT;
+    isgraph, _o_isgraph = PUNCT | ALPHA | DIGIT;
+    iscntrl, _o_iscntrl = CONTROL;
 }
 
-/// `int isblank(int c)`: space and tab.
-#[unsafe(no_mangle)]
-pub extern "C" fn isblank(c: i32) -> i32 {
-    if c == 0x09 { BLANK as i32 } else { narrow(c, BLANK) }
+twin! {
+    /// `int isblank(int c)`: space and tab.
+    isblank, _o_isblank => isblank_in(c: i32) -> i32
 }
 
-/// `int _isctype(int c, int mask)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _isctype(c: i32, mask: i32) -> i32 {
-    narrow(c, mask as u32)
+fn isblank_in(st: State, c: i32) -> i32 {
+    if c == 0x09 { BLANK as i32 } else { narrow(st, c, BLANK) }
 }
 
-/// `int tolower(int c)`
-#[unsafe(no_mangle)]
-pub extern "C" fn tolower(c: i32) -> i32 {
-    if (0x41..=0x5a).contains(&c) { c + 0x20 } else { case_byte(c, false) }
+twin! {
+    /// `int _isctype(int c, int mask)`
+    _isctype, _o__isctype => isctype_in(c: i32, mask: i32) -> i32
 }
 
-/// `int toupper(int c)`
-#[unsafe(no_mangle)]
-pub extern "C" fn toupper(c: i32) -> i32 {
-    if (0x61..=0x7a).contains(&c) { c - 0x20 } else { case_byte(c, true) }
+fn isctype_in(st: State, c: i32, mask: i32) -> i32 {
+    narrow(st, c, mask as u32)
 }
 
-fn case_byte(c: i32, upper: bool) -> i32 {
-    if !(128..=255).contains(&c) || crate::locale::___lc_codepage_func() != 1252 {
+twin! {
+    /// `int tolower(int c)`
+    tolower, _o_tolower => tolower_in(c: i32) -> i32
+}
+
+fn tolower_in(st: State, c: i32) -> i32 {
+    if (0x41..=0x5a).contains(&c) { c + 0x20 } else { case_byte(st, c, false) }
+}
+
+twin! {
+    /// `int toupper(int c)`
+    toupper, _o_toupper => toupper_in(c: i32) -> i32
+}
+
+fn toupper_in(st: State, c: i32) -> i32 {
+    if (0x61..=0x7a).contains(&c) { c - 0x20 } else { case_byte(st, c, true) }
+}
+
+/// A byte above 0x7F maps only in a code page 1252 locale (r1
+/// `locale-os-toupper-e4` 228 in the OS state's "C").
+fn case_byte(st: State, c: i32, upper: bool) -> i32 {
+    if !(128..=255).contains(&c) || crate::locale::codepage_in(st) != 1252 {
         return c;
     }
     let u = rtl::cp1252::to_unicode(c as u8);
-    let mapped = if upper { towupper(u) } else { towlower(u) };
+    let mapped = wide_case(st, u, upper);
     rtl::cp1252::from_unicode(mapped).map(i32::from).unwrap_or(c)
 }
 
@@ -182,9 +210,14 @@ pub extern "C" fn _toupper(c: i32) -> i32 {
     c - 0x20
 }
 
-/// `int iswctype(wint_t c, wctype_t mask)`
-#[unsafe(no_mangle)]
-pub extern "C" fn iswctype(c: u16, mask: u16) -> i32 {
+twin! {
+    /// `int iswctype(wint_t c, wctype_t mask)`: Unicode classes in every
+    /// locale, "C" included (r1 `locale-c-iswalpha-e4` and
+    /// `locale-c-o-iswalpha-e4` 1), so the twin reads no locale either.
+    iswctype, _o_iswctype => iswctype_in(c: u16, mask: u16) -> i32
+}
+
+fn iswctype_in(_st: State, c: u16, mask: u16) -> i32 {
     if c == 0xffff { 0 } else { (wide_class(u32::from(c)) & u32::from(mask)) as i32 }
 }
 
@@ -196,56 +229,79 @@ pub extern "C" fn wctype(name: u64) -> u16 {
     crt::classification::wctype(cstr(name))
 }
 
+/// Each wide class function and its OS-mode twin (D889).
 macro_rules! wctype {
-    ($($name:ident = $mask:expr;)*) => {$(
+    ($($name:ident, $o_name:ident = $mask:expr;)*) => {$(
         #[doc = concat!("`int ", stringify!($name), "(wint_t c)`")]
         #[unsafe(no_mangle)]
         pub extern "C" fn $name(c: u16) -> i32 {
-            iswctype(c, ($mask) as u16)
+            iswctype_in(State::App, c, ($mask) as u16)
+        }
+
+        #[doc = concat!("`", stringify!($name), "`'s OS-mode twin (D889).")]
+        #[unsafe(no_mangle)]
+        pub extern "C" fn $o_name(c: u16) -> i32 {
+            iswctype_in(State::Os, c, ($mask) as u16)
         }
     )*};
 }
 
 wctype! {
-    iswalpha = ALPHA;
-    iswupper = UPPER;
-    iswlower = LOWER;
-    iswdigit = DIGIT;
-    iswxdigit = HEX;
-    iswspace = SPACE;
-    iswpunct = PUNCT;
-    iswalnum = ALPHA | DIGIT;
-    iswprint = BLANK | PUNCT | ALPHA | DIGIT;
-    iswgraph = PUNCT | ALPHA | DIGIT;
-    iswcntrl = CONTROL;
+    iswalpha, _o_iswalpha = ALPHA;
+    iswupper, _o_iswupper = UPPER;
+    iswlower, _o_iswlower = LOWER;
+    iswdigit, _o_iswdigit = DIGIT;
+    iswxdigit, _o_iswxdigit = HEX;
+    iswspace, _o_iswspace = SPACE;
+    iswpunct, _o_iswpunct = PUNCT;
+    iswalnum, _o_iswalnum = ALPHA | DIGIT;
+    iswprint, _o_iswprint = BLANK | PUNCT | ALPHA | DIGIT;
+    iswgraph, _o_iswgraph = PUNCT | ALPHA | DIGIT;
+    iswcntrl, _o_iswcntrl = CONTROL;
 }
 
-/// `wint_t towlower(wint_t c)`
-#[unsafe(no_mangle)]
-pub extern "C" fn towlower(c: u16) -> u16 {
-    match char::from_u32(u32::from(c)) {
-        Some(ch) if c != 0xffff => {
-            let mut l = ch.to_lowercase();
-            match (l.next(), l.next()) {
-                (Some(x), None) if (x as u32) < 0x10000 => x as u32 as u16,
-                _ => c,
-            }
-        }
-        _ => c,
+twin! {
+    /// `wint_t towlower(wint_t c)`: the case mapping of state's
+    /// `LC_CTYPE` locale ([`wide_case`]).
+    towlower, _o_towlower => towlower_in(c: u16) -> u16
+}
+
+fn towlower_in(st: State, c: u16) -> u16 {
+    wide_case(st, c, false)
+}
+
+twin! {
+    /// `wint_t towupper(wint_t c)`: as `towlower`.
+    towupper, _o_towupper => towupper_in(c: u16) -> u16
+}
+
+fn towupper_in(st: State, c: u16) -> u16 {
+    wide_case(st, c, true)
+}
+
+/// The wide case mapping in state `st`'s `LC_CTYPE` locale (D889): in "C"
+/// only A to Z and a to z map (r1 `locale-c-towlower-c4` and
+/// `locale-c-o-towlower-c4` 196; `towupper` and the units above U+00FF
+/// inferred from them); in the other locales the Unicode simple mapping
+/// (partial: Windows uses its own NLS tables).
+pub fn wide_case(st: State, c: u16, upper: bool) -> u16 {
+    if crate::locale::state_in(st).get(2) == crt::locale::Locale::C {
+        return match c {
+            0x41..=0x5a if !upper => c + 0x20,
+            0x61..=0x7a if upper => c - 0x20,
+            _ => c,
+        };
     }
-}
-
-/// `wint_t towupper(wint_t c)`
-#[unsafe(no_mangle)]
-pub extern "C" fn towupper(c: u16) -> u16 {
-    match char::from_u32(u32::from(c)) {
-        Some(ch) if c != 0xffff => {
-            let mut u = ch.to_uppercase();
-            match (u.next(), u.next()) {
-                (Some(x), None) if (x as u32) < 0x10000 => x as u32 as u16,
-                _ => c,
-            }
-        }
+    let Some(ch) = char::from_u32(u32::from(c)).filter(|_| c != 0xffff) else { return c };
+    let pair = if upper {
+        let mut m = ch.to_uppercase();
+        (m.next(), m.next())
+    } else {
+        let mut m = ch.to_lowercase();
+        (m.next(), m.next())
+    };
+    match pair {
+        (Some(x), None) if (x as u32) < 0x10000 => x as u32 as u16,
         _ => c,
     }
 }
@@ -290,23 +346,34 @@ fn fold(a: &[u8], b: &[u8]) -> i32 {
 /// `_NLSCMPERROR`.
 const NLSCMPERROR: i32 = i32::MAX;
 
-/// `int _stricmp(const char *a, const char *b)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _stricmp(a: u64, b: u64) -> i32 {
+// The case-insensitive and collating compares and their OS-mode twins
+// (D888 moved them to the locale class; D889). Ours fold A to Z only and
+// collate by code unit in every locale (partial, as the plain functions:
+// r1 `locale-app-stricmp-e4-c4` 0 under de-DE, a locale ours lacks), so the
+// twins differ from the plain functions in their errno and handler only.
+twin! {
+    /// `int _stricmp(const char *a, const char *b)`
+    _stricmp, _o__stricmp => stricmp_in(a: u64, b: u64) -> i32
+}
+
+fn stricmp_in(st: State, a: u64, b: u64) -> i32 {
     if a == 0 || b == 0 {
-        return invalid::fail(NLSCMPERROR);
+        return invalid::fail_in(st, NLSCMPERROR);
     }
     fold(cstr(a), cstr(b))
 }
 
-/// `int _strnicmp(const char *a, const char *b, size_t n)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _strnicmp(a: u64, b: u64, n: u64) -> i32 {
+twin! {
+    /// `int _strnicmp(const char *a, const char *b, size_t n)`
+    _strnicmp, _o__strnicmp => strnicmp_in(a: u64, b: u64, n: u64) -> i32
+}
+
+fn strnicmp_in(st: State, a: u64, b: u64, n: u64) -> i32 {
     if n == 0 {
         return 0;
     }
     if a == 0 || b == 0 {
-        return invalid::fail(NLSCMPERROR);
+        return invalid::fail_in(st, NLSCMPERROR);
     }
     fold(bounded(a, n), bounded(b, n))
 }
@@ -440,9 +507,9 @@ pub extern "C" fn _strrev(s: u64) -> u64 {
 /// `_strlwr`/`_strupr` (D435): each byte through the locale's `tolower` or
 /// `toupper` (ASCII in the "C" locale, cp1252's letters in a 1252
 /// locale). A NULL string is an invalid parameter: NULL and `EINVAL`.
-fn map_case_in_place(s: u64, upper: bool) -> u64 {
+fn map_case_in_place(st: State, s: u64, upper: bool) -> u64 {
     if s == 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
     let mut p = s;
     loop {
@@ -450,7 +517,7 @@ fn map_case_in_place(s: u64, upper: bool) -> u64 {
         if c == 0 {
             return s;
         }
-        let m = if upper { toupper(i32::from(c)) } else { tolower(i32::from(c)) };
+        let m = if upper { toupper_in(st, i32::from(c)) } else { tolower_in(st, i32::from(c)) };
         if m != i32::from(c) {
             ptr::write_u8(p, m as u8);
         }
@@ -458,16 +525,22 @@ fn map_case_in_place(s: u64, upper: bool) -> u64 {
     }
 }
 
-/// `char *_strlwr(char *s)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _strlwr(s: u64) -> u64 {
-    map_case_in_place(s, false)
+twin! {
+    /// `char *_strlwr(char *s)`
+    _strlwr, _o__strlwr => strlwr_in(s: u64) -> u64
 }
 
-/// `char *_strupr(char *s)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _strupr(s: u64) -> u64 {
-    map_case_in_place(s, true)
+fn strlwr_in(st: State, s: u64) -> u64 {
+    map_case_in_place(st, s, false)
+}
+
+twin! {
+    /// `char *_strupr(char *s)`
+    _strupr, _o__strupr => strupr_in(s: u64) -> u64
+}
+
+fn strupr_in(st: State, s: u64) -> u64 {
+    map_case_in_place(st, s, true)
 }
 
 /// `int _ismbblead(unsigned int c)` (D435): nonzero (1) for a lead byte of
@@ -744,14 +817,17 @@ pub extern "C" fn _ismbcspace(c: u32) -> i32 {
     if crt::mbstring::mbc_space(c) { SPACE as i32 } else { 0 }
 }
 
-/// `wchar_t *_wcsupr(wchar_t *str)` (D796), Learn "_strupr, ..., _wcsupr":
-/// each unit through the locale's `towupper`, in place, the string
-/// returned. A NULL string is an invalid parameter: Learn says the
-/// original string (NULL) comes back with `EINVAL`.
-#[unsafe(no_mangle)]
-pub extern "C" fn _wcsupr(s: u64) -> u64 {
+twin! {
+    /// `wchar_t *_wcsupr(wchar_t *str)` (D796), Learn "_strupr, ..., _wcsupr":
+    /// each unit through the locale's `towupper`, in place, the string
+    /// returned. A NULL string is an invalid parameter: Learn says the
+    /// original string (NULL) comes back with `EINVAL`.
+    _wcsupr, _o__wcsupr => wcsupr_in(s: u64) -> u64
+}
+
+fn wcsupr_in(st: State, s: u64) -> u64 {
     if s == 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
     let p = GuestPtr::<u16>::new(s);
     let mut i = 0usize;
@@ -760,7 +836,7 @@ pub extern "C" fn _wcsupr(s: u64) -> u64 {
         if c == 0 {
             return s;
         }
-        let u = towupper(c);
+        let u = wide_case(st, c, true);
         if u != c {
             p.add(i).write(u);
         }
@@ -981,23 +1057,29 @@ pub extern "C" fn wcsncmp(a: u64, b: u64, n: u64) -> i32 {
     wcmp(a, b, n, false)
 }
 
-/// `int _wcsicmp(const wchar_t *a, const wchar_t *b)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _wcsicmp(a: u64, b: u64) -> i32 {
+twin! {
+    /// `int _wcsicmp(const wchar_t *a, const wchar_t *b)`: A to Z folded.
+    _wcsicmp, _o__wcsicmp => wcsicmp_in(a: u64, b: u64) -> i32
+}
+
+fn wcsicmp_in(st: State, a: u64, b: u64) -> i32 {
     if a == 0 || b == 0 {
-        return invalid::fail(NLSCMPERROR);
+        return invalid::fail_in(st, NLSCMPERROR);
     }
     wcmp(a, b, u64::MAX, true)
 }
 
-/// `int _wcsnicmp(const wchar_t *a, const wchar_t *b, size_t n)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _wcsnicmp(a: u64, b: u64, n: u64) -> i32 {
+twin! {
+    /// `int _wcsnicmp(const wchar_t *a, const wchar_t *b, size_t n)`
+    _wcsnicmp, _o__wcsnicmp => wcsnicmp_in(a: u64, b: u64, n: u64) -> i32
+}
+
+fn wcsnicmp_in(st: State, a: u64, b: u64, n: u64) -> i32 {
     if n == 0 {
         return 0;
     }
     if a == 0 || b == 0 {
-        return invalid::fail(NLSCMPERROR);
+        return invalid::fail_in(st, NLSCMPERROR);
     }
     wcmp(a, b, n, true)
 }
@@ -1131,12 +1213,11 @@ pub extern "C" fn _wcsrev(s: u64) -> u64 {
     s
 }
 
-/// `int _wcsicoll(const wchar_t *a, const wchar_t *b)` (D865): `_wcsicmp`'s
-/// order, as `wcscoll` is ordinal (D182); NULL is an invalid parameter
-/// (`_NLSCMPERROR`).
-#[unsafe(no_mangle)]
-pub extern "C" fn _wcsicoll(a: u64, b: u64) -> i32 {
-    _wcsicmp(a, b)
+twin! {
+    /// `int _wcsicoll(const wchar_t *a, const wchar_t *b)` (D865): `_wcsicmp`'s
+    /// order, as `wcscoll` is ordinal (D182); NULL is an invalid parameter
+    /// (`_NLSCMPERROR`).
+    _wcsicoll, _o__wcsicoll => wcsicmp_in(a: u64, b: u64) -> i32
 }
 
 twin! {
@@ -1158,13 +1239,16 @@ fn wcsdup_in(st: State, s: u64) -> u64 {
 
 // ------------------------------------------------ collation and error table (D182)
 
-/// `int wcscoll(const wchar_t *a, const wchar_t *b)`: ordinal in D107's
-/// locales ("C" order; the English locale's linguistic order is not
-/// implemented). NULL is an invalid parameter (`_NLSCMPERROR`).
-#[unsafe(no_mangle)]
-pub extern "C" fn wcscoll(a: u64, b: u64) -> i32 {
+twin! {
+    /// `int wcscoll(const wchar_t *a, const wchar_t *b)`: ordinal in D107's
+    /// locales ("C" order; the English locale's linguistic order is not
+    /// implemented). NULL is an invalid parameter (`_NLSCMPERROR`).
+    wcscoll, _o_wcscoll => wcscoll_in(a: u64, b: u64) -> i32
+}
+
+fn wcscoll_in(st: State, a: u64, b: u64) -> i32 {
     if a == 0 || b == 0 {
-        return invalid::fail(NLSCMPERROR);
+        return invalid::fail_in(st, NLSCMPERROR);
     }
     wcmp(a, b, u64::MAX, false)
 }
@@ -1189,14 +1273,18 @@ pub extern "C" fn wcsxfrm(dst: u64, src: u64, count: u64) -> u64 {
     ) as u64
 }
 
-/// `int strcoll(const char *a, const char *b)` (D764): byte order in every
-/// locale minwine has, as `wcscoll` is ordinal (the English locale's
-/// linguistic order is not implemented). NULL is an invalid parameter
-/// (`_NLSCMPERROR`).
-#[unsafe(no_mangle)]
-pub extern "C" fn strcoll(a: u64, b: u64) -> i32 {
+twin! {
+    /// `int strcoll(const char *a, const char *b)` (D764): byte order in every
+    /// locale minwine has, as `wcscoll` is ordinal (the English locale's
+    /// linguistic order is not implemented). NULL is an invalid parameter
+    /// (`_NLSCMPERROR`). The twin reports through the OS state (D889; it was
+    /// an alias of the plain function, against D154).
+    strcoll, _o_strcoll => strcoll_in(a: u64, b: u64) -> i32
+}
+
+fn strcoll_in(st: State, a: u64, b: u64) -> i32 {
     if a == 0 || b == 0 {
-        return invalid::fail(NLSCMPERROR);
+        return invalid::fail_in(st, NLSCMPERROR);
     }
     strcmp(a, b)
 }

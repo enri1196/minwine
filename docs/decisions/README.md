@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-876 entries: 865 active, 11 superseded.
+877 entries: 866 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -900,6 +900,7 @@ is in `claude.md`, section "Decisions".
 | D885 | The MSI reader uses the msi and cfb crates; cabinets stay on zune-inflate | active | M11 | — | — | [D885-msi-reader-crates.md](D885-msi-reader-crates.md) |
 | D886 | M11: the OS-mode on-exit twins `_o__initialize_onexit_table` and `_o__register_onexit_function` | active | M11 | D888 | — | [D886-m11-the-os-mode-onexit-twins-initialize-onexit-table-and-register-onexit-function.md](D886-m11-the-os-mode-onexit-twins-initialize-onexit-table-and-register-onexit-function.md) |
 | D887 | M11: the OS-mode twins of existing ucrtbase functions in five classes | active | M11 | D888 | — | [D887-m11-the-os-mode-twins-of-existing-ucrtbase-functions-in-five-classes.md](D887-m11-the-os-mode-twins-of-existing-ucrtbase-functions-in-five-classes.md) |
-| D888 | M11: native run r1 of the OS-twins probe applied (amends D674, D886, D887) | active | M11 | — | — | [D888-m11-native-run-r1-of-the-os-twins-probe-applied.md](D888-m11-native-run-r1-of-the-os-twins-probe-applied.md) |
+| D888 | M11: native run r1 of the OS-twins probe applied (amends D674, D886, D887) | active | M11 | D889 | — | [D888-m11-native-run-r1-of-the-os-twins-probe-applied.md](D888-m11-native-run-r1-of-the-os-twins-probe-applied.md) |
+| D889 | M11: the OS CRT state's locale, and the "C" locale's wide case mapping (amends D888) | active | M11 | — | — | [D889-m11-the-os-crt-locale-and-the-c-locale-wide-case-mapping.md](D889-m11-the-os-crt-locale-and-the-c-locale-wide-case-mapping.md) |
 
 <!-- index:end -->

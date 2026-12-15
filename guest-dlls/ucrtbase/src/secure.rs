@@ -124,15 +124,15 @@ bounded_s! {
 /// `_wcslwr_s` and `_wcsupr_s` (D865): `crt::secure::in_place`'s checks,
 /// then each unit through `towlower` or `towupper` in place, as `_wcsupr`
 /// (D796).
-fn wide_case_s(s: u64, size: u64, upper: bool) -> i32 {
+fn wide_case_s(st: State, s: u64, size: u64, upper: bool) -> i32 {
     let len = if s != 0 && size != 0 { bounded(s, size, 2) } else { 0 };
     if let Err(o) = secure::in_place(s != 0, size, len) {
-        return apply(State::App, o, s, 0, 2);
+        return apply(st, o, s, 0, 2);
     }
     let p = GuestPtr::<u16>::new(s);
     for i in 0..len as usize {
         let c = p.add(i).read();
-        let m = if upper { crate::string::towupper(c) } else { crate::string::towlower(c) };
+        let m = crate::string::wide_case(st, c, upper);
         if m != c {
             p.add(i).write(m);
         }
@@ -140,16 +140,23 @@ fn wide_case_s(s: u64, size: u64, upper: bool) -> i32 {
     0
 }
 
-/// `errno_t _wcslwr_s(wchar_t *str, size_t numberOfElements)` (D865)
-#[unsafe(no_mangle)]
-pub extern "C" fn _wcslwr_s(s: u64, size: u64) -> i32 {
-    wide_case_s(s, size, false)
+// The twins map in the OS state's locale and report through it (D889).
+twin! {
+    /// `errno_t _wcslwr_s(wchar_t *str, size_t numberOfElements)` (D865)
+    _wcslwr_s, _o__wcslwr_s => wcslwr_s_in(s: u64, size: u64) -> i32
 }
 
-/// `errno_t _wcsupr_s(wchar_t *str, size_t numberOfElements)` (D865)
-#[unsafe(no_mangle)]
-pub extern "C" fn _wcsupr_s(s: u64, size: u64) -> i32 {
-    wide_case_s(s, size, true)
+fn wcslwr_s_in(st: State, s: u64, size: u64) -> i32 {
+    wide_case_s(st, s, size, false)
+}
+
+twin! {
+    /// `errno_t _wcsupr_s(wchar_t *str, size_t numberOfElements)` (D865)
+    _wcsupr_s, _o__wcsupr_s => wcsupr_s_in(s: u64, size: u64) -> i32
+}
+
+fn wcsupr_s_in(st: State, s: u64, size: u64) -> i32 {
+    wide_case_s(st, s, size, true)
 }
 
 twin! {

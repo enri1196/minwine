@@ -118,57 +118,76 @@ twin! {
     _wtol, _o__wtol => wtoi_in(s: u64) -> i32
 }
 
-fn floating(s: u64, end: u64, wide: bool) -> f64 {
+/// The floating conversions. The decimal point is '.' in every locale ours
+/// has ("C" and English), so they read no locale (D889: r1
+/// `locale-os-strtod-1,5-x10` 10 in the OS state's "C"); the twins report
+/// through the OS state's errno and handler.
+fn floating(st: State, s: u64, end: u64, wide: bool) -> f64 {
     if end != 0 {
         ptr::write_u64(end, s);
     }
     if s == 0 {
-        return invalid::fail(0.0);
+        return invalid::fail_in(st, 0.0);
     }
     let r = if wide { strto::float(at16(s)) } else { strto::float(at8(s)) };
     if end != 0 && r.end > 0 {
         ptr::write_u64(end, s + r.end as u64 * if wide { 2 } else { 1 });
     }
     if r.range {
-        errno::set(ERANGE);
+        errno::set_in(st, ERANGE);
     }
     r.value
 }
 
-/// `double strtod(const char *s, char **end)`
-#[unsafe(no_mangle)]
-pub extern "C" fn strtod(s: u64, end: u64) -> f64 {
-    floating(s, end, false)
+twin! {
+    /// `double strtod(const char *s, char **end)`
+    strtod, _o_strtod => strtod_in(s: u64, end: u64) -> f64
 }
 
-/// `float strtof(const char *s, char **end)`: through `double` (partial:
-/// a value close to a `float` tie can round twice).
-#[unsafe(no_mangle)]
-pub extern "C" fn strtof(s: u64, end: u64) -> f32 {
-    let d = floating(s, end, false);
+fn strtod_in(st: State, s: u64, end: u64) -> f64 {
+    floating(st, s, end, false)
+}
+
+twin! {
+    /// `float strtof(const char *s, char **end)`: through `double` (partial:
+    /// a value close to a `float` tie can round twice).
+    strtof, _o_strtof => strtof_in(s: u64, end: u64) -> f32
+}
+
+fn strtof_in(st: State, s: u64, end: u64) -> f32 {
+    let d = floating(st, s, end, false);
     let f = d as f32;
     if f.is_infinite() && d.is_finite() {
-        errno::set(ERANGE);
+        errno::set_in(st, ERANGE);
     }
     f
 }
 
-/// `double atof(const char *s)`
-#[unsafe(no_mangle)]
-pub extern "C" fn atof(s: u64) -> f64 {
-    floating(s, 0, false)
+twin! {
+    /// `double atof(const char *s)`
+    atof, _o_atof => atof_in(s: u64) -> f64
 }
 
-/// `double wcstod(const wchar_t *s, wchar_t **end)`
-#[unsafe(no_mangle)]
-pub extern "C" fn wcstod(s: u64, end: u64) -> f64 {
-    floating(s, end, true)
+fn atof_in(st: State, s: u64) -> f64 {
+    floating(st, s, 0, false)
 }
 
-/// `double _wtof(const wchar_t *s)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _wtof(s: u64) -> f64 {
-    floating(s, 0, true)
+twin! {
+    /// `double wcstod(const wchar_t *s, wchar_t **end)`
+    wcstod, _o_wcstod => wcstod_in(s: u64, end: u64) -> f64
+}
+
+fn wcstod_in(st: State, s: u64, end: u64) -> f64 {
+    floating(st, s, end, true)
+}
+
+twin! {
+    /// `double _wtof(const wchar_t *s)`
+    _wtof, _o__wtof => wtof_in(s: u64) -> f64
+}
+
+fn wtof_in(st: State, s: u64) -> f64 {
+    floating(st, s, 0, true)
 }
 
 /// Write `v` in `radix` to `buf`, with a minus sign when `neg`; a bad

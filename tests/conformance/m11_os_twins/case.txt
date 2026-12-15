@@ -22,6 +22,12 @@
 # (GitHub run 47080069744, docs/m9-evidence/task42-crtproc-r3-windows/,
 # osenv-getenv-*; D676). Every variable set is unset in both tables and the
 # process, and TZ is restored with both _tzsets run.
+# Then (D888, D889) the OS state's own locale and the twins that read it:
+# run 49624938243's locale-* lines (both start "C"; neither setlocale
+# reaches the other state; code page, classes, case, lconv and conversions
+# follow each state's locale; towlower(0xC4) unmapped in "C", the plain
+# function's fix), with ours standing en-US and .1252 in for r1's de-DE and
+# fr-FR; both locales end "C".
 # _o__invalid_parameter_noinfo_noreturn and the exit, abort, raise and
 # terminate twins run in children,
 # checked by exit code and marker files against run 49624938243's child lines.

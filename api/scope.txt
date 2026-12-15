@@ -492,6 +492,22 @@ plan ucrtbase.dll|api-ms-win-crt-*.dll _o_getenv|_o_getenv_s|_o__dupenv_s|_o__wg
 plan ucrtbase.dll|api-ms-win-crt-*.dll _o__wputenv|_o__wputenv_s|_o___p__environ|_o___p__wenviron|_o__initialize_narrow_environment|_o__initialize_wide_environment|_o__get_initial_narrow_environment|_o__get_initial_wide_environment M11
 plan ucrtbase.dll|api-ms-win-crt-*.dll _o__tzset|_o__get_timezone|_o__get_daylight|_o__get_dstbias|_o__get_tzname|_o___timezone|_o___daylight|_o___dstbias M11
 plan ucrtbase.dll|api-ms-win-crt-*.dll _o___tzname|_o__localtime64|_o__localtime64_s|_o__mktime64 M11
+#
+# D888, D889: the OS state's own locale and the twins that read it (r1
+# locale-*). _o_strcoll keeps its M10 line above; it is now a twin, not an
+# alias. _o__strlwr and _o__strupr are exported too but keep their later
+# lines below: the M9 ledger owns them under T46, whose rule cannot take an
+# M11 target. _o__configthreadlocale stays later (r1 does not show whether the OS
+# state has its own per-thread mode, D889); the mbcs code page, mbstate_t
+# and the readers over them wait for their own batch.
+plan ucrtbase.dll|api-ms-win-crt-*.dll _o_setlocale|_o_localeconv|_o____lc_codepage_func|_o____lc_locale_name_func|_o____mb_cur_max_func|_o___pctype_func|_o_isalnum|_o_isalpha M11
+plan ucrtbase.dll|api-ms-win-crt-*.dll _o_isblank|_o_iscntrl|_o_isdigit|_o_isgraph|_o_islower|_o_isprint|_o_ispunct|_o_isspace M11
+plan ucrtbase.dll|api-ms-win-crt-*.dll _o_isupper|_o_isxdigit|_o__isctype|_o_tolower|_o_toupper|_o_iswalnum M11
+plan ucrtbase.dll|api-ms-win-crt-*.dll _o_iswalpha|_o_iswcntrl|_o_iswctype|_o_iswdigit|_o_iswgraph|_o_iswlower|_o_iswprint|_o_iswpunct M11
+plan ucrtbase.dll|api-ms-win-crt-*.dll _o_iswspace|_o_iswupper|_o_iswxdigit|_o_towlower|_o_towupper|_o__stricmp|_o__strnicmp|_o__wcsicmp M11
+plan ucrtbase.dll|api-ms-win-crt-*.dll _o__wcsnicmp|_o__wcsicoll|_o_wcscoll|_o__wcsupr|_o__wcslwr_s|_o__wcsupr_s|_o_strtod|_o_strtof M11
+plan ucrtbase.dll|api-ms-win-crt-*.dll _o_atof|_o_wcstod|_o__wtof|_o_mbtowc|_o_wctomb|_o_mbstowcs|_o_mbstowcs_s|_o_wcstombs M11
+plan ucrtbase.dll|api-ms-win-crt-*.dll _o_wcstombs_s|_o_wcrtomb|_o_wcsrtombs M11
 
 # ------------------------------------------------------- M11 three games: wininet and winhttp
 # D835: wininet's HTTP client (a target program Part I's W forms, target
@@ -1706,17 +1722,13 @@ plan ucrtbase.dll _o__W_Getdays later
 plan ucrtbase.dll _o__W_Getmonths later
 plan ucrtbase.dll _o__W_Gettnames later
 plan ucrtbase.dll _o__Wcsftime later
-plan ucrtbase.dll _o____lc_codepage_func later
 plan ucrtbase.dll _o____lc_collate_cp_func later
-plan ucrtbase.dll _o____lc_locale_name_func later
-plan ucrtbase.dll _o____mb_cur_max_func later
 plan ucrtbase.dll _o___p__acmdln later
 plan ucrtbase.dll _o___p__mbcasemap later
 plan ucrtbase.dll _o___p__mbctype later
 plan ucrtbase.dll _o___p__pgmptr later
 plan ucrtbase.dll _o___p__wcmdln later
 plan ucrtbase.dll _o___p__wpgmptr later
-plan ucrtbase.dll _o___pctype_func later
 plan ucrtbase.dll _o___pwctype_func later
 plan ucrtbase.dll _o___std_exception_copy later
 plan ucrtbase.dll _o___std_exception_destroy later
@@ -1826,7 +1838,6 @@ plan ucrtbase.dll _o__gmtime32_s later
 plan ucrtbase.dll _o__heapchk later
 plan ucrtbase.dll _o__i64tow later
 plan ucrtbase.dll _o__i64tow_s later
-plan ucrtbase.dll _o__isctype later
 plan ucrtbase.dll _o__isctype_l later
 plan ucrtbase.dll _o__isleadbyte_l later
 plan ucrtbase.dll _o__ismbbalnum later
@@ -2070,7 +2081,6 @@ plan ucrtbase.dll _o__strdate_s later
 plan ucrtbase.dll _o__strerror later
 plan ucrtbase.dll _o__strerror_s later
 plan ucrtbase.dll _o__strftime_l later
-plan ucrtbase.dll _o__stricmp later
 plan ucrtbase.dll _o__stricmp_l later
 plan ucrtbase.dll _o__stricoll later
 plan ucrtbase.dll _o__stricoll_l later
@@ -2080,7 +2090,6 @@ plan ucrtbase.dll _o__strlwr_s later
 plan ucrtbase.dll _o__strlwr_s_l later
 plan ucrtbase.dll _o__strncoll later
 plan ucrtbase.dll _o__strncoll_l later
-plan ucrtbase.dll _o__strnicmp later
 plan ucrtbase.dll _o__strnicmp_l later
 plan ucrtbase.dll _o__strnicoll later
 plan ucrtbase.dll _o__strnicoll_l later
@@ -2126,17 +2135,13 @@ plan ucrtbase.dll _o__wcscoll_l later
 plan ucrtbase.dll _o__wcserror later
 plan ucrtbase.dll _o__wcserror_s later
 plan ucrtbase.dll _o__wcsftime_l later
-plan ucrtbase.dll _o__wcsicmp later
 plan ucrtbase.dll _o__wcsicmp_l later
-plan ucrtbase.dll _o__wcsicoll later
 plan ucrtbase.dll _o__wcsicoll_l later
 plan ucrtbase.dll _o__wcslwr later
 plan ucrtbase.dll _o__wcslwr_l later
-plan ucrtbase.dll _o__wcslwr_s later
 plan ucrtbase.dll _o__wcslwr_s_l later
 plan ucrtbase.dll _o__wcsncoll later
 plan ucrtbase.dll _o__wcsncoll_l later
-plan ucrtbase.dll _o__wcsnicmp later
 plan ucrtbase.dll _o__wcsnicmp_l later
 plan ucrtbase.dll _o__wcsnicoll later
 plan ucrtbase.dll _o__wcsnicoll_l later
@@ -2154,9 +2159,7 @@ plan ucrtbase.dll _o__wcstombs_s_l later
 plan ucrtbase.dll _o__wcstoui64_l later
 plan ucrtbase.dll _o__wcstoul_l later
 plan ucrtbase.dll _o__wcstoull_l later
-plan ucrtbase.dll _o__wcsupr later
 plan ucrtbase.dll _o__wcsupr_l later
-plan ucrtbase.dll _o__wcsupr_s later
 plan ucrtbase.dll _o__wcsupr_s_l later
 plan ucrtbase.dll _o__wcsxfrm_l later
 plan ucrtbase.dll _o__wctime32 later
@@ -2194,7 +2197,6 @@ plan ucrtbase.dll _o__wstrdate_s later
 plan ucrtbase.dll _o__wstrtime later
 plan ucrtbase.dll _o__wstrtime_s later
 plan ucrtbase.dll _o__wtmpnam_s later
-plan ucrtbase.dll _o__wtof later
 plan ucrtbase.dll _o__wtof_l later
 plan ucrtbase.dll _o__wtoi64 later
 plan ucrtbase.dll _o__wtoi64_l later
@@ -2204,7 +2206,6 @@ plan ucrtbase.dll _o__wtoll later
 plan ucrtbase.dll _o__wtoll_l later
 plan ucrtbase.dll _o__wutime32 later
 plan ucrtbase.dll _o__wutime64 later
-plan ucrtbase.dll _o_atof later
 plan ucrtbase.dll _o_bsearch_s later
 plan ucrtbase.dll _o_btowc later
 plan ucrtbase.dll _o_fgetwc later
@@ -2221,34 +2222,9 @@ plan ucrtbase.dll _o_gets_s later
 plan ucrtbase.dll _o_getwc later
 plan ucrtbase.dll _o_getwchar later
 plan ucrtbase.dll _o_is_wctype later
-plan ucrtbase.dll _o_isalnum later
-plan ucrtbase.dll _o_isalpha later
-plan ucrtbase.dll _o_isblank later
-plan ucrtbase.dll _o_iscntrl later
-plan ucrtbase.dll _o_isdigit later
-plan ucrtbase.dll _o_isgraph later
 plan ucrtbase.dll _o_isleadbyte later
-plan ucrtbase.dll _o_islower later
-plan ucrtbase.dll _o_isprint later
-plan ucrtbase.dll _o_ispunct later
-plan ucrtbase.dll _o_isspace later
-plan ucrtbase.dll _o_isupper later
-plan ucrtbase.dll _o_iswalnum later
-plan ucrtbase.dll _o_iswalpha later
 plan ucrtbase.dll _o_iswascii later
 plan ucrtbase.dll _o_iswblank later
-plan ucrtbase.dll _o_iswcntrl later
-plan ucrtbase.dll _o_iswctype later
-plan ucrtbase.dll _o_iswdigit later
-plan ucrtbase.dll _o_iswgraph later
-plan ucrtbase.dll _o_iswlower later
-plan ucrtbase.dll _o_iswprint later
-plan ucrtbase.dll _o_iswpunct later
-plan ucrtbase.dll _o_iswspace later
-plan ucrtbase.dll _o_iswupper later
-plan ucrtbase.dll _o_iswxdigit later
-plan ucrtbase.dll _o_isxdigit later
-plan ucrtbase.dll _o_localeconv later
 plan ucrtbase.dll _o_mblen later
 plan ucrtbase.dll _o_mbrlen later
 plan ucrtbase.dll _o_mbrtoc16 later
@@ -2256,38 +2232,20 @@ plan ucrtbase.dll _o_mbrtoc32 later
 plan ucrtbase.dll _o_mbrtowc later
 plan ucrtbase.dll _o_mbsrtowcs later
 plan ucrtbase.dll _o_mbsrtowcs_s later
-plan ucrtbase.dll _o_mbstowcs later
-plan ucrtbase.dll _o_mbstowcs_s later
-plan ucrtbase.dll _o_mbtowc later
 plan ucrtbase.dll _o_memcpy_s later
 plan ucrtbase.dll _o_putwc later
 plan ucrtbase.dll _o_putwchar later
 plan ucrtbase.dll _o_remove later
 plan ucrtbase.dll _o_rename later
-plan ucrtbase.dll _o_setlocale later
-plan ucrtbase.dll _o_strcoll later
 plan ucrtbase.dll _o_strftime later
-plan ucrtbase.dll _o_strtod later
-plan ucrtbase.dll _o_strtof later
 plan ucrtbase.dll _o_tmpfile_s later
 plan ucrtbase.dll _o_tmpnam_s later
-plan ucrtbase.dll _o_tolower later
-plan ucrtbase.dll _o_toupper later
-plan ucrtbase.dll _o_towlower later
-plan ucrtbase.dll _o_towupper later
 plan ucrtbase.dll _o_ungetwc later
-plan ucrtbase.dll _o_wcrtomb later
 plan ucrtbase.dll _o_wcrtomb_s later
-plan ucrtbase.dll _o_wcscoll later
 plan ucrtbase.dll _o_wcsftime later
-plan ucrtbase.dll _o_wcsrtombs later
 plan ucrtbase.dll _o_wcsrtombs_s later
-plan ucrtbase.dll _o_wcstod later
 plan ucrtbase.dll _o_wcstof later
-plan ucrtbase.dll _o_wcstombs later
-plan ucrtbase.dll _o_wcstombs_s later
 plan ucrtbase.dll _o_wctob later
-plan ucrtbase.dll _o_wctomb later
 plan ucrtbase.dll _o_wctomb_s later
 plan ucrtbase.dll _o_wmemmove_s later
 plan ucrtbase.dll _purecall later

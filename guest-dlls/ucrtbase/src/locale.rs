@@ -12,12 +12,30 @@ use guest_common::sync::CriticalSectionStorage;
 static GLOBAL: AtomicU32 = AtomicU32::new(0);
 static GENERATION: LconvGeneration = LconvGeneration::initial();
 
+/// The OS CRT state's locale (D888, D889): its own copy, "C" at start (r1
+/// `locale-os-initial`), changed only by `_o_setlocale`. One per process:
+/// `_configthreadlocale`'s per-thread mode is the application's only, as
+/// r1 does not show an OS one (`_o__configthreadlocale` stays absent).
+static OS_GLOBAL: AtomicU32 = AtomicU32::new(0);
+static OS_GENERATION: LconvGeneration = LconvGeneration::initial();
+
+/// The application's locale: the thread's under `_configthreadlocale`'s
+/// per-thread mode, else the global one.
 pub fn state() -> State {
     let ptd = errno::ptd();
     if field!(ptd, Ptd.locale_mode).read() == 1 {
         State(field!(ptd, Ptd.locale_state).read())
     } else {
         State(GLOBAL.load(Ordering::Acquire))
+    }
+}
+
+/// The locale of CRT state `st`: the application's ([`state`]) or the OS
+/// state's own copy (D889).
+pub fn state_in(st: errno::State) -> State {
+    match st {
+        errno::State::App => state(),
+        errno::State::Os => State(OS_GLOBAL.load(Ordering::Acquire)),
     }
 }
 
@@ -64,44 +82,58 @@ pub extern "C" fn _unlock_locales() {
     RtlLeaveCriticalSection(LOCALE_LOCK.addr());
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn setlocale(category: i32, name: u64) -> u64 {
+twin! {
+    /// `char *setlocale(int category, const char *locale)`: the twin sets
+    /// and queries the OS state's own locale, with the same names accepted
+    /// (D889).
+    setlocale, _o_setlocale => setlocale_in(category: i32, name: u64) -> u64
+}
+
+fn setlocale_in(st: errno::State, category: i32, name: u64) -> u64 {
     _lock_locales();
-    let r = set_or_query(category, name);
+    let r = set_or_query(st, category, name);
     _unlock_locales();
     r
 }
 
-fn set_or_query(category: i32, name: u64) -> u64 {
+fn set_or_query(st: errno::State, category: i32, name: u64) -> u64 {
     if !(0..=5).contains(&category) {
-        return crate::invalid::fail(0);
+        return crate::invalid::fail_in(st, 0);
     }
+    let generation = generation_of(st);
     if name != 0 {
         let Some(locale) = Locale::lookup_ucrt(crate::ptr::cstr(name)) else { return 0 };
         let ptd = errno::ptd();
-        if field!(ptd, Ptd.locale_mode).read() == 1 {
+        let global = if st == errno::State::Os { &OS_GLOBAL } else { &GLOBAL };
+        if st == errno::State::App && field!(ptd, Ptd.locale_mode).read() == 1 {
             let slot = field!(ptd, Ptd.locale_state);
             slot.write(State(slot.read()).set(category, locale).0);
         } else if let Ok(previous) =
-            GLOBAL.try_update(Ordering::AcqRel, Ordering::Acquire, |s| Some(State(s).set(category, locale).0))
+            global.try_update(Ordering::AcqRel, Ordering::Acquire, |s| Some(State(s).set(category, locale).0))
             && matches!(category, 0 | 3 | 4)
             && previous != State(previous).set(category, locale).0
         {
-            GENERATION.bump();
+            generation.bump();
         }
     }
     if name != 0 && matches!(category, 0 | 3 | 4) {
-        refresh_lconv(GENERATION.current());
+        refresh_lconv_in(st, generation.current());
     }
-    let s = state();
+    let s = state_in(st);
     if name != 0 && category == 0 {
         // D203 setter result; the unobserved LC_ALL query representation is unchanged.
         s.get(1).ucrt_set_name(crate::ptr::cstr(name)).as_ptr() as u64
     } else if category == 0 {
-        guest_common::locale::describe(field!(errno::ptd(), Ptd.locale_query).addr(), s)
+        let p = errno::ptd();
+        let query = if st == errno::State::Os { field!(p, Ptd.os_locale_query) } else { field!(p, Ptd.locale_query) };
+        guest_common::locale::describe(query.addr(), s)
     } else {
         s.get(category).name().as_ptr() as u64
     }
+}
+
+fn generation_of(st: errno::State) -> &'static LconvGeneration {
+    if st == errno::State::Os { &OS_GENERATION } else { &GENERATION }
 }
 
 /// `L"en-US"`: the Windows locale name of minwine's non-"C" locales
@@ -109,43 +141,78 @@ fn set_or_query(category: i32, name: u64) -> u64 {
 static EN_US: [u16; 6] = [b'e' as u16, b'n' as u16, b'-' as u16, b'U' as u16, b'S' as u16, 0];
 #[allow(clippy::declare_interior_mutable_const)]
 const NO_NAME: AtomicU64 = AtomicU64::new(0);
-/// `___lc_locale_name_func`'s array, by category (`LC_ALL` first).
-static LOCALE_NAMES: [AtomicU64; 6] = [NO_NAME; 6];
+/// `___lc_locale_name_func`'s arrays, by category (`LC_ALL` first): the
+/// application's and the OS state's (D889).
+static LOCALE_NAMES: [[AtomicU64; 6]; 2] = [[NO_NAME; 6], [NO_NAME; 6]];
 
-/// `wchar_t **___lc_locale_name_func(void)`: the current locale's Windows
-/// name per category, NULL for a category in the "C" locale (UCRT's
-/// `locale_name` array). Partial: one array per process, rewritten from
-/// the calling thread's locale at each call.
-#[unsafe(no_mangle)]
-pub extern "C" fn ___lc_locale_name_func() -> u64 {
-    let s = state();
-    for (category, slot) in LOCALE_NAMES.iter().enumerate().skip(1) {
+twin! {
+    /// `wchar_t **___lc_locale_name_func(void)`: the current locale's Windows
+    /// name per category, NULL for a category in the "C" locale (UCRT's
+    /// `locale_name` array). Partial: one array per process and state,
+    /// rewritten from the calling thread's locale at each call.
+    ___lc_locale_name_func, _o____lc_locale_name_func => locale_name_in() -> u64
+}
+
+fn locale_name_in(st: errno::State) -> u64 {
+    let s = state_in(st);
+    let names = &LOCALE_NAMES[st.index()];
+    for (category, slot) in names.iter().enumerate().skip(1) {
         let name = if s.get(category as i32) == Locale::C { 0 } else { EN_US.as_ptr() as u64 };
         slot.store(name, Ordering::Relaxed);
     }
-    LOCALE_NAMES.as_ptr() as u64
+    names.as_ptr() as u64
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn localeconv() -> u64 {
-    let ptd = errno::ptd();
-    if let Some(generation) = GENERATION.refresh_generation(field!(ptd, Ptd.lconv_generation).read()) {
-        refresh_lconv(generation);
+twin! {
+    /// `struct lconv *localeconv(void)`: the thread's object, rebuilt when
+    /// its state's locale changed; the OS state has its own (D889).
+    localeconv, _o_localeconv => localeconv_in() -> u64
+}
+
+fn localeconv_in(st: errno::State) -> u64 {
+    let (lconv, recorded) = lconv_slots(st);
+    if let Some(generation) = generation_of(st).refresh_generation(recorded.read()) {
+        refresh_lconv_in(st, generation);
     }
-    field!(ptd, Ptd.lconv).addr()
+    lconv
 }
-fn refresh_lconv(generation: u32) {
+
+/// State `st`'s `lconv` in this thread's block, and its generation.
+fn lconv_slots(st: errno::State) -> (u64, GuestPtr<u32>) {
     let ptd = errno::ptd();
-    guest_common::locale::lconv(field!(ptd, Ptd.lconv).addr(), state(), false);
-    field!(ptd, Ptd.lconv_generation).write(generation);
+    match st {
+        errno::State::App => (field!(ptd, Ptd.lconv).addr(), field!(ptd, Ptd.lconv_generation)),
+        errno::State::Os => (field!(ptd, Ptd.os_lconv).addr(), field!(ptd, Ptd.os_lconv_generation)),
+    }
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn ___lc_codepage_func() -> u32 {
-    state().get(2).codepage()
+
+fn refresh_lconv(generation: u32) {
+    refresh_lconv_in(errno::State::App, generation);
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn ___mb_cur_max_func() -> i32 {
-    state().get(2).mb_max()
+
+fn refresh_lconv_in(st: errno::State, generation: u32) {
+    let (lconv, recorded) = lconv_slots(st);
+    guest_common::locale::lconv(lconv, state_in(st), false);
+    recorded.write(generation);
+}
+
+twin! {
+    /// `UINT ___lc_codepage_func(void)`: the `LC_CTYPE` code page, 0 in "C".
+    ___lc_codepage_func, _o____lc_codepage_func => codepage_in() -> u32
+}
+
+/// State `st`'s `LC_CTYPE` code page: 0 in "C" (r1 `locale-os-codepage`).
+pub fn codepage_in(st: errno::State) -> u32 {
+    state_in(st).get(2).codepage()
+}
+
+twin! {
+    /// `int ___mb_cur_max_func(void)`: `MB_CUR_MAX` of the `LC_CTYPE` locale.
+    ___mb_cur_max_func, _o____mb_cur_max_func => mb_cur_max_in() -> i32
+}
+
+fn mb_cur_max_in(st: errno::State) -> i32 {
+    state_in(st).get(2).mb_max()
 }
 /// CRT paths use ACP for C and ANSI, UTF-8 only when explicitly selected.
 pub fn file_codepage() -> u32 {
@@ -153,8 +220,13 @@ pub fn file_codepage() -> u32 {
 }
 
 pub fn mb_to_wide(bytes: &[u8]) -> Option<([u16; 2], usize, usize)> {
+    mb_to_wide_in(errno::State::App, bytes)
+}
+
+/// [`mb_to_wide`] in state `st`'s `LC_CTYPE` locale.
+pub fn mb_to_wide_in(st: errno::State, bytes: &[u8]) -> Option<([u16; 2], usize, usize)> {
     let first = *bytes.first()?;
-    match state().get(2) {
+    match state_in(st).get(2) {
         Locale::C => Some(([u16::from(first), 0], 1, 1)),
         Locale::Ansi => Some(([rtl::cp1252::to_unicode(first), 0], 1, 1)),
         Locale::Utf8 => {
@@ -173,7 +245,12 @@ pub fn mb_to_wide(bytes: &[u8]) -> Option<([u16; 2], usize, usize)> {
     }
 }
 pub fn wide_to_mb(c: u32) -> Option<([u8; 4], usize)> {
-    match state().get(2) {
+    wide_to_mb_in(errno::State::App, c)
+}
+
+/// [`wide_to_mb`] in state `st`'s `LC_CTYPE` locale.
+pub fn wide_to_mb_in(st: errno::State, c: u32) -> Option<([u8; 4], usize)> {
+    match state_in(st).get(2) {
         Locale::C => (c < 256).then_some(([c as u8, 0, 0, 0], 1)),
         Locale::Ansi => Some(([rtl::cp1252::from_unicode(u16::try_from(c).ok()?)?, 0, 0, 0], 1)),
         Locale::Utf8 => {
@@ -183,13 +260,13 @@ pub fn wide_to_mb(c: u32) -> Option<([u8; 4], usize)> {
         }
     }
 }
-fn read_character(src: u64, max: usize) -> Option<([u16; 2], usize, usize)> {
+fn read_character(st: errno::State, src: u64, max: usize) -> Option<([u16; 2], usize, usize)> {
     if max == 0 {
         return None;
     }
     let mut bytes = [0; 4];
     bytes[0] = ptr::read_u8(src);
-    let n = if state().get(2) == Locale::Utf8 {
+    let n = if state_in(st).get(2) == Locale::Utf8 {
         match bytes[0] {
             0..=0x7f => 1,
             0xc2..=0xdf => 2,
@@ -209,15 +286,22 @@ fn read_character(src: u64, max: usize) -> Option<([u16; 2], usize, usize)> {
             return None;
         }
     }
-    mb_to_wide(&bytes[..n])
+    mb_to_wide_in(st, &bytes[..n])
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn mbtowc(out: u64, src: u64, max: usize) -> i32 {
+
+// The conversions over the locale's code page: each twin converts in the OS
+// state's locale and reports through its errno and handler (D889).
+twin! {
+    /// `int mbtowc(wchar_t *wchar, const char *mbchar, size_t count)`
+    mbtowc, _o_mbtowc => mbtowc_in(out: u64, src: u64, max: usize) -> i32
+}
+
+fn mbtowc_in(st: errno::State, out: u64, src: u64, max: usize) -> i32 {
     if src == 0 {
         return 0;
     }
-    let Some((units, count, bytes)) = read_character(src, max) else {
-        errno::set(errno::EILSEQ);
+    let Some((units, count, bytes)) = read_character(st, src, max) else {
+        errno::set_in(st, errno::EILSEQ);
         return -1;
     };
     if out != 0 {
@@ -225,13 +309,18 @@ pub extern "C" fn mbtowc(out: u64, src: u64, max: usize) -> i32 {
     }
     if units[0] == 0 { 0 } else { bytes as i32 }
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn wctomb(out: u64, unit: u16) -> i32 {
+
+twin! {
+    /// `int wctomb(char *mbchar, wchar_t wchar)`
+    wctomb, _o_wctomb => wctomb_in(out: u64, unit: u16) -> i32
+}
+
+fn wctomb_in(st: errno::State, out: u64, unit: u16) -> i32 {
     if out == 0 {
         return 0;
     }
-    let Some((b, n)) = wide_to_mb(u32::from(unit)) else {
-        errno::set(errno::EILSEQ);
+    let Some((b, n)) = wide_to_mb_in(st, u32::from(unit)) else {
+        errno::set_in(st, errno::EILSEQ);
         return -1;
     };
     for (i, &v) in b[..n].iter().enumerate() {
@@ -239,15 +328,20 @@ pub extern "C" fn wctomb(out: u64, unit: u16) -> i32 {
     }
     n as i32
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn mbstowcs(out: u64, src: u64, max: usize) -> usize {
+
+twin! {
+    /// `size_t mbstowcs(wchar_t *wcstr, const char *mbstr, size_t count)`
+    mbstowcs, _o_mbstowcs => mbstowcs_in(out: u64, src: u64, max: usize) -> usize
+}
+
+fn mbstowcs_in(st: errno::State, out: u64, src: u64, max: usize) -> usize {
     if src == 0 || max > i32::MAX as usize {
-        return crate::invalid::fail(usize::MAX);
+        return crate::invalid::fail_in(st, usize::MAX);
     }
     let (mut bytes, mut written) = (0, 0);
     while out == 0 || written < max {
-        let Some((units, n, used)) = read_character(src + bytes, 4) else {
-            errno::set(errno::EILSEQ);
+        let Some((units, n, used)) = read_character(st, src + bytes, 4) else {
+            errno::set_in(st, errno::EILSEQ);
             return usize::MAX;
         };
         if out != 0 && n > max - written {
@@ -266,27 +360,31 @@ pub extern "C" fn mbstowcs(out: u64, src: u64, max: usize) -> usize {
     }
     written
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn wcstombs(out: u64, src: u64, max: usize) -> usize {
+twin! {
+    /// `size_t wcstombs(char *mbstr, const wchar_t *wcstr, size_t count)`
+    wcstombs, _o_wcstombs => wcstombs_in(out: u64, src: u64, max: usize) -> usize
+}
+
+fn wcstombs_in(st: errno::State, out: u64, src: u64, max: usize) -> usize {
     if src == 0 || max > i32::MAX as usize {
-        return crate::invalid::fail(usize::MAX);
+        return crate::invalid::fail_in(st, usize::MAX);
     }
     let (mut units, mut written) = (0, 0);
     while out == 0 || written < max {
         let u = GuestPtr::<u16>::new(src).add(units).read();
         let mut c = u32::from(u);
         let mut used = 1;
-        if (0xd800..=0xdbff).contains(&u) && state().get(2) == Locale::Utf8 {
+        if (0xd800..=0xdbff).contains(&u) && state_in(st).get(2) == Locale::Utf8 {
             let low = GuestPtr::<u16>::new(src).add(units + 1).read();
             if !(0xdc00..=0xdfff).contains(&low) {
-                errno::set(errno::EILSEQ);
+                errno::set_in(st, errno::EILSEQ);
                 return usize::MAX;
             }
             c = 0x10000 + ((u32::from(u) - 0xd800) << 10) + (u32::from(low) - 0xdc00);
             used = 2;
         }
-        let Some((b, n)) = wide_to_mb(c) else {
-            errno::set(errno::EILSEQ);
+        let Some((b, n)) = wide_to_mb_in(st, c) else {
+            errno::set_in(st, errno::EILSEQ);
             return usize::MAX;
         };
         if out != 0 && n > max - written {
@@ -312,7 +410,9 @@ pub extern "C" fn wcstombs(out: u64, src: u64, max: usize) -> usize {
 /// per function (Learn: "a static internal conversion state object").
 static MBRTOWC_STATE: AtomicU64 = AtomicU64::new(0);
 static MBRLEN_STATE: AtomicU64 = AtomicU64::new(0);
-static WCRTOMB_STATE: AtomicU64 = AtomicU64::new(0);
+/// `wcrtomb`'s, by CRT state: the OS state has its own `mbstate_t`
+/// objects (r1 `locale-mbrtowc-split`, D888).
+static WCRTOMB_STATE: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 
 fn state_at(ps: u64, internal: &AtomicU64) -> u64 {
     if ps != 0 { ps } else { internal.as_ptr() as u64 }
@@ -424,27 +524,31 @@ pub extern "C" fn mbsrtowcs(out: u64, src: u64, count: u64, ps: u64) -> u64 {
     n
 }
 
-static WCSRTOMBS_STATE: AtomicU64 = AtomicU64::new(0);
+/// `wcsrtombs`'s, by CRT state (D888).
+static WCSRTOMBS_STATE: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 
-/// `size_t wcsrtombs(char *mbstr, const wchar_t **wcstr, size_t count,
-/// mbstate_t *mbstate)` (D796), Learn "wcsrtombs": `wcstombs`'s
-/// conversion, character by character from `*wcstr`. At the terminator a
-/// 0 byte is stored and `*wcstr` becomes NULL; a character whose bytes
-/// would pass `count` is not stored and `*wcstr` points at it. A NULL
-/// `mbstr` only counts the bytes and leaves `*wcstr`. A character with no
-/// multibyte form is `(size_t)-1` and `EILSEQ`, `*wcstr` at it. A NULL
-/// `mbstate` is an internal state of this function's own; the state stays
-/// initial, as `wcrtomb`'s here. A NULL `wcstr` or `*wcstr` is an invalid
-/// parameter, as `mbsrtowcs` here.
-#[unsafe(no_mangle)]
-pub extern "C" fn wcsrtombs(out: u64, src: u64, count: u64, ps: u64) -> u64 {
+twin! {
+    /// `size_t wcsrtombs(char *mbstr, const wchar_t **wcstr, size_t count,
+    /// mbstate_t *mbstate)` (D796), Learn "wcsrtombs": `wcstombs`'s
+    /// conversion, character by character from `*wcstr`. At the terminator a
+    /// 0 byte is stored and `*wcstr` becomes NULL; a character whose bytes
+    /// would pass `count` is not stored and `*wcstr` points at it. A NULL
+    /// `mbstr` only counts the bytes and leaves `*wcstr`. A character with no
+    /// multibyte form is `(size_t)-1` and `EILSEQ`, `*wcstr` at it. A NULL
+    /// `mbstate` is an internal state of this function's own; the state stays
+    /// initial, as `wcrtomb`'s here. A NULL `wcstr` or `*wcstr` is an invalid
+    /// parameter, as `mbsrtowcs` here.
+    wcsrtombs, _o_wcsrtombs => wcsrtombs_in(out: u64, src: u64, count: u64, ps: u64) -> u64
+}
+
+fn wcsrtombs_in(st: errno::State, out: u64, src: u64, count: u64, ps: u64) -> u64 {
     if src == 0 {
-        return crate::invalid::fail(u64::MAX);
+        return crate::invalid::fail_in(st, u64::MAX);
     }
-    let ps = state_at(ps, &WCSRTOMBS_STATE);
+    let ps = state_at(ps, &WCSRTOMBS_STATE[st.index()]);
     let at = GuestPtr::<u64>::new(src).read();
     if at == 0 {
-        return crate::invalid::fail(u64::MAX);
+        return crate::invalid::fail_in(st, u64::MAX);
     }
     store_pending(ps, Pending::default());
     let units = GuestPtr::<u16>::new(at);
@@ -454,18 +558,18 @@ pub extern "C" fn wcsrtombs(out: u64, src: u64, count: u64, ps: u64) -> u64 {
         let u = units.add(i).read();
         let mut c = u32::from(u);
         let mut used = 1;
-        if (0xd800..=0xdbff).contains(&u) && state().get(2) == Locale::Utf8 {
+        if (0xd800..=0xdbff).contains(&u) && state_in(st).get(2) == Locale::Utf8 {
             let low = units.add(i + 1).read();
             if (0xdc00..=0xdfff).contains(&low) {
                 c = 0x10000 + ((u32::from(u) - 0xd800) << 10) + (u32::from(low) - 0xdc00);
                 used = 2;
             }
         }
-        let Some((b, k)) = wide_to_mb(c).filter(|_| !(0xd800..=0xdfff).contains(&c)) else {
+        let Some((b, k)) = wide_to_mb_in(st, c).filter(|_| !(0xd800..=0xdfff).contains(&c)) else {
             if out != 0 {
                 GuestPtr::<u64>::new(src).write(units.add(i).addr());
             }
-            errno::set(EILSEQ);
+            errno::set_in(st, EILSEQ);
             return u64::MAX;
         };
         if out != 0 && n + k as u64 > count {
@@ -495,15 +599,18 @@ pub extern "C" fn mbrlen(src: u64, n: u64, ps: u64) -> u64 {
     mbrtowc_at(0, src, n, state_at(ps, &MBRLEN_STATE))
 }
 
-/// `size_t wcrtomb(char *mbchar, wchar_t wchar, mbstate_t *mbstate)`.
-/// D204 / run 42213276670: a lone surrogate is EILSEQ, without pending state.
-#[unsafe(no_mangle)]
-pub extern "C" fn wcrtomb(out: u64, wc: u16, ps: u64) -> u64 {
-    let ps = state_at(ps, &WCRTOMB_STATE);
+twin! {
+    /// `size_t wcrtomb(char *mbchar, wchar_t wchar, mbstate_t *mbstate)`.
+    /// D204 / run 42213276670: a lone surrogate is EILSEQ, without pending state.
+    wcrtomb, _o_wcrtomb => wcrtomb_in(out: u64, wc: u16, ps: u64) -> u64
+}
+
+fn wcrtomb_in(st: errno::State, out: u64, wc: u16, ps: u64) -> u64 {
+    let ps = state_at(ps, &WCRTOMB_STATE[st.index()]);
     let (out, wc) = if out == 0 { (0, 0) } else { (out, wc) };
     store_pending(ps, Pending::default());
-    let Some((b, k)) = wide_to_mb(u32::from(wc)) else {
-        errno::set(EILSEQ);
+    let Some((b, k)) = wide_to_mb_in(st, u32::from(wc)) else {
+        errno::set_in(st, EILSEQ);
         return u64::MAX;
     };
     if out == 0 {
@@ -515,7 +622,7 @@ pub extern "C" fn wcrtomb(out: u64, wc: u16, ps: u64) -> u64 {
     k as u64
 }
 
-fn fail_s(ret: u64, dst: u64, size: u64, e: i32, unit: u64) -> i32 {
+fn fail_s(st: errno::State, ret: u64, dst: u64, size: u64, e: i32, unit: u64) -> i32 {
     if ret != 0 && e != EINVAL {
         ptr::write_u64(ret, 0);
     }
@@ -523,31 +630,34 @@ fn fail_s(ret: u64, dst: u64, size: u64, e: i32, unit: u64) -> i32 {
         if unit == 2 { ptr::write_u16(dst, 0) } else { ptr::write_u8(dst, 0) }
     }
     if e != EILSEQ {
-        crate::invalid::parameter();
+        crate::invalid::parameter_for(st);
     }
-    errno::set(e);
+    errno::set_in(st, e);
     e
 }
 
 /// The next character of the narrow string at `src`: its UTF-16 units and
 /// bytes, or `None` if it is invalid in the locale.
-fn next_narrow(src: u64) -> Option<([u16; 2], usize, usize)> {
-    read_character(src, 4)
+fn next_narrow(st: errno::State, src: u64) -> Option<([u16; 2], usize, usize)> {
+    read_character(st, src, 4)
 }
 
-/// `errno_t mbstowcs_s(size_t *ret, wchar_t *wcstr, size_t size, const char *mbstr, size_t count)`
-#[unsafe(no_mangle)]
-pub extern "C" fn mbstowcs_s(ret: u64, dst: u64, size: u64, src: u64, count: u64) -> i32 {
+twin! {
+    /// `errno_t mbstowcs_s(size_t *ret, wchar_t *wcstr, size_t size, const char *mbstr, size_t count)`
+    mbstowcs_s, _o_mbstowcs_s => mbstowcs_s_in(ret: u64, dst: u64, size: u64, src: u64, count: u64) -> i32
+}
+
+fn mbstowcs_s_in(st: errno::State, ret: u64, dst: u64, size: u64, src: u64, count: u64) -> i32 {
     if (dst == 0) != (size == 0) || src == 0 {
-        return fail_s(ret, dst, size, EINVAL, 2);
+        return fail_s(st, ret, dst, size, EINVAL, 2);
     }
     let (mut bytes, mut stored, mut truncated) = (0u64, 0u64, false);
     loop {
         if dst != 0 && count != TRUNCATE && stored == count {
             break;
         }
-        let Some((units, n, used)) = next_narrow(src + bytes) else {
-            return fail_s(ret, dst, size, EILSEQ, 2);
+        let Some((units, n, used)) = next_narrow(st, src + bytes) else {
+            return fail_s(st, ret, dst, size, EILSEQ, 2);
         };
         if units[0] == 0 {
             break;
@@ -562,7 +672,7 @@ pub extern "C" fn mbstowcs_s(ret: u64, dst: u64, size: u64, src: u64, count: u64
                     truncated = true;
                     break;
                 }
-                return fail_s(ret, dst, size, ERANGE, 2);
+                return fail_s(st, ret, dst, size, ERANGE, 2);
             }
             for (i, &u) in units[..n as usize].iter().enumerate() {
                 GuestPtr::<u16>::new(dst).add(stored as usize + i).write(u);
@@ -583,24 +693,27 @@ pub extern "C" fn mbstowcs_s(ret: u64, dst: u64, size: u64, src: u64, count: u64
 /// The next character of the UTF-16 string at `src` (a surrogate pair is
 /// one in UTF-8) in the locale's code page: its bytes and the units it
 /// took, or `None`.
-fn next_wide(src: u64) -> Option<([u8; 4], usize, u64)> {
+fn next_wide(st: errno::State, src: u64) -> Option<([u8; 4], usize, u64)> {
     let u = ptr::read_u16(src);
-    if (0xd800..=0xdbff).contains(&u) && state().get(2) == Locale::Utf8 {
+    if (0xd800..=0xdbff).contains(&u) && state_in(st).get(2) == Locale::Utf8 {
         let low = GuestPtr::<u16>::new(src).add(1).read();
         if !(0xdc00..=0xdfff).contains(&low) {
             return None;
         }
         let c = 0x10000 + ((u32::from(u) - 0xd800) << 10) + (u32::from(low) - 0xdc00);
-        return wide_to_mb(c).map(|(b, n)| (b, n, 2));
+        return wide_to_mb_in(st, c).map(|(b, n)| (b, n, 2));
     }
-    wide_to_mb(u32::from(u)).map(|(b, n)| (b, n, 1))
+    wide_to_mb_in(st, u32::from(u)).map(|(b, n)| (b, n, 1))
 }
 
-/// `errno_t wcstombs_s(size_t *ret, char *mbstr, size_t size, const wchar_t *wcstr, size_t count)`
-#[unsafe(no_mangle)]
-pub extern "C" fn wcstombs_s(ret: u64, dst: u64, size: u64, src: u64, count: u64) -> i32 {
+twin! {
+    /// `errno_t wcstombs_s(size_t *ret, char *mbstr, size_t size, const wchar_t *wcstr, size_t count)`
+    wcstombs_s, _o_wcstombs_s => wcstombs_s_in(ret: u64, dst: u64, size: u64, src: u64, count: u64) -> i32
+}
+
+fn wcstombs_s_in(st: errno::State, ret: u64, dst: u64, size: u64, src: u64, count: u64) -> i32 {
     if (dst == 0) != (size == 0) || src == 0 {
-        return fail_s(ret, dst, size, EINVAL, 1);
+        return fail_s(st, ret, dst, size, EINVAL, 1);
     }
     let (mut units, mut stored, mut truncated) = (0u64, 0u64, false);
     loop {
@@ -610,8 +723,8 @@ pub extern "C" fn wcstombs_s(ret: u64, dst: u64, size: u64, src: u64, count: u64
         if GuestPtr::<u16>::new(src).add(units as usize).read() == 0 {
             break;
         }
-        let Some((b, n, used)) = next_wide(src + 2 * units) else {
-            return fail_s(ret, dst, size, EILSEQ, 1);
+        let Some((b, n, used)) = next_wide(st, src + 2 * units) else {
+            return fail_s(st, ret, dst, size, EILSEQ, 1);
         };
         let n = n as u64;
         if dst != 0 {
@@ -624,7 +737,7 @@ pub extern "C" fn wcstombs_s(ret: u64, dst: u64, size: u64, src: u64, count: u64
                     truncated = true;
                     break;
                 }
-                return fail_s(ret, dst, size, ERANGE, 1);
+                return fail_s(st, ret, dst, size, ERANGE, 1);
             }
             for (i, &v) in b[..n as usize].iter().enumerate() {
                 GuestPtr::<u8>::new(dst).add(stored as usize + i).write(v);

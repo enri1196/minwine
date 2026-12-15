@@ -1224,6 +1224,24 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `_o__localtime64`, `_o__localtime64_s`, `_o__mktime64`) starts with the
   application's defaults and reads `TZ` from the OS table. `_o_strftime`
   waits for the OS locale.
+- 59 OS-mode CRT twins over the OS CRT state's own locale (M11, D888,
+  D889, native run 49624938243): `_o_setlocale` sets and queries a copy
+  that starts "C" and that the application's `setlocale` never reaches
+  (nor the twin the application's), with the same names accepted;
+  `_o_localeconv`, `_o____lc_codepage_func`, `_o____lc_locale_name_func`,
+  `_o____mb_cur_max_func` and `_o___pctype_func` read it, and so do the
+  narrow and wide class and case twins (`_o_isalpha` and the others,
+  `_o__isctype`, `_o_tolower`, `_o_toupper`, `_o__strlwr`, `_o__strupr`,
+  the twelve `_o_isw*`, `_o_towlower`, `_o_towupper`, `_o__wcsupr`,
+  `_o__wcslwr_s`, `_o__wcsupr_s`), the compares (`_o__stricmp`,
+  `_o__strnicmp`, `_o__wcsicmp`, `_o__wcsnicmp`, `_o__wcsicoll`,
+  `_o_wcscoll`), the floating conversions (`_o_strtod`, `_o_strtof`,
+  `_o_atof`, `_o_wcstod`, `_o__wtof`) and the multibyte conversions over
+  the locale code page (`_o_mbtowc`, `_o_wctomb`, `_o_mbstowcs(_s)`,
+  `_o_wcstombs(_s)`, `_o_wcrtomb`, `_o_wcsrtombs`). `_o_strcoll` is a twin
+  instead of an alias. `towlower` and `towupper` map only A to Z in the
+  "C" locale, as Windows does (D889). `_o__configthreadlocale` is still
+  missing (r1 does not show whether the OS state has a per-thread mode).
 - `imagehlp.dll` (M11, D884), a guest DLL with the attribute certificate
   table functions: `ImageEnumerateCertificates` (count and indices per
   type filter), `ImageGetCertificateHeader` and `ImageGetCertificateData`

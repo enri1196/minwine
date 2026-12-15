@@ -18,9 +18,12 @@
 // process-p-wenviron, tz-*; the OS wide table's first use from native run r3
 // of m9_crtproc_probe, GitHub run 47080069744, osenv-getenv-*); every
 // variable set is unset in both tables and the process, and TZ restored with
-// both _tzsets run. Every plain function
-// and twin is found by name in ucrtbase, so a missing export is a FAIL
-// line, not a load failure.
+// both _tzsets run. Then (D888, D889) the OS state's own locale and the
+// twins that read it: the ctype, case, compare, floating and multibyte
+// families (r1 locale-*); each check names its r1 line, ours standing in
+// en-US and .1252 for r1's de-DE and fr-FR, and both locales end "C". Every
+// plain function and twin is found by name in ucrtbase, so a missing export
+// is a FAIL line, not a load failure.
 //
 //   k1.*     the alias returns what the plain function returns
 //   same.*   the twin returns the plain function's very pointer (D888)
@@ -35,6 +38,9 @@
 //              process environment see after each kind of change
 //   os-tz.*    the OS time zone: its initial values, which TZ each _tzset
 //              reads, and the conversions that read the zone
+//   os-locale.* the OS locale: its initial "C", neither state's setlocale
+//              reaching the other, and each reader following its state's
+//              locale (the "C" wide case mapping too, D889)
 //   ok.*     the twin's success result equals the plain function's
 //   os.*     a failing twin sets the OS errno (and _doserrno where named),
 //            calls the OS invalid-parameter handler when the plain function
@@ -47,9 +53,11 @@
 // errno and _doserrno copies are seeded with sentinels before each error
 // case. Self-checking (oracle = no): Wine is not the reference for the OS
 // state (D49). Prints names and results only.
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <io.h>
+#include <locale.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -59,6 +67,7 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <wchar.h>
+#include <wctype.h>
 #include <windows.h>
 
 static HMODULE ucrt;
@@ -196,6 +205,14 @@ static const char *const NAMES[] = {
     "_get_initial_narrow_environment", "_get_initial_wide_environment", "_tzset", "_get_timezone", "_get_daylight",
     "_get_dstbias", "_get_tzname", "__timezone", "__daylight", "__dstbias", "__tzname", "_localtime64",
     "_localtime64_s", "_mktime64",
+    // D889: the OS state's locale and its readers
+    "setlocale", "localeconv", "___lc_codepage_func", "___lc_locale_name_func", "___mb_cur_max_func", "__pctype_func",
+    "isalnum", "isalpha", "isblank", "iscntrl", "isdigit", "isgraph", "islower", "isprint", "ispunct", "isspace",
+    "isupper", "isxdigit", "_isctype", "tolower", "toupper", "_strlwr", "_strupr", "iswalnum", "iswalpha", "iswcntrl",
+    "iswctype", "iswdigit", "iswgraph", "iswlower", "iswprint", "iswpunct", "iswspace", "iswupper", "iswxdigit",
+    "towlower", "towupper", "_stricmp", "_strnicmp", "_wcsicmp", "_wcsnicmp", "_wcsicoll", "wcscoll", "strcoll",
+    "_wcsupr", "_wcslwr_s", "_wcsupr_s", "strtod", "strtof", "atof", "wcstod", "_wtof", "mbtowc", "wctomb", "mbstowcs",
+    "mbstowcs_s", "wcstombs", "wcstombs_s", "wcrtomb", "wcsrtombs",
 };
 
 static int resolve_all(void) {
@@ -1589,6 +1606,276 @@ static void time_zone(void) {
                                    process_is("TZ", app_tz[0] ? app_tz + 3 : NULL));
 }
 
+// ------------------------------- the OS state's locale (D888, D889, run r1)
+
+typedef char *(*Setlocale)(int, const char *);
+typedef unsigned (*UintVoid)(void);
+typedef struct lconv *(*Localeconv)(void);
+typedef wchar_t **(*LcNames)(void);
+typedef const unsigned short *(*Pctype)(void);
+typedef wint_t (*WMap)(wint_t);
+typedef int (*WIs)(wint_t);
+typedef int (*WIsCtype)(wint_t, wctype_t);
+typedef int (*IsCtype)(int, int);
+typedef int (*Cmp)(const char *, const char *);
+typedef int (*NCmp)(const char *, const char *, size_t);
+typedef int (*WCmp)(const wchar_t *, const wchar_t *);
+typedef int (*WNCmp)(const wchar_t *, const wchar_t *, size_t);
+typedef char *(*StrMap)(char *);
+typedef wchar_t *(*WStrMap)(wchar_t *);
+typedef int (*WStrMapS)(wchar_t *, size_t);
+typedef double (*Strtod)(const char *, char **);
+typedef float (*Strtof)(const char *, char **);
+typedef double (*Atof)(const char *);
+typedef double (*Wcstod)(const wchar_t *, wchar_t **);
+typedef double (*Wtof)(const wchar_t *);
+typedef int (*Mbtowc)(wchar_t *, const char *, size_t);
+typedef int (*Wctomb)(char *, wchar_t);
+typedef size_t (*Mbstowcs)(wchar_t *, const char *, size_t);
+typedef size_t (*Wcstombs)(char *, const wchar_t *, size_t);
+typedef int (*MbstowcsS)(size_t *, wchar_t *, size_t, const char *, size_t);
+typedef int (*WcstombsS)(size_t *, char *, size_t, const wchar_t *, size_t);
+typedef size_t (*Wcrtomb)(char *, wchar_t, mbstate_t *);
+typedef size_t (*Wcsrtombs)(char *, const wchar_t **, size_t, mbstate_t *);
+
+// The narrow and wide class functions, by name, with the classes Windows
+// gives 'a', '7', ' ' and 0xE4 in the "C" locale (bytes above 0x7F have none).
+static const char *const NARROW_CLASSES[] = {"isalnum", "isalpha", "isblank", "iscntrl", "isdigit", "isgraph",
+                                             "islower", "isprint", "ispunct", "isspace", "isupper", "isxdigit"};
+static const char *const WIDE_CLASSES[] = {"iswalnum", "iswalpha", "iswcntrl", "iswdigit", "iswgraph", "iswlower",
+                                           "iswprint", "iswpunct", "iswspace", "iswupper", "iswxdigit"};
+
+// Each class twin answers as its plain function for c (both states in the
+// same locale), and each case twin maps as its plain function.
+static void same_classes(const char *tag, int c) {
+    char twin[32], what[48];
+    for (unsigned i = 0; i < sizeof NARROW_CLASSES / sizeof *NARROW_CLASSES; i++) {
+        snprintf(twin, sizeof twin, "_o_%s", NARROW_CLASSES[i]);
+        snprintf(what, sizeof what, "%s.%s", NARROW_CLASSES[i], tag);
+        check("ok", what, ((IntOfInt)sym(NARROW_CLASSES[i]))(c) == ((IntOfInt)sym(twin))(c));
+    }
+    for (unsigned i = 0; i < sizeof WIDE_CLASSES / sizeof *WIDE_CLASSES; i++) {
+        snprintf(twin, sizeof twin, "_o_%s", WIDE_CLASSES[i]);
+        snprintf(what, sizeof what, "%s.%s", WIDE_CLASSES[i], tag);
+        check("ok", what, ((WIs)sym(WIDE_CLASSES[i]))((wint_t)c) == ((WIs)sym(twin))((wint_t)c));
+    }
+    snprintf(what, sizeof what, "_isctype.%s", tag);
+    check("ok", what, P(IsCtype, _isctype)(c, _ALPHA | _DIGIT) == O(IsCtype, _isctype)(c, _ALPHA | _DIGIT));
+    snprintf(what, sizeof what, "iswctype.%s", tag);
+    check("ok", what, P(WIsCtype, iswctype)((wint_t)c, _ALPHA) == O(WIsCtype, iswctype)((wint_t)c, _ALPHA));
+    snprintf(what, sizeof what, "tolower.%s", tag);
+    check("ok", what, P(IntOfInt, tolower)(c) == O(IntOfInt, tolower)(c));
+    snprintf(what, sizeof what, "towupper.%s", tag);
+    check("ok", what, P(WMap, towupper)((wint_t)c) == O(WMap, towupper)((wint_t)c));
+}
+
+static void locales(void) {
+    Setlocale psl = P(Setlocale, setlocale), osl = O(Setlocale, setlocale);
+    WMap ptl = P(WMap, towlower), otl = O(WMap, towlower), ptu = P(WMap, towupper), otu = O(WMap, towupper);
+    UintVoid pcp = P(UintVoid, ___lc_codepage_func), ocp = O(UintVoid, ___lc_codepage_func);
+    IntOfVoid pmx = P(IntOfVoid, ___mb_cur_max_func), omx = O(IntOfVoid, ___mb_cur_max_func);
+    IntOfInt pal = P(IntOfInt, isalpha), oal = O(IntOfInt, isalpha);
+    IntOfInt pup = P(IntOfInt, toupper), oup = O(IntOfInt, toupper);
+    Localeconv plc = P(Localeconv, localeconv), olc = O(Localeconv, localeconv);
+    LcNames pln = P(LcNames, ___lc_locale_name_func), oln = O(LcNames, ___lc_locale_name_func);
+    Pctype ppt = P(Pctype, __pctype_func), opt = O(Pctype, __pctype_func);
+
+    // r1 locale-c-towlower-c4 196 and locale-c-o-towlower-c4 196: in "C"
+    // only A to Z map (D889, the plain function's fix).
+    check("os-locale", "c.towlower-c4", ptl(0xC4) == 0xC4 && otl(0xC4) == 0xC4);
+    check("os-locale", "c.towlower-ascii", ptl(L'Q') == L'q' && otl(L'Q') == L'q');
+    // Inferred from those lines (D889): towupper likewise, and units above
+    // U+00FF.
+    check("os-locale", "c.towupper-e4", ptu(0xE4) == 0xE4 && otu(0xE4) == 0xE4 && ptu(L'q') == L'Q' && otu(L'q') == L'Q');
+    check("os-locale", "c.towlower-391", ptl(0x391) == 0x391 && otl(0x391) == 0x391);
+    // r1 locale-c-iswalpha-e4 1 and locale-c-o-iswalpha-e4 1: the wide
+    // classes are not the "C" locale's ASCII ones.
+    check("os-locale", "c.iswalpha-e4", P(WIs, iswalpha)(0xE4) != 0 && O(WIs, iswalpha)(0xE4) != 0);
+    // r1 locale-app-initial C and locale-os-initial C.
+    check("os-locale", "initial", is_a(psl(LC_ALL, NULL), "C") && is_a(osl(LC_ALL, NULL), "C"));
+    check("os-locale", "initial.ctype", is_a(osl(LC_CTYPE, NULL), "C"));
+    // r1 locale-os-codepage 0 in "C"; locale-*-mb-cur-max 1.
+    check("os-locale", "c.codepage", pcp() == 0 && ocp() == 0);
+    check("os-locale", "c.mb-cur-max", pmx() == 1 && omx() == 1);
+    check("os-locale", "c.lc-names", pln()[LC_CTYPE] == NULL && oln()[LC_CTYPE] == NULL && pln() != oln());
+    same_classes("c-a", 'a');
+    same_classes("c-7", '7');
+    same_classes("c-sp", ' ');
+    same_classes("c-e4", 0xE4);
+
+    // r1 locale-app-set-de de-DE, locale-app-after-app-set de-DE and
+    // locale-os-after-app-set C: the application's setlocale does not reach
+    // the OS copy. Ours has no de-DE (D107, D203); its code page 1252
+    // English locale stands in, which has the same class and case data for
+    // the characters below.
+    check("os-locale", "app-set", is_a(psl(LC_ALL, "en-US"), "en-US"));
+    check("os-locale", "app-set.os", is_a(osl(LC_ALL, NULL), "C") && is_a(osl(LC_CTYPE, NULL), "C"));
+    // r1 locale-app-codepage 1252 and locale-os-codepage 0.
+    check("os-locale", "app-set.codepage", pcp() == 1252 && ocp() == 0);
+    // r1 locale-app-mb-cur-max 1 and locale-os-mb-cur-max 1.
+    check("os-locale", "app-set.mb-cur-max", pmx() == 1 && omx() == 1);
+    // r1 locale-app-isalpha-e4 1 and locale-os-isalpha-e4 0.
+    check("os-locale", "app-set.isalpha-e4", pal(0xE4) != 0 && oal(0xE4) == 0);
+    check("os-locale", "app-set.pctype-e4", (ppt()[0xE4] & _ALPHA) != 0 && (opt()[0xE4] & _ALPHA) == 0);
+    check("os-locale", "app-set.isctype-e4",
+          P(IsCtype, _isctype)(0xE4, _ALPHA) != 0 && O(IsCtype, _isctype)(0xE4, _ALPHA) == 0);
+    // r1 locale-app-toupper-e4 196 and locale-os-toupper-e4 228.
+    check("os-locale", "app-set.toupper-e4", pup(0xE4) == 0xC4 && oup(0xE4) == 0xE4);
+    check("os-locale", "app-set.tolower-c4", P(IntOfInt, tolower)(0xC4) == 0xE4 && O(IntOfInt, tolower)(0xC4) == 0xC4);
+    // r1 locale-de-towlower-c4 228 and locale-de-o-towlower-c4 196.
+    check("os-locale", "app-set.towlower-c4", ptl(0xC4) == 0xE4 && otl(0xC4) == 0xC4);
+    check("os-locale", "app-set.towupper-e4", ptu(0xE4) == 0xC4 && otu(0xE4) == 0xE4);
+    // r1 locale-app-decimal-point , and locale-os-decimal-point .: each
+    // state's lconv follows its own locale. Ours: the English decimal point
+    // is '.' too, so the English thousands separator "," tells them apart
+    // from the "C" locale's "".
+    struct lconv *pl = plc(), *ol = olc();
+    check("os-locale", "app-set.localeconv", pl && ol && pl != ol && !strcmp(ol->decimal_point, ".") &&
+                                                 !strcmp(pl->thousands_sep, ",") && !strcmp(ol->thousands_sep, ""));
+    // r1 locale-os-strtod-1,5-x10 10: the OS "C" decimal point.
+    check("os-locale", "app-set.strtod", (long long)(O(Strtod, strtod)("1,5", NULL) * 10) == 10);
+    // r1 locale-os-stricmp-e4-c4 1 (ours folds A to Z only in every locale,
+    // where Windows' de-DE gives the application 0: the plain function's gap).
+    check("os-locale", "app-set.stricmp-e4-c4", O(Cmp, _stricmp)("\xe4", "\xc4") > 0);
+    check("os-locale", "app-set.lc-names", pln()[LC_CTYPE] != NULL && oln()[LC_CTYPE] == NULL);
+    // The multibyte conversions take their state's code page: U+20AC is
+    // 0x80 in 1252 and has no byte in "C".
+    char mb[8] = "";
+    wchar_t wc = 0, owc = 0;
+    check("os-locale", "app-set.wctomb", P(Wctomb, wctomb)(mb, 0x20AC) == 1 && (unsigned char)mb[0] == 0x80);
+    OS_ERR(wctomb, EILSEQ, 0, 0, O(Wctomb, wctomb)(mb, 0x20AC));
+    check("os-locale", "app-set.mbtowc", P(Mbtowc, mbtowc)(&wc, "\x80", 1) == 1 && wc == 0x20AC &&
+                                             O(Mbtowc, mbtowc)(&owc, "\x80", 1) == 1 && owc == 0x80);
+    // Narrow and wide in-place case mapping.
+    char s1[] = "a\xe4", s2[] = "a\xe4";
+    P(StrMap, _strupr)(s1);
+    O(StrMap, _strupr)(s2);
+    check("os-locale", "app-set._strupr", !strcmp(s1, "A\xc4") && !strcmp(s2, "A\xe4"));
+    wchar_t w1[] = L"a\xe4", w2[] = L"a\xe4";
+    P(WStrMap, _wcsupr)(w1);
+    O(WStrMap, _wcsupr)(w2);
+    check("os-locale", "app-set._wcsupr", !wcscmp(w1, L"A\xc4") && !wcscmp(w2, L"A\xe4"));
+    psl(LC_ALL, "C");
+
+    // r1 locale-os-set-fr fr-FR, locale-app-after-os-set C,
+    // locale-os-after-os-set fr-FR and locale-app-codepage-after-os-set 0:
+    // the OS setlocale does not reach the application. Ours has no fr-FR;
+    // its code page 1252 locale stands in.
+    check("os-locale", "os-set", is_a(osl(LC_ALL, ".1252"), "English_United States.1252"));
+    check("os-locale", "os-set.app", is_a(psl(LC_ALL, NULL), "C") && is_a(osl(LC_ALL, NULL), "English_United States.1252"));
+    check("os-locale", "os-set.codepage", pcp() == 0 && ocp() == 1252);
+    check("os-locale", "os-set.isalpha-e4", pal(0xE4) == 0 && oal(0xE4) != 0);
+    check("os-locale", "os-set.toupper-e4", pup(0xE4) == 0xE4 && oup(0xE4) == 0xC4);
+    check("os-locale", "os-set.towlower-c4", ptl(0xC4) == 0xC4 && otl(0xC4) == 0xE4);
+    pl = plc(), ol = olc();
+    check("os-locale", "os-set.localeconv", !strcmp(pl->thousands_sep, "") && !strcmp(ol->thousands_sep, ","));
+    check("os-locale", "os-set.lc-names", pln()[LC_CTYPE] == NULL && oln()[LC_CTYPE] != NULL);
+    char s3[] = "a\xe4", s4[] = "A\xc4";
+    O(StrMap, _strupr)(s3);
+    O(StrMap, _strlwr)(s4);
+    check("os-locale", "os-set._strupr", !strcmp(s3, "A\xc4") && !strcmp(s4, "a\xe4"));
+    wchar_t w3[] = L"a\xe4", w4[] = L"A\xc4";
+    check("os-locale", "os-set._wcsupr_s", O(WStrMapS, _wcsupr_s)(w3, 3) == 0 && !wcscmp(w3, L"A\xc4"));
+    check("os-locale", "os-set._wcslwr_s", O(WStrMapS, _wcslwr_s)(w4, 3) == 0 && !wcscmp(w4, L"a\xe4"));
+    wchar_t w5[] = L"a\xe4";
+    check("os-locale", "os-set._wcsupr.plain", P(WStrMapS, _wcsupr_s)(w5, 3) == 0 && !wcscmp(w5, L"A\xe4"));
+    // The OS conversions in code page 1252.
+    size_t n = 0;
+    wchar_t wb[4] = L"";
+    const wchar_t *src = L"\x20ac";
+    check("os-locale", "os-set.wctomb", O(Wctomb, wctomb)(mb, 0x20AC) == 1 && (unsigned char)mb[0] == 0x80);
+    check("os-locale", "os-set.wcstombs", O(Wcstombs, wcstombs)(mb, L"\x20ac", 4) == 1 && (unsigned char)mb[0] == 0x80);
+    check("os-locale", "os-set.mbstowcs", O(Mbstowcs, mbstowcs)(wb, "\x80", 4) == 1 && wb[0] == 0x20AC);
+    check("os-locale", "os-set.mbstowcs_s",
+          O(MbstowcsS, mbstowcs_s)(&n, wb, 4, "\x80", _TRUNCATE) == 0 && n == 2 && wb[0] == 0x20AC);
+    check("os-locale", "os-set.wcstombs_s",
+          O(WcstombsS, wcstombs_s)(&n, mb, 4, L"\x20ac", _TRUNCATE) == 0 && n == 2 && (unsigned char)mb[0] == 0x80);
+    check("os-locale", "os-set.wcrtomb", O(Wcrtomb, wcrtomb)(mb, 0x20AC, NULL) == 1 && (unsigned char)mb[0] == 0x80);
+    check("os-locale", "os-set.wcsrtombs",
+          O(Wcsrtombs, wcsrtombs)(mb, &src, 4, NULL) == 1 && src == NULL && (unsigned char)mb[0] == 0x80);
+    APP_ERR(wctomb, EILSEQ, 0, P(Wctomb, wctomb)(mb, 0x20AC));
+    // A name ours refuses is refused by both, as r1's fr-FR is accepted by
+    // both on Windows: the OS copy reaches exactly what the plain function
+    // reaches (D889). The OS locale stays.
+    check("os-locale", "refused", psl(LC_ALL, "fr-FR") == NULL && osl(LC_ALL, "fr-FR") == NULL &&
+                                      is_a(osl(LC_ALL, NULL), "English_United States.1252"));
+    // One category: the LC_ALL query lists them (D203's form), the
+    // application's stays "C".
+    check("os-locale", "category", is_a(osl(LC_NUMERIC, "C"), "C") &&
+                                       is_a(osl(LC_ALL, NULL), "LC_COLLATE=English_United States.1252;LC_CTYPE=English_"
+                                                               "United States.1252;LC_MONETARY=English_United "
+                                                               "States.1252;LC_NUMERIC=C;LC_TIME=English_United "
+                                                               "States.1252") &&
+                                       is_a(psl(LC_ALL, NULL), "C"));
+    OS_ERR(setlocale, EINVAL, 1, 0, osl(9, NULL));
+    APP_ERR(setlocale, EINVAL, 1, psl(9, NULL));
+
+    // r1 locale-os-restored C, locale-app-restored C.
+    osl(LC_ALL, "C");
+    check("os-locale", "restored", is_a(osl(LC_ALL, NULL), "C") && is_a(psl(LC_ALL, NULL), "C") && ocp() == 0 &&
+                                       pcp() == 0 && !strcmp(olc()->thousands_sep, ""));
+
+    // Both in "C": each twin's result is the plain function's, and a failing
+    // twin reports through the OS state.
+    char *pe = NULL, *oe = NULL;
+    check("ok", "strtod", P(Strtod, strtod)("2.5x", &pe) == O(Strtod, strtod)("2.5x", &oe) && pe == oe);
+    check("ok", "strtof", P(Strtof, strtof)("0.25", NULL) == O(Strtof, strtof)("0.25", NULL));
+    check("ok", "atof", P(Atof, atof)("1e3") == O(Atof, atof)("1e3"));
+    check("ok", "wcstod", P(Wcstod, wcstod)(L"7.5", NULL) == O(Wcstod, wcstod)(L"7.5", NULL));
+    check("ok", "_wtof", P(Wtof, _wtof)(L"-3") == O(Wtof, _wtof)(L"-3"));
+    check("ok", "_stricmp", O(Cmp, _stricmp)("HeLLo", "hello") == 0 && O(Cmp, _stricmp)("a", "B") < 0);
+    check("ok", "_strnicmp", O(NCmp, _strnicmp)("ABCx", "abcy", 3) == 0);
+    check("ok", "_wcsicmp", O(WCmp, _wcsicmp)(L"ABC", L"abc") == 0);
+    check("ok", "_wcsnicmp", O(WNCmp, _wcsnicmp)(L"ABx", L"aby", 2) == 0);
+    check("ok", "_wcsicoll", O(WCmp, _wcsicoll)(L"Hello", L"hELLO") == 0);
+    check("ok", "wcscoll", O(WCmp, wcscoll)(L"a", L"b") < 0);
+    check("ok", "strcoll", O(Cmp, strcoll)("b", "a") > 0);
+    char s5[] = "MiX", s6[] = "MiX";
+    check("ok", "_strlwr", !strcmp(O(StrMap, _strlwr)(s5), "mix") && !strcmp(O(StrMap, _strupr)(s6), "MIX"));
+    check("ok", "isblank.tab", P(IntOfInt, isblank)('\t') == O(IntOfInt, isblank)('\t'));
+    check("ok", "towlower.c4", ptl(0xC4) == otl(0xC4));
+    check("ok", "pctype", ppt() == opt());
+    check("ok", "mbtowc", O(Mbtowc, mbtowc)(&owc, "\x80", 1) == 1 && owc == 0x80);
+    check("ok", "wcstombs", O(Wcstombs, wcstombs)(mb, L"ab", 4) == 2 && !strcmp(mb, "ab"));
+    check("ok", "mbstowcs", O(Mbstowcs, mbstowcs)(wb, "ab", 4) == 2 && !wcscmp(wb, L"ab"));
+    float big = 0;
+    OS_ERR(strtod, EINVAL, 1, 0, O(Strtod, strtod)(NULL, NULL));
+    APP_ERR(strtod, EINVAL, 1, P(Strtod, strtod)(NULL, NULL));
+    OS_ERR(strtof, EINVAL, 1, 0, O(Strtof, strtof)(NULL, NULL));
+    OS_ERR(strtof.range, ERANGE, 0, 0, big = O(Strtof, strtof)("1e300", NULL));
+    check("ok", "strtof.range", big > 3e38f);
+    OS_ERR(atof, EINVAL, 1, 0, O(Atof, atof)(NULL));
+    OS_ERR(wcstod, EINVAL, 1, 0, O(Wcstod, wcstod)(NULL, NULL));
+    OS_ERR(_wtof, EINVAL, 1, 0, O(Wtof, _wtof)(NULL));
+    OS_ERR(_stricmp, EINVAL, 1, 0, O(Cmp, _stricmp)(NULL, "a"));
+    APP_ERR(_stricmp, EINVAL, 1, P(Cmp, _stricmp)(NULL, "a"));
+    OS_ERR(_strnicmp, EINVAL, 1, 0, O(NCmp, _strnicmp)("a", NULL, 1));
+    OS_ERR(_wcsicmp, EINVAL, 1, 0, O(WCmp, _wcsicmp)(NULL, L"a"));
+    OS_ERR(_wcsnicmp, EINVAL, 1, 0, O(WNCmp, _wcsnicmp)(NULL, L"a", 1));
+    OS_ERR(_wcsicoll, EINVAL, 1, 0, O(WCmp, _wcsicoll)(L"a", NULL));
+    OS_ERR(wcscoll, EINVAL, 1, 0, O(WCmp, wcscoll)(NULL, L"a"));
+    OS_ERR(strcoll, EINVAL, 1, 0, O(Cmp, strcoll)(NULL, "a"));
+    APP_ERR(strcoll, EINVAL, 1, P(Cmp, strcoll)(NULL, "a"));
+    OS_ERR(_strlwr, EINVAL, 1, 0, O(StrMap, _strlwr)(NULL));
+    OS_ERR(_strupr, EINVAL, 1, 0, O(StrMap, _strupr)(NULL));
+    APP_ERR(_strupr, EINVAL, 1, P(StrMap, _strupr)(NULL));
+    OS_ERR(_wcsupr, EINVAL, 1, 0, O(WStrMap, _wcsupr)(NULL));
+    OS_ERR(_wcslwr_s, EINVAL, 1, 0, O(WStrMapS, _wcslwr_s)(NULL, 4));
+    OS_ERR(_wcsupr_s, EINVAL, 1, 0, O(WStrMapS, _wcsupr_s)(NULL, 4));
+    APP_ERR(_wcsupr_s, EINVAL, 1, P(WStrMapS, _wcsupr_s)(NULL, 4));
+    OS_ERR(mbstowcs, EINVAL, 1, 0, O(Mbstowcs, mbstowcs)(wb, NULL, 4));
+    APP_ERR(mbstowcs, EINVAL, 1, P(Mbstowcs, mbstowcs)(wb, NULL, 4));
+    OS_ERR(wcstombs, EINVAL, 1, 0, O(Wcstombs, wcstombs)(mb, NULL, 4));
+    OS_ERR(wcstombs.eilseq, EILSEQ, 0, 0, O(Wcstombs, wcstombs)(mb, L"\x20ac", 4));
+    OS_ERR(mbstowcs_s, EINVAL, 1, 0, O(MbstowcsS, mbstowcs_s)(&n, wb, 4, NULL, 1));
+    OS_ERR(wcstombs_s, EINVAL, 1, 0, O(WcstombsS, wcstombs_s)(&n, mb, 4, NULL, 1));
+    OS_ERR(wcstombs_s.eilseq, EILSEQ, 0, 0, O(WcstombsS, wcstombs_s)(&n, mb, 4, L"\x20ac", _TRUNCATE));
+    OS_ERR(wcrtomb, EILSEQ, 0, 0, O(Wcrtomb, wcrtomb)(mb, 0x20AC, NULL));
+    src = L"\x20ac";
+    OS_ERR(wcsrtombs, EILSEQ, 0, 0, O(Wcsrtombs, wcsrtombs)(mb, &src, 4, NULL));
+    OS_ERR(wcsrtombs.null, EINVAL, 1, 0, O(Wcsrtombs, wcsrtombs)(mb, NULL, 4, NULL));
+}
+
 // --------------------------------------------- exit twins, in children (D888)
 
 typedef void (*ExitFn)(int);
@@ -1796,6 +2083,8 @@ int main(int argc, char **argv) {
     // table's first use.
     time_zone();
     environment();
+    // Before anything else sets a locale: both start "C".
+    locales();
     k1();
     convert();
     strings();

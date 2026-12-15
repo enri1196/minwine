@@ -990,7 +990,6 @@ _o_getwc = getwc
 _o_fgetwc = fgetwc
 _o_ungetwc = ungetwc
 _o_mbsrtowcs = mbsrtowcs
-_o_strcoll = strcoll
 _o_wcsftime = wcsftime
 ; D888: the twin is its own function (the OS state's _fmode).
 _o__wfopen_s
@@ -1309,3 +1308,70 @@ _o___tzname
 _o__localtime64
 _o__localtime64_s
 _o__mktime64
+; M11 (D888, D889): the OS-mode twins over the OS CRT state's own locale
+; (native run r1 49624938243, locale-*): "C" at start, changed only by
+; _o_setlocale, which accepts the names setlocale accepts. The ctype, case,
+; compare, floating and multibyte twins read it and report through the OS
+; errno and handler. _o_strcoll was an alias of strcoll (against D154).
+; _o__configthreadlocale stays absent: r1 does not show whether the OS state
+; has its own per-thread mode (D889).
+_o_setlocale
+_o_localeconv
+_o____lc_codepage_func
+_o____lc_locale_name_func
+_o____mb_cur_max_func
+_o___pctype_func
+_o_isalnum
+_o_isalpha
+_o_isblank
+_o_iscntrl
+_o_isdigit
+_o_isgraph
+_o_islower
+_o_isprint
+_o_ispunct
+_o_isspace
+_o_isupper
+_o_isxdigit
+_o__isctype
+_o_tolower
+_o_toupper
+_o__strlwr
+_o__strupr
+_o_iswalnum
+_o_iswalpha
+_o_iswcntrl
+_o_iswctype
+_o_iswdigit
+_o_iswgraph
+_o_iswlower
+_o_iswprint
+_o_iswpunct
+_o_iswspace
+_o_iswupper
+_o_iswxdigit
+_o_towlower
+_o_towupper
+_o__stricmp
+_o__strnicmp
+_o__wcsicmp
+_o__wcsnicmp
+_o__wcsicoll
+_o_wcscoll
+_o_strcoll
+_o__wcsupr
+_o__wcslwr_s
+_o__wcsupr_s
+_o_strtod
+_o_strtof
+_o_atof
+_o_wcstod
+_o__wtof
+_o_mbtowc
+_o_wctomb
+_o_mbstowcs
+_o_mbstowcs_s
+_o_wcstombs
+_o_wcstombs_s
+_o_wcrtomb
+_o_wcsrtombs
