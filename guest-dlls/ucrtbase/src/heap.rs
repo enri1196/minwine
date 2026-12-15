@@ -31,12 +31,17 @@ pub fn heap() -> u64 {
 
 /// Internal allocation: `size` bytes (at least one), or 0 with `ENOMEM`.
 pub fn alloc(size: u64, zero: bool) -> u64 {
+    alloc_in(errno::State::App, size, zero)
+}
+
+/// [`alloc`] with the `ENOMEM` of a failure in `state`'s `errno` (D154).
+pub fn alloc_in(state: errno::State, size: u64, zero: bool) -> u64 {
     let p = crt::allocation::retry(
         || RtlAllocateHeap(heap(), if zero { ZERO } else { 0 }, size.max(1)),
         || _query_new_mode() != 0 && _callnewh(size) != 0,
     );
     if p == 0 {
-        errno::set(ENOMEM);
+        errno::set_in(state, ENOMEM);
     }
     p
 }
@@ -93,8 +98,13 @@ pub extern "C" fn _free_base(block: u64) {
 /// and returns NULL; failure leaves the block alone.
 #[unsafe(no_mangle)]
 pub extern "C" fn realloc(block: u64, size: u64) -> u64 {
+    realloc_in(errno::State::App, block, size)
+}
+
+/// [`realloc`] with the `ENOMEM` of a failure in `state`'s `errno` (D154).
+pub fn realloc_in(state: errno::State, block: u64, size: u64) -> u64 {
     if block == 0 {
-        return alloc(size, false);
+        return alloc_in(state, size, false);
     }
     if size == 0 {
         release(block);
@@ -105,7 +115,7 @@ pub extern "C" fn realloc(block: u64, size: u64) -> u64 {
         || _query_new_mode() != 0 && _callnewh(size) != 0,
     );
     if p == 0 {
-        errno::set(ENOMEM);
+        errno::set_in(state, ENOMEM);
     }
     p
 }

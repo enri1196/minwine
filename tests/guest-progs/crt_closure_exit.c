@@ -20,6 +20,8 @@ static void __cdecl quick_one(void) {closure_watch_note(3);}
 static void __cdecl quick_two(void) {closure_watch_note(4);}
 static void __cdecl table_one(void) {local_sequence=10*local_sequence+1;}
 static void __cdecl table_three(void) {local_sequence=10*local_sequence+3;}
+static int tally;
+static void __cdecl table_tally(void) {tally++;}
 static void __cdecl table_two(void) {
     local_sequence=10*local_sequence+2;
     if(reg(&table,table_three)!=0)closure_watch_fail();
@@ -55,6 +57,37 @@ void entry(void) {
         expect(execute(&table)==0&&local_sequence==231);
         expect(execute(&table)==0&&local_sequence==231);
         expect(init(&table)==0&&reg(&table,table_one)==0&&execute(&table)==0&&local_sequence==2311);
+        // D154/D886: the OS-mode twins work on the same table format and
+        // leave both errno slots alone on success and for a NULL table. A
+        // failed growth (ENOMEM in the OS errno) cannot be driven here.
+        int (__cdecl *oinit)(table_t *)=GET(int (__cdecl *)(table_t *),"_o__initialize_onexit_table");
+        int (__cdecl *oexecute)(table_t *)=GET(int (__cdecl *)(table_t *),"_o__execute_onexit_table");
+        int (__cdecl *oreg)(table_t *,vfn)=GET(int (__cdecl *)(table_t *,vfn),"_o__register_onexit_function");
+        int *(__cdecl *app_errno)(void)=GET(int *(__cdecl *)(void),"_errno");
+        int *(__cdecl *os_errno)(void)=GET(int *(__cdecl *)(void),"_o__errno");
+        expect(oinit&&oexecute&&oreg&&app_errno&&os_errno);
+        if(!oinit||!oexecute||!oreg||!app_errno||!os_errno)ExitProcess(1);
+        int (__cdecl *plain)(table_t *,vfn)=reg;
+        *app_errno()=1111;*os_errno()=2222;
+        reg=oreg;local_sequence=0;
+        expect(oinit(&table)==0&&oexecute(&table)==0&&local_sequence==0);
+        expect(oreg(&table,table_one)==0&&oreg(&table,table_two)==0);
+        expect(oinit(&table)==0); // A nonempty table survives the twin's init too.
+        expect(oexecute(&table)==0&&local_sequence==231);
+        // Registered through the twin, run by the plain function, and back.
+        local_sequence=0;
+        expect(oinit(&table)==0&&oreg(&table,table_one)==0&&oreg(&table,table_three)==0);
+        expect(execute(&table)==0&&local_sequence==31);
+        local_sequence=0;
+        expect(init(&table)==0&&plain(&table,table_three)==0&&plain(&table,table_one)==0);
+        expect(oexecute(&table)==0&&local_sequence==13);
+        // Forty entries grow the twin's table past its first 32 slots.
+        expect(oinit(&table)==0);
+        for(int i=0;i<40;i++)expect(oreg(&table,table_tally)==0);
+        expect(oexecute(&table)==0&&tally==40);
+        expect(*app_errno()==1111&&*os_errno()==2222);
+        expect(oinit(NULL)==-1&&oreg(NULL,table_one)==-1&&oexecute(NULL)==-1);
+        expect(*app_errno()==1111&&*os_errno()==2222);
         closure_watch_expect(8,0);ExitProcess(0);
     }
     if(same(mode,"cexit")) {

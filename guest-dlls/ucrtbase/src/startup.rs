@@ -849,6 +849,19 @@ pub extern "C" fn _initialize_onexit_table(table: u64) -> i32 {
 /// `int _register_onexit_function(_onexit_table_t *table, _onexit_t f)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _register_onexit_function(table: u64, f: u64) -> i32 {
+    register_onexit_in(errno::State::App, table, f)
+}
+
+/// `_register_onexit_function`'s OS-mode twin (D154, D886): the table's
+/// growth reports `ENOMEM` in the OS `errno`.
+#[unsafe(no_mangle)]
+pub extern "C" fn _o__register_onexit_function(table: u64, f: u64) -> i32 {
+    register_onexit_in(errno::State::Os, table, f)
+}
+
+/// Append `f` to `table`, growing it with the `ENOMEM` of a failure in
+/// `state` (D154). A NULL table is -1 and sets no `errno`.
+fn register_onexit_in(state: errno::State, table: u64, f: u64) -> i32 {
     if table == 0 {
         return -1;
     }
@@ -860,7 +873,11 @@ pub extern "C" fn _register_onexit_function(table: u64, f: u64) -> i32 {
     if last == end {
         let count = (last - first) / 8;
         let grown = (count * 2).max(32);
-        let block = if first == 0 { heap::alloc(8 * grown, false) } else { heap::realloc(first, 8 * grown) };
+        let block = if first == 0 {
+            heap::alloc_in(state, 8 * grown, false)
+        } else {
+            heap::realloc_in(state, first, 8 * grown)
+        };
         if block == 0 {
             crate::exit::unlock();
             return -1;

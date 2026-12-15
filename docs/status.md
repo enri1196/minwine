@@ -1171,6 +1171,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - `_putenv_s` (M11, D883), the narrow `_wputenv_s`: both set, replace and
   remove (empty value) a variable in both CRT tables and the OS block
   (D211); a NULL name or value is `EINVAL`.
+- The OS-mode on-exit twins (M11, D886) Cyberpunk 2077 imports:
+  `_o__initialize_onexit_table` (an alias) and
+  `_o__register_onexit_function`, whose failed table growth sets the OS
+  `errno` instead of the application's (D154).
 - `imagehlp.dll` (M11, D884), a guest DLL with the attribute certificate
   table functions: `ImageEnumerateCertificates` (count and indices per
   type filter), `ImageGetCertificateHeader` and `ImageGetCertificateData`

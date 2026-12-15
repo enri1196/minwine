@@ -432,6 +432,11 @@ plan ucrtbase.dll|api-ms-win-crt-*.dll _recalloc|_expand|_resetstkoflw|_wcsrev|_
 # D883: the narrow _wputenv_s a program's launcher unsets variables with.
 plan ucrtbase.dll|api-ms-win-crt-*.dll _putenv_s M11
 
+# ------------------------------------------------------- M11 CRT on-exit twins
+# D886: the OS-mode on-exit twins a module of Cyberpunk 2077 imports
+# (the user's request, 2026-12-15); D674 had left them later.
+plan ucrtbase.dll|api-ms-win-crt-*.dll _o__initialize_onexit_table|_o__register_onexit_function M11
+
 # ------------------------------------------------------- M11 three games: wininet and winhttp
 # D835: wininet's HTTP client (a target program Part I's W forms, target
 # Legacy's A forms) and the five winhttp functions a target program and God
@@ -1836,7 +1841,6 @@ plan ucrtbase.dll _o__i64toa_s later
 plan ucrtbase.dll _o__i64tow later
 plan ucrtbase.dll _o__i64tow_s later
 plan ucrtbase.dll _o__initialize_narrow_environment later
-plan ucrtbase.dll _o__initialize_onexit_table later
 plan ucrtbase.dll _o__initialize_wide_environment later
 plan ucrtbase.dll _o__invalid_parameter_noinfo later
 plan ucrtbase.dll _o__invalid_parameter_noinfo_noreturn later
@@ -2085,7 +2089,6 @@ plan ucrtbase.dll _o__putws later
 plan ucrtbase.dll _o__read later
 plan ucrtbase.dll _o__realloc_base later
 plan ucrtbase.dll _o__recalloc later
-plan ucrtbase.dll _o__register_onexit_function later
 plan ucrtbase.dll _o__resetstkoflw later
 plan ucrtbase.dll _o__rmdir later
 plan ucrtbase.dll _o__rmtmp later

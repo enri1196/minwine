@@ -3632,7 +3632,7 @@ api-ms-win-crt-private-l1-1-0.dll	_o__i64toa_s	core	later	missing	POST	post-M9	t
 api-ms-win-crt-private-l1-1-0.dll	_o__i64tow	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__i64tow_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__initialize_narrow_environment	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-private-l1-1-0.dll	_o__initialize_onexit_table	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-crt-private-l1-1-0.dll	_o__initialize_onexit_table	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__initialize_wide_environment	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__invalid_parameter_noinfo	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__invalid_parameter_noinfo_noreturn	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -3908,7 +3908,7 @@ api-ms-win-crt-private-l1-1-0.dll	_o__putws	core	later	missing	POST	post-M9	tier
 api-ms-win-crt-private-l1-1-0.dll	_o__read	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__realloc_base	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__recalloc	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-private-l1-1-0.dll	_o__register_onexit_function	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-crt-private-l1-1-0.dll	_o__register_onexit_function	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__resetstkoflw	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__rmdir	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__rmtmp	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -21529,7 +21529,7 @@ ucrtbase.dll	_o__i64toa_s	core	later	missing	POST	post-M9	tier-default-post-m9	p
 ucrtbase.dll	_o__i64tow	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__i64tow_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__initialize_narrow_environment	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	_o__initialize_onexit_table	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ucrtbase.dll	_o__initialize_onexit_table	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__initialize_wide_environment	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__invalid_parameter_noinfo	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__invalid_parameter_noinfo_noreturn	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -21805,7 +21805,7 @@ ucrtbase.dll	_o__putws	core	later	missing	POST	post-M9	tier-default-post-m9	post
 ucrtbase.dll	_o__read	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__realloc_base	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__recalloc	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	_o__register_onexit_function	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ucrtbase.dll	_o__register_onexit_function	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__resetstkoflw	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__rmdir	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__rmtmp	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

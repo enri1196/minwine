@@ -3710,6 +3710,9 @@ ucrtbase.dll _o__getdllprocaddr                     tested   tests=conformance:m
 ucrtbase.dll _unloaddll                             partial  tests=conformance:m9_crtproc   # FreeLibrary: 0, else GetLastError (D675 item 8); FreeLibrary(NULL) gives 6 where 26100 gives 126 (kernelbase)
 ucrtbase.dll _o__unloaddll                          partial  tests=conformance:m9_crtproc   # alias (D154); as _unloaddll
 ucrtbase.dll _o__execute_onexit_table               tested   tests=conformance:m9_crtproc,conformance:crt_closure_tables   # alias: touches no CRT state (D154, r3 twins)
+# M11 (D886): the other two on-exit twins, imported by a module of Cyberpunk 2077.
+ucrtbase.dll _o__initialize_onexit_table            tested   tests=conformance:crt_closure_tables   # alias: touches no CRT state (D154, D886); as _initialize_onexit_table
+ucrtbase.dll _o__register_onexit_function           partial  tests=conformance:crt_closure_tables   # OS CRT state (D154, D886): as _register_onexit_function, a failed table growth sets ENOMEM in the OS errno (inferred, not driven by a test)
 # M9 Task 42 slice 4 (D676 item 2, D679): system, _popen, _pclose and their forms and twins.
 ucrtbase.dll system                               partial  tests=conformance:m9_crtshell,crt::spawn::tests   # no command interpreter ships (D674 item 2): without a ComSpec program, -1 ENOENT; <ComSpec> /c <command> with _P_WAIT, cmd.exe searched on PATH when ComSpec is unset or missing; NULL is 1 when ComSpec exists (D676 item 2, D679)
 ucrtbase.dll _wsystem                             partial  tests=conformance:m9_crtshell,crt::spawn::tests   # no command interpreter ships (D674 item 2): without a ComSpec program, -1 ENOENT; as system with the wide table (D676 item 2, D679)

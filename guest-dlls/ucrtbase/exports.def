@@ -895,8 +895,10 @@ _o__ungetwch = _ungetwch
 _o__ungetwch_nolock = _ungetwch_nolock
 ; M9 Task 42 slice 3 (D674 to D676): spawn, exec, _cwait, _pipe and the
 ; module helpers, with their _o_ twins (D154). The l forms are the variadic
-; entry thunks of ptr.rs (D103); the module helpers and
-; _execute_onexit_table touch no CRT state, so their twins are aliases.
+; entry thunks of ptr.rs (D103); the module helpers,
+; _execute_onexit_table and _initialize_onexit_table (D886) touch no CRT
+; state, so their twins are aliases. _register_onexit_function's twin is
+; its own export: a failed table growth sets the OS errno (D886).
 _cwait
 _o__cwait
 _pipe
@@ -908,6 +910,8 @@ _o__loaddll = _loaddll
 _o__unloaddll = _unloaddll
 _o__getdllprocaddr = _getdllprocaddr
 _o__execute_onexit_table = _execute_onexit_table
+_o__initialize_onexit_table = _initialize_onexit_table
+_o__register_onexit_function
 _spawnv
 _spawnve
 _spawnvp
