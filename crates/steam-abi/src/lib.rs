@@ -355,6 +355,12 @@ pub fn parse_app_id(text: &[u8]) -> Option<u32> {
 /// The guest `steam.exe` helper's rules (D837), kept here so the host tests
 /// them.
 pub mod helper {
+    /// `HKCU\<STEAM_KEY>`: the client's own key, which the Windows installer
+    /// makes and which is not volatile. The helper creates it before
+    /// [`ACTIVE_PROCESS_KEY`]: a volatile key's missing parents are created
+    /// volatile, and a volatile parent refuses the stable `Apps` key below
+    /// it (`ERROR_CHILD_MUST_BE_VOLATILE`, D887).
+    pub const STEAM_KEY: &str = r"Software\Valve\Steam";
     /// `HKCU\<ACTIVE_PROCESS_KEY>`: the running client's key, which a
     /// game's `steam_api64.dll` reads (D787 §3). It is volatile: it names a
     /// process.

@@ -208,6 +208,11 @@ fn publish() -> Option<u64> {
         set_string(install, helper::INSTALL_PATH, &mut Wide::new(&[CLIENT_DIR]));
         imports::RegCloseKey(install);
     }
+    // The client's own key first, stable, so that the volatile one below it
+    // does not make it volatile too (D887's `Apps` key needs a stable parent).
+    if let Some(steam) = create_key(HKEY_CURRENT_USER, &[helper::STEAM_KEY], REG_OPTION_NON_VOLATILE) {
+        imports::RegCloseKey(steam);
+    }
     let key = create_key(HKEY_CURRENT_USER, &[helper::ACTIVE_PROCESS_KEY], REG_OPTION_VOLATILE)?;
     set_string(key, helper::CLIENT_DLL_64, &mut path);
     set_string(key, helper::CLIENT_DLL_32, &mut Wide::new(&[CLIENT_DIR, "\\", CLIENT_DLL_32]));
