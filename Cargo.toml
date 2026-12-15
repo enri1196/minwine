@@ -44,6 +44,10 @@ zune-png = { version = "=0.5.2", default-features = false }
 # this version, made a direct dependency of crates/redist. No defaults (no
 # zlib or gzip wrappers).
 zune-inflate = { version = "=0.2.54", default-features = false }
+# MSI packages (D885, D886): the msi crate reads a Windows Installer
+# database through cfb (OLE compound files), host-only, in crates/msi-package.
+# Its cabinets go through crates/redist's reader, not a second parser.
+msi = "=0.11.1"
 # Uniscribe (M9 Task 46, D752): usp10's itemization, bidi levels and breaks
 # on the host (crates/uniscribe), and harfrust for its single-font shaping
 # (crates/text). All are in cosmic-text's closure at these versions, so the

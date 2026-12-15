@@ -1,0 +1,17 @@
+[package]
+name = "msi-package"
+description = "Windows Installer packages (installer slice 2 of D874, D886): the summary flags, the Property and other tables, the Directory table resolved to target and source paths, the files joined with their components and media, and the bytes of files in embedded cabinets. Host-only, safe code; the install engine is slice 3's."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+msi.workspace = true
+redist.workspace = true
+
+[dev-dependencies]
+redist = { workspace = true, features = ["fixtures"] }
+
+[lints]
+workspace = true
