@@ -27,8 +27,12 @@ fn header(p: u64) -> GuestPtr<Header> {
     GuestPtr::new(p - crt::aligned::HEADER)
 }
 fn bad() -> u64 {
-    invalid::parameter();
-    errno::set(EINVAL);
+    bad_in(errno::State::App)
+}
+/// [`bad`] in `st` (D154).
+fn bad_in(st: errno::State) -> u64 {
+    invalid::parameter_for(st);
+    errno::set_in(st, EINVAL);
     0
 }
 fn allocate(size: u64, align: u64, offset: u64) -> u64 {
@@ -70,15 +74,18 @@ pub extern "C" fn _aligned_free(p: u64) {
         heap::release(field!(header(p), Header.block).read());
     }
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn _aligned_msize(p: u64, align: u64, offset: u64) -> u64 {
+twin! {
+    /// `size_t _aligned_msize(void *p, size_t alignment, size_t offset)`
+    _aligned_msize, _o__aligned_msize => aligned_msize_in(p: u64, align: u64, offset: u64) -> u64
+}
+fn aligned_msize_in(st: errno::State, p: u64, align: u64, offset: u64) -> u64 {
     if p == 0 || !align.is_power_of_two() {
-        bad();
+        bad_in(st);
         return u64::MAX;
     }
     let h = header(p);
     if field!(h, Header.align).read() != align || field!(h, Header.offset).read() != offset {
-        bad();
+        bad_in(st);
         return u64::MAX;
     }
     field!(h, Header.size).read()

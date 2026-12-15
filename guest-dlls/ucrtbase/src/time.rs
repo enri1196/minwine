@@ -15,7 +15,7 @@ use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 use nt_types::abi::TimeZoneInformation;
 
-use crate::errno::{self, EINVAL, ERANGE, Ptd};
+use crate::errno::{self, EINVAL, ERANGE, Ptd, State};
 use crate::imports::{GetTimeZoneInformation, WideCharToMultiByte};
 use crate::invalid;
 
@@ -239,14 +239,14 @@ fn thread_tm() -> u64 {
 
 /// The `_s` conversions: `EINVAL` for a NULL pointer (with the handler)
 /// or a time outside the range (without), the fields then all -1
-/// ("localtime_s", "gmtime_s", Microsoft Learn).
-fn convert_s(dst: u64, src: u64, f: impl FnOnce(i64) -> Option<Tm>) -> i32 {
+/// ("localtime_s", "gmtime_s", Microsoft Learn), in `st` (D154).
+fn convert_s(st: State, dst: u64, src: u64, f: impl FnOnce(i64) -> Option<Tm>) -> i32 {
     if dst == 0 {
-        return invalid::fail(EINVAL);
+        return invalid::fail_in(st, EINVAL);
     }
     if src == 0 {
         write_tm(dst, &Tm::INVALID);
-        return invalid::fail(EINVAL);
+        return invalid::fail_in(st, EINVAL);
     }
     match f(ptr::read_u64(src) as i64) {
         Some(tm) => {
@@ -255,7 +255,7 @@ fn convert_s(dst: u64, src: u64, f: impl FnOnce(i64) -> Option<Tm>) -> i32 {
         }
         None => {
             write_tm(dst, &Tm::INVALID);
-            errno::set(EINVAL);
+            errno::set_in(st, EINVAL);
             EINVAL
         }
     }
@@ -288,7 +288,13 @@ pub extern "C" fn _gmtime64(src: u64) -> u64 {
 /// `errno_t _gmtime64_s(struct tm *tmDest, const __time64_t *time)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _gmtime64_s(dst: u64, src: u64) -> i32 {
-    convert_s(dst, src, calendar::gmtime)
+    convert_s(State::App, dst, src, calendar::gmtime)
+}
+
+/// `_gmtime64_s`'s OS-mode twin (D154, D887): no time zone is read.
+#[unsafe(no_mangle)]
+pub extern "C" fn _o__gmtime64_s(dst: u64, src: u64) -> i32 {
+    convert_s(State::Os, dst, src, calendar::gmtime)
 }
 
 /// `struct tm *_localtime64(const __time64_t *time)`
@@ -302,14 +308,15 @@ pub extern "C" fn _localtime64(src: u64) -> u64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn _localtime64_s(dst: u64, src: u64) -> i32 {
     let z = zone();
-    convert_s(dst, src, |t| calendar::localtime(t, &z))
+    convert_s(State::App, dst, src, |t| calendar::localtime(t, &z))
 }
 
 /// `mktime` and `_mkgmtime`: the time, with the caller's `tm` normalized;
-/// -1 with `EINVAL` outside the range (the `tm` is then unchanged).
-fn make(tm: u64, f: impl FnOnce(&Tm) -> Option<(i64, Tm)>) -> i64 {
+/// -1 with `EINVAL` outside the range (the `tm` is then unchanged), in
+/// `st` (D154).
+fn make(st: State, tm: u64, f: impl FnOnce(&Tm) -> Option<(i64, Tm)>) -> i64 {
     if tm == 0 {
-        return invalid::fail(-1);
+        return invalid::fail_in(st, -1);
     }
     match f(&read_tm(tm)) {
         Some((t, n)) => {
@@ -317,7 +324,7 @@ fn make(tm: u64, f: impl FnOnce(&Tm) -> Option<(i64, Tm)>) -> i64 {
             t
         }
         None => {
-            errno::set(EINVAL);
+            errno::set_in(st, EINVAL);
             -1
         }
     }
@@ -327,23 +334,32 @@ fn make(tm: u64, f: impl FnOnce(&Tm) -> Option<(i64, Tm)>) -> i64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn _mktime64(tm: u64) -> i64 {
     let z = zone();
-    make(tm, |t| calendar::mktime(t, &z))
+    make(State::App, tm, |t| calendar::mktime(t, &z))
 }
 
 /// `__time64_t _mkgmtime64(struct tm *timeptr)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _mkgmtime64(tm: u64) -> i64 {
-    make(tm, calendar::mkgmtime)
+    make(State::App, tm, calendar::mkgmtime)
 }
 
-/// `double _difftime64(__time64_t end, __time64_t start)`: both must be in
-/// the range `_time64` returns.
+/// `_mkgmtime64`'s OS-mode twin (D154, D887): no time zone is read.
 #[unsafe(no_mangle)]
-pub extern "C" fn _difftime64(end: i64, start: i64) -> f64 {
+pub extern "C" fn _o__mkgmtime64(tm: u64) -> i64 {
+    make(State::Os, tm, calendar::mkgmtime)
+}
+
+fn difftime64_in(st: State, end: i64, start: i64) -> f64 {
     if end < 0 || start < 0 {
-        return invalid::fail(0.0);
+        return invalid::fail_in(st, 0.0);
     }
     (end - start) as f64
+}
+
+twin! {
+    /// `double _difftime64(__time64_t end, __time64_t start)`: both must be in
+    /// the range `_time64` returns.
+    _difftime64, _o__difftime64 => difftime64_in(end: i64, start: i64) -> f64
 }
 
 // ------------------------------------------------------------- strftime
@@ -508,7 +524,8 @@ pub extern "C" fn wcsftime(buf: u64, size: u64, format: u64, tm: u64) -> u64 {
     n
 }
 
-fn asctime_buffer(out: u64, cap: u64, src: u64, wide: bool) -> i32 {
+/// `asctime`'s text into `out`, a failure reported in `st` (D154).
+fn asctime_buffer(st: State, out: u64, cap: u64, src: u64, wide: bool) -> i32 {
     if out != 0 && cap != 0 {
         if wide {
             ptr::write_u16(out, 0);
@@ -517,10 +534,10 @@ fn asctime_buffer(out: u64, cap: u64, src: u64, wide: bool) -> i32 {
         }
     }
     if out == 0 || cap < 26 || src == 0 {
-        return invalid::fail(EINVAL);
+        return invalid::fail_in(st, EINVAL);
     }
     let Some(text) = calendar::asctime(&read_tm(src)) else {
-        return invalid::fail(EINVAL);
+        return invalid::fail_in(st, EINVAL);
     };
     for (i, &c) in text.iter().enumerate() {
         if wide {
@@ -531,23 +548,29 @@ fn asctime_buffer(out: u64, cap: u64, src: u64, wide: bool) -> i32 {
     }
     0
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn asctime_s(out: u64, cap: u64, src: u64) -> i32 {
-    asctime_buffer(out, cap, src, false)
+fn asctime_s_in(st: State, out: u64, cap: u64, src: u64) -> i32 {
+    asctime_buffer(st, out, cap, src, false)
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn _wasctime_s(out: u64, cap: u64, src: u64) -> i32 {
-    asctime_buffer(out, cap, src, true)
+fn wasctime_s_in(st: State, out: u64, cap: u64, src: u64) -> i32 {
+    asctime_buffer(st, out, cap, src, true)
+}
+twin! {
+    /// `errno_t asctime_s(char *buffer, size_t size, const struct tm *tm)`
+    asctime_s, _o_asctime_s => asctime_s_in(out: u64, cap: u64, src: u64) -> i32
+}
+twin! {
+    /// `errno_t _wasctime_s(wchar_t *buffer, size_t size, const struct tm *tm)`
+    _wasctime_s, _o__wasctime_s => wasctime_s_in(out: u64, cap: u64, src: u64) -> i32
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn asctime(src: u64) -> u64 {
     let out = field!(errno::ptd(), Ptd.asctime).addr();
-    if asctime_buffer(out, 26, src, false) != 0 { 0 } else { out }
+    if asctime_buffer(State::App, out, 26, src, false) != 0 { 0 } else { out }
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn _wasctime(src: u64) -> u64 {
     let out = field!(errno::ptd(), Ptd.wasctime).addr();
-    if asctime_buffer(out, 26, src, true) != 0 { 0 } else { out }
+    if asctime_buffer(State::App, out, 26, src, true) != 0 { 0 } else { out }
 }
 
 /// `char *_ctime64(const __time64_t *sourceTime)` (D796), Learn "ctime,

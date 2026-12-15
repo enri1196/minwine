@@ -7,11 +7,13 @@
 //! routine calls the user function and ends the thread with `_endthreadex`
 //! (`_beginthreadex`) or `_endthread` (`_beginthread`), which closes the
 //! thread's handle, as Microsoft documents ("_beginthread, _beginthreadex").
+//! The `_o_` twins report their own failures in the OS CRT state (D154,
+//! D887); the thread itself runs the same start routine.
 
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 
-use crate::errno::{self, EINVAL, Ptd};
+use crate::errno::{self, EINVAL, Ptd, State};
 use crate::imports::{CloseHandle, CreateThread, ExitThread, GetLastError, ResumeThread};
 use crate::{heap, invalid, lowio};
 
@@ -31,9 +33,9 @@ nt_types::abi_struct! {
     }
 }
 
-/// A start block for `func` and `arg`, or 0 with `ENOMEM`.
-fn new_block(func: u64, arg: u64) -> u64 {
-    let b = GuestPtr::<ThreadStart>::new(heap::alloc(size_of::<ThreadStart>() as u64, true));
+/// A start block for `func` and `arg`, or 0 with `ENOMEM` in `st`.
+fn new_block(st: State, func: u64, arg: u64) -> u64 {
+    let b = GuestPtr::<ThreadStart>::new(heap::alloc_in(st, size_of::<ThreadStart>() as u64, true));
     if !b.is_null() {
         field!(b, ThreadStart.func).write(func);
         field!(b, ThreadStart.arg).write(arg);
@@ -73,16 +75,41 @@ pub extern "C" fn _beginthreadex(
     initflag: u32,
     thrdaddr: u64,
 ) -> u64 {
+    beginthreadex_in(State::App, security, stack_size, start, arg, initflag, thrdaddr)
+}
+
+/// `_beginthreadex`'s OS-mode twin (D154, D887).
+#[unsafe(no_mangle)]
+pub extern "C" fn _o__beginthreadex(
+    security: u64,
+    stack_size: u32,
+    start: u64,
+    arg: u64,
+    initflag: u32,
+    thrdaddr: u64,
+) -> u64 {
+    beginthreadex_in(State::Os, security, stack_size, start, arg, initflag, thrdaddr)
+}
+
+fn beginthreadex_in(
+    st: State,
+    security: u64,
+    stack_size: u32,
+    start: u64,
+    arg: u64,
+    initflag: u32,
+    thrdaddr: u64,
+) -> u64 {
     if start == 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
-    let block = new_block(start, arg);
+    let block = new_block(st, start, arg);
     if block == 0 {
         return 0;
     }
     let h = CreateThread(security, u64::from(stack_size), start_ex as *const () as u64, block, initflag, thrdaddr);
     if h == 0 {
-        lowio::set_os_error(GetLastError());
+        lowio::set_os_error_in(st, GetLastError());
         heap::release(block);
     }
     h
@@ -100,25 +127,35 @@ pub extern "C" fn _endthreadex(code: u32) -> ! {
 /// invalid when this returns, as Microsoft documents.
 #[unsafe(no_mangle)]
 pub extern "C" fn _beginthread(start: u64, stack_size: u32, arg: u64) -> u64 {
+    beginthread_in(State::App, start, stack_size, arg)
+}
+
+/// `_beginthread`'s OS-mode twin (D154, D887).
+#[unsafe(no_mangle)]
+pub extern "C" fn _o__beginthread(start: u64, stack_size: u32, arg: u64) -> u64 {
+    beginthread_in(State::Os, start, stack_size, arg)
+}
+
+fn beginthread_in(st: State, start: u64, stack_size: u32, arg: u64) -> u64 {
     if start == 0 {
-        invalid::parameter();
-        errno::set(EINVAL);
+        invalid::parameter_for(st);
+        errno::set_in(st, EINVAL);
         return u64::MAX;
     }
-    let block = new_block(start, arg);
+    let block = new_block(st, start, arg);
     if block == 0 {
         return u64::MAX;
     }
     let h = CreateThread(0, u64::from(stack_size), start_plain as *const () as u64, block, CREATE_SUSPENDED, 0);
     if h == 0 {
-        lowio::set_os_error(GetLastError());
+        lowio::set_os_error_in(st, GetLastError());
         heap::release(block);
         return u64::MAX;
     }
     field!(GuestPtr::<ThreadStart>::new(block), ThreadStart.handle).write(h);
     if ResumeThread(h) == u32::MAX {
         // Not started: nothing else holds the block or the handle.
-        lowio::set_os_error(GetLastError());
+        lowio::set_os_error_in(st, GetLastError());
         heap::release(block);
         CloseHandle(h);
         return u64::MAX;

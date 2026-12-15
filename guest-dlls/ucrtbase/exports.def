@@ -1046,3 +1046,154 @@ _mbscspn
 _mbsicmp
 _mbsstr
 _mbsinc
+; M11 (D887): the OS-mode twins of existing functions whose plain function
+; touches no CRT state (K1): aliases. The wide ctype functions wait for
+; their locale decision (native run of m11_os_twins_probe).
+_o__get_wide_winmain_command_line = _get_wide_winmain_command_line
+_o__aligned_free = _aligned_free
+_o_free = free
+_o__free_base = _free_base
+_o__heapmin = _heapmin
+_o__resetstkoflw = _resetstkoflw
+_o__ismbcspace = _ismbcspace
+_o_memset = memset
+_o__tolower = _tolower
+_o__toupper = _toupper
+_o_wcscpy = wcscpy
+_o__seh_filter_dll = _seh_filter_dll
+_o__endthreadex = _endthreadex
+; M11 (D887 K2): convert (the floating-point conversions wait: each state has its own decimal point); each twin is its own function over
+; the plain one's core, reporting in the OS CRT state (D154).
+_o_atoi
+_o__atoi64
+_o_atol
+_o_atoll
+_o__i64toa
+_o__i64toa_s
+_o__itoa
+_o__itoa_s
+_o__itow_s
+_o__ltoa
+_o__ltow_s
+_o__strtoi64
+_o_strtol
+_o_strtoll
+_o__strtoui64
+_o_strtoul
+_o_strtoull
+_o__ui64toa
+_o__ui64toa_s
+_o__ui64tow_s
+_o__ultoa
+_o__ultow_s
+_o__wcstoi64
+_o_wcstol
+_o_wcstoll
+_o__wcstoui64
+_o_wcstoul
+_o_wcstoull
+_o__wtoi
+_o__wtol
+; M11 (D887 K2): secure strings, duplicates; each twin is its own function over
+; the plain one's core, reporting in the OS CRT state (D154).
+_o_strcat_s
+_o_strcpy_s
+_o_strerror_s
+_o_strncat_s
+_o_strncpy_s
+_o_strtok_s
+_o_wcscat_s
+_o_wcscpy_s
+_o_wcsncat_s
+_o_wcsncpy_s
+_o_wcstok_s
+_o_wmemcpy_s
+_o__strdup
+_o__wcsdup
+; M11 (D887 K2): sort and search, path split, pure time, heap queries; each twin is its own function over
+; the plain one's core, reporting in the OS CRT state (D154).
+_o__aligned_msize
+_o__expand
+_o__msize
+_o__splitpath
+_o__splitpath_s
+_o__wmakepath_s
+_o__wsplitpath
+_o__wsplitpath_s
+_o_bsearch
+_o_qsort
+_o_qsort_s
+_o_rand_s
+_o_asctime_s
+_o__difftime64
+_o__gmtime64_s
+_o__mkgmtime64
+_o__wasctime_s
+; M11 (D887 K2): invalid parameter, thread start; each twin is its own function over
+; the plain one's core, reporting in the OS CRT state (D154).
+_o__invalid_parameter_noinfo
+_o__invalid_parameter_noinfo_noreturn
+_o__beginthread
+_o__beginthreadex
+; M11 (D887 K2): descriptors (the table is shared) and wide names; each twin is its own function over
+; the plain one's core, reporting in the OS CRT state (D154).
+_o__chsize_s
+_o__close
+_o__commit
+_o__dup
+_o__dup2
+_o__filelengthi64
+_o__fstat64
+_o__futime64
+_o__get_osfhandle
+_o__isatty
+_o__locking
+_o__lseek
+_o__lseeki64
+_o__read
+_o__setmode
+_o__telli64
+_o__write
+_o__findclose
+_o__getdrive
+_o__waccess
+_o__wchmod
+_o__wfullpath
+_o__wgetcwd
+_o__wmkdir
+_o__wremove
+_o__wrename
+_o__wrmdir
+_o__wstat64
+_o__wstat64i32
+_o__wunlink
+; M11 (D887 K2): calls on the FILE passed in; each twin is its own function over
+; the plain one's core, reporting in the OS CRT state (D154).
+_o_clearerr
+_o_clearerr_s
+_o_feof
+_o_ferror
+_o_fgetc
+_o__fgetc_nolock
+_o_fgetpos
+_o_fgets
+_o__fileno
+_o_fputc
+_o__fputc_nolock
+_o_fputs
+_o_fread
+_o_fseek
+_o__fseeki64
+_o_fsetpos
+_o_ftell
+_o__ftelli64
+_o_fwrite
+_o__get_stream_buffer_pointers
+_o_getc
+_o__lock_file
+_o_putc
+_o_rewind
+_o_setbuf
+_o_setvbuf
+_o_ungetc
+_o__unlock_file

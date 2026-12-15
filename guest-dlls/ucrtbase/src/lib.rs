@@ -26,6 +26,25 @@
 
 extern crate alloc;
 
+/// A plain export and its OS-mode twin over one core that takes the CRT
+/// state first (D154, D887): the plain name passes `State::App`, the twin
+/// `State::Os`. The core is the only body, so the two cannot drift apart.
+macro_rules! twin {
+    ($(#[$m:meta])* $name:ident, $o_name:ident => $core:ident($($a:ident: $t:ty),* $(,)?) $(-> $r:ty)?) => {
+        $(#[$m])*
+        #[unsafe(no_mangle)]
+        pub extern "C" fn $name($($a: $t),*) $(-> $r)? {
+            $core($crate::errno::State::App $(, $a)*)
+        }
+
+        #[doc = concat!("`", stringify!($name), "`'s OS-mode twin: the OS CRT state (D154, D887).")]
+        #[unsafe(no_mangle)]
+        pub extern "C" fn $o_name($($a: $t),*) $(-> $r)? {
+            $core($crate::errno::State::Os $(, $a)*)
+        }
+    };
+}
+
 pub mod aligned;
 pub mod conio;
 pub mod convert;

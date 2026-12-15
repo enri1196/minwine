@@ -13,7 +13,7 @@ use core::sync::atomic::{AtomicU16, Ordering};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 
-use crate::errno::{self, EINVAL, ERANGE, Ptd};
+use crate::errno::{self, EINVAL, ERANGE, Ptd, State};
 use crate::ptr::{cstr, strlen};
 use crate::{heap, invalid};
 
@@ -769,14 +769,17 @@ pub extern "C" fn _wcsupr(s: u64) -> u64 {
     }
 }
 
-/// `char *_strdup(const char *s)`: NULL gives NULL.
-#[unsafe(no_mangle)]
-pub extern "C" fn _strdup(s: u64) -> u64 {
+twin! {
+    /// `char *_strdup(const char *s)`: NULL gives NULL.
+    _strdup, _o__strdup => strdup_in(s: u64) -> u64
+}
+
+fn strdup_in(st: State, s: u64) -> u64 {
     if s == 0 {
         return 0;
     }
     let n = strlen(s) as u64 + 1;
-    let p = heap::alloc(n, false);
+    let p = heap::alloc_in(st, n, false);
     if p != 0 {
         ptr::copy(p, s, n);
     }
@@ -819,11 +822,14 @@ pub extern "C" fn strtok(s: u64, delim: u64) -> u64 {
     tok(s, delim, field!(errno::ptd(), Ptd.strtok).addr())
 }
 
-/// `char *strtok_s(char *s, const char *delim, char **context)`
-#[unsafe(no_mangle)]
-pub extern "C" fn strtok_s(s: u64, delim: u64, context: u64) -> u64 {
+twin! {
+    /// `char *strtok_s(char *s, const char *delim, char **context)`
+    strtok_s, _o_strtok_s => strtok_s_in(s: u64, delim: u64, context: u64) -> u64
+}
+
+fn strtok_s_in(st: State, s: u64, delim: u64, context: u64) -> u64 {
     if delim == 0 || context == 0 || (s == 0 && ptr::read_u64(context) == 0) {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
     tok(s, delim, context)
 }
@@ -885,11 +891,14 @@ pub extern "C" fn strerror(errnum: i32) -> u64 {
     message(errnum).as_ptr() as u64
 }
 
-/// `errno_t strerror_s(char *buffer, size_t size, int errnum)`: truncates.
-#[unsafe(no_mangle)]
-pub extern "C" fn strerror_s(buffer: u64, size: u64, errnum: i32) -> i32 {
+twin! {
+    /// `errno_t strerror_s(char *buffer, size_t size, int errnum)`: truncates.
+    strerror_s, _o_strerror_s => strerror_s_in(buffer: u64, size: u64, errnum: i32) -> i32
+}
+
+fn strerror_s_in(st: State, buffer: u64, size: u64, errnum: i32) -> i32 {
     if buffer == 0 || size == 0 {
-        return invalid::fail(EINVAL);
+        return invalid::fail_in(st, EINVAL);
     }
     let m = message(errnum);
     let k = (m.len() as u64 - 1).min(size - 1);
@@ -1125,14 +1134,17 @@ pub extern "C" fn _wcsicoll(a: u64, b: u64) -> i32 {
     _wcsicmp(a, b)
 }
 
-/// `wchar_t *_wcsdup(const wchar_t *s)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _wcsdup(s: u64) -> u64 {
+twin! {
+    /// `wchar_t *_wcsdup(const wchar_t *s)`
+    _wcsdup, _o__wcsdup => wcsdup_in(s: u64) -> u64
+}
+
+fn wcsdup_in(st: State, s: u64) -> u64 {
     if s == 0 {
         return 0;
     }
     let n = 2 * (wlen(s) + 1);
-    let p = heap::alloc(n, false);
+    let p = heap::alloc_in(st, n, false);
     if p != 0 {
         ptr::copy(p, s, n);
     }

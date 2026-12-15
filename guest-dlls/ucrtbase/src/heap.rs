@@ -126,12 +126,15 @@ pub extern "C" fn _realloc_base(block: u64, size: u64) -> u64 {
     realloc(block, size)
 }
 
-/// `size_t _msize(void *block)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _msize(block: u64) -> u64 {
+twin! {
+    /// `size_t _msize(void *block)`
+    _msize, _o__msize => msize_in(block: u64) -> u64
+}
+
+fn msize_in(st: errno::State, block: u64) -> u64 {
     if block == 0 {
-        invalid::parameter();
-        errno::set(EINVAL);
+        invalid::parameter_for(st);
+        errno::set_in(st, EINVAL);
         return u64::MAX;
     }
     RtlSizeHeap(heap(), 0, block)
@@ -168,21 +171,27 @@ pub extern "C" fn _recalloc(block: u64, count: u64, size: u64) -> u64 {
 /// grows it within the room its size class leaves; past that the answer is
 /// NULL with `ENOMEM` (Learn: "errno indicates the nature of the failure";
 /// `ENOMEM` inferred). A NULL block is an invalid parameter (`EINVAL`); a
-/// size above `_HEAP_MAXREQ` is `ENOMEM`.
-#[unsafe(no_mangle)]
-pub extern "C" fn _expand(block: u64, size: u64) -> u64 {
+/// size above `_HEAP_MAXREQ` is `ENOMEM`. The block is resized in place,
+/// so the new handler is never called and its twin (D154, D887) differs
+/// only in the `errno` and handler it reports to.
+fn expand_in(st: errno::State, block: u64, size: u64) -> u64 {
     if block == 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
     let Some(n) = crt::allocation::expand_bytes(size) else {
-        errno::set(ENOMEM);
+        errno::set_in(st, ENOMEM);
         return 0;
     };
     let p = RtlReAllocateHeap(heap(), IN_PLACE_ONLY, block, n);
     if p == 0 {
-        errno::set(ENOMEM);
+        errno::set_in(st, ENOMEM);
     }
     p
+}
+
+twin! {
+    /// `void *_expand(void *block, size_t size)`: see [`expand_in`].
+    _expand, _o__expand => expand_in(block: u64, size: u64) -> u64
 }
 
 /// The page size.

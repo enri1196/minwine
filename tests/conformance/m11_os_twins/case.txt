@@ -1,0 +1,16 @@
+# M11, D154, D886, D887 (tests/guest-progs/m11_os_twins.c): the OS-mode
+# twins of D887's K1 (aliases) and K2 (adapters over the plain function's
+# core) classes, less the 28 the native run of m11_os_twins_probe moved to
+# the locale class. Each twin's success result equals the plain function's;
+# each failing twin sets the OS errno (and _doserrno for the wide names),
+# calls the OS thread-local invalid-parameter handler, and leaves the
+# application's errno, _doserrno and handler alone; once per family the
+# plain function leaves the OS state alone. _o__invalid_parameter_noinfo_noreturn
+# runs in a child, whose OS handler ends it with 77.
+# Self-checking (D49): Wine is not the reference for the OS state; FAIL
+# lines name the twin and the check.
+exe = m11_os_twins.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

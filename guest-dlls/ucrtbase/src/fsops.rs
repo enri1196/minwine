@@ -3,7 +3,9 @@
 //! `_wchmod`, `_wgetcwd`, `_wstat64i32`, `_findfirst64i32`,
 //! `_findnext64i32`, `_findclose`, `_dup`, `_dup2` and `_locking`, over
 //! kernelbase's wide functions. OS errors use Windows' table (`lowio`),
-//! except where Learn names another `errno` for a function.
+//! except where Learn names another `errno` for a function. The wide-name
+//! and descriptor functions have `_o_` twins over the same cores, which
+//! report in the OS CRT state (D154, D887).
 
 use crt::abi::{Finddata64i32, Stat64, Stat64i32};
 use crt::fileinfo;
@@ -11,7 +13,7 @@ use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, GuestSlice};
 use nt_types::abi::{FileTime, Win32FindDataW};
 
-use crate::errno::{self, EACCES, EBADF, EINVAL, ENOENT, ENOMEM, ERANGE};
+use crate::errno::{self, EACCES, EBADF, EINVAL, ENOENT, ENOMEM, ERANGE, State};
 use crate::files::{stat_wide, wide_result, with_wide};
 use crate::imports::{
     CreateDirectoryW, DuplicateHandle, FindClose, FindFirstFileW, FindNextFileW, GetCurrentDirectoryW,
@@ -29,22 +31,25 @@ const FILE_ATTRIBUTE_READONLY: u32 = 0x1;
 const FILE_ATTRIBUTE_NORMAL: u32 = 0x80;
 const S_IWRITE: i32 = 0x0080;
 
-/// 0, or -1 with the OS error recorded.
-fn os(ok: u32) -> i32 {
+/// 0, or -1 with the OS error recorded in `st`.
+fn os(st: State, ok: u32) -> i32 {
     if ok != 0 {
         0
     } else {
-        lowio::set_os_error(GetLastError());
+        lowio::set_os_error_in(st, GetLastError());
         -1
     }
 }
 
 // ------------------------------------------------------------- directories
 
-/// `int _getdrive(void)`: the current drive, A: = 1; 0 for a UNC directory.
-#[unsafe(no_mangle)]
-pub extern "C" fn _getdrive() -> i32 {
-    let Some(cwd) = wide_result(GetCurrentDirectoryW) else { return 0 };
+twin! {
+    /// `int _getdrive(void)`: the current drive, A: = 1; 0 for a UNC directory.
+    _getdrive, _o__getdrive => getdrive_in() -> i32
+}
+
+fn getdrive_in(st: State) -> i32 {
+    let Some(cwd) = wide_result(st, GetCurrentDirectoryW) else { return 0 };
     let c = ptr::read_u16(cwd) as u8;
     let d = if GuestPtr::<u16>::new(cwd).add(1).read() == u16::from(b':') && c.is_ascii_alphabetic() {
         i32::from(c.to_ascii_uppercase() - b'A') + 1
@@ -55,13 +60,16 @@ pub extern "C" fn _getdrive() -> i32 {
     d
 }
 
-/// `int _wmkdir(const wchar_t *dirname)`: `EEXIST` or `ENOENT` on failure.
-#[unsafe(no_mangle)]
-pub extern "C" fn _wmkdir(path: u64) -> i32 {
+twin! {
+    /// `int _wmkdir(const wchar_t *dirname)`: `EEXIST` or `ENOENT` on failure.
+    _wmkdir, _o__wmkdir => wmkdir_in(path: u64) -> i32
+}
+
+fn wmkdir_in(st: State, path: u64) -> i32 {
     if path == 0 {
-        return invalid::fail(-1);
+        return invalid::fail_in(st, -1);
     }
-    os(CreateDirectoryW(path, 0))
+    os(st, CreateDirectoryW(path, 0))
 }
 
 /// `int _mkdir(const char *dirname)`
@@ -73,41 +81,47 @@ pub extern "C" fn _mkdir(path: u64) -> i32 {
         lowio::set_os_error(3);
         return -1;
     }
-    with_wide(path, -1, |w| os(CreateDirectoryW(w, 0)))
+    with_wide(path, -1, |w| os(State::App, CreateDirectoryW(w, 0)))
 }
 
-/// `int _wrmdir(const wchar_t *dirname)`: Learn's `ENOTEMPTY` covers a
-/// directory that is not empty and a name that is not a directory.
-#[unsafe(no_mangle)]
-pub extern "C" fn _wrmdir(path: u64) -> i32 {
+twin! {
+    /// `int _wrmdir(const wchar_t *dirname)`: Learn's `ENOTEMPTY` covers a
+    /// directory that is not empty and a name that is not a directory.
+    _wrmdir, _o__wrmdir => wrmdir_in(path: u64) -> i32
+}
+
+fn wrmdir_in(st: State, path: u64) -> i32 {
     if path == 0 {
-        return invalid::fail(-1);
+        return invalid::fail_in(st, -1);
     }
     if RemoveDirectoryW(path) != 0 {
         return 0;
     }
     let e = GetLastError();
-    lowio::set_os_error(e);
+    lowio::set_os_error_in(st, e);
     if matches!(e, 145 | 267) {
-        errno::set(ENOTEMPTY);
+        errno::set_in(st, ENOTEMPTY);
     }
     -1
 }
 
-/// `int _wchmod(const wchar_t *filename, int pmode)`: only `_S_IWRITE`
-/// matters, as the read-only attribute.
-#[unsafe(no_mangle)]
-pub extern "C" fn _wchmod(path: u64, pmode: i32) -> i32 {
+twin! {
+    /// `int _wchmod(const wchar_t *filename, int pmode)`: only `_S_IWRITE`
+    /// matters, as the read-only attribute.
+    _wchmod, _o__wchmod => wchmod_in(path: u64, pmode: i32) -> i32
+}
+
+fn wchmod_in(st: State, path: u64, pmode: i32) -> i32 {
     if path == 0 {
-        return invalid::fail(-1);
+        return invalid::fail_in(st, -1);
     }
     let a = GetFileAttributesW(path);
     if a == INVALID_ATTRIBUTES {
-        lowio::set_os_error(GetLastError());
+        lowio::set_os_error_in(st, GetLastError());
         return -1;
     }
     let a = if pmode & S_IWRITE != 0 { a & !FILE_ATTRIBUTE_READONLY } else { a | FILE_ATTRIBUTE_READONLY };
-    os(SetFileAttributesW(path, a))
+    os(st, SetFileAttributesW(path, a))
 }
 
 /// `int _chmod(const char *filename, int pmode)` (D796): `_wchmod` of the
@@ -124,24 +138,23 @@ pub extern "C" fn _chmod(path: u64, pmode: i32) -> i32 {
 /// `wchar_t *_wgetcwd(wchar_t *buffer, int maxlen)`: with a NULL buffer, a
 /// new block of at least `maxlen` units the caller frees; `ERANGE` when the
 /// directory does not fit.
-#[unsafe(no_mangle)]
-pub extern "C" fn _wgetcwd(buffer: u64, maxlen: i32) -> u64 {
+fn wgetcwd_in(st: State, buffer: u64, maxlen: i32) -> u64 {
     if buffer != 0 && maxlen <= 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
-    let Some(cwd) = wide_result(GetCurrentDirectoryW) else { return 0 };
+    let Some(cwd) = wide_result(st, GetCurrentDirectoryW) else { return 0 };
     let n = ptr::wcslen(cwd) as u64 + 1;
     let r = if buffer == 0 {
         let size = n.max(maxlen.max(0) as u64);
-        let p = heap::alloc(2 * size, false);
+        let p = heap::alloc_in(st, 2 * size, false);
         if p == 0 {
-            errno::set(ENOMEM);
+            errno::set_in(st, ENOMEM);
         } else {
             ptr::copy(p, cwd, 2 * n);
         }
         p
     } else if n > maxlen as u64 {
-        errno::set(ERANGE);
+        errno::set_in(st, ERANGE);
         0
     } else {
         ptr::copy(buffer, cwd, 2 * n);
@@ -151,19 +164,27 @@ pub extern "C" fn _wgetcwd(buffer: u64, maxlen: i32) -> u64 {
     r
 }
 
-/// `int _wstat64i32(const wchar_t *path, struct _stat64i32 *buffer)`: a
-/// size above 2 GiB - 1 is `EOVERFLOW` (unverified choice).
-#[unsafe(no_mangle)]
-pub extern "C" fn _wstat64i32(path: u64, buffer: u64) -> i32 {
+twin! {
+    /// `wchar_t *_wgetcwd(wchar_t *buffer, int maxlen)`: see [`wgetcwd_in`].
+    _wgetcwd, _o__wgetcwd => wgetcwd_in(buffer: u64, maxlen: i32) -> u64
+}
+
+twin! {
+    /// `int _wstat64i32(const wchar_t *path, struct _stat64i32 *buffer)`: a
+    /// size above 2 GiB - 1 is `EOVERFLOW` (unverified choice).
+    _wstat64i32, _o__wstat64i32 => wstat64i32_in(path: u64, buffer: u64) -> i32
+}
+
+fn wstat64i32_in(st: State, path: u64, buffer: u64) -> i32 {
     if path == 0 || buffer == 0 {
-        return invalid::fail(-1);
+        return invalid::fail_in(st, -1);
     }
     let mut full = Stat64::default();
-    if stat_wide(path, ptr::addr_of(&mut full)) != 0 {
+    if stat_wide(st, path, ptr::addr_of(&mut full)) != 0 {
         return -1;
     }
     if full.size as u64 > i32::MAX as u64 {
-        errno::set(EOVERFLOW);
+        errno::set_in(st, EOVERFLOW);
         return -1;
     }
     // `_stat64` with a 32-bit `st_size`: all 48 bytes, as the zero fill
@@ -259,12 +280,15 @@ pub extern "C" fn _findnext64i32(handle: i64, out: u64) -> i32 {
     0
 }
 
-/// `int _findclose(intptr_t handle)`: `ENOENT` when it is no search.
-#[unsafe(no_mangle)]
-pub extern "C" fn _findclose(handle: i64) -> i32 {
+twin! {
+    /// `int _findclose(intptr_t handle)`: `ENOENT` when it is no search.
+    _findclose, _o__findclose => findclose_in(handle: i64) -> i32
+}
+
+fn findclose_in(st: State, handle: i64) -> i32 {
     if FindClose(handle as u64) == 0 {
-        lowio::set_os_error(GetLastError());
-        errno::set(ENOENT);
+        lowio::set_os_error_in(st, GetLastError());
+        errno::set_in(st, ENOENT);
         return -1;
     }
     0
@@ -274,12 +298,13 @@ pub extern "C" fn _findclose(handle: i64) -> i32 {
 
 const DUPLICATE_SAME_ACCESS: u32 = 2;
 
-/// A duplicate of `fd`'s handle, inheritable as UCRT's descriptors are.
-fn duplicate(fd: i32) -> Option<u64> {
+/// A duplicate of `fd`'s handle, inheritable as UCRT's descriptors are; a
+/// failure is recorded in `st`.
+fn duplicate(st: State, fd: i32) -> Option<u64> {
     let mut h = 0u64;
     let me = GetCurrentProcess();
     if DuplicateHandle(me, lowio::handle(fd), me, ptr::addr_of(&mut h), 0, 1, DUPLICATE_SAME_ACCESS) == 0 {
-        lowio::set_os_error(GetLastError());
+        lowio::set_os_error_in(st, GetLastError());
         return None;
     }
     Some(h)
@@ -290,12 +315,15 @@ fn kept(f: u32) -> u32 {
     f & (lowio::FAPPEND | lowio::FDEV | lowio::FPIPE | lowio::FTEXT)
 }
 
-/// `int _dup(int fd)`: a new descriptor for the same file.
-#[unsafe(no_mangle)]
-pub extern "C" fn _dup(fd: i32) -> i32 {
-    let Some(f) = lowio::check(fd) else { return -1 };
-    let Some(h) = duplicate(fd) else { return -1 };
-    let new = lowio::allocate(h, kept(f));
+twin! {
+    /// `int _dup(int fd)`: a new descriptor for the same file.
+    _dup, _o__dup => dup_in(fd: i32) -> i32
+}
+
+fn dup_in(st: State, fd: i32) -> i32 {
+    let Some(f) = lowio::check_in(st, fd) else { return -1 };
+    let Some(h) = duplicate(st, fd) else { return -1 };
+    let new = lowio::allocate_in(st, h, kept(f));
     if new < 0 {
         crate::imports::CloseHandle(h);
     }
@@ -305,27 +333,31 @@ pub extern "C" fn _dup(fd: i32) -> i32 {
 /// `int _dup2(int fd1, int fd2)`: `fd2` (closed first if open) becomes a
 /// second descriptor for `fd1`'s file. The standard handles are not
 /// changed for `fd2` 0 to 2 (partial).
-#[unsafe(no_mangle)]
-pub extern "C" fn _dup2(fd1: i32, fd2: i32) -> i32 {
-    let Some(f) = lowio::check(fd1) else { return -1 };
+fn dup2_in(st: State, fd1: i32, fd2: i32) -> i32 {
+    let Some(f) = lowio::check_in(st, fd1) else { return -1 };
     if fd2 < 0 || fd2 as usize >= lowio::MAX_FDS {
-        invalid::parameter();
-        errno::set(EBADF);
+        invalid::parameter_for(st);
+        errno::set_in(st, EBADF);
         return -1;
     }
     if fd1 == fd2 {
         return 0;
     }
-    let Some(h) = duplicate(fd1) else { return -1 };
+    let Some(h) = duplicate(st, fd1) else { return -1 };
     if lowio::flags(fd2) & lowio::FOPEN != 0 {
-        lowio::_close(fd2);
+        lowio::close_in(st, fd2);
     }
     if !lowio::install(fd2, h, kept(f)) {
         crate::imports::CloseHandle(h);
-        errno::set(EBADF);
+        errno::set_in(st, EBADF);
         return -1;
     }
     0
+}
+
+twin! {
+    /// `int _dup2(int fd1, int fd2)`: see [`dup2_in`].
+    _dup2, _o__dup2 => dup2_in(fd1: i32, fd2: i32) -> i32
 }
 
 const LK_UNLCK: i32 = 0;
@@ -338,15 +370,14 @@ const LK_NBRLCK: i32 = 4;
 /// the current position. `LK_LOCK`/`LK_RLCK` retry once a second, ten
 /// times, then fail with `EDEADLOCK`; the others fail with `EACCES`.
 /// Read locks are exclusive, as Learn says they are treated.
-#[unsafe(no_mangle)]
-pub extern "C" fn _locking(fd: i32, mode: i32, nbytes: i32) -> i32 {
-    if lowio::check(fd).is_none() {
+fn locking_in(st: State, fd: i32, mode: i32, nbytes: i32) -> i32 {
+    if lowio::check_in(st, fd).is_none() {
         return -1;
     }
     if nbytes < 0 || !matches!(mode, LK_UNLCK | LK_LOCK | LK_NBLCK | LK_RLCK | LK_NBRLCK) {
-        return invalid::fail(-1);
+        return invalid::fail_in(st, -1);
     }
-    let pos = lowio::_lseeki64(fd, 0, 1);
+    let pos = lowio::lseeki64_in(st, fd, 0, 1);
     if pos < 0 {
         return -1;
     }
@@ -354,8 +385,8 @@ pub extern "C" fn _locking(fd: i32, mode: i32, nbytes: i32) -> i32 {
     let h = lowio::handle(fd);
     if mode == LK_UNLCK {
         if UnlockFile(h, low, high, n, 0) == 0 {
-            lowio::set_os_error(GetLastError());
-            errno::set(EACCES);
+            lowio::set_os_error_in(st, GetLastError());
+            errno::set_in(st, EACCES);
             return -1;
         }
         return 0;
@@ -369,7 +400,12 @@ pub extern "C" fn _locking(fd: i32, mode: i32, nbytes: i32) -> i32 {
             Sleep(1000);
         }
     }
-    lowio::set_os_error(GetLastError());
-    errno::set(if tries == 10 { EDEADLOCK } else { EACCES });
+    lowio::set_os_error_in(st, GetLastError());
+    errno::set_in(st, if tries == 10 { EDEADLOCK } else { EACCES });
     -1
+}
+
+twin! {
+    /// `int _locking(int fd, int mode, long nbytes)`: see [`locking_in`].
+    _locking, _o__locking => locking_in(fd: i32, mode: i32, nbytes: i32) -> i32
 }

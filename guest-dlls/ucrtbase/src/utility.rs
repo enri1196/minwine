@@ -6,7 +6,7 @@ use core::cmp::Ordering;
 use crt::sort;
 use guest_common::{field, ptr};
 
-use crate::errno::{self, ENOMEM, Ptd};
+use crate::errno::{self, ENOMEM, Ptd, State};
 use crate::invalid;
 
 /// `int rand(void)`: 0 to `RAND_MAX` (0x7FFF).
@@ -31,8 +31,18 @@ pub extern "C" fn srand(seed: u32) {
 /// `*value` is 0 and the result `ENOMEM` (D178).
 #[unsafe(no_mangle)]
 pub extern "C" fn rand_s(value: u64) -> i32 {
+    rand_s_in(State::App, value)
+}
+
+/// `rand_s`'s OS-mode twin (D154, D887).
+#[unsafe(no_mangle)]
+pub extern "C" fn _o_rand_s(value: u64) -> i32 {
+    rand_s_in(State::Os, value)
+}
+
+fn rand_s_in(st: State, value: u64) -> i32 {
     if value == 0 {
-        return invalid::fail(errno::EINVAL);
+        return invalid::fail_in(st, errno::EINVAL);
     }
     match crate::ptr::rdrand32() {
         Some(v) => {
@@ -41,7 +51,7 @@ pub extern "C" fn rand_s(value: u64) -> i32 {
         }
         None => {
             ptr::write_u32(value, 0);
-            errno::set(ENOMEM);
+            errno::set_in(st, ENOMEM);
             ENOMEM
         }
     }
@@ -71,11 +81,21 @@ fn compare(f: u64, a: u64, b: u64) -> Ordering {
 /// zero width or a NULL comparison is an invalid parameter.
 #[unsafe(no_mangle)]
 pub extern "C" fn qsort(base: u64, number: u64, width: u64, cmp: u64) {
+    qsort_in(State::App, base, number, width, cmp);
+}
+
+/// `qsort`'s OS-mode twin (D154, D887).
+#[unsafe(no_mangle)]
+pub extern "C" fn _o_qsort(base: u64, number: u64, width: u64, cmp: u64) {
+    qsort_in(State::Os, base, number, width, cmp);
+}
+
+fn qsort_in(st: State, base: u64, number: u64, width: u64, cmp: u64) {
     if number == 0 {
         return;
     }
     if base == 0 || width == 0 || cmp == 0 || number.checked_mul(width).is_none() {
-        invalid::fail(());
+        invalid::fail_in(st, ());
         return;
     }
     let at = |i: usize| base + i as u64 * width;
@@ -93,8 +113,18 @@ pub extern "C" fn qsort(base: u64, number: u64, width: u64, cmp: u64) {
 /// are invalid parameters (`EINVAL`), whatever the count for the last two.
 #[unsafe(no_mangle)]
 pub extern "C" fn qsort_s(base: u64, number: u64, width: u64, cmp: u64, context: u64) {
+    qsort_s_in(State::App, base, number, width, cmp, context);
+}
+
+/// `qsort_s`'s OS-mode twin (D154, D887).
+#[unsafe(no_mangle)]
+pub extern "C" fn _o_qsort_s(base: u64, number: u64, width: u64, cmp: u64, context: u64) {
+    qsort_s_in(State::Os, base, number, width, cmp, context);
+}
+
+fn qsort_s_in(st: State, base: u64, number: u64, width: u64, cmp: u64, context: u64) {
     if cmp == 0 || width == 0 || (base == 0 && number != 0) || number.checked_mul(width).is_none() {
-        invalid::fail(());
+        invalid::fail_in(st, ());
         return;
     }
     let at = |i: usize| base + i as u64 * width;
@@ -109,11 +139,21 @@ pub extern "C" fn qsort_s(base: u64, number: u64, width: u64, cmp: u64, context:
 /// width, int (__cdecl *compare)(const void *key, const void *datum))`
 #[unsafe(no_mangle)]
 pub extern "C" fn bsearch(key: u64, base: u64, number: u64, width: u64, cmp: u64) -> u64 {
+    bsearch_in(State::App, key, base, number, width, cmp)
+}
+
+/// `bsearch`'s OS-mode twin (D154, D887).
+#[unsafe(no_mangle)]
+pub extern "C" fn _o_bsearch(key: u64, base: u64, number: u64, width: u64, cmp: u64) -> u64 {
+    bsearch_in(State::Os, key, base, number, width, cmp)
+}
+
+fn bsearch_in(st: State, key: u64, base: u64, number: u64, width: u64, cmp: u64) -> u64 {
     if number == 0 {
         return 0;
     }
     if key == 0 || base == 0 || width == 0 || cmp == 0 || number.checked_mul(width).is_none() {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
     let at = |i: usize| base + i as u64 * width;
     sort::bsearch(number as usize, |i| compare(cmp, key, at(i))).map_or(0, at)

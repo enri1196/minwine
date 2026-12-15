@@ -1175,6 +1175,17 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `_o__initialize_onexit_table` (an alias) and
   `_o__register_onexit_function`, whose failed table growth sets the OS
   `errno` instead of the application's (D154).
+- 136 more OS-mode CRT twins (M11, D887): 13 aliases of functions that
+  touch no CRT state (`_o_free`, `_o_memset`, `_o_wcscpy`, ...) and 123
+  adapters over the plain function's code for the integer conversions,
+  the bounded string copies, `_strdup`, sorting and searching, path
+  splitting, pure time, heap queries, the invalid-parameter entries, thread
+  start, descriptors, wide file names and the calls on a `FILE`. Each
+  reports its errors in the OS CRT state: the OS `errno` and `_doserrno`
+  and the OS invalid-parameter handler, never the application's (D154).
+  The wide ctype functions, the case-insensitive compares and the
+  floating-point conversions, which read the OS state's own locale, have
+  no twin yet.
 - `imagehlp.dll` (M11, D884), a guest DLL with the attribute certificate
   table functions: `ImageEnumerateCertificates` (count and indices per
   type filter), `ImageGetCertificateHeader` and `ImageGetCertificateData`

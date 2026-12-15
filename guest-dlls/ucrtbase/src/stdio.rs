@@ -7,13 +7,17 @@
 //! device are flushed at the end of every call (Microsoft documents
 //! "after each library call"); otherwise a stream is flushed when its
 //! buffer fills, by `fflush`, and at exit.
+//!
+//! The calls on the `FILE` passed in have `_o_` twins (D154, D887): the
+//! `*_in` methods take the CRT state their errors are reported in, and the
+//! plain methods are those with the application's state.
 
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 
 use guest_common::ptr::{self, GuestPtr};
 use guest_common::sync::CriticalSectionStorage;
 
-use crate::errno::{self, EBADF, EINVAL};
+use crate::errno::{self, EBADF, EINVAL, State};
 use crate::imports::{
     CreateFileW, GetLastError, MultiByteToWideChar, RtlEnterCriticalSection, RtlInitializeCriticalSection,
     RtlLeaveCriticalSection,
@@ -117,10 +121,14 @@ impl Stream {
     }
 
     fn ensure_buffer(&self) {
+        self.ensure_buffer_in(State::App);
+    }
+
+    fn ensure_buffer_in(&self, st: State) {
         if self.base.load(R) != 0 || self.flags() & UNBUFFERED != 0 {
             return;
         }
-        let b = heap::alloc(u64::from(BUFSIZ), false);
+        let b = heap::alloc_in(st, u64::from(BUFSIZ), false);
         if b == 0 {
             self.set(UNBUFFERED);
             return;
@@ -134,10 +142,15 @@ impl Stream {
 
     /// Write out what the buffer holds. False after an error.
     pub fn flush(&self) -> bool {
+        self.flush_in(State::App)
+    }
+
+    /// [`Stream::flush`] with a write error recorded in `st`.
+    pub fn flush_in(&self, st: State) -> bool {
         let f = self.flags();
         if f & WRITING != 0 {
             let n = self.cnt.swap(0, R);
-            if n > 0 && lowio::write_raw(self.fd(), self.base.load(R), u64::from(n)) != i64::from(n) {
+            if n > 0 && lowio::write_raw(st, self.fd(), self.base.load(R), u64::from(n)) != i64::from(n) {
                 self.set(ERROR);
                 return false;
             }
@@ -156,15 +169,15 @@ impl Stream {
         true
     }
 
-    fn start_writing(&self) -> bool {
+    fn start_writing_in(&self, st: State) -> bool {
         let f = self.flags();
         if f & (WRITE | UPDATE) == 0 || (f & READING != 0 && f & UPDATE == 0) {
             self.set(ERROR);
-            errno::set(EBADF);
+            errno::set_in(st, EBADF);
             return false;
         }
         if f & READING != 0 {
-            self.flush();
+            self.flush_in(st);
             self.clear(AT_EOF);
         }
         self.set(WRITING);
@@ -173,12 +186,17 @@ impl Stream {
 
     /// Append `len` bytes at `src`. Returns how many went out.
     pub fn write(&self, src: u64, len: u64) -> u64 {
-        if len == 0 || !self.start_writing() {
+        self.write_in(State::App, src, len)
+    }
+
+    /// [`Stream::write`] with its errors recorded in `st`.
+    pub fn write_in(&self, st: State, src: u64, len: u64) -> u64 {
+        if len == 0 || !self.start_writing_in(st) {
             return 0;
         }
-        self.ensure_buffer();
+        self.ensure_buffer_in(st);
         if self.flags() & UNBUFFERED != 0 {
-            let w = lowio::write_raw(self.fd(), src, len);
+            let w = lowio::write_raw(st, self.fd(), src, len);
             if w != len as i64 {
                 self.set(ERROR);
                 return w.max(0) as u64;
@@ -193,7 +211,7 @@ impl Stream {
             let left = len - done;
             if cnt == 0 && left >= size {
                 // Large writes bypass the buffer.
-                let w = lowio::write_raw(self.fd(), src + done, left);
+                let w = lowio::write_raw(st, self.fd(), src + done, left);
                 if w != left as i64 {
                     self.set(ERROR);
                     return done + w.max(0) as u64;
@@ -204,7 +222,7 @@ impl Stream {
             ptr::copy(base + cnt, src + done, k);
             self.cnt.store((cnt + k) as u32, R);
             done += k;
-            if cnt + k == size && !self.flush() {
+            if cnt + k == size && !self.flush_in(st) {
                 return done;
             }
         }
@@ -212,44 +230,57 @@ impl Stream {
     }
 
     pub fn write_byte(&self, b: u8) -> bool {
+        self.write_byte_in(State::App, b)
+    }
+
+    pub fn write_byte_in(&self, st: State, b: u8) -> bool {
         let mut c = b;
-        self.write(ptr::addr_of(&mut c), 1) == 1
+        self.write_in(st, ptr::addr_of(&mut c), 1) == 1
     }
 
     /// End of a library call: device stdout and stderr flush now.
     pub fn end_call(&self) {
+        self.end_call_in(State::App);
+    }
+
+    fn end_call_in(&self, st: State) {
         let fd = self.fd();
         if (fd == 1 || fd == 2) && self.flags() & SETVBUF == 0 && lowio::flags(fd) & FDEV != 0 {
-            self.flush();
+            self.flush_in(st);
         }
     }
 
     fn start_reading(&self) -> bool {
+        self.start_reading_in(State::App)
+    }
+
+    fn start_reading_in(&self, st: State) -> bool {
         let f = self.flags();
         if f & (READ | UPDATE) == 0 || (f & WRITING != 0 && f & UPDATE == 0) {
             self.set(ERROR);
-            errno::set(EBADF);
+            errno::set_in(st, EBADF);
             return false;
         }
-        if f & WRITING != 0 && !self.flush() {
+        if f & WRITING != 0 && !self.flush_in(st) {
             return false;
         }
         self.set(READING);
         true
     }
 
-    /// Refill the empty buffer. False at the end or after an error.
-    fn fill(&self) -> bool {
+    /// Refill the empty buffer. False at the end or after an error, which
+    /// is recorded in `st`.
+    fn fill_in(&self, st: State) -> bool {
         if self.flags() & AT_EOF != 0 {
             return false;
         }
-        self.ensure_buffer();
+        self.ensure_buffer_in(st);
         let (base, size) = if self.flags() & UNBUFFERED != 0 {
             (self.pushback.as_ptr() as u64, 1)
         } else {
             (self.base.load(R), self.size.load(R))
         };
-        let n = lowio::read_raw(self.fd(), base, size);
+        let n = lowio::read_raw(st, self.fd(), base, size);
         if n <= 0 {
             self.set(if n == 0 { AT_EOF } else { ERROR });
             return false;
@@ -267,7 +298,12 @@ impl Stream {
 
     /// The next byte, or `None` at the end or after an error.
     pub fn read_byte(&self) -> Option<u8> {
-        if !self.start_reading() {
+        self.read_byte_in(State::App)
+    }
+
+    /// [`Stream::read_byte`] with its errors recorded in `st`.
+    pub fn read_byte_in(&self, st: State) -> Option<u8> {
+        if !self.start_reading_in(st) {
             return None;
         }
         loop {
@@ -282,7 +318,7 @@ impl Stream {
                 self.cnt.store(cnt - 1, R);
                 return Some(ptr::read_u8(p));
             }
-            if !self.fill() {
+            if !self.fill_in(st) {
                 return None;
             }
         }
@@ -357,9 +393,10 @@ impl Stream {
         true
     }
 
-    /// Read up to `len` bytes into `dst`. Returns how many were read.
-    pub fn read(&self, dst: u64, len: u64) -> u64 {
-        if len == 0 || !self.start_reading() {
+    /// Read up to `len` bytes into `dst`, errors recorded in `st`. Returns
+    /// how many were read.
+    pub fn read_in(&self, st: State, dst: u64, len: u64) -> u64 {
+        if len == 0 || !self.start_reading_in(st) {
             return 0;
         }
         let mut done = 0;
@@ -382,12 +419,12 @@ impl Stream {
             if self.flags() & AT_EOF != 0 {
                 break;
             }
-            self.ensure_buffer();
+            self.ensure_buffer_in(st);
             let size = u64::from(self.size.load(R));
             if self.flags() & UNBUFFERED == 0 && len - done >= size {
                 // Large reads bypass the buffer.
                 let want = (len - done).min(u64::from(i32::MAX as u32)) as u32;
-                let n = lowio::read_raw(self.fd(), dst + done, want);
+                let n = lowio::read_raw(st, self.fd(), dst + done, want);
                 if n <= 0 {
                     self.set(if n == 0 { AT_EOF } else { ERROR });
                     break;
@@ -395,7 +432,7 @@ impl Stream {
                 done += n as u64;
                 continue;
             }
-            if !self.fill() {
+            if !self.fill_in(st) {
                 break;
             }
             let pb = self.pushback.swap(0, R);
@@ -439,20 +476,30 @@ pub fn stream(file: u64) -> Option<&'static Stream> {
 
 /// The stream for `file`, or an invalid parameter.
 pub fn checked(file: u64) -> Option<&'static Stream> {
+    checked_in(State::App, file)
+}
+
+/// [`checked`] reporting in `st` (D154).
+fn checked_in(st: State, file: u64) -> Option<&'static Stream> {
     let s = stream(file);
     if s.is_none() {
-        invalid::parameter();
-        errno::set(EINVAL);
+        invalid::parameter_for(st);
+        errno::set_in(st, EINVAL);
     }
     s
 }
 
 /// Run `f` with `file`'s stream locked, then end the call.
 pub fn with<T>(file: u64, fail: T, f: impl FnOnce(&Stream) -> T) -> T {
-    let Some(s) = checked(file) else { return fail };
+    with_in(State::App, file, fail, f)
+}
+
+/// [`with`] with the check and the end of the call reporting in `st`.
+fn with_in<T>(st: State, file: u64, fail: T, f: impl FnOnce(&Stream) -> T) -> T {
+    let Some(s) = checked_in(st, file) else { return fail };
     s.lock();
     let r = f(s);
-    s.end_call();
+    s.end_call_in(st);
     s.unlock();
     r
 }
@@ -557,40 +604,52 @@ pub extern "C" fn __acrt_iob_func(index: u32) -> u64 {
     STREAMS[(index as usize).min(MAX_STREAMS - 1)].addr()
 }
 
-/// `size_t fwrite(const void *buffer, size_t size, size_t count, FILE *stream)`
-#[unsafe(no_mangle)]
-pub extern "C" fn fwrite(buffer: u64, size: u64, count: u64, file: u64) -> u64 {
+// The calls on the `FILE` passed in below have `_o_` twins over one core
+// each, which report in the OS CRT state (D154, D887).
+
+fn fwrite_in(st: State, buffer: u64, size: u64, count: u64, file: u64) -> u64 {
     if size == 0 || count == 0 {
         return 0;
     }
-    let Some(total) = size.checked_mul(count) else { return invalid::fail(0) };
+    let Some(total) = size.checked_mul(count) else { return invalid::fail_in(st, 0) };
     if buffer == 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
-    with(file, 0, |s| s.write(buffer, total) / size)
+    with_in(st, file, 0, |s| s.write_in(st, buffer, total) / size)
 }
 
-/// `size_t fread(void *buffer, size_t size, size_t count, FILE *stream)`
-#[unsafe(no_mangle)]
-pub extern "C" fn fread(buffer: u64, size: u64, count: u64, file: u64) -> u64 {
+twin! {
+    /// `size_t fwrite(const void *buffer, size_t size, size_t count, FILE *stream)`
+    fwrite, _o_fwrite => fwrite_in(buffer: u64, size: u64, count: u64, file: u64) -> u64
+}
+
+fn fread_in(st: State, buffer: u64, size: u64, count: u64, file: u64) -> u64 {
     if size == 0 || count == 0 {
         return 0;
     }
-    let Some(total) = size.checked_mul(count) else { return invalid::fail(0) };
+    let Some(total) = size.checked_mul(count) else { return invalid::fail_in(st, 0) };
     if buffer == 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
-    with(file, 0, |s| s.read(buffer, total) / size)
+    with_in(st, file, 0, |s| s.read_in(st, buffer, total) / size)
 }
 
-/// `int fputs(const char *str, FILE *stream)`
-#[unsafe(no_mangle)]
-pub extern "C" fn fputs(text: u64, file: u64) -> i32 {
+twin! {
+    /// `size_t fread(void *buffer, size_t size, size_t count, FILE *stream)`
+    fread, _o_fread => fread_in(buffer: u64, size: u64, count: u64, file: u64) -> u64
+}
+
+fn fputs_in(st: State, text: u64, file: u64) -> i32 {
     if text == 0 {
-        return invalid::fail(EOF);
+        return invalid::fail_in(st, EOF);
     }
     let n = ptr::strlen(text) as u64;
-    with(file, EOF, |s| if s.write(text, n) == n { 0 } else { EOF })
+    with_in(st, file, EOF, |s| if s.write_in(st, text, n) == n { 0 } else { EOF })
+}
+
+twin! {
+    /// `int fputs(const char *str, FILE *stream)`
+    fputs, _o_fputs => fputs_in(text: u64, file: u64) -> i32
 }
 
 /// `int puts(const char *str)`
@@ -603,25 +662,30 @@ pub extern "C" fn puts(text: u64) -> i32 {
     with(__acrt_iob_func(1), EOF, |s| if s.write(text, n) == n && s.write_byte(b'\n') { 0 } else { EOF })
 }
 
-/// `int fputc(int c, FILE *stream)`
-#[unsafe(no_mangle)]
-pub extern "C" fn fputc(c: i32, file: u64) -> i32 {
-    with(file, EOF, |s| if s.write_byte(c as u8) { i32::from(c as u8) } else { EOF })
+fn fputc_in(st: State, c: i32, file: u64) -> i32 {
+    with_in(st, file, EOF, |s| if s.write_byte_in(st, c as u8) { i32::from(c as u8) } else { EOF })
 }
 
-/// `int putc(int c, FILE *stream)`
-#[unsafe(no_mangle)]
-pub extern "C" fn putc(c: i32, file: u64) -> i32 {
-    fputc(c, file)
+twin! {
+    /// `int fputc(int c, FILE *stream)`
+    fputc, _o_fputc => fputc_in(c: i32, file: u64) -> i32
 }
 
-/// `int _fputc_nolock(int c, FILE *stream)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _fputc_nolock(c: i32, file: u64) -> i32 {
-    match checked(file) {
-        Some(s) if s.write_byte(c as u8) => i32::from(c as u8),
+twin! {
+    /// `int putc(int c, FILE *stream)`
+    putc, _o_putc => fputc_in(c: i32, file: u64) -> i32
+}
+
+fn fputc_nolock_in(st: State, c: i32, file: u64) -> i32 {
+    match checked_in(st, file) {
+        Some(s) if s.write_byte_in(st, c as u8) => i32::from(c as u8),
         _ => EOF,
     }
+}
+
+twin! {
+    /// `int _fputc_nolock(int c, FILE *stream)`
+    _fputc_nolock, _o__fputc_nolock => fputc_nolock_in(c: i32, file: u64) -> i32
 }
 
 /// `int putchar(int c)`
@@ -630,22 +694,27 @@ pub extern "C" fn putchar(c: i32) -> i32 {
     fputc(c, __acrt_iob_func(1))
 }
 
-/// `int fgetc(FILE *stream)`
-#[unsafe(no_mangle)]
-pub extern "C" fn fgetc(file: u64) -> i32 {
-    with(file, EOF, |s| s.read_byte().map_or(EOF, i32::from))
+fn fgetc_in(st: State, file: u64) -> i32 {
+    with_in(st, file, EOF, |s| s.read_byte_in(st).map_or(EOF, i32::from))
 }
 
-/// `int getc(FILE *stream)`
-#[unsafe(no_mangle)]
-pub extern "C" fn getc(file: u64) -> i32 {
-    fgetc(file)
+twin! {
+    /// `int fgetc(FILE *stream)`
+    fgetc, _o_fgetc => fgetc_in(file: u64) -> i32
 }
 
-/// `int _fgetc_nolock(FILE *stream)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _fgetc_nolock(file: u64) -> i32 {
-    checked(file).and_then(|s| s.read_byte()).map_or(EOF, i32::from)
+twin! {
+    /// `int getc(FILE *stream)`
+    getc, _o_getc => fgetc_in(file: u64) -> i32
+}
+
+fn fgetc_nolock_in(st: State, file: u64) -> i32 {
+    checked_in(st, file).and_then(|s| s.read_byte_in(st)).map_or(EOF, i32::from)
+}
+
+twin! {
+    /// `int _fgetc_nolock(FILE *stream)`
+    _fgetc_nolock, _o__fgetc_nolock => fgetc_nolock_in(file: u64) -> i32
 }
 
 /// `int getchar(void)`
@@ -654,18 +723,21 @@ pub extern "C" fn getchar() -> i32 {
     fgetc(__acrt_iob_func(0))
 }
 
-/// `char *fgets(char *buffer, int n, FILE *stream)`: up to `n - 1` bytes,
-/// through the first newline; NULL if nothing was read.
-#[unsafe(no_mangle)]
-pub extern "C" fn fgets(buffer: u64, n: i32, file: u64) -> u64 {
+twin! {
+    /// `char *fgets(char *buffer, int n, FILE *stream)`: up to `n - 1` bytes,
+    /// through the first newline; NULL if nothing was read.
+    fgets, _o_fgets => fgets_in(buffer: u64, n: i32, file: u64) -> u64
+}
+
+fn fgets_in(st: State, buffer: u64, n: i32, file: u64) -> u64 {
     if buffer == 0 || n <= 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
     let out = GuestPtr::<u8>::new(buffer);
-    with(file, 0, |s| {
+    with_in(st, file, 0, |s| {
         let mut i = 0u64;
         while i + 1 < n as u64 {
-            match s.read_byte() {
+            match s.read_byte_in(st) {
                 Some(b) => {
                     out.add(i as usize).write(b);
                     i += 1;
@@ -684,14 +756,17 @@ pub extern "C" fn fgets(buffer: u64, n: i32, file: u64) -> u64 {
     })
 }
 
-/// `int ungetc(int c, FILE *stream)`
-#[unsafe(no_mangle)]
-pub extern "C" fn ungetc(c: i32, file: u64) -> i32 {
+twin! {
+    /// `int ungetc(int c, FILE *stream)`
+    ungetc, _o_ungetc => ungetc_in(c: i32, file: u64) -> i32
+}
+
+fn ungetc_in(st: State, c: i32, file: u64) -> i32 {
     if c == EOF {
         return EOF;
     }
-    with(file, EOF, |s| {
-        if !s.start_reading() || s.pushback.load(R) != 0 {
+    with_in(st, file, EOF, |s| {
+        if !s.start_reading_in(st) || s.pushback.load(R) != 0 {
             return EOF;
         }
         s.pushback.store(0x100 | u32::from(c as u8), R);
@@ -883,17 +958,20 @@ const IOFBF: i32 = 0x0000;
 const IOLBF: i32 = 0x0040;
 const IONBF: i32 = 0x0004;
 
-/// `int setvbuf(FILE *stream, char *buffer, int mode, size_t size)`
-#[unsafe(no_mangle)]
-pub extern "C" fn setvbuf(file: u64, buffer: u64, mode: i32, size: u64) -> i32 {
+twin! {
+    /// `int setvbuf(FILE *stream, char *buffer, int mode, size_t size)`
+    setvbuf, _o_setvbuf => setvbuf_in(file: u64, buffer: u64, mode: i32, size: u64) -> i32
+}
+
+fn setvbuf_in(st: State, file: u64, buffer: u64, mode: i32, size: u64) -> i32 {
     if mode != IOFBF && mode != IOLBF && mode != IONBF {
-        return invalid::fail(-1);
+        return invalid::fail_in(st, -1);
     }
     if mode != IONBF && !(2..=i32::MAX as u64).contains(&size) {
-        return invalid::fail(-1);
+        return invalid::fail_in(st, -1);
     }
-    with(file, -1, |s| {
-        s.flush();
+    with_in(st, file, -1, |s| {
+        s.flush_in(st);
         if s.flags() & OWN_BUFFER != 0 {
             heap::release(s.base.load(R));
         }
@@ -906,7 +984,7 @@ pub extern "C" fn setvbuf(file: u64, buffer: u64, mode: i32, size: u64) -> i32 {
             return 0;
         }
         let size = size & !1;
-        let (b, own) = if buffer == 0 { (heap::alloc(size, false), true) } else { (buffer, false) };
+        let (b, own) = if buffer == 0 { (heap::alloc_in(st, size, false), true) } else { (buffer, false) };
         if b == 0 {
             return -1;
         }
@@ -918,14 +996,17 @@ pub extern "C" fn setvbuf(file: u64, buffer: u64, mode: i32, size: u64) -> i32 {
     })
 }
 
-/// `void setbuf(FILE *stream, char *buffer)`
-#[unsafe(no_mangle)]
-pub extern "C" fn setbuf(file: u64, buffer: u64) {
+fn setbuf_in(st: State, file: u64, buffer: u64) {
     if buffer == 0 {
-        setvbuf(file, 0, IONBF, 0);
+        setvbuf_in(st, file, 0, IONBF, 0);
     } else {
-        setvbuf(file, buffer, IOFBF, 512);
+        setvbuf_in(st, file, buffer, IOFBF, 512);
     }
+}
+
+twin! {
+    /// `void setbuf(FILE *stream, char *buffer)`
+    setbuf, _o_setbuf => setbuf_in(file: u64, buffer: u64)
 }
 
 /// `int fclose(FILE *stream)`
@@ -953,74 +1034,99 @@ pub extern "C" fn _fcloseall() -> i32 {
     n
 }
 
-/// `int _fileno(FILE *stream)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _fileno(file: u64) -> i32 {
-    checked(file).map_or(-1, |s| s.fd())
+fn fileno_in(st: State, file: u64) -> i32 {
+    checked_in(st, file).map_or(-1, |s| s.fd())
 }
 
-/// `int feof(FILE *stream)`
-#[unsafe(no_mangle)]
-pub extern "C" fn feof(file: u64) -> i32 {
-    checked(file).map_or(0, |s| (s.flags() & AT_EOF != 0 && s.cnt.load(R) == 0 && s.pushback.load(R) == 0) as i32)
+twin! {
+    /// `int _fileno(FILE *stream)`
+    _fileno, _o__fileno => fileno_in(file: u64) -> i32
 }
 
-/// `int ferror(FILE *stream)`
-#[unsafe(no_mangle)]
-pub extern "C" fn ferror(file: u64) -> i32 {
-    checked(file).map_or(0, |s| s.failed() as i32)
+fn feof_in(st: State, file: u64) -> i32 {
+    checked_in(st, file)
+        .map_or(0, |s| (s.flags() & AT_EOF != 0 && s.cnt.load(R) == 0 && s.pushback.load(R) == 0) as i32)
 }
 
-/// `void clearerr(FILE *stream)`
-#[unsafe(no_mangle)]
-pub extern "C" fn clearerr(file: u64) {
-    if let Some(s) = checked(file) {
+twin! {
+    /// `int feof(FILE *stream)`
+    feof, _o_feof => feof_in(file: u64) -> i32
+}
+
+fn ferror_in(st: State, file: u64) -> i32 {
+    checked_in(st, file).map_or(0, |s| s.failed() as i32)
+}
+
+twin! {
+    /// `int ferror(FILE *stream)`
+    ferror, _o_ferror => ferror_in(file: u64) -> i32
+}
+
+fn clearerr_in(st: State, file: u64) {
+    if let Some(s) = checked_in(st, file) {
         s.lock();
         s.clear(ERROR | AT_EOF);
         s.unlock();
     }
 }
 
-/// `errno_t clearerr_s(FILE *stream)` (D865, Learn "clearerr_s"):
-/// `clearerr`, 0; a NULL stream is an invalid parameter (`EINVAL`).
-#[unsafe(no_mangle)]
-pub extern "C" fn clearerr_s(file: u64) -> i32 {
-    let Some(s) = checked(file) else { return EINVAL };
+twin! {
+    /// `void clearerr(FILE *stream)`
+    clearerr, _o_clearerr => clearerr_in(file: u64)
+}
+
+fn clearerr_s_in(st: State, file: u64) -> i32 {
+    let Some(s) = checked_in(st, file) else { return EINVAL };
     s.lock();
     s.clear(ERROR | AT_EOF);
     s.unlock();
     0
 }
 
-/// `void _lock_file(FILE *stream)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _lock_file(file: u64) {
-    if let Some(s) = checked(file) {
+twin! {
+    /// `errno_t clearerr_s(FILE *stream)` (D865, Learn "clearerr_s"):
+    /// `clearerr`, 0; a NULL stream is an invalid parameter (`EINVAL`).
+    clearerr_s, _o_clearerr_s => clearerr_s_in(file: u64) -> i32
+}
+
+fn lock_file_in(st: State, file: u64) {
+    if let Some(s) = checked_in(st, file) {
         s.lock();
     }
 }
 
-/// `void _unlock_file(FILE *stream)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _unlock_file(file: u64) {
-    if let Some(s) = checked(file) {
+twin! {
+    /// `void _lock_file(FILE *stream)`
+    _lock_file, _o__lock_file => lock_file_in(file: u64)
+}
+
+fn unlock_file_in(st: State, file: u64) {
+    if let Some(s) = checked_in(st, file) {
         s.unlock();
     }
 }
 
-/// `int _fseeki64(FILE *stream, __int64 offset, int origin)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _fseeki64(file: u64, offset: i64, origin: i32) -> i32 {
+twin! {
+    /// `void _unlock_file(FILE *stream)`
+    _unlock_file, _o__unlock_file => unlock_file_in(file: u64)
+}
+
+twin! {
+    /// `int _fseeki64(FILE *stream, __int64 offset, int origin)`
+    _fseeki64, _o__fseeki64 => fseeki64_in(file: u64, offset: i64, origin: i32) -> i32
+}
+
+fn fseeki64_in(st: State, file: u64, offset: i64, origin: i32) -> i32 {
     if !(0..=2).contains(&origin) {
-        return invalid::fail(-1);
+        return invalid::fail_in(st, -1);
     }
-    with(file, -1, |s| {
+    with_in(st, file, -1, |s| {
         // A relative seek counts from the position the program sees.
         let mut offset = offset;
         if origin == 1 && s.flags() & READING != 0 {
             offset -= i64::from(s.cnt.load(R)) + i64::from(s.pushback.load(R) != 0);
         }
-        if !s.flush() {
+        if !s.flush_in(st) {
             return -1;
         }
         s.cnt.store(0, R);
@@ -1029,23 +1135,29 @@ pub extern "C" fn _fseeki64(file: u64, offset: i64, origin: i32) -> i32 {
         if s.flags() & UPDATE != 0 {
             s.clear(READING | WRITING);
         }
-        if lowio::_lseeki64(s.fd(), offset, origin) < 0 { -1 } else { 0 }
+        if lowio::lseeki64_in(st, s.fd(), offset, origin) < 0 { -1 } else { 0 }
     })
 }
 
-/// `int fseek(FILE *stream, long offset, int origin)`
-#[unsafe(no_mangle)]
-pub extern "C" fn fseek(file: u64, offset: i32, origin: i32) -> i32 {
-    _fseeki64(file, i64::from(offset), origin)
+fn fseek_in(st: State, file: u64, offset: i32, origin: i32) -> i32 {
+    fseeki64_in(st, file, i64::from(offset), origin)
 }
 
-/// `__int64 _ftelli64(FILE *stream)`: in text mode the position is the
-/// file's, so a read buffer holding translated line ends is counted in
-/// bytes delivered, not bytes read (partial).
-#[unsafe(no_mangle)]
-pub extern "C" fn _ftelli64(file: u64) -> i64 {
-    with(file, -1, |s| {
-        let pos = lowio::_lseeki64(s.fd(), 0, 1);
+twin! {
+    /// `int fseek(FILE *stream, long offset, int origin)`
+    fseek, _o_fseek => fseek_in(file: u64, offset: i32, origin: i32) -> i32
+}
+
+twin! {
+    /// `__int64 _ftelli64(FILE *stream)`: in text mode the position is the
+    /// file's, so a read buffer holding translated line ends is counted in
+    /// bytes delivered, not bytes read (partial).
+    _ftelli64, _o__ftelli64 => ftelli64_in(file: u64) -> i64
+}
+
+fn ftelli64_in(st: State, file: u64) -> i64 {
+    with_in(st, file, -1, |s| {
+        let pos = lowio::lseeki64_in(st, s.fd(), 0, 1);
         if pos < 0 {
             return -1;
         }
@@ -1060,25 +1172,25 @@ pub extern "C" fn _ftelli64(file: u64) -> i64 {
     })
 }
 
-/// `long ftell(FILE *stream)`
-#[unsafe(no_mangle)]
-pub extern "C" fn ftell(file: u64) -> i32 {
-    let p = _ftelli64(file);
+fn ftell_in(st: State, file: u64) -> i32 {
+    let p = ftelli64_in(st, file);
     if p > i64::from(i32::MAX) {
-        errno::set(EINVAL);
+        errno::set_in(st, EINVAL);
         return -1;
     }
     p as i32
 }
 
-/// `int fgetpos(FILE *stream, fpos_t *pos)`: `fpos_t` is a 64-bit file
-/// position, as `_ftelli64` gives it.
-#[unsafe(no_mangle)]
-pub extern "C" fn fgetpos(file: u64, pos: u64) -> i32 {
+twin! {
+    /// `long ftell(FILE *stream)`
+    ftell, _o_ftell => ftell_in(file: u64) -> i32
+}
+
+fn fgetpos_in(st: State, file: u64, pos: u64) -> i32 {
     if file == 0 || pos == 0 {
-        return invalid::fail(-1);
+        return invalid::fail_in(st, -1);
     }
-    let p = _ftelli64(file);
+    let p = ftelli64_in(st, file);
     if p < 0 {
         return -1;
     }
@@ -1086,13 +1198,22 @@ pub extern "C" fn fgetpos(file: u64, pos: u64) -> i32 {
     0
 }
 
-/// `int fsetpos(FILE *stream, const fpos_t *pos)`
-#[unsafe(no_mangle)]
-pub extern "C" fn fsetpos(file: u64, pos: u64) -> i32 {
+twin! {
+    /// `int fgetpos(FILE *stream, fpos_t *pos)`: `fpos_t` is a 64-bit file
+    /// position, as `_ftelli64` gives it.
+    fgetpos, _o_fgetpos => fgetpos_in(file: u64, pos: u64) -> i32
+}
+
+fn fsetpos_in(st: State, file: u64, pos: u64) -> i32 {
     if file == 0 || pos == 0 {
-        return invalid::fail(-1);
+        return invalid::fail_in(st, -1);
     }
-    _fseeki64(file, ptr::read_u64(pos) as i64, 0)
+    fseeki64_in(st, file, ptr::read_u64(pos) as i64, 0)
+}
+
+twin! {
+    /// `int fsetpos(FILE *stream, const fpos_t *pos)`
+    fsetpos, _o_fsetpos => fsetpos_in(file: u64, pos: u64) -> i32
 }
 
 /// `errno_t _get_stream_buffer_pointers(FILE *stream, char ***base,
@@ -1101,9 +1222,8 @@ pub extern "C" fn fsetpos(file: u64, pos: u64) -> i32 {
 /// describes an empty buffer, so the library falls back to the stream
 /// functions, which hold the real buffer (D178). Any of the three outputs
 /// may be NULL.
-#[unsafe(no_mangle)]
-pub extern "C" fn _get_stream_buffer_pointers(file: u64, base: u64, next: u64, count: u64) -> i32 {
-    let Some(s) = checked(file) else { return EINVAL };
+fn stream_buffer_pointers_in(st: State, file: u64, base: u64, next: u64, count: u64) -> i32 {
+    let Some(s) = checked_in(st, file) else { return EINVAL };
     if base != 0 {
         ptr::write_u64(base, s.public[0].as_ptr() as u64);
     }
@@ -1116,14 +1236,24 @@ pub extern "C" fn _get_stream_buffer_pointers(file: u64, base: u64, next: u64, c
     0
 }
 
-/// `void rewind(FILE *stream)`
-#[unsafe(no_mangle)]
-pub extern "C" fn rewind(file: u64) {
-    if _fseeki64(file, 0, 0) == 0
+twin! {
+    /// `errno_t _get_stream_buffer_pointers(FILE *stream, char ***base,
+    /// char ***ptr, int **count)`: see [`stream_buffer_pointers_in`].
+    _get_stream_buffer_pointers, _o__get_stream_buffer_pointers =>
+        stream_buffer_pointers_in(file: u64, base: u64, next: u64, count: u64) -> i32
+}
+
+fn rewind_in(st: State, file: u64) {
+    if fseeki64_in(st, file, 0, 0) == 0
         && let Some(s) = stream(file)
     {
         s.clear(ERROR);
     }
+}
+
+twin! {
+    /// `void rewind(FILE *stream)`
+    rewind, _o_rewind => rewind_in(file: u64)
 }
 
 // ------------------------------------------------------------- opening
