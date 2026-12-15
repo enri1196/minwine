@@ -15,7 +15,7 @@ use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 use nt_types::abi::TimeZoneInformation;
 
-use crate::errno::{self, EINVAL, ERANGE, Ptd, State};
+use crate::errno::{self, EINVAL, ERANGE, State};
 use crate::imports::{GetTimeZoneInformation, WideCharToMultiByte};
 use crate::invalid;
 
@@ -232,11 +232,6 @@ fn read_tm(src: u64) -> Tm {
     GuestPtr::<Tm>::new(src).read()
 }
 
-/// This thread's `tm`.
-fn thread_tm() -> u64 {
-    field!(errno::ptd(), Ptd.tm).addr()
-}
-
 /// The `_s` conversions: `EINVAL` for a NULL pointer (with the handler)
 /// or a time outside the range (without), the fields then all -1
 /// ("localtime_s", "gmtime_s", Microsoft Learn), in `st` (D154).
@@ -264,25 +259,35 @@ fn convert_s(st: State, dst: u64, src: u64, f: impl FnOnce(i64) -> Option<Tm>) -
 /// The plain conversions: the thread's `tm`, or NULL with `EINVAL` (a NULL
 /// or negative time is an invalid parameter; a time past year 3000 is not).
 fn convert(src: u64, f: impl FnOnce(i64) -> Option<Tm>) -> u64 {
+    convert_in(State::App, src, f)
+}
+
+/// [`convert`] in `st` (D154): `st`'s own `tm` of the thread (D888, r1
+/// `buffers-gmtime-*`) and its errors.
+fn convert_in(st: State, src: u64, f: impl FnOnce(i64) -> Option<Tm>) -> u64 {
     if src == 0 || (ptr::read_u64(src) as i64) < 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
     match f(ptr::read_u64(src) as i64) {
         Some(tm) => {
-            write_tm(thread_tm(), &tm);
-            thread_tm()
+            write_tm(st.tm(), &tm);
+            st.tm()
         }
         None => {
-            errno::set(EINVAL);
+            errno::set_in(st, EINVAL);
             0
         }
     }
 }
 
-/// `struct tm *_gmtime64(const __time64_t *time)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _gmtime64(src: u64) -> u64 {
-    convert(src, calendar::gmtime)
+fn gmtime64_in(st: State, src: u64) -> u64 {
+    convert_in(st, src, calendar::gmtime)
+}
+
+twin! {
+    /// `struct tm *_gmtime64(const __time64_t *time)`: the twin fills the
+    /// OS state's own `tm` (D888); no time zone is read.
+    _gmtime64, _o__gmtime64 => gmtime64_in(src: u64) -> u64
 }
 
 /// `errno_t _gmtime64_s(struct tm *tmDest, const __time64_t *time)`
@@ -562,15 +567,23 @@ twin! {
     /// `errno_t _wasctime_s(wchar_t *buffer, size_t size, const struct tm *tm)`
     _wasctime_s, _o__wasctime_s => wasctime_s_in(out: u64, cap: u64, src: u64) -> i32
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn asctime(src: u64) -> u64 {
-    let out = field!(errno::ptd(), Ptd.asctime).addr();
-    if asctime_buffer(State::App, out, 26, src, false) != 0 { 0 } else { out }
+fn asctime_in(st: State, src: u64) -> u64 {
+    let out = st.asctime();
+    if asctime_buffer(st, out, 26, src, false) != 0 { 0 } else { out }
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn _wasctime(src: u64) -> u64 {
-    let out = field!(errno::ptd(), Ptd.wasctime).addr();
-    if asctime_buffer(State::App, out, 26, src, true) != 0 { 0 } else { out }
+twin! {
+    /// `char *asctime(const struct tm *tm)`: the thread's text buffer; the
+    /// twin's is the OS state's own (D888, r1 `buffers-asctime-*`).
+    asctime, _o_asctime => asctime_in(src: u64) -> u64
+}
+fn wasctime_in(st: State, src: u64) -> u64 {
+    let out = st.wasctime();
+    if asctime_buffer(st, out, 26, src, true) != 0 { 0 } else { out }
+}
+twin! {
+    /// `wchar_t *_wasctime(const struct tm *tm)`: as [`asctime`], wide; the
+    /// twin's buffer is the OS state's own (D888, r1 `buffers-wasctime-*`).
+    _wasctime, _o__wasctime => wasctime_in(src: u64) -> u64
 }
 
 /// `char *_ctime64(const __time64_t *sourceTime)` (D796), Learn "ctime,

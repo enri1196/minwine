@@ -10,10 +10,9 @@
 
 use core::sync::atomic::{AtomicU16, Ordering};
 
-use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 
-use crate::errno::{self, EINVAL, ERANGE, Ptd, State};
+use crate::errno::{self, EINVAL, ERANGE, State};
 use crate::ptr::{cstr, strlen};
 use crate::{heap, invalid};
 
@@ -812,14 +811,20 @@ fn tok(s: u64, delim: u64, ctx: u64) -> u64 {
     start
 }
 
-/// `char *strtok(char *s, const char *delim)`: the position is kept per
-/// thread.
-#[unsafe(no_mangle)]
-pub extern "C" fn strtok(s: u64, delim: u64) -> u64 {
+fn strtok_in(st: State, s: u64, delim: u64) -> u64 {
     if delim == 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
-    tok(s, delim, field!(errno::ptd(), Ptd.strtok).addr())
+    tok(s, delim, st.strtok().addr())
+}
+
+twin! {
+    /// `char *strtok(char *s, const char *delim)`: the position is kept per
+    /// thread. The twin keeps the OS state's own (D888, r1 `token-*`). A
+    /// NULL `s` with no position saved is NULL in both; Windows' twin
+    /// faults there (r1 `family-exception-token`), ours does as the plain
+    /// function does for a fresh position.
+    strtok, _o_strtok => strtok_in(s: u64, delim: u64) -> u64
 }
 
 twin! {

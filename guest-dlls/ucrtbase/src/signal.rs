@@ -3,11 +3,17 @@
 //! The handler table is process-wide. A handler is reset to `SIG_DFL`
 //! before it runs, as in UCRT. `SIGINT` and `SIGBREAK` handlers are kept
 //! but not yet wired to console control events.
+//!
+//! The OS CRT state has a table of its own (D888, r1 `child-abort`,
+//! `child-raise`: `_o_abort` and `_o_raise` run no handler the application
+//! set). There is no `_o_signal`, so nothing sets it: it holds the
+//! defaults.
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::ptr;
 
+use crate::errno::State;
 use crate::invalid;
 
 pub const SIGINT: i32 = 2;
@@ -27,17 +33,20 @@ const SIG_ERR: u64 = u64::MAX;
 const FPE_EXPLICITGEN: u64 = 0x8c;
 
 const SIGNALS: [i32; 7] = [SIGINT, SIGILL, SIGFPE, SIGSEGV, SIGTERM, SIGBREAK, SIGABRT];
-static HANDLERS: [AtomicU64; 7] = [const { AtomicU64::new(SIG_DFL) }; 7];
+/// The handlers of each CRT state ([`State::index`]).
+static HANDLERS: [[AtomicU64; 7]; 2] = [const { [const { AtomicU64::new(SIG_DFL) }; 7] }; 2];
 
-fn slot(sig: i32) -> Option<&'static AtomicU64> {
+/// `sig`'s handler in `st`'s table.
+fn slot(st: State, sig: i32) -> Option<&'static AtomicU64> {
     let sig = if sig == SIGABRT_COMPAT { SIGABRT } else { sig };
-    SIGNALS.iter().position(|&s| s == sig).map(|i| &HANDLERS[i])
+    SIGNALS.iter().position(|&s| s == sig).map(|i| &HANDLERS[st.index()][i])
 }
 
-/// `void (*signal(int sig, void (*handler)(int)))(int)`
+/// `void (*signal(int sig, void (*handler)(int)))(int)`: the application's
+/// table.
 #[unsafe(no_mangle)]
 pub extern "C" fn signal(sig: i32, handler: u64) -> u64 {
-    let Some(s) = slot(sig) else { return invalid::fail(SIG_ERR) };
+    let Some(s) = slot(State::App, sig) else { return invalid::fail(SIG_ERR) };
     if handler == SIG_ERR || (handler > SIG_IGN && handler < 0x10000) {
         return invalid::fail(SIG_ERR);
     }
@@ -52,15 +61,14 @@ fn deliver(sig: i32, s: &AtomicU64, extra: Option<u64>) {
     };
 }
 
-/// `int raise(int sig)`
-#[unsafe(no_mangle)]
-pub extern "C" fn raise(sig: i32) -> i32 {
-    let Some(s) = slot(sig) else { return invalid::fail(-1) };
+/// `raise` in `st` (D154): `st`'s table, its errors, and its `abort`.
+fn raise_in(st: State, sig: i32) -> i32 {
+    let Some(s) = slot(st, sig) else { return invalid::fail_in(st, -1) };
     match s.load(Ordering::Acquire) {
         SIG_IGN => 0,
         SIG_DFL => {
             if sig == SIGABRT || sig == SIGABRT_COMPAT {
-                crate::exit::abort()
+                crate::exit::abort_in(st)
             }
             crate::exit::_exit(3)
         }
@@ -79,10 +87,17 @@ pub extern "C" fn raise(sig: i32) -> i32 {
     }
 }
 
-/// `abort`'s `raise(SIGABRT)`: runs a handler if one is set, and returns
-/// otherwise so `abort` can finish.
-pub fn raise_abort() {
-    let s = &HANDLERS[6];
+twin! {
+    /// `int raise(int sig)`: the twin reads the OS state's table, which
+    /// holds the defaults (D888, r1 `child-raise`: no application handler
+    /// runs, exit code 3).
+    raise, _o_raise => raise_in(sig: i32) -> i32
+}
+
+/// `abort`'s `raise(SIGABRT)` in `st`'s table: runs a handler if one is
+/// set, and returns otherwise so `abort` can finish.
+pub fn raise_abort_in(st: State) {
+    let s = &HANDLERS[st.index()][6];
     match s.load(Ordering::Acquire) {
         SIG_DFL | SIG_IGN => {}
         _ => deliver(SIGABRT, s, None),
@@ -106,16 +121,16 @@ pub extern "C" fn _seh_filter_dll(_code: u32, _info: u64) -> i32 {
 /// the startup code's filter around `main`. An exception with a signal
 /// (access violation: `SIGSEGV`; illegal or privileged instruction:
 /// `SIGILL`; floating point: `SIGFPE`) whose handler is set runs it and
-/// continues; otherwise the search goes on.
-#[unsafe(no_mangle)]
-pub extern "C" fn _seh_filter_exe(code: u32, _info: u64) -> i32 {
+/// continues; otherwise the search goes on. The twin reads the OS state's
+/// table (D888), whose handlers stay `SIG_DFL`.
+fn seh_filter_exe_in(st: State, code: u32, _info: u64) -> i32 {
     let sig = match code {
         0xc000_0005 => SIGSEGV,
         0xc000_001d | 0xc000_0096 => SIGILL,
         0xc000_008d..=0xc000_0093 | 0xc000_02b4 | 0xc000_02b5 => SIGFPE,
         _ => return EXCEPTION_CONTINUE_SEARCH,
     };
-    let s = slot(sig).expect("mapped signal");
+    let s = slot(st, sig).expect("mapped signal");
     match s.load(Ordering::Acquire) {
         SIG_DFL => EXCEPTION_CONTINUE_SEARCH,
         SIG_IGN => EXCEPTION_CONTINUE_EXECUTION,
@@ -131,4 +146,10 @@ pub extern "C" fn _seh_filter_exe(code: u32, _info: u64) -> i32 {
             EXCEPTION_CONTINUE_EXECUTION
         }
     }
+}
+
+twin! {
+    /// `int _seh_filter_exe(unsigned long code, struct _EXCEPTION_POINTERS
+    /// *info)`: see [`seh_filter_exe_in`].
+    _seh_filter_exe, _o__seh_filter_exe => seh_filter_exe_in(code: u32, info: u64) -> i32
 }

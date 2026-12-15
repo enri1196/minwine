@@ -636,8 +636,8 @@ pub extern "C" fn _o__cwait(termstat: u64, h: u64, _action: i32) -> i64 {
 /// checked (`crt::spawn::pipe_mode`); `CreatePipe` makes the handles,
 /// inheritable unless `_O_NOINHERIT`; the read end and the write end take
 /// the two lowest free descriptors, `FPIPE`, `FTEXT` in text mode (0 takes
-/// `_fmode`) and `FNOINHERIT`. A full table is `EMFILE`, and both handles
-/// are closed again.
+/// `state`'s `_fmode`, D888) and `FNOINHERIT`. A full table is `EMFILE`,
+/// and both handles are closed again.
 fn pipe(state: State, pfds: u64, size: u32, textmode: i32) -> i32 {
     if pfds == 0 {
         return invalid::fail_in(state, -1);
@@ -646,7 +646,7 @@ fn pipe(state: State, pfds: u64, size: u32, textmode: i32) -> i32 {
     fds.write(-1);
     fds.add(1).write(-1);
     let Some(mode) = spawn::pipe_mode(textmode) else { return invalid::fail_in(state, -1) };
-    let text = mode.text.unwrap_or(startup::fmode() & lowio::O_BINARY == 0);
+    let text = mode.text.unwrap_or(startup::fmode_in(state) & lowio::O_BINARY == 0);
     let mut sa = SecurityAttributes {
         length: size_of::<SecurityAttributes>() as u32,
         inherit_handle: u32::from(mode.inherit),
@@ -853,7 +853,7 @@ fn no_interpreter(state: State) -> u64 {
 /// end is not inheritable, the interpreter started on the other end as
 /// its standard output (`r`) or input (`w`) with the other standard
 /// handles inherited, and a stream over the parent end in the mode's text
-/// or binary mode (`_fmode` when it names neither) that remembers the
+/// or binary mode (`state`'s `_fmode` when it names neither, D888) that remembers the
 /// child for `_pclose`.
 fn popen(state: State, command: u64, mode: u64, wide: bool) -> u64 {
     if command == 0 || mode == 0 {
@@ -869,7 +869,7 @@ fn popen(state: State, command: u64, mode: u64, wide: bool) -> u64 {
         // r3 popen-rplus: the handler runs, and the stream is still made.
         invalid::fail_in(state, ());
     }
-    let text = m.text.unwrap_or(startup::fmode() & lowio::O_BINARY == 0);
+    let text = m.text.unwrap_or(startup::fmode_in(state) & lowio::O_BINARY == 0);
     // The narrow command's UTF-16 copy, freed on return.
     let copy = if wide {
         None

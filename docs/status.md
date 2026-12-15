@@ -1197,6 +1197,20 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   neither, `_o__crt_atexit` registers into the table `exit` runs). Errors go
   to the OS `errno` and invalid-parameter handler (D154).
   `_o__configure_narrow_argv` waits for the OS locale.
+- 38 OS-mode CRT twins over the OS CRT state's own copies (M11, D888,
+  native run 49624938243): its new mode and handler (`_o__set_new_mode`,
+  `_o__set_new_handler`, `_o__callnewh`, and the heap family from
+  `_o_malloc` to `_o__aligned_offset_recalloc`, which retry under them
+  only), the `rand` seed, the `strtok` and `wcstok` positions, the
+  `_gmtime64`, `asctime` and `_wasctime` buffers, the terminate handler
+  (`_o_set_terminate`, `_o__get_terminate`, `_o_terminate`), a signal
+  table at the defaults (`_o_abort`, `_o_raise`, `_o__seh_filter_exe` run
+  no handler the application set) and `_fmode`, starting `_O_TEXT`
+  (`_o___p__fmode`, `_o__get_fmode`, `_o__set_fmode`, and the opens
+  `_o__wfopen`, `_o__wfopen_s`, `_o__wfsopen`, `_o__wfreopen`,
+  `_o__wsopen_s`, `_o__open_osfhandle`, `_o__fdopen`). `_o_strerror`
+  returns the plain function's constant text. `_o__set_abort_behavior` and
+  the narrow-name opens are still missing.
 - `imagehlp.dll` (M11, D884), a guest DLL with the attribute certificate
   table functions: `ImageEnumerateCertificates` (count and indices per
   type filter), `ImageGetCertificateHeader` and `ImageGetCertificateData`

@@ -14,11 +14,10 @@
 
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-use guest_common::field;
 use guest_common::ptr;
 use guest_common::sync::CriticalSectionStorage;
 
-use crate::errno::{Ptd, State, ptd};
+use crate::errno::State;
 use crate::imports::{ExitProcess, RtlEnterCriticalSection, RtlInitializeCriticalSection, RtlLeaveCriticalSection};
 use crate::startup::{EXE_ATEXIT, EXE_QUICK_EXIT, TLS_EXIT_CALLBACK, table_addr};
 use crate::{signal, stdio};
@@ -168,42 +167,79 @@ pub extern "C" fn _set_abort_behavior(flags: u32, mask: u32) -> u32 {
     }
 }
 
-/// `void abort(void)`
-#[unsafe(no_mangle)]
-pub extern "C" fn abort() -> ! {
-    signal::raise_abort();
+/// `abort` in `st`: `st`'s `SIGABRT` handler, then the one abort
+/// behaviour (`_set_abort_behavior` has no twin: whether the OS state has
+/// its own is unsettled, D888).
+pub fn abort_in(st: State) -> ! {
+    signal::raise_abort_in(st);
     if ABORT_BEHAVIOR.load(Ordering::Relaxed) & CALL_REPORTFAULT != 0 {
         crate::ptr::fastfail(FAST_FAIL_FATAL_APP_EXIT);
     }
-    end(3, Cleanup::None)
+    end_in(st, 3, Cleanup::None)
 }
 
-/// `void terminate(void)`: the calling thread's terminate handler, then
+/// `void abort(void)`
+#[unsafe(no_mangle)]
+pub extern "C" fn abort() -> ! {
+    abort_in(State::App)
+}
+
+/// `abort`'s OS-mode twin (D154, D888): the OS state's signal table, so no
+/// `SIGABRT` handler the application set runs (r1 `child-abort`, code 3).
+#[unsafe(no_mangle)]
+pub extern "C" fn _o_abort() -> ! {
+    abort_in(State::Os)
+}
+
+/// `terminate` in `st`: `st`'s handler of the calling thread, then `st`'s
 /// `abort` if it returns; with none, `abort`, C++'s default (Learn
 /// `terminate`, `set_terminate`).
-#[unsafe(no_mangle)]
-pub extern "C" fn terminate() -> ! {
-    let handler = field!(ptd(), Ptd.terminate).read();
+fn terminate_in(st: State) -> ! {
+    let handler = st.terminate().read();
     if handler != 0 {
         ptr::call0(handler);
     }
-    abort()
+    abort_in(st)
 }
 
-/// `terminate_handler set_terminate(terminate_handler func)` (D790): the
-/// calling thread's handler (Learn: each thread keeps its own), the
-/// previous one returned; NULL restores the default.
+/// `void terminate(void)`: see [`terminate_in`].
 #[unsafe(no_mangle)]
-pub extern "C" fn set_terminate(func: u64) -> u64 {
-    let slot = field!(ptd(), Ptd.terminate);
+pub extern "C" fn terminate() -> ! {
+    terminate_in(State::App)
+}
+
+/// `terminate`'s OS-mode twin (D154, D888): the OS state's handler only
+/// (r1 `child-terminate`: the application's does not run, code 3).
+#[unsafe(no_mangle)]
+pub extern "C" fn _o_terminate() -> ! {
+    terminate_in(State::Os)
+}
+
+/// `set_terminate` in `st` (D790): the calling thread's handler of `st`
+/// (Learn: each thread keeps its own), the previous one returned; NULL
+/// restores the default.
+fn set_terminate_in(st: State, func: u64) -> u64 {
+    let slot = st.terminate();
     let old = slot.read();
     slot.write(func);
     old
 }
 
-/// `terminate_handler _get_terminate(void)` (D790): the calling thread's
-/// handler, NULL for the default.
-#[unsafe(no_mangle)]
-pub extern "C" fn _get_terminate() -> u64 {
-    field!(ptd(), Ptd.terminate).read()
+twin! {
+    /// `terminate_handler set_terminate(terminate_handler func)`: see
+    /// [`set_terminate_in`]. The two states' handlers are separate (D888,
+    /// r1 `terminate-*`).
+    set_terminate, _o_set_terminate => set_terminate_in(func: u64) -> u64
+}
+
+fn get_terminate_in(st: State) -> u64 {
+    st.terminate().read()
+}
+
+twin! {
+    /// `terminate_handler _get_terminate(void)` (D790): the calling
+    /// thread's handler of the state, NULL for the default. Both start
+    /// NULL here; Windows starts both set (D888: the plain function's open
+    /// defect).
+    _get_terminate, _o__get_terminate => get_terminate_in() -> u64
 }

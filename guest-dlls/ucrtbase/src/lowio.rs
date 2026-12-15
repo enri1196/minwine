@@ -553,9 +553,7 @@ twin! {
     _get_osfhandle, _o__get_osfhandle => get_osfhandle_in(fd: i32) -> u64
 }
 
-/// `int _open_osfhandle(intptr_t handle, int flags)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _open_osfhandle(h: u64, oflags: i32) -> i32 {
+fn open_osfhandle_in(st: State, h: u64, oflags: i32) -> i32 {
     let kind = type_flags(h);
     let mut f = kind;
     if oflags & O_APPEND != 0 {
@@ -564,10 +562,17 @@ pub extern "C" fn _open_osfhandle(h: u64, oflags: i32) -> i32 {
     if oflags & O_NOINHERIT != 0 {
         f |= FNOINHERIT;
     }
-    if oflags & O_BINARY == 0 && (oflags & O_TEXT != 0 || crate::startup::fmode() & O_BINARY == 0) {
+    if oflags & O_BINARY == 0 && (oflags & O_TEXT != 0 || crate::startup::fmode_in(st) & O_BINARY == 0) {
         f |= FTEXT;
     }
-    allocate(h, f)
+    allocate_in(st, h, f)
+}
+
+twin! {
+    /// `int _open_osfhandle(intptr_t handle, int flags)`: neither text nor
+    /// binary asked for takes the state's `_fmode`, the twin the OS
+    /// state's own (D888); `EMFILE` in the state.
+    _open_osfhandle, _o__open_osfhandle => open_osfhandle_in(h: u64, oflags: i32) -> i32
 }
 
 fn isatty_in(st: State, fd: i32) -> i32 {

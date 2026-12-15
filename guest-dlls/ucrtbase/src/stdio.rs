@@ -567,11 +567,12 @@ fn take_slot(fd: i32, flags: u32) -> Option<&'static Stream> {
     found
 }
 
-/// A free slot for descriptor `fd` with `flags`; or `None` with `EMFILE`.
-fn allocate(fd: i32, flags: u32) -> Option<&'static Stream> {
+/// A free slot for descriptor `fd` with `flags`; or `None` with `EMFILE` in
+/// `st` (D154).
+fn allocate_in(st: State, fd: i32, flags: u32) -> Option<&'static Stream> {
     let found = take_slot(fd, flags);
     if found.is_none() {
-        errno::set(errno::EMFILE);
+        errno::set_in(st, errno::EMFILE);
     }
     found
 }
@@ -1317,8 +1318,9 @@ struct Mode {
 
 /// Parse a mode string (`r`, `w`, `a`, then `+`, `b`, `t`, `x`, and the
 /// accepted hints `c`, `n`, `N`, `S`, `R`, `T`, `D`). Unicode encodings
-/// (`ccs=`) come with the Unicode text modes (D105).
-fn parse_mode(get: impl Fn(usize) -> u32) -> Option<Mode> {
+/// (`ccs=`) come with the Unicode text modes (D105). Neither `b` nor `t`
+/// takes `st`'s `_fmode` (D888: the OS state has its own).
+fn parse_mode(st: State, get: impl Fn(usize) -> u32) -> Option<Mode> {
     let (mut m, rest) = match get(0) as u8 {
         b'r' => (Mode { flags: READ, access: GENERIC_READ, disposition: OPEN_EXISTING, append: false, text: true }, 1),
         b'w' => {
@@ -1327,7 +1329,7 @@ fn parse_mode(get: impl Fn(usize) -> u32) -> Option<Mode> {
         b'a' => (Mode { flags: WRITE, access: GENERIC_WRITE, disposition: OPEN_ALWAYS, append: true, text: true }, 1),
         _ => return None,
     };
-    m.text = crate::startup::fmode() & O_BINARY == 0;
+    m.text = crate::startup::fmode_in(st) & O_BINARY == 0;
     let mut i = rest;
     let (mut plus, mut bt, mut x) = (false, false, false);
     loop {
@@ -1356,11 +1358,11 @@ fn parse_mode(get: impl Fn(usize) -> u32) -> Option<Mode> {
 }
 
 /// Open the wide path `path` with `mode` and the sharing `share`: a new
-/// descriptor, or -1 with the OS error recorded.
-fn open_fd(path: u64, mode: &Mode, share: u32) -> i32 {
+/// descriptor, or -1 with the OS error recorded in `st`.
+fn open_fd(st: State, path: u64, mode: &Mode, share: u32) -> i32 {
     let h = CreateFileW(path, mode.access, share, 0, mode.disposition, FILE_ATTRIBUTE_NORMAL, 0);
     if h == u64::MAX {
-        lowio::set_os_error(GetLastError());
+        lowio::set_os_error_in(st, GetLastError());
         return -1;
     }
     let mut f = 0;
@@ -1370,27 +1372,28 @@ fn open_fd(path: u64, mode: &Mode, share: u32) -> i32 {
     if mode.text {
         f |= lowio::FTEXT;
     }
-    let fd = lowio::allocate(h, f);
+    let fd = lowio::allocate_in(st, h, f);
     if fd < 0 {
         crate::imports::CloseHandle(h);
     }
     fd
 }
 
-/// Open the wide path `path` with `mode`; the stream or 0.
-fn open(path: u64, mode: Mode) -> u64 {
-    open_shared(path, mode, SHARE_READ_WRITE)
+/// Open the wide path `path` with `mode`; the stream or 0, the errors in
+/// `st`.
+fn open(st: State, path: u64, mode: Mode) -> u64 {
+    open_shared(st, path, mode, SHARE_READ_WRITE)
 }
 
-fn open_shared(path: u64, mode: Mode, share: u32) -> u64 {
-    let fd = open_fd(path, &mode, share);
+fn open_shared(st: State, path: u64, mode: Mode, share: u32) -> u64 {
+    let fd = open_fd(st, path, &mode, share);
     if fd < 0 {
         return 0;
     }
-    match allocate(fd, mode.flags) {
+    match allocate_in(st, fd, mode.flags) {
         Some(s) => s.addr(),
         None => {
-            lowio::_close(fd);
+            lowio::close_in(st, fd);
             0
         }
     }
@@ -1411,14 +1414,28 @@ pub fn widen(path: u64) -> u64 {
     w
 }
 
-/// `FILE *_wfopen(const wchar_t *path, const wchar_t *mode)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _wfopen(path: u64, mode: u64) -> u64 {
+/// The wide mode string at `mode`, parsed with `st`'s `_fmode`.
+fn wide_mode(st: State, mode: u64) -> Option<Mode> {
+    parse_mode(st, |i| u32::from(GuestPtr::<u16>::new(mode).add(i).read()))
+}
+
+/// The narrow mode string at `mode`, parsed with `st`'s `_fmode`.
+fn narrow_mode(st: State, mode: u64) -> Option<Mode> {
+    parse_mode(st, |i| u32::from(GuestPtr::<u8>::new(mode).add(i).read()))
+}
+
+fn wfopen_in(st: State, path: u64, mode: u64) -> u64 {
     if path == 0 || mode == 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
-    let Some(m) = parse_mode(|i| u32::from(GuestPtr::<u16>::new(mode).add(i).read())) else { return invalid::fail(0) };
-    open(path, m)
+    let Some(m) = wide_mode(st, mode) else { return invalid::fail_in(st, 0) };
+    open(st, path, m)
+}
+
+twin! {
+    /// `FILE *_wfopen(const wchar_t *path, const wchar_t *mode)`: the twin
+    /// opens in the OS state's `_fmode` (D888) into the one stream table.
+    _wfopen, _o__wfopen => wfopen_in(path: u64, mode: u64) -> u64
 }
 
 /// `FILE *fopen(const char *path, const char *mode)`
@@ -1427,12 +1444,12 @@ pub extern "C" fn fopen(path: u64, mode: u64) -> u64 {
     if path == 0 || mode == 0 {
         return invalid::fail(0);
     }
-    let Some(m) = parse_mode(|i| u32::from(GuestPtr::<u8>::new(mode).add(i).read())) else { return invalid::fail(0) };
+    let Some(m) = narrow_mode(State::App, mode) else { return invalid::fail(0) };
     let w = widen(path);
     if w == 0 {
         return 0;
     }
-    let r = open(w, m);
+    let r = open(State::App, w, m);
     heap::release(w);
     r
 }
@@ -1448,16 +1465,20 @@ pub extern "C" fn fopen_s(result: u64, path: u64, mode: u64) -> i32 {
     if f == 0 { errno::get() } else { 0 }
 }
 
-/// `errno_t _wfopen_s(FILE **result, const wchar_t *path, const wchar_t
-/// *mode)` (D764): `_wfopen`, the stream in `*result`.
-#[unsafe(no_mangle)]
-pub extern "C" fn _wfopen_s(result: u64, path: u64, mode: u64) -> i32 {
+fn wfopen_s_in(st: State, result: u64, path: u64, mode: u64) -> i32 {
     if result == 0 {
-        return invalid::fail(EINVAL);
+        return invalid::fail_in(st, EINVAL);
     }
-    let f = _wfopen(path, mode);
+    let f = wfopen_in(st, path, mode);
     ptr::write_u64(result, f);
-    if f == 0 { errno::get() } else { 0 }
+    if f == 0 { errno::get_in(st) } else { 0 }
+}
+
+twin! {
+    /// `errno_t _wfopen_s(FILE **result, const wchar_t *path, const wchar_t
+    /// *mode)` (D764): `_wfopen`, the stream in `*result`. The twin was an
+    /// alias; it is `_o__wfopen`'s now (D888).
+    _wfopen_s, _o__wfopen_s => wfopen_s_in(result: u64, path: u64, mode: u64) -> i32
 }
 
 /// The `CreateFileW` sharing for a `_fsopen` share flag (`_SH_DENYRW`,
@@ -1479,27 +1500,31 @@ pub extern "C" fn _fsopen(path: u64, mode: u64, shflag: i32) -> u64 {
     if path == 0 || mode == 0 || ptr::read_u8(mode) == 0 {
         return invalid::fail(0);
     }
-    let Some(m) = parse_mode(|i| u32::from(GuestPtr::<u8>::new(mode).add(i).read())) else { return invalid::fail(0) };
+    let Some(m) = narrow_mode(State::App, mode) else { return invalid::fail(0) };
     let Some(share) = share_of(shflag) else { return invalid::fail(0) };
     let w = widen(path);
     if w == 0 {
         return 0;
     }
-    let r = open_shared(w, m, share);
+    let r = open_shared(State::App, w, m, share);
     heap::release(w);
     r
 }
 
-/// `FILE *_wfsopen(const wchar_t *filename, const wchar_t *mode, int
-/// shflag)` (D772): `_fsopen` with a wide name and mode.
-#[unsafe(no_mangle)]
-pub extern "C" fn _wfsopen(path: u64, mode: u64, shflag: i32) -> u64 {
+fn wfsopen_in(st: State, path: u64, mode: u64, shflag: i32) -> u64 {
     if path == 0 || mode == 0 || GuestPtr::<u16>::new(mode).read() == 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
-    let Some(m) = parse_mode(|i| u32::from(GuestPtr::<u16>::new(mode).add(i).read())) else { return invalid::fail(0) };
-    let Some(share) = share_of(shflag) else { return invalid::fail(0) };
-    open_shared(path, m, share)
+    let Some(m) = wide_mode(st, mode) else { return invalid::fail_in(st, 0) };
+    let Some(share) = share_of(shflag) else { return invalid::fail_in(st, 0) };
+    open_shared(st, path, m, share)
+}
+
+twin! {
+    /// `FILE *_wfsopen(const wchar_t *filename, const wchar_t *mode, int
+    /// shflag)` (D772): `_fsopen` with a wide name and mode. The twin was an
+    /// alias; it opens in the OS state's `_fmode` now (D888).
+    _wfsopen, _o__wfsopen => wfsopen_in(path: u64, mode: u64, shflag: i32) -> u64
 }
 
 /// `errno_t freopen_s(FILE **result, const char *path, const char *mode,
@@ -1513,40 +1538,37 @@ pub extern "C" fn freopen_s(result: u64, path: u64, mode: u64, file: u64) -> i32
         return invalid::fail(EINVAL);
     }
     ptr::write_u64(result, 0);
-    let e = reopen(path, mode, file, false);
+    let e = reopen(State::App, path, mode, file, false);
     if e == 0 {
         ptr::write_u64(result, file);
     }
     e
 }
 
-/// `freopen_s` after `result`: 0 or the error, with a narrow or wide
-/// (`wide`) path and mode.
-fn reopen(path: u64, mode: u64, file: u64, wide: bool) -> i32 {
+/// `freopen_s` after `result`: 0 or the error in `st`, with a narrow or
+/// wide (`wide`) path and mode. Only the wide form reaches here in the OS
+/// state: a narrow name widens with the locale's file code page (D888).
+fn reopen(st: State, path: u64, mode: u64, file: u64, wide: bool) -> i32 {
     if mode == 0 || file == 0 {
-        return invalid::fail(EINVAL);
+        return invalid::fail_in(st, EINVAL);
     }
     if path == 0 {
-        errno::set(crate::errno::EBADF);
+        errno::set_in(st, crate::errno::EBADF);
         return crate::errno::EBADF;
     }
-    let parsed = if wide {
-        parse_mode(|i| u32::from(GuestPtr::<u16>::new(mode).add(i).read()))
-    } else {
-        parse_mode(|i| u32::from(GuestPtr::<u8>::new(mode).add(i).read()))
-    };
+    let parsed = if wide { wide_mode(st, mode) } else { narrow_mode(st, mode) };
     let Some(m) = parsed else {
-        return invalid::fail(EINVAL);
+        return invalid::fail_in(st, EINVAL);
     };
-    let Some(s) = checked(file) else { return EINVAL };
+    let Some(s) = checked_in(st, file) else { return EINVAL };
     let w = if wide { path } else { widen(path) };
     if w == 0 {
-        return errno::get();
+        return errno::get_in(st);
     }
     RtlEnterCriticalSection(TABLE_LOCK.addr());
     s.lock();
     s.close();
-    let fd = open_fd(w, &m, SHARE_READ_WRITE);
+    let fd = open_fd(st, w, &m, SHARE_READ_WRITE);
     if fd >= 0 {
         s.fd.store(fd, R);
         s.base.store(0, R);
@@ -1563,7 +1585,7 @@ fn reopen(path: u64, mode: u64, file: u64, wide: bool) -> i32 {
         heap::release(w);
     }
     if fd < 0 {
-        return errno::get();
+        return errno::get_in(st);
     }
     0
 }
@@ -1573,38 +1595,46 @@ fn reopen(path: u64, mode: u64, file: u64, wide: bool) -> i32 {
 /// and an empty name are invalid parameters (`EINVAL`); a NULL path is
 /// `EBADF` without the handler, as D204's run showed for `freopen_s`
 /// (inferred to share its path; Learn's freopen page names `EINVAL`).
-fn freopen_common(path: u64, mode: u64, file: u64, wide: bool) -> u64 {
+fn freopen_common(st: State, path: u64, mode: u64, file: u64, wide: bool) -> u64 {
     let empty =
         path != 0 && if wide { GuestPtr::<u16>::new(path).read() == 0 } else { GuestPtr::<u8>::new(path).read() == 0 };
     if empty {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
-    if reopen(path, mode, file, wide) == 0 { file } else { 0 }
+    if reopen(st, path, mode, file, wide) == 0 { file } else { 0 }
 }
 
 /// `FILE *freopen(const char *path, const char *mode, FILE *stream)`
 #[unsafe(no_mangle)]
 pub extern "C" fn freopen(path: u64, mode: u64, file: u64) -> u64 {
-    freopen_common(path, mode, file, false)
+    freopen_common(State::App, path, mode, file, false)
 }
 
-/// `FILE *_wfreopen(const wchar_t *path, const wchar_t *mode, FILE *stream)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _wfreopen(path: u64, mode: u64, file: u64) -> u64 {
-    freopen_common(path, mode, file, true)
+fn wfreopen_in(st: State, path: u64, mode: u64, file: u64) -> u64 {
+    freopen_common(st, path, mode, file, true)
 }
 
-/// `FILE *_fdopen(int fd, const char *mode)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _fdopen(fd: i32, mode: u64) -> u64 {
+twin! {
+    /// `FILE *_wfreopen(const wchar_t *path, const wchar_t *mode, FILE
+    /// *stream)`: the twin reopens in the OS state's `_fmode` (D888).
+    _wfreopen, _o__wfreopen => wfreopen_in(path: u64, mode: u64, file: u64) -> u64
+}
+
+fn fdopen_in(st: State, fd: i32, mode: u64) -> u64 {
     if mode == 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
-    if lowio::check(fd).is_none() {
+    if lowio::check_in(st, fd).is_none() {
         return 0;
     }
-    let Some(m) = parse_mode(|i| u32::from(GuestPtr::<u8>::new(mode).add(i).read())) else { return invalid::fail(0) };
-    allocate(fd, m.flags).map_or(0, Stream::addr)
+    let Some(m) = narrow_mode(st, mode) else { return invalid::fail_in(st, 0) };
+    allocate_in(st, fd, m.flags).map_or(0, Stream::addr)
+}
+
+twin! {
+    /// `FILE *_fdopen(int fd, const char *mode)`: a stream over `fd`, in the
+    /// one stream table (D888); the twin reports in the OS state.
+    _fdopen, _o__fdopen => fdopen_in(fd: i32, mode: u64) -> u64
 }
 
 /// `int _set_printf_count_output(int enable)`: returns the old setting.

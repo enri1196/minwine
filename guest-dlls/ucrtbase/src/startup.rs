@@ -22,7 +22,10 @@ use crate::lowio::{O_BINARY, O_TEXT};
 const CP_ACP: u32 = 0;
 
 static APP_TYPE: AtomicI32 = AtomicI32::new(0);
-static FMODE: AtomicI32 = AtomicI32::new(0);
+/// `_fmode` of each CRT state ([`errno::State::index`]). The OS state's is
+/// its own and starts `_O_TEXT` (D888, r1 `fmode-os-initial`,
+/// `fmode-p-fmode-twin-vs-plain`).
+static FMODE: [AtomicI32; 2] = [AtomicI32::new(0), AtomicI32::new(O_TEXT)];
 static COMMODE: AtomicI32 = AtomicI32::new(0);
 static USER_MATHERR: AtomicU64 = AtomicU64::new(0);
 
@@ -32,9 +35,14 @@ static WARGV: AtomicU64 = AtomicU64::new(0);
 static ENVIRON: AtomicU64 = AtomicU64::new(0);
 static WENVIRON: AtomicU64 = AtomicU64::new(0);
 
-/// The `_fmode` default for new descriptors and streams.
+/// The application's `_fmode` default for new descriptors and streams.
 pub fn fmode() -> i32 {
-    FMODE.load(Ordering::Relaxed)
+    fmode_in(errno::State::App)
+}
+
+/// `st`'s `_fmode` default for new descriptors and streams (D888).
+pub fn fmode_in(st: errno::State) -> i32 {
+    FMODE[st.index()].load(Ordering::Relaxed)
 }
 
 /// Entry `k` of the NULL-terminated pointer table at `table` (`argv`,
@@ -59,10 +67,13 @@ pub extern "C" fn _query_app_type() -> i32 {
     APP_TYPE.load(Ordering::Relaxed)
 }
 
-/// `int *__p__fmode(void)`
-#[unsafe(no_mangle)]
-pub extern "C" fn __p__fmode() -> u64 {
-    addr(&FMODE)
+fn p_fmode_in(st: errno::State) -> u64 {
+    addr(&FMODE[st.index()])
+}
+
+twin! {
+    /// `int *__p__fmode(void)`: the state's own `_fmode` (D888).
+    __p__fmode, _o___p__fmode => p_fmode_in() -> u64
 }
 
 /// `int *__p__commode(void)`
@@ -71,24 +82,32 @@ pub extern "C" fn __p__commode() -> u64 {
     addr(&COMMODE)
 }
 
-/// `errno_t _set_fmode(int mode)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _set_fmode(mode: i32) -> i32 {
+fn set_fmode_in(st: errno::State, mode: i32) -> i32 {
     if mode != O_TEXT && mode != O_BINARY && mode != 0x10000 {
-        return invalid::fail(EINVAL);
+        return invalid::fail_in(st, EINVAL);
     }
-    FMODE.store(mode, Ordering::Relaxed);
+    FMODE[st.index()].store(mode, Ordering::Relaxed);
     0
 }
 
-/// `errno_t _get_fmode(int *mode)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _get_fmode(mode: u64) -> i32 {
+twin! {
+    /// `errno_t _set_fmode(int mode)`: the state's own `_fmode`; neither
+    /// reaches the other (D888, r1 `fmode-os-after-app-binary`,
+    /// `fmode-app-after-os-binary`).
+    _set_fmode, _o__set_fmode => set_fmode_in(mode: i32) -> i32
+}
+
+fn get_fmode_in(st: errno::State, mode: u64) -> i32 {
     if mode == 0 {
-        return invalid::fail(EINVAL);
+        return invalid::fail_in(st, EINVAL);
     }
-    ptr::write_u32(mode, fmode() as u32);
+    ptr::write_u32(mode, fmode_in(st) as u32);
     0
+}
+
+twin! {
+    /// `errno_t _get_fmode(int *mode)`: the state's own `_fmode` (D888).
+    _get_fmode, _o__get_fmode => get_fmode_in(mode: u64) -> i32
 }
 
 /// `void __setusermatherr(_UserMathErrorFunctionPointer f)`

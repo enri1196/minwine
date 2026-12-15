@@ -9,14 +9,23 @@
 // probe (GitHub run 49624938243, docs/m11-evidence/os-twins/) shows shared
 // with the application: argv, the command line, _commode, the app type, the
 // heap handle, _umask, the stream table and the on-exit tables exit runs;
-// each of those checks names the r1 line it rests on. Every plain function
+// each of those checks names the r1 line it rests on. Then (D888) the twins
+// over the OS state's own copies r1 shows: the new mode and handler of the
+// heap family, rand, the strtok and wcstok positions, the gmtime and asctime
+// buffers, the terminate handler, the signal table and _fmode; each check
+// names its r1 line, and every setting is restored. Every plain function
 // and twin is found by name in ucrtbase, so a missing export is a FAIL
 // line, not a load failure.
 //
 //   k1.*     the alias returns what the plain function returns
 //   same.*   the twin returns the plain function's very pointer (D888)
 //   shared.* the twin acts on the state the application sees (D888)
-//   child.*  an exit twin in a child process: exit code and markers
+//   child.*  an exit, abort, raise or terminate twin in a child process:
+//            exit code and markers
+//   os-state.* the OS state's own copy: its initial value, and neither
+//            state's setting reaches the other (D888)
+//   os-newh.*  a heap twin under the OS new mode calls the OS new handler
+//   os-fmode.* an open twin takes the OS state's _fmode
 //   ok.*     the twin's success result equals the plain function's
 //   os.*     a failing twin sets the OS errno (and _doserrno where named),
 //            calls the OS invalid-parameter handler when the plain function
@@ -32,6 +41,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <io.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -164,6 +174,13 @@ static const char *const NAMES[] = {
     "__p___argc", "__p___argv", "__p___wargv", "__p__acmdln", "_get_narrow_winmain_command_line", "__p__commode",
     "_set_app_type", "_get_heap_handle", "_umask", "_configure_wide_argv", "__acrt_iob_func", "puts", "putchar",
     "getchar", "fflush", "_flushall", "fclose", "_fcloseall", "exit", "_exit", "_cexit", "_crt_atexit",
+    // D888: the OS state's own copies
+    "_set_new_handler", "_set_new_mode", "_callnewh", "malloc", "calloc", "realloc", "_malloc_base", "_calloc_base",
+    "_realloc_base", "_recalloc", "_aligned_malloc", "_aligned_realloc", "_aligned_recalloc", "_aligned_offset_malloc",
+    "_aligned_offset_realloc", "_aligned_offset_recalloc", "rand", "srand", "strtok", "wcstok", "asctime",
+    "_wasctime", "_gmtime64", "strerror", "set_terminate", "_get_terminate", "terminate", "abort", "raise",
+    "_seh_filter_exe", "__p__fmode", "_get_fmode", "_set_fmode", "_open_osfhandle", "_wfopen", "_wfopen_s",
+    "_wfsopen", "_wfreopen", "_wsopen_s", "_fdopen", "_pipe",
 };
 
 static int resolve_all(void) {
@@ -938,6 +955,379 @@ static void shared_streams(void) {
     check("ok", "getchar.plain", ungetc('r', stdin) == 'r' && P(IntOfVoid, getchar)() == 'r');
 }
 
+// ------------------------------- the OS state's own copies (D888, run r1)
+
+#define HUGE_SIZE ((size_t)1 << 62)
+
+typedef int(__cdecl *NewH)(size_t);
+typedef NewH (*SetNewH)(NewH);
+typedef int (*CallNewH)(size_t);
+typedef void *(*Malloc)(size_t);
+typedef void *(*Calloc)(size_t, size_t);
+typedef void *(*Realloc)(void *, size_t);
+typedef void *(*Recalloc)(void *, size_t, size_t);
+typedef void *(*AlMalloc)(size_t, size_t);
+typedef void *(*AlOffMalloc)(size_t, size_t, size_t);
+typedef void *(*AlRealloc)(void *, size_t, size_t);
+typedef void *(*AlOffRealloc)(void *, size_t, size_t, size_t);
+typedef void *(*AlRecalloc)(void *, size_t, size_t, size_t);
+typedef void *(*AlOffRecalloc)(void *, size_t, size_t, size_t, size_t);
+typedef void (*AlFree)(void *);
+
+static int app_newh, os_newh;
+
+static int __cdecl app_new(size_t n) {
+    (void)n;
+    app_newh++;
+    return 0;
+}
+
+static int __cdecl os_new(size_t n) {
+    (void)n;
+    os_newh++;
+    return 0;
+}
+
+// A heap twin's failure under the OS new mode 1: NULL, the OS new handler
+// called once (never the application's), ENOMEM in the OS errno only.
+#define NEWH(n, call) \
+    do { \
+        seed(); \
+        app_newh = os_newh = 0; \
+        void *p_ = (call); \
+        check("os-newh", #n, p_ == NULL && os_newh == 1 && app_newh == 0); \
+        os_failed(#n, ENOMEM, 0, 0); \
+    } while (0)
+
+static void new_handlers(void) {
+    SetNewH ps = P(SetNewH, _set_new_handler), os = O(SetNewH, _set_new_handler);
+    IntOfInt pm = P(IntOfInt, _set_new_mode), om = O(IntOfInt, _set_new_mode);
+    // r1 newh-os-initial-mode 0, newh-os-initial-handler null.
+    check("os-state", "_set_new_mode.initial", om(0) == 0);
+    check("os-state", "_set_new_handler.initial", os(NULL) == NULL);
+    // r1 newh-os-mode-after-app-set 0, newh-os-handler-after-app-set null.
+    int app_mode = pm(1);
+    NewH app_old = ps(app_new);
+    check("os-state", "_set_new_mode.after-app", om(0) == 0);
+    check("os-state", "_set_new_handler.after-app", os(NULL) == NULL);
+    // r1 newh-malloc-app-mode1 null=yes app-handler=1 os-handler=0.
+    app_newh = os_newh = 0;
+    check("os-state", "malloc.app-mode", P(Malloc, malloc)(HUGE_SIZE) == NULL && app_newh == 1 && os_newh == 0);
+    // r1 newh-o-malloc-app-mode1 null=yes app-handler=0 os-handler=0.
+    app_newh = os_newh = 0;
+    check("os-state", "_o_malloc.app-mode", O(Malloc, malloc)(HUGE_SIZE) == NULL && app_newh == 0 && os_newh == 0);
+    // r1 newh-o-callnewh-app-handler ret=0 app-handler=0.
+    check("os-state", "_o__callnewh.app-handler", O(CallNewH, _callnewh)(1) == 0 && app_newh == 0);
+
+    // The OS state's own mode 1 and handler; the application's mode back to
+    // 0, its handler kept.
+    pm(0);
+    om(1);
+    os(os_new);
+    // r1 newh-o-malloc-os-mode1 null=yes app-handler=0 os-handler=1.
+    app_newh = os_newh = 0;
+    check("os-state", "_o_malloc.os-mode", O(Malloc, malloc)(HUGE_SIZE) == NULL && app_newh == 0 && os_newh == 1);
+    // r1 newh-malloc-os-mode1 null=yes app-handler=0 os-handler=0.
+    app_newh = os_newh = 0;
+    check("os-state", "malloc.os-mode", P(Malloc, malloc)(HUGE_SIZE) == NULL && app_newh == 0 && os_newh == 0);
+    // r1 newh-callnewh-os-handler app-handler=1 os-handler=0.
+    app_newh = os_newh = 0;
+    check("os-state", "_callnewh.os-handler", P(CallNewH, _callnewh)(1) == 0 && app_newh == 1 && os_newh == 0);
+    // The twin calls the OS state's handler, as _o_malloc's retry does (r1
+    // newh-o-malloc-os-mode1).
+    app_newh = os_newh = 0;
+    check("os-state", "_o__callnewh.os-handler", O(CallNewH, _callnewh)(1) == 0 && app_newh == 0 && os_newh == 1);
+
+    // Every heap twin retries as _o_malloc does (r1 newh-o-malloc-os-mode1)
+    // and reports in the OS state.
+    NEWH(_o_malloc, O(Malloc, malloc)(HUGE_SIZE));
+    NEWH(_o__malloc_base, O(Malloc, _malloc_base)(HUGE_SIZE));
+    NEWH(_o_calloc, O(Calloc, calloc)(1, HUGE_SIZE));
+    NEWH(_o__calloc_base, O(Calloc, _calloc_base)(1, HUGE_SIZE));
+    NEWH(_o_realloc, O(Realloc, realloc)(NULL, HUGE_SIZE));
+    NEWH(_o__realloc_base, O(Realloc, _realloc_base)(NULL, HUGE_SIZE));
+    NEWH(_o__recalloc, O(Recalloc, _recalloc)(NULL, 1, HUGE_SIZE));
+    NEWH(_o__aligned_malloc, O(AlMalloc, _aligned_malloc)(HUGE_SIZE, 16));
+    NEWH(_o__aligned_offset_malloc, O(AlOffMalloc, _aligned_offset_malloc)(HUGE_SIZE, 16, 0));
+    NEWH(_o__aligned_realloc, O(AlRealloc, _aligned_realloc)(NULL, HUGE_SIZE, 16));
+    NEWH(_o__aligned_offset_realloc, O(AlOffRealloc, _aligned_offset_realloc)(NULL, HUGE_SIZE, 16, 0));
+    NEWH(_o__aligned_recalloc, O(AlRecalloc, _aligned_recalloc)(NULL, 1, HUGE_SIZE, 16));
+    NEWH(_o__aligned_offset_recalloc, O(AlOffRecalloc, _aligned_offset_recalloc)(NULL, 1, HUGE_SIZE, 16, 0));
+    {
+        void *b = malloc(16);
+        NEWH(_o_realloc.block, O(Realloc, realloc)(b, HUGE_SIZE));
+        free(b);
+    }
+    // A plain failure under the OS mode leaves the OS state alone.
+    app_newh = os_newh = 0;
+    APP_ERR(malloc, ENOMEM, 0, P(Malloc, malloc)(HUGE_SIZE));
+    check("os-newh", "malloc.no-os-handler", os_newh == 0);
+
+    // Restore both states; each set returns the value this section left.
+    check("os-state", "_set_new_mode.restored", om(0) == 1 && pm(app_mode) == 0);
+    check("os-state", "_set_new_handler.restored", os(NULL) == os_new && ps(app_old) == app_new);
+
+    // Successes match the plain functions'.
+    void *m = O(Malloc, malloc)(16);
+    check("ok", "malloc", m != NULL);
+    void *r = O(Realloc, realloc)(m, 64);
+    check("ok", "realloc", r != NULL);
+    free(r);
+    unsigned char *c = O(Calloc, calloc)(4, 4);
+    check("ok", "calloc", c && c[0] == 0 && c[15] == 0);
+    c = O(Recalloc, _recalloc)(c, 8, 4);
+    check("ok", "_recalloc", c && c[16] == 0 && c[31] == 0);
+    free(c);
+    free(O(Malloc, _malloc_base)(8));
+    free(O(Calloc, _calloc_base)(1, 8));
+    free(O(Realloc, _realloc_base)(NULL, 8));
+    AlFree af = P(AlFree, _aligned_free);
+    void *a = O(AlMalloc, _aligned_malloc)(32, 64);
+    check("ok", "_aligned_malloc", a && ((uintptr_t)a & 63) == 0);
+    a = O(AlRealloc, _aligned_realloc)(a, 128, 64);
+    check("ok", "_aligned_realloc", a && ((uintptr_t)a & 63) == 0);
+    a = O(AlRecalloc, _aligned_recalloc)(a, 2, 128, 64);
+    check("ok", "_aligned_recalloc", a && ((uintptr_t)a & 63) == 0 && ((unsigned char *)a)[255] == 0);
+    af(a);
+    a = O(AlOffMalloc, _aligned_offset_malloc)(32, 64, 8);
+    check("ok", "_aligned_offset_malloc", a && (((uintptr_t)a + 8) & 63) == 0);
+    a = O(AlOffRealloc, _aligned_offset_realloc)(a, 96, 64, 8);
+    check("ok", "_aligned_offset_realloc", a && (((uintptr_t)a + 8) & 63) == 0);
+    a = O(AlOffRecalloc, _aligned_offset_recalloc)(a, 2, 96, 64, 8);
+    check("ok", "_aligned_offset_recalloc", a && (((uintptr_t)a + 8) & 63) == 0);
+    af(a);
+
+    OS_ERR(_set_new_mode, EINVAL, 1, 0, O(IntOfInt, _set_new_mode)(2));
+    APP_ERR(_set_new_mode, EINVAL, 1, P(IntOfInt, _set_new_mode)(2));
+    OS_ERR(_aligned_malloc, EINVAL, 1, 0, O(AlMalloc, _aligned_malloc)(16, 3));
+    check("os-state", "_set_new_mode.kept", om(0) == 0 && pm(app_mode) == app_mode);
+}
+
+typedef void (*Srand)(unsigned);
+typedef char *(*Strtok)(char *, const char *);
+typedef wchar_t *(*Wcstok)(wchar_t *, const wchar_t *, wchar_t **);
+
+// rand and the token positions are per thread: a fresh thread shows the
+// initial values.
+static DWORD WINAPI rand_and_tokens(void *unused) {
+    (void)unused;
+    IntOfVoid pr = P(IntOfVoid, rand), orr = O(IntOfVoid, rand);
+    Srand ps = P(Srand, srand), os = O(Srand, srand);
+    // r1 rand-os-first 41, rand-app-first 41: each state starts at seed 1.
+    check("os-state", "rand.os-first", orr() == 41);
+    check("os-state", "rand.app-first", pr() == 41);
+    // r1 rand-seed-7 61, rand-os-seed-7-same yes.
+    ps(7);
+    int a7 = pr();
+    os(7);
+    check("os-state", "srand.seed-7", a7 == 61 && orr() == 61);
+    // r1 rand-app-after-os-srand first=41 second-unchanged=yes.
+    ps(1);
+    pr();
+    int second = pr();
+    ps(1);
+    int first = pr();
+    os(7);
+    check("os-state", "srand.app-after-os", first == 41 && pr() == second);
+    // r1 rand-os-after-app-srand first=41 second-unchanged=yes.
+    os(1);
+    first = orr();
+    ps(7);
+    check("os-state", "srand.os-after-app", first == 41 && orr() == second);
+
+    // r1 token-strtok-first a: the twin's position is its own. Its
+    // family-exception-token 0xc0000005 (_o_strtok(NULL) on a fresh
+    // thread) is not called: ours returns NULL there, as the plain one.
+    char a[] = "a,b", x[] = "x,y";
+    Strtok pt = P(Strtok, strtok), ot = O(Strtok, strtok);
+    char *o1 = ot(a, ","), *p1 = pt(x, ",");
+    char *o2 = ot(NULL, ","), *p2 = pt(NULL, ",");
+    check("os-state", "strtok", o1 && strcmp(o1, "a") == 0 && p1 && strcmp(p1, "x") == 0 && o2 &&
+                                    strcmp(o2, "b") == 0 && p2 && strcmp(p2, "y") == 0);
+    // wcstok with a NULL context keeps the state's own position, as strtok.
+    wchar_t wa[] = L"a,b", wx[] = L"x,y";
+    Wcstok pw = P(Wcstok, wcstok), ow = O(Wcstok, wcstok);
+    wchar_t *w1 = ow(wa, L",", NULL), *v1 = pw(wx, L",", NULL);
+    wchar_t *w2 = ow(NULL, L",", NULL), *v2 = pw(NULL, L",", NULL);
+    check("os-state", "wcstok", w1 && wcscmp(w1, L"a") == 0 && v1 && wcscmp(v1, L"x") == 0 && w2 &&
+                                    wcscmp(w2, L"b") == 0 && v2 && wcscmp(v2, L"y") == 0);
+    return 0;
+}
+
+typedef struct tm *(*Gmtime)(const __time64_t *);
+typedef char *(*Asctime)(const struct tm *);
+typedef wchar_t *(*Wasctime)(const struct tm *);
+typedef char *(*Strerror)(int);
+
+static void own_copies(void) {
+    HANDLE t = CreateThread(NULL, 0, rand_and_tokens, NULL, 0, NULL);
+    check("ok", "thread", t != NULL);
+    if (t) {
+        WaitForSingleObject(t, INFINITE);
+        CloseHandle(t);
+    }
+    {
+        char s[] = "a";
+        wchar_t w[] = L"a";
+        OS_ERR(strtok, EINVAL, 1, 0, O(Strtok, strtok)(s, NULL));
+        APP_ERR(strtok, EINVAL, 1, P(Strtok, strtok)(s, NULL));
+        OS_ERR(wcstok, EINVAL, 1, 0, O(Wcstok, wcstok)(w, NULL, NULL));
+    }
+
+    // r1 buffers-gmtime-twin-vs-plain other, buffers-gmtime-plain-year-after-
+    // twin 70: the twin fills its own tm.
+    __time64_t t0 = 0, t1 = 86400LL * 365 * 40;
+    struct tm *p = P(Gmtime, _gmtime64)(&t0);
+    struct tm *o = O(Gmtime, _gmtime64)(&t1);
+    check("os-state", "_gmtime64", p && o && p != o && p->tm_year == 70 && o->tm_year != 70);
+    OS_ERR(_gmtime64, EINVAL, 1, 0, O(Gmtime, _gmtime64)(NULL));
+    APP_ERR(_gmtime64, EINVAL, 1, P(Gmtime, _gmtime64)(NULL));
+    // r1 buffers-asctime-twin-vs-plain other, buffers-asctime-same-text yes.
+    struct tm tm = *P(Gmtime, _gmtime64)(&t0);
+    char *pa = P(Asctime, asctime)(&tm), *oa = O(Asctime, asctime)(&tm);
+    check("os-state", "asctime", pa && oa && pa != oa && strcmp(pa, oa) == 0);
+    // r1 buffers-wasctime-twin-vs-plain other.
+    wchar_t *pw = P(Wasctime, _wasctime)(&tm), *ow = O(Wasctime, _wasctime)(&tm);
+    check("os-state", "_wasctime", pw && ow && pw != ow && wcscmp(pw, ow) == 0);
+    OS_ERR(asctime, EINVAL, 1, 0, O(Asctime, asctime)(NULL));
+    OS_ERR(_wasctime, EINVAL, 1, 0, O(Wasctime, _wasctime)(NULL));
+    // r1 buffers-strerror-same-text yes. Its twin-vs-plain other is not
+    // asserted: strerror returns a constant text here, with no buffer to
+    // give the OS state, so the twin is an alias (D888).
+    check("os-state", "strerror", strcmp(P(Strerror, strerror)(ENOENT), O(Strerror, strerror)(ENOENT)) == 0);
+}
+
+typedef void (*TermFn)(void);
+typedef TermFn (*SetTerm)(TermFn);
+typedef TermFn (*GetTerm)(void);
+
+static void term_a(void) {}
+static void term_o(void) {}
+
+static void terminate_handlers(void) {
+    SetTerm ps = P(SetTerm, set_terminate), os = O(SetTerm, set_terminate);
+    GetTerm pg = P(GetTerm, _get_terminate), og = O(GetTerm, _get_terminate);
+    // r1 terminate-app-initial set, terminate-os-initial set: not asserted;
+    // both start NULL here, the plain function's open defect (D888).
+    TermFn a0 = pg(), o0 = og();
+    // r1 terminate-os-after-app-set other.
+    check("os-state", "set_terminate.app", ps(term_a) == a0 && pg() == term_a && og() == o0);
+    // r1 terminate-app-after-os-set other.
+    check("os-state", "set_terminate.os", os(term_o) == o0 && og() == term_o && pg() == term_a);
+    check("os-state", "set_terminate.restored", ps(a0) == term_a && os(o0) == term_o && pg() == a0 && og() == o0);
+}
+
+typedef int (*SehFilter)(unsigned long, void *);
+static int segv_hits;
+
+static void __cdecl on_segv(int s) {
+    (void)s;
+    segv_hits++;
+}
+
+static void signal_table(void) {
+    // The OS state's signal table holds the defaults (r1 child-abort,
+    // child-raise: no application handler runs), so an access violation is
+    // not the twin's to handle.
+    void (*old)(int) = signal(SIGSEGV, on_segv);
+    segv_hits = 0;
+    check("os-state", "_seh_filter_exe", O(SehFilter, _seh_filter_exe)(0xC0000005, NULL) == 0 && segv_hits == 0);
+    signal(SIGSEGV, old);
+    OS_ERR(raise, EINVAL, 1, 0, O(IntOfInt, raise)(99));
+    APP_ERR(raise, EINVAL, 1, P(IntOfInt, raise)(99));
+}
+
+typedef int (*GetFmode)(int *);
+typedef FILE *(*Wfopen)(const wchar_t *, const wchar_t *);
+typedef int (*WfopenS)(FILE **, const wchar_t *, const wchar_t *);
+typedef FILE *(*Wfsopen)(const wchar_t *, const wchar_t *, int);
+typedef FILE *(*Wfreopen)(const wchar_t *, const wchar_t *, FILE *);
+typedef int (*WsopenS)(int *, const wchar_t *, int, int, int);
+typedef int (*OpenOsf)(intptr_t, int);
+typedef FILE *(*Fdopen)(int, const char *);
+typedef int (*Pipe)(int *, unsigned, int);
+
+// The stream wrote "a\n" untranslated: two bytes.
+static int binary_file(FILE *f, const wchar_t *path) {
+    if (!f)
+        return 0;
+    fputs("a\n", f);
+    fclose(f);
+    WIN32_FILE_ATTRIBUTE_DATA d;
+    return GetFileAttributesExW(path, GetFileExInfoStandard, &d) && d.nFileSizeLow == 2;
+}
+
+// The descriptor is in binary mode: _setmode returns the old mode.
+static int binary_fd(int fd) {
+    int ok = fd >= 0 && _setmode(fd, _O_BINARY) == _O_BINARY;
+    if (fd >= 0)
+        _close(fd);
+    return ok;
+}
+
+static void fmodes(void) {
+    int *pf = P(PInt, __p__fmode)(), *of = O(PInt, __p__fmode)();
+    int saved = *pf, m = 0;
+    // r1 fmode-p-fmode-twin-vs-plain other, fmode-os-initial 0x4000. The
+    // application's initial value (r1 0x4000) is not asserted: ours is 0,
+    // which also means text.
+    check("os-state", "__p__fmode", pf && of && pf != of);
+    check("os-state", "_get_fmode.initial", O(GetFmode, _get_fmode)(&m) == 0 && m == _O_TEXT && *of == _O_TEXT);
+    // r1 fmode-os-after-app-binary 0x4000.
+    P(IntOfInt, _set_fmode)(_O_BINARY);
+    check("os-state", "_set_fmode.app", O(GetFmode, _get_fmode)(&m) == 0 && m == _O_TEXT);
+    P(IntOfInt, _set_fmode)(_O_TEXT);
+    // r1 fmode-app-after-os-binary 0x4000.
+    check("os-state", "_set_fmode.os", O(IntOfInt, _set_fmode)(_O_BINARY) == 0 && *of == _O_BINARY &&
+                                           P(GetFmode, _get_fmode)(&m) == 0 && m == _O_TEXT);
+
+    // Under the OS state's binary mode (the application's text), each open
+    // twin with neither text nor binary asked for is binary.
+    wchar_t file[MAX_PATH], missing[MAX_PATH];
+    temp_name(file, L"mw_os_twins_fmode.txt");
+    temp_name(missing, L"mw_os_twins_fmode.none");
+    check("os-fmode", "_wfopen", binary_file(O(Wfopen, _wfopen)(file, L"w"), file));
+    FILE *f = NULL;
+    check("os-fmode", "_wfopen_s", O(WfopenS, _wfopen_s)(&f, file, L"w") == 0 && binary_file(f, file));
+    check("os-fmode", "_wfsopen", binary_file(O(Wfsopen, _wfsopen)(file, L"w", 0x40), file));
+    f = _wfopen(file, L"w");
+    check("os-fmode", "_wfreopen", f && binary_file(O(Wfreopen, _wfreopen)(file, L"w", f), file));
+    int fd = -1;
+    check("os-fmode", "_wsopen_s",
+          O(WsopenS, _wsopen_s)(&fd, file, _O_WRONLY | _O_CREAT | _O_TRUNC, 0x40, _S_IREAD | _S_IWRITE) == 0 &&
+              binary_fd(fd));
+    HANDLE h = CreateFileW(file, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    check("os-fmode", "_open_osfhandle", h != INVALID_HANDLE_VALUE && binary_fd(O(OpenOsf, _open_osfhandle)((intptr_t)h, 0)));
+    int fds[2] = {-1, -1};
+    check("os-fmode", "_pipe", O(Pipe, _pipe)(fds, 256, 0) == 0 && binary_fd(fds[0]) && binary_fd(fds[1]));
+    // The plain function still takes the application's text mode.
+    f = P(Wfopen, _wfopen)(file, L"w");
+    check("os-fmode", "_wfopen.plain-text", f && !binary_file(f, file));
+    fd = _wopen(file, _O_WRONLY | _O_TRUNC | _O_BINARY);
+    FILE *s = fd >= 0 ? O(Fdopen, _fdopen)(fd, "w") : NULL;
+    check("ok", "_fdopen", s != NULL);
+    if (s)
+        fclose(s);
+
+    OS_ERR(_set_fmode, EINVAL, 1, 0, O(IntOfInt, _set_fmode)(0x1234));
+    APP_ERR(_set_fmode, EINVAL, 1, P(IntOfInt, _set_fmode)(0x1234));
+    OS_ERR(_get_fmode, EINVAL, 1, 0, O(GetFmode, _get_fmode)(NULL));
+    OS_ERR(_wfopen, EINVAL, 1, 0, O(Wfopen, _wfopen)(NULL, L"w"));
+    OS_ERR(_wfopen.missing, ENOENT, 0, 2, O(Wfopen, _wfopen)(missing, L"r"));
+    OS_ERR(_wfopen_s, EINVAL, 1, 0, O(WfopenS, _wfopen_s)(NULL, file, L"w"));
+    OS_ERR(_wfsopen, EINVAL, 1, 0, O(Wfsopen, _wfsopen)(NULL, L"w", 0x40));
+    OS_ERR(_wfreopen, EINVAL, 1, 0, O(Wfreopen, _wfreopen)(file, L"w", NULL));
+    OS_ERR(_wsopen_s, EINVAL, 1, 0, O(WsopenS, _wsopen_s)(NULL, file, _O_RDONLY, 0x40, 0));
+    OS_ERR(_wsopen_s.missing, ENOENT, 0, 2, O(WsopenS, _wsopen_s)(&fd, missing, _O_RDONLY, 0x40, 0));
+    OS_ERR(_fdopen, EINVAL, 1, 0, O(Fdopen, _fdopen)(0, NULL));
+    APP_ERR(_wfopen, EINVAL, 1, P(Wfopen, _wfopen)(NULL, L"w"));
+    _wunlink(file);
+
+    // Restore both.
+    *pf = saved;
+    check("os-state", "_set_fmode.restored", O(IntOfInt, _set_fmode)(_O_TEXT) == 0 && *of == _O_TEXT && *pf == saved);
+}
+
 // --------------------------------------------- exit twins, in children (D888)
 
 typedef void (*ExitFn)(int);
@@ -966,6 +1356,15 @@ static void __cdecl mark_os_atexit(void) {
     touch("osatexit");
 }
 
+static void __cdecl mark_sig(int s) {
+    (void)s;
+    touch("handler");
+}
+
+static void __cdecl mark_term(void) {
+    touch("handler");
+}
+
 // A child: an application atexit function and a buffered application
 // stream ("data", not flushed), as the probe's children, then the role's
 // twin. 0x77 means the role returned as it should, 0x78 that a check made
@@ -991,6 +1390,21 @@ static int exit_child(const char *role) {
     } else if (strcmp(role, "crtatexit") == 0) {
         O(AtexitFn, _crt_atexit)(mark_os_atexit);
         P(ExitFn, exit)(4);
+    } else if (strcmp(role, "abort") == 0 || strcmp(role, "raise") == 0 || strcmp(role, "terminate") == 0) {
+        // As the probe's children: no fault report, no message box, then an
+        // application handler the twin must not run.
+        SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+        P(unsigned (*)(unsigned, unsigned), _set_abort_behavior)(0, 3);
+        if (strcmp(role, "abort") == 0) {
+            signal(SIGABRT, mark_sig);
+            O(VoidFn, abort)();
+        } else if (strcmp(role, "raise") == 0) {
+            signal(SIGTERM, mark_sig);
+            O(IntOfInt, raise)(SIGTERM);
+        } else {
+            P(SetTerm, set_terminate)(mark_term);
+            O(VoidFn, terminate)();
+        }
     } else if (strcmp(role, "fcloseall") == 0) {
         int n = O(IntOfVoid, _fcloseall)();
         ExitProcess(n == 1 && size_of(flushed) == 4 ? 0x77 : 0x78);
@@ -1000,9 +1414,9 @@ static int exit_child(const char *role) {
 }
 
 static void clear_markers(const char *role) {
-    static const char *const what[] = {"flushed", "atexit", "osatexit"};
+    static const char *const what[] = {"flushed", "atexit", "osatexit", "handler"};
     char path[MAX_PATH];
-    for (unsigned i = 0; i < 3; i++) {
+    for (unsigned i = 0; i < 4; i++) {
         marker(path, role, what[i]);
         DeleteFileA(path);
     }
@@ -1070,6 +1484,23 @@ static void exits(void) {
     code = run_child("fcloseall");
     check("child", "_fcloseall", code == 0x77);
     clear_markers("fcloseall");
+    // r1 child-abort, child-raise, child-terminate: code=0x3 atexit=no
+    // handler=no. _o_abort and _o_raise(SIGTERM) read the OS state's signal
+    // table, which holds the defaults; _o_terminate calls the OS state's
+    // terminate handler, not the application's. The abort behaviour is the
+    // one _set_abort_behavior sets (D888: _o__set_abort_behavior is absent).
+    static const char *const ends[] = {"abort", "raise", "terminate"};
+    for (unsigned i = 0; i < 3; i++) {
+        char name[32];
+        code = run_child(ends[i]);
+        snprintf(name, sizeof name, "%s.code", ends[i]);
+        check("child", name, code == 3);
+        snprintf(name, sizeof name, "%s.atexit", ends[i]);
+        check("child", name, !has(ends[i], "atexit"));
+        snprintf(name, sizeof name, "%s.handler", ends[i]);
+        check("child", name, !has(ends[i], "handler"));
+        clear_markers(ends[i]);
+    }
 }
 
 int main(int argc, char **argv) {
@@ -1109,6 +1540,11 @@ int main(int argc, char **argv) {
     streams();
     shared_process();
     shared_streams();
+    new_handlers();
+    own_copies();
+    terminate_handlers();
+    signal_table();
+    fmodes();
     exits();
 
     printf("m11_os_twins: %d checks, %d failures\n", checks, failures);

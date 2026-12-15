@@ -26,13 +26,14 @@ pub const EILSEQ: i32 = 42;
 
 nt_types::abi_struct! {
     // Today's offsets (the `field` constants this struct replaces).
-    #[layout(size = 632, no_padding)]
-    /// The per-thread block, minwine's own layout: a zeroed 632-byte process-heap block a heap walk or `HeapSize`
+    #[layout(size = 784, no_padding)]
+    /// The per-thread block, minwine's own layout: a zeroed 784-byte process-heap block a heap walk or `HeapSize`
     /// shows (D688 rule 3). The program holds interior pointers into it
     /// (`_errno`, `__doserrno`, `__fpecode`, `localeconv`, `gmtime`,
     /// `asctime`, `_wasctime`) and writes through them, so it is reached only
     /// through `GuestPtr<Ptd>` field projections, never a Rust reference
-    /// (rule 1).
+    /// (rule 1). The `os_` fields from 632 on are the OS CRT state's own
+    /// copies that native run r1 shows (D888); they grew the block from 632.
     #[repr(C)]
     pub struct Ptd {
         pub errno: i32 = 0,
@@ -71,6 +72,20 @@ nt_types::abi_struct! {
         pub wasctime: [u16; 28] = 568,
         /// The thread's terminate handler (`set_terminate`, D790); 0 none.
         pub terminate: u64 = 624,
+        /// The OS state's `strtok` and `wcstok` positions (r1 `token-*`).
+        pub os_strtok: u64 = 632,
+        pub os_wcstok: u64 = 640,
+        /// The OS state's terminate handler (r1 `terminate-*`); 0 none. It
+        /// starts NULL as the application's does here, where Windows
+        /// starts both set (D888, the plain function's open defect).
+        pub os_terminate: u64 = 648,
+        /// The OS state's `rand` state, seed 1 (r1 `rand-*`).
+        pub os_rand: u32 = 656,
+        /// The OS state's `gmtime` result and `asctime` texts (r1
+        /// `buffers-*`).
+        pub os_tm: Tm = 660,
+        pub os_asctime: [u8; 32] = 696,
+        pub os_wasctime: [u16; 28] = 728,
     }
 }
 
@@ -123,6 +138,7 @@ pub fn ptd() -> GuestPtr<Ptd> {
         block = match HeapBlock::new_zeroed(size_of::<Ptd>() as u64) {
             Some(b) if FlsSetValue(slot, b.addr()) != 0 => {
                 field!(GuestPtr::<Ptd>::new(b.addr()), Ptd.rand).write(1);
+                field!(GuestPtr::<Ptd>::new(b.addr()), Ptd.os_rand).write(1);
                 // The FLS slot's until `free_block`.
                 GuestPtr::new(b.into_raw())
             }
@@ -157,6 +173,54 @@ impl State {
     pub fn invalid_handler(self) -> GuestPtr<u64> {
         let p = ptd();
         if self == Self::App { field!(p, Ptd.invalid_handler) } else { field!(p, Ptd.os_invalid_handler) }
+    }
+
+    /// The state's slot in a process-wide pair: 0 the application's, 1 the
+    /// OS state's (D888).
+    pub fn index(self) -> usize {
+        usize::from(self == Self::Os)
+    }
+
+    /// This thread's `strtok` position of the state.
+    pub fn strtok(self) -> GuestPtr<u64> {
+        let p = ptd();
+        if self == Self::App { field!(p, Ptd.strtok) } else { field!(p, Ptd.os_strtok) }
+    }
+
+    /// This thread's `wcstok` position of the state.
+    pub fn wcstok(self) -> GuestPtr<u64> {
+        let p = ptd();
+        if self == Self::App { field!(p, Ptd.wcstok) } else { field!(p, Ptd.os_wcstok) }
+    }
+
+    /// This thread's `rand` state of the state.
+    pub fn rand(self) -> GuestPtr<u32> {
+        let p = ptd();
+        if self == Self::App { field!(p, Ptd.rand) } else { field!(p, Ptd.os_rand) }
+    }
+
+    /// This thread's terminate handler of the state.
+    pub fn terminate(self) -> GuestPtr<u64> {
+        let p = ptd();
+        if self == Self::App { field!(p, Ptd.terminate) } else { field!(p, Ptd.os_terminate) }
+    }
+
+    /// This thread's `gmtime` result of the state.
+    pub fn tm(self) -> u64 {
+        let p = ptd();
+        if self == Self::App { field!(p, Ptd.tm).addr() } else { field!(p, Ptd.os_tm).addr() }
+    }
+
+    /// This thread's `asctime` text buffer of the state.
+    pub fn asctime(self) -> u64 {
+        let p = ptd();
+        if self == Self::App { field!(p, Ptd.asctime).addr() } else { field!(p, Ptd.os_asctime).addr() }
+    }
+
+    /// This thread's `_wasctime` text buffer of the state.
+    pub fn wasctime(self) -> u64 {
+        let p = ptd();
+        if self == Self::App { field!(p, Ptd.wasctime).addr() } else { field!(p, Ptd.os_wasctime).addr() }
     }
 }
 

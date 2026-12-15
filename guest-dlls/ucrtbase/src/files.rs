@@ -70,18 +70,24 @@ struct Security {
 
 /// Open the wide name `path`: the new descriptor, or -1 with `errno`.
 fn open_wide(path: u64, oflags: i32, shflag: i32, pmode: i32) -> i32 {
+    open_wide_in(State::App, path, oflags, shflag, pmode)
+}
+
+/// [`open_wide`] in `st` (D154): `st`'s `_fmode` (D888), the one `_umask`
+/// (D888: shared), the errors in `st`.
+fn open_wide_in(st: State, path: u64, oflags: i32, shflag: i32, pmode: i32) -> i32 {
     if oflags & (oflag::WTEXT | oflag::U16TEXT | oflag::U8TEXT) != 0 {
         // Unicode text modes come when a program needs them (D105).
-        errno::set(EINVAL);
+        errno::set_in(st, EINVAL);
         return -1;
     }
     let Some(args) = fileinfo::create_args(oflags, shflag, pmode & !UMASK.load(Ordering::Relaxed)) else {
-        return invalid::fail(-1);
+        return invalid::fail_in(st, -1);
     };
     let mut sa = Security { length: 24, descriptor: 0, inherit: u32::from(args.inherit) };
     let h = CreateFileW(path, args.access, args.share, ptr::addr_of(&mut sa), args.disposition, args.attributes, 0);
     if h == INVALID_HANDLE {
-        lowio::set_os_error(GetLastError());
+        lowio::set_os_error_in(st, GetLastError());
         return -1;
     }
     let mut f = lowio::type_flags(h);
@@ -91,10 +97,10 @@ fn open_wide(path: u64, oflags: i32, shflag: i32, pmode: i32) -> i32 {
     if !args.inherit {
         f |= lowio::FNOINHERIT;
     }
-    if oflags & oflag::BINARY == 0 && (oflags & oflag::TEXT != 0 || crate::startup::fmode() & oflag::BINARY == 0) {
+    if oflags & oflag::BINARY == 0 && (oflags & oflag::TEXT != 0 || crate::startup::fmode_in(st) & oflag::BINARY == 0) {
         f |= FTEXT;
     }
-    let fd = lowio::allocate(h, f);
+    let fd = lowio::allocate_in(st, h, f);
     if fd < 0 {
         CloseHandle(h);
     }
@@ -120,35 +126,41 @@ pub extern "C" fn _wopen(path: u64, oflags: i32, pmode: i32) -> i32 {
     open_wide(path, oflags, share::DENYNO, pmode)
 }
 
-fn sopen_s(fd: u64, path: u64, oflags: i32, shflag: i32, pmode: i32, wide: bool) -> i32 {
+/// `_sopen_s` and `_wsopen_s` in `st` (D154). Only the wide form has a
+/// twin here: the narrow name widens with the locale's file code page, and
+/// the OS locale is its own (D888).
+fn sopen_s(st: State, fd: u64, path: u64, oflags: i32, shflag: i32, pmode: i32, wide: bool) -> i32 {
     if fd == 0 {
-        return invalid::fail(EINVAL);
+        return invalid::fail_in(st, EINVAL);
     }
     ptr::write_u32(fd, u32::MAX);
     if path == 0 {
-        return invalid::fail(EINVAL);
+        return invalid::fail_in(st, EINVAL);
     }
     let r = if wide {
-        open_wide(path, oflags, shflag, pmode)
+        open_wide_in(st, path, oflags, shflag, pmode)
     } else {
-        with_wide(path, -1, |w| open_wide(w, oflags, shflag, pmode))
+        with_wide(path, -1, |w| open_wide_in(st, w, oflags, shflag, pmode))
     };
     ptr::write_u32(fd, r as u32);
-    if r < 0 { errno::get() } else { 0 }
+    if r < 0 { errno::get_in(st) } else { 0 }
 }
 
 /// `errno_t _sopen_s(int *pfh, const char *path, int oflag, int shflag,
 /// int pmode)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _sopen_s(fd: u64, path: u64, oflags: i32, shflag: i32, pmode: i32) -> i32 {
-    sopen_s(fd, path, oflags, shflag, pmode, false)
+    sopen_s(State::App, fd, path, oflags, shflag, pmode, false)
 }
 
-/// `errno_t _wsopen_s(int *pfh, const wchar_t *path, int oflag, int shflag,
-/// int pmode)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _wsopen_s(fd: u64, path: u64, oflags: i32, shflag: i32, pmode: i32) -> i32 {
-    sopen_s(fd, path, oflags, shflag, pmode, true)
+fn wsopen_s_in(st: State, fd: u64, path: u64, oflags: i32, shflag: i32, pmode: i32) -> i32 {
+    sopen_s(st, fd, path, oflags, shflag, pmode, true)
+}
+
+twin! {
+    /// `errno_t _wsopen_s(int *pfh, const wchar_t *path, int oflag, int
+    /// shflag, int pmode)`: the twin takes the OS state's `_fmode` (D888).
+    _wsopen_s, _o__wsopen_s => wsopen_s_in(fd: u64, path: u64, oflags: i32, shflag: i32, pmode: i32) -> i32
 }
 
 /// `int _umask(int pmode)`: the previous mask.

@@ -6,10 +6,9 @@
 //! core on the OS CRT state (D154, D887).
 
 use crt::secure::{self, Outcome};
-use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 
-use crate::errno::{Ptd, State};
+use crate::errno::State;
 use crate::{errno, invalid};
 
 fn unit_at(s: u64, i: u64, unit: u64) -> u32 {
@@ -198,17 +197,23 @@ fn wcstok_s_in(st: State, s: u64, delim: u64, context: u64) -> u64 {
 /// the per-thread variable Learn describes for the two-argument form
 /// (inferred). A NULL `delimiters` is an invalid parameter, as `strtok`
 /// here; a NULL `str` with nothing saved is the end, NULL without the
-/// handler (unlike `wcstok_s`).
-#[unsafe(no_mangle)]
-pub extern "C" fn wcstok(s: u64, delim: u64, context: u64) -> u64 {
+/// handler (unlike `wcstok_s`). The twin's NULL context is the OS state's
+/// own position (D888, r1 `token-*`).
+fn wcstok_in(st: State, s: u64, delim: u64, context: u64) -> u64 {
     if delim == 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
-    let context = if context != 0 { context } else { field!(errno::ptd(), Ptd.wcstok).addr() };
+    let context = if context != 0 { context } else { st.wcstok().addr() };
     if s == 0 && GuestPtr::<u64>::new(context).read() == 0 {
         return 0;
     }
     wide_token(s, delim, context)
+}
+
+twin! {
+    /// `wchar_t *wcstok(wchar_t *str, const wchar_t *delimiters, wchar_t
+    /// **context)`: see [`wcstok_in`].
+    wcstok, _o_wcstok => wcstok_in(s: u64, delim: u64, context: u64) -> u64
 }
 
 /// The next token from `s`, or from the position saved at `context`; the

@@ -4,24 +4,32 @@
 use core::cmp::Ordering;
 
 use crt::sort;
-use guest_common::{field, ptr};
+use guest_common::ptr;
 
-use crate::errno::{self, ENOMEM, Ptd, State};
+use crate::errno::{self, ENOMEM, State};
 use crate::invalid;
 
-/// `int rand(void)`: 0 to `RAND_MAX` (0x7FFF).
-#[unsafe(no_mangle)]
-pub extern "C" fn rand() -> i32 {
-    let slot = field!(errno::ptd(), Ptd.rand);
+fn rand_in(st: State) -> i32 {
+    let slot = st.rand();
     let (next, r) = sort::rand_step(slot.read());
     slot.write(next);
     r
 }
 
-/// `void srand(unsigned seed)`
-#[unsafe(no_mangle)]
-pub extern "C" fn srand(seed: u32) {
-    field!(errno::ptd(), Ptd.rand).write(seed);
+twin! {
+    /// `int rand(void)`: 0 to `RAND_MAX` (0x7FFF). The twin steps the OS
+    /// state's own sequence, seeded 1 (D888, r1 `rand-*`).
+    rand, _o_rand => rand_in() -> i32
+}
+
+fn srand_in(st: State, seed: u32) {
+    st.rand().write(seed);
+}
+
+twin! {
+    /// `void srand(unsigned seed)`: the twin seeds the OS state's sequence
+    /// only (D888).
+    srand, _o_srand => srand_in(seed: u32)
 }
 
 /// `errno_t rand_s(unsigned *value)`: 32 random bits from the processor's

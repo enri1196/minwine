@@ -11,7 +11,13 @@
 # the wide names), calls the OS thread-local invalid-parameter handler, and
 # leaves the application's errno, _doserrno and handler alone; once per
 # family the plain function leaves the OS state alone.
-# _o__invalid_parameter_noinfo_noreturn and the exit twins run in children,
+# Then (D888) the twins over the OS state's own copies the same run shows:
+# the new mode and handler (heap family), rand, the strtok and wcstok
+# positions, the gmtime and asctime buffers, the terminate handler, the
+# signal table and _fmode: initial values, neither state's setting reaching
+# the other, and everything restored.
+# _o__invalid_parameter_noinfo_noreturn and the exit, abort, raise and
+# terminate twins run in children,
 # checked by exit code and marker files against run 49624938243's child lines.
 # Self-checking (D49): Wine is not the reference for the OS state; FAIL
 # lines name the twin and the check.
