@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-874 entries: 863 active, 11 superseded.
+875 entries: 864 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -849,7 +849,7 @@ is in `claude.md`, section "Decisions".
 | D834 | GetFileVersionInfo reads only the headers and the resource section, so files of any size answer, and a missing resource directory is ERROR_RESOURCE_TYPE_NOT_FOUND (amends D197) | active | M11 | — | — | [D834-getfileversioninfo-reads-only-the-headers-and-the-resource-section-so-files-of-any-size-answer-and-a-missing-resource-directory-is-error-resource-type-not-found-amends-d197.md](D834-getfileversioninfo-reads-only-the-headers-and-the-resource-section-so-files-of-any-size-answer-and-a-missing-resource-directory-is-error-resource-type-not-found-amends-d197.md) |
 | D835 | M11: wininet.dll's HTTP client over MinwineHttp, and five more winhttp.dll functions (amends D737, D750) | active | M11 | — | — | [D835-m11-wininet-http-client-over-minwinehttp-and-five-more-winhttp-functions-amends-d737-d750.md](D835-m11-wininet-http-client-over-minwinehttp-and-five-more-winhttp-functions-amends-d737-d750.md) |
 | D836 | M11: the thread description functions return HRESULT_FROM_NT of their status, success included (amends D75) | active | M11 | — | — | [D836-m11-the-thread-description-functions-return-hresult-from-nt-of-their-status-success-included-amends-d75.md](D836-m11-the-thread-description-functions-return-hresult-from-nt-of-their-status-success-included-amends-d75.md) |
-| D837 | M11: Steam out of the core: a generic host-extension call, an export-redirect table and a guest steam.exe helper (amends D787, D789, D790, D804, D92) | active | M11 | — | — | [D837-m11-steam-out-of-the-core-a-generic-host-extension-call-an-export-redirect-table-and-a-guest-steam-exe-helper-amends-d787-d789-d790-d804-d92.md](D837-m11-steam-out-of-the-core-a-generic-host-extension-call-an-export-redirect-table-and-a-guest-steam-exe-helper-amends-d787-d789-d790-d804-d92.md) |
+| D837 | M11: Steam out of the core: a generic host-extension call, an export-redirect table and a guest steam.exe helper (amends D787, D789, D790, D804, D92) | active | M11 | D887 | — | [D837-m11-steam-out-of-the-core-a-generic-host-extension-call-an-export-redirect-table-and-a-guest-steam-exe-helper-amends-d787-d789-d790-d804-d92.md](D837-m11-steam-out-of-the-core-a-generic-host-extension-call-an-export-redirect-table-and-a-guest-steam-exe-helper-amends-d787-d789-d790-d804-d92.md) |
 | D838 | M11: locale number, currency and geo functions for en-US and the invariant locale, and NtAllocateVirtualMemoryEx with VirtualAlloc2 (amends D183) | active | M11 | — | — | [D838-m11-locale-number-currency-and-geo-functions-for-en-us-and-the-invariant-locale-and-ntallocatevirtualmemoryex-with-virtualalloc2-amends-d183.md](D838-m11-locale-number-currency-and-geo-functions-for-en-us-and-the-invariant-locale-and-ntallocatevirtualmemoryex-with-virtualalloc2-amends-d183.md) |
 | D839 | M11: CreateHardLink over FileLinkInformation and host hard links | active | M11 | — | — | [D839-m11-createhardlink-over-filelinkinformation-and-host-hard-links.md](D839-m11-createhardlink-over-filelinkinformation-and-host-hard-links.md) |
 | D840 | M11: image size limits from native run 48995863837: SizeOfImage below 0x7FFFF000 and image files below 4 GiB (amends D831) | active | M11 | — | — | [D840-m11-image-size-limits-from-native-run-48995863837-sizeofimage-below-0x7ffff000-and-image-files-below-4-gib-amends-d831.md](D840-m11-image-size-limits-from-native-run-48995863837-sizeofimage-below-0x7ffff000-and-image-files-below-4-gib-amends-d831.md) |
@@ -899,5 +899,6 @@ is in `claude.md`, section "Decisions".
 | D884 | M11: imagehlp.dll as a minwine guest DLL with the three certificate table functions | active | M11 | — | — | [D884-imagehlp-guest-dll.md](D884-imagehlp-guest-dll.md) |
 | D885 | The MSI reader uses the msi and cfb crates; cabinets stay on zune-inflate | active | M11 | — | — | [D885-msi-reader-crates.md](D885-msi-reader-crates.md) |
 | D886 | A package may carry a name instead of its build count (amends D877) | active | M11 | — | — | [D886-a-package-may-carry-a-name-instead-of-its-build-count.md](D886-a-package-may-carry-a-name-instead-of-its-build-count.md) |
+| D887 | The steam.exe helper holds the signs of a running client: two named events, a hidden "Steam" window and the game's Apps key (amends D837) | active | M11 | — | — | [D887-the-steam-helper-holds-the-signs-of-a-running-client.md](D887-the-steam-helper-holds-the-signs-of-a-running-client.md) |
 
 <!-- index:end -->
