@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-877 entries: 866 active, 11 superseded.
+878 entries: 867 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -448,7 +448,7 @@ is in `claude.md`, section "Decisions".
 | D432 | M9 Task 28: the cursor functions, relative mode, confinement, warping and the restriction rows (amends D369, D376) | active | M9 | — | — | [D432-m9-task-28-the-cursor-functions-relative-mode-confinement-warping-and-the-restriction-rows-amends-d369-d376.md](D432-m9-task-28-the-cursor-functions-relative-mode-confinement-warping-and-the-restriction-rows-amends-d369-d376.md) |
 | D433 | Font enumeration over the installed families (amends D385) | active | M9 | D439 | — | [D433-font-enumeration-over-the-installed-families-amends-d385.md](D433-font-enumeration-over-the-installed-families-amends-d385.md) |
 | D434 | comctl32: the ordinal exports, subclassing, LoadIconWithScaleDown and the task dialog (amends D372, D398) | active | M9 | D440, D441 | — | [D434-comctl32-ordinal-exports-subclassing-loadiconwithscaledown-and-the-task-dialog-amends-d372-d398.md](D434-comctl32-ordinal-exports-subclassing-loadiconwithscaledown-and-the-task-dialog-amends-d372-d398.md) |
-| D435 | M9 Task 46: the targets' left-out imports: shell32, PropVariantClear, CompareStringA and the CRT (amends D325, D365) | active | M9 | — | — | [D435-m9-task-46-the-targets-left-out-imports-shell32-propvariantclear-comparestringa-and-the-crt-amends-d325-d365.md](D435-m9-task-46-the-targets-left-out-imports-shell32-propvariantclear-comparestringa-and-the-crt-amends-d325-d365.md) |
+| D435 | M9 Task 46: the targets' left-out imports: shell32, PropVariantClear, CompareStringA and the CRT (amends D325, D365) | active | M9 | D890 | — | [D435-m9-task-46-the-targets-left-out-imports-shell32-propvariantclear-comparestringa-and-the-crt-amends-d325-d365.md](D435-m9-task-46-the-targets-left-out-imports-shell32-propvariantclear-comparestringa-and-the-crt-amends-d325-d365.md) |
 | D436 | SetThreadExecutionState and GetSystemPowerStatus, off wontfix (amends D75) | active | M9 | — | — | [D436-setthreadexecutionstate-and-getsystempowerstatus-off-wontfix-amends-d75.md](D436-setthreadexecutionstate-and-getsystempowerstatus-off-wontfix-amends-d75.md) |
 | D437 | M9 Task 46: uxtheme with visual styles off and dwmapi with composition on (amends D224, D376) | active | M9 | D438, D599, D606 | — | [D437-m9-task-46-uxtheme-with-visual-styles-off-and-dwmapi-with-composition-on-amends-d224-d376.md](D437-m9-task-46-uxtheme-with-visual-styles-off-and-dwmapi-with-composition-on-amends-d224-d376.md) |
 | D438 | M9 Task 46: gdi32's DC state, mapping, clipping, pens, shapes, palettes and the display DC (amends D335, D376, D437) | active | M9 | D439 | — | [D438-m9-task-46-gdi32-dc-state-mapping-clipping-pens-shapes-palettes-and-the-display-dc-amends-d335-d376-d437.md](D438-m9-task-46-gdi32-dc-state-mapping-clipping-pens-shapes-palettes-and-the-display-dc-amends-d335-d376-d437.md) |
@@ -900,7 +900,8 @@ is in `claude.md`, section "Decisions".
 | D885 | The MSI reader uses the msi and cfb crates; cabinets stay on zune-inflate | active | M11 | — | — | [D885-msi-reader-crates.md](D885-msi-reader-crates.md) |
 | D886 | M11: the OS-mode on-exit twins `_o__initialize_onexit_table` and `_o__register_onexit_function` | active | M11 | D888 | — | [D886-m11-the-os-mode-onexit-twins-initialize-onexit-table-and-register-onexit-function.md](D886-m11-the-os-mode-onexit-twins-initialize-onexit-table-and-register-onexit-function.md) |
 | D887 | M11: the OS-mode twins of existing ucrtbase functions in five classes | active | M11 | D888 | — | [D887-m11-the-os-mode-twins-of-existing-ucrtbase-functions-in-five-classes.md](D887-m11-the-os-mode-twins-of-existing-ucrtbase-functions-in-five-classes.md) |
-| D888 | M11: native run r1 of the OS-twins probe applied (amends D674, D886, D887) | active | M11 | D889 | — | [D888-m11-native-run-r1-of-the-os-twins-probe-applied.md](D888-m11-native-run-r1-of-the-os-twins-probe-applied.md) |
+| D888 | M11: native run r1 of the OS-twins probe applied (amends D674, D886, D887) | active | M11 | D889, D890 | — | [D888-m11-native-run-r1-of-the-os-twins-probe-applied.md](D888-m11-native-run-r1-of-the-os-twins-probe-applied.md) |
 | D889 | M11: the OS CRT state's locale, and the "C" locale's wide case mapping (amends D888) | active | M11 | — | — | [D889-m11-the-os-crt-locale-and-the-c-locale-wide-case-mapping.md](D889-m11-the-os-crt-locale-and-the-c-locale-wide-case-mapping.md) |
+| D890 | M11: the rest of slice 2 of the OS twins: the multibyte code page, one internal mbstate_t, and the readers of the OS locale (amends D435, D888) | active | M11 | — | — | [D890-m11-the-rest-of-slice-2-of-the-os-twins.md](D890-m11-the-rest-of-slice-2-of-the-os-twins.md) |
 
 <!-- index:end -->

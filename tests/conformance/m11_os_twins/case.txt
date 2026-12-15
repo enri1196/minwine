@@ -1,4 +1,4 @@
-# M11, D154, D886, D887, D888 (tests/guest-progs/m11_os_twins.c): the OS-mode
+# M11, D154, D886 to D890 (tests/guest-progs/m11_os_twins.c): the OS-mode
 # twins of D887's K1 (aliases) and K2 (adapters over the plain function's
 # core) classes, less the 28 the native run of m11_os_twins_probe moved to
 # the locale class, and the twins whose state that run (GitHub run
@@ -28,6 +28,16 @@
 # follow each state's locale; towlower(0xC4) unmapped in "C", the plain
 # function's fix), with ours standing en-US and .1252 in for r1's de-DE and
 # fr-FR; both locales end "C".
+# Then (D888, D890) the rest of slice 2: the OS state's own _setmbcp page
+# (run 49624938243's settings-*mbcp* and settings-*ismbblead* lines) and the
+# _mbs* twins over it; the internal mbstate_t that mbrtowc and mbrlen share
+# with their twins (locale-mbrtowc-split plain=-2 twin=1 char=0xe4,
+# locale-mbrlen-split); printf's refused %n in the calling state's handler
+# and the one _set_printf_count_output (printf-*); and scanf, the wide
+# streams, the narrow-name file calls and opens, strftime, wcsftime and
+# _configure_narrow_argv in the calling state's locale, _fmode and time zone
+# (process-o-configure-narrow-argv, process-app-argv-after-twin; the rest
+# inferred, D890). Every setting is restored.
 # _o__invalid_parameter_noinfo_noreturn and the exit, abort, raise and
 # terminate twins run in children,
 # checked by exit code and marker files against run 49624938243's child lines.

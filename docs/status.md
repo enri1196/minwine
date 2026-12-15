@@ -1223,7 +1223,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `_o___daylight`, `_o___dstbias`, `_o___tzname`, the `_o__get_*` forms,
   `_o__localtime64`, `_o__localtime64_s`, `_o__mktime64`) starts with the
   application's defaults and reads `TZ` from the OS table. `_o_strftime`
-  waits for the OS locale.
+  reads the OS locale too (D890).
 - 59 OS-mode CRT twins over the OS CRT state's own locale (M11, D888,
   D889, native run 49624938243): `_o_setlocale` sets and queries a copy
   that starts "C" and that the application's `setlocale` never reaches
@@ -1242,6 +1242,25 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   instead of an alias. `towlower` and `towupper` map only A to Z in the
   "C" locale, as Windows does (D889). `_o__configthreadlocale` is still
   missing (r1 does not show whether the OS state has a per-thread mode).
+- The rest of the M11 OS-mode CRT twins whose state native run 49624938243
+  settles (D888, D890): 59 new twins and seven aliases made twins. The
+  OS state has its own multibyte code page (`_setmbcp` and `_getmbcp` are
+  exported now, both states start single-byte), read by `_o__ismbblead`
+  and fifteen `_o__mbs*` twins; `_o_mbrtowc`, `_o_mbrlen` and
+  `_o_mbsrtowcs` share the plain functions' internal `mbstate_t`, as
+  Windows does, and convert in the OS locale. The fourteen
+  `_o___stdio_common_v*printf*` and four `_o___stdio_common_v*scanf`
+  twins, the wide stream twins (`_o_fputwc`, `_o_putwc`, `_o_fputws`,
+  `_o_getwc`, `_o_fgetwc`, `_o_fgetws`, `_o_ungetwc`), the narrow-name
+  file calls and opens (`_o_fopen`, `_o_fopen_s`, `_o__fsopen`,
+  `_o_freopen`, `_o_freopen_s`, `_o__sopen_s`, `_o__access`, `_o__chmod`,
+  `_o__mkdir`, `_o_remove`, `_o__unlink`, `_o__stat64`, `_o__fullpath`,
+  `_o__findfirst64i32`, `_o__findnext64i32`, `_o__utime64`,
+  `_o__mktemp_s`), `_o_strftime`, `_o_wcsftime` and
+  `_o__configure_narrow_argv` read the OS locale, `_fmode` and time zone;
+  a refused `%n` goes to the OS handler, and `_set_printf_count_output` is
+  shared. `_o__set_abort_behavior`, `_o__endthread` and
+  `_o__configthreadlocale` are still missing.
 - `imagehlp.dll` (M11, D884), a guest DLL with the attribute certificate
   table functions: `ImageEnumerateCertificates` (count and indices per
   type filter), `ImageGetCertificateHeader` and `ImageGetCertificateData`

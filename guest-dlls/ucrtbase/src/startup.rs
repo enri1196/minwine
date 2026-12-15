@@ -255,7 +255,9 @@ fn less(a: u64, b: u64, unit: u64) -> bool {
 /// only the plain `_configure_narrow_argv` comes here with narrow units:
 /// its OS-mode twin waits for the OS locale (D888).
 fn matches(arg: u64, unit: u64, out: &mut List) -> Option<u64> {
-    let pattern = if unit == 2 { arg } else { crate::stdio::widen(arg) };
+    // A narrow pattern widens with the file code page of the calling
+    // state's locale (D888, D890).
+    let pattern = if unit == 2 { arg } else { crate::stdio::widen_in(out.st, arg) };
     if pattern == 0 {
         return None;
     }
@@ -370,12 +372,17 @@ fn configure_argv(st: errno::State, mode: i32, wide: bool) -> i32 {
     }
 }
 
-/// `errno_t _configure_narrow_argv(_crt_argv_mode mode)`. Its OS-mode twin
-/// waits for the OS locale: the expansion widens with the locale's file
-/// code page (D888).
-#[unsafe(no_mangle)]
-pub extern "C" fn _configure_narrow_argv(mode: i32) -> i32 {
-    configure_argv(errno::State::App, mode, false)
+fn configure_narrow_argv_in(st: errno::State, mode: i32) -> i32 {
+    configure_argv(st, mode, false)
+}
+
+twin! {
+    /// `errno_t _configure_narrow_argv(_crt_argv_mode mode)`: the one shared
+    /// table (r1 `process-o-configure-narrow-argv 0`,
+    /// `process-app-argv-after-twin other`, D888); the twin's expansion
+    /// widens with the file code page of the OS locale and reports in the OS
+    /// state (D890).
+    _configure_narrow_argv, _o__configure_narrow_argv => configure_narrow_argv_in(mode: i32) -> i32
 }
 
 fn configure_wide_argv_in(st: errno::State, mode: i32) -> i32 {

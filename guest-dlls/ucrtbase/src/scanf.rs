@@ -9,13 +9,15 @@
 //! (the one that stopped a field). The wide stream function reads an
 //! ANSI-mode stream's multibyte characters in the locale's code page
 //! (Learn's fwscanf: "behave identically if the stream is opened in ANSI
-//! mode"); Unicode stream modes are not supported (D183, partial).
+//! mode"); Unicode stream modes are not supported (D183, partial). Each
+//! entry point has an `_o_` twin over the same core (D154, D888, D890).
 
 use core::cell::Cell;
 
 use crt::scanf::{self, Config, EOF, Scan};
 use guest_common::ptr::{self, GuestPtr};
 
+use crate::errno::State;
 use crate::stdio::{self, Stream};
 use crate::{invalid, locale};
 
@@ -42,15 +44,25 @@ pub(crate) fn store(addr: u64, value: u64, size: usize) {
 }
 
 pub(crate) fn mb_to_wide(bytes: &[u8]) -> Option<(u16, usize)> {
+    mb_to_wide_in(State::App, bytes)
+}
+
+/// [`mb_to_wide`] in CRT state `st`'s locale (D890).
+fn mb_to_wide_in(st: State, bytes: &[u8]) -> Option<(u16, usize)> {
     // A character outside the BMP is not one `wchar_t`.
-    match locale::mb_to_wide(bytes)? {
+    match locale::mb_to_wide_in(st, bytes)? {
         (u, 1, used) => Some((u[0], used)),
         _ => None,
     }
 }
 
 pub(crate) fn wide_to_mb(c: u16) -> Option<([u8; 4], usize)> {
-    locale::wide_to_mb(u32::from(c))
+    wide_to_mb_in(State::App, c)
+}
+
+/// [`wide_to_mb`] in CRT state `st`'s locale (D890).
+fn wide_to_mb_in(st: State, c: u16) -> Option<([u8; 4], usize)> {
+    locale::wide_to_mb_in(st, u32::from(c))
 }
 
 /// A format string in guest memory: `wide` units or bytes, read no
@@ -70,8 +82,10 @@ impl Format {
     }
 }
 
-/// A string input of `len` units (or NUL-terminated).
+/// A string input of `len` units (or NUL-terminated), converted in `st`'s
+/// locale.
 struct StrScan {
+    st: State,
     fmt: Format,
     fmt_end: Cell<usize>,
     input: u64,
@@ -122,10 +136,10 @@ impl Scan for StrScan {
         store(addr, value, size)
     }
     fn mb_to_wide(&self, bytes: &[u8]) -> Option<(u16, usize)> {
-        mb_to_wide(bytes)
+        mb_to_wide_in(self.st, bytes)
     }
     fn wide_to_mb(&self, c: u16) -> Option<([u8; 4], usize)> {
-        wide_to_mb(c)
+        wide_to_mb_in(self.st, c)
     }
 }
 
@@ -136,6 +150,7 @@ const WINDOW: usize = 2048;
 /// and not yet committed, from absolute index `start`; each one keeps
 /// the bytes it was read from, to give them back.
 struct StreamScan<'a> {
+    st: State,
     fmt: Format,
     fmt_end: Cell<usize>,
     stream: &'a Stream,
@@ -152,7 +167,7 @@ impl StreamScan<'_> {
         if self.ended.get() || self.len.get() == WINDOW {
             return false;
         }
-        let Some(first) = self.stream.read_byte() else {
+        let Some(first) = self.stream.read_byte_in(self.st) else {
             self.ended.set(true);
             return false;
         };
@@ -161,12 +176,12 @@ impl StreamScan<'_> {
         let unit = if self.fmt.wide {
             // Read the rest of a multibyte character, one byte at a time.
             loop {
-                if let Some((u, 1, used)) = locale::mb_to_wide(&bytes[..n])
+                if let Some((u, 1, used)) = locale::mb_to_wide_in(self.st, &bytes[..n])
                     && used == n
                 {
                     break u32::from(u[0]);
                 }
-                let next = if n < 4 { self.stream.read_byte() } else { None };
+                let next = if n < 4 { self.stream.read_byte_in(self.st) } else { None };
                 match next {
                     Some(b) => {
                         bytes[n] = b;
@@ -238,18 +253,19 @@ impl Scan for StreamScan<'_> {
         self.start.set(self.start.get() + drop);
     }
     fn mb_to_wide(&self, bytes: &[u8]) -> Option<(u16, usize)> {
-        mb_to_wide(bytes)
+        mb_to_wide_in(self.st, bytes)
     }
     fn wide_to_mb(&self, c: u16) -> Option<([u8; 4], usize)> {
-        wide_to_mb(c)
+        wide_to_mb_in(self.st, c)
     }
 }
 
-fn common_vsscanf(options: u64, input: u64, count: u64, format: u64, va: u64, wide: bool) -> i32 {
+fn common_vsscanf(st: State, options: u64, input: u64, count: u64, format: u64, va: u64, wide: bool) -> i32 {
     if input == 0 || format == 0 || count == 0 {
-        return invalid::fail(EOF);
+        return invalid::fail_in(st, EOF);
     }
     let mut s = StrScan {
+        st,
         fmt: Format { addr: format, wide },
         fmt_end: Cell::new(usize::MAX),
         input,
@@ -259,12 +275,13 @@ fn common_vsscanf(options: u64, input: u64, count: u64, format: u64, va: u64, wi
     scanf::scan_with(&mut s, Config::ucrt(options, wide)).result
 }
 
-fn common_vfscanf(options: u64, file: u64, format: u64, va: u64, wide: bool) -> i32 {
+fn common_vfscanf(st: State, options: u64, file: u64, format: u64, va: u64, wide: bool) -> i32 {
     if file == 0 || format == 0 {
-        return invalid::fail(EOF);
+        return invalid::fail_in(st, EOF);
     }
-    stdio::with(file, EOF, |stream| {
+    stdio::with_in(st, file, EOF, |stream| {
         let mut s = StreamScan {
+            st,
             fmt: Format { addr: format, wide },
             fmt_end: Cell::new(usize::MAX),
             stream,
@@ -280,44 +297,50 @@ fn common_vfscanf(options: u64, file: u64, format: u64, va: u64, wide: bool) -> 
     })
 }
 
-/// `int __stdio_common_vsscanf(unsigned __int64 options, const char *input,
-/// size_t count, const char *format, _locale_t locale, va_list args)`
-#[unsafe(no_mangle)]
-pub extern "C" fn __stdio_common_vsscanf(
-    options: u64,
-    input: u64,
-    count: u64,
-    format: u64,
-    _locale: u64,
-    va: u64,
-) -> i32 {
-    common_vsscanf(options, input, count, format, va, false)
+// Each entry point and its OS-mode twin run one core with the CRT state
+// first (D154, D888, D890): the twin converts in the OS locale and reports
+// through the OS `errno` and handler; the stream table is shared (D888).
+
+fn vsscanf_in(st: State, options: u64, input: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32 {
+    common_vsscanf(st, options, input, count, format, va, false)
 }
 
-/// `int __stdio_common_vswscanf(unsigned __int64 options, const wchar_t
-/// *input, size_t count, const wchar_t *format, _locale_t locale, va_list args)`
-#[unsafe(no_mangle)]
-pub extern "C" fn __stdio_common_vswscanf(
-    options: u64,
-    input: u64,
-    count: u64,
-    format: u64,
-    _locale: u64,
-    va: u64,
-) -> i32 {
-    common_vsscanf(options, input, count, format, va, true)
+twin! {
+    /// `int __stdio_common_vsscanf(unsigned __int64 options, const char *input,
+    /// size_t count, const char *format, _locale_t locale, va_list args)`
+    __stdio_common_vsscanf, _o___stdio_common_vsscanf =>
+        vsscanf_in(options: u64, input: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32
 }
 
-/// `int __stdio_common_vfscanf(unsigned __int64 options, FILE *stream,
-/// const char *format, _locale_t locale, va_list args)`
-#[unsafe(no_mangle)]
-pub extern "C" fn __stdio_common_vfscanf(options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32 {
-    common_vfscanf(options, file, format, va, false)
+fn vswscanf_in(st: State, options: u64, input: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32 {
+    common_vsscanf(st, options, input, count, format, va, true)
 }
 
-/// `int __stdio_common_vfwscanf(unsigned __int64 options, FILE *stream,
-/// const wchar_t *format, _locale_t locale, va_list args)`
-#[unsafe(no_mangle)]
-pub extern "C" fn __stdio_common_vfwscanf(options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32 {
-    common_vfscanf(options, file, format, va, true)
+twin! {
+    /// `int __stdio_common_vswscanf(unsigned __int64 options, const wchar_t
+    /// *input, size_t count, const wchar_t *format, _locale_t locale, va_list args)`
+    __stdio_common_vswscanf, _o___stdio_common_vswscanf =>
+        vswscanf_in(options: u64, input: u64, count: u64, format: u64, _locale: u64, va: u64) -> i32
+}
+
+fn vfscanf_in(st: State, options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32 {
+    common_vfscanf(st, options, file, format, va, false)
+}
+
+twin! {
+    /// `int __stdio_common_vfscanf(unsigned __int64 options, FILE *stream,
+    /// const char *format, _locale_t locale, va_list args)`
+    __stdio_common_vfscanf, _o___stdio_common_vfscanf =>
+        vfscanf_in(options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32
+}
+
+fn vfwscanf_in(st: State, options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32 {
+    common_vfscanf(st, options, file, format, va, true)
+}
+
+twin! {
+    /// `int __stdio_common_vfwscanf(unsigned __int64 options, FILE *stream,
+    /// const wchar_t *format, _locale_t locale, va_list args)`
+    __stdio_common_vfwscanf, _o___stdio_common_vfwscanf =>
+        vfwscanf_in(options: u64, file: u64, format: u64, _locale: u64, va: u64) -> i32
 }

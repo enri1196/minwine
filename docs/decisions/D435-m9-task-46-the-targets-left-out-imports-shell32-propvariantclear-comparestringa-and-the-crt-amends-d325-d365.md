@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-25
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D890
 - **Superseded by:** —
 
 minwine now exports the static imports of D242's selected targets that

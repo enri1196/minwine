@@ -74,6 +74,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn QueryPerformanceFrequency(frequency: u64) -> u32;
     fn MoveFileExW(existing: u64, new: u64, flags: u32) -> u32;
     fn GetACP() -> u32;
+    fn GetOEMCP() -> u32;
     fn GetConsoleMode(h: u64, mode: u64) -> u32;
     fn SetConsoleMode(h: u64, mode: u32) -> u32;
     fn GetConsoleCP() -> u32;

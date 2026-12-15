@@ -21,9 +21,18 @@
 // both _tzsets run. Then (D888, D889) the OS state's own locale and the
 // twins that read it: the ctype, case, compare, floating and multibyte
 // families (r1 locale-*); each check names its r1 line, ours standing in
-// en-US and .1252 for r1's de-DE and fr-FR, and both locales end "C". Every
-// plain function and twin is found by name in ucrtbase, so a missing export
-// is a FAIL line, not a load failure.
+// en-US and .1252 for r1's de-DE and fr-FR, and both locales end "C". Then
+// (D888, D890) the rest of slice 2: the OS state's own multibyte code page
+// (r1 settings-*mbcp*, settings-*ismbblead*) and the _mbs* twins that read
+// it; the internal mbstate_t mbrtowc and mbrlen share with their twins (r1
+// locale-mbrtowc-split, locale-mbrlen-split); printf's refused %n in the
+// calling state's handler and the shared _set_printf_count_output (r1
+// printf-*); and the wide streams, scanf, the narrow-name file calls,
+// strftime, wcsftime and _configure_narrow_argv in the calling state's
+// locale, _fmode and time zone (each check names its r1 line or says
+// "inferred"); every setting is restored. Every plain function and twin is
+// found by name in ucrtbase, so a missing export is a FAIL line, not a load
+// failure.
 //
 //   k1.*     the alias returns what the plain function returns
 //   same.*   the twin returns the plain function's very pointer (D888)
@@ -41,6 +50,9 @@
 //   os-locale.* the OS locale: its initial "C", neither state's setlocale
 //              reaching the other, and each reader following its state's
 //              locale (the "C" wide case mapping too, D889)
+//   os-mbcs.*  an _mbs* twin under the OS multibyte code page 932
+//   os-printf.*, os-scanf.*, os-wide.*, os-names.*, os-time.* a twin
+//              converting or formatting in the OS locale (or time zone)
 //   ok.*     the twin's success result equals the plain function's
 //   os.*     a failing twin sets the OS errno (and _doserrno where named),
 //            calls the OS invalid-parameter handler when the plain function
@@ -59,12 +71,14 @@
 #include <io.h>
 #include <locale.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/locking.h>
 #include <sys/stat.h>
+#include <sys/utime.h>
 #include <time.h>
 #include <wchar.h>
 #include <wctype.h>
@@ -213,6 +227,17 @@ static const char *const NAMES[] = {
     "towlower", "towupper", "_stricmp", "_strnicmp", "_wcsicmp", "_wcsnicmp", "_wcsicoll", "wcscoll", "strcoll",
     "_wcsupr", "_wcslwr_s", "_wcsupr_s", "strtod", "strtof", "atof", "wcstod", "_wtof", "mbtowc", "wctomb", "mbstowcs",
     "mbstowcs_s", "wcstombs", "wcstombs_s", "wcrtomb", "wcsrtombs",
+    // D890: the rest of slice 2
+    "_setmbcp", "_getmbcp", "_ismbblead", "_mbschr", "_mbsnbcpy", "_mbsspn", "_mbscspn", "_mbspbrk", "_mbsrchr",
+    "_mbsstr", "_mbscmp", "_mbsicmp", "_mbscoll", "_mbsicoll", "_mbsrev", "_mbslwr_s", "_mbsupr_s", "_mbsinc", "mbrtowc",
+    "mbrlen", "mbsrtowcs", "__stdio_common_vfprintf", "__stdio_common_vfprintf_p", "__stdio_common_vfprintf_s",
+    "__stdio_common_vfwprintf", "__stdio_common_vfwprintf_p", "__stdio_common_vfwprintf_s",
+    "__stdio_common_vsnprintf_s", "__stdio_common_vsnwprintf_s", "__stdio_common_vsprintf", "__stdio_common_vsprintf_p",
+    "__stdio_common_vsprintf_s", "__stdio_common_vswprintf", "__stdio_common_vswprintf_p", "__stdio_common_vswprintf_s",
+    "__stdio_common_vfscanf", "__stdio_common_vfwscanf", "__stdio_common_vsscanf", "__stdio_common_vswscanf", "fputwc",
+    "putwc", "getwc", "fgetwc", "ungetwc", "fputws", "fgetws", "fopen", "fopen_s", "_fsopen", "freopen", "freopen_s",
+    "_sopen_s", "_access", "_chmod", "_findfirst64i32", "_findnext64i32", "_fullpath", "_mkdir", "_mktemp_s", "remove",
+    "_stat64", "_unlink", "_utime64", "strftime", "wcsftime", "_configure_narrow_argv",
 };
 
 static int resolve_all(void) {
@@ -1876,6 +1901,695 @@ static void locales(void) {
     OS_ERR(wcsrtombs.null, EINVAL, 1, 0, O(Wcsrtombs, wcsrtombs)(mb, NULL, 4, NULL));
 }
 
+// ------------------- the rest of slice 2 (D888, D890, run r1): mbcs, mbstate,
+// printf and scanf, wide streams, narrow names, strftime, narrow argv
+
+typedef int (*MbLead)(unsigned);
+typedef unsigned char *(*MbsChr)(const unsigned char *, unsigned);
+typedef unsigned char *(*MbsNbcpy)(unsigned char *, const unsigned char *, size_t);
+typedef size_t (*MbsSpn)(const unsigned char *, const unsigned char *);
+typedef unsigned char *(*MbsPbrk)(const unsigned char *, const unsigned char *);
+typedef int (*MbsCmp)(const unsigned char *, const unsigned char *);
+typedef unsigned char *(*MbsRev)(unsigned char *);
+typedef int (*MbsCaseS)(unsigned char *, size_t);
+typedef unsigned char *(*MbsInc)(const unsigned char *);
+typedef size_t (*Mbrtowc)(wchar_t *, const char *, size_t, mbstate_t *);
+typedef size_t (*Mbrlen)(const char *, size_t, mbstate_t *);
+typedef size_t (*Mbsrtowcs)(wchar_t *, const char **, size_t, mbstate_t *);
+
+#define U8(s) ((const unsigned char *)(s))
+
+static void mbcs(void) {
+    IntOfVoid pg = P(IntOfVoid, _getmbcp), og = O(IntOfVoid, _getmbcp);
+    IntOfInt ps = P(IntOfInt, _setmbcp), os = O(IntOfInt, _setmbcp);
+    MbLead pl = P(MbLead, _ismbblead), ol = O(MbLead, _ismbblead);
+    // r1 settings-app-mbcp 0 and settings-os-mbcp 0.
+    check("os-state", "_getmbcp.initial", pg() == 0 && og() == 0);
+    // r1 settings-app-ismbblead-81 0 and settings-os-ismbblead-81 0.
+    check("os-state", "_ismbblead.initial", pl(0x81) == 0 && ol(0x81) == 0);
+    // r1 settings-app-setmbcp-932 0, settings-os-mbcp-after-app-932 0,
+    // settings-app-ismbblead-81-932 1, settings-os-ismbblead-81-after-app-932 0.
+    check("os-state", "_setmbcp.app", ps(932) == 0 && og() == 0 && pl(0x81) != 0 && ol(0x81) == 0);
+    check("os-state", "_setmbcp.app-restored", ps(0) == 0 && pg() == 0 && pl(0x81) == 0);
+    // r1 settings-os-setmbcp-932 0, settings-app-mbcp-after-os-932 0; the OS
+    // lead byte under 932 is inferred from the application's.
+    check("os-state", "_setmbcp.os", os(932) == 0 && og() == 932 && pg() == 0 && ol(0x81) != 0 && pl(0x81) == 0);
+    // Inferred: under the OS page 932 the _mbs* twins take 0x81 0x5C as one
+    // character; the plain functions, single-byte, do not.
+    const unsigned char *d = U8("\x81\x5c" "a\\");
+    check("os-mbcs", "_mbschr", O(MbsChr, _mbschr)(d, '\\') == d + 3 && P(MbsChr, _mbschr)(d, '\\') == d + 1);
+    check("os-mbcs", "_mbsrchr", O(MbsChr, _mbsrchr)(d, 0x815c) == d && P(MbsChr, _mbsrchr)(d, 0x815c) == NULL);
+    check("os-mbcs", "_mbsinc", O(MbsInc, _mbsinc)(d) == d + 2 && P(MbsInc, _mbsinc)(d) == d + 1);
+    check("os-mbcs", "_mbscspn", O(MbsSpn, _mbscspn)(d, U8("\\")) == 3 && P(MbsSpn, _mbscspn)(d, U8("\\")) == 1);
+    check("os-mbcs", "_mbspbrk", O(MbsPbrk, _mbspbrk)(d, U8("\\")) == d + 3 && P(MbsPbrk, _mbspbrk)(d, U8("\\")) == d + 1);
+    check("os-mbcs", "_mbsstr", O(MbsPbrk, _mbsstr)(d, U8("\\")) == d + 3 && P(MbsPbrk, _mbsstr)(d, U8("\\")) == d + 1);
+    unsigned char r1[] = "\x81\x40" "a", r2[] = "\x81\x40" "a";
+    O(MbsRev, _mbsrev)(r1);
+    P(MbsRev, _mbsrev)(r2);
+    check("os-mbcs", "_mbsrev", !memcmp(r1, "a\x81\x40", 4) && !memcmp(r2, "a\x40\x81", 4));
+    unsigned char c1[4] = "xyz", c2[4] = "xyz";
+    O(MbsNbcpy, _mbsnbcpy)(c1, U8("\x81\x40" "b"), 1);
+    P(MbsNbcpy, _mbsnbcpy)(c2, U8("\x81\x40" "b"), 1);
+    check("os-mbcs", "_mbsnbcpy", c1[0] == 0 && c2[0] == 0x81);
+    unsigned char u1[] = "\x81\x61" "a", u2[] = "\x81\x61" "a";
+    check("os-mbcs", "_mbsupr_s", O(MbsCaseS, _mbsupr_s)(u1, 4) == 0 && P(MbsCaseS, _mbsupr_s)(u2, 4) == 0 &&
+                                      !memcmp(u1, "\x81\x61" "A", 4) && !memcmp(u2, "\x81\x41" "A", 4));
+    check("os-state", "_setmbcp.os-restored", os(0) == 0 && og() == 0 && ol(0x81) == 0);
+
+    // Both single-byte: each twin's result is the plain function's.
+    const unsigned char *s = U8("abcab");
+    check("ok", "_ismbblead", pl('a') == ol('a'));
+    check("ok", "_mbschr", P(MbsChr, _mbschr)(s, 'b') == O(MbsChr, _mbschr)(s, 'b'));
+    check("ok", "_mbsrchr", P(MbsChr, _mbsrchr)(s, 'b') == O(MbsChr, _mbsrchr)(s, 'b'));
+    check("ok", "_mbsinc", P(MbsInc, _mbsinc)(s) == O(MbsInc, _mbsinc)(s));
+    check("ok", "_mbsspn", P(MbsSpn, _mbsspn)(s, U8("ab")) == 2 && O(MbsSpn, _mbsspn)(s, U8("ab")) == 2);
+    check("ok", "_mbscspn", P(MbsSpn, _mbscspn)(s, U8("c")) == O(MbsSpn, _mbscspn)(s, U8("c")));
+    check("ok", "_mbspbrk", P(MbsPbrk, _mbspbrk)(s, U8("c")) == O(MbsPbrk, _mbspbrk)(s, U8("c")));
+    check("ok", "_mbsstr", P(MbsPbrk, _mbsstr)(s, U8("ca")) == O(MbsPbrk, _mbsstr)(s, U8("ca")));
+    check("ok", "_mbscmp", O(MbsCmp, _mbscmp)(U8("a"), U8("b")) < 0 && P(MbsCmp, _mbscmp)(U8("a"), U8("b")) < 0);
+    check("ok", "_mbsicmp", O(MbsCmp, _mbsicmp)(U8("AB"), U8("ab")) == 0);
+    check("ok", "_mbscoll", O(MbsCmp, _mbscoll)(U8("b"), U8("a")) > 0);
+    check("ok", "_mbsicoll", O(MbsCmp, _mbsicoll)(U8("Ab"), U8("aB")) == 0);
+    unsigned char v1[] = "abc", v2[] = "abc";
+    check("ok", "_mbsrev", O(MbsRev, _mbsrev)(v1) == v1 && P(MbsRev, _mbsrev)(v2) == v2 && !strcmp((char *)v1, "cba") &&
+                               !strcmp((char *)v1, (char *)v2));
+    unsigned char n1[4] = "", n2[4] = "";
+    O(MbsNbcpy, _mbsnbcpy)(n1, U8("ab"), 3);
+    P(MbsNbcpy, _mbsnbcpy)(n2, U8("ab"), 3);
+    check("ok", "_mbsnbcpy", !memcmp(n1, n2, 4) && !strcmp((char *)n1, "ab"));
+    unsigned char l1[] = "MiX", l2[] = "MiX";
+    check("ok", "_mbslwr_s", O(MbsCaseS, _mbslwr_s)(l1, 4) == 0 && !strcmp((char *)l1, "mix"));
+    check("ok", "_mbsupr_s", O(MbsCaseS, _mbsupr_s)(l2, 4) == 0 && !strcmp((char *)l2, "MIX"));
+
+    int r = 0;
+    // Inferred (D890): a page ours does not have is -1 with EINVAL, no
+    // handler, the setting unchanged.
+    OS_ERR(_setmbcp, EINVAL, 0, 0, r = os(12345));
+    check("os-state", "_setmbcp.refused", r == -1 && og() == 0);
+    APP_ERR(_setmbcp, EINVAL, 0, ps(12345));
+    OS_ERR(_mbschr, EINVAL, 1, 0, O(MbsChr, _mbschr)(NULL, 'a'));
+    APP_ERR(_mbschr, EINVAL, 1, P(MbsChr, _mbschr)(NULL, 'a'));
+    OS_ERR(_mbsrchr, EINVAL, 1, 0, O(MbsChr, _mbsrchr)(NULL, 'a'));
+    OS_ERR(_mbsinc, EINVAL, 1, 0, O(MbsInc, _mbsinc)(NULL));
+    OS_ERR(_mbsspn, EINVAL, 1, 0, O(MbsSpn, _mbsspn)(NULL, U8("a")));
+    OS_ERR(_mbscspn, EINVAL, 1, 0, O(MbsSpn, _mbscspn)(s, NULL));
+    OS_ERR(_mbspbrk, EINVAL, 1, 0, O(MbsPbrk, _mbspbrk)(NULL, U8("a")));
+    OS_ERR(_mbsstr, EINVAL, 1, 0, O(MbsPbrk, _mbsstr)(s, NULL));
+    OS_ERR(_mbscmp, EINVAL, 1, 0, O(MbsCmp, _mbscmp)(NULL, U8("a")));
+    OS_ERR(_mbsicmp, EINVAL, 1, 0, O(MbsCmp, _mbsicmp)(U8("a"), NULL));
+    OS_ERR(_mbscoll, EINVAL, 1, 0, O(MbsCmp, _mbscoll)(NULL, U8("a")));
+    OS_ERR(_mbsicoll, EINVAL, 1, 0, O(MbsCmp, _mbsicoll)(NULL, U8("a")));
+    OS_ERR(_mbsrev, EINVAL, 1, 0, O(MbsRev, _mbsrev)(NULL));
+    OS_ERR(_mbsnbcpy, EINVAL, 1, 0, O(MbsNbcpy, _mbsnbcpy)(NULL, U8("a"), 1));
+    OS_ERR(_mbslwr_s, EINVAL, 1, 0, O(MbsCaseS, _mbslwr_s)(NULL, 4));
+    OS_ERR(_mbsupr_s, EINVAL, 1, 0, O(MbsCaseS, _mbsupr_s)(NULL, 4));
+}
+
+static void mbstates(void) {
+    Setlocale psl = P(Setlocale, setlocale), osl = O(Setlocale, setlocale);
+    Mbrtowc pm = P(Mbrtowc, mbrtowc), om = O(Mbrtowc, mbrtowc);
+    Mbrlen pn = P(Mbrlen, mbrlen), on = O(Mbrlen, mbrlen);
+    Mbsrtowcs pr = P(Mbsrtowcs, mbsrtowcs), orr = O(Mbsrtowcs, mbsrtowcs);
+    wchar_t w = 0, wb[4] = L"";
+    // r1 sets both states to .UTF8 for the split.
+    check("ok", "mbstate.utf8", psl(LC_ALL, ".UTF8") != NULL && osl(LC_ALL, ".UTF8") != NULL);
+    pm(NULL, NULL, 0, NULL);
+    pn(NULL, 0, NULL);
+    // r1 locale-mbrtowc-split plain=-2 twin=1 char=0xe4: the twin completes
+    // C3 A4 (U+00E4), which the plain call left incomplete in the internal
+    // mbstate_t: one object for both (D890).
+    size_t a = pm(&w, "\xc3", 1, NULL), b = om(&w, "\xa4", 1, NULL);
+    check("shared", "mbrtowc.split", a == (size_t)-2 && b == 1 && w == 0xE4);
+    // r1 locale-mbrlen-split plain=-2 twin=1: E2 82 then AC (U+20AC).
+    a = pn("\xe2\x82", 2, NULL), b = on("\xac", 1, NULL);
+    check("shared", "mbrlen.split", a == (size_t)-2 && b == 1);
+    // Each call converts in its own state's locale (inferred from r1's
+    // locale lines, D890): the OS state in UTF-8, the application in "C".
+    psl(LC_ALL, "C");
+    const char *src = "\xc3\xa4";
+    check("os-locale", "mbrtowc", om(&w, src, 2, NULL) == 2 && w == 0xE4 && pm(&w, src, 2, NULL) == 1 && w == 0xC3);
+    check("os-locale", "mbrlen", on(src, 2, NULL) == 2 && pn(src, 2, NULL) == 1);
+    check("os-locale", "mbsrtowcs", orr(wb, &src, 4, NULL) == 1 && wb[0] == 0xE4 && src == NULL);
+    src = "\xc3\xa4";
+    check("os-locale", "mbsrtowcs.plain", pr(wb, &src, 4, NULL) == 2 && wb[0] == 0xC3 && wb[1] == 0xA4);
+    OS_ERR(mbrtowc, EILSEQ, 0, 0, om(&w, "\xff", 1, NULL));
+    OS_ERR(mbrlen, EILSEQ, 0, 0, on("\xff", 1, NULL));
+    src = "\xff";
+    OS_ERR(mbsrtowcs.eilseq, EILSEQ, 0, 0, orr(wb, &src, 4, NULL));
+    OS_ERR(mbsrtowcs, EINVAL, 1, 0, orr(wb, NULL, 4, NULL));
+    APP_ERR(mbsrtowcs, EINVAL, 1, pr(wb, NULL, 4, NULL));
+    // The reverse: the application in UTF-8, the OS state in "C".
+    osl(LC_ALL, "C");
+    psl(LC_ALL, ".UTF8");
+    APP_ERR(mbrtowc, EILSEQ, 0, pm(&w, "\xff", 1, NULL));
+    check("os-locale", "mbrtowc.os-c", om(&w, "\xff", 1, NULL) == 1 && w == 0xFF);
+    psl(LC_ALL, "C");
+    // Both in "C": the twins' results are the plain functions'.
+    src = "ab";
+    check("ok", "mbrtowc", pm(&w, "a", 1, NULL) == om(&w, "a", 1, NULL) && w == L'a');
+    check("ok", "mbrlen", pn("a", 1, NULL) == on("a", 1, NULL));
+    check("ok", "mbsrtowcs", orr(wb, &src, 4, NULL) == 2 && !wcsncmp(wb, L"ab", 2) && src == NULL);
+    check("os-locale", "restored", is_a(psl(LC_ALL, NULL), "C") && is_a(osl(LC_ALL, NULL), "C"));
+}
+
+typedef int (*VsprintfFn)(unsigned long long, char *, size_t, const char *, _locale_t, va_list);
+typedef int (*VswprintfFn)(unsigned long long, wchar_t *, size_t, const wchar_t *, _locale_t, va_list);
+typedef int (*VfprintfFn)(unsigned long long, FILE *, const char *, _locale_t, va_list);
+typedef int (*VfwprintfFn)(unsigned long long, FILE *, const wchar_t *, _locale_t, va_list);
+typedef int (*VsnprintfSFn)(unsigned long long, char *, size_t, size_t, const char *, _locale_t, va_list);
+typedef int (*VsnwprintfSFn)(unsigned long long, wchar_t *, size_t, size_t, const wchar_t *, _locale_t, va_list);
+typedef int (*VsscanfFn)(unsigned long long, const char *, size_t, const char *, _locale_t, va_list);
+typedef int (*VswscanfFn)(unsigned long long, const wchar_t *, size_t, const wchar_t *, _locale_t, va_list);
+typedef int (*VfscanfFn)(unsigned long long, FILE *, const char *, _locale_t, va_list);
+typedef int (*VfwscanfFn)(unsigned long long, FILE *, const wchar_t *, _locale_t, va_list);
+
+// Each wrapper calls the export `name` (plain or twin) with options 0.
+static int pr_s(const char *name, char *b, size_t n, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    int r = ((VsprintfFn)sym(name))(0, b, n, fmt, NULL, ap);
+    va_end(ap);
+    return r;
+}
+
+static int pr_ws(const char *name, wchar_t *b, size_t n, const wchar_t *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    int r = ((VswprintfFn)sym(name))(0, b, n, fmt, NULL, ap);
+    va_end(ap);
+    return r;
+}
+
+static int pr_f(const char *name, FILE *f, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    int r = ((VfprintfFn)sym(name))(0, f, fmt, NULL, ap);
+    va_end(ap);
+    return r;
+}
+
+static int pr_wf(const char *name, FILE *f, const wchar_t *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    int r = ((VfwprintfFn)sym(name))(0, f, fmt, NULL, ap);
+    va_end(ap);
+    return r;
+}
+
+static int pr_sn(const char *name, char *b, size_t size, size_t count, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    int r = ((VsnprintfSFn)sym(name))(0, b, size, count, fmt, NULL, ap);
+    va_end(ap);
+    return r;
+}
+
+static int pr_wsn(const char *name, wchar_t *b, size_t size, size_t count, const wchar_t *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    int r = ((VsnwprintfSFn)sym(name))(0, b, size, count, fmt, NULL, ap);
+    va_end(ap);
+    return r;
+}
+
+static int sc_s(const char *name, const char *in, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    int r = ((VsscanfFn)sym(name))(0, in, in ? strlen(in) : 1, fmt, NULL, ap);
+    va_end(ap);
+    return r;
+}
+
+static int sc_ws(const char *name, const wchar_t *in, const wchar_t *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    int r = ((VswscanfFn)sym(name))(0, in, in ? wcslen(in) : 1, fmt, NULL, ap);
+    va_end(ap);
+    return r;
+}
+
+static int sc_f(const char *name, FILE *f, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    int r = ((VfscanfFn)sym(name))(0, f, fmt, NULL, ap);
+    va_end(ap);
+    return r;
+}
+
+static int sc_wf(const char *name, FILE *f, const wchar_t *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    int r = ((VfwscanfFn)sym(name))(0, f, fmt, NULL, ap);
+    va_end(ap);
+    return r;
+}
+
+// The stream's whole content is `want`; the stream is emptied for the next
+// writer.
+static int holds(FILE *f, const char *want) {
+    char got[64] = "";
+    fflush(f);
+    fseek(f, 0, SEEK_SET);
+    size_t n = fread(got, 1, sizeof got - 1, f);
+    int ok = n == strlen(want) && memcmp(got, want, n) == 0;
+    fseek(f, 0, SEEK_SET);
+    return ok && _chsize_s(_fileno(f), 0) == 0;
+}
+
+// The plain export and its twin give `want` for the same call.
+#define BOTH_S(n, want, ...) \
+    do { \
+        char pb_[32] = "", ob_[32] = ""; \
+        int pr_ = pr_s(#n, pb_, sizeof pb_, __VA_ARGS__), or_ = pr_s("_o_" #n, ob_, sizeof ob_, __VA_ARGS__); \
+        check("ok", #n, pr_ == or_ && pr_ == (int)strlen(want) && !strcmp(pb_, want) && !strcmp(ob_, want)); \
+    } while (0)
+#define BOTH_WS(n, want, ...) \
+    do { \
+        wchar_t pb_[32] = L"", ob_[32] = L""; \
+        int pr_ = pr_ws(#n, pb_, 32, __VA_ARGS__), or_ = pr_ws("_o_" #n, ob_, 32, __VA_ARGS__); \
+        check("ok", #n, pr_ == or_ && pr_ == (int)wcslen(want) && !wcscmp(pb_, want) && !wcscmp(ob_, want)); \
+    } while (0)
+
+static void printfs(void) {
+    Setlocale psl = P(Setlocale, setlocale), osl = O(Setlocale, setlocale);
+    IntOfInt count = P(IntOfInt, _set_printf_count_output);
+    char b[64];
+    wchar_t wb[16];
+    int n = -7, r;
+
+    // r1 printf-plain-count-off ret=-1 n=-7 app-handler=1 os-handler=0 and
+    // printf-twin-count-off ret=-1 n=-7 app-handler=0 os-handler=1: a
+    // refused %n reaches the calling state's handler (EINVAL inferred, the
+    // plain function's).
+    seed();
+    r = pr_s("__stdio_common_vsprintf", b, sizeof b, "ab%n", &n);
+    check("os-printf", "count-off.plain", r == -1 && n == -7);
+    app_failed("%n", EINVAL, 1);
+    seed();
+    r = pr_s("_o___stdio_common_vsprintf", b, sizeof b, "ab%n", &n);
+    check("os-printf", "count-off.twin", r == -1 && n == -7);
+    os_failed("%n", EINVAL, 1, 0);
+    // r1 printf-plain-app-count-on and printf-twin-app-count-on ret=2 n=2,
+    // no handler: the application's _set_printf_count_output serves both.
+    int prev = count(1);
+    seed();
+    r = pr_s("__stdio_common_vsprintf", b, sizeof b, "ab%n", &n);
+    check("shared", "count-on.plain", r == 2 && n == 2 && app_hits == 0 && os_hits == 0);
+    n = -7;
+    r = pr_s("_o___stdio_common_vsprintf", b, sizeof b, "ab%n", &n);
+    check("shared", "count-on.twin", r == 2 && n == 2 && app_hits == 0 && os_hits == 0);
+    count(prev);
+
+    // Inferred (D890): %ls converts in the calling state's code page; U+20AC
+    // is 0x80 in 1252 and has no byte in "C".
+    psl(LC_ALL, "en-US");
+    r = pr_s("__stdio_common_vsprintf", b, sizeof b, "%ls", L"\x20ac");
+    check("os-printf", "ls.app-1252", r == 1 && (unsigned char)b[0] == 0x80);
+    OS_ERR(__stdio_common_vsprintf.ls, EILSEQ, 0, 0, r = pr_s("_o___stdio_common_vsprintf", b, sizeof b, "%ls", L"\x20ac"));
+    check("os-printf", "ls.os-c", r == -1);
+    // %hs widens in the calling state's code page.
+    r = pr_ws("_o___stdio_common_vswprintf", wb, 16, L"%hs", "\x80");
+    check("os-printf", "hs.os-c", r == 1 && wb[0] == 0x80);
+    r = pr_ws("__stdio_common_vswprintf", wb, 16, L"%hs", "\x80");
+    check("os-printf", "hs.app-1252", r == 1 && wb[0] == 0x20AC);
+    psl(LC_ALL, "C");
+    osl(LC_ALL, ".1252");
+    r = pr_s("_o___stdio_common_vsprintf", b, sizeof b, "%ls", L"\x20ac");
+    check("os-printf", "ls.os-1252", r == 1 && (unsigned char)b[0] == 0x80);
+    APP_ERR(__stdio_common_vsprintf.ls, EILSEQ, 0, pr_s("__stdio_common_vsprintf", b, sizeof b, "%ls", L"\x20ac"));
+    osl(LC_ALL, "C");
+
+    // Both in "C": each twin's output is the plain function's.
+    BOTH_S(__stdio_common_vsprintf, "42-x", "%d-%s", 42, "x");
+    BOTH_S(__stdio_common_vsprintf_s, "42-x", "%d-%s", 42, "x");
+    BOTH_S(__stdio_common_vsprintf_p, "x-42", "%2$s-%1$d", 42, "x");
+    BOTH_WS(__stdio_common_vswprintf, L"42-x", L"%d-%ls", 42, L"x");
+    BOTH_WS(__stdio_common_vswprintf_s, L"42-x", L"%d-%ls", 42, L"x");
+    BOTH_WS(__stdio_common_vswprintf_p, L"x-42", L"%2$ls-%1$d", 42, L"x");
+    {
+        char pb[8] = "", ob[8] = "";
+        int pr = pr_sn("__stdio_common_vsnprintf_s", pb, 8, _TRUNCATE, "%s", "abcdefghij");
+        int orr = pr_sn("_o___stdio_common_vsnprintf_s", ob, 8, _TRUNCATE, "%s", "abcdefghij");
+        check("ok", "__stdio_common_vsnprintf_s", pr == -1 && orr == -1 && !strcmp(pb, "abcdefg") && !strcmp(ob, pb));
+        wchar_t pw[8] = L"", ow[8] = L"";
+        pr = pr_wsn("__stdio_common_vsnwprintf_s", pw, 8, 3, L"%ls", L"abcdef");
+        orr = pr_wsn("_o___stdio_common_vsnwprintf_s", ow, 8, 3, L"%ls", L"abcdef");
+        check("ok", "__stdio_common_vsnwprintf_s", pr == -1 && orr == -1 && !wcscmp(pw, L"abc") && !wcscmp(ow, pw));
+    }
+    char name[MAX_PATH];
+    snprintf(name, sizeof name, "%smw_os2_printf.txt", tmpa);
+    FILE *f = fopen(name, "w+");
+    check("ok", "printf.fopen", f != NULL);
+    if (f) {
+        check("ok", "__stdio_common_vfprintf", pr_f("__stdio_common_vfprintf", f, "%d", 4) == 1 &&
+                                                   pr_f("_o___stdio_common_vfprintf", f, "%s", "2") == 1 && holds(f, "42"));
+        check("ok", "__stdio_common_vfprintf_s", pr_f("_o___stdio_common_vfprintf_s", f, "%d", 7) == 1 && holds(f, "7"));
+        check("ok", "__stdio_common_vfprintf_p", pr_f("_o___stdio_common_vfprintf_p", f, "%2$d%1$d", 1, 2) == 2 &&
+                                                     holds(f, "21"));
+        check("ok", "__stdio_common_vfwprintf", pr_wf("__stdio_common_vfwprintf", f, L"%d", 4) == 1 &&
+                                                    pr_wf("_o___stdio_common_vfwprintf", f, L"%ls", L"2") == 1 &&
+                                                    holds(f, "42"));
+        check("ok", "__stdio_common_vfwprintf_s", pr_wf("_o___stdio_common_vfwprintf_s", f, L"%d", 7) == 1 && holds(f, "7"));
+        check("ok", "__stdio_common_vfwprintf_p",
+              pr_wf("_o___stdio_common_vfwprintf_p", f, L"%2$d%1$d", 1, 2) == 2 && holds(f, "21"));
+        // Inferred (D890): a wide format to a text stream writes in the
+        // calling state's code page.
+        psl(LC_ALL, "en-US");
+        r = pr_wf("__stdio_common_vfwprintf", f, L"%lc", 0x20AC);
+        check("os-printf", "vfwprintf.app-1252", r == 1 && holds(f, "\x80"));
+        OS_ERR(__stdio_common_vfwprintf.eilseq, EILSEQ, 0, 0, r = pr_wf("_o___stdio_common_vfwprintf", f, L"%lc", 0x20AC));
+        check("os-printf", "vfwprintf.os-c", r == -1 && holds(f, ""));
+        psl(LC_ALL, "C");
+
+        // scanf, both in "C".
+        int i = 0, j = 0;
+        char c = 0;
+        fputs("42 7", f);
+        fseek(f, 0, SEEK_SET);
+        check("ok", "__stdio_common_vfscanf", sc_f("__stdio_common_vfscanf", f, "%d", &i) == 1 &&
+                                                  sc_f("_o___stdio_common_vfscanf", f, "%d", &j) == 1 && i == 42 && j == 7);
+        fseek(f, 0, SEEK_SET);
+        check("ok", "__stdio_common_vfwscanf", sc_wf("_o___stdio_common_vfwscanf", f, L"%d %d", &i, &j) == 2 && i == 42 &&
+                                                   j == 7);
+        holds(f, "42 7");
+        OS_ERR(__stdio_common_vfprintf, EINVAL, 1, 0, pr_f("_o___stdio_common_vfprintf", f, NULL));
+        OS_ERR(__stdio_common_vfprintf_s, EINVAL, 1, 0, pr_f("_o___stdio_common_vfprintf_s", f, NULL));
+        OS_ERR(__stdio_common_vfprintf_p, EINVAL, 1, 0, pr_f("_o___stdio_common_vfprintf_p", f, NULL));
+        OS_ERR(__stdio_common_vfwprintf, EINVAL, 1, 0, pr_wf("_o___stdio_common_vfwprintf", f, NULL));
+        OS_ERR(__stdio_common_vfwprintf_s, EINVAL, 1, 0, pr_wf("_o___stdio_common_vfwprintf_s", f, NULL));
+        OS_ERR(__stdio_common_vfwprintf_p, EINVAL, 1, 0, pr_wf("_o___stdio_common_vfwprintf_p", f, NULL));
+        OS_ERR(__stdio_common_vfscanf, EINVAL, 1, 0, sc_f("_o___stdio_common_vfscanf", f, NULL));
+        OS_ERR(__stdio_common_vfwscanf, EINVAL, 1, 0, sc_wf("_o___stdio_common_vfwscanf", f, NULL));
+        APP_ERR(__stdio_common_vfprintf, EINVAL, 1, pr_f("__stdio_common_vfprintf", f, NULL));
+        fclose(f);
+        (void)c;
+    }
+    remove(name);
+    {
+        int i = 0, pi = 0;
+        char c = 0, pc = 0;
+        wchar_t wc = 0;
+        check("ok", "__stdio_common_vsscanf", sc_s("__stdio_common_vsscanf", "42 x", "%d %c", &pi, &pc) == 2 &&
+                                                  sc_s("_o___stdio_common_vsscanf", "42 x", "%d %c", &i, &c) == 2 && i == pi &&
+                                                  c == pc && i == 42 && c == 'x');
+        check("ok", "__stdio_common_vswscanf", sc_ws("_o___stdio_common_vswscanf", L"42 x", L"%d %lc", &i, &wc) == 2 &&
+                                                   i == 42 && wc == L'x');
+        // Inferred (D890): %lc widens in the calling state's code page.
+        psl(LC_ALL, "en-US");
+        check("os-scanf", "lc", sc_s("__stdio_common_vsscanf", "\x80", "%lc", &wc) == 1 && wc == 0x20AC &&
+                                    sc_s("_o___stdio_common_vsscanf", "\x80", "%lc", &wc) == 1 && wc == 0x80);
+        psl(LC_ALL, "C");
+        OS_ERR(__stdio_common_vsscanf, EINVAL, 1, 0, sc_s("_o___stdio_common_vsscanf", "1", NULL));
+        APP_ERR(__stdio_common_vsscanf, EINVAL, 1, sc_s("__stdio_common_vsscanf", "1", NULL));
+        OS_ERR(__stdio_common_vswscanf, EINVAL, 1, 0, sc_ws("_o___stdio_common_vswscanf", L"1", NULL));
+    }
+    OS_ERR(__stdio_common_vsprintf, EINVAL, 1, 0, pr_s("_o___stdio_common_vsprintf", b, sizeof b, NULL));
+    OS_ERR(__stdio_common_vsprintf_p, EINVAL, 1, 0, pr_s("_o___stdio_common_vsprintf_p", b, sizeof b, NULL));
+    OS_ERR(__stdio_common_vsprintf_s, EINVAL, 1, 0, pr_s("_o___stdio_common_vsprintf_s", b, sizeof b, NULL));
+    OS_ERR(__stdio_common_vsprintf_s.small, ERANGE, 1, 0, pr_s("_o___stdio_common_vsprintf_s", b, 2, "abc"));
+    OS_ERR(__stdio_common_vswprintf, EINVAL, 1, 0, pr_ws("_o___stdio_common_vswprintf", wb, 16, NULL));
+    OS_ERR(__stdio_common_vswprintf_p, EINVAL, 1, 0, pr_ws("_o___stdio_common_vswprintf_p", wb, 16, NULL));
+    OS_ERR(__stdio_common_vswprintf_s, EINVAL, 1, 0, pr_ws("_o___stdio_common_vswprintf_s", wb, 16, NULL));
+    OS_ERR(__stdio_common_vsnprintf_s, ERANGE, 1, 0, pr_sn("_o___stdio_common_vsnprintf_s", b, 2, 5, "abc"));
+    OS_ERR(__stdio_common_vsnwprintf_s, EINVAL, 1, 0, pr_wsn("_o___stdio_common_vsnwprintf_s", wb, 16, 4, NULL));
+    APP_ERR(__stdio_common_vsprintf_s.small, ERANGE, 1, pr_s("__stdio_common_vsprintf_s", b, 2, "abc"));
+    check("os-locale", "printf.restored", is_a(psl(LC_ALL, NULL), "C") && is_a(osl(LC_ALL, NULL), "C"));
+}
+
+typedef wint_t (*Fputwc)(wchar_t, FILE *);
+typedef wint_t (*Getwc)(FILE *);
+typedef wint_t (*Ungetwc)(wint_t, FILE *);
+typedef int (*Fputws)(const wchar_t *, FILE *);
+typedef wchar_t *(*Fgetws)(wchar_t *, int, FILE *);
+
+static void wide_streams(void) {
+    Setlocale psl = P(Setlocale, setlocale);
+    char name[MAX_PATH];
+    snprintf(name, sizeof name, "%smw_os2_wide.txt", tmpa);
+    FILE *f = fopen(name, "w+");
+    check("ok", "wide.fopen", f != NULL);
+    if (!f)
+        return;
+    wchar_t wb[8] = L"";
+    // Both in "C": each twin's result is the plain function's.
+    check("ok", "fputwc", P(Fputwc, fputwc)(L'a', f) == L'a' && O(Fputwc, fputwc)(L'b', f) == L'b');
+    check("ok", "putwc", O(Fputwc, putwc)(L'c', f) == L'c');
+    check("ok", "fputws", O(Fputws, fputws)(L"d", f) == 0 && P(Fputws, fputws)(L"e", f) == 0);
+    fseek(f, 0, SEEK_SET);
+    check("ok", "getwc", O(Getwc, getwc)(f) == L'a' && P(Getwc, getwc)(f) == L'b');
+    check("ok", "fgetwc", O(Getwc, fgetwc)(f) == L'c');
+    check("ok", "ungetwc", O(Ungetwc, ungetwc)(L'c', f) == L'c' && P(Getwc, fgetwc)(f) == L'c');
+    check("ok", "fgetws", O(Fgetws, fgetws)(wb, 8, f) == wb && !wcscmp(wb, L"de") && fseek(f, 3, SEEK_SET) == 0 &&
+                              P(Fgetws, fgetws)(wb, 8, f) == wb && !wcscmp(wb, L"de"));
+    check("ok", "wide.content", holds(f, "abcde"));
+
+    // Inferred (D890): a text stream converts in the calling state's code
+    // page. The application in en-US (U+20AC is 0x80), the OS state in "C".
+    psl(LC_ALL, "en-US");
+    check("os-wide", "fputwc.app-1252", P(Fputwc, fputwc)(0x20AC, f) == 0x20AC && holds(f, "\x80"));
+    OS_ERR(fputwc.eilseq, EILSEQ, 0, 0, O(Fputwc, fputwc)(0x20AC, f));
+    OS_ERR(fputws.eilseq, EILSEQ, 0, 0, O(Fputws, fputws)(L"\x20ac", f));
+    check("os-wide", "fputwc.os-c", holds(f, ""));
+    fputs("\x80\x80", f);
+    fseek(f, 0, SEEK_SET);
+    check("os-wide", "fgetwc", P(Getwc, fgetwc)(f) == 0x20AC && O(Getwc, fgetwc)(f) == 0x80);
+    check("os-wide", "ungetwc", O(Ungetwc, ungetwc)(0x20AC, f) == WEOF && P(Ungetwc, ungetwc)(0x20AC, f) == 0x20AC &&
+                                    O(Getwc, getwc)(f) == 0x80);
+    psl(LC_ALL, "C");
+    holds(f, "\x80\x80");
+
+    OS_ERR(fputwc, EINVAL, 1, 0, O(Fputwc, fputwc)(L'x', NULL));
+    OS_ERR(putwc, EINVAL, 1, 0, O(Fputwc, putwc)(L'x', NULL));
+    OS_ERR(getwc, EINVAL, 1, 0, O(Getwc, getwc)(NULL));
+    OS_ERR(fgetwc, EINVAL, 1, 0, O(Getwc, fgetwc)(NULL));
+    OS_ERR(ungetwc, EINVAL, 1, 0, O(Ungetwc, ungetwc)(L'x', NULL));
+    OS_ERR(fputws, EINVAL, 1, 0, O(Fputws, fputws)(NULL, f));
+    OS_ERR(fgetws, EINVAL, 1, 0, O(Fgetws, fgetws)(NULL, 8, f));
+    APP_ERR(fputws, EINVAL, 1, P(Fputws, fputws)(NULL, f));
+    fclose(f);
+    remove(name);
+}
+
+typedef FILE *(*Fopen)(const char *, const char *);
+typedef int (*FopenS)(FILE **, const char *, const char *);
+typedef FILE *(*Fsopen)(const char *, const char *, int);
+typedef FILE *(*Freopen)(const char *, const char *, FILE *);
+typedef int (*FreopenS)(FILE **, const char *, const char *, FILE *);
+typedef int (*SopenS)(int *, const char *, int, int, int);
+typedef int (*Path)(const char *);
+typedef int (*PathInt)(const char *, int);
+typedef int (*Stat64)(const char *, struct _stat64 *);
+typedef char *(*Fullpath)(char *, const char *, size_t);
+typedef intptr_t (*Findfirst)(const char *, struct _finddata64i32_t *);
+typedef int (*Findnext)(intptr_t, struct _finddata64i32_t *);
+typedef int (*Utime64)(const char *, struct __utimbuf64 *);
+typedef int (*MktempS)(char *, size_t);
+
+static void narrow_names(void) {
+    Setlocale osl = O(Setlocale, setlocale);
+    char name[MAX_PATH], missing[MAX_PATH], dir[MAX_PATH], spec[MAX_PATH], u8[MAX_PATH];
+    wchar_t wname[MAX_PATH], wu8[MAX_PATH];
+    snprintf(name, sizeof name, "%smw_os2_name.txt", tmpa);
+    snprintf(missing, sizeof missing, "%smw_os2_name.none", tmpa);
+    snprintf(dir, sizeof dir, "%smw_os2_name.dir", tmpa);
+    temp_name(wname, L"mw_os2_name.txt");
+    _unlink(name);
+    RemoveDirectoryA(dir);
+
+    // The OS state's _fmode (r1 fmode-os-after-app-binary and
+    // fmode-app-after-os-binary, D888): under the OS binary mode each
+    // narrow-name open twin with neither text nor binary asked for is binary.
+    check("os-state", "_set_fmode.os", O(IntOfInt, _set_fmode)(_O_BINARY) == 0);
+    check("os-fmode", "fopen", binary_file(O(Fopen, fopen)(name, "w"), wname));
+    FILE *f = NULL;
+    check("os-fmode", "fopen_s", O(FopenS, fopen_s)(&f, name, "w") == 0 && binary_file(f, wname));
+    check("os-fmode", "_fsopen", binary_file(O(Fsopen, _fsopen)(name, "w", 0x40), wname));
+    f = fopen(name, "w");
+    check("os-fmode", "freopen", f && binary_file(O(Freopen, freopen)(name, "w", f), wname));
+    FILE *g = NULL;
+    f = fopen(name, "w");
+    check("os-fmode", "freopen_s", f && O(FreopenS, freopen_s)(&g, name, "w", f) == 0 && binary_file(g, wname));
+    int fd = -1;
+    check("os-fmode", "_sopen_s",
+          O(SopenS, _sopen_s)(&fd, name, _O_WRONLY | _O_CREAT | _O_TRUNC, 0x40, _S_IREAD | _S_IWRITE) == 0 &&
+              binary_fd(fd));
+    check("os-fmode", "fopen.plain-text", !binary_file(P(Fopen, fopen)(name, "w"), wname));
+    check("os-state", "_set_fmode.restored", O(IntOfInt, _set_fmode)(_O_TEXT) == 0);
+
+    // Inferred (D890): the twin converts a narrow name with the file code
+    // page of the OS locale; here UTF-8, the application's "C" (ANSI).
+    snprintf(u8, sizeof u8, "%smw_os2_\xc3\xa4.u8", tmpa);
+    temp_name(wu8, L"mw_os2_\xe4.u8");
+    _wunlink(wu8);
+    check("os-locale", "names.utf8", osl(LC_ALL, ".UTF8") != NULL);
+    f = O(Fopen, fopen)(u8, "w");
+    check("os-names", "fopen.utf8", f && GetFileAttributesW(wu8) != INVALID_FILE_ATTRIBUTES);
+    if (f)
+        fclose(f);
+    struct _finddata64i32_t od, pd;
+    snprintf(spec, sizeof spec, "%smw_os2_*.u8", tmpa);
+    intptr_t oh = O(Findfirst, _findfirst64i32)(spec, &od), ph = P(Findfirst, _findfirst64i32)(spec, &pd);
+    check("os-names", "_findfirst64i32.utf8", oh != -1 && ph != -1 && !strcmp(od.name, "mw_os2_\xc3\xa4.u8") &&
+                                                  strcmp(pd.name, od.name) != 0);
+    if (oh != -1)
+        _findclose(oh);
+    if (ph != -1)
+        _findclose(ph);
+    check("os-names", "_access.utf8", O(PathInt, _access)(u8, 0) == 0);
+    check("os-names", "_unlink.utf8", O(Path, _unlink)(u8) == 0 && GetFileAttributesW(wu8) == INVALID_FILE_ATTRIBUTES);
+    f = P(Fopen, fopen)(u8, "w");
+    check("os-names", "fopen.plain", f && GetFileAttributesW(wu8) == INVALID_FILE_ATTRIBUTES);
+    if (f)
+        fclose(f);
+    check("os-names", "remove.plain", P(Path, remove)(u8) == 0);
+    osl(LC_ALL, "C");
+
+    // Both in "C": each twin's result is the plain function's.
+    f = O(Fopen, fopen)(name, "w");
+    check("ok", "fopen", f && fputs("abc", f) >= 0 && fclose(f) == 0);
+    check("ok", "_access", O(PathInt, _access)(name, 0) == 0 && P(PathInt, _access)(name, 6) == O(PathInt, _access)(name, 6));
+    struct _stat64 s64;
+    check("ok", "_stat64", O(Stat64, _stat64)(name, &s64) == 0 && s64.st_size == 3);
+    check("ok", "_chmod", O(PathInt, _chmod)(name, _S_IREAD | _S_IWRITE) == 0);
+    check("ok", "_utime64", O(Utime64, _utime64)(name, NULL) == 0);
+    char *pf = P(Fullpath, _fullpath)(NULL, "x", 0), *of = O(Fullpath, _fullpath)(NULL, "x", 0);
+    check("ok", "_fullpath", pf && of && !strcmp(pf, of));
+    free(pf);
+    free(of);
+    check("ok", "_mkdir", O(Path, _mkdir)(dir) == 0);
+    OS_ERR(_mkdir, EEXIST, 0, 183, O(Path, _mkdir)(dir));
+    // The file and the directory: two entries, then the end.
+    snprintf(spec, sizeof spec, "%smw_os2_name.*", tmpa);
+    oh = O(Findfirst, _findfirst64i32)(spec, &od), ph = P(Findfirst, _findfirst64i32)(spec, &pd);
+    check("ok", "_findfirst64i32", oh != -1 && ph != -1 && !strcmp(od.name, pd.name) && od.size == pd.size);
+    check("ok", "_findnext64i32", O(Findnext, _findnext64i32)(oh, &od) == 0 && P(Findnext, _findnext64i32)(ph, &pd) == 0 &&
+                                      !strcmp(od.name, pd.name));
+    OS_ERR(_findnext64i32.end, ENOENT, 0, 18, O(Findnext, _findnext64i32)(oh, &od));
+    if (oh != -1)
+        _findclose(oh);
+    if (ph != -1)
+        _findclose(ph);
+    RemoveDirectoryA(dir);
+    char t1[] = "mw_os2_XXXXXX", t2[] = "mw_os2_XXXXXX";
+    check("ok", "_mktemp_s", O(MktempS, _mktemp_s)(t1, sizeof t1) == 0 && P(MktempS, _mktemp_s)(t2, sizeof t2) == 0 &&
+                                 !strcmp(t1, t2));
+    check("ok", "_unlink", O(Path, _unlink)(name) == 0);
+    fd = -1;
+    check("ok", "_sopen_s", O(SopenS, _sopen_s)(&fd, name, _O_RDWR | _O_CREAT, 0x40, _S_IREAD | _S_IWRITE) == 0 &&
+                                fd >= 0 && _close(fd) == 0);
+    f = NULL;
+    check("ok", "fopen_s", O(FopenS, fopen_s)(&f, name, "r") == 0 && f);
+    check("ok", "freopen", f && (f = O(Freopen, freopen)(name, "r", f)) != NULL);
+    check("ok", "freopen_s", f && O(FreopenS, freopen_s)(&g, name, "r", f) == 0 && g == f);
+    if (f)
+        fclose(f);
+    f = O(Fsopen, _fsopen)(name, "r", 0x40);
+    check("ok", "_fsopen", f != NULL);
+    if (f)
+        fclose(f);
+    check("ok", "remove", O(Path, remove)(name) == 0);
+
+    OS_ERR(fopen, EINVAL, 1, 0, O(Fopen, fopen)(NULL, "r"));
+    OS_ERR(fopen.missing, ENOENT, 0, 2, O(Fopen, fopen)(missing, "r"));
+    OS_ERR(fopen_s, EINVAL, 1, 0, O(FopenS, fopen_s)(NULL, name, "r"));
+    OS_ERR(_fsopen, EINVAL, 1, 0, O(Fsopen, _fsopen)(NULL, "r", 0x40));
+    OS_ERR(freopen, EINVAL, 1, 0, O(Freopen, freopen)(name, "w", NULL));
+    OS_ERR(freopen_s, EINVAL, 1, 0, O(FreopenS, freopen_s)(NULL, name, "w", stdout));
+    OS_ERR(_sopen_s.missing, ENOENT, 0, 2, O(SopenS, _sopen_s)(&fd, missing, _O_RDONLY, 0x40, 0));
+    OS_ERR(_access, ENOENT, 0, 2, O(PathInt, _access)(missing, 0));
+    OS_ERR(_access.null, EINVAL, 1, 0, O(PathInt, _access)(NULL, 0));
+    OS_ERR(_stat64, ENOENT, 0, 2, O(Stat64, _stat64)(missing, &s64));
+    OS_ERR(_chmod, ENOENT, 0, 2, O(PathInt, _chmod)(missing, _S_IWRITE));
+    OS_ERR(_chmod.null, EINVAL, 1, 0, O(PathInt, _chmod)(NULL, _S_IWRITE));
+    OS_ERR(_unlink, ENOENT, 0, 2, O(Path, _unlink)(missing));
+    OS_ERR(remove, ENOENT, 0, 2, O(Path, remove)(missing));
+    // D204: _mkdir(NULL) is ERROR_PATH_NOT_FOUND, no handler.
+    OS_ERR(_mkdir.null, ENOENT, 0, 3, O(Path, _mkdir)(NULL));
+    OS_ERR(_utime64, EINVAL, 1, 0, O(Utime64, _utime64)(NULL, NULL));
+    OS_ERR(_utime64.missing, ENOENT, 0, 2, O(Utime64, _utime64)(missing, NULL));
+    OS_ERR(_mktemp_s, EINVAL, 1, 0, O(MktempS, _mktemp_s)(NULL, 4));
+    OS_ERR(_findfirst64i32, ENOENT, 0, 2, O(Findfirst, _findfirst64i32)(missing, &od));
+    OS_ERR(_findnext64i32, EINVAL, 1, 0, O(Findnext, _findnext64i32)(-1, &od));
+    {
+        char small[2];
+        OS_ERR(_fullpath, ERANGE, 0, 0, O(Fullpath, _fullpath)(small, "x", 2));
+    }
+    APP_ERR(_unlink, ENOENT, 0, P(Path, _unlink)(missing));
+    APP_ERR(fopen, EINVAL, 1, P(Fopen, fopen)(NULL, "r"));
+}
+
+typedef size_t (*Strftime)(char *, size_t, const char *, const struct tm *);
+typedef size_t (*Wcsftime)(wchar_t *, size_t, const wchar_t *, const struct tm *);
+
+static void strftimes(void) {
+    Setlocale psl = P(Setlocale, setlocale), osl = O(Setlocale, setlocale);
+    Strftime pf = P(Strftime, strftime), of = O(Strftime, strftime);
+    Wcsftime pw = P(Wcsftime, wcsftime), ow = O(Wcsftime, wcsftime);
+    // 2009-12-22 00:00:00, a Tuesday, standard time.
+    struct tm t = {0, 0, 0, 22, 11, 109, 2, 355, 0};
+    char pb[32] = "", ob[32] = "";
+    wchar_t pwb[32] = L"", owb[32] = L"";
+    // Inferred (D890): each formats in its own state's LC_TIME; English
+    // (United States) writes four-digit years in %x, "C" two.
+    psl(LC_ALL, "en-US");
+    check("os-time", "strftime.x", pf(pb, 32, "%x", &t) == 10 && !strcmp(pb, "12/22/2009") && of(ob, 32, "%x", &t) == 8 &&
+                                       !strcmp(ob, "12/22/09"));
+    check("os-time", "wcsftime.x", pw(pwb, 32, L"%x", &t) == 10 && !wcscmp(pwb, L"12/22/2009") &&
+                                       ow(owb, 32, L"%x", &t) == 8 && !wcscmp(owb, L"12/22/09"));
+    psl(LC_ALL, "C");
+    osl(LC_ALL, "en-US");
+    check("os-time", "strftime.x-os", of(ob, 32, "%x", &t) == 10 && pf(pb, 32, "%x", &t) == 8);
+    osl(LC_ALL, "C");
+    // Inferred (D890): %Z names the calling state's zone (r1 tz-* for the
+    // zones themselves). The OS table's TZ and the application's are put back.
+    char os_tz[64] = "", app_tz[64] = "";
+    const char *v = O(Getenv, getenv)("TZ");
+    if (v)
+        snprintf(os_tz, sizeof os_tz, "TZ=%s", v);
+    v = P(Getenv, getenv)("TZ");
+    if (v)
+        snprintf(app_tz, sizeof app_tz, "TZ=%s", v);
+    O(Putenv, _putenv)("TZ=QQQ3");
+    O(VoidVoid, _tzset)();
+    check("os-time", "strftime.Z", of(ob, 32, "%Z", &t) == 3 && !strcmp(ob, "QQQ") && pf(pb, 32, "%Z", &t) > 0 &&
+                                       strcmp(pb, "QQQ") != 0);
+    check("os-time", "wcsftime.Z", ow(owb, 32, L"%Z", &t) == 3 && !wcscmp(owb, L"QQQ"));
+    O(Putenv, _putenv)(os_tz[0] ? os_tz : "TZ=");
+    O(VoidVoid, _tzset)();
+    P(Putenv, _putenv)(app_tz[0] ? app_tz : "TZ=");
+    P(VoidVoid, _tzset)();
+    check("os-time", "tz.restored", is_a(O(Getenv, getenv)("TZ"), os_tz[0] ? os_tz + 3 : NULL) &&
+                                        is_a(P(Getenv, getenv)("TZ"), app_tz[0] ? app_tz + 3 : NULL));
+
+    check("ok", "strftime", pf(pb, 32, "%Y-%m-%d %H:%M", &t) == of(ob, 32, "%Y-%m-%d %H:%M", &t) && !strcmp(pb, ob) &&
+                                !strcmp(pb, "2009-12-22 00:00"));
+    check("ok", "wcsftime", pw(pwb, 32, L"%A %j", &t) == ow(owb, 32, L"%A %j", &t) && !wcscmp(pwb, owb) &&
+                                !wcscmp(pwb, L"Tuesday 356"));
+    OS_ERR(strftime, EINVAL, 1, 0, of(NULL, 32, "%x", &t));
+    OS_ERR(strftime.small, ERANGE, 0, 0, of(ob, 4, "%x", &t));
+    OS_ERR(strftime.tm, EINVAL, 1, 0, of(ob, 32, "%x", NULL));
+    OS_ERR(wcsftime, EINVAL, 1, 0, ow(NULL, 32, L"%x", &t));
+    OS_ERR(wcsftime.small, ERANGE, 0, 0, ow(owb, 4, L"%x", &t));
+    APP_ERR(strftime.small, ERANGE, 0, pf(pb, 4, "%x", &t));
+}
+
+static void narrow_argv(void) {
+    // r1 process-configure-narrow-argv 0, process-o-configure-narrow-argv 0,
+    // process-app-argv-after-twin other, process-argv-value other: the twin
+    // replaces the table the application's __p___argv returns.
+    int pr = P(IntOfInt, _configure_narrow_argv)(1);
+    char **before = *P(PArgv, __p___argv)();
+    int orr = O(IntOfInt, _configure_narrow_argv)(1);
+    char **after = *P(PArgv, __p___argv)();
+    int argc = *P(PInt, __p___argc)();
+    check("shared", "_configure_narrow_argv", pr == 0 && orr == 0 && before && after && after != before);
+    check("shared", "_configure_narrow_argv.table", *O(PArgv, __p___argv)() == after && argc >= 1 && after[0] &&
+                                                         after[argc] == NULL);
+    OS_ERR(_configure_narrow_argv, EINVAL, 1, 0, O(IntOfInt, _configure_narrow_argv)(7));
+    APP_ERR(_configure_narrow_argv, EINVAL, 1, P(IntOfInt, _configure_narrow_argv)(7));
+    check("shared", "_configure_narrow_argv.kept", *P(PArgv, __p___argv)() == after);
+}
+
 // --------------------------------------------- exit twins, in children (D888)
 
 typedef void (*ExitFn)(int);
@@ -2099,6 +2813,13 @@ int main(int argc, char **argv) {
     terminate_handlers();
     signal_table();
     fmodes();
+    mbcs();
+    mbstates();
+    printfs();
+    wide_streams();
+    narrow_names();
+    strftimes();
+    narrow_argv();
     exits();
 
     printf("m11_os_twins: %d checks, %d failures\n", checks, failures);

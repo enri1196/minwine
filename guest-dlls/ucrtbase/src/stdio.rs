@@ -120,10 +120,6 @@ impl Stream {
         RtlLeaveCriticalSection(self.lock_addr());
     }
 
-    fn ensure_buffer(&self) {
-        self.ensure_buffer_in(State::App);
-    }
-
     fn ensure_buffer_in(&self, st: State) {
         if self.base.load(R) != 0 || self.flags() & UNBUFFERED != 0 {
             return;
@@ -250,10 +246,6 @@ impl Stream {
         }
     }
 
-    fn start_reading(&self) -> bool {
-        self.start_reading_in(State::App)
-    }
-
     fn start_reading_in(&self, st: State) -> bool {
         let f = self.flags();
         if f & (READ | UPDATE) == 0 || (f & WRITING != 0 && f & UPDATE == 0) {
@@ -359,12 +351,12 @@ impl Stream {
     /// (an empty buffer starts again at its base); with one byte of room
     /// the first byte takes the pushback slot. False when the slot is
     /// already taken (its byte must come first), the stream is unbuffered,
-    /// or there is no room.
-    pub fn unread_wide(&self, c: u16) -> bool {
-        if !self.start_reading() || self.pushback.load(R) != 0 {
+    /// or there is no room. Errors are recorded in `st`.
+    pub fn unread_wide_in(&self, st: State, c: u16) -> bool {
+        if !self.start_reading_in(st) || self.pushback.load(R) != 0 {
             return false;
         }
-        self.ensure_buffer();
+        self.ensure_buffer_in(st);
         let base = self.base.load(R);
         if base == 0 || self.flags() & UNBUFFERED != 0 {
             return false;
@@ -500,7 +492,7 @@ pub fn with<T>(file: u64, fail: T, f: impl FnOnce(&Stream) -> T) -> T {
 }
 
 /// [`with`] with the check and the end of the call reporting in `st`.
-fn with_in<T>(st: State, file: u64, fail: T, f: impl FnOnce(&Stream) -> T) -> T {
+pub(crate) fn with_in<T>(st: State, file: u64, fail: T, f: impl FnOnce(&Stream) -> T) -> T {
     let Some(s) = checked_in(st, file) else { return fail };
     s.lock();
     let r = f(s);
@@ -804,47 +796,51 @@ fn ungetc_in(st: State, c: i32, file: u64) -> i32 {
 /// `WEOF`: `wint_t` is an `unsigned short`.
 const WEOF: u16 = 0xffff;
 
-/// `wint_t fputwc(wchar_t c, FILE *stream)`. A stream in binary mode takes
-/// the `wchar_t`'s two bytes, little-endian, unconverted (D767, native run
-/// 48496565596). A stream in ANSI text mode (minwine has no Unicode stream
-/// modes, D105) takes the character in the locale's code page, as `wctomb`
-/// converts it; one that does not map is `EILSEQ` and `WEOF` (D764).
-#[unsafe(no_mangle)]
-pub extern "C" fn fputwc(c: u16, file: u64) -> u16 {
-    with(file, WEOF, |s| put_wide(s, c))
+// The wide stream calls and their OS-mode twins (D888, D890): a stream in
+// ANSI text mode converts in the code page of the calling state's locale,
+// and the errors go to that state's `errno` and handler. The twins of
+// `fputwc`, `putwc`, `getwc`, `fgetwc` and `ungetwc` were aliases.
+
+fn fputwc_in(st: State, c: u16, file: u64) -> u16 {
+    with_in(st, file, WEOF, |s| put_wide(st, s, c))
 }
 
-/// `fputwc`'s write of `c` to the locked stream `s`: `c`, or `WEOF`.
-fn put_wide(s: &Stream, c: u16) -> u16 {
+twin! {
+    /// `wint_t fputwc(wchar_t c, FILE *stream)`. A stream in binary mode takes
+    /// the `wchar_t`'s two bytes, little-endian, unconverted (D767, native run
+    /// 48496565596). A stream in ANSI text mode (minwine has no Unicode stream
+    /// modes, D105) takes the character in the locale's code page, as `wctomb`
+    /// converts it; one that does not map is `EILSEQ` and `WEOF` (D764).
+    fputwc, _o_fputwc => fputwc_in(c: u16, file: u64) -> u16
+}
+
+/// `fputwc`'s write of `c` to the locked stream `s` in state `st`: `c`, or
+/// `WEOF`.
+fn put_wide(st: State, s: &Stream, c: u16) -> u16 {
     if s.binary() {
         let b = c.to_le_bytes();
-        return if s.write(b.as_ptr() as u64, 2) == 2 { c } else { WEOF };
+        return if s.write_in(st, b.as_ptr() as u64, 2) == 2 { c } else { WEOF };
     }
-    let Some((b, n)) = crate::locale::wide_to_mb(u32::from(c)) else {
-        errno::set(crate::errno::EILSEQ);
+    let Some((b, n)) = crate::locale::wide_to_mb_in(st, u32::from(c)) else {
+        errno::set_in(st, crate::errno::EILSEQ);
         return WEOF;
     };
-    if s.write(b.as_ptr() as u64, n as u64) == n as u64 { c } else { WEOF }
+    if s.write_in(st, b.as_ptr() as u64, n as u64) == n as u64 { c } else { WEOF }
 }
 
-/// `int fputws(const wchar_t *str, FILE *stream)` (D865, Learn "fputs,
-/// fputws"): each unit as `fputwc` writes it, under one lock; 0, or `EOF`
-/// at the first unit that fails. A NULL string or stream is an invalid
-/// parameter (`EINVAL`, `EOF`).
-#[unsafe(no_mangle)]
-pub extern "C" fn fputws(text: u64, file: u64) -> i32 {
+fn fputws_in(st: State, text: u64, file: u64) -> i32 {
     if text == 0 {
-        return invalid::fail(EOF);
+        return invalid::fail_in(st, EOF);
     }
     let p = GuestPtr::<u16>::new(text);
-    with(file, EOF, |s| {
+    with_in(st, file, EOF, |s| {
         let mut i = 0usize;
         loop {
             let c = p.add(i).read();
             if c == 0 {
                 return 0;
             }
-            if put_wide(s, c) == WEOF {
+            if put_wide(st, s, c) == WEOF {
                 return EOF;
             }
             i += 1;
@@ -852,31 +848,42 @@ pub extern "C" fn fputws(text: u64, file: u64) -> i32 {
     })
 }
 
-/// `wint_t putwc(wchar_t c, FILE *stream)`: `fputwc`.
-#[unsafe(no_mangle)]
-pub extern "C" fn putwc(c: u16, file: u64) -> u16 {
-    fputwc(c, file)
+twin! {
+    /// `int fputws(const wchar_t *str, FILE *stream)` (D865, Learn "fputs,
+    /// fputws"): each unit as `fputwc` writes it, under one lock; 0, or `EOF`
+    /// at the first unit that fails. A NULL string or stream is an invalid
+    /// parameter (`EINVAL`, `EOF`).
+    fputws, _o_fputws => fputws_in(text: u64, file: u64) -> i32
 }
 
-/// `wint_t getwc(FILE *stream)`. A stream in binary mode gives the next two
-/// bytes as one `wchar_t`, little-endian; `WEOF` at the end, a lone last
-/// byte included (D767, native run 48496565596). A stream in ANSI text
-/// mode gives one character of the locale's code page (a UTF-8 locale's
-/// whole sequence), converted as `mbtowc` does; `WEOF` at the end, and a
-/// sequence that does not convert is `EILSEQ` and `WEOF` (D764).
-#[unsafe(no_mangle)]
-pub extern "C" fn getwc(file: u64) -> u16 {
-    with(file, WEOF, get_wide)
+twin! {
+    /// `wint_t putwc(wchar_t c, FILE *stream)`: `fputwc`.
+    putwc, _o_putwc => fputwc_in(c: u16, file: u64) -> u16
 }
 
-/// `getwc`'s read from the locked stream `s`: a character, or `WEOF`.
-fn get_wide(s: &Stream) -> u16 {
+fn getwc_in(st: State, file: u64) -> u16 {
+    with_in(st, file, WEOF, |s| get_wide(st, s))
+}
+
+twin! {
+    /// `wint_t getwc(FILE *stream)`. A stream in binary mode gives the next two
+    /// bytes as one `wchar_t`, little-endian; `WEOF` at the end, a lone last
+    /// byte included (D767, native run 48496565596). A stream in ANSI text
+    /// mode gives one character of the locale's code page (a UTF-8 locale's
+    /// whole sequence), converted as `mbtowc` does; `WEOF` at the end, and a
+    /// sequence that does not convert is `EILSEQ` and `WEOF` (D764).
+    getwc, _o_getwc => getwc_in(file: u64) -> u16
+}
+
+/// `getwc`'s read from the locked stream `s` in state `st`: a character, or
+/// `WEOF`.
+fn get_wide(st: State, s: &Stream) -> u16 {
     if s.binary() {
-        let Some(lo) = s.read_byte() else { return WEOF };
-        let Some(hi) = s.read_byte() else { return WEOF };
+        let Some(lo) = s.read_byte_in(st) else { return WEOF };
+        let Some(hi) = s.read_byte_in(st) else { return WEOF };
         return u16::from_le_bytes([lo, hi]);
     }
-    let Some(first) = s.read_byte() else { return WEOF };
+    let Some(first) = s.read_byte_in(st) else { return WEOF };
     let mut bytes = [first, 0, 0, 0];
     let need = match first {
         0xc2..=0xdf => 2,
@@ -884,16 +891,16 @@ fn get_wide(s: &Stream) -> u16 {
         0xf0..=0xf4 => 4,
         _ => 1,
     };
-    let utf8 = crate::locale::state().get(2) == crt::locale::Locale::Utf8;
+    let utf8 = crate::locale::state_in(st).get(2) == crt::locale::Locale::Utf8;
     let mut n = 1;
     while utf8 && n < need {
-        match s.read_byte() {
+        match s.read_byte_in(st) {
             Some(b) => bytes[n] = b,
             None => break,
         }
         n += 1;
     }
-    match crate::locale::mb_to_wide(&bytes[..n]) {
+    match crate::locale::mb_to_wide_in(st, &bytes[..n]) {
         Some((units, count, _)) => {
             if count == 1 {
                 units[0]
@@ -902,27 +909,21 @@ fn get_wide(s: &Stream) -> u16 {
             }
         }
         None => {
-            errno::set(crate::errno::EILSEQ);
+            errno::set_in(st, crate::errno::EILSEQ);
             WEOF
         }
     }
 }
 
-/// `wchar_t *fgetws(wchar_t *str, int numChars, FILE *stream)` (D865, Learn
-/// "fgets, fgetws"): up to `numChars - 1` characters as `getwc` reads them,
-/// through the first newline, under one lock; NULL when nothing was read.
-/// A NULL string or stream, or `numChars <= 0`, is an invalid parameter
-/// (`EINVAL`, NULL).
-#[unsafe(no_mangle)]
-pub extern "C" fn fgetws(buffer: u64, n: i32, file: u64) -> u64 {
+fn fgetws_in(st: State, buffer: u64, n: i32, file: u64) -> u64 {
     if buffer == 0 || n <= 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
     let out = GuestPtr::<u16>::new(buffer);
-    with(file, 0, |s| {
+    with_in(st, file, 0, |s| {
         let mut i = 0u64;
         while i + 1 < n as u64 {
-            let c = get_wide(s);
+            let c = get_wide(st, s);
             if c == WEOF {
                 break;
             }
@@ -940,28 +941,39 @@ pub extern "C" fn fgetws(buffer: u64, n: i32, file: u64) -> u64 {
     })
 }
 
-/// `wint_t fgetwc(FILE *stream)`: `getwc` (mingw's `getwc` is this call).
-#[unsafe(no_mangle)]
-pub extern "C" fn fgetwc(file: u64) -> u16 {
-    getwc(file)
+twin! {
+    /// `wchar_t *fgetws(wchar_t *str, int numChars, FILE *stream)` (D865, Learn
+    /// "fgets, fgetws"): up to `numChars - 1` characters as `getwc` reads them,
+    /// through the first newline, under one lock; NULL when nothing was read.
+    /// A NULL string or stream, or `numChars <= 0`, is an invalid parameter
+    /// (`EINVAL`, NULL).
+    fgetws, _o_fgetws => fgetws_in(buffer: u64, n: i32, file: u64) -> u64
 }
 
-/// `wint_t ungetwc(wint_t c, FILE *stream)`. On a stream in binary mode
-/// the whole `wchar_t` goes back, so the next `getwc` returns it (D767,
-/// native run 48496565596; [`Stream::unread_wide`]). On a stream in ANSI
-/// text mode the character's bytes in the locale's code page go back;
-/// minwine keeps one pushed-back byte there, so a character of more than
-/// one byte is `WEOF` (D764).
-#[unsafe(no_mangle)]
-pub extern "C" fn ungetwc(c: u16, file: u64) -> u16 {
+twin! {
+    /// `wint_t fgetwc(FILE *stream)`: `getwc` (mingw's `getwc` is this call).
+    fgetwc, _o_fgetwc => getwc_in(file: u64) -> u16
+}
+
+fn ungetwc_in(st: State, c: u16, file: u64) -> u16 {
     if c == WEOF {
         return WEOF;
     }
     if stream(file).is_some_and(Stream::binary) {
-        return with(file, WEOF, |s| if s.unread_wide(c) { c } else { WEOF });
+        return with_in(st, file, WEOF, |s| if s.unread_wide_in(st, c) { c } else { WEOF });
     }
-    let Some((b, 1)) = crate::locale::wide_to_mb(u32::from(c)) else { return WEOF };
-    if ungetc(i32::from(b[0]), file) == EOF { WEOF } else { c }
+    let Some((b, 1)) = crate::locale::wide_to_mb_in(st, u32::from(c)) else { return WEOF };
+    if ungetc_in(st, i32::from(b[0]), file) == EOF { WEOF } else { c }
+}
+
+twin! {
+    /// `wint_t ungetwc(wint_t c, FILE *stream)`. On a stream in binary mode
+    /// the whole `wchar_t` goes back, so the next `getwc` returns it (D767,
+    /// native run 48496565596; [`Stream::unread_wide_in`]). On a stream in
+    /// ANSI text mode the character's bytes in the locale's code page go back;
+    /// minwine keeps one pushed-back byte there, so a character of more than
+    /// one byte is `WEOF` (D764).
+    ungetwc, _o_ungetwc => ungetwc_in(c: u16, file: u64) -> u16
 }
 
 fn fflush_in(st: State, file: u64) -> i32 {
@@ -1402,14 +1414,21 @@ fn open_shared(st: State, path: u64, mode: Mode, share: u32) -> u64 {
 /// A narrow path converted to UTF-16 with ACP or the selected UTF-8 locale, in a heap
 /// block the caller frees.
 pub fn widen(path: u64) -> u64 {
-    let n = MultiByteToWideChar(crate::locale::file_codepage(), 0, path, -1, 0, 0);
+    widen_in(State::App, path)
+}
+
+/// [`widen`] in CRT state `st`: the file code page of `st`'s locale, a
+/// failure recorded in `st` (D888, D890).
+pub fn widen_in(st: State, path: u64) -> u64 {
+    let cp = crate::locale::file_codepage_in(st);
+    let n = MultiByteToWideChar(cp, 0, path, -1, 0, 0);
     if n <= 0 {
-        lowio::set_os_error(GetLastError());
+        lowio::set_os_error_in(st, GetLastError());
         return 0;
     }
-    let w = heap::alloc(2 * n as u64, false);
+    let w = heap::alloc_in(st, 2 * n as u64, false);
     if w != 0 {
-        MultiByteToWideChar(crate::locale::file_codepage(), 0, path, -1, w, n);
+        MultiByteToWideChar(cp, 0, path, -1, w, n);
     }
     w
 }
@@ -1438,31 +1457,41 @@ twin! {
     _wfopen, _o__wfopen => wfopen_in(path: u64, mode: u64) -> u64
 }
 
-/// `FILE *fopen(const char *path, const char *mode)`
-#[unsafe(no_mangle)]
-pub extern "C" fn fopen(path: u64, mode: u64) -> u64 {
+// The narrow-name opens and their OS-mode twins (D888, D890): the twin
+// widens the name with the file code page of the OS locale, takes the OS
+// state's `_fmode` and reports in the OS state, into the one stream table.
+
+fn fopen_in(st: State, path: u64, mode: u64) -> u64 {
     if path == 0 || mode == 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
-    let Some(m) = narrow_mode(State::App, mode) else { return invalid::fail(0) };
-    let w = widen(path);
+    let Some(m) = narrow_mode(st, mode) else { return invalid::fail_in(st, 0) };
+    let w = widen_in(st, path);
     if w == 0 {
         return 0;
     }
-    let r = open(State::App, w, m);
+    let r = open(st, w, m);
     heap::release(w);
     r
 }
 
-/// `errno_t fopen_s(FILE **result, const char *path, const char *mode)`
-#[unsafe(no_mangle)]
-pub extern "C" fn fopen_s(result: u64, path: u64, mode: u64) -> i32 {
+twin! {
+    /// `FILE *fopen(const char *path, const char *mode)`
+    fopen, _o_fopen => fopen_in(path: u64, mode: u64) -> u64
+}
+
+fn fopen_s_in(st: State, result: u64, path: u64, mode: u64) -> i32 {
     if result == 0 {
-        return invalid::fail(EINVAL);
+        return invalid::fail_in(st, EINVAL);
     }
-    let f = fopen(path, mode);
+    let f = fopen_in(st, path, mode);
     ptr::write_u64(result, f);
-    if f == 0 { errno::get() } else { 0 }
+    if f == 0 { errno::get_in(st) } else { 0 }
+}
+
+twin! {
+    /// `errno_t fopen_s(FILE **result, const char *path, const char *mode)`
+    fopen_s, _o_fopen_s => fopen_s_in(result: u64, path: u64, mode: u64) -> i32
 }
 
 fn wfopen_s_in(st: State, result: u64, path: u64, mode: u64) -> i32 {
@@ -1493,22 +1522,25 @@ fn share_of(shflag: i32) -> Option<u32> {
     }
 }
 
-/// `FILE *_fsopen(const char *path, const char *mode, int shflag)`: `fopen`
-/// with the sharing `shflag` asks for (D182).
-#[unsafe(no_mangle)]
-pub extern "C" fn _fsopen(path: u64, mode: u64, shflag: i32) -> u64 {
+fn fsopen_in(st: State, path: u64, mode: u64, shflag: i32) -> u64 {
     if path == 0 || mode == 0 || ptr::read_u8(mode) == 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
-    let Some(m) = narrow_mode(State::App, mode) else { return invalid::fail(0) };
-    let Some(share) = share_of(shflag) else { return invalid::fail(0) };
-    let w = widen(path);
+    let Some(m) = narrow_mode(st, mode) else { return invalid::fail_in(st, 0) };
+    let Some(share) = share_of(shflag) else { return invalid::fail_in(st, 0) };
+    let w = widen_in(st, path);
     if w == 0 {
         return 0;
     }
-    let r = open_shared(State::App, w, m, share);
+    let r = open_shared(st, w, m, share);
     heap::release(w);
     r
+}
+
+twin! {
+    /// `FILE *_fsopen(const char *path, const char *mode, int shflag)`: `fopen`
+    /// with the sharing `shflag` asks for (D182).
+    _fsopen, _o__fsopen => fsopen_in(path: u64, mode: u64, shflag: i32) -> u64
 }
 
 fn wfsopen_in(st: State, path: u64, mode: u64, shflag: i32) -> u64 {
@@ -1532,22 +1564,27 @@ twin! {
 /// `path` into the same `FILE` (D182). On failure `*result` is NULL and the
 /// stream stays closed. D204 / run 42213276670: NULL path returns EBADF
 /// without the invalid-parameter handler (stream lifetime remains unverified).
-#[unsafe(no_mangle)]
-pub extern "C" fn freopen_s(result: u64, path: u64, mode: u64, file: u64) -> i32 {
+fn freopen_s_in(st: State, result: u64, path: u64, mode: u64, file: u64) -> i32 {
     if result == 0 {
-        return invalid::fail(EINVAL);
+        return invalid::fail_in(st, EINVAL);
     }
     ptr::write_u64(result, 0);
-    let e = reopen(State::App, path, mode, file, false);
+    let e = reopen(st, path, mode, file, false);
     if e == 0 {
         ptr::write_u64(result, file);
     }
     e
 }
 
+twin! {
+    /// `errno_t freopen_s(FILE **result, const char *path, const char *mode,
+    /// FILE *stream)`: see [`freopen_s_in`].
+    freopen_s, _o_freopen_s => freopen_s_in(result: u64, path: u64, mode: u64, file: u64) -> i32
+}
+
 /// `freopen_s` after `result`: 0 or the error in `st`, with a narrow or
-/// wide (`wide`) path and mode. Only the wide form reaches here in the OS
-/// state: a narrow name widens with the locale's file code page (D888).
+/// wide (`wide`) path and mode. A narrow name widens with the file code page
+/// of `st`'s locale (D888, D890).
 fn reopen(st: State, path: u64, mode: u64, file: u64, wide: bool) -> i32 {
     if mode == 0 || file == 0 {
         return invalid::fail_in(st, EINVAL);
@@ -1561,7 +1598,7 @@ fn reopen(st: State, path: u64, mode: u64, file: u64, wide: bool) -> i32 {
         return invalid::fail_in(st, EINVAL);
     };
     let Some(s) = checked_in(st, file) else { return EINVAL };
-    let w = if wide { path } else { widen(path) };
+    let w = if wide { path } else { widen_in(st, path) };
     if w == 0 {
         return errno::get_in(st);
     }
@@ -1604,10 +1641,14 @@ fn freopen_common(st: State, path: u64, mode: u64, file: u64, wide: bool) -> u64
     if reopen(st, path, mode, file, wide) == 0 { file } else { 0 }
 }
 
-/// `FILE *freopen(const char *path, const char *mode, FILE *stream)`
-#[unsafe(no_mangle)]
-pub extern "C" fn freopen(path: u64, mode: u64, file: u64) -> u64 {
-    freopen_common(State::App, path, mode, file, false)
+fn freopen_in(st: State, path: u64, mode: u64, file: u64) -> u64 {
+    freopen_common(st, path, mode, file, false)
+}
+
+twin! {
+    /// `FILE *freopen(const char *path, const char *mode, FILE *stream)`: the
+    /// twin reopens in the OS state's `_fmode` and file code page (D888, D890).
+    freopen, _o_freopen => freopen_in(path: u64, mode: u64, file: u64) -> u64
 }
 
 fn wfreopen_in(st: State, path: u64, mode: u64, file: u64) -> u64 {

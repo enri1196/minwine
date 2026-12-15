@@ -216,7 +216,68 @@ fn mb_cur_max_in(st: errno::State) -> i32 {
 }
 /// CRT paths use ACP for C and ANSI, UTF-8 only when explicitly selected.
 pub fn file_codepage() -> u32 {
-    if state().get(2) == Locale::Utf8 { 65001 } else { 0 }
+    file_codepage_in(errno::State::App)
+}
+
+/// [`file_codepage`] of CRT state `st`'s locale: a twin's narrow names
+/// convert in the OS locale (D888, D890).
+pub fn file_codepage_in(st: errno::State) -> u32 {
+    if state_in(st).get(2) == Locale::Utf8 { 65001 } else { 0 }
+}
+
+// ------------------------------------------------ the multibyte code page (D888, D890)
+
+/// `_setmbcp`'s code page of each CRT state ([`errno::State::index`]): 0
+/// (single-byte) at start in both (r1 `settings-app-mbcp 0`,
+/// `settings-os-mbcp 0`); neither state's `_setmbcp` reaches the other (r1
+/// `settings-os-mbcp-after-app-932 0`, `settings-app-mbcp-after-os-932`).
+static MBCP: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
+
+/// State `st`'s multibyte code page: 0, or a page `_setmbcp` accepted.
+pub fn mbcp_in(st: errno::State) -> u32 {
+    MBCP[st.index()].load(Ordering::Acquire)
+}
+
+/// `_MB_CP_SBCS`, `_MB_CP_OEM`, `_MB_CP_ANSI`, `_MB_CP_LOCALE`.
+const MB_CP_SBCS: i32 = 0;
+const MB_CP_OEM: i32 = -2;
+const MB_CP_ANSI: i32 = -3;
+const MB_CP_LOCALE: i32 = -4;
+
+twin! {
+    /// `int _setmbcp(int codepage)` (D890): `_MB_CP_SBCS`, `_MB_CP_OEM`,
+    /// `_MB_CP_ANSI`, `_MB_CP_LOCALE` (the state's `LC_CTYPE` page, 0 in
+    /// "C"), or a code page whose lead bytes minwine has (D210's double-byte
+    /// pages and its single-byte and UTF-8 pages); 0. Any other page is -1
+    /// with `EINVAL` and the setting unchanged. The twin sets the OS state's
+    /// own page (r1 `settings-os-setmbcp-932 0`).
+    _setmbcp, _o__setmbcp => setmbcp_in(codepage: i32) -> i32
+}
+
+fn setmbcp_in(st: errno::State, codepage: i32) -> i32 {
+    let cp = match codepage {
+        MB_CP_SBCS => 0,
+        MB_CP_OEM => crate::imports::GetOEMCP(),
+        MB_CP_ANSI => crate::imports::GetACP(),
+        MB_CP_LOCALE => codepage_in(st),
+        cp if cp > 3 && crt::classification::dbcs_lead_byte(cp as u32, 0).is_some() => cp as u32,
+        _ => {
+            errno::set_in(st, EINVAL);
+            return -1;
+        }
+    };
+    MBCP[st.index()].store(cp, Ordering::Release);
+    0
+}
+
+twin! {
+    /// `int _getmbcp(void)`: the state's multibyte code page, 0 for
+    /// single-byte (r1 `settings-app-mbcp 0`, `settings-os-mbcp 0`).
+    _getmbcp, _o__getmbcp => getmbcp_in() -> i32
+}
+
+fn getmbcp_in(st: errno::State) -> i32 {
+    mbcp_in(st) as i32
 }
 
 pub fn mb_to_wide(bytes: &[u8]) -> Option<([u16; 2], usize, usize)> {
@@ -407,7 +468,12 @@ fn wcstombs_in(st: errno::State, out: u64, src: u64, max: usize) -> usize {
 // ------------------------------------------------ restartable and bounded (D182)
 
 /// The internal `mbstate_t` objects used for a NULL state argument, one
-/// per function (Learn: "a static internal conversion state object").
+/// per function (Learn: "a static internal conversion state object"),
+/// shared by the plain function and its twin: the twin completes a UTF-8
+/// sequence the application's call left incomplete (r1 `locale-mbrtowc-split
+/// plain=-2 twin=1 char=0xe4`: C3 then A4 is U+00E4; `locale-mbrlen-split
+/// plain=-2 twin=1`; D890 corrects D888's reading). Each call converts in
+/// its own state's locale.
 static MBRTOWC_STATE: AtomicU64 = AtomicU64::new(0);
 static MBRLEN_STATE: AtomicU64 = AtomicU64::new(0);
 /// `wcrtomb`'s, by CRT state: the OS state has its own `mbstate_t`
@@ -433,11 +499,12 @@ fn store_pending(ps: u64, p: Pending) {
     field!(ps, MbState.state).write(0);
 }
 
-fn mbrtowc_at(out: u64, src: u64, n: u64, ps: u64) -> u64 {
+/// `mbrtowc` in CRT state `cs`: its `LC_CTYPE` locale, its `errno`.
+fn mbrtowc_at(cs: errno::State, out: u64, src: u64, n: u64, ps: u64) -> u64 {
     let (src, n) = if src == 0 { (c"".as_ptr() as u64, 1) } else { (src, n) };
     let mut st = load_pending(ps);
     let mut used = 0u64;
-    let ch = if state().get(2) == Locale::Utf8 {
+    let ch = if state_in(cs).get(2) == Locale::Utf8 {
         loop {
             if used == n {
                 store_pending(ps, st);
@@ -450,7 +517,7 @@ fn mbrtowc_at(out: u64, src: u64, n: u64, ps: u64) -> u64 {
                 Step::Incomplete => {}
                 Step::Invalid => {
                     store_pending(ps, Pending::default());
-                    errno::set(EILSEQ);
+                    errno::set_in(cs, EILSEQ);
                     return u64::MAX;
                 }
             }
@@ -460,8 +527,8 @@ fn mbrtowc_at(out: u64, src: u64, n: u64, ps: u64) -> u64 {
             return u64::MAX - 1;
         }
         used = 1;
-        let Some((units, _, _)) = mb_to_wide(&[ptr::read_u8(src)]) else {
-            errno::set(EILSEQ);
+        let Some((units, _, _)) = mb_to_wide_in(cs, &[ptr::read_u8(src)]) else {
+            errno::set_in(cs, EILSEQ);
             return u64::MAX;
         };
         u32::from(units[0])
@@ -474,34 +541,45 @@ fn mbrtowc_at(out: u64, src: u64, n: u64, ps: u64) -> u64 {
     if ch == 0 { 0 } else { used }
 }
 
-/// `size_t mbrtowc(wchar_t *wchar, const char *mbchar, size_t count, mbstate_t *mbstate)`
-#[unsafe(no_mangle)]
-pub extern "C" fn mbrtowc(out: u64, src: u64, n: u64, ps: u64) -> u64 {
-    mbrtowc_at(out, src, n, state_at(ps, &MBRTOWC_STATE))
+twin! {
+    /// `size_t mbrtowc(wchar_t *wchar, const char *mbchar, size_t count,
+    /// mbstate_t *mbstate)`: the twin converts in the OS locale and reports
+    /// in the OS state; the internal `mbstate_t` is the plain function's
+    /// (r1 `locale-mbrtowc-split`, D890).
+    mbrtowc, _o_mbrtowc => mbrtowc_in(out: u64, src: u64, n: u64, ps: u64) -> u64
+}
+
+fn mbrtowc_in(st: errno::State, out: u64, src: u64, n: u64, ps: u64) -> u64 {
+    mbrtowc_at(st, out, src, n, state_at(ps, &MBRTOWC_STATE))
 }
 
 static MBSRTOWCS_STATE: AtomicU64 = AtomicU64::new(0);
 
-/// `size_t mbsrtowcs(wchar_t *wcstr, const char **mbstr, size_t count,
-/// mbstate_t *mbstate)` (D764): `mbrtowc` character by character from
-/// `*mbstr`. At the terminator `*mbstr` becomes NULL; when `count` wide
-/// characters are stored first it points past the last one converted. A
-/// NULL `wcstr` only counts (and leaves `*mbstr`). `(size_t)-1` and
-/// `EILSEQ` for a sequence that does not convert.
-#[unsafe(no_mangle)]
-pub extern "C" fn mbsrtowcs(out: u64, src: u64, count: u64, ps: u64) -> u64 {
+twin! {
+    /// `size_t mbsrtowcs(wchar_t *wcstr, const char **mbstr, size_t count,
+    /// mbstate_t *mbstate)` (D764): `mbrtowc` character by character from
+    /// `*mbstr`. At the terminator `*mbstr` becomes NULL; when `count` wide
+    /// characters are stored first it points past the last one converted. A
+    /// NULL `wcstr` only counts (and leaves `*mbstr`). `(size_t)-1` and
+    /// `EILSEQ` for a sequence that does not convert. The twin was an alias;
+    /// it converts in the OS locale and reports in the OS state now, over
+    /// the one internal `mbstate_t` (inferred from r1's `mbrtowc`, D890).
+    mbsrtowcs, _o_mbsrtowcs => mbsrtowcs_in(out: u64, src: u64, count: u64, ps: u64) -> u64
+}
+
+fn mbsrtowcs_in(st: errno::State, out: u64, src: u64, count: u64, ps: u64) -> u64 {
     if src == 0 {
-        return crate::invalid::fail(u64::MAX);
+        return crate::invalid::fail_in(st, u64::MAX);
     }
     let ps = state_at(ps, &MBSRTOWCS_STATE);
     let mut at = ptr::read_u64(src);
     if at == 0 {
-        return crate::invalid::fail(u64::MAX);
+        return crate::invalid::fail_in(st, u64::MAX);
     }
     let mut n = 0u64;
     while out == 0 || n < count {
         let mut unit = 0u16;
-        let used = mbrtowc_at(ptr::addr_of(&mut unit), at, u64::MAX, ps);
+        let used = mbrtowc_at(st, ptr::addr_of(&mut unit), at, u64::MAX, ps);
         if used == u64::MAX {
             if out != 0 {
                 ptr::write_u64(src, at);
@@ -592,11 +670,16 @@ fn wcsrtombs_in(st: errno::State, out: u64, src: u64, count: u64, ps: u64) -> u6
     }
 }
 
-/// `size_t mbrlen(const char *str, size_t count, mbstate_t *mbstate)`:
-/// `mbrtowc(NULL, str, count, mbstate)` with its own internal state.
-#[unsafe(no_mangle)]
-pub extern "C" fn mbrlen(src: u64, n: u64, ps: u64) -> u64 {
-    mbrtowc_at(0, src, n, state_at(ps, &MBRLEN_STATE))
+twin! {
+    /// `size_t mbrlen(const char *str, size_t count, mbstate_t *mbstate)`:
+    /// `mbrtowc(NULL, str, count, mbstate)` with its own internal state,
+    /// which the twin shares (r1 `locale-mbrlen-split plain=-2 twin=1`,
+    /// D890).
+    mbrlen, _o_mbrlen => mbrlen_in(src: u64, n: u64, ps: u64) -> u64
+}
+
+fn mbrlen_in(st: errno::State, src: u64, n: u64, ps: u64) -> u64 {
+    mbrtowc_at(st, 0, src, n, state_at(ps, &MBRLEN_STATE))
 }
 
 twin! {

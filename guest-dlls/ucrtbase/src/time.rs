@@ -445,27 +445,28 @@ impl calendar::Output for ProgramBuffer {
     }
 }
 
-/// `strftime` into `buf` of `size` bytes; 0 when the result and its
-/// terminator do not fit.
-fn ftime(buf: u64, size: u64, format: u64, tm: u64) -> u64 {
+/// `strftime` into `buf` of `size` bytes in CRT state `st`: its `LC_TIME`
+/// locale, its time zone and zone names (D888, D890), its `errno` and
+/// handler; 0 when the result and its terminator do not fit.
+fn ftime(st: State, buf: u64, size: u64, format: u64, tm: u64) -> u64 {
     if buf == 0 || size == 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
     ptr::write_u8(buf, 0);
     if format == 0 || tm == 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
     let t = read_tm(tm);
-    let z = zone();
-    let locale = match crate::locale::state().get(5) {
+    let z = zone_in(st);
+    let locale = match crate::locale::state_in(st).get(5) {
         crt::locale::Locale::C => TimeLocale::C,
         _ => TimeLocale::EnglishUs,
     };
     let cx = Context {
         locale,
         zone: &z,
-        std_name: crate::ptr::cstr(name_addr(State::App, 0)),
-        dst_name: crate::ptr::cstr(name_addr(State::App, 1)),
+        std_name: crate::ptr::cstr(name_addr(st, 0)),
+        dst_name: crate::ptr::cstr(name_addr(st, 1)),
     };
     let size = size.min(i32::MAX as u64) as usize;
     let mut out = ProgramBuffer { at: GuestPtr::new(buf), len: size - 1 };
@@ -476,44 +477,48 @@ fn ftime(buf: u64, size: u64, format: u64, tm: u64) -> u64 {
         }
         Err(FtimeError::Full) => {
             ptr::write_u8(buf, 0);
-            errno::set(ERANGE);
+            errno::set_in(st, ERANGE);
             0
         }
         Err(FtimeError::Invalid) => {
             ptr::write_u8(buf, 0);
-            invalid::fail(0)
+            invalid::fail_in(st, 0)
         }
     }
 }
 
-/// `size_t strftime(char *dest, size_t maxsize, const char *format, const
-/// struct tm *timeptr)`
-#[unsafe(no_mangle)]
-pub extern "C" fn strftime(buf: u64, size: u64, format: u64, tm: u64) -> u64 {
-    ftime(buf, size, format, tm)
+twin! {
+    /// `size_t strftime(char *dest, size_t maxsize, const char *format, const
+    /// struct tm *timeptr)`: the twin formats in the OS state's `LC_TIME`
+    /// locale and time zone (D888, D890).
+    strftime, _o_strftime => ftime(buf: u64, size: u64, format: u64, tm: u64) -> u64
 }
 
-/// `size_t wcsftime(wchar_t *dest, size_t maxsize, const wchar_t *format,
-/// const struct tm *timeptr)` (D764): `strftime`'s conversions, one at a
-/// time, their text widened from the ANSI code page (the zone names'); the
-/// format's other characters are copied as they are. 0 when the result and
-/// its terminator do not fit (`ERANGE`), as `strftime`.
-#[unsafe(no_mangle)]
-pub extern "C" fn wcsftime(buf: u64, size: u64, format: u64, tm: u64) -> u64 {
+twin! {
+    /// `size_t wcsftime(wchar_t *dest, size_t maxsize, const wchar_t *format,
+    /// const struct tm *timeptr)` (D764): `strftime`'s conversions, one at a
+    /// time, their text widened from the ANSI code page (the zone names'); the
+    /// format's other characters are copied as they are. 0 when the result and
+    /// its terminator do not fit (`ERANGE`), as `strftime`. The twin was an
+    /// alias; it formats as `_o_strftime` does now (D888, D890).
+    wcsftime, _o_wcsftime => wcsftime_in(buf: u64, size: u64, format: u64, tm: u64) -> u64
+}
+
+fn wcsftime_in(st: State, buf: u64, size: u64, format: u64, tm: u64) -> u64 {
     if buf == 0 || size == 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
     let out = GuestPtr::<u16>::new(buf);
     out.write(0);
     if format == 0 || tm == 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
     let cap = size.min(i32::MAX as u64);
     let fmt = GuestPtr::<u16>::new(format);
     let (mut i, mut n) = (0usize, 0u64);
     let full = || {
         out.write(0);
-        errno::set(ERANGE);
+        errno::set_in(st, ERANGE);
         0
     };
     loop {
@@ -551,11 +556,11 @@ pub extern "C" fn wcsftime(buf: u64, size: u64, format: u64, tm: u64) -> u64 {
         let mut narrow = [0u8; 256];
         // errno tells an empty conversion (a blank zone name) from a
         // failure; the caller's value stays when there is none.
-        let saved = errno::get();
-        errno::set(0);
-        let m = ftime(ptr::addr_of(&mut narrow), narrow.len() as u64, spec.as_ptr() as u64, tm);
-        match errno::get() {
-            0 => errno::set(saved),
+        let saved = errno::get_in(st);
+        errno::set_in(st, 0);
+        let m = ftime(st, ptr::addr_of(&mut narrow), narrow.len() as u64, spec.as_ptr() as u64, tm);
+        match errno::get_in(st) {
+            0 => errno::set_in(st, saved),
             ERANGE => return full(),
             _ => {
                 out.write(0);

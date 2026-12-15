@@ -14,7 +14,7 @@ use guest_common::ptr::{self, GuestPtr, GuestSlice};
 use nt_types::abi::{FileTime, Win32FindDataW};
 
 use crate::errno::{self, EACCES, EBADF, EINVAL, ENOENT, ENOMEM, ERANGE, State};
-use crate::files::{stat_wide, wide_result, with_wide};
+use crate::files::{stat_wide, wide_result, with_wide_in};
 use crate::imports::{
     CreateDirectoryW, DuplicateHandle, FindClose, FindFirstFileW, FindNextFileW, GetCurrentDirectoryW,
     GetCurrentProcess, GetFileAttributesW, GetLastError, LockFile, RemoveDirectoryW, SetFileAttributesW, SetLastError,
@@ -72,16 +72,22 @@ fn wmkdir_in(st: State, path: u64) -> i32 {
     os(st, CreateDirectoryW(path, 0))
 }
 
-/// `int _mkdir(const char *dirname)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _mkdir(path: u64) -> i32 {
+fn mkdir_in(st: State, path: u64) -> i32 {
     if path == 0 {
         // D204 / run 42213276670: no invalid-parameter callback.
         SetLastError(3);
-        lowio::set_os_error(3);
+        lowio::set_os_error_in(st, 3);
         return -1;
     }
-    with_wide(path, -1, |w| os(State::App, CreateDirectoryW(w, 0)))
+    with_wide_in(st, path, -1, |w| os(st, CreateDirectoryW(w, 0)))
+}
+
+// The narrow-name calls below and their OS-mode twins (D888, D890): the
+// twin converts the name in the OS locale and reports in the OS state.
+
+twin! {
+    /// `int _mkdir(const char *dirname)`
+    _mkdir, _o__mkdir => mkdir_in(path: u64) -> i32
 }
 
 twin! {
@@ -127,12 +133,16 @@ fn wchmod_in(st: State, path: u64, pmode: i32) -> i32 {
 /// `int _chmod(const char *filename, int pmode)` (D796): `_wchmod` of the
 /// name converted as every narrow name is; NULL is an invalid parameter
 /// (Learn "_chmod, _wchmod": -1 with `EINVAL`).
-#[unsafe(no_mangle)]
-pub extern "C" fn _chmod(path: u64, pmode: i32) -> i32 {
+fn chmod_in(st: State, path: u64, pmode: i32) -> i32 {
     if path == 0 {
-        return invalid::fail(-1);
+        return invalid::fail_in(st, -1);
     }
-    with_wide(path, -1, |w| _wchmod(w, pmode))
+    with_wide_in(st, path, -1, |w| wchmod_in(st, w, pmode))
+}
+
+twin! {
+    /// `int _chmod(const char *filename, int pmode)`: see [`chmod_in`].
+    _chmod, _o__chmod => chmod_in(path: u64, pmode: i32) -> i32
 }
 
 /// `wchar_t *_wgetcwd(wchar_t *buffer, int maxlen)`: with a NULL buffer, a
@@ -215,9 +225,10 @@ fn time_of(t: FileTime) -> i64 {
 }
 
 /// Fill a `_finddata64i32_t` from a `WIN32_FIND_DATAW`; the name in the
-/// file-name code page (ANSI, or UTF-8 in a UTF-8 locale). Field by field:
-/// neither the hole after `attrib` nor the name past its NUL is written.
-fn fill(out: u64, data: &mut Win32FindDataW) -> bool {
+/// file-name code page of `st`'s locale (ANSI, or UTF-8 in a UTF-8 locale).
+/// Field by field: neither the hole after `attrib` nor the name past its NUL
+/// is written.
+fn fill(st: State, out: u64, data: &mut Win32FindDataW) -> bool {
     let o = GuestPtr::<Finddata64i32>::new(out);
     let a = data.file_attributes;
     field!(o, Finddata64i32.attrib).write(if a == FILE_ATTRIBUTE_NORMAL { 0 } else { a });
@@ -227,57 +238,67 @@ fn fill(out: u64, data: &mut Win32FindDataW) -> bool {
     field!(o, Finddata64i32.size).write(data.file_size_low);
     let name = field!(GuestPtr::of(data), Win32FindDataW.file_name).addr();
     let to = GuestSlice::from(field!(o, Finddata64i32.name));
-    let cp = crate::locale::file_codepage();
+    let cp = crate::locale::file_codepage_in(st);
     WideCharToMultiByte(cp, 0, name, -1, to.ptr().addr(), to.len() as i32, 0, 0) > 0
 }
 
-/// Learn's `errno` for a failed search: no match is `ENOENT`.
-fn search_error() {
+/// Learn's `errno` for a failed search, in `st`: no match is `ENOENT`.
+fn search_error(st: State) {
     let e = GetLastError();
-    lowio::set_os_error(e);
-    errno::set(match e {
-        2 | 3 | 18 => ENOENT,
-        8 => ENOMEM,
-        _ => EINVAL,
-    });
+    lowio::set_os_error_in(st, e);
+    errno::set_in(
+        st,
+        match e {
+            2 | 3 | 18 => ENOENT,
+            8 => ENOMEM,
+            _ => EINVAL,
+        },
+    );
 }
 
-/// `intptr_t _findfirst64i32(const char *filespec, struct _finddata64i32_t *fileinfo)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _findfirst64i32(spec: u64, out: u64) -> i64 {
+fn findfirst64i32_in(st: State, spec: u64, out: u64) -> i64 {
     if spec == 0 || out == 0 {
-        return invalid::fail(-1);
+        return invalid::fail_in(st, -1);
     }
     let mut data = Win32FindDataW::default();
-    let h = with_wide(spec, INVALID_HANDLE, |w| FindFirstFileW(w, ptr::addr_of(&mut data)));
+    let h = with_wide_in(st, spec, INVALID_HANDLE, |w| FindFirstFileW(w, ptr::addr_of(&mut data)));
     if h == INVALID_HANDLE {
-        search_error();
+        search_error(st);
         return -1;
     }
-    if !fill(out, &mut data) {
+    if !fill(st, out, &mut data) {
         FindClose(h);
-        errno::set(EINVAL);
+        errno::set_in(st, EINVAL);
         return -1;
     }
     h as i64
 }
 
-/// `int _findnext64i32(intptr_t handle, struct _finddata64i32_t *fileinfo)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _findnext64i32(handle: i64, out: u64) -> i32 {
+twin! {
+    /// `intptr_t _findfirst64i32(const char *filespec, struct _finddata64i32_t *fileinfo)`:
+    /// the twin converts the pattern and the names in the OS locale (D890).
+    _findfirst64i32, _o__findfirst64i32 => findfirst64i32_in(spec: u64, out: u64) -> i64
+}
+
+fn findnext64i32_in(st: State, handle: i64, out: u64) -> i32 {
     if out == 0 || handle == -1 {
-        return invalid::fail(-1);
+        return invalid::fail_in(st, -1);
     }
     let mut data = Win32FindDataW::default();
     if FindNextFileW(handle as u64, ptr::addr_of(&mut data)) == 0 {
-        search_error();
+        search_error(st);
         return -1;
     }
-    if !fill(out, &mut data) {
-        errno::set(EINVAL);
+    if !fill(st, out, &mut data) {
+        errno::set_in(st, EINVAL);
         return -1;
     }
     0
+}
+
+twin! {
+    /// `int _findnext64i32(intptr_t handle, struct _finddata64i32_t *fileinfo)`
+    _findnext64i32, _o__findnext64i32 => findnext64i32_in(handle: i64, out: u64) -> i32
 }
 
 twin! {

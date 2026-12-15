@@ -543,38 +543,52 @@ fn strupr_in(st: State, s: u64) -> u64 {
     map_case_in_place(st, s, true)
 }
 
-/// `int _ismbblead(unsigned int c)` (D435): nonzero (1) for a lead byte of
-/// the multibyte code page, which UCRT sets to the ANSI code page at
-/// startup ("Code pages", Learn); `_setmbcp` is not provided, so it stays
-/// that.
-#[unsafe(no_mangle)]
-pub extern "C" fn _ismbblead(c: u32) -> i32 {
-    i32::from(crt::classification::mbb_lead(crate::imports::GetACP(), c))
+// The multibyte-code-page functions and their OS-mode twins (D888, D890):
+// each reads its CRT state's own `_setmbcp` page (`locale::mbcp_in`), maps
+// single bytes through that state's `tolower`/`toupper`, and reports
+// through that state's `errno` and handler.
+
+twin! {
+    /// `int _ismbblead(unsigned int c)` (D435, D890): nonzero (1) for a lead
+    /// byte of the state's multibyte code page, 0 (single-byte) at start (r1
+    /// `settings-app-ismbblead-81 0`); after `_setmbcp(932)` 0x81 leads for
+    /// the application and not for the OS state (r1
+    /// `settings-app-ismbblead-81-932 1`,
+    /// `settings-os-ismbblead-81-after-app-932 0`).
+    _ismbblead, _o__ismbblead => ismbblead_in(c: u32) -> i32
 }
 
-/// Whether byte `b` leads a two-byte character of the multibyte code page
-/// (`_ismbblead`'s page, D435).
-fn mb_lead(b: u8) -> bool {
-    crt::classification::mbb_lead(crate::imports::GetACP(), u32::from(b))
+fn ismbblead_in(st: State, c: u32) -> i32 {
+    i32::from(crt::classification::mbb_lead(crate::locale::mbcp_in(st), c))
 }
 
-/// `unsigned char *_mbschr(const unsigned char *str, unsigned int c)`
-/// (D796), Learn "strchr, wcschr, _mbschr": the first character equal to
-/// `c` (a lead byte and its trail byte as `lead << 8 | trail`), the
-/// terminator included; NULL when there is none. A NULL string is an
-/// invalid parameter (NULL, `EINVAL`). A lead byte followed by the
-/// terminator ends the search with NULL (inferred: an incomplete character
-/// matches nothing).
-#[unsafe(no_mangle)]
-pub extern "C" fn _mbschr(s: u64, c: u32) -> u64 {
+/// The lead-byte test of state `st`'s multibyte code page (`_ismbblead`'s).
+fn mb_lead(st: State) -> impl Fn(u8) -> bool + Copy {
+    let cp = crate::locale::mbcp_in(st);
+    move |b| crt::classification::mbb_lead(cp, u32::from(b))
+}
+
+twin! {
+    /// `unsigned char *_mbschr(const unsigned char *str, unsigned int c)`
+    /// (D796), Learn "strchr, wcschr, _mbschr": the first character equal to
+    /// `c` (a lead byte and its trail byte as `lead << 8 | trail`), the
+    /// terminator included; NULL when there is none. A NULL string is an
+    /// invalid parameter (NULL, `EINVAL`). A lead byte followed by the
+    /// terminator ends the search with NULL (inferred: an incomplete character
+    /// matches nothing).
+    _mbschr, _o__mbschr => mbschr_in(s: u64, c: u32) -> u64
+}
+
+fn mbschr_in(st: State, s: u64, c: u32) -> u64 {
     if s == 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
+    let lead = mb_lead(st);
     let p = GuestPtr::<u8>::new(s);
     let mut i = 0usize;
     loop {
         let b = p.add(i).read();
-        if b != 0 && mb_lead(b) {
+        if b != 0 && lead(b) {
             let trail = p.add(i + 1).read();
             if trail == 0 {
                 return 0;
@@ -595,19 +609,23 @@ pub extern "C" fn _mbschr(s: u64, c: u32) -> u64 {
     }
 }
 
-/// `unsigned char *_mbsnbcpy(unsigned char *dest, const unsigned char
-/// *src, size_t count)` (D796), Learn "_mbsnbcpy, _mbsnbcpy_l": copies
-/// `count` bytes of `src`; as `strncpy` (`_tcsncpy`'s mapping) a shorter
-/// source is padded with NULs to `count` and a longer one is not
-/// terminated. A two-byte character that `count` would split is not
-/// copied: its lead byte becomes a NUL (inferred; Learn only says the
-/// function recognizes multibyte characters). A NULL pointer is an invalid
-/// parameter (NULL, `EINVAL`).
-#[unsafe(no_mangle)]
-pub extern "C" fn _mbsnbcpy(dst: u64, src: u64, count: u64) -> u64 {
+twin! {
+    /// `unsigned char *_mbsnbcpy(unsigned char *dest, const unsigned char
+    /// *src, size_t count)` (D796), Learn "_mbsnbcpy, _mbsnbcpy_l": copies
+    /// `count` bytes of `src`; as `strncpy` (`_tcsncpy`'s mapping) a shorter
+    /// source is padded with NULs to `count` and a longer one is not
+    /// terminated. A two-byte character that `count` would split is not
+    /// copied: its lead byte becomes a NUL (inferred; Learn only says the
+    /// function recognizes multibyte characters). A NULL pointer is an invalid
+    /// parameter (NULL, `EINVAL`).
+    _mbsnbcpy, _o__mbsnbcpy => mbsnbcpy_in(dst: u64, src: u64, count: u64) -> u64
+}
+
+fn mbsnbcpy_in(st: State, dst: u64, src: u64, count: u64) -> u64 {
     if dst == 0 || src == 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
+    let lead = mb_lead(st);
     let (d, s) = (GuestPtr::<u8>::new(dst), GuestPtr::<u8>::new(src));
     let count = count as usize;
     let mut i = 0usize;
@@ -616,7 +634,7 @@ pub extern "C" fn _mbsnbcpy(dst: u64, src: u64, count: u64) -> u64 {
         if b == 0 {
             break;
         }
-        if mb_lead(b) {
+        if lead(b) {
             let trail = s.add(i + 1).read();
             if i + 1 == count || trail == 0 {
                 // The character does not fit, or is incomplete.
@@ -640,9 +658,9 @@ pub extern "C" fn _mbsnbcpy(dst: u64, src: u64, count: u64) -> u64 {
 // ------------------------------------- multibyte strings (D865, mfc140u.dll)
 //
 // `crt::mbstring` decides over the bytes up to the terminator, the lead
-// bytes `mb_lead`'s (the multibyte code page, D435); single bytes map
-// through the locale's `tolower` and `toupper`. The functions that Learn
-// says validate their parameters treat NULL as an invalid parameter
+// bytes `mb_lead`'s (the state's multibyte code page, D435, D890); single
+// bytes map through the state's `tolower` and `toupper`. The functions that
+// Learn says validate their parameters treat NULL as an invalid parameter
 // (`EINVAL`).
 
 /// A guest string, changed in place.
@@ -657,157 +675,185 @@ impl crt::mbstring::Bytes for GuestBytes {
     }
 }
 
-fn lower_byte(b: u8) -> u8 {
-    tolower(i32::from(b)) as u8
+/// Byte `b` through state `st`'s `tolower` (`upper` false) or `toupper`.
+fn case_of(st: State, b: u8, upper: bool) -> u8 {
+    let c = i32::from(b);
+    (if upper { toupper_in(st, c) } else { tolower_in(st, c) }) as u8
 }
 
-fn upper_byte(b: u8) -> u8 {
-    toupper(i32::from(b)) as u8
+twin! {
+    /// `size_t _mbsspn(const unsigned char *str, const unsigned char
+    /// *strCharSet)`: NULL is `EINVAL` and 0 (Learn).
+    _mbsspn, _o__mbsspn => mbsspn_in(s: u64, set: u64) -> u64
 }
 
-/// `size_t _mbsspn(const unsigned char *str, const unsigned char
-/// *strCharSet)`: NULL is `EINVAL` and 0 (Learn).
-#[unsafe(no_mangle)]
-pub extern "C" fn _mbsspn(s: u64, set: u64) -> u64 {
+fn mbsspn_in(st: State, s: u64, set: u64) -> u64 {
     if s == 0 || set == 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
-    crt::mbstring::spn(cstr(s), cstr(set), mb_lead) as u64
+    crt::mbstring::spn(cstr(s), cstr(set), mb_lead(st)) as u64
 }
 
-/// `size_t _mbscspn(const unsigned char *str, const unsigned char
-/// *strCharSet)`: NULL is `EINVAL` and 0 (Learn "strcspn, ...: _mbscspn
-/// validates").
-#[unsafe(no_mangle)]
-pub extern "C" fn _mbscspn(s: u64, set: u64) -> u64 {
+twin! {
+    /// `size_t _mbscspn(const unsigned char *str, const unsigned char
+    /// *strCharSet)`: NULL is `EINVAL` and 0 (Learn "strcspn, ...: _mbscspn
+    /// validates").
+    _mbscspn, _o__mbscspn => mbscspn_in(s: u64, set: u64) -> u64
+}
+
+fn mbscspn_in(st: State, s: u64, set: u64) -> u64 {
     if s == 0 || set == 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
-    crt::mbstring::cspn(cstr(s), cstr(set), mb_lead) as u64
+    crt::mbstring::cspn(cstr(s), cstr(set), mb_lead(st)) as u64
 }
 
-/// `unsigned char *_mbspbrk(const unsigned char *str, const unsigned char
-/// *strCharSet)`: NULL is `EINVAL` and NULL (Learn).
-#[unsafe(no_mangle)]
-pub extern "C" fn _mbspbrk(s: u64, set: u64) -> u64 {
+twin! {
+    /// `unsigned char *_mbspbrk(const unsigned char *str, const unsigned char
+    /// *strCharSet)`: NULL is `EINVAL` and NULL (Learn).
+    _mbspbrk, _o__mbspbrk => mbspbrk_in(s: u64, set: u64) -> u64
+}
+
+fn mbspbrk_in(st: State, s: u64, set: u64) -> u64 {
     if s == 0 || set == 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
-    crt::mbstring::pbrk(cstr(s), cstr(set), mb_lead).map_or(0, |i| s + i as u64)
+    crt::mbstring::pbrk(cstr(s), cstr(set), mb_lead(st)).map_or(0, |i| s + i as u64)
 }
 
-/// `unsigned char *_mbsrchr(const unsigned char *str, unsigned int c)`: the
-/// last character equal to `c` (a double-byte one as `lead << 8 | trail`),
-/// 0 the terminator; NULL is `EINVAL` and NULL (Learn).
-#[unsafe(no_mangle)]
-pub extern "C" fn _mbsrchr(s: u64, c: u32) -> u64 {
+twin! {
+    /// `unsigned char *_mbsrchr(const unsigned char *str, unsigned int c)`: the
+    /// last character equal to `c` (a double-byte one as `lead << 8 | trail`),
+    /// 0 the terminator; NULL is `EINVAL` and NULL (Learn).
+    _mbsrchr, _o__mbsrchr => mbsrchr_in(s: u64, c: u32) -> u64
+}
+
+fn mbsrchr_in(st: State, s: u64, c: u32) -> u64 {
     if s == 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
-    crt::mbstring::rchr(cstr(s), c, mb_lead).map_or(0, |i| s + i as u64)
+    crt::mbstring::rchr(cstr(s), c, mb_lead(st)).map_or(0, |i| s + i as u64)
 }
 
-/// `unsigned char *_mbsstr(const unsigned char *str, const unsigned char
-/// *strSearch)`: a match starts on a character; NULL is `EINVAL` and NULL
-/// (Learn).
-#[unsafe(no_mangle)]
-pub extern "C" fn _mbsstr(s: u64, sub: u64) -> u64 {
+twin! {
+    /// `unsigned char *_mbsstr(const unsigned char *str, const unsigned char
+    /// *strSearch)`: a match starts on a character; NULL is `EINVAL` and NULL
+    /// (Learn).
+    _mbsstr, _o__mbsstr => mbsstr_in(s: u64, sub: u64) -> u64
+}
+
+fn mbsstr_in(st: State, s: u64, sub: u64) -> u64 {
     if s == 0 || sub == 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
-    crt::mbstring::find(cstr(s), cstr(sub), mb_lead).map_or(0, |i| s + i as u64)
+    crt::mbstring::find(cstr(s), cstr(sub), mb_lead(st)).map_or(0, |i| s + i as u64)
 }
 
-/// `int _mbscmp(const unsigned char *string1, const unsigned char
-/// *string2)`: by character value; NULL is `EINVAL` and `_NLSCMPERROR`
-/// (Learn).
-#[unsafe(no_mangle)]
-pub extern "C" fn _mbscmp(a: u64, b: u64) -> i32 {
+twin! {
+    /// `int _mbscmp(const unsigned char *string1, const unsigned char
+    /// *string2)`: by character value; NULL is `EINVAL` and `_NLSCMPERROR`
+    /// (Learn).
+    _mbscmp, _o__mbscmp => mbscmp_in(a: u64, b: u64) -> i32
+}
+
+fn mbscmp_in(st: State, a: u64, b: u64) -> i32 {
     if a == 0 || b == 0 {
-        return invalid::fail(NLSCMPERROR);
+        return invalid::fail_in(st, NLSCMPERROR);
     }
-    crt::mbstring::cmp(cstr(a), cstr(b), mb_lead, |c| c)
+    crt::mbstring::cmp(cstr(a), cstr(b), mb_lead(st), |c| c)
 }
 
-/// `int _mbsicmp(const unsigned char *string1, const unsigned char
-/// *string2)`: single bytes compared in lowercase (Learn); NULL is `EINVAL`
-/// and `_NLSCMPERROR`.
-#[unsafe(no_mangle)]
-pub extern "C" fn _mbsicmp(a: u64, b: u64) -> i32 {
+twin! {
+    /// `int _mbsicmp(const unsigned char *string1, const unsigned char
+    /// *string2)`: single bytes compared in lowercase (Learn), the state's
+    /// `tolower`; NULL is `EINVAL` and `_NLSCMPERROR`.
+    _mbsicmp, _o__mbsicmp => mbsicmp_in(a: u64, b: u64) -> i32
+}
+
+fn mbsicmp_in(st: State, a: u64, b: u64) -> i32 {
     if a == 0 || b == 0 {
-        return invalid::fail(NLSCMPERROR);
+        return invalid::fail_in(st, NLSCMPERROR);
     }
-    crt::mbstring::cmp(cstr(a), cstr(b), mb_lead, lower_byte)
+    crt::mbstring::cmp(cstr(a), cstr(b), mb_lead(st), |c| case_of(st, c, false))
 }
 
-/// `int _mbscoll(const unsigned char *string1, const unsigned char
-/// *string2)`: `_mbscmp`'s order, as `strcoll` is byte order in every
-/// locale minwine has (D764); NULL is `EINVAL` and `_NLSCMPERROR`.
-#[unsafe(no_mangle)]
-pub extern "C" fn _mbscoll(a: u64, b: u64) -> i32 {
-    _mbscmp(a, b)
+twin! {
+    /// `int _mbscoll(const unsigned char *string1, const unsigned char
+    /// *string2)`: `_mbscmp`'s order, as `strcoll` is byte order in every
+    /// locale minwine has (D764); NULL is `EINVAL` and `_NLSCMPERROR`.
+    _mbscoll, _o__mbscoll => mbscmp_in(a: u64, b: u64) -> i32
 }
 
-/// `int _mbsicoll(const unsigned char *string1, const unsigned char
-/// *string2)`: `_mbsicmp`'s order, as `_mbscoll` is `_mbscmp`'s.
-#[unsafe(no_mangle)]
-pub extern "C" fn _mbsicoll(a: u64, b: u64) -> i32 {
-    _mbsicmp(a, b)
+twin! {
+    /// `int _mbsicoll(const unsigned char *string1, const unsigned char
+    /// *string2)`: `_mbsicmp`'s order, as `_mbscoll` is `_mbscmp`'s.
+    _mbsicoll, _o__mbsicoll => mbsicmp_in(a: u64, b: u64) -> i32
 }
 
-/// `unsigned char *_mbsrev(unsigned char *str)`: the characters reversed in
-/// place, each double-byte character's bytes in order (Learn); an
-/// incomplete last character is cut (inferred). NULL is `EINVAL` and NULL
-/// (Learn).
-#[unsafe(no_mangle)]
-pub extern "C" fn _mbsrev(s: u64) -> u64 {
+twin! {
+    /// `unsigned char *_mbsrev(unsigned char *str)`: the characters reversed in
+    /// place, each double-byte character's bytes in order (Learn); an
+    /// incomplete last character is cut (inferred). NULL is `EINVAL` and NULL
+    /// (Learn).
+    _mbsrev, _o__mbsrev => mbsrev_in(s: u64) -> u64
+}
+
+fn mbsrev_in(st: State, s: u64) -> u64 {
     if s == 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
-    crt::mbstring::rev(&mut GuestBytes(s), strlen(s), mb_lead);
+    crt::mbstring::rev(&mut GuestBytes(s), strlen(s), mb_lead(st));
     s
 }
 
 /// `_mbslwr_s`/`_mbsupr_s`: `crt::secure::in_place`'s checks (as
-/// `_wcslwr_s`), then each single-byte character through the locale's
+/// `_wcslwr_s`), then each single-byte character through the state's
 /// `tolower` or `toupper`.
-fn mb_case_s(s: u64, size: u64, upper: bool) -> i32 {
+fn mb_case_s(st: State, s: u64, size: u64, upper: bool) -> i32 {
     let len = if s != 0 && size != 0 { bounded(s, size).len() as u64 } else { 0 };
     if let Err(crt::secure::Outcome::Fail { errno: e, clear }) = crt::secure::in_place(s != 0, size, len) {
         if clear {
             ptr::write_u8(s, 0);
         }
-        invalid::parameter();
-        errno::set(e);
+        invalid::parameter_for(st);
+        errno::set_in(st, e);
         return e;
     }
-    let map = if upper { upper_byte } else { lower_byte };
-    crt::mbstring::map_case(&mut GuestBytes(s), len as usize, mb_lead, map);
+    crt::mbstring::map_case(&mut GuestBytes(s), len as usize, mb_lead(st), |b| case_of(st, b, upper));
     0
 }
 
-/// `errno_t _mbslwr_s(unsigned char *str, size_t numberOfElements)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _mbslwr_s(s: u64, size: u64) -> i32 {
-    mb_case_s(s, size, false)
+fn mbslwr_s_in(st: State, s: u64, size: u64) -> i32 {
+    mb_case_s(st, s, size, false)
 }
 
-/// `errno_t _mbsupr_s(unsigned char *str, size_t numberOfElements)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _mbsupr_s(s: u64, size: u64) -> i32 {
-    mb_case_s(s, size, true)
+twin! {
+    /// `errno_t _mbslwr_s(unsigned char *str, size_t numberOfElements)`
+    _mbslwr_s, _o__mbslwr_s => mbslwr_s_in(s: u64, size: u64) -> i32
 }
 
-/// `unsigned char *_mbsinc(const unsigned char *current)`: the next
-/// character, two bytes past a lead byte (Learn). NULL is the invalid
-/// parameter with `EINVAL`; the answer is NULL (Learn says the function
-/// "returns EINVAL", which a pointer cannot be; NULL inferred).
-#[unsafe(no_mangle)]
-pub extern "C" fn _mbsinc(s: u64) -> u64 {
+fn mbsupr_s_in(st: State, s: u64, size: u64) -> i32 {
+    mb_case_s(st, s, size, true)
+}
+
+twin! {
+    /// `errno_t _mbsupr_s(unsigned char *str, size_t numberOfElements)`
+    _mbsupr_s, _o__mbsupr_s => mbsupr_s_in(s: u64, size: u64) -> i32
+}
+
+twin! {
+    /// `unsigned char *_mbsinc(const unsigned char *current)`: the next
+    /// character, two bytes past a lead byte (Learn). NULL is the invalid
+    /// parameter with `EINVAL`; the answer is NULL (Learn says the function
+    /// "returns EINVAL", which a pointer cannot be; NULL inferred).
+    _mbsinc, _o__mbsinc => mbsinc_in(s: u64) -> u64
+}
+
+fn mbsinc_in(st: State, s: u64) -> u64 {
     if s == 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
-    s + crt::mbstring::width(ptr::read_u8(s), mb_lead) as u64
+    s + crt::mbstring::width(ptr::read_u8(s), mb_lead(st)) as u64
 }
 
 /// `int _ismbcspace(unsigned int c)`: nonzero (`_SPACE`, as `isspace`)

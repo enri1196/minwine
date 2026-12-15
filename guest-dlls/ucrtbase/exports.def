@@ -984,13 +984,6 @@ strcoll
 strxfrm
 wcsftime
 _wfopen_s
-_o_fputwc = fputwc
-_o_putwc = putwc
-_o_getwc = getwc
-_o_fgetwc = fgetwc
-_o_ungetwc = ungetwc
-_o_mbsrtowcs = mbsrtowcs
-_o_wcsftime = wcsftime
 ; D888: the twin is its own function (the OS state's _fmode).
 _o__wfopen_s
 ; D796: what a target program and a target program import that
@@ -1203,8 +1196,8 @@ _o__unlock_file
 ; heap handle, _umask, the stream table, the on-exit tables exit runs).
 ; A twin that reports no error is an alias; the others are their own
 ; functions over the plain one's core, reporting in the OS CRT state (D154).
-; _o__configure_narrow_argv waits for the OS locale (its expansion widens
-; with the locale's file code page).
+; _o__configure_narrow_argv is D890's (its expansion widens with the
+; locale's file code page).
 _o___p___argc = __p___argc
 _o___p___argv = __p___argv
 _o___p___wargv = __p___wargv
@@ -1233,8 +1226,7 @@ _o__cexit
 ; terminate handler, the signal table (no _o_signal sets it) and _fmode.
 ; _o_strerror is an alias: strerror returns a constant text here, no buffer.
 ; _o__set_abort_behavior stays absent (D888: unsettled); the narrow-name
-; opens (fopen, fopen_s, _fsopen, freopen, freopen_s, _sopen_s) wait for
-; the OS locale.
+; opens (fopen, fopen_s, _fsopen, freopen, freopen_s, _sopen_s) are D890's.
 _o_strerror = strerror
 _o__set_new_handler
 _o__set_new_mode
@@ -1279,7 +1271,7 @@ _o__fdopen
 ; startup; _o__wgetenv the OS wide table, made from the process environment
 ; on first use; _o__putenv changes the OS tables and the process
 ; environment. _o__tzset reads TZ from the OS narrow table. _o_strftime
-; reads the locale and waits for the OS locale; _o_wcsftime is unchanged.
+; and _o_wcsftime read the locale too: D890's.
 _o_getenv
 _o_getenv_s
 _o__dupenv_s
@@ -1375,3 +1367,82 @@ _o_wcstombs
 _o_wcstombs_s
 _o_wcrtomb
 _o_wcsrtombs
+; M11 (D888, D890): the rest of slice 2, over state native run r1
+; 49624938243 settles. The multibyte code page: _setmbcp and _getmbcp, the
+; OS state's own page (0 at start; neither _setmbcp reaches the other), and
+; _ismbblead and the _mbs* twins that read it. The internal mbstate_t of
+; mbrtowc, mbrlen and mbsrtowcs, one per state. printf and scanf: the OS
+; locale, errno and handler; _set_printf_count_output is shared. The wide
+; streams, the narrow-name file calls and opens, strftime and wcsftime, and
+; _configure_narrow_argv in the OS locale (its file code page, its LC_TIME,
+; its time zone). The twins of fputwc, putwc, getwc, fgetwc, ungetwc,
+; mbsrtowcs and wcsftime were aliases. _o__set_abort_behavior,
+; _o__endthread and _o__configthreadlocale stay absent (D888, D889).
+_setmbcp
+_getmbcp
+_o__setmbcp
+_o__getmbcp
+_o__ismbblead
+_o__mbschr
+_o__mbsnbcpy
+_o__mbsspn
+_o__mbscspn
+_o__mbspbrk
+_o__mbsrchr
+_o__mbsstr
+_o__mbscmp
+_o__mbsicmp
+_o__mbscoll
+_o__mbsicoll
+_o__mbsrev
+_o__mbslwr_s
+_o__mbsupr_s
+_o__mbsinc
+_o_mbrtowc
+_o_mbrlen
+_o_mbsrtowcs
+_o___stdio_common_vfprintf
+_o___stdio_common_vfprintf_p
+_o___stdio_common_vfprintf_s
+_o___stdio_common_vfwprintf
+_o___stdio_common_vfwprintf_p
+_o___stdio_common_vfwprintf_s
+_o___stdio_common_vsnprintf_s
+_o___stdio_common_vsnwprintf_s
+_o___stdio_common_vsprintf
+_o___stdio_common_vsprintf_p
+_o___stdio_common_vsprintf_s
+_o___stdio_common_vswprintf
+_o___stdio_common_vswprintf_p
+_o___stdio_common_vswprintf_s
+_o___stdio_common_vfscanf
+_o___stdio_common_vfwscanf
+_o___stdio_common_vsscanf
+_o___stdio_common_vswscanf
+_o_fputwc
+_o_putwc
+_o_getwc
+_o_fgetwc
+_o_ungetwc
+_o_fputws
+_o_fgetws
+_o_fopen
+_o_fopen_s
+_o__fsopen
+_o_freopen
+_o_freopen_s
+_o__sopen_s
+_o__access
+_o__chmod
+_o__findfirst64i32
+_o__findnext64i32
+_o__fullpath
+_o__mkdir
+_o__mktemp_s
+_o_remove
+_o__stat64
+_o__unlink
+_o__utime64
+_o_strftime
+_o_wcsftime
+_o__configure_narrow_argv

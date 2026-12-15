@@ -7,8 +7,9 @@
 //! locale (D105, D177). An OS error is recorded in `_doserrno` and `errno`
 //! with Windows' table. A NULL name, a bad descriptor or bad flags is an
 //! invalid parameter, as UCRT's parameter validation describes. The
-//! descriptor and wide-name functions have `_o_` twins over the same cores,
-//! which report in the OS CRT state (D154, D887).
+//! descriptor, wide-name and narrow-name functions have `_o_` twins over the
+//! same cores, which report in the OS CRT state (D154, D887); a narrow-name
+//! twin converts the name in the OS locale (D888, D890).
 
 use core::sync::atomic::{AtomicI32, Ordering};
 
@@ -39,7 +40,13 @@ static UMASK: AtomicI32 = AtomicI32::new(0);
 
 /// Run `f` on the wide form of the narrow name `path`.
 pub(crate) fn with_wide<T>(path: u64, fail: T, f: impl FnOnce(u64) -> T) -> T {
-    let w = stdio::widen(path);
+    with_wide_in(State::App, path, fail, f)
+}
+
+/// [`with_wide`] in CRT state `st`: the name widens with the file code page
+/// of `st`'s locale, a failure recorded in `st` (D888, D890).
+pub(crate) fn with_wide_in<T>(st: State, path: u64, fail: T, f: impl FnOnce(u64) -> T) -> T {
+    let w = stdio::widen_in(st, path);
     if w == 0 {
         return fail;
     }
@@ -126,9 +133,8 @@ pub extern "C" fn _wopen(path: u64, oflags: i32, pmode: i32) -> i32 {
     open_wide(path, oflags, share::DENYNO, pmode)
 }
 
-/// `_sopen_s` and `_wsopen_s` in `st` (D154). Only the wide form has a
-/// twin here: the narrow name widens with the locale's file code page, and
-/// the OS locale is its own (D888).
+/// `_sopen_s` and `_wsopen_s` in `st` (D154): the narrow name widens with
+/// the file code page of `st`'s locale (D888, D890).
 fn sopen_s(st: State, fd: u64, path: u64, oflags: i32, shflag: i32, pmode: i32, wide: bool) -> i32 {
     if fd == 0 {
         return invalid::fail_in(st, EINVAL);
@@ -140,17 +146,21 @@ fn sopen_s(st: State, fd: u64, path: u64, oflags: i32, shflag: i32, pmode: i32, 
     let r = if wide {
         open_wide_in(st, path, oflags, shflag, pmode)
     } else {
-        with_wide(path, -1, |w| open_wide_in(st, w, oflags, shflag, pmode))
+        with_wide_in(st, path, -1, |w| open_wide_in(st, w, oflags, shflag, pmode))
     };
     ptr::write_u32(fd, r as u32);
     if r < 0 { errno::get_in(st) } else { 0 }
 }
 
-/// `errno_t _sopen_s(int *pfh, const char *path, int oflag, int shflag,
-/// int pmode)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _sopen_s(fd: u64, path: u64, oflags: i32, shflag: i32, pmode: i32) -> i32 {
-    sopen_s(State::App, fd, path, oflags, shflag, pmode, false)
+fn sopen_s_in(st: State, fd: u64, path: u64, oflags: i32, shflag: i32, pmode: i32) -> i32 {
+    sopen_s(st, fd, path, oflags, shflag, pmode, false)
+}
+
+twin! {
+    /// `errno_t _sopen_s(int *pfh, const char *path, int oflag, int shflag,
+    /// int pmode)`: the twin takes the OS state's `_fmode` and file code page
+    /// (D888, D890).
+    _sopen_s, _o__sopen_s => sopen_s_in(fd: u64, path: u64, oflags: i32, shflag: i32, pmode: i32) -> i32
 }
 
 fn wsopen_s_in(st: State, fd: u64, path: u64, oflags: i32, shflag: i32, pmode: i32) -> i32 {
@@ -296,13 +306,19 @@ pub(crate) fn stat_wide(st: State, w: u64, buffer: u64) -> i32 {
     0
 }
 
-/// `int _stat64(const char *path, struct _stat64 *buffer)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _stat64(path: u64, buffer: u64) -> i32 {
+fn stat64_in(st: State, path: u64, buffer: u64) -> i32 {
     if path == 0 || buffer == 0 {
-        return invalid::fail(-1);
+        return invalid::fail_in(st, -1);
     }
-    with_wide(path, -1, |w| stat_wide(State::App, w, buffer))
+    with_wide_in(st, path, -1, |w| stat_wide(st, w, buffer))
+}
+
+// The narrow-name calls below and their OS-mode twins (D888, D890): the
+// twin converts the name in the OS locale and reports in the OS state.
+
+twin! {
+    /// `int _stat64(const char *path, struct _stat64 *buffer)`
+    _stat64, _o__stat64 => stat64_in(path: u64, buffer: u64) -> i32
 }
 
 twin! {
@@ -356,20 +372,25 @@ fn futime64_in(st: State, fd: i32, times: u64) -> i32 {
 /// `ENOENT`, no descriptor left `EMFILE`), then `_futime64` sets the times
 /// (`EINVAL` for a time it refuses) and the descriptor is closed. NULL is
 /// an invalid parameter.
-#[unsafe(no_mangle)]
-pub extern "C" fn _utime64(path: u64, times: u64) -> i32 {
+fn utime64_in(st: State, path: u64, times: u64) -> i32 {
     if path == 0 {
-        return invalid::fail(-1);
+        return invalid::fail_in(st, -1);
     }
-    let fd = with_wide(path, -1, |w| open_wide(w, oflag::RDWR | oflag::BINARY, share::DENYNO, 0));
+    let fd = with_wide_in(st, path, -1, |w| open_wide_in(st, w, oflag::RDWR | oflag::BINARY, share::DENYNO, 0));
     if fd < 0 {
         return -1;
     }
-    let r = _futime64(fd, times);
-    let e = errno::get();
-    lowio::_close(fd);
-    errno::set(e);
+    let r = futime64_in(st, fd, times);
+    let e = errno::get_in(st);
+    lowio::close_in(st, fd);
+    errno::set_in(st, e);
     r
+}
+
+twin! {
+    /// `int _utime64(const char *filename, struct __utimbuf64 *times)`: see
+    /// [`utime64_in`].
+    _utime64, _o__utime64 => utime64_in(path: u64, times: u64) -> i32
 }
 
 /// `EEXIST`.
@@ -387,10 +408,9 @@ const EEXIST: i32 = 17;
 /// errors do not change `errno`. Lead bytes are not told apart from a
 /// trailing `X` (unobserved for DBCS pages, which minwine's locales do
 /// not use).
-#[unsafe(no_mangle)]
-pub extern "C" fn _mktemp_s(template: u64, size: u64) -> i32 {
+fn mktemp_s_in(st: State, template: u64, size: u64) -> i32 {
     if template == 0 {
-        return invalid::fail(EINVAL);
+        return invalid::fail_in(st, EINVAL);
     }
     let p = GuestPtr::<u8>::new(template);
     let mut len = 0u64;
@@ -403,23 +423,29 @@ pub extern "C" fn _mktemp_s(template: u64, size: u64) -> i32 {
         if size != 0 {
             p.write(0);
         }
-        return invalid::fail(EINVAL);
+        return invalid::fail_in(st, EINVAL);
     };
     for (i, d) in fileinfo::mktemp_digits(crate::imports::GetCurrentThreadId()).into_iter().enumerate() {
         p.add(at + 1 + i).write(d);
     }
-    let saved = errno::get();
+    let saved = errno::get_in(st);
     for letter in b'a'..=b'z' {
         p.add(at).write(letter);
-        let taken = with_wide(template, false, |w| GetFileAttributesW(w) != INVALID_ATTRIBUTES);
+        let taken = with_wide_in(st, template, false, |w| GetFileAttributesW(w) != INVALID_ATTRIBUTES);
         if !taken {
-            errno::set(saved);
+            errno::set_in(st, saved);
             return 0;
         }
     }
     p.write(0);
-    errno::set(EEXIST);
+    errno::set_in(st, EEXIST);
     EEXIST
+}
+
+twin! {
+    /// `errno_t _mktemp_s(char *nameTemplate, size_t sizeInChars)`: see
+    /// [`mktemp_s_in`].
+    _mktemp_s, _o__mktemp_s => mktemp_s_in(template: u64, size: u64) -> i32
 }
 
 twin! {
@@ -453,13 +479,16 @@ fn chsize_s_in(st: State, fd: i32, size: i64) -> i32 {
 
 // ------------------------------------------------------------- names
 
-/// `int _unlink(const char *path)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _unlink(path: u64) -> i32 {
+fn unlink_in(st: State, path: u64) -> i32 {
     if path == 0 {
-        return invalid::fail(-1);
+        return invalid::fail_in(st, -1);
     }
-    with_wide(path, -1, |w| os(State::App, DeleteFileW(w)))
+    with_wide_in(st, path, -1, |w| os(st, DeleteFileW(w)))
+}
+
+twin! {
+    /// `int _unlink(const char *path)`
+    _unlink, _o__unlink => unlink_in(path: u64) -> i32
 }
 
 fn wunlink_in(st: State, path: u64) -> i32 {
@@ -474,10 +503,9 @@ twin! {
     _wunlink, _o__wunlink => wunlink_in(path: u64) -> i32
 }
 
-/// `int remove(const char *path)`
-#[unsafe(no_mangle)]
-pub extern "C" fn remove(path: u64) -> i32 {
-    _unlink(path)
+twin! {
+    /// `int remove(const char *path)`: `_unlink`.
+    remove, _o_remove => unlink_in(path: u64) -> i32
 }
 
 twin! {
@@ -518,14 +546,17 @@ fn access_wide(st: State, w: u64, mode: i32) -> i32 {
     0
 }
 
-/// `int _access(const char *path, int mode)`: 0 (existence), 2 (write), 4
-/// (read) or 6; a read-only file is not writable, a directory always is.
-#[unsafe(no_mangle)]
-pub extern "C" fn _access(path: u64, mode: i32) -> i32 {
+fn access_in(st: State, path: u64, mode: i32) -> i32 {
     if path == 0 {
-        return invalid::fail(-1);
+        return invalid::fail_in(st, -1);
     }
-    with_wide(path, -1, |w| access_wide(State::App, w, mode))
+    with_wide_in(st, path, -1, |w| access_wide(st, w, mode))
+}
+
+twin! {
+    /// `int _access(const char *path, int mode)`: 0 (existence), 2 (write), 4
+    /// (read) or 6; a read-only file is not writable, a directory always is.
+    _access, _o__access => access_in(path: u64, mode: i32) -> i32
 }
 
 fn waccess_in(st: State, path: u64, mode: i32) -> i32 {
@@ -568,27 +599,26 @@ pub(crate) fn wide_result(st: State, get: impl Fn(u32, u64) -> u32) -> Option<u6
 /// with a NULL buffer, a new block of at least `MAX_PATH` bytes the caller
 /// frees; an empty or NULL `relPath` is the current directory. NULL with
 /// `ERANGE` when the result does not fit.
-#[unsafe(no_mangle)]
-pub extern "C" fn _fullpath(abs: u64, rel: u64, max: u64) -> u64 {
+fn fullpath_in(st: State, abs: u64, rel: u64, max: u64) -> u64 {
     let full = if rel == 0 || ptr::read_u8(rel) == 0 {
-        wide_result(State::App, GetCurrentDirectoryW)
+        wide_result(st, GetCurrentDirectoryW)
     } else {
-        with_wide(rel, None, |w| wide_result(State::App, |n, b| GetFullPathNameW(w, n, b, 0)))
+        with_wide_in(st, rel, None, |w| wide_result(st, |n, b| GetFullPathNameW(w, n, b, 0)))
     };
     let Some(w) = full else { return 0 };
-    let cp = crate::locale::file_codepage();
+    let cp = crate::locale::file_codepage_in(st);
     let need = WideCharToMultiByte(cp, 0, w, -1, 0, 0, 0, 0);
     let out = if need <= 0 {
-        lowio::set_os_error(GetLastError());
+        lowio::set_os_error_in(st, GetLastError());
         0
     } else if abs == 0 {
-        let b = heap::alloc((need as u64).max(MAX_PATH), false);
+        let b = heap::alloc_in(st, (need as u64).max(MAX_PATH), false);
         if b != 0 {
             WideCharToMultiByte(cp, 0, w, -1, b, need, 0, 0);
         }
         b
     } else if need as u64 > max {
-        errno::set(ERANGE);
+        errno::set_in(st, ERANGE);
         0
     } else {
         WideCharToMultiByte(cp, 0, w, -1, abs, need, 0, 0);
@@ -596,6 +626,12 @@ pub extern "C" fn _fullpath(abs: u64, rel: u64, max: u64) -> u64 {
     };
     heap::release(w);
     out
+}
+
+twin! {
+    /// `char *_fullpath(char *absPath, const char *relPath, size_t
+    /// maxLength)`: see [`fullpath_in`].
+    _fullpath, _o__fullpath => fullpath_in(abs: u64, rel: u64, max: u64) -> u64
 }
 
 twin! {
