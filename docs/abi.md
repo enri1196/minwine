@@ -229,6 +229,7 @@ a retired number stays as a `reserved (retired <name>)` row.
 | 173 | NtAllocateVirtualMemoryEx | Local | 7 |
 | 174 | NtQuerySecurityObject | Broker | 5 |
 | 175 | NtSetSecurityObject | Broker | 3 |
+| 176 | MinwineMsi | Broker | 7 |
 
 Number 162 (`MinwineSteam`, D787) is retired (D837): it is not in the
 table, decodes as unknown, and is never reused.
@@ -5932,3 +5933,68 @@ Two diagnostics, off unless minwine's host environment sets them.
 - **`TEB.CurrentLocale`** (x64 offset 0x108, the phnt name): the thread
   locale `GetThreadLocale` reads and `SetThreadLocale` writes. The loader
   sets it to 0x409 in every new TEB (`Teb::DEFAULT_LOCALE`).
+
+## M11 msi.dll's package reads (D887)
+
+Installer slice 3 (D874, D886, D887): msi.dll runs an install in the
+guest, and the host only reads the package, through `crates/msi-package`.
+The wire format is `nt_types::msi`; its values are minwine's own, and no
+Windows layout crosses. ntdll does not export the call: msi.dll enters
+the gate directly, as winhttp does with `MinwineHttp`.
+
+- **`176 MinwineMsi(Handle, Operation, Input, InputLength, Output,
+  OutputLength, ReturnLength)`**, Broker class, the shape and checks of
+  `MinwineHttp`. `Handle` is a host package id (never reused, the first
+  1), not an NT handle, or 0 for OPEN. Input and output are each at most
+  `MAX_TRANSFER` (1 MiB); more is `STATUS_INVALID_PARAMETER`, and a NULL
+  or unmapped buffer `STATUS_ACCESS_VIOLATION`. The upper halves of
+  `Operation` and the two lengths are ignored.
+- **Operations** (`nt_types::msi::op`). Every answer of an operation that
+  ran starts with an `Outcome` (8 bytes: a `reason`, then 0). Strings are
+  UTF-8, each after its `u32` length.
+  - 1 OPEN: input the `u64` NT handle of the package file; output the
+    `u64` id after an OK outcome.
+  - 2 SUMMARY: a `SummaryHeader` (8: the package type, 1 installer, 2
+    patch, 3 transform; the count), then a `SummaryEntry` (16: `PID_*`, the
+    `VT_*` of 2 I2, 3 I4, 30 LPSTR or 64 FILETIME, the value or the
+    string's length) per property, each LPSTR followed by its bytes.
+  - 3 TABLES: a `u32` count, then the table names.
+  - 4 COLUMNS: input a table name; a `u32` count, then a `ColumnRecord`
+    (16: kind 1 INT16, 2 INT32, 3 STRING, 4 BINARY; flags 1 NULLABLE, 2
+    PRIMARY_KEY, 4 LOCALIZABLE; a string's width; the name's length) per
+    column, each followed by its name.
+  - 5 ROWS: input a `RowsRequest` (8: the first row, the most rows, 0
+    for as many as fit) then a table name; a `RowsHeader` (8: the table's
+    rows, the rows that follow), then per value a `ValueHeader` (8: tag 0
+    NULL, 1 INT with its bits, 2 STRING or 3 STREAM with the length of the
+    bytes that follow). A stream column's value is the stream's name: the
+    table name and the row's primary keys, joined by `.`.
+  - 6 STREAM: input a `Chunk` (8: the offset) then a stream name; a
+    `ChunkHeader` (8: the whole size), then the bytes from the offset, as
+    many as fit.
+  - 7 FILE: input a `FileRequest` (24: the offset; the NT handle of an
+    external cabinet, or 0 for the package's stream of that name; the
+    lengths of the cabinet name and of the File key), the cabinet name,
+    the key; the answer is STREAM's, for that file of the cabinet.
+  - 8 CLOSE: the outcome alone.
+- **Reasons** (`nt_types::msi::reason`) are what the package lacks, for
+  msi.dll to turn into its API's error: 0 OK, 1 NOT_PACKAGE, 2 NO_TABLE,
+  3 NO_STREAM, 4 NO_FILE, 5 CORRUPT, 6 UNSUPPORTED (a spanned cabinet, or
+  a compression other than none or MSZIP, D885).
+- **NT statuses** mean the call was wrong: an unknown operation, a
+  handle other than 0 for OPEN, or malformed input
+  `STATUS_INVALID_PARAMETER`; an unknown or closed id
+  `STATUS_INVALID_HANDLE`; an output too short for the answer, or for one
+  row of ROWS, `STATUS_BUFFER_TOO_SMALL` with the length needed in
+  `ReturnLength` and nothing else written (OPEN then takes no id).
+  `ReturnLength` otherwise gets the answer's length.
+- **Files through the guest's handles.** A package or external cabinet is
+  read whole through an NT file handle the guest opened, so its open
+  decides what can be read. The handle is checked as `NtReadFile` checks
+  it: NULL, closed or unknown `STATUS_INVALID_HANDLE`, a pseudo-handle
+  `STATUS_OBJECT_TYPE_MISMATCH`, a std stream or device
+  `STATUS_INVALID_DEVICE_REQUEST`, no `FILE_READ_DATA`
+  `STATUS_ACCESS_DENIED`, a directory `STATUS_FILE_IS_A_DIRECTORY`. The
+  guest may close its handle once OPEN answers. The host keeps the
+  package's bytes, the last stream read and the files of the last
+  cabinet, decompressed whole at its first FILE.

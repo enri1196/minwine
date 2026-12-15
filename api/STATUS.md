@@ -313,3 +313,4 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 173 | NtAllocateVirtualMemoryEx | Local | 7 |
 | 174 | NtQuerySecurityObject | Broker | 5 |
 | 175 | NtSetSecurityObject | Broker | 3 |
+| 176 | MinwineMsi | Broker | 7 |

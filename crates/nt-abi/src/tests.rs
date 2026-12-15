@@ -1645,3 +1645,44 @@ fn security_descriptors_are_read_absolute_or_self_relative() {
     assert_eq!(read(BASE), Err(NtStatus::ACCESS_VIOLATION));
     assert_eq!(read(0), Err(NtStatus::ACCESS_VIOLATION));
 }
+
+fn msi_call(package: u64, input: u64, input_len: u64, output: u64, output_len: u64, ret: u64) -> RawCall {
+    RawCall::new(Sysno::MinwineMsi, &[package, 2, input, input_len, output, output_len, ret])
+}
+
+#[test]
+fn msi_call_copies_its_input_and_names_its_output() {
+    let m = mem();
+    let req = d(msi_call(7, BUF, 5, OUT, 0x100, OUT + 0xF8), &m).unwrap();
+    assert_eq!(
+        req,
+        NtRequest::Msi {
+            package: 7,
+            op: 2,
+            input: b"hello".to_vec(),
+            output: GuestPtr::new(OUT),
+            output_length: 0x100,
+            return_length: Some(GuestPtr::new(OUT + 0xF8)),
+        }
+    );
+    // No input, no return length.
+    let req = d(msi_call(0, 0, 0, OUT, 8, 0), &m).unwrap();
+    assert!(matches!(req, NtRequest::Msi { input, return_length: None, .. } if input.is_empty()));
+}
+
+#[test]
+fn msi_call_refuses_bad_buffers_with_windows_statuses() {
+    let m = mem();
+    let max = u64::from(nt_types::msi::MAX_TRANSFER);
+    assert_eq!(d(msi_call(1, BUF, max + 1, OUT, 8, 0), &m), Err(NtStatus::INVALID_PARAMETER));
+    assert_eq!(d(msi_call(1, BUF, 5, OUT, max + 1, 0), &m), Err(NtStatus::INVALID_PARAMETER));
+    assert_eq!(d(msi_call(1, 0, 5, OUT, 8, 0), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(msi_call(1, BUF, 5, 0, 8, 0), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(msi_call(1, BUF, 5, u64::MAX - 3, 8, 0), &m), Err(NtStatus::ACCESS_VIOLATION));
+    // An input past the mapping, and a misaligned return length.
+    assert_eq!(d(msi_call(1, 0x7000_0000, 5, OUT, 8, 0), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert!(d(msi_call(1, BUF, 5, OUT, 8, OUT + 1), &m).is_err());
+    // The upper halves of the ULONG lengths and operation are ignored.
+    let c = RawCall::new(Sysno::MinwineMsi, &[1, 0xFFFF_0000_0000_0002, BUF, 0xFFFF_0000_0000_0005, OUT, 8, 0]);
+    assert!(matches!(d(c, &m).unwrap(), NtRequest::Msi { op: 2, input, .. } if input == b"hello"));
+}

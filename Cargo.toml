@@ -175,6 +175,7 @@ gpu-driver = { path = "crates/gpu-driver", features = ["alloc"] }
 winsock = { path = "crates/winsock" }
 http-client = { path = "crates/http" }
 redist = { path = "crates/redist" }
+msi-package = { path = "crates/msi-package" }
 certs = { path = "crates/certs" }
 
 [profile.dev]

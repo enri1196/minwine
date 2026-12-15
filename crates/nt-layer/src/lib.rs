@@ -57,6 +57,7 @@ mod info;
 pub mod inherit;
 pub mod jobs;
 pub mod locks;
+mod msi;
 pub mod named;
 mod objects;
 pub mod pending;
@@ -424,6 +425,8 @@ pub struct NtLayer {
     console: Option<Arc<console::Console>>,
     /// winhttp's sessions, requests and completion queue (D750, D751).
     http: http::Objects,
+    /// msi.dll's open packages (D887).
+    msi: msi_package::service::Service,
     /// The event a wait on the console's input handles waits for (D652
     /// item 4): set while input is there.
     console_ready: Option<sync::SyncObject>,
@@ -534,6 +537,7 @@ impl NtLayer {
             registry,
             console: None,
             http: http::Objects::default(),
+            msi: msi_package::service::Service::new(),
             console_ready: None,
             pseudoconsoles: std::collections::HashMap::new(),
             console_terminal: None,
@@ -1364,6 +1368,13 @@ impl NtLayer {
                     Ok(http::Done::Block(w)) => Handled::Block(Blocking::Http(w)),
                     Err(s) => Handled::Reply(NtReply::Status(s)),
                 };
+            }
+            // msi.dll's package reads (D887), under this lock.
+            NtRequest::Msi { package, op, input, output, output_length, return_length } => {
+                return Handled::Reply(
+                    msi::request(self, package, op, &input, output, output_length, return_length)
+                        .unwrap_or_else(NtReply::Status),
+                );
             }
             // `NtDeviceIoControlFile` (D575): `\Device\CNG`'s random bytes
             // run without this lock; every other answer is a refusal.

@@ -10,14 +10,17 @@
 //! - [`Package::files`]: each File row joined with its Component and Media
 //!   rows, its target path and its source.
 //! - [`Package::extract`]: the bytes of files in embedded cabinets.
+//! - [`service`]: the host side of msi.dll's `MinwineMsi` call (D887).
 //!
 //! The install engine (conditions, features, actions, `msi.dll` and
 //! `msiexec`) is slice 3's; nothing here writes outside the package.
 
 pub mod directory;
+pub mod service;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Read};
+use std::sync::Arc;
 
 pub use directory::{DirPaths, Directories, DirectoryRow, Name};
 pub use msi::Value;
@@ -124,7 +127,7 @@ pub struct File {
 
 /// An opened package.
 pub struct Package {
-    db: msi::Package<Cursor<Vec<u8>>>,
+    db: msi::Package<Cursor<Arc<[u8]>>>,
 }
 
 impl std::fmt::Debug for Package {
@@ -135,6 +138,13 @@ impl std::fmt::Debug for Package {
 
 impl Package {
     pub fn open(bytes: Vec<u8>) -> Result<Package, MsiError> {
+        Package::open_shared(Arc::from(bytes))
+    }
+
+    /// Open a package over shared bytes, without copying them: the
+    /// `MinwineMsi` service reopens a package from the bytes it keeps,
+    /// because `msi::Package` is not `Send` (D887).
+    pub fn open_shared(bytes: Arc<[u8]>) -> Result<Package, MsiError> {
         let db = msi::Package::open(Cursor::new(bytes)).map_err(|e| MsiError::Open(e.to_string()))?;
         Ok(Package { db })
     }

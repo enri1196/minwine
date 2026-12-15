@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-14
 - **Milestone:** M11
-- **Amended by:** D875, D886
+- **Amended by:** D875, D886, D887
 - **Superseded by:** —
 
 **Decision.** Installer support is in scope: NSIS and Inno Setup installers, and Windows Installer packages (MSI) run by `msiexec`. The user chose this on 2026-12-14, when asked whether to plan NSIS and Inno Setup first or to include MSI. Installers leave the "Later (not scheduled)" list in `docs/plan.md` §5 and are scheduled in M11, under game compatibility. The milestone placement is this entry's reading, not a separate user choice: the installers that block the target games (D800's PlayStation PC SDK runtime, D813's Steam install-script redistributables) are the ones M11 has to run.

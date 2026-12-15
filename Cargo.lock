@@ -1412,6 +1412,7 @@ name = "msi-package"
 version = "0.0.0"
 dependencies = [
  "msi",
+ "nt-types",
  "redist",
 ]
 
@@ -1449,6 +1450,8 @@ dependencies = [
  "guest-mem",
  "http-client",
  "keyboard",
+ "msi",
+ "msi-package",
  "nt-abi",
  "nt-types",
  "pe",

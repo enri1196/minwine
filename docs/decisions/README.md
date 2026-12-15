@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-874 entries: 863 active, 11 superseded.
+875 entries: 864 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -886,7 +886,7 @@ is in `claude.md`, section "Decisions".
 | D871 | Guest writes inside a remembered run skip the ownership lease (amends D92, D312, D868) | active | M11 | — | — | [D871-guest-writes-inside-a-remembered-run-skip-the-ownership-lease.md](D871-guest-writes-inside-a-remembered-run-skip-the-ownership-lease.md) |
 | D872 | A path query looks up again after a delete event of its process (amends D867) | active | M11 | — | — | [D872-a-path-query-looks-up-again-after-a-delete-event-of-its-process.md](D872-a-path-query-looks-up-again-after-a-delete-event-of-its-process.md) |
 | D873 | The registry watcher remembers what its locked delivery reached (amends D870) | active | M11 | — | — | [D873-the-registry-watcher-remembers-what-its-locked-delivery-reached.md](D873-the-registry-watcher-remembers-what-its-locked-delivery-reached.md) |
-| D874 | Installers are in scope: NSIS, Inno Setup and MSI, in M11 (amends D800, D813) | active | M11 | D875, D886 | — | [D874-installers-are-in-scope-nsis-inno-setup-and-msi-in-m11-amends-d800-d813.md](D874-installers-are-in-scope-nsis-inno-setup-and-msi-in-m11-amends-d800-d813.md) |
+| D874 | Installers are in scope: NSIS, Inno Setup and MSI, in M11 (amends D800, D813) | active | M11 | D875, D886, D887 | — | [D874-installers-are-in-scope-nsis-inno-setup-and-msi-in-m11-amends-d800-d813.md](D874-installers-are-in-scope-nsis-inno-setup-and-msi-in-m11-amends-d800-d813.md) |
 | D875 | 32-bit guests (WoW64) are scheduled in M11, ahead of installer slice 1 (amends D444, D874) | active | M11 | D886 | — | [D875-32-bit-guests-wow64-are-scheduled-in-m11-ahead-of-installer-slice-1-amends-d444-d874.md](D875-32-bit-guests-wow64-are-scheduled-in-m11-ahead-of-installer-slice-1-amends-d444-d874.md) |
 | D876 | 32-bit guests run in the same process as the 64-bit runtime (WoW64 design) | active | M11 | — | — | [D876-32-bit-guests-run-in-the-64-bit-process-wow64-design-in-the-same-process.md](D876-32-bit-guests-run-in-the-64-bit-process-wow64-design-in-the-same-process.md) |
 | D877 | The package label is the workspace version and a build count; a package installs beside `minwine` in Steam (amends D812, D823) | active | M11 | — | — | [D877-the-package-label-is-the-workspace-version-and-a-build-count-and-a-package-installs-beside-minwine-in-steam-amends-d812-d823.md](D877-the-package-label-is-the-workspace-version-and-a-build-count-and-a-package-installs-beside-minwine-in-steam-amends-d812-d823.md) |
@@ -899,5 +899,6 @@ is in `claude.md`, section "Decisions".
 | D884 | M11: imagehlp.dll as a minwine guest DLL with the three certificate table functions | active | M11 | — | — | [D884-imagehlp-guest-dll.md](D884-imagehlp-guest-dll.md) |
 | D885 | The MSI reader uses the msi and cfb crates; cabinets stay on zune-inflate | active | M11 | D886 | — | [D885-msi-reader-crates.md](D885-msi-reader-crates.md) |
 | D886 | The MSI reader (installer slice 2) starts ahead of WoW64, in crates/msi-package (amends D874, D875, D885) | active | M11 | — | — | [D886-the-msi-reader-starts-ahead-of-wow64-in-crates-msi-package-amends-d874-d875-d885.md](D886-the-msi-reader-starts-ahead-of-wow64-in-crates-msi-package-amends-d874-d875-d885.md) |
+| D887 | The MSI engine (installer slice 3): msi.dll drives the install, the host reads the package through MinwineMsi | active | M11 | — | — | [D887-the-msi-engine-msi-dll-drives-the-install-and-the-host-reads-the-package-through-minwinemsi.md](D887-the-msi-engine-msi-dll-drives-the-install-and-the-host-reads-the-package-through-minwinemsi.md) |
 
 <!-- index:end -->

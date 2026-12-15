@@ -20,8 +20,12 @@ keyboard.workspace = true
 zune-png.workspace = true
 winsock.workspace = true
 http-client.workspace = true
+# D887: msi.dll's package reads.
+msi-package.workspace = true
 
 [dev-dependencies]
+# D887: the MinwineMsi tests build their packages with the msi writer.
+msi.workspace = true
 pe.workspace = true
 
 [lints]

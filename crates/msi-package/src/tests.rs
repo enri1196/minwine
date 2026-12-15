@@ -9,26 +9,26 @@ use redist::fixture::{cabinet, mszip_stored, stored};
 
 use super::*;
 
-const APP: &[u8] = b"MZ app bytes";
-const README: &[u8] = b"read me\r\n";
-const EXTRA: &[u8] = b"in the second cabinet";
+pub(crate) const APP: &[u8] = b"MZ app bytes";
+pub(crate) const README: &[u8] = b"read me\r\n";
+pub(crate) const EXTRA: &[u8] = b"in the second cabinet";
 
 /// A File row: (key, component, FileName, FileSize, Attributes, Sequence).
-type FileRow = (&'static str, &'static str, &'static str, i32, Option<i32>, i32);
+pub(crate) type FileRow = (&'static str, &'static str, &'static str, i32, Option<i32>, i32);
 
 /// The parts of a test package; `build` writes it.
-struct Spec {
-    word_count: i32,
-    properties: Vec<(&'static str, Option<&'static str>)>,
-    media: Vec<(i32, i32, Option<&'static str>)>,
-    files: Vec<FileRow>,
-    components: Vec<(&'static str, &'static str)>,
-    streams: Vec<(&'static str, Vec<u8>)>,
+pub(crate) struct Spec {
+    pub(crate) word_count: i32,
+    pub(crate) properties: Vec<(&'static str, Option<&'static str>)>,
+    pub(crate) media: Vec<(i32, i32, Option<&'static str>)>,
+    pub(crate) files: Vec<FileRow>,
+    pub(crate) components: Vec<(&'static str, &'static str)>,
+    pub(crate) streams: Vec<(&'static str, Vec<u8>)>,
 }
 
 impl Spec {
     /// Compressed, short and long names, two files in one MSZIP cabinet.
-    fn compressed() -> Spec {
+    pub(crate) fn compressed() -> Spec {
         let block = [APP, README].concat();
         let cab = cabinet(
             MSZIP,
@@ -49,7 +49,7 @@ impl Spec {
         }
     }
 
-    fn build(&self) -> Vec<u8> {
+    pub(crate) fn build(&self) -> Vec<u8> {
         let mut db = msi::Package::create(PackageType::Installer, Cursor::new(Vec::new())).unwrap();
         db.summary_info_mut().set_word_count(self.word_count);
         db.create_table(
