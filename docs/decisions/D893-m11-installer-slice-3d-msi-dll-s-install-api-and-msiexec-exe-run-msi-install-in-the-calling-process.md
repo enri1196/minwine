@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-15
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D895
 - **Superseded by:** —
 
 **Decision.** msi.dll runs an install in the process that calls it. `MsiInstallProduct` and `MsiConfigureProduct` run msi-install (D891, D892) there, with no installer service and no second process. The package is read on the host through `MinwineMsi` (D887). The machine is changed through kernelbase's registry and file calls. minwine's `msiexec.exe` is a small guest program in System32. It parses its command line with `msi_engine::msiexec` and calls those exports. This completes slice 3d of D887: an install, its rollback, its registration and its removal. The exit packages of slice 3e can now be run.

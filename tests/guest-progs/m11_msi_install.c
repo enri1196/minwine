@@ -20,9 +20,10 @@
 //   repeat   the same call on the installed product
 //   remove   MsiConfigureProduct(INSTALLSTATE_ABSENT): what goes and what
 //            stays
-//   msiexec  msiexec /i ADDLOCAL=ALL /qn /l*v and /x of the package, /x of
-//            a product that is not installed, /i of a missing package and
-//            an option msiexec does not take
+//   msiexec  msiexec /i ADDLOCAL=ALL /qn /l*v and /x of the package; /i
+//            and /x with /quiet, D887's exit command; /x of a product that
+//            is not installed, /i of a missing package and an option
+//            msiexec does not take
 //
 // Each check prints "check <id> pass|fail"; the program exits 1 if any
 // failed. Paths, dates and the cache's file names are compared, never
@@ -323,6 +324,16 @@ static void msiexec_tests(void) {
     wcat(args, MAX_PATH * 3, L"\" /qn");
     check_code(msiexec(args), ERROR_SUCCESS, "msiexec-uninstall-package");
     nothing_installed("msiexec");
+    // D887's exit: msiexec /i <package> /quiet, the default features.
+    wjoin(args, MAX_PATH * 3, L"/i \"", package);
+    wcat(args, MAX_PATH * 3, L"\" /quiet");
+    check_code(msiexec(args), ERROR_SUCCESS, "msiexec-install-quiet");
+    check(MsiQueryProductStateW(PRODUCT) == INSTALLSTATE_DEFAULT, "msiexec-install-quiet-state");
+    check(file_size(in_dir(L"app.txt")) == 21, "msiexec-install-quiet-app-txt");
+    wjoin(args, MAX_PATH * 3, L"/x \"", package);
+    wcat(args, MAX_PATH * 3, L"\" /quiet");
+    check_code(msiexec(args), ERROR_SUCCESS, "msiexec-uninstall-quiet");
+    nothing_installed("msiexec-quiet");
     // Run 49606840429: an absent product, a missing package.
     check_code(msiexec(L"/x {4D696E77-696E-4500-8000-000000000001} /quiet"), ERROR_UNKNOWN_PRODUCT,
                "msiexec-uninstall-absent");

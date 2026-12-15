@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-13
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D894
 - **Superseded by:** —
 
 Under `minwine run --steam`, minwine takes Microsoft's own `mfc140u.dll`
