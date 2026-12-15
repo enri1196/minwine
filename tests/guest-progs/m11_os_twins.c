@@ -13,7 +13,12 @@
 // over the OS state's own copies r1 shows: the new mode and handler of the
 // heap family, rand, the strtok and wcstok positions, the gmtime and asctime
 // buffers, the terminate handler, the signal table and _fmode; each check
-// names its r1 line, and every setting is restored. Every plain function
+// names its r1 line, and every setting is restored. Then (D888) the OS
+// state's own environment tables and time zone (r1 env-*, process-p-environ,
+// process-p-wenviron, tz-*; the OS wide table's first use from native run r3
+// of m9_crtproc_probe, GitHub run 47080069744, osenv-getenv-*); every
+// variable set is unset in both tables and the process, and TZ restored with
+// both _tzsets run. Every plain function
 // and twin is found by name in ucrtbase, so a missing export is a FAIL
 // line, not a load failure.
 //
@@ -26,6 +31,10 @@
 //            state's setting reaches the other (D888)
 //   os-newh.*  a heap twin under the OS new mode calls the OS new handler
 //   os-fmode.* an open twin takes the OS state's _fmode
+//   os-env.*   the OS environment tables: what each state's getenv and the
+//              process environment see after each kind of change
+//   os-tz.*    the OS time zone: its initial values, which TZ each _tzset
+//              reads, and the conversions that read the zone
 //   ok.*     the twin's success result equals the plain function's
 //   os.*     a failing twin sets the OS errno (and _doserrno where named),
 //            calls the OS invalid-parameter handler when the plain function
@@ -181,6 +190,12 @@ static const char *const NAMES[] = {
     "_wasctime", "_gmtime64", "strerror", "set_terminate", "_get_terminate", "terminate", "abort", "raise",
     "_seh_filter_exe", "__p__fmode", "_get_fmode", "_set_fmode", "_open_osfhandle", "_wfopen", "_wfopen_s",
     "_wfsopen", "_wfreopen", "_wsopen_s", "_fdopen", "_pipe",
+    // D888: the OS state's environment tables and time zone
+    "getenv", "getenv_s", "_dupenv_s", "_wgetenv", "_wgetenv_s", "_wdupenv_s", "_putenv", "_putenv_s", "_wputenv",
+    "_wputenv_s", "__p__environ", "__p__wenviron", "_initialize_narrow_environment", "_initialize_wide_environment",
+    "_get_initial_narrow_environment", "_get_initial_wide_environment", "_tzset", "_get_timezone", "_get_daylight",
+    "_get_dstbias", "_get_tzname", "__timezone", "__daylight", "__dstbias", "__tzname", "_localtime64",
+    "_localtime64_s", "_mktime64",
 };
 
 static int resolve_all(void) {
@@ -1328,6 +1343,252 @@ static void fmodes(void) {
     check("os-state", "_set_fmode.restored", O(IntOfInt, _set_fmode)(_O_TEXT) == 0 && *of == _O_TEXT && *pf == saved);
 }
 
+// -------------------------- environment and time zone (D888, runs r1, r3)
+
+typedef char *(*Getenv)(const char *);
+typedef wchar_t *(*Wgetenv)(const wchar_t *);
+typedef int (*Putenv)(const char *);
+typedef int (*Wputenv)(const wchar_t *);
+typedef int (*PutenvS)(const char *, const char *);
+typedef int (*WputenvS)(const wchar_t *, const wchar_t *);
+typedef int (*GetenvS)(size_t *, char *, size_t, const char *);
+typedef int (*WgetenvS)(size_t *, wchar_t *, size_t, const wchar_t *);
+typedef int (*DupenvS)(char **, size_t *, const char *);
+typedef int (*WdupenvS)(wchar_t **, size_t *, const wchar_t *);
+typedef char **(*EnvTable)(void);
+typedef wchar_t **(*WenvTable)(void);
+typedef char ***(*PEnv)(void);
+typedef wchar_t ***(*PWenv)(void);
+typedef long *(*PLong)(void);
+typedef char **(*PTzname)(void);
+typedef int (*GetLong)(long *);
+typedef int (*GetInt)(int *);
+typedef int (*GetTzname)(size_t *, char *, size_t, int);
+typedef void (*VoidVoid)(void);
+typedef struct tm *(*Localtime)(const __time64_t *);
+typedef int (*LocaltimeS)(struct tm *, const __time64_t *);
+typedef __time64_t (*Mktime)(struct tm *);
+
+// got is v, or NULL when v is.
+static int is_a(const char *got, const char *v) {
+    return v ? got && strcmp(got, v) == 0 : got == NULL;
+}
+
+static int is_w(const wchar_t *got, const wchar_t *v) {
+    return v ? got && wcscmp(got, v) == 0 : got == NULL;
+}
+
+// The process environment's name is v, or unset when v is NULL.
+static int process_is(const char *name, const char *v) {
+    char b[32];
+    DWORD n = GetEnvironmentVariableA(name, b, sizeof b);
+    return v ? n > 0 && n < sizeof b && strcmp(b, v) == 0 : n == 0;
+}
+
+// The three views r1's env-* lines print: the application's getenv, the
+// twin's, and the process environment.
+static void env_is(const char *tag, const char *name, const char *app, const char *os, const char *process) {
+    char what[64];
+    snprintf(what, sizeof what, "%s.app", tag);
+    check("os-env", what, is_a(P(Getenv, getenv)(name), app));
+    snprintf(what, sizeof what, "%s.os", tag);
+    check("os-env", what, is_a(O(Getenv, getenv)(name), os));
+    snprintf(what, sizeof what, "%s.process", tag);
+    check("os-env", what, process_is(name, process));
+}
+
+static void environment(void) {
+    Putenv pp = P(Putenv, _putenv), op = O(Putenv, _putenv);
+    Wgetenv pw = P(Wgetenv, _wgetenv), ow = O(Wgetenv, _wgetenv);
+    // r1 env-initialize-narrow 0, env-o-initialize-narrow 0.
+    check("os-env", "_initialize_narrow_environment",
+          P(IntOfVoid, _initialize_narrow_environment)() == 0 && O(IntOfVoid, _initialize_narrow_environment)() == 0);
+    // r1 env-initial-table-twin-vs-plain same: one initial table.
+    char **pi = P(EnvTable, _get_initial_narrow_environment)();
+    SAME("same", _get_initial_narrow_environment, pi, O(EnvTable, _get_initial_narrow_environment)());
+    // r1 process-p-environ other, env-environ-twin-vs-plain other: each
+    // state has its own _environ, and a table in it.
+    char ***pe = P(PEnv, __p__environ)(), ***oe = O(PEnv, __p__environ)();
+    check("os-env", "__p__environ", pe && oe && pe != oe && *pe && *oe && *pe != *oe);
+    // r1 process-p-wenviron other.
+    check("os-env", "__p__wenviron", P(PWenv, __p__wenviron)() != O(PWenv, __p__wenviron)());
+
+    // r1 env-after-app-putenv app=a os=(null) process=a.
+    pp("MWOSA=a");
+    env_is("after-app-putenv", "MWOSA", "a", NULL, "a");
+    // r1 env-after-os-putenv app=(null) os=b process=b.
+    check("os-env", "_putenv.os", op("MWOSB=b") == 0);
+    env_is("after-os-putenv", "MWOSB", NULL, "b", "b");
+    // r1 env-after-process-set app=(null) os=(null) process=c.
+    SetEnvironmentVariableA("MWOSC", "c");
+    env_is("after-process-set", "MWOSC", NULL, NULL, "c");
+    // r3 osenv-getenv-M9P_OSV o_getenv=(null) o_wgetenv=put and
+    // osenv-getenv-M9P_OSV2 o_getenv=(null) o_wgetenv=os: the OS wide
+    // table, made on its first use (here), sees the process environment
+    // then: an application _putenv and a SetEnvironmentVariable alike.
+    check("os-env", "_wgetenv.first-use", is_w(ow(L"MWOSA"), L"a") && is_w(ow(L"MWOSC"), L"c") &&
+                                              is_w(ow(L"MWOSB"), L"b") && is_a(O(Getenv, getenv)("MWOSC"), NULL));
+    // Inferred from r1 env-after-process-set: once made, the wide table
+    // does not follow the process environment either.
+    SetEnvironmentVariableA("MWOSF", "f");
+    check("os-env", "_wgetenv.after-process-set", is_w(ow(L"MWOSF"), NULL) && process_is("MWOSF", "f"));
+    // A wide change reaches the state's narrow table, as the plain
+    // _wputenv's does (D181, D182), and the process; not the application.
+    check("os-env", "_wputenv.os", O(Wputenv, _wputenv)(L"MWOSD=d") == 0 && is_w(ow(L"MWOSD"), L"d"));
+    env_is("after-os-wputenv", "MWOSD", NULL, "d", "d");
+
+    // The _s forms read and write the same tables.
+    char buf[8] = "", *dup = NULL;
+    wchar_t wbuf[8] = L"", *wdup = NULL;
+    size_t n = 99;
+    check("os-env", "_putenv_s", O(PutenvS, _putenv_s)("MWOSE", "e") == 0);
+    env_is("after-os-putenv_s", "MWOSE", NULL, "e", "e");
+    check("os-env", "getenv_s", O(GetenvS, getenv_s)(&n, buf, sizeof buf, "MWOSE") == 0 && n == 2 && !strcmp(buf, "e"));
+    check("os-env", "getenv_s.app", P(GetenvS, getenv_s)(&n, buf, sizeof buf, "MWOSE") == 0 && n == 0);
+    check("os-env", "_dupenv_s", O(DupenvS, _dupenv_s)(&dup, &n, "MWOSE") == 0 && dup && !strcmp(dup, "e") && n == 2);
+    free(dup);
+    dup = (char *)1;
+    check("os-env", "_dupenv_s.app", P(DupenvS, _dupenv_s)(&dup, &n, "MWOSE") == 0 && dup == NULL && n == 0);
+    check("os-env", "_wputenv_s", O(WputenvS, _wputenv_s)(L"MWOSG", L"g") == 0 && process_is("MWOSG", "g"));
+    check("os-env", "_wgetenv_s",
+          O(WgetenvS, _wgetenv_s)(&n, wbuf, 8, L"MWOSG") == 0 && n == 2 && !wcscmp(wbuf, L"g"));
+    check("os-env", "_wdupenv_s",
+          O(WdupenvS, _wdupenv_s)(&wdup, &n, L"MWOSG") == 0 && wdup && !wcscmp(wdup, L"g") && n == 2);
+    free(wdup);
+    check("os-env", "_wgetenv.app", is_a(P(Getenv, getenv)("MWOSG"), NULL));
+
+    // The wide tables after first use; the initial wide table is one, as
+    // the narrow one (inferred: r1 compared only the narrow table).
+    check("os-env", "_initialize_wide_environment",
+          P(IntOfVoid, _initialize_wide_environment)() == 0 && O(IntOfVoid, _initialize_wide_environment)() == 0);
+    SAME("same", _get_initial_wide_environment, P(WenvTable, _get_initial_wide_environment)(),
+         O(WenvTable, _get_initial_wide_environment)());
+
+    char small[1];
+    OS_ERR(getenv, EINVAL, 1, 0, O(Getenv, getenv)(NULL));
+    APP_ERR(getenv, EINVAL, 1, P(Getenv, getenv)(NULL));
+    OS_ERR(_wgetenv, EINVAL, 1, 0, ow(NULL));
+    OS_ERR(getenv_s, EINVAL, 1, 0, O(GetenvS, getenv_s)(NULL, buf, sizeof buf, "MWOSE"));
+    OS_ERR(getenv_s.small, ERANGE, 0, 0, O(GetenvS, getenv_s)(&n, small, sizeof small, "MWOSE"));
+    OS_ERR(_wgetenv_s, EINVAL, 1, 0, O(WgetenvS, _wgetenv_s)(&n, wbuf, 8, NULL));
+    OS_ERR(_dupenv_s, EINVAL, 1, 0, O(DupenvS, _dupenv_s)(NULL, &n, "MWOSE"));
+    OS_ERR(_wdupenv_s, EINVAL, 1, 0, O(WdupenvS, _wdupenv_s)(&wdup, &n, NULL));
+    OS_ERR(_putenv, EINVAL, 1, 0, op(NULL));
+    OS_ERR(_putenv.noequals, EINVAL, 1, 0, op("MWOSX"));
+    APP_ERR(_putenv, EINVAL, 1, pp(NULL));
+    OS_ERR(_wputenv, EINVAL, 1, 0, O(Wputenv, _wputenv)(L"=x"));
+    OS_ERR(_putenv_s, EINVAL, 1, 0, O(PutenvS, _putenv_s)(NULL, "x"));
+    OS_ERR(_wputenv_s, EINVAL, 1, 0, O(WputenvS, _wputenv_s)(L"", L"x"));
+
+    // Unset every variable in both states' tables and the process.
+    static const char *const names[] = {"MWOSA", "MWOSB", "MWOSC", "MWOSD", "MWOSE", "MWOSF", "MWOSG"};
+    int clean = 1;
+    for (unsigned i = 0; i < sizeof names / sizeof *names; i++) {
+        char text[16];
+        wchar_t wname[8];
+        snprintf(text, sizeof text, "%s=", names[i]);
+        pp(text);
+        op(text);
+        SetEnvironmentVariableA(names[i], NULL);
+        MultiByteToWideChar(CP_ACP, 0, names[i], -1, wname, 8);
+        clean &= is_a(P(Getenv, getenv)(names[i]), NULL) && is_a(O(Getenv, getenv)(names[i]), NULL) &&
+                 is_w(pw(wname), NULL) && is_w(ow(wname), NULL) && process_is(names[i], NULL);
+    }
+    check("os-env", "restored", clean);
+}
+
+static void time_zone(void) {
+    PLong ptz = P(PLong, __timezone), otz = O(PLong, __timezone);
+    PInt pdl = P(PInt, __daylight), odl = O(PInt, __daylight);
+    PLong pdb = P(PLong, __dstbias), odb = O(PLong, __dstbias);
+    PTzname ptn = P(PTzname, __tzname), otn = O(PTzname, __tzname);
+    VoidVoid pts = P(VoidVoid, _tzset), ots = O(VoidVoid, _tzset);
+    Putenv pe = P(Putenv, _putenv), ope = O(Putenv, _putenv);
+    // The TZ each state's table holds now, put back at the end.
+    char app_tz[48] = "", os_tz[48] = "";
+    const char *v = P(Getenv, getenv)("TZ");
+    if (v)
+        snprintf(app_tz, sizeof app_tz, "TZ=%s", v);
+    v = O(Getenv, getenv)("TZ");
+    if (v)
+        snprintf(os_tz, sizeof os_tz, "TZ=%s", v);
+
+    // r1 tz-app-initial, tz-os-initial: before any _tzset both copies hold
+    // the same values (timezone=28800 daylight=1 dstbias=-3600 PST PDT).
+    check("os-tz", "initial.app", *ptz() == 28800 && *pdl() == 1 && *pdb() == -3600 && !strcmp(ptn()[0], "PST") &&
+                                      !strcmp(ptn()[1], "PDT"));
+    check("os-tz", "initial.os", *otz() == 28800 && *odl() == 1 && *odb() == -3600 && !strcmp(otn()[0], "PST") &&
+                                     !strcmp(otn()[1], "PDT"));
+    check("os-tz", "own-objects", ptz() != otz() && pdl() != odl() && pdb() != odb() && ptn() != otn());
+    long os0 = *otz(), g = -1;
+    int dl = -1;
+    // r1 tz-o-get-timezone-matches yes.
+    check("os-tz", "_get_timezone", O(GetLong, _get_timezone)(&g) == 0 && g == os0);
+    check("os-tz", "_get_daylight", O(GetInt, _get_daylight)(&dl) == 0 && dl == *odl());
+    check("os-tz", "_get_dstbias", O(GetLong, _get_dstbias)(&g) == 0 && g == *odb());
+    // r1 tz-os-unchanged-after-app-tzset yes.
+    pts();
+    check("os-tz", "app-tzset.os-unchanged", *otz() == os0 && !strcmp(otn()[0], "PST"));
+    long app_host = *ptz();
+    char host_std[64];
+    snprintf(host_std, sizeof host_std, "%s", ptn()[0]);
+    // r1 tz-app-after-tz-est 18000, tz-os-unchanged-after-app-tz yes.
+    pe("TZ=EST5EDT");
+    pts();
+    check("os-tz", "app-tz-est", *ptz() == 18000 && !strcmp(ptn()[0], "EST"));
+    check("os-tz", "app-tz.os-unchanged", *otz() == os0);
+    // r1 tz-os-tzset-after-app-tz est=no app-host-zone=yes: the OS _tzset
+    // reads TZ from the OS state's table, which the application's _putenv
+    // did not reach, so it takes the system's zone, as the application's
+    // first _tzset did.
+    ots();
+    check("os-tz", "os-tzset.app-tz-unseen", *otz() == app_host && !strcmp(otn()[0], host_std));
+    // r1 tz-os-tzset-after-os-tz-cst yes.
+    ope("TZ=CST6CDT");
+    ots();
+    check("os-tz", "os-tz-cst", *otz() == 21600 && *odl() == 1 && !strcmp(otn()[0], "CST") && !strcmp(otn()[1], "CDT"));
+    // r1 tz-app-tzset-after-os-tz-cst no: still the application's EST5EDT.
+    pts();
+    check("os-tz", "app-tzset.os-tz-unseen", *ptz() == 18000 && !strcmp(ptn()[0], "EST"));
+    size_t need = 0;
+    char nb[8] = "";
+    check("os-tz", "_get_tzname", O(GetTzname, _get_tzname)(&need, nb, sizeof nb, 1) == 0 && need == 4 && !strcmp(nb, "CDT"));
+
+    // The conversions read their state's zone: CST6CDT is an hour behind
+    // EST5EDT. 2009-12-22 00:00 UTC is standard time in both.
+    __time64_t t = 86400LL * 365 * 40;
+    struct tm *pl = P(Localtime, _localtime64)(&t), *ol = O(Localtime, _localtime64)(&t);
+    check("os-tz", "_localtime64", pl && ol && pl != ol && pl->tm_hour == 19 && ol->tm_hour == 18 && ol->tm_mday == 21);
+    struct tm ps = {0}, os = {0};
+    check("os-tz", "_localtime64_s", P(LocaltimeS, _localtime64_s)(&ps, &t) == 0 &&
+                                         O(LocaltimeS, _localtime64_s)(&os, &t) == 0 && ps.tm_hour == 19 &&
+                                         os.tm_hour == 18);
+    struct tm m = os;
+    check("os-tz", "_mktime64", O(Mktime, _mktime64)(&m) == t);
+    m = os;
+    check("os-tz", "_mktime64.plain", P(Mktime, _mktime64)(&m) == t - 3600);
+
+    OS_ERR(_get_timezone, EINVAL, 1, 0, O(GetLong, _get_timezone)(NULL));
+    APP_ERR(_get_timezone, EINVAL, 1, P(GetLong, _get_timezone)(NULL));
+    OS_ERR(_get_daylight, EINVAL, 1, 0, O(GetInt, _get_daylight)(NULL));
+    OS_ERR(_get_dstbias, EINVAL, 1, 0, O(GetLong, _get_dstbias)(NULL));
+    OS_ERR(_get_tzname, EINVAL, 1, 0, O(GetTzname, _get_tzname)(NULL, nb, sizeof nb, 0));
+    OS_ERR(_get_tzname.small, ERANGE, 0, 0, O(GetTzname, _get_tzname)(&need, nb, 2, 0));
+    OS_ERR(_localtime64, EINVAL, 1, 0, O(Localtime, _localtime64)(NULL));
+    OS_ERR(_localtime64_s, EINVAL, 1, 0, O(LocaltimeS, _localtime64_s)(NULL, &t));
+    OS_ERR(_mktime64, EINVAL, 1, 0, O(Mktime, _mktime64)(NULL));
+
+    // Put TZ back in both tables and the process, and run both _tzsets.
+    ope(os_tz[0] ? os_tz : "TZ=");
+    ots();
+    pe(app_tz[0] ? app_tz : "TZ=");
+    pts();
+    check("os-tz", "restored", *otz() == *ptz() && *odl() == *pdl() && *odb() == *pdb() && !strcmp(otn()[0], ptn()[0]) &&
+                                   is_a(O(Getenv, getenv)("TZ"), os_tz[0] ? os_tz + 3 : NULL) &&
+                                   is_a(P(Getenv, getenv)("TZ"), app_tz[0] ? app_tz + 3 : NULL) &&
+                                   process_is("TZ", app_tz[0] ? app_tz + 3 : NULL));
+}
+
 // --------------------------------------------- exit twins, in children (D888)
 
 typedef void (*ExitFn)(int);
@@ -1531,6 +1792,10 @@ int main(int argc, char **argv) {
     P(SetHandler, _set_thread_local_invalid_parameter_handler)(app_handler);
     O(SetHandler, _set_thread_local_invalid_parameter_handler)(os_handler);
 
+    // First: the time zones' initial values, and the OS wide environment
+    // table's first use.
+    time_zone();
+    environment();
     k1();
     convert();
     strings();

@@ -1274,3 +1274,38 @@ _o__wfopen
 _o__wfreopen
 _o__wsopen_s
 _o__fdopen
+; M11 (D888): the OS-mode twins over the OS CRT state's own environment
+; tables and time zone (native runs r1 49624938243 and r3 47080069744).
+; _o_getenv reads the OS narrow table, a copy of the environment at
+; startup; _o__wgetenv the OS wide table, made from the process environment
+; on first use; _o__putenv changes the OS tables and the process
+; environment. _o__tzset reads TZ from the OS narrow table. _o_strftime
+; reads the locale and waits for the OS locale; _o_wcsftime is unchanged.
+_o_getenv
+_o_getenv_s
+_o__dupenv_s
+_o__wgetenv
+_o__wgetenv_s
+_o__wdupenv_s
+_o__putenv
+_o__putenv_s
+_o__wputenv
+_o__wputenv_s
+_o___p__environ
+_o___p__wenviron
+_o__initialize_narrow_environment
+_o__initialize_wide_environment
+_o__get_initial_narrow_environment
+_o__get_initial_wide_environment
+_o__tzset
+_o__get_timezone
+_o__get_daylight
+_o__get_dstbias
+_o__get_tzname
+_o___timezone
+_o___daylight
+_o___dstbias
+_o___tzname
+_o__localtime64
+_o__localtime64_s
+_o__mktime64

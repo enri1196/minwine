@@ -3912,6 +3912,37 @@ ucrtbase.dll _o__wfopen                                partial  tests=conformanc
 ucrtbase.dll _o__wfreopen                              partial  tests=conformance:m11_os_twins   # OS CRT state (D154, D888): the OS state's _fmode; as _wfreopen
 ucrtbase.dll _o__wsopen_s                              partial  tests=conformance:m11_os_twins   # OS CRT state (D154, D888): the OS state's _fmode; as _wsopen_s
 ucrtbase.dll _o__fdopen                                partial  tests=conformance:m11_os_twins   # OS CRT state (D154, D888): the OS state's _fmode, the one stream table; as _fdopen
+# M11 (D888): the OS-mode twins over the OS CRT state's own environment tables
+# and time zone (native runs r1 49624938243 and r3 47080069744); each takes
+# its plain function's status at most.
+ucrtbase.dll _o_getenv                                  tested   tests=conformance:m11_os_twins   # OS CRT state (D154, D888): the OS state's own narrow table, a copy of the environment at startup (D676); as getenv
+ucrtbase.dll _o_getenv_s                                implemented tests=conformance:m11_os_twins   # OS CRT state (D154, D888): the OS state's own narrow table; as getenv_s
+ucrtbase.dll _o__dupenv_s                               partial  tests=conformance:m11_os_twins   # OS CRT state (D154, D888): the OS state's own narrow table, the copy from the OS malloc; as _dupenv_s
+ucrtbase.dll _o__wgetenv                                implemented tests=conformance:m11_os_twins   # OS CRT state (D154, D888): the OS state's own wide table, made from the process environment on first use (D676, r3); as _wgetenv
+ucrtbase.dll _o__wgetenv_s                              partial  tests=conformance:m11_os_twins   # OS CRT state (D154, D888): the OS state's own wide table; as _wgetenv_s
+ucrtbase.dll _o__wdupenv_s                              partial  tests=conformance:m11_os_twins   # OS CRT state (D154, D888): the OS state's own wide table, the copy from the OS malloc; as _wdupenv_s
+ucrtbase.dll _o__putenv                                 partial  tests=conformance:m11_os_twins   # OS CRT state (D154, D888): the OS state's tables and the process environment, never the application's tables; as _putenv
+ucrtbase.dll _o__putenv_s                               partial  tests=conformance:m11_os_twins   # OS CRT state (D154, D888): the OS state's tables and the process environment; as _putenv_s
+ucrtbase.dll _o__wputenv                                partial  tests=conformance:m11_os_twins   # OS CRT state (D154, D888): the OS state's tables (both widths) and the process environment; as _wputenv
+ucrtbase.dll _o__wputenv_s                              partial  tests=conformance:m11_os_twins   # OS CRT state (D154, D888): the OS state's tables and the process environment; as _wputenv_s
+ucrtbase.dll _o___p__environ                            tested   tests=conformance:m11_os_twins   # OS CRT state (D154, D888): the OS state's own _environ, its table made from the startup copy; as __p__environ
+ucrtbase.dll _o___p__wenviron                           tested   tests=conformance:m11_os_twins   # OS CRT state (D154, D888): the OS state's own _wenviron, NULL until first use (inferred); as __p__wenviron
+ucrtbase.dll _o__initialize_narrow_environment          tested   tests=conformance:m11_os_twins   # OS CRT state (D154, D888): makes the OS state's narrow table from the startup copy; as _initialize_narrow_environment
+ucrtbase.dll _o__initialize_wide_environment            tested   tests=conformance:m11_os_twins   # OS CRT state (D154, D888): makes the OS state's wide table from the process environment; as _initialize_wide_environment
+ucrtbase.dll _o__get_initial_narrow_environment         implemented tests=conformance:m11_os_twins   # OS CRT state (D154, D888): the one initial table of both states (r1); as _get_initial_narrow_environment
+ucrtbase.dll _o__get_initial_wide_environment           implemented tests=conformance:m11_os_twins   # OS CRT state (D154, D888): the one initial wide table of both states (inferred from the narrow one); as _get_initial_wide_environment
+ucrtbase.dll _o__tzset                                  partial  tests=conformance:m11_os_twins   # OS CRT state (D154, D888): the OS state's own zone, TZ from the OS state's narrow table; as _tzset
+ucrtbase.dll _o__get_timezone                           tested   tests=conformance:m11_os_twins   # OS CRT state (D154, D888): the OS state's own zone; as _get_timezone
+ucrtbase.dll _o__get_daylight                           tested   tests=conformance:m11_os_twins   # OS CRT state (D154, D888): the OS state's own zone; as _get_daylight
+ucrtbase.dll _o__get_dstbias                            implemented tests=conformance:m11_os_twins   # OS CRT state (D154, D888): the OS state's own zone; as _get_dstbias
+ucrtbase.dll _o__get_tzname                             implemented tests=conformance:m11_os_twins   # OS CRT state (D154, D888): the OS state's own zone names; as _get_tzname
+ucrtbase.dll _o___timezone                              implemented tests=conformance:m11_os_twins   # OS CRT state (D154, D888): the OS state's own _timezone, starting with the same defaults; as __timezone
+ucrtbase.dll _o___daylight                              implemented tests=conformance:m11_os_twins   # OS CRT state (D154, D888): the OS state's own _daylight; as __daylight
+ucrtbase.dll _o___dstbias                               implemented tests=conformance:m11_os_twins   # OS CRT state (D154, D888): the OS state's own _dstbias; as __dstbias
+ucrtbase.dll _o___tzname                                implemented tests=conformance:m11_os_twins   # OS CRT state (D154, D888): the OS state's own _tzname; as __tzname
+ucrtbase.dll _o__localtime64                            tested   tests=conformance:m11_os_twins   # OS CRT state (D154, D888): the OS state's zone and its own tm of the thread; as _localtime64
+ucrtbase.dll _o__localtime64_s                          tested   tests=conformance:m11_os_twins   # OS CRT state (D154, D888): the OS state's zone; as _localtime64_s
+ucrtbase.dll _o__mktime64                               tested   tests=conformance:m11_os_twins   # OS CRT state (D154, D888): the OS state's zone; as _mktime64
 # M9 Task 42 slice 4 (D676 item 2, D679): system, _popen, _pclose and their forms and twins.
 ucrtbase.dll system                               partial  tests=conformance:m9_crtshell,crt::spawn::tests   # no command interpreter ships (D674 item 2): without a ComSpec program, -1 ENOENT; <ComSpec> /c <command> with _P_WAIT, cmd.exe searched on PATH when ComSpec is unset or missing; NULL is 1 when ComSpec exists (D676 item 2, D679)
 ucrtbase.dll _wsystem                             partial  tests=conformance:m9_crtshell,crt::spawn::tests   # no command interpreter ships (D674 item 2): without a ComSpec program, -1 ENOENT; as system with the wide table (D676 item 2, D679)

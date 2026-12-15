@@ -1211,6 +1211,19 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `_o__wsopen_s`, `_o__open_osfhandle`, `_o__fdopen`). `_o_strerror`
   returns the plain function's constant text. `_o__set_abort_behavior` and
   the narrow-name opens are still missing.
+- 28 OS-mode CRT twins over the OS CRT state's own environment tables and
+  time zone (M11, D888, native runs 49624938243 and 47080069744). The OS
+  narrow table is a copy of the environment at startup and the OS wide one
+  is made from the process environment on first use; `_o__putenv`,
+  `_o__wputenv` and their `_s` forms change them and the process
+  environment, never the application's tables, which never reach them
+  either (`_o_getenv`, `_o__wgetenv`, their `_s` and `_dupenv_s` forms,
+  `_o___p__environ`, `_o___p__wenviron` and the initializers; the initial
+  table is one for both). The OS zone (`_o__tzset`, `_o___timezone`,
+  `_o___daylight`, `_o___dstbias`, `_o___tzname`, the `_o__get_*` forms,
+  `_o__localtime64`, `_o__localtime64_s`, `_o__mktime64`) starts with the
+  application's defaults and reads `TZ` from the OS table. `_o_strftime`
+  waits for the OS locale.
 - `imagehlp.dll` (M11, D884), a guest DLL with the attribute certificate
   table functions: `ImageEnumerateCertificates` (count and indices per
   type filter), `ImageGetCertificateHeader` and `ImageGetCertificateData`

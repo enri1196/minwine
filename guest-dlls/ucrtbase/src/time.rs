@@ -32,30 +32,35 @@ pub extern "C" fn _time64(out: u64) -> i64 {
 
 // ------------------------------------------------------------- zone
 
+// Each CRT state has its own zone, indexed by [`State::index`] (D888, r1
+// `tz-*`): both start from the same values, the application's `_tzset`
+// leaves the OS copy alone, and the OS `_tzset` reads `TZ` from the OS
+// state's environment table.
+
 /// `_timezone`, `_daylight` and `_dstbias`, as the C objects (`long`,
-/// `int`, `long`). Before `_tzset` they hold the documented PST8PDT
-/// defaults.
-static TIMEZONE: AtomicI32 = AtomicI32::new(28_800);
-static DAYLIGHT: AtomicI32 = AtomicI32::new(1);
-static DSTBIAS: AtomicI32 = AtomicI32::new(-3600);
+/// `int`, `long`), of each state. Before `_tzset` they hold the documented
+/// PST8PDT defaults (r1 `tz-app-initial`, `tz-os-initial`: equal).
+static TIMEZONE: [AtomicI32; 2] = [const { AtomicI32::new(28_800) }; 2];
+static DAYLIGHT: [AtomicI32; 2] = [const { AtomicI32::new(1) }; 2];
+static DSTBIAS: [AtomicI32; 2] = [const { AtomicI32::new(-3600) }; 2];
 /// The zone's daylight rules, for `localtime` and `mktime`.
-static RULES: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
-static RULE_KIND: AtomicI32 = AtomicI32::new(1);
+static RULES: [[AtomicU64; 2]; 2] = [const { [const { AtomicU64::new(0) }; 2] }; 2];
+static RULE_KIND: [AtomicI32; 2] = [const { AtomicI32::new(1) }; 2];
 /// `_tzname`: two pointers to 64-byte names.
-static NAMES: [[AtomicU64; 8]; 2] = [const { [const { AtomicU64::new(0) }; 8] }; 2];
-static TZNAME: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
-static SET: AtomicBool = AtomicBool::new(false);
+static NAMES: [[[AtomicU64; 8]; 2]; 2] = [const { [const { [const { AtomicU64::new(0) }; 8] }; 2] }; 2];
+static TZNAME: [[AtomicU64; 2]; 2] = [const { [const { AtomicU64::new(0) }; 2] }; 2];
+static SET: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
 
 const NAME_LEN: u64 = 64;
 
-fn name_addr(i: usize) -> u64 {
-    NAMES[i].as_ptr() as u64
+fn name_addr(st: State, i: usize) -> u64 {
+    NAMES[st.index()][i].as_ptr() as u64
 }
 
-fn set_name(i: usize, s: &[u8]) {
+fn set_name(st: State, i: usize, s: &[u8]) {
     let n = s.len().min(NAME_LEN as usize - 1);
-    ptr::copy(name_addr(i), s.as_ptr() as u64, n as u64);
-    GuestPtr::<u8>::new(name_addr(i)).add(n).write(0);
+    ptr::copy(name_addr(st, i), s.as_ptr() as u64, n as u64);
+    GuestPtr::<u8>::new(name_addr(st, i)).add(n).write(0);
 }
 
 fn pack(r: &Rule) -> u64 {
@@ -71,142 +76,181 @@ fn unpack(v: u64) -> Rule {
     }
 }
 
-/// The zone `_tzset` derived, running it first if nobody did.
+/// The application's zone `_tzset` derived, running it first if nobody did.
 pub fn zone() -> Zone {
-    if !SET.load(Ordering::Acquire) {
-        _tzset();
+    zone_in(State::App)
+}
+
+/// [`zone`] of `st` (D888): the OS state runs its own `_tzset`.
+fn zone_in(st: State) -> Zone {
+    let i = st.index();
+    if !SET[i].load(Ordering::Acquire) {
+        tzset_in(st);
     }
-    let rules = match RULE_KIND.load(Ordering::Relaxed) {
+    let rules = match RULE_KIND[i].load(Ordering::Relaxed) {
         0 => Rules::None,
         1 => Rules::Us,
-        _ => {
-            Rules::Os { start: unpack(RULES[0].load(Ordering::Relaxed)), end: unpack(RULES[1].load(Ordering::Relaxed)) }
-        }
+        _ => Rules::Os {
+            start: unpack(RULES[i][0].load(Ordering::Relaxed)),
+            end: unpack(RULES[i][1].load(Ordering::Relaxed)),
+        },
     };
     Zone {
-        timezone: i64::from(TIMEZONE.load(Ordering::Relaxed)),
-        dstbias: i64::from(DSTBIAS.load(Ordering::Relaxed)),
-        daylight: DAYLIGHT.load(Ordering::Relaxed) != 0,
+        timezone: i64::from(TIMEZONE[i].load(Ordering::Relaxed)),
+        dstbias: i64::from(DSTBIAS[i].load(Ordering::Relaxed)),
+        daylight: DAYLIGHT[i].load(Ordering::Relaxed) != 0,
         rules,
     }
 }
 
-fn store(z: &Zone) {
-    TIMEZONE.store(z.timezone as i32, Ordering::Relaxed);
-    DAYLIGHT.store(i32::from(z.daylight), Ordering::Relaxed);
-    DSTBIAS.store(z.dstbias as i32, Ordering::Relaxed);
+fn store(st: State, z: &Zone) {
+    let i = st.index();
+    TIMEZONE[i].store(z.timezone as i32, Ordering::Relaxed);
+    DAYLIGHT[i].store(i32::from(z.daylight), Ordering::Relaxed);
+    DSTBIAS[i].store(z.dstbias as i32, Ordering::Relaxed);
     let kind = match z.rules {
         Rules::None => 0,
         Rules::Us => 1,
         Rules::Os { start, end } => {
-            RULES[0].store(pack(&start), Ordering::Relaxed);
-            RULES[1].store(pack(&end), Ordering::Relaxed);
+            RULES[i][0].store(pack(&start), Ordering::Relaxed);
+            RULES[i][1].store(pack(&end), Ordering::Relaxed);
             2
         }
     };
-    RULE_KIND.store(kind, Ordering::Relaxed);
+    RULE_KIND[i].store(kind, Ordering::Relaxed);
 }
 
-/// The operating system's zone, its names converted with the ANSI code
-/// page.
-fn from_os() {
+/// The operating system's zone into `st`'s copy, its names converted with
+/// the ANSI code page.
+fn from_os(st: State) {
     let mut tzi = TimeZoneInformation::default();
     let at = GuestPtr::<TimeZoneInformation>::new(ptr::addr_of(&mut tzi));
     GetTimeZoneInformation(at.addr());
-    store(&calendar::zone_from_tzi(&at.read()));
+    store(st, &calendar::zone_from_tzi(&at.read()));
     let names = [field!(at, TimeZoneInformation.standard_name), field!(at, TimeZoneInformation.daylight_name)];
     for (i, src) in names.into_iter().enumerate() {
-        let n = WideCharToMultiByte(0, 0, src.addr(), -1, name_addr(i), NAME_LEN as i32 - 1, 0, 0);
-        GuestPtr::<u8>::new(name_addr(i)).add(if n > 0 { n as usize - 1 } else { 0 }).write(0);
+        let n = WideCharToMultiByte(0, 0, src.addr(), -1, name_addr(st, i), NAME_LEN as i32 - 1, 0, 0);
+        GuestPtr::<u8>::new(name_addr(st, i)).add(if n > 0 { n as usize - 1 } else { 0 }).write(0);
     }
 }
 
-/// `void _tzset(void)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _tzset() {
-    TZNAME[0].store(name_addr(0), Ordering::Relaxed);
-    TZNAME[1].store(name_addr(1), Ordering::Relaxed);
-    let tz = crate::startup::getenv(c"TZ".as_ptr() as u64);
+/// `_tzset` of `st` (D888): `TZ` from `st`'s narrow environment table, or
+/// else the operating system's zone. The OS state's ignores a `TZ` the
+/// application's `_putenv` set and takes one `_o__putenv` set (r1
+/// `tz-os-tzset-after-app-tz`, `tz-os-tzset-after-os-tz-cst`).
+fn tzset_in(st: State) {
+    let i = st.index();
+    TZNAME[i][0].store(name_addr(st, 0), Ordering::Relaxed);
+    TZNAME[i][1].store(name_addr(st, 1), Ordering::Relaxed);
+    let tz = crate::startup::getenv_in(st, c"TZ".as_ptr() as u64);
     let parsed = if tz == 0 { None } else { calendar::parse_tz(crate::ptr::cstr(tz)) };
     match parsed {
         Some((z, std, dst)) => {
             let s = crate::ptr::cstr(tz);
-            store(&z);
-            set_name(0, &s[..std]);
-            set_name(1, &s[dst]);
+            store(st, &z);
+            set_name(st, 0, &s[..std]);
+            set_name(st, 1, &s[dst]);
         }
-        None => from_os(),
+        None => from_os(st),
     }
-    SET.store(true, Ordering::Release);
+    SET[i].store(true, Ordering::Release);
 }
 
-/// `long *__timezone(void)`
-#[unsafe(no_mangle)]
-pub extern "C" fn __timezone() -> u64 {
-    TIMEZONE.as_ptr() as u64
+twin! {
+    /// `void _tzset(void)`: the state's own zone; neither reaches the other
+    /// (D888, r1 `tz-os-unchanged-after-app-tzset`,
+    /// `tz-app-tzset-after-os-tz-cst`).
+    _tzset, _o__tzset => tzset_in()
 }
 
-/// `int *__daylight(void)`
-#[unsafe(no_mangle)]
-pub extern "C" fn __daylight() -> u64 {
-    DAYLIGHT.as_ptr() as u64
+fn timezone_in(st: State) -> u64 {
+    TIMEZONE[st.index()].as_ptr() as u64
 }
 
-/// `long *__dstbias(void)`
-#[unsafe(no_mangle)]
-pub extern "C" fn __dstbias() -> u64 {
-    DSTBIAS.as_ptr() as u64
+fn daylight_in(st: State) -> u64 {
+    DAYLIGHT[st.index()].as_ptr() as u64
 }
 
-/// `char **__tzname(void)`
-#[unsafe(no_mangle)]
-pub extern "C" fn __tzname() -> u64 {
-    if TZNAME[0].load(Ordering::Relaxed) == 0 {
+fn dstbias_in(st: State) -> u64 {
+    DSTBIAS[st.index()].as_ptr() as u64
+}
+
+twin! {
+    /// `long *__timezone(void)`: the state's own `_timezone` (D888).
+    __timezone, _o___timezone => timezone_in() -> u64
+}
+
+twin! {
+    /// `int *__daylight(void)`: the state's own `_daylight` (D888).
+    __daylight, _o___daylight => daylight_in() -> u64
+}
+
+twin! {
+    /// `long *__dstbias(void)`: the state's own `_dstbias` (D888).
+    __dstbias, _o___dstbias => dstbias_in() -> u64
+}
+
+fn tzname_in(st: State) -> u64 {
+    let i = st.index();
+    if TZNAME[i][0].load(Ordering::Relaxed) == 0 {
         // The documented PST8PDT defaults until `_tzset` runs.
-        set_name(0, b"PST");
-        set_name(1, b"PDT");
-        TZNAME[0].store(name_addr(0), Ordering::Relaxed);
-        TZNAME[1].store(name_addr(1), Ordering::Relaxed);
+        set_name(st, 0, b"PST");
+        set_name(st, 1, b"PDT");
+        TZNAME[i][0].store(name_addr(st, 0), Ordering::Relaxed);
+        TZNAME[i][1].store(name_addr(st, 1), Ordering::Relaxed);
     }
-    TZNAME.as_ptr() as u64
+    TZNAME[i].as_ptr() as u64
 }
 
-fn get_out(out: u64, v: i32) -> i32 {
+twin! {
+    /// `char **__tzname(void)`: the state's own `_tzname` (D888).
+    __tzname, _o___tzname => tzname_in() -> u64
+}
+
+fn get_out(st: State, out: u64, v: i32) -> i32 {
     if out == 0 {
-        return invalid::fail(EINVAL);
+        return invalid::fail_in(st, EINVAL);
     }
     ptr::write_u32(out, v as u32);
     0
 }
 
-/// `errno_t _get_timezone(long *seconds)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _get_timezone(out: u64) -> i32 {
-    get_out(out, TIMEZONE.load(Ordering::Relaxed))
+fn get_timezone_in(st: State, out: u64) -> i32 {
+    get_out(st, out, TIMEZONE[st.index()].load(Ordering::Relaxed))
 }
 
-/// `errno_t _get_daylight(int *hours)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _get_daylight(out: u64) -> i32 {
-    get_out(out, DAYLIGHT.load(Ordering::Relaxed))
+fn get_daylight_in(st: State, out: u64) -> i32 {
+    get_out(st, out, DAYLIGHT[st.index()].load(Ordering::Relaxed))
 }
 
-/// `errno_t _get_dstbias(long *seconds)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _get_dstbias(out: u64) -> i32 {
-    get_out(out, DSTBIAS.load(Ordering::Relaxed))
+fn get_dstbias_in(st: State, out: u64) -> i32 {
+    get_out(st, out, DSTBIAS[st.index()].load(Ordering::Relaxed))
 }
 
-/// `errno_t _get_tzname(size_t *returnValue, char *timeZoneName, size_t
-/// sizeInBytes, int index)`: the size the name needs with its terminator,
-/// and the name when a buffer is given.
-#[unsafe(no_mangle)]
-pub extern "C" fn _get_tzname(ret: u64, buf: u64, size: u64, index: i32) -> i32 {
+twin! {
+    /// `errno_t _get_timezone(long *seconds)`: the state's own (D888, r1
+    /// `tz-o-get-timezone-matches`).
+    _get_timezone, _o__get_timezone => get_timezone_in(out: u64) -> i32
+}
+
+twin! {
+    /// `errno_t _get_daylight(int *hours)`: the state's own (D888).
+    _get_daylight, _o__get_daylight => get_daylight_in(out: u64) -> i32
+}
+
+twin! {
+    /// `errno_t _get_dstbias(long *seconds)`: the state's own (D888).
+    _get_dstbias, _o__get_dstbias => get_dstbias_in(out: u64) -> i32
+}
+
+/// `_get_tzname` of `st`: the size the name needs with its terminator, and
+/// the name when a buffer is given; errors in `st` (D154).
+fn get_tzname_in(st: State, ret: u64, buf: u64, size: u64, index: i32) -> i32 {
     if ret == 0 || !(0..=1).contains(&index) || (buf == 0 && size != 0) || (buf != 0 && size == 0) {
-        return invalid::fail(EINVAL);
+        return invalid::fail_in(st, EINVAL);
     }
-    __tzname();
-    let name = crate::ptr::cstr(name_addr(index as usize));
+    tzname_in(st);
+    let name = crate::ptr::cstr(name_addr(st, index as usize));
     let need = name.len() as u64 + 1;
     ptr::write_u64(ret, need);
     if buf == 0 {
@@ -214,11 +258,17 @@ pub extern "C" fn _get_tzname(ret: u64, buf: u64, size: u64, index: i32) -> i32 
     }
     if need > size {
         ptr::write_u8(buf, 0);
-        errno::set(ERANGE);
+        errno::set_in(st, ERANGE);
         return ERANGE;
     }
     ptr::copy(buf, name.as_ptr() as u64, need);
     0
+}
+
+twin! {
+    /// `errno_t _get_tzname(size_t *returnValue, char *timeZoneName, size_t
+    /// sizeInBytes, int index)`: the state's own names (D888).
+    _get_tzname, _o__get_tzname => get_tzname_in(ret: u64, buf: u64, size: u64, index: i32) -> i32
 }
 
 // ------------------------------------------------------------- conversions
@@ -257,12 +307,8 @@ fn convert_s(st: State, dst: u64, src: u64, f: impl FnOnce(i64) -> Option<Tm>) -
 }
 
 /// The plain conversions: the thread's `tm`, or NULL with `EINVAL` (a NULL
-/// or negative time is an invalid parameter; a time past year 3000 is not).
-fn convert(src: u64, f: impl FnOnce(i64) -> Option<Tm>) -> u64 {
-    convert_in(State::App, src, f)
-}
-
-/// [`convert`] in `st` (D154): `st`'s own `tm` of the thread (D888, r1
+/// or negative time is an invalid parameter; a time past year 3000 is not),
+/// in `st` (D154): `st`'s own `tm` of the thread (D888, r1
 /// `buffers-gmtime-*`) and its errors.
 fn convert_in(st: State, src: u64, f: impl FnOnce(i64) -> Option<Tm>) -> u64 {
     if src == 0 || (ptr::read_u64(src) as i64) < 0 {
@@ -302,18 +348,26 @@ pub extern "C" fn _o__gmtime64_s(dst: u64, src: u64) -> i32 {
     convert_s(State::Os, dst, src, calendar::gmtime)
 }
 
-/// `struct tm *_localtime64(const __time64_t *time)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _localtime64(src: u64) -> u64 {
-    let z = zone();
-    convert(src, |t| calendar::localtime(t, &z))
+fn localtime64_in(st: State, src: u64) -> u64 {
+    let z = zone_in(st);
+    convert_in(st, src, |t| calendar::localtime(t, &z))
 }
 
-/// `errno_t _localtime64_s(struct tm *tmDest, const __time64_t *time)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _localtime64_s(dst: u64, src: u64) -> i32 {
-    let z = zone();
-    convert_s(State::App, dst, src, |t| calendar::localtime(t, &z))
+twin! {
+    /// `struct tm *_localtime64(const __time64_t *time)`: the twin reads the
+    /// OS state's zone and fills its own `tm` (D888).
+    _localtime64, _o__localtime64 => localtime64_in(src: u64) -> u64
+}
+
+fn localtime64_s_in(st: State, dst: u64, src: u64) -> i32 {
+    let z = zone_in(st);
+    convert_s(st, dst, src, |t| calendar::localtime(t, &z))
+}
+
+twin! {
+    /// `errno_t _localtime64_s(struct tm *tmDest, const __time64_t *time)`:
+    /// the twin reads the OS state's zone (D888).
+    _localtime64_s, _o__localtime64_s => localtime64_s_in(dst: u64, src: u64) -> i32
 }
 
 /// `mktime` and `_mkgmtime`: the time, with the caller's `tm` normalized;
@@ -335,11 +389,15 @@ fn make(st: State, tm: u64, f: impl FnOnce(&Tm) -> Option<(i64, Tm)>) -> i64 {
     }
 }
 
-/// `__time64_t _mktime64(struct tm *timeptr)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _mktime64(tm: u64) -> i64 {
-    let z = zone();
-    make(State::App, tm, |t| calendar::mktime(t, &z))
+fn mktime64_in(st: State, tm: u64) -> i64 {
+    let z = zone_in(st);
+    make(st, tm, |t| calendar::mktime(t, &z))
+}
+
+twin! {
+    /// `__time64_t _mktime64(struct tm *timeptr)`: the twin reads the OS
+    /// state's zone (D888).
+    _mktime64, _o__mktime64 => mktime64_in(tm: u64) -> i64
 }
 
 /// `__time64_t _mkgmtime64(struct tm *timeptr)`
@@ -406,8 +464,8 @@ fn ftime(buf: u64, size: u64, format: u64, tm: u64) -> u64 {
     let cx = Context {
         locale,
         zone: &z,
-        std_name: crate::ptr::cstr(name_addr(0)),
-        dst_name: crate::ptr::cstr(name_addr(1)),
+        std_name: crate::ptr::cstr(name_addr(State::App, 0)),
+        dst_name: crate::ptr::cstr(name_addr(State::App, 1)),
     };
     let size = size.min(i32::MAX as u64) as usize;
     let mut out = ProgramBuffer { at: GuestPtr::new(buf), len: size - 1 };

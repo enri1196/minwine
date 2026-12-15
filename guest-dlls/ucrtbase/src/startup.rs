@@ -542,42 +542,101 @@ fn initialize_environment(wide: bool) -> i32 {
     }
 }
 
-/// `int _initialize_narrow_environment(void)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _initialize_narrow_environment() -> i32 {
-    initialize_environment(false)
+/// `st`'s narrow (`wide == false`) or wide environment table slot: the
+/// application's, or the OS state's own (D888, r1 `env-environ-twin-vs-plain`).
+fn env_slot(st: errno::State, wide: bool) -> &'static AtomicU64 {
+    match (st, wide) {
+        (errno::State::App, false) => &ENVIRON,
+        (errno::State::App, true) => &WENVIRON,
+        (errno::State::Os, false) => &OS_ENVIRON,
+        (errno::State::Os, true) => &OS_WENVIRON,
+    }
 }
 
-/// `int _initialize_wide_environment(void)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _initialize_wide_environment() -> i32 {
-    initialize_environment(true)
+/// Make `st`'s table of the width if it is not there yet: 0, or -1.
+fn initialize_environment_in(st: errno::State, wide: bool) -> i32 {
+    match st {
+        errno::State::App => initialize_environment(wide),
+        errno::State::Os => {
+            if table_of(st, wide) != 0 {
+                0
+            } else {
+                -1
+            }
+        }
+    }
 }
 
-/// `char **_get_initial_narrow_environment(void)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _get_initial_narrow_environment() -> u64 {
+fn initialize_narrow_in(st: errno::State) -> i32 {
+    initialize_environment_in(st, false)
+}
+
+fn initialize_wide_in(st: errno::State) -> i32 {
+    initialize_environment_in(st, true)
+}
+
+twin! {
+    /// `int _initialize_narrow_environment(void)`: the twin makes the OS
+    /// state's own table, from the environment at startup (D676, D888; r1
+    /// `env-o-initialize-narrow 0`).
+    _initialize_narrow_environment, _o__initialize_narrow_environment => initialize_narrow_in() -> i32
+}
+
+twin! {
+    /// `int _initialize_wide_environment(void)`: the twin makes the OS
+    /// state's own wide table, from the process environment (D676 item 3).
+    _initialize_wide_environment, _o__initialize_wide_environment => initialize_wide_in() -> i32
+}
+
+/// The initial table, one for both states (D888, r1
+/// `env-initial-table-twin-vs-plain same`).
+fn initial_narrow_in(_st: errno::State) -> u64 {
     initialize_environment(false);
     ENVIRON.load(Ordering::Acquire)
 }
 
-/// `wchar_t **_get_initial_wide_environment(void)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _get_initial_wide_environment() -> u64 {
+/// As [`initial_narrow_in`], wide: one for both states (inferred from the
+/// narrow one; r1 compared only that).
+fn initial_wide_in(_st: errno::State) -> u64 {
     initialize_environment(true);
     WENVIRON.load(Ordering::Acquire)
 }
 
-/// `char ***__p__environ(void)`
-#[unsafe(no_mangle)]
-pub extern "C" fn __p__environ() -> u64 {
-    addr(&ENVIRON)
+twin! {
+    /// `char **_get_initial_narrow_environment(void)`
+    _get_initial_narrow_environment, _o__get_initial_narrow_environment => initial_narrow_in() -> u64
 }
 
-/// `wchar_t ***__p__wenviron(void)`
-#[unsafe(no_mangle)]
-pub extern "C" fn __p__wenviron() -> u64 {
-    addr(&WENVIRON)
+twin! {
+    /// `wchar_t **_get_initial_wide_environment(void)`
+    _get_initial_wide_environment, _o__get_initial_wide_environment => initial_wide_in() -> u64
+}
+
+/// `st`'s `_environ`. The OS state's table exists from startup (D676: a
+/// copy of the environment then), so its pointer is never NULL; the
+/// application's is made by the program's CRT startup.
+fn p_environ_in(st: errno::State) -> u64 {
+    if st == errno::State::Os {
+        table_of(st, false);
+    }
+    addr(env_slot(st, false))
+}
+
+/// `st`'s `_wenviron`: NULL until the table is first used (D676 item 3).
+fn p_wenviron_in(st: errno::State) -> u64 {
+    addr(env_slot(st, true))
+}
+
+twin! {
+    /// `char ***__p__environ(void)`: the twin's is the OS state's own
+    /// (D888, r1 `env-environ-twin-vs-plain other`, `process-p-environ`).
+    __p__environ, _o___p__environ => p_environ_in() -> u64
+}
+
+twin! {
+    /// `wchar_t ***__p__wenviron(void)`: the twin's is the OS state's own
+    /// (D888, r1 `process-p-wenviron other`).
+    __p__wenviron, _o___p__wenviron => p_wenviron_in() -> u64
 }
 
 // ------------------------------------------- the OS state's environment
@@ -585,9 +644,10 @@ pub extern "C" fn __p__wenviron() -> u64 {
 /// The OS global state's own environment (D154, D676 item 3): a copy of
 /// the OS block taken at process attach, its narrow table built from that
 /// copy on first use, and its wide table built from the process
-/// environment on first use. Nothing changes them in Task 42 (no OS-mode
-/// `_putenv` is exported); the `_o_` process twins read `PATH` and
-/// `SystemRoot` there.
+/// environment on first use. The `_o_` process twins read `PATH` and
+/// `SystemRoot` there; the OS-mode environment twins read and change them
+/// (D888): `_o__putenv` reaches them and the process environment, never the
+/// application's tables (r1 `env-after-os-putenv`).
 static OS_SNAPSHOT: AtomicU64 = AtomicU64::new(0);
 static OS_ENVIRON: AtomicU64 = AtomicU64::new(0);
 static OS_WENVIRON: AtomicU64 = AtomicU64::new(0);
@@ -705,37 +765,49 @@ fn find(table: u64, name: u64, len: usize, unit: u64) -> u64 {
     }
 }
 
-fn getenv_impl(name: u64, wide: bool) -> u64 {
+/// The value of `name` in `st`'s table of the width (D888: the OS state
+/// reads its own, r1 `env-after-app-putenv`, `env-after-os-putenv`).
+fn getenv_impl(st: errno::State, name: u64, wide: bool) -> u64 {
     if name == 0 {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
-    let (unit, slot) = if wide { (2, &WENVIRON) } else { (1, &ENVIRON) };
-    initialize_environment(wide);
+    initialize_environment_in(st, wide);
     let len = if wide { ptr::wcslen(name) } else { ptr::strlen(name) };
-    find(slot.load(Ordering::Acquire), name, len, unit)
+    find(env_slot(st, wide).load(Ordering::Acquire), name, len, if wide { 2 } else { 1 })
 }
 
-/// `char *getenv(const char *name)`
-#[unsafe(no_mangle)]
-pub extern "C" fn getenv(name: u64) -> u64 {
-    getenv_impl(name, false)
+/// `getenv` in `st`: its narrow table (the OS state's `_tzset` reads `TZ`
+/// there, D888).
+pub fn getenv_in(st: errno::State, name: u64) -> u64 {
+    getenv_impl(st, name, false)
 }
 
-/// `wchar_t *_wgetenv(const wchar_t *name)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _wgetenv(name: u64) -> u64 {
-    getenv_impl(name, true)
+fn wgetenv_in(st: errno::State, name: u64) -> u64 {
+    getenv_impl(st, name, true)
 }
 
-fn getenv_s_impl(required: u64, buffer: u64, size: u64, name: u64, wide: bool) -> i32 {
+twin! {
+    /// `char *getenv(const char *name)`: the twin reads the OS state's
+    /// narrow table, a copy of the environment at startup (D676, D888).
+    getenv, _o_getenv => getenv_in(name: u64) -> u64
+}
+
+twin! {
+    /// `wchar_t *_wgetenv(const wchar_t *name)`: the twin reads the OS
+    /// state's wide table, made from the process environment on first use
+    /// (D676 item 3, r3 `osenv-getenv-*`).
+    _wgetenv, _o__wgetenv => wgetenv_in(name: u64) -> u64
+}
+
+fn getenv_s_impl(st: errno::State, required: u64, buffer: u64, size: u64, name: u64, wide: bool) -> i32 {
     if required == 0 || name == 0 || (buffer == 0 && size != 0) {
-        return invalid::fail(EINVAL);
+        return invalid::fail_in(st, EINVAL);
     }
     ptr::write_u64(required, 0);
     if buffer != 0 && size > 0 {
         if wide { ptr::write_u16(buffer, 0) } else { ptr::write_u8(buffer, 0) }
     }
-    let v = getenv_impl(name, wide);
+    let v = getenv_impl(st, name, wide);
     if v == 0 {
         return 0;
     }
@@ -746,25 +818,33 @@ fn getenv_s_impl(required: u64, buffer: u64, size: u64, name: u64, wide: bool) -
         return 0;
     }
     if size < need {
-        errno::set(ERANGE);
+        errno::set_in(st, ERANGE);
         return ERANGE;
     }
     ptr::copy(buffer, v, need * unit);
     0
 }
 
-/// `errno_t getenv_s(size_t *required, char *buffer, size_t size, const char *name)`
-#[unsafe(no_mangle)]
-pub extern "C" fn getenv_s(required: u64, buffer: u64, size: u64, name: u64) -> i32 {
-    getenv_s_impl(required, buffer, size, name, false)
+fn getenv_s_in(st: errno::State, required: u64, buffer: u64, size: u64, name: u64) -> i32 {
+    getenv_s_impl(st, required, buffer, size, name, false)
 }
 
-/// `errno_t _wgetenv_s(size_t *required, wchar_t *buffer, size_t size, const
-/// wchar_t *name)` (M10, D780): `getenv_s` in UTF-16 units; `required` and
-/// `size` count wide characters (Learn).
-#[unsafe(no_mangle)]
-pub extern "C" fn _wgetenv_s(required: u64, buffer: u64, size: u64, name: u64) -> i32 {
-    getenv_s_impl(required, buffer, size, name, true)
+fn wgetenv_s_in(st: errno::State, required: u64, buffer: u64, size: u64, name: u64) -> i32 {
+    getenv_s_impl(st, required, buffer, size, name, true)
+}
+
+twin! {
+    /// `errno_t getenv_s(size_t *required, char *buffer, size_t size, const
+    /// char *name)`: the twin reads the OS state's table (D888).
+    getenv_s, _o_getenv_s => getenv_s_in(required: u64, buffer: u64, size: u64, name: u64) -> i32
+}
+
+twin! {
+    /// `errno_t _wgetenv_s(size_t *required, wchar_t *buffer, size_t size,
+    /// const wchar_t *name)` (M10, D780): `getenv_s` in UTF-16 units;
+    /// `required` and `size` count wide characters (Learn). The twin reads
+    /// the OS state's table (D888).
+    _wgetenv_s, _o__wgetenv_s => wgetenv_s_in(required: u64, buffer: u64, size: u64, name: u64) -> i32
 }
 
 /// `_dupenv_s` and `_wdupenv_s` (M10, D780): the value copied into a
@@ -773,7 +853,9 @@ pub extern "C" fn _wgetenv_s(required: u64, buffer: u64, size: u64, name: u64) -
 /// success; NULL `buffer` or `varname` is the invalid parameter (Learn).
 /// On EINVAL a given `buffer` and `numberOfElements` are NULL and 0
 /// (inferred).
-fn dupenv(buffer: u64, count: u64, name: u64, wide: bool) -> i32 {
+/// In `st` (D154): its table, its `errno` and handler, and its `malloc`
+/// (the OS new mode and handler, D888).
+fn dupenv(st: errno::State, buffer: u64, count: u64, name: u64, wide: bool) -> i32 {
     let put = |p: u64, n: u64| {
         if buffer != 0 {
             ptr::write_u64(buffer, p);
@@ -784,17 +866,17 @@ fn dupenv(buffer: u64, count: u64, name: u64, wide: bool) -> i32 {
     };
     put(0, 0);
     if buffer == 0 || name == 0 {
-        return invalid::fail(EINVAL);
+        return invalid::fail_in(st, EINVAL);
     }
-    let v = getenv_impl(name, wide);
+    let v = getenv_impl(st, name, wide);
     if v == 0 {
         return 0;
     }
     let unit = if wide { 2 } else { 1 };
     let n = if wide { ptr::wcslen(v) } else { ptr::strlen(v) } as u64 + 1;
-    let p = heap::malloc(n * unit);
+    let p = heap::alloc_in(st, n * unit, false);
     if p == 0 {
-        errno::set(ENOMEM);
+        errno::set_in(st, ENOMEM);
         return ENOMEM;
     }
     ptr::copy(p, v, n * unit);
@@ -802,16 +884,24 @@ fn dupenv(buffer: u64, count: u64, name: u64, wide: bool) -> i32 {
     0
 }
 
-/// `errno_t _dupenv_s(char **buffer, size_t *numberOfElements, const char *varname)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _dupenv_s(buffer: u64, count: u64, name: u64) -> i32 {
-    dupenv(buffer, count, name, false)
+fn dupenv_s_in(st: errno::State, buffer: u64, count: u64, name: u64) -> i32 {
+    dupenv(st, buffer, count, name, false)
 }
 
-/// `errno_t _wdupenv_s(wchar_t **buffer, size_t *numberOfElements, const wchar_t *varname)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _wdupenv_s(buffer: u64, count: u64, name: u64) -> i32 {
-    dupenv(buffer, count, name, true)
+fn wdupenv_s_in(st: errno::State, buffer: u64, count: u64, name: u64) -> i32 {
+    dupenv(st, buffer, count, name, true)
+}
+
+twin! {
+    /// `errno_t _dupenv_s(char **buffer, size_t *numberOfElements, const
+    /// char *varname)`: the twin reads the OS state's table (D888).
+    _dupenv_s, _o__dupenv_s => dupenv_s_in(buffer: u64, count: u64, name: u64) -> i32
+}
+
+twin! {
+    /// `errno_t _wdupenv_s(wchar_t **buffer, size_t *numberOfElements, const
+    /// wchar_t *varname)`: the twin reads the OS state's table (D888).
+    _wdupenv_s, _o__wdupenv_s => wdupenv_s_in(buffer: u64, count: u64, name: u64) -> i32
 }
 
 // ------------------------------------------------------------ initializers
@@ -988,7 +1078,7 @@ pub extern "C" fn _register_thread_local_exe_atexit_callback(cb: u64) {
 /// Build an updated pointer table without publishing until both encodings are
 /// ready. Unchanged strings retain their allocation; replaced strings are freed
 /// only after publication. getenv/putenv require caller synchronization (Learn).
-fn update_environment(old: u64, text: u64, name_len: usize, wide: bool) -> Option<(u64, u64)> {
+fn update_environment(st: errno::State, old: u64, text: u64, name_len: usize, wide: bool) -> Option<(u64, u64)> {
     let unit = if wide { 2 } else { 1 };
     let len = if wide { ptr::wcslen(text) } else { ptr::strlen(text) };
     let found = find(old, text, name_len, unit);
@@ -998,14 +1088,14 @@ fn update_environment(old: u64, text: u64, name_len: usize, wide: bool) -> Optio
     while old != 0 && table_slot(old, count).read() != 0 {
         count += 1;
     }
-    let table = heap::alloc(8 * (count + 2), true);
+    let table = heap::alloc_in(st, 8 * (count + 2), true);
     if table == 0 {
         return None;
     }
     let copy = if remove {
         0
     } else {
-        let p = heap::alloc(unit * (len as u64 + 1), false);
+        let p = heap::alloc_in(st, unit * (len as u64 + 1), false);
         if p == 0 {
             heap::release(table);
             return None;
@@ -1029,10 +1119,10 @@ fn update_environment(old: u64, text: u64, name_len: usize, wide: bool) -> Optio
 }
 /// Set through existing kernelbase/ntdll environment calls, including deletion.
 /// Copy the name so the caller's name=value string is never modified.
-fn set_os_environment(text: u64, name_len: usize, len: usize, wide: bool) -> bool {
+fn set_os_environment(st: errno::State, text: u64, name_len: usize, len: usize, wide: bool) -> bool {
     let unit = if wide { 2 } else { 1 };
     let name_bytes = unit * name_len as u64;
-    let name = heap::alloc(name_bytes + unit, true);
+    let name = heap::alloc_in(st, name_bytes + unit, true);
     if name == 0 {
         return false;
     }
@@ -1044,7 +1134,7 @@ fn set_os_environment(text: u64, name_len: usize, len: usize, wide: bool) -> boo
         crate::imports::SetEnvironmentVariableA(name, value)
     };
     if ok == 0 {
-        crate::lowio::set_os_error(crate::imports::GetLastError());
+        crate::lowio::set_os_error_in(st, crate::imports::GetLastError());
     }
     heap::release(name);
     ok != 0
@@ -1052,26 +1142,35 @@ fn set_os_environment(text: u64, name_len: usize, len: usize, wide: bool) -> boo
 
 /// The table update shared by `_putenv` and `_wputenv` (D181, D182):
 /// `text` ("name=value") goes into the table of its own width first; the
-/// other width's table, if it was created, gets the ACP conversion.
-fn putenv_impl(text: u64, wide: bool) -> i32 {
+/// other width's table, if it was created, gets the ACP conversion. In
+/// `st` (D888): the OS state's `_o__putenv` changes the OS state's tables
+/// and the process environment, never the application's tables, and the
+/// application's `_putenv` never the OS state's (r1 `env-after-app-putenv`,
+/// `env-after-os-putenv`).
+fn putenv_impl(st: errno::State, text: u64, wide: bool) -> i32 {
     if text == 0 {
-        return invalid::fail(-1);
+        return invalid::fail_in(st, -1);
     }
     let (unit, len) = if wide { (2u64, ptr::wcslen(text)) } else { (1u64, ptr::strlen(text)) };
     let at = |i: usize| unit_at(text, i as u64, unit);
     let Some(name_len) = (0..len).find(|i| at(*i) == u32::from(b'=')) else {
-        return invalid::fail(-1);
+        return invalid::fail_in(st, -1);
     };
     if name_len == 0 {
-        return invalid::fail(-1);
+        return invalid::fail_in(st, -1);
     }
-    if initialize_environment(wide) != 0 {
+    // The OS state's narrow table exists from startup (D676), so a wide
+    // change reaches it too.
+    if st == errno::State::Os && initialize_environment_in(st, false) != 0 {
         return -1;
     }
-    let (own, other) = if wide { (&WENVIRON, &ENVIRON) } else { (&ENVIRON, &WENVIRON) };
+    if initialize_environment_in(st, wide) != 0 {
+        return -1;
+    }
+    let (own, other) = (env_slot(st, wide), env_slot(st, !wide));
     let old = own.load(Ordering::Acquire);
     let other_old = other.load(Ordering::Acquire);
-    let Some((table, copy)) = update_environment(old, text, name_len, wide) else {
+    let Some((table, copy)) = update_environment(st, old, text, name_len, wide) else {
         return -1;
     };
     let mut other_update = None;
@@ -1082,7 +1181,7 @@ fn putenv_impl(text: u64, wide: bool) -> i32 {
         } else {
             (crate::imports::MultiByteToWideChar(0, 0, text, -1, 0, 0), 2u64)
         };
-        let t = if need > 0 { heap::alloc(ounit * need as u64, false) } else { 0 };
+        let t = if need > 0 { heap::alloc_in(st, ounit * need as u64, false) } else { 0 };
         if t == 0 {
             heap::release(copy);
             heap::release(table);
@@ -1096,7 +1195,7 @@ fn putenv_impl(text: u64, wide: bool) -> i32 {
         let olen = if wide { ptr::strlen(t) } else { ptr::wcslen(t) };
         let oat = |i: usize| unit_at(t, i as u64, ounit);
         let sep = (0..olen).find(|i| oat(*i) == u32::from(b'=')).unwrap_or(olen);
-        let updated = update_environment(other_old, t, sep, !wide);
+        let updated = update_environment(st, other_old, t, sep, !wide);
         let replaced = find(other_old, t, sep, ounit);
         let replaced = if replaced == 0 { 0 } else { replaced - ounit * (sep as u64 + 1) };
         heap::release(t);
@@ -1109,7 +1208,7 @@ fn putenv_impl(text: u64, wide: bool) -> i32 {
     }
     // D104/D211: prepare both CRT tables, then update the OS before publishing.
     // A failed OS update must leave both published tables intact.
-    if !set_os_environment(text, name_len, len, wide) {
+    if !set_os_environment(st, text, name_len, len, wide) {
         if let Some((ot, ocopy, _)) = other_update {
             heap::release(ocopy);
             heap::release(ot);
@@ -1131,16 +1230,24 @@ fn putenv_impl(text: u64, wide: bool) -> i32 {
     0
 }
 
-/// `int _putenv(const char *envstring)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _putenv(text: u64) -> i32 {
-    putenv_impl(text, false)
+fn putenv_in(st: errno::State, text: u64) -> i32 {
+    putenv_impl(st, text, false)
 }
 
-/// `int _wputenv(const wchar_t *envstring)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _wputenv(text: u64) -> i32 {
-    putenv_impl(text, true)
+fn wputenv_in(st: errno::State, text: u64) -> i32 {
+    putenv_impl(st, text, true)
+}
+
+twin! {
+    /// `int _putenv(const char *envstring)`: the twin changes the OS
+    /// state's tables and the process environment (D888).
+    _putenv, _o__putenv => putenv_in(text: u64) -> i32
+}
+
+twin! {
+    /// `int _wputenv(const wchar_t *envstring)`: the twin changes the OS
+    /// state's tables and the process environment (D888).
+    _wputenv, _o__wputenv => wputenv_in(text: u64) -> i32
 }
 
 /// `_putenv_s` and `_wputenv_s` (D883): a NULL `varname` or `value_string`
@@ -1150,19 +1257,19 @@ pub extern "C" fn _wputenv(text: u64) -> i32 {
 /// not say). The "name=value" text goes through `putenv_impl`, so both CRT
 /// tables and the OS block change together (D211). A failure that set no
 /// errno (an allocation) is `ENOMEM` (inferred).
-fn putenv_s_impl(name: u64, value: u64, wide: bool) -> i32 {
+fn putenv_s_impl(st: errno::State, name: u64, value: u64, wide: bool) -> i32 {
     if name == 0 || value == 0 {
-        return invalid::fail(EINVAL);
+        return invalid::fail_in(st, EINVAL);
     }
     let unit = if wide { 2 } else { 1 };
     let len = |s: u64| if wide { ptr::wcslen(s) } else { ptr::strlen(s) } as u64;
     let (n, v) = (len(name), len(value));
     if n == 0 || (0..n).any(|i| unit_at(name, i, unit) == u32::from(b'=')) {
-        return invalid::fail(EINVAL);
+        return invalid::fail_in(st, EINVAL);
     }
-    let text = heap::alloc(unit * (n + v + 2), false);
+    let text = heap::alloc_in(st, unit * (n + v + 2), false);
     if text == 0 {
-        errno::set(ENOMEM);
+        errno::set_in(st, ENOMEM);
         return ENOMEM;
     }
     ptr::copy(text, name, unit * n);
@@ -1176,30 +1283,40 @@ fn putenv_s_impl(name: u64, value: u64, wide: bool) -> i32 {
         bytes.add(n as usize).write(b'=');
         bytes.add((n + 1 + v) as usize).write(0);
     }
-    let saved = errno::get();
-    errno::set(0);
-    let r = putenv_impl(text, wide);
+    let saved = errno::get_in(st);
+    errno::set_in(st, 0);
+    let r = putenv_impl(st, text, wide);
     heap::release(text);
-    let e = errno::get();
+    let e = errno::get_in(st);
     if r == 0 {
-        errno::set(saved);
+        errno::set_in(st, saved);
         return 0;
     }
     if e != 0 {
         return e;
     }
-    errno::set(ENOMEM);
+    errno::set_in(st, ENOMEM);
     ENOMEM
 }
 
-/// `errno_t _putenv_s(const char *varname, const char *value_string)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _putenv_s(name: u64, value: u64) -> i32 {
-    putenv_s_impl(name, value, false)
+fn putenv_s_in(st: errno::State, name: u64, value: u64) -> i32 {
+    putenv_s_impl(st, name, value, false)
 }
 
-/// `errno_t _wputenv_s(const wchar_t *varname, const wchar_t *value_string)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _wputenv_s(name: u64, value: u64) -> i32 {
-    putenv_s_impl(name, value, true)
+fn wputenv_s_in(st: errno::State, name: u64, value: u64) -> i32 {
+    putenv_s_impl(st, name, value, true)
+}
+
+twin! {
+    /// `errno_t _putenv_s(const char *varname, const char *value_string)`:
+    /// the twin changes the OS state's tables and the process environment
+    /// (D888).
+    _putenv_s, _o__putenv_s => putenv_s_in(name: u64, value: u64) -> i32
+}
+
+twin! {
+    /// `errno_t _wputenv_s(const wchar_t *varname, const wchar_t
+    /// *value_string)`: the twin changes the OS state's tables and the
+    /// process environment (D888).
+    _wputenv_s, _o__wputenv_s => wputenv_s_in(name: u64, value: u64) -> i32
 }
