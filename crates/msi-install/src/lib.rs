@@ -28,6 +28,7 @@ extern crate alloc;
 extern crate std;
 
 pub mod actions;
+pub mod custom;
 pub mod query;
 pub mod register;
 pub mod registry;
@@ -57,6 +58,11 @@ pub const ERROR_INSTALL_FAILURE: u32 = 1603;
 pub const ERROR_INVALID_COMMAND_LINE: u32 = 1639;
 /// `ERROR_FUNCTION_FAILED`.
 pub const ERROR_FUNCTION_FAILED: u32 = 1627;
+/// `ERROR_NO_MORE_ITEMS`: from a custom action, skip the rest of the
+/// sequence with success.
+pub const ERROR_NO_MORE_ITEMS: u32 = 259;
+/// `ERROR_FUNCTION_NOT_CALLED`: from a custom action, continue.
+pub const ERROR_FUNCTION_NOT_CALLED: u32 = 1626;
 
 /// Text in `a`.
 pub fn text<A: Alloc>(a: &A, s: &str) -> Text<A> {
@@ -143,6 +149,13 @@ pub trait Package<A: Alloc> {
     /// The summary information's revision number (PID 9): the package
     /// code.
     fn package_code(&mut self, out: &mut Text<A>);
+    /// The bytes of the package's stream `name` (a Binary row's is
+    /// `Binary.<Name>`), appended to `out`. A package that cannot read
+    /// streams fails every DLL custom action from the Binary table.
+    fn stream(&mut self, name: &str, out: &mut Text<A>) -> Result<(), u32> {
+        let _ = (name, out);
+        Err(ERROR_FUNCTION_FAILED)
+    }
 }
 
 /// A predefined registry key.
@@ -228,6 +241,15 @@ pub trait Machine<A: Alloc> {
     fn today(&mut self) -> u32;
     /// One line of the install's log.
     fn log(&mut self, line: &str);
+
+    /// Run a DLL custom action (D896): load DLL `path`, call its export
+    /// `entry` as `UINT WINAPI entry(MSIHANDLE hInstall)` with a session
+    /// handle over `state`, which the DLL reads and changes, and unload it.
+    /// The entry's return, or the Windows error that kept it from running.
+    fn run_dll(&mut self, path: &str, entry: &str, state: &mut session::State<A>) -> Result<u32, u32> {
+        let _ = (path, entry, state);
+        Err(ERROR_FUNCTION_FAILED)
+    }
 }
 
 #[cfg(test)]

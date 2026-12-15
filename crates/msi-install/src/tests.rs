@@ -19,7 +19,7 @@ use crate::{
 };
 
 /// `ERROR_FILE_NOT_FOUND`, `ERROR_PATH_NOT_FOUND`, `ERROR_ACCESS_DENIED`.
-const FILE_NOT_FOUND: u32 = 2;
+pub(crate) const FILE_NOT_FOUND: u32 = 2;
 const PATH_NOT_FOUND: u32 = 3;
 const ACCESS_DENIED: u32 = 5;
 
@@ -43,7 +43,23 @@ pub(crate) struct Fake {
     /// Writes to a path containing this text fail with access denied.
     pub fail_writes: Option<String>,
     pub log: StdVec<String>,
+    /// What a DLL custom action does (D896); `None` fails it.
+    pub dll: Option<Dll>,
 }
+
+/// A DLL custom action's model: the machine, the DLL's path, its entry
+/// point and the session's state; the entry's return. Not part of the
+/// machine's state: any two compare equal.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Dll(pub fn(&mut Fake, &str, &str, &mut crate::session::State<System>) -> Result<u32, u32>);
+
+impl PartialEq for Dll {
+    fn eq(&self, _: &Dll) -> bool {
+        true
+    }
+}
+
+impl Eq for Dll {}
 
 fn id(key: Key<'_>) -> KeyId {
     let path = key.path.trim_matches('\\').to_lowercase();
@@ -282,6 +298,11 @@ impl Machine<System> for Fake {
     fn log(&mut self, line: &str) {
         self.log.push(line.to_string());
     }
+
+    fn run_dll(&mut self, path: &str, entry: &str, state: &mut crate::session::State<System>) -> Result<u32, u32> {
+        let dll = self.dll.ok_or(FILE_NOT_FOUND)?;
+        (dll.0)(self, path, entry, state)
+    }
 }
 
 /// The fixture package, its cabinet's files extracted up front.
@@ -364,7 +385,7 @@ pub(crate) const SYSTEM_PROPERTIES: &[(&str, &str)] = &[
 
 const PACKAGE_PATH: &str = "C:\\packages\\install.msi";
 
-fn init(command_line: &str) -> Init<'_> {
+pub(crate) fn init(command_line: &str) -> Init<'_> {
     Init { system: SYSTEM_PROPERTIES, environment: &[], command_line, package_path: PACKAGE_PATH }
 }
 

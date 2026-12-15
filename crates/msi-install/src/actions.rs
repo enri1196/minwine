@@ -29,9 +29,9 @@ const FILE_COMPRESSED: i32 = 0x4000;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stop(pub u32);
 
-type Done = Result<(), Stop>;
+pub(crate) type Done = Result<(), Stop>;
 
-fn fail() -> Stop {
+pub(crate) fn fail() -> Stop {
     Stop(ERROR_INSTALL_FAILURE)
 }
 
@@ -260,6 +260,11 @@ pub fn run_sequence<A: Alloc>(s: &mut Session<'_, A>, name: &str) -> Done {
             s.log(&["Action start: ", step.action, "."]);
             let r = action(s, step.action);
             s.log(&["Action ended: ", step.action, if r.is_ok() { ". Return value 1." } else { ". Return value 3." }]);
+            if r == Err(Stop(crate::ERROR_NO_MORE_ITEMS)) {
+                // A custom action's "skip the rest" (D896).
+                s.log(&["Action ", step.action, " skips the rest of ", name, "."]);
+                return Ok(());
+            }
             r?;
         }
         Ok(())
@@ -384,6 +389,7 @@ fn custom_action<A: Alloc>(s: &mut Session<'_, A>, name: &str) -> Done {
             set_target_path(s, source, as_str(&path));
             Ok(())
         }
+        1 | 17 => crate::custom::dll(s, name, base, source, target, ty & CA_CONTINUE != 0),
         _ => {
             s.log(&["custom action ", name, ": its type is not implemented in minwine (slice 4, D891)"]);
             Err(fail())

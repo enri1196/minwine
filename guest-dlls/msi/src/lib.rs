@@ -22,6 +22,7 @@ extern crate alloc;
 mod host;
 mod imports;
 mod install;
+mod session;
 mod text;
 
 use alloc::vec::Vec;
@@ -126,13 +127,19 @@ enum Object {
     Summary {
         answer: Bytes,
     },
+    /// A DLL custom action's `hInstall` (D896): the install's package and,
+    /// while the action runs, its state.
+    Session {
+        package: u64,
+        state: Option<session::Install>,
+    },
 }
 
 impl Object {
     /// The host package this object keeps open.
     fn package(&self) -> Option<u64> {
         match self {
-            Object::Database { package } => Some(*package),
+            Object::Database { package } | Object::Session { package, .. } => Some(*package),
             Object::View(v) => Some(v.package),
             Object::Record(_) | Object::Summary { .. } => None,
         }
@@ -192,6 +199,10 @@ fn close(h: u32) -> bool {
     let Some(i) = (h as usize).checked_sub(1) else { return false };
     let (object, orphan) = {
         let mut slots = OBJECTS.lock();
+        // A session closes when its action returns, not by handle (D896).
+        if let Some(Some(Object::Session { .. })) = slots.get(i) {
+            return true;
+        }
         let Some(object) = slots.get_mut(i).and_then(Option::take) else { return false };
         let mut packages: Vec<u64, ProcessHeap> = Vec::new_in(ProcessHeap::new());
         if let Some(p) = object.package() {
@@ -219,6 +230,20 @@ fn close(h: u32) -> bool {
         let _ = host::call(p, op::CLOSE, &[], host::OUTCOME_ONLY);
     }
     true
+}
+
+/// End session `h`: its slot freed, its state back. The install's package
+/// stays open: the install holds it.
+fn close_session(h: u32) -> Option<session::Install> {
+    let i = (h as usize).checked_sub(1)?;
+    let mut slots = OBJECTS.lock();
+    match slots.get_mut(i)?.take() {
+        Some(Object::Session { state, .. }) => state,
+        other => {
+            slots[i] = other;
+            None
+        }
+    }
 }
 
 /// The package of a stream field being replaced, to [`release`] after.

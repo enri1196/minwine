@@ -68,6 +68,9 @@ name: m11-three-games-windows
 #                            through); wtsapi32's and uiautomationcore's
 #                            error answers (D858); GetProcessMitigationPolicy
 #                            for the current process
+#   m11_msi_ordinals_probe.exe  installer slice 4a (D896): msi.dll's export
+#                            table, ordinal and name, for the custom action
+#                            DLLs that import msi.dll by ordinal
 #
 # The probes print relations and Windows' own constants only: no address,
 # pid, path, SID, user or machine name of the runner, and no count or size
@@ -82,7 +85,7 @@ permissions:
 env:
   # Pinned toolchain for guest DLLs and test programs (same pin as ci.yml, D15).
   LLVM_MINGW_VERSION: "20261006"
-  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe m11_exports_probe m11_msi_install_probe"
+  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe m11_exports_probe m11_msi_install_probe m11_msi_ordinals_probe"
 
 jobs:
   build:

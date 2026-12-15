@@ -8,7 +8,7 @@
 //! the calling process.
 
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use guest_common::ptr::{GuestPtr, GuestSlice, addr_of};
 use guest_common::sync::SpinLock;
@@ -65,6 +65,9 @@ const OPEN_ALWAYS: u32 = 4;
 const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
 const FILE_ATTRIBUTE_NORMAL: u32 = 0x80;
 const FILE_END: u32 = 2;
+/// `LOAD_WITH_ALTERED_SEARCH_PATH`: the DLL's own folder first for its
+/// dependencies.
+const LOAD_WITH_ALTERED_SEARCH_PATH: u32 = 0x8;
 const INVALID_HANDLE_VALUE: u64 = u64::MAX;
 
 // Registry.
@@ -83,6 +86,25 @@ static UI_LEVEL: AtomicU32 = AtomicU32::new(INSTALLUILEVEL_DEFAULT);
 static LOG: SpinLock<Option<(Wide, bool)>> = SpinLock::new(None);
 /// An install is running in this process.
 static RUNNING: AtomicBool = AtomicBool::new(false);
+/// The running install's host package, 0 when none: a custom action's
+/// session reads it (D896).
+static PACKAGE: AtomicU64 = AtomicU64::new(0);
+/// The running install's log file handle while a custom action runs, 0
+/// otherwise.
+static ACTION_LOG: AtomicU64 = AtomicU64::new(0);
+
+/// The running install's host package, for a custom action's session.
+pub(crate) fn package_of_install() -> u64 {
+    PACKAGE.load(Ordering::Relaxed)
+}
+
+/// One line in the running install's log, from a custom action.
+pub(crate) fn log_line(line: &str) {
+    let log = ACTION_LOG.load(Ordering::Relaxed);
+    if log != 0 {
+        NtMachine { log }.log(line);
+    }
+}
 
 // ---------------------------------------------------------------- strings
 
@@ -265,6 +287,22 @@ impl Package<H> for HostPackage {
         if let Some((_, code)) = summary_find(&self.summary, 9) {
             out.extend_from_slice(code);
         }
+    }
+
+    fn stream(&mut self, name: &str, out: &mut Text<H>) -> Result<(), u32> {
+        let size = crate::stream_size(self.id, name.as_bytes()).ok_or(ERROR_FILE_NOT_FOUND)?;
+        while (out.len() as u64) < size {
+            let at = out.len() as u64;
+            let room = (size - at).min(host::CHUNK) as usize;
+            let (outcome, rest) = host::stream_chunk(self.id, name.as_bytes(), at, room).map_err(host_error)?;
+            let data = rest.get(8..).unwrap_or(&[]);
+            if outcome.reason != reason::OK || data.is_empty() {
+                return Err(ERROR_INSTALL_FAILURE);
+            }
+            out.try_reserve(data.len()).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)?;
+            out.extend_from_slice(data);
+        }
+        Ok(())
     }
 }
 
@@ -719,6 +757,35 @@ impl Machine<H> for NtMachine {
         }
         let _ = write_all(self.log, &units);
     }
+
+    fn run_dll(&mut self, path: &str, entry: &str, state: &mut crate::session::Install) -> Result<u32, u32> {
+        let name = wz(path).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+        let module = k::LoadLibraryExW(name.as_ptr() as u64, 0, LOAD_WITH_ALTERED_SEARCH_PATH);
+        if module == 0 {
+            return Err(last_error());
+        }
+        let mut proc_name = bytes_of(entry.as_bytes()).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+        proc_name.push(0);
+        let f = k::GetProcAddress(module, proc_name.as_ptr() as u64);
+        if f == 0 {
+            let e = last_error();
+            k::FreeLibrary(module);
+            return Err(e);
+        }
+        let Some(h) = crate::session::open(state) else {
+            k::FreeLibrary(module);
+            return Err(ERROR_NOT_ENOUGH_MEMORY);
+        };
+        ACTION_LOG.store(self.log, Ordering::Relaxed);
+        // `UINT __stdcall CustomAction(MSIHANDLE hInstall)`.
+        let code = guest_common::ptr::call1(f, u64::from(h)) as u32;
+        ACTION_LOG.store(0, Ordering::Relaxed);
+        if let Some(back) = crate::session::finish(h) {
+            *state = back;
+        }
+        k::FreeLibrary(module);
+        Ok(code)
+    }
 }
 
 // ---------------------------------------------------------------- properties
@@ -966,7 +1033,10 @@ fn install_package(id: u64, path: &[u8], command_line: &[u8], machine: &mut NtMa
         command_line: as_str(command_line),
         package_path: as_str(path),
     };
-    msi_install::actions::install(heap(), &mut package, machine, &init)
+    PACKAGE.store(id, Ordering::Relaxed);
+    let r = msi_install::actions::install(heap(), &mut package, machine, &init);
+    PACKAGE.store(0, Ordering::Relaxed);
+    r
 }
 
 /// `UINT MsiInstallProductW(LPCWSTR szPackagePath, LPCWSTR
