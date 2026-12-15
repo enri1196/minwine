@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-875 entries: 864 active, 11 superseded.
+876 entries: 865 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -686,7 +686,7 @@ is in `claude.md`, section "Decisions".
 | D671 | M9 Task 41: RtlGetFileMUIPath, from its native probe | active | M9 | — | — | [D671-m9-task-41-rtlgetfilemuipath-from-its-native-probe.md](D671-m9-task-41-rtlgetfilemuipath-from-its-native-probe.md) |
 | D672 | M9 Task 41 slice 4: resource updates as built (amends D670) | active | M9 | — | — | [D672-m9-task-41-slice-4-resource-updates-as-built.md](D672-m9-task-41-slice-4-resource-updates-as-built.md) |
 | D673 | M9 Task 41 close-out: UI languages, MUI, resource updates and delay-load | active | M9 | — | — | [D673-m9-task-41-close-out-ui-languages-mui-resource-updates-and-delay-load.md](D673-m9-task-41-close-out-ui-languages-mui-resource-updates-and-delay-load.md) |
-| D674 | M9 Task 42 slice 1: the CRT process model to build, the interpreter policy and native probe r1 | active | M9 | D675, D886 | — | [D674-m9-task-42-slice-1-the-crt-process-model-to-build-the-interpreter-policy-and-native-probe-r1.md](D674-m9-task-42-slice-1-the-crt-process-model-to-build-the-interpreter-policy-and-native-probe-r1.md) |
+| D674 | M9 Task 42 slice 1: the CRT process model to build, the interpreter policy and native probe r1 | active | M9 | D675, D886, D888 | — | [D674-m9-task-42-slice-1-the-crt-process-model-to-build-the-interpreter-policy-and-native-probe-r1.md](D674-m9-task-42-slice-1-the-crt-process-model-to-build-the-interpreter-policy-and-native-probe-r1.md) |
 | D675 | M9 Task 42: native probe runs r1 and r2 applied, and probe r3 (amends D674) | active | M9 | D676, D678 | — | [D675-m9-task-42-native-probe-runs-r1-and-r2-applied-and-probe-r3-amends-d674.md](D675-m9-task-42-native-probe-runs-r1-and-r2-applied-and-probe-r3-amends-d674.md) |
 | D676 | M9 Task 42: native probe run r3 applied, and the build slices (amends D675) | active | M9 | — | — | [D676-m9-task-42-native-probe-run-r3-applied-and-the-build-slices-amends-d675.md](D676-m9-task-42-native-probe-run-r3-applied-and-the-build-slices-amends-d675.md) |
 | D677 | M9 Task 42 slice 2: descriptor inheritance as built | active | M9 | D678 | — | [D677-m9-task-42-slice-2-descriptor-inheritance-as-built.md](D677-m9-task-42-slice-2-descriptor-inheritance-as-built.md) |
@@ -898,7 +898,8 @@ is in `claude.md`, section "Decisions".
 | D883 | M11: _putenv_s and _wputenv_s, their argument rules and the environment they change | active | M11 | — | — | [D883-m11-putenv-s-and-wputenv-s-argument-rules-and-the-shared-environment.md](D883-m11-putenv-s-and-wputenv-s-argument-rules-and-the-shared-environment.md) |
 | D884 | M11: imagehlp.dll as a minwine guest DLL with the three certificate table functions | active | M11 | — | — | [D884-imagehlp-guest-dll.md](D884-imagehlp-guest-dll.md) |
 | D885 | The MSI reader uses the msi and cfb crates; cabinets stay on zune-inflate | active | M11 | — | — | [D885-msi-reader-crates.md](D885-msi-reader-crates.md) |
-| D886 | M11: the OS-mode on-exit twins `_o__initialize_onexit_table` and `_o__register_onexit_function` | active | M11 | — | — | [D886-m11-the-os-mode-onexit-twins-initialize-onexit-table-and-register-onexit-function.md](D886-m11-the-os-mode-onexit-twins-initialize-onexit-table-and-register-onexit-function.md) |
-| D887 | M11: the OS-mode twins of existing ucrtbase functions in five classes | active | M11 | — | — | [D887-m11-the-os-mode-twins-of-existing-ucrtbase-functions-in-five-classes.md](D887-m11-the-os-mode-twins-of-existing-ucrtbase-functions-in-five-classes.md) |
+| D886 | M11: the OS-mode on-exit twins `_o__initialize_onexit_table` and `_o__register_onexit_function` | active | M11 | D888 | — | [D886-m11-the-os-mode-onexit-twins-initialize-onexit-table-and-register-onexit-function.md](D886-m11-the-os-mode-onexit-twins-initialize-onexit-table-and-register-onexit-function.md) |
+| D887 | M11: the OS-mode twins of existing ucrtbase functions in five classes | active | M11 | D888 | — | [D887-m11-the-os-mode-twins-of-existing-ucrtbase-functions-in-five-classes.md](D887-m11-the-os-mode-twins-of-existing-ucrtbase-functions-in-five-classes.md) |
+| D888 | M11: native run r1 of the OS-twins probe applied (amends D674, D886, D887) | active | M11 | — | — | [D888-m11-native-run-r1-of-the-os-twins-probe-applied.md](D888-m11-native-run-r1-of-the-os-twins-probe-applied.md) |
 
 <!-- index:end -->

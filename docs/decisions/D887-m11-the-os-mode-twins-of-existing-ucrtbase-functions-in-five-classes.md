@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-15
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D888
 - **Superseded by:** —
 
 **Decision.** This entry sorts the 343 `_o_` twins that ucrtbase lacks,
