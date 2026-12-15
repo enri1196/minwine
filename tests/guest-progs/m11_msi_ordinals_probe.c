@@ -36,7 +36,7 @@ static void put_u(unsigned v) {
     put(b + i);
 }
 
-int mainCRTStartup(void) {
+int entry(void) {
     out = GetStdHandle(STD_OUTPUT_HANDLE);
     HMODULE m = LoadLibraryW(L"msi.dll");
     if (!m) {
