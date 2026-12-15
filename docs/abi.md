@@ -724,6 +724,7 @@ each DLL's `build.rs`.
 | uiautomationcore.dll (M11, D858) | `0x3FF8_4100_0000` |
 | cryptsp.dll (M11, D880) | `0x3FF8_4200_0000` |
 | imagehlp.dll (M11, D884) | `0x3FF8_4300_0000` |
+| msi.dll (M11, D890) | `0x3FF8_4400_0000` |
 
 One guest program is built with the DLLs: `steam.exe` (M11, D837), with a
 preferred base of `0x1_4000_0000`, a program's usual base. It is a console
@@ -3503,6 +3504,45 @@ table logic is `pe_core::certificates`):
 - The handle's file pointer is put back before each call returns. The
   rest of imagehlp is absent (D54).
 
+## M11 msi.dll (D890)
+
+A guest DLL at the base in the table above, over `176 MinwineMsi` (the
+section on msi.dll's package reads). It imports the heap functions from
+ntdll, and `CreateFileW`, `CloseHandle`, `MultiByteToWideChar` and
+`WideCharToMultiByte` from kernelbase. Slice 3c exports the read-only
+database API, by name only:
+- `MsiOpenDatabase`, `MsiDatabaseOpenView`, `MsiDatabaseGetPrimaryKeys`,
+  `MsiDatabaseIsTablePersistent`, `MsiRecordGetString`,
+  `MsiRecordSetString`, `MsiGetSummaryInformation` and
+  `MsiSummaryInfoGetProperty`, each in its W and A forms;
+- `MsiGetDatabaseState`, `MsiViewExecute`, `MsiViewFetch`, `MsiViewClose`
+  and `MsiViewGetColumnInfo`;
+- `MsiCreateRecord`, `MsiRecordGetFieldCount`, `MsiRecordIsNull`,
+  `MsiRecordDataSize`, `MsiRecordGetInteger`, `MsiRecordSetInteger`,
+  `MsiRecordReadStream` and `MsiRecordClearData`;
+- `MsiCloseHandle` and `MsiCloseAllHandles`.
+
+The rest of msi is absent (D54).
+
+- **Handles** are small integers from 1, in one table of 4096 for
+  databases, views, records and summary information. They are not the
+  addresses guest-common's table hands out, since an `MSIHANDLE` is 32
+  bits. A database holds its host package id. The package is closed on
+  the host when the last handle that needs it closes: the database, a
+  view, or a record with a stream field.
+- **Read-only** (D890). `szPersist` must be `MSIDBOPEN_READONLY`, with or
+  without `MSIDBOPEN_PATCHFILE` (16 in the W form, 32 in the A form).
+  Every write mode, and an output path, is `ERROR_CALL_NOT_IMPLEMENTED`
+  with a log line. A file that does not open, or is no package, is
+  `ERROR_OPEN_FAILED`.
+- **Views.** `MsiDatabaseOpenView` sends PREPARE. A BAD_QUERY or NO_TABLE
+  answer is `ERROR_BAD_QUERY_SYNTAX`. `MsiViewExecute` sends EXECUTE with
+  the record's fields 1 to n as the n markers' values; a missing field, or
+  no record, is null. `MsiViewFetch` sends FETCH for one row at a time.
+- **Strings** cross as UTF-8. The A forms convert through `CP_ACP`.
+  `MsiRecordGetString` and `MsiSummaryInfoGetProperty` follow Learn's
+  `ERROR_MORE_DATA` protocol.
+
 ## M9 Winsock (D749)
 
 - **ws2_32.dll** (`guest-dlls/ws2_32`, base in the table above) imports
@@ -5934,7 +5974,7 @@ Two diagnostics, off unless minwine's host environment sets them.
   locale `GetThreadLocale` reads and `SetThreadLocale` writes. The loader
   sets it to 0x409 in every new TEB (`Teb::DEFAULT_LOCALE`).
 
-## M11 msi.dll's package reads (D887)
+## M11 msi.dll's package reads (D887, D889, D890)
 
 Installer slice 3 (D874, D886, D887): msi.dll runs an install in the
 guest, and the host only reads the package, through `crates/msi-package`.
@@ -5976,14 +6016,31 @@ the gate directly, as winhttp does with `MinwineHttp`.
     external cabinet, or 0 for the package's stream of that name; the
     lengths of the cabinet name and of the File key), the cabinet name,
     the key; the answer is STREAM's, for that file of the cabinet.
-  - 8 CLOSE: the outcome alone.
+  - 8 CLOSE: the outcome alone. The package's views go with it.
+  - 9 PREPARE (D889): input the SQL of a view as the only string; a
+    `ViewHeader` (16: the view id, from 1 per package and never reused;
+    the number of `?` markers; the column count; 0), then a
+    `ColumnRecord` and name per selected column. A query outside the
+    documented SELECT form answers BAD_QUERY with a detail (1 SYNTAX, 2
+    NO_COLUMN, 3 AMBIGUOUS, 4 TYPE, 5 TOO_MANY_OPERATIONS); a table the
+    package lacks NO_TABLE. A refused query takes no id.
+  - 10 EXECUTE: input an `ExecuteRequest` (8: the view id; the value
+    count, exactly the markers), then that many `ValueHeader` values (tag
+    0 NULL, 1 INT or 2 STRING with its bytes), in the markers' order; a
+    `u32` row count. It runs the view afresh each time. A result past
+    2^22 rows answers UNSUPPORTED.
+  - 11 FETCH: input a `FetchRequest` (16: the view id, the first row, the
+    most rows, 0); ROWS' answer, over the view's rows and selected
+    columns. A view not executed is `STATUS_INVALID_PARAMETER`.
+  - 12 FINISH: input the `u32` view id; the outcome alone.
 - **Reasons** (`nt_types::msi::reason`) are what the package lacks, for
   msi.dll to turn into its API's error: 0 OK, 1 NOT_PACKAGE, 2 NO_TABLE,
   3 NO_STREAM, 4 NO_FILE, 5 CORRUPT, 6 UNSUPPORTED (a spanned cabinet, or
-  a compression other than none or MSZIP, D885).
+  a compression other than none or MSZIP, D885; a view past the row
+  limit), 7 BAD_QUERY (with its detail in the outcome's second word).
 - **NT statuses** mean the call was wrong: an unknown operation, a
   handle other than 0 for OPEN, or malformed input
-  `STATUS_INVALID_PARAMETER`; an unknown or closed id
+  `STATUS_INVALID_PARAMETER`; an unknown or closed id, package or view,
   `STATUS_INVALID_HANDLE`; an output too short for the answer, or for one
   row of ROWS, `STATUS_BUFFER_TOO_SMALL` with the length needed in
   `ReturnLength` and nothing else written (OPEN then takes no id).

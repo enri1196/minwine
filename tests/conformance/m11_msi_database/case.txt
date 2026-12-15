@@ -1,0 +1,17 @@
+# M11, installer slice 3c (D887, D889, D890), self-checking
+# (tests/guest-progs/m11_msi_database.c): msi.dll's read-only database API
+# on package.msi, which `MSI_WRITE_FIXTURES=1 cargo test -p msi-package
+# fixtures` writes (a plain `cargo test -p msi-package` fails if it is
+# stale): MsiOpenDatabase, views (constants, ? markers, ORDER BY, a join,
+# DISTINCT, IS NULL, bad queries), column info, records and their string
+# protocol, a Binary stream read in parts, primary keys, summary
+# information, and handle lifetimes. FAIL lines are where minwine differs
+# from Learn or from Microsoft's SQL form; "observe" lines are D890's
+# inferred answers and the writes slice 3c leaves out. No golden: no
+# native run, and Wine was not run as the oracle (D890).
+exe = m11_msi_database.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display
+input = package.msi package.msi

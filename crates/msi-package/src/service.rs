@@ -14,11 +14,13 @@ use msi::{ColumnType, PackageType};
 use nt_types::NtStatus;
 use nt_types::abi::Plain;
 use nt_types::msi::{
-    Chunk, ChunkHeader, ColumnRecord, FileRequest, MAX_TRANSFER, Outcome, RowsHeader, RowsRequest, SummaryEntry,
-    SummaryHeader, ValueHeader, column_flags, column_kind, op, package_type, read_str, reason, value_tag, vt,
+    Chunk, ChunkHeader, ColumnRecord, ExecuteRequest, FetchRequest, FileRequest, MAX_TRANSFER, Outcome, RowsHeader,
+    RowsRequest, SummaryEntry, SummaryHeader, ValueHeader, ViewHeader, bad_query, column_flags, column_kind, op,
+    package_type, read_str, reason, value_tag, vt,
 };
 use redist::cab::{CabError, Cabinet};
 
+use crate::query::{self, Bad, Kind, Plan};
 use crate::{Package, Table, Value};
 
 /// A call's answer: the bytes for the output, and the `ReturnLength`.
@@ -59,9 +61,12 @@ struct Open {
     bytes: Arc<[u8]>,
     summary: Vec<u8>,
     names: Vec<String>,
-    /// Each table's `COLUMNS` answer and its primary key columns.
-    schema: BTreeMap<String, (Vec<u8>, Vec<usize>)>,
+    schema: BTreeMap<String, Schema>,
     tables: BTreeMap<String, Table>,
+    /// The prepared views, by id (D889).
+    views: BTreeMap<u32, View>,
+    /// The last view id given; ids start at 1 and are never reused.
+    last_view: u32,
     /// The last stream read whole, for paging.
     stream: Option<(String, Vec<u8>)>,
     /// The last cabinet's files, by key, for paging and for the files that
@@ -69,6 +74,22 @@ struct Open {
     /// cabinet is decompressed at its first request; a cabinet larger than
     /// memory is a known limit of this first version (D887, sub-slice 3a).
     cabinet: Option<(String, BTreeMap<String, Vec<u8>>)>,
+}
+
+/// One table's columns.
+struct Schema {
+    /// The `COLUMNS` answer.
+    answer: Vec<u8>,
+    /// The primary key columns, for stream names.
+    keys: Vec<usize>,
+    /// Each column's record and name, for `PREPARE`.
+    columns: Vec<(ColumnRecord, String)>,
+}
+
+/// A prepared view and, once executed, its rows.
+struct View {
+    plan: Plan,
+    rows: Option<query::Rows>,
 }
 
 /// The packages of one process.
@@ -109,7 +130,20 @@ impl Service {
         if operation == op::OPEN {
             return self.open(handle, input, capacity, read);
         }
-        if !matches!(operation, op::SUMMARY | op::TABLES | op::COLUMNS | op::ROWS | op::STREAM | op::FILE | op::CLOSE) {
+        if !matches!(
+            operation,
+            op::SUMMARY
+                | op::TABLES
+                | op::COLUMNS
+                | op::ROWS
+                | op::STREAM
+                | op::FILE
+                | op::CLOSE
+                | op::PREPARE
+                | op::EXECUTE
+                | op::FETCH
+                | op::FINISH
+        ) {
             return Err(invalid());
         }
         if operation == op::CLOSE {
@@ -138,7 +172,7 @@ impl Service {
             op::COLUMNS => {
                 let name = only_str(input)?;
                 match open.schema.get(name) {
-                    Some((answer, _)) => whole(answer.clone(), capacity),
+                    Some(table) => whole(table.answer.clone(), capacity),
                     None => whole(outcome(reason::NO_TABLE), capacity),
                 }
             }
@@ -151,6 +185,26 @@ impl Service {
                 let chunk = Chunk::read_from(input).ok_or_else(invalid)?;
                 let name = only_str(&input[Chunk::SIZE..])?;
                 stream(open, name, chunk.offset, capacity)
+            }
+            op::PREPARE => prepare(open, only_str(input)?, capacity),
+            op::EXECUTE => {
+                let request = ExecuteRequest::read_from(input).ok_or_else(invalid)?;
+                execute(open, request, &input[ExecuteRequest::SIZE..], capacity)
+            }
+            op::FETCH => {
+                let request = FetchRequest::read_from(input).ok_or_else(invalid)?;
+                if input.len() != FetchRequest::SIZE || request.reserved != 0 {
+                    return Err(invalid());
+                }
+                fetch(open, request, capacity)
+            }
+            op::FINISH => {
+                if input.len() != 4 {
+                    return Err(invalid());
+                }
+                let id = u32::read_from(input).ok_or_else(invalid)?;
+                open.views.remove(&id).ok_or(Refused::status(NtStatus::INVALID_HANDLE))?;
+                whole(outcome(reason::OK), capacity)
             }
             _ => {
                 let request = FileRequest::read_from(input).ok_or_else(invalid)?;
@@ -183,8 +237,18 @@ impl Service {
         // Check the answer fits before the id is taken.
         let reply = whole(out, capacity)?;
         self.last = id;
-        let tables = BTreeMap::new();
-        self.packages.insert(id, Open { bytes, summary, names, schema, tables, stream: None, cabinet: None });
+        let open = Open {
+            bytes,
+            summary,
+            names,
+            schema,
+            tables: BTreeMap::new(),
+            views: BTreeMap::new(),
+            last_view: 0,
+            stream: None,
+            cabinet: None,
+        };
+        self.packages.insert(id, open);
         Ok(reply)
     }
 }
@@ -304,12 +368,13 @@ fn summary(package: &Package) -> Vec<u8> {
     out
 }
 
-/// Table `name`'s `COLUMNS` answer and its primary key columns.
-fn columns(package: &Package, name: &str) -> Option<(Vec<u8>, Vec<usize>)> {
+/// Table `name`'s columns.
+fn columns(package: &Package, name: &str) -> Option<Schema> {
     let table = package.db.get_table(name)?;
     let keys = table.columns().iter().enumerate().filter(|(_, c)| c.is_primary_key()).map(|(i, _)| i).collect();
     let mut out = outcome(reason::OK);
     out.extend_from_slice(&(table.columns().len() as u32).to_le_bytes());
+    let mut records = Vec::new();
     for column in table.columns() {
         let (kind, width) = match column.coltype() {
             ColumnType::Int16 => (column_kind::INT16, 0),
@@ -327,12 +392,19 @@ fn columns(package: &Package, name: &str) -> Option<(Vec<u8>, Vec<usize>)> {
         if column.is_localizable() {
             flags |= column_flags::LOCALIZABLE;
         }
-        let at = out.len();
-        out.resize(at + ColumnRecord::SIZE, 0);
-        ColumnRecord { kind, flags, width, name_len: column.name().len() as u32 }.write_to(&mut out[at..]);
-        out.extend_from_slice(column.name().as_bytes());
+        let record = ColumnRecord { kind, flags, width, name_len: column.name().len() as u32 };
+        push_column(&mut out, &record, column.name());
+        records.push((record, column.name().to_owned()));
     }
-    Some((out, keys))
+    Some(Schema { answer: out, keys, columns: records })
+}
+
+/// A [`ColumnRecord`] and its name.
+fn push_column(out: &mut Vec<u8>, record: &ColumnRecord, name: &str) {
+    let at = out.len();
+    out.resize(at + ColumnRecord::SIZE, 0);
+    record.write_to(&mut out[at..]);
+    out.extend_from_slice(name.as_bytes());
 }
 
 /// A row's encoded values. A stream column's value is the stream's name:
@@ -340,6 +412,14 @@ fn columns(package: &Package, name: &str) -> Option<(Vec<u8>, Vec<usize>)> {
 /// documentation of binary data in a table).
 fn encode_row(name: &str, keys: &[usize], row: &[Value]) -> Vec<u8> {
     let mut out = Vec::new();
+    for value in row {
+        encode_value(&mut out, name, keys, row, value);
+    }
+    out
+}
+
+/// One value of `row` (of table `name`, primary key columns `keys`).
+fn encode_value(out: &mut Vec<u8>, name: &str, keys: &[usize], row: &[Value], value: &Value) {
     let mut put = |tag: u32, value: u32, text: Option<&str>| {
         let at = out.len();
         out.resize(at + ValueHeader::SIZE, 0);
@@ -348,47 +428,50 @@ fn encode_row(name: &str, keys: &[usize], row: &[Value]) -> Vec<u8> {
             out.extend_from_slice(text.as_bytes());
         }
     };
-    for value in row {
-        match value {
-            Value::Null => put(value_tag::NULL, 0, None),
-            Value::Int(i) => put(value_tag::INT, *i as u32, None),
-            Value::Str(s) => put(value_tag::STRING, s.len() as u32, Some(s)),
-            Value::Binary => {
-                let mut stream = name.to_owned();
-                for &k in keys {
-                    stream.push('.');
-                    match &row[k] {
-                        Value::Str(s) => stream.push_str(s),
-                        Value::Int(i) => stream.push_str(&i.to_string()),
-                        _ => {}
-                    }
+    match value {
+        Value::Null => put(value_tag::NULL, 0, None),
+        Value::Int(i) => put(value_tag::INT, *i as u32, None),
+        Value::Str(s) => put(value_tag::STRING, s.len() as u32, Some(s)),
+        Value::Binary => {
+            let mut stream = name.to_owned();
+            for &k in keys {
+                stream.push('.');
+                match &row[k] {
+                    Value::Str(s) => stream.push_str(s),
+                    Value::Int(i) => stream.push_str(&i.to_string()),
+                    _ => {}
                 }
-                put(value_tag::STREAM, stream.len() as u32, Some(&stream));
             }
+            put(value_tag::STREAM, stream.len() as u32, Some(&stream));
         }
     }
-    out
 }
 
-fn rows(open: &mut Open, name: &str, request: RowsRequest, capacity: usize) -> Result<Reply, Refused> {
-    let Some((_, keys)) = open.schema.get(name) else {
-        return whole(outcome(reason::NO_TABLE), capacity);
-    };
-    if !open.tables.contains_key(name) {
-        let Ok(mut package) = Package::open_shared(open.bytes.clone()) else {
-            return whole(outcome(reason::CORRUPT), capacity);
-        };
-        match package.table(name) {
-            Ok(Some(table)) => {
-                open.tables.insert(name.to_owned(), table);
-            }
-            Ok(None) => return whole(outcome(reason::NO_TABLE), capacity),
-            Err(_) => return whole(outcome(reason::CORRUPT), capacity),
-        }
+/// Read table `name` into the cache; the outcome reason when it cannot.
+fn load(open: &mut Open, name: &str) -> Result<(), u32> {
+    if open.tables.contains_key(name) {
+        return Ok(());
     }
-    let table = &open.tables[name];
-    let total = table.rows.len();
-    let first = request.first as usize;
+    let Ok(mut package) = Package::open_shared(open.bytes.clone()) else { return Err(reason::CORRUPT) };
+    match package.table(name) {
+        Ok(Some(table)) => {
+            open.tables.insert(name.to_owned(), table);
+            Ok(())
+        }
+        Ok(None) => Err(reason::NO_TABLE),
+        Err(_) => Err(reason::CORRUPT),
+    }
+}
+
+/// [`RowsHeader`] and as many of `total` rows from `first` as fit, each
+/// encoded by `row`; the first must fit.
+fn page(
+    total: usize,
+    first: usize,
+    max: u32,
+    capacity: usize,
+    mut row: impl FnMut(usize) -> Vec<u8>,
+) -> Result<Reply, Refused> {
     if first > total {
         return Err(invalid());
     }
@@ -398,11 +481,11 @@ fn rows(open: &mut Open, name: &str, request: RowsRequest, capacity: usize) -> R
     }
     let mut body = Vec::new();
     let mut count = 0usize;
-    for row in &table.rows[first..] {
-        if request.max != 0 && count == request.max as usize {
+    for i in first..total {
+        if max != 0 && count == max as usize {
             break;
         }
-        let encoded = encode_row(name, keys, row);
+        let encoded = row(i);
         if head + body.len() + encoded.len() > capacity {
             if count == 0 {
                 return Err(Refused::too_small(head + encoded.len()));
@@ -419,6 +502,130 @@ fn rows(open: &mut Open, name: &str, request: RowsRequest, capacity: usize) -> R
     out.extend_from_slice(&body);
     let return_length = out.len() as u32;
     Ok(Reply { bytes: out, return_length })
+}
+
+fn rows(open: &mut Open, name: &str, request: RowsRequest, capacity: usize) -> Result<Reply, Refused> {
+    if !open.schema.contains_key(name) {
+        return whole(outcome(reason::NO_TABLE), capacity);
+    }
+    if let Err(why) = load(open, name) {
+        return whole(outcome(why), capacity);
+    }
+    let keys = &open.schema[name].keys;
+    let table = &open.tables[name];
+    page(table.rows.len(), request.first as usize, request.max, capacity, |i| encode_row(name, keys, &table.rows[i]))
+}
+
+/// The view outcome of a refused query.
+fn refusal(bad: Bad) -> Vec<u8> {
+    let detail = match bad {
+        Bad::NoTable => return outcome(reason::NO_TABLE),
+        Bad::Syntax => bad_query::SYNTAX,
+        Bad::NoColumn => bad_query::NO_COLUMN,
+        Bad::Ambiguous => bad_query::AMBIGUOUS,
+        Bad::Type => bad_query::TYPE,
+        Bad::TooManyOperations => bad_query::TOO_MANY_OPERATIONS,
+    };
+    let mut out = vec![0; Outcome::SIZE];
+    Outcome { reason: reason::BAD_QUERY, detail }.write_to(&mut out);
+    out
+}
+
+fn prepare(open: &mut Open, sql: &str, capacity: usize) -> Result<Reply, Refused> {
+    let schema = |table: &str| -> Option<Vec<query::Column>> {
+        let t = open.schema.get(table)?;
+        let kind = |r: &ColumnRecord| match r.kind {
+            column_kind::INT16 | column_kind::INT32 => Kind::Int,
+            column_kind::STRING => Kind::Str,
+            _ => Kind::Stream,
+        };
+        Some(t.columns.iter().map(|(r, n)| query::Column { name: n.clone(), kind: kind(r) }).collect())
+    };
+    let plan = match query::prepare(sql, &schema) {
+        Ok(plan) => plan,
+        Err(bad) => return whole(refusal(bad), capacity),
+    };
+    let id = open.last_view.checked_add(1).ok_or(Refused::status(NtStatus::INSUFFICIENT_RESOURCES))?;
+    let mut out = outcome(reason::OK);
+    let at = out.len();
+    out.resize(at + ViewHeader::SIZE, 0);
+    let header = ViewHeader { view: id, markers: plan.markers as u32, count: plan.output.len() as u32, reserved: 0 };
+    header.write_to(&mut out[at..]);
+    for r in &plan.output {
+        let (record, name) = &open.schema[&plan.tables[r.table]].columns[r.column];
+        push_column(&mut out, record, name);
+    }
+    let reply = whole(out, capacity)?;
+    open.last_view = id;
+    open.views.insert(id, View { plan, rows: None });
+    Ok(reply)
+}
+
+/// The marker values of `EXECUTE`: exactly `count` NULL, INT or STRING.
+fn values(input: &[u8], count: u32) -> Result<Vec<Value>, Refused> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    for _ in 0..count {
+        let h = ValueHeader::read_from(input.get(at..).ok_or_else(invalid)?).ok_or_else(invalid)?;
+        at += ValueHeader::SIZE;
+        out.push(match h.tag {
+            value_tag::NULL if h.value == 0 => Value::Null,
+            value_tag::INT => Value::Int(h.value as i32),
+            value_tag::STRING => {
+                let (s, end) = read_str_at(input, at, h.value)?;
+                at = end;
+                Value::Str(s.to_owned())
+            }
+            _ => return Err(invalid()),
+        });
+    }
+    if at != input.len() {
+        return Err(invalid());
+    }
+    Ok(out)
+}
+
+fn execute(open: &mut Open, request: ExecuteRequest, input: &[u8], capacity: usize) -> Result<Reply, Refused> {
+    let view = open.views.get(&request.view).ok_or(Refused::status(NtStatus::INVALID_HANDLE))?;
+    if request.count as usize != view.plan.markers {
+        return Err(invalid());
+    }
+    let params = values(input, request.count)?;
+    let names = view.plan.tables.clone();
+    for name in &names {
+        if let Err(why) = load(open, name) {
+            return whole(outcome(why), capacity);
+        }
+    }
+    let tables: Vec<&[Vec<Value>]> = names.iter().map(|n| open.tables[n].rows.as_slice()).collect();
+    let view = open.views.get_mut(&request.view).ok_or(Refused::status(NtStatus::INVALID_HANDLE))?;
+    let Ok(rows) = view.plan.execute(&tables, &params) else {
+        view.rows = None;
+        return whole(outcome(reason::UNSUPPORTED), capacity);
+    };
+    let mut out = outcome(reason::OK);
+    out.extend_from_slice(&(rows.len() as u32).to_le_bytes());
+    let reply = whole(out, capacity)?;
+    view.rows = Some(rows);
+    Ok(reply)
+}
+
+fn fetch(open: &mut Open, request: FetchRequest, capacity: usize) -> Result<Reply, Refused> {
+    let view = open.views.get(&request.view).ok_or(Refused::status(NtStatus::INVALID_HANDLE))?;
+    let rows = view.rows.as_ref().ok_or_else(invalid)?;
+    let plan = &view.plan;
+    let tables: Vec<(&str, &Schema, &Table)> =
+        plan.tables.iter().map(|n| (n.as_str(), &open.schema[n], &open.tables[n])).collect();
+    page(rows.len(), request.first as usize, request.max, capacity, |i| {
+        let picked = rows.get(i);
+        let mut out = Vec::new();
+        for r in &plan.output {
+            let (name, schema, table) = tables[r.table];
+            let row = &table.rows[picked[r.table] as usize];
+            encode_value(&mut out, name, &schema.keys, row, &row[r.column]);
+        }
+        out
+    })
 }
 
 /// `bytes` from `offset`, after an OK outcome and the total.

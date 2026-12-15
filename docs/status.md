@@ -1178,6 +1178,17 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   with the errors Windows gave in native runs 48995863837 and 49113584341
   (a table that does not end the file is `ERROR_BAD_EXE_FORMAT`). The rest
   of imagehlp is absent.
+- `msi.dll` (M11, installer slice 3c, D887, D889, D890), a guest DLL with
+  the read-only database API over `MinwineMsi`: `MsiOpenDatabase`
+  (`MSIDBOPEN_READONLY`; write modes `ERROR_CALL_NOT_IMPLEMENTED`), views
+  (`MsiDatabaseOpenView`, `MsiViewExecute` with `?` markers,
+  `MsiViewFetch`, `MsiViewClose`, `MsiViewGetColumnInfo`) over Microsoft's
+  documented SELECT form, parsed by `sqlparser` and run on the host (joins,
+  WHERE, DISTINCT, ORDER BY), records (integers, strings with the
+  `ERROR_MORE_DATA` protocol, streams read in parts), primary keys and
+  summary information, W and A. Self-checking case `m11_msi_database` on
+  a package `cargo test -p msi-package fixtures` builds. Installing is
+  slice 3d's.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

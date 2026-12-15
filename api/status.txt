@@ -5182,6 +5182,43 @@ imagehlp.dll ImageEnumerateCertificates            partial  tests=conformance:m1
 imagehlp.dll ImageGetCertificateHeader             partial  tests=conformance:m11_imagehlp_certificates,pe_core::certificates::tests   # the entry's first sizeof(WIN_CERTIFICATE) bytes (12 inferred, past 8 observed); NULL, past the table, no table or a table not ending the file ERROR_INVALID_PARAMETER (observed) (D884)
 imagehlp.dll ImageGetCertificateData               partial  tests=conformance:m11_imagehlp_certificates,pe_core::certificates::tests   # the whole entry and its dwLength; short or no buffer ERROR_INSUFFICIENT_BUFFER with the length needed, buffer untouched; NULL RequiredLength or past the table ERROR_INVALID_PARAMETER (observed); a NULL buffer is a size query (inferred) (D884)
 
+# msi (M11, installer slice 3c, D887, D889, D890): the read-only database
+# API over MinwineMsi; the SQL is parsed and run on the host
+# (msi_package::query). Rules from Learn; the codes no page states are
+# D890's, inferred. Self-checking case m11_msi_database.
+msi.dll MsiCloseAllHandles                 partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # closes all, the count back (Learn) (D890)
+msi.dll MsiCloseHandle                     partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # 0 succeeds (inferred); the host package closes with its last holder (D890)
+msi.dll MsiCreateRecord                    partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # up to 65535 fields, 0 past (Learn) (D890)
+msi.dll MsiDatabaseGetPrimaryKeysA         partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # MsiDatabaseGetPrimaryKeysW with an ANSI name (D890)
+msi.dll MsiDatabaseGetPrimaryKeysW         partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # key column names, field 0 the table; missing table ERROR_INVALID_TABLE (D890)
+msi.dll MsiDatabaseIsTablePersistentA      partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # MsiDatabaseIsTablePersistentW with an ANSI name (D890)
+msi.dll MsiDatabaseIsTablePersistentW      partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # MSICONDITION_TRUE for a package table, NONE for none (no temporary tables in a read-only database), ERROR for a bad handle (D890)
+msi.dll MsiDatabaseOpenViewA               partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # MsiDatabaseOpenViewW's subset, the SQL through CP_ACP (D889, D890)
+msi.dll MsiDatabaseOpenViewW               partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # the documented SELECT form, parsed and run on the host (D889); anything else, or a missing table, ERROR_BAD_QUERY_SYNTAX; no writes (D890)
+msi.dll MsiGetDatabaseState                partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # MSIDBSTATE_READ always: read-only (D890)
+msi.dll MsiGetSummaryInformationA          partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # MsiGetSummaryInformationW with an ANSI path (D890)
+msi.dll MsiGetSummaryInformationW          partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # from a database handle or a path; the update count accepted, no setter exported (D890)
+msi.dll MsiOpenDatabaseA                   partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # MsiOpenDatabaseW's subset, the path through CP_ACP (D890)
+msi.dll MsiOpenDatabaseW                   partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # MSIDBOPEN_READONLY (with or without MSIDBOPEN_PATCHFILE) only; write modes and an output path ERROR_CALL_NOT_IMPLEMENTED, logged (D890); no file or no package ERROR_OPEN_FAILED (inferred)
+msi.dll MsiRecordClearData                 partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # every field null (D890)
+msi.dll MsiRecordDataSize                  partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # 0 null, 4 integer, characters, stream bytes; 0 for a bad handle (Learn) (D890)
+msi.dll MsiRecordGetFieldCount             partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # (UINT)-1 for a non-record handle (Learn) (D890)
+msi.dll MsiRecordGetInteger                partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # integers, decimal strings (inferred grammar), else MSI_NULL_INTEGER (Learn) (D890)
+msi.dll MsiRecordGetStringA                partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # MsiRecordGetStringW in CP_ACP, counted in bytes (D890)
+msi.dll MsiRecordGetStringW                partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # ERROR_MORE_DATA protocol; integers in decimal, null empty; a stream ERROR_INVALID_DATATYPE and truncation on MORE_DATA inferred (D890)
+msi.dll MsiRecordIsNull                    partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # TRUE for null or past the count, FALSE for a bad handle (Learn) (D890)
+msi.dll MsiRecordReadStream                partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # sequential reads through STREAM, a NULL buffer the bytes left; a non-stream field ERROR_INVALID_DATATYPE (inferred) (D890)
+msi.dll MsiRecordSetInteger                partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # MSI_NULL_INTEGER sets null; past the count ERROR_INVALID_PARAMETER (D890)
+msi.dll MsiRecordSetStringA                partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # MsiRecordSetStringW with an ANSI string (D890)
+msi.dll MsiRecordSetStringW                partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # an empty or NULL string sets null (inferred) (D890)
+msi.dll MsiSummaryInfoGetPropertyA         partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # MsiSummaryInfoGetPropertyW in CP_ACP (D890)
+msi.dll MsiSummaryInfoGetPropertyCount     partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # the properties the package holds (D890)
+msi.dll MsiSummaryInfoGetPropertyW         partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # VT_I2/I4/LPSTR/FILETIME, VT_EMPTY when absent, past PID 19 ERROR_UNKNOWN_PROPERTY (Learn) (D890)
+msi.dll MsiViewClose                       partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # resets the view; a view never executed closes too (inferred) (D890)
+msi.dll MsiViewExecute                     partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # ? values from the record's fields 1..n, a missing field or no record null (inferred); executing again before the end without MsiViewClose ERROR_FUNCTION_FAILED (inferred code) (D890)
+msi.dll MsiViewFetch                       partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # a new record per row, ERROR_NO_MORE_ITEMS at the end, ERROR_FUNCTION_FAILED before MsiViewExecute (Learn); one host call per row (D890)
+msi.dll MsiViewGetColumnInfo               partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # MSICOLINFO_NAMES and MSICOLINFO_TYPES (s/l/i/v, width, upper case nullable) (D890)
+
 # M11 (D862): the KERNEL32 functions Microsoft's mfc140u.dll imports that
 # minwine lacked (a target program Part I), with their families. kernel32's
 # own code, as on Windows (native run 49113584341); the atom tables are the

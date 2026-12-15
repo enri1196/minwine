@@ -9,6 +9,8 @@ use redist::fixture::{cabinet, mszip_stored, stored};
 
 use super::*;
 
+mod fixtures;
+
 pub(crate) const APP: &[u8] = b"MZ app bytes";
 pub(crate) const README: &[u8] = b"read me\r\n";
 pub(crate) const EXTRA: &[u8] = b"in the second cabinet";

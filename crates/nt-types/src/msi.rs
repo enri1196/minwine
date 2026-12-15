@@ -61,8 +61,31 @@ pub mod op {
     /// Output [`super::Outcome`], [`super::ChunkHeader`], then the file's
     /// bytes from `offset`, as many as fit.
     pub const FILE: u32 = 7;
-    /// Output [`super::Outcome`]. The id is not reused.
+    /// Output [`super::Outcome`]. The id is not reused. The package's
+    /// views go with it.
     pub const CLOSE: u32 = 8;
+    /// Prepare a view (D889, D890). Input the SQL as the only string.
+    /// Output [`super::Outcome`]; with [`super::reason::OK`],
+    /// [`super::ViewHeader`], then `count` [`super::ColumnRecord`] records
+    /// (each followed by the column's name), the selected columns in
+    /// order. A query outside the documented SELECT form answers
+    /// [`super::reason::BAD_QUERY`] with a [`super::bad_query`] detail; a
+    /// table the package lacks, [`super::reason::NO_TABLE`].
+    pub const PREPARE: u32 = 9;
+    /// Run a prepared view. Input [`super::ExecuteRequest`] then exactly
+    /// `markers` values, each a [`super::ValueHeader`] (`NULL`, `INT` or
+    /// `STRING`, its string after it), in the markers' order. Output
+    /// [`super::Outcome`] then the `u32` number of rows. A result past
+    /// the host's row limit answers [`super::reason::UNSUPPORTED`]. A view
+    /// runs again from scratch each time.
+    pub const EXECUTE: u32 = 10;
+    /// Input [`super::FetchRequest`]. Output as [`ROWS`]' (the total being
+    /// the view's rows), the selected columns only. A view never executed
+    /// is `STATUS_INVALID_PARAMETER`.
+    pub const FETCH: u32 = 11;
+    /// Input the `u32` view id. Output [`super::Outcome`]. The id is not
+    /// reused.
+    pub const FINISH: u32 = 12;
 }
 
 /// [`Outcome::reason`].
@@ -79,8 +102,27 @@ pub mod reason {
     /// A table, stream or cabinet that exists does not read.
     pub const CORRUPT: u32 = 5;
     /// A cabinet the reader refuses: spanned, or compressed with a method
-    /// other than none or MSZIP (D885).
+    /// other than none or MSZIP (D885); or a view whose result passes the
+    /// host's row limit (D889).
     pub const UNSUPPORTED: u32 = 6;
+    /// A query outside the documented SELECT form (D889); the
+    /// [`super::Outcome::detail`] is a [`super::bad_query`] value.
+    pub const BAD_QUERY: u32 = 7;
+}
+
+/// [`Outcome::detail`] with [`reason::BAD_QUERY`]: what the query broke.
+pub mod bad_query {
+    /// Not a single SELECT of the documented form.
+    pub const SYNTAX: u32 = 1;
+    /// A column no listed table has.
+    pub const NO_COLUMN: u32 = 2;
+    /// An unqualified column more than one listed table has.
+    pub const AMBIGUOUS: u32 = 3;
+    /// An operation on the wrong type (a string ordered, a stream
+    /// compared, a constant of the other type).
+    pub const TYPE: u32 = 4;
+    /// More than 32 operations in WHERE.
+    pub const TOO_MANY_OPERATIONS: u32 = 5;
 }
 
 crate::abi_struct! {
@@ -91,7 +133,7 @@ crate::abi_struct! {
     pub struct Outcome {
         /// [`reason`].
         pub reason: u32 = 0,
-        /// 0; reserved.
+        /// 0, except with [`reason::BAD_QUERY`] ([`bad_query`]).
         pub detail: u32 = 4,
     }
 }
@@ -220,6 +262,51 @@ pub mod value_tag {
     /// A stream column's value: the string that follows is the stream's
     /// name (the table name and the row's primary keys, joined by `.`).
     pub const STREAM: u32 = 3;
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// [`op::PREPARE`]'s answer header, followed by the columns.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ViewHeader {
+        /// The view's id within the package, from 1, never reused.
+        pub view: u32 = 0,
+        /// The `?` markers [`op::EXECUTE`] needs values for.
+        pub markers: u32 = 4,
+        /// The columns that follow.
+        pub count: u32 = 8,
+        /// 0; reserved.
+        pub reserved: u32 = 12,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// [`op::EXECUTE`]'s input, followed by the values.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ExecuteRequest {
+        pub view: u32 = 0,
+        /// The values that follow; the view's `markers` exactly.
+        pub count: u32 = 4,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, no_padding, plain)]
+    /// [`op::FETCH`]'s input.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FetchRequest {
+        pub view: u32 = 0,
+        /// The first row, counted from 0 in the view's order.
+        pub first: u32 = 4,
+        /// The most rows to answer; 0 for as many as fit.
+        pub max: u32 = 8,
+        /// 0; reserved.
+        pub reserved: u32 = 12,
+    }
 }
 
 crate::abi_struct! {

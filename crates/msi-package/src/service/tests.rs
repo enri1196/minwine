@@ -1,8 +1,9 @@
 //! `MinwineMsi`'s operations over packages built by `crate::tests::Spec`.
 
 use nt_types::msi::{
-    Chunk, ChunkHeader, ColumnRecord, FileRequest, RowsHeader, RowsRequest, SummaryEntry, SummaryHeader, ValueHeader,
-    column_flags, column_kind, op, package_type, reason, value_tag, vt,
+    Chunk, ChunkHeader, ColumnRecord, ExecuteRequest, FetchRequest, FileRequest, RowsHeader, RowsRequest, SummaryEntry,
+    SummaryHeader, ValueHeader, ViewHeader, bad_query, column_flags, column_kind, op, package_type, reason, value_tag,
+    vt,
 };
 use redist::fixture::stored;
 
@@ -341,4 +342,156 @@ fn a_stream_column_answers_the_stream_name_from_the_primary_keys() {
 fn the_service_can_move_between_threads() {
     fn send<T: Send>() {}
     send::<Service>();
+}
+
+/// Prepare `sql`; the view header and the columns' names and kinds.
+fn prepare_view(f: &mut Fixture, id: u64, sql: &str) -> (ViewHeader, Vec<(String, u32)>) {
+    let reply = f.call(id, op::PREPARE, &named(sql), BIG).unwrap();
+    assert_eq!(reason_of(&reply), reason::OK, "{sql}");
+    let header = ViewHeader::read_from(&reply.bytes[8..]).unwrap();
+    let mut at = 8 + ViewHeader::SIZE;
+    let mut columns = Vec::new();
+    for _ in 0..header.count {
+        let c = ColumnRecord::read_from(&reply.bytes[at..]).unwrap();
+        at += ColumnRecord::SIZE;
+        columns.push((String::from_utf8(reply.bytes[at..at + c.name_len as usize].to_vec()).unwrap(), c.kind));
+        at += c.name_len as usize;
+    }
+    assert_eq!(at, reply.bytes.len());
+    (header, columns)
+}
+
+/// `EXECUTE` with `values` already encoded; the row count.
+fn execute_view(f: &mut Fixture, id: u64, view: u32, count: u32, values: &[u8]) -> u32 {
+    let reply = f.call(id, op::EXECUTE, &with(ExecuteRequest { view, count }, values), BIG).unwrap();
+    assert_eq!(reason_of(&reply), reason::OK);
+    u32::read_from(&reply.bytes[8..]).unwrap()
+}
+
+fn fetch_all(f: &mut Fixture, id: u64, view: u32, columns: usize) -> Vec<Vec<(u32, String)>> {
+    let mut input = vec![0; FetchRequest::SIZE];
+    FetchRequest { view, first: 0, max: 0, reserved: 0 }.write_to(&mut input);
+    decode_rows(&f.call(id, op::FETCH, &input, BIG).unwrap().bytes, columns).1
+}
+
+fn text_value(s: &str) -> Vec<u8> {
+    with(ValueHeader { tag: value_tag::STRING, value: s.len() as u32 }, s.as_bytes())
+}
+
+#[test]
+fn a_view_prepares_executes_and_fetches_a_join() {
+    let mut f = Fixture::new(&Spec::compressed());
+    let id = f.open();
+    let sql = "SELECT `File`, `Directory_`, `FileSize` FROM `File`, `Component` \
+               WHERE `Component_` = `Component` AND `Directory_` = ? ORDER BY `Sequence`";
+    let (header, columns) = prepare_view(&mut f, id, sql);
+    assert_eq!((header.view, header.markers, header.count), (1, 1, 3));
+    assert_eq!(
+        columns,
+        [
+            ("File".to_owned(), column_kind::STRING),
+            ("Directory_".to_owned(), column_kind::STRING),
+            ("FileSize".to_owned(), column_kind::INT32)
+        ]
+    );
+    assert_eq!(execute_view(&mut f, id, 1, 1, &text_value("DocsDir")), 1);
+    let rows = fetch_all(&mut f, id, 1, 3);
+    assert_eq!(
+        rows,
+        [vec![
+            (value_tag::STRING, "readme".into()),
+            (value_tag::STRING, "DocsDir".into()),
+            (value_tag::INT, README.len().to_string())
+        ]]
+    );
+    // Executed again with another value, from scratch.
+    assert_eq!(execute_view(&mut f, id, 1, 1, &text_value("INSTALLDIR")), 1);
+    assert_eq!(fetch_all(&mut f, id, 1, 3)[0][0], (value_tag::STRING, "app.exe".into()));
+    // A null marker matches nothing.
+    assert_eq!(execute_view(&mut f, id, 1, 1, &with(ValueHeader { tag: value_tag::NULL, value: 0 }, &[])), 0);
+    assert_eq!(f.call(id, op::FINISH, &1u32.to_le_bytes(), BIG).map(|r| reason_of(&r)), Ok(reason::OK));
+    assert_eq!(refused(f.call(id, op::FINISH, &1u32.to_le_bytes(), BIG)).status, NtStatus::INVALID_HANDLE);
+    // Ids are not reused.
+    assert_eq!(prepare_view(&mut f, id, "SELECT * FROM `Media`").0.view, 2);
+}
+
+#[test]
+fn a_view_pages_by_count_and_by_room() {
+    let mut f = Fixture::new(&Spec::compressed());
+    let id = f.open();
+    let (header, _) = prepare_view(&mut f, id, "SELECT `Property` FROM `Property` ORDER BY `Property`");
+    assert_eq!(execute_view(&mut f, id, header.view, 0, &[]), 3);
+    let fetch = |first: u32, max: u32| {
+        let mut input = vec![0; FetchRequest::SIZE];
+        FetchRequest { view: header.view, first, max, reserved: 0 }.write_to(&mut input);
+        input
+    };
+    let (h, rows) = decode_rows(&f.call(id, op::FETCH, &fetch(1, 1), BIG).unwrap().bytes, 1);
+    assert_eq!((h.total, h.count, rows.len()), (3, 1, 1));
+    assert_eq!(decode_rows(&f.call(id, op::FETCH, &fetch(3, 0), BIG).unwrap().bytes, 1).0.count, 0);
+    assert_eq!(refused(f.call(id, op::FETCH, &fetch(4, 0), BIG)).status, NtStatus::INVALID_PARAMETER);
+    assert_eq!(refused(f.call(id, op::FETCH, &fetch(0, 0), 15)), Refused::too_small(16));
+}
+
+#[test]
+fn is_not_null_reaches_a_nullable_column() {
+    let mut f = Fixture::new(&Spec::compressed());
+    let id = f.open();
+    let (header, _) = prepare_view(&mut f, id, "SELECT `DiskId` FROM `Media` WHERE `Cabinet` IS NOT NULL");
+    assert_eq!(execute_view(&mut f, id, header.view, 0, &[]), 1);
+    assert_eq!(fetch_all(&mut f, id, header.view, 1), [vec![(value_tag::INT, "1".to_owned())]]);
+}
+
+#[test]
+fn bad_queries_answer_their_reason() {
+    let mut f = Fixture::new(&Spec::compressed());
+    let id = f.open();
+    let outcome_of = |f: &mut Fixture, sql: &str| {
+        Outcome::read_from(&f.call(id, op::PREPARE, &named(sql), BIG).unwrap().bytes).unwrap()
+    };
+    assert_eq!(outcome_of(&mut f, "SELECT * FROM `Registry`"), Outcome { reason: reason::NO_TABLE, detail: 0 });
+    let bad = |detail| Outcome { reason: reason::BAD_QUERY, detail };
+    assert_eq!(outcome_of(&mut f, "DELETE FROM `File`"), bad(bad_query::SYNTAX));
+    assert_eq!(outcome_of(&mut f, "SELECT `Nope` FROM `File`"), bad(bad_query::NO_COLUMN));
+    let many = (0..33).map(|i| format!("`FileSize` <> {i}")).collect::<Vec<_>>().join(" OR ");
+    assert_eq!(outcome_of(&mut f, &format!("SELECT * FROM `File` WHERE {many}")), bad(bad_query::TOO_MANY_OPERATIONS));
+    assert_eq!(outcome_of(&mut f, "SELECT * FROM `File` WHERE `FileName` > 'a'"), bad(bad_query::TYPE));
+    // A refused query takes no id.
+    assert_eq!(prepare_view(&mut f, id, "SELECT * FROM `File`").0.view, 1);
+}
+
+#[test]
+fn view_calls_check_their_input() {
+    let mut f = Fixture::new(&Spec::compressed());
+    let id = f.open();
+    let (header, _) = prepare_view(&mut f, id, "SELECT `Value` FROM `Property` WHERE `Property` = ?");
+    let v = header.view;
+    // Fetch before execute, unknown views, wrong value counts and tags.
+    let mut fetch = vec![0; FetchRequest::SIZE];
+    FetchRequest { view: v, first: 0, max: 0, reserved: 0 }.write_to(&mut fetch);
+    assert_eq!(refused(f.call(id, op::FETCH, &fetch, BIG)).status, NtStatus::INVALID_PARAMETER);
+    let exec = |view, count, tail: &[u8]| with(ExecuteRequest { view, count }, tail);
+    assert_eq!(
+        refused(f.call(id, op::EXECUTE, &exec(v + 1, 1, &text_value("x")), BIG)).status,
+        NtStatus::INVALID_HANDLE
+    );
+    assert_eq!(refused(f.call(id, op::EXECUTE, &exec(v, 0, &[]), BIG)).status, NtStatus::INVALID_PARAMETER);
+    assert_eq!(
+        refused(f.call(id, op::EXECUTE, &exec(v, 2, &text_value("x")), BIG)).status,
+        NtStatus::INVALID_PARAMETER
+    );
+    let stream = with(ValueHeader { tag: value_tag::STREAM, value: 1 }, b"x");
+    assert_eq!(refused(f.call(id, op::EXECUTE, &exec(v, 1, &stream), BIG)).status, NtStatus::INVALID_PARAMETER);
+    let trailing = [text_value("x"), vec![0]].concat();
+    assert_eq!(refused(f.call(id, op::EXECUTE, &exec(v, 1, &trailing), BIG)).status, NtStatus::INVALID_PARAMETER);
+    let short = with(ValueHeader { tag: value_tag::STRING, value: 5 }, b"x");
+    assert_eq!(refused(f.call(id, op::EXECUTE, &exec(v, 1, &short), BIG)).status, NtStatus::INVALID_PARAMETER);
+    assert_eq!(refused(f.call(id, op::PREPARE, &[], BIG)).status, NtStatus::INVALID_PARAMETER);
+    assert_eq!(refused(f.call(id, op::FINISH, &[1, 0], BIG)).status, NtStatus::INVALID_PARAMETER);
+    // Executed, the view fetches.
+    assert_eq!(execute_view(&mut f, id, v, 1, &text_value("ProductName")), 1);
+    assert_eq!(fetch_all(&mut f, id, v, 1), [vec![(value_tag::STRING, "Test App".to_owned())]]);
+    // Closing the package frees its views.
+    assert_eq!(reason_of(&f.call(id, op::CLOSE, &[], BIG).unwrap()), reason::OK);
+    assert_eq!(refused(f.call(id, op::FETCH, &fetch, BIG)).status, NtStatus::INVALID_HANDLE);
 }

@@ -16,6 +16,7 @@
 //! `msiexec`) is slice 3's; nothing here writes outside the package.
 
 pub mod directory;
+pub mod query;
 pub mod service;
 
 use std::collections::{BTreeMap, BTreeSet};

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-876 entries: 865 active, 11 superseded.
+878 entries: 867 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -901,5 +901,7 @@ is in `claude.md`, section "Decisions".
 | D886 | The MSI reader (installer slice 2) starts ahead of WoW64, in crates/msi-package (amends D874, D875, D885) | active | M11 | — | — | [D886-the-msi-reader-starts-ahead-of-wow64-in-crates-msi-package-amends-d874-d875-d885.md](D886-the-msi-reader-starts-ahead-of-wow64-in-crates-msi-package-amends-d874-d875-d885.md) |
 | D887 | The MSI engine (installer slice 3): msi.dll drives the install, the host reads the package through MinwineMsi | active | M11 | — | — | [D887-the-msi-engine-msi-dll-drives-the-install-and-the-host-reads-the-package-through-minwinemsi.md](D887-the-msi-engine-msi-dll-drives-the-install-and-the-host-reads-the-package-through-minwinemsi.md) |
 | D888 | msi-engine is no_std without alloc and follows the documented grammars, with inferred rules marked | active | M11 | — | — | [D888-msi-engine-is-no-std-without-alloc-and-follows-the-documented-grammars-with-inferred-rules-marked.md](D888-msi-engine-is-no-std-without-alloc-and-follows-the-documented-grammars-with-inferred-rules-marked.md) |
+| D889 | MSI SQL is parsed on the host by sqlparser 0.64.0 and evaluated over msi-package's tables | active | M11 | — | — | [D889-msi-sql-is-parsed-on-the-host-by-sqlparser-and-evaluated-over-msi-package-tables.md](D889-msi-sql-is-parsed-on-the-host-by-sqlparser-and-evaluated-over-msi-package-tables.md) |
+| D890 | msi.dll slice 3c is read-only, with the documented database, view, record and summary functions; its test package is written by an msi-package test | active | M11 | — | — | [D890-msi-dll-slice-3c-is-read-only-with-the-documented-database-view-record-and-summary-functions.md](D890-msi-dll-slice-3c-is-read-only-with-the-documented-database-view-record-and-summary-functions.md) |
 
 <!-- index:end -->

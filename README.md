@@ -113,7 +113,12 @@ table and thread locale functions that DLL imports (D862), and ucrtbase
 its CRT imports (D865). minwine's own `imagehlp.dll` reads a PE file's
 attribute certificate table (`ImageEnumerateCertificates`,
 `ImageGetCertificateHeader`, `ImageGetCertificateData`) with the errors
-Windows gave in native runs; the rest of imagehlp is absent (D884).
+Windows gave in native runs; the rest of imagehlp is absent (D884). minwine's
+own `msi.dll` reads Windows Installer packages through the read-only
+database API (`MsiOpenDatabase`, views with Microsoft's SELECT form,
+records, summary information): the package and the view's SQL are read
+on the host, the SQL parsed by the `sqlparser` crate (D889, D890).
+Installing a package is the next step of that work.
 
 The initial directory is the executable's real directory. Built DLLs missing
 from the prefix are copied in; existing ones are kept, so use `--system32`

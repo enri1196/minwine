@@ -1,0 +1,39 @@
+; Exports of our msi.dll (M11, installer slice 3c, D887, D890): the
+; read-only database API from Microsoft's documentation, over MinwineMsi
+; (D889 for the SQL). Names only: the ordinals Windows gives these are not
+; known here (D890). Every other msi function is absent (D54): a
+; fail-closed thunk for a static import, NULL from GetProcAddress.
+LIBRARY msi.dll
+EXPORTS
+MsiCloseAllHandles
+MsiCloseHandle
+MsiCreateRecord
+MsiDatabaseGetPrimaryKeysA
+MsiDatabaseGetPrimaryKeysW
+MsiDatabaseIsTablePersistentA
+MsiDatabaseIsTablePersistentW
+MsiDatabaseOpenViewA
+MsiDatabaseOpenViewW
+MsiGetDatabaseState
+MsiGetSummaryInformationA
+MsiGetSummaryInformationW
+MsiOpenDatabaseA
+MsiOpenDatabaseW
+MsiRecordClearData
+MsiRecordDataSize
+MsiRecordGetFieldCount
+MsiRecordGetInteger
+MsiRecordGetStringA
+MsiRecordGetStringW
+MsiRecordIsNull
+MsiRecordReadStream
+MsiRecordSetInteger
+MsiRecordSetStringA
+MsiRecordSetStringW
+MsiSummaryInfoGetPropertyA
+MsiSummaryInfoGetPropertyCount
+MsiSummaryInfoGetPropertyW
+MsiViewClose
+MsiViewExecute
+MsiViewFetch
+MsiViewGetColumnInfo

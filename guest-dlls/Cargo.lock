@@ -1020,6 +1020,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "msi"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "nt-types",
+]
+
+[[package]]
 name = "msimg32"
 version = "0.0.0"
 dependencies = [
