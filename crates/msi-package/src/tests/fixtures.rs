@@ -578,20 +578,28 @@ fn install_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/msi/install.msi")
 }
 
+/// The copy the m11_msi_install conformance case runs (D893).
+fn install_case_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/conformance/m11_msi_install/install.msi")
+}
+
 #[test]
 fn install_fixture() {
     let built = install_package();
     assert_eq!(built, install_package(), "the package must be the same on every build");
-    if std::env::var_os("MSI_WRITE_FIXTURES").is_some() {
-        std::fs::create_dir_all(install_path().parent().unwrap()).unwrap();
-        std::fs::write(install_path(), &built).unwrap();
-        return;
+    for path in [install_path(), install_case_path()] {
+        if std::env::var_os("MSI_WRITE_FIXTURES").is_some() {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, &built).unwrap();
+            continue;
+        }
+        let have = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert!(
+            have == built,
+            "{} differs from what the test makes: MSI_WRITE_FIXTURES=1 cargo test -p msi-package fixtures",
+            path.display()
+        );
     }
-    let have = std::fs::read(install_path()).unwrap_or_else(|e| panic!("{}: {e}", install_path().display()));
-    assert!(
-        have == built,
-        "install.msi differs from what the test makes: MSI_WRITE_FIXTURES=1 cargo test -p msi-package fixtures"
-    );
 }
 
 /// The reader sees what the install fixture says: every file but

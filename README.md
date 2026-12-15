@@ -117,8 +117,13 @@ Windows gave in native runs; the rest of imagehlp is absent (D884). minwine's
 own `msi.dll` reads Windows Installer packages through the read-only
 database API (`MsiOpenDatabase`, views with Microsoft's SELECT form,
 records, summary information): the package and the view's SQL are read
-on the host, the SQL parsed by the `sqlparser` crate (D889, D890).
-Installing a package is the next step of that work.
+on the host, the SQL parsed by the `sqlparser` crate (D889, D890). It also
+installs and removes packages per machine (`MsiInstallProduct`,
+`MsiConfigureProduct`, the product queries, and minwine's own
+`msiexec.exe` with `/i`, `/x`, `/qn` and `/l*v`): the standard actions of
+the execute sequence run as a script that rolls back on failure, and the
+product is registered as native Windows registers it (D891, D892, D893).
+There is no installer UI.
 
 The initial directory is the executable's real directory. Built DLLs missing
 from the prefix are copied in; existing ones are kept, so use `--system32`

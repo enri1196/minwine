@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-15
 - **Milestone:** M11
-- **Amended by:** D892
+- **Amended by:** D892, D893
 - **Superseded by:** —
 
 **Decision.** Sub-slice 3d of D887 starts. It was asked for on 2026-12-15 ("go on" after 3c). The rest of this entry is how it is built.

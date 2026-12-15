@@ -12,8 +12,8 @@ pub const GUEST_TARGET: &str = "x86_64-pc-windows-gnu";
 const DLL_FILE_NAMES: [(&str, &str); 1] = [("vulkan_1.dll", "vulkan-1.dll")];
 
 /// The guest programs the guest workspace builds, copied beside the DLLs
-/// (D837).
-const GUEST_EXES: [&str; 1] = ["steam.exe"];
+/// (D837; msiexec.exe, D893).
+const GUEST_EXES: [&str; 2] = ["steam.exe", "msiexec.exe"];
 
 /// `cargo xtask guest-dlls [--release]`: build the separate guest workspace
 /// and copy the DLLs to `target/guest/system32/`.

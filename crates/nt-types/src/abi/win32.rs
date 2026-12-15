@@ -318,6 +318,31 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 52, no_padding, plain)]
+    /// `VS_FIXEDFILEINFO` (`verrsrc.h`): the root of a version resource,
+    /// as `VerQueryValueW(block, "\\")` points at it. Today: msi `install.rs`
+    /// `version_of` (the file version at 8 and 12).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct VsFixedFileInfo {
+        /// `dwSignature`: `0xFEEF04BD`.
+        pub signature: u32 = 0,
+        pub struc_version: u32 = 4,
+        pub file_version_ms: u32 = 8,
+        pub file_version_ls: u32 = 12,
+        pub product_version_ms: u32 = 16,
+        pub product_version_ls: u32 = 20,
+        pub file_flags_mask: u32 = 24,
+        pub file_flags: u32 = 28,
+        pub file_os: u32 = 32,
+        pub file_type: u32 = 36,
+        pub file_subtype: u32 = 40,
+        pub file_date_ms: u32 = 44,
+        pub file_date_ls: u32 = 48,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 32, no_padding, plain)]
     /// `CREATEFILE2_EXTENDED_PARAMETERS` (`fileapi.h`). Today: kernelbase
     /// `file.rs` `CreateFile2` (4, 8, 16), which reads it through this

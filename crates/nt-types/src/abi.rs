@@ -203,7 +203,7 @@ pub use win32::{
     ProcessorNumber, ProcessorPowerInformation, ProcessorRelationship, SecurityAttributes, SecurityFunctionTable,
     StartupInfoExW, StartupInfoW, SystemBasicInformation, SystemCpuSetInformation, SystemInfo,
     SystemLogicalProcessorInformation, SystemPowerStatus, SystemProcessInformation, SystemProcessorInformation,
-    SystemThreadInformation, SystemTime, ThreadBasicInformation, ThreadEntry32, TimeZoneInformation,
+    SystemThreadInformation, SystemTime, ThreadBasicInformation, ThreadEntry32, TimeZoneInformation, VsFixedFileInfo,
     Win32FileAttributeData, Win32FindDataW, Win32FindStreamData,
 };
 pub use wincrypt::{

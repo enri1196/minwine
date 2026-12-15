@@ -5182,12 +5182,18 @@ imagehlp.dll ImageEnumerateCertificates            partial  tests=conformance:m1
 imagehlp.dll ImageGetCertificateHeader             partial  tests=conformance:m11_imagehlp_certificates,pe_core::certificates::tests   # the entry's first sizeof(WIN_CERTIFICATE) bytes (12 inferred, past 8 observed); NULL, past the table, no table or a table not ending the file ERROR_INVALID_PARAMETER (observed) (D884)
 imagehlp.dll ImageGetCertificateData               partial  tests=conformance:m11_imagehlp_certificates,pe_core::certificates::tests   # the whole entry and its dwLength; short or no buffer ERROR_INSUFFICIENT_BUFFER with the length needed, buffer untouched; NULL RequiredLength or past the table ERROR_INVALID_PARAMETER (observed); a NULL buffer is a size query (inferred) (D884)
 
-# msi (M11, installer slice 3c, D887, D889, D890): the read-only database
-# API over MinwineMsi; the SQL is parsed and run on the host
-# (msi_package::query). Rules from Learn; the codes no page states are
-# D890's, inferred. Self-checking case m11_msi_database.
+# msi (M11, installer slices 3c and 3d, D887, D889, D890, D891, D892,
+# D893): the read-only database API over MinwineMsi, the SQL parsed and
+# run on the host (msi_package::query), and the install API over
+# msi-install. Rules from Learn and native run 49606840429; the codes no
+# page states are D890's and D893's, inferred. Self-checking cases
+# m11_msi_database and m11_msi_install.
 msi.dll MsiCloseAllHandles                 partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # closes all, the count back (Learn) (D890)
 msi.dll MsiCloseHandle                     partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # 0 succeeds (inferred); the host package closes with its last holder (D890)
+msi.dll MsiConfigureProductA               partial  tests=conformance:m11_msi_install,msi_install::tests,msi_install::query::tests   # MsiConfigureProductW with an ANSI product (D893)
+msi.dll MsiConfigureProductExA             partial  tests=conformance:m11_msi_install,msi_install::tests,msi_install::query::tests   # MsiConfigureProductExW with ANSI strings (D893)
+msi.dll MsiConfigureProductExW             partial  tests=conformance:m11_msi_install,msi_install::tests,msi_install::query::tests   # MsiConfigureProductW with more properties (D893)
+msi.dll MsiConfigureProductW               partial  tests=conformance:m11_msi_install,msi_install::tests,msi_install::query::tests   # INSTALLSTATE_ABSENT removes through the cached package, INSTALLSTATE_DEFAULT reinstalls; other states ERROR_CALL_NOT_IMPLEMENTED; unknown product 1605 (D893)
 msi.dll MsiCreateRecord                    partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # up to 65535 fields, 0 past (Learn) (D890)
 msi.dll MsiDatabaseGetPrimaryKeysA         partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # MsiDatabaseGetPrimaryKeysW with an ANSI name (D890)
 msi.dll MsiDatabaseGetPrimaryKeysW         partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # key column names, field 0 the table; missing table ERROR_INVALID_TABLE (D890)
@@ -5195,11 +5201,23 @@ msi.dll MsiDatabaseIsTablePersistentA      partial  tests=conformance:m11_msi_da
 msi.dll MsiDatabaseIsTablePersistentW      partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # MSICONDITION_TRUE for a package table, NONE for none (no temporary tables in a read-only database), ERROR for a bad handle (D890)
 msi.dll MsiDatabaseOpenViewA               partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # MsiDatabaseOpenViewW's subset, the SQL through CP_ACP (D889, D890)
 msi.dll MsiDatabaseOpenViewW               partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # the documented SELECT form, parsed and run on the host (D889); anything else, or a missing table, ERROR_BAD_QUERY_SYNTAX; no writes (D890)
+msi.dll MsiEnableLogA                      partial  tests=conformance:m11_msi_install,msi_install::tests,msi_install::query::tests   # MsiEnableLogW with an ANSI path (D893)
+msi.dll MsiEnableLogW                      partial  tests=conformance:m11_msi_install,msi_install::tests,msi_install::query::tests   # one UTF-16 log for every mode; APPEND kept (D893)
+msi.dll MsiEnumProductsA                   partial  tests=conformance:m11_msi_install,msi_install::tests,msi_install::query::tests   # MsiEnumProductsW into an ANSI buffer (D893)
+msi.dll MsiEnumProductsW                   partial  tests=conformance:m11_msi_install,msi_install::tests,msi_install::query::tests   # per-machine products of D892's layout; ERROR_NO_MORE_ITEMS at the end (D893)
+msi.dll MsiEnumRelatedProductsA            partial  tests=conformance:m11_msi_install,msi_install::tests,msi_install::query::tests   # MsiEnumRelatedProductsW with ANSI strings (D893)
+msi.dll MsiEnumRelatedProductsW            partial  tests=conformance:m11_msi_install,msi_install::tests,msi_install::query::tests   # products of an upgrade code in D892's layout (D893)
 msi.dll MsiGetDatabaseState                partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # MSIDBSTATE_READ always: read-only (D890)
+msi.dll MsiGetProductInfoA                 partial  tests=conformance:m11_msi_install,msi_install::tests,msi_install::query::tests   # MsiGetProductInfoW with ANSI strings (D893)
+msi.dll MsiGetProductInfoW                 partial  tests=conformance:m11_msi_install,msi_install::tests,msi_install::query::tests   # the properties D892's layout holds, ERROR_MORE_DATA protocol; 1605, 1608 (D893)
 msi.dll MsiGetSummaryInformationA          partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # MsiGetSummaryInformationW with an ANSI path (D890)
 msi.dll MsiGetSummaryInformationW          partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # from a database handle or a path; the update count accepted, no setter exported (D890)
+msi.dll MsiInstallProductA                 partial  tests=conformance:m11_msi_install,msi_install::tests,msi_install::query::tests   # MsiInstallProductW with ANSI strings (D893)
+msi.dll MsiInstallProductW                 partial  tests=conformance:m11_msi_install,msi_install::tests,msi_install::query::tests   # per-machine install, removal (REMOVE=ALL) and rollback of D891's actions, no UI; NULL 87, missing 2 (D891, D892, D893)
 msi.dll MsiOpenDatabaseA                   partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # MsiOpenDatabaseW's subset, the path through CP_ACP (D890)
 msi.dll MsiOpenDatabaseW                   partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # MSIDBOPEN_READONLY (with or without MSIDBOPEN_PATCHFILE) only; write modes and an output path ERROR_CALL_NOT_IMPLEMENTED, logged (D890); no file or no package ERROR_OPEN_FAILED (inferred)
+msi.dll MsiQueryProductStateA              partial  tests=conformance:m11_msi_install,msi_install::tests,msi_install::query::tests   # MsiQueryProductStateW with an ANSI product (D893)
+msi.dll MsiQueryProductStateW              partial  tests=conformance:m11_msi_install,msi_install::tests,msi_install::query::tests   # 5, -1, -2 per run 49606840429 (D893)
 msi.dll MsiRecordClearData                 partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # every field null (D890)
 msi.dll MsiRecordDataSize                  partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # 0 null, 4 integer, characters, stream bytes; 0 for a bad handle (Learn) (D890)
 msi.dll MsiRecordGetFieldCount             partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # (UINT)-1 for a non-record handle (Learn) (D890)
@@ -5211,6 +5229,7 @@ msi.dll MsiRecordReadStream                partial  tests=conformance:m11_msi_da
 msi.dll MsiRecordSetInteger                partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # MSI_NULL_INTEGER sets null; past the count ERROR_INVALID_PARAMETER (D890)
 msi.dll MsiRecordSetStringA                partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # MsiRecordSetStringW with an ANSI string (D890)
 msi.dll MsiRecordSetStringW                partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # an empty or NULL string sets null (inferred) (D890)
+msi.dll MsiSetInternalUI                   partial  tests=conformance:m11_msi_install,msi_install::tests,msi_install::query::tests   # keeps the level and returns the previous; every install runs with no UI (D893)
 msi.dll MsiSummaryInfoGetPropertyA         partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # MsiSummaryInfoGetPropertyW in CP_ACP (D890)
 msi.dll MsiSummaryInfoGetPropertyCount     partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # the properties the package holds (D890)
 msi.dll MsiSummaryInfoGetPropertyW         partial  tests=conformance:m11_msi_database,msi_package::query::tests,msi_package::service::tests   # VT_I2/I4/LPSTR/FILETIME, VT_EMPTY when absent, past PID 19 ERROR_UNKNOWN_PROPERTY (Learn) (D890)

@@ -1187,8 +1187,18 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   WHERE, DISTINCT, ORDER BY), records (integers, strings with the
   `ERROR_MORE_DATA` protocol, streams read in parts), primary keys and
   summary information, W and A. Self-checking case `m11_msi_database` on
-  a package `cargo test -p msi-package fixtures` builds. Installing is
-  slice 3d's.
+  a package `cargo test -p msi-package fixtures` builds.
+- The Windows Installer install (M11, installer slice 3d, D891, D892,
+  D893): `msi-install` runs the execute sequence's standard actions as a
+  script with rollback, in the calling process; msi.dll exports
+  `MsiInstallProduct`, `MsiConfigureProduct(Ex)`, `MsiSetInternalUI`,
+  `MsiEnableLog`, `MsiQueryProductState`, `MsiGetProductInfo`,
+  `MsiEnumProducts` and `MsiEnumRelatedProducts`, W and A; minwine's
+  `msiexec.exe` takes `/i`, `/x`, the UI and log options and properties.
+  Per-machine registration in the layout native run 49606840429 shows.
+  Self-checking case `m11_msi_install` (one expected failure: the registry
+  seed has no `Session Manager\Environment` values for AppSearch). No UI,
+  per-user installs, patches or custom-action DLLs.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

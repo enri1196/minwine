@@ -1025,7 +1025,28 @@ version = "0.0.0"
 dependencies = [
  "guest-build",
  "guest-common",
+ "msi-install",
  "nt-types",
+]
+
+[[package]]
+name = "msi-engine"
+version = "0.0.0"
+
+[[package]]
+name = "msi-install"
+version = "0.0.0"
+dependencies = [
+ "msi-engine",
+]
+
+[[package]]
+name = "msiexec"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "msi-engine",
 ]
 
 [[package]]

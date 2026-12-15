@@ -1,0 +1,24 @@
+# M11, installer slice 3d (D891, D892, D893), self-checking
+# (tests/guest-progs/m11_msi_install.c): msi.dll's install API on
+# install.msi, which `MSI_WRITE_FIXTURES=1 cargo test -p msi-package
+# fixtures` writes here and to tests/fixtures/msi/ (a plain `cargo test -p
+# msi-package` fails if either is stale). MsiInstallProduct with its error
+# codes, the FAIL=1, STOP=1 and BLOCK=1 failures rolled back, the files and
+# registry values of an install in both views, the per-machine
+# registration, MsiGetProductInfo, the enumerations, the UTF-16 log, a
+# repeat install and MsiConfigureProduct(INSTALLSTATE_ABSENT). Each check
+# is native run 49606840429's answer on the same package
+# (docs/m11-evidence/msi-install/run-49606840429, the probe
+# m11_msi_install_probe.c); the checks the run did not cover follow Learn.
+# No golden: Wine was not run as the oracle.
+exe = m11_msi_install.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = no-display
+input = install.msi install.msi
+# Expected to fail (D533): AppSearch's RegLocator reads PROCESSOR_ARCHITECTURE
+# from HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment,
+# which minwine's registry seed does not have yet, so the fixture's Arch
+# value is empty where Windows writes AMD64 (D893).
+xfail = install-app-search

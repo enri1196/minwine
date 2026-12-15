@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-880 entries: 869 active, 11 superseded.
+881 entries: 870 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -903,7 +903,8 @@ is in `claude.md`, section "Decisions".
 | D888 | msi-engine is no_std without alloc and follows the documented grammars, with inferred rules marked | active | M11 | — | — | [D888-msi-engine-is-no-std-without-alloc-and-follows-the-documented-grammars-with-inferred-rules-marked.md](D888-msi-engine-is-no-std-without-alloc-and-follows-the-documented-grammars-with-inferred-rules-marked.md) |
 | D889 | MSI SQL is parsed on the host by sqlparser 0.64.0 and evaluated over msi-package's tables | active | M11 | — | — | [D889-msi-sql-is-parsed-on-the-host-by-sqlparser-and-evaluated-over-msi-package-tables.md](D889-msi-sql-is-parsed-on-the-host-by-sqlparser-and-evaluated-over-msi-package-tables.md) |
 | D890 | msi.dll slice 3c is read-only, with the documented database, view, record and summary functions; its test package is written by an msi-package test | active | M11 | — | — | [D890-msi-dll-slice-3c-is-read-only-with-the-documented-database-view-record-and-summary-functions.md](D890-msi-dll-slice-3c-is-read-only-with-the-documented-database-view-record-and-summary-functions.md) |
-| D891 | M11 installer slice 3d: the install runs the execute sequence as a script with rollback, takes product registration from a native probe, and is tested on an msi-package fixture | active | M11 | D892 | — | [D891-m11-installer-slice-3d-runs-the-execute-sequence-as-a-script-with-rollback-observes-registration-natively-and-tests-on-an-msi-package-fixture.md](D891-m11-installer-slice-3d-runs-the-execute-sequence-as-a-script-with-rollback-observes-registration-natively-and-tests-on-an-msi-package-fixture.md) |
+| D891 | M11 installer slice 3d: the install runs the execute sequence as a script with rollback, takes product registration from a native probe, and is tested on an msi-package fixture | active | M11 | D892, D893 | — | [D891-m11-installer-slice-3d-runs-the-execute-sequence-as-a-script-with-rollback-observes-registration-natively-and-tests-on-an-msi-package-fixture.md](D891-m11-installer-slice-3d-runs-the-execute-sequence-as-a-script-with-rollback-observes-registration-natively-and-tests-on-an-msi-package-fixture.md) |
 | D892 | M11 installer slice 3d registers a per-machine product in the layout native run 49606840429 shows | active | M11 | — | — | [D892-m11-installer-slice-3d-registers-a-per-machine-product-in-the-layout-native-run-49606840429-shows.md](D892-m11-installer-slice-3d-registers-a-per-machine-product-in-the-layout-native-run-49606840429-shows.md) |
+| D893 | M11 installer slice 3d: msi.dll's install API and msiexec.exe run msi-install in the calling process | active | M11 | — | — | [D893-m11-installer-slice-3d-msi-dll-s-install-api-and-msiexec-exe-run-msi-install-in-the-calling-process.md](D893-m11-installer-slice-3d-msi-dll-s-install-api-and-msiexec-exe-run-msi-install-in-the-calling-process.md) |
 
 <!-- index:end -->

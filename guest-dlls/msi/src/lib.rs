@@ -1,11 +1,13 @@
-//! Our msi.dll (M11, installer slice 3c, D887, D890): the read-only
-//! database API, from Microsoft's documentation of each function.
+//! Our msi.dll (M11, installer slices 3c and 3d, D887, D890, D893): the
+//! read-only database API and the install API, from Microsoft's
+//! documentation of each function.
 //!
 //! A database is a package the host opened (`MinwineMsi`, D887). A view's
 //! SQL is parsed, checked and run on the host (D889); this DLL keeps the
 //! handles, the records and the view states, and copies strings out with
-//! the documented `ERROR_MORE_DATA` protocol. The install API is slice
-//! 3d's; every other export is absent (D54).
+//! the documented `ERROR_MORE_DATA` protocol. The install API (`install`)
+//! runs msi-install over the same package reads (D891, D892, D893); every
+//! other export is absent (D54).
 //!
 //! An `MSIHANDLE` is 32 bits, so the handles are small integers of this
 //! DLL's own table (one table for databases, views, records and summary
@@ -19,6 +21,7 @@ extern crate alloc;
 
 mod host;
 mod imports;
+mod install;
 mod text;
 
 use alloc::vec::Vec;

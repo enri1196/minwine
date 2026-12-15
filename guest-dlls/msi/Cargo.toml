@@ -1,6 +1,6 @@
 [package]
 name = "msi"
-description = "Our msi.dll (M11, installer slice 3c, D887, D890): the read-only database API (MsiOpenDatabase, views, records, summary information, MsiCloseHandle) over MinwineMsi, the queries' SQL parsed and run on the host (D889). The install API is slice 3d's; every other export is absent."
+description = "Our msi.dll (M11, installer slices 3c and 3d, D887, D890, D893): the read-only database API (MsiOpenDatabase, views, records, summary information, MsiCloseHandle) over MinwineMsi, the queries' SQL parsed and run on the host (D889); and the install API (MsiInstallProduct, MsiConfigureProduct, MsiSetInternalUI, MsiEnableLog, the product queries) over msi-install. Every other export is absent."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,6 +15,7 @@ bench = false
 [dependencies]
 nt-types.workspace = true
 guest-common.workspace = true
+msi-install.workspace = true
 
 [build-dependencies]
 guest-build.workspace = true

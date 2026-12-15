@@ -152,4 +152,5 @@ form in both registry views, custom actions of types 19, 35 and 51, raw
 `MSI_WRITE_FIXTURES=1 cargo test -p msi-package fixtures`. A plain
 `cargo test -p msi-package` fails when the committed file differs. The
 native probe `tests/guest-progs/m11_msi_install_probe.c` installs it on
-Windows (`m11-three-games-windows.yml`).
+Windows (`m11-three-games-windows.yml`). The same test writes and checks
+the copy the conformance case `m11_msi_install` runs (D893).

@@ -1,12 +1,18 @@
-; Exports of our msi.dll (M11, installer slice 3c, D887, D890): the
-; read-only database API from Microsoft's documentation, over MinwineMsi
-; (D889 for the SQL). Names only: the ordinals Windows gives these are not
-; known here (D890). Every other msi function is absent (D54): a
-; fail-closed thunk for a static import, NULL from GetProcAddress.
+; Exports of our msi.dll (M11, installer slices 3c and 3d, D887, D890,
+; D893): the read-only database API and the install API (MsiInstallProduct,
+; MsiConfigureProduct, the UI and log settings, the product queries) from
+; Microsoft's documentation, over MinwineMsi (D889 for the SQL). Names only:
+; the ordinals Windows gives these are not known here (D890). Every other
+; msi function is absent (D54): a fail-closed thunk for a static import,
+; NULL from GetProcAddress.
 LIBRARY msi.dll
 EXPORTS
 MsiCloseAllHandles
 MsiCloseHandle
+MsiConfigureProductA
+MsiConfigureProductExA
+MsiConfigureProductExW
+MsiConfigureProductW
 MsiCreateRecord
 MsiDatabaseGetPrimaryKeysA
 MsiDatabaseGetPrimaryKeysW
@@ -14,11 +20,23 @@ MsiDatabaseIsTablePersistentA
 MsiDatabaseIsTablePersistentW
 MsiDatabaseOpenViewA
 MsiDatabaseOpenViewW
+MsiEnableLogA
+MsiEnableLogW
+MsiEnumProductsA
+MsiEnumProductsW
+MsiEnumRelatedProductsA
+MsiEnumRelatedProductsW
 MsiGetDatabaseState
+MsiGetProductInfoA
+MsiGetProductInfoW
 MsiGetSummaryInformationA
 MsiGetSummaryInformationW
+MsiInstallProductA
+MsiInstallProductW
 MsiOpenDatabaseA
 MsiOpenDatabaseW
+MsiQueryProductStateA
+MsiQueryProductStateW
 MsiRecordClearData
 MsiRecordDataSize
 MsiRecordGetFieldCount
@@ -30,6 +48,7 @@ MsiRecordReadStream
 MsiRecordSetInteger
 MsiRecordSetStringA
 MsiRecordSetStringW
+MsiSetInternalUI
 MsiSummaryInfoGetPropertyA
 MsiSummaryInfoGetPropertyCount
 MsiSummaryInfoGetPropertyW

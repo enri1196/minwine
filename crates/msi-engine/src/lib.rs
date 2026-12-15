@@ -24,6 +24,7 @@ pub mod condition;
 pub mod cost;
 pub mod directory;
 pub mod format;
+pub mod msiexec;
 pub mod sequence;
 pub mod text;
 

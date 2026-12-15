@@ -3543,6 +3543,38 @@ The rest of msi is absent (D54).
   `MsiRecordGetString` and `MsiSummaryInfoGetProperty` follow Learn's
   `ERROR_MORE_DATA` protocol.
 
+## M11 msi.dll's install API and msiexec.exe (D891, D892, D893)
+
+Slice 3d adds no NT call. The install runs in the calling process, over
+the package reads of `176 MinwineMsi` (COLUMNS, ROWS, FILE and SUMMARY)
+and kernelbase's registry, file, version, environment and system
+information calls, which msi.dll now also imports.
+
+- **Exports**, by name only, W and A unless noted: `MsiInstallProduct`,
+  `MsiConfigureProduct`, `MsiConfigureProductEx`, `MsiEnableLog`,
+  `MsiQueryProductState`, `MsiGetProductInfo`, `MsiEnumProducts`,
+  `MsiEnumRelatedProducts`, and `MsiSetInternalUI` (one form). The session
+  API (`MsiOpenPackage`, `MsiDoAction`) stays absent (D54).
+- **Registration** is D892's per-machine layout under
+  `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion` (`Uninstall`,
+  `Installer\UserData\S-1-5-18`) and `HKLM\SOFTWARE\Classes\Installer`. The
+  package is cached as `%WindowsFolder%Installer\<8 hex digits>.msi`. A
+  per-user install fails with 1603.
+- **No UI.** Every install runs at `INSTALLUILEVEL_NONE`; `MsiSetInternalUI`
+  keeps and returns levels. `MsiEnableLog`'s file is UTF-16 with a
+  byte-order mark.
+- **One install per process** at a time; a second is
+  `ERROR_INSTALL_ALREADY_RUNNING`.
+- **`msiexec.exe`** (`guest-dlls/msiexec`, image base `0x1_4000_0000`, beside
+  the DLLs in System32) imports kernelbase and msi.dll. It takes `/i`,
+  `/package`, `/x`, `/uninstall` (a package or a product code, also
+  `/I{code}`), `/quiet`, `/passive`, `/q[n|b|r|f]`, the restart options,
+  `/l…` and `/log`, and `PROPERTY=VALUE`. Its exit code is the install's;
+  `ERROR_INVALID_COMMAND_LINE` for a line it does not take,
+  `ERROR_INSTALL_PACKAGE_OPEN_FAILED` for a missing package,
+  `ERROR_CALL_NOT_IMPLEMENTED` for `/a`, `/j`, `/p`, `/f`, `/update`, `/y`
+  and `/z`.
+
 ## M9 Winsock (D749)
 
 - **ws2_32.dll** (`guest-dlls/ws2_32`, base in the table above) imports
