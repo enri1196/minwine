@@ -16,3 +16,8 @@ its run id, with the workflow's own SHA256SUMS lines for those files.
   (and its Component table KeyPath). A fixture bug, not one of D898's
   rules. minwine does not check table definitions, so it installed the
   package. The fixture now has the standard columns.
+- `run-49785920533/` (d30de05): 20 of 22 checks pass on Windows. Two
+  contradict D898: `exe-binary-current-directory` (a type 2 EXE does not
+  run in the caller's current directory) and `async-fail-1603` (an Async
+  action exiting with 9 did not make the install return 1603). The run
+  printed neither the directory nor the return; the next run does.

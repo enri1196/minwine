@@ -154,6 +154,22 @@ int main(void) {
     check(MsiInstallProductW(L"ca.msi", command) == ERROR_SUCCESS, "exe-succeeds");
     check(dword(L"ExeRun") == 1, "exe-binary-ran");
     check(same_dir(L"ExeRunDir", cwd), "exe-binary-current-directory");
+    // Where each EXE ran, as a relation to known folders (D898 observation).
+    WCHAR system[MAX_PATH], temp[MAX_PATH], exedir[MAX_PATH];
+    GetSystemDirectoryW(system, MAX_PATH);
+    GetTempPathW(MAX_PATH, temp);
+    wcscpy(exedir, exe);
+    exedir[n] = 0;
+    static const WCHAR *const ran[] = {L"ExeRunDir", L"ExePropertyDir", L"ExeDirectoryDir", L"ExeAsyncDir"};
+    for (int i = 0; i < 4; i++) {
+        const char *where = same_dir(ran[i], cwd)       ? "caller"
+                            : same_dir(ran[i], system)  ? "system"
+                            : same_dir(ran[i], windows) ? "windows"
+                            : same_dir(ran[i], temp)    ? "temp"
+                            : same_dir(ran[i], exedir)  ? "exe-folder"
+                                                        : "other";
+        printf("directory %ls %s\n", ran[i], where);
+    }
     check(dword(L"ExeContinue") == 1, "exe-continue-ignores-exit-code");
     check(dword(L"ExeAsync") == 1, "exe-async-waited-for");
     check(dword(L"ExeNoWait") == 0xFFFFFFFF, "exe-no-wait-not-waited-for");
@@ -167,7 +183,9 @@ int main(void) {
     check(MsiInstallProductW(L"ca.msi", L"EXEFAIL=1") == ERROR_INSTALL_FAILURE, "exe-fail-1603");
 
     RegDeleteKeyExW(HKEY_LOCAL_MACHINE, KEY, KEY_WOW64_64KEY, 0);
-    check(MsiInstallProductW(L"ca.msi", L"ASYNCFAIL=1") == ERROR_INSTALL_FAILURE, "async-fail-1603");
+    UINT async_fail = MsiInstallProductW(L"ca.msi", L"ASYNCFAIL=1");
+    printf("async-fail returned %u\n", async_fail);
+    check(async_fail == ERROR_INSTALL_FAILURE, "async-fail-1603");
     check(dword(L"ExeAfter") == 1, "async-fail-later-action-ran");
 
     RegDeleteKeyExW(HKEY_LOCAL_MACHINE, KEY, KEY_WOW64_64KEY, 0);
