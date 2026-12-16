@@ -8,6 +8,19 @@
 //! one device per monitor, in display device order, from user32's monitor
 //! device operation (`MONITOR_DEVICE`); any other set is empty, as before.
 //!
+//! D942 (M11): the host's HID collections are devices too. A set of HID
+//! interfaces (`GUID_DEVINTERFACE_HID` with `DIGCF_DEVICEINTERFACE`), of the
+//! HID setup class (`GUID_DEVCLASS_HIDCLASS`) or of all classes holds one
+//! device per collection, from the NT layer's `MinwineHidDevice` records,
+//! after the monitors in a set of all classes. Their interface path,
+//! instance id and hardware ids are the record's (Windows' forms, inferred
+//! from published device listings); their description follows the
+//! collection's usage, their class is `HIDClass` and their manufacturer
+//! `(Standard system devices)` (inferred likewise); they have no
+//! compatible ids and no hardware key here. `CM_Get_Device_IDW` gives their
+//! instance ids; cfgmgr32's id lists and `CM_Locate_DevNodeW` still list
+//! the monitors only (D909).
+//!
 //! - `SetupDiEnumDeviceInterfaces` and `SetupDiEnumDeviceInfo` list them,
 //!   then end with `ERROR_NO_MORE_ITEMS` (Learn);
 //! - `SetupDiGetDeviceInterfaceDetailW` gives the interface's device path
@@ -43,6 +56,7 @@ use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 use guest_common::sync::SpinLock;
 use nt_types::abi::{BuffPtr, ObjectAttributes, UnicodeString};
+use nt_types::hid::{self as hidt, record as hr};
 use nt_types::window::{self as op, monitor_device as md};
 use nt_types::{NtStatus, RawCall, Sysno};
 
@@ -116,6 +130,11 @@ const MONITOR_INTERFACE: [u8; 16] = guid(0xe6f0_7b5f, 0xee97, 0x4a90, [0xb0, 0x7
 const MONITOR_CLASS: [u8; 16] = guid(0x4d36_e96e, 0xe325, 0x11ce, [0xbf, 0xc1, 0x08, 0x00, 0x2b, 0xe1, 0x03, 0x18]);
 const MONITOR_CLASS_TEXT: &str = "{4d36e96e-e325-11ce-bfc1-08002be10318}";
 
+/// The device node number of HID collection 0 (D942); monitor `i` is
+/// `i + 1`, the root [`ROOT_DEVINST`]. This DLL's own numbering (inferred:
+/// device node numbers are opaque).
+const HID_DEVINST: u32 = 0x0002_0000;
+
 const fn guid(a: u32, b: u16, c: u16, d: [u8; 8]) -> [u8; 16] {
     let (a, b, c) = (a.to_le_bytes(), b.to_le_bytes(), c.to_le_bytes());
     [a[0], a[1], a[2], a[3], b[0], b[1], c[0], c[1], d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7]]
@@ -123,17 +142,34 @@ const fn guid(a: u32, b: u16, c: u16, d: [u8; 8]) -> [u8; 16] {
 
 const SETS: usize = 64;
 
-/// What a set holds.
+/// What a set holds: a live bit and a bit per device kind.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Set {
-    Free,
-    Empty,
-    Monitors,
+struct Set(u8);
+
+impl Set {
+    const FREE: Set = Set(0);
+    const EMPTY: Set = Set(1);
+    const MONITORS: Set = Set(1 | 2);
+    const HIDS: Set = Set(1 | 4);
+    fn monitors(self) -> bool {
+        self.0 & 2 != 0
+    }
+    fn hids(self) -> bool {
+        self.0 & 4 != 0
+    }
+    /// Both sets' devices.
+    fn with(self, o: Set) -> Set {
+        Set(self.0 | o.0)
+    }
+    /// The devices both sets hold.
+    fn only(self, o: Set) -> Set {
+        Set(self.0 & o.0)
+    }
 }
 
 /// The live sets: a set's handle is the address of its marker.
 static MARKERS: [u64; SETS] = [0; SETS];
-static LIVE: SpinLock<[Set; SETS]> = SpinLock::new([Set::Free; SETS]);
+static LIVE: SpinLock<[Set; SETS]> = SpinLock::new([Set::FREE; SETS]);
 
 fn fail<T>(error: u32, value: T) -> T {
     ptr::set_last_error(error);
@@ -148,7 +184,7 @@ fn set_of(h: u64) -> Option<(usize, Set)> {
     }
     let i = ((h - base) / 8) as usize;
     let s = LIVE.lock()[i];
-    (s != Set::Free).then_some((i, s))
+    (s != Set::FREE).then_some((i, s))
 }
 
 fn read_guid(at: u64) -> [u8; 16] {
@@ -171,15 +207,114 @@ fn monitor(index: u64) -> Option<[u8; md::SIZE]> {
     (status == NtStatus::SUCCESS && result.error == 0 && result.value == 1).then_some(b)
 }
 
-/// A UTF-16 text of at most 200 units.
+/// HID collection `index`'s record (D942), from the NT layer; index 0
+/// lists the host's collections again.
+fn hid(index: u64) -> Option<[u8; hr::SIZE]> {
+    let mut b = [0u8; hr::SIZE];
+    let status =
+        ptr::gate_call(&RawCall::new(Sysno::MinwineHidDevice, &[index, b.as_mut_ptr() as u64, hr::SIZE as u64]));
+    (status == NtStatus::SUCCESS).then_some(b)
+}
+
+fn u16_at(b: &[u8], at: usize) -> u16 {
+    u16::from_le_bytes([b[at], b[at + 1]])
+}
+
+/// A device of a set, with its device node number: a monitor (D825) or a
+/// HID collection (D942). On the stack only (no heap in this DLL), so the
+/// size difference is fine.
+#[allow(clippy::large_enum_variant)]
+enum Dev {
+    Monitor(u32, [u8; md::SIZE]),
+    Hid(u32, [u8; hr::SIZE]),
+}
+
+impl Dev {
+    fn inst(&self) -> u32 {
+        match self {
+            Dev::Monitor(i, _) | Dev::Hid(i, _) => *i,
+        }
+    }
+    fn in_set(&self, set: Set) -> bool {
+        match self {
+            Dev::Monitor(..) => set.monitors(),
+            Dev::Hid(..) => set.hids(),
+        }
+    }
+    /// Its setup class GUID, as stored.
+    fn class(&self) -> [u8; 16] {
+        match self {
+            Dev::Monitor(..) => MONITOR_CLASS,
+            Dev::Hid(..) => hidt::CLASS,
+        }
+    }
+    /// Its interface's class GUID, as stored.
+    fn interface(&self) -> [u8; 16] {
+        match self {
+            Dev::Monitor(..) => MONITOR_INTERFACE,
+            Dev::Hid(..) => hidt::INTERFACE,
+        }
+    }
+    fn instance_id(&self) -> Text {
+        let mut t = Text::new();
+        match self {
+            Dev::Monitor(_, b) => t.instance(b, false),
+            Dev::Hid(_, b) => t.record(b, hr::INSTANCE, hr::INSTANCE_UNITS, false),
+        }
+        t
+    }
+    /// Its interface's device path.
+    fn path(&self) -> Text {
+        match self {
+            Dev::Monitor(_, b) => device_path(b),
+            Dev::Hid(_, b) => {
+                let mut t = Text::new();
+                t.record(b, hr::PATH, hr::PATH_UNITS, false);
+                t
+            }
+        }
+    }
+}
+
+/// The device whose node number is `inst`.
+fn dev(inst: u32) -> Option<Dev> {
+    if inst >= HID_DEVINST {
+        hid(u64::from(inst - HID_DEVINST)).map(|b| Dev::Hid(inst, b))
+    } else if inst != 0 && inst < ROOT_DEVINST {
+        monitor(u64::from(inst - 1)).map(|b| Dev::Monitor(inst, b))
+    } else {
+        None
+    }
+}
+
+/// The `n`th device of a set: its monitors, then its HID collections.
+fn nth(set: Set, n: u64) -> Option<Dev> {
+    let mut n = n;
+    if set.monitors() {
+        if let Some(b) = monitor(n) {
+            return Some(Dev::Monitor(n as u32 + 1, b));
+        }
+        n -= (0..n).take_while(|&i| monitor(i).is_some()).count() as u64;
+    }
+    if set.hids() && n < u64::from(u32::MAX - HID_DEVINST) {
+        return hid(n).map(|b| Dev::Hid(HID_DEVINST + n as u32, b));
+    }
+    None
+}
+
+/// The longest device instance id (`MAX_DEVICE_ID_LEN`).
+const MAX_DEVICE_ID_LEN: usize = 200;
+
+/// A UTF-16 text of at most 511 units (a HID record's hardware ids are the
+/// longest).
 struct Text {
-    units: [u16; 200],
+    units: [u16; 512],
     len: usize,
 }
 
 impl Text {
     fn new() -> Text {
-        Text { units: [0; 200], len: 0 }
+        Text { units: [0; 512], len: 0 }
     }
     fn push(&mut self, u: u16) {
         if self.len < self.units.len() - 1 {
@@ -200,6 +335,26 @@ impl Text {
                 break;
             }
             self.push(if hash && u == u16::from(b'\\') { u16::from(b'#') } else { u });
+        }
+    }
+    /// A HID record's string at `at`, of at most `units`; a `MULTI_SZ`'s
+    /// strings when `multi`, NUL-separated (the final NUL is added when
+    /// written).
+    fn record(&mut self, b: &[u8; hr::SIZE], at: usize, units: usize, multi: bool) {
+        let mut prev = 1u16;
+        for i in 0..units {
+            let u = u16_at(b, at + 2 * i);
+            if u == 0 && (!multi || prev == 0) {
+                break;
+            }
+            if u != 0 || prev != 0 {
+                self.push(u);
+            }
+            prev = u;
+        }
+        // A MULTI_SZ's last string's NUL is the one added when written.
+        if multi && self.len > 0 && self.units[self.len - 1] == 0 {
+            self.len -= 1;
         }
     }
     /// The model part of the instance id (`ABC1234`).
@@ -240,31 +395,29 @@ fn write_units(at: u64, s: &[u16]) {
     p.add(s.len()).write(0);
 }
 
-/// Fill an `SP_DEVINFO_DATA` for device `index` (its `cbSize` checked by
+/// Fill an `SP_DEVINFO_DATA` for device `dev` (its `cbSize` checked by
 /// the caller).
-fn fill_devinfo(at: u64, index: u64) {
+fn fill_devinfo(at: u64, dev: &Dev) {
     let d = GuestPtr::<DevinfoData>::new(at);
-    field!(d, DevinfoData.class_guid).write(MONITOR_CLASS);
-    field!(d, DevinfoData.dev_inst).write(index as u32 + 1);
+    field!(d, DevinfoData.class_guid).write(dev.class());
+    field!(d, DevinfoData.dev_inst).write(dev.inst());
     field!(d, DevinfoData.reserved).write(0);
 }
 
-/// The device `SP_DEVINFO_DATA` names in a set: its index and record.
-fn device_of(set: Set, data: u64) -> Result<(u64, [u8; md::SIZE]), u32> {
+/// The device `SP_DEVINFO_DATA` names in a set.
+fn device_of(set: Set, data: u64) -> Result<Dev, u32> {
     if data == 0 || ptr::read_u32(data) != DEVINFO_DATA_SIZE {
         return Err(ERROR_INVALID_USER_BUFFER);
     }
     let inst = field!(GuestPtr::<DevinfoData>::new(data), DevinfoData.dev_inst).read();
-    if set != Set::Monitors || inst == 0 {
-        return Err(ERROR_INVALID_PARAMETER);
-    }
-    let index = u64::from(inst - 1);
-    monitor(index).map(|b| (index, b)).ok_or(ERROR_INVALID_PARAMETER)
+    dev(inst).filter(|d| d.in_set(set)).ok_or(ERROR_INVALID_PARAMETER)
 }
 
 /// `HDEVINFO SetupDiGetClassDevsW(const GUID *ClassGuid, PCWSTR
 /// Enumerator, HWND hwndParent, DWORD Flags)`: the monitors for the
-/// monitor interface or setup class or all classes, else an empty set.
+/// monitor interface or setup class, the HID collections for the HID
+/// interface or setup class (D942), both for all classes, else an empty
+/// set.
 /// Unknown flags are `ERROR_INVALID_FLAGS`; no class without
 /// `DIGCF_ALLCLASSES` (or with `DIGCF_DEVICEINTERFACE`, an interface class)
 /// is `ERROR_INVALID_PARAMETER` (Learn: ClassGuid is required then).
@@ -277,13 +430,26 @@ pub extern "system" fn SetupDiGetClassDevsW(class: u64, _enumerator: u64, _paren
         return fail(ERROR_INVALID_PARAMETER, INVALID_HANDLE_VALUE);
     }
     let holds = if flags & DIGCF_ALLCLASSES != 0 {
-        Set::Monitors
+        Set::MONITORS.with(Set::HIDS)
+    } else if class == 0 {
+        Set::EMPTY
     } else {
-        let want = if flags & DIGCF_DEVICEINTERFACE != 0 { MONITOR_INTERFACE } else { MONITOR_CLASS };
-        if class != 0 && read_guid(class) == want { Set::Monitors } else { Set::Empty }
+        let (monitors, hids) = if flags & DIGCF_DEVICEINTERFACE != 0 {
+            (MONITOR_INTERFACE, hidt::INTERFACE)
+        } else {
+            (MONITOR_CLASS, hidt::CLASS)
+        };
+        let g = read_guid(class);
+        if g == monitors {
+            Set::MONITORS
+        } else if g == hids {
+            Set::HIDS
+        } else {
+            Set::EMPTY
+        }
     };
     let mut live = LIVE.lock();
-    let Some(i) = live.iter().position(|&l| l == Set::Free) else {
+    let Some(i) = live.iter().position(|&l| l == Set::FREE) else {
         return fail(ERROR_NOT_ENOUGH_MEMORY, INVALID_HANDLE_VALUE);
     };
     live[i] = holds;
@@ -294,15 +460,15 @@ pub extern "system" fn SetupDiGetClassDevsW(class: u64, _enumerator: u64, _paren
 #[unsafe(no_mangle)]
 pub extern "system" fn SetupDiDestroyDeviceInfoList(set: u64) -> u32 {
     let Some((i, _)) = set_of(set) else { return fail(ERROR_INVALID_HANDLE, 0) };
-    LIVE.lock()[i] = Set::Free;
+    LIVE.lock()[i] = Set::FREE;
     1
 }
 
 /// `BOOL SetupDiEnumDeviceInterfaces(HDEVINFO DeviceInfoSet,
 /// PSP_DEVINFO_DATA DeviceInfoData, const GUID *InterfaceClassGuid, DWORD
 /// MemberIndex, PSP_DEVICE_INTERFACE_DATA DeviceInterfaceData)`: each
-/// monitor's interface (one per monitor; with a device, that device's
-/// only). A `cbSize` that is not the structure's is
+/// monitor's or HID collection's interface of that class (one per device;
+/// with a device, that device's only). A `cbSize` that is not the structure's is
 /// `ERROR_INVALID_USER_BUFFER` (inferred order: the handle first).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetupDiEnumDeviceInterfaces(set: u64, device: u64, class: u64, index: u32, data: u64) -> u32 {
@@ -313,25 +479,28 @@ pub extern "system" fn SetupDiEnumDeviceInterfaces(set: u64, device: u64, class:
     if data == 0 || ptr::read_u32(data) != INTERFACE_DATA_SIZE {
         return fail(ERROR_INVALID_USER_BUFFER, 0);
     }
-    if holds != Set::Monitors || read_guid(class) != MONITOR_INTERFACE {
-        return fail(ERROR_NO_MORE_ITEMS, 0);
-    }
-    let which = if device == 0 {
-        u64::from(index)
+    let want = read_guid(class);
+    let kind = if want == MONITOR_INTERFACE {
+        Set::MONITORS
+    } else if want == hidt::INTERFACE {
+        Set::HIDS
+    } else {
+        Set::EMPTY
+    };
+    let found = if device == 0 {
+        nth(holds.only(kind), u64::from(index))
     } else {
         match device_of(holds, device) {
-            Ok((i, _)) if index == 0 => i,
-            Ok(_) => return fail(ERROR_NO_MORE_ITEMS, 0),
+            Ok(d) if index == 0 && d.in_set(kind) => Some(d),
+            Ok(_) => None,
             Err(e) => return fail(e, 0),
         }
     };
-    if monitor(which).is_none() {
-        return fail(ERROR_NO_MORE_ITEMS, 0);
-    }
+    let Some(dev) = found else { return fail(ERROR_NO_MORE_ITEMS, 0) };
     let d = GuestPtr::<InterfaceData>::new(data);
-    field!(d, InterfaceData.interface_class_guid).write(MONITOR_INTERFACE);
+    field!(d, InterfaceData.interface_class_guid).write(dev.interface());
     field!(d, InterfaceData.flags).write(SPINT_ACTIVE);
-    field!(d, InterfaceData.reserved).write(which + 1);
+    field!(d, InterfaceData.reserved).write(u64::from(dev.inst()));
     1
 }
 
@@ -354,8 +523,8 @@ pub extern "system" fn SetupDiGetDeviceInterfaceDetailW(
         return fail(ERROR_INVALID_USER_BUFFER, 0);
     }
     let which = field!(GuestPtr::<InterfaceData>::new(data), InterfaceData.reserved).read();
-    let record = if holds == Set::Monitors && which != 0 { monitor(which - 1) } else { None };
-    let Some(b) = record else { return fail(ERROR_INVALID_PARAMETER, 0) };
+    let found = u32::try_from(which).ok().and_then(dev).filter(|d| d.in_set(holds));
+    let Some(dev) = found else { return fail(ERROR_INVALID_PARAMETER, 0) };
     if detail == 0 && size != 0 {
         return fail(ERROR_INVALID_USER_BUFFER, 0);
     }
@@ -365,13 +534,13 @@ pub extern "system" fn SetupDiGetDeviceInterfaceDetailW(
     if device != 0 && ptr::read_u32(device) != DEVINFO_DATA_SIZE {
         return fail(ERROR_INVALID_USER_BUFFER, 0);
     }
-    let path = device_path(&b);
+    let path = dev.path();
     let need = 4 + 2 * (path.len as u32 + 1);
     if required != 0 {
         ptr::write_u32(required, need);
     }
     if device != 0 {
-        fill_devinfo(device, which - 1);
+        fill_devinfo(device, &dev);
     }
     if detail == 0 || size < need {
         return fail(ERROR_INSUFFICIENT_BUFFER, 0);
@@ -400,8 +569,8 @@ pub extern "system" fn SetupDiOpenDevRegKey(
     {
         return fail(ERROR_INVALID_FLAGS, INVALID_HANDLE_VALUE);
     }
-    let b = match device_of(holds, device) {
-        Ok((_, b)) => b,
+    let dev = match device_of(holds, device) {
+        Ok(d) => d,
         Err(e) => return fail(e, INVALID_HANDLE_VALUE),
     };
     if kind != DIREG_DEV {
@@ -409,7 +578,9 @@ pub extern "system" fn SetupDiOpenDevRegKey(
     }
     let mut name = Text::new();
     name.str("\\REGISTRY\\MACHINE\\SYSTEM\\CurrentControlSet\\Enum\\");
-    name.instance(&b, false);
+    for &u in dev.instance_id().units() {
+        name.push(u);
+    }
     name.str("\\Device Parameters");
     let mut us = UnicodeString::counted(BuffPtr::new(name.units.as_ptr() as u64), name.len);
     let mut oa = ObjectAttributes::new(ptr::addr_of(&mut us), OBJ_CASE_INSENSITIVE);
@@ -430,7 +601,8 @@ pub extern "system" fn SetupDiGetClassDevsA(class: u64, enumerator: u64, parent:
 }
 
 /// `BOOL SetupDiEnumDeviceInfo(HDEVINFO DeviceInfoSet, DWORD MemberIndex,
-/// PSP_DEVINFO_DATA DeviceInfoData)`: each monitor, then
+/// PSP_DEVINFO_DATA DeviceInfoData)`: each monitor, then each HID
+/// collection (D942), then
 /// `ERROR_NO_MORE_ITEMS` (Learn's end of the enumeration). A `cbSize` that
 /// is not the structure's is `ERROR_INVALID_USER_BUFFER` (inferred, as
 /// `SetupDiEnumDeviceInterfaces`).
@@ -440,10 +612,8 @@ pub extern "system" fn SetupDiEnumDeviceInfo(set: u64, index: u32, data: u64) ->
     if data == 0 || ptr::read_u32(data) != DEVINFO_DATA_SIZE {
         return fail(ERROR_INVALID_USER_BUFFER, 0);
     }
-    if holds != Set::Monitors || monitor(u64::from(index)).is_none() {
-        return fail(ERROR_NO_MORE_ITEMS, 0);
-    }
-    fill_devinfo(data, u64::from(index));
+    let Some(dev) = nth(holds, u64::from(index)) else { return fail(ERROR_NO_MORE_ITEMS, 0) };
+    fill_devinfo(data, &dev);
     1
 }
 
@@ -457,9 +627,69 @@ const SPDRP_MFG: u32 = 0xB;
 const REG_SZ: u32 = 1;
 const REG_MULTI_SZ: u32 = 7;
 
-/// A monitor's registry property: its type and text (a `REG_MULTI_SZ`'s
-/// one string; its second NUL is added when written).
-fn property(b: &[u8; md::SIZE], property: u32) -> Option<(u32, Text)> {
+/// A device's registry property: its type and text (a `REG_MULTI_SZ`'s
+/// strings, NUL-separated; its final NULs are added when written).
+fn property(dev: &Dev, property: u32) -> Option<(u32, Text)> {
+    match dev {
+        Dev::Monitor(_, b) => monitor_property(b, property),
+        Dev::Hid(_, b) => hid_property(b, property),
+    }
+}
+
+/// The description Windows' `input.inf` gives a HID collection of this
+/// usage (inferred from published device listings, D942).
+fn hid_description(page: u16, usage: u16) -> &'static str {
+    match (page, usage) {
+        (0x01, 0x02) => "HID-compliant mouse",
+        (0x01, 0x04) | (0x01, 0x05) => "HID-compliant game controller",
+        (0x01, 0x06) | (0x01, 0x07) => "HID Keyboard Device",
+        (0x01, 0x80) => "HID-compliant system controller",
+        (0x0C, 0x01) => "HID-compliant consumer control device",
+        (0xFF00..=0xFFFF, _) => "HID-compliant vendor-defined device",
+        _ => "HID-compliant device",
+    }
+}
+
+/// A HID collection's registry property (D942): the record's ids; the
+/// rest inferred from published device listings. No compatible ids is
+/// `None` (`ERROR_INVALID_DATA`, inferred).
+fn hid_property(b: &[u8; hr::SIZE], property: u32) -> Option<(u32, Text)> {
+    let mut t = Text::new();
+    let ty = match property {
+        SPDRP_DEVICEDESC => {
+            t.str(hid_description(u16_at(b, hr::USAGE_PAGE), u16_at(b, hr::USAGE)));
+            REG_SZ
+        }
+        SPDRP_HARDWAREID => {
+            t.record(b, hr::HARDWARE_IDS, hr::HARDWARE_IDS_UNITS, true);
+            REG_MULTI_SZ
+        }
+        SPDRP_COMPATIBLEIDS => {
+            t.record(b, hr::COMPATIBLE_IDS, hr::COMPATIBLE_IDS_UNITS, true);
+            if t.len == 0 {
+                return None;
+            }
+            REG_MULTI_SZ
+        }
+        SPDRP_CLASS => {
+            t.str("HIDClass");
+            REG_SZ
+        }
+        SPDRP_CLASSGUID => {
+            t.str(hidt::CLASS_GUID);
+            REG_SZ
+        }
+        SPDRP_MFG => {
+            t.str("(Standard system devices)");
+            REG_SZ
+        }
+        _ => return None,
+    };
+    Some((ty, t))
+}
+
+/// A monitor's registry property (D825).
+fn monitor_property(b: &[u8; md::SIZE], property: u32) -> Option<(u32, Text)> {
     let mut t = Text::new();
     let edid = u32::from_le_bytes([b[md::FLAGS], b[md::FLAGS + 1], b[md::FLAGS + 2], b[md::FLAGS + 3]])
         & md::EDID_IDS_VALID
@@ -509,11 +739,11 @@ fn registry_property(
     wide: bool,
 ) -> u32 {
     let Some((_, holds)) = set_of(set) else { return fail(ERROR_INVALID_HANDLE, 0) };
-    let b = match device_of(holds, device) {
-        Ok((_, b)) => b,
+    let dev = match device_of(holds, device) {
+        Ok(d) => d,
         Err(e) => return fail(e, 0),
     };
-    let Some((ty, t)) = property(&b, prop) else { return fail(ERROR_INVALID_DATA, 0) };
+    let Some((ty, t)) = property(&dev, prop) else { return fail(ERROR_INVALID_DATA, 0) };
     let units = t.len + if ty == REG_MULTI_SZ { 2 } else { 1 };
     let need = (units * if wide { 2 } else { 1 }) as u32;
     if kind != 0 {
@@ -574,12 +804,10 @@ pub extern "system" fn SetupDiGetDeviceRegistryPropertyW(
 #[unsafe(no_mangle)]
 pub extern "system" fn SetupDiGetDeviceInstanceIdW(set: u64, device: u64, id: u64, size: u32, required: u64) -> u32 {
     let Some((_, holds)) = set_of(set) else { return fail(ERROR_INVALID_HANDLE, 0) };
-    let b = match device_of(holds, device) {
-        Ok((_, b)) => b,
+    let t = match device_of(holds, device) {
+        Ok(d) => d.instance_id(),
         Err(e) => return fail(e, 0),
     };
-    let mut t = Text::new();
-    t.instance(&b, false);
     let need = t.len as u32 + 1;
     if required != 0 {
         ptr::write_u32(required, need);
@@ -637,13 +865,11 @@ pub extern "system" fn SetupDiGetClassDevsExW(
     if new == INVALID_HANDLE_VALUE {
         return new;
     }
-    // Merge: the existing set holds the monitors if either does.
+    // Merge: the existing set holds the devices of both.
     if let Some((j, holds)) = set_of(new) {
         let mut live = LIVE.lock();
-        if holds == Set::Monitors {
-            live[i] = Set::Monitors;
-        }
-        live[j] = Set::Free;
+        live[i] = live[i].with(holds);
+        live[j] = Set::FREE;
     }
     existing
 }
@@ -710,18 +936,16 @@ pub extern "system" fn SetupDiGetDevicePropertyW(
     if key == 0 || kind == 0 || (buffer == 0 && size != 0) {
         return fail(ERROR_INVALID_USER_BUFFER, 0);
     }
-    let b = match device_of(holds, device) {
-        Ok((_, b)) => b,
+    let dev = match device_of(holds, device) {
+        Ok(d) => d,
         Err(e) => return fail(e, 0),
     };
     let (fmtid, pid) = (read_guid(key), field!(GuestPtr::<DevPropKey>::new(key), DevPropKey.pid).read());
     let (ty, t) = if fmtid == DEVPKEY_INSTANCE && pid == 256 {
-        let mut t = Text::new();
-        t.instance(&b, false);
-        (DEVPROP_TYPE_STRING, t)
+        (DEVPROP_TYPE_STRING, dev.instance_id())
     } else {
         let p = if fmtid == DEVPKEY_DEVICE { spdrp_of(pid) } else { None };
-        let Some((reg, t)) = p.and_then(|p| property(&b, p)) else { return fail(ERROR_NOT_FOUND, 0) };
+        let Some((reg, t)) = p.and_then(|p| property(&dev, p)) else { return fail(ERROR_NOT_FOUND, 0) };
         if p == Some(SPDRP_CLASSGUID) {
             (DEVPROP_TYPE_GUID, t)
         } else {
@@ -741,7 +965,7 @@ pub extern "system" fn SetupDiGetDevicePropertyW(
         return fail(ERROR_INSUFFICIENT_BUFFER, 0);
     }
     if ty == DEVPROP_TYPE_GUID {
-        ptr::write_bytes(GuestPtr::new(buffer), &MONITOR_CLASS);
+        ptr::write_bytes(GuestPtr::new(buffer), &dev.class());
     } else {
         write_units(buffer, t.units());
         if ty == DEVPROP_TYPE_STRING_LIST {
@@ -760,11 +984,11 @@ const CR_BUFFER_SMALL: u32 = 0x1A;
 
 /// `CONFIGRET CM_Get_Device_IDW(DEVINST dnDevInst, PWSTR Buffer, ULONG
 /// BufferLen, ULONG ulFlags)` (D907): the instance id of a device this
-/// DLL's sets name (`SP_DEVINFO_DATA.DevInst`), as
-/// `SetupDiGetDeviceInstanceIdW` gives it. The length is in characters; an
+/// DLL's sets name (`SP_DEVINFO_DATA.DevInst`: a monitor or, D942, a HID
+/// collection), as `SetupDiGetDeviceInstanceIdW` gives it. The length is in characters; an
 /// id exactly `BufferLen` long is written without its NUL (Learn), a
 /// longer one is `CR_BUFFER_SMALL` with nothing written (inferred). A
-/// `DEVINST` that is no monitor is `CR_INVALID_DEVNODE`, a NULL buffer
+/// `DEVINST` that is no device is `CR_INVALID_DEVNODE`, a NULL buffer
 /// `CR_INVALID_POINTER`, flags `CR_INVALID_FLAG` (Learn's codes, the
 /// order inferred). cfgmgr32's own device nodes (its root, D770) are not
 /// these (`limit devinst-namespaces`).
@@ -776,14 +1000,15 @@ pub extern "system" fn CM_Get_Device_IDW(inst: u32, buffer: u64, len: u32, flags
     if flags != 0 {
         return CR_INVALID_FLAG;
     }
-    let mut t = Text::new();
-    if inst == ROOT_DEVINST {
+    let t = if inst == ROOT_DEVINST {
         // D909: the root `CM_Locate_DevNodeW` gives.
+        let mut t = Text::new();
         t.str(ROOT_ID);
+        t
     } else {
-        let Some(b) = inst.checked_sub(1).and_then(|i| monitor(u64::from(i))) else { return CR_INVALID_DEVNODE };
-        t.instance(&b, false);
-    }
+        let Some(d) = dev(inst) else { return CR_INVALID_DEVNODE };
+        d.instance_id()
+    };
     let n = t.len;
     if (len as usize) < n {
         return CR_BUFFER_SMALL;
@@ -830,7 +1055,7 @@ fn upper(u: u16) -> u16 {
 fn read_text(at: u64) -> Option<Text> {
     let mut t = Text::new();
     let p = GuestPtr::<u16>::new(at);
-    for i in 0..t.units.len() {
+    for i in 0..MAX_DEVICE_ID_LEN {
         let u = p.add(i).read();
         if u == 0 {
             return Some(t);

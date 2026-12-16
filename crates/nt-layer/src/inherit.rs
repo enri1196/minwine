@@ -502,6 +502,8 @@ impl NtLayer {
     fn export_file(&mut self, f: &Arc<FileObject>, fds: &mut Fds) -> Result<Inherited, NtStatus> {
         if f.completion.lock().unwrap_or_else(|p| p.into_inner()).is_some()
             || f.delete_on_close.load(std::sync::atomic::Ordering::Relaxed)
+            // A HID collection's handle stays (D942).
+            || f.hid.is_some()
         {
             return Err(unsupported());
         }

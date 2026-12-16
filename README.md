@@ -162,6 +162,15 @@ imports stay absent until Mesa's opengl32 is installed (D546).
 `SetDllDirectory` adds its directory to the DLL search after the
 application directory, for `LoadLibrary`, delay loads and the imports of
 DLLs loaded later, so a plugin's delay-loaded DLL is found there (D908).
+Programs see the host's HID devices as Windows does: every `/dev/hidraw*`
+node the user can open is listed by setupapi as HID interfaces and
+HIDClass devices, opened by its device path, read and written report by
+report, and described by hid.dll's `HidD_` and `HidP_` functions over
+its report descriptor, so a game that drives a DualSense through HID (Clair
+Obscur's Sony library) finds it (D940 to D942). While a program holds a
+pad's HID collection open for reading, XInput reports that pad
+disconnected, so the game does not see it twice; DirectInput is
+unchanged (D943). A node without read permission is not listed.
 
 The initial directory is the executable's real directory. Built DLLs missing
 from the prefix are copied in; existing ones are kept, so use `--system32`

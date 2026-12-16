@@ -783,6 +783,14 @@ version = "0.0.0"
 dependencies = [
  "guest-build",
  "guest-common",
+ "hid-descriptor",
+ "nt-types",
+]
+
+[[package]]
+name = "hid-descriptor"
+version = "0.0.0"
+dependencies = [
  "nt-types",
 ]
 

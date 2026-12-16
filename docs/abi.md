@@ -235,6 +235,7 @@ a retired number stays as a `reserved (retired <name>)` row.
 | 179 | NtOpenThreadTokenEx | Broker | 5 |
 | 180 | NtImpersonateThread | Broker | 3 |
 | 181 | NtAccessCheck | Broker | 8 |
+| 182 | MinwineHidDevice | Broker | 3 |
 
 Number 162 (`MinwineSteam`, D787) is retired (D837): it is not in the
 table, decodes as unknown, and is never reused.
@@ -748,7 +749,7 @@ each DLL's `build.rs`.
 | winspool.drv (M9 Task 46, D753) | `0x3FF8_2A00_0000` |
 | vulkan-1.dll (M10, D754) | `0x3FF8_2B00_0000` |
 | setupapi.dll (M10, D764) | `0x3FF8_2C00_0000` |
-| hid.dll (M10, D770) | `0x3FF8_2D00_0000` |
+| hid.dll (M10, D770; imports ntdll, D942) | `0x3FF8_2D00_0000` |
 | xinput9_1_0.dll (M10, D770) | `0x3FF8_2E00_0000` |
 | powrprof.dll (M10, D770) | `0x3FF8_2F00_0000` |
 | avrt.dll (M10, D770) | `0x3FF8_3000_0000` |
@@ -6302,3 +6303,83 @@ the gate directly, as winhttp does with `MinwineHttp`.
   empty string sets none) and `NTSTATUS LdrGetDllDirectory(PUNICODE_STRING)`
   (the string and a NUL; `STATUS_BUFFER_TOO_SMALL` with `Length` the bytes
   needed without the NUL when they do not fit).
+
+## M11 HID collections (D940 to D944)
+
+- **Syscall 182, `MinwineHidDevice(ULONG Index, PVOID Record, ULONG
+  Length)`** (Broker, `nt_types::hid`): the record of the host's HID
+  top-level collection number `Index`, from 0, in the NT layer's order;
+  index 0 lists the host's devices again. `STATUS_NO_MORE_ENTRIES` past
+  the last, `STATUS_BUFFER_TOO_SMALL` for `Length` under 1680,
+  `STATUS_ACCESS_VIOLATION` for an unwritable record. The record
+  (`nt_types::hid::record`, little endian): vendor 0, product 2, version 4,
+  usage page 6, usage 8, Linux bus 10, collection number 12 (from 1 when
+  the device has several, else 0), flags 14, then NUL-terminated UTF-16:
+  the interface path at 16 (160 units), the instance id (160 units), the
+  hardware ids as a `MULTI_SZ` (384 units), the compatible ids (128 units).
+  setupapi.dll calls it directly through the gate.
+- **The devices** (D940): every `/dev/hidraw*` node the user can open for
+  reading is listed, one entry per top-level collection of its report
+  descriptor (`hid-descriptor`, D941); a node opened with permission denied
+  is not listed. With `MINWINE_TEST_HID` set, the script's devices replace
+  them (below).
+- **Names** (D942, inferred from published device listings): the interface
+  path `\\?\hid#vid_vvvv&pid_pppp[&mi_ii][&colnn]#7&<hash>&0&<nnnn>#{4d1e55b2-f16f-11cf-88cb-001111000030}`
+  in lower case, Bluetooth devices
+  `{00001124-0000-1000-8000-00805f9b34fb}_vid&0002vvvv_pid&pppp` with `9&`;
+  `&mi_ii` when the USB interface number is not 0, `&colnn` (from 01) when
+  the device has several collections; `<hash>` a hash of the device's
+  physical path and unique id, stable across runs. The instance id is the
+  same in upper case, `HID\<base>\7&<hash>&0&<nnnn>`. The hardware ids:
+  `HID\<base>&REV_rrrr[&MI_ii][&Colnn]`, `HID\<base>[&MI_ii][&Colnn]`,
+  `HID\VID_vvvv&UP:pppp_U:uuuu`, `HID_DEVICE_SYSTEM_<GAME, KEYBOARD,
+  MOUSE, CONTROL or CONSUMER>` for those usages, `HID_DEVICE_UP:pppp_U:uuuu`,
+  `HID_DEVICE`. No compatible ids.
+- **Opening**: `NtCreateFile` of `\??\<interface path>` (any case, any
+  disposition) opens the collection: a file object whose reads and writes
+  behave as a pipe end's (no offsets, D942). Keyboard and mouse collections
+  refuse read or write access (`STATUS_ACCESS_DENIED`); access 0 opens any.
+  A missing name is `STATUS_OBJECT_NAME_NOT_FOUND`, a vanished device
+  `STATUS_DEVICE_NOT_CONNECTED`. The handle is not inherited by a child.
+- **Reads**: one input report of the collection, the report ID first (0
+  added for a device without IDs), padded to `InputReportByteLength`; a
+  read waits for a report on the io_uring reactor and can be cancelled. A
+  buffer shorter than the report is `STATUS_INVALID_BUFFER_SIZE`; a
+  collection without input reports `STATUS_INVALID_DEVICE_REQUEST`.
+  **Writes**: the output report its first byte names, cut to that
+  report's length; an unknown ID `STATUS_INVALID_PARAMETER`.
+- **`NtDeviceIoControlFile`** serves `hidclass.h`'s
+  `IOCTL_HID_GET_COLLECTION_INFORMATION`, `_GET_COLLECTION_DESCRIPTOR`
+  (minwine's preparsed blob: magic `MWHIDPD\0`, version 1, size, then
+  `HIDP_CAPS`, the link nodes and the caps, D941), `IOCTL_HID_GET_FEATURE`,
+  `_SET_FEATURE`, `_GET_INPUT_REPORT`, `_SET_OUTPUT_REPORT`, the
+  manufacturer, product, serial and indexed strings,
+  `_GET/_SET_NUM_DEVICE_INPUT_BUFFERS` (2 to 512, 32 by default) and
+  `_FLUSH_QUEUE`. For the direct-method codes the output buffer's
+  contents travel to the device (the report ID in byte 0). Another code
+  is `STATUS_INVALID_DEVICE_REQUEST`.
+- **The XInput twin** (D943): while a handle opened with read access to
+  an SDL gamepad's HID collection is open, XInput reports that pad
+  disconnected (`ERROR_DEVICE_NOT_CONNECTED`, its vibration stopped); it
+  returns when the last such handle closes. DirectInput is unchanged. A
+  pad and a device match by sysfs device, else vendor, product and serial,
+  else vendor and product when that model is unique. One diagnostic line
+  each way: `xinput: pad vvvv:pppp hidden while its HID collection is open
+  for reading (D943)` and `... returned: its HID collection's reading
+  handles closed (D943)`.
+- **HID test script** (tests only, D944): `MINWINE_TEST_HID` names a text
+  file read when the process starts; the host's hidraw nodes are then not
+  listed. `#` starts a comment. `device` begins a device; its lines are
+  `bus <decimal>`, `vendor`, `product`, `version` (hex), `interface
+  <decimal>`, `manufacturer`, `product-string`, `serial <text>`, `phys
+  <text>` (the identity the instance hash is taken from), `descriptor
+  <hex bytes>` (appended), `feature <hex bytes>` (a feature report, its
+  ID first), `input <hex bytes>` (queued for each open), `string <index>
+  <text>` and `unplug` (the device is gone once its queue is read). A bad
+  line is logged as `hid-test FAIL script: line N: ...`.
+- **setupapi.dll** lists the collections as `GUID_DEVINTERFACE_HID`
+  interfaces and `GUID_DEVCLASS_HIDCLASS` (`{745a17a0-74d3-11d0-b6fe-00a0c90f57da}`)
+  devices, and after the monitors under `DIGCF_ALLCLASSES`; their device
+  node numbers start at `0x20000`. `CM_Get_Device_IDW` gives their
+  instance ids.
+

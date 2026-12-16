@@ -1545,6 +1545,29 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   the process. vkd3d-proton 3.2 called `vkGetMemoryWin32HandleKHR`
   through a NULL pointer for a shared heap before this. Case
   `m11_vulkan_win32_handles` passes on RADV.
+- HID passthrough (M11, D940 to D944): every `/dev/hidraw*` node the user
+  can open for reading is a set of HID top-level collections, parsed from
+  its report descriptor by the new `hid-descriptor` crate (D941):
+  - setupapi lists them as `GUID_DEVINTERFACE_HID` interfaces, `HIDClass`
+    devices and among all classes, with Windows-shaped device paths,
+    instance ids, hardware ids, descriptions, class and manufacturer
+    (inferred forms, D942); `CM_Get_Device_IDW` gives their instance ids;
+  - `CreateFile` on a device path opens a collection (keyboards and mice
+    refuse read and write access, as on Windows); `ReadFile` gives one
+    input report and waits on the reactor, cancellable; `WriteFile` sends
+    an output report; the `IOCTL_HID_*` codes serve attributes, preparsed
+    data, feature, input and output reports, strings and the input buffer
+    count (syscall 182 `MinwineHidDevice` lists the records, D942);
+  - hid.dll's `HidD_` functions over those codes and `HidP_` caps, button,
+    value and link-node functions over the preparsed data;
+  - the XInput twin rule (D943): a pad reads disconnected in XInput while
+    its HID collection is open for reading, and returns when the last such
+    handle closes; one diagnostic line each way;
+  - `MINWINE_TEST_HID` scripted devices for tests (D944); case
+    `m11_hid_scripted` passes, the twin rule included.
+
+  The device names, the statuses Learn does not give and the report
+  padding are inferred, not observed yet.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

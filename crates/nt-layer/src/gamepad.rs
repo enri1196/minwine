@@ -312,11 +312,21 @@ pub struct Gamepads {
     sequence: u64,
     /// The process is ending: no vibration is sent any more.
     ended: bool,
+    /// The XInput twin rule (D943): a pad whose HID collection the process
+    /// reads is out of XInput.
+    twins: Option<std::sync::Arc<crate::hid::Twins>>,
 }
 
 impl Default for Gamepads {
     fn default() -> Self {
-        Gamepads { slots: Default::default(), waiting: VecDeque::new(), enabled: true, sequence: 0, ended: false }
+        Gamepads {
+            slots: Default::default(),
+            waiting: VecDeque::new(),
+            enabled: true,
+            sequence: 0,
+            ended: false,
+            twins: None,
+        }
     }
 }
 
@@ -334,6 +344,21 @@ fn put<T: Plain>(mem: &dyn GuestMemory, at: u64, v: &T) -> Result<(), Fault> {
 }
 
 impl Gamepads {
+    /// The XInput twin rule's state (D943), shared with the NT layer's HID
+    /// collections.
+    pub fn set_twins(&mut self, twins: std::sync::Arc<crate::hid::Twins>) {
+        self.twins = Some(twins);
+    }
+
+    pub fn twins(&self) -> Option<&std::sync::Arc<crate::hid::Twins>> {
+        self.twins.as_ref()
+    }
+
+    /// Is slot `s`'s pad out of XInput while its HID collection is read?
+    fn hidden(&self, s: &Slot) -> bool {
+        self.twins.as_ref().is_some_and(|t| t.hidden(s.pad.key))
+    }
+
     /// XInputEnable's process-wide flag.
     pub fn enabled(&self) -> bool {
         self.enabled
@@ -523,7 +548,7 @@ impl Gamepads {
     }
 
     fn slot(&self, index: u32) -> Option<&Slot> {
-        self.slots.get(index as usize).and_then(Option::as_ref)
+        self.slots.get(index as usize).and_then(Option::as_ref).filter(|s| !self.hidden(s))
     }
 
     /// XInputGetState (`ex` false) and ordinal 100 (`ex` true) into `out`.
@@ -637,7 +662,7 @@ impl Gamepads {
         self.repeats(now);
         let from = if index == INDEX_ANY {
             (0..SLOTS)
-                .filter_map(|i| self.slots[i].as_ref().and_then(|s| s.queue.front()).map(|(n, _)| (*n, i)))
+                .filter_map(|i| self.slot(i as u32).and_then(|s| s.queue.front()).map(|(n, _)| (*n, i)))
                 .min()
                 .map(|(_, i)| i)
         } else {
@@ -692,8 +717,11 @@ impl Gamepads {
         if self.ended {
             return out;
         }
+        let twins = self.twins.clone();
         for s in self.slots.iter_mut().flatten() {
-            let target = if enabled && s.pad.rumble { s.vibration } else { (0, 0) };
+            // A hidden pad's vibration stops: its HID reports drive it (D943).
+            let hidden = twins.as_ref().is_some_and(|t| t.hidden(s.pad.key));
+            let target = if enabled && s.pad.rumble && !hidden { s.vibration } else { (0, 0) };
             let rearm = target != (0, 0) && now.saturating_sub(s.sent_at) >= REARM_MS;
             if target != s.sent || rearm {
                 out.push(Rumble { key: s.pad.key, low: target.0, high: target.1 });

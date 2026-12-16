@@ -596,7 +596,13 @@ pub(crate) fn fast_io(b: &mut NtLayer, t: &nt_abi::Transfer, byte_offset: Option
     let access = e.access;
     let Object::File(f) = &e.object else { return None };
     let sync = opt::FILE_SYNCHRONOUS_IO_ALERT | opt::FILE_SYNCHRONOUS_IO_NONALERT;
-    if f.pipe.is_some() || f.is_dir || f.mode & sync == 0 || f.mode & opt::FILE_NO_INTERMEDIATE_BUFFERING != 0 {
+    // A HID collection's reads and writes are a pipe's (D942): never fast.
+    if f.pipe.is_some()
+        || f.hid.is_some()
+        || f.is_dir
+        || f.mode & sync == 0
+        || f.mode & opt::FILE_NO_INTERMEDIATE_BUFFERING != 0
+    {
         return None;
     }
     let allowed = if t.write { access.intersects(Access::WRITE) } else { access.contains(Access::READ) };
@@ -777,8 +783,10 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
     // The I/O manager keeps a file position only for a synchronous file
     // object (documented for ZwReadFile/ZwWriteFile): an asynchronous one
     // needs an explicit offset, unless it is a pipe, where offsets mean
-    // nothing (D282).
-    let is_pipe = crate::pipes::end_of(&object).is_some();
+    // nothing (D282). A HID collection's reads and writes are a pipe's in
+    // this (D942): no offsets, a read that waits for a report.
+    let hid = crate::hid::end_of(&object).is_some();
+    let is_pipe = crate::pipes::end_of(&object).is_some() || hid;
     if mode == pending::Mode::Asynchronous && !is_pipe && matches!(offset, None | Some(FILE_USE_FILE_POINTER_POSITION))
     {
         return Err(NtStatus::INVALID_PARAMETER);
@@ -803,6 +811,7 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
     // pending (observed, D283).
     if let Object::File(f) = &object
         && let Some(s) = crate::pipes::fails_at_once(f, matches!(operation, pending::Operation::Write { .. }), length)
+            .or_else(|| crate::hid::fails_at_once(f, matches!(operation, pending::Operation::Write { .. }), length))
     {
         return Err(s);
     }
@@ -815,7 +824,7 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
         && mode == pending::Mode::Synchronous
         && is_pipe
         && matches!(operation, pending::Operation::Read { .. })
-        && !sys::pipe::is_nonblocking(&f.file).unwrap_or(false)
+        && !(f.pipe.is_some() && sys::pipe::is_nonblocking(&f.file).unwrap_or(false))
         && let Some(executor) = wait_executor(b)
     {
         let p = pending::Prepare {
@@ -875,12 +884,15 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
         Object::File(f) => crate::pipes::poll_op(f, &operation).is_some() && crate::pipes::ready(f, length),
         _ => false,
     };
+    // A HID write is cut to its report on the blocking executor; a HID read
+    // waits on the reactor whatever byte-range locks the process holds.
     let executor = executor.filter(|_| {
         !ready_now
             && (is_pipe || matches!(offset, Some(o) if o >= 0))
             && (length > 0 || !is_write)
             && !append_only
-            && b.locks.is_empty()
+            && (b.locks.is_empty() || hid)
+            && !(hid && is_write)
     });
     if let (Some(executor), Object::File(f)) = (executor, &object) {
         // No lock of this process is in the way (above); another process's
@@ -1267,6 +1279,8 @@ impl Target {
             },
             // A file system control code of a file (D302).
             pending::Operation::Control { code, input, length, source } => match &self.object {
+                // A HID collection's IOCTL (D942).
+                Object::File(f) if f.hid.is_some() => crate::hid::execute(f, code, &input, length),
                 Object::File(f) => crate::fsctl::execute(f, code, &input, length, source.as_ref()),
                 _ => (Err(NtStatus::OBJECT_TYPE_MISMATCH), Vec::new()),
             },
@@ -1334,6 +1348,7 @@ impl Target {
             Object::CngDevice(_) => Ok(ReadResult::Data(Vec::new())),
             Object::NamedPipeRoot => Err(NtStatus::INVALID_DEVICE_REQUEST),
             Object::File(f) if f.pipe.is_some() => crate::pipes::read(f, length),
+            Object::File(f) if f.hid.is_some() => crate::hid::read(f, length),
             Object::Process
             | Object::Thread(_)
             | Object::Sync(_)
@@ -1441,6 +1456,7 @@ impl Target {
             // With write access: not observed (D575 item 3).
             Object::CngDevice(_) => return Err(NtStatus::NOT_IMPLEMENTED),
             Object::File(f) if f.pipe.is_some() => return crate::pipes::write(f, data),
+            Object::File(f) if f.hid.is_some() => return crate::hid::write(f, data),
             Object::Process
             | Object::Thread(_)
             | Object::Sync(_)
@@ -2661,7 +2677,7 @@ impl StatOp {
 /// The lookup `NtQueryAttributesFile` makes for a path.
 pub(crate) fn path_attributes(b: &NtLayer, path: NtPath, info: u64, full: bool) -> Result<StatOp, NtStatus> {
     match path {
-        NtPath::NullDevice | NtPath::NamedPipeRoot | NtPath::CngDevice | NtPath::Console(_) => {
+        NtPath::NullDevice | NtPath::NamedPipeRoot | NtPath::CngDevice | NtPath::Console(_) | NtPath::HidDevice(_) => {
             Err(NtStatus::INVALID_DEVICE_REQUEST)
         }
         NtPath::File { .. } => {

@@ -13,6 +13,8 @@ fn info(instance: u32) -> PadInfo {
         wireless: false,
         rumble: true,
         power: PadPower::Wired,
+        path: None,
+        serial: None,
     }
 }
 

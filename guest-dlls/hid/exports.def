@@ -1,16 +1,31 @@
-; Exports of our hid.dll (M10 target program, D770): the HID functions The
-; target program imports, over minwine's device tree, which has no HID
-; collections.
+; Exports of our hid.dll (M10 target program, D770; M11 HID passthrough,
+; D942): the HidD_ functions over a collection's IOCTL_HID_* codes and the
+; HidP_ functions over its preparsed data.
 LIBRARY hid.dll
 EXPORTS
+HidD_FlushQueue
 HidD_FreePreparsedData
 HidD_GetAttributes
 HidD_GetFeature
 HidD_GetHidGuid
+HidD_GetIndexedString
+HidD_GetInputReport
 HidD_GetManufacturerString
+HidD_GetNumInputBuffers
 HidD_GetPreparsedData
 HidD_GetProductString
 HidD_GetSerialNumberString
 HidD_SetFeature
+HidD_SetNumInputBuffers
+HidD_SetOutputReport
+HidP_GetButtonCaps
 HidP_GetCaps
+HidP_GetLinkCollectionNodes
+HidP_GetScaledUsageValue
+HidP_GetSpecificButtonCaps
+HidP_GetSpecificValueCaps
+HidP_GetUsageValue
+HidP_GetUsages
+HidP_GetUsagesEx
 HidP_GetValueCaps
+HidP_MaxUsageListLength

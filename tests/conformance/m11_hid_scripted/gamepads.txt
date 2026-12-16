@@ -1,0 +1,5 @@
+# The SDL virtual pad of case m11_hid_scripted (D943): the XInput twin of
+# hid.txt's game pad (same vendor and product, no serial: matched as the
+# one pad and the one open device of that model). Attached at start.
+attach p1 054c 0ce6 wired rumble Scripted Twin
+sync

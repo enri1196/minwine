@@ -198,6 +198,8 @@ impl platform::service::Backend for Controllers {
                     wireless: false,
                     rumble: true,
                     power: PadPower::Wired,
+                    path: None,
+                    serial: None,
                 };
                 let stick = JoystickInfo {
                     instance: 9,

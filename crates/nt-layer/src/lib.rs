@@ -52,6 +52,7 @@ mod firmware;
 mod fsctl;
 pub mod gpushare;
 pub mod handles;
+pub mod hid;
 pub mod http;
 mod idhash;
 mod info;
@@ -369,6 +370,8 @@ pub struct NtLayer {
     /// process's first failure was reported.
     entropy: Arc<dyn cng::EntropySource>,
     entropy_reported: Arc<std::sync::atomic::AtomicBool>,
+    /// The host's HID collections and the XInput twin rule (D942, D943).
+    hid: Arc<hid::Hid>,
     /// The file-id table, shared with directory watches (D300).
     ids: files::SharedIds,
     io_locks: files::IoLocks,
@@ -509,6 +512,7 @@ impl NtLayer {
             diagnostics: Diagnostics::stderr(),
             entropy: Arc::new(cng::HostEntropy),
             entropy_reported: Arc::default(),
+            hid: Arc::default(),
             ids: files::SharedIds::default(),
             io_locks: files::IoLocks::default(),
             locks: Arc::new(locks::Locks::new(lock_hints)),
@@ -776,6 +780,17 @@ impl NtLayer {
     /// by default; tests install failing sources, D575 item 7).
     pub fn set_entropy_source(&mut self, source: Arc<dyn cng::EntropySource>) {
         self.entropy = source;
+    }
+
+    /// Where HID collections come from (D942): none by default; the
+    /// runtime installs the host's hidraw devices or a test script.
+    pub fn set_hid_backend(&mut self, backend: Arc<dyn hid::Backend>) {
+        self.hid.set_backend(backend);
+    }
+
+    /// The XInput twin rule's state (D943), shared with the pads' model.
+    pub fn hid_twins(&self) -> Arc<hid::Twins> {
+        self.hid.twins()
     }
 
     /// The exit status recorded by `NtTerminateProcess`, if any.
@@ -1380,7 +1395,10 @@ impl NtLayer {
             // `NtDeviceIoControlFile` (D575): `\Device\CNG`'s random bytes
             // run without this lock; every other answer is a refusal.
             req @ NtRequest::DeviceIoControlFile { .. } => {
-                return match cng::prepare(self, ctx, req) {
+                // A HID collection's codes (D942).
+                let prepared =
+                    if hid::serves(self, &req) { hid::prepare(self, ctx, req) } else { cng::prepare(self, ctx, req) };
+                return match prepared {
                     Ok(files::Prepared::Block(op)) => Handled::Block(Blocking::Io(op)),
                     Ok(files::Prepared::Pending) => Handled::Reply(NtReply::Status(NtStatus::PENDING)),
                     Err(s) => Handled::Reply(NtReply::Status(s)),
@@ -1547,6 +1565,7 @@ impl NtLayer {
                 info::query_system_ex(self, class, &input, buffer.addr(), length, return_length)
             }
             NtRequest::PowerInformation { level, output, length } => info::power(self, level, output.addr(), length),
+            NtRequest::HidDevice { index, record, length } => hid::device_record(self, index, record.addr(), length),
             NtRequest::Log { message } => {
                 if let Some(op) = self.diagnostics.prepare(&message) {
                     return Handled::Block(Blocking::Diagnostic(op));
@@ -1997,6 +2016,19 @@ impl NtLayer {
             // Any disposition and share mode (D651 item 2); Information 0,
             // so CREATE_ALWAYS leaves error 0 (`handles-open`).
             NtPath::Console(name) => (console::open(self, name, access)?, 0),
+            // A HID collection (D942): any disposition opens it.
+            NtPath::HidDevice(name) => {
+                let (file, end) = hid::open(self, &name, access)?;
+                let mode = o & (opt::FILE_SYNCHRONOUS_IO_ALERT | opt::FILE_SYNCHRONOUS_IO_NONALERT);
+                let mut object = FileObject::new(file, NtPath::HidDevice(name), false, mode, None);
+                object.opened_access = access;
+                object.share_access = cf.share_access;
+                object.hid = Some(end);
+                if sync == 0 {
+                    object.signal = Some(self.file_signal()?);
+                }
+                (Object::File(std::sync::Arc::new(object)), nt_types::file::created::FILE_OPENED)
+            }
             path => {
                 let mode = vfs::OpenMode {
                     disposition: cf.disposition,

@@ -1413,6 +1413,7 @@ fn device_io_control_file_decodes() {
             input_length,
             output: GuestPtr::new(output),
             output_length,
+            output_data: Vec::new(),
         })
     };
     assert_eq!(d(c(IOSB, BUF, 5, OUT, 1000), &m), expect(b"hello", 5, OUT, 1000), "the output length is kept");
@@ -1435,6 +1436,36 @@ fn device_io_control_file_decodes() {
     assert_eq!(d(c(IOSB, 0x7000_0000, 8, OUT, 16), &m), Err(NtStatus::ACCESS_VIOLATION));
     assert_eq!(d(c(IOSB, BUF, 1 << 20, OUT, 16), &m), Err(NtStatus::INVALID_PARAMETER));
     assert_eq!(d(c(IOSB, BUF, 0, OUT, 16), &m), expect(b"", 0, OUT, 16), "a zero-length input");
+}
+
+#[test]
+fn a_hid_report_request_copies_its_output_buffer_in() {
+    // D943: IOCTL_HID_GET_FEATURE (METHOD_OUT_DIRECT) names its report in
+    // the output buffer's first byte; IOCTL_HID_SET_FEATURE (IN_DIRECT)
+    // may carry the report there.
+    let m = mem();
+    let c = |code: u64, output, olen| {
+        RawCall::new(Sysno::NtDeviceIoControlFile, &[8, 0, 0, 0, IOSB, code, 0, 0, output, olen])
+    };
+    for code in [0xB_0192u64, 0xB_0191] {
+        let Ok(NtRequest::DeviceIoControlFile { output_data, .. }) = d(c(code, BUF, 5), &m) else { panic!() };
+        assert_eq!(output_data, b"hello");
+    }
+    // Other methods and devices leave it; NULL or empty copies nothing.
+    let Ok(NtRequest::DeviceIoControlFile { output_data, .. }) = d(c(0xB_0193, BUF, 5), &m) else { panic!() };
+    assert!(output_data.is_empty());
+    let Ok(NtRequest::DeviceIoControlFile { output_data, .. }) = d(c(0xB_0192, 0, 5), &m) else { panic!() };
+    assert!(output_data.is_empty());
+    // An unreadable or oversized output buffer.
+    assert_eq!(d(c(0xB_0192, 0x7000_0000, 8), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(c(0xB_0192, BUF, 0x800_0000), &m), Err(NtStatus::INVALID_PARAMETER));
+}
+
+#[test]
+fn hid_device_decodes() {
+    let m = mem();
+    let call = RawCall::new(Sysno::MinwineHidDevice, &[0xFFFF_FFFF_0000_0003, OUT, 0xAB00_0000_0000_0690]);
+    assert_eq!(d(call, &m), Ok(NtRequest::HidDevice { index: 3, record: GuestPtr::new(OUT), length: 0x690 }));
 }
 
 #[test]

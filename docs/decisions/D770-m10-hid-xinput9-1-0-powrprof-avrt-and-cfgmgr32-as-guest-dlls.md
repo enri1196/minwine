@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-10
 - **Milestone:** M10
-- **Amended by:** D778, D852
+- **Amended by:** D778, D852, D940, D942
 - **Superseded by:** —
 
 **Decision.** Five DLLs that The Witcher 3's DX12 build and its

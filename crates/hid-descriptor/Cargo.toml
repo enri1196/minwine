@@ -1,0 +1,19 @@
+[package]
+name = "hid-descriptor"
+description = "HID report descriptors as Windows' HID parser sees them (D940-D941): top-level collections, report lengths, button and value caps, link collections, and minwine's own preparsed-data blob, read back without allocating by the guest hid.dll. no_std; the parser needs the alloc feature (the host's side)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# The parser and the blob writer: the host's side. The guest hid.dll reads
+# blobs only, which allocates nothing.
+alloc = []
+
+[dependencies]
+# The structures' layouts and byte codec (D688 rule 13).
+nt-types.workspace = true
+
+[lints]
+workspace = true

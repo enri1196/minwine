@@ -152,8 +152,17 @@ fn refused(code: u32) -> NtStatus {
 /// `NtDeviceIoControlFile` (D575 items 4 to 6): checked under the lock, a
 /// served code handed to the blocking executor.
 pub(crate) fn prepare(b: &mut NtLayer, ctx: &CallCtx, req: NtRequest) -> Result<Prepared, NtStatus> {
-    let NtRequest::DeviceIoControlFile { file, notify, io_status, code, input: _, input_length, output, output_length } =
-        req
+    let NtRequest::DeviceIoControlFile {
+        file,
+        notify,
+        io_status,
+        code,
+        input: _,
+        input_length,
+        output,
+        output_length,
+        ..
+    } = req
     else {
         unreachable!("only NtDeviceIoControlFile")
     };

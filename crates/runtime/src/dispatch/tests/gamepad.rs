@@ -142,6 +142,8 @@ impl Backend for Pads {
                     wireless: false,
                     rumble: true,
                     power: PadPower::Wired,
+                    path: None,
+                    serial: None,
                 };
                 self.events.lock().unwrap().push(PadEvent::Added(info, PadState::default()));
                 Ok(Vec::new())

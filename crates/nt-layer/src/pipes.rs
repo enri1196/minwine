@@ -774,6 +774,10 @@ pub(crate) fn read_now(f: &FileObject, p: &PipeState, length: usize) -> Option<R
 /// A message held in part waits for its continuation unless what is held
 /// already answers a read of `length` (D285).
 pub(crate) fn ready(f: &FileObject, length: usize) -> bool {
+    // A HID collection's report (D942).
+    if f.hid.is_some() {
+        return crate::hid::ready(f);
+    }
     let Some(p) = &f.pipe else { return false };
     if let Some(ne) = &p.named {
         if !matches!(ne.settle(f), None | Some(crate::named::ServerState::Connected)) {
@@ -832,6 +836,13 @@ pub fn poll_op(f: &FileObject, op: &crate::pending::Operation) -> Option<PollOp>
     if let crate::pending::Operation::Notify { length } = op {
         return Some(PollOp::Notify(*length));
     }
+    // A HID collection's read waits for a report (D942).
+    if f.hid.is_some() {
+        return match op {
+            crate::pending::Operation::Read { length, .. } => Some(PollOp::Read(*length)),
+            _ => None,
+        };
+    }
     let p = f.pipe.as_ref()?;
     match op {
         crate::pending::Operation::Listen => Some(PollOp::Listen),
@@ -849,6 +860,10 @@ pub fn poll_ready(f: &FileObject, op: PollOp) -> Option<(crate::pending::IoResul
     match op {
         PollOp::Listen => crate::named::listen_ready(f).map(|r| (r, Vec::new())),
         PollOp::Notify(length) => crate::dirnotify::poll_ready(f, length),
+        PollOp::Read(length) if f.hid.is_some() => match crate::hid::read_now(f, length)? {
+            Ok((s, data)) => Some((Ok((s, data.len() as u64)), data)),
+            Err(e) => Some((Err(e), Vec::new())),
+        },
         PollOp::Read(length) => match read_now(f, f.pipe.as_ref()?, length)? {
             Ok((s, data)) => Some((Ok((s, data.len() as u64)), data)),
             Err(e) => Some((Err(e), Vec::new())),

@@ -404,7 +404,9 @@ pub fn nt_layer(cfg: &RunConfig, number_of_processors: u32) -> Result<NtLayer, R
     let vfs = Vfs::new(&roots).map_err(host_err("opening the virtual file system"))?;
     let system = SystemInfo { number_of_processors, physical_pages: SystemInfo::DEFAULT_PHYSICAL_PAGES };
     let mut nt_layer = NtLayer::new(Streams::host(), vfs, system);
-    nt_layer.set_diagnostics(guest_diagnostics());
+    let diagnostics = guest_diagnostics();
+    let log = diagnostics.line_writer();
+    nt_layer.set_diagnostics(diagnostics);
     nt_layer.set_cookie(random_u32());
     // The processors' layout (D777), read from sysfs once for the process.
     let topology = ::nt_layer::topology::Topology::from_host(sys::cpu::read().as_ref(), number_of_processors);
@@ -430,7 +432,29 @@ pub fn nt_layer(cfg: &RunConfig, number_of_processors: u32) -> Result<NtLayer, R
     // memory only, and the vendor driver DLLs its cards have (D825, D845,
     // D848).
     display_devices::set_up(&mut nt_layer);
+    set_up_hid(&mut nt_layer, Arc::new(log));
     Ok(nt_layer)
+}
+
+/// The host's HID collections (D942), or a test script's instead
+/// (`MINWINE_TEST_HID`, D944), for a process and for each child process.
+/// The XInput twin rule's lines go to the diagnostics: the rule runs under
+/// the NT-layer lock, where a `MinwineLog` call would wait for that lock
+/// (D943).
+fn set_up_hid(nt_layer: &mut NtLayer, log: Arc<dyn Fn(&str) + Send + Sync>) {
+    match std::env::var_os(::nt_layer::hid::SCRIPT_VAR) {
+        Some(path) => {
+            match std::fs::read_to_string(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|t| ::nt_layer::hid::Scripted::parse(&t))
+            {
+                Ok(s) => nt_layer.set_hid_backend(Arc::new(s)),
+                Err(e) => log(&format!("hid-test FAIL script: {e}")),
+            }
+        }
+        None => nt_layer.set_hid_backend(Arc::new(::nt_layer::hid::HostBackend)),
+    }
+    nt_layer.hid_twins().set_log(log);
 }
 
 /// Host startup parameters, including NT-layer identity and allocated handles (D93).
@@ -541,9 +565,14 @@ pub fn run_child(
     let system = SystemInfo { number_of_processors: nproc, physical_pages: SystemInfo::DEFAULT_PHYSICAL_PAGES };
     let mut nt_layer = children::nt_layer(&boot, &mut fds, Streams::host(), system)
         .map_err(|s| refuse(&sock, "the child's NT layer".into(), s))?;
-    nt_layer.set_diagnostics(guest_diagnostics());
+    let diagnostics = guest_diagnostics();
+    let log = diagnostics.line_writer();
+    nt_layer.set_diagnostics(diagnostics);
     // The same display devices as the creator's (D825, D845, D848).
     display_devices::set_up(&mut nt_layer);
+    // The same HID collections (D942): a game Steam starts runs as the
+    // `steam.exe` helper's child.
+    set_up_hid(&mut nt_layer, Arc::new(log));
     nt_layer.set_console_terminal(console_launcher(&new_console_terminal));
     children::start_console(&boot, &mut nt_layer).map_err(|s| refuse(&sock, "the child's console".into(), s))?;
     nt_layer.set_cookie(random_u32());

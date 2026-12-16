@@ -53,6 +53,8 @@
 //! - [`vulkan`]: the host's Vulkan loader, `libvulkan.so.1` opened with
 //!   `dlopen` at the first use, and the generic System V caller of
 //!   vulkan-1.dll's commands (M10, D754).
+//! - [`hidraw`]: the host's HID devices through Linux's hidraw, for the NT
+//!   layer's HID collections (M11, D940).
 //!
 //! No replacement sandbox is planned (D89).
 
@@ -68,6 +70,7 @@ pub mod fs;
 pub mod futex;
 pub mod gate;
 pub mod guest_copy;
+pub mod hidraw;
 pub mod hostenv;
 pub mod ip;
 pub mod kernel;

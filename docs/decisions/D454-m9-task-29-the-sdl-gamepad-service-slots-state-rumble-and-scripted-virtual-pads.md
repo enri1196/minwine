@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-26
 - **Milestone:** M9
-- **Amended by:** D457, D458, D817
+- **Amended by:** D457, D458, D817, D943
 - **Superseded by:** —
 
 **Decision.** SDL's gamepad subsystem runs on the original main thread,

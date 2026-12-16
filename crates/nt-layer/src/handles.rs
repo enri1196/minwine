@@ -193,6 +193,8 @@ pub struct FileObject {
     /// A directory's change-notification watch, made by its first
     /// `NtNotifyChangeDirectoryFile` (D297).
     pub watch: Mutex<Option<Arc<crate::dirnotify::Watch>>>,
+    /// A HID collection's end (D942); `None` for anything else.
+    pub hid: Option<crate::hid::HidEnd>,
 }
 
 /// The host descriptor, for an asynchronous executor (D257), which keeps
@@ -225,6 +227,7 @@ impl FileObject {
             ranges: crate::locks::Ranges::default(),
             share: None,
             watch: Mutex::new(None),
+            hid: None,
         }
     }
 

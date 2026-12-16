@@ -213,6 +213,13 @@ pub enum NtRequest {
         output: GuestPtr<u8>,
         length: u32,
     },
+    /// `MinwineHidDevice(Index, Record, Length)` (D942,
+    /// `nt_types::hid`): the record of the host's HID collection `index`.
+    HidDevice {
+        index: u32,
+        record: GuestPtr<u8>,
+        length: u32,
+    },
     /// `NtQueryAttributesFile` (`full` false, `FILE_BASIC_INFORMATION`)
     /// and `NtQueryFullAttributesFile` (`full`,
     /// `FILE_NETWORK_OPEN_INFORMATION`).
@@ -591,7 +598,9 @@ pub enum NtRequest {
     /// IoStatusBlock, IoControlCode, InputBuffer, InputBufferLength,
     /// OutputBuffer, OutputBufferLength)` (M9 Task 35, D575): the input
     /// copied in (none for a NULL pointer, whatever `input_length` says),
-    /// the output a guest range the device answers, NULL included.
+    /// the output a guest range the device answers, NULL included. D943:
+    /// a HID code of a direct method (`nt_types::hid::ioctl::reads_output`)
+    /// also copies the output buffer in, whose first byte names the report.
     DeviceIoControlFile {
         file: Handle,
         notify: IoNotify,
@@ -601,6 +610,7 @@ pub enum NtRequest {
         input_length: u32,
         output: GuestPtr<u8>,
         output_length: u32,
+        output_data: Vec<u8>,
     },
     /// `MinwineConsole(Handle, Operation, Input, InputLength, Output,
     /// OutputLength, ReturnLength)` (M9 Task 40, D651,
@@ -1068,6 +1078,9 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
         }
         Sysno::MinwinePowerInformation => {
             Ok(NtRequest::PowerInformation { level: a[0] as u32, output: GuestPtr::new(a[1]), length: a[2] as u32 })
+        }
+        Sysno::MinwineHidDevice => {
+            Ok(NtRequest::HidDevice { index: a[0] as u32, record: GuestPtr::new(a[1]), length: a[2] as u32 })
         }
         Sysno::NtQueryAttributesFile | Sysno::NtQueryFullAttributesFile => {
             let object = read_object_attributes(mem, a[0])?;
@@ -1653,15 +1666,27 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
                 }
                 mem.read_vec(input, input_length as usize)?
             };
+            // D943: a HID report request's output buffer is read by the
+            // device (its report ID first).
+            let code = a[5] as u32;
+            let output_data = if output != 0 && output_length != 0 && nt_types::hid::ioctl::reads_output(code) {
+                if output_length as usize > limits.max_io_len {
+                    return Err(NtStatus::INVALID_PARAMETER);
+                }
+                mem.read_vec(output, output_length as usize)?
+            } else {
+                Vec::new()
+            };
             Ok(NtRequest::DeviceIoControlFile {
                 file: Handle(a[0]),
                 notify: io_notify(a),
                 io_status,
-                code: a[5] as u32,
+                code,
                 input,
                 input_length,
                 output: GuestPtr::new(output),
                 output_length,
+                output_data,
             })
         }
         // D651: NULL with a length, a wrapping range or more than

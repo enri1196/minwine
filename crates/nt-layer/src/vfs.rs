@@ -60,6 +60,9 @@ pub enum NtPath {
     /// A console name (D651 item 2): `\??\CON`, `\??\CONIN$`,
     /// `\??\CONOUT$`, `\Device\ConDrv\CurrentIn`, `CurrentOut`, `Console`.
     Console(crate::console::Name),
+    /// A HID collection by its interface name (`\??\hid#...#{...}`, D942),
+    /// lower case.
+    HidDevice(String),
 }
 
 impl fmt::Display for NtPath {
@@ -79,6 +82,7 @@ impl fmt::Display for NtPath {
             NtPath::NamedPipeRoot => f.write_str(r"\Device\NamedPipe\"),
             NtPath::CngDevice => f.write_str(r"\Device\CNG"),
             NtPath::Console(_) => f.write_str(r"\Device\ConDrv"),
+            NtPath::HidDevice(name) => write!(f, r"\??\{name}"),
         }
     }
 }
@@ -92,9 +96,11 @@ impl NtPath {
                 c.extend(rel.iter().cloned());
                 Ok(NtPath::File { root: *root, components: c, trailing_separator })
             }
-            NtPath::NullDevice | NtPath::NamedPipeRoot | NtPath::CngDevice | NtPath::Console(_) => {
-                Err(NtStatus::OBJECT_TYPE_MISMATCH)
-            }
+            NtPath::NullDevice
+            | NtPath::NamedPipeRoot
+            | NtPath::CngDevice
+            | NtPath::Console(_)
+            | NtPath::HidDevice(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
         }
     }
 }
@@ -184,6 +190,10 @@ pub fn normalize_absolute(name: &str) -> Result<NtPath, NtStatus> {
         Some((d, r)) => (d, Some(r)),
         None => (dos, None),
     };
+    // A HID collection's interface name (D942).
+    if rest.is_none() && crate::hid::is_interface_name(device) {
+        return Ok(NtPath::HidDevice(device.to_ascii_lowercase()));
+    }
     let upper = device.to_ascii_uppercase();
     let numbered = |p: &str| upper.len() == 4 && upper.starts_with(p) && (b'1'..=b'9').contains(&upper.as_bytes()[3]);
     match upper.as_str() {

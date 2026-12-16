@@ -125,6 +125,20 @@ fn apply(g: &mut GamepadState, events: Vec<PadEvent>, now: u64) -> Vec<CtrlEvent
         match e {
             PadEvent::Added(i, s) => {
                 g.dinput_pads.insert(i.instance, (pad_controller(&i), pad_ctrl_input(&s)));
+                // Its HID twin's identity (D943): the HID device behind
+                // SDL's device node, else vendor, product and serial.
+                if let Some(t) = g.model.twins() {
+                    let sysfs = i.path.as_deref().and_then(|p| sys::hidraw::hid_dir_of(std::path::Path::new(p)));
+                    t.pad_added(
+                        i.instance,
+                        nt_layer::hid::TwinKey {
+                            sysfs: sysfs.map(|p| p.to_string_lossy().into_owned()),
+                            vendor: i.vendor,
+                            product: i.product,
+                            serial: i.serial.clone(),
+                        },
+                    );
+                }
                 let pad = Pad {
                     key: i.instance,
                     name: i.name,
@@ -139,6 +153,9 @@ fn apply(g: &mut GamepadState, events: Vec<PadEvent>, now: u64) -> Vec<CtrlEvent
                 pads_listed(g, &mut out);
             }
             PadEvent::Removed(key) => {
+                if let Some(t) = g.model.twins() {
+                    t.pad_removed(key);
+                }
                 g.model.removed(key);
                 if g.dinput_pads.remove(&key).is_some_and(|(c, _)| c.slot.is_some()) {
                     out.push(CtrlEvent::Removed(key));
@@ -255,6 +272,11 @@ impl<H: Host> Runtime<H> {
             None => None,
         };
         lock(&self.gamepads).scripted = script.is_some();
+        // The XInput twin rule's state, the NT layer's (D943).
+        if let Some(gw) = &self.in_process {
+            let twins = gw.with_nt_layer(|nt| nt.hid_twins());
+            lock(&self.gamepads).model.set_twins(twins);
+        }
         // The records of the first pump reach the model before the answer.
         let (state, client, time, ticks) = (self.gamepads.clone(), c.clone(), self.time(), self.ticks());
         let windows = self.windows.clone();

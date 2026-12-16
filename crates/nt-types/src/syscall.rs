@@ -347,6 +347,10 @@ syscalls! {
     179 NtOpenThreadTokenEx         Broker  5;
     180 NtImpersonateThread         Broker  3;
     181 NtAccessCheck               Broker  8;
+    // D942: the host's HID collections, for setupapi's GUID_DEVINTERFACE_HID
+    // sets (M11, Clair Obscur's DualSense, `nt_types::hid`): index, record,
+    // its size.
+    182 MinwineHidDevice            Broker  3;
 }
 
 impl Sysno {
@@ -607,7 +611,11 @@ mod tests {
         assert_eq!(Sysno::from_raw(181), Some(Sysno::NtAccessCheck));
         assert_eq!(Sysno::NtAccessCheck.desc().class, Class::Broker);
         assert_eq!(Sysno::NtAccessCheck.desc().argc, 8);
-        assert_eq!(Sysno::from_raw(182), None);
+        // D942: appended after 181.
+        assert_eq!(Sysno::from_raw(182), Some(Sysno::MinwineHidDevice));
+        assert_eq!(Sysno::MinwineHidDevice.desc().class, Class::Broker);
+        assert_eq!(Sysno::MinwineHidDevice.desc().argc, 3);
+        assert_eq!(Sysno::from_raw(183), None);
     }
 
     #[test]

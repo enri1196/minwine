@@ -59,6 +59,10 @@ pub struct PadInfo {
     /// SDL reports rumble for it (`SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN`).
     pub rumble: bool,
     pub power: PadPower,
+    /// SDL's device path (`/dev/hidrawN`, `/dev/input/eventN`) and serial,
+    /// when it has them: the XInput twin rule's match (D943).
+    pub path: Option<String>,
+    pub serial: Option<String>,
 }
 
 /// A pad's whole state: bit i of `buttons` is SDL's positional gamepad
@@ -619,6 +623,10 @@ impl Part {
         // SAFETY: the open gamepad and a valid int output.
         let state = unsafe { gp::SDL_GetGamepadPowerInfo(g, &mut percent) };
         let wireless = self.wireless.get(&which.0).copied().unwrap_or(link == js::SDL_JOYSTICK_CONNECTION_WIRELESS);
+        // SAFETY: the open gamepad; SDL owns the strings (NULL when absent).
+        let path = Some(c_string(unsafe { gp::SDL_GetGamepadPath(g) })).filter(|s| !s.is_empty());
+        // SAFETY: as above.
+        let serial = Some(c_string(unsafe { gp::SDL_GetGamepadSerial(g) })).filter(|s| !s.is_empty());
         self.open.insert(which.0, g);
         let info = PadInfo {
             instance: which.0,
@@ -629,6 +637,8 @@ impl Part {
             wireless,
             rumble,
             power: power(state, percent),
+            path,
+            serial,
         };
         self.events.push(PadEvent::Added(info, read_state(g)));
     }

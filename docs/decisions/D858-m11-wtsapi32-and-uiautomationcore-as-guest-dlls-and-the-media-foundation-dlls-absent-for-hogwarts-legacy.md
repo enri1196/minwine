@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-13
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D945
 - **Superseded by:** —
 
 **Decision.** `wtsapi32.dll` and `uiautomationcore.dll` are small minwine

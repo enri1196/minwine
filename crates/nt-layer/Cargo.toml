@@ -24,6 +24,8 @@ http-client.workspace = true
 msi-package.workspace = true
 # D937: names large file security descriptors in the prefix by their hash.
 sha2.workspace = true
+# D941: HID report descriptors and preparsed data (a workspace crate).
+hid-descriptor.workspace = true
 
 [dev-dependencies]
 # D921: the MinwineMsi tests build their packages with the msi writer.

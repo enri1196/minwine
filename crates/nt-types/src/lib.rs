@@ -13,6 +13,7 @@ pub mod create_process;
 pub mod extension;
 pub mod fastsync;
 pub mod file;
+pub mod hid;
 pub mod http;
 pub mod layout;
 pub mod memory;

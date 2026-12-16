@@ -1146,6 +1146,8 @@ mod tests {
                             wireless: false,
                             rumble: true,
                             power: PadPower::Wired,
+                            path: None,
+                            serial: None,
                         };
                         self.pending.push(PadEvent::Added(info, PadState::default()));
                         Ok(Vec::new())

@@ -1,0 +1,32 @@
+# M11, D940 to D944, self-checking (tests/guest-progs/m11_hid.c): HID
+# collections, minwine only. MINWINE_TEST_HID names hid.txt (copied into
+# the work directory): three scripted devices replace the host's hidraw
+# nodes (D944), so no real device can reach the test. The program checks
+# HidD_GetHidGuid; setupapi's GUID_DEVINTERFACE_HID interfaces, HIDClass
+# devices and all-classes set (paths, instance ids with CM_Get_Device_IDW,
+# descriptions, hardware ids, class, class GUID, manufacturer, no
+# compatible ids; the instance hash masked); the game pad's attributes,
+# strings, input buffer counts, preparsed data and HidP_ caps, reads and
+# the HidP_ report functions, feature and output reports, an overlapped
+# read cancelled with CancelIoEx; the keyboard collection refusing a read
+# open but opening with access 0; the Bluetooth joystick's reports without
+# IDs; D778's answer for a file's handle; and, with MINWINE_TEST_GAMEPADS
+# naming gamepads.txt, the XInput twin rule (D943): the virtual pad with
+# the game pad's vendor and product reads disconnected while the
+# collection is open for reading and returns once the last such handle
+# closes; and a child process listing the same four collections (its NT
+# layer gets the HID backend too). The forms Learn does not give are minwine's (D942, inferred). No
+# native run (the devices are the script's), so no goldens.
+exe = m11_hid.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+input = hid.txt hid.txt
+input = gamepads.txt gamepads.txt
+host-env = MINWINE_TEST_HID=hid.txt
+host-env = MINWINE_TEST_GAMEPADS=gamepads.txt
+stderr-lacks = minwine[guest]: hid-test FAIL
+stderr-lacks = minwine[guest]: gamepad-test FAIL
+stderr-has = minwine[guest]: xinput: pad 054c:0ce6 hidden while its HID collection is open for reading (D943)
+profiles = no-display
+release-profiles = no-display
