@@ -56,6 +56,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build build-essential pkg-config \
             libwayland-dev wayland-protocols libxkbcommon-dev libegl-dev libgles-dev libdecor-0-dev libpipewire-0.3-dev
+      # The smoke's vk-* workloads (D827) need a Vulkan device; a hosted runner has no GPU,
+      # so Mesa's software driver (lavapipe) and the loader stand in.
+      - name: Install a software Vulkan driver for the vk-* smoke workloads
+        run: sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers
       - name: Build the pinned SDL3 3.4.20 (docs/dependencies.md §5)
         run: timeout 1200s cargo xtask sdl-build
       # `sys` links FAudio's core archive (M9 Task 34, D550), built against the SDL3 above.
@@ -76,6 +80,12 @@ jobs:
       - run: cargo xtask guest-progs
       # Common Windows workload protocol only; no hosted-runner performance gate.
       - run: cargo xtask bench --smoke
+      - name: Keep the smoke's workload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-smoke-logs
+          path: target/bench/smoke/
       # Runs the cases whose `since` milestone is implemented under
       # `minwine run` and compares them with the committed
       # goldens (D34) through the sole in-process execution path.
@@ -93,6 +103,19 @@ jobs:
       - uses: actions/checkout@v4
       # fuzz/ is its own workspace on the nightly pinned in
       # fuzz/rust-toolchain.toml (D23); the host stays on stable.
+      # The fuzz targets reach `sys`, whose build script links the pinned SDL3 and
+      # FAudio (D228, D550); xtask builds them on the host's stable toolchain.
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: rustup toolchain install
+      - name: Install the SDL3 build packages (D228)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build build-essential pkg-config \
+            libwayland-dev wayland-protocols libxkbcommon-dev libegl-dev libgles-dev libdecor-0-dev libpipewire-0.3-dev
+      - name: Build the pinned SDL3 3.4.20 (docs/dependencies.md §5)
+        run: timeout 1200s cargo xtask sdl-build
+      - name: Build the pinned FAudio 26.11 and its core archive (docs/dependencies.md §5)
+        run: timeout 1200s cargo xtask faudio-build
       - name: Install the pinned nightly (fuzz/rust-toolchain.toml)
         working-directory: fuzz
         run: rustup toolchain install
