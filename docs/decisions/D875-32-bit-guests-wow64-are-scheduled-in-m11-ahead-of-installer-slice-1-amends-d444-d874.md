@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-14
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D920
 - **Superseded by:** —
 
 **Decision.** 32-bit guests run under minwine, and the user chose on 2026-12-14 to schedule them first. They leave "Later (not scheduled)" in `docs/plan.md` §5 and are scheduled in M11, as its first item, ahead of the installer slices of D874. The milestone placement is this entry's reading: WoW64 is a game-compatibility need, and M11 is where the blocking programs are run.

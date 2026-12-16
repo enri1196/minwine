@@ -1,0 +1,150 @@
+observe probe-version-loaded yes
+observe probe-work-directory yes
+observe probe-free-ge-6-gib yes
+observe begin-gap-7ffff000 
+observe gap-7ffff000-dll-written yes sparse=yes size-as-asked=yes
+observe gap-7ffff000-load no 193
+observe gap-7ffff000-datafile yes 0 free=1
+observe gap-7ffff000-section 0xc000007b
+observe gap-7ffff000-version-size no 1813 handle-zeroed=yes
+observe gap-7ffff000-dll-removed yes
+observe gap-7ffff000-exe-written yes
+observe gap-7ffff000-process no 193
+observe gap-7ffff000-exe-removed yes
+observe begin-gap-80000000 
+observe gap-80000000-dll-written yes sparse=yes size-as-asked=yes
+observe gap-80000000-load no 193
+observe gap-80000000-datafile yes 0 free=1
+observe gap-80000000-section 0xc000007b
+observe gap-80000000-version-size no 1813 handle-zeroed=yes
+observe gap-80000000-dll-removed yes
+observe gap-80000000-exe-written yes
+observe gap-80000000-process no 193
+observe gap-80000000-exe-removed yes
+observe begin-gap-80001000 
+observe gap-80001000-dll-written yes sparse=yes size-as-asked=yes
+observe gap-80001000-load no 193
+observe gap-80001000-datafile yes 0 free=1
+observe gap-80001000-section 0xc000007b
+observe gap-80001000-version-size no 1813 handle-zeroed=yes
+observe gap-80001000-dll-removed yes
+observe gap-80001000-exe-written yes
+observe gap-80001000-process no 193
+observe gap-80001000-exe-removed yes
+observe begin-gap-f0000000 
+observe gap-f0000000-dll-written yes sparse=yes size-as-asked=yes
+observe gap-f0000000-load no 193
+observe gap-f0000000-datafile yes 0 free=1
+observe gap-f0000000-section 0xc000007b
+observe gap-f0000000-version-size no 1813 handle-zeroed=yes
+observe gap-f0000000-dll-removed yes
+observe gap-f0000000-exe-written yes
+observe gap-f0000000-process no 193
+observe gap-f0000000-exe-removed yes
+observe begin-bss-7ffff000 
+observe bss-7ffff000-dll-written yes sparse=yes size-as-asked=yes
+observe bss-7ffff000-load no 193
+observe bss-7ffff000-datafile yes 0 free=1
+observe bss-7ffff000-section 0xc000007b
+observe bss-7ffff000-version-size no 1813 handle-zeroed=yes
+observe bss-7ffff000-dll-removed yes
+observe bss-7ffff000-exe-written yes
+observe bss-7ffff000-process no 193
+observe bss-7ffff000-exe-removed yes
+observe begin-bss-80000000 
+observe bss-80000000-dll-written yes sparse=yes size-as-asked=yes
+observe bss-80000000-load no 193
+observe bss-80000000-datafile yes 0 free=1
+observe bss-80000000-section 0xc000007b
+observe bss-80000000-version-size no 1813 handle-zeroed=yes
+observe bss-80000000-dll-removed yes
+observe bss-80000000-exe-written yes
+observe bss-80000000-process no 193
+observe bss-80000000-exe-removed yes
+observe begin-bss-80001000 
+observe bss-80001000-dll-written yes sparse=yes size-as-asked=yes
+observe bss-80001000-load no 193
+observe bss-80001000-datafile yes 0 free=1
+observe bss-80001000-section 0xc000007b
+observe bss-80001000-version-size no 1813 handle-zeroed=yes
+observe bss-80001000-dll-removed yes
+observe bss-80001000-exe-written yes
+observe bss-80001000-process no 193
+observe bss-80001000-exe-removed yes
+observe begin-bss-f0000000 
+observe bss-f0000000-dll-written yes sparse=yes size-as-asked=yes
+observe bss-f0000000-load no 193
+observe bss-f0000000-datafile yes 0 free=1
+observe bss-f0000000-section 0xc000007b
+observe bss-f0000000-version-size no 1813 handle-zeroed=yes
+observe bss-f0000000-dll-removed yes
+observe bss-f0000000-exe-written yes
+observe bss-f0000000-process no 193
+observe bss-f0000000-exe-removed yes
+observe begin-big 
+observe big-dll-written yes sparse=yes size-as-asked=yes
+observe big-load yes 0 at-preferred-base=yes last-page=committed last-page-protect=0x8 image=yes same-allocation=yes past-end-same-allocation=no big-marker=yes free=1
+observe big-datafile yes 0 free=1
+observe big-section 0x0 basic=0x0 size-is-image=yes sec-image=yes image-info=0x0 image-file-size=0x10010600 is-file-size=yes is-low-32=yes map=0x0 view-is-image=yes unmap=0x0
+observe big-version-size no 1813 handle-zeroed=yes
+observe big-dll-removed yes
+observe big-exe-written yes
+observe big-process yes 0 ends=yes exit=42
+observe big-exe-removed yes
+observe begin-ver-small 
+observe ver-small-dll-written yes sparse=yes size-as-asked=yes
+observe ver-small-load yes 0 at-preferred-base=yes last-page=committed last-page-protect=0x2 image=yes same-allocation=yes past-end-same-allocation=no free=1
+observe ver-small-datafile yes 0 free=1
+observe ver-small-section 0x0 basic=0x0 size-is-image=yes sec-image=yes image-info=0x0 image-file-size=0x800 is-file-size=yes is-low-32=yes map=0x0 view-is-image=yes unmap=0x0
+observe ver-small-version-size yes 0 handle-zeroed=yes
+observe ver-small-version-info 1 0 fixed=1 signature-ok=yes file-version=yes string=1 [1.2.3.4] length=8
+observe ver-small-dll-removed yes
+observe ver-small-exe-written yes
+observe ver-small-process yes 0 ends=yes exit=42
+observe ver-small-exe-removed yes
+observe begin-ver-before 
+observe ver-before-dll-written yes sparse=yes size-as-asked=yes
+observe ver-before-load yes 0 at-preferred-base=yes last-page=committed last-page-protect=0x8 image=yes same-allocation=yes past-end-same-allocation=no big-marker=yes free=1
+observe ver-before-datafile yes 0 free=1
+observe ver-before-section 0x0 basic=0x0 size-is-image=yes sec-image=yes image-info=0x0 image-file-size=0x10010800 is-file-size=yes is-low-32=yes map=0x0 view-is-image=yes unmap=0x0
+observe ver-before-version-size yes 0 handle-zeroed=yes
+observe ver-before-version-info 1 0 fixed=1 signature-ok=yes file-version=yes string=1 [1.2.3.4] length=8
+observe ver-before-dll-removed yes
+observe ver-before-exe-written yes
+observe ver-before-process yes 0 ends=yes exit=42
+observe ver-before-exe-removed yes
+observe begin-ver-after 
+observe ver-after-dll-written yes sparse=yes size-as-asked=yes
+observe ver-after-load yes 0 at-preferred-base=yes last-page=committed last-page-protect=0x2 image=yes same-allocation=yes past-end-same-allocation=no big-marker=yes free=1
+observe ver-after-datafile yes 0 free=1
+observe ver-after-section 0x0 basic=0x0 size-is-image=yes sec-image=yes image-info=0x0 image-file-size=0x10010800 is-file-size=yes is-low-32=yes map=0x0 view-is-image=yes unmap=0x0
+observe ver-after-version-size yes 0 handle-zeroed=yes
+observe ver-after-version-info 1 0 fixed=1 signature-ok=yes file-version=yes string=1 [1.2.3.4] length=8
+observe ver-after-dll-removed yes
+observe ver-after-exe-written yes
+observe ver-after-process yes 0 ends=yes exit=42
+observe ver-after-exe-removed yes
+observe begin-overlay-256m 
+observe overlay-256m-dll-written yes sparse=yes size-as-asked=yes
+observe overlay-256m-load yes 0 at-preferred-base=yes last-page=committed last-page-protect=0x2 image=yes same-allocation=yes past-end-same-allocation=no free=1
+observe overlay-256m-datafile yes 0 free=1
+observe overlay-256m-section 0x0 basic=0x0 size-is-image=yes sec-image=yes image-info=0x0 image-file-size=0x10010800 is-file-size=yes is-low-32=yes map=0x0 view-is-image=yes unmap=0x0
+observe overlay-256m-version-size yes 0 handle-zeroed=yes
+observe overlay-256m-version-info 1 0 fixed=1 signature-ok=yes file-version=yes string=1 [1.2.3.4] length=8
+observe overlay-256m-dll-removed yes
+observe overlay-256m-exe-written yes
+observe overlay-256m-process yes 0 ends=yes exit=42
+observe overlay-256m-exe-removed yes
+observe begin-overlay-4g 
+observe overlay-4g-dll-written yes sparse=yes size-as-asked=yes
+observe overlay-4g-load no 193
+observe overlay-4g-datafile yes 0 free=1
+observe overlay-4g-section 0xc0000020
+observe overlay-4g-version-size yes 0 handle-zeroed=yes
+observe overlay-4g-version-info 1 0 fixed=1 signature-ok=yes file-version=yes string=1 [1.2.3.4] length=8
+observe overlay-4g-dll-removed yes
+observe overlay-4g-exe-written yes
+observe overlay-4g-process no 193
+observe overlay-4g-exe-removed yes
+observe probe-work-directory-removed yes
+observe done 1

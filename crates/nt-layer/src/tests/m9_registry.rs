@@ -967,6 +967,19 @@ fn file_security_descriptors() {
     let sub = create(&mut r, r"\??\C:\sec\sub", RC, true);
     let a = aces(&q(&mut r, sub, 4, 4096).2);
     assert_eq!(a.iter().map(|e| (e.1, e.2)).collect::<Vec<_>>(), [(0x10, 0x1F_01FF), (0x1B, 0x1000_0000)]);
+    // A DACL past the room a filesystem gives xattrs (ext4's 4 KiB, btrfs's
+    // 16 KiB): kept in the prefix by its hash, read back whole (D937).
+    let big = acl(&(0..2000u32).map(|i| (3, i + 1, everyone.clone())).collect::<Vec<_>>());
+    r.m.write(DATA, &build(0, None, None, None, Some(&big))).unwrap();
+    assert_eq!(set(&mut r, dir, 0x8000_0004), NtStatus::SUCCESS, "a 40 KiB DACL");
+    let (s, n, sd) = q(&mut r, dir, 4, 0x1_0000);
+    assert_eq!((s, n as usize), (NtStatus::SUCCESS, 20 + big.len()));
+    let a = aces(&sd);
+    assert_eq!((a.len(), a[1999].2), (2000, 2000));
+    let again = create(&mut r, r"\??\C:\sec", RC, true);
+    assert_eq!(q(&mut r, again, 4, 0x1_0000).2, sd, "another handle reads it too");
+    let child = create(&mut r, r"\??\C:\sec\big.txt", RC, false);
+    assert_eq!(aces(&q(&mut r, child, 4, 0x1_0000).2).len(), 2000, "and a new child inherits it");
     // The owner: the user, not Administrators.
     r.m.write(DATA, &build(0, Some(&bsid("S-1-5-32-544").unwrap()), None, None, None)).unwrap();
     assert_eq!(set(&mut r, dir, 1), NtStatus::INVALID_OWNER);

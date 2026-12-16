@@ -1,0 +1,206 @@
+check skip-succeeds pass
+check skip-report-not-run pass
+check fail-1603 pass
+check fail-report-not-run pass
+check run-succeeds pass
+check run-property-round-trip pass
+check run-mode-not-scheduled pass
+check run-language pass
+check run-active-database pass
+check run-no-registration pass
+check exe-succeeds pass
+check exe-binary-ran pass
+check exe-runs-in-system32 pass
+directory ExeRunDir system
+directory ExePropertyDir system
+directory ExeDirectoryDir windows
+directory ExeAsyncDir system
+check exe-continue-ignores-exit-code pass
+check exe-async-waited-for pass
+check exe-no-wait-not-waited-for pass
+check exe-property-path pass
+check exe-directory-working-directory pass
+check exe-no-wait-ran pass
+check exe-fail-1603 pass
+async-fail returned 0
+check async-fail-exit-code-ignored pass
+check async-fail-later-action-ran pass
+defer returned 0
+check defer-succeeds pass
+defer Immediate order 1 mode 0x2128 product 1 name-length 18 sid 1 set 0 set-back 3 language 1033 database 1 format "{4D696E77-696E-4500-8000-0000000000C1}|Minwine CA Fixture|"
+defer RbOne absent
+defer DefOne order 2 mode 0x10000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format ""
+defer CmOne order 6 mode 0x40000 product 0 name-length 0 sid 1 set 6 set-back 0 language 0 database 0 format ""
+defer RbTwo absent
+defer DefTwo order 3 mode 0x10000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format ""
+defer DefImp order 4 mode 0x10000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format ""
+defer DefTs order 5 mode 0x10000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format ""
+defer DefFail absent
+defer RbLate absent
+defer CmFail absent
+defer DefSkip absent
+defer DefAfterSkip absent
+defer DefOut absent
+defer Changed absent
+check defer-after-immediate-actions pass
+check defer-data-taken-when-scheduled pass
+check defer-rollback-not-run pass
+check defer-commit-after-script pass
+check defer-mode-scheduled-only pass
+check commit-mode-commit-only pass
+check immediate-mode-not-in-script pass
+check defer-product-code pass
+check defer-other-property-empty pass
+check defer-language pass
+deferfail returned 1603
+check deferfail-1603 pass
+deferfail Immediate order 1 mode 0x2128 product 1 name-length 18 sid 1 set 0 set-back 3 language 1033 database 1 format "{4D696E77-696E-4500-8000-0000000000C1}|Minwine CA Fixture|"
+deferfail RbOne order 8 mode 0x20000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format ""
+deferfail DefOne order 2 mode 0x10000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format ""
+deferfail CmOne absent
+deferfail RbTwo order 7 mode 0x20000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format ""
+deferfail DefTwo order 3 mode 0x10000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format ""
+deferfail DefImp order 4 mode 0x10000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format ""
+deferfail DefTs order 5 mode 0x10000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format ""
+deferfail DefFail order 6 mode 0x10000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format ""
+deferfail RbLate absent
+deferfail CmFail absent
+deferfail DefSkip absent
+deferfail DefAfterSkip absent
+deferfail DefOut absent
+deferfail Changed absent
+check deferfail-rollback-ran pass
+check deferfail-later-rollback-not-run pass
+check deferfail-commit-not-run pass
+check rollback-mode-rollback-only pass
+commitfail returned 1603
+commitfail Immediate order 1 mode 0x2128 product 1 name-length 18 sid 1 set 0 set-back 3 language 1033 database 1 format "{4D696E77-696E-4500-8000-0000000000C1}|Minwine CA Fixture|"
+commitfail RbOne order 10 mode 0x20000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format ""
+commitfail DefOne order 2 mode 0x10000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format ""
+commitfail CmOne order 6 mode 0x40000 product 0 name-length 0 sid 1 set 6 set-back 0 language 0 database 0 format ""
+commitfail RbTwo order 9 mode 0x20000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format ""
+commitfail DefTwo order 3 mode 0x10000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format ""
+commitfail DefImp order 4 mode 0x10000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format ""
+commitfail DefTs order 5 mode 0x10000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format ""
+commitfail DefFail absent
+commitfail RbLate order 8 mode 0x20000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format ""
+commitfail CmFail order 7 mode 0x40000 product 0 name-length 0 sid 1 set 6 set-back 0 language 0 database 0 format ""
+commitfail DefSkip absent
+commitfail DefAfterSkip absent
+commitfail DefOut absent
+commitfail Changed absent
+deferskip returned 0
+deferskip Immediate absent
+deferskip RbOne absent
+deferskip DefOne absent
+deferskip CmOne absent
+deferskip RbTwo absent
+deferskip DefTwo absent
+deferskip DefImp absent
+deferskip DefTs absent
+deferskip DefFail absent
+deferskip RbLate absent
+deferskip CmFail absent
+deferskip DefSkip order 1 mode 0x10000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format ""
+deferskip DefAfterSkip absent
+deferskip DefOut absent
+deferskip Changed absent
+deferexe returned 0
+deferexe ran 1 directory windows
+deferprop returned 0
+deferprop ran 1 directory system
+deferasync returned 0
+deferasync ran-at-return 1
+deferasync ran-within-10s 1
+deferout returned 1603
+log MSI (s) (A8:FC) [14:23:54:426]: Note: 1: 2203 2: <path> 3: -2147287038 
+log MSI (s) (A8:FC) [14:23:54:426]: Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer 3: 2 
+log MSI (s) (A8:FC) [14:23:54:429]: Note: 1: 2262 2: DigitalSignature 3: -2147287038 
+log MSI (s) (A8:FC) [14:23:54:441]: Note: 1: 2205 2:  3: File 
+log MSI (s) (A8:FC) [14:23:54:441]: Note: 1: 2205 2:  3: MsiFileHash 
+log MSI (s) (A8:FC) [14:23:54:441]: Note: 1: 2262 2: Component 3: -2147287038 
+log MSI (s) (A8:FC) [14:23:54:442]: Note: 1: 2205 2:  3: File 
+log MSI (s) (A8:FC) [14:23:54:442]: Note: 1: 2205 2:  3: Control 
+log MSI (s) (A8:FC) [14:23:54:443]: Note: 1: 2205 2:  3: Error 
+log MSI (s) (A8:FC) [14:23:54:444]: Note: 1: 2262 2: AdminProperties 3: -2147287038 
+log MSI (s) (A8:FC) [14:23:54:484]: Note: 1: 2898 2: MS Sans Serif 3: MS Sans Serif 4: 0 5: 16 
+log MSI (s) (A8:FC) [14:23:54:489]: Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\MS Setup (ACME)\User Info 3: 2 
+log MSI (s) (A8:FC) [14:23:54:489]: Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\MS Setup (ACME)\User Info 3: 2 
+log MSI (s) (A8:FC) [14:23:54:489]: Note: 1: 2205 2:  3: PatchPackage 
+log MSI (s) (A8:FC) [14:23:54:491]: Note: 1: 2203 2: <path> 3: -2147287038 
+log MSI (s) (A8:FC) [14:23:54:491]: Note: 1: 2205 2:  3: LaunchCondition 
+log MSI (s) (A8:FC) [14:23:54:491]: Note: 1: 2228 2:  3: LaunchCondition 4: SELECT `Condition` FROM `LaunchCondition` 
+log MSI (s) (A8:FC) [14:23:54:491]: Note: 1: 2205 2:  3: ActionText 
+log MSI (s) (A8:FC) [14:23:54:492]: Note: 1: 2205 2:  3: ActionText 
+log MSI (s) (A8:FC) [14:23:54:494]: Note: 1: 2262 2: FeatureComponents 3: -2147287038 
+log MSI (s) (A8:FC) [14:23:54:494]: Note: 1: 2205 2:  3: File 
+log MSI (s) (A8:FC) [14:23:54:494]: Note: 1: 2205 2:  3: Patch 
+log MSI (s) (A8:FC) [14:23:54:494]: Note: 1: 2205 2:  3: PatchPackage 
+log MSI (s) (A8:FC) [14:23:54:494]: Note: 1: 2205 2:  3: MsiPatchHeaders 
+log MSI (s) (A8:FC) [14:23:54:494]: Note: 1: 2205 2:  3: File 
+log MSI (s) (A8:FC) [14:23:54:494]: Note: 1: 2205 2:  3: __MsiPatchFileList 
+log MSI (s) (A8:FC) [14:23:54:494]: Note: 1: 2205 2:  3: Media 
+log MSI (s) (A8:FC) [14:23:54:494]: Note: 1: 2228 2:  3: Media 4: SELECT `DiskId`, `LastSequence` FROM `Media` ORDER BY `DiskId`  
+log MSI (s) (A8:FC) [14:23:54:494]: Note: 1: 2205 2:  3: Patch 
+log MSI (s) (A8:FC) [14:23:54:494]: Note: 1: 2205 2:  3: ActionText 
+log MSI (s) (A8:FC) [14:23:54:495]: Note: 1: 2731 2: 0 
+log MSI (s) (A8:FC) [14:23:54:495]: Note: target paths subject to change (via custom actions or browsing)
+log MSI (s) (A8:FC) [14:23:54:495]: Note: 1: 2205 2:  3: ActionText 
+log MSI (s) (A8:FC) [14:23:54:496]: Note: 1: 2205 2:  3: Dialog 
+log MSI (s) (A8:FC) [14:23:54:496]: Note: 1: 2205 2:  3: File 
+log MSI (s) (A8:FC) [14:23:54:496]: Note: 1: 2205 2:  3: Registry 
+log MSI (s) (A8:FC) [14:23:54:496]: Note: 1: 2205 2:  3: BindImage 
+log MSI (s) (A8:FC) [14:23:54:496]: Note: 1: 2205 2:  3: ProgId 
+log MSI (s) (A8:FC) [14:23:54:496]: Note: 1: 2205 2:  3: PublishComponent 
+log MSI (s) (A8:FC) [14:23:54:496]: Note: 1: 2205 2:  3: SelfReg 
+log MSI (s) (A8:FC) [14:23:54:496]: Note: 1: 2205 2:  3: Extension 
+log MSI (s) (A8:FC) [14:23:54:496]: Note: 1: 2205 2:  3: Font 
+log MSI (s) (A8:FC) [14:23:54:496]: Note: 1: 2205 2:  3: Shortcut 
+log MSI (s) (A8:FC) [14:23:54:496]: Note: 1: 2205 2:  3: Class 
+log MSI (s) (A8:FC) [14:23:54:496]: Note: 1: 2205 2:  3: Icon 
+log MSI (s) (A8:FC) [14:23:54:496]: Note: 1: 2205 2:  3: TypeLib 
+log MSI (s) (A8:FC) [14:23:54:496]: Note: 1: 2731 2: 0 
+log MSI (s) (A8:FC) [14:23:54:496]: Note: 1: 2205 2:  3: FilesInUse 
+log MSI (s) (A8:FC) [14:23:54:500]: Note: 1: 2205 2:  3: ActionText 
+log MSI (s) (A8:FC) [14:23:54:501]: Note: 1: 2203 2: <path> 3: -2147287038 
+log MSI (s) (A8:FC) [14:23:54:501]: Note: 1: 2203 2: <path> 3: -2147287038 
+log MSI (s) (A8:FC) [14:23:54:522]: Note: 1: 2205 2:  3: ActionText 
+log MSI (s) (A8:FC) [14:23:54:522]: Note: 1: 2235 2:  3: ExtendedType 4: SELECT `Action`,`Type`,`Source`,`Target`, NULL, `ExtendedType` FROM `CustomAction` WHERE `Action` = 'CaRecord' 
+log MSI (s) (A8:FC) [14:23:54:554]: Note: 1: 2205 2:  3: ActionText 
+log MSI (s) (A8:FC) [14:23:54:554]: Note: 1: 2235 2:  3: ExtendedType 4: SELECT `Action`,`Type`,`Source`,`Target`, NULL, `ExtendedType` FROM `CustomAction` WHERE `Action` = 'CaReport' 
+log MSI (s) (A8:FC) [14:23:54:562]: Note: 1: 2205 2:  3: ActionText 
+log MSI (s) (A8:FC) [14:23:54:574]: Note: 1: 2265 2:  3: -2147287035 
+log MSI (s) (A8:FC) [14:23:54:574]: Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+log MSI (s) (A8:FC) [14:23:54:584]: Note: 1: 2265 2:  3: -2147287035 
+log MSI (s) (A8:FC) [14:23:54:584]: Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+log MSI (s) (A8:FC) [14:23:54:590]: Note: 1: 2205 2:  3: ActionText 
+log MSI (s) (A8:FC) [14:23:54:592]: Note: 1: 2235 2:  3: ExtendedType 4: SELECT `Action`,`Type`,`Source`,`Target`, NULL, `ExtendedType` FROM `CustomAction` WHERE `Action` = 'SetDefOut' 
+log MSI (s) (A8:FC) [14:23:54:592]: Note: 1: 2205 2:  3: ActionText 
+log MSI (s) (A8:FC) [14:23:54:592]: Note: 1: 2235 2:  3: ExtendedType 4: SELECT `Action`,`Type`,`Source`,`Target`, NULL, `ExtendedType` FROM `CustomAction` WHERE `Action` = 'DefOut' 
+log MSI (s) (A8:FC) [14:23:54:592]: Note: 1: 2762 
+log MSI (s) (A8:FC) [14:23:54:592]: Note: 1: 2205 2:  3: Error 
+log MSI (s) (A8:FC) [14:23:54:592]: Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 2762 
+log DEBUG: Error 2762:  Unable to schedule operation. The action must be scheduled between InstallInitialize and InstallFinalize.
+log MSI (s) (A8:FC) [14:23:54:594]: Note: 1: 2205 2:  3: Error 
+log MSI (s) (A8:FC) [14:23:54:594]: Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1709 
+log MSI (s) (A8:FC) [14:23:54:594]: Product: Minwine CA Fixture -- The installer has encountered an unexpected error installing this package. This may indicate a problem with this package. The error code is 2762. The arguments are: , , 
+log Action ended 14:23:54: DefOut. Return value 3.
+log Action ended 14:23:54: INSTALL. Return value 3.
+log MSI (s) (A8:6C) [14:23:54:608]: Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+log MSI (s) (A8:6C) [14:23:54:608]: Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+deferout Immediate absent
+deferout RbOne absent
+deferout DefOne absent
+deferout CmOne absent
+deferout RbTwo absent
+deferout DefTwo absent
+deferout DefImp absent
+deferout DefTs absent
+deferout DefFail absent
+deferout RbLate absent
+deferout CmFail absent
+deferout DefSkip absent
+deferout DefAfterSkip absent
+deferout DefOut absent
+deferout Changed absent
+failures 0

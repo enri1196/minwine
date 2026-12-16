@@ -600,6 +600,19 @@ pub enum NtRequest {
         output_length: u32,
         return_length: Option<GuestPtr<u32>>,
     },
+    /// `MinwineMsi(Handle, Operation, Input, InputLength, Output,
+    /// OutputLength, ReturnLength)` (M11, installer slice 3, D921,
+    /// `nt_types::msi`): as [`NtRequest::Http`], with
+    /// `nt_types::msi::MAX_TRANSFER`. The handle is a host package id, not
+    /// an NT handle.
+    Msi {
+        package: u64,
+        op: u32,
+        input: Vec<u8>,
+        output: GuestPtr<u8>,
+        output_length: u32,
+        return_length: Option<GuestPtr<u32>>,
+    },
     // M9 Task 16: directory change notifications (D297).
     /// `NtNotifyChangeDirectoryFile(FileHandle, Event, ApcRoutine,
     /// ApcContext, IoStatusBlock, Buffer, Length, CompletionFilter,
@@ -1628,6 +1641,29 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
             }
             Ok(NtRequest::Http {
                 object: a[0],
+                op: a[1] as u32,
+                input: if input_length == 0 { Vec::new() } else { mem.read_vec(input, input_length as usize)? },
+                output: GuestPtr::new(output),
+                output_length,
+                return_length: opt_out_ptr(a[6], 4)?,
+            })
+        }
+        // D921: msi.dll's package reads, the same checks as winhttp's.
+        Sysno::MinwineMsi => {
+            let max = nt_types::msi::MAX_TRANSFER;
+            let (input, input_length) = (a[2], a[3] as u32);
+            let (output, output_length) = (a[4], a[5] as u32);
+            if input_length > max || output_length > max {
+                return Err(NtStatus::INVALID_PARAMETER);
+            }
+            if (input == 0 && input_length != 0) || (output == 0 && output_length != 0) {
+                return Err(NtStatus::ACCESS_VIOLATION);
+            }
+            if output.checked_add(output_length as u64).is_none() {
+                return Err(NtStatus::ACCESS_VIOLATION);
+            }
+            Ok(NtRequest::Msi {
+                package: a[0],
                 op: a[1] as u32,
                 input: if input_length == 0 { Vec::new() } else { mem.read_vec(input, input_length as usize)? },
                 output: GuestPtr::new(output),

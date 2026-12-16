@@ -586,8 +586,20 @@ impl Vfs {
     fn walk(&self, root: Root, components: &[String]) -> Result<File, NtStatus> {
         let (base, skip) = self.base(root, components);
         let mut dir = base.try_clone().map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
-        for c in &components[skip..] {
-            let name = self.find(&dir, c)?.ok_or(NtStatus::OBJECT_PATH_NOT_FOUND)?;
+        for (i, c) in components[skip..].iter().enumerate() {
+            let name = match self.find(&dir, c)? {
+                Some(name) => name,
+                // A folder the System32 overlay lacks, from the prefix's own
+                // System32 (D928).
+                None if i == 0 => {
+                    let own =
+                        self.prefix_system32(root, &components[..skip + 1]).ok_or(NtStatus::OBJECT_PATH_NOT_FOUND)?;
+                    let name = self.find(&own, c)?.ok_or(NtStatus::OBJECT_PATH_NOT_FOUND)?;
+                    dir = own;
+                    name
+                }
+                None => return Err(NtStatus::OBJECT_PATH_NOT_FOUND),
+            };
             let fd = sys::fs::open_at(dir.as_fd(), &name, O_RDONLY | O_DIRECTORY, 0)
                 .map_err(|e| host_status(&e, NtStatus::OBJECT_PATH_NOT_FOUND))?;
             dir = File::from(fd);
@@ -660,14 +672,30 @@ impl Vfs {
             }
             None => self.find(parent_dir.file(), last)?,
         };
-        // A name the System32 overlay lacks, from the prefix's own System32
-        // (D859); a new file still goes to the overlay, as before.
-        if existing.is_none()
-            && let Some(dir) = self.prefix_system32(*root, components)
-            && let Some(name) = self.find(&dir, last)?
+        // Under the System32 overlay, a name the overlay lacks is the prefix's
+        // own (D859), and a change to a name directly in System32 is made in
+        // the prefix's own System32, never in the overlay (D928): a new name
+        // is created there, and the overlay's file is first copied there.
+        let changes = mode.write || truncates || mode.keep_name;
+        if (existing.is_none() || changes)
+            && let Some(own) = self.prefix_system32(*root, components)
         {
-            parent_dir = Dir::Owned(dir);
-            existing = Some(name);
+            match (existing.take(), self.find(&own, last)?) {
+                (_, Some(name)) => {
+                    probe = None;
+                    parent_dir = Dir::Owned(own);
+                    existing = Some(name);
+                }
+                (None, None) => parent_dir = Dir::Owned(own),
+                (Some(name), None) if mode.disposition == FILE_CREATE => existing = Some(name),
+                (Some(name), None) => {
+                    probe = None;
+                    Self::copy_up(parent_dir.file(), &name, &own, last.as_bytes(), !truncates)?;
+                    self.names.lock().unwrap_or_else(|p| p.into_inner()).clear();
+                    parent_dir = Dir::Owned(own);
+                    existing = Some(last.as_bytes().to_vec());
+                }
+            }
         }
         let parent = parent_dir.file();
         let keep = |parent: &File, name: &[u8]| -> Option<HostName> {
@@ -788,6 +816,47 @@ impl Vfs {
         Ok(Opened { file, meta, is_dir: false, information, host })
     }
 
+    /// Copy the overlay's regular file `from_name` (in `from`) into the
+    /// prefix's System32 `to` as `name`, before an open changes it (D928):
+    /// its bytes, or none when the open replaces them (`content` false). The
+    /// copy is written under a private name and linked in, so another
+    /// opener sees all of it or none; one already there is kept.
+    fn copy_up(from: &File, from_name: &[u8], to: &File, name: &[u8], content: bool) -> Result<(), NtStatus> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let src = sys::fs::open_at(from.as_fd(), from_name, O_RDONLY | O_NONBLOCK, 0)
+            .map_err(|e| host_status(&e, NtStatus::OBJECT_NAME_NOT_FOUND))?;
+        let mut src = File::from(src);
+        if !metadata(&src)?.is_file() {
+            return Err(NtStatus::ACCESS_DENIED);
+        }
+        let temp = format!(".minwine-copy-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+        let fd = sys::fs::open_at(to.as_fd(), temp.as_bytes(), O_CREAT | O_EXCL | O_WRONLY, 0o666)
+            .map_err(|e| host_status(&e, NtStatus::OBJECT_PATH_NOT_FOUND))?;
+        let mut dst = File::from(fd);
+        let copied = if content { io::copy(&mut src, &mut dst).map(|_| ()) } else { Ok(()) };
+        let linked = copied.and_then(|()| match sys::fs::link_in(to.as_fd(), temp.as_bytes(), to.as_fd(), name) {
+            Err(e) if e.raw_os_error() == Some(sys::fs::EEXIST) => Ok(()),
+            r => r,
+        });
+        let _ = sys::fs::unlink_in(to.as_fd(), temp.as_bytes(), false);
+        linked.map_err(|e| host_status(&e, NtStatus::DISK_FULL))
+    }
+
+    /// The directory a rename or link to `components` makes its name in:
+    /// the prefix's own System32 for a name directly in an overlaid
+    /// System32 (D928), else the walked parent. Without `replace`, a name
+    /// the overlay has is a collision there too.
+    fn target_parent(&self, root: Root, components: &[String], replace: bool) -> Result<File, NtStatus> {
+        let Some((last, parents)) = components.split_last() else { return Err(NtStatus::ACCESS_DENIED) };
+        let walked = self.walk(root, parents)?;
+        let Some(own) = self.prefix_system32(root, components) else { return Ok(walked) };
+        if !replace && self.find(&walked, last)?.is_some() {
+            return Err(NtStatus::OBJECT_NAME_COLLISION);
+        }
+        Ok(own)
+    }
+
     /// The metadata of `path` (a [`NtPath::File`]) without opening it for
     /// I/O.
     pub fn stat(&self, path: &NtPath) -> Result<sys::fs::Stat, NtStatus> {
@@ -880,8 +949,8 @@ impl Vfs {
         if self.overlay_root(*root, components) {
             return Err(NtStatus::ACCESS_DENIED);
         }
-        let Some((last, parents)) = components.split_last() else { return Err(NtStatus::ACCESS_DENIED) };
-        let parent = self.walk(*root, parents)?;
+        let Some(last) = components.last() else { return Err(NtStatus::ACCESS_DENIED) };
+        let parent = self.target_parent(*root, components, replace)?;
         // An existing target keeps the spelling it has on the host.
         let name = self.find(&parent, last)?.unwrap_or_else(|| last.as_bytes().to_vec());
         self.names.lock().unwrap_or_else(|p| p.into_inner()).clear();
@@ -908,8 +977,8 @@ impl Vfs {
         if self.overlay_root(*root, components) {
             return Err(NtStatus::ACCESS_DENIED);
         }
-        let Some((last, parents)) = components.split_last() else { return Err(NtStatus::ACCESS_DENIED) };
-        let parent = self.walk(*root, parents)?;
+        let Some(last) = components.last() else { return Err(NtStatus::ACCESS_DENIED) };
+        let parent = self.target_parent(*root, components, replace)?;
         let existing = self.find(&parent, last)?;
         let link_status = |e: std::io::Error| match e.raw_os_error() {
             Some(sys::fs::EEXIST) => NtStatus::OBJECT_NAME_COLLISION,
@@ -945,13 +1014,16 @@ impl Vfs {
         let Some((last, parents)) = components.split_last().filter(|_| !self.overlay_root(*root, components)) else {
             return Err(NtStatus::ACCESS_DENIED);
         };
-        let parent = self.walk(*root, parents)?;
-        let name = self.find(&parent, last)?.ok_or(NtStatus::ACCESS_DENIED)?;
-        let m = sys::fs::lstat_in(parent.as_fd(), &name).map_err(|_| NtStatus::ACCESS_DENIED)?;
-        if (m.dev(), m.ino()) != id {
-            return Err(NtStatus::ACCESS_DENIED);
+        // The overlay's name, then the prefix's own System32 (D859, D928).
+        let own = self.prefix_system32(*root, components);
+        for parent in std::iter::once(self.walk(*root, parents)?).chain(own) {
+            let Some(name) = self.find(&parent, last)? else { continue };
+            let m = sys::fs::lstat_in(parent.as_fd(), &name).map_err(|_| NtStatus::ACCESS_DENIED)?;
+            if (m.dev(), m.ino()) == id {
+                return Ok(HostName { parent, name });
+            }
         }
-        Ok(HostName { parent, name })
+        Err(NtStatus::ACCESS_DENIED)
     }
 
     /// Is the directory open as `dir` empty?
@@ -1185,13 +1257,14 @@ mod tests {
         assert_eq!(vfs.stat(&sys("mfc140u.dll")).unwrap().len(), 3);
         assert_eq!(vfs.stat(&sys("absent.dll")).unwrap_err(), NtStatus::OBJECT_NAME_NOT_FOUND);
         assert_eq!(vfs.open(&sys("absent.dll"), &mode(FILE_OPEN)).unwrap_err(), NtStatus::OBJECT_NAME_NOT_FOUND);
-        // A new file still goes to the overlay; a deeper path is not looked up.
+        // A new file goes to the prefix (D928); so does a folder, and a
+        // path below it is found there.
         vfs.open(&sys("new.txt"), &mode(FILE_CREATE)).unwrap();
-        assert!(d.join("sys32/new.txt").is_file() && !d.join("c/windows/system32/new.txt").exists());
+        assert!(!d.join("sys32/new.txt").exists() && d.join("c/windows/system32/new.txt").is_file());
         std::fs::create_dir_all(d.join("c/windows/system32/sub")).unwrap();
         std::fs::write(d.join("c/windows/system32/sub/x.dll"), b"x").unwrap();
         let deep = file(Root::C, &["Windows", "System32", "sub", "x.dll"]);
-        assert_eq!(vfs.open(&deep, &mode(FILE_OPEN)).unwrap_err(), NtStatus::OBJECT_PATH_NOT_FOUND);
+        assert_eq!(content(vfs.open(&deep, &mode(FILE_OPEN)).unwrap()), "x");
         // The listing: the overlay's names, then the prefix's others, in
         // NTFS order; a hidden name stays hidden (the open is checked first).
         vfs.hide_system32(vec!["nvapi64.dll".into()]);
@@ -1201,6 +1274,7 @@ mod tests {
         vfs.add_prefix_system32(&dir, &mut listed).unwrap();
         let names: Vec<&str> = listed.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, ["kernel32.dll", "mfc140u.dll", "new.txt", "nvapi64.dll", "sub"]);
+        assert!(!listed.iter().any(|e| e.name.starts_with(".minwine")));
         let mut other = Vec::new();
         vfs.add_prefix_system32(&file(Root::C, &["Windows"]), &mut other).unwrap();
         assert!(other.is_empty());
@@ -1210,6 +1284,116 @@ mod tests {
         let mut none = Vec::new();
         plain.add_prefix_system32(&dir, &mut none).unwrap();
         assert!(none.is_empty());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Under an overlay, every change to a name directly in System32 is made
+    /// in the prefix's own System32 and none in the overlay (D928); reads
+    /// still find the overlay's file first (D859).
+    #[test]
+    fn changes_to_an_overlaid_system32_go_to_the_prefix() {
+        use nt_types::file::created::*;
+        use nt_types::file::disposition::*;
+        use std::io::{Read, Write};
+        let d = std::env::temp_dir().join(format!("minwine-vfs-sys32-writes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("c/windows/system32")).unwrap();
+        std::fs::create_dir_all(d.join("sys32")).unwrap();
+        std::fs::create_dir_all(d.join("c/temp")).unwrap();
+        for n in ["msvcp140_2.dll", "keep.dll", "gone.dll", "edit.dll", "taken.dll"] {
+            std::fs::write(d.join("sys32").join(n), b"minwine").unwrap();
+        }
+        let overlay_before: Vec<_> =
+            std::fs::read_dir(d.join("sys32")).unwrap().map(|e| e.unwrap().file_name()).collect();
+        let mode = |disposition, read, write, keep_name| OpenMode {
+            disposition,
+            directory: false,
+            non_directory: false,
+            read,
+            write,
+            keep_name,
+        };
+        let content = |o: &Opened| {
+            let mut s = String::new();
+            (&o.file).read_to_string(&mut s).unwrap();
+            s
+        };
+        let sys = |n: &str| file(Root::C, &["Windows", "System32", n]);
+        let prefix = |n: &str| d.join("c/windows/system32").join(n);
+        let vfs = Vfs::new(&Roots { drive_c: &d.join("c"), system32: Some(&d.join("sys32")), work: None }).unwrap();
+
+        // CREATE_ALWAYS over an overlay name: an empty copy in the prefix,
+        // overwritten (the name existed); the overlay's file is untouched.
+        let o = vfs.open(&sys("MSVCP140_2.dll"), &mode(FILE_OVERWRITE_IF, false, true, false)).unwrap();
+        assert_eq!(o.information, FILE_OVERWRITTEN);
+        (&o.file).write_all(b"microsoft").unwrap();
+        assert_eq!(std::fs::read(prefix("MSVCP140_2.dll")).unwrap(), b"microsoft");
+        assert_eq!(std::fs::read(d.join("sys32/msvcp140_2.dll")).unwrap(), b"minwine");
+        // A read still finds the overlay's file.
+        let o = vfs.open(&sys("msvcp140_2.dll"), &mode(FILE_OPEN, true, false, false)).unwrap();
+        assert_eq!(content(&o), "minwine");
+        // A second change opens the prefix's copy (either spelling).
+        let o = vfs.open(&sys("msvcp140_2.dll"), &mode(FILE_OPEN, true, true, false)).unwrap();
+        assert_eq!(content(&o), "microsoft");
+
+        // A write open in place copies the overlay's bytes first.
+        let o = vfs.open(&sys("edit.dll"), &mode(FILE_OPEN, true, true, false)).unwrap();
+        assert_eq!((o.information, content(&o)), (FILE_OPENED, "minwine".to_string()));
+        assert!(prefix("edit.dll").is_file());
+
+        // A DELETE-access open names the prefix's copy, so the unlink the NT
+        // layer makes through it leaves the overlay alone.
+        let o = vfs.open(&sys("gone.dll"), &mode(FILE_OPEN, false, false, true)).unwrap();
+        let host = o.host.unwrap();
+        assert_eq!(host.name, b"gone.dll");
+        sys::fs::unlink_in(host.parent.as_fd(), &host.name, false).unwrap();
+        assert!(d.join("sys32/gone.dll").is_file() && !prefix("gone.dll").exists());
+
+        // A read-only open with an opening-or-creating disposition changes
+        // nothing; FILE_CREATE of an overlay name collides.
+        vfs.open(&sys("keep.dll"), &mode(FILE_OPEN_IF, true, false, false)).unwrap();
+        assert!(!prefix("keep.dll").exists());
+        assert_eq!(
+            vfs.open(&sys("keep.dll"), &mode(FILE_CREATE, true, true, false)).unwrap_err(),
+            NtStatus::OBJECT_NAME_COLLISION
+        );
+
+        // A rename into System32: to the prefix; onto an overlay name only
+        // with replace.
+        std::fs::write(d.join("c/temp/a.tmp"), b"a").unwrap();
+        let from = |n: &str| HostName { parent: File::open(d.join("c/temp")).unwrap(), name: n.as_bytes().to_vec() };
+        let moved = vfs.rename(&from("a.tmp"), &sys("concrt140.dll"), false).unwrap();
+        assert_eq!(moved.name, b"concrt140.dll");
+        assert_eq!(std::fs::read(prefix("concrt140.dll")).unwrap(), b"a");
+        std::fs::write(d.join("c/temp/b.tmp"), b"b").unwrap();
+        assert_eq!(vfs.rename(&from("b.tmp"), &sys("taken.dll"), false).unwrap_err(), NtStatus::OBJECT_NAME_COLLISION);
+        vfs.rename(&from("b.tmp"), &sys("taken.dll"), true).unwrap();
+        assert_eq!(std::fs::read(prefix("taken.dll")).unwrap(), b"b");
+        // A hard link too.
+        std::fs::write(d.join("c/temp/l.tmp"), b"l").unwrap();
+        vfs.link(&from("l.tmp"), &sys("linked.dll"), false).unwrap();
+        assert!(prefix("linked.dll").is_file() && !d.join("sys32/linked.dll").exists());
+        // The name of a prefix copy opened without keeping it is found.
+        let id = |p: &std::path::Path| {
+            let m = std::fs::metadata(p).unwrap();
+            (m.dev(), m.ino())
+        };
+        assert_eq!(vfs.host_name(&sys("edit.dll"), id(&prefix("edit.dll"))).unwrap().name, b"edit.dll");
+        assert_eq!(vfs.host_name(&sys("keep.dll"), id(&d.join("sys32/keep.dll"))).unwrap().name, b"keep.dll");
+        assert_eq!(vfs.host_name(&sys("keep.dll"), (0, 0)).unwrap_err(), NtStatus::ACCESS_DENIED);
+
+        // The overlay holds exactly what it held, and no private name is left.
+        let mut after: Vec<_> = std::fs::read_dir(d.join("sys32")).unwrap().map(|e| e.unwrap().file_name()).collect();
+        let mut before = overlay_before;
+        after.sort();
+        before.sort();
+        assert_eq!(after, before);
+        for e in std::fs::read_dir(d.join("sys32")).unwrap() {
+            assert_eq!(std::fs::read(e.unwrap().path()).unwrap(), b"minwine");
+        }
+        assert!(
+            !std::fs::read_dir(prefix("")).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().starts_with('.'))
+        );
         std::fs::remove_dir_all(d).unwrap();
     }
 

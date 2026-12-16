@@ -229,6 +229,7 @@ a retired number stays as a `reserved (retired <name>)` row.
 | 173 | NtAllocateVirtualMemoryEx | Local | 7 |
 | 174 | NtQuerySecurityObject | Broker | 5 |
 | 175 | NtSetSecurityObject | Broker | 3 |
+| 176 | MinwineMsi | Broker | 7 |
 
 Number 162 (`MinwineSteam`, D787) is retired (D837): it is not in the
 table, decodes as unknown, and is never reused.
@@ -723,6 +724,7 @@ each DLL's `build.rs`.
 | uiautomationcore.dll (M11, D858) | `0x3FF8_4100_0000` |
 | cryptsp.dll (M11, D880) | `0x3FF8_4200_0000` |
 | imagehlp.dll (M11, D884) | `0x3FF8_4300_0000` |
+| msi.dll (M11, D924) | `0x3FF8_4400_0000` |
 
 One guest program is built with the DLLs: `steam.exe` (M11, D837), with a
 preferred base of `0x1_4000_0000`, a program's usual base. It is a console
@@ -1012,7 +1014,12 @@ host symlinks and case-insensitive component lookup. --system32 and --work-dir
 retain explicit C: development overlays. Under --system32, a name directly in
 `C:\Windows\System32` that the overlay lacks opens, stats and lists from the
 prefix's own `drive_c/Windows/System32`; the overlay wins for every name it
-has, and new files go to the overlay (D859). Default image/current-directory names
+has (D859). A change to a name directly in `C:\Windows\System32` is made in
+the prefix's own System32, never in the overlay (D928): a new file or folder
+is created there; an overlay file opened for writing, superseding,
+overwriting or `DELETE` is first copied there; a rename or hard link to such
+a name lands there. A first folder below System32 the overlay lacks is
+walked from the prefix's System32. Default image/current-directory names
 are C: paths when inside drive_c and Z: paths otherwise. The command line,
 process parameters, PEB/LDR full names and DLL application search use those
 same paths. Current-directory storage retains its existing 260-unit bound;
@@ -3502,6 +3509,77 @@ table logic is `pe_core::certificates`):
 - The handle's file pointer is put back before each call returns. The
   rest of imagehlp is absent (D54).
 
+## M11 msi.dll (D924)
+
+A guest DLL at the base in the table above, over `176 MinwineMsi` (the
+section on msi.dll's package reads). It imports the heap functions from
+ntdll, and `CreateFileW`, `CloseHandle`, `MultiByteToWideChar` and
+`WideCharToMultiByte` from kernelbase. Slice 3c exports the read-only
+database API, by name only:
+- `MsiOpenDatabase`, `MsiDatabaseOpenView`, `MsiDatabaseGetPrimaryKeys`,
+  `MsiDatabaseIsTablePersistent`, `MsiRecordGetString`,
+  `MsiRecordSetString`, `MsiGetSummaryInformation` and
+  `MsiSummaryInfoGetProperty`, each in its W and A forms;
+- `MsiGetDatabaseState`, `MsiViewExecute`, `MsiViewFetch`, `MsiViewClose`
+  and `MsiViewGetColumnInfo`;
+- `MsiCreateRecord`, `MsiRecordGetFieldCount`, `MsiRecordIsNull`,
+  `MsiRecordDataSize`, `MsiRecordGetInteger`, `MsiRecordSetInteger`,
+  `MsiRecordReadStream` and `MsiRecordClearData`;
+- `MsiCloseHandle` and `MsiCloseAllHandles`.
+
+The rest of msi is absent (D54).
+
+- **Handles** are small integers from 1, in one table of 4096 for
+  databases, views, records and summary information. They are not the
+  addresses guest-common's table hands out, since an `MSIHANDLE` is 32
+  bits. A database holds its host package id. The package is closed on
+  the host when the last handle that needs it closes: the database, a
+  view, or a record with a stream field.
+- **Read-only** (D924). `szPersist` must be `MSIDBOPEN_READONLY`, with or
+  without `MSIDBOPEN_PATCHFILE` (16 in the W form, 32 in the A form).
+  Every write mode, and an output path, is `ERROR_CALL_NOT_IMPLEMENTED`
+  with a log line. A file that does not open, or is no package, is
+  `ERROR_OPEN_FAILED`.
+- **Views.** `MsiDatabaseOpenView` sends PREPARE. A BAD_QUERY or NO_TABLE
+  answer is `ERROR_BAD_QUERY_SYNTAX`. `MsiViewExecute` sends EXECUTE with
+  the record's fields 1 to n as the n markers' values; a missing field, or
+  no record, is null. `MsiViewFetch` sends FETCH for one row at a time.
+- **Strings** cross as UTF-8. The A forms convert through `CP_ACP`.
+  `MsiRecordGetString` and `MsiSummaryInfoGetProperty` follow Learn's
+  `ERROR_MORE_DATA` protocol.
+
+## M11 msi.dll's install API and msiexec.exe (D925, D926, D927)
+
+Slice 3d adds no NT call. The install runs in the calling process, over
+the package reads of `176 MinwineMsi` (COLUMNS, ROWS, FILE and SUMMARY)
+and kernelbase's registry, file, version, environment and system
+information calls, which msi.dll now also imports.
+
+- **Exports**, by name only, W and A unless noted: `MsiInstallProduct`,
+  `MsiConfigureProduct`, `MsiConfigureProductEx`, `MsiEnableLog`,
+  `MsiQueryProductState`, `MsiGetProductInfo`, `MsiEnumProducts`,
+  `MsiEnumRelatedProducts`, and `MsiSetInternalUI` (one form). The session
+  API (`MsiOpenPackage`, `MsiDoAction`) stays absent (D54).
+- **Registration** is D926's per-machine layout under
+  `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion` (`Uninstall`,
+  `Installer\UserData\S-1-5-18`) and `HKLM\SOFTWARE\Classes\Installer`. The
+  package is cached as `%WindowsFolder%Installer\<8 hex digits>.msi`. A
+  per-user install fails with 1603.
+- **No UI.** Every install runs at `INSTALLUILEVEL_NONE`; `MsiSetInternalUI`
+  keeps and returns levels. `MsiEnableLog`'s file is UTF-16 with a
+  byte-order mark.
+- **One install per process** at a time; a second is
+  `ERROR_INSTALL_ALREADY_RUNNING`.
+- **`msiexec.exe`** (`guest-dlls/msiexec`, image base `0x1_4000_0000`, beside
+  the DLLs in System32) imports kernelbase and msi.dll. It takes `/i`,
+  `/package`, `/x`, `/uninstall` (a package or a product code, also
+  `/I{code}`), `/quiet`, `/passive`, `/q[n|b|r|f]`, the restart options,
+  `/l…` and `/log`, and `PROPERTY=VALUE`. Its exit code is the install's;
+  `ERROR_INVALID_COMMAND_LINE` for a line it does not take,
+  `ERROR_INSTALL_PACKAGE_OPEN_FAILED` for a missing package,
+  `ERROR_CALL_NOT_IMPLEMENTED` for `/a`, `/j`, `/p`, `/f`, `/update`, `/y`
+  and `/z`.
+
 ## M9 Winsock (D749)
 
 - **ws2_32.dll** (`guest-dlls/ws2_32`, base in the table above) imports
@@ -5932,3 +6010,85 @@ Two diagnostics, off unless minwine's host environment sets them.
 - **`TEB.CurrentLocale`** (x64 offset 0x108, the phnt name): the thread
   locale `GetThreadLocale` reads and `SetThreadLocale` writes. The loader
   sets it to 0x409 in every new TEB (`Teb::DEFAULT_LOCALE`).
+
+## M11 msi.dll's package reads (D921, D923, D924)
+
+Installer slice 3 (D874, D920, D921): msi.dll runs an install in the
+guest, and the host only reads the package, through `crates/msi-package`.
+The wire format is `nt_types::msi`; its values are minwine's own, and no
+Windows layout crosses. ntdll does not export the call: msi.dll enters
+the gate directly, as winhttp does with `MinwineHttp`.
+
+- **`176 MinwineMsi(Handle, Operation, Input, InputLength, Output,
+  OutputLength, ReturnLength)`**, Broker class, the shape and checks of
+  `MinwineHttp`. `Handle` is a host package id (never reused, the first
+  1), not an NT handle, or 0 for OPEN. Input and output are each at most
+  `MAX_TRANSFER` (1 MiB); more is `STATUS_INVALID_PARAMETER`, and a NULL
+  or unmapped buffer `STATUS_ACCESS_VIOLATION`. The upper halves of
+  `Operation` and the two lengths are ignored.
+- **Operations** (`nt_types::msi::op`). Every answer of an operation that
+  ran starts with an `Outcome` (8 bytes: a `reason`, then 0). Strings are
+  UTF-8, each after its `u32` length.
+  - 1 OPEN: input the `u64` NT handle of the package file; output the
+    `u64` id after an OK outcome.
+  - 2 SUMMARY: a `SummaryHeader` (8: the package type, 1 installer, 2
+    patch, 3 transform; the count), then a `SummaryEntry` (16: `PID_*`, the
+    `VT_*` of 2 I2, 3 I4, 30 LPSTR or 64 FILETIME, the value or the
+    string's length) per property, each LPSTR followed by its bytes.
+  - 3 TABLES: a `u32` count, then the table names.
+  - 4 COLUMNS: input a table name; a `u32` count, then a `ColumnRecord`
+    (16: kind 1 INT16, 2 INT32, 3 STRING, 4 BINARY; flags 1 NULLABLE, 2
+    PRIMARY_KEY, 4 LOCALIZABLE; a string's width; the name's length) per
+    column, each followed by its name.
+  - 5 ROWS: input a `RowsRequest` (8: the first row, the most rows, 0
+    for as many as fit) then a table name; a `RowsHeader` (8: the table's
+    rows, the rows that follow), then per value a `ValueHeader` (8: tag 0
+    NULL, 1 INT with its bits, 2 STRING or 3 STREAM with the length of the
+    bytes that follow). A stream column's value is the stream's name: the
+    table name and the row's primary keys, joined by `.`.
+  - 6 STREAM: input a `Chunk` (8: the offset) then a stream name; a
+    `ChunkHeader` (8: the whole size), then the bytes from the offset, as
+    many as fit.
+  - 7 FILE: input a `FileRequest` (24: the offset; the NT handle of an
+    external cabinet, or 0 for the package's stream of that name; the
+    lengths of the cabinet name and of the File key), the cabinet name,
+    the key; the answer is STREAM's, for that file of the cabinet.
+  - 8 CLOSE: the outcome alone. The package's views go with it.
+  - 9 PREPARE (D923): input the SQL of a view as the only string; a
+    `ViewHeader` (16: the view id, from 1 per package and never reused;
+    the number of `?` markers; the column count; 0), then a
+    `ColumnRecord` and name per selected column. A query outside the
+    documented SELECT form answers BAD_QUERY with a detail (1 SYNTAX, 2
+    NO_COLUMN, 3 AMBIGUOUS, 4 TYPE, 5 TOO_MANY_OPERATIONS); a table the
+    package lacks NO_TABLE. A refused query takes no id.
+  - 10 EXECUTE: input an `ExecuteRequest` (8: the view id; the value
+    count, exactly the markers), then that many `ValueHeader` values (tag
+    0 NULL, 1 INT or 2 STRING with its bytes), in the markers' order; a
+    `u32` row count. It runs the view afresh each time. A result past
+    2^22 rows answers UNSUPPORTED.
+  - 11 FETCH: input a `FetchRequest` (16: the view id, the first row, the
+    most rows, 0); ROWS' answer, over the view's rows and selected
+    columns. A view not executed is `STATUS_INVALID_PARAMETER`.
+  - 12 FINISH: input the `u32` view id; the outcome alone.
+- **Reasons** (`nt_types::msi::reason`) are what the package lacks, for
+  msi.dll to turn into its API's error: 0 OK, 1 NOT_PACKAGE, 2 NO_TABLE,
+  3 NO_STREAM, 4 NO_FILE, 5 CORRUPT, 6 UNSUPPORTED (a spanned cabinet, or
+  a compression other than none or MSZIP, D885; a view past the row
+  limit), 7 BAD_QUERY (with its detail in the outcome's second word).
+- **NT statuses** mean the call was wrong: an unknown operation, a
+  handle other than 0 for OPEN, or malformed input
+  `STATUS_INVALID_PARAMETER`; an unknown or closed id, package or view,
+  `STATUS_INVALID_HANDLE`; an output too short for the answer, or for one
+  row of ROWS, `STATUS_BUFFER_TOO_SMALL` with the length needed in
+  `ReturnLength` and nothing else written (OPEN then takes no id).
+  `ReturnLength` otherwise gets the answer's length.
+- **Files through the guest's handles.** A package or external cabinet is
+  read whole through an NT file handle the guest opened, so its open
+  decides what can be read. The handle is checked as `NtReadFile` checks
+  it: NULL, closed or unknown `STATUS_INVALID_HANDLE`, a pseudo-handle
+  `STATUS_OBJECT_TYPE_MISMATCH`, a std stream or device
+  `STATUS_INVALID_DEVICE_REQUEST`, no `FILE_READ_DATA`
+  `STATUS_ACCESS_DENIED`, a directory `STATUS_FILE_IS_A_DIRECTORY`. The
+  guest may close its handle once OPEN answers. The host keeps the
+  package's bytes, the last stream read and the files of the last
+  cabinet, decompressed whole at its first FILE.

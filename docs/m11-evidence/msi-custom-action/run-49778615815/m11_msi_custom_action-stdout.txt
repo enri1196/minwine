@@ -1,0 +1,54 @@
+check skip-succeeds fail
+skip returned 1603
+log MSI (s) (04:50) [10:56:38:375]: Note: 1: 2203 2: <path> 3: -2147287038 
+log MSI (s) (04:50) [10:56:38:375]: Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer 3: 2 
+log MSI (s) (04:50) [10:56:38:377]: Note: 1: 2262 2: DigitalSignature 3: -2147287038 
+log MSI (s) (04:50) [10:56:38:385]: Note: 1: 2205 2:  3: File 
+log MSI (s) (04:50) [10:56:38:385]: Note: 1: 2205 2:  3: MsiFileHash 
+log MSI (s) (04:50) [10:56:38:385]: Note: 1: 2262 2: Component 3: -2147287038 
+log MSI (s) (04:50) [10:56:38:386]: Note: 1: 2205 2:  3: File 
+log MSI (s) (04:50) [10:56:38:387]: Note: 1: 2205 2:  3: Control 
+log MSI (s) (04:50) [10:56:38:387]: Note: 1: 2205 2:  3: Error 
+log MSI (s) (04:50) [10:56:38:387]: Note: 1: 2262 2: AdminProperties 3: -2147287038 
+log MSI (s) (04:50) [10:56:38:409]: Note: 1: 2898 2: MS Sans Serif 3: MS Sans Serif 4: 0 5: 16 
+log MSI (s) (04:50) [10:56:38:414]: Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\MS Setup (ACME)\User Info 3: 2 
+log MSI (s) (04:50) [10:56:38:414]: Note: 1: 1402 2: HKEY_CURRENT_USER\Software\Microsoft\MS Setup (ACME)\User Info 3: 2 
+log MSI (s) (04:50) [10:56:38:414]: Note: 1: 2205 2:  3: PatchPackage 
+log MSI (s) (04:50) [10:56:38:414]: Note: 1: 2203 2: <path> 3: -2147287038 
+log MSI (s) (04:50) [10:56:38:414]: Note: 1: 2205 2:  3: LaunchCondition 
+log MSI (s) (04:50) [10:56:38:414]: Note: 1: 2228 2:  3: LaunchCondition 4: SELECT `Condition` FROM `LaunchCondition` 
+log MSI (s) (04:50) [10:56:38:418]: Note: 1: 2205 2:  3: ActionText 
+log MSI (s) (04:50) [10:56:38:418]: Note: 1: 2205 2:  3: ActionText 
+log MSI (s) (04:50) [10:56:38:420]: Note: 1: 2728 2: Feature 
+log MSI (s) (04:50) [10:56:38:420]: Note: 1: 2205 2:  3: Error 
+log MSI (s) (04:50) [10:56:38:420]: Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 2728 
+log DEBUG: Error 2728:  Table definition error: Feature
+log MSI (s) (04:50) [10:56:38:420]: Note: 1: 2205 2:  3: Error 
+log MSI (s) (04:50) [10:56:38:420]: Note: 1: 2228 2:  3: Error 4: SELECT `Message` FROM `Error` WHERE `Error` = 1709 
+log MSI (s) (04:50) [10:56:38:420]: Product: Minwine CA Fixture -- The installer has encountered an unexpected error installing this package. This may indicate a problem with this package. The error code is 2728. The arguments are: Feature, , 
+log Action ended 10:56:38: CostInitialize. Return value 3.
+log Action ended 10:56:38: INSTALL. Return value 3.
+log MSI (s) (04:BC) [10:56:38:424]: Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+log MSI (s) (04:BC) [10:56:38:424]: Note: 1: 1402 2: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Installer\Rollback\Scripts 3: 2 
+check skip-report-not-run pass
+check fail-1603 pass
+check fail-report-not-run pass
+check run-succeeds fail
+check run-property-round-trip fail
+check run-mode-not-scheduled fail
+check run-language fail
+check run-active-database fail
+check run-no-registration pass
+check exe-succeeds fail
+check exe-binary-ran fail
+check exe-binary-current-directory fail
+check exe-continue-ignores-exit-code fail
+check exe-async-waited-for fail
+check exe-no-wait-not-waited-for pass
+check exe-property-path fail
+check exe-directory-working-directory fail
+check exe-no-wait-ran fail
+check exe-fail-1603 pass
+check async-fail-1603 pass
+check async-fail-later-action-ran fail
+failures 15

@@ -802,7 +802,7 @@ mod tests {
     }
 
     #[test]
-    fn a_security_descriptor_is_an_xattr_of_any_size() {
+    fn a_security_descriptor_is_an_xattr_up_to_the_filesystems_room() {
         let d = scratch("security-xattr");
         let dir = std::fs::File::open(&d).unwrap();
         assert_eq!(security_xattr(dir.as_fd()), None);
@@ -811,9 +811,20 @@ mod tests {
             r => r.unwrap(),
         }
         assert_eq!(security_xattr(dir.as_fd()).as_deref(), Some(&b"small"[..]));
+        // Past a page: kept and read back in full where the filesystem has
+        // room (btrfs, XFS), refused as too large where it has not (ext4's
+        // one block). The NT layer stores a refused one elsewhere (D937).
         let big: Vec<u8> = (0..5000u32).map(|i| i as u8).collect();
-        set_security_xattr(dir.as_fd(), &big).unwrap();
-        assert_eq!(security_xattr_at(&d), Some(big), "past a page, by path");
+        match set_security_xattr(dir.as_fd(), &big) {
+            Ok(()) => assert_eq!(security_xattr_at(&d), Some(big), "past a page, by path"),
+            Err(e) => {
+                assert!(matches!(e.raw_os_error(), Some(ENOSPC | 7)), "ENOSPC or E2BIG: {e}");
+                assert_eq!(security_xattr(dir.as_fd()).as_deref(), Some(&b"small"[..]), "unchanged");
+            }
+        }
+        // Over the kernel's 64 KiB cap, every filesystem refuses it.
+        let huge = vec![0u8; 65537];
+        assert_eq!(set_security_xattr(dir.as_fd(), &huge).unwrap_err().raw_os_error(), Some(7), "E2BIG");
         std::fs::remove_dir_all(&d).unwrap();
     }
 

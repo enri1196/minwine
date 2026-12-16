@@ -859,6 +859,7 @@ fn unknown_and_local_calls_fail_closed() {
 }
 
 mod inherit;
+mod m11_msi;
 mod m11_reparse;
 mod m11_sysinfo;
 mod m4;

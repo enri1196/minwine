@@ -1,0 +1,10 @@
+[package]
+name = "msi-engine"
+description = "The Windows Installer engine's pure rules (M11, installer slice 3b, D921, D922): conditional statements, formatted text, command-line properties, directory resolution, feature and component costing, and the order of the sequence tables. no_std without alloc: the guest msi.dll owns the tables and the properties, and the engine reads them through traits. Shared with guest-dlls/msi and tested on the host against Microsoft's documentation of each grammar."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

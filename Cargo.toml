@@ -44,6 +44,19 @@ zune-png = { version = "=0.5.2", default-features = false }
 # this version, made a direct dependency of crates/redist. No defaults (no
 # zlib or gzip wrappers).
 zune-inflate = { version = "=0.2.54", default-features = false }
+# MSI packages (D885, D920): the msi crate reads a Windows Installer
+# database through cfb (OLE compound files), host-only, in crates/msi-package.
+# Its cabinets go through crates/redist's reader, not a second parser.
+msi = "=0.11.1"
+# MSI SQL (D923): sqlparser parses a view's SELECT on the host, in
+# crates/msi-package; msi-package evaluates it. No defaults: no
+# `recursive-protection` (the recursive and stacker crates); the parser's
+# own recursion limit bounds depth. Its one dependency, log, is in the lock.
+sqlparser = { version = "=0.64.0", default-features = false, features = ["std"] }
+# The package code of msi-package's install fixture (D925): uuid is already in
+# the msi crate's closure (docs/dependencies.md §1i); msi-package's tests name
+# it only to call SummaryInfo::set_uuid.
+uuid = { version = "=1.29.3", default-features = false }
 # Uniscribe (M9 Task 46, D752): usp10's itemization, bidi levels and breaks
 # on the host (crates/uniscribe), and harfrust for its single-font shaping
 # (crates/text). All are in cosmic-text's closure at these versions, so the
@@ -171,6 +184,8 @@ gpu-driver = { path = "crates/gpu-driver", features = ["alloc"] }
 winsock = { path = "crates/winsock" }
 http-client = { path = "crates/http" }
 redist = { path = "crates/redist" }
+msi-package = { path = "crates/msi-package" }
+msi-engine = { path = "crates/msi-engine" }
 certs = { path = "crates/certs" }
 
 [profile.dev]

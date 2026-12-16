@@ -27,7 +27,7 @@ use crate::tree::{ROOT, flags};
 use crate::{Error, HiveKind, utf16};
 
 /// The newest seed level.
-pub const LEVEL: u32 = 15;
+pub const LEVEL: u32 = 16;
 
 pub const REG_SZ: u32 = 1;
 pub const REG_EXPAND_SZ: u32 = 2;
@@ -755,6 +755,27 @@ fn vc_runtime_entries() -> Vec<Entry> {
         .collect()
 }
 
+/// The system environment's key, under the control set
+/// `CurrentControlSet` links to.
+pub const SESSION_ENVIRONMENT: &str = r"SYSTEM\ControlSet001\Control\Session Manager\Environment";
+
+/// Level 16 (D929): the system environment's `PROCESSOR_ARCHITECTURE`,
+/// `AMD64` on every x64 Windows. An installer's AppSearch reads it with a
+/// `RegLocator` row: the Visual C++ runtime's `ARM64CHECK` and the
+/// `m11_msi_install` fixture's `ARCH`, which native run 49606840429 shows
+/// as `AMD64` (`docs/m11-evidence/msi-install/`). The key's other values
+/// (`NUMBER_OF_PROCESSORS`, `PROCESSOR_IDENTIFIER`, ...) describe the host
+/// and are not seeded.
+fn environment_entries() -> Vec<Entry> {
+    vec![Entry {
+        level: 16,
+        hive: HiveKind::Machine,
+        path: SESSION_ENVIRONMENT,
+        flags: 0,
+        values: vec![("PROCESSOR_ARCHITECTURE", REG_SZ, sz("AMD64"))],
+    }]
+}
+
 /// Add the entries of `hive` newer than the tree's seed level, where
 /// missing, and raise the level to [`LEVEL`].
 pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Result<(), Error> {
@@ -771,7 +792,8 @@ pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Res
         .chain(uilang_entries())
         .chain(dialog_entries())
         .chain(m10_entries())
-        .chain(vc_runtime_entries());
+        .chain(vc_runtime_entries())
+        .chain(environment_entries());
     let old = superseded();
     for e in all.filter(|e| e.hive == hive && e.level > from) {
         let comps: Vec<&str> = e.path.split('\\').collect();

@@ -1,0 +1,24 @@
+[package]
+name = "msi"
+description = "Our msi.dll (M11, installer slices 3c and 3d, D921, D924, D927): the read-only database API (MsiOpenDatabase, views, records, summary information, MsiCloseHandle) over MinwineMsi, the queries' SQL parsed and run on the host (D923); and the install API (MsiInstallProduct, MsiConfigureProduct, MsiSetInternalUI, MsiEnableLog, the product queries) over msi-install. Every other export is absent."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+nt-types.workspace = true
+guest-common.workspace = true
+msi-install.workspace = true
+
+[build-dependencies]
+guest-build.workspace = true
+
+[lints]
+workspace = true

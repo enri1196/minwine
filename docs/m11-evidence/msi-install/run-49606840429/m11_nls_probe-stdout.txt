@@ -1,0 +1,659 @@
+observe begin-number 
+observe number-en-US-value en-US 13 0 text=[1,234,567.89] term=yes
+observe number-en-US-value en-US 10 0 text=[-1,234.50] term=yes
+observe number-en-US-value en-US 5 0 text=[0.50] term=yes
+observe number-en-US-value en-US 5 0 text=[0.50] term=yes
+observe number-en-US-value en-US 5 0 text=[0.00] term=yes
+observe number-en-US-value en-US 9 0 text=[1,000.00] term=yes
+observe number-en-US-value en-US 0 87
+observe number-en-US-value en-US 0 87
+observe number-en-US-value en-US 5 0 text=[0.00] term=yes
+observe number-en-US-value en-US 0 87
+observe number-en-US-value en-US 0 87
+observe number-en-US-value en-US 6 0 text=[-0.25] term=yes
+observe number-en-US-value en-US 43 0 text=[123,456,789,012,345,678,901,234,567,890.12] term=yes
+observe number-en-US-value en-US 5 0 text=[0.00] term=yes
+observe number-en-US-value en-US 6 0 text=[12.34] term=yes
+observe number-en-US-value en-US 5 0 text=[1.01] term=yes
+observe number-en-US-value en-US 5 0 text=[2.68] term=yes
+observe number-en-US-value en-US 5 0 text=[0.00] term=yes
+observe number-en-US-value en-US 9 0 text=[1,000.00] term=yes
+observe number-en-US-value en-US 6 0 text=[10.00] term=yes
+observe number-value de-DE 13 0 text=[1.234.567,89] term=yes
+observe number-value de-DE 10 0 text=[-1.234,50] term=yes
+observe number-value de-DE 5 0 text=[0,50] term=yes
+observe number-value de-DE 5 0 text=[0,50] term=yes
+observe number-value ja-JP 13 0 text=[1,234,567.89] term=yes
+observe number-value ja-JP 10 0 text=[-1,234.50] term=yes
+observe number-value ja-JP 5 0 text=[0.50] term=yes
+observe number-value ja-JP 5 0 text=[0.50] term=yes
+observe number-value fr-FR 13 0 text=[1\u202f234\u202f567,89] term=yes
+observe number-value fr-FR 10 0 text=[-1\u202f234,50] term=yes
+observe number-value fr-FR 5 0 text=[0,50] term=yes
+observe number-value fr-FR 5 0 text=[0,50] term=yes
+observe number-value en-IN 13 0 text=[12,34,567.89] term=yes
+observe number-value en-IN 10 0 text=[-1,234.50] term=yes
+observe number-value en-IN 5 0 text=[0.50] term=yes
+observe number-value en-IN 5 0 text=[0.50] term=yes
+observe number-value invariant 13 0 text=[1,234,567.89] term=yes
+observe number-value invariant 10 0 text=[-1,234.50] term=yes
+observe number-value invariant 5 0 text=[0.50] term=yes
+observe number-value invariant 5 0 text=[0.50] term=yes
+observe number-user NULL same-as-en-US=yes
+observe number-user user-default same-as-en-US=yes
+observe number-user system-default same-as-en-US=yes
+observe number-name en-us 9 0 text=[1,234.50] term=yes
+observe number-name EN-US 9 0 text=[1,234.50] term=yes
+observe number-name en 9 0 text=[1,234.50] term=yes
+observe number-name de 9 0 text=[1.234,50] term=yes
+observe number-name xx-YY 9 0 text=[1,234.50] term=yes
+observe number-name de-DE_phoneb 9 0 text=[1.234,50] term=yes
+observe number-name en_US 9 0 text=[1,234.50] term=yes
+observe number-name x-IV 9 0 text=[1,234.50] term=yes
+observe number-flag-nouseroverride en-US 9 0 text=[1,234.50] term=yes
+observe number-flag-use-cp-acp en-US 9 0 text=[1,234.50] term=yes
+observe number-flag-0x40 en-US 0 1004
+observe number-flag-0x80000000 en-US 9 0 text=[1,234.50] term=yes
+observe number-size en-US 13 0
+observe number-size-buffer-0 en-US 13 0
+observe number-short en-US 0 122
+observe number-exact en-US 13 0 text=[1,234,567.89] term=yes
+observe number-one-short en-US 0 122
+observe number-null-buffer-with-size en-US 0 87
+observe number-negative-size en-US 0 87
+observe number-null-value en-US 0 87
+observe number-fmt-negative-order 0 11 0 text=[(1,234.50)] term=yes
+observe number-fmt-negative-order 1 10 0 text=[-1,234.50] term=yes
+observe number-fmt-negative-order 2 11 0 text=[-\u00201,234.50] term=yes
+observe number-fmt-negative-order 3 10 0 text=[1,234.50-] term=yes
+observe number-fmt-negative-order 4 11 0 text=[1,234.50\u0020-] term=yes
+observe number-fmt-negative-order 5 0 87
+observe number-fmt-grouping 0 15 0 text=[12345678901.50]
+observe number-fmt-grouping 3 18 0 text=[12,345,678,901.50]
+observe number-fmt-grouping 32 19 0 text=[12,34,56,78,901.50]
+observe number-fmt-grouping 30 16 0 text=[12345678,901.50]
+observe number-fmt-grouping 320 17 0 text=[123456,78,901.50]
+observe number-fmt-grouping 330 17 0 text=[12345,678,901.50]
+observe number-fmt-grouping 3210 18 0 text=[12345,6,78,901.50]
+observe number-fmt-grouping 4 17 0 text=[123,4567,8901.50]
+observe number-fmt-grouping 9 16 0 text=[12,345678901.50]
+observe number-fmt-grouping 10 16 0 text=[1234567890,1.50]
+observe number-fmt-grouping 99 16 0 text=[12,345678901.50]
+observe number-fmt-digits 0 value=[0.5] 2 0 text=[1]
+observe number-fmt-digits 0 value=[1.5] 2 0 text=[2]
+observe number-fmt-digits 0 value=[2.5] 2 0 text=[3]
+observe number-fmt-digits 0 value=[-2.5] 3 0 text=[-3]
+observe number-fmt-digits 0 value=[1.005] 2 0 text=[1]
+observe number-fmt-digits 0 value=[1.015] 2 0 text=[1]
+observe number-fmt-digits 0 value=[2.675] 2 0 text=[3]
+observe number-fmt-digits 0 value=[-0.004] 2 0 text=[0]
+observe number-fmt-digits 0 value=[999.999] 6 0 text=[1,000]
+observe number-fmt-digits 0 value=[9.995] 3 0 text=[10]
+observe number-fmt-digits 0 value=[0.0001] 2 0 text=[0]
+observe number-fmt-digits 1 value=[0.5] 4 0 text=[0.5]
+observe number-fmt-digits 1 value=[1.5] 4 0 text=[1.5]
+observe number-fmt-digits 1 value=[2.5] 4 0 text=[2.5]
+observe number-fmt-digits 1 value=[-2.5] 5 0 text=[-2.5]
+observe number-fmt-digits 1 value=[1.005] 4 0 text=[1.0]
+observe number-fmt-digits 1 value=[1.015] 4 0 text=[1.0]
+observe number-fmt-digits 1 value=[2.675] 4 0 text=[2.7]
+observe number-fmt-digits 1 value=[-0.004] 4 0 text=[0.0]
+observe number-fmt-digits 1 value=[999.999] 8 0 text=[1,000.0]
+observe number-fmt-digits 1 value=[9.995] 5 0 text=[10.0]
+observe number-fmt-digits 1 value=[0.0001] 4 0 text=[0.0]
+observe number-fmt-digits 2 value=[0.5] 5 0 text=[0.50]
+observe number-fmt-digits 2 value=[1.5] 5 0 text=[1.50]
+observe number-fmt-digits 2 value=[2.5] 5 0 text=[2.50]
+observe number-fmt-digits 2 value=[-2.5] 6 0 text=[-2.50]
+observe number-fmt-digits 2 value=[1.005] 5 0 text=[1.01]
+observe number-fmt-digits 2 value=[1.015] 5 0 text=[1.02]
+observe number-fmt-digits 2 value=[2.675] 5 0 text=[2.68]
+observe number-fmt-digits 2 value=[-0.004] 5 0 text=[0.00]
+observe number-fmt-digits 2 value=[999.999] 9 0 text=[1,000.00]
+observe number-fmt-digits 2 value=[9.995] 6 0 text=[10.00]
+observe number-fmt-digits 2 value=[0.0001] 5 0 text=[0.00]
+observe number-fmt-digits 3 value=[0.5] 6 0 text=[0.500]
+observe number-fmt-digits 3 value=[1.5] 6 0 text=[1.500]
+observe number-fmt-digits 3 value=[2.5] 6 0 text=[2.500]
+observe number-fmt-digits 3 value=[-2.5] 7 0 text=[-2.500]
+observe number-fmt-digits 3 value=[1.005] 6 0 text=[1.005]
+observe number-fmt-digits 3 value=[1.015] 6 0 text=[1.015]
+observe number-fmt-digits 3 value=[2.675] 6 0 text=[2.675]
+observe number-fmt-digits 3 value=[-0.004] 7 0 text=[-0.004]
+observe number-fmt-digits 3 value=[999.999] 8 0 text=[999.999]
+observe number-fmt-digits 3 value=[9.995] 6 0 text=[9.995]
+observe number-fmt-digits 3 value=[0.0001] 6 0 text=[0.000]
+observe number-fmt-digits 9 value=[0.5] 12 0 text=[0.500000000]
+observe number-fmt-digits 9 value=[1.5] 12 0 text=[1.500000000]
+observe number-fmt-digits 9 value=[2.5] 12 0 text=[2.500000000]
+observe number-fmt-digits 9 value=[-2.5] 13 0 text=[-2.500000000]
+observe number-fmt-digits 9 value=[1.005] 12 0 text=[1.005000000]
+observe number-fmt-digits 9 value=[1.015] 12 0 text=[1.015000000]
+observe number-fmt-digits 9 value=[2.675] 12 0 text=[2.675000000]
+observe number-fmt-digits 9 value=[-0.004] 13 0 text=[-0.004000000]
+observe number-fmt-digits 9 value=[999.999] 14 0 text=[999.999000000]
+observe number-fmt-digits 9 value=[9.995] 12 0 text=[9.995000000]
+observe number-fmt-digits 9 value=[0.0001] 12 0 text=[0.000100000]
+observe number-fmt-digits 10 value=[0.5] 0 87
+observe number-fmt-digits 10 value=[1.5] 0 87
+observe number-fmt-digits 10 value=[2.5] 0 87
+observe number-fmt-digits 10 value=[-2.5] 0 87
+observe number-fmt-digits 10 value=[1.005] 0 87
+observe number-fmt-digits 10 value=[1.015] 0 87
+observe number-fmt-digits 10 value=[2.675] 0 87
+observe number-fmt-digits 10 value=[-0.004] 0 87
+observe number-fmt-digits 10 value=[999.999] 0 87
+observe number-fmt-digits 10 value=[9.995] 0 87
+observe number-fmt-digits 10 value=[0.0001] 0 87
+observe number-fmt-digits 11 value=[0.5] 0 87
+observe number-fmt-digits 11 value=[1.5] 0 87
+observe number-fmt-digits 11 value=[2.5] 0 87
+observe number-fmt-digits 11 value=[-2.5] 0 87
+observe number-fmt-digits 11 value=[1.005] 0 87
+observe number-fmt-digits 11 value=[1.015] 0 87
+observe number-fmt-digits 11 value=[2.675] 0 87
+observe number-fmt-digits 11 value=[-0.004] 0 87
+observe number-fmt-digits 11 value=[999.999] 0 87
+observe number-fmt-digits 11 value=[9.995] 0 87
+observe number-fmt-digits 11 value=[0.0001] 0 87
+observe number-fmt-no-leading-zero en-US 4 0 text=[.50] term=yes
+observe number-fmt-no-leading-zero-negative en-US 5 0 text=[-.50] term=yes
+observe number-fmt-leading-zero-2 en-US 0 87
+observe number-fmt-long-separators en-US 0 87
+observe number-fmt-empty-separators en-US 0 87
+observe number-fmt-decimal-sep-4 en-US 0 87
+observe number-fmt-null-decimal-sep en-US 0 87
+observe number-fmt-null-thousand-sep en-US 0 87
+observe number-fmt-with-nouseroverride en-US 0 1004
+observe number-fmt-bad-locale xx-YY 5 0 text=[1.50] term=yes
+observe number-fmt-de-DE de-DE 9 0 text=[1,234.50] term=yes
+observe begin-currency 
+observe currency-en-US-value en-US 14 0 text=[$1,234,567.89] term=yes
+observe currency-en-US-value en-US 12 0 text=[($1,234.50)] term=yes
+observe currency-en-US-value en-US 6 0 text=[$0.50] term=yes
+observe currency-en-US-value en-US 6 0 text=[$0.50] term=yes
+observe currency-en-US-value en-US 6 0 text=[$0.00] term=yes
+observe currency-en-US-value en-US 10 0 text=[$1,000.00] term=yes
+observe currency-en-US-value en-US 0 87
+observe currency-en-US-value en-US 0 87
+observe currency-en-US-value en-US 6 0 text=[$0.00] term=yes
+observe currency-en-US-value en-US 0 87
+observe currency-en-US-value en-US 0 87
+observe currency-en-US-value en-US 8 0 text=[($0.25)] term=yes
+observe currency-en-US-value en-US 44 0 text=[$123,456,789,012,345,678,901,234,567,890.12] term=yes
+observe currency-en-US-value en-US 6 0 text=[$0.00] term=yes
+observe currency-en-US-value en-US 7 0 text=[$12.34] term=yes
+observe currency-en-US-value en-US 6 0 text=[$1.01] term=yes
+observe currency-en-US-value en-US 6 0 text=[$2.68] term=yes
+observe currency-en-US-value en-US 6 0 text=[$0.00] term=yes
+observe currency-en-US-value en-US 10 0 text=[$1,000.00] term=yes
+observe currency-en-US-value en-US 7 0 text=[$10.00] term=yes
+observe currency-value de-DE 15 0 text=[1.234.567,89\u0020\u20ac] term=yes
+observe currency-value de-DE 12 0 text=[-1.234,50\u0020\u20ac] term=yes
+observe currency-value de-DE 7 0 text=[0,50\u0020\u20ac] term=yes
+observe currency-value de-DE 7 0 text=[0,50\u0020\u20ac] term=yes
+observe currency-value ja-JP 11 0 text=[\u00a51,234,568] term=yes
+observe currency-value ja-JP 8 0 text=[-\u00a51,235] term=yes
+observe currency-value ja-JP 3 0 text=[\u00a51] term=yes
+observe currency-value ja-JP 3 0 text=[\u00a51] term=yes
+observe currency-value fr-FR 15 0 text=[1\u202f234\u202f567,89\u0020\u20ac] term=yes
+observe currency-value fr-FR 12 0 text=[-1\u202f234,50\u0020\u20ac] term=yes
+observe currency-value fr-FR 7 0 text=[0,50\u0020\u20ac] term=yes
+observe currency-value fr-FR 7 0 text=[0,50\u0020\u20ac] term=yes
+observe currency-value en-IN 15 0 text=[\u20b9\u002012,34,567.89] term=yes
+observe currency-value en-IN 12 0 text=[\u20b9\u0020-1,234.50] term=yes
+observe currency-value en-IN 7 0 text=[\u20b9\u00200.50] term=yes
+observe currency-value en-IN 7 0 text=[\u20b9\u00200.50] term=yes
+observe currency-value invariant 14 0 text=[\u00a41,234,567.89] term=yes
+observe currency-value invariant 12 0 text=[(\u00a41,234.50)] term=yes
+observe currency-value invariant 6 0 text=[\u00a40.50] term=yes
+observe currency-value invariant 6 0 text=[\u00a40.50] term=yes
+observe currency-user NULL same-as-en-US=yes
+observe currency-user user-default same-as-en-US=yes
+observe currency-user system-default same-as-en-US=yes
+observe currency-name-en en 10 0 text=[$1,234.50] term=yes
+observe currency-name-bad xx-YY 10 0 text=[\u00a41,234.50] term=yes
+observe currency-flag-nouseroverride en-US 10 0 text=[$1,234.50] term=yes
+observe currency-flag-0x40 en-US 0 1004
+observe currency-size en-US 16 0
+observe currency-short en-US 0 122
+observe currency-null-buffer-with-size en-US 0 87
+observe currency-negative-size en-US 0 87
+observe currency-fmt-positive-order 0 10 0 text=[$1,234.50]
+observe currency-fmt-positive-order 1 10 0 text=[1,234.50$]
+observe currency-fmt-positive-order 2 11 0 text=[$\u00201,234.50]
+observe currency-fmt-positive-order 3 11 0 text=[1,234.50\u0020$]
+observe currency-fmt-positive-order 4 0 87
+observe currency-fmt-negative-order 0 12 0 text=[($1,234.50)]
+observe currency-fmt-negative-order 1 11 0 text=[-$1,234.50]
+observe currency-fmt-negative-order 2 11 0 text=[$-1,234.50]
+observe currency-fmt-negative-order 3 11 0 text=[$1,234.50-]
+observe currency-fmt-negative-order 4 12 0 text=[(1,234.50$)]
+observe currency-fmt-negative-order 5 11 0 text=[-1,234.50$]
+observe currency-fmt-negative-order 6 11 0 text=[1,234.50-$]
+observe currency-fmt-negative-order 7 11 0 text=[1,234.50$-]
+observe currency-fmt-negative-order 8 12 0 text=[-1,234.50\u0020$]
+observe currency-fmt-negative-order 9 12 0 text=[-$\u00201,234.50]
+observe currency-fmt-negative-order 10 12 0 text=[1,234.50\u0020$-]
+observe currency-fmt-negative-order 11 12 0 text=[$\u00201,234.50-]
+observe currency-fmt-negative-order 12 12 0 text=[$\u0020-1,234.50]
+observe currency-fmt-negative-order 13 12 0 text=[1,234.50-\u0020$]
+observe currency-fmt-negative-order 14 13 0 text=[($\u00201,234.50)]
+observe currency-fmt-negative-order 15 13 0 text=[(1,234.50\u0020$)]
+observe currency-fmt-negative-order 16 0 87
+observe currency-fmt-symbol-eur en-US 13 0 text=[1,234.50\u0020EUR] term=yes
+observe currency-fmt-symbol-empty en-US 10 0 text=[1,234.50\u0020] term=yes
+observe currency-fmt-symbol-null en-US 0 87
+observe currency-fmt-digits-0 en-US 4 0 text=[3\u0020$] term=yes
+observe currency-fmt-digits-10 en-US 0 87
+observe begin-date 
+observe date-flags-0 en-US 10 0 text=[2/29/2024] term=yes
+observe date-shortdate en-US 10 0 text=[2/29/2024] term=yes
+observe date-longdate en-US 28 0 text=[Thursday,\u0020February\u002029,\u00202024] term=yes
+observe date-yearmonth en-US 14 0 text=[February\u00202024] term=yes
+observe date-monthday en-US 0 1004
+observe date-alt-calendar en-US 10 0 text=[2/29/2024] term=yes
+observe date-longdate-alt-calendar en-US 28 0 text=[Thursday,\u0020February\u002029,\u00202024] term=yes
+observe date-flags-0 de-DE 11 0 text=[29.02.2024] term=yes
+observe date-shortdate de-DE 11 0 text=[29.02.2024] term=yes
+observe date-longdate de-DE 29 0 text=[Donnerstag,\u002029.\u0020Februar\u00202024] term=yes
+observe date-yearmonth de-DE 13 0 text=[Februar\u00202024] term=yes
+observe date-monthday de-DE 0 1004
+observe date-alt-calendar de-DE 11 0 text=[29.02.2024] term=yes
+observe date-longdate-alt-calendar de-DE 29 0 text=[Donnerstag,\u002029.\u0020Februar\u00202024] term=yes
+observe date-flags-0 ja-JP 11 0 text=[2024/02/29] term=yes
+observe date-shortdate ja-JP 11 0 text=[2024/02/29] term=yes
+observe date-longdate ja-JP 11 0 text=[2024\u5e742\u670829\u65e5] term=yes
+observe date-yearmonth ja-JP 8 0 text=[2024\u5e742\u6708] term=yes
+observe date-monthday ja-JP 0 1004
+observe date-alt-calendar ja-JP 10 0 text=[\u4ee4\u548c6\u5e742\u670829\u65e5] term=yes
+observe date-longdate-alt-calendar ja-JP 10 0 text=[\u4ee4\u548c6\u5e742\u670829\u65e5] term=yes
+observe date-flags-0 fr-FR 11 0 text=[29/02/2024] term=yes
+observe date-shortdate fr-FR 11 0 text=[29/02/2024] term=yes
+observe date-longdate fr-FR 22 0 text=[jeudi\u002029\u0020f\u00e9vrier\u00202024] term=yes
+observe date-yearmonth fr-FR 13 0 text=[f\u00e9vrier\u00202024] term=yes
+observe date-monthday fr-FR 0 1004
+observe date-alt-calendar fr-FR 11 0 text=[29/02/2024] term=yes
+observe date-longdate-alt-calendar fr-FR 22 0 text=[jeudi\u002029\u0020f\u00e9vrier\u00202024] term=yes
+observe date-flags-0 en-IN 11 0 text=[29-02-2024] term=yes
+observe date-shortdate en-IN 11 0 text=[29-02-2024] term=yes
+observe date-longdate en-IN 17 0 text=[29\u0020February\u00202024] term=yes
+observe date-yearmonth en-IN 15 0 text=[February,\u00202024] term=yes
+observe date-monthday en-IN 0 1004
+observe date-alt-calendar en-IN 10 0 text=[2/29/2024] term=yes
+observe date-longdate-alt-calendar en-IN 28 0 text=[Thursday,\u0020February\u002029,\u00202024] term=yes
+observe date-flags-0 invariant 11 0 text=[02/29/2024] term=yes
+observe date-shortdate invariant 11 0 text=[02/29/2024] term=yes
+observe date-longdate invariant 27 0 text=[Thursday,\u002029\u0020February\u00202024] term=yes
+observe date-yearmonth invariant 14 0 text=[2024\u0020February] term=yes
+observe date-monthday invariant 0 1004
+observe date-alt-calendar invariant 11 0 text=[02/29/2024] term=yes
+observe date-longdate-alt-calendar invariant 27 0 text=[Thursday,\u002029\u0020February\u00202024] term=yes
+observe date-picture en-US 28 0 text=[Thursday,\u0020February\u002029,\u00202024] term=yes
+observe date-picture en-US 14 0 text=[Thu\u0020Feb\u002029\u002024] term=yes
+observe date-picture en-US 10 0 text=[A.D.\u00202024] term=yes
+observe date-picture en-US 12 0 text=[29\u0020February] term=yes
+observe date-picture en-US 14 0 text=[February\u00202024] term=yes
+observe date-picture de-DE 29 0 text=[Donnerstag,\u0020Februar\u002029,\u00202024] term=yes
+observe date-picture de-DE 13 0 text=[Do\u0020Feb\u002029\u002024] term=yes
+observe date-picture de-DE 13 0 text=[n.\u0020Chr.\u00202024] term=yes
+observe date-picture de-DE 11 0 text=[29\u0020Februar] term=yes
+observe date-picture de-DE 13 0 text=[Februar\u00202024] term=yes
+observe date-picture ja-JP 17 0 text=[\u6728\u66dc\u65e5,\u00202\u6708\u002029,\u00202024] term=yes
+observe date-picture ja-JP 10 0 text=[\u6728\u00202\u002029\u002024] term=yes
+observe date-picture ja-JP 8 0 text=[\u897f\u66a6\u00202024] term=yes
+observe date-picture ja-JP 6 0 text=[29\u00202\u6708] term=yes
+observe date-picture ja-JP 8 0 text=[2\u6708\u00202024] term=yes
+observe date-picture fr-FR 24 0 text=[jeudi,\u0020f\u00e9vrier\u002029,\u00202024] term=yes
+observe date-picture fr-FR 17 0 text=[jeu.\u0020f\u00e9vr.\u002029\u002024] term=yes
+observe date-picture fr-FR 15 0 text=[ap.\u0020J.-C.\u00202024] term=yes
+observe date-picture fr-FR 11 0 text=[29\u0020f\u00e9vrier] term=yes
+observe date-picture fr-FR 13 0 text=[f\u00e9vrier\u00202024] term=yes
+observe date-picture en-IN 28 0 text=[Thursday,\u0020February\u002029,\u00202024] term=yes
+observe date-picture en-IN 14 0 text=[Thu\u0020Feb\u002029\u002024] term=yes
+observe date-picture en-IN 10 0 text=[A.D.\u00202024] term=yes
+observe date-picture en-IN 12 0 text=[29\u0020February] term=yes
+observe date-picture en-IN 14 0 text=[February\u00202024] term=yes
+observe date-picture invariant 28 0 text=[Thursday,\u0020February\u002029,\u00202024] term=yes
+observe date-picture invariant 14 0 text=[Thu\u0020Feb\u002029\u002024] term=yes
+observe date-picture invariant 10 0 text=[A.D.\u00202024] term=yes
+observe date-picture invariant 12 0 text=[29\u0020February] term=yes
+observe date-picture invariant 14 0 text=[February\u00202024] term=yes
+observe date-picture-alt-calendar-gg ja-JP 6 0 text=[\u4ee4\u548c\u00206\u5e74] term=yes
+observe date-user NULL same-as-en-US=yes
+observe date-user user-default same-as-en-US=yes
+observe date-user system-default same-as-en-US=yes
+observe date-calendar-non-null en-US 0 87
+observe date-calendar-empty en-US 0 87
+observe date-name-bad xx-YY 11 0 text=[02/29/2024] term=yes
+observe date-name-en en 10 0 text=[2/29/2024] term=yes
+observe date-size en-US 28 0
+observe date-short en-US 0 122
+observe date-null-buffer-with-size en-US 0 87
+observe date-negative-size en-US 0 87
+observe date-flag-with-picture en-US 0 1004
+observe date-two-format-flags en-US 0 1004
+observe date-flag-0x10000 en-US 0 1004
+observe date-month-13 en-US 0 87
+observe date-wrong-day-of-week en-US 9 0 text=[Thursday] term=yes
+observe date-null-date-is-today-year yes
+observe begin-time 
+observe time-flags-0 en-US 11 0 text=[1:05:09\u0020PM] term=yes
+observe time-flags-0 en-US 12 0 text=[12:30:00\u0020AM] term=yes
+observe time-noseconds en-US 8 0 text=[1:05\u0020PM] term=yes
+observe time-noseconds en-US 9 0 text=[12:30\u0020AM] term=yes
+observe time-nominutesorseconds en-US 5 0 text=[1\u0020PM] term=yes
+observe time-nominutesorseconds en-US 6 0 text=[12\u0020AM] term=yes
+observe time-notimemarker en-US 8 0 text=[1:05:09] term=yes
+observe time-notimemarker en-US 9 0 text=[12:30:00] term=yes
+observe time-force24 en-US 12 0 text=[13:05:09\u0020PM] term=yes
+observe time-force24 en-US 11 0 text=[0:30:00\u0020AM] term=yes
+observe time-flags-0 de-DE 9 0 text=[13:05:09] term=yes
+observe time-flags-0 de-DE 9 0 text=[00:30:00] term=yes
+observe time-noseconds de-DE 6 0 text=[13:05] term=yes
+observe time-noseconds de-DE 6 0 text=[00:30] term=yes
+observe time-nominutesorseconds de-DE 3 0 text=[13] term=yes
+observe time-nominutesorseconds de-DE 3 0 text=[00] term=yes
+observe time-notimemarker de-DE 9 0 text=[13:05:09] term=yes
+observe time-notimemarker de-DE 9 0 text=[00:30:00] term=yes
+observe time-force24 de-DE 9 0 text=[13:05:09] term=yes
+observe time-force24 de-DE 9 0 text=[00:30:00] term=yes
+observe time-flags-0 ja-JP 9 0 text=[13:05:09] term=yes
+observe time-flags-0 ja-JP 8 0 text=[0:30:00] term=yes
+observe time-noseconds ja-JP 6 0 text=[13:05] term=yes
+observe time-noseconds ja-JP 5 0 text=[0:30] term=yes
+observe time-nominutesorseconds ja-JP 3 0 text=[13] term=yes
+observe time-nominutesorseconds ja-JP 2 0 text=[0] term=yes
+observe time-notimemarker ja-JP 9 0 text=[13:05:09] term=yes
+observe time-notimemarker ja-JP 8 0 text=[0:30:00] term=yes
+observe time-force24 ja-JP 9 0 text=[13:05:09] term=yes
+observe time-force24 ja-JP 8 0 text=[0:30:00] term=yes
+observe time-flags-0 fr-FR 9 0 text=[13:05:09] term=yes
+observe time-flags-0 fr-FR 9 0 text=[00:30:00] term=yes
+observe time-noseconds fr-FR 6 0 text=[13:05] term=yes
+observe time-noseconds fr-FR 6 0 text=[00:30] term=yes
+observe time-nominutesorseconds fr-FR 3 0 text=[13] term=yes
+observe time-nominutesorseconds fr-FR 3 0 text=[00] term=yes
+observe time-notimemarker fr-FR 9 0 text=[13:05:09] term=yes
+observe time-notimemarker fr-FR 9 0 text=[00:30:00] term=yes
+observe time-force24 fr-FR 9 0 text=[13:05:09] term=yes
+observe time-force24 fr-FR 9 0 text=[00:30:00] term=yes
+observe time-flags-0 en-IN 9 0 text=[13:05:09] term=yes
+observe time-flags-0 en-IN 9 0 text=[00:30:00] term=yes
+observe time-noseconds en-IN 6 0 text=[13:05] term=yes
+observe time-noseconds en-IN 6 0 text=[00:30] term=yes
+observe time-nominutesorseconds en-IN 3 0 text=[13] term=yes
+observe time-nominutesorseconds en-IN 3 0 text=[00] term=yes
+observe time-notimemarker en-IN 9 0 text=[13:05:09] term=yes
+observe time-notimemarker en-IN 9 0 text=[00:30:00] term=yes
+observe time-force24 en-IN 9 0 text=[13:05:09] term=yes
+observe time-force24 en-IN 9 0 text=[00:30:00] term=yes
+observe time-flags-0 invariant 9 0 text=[13:05:09] term=yes
+observe time-flags-0 invariant 9 0 text=[00:30:00] term=yes
+observe time-noseconds invariant 6 0 text=[13:05] term=yes
+observe time-noseconds invariant 6 0 text=[00:30] term=yes
+observe time-nominutesorseconds invariant 3 0 text=[13] term=yes
+observe time-nominutesorseconds invariant 3 0 text=[00] term=yes
+observe time-notimemarker invariant 9 0 text=[13:05:09] term=yes
+observe time-notimemarker invariant 9 0 text=[00:30:00] term=yes
+observe time-force24 invariant 9 0 text=[13:05:09] term=yes
+observe time-force24 invariant 9 0 text=[00:30:00] term=yes
+observe time-picture-tt en-US 9 0 text=[PM\u002001:05] term=yes
+observe time-picture-t en-US 8 0 text=[A\u002012:30] term=yes
+observe time-picture-tt de-DE 7 0 text=[\u002001:05] term=yes
+observe time-picture-t de-DE 7 0 text=[\u002012:30] term=yes
+observe time-picture-tt ja-JP 9 0 text=[\u5348\u5f8c\u002001:05] term=yes
+observe time-picture-t ja-JP 8 0 text=[\u5348\u002012:30] term=yes
+observe time-picture-tt fr-FR 7 0 text=[\u002001:05] term=yes
+observe time-picture-t fr-FR 7 0 text=[\u002012:30] term=yes
+observe time-picture-tt en-IN 9 0 text=[PM\u002001:05] term=yes
+observe time-picture-t en-IN 8 0 text=[A\u002012:30] term=yes
+observe time-picture-tt invariant 9 0 text=[PM\u002001:05] term=yes
+observe time-picture-t invariant 8 0 text=[A\u002012:30] term=yes
+observe time-user NULL same-as-en-US=yes
+observe time-user user-default same-as-en-US=yes
+observe time-user system-default same-as-en-US=yes
+observe time-name-bad xx-YY 9 0 text=[13:05:09] term=yes
+observe time-size en-US 11 0
+observe time-short en-US 0 122
+observe time-null-buffer-with-size en-US 0 87
+observe time-flag-0x80 en-US 0 1004
+observe time-nouseroverride-with-picture en-US 0 1004
+observe time-hour-24 en-US 0 87
+observe begin-compare 
+observe compare-row en-US a-B=1 a-umlaut-ae=1 a-umlaut-z=1 o-umlaut-z=1 sharp-s-ss=2 AE-ligature-AE=2 hiragana-katakana=3 hiragana-katakana-ignorekanatype=2 fullwidth-A-ignorewidth=2 coop=3 10-9-digitsasnumbers=3 A-a-ignorecase=2 A-a-linguistic-ignorecase=2 e-acute-e-ignorediacritic=2 e-acute-e-ignorenonspace=2 I-dotless-i-ignorecase=1 I-dotless-i-linguistic-casing=1 ch-h=1 ll-m=1 empty-empty=2
+observe compare-row de-DE a-B=1 a-umlaut-ae=1 a-umlaut-z=1 o-umlaut-z=1 sharp-s-ss=2 AE-ligature-AE=2 hiragana-katakana=3 hiragana-katakana-ignorekanatype=2 fullwidth-A-ignorewidth=2 coop=3 10-9-digitsasnumbers=3 A-a-ignorecase=2 A-a-linguistic-ignorecase=2 e-acute-e-ignorediacritic=2 e-acute-e-ignorenonspace=2 I-dotless-i-ignorecase=1 I-dotless-i-linguistic-casing=1 ch-h=1 ll-m=1 empty-empty=2
+observe compare-row de-DE_phoneb a-B=1 a-umlaut-ae=2 a-umlaut-z=1 o-umlaut-z=1 sharp-s-ss=2 AE-ligature-AE=2 hiragana-katakana=3 hiragana-katakana-ignorekanatype=2 fullwidth-A-ignorewidth=2 coop=3 10-9-digitsasnumbers=3 A-a-ignorecase=2 A-a-linguistic-ignorecase=2 e-acute-e-ignorediacritic=2 e-acute-e-ignorenonspace=2 I-dotless-i-ignorecase=1 I-dotless-i-linguistic-casing=1 ch-h=1 ll-m=1 empty-empty=2
+observe compare-row ja-JP a-B=1 a-umlaut-ae=1 a-umlaut-z=1 o-umlaut-z=1 sharp-s-ss=2 AE-ligature-AE=2 hiragana-katakana=3 hiragana-katakana-ignorekanatype=2 fullwidth-A-ignorewidth=2 coop=3 10-9-digitsasnumbers=3 A-a-ignorecase=2 A-a-linguistic-ignorecase=2 e-acute-e-ignorediacritic=2 e-acute-e-ignorenonspace=2 I-dotless-i-ignorecase=1 I-dotless-i-linguistic-casing=1 ch-h=1 ll-m=1 empty-empty=2
+observe compare-row sv-SE a-B=1 a-umlaut-ae=3 a-umlaut-z=3 o-umlaut-z=3 sharp-s-ss=2 AE-ligature-AE=2 hiragana-katakana=3 hiragana-katakana-ignorekanatype=2 fullwidth-A-ignorewidth=2 coop=3 10-9-digitsasnumbers=3 A-a-ignorecase=2 A-a-linguistic-ignorecase=2 e-acute-e-ignorediacritic=2 e-acute-e-ignorenonspace=2 I-dotless-i-ignorecase=1 I-dotless-i-linguistic-casing=1 ch-h=1 ll-m=1 empty-empty=2
+observe compare-row tr-TR a-B=1 a-umlaut-ae=1 a-umlaut-z=1 o-umlaut-z=1 sharp-s-ss=2 AE-ligature-AE=2 hiragana-katakana=3 hiragana-katakana-ignorekanatype=2 fullwidth-A-ignorewidth=2 coop=3 10-9-digitsasnumbers=3 A-a-ignorecase=2 A-a-linguistic-ignorecase=2 e-acute-e-ignorediacritic=2 e-acute-e-ignorenonspace=2 I-dotless-i-ignorecase=1 I-dotless-i-linguistic-casing=2 ch-h=1 ll-m=1 empty-empty=2
+observe compare-row es-ES_tradnl a-B=1 a-umlaut-ae=1 a-umlaut-z=1 o-umlaut-z=1 sharp-s-ss=2 AE-ligature-AE=2 hiragana-katakana=3 hiragana-katakana-ignorekanatype=2 fullwidth-A-ignorewidth=2 coop=3 10-9-digitsasnumbers=3 A-a-ignorecase=2 A-a-linguistic-ignorecase=2 e-acute-e-ignorediacritic=2 e-acute-e-ignorenonspace=2 I-dotless-i-ignorecase=1 I-dotless-i-linguistic-casing=1 ch-h=1 ll-m=1 empty-empty=2
+observe compare-row cs-CZ a-B=1 a-umlaut-ae=1 a-umlaut-z=1 o-umlaut-z=1 sharp-s-ss=2 AE-ligature-AE=2 hiragana-katakana=3 hiragana-katakana-ignorekanatype=2 fullwidth-A-ignorewidth=2 coop=3 10-9-digitsasnumbers=3 A-a-ignorecase=2 A-a-linguistic-ignorecase=2 e-acute-e-ignorediacritic=2 e-acute-e-ignorenonspace=2 I-dotless-i-ignorecase=1 I-dotless-i-linguistic-casing=1 ch-h=3 ll-m=1 empty-empty=2
+observe compare-row invariant a-B=1 a-umlaut-ae=1 a-umlaut-z=1 o-umlaut-z=1 sharp-s-ss=2 AE-ligature-AE=2 hiragana-katakana=3 hiragana-katakana-ignorekanatype=2 fullwidth-A-ignorewidth=2 coop=3 10-9-digitsasnumbers=3 A-a-ignorecase=2 A-a-linguistic-ignorecase=2 e-acute-e-ignorediacritic=2 e-acute-e-ignorenonspace=2 I-dotless-i-ignorecase=1 I-dotless-i-linguistic-casing=1 ch-h=1 ll-m=1 empty-empty=2
+observe compare-en-US-same-as-compare-string-w-0x409 yes
+observe compare-null-locale-same-as-en-US yes
+observe compare-version-info-size-of-nlsversioninfo 1 12345
+observe compare-version-info-size-of-ex 1 12345
+observe compare-version-info-size-0 0 122
+observe compare-reserved-non-null 1 12345
+observe compare-lparam-1 0 87
+observe compare-bad-locale 1 12345
+observe compare-neutral-en 1 12345
+observe compare-flag-0x80000000 0 1004
+observe compare-flag-use-cp-acp 1 12345
+observe compare-null-string 0 87
+observe compare-count-minus-2 1 12345
+observe compare-counted-embedded-nul 1 12345
+observe compare-both-empty-counted 2 12345
+observe begin-enum 
+observe enum-all list (empty):0x21 aa:0x11 aa-DJ:0x21 aa-ER:0x21 aa-ET:0x21 af:0x11 af-NA:0x21 af-ZA:0x21 agq:0x11 agq-CM:0x21 ak:0x11 ak-GH:0x21 am:0x11 am-ET:0x21 ar:0x11 ar-001:0x21 ar-AE:0x21 ar-BH:0x21 ar-DJ:0x21 ar-DZ:0x21 ar-EG:0x21 ar-ER:0x21 ar-IL:0x21 ar-IQ:0x21 ar-JO:0x21 ar-KM:0x21 ar-KW:0x21 ar-LB:0x21 ar-LY:0x21 ar-MA:0x21 ar-MR:0x21 ar-OM:0x21 ar-PS:0x21 ar-QA:0x21 ar-SA:0x21 ar-SD:0x21 ar-SO:0x21 ar-SS:0x21 ar-SY:0x21 ar-TD:0x21 ar-TN:0x21 ar-YE:0x21 arn:0x11 arn-CL:0x21 as:0x11 as-IN:0x21 asa:0x11 asa-TZ:0x21 ast:0x11 ast-ES:0x21 az:0x11 az-Cyrl:0x11 az-Cyrl-AZ:0x21 az-Latn:0x11 az-Latn-AZ:0x21 ba:0x11 ba-RU:0x21 bas:0x11 bas-CM:0x21 be:0x11 be-BY:0x21 bem:0x11 bem-ZM:0x21 bez:0x11 bez-TZ:0x21 bg:0x11 bg-BG:0x21 bgc:0x11 bgc-Deva:0x11 bgc-Deva-IN:0x21 bho:0x11 bho-Deva:0x11 bho-Deva-IN:0x21 bin:0x11 bin-NG:0x21 bm:0x11 bm-Latn:0x11 bm-Latn-ML:0x21 bn:0x11 bn-BD:0x21 bn-IN:0x21 bo:0x11 bo-CN:0x21 bo-IN:0x21 br:0x11 br-FR:0x21 brx:0x11 brx-IN:0x21 bs:0x11 bs-Cyrl:0x11 bs-Cyrl-BA:0x21 bs-Latn:0x11 bs-Latn-BA:0x21 byn:0x11 byn-ER:0x21 ca:0x11 ca-AD:0x21 ca-ES:0x21 ca-ES-valencia:0x21 ca-FR:0x21 ca-IT:0x21 ccp:0x11 ccp-Cakm:0x11 ccp-Cakm-BD:0x21 ccp-Cakm-IN:0x21 ce:0x11 ce-RU:0x21 ceb:0x11 ceb-Latn:0x11 ceb-Latn-PH:0x21 cgg:0x11 cgg-UG:0x21 chr:0x11 chr-Cher:0x11 chr-Cher-US:0x21 co:0x11 co-FR:0x21 cs:0x11 cs-CZ:0x21 cu:0x11 cu-RU:0x21 cv:0x11 cv-Cyrl:0x11 cv-Cyrl-RU:0x21 cy:0x11 cy-GB:0x21 da:0x11 da-DK:0x21 da-GL:0x21 dav:0x11 dav-KE:0x21 de:0x11 de-AT:0x21 de-BE:0x21 de-CH:0x21 de-DE:0x21 de-DE_phoneb:0x4 de-IT:0x21 de-LI:0x21 de-LU:0x21 dje:0x11 dje-NE:0x21 doi:0x11 doi-Deva:0x11 doi-Deva-IN:0x21 dsb:0x11 dsb-DE:0x21 dua:0x11 dua-CM:0x21 dv:0x11 dv-MV:0x21 dyo:0x11 dyo-SN:0x21 dz:0x11 dz-BT:0x21 ebu:0x11 ebu-KE:0x21 ee:0x11 ee-GH:0x21 ee-TG:0x21 el:0x11 el-CY:0x21 el-GR:0x21 en:0x11 en-001:0x21 en-029:0x21 en-150:0x21 en-AE:0x21 en-AG:0x21 en-AI:0x21 en-AS:0x21 en-AT:0x21 en-AU:0x21 en-BB:0x21 en-BE:0x21 en-BI:0x21 en-BM:0x21 en-BS:0x21 en-BW:0x21 en-BZ:0x21 en-CA:0x21 en-CC:0x21 en-CH:0x21 en-CK:0x21 en-CM:0x21 en-CX:0x21 en-CY:0x21 en-DE:0x21 en-DK:0x21 en-DM:0x21 en-ER:0x21 en-FI:0x21 en-FJ:0x21 en-FK:0x21 en-FM:0x21 en-GB:0x21 en-GD:0x21 en-GG:0x21 en-GH:0x21 en-GI:0x21 en-GM:0x21 en-GU:0x21 en-GY:0x21 en-HK:0x21 en-ID:0x21 en-IE:0x21 en-IL:0x21 en-IM:0x21 en-IN:0x21 en-IO:0x21 en-JE:0x21 en-JM:0x21 en-KE:0x21 en-KI:0x21 en-KN:0x21 en-KY:0x21 en-LC:0x21 en-LR:0x21 en-LS:0x21 en-MG:0x21 en-MH:0x21 en-MO:0x21 en-MP:0x21 en-MS:0x21 en-MT:0x21 en-MU:0x21 en-MV:0x21 en-MW:0x21 en-MY:0x21 en-NA:0x21 en-NF:0x21 en-NG:0x21 en-NL:0x21 en-NR:0x21 en-NU:0x21 en-NZ:0x21 en-PG:0x21 en-PH:0x21 en-PK:0x21 en-PN:0x21 en-PR:0x21 en-PW:0x21 en-RW:0x21 en-SB:0x21 en-SC:0x21 en-SD:0x21 en-SE:0x21 en-SG:0x21 en-SH:0x21 en-SI:0x21 en-SL:0x21 en-SS:0x21 en-SX:0x21 en-SZ:0x21 en-TC:0x21 en-TK:0x21 en-TO:0x21 en-TT:0x21 en-TV:0x21 en-TZ:0x21 en-UG:0x21 en-UM:0x21 en-US:0x21 en-VC:0x21 en-VG:0x21 en-VI:0x21 en-VU:0x21 en-WS:0x21 en-ZA:0x21 en-ZM:0x21 en-ZW:0x21 eo:0x11 eo-001:0x21 es:0x11 es-419:0x21 es-AR:0x21 es-BO:0x21 es-BR:0x21 es-BZ:0x21 es-CL:0x21 es-CO:0x21 es-CR:0x21 es-CU:0x21 es-DO:0x21 es-EC:0x21 es-ES:0x21 es-ES_tradnl:0x4 es-GQ:0x21 es-GT:0x21 es-HN:0x21 es-MX:0x21 es-NI:0x21 es-PA:0x21 es-PE:0x21 es-PH:0x21 es-PR:0x21 es-PY:0x21 es-SV:0x21 es-US:0x21 es-UY:0x21 es-VE:0x21 et:0x11 et-EE:0x21 eu:0x11 eu-ES:0x21 ewo:0x11 ewo-CM:0x21 fa:0x11 fa-AF:0x21 fa-IR:0x21 ff:0x11 ff-Adlm:0x11 ff-Adlm-BF:0x21 ff-Adlm-CM:0x21 ff-Adlm-GH:0x21 ff-Adlm-GM:0x21 ff-Adlm-GN:0x21 ff-Adlm-GW:0x21 ff-Adlm-LR:0x21 ff-Adlm-MR:0x21 ff-Adlm-NE:0x21 ff-Adlm-NG:0x21 ff-Adlm-SL:0x21 ff-Adlm-SN:0x21 ff-Latn:0x11 ff-Latn-BF:0x21 ff-Latn-CM:0x21 ff-Latn-GH:0x21 ff-Latn-GM:0x21 ff-Latn-GN:0x21 ff-Latn-GW:0x21 ff-Latn-LR:0x21 ff-Latn-MR:0x21 ff-Latn-NE:0x21 ff-Latn-NG:0x21 ff-Latn-SL:0x21 ff-Latn-SN:0x21 fi:0x11 fi-FI:0x21 fil:0x11 fil-PH:0x21 fo:0x11 fo-DK:0x21 fo-FO:0x21 fr:0x11 fr-029:0x21 fr-BE:0x21 fr-BF:0x21 fr-BI:0x21 fr-BJ:0x21 fr-BL:0x21 fr-CA:0x21 fr-CD:0x21 fr-CF:0x21 fr-CG:0x21 fr-CH:0x21 fr-CI:0x21 fr-CM:0x21 fr-DJ:0x21 fr-DZ:0x21 fr-FR:0x21 fr-GA:0x21 fr-GF:0x21 fr-GN:0x21 fr-GP:0x21 fr-GQ:0x21 fr-HT:0x21 fr-KM:0x21 fr-LU:0x21 fr-MA:0x21 fr-MC:0x21 fr-MF:0x21 fr-MG:0x21 fr-ML:0x21 fr-MQ:0x21 fr-MR:0x21 fr-MU:0x21 fr-NC:0x21 fr-NE:0x21 fr-PF:0x21 fr-PM:0x21 fr-RE:0x21 fr-RW:0x21 fr-SC:0x21 fr-SN:0x21 fr-SY:0x21 fr-TD:0x21 fr-TG:0x21 fr-TN:0x21 fr-VU:0x21 fr-WF:0x21 fr-YT:0x21 fur:0x11 fur-IT:0x21 fy:0x11 fy-NL:0x21 ga:0x11 ga-GB:0x21 ga-IE:0x21 gd:0x11 gd-GB:0x21 gl:0x11 gl-ES:0x21 gn:0x11 gn-PY:0x21 gsw:0x11 gsw-CH:0x21 gsw-FR:0x21 gsw-LI:0x21 gu:0x11 gu-IN:0x21 guz:0x11 guz-KE:0x21 gv:0x11 gv-IM:0x21 ha:0x11 ha-Latn:0x11 ha-Latn-GH:0x21 ha-Latn-NE:0x21 ha-Latn-NG:0x21 haw:0x11 haw-US:0x21 he:0x11 he-IL:0x21 hi:0x11 hi-IN:0x21 hi-Latn:0x11 hi-Latn-IN:0x21 hr:0x11 hr-BA:0x21 hr-HR:0x21 hsb:0x11 hsb-DE:0x21 hu:0x11 hu-HU:0x21 hu-HU_technl:0x4 hy:0x11 hy-AM:0x21 ia:0x11 ia-001:0x21 ibb:0x11 ibb-NG:0x21 id:0x11 id-ID:0x21 ig:0x11 ig-NG:0x21 ii:0x11 ii-CN:0x21 is:0x11 is-IS:0x21 it:0x11 it-CH:0x21 it-IT:0x21 it-SM:0x21 it-VA:0x21 iu:0x11 iu-Cans:0x11 iu-Cans-CA:0x21 iu-Latn:0x11 iu-Latn-CA:0x21 ja:0x11 ja-JP:0x21 ja-JP_radstr:0x4 jgo:0x11 jgo-CM:0x21 jmc:0x11 jmc-TZ:0x21 jv:0x11 jv-Java:0x11 jv-Java-ID:0x21 jv-Latn:0x11 jv-Latn-ID:0x21 ka:0x11 ka-GE:0x21 ka-GE_modern:0x4 kab:0x11 kab-DZ:0x21 kam:0x11 kam-KE:0x21 kde:0x11 kde-TZ:0x21 kea:0x11 kea-CV:0x21 kgp:0x11 kgp-Latn:0x11 kgp-Latn-BR:0x21 khq:0x11 khq-ML:0x21 ki:0x11 ki-KE:0x21 kk:0x11 kk-KZ:0x21 kkj:0x11 kkj-CM:0x21 kl:0x11 kl-GL:0x21 kln:0x11 kln-KE:0x21 km:0x11 km-KH:0x21 kn:0x11 kn-IN:0x21 ko:0x11 ko-KP:0x21 ko-KR:0x21 kok:0x11 kok-IN:0x21 kr:0x11 kr-Latn:0x11 kr-Latn-NG:0x21 ks:0x11 ks-Arab:0x11 ks-Arab-IN:0x21 ks-Deva:0x11 ks-Deva-IN:0x21 ksb:0x11 ksb-TZ:0x21 ksf:0x11 ksf-CM:0x21 ksh:0x11 ksh-DE:0x21 ku:0x11 ku-Arab:0x11 ku-Arab-IQ:0x21 ku-Arab-IR:0x21 kw:0x11 kw-GB:0x21 ky:0x11 ky-KG:0x21 la:0x11 la-VA:0x21 lag:0x11 lag-TZ:0x21 lb:0x11 lb-LU:0x21 lg:0x11 lg-UG:0x21 lkt:0x11 lkt-US:0x21 ln:0x11 ln-AO:0x21 ln-CD:0x21 ln-CF:0x21 ln-CG:0x21 lo:0x11 lo-LA:0x21 lrc:0x11 lrc-IQ:0x21 lrc-IR:0x21 lt:0x11 lt-LT:0x21 lu:0x11 lu-CD:0x21 luo:0x11 luo-KE:0x21 luy:0x11 luy-KE:0x21 lv:0x11 lv-LV:0x21 mai:0x11 mai-IN:0x21 mas:0x11 mas-KE:0x21 mas-TZ:0x21 mer:0x11 mer-KE:0x21 mfe:0x11 mfe-MU:0x21 mg:0x11 mg-MG:0x21 mgh:0x11 mgh-MZ:0x21 mgo:0x11 mgo-CM:0x21 mi:0x11 mi-NZ:0x21 mk:0x11 mk-MK:0x21 ml:0x11 ml-IN:0x21 mn:0x11 mn-Cyrl:0x11 mn-MN:0x21 mn-Mong:0x11 mn-Mong-CN:0x21 mn-Mong-MN:0x21 mni:0x11 mni-Beng:0x11 mni-IN:0x21 moh:0x11 moh-CA:0x21 mr:0x11 mr-IN:0x21 ms:0x11 ms-BN:0x21 ms-ID:0x21 ms-MY:0x21 ms-SG:0x21 mt:0x11 mt-MT:0x21 mua:0x11 mua-CM:0x21 my:0x11 my-MM:0x21 mzn:0x11 mzn-IR:0x21 naq:0x11 naq-NA:0x21 nb:0x11 nb-NO:0x21 nb-SJ:0x21 nd:0x11 nd-ZW:0x21 nds:0x11 nds-DE:0x21 nds-NL:0x21 ne:0x11 ne-IN:0x21 ne-NP:0x21 nl:0x11 nl-AW:0x21 nl-BE:0x21 nl-BQ:0x21 nl-CW:0x21 nl-NL:0x21 nl-SR:0x21 nl-SX:0x21 nmg:0x11 nmg-CM:0x21 nn:0x11 nn-NO:0x21 nnh:0x11 nnh-CM:0x21 no:0x11 nqo:0x11 nqo-GN:0x21 nr:0x11 nr-ZA:0x21 nso:0x11 nso-ZA:0x21 nus:0x11 nus-SS:0x21 nyn:0x11 nyn-UG:0x21 oc:0x11 oc-ES:0x21 oc-FR:0x21 om:0x11 om-ET:0x21 om-KE:0x21 or:0x11 or-IN:0x21 os:0x11 os-GE:0x21 os-RU:0x21 pa:0x11 pa-Arab:0x11 pa-Arab-PK:0x21 pa-Guru:0x11 pa-IN:0x21 pap:0x11 pap-029:0x21 pcm:0x11 pcm-Latn:0x11 pcm-Latn-NG:0x21 pl:0x11 pl-PL:0x21 prg:0x11 prg-001:0x21 ps:0x11 ps-AF:0x21 ps-PK:0x21 pt:0x11 pt-AO:0x21 pt-BR:0x21 pt-CH:0x21 pt-CV:0x21 pt-GQ:0x21 pt-GW:0x21 pt-LU:0x21 pt-MO:0x21 pt-MZ:0x21 pt-PT:0x21 pt-ST:0x21 pt-TL:0x21 quc:0x11 quc-Latn:0x11 quc-Latn-GT:0x21 quz:0x11 quz-BO:0x21 quz-EC:0x21 quz-PE:0x21 raj:0x11 raj-Deva:0x11 raj-Deva-IN:0x21 rm:0x11 rm-CH:0x21 rn:0x11 rn-BI:0x21 ro:0x11 ro-MD:0x21 ro-RO:0x21 rof:0x11 rof-TZ:0x21 ru:0x11 ru-BY:0x21 ru-KG:0x21 ru-KZ:0x21 ru-MD:0x21 ru-RU:0x21 ru-UA:0x21 rw:0x11 rw-RW:0x21 rwk:0x11 rwk-TZ:0x21 sa:0x11 sa-IN:0x21 sah:0x11 sah-RU:0x21 saq:0x11 saq-KE:0x21 sat:0x11 sat-Olck:0x11 sat-Olck-IN:0x21 sbp:0x11 sbp-TZ:0x21 sc:0x11 sc-Latn:0x11 sc-Latn-IT:0x21 sd:0x11 sd-Arab:0x11 sd-Arab-PK:0x21 sd-Deva:0x11 sd-Deva-IN:0x21 se:0x11 se-FI:0x21 se-NO:0x21 se-SE:0x21 seh:0x11 seh-MZ:0x21 ses:0x11 ses-ML:0x21 sg:0x11 sg-CF:0x21 shi:0x11 shi-Latn:0x11 shi-Latn-MA:0x21 shi-Tfng:0x11 shi-Tfng-MA:0x21 si:0x11 si-LK:0x21 sk:0x11 sk-SK:0x21 sl:0x11 sl-SI:0x21 sma:0x11 sma-NO:0x21 sma-SE:0x21 smj:0x11 smj-NO:0x21 smj-SE:0x21 smn:0x11 smn-FI:0x21 sms:0x11 sms-FI:0x21 sn:0x11 sn-Latn:0x11 sn-Latn-ZW:0x21 so:0x11 so-DJ:0x21 so-ET:0x21 so-KE:0x21 so-SO:0x21 sq:0x11 sq-AL:0x21 sq-MK:0x21 sq-XK:0x21 sr:0x11 sr-Cyrl:0x11 sr-Cyrl-BA:0x21 sr-Cyrl-ME:0x21 sr-Cyrl-RS:0x21 sr-Cyrl-XK:0x21 sr-Latn:0x11 sr-Latn-BA:0x21 sr-Latn-ME:0x21 sr-Latn-RS:0x21 sr-Latn-XK:0x21 ss:0x11 ss-SZ:0x21 ss-ZA:0x21 ssy:0x11 ssy-ER:0x21 st:0x11 st-LS:0x21 st-ZA:0x21 su:0x11 su-Latn:0x11 su-Latn-ID:0x21 sv:0x11 sv-AX:0x21 sv-FI:0x21 sv-SE:0x21 sw:0x11 sw-CD:0x21 sw-KE:0x21 sw-TZ:0x21 sw-UG:0x21 syr:0x11 syr-SY:0x21 ta:0x11 ta-IN:0x21 ta-LK:0x21 ta-MY:0x21 ta-SG:0x21 te:0x11 te-IN:0x21 teo:0x11 teo-KE:0x21 teo-UG:0x21 tg:0x11 tg-Cyrl:0x11 tg-Cyrl-TJ:0x21 th:0x11 th-TH:0x21 ti:0x11 ti-ER:0x21 ti-ET:0x21 tig:0x11 tig-ER:0x21 tk:0x11 tk-TM:0x21 tn:0x11 tn-BW:0x21 tn-ZA:0x21 to:0x11 to-TO:0x21 tr:0x11 tr-CY:0x21 tr-TR:0x21 ts:0x11 ts-ZA:0x21 tt:0x11 tt-RU:0x21 twq:0x11 twq-NE:0x21 tzm:0x11 tzm-Arab:0x11 tzm-Arab-MA:0x21 tzm-Latn:0x11 tzm-Latn-DZ:0x21 tzm-Latn-MA:0x21 tzm-Tfng:0x11 tzm-Tfng-MA:0x21 ug:0x11 ug-CN:0x21 uk:0x11 uk-UA:0x21 ur:0x11 ur-IN:0x21 ur-PK:0x21 uz:0x11 uz-Arab:0x11 uz-Arab-AF:0x21 uz-Cyrl:0x11 uz-Cyrl-UZ:0x21 uz-Latn:0x11 uz-Latn-UZ:0x21 vai:0x11 vai-Latn:0x11 vai-Latn-LR:0x21 vai-Vaii:0x11 vai-Vaii-LR:0x21 ve:0x11 ve-ZA:0x21 vi:0x11 vi-VN:0x21 vo:0x11 vo-001:0x21 vun:0x11 vun-TZ:0x21 wae:0x11 wae-CH:0x21 wal:0x11 wal-ET:0x21 wo:0x11 wo-SN:0x21 x-IV_mathan:0x4 xh:0x11 xh-ZA:0x21 xog:0x11 xog-UG:0x21 yav:0x11 yav-CM:0x21 yi:0x11 yi-001:0x21 yo:0x11 yo-BJ:0x21 yo-NG:0x21 yrl:0x11 yrl-Latn:0x11 yrl-Latn-BR:0x21 yrl-Latn-CO:0x21 yrl-Latn-VE:0x21 zgh:0x11 zgh-Tfng:0x11 zgh-Tfng-MA:0x21 zh:0x11 zh-CN:0x21 zh-CN_phoneb:0x4 zh-CN_stroke:0x4 zh-Hans:0x11 zh-Hans-HK:0x21 zh-Hans-MO:0x21 zh-Hant:0x11 zh-HK:0x21 zh-HK_radstr:0x4 zh-MO:0x21 zh-MO_radstr:0x4 zh-MO_stroke:0x4 zh-SG:0x21 zh-SG_phoneb:0x4 zh-SG_stroke:0x4 zh-TW:0x21 zh-TW_pronun:0x4 zh-TW_radstr:0x4 zu:0x11 zu-ZA:0x21
+observe enum-all 1 12345 count=928 en-US=yes en-US-flags=0x21 en=yes invariant=yes de-DE_phoneb=yes sorted=no underscore=yes flags-or=0x35 flags-and=0x0 first=[(empty)]
+observe enum-windows 1 12345 count=913 en-US=yes en-US-flags=0x21 en=yes invariant=yes de-DE_phoneb=no sorted=no underscore=no flags-or=0x31 flags-and=0x1 first=[(empty)]
+observe enum-supplemental 1 12345 count=0 en-US=no en-US-flags=0x0 en=no invariant=no de-DE_phoneb=no sorted=yes underscore=no flags-or=0x0 flags-and=0x0 first=[(empty)]
+observe enum-alternate-sorts list de-DE_phoneb:0x4 es-ES_tradnl:0x4 hu-HU_technl:0x4 ja-JP_radstr:0x4 ka-GE_modern:0x4 x-IV_mathan:0x4 zh-CN_phoneb:0x4 zh-CN_stroke:0x4 zh-HK_radstr:0x4 zh-MO_radstr:0x4 zh-MO_stroke:0x4 zh-SG_phoneb:0x4 zh-SG_stroke:0x4 zh-TW_pronun:0x4 zh-TW_radstr:0x4
+observe enum-alternate-sorts 1 12345 count=15 en-US=no en-US-flags=0x0 en=no invariant=no de-DE_phoneb=yes sorted=yes underscore=yes flags-or=0x4 flags-and=0x4 first=[de-DE_phoneb]
+observe enum-replacement 0 1004 count=0 en-US=no en-US-flags=0x0 en=no invariant=no de-DE_phoneb=no sorted=yes underscore=no flags-or=0x0 flags-and=0x0 first=[(empty)]
+observe enum-neutraldata 1 12345 count=308 en-US=no en-US-flags=0x0 en=yes invariant=yes de-DE_phoneb=no sorted=yes underscore=no flags-or=0x31 flags-and=0x1 first=[(empty)]
+observe enum-specificdata 1 12345 count=605 en-US=yes en-US-flags=0x21 en=no invariant=no de-DE_phoneb=no sorted=no underscore=no flags-or=0x21 flags-and=0x21 first=[aa-DJ]
+observe enum-windows-neutraldata 1 12345 count=913 en-US=yes en-US-flags=0x21 en=yes invariant=yes de-DE_phoneb=no sorted=no underscore=no flags-or=0x31 flags-and=0x1 first=[(empty)]
+observe enum-windows-alternate-sorts 1 12345 count=928 en-US=yes en-US-flags=0x21 en=yes invariant=yes de-DE_phoneb=yes sorted=no underscore=yes flags-or=0x35 flags-and=0x0 first=[(empty)]
+observe enum-flag-0x100 0 1004 count=0 en-US=no en-US-flags=0x0 en=no invariant=no de-DE_phoneb=no sorted=yes underscore=no flags-or=0x0 flags-and=0x0 first=[(empty)]
+observe enum-stop-after-1 1 12345 count=1
+observe enum-null-callback 0 87
+observe enum-reserved-non-null 0 87
+observe begin-geo 
+observe geo-user-nation-is-244 yes
+observe geo-user-nation-positive yes
+observe geo-user-region 39070
+observe geo-user-class-all -1 12345
+observe geo-user-class-5 -1 12345
+observe geo-info 244 type=0 0 1004
+observe geo-info 244 type=1 4 0 text=[244]
+observe geo-info 244 type=2 7 0 text=[39.450]
+observe geo-info 244 type=3 8 0 text=[-98.908]
+observe geo-info 244 type=4 3 0 text=[US]
+observe geo-info 244 type=5 4 0 text=[USA]
+observe geo-info 244 type=6 6 0 text=[en-us]
+observe geo-info 244 type=7 9 0 text=[00000409]
+observe geo-info 244 type=8 14 0 text=[United\u0020States]
+observe geo-info 244 type=9 25 0 text=[United\u0020States\u0020of\u0020America]
+observe geo-info 244 type=10 0 12345
+observe geo-info 244 type=11 0 12345
+observe geo-info 244 type=12 4 0 text=[840]
+observe geo-info 244 type=13 6 0 text=[23581]
+observe geo-info 244 type=14 2 0 text=[1]
+observe geo-info 244 type=15 4 0 text=[USD]
+observe geo-info 244 type=16 2 0 text=[$]
+observe geo-info 244 type=17 3 0 text=[US]
+observe geo-info 244 type=18 4 0 text=[244]
+observe geo-info 244 type=19 0 1004
+observe geo-info 94 type=0 0 1004
+observe geo-info 94 type=1 3 0 text=[94]
+observe geo-info 94 type=2 7 0 text=[51.202]
+observe geo-info 94 type=3 7 0 text=[10.382]
+observe geo-info 94 type=4 3 0 text=[DE]
+observe geo-info 94 type=5 4 0 text=[DEU]
+observe geo-info 94 type=6 6 0 text=[en-de]
+observe geo-info 94 type=7 9 0 text=[00000409]
+observe geo-info 94 type=8 8 0 text=[Germany]
+observe geo-info 94 type=9 28 0 text=[Federal\u0020Republic\u0020of\u0020Germany]
+observe geo-info 94 type=10 0 12345
+observe geo-info 94 type=11 0 12345
+observe geo-info 94 type=12 4 0 text=[276]
+observe geo-info 94 type=13 9 0 text=[10210824]
+observe geo-info 94 type=14 3 0 text=[49]
+observe geo-info 94 type=15 4 0 text=[EUR]
+observe geo-info 94 type=16 2 0 text=[\u20ac]
+observe geo-info 94 type=17 3 0 text=[DE]
+observe geo-info 94 type=18 3 0 text=[94]
+observe geo-info 94 type=19 0 1004
+observe geo-info 122 type=0 0 1004
+observe geo-info 122 type=1 4 0 text=[122]
+observe geo-info 122 type=2 7 0 text=[35.156]
+observe geo-info 122 type=3 8 0 text=[136.060]
+observe geo-info 122 type=4 3 0 text=[JP]
+observe geo-info 122 type=5 4 0 text=[JPN]
+observe geo-info 122 type=6 6 0 text=[en-jp]
+observe geo-info 122 type=7 9 0 text=[00000409]
+observe geo-info 122 type=8 6 0 text=[Japan]
+observe geo-info 122 type=9 6 0 text=[Japan]
+observe geo-info 122 type=10 0 12345
+observe geo-info 122 type=11 0 12345
+observe geo-info 122 type=12 4 0 text=[392]
+observe geo-info 122 type=13 6 0 text=[47600]
+observe geo-info 122 type=14 3 0 text=[81]
+observe geo-info 122 type=15 4 0 text=[JPY]
+observe geo-info 122 type=16 2 0 text=[\u00a5]
+observe geo-info 122 type=17 3 0 text=[JP]
+observe geo-info 122 type=18 4 0 text=[122]
+observe geo-info 122 type=19 0 1004
+observe geo-info-244-friendlyname-langid-0407 14 text=[United\u0020States]
+observe geo-info-langid-0x9999 0 87
+observe geo-info-bad-geo 0 87
+observe geo-info-geo-0 0 87
+observe geo-info-size 14 12345
+observe geo-info-short 0 122
+observe geo-info-null-buffer-with-size 0 87
+observe geo-info-negative-size 0 87
+observe geo-info-ex US type=4 3 0 text=[US]
+observe geo-info-ex US type=5 4 0 text=[USA]
+observe geo-info-ex US type=8 14 0 text=[United\u0020States]
+observe geo-info-ex US type=15 4 0 text=[USD]
+observe geo-info-ex US type=17 3 0 text=[US]
+observe geo-info-ex US type=18 4 0 text=[244]
+observe geo-info-ex US type=1 0 1004
+observe geo-info-ex US type=7 0 1004
+observe geo-info-ex US type=13 4 0 text=[021]
+observe geo-info-ex DE type=4 3 0 text=[DE]
+observe geo-info-ex DE type=5 4 0 text=[DEU]
+observe geo-info-ex DE type=8 8 0 text=[Germany]
+observe geo-info-ex DE type=15 4 0 text=[EUR]
+observe geo-info-ex DE type=17 3 0 text=[DE]
+observe geo-info-ex DE type=18 3 0 text=[94]
+observe geo-info-ex DE type=1 0 1004
+observe geo-info-ex DE type=7 0 1004
+observe geo-info-ex DE type=13 4 0 text=[155]
+observe geo-info-ex JP type=4 3 0 text=[JP]
+observe geo-info-ex JP type=5 4 0 text=[JPN]
+observe geo-info-ex JP type=8 6 0 text=[Japan]
+observe geo-info-ex JP type=15 4 0 text=[JPY]
+observe geo-info-ex JP type=17 3 0 text=[JP]
+observe geo-info-ex JP type=18 4 0 text=[122]
+observe geo-info-ex JP type=1 0 1004
+observe geo-info-ex JP type=7 0 1004
+observe geo-info-ex JP type=13 4 0 text=[030]
+observe geo-info-ex us type=4 3 0 text=[US]
+observe geo-info-ex us type=5 4 0 text=[USA]
+observe geo-info-ex us type=8 14 0 text=[United\u0020States]
+observe geo-info-ex us type=15 4 0 text=[USD]
+observe geo-info-ex us type=17 3 0 text=[US]
+observe geo-info-ex us type=18 4 0 text=[244]
+observe geo-info-ex us type=1 0 1004
+observe geo-info-ex us type=7 0 1004
+observe geo-info-ex us type=13 4 0 text=[021]
+observe geo-info-ex 001 type=4 3 0 text=[XX]
+observe geo-info-ex 001 type=5 3 0 text=[XX]
+observe geo-info-ex 001 type=8 6 0 text=[World]
+observe geo-info-ex 001 type=15 4 0 text=[XDR]
+observe geo-info-ex 001 type=17 4 0 text=[001]
+observe geo-info-ex 001 type=18 6 0 text=[39070]
+observe geo-info-ex 001 type=1 0 1004
+observe geo-info-ex 001 type=7 0 1004
+observe geo-info-ex 001 type=13 4 0 text=[001]
+observe geo-info-ex XX type=4 3 0 text=[XX]
+observe geo-info-ex XX type=5 3 0 text=[XX]
+observe geo-info-ex XX type=8 6 0 text=[World]
+observe geo-info-ex XX type=15 4 0 text=[XDR]
+observe geo-info-ex XX type=17 4 0 text=[001]
+observe geo-info-ex XX type=18 6 0 text=[39070]
+observe geo-info-ex XX type=1 0 1004
+observe geo-info-ex XX type=7 0 1004
+observe geo-info-ex XX type=13 4 0 text=[001]
+observe geo-info-ex empty type=4 0 87
+observe geo-info-ex empty type=5 0 87
+observe geo-info-ex empty type=8 0 87
+observe geo-info-ex empty type=15 0 87
+observe geo-info-ex empty type=17 0 87
+observe geo-info-ex empty type=18 0 87
+observe geo-info-ex empty type=1 0 87
+observe geo-info-ex empty type=7 0 87
+observe geo-info-ex empty type=13 0 87
+observe geo-default-name-size 3 12345
+observe geo-default-name-is-user-nation-iso2 yes
+observe geo-default-name-returns-length-with-nul yes
+observe geo-default-name-short-1 0 122
+observe geo-default-name-short-1-untouched yes
+observe geo-default-name-null-with-size 0 87
+observe geo-default-name-negative 0 87
+observe begin-resolve 
+observe resolve-name [en] 6 0 text=[en-US]
+observe resolve-name [de] 6 0 text=[de-DE]
+observe resolve-name [ja] 6 0 text=[ja-JP]
+observe resolve-name [fr] 6 0 text=[fr-FR]
+observe resolve-name [zh] 6 0 text=[zh-CN]
+observe resolve-name [zh-Hans] 6 0 text=[zh-CN]
+observe resolve-name [zh-Hant] 6 0 text=[zh-HK]
+observe resolve-name [zh-TW] 6 0 text=[zh-TW]
+observe resolve-name [zh-CN] 6 0 text=[zh-CN]
+observe resolve-name [sr] 11 0 text=[sr-Latn-RS]
+observe resolve-name [sr-Latn] 11 0 text=[sr-Latn-RS]
+observe resolve-name [en-US] 6 0 text=[en-US]
+observe resolve-name [en-us] 6 0 text=[en-US]
+observe resolve-name [EN-us] 6 0 text=[en-US]
+observe resolve-name [en-GB] 6 0 text=[en-GB]
+observe resolve-name [en-XX] 6 0 text=[en-US]
+observe resolve-name [de-DE_phoneb] 6 0 text=[de-DE]
+observe resolve-name [de-AT] 6 0 text=[de-AT]
+observe resolve-name [pt] 6 0 text=[pt-BR]
+observe resolve-name [es] 6 0 text=[es-ES]
+observe resolve-name [es-419] 7 0 text=[es-419]
+observe resolve-name [x-IV] 1 0 text=[(empty)]
+observe resolve-name [(empty)] 1 0 text=[(empty)]
+observe resolve-name [xx] 1 0 text=[(empty)]
+observe resolve-name [xx-YY] 1 0 text=[(empty)]
+observe resolve-name [en_US] 6 0 text=[en-US]
+observe resolve-name [iw] 1 0 text=[(empty)]
+observe resolve-name [no] 6 0 text=[nb-NO]
+observe resolve-name [nb-NO] 6 0 text=[nb-NO]
+observe resolve-name [az-Cyrl] 11 0 text=[az-Cyrl-AZ]
+observe resolve-name [qps-ploc] 9 0 text=[qps-ploc]
+observe resolve-name [und] 1 0 text=[(empty)]
+observe resolve-name [ja-JP-u-ca-japanese] 6 0 text=[ja-JP]
+observe resolve-null-is-user-default-locale-name yes
+observe resolve-size 6 12345
+observe resolve-short 0 122
+observe resolve-null-buffer-with-size 6 12345
+observe resolve-negative 0 122
+observe begin-defaults 
+observe defaults-system-lcid-is-user-lcid yes
+observe defaults-system-langid-is-system-lcid-low yes
+observe defaults-user-langid-is-user-lcid-low yes
+observe defaults-system-name-maps-to-system-lcid yes
+observe defaults-system-lcid-sort-id-0 yes
+observe defaults-ui-language-is-user-langid yes
+observe defaults-system-ui-language-is-system-langid yes
+observe defaults-thread-locale-is-user-lcid yes
+observe defaults-system-lcid-is-0x409 yes
+observe defaults-name-to-lcid-system-default 1 12345
+observe defaults-name-to-lcid-invariant 0x7f 12345
+observe done 1

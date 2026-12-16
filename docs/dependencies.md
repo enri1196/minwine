@@ -175,6 +175,49 @@ The host's Vulkan loader, `libvulkan.so.1`, is not linked: `sys` opens it
 with `dlopen` at the first Vulkan call (D754), so a host without it runs
 everything but Vulkan.
 
+## 1i. MSI packages (D885, D920)
+
+| Crate | Version | Source and identity | Licence | Consumer | Notes |
+|---|---|---|---|---|---|
+| `msi` | 0.11.1 (`=0.11.1`, default features) | crates.io; crate SHA-256 `d152e3015f63c656d51617047e0516ffa055874fc11e7bdbda83b7a96cb84354` | MIT | `crates/msi-package`, so the host only (never a guest DLL) | Reads a Windows Installer database: summary information, string pool, tables and streams, through `cfb`. Its writer is used only by the crate's tests, to build packages. Cabinets are not read by it: `crates/redist`'s reader (zune-inflate, §1d) decodes them. The `cab` crate is not used (D885). |
+
+Its closure adds 21 crates.io packages to `Cargo.lock`. The 11 below are compiled on
+Linux. The other 10 (`wasm-bindgen` and its macro, macro-support and shared crates, `js-sys`,
+`bumpalo`, `futures-task`, `futures-util`, `slab`, `rustversion`) come through `web-time`'s
+`js-sys` dependency, which applies only to `wasm32` targets. The lock file records them; they
+are never built here.
+
+| Crate | Version | Crate SHA-256 | Licence | `unsafe` lines | Pulled by |
+|---|---|---|---|---|---|
+| `msi` | 0.11.1 | `d152e3015f63c656d51617047e0516ffa055874fc11e7bdbda83b7a96cb84354` | MIT | 0 | `msi-package` |
+| `cfb` | 0.16.0 | `fef29b910ef2b9dbecc60168d1568d643c633b0518af970c17e83bd5f6e2c94f` | MIT | 0 | msi |
+| `byteorder` | 1.5.1 | `34fb07aac3b9f547c7af8dc897dfe73c10847b6c71130c364bdd7891d979c816` | Unlicense OR MIT | 40 | msi |
+| `encoding_rs` | 0.8.44 | `89253175e704ab869b04f9db224d38630e0211a53841a79181deae0889e169f5` | (Apache-2.0 OR MIT) AND BSD-3-Clause | 193 | msi (the database code page) |
+| `uuid` | 1.29.3 | `3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64` | Apache-2.0 OR MIT | 25 | msi, cfb |
+| `fnv` | 1.0.7 | `3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1` | Apache-2.0 / MIT | 0 | cfb |
+| `web-time` | 1.1.0 | `5a6580f308b1fad9207618087a65c04e7a10bc77e02c8e84e9b00dd4b12fa0bb` | MIT OR Apache-2.0 | 0 | cfb |
+| `core_detect` | 1.0.0 | `7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48` | MIT/Apache-2.0 | 7 | encoding_rs |
+| `multiversion_no_op` | 1.0.0 | `743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d` | Apache-2.0 OR MIT | 0 | encoding_rs (proc-macro) |
+| `scopeguard` | 1.2.0 | `94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49` | MIT OR Apache-2.0 | 4 | encoding_rs |
+| `simdutf8` | 0.1.5 | `e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e` | MIT OR Apache-2.0 | 142 | encoding_rs |
+
+The `unsafe` counts are the lines of each crate's `src/` that contain the
+word, at these versions. `msi` and `cfb` have none. D885 expected `cfb` 0.17; `msi` 0.11.1
+requires 0.16 (D920).
+
+## 1j. MSI SQL (D923)
+
+| Crate | Version | Source and identity | Licence | Consumer | Notes |
+|---|---|---|---|---|---|
+| `sqlparser` | 0.64.0 (`=0.64.0`, `default-features = false`, `features = ["std"]`) | crates.io; crate SHA-256 `92e0d273b4f8ddd14a35ed36862acbc9cc96cec578e36ee1881a9d42e0e0f2c8` | Apache-2.0 | `crates/msi-package`, so the host only (never a guest DLL) | Parses the SELECT of an `msi.dll` view with `GenericDialect`; `msi-package`'s `query` module evaluates it over the package's tables (D923). Its manifest forbids `unsafe_code` and its `src/` has no `unsafe`. The default `recursive-protection` feature (the `recursive` and `stacker` crates) is off; the parser's recursion limit bounds depth. |
+
+Its one dependency, `log` 0.4.34 (crate SHA-256 in `Cargo.lock`), was already in `Cargo.lock`, so
+the closure adds one package.
+
+`uuid` 1.29.3 (§1i, already in the `msi` closure) is also a direct dev-dependency of
+`msi-package`, pinned `=1.29.3` with no default features: the install fixture's package code
+goes through `SummaryInfo::set_uuid` (D925). It adds no package to `Cargo.lock`.
+
 ## 1e. CI-only test inputs (D477, D511)
 
 Downloaded only inside a GitHub Actions job, never on a development host,
@@ -234,7 +277,7 @@ crates.io; Task 38's slice 2a moved both lockfiles to 0.11.3 (D617, D624).
 |---|---|---|---|---|
 | `digest` | 0.11.3 | MIT OR Apache-2.0 | shared digest and MAC traits | 36 |
 | `sha1` | 0.11.0 | MIT OR Apache-2.0 | SHA1 | 36 |
-| `sha2` | 0.11.3 | MIT OR Apache-2.0 | SHA256, SHA384, SHA512 (0.11.2 yanked; moved by Task 38 slice 2a, D617, D624) | 36 |
+| `sha2` | 0.11.3 | MIT OR Apache-2.0 | SHA256, SHA384, SHA512 (0.11.2 yanked; moved by Task 38 slice 2a, D617, D624); also nt-layer, which names large file security descriptors in the prefix by their SHA-256 (D937) | 36 |
 | `md-5` | 0.11.0 | MIT OR Apache-2.0 | MD5 | 36 |
 | `md2` | 0.11.0 | MIT OR Apache-2.0 | MD2 (legacy, in the 26100 matrix) | 36 |
 | `md4` | 0.11.0 | MIT OR Apache-2.0 | MD4 (legacy, in the 26100 matrix) | 36 |

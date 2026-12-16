@@ -1,0 +1,16 @@
+[package]
+name = "msi-install"
+description = "The Windows Installer install (M11, installer slice 3d, D921, D925, D926): the session's properties, the standard actions of the execute sequence, the install script and its rollback. no_std with alloc, generic over the allocator (the guest msi.dll passes its process heap, the host tests std's System allocator). It reads the package through the Package trait and changes the machine through the Machine trait, so the host tests install real packages into a model of the registry and the file system."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+msi-engine.workspace = true
+
+[dev-dependencies]
+msi-package.workspace = true
+
+[lints]
+workspace = true

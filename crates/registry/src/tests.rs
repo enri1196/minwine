@@ -417,7 +417,7 @@ fn a_level_4_store_gains_the_mmdevice_enumerator_class() {
         seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
     }
     assert_eq!(t.seed_level(), seed::LEVEL);
-    assert_eq!(seed::LEVEL, 15);
+    assert_eq!(seed::LEVEL, 16);
     let c = t.key(find(&t, class).unwrap()).unwrap();
     // D507: the class's name (level 6), as native runs r1 and r2 show it.
     assert_eq!(c.value(&u("")).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, seed::sz("MMDeviceEnumerator class"))));
@@ -1576,4 +1576,38 @@ fn stores_hold_the_vc_runtime_key_at_the_dlls_version() {
     assert_eq!(k.value(&u("Rbld")).unwrap().data, seed::dword(9), "the program's value");
     assert_eq!(k.value(&u("Bld")).unwrap().data, seed::dword(37025));
     assert_eq!(k.value(&u("Installed")).unwrap().data, seed::dword(1));
+}
+
+/// Level 16 (D929): the system environment's `PROCESSOR_ARCHITECTURE`, in a
+/// new store and added to an older one without replacing a program's value.
+#[test]
+fn stores_hold_the_system_processor_architecture() {
+    let p = scratch("environment-seed");
+    let s = open(&p, BOOT_A);
+    let id = lookup(&s, HiveKind::Machine, seed::SESSION_ENVIRONMENT).unwrap();
+    let value = s
+        .hive(HiveKind::Machine)
+        .read(|t| t.key(id).unwrap().value(&u("PROCESSOR_ARCHITECTURE")).map(|v| (v.ty, v.data.clone())))
+        .unwrap();
+    assert_eq!(value, Some((REG_SZ, seed::sz("AMD64"))));
+    drop(s);
+    let _ = std::fs::remove_dir_all(p);
+    // A level 15 store whose key a program filled.
+    let mut t = Tree::new(1);
+    let ctx = seed::Context { sid: "S-1-5-21-1-2-3-1001", user: "u" };
+    let comps: Vec<Vec<u16>> = seed::SESSION_ENVIRONMENT.split('\\').map(u).collect();
+    {
+        let mut txn = crate::Txn::new(&mut t, 1, BOOT_A);
+        let mut id = ROOT;
+        for c in &comps {
+            id = txn.create_key(id, c, None, 0).unwrap().0;
+        }
+        txn.set_value(id, &u("PROCESSOR_ARCHITECTURE"), REG_SZ, &seed::sz("ARM64")).unwrap();
+        txn.set_seed_level(15).unwrap();
+        seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
+    }
+    assert_eq!(t.seed_level(), seed::LEVEL);
+    let refs: Vec<&[u16]> = comps.iter().map(Vec::as_slice).collect();
+    let k = t.key(t.lookup(ROOT, &refs).unwrap()).unwrap();
+    assert_eq!(k.value(&u("PROCESSOR_ARCHITECTURE")).unwrap().data, seed::sz("ARM64"), "the program's value");
 }

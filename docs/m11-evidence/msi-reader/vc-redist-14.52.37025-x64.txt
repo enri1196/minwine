@@ -1,0 +1,86 @@
+== package c1-a1.msi: Installer
+flags Flags { short_names: false, compressed: true, admin_image: false, no_elevation: false }
+Property ProductName = Microsoft Visual C++ 2022 X64 Minimum Runtime - 14.52.37025
+Property ProductVersion = 14.52.37025
+Property ProductCode = {CE16724D-0E59-47A4-9E10-6C836A8C069D}
+Property UpgradeCode = {36F68A90-239C-34DF-B58C-64B30153CE35}
+Property Manufacturer = Microsoft Corporation
+tables (25): AdminExecuteSequence AdminUISequence AdvtExecuteSequence AppSearch Binary Component CustomAction Directory Error Feature FeatureComponents File InstallExecuteSequence InstallUISequence LaunchCondition Media Property RegLocator Registry Signature Upgrade WixDependencyProvider _Columns _Tables _Validation
+Media 1 | 12 | NULL | "cab1.cab" | NULL | NULL
+table Component: columns Component ComponentId Directory_ Attributes Condition KeyPath
+Component "C_x64_Runtime_Detection" | "{3639FCCA-5969-316D-AC18-E0C6B2B532E9}" | "TARGETDIR" | 4 | NULL | "reg8E22332645C4486C314943DF5FE0CC27"
+Component "C_x64_64bit_Runtime_Detection" | "{D2959D22-4DB7-32AF-A1B0-8405C4221749}" | "TARGETDIR" | 260 | NULL | "reg908592DD131E7C4983ECE11CC7FC9BD6"
+table Registry: columns Registry Root Key Name Value Component_
+Registry "reg8E22332645C4486C314943DF5FE0CC27" | 2 | "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\X64" | "Version" | "v14.52.37025.00" | "C_x64_Runtime_Detection"
+Registry "reg908592DD131E7C4983ECE11CC7FC9BD6" | 2 | "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\X64" | "Version" | "v14.52.37025.00" | "C_x64_64bit_Runtime_Detection"
+Registry "reg53F6322BB82E39C10B8B09671402BCB9" | 2 | "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\X64" | "Installed" | "#1" | "C_x64_Runtime_Detection"
+Registry "reg0BD885172FDD3F2360BA97AD7C5EDA9C" | 2 | "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\X64" | "Major" | "#14" | "C_x64_Runtime_Detection"
+Registry "reg9079944B509AC52ED7E4C365DCAC40E4" | 2 | "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\X64" | "Minor" | "#52" | "C_x64_Runtime_Detection"
+Registry "reg6CD8F4CAC824321F9376E5A42FF78528" | 2 | "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\X64" | "Bld" | "#37025" | "C_x64_Runtime_Detection"
+Registry "reg4C8C800EACC461242862DB302BECA5BD" | 2 | "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\X64" | "Rbld" | "#00" | "C_x64_Runtime_Detection"
+Registry "regBF9D38C5DF54DE1066E00116CF6CB59D" | 2 | "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\X64" | "Installed" | "#1" | "C_x64_64bit_Runtime_Detection"
+Registry "regF133E78A668EF156AFB700727896344E" | 2 | "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\X64" | "Major" | "#14" | "C_x64_64bit_Runtime_Detection"
+Registry "reg780C60B396F24715F58510A458363ED5" | 2 | "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\X64" | "Minor" | "#52" | "C_x64_64bit_Runtime_Detection"
+Registry "reg1FB46D02903309793538F7118D97D250" | 2 | "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\X64" | "Bld" | "#37025" | "C_x64_64bit_Runtime_Detection"
+Registry "reg5A2BD5D24B63D27F878F32707194C39D" | 2 | "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\X64" | "Rbld" | "#00" | "C_x64_64bit_Runtime_Detection"
+Directory System64Folder: target SourceDir\System64 source System64
+Directory TARGETDIR: target SourceDir source 
+files: 12
+File vcruntime140.dll_amd64 size 176496 seq 10 attr 0x200 disk 1 source External { cabinet: "cab1.cab" } target SourceDir\System64\vcruntime140.dll
+File vcruntime140_threads.dll_amd64 size 38760 seq 12 attr 0x200 disk 1 source External { cabinet: "cab1.cab" } target SourceDir\System64\vcruntime140_threads.dll
+File vcruntime140_1.dll_amd64 size 50624 seq 11 attr 0x200 disk 1 source External { cabinet: "cab1.cab" } target SourceDir\System64\vcruntime140_1.dll
+File msvcp140.dll_amd64 size 652224 seq 2 attr 0x200 disk 1 source External { cabinet: "cab1.cab" } target SourceDir\System64\msvcp140.dll
+File msvcp140_1.dll_amd64 size 35688 seq 3 attr 0x200 disk 1 source External { cabinet: "cab1.cab" } target SourceDir\System64\msvcp140_1.dll
+File msvcp140_2.dll_amd64 size 271728 seq 4 attr 0x200 disk 1 source External { cabinet: "cab1.cab" } target SourceDir\System64\msvcp140_2.dll
+File msvcp140_atomic_wait.dll_amd64 size 58816 seq 5 attr 0x200 disk 1 source External { cabinet: "cab1.cab" } target SourceDir\System64\msvcp140_atomic_wait.dll
+File msvcp140_codecvt_ids.dll_amd64 size 31168 seq 6 attr 0x200 disk 1 source External { cabinet: "cab1.cab" } target SourceDir\System64\msvcp140_codecvt_ids.dll
+File concrt140.dll_amd64 size 367976 seq 1 attr 0x200 disk 1 source External { cabinet: "cab1.cab" } target SourceDir\System64\concrt140.dll
+File vccorlib140.dll_amd64 size 351592 seq 8 attr 0x200 disk 1 source External { cabinet: "cab1.cab" } target SourceDir\System64\vccorlib140.dll
+File vcamp140.dll_amd64 size 426344 seq 7 attr 0x200 disk 1 source External { cabinet: "cab1.cab" } target SourceDir\System64\vcamp140.dll
+File vcomp140.dll_amd64 size 213872 seq 9 attr 0x200 disk 1 source External { cabinet: "cab1.cab" } target SourceDir\System64\vcomp140.dll
+external-cabinet files found by key with matching FileSize: 12
+extracted 0 of 12 files from embedded cabinets
+== package c1-a2.msi: Installer
+flags Flags { short_names: false, compressed: true, admin_image: false, no_elevation: false }
+Property ProductName = Microsoft Visual C++ 2022 X64 Additional Runtime - 14.52.37025
+Property ProductVersion = 14.52.37025
+Property ProductCode = {7C4CBFB7-BF8C-4502-B531-11ED5291E924}
+Property UpgradeCode = {9B0BAA88-E15F-3A1F-ACC0-B206E9DDF71C}
+Property Manufacturer = Microsoft Corporation
+tables (25): AdminExecuteSequence AdminUISequence AdvtExecuteSequence AppSearch Binary Component CustomAction Directory Error Feature FeatureComponents File InstallExecuteSequence InstallUISequence LaunchCondition Media Property RegLocator Registry Signature Upgrade WixDependencyProvider _Columns _Tables _Validation
+Media 1 | 14 | NULL | "cab1.cab" | NULL | NULL
+table Component: columns Component ComponentId Directory_ Attributes Condition KeyPath
+Component "C_x64_Runtime_Detection" | "{3639FCCA-5969-316D-AC18-E0C6B2B532E9}" | "TARGETDIR" | 4 | NULL | "reg8E22332645C4486C314943DF5FE0CC27"
+Component "C_x64_64bit_Runtime_Detection" | "{D2959D22-4DB7-32AF-A1B0-8405C4221749}" | "TARGETDIR" | 260 | NULL | "reg908592DD131E7C4983ECE11CC7FC9BD6"
+table Registry: columns Registry Root Key Name Value Component_
+Registry "reg8E22332645C4486C314943DF5FE0CC27" | 2 | "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\X64" | "Version" | "v14.52.37025.00" | "C_x64_Runtime_Detection"
+Registry "reg908592DD131E7C4983ECE11CC7FC9BD6" | 2 | "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\X64" | "Version" | "v14.52.37025.00" | "C_x64_64bit_Runtime_Detection"
+Registry "reg53F6322BB82E39C10B8B09671402BCB9" | 2 | "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\X64" | "Installed" | "#1" | "C_x64_Runtime_Detection"
+Registry "reg0BD885172FDD3F2360BA97AD7C5EDA9C" | 2 | "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\X64" | "Major" | "#14" | "C_x64_Runtime_Detection"
+Registry "reg9079944B509AC52ED7E4C365DCAC40E4" | 2 | "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\X64" | "Minor" | "#52" | "C_x64_Runtime_Detection"
+Registry "reg6CD8F4CAC824321F9376E5A42FF78528" | 2 | "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\X64" | "Bld" | "#37025" | "C_x64_Runtime_Detection"
+Registry "reg4C8C800EACC461242862DB302BECA5BD" | 2 | "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\X64" | "Rbld" | "#00" | "C_x64_Runtime_Detection"
+Registry "regBF9D38C5DF54DE1066E00116CF6CB59D" | 2 | "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\X64" | "Installed" | "#1" | "C_x64_64bit_Runtime_Detection"
+Registry "regF133E78A668EF156AFB700727896344E" | 2 | "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\X64" | "Major" | "#14" | "C_x64_64bit_Runtime_Detection"
+Registry "reg780C60B396F24715F58510A458363ED5" | 2 | "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\X64" | "Minor" | "#52" | "C_x64_64bit_Runtime_Detection"
+Registry "reg1FB46D02903309793538F7118D97D250" | 2 | "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\X64" | "Bld" | "#37025" | "C_x64_64bit_Runtime_Detection"
+Registry "reg5A2BD5D24B63D27F878F32707194C39D" | 2 | "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\X64" | "Rbld" | "#00" | "C_x64_64bit_Runtime_Detection"
+Directory System64Folder: target SourceDir\System64 source System64
+Directory TARGETDIR: target SourceDir source 
+files: 14
+File mfc140.dll_amd64 size 5608816 seq 1 attr 0x200 disk 1 source External { cabinet: "cab1.cab" } target SourceDir\System64\mfc140.dll
+File mfc140u.dll_amd64 size 5644648 seq 12 attr 0x200 disk 1 source External { cabinet: "cab1.cab" } target SourceDir\System64\mfc140u.dll
+File mfcm140.dll_amd64 size 96104 seq 13 attr 0x200 disk 1 source External { cabinet: "cab1.cab" } target SourceDir\System64\mfcm140.dll
+File mfcm140u.dll_amd64 size 96192 seq 14 attr 0x200 disk 1 source External { cabinet: "cab1.cab" } target SourceDir\System64\mfcm140u.dll
+File mfc140chs.dll_amd64 size 51048 seq 2 attr 0x200 disk 1 source External { cabinet: "cab1.cab" } target SourceDir\System64\mfc140chs.dll
+File mfc140cht.dll_amd64 size 51048 seq 3 attr 0x200 disk 1 source External { cabinet: "cab1.cab" } target SourceDir\System64\mfc140cht.dll
+File mfc140deu.dll_amd64 size 79720 seq 4 attr 0x200 disk 1 source External { cabinet: "cab1.cab" } target SourceDir\System64\mfc140deu.dll
+File mfc140enu.dll_amd64 size 69992 seq 5 attr 0x200 disk 1 source External { cabinet: "cab1.cab" } target SourceDir\System64\mfc140enu.dll
+File mfc140esn.dll_amd64 size 78704 seq 6 attr 0x200 disk 1 source External { cabinet: "cab1.cab" } target SourceDir\System64\mfc140esn.dll
+File mfc140fra.dll_amd64 size 79720 seq 7 attr 0x200 disk 1 source External { cabinet: "cab1.cab" } target SourceDir\System64\mfc140fra.dll
+File mfc140ita.dll_amd64 size 77680 seq 8 attr 0x200 disk 1 source External { cabinet: "cab1.cab" } target SourceDir\System64\mfc140ita.dll
+File mfc140jpn.dll_amd64 size 58728 seq 9 attr 0x200 disk 1 source External { cabinet: "cab1.cab" } target SourceDir\System64\mfc140jpn.dll
+File mfc140kor.dll_amd64 size 58224 seq 10 attr 0x200 disk 1 source External { cabinet: "cab1.cab" } target SourceDir\System64\mfc140kor.dll
+File mfc140rus.dll_amd64 size 75624 seq 11 attr 0x200 disk 1 source External { cabinet: "cab1.cab" } target SourceDir\System64\mfc140rus.dll
+external-cabinet files found by key with matching FileSize: 14
+extracted 0 of 14 files from embedded cabinets

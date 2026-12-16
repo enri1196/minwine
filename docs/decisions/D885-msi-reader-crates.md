@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-14
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D920
 - **Superseded by:** —
 
 **Decision.** The MSI reader (slice 2 of D874) takes two new host-side dependencies: `msi` 0.11.1 (MIT) and the `cfb` version that `msi` requires (MIT). `msi` reads an MSI database through `cfb`, which reads the OLE compound file that holds it. The `cab` crate (0.6.0, MIT) is not adopted: cabinets are read with the repository's existing `zune-inflate` (0.2.54, pinned by D859), which already decompresses the MSZIP data the Visual C++ redistributable path uses. Cabinet headers are parsed in our own code. The MSI engine (slice 3: the install sequence, `msi.dll`, `msiexec.exe`, rollback and custom actions) stays ours. No crate is used for it.

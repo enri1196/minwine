@@ -17,7 +17,7 @@ name: m11-three-games-windows
 # probe reports that file absent otherwise. Everything is retained with its
 # SHA256 and the commit it was built from.
 #
-# Job `run` (windows-2025) checks the hashes, runs each probe with a 300 s
+# Job `run` (windows-2025) checks the hashes, runs each probe with a 900 s
 # limit, and retains its stdout, stderr and exit code with a SHA256SUMS
 # file, as one artifact `m11-three-games-windows-<run id>`.
 #
@@ -53,12 +53,32 @@ name: m11-three-games-windows
 #                            CreateProcessW and GetFileVersionInfoW against
 #                            SizeOfImage around 2 GiB, 256 MiB of section
 #                            data and overlays past 256 MiB and 4 GiB (D831)
+#   m11_msi_install_probe.exe  installer slice 3d (D921, D925), not a game's:
+#                            Windows Installer on tests/fixtures/msi/install.msi
+#                            (copied beside it as m11_msi_install.msi): the
+#                            session's properties and costing, then installs,
+#                            a repeat, msiexec /x, three failing installs
+#                            and ADDLOCAL=ALL, each as a diff of registry and
+#                            file snapshots, the product queries and the
+#                            actions and script operations of each log. It
+#                            installs and removes the fixture on the runner.
 #   m11_exports_probe.exe    the export tables of the loaded kernel32,
 #                            kernelbase and ntdll (code or forwarder, and
 #                            the module a code entry's first jump goes
 #                            through); wtsapi32's and uiautomationcore's
 #                            error answers (D858); GetProcessMitigationPolicy
 #                            for the current process
+#   m11_msi_ordinals_probe.exe  installer slice 4a (D930): msi.dll's export
+#                            table, ordinal and name, for the custom action
+#                            DLLs that import msi.dll by ordinal
+#   m11_msi_custom_action.exe  installer slices 4a to 4c (D930 to D934):
+#                            the self-checking conformance case's program, on
+#                            tests/conformance/m11_msi_custom_action/ca.msi
+#                            (copied beside it), with m11_msi_ca_exe.exe
+#                            beside it; run in that folder. DLL and EXE
+#                            custom actions, immediate, deferred, rollback
+#                            and commit; it writes and deletes
+#                            HKLM\SOFTWARE\MinwineCa and registers no product
 #
 # The probes print relations and Windows' own constants only: no address,
 # pid, path, SID, user or machine name of the runner, and no count or size
@@ -73,7 +93,7 @@ permissions:
 env:
   # Pinned toolchain for guest DLLs and test programs (same pin as ci.yml, D15).
   LLVM_MINGW_VERSION: "20261006"
-  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe m11_exports_probe"
+  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe m11_exports_probe m11_msi_install_probe m11_msi_ordinals_probe m11_msi_custom_action"
 
 jobs:
   build:
@@ -107,6 +127,9 @@ jobs:
           mkdir -p build-output
           for p in $PROBES; do cp "target/guest-progs/$p.exe" build-output/; done
           cp target/guest-progs/hello.exe build-output/m11_unsigned.exe
+          cp tests/fixtures/msi/install.msi build-output/m11_msi_install.msi
+          cp tests/conformance/m11_msi_custom_action/ca.msi build-output/ca.msi
+          cp target/guest-progs/m11_msi_ca_exe.exe build-output/
 
       - name: Sign hello.exe with a throwaway certificate (tools/authenticode/sign.py)
         run: |
@@ -131,7 +154,7 @@ jobs:
 
       - name: Record the binaries, their hashes and the commit they were built from
         run: |
-          (cd build-output && sha256sum *.exe *.pem > SHA256SUMS)
+          (cd build-output && sha256sum *.exe *.pem *.msi > SHA256SUMS)
           echo "$GITHUB_SHA" > build-output/source-revision.txt
           cat build-output/SHA256SUMS build-output/source-revision.txt
 
@@ -175,9 +198,12 @@ jobs:
           foreach ($p in $env:PROBES -split ' ') {
             $exe = (Resolve-Path "binary/$p.exe").Path
             $start = Get-Date
-            $proc = Start-Process -FilePath $exe -NoNewWindow -PassThru `
-              -RedirectStandardOutput "evidence/$p-stdout.txt" -RedirectStandardError "evidence/$p-stderr.txt"
-            if (-not $proc.WaitForExit(300000)) {
+            # The custom action case opens ca.msi from its current directory.
+            $dir = if ($p -eq 'm11_msi_custom_action') { Split-Path $exe } else { (Get-Location).Path }
+            $proc = Start-Process -FilePath $exe -WorkingDirectory $dir -NoNewWindow -PassThru `
+              -RedirectStandardOutput (Join-Path $PWD "evidence/$p-stdout.txt") `
+              -RedirectStandardError (Join-Path $PWD "evidence/$p-stderr.txt")
+            if (-not $proc.WaitForExit(900000)) {
               $proc.Kill()
               "timeout" | Out-File -Encoding ascii "evidence/$p-exit.txt"
             } else {

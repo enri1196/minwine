@@ -1108,7 +1108,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `SetSecurityInfo` and `SetEntriesInAclW`/`A`. A file's descriptor is an
   xattr of its host inode, inherited down by Learn's ACE inheritance rules
   where none is stored; a filesystem without user xattrs is
-  `ERROR_NOT_SUPPORTED`. Records only, no access checks (D89). Not observed
+  `ERROR_NOT_SUPPORTED`. A descriptor the filesystem refuses as too large
+  for an xattr (`ENOSPC`, `E2BIG`) is kept in
+  `<prefix>/security-descriptors/` by its SHA-256, with a reference in the
+  xattr (D937). Records only, no access checks (D89). Not observed
   natively; the case is self-checking, as Wine differs.
 - `minwine run` waits for every guest process of the run and exits with
   the first one's code or signal (M11, D841), through a supervisor that
@@ -1359,6 +1362,63 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   with the errors Windows gave in native runs 48995863837 and 49113584341
   (a table that does not end the file is `ERROR_BAD_EXE_FORMAT`). The rest
   of imagehlp is absent.
+- `msi.dll` (M11, installer slice 3c, D921, D923, D924), a guest DLL with
+  the read-only database API over `MinwineMsi`: `MsiOpenDatabase`
+  (`MSIDBOPEN_READONLY`; write modes `ERROR_CALL_NOT_IMPLEMENTED`), views
+  (`MsiDatabaseOpenView`, `MsiViewExecute` with `?` markers,
+  `MsiViewFetch`, `MsiViewClose`, `MsiViewGetColumnInfo`) over Microsoft's
+  documented SELECT form, parsed by `sqlparser` and run on the host (joins,
+  WHERE, DISTINCT, ORDER BY), records (integers, strings with the
+  `ERROR_MORE_DATA` protocol, streams read in parts), primary keys and
+  summary information, W and A. Self-checking case `m11_msi_database` on
+  a package `cargo test -p msi-package fixtures` builds.
+- The Windows Installer install (M11, installer slice 3d, D925, D926,
+  D927): `msi-install` runs the execute sequence's standard actions as a
+  script with rollback, in the calling process; msi.dll exports
+  `MsiInstallProduct`, `MsiConfigureProduct(Ex)`, `MsiSetInternalUI`,
+  `MsiEnableLog`, `MsiQueryProductState`, `MsiGetProductInfo`,
+  `MsiEnumProducts` and `MsiEnumRelatedProducts`, W and A; minwine's
+  `msiexec.exe` takes `/i`, `/x`, the UI and log options and properties.
+  Per-machine registration in the layout native run 49606840429 shows.
+  Self-checking case `m11_msi_install`, with `msiexec /i ... /quiet`. No UI,
+  per-user installs, patches or custom-action DLLs.
+- The MSI engine's exit (M11, installer slice 3e, D929): the Visual C++
+  runtime's `vc_runtimeMinimum_x64.msi` installs, repeats and uninstalls
+  under `msiexec /quiet` (`NOVSUI=1`, as its bundle passes; the uninstall
+  needs `IGNOREDEPENDENCIES=ALL` while DLL custom actions do not run).
+  Hand run with 84 checks, `docs/m11-evidence/msi-engine/`. Under the
+  System32 overlay, writes to `C:\Windows\System32` go to the prefix's own
+  System32 (D928). Registry seed level 16: the system environment's
+  `PROCESSOR_ARCHITECTURE`.
+- DLL custom actions (M11, installer slice 4a, D930, D931): types 1 and 17
+  run in the installing process with a session handle (`MsiGetProperty`,
+  `MsiSetProperty`, `MsiGetMode`, `MsiGetLanguage`, `MsiGetActiveDatabase`,
+  `MsiProcessMessage`, `MsiFormatRecord`, `MsiEvaluateCondition`), and
+  their return codes map as documented. msi.dll exports every function at
+  Windows' ordinal (run 49670324904). Self-checking case
+  `m11_msi_custom_action`, on our own 64-bit DLL. A 32-bit custom action
+  DLL fails visibly (error 193) until WoW64: so does the Visual C++
+  package's WixDependencyCheck.
+- EXE custom actions (M11, installer slice 4b, D932): types 2, 18, 34 and 50
+  run as child processes through `CreateProcessW`. A nonzero exit code fails
+  the install unless Continue is set. Types 2, 18 and 50 run in System32, as on
+  Windows (D933). Async actions are waited for when their sequence ends, with
+  their exit codes ignored (D933). Async with Continue is not waited for. Case
+  `m11_msi_custom_action` runs our own 64-bit EXE through types 2, 34 and 50.
+  Type 18 is covered by unit tests only.
+- In-script custom actions (M11, installer slice 4c, D934, D935): deferred,
+  rollback and commit actions of the DLL and EXE types are queued in the
+  install script with the `CustomActionData` and command line of their
+  scheduling. Deferred ones run in script order in `InstallFinalize`.
+  Rollback ones run in reverse order when the script, or a commit action,
+  fails. Commit ones run after the script succeeds. Their session gives
+  only `CustomActionData`, `ProductCode` (not to commit actions) and
+  `UserSID`, and `MsiGetMode` answers SCHEDULED, ROLLBACK or COMMIT;
+  `MsiSetProperty` fails there. `ERROR_NO_MORE_ITEMS` ends the script, and
+  an asynchronous deferred EXE is waited for when it ends. `UserSID` is a
+  system property in every session. Native run 49816191734 settled what
+  Learn does not say, and run 49822832112 passes all 52 checks of case
+  `m11_msi_custom_action`, which checks the same under minwine.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

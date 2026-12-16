@@ -1,0 +1,145 @@
+check skip-succeeds pass
+check skip-report-not-run pass
+check fail-1603 pass
+check fail-report-not-run pass
+check run-succeeds pass
+check run-property-round-trip pass
+check run-mode-not-scheduled pass
+check run-language pass
+check run-active-database pass
+check run-no-registration pass
+check exe-succeeds pass
+check exe-binary-ran pass
+check exe-runs-in-system32 pass
+directory ExeRunDir system
+directory ExePropertyDir system
+directory ExeDirectoryDir windows
+directory ExeAsyncDir system
+check exe-continue-ignores-exit-code pass
+check exe-async-waited-for pass
+check exe-no-wait-not-waited-for pass
+check exe-property-path pass
+check exe-directory-working-directory pass
+check exe-no-wait-ran pass
+check exe-fail-1603 pass
+async-fail returned 0
+check async-fail-exit-code-ignored pass
+check async-fail-later-action-ran pass
+defer returned 0
+check defer-succeeds pass
+defer Immediate order 1 mode 0x2128 product 1 name-length 18 sid 1 set 0 set-back 3 language 1033 database 1 format "{4D696E77-696E-4500-8000-0000000000C1}|Minwine CA Fixture|" format-result 0
+defer RbOne absent
+defer DefOne order 2 mode 0x10000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format "" format-result 6
+defer CmOne order 6 mode 0x40000 product 0 name-length 0 sid 1 set 6 set-back 0 language 0 database 0 format "" format-result 6
+defer RbTwo absent
+defer DefTwo order 3 mode 0x10000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format "" format-result 6
+defer DefImp order 4 mode 0x10000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format "" format-result 6
+defer DefTs order 5 mode 0x10000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format "" format-result 6
+defer DefFail absent
+defer RbLate absent
+defer CmFail absent
+defer DefSkip absent
+defer DefAfterSkip absent
+defer DefOut absent
+defer Changed absent
+check defer-after-immediate-actions pass
+check defer-data-taken-when-scheduled pass
+check defer-rollback-not-run pass
+check defer-commit-after-script pass
+check defer-mode-scheduled-only pass
+check commit-mode-commit-only pass
+check immediate-mode-not-in-script pass
+check defer-product-code pass
+check defer-other-property-empty pass
+check defer-language pass
+check defer-set-property-fails pass
+check defer-no-active-database pass
+check defer-format-record-gives-nothing pass
+check user-sid-in-every-session pass
+check commit-no-product-code-or-language pass
+deferfail returned 1603
+check deferfail-1603 pass
+deferfail Immediate order 1 mode 0x2128 product 1 name-length 18 sid 1 set 0 set-back 3 language 1033 database 1 format "{4D696E77-696E-4500-8000-0000000000C1}|Minwine CA Fixture|" format-result 0
+deferfail RbOne order 8 mode 0x20000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format "" format-result 6
+deferfail DefOne order 2 mode 0x10000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format "" format-result 6
+deferfail CmOne absent
+deferfail RbTwo order 7 mode 0x20000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format "" format-result 6
+deferfail DefTwo order 3 mode 0x10000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format "" format-result 6
+deferfail DefImp order 4 mode 0x10000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format "" format-result 6
+deferfail DefTs order 5 mode 0x10000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format "" format-result 6
+deferfail DefFail order 6 mode 0x10000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format "" format-result 6
+deferfail RbLate absent
+deferfail CmFail absent
+deferfail DefSkip absent
+deferfail DefAfterSkip absent
+deferfail DefOut absent
+deferfail Changed absent
+check deferfail-rollback-ran pass
+check deferfail-later-rollback-not-run pass
+check deferfail-commit-not-run pass
+check rollback-mode-rollback-only pass
+check deferfail-rollback-reverse-order pass
+commitfail returned 1603
+check commitfail-1603 pass
+commitfail Immediate order 1 mode 0x2128 product 1 name-length 18 sid 1 set 0 set-back 3 language 1033 database 1 format "{4D696E77-696E-4500-8000-0000000000C1}|Minwine CA Fixture|" format-result 0
+commitfail RbOne order 10 mode 0x20000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format "" format-result 6
+commitfail DefOne order 2 mode 0x10000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format "" format-result 6
+commitfail CmOne order 6 mode 0x40000 product 0 name-length 0 sid 1 set 6 set-back 0 language 0 database 0 format "" format-result 6
+commitfail RbTwo order 9 mode 0x20000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format "" format-result 6
+commitfail DefTwo order 3 mode 0x10000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format "" format-result 6
+commitfail DefImp order 4 mode 0x10000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format "" format-result 6
+commitfail DefTs order 5 mode 0x10000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format "" format-result 6
+commitfail DefFail absent
+commitfail RbLate order 8 mode 0x20000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format "" format-result 6
+commitfail CmFail order 7 mode 0x40000 product 0 name-length 0 sid 1 set 6 set-back 0 language 0 database 0 format "" format-result 6
+commitfail DefSkip absent
+commitfail DefAfterSkip absent
+commitfail DefOut absent
+commitfail Changed absent
+check commitfail-every-rollback-action-runs pass
+deferskip returned 0
+check deferskip-succeeds pass
+deferskip Immediate absent
+deferskip RbOne absent
+deferskip DefOne absent
+deferskip CmOne absent
+deferskip RbTwo absent
+deferskip DefTwo absent
+deferskip DefImp absent
+deferskip DefTs absent
+deferskip DefFail absent
+deferskip RbLate absent
+deferskip CmFail absent
+deferskip DefSkip order 1 mode 0x10000 product 1 name-length 0 sid 1 set 6 set-back 0 language 1033 database 0 format "" format-result 6
+deferskip DefAfterSkip absent
+deferskip DefOut absent
+deferskip Changed absent
+check deferskip-rest-of-script-skipped pass
+deferexe returned 0
+check deferexe-target-formatted-when-scheduled pass
+deferexe ran 1 directory windows
+deferprop returned 0
+check deferprop-runs-in-system32 pass
+deferprop ran 1 directory system
+deferasync returned 0
+check deferasync-waited-for pass
+deferasync ran-at-return 1
+deferasync ran-within-10s 1
+deferout returned 1603
+check deferout-1603 pass
+deferout Immediate absent
+deferout RbOne absent
+deferout DefOne absent
+deferout CmOne absent
+deferout RbTwo absent
+deferout DefTwo absent
+deferout DefImp absent
+deferout DefTs absent
+deferout DefFail absent
+deferout RbLate absent
+deferout CmFail absent
+deferout DefSkip absent
+deferout DefAfterSkip absent
+deferout DefOut absent
+deferout Changed absent
+failures 0
