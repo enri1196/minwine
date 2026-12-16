@@ -1,4 +1,4 @@
-# M11, D154, D886 to D893 (tests/guest-progs/m11_os_twins.c): the OS-mode
+# M11, D154, D886 to D897 (tests/guest-progs/m11_os_twins.c): the OS-mode
 # twins of D887's K1 (aliases) and K2 (adapters over the plain function's
 # core) classes, less the 28 the native run of m11_os_twins_probe moved to
 # the locale class, and the twins whose state that run (GitHub run
@@ -72,8 +72,7 @@
 # application's "C", inferred); _umask_s, tmpfile_s and _rmtmp on the shared
 # _umask and stream table (D888); the one current directory; _searchenv
 # through the OS environment table; _wperror with the calling state's errno;
-# no twin for tmpnam_s and _wtmpnam_s, and _Getdays, _Gettnames, _Strftime
-# and their kin absent.
+# the tmpnam_s twins and the locale-time names waiting for D897.
 # Then (D894) slice 3 group 3: the aliases of __p__pgmptr, __p__wpgmptr,
 # __p__wcmdln, __pwctype_func, iswascii, iswblank, is_wctype, _sleep,
 # _seterrormode, __std_exception_copy and __std_exception_destroy; _strerror,
@@ -87,7 +86,7 @@
 # _putw on a file; _fputchar, _fputwchar, _putws and putwchar on the one
 # stdout, and gets, gets_s, _getws, _getws_s, _fgetchar, getwchar and
 # _fgetwchar on the one stdin (fd 0 pointed at a file and put back, D888);
-# no twin for mbrtoc16 and mbrtoc32, and __std_type_info_name absent.
+# the mbrtoc16 and mbrtoc32 twins and __std_type_info_name waiting for D897.
 # Then (D895) slice 3 group 4, the 66 _l locale variants: with a passed
 # _locale_t each twin's result against the plain function's, the passed
 # locale winning over the OS state's; with NULL the class, case, multibyte,
@@ -102,7 +101,20 @@
 # bytes, the 932 ranges and conversions, lengths, counts, steps, compares
 # and _mbstok); a passed _locale_t's code page winning over either page;
 # each state's own _mbstok position; each twin's errors in the OS state and
-# once per family the plain function's in the application's.
+# once per family the plain function's in the application's. Page 0's
+# _mbsbtype is _MBC_SINGLE (D897, r3 mbcs-0-mbsbtype).
+# Then (D897) native run r3 of m11_os_twins_probe3 (GitHub run 49779783655,
+# docs/m11-evidence/os-twins/run-49779783655/): tmpnam_s and _wtmpnam_s on
+# one counter per width shared with the twin (tmpnam-*-twin-after-plain,
+# -plain-after-twin); _Getdays, _Getmonths, _Gettnames, _Strftime and their
+# wide forms in the calling state's LC_TIME locale, en-US against the OS
+# state's "C" (timenames-*-app-en-US-os-C), a passed block's conventions
+# winning and the "C" block's %c being %x %X (timenames-C-strftime-block-C);
+# __std_type_info_name's alias (typeinfo-twin-*); mbrtoc16 and mbrtoc32
+# continuing the plain function's internal state (mbrtoc-*-plain-twin) with
+# errors in the OS errno and no handler (mbrtoc-c16-then-c32-twin); and
+# _mbbtombc, _mbctombb, _ismbcspace and _ismbcalpha under each state's page,
+# a passed locale's page winning (mbctombb-*).
 # Self-checking (D49): Wine is not the reference for the OS state; FAIL
 # lines name the twin and the check.
 exe = m11_os_twins.exe

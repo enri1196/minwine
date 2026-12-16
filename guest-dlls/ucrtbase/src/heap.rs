@@ -320,6 +320,24 @@ pub extern "C" fn __std_type_info_destroy_list(root: u64) {
     }
 }
 
+/// `const char *__std_type_info_name(__std_type_info_data *data,
+/// __type_info_node *root)` (D897): guest-common's core, the one
+/// vcruntime140's export runs, with `malloc`'s nodes. No CRT state: the
+/// twin is an alias (r3 `typeinfo-same-object-*-then-* second=same`, the
+/// second call's depth change 0).
+#[unsafe(no_mangle)]
+pub extern "C" fn __std_type_info_name(data: u64, root: u64) -> u64 {
+    guest_common::typeinfo::name(
+        data,
+        root,
+        |n| alloc(n, false),
+        release,
+        |h, e| {
+            crate::imports::RtlInterlockedPushEntrySList(h, e);
+        },
+    )
+}
+
 /// `void __std_exception_copy(const __std_exception_data *from,
 /// __std_exception_data *to)` (D894): ucrtbase's own copy of
 /// vcruntime140's, over the same core (`guest_common::stdexcept`), the

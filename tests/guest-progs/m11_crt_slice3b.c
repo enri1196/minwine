@@ -22,6 +22,8 @@
 //   streams     _wfdopen, _wfreopen_s, tmpfile_s, _rmtmp, tmpnam_s,
 //               _wtmpnam_s, _wperror (on stderr)
 //   locale      _wcreate_locale
+//   time names  _Getdays, _Getmonths, _Gettnames, _Strftime and their wide
+//               forms (D897, native run r3 of m11_os_twins_probe3)
 //
 // "<what>: ok" for each check that holds, "FAIL <what>" otherwise, the
 // failure count as the exit code. The golden is the oracle's. With the
@@ -490,6 +492,14 @@ static void test_streams(void) {
     fclose(r);
     struct _stat64 s;
     check(_stat64(name, &s) == 0 && s.st_size == 4, "_wfreopen_s appended");
+    // D897: a time past the 32-bit end still fills the rest, 0 and EINVAL
+    // (r3 misc-stat32i64 result=0 errno=22).
+    struct __utimbuf64 late = {2240611200LL, 2240611200LL}; // 2041-01-01
+    struct _stat32i64 s32;
+    check(_utime64(name, &late) == 0, "_utime64 past 2038");
+    errno = 0;
+    int r32 = _stat32i64(name, &s32);
+    LEARN_CHECK(r32 == 0 && errno == EINVAL && s32.st_size == 4, "_stat32i64 past 2038: 0, EINVAL");
     remove(name);
 
     FILE *t1 = NULL, *t2 = NULL;
@@ -508,6 +518,12 @@ static void test_streams(void) {
     wchar_t w1[L_tmpnam_s];
     check(_wtmpnam_s(w1, L_tmpnam_s) == 0 && _wcsnicmp(w1, wtmp_dir, wcslen(wtmp_dir)) == 0, "_wtmpnam_s");
     check(tmpnam_s(n1, 1) == ERANGE, "tmpnam_s into 1 byte: ERANGE");
+    // D897: one base-32 counter per width after the name's dot, stepping by
+    // one (r3 tmpnam-narrow-2-plain ... step=1); not Wine's form.
+    char n3[L_tmpnam_s], n4[L_tmpnam_s];
+    check(tmpnam_s(n3, sizeof n3) == 0 && tmpnam_s(n4, sizeof n4) == 0, "tmpnam_s twice more");
+    const char *d2 = strrchr(n3, '.'), *d3 = strrchr(n4, '.');
+    LEARN_CHECK(d2 && d3 && strtol(d3 + 1, NULL, 32) == strtol(d2 + 1, NULL, 32) + 1, "tmpnam_s counter steps by one");
     arm();
     LEARN_CHECK(tmpnam_s(NULL, 10) == EINVAL && handled == 1, "tmpnam_s NULL: EINVAL, handler");
 
@@ -529,6 +545,72 @@ static void test_locale(void) {
     check(_wcreate_locale(LC_ALL, NULL) == NULL, "_wcreate_locale NULL: NULL");
 }
 
+// ------------------------------------------------------------ time names
+
+typedef void *(__cdecl *Names)(void);
+typedef size_t(__cdecl *Strftime)(char *, size_t, const char *, const struct tm *, void *);
+typedef size_t(__cdecl *Wcsftime)(wchar_t *, size_t, const wchar_t *, const struct tm *, void *);
+
+static void *crt(const char *name) {
+    return (void *)GetProcAddress(GetModuleHandleA("ucrtbase.dll"), name);
+}
+
+// D897: _Getdays, _Getmonths, _Gettnames, _Strftime and their wide forms in
+// the "C" locale, as native run r3 shows them (timenames-C-*); Learn does
+// not document them. Each block is freed with free.
+static void test_time_names(void) {
+    Names getdays = (Names)crt("_Getdays"), getmonths = (Names)crt("_Getmonths"), gettnames = (Names)crt("_Gettnames");
+    Names wgetdays = (Names)crt("_W_Getdays"), wgetmonths = (Names)crt("_W_Getmonths");
+    Names wgettnames = (Names)crt("_W_Gettnames");
+    Strftime strf = (Strftime)crt("_Strftime");
+    Wcsftime wcsf = (Wcsftime)crt("_Wcsftime");
+    if (!getdays || !getmonths || !gettnames || !wgetdays || !wgetmonths || !wgettnames || !strf || !wcsf) {
+        check(0, "time names exported");
+        return;
+    }
+    char *days = getdays(), *months = getmonths();
+    check(days && strcmp(days, ":Sun:Sunday:Mon:Monday:Tue:Tuesday:Wed:Wednesday:Thu:Thursday:Fri:Friday:Sat:Saturday") == 0,
+          "_Getdays");
+    check(months && strcmp(months, ":Jan:January:Feb:February:Mar:March:Apr:April:May:May:Jun:June:Jul:July:Aug:August:"
+                                   "Sep:September:Oct:October:Nov:November:Dec:December") == 0,
+          "_Getmonths");
+    wchar_t *wdays = wgetdays(), *wmonths = wgetmonths();
+    check(wdays && wcsncmp(wdays, L":Sun:Sunday:Mon:", 16) == 0 && wcslen(wdays) == strlen(days), "_W_Getdays");
+    check(wmonths && wcsncmp(wmonths, L":Jan:January:", 13) == 0 && wcslen(wmonths) == strlen(months), "_W_Getmonths");
+    free(days);
+    free(months);
+    free(wdays);
+    free(wmonths);
+
+    // The block: 43 narrow names and pictures, then (r3) a word holding 1,
+    // 43 wide ones and the wide locale name.
+    char **b = gettnames();
+    check(b && strcmp(b[0], "Sun") == 0 && strcmp(b[7], "Sunday") == 0 && strcmp(b[14], "Jan") == 0 &&
+              strcmp(b[26], "January") == 0 && strcmp(b[38], "AM") == 0 && strcmp(b[39], "PM") == 0,
+          "_Gettnames names");
+    check(b && strcmp(b[40], "MM/dd/yy") == 0 && strcmp(b[41], "dddd, MMMM dd, yyyy") == 0 && strcmp(b[42], "HH:mm:ss") == 0,
+          "_Gettnames pictures");
+    LEARN_CHECK(b && (uintptr_t)b[43] == 1 && wcscmp((wchar_t *)b[44], L"Sun") == 0 &&
+                    wcscmp((wchar_t *)b[84], L"MM/dd/yy") == 0 && wcscmp((wchar_t *)b[87], L"en-US") == 0,
+                "_Gettnames wide half (r3 timenames-C-gettnames-p-344, -p-696)");
+    char **wb = wgettnames();
+    check(wb && strcmp(wb[40], "MM/dd/yy") == 0, "_W_Gettnames: the same block");
+
+    struct tm t = {9, 7, 14, 5, 2, 124, 2, 64, 0};
+    char out[96];
+    size_t n = strf(out, sizeof out, "%a|%B|%x|%X", &t, NULL);
+    check(n == 27 && strcmp(out, "Tue|March|03/05/24|14:07:09") == 0, "_Strftime NULL: the locale's");
+    n = strf(out, sizeof out, "%A %d", &t, b);
+    check(n == 10 && strcmp(out, "Tuesday 05") == 0, "_Strftime with the block");
+    n = strf(out, sizeof out, "%c", &t, b);
+    LEARN_CHECK(strcmp(out, "03/05/24 14:07:09") == 0, "_Strftime %c with the C block: %x %X (r3)");
+    wchar_t wout[96];
+    n = wcsf(wout, 96, L"%b %Y", &t, b);
+    check(n == 8 && wcscmp(wout, L"Mar 2024") == 0, "_Wcsftime with the block");
+    free(b);
+    free(wb);
+}
+
 int main(int argc, char **argv) {
     learn = argc > 1 && strcmp(argv[1], "learn") == 0;
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -542,6 +624,7 @@ int main(int argc, char **argv) {
     test_paths();
     test_streams();
     test_locale();
+    test_time_names();
     printf("failures: %d\n", failures);
     return failures;
 }

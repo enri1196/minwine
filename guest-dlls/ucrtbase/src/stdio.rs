@@ -2317,8 +2317,11 @@ twin! {
     _rmtmp, _o__rmtmp => rmtmp_in() -> i32
 }
 
-/// `tmpnam_s`'s counter: the next suffix to try.
-static TMPNAM: AtomicU32 = AtomicU32::new(0);
+/// `tmpnam_s`'s and `_wtmpnam_s`'s counters, the next suffix each tries:
+/// one per width, each shared by the plain function and its twin (D897,
+/// r3 `tmpnam-*-twin-after-plain continues`, `-plain-after-twin
+/// after-twin`, `tmpnam-wide-first-counter-minus-narrow-last -4`).
+static TMPNAM: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
 
 /// `n` in base 32, digits `0`-`9` and `a`-`v`, into `out` from `at`;
 /// returns the end.
@@ -2340,22 +2343,26 @@ fn base32(mut n: u32, out: &mut [u16], at: usize) -> usize {
     at + k
 }
 
-/// The next name `tmpnam_s` gives, in `out` (NUL-terminated), its length;
-/// `None` when the temporary directory cannot be read. The name is the
-/// directory `GetTempPathW` gives (Learn "tmpnam_s": "unique in the
-/// designated Windows temporary directory returned by GetTempPathW"), then
-/// `s`, the process id and a counter in base 32 (inferred: Learn shows
-/// only that the names differ); names that exist are skipped.
-fn next_tmpnam(out: &mut [u16; 300]) -> Option<usize> {
+/// The next name `tmpnam_s` (`wide` false) or `_wtmpnam_s` gives, in `out`
+/// (NUL-terminated), its length; `None` when the temporary directory cannot
+/// be read. The name is the directory `GetTempPathW` gives (Learn
+/// "tmpnam_s": "unique in the designated Windows temporary directory
+/// returned by GetTempPathW"), then [`crt::fileinfo::tmpnam_stem`]'s four
+/// characters, a dot and the width's counter in base 32 from 0 (D897, r3
+/// `form=class:a9aa.9`, `counter=0` first); names that exist are skipped.
+fn next_tmpnam(out: &mut [u16; 300], wide: bool) -> Option<usize> {
     let n = crate::imports::GetTempPathW(260, ptr::addr_of(out)) as usize;
     if n == 0 || n >= 260 {
         return None;
     }
-    out[n] = u16::from(b's');
-    let pid = base32(crate::imports::GetCurrentProcessId(), out, n + 1);
-    out[pid] = u16::from(b'.');
+    let stem = crt::fileinfo::tmpnam_stem(crate::imports::GetCurrentProcessId(), wide);
+    for (i, &c) in stem.iter().enumerate() {
+        out[n + i] = u16::from(c);
+    }
+    let dot = n + stem.len();
+    out[dot] = u16::from(b'.');
     loop {
-        let end = base32(TMPNAM.fetch_add(1, R), out, pid + 1);
+        let end = base32(TMPNAM[usize::from(wide)].fetch_add(1, R), out, dot + 1);
         out[end] = 0;
         if crate::imports::GetFileAttributesW(ptr::addr_of(out)) == u32::MAX {
             return Some(end);
@@ -2363,19 +2370,18 @@ fn next_tmpnam(out: &mut [u16; 300]) -> Option<usize> {
     }
 }
 
-/// `tmpnam_s` and `_wtmpnam_s` (D893, Learn "tmpnam_s, _wtmpnam_s"): a NULL
-/// `str` is an invalid parameter (`EINVAL`); a buffer too small for the
-/// name is `ERANGE`, the buffer unchanged and no handler (Learn's table
-/// names no handler for it; inferred). The narrow name is in the file code
-/// page of the application's locale. These have no `_o_` twin yet (D893:
-/// whether the counter is per state is unsettled).
-fn tmpnam_s_at(str: u64, size: u64, wide: bool) -> i32 {
-    let st = State::App;
+/// `tmpnam_s` and `_wtmpnam_s` (D893, Learn "tmpnam_s, _wtmpnam_s") in CRT
+/// state `st`: a NULL `str` is an invalid parameter (`EINVAL`); a buffer
+/// too small for the name is `ERANGE`, the buffer unchanged and no handler
+/// (Learn's table names no handler for it; inferred). The narrow name is
+/// in the file code page of `st`'s locale. The twins share the plain
+/// functions' counters (D897).
+fn tmpnam_s_at(st: State, str: u64, size: u64, wide: bool) -> i32 {
     if str == 0 {
         return invalid::fail_in(st, EINVAL);
     }
     let mut name = [0u16; 300];
-    let Some(len) = next_tmpnam(&mut name) else {
+    let Some(len) = next_tmpnam(&mut name, wide) else {
         lowio::set_os_error_in(st, GetLastError());
         return errno::get_in(st);
     };
@@ -2397,17 +2403,24 @@ fn tmpnam_s_at(str: u64, size: u64, wide: bool) -> i32 {
     0
 }
 
-/// `errno_t tmpnam_s(char *str, size_t sizeInChars)`: see [`tmpnam_s_at`].
-#[unsafe(no_mangle)]
-pub extern "C" fn tmpnam_s(str: u64, size: u64) -> i32 {
-    tmpnam_s_at(str, size, false)
+fn tmpnam_s_in(st: State, str: u64, size: u64) -> i32 {
+    tmpnam_s_at(st, str, size, false)
 }
 
-/// `errno_t _wtmpnam_s(wchar_t *str, size_t sizeInChars)`: see
-/// [`tmpnam_s_at`].
-#[unsafe(no_mangle)]
-pub extern "C" fn _wtmpnam_s(str: u64, size: u64) -> i32 {
-    tmpnam_s_at(str, size, true)
+fn wtmpnam_s_in(st: State, str: u64, size: u64) -> i32 {
+    tmpnam_s_at(st, str, size, true)
+}
+
+twin! {
+    /// `errno_t tmpnam_s(char *str, size_t sizeInChars)`: see
+    /// [`tmpnam_s_at`].
+    tmpnam_s, _o_tmpnam_s => tmpnam_s_in(str: u64, size: u64) -> i32
+}
+
+twin! {
+    /// `errno_t _wtmpnam_s(wchar_t *str, size_t sizeInChars)`: see
+    /// [`tmpnam_s_at`].
+    _wtmpnam_s, _o__wtmpnam_s => wtmpnam_s_in(str: u64, size: u64) -> i32
 }
 
 /// `int _set_printf_count_output(int enable)`: returns the old setting.

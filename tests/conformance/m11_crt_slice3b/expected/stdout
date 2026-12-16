@@ -95,6 +95,7 @@ _wfdopen reads: ok
 _wfreopen_s: ok
 _wfreopen_s gives a writing stream: ok
 _wfreopen_s appended: ok
+_utime64 past 2038: ok
 tmpfile_s: ok
 tmpfile_s is w+b: ok
 tmpfile_s again: ok
@@ -105,9 +106,20 @@ tmpnam_s in the temporary directory: ok
 tmpnam_s names no file: ok
 _wtmpnam_s: ok
 tmpnam_s into 1 byte: ERANGE: ok
+tmpnam_s twice more: ok
 _wperror writes stderr: ok
 _wcreate_locale C: ok
 _wcreate_locale's locale converts: ok
 _wcreate_locale of an unknown name: NULL: ok
 _wcreate_locale NULL: NULL: ok
+_Getdays: ok
+_Getmonths: ok
+_W_Getdays: ok
+_W_Getmonths: ok
+_Gettnames names: ok
+_Gettnames pictures: ok
+_W_Gettnames: the same block: ok
+_Strftime NULL: the locale's: ok
+_Strftime with the block: ok
+_Wcsftime with the block: ok
 failures: 0

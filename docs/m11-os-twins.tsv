@@ -9,7 +9,7 @@ _o_free	free	K1	none	heap-free	frees through the process heap; no handler, no er
 _o__free_base	_free_base	K1	none	heap-free	frees through the process heap; no handler, no errno
 _o__heapmin	_heapmin	K1	none	heap-misc	_heapmin is a recorded success stub; _resetstkoflw reads the TEB only
 _o__resetstkoflw	_resetstkoflw	K1	none	heap-misc	_heapmin is a recorded success stub; _resetstkoflw reads the TEB only
-_o__ismbcspace	_ismbcspace	K1	none	pure-string	no CRT state; memset is global_asm in guest-common intrinsics.rs
+_o__ismbcspace	_ismbcspace	K2L	mbcs	pure-string	done (D897): no longer an alias; the OS state's _setmbcp page decides 932's ideographic space (r3 mbcs-932-ismbcspace-8140)
 _o_memset	memset	K1	none	pure-string	no CRT state; memset is global_asm in guest-common intrinsics.rs
 _o__tolower	_tolower	K1	none	pure-string	no CRT state; memset is global_asm in guest-common intrinsics.rs
 _o__toupper	_toupper	K1	none	pure-string	no CRT state; memset is global_asm in guest-common intrinsics.rs
@@ -451,16 +451,16 @@ _o__wstrtime_s	_wstrtime_s	K2	errno,invalid-handler	time	done (D893): new with i
 _o__wutime32	_wutime32	K2	errno,doserrno,invalid-handler	wide-files	done (D893): new with its plain function; errors in the OS state
 _o__wutime64	_wutime64	K2	errno,doserrno,invalid-handler	wide-files	done (D893): new with its plain function; errors in the OS state
 _o_tmpfile_s	tmpfile_s	K3	stream-table,errno,doserrno,invalid-handler	stdio-shared	done (D893): new with its plain function; the one stream table (D888)
-_o_tmpnam_s	tmpnam_s	K3	unsettled	stdio-shared	absent (D893): probe: is the name counter per CRT state (does _o_tmpnam_s continue the plain sequence)?
-_o__wtmpnam_s	_wtmpnam_s	K3	unsettled	stdio-shared	absent (D893): probe: is the name counter per CRT state (does _o__wtmpnam_s continue the plain sequence)?
-_o__Getdays	_Getdays	K2L	locale	locale-time	absent (D893), with its plain function: Learn lists the name without a layout or prototype; probe: the text and size of the returned block
-_o__Getmonths	_Getmonths	K2L	locale	locale-time	absent (D893), with its plain function: Learn lists the name without a layout or prototype; probe: the text and size of the returned block
-_o__Gettnames	_Gettnames	K2L	locale	locale-time	absent (D893), with its plain function: Learn lists the name without a layout or prototype; probe: the text and size of the returned block
-_o__Strftime	_Strftime	K2L	locale	locale-time	absent (D893), with its plain function: Learn lists the name without a layout or prototype; probe: the text and size of the returned block
-_o__W_Getdays	_W_Getdays	K2L	locale	locale-time	absent (D893), with its plain function: Learn lists the name without a layout or prototype; probe: the text and size of the returned block
-_o__W_Getmonths	_W_Getmonths	K2L	locale	locale-time	absent (D893), with its plain function: Learn lists the name without a layout or prototype; probe: the text and size of the returned block
-_o__W_Gettnames	_W_Gettnames	K2L	locale	locale-time	absent (D893), with its plain function: Learn lists the name without a layout or prototype; probe: the text and size of the returned block
-_o__Wcsftime	_Wcsftime	K2L	locale	locale-time	absent (D893), with its plain function: Learn lists the name without a layout or prototype; probe: the text and size of the returned block
+_o_tmpnam_s	tmpnam_s	K3	shared	stdio-shared	done (D897): r3 tmpnam-narrow-*: the plain function's counter, one per width, from 0
+_o__wtmpnam_s	_wtmpnam_s	K3	shared	stdio-shared	done (D897): r3 tmpnam-wide-*: the plain function's wide counter, apart from the narrow one
+_o__Getdays	_Getdays	K2L	locale	locale-time	done (D897), with its plain function: the OS state's LC_TIME locale (r3 timenames-twin-app-*-os-*); _Gettnames' block as r3 lays it out
+_o__Getmonths	_Getmonths	K2L	locale	locale-time	done (D897), with its plain function: the OS state's LC_TIME locale (r3 timenames-twin-app-*-os-*); _Gettnames' block as r3 lays it out
+_o__Gettnames	_Gettnames	K2L	locale	locale-time	done (D897), with its plain function: the OS state's LC_TIME locale (r3 timenames-twin-app-*-os-*); _Gettnames' block as r3 lays it out
+_o__Strftime	_Strftime	K2L	locale	locale-time	done (D897), with its plain function: the OS state's LC_TIME locale (r3 timenames-twin-app-*-os-*); _Gettnames' block as r3 lays it out
+_o__W_Getdays	_W_Getdays	K2L	locale	locale-time	done (D897), with its plain function: the OS state's LC_TIME locale (r3 timenames-twin-app-*-os-*); _Gettnames' block as r3 lays it out
+_o__W_Getmonths	_W_Getmonths	K2L	locale	locale-time	done (D897), with its plain function: the OS state's LC_TIME locale (r3 timenames-twin-app-*-os-*); _Gettnames' block as r3 lays it out
+_o__W_Gettnames	_W_Gettnames	K2L	locale	locale-time	done (D897), with its plain function: the OS state's LC_TIME locale (r3 timenames-twin-app-*-os-*); _Gettnames' block as r3 lays it out
+_o__Wcsftime	_Wcsftime	K2L	locale	locale-time	done (D897), with its plain function: the OS state's LC_TIME locale (r3 timenames-twin-app-*-os-*); _Gettnames' block as r3 lays it out
 _o____lc_collate_cp_func	___lc_collate_cp_func	K2L	locale,errno,invalid-handler	locale-query	done (D894): new with its plain function; the OS locale's LC_COLLATE
 _o___p__pgmptr	__p__pgmptr	K1	startup-data	command-line	done (D894): alias; the one _pgmptr (D888)
 _o___p__wcmdln	__p__wcmdln	K1	startup-data	command-line	done (D894): alias; the one _wcmdln (D888)
@@ -559,9 +559,9 @@ _o_wcstof	wcstof	K2L	locale,errno,invalid-handler	convert	done (D894): new with 
 _o_wctob	wctob	K2L	locale,errno,invalid-handler	multibyte	done (D894): new with its plain function; the OS locale's code page (D889)
 _o_wctomb_s	wctomb_s	K2L	locale,errno,invalid-handler	multibyte	done (D894): new with its plain function; the OS locale's code page (D889)
 _o_wmemmove_s	wmemmove_s	K2	errno,invalid-handler	strings	done (D894): new with its plain function; errors in the OS state
-_o_mbrtoc16	mbrtoc16	K2L	mbstate	multibyte	absent (D894), its plain function new: probe: does _o_mbrtoc16 with a NULL mbstate_t share mbrtoc16's internal state (a high surrogate pending across the two) or keep its own
-_o_mbrtoc32	mbrtoc32	K2L	mbstate	multibyte	absent (D894), its plain function new: probe: does _o_mbrtoc32 with a NULL mbstate_t share mbrtoc32's internal state (a split UTF-8 sequence) or keep its own
-_o___std_type_info_name	__std_type_info_name	K1	none	c++-support	absent (D894), with its plain function: minwine has no name undecorator; probe: the text __std_type_info_name returns for a few type_info names, and whether the twin's cache list is the plain function's
+_o_mbrtoc16	mbrtoc16	K3	shared	multibyte	done (D897): r3 mbrtoc-c16-*: the plain function's internal state shared; errors in the OS errno
+_o_mbrtoc32	mbrtoc32	K3	shared	multibyte	done (D897): r3 mbrtoc-c32-*: the plain function's internal state shared; errors in the OS errno
+_o___std_type_info_name	__std_type_info_name	K1	none	c++-support	done (D897), with its plain function: an alias (r3 typeinfo-*); guest-common's core and crates/crt's undecorator
 _o__atodbl_l	_atodbl_l	K2L	locale,errno,invalid-handler	convert	done (D895): new with its plain function; no locale read (D889); errors in the OS state
 _o__atof_l	_atof_l	K2L	locale,errno,invalid-handler	convert	done (D895): new with its plain function; no locale read (D889); errors in the OS state
 _o__atoflt_l	_atoflt_l	K2L	locale,errno,invalid-handler	convert	done (D895): new with its plain function; no locale read (D889); errors in the OS state
@@ -681,7 +681,11 @@ _o__ismbcprint	_ismbcprint	K2L	mbcs-codepage,locale,errno,invalid-handler	mbcs	d
 _o__ismbcprint_l	_ismbcprint_l	K2L	mbcs-codepage,locale,errno,invalid-handler	mbcs	done (D896): new with its plain function; the OS state's own _setmbcp page (r1, D890) and LC_CTYPE locale (D889); a passed _locale_t's code page and locale win (inferred); errors in the OS state
 _o__ismbcpunct	_ismbcpunct	K2L	mbcs-codepage,locale,errno,invalid-handler	mbcs	done (D896): new with its plain function; the OS state's own _setmbcp page (r1, D890) and LC_CTYPE locale (D889); a passed _locale_t's code page and locale win (inferred); errors in the OS state
 _o__ismbcpunct_l	_ismbcpunct_l	K2L	mbcs-codepage,locale,errno,invalid-handler	mbcs	done (D896): new with its plain function; the OS state's own _setmbcp page (r1, D890) and LC_CTYPE locale (D889); a passed _locale_t's code page and locale win (inferred); errors in the OS state
-_o__ismbcspace_l	_ismbcspace_l	K1	none	mbcs	done (D896): new with its plain function; an alias, as _o__ismbcspace: no CRT state, no locale read
+_o__ismbcspace_l	_ismbcspace_l	K2L	mbcs	mbcs	done (D897): no longer an alias; the OS state's _setmbcp page, a passed _locale_t winning (was an alias in D896)
+_o__mbbtombc	_mbbtombc	K2L	mbcs	mbcs	done (D897), with its plain function: code page 932's tables from r3 (mbctombb-932-*); the OS state's _setmbcp page, a passed _locale_t winning
+_o__mbbtombc_l	_mbbtombc_l	K2L	mbcs	mbcs	done (D897), with its plain function: code page 932's tables from r3 (mbctombb-932-*); the OS state's _setmbcp page, a passed _locale_t winning
+_o__mbctombb	_mbctombb	K2L	mbcs	mbcs	done (D897), with its plain function: code page 932's tables from r3 (mbctombb-932-*); the OS state's _setmbcp page, a passed _locale_t winning
+_o__mbctombb_l	_mbctombb_l	K2L	mbcs	mbcs	done (D897), with its plain function: code page 932's tables from r3 (mbctombb-932-*); the OS state's _setmbcp page, a passed _locale_t winning
 _o__ismbcsymbol	_ismbcsymbol	K2L	mbcs-codepage,locale,errno,invalid-handler	mbcs	done (D896): new with its plain function; the OS state's own _setmbcp page (r1, D890) and LC_CTYPE locale (D889); a passed _locale_t's code page and locale win (inferred); errors in the OS state
 _o__ismbcsymbol_l	_ismbcsymbol_l	K2L	mbcs-codepage,locale,errno,invalid-handler	mbcs	done (D896): new with its plain function; the OS state's own _setmbcp page (r1, D890) and LC_CTYPE locale (D889); a passed _locale_t's code page and locale win (inferred); errors in the OS state
 _o__ismbcupper	_ismbcupper	K2L	mbcs-codepage,locale,errno,invalid-handler	mbcs	done (D896): new with its plain function; the OS state's own _setmbcp page (r1, D890) and LC_CTYPE locale (D889); a passed _locale_t's code page and locale win (inferred); errors in the OS state

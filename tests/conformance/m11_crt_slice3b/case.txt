@@ -14,7 +14,11 @@
 # NULL arguments, _mkgmtime32's 2038 end, _eof and _fstat32 of a closed
 # descriptor, _mktemp's EINVAL; D893) and _getsystime, _setsystime,
 # _umask_s, _findfirst32i64 and _wfindfirst32i64, which Wine 11.23 lacks,
-# run only in m11_crt_slice3b_learn.
+# run only in m11_crt_slice3b_learn. Then (D897, native run r3 of
+# m11_os_twins_probe3, GitHub run 49779783655) _Getdays, _Getmonths,
+# _Gettnames, _Strftime and their wide forms in the "C" locale; r3's
+# tmpnam_s counter step, the "C" block's %c, the block's wide half and
+# _stat32i64's EINVAL past 2038 run only in m11_crt_slice3b_learn.
 exe = m11_crt_slice3b.exe
 since = M11
 timeout-seconds = 60

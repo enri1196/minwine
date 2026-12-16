@@ -983,6 +983,20 @@ impl calendar::Output for ProgramBuffer {
 /// (D895) take `LC_TIME` from their `_locale_t` (the zone stays the calling
 /// state's); NULL is the state's own locale, as the plain functions pass.
 fn ftime(st: State, buf: u64, size: u64, format: u64, tm: u64, locale: u64) -> u64 {
+    ftime_tl(st, buf, size, format, tm, time_locale(st, locale))
+}
+
+/// The `LC_TIME` conventions of a passed `_locale_t`, or of `st`'s locale
+/// for NULL.
+fn time_locale(st: State, locale: u64) -> TimeLocale {
+    match crate::locale::locale_of(st, locale).get(5) {
+        crt::locale::Locale::C => TimeLocale::C,
+        _ => TimeLocale::EnglishUs,
+    }
+}
+
+/// [`ftime`] with the conventions `tl`.
+fn ftime_tl(st: State, buf: u64, size: u64, format: u64, tm: u64, tl: TimeLocale) -> u64 {
     if buf == 0 || size == 0 {
         return invalid::fail_in(st, 0);
     }
@@ -992,12 +1006,8 @@ fn ftime(st: State, buf: u64, size: u64, format: u64, tm: u64, locale: u64) -> u
     }
     let t = read_tm(tm);
     let z = zone_in(st);
-    let locale = match crate::locale::locale_of(st, locale).get(5) {
-        crt::locale::Locale::C => TimeLocale::C,
-        _ => TimeLocale::EnglishUs,
-    };
     let cx = Context {
-        locale,
+        locale: tl,
         zone: &z,
         std_name: crate::ptr::cstr(name_addr(st, 0)),
         dst_name: crate::ptr::cstr(name_addr(st, 1)),
@@ -1062,6 +1072,11 @@ twin! {
 }
 
 fn wcsftime_l_in(st: State, buf: u64, size: u64, format: u64, tm: u64, locale: u64) -> u64 {
+    wcsftime_tl(st, buf, size, format, tm, time_locale(st, locale))
+}
+
+/// [`wcsftime_l_in`] with the conventions `tl`.
+fn wcsftime_tl(st: State, buf: u64, size: u64, format: u64, tm: u64, tl: TimeLocale) -> u64 {
     if buf == 0 || size == 0 {
         return invalid::fail_in(st, 0);
     }
@@ -1115,7 +1130,7 @@ fn wcsftime_l_in(st: State, buf: u64, size: u64, format: u64, tm: u64, locale: u
         // failure; the caller's value stays when there is none.
         let saved = errno::get_in(st);
         errno::set_in(st, 0);
-        let m = ftime(st, ptr::addr_of(&mut narrow), narrow.len() as u64, spec.as_ptr() as u64, tm, locale);
+        let m = ftime_tl(st, ptr::addr_of(&mut narrow), narrow.len() as u64, spec.as_ptr() as u64, tm, tl);
         match errno::get_in(st) {
             0 => errno::set_in(st, saved),
             ERANGE => return full(),
@@ -1147,6 +1162,155 @@ fn wcsftime_l_in(st: State, buf: u64, size: u64, format: u64, tm: u64, locale: u
     }
     out.add(n as usize).write(0);
     n
+}
+
+// ------------------------------------------------------ the time names (D897)
+
+/// `_Gettnames`' block: 43 narrow string pointers, a word holding 1, 43
+/// wide string pointers and a pointer to the wide locale name, then the
+/// strings (D897, r3 `timenames-*-gettnames-p-*`).
+const TNAMES_WORDS: u64 = 88;
+/// The word after the narrow pointers: 1 in every block r3 shows (its
+/// meaning is not observed).
+const TNAMES_ONE: u64 = 43;
+/// The wide locale name every block carries, "C" included (r3
+/// `timenames-C-gettnames-p-696 1494 w en-US`).
+const TNAMES_LOCALE: &[u8] = b"en-US";
+
+/// The `_Gettnames` block of `st`'s `LC_TIME` locale, in a block `malloc`
+/// gives in `st` (freed with `free`, as the MSVC STL does): the layout r3
+/// shows, its size exactly its end (r3 `-gettnames-size 1506` for "C",
+/// 1508 for en-US). 0 when it cannot be allocated.
+fn gettnames_in(st: State) -> u64 {
+    let names = calendar::time_names(time_locale(st, 0));
+    let narrow: u64 = names.iter().map(|n| n.len() as u64 + 1).sum();
+    let wide_at = (TNAMES_WORDS * 8 + narrow).next_multiple_of(2);
+    let wide: u64 = names.iter().map(|n| 2 * (n.len() as u64 + 1)).sum();
+    let size = wide_at + wide + 2 * (TNAMES_LOCALE.len() as u64 + 1);
+    let b = crate::heap::alloc_in(st, size, false);
+    if b == 0 {
+        return 0;
+    }
+    let words = GuestPtr::<u64>::new(b);
+    let word = |i: u64, v: u64| words.add(i as usize).write(v);
+    let mut at = b + TNAMES_WORDS * 8;
+    for (i, n) in names.iter().enumerate() {
+        word(i as u64, at);
+        ptr::write_bytes(GuestPtr::new(at), n.as_bytes());
+        GuestPtr::<u8>::new(at).add(n.len()).write(0);
+        at += n.len() as u64 + 1;
+    }
+    word(TNAMES_ONE, 1);
+    let mut at = b + wide_at;
+    let mut put_wide = |i: u64, n: &[u8]| {
+        word(i, at);
+        for &c in n {
+            ptr::write_u16(at, u16::from(c));
+            at += 2;
+        }
+        ptr::write_u16(at, 0);
+        at += 2;
+    };
+    for (i, n) in names.iter().enumerate() {
+        put_wide(TNAMES_ONE + 1 + i as u64, n.as_bytes());
+    }
+    put_wide(TNAMES_WORDS - 1, TNAMES_LOCALE);
+    b
+}
+
+twin! {
+    /// `void *_Gettnames(void)` (D897): see [`gettnames_in`]; the twin
+    /// reads the OS state's locale (r3 `timenames-twin-app-*-os-*
+    /// gettnames=os`).
+    _Gettnames, _o__Gettnames => gettnames_in() -> u64
+}
+
+twin! {
+    /// `void *_W_Gettnames(void)` (D897): the block `_Gettnames` gives (r3
+    /// `timenames-*-w-gettnames-same-as-gettnames yes`).
+    _W_Gettnames, _o__W_Gettnames => gettnames_in() -> u64
+}
+
+/// `_Getdays` (`months` false) or `_Getmonths` in `st`'s `LC_TIME` locale:
+/// the names text ([`calendar::names_text`]) in a block `malloc` gives in
+/// `st`, narrow or `wide`; 0 when it cannot be allocated. Every `LC_TIME`
+/// locale of minwine names days and months in English, as "C" and en-US
+/// do on Windows (r3 `timenames-C-getdays`, `-en-US-getdays`).
+fn names_in(st: State, months: bool, wide: bool) -> u64 {
+    let mut text = [0u8; 256];
+    let n = calendar::names_text(months, &mut text) as u64;
+    let unit = if wide { 2 } else { 1 };
+    let b = crate::heap::alloc_in(st, unit * (n + 1), false);
+    if b == 0 {
+        return 0;
+    }
+    put_text(b, &text[..=n as usize], wide);
+    b
+}
+
+fn getdays_in(st: State) -> u64 {
+    names_in(st, false, false)
+}
+fn getmonths_in(st: State) -> u64 {
+    names_in(st, true, false)
+}
+fn w_getdays_in(st: State) -> u64 {
+    names_in(st, false, true)
+}
+fn w_getmonths_in(st: State) -> u64 {
+    names_in(st, true, true)
+}
+
+twin! {
+    /// `char *_Getdays(void)` (D897): `:Sun:Sunday:Mon:...` (r3
+    /// `timenames-C-getdays`); the twin reads the OS state's locale.
+    _Getdays, _o__Getdays => getdays_in() -> u64
+}
+twin! {
+    /// `char *_Getmonths(void)` (D897): `:Jan:January:Feb:...` (r3
+    /// `timenames-C-getmonths`).
+    _Getmonths, _o__Getmonths => getmonths_in() -> u64
+}
+twin! {
+    /// `wchar_t *_W_Getdays(void)` (D897): `_Getdays` in UTF-16.
+    _W_Getdays, _o__W_Getdays => w_getdays_in() -> u64
+}
+twin! {
+    /// `wchar_t *_W_Getmonths(void)` (D897): `_Getmonths` in UTF-16.
+    _W_Getmonths, _o__W_Getmonths => w_getmonths_in() -> u64
+}
+
+/// The conventions of a `_Gettnames` block (its short-date picture, word
+/// 40), or `None` for NULL: then the calling state's locale (r3
+/// `timenames-*-strftime-null`, `-block-*`).
+fn block_locale(tnames: u64) -> Option<TimeLocale> {
+    (tnames != 0).then(|| calendar::block_locale(crate::ptr::cstr(GuestPtr::<u64>::new(tnames).add(40).read())))
+}
+
+fn strftime_names_in(st: State, buf: u64, size: u64, format: u64, tm: u64, tnames: u64) -> u64 {
+    let tl = block_locale(tnames).unwrap_or_else(|| time_locale(st, 0));
+    ftime_tl(st, buf, size, format, tm, tl)
+}
+
+fn wcsftime_names_in(st: State, buf: u64, size: u64, format: u64, tm: u64, tnames: u64) -> u64 {
+    let tl = block_locale(tnames).unwrap_or_else(|| time_locale(st, 0));
+    wcsftime_tl(st, buf, size, format, tm, tl)
+}
+
+twin! {
+    /// `size_t _Strftime(char *dest, size_t maxsize, const char *format,
+    /// const struct tm *timeptr, void *lc_time_arg)` (D897): `strftime` in
+    /// the conventions of a `_Gettnames` block, or in the calling state's
+    /// locale for NULL; with a block `%c` is `%x %X` (r3
+    /// `timenames-C-strftime-block-C`).
+    _Strftime, _o__Strftime => strftime_names_in(buf: u64, size: u64, format: u64, tm: u64, tnames: u64) -> u64
+}
+
+twin! {
+    /// `size_t _Wcsftime(wchar_t *dest, size_t maxsize, const wchar_t
+    /// *format, const struct tm *timeptr, void *lc_time_arg)` (D897):
+    /// `_Strftime` as `wcsftime`.
+    _Wcsftime, _o__Wcsftime => wcsftime_names_in(buf: u64, size: u64, format: u64, tm: u64, tnames: u64) -> u64
 }
 
 /// `asctime`'s text into `out`, a failure reported in `st` (D154).

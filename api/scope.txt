@@ -666,6 +666,15 @@ plan ucrtbase.dll|api-ms-win-crt-*.dll _o__mbsnlen_l|_o__mbsnset|_o__mbsnset_l|_
 plan ucrtbase.dll|api-ms-win-crt-*.dll _o__mbsset|_o__mbsset_l|_o__mbsset_s|_o__mbsset_s_l|_o__mbsspn_l|_o__mbsspnp|_o__mbsspnp_l|_o__mbsstr_l M11
 plan ucrtbase.dll|api-ms-win-crt-*.dll _o__mbstok|_o__mbstok_l|_o__mbstok_s|_o__mbstok_s_l|_o__mbstrlen_l|_o__mbstrnlen|_o__mbstrnlen_l|_o__mbsupr M11
 plan ucrtbase.dll|api-ms-win-crt-*.dll _o__mbsupr_l|_o__mbsupr_s_l|_o_isleadbyte|isleadbyte M11
+# D897: native run r3 of the OS twins probe, the last 17 twins and the 15
+# plain functions ucrtbase lacked, and vcruntime140's __std_type_info_name.
+# The M9 ledger's owner for all is POST, so their later lines go; so does
+# _ismbcspace's, whose twin stopped being an alias.
+plan ucrtbase.dll|api-ms-win-crt-*.dll _o_tmpnam_s|_o__wtmpnam_s|_Getdays|_o__Getdays|_Getmonths|_o__Getmonths|_Gettnames|_o__Gettnames M11
+plan ucrtbase.dll|api-ms-win-crt-*.dll _Strftime|_o__Strftime|_W_Getdays|_o__W_Getdays|_W_Getmonths|_o__W_Getmonths|_W_Gettnames|_o__W_Gettnames M11
+plan ucrtbase.dll|api-ms-win-crt-*.dll _Wcsftime|_o__Wcsftime|__std_type_info_name|_o___std_type_info_name|_o_mbrtoc16|_o_mbrtoc32|_mbbtombc|_o__mbbtombc M11
+plan ucrtbase.dll|api-ms-win-crt-*.dll _mbbtombc_l|_o__mbbtombc_l|_mbctombb|_o__mbctombb|_mbctombb_l|_o__mbctombb_l|_ismbcspace|_o__ismbcspace M11
+plan vcruntime140.dll __std_type_info_name M11
 
 # ------------------------------------------------------- M11 three games: wininet and winhttp
 # D835: wininet's HTTP client (a target program Part I's W forms, target
@@ -1454,18 +1463,10 @@ plan ucrtbase.dll _CxxThrowException later
 plan ucrtbase.dll _FindAndUnlinkFrame later
 plan ucrtbase.dll _GetImageBase later
 plan ucrtbase.dll _GetThrowImageBase later
-plan ucrtbase.dll _Getdays later
-plan ucrtbase.dll _Getmonths later
-plan ucrtbase.dll _Gettnames later
 plan ucrtbase.dll _IsExceptionObjectToBeDestroyed later
 plan ucrtbase.dll _SetImageBase later
 plan ucrtbase.dll _SetThrowImageBase later
 plan ucrtbase.dll _SetWinRTOutOfMemoryExceptionCallback later
-plan ucrtbase.dll _Strftime later
-plan ucrtbase.dll _W_Getdays later
-plan ucrtbase.dll _W_Getmonths later
-plan ucrtbase.dll _W_Gettnames later
-plan ucrtbase.dll _Wcsftime later
 plan ucrtbase.dll __AdjustPointer later
 plan ucrtbase.dll __BuildCatchObject later
 plan ucrtbase.dll __BuildCatchObjectHelper later
@@ -1508,7 +1509,6 @@ plan ucrtbase.dll __report_gsfailure later
 plan ucrtbase.dll __std_terminate later
 plan ucrtbase.dll __std_type_info_compare later
 plan ucrtbase.dll __std_type_info_hash later
-plan ucrtbase.dll __std_type_info_name later
 plan ucrtbase.dll __strncnt later
 plan ucrtbase.dll __threadhandle later
 plan ucrtbase.dll __threadid later
@@ -1542,7 +1542,6 @@ plan ucrtbase.dll _isdigit_l later
 plan ucrtbase.dll _isgraph_l later
 plan ucrtbase.dll _islower_l later
 plan ucrtbase.dll _ismbblead later
-plan ucrtbase.dll _ismbcspace later
 plan ucrtbase.dll _isprint_l later
 plan ucrtbase.dll _ispunct_l later
 plan ucrtbase.dll _isspace_l later
@@ -1568,10 +1567,6 @@ plan ucrtbase.dll _lock_locales later
 plan ucrtbase.dll _lrotl later
 plan ucrtbase.dll _lrotr later
 plan ucrtbase.dll _ltow_s later
-plan ucrtbase.dll _mbbtombc later
-plan ucrtbase.dll _mbbtombc_l later
-plan ucrtbase.dll _mbctombb later
-plan ucrtbase.dll _mbctombb_l later
 plan ucrtbase.dll _mbschr later
 plan ucrtbase.dll _mbscmp later
 plan ucrtbase.dll _mbscoll later
@@ -1589,35 +1584,18 @@ plan ucrtbase.dll _mbsstr later
 plan ucrtbase.dll _mbsupr_s later
 plan ucrtbase.dll _memccpy later
 plan ucrtbase.dll _mktemp_s later
-plan ucrtbase.dll _o__Getdays later
-plan ucrtbase.dll _o__Getmonths later
-plan ucrtbase.dll _o__Gettnames later
-plan ucrtbase.dll _o__Strftime later
-plan ucrtbase.dll _o__W_Getdays later
-plan ucrtbase.dll _o__W_Getmonths later
-plan ucrtbase.dll _o__W_Gettnames later
-plan ucrtbase.dll _o__Wcsftime later
 plan ucrtbase.dll _o___p__acmdln later
-plan ucrtbase.dll _o___std_type_info_name later
 plan ucrtbase.dll _o__ismbblead later
-plan ucrtbase.dll _o__mbbtombc later
-plan ucrtbase.dll _o__mbbtombc_l later
-plan ucrtbase.dll _o__mbctombb later
-plan ucrtbase.dll _o__mbctombb_l later
 plan ucrtbase.dll _o__strlwr later
 plan ucrtbase.dll _o__strupr later
 plan ucrtbase.dll _o__wfopen_s later
 plan ucrtbase.dll _o__wfsopen later
 plan ucrtbase.dll _o__wrename later
-plan ucrtbase.dll _o__wtmpnam_s later
 plan ucrtbase.dll _o_fgetwc later
 plan ucrtbase.dll _o_fputwc later
 plan ucrtbase.dll _o_getwc later
-plan ucrtbase.dll _o_mbrtoc16 later
-plan ucrtbase.dll _o_mbrtoc32 later
 plan ucrtbase.dll _o_mbsrtowcs later
 plan ucrtbase.dll _o_putwc later
-plan ucrtbase.dll _o_tmpnam_s later
 plan ucrtbase.dll _o_ungetwc later
 plan ucrtbase.dll _o_wcsftime later
 plan ucrtbase.dll _putenv_s later
@@ -1729,7 +1707,6 @@ plan vcruntime140.dll __report_gsfailure later
 plan vcruntime140.dll __std_type_info_compare later
 plan vcruntime140.dll __std_type_info_destroy_list later
 plan vcruntime140.dll __std_type_info_hash later
-plan vcruntime140.dll __std_type_info_name later
 plan vcruntime140.dll __telemetry_main_invoke_trigger later
 plan vcruntime140.dll __telemetry_main_return_trigger later
 plan vcruntime140.dll __unDName later

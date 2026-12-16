@@ -7,7 +7,9 @@
 # wcrtomb_s, WEOF from _putws), _gcvt's examples, gets_s at the end,
 # _sleep's wait, _get_wpgmptr, and _strerror_s, _strset_s, mbrtoc16,
 # mbrtoc32, _lsearch_s and _getws_s, which Wine 11.23 stubs. D49:
-# documented Windows contract and D894's rules; no Wine golden.
+# documented Windows contract and D894's rules; no Wine golden. Then (D897,
+# GitHub run 49779783655) r3's char * __ptr64 type name and the internal
+# state mbrtoc16 and mbrtoc32 keep for a NULL mbstate_t.
 exe = m11_crt_slice3c.exe
 args = learn
 since = M11

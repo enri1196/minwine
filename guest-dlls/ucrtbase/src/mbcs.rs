@@ -112,9 +112,20 @@ type Decode = fn(u16) -> Option<u8>;
 /// The other case of single byte `b` on code page `cp`, and whether `b` is
 /// the uppercase one: the ASCII letters on every page; the letters above
 /// 0x7F of the single-byte pages 1252 and 437 through Unicode's simple case
-/// mapping where the other case is a byte of the page (inferred: no native
-/// run shows `_SBUP`/`_SBLOW`).
+/// mapping where the other case is a byte of the page. Page 1252's
+/// lowercase letters without an uppercase byte (0x83, 0xAA, 0xB5, 0xBA,
+/// 0xDF) are `_SBLOW` and map to themselves (D897: r3's
+/// `mbcs-1252-mbctype` and `-mbcasemap` dumps, which this matches byte
+/// for byte; page 437 stays inferred).
 fn other_case(cp: u32, b: u8) -> Option<(u8, bool)> {
+    let found = case_pair(cp, b);
+    if found.is_none() && cp == 1252 && matches!(b, 0x83 | 0xaa | 0xb5 | 0xba | 0xdf) {
+        return Some((b, false));
+    }
+    found
+}
+
+fn case_pair(cp: u32, b: u8) -> Option<(u8, bool)> {
     match b {
         b'A'..=b'Z' => return Some((b + 0x20, true)),
         b'a'..=b'z' => return Some((b - 0x20, false)),
@@ -249,32 +260,45 @@ mb_l! {
 
 /// `_ismbc*` for the classes with an `_ismbb` routine (Learn: "If c <= 255
 /// and there's a corresponding `_ismbb` routine, the result is the return
-/// value of" it). A double-byte `c` is 0: Learn's code page 932 examples
-/// say "if and only if c is a single-byte representation" for each class;
-/// the other double-byte pages are inferred the same.
+/// value of" it). A double-byte `c` on code page 932 is 1 when it has one of
+/// the classes `db` ([`mbs::class_932`]: r3 `mbcs-932-ismbc*`, D897), else
+/// 0; on the other double-byte pages always 0 (no tables, inferred).
 macro_rules! mbc_class {
-    ($($name:ident, $o_name:ident, $name_l:ident, $o_name_l:ident => $core:ident = $byte:ident;)*) => {$(
+    ($($name:ident, $o_name:ident, $name_l:ident, $o_name_l:ident => $core:ident = $byte:ident, $db:expr;)*) => {$(
         fn $core(st: State, c: u32, locale: u64) -> i32 {
-            if c <= 0xff { $byte(st, c, locale) } else { 0 }
+            if c <= 0xff { $byte(st, c, locale) } else { double_byte_class(st, c, locale, $db) }
         }
 
         mb_l! {
-            #[doc = concat!("`int ", stringify!($name), "(unsigned int c)` (D896)")]
+            #[doc = concat!("`int ", stringify!($name), "(unsigned int c)` (D896, D897)")]
             $name, $o_name, $name_l, $o_name_l => $core(c: u32) -> i32
         }
     )*};
 }
 
+/// 1 when the double-byte `c` of the page has one of the classes `db`.
+fn double_byte_class(st: State, c: u32, locale: u64, db: u8) -> i32 {
+    let page = page_of(st, locale);
+    i32::from(page.kanji() && mbs::class_932(c) & db != 0)
+}
+
 mbc_class! {
-    _ismbcalnum, _o__ismbcalnum, _ismbcalnum_l, _o__ismbcalnum_l => ismbcalnum_in = ismbbalnum_in;
-    _ismbcalpha, _o__ismbcalpha, _ismbcalpha_l, _o__ismbcalpha_l => ismbcalpha_in = ismbbalpha_in;
-    _ismbcgraph, _o__ismbcgraph, _ismbcgraph_l, _o__ismbcgraph_l => ismbcgraph_in = ismbbgraph_in;
-    _ismbcprint, _o__ismbcprint, _ismbcprint_l, _o__ismbcprint_l => ismbcprint_in = ismbbprint_in;
-    _ismbcpunct, _o__ismbcpunct, _ismbcpunct_l, _o__ismbcpunct_l => ismbcpunct_in = ismbbpunct_in;
-    _ismbcblank, _o__ismbcblank, _ismbcblank_l, _o__ismbcblank_l => ismbcblank_in = ismbbblank_in;
-    _ismbcdigit, _o__ismbcdigit, _ismbcdigit_l, _o__ismbcdigit_l => ismbcdigit_in = digit_byte;
-    _ismbclower, _o__ismbclower, _ismbclower_l, _o__ismbclower_l => ismbclower_in = lower_byte;
-    _ismbcupper, _o__ismbcupper, _ismbcupper_l, _o__ismbcupper_l => ismbcupper_in = upper_byte;
+    _ismbcalnum, _o__ismbcalnum, _ismbcalnum_l, _o__ismbcalnum_l => ismbcalnum_in = ismbbalnum_in, mbs::DB_ALPHA | mbs::DB_DIGIT;
+    _ismbcalpha, _o__ismbcalpha, _ismbcalpha_l, _o__ismbcalpha_l => ismbcalpha_in = ismbbalpha_in, mbs::DB_ALPHA;
+    _ismbcgraph, _o__ismbcgraph, _ismbcgraph_l, _o__ismbcgraph_l => ismbcgraph_in = ismbbgraph_in, mbs::DB_ALPHA | mbs::DB_DIGIT | mbs::DB_PUNCT;
+    _ismbcprint, _o__ismbcprint, _ismbcprint_l, _o__ismbcprint_l => ismbcprint_in = ismbbprint_in, mbs::DB_ALPHA | mbs::DB_DIGIT | mbs::DB_PUNCT | mbs::DB_BLANK;
+    _ismbcpunct, _o__ismbcpunct, _ismbcpunct_l, _o__ismbcpunct_l => ismbcpunct_in = ismbbpunct_in, mbs::DB_PUNCT;
+    _ismbcblank, _o__ismbcblank, _ismbcblank_l, _o__ismbcblank_l => ismbcblank_in = ismbbblank_in, mbs::DB_BLANK;
+    _ismbcdigit, _o__ismbcdigit, _ismbcdigit_l, _o__ismbcdigit_l => ismbcdigit_in = digit_byte, mbs::DB_DIGIT;
+    _ismbclower, _o__ismbclower, _ismbclower_l, _o__ismbclower_l => ismbclower_in = lower_byte, mbs::DB_LOWER;
+    _ismbcupper, _o__ismbcupper, _ismbcupper_l, _o__ismbcupper_l => ismbcupper_in = upper_byte, mbs::DB_UPPER;
+    _ismbcspace, _o__ismbcspace, _ismbcspace_l, _o__ismbcspace_l => ismbcspace_in = space_byte, mbs::DB_SPACE;
+}
+
+/// `_ismbcspace`'s single bytes: `_SPACE` (as `isspace`) for 0x20 and 0x09
+/// to 0x0D (Learn's "_ismbc routines" table), whatever the locale.
+fn space_byte(_st: State, c: u32, _locale: u64) -> i32 {
+    if mbs::mbc_space(c) { SPACE as i32 } else { 0 }
 }
 
 /// `isdigit`, `islower` and `isupper` of the `LC_CTYPE` locale, the single
@@ -290,20 +314,6 @@ fn lower_byte(st: State, c: u32, locale: u64) -> i32 {
 
 fn upper_byte(st: State, c: u32, locale: u64) -> i32 {
     narrow_at(ctype(st, locale), c as i32, UPPER)
-}
-
-/// `int _ismbcspace(unsigned int c)`: nonzero (`_SPACE`, as `isspace`)
-/// for 0x20 and 0x09 to 0x0D (Learn's "_ismbc routines" table); no state.
-#[unsafe(no_mangle)]
-pub extern "C" fn _ismbcspace(c: u32) -> i32 {
-    if mbs::mbc_space(c) { SPACE as i32 } else { 0 }
-}
-
-/// `int _ismbcspace_l(unsigned int c, _locale_t locale)` (D896): as
-/// `_ismbcspace`, whose test reads no locale (Learn).
-#[unsafe(no_mangle)]
-pub extern "C" fn _ismbcspace_l(c: u32, _locale: u64) -> i32 {
-    _ismbcspace(c)
 }
 
 /// `_ismbclegal` (Learn): `c` is a lead byte then a trail byte of the
@@ -558,6 +568,28 @@ fn mbctokata_in(st: State, c: u32, locale: u64) -> u32 {
 mb_l! {
     /// `unsigned int _mbctokata(unsigned int c)` (D896)
     _mbctokata, _o__mbctokata, _mbctokata_l, _o__mbctokata_l => mbctokata_in(c: u32) -> u32
+}
+
+/// `_mbbtombc` (D897): [`mbs::bbtombc`] on the page: a passed `_locale_t`'s,
+/// else the calling state's (r3 `mbctombb-twin-app-0-os-932 932`,
+/// `mbctombb-plain-l-locale-ja-JP 932`).
+fn mbbtombc_in(st: State, c: u32, locale: u64) -> u32 {
+    mbs::bbtombc(page_of(st, locale), c)
+}
+
+mb_l! {
+    /// `unsigned int _mbbtombc(unsigned int c)` (D897)
+    _mbbtombc, _o__mbbtombc, _mbbtombc_l, _o__mbbtombc_l => mbbtombc_in(c: u32) -> u32
+}
+
+/// `_mbctombb` (D897): [`mbs::ctombb`] on the page, as [`mbbtombc_in`].
+fn mbctombb_in(st: State, c: u32, locale: u64) -> u32 {
+    mbs::ctombb(page_of(st, locale), c)
+}
+
+mb_l! {
+    /// `unsigned int _mbctombb(unsigned int c)` (D897)
+    _mbctombb, _o__mbctombb, _mbctombb_l, _o__mbctombb_l => mbctombb_in(c: u32) -> u32
 }
 
 /// `_mbctolower`/`_mbctoupper`: a single byte through the `LC_CTYPE`

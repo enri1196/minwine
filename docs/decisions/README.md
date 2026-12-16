@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-884 entries: 873 active, 11 superseded.
+885 entries: 874 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -899,15 +899,16 @@ is in `claude.md`, section "Decisions".
 | D884 | M11: imagehlp.dll as a minwine guest DLL with the three certificate table functions | active | M11 | — | — | [D884-imagehlp-guest-dll.md](D884-imagehlp-guest-dll.md) |
 | D885 | The MSI reader uses the msi and cfb crates; cabinets stay on zune-inflate | active | M11 | — | — | [D885-msi-reader-crates.md](D885-msi-reader-crates.md) |
 | D886 | M11: the OS-mode on-exit twins `_o__initialize_onexit_table` and `_o__register_onexit_function` | active | M11 | D888 | — | [D886-m11-the-os-mode-onexit-twins-initialize-onexit-table-and-register-onexit-function.md](D886-m11-the-os-mode-onexit-twins-initialize-onexit-table-and-register-onexit-function.md) |
-| D887 | M11: the OS-mode twins of existing ucrtbase functions in five classes | active | M11 | D888 | — | [D887-m11-the-os-mode-twins-of-existing-ucrtbase-functions-in-five-classes.md](D887-m11-the-os-mode-twins-of-existing-ucrtbase-functions-in-five-classes.md) |
+| D887 | M11: the OS-mode twins of existing ucrtbase functions in five classes | active | M11 | D888, D897 | — | [D887-m11-the-os-mode-twins-of-existing-ucrtbase-functions-in-five-classes.md](D887-m11-the-os-mode-twins-of-existing-ucrtbase-functions-in-five-classes.md) |
 | D888 | M11: native run r1 of the OS-twins probe applied (amends D674, D886, D887) | active | M11 | D889, D890, D891 | — | [D888-m11-native-run-r1-of-the-os-twins-probe-applied.md](D888-m11-native-run-r1-of-the-os-twins-probe-applied.md) |
 | D889 | M11: the OS CRT state's locale, and the "C" locale's wide case mapping (amends D888) | active | M11 | D891 | — | [D889-m11-the-os-crt-locale-and-the-c-locale-wide-case-mapping.md](D889-m11-the-os-crt-locale-and-the-c-locale-wide-case-mapping.md) |
 | D890 | M11: the rest of slice 2 of the OS twins: the multibyte code page, one internal mbstate_t, and the readers of the OS locale (amends D435, D888) | active | M11 | D891 | — | [D890-m11-the-rest-of-slice-2-of-the-os-twins.md](D890-m11-the-rest-of-slice-2-of-the-os-twins.md) |
 | D891 | M11: native run r2 of the OS-twins probe applied (amends D104, D178, D210, D888, D889, D890) | active | M11 | — | — | [D891-m11-native-run-r2-of-the-os-twins-probe-applied.md](D891-m11-native-run-r2-of-the-os-twins-probe-applied.md) |
-| D892 | M11: slice 3 group 1 of the OS twins, with their 22 plain functions, and minwine's `_locale_t` | active | M11 | — | — | [D892-m11-slice-3-group-1-of-the-os-twins-and-their-plain-functions.md](D892-m11-slice-3-group-1-of-the-os-twins-and-their-plain-functions.md) |
-| D893 | M11: slice 3 group 2 of the OS twins, the file, directory and time families, with their 85 plain functions | active | M11 | — | — | [D893-m11-slice-3-group-2-of-the-os-twins-the-file-directory-and-time-families.md](D893-m11-slice-3-group-2-of-the-os-twins-the-file-directory-and-time-families.md) |
-| D894 | M11: slice 3 group 3 of the OS twins, with their 100 plain functions | active | M11 | — | — | [D894-m11-slice-3-group-3-of-the-os-twins-and-their-plain-functions.md](D894-m11-slice-3-group-3-of-the-os-twins-and-their-plain-functions.md) |
+| D892 | M11: slice 3 group 1 of the OS twins, with their 22 plain functions, and minwine's `_locale_t` | active | M11 | D897 | — | [D892-m11-slice-3-group-1-of-the-os-twins-and-their-plain-functions.md](D892-m11-slice-3-group-1-of-the-os-twins-and-their-plain-functions.md) |
+| D893 | M11: slice 3 group 2 of the OS twins, the file, directory and time families, with their 85 plain functions | active | M11 | D897 | — | [D893-m11-slice-3-group-2-of-the-os-twins-the-file-directory-and-time-families.md](D893-m11-slice-3-group-2-of-the-os-twins-the-file-directory-and-time-families.md) |
+| D894 | M11: slice 3 group 3 of the OS twins, with their 100 plain functions | active | M11 | D897 | — | [D894-m11-slice-3-group-3-of-the-os-twins-and-their-plain-functions.md](D894-m11-slice-3-group-3-of-the-os-twins-and-their-plain-functions.md) |
 | D895 | M11: slice 3 group 4 of the OS twins, the 66 `_l` locale variants and their plain functions | active | M11 | — | — | [D895-m11-slice-3-group-4-of-the-os-twins-the-l-locale-variants.md](D895-m11-slice-3-group-4-of-the-os-twins-the-l-locale-variants.md) |
-| D896 | M11: slice 3 group 5 of the OS twins, the mbcs family and its plain functions | active | M11 | — | — | [D896-m11-slice-3-group-5-of-the-os-twins-the-mbcs-family.md](D896-m11-slice-3-group-5-of-the-os-twins-the-mbcs-family.md) |
+| D896 | M11: slice 3 group 5 of the OS twins, the mbcs family and its plain functions | active | M11 | D897 | — | [D896-m11-slice-3-group-5-of-the-os-twins-the-mbcs-family.md](D896-m11-slice-3-group-5-of-the-os-twins-the-mbcs-family.md) |
+| D897 | M11: native run r3 of the OS-twins probe applied (amends D887, D892, D893, D894, D896) | active | M11 | — | — | [D897-m11-native-run-r3-of-the-os-twins-probe-applied.md](D897-m11-native-run-r3-of-the-os-twins-probe-applied.md) |
 
 <!-- index:end -->

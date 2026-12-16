@@ -45,7 +45,7 @@
 // shared _umask and stream table; the current directory one for both
 // states; _searchenv through the OS environment table; _wperror with the
 // calling state's errno; tmpnam_s and _wtmpnam_s with no twin and the eight
-// locale-time names absent. Then (D894) slice 3 group 3: the aliases (the
+// locale-time names waiting for D897. Then (D894) slice 3 group 3: the aliases (the
 // startup paths and command line, __pwctype_func, iswascii, iswblank,
 // is_wctype, _sleep, _seterrormode, the exception-data pair); _strerror,
 // __wcserror and _strerror_s with the OS errno and, with _wcserror, _ecvt and
@@ -55,10 +55,17 @@
 // _fputchar, _fputwchar, _putws and putwchar on the one stdout; gets, gets_s,
 // _getws, _getws_s, _fgetchar, getwchar and _fgetwchar on the one stdin (fd 0
 // pointed at a file and put back); each other twin's errors in the OS state;
-// no twin for mbrtoc16 and mbrtoc32, __std_type_info_name absent. Then
-// (D896) slice 3 group 5, the mbcs family: each twin under its own state's
-// _setmbcp page and __p__mbctype table (932 against 0, both ways), a passed
-// _locale_t's page winning, each state's own _mbstok position. Every plain
+// the mbrtoc16 and mbrtoc32 twins and __std_type_info_name waiting for
+// D897. Then (D896) slice 3 group 5, the mbcs family: each twin under its own
+// state's _setmbcp page and __p__mbctype table (932 against 0, both ways), a
+// passed _locale_t's page winning, each state's own _mbstok position. Then
+// (D897) the last 17 twins from native run r3 of m11_os_twins_probe3 (GitHub
+// run 49779783655, docs/m11-evidence/os-twins/run-49779783655/): tmpnam_s and
+// _wtmpnam_s on one counter per width shared with the plain function; the
+// eight locale-time names in the calling state's LC_TIME locale (en-US
+// against "C"); __std_type_info_name's alias; mbrtoc16 and mbrtoc32 sharing
+// the plain function's internal state, errors in the OS errno; _mbbtombc,
+// _mbctombb and _ismbcspace under each state's page. Every plain
 // function and twin is found by name in ucrtbase, so a missing export is a
 // FAIL line, not a load failure.
 //
@@ -336,6 +343,10 @@ static const char *const NAMES[] = {
     "_mbsnset_s_l", "_mbspbrk_l", "_mbsrchr_l", "_mbsrev_l", "_mbsset", "_mbsset_l", "_mbsset_s", "_mbsset_s_l",
     "_mbsspn_l", "_mbsspnp", "_mbsspnp_l", "_mbsstr_l", "_mbstok", "_mbstok_l", "_mbstok_s", "_mbstok_s_l",
     "_mbstrlen_l", "_mbstrnlen", "_mbstrnlen_l", "_mbsupr", "_mbsupr_l", "_mbsupr_s_l", "isleadbyte",
+    // D897: native run r3 of m11_os_twins_probe3
+    "tmpnam_s", "_wtmpnam_s", "_Getdays", "_Getmonths", "_Gettnames", "_Strftime", "_W_Getdays", "_W_Getmonths",
+    "_W_Gettnames", "_Wcsftime", "__std_type_info_name", "mbrtoc16", "mbrtoc32", "_mbbtombc", "_mbbtombc_l",
+    "_mbctombb", "_mbctombb_l",
 };
 
 static int resolve_all(void) {
@@ -3461,8 +3472,8 @@ static int perror_text(G2Wperror f, const wchar_t *prefix, char *out, size_t n) 
 // _mktime32, the ctime and ftime twins read the OS time zone; _sopen,
 // _sopen_dispatch, _wcreat and _wfdopen take the OS _fmode; _umask_s,
 // tmpfile_s and _rmtmp act on the shared _umask and stream table (D888);
-// _searchenv reads the OS environment table (D888). tmpnam_s and
-// _wtmpnam_s have no twin, and the eight locale-time names stay absent.
+// _searchenv reads the OS environment table (D888). The tmpnam_s twins and
+// the eight locale-time names are D897's (r3_twins).
 static void slice3_group2(void) {
     char name[MAX_PATH], missing[MAX_PATH], dir[MAX_PATH], u8[MAX_PATH], buf[MAX_PATH], obuf[MAX_PATH];
     wchar_t wname[MAX_PATH], wmissing[MAX_PATH], wu8[MAX_PATH], wbuf[MAX_PATH], wobuf[MAX_PATH];
@@ -3472,12 +3483,6 @@ static void slice3_group2(void) {
     temp_name(wname, L"mw_os3b_a.txt");
     temp_name(wmissing, L"mw_os3b_none.txt");
     _unlink(name);
-
-    // The absent: no twin for tmpnam_s and _wtmpnam_s, nothing for the
-    // locale-time names (D893).
-    check("absent", "_o_tmpnam_s", sym("_o_tmpnam_s") == NULL && sym("_o__wtmpnam_s") == NULL);
-    check("absent", "_Getdays", sym("_Getdays") == NULL && sym("_o__Getdays") == NULL && sym("_Gettnames") == NULL &&
-                                    sym("_Strftime") == NULL && sym("_W_Getmonths") == NULL && sym("_Wcsftime") == NULL);
 
     // K1: no CRT state.
     SAME("k1", _getdrives, P(G2Drives, _getdrives)(), O(G2Drives, _getdrives)());
@@ -3915,14 +3920,9 @@ static int __cdecl g3_cmp_ctx(void *ctx, const void *a, const void *b) {
 // ___lc_collate_cp_func, _wcslwr, btowc, wctob, wctomb_s, wcrtomb_s and
 // the restartable _s conversions in the OS locale (.1252 against the
 // application's "C"); the stdin readers on the one stdin (fd 0 pointed at a
-// file and put back); the rest report in the OS state. mbrtoc16 and
-// mbrtoc32 have no twin and __std_type_info_name is absent.
+// file and put back); the rest report in the OS state. The mbrtoc16 and
+// mbrtoc32 twins and __std_type_info_name are D897's (r3_twins).
 static void slice3_group3(void) {
-    // The absent (D894).
-    check("absent", "_o_mbrtoc16", sym("mbrtoc16") != NULL && sym("_o_mbrtoc16") == NULL && sym("mbrtoc32") != NULL &&
-                                       sym("_o_mbrtoc32") == NULL);
-    check("absent", "__std_type_info_name", sym("__std_type_info_name") == NULL && sym("_o___std_type_info_name") == NULL);
-
     // K1: the alias returns what the plain function returns.
     SAME("k1", __p__pgmptr, *P(G3PPgm, __p__pgmptr)(), *O(G3PPgm, __p__pgmptr)());
     SAME("k1", __p__wpgmptr, P(G3PWPgm, __p__wpgmptr)(), O(G3PWPgm, __p__wpgmptr)());
@@ -4596,7 +4596,8 @@ static void slice3_group5(void) {
     APART("os-mbcs", G5Slead, _ismbslead, 0, -1, s, s + 1);
     APART("os-mbcs", G5Slead, _ismbstrail, 0, -1, s, s + 2);
     APART("os-mbcs", G5Btype, _mbbtype, _MBC_ILLEGAL, _MBC_LEAD, 0x81, 0);
-    APART("os-mbcs", G5Sbtype, _mbsbtype, _MBC_ILLEGAL, _MBC_TRAIL, s, 2);
+    // Page 0 has no lead bytes: _MBC_SINGLE (D897, r3 mbcs-0-mbsbtype).
+    APART("os-mbcs", G5Sbtype, _mbsbtype, _MBC_SINGLE, _MBC_TRAIL, s, 2);
     APART("os-mbcs", G5NCmp, _mbsncmp, 0, -1, U8("a\x82\xa0" "a"), U8("a\x82\xa1" "a"), 2);
     const unsigned char *sp = U8("\x82\xa0\xa0" "x");
     APART("os-mbcs", G5Spnp, _mbsspnp, (unsigned char *)sp + 3, (unsigned char *)sp + 2, sp, U8("\x82\xa0"));
@@ -4667,6 +4668,139 @@ static void slice3_group5(void) {
     P(G4Free, _free_locale)(c);
 }
 
+typedef errno_t (*R3Tmp)(char *, size_t);
+typedef errno_t (*R3WTmp)(wchar_t *, size_t);
+typedef void *(*R3Names)(void);
+typedef size_t (*R3Strftime)(char *, size_t, const char *, const struct tm *, void *);
+typedef size_t (*R3Wcsftime)(wchar_t *, size_t, const wchar_t *, const struct tm *, void *);
+typedef const char *(*R3TypeName)(void *, void *);
+typedef void (*R3DestroyList)(void *);
+typedef size_t (*R3Mbrtoc16)(unsigned short *, const char *, size_t, mbstate_t *);
+typedef size_t (*R3Mbrtoc32)(unsigned int *, const char *, size_t, mbstate_t *);
+typedef unsigned int (*R3ConvL)(unsigned int, _locale_t);
+typedef char *(*R3Setlocale)(int, const char *);
+
+// The counter after the last dot of a tmpnam_s name, base 32 (r3
+// tmpnam-*-counter).
+static long tmp_counter(const char *name) {
+    const char *dot = strrchr(name, '.');
+    return dot ? strtol(dot + 1, NULL, 32) : -1;
+}
+static long wtmp_counter(const wchar_t *name) {
+    const wchar_t *dot = wcsrchr(name, L'.');
+    return dot ? wcstol(dot + 1, NULL, 32) : -1;
+}
+
+// D897: the last 17 twins, from native run r3 (GitHub run 49779783655).
+static void r3_twins(void) {
+    // tmpnam_s and _wtmpnam_s: one counter per width, the twin continuing
+    // the plain function's (r3 tmpnam-narrow-twin-after-plain continues,
+    // -plain-after-twin after-twin; the wide counter apart from the narrow
+    // one, tmpnam-wide-first-counter-minus-narrow-last -4).
+    char n1[L_tmpnam_s], n2[L_tmpnam_s], n3[L_tmpnam_s];
+    wchar_t w1[L_tmpnam_s], w2[L_tmpnam_s];
+    R3Tmp pt = P(R3Tmp, tmpnam_s), ot = O(R3Tmp, tmpnam_s);
+    R3WTmp pw = P(R3WTmp, _wtmpnam_s), ow = O(R3WTmp, _wtmpnam_s);
+    int made = pt(n1, sizeof n1) == 0 && pw(w1, L_tmpnam_s) == 0 && ot(n2, sizeof n2) == 0 && pt(n3, sizeof n3) == 0 &&
+               ow(w2, L_tmpnam_s) == 0;
+    check("shared", "tmpnam_s", made && tmp_counter(n2) == tmp_counter(n1) + 1 && tmp_counter(n3) == tmp_counter(n2) + 1);
+    check("shared", "_wtmpnam_s", made && wtmp_counter(w2) == wtmp_counter(w1) + 1);
+    OS_ERR(tmpnam_s, EINVAL, 1, 0, ot(NULL, 10));
+    OS_ERR(_wtmpnam_s, EINVAL, 1, 0, ow(NULL, 10));
+    APP_ERR(tmpnam_s, EINVAL, 1, pt(NULL, 10));
+
+    // The locale-time names in the calling state's LC_TIME locale: the
+    // application en-US, the OS state "C" (r3 timenames-plain-app-en-US-os-C,
+    // timenames-twin-app-en-US-os-C).
+    R3Setlocale app_set = P(R3Setlocale, setlocale);
+    check("os-state", "r3.app-en-US", app_set(LC_ALL, "en-US") != NULL);
+    R3Names pd = P(R3Names, _Getdays), od = O(R3Names, _Getdays);
+    char *days = pd(), *odays = od();
+    check("ok", "_Getdays", days && odays && !strcmp(days, odays) && !strncmp(days, ":Sun:Sunday:Mon:Monday:", 23));
+    free(days);
+    free(odays);
+    char *months = O(R3Names, _Getmonths)();
+    check("ok", "_Getmonths", months && !strncmp(months, ":Jan:January:Feb:", 17));
+    free(months);
+    wchar_t *wdays = O(R3Names, _W_Getdays)(), *wmonths = P(R3Names, _W_Getmonths)();
+    check("ok", "_W_Getdays", wdays && !wcsncmp(wdays, L":Sun:Sunday:", 12));
+    check("ok", "_W_Getmonths", wmonths && !wcsncmp(wmonths, L":Jan:January:", 13));
+    free(wdays);
+    free(wmonths);
+    // The block's short-date picture (word 40) and its first wide name
+    // (word 44, r3 timenames-*-gettnames-p-*).
+    char **pb = P(R3Names, _Gettnames)(), **ob = O(R3Names, _Gettnames)();
+    check("os-locale", "_Gettnames", pb && ob && !strcmp(pb[40], "M/d/yyyy") && !strcmp(ob[40], "MM/dd/yy") &&
+                                         !strcmp(ob[0], "Sun") && !wcscmp((wchar_t *)ob[44], L"Sun"));
+    char **wb = O(R3Names, _W_Gettnames)();
+    check("os-locale", "_W_Gettnames", wb && !strcmp(wb[40], "MM/dd/yy") && !wcscmp((wchar_t *)wb[87], L"en-US"));
+    struct tm t = {9, 7, 14, 5, 2, 124, 2, 64, 0};
+    char a[64] = "", b[64] = "";
+    R3Strftime ps = P(R3Strftime, _Strftime), osf = O(R3Strftime, _Strftime);
+    ps(a, sizeof a, "%x", &t, NULL);
+    osf(b, sizeof b, "%x", &t, NULL);
+    check("os-locale", "_Strftime", !strcmp(a, "3/5/2024") && !strcmp(b, "03/05/24"));
+    // A block's conventions win, and the "C" block's %c is %x %X (r3
+    // timenames-C-strftime-block-C).
+    osf(b, sizeof b, "%x", &t, pb);
+    ps(a, sizeof a, "%c", &t, ob);
+    check("ok", "_Strftime.block", !strcmp(b, "3/5/2024") && !strcmp(a, "03/05/24 14:07:09"));
+    wchar_t wa[64] = L"", wb2[64] = L"";
+    P(R3Wcsftime, _Wcsftime)(wa, 64, L"%x", &t, NULL);
+    O(R3Wcsftime, _Wcsftime)(wb2, 64, L"%x", &t, NULL);
+    check("os-locale", "_Wcsftime", !wcscmp(wa, L"3/5/2024") && !wcscmp(wb2, L"03/05/24"));
+    free(pb);
+    free(ob);
+    free(wb);
+    check("os-state", "r3.app-C", app_set(LC_ALL, "C") != NULL);
+
+    // __std_type_info_name: an alias (r3 typeinfo-twin-*); a second call
+    // on the same object returns the stored name and pushes nothing.
+    struct {
+        const char *name;
+        char decorated[16];
+    } ti1 = {NULL, ".H"}, ti2 = {NULL, ".?AVfoo@@"};
+    SLIST_HEADER root;
+    memset(&root, 0, sizeof root);
+    const char *t1 = P(R3TypeName, __std_type_info_name)(&ti1, &root);
+    const char *t2 = O(R3TypeName, __std_type_info_name)(&ti2, &root);
+    check("k1", "__std_type_info_name", t1 && t2 && !strcmp(t1, "int") && !strcmp(t2, "class foo") && ti1.name == t1 &&
+                                            O(R3TypeName, __std_type_info_name)(&ti1, &root) == t1 &&
+                                            QueryDepthSList(&root) == 2);
+    P(R3DestroyList, __std_type_info_destroy_list)(&root);
+
+    // mbrtoc16 and mbrtoc32: the twin continues the plain function's
+    // internal state (r3 mbrtoc-c16-2byte-plain-twin, -twin-plain); an error
+    // in the OS errno, no handler (r3 mbrtoc-c16-then-c32-twin ... e0 and
+    // mbrtoc-c16-then-c32-plain ... e42).
+    unsigned short c16 = 0;
+    unsigned int c32 = 0;
+    R3Mbrtoc16 p16 = P(R3Mbrtoc16, mbrtoc16), o16 = O(R3Mbrtoc16, mbrtoc16);
+    R3Mbrtoc32 p32 = P(R3Mbrtoc32, mbrtoc32), o32 = O(R3Mbrtoc32, mbrtoc32);
+    check("shared", "mbrtoc16", p16(&c16, "\xc3", 1, NULL) == (size_t)-2 && o16(&c16, "\xa4", 1, NULL) == 1 && c16 == 0xe4);
+    check("shared", "mbrtoc32", o32(&c32, "\xc3", 1, NULL) == (size_t)-2 && p32(&c32, "\xa4", 1, NULL) == 1 && c32 == 0xe4);
+    OS_ERR(mbrtoc16, EILSEQ, 0, 0, o16(&c16, "\xff", 1, NULL));
+    OS_ERR(mbrtoc32, EILSEQ, 0, 0, o32(&c32, "\xff", 1, NULL));
+    APP_ERR(mbrtoc16, EILSEQ, 0, p16(&c16, "\xff", 1, NULL));
+
+    // _mbbtombc, _mbctombb and _ismbcspace under each state's page (r3
+    // mbctombb-plain-app-932-os-0, -twin-app-0-os-932): the application at
+    // 932, the OS state at 0; a passed locale's page wins (r3
+    // mbctombb-plain-l-locale-C 0).
+    IntOfInt ps_ = P(IntOfInt, _setmbcp);
+    _locale_t c = P(G4Create, _create_locale)(LC_ALL, "C");
+    check("os-state", "r3.app-932", ps_(932) == 0);
+    APART("os-mbcs", G5Conv, _mbbtombc, 'A', 0x8260, 'A');
+    APART("os-mbcs", G5Conv, _mbctombb, 0x8260, 'A', 0x8260);
+    APART("os-mbcs", G5IntU, _ismbcspace, 0, 1, 0x8140);
+    APART("os-mbcs", G5IntU, _ismbcalpha, 0, 1, 0x8260);
+    check("os-locale", "_mbbtombc_l", P(R3ConvL, _mbbtombc_l)('A', c) == 'A' && P(R3ConvL, _mbbtombc_l)('A', NULL) == 0x8260 &&
+                                          O(R3ConvL, _mbbtombc_l)('A', NULL) == 'A');
+    check("os-locale", "_mbctombb_l", P(R3ConvL, _mbctombb_l)(0x8260, c) == 0x8260 && O(R3ConvL, _mbctombb_l)(0x8260, NULL) == 0x8260);
+    check("os-state", "r3.app-0", ps_(0) == 0);
+    P(G4Free, _free_locale)(c);
+}
+
 int main(int argc, char **argv) {
     ucrt = GetModuleHandleW(L"ucrtbase.dll");
     if (!ucrt)
@@ -4730,6 +4864,7 @@ int main(int argc, char **argv) {
     slice3_group3();
     slice3_group4();
     slice3_group5();
+    r3_twins();
     exits();
 
     printf("m11_os_twins: %d checks, %d failures\n", checks, failures);

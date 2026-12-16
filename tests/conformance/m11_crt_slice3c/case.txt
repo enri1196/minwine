@@ -17,7 +17,11 @@
 # (_gcvt's examples, wctomb_s of NULL and 0, gets_s at the end, _swab of
 # NULL, _sleep's wait) and the functions Wine 11.23 stubs (_strerror_s,
 # _strset_s, mbrtoc16, mbrtoc32, _lsearch_s, _getws_s) run only in
-# m11_crt_slice3c_learn (D894).
+# m11_crt_slice3c_learn (D894). Then (D897, native run r3 of
+# m11_os_twins_probe3, GitHub run 49779783655) __std_type_info_name of
+# ucrtbase and vcruntime140 and __std_type_info_destroy_list; the
+# __ptr64 pointer name and mbrtoc16's and mbrtoc32's internal state run only
+# in m11_crt_slice3c_learn.
 exe = m11_crt_slice3c.exe
 since = M11
 stdin = stdin.txt

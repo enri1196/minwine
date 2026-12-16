@@ -7,7 +7,9 @@
 # _findfirst32i64 and _wfindfirst32i64, _getsystime against GetLocalTime,
 # and _setsystime with the current time (0, or ERROR_PRIVILEGE_NOT_HELD as
 # minwine refuses it; the clock is never changed). D49: documented Windows contract and D893's rules; no Wine
-# golden.
+# golden. Then (D897) r3's lines (GitHub run 49779783655): the tmpnam_s
+# counter stepping by one, _Gettnames' wide half and locale name, the "C"
+# block's %c as %x %X, _stat32i64's EINVAL past 2038.
 exe = m11_crt_slice3b.exe
 args = learn
 since = M11

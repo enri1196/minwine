@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D897
 - **Superseded by:** —
 
 **Decision.** ucrtbase gains 22 plain functions it lacked and their 22

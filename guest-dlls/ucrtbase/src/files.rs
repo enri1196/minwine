@@ -388,6 +388,19 @@ pub(crate) fn to_stat32i64(full: &Stat64) -> Stat32i64 {
     }
 }
 
+/// `full` as a `_stat32i64` at `buffer`, 0: a time that does not fit in 32
+/// bits is -1 and sets `EINVAL` in `st` without the handler, the call still
+/// succeeding (D897, r3 `misc-stat32i64 result=0 errno=22 iph=0/0
+/// ... mtime=0xffffffff` for `_stat32i64`; the wide and descriptor forms
+/// inferred the same).
+pub(crate) fn store_stat32i64(st: State, full: &Stat64, buffer: u64) -> i32 {
+    if [full.atime, full.mtime, full.ctime].iter().any(|&t| i32::try_from(t).is_err()) {
+        errno::set_in(st, EINVAL);
+    }
+    GuestPtr::<Stat32i64>::new(buffer).write(to_stat32i64(full));
+    0
+}
+
 /// `full` as a `_stat32` at `buffer` (D893): a size above 2 GiB - 1 is
 /// `EOVERFLOW` in `st`, as `_stat64i32`'s; each time past 2038 -1.
 pub(crate) fn store_stat32(st: State, full: &Stat64, buffer: u64) -> i32 {
@@ -441,8 +454,7 @@ fn fstat32i64_in(st: State, fd: i32, buffer: u64) -> i32 {
     if fstat64_in(st, fd, ptr::addr_of(&mut full)) != 0 {
         return -1;
     }
-    GuestPtr::<Stat32i64>::new(buffer).write(to_stat32i64(&full));
-    0
+    store_stat32i64(st, &full, buffer)
 }
 
 twin! {

@@ -1153,8 +1153,10 @@ fn mblen_l_in(st: errno::State, src: u64, max: usize, locale: u64) -> i32 {
     mbtowc_l_in(st, 0, src, max, locale)
 }
 
-/// `mbrtoc16`'s and `mbrtoc32`'s internal `mbstate_t` objects (D894). Their
-/// twins are absent: whether the OS state shares them is not observed.
+/// `mbrtoc16`'s and `mbrtoc32`'s internal `mbstate_t` objects (D894), one
+/// per function, each shared by the plain function and its twin (D897, r3
+/// `mbrtoc-c16-2byte-plain-twin` and the other crossings continue;
+/// `mbrtoc-c16-then-c32-plain second=-1`: the two functions' are apart).
 static MBRTOC16_STATE: AtomicU64 = AtomicU64::new(0);
 static MBRTOC32_STATE: AtomicU64 = AtomicU64::new(0);
 
@@ -1165,7 +1167,7 @@ const LOW_PENDING: u16 = 1;
 /// One UTF-8 character from `src` (at most `n` bytes) through the pending
 /// state at `ps`: `Ok((ch, used))`, or `Err(ret)` with -2 (incomplete,
 /// state kept) or -1 (`EILSEQ`, state reset).
-fn utf8_char(src: u64, n: u64, ps: u64) -> Result<(u32, u64), u64> {
+fn utf8_char(cs: errno::State, src: u64, n: u64, ps: u64) -> Result<(u32, u64), u64> {
     let mut st = load_pending(ps);
     let mut used = 0u64;
     loop {
@@ -1183,7 +1185,7 @@ fn utf8_char(src: u64, n: u64, ps: u64) -> Result<(u32, u64), u64> {
             Step::Incomplete => {}
             Step::Invalid => {
                 store_pending(ps, Pending::default());
-                errno::set_in(errno::State::App, EILSEQ);
+                errno::set_in(cs, EILSEQ);
                 return Err(u64::MAX);
             }
         }
@@ -1195,9 +1197,10 @@ fn utf8_char(src: u64, n: u64, ps: u64) -> Result<(u32, u64), u64> {
 /// locale. A character above U+FFFF stores its high surrogate and returns
 /// its bytes; the next call stores the low one and returns -3 without
 /// reading. -2 for an incomplete sequence (kept in the state), -1 with
-/// `EILSEQ` for an invalid one. A NULL `s` is "" with `n` 1.
-#[unsafe(no_mangle)]
-pub extern "C" fn mbrtoc16(out: u64, src: u64, n: u64, ps: u64) -> u64 {
+/// `EILSEQ` for an invalid one. A NULL `s` is "" with `n` 1. The twin
+/// shares the internal state and sets the OS state's `errno` (D897, r3
+/// `mbrtoc-c16-then-c32-twin second=-1:-:e0`: the application's untouched).
+fn mbrtoc16_in(st: errno::State, out: u64, src: u64, n: u64, ps: u64) -> u64 {
     let ps = state_at(ps, &MBRTOC16_STATE);
     let (out, src, n) = if src == 0 { (0, c"".as_ptr() as u64, 1) } else { (out, src, n) };
     let state = GuestPtr::<MbState>::new(ps);
@@ -1209,7 +1212,7 @@ pub extern "C" fn mbrtoc16(out: u64, src: u64, n: u64, ps: u64) -> u64 {
         }
         return u64::MAX - 2;
     }
-    let (ch, used) = match utf8_char(src, n, ps) {
+    let (ch, used) = match utf8_char(st, src, n, ps) {
         Ok(r) => r,
         Err(ret) => return ret,
     };
@@ -1228,13 +1231,18 @@ pub extern "C" fn mbrtoc16(out: u64, src: u64, n: u64, ps: u64) -> u64 {
     if ch == 0 { 0 } else { used }
 }
 
-/// `size_t mbrtoc32(char32_t *pc32, const char *s, size_t n, mbstate_t
-/// *state)` (D894): `mbrtoc16` storing the whole code point.
-#[unsafe(no_mangle)]
-pub extern "C" fn mbrtoc32(out: u64, src: u64, n: u64, ps: u64) -> u64 {
+twin! {
+    /// `size_t mbrtoc16(char16_t *pc16, const char *s, size_t n, mbstate_t
+    /// *state)`: see [`mbrtoc16_in`].
+    mbrtoc16, _o_mbrtoc16 => mbrtoc16_in(out: u64, src: u64, n: u64, ps: u64) -> u64
+}
+
+/// `mbrtoc32` (D894): `mbrtoc16` storing the whole code point; the twin
+/// shares the internal state, as `mbrtoc16`'s (D897).
+fn mbrtoc32_in(st: errno::State, out: u64, src: u64, n: u64, ps: u64) -> u64 {
     let ps = state_at(ps, &MBRTOC32_STATE);
     let (out, src, n) = if src == 0 { (0, c"".as_ptr() as u64, 1) } else { (out, src, n) };
-    let (ch, used) = match utf8_char(src, n, ps) {
+    let (ch, used) = match utf8_char(st, src, n, ps) {
         Ok(r) => r,
         Err(ret) => return ret,
     };
@@ -1242,6 +1250,12 @@ pub extern "C" fn mbrtoc32(out: u64, src: u64, n: u64, ps: u64) -> u64 {
         ptr::write_u32(out, ch);
     }
     if ch == 0 { 0 } else { used }
+}
+
+twin! {
+    /// `size_t mbrtoc32(char32_t *pc32, const char *s, size_t n, mbstate_t
+    /// *state)`: see [`mbrtoc32_in`].
+    mbrtoc32, _o_mbrtoc32 => mbrtoc32_in(out: u64, src: u64, n: u64, ps: u64) -> u64
 }
 
 /// `mbsrtowcs_s`'s internal state, shared by the twin as `mbsrtowcs`'s

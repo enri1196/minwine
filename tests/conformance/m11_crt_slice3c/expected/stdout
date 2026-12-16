@@ -78,6 +78,11 @@ _seterrormode sets the error mode: ok
 __std_exception_copy owned: a copy: ok
 __std_exception_destroy: ok
 __std_exception_copy borrowed: shared: ok
+__std_type_info_name: ok
+__std_type_info_destroy_list: ok
+__std_type_info_name (vcruntime140): ok
+__std_type_info_destroy_list (vcruntime140's names): ok
+__std_type_info_name of a set field: the field: ok
 fopen w+b: ok
 _fwrite_nolock: ok
 _putc_nolock: ok

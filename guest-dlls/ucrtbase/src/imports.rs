@@ -19,6 +19,7 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlLeaveCriticalSection(cs: u64) -> u32;
     fn RtlValidateHeap(heap: u64, flags: u32, block: u64) -> u8;
     fn RtlInterlockedFlushSList(header: u64) -> u64;
+    fn RtlInterlockedPushEntrySList(head: u64, entry: u64) -> u64;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;

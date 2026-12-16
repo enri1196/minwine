@@ -8,8 +8,8 @@
 //! report in the OS CRT state (D154, D887).
 
 use crt::abi::{
-    Diskfree, Finddata32, Finddata32i64, Finddata64, Finddata64i32, Stat32i64, Stat64, Stat64i32, Wfinddata32,
-    Wfinddata32i64, Wfinddata64, Wfinddata64i32,
+    Diskfree, Finddata32, Finddata32i64, Finddata64, Finddata64i32, Stat64, Stat64i32, Wfinddata32, Wfinddata32i64,
+    Wfinddata64, Wfinddata64i32,
 };
 use crt::fileinfo;
 use guest_common::field;
@@ -17,7 +17,7 @@ use guest_common::ptr::{self, GuestPtr, GuestSlice};
 use nt_types::abi::{FileTime, Win32FindDataW};
 
 use crate::errno::{self, EACCES, EBADF, EINVAL, ENOENT, ENOMEM, ERANGE, State};
-use crate::files::{stat_wide, store_stat32, to_stat32i64, wide_result, with_wide_in};
+use crate::files::{stat_wide, store_stat32, store_stat32i64, wide_result, with_wide_in};
 use crate::imports::{
     CreateDirectoryW, DuplicateHandle, FindClose, FindFirstFileW, FindNextFileW, GetCurrentDirectoryW,
     GetCurrentProcess, GetDiskFreeSpaceW, GetDriveTypeW, GetFileAttributesW, GetFullPathNameW, GetLastError,
@@ -467,8 +467,7 @@ fn stat32i64_in(st: State, path: u64, buffer: u64) -> i32 {
     }
     // A time that does not fit in 32 bits is -1 (D892, inferred: the same
     // "no time" value `_findfirst` gives).
-    GuestPtr::<Stat32i64>::new(buffer).write(to_stat32i64(&full));
-    0
+    store_stat32i64(st, &full, buffer)
 }
 
 /// `_wstat32i64` (D893): `_wstat64` with 32-bit times.
@@ -480,8 +479,7 @@ fn wstat32i64_in(st: State, path: u64, buffer: u64) -> i32 {
     if stat_wide(st, path, ptr::addr_of(&mut full)) != 0 {
         return -1;
     }
-    GuestPtr::<Stat32i64>::new(buffer).write(to_stat32i64(&full));
-    0
+    store_stat32i64(st, &full, buffer)
 }
 
 twin! {

@@ -19,6 +19,8 @@
 //! - [`log`]: minwine's own log lines (D66).
 //! - [`stdexcept`]: the `std::exception` message helpers vcruntime140
 //!   and ucrtbase export (D894).
+//! - [`typeinfo`]: `__std_type_info_name`, which vcruntime140 and ucrtbase
+//!   export (D897).
 //! - [`sync`]: a spin lock for minwine's own state; [`handles`]: the table
 //!   of live objects behind the handles a DLL hands out (D682 item 6).
 
@@ -36,6 +38,7 @@ pub mod ptr;
 pub mod rt;
 pub mod stdexcept;
 pub mod sync;
+pub mod typeinfo;
 
 pub use nt_types;
 

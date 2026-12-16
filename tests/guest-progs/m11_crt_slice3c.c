@@ -20,7 +20,8 @@
 //   search      _lfind, _lsearch, _lfind_s, _lsearch_s, bsearch_s
 //   startup     _get_pgmptr, _get_wpgmptr, __p__pgmptr, __p__wpgmptr,
 //               __p__wcmdln, _sleep, _seterrormode
-//   c++         __std_exception_copy, __std_exception_destroy
+//   c++         __std_exception_copy, __std_exception_destroy,
+//               __std_type_info_name of ucrtbase and vcruntime140 (D897)
 //   streams     the _nolock forms, fread_s, _getw, _putw, _fputchar,
 //               _fputwchar, putwchar, _putws (on stdout), and on stdin
 //               (the case's stdin.txt) gets, gets_s, _getws, _getws_s,
@@ -332,6 +333,12 @@ static void test_multibyte(void) {
         check(r == 4 && c32 == 0x1F600, "mbrtoc32 U+1F600");
         r = mbrtoc32(&c32, "", 1, &st);
         check(r == 0 && c32 == 0, "mbrtoc32 of the terminator: 0");
+        // D897: a NULL state is the function's own internal one, kept
+        // between calls (Learn; r3 mbrtoc-c16-2byte-plain-plain).
+        r = mbrtoc16(&c16, "\xC3", 1, NULL);
+        check(r == (size_t)-2 && mbrtoc16(&c16, "\xA4", 1, NULL) == 1 && c16 == 0xE4, "mbrtoc16 internal state");
+        r = mbrtoc32(&c32, "\xC3", 1, NULL);
+        check(r == (size_t)-2 && mbrtoc32(&c32, "\xA4", 1, NULL) == 1 && c32 == 0xE4, "mbrtoc32 internal state");
     }
 
     size_t n = 0;
@@ -464,6 +471,59 @@ static void test_startup(void) {
     std_exception_data borrowed = {"shared", 0};
     __std_exception_copy(&borrowed, &to);
     check(to.what == borrowed.what && to.do_free == 0, "__std_exception_copy borrowed: shared");
+
+    // D897: __std_type_info_name, ucrtbase's and vcruntime140's: the
+    // undecorated name stored in the data's first field, a node pushed on
+    // the list (r3 typeinfo-*: filled=yes field=same depth-change=1), the
+    // field returned without a push once set, the list freed by
+    // __std_type_info_destroy_list.
+    typedef const char *(__cdecl * TypeName)(void *, SLIST_HEADER *);
+    typedef void(__cdecl * DestroyList)(SLIST_HEADER *);
+    HMODULE vc = LoadLibraryA("vcruntime140.dll");
+    TypeName names[2] = {(TypeName)crt("__std_type_info_name"),
+                         vc ? (TypeName)(void *)GetProcAddress(vc, "__std_type_info_name") : NULL};
+    DestroyList destroy = (DestroyList)crt("__std_type_info_destroy_list");
+    static const char *const forms[][2] = {
+        {".H", "int"},
+        {".?AVfoo@@", "class foo"},
+        {".?AUbar@ns@@", "struct ns::bar"},
+        {".?AW4color@@", "enum color"},
+    };
+    for (int k = 0; k < 2; k++) {
+        SLIST_HEADER root;
+        memset(&root, 0, sizeof root);
+        int good = names[k] != NULL && destroy != NULL;
+        for (size_t f = 0; good && f < sizeof forms / sizeof *forms; f++) {
+            struct {
+                const char *name;
+                char decorated[24];
+            } data = {NULL, ""};
+            strcpy(data.decorated, forms[f][0]);
+            const char *t = names[k](&data, &root);
+            good = t && strcmp(t, forms[f][1]) == 0 && data.name == t && names[k](&data, &root) == t;
+            if (!good)
+                printf("# %s: %s\n", forms[f][0], t ? t : "(null)");
+        }
+        check(good && QueryDepthSList(&root) == 4, k ? "__std_type_info_name (vcruntime140)" : "__std_type_info_name");
+        if (destroy)
+            destroy(&root);
+        check(QueryDepthSList(&root) == 0, k ? "__std_type_info_destroy_list (vcruntime140's names)"
+                                             : "__std_type_info_destroy_list");
+    }
+    struct {
+        const char *name;
+        char decorated[24];
+    } preset = {"preset", ".H"};
+    SLIST_HEADER root;
+    memset(&root, 0, sizeof root);
+    check(names[0] && names[0](&preset, &root) == preset.name && QueryDepthSList(&root) == 0,
+          "__std_type_info_name of a set field: the field");
+    preset.name = NULL;
+    strcpy(preset.decorated, ".PEAD");
+    const char *ptr = names[0] ? names[0](&preset, &root) : NULL;
+    LEARN_CHECK(ptr && strcmp(ptr, "char * __ptr64") == 0, "__std_type_info_name: char * __ptr64 (r3 typeinfo-plain-char-ptr)");
+    if (destroy)
+        destroy(&root);
 }
 
 // ---------------------------------------------------------------- streams

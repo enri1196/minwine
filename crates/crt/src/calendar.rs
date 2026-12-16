@@ -326,6 +326,62 @@ pub enum TimeLocale {
     C,
     /// English (United States): short dates `M/d/yyyy`, times `h:mm:ss tt`.
     EnglishUs,
+    /// The "C" locale's `_Gettnames` block passed to `_Strftime`: "C",
+    /// except that `%c` is `%x %X` (D897, r3 `timenames-C-strftime-block-C
+    /// ...|03/05/24 14:07:09|...` where NULL gives `Tue Mar  5 14:07:09
+    /// 2024`).
+    CNames,
+}
+
+/// The `LC_TIME` names and pictures of a locale, in `_Gettnames`'s order
+/// (D897): seven abbreviated days from Sunday, seven days, twelve
+/// abbreviated months, twelve months, AM, PM, the short date, the long
+/// date and the time picture.
+pub fn time_names(locale: TimeLocale) -> [&'static str; 43] {
+    let mut t = [""; 43];
+    for (i, d) in DAYS.iter().enumerate() {
+        t[i] = &d[..3];
+        t[7 + i] = d;
+    }
+    for (i, m) in MONTHS.iter().enumerate() {
+        t[14 + i] = &m[..3];
+        t[26 + i] = m;
+    }
+    t[38] = "AM";
+    t[39] = "PM";
+    let [short, long, time] = match locale {
+        // r3 `timenames-C-gettnames-p-320` to `-p-336`.
+        TimeLocale::C | TimeLocale::CNames => ["MM/dd/yy", "dddd, MMMM dd, yyyy", "HH:mm:ss"],
+        // r3 `timenames-en-US-gettnames-p-320` to `-p-336`.
+        TimeLocale::EnglishUs => ["M/d/yyyy", "dddd, MMMM d, yyyy", "h:mm:ss tt"],
+    };
+    t[40] = short;
+    t[41] = long;
+    t[42] = time;
+    t
+}
+
+/// The locale a `_Gettnames` block's short-date picture names (D897):
+/// minwine's blocks are "C" (`MM/dd/yy`) or English (United States).
+pub fn block_locale(short_date: &[u8]) -> TimeLocale {
+    if short_date == b"MM/dd/yy" { TimeLocale::CNames } else { TimeLocale::EnglishUs }
+}
+
+/// `_Getdays`'s (`months` false) or `_Getmonths`'s text, each name after a
+/// colon, the abbreviation first (D897, r3 `timenames-C-getdays
+/// :Sun:Sunday:Mon:...`, `-getmonths :Jan:January:...`), into `out`; its
+/// length.
+pub fn names_text(months: bool, out: &mut [u8; 256]) -> usize {
+    let names: &[&str] = if months { &MONTHS } else { &DAYS };
+    let mut n = 0;
+    for name in names {
+        for part in [&name[..3], name] {
+            out[n] = b':';
+            out[n + 1..n + 1 + part.len()].copy_from_slice(part.as_bytes());
+            n += 1 + part.len();
+        }
+    }
+    n
 }
 
 /// What `strftime` needs beyond the fields: the zone and its names.
@@ -492,7 +548,7 @@ fn conversion<O: Output + ?Sized>(
             w.put(b" ")?;
             conversion(w, b'X', false, tm, cx)
         }
-        b'c' if !us => {
+        b'c' if cx.locale == TimeLocale::C => {
             for &part in b"ab" {
                 conversion(w, part, false, tm, cx)?;
                 w.put(b" ")?;
@@ -732,6 +788,25 @@ mod tests {
         assert_eq!(&o.got[..o.n], &[(0, 2), (2, 1), (3, 2)]);
     }
 
+    /// r3's `_Getdays`, `_Getmonths` and `_Gettnames` texts (D897).
+    #[test]
+    fn time_names_follow_r3() {
+        let mut b = [0u8; 256];
+        let n = names_text(false, &mut b);
+        assert_eq!(&b[..n], b":Sun:Sunday:Mon:Monday:Tue:Tuesday:Wed:Wednesday:Thu:Thursday:Fri:Friday:Sat:Saturday");
+        let n = names_text(true, &mut b);
+        assert_eq!(
+            &b[..n],
+            &b":Jan:January:Feb:February:Mar:March:Apr:April:May:May:Jun:June:Jul:July:Aug:August:Sep:September:Oct:October:Nov:November:Dec:December"[..]
+        );
+        let c = time_names(TimeLocale::C);
+        assert_eq!((c[0], c[7], c[14], c[26], c[38], c[39]), ("Sun", "Sunday", "Jan", "January", "AM", "PM"));
+        assert_eq!((c[40], c[41], c[42]), ("MM/dd/yy", "dddd, MMMM dd, yyyy", "HH:mm:ss"));
+        let us = time_names(TimeLocale::EnglishUs);
+        assert_eq!((us[40], us[41], us[42]), ("M/d/yyyy", "dddd, MMMM d, yyyy", "h:mm:ss tt"));
+        assert_eq!((block_locale(b"MM/dd/yy"), block_locale(b"M/d/yyyy")), (TimeLocale::CNames, TimeLocale::EnglishUs));
+    }
+
     #[test]
     fn strftime_c_locale_conversions() {
         let t = gmtime(795_184_889).unwrap(); // 1995-03-14 12:41:29, a Tuesday
@@ -759,6 +834,28 @@ mod tests {
         }
         let (out, n) = fmt(b"%c|%x|%X", &t, TimeLocale::EnglishUs).unwrap();
         assert_eq!(&out[..n], b"3/14/1995 12:41:29 PM|3/14/1995|12:41:29 PM");
+        // r3's fixed time through the "C" locale, the "C" block and the
+        // English (United States) one (`timenames-C-strftime-null`,
+        // `-block-C`, `-block-en-US`, D897).
+        let r3 = gmtime(1_709_647_629).unwrap(); // 2024-03-05 14:07:09, a Tuesday
+        let f: &[u8] = b"%a|%A|%b|%B|%p|%x|%X|%c|%#x";
+        for (locale, want) in [
+            (
+                TimeLocale::C,
+                &b"Tue|Tuesday|Mar|March|PM|03/05/24|14:07:09|Tue Mar  5 14:07:09 2024|Tuesday, March 05, 2024"[..],
+            ),
+            (
+                TimeLocale::CNames,
+                b"Tue|Tuesday|Mar|March|PM|03/05/24|14:07:09|03/05/24 14:07:09|Tuesday, March 05, 2024",
+            ),
+            (
+                TimeLocale::EnglishUs,
+                b"Tue|Tuesday|Mar|March|PM|3/5/2024|2:07:09 PM|3/5/2024 2:07:09 PM|Tuesday, March 5, 2024",
+            ),
+        ] {
+            let (out, n) = fmt(f, &r3, locale).unwrap();
+            assert_eq!(&out[..n], want, "{locale:?}");
+        }
         let jan1 = gmtime(1_104_537_600).unwrap(); // 2005-01-01, a Saturday: ISO week 53 of 2004
         let (out, n) = fmt(b"%V %G %e", &jan1, TimeLocale::C).unwrap();
         assert_eq!(&out[..n], b"53 2004  1");

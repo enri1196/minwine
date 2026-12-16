@@ -7,7 +7,12 @@
 # _setmbcp pages 0, 932 (Shift JIS strings) and _MB_CP_ANSI; a passed
 # _locale_t's code page wins over the _setmbcp page. The page ends 0.
 # Golden from Wine 11.23: the invalid-parameter paths run only in
-# m11_crt_slice3e_learn (D896).
+# m11_crt_slice3e_learn (D896). Then (D897, native run r3 of
+# m11_os_twins_probe3, GitHub run 49779783655) the 932 double-byte classes,
+# _mbsnccnt at a lead byte, _mbbtombc, _mbctombb and their _l forms, page
+# 0's _mbsbtype; the ideographic comma and space classes (Wine departs) and
+# code page 1252's _SBLOW bytes (Wine has no __p__mbcasemap) run only in
+# m11_crt_slice3e_learn.
 exe = m11_crt_slice3e.exe
 since = M11
 timeout-seconds = 60

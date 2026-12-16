@@ -1049,7 +1049,6 @@ _o_free = free
 _o__free_base = _free_base
 _o__heapmin = _heapmin
 _o__resetstkoflw = _resetstkoflw
-_o__ismbcspace = _ismbcspace
 _o_memset = memset
 _o__tolower = _tolower
 _o__toupper = _toupper
@@ -1504,10 +1503,9 @@ _o__memicmp
 ; M11 (D893): slice 3 group 2 of the OS twins, the file, directory and time
 ; families, with the plain functions ucrtbase lacked. _getdrives reads no CRT
 ; state, so its twin is an alias; the rest are twin! cores or per-state
-; cores. tmpnam_s and _wtmpnam_s have no twin yet (whether the name counter
-; is per state is unsettled), and _Getdays, _Getmonths, _Gettnames,
-; _Strftime, _W_Getdays, _W_Getmonths, _W_Gettnames and _Wcsftime stay absent
-; (Learn leaves their layout undocumented).
+; cores. The tmpnam_s twins and _Getdays, _Getmonths, _Gettnames,
+; _Strftime, _W_Getdays, _W_Getmonths, _W_Gettnames and _Wcsftime waited for
+; a native run (D897, below).
 _access_s
 _o__access_s
 _chdir
@@ -1682,9 +1680,8 @@ tmpnam_s
 ; integer and floating text conversions, the restartable _s conversions,
 ; the linear searches, the startup paths. The calls that read no CRT state
 ; have alias twins; the rest are twin! cores or per-state cores.
-; mbrtoc16 and mbrtoc32 have no twin yet (whether the OS state shares their
-; internal mbstate_t is unsettled), and __std_type_info_name stays absent
-; (minwine has no undecorator).
+; The mbrtoc16 and mbrtoc32 twins and __std_type_info_name waited for a
+; native run (D897, below).
 ___lc_collate_cp_func
 _o____lc_collate_cp_func
 __p__pgmptr
@@ -2023,8 +2020,8 @@ _o__wtoll_l
 ; M11 (D896): slice 3 group 5 of the OS twins, the mbcs family, each twin
 ; with its plain function: one core per function over the code page of the
 ; passed _locale_t (its LC_CTYPE page), else the calling state's own _setmbcp
-; page. _mbbtombc and _mbctombb (and their _l forms and twins) stay absent
-; until a native run gives code page 932's tables.
+; page. _mbbtombc and _mbctombb (and their _l forms and twins) were absent
+; until a native run gave code page 932's tables (D897, below).
 __p__mbcasemap
 _o___p__mbcasemap
 __p__mbctype
@@ -2132,7 +2129,7 @@ _o__ismbcpunct
 _ismbcpunct_l
 _o__ismbcpunct_l
 _ismbcspace_l
-_o__ismbcspace_l = _ismbcspace_l
+_o__ismbcspace_l
 _ismbcsymbol
 _o__ismbcsymbol
 _ismbcsymbol_l
@@ -2373,3 +2370,42 @@ _mbsupr_s_l
 _o__mbsupr_s_l
 isleadbyte
 _o_isleadbyte
+; M11 (D897): native run r3 of the OS twins probe applied, the last 17 twins
+; and the plain functions ucrtbase lacked. tmpnam_s's twins share the plain
+; functions' counter (one per width); the time names read the calling
+; state's LC_TIME locale; __std_type_info_name is guest-common's core, the
+; one vcruntime140 exports, and reads no CRT state (an alias twin); the
+; mbrtoc twins share the plain functions' internal states; _mbbtombc and
+; _mbctombb take code page 932's tables from r3. _ismbcspace now reads the
+; page (code page 932's ideographic space), so its twins are cores.
+_o_tmpnam_s
+_o__wtmpnam_s
+_Getdays
+_o__Getdays
+_Getmonths
+_o__Getmonths
+_Gettnames
+_o__Gettnames
+_Strftime
+_o__Strftime
+_W_Getdays
+_o__W_Getdays
+_W_Getmonths
+_o__W_Getmonths
+_W_Gettnames
+_o__W_Gettnames
+_Wcsftime
+_o__Wcsftime
+__std_type_info_name
+_o___std_type_info_name = __std_type_info_name
+_o_mbrtoc16
+_o_mbrtoc32
+_mbbtombc
+_o__mbbtombc
+_mbbtombc_l
+_o__mbbtombc_l
+_mbctombb
+_o__mbctombb
+_mbctombb_l
+_o__mbctombb_l
+_o__ismbcspace

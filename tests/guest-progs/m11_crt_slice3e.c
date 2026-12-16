@@ -26,6 +26,9 @@
 //               _mbsset_s, _mbscpy_s, _mbscat_s, _mbsncpy, _mbsncat,
 //               _mbsnbcat, _mbsncpy_s, _mbsnbcpy_s, _mbstok, _mbstok_s,
 //               _mbsdup, the `_l` forms of the D890 functions
+//   r3 (D897)   the 932 double-byte classes, _mbsnccnt at a lead byte,
+//               _mbbtombc, _mbctombb and their _l forms, page 0's
+//               _mbsbtype, code page 1252's _SBLOW bytes
 //
 // The page is restored to 0 at the end.
 //
@@ -102,6 +105,10 @@ static void single_byte(void) {
                 "page 0: _ismbbalnum, _ismbbalpha, _ismbbpunct, _ismbbgraph, _ismbbprint");
     LEARN_CHECK(_ismbbblank(' ') && _ismbbblank('\t') && !_ismbbblank('a') && _ismbcblank('\t'), "page 0: _ismbbblank, _ismbcblank");
     check(_mbbtype('a', 0) == _MBC_SINGLE && _mbbtype(0x81, 0) == _MBC_ILLEGAL, "page 0: _mbbtype");
+    // D897: a page without lead bytes has only single bytes (r3
+    // mbcs-0-mbsbtype-pair-trail result=0).
+    check(_mbsbtype(sjis, 2) == _MBC_SINGLE && _mbsbtype(U("\x82"), 1) == _MBC_SINGLE, "page 0: _mbsbtype single");
+    check(_mbbtombc('A') == 'A' && _mbctombb(0x8260) == 0x8260, "page 0: _mbbtombc, _mbctombb return c");
     check(!_ismbclegal(0x8140) && !_ismbchira(0x82a0) && !_ismbcl0(0x8140), "page 0: the 932 ranges are 0");
     check(_mbcjistojms(0x2121) == 0x2121 && _mbctohira(0x8341) == 0x8341, "page 0: the 932 conversions return c");
     unsigned char *t = _mbctype;
@@ -241,6 +248,27 @@ static void kanji_strings(void) {
     free(dup);
 }
 
+// D897: native run r3 of m11_os_twins_probe3 (GitHub run 49779783655):
+// the double-byte classes (mbcs-932-ismbc*), a lead byte at the count's
+// end (mbcs-932-mbsnccnt-lead-last) and the 932 tables of _mbbtombc and
+// _mbctombb (mbctombb-932-*; Learn: c when it cannot be converted).
+static void kanji_r3(void) {
+    check(_ismbcalpha(0x8260) && _ismbcupper(0x8260) && !_ismbclower(0x8260), "932: fullwidth A is an upper letter");
+    check(_ismbclower(0x8281) && _ismbcdigit(0x824f) && !_ismbcdigit(0x8260), "932: fullwidth a, 0");
+    // Wine 11.23 departs from r3 here.
+    LEARN_CHECK(_ismbcpunct(0x8141) && _ismbcprint(0x8140) && !_ismbcgraph(0x8140) && _ismbcsymbol(0x8141),
+                "932: the ideographic comma and space");
+    check(_ismbcspace(0x8140) && !_ismbcspace(0x8141), "932: _ismbcspace of the ideographic space");
+    check(_ismbcalpha(0x82a0) && _ismbcalpha(0x889f) && !_ismbcalpha(0x8140), "932: kana and kanji are letters");
+    check(_mbsnccnt(U("a\x82\x60"), 2) == 1, "932: _mbsnccnt counts no lead byte at the end");
+    check(_mbbtombc('A') == 0x8260 && _mbbtombc(' ') == 0x8140 && _mbbtombc('0') == 0x824f && _mbbtombc(0xb1) == 0x8341,
+          "932: _mbbtombc");
+    check(_mbbtombc(0x7f) == 0x7f && _mbbtombc(0xe0) == 0xe0, "932: _mbbtombc outside its bytes: c");
+    check(_mbctombb(0x8260) == 'A' && _mbctombb(0x8140) == ' ' && _mbctombb(0x8341) == 0xb1, "932: _mbctombb");
+    check(_mbctombb(0x889f) == 0x889f, "932: _mbctombb of a kanji: c");
+    check(_mbbtombc_l('A', c_loc) == 'A' && _mbctombb_l(0x8260, NULL) == 'A', "932: _mbbtombc_l, _mbctombb_l");
+}
+
 static void locales(void) {
     // A passed locale's code page wins over the _setmbcp page (932 here).
     check(!_ismbblead_l(0x81, c_loc) && !_ismbblead_l(0x81, ansi) && _ismbblead_l(0x81, NULL), "_ismbblead_l");
@@ -326,10 +354,21 @@ int main(int argc, char **argv) {
     kanji_bytes();
     kanji_characters();
     kanji_strings();
+    kanji_r3();
     locales();
     bad_arguments();
     check(_setmbcp(_MB_CP_ANSI) == 0 && _getmbcp() == (int)GetACP(), "_setmbcp _MB_CP_ANSI: the ANSI code page");
     check(!_ismbblead(0x81) && _mbslen(sjis) == 7 && !(_mbctype[1 + 0x81] & _M1), "_MB_CP_ANSI: single-byte");
+    // D897: code page 1252's lowercase letters without an uppercase byte
+    // are _SBLOW and map to themselves (r3 mbcs-1252-mbctype,
+    // mbcs-1252-mbcasemap).
+    // Wine 11.23 has no __p__mbcasemap.
+    if (learn && GetACP() == 1252) {
+        unsigned char *m = __p__mbcasemap();
+        LEARN_CHECK((_mbctype[1 + 0xdf] & _SBLOW) && (_mbctype[1 + 0xaa] & _SBLOW) && m && m[0xdf] == 0xdf &&
+                        m[0x9f] == 0xff && m[0xff] == 0x9f,
+                    "1252: _SBLOW of 0xDF and 0xAA, the case map");
+    }
     check(_setmbcp(0) == 0, "_setmbcp 0");
     // _MB_CP_SBCS reads back 0 as at start (r1, D890); Wine 11.23 20127.
     LEARN_CHECK(_getmbcp() == 0, "_setmbcp 0 restores");

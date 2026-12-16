@@ -1270,6 +1270,19 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   plain fixes: `_endthreadex` closes a `_beginthread` thread's handle, and
   buffered streams reach their files at ucrtbase's detach after `_exit`,
   `_Exit`, `quick_exit` and `_o__exit` too, as after `ExitProcess`.
+- The last 17 M11 OS-mode twins, from native run 49779783655 (D897):
+  ucrtbase now exports all 1029 `_o_` names. The `tmpnam_s` and
+  `_wtmpnam_s` twins share the plain functions' name counter (one per
+  width, from 0). `_Getdays`, `_Getmonths`, `_Gettnames`, `_Strftime` and
+  their wide forms are new, plain and twin, with `_Gettnames`' block laid
+  out as Windows lays it out. `__std_type_info_name` is new in ucrtbase and
+  vcruntime140, over a new name undecorator. The `mbrtoc16` and `mbrtoc32`
+  twins share the plain functions' internal state. `_mbbtombc` and
+  `_mbctombb` (and their `_l` forms and twins) use code page 932's tables.
+  Plain fixes: the double-byte `_ismbc*` classes on code page 932,
+  `_mbsnccnt` at a lead byte, `_mbsbtype` on page 0, the 936 and 949 trail
+  bytes, the 1361 lead bytes, code page 1252's `_SBLOW` bytes, and
+  `_stat32i64`'s `EINVAL` past 2038.
 - Slice 3 group 5 of the M11 OS twins (D896): the mbcs family, 175
   ucrtbase functions that were missing and their 173 `_o_` twins. They cover
   the `_ismbb*` and `_ismbc*` classes, `_ismbslead`/`_ismbstrail`,

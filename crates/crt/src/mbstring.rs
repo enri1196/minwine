@@ -212,15 +212,16 @@ impl Page {
         crate::classification::mbb_lead(self.0, u32::from(b))
     }
 
-    /// A trail byte. Code page 932's are Learn's (`_mbbtype`, `_mbsbtype`,
-    /// `_ismbclegal`: 0x40 to 0x7E and 0x80 to 0xFC). The other double-byte
-    /// pages' are their encodings' published trail ranges (inferred: no
-    /// native run shows them, D896). A page without lead bytes has none.
+    /// A trail byte, as `_ismbbtrail` answers on Windows (D897, r3
+    /// `mbcs-<page>-trail`): 932 0x40 to 0x7E and 0x80 to 0xFC (Learn's
+    /// too); 936 0x40 to 0xFE; 949 0x41 to 0xFE; 950 0x40 to 0x7E and 0xA1
+    /// to 0xFE; 1361 0x31 to 0x7E and 0x81 to 0xFE. A page without lead
+    /// bytes has none.
     pub fn trail(self, b: u8) -> bool {
         match self.0 {
             932 => matches!(b, 0x40..=0x7e | 0x80..=0xfc),
-            936 => matches!(b, 0x40..=0x7e | 0x80..=0xfe),
-            949 => matches!(b, 0x41..=0x5a | 0x61..=0x7a | 0x81..=0xfe),
+            936 => matches!(b, 0x40..=0xfe),
+            949 => matches!(b, 0x41..=0xfe),
             950 => matches!(b, 0x40..=0x7e | 0xa1..=0xfe),
             1361 => matches!(b, 0x31..=0x7e | 0x81..=0xfe),
             _ => false,
@@ -302,8 +303,13 @@ pub fn byte_type(page: Page, b: u8, prev: i32, single: bool) -> i32 {
 
 /// `_mbsbtype` (Learn): the type of byte `count` of the string `at` reads,
 /// each byte typed after the one before it (invalid bytes before it
-/// ignored); a terminator at or before `count` is `_MBC_ILLEGAL`.
+/// ignored); a terminator at or before `count` is `_MBC_ILLEGAL`. On a
+/// page without lead bytes every byte is `_MBC_SINGLE`, the terminator too
+/// (D897, r3 `mbcs-0-mbsbtype-*-at-nul result=0`).
 pub fn string_byte_type(at: impl Fn(usize) -> u8, count: usize, page: Page, single: impl Fn(u8) -> bool) -> i32 {
+    if !(0..=255u8).any(|b| page.lead(b)) {
+        return MBC_SINGLE;
+    }
     let mut t = MBC_ILLEGAL;
     for i in 0..=count {
         let b = at(i);
@@ -320,11 +326,11 @@ pub fn nbcnt(s: &[u8], count: usize, lead: impl Fn(u8) -> bool + Copy) -> usize 
     chars(s, lead).take(count).last().map_or(0, |(at, c)| at + if c > 0xff { 2 } else { 1 })
 }
 
-/// `_mbsnccnt` (Learn): the characters that start in the first `count`
-/// bytes of `s` (a double-byte character whose lead byte is the last one
-/// counted counts, inferred).
+/// `_mbsnccnt` (Learn): the characters wholly in the first `count` bytes
+/// of `s`; a double-byte character whose lead byte is the last one counted
+/// does not count (D897, r3 `mbcs-932-mbsnccnt-lead-last result=1`).
 pub fn nccnt(s: &[u8], count: usize, lead: impl Fn(u8) -> bool + Copy) -> usize {
-    chars(s, lead).take_while(|&(at, _)| at < count).count()
+    chars(s, lead).take_while(|&(at, c)| at + if c > 0xff { 2 } else { 1 } <= count).count()
 }
 
 /// `_mbslen` and `_mbsnlen`: the characters of `s`; an incomplete last one
@@ -439,6 +445,134 @@ pub fn to_katakana(c: u32) -> u32 {
     }
     let k = c + 0xa1;
     if k >= 0x837f { k + 1 } else { k }
+}
+
+// ------------------------------------- `_mbbtombc` and `_mbctombb` (D897)
+
+/// `_mbbtombc` on code page 932 of 0x20 to 0x7E (r3 `mbctombb-932-bbtombc-20` to `-70`).
+const BBTOMBC_20: [u16; 95] = [
+    0x8140, 0x8149, 0x8168, 0x8194, 0x8190, 0x8193, 0x8195, 0x8166, 0x8169, 0x816a, 0x8196, 0x817b, 0x8143, 0x817c,
+    0x8144, 0x815e, 0x824f, 0x8250, 0x8251, 0x8252, 0x8253, 0x8254, 0x8255, 0x8256, 0x8257, 0x8258, 0x8146, 0x8147,
+    0x8183, 0x8181, 0x8184, 0x8148, 0x8197, 0x8260, 0x8261, 0x8262, 0x8263, 0x8264, 0x8265, 0x8266, 0x8267, 0x8268,
+    0x8269, 0x826a, 0x826b, 0x826c, 0x826d, 0x826e, 0x826f, 0x8270, 0x8271, 0x8272, 0x8273, 0x8274, 0x8275, 0x8276,
+    0x8277, 0x8278, 0x8279, 0x816d, 0x818f, 0x816e, 0x814f, 0x8151, 0x8165, 0x8281, 0x8282, 0x8283, 0x8284, 0x8285,
+    0x8286, 0x8287, 0x8288, 0x8289, 0x828a, 0x828b, 0x828c, 0x828d, 0x828e, 0x828f, 0x8290, 0x8291, 0x8292, 0x8293,
+    0x8294, 0x8295, 0x8296, 0x8297, 0x8298, 0x8299, 0x829a, 0x816f, 0x8162, 0x8170, 0x8150,
+];
+
+/// `_mbbtombc` on code page 932 of 0xA1 to 0xDF (r3 `mbctombb-932-bbtombc-a1` to `-d1`).
+const BBTOMBC_A1: [u16; 63] = [
+    0x8142, 0x8175, 0x8176, 0x8141, 0x8145, 0x8392, 0x8340, 0x8342, 0x8344, 0x8346, 0x8348, 0x8383, 0x8385, 0x8387,
+    0x8362, 0x815b, 0x8341, 0x8343, 0x8345, 0x8347, 0x8349, 0x834a, 0x834c, 0x834e, 0x8350, 0x8352, 0x8354, 0x8356,
+    0x8358, 0x835a, 0x835c, 0x835e, 0x8360, 0x8363, 0x8365, 0x8367, 0x8369, 0x836a, 0x836b, 0x836c, 0x836d, 0x836e,
+    0x8371, 0x8374, 0x8377, 0x837a, 0x837d, 0x837e, 0x8380, 0x8381, 0x8382, 0x8384, 0x8386, 0x8388, 0x8389, 0x838a,
+    0x838b, 0x838c, 0x838d, 0x838f, 0x8393, 0x814a, 0x814b,
+];
+
+/// `_mbctombb` on code page 932 of 0x8140 to 0x8197 (r3 `mbctombb-932-ctombb-8140` to `-8190`).
+const CTOMBB_8140: [u16; 88] = [
+    0x0020, 0x00a4, 0x00a1, 0x002c, 0x002e, 0x00a5, 0x003a, 0x003b, 0x003f, 0x0021, 0x00de, 0x00df, 0x814c, 0x814d,
+    0x814e, 0x005e, 0x007e, 0x005f, 0x8152, 0x8153, 0x8154, 0x8155, 0x8156, 0x8157, 0x8158, 0x8159, 0x815a, 0x00b0,
+    0x815c, 0x815d, 0x002f, 0x815f, 0x8160, 0x8161, 0x007c, 0x8163, 0x8164, 0x0060, 0x0027, 0x8167, 0x0022, 0x0028,
+    0x0029, 0x816b, 0x816c, 0x005b, 0x005d, 0x007b, 0x007d, 0x8171, 0x8172, 0x8173, 0x8174, 0x00a2, 0x00a3, 0x8177,
+    0x8178, 0x8179, 0x817a, 0x002b, 0x002d, 0x817d, 0x817e, 0x817f, 0x8180, 0x003d, 0x8182, 0x003c, 0x003e, 0x8185,
+    0x8186, 0x8187, 0x8188, 0x8189, 0x818a, 0x818b, 0x818c, 0x818d, 0x818e, 0x005c, 0x0024, 0x8191, 0x8192, 0x0025,
+    0x0023, 0x0026, 0x002a, 0x0040,
+];
+
+/// `_mbctombb` on code page 932 of 0x824F to 0x829A (r3 `mbctombb-932-ctombb-824f` to `-828f`).
+const CTOMBB_824F: [u16; 76] = [
+    0x0030, 0x0031, 0x0032, 0x0033, 0x0034, 0x0035, 0x0036, 0x0037, 0x0038, 0x0039, 0x8259, 0x825a, 0x825b, 0x825c,
+    0x825d, 0x825e, 0x825f, 0x0041, 0x0042, 0x0043, 0x0044, 0x0045, 0x0046, 0x0047, 0x0048, 0x0049, 0x004a, 0x004b,
+    0x004c, 0x004d, 0x004e, 0x004f, 0x0050, 0x0051, 0x0052, 0x0053, 0x0054, 0x0055, 0x0056, 0x0057, 0x0058, 0x0059,
+    0x005a, 0x827a, 0x827b, 0x827c, 0x827d, 0x827e, 0x827f, 0x8280, 0x0061, 0x0062, 0x0063, 0x0064, 0x0065, 0x0066,
+    0x0067, 0x0068, 0x0069, 0x006a, 0x006b, 0x006c, 0x006d, 0x006e, 0x006f, 0x0070, 0x0071, 0x0072, 0x0073, 0x0074,
+    0x0075, 0x0076, 0x0077, 0x0078, 0x0079, 0x007a,
+];
+
+/// `_mbctombb` on code page 932 of 0x8340 to 0x8396 (r3 `mbctombb-932-ctombb-8340` to `-8390`).
+const CTOMBB_8340: [u16; 87] = [
+    0x00a7, 0x00b1, 0x00a8, 0x00b2, 0x00a9, 0x00b3, 0x00aa, 0x00b4, 0x00ab, 0x00b5, 0x00b6, 0x00b6, 0x00b7, 0x00b7,
+    0x00b8, 0x00b8, 0x00b9, 0x00b9, 0x00ba, 0x00ba, 0x00bb, 0x00bb, 0x00bc, 0x00bc, 0x00bd, 0x00bd, 0x00be, 0x00be,
+    0x00bf, 0x00bf, 0x00c0, 0x00c0, 0x00c1, 0x00c1, 0x00af, 0x00c2, 0x00c2, 0x00c3, 0x00c3, 0x00c4, 0x00c4, 0x00c5,
+    0x00c6, 0x00c7, 0x00c8, 0x00c9, 0x00ca, 0x00ca, 0x00ca, 0x00cb, 0x00cb, 0x00cb, 0x00cc, 0x00cc, 0x00cc, 0x00cd,
+    0x00cd, 0x00cd, 0x00ce, 0x00ce, 0x00ce, 0x00cf, 0x00d0, 0x837f, 0x00d1, 0x00d2, 0x00d3, 0x00ac, 0x00d4, 0x00ad,
+    0x00d5, 0x00ae, 0x00d6, 0x00d7, 0x00d8, 0x00d9, 0x00da, 0x00db, 0x00dc, 0x00dc, 0x00b2, 0x00b4, 0x00a6, 0x00dd,
+    0x00b3, 0x00b6, 0x00b9,
+];
+
+/// `_mbbtombc` (D897): on code page 932 a single byte 0x20 to 0x7E or 0xA1
+/// to 0xDF becomes its double-byte form, as r3 shows Windows' table; on
+/// every other page, and for any other `c`, `c` (Learn "_mbbtombc": "it
+/// returns c"; r3 `mbctombb-0-bbtombc identity=yes`; the other double-byte
+/// pages inferred).
+pub fn bbtombc(page: Page, c: u32) -> u32 {
+    if !page.kanji() {
+        return c;
+    }
+    match c {
+        0x20..=0x7e => u32::from(BBTOMBC_20[(c - 0x20) as usize]),
+        0xa1..=0xdf => u32::from(BBTOMBC_A1[(c - 0xa1) as usize]),
+        _ => c,
+    }
+}
+
+/// `_mbctombb` (D897): on code page 932 the double-byte characters r3
+/// shows become Windows' single bytes (some, as the voiced katakana, the
+/// byte of their unvoiced form; others stay); every other `c` and every
+/// other page give `c` (Learn "_mbctombb": "otherwise it returns c";
+/// outside r3's three ranges inferred).
+pub fn ctombb(page: Page, c: u32) -> u32 {
+    if !page.kanji() {
+        return c;
+    }
+    match c {
+        0x8140..=0x8197 => u32::from(CTOMBB_8140[(c - 0x8140) as usize]),
+        0x824f..=0x829a => u32::from(CTOMBB_824F[(c - 0x824f) as usize]),
+        0x8340..=0x8396 => u32::from(CTOMBB_8340[(c - 0x8340) as usize]),
+        _ => c,
+    }
+}
+
+// ------------------------------- double-byte classes on code page 932 (D897)
+
+/// [`class_932`]'s classes.
+pub const DB_ALPHA: u8 = 0x01;
+pub const DB_UPPER: u8 = 0x02;
+pub const DB_LOWER: u8 = 0x04;
+pub const DB_DIGIT: u8 = 0x08;
+pub const DB_SPACE: u8 = 0x10;
+pub const DB_PUNCT: u8 = 0x20;
+pub const DB_BLANK: u8 = 0x40;
+
+/// The classes of a legal double-byte character of code page 932, as the
+/// `_ismbc*` functions answer for it (D897). r3 observes `_ismbcalpha` and
+/// `_ismbcupper(0x8260)`, `_ismbclower(0x8281)`, `_ismbcdigit(0x824F)`,
+/// `_ismbcspace(0x8140)`, `_ismbcprint(0x8140)`, not `_ismbcgraph(0x8140)`,
+/// and `_ismbcpunct(0x8141)`: the Unicode classes of the characters, which
+/// Learn's tables do not give. The rest is inferred from JIS X 0208's
+/// published layout, each row classed as those samples are: row 1 the
+/// ideographic space (white space and blank) and symbols (punctuation; the
+/// iteration and length marks and the ideographic marks of 0x8152 to
+/// 0x815B letters), row 2's assigned symbols, row 3's full-width digits and
+/// Latin letters, rows 4 and 5 kana, rows 6 and 7 Greek and Cyrillic
+/// letters with their case, row 8 box drawing, and the kanji of levels 1
+/// and 2 letters. Vendor rows (NEC, IBM) are not classed.
+pub fn class_932(c: u32) -> u8 {
+    if !Page(932).legal(c) {
+        return 0;
+    }
+    match c {
+        0x8140 => DB_SPACE | DB_BLANK,
+        0x8152..=0x8155 | 0x8158..=0x815b => DB_ALPHA,
+        0x8141..=0x81ac | 0x81b8..=0x81bf | 0x81c8..=0x81ce | 0x81da..=0x81e8 | 0x81f0..=0x81f7 | 0x81fc => DB_PUNCT,
+        0x824f..=0x8258 => DB_DIGIT,
+        0x8260..=0x8279 | 0x839f..=0x83b6 | 0x8440..=0x8460 => DB_ALPHA | DB_UPPER,
+        0x8281..=0x829a | 0x83bf..=0x83d6 | 0x8470..=0x8491 => DB_ALPHA | DB_LOWER,
+        0x829f..=0x82f1 | 0x8340..=0x8396 | 0x889f..=0x9872 | 0x989f..=0xeaa4 => DB_ALPHA,
+        0x849f..=0x84be => DB_PUNCT,
+        _ => 0,
+    }
 }
 
 #[cfg(test)]
@@ -598,11 +732,46 @@ mod tests {
         let none = Page(0);
         assert_eq!((0..=255u8).map(|b| none.bits(b)).max(), Some(0));
         assert!(none.valid(0x81) && !none.valid(0x8140));
-        // The other double-byte pages: lead bytes from D210, trail ranges
-        // inferred.
+        // The other double-byte pages: lead bytes from D210 (1361's from
+        // r3), trail bytes from r3 (D897).
         assert_eq!(Page(936).bits(0x81), M1 | M2);
-        assert_eq!(Page(949).bits(0x5b), 0);
+        assert_eq!(Page(949).bits(0x5b), M2);
         assert_eq!(Page(950).bits(0x80), 0);
+    }
+
+    /// The pages' `_ismbblead` and `_ismbbtrail` ranges, as r3 prints them
+    /// (`mbcs-<page>-lead` and `-trail`, D897).
+    #[test]
+    fn lead_and_trail_ranges_match_r3() {
+        extern crate std;
+        use std::{format, string::String, vec::Vec};
+        fn ranges(f: impl Fn(u8) -> bool) -> String {
+            let mut out = Vec::new();
+            let mut start = None;
+            for c in 0..=256u16 {
+                let inside = c < 256 && f(c as u8);
+                match (inside, start) {
+                    (true, None) => start = Some(c),
+                    (false, Some(s)) => {
+                        out.push(if c - 1 == s { format!("{s:02x}") } else { format!("{s:02x}-{:02x}", c - 1) });
+                        start = None;
+                    }
+                    _ => {}
+                }
+            }
+            if out.is_empty() { "none".into() } else { out.join(",") }
+        }
+        for (page, lead, trail) in [
+            (932, "81-9f,e0-fc", "40-7e,80-fc"),
+            (936, "81-fe", "40-fe"),
+            (949, "81-fe", "41-fe"),
+            (950, "81-fe", "40-7e,a1-fe"),
+            (1361, "81-d3,d8-de,e0-f9", "31-7e,81-fe"),
+        ] {
+            let p = Page(page);
+            assert_eq!(ranges(|b| p.lead(b)), lead, "{page} lead");
+            assert_eq!(ranges(|b| p.trail(b)), trail, "{page} trail");
+        }
     }
 
     #[test]
@@ -628,14 +797,20 @@ mod tests {
         let at = |i: usize| s.get(i).copied().unwrap_or(0);
         let types: [i32; 5] = core::array::from_fn(|i| string_byte_type(at, i, p, print));
         assert_eq!(types, [MBC_SINGLE, MBC_LEAD, MBC_TRAIL, MBC_SINGLE, MBC_ILLEGAL]);
-        assert_eq!(string_byte_type(at, 2, Page(0), print), MBC_ILLEGAL, "0xA0 is no single byte in C");
+        // A page without lead bytes: every byte single, the terminator too
+        // (r3 `mbcs-0-mbsbtype-*`, D897).
+        assert_eq!(string_byte_type(at, 2, Page(0), print), MBC_SINGLE);
+        assert_eq!(string_byte_type(at, 4, Page(0), print), MBC_SINGLE);
+        assert_eq!(string_byte_type(at, 4, p, print), MBC_ILLEGAL);
     }
 
     #[test]
     fn counts_and_steps() {
         let s = [b'a', 0x82, 0xa0, b'b', 0x83];
         assert_eq!((nbcnt(&s, 0, sjis), nbcnt(&s, 1, sjis), nbcnt(&s, 2, sjis), nbcnt(&s, 9, sjis)), (0, 1, 3, 4));
-        assert_eq!((nccnt(&s, 0, sjis), nccnt(&s, 1, sjis), nccnt(&s, 2, sjis), nccnt(&s, 3, sjis)), (0, 1, 2, 2));
+        // A character whose lead byte is the last counted does not count
+        // (r3 `mbcs-932-mbsnccnt-lead-last result=1`, D897).
+        assert_eq!((nccnt(&s, 0, sjis), nccnt(&s, 1, sjis), nccnt(&s, 2, sjis), nccnt(&s, 3, sjis)), (0, 1, 1, 2));
         assert_eq!(nccnt(&s, 9, sjis), 3);
         assert_eq!((char_count(&s, sjis), char_count(&s, none)), (3, 5));
         assert_eq!((dec(&s[..3], sjis), dec(&s[..1], sjis), dec(&s[..3], none)), (1, 0, 2));
@@ -683,6 +858,62 @@ mod tests {
                 assert_eq!(jis_to_jms(j).and_then(jms_to_jis), Some(j));
             }
         }
+    }
+
+    /// The 932 tables against r3's lines, read from the filed run (D897).
+    #[test]
+    fn mbbtombc_and_mbctombb_match_r3() {
+        let run = include_str!(
+            "../../../docs/m11-evidence/os-twins/run-49779783655/m11_os_twins_probe3/m11_os_twins_probe3-stdout.txt"
+        );
+        let p = Page(932);
+        let (mut bb, mut cb, mut cr) = (0, 0, 0);
+        for line in run.lines() {
+            let Some(rest) = line.strip_prefix("observe mbctombb-932-") else { continue };
+            let (name, values) = rest.split_once(' ').unwrap();
+            let (kind, first) = name.rsplit_once('-').unwrap();
+            let first = u32::from_str_radix(first, 16).unwrap();
+            // The inputs of a row: consecutive, past 0x7E or 0xDF never.
+            for (k, v) in values.split(' ').enumerate() {
+                let v = u32::from_str_radix(v, 16).unwrap();
+                let c = first + k as u32;
+                match kind {
+                    "bbtombc" => {
+                        assert_eq!(bbtombc(p, c), v, "bbtombc {c:x}");
+                        bb += 1;
+                    }
+                    "ctombb-of-bbtombc" => {
+                        assert_eq!(ctombb(p, bbtombc(p, c)), v, "ctombb of {c:x}");
+                        cb += 1;
+                    }
+                    "ctombb" => {
+                        assert_eq!(ctombb(p, c), v, "ctombb {c:x}");
+                        cr += 1;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert_eq!((bb, cb, cr), (158, 158, 251));
+        // Page 0 is the identity (r3 `mbctombb-0-*`).
+        for c in [0x20, 0x41, 0xa1, 0x8140, 0x8260] {
+            assert_eq!((bbtombc(Page(0), c), ctombb(Page(0), c)), (c, c));
+        }
+        assert_eq!((bbtombc(p, 0x7f), ctombb(p, 0x829f)), (0x7f, 0x829f));
+    }
+
+    /// r3's double-byte classes (`mbcs-932-ismbc*`, D897).
+    #[test]
+    fn double_byte_classes_on_932() {
+        assert_eq!(class_932(0x8260), DB_ALPHA | DB_UPPER);
+        assert_eq!(class_932(0x8281), DB_ALPHA | DB_LOWER);
+        assert_eq!(class_932(0x824f), DB_DIGIT);
+        assert_eq!(class_932(0x8140), DB_SPACE | DB_BLANK);
+        assert_eq!(class_932(0x8141), DB_PUNCT);
+        assert_eq!(
+            (class_932(0x82a0), class_932(0x889f), class_932(0x817f), class_932(0x8259)),
+            (DB_ALPHA, DB_ALPHA, 0, 0)
+        );
     }
 
     #[test]

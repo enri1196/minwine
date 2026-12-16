@@ -14,6 +14,7 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlAllocateHeap(heap: u64, flags: u32, size: u64) -> u64;
     fn RtlFreeHeap(heap: u64, flags: u32, ptr: u64) -> u8;
     fn RtlInterlockedFlushSList(head: u64) -> u64;
+    fn RtlInterlockedPushEntrySList(head: u64, entry: u64) -> u64;
 }
 
 // ucrtbase's are `extern "C"`, which is the same convention on x64.
