@@ -1,0 +1,124 @@
+probe: m11_wow64_probe
+image.machine: 0x014c
+image.magic: 0x10b
+image.laa: no
+wow.is_wow64_process: ok=yes value=1
+wow.is_wow64_process2: ok=yes process_machine=0x014c native_machine=0x8664
+wow.process_wow64_information: status=0x00000000 return_length=4 nonzero=yes equals_peb32=yes
+wow.process_wow64_information_len8: status=0xc0000004
+sysinfo.get_system_info: arch=0 page=0x1000 granularity=0x10000 min=0x00010000 max=0x7ffeffff level=6
+sysinfo.get_native_system_info: arch=9 page=0x1000 granularity=0x10000 min=0x00010000 max=0xfffeffff level=6
+sysinfo.processors_equal: yes
+sysinfo.active_mask_equal: yes
+sysinfo.basic: status=0x00000000 length=44 page=0x1000 granularity=0x10000 min=0x7ffeffff max=0x00000003
+sysinfo.system_wow64_directory: length_nonzero=yes last=SysWOW64
+sysinfo.system_directory: last=system32
+sysinfo.system_wow64_directory2_i386: last=SysWOW64
+sysinfo.system_wow64_directory2_amd64: result=0 error=160
+kusd.nt_major: 10
+kusd.nt_minor: 0
+kusd.native_processor_architecture: 9
+kusd.image_number_low_high: 0x8664 0x8664
+kusd.query: ok=yes state=0x1000 protect=0x2 type=0x20000 region_is_page=yes
+va.image_below_2gib: yes
+va.stack_below_2gib: yes
+va.heap_below_2gib: yes
+va.ntdll_below_2gib: yes
+va.kernel32_below_2gib: yes
+va.teb_below_2gib: yes
+va.reserve_below_2gib: yes
+va.top_down: ok=yes below_2gib=yes above_0x7f000000=yes
+va.fill_64mib: any_above_2gib=no highest_end_at_most_2gib=yes highest_end_at_most_4gib=yes
+va.alloc_at_0x7ffd0000: ok=yes error=0 at_requested=yes
+va.alloc_at_0x80000000: ok=no error=487 at_requested=no
+va.alloc_at_0xc0000000: ok=no error=487 at_requested=no
+va.alloc_at_0xfffd0000: ok=no error=487 at_requested=no
+va.query_0x7ffe0000: result=28 error=0 state=0x1000
+va.query_0x7ffef000: result=28 error=0 state=0x10000
+va.query_0x7fff0000: result=0 error=87 state=0x0
+va.query_0x80000000: result=28 error=0 state=0x2000
+va.query_0xfffe0000: result=28 error=0 state=0x2000
+va.query_0xffff0000: result=0 error=87 state=0x0
+va.nt_allocate_zero_bits_0: status=0x00000000 below_2gib=yes
+va.nt_allocate_zero_bits_2: status=0x00000000 below_1gib=yes
+teb.fs_0x18_is_teb: yes
+teb.fs_0x30_is_peb: yes
+teb.fs_0x24_is_tid: yes
+teb.fs_0x20_is_pid: yes
+teb.wow_teb_offset: -8192
+teb.wow32reserved_nonzero: yes
+teb.wow64transition_export: yes
+teb.wow32reserved_equals_wow64transition: yes
+teb.transition_first_byte: 0xea
+teb.transition_far_jump_selector: 0x0033
+teb.teb64_self_matches: yes
+teb.teb64_wow_teb_offset: 8192
+peb.image_base_is_module: yes
+peb.ldr_below_2gib: yes
+peb.process_parameters_below_2gib: yes
+peb.process_heap_is_heap: yes
+peb.os_version: 10.0.26100
+peb.number_of_processors_matches: yes
+peb.being_debugged: 0
+seg.cs: 0x23
+seg.ds: 0x2b
+seg.es: 0x2b
+seg.ss: 0x2b
+seg.fs: 0x53
+seg.gs: 0x2b
+fs.kernel32_loaded_from: System32
+fs.system32_kernel32: exists=yes machine=0x014c
+fs.syswow64_kernel32: exists=yes machine=0x014c
+fs.sysnative_kernel32: exists=yes machine=0x8664
+fs.system32_drivers_etc_hosts: exists=yes machine=0x0000
+fs.syswow64_drivers_etc_hosts: exists=no machine=0x0000
+fs.system32_catroot: exists=yes machine=0x0000
+fs.system32_spool: exists=yes machine=0x0000
+fs.system32_driverstore: exists=yes machine=0x0000
+fs.system32_wow64cpu: exists=no machine=0x0000
+fs.syswow64_wow64cpu: exists=no machine=0x0000
+fs.disable_redirection: ok=yes
+fs.disabled_system32_kernel32: exists=yes machine=0x8664
+fs.disabled_sysnative_kernel32: exists=yes machine=0x8664
+fs.disabled_system32_wow64cpu: exists=yes machine=0x8664
+fs.revert_redirection: ok=yes
+fs.reverted_system32_kernel32: exists=yes machine=0x014c
+fs.find_system32_wow64cpu: found=no
+reg.hklm_create: result=0
+reg.hklm_created_name: \REGISTRY\MACHINE\SOFTWARE\Wow6432Node\MinwineWow64Probe
+reg.hklm_open_default: result=0
+reg.hklm_open_32key: result=0
+reg.hklm_open_64key: result=2
+reg.hklm_open_wow6432node_64key: result=0
+reg.hklm_open_wow6432node_default: result=0
+reg.hklm_delete: result=0
+reg.hklm_create_64key: result=0
+reg.hklm_created_64key_name: \REGISTRY\MACHINE\SOFTWARE\MinwineWow64Probe64
+reg.hklm64_open_default: result=2
+reg.hklm_delete_64key: result=0
+reg.hkcu_create: result=0
+reg.hkcu_created_name: <user>?
+reg.hkcu_open_64key: result=0
+reg.hkcu_delete: result=0
+reg.hklm_software_classes_name: \REGISTRY\MACHINE\SOFTWARE\Classes
+reg.hklm_currentversion_name: \REGISTRY\MACHINE\SOFTWARE\Wow6432Node\Microsoft\Windows\CurrentVersion
+reg.program_files_dir: last=Program Files (x86)
+env.PROCESSOR_ARCHITECTURE: x86
+env.PROCESSOR_ARCHITEW6432: AMD64
+env.ProgramFiles: Program Files (x86)
+env.ProgramFiles(x86): Program Files (x86)
+env.ProgramW6432: Program Files
+env.CommonProgramFiles: Common Files
+env.CommonProgramFiles(x86): Common Files
+env.CommonProgramW6432: Common Files
+align.process_basic_information_offset_0: status=0x00000000
+align.process_basic_information_offset_2: status=0x00000000
+align.process_basic_information_offset_4: status=0x00000000
+align.io_status_block_offset_0: status=0x00000000
+align.io_status_block_offset_2: status=0x00000000
+align.io_status_block_offset_4: status=0x00000000
+align.file_position_offset_4: status=0x00000000
+align.file_position_offset_2: status=0x00000000
+seh.veh: code=0xc0000005 params=2 info0=1 info1_is_ffffffff=no context_flags=0x0001007f
+seh.veh_segments: cs=0x23 fs=0x53 ds=0x2b ss=0x2b eip_is_address=yes
+seh.fs0_nonzero: yes

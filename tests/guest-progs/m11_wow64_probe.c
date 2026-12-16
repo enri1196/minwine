@@ -416,8 +416,9 @@ static void key_name(const char *name, HKEY k) {
     if (wcsncmp(w, L"\\REGISTRY\\MACHINE\\", 18) == 0) {
         printf("reg.%s_name: %ls\n", name, w);
     } else {
-        WCHAR *tail = wcsstr(w, L"\\Software\\");
-        printf("reg.%s_name: <user>%ls\n", name, tail ? tail : L"?");
+        // \REGISTRY\USER\<sid>\rest: the part after the SID.
+        WCHAR *tail = wcsncmp(w, L"\\REGISTRY\\USER\\", 15) == 0 ? wcschr(w + 15, L'\\') : NULL;
+        printf("reg.%s_name: \\REGISTRY\\USER\\<user>%ls\n", name, tail ? tail : L"?");
     }
 }
 
@@ -598,9 +599,12 @@ static void family_seh(void) {
            veh_ds, veh_ss, yn(veh_eip_is_address));
     printf("seh.fs0_nonzero: %s\n", yn(fs_read(0) != 0 && fs_read(0) != 0xFFFFFFFF));
 
-    // A frame of our own at the head of the fs:[0] chain. The image has no
-    // SafeSEH table (lld writes none for mingw), so the handler is allowed.
-    static Frame frame;
+    // A frame of our own at the head of the fs:[0] chain, on the stack:
+    // the dispatcher refuses frames outside the thread's stack limits. The
+    // image has no SafeSEH table (lld writes none for mingw), so the
+    // handler is allowed. (Run 49922160311 had the frame in .data and the
+    // fault was unhandled.)
+    Frame frame;
     frame.next = (Frame *)(ULONG_PTR)fs_read(0);
     frame.handler = (void *)seh_handler;
     __asm__ volatile("movl %0, %%fs:0" ::"r"(&frame) : "memory");
