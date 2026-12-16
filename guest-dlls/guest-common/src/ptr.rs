@@ -38,7 +38,7 @@ pub fn gate_call(call: &RawCall) -> NtStatus {
     NtStatus(GuestFn::<GateFn>::new(entry).call((call as *const RawCall,)))
 }
 
-/// Call through the transition page (D1107): in a 32-bit process the first
+/// Call through the transition page (D1107, D1110): in a 32-bit process the first
 /// 4 bytes of [`GATE_PAGE`] hold the address of the runtime's 32-bit entry,
 /// which takes the `RawCall`'s address in ECX and returns the status in EAX.
 #[cfg(target_arch = "x86")]
