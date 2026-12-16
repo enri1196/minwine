@@ -1,12 +1,12 @@
 //! The Windows Installer engine's pure rules (M11, installer slice 3b,
-//! D887, D888).
+//! D921, D922).
 //!
 //! `no_std`, no allocator, no `unsafe`. The guest msi.dll owns the
 //! package's tables and the install's properties and states (its own
 //! `Vec`s over the process heap, D682); the engine reads them through
 //! [`Env`] and writes text to a [`Sink`]. The host tests each grammar
 //! against Microsoft's documentation of it; a rule the documentation does
-//! not state is marked *inferred* where it is applied, and listed in D888.
+//! not state is marked *inferred* where it is applied, and listed in D922.
 //!
 //! - [`condition`]: conditional statements (`MsiEvaluateCondition`, the
 //!   Condition columns);

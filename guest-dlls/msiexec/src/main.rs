@@ -1,4 +1,4 @@
-//! minwine's `msiexec.exe` (M11, installer slice 3d, D893).
+//! minwine's `msiexec.exe` (M11, installer slice 3d, D927).
 //!
 //! It installs and removes products through msi.dll, as Windows' msiexec
 //! does: `/i` and `/x` of a package or a product code, with the UI and log
@@ -54,7 +54,7 @@ fn run() -> u32 {
             return ERROR_INVALID_COMMAND_LINE;
         }
         Err(Bad::Unsupported(option)) => {
-            log::log(&[b"msiexec: option /", option.as_bytes(), b" is not done by minwine (D893)"]);
+            log::log(&[b"msiexec: option /", option.as_bytes(), b" is not done by minwine (D927)"]);
             return ERROR_CALL_NOT_IMPLEMENTED;
         }
     };

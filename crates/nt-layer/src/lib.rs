@@ -425,7 +425,7 @@ pub struct NtLayer {
     console: Option<Arc<console::Console>>,
     /// winhttp's sessions, requests and completion queue (D750, D751).
     http: http::Objects,
-    /// msi.dll's open packages (D887).
+    /// msi.dll's open packages (D921).
     msi: msi_package::service::Service,
     /// The event a wait on the console's input handles waits for (D652
     /// item 4): set while input is there.
@@ -1369,7 +1369,7 @@ impl NtLayer {
                     Err(s) => Handled::Reply(NtReply::Status(s)),
                 };
             }
-            // msi.dll's package reads (D887), under this lock.
+            // msi.dll's package reads (D921), under this lock.
             NtRequest::Msi { package, op, input, output, output_length, return_length } => {
                 return Handled::Reply(
                     msi::request(self, package, op, &input, output, output_length, return_length)

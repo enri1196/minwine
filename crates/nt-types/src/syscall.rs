@@ -335,7 +335,7 @@ syscalls! {
     // GetNamedSecurityInfoW): keys as 137 and 138, files and directories.
     174 NtQuerySecurityObject       Broker  5;
     175 NtSetSecurityObject         Broker  3;
-    // D887: msi.dll's package reads (M11, installer slice 3,
+    // D921: msi.dll's package reads (M11, installer slice 3,
     // `nt_types::msi`): the shape and checks of MinwineHttp.
     176 MinwineMsi                  Broker  7;
 }
@@ -580,7 +580,7 @@ mod tests {
         assert_eq!(Sysno::NtQuerySecurityObject.desc().argc, 5);
         assert_eq!(Sysno::from_raw(175), Some(Sysno::NtSetSecurityObject));
         assert_eq!(Sysno::NtSetSecurityObject.desc().argc, 3);
-        // D887: appended after 175.
+        // D921: appended after 175.
         assert_eq!(Sysno::from_raw(176), Some(Sysno::MinwineMsi));
         assert_eq!(Sysno::MinwineMsi.desc().class, Class::Broker);
         assert_eq!(Sysno::MinwineMsi.desc().argc, 7);

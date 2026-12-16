@@ -1,12 +1,12 @@
-# D893. M11 installer slice 3d: msi.dll's install API and msiexec.exe run msi-install in the calling process
+# D927. M11 installer slice 3d: msi.dll's install API and msiexec.exe run msi-install in the calling process
 
 - **Status:** active
 - **Recorded:** 2026-12-15
 - **Milestone:** M11
-- **Amended by:** D895
+- **Amended by:** D929
 - **Superseded by:** —
 
-**Decision.** msi.dll runs an install in the process that calls it. `MsiInstallProduct` and `MsiConfigureProduct` run msi-install (D891, D892) there, with no installer service and no second process. The package is read on the host through `MinwineMsi` (D887). The machine is changed through kernelbase's registry and file calls. minwine's `msiexec.exe` is a small guest program in System32. It parses its command line with `msi_engine::msiexec` and calls those exports. This completes slice 3d of D887: an install, its rollback, its registration and its removal. The exit packages of slice 3e can now be run.
+**Decision.** msi.dll runs an install in the process that calls it. `MsiInstallProduct` and `MsiConfigureProduct` run msi-install (D925, D926) there, with no installer service and no second process. The package is read on the host through `MinwineMsi` (D921). The machine is changed through kernelbase's registry and file calls. minwine's `msiexec.exe` is a small guest program in System32. It parses its command line with `msi_engine::msiexec` and calls those exports. This completes slice 3d of D921: an install, its rollback, its registration and its removal. The exit packages of slice 3e can now be run.
 
 ## What msi.dll exports
 
@@ -15,9 +15,9 @@ The install API, A and W:
 - `MsiInstallProduct`;
 - `MsiConfigureProduct` and `MsiConfigureProductEx`;
 - `MsiSetInternalUI` and `MsiEnableLog`;
-- the queries over D892's layout: `MsiQueryProductState`, `MsiGetProductInfo`, `MsiEnumProducts` and `MsiEnumRelatedProducts`.
+- the queries over D926's layout: `MsiQueryProductState`, `MsiGetProductInfo`, `MsiEnumProducts` and `MsiEnumRelatedProducts`.
 
-The session API (`MsiOpenPackage`, `MsiDoAction`, `MsiGetProperty`) stays absent (D54). Slice 3d needs no session handle, and D891 keeps custom-action DLLs out.
+The session API (`MsiOpenPackage`, `MsiDoAction`, `MsiGetProperty`) stays absent (D54). Slice 3d needs no session handle, and D925 keeps custom-action DLLs out.
 
 ## How an install runs
 
@@ -34,7 +34,7 @@ The session API (`MsiOpenPackage`, `MsiDoAction`, `MsiGetProperty`) stays absent
   - The folder properties come from the process environment (`ProgramFiles`, `ProgramFiles(x86)`, `CommonProgramFiles`, `SystemRoot`, `TEMP`, `APPDATA`, `LOCALAPPDATA`, `ALLUSERSPROFILE`, `USERPROFILE`, `PUBLIC`, `SystemDrive`). They follow the per-machine forms run 49606840429 printed: for example, the Start menu is the common one. `ROOTDRIVE` is the system drive. Windows picks the drive with the most free space, which was `D:\` on the runner.
   - `VersionNT`, `VersionNT64` and `WindowsBuild` come from `GetVersionExW`, capped at 603 and build 9600, as the msiexec log of the run shows. An unmanifested caller therefore sees 602 and 9200, as the probe did.
   - `Msix64`, `MsiAMD64` and `Intel` are the processor level.
-  - `Privileged`, `AdminUser` and `MsiRunningElevated` are 1. minwine is no sandbox (D89), and per-machine installs are the only ones registered (D892).
+  - `Privileged`, `AdminUser` and `MsiRunningElevated` are 1. minwine is no sandbox (D89), and per-machine installs are the only ones registered (D926).
   - `UILevel` is 2. `VersionMsi` is 5.00. The language ids come from the user's LCID and the system UI language.
 - **The UI.** No installer UI is shown. `MsiSetInternalUI` keeps the level it is given and returns the previous one, as Learn specifies. An install at a level other than none or default logs that it ran with no UI.
 - **The log.**
@@ -89,6 +89,6 @@ What msiexec.exe does with them:
 - An installer service, or a separate process per install.
 - Any installer UI.
 - The session API.
-- Per-user installs (D892).
+- Per-user installs (D926).
 - Advertising, patches, administrative installs and repair by `/f`.
 - Any success stub for the documented actions minwine does not carry out: they fail visibly.

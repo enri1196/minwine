@@ -1,4 +1,4 @@
-//! DLL (D896) and EXE (D898) custom actions on the fixture package, with
+//! DLL (D930) and EXE (D932) custom actions on the fixture package, with
 //! CustomAction rows and Binary streams added, and the DLL and the
 //! processes modelled by the machine.
 
@@ -48,7 +48,7 @@ const ROWS: &[(&str, i32, &str, &str)] = &[
     ("ExeProperty", 50, "TOOL", "exit [EXITCODE]"),
     ("ExeDirectory", 34, "TARGETDIR", "\"C:\\Tools\\tool.exe\" go"),
     ("ExeNoDirectory", 34, "NOSUCHDIR", "tool.exe"),
-    // In-script actions (D900).
+    // In-script actions (D934).
     ("RbA", 1 | 0xD00, "CA", "Rec"),
     ("DefA", 1 | 0xC00, "CA", "Rec"),
     ("CmA", 1 | 0xE00, "CA", "Rec"),
@@ -186,7 +186,7 @@ fn model(m: &mut Fake, path: &str, entry: &str, state: &mut State<System>) -> Re
         "Skip" => Ok(ERROR_NO_MORE_ITEMS),
         "Cancel" => Ok(ERROR_INSTALL_USEREXIT),
         "NotCalled" => Ok(1626),
-        // In-script actions (D900): what the session gives, to the log.
+        // In-script actions (D934): what the session gives, to the log.
         "Rec" | "RecFail" => {
             let (mode, language) = match state.deferred {
                 Some(d) => (std::format!("{:?}", d.when), d.language),
@@ -315,7 +315,7 @@ fn a_binary_exe_runs_from_a_temporary_file_with_its_arguments() {
     assert!(program.starts_with("C:\\Temp\\MSI") && program.ends_with(".tmp"), "{program}");
     assert_eq!(arguments, " run Minwine Fixture");
     assert!(ok.file_present && ok.waited);
-    // System32, where Windows runs them (D899).
+    // System32, where Windows runs them (D933).
     assert_eq!(ok.directory.as_deref(), Some("C:\\Windows\\System32\\"));
     assert!(m.file(program).is_none(), "the temporary file is deleted");
     assert!(bare.command.ends_with(".tmp\""), "no space without arguments: {}", bare.command);
@@ -330,7 +330,7 @@ fn an_exe_fails_on_a_nonzero_exit_code_unless_continue() {
         assert_eq!(actions::action(s, "ExeFailContinue"), Ok(()));
         s.state.set("TOOL", "C:\\Tools\\tool.exe");
         s.state.set("EXITCODE", "259");
-        // The DLL codes mean nothing special for an EXE (D898).
+        // The DLL codes mean nothing special for an EXE (D932).
         assert_eq!(actions::action(s, "ExeProperty"), Err(Stop(ERROR_INSTALL_FAILURE)));
     });
     assert_eq!(m.processes[2].command, "\"C:\\Tools\\tool.exe\" exit 259");
@@ -389,7 +389,7 @@ fn installed_and_directory_exes_run_after_costing() {
 fn async_exes_are_waited_for_when_the_sequence_ends() {
     let mut m = machine();
     session(&mut m, |s| {
-        // ExeAsync exits with 4 once the sequence ends: ignored (D899).
+        // ExeAsync exits with 4 once the sequence ends: ignored (D933).
         assert_eq!(actions::run_sequence(s, "AsyncSequence"), Ok(()));
         assert_eq!(s.state.get("CALLS"), "Ok");
         assert!(s.pending.is_empty());
@@ -411,7 +411,7 @@ fn async_exes_are_waited_for_when_the_sequence_ends() {
     assert!(m.processes[0].waited);
 }
 
-// ---- in-script actions (D900) ---------------------------------------------
+// ---- in-script actions (D934) ---------------------------------------------
 
 /// The `ran` lines the model DLL logged, in order.
 fn ran(m: &Fake) -> StdVec<String> {
@@ -440,7 +440,7 @@ fn deferred_actions_run_in_the_script_with_their_data() {
         [
             "ran Rec Deferred 1033 [CustomActionData,ProductCode,UserSID] data=one bytes=true",
             "ran Rec Deferred 1033 [CustomActionData,ProductCode,UserSID] data=two bytes=true",
-            // A commit action's session has no ProductCode, language 0 (D901).
+            // A commit action's session has no ProductCode, language 0 (D935).
             "ran Rec Commit 0 [CustomActionData,UserSID] data=cm bytes=true",
         ]
     );
@@ -554,7 +554,7 @@ fn in_script_actions_that_cannot_run_fail_visibly() {
         }
     });
     assert!(m.logged("an action that writes ran outside InstallInitialize and InstallFinalize"));
-    assert!(m.logged("custom action RbAsync: its in-script type is not implemented in minwine (D900)"));
+    assert!(m.logged("custom action RbAsync: its in-script type is not implemented in minwine (D934)"));
     assert!(m.processes.is_empty() && ran(&m).is_empty());
 }
 
@@ -570,7 +570,7 @@ fn no_more_items_from_a_deferred_action_skips_the_rest_of_the_script() {
         }
         assert_eq!(actions::action(s, "InstallFinalize"), Ok(()));
     });
-    // DefA is skipped; the script ends with success (run 49816191734, D901).
+    // DefA is skipped; the script ends with success (run 49816191734, D935).
     let ran = ran(&m);
     assert!(!ran.iter().any(|l| l.contains("data=after")), "{ran:?}");
     assert!(m.logged("custom action DefSkip: Skip returned 259"));
@@ -585,7 +585,7 @@ fn an_async_deferred_exe_is_waited_for_when_the_script_ends() {
         s.state.set("DefA", "after");
         actions::action(s, "DefAsync").unwrap();
         actions::action(s, "DefA").unwrap();
-        // Its exit code 6 is ignored (D899, D901).
+        // Its exit code 6 is ignored (D933, D935).
         assert_eq!(actions::action(s, "InstallFinalize"), Ok(()));
     });
     let [p] = &m.processes[..] else { panic!("{:?}", m.processes) };

@@ -1,7 +1,7 @@
 //! The install: the session's properties, the `InstallExecuteSequence`,
-//! the standard actions and the engine's own custom action types (D891).
+//! the standard actions and the engine's own custom action types (D925).
 //!
-//! Each standard action is in one of three groups (D887, D891):
+//! Each standard action is in one of three groups (D921, D925):
 //! implemented; no effect under minwine (logged with the reason); or, when
 //! its tables have rows, a visible failure of the install (1603, logged by
 //! name). One whose tables are absent or empty does nothing, as on Windows.
@@ -171,7 +171,7 @@ pub fn prepare<A: Alloc>(s: &mut Session<'_, A>, init: &Init<'_>) -> Done {
         s.log(&["install: the package has no ProductCode"]);
         return Err(fail());
     }
-    // An installed product: `Installed` holds its install date (D892).
+    // An installed product: `Installed` holds its install date (D926).
     let mut packed = Vec::new_in(a.clone());
     let product = text(&a, s.state.get("ProductCode"));
     let installed = crate::register::pack(as_str(&product), &mut packed)
@@ -262,7 +262,7 @@ pub fn run_sequence<A: Alloc>(s: &mut Session<'_, A>, name: &str) -> Done {
             let r = action(s, step.action);
             s.log(&["Action ended: ", step.action, if r.is_ok() { ". Return value 1." } else { ". Return value 3." }]);
             if r == Err(Stop(crate::ERROR_NO_MORE_ITEMS)) {
-                // A custom action's "skip the rest" (D896).
+                // A custom action's "skip the rest" (D930).
                 s.log(&["Action ", step.action, " skips the rest of ", name, "."]);
                 return Ok(());
             }
@@ -270,7 +270,7 @@ pub fn run_sequence<A: Alloc>(s: &mut Session<'_, A>, name: &str) -> Done {
         }
         Ok(())
     })();
-    // Asynchronous EXE actions end with the sequence (D898, D899).
+    // Asynchronous EXE actions end with the sequence (D932, D933).
     crate::custom::wait_pending(s);
     if result.is_err() {
         s.script = None;
@@ -324,7 +324,7 @@ fn other<A: Alloc>(s: &mut Session<'_, A>, name: &str) -> Done {
         return Ok(());
     }
     if ALWAYS_FAIL.contains(&name) {
-        s.log(&[name, ": not implemented in minwine; the install fails (D891)"]);
+        s.log(&[name, ": not implemented in minwine; the install fails (D925)"]);
         return Err(fail());
     }
     if let Some((_, tables)) = BY_TABLE.iter().find(|(n, _)| *n == name) {
@@ -334,7 +334,7 @@ fn other<A: Alloc>(s: &mut Session<'_, A>, name: &str) -> Done {
                     name,
                     ": the ",
                     t,
-                    " table has rows, which minwine does not apply yet; the install fails (D891)",
+                    " table has rows, which minwine does not apply yet; the install fails (D925)",
                 ]);
                 return Err(fail());
             }
@@ -370,15 +370,15 @@ fn custom_action<A: Alloc>(s: &mut Session<'_, A>, name: &str) -> Done {
     let target = target.as_ref().map(as_str).unwrap_or("");
     if ty & CA_IN_SCRIPT != 0 {
         // Queued in the script; 0x100 and 0x200 mean rollback and commit
-        // there (D900).
+        // there (D934).
         return crate::custom::in_script::schedule(s, name, ty, source, target);
     }
     let base = ty & 0x3F;
     let exe = matches!(base, 2 | 18 | 34 | 50);
-    // Async is implemented for EXE actions only (D898).
+    // Async is implemented for EXE actions only (D932).
     let options = CA_CONTINUE | CA_SCHEDULING | if exe { CA_ASYNC } else { 0 };
     if ty & !(0x3F | options) != 0 {
-        s.log(&["custom action ", name, ": its type options are not implemented in minwine (slice 4, D891)"]);
+        s.log(&["custom action ", name, ": its type options are not implemented in minwine (slice 4, D925)"]);
         return Err(fail());
     }
     match base {
@@ -401,7 +401,7 @@ fn custom_action<A: Alloc>(s: &mut Session<'_, A>, name: &str) -> Done {
         1 | 17 => crate::custom::dll(s, name, base, source, target, ty & CA_CONTINUE != 0),
         2 | 18 | 34 | 50 => crate::custom::exe(s, name, base, source, target, ty),
         _ => {
-            s.log(&["custom action ", name, ": its type is not implemented in minwine (slice 4, D891)"]);
+            s.log(&["custom action ", name, ": its type is not implemented in minwine (slice 4, D925)"]);
             Err(fail())
         }
     }
@@ -477,7 +477,7 @@ fn launch_conditions<A: Alloc>(s: &mut Session<'_, A>) -> Done {
 
 fn validate_product_id<A: Alloc>(s: &mut Session<'_, A>) -> Done {
     if !s.state.get("PIDTemplate").is_empty() {
-        s.log(&["ValidateProductID: PIDTemplate is set, which minwine does not apply yet; the install fails (D891)"]);
+        s.log(&["ValidateProductID: PIDTemplate is set, which minwine does not apply yet; the install fails (D925)"]);
         return Err(fail());
     }
     s.log(&["ValidateProductID: no effect: the package has no PIDTemplate"]);
@@ -539,7 +539,7 @@ fn app_search<A: Alloc>(s: &mut Session<'_, A>) -> Done {
                         None => false,
                     };
                     if used {
-                        s.log(&["AppSearch: ", t, " is not implemented in minwine; the install fails (D891)"]);
+                        s.log(&["AppSearch: ", t, " is not implemented in minwine; the install fails (D925)"]);
                         return Err(fail());
                     }
                 }
@@ -596,7 +596,7 @@ fn reg_locator<A: Alloc>(s: &mut Session<'_, A>, signature: &str) -> Result<Opti
             s.log(&[
                 "AppSearch: RegLocator ",
                 signature,
-                ": file searches are not implemented in minwine; the install fails (D891)",
+                ": file searches are not implemented in minwine; the install fails (D925)",
             ]);
             Err(fail())
         }
@@ -843,7 +843,7 @@ fn directory_rows<'d, A: Alloc>(dirs: &'d [Directory<A>], a: &A) -> Vec<msi_engi
 }
 
 /// A feature's installed state: local when one of its components is
-/// installed (D892: minwine keeps no component lists of its own).
+/// installed (D926: minwine keeps no component lists of its own).
 fn installed_feature<A: Alloc>(state: &crate::session::State<A>, key: &str, components: &[Selection]) -> InstallState {
     let (Some(costed), Some(t)) = (state.costed.as_ref(), state.table("FeatureComponents")) else {
         return InstallState::Absent;
@@ -860,7 +860,7 @@ fn installed_feature<A: Alloc>(state: &crate::session::State<A>, key: &str, comp
 }
 
 /// A component's installed state: local when it is registered for the
-/// product with a key path (D892).
+/// product with a key path (D926).
 fn installed_component<A: Alloc>(
     a: &A,
     machine: &mut dyn crate::Machine<A>,
@@ -878,7 +878,7 @@ fn installed_component<A: Alloc>(
 }
 
 /// An installed component's directory is where its key path file is
-/// (D892: the run's uninstall resolves `DATADIR` to where `SetDataDir`
+/// (D926: the run's uninstall resolves `DATADIR` to where `SetDataDir`
 /// put it, though `SetDataDir` does not run).
 fn installed_directories<A: Alloc>(s: &mut Session<'_, A>) {
     let a = s.state.a.clone();
@@ -1075,7 +1075,7 @@ fn install_files<A: Alloc>(s: &mut Session<'_, A>) -> Done {
         queue(s, op)?;
     }
     // The folders created so far, by this action and CreateFolders, are
-    // recorded in `Installer\Folders` (D892).
+    // recorded in `Installer\Folders` (D926).
     if all_users(s) && !crate::register::removing_product(s) {
         let key = crate::register::folders_key(&s.state.a);
         queue(s, Op::RecordFolders { key })?;
@@ -1087,7 +1087,7 @@ fn remove_files<A: Alloc>(s: &mut Session<'_, A>) -> Done {
     let a = s.state.a.clone();
     if s.has_rows("RemoveFile").map_err(Stop)? {
         s.log(&[
-            "RemoveFiles: the RemoveFile table has rows, which minwine does not apply yet; the install fails (D891)",
+            "RemoveFiles: the RemoveFile table has rows, which minwine does not apply yet; the install fails (D925)",
         ]);
         return Err(fail());
     }
@@ -1116,7 +1116,7 @@ fn remove_files<A: Alloc>(s: &mut Session<'_, A>) -> Done {
 
 /// The folders `Installer\Folders` records that hold a removed
 /// component's folder go, deepest first, when the uninstall leaves them
-/// empty, and so do their records (D892).
+/// empty, and so do their records (D926).
 fn remove_recorded_folders<A: Alloc>(s: &mut Session<'_, A>) -> Done {
     let a = s.state.a.clone();
     let k = crate::register::folders_key(&a);
@@ -1218,7 +1218,7 @@ fn registry_values<A: Alloc>(s: &mut Session<'_, A>, write: bool) -> Done {
         let special = r.value.is_none() && matches!(name, Some("+" | "-" | "*") | None);
         let op = if write {
             if special {
-                // A `-` row creates nothing at install time (D892).
+                // A `-` row creates nothing at install time (D926).
                 if name == Some("-") {
                     continue;
                 }
@@ -1234,7 +1234,7 @@ fn registry_values<A: Alloc>(s: &mut Session<'_, A>, write: bool) -> Done {
         } else if special {
             match name {
                 Some("-" | "*") => Op::RemoveKey { key: r.key },
-                // A `+` key stays after the uninstall (D892).
+                // A `+` key stays after the uninstall (D926).
                 Some("+") => continue,
                 _ => Op::RemoveEmptyKey { key: r.key },
             }

@@ -1,9 +1,9 @@
-//! The install API (M11, installer slice 3d, D891, D892): `MsiInstallProduct`,
+//! The install API (M11, installer slice 3d, D925, D926): `MsiInstallProduct`,
 //! `MsiConfigureProduct`, the UI and log settings, and the product queries,
 //! over the msi-install crate.
 //!
 //! msi-install runs the install; this module gives it the package (read on
-//! the host through `MinwineMsi`, D887) and the machine (kernelbase's
+//! the host through `MinwineMsi`, D921) and the machine (kernelbase's
 //! registry and file calls), and the system properties and environment of
 //! the calling process.
 
@@ -83,14 +83,14 @@ const KEY_WOW64_64KEY: u32 = 0x100;
 const KEY_WOW64_32KEY: u32 = 0x200;
 
 /// The UI level `MsiSetInternalUI` set. minwine shows no installer UI:
-/// every level runs as `INSTALLUILEVEL_NONE` (D891).
+/// every level runs as `INSTALLUILEVEL_NONE` (D925).
 static UI_LEVEL: AtomicU32 = AtomicU32::new(INSTALLUILEVEL_DEFAULT);
 /// The log `MsiEnableLog` set: the file and whether to append.
 static LOG: SpinLock<Option<(Wide, bool)>> = SpinLock::new(None);
 /// An install is running in this process.
 static RUNNING: AtomicBool = AtomicBool::new(false);
 /// The running install's host package, 0 when none: a custom action's
-/// session reads it (D896).
+/// session reads it (D930).
 static PACKAGE: AtomicU64 = AtomicU64::new(0);
 /// The running install's log file handle while a custom action runs, 0
 /// otherwise.
@@ -922,7 +922,7 @@ const FOLDERS: &[(&str, &str, &str)] = &[
 ];
 
 /// The system properties (Learn, "Property Reference"), as run
-/// 49606840429 shows them for a per-machine install (D892).
+/// 49606840429 shows them for a per-machine install (D926).
 struct Properties {
     items: Vec<(&'static str, Bytes), H>,
 }
@@ -1002,7 +1002,7 @@ impl Properties {
         p.number("UILevel", INSTALLUILEVEL_NONE)?;
         p.number("SystemLanguageID", u32::from(k::GetSystemDefaultUILanguage()))?;
         p.number("UserLanguageID", k::GetUserDefaultLCID() & 0xFFFF)?;
-        // Every session has it, in-script ones too (run 49816191734, D901).
+        // Every session has it, in-script ones too (run 49816191734, D935).
         if let Some(sid) = user_sid() {
             p.items.push(("UserSID", sid));
         }
@@ -1106,7 +1106,7 @@ fn install_once(path: &[u16], command_line: &[u16]) -> u32 {
     };
     let mut machine = NtMachine::new();
     if level != INSTALLUILEVEL_NONE && level != INSTALLUILEVEL_DEFAULT {
-        machine.log("minwine: the installer UI is not shown; the install runs with no UI (D891)");
+        machine.log("minwine: the installer UI is not shown; the install runs with no UI (D925)");
     }
     if machine.file_info(as_str(&path8)).is_none() {
         return ERROR_FILE_NOT_FOUND;
@@ -1194,7 +1194,7 @@ fn configure(product: Option<Wide>, state: i32, extra: &[u16]) -> u32 {
     let line: &str = match state {
         INSTALLSTATE_ABSENT => "REMOVE=ALL",
         INSTALLSTATE_DEFAULT => "",
-        // Advertising and per-feature states are not done (D891).
+        // Advertising and per-feature states are not done (D925).
         _ => return ERROR_CALL_NOT_IMPLEMENTED,
     };
     let package = match query::local_package(&heap(), &mut machine, as_str(&code)) {
@@ -1220,7 +1220,7 @@ fn configure(product: Option<Wide>, state: i32, extra: &[u16]) -> u32 {
 /// INSTALLSTATE eInstallState)`: `INSTALLSTATE_ABSENT` removes the
 /// product through its cached package, `INSTALLSTATE_DEFAULT` runs the
 /// install again; the other states are `ERROR_CALL_NOT_IMPLEMENTED`
-/// (D891). An unknown product is `ERROR_UNKNOWN_PRODUCT` (run 49606840429).
+/// (D925). An unknown product is `ERROR_UNKNOWN_PRODUCT` (run 49606840429).
 pub extern "system" fn MsiConfigureProductW(product: u64, _level: i32, state: i32) -> u32 {
     configure(text::wide_in(product), state, &[])
 }
@@ -1249,7 +1249,7 @@ pub extern "system" fn MsiConfigureProductExA(product: u64, _level: i32, state: 
 /// `INSTALLUILEVEL MsiSetInternalUI(INSTALLUILEVEL dwUILevel, HWND
 /// *phWnd)`: the previous level; `INSTALLUILEVEL_NOCHANGE` for an invalid
 /// one (Learn). The level is kept, but every install runs with no UI
-/// (D891).
+/// (D925).
 pub extern "system" fn MsiSetInternalUI(level: u32, _window: u64) -> u32 {
     let base = level & !INSTALLUILEVEL_FLAGS;
     if base > INSTALLUILEVEL_FULL {
@@ -1330,7 +1330,7 @@ fn product_info(product: Option<Wide>, property: Option<Wide>, buf: u64, count: 
 
 /// `UINT MsiGetProductInfoW(LPCWSTR szProduct, LPCWSTR szAttribute,
 /// LPWSTR lpValueBuf, LPDWORD pcchValueBuf)`: a registered product's
-/// property (Learn; the layout of D892).
+/// property (Learn; the layout of D926).
 pub extern "system" fn MsiGetProductInfoW(product: u64, property: u64, buf: u64, count: u64) -> u32 {
     product_info(text::wide_in(product), text::wide_in(property), buf, count, false)
 }

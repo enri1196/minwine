@@ -1,6 +1,6 @@
 //! msiexec's command line (Learn, "Command-Line Options" and "Standard
 //! Installer Command-Line Options"), parsed for minwine's `msiexec.exe`
-//! (installer slice 3d, D893).
+//! (installer slice 3d, D927).
 //!
 //! The documented forms:
 //! - `/i` or `/package` and `/x` or `/uninstall`, each followed by a

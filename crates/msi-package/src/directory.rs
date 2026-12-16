@@ -1,4 +1,4 @@
-//! The Directory table resolved to target and source paths (D886).
+//! The Directory table resolved to target and source paths (D920).
 //!
 //! Rules, from Microsoft's documentation of the Directory table and of the
 //! `DefaultDir` column:

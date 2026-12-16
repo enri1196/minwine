@@ -601,7 +601,7 @@ pub enum NtRequest {
         return_length: Option<GuestPtr<u32>>,
     },
     /// `MinwineMsi(Handle, Operation, Input, InputLength, Output,
-    /// OutputLength, ReturnLength)` (M11, installer slice 3, D887,
+    /// OutputLength, ReturnLength)` (M11, installer slice 3, D921,
     /// `nt_types::msi`): as [`NtRequest::Http`], with
     /// `nt_types::msi::MAX_TRANSFER`. The handle is a host package id, not
     /// an NT handle.
@@ -1648,7 +1648,7 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
                 return_length: opt_out_ptr(a[6], 4)?,
             })
         }
-        // D887: msi.dll's package reads, the same checks as winhttp's.
+        // D921: msi.dll's package reads, the same checks as winhttp's.
         Sysno::MinwineMsi => {
             let max = nt_types::msi::MAX_TRANSFER;
             let (input, input_length) = (a[2], a[3] as u32);

@@ -1,4 +1,4 @@
-//! M11 installer slice 3a (D887): msi.dll's package reads through
+//! M11 installer slice 3a (D921): msi.dll's package reads through
 //! `MinwineMsi`. The operations themselves are `msi_package::service`'s
 //! and tested there; these tests cover the NT side: the decoder over mock
 //! memory, the file handles the guest passes for a package or a cabinet,

@@ -14,7 +14,7 @@
 //!   not repeated;
 //! - anything else is `REG_SZ`.
 //!
-//! Inferred, not stated (D891):
+//! Inferred, not stated (D925):
 //! - `#x` with an odd number of digits takes a leading 0; a non-hex digit
 //!   makes the row fail.
 //! - `#` with text that is not a decimal integer is a `REG_SZ` of the

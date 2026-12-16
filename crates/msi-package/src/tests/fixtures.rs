@@ -1,4 +1,4 @@
-//! The package of the conformance case `m11_msi_database` (D890), built
+//! The package of the conformance case `m11_msi_database` (D924), built
 //! here with the `msi` crate's writer and committed in the case's folder.
 //! `MSI_WRITE_FIXTURES=1 cargo test -p msi-package fixtures` writes it; a
 //! plain run fails when the committed file differs from what this builds.
@@ -224,7 +224,7 @@ pub(crate) fn fixture_guid(last: u8) -> String {
     format!("{{4D696E77-696E-4500-8000-0000000000{last:02X}}}")
 }
 
-/// The install fixture (D891): a per-machine x64 package that installs
+/// The install fixture (D925): a per-machine x64 package that installs
 /// files from an embedded cabinet, registry values of every Registry
 /// table form in the 64-bit and 32-bit views, and runs the engine's own
 /// custom action types (19, 35, 51), AppSearch's raw registry search, a
@@ -578,7 +578,7 @@ fn install_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/msi/install.msi")
 }
 
-/// The copy the m11_msi_install conformance case runs (D893).
+/// The copy the m11_msi_install conformance case runs (D927).
 fn install_case_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/conformance/m11_msi_install/install.msi")
 }
@@ -621,7 +621,7 @@ fn install_fixture_reads_back() {
     assert!(p.extract(&broken).is_err());
 }
 
-/// The custom action package (installer slice 4a, D896, D897): a per-machine
+/// The custom action package (installer slice 4a, D930, D931): a per-machine
 /// x64 package with no files, whose Binary row `CA` is our own 64-bit
 /// custom action DLL (`tests/fixtures/msi/ca64.dll`, built from
 /// `tests/guest-progs/m11_msi_ca.c`). Its execute sequence runs `Record`
@@ -730,7 +730,7 @@ pub(crate) fn ca_package() -> Vec<u8> {
             .iter()
             .map(|e| vec![s(&format!("Ca{e}")), i(1), s("CA"), s(e)])
             .chain(
-                // EXE actions (D898): types 2 (Binary), 50 (property), 34
+                // EXE actions (D932): types 2 (Binary), 50 (property), 34
                 // (directory), with the Continue (0x40) and Async (0x80)
                 // options.
                 [
@@ -743,7 +743,7 @@ pub(crate) fn ca_package() -> Vec<u8> {
                     ("ExeDirectory", 34, "TARGETDIR", "\"[CAEXE]\" mark Directory"),
                     ("ExeAsyncFail", 2 | 0x80, "EXE", "wait 500 exit 9"),
                     ("ExeAfter", 2, "EXE", "mark After"),
-                    // In-script actions (D900): 0x400 deferred, 0x100
+                    // In-script actions (D934): 0x400 deferred, 0x100
                     // rollback, 0x200 commit, 0x800 NoImpersonate, 0x2000
                     // HideTarget, 0x4000 TSAware. The DLL entries record
                     // under their CustomActionData, which a type 51 action
@@ -818,7 +818,7 @@ pub(crate) fn ca_package() -> Vec<u8> {
             ("ExeDirectory", Some("EXE"), 1770),
             ("ExeAsyncFail", Some("ASYNCFAIL"), 1780),
             ("ExeAfter", Some("ASYNCFAIL"), 1790),
-            // In-script actions (D900), each after the type 51 action that
+            // In-script actions (D934), each after the type 51 action that
             // sets its CustomActionData.
             ("SetRbOne", Some("DEFER"), 1800),
             ("RbOne", Some("DEFER"), 1801),
@@ -864,11 +864,11 @@ pub(crate) fn ca_package() -> Vec<u8> {
 
 /// The custom action DLL `ca_package` embeds.
 const CA_DLL: &[u8] = include_bytes!("../../../../tests/fixtures/msi/ca64.dll");
-/// The custom action EXE `ca_package` embeds (D898), built from
+/// The custom action EXE `ca_package` embeds (D932), built from
 /// tests/guest-progs/m11_msi_ca_exe.c.
 const CA_EXE: &[u8] = include_bytes!("../../../../tests/fixtures/msi/caexe64.exe");
 
-/// The copy the m11_msi_custom_action conformance case runs (D897).
+/// The copy the m11_msi_custom_action conformance case runs (D931).
 fn ca_case_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/conformance/m11_msi_custom_action/ca.msi")
 }

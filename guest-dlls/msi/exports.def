@@ -1,8 +1,8 @@
-; Exports of our msi.dll (M11, installer slices 3c and 3d, D887, D890,
-; D893): the read-only database API and the install API (MsiInstallProduct,
+; Exports of our msi.dll (M11, installer slices 3c and 3d, D921, D924,
+; D927): the read-only database API and the install API (MsiInstallProduct,
 ; MsiConfigureProduct, the UI and log settings, the product queries) from
-; Microsoft's documentation, over MinwineMsi (D889 for the SQL). Each at
-; Windows' ordinal (native run 49670324904, D897): custom action DLLs import
+; Microsoft's documentation, over MinwineMsi (D923 for the SQL). Each at
+; Windows' ordinal (native run 49670324904, D931): custom action DLLs import
 ; msi.dll by ordinal. Every other
 ; msi function is absent (D54): a fail-closed thunk for a static import,
 ; NULL from GetProcAddress.

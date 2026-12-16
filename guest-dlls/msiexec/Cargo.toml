@@ -1,6 +1,6 @@
 [package]
 name = "msiexec"
-description = "minwine's msiexec.exe (M11, installer slice 3d, D893): /i and /x of a package or a product code, the UI and log options and PROPERTY=VALUE pairs, parsed by msi_engine::msiexec and carried out through msi.dll's install API."
+description = "minwine's msiexec.exe (M11, installer slice 3d, D927): /i and /x of a package or a product code, the UI and log options and PROPERTY=VALUE pairs, parsed by msi_engine::msiexec and carried out through msi.dll's install API."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

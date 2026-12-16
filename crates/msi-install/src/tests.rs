@@ -1,7 +1,7 @@
 //! The install against a model of the machine: an in-memory registry with
 //! the 32-bit view of `HKLM\Software` under `WOW6432Node`, and an
 //! in-memory file system. The package is `tests/fixtures/msi/install.msi`
-//! (D891), read through msi-package.
+//! (D925), read through msi-package.
 
 use std::alloc::System;
 use std::collections::{BTreeMap, BTreeSet};
@@ -43,15 +43,15 @@ pub(crate) struct Fake {
     /// Writes to a path containing this text fail with access denied.
     pub fail_writes: Option<String>,
     pub log: StdVec<String>,
-    /// What a DLL custom action does (D896); `None` fails it.
+    /// What a DLL custom action does (D930); `None` fails it.
     pub dll: Option<Dll>,
-    /// Whether EXE custom actions start (D898); false fails them.
+    /// Whether EXE custom actions start (D932); false fails them.
     pub exe: bool,
     /// The processes started, in order.
     pub processes: StdVec<Process>,
 }
 
-/// A process an EXE custom action started (D898). Its exit code is the
+/// A process an EXE custom action started (D932). Its exit code is the
 /// number after `exit ` in its command line, else 0.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Process {
@@ -363,7 +363,7 @@ impl Fixture {
         let dirs = package.directories(&|_| None).expect("directories");
         let mut files = BTreeMap::new();
         for f in package.files(&dirs).expect("files") {
-            // broken.txt is not in the cabinet (D891).
+            // broken.txt is not in the cabinet (D925).
             if let Ok(mut got) = package.extract(core::slice::from_ref(&f)) {
                 let (k, b) = got.remove(0);
                 files.insert(k, b);
@@ -533,7 +533,7 @@ fn the_fixture_writes_its_registry_values() {
     assert_eq!(get("Related").as_deref(), Some(""));
     // Root -1 under ALLUSERS=1 is HKLM.
     assert_eq!(sz(&m, "Software\\MinwineFixture\\Auto", "Where").as_deref(), Some("1"));
-    // The "+" row creates its key; the "-" row creates nothing (D892).
+    // The "+" row creates its key; the "-" row creates nothing (D926).
     assert!(!m.has_key(Root::LocalMachine, "SOFTWARE\\MinwineFixture\\Owned", false));
     assert!(m.has_key(Root::LocalMachine, "SOFTWARE\\MinwineFixture\\Plus", false));
     // A component without msidbComponentAttributes64bit writes the

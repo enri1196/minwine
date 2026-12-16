@@ -590,7 +590,7 @@ impl Vfs {
             let name = match self.find(&dir, c)? {
                 Some(name) => name,
                 // A folder the System32 overlay lacks, from the prefix's own
-                // System32 (D894).
+                // System32 (D928).
                 None if i == 0 => {
                     let own =
                         self.prefix_system32(root, &components[..skip + 1]).ok_or(NtStatus::OBJECT_PATH_NOT_FOUND)?;
@@ -674,7 +674,7 @@ impl Vfs {
         };
         // Under the System32 overlay, a name the overlay lacks is the prefix's
         // own (D859), and a change to a name directly in System32 is made in
-        // the prefix's own System32, never in the overlay (D894): a new name
+        // the prefix's own System32, never in the overlay (D928): a new name
         // is created there, and the overlay's file is first copied there.
         let changes = mode.write || truncates || mode.keep_name;
         if (existing.is_none() || changes)
@@ -817,7 +817,7 @@ impl Vfs {
     }
 
     /// Copy the overlay's regular file `from_name` (in `from`) into the
-    /// prefix's System32 `to` as `name`, before an open changes it (D894):
+    /// prefix's System32 `to` as `name`, before an open changes it (D928):
     /// its bytes, or none when the open replaces them (`content` false). The
     /// copy is written under a private name and linked in, so another
     /// opener sees all of it or none; one already there is kept.
@@ -845,7 +845,7 @@ impl Vfs {
 
     /// The directory a rename or link to `components` makes its name in:
     /// the prefix's own System32 for a name directly in an overlaid
-    /// System32 (D894), else the walked parent. Without `replace`, a name
+    /// System32 (D928), else the walked parent. Without `replace`, a name
     /// the overlay has is a collision there too.
     fn target_parent(&self, root: Root, components: &[String], replace: bool) -> Result<File, NtStatus> {
         let Some((last, parents)) = components.split_last() else { return Err(NtStatus::ACCESS_DENIED) };
@@ -1014,7 +1014,7 @@ impl Vfs {
         let Some((last, parents)) = components.split_last().filter(|_| !self.overlay_root(*root, components)) else {
             return Err(NtStatus::ACCESS_DENIED);
         };
-        // The overlay's name, then the prefix's own System32 (D859, D894).
+        // The overlay's name, then the prefix's own System32 (D859, D928).
         let own = self.prefix_system32(*root, components);
         for parent in std::iter::once(self.walk(*root, parents)?).chain(own) {
             let Some(name) = self.find(&parent, last)? else { continue };
@@ -1257,7 +1257,7 @@ mod tests {
         assert_eq!(vfs.stat(&sys("mfc140u.dll")).unwrap().len(), 3);
         assert_eq!(vfs.stat(&sys("absent.dll")).unwrap_err(), NtStatus::OBJECT_NAME_NOT_FOUND);
         assert_eq!(vfs.open(&sys("absent.dll"), &mode(FILE_OPEN)).unwrap_err(), NtStatus::OBJECT_NAME_NOT_FOUND);
-        // A new file goes to the prefix (D894); so does a folder, and a
+        // A new file goes to the prefix (D928); so does a folder, and a
         // path below it is found there.
         vfs.open(&sys("new.txt"), &mode(FILE_CREATE)).unwrap();
         assert!(!d.join("sys32/new.txt").exists() && d.join("c/windows/system32/new.txt").is_file());
@@ -1288,7 +1288,7 @@ mod tests {
     }
 
     /// Under an overlay, every change to a name directly in System32 is made
-    /// in the prefix's own System32 and none in the overlay (D894); reads
+    /// in the prefix's own System32 and none in the overlay (D928); reads
     /// still find the overlay's file first (D859).
     #[test]
     fn changes_to_an_overlaid_system32_go_to_the_prefix() {

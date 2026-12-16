@@ -1578,7 +1578,7 @@ fn stores_hold_the_vc_runtime_key_at_the_dlls_version() {
     assert_eq!(k.value(&u("Installed")).unwrap().data, seed::dword(1));
 }
 
-/// Level 16 (D895): the system environment's `PROCESSOR_ARCHITECTURE`, in a
+/// Level 16 (D929): the system environment's `PROCESSOR_ARCHITECTURE`, in a
 /// new store and added to an older one without replacing a program's value.
 #[test]
 fn stores_hold_the_system_processor_architecture() {

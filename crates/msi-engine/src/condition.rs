@@ -24,7 +24,7 @@
 //! - A state symbol read where states are not available makes the whole
 //!   statement false (the Condition table's rule).
 //!
-//! Inferred, not stated (D888):
+//! Inferred, not stated (D922):
 //! - A value alone is true when it is a property or environment variable
 //!   with a non-empty value, a non-empty literal, or a non-zero integer or
 //!   state.

@@ -724,7 +724,7 @@ each DLL's `build.rs`.
 | uiautomationcore.dll (M11, D858) | `0x3FF8_4100_0000` |
 | cryptsp.dll (M11, D880) | `0x3FF8_4200_0000` |
 | imagehlp.dll (M11, D884) | `0x3FF8_4300_0000` |
-| msi.dll (M11, D890) | `0x3FF8_4400_0000` |
+| msi.dll (M11, D924) | `0x3FF8_4400_0000` |
 
 One guest program is built with the DLLs: `steam.exe` (M11, D837), with a
 preferred base of `0x1_4000_0000`, a program's usual base. It is a console
@@ -1015,7 +1015,7 @@ retain explicit C: development overlays. Under --system32, a name directly in
 `C:\Windows\System32` that the overlay lacks opens, stats and lists from the
 prefix's own `drive_c/Windows/System32`; the overlay wins for every name it
 has (D859). A change to a name directly in `C:\Windows\System32` is made in
-the prefix's own System32, never in the overlay (D894): a new file or folder
+the prefix's own System32, never in the overlay (D928): a new file or folder
 is created there; an overlay file opened for writing, superseding,
 overwriting or `DELETE` is first copied there; a rename or hard link to such
 a name lands there. A first folder below System32 the overlay lacks is
@@ -3509,7 +3509,7 @@ table logic is `pe_core::certificates`):
 - The handle's file pointer is put back before each call returns. The
   rest of imagehlp is absent (D54).
 
-## M11 msi.dll (D890)
+## M11 msi.dll (D924)
 
 A guest DLL at the base in the table above, over `176 MinwineMsi` (the
 section on msi.dll's package reads). It imports the heap functions from
@@ -3535,7 +3535,7 @@ The rest of msi is absent (D54).
   bits. A database holds its host package id. The package is closed on
   the host when the last handle that needs it closes: the database, a
   view, or a record with a stream field.
-- **Read-only** (D890). `szPersist` must be `MSIDBOPEN_READONLY`, with or
+- **Read-only** (D924). `szPersist` must be `MSIDBOPEN_READONLY`, with or
   without `MSIDBOPEN_PATCHFILE` (16 in the W form, 32 in the A form).
   Every write mode, and an output path, is `ERROR_CALL_NOT_IMPLEMENTED`
   with a log line. A file that does not open, or is no package, is
@@ -3548,7 +3548,7 @@ The rest of msi is absent (D54).
   `MsiRecordGetString` and `MsiSummaryInfoGetProperty` follow Learn's
   `ERROR_MORE_DATA` protocol.
 
-## M11 msi.dll's install API and msiexec.exe (D891, D892, D893)
+## M11 msi.dll's install API and msiexec.exe (D925, D926, D927)
 
 Slice 3d adds no NT call. The install runs in the calling process, over
 the package reads of `176 MinwineMsi` (COLUMNS, ROWS, FILE and SUMMARY)
@@ -3560,7 +3560,7 @@ information calls, which msi.dll now also imports.
   `MsiQueryProductState`, `MsiGetProductInfo`, `MsiEnumProducts`,
   `MsiEnumRelatedProducts`, and `MsiSetInternalUI` (one form). The session
   API (`MsiOpenPackage`, `MsiDoAction`) stays absent (D54).
-- **Registration** is D892's per-machine layout under
+- **Registration** is D926's per-machine layout under
   `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion` (`Uninstall`,
   `Installer\UserData\S-1-5-18`) and `HKLM\SOFTWARE\Classes\Installer`. The
   package is cached as `%WindowsFolder%Installer\<8 hex digits>.msi`. A
@@ -6011,9 +6011,9 @@ Two diagnostics, off unless minwine's host environment sets them.
   locale `GetThreadLocale` reads and `SetThreadLocale` writes. The loader
   sets it to 0x409 in every new TEB (`Teb::DEFAULT_LOCALE`).
 
-## M11 msi.dll's package reads (D887, D889, D890)
+## M11 msi.dll's package reads (D921, D923, D924)
 
-Installer slice 3 (D874, D886, D887): msi.dll runs an install in the
+Installer slice 3 (D874, D920, D921): msi.dll runs an install in the
 guest, and the host only reads the package, through `crates/msi-package`.
 The wire format is `nt_types::msi`; its values are minwine's own, and no
 Windows layout crosses. ntdll does not export the call: msi.dll enters
@@ -6054,7 +6054,7 @@ the gate directly, as winhttp does with `MinwineHttp`.
     lengths of the cabinet name and of the File key), the cabinet name,
     the key; the answer is STREAM's, for that file of the cabinet.
   - 8 CLOSE: the outcome alone. The package's views go with it.
-  - 9 PREPARE (D889): input the SQL of a view as the only string; a
+  - 9 PREPARE (D923): input the SQL of a view as the only string; a
     `ViewHeader` (16: the view id, from 1 per package and never reused;
     the number of `?` markers; the column count; 0), then a
     `ColumnRecord` and name per selected column. A query outside the

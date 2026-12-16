@@ -1,4 +1,4 @@
-# D888. msi-engine is no_std without alloc and follows the documented grammars, with inferred rules marked
+# D922. msi-engine is no_std without alloc and follows the documented grammars, with inferred rules marked
 
 - **Status:** active
 - **Recorded:** 2026-12-15
@@ -6,9 +6,9 @@
 - **Amended by:** —
 - **Superseded by:** —
 
-**Decision.** `crates/msi-engine`, sub-slice 3b of D887, is `no_std` without an allocator, like `rtl`, `inet` and `shell`. The guest msi.dll owns the package's rows, the properties and the feature and component states, in its own collections over the process heap (D682). The engine reads them through one trait, `Env` (properties, environment variables, state symbols, file paths and component directories). It writes text to a `Sink` and states into slices that the caller provides. Each grammar follows Microsoft's documentation of it. A rule the documentation does not state is marked *inferred* in the module that applies it, and is listed below so that 3c's conformance case and 3d's native probe can confirm or correct it.
+**Decision.** `crates/msi-engine`, sub-slice 3b of D921, is `no_std` without an allocator, like `rtl`, `inet` and `shell`. The guest msi.dll owns the package's rows, the properties and the feature and component states, in its own collections over the process heap (D682). The engine reads them through one trait, `Env` (properties, environment variables, state symbols, file paths and component directories). It writes text to a `Sink` and states into slices that the caller provides. Each grammar follows Microsoft's documentation of it. A rule the documentation does not state is marked *inferred* in the module that applies it, and is listed below so that 3c's conformance case and 3d's native probe can confirm or correct it.
 
-**Why no allocator.** D887 places the engine as guest DLLs use `pe-core` and `rtl`, and the shared crates are all `no_std` without `alloc`. A crate that allocated would need an allocator parameter on every type, or a global allocator, which D682 item 3 forbids outside bcrypt. Working over borrowed rows keeps the engine free of either. The costs are small:
+**Why no allocator.** D921 places the engine as guest DLLs use `pe-core` and `rtl`, and the shared crates are all `no_std` without `alloc`. A crate that allocated would need an allocator parameter on every type, or a global allocator, which D682 item 3 forbids outside bcrypt. Working over borrowed rows keeps the engine free of either. The costs are small:
 - directory paths are written on demand by walking up the parents, not stored;
 - a nested `[[name]]` resolves into a fixed 255-byte buffer;
 - sequence order is an insertion sort into the caller's index slice.
@@ -62,6 +62,6 @@ The `MsiEvaluateCondition` and `MsiFormatRecord` reference pages answered 404. T
 
 **Rules the engine does not apply yet, and refuses.** `REINSTALL`, `COMPADD*` and `FILEADD*` are `CostError::Unsupported`, so an install that sets one fails visibly (CLAUDE.md invariant 5). `NeverOverwrite` components need the files on disk, and are 3d's.
 
-**A difference with D886.** `msi-package`'s host reader inferred that a root's own name (`SourceDir`) starts its target path. The Directory table page says the root's target is `TARGETDIR`, or `ROOTDRIVE` when `TARGETDIR` is undefined. The engine follows the page. The reader's rule stays in the reader, which only the evidence checker uses, and is not the install's.
+**A difference with D920.** `msi-package`'s host reader inferred that a root's own name (`SourceDir`) starts its target path. The Directory table page says the root's target is `TARGETDIR`, or `ROOTDRIVE` when `TARGETDIR` is undefined. The engine follows the page. The reader's rule stays in the reader, which only the evidence checker uses, and is not the install's.
 
 **What this rules out.** The engine does not allocate, own state or call the host. It does not take rules from Wine's msi (D1). It does not guess silently: every inferred rule is listed here and marked in the code.

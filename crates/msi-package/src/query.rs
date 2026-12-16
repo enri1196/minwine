@@ -1,4 +1,4 @@
-//! Windows Installer SQL for `msi.dll`'s views (D889): a SELECT parsed by
+//! Windows Installer SQL for `msi.dll`'s views (D923): a SELECT parsed by
 //! `sqlparser`, checked against the package's tables, then run over their
 //! rows.
 //!

@@ -144,7 +144,7 @@ ret
 
 ## `msi/install.msi`
 
-Installer slice 3d's install fixture (D891): a per-machine x64 Windows
+Installer slice 3d's install fixture (D925): a per-machine x64 Windows
 Installer package with an embedded cabinet, Registry rows of every value
 form in both registry views, custom actions of types 19, 35 and 51, raw
 `RegLocator` searches, a launch condition and a detect-only `Upgrade` row.
@@ -153,4 +153,4 @@ form in both registry views, custom actions of types 19, 35 and 51, raw
 `cargo test -p msi-package` fails when the committed file differs. The
 native probe `tests/guest-progs/m11_msi_install_probe.c` installs it on
 Windows (`m11-three-games-windows.yml`). The same test writes and checks
-the copy the conformance case `m11_msi_install` runs (D893).
+the copy the conformance case `m11_msi_install` runs (D927).

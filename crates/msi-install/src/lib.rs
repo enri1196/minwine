@@ -1,4 +1,4 @@
-//! The Windows Installer install (M11, installer slice 3d, D887, D891).
+//! The Windows Installer install (M11, installer slice 3d, D921, D925).
 //!
 //! `no_std` with `alloc`, generic over the allocator: the guest msi.dll
 //! passes its process heap (D682), the host tests `std`'s `System`.
@@ -6,7 +6,7 @@
 //! machine through [`Machine`], which the guest implements over NT calls
 //! and the tests over a model of the registry and the file system. The
 //! grammars (conditions, formatted text, costing, the sequence order) are
-//! `msi-engine`'s (D888).
+//! `msi-engine`'s (D922).
 //!
 //! - [`session`]: the properties, the tables and the states, as
 //!   `msi_engine::Env` reads them;
@@ -19,7 +19,7 @@
 //! - [`version`]: the file versioning rules.
 //!
 //! An allocation that fails ends the process, as every `Vec` push does
-//! (D891).
+//! (D925).
 
 #![no_std]
 
@@ -242,7 +242,7 @@ pub trait Machine<A: Alloc> {
     /// One line of the install's log.
     fn log(&mut self, line: &str);
 
-    /// Run a DLL custom action (D896): load DLL `path`, call its export
+    /// Run a DLL custom action (D930): load DLL `path`, call its export
     /// `entry` as `UINT WINAPI entry(MSIHANDLE hInstall)` with a session
     /// handle over `state`, which the DLL reads and changes, and unload it.
     /// The entry's return, or the Windows error that kept it from running.
@@ -251,7 +251,7 @@ pub trait Machine<A: Alloc> {
         Err(ERROR_FUNCTION_FAILED)
     }
 
-    /// Start a process for an EXE custom action (D898): `command_line` as
+    /// Start a process for an EXE custom action (D932): `command_line` as
     /// `CreateProcessW` takes it, in `directory` (`None`: the installing
     /// process's current directory). A token for [`Machine::wait_process`]
     /// or [`Machine::release_process`], or the Windows error.

@@ -759,7 +759,7 @@ fn vc_runtime_entries() -> Vec<Entry> {
 /// `CurrentControlSet` links to.
 pub const SESSION_ENVIRONMENT: &str = r"SYSTEM\ControlSet001\Control\Session Manager\Environment";
 
-/// Level 16 (D895): the system environment's `PROCESSOR_ARCHITECTURE`,
+/// Level 16 (D929): the system environment's `PROCESSOR_ARCHITECTURE`,
 /// `AMD64` on every x64 Windows. An installer's AppSearch reads it with a
 /// `RegLocator` row: the Visual C++ runtime's `ARM64CHECK` and the
 /// `m11_msi_install` fixture's `ARCH`, which native run 49606840429 shows

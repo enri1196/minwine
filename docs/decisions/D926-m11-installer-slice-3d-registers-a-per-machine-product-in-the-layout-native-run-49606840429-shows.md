@@ -1,4 +1,4 @@
-# D892. M11 installer slice 3d registers a per-machine product in the layout native run 49606840429 shows
+# D926. M11 installer slice 3d registers a per-machine product in the layout native run 49606840429 shows
 
 - **Status:** active
 - **Recorded:** 2026-12-15
@@ -6,9 +6,9 @@
 - **Amended by:** —
 - **Superseded by:** —
 
-**Decision.** minwine's install writes and removes a product's registration in the layout that native run 49606840429 of `m11_msi_install_probe` recorded on Windows Server 2025. minwine's product queries read that layout. D891 required this run before any registration code. The user approved the run on 2026-12-15, and its output is filed unedited in `docs/m11-evidence/msi-install/run-49606840429/`. Only a per-machine install (`ALLUSERS` 1, or 2) is registered. The run observed no per-user install, so a per-user install fails at its first registration action with 1603 and a log line, until a run observes one.
+**Decision.** minwine's install writes and removes a product's registration in the layout that native run 49606840429 of `m11_msi_install_probe` recorded on Windows Server 2025. minwine's product queries read that layout. D925 required this run before any registration code. The user approved the run on 2026-12-15, and its output is filed unedited in `docs/m11-evidence/msi-install/run-49606840429/`. Only a per-machine install (`ALLUSERS` 1, or 2) is registered. The run observed no per-user install, so a per-user install fails at its first registration action with 1603 and a log line, until a run observes one.
 
-The run is also the evidence for the rest of slice 3d's behaviour. Where it shows a rule that D891 left open, the rule is recorded here.
+The run is also the evidence for the rest of slice 3d's behaviour. Where it shows a rule that D925 left open, the rule is recorded here.
 
 ## Forms
 

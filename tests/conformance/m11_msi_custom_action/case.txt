@@ -1,4 +1,4 @@
-# M11, installer slice 4a (D896, D897), self-checking
+# M11, installer slice 4a (D930, D931), self-checking
 # (tests/guest-progs/m11_msi_custom_action.c): DLL custom actions (type 1)
 # from ca.msi's Binary table, our own 64-bit DLL built from
 # tests/guest-progs/m11_msi_ca.c and committed as tests/fixtures/msi/ca64.dll.
@@ -7,15 +7,15 @@
 # return codes (success, ERROR_NO_MORE_ITEMS, ERROR_INSTALL_FAILURE) and
 # the session API the DLL calls: MsiGetProperty, MsiSetProperty,
 # MsiGetMode, MsiGetLanguage, MsiGetActiveDatabase with a view, and
-# MsiProcessMessage. Slice 4b (D898) adds EXE custom actions: our own
+# MsiProcessMessage. Slice 4b (D932) adds EXE custom actions: our own
 # 64-bit EXE (tests/guest-progs/m11_msi_ca_exe.c, committed as
 # tests/fixtures/msi/caexe64.exe) from the Binary table (type 2) and, staged
 # beside the checker, by path (types 34 and 50); the Continue and Async
-# options. Slice 4c (D900, D901) adds deferred, rollback and commit
+# options. Slice 4c (D934, D935) adds deferred, rollback and commit
 # actions, run from the install script, and their sessions. Native
 # evidence: docs/m11-evidence/msi-custom-action/run-49793174197 (all 22
-# checks pass on Windows Server 2025; D899 from runs 49785920533 and
-# 49789757277), run-49816191734 (slice 4c's probe, D901) and
+# checks pass on Windows Server 2025; D933 from runs 49785920533 and
+# 49789757277), run-49816191734 (slice 4c's probe, D935) and
 # run-49822832112 (all 52 checks pass, closing 4c). No golden:
 # Wine was not run as the oracle.
 exe = m11_msi_custom_action.exe

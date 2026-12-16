@@ -1,4 +1,4 @@
-//! The session handle a DLL custom action gets (installer slice 4a, D896),
+//! The session handle a DLL custom action gets (installer slice 4a, D930),
 //! and the functions it calls on it, from Microsoft's documentation of each.
 //!
 //! While the action runs, the install's state (its properties, tables and
@@ -101,7 +101,7 @@ fn set_property(h: u32, name: Option<Wide>, value: Option<Wide>) -> u32 {
         return ERROR_INVALID_PARAMETER;
     }
     // An in-script action's session takes no property: 6 in run
-    // 49816191734 (D901).
+    // 49816191734 (D935).
     with_state(h, |s| {
         if s.deferred.is_some() {
             return ERROR_INVALID_HANDLE;
@@ -114,7 +114,7 @@ fn set_property(h: u32, name: Option<Wide>, value: Option<Wide>) -> u32 {
 
 /// `UINT MsiSetPropertyW(MSIHANDLE hInstall, LPCWSTR szName, LPCWSTR
 /// szValue)`: set the property; an empty or NULL value removes it (Learn).
-/// `ERROR_INVALID_HANDLE` in an in-script action's session (D901).
+/// `ERROR_INVALID_HANDLE` in an in-script action's session (D935).
 pub extern "system" fn MsiSetPropertyW(h: u32, name: u64, value: u64) -> u32 {
     set_property(h, text::wide_in(name), text::wide_in(value))
 }
@@ -127,7 +127,7 @@ pub extern "system" fn MsiSetPropertyA(h: u32, name: u64, value: u64) -> u32 {
 /// `MSIHANDLE MsiGetActiveDatabase(MSIHANDLE hInstall)`: a read-only
 /// database handle over the session's package; 0 for a handle that is not
 /// a session (Learn), and for an in-script action's session (run
-/// 49816191734, D901).
+/// 49816191734, D935).
 pub extern "system" fn MsiGetActiveDatabase(h: u32) -> u32 {
     let package = with(h, |o| match o {
         Object::Session { package, state } if !state.as_ref().is_some_and(|s| s.deferred.is_some()) => Some(*package),
@@ -145,7 +145,7 @@ pub extern "system" fn MsiGetActiveDatabase(h: u32) -> u32 {
 /// commit; rollback is enabled; logging is reported off (inferred: the
 /// log belongs to the install, not the action). Maintenance is "the
 /// product is installed". An in-script action's session answers TRUE only
-/// for its own mode: SCHEDULED, ROLLBACK or COMMIT (Learn, D900).
+/// for its own mode: SCHEDULED, ROLLBACK or COMMIT (Learn, D934).
 pub extern "system" fn MsiGetMode(h: u32, mode: u32) -> u32 {
     with_state(h, |s| {
         if let Some(d) = s.deferred {
@@ -176,7 +176,7 @@ const MSIRUNMODE_COMMIT: u32 = 18;
 
 /// `LANGID MsiGetLanguage(MSIHANDLE hInstall)`: `ProductLanguage`, or in
 /// an in-script action's session the product's language it was given
-/// (D900); 0 for a handle that is not a session (Learn).
+/// (D934); 0 for a handle that is not a session (Learn).
 pub extern "system" fn MsiGetLanguage(h: u32) -> u16 {
     with_state(h, |s| match s.deferred {
         Some(d) => d.language,
@@ -258,7 +258,7 @@ fn format_record(h: u32, record: u32, buf: u64, count: u64, ansi: bool) -> u32 {
         return ERROR_INVALID_PARAMETER;
     }
     // In an in-script action's session Windows gives nothing back and
-    // returns 6 (runs 49816191734 and 49822832112, D901).
+    // returns 6 (runs 49816191734 and 49822832112, D935).
     if with_state(h, |s| s.deferred.is_some()) == Some(true) {
         return ERROR_INVALID_HANDLE;
     }
@@ -284,7 +284,7 @@ pub extern "system" fn MsiFormatRecordA(h: u32, record: u32, buf: u64, count: u6
 /// `int MsiProcessMessage(MSIHANDLE hInstall, INSTALLMESSAGE eMessageType,
 /// MSIHANDLE hRecord)`: the formatted record goes to the install's log,
 /// and the answer is 0, no action taken: under minwine no UI answers
-/// (D896, inferred). -1 for a handle that is not a session (Learn).
+/// (D930, inferred). -1 for a handle that is not a session (Learn).
 pub extern "system" fn MsiProcessMessage(h: u32, _kind: u32, record: u32) -> i32 {
     if with_state(h, |_| ()).is_none() {
         return -1;

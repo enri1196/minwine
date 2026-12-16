@@ -1,9 +1,9 @@
 //! DLL and EXE custom actions. DLL actions, types 1 (a DLL in the Binary
 //! table) and 17 (a DLL the install put in place), run in the installing
-//! process (installer slice 4a, D896): the machine loads the DLL and calls
+//! process (installer slice 4a, D930): the machine loads the DLL and calls
 //! its entry point with a session handle over the install's properties.
 //! EXE actions, types 2, 18, 34 and 50, run as child processes (slice 4b,
-//! D898). This module finds the program, places a Binary row's bytes in a
+//! D932). This module finds the program, places a Binary row's bytes in a
 //! temporary file, builds the command line and maps the return as
 //! Microsoft documents for custom actions.
 
@@ -143,7 +143,7 @@ pub(crate) fn dll<A: Alloc>(
 }
 
 /// Run EXE custom action `name` of base type `base` (2, 18, 34 or 50,
-/// D898) with type bits `options` (Continue, Async).
+/// D932) with type bits `options` (Continue, Async).
 pub(crate) fn exe<A: Alloc>(
     s: &mut Session<'_, A>,
     name: &str,
@@ -193,7 +193,7 @@ pub(crate) fn exe<A: Alloc>(
     };
     if directory.is_none() {
         // Windows runs them in System32, the installer service's current
-        // directory (D899, run 49789757277).
+        // directory (D933, run 49789757277).
         let system = s.state.get("System64Folder");
         if !system.is_empty() {
             directory = Some(text(&a, system));
@@ -215,7 +215,7 @@ pub(crate) fn exe<A: Alloc>(
     if options & CA_ASYNC != 0 {
         if ignore {
             // 0xC0: never waited for; a type 2 file stays, the program may
-            // still run from it (D898).
+            // still run from it (D932).
             s.machine.release_process(process);
             s.log(&["custom action ", name, ": started, not waited for"]);
         } else {
@@ -229,7 +229,7 @@ pub(crate) fn exe<A: Alloc>(
 }
 
 /// An EXE action's process has ended with `result`: delete its temporary
-/// file and map its exit code (D898).
+/// file and map its exit code (D932).
 fn exited<A: Alloc>(
     s: &mut Session<'_, A>,
     name: &str,
@@ -255,8 +255,8 @@ fn exited<A: Alloc>(
     }
 }
 
-/// Wait for the asynchronous EXE actions the sequence started (D898).
-/// Their exit codes are logged and ignored, as Windows does (D899).
+/// Wait for the asynchronous EXE actions the sequence started (D932).
+/// Their exit codes are logged and ignored, as Windows does (D933).
 pub(crate) fn wait_pending<A: Alloc>(s: &mut Session<'_, A>) {
     let a = s.state.a.clone();
     let pending = core::mem::replace(&mut s.pending, alloc::vec::Vec::new_in(a));

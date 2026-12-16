@@ -1178,7 +1178,7 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   with the errors Windows gave in native runs 48995863837 and 49113584341
   (a table that does not end the file is `ERROR_BAD_EXE_FORMAT`). The rest
   of imagehlp is absent.
-- `msi.dll` (M11, installer slice 3c, D887, D889, D890), a guest DLL with
+- `msi.dll` (M11, installer slice 3c, D921, D923, D924), a guest DLL with
   the read-only database API over `MinwineMsi`: `MsiOpenDatabase`
   (`MSIDBOPEN_READONLY`; write modes `ERROR_CALL_NOT_IMPLEMENTED`), views
   (`MsiDatabaseOpenView`, `MsiViewExecute` with `?` markers,
@@ -1188,8 +1188,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `ERROR_MORE_DATA` protocol, streams read in parts), primary keys and
   summary information, W and A. Self-checking case `m11_msi_database` on
   a package `cargo test -p msi-package fixtures` builds.
-- The Windows Installer install (M11, installer slice 3d, D891, D892,
-  D893): `msi-install` runs the execute sequence's standard actions as a
+- The Windows Installer install (M11, installer slice 3d, D925, D926,
+  D927): `msi-install` runs the execute sequence's standard actions as a
   script with rollback, in the calling process; msi.dll exports
   `MsiInstallProduct`, `MsiConfigureProduct(Ex)`, `MsiSetInternalUI`,
   `MsiEnableLog`, `MsiQueryProductState`, `MsiGetProductInfo`,
@@ -1198,15 +1198,15 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   Per-machine registration in the layout native run 49606840429 shows.
   Self-checking case `m11_msi_install`, with `msiexec /i ... /quiet`. No UI,
   per-user installs, patches or custom-action DLLs.
-- The MSI engine's exit (M11, installer slice 3e, D895): the Visual C++
+- The MSI engine's exit (M11, installer slice 3e, D929): the Visual C++
   runtime's `vc_runtimeMinimum_x64.msi` installs, repeats and uninstalls
   under `msiexec /quiet` (`NOVSUI=1`, as its bundle passes; the uninstall
   needs `IGNOREDEPENDENCIES=ALL` while DLL custom actions do not run).
   Hand run with 84 checks, `docs/m11-evidence/msi-engine/`. Under the
   System32 overlay, writes to `C:\Windows\System32` go to the prefix's own
-  System32 (D894). Registry seed level 16: the system environment's
+  System32 (D928). Registry seed level 16: the system environment's
   `PROCESSOR_ARCHITECTURE`.
-- DLL custom actions (M11, installer slice 4a, D896, D897): types 1 and 17
+- DLL custom actions (M11, installer slice 4a, D930, D931): types 1 and 17
   run in the installing process with a session handle (`MsiGetProperty`,
   `MsiSetProperty`, `MsiGetMode`, `MsiGetLanguage`, `MsiGetActiveDatabase`,
   `MsiProcessMessage`, `MsiFormatRecord`, `MsiEvaluateCondition`), and
@@ -1215,14 +1215,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `m11_msi_custom_action`, on our own 64-bit DLL. A 32-bit custom action
   DLL fails visibly (error 193) until WoW64: so does the Visual C++
   package's WixDependencyCheck.
-- EXE custom actions (M11, installer slice 4b, D898): types 2, 18, 34 and 50
+- EXE custom actions (M11, installer slice 4b, D932): types 2, 18, 34 and 50
   run as child processes through `CreateProcessW`. A nonzero exit code fails
   the install unless Continue is set. Types 2, 18 and 50 run in System32, as on
-  Windows (D899). Async actions are waited for when their sequence ends, with
-  their exit codes ignored (D899). Async with Continue is not waited for. Case
+  Windows (D933). Async actions are waited for when their sequence ends, with
+  their exit codes ignored (D933). Async with Continue is not waited for. Case
   `m11_msi_custom_action` runs our own 64-bit EXE through types 2, 34 and 50.
   Type 18 is covered by unit tests only.
-- In-script custom actions (M11, installer slice 4c, D900, D901): deferred,
+- In-script custom actions (M11, installer slice 4c, D934, D935): deferred,
   rollback and commit actions of the DLL and EXE types are queued in the
   install script with the `CustomActionData` and command line of their
   scheduling. Deferred ones run in script order in `InstallFinalize`.

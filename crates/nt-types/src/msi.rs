@@ -1,10 +1,10 @@
-//! msi.dll's private call (installer slice 3, D887):
+//! msi.dll's private call (installer slice 3, D921):
 //! `MinwineMsi(Handle, Operation, Input, InputLength, Output,
 //! OutputLength, ReturnLength)`, syscall 176, broker class.
 //!
 //! msi.dll runs the install (conditions, properties, the sequence, the
 //! file and registry writes) in the guest. The host only reads packages,
-//! through `crates/msi-package` (D886): one host object per open package.
+//! through `crates/msi-package` (D920): one host object per open package.
 //! The values here are minwine's own; no Windows layout crosses.
 //!
 //! - `Handle` is a host package id ([`op::OPEN`] returns one), or 0 for
@@ -64,7 +64,7 @@ pub mod op {
     /// Output [`super::Outcome`]. The id is not reused. The package's
     /// views go with it.
     pub const CLOSE: u32 = 8;
-    /// Prepare a view (D889, D890). Input the SQL as the only string.
+    /// Prepare a view (D923, D924). Input the SQL as the only string.
     /// Output [`super::Outcome`]; with [`super::reason::OK`],
     /// [`super::ViewHeader`], then `count` [`super::ColumnRecord`] records
     /// (each followed by the column's name), the selected columns in
@@ -103,9 +103,9 @@ pub mod reason {
     pub const CORRUPT: u32 = 5;
     /// A cabinet the reader refuses: spanned, or compressed with a method
     /// other than none or MSZIP (D885); or a view whose result passes the
-    /// host's row limit (D889).
+    /// host's row limit (D923).
     pub const UNSUPPORTED: u32 = 6;
-    /// A query outside the documented SELECT form (D889); the
+    /// A query outside the documented SELECT form (D923); the
     /// [`super::Outcome::detail`] is a [`super::bad_query`] value.
     pub const BAD_QUERY: u32 = 7;
 }

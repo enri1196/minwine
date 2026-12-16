@@ -1,4 +1,4 @@
-//! The product queries over the registration (D891, D892):
+//! The product queries over the registration (D925, D926):
 //! `MsiQueryProductState`, `MsiGetProductInfo`, `MsiEnumProducts` and
 //! `MsiEnumRelatedProducts`.
 

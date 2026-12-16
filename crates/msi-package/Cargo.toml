@@ -1,6 +1,6 @@
 [package]
 name = "msi-package"
-description = "Windows Installer packages (installer slice 2 of D874, D886): the summary flags, the Property and other tables, the Directory table resolved to target and source paths, the files joined with their components and media, and the bytes of files in embedded cabinets; the host side of msi.dll's MinwineMsi call (D887) and the SQL of its views (D889). Host-only, safe code; the install engine is slice 3's."
+description = "Windows Installer packages (installer slice 2 of D874, D920): the summary flags, the Property and other tables, the Directory table resolved to target and source paths, the files joined with their components and media, and the bytes of files in embedded cabinets; the host side of msi.dll's MinwineMsi call (D921) and the SQL of its views (D923). Host-only, safe code; the install engine is slice 3's."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -175,7 +175,7 @@ The host's Vulkan loader, `libvulkan.so.1`, is not linked: `sys` opens it
 with `dlopen` at the first Vulkan call (D754), so a host without it runs
 everything but Vulkan.
 
-## 1i. MSI packages (D885, D886)
+## 1i. MSI packages (D885, D920)
 
 | Crate | Version | Source and identity | Licence | Consumer | Notes |
 |---|---|---|---|---|---|
@@ -203,20 +203,20 @@ are never built here.
 
 The `unsafe` counts are the lines of each crate's `src/` that contain the
 word, at these versions. `msi` and `cfb` have none. D885 expected `cfb` 0.17; `msi` 0.11.1
-requires 0.16 (D886).
+requires 0.16 (D920).
 
-## 1j. MSI SQL (D889)
+## 1j. MSI SQL (D923)
 
 | Crate | Version | Source and identity | Licence | Consumer | Notes |
 |---|---|---|---|---|---|
-| `sqlparser` | 0.64.0 (`=0.64.0`, `default-features = false`, `features = ["std"]`) | crates.io; crate SHA-256 `92e0d273b4f8ddd14a35ed36862acbc9cc96cec578e36ee1881a9d42e0e0f2c8` | Apache-2.0 | `crates/msi-package`, so the host only (never a guest DLL) | Parses the SELECT of an `msi.dll` view with `GenericDialect`; `msi-package`'s `query` module evaluates it over the package's tables (D889). Its manifest forbids `unsafe_code` and its `src/` has no `unsafe`. The default `recursive-protection` feature (the `recursive` and `stacker` crates) is off; the parser's recursion limit bounds depth. |
+| `sqlparser` | 0.64.0 (`=0.64.0`, `default-features = false`, `features = ["std"]`) | crates.io; crate SHA-256 `92e0d273b4f8ddd14a35ed36862acbc9cc96cec578e36ee1881a9d42e0e0f2c8` | Apache-2.0 | `crates/msi-package`, so the host only (never a guest DLL) | Parses the SELECT of an `msi.dll` view with `GenericDialect`; `msi-package`'s `query` module evaluates it over the package's tables (D923). Its manifest forbids `unsafe_code` and its `src/` has no `unsafe`. The default `recursive-protection` feature (the `recursive` and `stacker` crates) is off; the parser's recursion limit bounds depth. |
 
 Its one dependency, `log` 0.4.34 (crate SHA-256 in `Cargo.lock`), was already in `Cargo.lock`, so
 the closure adds one package.
 
 `uuid` 1.29.3 (§1i, already in the `msi` closure) is also a direct dev-dependency of
 `msi-package`, pinned `=1.29.3` with no default features: the install fixture's package code
-goes through `SummaryInfo::set_uuid` (D891). It adds no package to `Cargo.lock`.
+goes through `SummaryInfo::set_uuid` (D925). It adds no package to `Cargo.lock`.
 
 ## 1e. CI-only test inputs (D477, D511)
 

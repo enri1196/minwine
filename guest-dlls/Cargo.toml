@@ -47,7 +47,7 @@ xaudio2 = { path = "../crates/xaudio2" }
 dxbc = { path = "../crates/dxbc" }
 cng = { path = "../crates/cng" }
 certs = { path = "../crates/certs" }
-# The Windows Installer install (D891), no_std over msi.dll's process heap.
+# The Windows Installer install (D925), no_std over msi.dll's process heap.
 msi-install = { path = "../crates/msi-install" }
 msi-engine = { path = "../crates/msi-engine" }
 winsock = { path = "../crates/winsock" }

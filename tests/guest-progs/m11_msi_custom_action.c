@@ -1,7 +1,7 @@
 // level: crt
 // link: msi advapi32
 //
-// M11 installer slice 4a (D896, D897), self-checking: DLL custom actions
+// M11 installer slice 4a (D930, D931), self-checking: DLL custom actions
 // (type 1) from ca.msi's Binary table, our own 64-bit DLL
 // (tests/guest-progs/m11_msi_ca.c, embedded as tests/fixtures/msi/ca64.dll).
 // MsiInstallProductW under INSTALLUILEVEL_NONE:
@@ -17,7 +17,7 @@
 //           (MsiGetLanguage, ProductLanguage), PropertyRows (the 6 rows of
 //           the Property table through MsiGetActiveDatabase and a view)
 //
-// Slice 4b (D898) adds EXE custom actions running our own 64-bit EXE
+// Slice 4b (D932) adds EXE custom actions running our own 64-bit EXE
 // (tests/guest-progs/m11_msi_ca_exe.c, in the Binary table as
 // tests/fixtures/msi/caexe64.exe, and by path as m11_msi_ca_exe.exe beside
 // this program, property CAEXE). The EXE writes Exe<Name> and Exe<Name>Dir
@@ -27,12 +27,12 @@
 //              waited for at the sequence's end (Async, after an 8 s wait),
 //              Async+Continue not waited for (NoWait, after 30 s, exit 7),
 //              type 50 (Property), type 34 in TARGETDIR, set to the Windows
-//              directory (Directory); types 2 and 50 run in System32 (D899)
+//              directory (Directory); types 2 and 50 run in System32 (D933)
 //   exe-fail   EXEFAIL=1: type 2 exits with 3: 1603
 //   async-fail ASYNCFAIL=1: an Async action exits with 9 after the next
-//              action ran: ignored, the install succeeds (D899)
+//              action ran: ignored, the install succeeds (D933)
 //
-// Slice 4c (D900) adds in-script actions: the DLL's Deferred entries record
+// Slice 4c (D934) adds in-script actions: the DLL's Deferred entries record
 // under their CustomActionData what the session gives and their place in
 // the order of the recording actions:
 //
@@ -43,7 +43,7 @@
 //   deferfail  a deferred action fails: 1603, the rollback actions written
 //              before it run, the later one and the commit action do not
 //
-// and, from run 49816191734 (D901): MsiSetProperty fails there, no
+// and, from run 49816191734 (D935): MsiSetProperty fails there, no
 // database handle, MsiFormatRecord gives nothing (its return printed),
 // UserSID in every session, no ProductCode or language in a commit action,
 // rollback in reverse order, every rollback action after a failing commit
@@ -54,7 +54,7 @@
 //
 // The package registers no product. The checks follow Microsoft's
 // documentation of custom action return values and of each function, as
-// corrected by native runs (D899); all pass in run 49793174197.
+// corrected by native runs (D933); all pass in run 49793174197.
 // If the skip install fails, its return and the failing lines of its
 // Windows Installer log are printed, paths as <path>.
 // Each check prints "check <id> pass|fail"; the program exits 1 if any
@@ -135,7 +135,7 @@ static void why(const WCHAR *path) {
     }
 }
 
-// ---- slice 4c (D900): in-script actions ----------------------------------
+// ---- slice 4c (D934): in-script actions ----------------------------------
 
 #define ABSENT 0xFFFFFFFF
 // MSIRUNMODE_SCHEDULED, _ROLLBACK and _COMMIT as bits of <name>Mode.
@@ -213,7 +213,7 @@ static void in_script(const WCHAR *exe, const WCHAR *windows, const WCHAR *cwd, 
                       const WCHAR *temp, const WCHAR *exedir) {
     // A deferred action runs from the script, after every immediate action,
     // with the CustomActionData of its scheduling; commit actions run after
-    // the script, rollback actions do not run (Learn, D900).
+    // the script, rollback actions do not run (Learn, D934).
     check(install("defer", L"DEFER=1", ERROR_SUCCESS) == ERROR_SUCCESS, "defer-succeeds");
     report("defer");
     check(dword(L"Immediate") == 1 && dword(L"DefOne") == 2 && dword(L"DefTwo") == 3, "defer-after-immediate-actions");
@@ -231,7 +231,7 @@ static void in_script(const WCHAR *exe, const WCHAR *windows, const WCHAR *cwd, 
     check(field(L"DefOne", L"Product") == 1, "defer-product-code");
     check(field(L"DefOne", L"NameLength") == 0, "defer-other-property-empty");
     check(field(L"DefOne", L"Language") == 1033, "defer-language");
-    // Run 49816191734 (D901).
+    // Run 49816191734 (D935).
     check(field(L"DefOne", L"Set") == ERROR_INVALID_HANDLE && field(L"DefOne", L"SetBack") == 0 &&
               field(L"CmOne", L"Set") == ERROR_INVALID_HANDLE,
           "defer-set-property-fails");
@@ -242,7 +242,7 @@ static void in_script(const WCHAR *exe, const WCHAR *windows, const WCHAR *cwd, 
     check(field(L"CmOne", L"Product") == 0 && field(L"CmOne", L"Language") == 0, "commit-no-product-code-or-language");
 
     // A failing deferred action: rollback actions written before it run,
-    // the one after it and the commit action do not (Learn, D900).
+    // the one after it and the commit action do not (Learn, D934).
     check(install("deferfail", L"DEFER=1 DEFERFAIL=1", ERROR_INSTALL_FAILURE) == ERROR_INSTALL_FAILURE,
           "deferfail-1603");
     report("deferfail");
@@ -257,7 +257,7 @@ static void in_script(const WCHAR *exe, const WCHAR *windows, const WCHAR *cwd, 
           "deferfail-rollback-reverse-order");
 
     // A failing commit action: 1603, every rollback action written so far
-    // runs, in reverse order (run 49816191734, D901).
+    // runs, in reverse order (run 49816191734, D935).
     check(install("commitfail", L"DEFER=1 COMMITFAIL=1", ERROR_INSTALL_FAILURE) == ERROR_INSTALL_FAILURE,
           "commitfail-1603");
     report("commitfail");
@@ -265,13 +265,13 @@ static void in_script(const WCHAR *exe, const WCHAR *windows, const WCHAR *cwd, 
     check(commit_failed != ABSENT && dword(L"CmOne") < commit_failed && dword(L"RbLate") == commit_failed + 1 &&
               dword(L"RbTwo") == commit_failed + 2 && dword(L"RbOne") == commit_failed + 3,
           "commitfail-every-rollback-action-runs");
-    // ERROR_NO_MORE_ITEMS ends the script with success (D901).
+    // ERROR_NO_MORE_ITEMS ends the script with success (D935).
     check(install("deferskip", L"DEFERSKIP=1", ERROR_SUCCESS) == ERROR_SUCCESS, "deferskip-succeeds");
     report("deferskip");
     check(dword(L"DefSkip") != ABSENT && dword(L"DefAfterSkip") == ABSENT, "deferskip-rest-of-script-skipped");
     WCHAR command[3 * MAX_PATH];
     swprintf(command, 3 * MAX_PATH, L"DEFEREXE=1 CAEXE=\"%ls\" TARGETDIR=\"%ls\"", exe, windows);
-    // The Target is formatted when the action is scheduled (D901).
+    // The Target is formatted when the action is scheduled (D935).
     check(install("deferexe", command, ERROR_SUCCESS) == ERROR_SUCCESS && dword(L"ExeDefExe") == 1 &&
               same_dir(L"ExeDefExeDir", windows),
           "deferexe-target-formatted-when-scheduled");
@@ -283,14 +283,14 @@ static void in_script(const WCHAR *exe, const WCHAR *windows, const WCHAR *cwd, 
           "deferprop-runs-in-system32");
     printf("deferprop ran %lu directory %s\n", dword(L"ExeDefProp"),
            where(L"ExeDefPropDir", cwd, system, windows, temp, exedir));
-    // An asynchronous deferred EXE is waited for (D901).
+    // An asynchronous deferred EXE is waited for (D935).
     check(install("deferasync", L"DEFERASYNC=1", ERROR_SUCCESS) == ERROR_SUCCESS && dword(L"ExeDefAsync") == 1,
           "deferasync-waited-for");
     printf("deferasync ran-at-return %lu\n", dword(L"ExeDefAsync"));
     int waited = 0;
     while (dword(L"ExeDefAsync") != 1 && waited < 10000) Sleep(100), waited += 100;
     printf("deferasync ran-within-10s %lu\n", dword(L"ExeDefAsync"));
-    // After InstallFinalize: error 2762, 1603 (D901).
+    // After InstallFinalize: error 2762, 1603 (D935).
     check(install("deferout", L"DEFEROUT=1", ERROR_INSTALL_FAILURE) == ERROR_INSTALL_FAILURE && dword(L"DefOut") == ABSENT,
           "deferout-1603");
     report("deferout");
@@ -323,7 +323,7 @@ int main(void) {
     check(dword(L"PropertyRows") == 6, "run-active-database");
     check(MsiQueryProductStateW(L"{4D696E77-696E-4500-8000-0000000000C1}") == INSTALLSTATE_UNKNOWN, "run-no-registration");
 
-    // EXE actions (D898): the EXE beside this program, by path.
+    // EXE actions (D932): the EXE beside this program, by path.
     WCHAR exe[MAX_PATH], windows[MAX_PATH], cwd[MAX_PATH], command[3 * MAX_PATH];
     DWORD n = GetModuleFileNameW(NULL, exe, MAX_PATH);
     while (n && exe[n - 1] != L'\\') n--;
@@ -337,7 +337,7 @@ int main(void) {
     WCHAR system[MAX_PATH], temp[MAX_PATH], exedir[MAX_PATH];
     GetSystemDirectoryW(system, MAX_PATH);
     check(same_dir(L"ExeRunDir", system) && same_dir(L"ExePropertyDir", system), "exe-runs-in-system32");
-    // Where each EXE ran, as a relation to known folders (D898 observation).
+    // Where each EXE ran, as a relation to known folders (D932 observation).
     GetTempPathW(MAX_PATH, temp);
     wcscpy(exedir, exe);
     exedir[n] = 0;

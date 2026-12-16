@@ -1,4 +1,4 @@
-# D897. M11 installer slice 4a: 32-bit custom action DLLs wait for WoW64, and 4a exits on a 64-bit test package (amends D896)
+# D931. M11 installer slice 4a: 32-bit custom action DLLs wait for WoW64, and 4a exits on a 64-bit test package (amends D930)
 
 - **Status:** active
 - **Recorded:** 2026-12-16
@@ -6,7 +6,7 @@
 - **Amended by:** —
 - **Superseded by:** —
 
-A DLL custom action whose DLL is 32-bit fails the install visibly, with the error `LoadLibraryExW` gives (193, `ERROR_BAD_EXE_FORMAT`), until minwine runs 32-bit code (WoW64, D875, D876). 4a's exit is changed: instead of the Visual C++ uninstall (D896), it is a synthetic test package whose Binary table holds a 64-bit custom action DLL built from our own C source, installed under `msiexec /quiet` in a conformance case, with the DLL's property writes and return codes checked. The Visual C++ uninstall without `IGNOREDEPENDENCIES=ALL` becomes an exit of the WoW64 work. The user chose this on 2026-12-16, and to go on with 4b, asking that WoW64 later need no workarounds in this code.
+A DLL custom action whose DLL is 32-bit fails the install visibly, with the error `LoadLibraryExW` gives (193, `ERROR_BAD_EXE_FORMAT`), until minwine runs 32-bit code (WoW64, D875, D876). 4a's exit is changed: instead of the Visual C++ uninstall (D930), it is a synthetic test package whose Binary table holds a 64-bit custom action DLL built from our own C source, installed under `msiexec /quiet` in a conformance case, with the DLL's property writes and return codes checked. The Visual C++ uninstall without `IGNOREDEPENDENCIES=ALL` becomes an exit of the WoW64 work. The user chose this on 2026-12-16, and to go on with 4b, asking that WoW64 later need no workarounds in this code.
 
 **The finding.** WixDepCA, the custom action DLL of `vc_runtimeMinimum_x64.msi`, is a 32-bit DLL (machine 0x14C) although the package installs the x64 runtime. On Windows, msiexec runs such a DLL in a 32-bit custom action server process. The 4a trial run under minwine logged `custom action WixDependencyCheck: WixDependencyCheck could not be called (error 193)`, which is what a 64-bit Windows process gets from loading a 32-bit DLL.
 

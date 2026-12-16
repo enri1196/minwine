@@ -99,12 +99,12 @@ pub struct State<A: Alloc> {
     environment: Vec<(Text<A>, Text<A>), A>,
     tables: Vec<(Text<A>, Option<Table<A>>), A>,
     pub costed: Option<Costed<A>>,
-    /// Set for an in-script custom action's session (D900): what
+    /// Set for an in-script custom action's session (D934): what
     /// `MsiGetMode` and `MsiGetLanguage` answer there.
     pub deferred: Option<Deferred>,
 }
 
-/// An in-script custom action's session (D900).
+/// An in-script custom action's session (D934).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Deferred {
     pub when: crate::script::When,
@@ -326,11 +326,11 @@ pub struct Session<'m, A: Alloc> {
     /// The script, from `InstallInitialize` to `InstallFinalize`.
     pub script: Option<Vec<Op<A>, A>>,
     /// Asynchronous EXE custom actions the running sequence waits for at
-    /// its end (D898).
+    /// its end (D932).
     pub pending: Vec<Pending<A>, A>,
 }
 
-/// An asynchronous EXE custom action that has not been waited for (D898).
+/// An asynchronous EXE custom action that has not been waited for (D932).
 #[derive(Debug)]
 pub struct Pending<A: Alloc> {
     pub action: Text<A>,

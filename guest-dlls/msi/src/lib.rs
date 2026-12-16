@@ -1,12 +1,12 @@
-//! Our msi.dll (M11, installer slices 3c and 3d, D887, D890, D893): the
+//! Our msi.dll (M11, installer slices 3c and 3d, D921, D924, D927): the
 //! read-only database API and the install API, from Microsoft's
 //! documentation of each function.
 //!
-//! A database is a package the host opened (`MinwineMsi`, D887). A view's
-//! SQL is parsed, checked and run on the host (D889); this DLL keeps the
+//! A database is a package the host opened (`MinwineMsi`, D921). A view's
+//! SQL is parsed, checked and run on the host (D923); this DLL keeps the
 //! handles, the records and the view states, and copies strings out with
 //! the documented `ERROR_MORE_DATA` protocol. The install API (`install`)
-//! runs msi-install over the same package reads (D891, D892, D893); every
+//! runs msi-install over the same package reads (D925, D926, D927); every
 //! other export is absent (D54).
 //!
 //! An `MSIHANDLE` is 32 bits, so the handles are small integers of this
@@ -42,7 +42,7 @@ use text::Wide;
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
-// Export each function at Windows' ordinal (native run 49670324904, D897):
+// Export each function at Windows' ordinal (native run 49670324904, D931):
 // rustc would export a `#[no_mangle]` function itself, with an ordinal of
 // its own choosing, so each export is an assembly label that jumps to the
 // Rust function, and `exports.def`'s `name @N` line exports that label
@@ -196,7 +196,7 @@ enum Object {
     Summary {
         answer: Bytes,
     },
-    /// A DLL custom action's `hInstall` (D896): the install's package and,
+    /// A DLL custom action's `hInstall` (D930): the install's package and,
     /// while the action runs, its state.
     Session {
         package: u64,
@@ -268,7 +268,7 @@ fn close(h: u32) -> bool {
     let Some(i) = (h as usize).checked_sub(1) else { return false };
     let (object, orphan) = {
         let mut slots = OBJECTS.lock();
-        // A session closes when its action returns, not by handle (D896).
+        // A session closes when its action returns, not by handle (D930).
         if let Some(Some(Object::Session { .. })) = slots.get(i) {
             return true;
         }
@@ -384,13 +384,13 @@ const MODE_LIMIT: u64 = 0x10000;
 fn open_database(path: Option<Wide>, persist: u64, patch_flag: u64, out: u64) -> u32 {
     let (Some(path), true) = (path, out != 0) else { return ERROR_INVALID_PARAMETER };
     if persist >= MODE_LIMIT {
-        guest_common::log::log(&[b"msi: MsiOpenDatabase to an output file is not implemented (D890)"]);
+        guest_common::log::log(&[b"msi: MsiOpenDatabase to an output file is not implemented (D924)"]);
         return ERROR_CALL_NOT_IMPLEMENTED;
     }
     match persist & !patch_flag {
         0 => {}
         1..=4 => {
-            guest_common::log::log(&[b"msi: MsiOpenDatabase opens read-only only (D890); a write mode was asked"]);
+            guest_common::log::log(&[b"msi: MsiOpenDatabase opens read-only only (D924); a write mode was asked"]);
             return ERROR_CALL_NOT_IMPLEMENTED;
         }
         _ => return ERROR_INVALID_PARAMETER,
@@ -404,7 +404,7 @@ fn open_database(path: Option<Wide>, persist: u64, patch_flag: u64, out: u64) ->
 /// `UINT MsiOpenDatabaseW(LPCWSTR szDatabasePath, LPCWSTR szPersist,
 /// MSIHANDLE *phDatabase)`: `MSIDBOPEN_READONLY`, with or without
 /// `MSIDBOPEN_PATCHFILE`; every other mode `ERROR_CALL_NOT_IMPLEMENTED`
-/// (D890). A file that does not open, or is no package,
+/// (D924). A file that does not open, or is no package,
 /// `ERROR_OPEN_FAILED` (inferred).
 pub extern "system" fn MsiOpenDatabaseW(path: u64, persist: u64, out: u64) -> u32 {
     open_database(text::wide_in(path), persist, PATCHFILE_W, out)
@@ -416,7 +416,7 @@ pub extern "system" fn MsiOpenDatabaseA(path: u64, persist: u64, out: u64) -> u3
 }
 
 /// `MSIDBSTATE MsiGetDatabaseState(MSIHANDLE hDatabase)`: always
-/// `MSIDBSTATE_READ`, the database being read-only (D890).
+/// `MSIDBSTATE_READ`, the database being read-only (D924).
 pub extern "system" fn MsiGetDatabaseState(h: u32) -> i32 {
     if database(h).is_some() { MSIDBSTATE_READ } else { MSIDBSTATE_ERROR }
 }
@@ -568,7 +568,7 @@ fn open_view(h: u32, sql: Option<Wide>, out: u64) -> u32 {
 }
 
 /// `UINT MsiDatabaseOpenViewW(MSIHANDLE hDatabase, LPCWSTR szQuery,
-/// MSIHANDLE *phView)`: the query prepared on the host (D889). A query
+/// MSIHANDLE *phView)`: the query prepared on the host (D923). A query
 /// outside the documented SELECT form, or on a table the package lacks,
 /// is `ERROR_BAD_QUERY_SYNTAX`.
 pub extern "system" fn MsiDatabaseOpenViewW(h: u32, sql: u64, out: u64) -> u32 {
@@ -1085,7 +1085,7 @@ fn get_summary(h: u32, path: Option<Option<Wide>>, out: u64) -> u32 {
 /// `UINT MsiGetSummaryInformationW(MSIHANDLE hDatabase, LPCWSTR
 /// szDatabasePath, UINT uiUpdateCount, MSIHANDLE *phSummaryInfo)`: the
 /// database's, or with `hDatabase` 0 the package at the path's (Learn).
-/// The update count is accepted; no property can be set (D890).
+/// The update count is accepted; no property can be set (D924).
 pub extern "system" fn MsiGetSummaryInformationW(h: u32, path: u64, _updates: u32, out: u64) -> u32 {
     get_summary(h, (h == 0).then(|| text::wide_in(path)), out)
 }

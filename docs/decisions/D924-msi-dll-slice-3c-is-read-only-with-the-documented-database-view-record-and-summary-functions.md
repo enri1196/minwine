@@ -1,4 +1,4 @@
-# D890. msi.dll slice 3c is read-only, with the documented database, view, record and summary functions; its test package is written by an msi-package test
+# D924. msi.dll slice 3c is read-only, with the documented database, view, record and summary functions; its test package is written by an msi-package test
 
 - **Status:** active
 - **Recorded:** 2026-12-15
@@ -6,7 +6,7 @@
 - **Amended by:** —
 - **Superseded by:** —
 
-**Decision.** Sub-slice 3c of D887 adds `guest-dlls/msi`, minwine's `msi.dll`, at base `0x3FF8_4400_0000`. It exports a read-only database API:
+**Decision.** Sub-slice 3c of D921 adds `guest-dlls/msi`, minwine's `msi.dll`, at base `0x3FF8_4400_0000`. It exports a read-only database API:
 
 - **Opening a database:** `MsiOpenDatabaseW` and `MsiOpenDatabaseA`, with `MSIDBOPEN_READONLY` only.
 - **Database queries:**
@@ -26,12 +26,12 @@
   - `MsiSummaryInfoGetPropertyW` and `MsiSummaryInfoGetPropertyA`.
 - **Handles:** `MsiCloseHandle` and `MsiCloseAllHandles`.
 
-Every other `msi.dll` export is absent (D54). D887 left three choices open until 3c started. The user asked on 2026-12-15 that 3c start, and these answers follow the recommendations made to the user that day:
+Every other `msi.dll` export is absent (D54). D921 left three choices open until 3c started. The user asked on 2026-12-15 that 3c start, and these answers follow the recommendations made to the user that day:
 - the database is read-only;
 - the export list is the documented database, view, record and summary set;
 - the test package is written by a test of `msi-package`.
 
-**Read-only.** Slice 3's install (3d) reads the package and writes files and registry values through NT calls. It never writes the database back. Opening a database in any other mode fails with `ERROR_CALL_NOT_IMPLEMENTED` (120), with a log line naming the mode. This covers `MSIDBOPEN_TRANSACT`, `MSIDBOPEN_DIRECT`, the two create modes, `MSIDBOPEN_PATCHFILE` and a path given as the persist argument. A query other than SELECT fails at `MsiDatabaseOpenView` with `ERROR_BAD_QUERY_SYNTAX`, as every query outside D889's form does. Opening a database read-only is real, so no part of this is a fake success. `MsiGetDatabaseState` answers `MSIDBSTATE_READ` (0). `MsiGetSummaryInformation` accepts an update count, because no setter is exported for it to fake.
+**Read-only.** Slice 3's install (3d) reads the package and writes files and registry values through NT calls. It never writes the database back. Opening a database in any other mode fails with `ERROR_CALL_NOT_IMPLEMENTED` (120), with a log line naming the mode. This covers `MSIDBOPEN_TRANSACT`, `MSIDBOPEN_DIRECT`, the two create modes, `MSIDBOPEN_PATCHFILE` and a path given as the persist argument. A query other than SELECT fails at `MsiDatabaseOpenView` with `ERROR_BAD_QUERY_SYNTAX`, as every query outside D923's form does. Opening a database read-only is real, so no part of this is a fake success. `MsiGetDatabaseState` answers `MSIDBSTATE_READ` (0). `MsiGetSummaryInformation` accepts an update count, because no setter is exported for it to fake.
 
 **Why this export list.** The targets' imports cannot choose it. Both binaries that import `msi.dll`, the Burn bundle `VC_redist.x64.exe` and the WiX custom action DLL `WixDepCA` inside both Visual C++ MSIs, are 32-bit and import `msi.dll` by ordinal only:
 - the bundle delay-imports ordinals 8, 17, 45, 70, 88, 90, 111, 115, 116, 118, 125, 137, 141, 169, 171, 173, 190, 205 and 238;
@@ -50,7 +50,7 @@ The documented pages do not give every return code. The conformance case records
 - **Strings.** Strings come from the host as UTF-8. The W functions answer UTF-16, and the A functions convert through kernelbase's `WideCharToMultiByte` with `CP_ACP`.
 - **Stream fields.** A stream column's field holds the package and the stream's name. `MsiRecordReadStream` reads it through `MinwineMsi`'s `STREAM` operation.
 
-**The host side.** A view is prepared, executed and fetched on the host (D889). `MinwineMsi` gets four operations, appended after `CLOSE` (8):
+**The host side.** A view is prepared, executed and fetched on the host (D923). `MinwineMsi` gets four operations, appended after `CLOSE` (8):
 - `PREPARE` (9): the SQL in, a view id and its columns out;
 - `EXECUTE` (10): a view id and the marker values in, the row count out;
 - `FETCH` (11): rows out, paged, in the `ROWS` format;
@@ -58,7 +58,7 @@ The documented pages do not give every return code. The conformance case records
 
 A bad query is a new outcome reason, `BAD_QUERY`, with the documented operation it broke in `detail`. Their wire format is in `nt_types::msi` and `docs/abi.md`.
 
-**The test package.** D887 asked how the conformance case gets its synthetic `.msi`, because `xtask` takes no new dependencies (D10). It is written the way `t46_trust`'s images are:
+**The test package.** D921 asked how the conformance case gets its synthetic `.msi`, because `xtask` takes no new dependencies (D10). It is written the way `t46_trust`'s images are:
 - A test in `crates/msi-package` builds the package with the `msi` crate's writer.
 - `MSI_WRITE_FIXTURES=1 cargo test -p msi-package fixtures` writes it into the case's folder.
 - A plain `cargo test` fails if the committed file differs from what the test builds.

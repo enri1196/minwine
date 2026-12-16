@@ -1,4 +1,4 @@
-# D887. The MSI engine (installer slice 3): msi.dll drives the install, the host reads the package through MinwineMsi
+# D921. The MSI engine (installer slice 3): msi.dll drives the install, the host reads the package through MinwineMsi
 
 - **Status:** active
 - **Recorded:** 2026-12-15
@@ -6,12 +6,12 @@
 - **Amended by:** —
 - **Superseded by:** —
 
-**Decision.** Slice 3 of D874 starts. The Windows Installer engine runs in the guest, in minwine's own `msi.dll`. It evaluates conditions and formatted text, keeps the properties, runs the action sequence, and writes files and registry values through ordinary NT calls. Reading the package is the host's job: a new Broker call, `176 MinwineMsi`, serves the tables, streams and file bytes from `crates/msi-package` (D886). `msiexec.exe` is minwine's own guest program over `msi.dll`. Slice 3 is done when two installs complete under `msiexec /i <package> /quiet`: a synthetic package that the tests build, and the Visual C++ runtime's `vc_runtimeMinimum_x64.msi`, taken from the user's own copy. The user made both choices on 2026-12-15. For the engine, the options were this split, an engine on the host, or an engine wholly in the guest. For the exit, the options were the synthetic package plus the Visual C++ runtime, the synthetic package only, or the PlayStation PC SDK runtime.
+**Decision.** Slice 3 of D874 starts. The Windows Installer engine runs in the guest, in minwine's own `msi.dll`. It evaluates conditions and formatted text, keeps the properties, runs the action sequence, and writes files and registry values through ordinary NT calls. Reading the package is the host's job: a new Broker call, `176 MinwineMsi`, serves the tables, streams and file bytes from `crates/msi-package` (D920). `msiexec.exe` is minwine's own guest program over `msi.dll`. Slice 3 is done when two installs complete under `msiexec /i <package> /quiet`: a synthetic package that the tests build, and the Visual C++ runtime's `vc_runtimeMinimum_x64.msi`, taken from the user's own copy. The user made both choices on 2026-12-15. For the engine, the options were this split, an engine on the host, or an engine wholly in the guest. For the exit, the options were the synthetic package plus the Visual C++ runtime, the synthetic package only, or the PlayStation PC SDK runtime.
 
 **Why this split.**
 - **Windows semantics for what the install changes.** Files, registry keys and directories are written by the guest through `NtCreateFile`, `NtSetValueKey` and the other ordinary calls. An install then behaves as the same writes from any program would, with the same paths, prefix and redirection. A host engine would write behind the NT layer's back.
 - **Custom actions stay in the guest.** EXE and DLL custom actions (slice 4) run as child processes and as loaded DLLs. An engine already in the guest needs no callback from the host into guest code to start them.
-- **One reader.** Guest DLLs are `no_std` (CLAUDE.md, "Known pitfalls") and cannot use the `msi` crate. The host already reads packages and cabinets (D885, D886), so the guest asks it rather than carrying a second reader.
+- **One reader.** Guest DLLs are `no_std` (CLAUDE.md, "Known pitfalls") and cannot use the `msi` crate. The host already reads packages and cabinets (D885, D920), so the guest asks it rather than carrying a second reader.
 - **The precedent.** winhttp.dll is the same shape: a guest DLL over one Broker call (`158 MinwineHttp`, D750) into a host crate that `nt-layer` already depends on.
 
 **The call.** `176 MinwineMsi(Handle, Operation, Input, InputLength, Output, OutputLength, ReturnLength)`, Broker class, 7 arguments, the shape and checks of `MinwineHttp`:

@@ -1,7 +1,7 @@
 // level: crt
 // link: msi
 //
-// M11, installer slice 3c (D887, D889, D890): msi.dll's read-only database
+// M11, installer slice 3c (D921, D923, D924): msi.dll's read-only database
 // API on the case's package.msi, which `cargo test -p msi-package fixtures`
 // builds (Property, Feature, Component, FeatureComponents and Binary
 // tables; a 70000-byte and a 3-byte stream; summary information).
@@ -19,8 +19,8 @@
 //   summary.*  summary information from the database and from the path
 //   handles.*  a view outliving its database's handle, bad handles
 //
-// "check" lines are Learn's rules (or D889's SQL form, which is
-// Microsoft's); "observe" lines print what D890 marks inferred, or what
+// "check" lines are Learn's rules (or D923's SQL form, which is
+// Microsoft's); "observe" lines print what D924 marks inferred, or what
 // minwine answers differently by design (writes), without failing. No
 // addresses or paths are printed.
 #include <windows.h>
@@ -100,7 +100,7 @@ static MSIHANDLE open_tests(void) {
     check(MsiOpenDatabaseW(PACKAGE, READONLY_W, NULL) == ERROR_INVALID_PARAMETER, "open.null-out");
     other = 0;
     observe("open.missing-file", (long)MsiOpenDatabaseW(L"missing.msi", READONLY_W, &other));
-    // Writes are not slice 3c's (D890): Windows opens these.
+    // Writes are not slice 3c's (D924): Windows opens these.
     other = 0;
     UINT r = MsiOpenDatabaseW(PACKAGE, TRANSACT_W, &other);
     observe("open.transact", (long)r);
@@ -192,7 +192,7 @@ static void view_tests(MSIHANDLE db) {
     check(MsiDatabaseOpenViewW(db, NULL, &v) == ERROR_INVALID_PARAMETER, "view.null-sql");
     observe("view.string-ordered",
             (long)MsiDatabaseOpenViewW(db, L"SELECT * FROM `Feature` WHERE `Title` < 'x'", &v));
-    // Writes are not slice 3c's (D890): Windows prepares this.
+    // Writes are not slice 3c's (D924): Windows prepares this.
     UINT r = MsiDatabaseOpenViewW(db, L"DELETE FROM `Property`", &v);
     observe("view.delete", (long)r);
     if (r == ERROR_SUCCESS)

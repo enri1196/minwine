@@ -15,13 +15,13 @@
 //!   `.` places the directory in its parent, without a subdirectory.
 //! - Target names are short when the `SHORTFILENAMES` property is set
 //!   (minwine's volumes support long names). Source names are short when
-//!   the summary's Word Count says so (D886).
+//!   the summary's Word Count says so (D920).
 //!
-//! Inferred, not stated (D888): a path ends with `\`, and a property value
+//! Inferred, not stated (D922): a path ends with `\`, and a property value
 //! that lacks it gets one. A root with neither `TARGETDIR` nor `ROOTDRIVE`,
 //! or no `SourceDir`, is an error rather than an empty path.
 //!
-//! `msi-package`'s host reader (D886) inferred a different root rule (the
+//! `msi-package`'s host reader (D920) inferred a different root rule (the
 //! root's own name starts its target); the engine follows the
 //! documentation, and the reader's rule applies only to that reader.
 

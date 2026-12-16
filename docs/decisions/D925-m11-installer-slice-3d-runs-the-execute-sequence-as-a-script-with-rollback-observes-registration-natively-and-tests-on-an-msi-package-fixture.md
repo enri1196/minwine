@@ -1,14 +1,14 @@
-# D891. M11 installer slice 3d: the install runs the execute sequence as a script with rollback, takes product registration from a native probe, and is tested on an msi-package fixture
+# D925. M11 installer slice 3d: the install runs the execute sequence as a script with rollback, takes product registration from a native probe, and is tested on an msi-package fixture
 
 - **Status:** active
 - **Recorded:** 2026-12-15
 - **Milestone:** M11
-- **Amended by:** D892, D893, D896
+- **Amended by:** D926, D927, D930
 - **Superseded by:** —
 
-**Decision.** Sub-slice 3d of D887 starts. It was asked for on 2026-12-15 ("go on" after 3c). The rest of this entry is how it is built.
+**Decision.** Sub-slice 3d of D921 starts. It was asked for on 2026-12-15 ("go on" after 3c). The rest of this entry is how it is built.
 
-- **The install runs in the guest's `msi.dll`.** It uses `msi-engine` (D888) for conditions, formatted text, costing and the order of a sequence. It reads the package through `MinwineMsi` (D887, D890).
+- **The install runs in the guest's `msi.dll`.** It uses `msi-engine` (D922) for conditions, formatted text, costing and the order of a sequence. It reads the package through `MinwineMsi` (D921, D924).
 - **`msiexec.exe` is a guest program.** It is a thin command line over `msi.dll`.
 - **Two packages are the test cases:**
   - an install fixture that `msi-package`'s tests write;
@@ -43,7 +43,7 @@ The product queries read what the install registers, so they land with the regis
 
 The fixture's `FAIL=1` (a file its cabinet lacks) and `STOP=1` (a type 19 custom action) observe both failures on Windows.
 
-**The standard actions.** Each one falls into one of three groups (D887's "fail visibly" rule), and the log names the group:
+**The standard actions.** Each one falls into one of three groups (D921's "fail visibly" rule), and the log names the group:
 1. **Implemented.** Every action the two packages sequence:
    - `FindRelatedProducts` and `AppSearch` (with `RegLocator`);
    - `LaunchConditions`, `CostInitialize`, `FileCost` and `CostFinalize`;
@@ -61,7 +61,7 @@ The fixture's `FAIL=1` (a file its cabinet lacks) and `STOP=1` (a type 19 custom
    - `ExecuteAction`: this appears only in the UI sequence, which minwine does not run.
 3. **Fails the install** with 1603 and a log line naming it: every other standard action whose tables have rows. An action whose tables are absent or empty does nothing, as on Windows. So a package that sequences `CreateShortcuts` with no `Shortcut` rows still installs.
 
-Custom action types 19, 35 and 51 are implemented (D887). Every other type fails the install until slice 4, unless its condition is false.
+Custom action types 19, 35 and 51 are implemented (D921). Every other type fails the install until slice 4, unless its condition is false.
 
 **File versioning.** `InstallFiles` follows Microsoft's "File Versioning Rules" for the default `REINSTALLMODE` `omus`:
 - A file is copied when the target is missing, or when the target's version is lower.
@@ -71,7 +71,7 @@ Custom action types 19, 35 and 51 are implemented (D887). Every other type fails
 
 This matters for 3e. minwine's own `msvcp140.dll` and `vcruntime140.dll` carry the redistributable's version (D855), so a VC++ runtime install leaves minwine's DLLs in the prefix's System32, as Windows leaves an equal version in place. The rules come from Microsoft's documentation. Where the native run shows a case the page does not state, a later entry records it.
 
-**The fixture.** `tests/fixtures/msi/install.msi` is written the way D890's package is: `MSI_WRITE_FIXTURES=1 cargo test -p msi-package fixtures`, and a plain run fails when the committed file is stale. Its contents:
+**The fixture.** `tests/fixtures/msi/install.msi` is written the way D924's package is: `MSI_WRITE_FIXTURES=1 cargo test -p msi-package fixtures`, and a plain run fails when the committed file is stale. Its contents:
 - an embedded stored cabinet with five files;
 - a sixth File row, `broken.txt`, that the cabinet lacks; its component installs only under `FAIL=1`;
 - Registry rows of every value form (`#`, `#x`, `#%`, `[~]`, `##`, the default value, the `+` and `-` names, root -1) in the 64-bit and 32-bit views;

@@ -1,7 +1,7 @@
 // level: kernel32-only
 // cflags: -ffreestanding -fno-builtin -fms-extensions -D_WIN32_WINNT=0x0A00
 //
-// M11 installer slice 4a (D896): an observation-only probe of msi.dll's
+// M11 installer slice 4a (D930): an observation-only probe of msi.dll's
 // export table, for the ordinals our msi.dll must export. Custom action DLLs
 // built with WiX (the Visual C++ runtime's WixDepCA) import msi.dll by
 // ordinal only, and no permissively licensed list of msi.dll's ordinals

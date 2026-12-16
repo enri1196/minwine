@@ -1,4 +1,4 @@
-# D894. M11: under the System32 overlay, writes to C:\Windows\System32 go to the prefix's own System32 (amends D97, D859)
+# D928. M11: under the System32 overlay, writes to C:\Windows\System32 go to the prefix's own System32 (amends D97, D859)
 
 - **Status:** active
 - **Recorded:** 2026-12-15
@@ -10,9 +10,9 @@
 
 ## Why
 
-`steam-compat` always runs a game with `--system32 <tool>/guest/system32` (`crates/cli/src/compat.rs`). Before this entry, the VFS resolved every `C:\Windows\System32\<name>` in the overlay, for writes too. Installer slice 3e ran `msiexec /i vc_runtimeMinimum_x64.msi /quiet NOVSUI=1 MSIFASTINSTALL=7` (D887's exit) under the overlay, with a scratch copy of the build's `guest/system32`. The install succeeded, and it changed that directory:
+`steam-compat` always runs a game with `--system32 <tool>/guest/system32` (`crates/cli/src/compat.rs`). Before this entry, the VFS resolved every `C:\Windows\System32\<name>` in the overlay, for writes too. Installer slice 3e ran `msiexec /i vc_runtimeMinimum_x64.msi /quiet NOVSUI=1 MSIFASTINSTALL=7` (D921's exit) under the overlay, with a scratch copy of the build's `guest/system32`. The install succeeded, and it changed that directory:
 
-- it replaced minwine's own `msvcp140_2.dll`, which has no version resource (D891's versioning rules: a versioned file replaces an unversioned one);
+- it replaced minwine's own `msvcp140_2.dll`, which has no version resource (D925's versioning rules: a versioned file replaces an unversioned one);
 - it added 9 of Microsoft's DLLs (`concrt140.dll`, `vcomp140.dll` and the rest).
 
 That directory is minwine's installation, shared by every prefix. D97 calls the overlay a development overlay for testing builds "without changing installed files"; D859 already made the prefix's System32 answer, read-only, for names the overlay lacks, so that Microsoft's DLLs placed in the prefix load. Writes going to the prefix is the other half of that rule.

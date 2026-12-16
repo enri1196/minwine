@@ -1,4 +1,4 @@
-# M11, installer slices 3d and 3e (D891, D892, D893, D895), self-checking
+# M11, installer slices 3d and 3e (D925, D926, D927, D929), self-checking
 # (tests/guest-progs/m11_msi_install.c): msi.dll's install API on
 # install.msi, which `MSI_WRITE_FIXTURES=1 cargo test -p msi-package
 # fixtures` writes here and to tests/fixtures/msi/ (a plain `cargo test -p
@@ -7,7 +7,7 @@
 # registry values of an install in both views, the per-machine
 # registration, MsiGetProductInfo, the enumerations, the UTF-16 log, a
 # repeat install, MsiConfigureProduct(INSTALLSTATE_ABSENT) and msiexec.exe,
-# with D887's exit command `msiexec /i <package> /quiet`. Each check
+# with D921's exit command `msiexec /i <package> /quiet`. Each check
 # is native run 49606840429's answer on the same package
 # (docs/m11-evidence/msi-install/run-49606840429, the probe
 # m11_msi_install_probe.c); the checks the run did not cover follow Learn.

@@ -2,7 +2,7 @@
 // link: advapi32
 // cflags: -ffreestanding -fno-builtin
 //
-// M11 installer slice 4b (D898): the 64-bit custom action EXE of the test
+// M11 installer slice 4b (D932): the 64-bit custom action EXE of the test
 // package tests/conformance/m11_msi_custom_action/ca.msi, which holds it in
 // its Binary table (row EXE) and also runs it by path (types 34 and 50).
 // Built here, copied to tests/fixtures/msi/caexe64.exe, and embedded by

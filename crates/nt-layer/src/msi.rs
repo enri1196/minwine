@@ -1,4 +1,4 @@
-//! msi.dll's package reads (M11, installer slice 3, D887): the NT side of
+//! msi.dll's package reads (M11, installer slice 3, D921): the NT side of
 //! `MinwineMsi` (`nt_types::msi`). The operations, the package ids, the
 //! paging and the cabinet cache are `msi_package::service`'s; this module
 //! checks the file handles the guest passes, reads their files and writes

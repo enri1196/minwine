@@ -1,4 +1,4 @@
-//! In-script custom actions (installer slice 4c, D900): deferred, rollback
+//! In-script custom actions (installer slice 4c, D934): deferred, rollback
 //! and commit actions. When its sequence row is reached, an in-script action
 //! is resolved (its program, command line, directory and `CustomActionData`)
 //! and queued in the install script. The script runs a deferred one in its
@@ -16,11 +16,11 @@ use crate::{
     Text, as_str, text,
 };
 
-/// The options an in-script action may carry (D900): Continue (0x40),
+/// The options an in-script action may carry (D934): Continue (0x40),
 /// Rollback (0x100), Commit (0x200), InScript (0x400), NoImpersonate
 /// (0x800), 64BitScript (0x1000), HideTarget (0x2000) and TSAware (0x4000).
 /// Async (0x80) is taken on a deferred EXE action without Continue only
-/// (D901); elsewhere it fails visibly.
+/// (D935); elsewhere it fails visibly.
 const OPTIONS: i32 = 0x40 | 0x100 | 0x200 | 0x400 | 0x800 | 0x1000 | 0x2000 | 0x4000;
 const ROLLBACK: i32 = 0x100;
 const COMMIT: i32 = 0x200;
@@ -34,7 +34,7 @@ pub(crate) fn schedule<A: Alloc>(s: &mut Session<'_, A>, name: &str, ty: i32, so
         || ty & !(0x3F | OPTIONS | super::CA_ASYNC) != 0
         || ty & (ROLLBACK | COMMIT) == ROLLBACK | COMMIT
     {
-        s.log(&["custom action ", name, ": its in-script type is not implemented in minwine (D900)"]);
+        s.log(&["custom action ", name, ": its in-script type is not implemented in minwine (D934)"]);
         return Err(fail());
     }
     let when = match ty & (ROLLBACK | COMMIT) {
@@ -43,11 +43,11 @@ pub(crate) fn schedule<A: Alloc>(s: &mut Session<'_, A>, name: &str, ty: i32, so
         _ => When::Deferred,
     };
     // An asynchronous deferred EXE ran and was waited for before the
-    // install returned (run 49816191734, D901). Learn forbids it for
+    // install returned (run 49816191734, D935). Learn forbids it for
     // rollback actions; the rest was not observed.
     let asynchronous = ty & super::CA_ASYNC != 0;
     if asynchronous && (!matches!(base, 2 | 18 | 34 | 50) || when != When::Deferred || ty & super::CA_CONTINUE != 0) {
-        s.log(&["custom action ", name, ": its in-script type is not implemented in minwine (D900)"]);
+        s.log(&["custom action ", name, ": its in-script type is not implemented in minwine (D934)"]);
         return Err(fail());
     }
     let binary = |s: &mut Session<'_, A>| -> Result<ProgramFile<A>, crate::actions::Stop> {
@@ -83,7 +83,7 @@ pub(crate) fn schedule<A: Alloc>(s: &mut Session<'_, A>, name: &str, ty: i32, so
                     ProgramFile::Path(text(&a, value))
                 }
             };
-            // System32, as for immediate EXE actions (D899).
+            // System32, as for immediate EXE actions (D933).
             let system = s.state.get("System64Folder");
             let directory = (!system.is_empty()).then(|| text(&a, system));
             Program::Exe { program: Some(file), arguments: s.state.format(target), directory }
@@ -137,10 +137,10 @@ fn place<A: Alloc>(
 pub(crate) enum Ran<A: Alloc> {
     Done,
     /// A deferred action returned `ERROR_NO_MORE_ITEMS`: the rest of the
-    /// script is skipped and the install succeeds (run 49816191734, D901).
+    /// script is skipped and the install succeeds (run 49816191734, D935).
     SkipRest,
     /// An asynchronous EXE action's process, waited for when the script
-    /// ends (D901), with a type 2 action's temporary file.
+    /// ends (D935), with a type 2 action's temporary file.
     Started {
         process: u64,
         temporary: Option<Text<A>>,
@@ -251,8 +251,8 @@ pub(crate) fn run<A: Alloc>(
 }
 
 /// The deferred session's state: only `CustomActionData`, `ProductCode`
-/// and `UserSID` (D900). A commit action's session has no `ProductCode`
-/// and language 0 (run 49816191734, D901).
+/// and `UserSID` (D934). A commit action's session has no `ProductCode`
+/// and language 0 (run 49816191734, D935).
 fn session<A: Alloc>(a: &A, action: &Scheduled<A>) -> State<A> {
     let mut state = State::new(a.clone());
     let commit = action.when == When::Commit;

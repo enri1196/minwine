@@ -1,7 +1,7 @@
 // level: crt
 // link: msi advapi32
 //
-// M11 installer slices 3e and 4a (D887, D895, D896, D897): the exit runs on Microsoft's
+// M11 installer slices 3e and 4a (D921, D929, D930, D931): the exit runs on Microsoft's
 // vc_runtimeMinimum_x64.msi of the Visual C++ v14 x64 redistributable
 // 14.52.37025.0. Not a conformance case: the package is Microsoft's and is
 // never committed (D874). Run by hand from a folder holding the package and
@@ -16,12 +16,12 @@
 //              MSIFASTINSTALL=7 /l*v vc.log, the properties the bundle
 //              passes (its BurnManifest's MsiProperty rows): the product's
 //              state and info, the 12 files and their versions, minwine's
-//              own msvcp140, vcruntime140 and vcruntime140_1 kept (D891),
+//              own msvcp140, vcruntime140 and vcruntime140_1 kept (D925),
 //              the Registry table's values, the registration
 //   repeat     the same command on the installed product
 //   uninstall  msiexec /x {product} /quiet /l*v vcx.log: WixDependencyCheck
 //              is a 32-bit DLL custom action (type 1), which msi.dll cannot
-//              load until WoW64 (error 193, D897), so the uninstall fails and
+//              load until WoW64 (error 193, D931), so the uninstall fails and
 //              the product stays; then with IGNOREDEPENDENCIES=ALL, which
 //              skips that action: the files, values and registration go
 //
@@ -141,8 +141,8 @@ static LONGLONG file_size(const WCHAR *path) {
 
 /// The package's File rows: the name, its FileSize, and minwine's own DLL
 /// of that name: 1 at the package's version, which the install keeps
-/// (D855, D891); 2 without a version, which the install replaces in the
-/// prefix while a read still finds minwine's (D894).
+/// (D855, D925); 2 without a version, which the install replaces in the
+/// prefix while a read still finds minwine's (D928).
 static const struct {
     const WCHAR *name;
     LONGLONG size;
@@ -174,7 +174,7 @@ static void installed_files(const char *phase) {
         check(FILES[i].minwines == 2 ? file_size(path) > 0 : file_version(path) == VERSION, id);
         if (FILES[i].minwines == 1) {
             // minwine's own DLL is kept: an equal version and language
-            // stays (D891); its size is not the package's FileSize.
+            // stays (D925); its size is not the package's FileSize.
             snprintf(id, sizeof id, "%s-kept-%ls", phase, FILES[i].name);
             check(file_size(path) > 0 && file_size(path) != FILES[i].size, id);
         }
@@ -183,7 +183,7 @@ static void installed_files(const char *phase) {
 
 /// After the uninstall: the package's own files are gone; minwine's own
 /// msvcp140, vcruntime140, vcruntime140_1 and msvcp140_2 are still there
-/// (they are the overlay's, D894).
+/// (they are the overlay's, D928).
 static void removed_files(void) {
     char id[96];
     for (size_t i = 0; i < NFILES; i++) {
@@ -339,7 +339,7 @@ int main(void) {
     check(MsiQueryProductStateW(PRODUCT) == INSTALLSTATE_DEFAULT, "repeat-state");
 
     // uninstall: WixDependencyCheck is a 32-bit DLL custom action, which
-    // msi.dll cannot load before WoW64 (D897): the uninstall rolls back.
+    // msi.dll cannot load before WoW64 (D931): the uninstall rolls back.
     check_code(msiexec(L"/x " PRODUCT L" /quiet /l*v vcx.log"), ERROR_INSTALL_FAILURE, "uninstall-custom-action");
     check(MsiQueryProductStateW(PRODUCT) == INSTALLSTATE_DEFAULT, "uninstall-custom-action-state");
     installed_files("uninstall-custom-action");

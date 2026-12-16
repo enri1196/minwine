@@ -1,4 +1,4 @@
-//! `MinwineMsi` calls (D887): the package reads and the views' SQL on the
+//! `MinwineMsi` calls (D921): the package reads and the views' SQL on the
 //! host.
 
 use alloc::vec::Vec;

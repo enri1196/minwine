@@ -1,4 +1,4 @@
-//! Product registration (D892): the per-machine layout native run
+//! Product registration (D926): the per-machine layout native run
 //! 49606840429 shows, written and removed as script operations so that a
 //! failed install leaves none of it behind.
 
@@ -163,10 +163,10 @@ pub(crate) struct Product<A: Alloc> {
 }
 
 /// The product's codes, or a stop when the install is not per-machine
-/// (D892: the run observed no per-user layout).
+/// (D926: the run observed no per-user layout).
 pub(crate) fn product<A: Alloc>(s: &mut Session<'_, A>, action: &str) -> Result<Product<A>, Stop> {
     if !matches!(s.state.get("ALLUSERS"), "1" | "2") {
-        s.log(&[action, ": a per-user install is not registered in minwine yet; the install fails (D892)"]);
+        s.log(&[action, ": a per-user install is not registered in minwine yet; the install fails (D926)"]);
         return Err(Stop(ERROR_INSTALL_FAILURE));
     }
     let a = s.state.a.clone();
@@ -258,7 +258,7 @@ fn in_local_feature<A: Alloc>(s: &Session<'_, A>, component: usize) -> bool {
     })
 }
 
-/// Component `i`'s key path value (D892 "Forms").
+/// Component `i`'s key path value (D926 "Forms").
 fn key_path<A: Alloc>(s: &mut Session<'_, A>, i: usize) -> Result<Text<A>, Stop> {
     let a = s.state.a.clone();
     let (key_path, directory, attributes) = {
@@ -393,7 +393,7 @@ pub fn register_product<A: Alloc>(s: &mut Session<'_, A>) -> Result<(), Stop> {
     }
     for property in ["ARPNOMODIFY", "ARPNOREMOVE", "ARPNOREPAIR", "ARPSYSTEMCOMPONENT", "ARPPRODUCTICON"] {
         if !s.state.get(property).is_empty() {
-            s.log(&["RegisterProduct: ", property, " is set; minwine writes no value for it (D892)"]);
+            s.log(&["RegisterProduct: ", property, " is set; minwine writes no value for it (D926)"]);
         }
     }
     let patches = key(&a, &[as_str(&products.path), "Patches"]);
@@ -405,7 +405,7 @@ pub fn register_product<A: Alloc>(s: &mut Session<'_, A>) -> Result<(), Stop> {
 }
 
 /// The cached package's path: `%WINDIR%\Installer\` and eight hex digits
-/// of the product code's FNV-1a hash, the next free one if taken (D892).
+/// of the product code's FNV-1a hash, the next free one if taken (D926).
 fn cache_name<A: Alloc>(s: &mut Session<'_, A>, code: &str) -> Text<A> {
     let mut hash = code.bytes().fold(0x811C_9DC5u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193));
     let windows = text(&s.state.a, s.state.get("WindowsFolder"));
@@ -426,7 +426,7 @@ fn cache_name<A: Alloc>(s: &mut Session<'_, A>, code: &str) -> Text<A> {
     }
 }
 
-/// The installed files' size in KiB, rounded up (D892).
+/// The installed files' size in KiB, rounded up (D926).
 fn estimated_size<A: Alloc>(s: &Session<'_, A>) -> u32 {
     let Some(c) = s.state.costed.as_ref() else { return 0 };
     let bytes: u64 = c
@@ -649,7 +649,7 @@ pub fn remove_existing_products<A: Alloc>(s: &mut Session<'_, A>) -> Result<(), 
             s.log(&[
                 "RemoveExistingProducts: ",
                 as_str(p),
-                " names a product to remove, which minwine does not do yet; the install fails (D891)",
+                " names a product to remove, which minwine does not do yet; the install fails (D925)",
             ]);
             return Err(Stop(ERROR_INSTALL_FAILURE));
         }

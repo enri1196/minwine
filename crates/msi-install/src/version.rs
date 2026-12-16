@@ -20,7 +20,7 @@
 //! - both unversioned: the existing file is kept when it was modified
 //!   after it was created (the user changed it), else replaced.
 //!
-//! Inferred, not stated (D891): a File table Version that does not parse
+//! Inferred, not stated (D925): a File table Version that does not parse
 //! as up to four dot-separated 16-bit numbers is no version.
 
 use crate::FileInfo;

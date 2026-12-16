@@ -1,6 +1,6 @@
-# The MSI reader on the Visual C++ v14 x64 redistributable (D886), run 2026-12-15
+# The MSI reader on the Visual C++ v14 x64 redistributable (D920), run 2026-12-15
 
-Installer slice 2's hand check (D874, D886). `crates/msi-package` read the two x64 packages
+Installer slice 2's hand check (D874, D920). `crates/msi-package` read the two x64 packages
 of the same `VC_redist.x64.exe` that `docs/m11-evidence/vc-redist/observation.txt` describes.
 Nothing was run as a Windows program and no binary is filed (D874).
 

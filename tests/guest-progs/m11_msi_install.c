@@ -1,7 +1,7 @@
 // level: crt
 // link: msi advapi32
 //
-// M11, installer slice 3d (D891, D892): msi.dll's install API on the case's
+// M11, installer slice 3d (D925, D926): msi.dll's install API on the case's
 // install.msi (tests/fixtures/msi/install.msi, which `cargo test -p
 // msi-package fixtures` builds), checked against native run 49606840429
 // (docs/m11-evidence/msi-install/run-49606840429, the probe
@@ -21,7 +21,7 @@
 //   remove   MsiConfigureProduct(INSTALLSTATE_ABSENT): what goes and what
 //            stays
 //   msiexec  msiexec /i ADDLOCAL=ALL /qn /l*v and /x of the package; /i
-//            and /x with /quiet, D887's exit command; /x of a product that
+//            and /x with /quiet, D921's exit command; /x of a product that
 //            is not installed, /i of a missing package and an option
 //            msiexec does not take
 //
@@ -213,7 +213,7 @@ static void install_tests(const WCHAR *log) {
     check(reg_sz_is(FIXTURE_KEY, KEY_WOW64_64KEY, L"AppPath", in_dir(L"app.txt")), "install-formatted-path");
     check(reg_sz_is(FIXTURE_KEY, KEY_WOW64_32KEY, L"View", L"32"), "install-32-bit-view");
     check(key_exists(L"SOFTWARE\\MinwineFixture\\Plus", KEY_WOW64_64KEY), "install-plus-key");
-    // The registration (D892).
+    // The registration (D926).
     check(reg_sz_is(UNINSTALL, KEY_WOW64_64KEY, L"DisplayName", L"Minwine Fixture"), "install-display-name");
     check(reg_sz_is(UNINSTALL, KEY_WOW64_64KEY, L"DisplayVersion", L"1.2.3"), "install-display-version");
     check(reg_dword_is(UNINSTALL, L"Version", 16908291), "install-version-dword");
@@ -286,7 +286,7 @@ static void remove_tests(void) {
     nothing_installed("remove");
     check(file_size(cached) < 0, "remove-cached-package");
     check(!reg_has(FIXTURE_KEY, KEY_WOW64_32KEY, L"View"), "remove-32-bit-view");
-    // A "+" key stays, and so does its parent (D892).
+    // A "+" key stays, and so does its parent (D926).
     check(key_exists(L"SOFTWARE\\MinwineFixture\\Plus", KEY_WOW64_64KEY), "remove-plus-key-stays");
     WCHAR guid[39];
     check_code(MsiEnumRelatedProductsW(UPGRADE, 0, 0, guid), ERROR_NO_MORE_ITEMS, "remove-enum-related");
@@ -324,7 +324,7 @@ static void msiexec_tests(void) {
     wcat(args, MAX_PATH * 3, L"\" /qn");
     check_code(msiexec(args), ERROR_SUCCESS, "msiexec-uninstall-package");
     nothing_installed("msiexec");
-    // D887's exit: msiexec /i <package> /quiet, the default features.
+    // D921's exit: msiexec /i <package> /quiet, the default features.
     wjoin(args, MAX_PATH * 3, L"/i \"", package);
     wcat(args, MAX_PATH * 3, L"\" /quiet");
     check_code(msiexec(args), ERROR_SUCCESS, "msiexec-install-quiet");

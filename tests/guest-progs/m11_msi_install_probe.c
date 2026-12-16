@@ -1,7 +1,7 @@
 // level: crt
 // link: msi advapi32 shell32 ole32 uuid
 //
-// M11, installer slice 3d (D887, D891): a native-Windows observation probe
+// M11, installer slice 3d (D921, D925): a native-Windows observation probe
 // of what Windows Installer does with tests/fixtures/msi/install.msi, which
 // `cargo test -p msi-package fixtures` builds. The workflow copies the
 // package beside this program as m11_msi_install.msi. Observation only: it

@@ -117,20 +117,20 @@ Windows gave in native runs; the rest of imagehlp is absent (D884). minwine's
 own `msi.dll` reads Windows Installer packages through the read-only
 database API (`MsiOpenDatabase`, views with Microsoft's SELECT form,
 records, summary information): the package and the view's SQL are read
-on the host, the SQL parsed by the `sqlparser` crate (D889, D890). It also
+on the host, the SQL parsed by the `sqlparser` crate (D923, D924). It also
 installs and removes packages per machine (`MsiInstallProduct`,
 `MsiConfigureProduct`, the product queries, and minwine's own
 `msiexec.exe` with `/i`, `/x`, `/quiet`, `/qn` and `/l*v`): the standard
 actions of the execute sequence run as a script that rolls back on
 failure, and the product is registered as native Windows registers it
-(D891, D892, D893). The Visual C++ runtime's `vc_runtimeMinimum_x64.msi`
-installs with `msiexec /i ... /quiet` (D895); under the System32 overlay an
+(D925, D926, D927). The Visual C++ runtime's `vc_runtimeMinimum_x64.msi`
+installs with `msiexec /i ... /quiet` (D929); under the System32 overlay an
 installer's System32 files go to the prefix, and minwine's own DLLs still
-load for their names (D894). There is no installer UI. DLL custom actions
-run in the installing process (D896, D897); 32-bit ones, such as that
+load for their names (D928). There is no installer UI. DLL custom actions
+run in the installing process (D930, D931); 32-bit ones, such as that
 package's dependency check, wait for WoW64. EXE custom actions run as child
-processes (D898). Deferred, rollback and commit custom actions run from the
-install script with their `CustomActionData` (D900, D901).
+processes (D932). Deferred, rollback and commit custom actions run from the
+install script with their `CustomActionData` (D934, D935).
 
 The initial directory is the executable's real directory. Built DLLs missing
 from the prefix are copied in; existing ones are kept, so use `--system32`

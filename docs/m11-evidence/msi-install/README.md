@@ -12,6 +12,6 @@ run 49606840429. It was dispatched on 2026-12-15 on branch
   - `source-revision.txt` names the commit that was built.
 
 Every probe of the workflow ran and exited 0. The msi probe's output is
-`m11_msi_install_probe-stdout.txt`. What it shows is recorded in D892
-(`docs/decisions/D892-m11-installer-slice-3d-registers-a-per-machine-product-in-the-layout-native-run-49606840429-shows.md`).
-D891 says what the probe does.
+`m11_msi_install_probe-stdout.txt`. What it shows is recorded in D926
+(`docs/decisions/D926-m11-installer-slice-3d-registers-a-per-machine-product-in-the-layout-native-run-49606840429-shows.md`).
+D925 says what the probe does.

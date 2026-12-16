@@ -11,7 +11,7 @@
 //! - A false Condition skips the action; an invalid one ends the sequence
 //!   with `iesBadActionData`.
 //!
-//! Inferred, not stated (D888): actions with the same Sequence run in the
+//! Inferred, not stated (D922): actions with the same Sequence run in the
 //! table's order; a blank Condition is no condition.
 
 use crate::Env;

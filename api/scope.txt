@@ -132,7 +132,7 @@ tier mfreadwrite.dll               later
 # D884: imagehlp.dll, minwine's guest DLL for the certificate table
 # functions a target program imports.
 tier imagehlp.dll                  later
-# D890: msi.dll, minwine's guest DLL for the installer engine (slice 3).
+# D924: msi.dll, minwine's guest DLL for the installer engine (slice 3).
 tier msi.dll                       later
 tier api-ms-win-*                  later
 
@@ -587,7 +587,7 @@ plan wtsapi32.dll|uiautomationcore.dll|mfplat.dll|mf.dll|mfreadwrite.dll * later
 # D884: imagehlp's three certificate table functions; the rest is absent.
 plan imagehlp.dll ImageEnumerateCertificates|ImageGetCertificateHeader|ImageGetCertificateData M11
 plan imagehlp.dll * later
-# D890, D893: msi.dll's read-only database API (installer slice 3c) and
+# D924, D927: msi.dll's read-only database API (installer slice 3c) and
 # install API (slice 3d); the rest of msi is absent.
 plan msi.dll MsiConfigureProductA|MsiConfigureProductExA|MsiConfigureProductExW|MsiConfigureProductW|MsiEnableLogA|MsiEnableLogW|MsiEnumProductsA|MsiEnumProductsW|MsiEnumRelatedProductsA|MsiEnumRelatedProductsW|MsiGetProductInfoA|MsiGetProductInfoW|MsiInstallProductA|MsiInstallProductW|MsiQueryProductStateA|MsiQueryProductStateW|MsiSetInternalUI M11
 plan msi.dll MsiCloseAllHandles|MsiCloseHandle|MsiCreateRecord|MsiDatabaseGetPrimaryKeysA|MsiDatabaseGetPrimaryKeysW|MsiDatabaseIsTablePersistentA|MsiDatabaseIsTablePersistentW|MsiDatabaseOpenViewA|MsiDatabaseOpenViewW|MsiGetDatabaseState|MsiGetSummaryInformationA|MsiGetSummaryInformationW|MsiOpenDatabaseA|MsiOpenDatabaseW|MsiRecordClearData|MsiRecordDataSize|MsiRecordGetFieldCount|MsiRecordGetInteger|MsiRecordGetStringA|MsiRecordGetStringW|MsiRecordIsNull|MsiRecordReadStream|MsiRecordSetInteger|MsiRecordSetStringA|MsiRecordSetStringW|MsiSummaryInfoGetPropertyA|MsiSummaryInfoGetPropertyCount|MsiSummaryInfoGetPropertyW|MsiViewClose|MsiViewExecute|MsiViewFetch|MsiViewGetColumnInfo M11

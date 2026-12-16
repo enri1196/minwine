@@ -53,7 +53,7 @@ name: m11-three-games-windows
 #                            CreateProcessW and GetFileVersionInfoW against
 #                            SizeOfImage around 2 GiB, 256 MiB of section
 #                            data and overlays past 256 MiB and 4 GiB (D831)
-#   m11_msi_install_probe.exe  installer slice 3d (D887, D891), not a game's:
+#   m11_msi_install_probe.exe  installer slice 3d (D921, D925), not a game's:
 #                            Windows Installer on tests/fixtures/msi/install.msi
 #                            (copied beside it as m11_msi_install.msi): the
 #                            session's properties and costing, then installs,
@@ -68,10 +68,10 @@ name: m11-three-games-windows
 #                            through); wtsapi32's and uiautomationcore's
 #                            error answers (D858); GetProcessMitigationPolicy
 #                            for the current process
-#   m11_msi_ordinals_probe.exe  installer slice 4a (D896): msi.dll's export
+#   m11_msi_ordinals_probe.exe  installer slice 4a (D930): msi.dll's export
 #                            table, ordinal and name, for the custom action
 #                            DLLs that import msi.dll by ordinal
-#   m11_msi_custom_action.exe  installer slices 4a to 4c (D896 to D900):
+#   m11_msi_custom_action.exe  installer slices 4a to 4c (D930 to D934):
 #                            the self-checking conformance case's program, on
 #                            tests/conformance/m11_msi_custom_action/ca.msi
 #                            (copied beside it), with m11_msi_ca_exe.exe

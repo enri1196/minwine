@@ -32,7 +32,7 @@
 //! - An action state is the requested state when it differs from the
 //!   installed state; otherwise there is no action (`INSTALLSTATE_UNKNOWN`).
 //!
-//! Inferred, not stated (D888):
+//! Inferred, not stated (D922):
 //! - A feature already installed keeps its state unless a request
 //!   property names it; selection by level applies to the others.
 //! - When several Condition rows for one feature are true, the last wins.

@@ -1,6 +1,6 @@
-# The MSI engine's exit: the Visual C++ runtime under msiexec /quiet (D887, D895), 2026-12-15
+# The MSI engine's exit: the Visual C++ runtime under msiexec /quiet (D921, D929), 2026-12-15
 
-Installer slice 3e's hand run (D887 step 5, D895). minwine's own `msiexec.exe` installs, repeats and
+Installer slice 3e's hand run (D921 step 5, D929). minwine's own `msiexec.exe` installs, repeats and
 uninstalls Microsoft's `vc_runtimeMinimum_x64.msi`, under the System32 overlay. The guest program
 `tests/guest-progs/m11_msi_vc_runtime.c` drives it and checks each step. No Microsoft file is filed
 (D874).
@@ -20,7 +20,7 @@ conformance case.
     `packages\vcRuntimeMinimum_amd64\cab1.cab`, the cabinet of that package.
 
   Both hashes are in `inputs.txt`.
-- **The build:** commit 71e9e25. It holds D894, which sends System32 writes to the prefix, and seed
+- **The build:** commit 71e9e25. It holds D928, which sends System32 writes to the prefix, and seed
   level 16. The CLI was built with `cargo build -p cli`, the guest DLLs with `cargo xtask
   guest-dlls`, and the program with the guest toolchain:
   `x86_64-w64-mingw32-clang -O1 -Wall -Wextra -Werror ... -lmsi -ladvapi32`.
@@ -37,11 +37,11 @@ The folder holds the package, `cab1.cab` and the program. The prefix is new. The
 `msiexec.exe` from System32 with:
 
 - `/i vc_runtimeMinimum_x64.msi /quiet NOVSUI=1 MSIFASTINSTALL=7 /l*v vc.log`. These are the
-  properties the bundle passes to the package (D895 explains why `NOVSUI=1` is needed). Then the
+  properties the bundle passes to the package (D929 explains why `NOVSUI=1` is needed). Then the
   checks on the product, its files, its registry values and its registration.
 - `/i vc_runtimeMinimum_x64.msi /quiet NOVSUI=1` again: the repeat.
 - `/x {CE16724D-0E59-47A4-9E10-6C836A8C069D} /quiet`. It fails with 1603 at `WixDependencyCheck`,
-  a DLL custom action minwine does not run yet (D891), and rolls back.
+  a DLL custom action minwine does not run yet (D925), and rolls back.
 - the same with `IGNOREDEPENDENCIES=ALL`. It removes the product.
 
 ## Files
@@ -51,12 +51,12 @@ The folder holds the package, `cab1.cab` and the program. The prefix is new. The
 - `exit.txt`: 0.
 - `vc.log`: the first install's `/l*v` log, UTF-16LE, as `msi.dll` wrote it.
 - `overlay-check.txt`: `sha256sum -c` of the overlay copy against its hashes from before the run.
-  All 80 files are unchanged (D894).
+  All 80 files are unchanged (D928).
 - `prefix-system32-after.txt`: the prefix's `drive_c/Windows/System32` after the uninstall. It is
   empty: the 9 DLLs and the replaced `msvcp140_2.dll` the install put there were removed.
 - `inputs.txt`: the three input hashes.
 
 ## Results
 
-All 84 checks pass. D895 lists what they show. The log keeps minwine's own `msvcp140.dll`,
+All 84 checks pass. D929 lists what they show. The log keeps minwine's own `msvcp140.dll`,
 `vcruntime140.dll` and `vcruntime140_1.dll` ("kept the existing ... (file versioning rules)").

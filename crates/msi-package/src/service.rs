@@ -1,4 +1,4 @@
-//! The host side of `MinwineMsi` (D887): the operations of
+//! The host side of `MinwineMsi` (D921): the operations of
 //! `nt_types::msi` over the packages a process opened.
 //!
 //! The NT layer's adapter checks the call's pointers and lengths, copies
@@ -63,7 +63,7 @@ struct Open {
     names: Vec<String>,
     schema: BTreeMap<String, Schema>,
     tables: BTreeMap<String, Table>,
-    /// The prepared views, by id (D889).
+    /// The prepared views, by id (D923).
     views: BTreeMap<u32, View>,
     /// The last view id given; ids start at 1 and are never reused.
     last_view: u32,
@@ -72,7 +72,7 @@ struct Open {
     /// The last cabinet's files, by key, for paging and for the files that
     /// follow (InstallFiles asks for them in sequence order). The whole
     /// cabinet is decompressed at its first request; a cabinet larger than
-    /// memory is a known limit of this first version (D887, sub-slice 3a).
+    /// memory is a known limit of this first version (D921, sub-slice 3a).
     cabinet: Option<(String, BTreeMap<String, Vec<u8>>)>,
 }
 

@@ -1,5 +1,5 @@
 //! Windows Installer packages, read on the host (installer slice 2 of D874,
-//! D886). The database is read through the `msi` crate (D885); embedded
+//! D920). The database is read through the `msi` crate (D885); embedded
 //! cabinets through `redist::cab` (D859).
 //!
 //! - [`Package::open`]: the package, from its bytes.
@@ -10,7 +10,7 @@
 //! - [`Package::files`]: each File row joined with its Component and Media
 //!   rows, its target path and its source.
 //! - [`Package::extract`]: the bytes of files in embedded cabinets.
-//! - [`service`]: the host side of msi.dll's `MinwineMsi` call (D887).
+//! - [`service`]: the host side of msi.dll's `MinwineMsi` call (D921).
 //!
 //! The install engine (conditions, features, actions, `msi.dll` and
 //! `msiexec`) is slice 3's; nothing here writes outside the package.
@@ -144,7 +144,7 @@ impl Package {
 
     /// Open a package over shared bytes, without copying them: the
     /// `MinwineMsi` service reopens a package from the bytes it keeps,
-    /// because `msi::Package` is not `Send` (D887).
+    /// because `msi::Package` is not `Send` (D921).
     pub fn open_shared(bytes: Arc<[u8]>) -> Result<Package, MsiError> {
         let db = msi::Package::open(Cursor::new(bytes)).map_err(|e| MsiError::Open(e.to_string()))?;
         Ok(Package { db })

@@ -3,7 +3,7 @@
 // link: msi advapi32
 // cflags: -ffreestanding -fno-builtin
 //
-// M11 installer slice 4a (D896, D897): the 64-bit custom action DLL of the
+// M11 installer slice 4a (D930, D931): the 64-bit custom action DLL of the
 // test package tests/fixtures/msi/ca.msi, which holds it in its Binary
 // table (row CA). Built here, copied to tests/fixtures/msi/ca64.dll, and
 // embedded by msi-package's fixture test. Its entry points:
@@ -18,7 +18,7 @@
 //   Fail    returns ERROR_INSTALL_FAILURE
 //   Skip    returns ERROR_NO_MORE_ITEMS
 //
-// Slice 4c (D900) adds the entries the in-script actions run, named by
+// Slice 4c (D934) adds the entries the in-script actions run, named by
 // their CustomActionData: Deferred records what the session gives under
 // that name (see record_session) and succeeds; DeferredFail and
 // DeferredSkip record it and return ERROR_INSTALL_FAILURE and
@@ -92,7 +92,7 @@ __declspec(dllexport) UINT __stdcall Skip(MSIHANDLE h) {
     return ERROR_NO_MORE_ITEMS;
 }
 
-// ---- slice 4c (D900): what an in-script action's session gives ----------
+// ---- slice 4c (D934): what an in-script action's session gives ----------
 
 static void copy(WCHAR *to, const WCHAR *from) {
     while ((*to++ = *from++)) {

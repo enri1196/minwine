@@ -1,4 +1,4 @@
-# D886. The MSI reader (installer slice 2) starts ahead of WoW64, in crates/msi-package (amends D874, D875, D885)
+# D920. The MSI reader (installer slice 2) starts ahead of WoW64, in crates/msi-package (amends D874, D875, D885)
 
 - **Status:** active
 - **Recorded:** 2026-12-15

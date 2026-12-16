@@ -1,5 +1,5 @@
 //! The install script: what the actions between `InstallInitialize` and
-//! `InstallFinalize` queue, run at `InstallFinalize` with rollback (D891).
+//! `InstallFinalize` queue, run at `InstallFinalize` with rollback (D925).
 //!
 //! Each operation records how to undo itself before it changes anything:
 //! a file it replaces or deletes is moved into `<drive>\Config.Msi` (where
@@ -58,17 +58,17 @@ pub enum Op<A: Alloc> {
     RemoveKey { key: RegKey<A> },
     /// Delete a key if it has no values and no subkeys.
     RemoveEmptyKey { key: RegKey<A> },
-    /// Copy a file whole (the cached package, D892).
+    /// Copy a file whole (the cached package, D926).
     CopyFile { from: Text<A>, to: Text<A> },
     /// Record each folder this script has created so far as an empty
-    /// `REG_SZ` of `key` named with its `\` (`Installer\Folders`, D892).
+    /// `REG_SZ` of `key` named with its `\` (`Installer\Folders`, D926).
     RecordFolders { key: RegKey<A> },
-    /// An in-script custom action (D900): a deferred one runs here, a
+    /// An in-script custom action (D934): a deferred one runs here, a
     /// rollback one is kept for the rollback, a commit one for the end.
     Action(Scheduled<A>),
 }
 
-/// When an in-script custom action runs (D900).
+/// When an in-script custom action runs (D934).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum When {
     /// `msidbCustomActionTypeInScript`: in script order.
@@ -92,15 +92,15 @@ pub enum ProgramFile<A: Alloc> {
 /// What an in-script action runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Program<A: Alloc> {
-    /// Types 1 and 17: a DLL's entry point (D896).
+    /// Types 1 and 17: a DLL's entry point (D930).
     Dll { file: ProgramFile<A>, entry: Text<A> },
-    /// Types 2, 18, 34 and 50: a process (D898, D899). Without `program`
+    /// Types 2, 18, 34 and 50: a process (D932, D933). Without `program`
     /// (type 34), `arguments` is the whole command line.
     Exe { program: Option<ProgramFile<A>>, arguments: Text<A>, directory: Option<Text<A>> },
 }
 
 /// An in-script custom action with all it needs, taken when its sequence
-/// row was reached (D900).
+/// row was reached (D934).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Scheduled<A: Alloc> {
     pub name: Text<A>,
@@ -115,7 +115,7 @@ pub struct Scheduled<A: Alloc> {
     pub ignore: bool,
     /// `msidbCustomActionTypeHideTarget`: the data stays out of the log.
     pub hide: bool,
-    /// `msidbCustomActionTypeAsync` on a deferred EXE action (D901).
+    /// `msidbCustomActionTypeAsync` on a deferred EXE action (D935).
     pub asynchronous: bool,
 }
 
@@ -142,7 +142,7 @@ enum Undo<A: Alloc> {
     },
     DeleteKey(RegKey<A>),
     CreateKey(RegKey<A>),
-    /// A rollback custom action (D900).
+    /// A rollback custom action (D934).
     Action(Scheduled<A>),
 }
 
@@ -173,11 +173,11 @@ struct Run<'r, 'm, A: Alloc> {
     rollback_dirs: Vec<Text<A>, A>,
     next_backup: u32,
     settings: Settings<'m>,
-    /// The commit custom actions reached, in order (D900).
+    /// The commit custom actions reached, in order (D934).
     commits: Vec<Scheduled<A>, A>,
-    /// Asynchronous deferred EXE actions' processes (D901).
+    /// Asynchronous deferred EXE actions' processes (D935).
     pending: Vec<crate::session::Pending<A>, A>,
-    /// A deferred action returned `ERROR_NO_MORE_ITEMS` (D901).
+    /// A deferred action returned `ERROR_NO_MORE_ITEMS` (D935).
     skip_rest: bool,
 }
 
@@ -407,7 +407,7 @@ impl<A: Alloc> Run<'_, '_, A> {
                     }
                     _ => self.machine.delete_value(key.key(), as_str(name)),
                 }?;
-                // A key the removal leaves empty goes too (D892).
+                // A key the removal leaves empty goes too (D926).
                 self.drop_if_empty(key)
             }
             Op::CreateKey { key } => self.make_key(key),
@@ -480,7 +480,7 @@ impl<A: Alloc> Run<'_, '_, A> {
                 }
                 Undo::DeleteKey(k) => self.machine.delete_key(k.key()).is_ok(),
                 Undo::CreateKey(k) => self.machine.create_key(k.key()).is_ok(),
-                // Its return is logged and changes nothing (D900).
+                // Its return is logged and changes nothing (D934).
                 Undo::Action(action) => {
                     let _ = crate::custom::in_script::run(&self.a, self.machine, self.package, action);
                     true
@@ -493,7 +493,7 @@ impl<A: Alloc> Run<'_, '_, A> {
     }
 
     /// Wait for the asynchronous actions' processes; their exit codes are
-    /// logged and ignored, as for immediate ones (D899, D901).
+    /// logged and ignored, as for immediate ones (D933, D935).
     fn wait_pending(&mut self) {
         let pending = core::mem::replace(&mut self.pending, Vec::new_in(self.a.clone()));
         for crate::session::Pending { action: name, process, temporary } in &pending {
@@ -572,7 +572,7 @@ pub fn run<A: Alloc>(
     r.wait_pending();
     // Commit actions run once the script has succeeded; a failing one
     // starts the rollback of every rollback action written so far (Learn,
-    // "Commit Custom Actions", run 49816191734, D900, D901).
+    // "Commit Custom Actions", run 49816191734, D934, D935).
     let commits = core::mem::replace(&mut r.commits, Vec::new_in(a.clone()));
     for action in &commits {
         if let Err(error) = crate::custom::in_script::run(a, r.machine, r.package, action) {

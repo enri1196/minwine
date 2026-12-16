@@ -14,7 +14,7 @@
 //!   properties can be set this way.
 //! - Command-line options are not case sensitive.
 //!
-//! Inferred, not stated (D888):
+//! Inferred, not stated (D922):
 //! - Arguments are separated by blanks (spaces and tabs) outside quotation
 //!   marks; a quotation mark anywhere in an argument opens or closes a
 //!   quoted part.

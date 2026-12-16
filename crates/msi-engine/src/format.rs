@@ -18,7 +18,7 @@
 //!   included. With property names in it, all of them valid, it is the
 //!   text without the braces.
 //!
-//! Inferred, not stated (D888):
+//! Inferred, not stated (D922):
 //! - A brace group with a property that is blank (nonexistent or empty)
 //!   is removed whole.
 //! - Only `[name]` references count as property names in a brace group;
