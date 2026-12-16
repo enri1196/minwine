@@ -1270,6 +1270,15 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   plain fixes: `_endthreadex` closes a `_beginthread` thread's handle, and
   buffered streams reach their files at ucrtbase's detach after `_exit`,
   `_Exit`, `quick_exit` and `_o__exit` too, as after `ExitProcess`.
+- Slice 3 group 4 of the M11 OS twins (D895): the 66 `_l` locale variants
+  ucrtbase lacked and their 66 `_o_` twins. Each runs its plain function's
+  code with the `_locale_t` from `_create_locale`, or with the calling
+  state's locale when it is NULL. The class and case functions
+  (`_isctype_l`, `_tolower_l`, `_towupper_l`, `_strlwr_l`, `_wcsupr_s_l`,
+  ...), the multibyte conversions (`_mbtowc_l`, `_wcstombs_s_l`, ...),
+  `_wcsxfrm_l` and `_strftime_l`/`_wcsftime_l` read the passed locale. The
+  number conversions, compares and collations read none, as their plain
+  functions read none. The twins with NULL follow the OS locale.
 - Slice 3 group 3 of the M11 OS twins (D894): 100 ucrtbase functions that
   were missing and 98 `_o_` twins. They cover the `_nolock` stream calls,
   `fread_s`, `_getw`/`_putw`, `gets`, `gets_s`, `_getws`, `_getws_s`,

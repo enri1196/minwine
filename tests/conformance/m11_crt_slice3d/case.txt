@@ -1,0 +1,15 @@
+# M11, D895 (tests/guest-progs/m11_crt_slice3d.c): the 66 _l locale
+# variants slice 3 group 4 of the OS twins added with their twins: the
+# number conversions, the class and case functions, the multibyte
+# conversions, the compares, collations and transforms, the case mappings
+# and strftime/wcsftime, each with a _locale_t from _create_locale ("C",
+# ".1252", "en-US", ".UTF8") against its plain function and Learn, and with
+# NULL (the current locale); a passed locale wins over the current one;
+# "C"'s ASCII-only wide case mapping (D889) and D204's English-US %x and %X.
+# Golden from Wine 11.23: the invalid-parameter paths and the checks where
+# Wine departs from Windows (an invalid byte and _isleadbyte_l in a UTF-8
+# locale) run only in m11_crt_slice3d_learn (D895).
+exe = m11_crt_slice3d.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display

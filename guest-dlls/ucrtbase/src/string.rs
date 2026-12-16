@@ -10,6 +10,7 @@
 
 use core::sync::atomic::{AtomicU16, Ordering};
 
+use crt::locale::Locale;
 use guest_common::ptr::{self, GuestPtr};
 
 use crate::errno::{self, EINVAL, ERANGE, State};
@@ -78,10 +79,15 @@ fn wide_class(c: u32) -> u32 {
 /// above 0x7F have classes only in a code page 1252 locale (r1
 /// `locale-os-isalpha-e4` 0 in the OS state's "C").
 fn narrow(st: State, c: i32, mask: u32) -> i32 {
+    narrow_at(crate::locale::state_in(st).get(2), c, mask)
+}
+
+/// [`narrow`] in the `LC_CTYPE` locale `ctype` (D895: a `_locale_t`'s).
+fn narrow_at(ctype: Locale, c: i32, mask: u32) -> i32 {
     if (0..0x80).contains(&c) {
         return (class(c as u32) & mask) as i32;
     }
-    if (0x80..=0xff).contains(&c) && crate::locale::codepage_in(st) == 1252 {
+    if (0x80..=0xff).contains(&c) && ctype.codepage() == 1252 {
         let u = rtl::cp1252::to_unicode(c as u8);
         return (wide_class(u32::from(u)) & mask) as i32;
     }
@@ -174,7 +180,36 @@ twin! {
 }
 
 fn isctype_in(st: State, c: i32, mask: i32) -> i32 {
-    narrow(st, c, mask as u32)
+    isctype_l_in(st, c, mask, 0)
+}
+
+// The `_l` forms of the class and case functions (D895): their plain
+// function's core in the `_locale_t`'s `LC_CTYPE` locale, or in the calling
+// state's for NULL; the plain function is that core with NULL.
+
+twin! {
+    /// `int _isctype_l(int c, int mask, _locale_t locale)` (D895)
+    _isctype_l, _o__isctype_l => isctype_l_in(c: i32, mask: i32, locale: u64) -> i32
+}
+
+fn isctype_l_in(st: State, c: i32, mask: i32, locale: u64) -> i32 {
+    narrow_at(crate::locale::ctype_of(st, locale), c, mask as u32)
+}
+
+/// `_LEADBYTE`: a multibyte lead byte's class bit.
+const LEADBYTE: u32 = 0x8000;
+
+twin! {
+    /// `int _isleadbyte_l(int c, _locale_t locale)` (D895, Learn
+    /// "isleadbyte, _isleadbyte_l"): the `_LEADBYTE` bit of `(unsigned
+    /// char)c` in the locale's class table. No `LC_CTYPE` code page minwine
+    /// has ("C", 1252, UTF-8) is a double-byte one, so no byte has it
+    /// (inferred for UTF-8: its `GetCPInfo` names no lead-byte ranges).
+    _isleadbyte_l, _o__isleadbyte_l => isleadbyte_l_in(c: i32, locale: u64) -> i32
+}
+
+fn isleadbyte_l_in(st: State, c: i32, locale: u64) -> i32 {
+    narrow_at(crate::locale::ctype_of(st, locale), c & 0xff, LEADBYTE)
 }
 
 twin! {
@@ -183,7 +218,21 @@ twin! {
 }
 
 fn tolower_in(st: State, c: i32) -> i32 {
-    if (0x41..=0x5a).contains(&c) { c + 0x20 } else { case_byte(st, c, false) }
+    tolower_at(crate::locale::state_in(st).get(2), c)
+}
+
+twin! {
+    /// `int _tolower_l(int c, _locale_t locale)` (D895)
+    _tolower_l, _o__tolower_l => tolower_l_in(c: i32, locale: u64) -> i32
+}
+
+fn tolower_l_in(st: State, c: i32, locale: u64) -> i32 {
+    tolower_at(crate::locale::ctype_of(st, locale), c)
+}
+
+/// `tolower` in the `LC_CTYPE` locale `ctype`.
+fn tolower_at(ctype: Locale, c: i32) -> i32 {
+    if (0x41..=0x5a).contains(&c) { c + 0x20 } else { case_byte(ctype, c, false) }
 }
 
 twin! {
@@ -192,17 +241,31 @@ twin! {
 }
 
 fn toupper_in(st: State, c: i32) -> i32 {
-    if (0x61..=0x7a).contains(&c) { c - 0x20 } else { case_byte(st, c, true) }
+    toupper_at(crate::locale::state_in(st).get(2), c)
+}
+
+twin! {
+    /// `int _toupper_l(int c, _locale_t locale)` (D895)
+    _toupper_l, _o__toupper_l => toupper_l_in(c: i32, locale: u64) -> i32
+}
+
+fn toupper_l_in(st: State, c: i32, locale: u64) -> i32 {
+    toupper_at(crate::locale::ctype_of(st, locale), c)
+}
+
+/// `toupper` in the `LC_CTYPE` locale `ctype`.
+fn toupper_at(ctype: Locale, c: i32) -> i32 {
+    if (0x61..=0x7a).contains(&c) { c - 0x20 } else { case_byte(ctype, c, true) }
 }
 
 /// A byte above 0x7F maps only in a code page 1252 locale (r1
 /// `locale-os-toupper-e4` 228 in the OS state's "C").
-fn case_byte(st: State, c: i32, upper: bool) -> i32 {
-    if !(128..=255).contains(&c) || crate::locale::codepage_in(st) != 1252 {
+fn case_byte(ctype: Locale, c: i32, upper: bool) -> i32 {
+    if !(128..=255).contains(&c) || ctype.codepage() != 1252 {
         return c;
     }
     let u = rtl::cp1252::to_unicode(c as u8);
-    let mapped = wide_case(st, u, upper);
+    let mapped = wide_case_at(ctype, u, upper);
     rtl::cp1252::from_unicode(mapped).map(i32::from).unwrap_or(c)
 }
 
@@ -227,6 +290,12 @@ twin! {
 
 fn iswctype_in(_st: State, c: u16, mask: u16) -> i32 {
     if c == 0xffff { 0 } else { (wide_class(u32::from(c)) & u32::from(mask)) as i32 }
+}
+
+twin_l! {
+    /// `int _iswctype_l(wint_t c, wctype_t mask, _locale_t locale)` (D895):
+    /// `iswctype`, whose Unicode classes no locale changes (D889).
+    _iswctype_l, _o__iswctype_l => iswctype_in(c: u16, mask: u16) -> i32
 }
 
 /// `wctype_t wctype(const char *property)` (D738): the mask of one of the
@@ -287,13 +356,36 @@ fn towupper_in(st: State, c: u16) -> u16 {
     wide_case(st, c, true)
 }
 
-/// The wide case mapping in state `st`'s `LC_CTYPE` locale (D889): in "C"
-/// only A to Z and a to z map (r1 `locale-c-towlower-c4` and
+twin! {
+    /// `wint_t _towlower_l(wint_t c, _locale_t locale)` (D895)
+    _towlower_l, _o__towlower_l => towlower_l_in(c: u16, locale: u64) -> u16
+}
+
+fn towlower_l_in(st: State, c: u16, locale: u64) -> u16 {
+    wide_case_at(crate::locale::ctype_of(st, locale), c, false)
+}
+
+twin! {
+    /// `wint_t _towupper_l(wint_t c, _locale_t locale)` (D895)
+    _towupper_l, _o__towupper_l => towupper_l_in(c: u16, locale: u64) -> u16
+}
+
+fn towupper_l_in(st: State, c: u16, locale: u64) -> u16 {
+    wide_case_at(crate::locale::ctype_of(st, locale), c, true)
+}
+
+/// The wide case mapping in state `st`'s `LC_CTYPE` locale (D889).
+pub fn wide_case(st: State, c: u16, upper: bool) -> u16 {
+    wide_case_at(crate::locale::state_in(st).get(2), c, upper)
+}
+
+/// The wide case mapping in the `LC_CTYPE` locale `ctype` (D889, D895): in
+/// "C" only A to Z and a to z map (r1 `locale-c-towlower-c4` and
 /// `locale-c-o-towlower-c4` 196; `towupper` and the units above U+00FF
 /// inferred from them); in the other locales the Unicode simple mapping
 /// (partial: Windows uses its own NLS tables).
-pub fn wide_case(st: State, c: u16, upper: bool) -> u16 {
-    if crate::locale::state_in(st).get(2) == crt::locale::Locale::C {
+pub(crate) fn wide_case_at(ctype: Locale, c: u16, upper: bool) -> u16 {
+    if ctype == Locale::C {
         return match c {
             0x41..=0x5a if !upper => c + 0x20,
             0x61..=0x7a if upper => c - 0x20,
@@ -403,6 +495,27 @@ fn memicmp_in(st: State, a: u64, b: u64, n: u64) -> i32 {
         return invalid::fail_in(st, NLSCMPERROR);
     }
     fold(ptr::bytes(a, n as usize), ptr::bytes(b, n as usize))
+}
+
+// The compares' `_l` forms (D895): their plain function's core, which folds
+// A to Z and orders by code unit in every locale minwine has (D889), so the
+// `_locale_t` is not read; the twins report in the OS state.
+
+twin_l! {
+    /// `int _stricmp_l(const char *a, const char *b, _locale_t locale)`
+    _stricmp_l, _o__stricmp_l => stricmp_in(a: u64, b: u64) -> i32
+}
+
+twin_l! {
+    /// `int _strnicmp_l(const char *a, const char *b, size_t n, _locale_t
+    /// locale)`
+    _strnicmp_l, _o__strnicmp_l => strnicmp_in(a: u64, b: u64, n: u64) -> i32
+}
+
+twin_l! {
+    /// `int _memicmp_l(const void *a, const void *b, size_t count, _locale_t
+    /// locale)`
+    _memicmp_l, _o__memicmp_l => memicmp_in(a: u64, b: u64, n: u64) -> i32
 }
 
 /// `size_t strnlen(const char *s, size_t n)`
@@ -534,17 +647,20 @@ pub extern "C" fn _strrev(s: u64) -> u64 {
 /// `_strlwr`/`_strupr` (D435): each byte through the locale's `tolower` or
 /// `toupper` (ASCII in the "C" locale, cp1252's letters in a 1252
 /// locale). A NULL string is an invalid parameter: NULL and `EINVAL`.
-fn map_case_in_place(st: State, s: u64, upper: bool) -> u64 {
+/// The `_l` forms (D895) map in the `_locale_t`'s `LC_CTYPE` locale, or the
+/// calling state's for NULL; the plain functions are them with NULL.
+fn map_case_in_place(st: State, s: u64, upper: bool, locale: u64) -> u64 {
     if s == 0 {
         return invalid::fail_in(st, 0);
     }
+    let ctype = crate::locale::ctype_of(st, locale);
     let mut p = s;
     loop {
         let c = ptr::read_u8(p);
         if c == 0 {
             return s;
         }
-        let m = if upper { toupper_in(st, i32::from(c)) } else { tolower_in(st, i32::from(c)) };
+        let m = if upper { toupper_at(ctype, i32::from(c)) } else { tolower_at(ctype, i32::from(c)) };
         if m != i32::from(c) {
             ptr::write_u8(p, m as u8);
         }
@@ -558,7 +674,16 @@ twin! {
 }
 
 fn strlwr_in(st: State, s: u64) -> u64 {
-    map_case_in_place(st, s, false)
+    strlwr_l_in(st, s, 0)
+}
+
+twin! {
+    /// `char *_strlwr_l(char *s, _locale_t locale)` (D895)
+    _strlwr_l, _o__strlwr_l => strlwr_l_in(s: u64, locale: u64) -> u64
+}
+
+fn strlwr_l_in(st: State, s: u64, locale: u64) -> u64 {
+    map_case_in_place(st, s, false, locale)
 }
 
 twin! {
@@ -567,7 +692,16 @@ twin! {
 }
 
 fn strupr_in(st: State, s: u64) -> u64 {
-    map_case_in_place(st, s, true)
+    strupr_l_in(st, s, 0)
+}
+
+twin! {
+    /// `char *_strupr_l(char *s, _locale_t locale)` (D895)
+    _strupr_l, _o__strupr_l => strupr_l_in(s: u64, locale: u64) -> u64
+}
+
+fn strupr_l_in(st: State, s: u64, locale: u64) -> u64 {
+    map_case_in_place(st, s, true, locale)
 }
 
 /// `_strlwr_s` and `_strupr_s` (D894): `_wcslwr_s`'s checks
@@ -575,7 +709,7 @@ fn strupr_in(st: State, s: u64) -> u64 {
 /// not terminated within its size `EINVAL` and emptied, each with the
 /// handler), then each byte as `_strlwr`/`_strupr` maps it in the state's
 /// locale.
-fn narrow_case_s(st: State, s: u64, size: u64, upper: bool) -> i32 {
+fn narrow_case_s(st: State, s: u64, size: u64, upper: bool, locale: u64) -> i32 {
     let len = if s != 0 && size != 0 { bounded(s, size).len() as u64 } else { 0 };
     if let Err(crt::secure::Outcome::Fail { errno: e, clear }) = crt::secure::in_place(s != 0, size, len) {
         if clear {
@@ -583,12 +717,12 @@ fn narrow_case_s(st: State, s: u64, size: u64, upper: bool) -> i32 {
         }
         return invalid::fail_in(st, e);
     }
-    map_case_in_place(st, s, upper);
+    map_case_in_place(st, s, upper, locale);
     0
 }
 
 fn strlwr_s_in(st: State, s: u64, size: u64) -> i32 {
-    narrow_case_s(st, s, size, false)
+    strlwr_s_l_in(st, s, size, 0)
 }
 
 twin! {
@@ -596,13 +730,33 @@ twin! {
     _strlwr_s, _o__strlwr_s => strlwr_s_in(s: u64, size: u64) -> i32
 }
 
+fn strlwr_s_l_in(st: State, s: u64, size: u64, locale: u64) -> i32 {
+    narrow_case_s(st, s, size, false, locale)
+}
+
+twin! {
+    /// `errno_t _strlwr_s_l(char *str, size_t numberOfElements, _locale_t
+    /// locale)` (D895)
+    _strlwr_s_l, _o__strlwr_s_l => strlwr_s_l_in(s: u64, size: u64, locale: u64) -> i32
+}
+
 fn strupr_s_in(st: State, s: u64, size: u64) -> i32 {
-    narrow_case_s(st, s, size, true)
+    strupr_s_l_in(st, s, size, 0)
 }
 
 twin! {
     /// `errno_t _strupr_s(char *str, size_t numberOfElements)` (D894)
     _strupr_s, _o__strupr_s => strupr_s_in(s: u64, size: u64) -> i32
+}
+
+fn strupr_s_l_in(st: State, s: u64, size: u64, locale: u64) -> i32 {
+    narrow_case_s(st, s, size, true, locale)
+}
+
+twin! {
+    /// `errno_t _strupr_s_l(char *str, size_t numberOfElements, _locale_t
+    /// locale)` (D895)
+    _strupr_s_l, _o__strupr_s_l => strupr_s_l_in(s: u64, size: u64, locale: u64) -> i32
 }
 
 // The multibyte-code-page functions and their OS-mode twins (D888, D890):
@@ -934,9 +1088,28 @@ twin! {
 }
 
 fn wcsupr_in(st: State, s: u64) -> u64 {
+    wide_case_in_place(st, s, true, 0)
+}
+
+twin! {
+    /// `wchar_t *_wcsupr_l(wchar_t *str, _locale_t locale)` (D895): `_wcsupr`
+    /// in the `_locale_t`'s `LC_CTYPE` locale, or the calling state's for
+    /// NULL.
+    _wcsupr_l, _o__wcsupr_l => wcsupr_l_in(s: u64, locale: u64) -> u64
+}
+
+fn wcsupr_l_in(st: State, s: u64, locale: u64) -> u64 {
+    wide_case_in_place(st, s, true, locale)
+}
+
+/// `_wcsupr` and `_wcslwr` (D796, D894) and their `_l` forms (D895): each
+/// unit through the `towupper` or `towlower` of the `_locale_t`'s
+/// `LC_CTYPE` locale (the calling state's for NULL), in place.
+fn wide_case_in_place(st: State, s: u64, upper: bool, locale: u64) -> u64 {
     if s == 0 {
         return invalid::fail_in(st, 0);
     }
+    let ctype = crate::locale::ctype_of(st, locale);
     let p = GuestPtr::<u16>::new(s);
     let mut i = 0usize;
     loop {
@@ -944,7 +1117,7 @@ fn wcsupr_in(st: State, s: u64) -> u64 {
         if c == 0 {
             return s;
         }
-        let u = wide_case(st, c, true);
+        let u = wide_case_at(ctype, c, upper);
         if u != c {
             p.add(i).write(u);
         }
@@ -1368,6 +1541,18 @@ fn wcsnicmp_in(st: State, a: u64, b: u64, n: u64) -> i32 {
     wcmp(a, b, n, true)
 }
 
+twin_l! {
+    /// `int _wcsicmp_l(const wchar_t *a, const wchar_t *b, _locale_t locale)`
+    /// (D895): A to Z folded in every locale minwine has (D889).
+    _wcsicmp_l, _o__wcsicmp_l => wcsicmp_in(a: u64, b: u64) -> i32
+}
+
+twin_l! {
+    /// `int _wcsnicmp_l(const wchar_t *a, const wchar_t *b, size_t n,
+    /// _locale_t locale)` (D895): as `_wcsicmp_l`.
+    _wcsnicmp_l, _o__wcsnicmp_l => wcsnicmp_in(a: u64, b: u64, n: u64) -> i32
+}
+
 /// `wchar_t *wcscpy(wchar_t *dst, const wchar_t *src)`
 #[unsafe(no_mangle)]
 pub extern "C" fn wcscpy(dst: u64, src: u64) -> u64 {
@@ -1563,29 +1748,63 @@ twin! {
     _wcsnicoll, _o__wcsnicoll => wcsnicoll_in(a: u64, b: u64, n: u64) -> i32
 }
 
+// The collations' `_l` forms (D895): their plain function's core; every
+// locale minwine has collates by code unit and folds A to Z only (D889), so
+// the `_locale_t` is not read.
+
+twin_l! {
+    /// `int _stricoll_l(const char *a, const char *b, _locale_t locale)`
+    _stricoll_l, _o__stricoll_l => stricmp_in(a: u64, b: u64) -> i32
+}
+
+twin_l! {
+    /// `int _strncoll_l(const char *a, const char *b, size_t count, _locale_t
+    /// locale)`
+    _strncoll_l, _o__strncoll_l => strncoll_in(a: u64, b: u64, n: u64) -> i32
+}
+
+twin_l! {
+    /// `int _strnicoll_l(const char *a, const char *b, size_t count,
+    /// _locale_t locale)`
+    _strnicoll_l, _o__strnicoll_l => strnicoll_in(a: u64, b: u64, n: u64) -> i32
+}
+
+twin_l! {
+    /// `int _wcsicoll_l(const wchar_t *a, const wchar_t *b, _locale_t locale)`
+    _wcsicoll_l, _o__wcsicoll_l => wcsicmp_in(a: u64, b: u64) -> i32
+}
+
+twin_l! {
+    /// `int _wcsncoll_l(const wchar_t *a, const wchar_t *b, size_t count,
+    /// _locale_t locale)`
+    _wcsncoll_l, _o__wcsncoll_l => wcsncoll_in(a: u64, b: u64, n: u64) -> i32
+}
+
+twin_l! {
+    /// `int _wcsnicoll_l(const wchar_t *a, const wchar_t *b, size_t count,
+    /// _locale_t locale)`
+    _wcsnicoll_l, _o__wcsnicoll_l => wcsnicoll_in(a: u64, b: u64, n: u64) -> i32
+}
+
 fn wcslwr_in(st: State, s: u64) -> u64 {
-    if s == 0 {
-        return invalid::fail_in(st, 0);
-    }
-    let p = GuestPtr::<u16>::new(s);
-    let mut i = 0usize;
-    loop {
-        let c = p.add(i).read();
-        if c == 0 {
-            return s;
-        }
-        let l = wide_case(st, c, false);
-        if l != c {
-            p.add(i).write(l);
-        }
-        i += 1;
-    }
+    wide_case_in_place(st, s, false, 0)
 }
 
 twin! {
     /// `wchar_t *_wcslwr(wchar_t *str)` (D894): `_wcsupr`'s rules with
     /// `towlower`.
     _wcslwr, _o__wcslwr => wcslwr_in(s: u64) -> u64
+}
+
+twin! {
+    /// `wchar_t *_wcslwr_l(wchar_t *str, _locale_t locale)` (D895): `_wcslwr`
+    /// in the `_locale_t`'s `LC_CTYPE` locale, or the calling state's for
+    /// NULL.
+    _wcslwr_l, _o__wcslwr_l => wcslwr_l_in(s: u64, locale: u64) -> u64
+}
+
+fn wcslwr_l_in(st: State, s: u64, locale: u64) -> u64 {
+    wide_case_in_place(st, s, false, locale)
 }
 
 // `_strset`, `_strnset` and their wide and `_s` forms (D894, Learn "_strset,
@@ -1790,17 +2009,34 @@ fn wcscoll_in(st: State, a: u64, b: u64) -> i32 {
     wcmp(a, b, u64::MAX, false)
 }
 
+twin_l! {
+    /// `int _wcscoll_l(const wchar_t *a, const wchar_t *b, _locale_t locale)`
+    /// (D895): `wcscoll`'s code-unit order, which no locale changes here.
+    _wcscoll_l, _o__wcscoll_l => wcscoll_in(a: u64, b: u64) -> i32
+}
+
 /// `size_t wcsxfrm(wchar_t *dst, const wchar_t *src, size_t count)`: the
 /// English-US key transform (D214); other locales retain identity. Returns
 /// required units, with bounded copy and NUL only when count > required.
 #[unsafe(no_mangle)]
 pub extern "C" fn wcsxfrm(dst: u64, src: u64, count: u64) -> u64 {
+    wcsxfrm_l_in(State::App, dst, src, count, 0)
+}
+
+twin! {
+    /// `size_t _wcsxfrm_l(wchar_t *dst, const wchar_t *src, size_t count,
+    /// _locale_t locale)` (D895): `wcsxfrm` in the `_locale_t`'s
+    /// `LC_COLLATE` locale, or the calling state's for NULL.
+    _wcsxfrm_l, _o__wcsxfrm_l => wcsxfrm_l_in(dst: u64, src: u64, count: u64, locale: u64) -> u64
+}
+
+fn wcsxfrm_l_in(st: State, dst: u64, src: u64, count: u64, locale: u64) -> u64 {
     if src == 0 || (dst == 0 && count != 0) {
-        return invalid::fail(i32::MAX as u64);
+        return invalid::fail_in(st, i32::MAX as u64);
     }
     let n = wlen(src) as usize;
     // Both ANSI and UTF-8 are English-US; inspect LC_COLLATE, not LC_CTYPE.
-    let english = crate::locale::state().get(1) != crt::locale::Locale::C;
+    let english = crate::locale::locale_of(st, locale).get(1) != Locale::C;
     crt::windows_collation::transform(
         |i| GuestPtr::<u16>::new(src).add(i).read(),
         n,
@@ -1826,14 +2062,31 @@ fn strcoll_in(st: State, a: u64, b: u64) -> i32 {
     strcmp(a, b)
 }
 
+twin_l! {
+    /// `int _strcoll_l(const char *a, const char *b, _locale_t locale)`
+    /// (D895): `strcoll`'s byte order, which no locale changes here.
+    _strcoll_l, _o__strcoll_l => strcoll_in(a: u64, b: u64) -> i32
+}
+
 /// `size_t strxfrm(char *dst, const char *src, size_t count)` (D764): the
 /// identity transform, which `strcoll`'s byte order needs: the length of
 /// `src`; the string and its terminator are copied when `count` exceeds
 /// it, else `dst` is left as it was.
 #[unsafe(no_mangle)]
 pub extern "C" fn strxfrm(dst: u64, src: u64, count: u64) -> u64 {
+    strxfrm_in(State::App, dst, src, count)
+}
+
+twin_l! {
+    /// `size_t _strxfrm_l(char *dst, const char *src, size_t count, _locale_t
+    /// locale)` (D895): `strxfrm`'s identity transform in every locale
+    /// minwine has, so the `_locale_t` is not read.
+    _strxfrm_l, _o__strxfrm_l => strxfrm_in(dst: u64, src: u64, count: u64) -> u64
+}
+
+fn strxfrm_in(st: State, dst: u64, src: u64, count: u64) -> u64 {
     if src == 0 || (dst == 0 && count != 0) || count > i32::MAX as u64 {
-        return invalid::fail(i32::MAX as u64);
+        return invalid::fail_in(st, i32::MAX as u64);
     }
     let n = strlen(src) as u64;
     if count > n {

@@ -161,6 +161,116 @@ twin! {
     _strtof_l, _o__strtof_l => strtof_l_in(s: u64, end: u64, locale: u64) -> f32
 }
 
+// The other `_l` forms (D895), by D892's rule: each is its plain function's
+// core with the `_locale_t` not read, as every locale minwine has uses '.'
+// and the "C" spaces (D889); the twins report in the OS state.
+
+/// The integer `strto*` and `wcsto*` `_l` exports and their OS-mode twins.
+macro_rules! strtoi_l {
+    ($($name:ident / $o_name:ident: $ret:ty, $signed:expr, $bits:expr, $wide:expr;)*) => {$(
+        #[doc = concat!("`", stringify!($name), "(s, end, base, locale)` (D895)")]
+        #[unsafe(no_mangle)]
+        pub extern "C" fn $name(s: u64, end: u64, base: i32, _locale: u64) -> $ret {
+            integer(State::App, s, end, base, $signed, $bits, $wide) as $ret
+        }
+
+        #[doc = concat!("`", stringify!($name), "`'s OS-mode twin (D154, D895).")]
+        #[unsafe(no_mangle)]
+        pub extern "C" fn $o_name(s: u64, end: u64, base: i32, _locale: u64) -> $ret {
+            integer(State::Os, s, end, base, $signed, $bits, $wide) as $ret
+        }
+    )*};
+}
+
+strtoi_l! {
+    _strtoul_l / _o__strtoul_l: u32, false, 32, false;
+    _strtoll_l / _o__strtoll_l: i64, true, 64, false;
+    _strtoull_l / _o__strtoull_l: u64, false, 64, false;
+    _strtoi64_l / _o__strtoi64_l: i64, true, 64, false;
+    _strtoui64_l / _o__strtoui64_l: u64, false, 64, false;
+    _wcstol_l / _o__wcstol_l: i32, true, 32, true;
+    _wcstoul_l / _o__wcstoul_l: u32, false, 32, true;
+    _wcstoll_l / _o__wcstoll_l: i64, true, 64, true;
+    _wcstoull_l / _o__wcstoull_l: u64, false, 64, true;
+    _wcstoi64_l / _o__wcstoi64_l: i64, true, 64, true;
+    _wcstoui64_l / _o__wcstoui64_l: u64, false, 64, true;
+}
+
+twin_l! {
+    /// `int _atoi_l(const char *s, _locale_t locale)`
+    _atoi_l, _o__atoi_l => atoi_in(s: u64) -> i32
+}
+
+twin_l! {
+    /// `long _atol_l(const char *s, _locale_t locale)`
+    _atol_l, _o__atol_l => atoi_in(s: u64) -> i32
+}
+
+twin_l! {
+    /// `long long _atoll_l(const char *s, _locale_t locale)`
+    _atoll_l, _o__atoll_l => atoll_in(s: u64) -> i64
+}
+
+twin_l! {
+    /// `__int64 _atoi64_l(const char *s, _locale_t locale)`
+    _atoi64_l, _o__atoi64_l => atoll_in(s: u64) -> i64
+}
+
+twin_l! {
+    /// `int _wtoi_l(const wchar_t *s, _locale_t locale)`
+    _wtoi_l, _o__wtoi_l => wtoi_in(s: u64) -> i32
+}
+
+twin_l! {
+    /// `long _wtol_l(const wchar_t *s, _locale_t locale)`
+    _wtol_l, _o__wtol_l => wtoi_in(s: u64) -> i32
+}
+
+twin_l! {
+    /// `__int64 _wtoi64_l(const wchar_t *s, _locale_t locale)`
+    _wtoi64_l, _o__wtoi64_l => wtoi64_in(s: u64) -> i64
+}
+
+twin_l! {
+    /// `long long _wtoll_l(const wchar_t *s, _locale_t locale)`
+    _wtoll_l, _o__wtoll_l => wtoi64_in(s: u64) -> i64
+}
+
+twin_l! {
+    /// `double _atof_l(const char *s, _locale_t locale)`
+    _atof_l, _o__atof_l => atof_in(s: u64) -> f64
+}
+
+twin_l! {
+    /// `double _wtof_l(const wchar_t *s, _locale_t locale)`
+    _wtof_l, _o__wtof_l => wtof_in(s: u64) -> f64
+}
+
+twin_l! {
+    /// `double _wcstod_l(const wchar_t *s, wchar_t **end, _locale_t locale)`
+    _wcstod_l, _o__wcstod_l => wcstod_in(s: u64, end: u64) -> f64
+}
+
+twin_l! {
+    /// `float _wcstof_l(const wchar_t *s, wchar_t **end, _locale_t locale)`
+    _wcstof_l, _o__wcstof_l => wcstof_in(s: u64, end: u64) -> f32
+}
+
+twin_l! {
+    /// `int _atodbl_l(_CRT_DOUBLE *value, char *s, _locale_t locale)`
+    _atodbl_l, _o__atodbl_l => atodbl_in(value: u64, s: u64) -> i32
+}
+
+twin_l! {
+    /// `int _atoflt_l(_CRT_FLOAT *value, const char *s, _locale_t locale)`
+    _atoflt_l, _o__atoflt_l => atoflt_in(value: u64, s: u64) -> i32
+}
+
+twin_l! {
+    /// `int _atoldbl_l(_LDOUBLE *value, char *s, _locale_t locale)`
+    _atoldbl_l, _o__atoldbl_l => atoldbl_in(value: u64, s: u64) -> i32
+}
+
 /// The floating conversions. The decimal point is '.' in every locale ours
 /// has ("C" and English), so they read no locale (D889: r1
 /// `locale-os-strtod-1,5-x10` 10 in the OS state's "C"); the twins report

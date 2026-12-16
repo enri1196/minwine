@@ -297,6 +297,15 @@ static const char *const NAMES[] = {
     "_wcsncoll", "_wcsnicoll", "_wcsnset", "_wcsnset_s", "_wcsset", "_wcsset_s", "_wsetlocale", "_wtoll", "bsearch_s",
     "btowc", "fread_s", "gets", "gets_s", "getwchar", "is_wctype", "iswascii", "iswblank", "mblen", "mbsrtowcs_s",
     "memcpy_s", "putwchar", "wcrtomb_s", "wcsrtombs_s", "wcstof", "wctob", "wctomb_s", "wmemmove_s",
+    // D895: slice 3, group 4, the _l locale variants
+    "_atodbl_l", "_atof_l", "_atoflt_l", "_atoi64_l", "_atoi_l", "_atoldbl_l", "_atol_l", "_atoll_l", "_isctype_l",
+    "_isleadbyte_l", "_iswctype_l", "_mblen_l", "_mbstowcs_l", "_mbstowcs_s_l", "_mbtowc_l", "_memicmp_l", "_strcoll_l",
+    "_strftime_l", "_stricmp_l", "_stricoll_l", "_strlwr_l", "_strlwr_s_l", "_strncoll_l", "_strnicmp_l", "_strnicoll_l",
+    "_strtoi64_l", "_strtoll_l", "_strtoui64_l", "_strtoul_l", "_strtoull_l", "_strupr_l", "_strupr_s_l", "_strxfrm_l",
+    "_tolower_l", "_toupper_l", "_towlower_l", "_towupper_l", "_wcscoll_l", "_wcsftime_l", "_wcsicmp_l", "_wcsicoll_l",
+    "_wcslwr_l", "_wcslwr_s_l", "_wcsncoll_l", "_wcsnicmp_l", "_wcsnicoll_l", "_wcstod_l", "_wcstof_l", "_wcstoi64_l",
+    "_wcstol_l", "_wcstoll_l", "_wcstombs_l", "_wcstombs_s_l", "_wcstoui64_l", "_wcstoul_l", "_wcstoull_l", "_wcsupr_l",
+    "_wcsupr_s_l", "_wcsxfrm_l", "_wctomb_l", "_wctomb_s_l", "_wtof_l", "_wtoi64_l", "_wtoi_l", "_wtol_l", "_wtoll_l",
 };
 
 static int resolve_all(void) {
@@ -4199,6 +4208,250 @@ static void slice3_group3(void) {
     remove(in);
 }
 
+typedef _locale_t (*G4Create)(int, const char *);
+typedef void (*G4Free)(_locale_t);
+typedef int (*G4AtoiL)(const char *, _locale_t);
+typedef long long (*G4AtollL)(const char *, _locale_t);
+typedef int (*G4WtoiL)(const wchar_t *, _locale_t);
+typedef long long (*G4WtollL)(const wchar_t *, _locale_t);
+typedef double (*G4AtofL)(const char *, _locale_t);
+typedef double (*G4WtofL)(const wchar_t *, _locale_t);
+typedef double (*G4WcstodL)(const wchar_t *, wchar_t **, _locale_t);
+typedef float (*G4WcstofL)(const wchar_t *, wchar_t **, _locale_t);
+typedef int (*G4AtoL)(void *, const char *, _locale_t);
+typedef unsigned long (*G4StrtoulL)(const char *, char **, int, _locale_t);
+typedef long long (*G4StrtollL)(const char *, char **, int, _locale_t);
+typedef unsigned long long (*G4StrtoullL)(const char *, char **, int, _locale_t);
+typedef long (*G4WcstolL)(const wchar_t *, wchar_t **, int, _locale_t);
+typedef unsigned long (*G4WcstoulL)(const wchar_t *, wchar_t **, int, _locale_t);
+typedef long long (*G4WcstollL)(const wchar_t *, wchar_t **, int, _locale_t);
+typedef unsigned long long (*G4WcstoullL)(const wchar_t *, wchar_t **, int, _locale_t);
+typedef int (*G4IsctypeL)(int, int, _locale_t);
+typedef int (*G4IntL)(int, _locale_t);
+typedef int (*G4IswctypeL)(wint_t, wctype_t, _locale_t);
+typedef wint_t (*G4TowL)(wint_t, _locale_t);
+typedef int (*G4MbtowcL)(wchar_t *, const char *, size_t, _locale_t);
+typedef int (*G4MblenL)(const char *, size_t, _locale_t);
+typedef int (*G4WctombL)(char *, wchar_t, _locale_t);
+typedef size_t (*G4MbstowcsL)(wchar_t *, const char *, size_t, _locale_t);
+typedef size_t (*G4WcstombsL)(char *, const wchar_t *, size_t, _locale_t);
+typedef errno_t (*G4MbstowcsSL)(size_t *, wchar_t *, size_t, const char *, size_t, _locale_t);
+typedef errno_t (*G4WcstombsSL)(size_t *, char *, size_t, const wchar_t *, size_t, _locale_t);
+typedef errno_t (*G4WctombSL)(int *, char *, size_t, wchar_t, _locale_t);
+typedef int (*G4CmpL)(const char *, const char *, _locale_t);
+typedef int (*G4NCmpL)(const char *, const char *, size_t, _locale_t);
+typedef int (*G4WCmpL)(const wchar_t *, const wchar_t *, _locale_t);
+typedef int (*G4WNCmpL)(const wchar_t *, const wchar_t *, size_t, _locale_t);
+typedef size_t (*G4XfrmL)(char *, const char *, size_t, _locale_t);
+typedef size_t (*G4WXfrmL)(wchar_t *, const wchar_t *, size_t, _locale_t);
+typedef char *(*G4CaseL)(char *, _locale_t);
+typedef errno_t (*G4CaseSL)(char *, size_t, _locale_t);
+typedef wchar_t *(*G4WCaseL)(wchar_t *, _locale_t);
+typedef errno_t (*G4WCaseSL)(wchar_t *, size_t, _locale_t);
+typedef size_t (*G4FtimeL)(char *, size_t, const char *, const struct tm *, _locale_t);
+typedef size_t (*G4WFtimeL)(wchar_t *, size_t, const wchar_t *, const struct tm *, _locale_t);
+
+// The plain function and its twin agree for the same arguments.
+#define SAME_L(T, n, ...) check("ok", #n, P(T, n)(__VA_ARGS__) == O(T, n)(__VA_ARGS__))
+
+// D895: slice 3 group 4, the _l locale variants. With a passed _locale_t
+// each twin returns what its plain function returns, the locale winning over
+// the OS state's; with NULL the twin reads the OS locale (.1252, or en-US for
+// LC_TIME) and the plain function the application's "C"; failures report in
+// the OS state, and once per family the plain function's in the
+// application's. The conversions, compares and collations read no locale
+// (D889), so only their errors tell the twin from the plain function.
+static void slice3_group4(void) {
+    G4Create create = P(G4Create, _create_locale);
+    G4Free release = P(G4Free, _free_locale);
+    _locale_t c = create(LC_ALL, "C"), ansi = create(LC_ALL, ".1252");
+    check("ok", "g4.locales", c != NULL && ansi != NULL);
+    if (!c || !ansi)
+        return;
+
+    // Convert: the plain core, the locale not read.
+    SAME_L(G4AtoiL, _atoi_l, " 42x", ansi);
+    SAME_L(G4AtoiL, _atol_l, "-17", c);
+    SAME_L(G4AtollL, _atoll_l, "-9000000000", ansi);
+    SAME_L(G4AtollL, _atoi64_l, "9000000000", NULL);
+    SAME_L(G4WtoiL, _wtoi_l, L"17", ansi);
+    SAME_L(G4WtoiL, _wtol_l, L"-17", c);
+    SAME_L(G4WtollL, _wtoi64_l, L"9000000000", ansi);
+    SAME_L(G4WtollL, _wtoll_l, L"-9000000000", NULL);
+    SAME_L(G4AtofL, _atof_l, "1.5", ansi);
+    SAME_L(G4WtofL, _wtof_l, L"2.25", c);
+    SAME_L(G4WcstodL, _wcstod_l, L"3.5", NULL, ansi);
+    SAME_L(G4WcstofL, _wcstof_l, L"0.25", NULL, c);
+    SAME_L(G4StrtoulL, _strtoul_l, "ff", NULL, 16, ansi);
+    SAME_L(G4StrtollL, _strtoll_l, "-9000000000", NULL, 10, c);
+    SAME_L(G4StrtoullL, _strtoull_l, "18446744073709551615", NULL, 10, ansi);
+    SAME_L(G4StrtollL, _strtoi64_l, "0x10", NULL, 0, NULL);
+    SAME_L(G4StrtoullL, _strtoui64_l, "777", NULL, 8, ansi);
+    SAME_L(G4WcstolL, _wcstol_l, L"-12", NULL, 10, ansi);
+    SAME_L(G4WcstoulL, _wcstoul_l, L"zz", NULL, 36, c);
+    SAME_L(G4WcstollL, _wcstoll_l, L"-9000000000", NULL, 10, ansi);
+    SAME_L(G4WcstoullL, _wcstoull_l, L"18446744073709551615", NULL, 10, NULL);
+    SAME_L(G4WcstollL, _wcstoi64_l, L"7fffffffffffffff", NULL, 16, ansi);
+    SAME_L(G4WcstoullL, _wcstoui64_l, L"101", NULL, 2, c);
+    _CRT_DOUBLE pd, od;
+    _CRT_FLOAT pf, of;
+    _LDOUBLE pl, ol;
+    check("ok", "_atodbl_l", P(G4AtoL, _atodbl_l)(&pd, "1.25", ansi) == 0 && O(G4AtoL, _atodbl_l)(&od, "1.25", ansi) == 0 &&
+                                 pd.x == od.x && od.x == 1.25);
+    check("ok", "_atoflt_l", P(G4AtoL, _atoflt_l)(&pf, "0.5", c) == 0 && O(G4AtoL, _atoflt_l)(&of, "0.5", c) == 0 &&
+                                 pf.f == of.f && of.f == 0.5f);
+    check("ok", "_atoldbl_l", P(G4AtoL, _atoldbl_l)(&pl, "2", NULL) == 0 && O(G4AtoL, _atoldbl_l)(&ol, "2", NULL) == 0 &&
+                                  !memcmp(&pl, &ol, 10));
+    OS_ERR(_atoi_l, EINVAL, 1, 0, O(G4AtoiL, _atoi_l)(NULL, ansi));
+    OS_ERR(_atoll_l, EINVAL, 1, 0, O(G4AtollL, _atoll_l)(NULL, c));
+    OS_ERR(_wtoi64_l, EINVAL, 1, 0, O(G4WtollL, _wtoi64_l)(NULL, NULL));
+    OS_ERR(_atof_l, EINVAL, 1, 0, O(G4AtofL, _atof_l)(NULL, ansi));
+    OS_ERR(_wcstod_l, EINVAL, 1, 0, O(G4WcstodL, _wcstod_l)(NULL, NULL, ansi));
+    OS_ERR(_strtoul_l, EINVAL, 1, 0, O(G4StrtoulL, _strtoul_l)(NULL, NULL, 10, ansi));
+    OS_ERR(_wcstoull_l, EINVAL, 1, 0, O(G4WcstoullL, _wcstoull_l)(L"1", NULL, 1, c));
+    OS_ERR(_strtoll_l.range, ERANGE, 0, 0, O(G4StrtollL, _strtoll_l)("99999999999999999999", NULL, 10, ansi));
+    OS_ERR(_wcstol_l.range, ERANGE, 0, 0, O(G4WcstolL, _wcstol_l)(L"99999999999", NULL, 10, NULL));
+    APP_ERR(_strtoul_l, EINVAL, 1, P(G4StrtoulL, _strtoul_l)(NULL, NULL, 10, ansi));
+    APP_ERR(_wtoi_l, EINVAL, 1, P(G4WtoiL, _wtoi_l)(NULL, c));
+
+    // The compares and collations: the plain core, the locale not read.
+    SAME_L(G4CmpL, _stricmp_l, "ABC", "abd", ansi);
+    SAME_L(G4NCmpL, _strnicmp_l, "ABcx", "abCy", 3, c);
+    SAME_L(G4NCmpL, _memicmp_l, "AB\0x", "ab\0y", 3, ansi);
+    SAME_L(G4CmpL, _strcoll_l, "abc", "abd", NULL);
+    SAME_L(G4CmpL, _stricoll_l, "ABC", "abd", ansi);
+    SAME_L(G4NCmpL, _strncoll_l, "abd", "abc", 3, c);
+    SAME_L(G4NCmpL, _strnicoll_l, "ABCx", "abcy", 3, ansi);
+    SAME_L(G4WCmpL, _wcsicmp_l, L"ABC", L"abc", c);
+    SAME_L(G4WNCmpL, _wcsnicmp_l, L"ABcx", L"abCy", 3, ansi);
+    SAME_L(G4WCmpL, _wcscoll_l, L"b", L"a", ansi);
+    SAME_L(G4WCmpL, _wcsicoll_l, L"ABC", L"abd", NULL);
+    SAME_L(G4WNCmpL, _wcsncoll_l, L"abcx", L"abcy", 3, c);
+    SAME_L(G4WNCmpL, _wcsnicoll_l, L"ABCx", L"abcy", 3, ansi);
+    OS_ERR(_stricmp_l, EINVAL, 1, 0, O(G4CmpL, _stricmp_l)(NULL, "a", ansi));
+    OS_ERR(_strnicmp_l, EINVAL, 1, 0, O(G4NCmpL, _strnicmp_l)("a", NULL, 1, c));
+    OS_ERR(_memicmp_l, EINVAL, 1, 0, O(G4NCmpL, _memicmp_l)(NULL, "a", 1, ansi));
+    OS_ERR(_strcoll_l, EINVAL, 1, 0, O(G4CmpL, _strcoll_l)(NULL, "a", NULL));
+    OS_ERR(_stricoll_l, EINVAL, 1, 0, O(G4CmpL, _stricoll_l)("a", NULL, ansi));
+    OS_ERR(_strncoll_l, EINVAL, 1, 0, O(G4NCmpL, _strncoll_l)(NULL, "a", 1, c));
+    OS_ERR(_strnicoll_l, EINVAL, 1, 0, O(G4NCmpL, _strnicoll_l)(NULL, "a", 1, ansi));
+    OS_ERR(_wcsicmp_l, EINVAL, 1, 0, O(G4WCmpL, _wcsicmp_l)(NULL, L"a", c));
+    OS_ERR(_wcsnicmp_l, EINVAL, 1, 0, O(G4WNCmpL, _wcsnicmp_l)(L"a", NULL, 1, ansi));
+    OS_ERR(_wcscoll_l, EINVAL, 1, 0, O(G4WCmpL, _wcscoll_l)(NULL, L"a", ansi));
+    OS_ERR(_wcsicoll_l, EINVAL, 1, 0, O(G4WCmpL, _wcsicoll_l)(L"a", NULL, NULL));
+    OS_ERR(_wcsncoll_l, EINVAL, 1, 0, O(G4WNCmpL, _wcsncoll_l)(NULL, L"a", 1, c));
+    OS_ERR(_wcsnicoll_l, EINVAL, 1, 0, O(G4WNCmpL, _wcsnicoll_l)(L"a", NULL, 1, ansi));
+    APP_ERR(_stricmp_l, EINVAL, 1, P(G4CmpL, _stricmp_l)(NULL, "a", ansi));
+    char xb[16];
+    SAME_L(G4XfrmL, _strxfrm_l, xb, "abc", sizeof xb, ansi);
+    OS_ERR(_strxfrm_l, EINVAL, 1, 0, O(G4XfrmL, _strxfrm_l)(xb, NULL, 4, c));
+    APP_ERR(_strxfrm_l, EINVAL, 1, P(G4XfrmL, _strxfrm_l)(xb, NULL, 4, c));
+    SAME_L(G4IswctypeL, _iswctype_l, 0xE4, _ALPHA, c);
+
+    // The OS locale (.1252) against the application's "C" (D889): NULL reads
+    // each state's own; a passed locale wins over either.
+    G1Setlocale osl = O(G1Setlocale, setlocale);
+    check("os-locale", "g4.1252", osl(LC_ALL, ".1252") != NULL);
+    check("os-locale", "_isctype_l", O(G4IsctypeL, _isctype_l)(0xE4, _ALPHA, NULL) != 0 &&
+                                         P(G4IsctypeL, _isctype_l)(0xE4, _ALPHA, NULL) == 0);
+    check("os-locale", "_isctype_l.passed", O(G4IsctypeL, _isctype_l)(0xE4, _ALPHA, c) == 0 &&
+                                                P(G4IsctypeL, _isctype_l)(0xE4, _ALPHA, ansi) != 0);
+    SAME_L(G4IntL, _isleadbyte_l, 0x81, NULL);
+    check("os-locale", "_tolower_l", O(G4IntL, _tolower_l)(0xC4, NULL) == 0xE4 && P(G4IntL, _tolower_l)(0xC4, NULL) == 0xC4);
+    check("os-locale", "_tolower_l.passed", O(G4IntL, _tolower_l)(0xC4, c) == 0xC4 && P(G4IntL, _tolower_l)(0xC4, ansi) == 0xE4);
+    check("os-locale", "_toupper_l", O(G4IntL, _toupper_l)(0xE4, NULL) == 0xC4 && P(G4IntL, _toupper_l)(0xE4, NULL) == 0xE4);
+    check("os-locale", "_towlower_l", O(G4TowL, _towlower_l)(0xC4, NULL) == 0xE4 && P(G4TowL, _towlower_l)(0xC4, NULL) == 0xC4);
+    check("os-locale", "_towupper_l", O(G4TowL, _towupper_l)(0xE4, NULL) == 0xC4 && P(G4TowL, _towupper_l)(0xE4, NULL) == 0xE4);
+    check("os-locale", "_towupper_l.passed", O(G4TowL, _towupper_l)(0xE4, c) == 0xE4);
+
+    wchar_t w = 0, wb[8];
+    char mb[8];
+    size_t n = 0;
+    int r = 0;
+    check("os-locale", "_mbtowc_l", O(G4MbtowcL, _mbtowc_l)(&w, "\x80", 1, NULL) == 1 && w == 0x20AC &&
+                                        P(G4MbtowcL, _mbtowc_l)(&w, "\x80", 1, NULL) == 1 && w == 0x80);
+    check("os-locale", "_mbtowc_l.passed", O(G4MbtowcL, _mbtowc_l)(&w, "\x80", 1, c) == 1 && w == 0x80);
+    SAME_L(G4MblenL, _mblen_l, "\x80", 1, NULL);
+    check("os-locale", "_wctomb_l", O(G4WctombL, _wctomb_l)(mb, 0x20AC, NULL) == 1 && (unsigned char)mb[0] == 0x80);
+    APP_ERR(_wctomb_l.eilseq, EILSEQ, 0, P(G4WctombL, _wctomb_l)(mb, 0x20AC, NULL));
+    OS_ERR(_wctomb_l.passed, EILSEQ, 0, 0, O(G4WctombL, _wctomb_l)(mb, 0x20AC, c));
+    check("os-locale", "_mbstowcs_l", O(G4MbstowcsL, _mbstowcs_l)(wb, "\x80", 8, NULL) == 1 && wb[0] == 0x20AC &&
+                                          P(G4MbstowcsL, _mbstowcs_l)(wb, "\x80", 8, NULL) == 1 && wb[0] == 0x80);
+    check("os-locale", "_wcstombs_l", O(G4WcstombsL, _wcstombs_l)(mb, L"\x20ac", 8, NULL) == 1 && (unsigned char)mb[0] == 0x80);
+    check("os-locale", "_mbstowcs_s_l", O(G4MbstowcsSL, _mbstowcs_s_l)(&n, wb, 8, "\x80", _TRUNCATE, NULL) == 0 && n == 2 &&
+                                            wb[0] == 0x20AC);
+    check("os-locale", "_wcstombs_s_l", O(G4WcstombsSL, _wcstombs_s_l)(&n, mb, 8, L"\x20ac", _TRUNCATE, NULL) == 0 && n == 2 &&
+                                            (unsigned char)mb[0] == 0x80);
+    check("os-locale", "_wctomb_s_l", O(G4WctombSL, _wctomb_s_l)(&r, mb, 8, 0x20AC, NULL) == 0 && r == 1);
+    OS_ERR(_mbstowcs_l, EINVAL, 1, 0, O(G4MbstowcsL, _mbstowcs_l)(wb, NULL, 8, ansi));
+    OS_ERR(_wcstombs_l, EINVAL, 1, 0, O(G4WcstombsL, _wcstombs_l)(mb, NULL, 8, NULL));
+    OS_ERR(_mbstowcs_s_l, EINVAL, 1, 0, O(G4MbstowcsSL, _mbstowcs_s_l)(&n, wb, 8, NULL, 1, c));
+    OS_ERR(_wcstombs_s_l, EINVAL, 1, 0, O(G4WcstombsSL, _wcstombs_s_l)(&n, mb, 8, NULL, 1, ansi));
+    OS_ERR(_wctomb_s_l, EINVAL, 1, 0, O(G4WctombSL, _wctomb_s_l)(&r, NULL, 4, L'a', ansi));
+    OS_ERR(_wcstombs_s_l.eilseq, EILSEQ, 0, 0, O(G4WcstombsSL, _wcstombs_s_l)(&n, mb, 8, L"\x3042", 1, NULL));
+    APP_ERR(_mbstowcs_l, EINVAL, 1, P(G4MbstowcsL, _mbstowcs_l)(wb, NULL, 8, ansi));
+
+    char s[8];
+    strcpy(s, "A\xC4");
+    check("os-locale", "_strlwr_l", O(G4CaseL, _strlwr_l)(s, NULL) == s && !strcmp(s, "a\xE4"));
+    strcpy(s, "A\xC4");
+    check("os-locale", "_strlwr_l.plain", P(G4CaseL, _strlwr_l)(s, NULL) == s && !strcmp(s, "a\xC4"));
+    strcpy(s, "a\xE4");
+    check("os-locale", "_strupr_l.passed", O(G4CaseL, _strupr_l)(s, c) == s && !strcmp(s, "A\xE4"));
+    strcpy(s, "a\xE4");
+    check("os-locale", "_strupr_s_l", O(G4CaseSL, _strupr_s_l)(s, sizeof s, NULL) == 0 && !strcmp(s, "A\xC4"));
+    strcpy(s, "A\xC4");
+    check("os-locale", "_strlwr_s_l", O(G4CaseSL, _strlwr_s_l)(s, sizeof s, NULL) == 0 && !strcmp(s, "a\xE4"));
+    wcscpy(wb, L"a\xE4");
+    check("os-locale", "_wcsupr_l", O(G4WCaseL, _wcsupr_l)(wb, NULL) == wb && !wcscmp(wb, L"A\xC4"));
+    wcscpy(wb, L"a\xE4");
+    check("os-locale", "_wcsupr_l.plain", P(G4WCaseL, _wcsupr_l)(wb, NULL) == wb && !wcscmp(wb, L"A\xE4"));
+    wcscpy(wb, L"A\xC4");
+    check("os-locale", "_wcslwr_l", O(G4WCaseL, _wcslwr_l)(wb, NULL) == wb && !wcscmp(wb, L"a\xE4"));
+    wcscpy(wb, L"A\xC4");
+    check("os-locale", "_wcslwr_s_l", O(G4WCaseSL, _wcslwr_s_l)(wb, 8, NULL) == 0 && !wcscmp(wb, L"a\xE4"));
+    wcscpy(wb, L"a\xE4");
+    check("os-locale", "_wcsupr_s_l.passed", O(G4WCaseSL, _wcsupr_s_l)(wb, 8, c) == 0 && !wcscmp(wb, L"A\xE4"));
+    OS_ERR(_strupr_l, EINVAL, 1, 0, O(G4CaseL, _strupr_l)(NULL, c));
+    OS_ERR(_strlwr_l, EINVAL, 1, 0, O(G4CaseL, _strlwr_l)(NULL, NULL));
+    OS_ERR(_strlwr_s_l, EINVAL, 1, 0, O(G4CaseSL, _strlwr_s_l)(NULL, 4, ansi));
+    OS_ERR(_strupr_s_l, EINVAL, 1, 0, O(G4CaseSL, _strupr_s_l)(s, 0, ansi));
+    OS_ERR(_wcslwr_l, EINVAL, 1, 0, O(G4WCaseL, _wcslwr_l)(NULL, c));
+    OS_ERR(_wcsupr_l, EINVAL, 1, 0, O(G4WCaseL, _wcsupr_l)(NULL, ansi));
+    OS_ERR(_wcslwr_s_l, EINVAL, 1, 0, O(G4WCaseSL, _wcslwr_s_l)(NULL, 4, c));
+    OS_ERR(_wcsupr_s_l, EINVAL, 1, 0, O(G4WCaseSL, _wcsupr_s_l)(wb, 0, c));
+    APP_ERR(_strlwr_s_l, EINVAL, 1, P(G4CaseSL, _strlwr_s_l)(NULL, 4, ansi));
+
+    // wcsxfrm's LC_COLLATE: the OS state's English transform against the
+    // application's "C" identity.
+    G4WXfrmL oxf = O(G4WXfrmL, _wcsxfrm_l), pxf = P(G4WXfrmL, _wcsxfrm_l);
+    check("os-locale", "_wcsxfrm_l", oxf(NULL, L"abc", 0, NULL) == oxf(NULL, L"abc", 0, ansi) &&
+                                         oxf(NULL, L"abc", 0, NULL) != 3 && pxf(NULL, L"abc", 0, NULL) == 3 &&
+                                         oxf(NULL, L"abc", 0, c) == 3);
+    OS_ERR(_wcsxfrm_l, EINVAL, 1, 0, oxf(NULL, L"a", 4, c));
+
+    // strftime's LC_TIME: the OS state's en-US against the application's "C".
+    check("os-locale", "g4.en-US", osl(LC_ALL, "en-US") != NULL);
+    struct tm t = {0};
+    t.tm_year = 126, t.tm_mon = 11, t.tm_mday = 16, t.tm_hour = 9, t.tm_min = 5, t.tm_sec = 7;
+    t.tm_wday = 3, t.tm_yday = 349;
+    char tb[64];
+    wchar_t wtb[64];
+    G4FtimeL oft = O(G4FtimeL, _strftime_l), pft = P(G4FtimeL, _strftime_l);
+    check("os-locale", "_strftime_l", oft(tb, sizeof tb, "%x", &t, NULL) > 0 && !strcmp(tb, "12/16/2026"));
+    check("os-locale", "_strftime_l.plain", pft(tb, sizeof tb, "%x", &t, NULL) > 0 && !strcmp(tb, "12/16/26"));
+    check("os-locale", "_strftime_l.passed", oft(tb, sizeof tb, "%x", &t, c) > 0 && !strcmp(tb, "12/16/26"));
+    check("os-locale", "_wcsftime_l", O(G4WFtimeL, _wcsftime_l)(wtb, 64, L"%x", &t, NULL) > 0 && !wcscmp(wtb, L"12/16/2026"));
+    check("os-locale", "_wcsftime_l.plain", P(G4WFtimeL, _wcsftime_l)(wtb, 64, L"%x", &t, NULL) > 0 && !wcscmp(wtb, L"12/16/26"));
+    OS_ERR(_strftime_l, EINVAL, 1, 0, oft(NULL, 64, "%x", &t, c));
+    OS_ERR(_wcsftime_l, EINVAL, 1, 0, O(G4WFtimeL, _wcsftime_l)(wtb, 64, NULL, &t, ansi));
+    APP_ERR(_strftime_l, EINVAL, 1, pft(NULL, 64, "%x", &t, c));
+
+    check("os-locale", "g4.c", osl(LC_ALL, "C") != NULL);
+    release(c);
+    release(ansi);
+}
+
 int main(int argc, char **argv) {
     ucrt = GetModuleHandleW(L"ucrtbase.dll");
     if (!ucrt)
@@ -4260,6 +4513,7 @@ int main(int argc, char **argv) {
     slice3_group1();
     slice3_group2();
     slice3_group3();
+    slice3_group4();
     exits();
 
     printf("m11_os_twins: %d checks, %d failures\n", checks, failures);

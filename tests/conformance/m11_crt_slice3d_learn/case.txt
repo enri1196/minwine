@@ -1,0 +1,15 @@
+# M11, D895, self-checking (tests/guest-progs/m11_crt_slice3d.c with
+# "learn"): every check of m11_crt_slice3d plus the invalid-parameter paths
+# Learn documents for these functions (the handler and EINVAL for NULL
+# strings and buffers, a bad base and a zero size, _NLSCMPERROR from the
+# compares, INT_MAX from the transforms), an invalid byte in a UTF-8 locale
+# (-1, EILSEQ) and _isleadbyte_l there (0, inferred). Wine 11.23 faults on
+# _wtoi64_l and _wcsnicoll_l with NULL and calls no handler for several of
+# the others. D49: documented Windows contract and D895's rules; no Wine
+# golden.
+exe = m11_crt_slice3d.exe
+args = learn
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

@@ -979,8 +979,10 @@ impl calendar::Output for ProgramBuffer {
 
 /// `strftime` into `buf` of `size` bytes in CRT state `st`: its `LC_TIME`
 /// locale, its time zone and zone names (D888, D890), its `errno` and
-/// handler; 0 when the result and its terminator do not fit.
-fn ftime(st: State, buf: u64, size: u64, format: u64, tm: u64) -> u64 {
+/// handler; 0 when the result and its terminator do not fit. The `_l` forms
+/// (D895) take `LC_TIME` from their `_locale_t` (the zone stays the calling
+/// state's); NULL is the state's own locale, as the plain functions pass.
+fn ftime(st: State, buf: u64, size: u64, format: u64, tm: u64, locale: u64) -> u64 {
     if buf == 0 || size == 0 {
         return invalid::fail_in(st, 0);
     }
@@ -990,7 +992,7 @@ fn ftime(st: State, buf: u64, size: u64, format: u64, tm: u64) -> u64 {
     }
     let t = read_tm(tm);
     let z = zone_in(st);
-    let locale = match crate::locale::state_in(st).get(5) {
+    let locale = match crate::locale::locale_of(st, locale).get(5) {
         crt::locale::Locale::C => TimeLocale::C,
         _ => TimeLocale::EnglishUs,
     };
@@ -1023,7 +1025,18 @@ twin! {
     /// `size_t strftime(char *dest, size_t maxsize, const char *format, const
     /// struct tm *timeptr)`: the twin formats in the OS state's `LC_TIME`
     /// locale and time zone (D888, D890).
-    strftime, _o_strftime => ftime(buf: u64, size: u64, format: u64, tm: u64) -> u64
+    strftime, _o_strftime => strftime_in(buf: u64, size: u64, format: u64, tm: u64) -> u64
+}
+
+fn strftime_in(st: State, buf: u64, size: u64, format: u64, tm: u64) -> u64 {
+    ftime(st, buf, size, format, tm, 0)
+}
+
+twin! {
+    /// `size_t _strftime_l(char *dest, size_t maxsize, const char *format,
+    /// const struct tm *timeptr, _locale_t locale)` (D895): `strftime` in the
+    /// `_locale_t`'s `LC_TIME` locale, or the calling state's for NULL.
+    _strftime_l, _o__strftime_l => ftime(buf: u64, size: u64, format: u64, tm: u64, locale: u64) -> u64
 }
 
 twin! {
@@ -1037,6 +1050,18 @@ twin! {
 }
 
 fn wcsftime_in(st: State, buf: u64, size: u64, format: u64, tm: u64) -> u64 {
+    wcsftime_l_in(st, buf, size, format, tm, 0)
+}
+
+twin! {
+    /// `size_t _wcsftime_l(wchar_t *dest, size_t maxsize, const wchar_t
+    /// *format, const struct tm *timeptr, _locale_t locale)` (D895):
+    /// `wcsftime` in the `_locale_t`'s `LC_TIME` locale, or the calling
+    /// state's for NULL.
+    _wcsftime_l, _o__wcsftime_l => wcsftime_l_in(buf: u64, size: u64, format: u64, tm: u64, locale: u64) -> u64
+}
+
+fn wcsftime_l_in(st: State, buf: u64, size: u64, format: u64, tm: u64, locale: u64) -> u64 {
     if buf == 0 || size == 0 {
         return invalid::fail_in(st, 0);
     }
@@ -1090,7 +1115,7 @@ fn wcsftime_in(st: State, buf: u64, size: u64, format: u64, tm: u64) -> u64 {
         // failure; the caller's value stays when there is none.
         let saved = errno::get_in(st);
         errno::set_in(st, 0);
-        let m = ftime(st, ptr::addr_of(&mut narrow), narrow.len() as u64, spec.as_ptr() as u64, tm);
+        let m = ftime(st, ptr::addr_of(&mut narrow), narrow.len() as u64, spec.as_ptr() as u64, tm, locale);
         match errno::get_in(st) {
             0 => errno::set_in(st, saved),
             ERANGE => return full(),

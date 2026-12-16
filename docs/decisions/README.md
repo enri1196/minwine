@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-882 entries: 871 active, 11 superseded.
+883 entries: 872 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -907,5 +907,6 @@ is in `claude.md`, section "Decisions".
 | D892 | M11: slice 3 group 1 of the OS twins, with their 22 plain functions, and minwine's `_locale_t` | active | M11 | — | — | [D892-m11-slice-3-group-1-of-the-os-twins-and-their-plain-functions.md](D892-m11-slice-3-group-1-of-the-os-twins-and-their-plain-functions.md) |
 | D893 | M11: slice 3 group 2 of the OS twins, the file, directory and time families, with their 85 plain functions | active | M11 | — | — | [D893-m11-slice-3-group-2-of-the-os-twins-the-file-directory-and-time-families.md](D893-m11-slice-3-group-2-of-the-os-twins-the-file-directory-and-time-families.md) |
 | D894 | M11: slice 3 group 3 of the OS twins, with their 100 plain functions | active | M11 | — | — | [D894-m11-slice-3-group-3-of-the-os-twins-and-their-plain-functions.md](D894-m11-slice-3-group-3-of-the-os-twins-and-their-plain-functions.md) |
+| D895 | M11: slice 3 group 4 of the OS twins, the 66 `_l` locale variants and their plain functions | active | M11 | — | — | [D895-m11-slice-3-group-4-of-the-os-twins-the-l-locale-variants.md](D895-m11-slice-3-group-4-of-the-os-twins-the-l-locale-variants.md) |
 
 <!-- index:end -->

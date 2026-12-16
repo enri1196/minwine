@@ -88,6 +88,13 @@
 # stdout, and gets, gets_s, _getws, _getws_s, _fgetchar, getwchar and
 # _fgetwchar on the one stdin (fd 0 pointed at a file and put back, D888);
 # no twin for mbrtoc16 and mbrtoc32, and __std_type_info_name absent.
+# Then (D895) slice 3 group 4, the 66 _l locale variants: with a passed
+# _locale_t each twin's result against the plain function's, the passed
+# locale winning over the OS state's; with NULL the class, case, multibyte,
+# case-mapping, wcsxfrm and strftime twins in the OS locale (.1252, en-US for
+# LC_TIME) against the application's "C" (D889); the conversions, compares
+# and collations reading no locale; each twin's errors in the OS state and
+# once per family the plain function's in the application's.
 # Self-checking (D49): Wine is not the reference for the OS state; FAIL
 # lines name the twin and the check.
 exe = m11_os_twins.exe

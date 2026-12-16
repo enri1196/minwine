@@ -45,6 +45,26 @@ macro_rules! twin {
     };
 }
 
+/// A `_l` export and its OS-mode twin over a core that reads no locale
+/// (D889, D895): the plain function's own core, the `_locale_t` (the last
+/// argument) not read. The plain name passes `State::App`, the twin
+/// `State::Os`, for the `errno` and handler a failure reports through.
+macro_rules! twin_l {
+    ($(#[$m:meta])* $name:ident, $o_name:ident => $core:ident($($a:ident: $t:ty),* $(,)?) $(-> $r:ty)?) => {
+        $(#[$m])*
+        #[unsafe(no_mangle)]
+        pub extern "C" fn $name($($a: $t,)* _locale: u64) $(-> $r)? {
+            $core($crate::errno::State::App $(, $a)*)
+        }
+
+        #[doc = concat!("`", stringify!($name), "`'s OS-mode twin: the OS CRT state (D154, D895).")]
+        #[unsafe(no_mangle)]
+        pub extern "C" fn $o_name($($a: $t,)* _locale: u64) $(-> $r)? {
+            $core($crate::errno::State::Os $(, $a)*)
+        }
+    };
+}
+
 pub mod aligned;
 pub mod conio;
 pub mod convert;

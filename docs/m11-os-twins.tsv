@@ -562,3 +562,69 @@ _o_wmemmove_s	wmemmove_s	K2	errno,invalid-handler	strings	done (D894): new with 
 _o_mbrtoc16	mbrtoc16	K2L	mbstate	multibyte	absent (D894), its plain function new: probe: does _o_mbrtoc16 with a NULL mbstate_t share mbrtoc16's internal state (a high surrogate pending across the two) or keep its own
 _o_mbrtoc32	mbrtoc32	K2L	mbstate	multibyte	absent (D894), its plain function new: probe: does _o_mbrtoc32 with a NULL mbstate_t share mbrtoc32's internal state (a split UTF-8 sequence) or keep its own
 _o___std_type_info_name	__std_type_info_name	K1	none	c++-support	absent (D894), with its plain function: minwine has no name undecorator; probe: the text __std_type_info_name returns for a few type_info names, and whether the twin's cache list is the plain function's
+_o__atodbl_l	_atodbl_l	K2L	locale,errno,invalid-handler	convert	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__atof_l	_atof_l	K2L	locale,errno,invalid-handler	convert	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__atoflt_l	_atoflt_l	K2L	locale,errno,invalid-handler	convert	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__atoi64_l	_atoi64_l	K2L	locale,errno,invalid-handler	convert	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__atoi_l	_atoi_l	K2L	locale,errno,invalid-handler	convert	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__atoldbl_l	_atoldbl_l	K2L	locale,errno,invalid-handler	convert	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__atol_l	_atol_l	K2L	locale,errno,invalid-handler	convert	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__atoll_l	_atoll_l	K2L	locale,errno,invalid-handler	convert	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__isctype_l	_isctype_l	K2L	locale	ctype	done (D895): new with its plain function; the passed _locale_t, else the OS locale (D889)
+_o__isleadbyte_l	_isleadbyte_l	K2L	locale	ctype	done (D895): new with its plain function; the passed _locale_t, else the OS locale (D889)
+_o__iswctype_l	_iswctype_l	K2L	locale	wide-ctype	done (D895): new with its plain function; no locale read (D889)
+_o__mblen_l	_mblen_l	K2L	locale,errno,invalid-handler	multibyte	done (D895): new with its plain function; the passed _locale_t, else the OS locale (D889); errors in the OS state
+_o__mbstowcs_l	_mbstowcs_l	K2L	locale,errno,invalid-handler	multibyte	done (D895): new with its plain function; the passed _locale_t, else the OS locale (D889); errors in the OS state
+_o__mbstowcs_s_l	_mbstowcs_s_l	K2L	locale,errno,invalid-handler	multibyte	done (D895): new with its plain function; the passed _locale_t, else the OS locale (D889); errors in the OS state
+_o__mbtowc_l	_mbtowc_l	K2L	locale,errno,invalid-handler	multibyte	done (D895): new with its plain function; the passed _locale_t, else the OS locale (D889); errors in the OS state
+_o__memicmp_l	_memicmp_l	K2L	locale,errno,invalid-handler	string-compare	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__strcoll_l	_strcoll_l	K2L	locale,errno,invalid-handler	collate	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__strftime_l	_strftime_l	K3	timezone,environment,locale,errno,invalid-handler	timezone-env	done (D895): new with its plain function; LC_TIME from the passed _locale_t, else the OS locale (D889); the OS state's own zone (D888), as _o_strftime
+_o__stricmp_l	_stricmp_l	K2L	locale,errno,invalid-handler	string-compare	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__stricoll_l	_stricoll_l	K2L	locale,errno,invalid-handler	collate	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__strlwr_l	_strlwr_l	K2L	locale,errno,invalid-handler	case-map	done (D895): new with its plain function; the passed _locale_t, else the OS locale (D889); errors in the OS state
+_o__strlwr_s_l	_strlwr_s_l	K2L	locale,errno,invalid-handler	case-map	done (D895): new with its plain function; the passed _locale_t, else the OS locale (D889); errors in the OS state
+_o__strncoll_l	_strncoll_l	K2L	locale,errno,invalid-handler	collate	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__strnicmp_l	_strnicmp_l	K2L	locale,errno,invalid-handler	string-compare	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__strnicoll_l	_strnicoll_l	K2L	locale,errno,invalid-handler	collate	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__strtoi64_l	_strtoi64_l	K2L	locale,errno,invalid-handler	convert	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__strtoll_l	_strtoll_l	K2L	locale,errno,invalid-handler	convert	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__strtoui64_l	_strtoui64_l	K2L	locale,errno,invalid-handler	convert	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__strtoul_l	_strtoul_l	K2L	locale,errno,invalid-handler	convert	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__strtoull_l	_strtoull_l	K2L	locale,errno,invalid-handler	convert	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__strupr_l	_strupr_l	K2L	locale,errno,invalid-handler	case-map	done (D895): new with its plain function; the passed _locale_t, else the OS locale (D889); errors in the OS state
+_o__strupr_s_l	_strupr_s_l	K2L	locale,errno,invalid-handler	case-map	done (D895): new with its plain function; the passed _locale_t, else the OS locale (D889); errors in the OS state
+_o__strxfrm_l	_strxfrm_l	K2L	locale,errno,invalid-handler	collate	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__tolower_l	_tolower_l	K2L	locale	ctype	done (D895): new with its plain function; the passed _locale_t, else the OS locale (D889)
+_o__toupper_l	_toupper_l	K2L	locale	ctype	done (D895): new with its plain function; the passed _locale_t, else the OS locale (D889)
+_o__towlower_l	_towlower_l	K2L	locale	case-map	done (D895): new with its plain function; the passed _locale_t, else the OS locale (D889)
+_o__towupper_l	_towupper_l	K2L	locale	case-map	done (D895): new with its plain function; the passed _locale_t, else the OS locale (D889)
+_o__wcscoll_l	_wcscoll_l	K2L	locale,errno,invalid-handler	collate	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__wcsftime_l	_wcsftime_l	K3	timezone,environment,locale,errno,invalid-handler	timezone-env	done (D895): new with its plain function; LC_TIME from the passed _locale_t, else the OS locale (D889); the OS state's own zone (D888), as _o_wcsftime
+_o__wcsicmp_l	_wcsicmp_l	K2L	locale,errno,invalid-handler	string-compare	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__wcsicoll_l	_wcsicoll_l	K2L	locale,errno,invalid-handler	collate	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__wcslwr_l	_wcslwr_l	K2L	locale,errno,invalid-handler	case-map	done (D895): new with its plain function; the passed _locale_t, else the OS locale (D889); errors in the OS state
+_o__wcslwr_s_l	_wcslwr_s_l	K2L	locale,errno,invalid-handler	case-map	done (D895): new with its plain function; the passed _locale_t, else the OS locale (D889); errors in the OS state
+_o__wcsncoll_l	_wcsncoll_l	K2L	locale,errno,invalid-handler	collate	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__wcsnicmp_l	_wcsnicmp_l	K2L	locale,errno,invalid-handler	string-compare	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__wcsnicoll_l	_wcsnicoll_l	K2L	locale,errno,invalid-handler	collate	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__wcstod_l	_wcstod_l	K2L	locale,errno,invalid-handler	convert	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__wcstof_l	_wcstof_l	K2L	locale,errno,invalid-handler	convert	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__wcstoi64_l	_wcstoi64_l	K2L	locale,errno,invalid-handler	convert	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__wcstol_l	_wcstol_l	K2L	locale,errno,invalid-handler	convert	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__wcstoll_l	_wcstoll_l	K2L	locale,errno,invalid-handler	convert	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__wcstombs_l	_wcstombs_l	K2L	locale,errno,invalid-handler	multibyte	done (D895): new with its plain function; the passed _locale_t, else the OS locale (D889); errors in the OS state
+_o__wcstombs_s_l	_wcstombs_s_l	K2L	locale,errno,invalid-handler	multibyte	done (D895): new with its plain function; the passed _locale_t, else the OS locale (D889); errors in the OS state
+_o__wcstoui64_l	_wcstoui64_l	K2L	locale,errno,invalid-handler	convert	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__wcstoul_l	_wcstoul_l	K2L	locale,errno,invalid-handler	convert	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__wcstoull_l	_wcstoull_l	K2L	locale,errno,invalid-handler	convert	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__wcsupr_l	_wcsupr_l	K2L	locale,errno,invalid-handler	case-map	done (D895): new with its plain function; the passed _locale_t, else the OS locale (D889); errors in the OS state
+_o__wcsupr_s_l	_wcsupr_s_l	K2L	locale,errno,invalid-handler	case-map	done (D895): new with its plain function; the passed _locale_t, else the OS locale (D889); errors in the OS state
+_o__wcsxfrm_l	_wcsxfrm_l	K2L	locale,errno,invalid-handler	collate	done (D895): new with its plain function; the passed _locale_t, else the OS locale (D889); errors in the OS state
+_o__wctomb_l	_wctomb_l	K2L	locale,errno,invalid-handler	multibyte	done (D895): new with its plain function; the passed _locale_t, else the OS locale (D889); errors in the OS state
+_o__wctomb_s_l	_wctomb_s_l	K2L	locale,errno,invalid-handler	multibyte	done (D895): new with its plain function; the passed _locale_t, else the OS locale (D889); errors in the OS state
+_o__wtof_l	_wtof_l	K2L	locale,errno,invalid-handler	convert	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__wtoi64_l	_wtoi64_l	K2L	locale,errno,invalid-handler	convert	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__wtoi_l	_wtoi_l	K2L	locale,errno,invalid-handler	convert	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__wtol_l	_wtol_l	K2L	locale,errno,invalid-handler	convert	done (D895): new with its plain function; no locale read (D889); errors in the OS state
+_o__wtoll_l	_wtoll_l	K2L	locale,errno,invalid-handler	convert	done (D895): new with its plain function; no locale read (D889); errors in the OS state
