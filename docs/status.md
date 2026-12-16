@@ -1270,6 +1270,24 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   plain fixes: `_endthreadex` closes a `_beginthread` thread's handle, and
   buffered streams reach their files at ucrtbase's detach after `_exit`,
   `_Exit`, `quick_exit` and `_o__exit` too, as after `ExitProcess`.
+- Slice 3 group 3 of the M11 OS twins (D894): 100 ucrtbase functions that
+  were missing and 98 `_o_` twins. They cover the `_nolock` stream calls,
+  `fread_s`, `_getw`/`_putw`, `gets`, `gets_s`, `_getws`, `_getws_s`,
+  `_fgetchar`, `getwchar`, `putwchar`, `_putws`; `_strerror`, `_wcserror`
+  and their forms; `_stricoll`, `_strncoll`, `_strnicoll` and the wide
+  forms; the `_strset`/`_wcsset` families' `_s` forms, `_strlwr_s`,
+  `_strupr_s`, `_wcslwr`, `_swab`, `memcpy_s`, `wmemmove_s`; `_ecvt`,
+  `_fcvt`, `_gcvt` and their `_s` forms (Learn's examples); `_atodbl`,
+  `_atoflt`, `_atoldbl`, `wcstof`, `_wtoll` and the `_ltoa_s`/`_ltow`
+  integer forms; `btowc`, `wctob`, `mblen`, `mbrtoc16`, `mbrtoc32` and the
+  restartable `_s` conversions; `_wsetlocale`; `_lfind`, `_lsearch` and
+  their `_s` forms, `bsearch_s`; `_get_pgmptr`, `_get_wpgmptr` and the
+  `__p__` startup pointers; `_sleep`, `_seterrormode`; and
+  `__std_exception_copy`/`_destroy`, now shared with vcruntime140. Eleven
+  twins are aliases; the strerror and `_ecvt`/`_fcvt` twins use the OS
+  state's own buffers, the locale ones the OS locale, and the stream ones
+  the one stream table. `mbrtoc16` and `mbrtoc32` have no twin yet, and
+  `__std_type_info_name` is still missing.
 - Slice 3 group 2 of the M11 OS twins (D893): 85 ucrtbase functions of the
   file, directory and time families that were missing, and 83 `_o_` twins.
   They cover the 32-bit time forms (`_gmtime32`, `_localtime32`,

@@ -1,0 +1,121 @@
+_strerror with a prefix: ok
+_strerror NULL: ok
+_wcserror: ok
+__wcserror with a prefix: ok
+_wcserror_s: ok
+_stricoll: ok
+_strncoll: ok
+_strnicoll: ok
+_wcsncoll: ok
+_wcsnicoll: ok
+_wcslwr: ok
+_wcsset: ok
+_wcsnset: ok
+_wcsnset past the end: ok
+_strnset_s: ok
+_wcsset_s: ok
+_wcsnset_s: ok
+_strlwr_s: ok
+_strupr_s: ok
+_swab of 4 bytes: ok
+memcpy_s: ok
+memcpy_s of 0 bytes: ok
+memcpy_s too small: ERANGE, zeroed: ok
+wmemmove_s overlapping: ok
+wmemmove_s too small: ERANGE: ok
+iswascii: ok
+iswblank: ok
+is_wctype: ok
+__pwctype_func's table: ok
+_ltoa_s: ok
+_ultoa_s: ok
+_ltoa_s too small: ERANGE: ok
+_ltow: ok
+_ultow: ok
+_i64tow: ok
+_ui64tow: ok
+_i64tow_s: ok
+_wtoll: ok
+wcstof: ok
+_atodbl: ok
+_atoflt: ok
+_atoflt of no number: 0: ok
+_atoflt overflow: _OVERFLOW, infinity: ok
+_atoldbl of 1: the 80-bit value: ok
+_ecvt (Learn's example): ok
+_ecvt negative, rounded: ok
+_ecvt carrying: ok
+_ecvt below 1: ok
+_fcvt (Learn's example): ok
+_fcvt 12.345678 2: ok
+_ecvt_s (Learn's example): ok
+_fcvt_s: ok
+_gcvt_s (Learn's example): ok
+btowc: ok
+wctob: ok
+mblen: ok
+mbsrtowcs_s: ok
+mbsrtowcs_s of 2: stops past the second: ok
+mbsrtowcs_s measuring: ok
+wcsrtombs_s: ok
+wcrtomb_s (Learn's example): ok
+wctomb_s (Learn's example): ok
+_wsetlocale query: C: ok
+_wsetlocale LC_NUMERIC C: ok
+_wsetlocale of an unknown name: NULL: ok
+___lc_collate_cp_func in C: ok
+_lfind found: ok
+_lfind not found: NULL: ok
+_lsearch appends: ok
+_lfind_s: ok
+bsearch_s: ok
+bsearch_s not found: ok
+_get_pgmptr: the executable: ok
+__p__pgmptr: _pgmptr: ok
+_pgmptr matches GetModuleFileNameA: ok
+__p__wcmdln: the command line: ok
+_seterrormode sets the error mode: ok
+__std_exception_copy owned: a copy: ok
+__std_exception_destroy: ok
+__std_exception_copy borrowed: shared: ok
+fopen w+b: ok
+_fwrite_nolock: ok
+_putc_nolock: ok
+_fputwc_nolock (binary: two bytes): ok
+_putwc_nolock: ok
+_fflush_nolock: ok
+_ftell_nolock, _ftelli64_nolock: ok
+_fseek_nolock, _getc_nolock: ok
+_ungetc_nolock: ok
+_fread_nolock: ok
+_fseeki64_nolock, _fgetwc_nolock: ok
+_getwc_nolock: ok
+_ungetwc_nolock: ok
+fread_s: ok
+_fread_nolock_s: ok
+fread_s of size 0: 0: ok
+_putw: ok
+_putw of -1: ok
+_getw: ok
+_getw of a stored -1: ok
+_getw at the end: EOF: ok
+_fclose_nolock: ok
+<_fputchar: ok
+>_fputwchar: ok
+
+putwchar: ok
+_putws line
+_putws: ok
+gets: ok
+gets_s: ok
+_getws: ok
+_getws again: ok
+_fgetchar: ok
+getwchar: ok
+_fgetwchar: ok
+gets the rest of the line: ok
+gets a long line: ok
+gets an empty line: ok
+gets the last line without a newline: ok
+gets at the end: NULL: ok
+failures: 0

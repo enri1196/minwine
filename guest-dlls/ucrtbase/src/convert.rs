@@ -483,3 +483,373 @@ twin! {
     /// radix)` (D865)
     _ultow_s, _o__ultow_s => ultow_s_in(value: u32, buf: u64, size: u64, radix: i32) -> i32
 }
+
+// D894: the rest of the integer-to-text family, each over its sibling's
+// core.
+
+twin! {
+    /// `errno_t _ltoa_s(long value, char *buffer, size_t size, int radix)`
+    /// (D894): `long` is 32 bits, so `_itoa_s`.
+    _ltoa_s, _o__ltoa_s => itoa_s_in(value: i32, buf: u64, size: u64, radix: i32) -> i32
+}
+
+fn ultoa_s_in(st: State, value: u32, buf: u64, size: u64, radix: i32) -> i32 {
+    to_text_s(st, u64::from(value), false, buf, size, radix)
+}
+
+twin! {
+    /// `errno_t _ultoa_s(unsigned long value, char *buffer, size_t size, int
+    /// radix)` (D894)
+    _ultoa_s, _o__ultoa_s => ultoa_s_in(value: u32, buf: u64, size: u64, radix: i32) -> i32
+}
+
+twin! {
+    /// `wchar_t *_ltow(long value, wchar_t *buffer, int radix)` (D894):
+    /// `long` is 32 bits, so `_itow`.
+    _ltow, _o__ltow => itow_in(value: i32, buf: u64, radix: i32) -> u64
+}
+
+fn ultow_in(st: State, value: u32, buf: u64, radix: i32) -> u64 {
+    to_wide_text(st, u64::from(value), false, buf, radix)
+}
+
+twin! {
+    /// `wchar_t *_ultow(unsigned long value, wchar_t *buffer, int radix)` (D894)
+    _ultow, _o__ultow => ultow_in(value: u32, buf: u64, radix: i32) -> u64
+}
+
+fn i64tow_in(st: State, value: i64, buf: u64, radix: i32) -> u64 {
+    if radix == 10 && value < 0 {
+        to_wide_text(st, value.unsigned_abs(), true, buf, radix)
+    } else {
+        to_wide_text(st, value as u64, false, buf, radix)
+    }
+}
+
+twin! {
+    /// `wchar_t *_i64tow(__int64 value, wchar_t *buffer, int radix)` (D894):
+    /// `_i64toa` in UTF-16 units, negative only in base 10.
+    _i64tow, _o__i64tow => i64tow_in(value: i64, buf: u64, radix: i32) -> u64
+}
+
+fn ui64tow_in(st: State, value: u64, buf: u64, radix: i32) -> u64 {
+    to_wide_text(st, value, false, buf, radix)
+}
+
+twin! {
+    /// `wchar_t *_ui64tow(unsigned __int64 value, wchar_t *buffer, int radix)`
+    /// (D894)
+    _ui64tow, _o__ui64tow => ui64tow_in(value: u64, buf: u64, radix: i32) -> u64
+}
+
+fn i64tow_s_in(st: State, value: i64, buf: u64, size: u64, radix: i32) -> i32 {
+    if radix == 10 && value < 0 {
+        to_wide_text_s(st, value.unsigned_abs(), true, buf, size, radix)
+    } else {
+        to_wide_text_s(st, value as u64, false, buf, size, radix)
+    }
+}
+
+twin! {
+    /// `errno_t _i64tow_s(__int64 value, wchar_t *buffer, size_t size, int
+    /// radix)` (D894): `_i64toa_s` in UTF-16 units.
+    _i64tow_s, _o__i64tow_s => i64tow_s_in(value: i64, buf: u64, size: u64, radix: i32) -> i32
+}
+
+twin! {
+    /// `long long _wtoll(const wchar_t *s)` (D894): `_wtoi64`.
+    _wtoll, _o__wtoll => wtoi64_in(s: u64) -> i64
+}
+
+fn wcstof_in(st: State, s: u64, end: u64) -> f32 {
+    let d = floating(st, s, end, true);
+    let f = d as f32;
+    if f.is_infinite() && d.is_finite() {
+        errno::set_in(st, ERANGE);
+    }
+    f
+}
+
+twin! {
+    /// `float wcstof(const wchar_t *s, wchar_t **end)` (D894): `strtof` in
+    /// UTF-16 units, through `double` (partial, as `strtof`).
+    wcstof, _o_wcstof => wcstof_in(s: u64, end: u64) -> f32
+}
+
+// `_atodbl`, `_atoflt` and `_atoldbl` (D894, Learn "_atodbl, ..."): the
+// value through `strtod`'s parser into the caller's structure; 0, or
+// `_OVERFLOW` (3, the infinity stored, as Learn's example shows) or
+// `_UNDERFLOW` (4, inferred: zero stored). Text that is not a number stores 0
+// and returns 0. They report through their return value, not `errno`
+// (inferred). A NULL pointer is an invalid parameter, `EINVAL` (inferred).
+
+const OVERFLOW: i32 = 3;
+const UNDERFLOW: i32 = 4;
+
+/// The double `s` spells, with `strtod`'s range flag.
+fn parse_value(s: u64) -> (f64, bool) {
+    let r = strto::float(at8(s));
+    (r.value, r.range)
+}
+
+fn atodbl_in(st: State, value: u64, s: u64) -> i32 {
+    if value == 0 || s == 0 {
+        return invalid::fail_in(st, EINVAL);
+    }
+    let (d, range) = parse_value(s);
+    ptr::write_u64(value, d.to_bits());
+    if d.is_infinite() && range {
+        OVERFLOW
+    } else if range {
+        UNDERFLOW
+    } else {
+        0
+    }
+}
+
+twin! {
+    /// `int _atodbl(_CRT_DOUBLE *value, char *str)` (D894)
+    _atodbl, _o__atodbl => atodbl_in(value: u64, s: u64) -> i32
+}
+
+fn atoflt_in(st: State, value: u64, s: u64) -> i32 {
+    if value == 0 || s == 0 {
+        return invalid::fail_in(st, EINVAL);
+    }
+    let (d, range) = parse_value(s);
+    let f = d as f32;
+    ptr::write_u32(value, f.to_bits());
+    if f.is_infinite() && (d.is_finite() || range) {
+        OVERFLOW
+    } else if (f == 0.0 && d != 0.0) || (range && d == 0.0) {
+        UNDERFLOW
+    } else {
+        0
+    }
+}
+
+twin! {
+    /// `int _atoflt(_CRT_FLOAT *value, const char *str)` (D894)
+    _atoflt, _o__atoflt => atoflt_in(value: u64, s: u64) -> i32
+}
+
+/// `d` in the x87 80-bit extended format: the 64-bit significand, then the
+/// sign and 15-bit exponent; exact, since every double is one.
+fn extended(d: f64) -> (u64, u16) {
+    let bits = d.to_bits();
+    let sign = ((bits >> 63) as u16) << 15;
+    let exp = ((bits >> 52) & 0x7ff) as i32;
+    let frac = bits & ((1u64 << 52) - 1);
+    let (e, m) = match exp {
+        0 if frac == 0 => (0u16, 0u64),
+        0 => {
+            // A subnormal double: normalize it.
+            let shift = frac.leading_zeros() as i32;
+            (((-1022 - (shift - 11)) + 16383) as u16, frac << shift)
+        }
+        0x7ff => (0x7fff, (1u64 << 63) | (frac << 11)),
+        _ => ((exp - 1023 + 16383) as u16, (1u64 << 63) | (frac << 11)),
+    };
+    (m, sign | e)
+}
+
+fn atoldbl_in(st: State, value: u64, s: u64) -> i32 {
+    if value == 0 || s == 0 {
+        return invalid::fail_in(st, EINVAL);
+    }
+    let (d, range) = parse_value(s);
+    // `_LDOUBLE` is ten bytes, so its two parts go in as its bytes.
+    let (m, se) = extended(d);
+    let out = GuestPtr::<u8>::new(value);
+    for (i, b) in m.to_le_bytes().into_iter().chain(se.to_le_bytes()).enumerate() {
+        out.add(i).write(b);
+    }
+    if d.is_infinite() && range {
+        OVERFLOW
+    } else if range {
+        UNDERFLOW
+    } else {
+        0
+    }
+}
+
+twin! {
+    /// `int _atoldbl(_LDOUBLE *value, char *str)` (D894): the 10-byte x87
+    /// value of the parsed double (partial: the double's range and
+    /// precision, not the 80-bit format's).
+    _atoldbl, _o__atoldbl => atoldbl_in(value: u64, s: u64) -> i32
+}
+
+// `_ecvt`, `_fcvt`, `_gcvt` and their `_s` forms (D894, Learn's pages),
+// over `crt::float`'s digits. `_ecvt` and `_fcvt` return the calling state's
+// own buffer (Learn's "Global state in the CRT" lists it). An infinity or
+// NaN gives `printf`'s spelling with the point after its first character
+// (inferred).
+
+/// The digits, their count, the point's position and the sign of `value`.
+fn cvt(value: f64, count: i32, fraction: bool) -> ([u8; crt::float::CVT_BUF], usize, i32, bool) {
+    let mut out = [0u8; crt::float::CVT_BUF];
+    let neg = value.is_sign_negative();
+    if !value.is_finite() {
+        let t = crt::float::nonfinite(value.to_bits(), false).as_bytes();
+        out[..t.len()].copy_from_slice(t);
+        return (out, t.len(), 1, neg);
+    }
+    let (n, dec) = crt::float::cvt_digits(value, count, fraction, &mut out);
+    (out, n, dec, neg)
+}
+
+/// Store `text` at `buf`, terminated.
+fn put_text(buf: u64, text: &[u8]) {
+    let out = GuestPtr::<u8>::new(buf);
+    for (i, &c) in text.iter().chain(core::iter::once(&0)).enumerate() {
+        out.add(i).write(c);
+    }
+}
+
+/// Store the digits at `buf`, terminated, and the point and sign.
+fn put_cvt(buf: u64, digits: &[u8], dec: i32, neg: bool, pdec: u64, psign: u64) {
+    put_text(buf, digits);
+    ptr::write_u32(pdec, dec as u32);
+    ptr::write_u32(psign, u32::from(neg));
+}
+
+fn ecvt_fcvt_in(st: State, value: f64, count: i32, pdec: u64, psign: u64, fraction: bool) -> u64 {
+    if pdec == 0 || psign == 0 || (!fraction && count == 0) {
+        return invalid::fail_in(st, 0);
+    }
+    let (out, n, dec, neg) = cvt(value, count, fraction);
+    let buf = st.cvt_buf();
+    put_cvt(buf, &out[..n], dec, neg, pdec, psign);
+    buf
+}
+
+fn ecvt_in(st: State, value: f64, count: i32, pdec: u64, psign: u64) -> u64 {
+    ecvt_fcvt_in(st, value, count, pdec, psign, false)
+}
+
+twin! {
+    /// `char *_ecvt(double value, int count, int *dec, int *sign)` (D894):
+    /// `count` significant digits in the state's own buffer, which each
+    /// call overwrites. A NULL `dec` or `sign`, or a count of 0, is an
+    /// invalid parameter: NULL and `EINVAL` (Learn).
+    _ecvt, _o__ecvt => ecvt_in(value: f64, count: i32, pdec: u64, psign: u64) -> u64
+}
+
+fn fcvt_in(st: State, value: f64, count: i32, pdec: u64, psign: u64) -> u64 {
+    ecvt_fcvt_in(st, value, count, pdec, psign, true)
+}
+
+twin! {
+    /// `char *_fcvt(double value, int count, int *dec, int *sign)` (D894):
+    /// `count` digits after the point, in `_ecvt`'s buffer.
+    _fcvt, _o__fcvt => fcvt_in(value: f64, count: i32, pdec: u64, psign: u64) -> u64
+}
+
+fn ecvt_fcvt_s(st: State, buf: u64, size: u64, value: f64, count: i32, out: (u64, u64), fraction: bool) -> i32 {
+    let (pdec, psign) = out;
+    if buf == 0 || size == 0 || size > i64::MAX as u64 || pdec == 0 || psign == 0 {
+        return invalid::fail_in(st, EINVAL);
+    }
+    let (out, n, dec, neg) = cvt(value, count, fraction);
+    if n as u64 + 1 > size {
+        // Inferred: a buffer too small for the digits is emptied, `ERANGE`.
+        ptr::write_u8(buf, 0);
+        invalid::parameter_for(st);
+        errno::set_in(st, ERANGE);
+        return ERANGE;
+    }
+    put_cvt(buf, &out[..n], dec, neg, pdec, psign);
+    0
+}
+
+fn ecvt_s_in(st: State, buf: u64, size: u64, value: f64, count: i32, pdec: u64, psign: u64) -> i32 {
+    ecvt_fcvt_s(st, buf, size, value, count, (pdec, psign), false)
+}
+
+twin! {
+    /// `errno_t _ecvt_s(char *buffer, size_t sizeInBytes, double value, int
+    /// count, int *dec, int *sign)` (D894, Learn's error table: a NULL
+    /// buffer, `dec` or `sign`, or a size of 0, is `EINVAL`, the buffer
+    /// untouched).
+    _ecvt_s, _o__ecvt_s => ecvt_s_in(buf: u64, size: u64, value: f64, count: i32, pdec: u64, psign: u64) -> i32
+}
+
+fn fcvt_s_in(st: State, buf: u64, size: u64, value: f64, count: i32, pdec: u64, psign: u64) -> i32 {
+    ecvt_fcvt_s(st, buf, size, value, count, (pdec, psign), true)
+}
+
+twin! {
+    /// `errno_t _fcvt_s(char *buffer, size_t sizeInBytes, double value, int
+    /// count, int *dec, int *sign)` (D894): `_ecvt_s`'s checks.
+    _fcvt_s, _o__fcvt_s => fcvt_s_in(buf: u64, size: u64, value: f64, count: i32, pdec: u64, psign: u64) -> i32
+}
+
+/// `_gcvt`'s text: a sign, then `crt::float::gcvt`'s body or the spelling
+/// of an infinity or NaN (inferred), and its length.
+fn gcvt_text(value: f64, digits: i32) -> ([u8; crt::float::CVT_BUF], usize) {
+    let mut out = [0u8; crt::float::CVT_BUF];
+    let mut n = 0;
+    if value.is_sign_negative() {
+        out[0] = b'-';
+        n = 1;
+    }
+    if !value.is_finite() {
+        let t = crt::float::nonfinite(value.to_bits(), false).as_bytes();
+        out[n..n + t.len()].copy_from_slice(t);
+        return (out, n + t.len());
+    }
+    let digits = (digits.max(0) as usize).min(crt::float::CVT_BUF - 32);
+    let body = crt::float::gcvt(value.abs(), value.is_sign_negative(), digits);
+    for &c in body.head().iter().chain(core::iter::repeat_n(&b'0', body.zeros)).chain(body.tail()) {
+        if n < out.len() - 1 {
+            out[n] = c;
+            n += 1;
+        }
+    }
+    (out, n)
+}
+
+fn gcvt_in(st: State, value: f64, digits: i32, buf: u64) -> u64 {
+    if buf == 0 {
+        return invalid::fail_in(st, 0);
+    }
+    let (out, n) = gcvt_text(value, digits);
+    put_text(buf, &out[..n]);
+    buf
+}
+
+twin! {
+    /// `char *_gcvt(double value, int digits, char *buffer)` (D894, Learn
+    /// "_gcvt" and its example): `digits` significant digits, fixed when the
+    /// exponent is from -1 to `digits - 1`, otherwise with a three-digit
+    /// exponent. A NULL buffer is an invalid parameter: NULL and `EINVAL`.
+    _gcvt, _o__gcvt => gcvt_in(value: f64, digits: i32, buf: u64) -> u64
+}
+
+fn gcvt_s_in(st: State, buf: u64, size: u64, value: f64, digits: i32) -> i32 {
+    if buf == 0 || size == 0 {
+        return invalid::fail_in(st, EINVAL);
+    }
+    if digits < 0 || digits as u64 >= size {
+        return invalid::fail_in(st, EINVAL);
+    }
+    let (out, n) = gcvt_text(value, digits);
+    if n as u64 + 1 > size {
+        ptr::write_u8(buf, 0);
+        invalid::parameter_for(st);
+        errno::set_in(st, ERANGE);
+        return ERANGE;
+    }
+    put_text(buf, &out[..n]);
+    0
+}
+
+twin! {
+    /// `errno_t _gcvt_s(char *buffer, size_t sizeInBytes, double value, int
+    /// digits)` (D894, Learn "_gcvt_s"'s error table): a NULL buffer, a size
+    /// of 0 or a `digits` not below the size is `EINVAL`, the buffer
+    /// untouched; text that does not fit `ERANGE` with an empty buffer
+    /// (inferred; a negative `digits` is taken as `EINVAL`, inferred).
+    _gcvt_s, _o__gcvt_s => gcvt_s_in(buf: u64, size: u64, value: f64, digits: i32) -> i32
+}

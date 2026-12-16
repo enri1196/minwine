@@ -319,3 +319,20 @@ pub extern "C" fn __std_type_info_destroy_list(root: u64) {
         node = next;
     }
 }
+
+/// `void __std_exception_copy(const __std_exception_data *from,
+/// __std_exception_data *to)` (D894): ucrtbase's own copy of
+/// vcruntime140's, over the same core (`guest_common::stdexcept`), the
+/// message copied with `malloc`. The twin is an alias: `malloc` reads no
+/// state the OS copy owns (inferred).
+#[unsafe(no_mangle)]
+pub extern "C" fn __std_exception_copy(from: u64, to: u64) {
+    guest_common::stdexcept::copy(from, to, |n| alloc_in(errno::State::App, n, false));
+}
+
+/// `void __std_exception_destroy(__std_exception_data *data)` (D894): an
+/// owned message freed, then `{NULL, false}`; the twin an alias.
+#[unsafe(no_mangle)]
+pub extern "C" fn __std_exception_destroy(data: u64) {
+    guest_common::stdexcept::destroy(data, release);
+}

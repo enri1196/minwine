@@ -427,6 +427,133 @@ pub extern "C" fn __p__acmdln() -> u64 {
     addr(&ACMDLN)
 }
 
+/// `_wcmdln`: the wide command line, `GetCommandLineW`'s buffer, set at the
+/// first `__p__wcmdln` as `_acmdln` (D894).
+static WCMDLN: AtomicU64 = AtomicU64::new(0);
+
+/// `wchar_t **__p__wcmdln(void)` (D894): `_wcmdln`'s address. Its twin is
+/// an alias: the OS state shares the startup data (D888).
+#[unsafe(no_mangle)]
+pub extern "C" fn __p__wcmdln() -> u64 {
+    if WCMDLN.load(Ordering::Acquire) == 0 {
+        let _ = WCMDLN.compare_exchange(0, GetCommandLineW(), Ordering::AcqRel, Ordering::Acquire);
+    }
+    addr(&WCMDLN)
+}
+
+/// `_pgmptr` and `_wpgmptr` (D894): the executable's full path,
+/// `GetModuleFileNameW(NULL)`'s, and its ANSI form; built at the first use.
+/// Inferred: Windows' UCRT sets one of them while it configures argv, and a
+/// program with the other entry point may see NULL; ours are both set.
+static PGMPTR: AtomicU64 = AtomicU64::new(0);
+static WPGMPTR: AtomicU64 = AtomicU64::new(0);
+
+/// The wide path in a block of its own, or 0.
+fn module_path() -> u64 {
+    let mut size = 260u32;
+    loop {
+        let block = heap::alloc_in(errno::State::App, 2 * u64::from(size), true);
+        if block == 0 {
+            return 0;
+        }
+        let n = crate::imports::GetModuleFileNameW(0, block, size);
+        if n == 0 {
+            heap::release(block);
+            return 0;
+        }
+        if n < size {
+            return block;
+        }
+        heap::release(block);
+        if size >= 32768 {
+            return 0;
+        }
+        size *= 4;
+    }
+}
+
+/// Store `value` in `slot` unless another thread did first; the slot's value.
+fn publish_path(slot: &AtomicU64, value: u64) -> u64 {
+    match slot.compare_exchange(0, value, Ordering::AcqRel, Ordering::Acquire) {
+        Ok(_) => value,
+        Err(other) => {
+            heap::release(value);
+            other
+        }
+    }
+}
+
+fn wpgmptr() -> u64 {
+    let have = WPGMPTR.load(Ordering::Acquire);
+    if have != 0 {
+        return have;
+    }
+    let path = module_path();
+    if path == 0 { 0 } else { publish_path(&WPGMPTR, path) }
+}
+
+fn pgmptr() -> u64 {
+    let have = PGMPTR.load(Ordering::Acquire);
+    if have != 0 {
+        return have;
+    }
+    let wide = wpgmptr();
+    if wide == 0 {
+        return 0;
+    }
+    let size = WideCharToMultiByte(CP_ACP, 0, wide, -1, 0, 0, 0, 0);
+    let copy = if size > 0 { heap::alloc_in(errno::State::App, size as u64, true) } else { 0 };
+    if copy == 0 {
+        return 0;
+    }
+    WideCharToMultiByte(CP_ACP, 0, wide, -1, copy, size, 0, 0);
+    publish_path(&PGMPTR, copy)
+}
+
+/// `char **__p__pgmptr(void)` (D894): `_pgmptr`'s address. Its twin is an
+/// alias (shared startup data, D888).
+#[unsafe(no_mangle)]
+pub extern "C" fn __p__pgmptr() -> u64 {
+    pgmptr();
+    addr(&PGMPTR)
+}
+
+/// `wchar_t **__p__wpgmptr(void)` (D894): `_wpgmptr`'s address.
+#[unsafe(no_mangle)]
+pub extern "C" fn __p__wpgmptr() -> u64 {
+    wpgmptr();
+    addr(&WPGMPTR)
+}
+
+fn get_pgmptr_in(st: errno::State, out: u64) -> i32 {
+    if out == 0 {
+        return invalid::fail_in(st, EINVAL);
+    }
+    pgmptr();
+    ptr::write_u64(out, PGMPTR.load(Ordering::Acquire));
+    0
+}
+
+twin! {
+    /// `errno_t _get_pgmptr(char **pValue)` (D894, Learn "_get_pgmptr"): a
+    /// NULL `pValue` is an invalid parameter, `EINVAL`.
+    _get_pgmptr, _o__get_pgmptr => get_pgmptr_in(out: u64) -> i32
+}
+
+fn get_wpgmptr_in(st: errno::State, out: u64) -> i32 {
+    if out == 0 {
+        return invalid::fail_in(st, EINVAL);
+    }
+    wpgmptr();
+    ptr::write_u64(out, WPGMPTR.load(Ordering::Acquire));
+    0
+}
+
+twin! {
+    /// `errno_t _get_wpgmptr(wchar_t **pValue)` (D894): as `_get_pgmptr`.
+    _get_wpgmptr, _o__get_wpgmptr => get_wpgmptr_in(out: u64) -> i32
+}
+
 /// `char *_get_narrow_winmain_command_line(void)` (D790): `_acmdln` past
 /// the program name and the blanks after it, WinMain's `lpCmdLine`
 /// (`crt::argv::winmain_start`).

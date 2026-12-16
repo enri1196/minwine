@@ -1,0 +1,25 @@
+# M11, D894 (tests/guest-progs/m11_crt_slice3c.c): the plain ucrtbase
+# functions slice 3 group 3 of the OS twins added with their twins: the
+# _strerror and _wcserror families; _stricoll, _strncoll, _strnicoll,
+# _wcsncoll, _wcsnicoll, _wcslwr, the _strset/_wcsset/_strnset/_wcsnset
+# forms and their _s forms, _strlwr_s, _strupr_s, _swab, memcpy_s,
+# wmemmove_s; iswascii, iswblank, is_wctype, __pwctype_func; _ltoa_s,
+# _ultoa_s, _ltow, _ultow, _i64tow(_s), _ui64tow, _wtoll, wcstof, _atodbl,
+# _atoflt, _atoldbl, _ecvt, _fcvt, _gcvt and their _s forms (Learn's
+# examples); btowc, wctob, mblen, mbrtoc16, mbrtoc32, mbsrtowcs_s,
+# wcsrtombs_s, wcrtomb_s, wctomb_s, _wsetlocale, ___lc_collate_cp_func;
+# _lfind, _lsearch, their _s forms, bsearch_s; _get_pgmptr, __p__pgmptr,
+# __p__wcmdln, _sleep, _seterrormode; __std_exception_copy and _destroy;
+# the _nolock stream calls, fread_s, _getw, _putw, _fputchar, _fputwchar,
+# putwchar, _putws; and gets, gets_s, _getws, _getws_s, _fgetchar, getwchar
+# and _fgetwchar on stdin.txt. Each against Learn. Golden from Wine 11.23:
+# the invalid-parameter paths, the checks where Wine departs from Learn
+# (_gcvt's examples, wctomb_s of NULL and 0, gets_s at the end, _swab of
+# NULL, _sleep's wait) and the functions Wine 11.23 stubs (_strerror_s,
+# _strset_s, mbrtoc16, mbrtoc32, _lsearch_s, _getws_s) run only in
+# m11_crt_slice3c_learn (D894).
+exe = m11_crt_slice3c.exe
+since = M11
+stdin = stdin.txt
+timeout-seconds = 60
+profiles = no-display

@@ -73,6 +73,8 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn LockFile(h: u64, low: u32, high: u32, nlow: u32, nhigh: u32) -> u32;
     fn UnlockFile(h: u64, low: u32, high: u32, nlow: u32, nhigh: u32) -> u32;
     fn Sleep(ms: u32) -> ();
+    fn SetErrorMode(mode: u32) -> u32;
+    fn GetModuleFileNameW(module: u64, buffer: u64, size: u32) -> u32;
     fn QueryPerformanceCounter(counter: u64) -> u32;
     fn QueryPerformanceFrequency(frequency: u64) -> u32;
     fn MoveFileExW(existing: u64, new: u64, flags: u32) -> u32;

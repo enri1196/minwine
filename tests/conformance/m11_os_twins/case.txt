@@ -74,6 +74,20 @@
 # through the OS environment table; _wperror with the calling state's errno;
 # no twin for tmpnam_s and _wtmpnam_s, and _Getdays, _Gettnames, _Strftime
 # and their kin absent.
+# Then (D894) slice 3 group 3: the aliases of __p__pgmptr, __p__wpgmptr,
+# __p__wcmdln, __pwctype_func, iswascii, iswblank, is_wctype, _sleep,
+# _seterrormode, __std_exception_copy and __std_exception_destroy; _strerror,
+# _strerror_s and __wcserror with the OS errno, and _strerror, __wcserror,
+# _wcserror, _ecvt and _fcvt in the OS state's own buffers (D888's buffer
+# rule, Learn); _wsetlocale, ___lc_collate_cp_func, _wcslwr, btowc, wctob,
+# wctomb_s, wcrtomb_s, wcsrtombs_s and mbsrtowcs_s in the OS locale (.1252
+# against the application's "C", D889); each other twin's result against the
+# plain function's and its errors in the OS state, once per family the plain
+# function's in the application's; the _nolock calls, fread_s, _getw and
+# _putw on a file; _fputchar, _fputwchar, _putws and putwchar on the one
+# stdout, and gets, gets_s, _getws, _getws_s, _fgetchar, getwchar and
+# _fgetwchar on the one stdin (fd 0 pointed at a file and put back, D888);
+# no twin for mbrtoc16 and mbrtoc32, and __std_type_info_name absent.
 # Self-checking (D49): Wine is not the reference for the OS state; FAIL
 # lines name the twin and the check.
 exe = m11_os_twins.exe

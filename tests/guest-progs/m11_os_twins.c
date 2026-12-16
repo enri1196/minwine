@@ -45,8 +45,19 @@
 // shared _umask and stream table; the current directory one for both
 // states; _searchenv through the OS environment table; _wperror with the
 // calling state's errno; tmpnam_s and _wtmpnam_s with no twin and the eight
-// locale-time names absent. Every plain function and twin is found by name
-// in ucrtbase, so a missing export is a FAIL line, not a load failure.
+// locale-time names absent. Then (D894) slice 3 group 3: the aliases (the
+// startup paths and command line, __pwctype_func, iswascii, iswblank,
+// is_wctype, _sleep, _seterrormode, the exception-data pair); _strerror,
+// __wcserror and _strerror_s with the OS errno and, with _wcserror, _ecvt and
+// _fcvt, in the OS state's own buffers; _wsetlocale, ___lc_collate_cp_func,
+// _wcslwr, btowc, wctob and the _s multibyte conversions in the OS locale
+// (.1252 against "C"); the _nolock calls, fread_s and the words on a file;
+// _fputchar, _fputwchar, _putws and putwchar on the one stdout; gets, gets_s,
+// _getws, _getws_s, _fgetchar, getwchar and _fgetwchar on the one stdin (fd 0
+// pointed at a file and put back); each other twin's errors in the OS state;
+// no twin for mbrtoc16 and mbrtoc32, __std_type_info_name absent. Every plain
+// function and twin is found by name in ucrtbase, so a missing export is a
+// FAIL line, not a load failure.
 //
 //   k1.*     the alias returns what the plain function returns
 //   same.*   the twin returns the plain function's very pointer (D888)
@@ -273,6 +284,19 @@ static const char *const NAMES[] = {
     "_wfindnext32i64", "_wfindnext64", "_wfindnext64i32", "_wfreopen_s", "_wmakepath", "_wmktemp", "_wmktemp_s",
     "_wperror", "_wsearchenv", "_wsearchenv_s", "_wstat32", "_wstat32i64", "_wstrdate", "_wstrdate_s", "_wstrtime",
     "_wstrtime_s", "_wutime32", "_wutime64", "tmpfile_s",
+    // D894: slice 3, group 3
+    "___lc_collate_cp_func", "__p__pgmptr", "__p__wcmdln", "__p__wpgmptr", "__pwctype_func", "__std_exception_copy",
+    "__std_exception_destroy", "__wcserror", "_atodbl", "_atoflt", "_atoldbl", "_ecvt", "_ecvt_s", "_fclose_nolock",
+    "_fcvt", "_fcvt_s", "_fflush_nolock", "_fgetchar", "_fgetwc_nolock", "_fgetwchar", "_fputchar", "_fputwc_nolock",
+    "_fputwchar", "_fread_nolock", "_fread_nolock_s", "_fseek_nolock", "_fseeki64_nolock", "_ftell_nolock",
+    "_ftelli64_nolock", "_fwrite_nolock", "_gcvt", "_gcvt_s", "_get_pgmptr", "_get_wpgmptr", "_getc_nolock", "_getw",
+    "_getwc_nolock", "_getws", "_getws_s", "_i64tow", "_i64tow_s", "_lfind", "_lfind_s", "_lsearch", "_lsearch_s",
+    "_ltoa_s", "_ltow", "_putc_nolock", "_putw", "_putwc_nolock", "_putws", "_seterrormode", "_sleep", "_strerror",
+    "_strerror_s", "_stricoll", "_strlwr_s", "_strncoll", "_strnicoll", "_strnset_s", "_strset_s", "_strupr_s", "_swab",
+    "_ui64tow", "_ultoa_s", "_ultow", "_ungetc_nolock", "_ungetwc_nolock", "_wcserror", "_wcserror_s", "_wcslwr",
+    "_wcsncoll", "_wcsnicoll", "_wcsnset", "_wcsnset_s", "_wcsset", "_wcsset_s", "_wsetlocale", "_wtoll", "bsearch_s",
+    "btowc", "fread_s", "gets", "gets_s", "getwchar", "is_wctype", "iswascii", "iswblank", "mblen", "mbsrtowcs_s",
+    "memcpy_s", "putwchar", "wcrtomb_s", "wcsrtombs_s", "wcstof", "wctob", "wctomb_s", "wmemmove_s",
 };
 
 static int resolve_all(void) {
@@ -3754,6 +3778,427 @@ static void slice3_group2(void) {
     _wunlink(wname);
 }
 
+typedef char *(*G3Strerror)(const char *);
+typedef errno_t (*G3StrerrorS)(char *, size_t, const char *);
+typedef wchar_t *(*G3Wcserror)(int);
+typedef wchar_t *(*G3WcserrorP)(const wchar_t *);
+typedef errno_t (*G3WcserrorS)(wchar_t *, size_t, int);
+typedef int (*G3Coll)(const char *, const char *);
+typedef int (*G3NColl)(const char *, const char *, size_t);
+typedef int (*G3WNColl)(const wchar_t *, const wchar_t *, size_t);
+typedef wchar_t *(*G3WMap)(wchar_t *);
+typedef wchar_t *(*G3WSet)(wchar_t *, wchar_t);
+typedef wchar_t *(*G3WNSet)(wchar_t *, wchar_t, size_t);
+typedef errno_t (*G3SetS)(char *, size_t, int);
+typedef errno_t (*G3NSetS)(char *, size_t, int, size_t);
+typedef errno_t (*G3WSetS)(wchar_t *, size_t, wchar_t);
+typedef errno_t (*G3WNSetS)(wchar_t *, size_t, wchar_t, size_t);
+typedef errno_t (*G3CaseS)(char *, size_t);
+typedef void (*G3Swab)(char *, char *, int);
+typedef errno_t (*G3MemcpyS)(void *, size_t, const void *, size_t);
+typedef errno_t (*G3WmemmoveS)(wchar_t *, size_t, const wchar_t *, size_t);
+typedef int (*G3WIs)(wint_t);
+typedef int (*G3IsWctype)(wint_t, wctype_t);
+typedef const unsigned short *(*G3Pwctype)(void);
+typedef errno_t (*G3LtoaS)(long, char *, size_t, int);
+typedef errno_t (*G3UltoaS)(unsigned long, char *, size_t, int);
+typedef wchar_t *(*G3Ltow)(long, wchar_t *, int);
+typedef wchar_t *(*G3Ultow)(unsigned long, wchar_t *, int);
+typedef wchar_t *(*G3I64tow)(long long, wchar_t *, int);
+typedef wchar_t *(*G3Ui64tow)(unsigned long long, wchar_t *, int);
+typedef errno_t (*G3I64towS)(long long, wchar_t *, size_t, int);
+typedef long long (*G3Wtoll)(const wchar_t *);
+typedef float (*G3Wcstof)(const wchar_t *, wchar_t **);
+typedef int (*G3Ato)(void *, char *);
+typedef char *(*G3Cvt)(double, int, int *, int *);
+typedef errno_t (*G3CvtS)(char *, size_t, double, int, int *, int *);
+typedef char *(*G3Gcvt)(double, int, char *);
+typedef errno_t (*G3GcvtS)(char *, size_t, double, int);
+typedef wint_t (*G3Btowc)(int);
+typedef int (*G3Wctob)(wint_t);
+typedef int (*G3Mblen)(const char *, size_t);
+typedef errno_t (*G3MbsrtowcsS)(size_t *, wchar_t *, size_t, const char **, size_t, mbstate_t *);
+typedef errno_t (*G3WcsrtombsS)(size_t *, char *, size_t, const wchar_t **, size_t, mbstate_t *);
+typedef errno_t (*G3WcrtombS)(size_t *, char *, size_t, wchar_t, mbstate_t *);
+typedef errno_t (*G3WctombS)(int *, char *, size_t, wchar_t);
+typedef wchar_t *(*G3Wsetlocale)(int, const wchar_t *);
+typedef unsigned (*G3Cp)(void);
+typedef void *(*G3Lfind)(const void *, const void *, unsigned *, unsigned, int(__cdecl *)(const void *, const void *));
+typedef void *(*G3LfindS)(const void *, const void *, unsigned *, size_t, int(__cdecl *)(void *, const void *, const void *),
+                          void *);
+typedef void *(*G3BsearchS)(const void *, const void *, size_t, size_t, int(__cdecl *)(void *, const void *, const void *),
+                            void *);
+typedef errno_t (*G3GetPgm)(char **);
+typedef errno_t (*G3GetWPgm)(wchar_t **);
+typedef char **(*G3PPgm)(void);
+typedef wchar_t **(*G3PWPgm)(void);
+typedef void (*G3Sleep)(unsigned long);
+typedef void (*G3Errmode)(int);
+typedef struct {
+    const char *what;
+    char do_free;
+} G3ExcData;
+typedef void (*G3ExcCopy)(const G3ExcData *, G3ExcData *);
+typedef void (*G3ExcDestroy)(G3ExcData *);
+typedef size_t (*G3Rw)(void *, size_t, size_t, FILE *);
+typedef size_t (*G3RwS)(void *, size_t, size_t, size_t, FILE *);
+typedef int (*G3File)(FILE *);
+typedef int (*G3PutC)(int, FILE *);
+typedef wint_t (*G3PutWc)(wchar_t, FILE *);
+typedef wint_t (*G3GetWc)(FILE *);
+typedef wint_t (*G3UngetWc)(wint_t, FILE *);
+typedef int (*G3Seek)(FILE *, long, int);
+typedef int (*G3Seeki64)(FILE *, long long, int);
+typedef long (*G3Tell)(FILE *);
+typedef long long (*G3Telli64)(FILE *);
+typedef int (*G3IntVoid)(void);
+typedef wint_t (*G3WintVoid)(void);
+typedef wint_t (*G3PutWchar)(wchar_t);
+typedef int (*G3Putws)(const wchar_t *);
+typedef char *(*G3Gets)(char *);
+typedef char *(*G3GetsS)(char *, size_t);
+typedef wchar_t *(*G3Getws)(wchar_t *);
+typedef wchar_t *(*G3GetwsS)(wchar_t *, size_t);
+
+static int __cdecl g3_cmp(const void *a, const void *b) {
+    return *(const int *)a - *(const int *)b;
+}
+
+static int __cdecl g3_cmp_ctx(void *ctx, const void *a, const void *b) {
+    (void)ctx;
+    return *(const int *)a - *(const int *)b;
+}
+
+// D894: slice 3 group 3. The K1 aliases (the startup data D888 shares, the
+// wide ctype calls that read no locale, _sleep, _seterrormode and the
+// exception-data pair); _strerror, _wcserror, __wcserror, _ecvt and _fcvt
+// in the OS state's own buffers and errno; _wsetlocale,
+// ___lc_collate_cp_func, _wcslwr, btowc, wctob, wctomb_s, wcrtomb_s and
+// the restartable _s conversions in the OS locale (.1252 against the
+// application's "C"); the stdin readers on the one stdin (fd 0 pointed at a
+// file and put back); the rest report in the OS state. mbrtoc16 and
+// mbrtoc32 have no twin and __std_type_info_name is absent.
+static void slice3_group3(void) {
+    // The absent (D894).
+    check("absent", "_o_mbrtoc16", sym("mbrtoc16") != NULL && sym("_o_mbrtoc16") == NULL && sym("mbrtoc32") != NULL &&
+                                       sym("_o_mbrtoc32") == NULL);
+    check("absent", "__std_type_info_name", sym("__std_type_info_name") == NULL && sym("_o___std_type_info_name") == NULL);
+
+    // K1: the alias returns what the plain function returns.
+    SAME("k1", __p__pgmptr, *P(G3PPgm, __p__pgmptr)(), *O(G3PPgm, __p__pgmptr)());
+    SAME("k1", __p__wpgmptr, P(G3PWPgm, __p__wpgmptr)(), O(G3PWPgm, __p__wpgmptr)());
+    SAME("k1", __p__wcmdln, P(G3PWPgm, __p__wcmdln)(), O(G3PWPgm, __p__wcmdln)());
+    check("k1", "__p__wcmdln.text", !wcscmp(*O(G3PWPgm, __p__wcmdln)(), GetCommandLineW()));
+    SAME("k1", __pwctype_func, P(G3Pwctype, __pwctype_func)(), O(G3Pwctype, __pwctype_func)());
+    SAME("k1", iswascii, P(G3WIs, iswascii)(0x80), O(G3WIs, iswascii)(0x80));
+    SAME("k1", iswascii.a, P(G3WIs, iswascii)(L'a') != 0, O(G3WIs, iswascii)(L'a') != 0);
+    SAME("k1", iswblank, P(G3WIs, iswblank)(L'\t') != 0, O(G3WIs, iswblank)(L'\t') != 0);
+    SAME("k1", is_wctype, P(G3IsWctype, is_wctype)(L'A', _UPPER), O(G3IsWctype, is_wctype)(L'A', _UPPER));
+    O(G3Sleep, _sleep)(1);
+    check("k1", "_sleep", 1);
+    UINT mode = SetErrorMode(0);
+    O(G3Errmode, _seterrormode)(SEM_NOOPENFILEERRORBOX);
+    check("k1", "_seterrormode", (GetErrorMode() & SEM_NOOPENFILEERRORBOX) != 0);
+    SetErrorMode(mode);
+    G3ExcData from = {"g3 what", 1}, to = {NULL, 0};
+    O(G3ExcCopy, __std_exception_copy)(&from, &to);
+    check("k1", "__std_exception_copy", to.what && to.what != from.what && !strcmp(to.what, "g3 what") && to.do_free);
+    P(G3ExcDestroy, __std_exception_destroy)(&to);
+    O(G3ExcDestroy, __std_exception_destroy)(&to);
+    check("k1", "__std_exception_destroy", to.what == NULL && to.do_free == 0);
+
+    // The program path: the one copy (D888), errors in the OS state.
+    char *pp = NULL;
+    wchar_t *wp = NULL;
+    check("shared", "_get_pgmptr", O(G3GetPgm, _get_pgmptr)(&pp) == 0 && pp == *P(G3PPgm, __p__pgmptr)());
+    check("shared", "_get_wpgmptr", O(G3GetWPgm, _get_wpgmptr)(&wp) == 0 && wp && wp == *P(G3PWPgm, __p__wpgmptr)());
+    OS_ERR(_get_pgmptr, EINVAL, 1, 0, O(G3GetPgm, _get_pgmptr)(NULL));
+    OS_ERR(_get_wpgmptr, EINVAL, 1, 0, O(G3GetWPgm, _get_wpgmptr)(NULL));
+    APP_ERR(_get_pgmptr, EINVAL, 1, P(G3GetPgm, _get_pgmptr)(NULL));
+
+    // The error texts: each state's errno, each state's buffer.
+    *app_errno() = EACCES;
+    *os_errno() = ENOENT;
+    char *ps = P(G3Strerror, _strerror)("g3"), *os = O(G3Strerror, _strerror)("g3");
+    check("os-errno", "_strerror", !strcmp(os, "g3: No such file or directory\n") && !strcmp(ps, "g3: Permission denied\n"));
+    check("os-state", "_strerror.buffer", ps != os);
+    char eb[128];
+    check("os-errno", "_strerror_s", O(G3StrerrorS, _strerror_s)(eb, sizeof eb, NULL) == 0 &&
+                                         !strcmp(eb, "No such file or directory\n"));
+    wchar_t *pw = P(G3WcserrorP, __wcserror)(L"g3"), *ow = O(G3WcserrorP, __wcserror)(L"g3");
+    check("os-errno", "__wcserror", !wcscmp(ow, L"g3: No such file or directory\n") && !wcscmp(pw, L"g3: Permission denied\n"));
+    check("os-state", "__wcserror.buffer", pw != ow);
+    pw = P(G3Wcserror, _wcserror)(EBADF);
+    ow = O(G3Wcserror, _wcserror)(ENOENT);
+    check("os-state", "_wcserror.buffer", pw != ow && !wcscmp(pw, L"Bad file descriptor") &&
+                                              !wcscmp(ow, L"No such file or directory"));
+    wchar_t web[64];
+    check("ok", "_wcserror_s", O(G3WcserrorS, _wcserror_s)(web, 64, EBADF) == 0 && !wcscmp(web, L"Bad file descriptor"));
+    OS_ERR(_strerror_s, EINVAL, 1, 0, O(G3StrerrorS, _strerror_s)(NULL, 10, NULL));
+    OS_ERR(_wcserror_s, EINVAL, 1, 0, O(G3WcserrorS, _wcserror_s)(web, 0, 1));
+    APP_ERR(_wcserror_s, EINVAL, 1, P(G3WcserrorS, _wcserror_s)(NULL, 64, 1));
+
+    // Strings: each twin's result the plain function's, errors in the OS
+    // state.
+    SAME("ok", _stricoll, P(G3Coll, _stricoll)("abc", "ABD") < 0, O(G3Coll, _stricoll)("abc", "ABD") < 0);
+    SAME("ok", _strncoll, P(G3NColl, _strncoll)("abx", "aby", 2), O(G3NColl, _strncoll)("abx", "aby", 2));
+    SAME("ok", _strnicoll, P(G3NColl, _strnicoll)("ABx", "aby", 3) < 0, O(G3NColl, _strnicoll)("ABx", "aby", 3) < 0);
+    SAME("ok", _wcsncoll, P(G3WNColl, _wcsncoll)(L"ab", L"ac", 2) < 0, O(G3WNColl, _wcsncoll)(L"ab", L"ac", 2) < 0);
+    SAME("ok", _wcsnicoll, P(G3WNColl, _wcsnicoll)(L"AB", L"ab", 2), O(G3WNColl, _wcsnicoll)(L"AB", L"ab", 2));
+    OS_ERR(_stricoll, EINVAL, 1, 0, O(G3Coll, _stricoll)(NULL, "a"));
+    OS_ERR(_strncoll, EINVAL, 1, 0, O(G3NColl, _strncoll)("a", NULL, 1));
+    OS_ERR(_strnicoll, EINVAL, 1, 0, O(G3NColl, _strnicoll)(NULL, "a", 1));
+    OS_ERR(_wcsncoll, EINVAL, 1, 0, O(G3WNColl, _wcsncoll)(NULL, L"a", 1));
+    OS_ERR(_wcsnicoll, EINVAL, 1, 0, O(G3WNColl, _wcsnicoll)(L"a", NULL, 1));
+    APP_ERR(_strncoll, EINVAL, 1, P(G3NColl, _strncoll)("a", NULL, 1));
+    wchar_t w1[8] = L"abcd", w2[8] = L"abcd";
+    check("ok", "_wcsset", O(G3WSet, _wcsset)(w1, L'x') == w1 && !wcscmp(w1, L"xxxx"));
+    check("ok", "_wcsnset", O(G3WNSet, _wcsnset)(w2, L'y', 2) == w2 && !wcscmp(w2, L"yycd"));
+    char s1[8] = "abcd";
+    check("ok", "_strset_s", O(G3SetS, _strset_s)(s1, sizeof s1, 'q') == 0 && !strcmp(s1, "qqqq"));
+    check("ok", "_strnset_s", O(G3NSetS, _strnset_s)(s1, sizeof s1, 'r', 1) == 0 && !strcmp(s1, "rqqq"));
+    check("ok", "_wcsset_s", O(G3WSetS, _wcsset_s)(w1, 8, L'z') == 0 && !wcscmp(w1, L"zzzz"));
+    check("ok", "_wcsnset_s", O(G3WNSetS, _wcsnset_s)(w1, 8, L'k', 3) == 0 && !wcscmp(w1, L"kkkz"));
+    strcpy(s1, "MiX");
+    check("ok", "_strlwr_s", O(G3CaseS, _strlwr_s)(s1, sizeof s1) == 0 && !strcmp(s1, "mix"));
+    check("ok", "_strupr_s", O(G3CaseS, _strupr_s)(s1, sizeof s1) == 0 && !strcmp(s1, "MIX"));
+    char sw[4] = "..";
+    O(G3Swab, _swab)("ab", sw, 2);
+    check("ok", "_swab", !strcmp(sw, "ba"));
+    char m[4] = "";
+    check("ok", "memcpy_s", O(G3MemcpyS, memcpy_s)(m, sizeof m, "xyz", 4) == 0 && !strcmp(m, "xyz"));
+    check("ok", "wmemmove_s", O(G3WmemmoveS, wmemmove_s)(w1 + 1, 7, w1, 2) == 0 && !wcscmp(w1, L"kkkz"));
+    OS_ERR(_wcsset, EINVAL, 1, 0, O(G3WSet, _wcsset)(NULL, L'x'));
+    OS_ERR(_wcsnset, EINVAL, 1, 0, O(G3WNSet, _wcsnset)(NULL, L'x', 1));
+    OS_ERR(_strset_s, EINVAL, 1, 0, O(G3SetS, _strset_s)(NULL, 4, 'x'));
+    OS_ERR(_strnset_s, EINVAL, 1, 0, O(G3NSetS, _strnset_s)(NULL, 4, 'x', 1));
+    OS_ERR(_wcsset_s, EINVAL, 1, 0, O(G3WSetS, _wcsset_s)(NULL, 4, L'x'));
+    OS_ERR(_wcsnset_s, EINVAL, 1, 0, O(G3WNSetS, _wcsnset_s)(w1, 0, L'x', 1));
+    OS_ERR(_strlwr_s, EINVAL, 1, 0, O(G3CaseS, _strlwr_s)(NULL, 4));
+    OS_ERR(_strupr_s, EINVAL, 1, 0, O(G3CaseS, _strupr_s)(s1, 0));
+    OS_ERR(_wcslwr, EINVAL, 1, 0, O(G3WMap, _wcslwr)(NULL));
+    OS_ERR(_swab, EINVAL, 1, 0, O(G3Swab, _swab)(NULL, sw, 2));
+    OS_ERR(memcpy_s, ERANGE, 1, 0, O(G3MemcpyS, memcpy_s)(m, 2, "xyz", 4));
+    OS_ERR(memcpy_s.null, EINVAL, 1, 0, O(G3MemcpyS, memcpy_s)(NULL, 2, "xyz", 1));
+    OS_ERR(wmemmove_s, ERANGE, 1, 0, O(G3WmemmoveS, wmemmove_s)(w1, 1, L"ab", 2));
+    APP_ERR(_strset_s, EINVAL, 1, P(G3SetS, _strset_s)(NULL, 4, 'x'));
+
+    // Integer and floating text.
+    char t1[32], t2[32];
+    wchar_t u1[80], u2[80];
+    check("ok", "_ltoa_s", O(G3LtoaS, _ltoa_s)(-12, t1, sizeof t1, 10) == 0 && P(G3LtoaS, _ltoa_s)(-12, t2, sizeof t2, 10) == 0 &&
+                               !strcmp(t1, t2) && !strcmp(t1, "-12"));
+    check("ok", "_ultoa_s", O(G3UltoaS, _ultoa_s)(255, t1, sizeof t1, 16) == 0 && !strcmp(t1, "ff"));
+    check("ok", "_ltow", !wcscmp(O(G3Ltow, _ltow)(-7, u1, 10), P(G3Ltow, _ltow)(-7, u2, 10)));
+    check("ok", "_ultow", !wcscmp(O(G3Ultow, _ultow)(5, u1, 2), L"101"));
+    check("ok", "_i64tow", !wcscmp(O(G3I64tow, _i64tow)(-1234567890123LL, u1, 10), L"-1234567890123"));
+    check("ok", "_ui64tow", !wcscmp(O(G3Ui64tow, _ui64tow)(~0ULL, u1, 16), L"ffffffffffffffff"));
+    check("ok", "_i64tow_s", O(G3I64towS, _i64tow_s)(-5, u1, 80, 10) == 0 && !wcscmp(u1, L"-5"));
+    SAME("ok", _wtoll, P(G3Wtoll, _wtoll)(L" -42"), O(G3Wtoll, _wtoll)(L" -42"));
+    SAME("ok", wcstof, P(G3Wcstof, wcstof)(L"1.5", NULL), O(G3Wcstof, wcstof)(L"1.5", NULL));
+    _CRT_DOUBLE cd;
+    _CRT_FLOAT cf;
+    _LDOUBLE cl;
+    check("ok", "_atodbl", O(G3Ato, _atodbl)(&cd, "3.25") == 0 && cd.x == 3.25);
+    check("ok", "_atoflt", O(G3Ato, _atoflt)(&cf, "0.5") == 0 && cf.f == 0.5f);
+    check("ok", "_atoldbl", O(G3Ato, _atoldbl)(&cl, "1") == 0 && ((unsigned char *)&cl)[7] == 0x80);
+    OS_ERR(_ltoa_s, EINVAL, 1, 0, O(G3LtoaS, _ltoa_s)(1, NULL, 4, 10));
+    OS_ERR(_ultoa_s, EINVAL, 1, 0, O(G3UltoaS, _ultoa_s)(1, t1, sizeof t1, 1));
+    OS_ERR(_ltow, EINVAL, 1, 0, O(G3Ltow, _ltow)(1, u1, 1));
+    OS_ERR(_ultow, EINVAL, 1, 0, O(G3Ultow, _ultow)(1, u1, 37));
+    OS_ERR(_i64tow, EINVAL, 1, 0, O(G3I64tow, _i64tow)(1, NULL, 10));
+    OS_ERR(_ui64tow, EINVAL, 1, 0, O(G3Ui64tow, _ui64tow)(1, u1, 0));
+    OS_ERR(_i64tow_s, EINVAL, 1, 0, O(G3I64towS, _i64tow_s)(1, NULL, 4, 10));
+    OS_ERR(_wtoll, EINVAL, 1, 0, O(G3Wtoll, _wtoll)(NULL));
+    OS_ERR(_wtoll.range, ERANGE, 0, 0, O(G3Wtoll, _wtoll)(L"99999999999999999999"));
+    OS_ERR(wcstof, EINVAL, 1, 0, O(G3Wcstof, wcstof)(NULL, NULL));
+    OS_ERR(wcstof.range, ERANGE, 0, 0, O(G3Wcstof, wcstof)(L"1e40", NULL));
+    OS_ERR(_atodbl, EINVAL, 1, 0, O(G3Ato, _atodbl)(NULL, "1"));
+    OS_ERR(_atoflt, EINVAL, 1, 0, O(G3Ato, _atoflt)(&cf, NULL));
+    OS_ERR(_atoldbl, EINVAL, 1, 0, O(G3Ato, _atoldbl)(NULL, "1"));
+    // The range is the return value, not errno (D894, inferred).
+    seed();
+    check("ok", "_atoflt.range", O(G3Ato, _atoflt)(&cf, "1e5000") == 3 && *os_errno() == OS_ERRNO && os_hits == 0);
+    APP_ERR(wcstof, EINVAL, 1, P(G3Wcstof, wcstof)(NULL, NULL));
+
+    // _ecvt and _fcvt: each state's own buffer.
+    int dec = 0, sign = 0;
+    char *pe = P(G3Cvt, _ecvt)(1.5, 3, &dec, &sign), *oe = O(G3Cvt, _ecvt)(2.5, 3, &dec, &sign);
+    check("os-state", "_ecvt.buffer", pe != oe && !strcmp(pe, "150") && !strcmp(oe, "250") && dec == 1);
+    pe = P(G3Cvt, _fcvt)(1.25, 1, &dec, &sign);
+    oe = O(G3Cvt, _fcvt)(3.5, 2, &dec, &sign);
+    check("os-state", "_fcvt.buffer", pe != oe && !strcmp(pe, "13") && !strcmp(oe, "350"));
+    check("ok", "_ecvt_s", O(G3CvtS, _ecvt_s)(t1, sizeof t1, 1.2, 5, &dec, &sign) == 0 && !strcmp(t1, "12000") && dec == 1);
+    check("ok", "_fcvt_s", O(G3CvtS, _fcvt_s)(t1, sizeof t1, 1.25, 1, &dec, &sign) == 0 && !strcmp(t1, "13"));
+    check("ok", "_gcvt", O(G3Gcvt, _gcvt)(-12.5, 4, t1) == t1 && !strcmp(t1, P(G3Gcvt, _gcvt)(-12.5, 4, t2)));
+    check("ok", "_gcvt_s", O(G3GcvtS, _gcvt_s)(t1, sizeof t1, 1.2, 5) == 0 && !strcmp(t1, "1.2"));
+    OS_ERR(_ecvt, EINVAL, 1, 0, O(G3Cvt, _ecvt)(1.0, 3, NULL, &sign));
+    OS_ERR(_fcvt, EINVAL, 1, 0, O(G3Cvt, _fcvt)(1.0, 3, &dec, NULL));
+    OS_ERR(_ecvt_s, EINVAL, 1, 0, O(G3CvtS, _ecvt_s)(NULL, 8, 1.0, 3, &dec, &sign));
+    OS_ERR(_fcvt_s, EINVAL, 1, 0, O(G3CvtS, _fcvt_s)(t1, 0, 1.0, 3, &dec, &sign));
+    OS_ERR(_gcvt, EINVAL, 1, 0, O(G3Gcvt, _gcvt)(1.0, 3, NULL));
+    OS_ERR(_gcvt_s, EINVAL, 1, 0, O(G3GcvtS, _gcvt_s)(NULL, 8, 1.0, 3));
+    APP_ERR(_ecvt, EINVAL, 1, P(G3Cvt, _ecvt)(1.0, 3, NULL, &sign));
+
+    // Searches.
+    int arr[8] = {4, 1, 3, 2};
+    unsigned num = 4;
+    int key = 3;
+    SAME("ok", _lfind, P(G3Lfind, _lfind)(&key, arr, &num, sizeof(int), g3_cmp), O(G3Lfind, _lfind)(&key, arr, &num, sizeof(int), g3_cmp));
+    SAME("ok", _lfind_s, (void *)&arr[2], O(G3LfindS, _lfind_s)(&key, arr, &num, sizeof(int), g3_cmp_ctx, NULL));
+    key = 9;
+    check("ok", "_lsearch", O(G3Lfind, _lsearch)(&key, arr, &num, sizeof(int), g3_cmp) == &arr[4] && num == 5);
+    key = 8;
+    check("ok", "_lsearch_s", O(G3LfindS, _lsearch_s)(&key, arr, &num, sizeof(int), g3_cmp_ctx, NULL) == &arr[5] && num == 6);
+    int sorted[4] = {1, 3, 5, 7};
+    key = 5;
+    check("ok", "bsearch_s", O(G3BsearchS, bsearch_s)(&key, sorted, 4, sizeof(int), g3_cmp_ctx, NULL) == &sorted[2]);
+    OS_ERR(_lfind, EINVAL, 1, 0, O(G3Lfind, _lfind)(NULL, arr, &num, sizeof(int), g3_cmp));
+    OS_ERR(_lfind_s, EINVAL, 1, 0, O(G3LfindS, _lfind_s)(&key, arr, NULL, sizeof(int), g3_cmp_ctx, NULL));
+    OS_ERR(_lsearch, EINVAL, 1, 0, O(G3Lfind, _lsearch)(&key, arr, &num, 0, g3_cmp));
+    OS_ERR(_lsearch_s, EINVAL, 1, 0, O(G3LfindS, _lsearch_s)(&key, arr, &num, sizeof(int), NULL, NULL));
+    OS_ERR(bsearch_s, EINVAL, 1, 0, O(G3BsearchS, bsearch_s)(NULL, sorted, 4, sizeof(int), g3_cmp_ctx, NULL));
+    APP_ERR(_lfind, EINVAL, 1, P(G3Lfind, _lfind)(NULL, arr, &num, sizeof(int), g3_cmp));
+
+    // The OS locale (.1252) against the application's "C" (D889).
+    G1Setlocale osl = O(G1Setlocale, setlocale);
+    check("os-locale", "g3.1252", osl(LC_ALL, ".1252") != NULL);
+    G3Wsetlocale pws = P(G3Wsetlocale, _wsetlocale), ows = O(G3Wsetlocale, _wsetlocale);
+    wchar_t *pl = pws(LC_ALL, NULL), *ol = ows(LC_ALL, NULL);
+    check("os-locale", "_wsetlocale", pl != ol && !wcscmp(pl, L"C") && !wcscmp(ol, L"English_United States.1252"));
+    check("os-locale", "___lc_collate_cp_func", O(G3Cp, ___lc_collate_cp_func)() == 1252 && P(G3Cp, ___lc_collate_cp_func)() == 0);
+    check("os-locale", "btowc", O(G3Btowc, btowc)(0x80) == 0x20AC && P(G3Btowc, btowc)(0x80) == 0x80);
+    check("os-locale", "wctob", O(G3Wctob, wctob)(0x20AC) == 0x80 && P(G3Wctob, wctob)(0x20AC) == EOF);
+    check("os-locale", "mblen", O(G3Mblen, mblen)("\x80", 1) == 1 && P(G3Mblen, mblen)("\x80", 1) == 1);
+    wcscpy(u1, L"A\xc4");
+    wcscpy(u2, L"A\xc4");
+    check("os-locale", "_wcslwr", !wcscmp(O(G3WMap, _wcslwr)(u1), L"a\xe4") && !wcscmp(P(G3WMap, _wcslwr)(u2), L"a\xc4"));
+    char mb[8] = "";
+    int ir = 0;
+    size_t n = 0;
+    check("os-locale", "wctomb_s", O(G3WctombS, wctomb_s)(&ir, mb, sizeof mb, 0x20AC) == 0 && ir == 1 && (unsigned char)mb[0] == 0x80);
+    check("os-locale", "wcrtomb_s", O(G3WcrtombS, wcrtomb_s)(&n, mb, sizeof mb, 0x20AC, NULL) == 0 && n == 1 &&
+                                        (unsigned char)mb[0] == 0x80);
+    const wchar_t *wsrc = L"\x20ac";
+    check("os-locale", "wcsrtombs_s", O(G3WcsrtombsS, wcsrtombs_s)(&n, mb, sizeof mb, &wsrc, _TRUNCATE, NULL) == 0 && n == 2 &&
+                                          (unsigned char)mb[0] == 0x80);
+    const char *msrc = "\x80";
+    check("os-locale", "mbsrtowcs_s", O(G3MbsrtowcsS, mbsrtowcs_s)(&n, u1, 8, &msrc, _TRUNCATE, NULL) == 0 && n == 2 &&
+                                          u1[0] == 0x20AC);
+    msrc = "\x80";
+    check("os-locale", "mbsrtowcs_s.plain", P(G3MbsrtowcsS, mbsrtowcs_s)(&n, u1, 8, &msrc, _TRUNCATE, NULL) == 0 && u1[0] == 0x80);
+    OS_ERR(wctomb_s.eilseq, EILSEQ, 0, 0, O(G3WctombS, wctomb_s)(&ir, mb, sizeof mb, 0x3042));
+    OS_ERR(wcrtomb_s.eilseq, EILSEQ, 0, 0, O(G3WcrtombS, wcrtomb_s)(&n, mb, sizeof mb, 0x3042, NULL));
+    APP_ERR(wctomb_s.eilseq, EILSEQ, 0, P(G3WctombS, wctomb_s)(&ir, mb, sizeof mb, 0x20AC));
+    OS_ERR(wctomb_s, EINVAL, 1, 0, O(G3WctombS, wctomb_s)(&ir, NULL, 4, L'a'));
+    OS_ERR(wcsrtombs_s, EINVAL, 1, 0, O(G3WcsrtombsS, wcsrtombs_s)(&n, mb, sizeof mb, NULL, 1, NULL));
+    OS_ERR(mbsrtowcs_s, EINVAL, 1, 0, O(G3MbsrtowcsS, mbsrtowcs_s)(&n, u1, 8, NULL, 1, NULL));
+    OS_ERR(_wsetlocale, EINVAL, 1, 0, ows(9, NULL));
+    check("os-locale", "_wsetlocale.c", !wcscmp(ows(LC_ALL, L"C"), L"C") && O(G3Cp, ___lc_collate_cp_func)() == 0);
+
+    // Streams: the _nolock forms, fread_s and the words on a file.
+    char name[MAX_PATH];
+    snprintf(name, sizeof name, "%smw_os3c.bin", tmpa);
+    FILE *f = fopen(name, "w+b");
+    check("ok", "g3.fopen", f != NULL);
+    if (f) {
+        check("ok", "_fwrite_nolock", O(G3Rw, _fwrite_nolock)("abcd", 1, 4, f) == 4 && P(G3Rw, _fwrite_nolock)("ef", 1, 2, f) == 2);
+        check("ok", "_putc_nolock", O(G3PutC, _putc_nolock)('g', f) == 'g');
+        check("ok", "_fputwc_nolock", O(G3PutWc, _fputwc_nolock)(L'h', f) == L'h');
+        check("ok", "_putwc_nolock", O(G3PutWc, _putwc_nolock)(L'i', f) == L'i');
+        check("ok", "_fflush_nolock", O(G3File, _fflush_nolock)(f) == 0);
+        SAME("ok", _ftell_nolock, P(G3Tell, _ftell_nolock)(f), O(G3Tell, _ftell_nolock)(f));
+        SAME("ok", _ftelli64_nolock, (long long)11, O(G3Telli64, _ftelli64_nolock)(f));
+        check("ok", "_fseek_nolock", O(G3Seek, _fseek_nolock)(f, 1, SEEK_SET) == 0 && O(G3File, _getc_nolock)(f) == 'b');
+        check("ok", "_ungetc_nolock", O(G3PutC, _ungetc_nolock)('Z', f) == 'Z' && P(G3File, _getc_nolock)(f) == 'Z');
+        char rb[8] = "";
+        check("ok", "_fread_nolock", O(G3Rw, _fread_nolock)(rb, 1, 2, f) == 2 && !memcmp(rb, "cd", 2));
+        check("ok", "_fseeki64_nolock", O(G3Seeki64, _fseeki64_nolock)(f, 7, SEEK_SET) == 0 && O(G3GetWc, _fgetwc_nolock)(f) == L'h');
+        check("ok", "_getwc_nolock", O(G3GetWc, _getwc_nolock)(f) == L'i');
+        check("ok", "_ungetwc_nolock", O(G3UngetWc, _ungetwc_nolock)(L'q', f) == L'q' && O(G3GetWc, _fgetwc_nolock)(f) == L'q');
+        rewind(f);
+        check("ok", "fread_s", O(G3RwS, fread_s)(rb, sizeof rb, 1, 2, f) == 2 && !memcmp(rb, "ab", 2));
+        check("ok", "_fread_nolock_s", O(G3RwS, _fread_nolock_s)(rb, sizeof rb, 2, 1, f) == 1 && !memcmp(rb, "cd", 2));
+        fseek(f, 0, SEEK_END);
+        check("ok", "_putw", O(G3PutC, _putw)(0x01020304, f) == 0x01020304);
+        fseek(f, -4, SEEK_END);
+        check("ok", "_getw", O(G3File, _getw)(f) == 0x01020304 && P(G3File, _getw)(f) == EOF && feof(f));
+        OS_ERR(fread_s, EINVAL, 1, 0, O(G3RwS, fread_s)(NULL, 4, 1, 2, f));
+        OS_ERR(fread_s.range, ERANGE, 1, 0, O(G3RwS, fread_s)(rb, 2, 1, 4, f));
+        OS_ERR(_fread_nolock_s, EINVAL, 1, 0, O(G3RwS, _fread_nolock_s)(NULL, 4, 1, 2, f));
+        OS_ERR(_fread_nolock, EINVAL, 1, 0, O(G3Rw, _fread_nolock)(NULL, 1, 2, f));
+        OS_ERR(_fwrite_nolock, EINVAL, 1, 0, O(G3Rw, _fwrite_nolock)(NULL, 1, 2, f));
+        OS_ERR(_fseek_nolock, EINVAL, 1, 0, O(G3Seek, _fseek_nolock)(f, 0, 7));
+        OS_ERR(_fseeki64_nolock, EINVAL, 1, 0, O(G3Seeki64, _fseeki64_nolock)(f, 0, 7));
+        APP_ERR(_fseek_nolock, EINVAL, 1, P(G3Seek, _fseek_nolock)(f, 0, 7));
+        check("shared", "_fclose_nolock", O(G3File, _fclose_nolock)(f) == 0);
+        remove(name);
+    }
+    OS_ERR(_fclose_nolock, EINVAL, 1, 0, O(G3File, _fclose_nolock)(NULL));
+    OS_ERR(_getw, EINVAL, 1, 0, O(G3File, _getw)(NULL));
+    OS_ERR(_putw, EINVAL, 1, 0, O(G3PutC, _putw)(1, NULL));
+    OS_ERR(_ftell_nolock, EINVAL, 1, 0, O(G3Tell, _ftell_nolock)(NULL));
+    OS_ERR(_ftelli64_nolock, EINVAL, 1, 0, O(G3Telli64, _ftelli64_nolock)(NULL));
+    OS_ERR(_getc_nolock, EINVAL, 1, 0, O(G3File, _getc_nolock)(NULL));
+    OS_ERR(_fgetwc_nolock, EINVAL, 1, 0, O(G3GetWc, _fgetwc_nolock)(NULL));
+    OS_ERR(_fputwc_nolock, EINVAL, 1, 0, O(G3PutWc, _fputwc_nolock)(L'x', NULL));
+    OS_ERR(_ungetc_nolock, EINVAL, 1, 0, O(G3PutC, _ungetc_nolock)('x', NULL));
+    OS_ERR(_ungetwc_nolock, EINVAL, 1, 0, O(G3UngetWc, _ungetwc_nolock)(L'x', NULL));
+
+    // stdout: the one stream (D888); this program's own output line.
+    fflush(stdout);
+    check("shared", "_fputchar", O(IntOfInt, _fputchar)('#') == '#');
+    check("shared", "_fputwchar", O(G3PutWchar, _fputwchar)(L' ') == L' ');
+    check("shared", "_putws", O(G3Putws, _putws)(L"m11_os_twins: _o__fputchar, _o__fputwchar and _o__putws on stdout") == 0);
+    check("shared", "putwchar", O(G3PutWchar, putwchar)(L'\n') == L'\n');
+    OS_ERR(_putws, EINVAL, 1, 0, O(G3Putws, _putws)(NULL));
+    // In "C" U+20AC has no byte: EILSEQ in the OS state (D890's wide streams).
+    osl(LC_ALL, "C");
+    OS_ERR(putwchar.eilseq, EILSEQ, 0, 0, O(G3PutWchar, putwchar)(0x20AC));
+    APP_ERR(_putws, EINVAL, 1, P(G3Putws, _putws)(NULL));
+
+    // stdin: fd 0 pointed at a file, then put back; the twins read the one
+    // stdin (D888), getwchar in the OS state's code page.
+    char in[MAX_PATH];
+    snprintf(in, sizeof in, "%smw_os3c_in.txt", tmpa);
+    FILE *w = fopen(in, "wb");
+    if (w) {
+        fputs("one\ntwo\nthree\nfour\nAB\x80" "C\nlong line here\n", w);
+        fclose(w);
+    }
+    int saved = _dup(0);
+    int fd = _open(in, _O_RDONLY | _O_TEXT);
+    _dup2(fd, 0);
+    _close(fd);
+    clearerr(stdin);
+    char line[64];
+    wchar_t wl[64];
+    check("shared", "gets", O(G3Gets, gets)(line) == line && !strcmp(line, "one"));
+    check("shared", "gets_s", O(G3GetsS, gets_s)(line, sizeof line) == line && !strcmp(line, "two"));
+    check("shared", "_getws", O(G3Getws, _getws)(wl) == wl && !wcscmp(wl, L"three"));
+    check("shared", "_getws_s", O(G3GetwsS, _getws_s)(wl, 64) == wl && !wcscmp(wl, L"four"));
+    check("shared", "_fgetchar", O(G3IntVoid, _fgetchar)() == 'A' && P(G3IntVoid, _fgetchar)() == 'B');
+    osl(LC_ALL, ".1252");
+    check("os-wide", "getwchar", O(G3WintVoid, getwchar)() == 0x20AC);
+    osl(LC_ALL, "C");
+    check("shared", "_fgetwchar", O(G3WintVoid, _fgetwchar)() == L'C' && P(G3WintVoid, getwchar)() == L'\n');
+    OS_ERR(gets_s.small, ERANGE, 1, 0, O(G3GetsS, gets_s)(line, 4));
+    OS_ERR(gets, EINVAL, 1, 0, O(G3Gets, gets)(NULL));
+    OS_ERR(gets_s, ERANGE, 1, 0, O(G3GetsS, gets_s)(NULL, 4));
+    OS_ERR(_getws, EINVAL, 1, 0, O(G3Getws, _getws)(NULL));
+    OS_ERR(_getws_s, ERANGE, 1, 0, O(G3GetwsS, _getws_s)(wl, 0));
+    APP_ERR(gets_s, ERANGE, 1, P(G3GetsS, gets_s)(NULL, 4));
+    check("shared", "gets.end", O(G3Gets, gets)(line) == NULL && feof(stdin));
+    if (saved >= 0) {
+        _dup2(saved, 0);
+        _close(saved);
+    } else {
+        _close(0);
+    }
+    clearerr(stdin);
+    remove(in);
+}
+
 int main(int argc, char **argv) {
     ucrt = GetModuleHandleW(L"ucrtbase.dll");
     if (!ucrt)
@@ -3814,6 +4259,7 @@ int main(int argc, char **argv) {
     thread_locales();
     slice3_group1();
     slice3_group2();
+    slice3_group3();
     exits();
 
     printf("m11_os_twins: %d checks, %d failures\n", checks, failures);

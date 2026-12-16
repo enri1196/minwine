@@ -503,6 +503,18 @@ pub(crate) fn with_in<T>(st: State, file: u64, fail: T, f: impl FnOnce(&Stream) 
     r
 }
 
+/// [`with_in`] when `locked`, else the `_nolock` form (D894): the stream
+/// checked, `f` run without the lock or the end of the call.
+fn run_in<T>(st: State, file: u64, fail: T, locked: bool, f: impl FnOnce(&Stream) -> T) -> T {
+    if locked {
+        return with_in(st, file, fail, f);
+    }
+    match checked_in(st, file) {
+        Some(s) => f(s),
+        None => fail,
+    }
+}
+
 /// Called from `DLL_PROCESS_ATTACH`, after the descriptors.
 pub fn init() {
     RtlInitializeCriticalSection(TABLE_LOCK.addr());
@@ -782,10 +794,14 @@ twin! {
 }
 
 fn ungetc_in(st: State, c: i32, file: u64) -> i32 {
+    ungetc_core(st, c, file, true)
+}
+
+fn ungetc_core(st: State, c: i32, file: u64, locked: bool) -> i32 {
     if c == EOF {
         return EOF;
     }
-    with_in(st, file, EOF, |s| {
+    run_in(st, file, EOF, locked, |s| {
         if !s.start_reading_in(st) || s.pushback.load(R) != 0 {
             return EOF;
         }
@@ -958,14 +974,18 @@ twin! {
 }
 
 fn ungetwc_in(st: State, c: u16, file: u64) -> u16 {
+    ungetwc_core(st, c, file, true)
+}
+
+fn ungetwc_core(st: State, c: u16, file: u64, locked: bool) -> u16 {
     if c == WEOF {
         return WEOF;
     }
     if stream(file).is_some_and(Stream::binary) {
-        return with_in(st, file, WEOF, |s| if s.unread_wide_in(st, c) { c } else { WEOF });
+        return run_in(st, file, WEOF, locked, |s| if s.unread_wide_in(st, c) { c } else { WEOF });
     }
     let Some((b, 1)) = crate::locale::wide_to_mb_in(st, u32::from(c)) else { return WEOF };
-    if ungetc_in(st, i32::from(b[0]), file) == EOF { WEOF } else { c }
+    if ungetc_core(st, i32::from(b[0]), file, locked) == EOF { WEOF } else { c }
 }
 
 twin! {
@@ -1171,10 +1191,14 @@ twin! {
 }
 
 fn fseeki64_in(st: State, file: u64, offset: i64, origin: i32) -> i32 {
+    fseek_core(st, file, offset, origin, true)
+}
+
+fn fseek_core(st: State, file: u64, offset: i64, origin: i32, locked: bool) -> i32 {
     if !(0..=2).contains(&origin) {
         return invalid::fail_in(st, -1);
     }
-    with_in(st, file, -1, |s| {
+    run_in(st, file, -1, locked, |s| {
         // A relative seek counts from the position the program sees.
         let mut offset = offset;
         if origin == 1 && s.flags() & READING != 0 {
@@ -1210,7 +1234,11 @@ twin! {
 }
 
 fn ftelli64_in(st: State, file: u64) -> i64 {
-    with_in(st, file, -1, |s| {
+    ftell_core(st, file, true)
+}
+
+fn ftell_core(st: State, file: u64, locked: bool) -> i64 {
+    run_in(st, file, -1, locked, |s| {
         let pos = lowio::lseeki64_in(st, s.fd(), 0, 1);
         if pos < 0 {
             return -1;
@@ -1227,7 +1255,11 @@ fn ftelli64_in(st: State, file: u64) -> i64 {
 }
 
 fn ftell_in(st: State, file: u64) -> i32 {
-    let p = ftelli64_in(st, file);
+    ftell32(st, ftelli64_in(st, file))
+}
+
+/// `ftell`'s `long` of the position `p`: -1 with `EINVAL` past `LONG_MAX`.
+fn ftell32(st: State, p: i64) -> i32 {
     if p > i64::from(i32::MAX) {
         errno::set_in(st, EINVAL);
         return -1;
@@ -1308,6 +1340,439 @@ fn rewind_in(st: State, file: u64) {
 twin! {
     /// `void rewind(FILE *stream)`
     rewind, _o_rewind => rewind_in(file: u64)
+}
+
+// ------------------------------------------------------ D894: the `_nolock`
+// forms, each over its locked function's core without the lock or the end
+// of the call (Learn: "identical ... except that they aren't protected from
+// interference by other threads"), and the character and word calls.
+
+fn fwrite_nolock_in(st: State, buffer: u64, size: u64, count: u64, file: u64) -> u64 {
+    if size == 0 || count == 0 {
+        return 0;
+    }
+    let Some(total) = size.checked_mul(count) else { return invalid::fail_in(st, 0) };
+    if buffer == 0 {
+        return invalid::fail_in(st, 0);
+    }
+    run_in(st, file, 0, false, |s| s.write_in(st, buffer, total) / size)
+}
+
+twin! {
+    /// `size_t _fwrite_nolock(const void *buffer, size_t size, size_t count,
+    /// FILE *stream)` (D894)
+    _fwrite_nolock, _o__fwrite_nolock => fwrite_nolock_in(buffer: u64, size: u64, count: u64, file: u64) -> u64
+}
+
+fn fread_nolock_in(st: State, buffer: u64, size: u64, count: u64, file: u64) -> u64 {
+    if size == 0 || count == 0 {
+        return 0;
+    }
+    let Some(total) = size.checked_mul(count) else { return invalid::fail_in(st, 0) };
+    if buffer == 0 {
+        return invalid::fail_in(st, 0);
+    }
+    run_in(st, file, 0, false, |s| s.read_in(st, buffer, total) / size)
+}
+
+twin! {
+    /// `size_t _fread_nolock(void *buffer, size_t size, size_t count, FILE
+    /// *stream)` (D894)
+    _fread_nolock, _o__fread_nolock => fread_nolock_in(buffer: u64, size: u64, count: u64, file: u64) -> u64
+}
+
+/// `fread_s` and `_fread_nolock_s` (D894, Learn "fread_s"): a size or count
+/// of 0 reads nothing (0, the buffer unchanged); a NULL buffer or stream is
+/// an invalid parameter (`EINVAL`, 0). Inferred: a request larger than
+/// `bufferSize` is `ERANGE` with the handler, the buffer zeroed and nothing
+/// read.
+fn fread_s_core(st: State, buffer: u64, buffer_size: u64, request: (u64, u64), file: u64, locked: bool) -> u64 {
+    let (size, count) = request;
+    if size == 0 || count == 0 {
+        return 0;
+    }
+    if buffer == 0 {
+        return invalid::fail_in(st, 0);
+    }
+    if checked_in(st, file).is_none() {
+        return 0;
+    }
+    let Some(total) = size.checked_mul(count).filter(|&t| t <= buffer_size) else {
+        ptr::fill(buffer, buffer_size, 0);
+        invalid::parameter_for(st);
+        errno::set_in(st, errno::ERANGE);
+        return 0;
+    };
+    run_in(st, file, 0, locked, |s| s.read_in(st, buffer, total) / size)
+}
+
+fn fread_s_in(st: State, buffer: u64, buffer_size: u64, size: u64, count: u64, file: u64) -> u64 {
+    fread_s_core(st, buffer, buffer_size, (size, count), file, true)
+}
+
+twin! {
+    /// `size_t fread_s(void *buffer, size_t bufferSize, size_t elementSize,
+    /// size_t count, FILE *stream)` (D894)
+    fread_s, _o_fread_s => fread_s_in(buffer: u64, buffer_size: u64, size: u64, count: u64, file: u64) -> u64
+}
+
+fn fread_nolock_s_in(st: State, buffer: u64, buffer_size: u64, size: u64, count: u64, file: u64) -> u64 {
+    fread_s_core(st, buffer, buffer_size, (size, count), file, false)
+}
+
+twin! {
+    /// `size_t _fread_nolock_s(void *buffer, size_t bufferSize, size_t
+    /// elementSize, size_t count, FILE *stream)` (D894)
+    _fread_nolock_s, _o__fread_nolock_s =>
+        fread_nolock_s_in(buffer: u64, buffer_size: u64, size: u64, count: u64, file: u64) -> u64
+}
+
+fn fclose_nolock_in(st: State, file: u64) -> i32 {
+    let Some(s) = checked_in(st, file) else { return EOF };
+    if s.close_in(st) { 0 } else { EOF }
+}
+
+twin! {
+    /// `int _fclose_nolock(FILE *stream)` (D894)
+    _fclose_nolock, _o__fclose_nolock => fclose_nolock_in(file: u64) -> i32
+}
+
+fn fflush_nolock_in(st: State, file: u64) -> i32 {
+    if file == 0 {
+        // Inferred: NULL flushes every stream, as `fflush(NULL)`.
+        return if flush_all_in(st) { 0 } else { EOF };
+    }
+    run_in(st, file, EOF, false, |s| if s.flush_in(st) { 0 } else { EOF })
+}
+
+twin! {
+    /// `int _fflush_nolock(FILE *stream)` (D894)
+    _fflush_nolock, _o__fflush_nolock => fflush_nolock_in(file: u64) -> i32
+}
+
+fn fseek_nolock_in(st: State, file: u64, offset: i32, origin: i32) -> i32 {
+    fseek_core(st, file, i64::from(offset), origin, false)
+}
+
+twin! {
+    /// `int _fseek_nolock(FILE *stream, long offset, int origin)` (D894)
+    _fseek_nolock, _o__fseek_nolock => fseek_nolock_in(file: u64, offset: i32, origin: i32) -> i32
+}
+
+fn fseeki64_nolock_in(st: State, file: u64, offset: i64, origin: i32) -> i32 {
+    fseek_core(st, file, offset, origin, false)
+}
+
+twin! {
+    /// `int _fseeki64_nolock(FILE *stream, __int64 offset, int origin)` (D894)
+    _fseeki64_nolock, _o__fseeki64_nolock => fseeki64_nolock_in(file: u64, offset: i64, origin: i32) -> i32
+}
+
+fn ftell_nolock_in(st: State, file: u64) -> i32 {
+    ftell32(st, ftell_core(st, file, false))
+}
+
+twin! {
+    /// `long _ftell_nolock(FILE *stream)` (D894)
+    _ftell_nolock, _o__ftell_nolock => ftell_nolock_in(file: u64) -> i32
+}
+
+fn ftelli64_nolock_in(st: State, file: u64) -> i64 {
+    ftell_core(st, file, false)
+}
+
+twin! {
+    /// `__int64 _ftelli64_nolock(FILE *stream)` (D894)
+    _ftelli64_nolock, _o__ftelli64_nolock => ftelli64_nolock_in(file: u64) -> i64
+}
+
+twin! {
+    /// `int _getc_nolock(FILE *stream)` (D894): `_fgetc_nolock`.
+    _getc_nolock, _o__getc_nolock => fgetc_nolock_in(file: u64) -> i32
+}
+
+twin! {
+    /// `int _putc_nolock(int c, FILE *stream)` (D894): `_fputc_nolock`.
+    _putc_nolock, _o__putc_nolock => fputc_nolock_in(c: i32, file: u64) -> i32
+}
+
+fn ungetc_nolock_in(st: State, c: i32, file: u64) -> i32 {
+    ungetc_core(st, c, file, false)
+}
+
+twin! {
+    /// `int _ungetc_nolock(int c, FILE *stream)` (D894)
+    _ungetc_nolock, _o__ungetc_nolock => ungetc_nolock_in(c: i32, file: u64) -> i32
+}
+
+fn ungetwc_nolock_in(st: State, c: u16, file: u64) -> u16 {
+    ungetwc_core(st, c, file, false)
+}
+
+twin! {
+    /// `wint_t _ungetwc_nolock(wint_t c, FILE *stream)` (D894)
+    _ungetwc_nolock, _o__ungetwc_nolock => ungetwc_nolock_in(c: u16, file: u64) -> u16
+}
+
+fn getwc_nolock_in(st: State, file: u64) -> u16 {
+    run_in(st, file, WEOF, false, |s| get_wide(st, s))
+}
+
+twin! {
+    /// `wint_t _fgetwc_nolock(FILE *stream)` (D894): `getwc`'s read.
+    _fgetwc_nolock, _o__fgetwc_nolock => getwc_nolock_in(file: u64) -> u16
+}
+
+twin! {
+    /// `wint_t _getwc_nolock(FILE *stream)` (D894)
+    _getwc_nolock, _o__getwc_nolock => getwc_nolock_in(file: u64) -> u16
+}
+
+fn putwc_nolock_in(st: State, c: u16, file: u64) -> u16 {
+    run_in(st, file, WEOF, false, |s| put_wide(st, s, c))
+}
+
+twin! {
+    /// `wint_t _fputwc_nolock(wchar_t c, FILE *stream)` (D894): `fputwc`'s
+    /// write.
+    _fputwc_nolock, _o__fputwc_nolock => putwc_nolock_in(c: u16, file: u64) -> u16
+}
+
+twin! {
+    /// `wint_t _putwc_nolock(wchar_t c, FILE *stream)` (D894)
+    _putwc_nolock, _o__putwc_nolock => putwc_nolock_in(c: u16, file: u64) -> u16
+}
+
+// `stdin` and `stdout` of the one stream table (D888), as `getchar`.
+
+twin! {
+    /// `int _fgetchar(void)` (D894): `getchar`.
+    _fgetchar, _o__fgetchar => getchar_in() -> i32
+}
+
+twin! {
+    /// `int _fputchar(int c)` (D894): `putchar`.
+    _fputchar, _o__fputchar => putchar_in(c: i32) -> i32
+}
+
+fn getwchar_in(st: State) -> u16 {
+    getwc_in(st, __acrt_iob_func(0))
+}
+
+twin! {
+    /// `wint_t getwchar(void)` (D894): `getwc(stdin)`.
+    getwchar, _o_getwchar => getwchar_in() -> u16
+}
+
+twin! {
+    /// `wint_t _fgetwchar(void)` (D894): `getwchar`.
+    _fgetwchar, _o__fgetwchar => getwchar_in() -> u16
+}
+
+fn putwchar_in(st: State, c: u16) -> u16 {
+    fputwc_in(st, c, __acrt_iob_func(1))
+}
+
+twin! {
+    /// `wint_t putwchar(wchar_t c)` (D894): `fputwc(c, stdout)`.
+    putwchar, _o_putwchar => putwchar_in(c: u16) -> u16
+}
+
+twin! {
+    /// `wint_t _fputwchar(wchar_t c)` (D894): `putwchar`.
+    _fputwchar, _o__fputwchar => putwchar_in(c: u16) -> u16
+}
+
+fn getw_in(st: State, file: u64) -> i32 {
+    with_in(st, file, EOF, |s| {
+        let mut word = 0i32;
+        if s.read_in(st, ptr::addr_of(&mut word), 4) == 4 { word } else { EOF }
+    })
+}
+
+twin! {
+    /// `int _getw(FILE *stream)` (D894, Learn "_getw"): the next `int`'s four
+    /// bytes, unconverted; `EOF` at the end or after an error (`feof` and
+    /// `ferror` tell them from a stored -1).
+    _getw, _o__getw => getw_in(file: u64) -> i32
+}
+
+fn putw_in(st: State, value: i32, file: u64) -> i32 {
+    with_in(st, file, EOF, |s| {
+        let mut word = value;
+        if s.write_in(st, ptr::addr_of(&mut word), 4) == 4 { value } else { EOF }
+    })
+}
+
+twin! {
+    /// `int _putw(int binint, FILE *stream)` (D894, Learn "_putw"): its four
+    /// bytes, unconverted; `binint`, or `EOF` after an error.
+    _putw, _o__putw => putw_in(value: i32, file: u64) -> i32
+}
+
+fn putws_in(st: State, text: u64) -> i32 {
+    if text == 0 {
+        return invalid::fail_in(st, i32::from(WEOF));
+    }
+    let p = GuestPtr::<u16>::new(text);
+    with_in(st, __acrt_iob_func(1), i32::from(WEOF), |s| {
+        let mut i = 0usize;
+        loop {
+            let c = p.add(i).read();
+            if c == 0 {
+                break;
+            }
+            if put_wide(st, s, c) == WEOF {
+                return i32::from(WEOF);
+            }
+            i += 1;
+        }
+        if put_wide(st, s, u16::from(b'\n')) == WEOF { i32::from(WEOF) } else { 0 }
+    })
+}
+
+twin! {
+    /// `int _putws(const wchar_t *str)` (D894, Learn "puts, _putws"): the
+    /// string and a newline on `stdout`, each unit as `fputwc` writes it;
+    /// 0, or `WEOF` after an error. A NULL string is an invalid parameter
+    /// (`EINVAL`, `WEOF`).
+    _putws, _o__putws => putws_in(text: u64) -> i32
+}
+
+/// Read a line of `stdin` into `buffer` (`unit`-byte units, at most `room`
+/// before the terminator) under one lock: `Some(n)` with the newline
+/// dropped, `None` when the end came before any character; a line longer
+/// than `room` is `Some(room + 1)` and the rest of it consumed (inferred).
+fn read_line(st: State, buffer: u64, room: u64, unit: u64) -> Option<u64> {
+    with_in(st, __acrt_iob_func(0), None, |s| {
+        let mut n = 0u64;
+        let mut any = false;
+        loop {
+            let c = if unit == 2 {
+                let w = get_wide(st, s);
+                if w == WEOF {
+                    break;
+                }
+                w
+            } else {
+                match s.read_byte_in(st) {
+                    Some(b) => u16::from(b),
+                    None => break,
+                }
+            };
+            any = true;
+            if c == u16::from(b'\n') {
+                break;
+            }
+            if n < room {
+                if unit == 2 {
+                    GuestPtr::<u16>::new(buffer).add(n as usize).write(c);
+                } else {
+                    GuestPtr::<u8>::new(buffer).add(n as usize).write(c as u8);
+                }
+            }
+            n += 1;
+        }
+        if !any || s.failed() && n == 0 {
+            return None;
+        }
+        Some(n.min(room + 1))
+    })
+}
+
+fn terminate_at(buffer: u64, n: u64, unit: u64) {
+    if unit == 2 {
+        GuestPtr::<u16>::new(buffer).add(n as usize).write(0);
+    } else {
+        GuestPtr::<u8>::new(buffer).add(n as usize).write(0);
+    }
+}
+
+/// `gets` and `_getws` (D894, Learn "gets, _getws"): a line of `stdin`
+/// without its newline, the buffer unbounded; NULL at the end before any
+/// character (the buffer then holds an empty string, inferred from
+/// `gets_s`) or after an error. A NULL buffer is an invalid parameter
+/// (`EINVAL`, NULL).
+fn gets_core(st: State, buffer: u64, unit: u64) -> u64 {
+    if buffer == 0 {
+        return invalid::fail_in(st, 0);
+    }
+    match read_line(st, buffer, u64::MAX - 1, unit) {
+        Some(n) => {
+            terminate_at(buffer, n, unit);
+            buffer
+        }
+        None => {
+            terminate_at(buffer, 0, unit);
+            0
+        }
+    }
+}
+
+fn gets_in(st: State, buffer: u64) -> u64 {
+    gets_core(st, buffer, 1)
+}
+
+twin! {
+    /// `char *gets(char *buffer)` (D894)
+    gets, _o_gets => gets_in(buffer: u64) -> u64
+}
+
+fn getws_in(st: State, buffer: u64) -> u64 {
+    gets_core(st, buffer, 2)
+}
+
+twin! {
+    /// `wchar_t *_getws(wchar_t *buffer)` (D894)
+    _getws, _o__getws => getws_in(buffer: u64) -> u64
+}
+
+/// `gets_s` and `_getws_s` (D894, Learn "gets_s, _getws_s"): a NULL buffer,
+/// a size of 0 or a line that does not fit with its terminator is an
+/// invalid parameter: NULL and `ERANGE`, as Learn says for all three (the
+/// buffer emptied when there is one; the rest of a long line consumed,
+/// inferred). The end before any character stores an empty string and
+/// returns NULL.
+fn gets_s_core(st: State, buffer: u64, size: u64, unit: u64) -> u64 {
+    if buffer == 0 || size == 0 {
+        invalid::parameter_for(st);
+        errno::set_in(st, errno::ERANGE);
+        return 0;
+    }
+    match read_line(st, buffer, size - 1, unit) {
+        Some(n) if n < size => {
+            terminate_at(buffer, n, unit);
+            buffer
+        }
+        Some(_) => {
+            terminate_at(buffer, 0, unit);
+            invalid::parameter_for(st);
+            errno::set_in(st, errno::ERANGE);
+            0
+        }
+        None => {
+            terminate_at(buffer, 0, unit);
+            0
+        }
+    }
+}
+
+fn gets_s_in(st: State, buffer: u64, size: u64) -> u64 {
+    gets_s_core(st, buffer, size, 1)
+}
+
+twin! {
+    /// `char *gets_s(char *buffer, size_t sizeInCharacters)` (D894)
+    gets_s, _o_gets_s => gets_s_in(buffer: u64, size: u64) -> u64
+}
+
+fn getws_s_in(st: State, buffer: u64, size: u64) -> u64 {
+    gets_s_core(st, buffer, size, 2)
+}
+
+twin! {
+    /// `wchar_t *_getws_s(wchar_t *buffer, size_t sizeInCharacters)` (D894)
+    _getws_s, _o__getws_s => getws_s_in(buffer: u64, size: u64) -> u64
 }
 
 // ------------------------------------------------------------- opening

@@ -185,6 +185,57 @@ fn wmemcpy_s_in(st: State, dst: u64, size: u64, src: u64, count: u64) -> i32 {
     }
 }
 
+fn memcpy_s_in(st: State, dst: u64, size: u64, src: u64, count: u64) -> i32 {
+    match secure::mem_copy(dst != 0, size, src != 0, count) {
+        secure::MemCopy::Nothing => 0,
+        secure::MemCopy::Copy => {
+            ptr::copy(dst, src, count);
+            0
+        }
+        secure::MemCopy::Fail { errno: e, zero } => {
+            if zero {
+                ptr::fill(dst, size, 0);
+            }
+            invalid::parameter_for(st);
+            errno::set_in(st, e);
+            e
+        }
+    }
+}
+
+twin! {
+    /// `errno_t memcpy_s(void *dest, size_t destSize, const void *src, size_t
+    /// count)` (D894): `wmemcpy_s`'s rules in bytes (Learn "memcpy_s,
+    /// wmemcpy_s": a NULL source or a destination too small zeroes the
+    /// destination's `destSize` bytes).
+    memcpy_s, _o_memcpy_s => memcpy_s_in(dst: u64, size: u64, src: u64, count: u64) -> i32
+}
+
+fn wmemmove_s_in(st: State, dst: u64, size: u64, src: u64, count: u64) -> i32 {
+    let e = if count == 0 {
+        return 0;
+    } else if dst == 0 || src == 0 {
+        errno::EINVAL
+    } else if size < count {
+        errno::ERANGE
+    } else {
+        ptr::copy(dst, src, count.saturating_mul(2));
+        return 0;
+    };
+    invalid::parameter_for(st);
+    errno::set_in(st, e);
+    e
+}
+
+twin! {
+    /// `errno_t wmemmove_s(wchar_t *dest, size_t numberOfElements, const
+    /// wchar_t *src, size_t count)` (D894, Learn "memmove_s, wmemmove_s"):
+    /// the ranges may overlap; a NULL buffer is `EINVAL`, a count above the
+    /// size `ERANGE`, each with the handler and the destination left alone.
+    /// A count of 0 does nothing (inferred, as `wmemcpy_s`).
+    wmemmove_s, _o_wmemmove_s => wmemmove_s_in(dst: u64, size: u64, src: u64, count: u64) -> i32
+}
+
 twin! {
     /// `wchar_t *wcstok_s(wchar_t *str, const wchar_t *delimiters, wchar_t **context)`:
     /// `strtok_s`'s error table, over UTF-16 units.

@@ -4,25 +4,10 @@
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use crt::abi::StdExceptionData;
-use guest_common::field;
-use guest_common::ptr::{GuestPtr, call0, copy, strlen};
+use guest_common::ptr::call0;
 
 use crate::imports;
 use crate::state::terminate;
-
-/// `__std_exception_data *` (`vcruntime_exception.h`). Its two fields are
-/// separate stores; the hole after `_DoFree` is never written (D688 rule
-/// 10).
-fn data_at(addr: u64) -> GuestPtr<StdExceptionData> {
-    GuestPtr::new(addr)
-}
-
-/// Store `{what, do_free}` at `to`, `_What` first.
-fn store(to: u64, what: u64, do_free: u8) {
-    field!(data_at(to), StdExceptionData.what).write(what);
-    field!(data_at(to), StdExceptionData.do_free).write(do_free);
-}
 
 /// `void __std_terminate(void)`: what the compiler calls where an exception
 /// must not leave (D165): `terminate()`.
@@ -66,30 +51,16 @@ pub extern "C" fn _get_purecall_handler() -> u64 {
 
 /// `void __std_exception_copy(const __std_exception_data *from, __std_exception_data *to)`:
 /// an owned message is copied with `malloc`; a borrowed one is shared. If
-/// the copy cannot be allocated, `to` gets no message (D168, open).
+/// the copy cannot be allocated, `to` gets no message (D168, open). The
+/// core is guest-common's, which ucrtbase's export shares (D894).
 #[unsafe(no_mangle)]
 pub extern "C" fn __std_exception_copy(from: u64, to: u64) {
-    let what = field!(data_at(from), StdExceptionData.what).read();
-    if field!(data_at(from), StdExceptionData.do_free).read() == 0 || what == 0 {
-        store(to, what, 0);
-        return;
-    }
-    let n = strlen(what) as u64 + 1;
-    let p = imports::malloc(n);
-    if p == 0 {
-        store(to, 0, 0);
-        return;
-    }
-    copy(p, what, n);
-    store(to, p, 1);
+    guest_common::stdexcept::copy(from, to, imports::malloc);
 }
 
 /// `void __std_exception_destroy(__std_exception_data *data)`: free an owned
 /// message, then `{NULL, false}`.
 #[unsafe(no_mangle)]
 pub extern "C" fn __std_exception_destroy(data: u64) {
-    if field!(data_at(data), StdExceptionData.do_free).read() != 0 {
-        imports::free(field!(data_at(data), StdExceptionData.what).read());
-    }
-    store(data, 0, 0);
+    guest_common::stdexcept::destroy(data, imports::free);
 }

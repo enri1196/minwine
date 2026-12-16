@@ -616,10 +616,102 @@ pub fn legacy_nonfinite(bits: u64, conv: u8, prec: Option<usize>, style: Style) 
     body
 }
 
+/// `_CVTBUFSIZE`: `_ecvt`'s and `_fcvt`'s buffer, its terminator included
+/// (309 + 40).
+pub const CVT_BUF: usize = 349;
+
+/// The digits `_ecvt` (`fraction` false: `count` significant digits) or
+/// `_fcvt` (`fraction` true: `count` digits after the point) give for the
+/// finite magnitude of `x` (D894, Learn "_ecvt", "_fcvt"): written to
+/// `out`, at most `CVT_BUF - 1` of them, with their count and the decimal
+/// point's position from the first digit. Rounded half away from zero, as
+/// UCRT's `printf` without `STANDARD_ROUNDING` (inferred). Zero gives
+/// zeros and position 0 (inferred); a negative count none.
+pub fn cvt_digits(x: f64, count: i32, fraction: bool, out: &mut [u8]) -> (usize, i32) {
+    let cap = out.len().min(CVT_BUF - 1) as i32;
+    let x = x.abs();
+    if x == 0.0 {
+        let n = count.clamp(0, cap) as usize;
+        out[..n].fill(b'0');
+        return (n, 0);
+    }
+    let mut d = Digits::exact(x);
+    let keep = if fraction { d.point.saturating_add(count) } else { count };
+    d.round(keep, Mag::Away);
+    let total = if fraction { d.point.saturating_add(count) } else { count };
+    let n = total.clamp(0, cap) as usize;
+    for (i, o) in out[..n].iter_mut().enumerate() {
+        *o = d.at(i as i32);
+    }
+    (n, d.point)
+}
+
+/// `_gcvt`'s text of the finite magnitude `x` with `digits` significant
+/// digits (D894, Learn "_gcvt" and its example): the fixed form when the
+/// exponent is from -1 to `digits - 1`, otherwise the exponent form with
+/// three exponent digits; trailing fraction zeros and a bare point dropped
+/// (inferred); rounded half away from zero (inferred).
+pub fn gcvt(x: f64, neg: bool, digits: usize) -> Body {
+    let p = digits.max(1);
+    let d = significant(x, neg, p, Rounding::NearestAway);
+    let x_exp = if d.is_zero() { 0 } else { d.point as i64 - 1 };
+    let mut body = if (p as i64) > x_exp && x_exp >= -1 {
+        layout_fixed(d.view(), (p as i64 - 1 - x_exp) as usize, false)
+    } else {
+        layout_exp(&d, p - 1, false, b'e', 3)
+    };
+    body.strip_fraction_zeros();
+    body
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;
     use super::*;
+
+    fn cvt(x: f64, count: i32, fraction: bool) -> (String, i32) {
+        let mut out = [0u8; CVT_BUF];
+        let (n, dec) = cvt_digits(x, count, fraction, &mut out);
+        (String::from_utf8(out[..n].to_vec()).unwrap(), dec)
+    }
+
+    #[test]
+    // Learn's examples use 3.1415926535, not pi.
+    #[allow(clippy::approx_constant)]
+    fn ecvt_and_fcvt_follow_learns_examples() {
+        // Learn "_ecvt": 3.1415926535 with 10 digits.
+        assert_eq!(cvt(3.1415926535, 10, false), ("3141592654".into(), 1));
+        // Learn "_fcvt": 3.1415926535 with 7 fraction digits.
+        assert_eq!(cvt(3.1415926535, 7, true), ("31415927".into(), 1));
+        assert_eq!(cvt(-1234.5, 2, false), ("12".into(), 4));
+        assert_eq!(cvt(9.96, 2, false), ("10".into(), 2));
+        assert_eq!(cvt(0.00125, 3, false), ("125".into(), -2));
+        assert_eq!(cvt(0.25, 1, true), ("3".into(), 0), "ties away");
+        assert_eq!(cvt(0.0, 3, false), ("000".into(), 0));
+        assert_eq!(cvt(1e300, 400, false).0.len(), CVT_BUF - 1);
+    }
+
+    #[test]
+    fn gcvt_follows_learns_example() {
+        let g = |x: f64, p: usize| text(&gcvt(x.abs(), x.is_sign_negative(), p));
+        let mut v = -1234567890.123;
+        assert_eq!(g(v, 12), "1234567890.12");
+        v *= 10.0;
+        assert_eq!(g(v, 12), "12345678901.2");
+        v *= 10.0;
+        assert_eq!(g(v, 12), "123456789012");
+        v *= 10.0;
+        assert_eq!(g(v, 12), "1.23456789012e+012");
+        let mut w = -12.34567890123;
+        assert_eq!(g(w, 12), "12.3456789012");
+        w /= 10.0;
+        assert_eq!(g(w, 12), "1.23456789012");
+        w /= 10.0;
+        assert_eq!(g(w, 12), "0.123456789012");
+        w /= 10.0;
+        assert_eq!(g(w, 12), "1.23456789012e-002");
+        assert_eq!(g(0.5, 3), "0.5");
+    }
     use std::string::String;
     use std::vec::Vec;
 

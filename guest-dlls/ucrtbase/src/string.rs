@@ -98,13 +98,15 @@ const PCTYPE_ZERO: AtomicU16 = AtomicU16::new(0);
 static PCTYPE_C: [AtomicU16; PCTYPE_LEN] = [PCTYPE_ZERO; PCTYPE_LEN];
 static PCTYPE_1252: [AtomicU16; PCTYPE_LEN] = [PCTYPE_ZERO; PCTYPE_LEN];
 
-/// Called from `DLL_PROCESS_ATTACH`: fills the `__pctype_func` tables.
+/// Called from `DLL_PROCESS_ATTACH`: fills the `__pctype_func` tables and
+/// `__pwctype_func`'s (D894).
 pub fn init() {
     for c in 0..256usize {
         let ascii = if c < 0x80 { class(c as u32) } else { 0 };
         PCTYPE_C[128 + c].store(ascii as u16, Ordering::Relaxed);
         let cp1252 = if c < 0x80 { ascii } else { wide_class(u32::from(rtl::cp1252::to_unicode(c as u8))) };
         PCTYPE_1252[128 + c].store(cp1252 as u16, Ordering::Relaxed);
+        PWCTYPE[c].store(wide_class(c as u32) as u16, Ordering::Relaxed);
     }
 }
 
@@ -566,6 +568,41 @@ twin! {
 
 fn strupr_in(st: State, s: u64) -> u64 {
     map_case_in_place(st, s, true)
+}
+
+/// `_strlwr_s` and `_strupr_s` (D894): `_wcslwr_s`'s checks
+/// (`crt::secure::in_place`: a NULL string or a size of 0 `EINVAL`, a string
+/// not terminated within its size `EINVAL` and emptied, each with the
+/// handler), then each byte as `_strlwr`/`_strupr` maps it in the state's
+/// locale.
+fn narrow_case_s(st: State, s: u64, size: u64, upper: bool) -> i32 {
+    let len = if s != 0 && size != 0 { bounded(s, size).len() as u64 } else { 0 };
+    if let Err(crt::secure::Outcome::Fail { errno: e, clear }) = crt::secure::in_place(s != 0, size, len) {
+        if clear {
+            ptr::write_u8(s, 0);
+        }
+        return invalid::fail_in(st, e);
+    }
+    map_case_in_place(st, s, upper);
+    0
+}
+
+fn strlwr_s_in(st: State, s: u64, size: u64) -> i32 {
+    narrow_case_s(st, s, size, false)
+}
+
+twin! {
+    /// `errno_t _strlwr_s(char *str, size_t numberOfElements)` (D894)
+    _strlwr_s, _o__strlwr_s => strlwr_s_in(s: u64, size: u64) -> i32
+}
+
+fn strupr_s_in(st: State, s: u64, size: u64) -> i32 {
+    narrow_case_s(st, s, size, true)
+}
+
+twin! {
+    /// `errno_t _strupr_s(char *str, size_t numberOfElements)` (D894)
+    _strupr_s, _o__strupr_s => strupr_s_in(s: u64, size: u64) -> i32
 }
 
 // The multibyte-code-page functions and their OS-mode twins (D888, D890):
@@ -1059,6 +1096,142 @@ fn strerror_s_in(st: State, buffer: u64, size: u64, errnum: i32) -> i32 {
     if k < m.len() as u64 - 1 { ERANGE } else { 0 }
 }
 
+// The `_strerror` and `_wcserror` families (D894). The message is the one
+// `strerror` gives; the `errno` read is the calling state's, and the
+// buffers that `_strerror`, `_wcserror` and `__wcserror` return are the
+// calling state's own (Learn's "Global state in the CRT" lists the
+// `strerror` buffers; r1 `buffers-strerror-*`, D888).
+
+/// The longest prefix Learn allows `_strerror` ("at most 94 characters");
+/// a longer one is cut there (inferred).
+const PREFIX_MAX: usize = 94;
+/// The units of the `_strerror` texts' buffers.
+const ERROR_TEXT: usize = 136;
+
+/// "prefix: message\n" (Learn "_strerror, _wcserror, ..."), or "message\n"
+/// for a NULL prefix, or the bare message when `newline` is false (the
+/// `_wcserror` forms): the units, at most `ERROR_TEXT - 1`, and how many.
+/// The prefix is read in `unit`-byte units.
+fn error_text(prefix: u64, unit: u64, e: i32, newline: bool) -> ([u16; ERROR_TEXT], usize) {
+    let mut out = [0u16; ERROR_TEXT];
+    let mut n = 0;
+    if prefix != 0 {
+        let at = |i: usize| {
+            if unit == 2 {
+                GuestPtr::<u16>::new(prefix).add(i).read()
+            } else {
+                u16::from(GuestPtr::<u8>::new(prefix).add(i).read())
+            }
+        };
+        while n < PREFIX_MAX && at(n) != 0 {
+            out[n] = at(n);
+            n += 1;
+        }
+        out[n] = u16::from(b':');
+        out[n + 1] = u16::from(b' ');
+        n += 2;
+    }
+    let m = message(e);
+    for &b in &m[..m.len() - 1] {
+        out[n] = u16::from(b);
+        n += 1;
+    }
+    if newline {
+        out[n] = u16::from(b'\n');
+        n += 1;
+    }
+    (out, n)
+}
+
+/// Store `text` at `dst` in `unit`-byte units, terminated.
+fn put_units(dst: u64, text: &[u16], unit: u64) {
+    for (i, &u) in text.iter().chain(core::iter::once(&0)).enumerate() {
+        if unit == 2 {
+            GuestPtr::<u16>::new(dst).add(i).write(u);
+        } else {
+            GuestPtr::<u8>::new(dst).add(i).write(u as u8);
+        }
+    }
+}
+
+fn strerror_prefixed_in(st: State, prefix: u64) -> u64 {
+    let (text, n) = error_text(prefix, 1, errno::get_in(st), true);
+    let buf = st.strerror_buf();
+    put_units(buf, &text[..n], 1);
+    buf
+}
+
+twin! {
+    /// `char *_strerror(const char *strErrMsg)` (D894, Learn "strerror,
+    /// _strerror, _wcserror, __wcserror"): "strErrMsg: message\n" for the
+    /// state's `errno`, or "message\n" when `strErrMsg` is NULL, in the
+    /// state's own buffer, which each call overwrites. A prefix longer than
+    /// Learn's 94 characters is cut there (inferred).
+    _strerror, _o__strerror => strerror_prefixed_in(prefix: u64) -> u64
+}
+
+/// Copy `text` into the caller's `size`-unit buffer, cut to fit: `strerror_s`'s
+/// rules (a NULL buffer or a size of 0 an invalid parameter, `EINVAL`; a cut
+/// text `ERANGE` without the handler, as `strerror_s` here).
+fn error_text_s(st: State, buffer: u64, size: u64, text: &[u16], unit: u64) -> i32 {
+    if buffer == 0 || size == 0 {
+        return invalid::fail_in(st, EINVAL);
+    }
+    let k = (text.len() as u64).min(size - 1) as usize;
+    put_units(buffer, &text[..k], unit);
+    if k < text.len() { ERANGE } else { 0 }
+}
+
+fn strerror_prefixed_s_in(st: State, buffer: u64, size: u64, prefix: u64) -> i32 {
+    let (text, n) = error_text(prefix, 1, errno::get_in(st), true);
+    error_text_s(st, buffer, size, &text[..n], 1)
+}
+
+twin! {
+    /// `errno_t _strerror_s(char *buffer, size_t sizeInBytes, const char
+    /// *strErrMsg)` (D894): `_strerror`'s text in the caller's buffer, with
+    /// `strerror_s`'s checks; the state's `errno`.
+    _strerror_s, _o__strerror_s => strerror_prefixed_s_in(buffer: u64, size: u64, prefix: u64) -> i32
+}
+
+fn wcserror_in(st: State, errnum: i32) -> u64 {
+    let (text, n) = error_text(0, 2, errnum, false);
+    let buf = st.wcserror_buf();
+    put_units(buf, &text[..n], 2);
+    buf
+}
+
+twin! {
+    /// `wchar_t *_wcserror(int errnum)` (D894): `strerror`'s message in
+    /// UTF-16, in the state's own buffer, which `__wcserror` shares
+    /// (inferred).
+    _wcserror, _o__wcserror => wcserror_in(errnum: i32) -> u64
+}
+
+fn wcserror_prefixed_in(st: State, prefix: u64) -> u64 {
+    let (text, n) = error_text(prefix, 2, errno::get_in(st), true);
+    let buf = st.wcserror_buf();
+    put_units(buf, &text[..n], 2);
+    buf
+}
+
+twin! {
+    /// `wchar_t *__wcserror(const wchar_t *strErrMsg)` (D894): `_strerror`
+    /// in UTF-16.
+    __wcserror, _o___wcserror => wcserror_prefixed_in(prefix: u64) -> u64
+}
+
+fn wcserror_s_in(st: State, buffer: u64, size: u64, errnum: i32) -> i32 {
+    let (text, n) = error_text(0, 2, errnum, false);
+    error_text_s(st, buffer, size, &text[..n], 2)
+}
+
+twin! {
+    /// `errno_t _wcserror_s(wchar_t *buffer, size_t sizeInWords, int errnum)`
+    /// (D894): `strerror_s` in UTF-16 units.
+    _wcserror_s, _o__wcserror_s => wcserror_s_in(buffer: u64, size: u64, errnum: i32) -> i32
+}
+
 /// `void perror(const char *prefix)`: "prefix: message\n" on stderr.
 #[unsafe(no_mangle)]
 pub extern "C" fn perror(prefix: u64) {
@@ -1329,6 +1502,259 @@ twin! {
     /// order, as `wcscoll` is ordinal (D182); NULL is an invalid parameter
     /// (`_NLSCMPERROR`).
     _wcsicoll, _o__wcsicoll => wcsicmp_in(a: u64, b: u64) -> i32
+}
+
+// The bounded and case-insensitive collations (D894, Learn "strcoll
+// functions"): the orders of `strcoll`, `_stricmp` and `wcscoll` here (every
+// locale minwine has collates by code unit and folds A to Z only, D889). A
+// NULL string, or a count above `INT_MAX`, is an invalid parameter:
+// `_NLSCMPERROR` with `EINVAL`. A count of 0 compares nothing (0).
+
+twin! {
+    /// `int _stricoll(const char *a, const char *b)` (D894): `_stricmp`'s
+    /// order.
+    _stricoll, _o__stricoll => stricmp_in(a: u64, b: u64) -> i32
+}
+
+/// A bounded collation's checks: `Some(result)` when they decide it.
+fn bounded_checks(st: State, a: u64, b: u64, n: u64) -> Option<i32> {
+    if n == 0 {
+        return Some(0);
+    }
+    if a == 0 || b == 0 || n > i32::MAX as u64 {
+        return Some(invalid::fail_in(st, NLSCMPERROR));
+    }
+    None
+}
+
+fn strncoll_in(st: State, a: u64, b: u64, n: u64) -> i32 {
+    bounded_checks(st, a, b, n).unwrap_or_else(|| sign(bounded(a, n).cmp(bounded(b, n))))
+}
+
+twin! {
+    /// `int _strncoll(const char *a, const char *b, size_t count)` (D894)
+    _strncoll, _o__strncoll => strncoll_in(a: u64, b: u64, n: u64) -> i32
+}
+
+fn strnicoll_in(st: State, a: u64, b: u64, n: u64) -> i32 {
+    bounded_checks(st, a, b, n).unwrap_or_else(|| fold(bounded(a, n), bounded(b, n)))
+}
+
+twin! {
+    /// `int _strnicoll(const char *a, const char *b, size_t count)` (D894)
+    _strnicoll, _o__strnicoll => strnicoll_in(a: u64, b: u64, n: u64) -> i32
+}
+
+fn wcsncoll_in(st: State, a: u64, b: u64, n: u64) -> i32 {
+    bounded_checks(st, a, b, n).unwrap_or_else(|| wcmp(a, b, n, false))
+}
+
+twin! {
+    /// `int _wcsncoll(const wchar_t *a, const wchar_t *b, size_t count)` (D894)
+    _wcsncoll, _o__wcsncoll => wcsncoll_in(a: u64, b: u64, n: u64) -> i32
+}
+
+fn wcsnicoll_in(st: State, a: u64, b: u64, n: u64) -> i32 {
+    bounded_checks(st, a, b, n).unwrap_or_else(|| wcmp(a, b, n, true))
+}
+
+twin! {
+    /// `int _wcsnicoll(const wchar_t *a, const wchar_t *b, size_t count)` (D894)
+    _wcsnicoll, _o__wcsnicoll => wcsnicoll_in(a: u64, b: u64, n: u64) -> i32
+}
+
+fn wcslwr_in(st: State, s: u64) -> u64 {
+    if s == 0 {
+        return invalid::fail_in(st, 0);
+    }
+    let p = GuestPtr::<u16>::new(s);
+    let mut i = 0usize;
+    loop {
+        let c = p.add(i).read();
+        if c == 0 {
+            return s;
+        }
+        let l = wide_case(st, c, false);
+        if l != c {
+            p.add(i).write(l);
+        }
+        i += 1;
+    }
+}
+
+twin! {
+    /// `wchar_t *_wcslwr(wchar_t *str)` (D894): `_wcsupr`'s rules with
+    /// `towlower`.
+    _wcslwr, _o__wcslwr => wcslwr_in(s: u64) -> u64
+}
+
+// `_strset`, `_strnset` and their wide and `_s` forms (D894, Learn "_strset,
+// ...", "_strnset, ...", "_strset_s, ...", "_strnset_s, ..."): every
+// character, or the first `count`, of the string set to `c`, the terminator
+// kept. A NULL string is an invalid parameter: NULL (the plain forms) or
+// `EINVAL`. The `_s` forms also refuse a size of 0 (`EINVAL`) and a string
+// not terminated within its size (`EINVAL`, the string emptied; inferred, as
+// the other in-place `_s` functions here).
+
+/// Set the first `count` units (at most the length) of the `unit`-byte
+/// string at `s` to `c`.
+fn set_units(s: u64, c: u16, count: u64, unit: u64) {
+    let mut i = 0u64;
+    while i < count {
+        if unit == 2 {
+            let p = GuestPtr::<u16>::new(s).add(i as usize);
+            if p.read() == 0 {
+                return;
+            }
+            p.write(c);
+        } else {
+            let p = GuestPtr::<u8>::new(s).add(i as usize);
+            if p.read() == 0 {
+                return;
+            }
+            p.write(c as u8);
+        }
+        i += 1;
+    }
+}
+
+fn wcsset_in(st: State, s: u64, c: u16) -> u64 {
+    if s == 0 {
+        return invalid::fail_in(st, 0);
+    }
+    set_units(s, c, u64::MAX, 2);
+    s
+}
+
+twin! {
+    /// `wchar_t *_wcsset(wchar_t *str, wchar_t c)` (D894)
+    _wcsset, _o__wcsset => wcsset_in(s: u64, c: u16) -> u64
+}
+
+fn wcsnset_in(st: State, s: u64, c: u16, count: u64) -> u64 {
+    if s == 0 {
+        return invalid::fail_in(st, 0);
+    }
+    set_units(s, c, count, 2);
+    s
+}
+
+twin! {
+    /// `wchar_t *_wcsnset(wchar_t *str, wchar_t c, size_t count)` (D894)
+    _wcsnset, _o__wcsnset => wcsnset_in(s: u64, c: u16, count: u64) -> u64
+}
+
+/// The `_s` forms' checks, then [`set_units`].
+fn set_s(st: State, s: u64, size: u64, c: u16, count: u64, unit: u64) -> i32 {
+    let mut len = 0u64;
+    if s != 0 && size != 0 {
+        while len < size {
+            let u = if unit == 2 {
+                GuestPtr::<u16>::new(s).add(len as usize).read()
+            } else {
+                u16::from(GuestPtr::<u8>::new(s).add(len as usize).read())
+            };
+            if u == 0 {
+                break;
+            }
+            len += 1;
+        }
+    }
+    if let Err(crt::secure::Outcome::Fail { errno: e, clear }) = crt::secure::in_place(s != 0, size, len) {
+        if clear {
+            if unit == 2 { ptr::write_u16(s, 0) } else { ptr::write_u8(s, 0) }
+        }
+        return invalid::fail_in(st, e);
+    }
+    set_units(s, c, count, unit);
+    0
+}
+
+fn strset_s_in(st: State, s: u64, size: u64, c: i32) -> i32 {
+    set_s(st, s, size, u16::from(c as u8), u64::MAX, 1)
+}
+
+twin! {
+    /// `errno_t _strset_s(char *str, size_t numberOfElements, int c)` (D894)
+    _strset_s, _o__strset_s => strset_s_in(s: u64, size: u64, c: i32) -> i32
+}
+
+fn strnset_s_in(st: State, s: u64, size: u64, c: i32, count: u64) -> i32 {
+    set_s(st, s, size, u16::from(c as u8), count, 1)
+}
+
+twin! {
+    /// `errno_t _strnset_s(char *str, size_t numberOfElements, int c, size_t
+    /// count)` (D894)
+    _strnset_s, _o__strnset_s => strnset_s_in(s: u64, size: u64, c: i32, count: u64) -> i32
+}
+
+fn wcsset_s_in(st: State, s: u64, size: u64, c: u16) -> i32 {
+    set_s(st, s, size, c, u64::MAX, 2)
+}
+
+twin! {
+    /// `errno_t _wcsset_s(wchar_t *str, size_t numberOfElements, wchar_t c)`
+    /// (D894)
+    _wcsset_s, _o__wcsset_s => wcsset_s_in(s: u64, size: u64, c: u16) -> i32
+}
+
+fn wcsnset_s_in(st: State, s: u64, size: u64, c: u16, count: u64) -> i32 {
+    set_s(st, s, size, c, count, 2)
+}
+
+twin! {
+    /// `errno_t _wcsnset_s(wchar_t *str, size_t numberOfElements, wchar_t c,
+    /// size_t count)` (D894)
+    _wcsnset_s, _o__wcsnset_s => wcsnset_s_in(s: u64, size: u64, c: u16, count: u64) -> i32
+}
+
+fn swab_in(st: State, src: u64, dst: u64, n: i32) {
+    if src == 0 || dst == 0 || n < 0 {
+        invalid::fail_in(st, ());
+        return;
+    }
+    let (from, to) = (GuestPtr::<u8>::new(src), GuestPtr::<u8>::new(dst));
+    let mut i = 0usize;
+    while i + 1 < n as usize {
+        let (a, b) = (from.add(i).read(), from.add(i + 1).read());
+        to.add(i).write(b);
+        to.add(i + 1).write(a);
+        i += 2;
+    }
+}
+
+twin! {
+    /// `void _swab(char *src, char *dest, int n)` (D894, Learn "_swab"):
+    /// each pair of the first `n` bytes swapped into `dest`; an odd last
+    /// byte is not copied. A NULL buffer or a negative `n` is an invalid
+    /// parameter (`EINVAL`).
+    _swab, _o__swab => swab_in(src: u64, dst: u64, n: i32)
+}
+
+/// `int iswascii(wint_t c)` (D894): nonzero for 0 to 0x7F; no locale.
+#[unsafe(no_mangle)]
+pub extern "C" fn iswascii(c: u16) -> i32 {
+    i32::from(c < 0x80)
+}
+
+/// `int iswblank(wint_t c)` (D894): the tab, or a character of the blank
+/// class (`_BLANK`), in every locale as `iswctype` (D889).
+#[unsafe(no_mangle)]
+pub extern "C" fn iswblank(c: u16) -> i32 {
+    if c == 0x09 { BLANK as i32 } else { iswctype_in(State::App, c, BLANK as u16) }
+}
+
+/// `__pwctype_func`'s table: `_pwctype`, the classes of the wide
+/// characters 0 to 255 (D894), filled at attach from `iswctype`'s classes.
+static PWCTYPE: [AtomicU16; 256] = [PCTYPE_ZERO; 256];
+
+/// `const unsigned short *__pwctype_func(void)` (D894): `_pwctype`, the
+/// class bits of the wide characters 0 to 255; the same in every locale, as
+/// `iswctype` (D889).
+#[unsafe(no_mangle)]
+pub extern "C" fn __pwctype_func() -> u64 {
+    PWCTYPE.as_ptr() as u64
 }
 
 twin! {

@@ -461,3 +461,104 @@ _o__W_Getdays	_W_Getdays	K2L	locale	locale-time	absent (D893), with its plain fu
 _o__W_Getmonths	_W_Getmonths	K2L	locale	locale-time	absent (D893), with its plain function: Learn lists the name without a layout or prototype; probe: the text and size of the returned block
 _o__W_Gettnames	_W_Gettnames	K2L	locale	locale-time	absent (D893), with its plain function: Learn lists the name without a layout or prototype; probe: the text and size of the returned block
 _o__Wcsftime	_Wcsftime	K2L	locale	locale-time	absent (D893), with its plain function: Learn lists the name without a layout or prototype; probe: the text and size of the returned block
+_o____lc_collate_cp_func	___lc_collate_cp_func	K2L	locale,errno,invalid-handler	locale-query	done (D894): new with its plain function; the OS locale's LC_COLLATE
+_o___p__pgmptr	__p__pgmptr	K1	startup-data	command-line	done (D894): alias; the one _pgmptr (D888)
+_o___p__wcmdln	__p__wcmdln	K1	startup-data	command-line	done (D894): alias; the one _wcmdln (D888)
+_o___p__wpgmptr	__p__wpgmptr	K1	startup-data	command-line	done (D894): alias; the one _wpgmptr (D888)
+_o___pwctype_func	__pwctype_func	K1	none	wide-ctype	done (D894): alias; no locale read (D889)
+_o___std_exception_copy	__std_exception_copy	K1	none	c++-support	done (D894): alias; no CRT state (inferred)
+_o___std_exception_destroy	__std_exception_destroy	K1	none	c++-support	done (D894): alias; no CRT state (inferred)
+_o___wcserror	__wcserror	K2S	errno,invalid-handler,own-buffer	strerror	done (D894): new with its plain function; the OS errno and the OS state's own buffer
+_o__atodbl	_atodbl	K2L	locale,errno,invalid-handler	convert	done (D894): new with its plain function; no locale read (D889); errors in the OS state
+_o__atoflt	_atoflt	K2L	locale,errno,invalid-handler	convert	done (D894): new with its plain function; no locale read (D889); errors in the OS state
+_o__atoldbl	_atoldbl	K2L	locale,errno,invalid-handler	convert	done (D894): new with its plain function; no locale read (D889); errors in the OS state
+_o__ecvt	_ecvt	K2S	errno,invalid-handler,own-buffer	float-text	done (D894): new with its plain function; the OS state's own buffer
+_o__ecvt_s	_ecvt_s	K2	errno,invalid-handler	float-text	done (D894): new with its plain function; errors in the OS state
+_o__fclose_nolock	_fclose_nolock	K3	stream-table,errno,invalid-handler	streams	done (D894): new with its plain function; the one stream table (D888)
+_o__fcvt	_fcvt	K2S	errno,invalid-handler,own-buffer	float-text	done (D894): new with its plain function; the OS state's own buffer
+_o__fcvt_s	_fcvt_s	K2	errno,invalid-handler	float-text	done (D894): new with its plain function; errors in the OS state
+_o__fflush_nolock	_fflush_nolock	K3	stream-table,errno,invalid-handler	streams	done (D894): new with its plain function; the one stream table (D888)
+_o__fgetchar	_fgetchar	K3	stream-table,errno,invalid-handler	std-streams	done (D894): new with its plain function; the one stdin (D888)
+_o__fgetwc_nolock	_fgetwc_nolock	K3	stream-table,locale,errno,invalid-handler	streams	done (D894): new with its plain function; the one stream table (D888); the OS locale's code page (D890)
+_o__fgetwchar	_fgetwchar	K3	stream-table,locale,errno,invalid-handler	std-streams	done (D894): new with its plain function; the one stdin (D888); the OS locale's code page (D890)
+_o__fputchar	_fputchar	K3	stream-table,errno,invalid-handler	std-streams	done (D894): new with its plain function; the one stdout (D888)
+_o__fputwc_nolock	_fputwc_nolock	K3	stream-table,locale,errno,invalid-handler	streams	done (D894): new with its plain function; the one stream table (D888); the OS locale's code page (D890)
+_o__fputwchar	_fputwchar	K3	stream-table,locale,errno,invalid-handler	std-streams	done (D894): new with its plain function; the one stdout (D888); the OS locale's code page (D890)
+_o__fread_nolock	_fread_nolock	K3	stream-table,errno,invalid-handler	streams	done (D894): new with its plain function; the one stream table (D888)
+_o__fread_nolock_s	_fread_nolock_s	K3	stream-table,errno,invalid-handler	streams	done (D894): new with its plain function; the one stream table (D888)
+_o__fseek_nolock	_fseek_nolock	K3	stream-table,errno,invalid-handler	streams	done (D894): new with its plain function; the one stream table (D888)
+_o__fseeki64_nolock	_fseeki64_nolock	K3	stream-table,errno,invalid-handler	streams	done (D894): new with its plain function; the one stream table (D888)
+_o__ftell_nolock	_ftell_nolock	K3	stream-table,errno,invalid-handler	streams	done (D894): new with its plain function; the one stream table (D888)
+_o__ftelli64_nolock	_ftelli64_nolock	K3	stream-table,errno,invalid-handler	streams	done (D894): new with its plain function; the one stream table (D888)
+_o__fwrite_nolock	_fwrite_nolock	K3	stream-table,errno,invalid-handler	streams	done (D894): new with its plain function; the one stream table (D888)
+_o__gcvt	_gcvt	K2	errno,invalid-handler	float-text	done (D894): new with its plain function; errors in the OS state
+_o__gcvt_s	_gcvt_s	K2	errno,invalid-handler	float-text	done (D894): new with its plain function; errors in the OS state
+_o__get_pgmptr	_get_pgmptr	K2	startup-data,errno,invalid-handler	command-line	done (D894): new with its plain function; the one _pgmptr (D888); errors in the OS state
+_o__get_wpgmptr	_get_wpgmptr	K2	startup-data,errno,invalid-handler	command-line	done (D894): new with its plain function; the one _wpgmptr (D888); errors in the OS state
+_o__getc_nolock	_getc_nolock	K3	stream-table,errno,invalid-handler	streams	done (D894): new with its plain function; the one stream table (D888)
+_o__getw	_getw	K3	stream-table,errno,invalid-handler	streams	done (D894): new with its plain function; the one stream table (D888)
+_o__getwc_nolock	_getwc_nolock	K3	stream-table,locale,errno,invalid-handler	streams	done (D894): new with its plain function; the one stream table (D888); the OS locale's code page (D890)
+_o__getws	_getws	K3	stream-table,locale,errno,invalid-handler	std-streams	done (D894): new with its plain function; the one stdin (D888); the OS locale's code page (D890)
+_o__getws_s	_getws_s	K3	stream-table,locale,errno,invalid-handler	std-streams	done (D894): new with its plain function; the one stdin (D888); the OS locale's code page (D890)
+_o__i64tow	_i64tow	K2	errno,invalid-handler	convert	done (D894): new with its plain function; errors in the OS state
+_o__i64tow_s	_i64tow_s	K2	errno,invalid-handler	convert	done (D894): new with its plain function; errors in the OS state
+_o__lfind	_lfind	K2	errno,invalid-handler	search	done (D894): new with its plain function; errors in the OS state
+_o__lfind_s	_lfind_s	K2	errno,invalid-handler	search	done (D894): new with its plain function; errors in the OS state
+_o__lsearch	_lsearch	K2	errno,invalid-handler	search	done (D894): new with its plain function; errors in the OS state
+_o__lsearch_s	_lsearch_s	K2	errno,invalid-handler	search	done (D894): new with its plain function; errors in the OS state
+_o__ltoa_s	_ltoa_s	K2	errno,invalid-handler	convert	done (D894): new with its plain function; errors in the OS state
+_o__ltow	_ltow	K2	errno,invalid-handler	convert	done (D894): new with its plain function; errors in the OS state
+_o__putc_nolock	_putc_nolock	K3	stream-table,errno,invalid-handler	streams	done (D894): new with its plain function; the one stream table (D888)
+_o__putw	_putw	K3	stream-table,errno,invalid-handler	streams	done (D894): new with its plain function; the one stream table (D888)
+_o__putwc_nolock	_putwc_nolock	K3	stream-table,locale,errno,invalid-handler	streams	done (D894): new with its plain function; the one stream table (D888); the OS locale's code page (D890)
+_o__putws	_putws	K3	stream-table,locale,errno,invalid-handler	std-streams	done (D894): new with its plain function; the one stdout (D888); the OS locale's code page (D890)
+_o__seterrormode	_seterrormode	K1	none	process-misc	done (D894): alias; no CRT state
+_o__sleep	_sleep	K1	none	process-misc	done (D894): alias; no CRT state
+_o__strerror	_strerror	K2S	errno,invalid-handler,own-buffer	strerror	done (D894): new with its plain function; the OS errno and the OS state's own buffer
+_o__strerror_s	_strerror_s	K2	errno,invalid-handler	strerror	done (D894): new with its plain function; the OS errno; errors in the OS state
+_o__stricoll	_stricoll	K2L	locale,errno,invalid-handler	collate	done (D894): new with its plain function; no locale read (D889); errors in the OS state
+_o__strlwr_s	_strlwr_s	K2L	locale,errno,invalid-handler	strings	done (D894): new with its plain function; the OS locale's case (D889); errors in the OS state
+_o__strncoll	_strncoll	K2L	locale,errno,invalid-handler	collate	done (D894): new with its plain function; no locale read (D889); errors in the OS state
+_o__strnicoll	_strnicoll	K2L	locale,errno,invalid-handler	collate	done (D894): new with its plain function; no locale read (D889); errors in the OS state
+_o__strnset_s	_strnset_s	K2	errno,invalid-handler	strings	done (D894): new with its plain function; errors in the OS state
+_o__strset_s	_strset_s	K2	errno,invalid-handler	strings	done (D894): new with its plain function; errors in the OS state
+_o__strupr_s	_strupr_s	K2L	locale,errno,invalid-handler	strings	done (D894): new with its plain function; the OS locale's case (D889); errors in the OS state
+_o__swab	_swab	K2	errno,invalid-handler	strings	done (D894): new with its plain function; errors in the OS state
+_o__ui64tow	_ui64tow	K2	errno,invalid-handler	convert	done (D894): new with its plain function; errors in the OS state
+_o__ultoa_s	_ultoa_s	K2	errno,invalid-handler	convert	done (D894): new with its plain function; errors in the OS state
+_o__ultow	_ultow	K2	errno,invalid-handler	convert	done (D894): new with its plain function; errors in the OS state
+_o__ungetc_nolock	_ungetc_nolock	K3	stream-table,errno,invalid-handler	streams	done (D894): new with its plain function; the one stream table (D888)
+_o__ungetwc_nolock	_ungetwc_nolock	K3	stream-table,locale,errno,invalid-handler	streams	done (D894): new with its plain function; the one stream table (D888); the OS locale's code page (D890)
+_o__wcserror	_wcserror	K2S	errno,invalid-handler,own-buffer	strerror	done (D894): new with its plain function; the OS state's own buffer
+_o__wcserror_s	_wcserror_s	K2	errno,invalid-handler	strerror	done (D894): new with its plain function; errors in the OS state
+_o__wcslwr	_wcslwr	K2L	locale,errno,invalid-handler	wide-ctype	done (D894): new with its plain function; the OS locale's case (D889)
+_o__wcsncoll	_wcsncoll	K2L	locale,errno,invalid-handler	collate	done (D894): new with its plain function; no locale read (D889); errors in the OS state
+_o__wcsnicoll	_wcsnicoll	K2L	locale,errno,invalid-handler	collate	done (D894): new with its plain function; no locale read (D889); errors in the OS state
+_o__wcsnset	_wcsnset	K2	errno,invalid-handler	strings	done (D894): new with its plain function; errors in the OS state
+_o__wcsnset_s	_wcsnset_s	K2	errno,invalid-handler	strings	done (D894): new with its plain function; errors in the OS state
+_o__wcsset	_wcsset	K2	errno,invalid-handler	strings	done (D894): new with its plain function; errors in the OS state
+_o__wcsset_s	_wcsset_s	K2	errno,invalid-handler	strings	done (D894): new with its plain function; errors in the OS state
+_o__wsetlocale	_wsetlocale	K2L	locale,errno,invalid-handler	locale-query	done (D894): new with its plain function; the OS locale (D889)
+_o__wtoll	_wtoll	K2	errno,invalid-handler	convert	done (D894): new with its plain function; errors in the OS state
+_o_bsearch_s	bsearch_s	K2	errno,invalid-handler	search	done (D894): new with its plain function; errors in the OS state
+_o_btowc	btowc	K2L	locale,errno,invalid-handler	multibyte	done (D894): new with its plain function; the OS locale's code page (D889)
+_o_fread_s	fread_s	K3	stream-table,errno,invalid-handler	streams	done (D894): new with its plain function; the one stream table (D888)
+_o_gets	gets	K3	stream-table,errno,invalid-handler	std-streams	done (D894): new with its plain function; the one stdin (D888)
+_o_gets_s	gets_s	K3	stream-table,errno,invalid-handler	std-streams	done (D894): new with its plain function; the one stdin (D888)
+_o_getwchar	getwchar	K3	stream-table,locale,errno,invalid-handler	std-streams	done (D894): new with its plain function; the one stdin (D888); the OS locale's code page (D890)
+_o_is_wctype	is_wctype	K1	none	wide-ctype	done (D894): alias; no locale read (D889)
+_o_iswascii	iswascii	K1	none	wide-ctype	done (D894): alias; no locale read
+_o_iswblank	iswblank	K1	none	wide-ctype	done (D894): alias; no locale read (D889)
+_o_mblen	mblen	K2L	locale,errno,invalid-handler	multibyte	done (D894): new with its plain function; the OS locale's code page (D889)
+_o_mbsrtowcs_s	mbsrtowcs_s	K2L	locale,errno,invalid-handler	multibyte	done (D894): new with its plain function; the OS locale's code page (D889)
+_o_memcpy_s	memcpy_s	K2	errno,invalid-handler	strings	done (D894): new with its plain function; errors in the OS state
+_o_putwchar	putwchar	K3	stream-table,locale,errno,invalid-handler	std-streams	done (D894): new with its plain function; the one stdout (D888); the OS locale's code page (D890)
+_o_wcrtomb_s	wcrtomb_s	K2L	locale,errno,invalid-handler	multibyte	done (D894): new with its plain function; the OS locale's code page (D889)
+_o_wcsrtombs_s	wcsrtombs_s	K2L	locale,errno,invalid-handler	multibyte	done (D894): new with its plain function; the OS locale's code page (D889)
+_o_wcstof	wcstof	K2L	locale,errno,invalid-handler	convert	done (D894): new with its plain function; no locale read (D889); errors in the OS state
+_o_wctob	wctob	K2L	locale,errno,invalid-handler	multibyte	done (D894): new with its plain function; the OS locale's code page (D889)
+_o_wctomb_s	wctomb_s	K2L	locale,errno,invalid-handler	multibyte	done (D894): new with its plain function; the OS locale's code page (D889)
+_o_wmemmove_s	wmemmove_s	K2	errno,invalid-handler	strings	done (D894): new with its plain function; errors in the OS state
+_o_mbrtoc16	mbrtoc16	K2L	mbstate	multibyte	absent (D894), its plain function new: probe: does _o_mbrtoc16 with a NULL mbstate_t share mbrtoc16's internal state (a high surrogate pending across the two) or keep its own
+_o_mbrtoc32	mbrtoc32	K2L	mbstate	multibyte	absent (D894), its plain function new: probe: does _o_mbrtoc32 with a NULL mbstate_t share mbrtoc32's internal state (a split UTF-8 sequence) or keep its own
+_o___std_type_info_name	__std_type_info_name	K1	none	c++-support	absent (D894), with its plain function: minwine has no name undecorator; probe: the text __std_type_info_name returns for a few type_info names, and whether the twin's cache list is the plain function's

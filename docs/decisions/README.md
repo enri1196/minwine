@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-881 entries: 870 active, 11 superseded.
+882 entries: 871 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -906,5 +906,6 @@ is in `claude.md`, section "Decisions".
 | D891 | M11: native run r2 of the OS-twins probe applied (amends D104, D178, D210, D888, D889, D890) | active | M11 | — | — | [D891-m11-native-run-r2-of-the-os-twins-probe-applied.md](D891-m11-native-run-r2-of-the-os-twins-probe-applied.md) |
 | D892 | M11: slice 3 group 1 of the OS twins, with their 22 plain functions, and minwine's `_locale_t` | active | M11 | — | — | [D892-m11-slice-3-group-1-of-the-os-twins-and-their-plain-functions.md](D892-m11-slice-3-group-1-of-the-os-twins-and-their-plain-functions.md) |
 | D893 | M11: slice 3 group 2 of the OS twins, the file, directory and time families, with their 85 plain functions | active | M11 | — | — | [D893-m11-slice-3-group-2-of-the-os-twins-the-file-directory-and-time-families.md](D893-m11-slice-3-group-2-of-the-os-twins-the-file-directory-and-time-families.md) |
+| D894 | M11: slice 3 group 3 of the OS twins, with their 100 plain functions | active | M11 | — | — | [D894-m11-slice-3-group-3-of-the-os-twins-and-their-plain-functions.md](D894-m11-slice-3-group-3-of-the-os-twins-and-their-plain-functions.md) |
 
 <!-- index:end -->

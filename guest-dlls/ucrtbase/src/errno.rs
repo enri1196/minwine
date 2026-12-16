@@ -26,14 +26,15 @@ pub const EILSEQ: i32 = 42;
 
 nt_types::abi_struct! {
     // Today's offsets (the `field` constants this struct replaces).
-    #[layout(size = 1208, no_padding)]
-    /// The per-thread block, minwine's own layout: a zeroed 1208-byte process-heap block a heap walk or `HeapSize`
+    #[layout(size = 4776, no_padding)]
+    /// The per-thread block, minwine's own layout: a zeroed 4776-byte process-heap block a heap walk or `HeapSize`
     /// shows (D688 rule 3). The program holds interior pointers into it
     /// (`_errno`, `__doserrno`, `__fpecode`, `localeconv`, `gmtime`,
     /// `asctime`, `_wasctime`) and writes through them, so it is reached only
     /// through `GuestPtr<Ptd>` field projections, never a Rust reference
     /// (rule 1). The `os_` fields from 632 on are the OS CRT state's own
     /// copies that native run r1 shows (D888); they grew the block from 632.
+    /// The buffers from 1208 on are D894's.
     #[repr(C)]
     pub struct Ptd {
         pub errno: i32 = 0,
@@ -99,6 +100,21 @@ nt_types::abi_struct! {
         /// application's (D891, r2 `threadlocale-w-os-*`).
         pub os_locale_mode: u32 = 1200,
         pub os_locale_state: u32 = 1204,
+        /// `_strerror`'s text and the `_wcserror`/`__wcserror` text, each
+        /// state's own: Learn's "Global state in the CRT" lists the
+        /// `strerror` buffers, and r1 `buffers-strerror-*` shows the OS
+        /// state's apart (D888, D894).
+        pub strerror_buf: [u8; 136] = 1208,
+        pub os_strerror_buf: [u8; 136] = 1344,
+        pub wcserror_buf: [u16; 136] = 1480,
+        pub os_wcserror_buf: [u16; 136] = 1752,
+        /// `_ecvt`'s and `_fcvt`'s digits (`_CVTBUFSIZE` 349 and padding),
+        /// each state's own (Learn's page lists them, D894).
+        pub cvt_buf: [u8; 352] = 2024,
+        pub os_cvt_buf: [u8; 352] = 2376,
+        /// `_wsetlocale`'s result text, each state's own (D894).
+        pub wlocale: [u16; 512] = 2728,
+        pub os_wlocale: [u16; 512] = 3752,
     }
 }
 
@@ -234,6 +250,31 @@ impl State {
     pub fn wasctime(self) -> u64 {
         let p = ptd();
         if self == Self::App { field!(p, Ptd.wasctime).addr() } else { field!(p, Ptd.os_wasctime).addr() }
+    }
+
+    /// This thread's `_strerror` buffer of the state (136 bytes, D894).
+    pub fn strerror_buf(self) -> u64 {
+        let p = ptd();
+        if self == Self::App { field!(p, Ptd.strerror_buf).addr() } else { field!(p, Ptd.os_strerror_buf).addr() }
+    }
+
+    /// This thread's `_wcserror` buffer of the state (136 units, D894).
+    pub fn wcserror_buf(self) -> u64 {
+        let p = ptd();
+        if self == Self::App { field!(p, Ptd.wcserror_buf).addr() } else { field!(p, Ptd.os_wcserror_buf).addr() }
+    }
+
+    /// This thread's `_ecvt`/`_fcvt` buffer of the state (352 bytes, D894).
+    pub fn cvt_buf(self) -> u64 {
+        let p = ptd();
+        if self == Self::App { field!(p, Ptd.cvt_buf).addr() } else { field!(p, Ptd.os_cvt_buf).addr() }
+    }
+
+    /// This thread's `_wsetlocale` result buffer of the state (512 units,
+    /// D894).
+    pub fn wlocale(self) -> u64 {
+        let p = ptd();
+        if self == Self::App { field!(p, Ptd.wlocale).addr() } else { field!(p, Ptd.os_wlocale).addr() }
     }
 }
 

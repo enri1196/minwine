@@ -1676,3 +1676,210 @@ _o__wutime64
 tmpfile_s
 _o_tmpfile_s
 tmpnam_s
+; M11 (D894): slice 3 group 3 of the OS twins, the rest of the names
+; installed games import, with the plain functions ucrtbase lacked: the
+; _nolock stream calls, the strerror, collation, set and case families, the
+; integer and floating text conversions, the restartable _s conversions,
+; the linear searches, the startup paths. The calls that read no CRT state
+; have alias twins; the rest are twin! cores or per-state cores.
+; mbrtoc16 and mbrtoc32 have no twin yet (whether the OS state shares their
+; internal mbstate_t is unsettled), and __std_type_info_name stays absent
+; (minwine has no undecorator).
+___lc_collate_cp_func
+_o____lc_collate_cp_func
+__p__pgmptr
+_o___p__pgmptr = __p__pgmptr
+__p__wcmdln
+_o___p__wcmdln = __p__wcmdln
+__p__wpgmptr
+_o___p__wpgmptr = __p__wpgmptr
+__pwctype_func
+_o___pwctype_func = __pwctype_func
+__std_exception_copy
+_o___std_exception_copy = __std_exception_copy
+__std_exception_destroy
+_o___std_exception_destroy = __std_exception_destroy
+__wcserror
+_o___wcserror
+_atodbl
+_o__atodbl
+_atoflt
+_o__atoflt
+_atoldbl
+_o__atoldbl
+_ecvt
+_o__ecvt
+_ecvt_s
+_o__ecvt_s
+_fclose_nolock
+_o__fclose_nolock
+_fcvt
+_o__fcvt
+_fcvt_s
+_o__fcvt_s
+_fflush_nolock
+_o__fflush_nolock
+_fgetchar
+_o__fgetchar
+_fgetwc_nolock
+_o__fgetwc_nolock
+_fgetwchar
+_o__fgetwchar
+_fputchar
+_o__fputchar
+_fputwc_nolock
+_o__fputwc_nolock
+_fputwchar
+_o__fputwchar
+_fread_nolock
+_o__fread_nolock
+_fread_nolock_s
+_o__fread_nolock_s
+_fseek_nolock
+_o__fseek_nolock
+_fseeki64_nolock
+_o__fseeki64_nolock
+_ftell_nolock
+_o__ftell_nolock
+_ftelli64_nolock
+_o__ftelli64_nolock
+_fwrite_nolock
+_o__fwrite_nolock
+_gcvt
+_o__gcvt
+_gcvt_s
+_o__gcvt_s
+_get_pgmptr
+_o__get_pgmptr
+_get_wpgmptr
+_o__get_wpgmptr
+_getc_nolock
+_o__getc_nolock
+_getw
+_o__getw
+_getwc_nolock
+_o__getwc_nolock
+_getws
+_o__getws
+_getws_s
+_o__getws_s
+_i64tow
+_o__i64tow
+_i64tow_s
+_o__i64tow_s
+_lfind
+_o__lfind
+_lfind_s
+_o__lfind_s
+_lsearch
+_o__lsearch
+_lsearch_s
+_o__lsearch_s
+_ltoa_s
+_o__ltoa_s
+_ltow
+_o__ltow
+_putc_nolock
+_o__putc_nolock
+_putw
+_o__putw
+_putwc_nolock
+_o__putwc_nolock
+_putws
+_o__putws
+_seterrormode
+_o__seterrormode = _seterrormode
+_sleep
+_o__sleep = _sleep
+_strerror
+_o__strerror
+_strerror_s
+_o__strerror_s
+_stricoll
+_o__stricoll
+_strlwr_s
+_o__strlwr_s
+_strncoll
+_o__strncoll
+_strnicoll
+_o__strnicoll
+_strnset_s
+_o__strnset_s
+_strset_s
+_o__strset_s
+_strupr_s
+_o__strupr_s
+_swab
+_o__swab
+_ui64tow
+_o__ui64tow
+_ultoa_s
+_o__ultoa_s
+_ultow
+_o__ultow
+_ungetc_nolock
+_o__ungetc_nolock
+_ungetwc_nolock
+_o__ungetwc_nolock
+_wcserror
+_o__wcserror
+_wcserror_s
+_o__wcserror_s
+_wcslwr
+_o__wcslwr
+_wcsncoll
+_o__wcsncoll
+_wcsnicoll
+_o__wcsnicoll
+_wcsnset
+_o__wcsnset
+_wcsnset_s
+_o__wcsnset_s
+_wcsset
+_o__wcsset
+_wcsset_s
+_o__wcsset_s
+_wsetlocale
+_o__wsetlocale
+_wtoll
+_o__wtoll
+bsearch_s
+_o_bsearch_s
+btowc
+_o_btowc
+fread_s
+_o_fread_s
+gets
+_o_gets
+gets_s
+_o_gets_s
+getwchar
+_o_getwchar
+is_wctype = iswctype
+_o_is_wctype = iswctype
+iswascii
+_o_iswascii = iswascii
+iswblank
+_o_iswblank = iswblank
+mblen
+_o_mblen
+mbrtoc16
+mbrtoc32
+mbsrtowcs_s
+_o_mbsrtowcs_s
+memcpy_s
+_o_memcpy_s
+putwchar
+_o_putwchar
+wcrtomb_s
+_o_wcrtomb_s
+wcsrtombs_s
+_o_wcsrtombs_s
+wcstof
+_o_wcstof
+wctob
+_o_wctob
+wctomb_s
+_o_wctomb_s
+wmemmove_s
+_o_wmemmove_s
