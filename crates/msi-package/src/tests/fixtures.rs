@@ -686,11 +686,14 @@ pub(crate) fn ca_package() -> Vec<u8> {
             id("Feature", 38),
             Column::build("Feature_Parent").nullable().id_string(38),
             Column::build("Title").nullable().localizable().text_string(64),
+            Column::build("Description").nullable().localizable().text_string(255),
             Column::build("Display").nullable().int16(),
             Column::build("Level").int16(),
+            Column::build("Directory_").nullable().id_string(72),
             Column::build("Attributes").int16(),
         ],
-        vec![vec![s("Main"), n(), s("Main"), i(1), i(1), i(0)]],
+        // Windows needs the standard columns (error 2728, run 49778615815).
+        vec![vec![s("Main"), n(), s("Main"), n(), i(1), i(1), n(), i(0)]],
     );
     table(
         &mut db,
@@ -701,6 +704,7 @@ pub(crate) fn ca_package() -> Vec<u8> {
             Column::build("Directory_").id_string(72),
             Column::build("Attributes").int16(),
             Column::build("Condition").nullable().string(255),
+            Column::build("KeyPath").nullable().id_string(72),
         ],
         vec![],
     );

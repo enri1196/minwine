@@ -10,3 +10,9 @@ its run id, with the workflow's own SHA256SUMS lines for those files.
   Windows Server 2025, the SKIPCA one included. 15 of 22 checks failed. The
   checker printed no reason, so the next run prints the Windows log's failing
   lines.
+- `run-49778615815/` (1eb17df): the log lines show why: CostInitialize
+  stops with error 2728, "Table definition error: Feature". ca.msi's
+  Feature table lacked the standard Description and Directory_ columns
+  (and its Component table KeyPath). A fixture bug, not one of D898's
+  rules. minwine does not check table definitions, so it installed the
+  package. The fixture now has the standard columns.
