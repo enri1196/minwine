@@ -1,0 +1,55 @@
+observe probe-directories yes
+observe probe-copies yes
+observe probe-moves yes
+observe probe-cwd-set yes
+observe getW-none ret=0 e=0 text=empty
+observe getW-none-null ret=1 e=0 text=none
+observe none-a cwd
+observe none-b app
+observe none-c fail 126
+observe static-none fail 126
+observe delay-none exception 0xc06d007e
+observe ldr-none fail 0xc0000135
+observe set-set yes 12345
+observe getW-set ret=len e=0 text=same
+observe getW-set-null ret=len+1 e=0 text=none
+observe getW-set-exact ret=len+1 e=0 text=empty
+observe getW-set-plus1 ret=len e=0 text=same
+observe getW-set-one ret=len+1 e=0 text=empty
+observe getA-set ret=40 e=12345 text=same
+observe set-a dd
+observe set-b app
+observe set-c dd
+observe flags-default-dirs dd
+observe flags-user-dirs dd
+observe flags-system32 fail 126
+observe flags-application-dir fail 126
+observe flags-altered dd
+observe static-set app
+observe static-set-dep dd
+observe delay-set called dd
+observe ldr-set dd
+observe set-empty yes 12345
+observe getW-empty ret=0 e=0 text=empty
+observe empty-a fail 126
+observe empty-b app
+observe empty-c fail 126
+observe set-null yes 12345
+observe getW-null ret=0 e=0 text=empty
+observe null-a cwd
+observe null-b app
+observe null-c fail 126
+observe set-rel yes 12345
+observe getW-rel ret=len e=0 text=same
+observe rel-c dd
+observe rel-moved-c fail 126
+observe set-ansi yes 12345
+observe getW-ansi ret=len e=0 text=same
+observe ansi-c dd
+observe set-slash yes 12345
+observe getW-slash ret=len e=0 text=same
+observe slash-c dd
+observe set-end yes 12345
+observe probe-moved-back yes
+observe probe-removed yes
+observe done 1

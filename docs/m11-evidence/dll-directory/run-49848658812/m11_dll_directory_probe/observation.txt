@@ -1,0 +1,28 @@
+# Native Windows observation manifest, written by run.ps1 during the run
+# (workflow m9-inherit-windows, run 49848658812 attempt 1). SHA256SUMS lists it; replay it with
+# cargo xtask m9-check --profile native-windows m11_dll_directory_probe
+# once this folder is committed and named by the case's windows-evidence.
+schema = minwine-m9-observation/1
+case = m11_dll_directory_probe
+host = GitHub-hosted runner win25-vs2026 20261207.335.1 (workflow m9-inherit-windows, run 49848658812 attempt 1)
+recorded = 2026-12-16
+product = Windows Server 2025 Datacenter
+display-version = 24H2
+os-version = 10.0.26100.33828
+os-build = 26100
+os-ubr = 33828
+build-capture = winver.txt
+source = tests/guest-progs/m11_dll_directory_probe.c
+source-revision = 1c8c47d8d3ef533e7579f0f0b8399c24d29c7e93
+source-revision-basis = built by the build job of the same run on ubuntu-24.04 from 1c8c47d8d3ef533e7579f0f0b8399c24d29c7e93 with cargo xtask guest-dlls --release and cargo xtask guest-progs; PE builds are not bit-reproducible, so the exe hash is recorded and not matched to a rebuild
+exe = m11_dll_directory_probe.exe
+exe-sha256 = a4e207cb749bcc36eeecf293b75f0baac9785704e3513bd1e927e105356354a9
+not-retained = m11_dll_directory_probe.exe
+not-retained = m11_dlldir_dep.dll
+not-retained = m11_dlldir_dly.dll
+not-retained = m11_dlldir_tpl.dll
+not-retained = m11_dlldir_user.dll
+runner = run.ps1
+stdout = m11_dll_directory_probe-stdout.txt
+stderr = m11_dll_directory_probe-stderr.txt
+exit = m11_dll_directory_probe-exit.txt
