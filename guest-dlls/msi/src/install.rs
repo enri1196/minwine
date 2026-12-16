@@ -402,7 +402,9 @@ fn read_all(h: u64, out: &mut Text<H>) -> Result<(), u32> {
 fn write_all(h: u64, data: &[u8]) -> Result<(), u32> {
     let mut at = 0usize;
     while at < data.len() {
-        let want = (data.len() - at).min(1 << 30) as u32;
+        // In pieces below the NT layer's 64 MiB bound on one write
+        // (`nt_abi::Limits::max_io_len`): a package's file can be larger.
+        let want = (data.len() - at).min(16 << 20) as u32;
         let mut put = 0u32;
         if k::WriteFile(h, data[at..].as_ptr() as u64, want, addr_of(&mut put), 0) == 0 || put == 0 {
             return Err(last_error());

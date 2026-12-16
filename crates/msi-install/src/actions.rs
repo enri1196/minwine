@@ -989,14 +989,17 @@ fn install_files<A: Alloc>(s: &mut Session<'_, A>) -> Done {
     let mut ops: Vec<Op<A>, A> = Vec::new_in(a.clone());
     {
         let costed = s.state.costed.as_ref().expect("costed");
-        let mut files: Vec<&File<A>, A> = Vec::new_in(a.clone());
-        for f in &costed.files {
+        let mut files: Vec<(usize, &File<A>), A> = Vec::new_in(a.clone());
+        for (i, f) in costed.files.iter().enumerate() {
             if local.contains(&f.component) {
-                files.push(f);
+                files.push((i, f));
             }
         }
-        files.sort_by_key(|f| f.sequence);
-        for f in files {
+        // In place: a stable sort of more than a few elements takes its
+        // buffer from the global allocator, which guest DLLs refuse. The
+        // table index keeps the stable order among equal sequences.
+        files.sort_unstable_by_key(|&(i, f)| (f.sequence, i));
+        for (_, f) in files {
             let comp = &costed.components[f.component];
             let Some(mut path) = s.state.directory_path(as_str(&comp.directory)) else {
                 s.machine.log("InstallFiles: a component's directory has no target path");
@@ -1130,15 +1133,16 @@ fn remove_recorded_folders<A: Alloc>(s: &mut Session<'_, A>) -> Done {
             dirs.push(p);
         }
     }
-    let mut chosen: Vec<Text<A>, A> = Vec::new_in(a.clone());
+    let mut chosen: Vec<(usize, Text<A>), A> = Vec::new_in(a.clone());
     for r in &recorded {
         let held = dirs.iter().any(|d| d.len() >= r.len() && d[..r.len()].eq_ignore_ascii_case(r));
-        if held && !chosen.contains(r) {
-            chosen.push(r.clone());
+        if held && !chosen.iter().any(|(_, c)| c == r) {
+            chosen.push((chosen.len(), r.clone()));
         }
     }
-    chosen.sort_by_key(|r| core::cmp::Reverse(r.len()));
-    for r in chosen {
+    // Deepest first, in place (see install_files); ties keep their order.
+    chosen.sort_unstable_by_key(|(i, r)| (core::cmp::Reverse(r.len()), *i));
+    for (_, r) in chosen {
         let mut path = r.clone();
         if path.last() == Some(&b'\\') {
             path.pop();
