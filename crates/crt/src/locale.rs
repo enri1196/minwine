@@ -125,9 +125,35 @@ pub fn conventions(state: State, unsigned_char: bool) -> ([usize; 10], [u8; 8]) 
         if state.get(3) == Locale::C { [if unsigned_char { 255 } else { 127 }; 8] } else { [2, 2, 1, 0, 1, 0, 3, 0] };
     (strings, chars)
 }
+/// `_create_locale(category, name)`'s categories (D892): `name` set in
+/// `category` (`LC_ALL` sets all five), the others "C"; `None` for a
+/// category outside `LC_ALL` to `LC_TIME` or a name `setlocale` refuses
+/// ([`Locale::lookup_ucrt`]).
+pub fn create(category: i32, name: &[u8]) -> Option<State> {
+    if !(0..=5).contains(&category) {
+        return None;
+    }
+    Some(State(0).set(category, Locale::lookup_ucrt(name)?))
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn create_sets_one_category_or_all() {
+        assert_eq!(create(0, b"C"), Some(State(0)));
+        let all = create(0, b".UTF8").unwrap();
+        assert!((1..=5).all(|c| all.get(c) == Locale::Utf8));
+        let numeric = create(4, b".1252").unwrap();
+        assert_eq!(numeric.get(4), Locale::Ansi);
+        assert!([1, 2, 3, 5].iter().all(|&c| numeric.get(c) == Locale::C));
+        assert_eq!(create(2, b"en-US").map(|s| s.get(2)), Some(Locale::Ansi));
+        for category in [-1, 6, 100] {
+            assert_eq!(create(category, b"C"), None);
+        }
+        for name in [b"de-DE".as_slice(), b"French", b"c"] {
+            assert_eq!(create(0, name), None);
+        }
+    }
     #[test]
     fn lconv_generations_preserve_and_invalidate_thread_objects() {
         let global = LconvGeneration::initial();

@@ -1,0 +1,15 @@
+# M11, D896, self-checking (tests/guest-progs/m11_crt_slice3e.c with
+# "learn"): every check of m11_crt_slice3e plus the invalid-parameter paths
+# Learn documents for these functions (the handler and EINVAL for NULL
+# strings and buffers, _MBC_ILLEGAL from _mbsbtype, _NLSCMPERROR from the
+# compares, -1 from _mbstrnlen, _mbccpy_s's table including EILSEQ for a
+# lead byte before the terminator, _mbscpy_s's ERANGE) and _mbsninc's NULL
+# without an error. D49: documented Windows contract and D896's rules; no
+# Wine golden. Then (D897, GitHub run 49779783655) r3's classes of the
+# ideographic comma and space and code page 1252's _SBLOW bytes and case map.
+exe = m11_crt_slice3e.exe
+args = learn
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

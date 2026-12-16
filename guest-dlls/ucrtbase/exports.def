@@ -798,7 +798,8 @@ _putenv_s
 _fsopen
 ; D772: the wide _fsopen (stdio.rs), and its _o_ twin.
 _wfsopen
-_o__wfsopen = _wfsopen
+; D888: the twin is its own function (the OS state's _fmode).
+_o__wfsopen
 freopen_s
 _getdrive
 _mkdir
@@ -895,8 +896,10 @@ _o__ungetwch = _ungetwch
 _o__ungetwch_nolock = _ungetwch_nolock
 ; M9 Task 42 slice 3 (D674 to D676): spawn, exec, _cwait, _pipe and the
 ; module helpers, with their _o_ twins (D154). The l forms are the variadic
-; entry thunks of ptr.rs (D103); the module helpers and
-; _execute_onexit_table touch no CRT state, so their twins are aliases.
+; entry thunks of ptr.rs (D103); the module helpers,
+; _execute_onexit_table and _initialize_onexit_table (D886) touch no CRT
+; state, so their twins are aliases. _register_onexit_function's twin is
+; its own export: a failed table growth sets the OS errno (D886).
 _cwait
 _o__cwait
 _pipe
@@ -908,6 +911,8 @@ _o__loaddll = _loaddll
 _o__unloaddll = _unloaddll
 _o__getdllprocaddr = _getdllprocaddr
 _o__execute_onexit_table = _execute_onexit_table
+_o__initialize_onexit_table = _initialize_onexit_table
+_o__register_onexit_function
 _spawnv
 _spawnve
 _spawnvp
@@ -979,15 +984,8 @@ strcoll
 strxfrm
 wcsftime
 _wfopen_s
-_o_fputwc = fputwc
-_o_putwc = putwc
-_o_getwc = getwc
-_o_fgetwc = fgetwc
-_o_ungetwc = ungetwc
-_o_mbsrtowcs = mbsrtowcs
-_o_strcoll = strcoll
-_o_wcsftime = wcsftime
-_o__wfopen_s = _wfopen_s
+; D888: the twin is its own function (the OS state's _fmode).
+_o__wfopen_s
 ; D796: what a target program and a target program import that
 ; minwine lacked.
 _chmod
@@ -1042,3 +1040,1372 @@ _mbscspn
 _mbsicmp
 _mbsstr
 _mbsinc
+; M11 (D887): the OS-mode twins of existing functions whose plain function
+; touches no CRT state (K1): aliases. The wide ctype functions wait for
+; their locale decision (native run of m11_os_twins_probe).
+_o__get_wide_winmain_command_line = _get_wide_winmain_command_line
+_o__aligned_free = _aligned_free
+_o_free = free
+_o__free_base = _free_base
+_o__heapmin = _heapmin
+_o__resetstkoflw = _resetstkoflw
+_o_memset = memset
+_o__tolower = _tolower
+_o__toupper = _toupper
+_o_wcscpy = wcscpy
+_o__seh_filter_dll = _seh_filter_dll
+; M11 (D887 K2): convert (the floating-point conversions wait: each state has its own decimal point); each twin is its own function over
+; the plain one's core, reporting in the OS CRT state (D154).
+_o_atoi
+_o__atoi64
+_o_atol
+_o_atoll
+_o__i64toa
+_o__i64toa_s
+_o__itoa
+_o__itoa_s
+_o__itow_s
+_o__ltoa
+_o__ltow_s
+_o__strtoi64
+_o_strtol
+_o_strtoll
+_o__strtoui64
+_o_strtoul
+_o_strtoull
+_o__ui64toa
+_o__ui64toa_s
+_o__ui64tow_s
+_o__ultoa
+_o__ultow_s
+_o__wcstoi64
+_o_wcstol
+_o_wcstoll
+_o__wcstoui64
+_o_wcstoul
+_o_wcstoull
+_o__wtoi
+_o__wtol
+; M11 (D887 K2): secure strings, duplicates; each twin is its own function over
+; the plain one's core, reporting in the OS CRT state (D154).
+_o_strcat_s
+_o_strcpy_s
+_o_strerror_s
+_o_strncat_s
+_o_strncpy_s
+_o_strtok_s
+_o_wcscat_s
+_o_wcscpy_s
+_o_wcsncat_s
+_o_wcsncpy_s
+_o_wcstok_s
+_o_wmemcpy_s
+_o__strdup
+_o__wcsdup
+; M11 (D887 K2): sort and search, path split, pure time, heap queries; each twin is its own function over
+; the plain one's core, reporting in the OS CRT state (D154).
+_o__aligned_msize
+_o__expand
+_o__msize
+_o__splitpath
+_o__splitpath_s
+_o__wmakepath_s
+_o__wsplitpath
+_o__wsplitpath_s
+_o_bsearch
+_o_qsort
+_o_qsort_s
+_o_rand_s
+_o_asctime_s
+_o__difftime64
+_o__gmtime64_s
+_o__mkgmtime64
+_o__wasctime_s
+; M11 (D887 K2): invalid parameter, thread start; each twin is its own function over
+; the plain one's core, reporting in the OS CRT state (D154).
+_o__invalid_parameter_noinfo
+_o__invalid_parameter_noinfo_noreturn
+_o__beginthread
+_o__beginthreadex
+; M11 (D887 K2): descriptors (the table is shared) and wide names; each twin is its own function over
+; the plain one's core, reporting in the OS CRT state (D154).
+_o__chsize_s
+_o__close
+_o__commit
+_o__dup
+_o__dup2
+_o__filelengthi64
+_o__fstat64
+_o__futime64
+_o__get_osfhandle
+_o__isatty
+_o__locking
+_o__lseek
+_o__lseeki64
+_o__read
+_o__setmode
+_o__telli64
+_o__write
+_o__findclose
+_o__getdrive
+_o__waccess
+_o__wchmod
+_o__wfullpath
+_o__wgetcwd
+_o__wmkdir
+_o__wremove
+_o__wrename
+_o__wrmdir
+_o__wstat64
+_o__wstat64i32
+_o__wunlink
+; M11 (D887 K2): calls on the FILE passed in; each twin is its own function over
+; the plain one's core, reporting in the OS CRT state (D154).
+_o_clearerr
+_o_clearerr_s
+_o_feof
+_o_ferror
+_o_fgetc
+_o__fgetc_nolock
+_o_fgetpos
+_o_fgets
+_o__fileno
+_o_fputc
+_o__fputc_nolock
+_o_fputs
+_o_fread
+_o_fseek
+_o__fseeki64
+_o_fsetpos
+_o_ftell
+_o__ftelli64
+_o_fwrite
+_o__get_stream_buffer_pointers
+_o_getc
+_o__lock_file
+_o_putc
+_o_rewind
+_o_setbuf
+_o_setvbuf
+_o_ungetc
+_o__unlock_file
+; M11 (D888): the OS-mode twins whose state native run r1 shows shared with
+; the application (argv and the command line, _commode, the app type, the
+; heap handle, _umask, the stream table, the on-exit tables exit runs).
+; A twin that reports no error is an alias; the others are their own
+; functions over the plain one's core, reporting in the OS CRT state (D154).
+; _o__configure_narrow_argv is D890's (its expansion widens with the
+; locale's file code page).
+_o___p___argc = __p___argc
+_o___p___argv = __p___argv
+_o___p___wargv = __p___wargv
+_o___p__acmdln = __p__acmdln
+_o__get_narrow_winmain_command_line = _get_narrow_winmain_command_line
+_o___p__commode = __p__commode
+_o__set_app_type = _set_app_type
+_o__get_heap_handle = _get_heap_handle
+_o__umask = _umask
+_o___acrt_iob_func = __acrt_iob_func
+_o__exit = _exit
+_o__configure_wide_argv
+_o__crt_atexit
+_o_puts
+_o_putchar
+_o_getchar
+_o_fflush
+_o__flushall
+_o_fclose
+_o__fcloseall
+_o_exit
+_o__cexit
+; M11 (D888): the OS-mode twins over the OS CRT state's own copies that
+; native run r1 shows: the new mode and handler (the heap family), rand,
+; the strtok and wcstok positions, the gmtime and asctime buffers, the
+; terminate handler, the signal table (no _o_signal sets it) and _fmode.
+; _o_strerror is an alias: strerror returns a constant text here, no buffer.
+; _o__set_abort_behavior was left for r2 (D888; D891 below); the narrow-name
+; opens (fopen, fopen_s, _fsopen, freopen, freopen_s, _sopen_s) are D890's.
+_o_strerror = strerror
+_o__set_new_handler
+_o__set_new_mode
+_o__callnewh
+_o_malloc
+_o_calloc
+_o_realloc
+_o__malloc_base
+_o__calloc_base
+_o__realloc_base
+_o__recalloc
+_o__aligned_malloc
+_o__aligned_realloc
+_o__aligned_recalloc
+_o__aligned_offset_malloc
+_o__aligned_offset_realloc
+_o__aligned_offset_recalloc
+_o_rand
+_o_srand
+_o_strtok
+_o_wcstok
+_o_asctime
+_o__wasctime
+_o__gmtime64
+_o_set_terminate
+_o__get_terminate
+_o_terminate
+_o_abort
+_o_raise
+_o__seh_filter_exe
+_o___p__fmode
+_o__get_fmode
+_o__set_fmode
+_o__open_osfhandle
+_o__wfopen
+_o__wfreopen
+_o__wsopen_s
+_o__fdopen
+; M11 (D888): the OS-mode twins over the OS CRT state's own environment
+; tables and time zone (native runs r1 49624938243 and r3 47080069744).
+; _o_getenv reads the OS narrow table, a copy of the environment at
+; startup; _o__wgetenv the OS wide table, made from the process environment
+; on first use; _o__putenv changes the OS tables and the process
+; environment. _o__tzset reads TZ from the OS narrow table. _o_strftime
+; and _o_wcsftime read the locale too: D890's.
+_o_getenv
+_o_getenv_s
+_o__dupenv_s
+_o__wgetenv
+_o__wgetenv_s
+_o__wdupenv_s
+_o__putenv
+_o__putenv_s
+_o__wputenv
+_o__wputenv_s
+_o___p__environ
+_o___p__wenviron
+_o__initialize_narrow_environment
+_o__initialize_wide_environment
+_o__get_initial_narrow_environment
+_o__get_initial_wide_environment
+_o__tzset
+_o__get_timezone
+_o__get_daylight
+_o__get_dstbias
+_o__get_tzname
+_o___timezone
+_o___daylight
+_o___dstbias
+_o___tzname
+_o__localtime64
+_o__localtime64_s
+_o__mktime64
+; M11 (D888, D889): the OS-mode twins over the OS CRT state's own locale
+; (native run r1 49624938243, locale-*): "C" at start, changed only by
+; _o_setlocale, which accepts the names setlocale accepts. The ctype, case,
+; compare, floating and multibyte twins read it and report through the OS
+; errno and handler. _o_strcoll was an alias of strcoll (against D154).
+; _o__configthreadlocale was left out: r1 does not show whether the OS state
+; has its own per-thread mode (D889); r2 does (D891 below).
+_o_setlocale
+_o_localeconv
+_o____lc_codepage_func
+_o____lc_locale_name_func
+_o____mb_cur_max_func
+_o___pctype_func
+_o_isalnum
+_o_isalpha
+_o_isblank
+_o_iscntrl
+_o_isdigit
+_o_isgraph
+_o_islower
+_o_isprint
+_o_ispunct
+_o_isspace
+_o_isupper
+_o_isxdigit
+_o__isctype
+_o_tolower
+_o_toupper
+_o__strlwr
+_o__strupr
+_o_iswalnum
+_o_iswalpha
+_o_iswcntrl
+_o_iswctype
+_o_iswdigit
+_o_iswgraph
+_o_iswlower
+_o_iswprint
+_o_iswpunct
+_o_iswspace
+_o_iswupper
+_o_iswxdigit
+_o_towlower
+_o_towupper
+_o__stricmp
+_o__strnicmp
+_o__wcsicmp
+_o__wcsnicmp
+_o__wcsicoll
+_o_wcscoll
+_o_strcoll
+_o__wcsupr
+_o__wcslwr_s
+_o__wcsupr_s
+_o_strtod
+_o_strtof
+_o_atof
+_o_wcstod
+_o__wtof
+_o_mbtowc
+_o_wctomb
+_o_mbstowcs
+_o_mbstowcs_s
+_o_wcstombs
+_o_wcstombs_s
+_o_wcrtomb
+_o_wcsrtombs
+; M11 (D888, D890): the rest of slice 2, over state native run r1
+; 49624938243 settles. The multibyte code page: _setmbcp and _getmbcp, the
+; OS state's own page (0 at start; neither _setmbcp reaches the other), and
+; _ismbblead and the _mbs* twins that read it. The internal mbstate_t of
+; mbrtowc, mbrlen and mbsrtowcs, one per state. printf and scanf: the OS
+; locale, errno and handler; _set_printf_count_output is shared. The wide
+; streams, the narrow-name file calls and opens, strftime and wcsftime, and
+; _configure_narrow_argv in the OS locale (its file code page, its LC_TIME,
+; its time zone). The twins of fputwc, putwc, getwc, fgetwc, ungetwc,
+; mbsrtowcs and wcsftime were aliases. _o__set_abort_behavior,
+; _o__endthread and _o__configthreadlocale are D891's (below).
+_setmbcp
+_getmbcp
+_o__setmbcp
+_o__getmbcp
+_o__ismbblead
+_o__mbschr
+_o__mbsnbcpy
+_o__mbsspn
+_o__mbscspn
+_o__mbspbrk
+_o__mbsrchr
+_o__mbsstr
+_o__mbscmp
+_o__mbsicmp
+_o__mbscoll
+_o__mbsicoll
+_o__mbsrev
+_o__mbslwr_s
+_o__mbsupr_s
+_o__mbsinc
+_o_mbrtowc
+_o_mbrlen
+_o_mbsrtowcs
+_o___stdio_common_vfprintf
+_o___stdio_common_vfprintf_p
+_o___stdio_common_vfprintf_s
+_o___stdio_common_vfwprintf
+_o___stdio_common_vfwprintf_p
+_o___stdio_common_vfwprintf_s
+_o___stdio_common_vsnprintf_s
+_o___stdio_common_vsnwprintf_s
+_o___stdio_common_vsprintf
+_o___stdio_common_vsprintf_p
+_o___stdio_common_vsprintf_s
+_o___stdio_common_vswprintf
+_o___stdio_common_vswprintf_p
+_o___stdio_common_vswprintf_s
+_o___stdio_common_vfscanf
+_o___stdio_common_vfwscanf
+_o___stdio_common_vsscanf
+_o___stdio_common_vswscanf
+_o_fputwc
+_o_putwc
+_o_getwc
+_o_fgetwc
+_o_ungetwc
+_o_fputws
+_o_fgetws
+_o_fopen
+_o_fopen_s
+_o__fsopen
+_o_freopen
+_o_freopen_s
+_o__sopen_s
+_o__access
+_o__chmod
+_o__findfirst64i32
+_o__findnext64i32
+_o__fullpath
+_o__mkdir
+_o__mktemp_s
+_o_remove
+_o__stat64
+_o__unlink
+_o__utime64
+_o_strftime
+_o_wcsftime
+_o__configure_narrow_argv
+; M11 (D891): native run r2 49664228817 of m11_os_twins_probe2. One abort
+; behaviour for both states (abort-*): the twin is an alias. _o__endthread
+; and _o__endthreadex end the thread and close no handle (endthread-*);
+; _o__endthreadex was an alias of _endthreadex. _o__configthreadlocale sets
+; the OS state's own per-thread mode (threadlocale-*).
+_o__set_abort_behavior = _set_abort_behavior
+_o__endthread
+_o__endthreadex
+_o__configthreadlocale
+; M11 (D892): slice 3 group 1 of the OS twins, with the plain functions
+; ucrtbase lacked. _heapchk, _free_locale and __std_type_info_destroy_list
+; read no CRT state, so their twins are aliases; the rest are twin! cores.
+rename
+_o_rename
+_stat64i32
+_o__stat64i32
+_stat32i64
+_o__stat32i64
+_fstat64i32
+_o__fstat64i32
+_wtoi64
+_o__wtoi64
+_heapchk
+_o__heapchk = _heapchk
+_ftime64
+_o__ftime64
+_getcwd
+_o__getcwd
+_creat
+_o__creat
+_create_locale
+_o__create_locale
+_free_locale
+_o__free_locale = _free_locale
+_strtod_l
+_o__strtod_l
+_strtof_l
+_o__strtof_l
+_strtol_l
+_o__strtol_l
+_chsize
+_o__chsize
+_wsopen_dispatch
+_o__wsopen_dispatch
+_wgetdcwd
+_o__wgetdcwd
+__std_type_info_destroy_list
+_o___std_type_info_destroy_list = __std_type_info_destroy_list
+_purecall
+_o__purecall
+_itow
+_o__itow
+_mbstrlen
+_o__mbstrlen
+_memicmp
+_o__memicmp
+; M11 (D893): slice 3 group 2 of the OS twins, the file, directory and time
+; families, with the plain functions ucrtbase lacked. _getdrives reads no CRT
+; state, so its twin is an alias; the rest are twin! cores or per-state
+; cores. The tmpnam_s twins and _Getdays, _Getmonths, _Gettnames,
+; _Strftime, _W_Getdays, _W_Getmonths, _W_Gettnames and _Wcsftime waited for
+; a native run (D897, below).
+_access_s
+_o__access_s
+_chdir
+_o__chdir
+_chdrive
+_o__chdrive
+_ctime32_s
+_o__ctime32_s
+_ctime64_s
+_o__ctime64_s
+_difftime32
+_o__difftime32
+_eof
+_o__eof
+_filelength
+_o__filelength
+_findfirst32
+_o__findfirst32
+_findfirst32i64
+_o__findfirst32i64
+_findfirst64
+_o__findfirst64
+_findnext32
+_o__findnext32
+_findnext32i64
+_o__findnext32i64
+_findnext64
+_o__findnext64
+_fstat32
+_o__fstat32
+_fstat32i64
+_o__fstat32i64
+_ftime32
+_o__ftime32
+_ftime32_s
+_o__ftime32_s
+_ftime64_s
+_o__ftime64_s
+_futime32
+_o__futime32
+_getdcwd
+_o__getdcwd
+_getdiskfree
+_o__getdiskfree
+_getdrives
+_o__getdrives = _getdrives
+_getsystime
+_o__getsystime
+_gmtime32
+_o__gmtime32
+_gmtime32_s
+_o__gmtime32_s
+_localtime32
+_o__localtime32
+_localtime32_s
+_o__localtime32_s
+_makepath
+_o__makepath
+_makepath_s
+_o__makepath_s
+_mkgmtime32
+_o__mkgmtime32
+_mktemp
+_o__mktemp
+_mktime32
+_o__mktime32
+_rmdir
+_o__rmdir
+_rmtmp
+_o__rmtmp
+_searchenv
+_o__searchenv
+_searchenv_s
+_o__searchenv_s
+_setsystime
+_o__setsystime
+_sopen
+_o__sopen
+_sopen_dispatch
+_o__sopen_dispatch
+_stat32
+_o__stat32
+_strdate
+_o__strdate
+_strdate_s
+_o__strdate_s
+_strtime
+_o__strtime
+_strtime_s
+_o__strtime_s
+_tell
+_o__tell
+_timespec32_get
+_o__timespec32_get
+_timespec64_get
+_o__timespec64_get
+_umask_s
+_o__umask_s
+_utime32
+_o__utime32
+_waccess_s
+_o__waccess_s
+_wchdir
+_o__wchdir
+_wcreat
+_o__wcreat
+_wcreate_locale
+_o__wcreate_locale
+_wctime32
+_o__wctime32
+_wctime32_s
+_o__wctime32_s
+_wctime64
+_o__wctime64
+_wctime64_s
+_o__wctime64_s
+_wfdopen
+_o__wfdopen
+_wfindfirst32
+_o__wfindfirst32
+_wfindfirst32i64
+_o__wfindfirst32i64
+_wfindfirst64
+_o__wfindfirst64
+_wfindfirst64i32
+_o__wfindfirst64i32
+_wfindnext32
+_o__wfindnext32
+_wfindnext32i64
+_o__wfindnext32i64
+_wfindnext64
+_o__wfindnext64
+_wfindnext64i32
+_o__wfindnext64i32
+_wfreopen_s
+_o__wfreopen_s
+_wmakepath
+_o__wmakepath
+_wmktemp
+_o__wmktemp
+_wmktemp_s
+_o__wmktemp_s
+_wperror
+_o__wperror
+_wsearchenv
+_o__wsearchenv
+_wsearchenv_s
+_o__wsearchenv_s
+_wstat32
+_o__wstat32
+_wstat32i64
+_o__wstat32i64
+_wstrdate
+_o__wstrdate
+_wstrdate_s
+_o__wstrdate_s
+_wstrtime
+_o__wstrtime
+_wstrtime_s
+_o__wstrtime_s
+_wtmpnam_s
+_wutime32
+_o__wutime32
+_wutime64
+_o__wutime64
+tmpfile_s
+_o_tmpfile_s
+tmpnam_s
+; M11 (D894): slice 3 group 3 of the OS twins, the rest of the names
+; installed games import, with the plain functions ucrtbase lacked: the
+; _nolock stream calls, the strerror, collation, set and case families, the
+; integer and floating text conversions, the restartable _s conversions,
+; the linear searches, the startup paths. The calls that read no CRT state
+; have alias twins; the rest are twin! cores or per-state cores.
+; The mbrtoc16 and mbrtoc32 twins and __std_type_info_name waited for a
+; native run (D897, below).
+___lc_collate_cp_func
+_o____lc_collate_cp_func
+__p__pgmptr
+_o___p__pgmptr = __p__pgmptr
+__p__wcmdln
+_o___p__wcmdln = __p__wcmdln
+__p__wpgmptr
+_o___p__wpgmptr = __p__wpgmptr
+__pwctype_func
+_o___pwctype_func = __pwctype_func
+__std_exception_copy
+_o___std_exception_copy = __std_exception_copy
+__std_exception_destroy
+_o___std_exception_destroy = __std_exception_destroy
+__wcserror
+_o___wcserror
+_atodbl
+_o__atodbl
+_atoflt
+_o__atoflt
+_atoldbl
+_o__atoldbl
+_ecvt
+_o__ecvt
+_ecvt_s
+_o__ecvt_s
+_fclose_nolock
+_o__fclose_nolock
+_fcvt
+_o__fcvt
+_fcvt_s
+_o__fcvt_s
+_fflush_nolock
+_o__fflush_nolock
+_fgetchar
+_o__fgetchar
+_fgetwc_nolock
+_o__fgetwc_nolock
+_fgetwchar
+_o__fgetwchar
+_fputchar
+_o__fputchar
+_fputwc_nolock
+_o__fputwc_nolock
+_fputwchar
+_o__fputwchar
+_fread_nolock
+_o__fread_nolock
+_fread_nolock_s
+_o__fread_nolock_s
+_fseek_nolock
+_o__fseek_nolock
+_fseeki64_nolock
+_o__fseeki64_nolock
+_ftell_nolock
+_o__ftell_nolock
+_ftelli64_nolock
+_o__ftelli64_nolock
+_fwrite_nolock
+_o__fwrite_nolock
+_gcvt
+_o__gcvt
+_gcvt_s
+_o__gcvt_s
+_get_pgmptr
+_o__get_pgmptr
+_get_wpgmptr
+_o__get_wpgmptr
+_getc_nolock
+_o__getc_nolock
+_getw
+_o__getw
+_getwc_nolock
+_o__getwc_nolock
+_getws
+_o__getws
+_getws_s
+_o__getws_s
+_i64tow
+_o__i64tow
+_i64tow_s
+_o__i64tow_s
+_lfind
+_o__lfind
+_lfind_s
+_o__lfind_s
+_lsearch
+_o__lsearch
+_lsearch_s
+_o__lsearch_s
+_ltoa_s
+_o__ltoa_s
+_ltow
+_o__ltow
+_putc_nolock
+_o__putc_nolock
+_putw
+_o__putw
+_putwc_nolock
+_o__putwc_nolock
+_putws
+_o__putws
+_seterrormode
+_o__seterrormode = _seterrormode
+_sleep
+_o__sleep = _sleep
+_strerror
+_o__strerror
+_strerror_s
+_o__strerror_s
+_stricoll
+_o__stricoll
+_strlwr_s
+_o__strlwr_s
+_strncoll
+_o__strncoll
+_strnicoll
+_o__strnicoll
+_strnset_s
+_o__strnset_s
+_strset_s
+_o__strset_s
+_strupr_s
+_o__strupr_s
+_swab
+_o__swab
+_ui64tow
+_o__ui64tow
+_ultoa_s
+_o__ultoa_s
+_ultow
+_o__ultow
+_ungetc_nolock
+_o__ungetc_nolock
+_ungetwc_nolock
+_o__ungetwc_nolock
+_wcserror
+_o__wcserror
+_wcserror_s
+_o__wcserror_s
+_wcslwr
+_o__wcslwr
+_wcsncoll
+_o__wcsncoll
+_wcsnicoll
+_o__wcsnicoll
+_wcsnset
+_o__wcsnset
+_wcsnset_s
+_o__wcsnset_s
+_wcsset
+_o__wcsset
+_wcsset_s
+_o__wcsset_s
+_wsetlocale
+_o__wsetlocale
+_wtoll
+_o__wtoll
+bsearch_s
+_o_bsearch_s
+btowc
+_o_btowc
+fread_s
+_o_fread_s
+gets
+_o_gets
+gets_s
+_o_gets_s
+getwchar
+_o_getwchar
+is_wctype = iswctype
+_o_is_wctype = iswctype
+iswascii
+_o_iswascii = iswascii
+iswblank
+_o_iswblank = iswblank
+mblen
+_o_mblen
+mbrtoc16
+mbrtoc32
+mbsrtowcs_s
+_o_mbsrtowcs_s
+memcpy_s
+_o_memcpy_s
+putwchar
+_o_putwchar
+wcrtomb_s
+_o_wcrtomb_s
+wcsrtombs_s
+_o_wcsrtombs_s
+wcstof
+_o_wcstof
+wctob
+_o_wctob
+wctomb_s
+_o_wctomb_s
+wmemmove_s
+_o_wmemmove_s
+; M11 (D895): slice 3 group 4 of the OS twins, the _l locale variants, each
+; with its plain function: the plain non-_l core with a _locale_t, NULL being
+; the calling state's locale. The class, case, multibyte, wcsxfrm and
+; strftime forms read the _locale_t's categories; the conversions, compares
+; and collations read no locale (D889), so theirs is not read.
+_atodbl_l
+_o__atodbl_l
+_atof_l
+_o__atof_l
+_atoflt_l
+_o__atoflt_l
+_atoi64_l
+_o__atoi64_l
+_atoi_l
+_o__atoi_l
+_atoldbl_l
+_o__atoldbl_l
+_atol_l
+_o__atol_l
+_atoll_l
+_o__atoll_l
+_isctype_l
+_o__isctype_l
+_isleadbyte_l
+_o__isleadbyte_l
+_iswctype_l
+_o__iswctype_l
+_mblen_l
+_o__mblen_l
+_mbstowcs_l
+_o__mbstowcs_l
+_mbstowcs_s_l
+_o__mbstowcs_s_l
+_mbtowc_l
+_o__mbtowc_l
+_memicmp_l
+_o__memicmp_l
+_strcoll_l
+_o__strcoll_l
+_strftime_l
+_o__strftime_l
+_stricmp_l
+_o__stricmp_l
+_stricoll_l
+_o__stricoll_l
+_strlwr_l
+_o__strlwr_l
+_strlwr_s_l
+_o__strlwr_s_l
+_strncoll_l
+_o__strncoll_l
+_strnicmp_l
+_o__strnicmp_l
+_strnicoll_l
+_o__strnicoll_l
+_strtoi64_l
+_o__strtoi64_l
+_strtoll_l
+_o__strtoll_l
+_strtoui64_l
+_o__strtoui64_l
+_strtoul_l
+_o__strtoul_l
+_strtoull_l
+_o__strtoull_l
+_strupr_l
+_o__strupr_l
+_strupr_s_l
+_o__strupr_s_l
+_strxfrm_l
+_o__strxfrm_l
+_tolower_l
+_o__tolower_l
+_toupper_l
+_o__toupper_l
+_towlower_l
+_o__towlower_l
+_towupper_l
+_o__towupper_l
+_wcscoll_l
+_o__wcscoll_l
+_wcsftime_l
+_o__wcsftime_l
+_wcsicmp_l
+_o__wcsicmp_l
+_wcsicoll_l
+_o__wcsicoll_l
+_wcslwr_l
+_o__wcslwr_l
+_wcslwr_s_l
+_o__wcslwr_s_l
+_wcsncoll_l
+_o__wcsncoll_l
+_wcsnicmp_l
+_o__wcsnicmp_l
+_wcsnicoll_l
+_o__wcsnicoll_l
+_wcstod_l
+_o__wcstod_l
+_wcstof_l
+_o__wcstof_l
+_wcstoi64_l
+_o__wcstoi64_l
+_wcstol_l
+_o__wcstol_l
+_wcstoll_l
+_o__wcstoll_l
+_wcstombs_l
+_o__wcstombs_l
+_wcstombs_s_l
+_o__wcstombs_s_l
+_wcstoui64_l
+_o__wcstoui64_l
+_wcstoul_l
+_o__wcstoul_l
+_wcstoull_l
+_o__wcstoull_l
+_wcsupr_l
+_o__wcsupr_l
+_wcsupr_s_l
+_o__wcsupr_s_l
+_wcsxfrm_l
+_o__wcsxfrm_l
+_wctomb_l
+_o__wctomb_l
+_wctomb_s_l
+_o__wctomb_s_l
+_wtof_l
+_o__wtof_l
+_wtoi64_l
+_o__wtoi64_l
+_wtoi_l
+_o__wtoi_l
+_wtol_l
+_o__wtol_l
+_wtoll_l
+_o__wtoll_l
+; M11 (D896): slice 3 group 5 of the OS twins, the mbcs family, each twin
+; with its plain function: one core per function over the code page of the
+; passed _locale_t (its LC_CTYPE page), else the calling state's own _setmbcp
+; page. _mbbtombc and _mbctombb (and their _l forms and twins) were absent
+; until a native run gave code page 932's tables (D897, below).
+__p__mbcasemap
+_o___p__mbcasemap
+__p__mbctype
+_o___p__mbctype
+_ismbbalnum
+_o__ismbbalnum
+_ismbbalnum_l
+_o__ismbbalnum_l
+_ismbbalpha
+_o__ismbbalpha
+_ismbbalpha_l
+_o__ismbbalpha_l
+_ismbbblank
+_o__ismbbblank
+_ismbbblank_l
+_o__ismbbblank_l
+_ismbbgraph
+_o__ismbbgraph
+_ismbbgraph_l
+_o__ismbbgraph_l
+_ismbbkalnum
+_o__ismbbkalnum
+_ismbbkalnum_l
+_o__ismbbkalnum_l
+_ismbbkana
+_o__ismbbkana
+_ismbbkana_l
+_o__ismbbkana_l
+_ismbbkprint
+_o__ismbbkprint
+_ismbbkprint_l
+_o__ismbbkprint_l
+_ismbbkpunct
+_o__ismbbkpunct
+_ismbbkpunct_l
+_o__ismbbkpunct_l
+_ismbblead_l
+_o__ismbblead_l
+_ismbbprint
+_o__ismbbprint
+_ismbbprint_l
+_o__ismbbprint_l
+_ismbbpunct
+_o__ismbbpunct
+_ismbbpunct_l
+_o__ismbbpunct_l
+_ismbbtrail
+_o__ismbbtrail
+_ismbbtrail_l
+_o__ismbbtrail_l
+_ismbcalnum
+_o__ismbcalnum
+_ismbcalnum_l
+_o__ismbcalnum_l
+_ismbcalpha
+_o__ismbcalpha
+_ismbcalpha_l
+_o__ismbcalpha_l
+_ismbcblank
+_o__ismbcblank
+_ismbcblank_l
+_o__ismbcblank_l
+_ismbcdigit
+_o__ismbcdigit
+_ismbcdigit_l
+_o__ismbcdigit_l
+_ismbcgraph
+_o__ismbcgraph
+_ismbcgraph_l
+_o__ismbcgraph_l
+_ismbchira
+_o__ismbchira
+_ismbchira_l
+_o__ismbchira_l
+_ismbckata
+_o__ismbckata
+_ismbckata_l
+_o__ismbckata_l
+_ismbcl0
+_o__ismbcl0
+_ismbcl0_l
+_o__ismbcl0_l
+_ismbcl1
+_o__ismbcl1
+_ismbcl1_l
+_o__ismbcl1_l
+_ismbcl2
+_o__ismbcl2
+_ismbcl2_l
+_o__ismbcl2_l
+_ismbclegal
+_o__ismbclegal
+_ismbclegal_l
+_o__ismbclegal_l
+_ismbclower
+_o__ismbclower
+_ismbclower_l
+_o__ismbclower_l
+_ismbcprint
+_o__ismbcprint
+_ismbcprint_l
+_o__ismbcprint_l
+_ismbcpunct
+_o__ismbcpunct
+_ismbcpunct_l
+_o__ismbcpunct_l
+_ismbcspace_l
+_o__ismbcspace_l
+_ismbcsymbol
+_o__ismbcsymbol
+_ismbcsymbol_l
+_o__ismbcsymbol_l
+_ismbcupper
+_o__ismbcupper
+_ismbcupper_l
+_o__ismbcupper_l
+_ismbslead
+_o__ismbslead
+_ismbslead_l
+_o__ismbslead_l
+_ismbstrail
+_o__ismbstrail
+_ismbstrail_l
+_o__ismbstrail_l
+_mbbtype
+_o__mbbtype
+_mbbtype_l
+_o__mbbtype_l
+_mbcasemap DATA
+_mbccpy
+_o__mbccpy
+_mbccpy_l
+_o__mbccpy_l
+_mbccpy_s
+_o__mbccpy_s
+_mbccpy_s_l
+_o__mbccpy_s_l
+_mbcjistojms
+_o__mbcjistojms
+_mbcjistojms_l
+_o__mbcjistojms_l
+_mbcjmstojis
+_o__mbcjmstojis
+_mbcjmstojis_l
+_o__mbcjmstojis_l
+_mbclen
+_o__mbclen
+_mbclen_l
+_o__mbclen_l
+_mbctohira
+_o__mbctohira
+_mbctohira_l
+_o__mbctohira_l
+_mbctokata
+_o__mbctokata
+_mbctokata_l
+_o__mbctokata_l
+_mbctolower
+_o__mbctolower
+_mbctolower_l
+_o__mbctolower_l
+_mbctoupper
+_o__mbctoupper
+_mbctoupper_l
+_o__mbctoupper_l
+_mbsbtype
+_o__mbsbtype
+_mbsbtype_l
+_o__mbsbtype_l
+_mbscat_s
+_o__mbscat_s
+_mbscat_s_l
+_o__mbscat_s_l
+_mbschr_l
+_o__mbschr_l
+_mbscmp_l
+_o__mbscmp_l
+_mbscoll_l
+_o__mbscoll_l
+_mbscpy_s
+_o__mbscpy_s
+_mbscpy_s_l
+_o__mbscpy_s_l
+_mbscspn_l
+_o__mbscspn_l
+_mbsdec
+_o__mbsdec
+_mbsdec_l
+_o__mbsdec_l
+_mbsdup = _strdup
+_mbsicmp_l
+_o__mbsicmp_l
+_mbsicoll_l
+_o__mbsicoll_l
+_mbsinc_l
+_o__mbsinc_l
+_mbslen
+_o__mbslen
+_mbslen_l
+_o__mbslen_l
+_mbslwr
+_o__mbslwr
+_mbslwr_l
+_o__mbslwr_l
+_mbslwr_s_l
+_o__mbslwr_s_l
+_mbsnbcat
+_o__mbsnbcat
+_mbsnbcat_l
+_o__mbsnbcat_l
+_mbsnbcat_s
+_o__mbsnbcat_s
+_mbsnbcat_s_l
+_o__mbsnbcat_s_l
+_mbsnbcmp
+_o__mbsnbcmp
+_mbsnbcmp_l
+_o__mbsnbcmp_l
+_mbsnbcnt
+_o__mbsnbcnt
+_mbsnbcnt_l
+_o__mbsnbcnt_l
+_mbsnbcoll
+_o__mbsnbcoll
+_mbsnbcoll_l
+_o__mbsnbcoll_l
+_mbsnbcpy_l
+_o__mbsnbcpy_l
+_mbsnbcpy_s
+_o__mbsnbcpy_s
+_mbsnbcpy_s_l
+_o__mbsnbcpy_s_l
+_mbsnbicmp
+_o__mbsnbicmp
+_mbsnbicmp_l
+_o__mbsnbicmp_l
+_mbsnbicoll
+_o__mbsnbicoll
+_mbsnbicoll_l
+_o__mbsnbicoll_l
+_mbsnbset
+_o__mbsnbset
+_mbsnbset_l
+_o__mbsnbset_l
+_mbsnbset_s
+_o__mbsnbset_s
+_mbsnbset_s_l
+_o__mbsnbset_s_l
+_mbsncat
+_o__mbsncat
+_mbsncat_l
+_o__mbsncat_l
+_mbsncat_s
+_o__mbsncat_s
+_mbsncat_s_l
+_o__mbsncat_s_l
+_mbsnccnt
+_o__mbsnccnt
+_mbsnccnt_l
+_o__mbsnccnt_l
+_mbsncmp
+_o__mbsncmp
+_mbsncmp_l
+_o__mbsncmp_l
+_mbsncoll
+_o__mbsncoll
+_mbsncoll_l
+_o__mbsncoll_l
+_mbsncpy
+_o__mbsncpy
+_mbsncpy_l
+_o__mbsncpy_l
+_mbsncpy_s
+_o__mbsncpy_s
+_mbsncpy_s_l
+_o__mbsncpy_s_l
+_mbsnextc
+_o__mbsnextc
+_mbsnextc_l
+_o__mbsnextc_l
+_mbsnicmp
+_o__mbsnicmp
+_mbsnicmp_l
+_o__mbsnicmp_l
+_mbsnicoll
+_o__mbsnicoll
+_mbsnicoll_l
+_o__mbsnicoll_l
+_mbsninc
+_o__mbsninc
+_mbsninc_l
+_o__mbsninc_l
+_mbsnlen
+_o__mbsnlen
+_mbsnlen_l
+_o__mbsnlen_l
+_mbsnset
+_o__mbsnset
+_mbsnset_l
+_o__mbsnset_l
+_mbsnset_s
+_o__mbsnset_s
+_mbsnset_s_l
+_o__mbsnset_s_l
+_mbspbrk_l
+_o__mbspbrk_l
+_mbsrchr_l
+_o__mbsrchr_l
+_mbsrev_l
+_o__mbsrev_l
+_mbsset
+_o__mbsset
+_mbsset_l
+_o__mbsset_l
+_mbsset_s
+_o__mbsset_s
+_mbsset_s_l
+_o__mbsset_s_l
+_mbsspn_l
+_o__mbsspn_l
+_mbsspnp
+_o__mbsspnp
+_mbsspnp_l
+_o__mbsspnp_l
+_mbsstr_l
+_o__mbsstr_l
+_mbstok
+_o__mbstok
+_mbstok_l
+_o__mbstok_l
+_mbstok_s
+_o__mbstok_s
+_mbstok_s_l
+_o__mbstok_s_l
+_mbstrlen_l
+_o__mbstrlen_l
+_mbstrnlen
+_o__mbstrnlen
+_mbstrnlen_l
+_o__mbstrnlen_l
+_mbsupr
+_o__mbsupr
+_mbsupr_l
+_o__mbsupr_l
+_mbsupr_s_l
+_o__mbsupr_s_l
+isleadbyte
+_o_isleadbyte
+; M11 (D897): native run r3 of the OS twins probe applied, the last 17 twins
+; and the plain functions ucrtbase lacked. tmpnam_s's twins share the plain
+; functions' counter (one per width); the time names read the calling
+; state's LC_TIME locale; __std_type_info_name is guest-common's core, the
+; one vcruntime140 exports, and reads no CRT state (an alias twin); the
+; mbrtoc twins share the plain functions' internal states; _mbbtombc and
+; _mbctombb take code page 932's tables from r3. _ismbcspace now reads the
+; page (code page 932's ideographic space), so its twins are cores.
+_o_tmpnam_s
+_o__wtmpnam_s
+_Getdays
+_o__Getdays
+_Getmonths
+_o__Getmonths
+_Gettnames
+_o__Gettnames
+_Strftime
+_o__Strftime
+_W_Getdays
+_o__W_Getdays
+_W_Getmonths
+_o__W_Getmonths
+_W_Gettnames
+_o__W_Gettnames
+_Wcsftime
+_o__Wcsftime
+__std_type_info_name
+_o___std_type_info_name = __std_type_info_name
+_o_mbrtoc16
+_o_mbrtoc32
+_mbbtombc
+_o__mbbtombc
+_mbbtombc_l
+_o__mbbtombc_l
+_mbctombb
+_o__mbctombb
+_mbctombb_l
+_o__mbctombb_l
+_o__ismbcspace

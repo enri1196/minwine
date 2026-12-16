@@ -6,14 +6,15 @@
 //! In text mode (the default) writes turn LF into CR LF, and reads turn
 //! CR LF into LF and stop at Ctrl+Z, which ends a file (a device passes
 //! it on). A bad descriptor is an invalid parameter, then `EBADF`, as in
-//! UCRT.
+//! UCRT. The table is shared by both CRT states; each `_o_` twin reports
+//! its errors in the OS state (D154, D887; r3 of `m9_crtproc_probe`).
 
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 
 use guest_common::ptr::{self, GuestPtr, GuestSlice};
 use nt_types::abi::StartupInfoW;
 
-use crate::errno::{self, EBADF, EINVAL, EMFILE, ENOSPC};
+use crate::errno::{self, EBADF, EINVAL, EMFILE, ENOSPC, State};
 use crate::imports::{
     CloseHandle, FlushFileBuffers, GetFileType, GetLastError, GetStartupInfoW, GetStdHandle, ProcessHeap, ReadFile,
     SetFilePointerEx, WriteFile,
@@ -133,15 +134,20 @@ pub fn set_os_error_in(state: errno::State, os: u32) {
 /// The flags of `fd` if it is open; otherwise reports an invalid
 /// parameter and sets `EBADF`.
 pub fn check(fd: i32) -> Option<u32> {
+    check_in(State::App, fd)
+}
+
+/// [`check`] reporting in `st` (D154).
+pub fn check_in(st: State, fd: i32) -> Option<u32> {
     if fd < 0 || fd as usize >= MAX_FDS {
-        invalid::parameter();
-        errno::set(EBADF);
+        invalid::parameter_for(st);
+        errno::set_in(st, EBADF);
         return None;
     }
     let f = FDS[fd as usize].flags.load(Ordering::Acquire);
     if f & FOPEN == 0 {
-        invalid::parameter();
-        errno::set(EBADF);
+        invalid::parameter_for(st);
+        errno::set_in(st, EBADF);
         return None;
     }
     Some(f)
@@ -210,8 +216,8 @@ pub fn inherited(fd: usize) -> Option<crt::fdinherit::Entry> {
 }
 
 /// `WriteFile` of all `n` bytes at `buf`. Returns the bytes written, or
-/// `None` after recording the OS error.
-fn write_all(h: u64, buf: u64, n: u64) -> Option<u64> {
+/// `None` after recording the OS error in `st`.
+fn write_all(st: State, h: u64, buf: u64, n: u64) -> Option<u64> {
     let mut done = 0;
     while done < n {
         let chunk = (n - done).min(u64::from(u32::MAX >> 1)) as u32;
@@ -220,7 +226,7 @@ fn write_all(h: u64, buf: u64, n: u64) -> Option<u64> {
             if done > 0 {
                 return Some(done);
             }
-            set_os_error(GetLastError());
+            set_os_error_in(st, GetLastError());
             return None;
         }
         if written == 0 {
@@ -232,8 +238,8 @@ fn write_all(h: u64, buf: u64, n: u64) -> Option<u64> {
 }
 
 /// `_write` without the descriptor check. Returns the source bytes
-/// written, or -1.
-pub fn write_raw(fd: i32, buf: u64, n: u64) -> i64 {
+/// written, or -1 with the error in `st`.
+pub fn write_raw(st: State, fd: i32, buf: u64, n: u64) -> i64 {
     if n == 0 {
         return 0;
     }
@@ -243,15 +249,15 @@ pub fn write_raw(fd: i32, buf: u64, n: u64) -> i64 {
         SetFilePointerEx(h, 0, 0, 2);
     }
     if f & FTEXT == 0 {
-        return match write_all(h, buf, n) {
+        return match write_all(st, h, buf, n) {
             Some(0) => {
                 // Nothing written and no error: a full disk, unless a
                 // device swallowed a Ctrl+Z.
                 if f & FDEV != 0 && ptr::read_u8(buf) == CTRL_Z {
                     return 0;
                 }
-                errno::set(ENOSPC);
-                errno::State::App.doserrno().write(0);
+                errno::set_in(st, ENOSPC);
+                st.doserrno().write(0);
                 -1
             }
             Some(k) => k as i64,
@@ -275,7 +281,7 @@ pub fn write_raw(fd: i32, buf: u64, n: u64) -> i64 {
             k += 1;
             done += 1;
         }
-        match write_all(h, ptr::addr_of(&mut out), k as u64) {
+        match write_all(st, h, ptr::addr_of(&mut out), k as u64) {
             Some(w) if w as usize == k => {}
             Some(_) => {
                 // A short write: count the source bytes that went out.
@@ -287,20 +293,24 @@ pub fn write_raw(fd: i32, buf: u64, n: u64) -> i64 {
     n as i64
 }
 
-/// `int _write(int fd, const void *buffer, unsigned count)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _write(fd: i32, buffer: u64, count: u32) -> i32 {
-    if check(fd).is_none() {
+twin! {
+    /// `int _write(int fd, const void *buffer, unsigned count)`
+    _write, _o__write => write_in(fd: i32, buffer: u64, count: u32) -> i32
+}
+
+fn write_in(st: State, fd: i32, buffer: u64, count: u32) -> i32 {
+    if check_in(st, fd).is_none() {
         return -1;
     }
     if count > 0 && buffer == 0 {
-        return invalid::fail(-1);
+        return invalid::fail_in(st, -1);
     }
-    write_raw(fd, buffer, u64::from(count)) as i32
+    write_raw(st, fd, buffer, u64::from(count)) as i32
 }
 
 /// `ReadFile` into `buf`; `Some(0)` at the end (a broken pipe ends a pipe).
-fn read_some(fd: i32, buf: u64, n: u32) -> Option<u32> {
+/// An error is recorded in `st`.
+fn read_some(st: State, fd: i32, buf: u64, n: u32) -> Option<u32> {
     let mut got: u32 = 0;
     if ReadFile(handle(fd), buf, n, ptr::addr_of(&mut got), 0) == 0 {
         let e = GetLastError();
@@ -308,19 +318,19 @@ fn read_some(fd: i32, buf: u64, n: u32) -> Option<u32> {
             return Some(0);
         }
         if e == 5 {
-            errno::set(EBADF);
-            errno::State::App.doserrno().write(e);
+            errno::set_in(st, EBADF);
+            st.doserrno().write(e);
             return None;
         }
-        set_os_error(e);
+        set_os_error_in(st, e);
         return None;
     }
     Some(got)
 }
 
 /// `_read` without the descriptor check. Returns the bytes stored, 0 at
-/// the end, or -1.
-pub fn read_raw(fd: i32, buf: u64, n: u32) -> i32 {
+/// the end, or -1 with the error in `st`.
+pub fn read_raw(st: State, fd: i32, buf: u64, n: u32) -> i32 {
     if n == 0 {
         return 0;
     }
@@ -336,7 +346,7 @@ pub fn read_raw(fd: i32, buf: u64, n: u32) -> i32 {
         have = 1;
     }
     if have < n {
-        match read_some(fd, buf + u64::from(have), n - have) {
+        match read_some(st, fd, buf + u64::from(have), n - have) {
             Some(k) => have += k,
             None => return -1,
         }
@@ -394,7 +404,7 @@ pub fn read_raw(fd: i32, buf: u64, n: u32) -> i32 {
             // A CR at the end of the data: look at the next byte.
             i += 1;
             let mut next: u8 = 0;
-            match read_some(fd, ptr::addr_of(&mut next), 1) {
+            match read_some(st, fd, ptr::addr_of(&mut next), 1) {
                 Some(1) if next == b'\n' => win[k] = b'\n',
                 Some(1) => {
                     win[k] = b'\r';
@@ -418,30 +428,37 @@ pub fn read_raw(fd: i32, buf: u64, n: u32) -> i32 {
     w as i32
 }
 
-/// `int _read(int fd, void *buffer, unsigned count)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _read(fd: i32, buffer: u64, count: u32) -> i32 {
-    if check(fd).is_none() {
+twin! {
+    /// `int _read(int fd, void *buffer, unsigned count)`
+    _read, _o__read => read_in(fd: i32, buffer: u64, count: u32) -> i32
+}
+
+fn read_in(st: State, fd: i32, buffer: u64, count: u32) -> i32 {
+    if check_in(st, fd).is_none() {
         return -1;
     }
     if count > i32::MAX as u32 || (count > 0 && buffer == 0) {
-        return invalid::fail(-1);
+        return invalid::fail_in(st, -1);
     }
-    read_raw(fd, buffer, count)
+    read_raw(st, fd, buffer, count)
 }
 
-/// `__int64 _lseeki64(int fd, __int64 offset, int origin)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _lseeki64(fd: i32, offset: i64, origin: i32) -> i64 {
-    if check(fd).is_none() {
+twin! {
+    /// `__int64 _lseeki64(int fd, __int64 offset, int origin)`
+    _lseeki64, _o__lseeki64 => lseeki64_in(fd: i32, offset: i64, origin: i32) -> i64
+}
+
+/// [`_lseeki64`] reporting in `st` (D154).
+pub fn lseeki64_in(st: State, fd: i32, offset: i64, origin: i32) -> i64 {
+    if check_in(st, fd).is_none() {
         return -1;
     }
     if !(0..=2).contains(&origin) {
-        return invalid::fail(-1);
+        return invalid::fail_in(st, -1);
     }
     let mut pos: i64 = 0;
     if SetFilePointerEx(handle(fd), offset, ptr::addr_of(&mut pos), origin as u32) == 0 {
-        set_os_error(GetLastError());
+        set_os_error_in(st, GetLastError());
         return -1;
     }
     set_flags(fd, flags(fd) & !FEOFLAG);
@@ -452,43 +469,109 @@ pub extern "C" fn _lseeki64(fd: i32, offset: i64, origin: i32) -> i64 {
 /// `__int64 _telli64(int fd)` (D796): `_lseeki64(fd, 0, SEEK_CUR)` (Learn
 /// "_tell, _telli64": the position, or -1 with `EBADF` for a bad
 /// descriptor after the invalid-parameter handler).
-#[unsafe(no_mangle)]
-pub extern "C" fn _telli64(fd: i32) -> i64 {
-    _lseeki64(fd, 0, 1)
+fn telli64_in(st: State, fd: i32) -> i64 {
+    lseeki64_in(st, fd, 0, 1)
+}
+
+twin! {
+    /// `__int64 _telli64(int fd)`: see [`telli64_in`].
+    _telli64, _o__telli64 => telli64_in(fd: i32) -> i64
 }
 
 /// `__int64 _filelengthi64(int fd)` (D796): the end's offset, the position
 /// put back (Learn "_filelength, _filelengthi64": a bad descriptor is an
 /// invalid parameter, -1 with `EBADF`).
-#[unsafe(no_mangle)]
-pub extern "C" fn _filelengthi64(fd: i32) -> i64 {
-    let here = _lseeki64(fd, 0, 1);
+fn filelengthi64_in(st: State, fd: i32) -> i64 {
+    let here = lseeki64_in(st, fd, 0, 1);
     if here < 0 {
         return -1;
     }
-    let end = _lseeki64(fd, 0, 2);
+    let end = lseeki64_in(st, fd, 0, 2);
     if end != here {
-        _lseeki64(fd, here, 0);
+        lseeki64_in(st, fd, here, 0);
     }
     end
 }
 
-/// `long _lseek(int fd, long offset, int origin)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _lseek(fd: i32, offset: i32, origin: i32) -> i32 {
-    let r = _lseeki64(fd, i64::from(offset), origin);
+twin! {
+    /// `__int64 _filelengthi64(int fd)`: see [`filelengthi64_in`].
+    _filelengthi64, _o__filelengthi64 => filelengthi64_in(fd: i32) -> i64
+}
+
+/// `long _filelength(int fd)` (D893): [`filelengthi64_in`]; a length
+/// above `LONG_MAX` is -1 with `EINVAL` (inferred, as `_lseek`'s result).
+fn filelength_in(st: State, fd: i32) -> i32 {
+    let r = filelengthi64_in(st, fd);
     if r > i64::from(i32::MAX) {
-        errno::set(EINVAL);
+        errno::set_in(st, EINVAL);
         return -1;
     }
     r as i32
 }
 
-/// `int _close(int fd)`: stdout and stderr sharing one handle leave it
-/// open for the other.
-#[unsafe(no_mangle)]
-pub extern "C" fn _close(fd: i32) -> i32 {
-    if check(fd).is_none() {
+twin! {
+    /// `long _filelength(int fd)`: see [`filelength_in`].
+    _filelength, _o__filelength => filelength_in(fd: i32) -> i32
+}
+
+/// `long _tell(int fd)` (D893): `_lseek(fd, 0, SEEK_CUR)` (Learn "_tell,
+/// _telli64").
+fn tell_in(st: State, fd: i32) -> i32 {
+    lseek_in(st, fd, 0, 1)
+}
+
+twin! {
+    /// `long _tell(int fd)`: see [`tell_in`].
+    _tell, _o__tell => tell_in(fd: i32) -> i32
+}
+
+/// `int _eof(int fd)` (D893, Learn "_eof"): 1 when the position is the
+/// end of the file, 0 when it is not, -1 on an error; a bad descriptor is
+/// an invalid parameter with `EBADF`. The position is put back, and the
+/// descriptor's flags are not touched.
+fn eof_in(st: State, fd: i32) -> i32 {
+    if check_in(st, fd).is_none() {
+        return -1;
+    }
+    let h = handle(fd);
+    let (mut here, mut end) = (0i64, 0i64);
+    if SetFilePointerEx(h, 0, ptr::addr_of(&mut here), 1) == 0 || SetFilePointerEx(h, 0, ptr::addr_of(&mut end), 2) == 0
+    {
+        set_os_error_in(st, GetLastError());
+        return -1;
+    }
+    SetFilePointerEx(h, here, 0, 0);
+    i32::from(here == end)
+}
+
+twin! {
+    /// `int _eof(int fd)`: see [`eof_in`].
+    _eof, _o__eof => eof_in(fd: i32) -> i32
+}
+
+fn lseek_in(st: State, fd: i32, offset: i32, origin: i32) -> i32 {
+    let r = lseeki64_in(st, fd, i64::from(offset), origin);
+    if r > i64::from(i32::MAX) {
+        errno::set_in(st, EINVAL);
+        return -1;
+    }
+    r as i32
+}
+
+twin! {
+    /// `long _lseek(int fd, long offset, int origin)`
+    _lseek, _o__lseek => lseek_in(fd: i32, offset: i32, origin: i32) -> i32
+}
+
+twin! {
+    /// `int _close(int fd)`: stdout and stderr sharing one handle leave it
+    /// open for the other.
+    _close, _o__close => close_in(fd: i32) -> i32
+}
+
+/// [`_close`] reporting in `st` (D154).
+pub fn close_in(st: State, fd: i32) -> i32 {
+    if check_in(st, fd).is_none() {
         return -1;
     }
     let h = handle(fd);
@@ -503,24 +586,25 @@ pub extern "C" fn _close(fd: i32) -> i32 {
     FDS[fd as usize].handle.store(0, Ordering::Release);
     set_flags(fd, 0);
     if !ok {
-        set_os_error(e);
+        set_os_error_in(st, e);
         return -1;
     }
     0
 }
 
-/// `intptr_t _get_osfhandle(int fd)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _get_osfhandle(fd: i32) -> u64 {
-    if check(fd).is_none() {
+fn get_osfhandle_in(st: State, fd: i32) -> u64 {
+    if check_in(st, fd).is_none() {
         return INVALID_HANDLE;
     }
     handle(fd)
 }
 
-/// `int _open_osfhandle(intptr_t handle, int flags)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _open_osfhandle(h: u64, oflags: i32) -> i32 {
+twin! {
+    /// `intptr_t _get_osfhandle(int fd)`
+    _get_osfhandle, _o__get_osfhandle => get_osfhandle_in(fd: i32) -> u64
+}
+
+fn open_osfhandle_in(st: State, h: u64, oflags: i32) -> i32 {
     let kind = type_flags(h);
     let mut f = kind;
     if oflags & O_APPEND != 0 {
@@ -529,33 +613,46 @@ pub extern "C" fn _open_osfhandle(h: u64, oflags: i32) -> i32 {
     if oflags & O_NOINHERIT != 0 {
         f |= FNOINHERIT;
     }
-    if oflags & O_BINARY == 0 && (oflags & O_TEXT != 0 || crate::startup::fmode() & O_BINARY == 0) {
+    if oflags & O_BINARY == 0 && (oflags & O_TEXT != 0 || crate::startup::fmode_in(st) & O_BINARY == 0) {
         f |= FTEXT;
     }
-    allocate(h, f)
+    allocate_in(st, h, f)
 }
 
-/// `int _isatty(int fd)`: the device bit (0x40) for a character device.
-#[unsafe(no_mangle)]
-pub extern "C" fn _isatty(fd: i32) -> i32 {
+twin! {
+    /// `int _open_osfhandle(intptr_t handle, int flags)`: neither text nor
+    /// binary asked for takes the state's `_fmode`, the twin the OS
+    /// state's own (D888); `EMFILE` in the state.
+    _open_osfhandle, _o__open_osfhandle => open_osfhandle_in(h: u64, oflags: i32) -> i32
+}
+
+fn isatty_in(st: State, fd: i32) -> i32 {
     if fd < 0 || fd as usize >= MAX_FDS {
-        invalid::parameter();
-        errno::set(EBADF);
+        invalid::parameter_for(st);
+        errno::set_in(st, EBADF);
         return 0;
     }
     (flags(fd) & FOPEN != 0 && flags(fd) & FDEV != 0) as i32 * FDEV as i32
 }
 
-/// `int _setmode(int fd, int mode)`: returns the previous mode.
-#[unsafe(no_mangle)]
-pub extern "C" fn _setmode(fd: i32, mode: i32) -> i32 {
-    let Some(f) = check(fd) else { return -1 };
+twin! {
+    /// `int _isatty(int fd)`: the device bit (0x40) for a character device.
+    _isatty, _o__isatty => isatty_in(fd: i32) -> i32
+}
+
+twin! {
+    /// `int _setmode(int fd, int mode)`: returns the previous mode.
+    _setmode, _o__setmode => setmode_in(fd: i32, mode: i32) -> i32
+}
+
+fn setmode_in(st: State, fd: i32, mode: i32) -> i32 {
+    let Some(f) = check_in(st, fd) else { return -1 };
     if ![O_TEXT, O_BINARY, O_WTEXT, O_U8TEXT, O_U16TEXT].contains(&mode) {
-        return invalid::fail(-1);
+        return invalid::fail_in(st, -1);
     }
     if mode & (O_WTEXT | O_U8TEXT | O_U16TEXT) != 0 {
         // Unicode text modes come when a program needs them (D105).
-        errno::set(EINVAL);
+        errno::set_in(st, EINVAL);
         return -1;
     }
     let old = if f & FTEXT != 0 { O_TEXT } else { O_BINARY };
@@ -563,16 +660,19 @@ pub extern "C" fn _setmode(fd: i32, mode: i32) -> i32 {
     old
 }
 
-/// `int _commit(int fd)`
-#[unsafe(no_mangle)]
-pub extern "C" fn _commit(fd: i32) -> i32 {
-    if check(fd).is_none() {
+twin! {
+    /// `int _commit(int fd)`
+    _commit, _o__commit => commit_in(fd: i32) -> i32
+}
+
+fn commit_in(st: State, fd: i32) -> i32 {
+    if check_in(st, fd).is_none() {
         return -1;
     }
     if FlushFileBuffers(handle(fd)) == 0 {
         let e = GetLastError();
-        errno::State::App.doserrno().write(e);
-        errno::set(EBADF);
+        st.doserrno().write(e);
+        errno::set_in(st, EBADF);
         return -1;
     }
     0

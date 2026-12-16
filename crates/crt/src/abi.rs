@@ -207,6 +207,292 @@ pub struct Utimbuf64 {
 
 assert_layout!(Utimbuf64, size = 16, { actime: 0, modtime: 8 });
 
+/// `struct _stat32i64` (`sys/stat.h`): `_stat64` with 32-bit times. ucrtbase
+/// `fsops.rs` `_stat32i64` writes it whole (D892).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Stat32i64 {
+    pub dev: u32,
+    pub ino: u16,
+    pub mode: u16,
+    pub nlink: i16,
+    pub uid: i16,
+    pub gid: i16,
+    /// The hole before `st_rdev`; zero.
+    pub _pad0: u16,
+    pub rdev: u32,
+    /// The hole before `st_size`; zero.
+    pub _pad1: u32,
+    pub size: i64,
+    pub atime: i32,
+    pub mtime: i32,
+    pub ctime: i32,
+    /// The tail to the 8-byte alignment; zero.
+    pub _pad2: u32,
+}
+
+assert_layout!(Stat32i64, size = 48, {
+    dev: 0, ino: 4, mode: 6, nlink: 8, uid: 10, gid: 12, _pad0: 14, rdev: 16, _pad1: 20,
+    size: 24, atime: 32, mtime: 36, ctime: 40, _pad2: 44,
+});
+
+/// `struct __timeb64` (`sys/timeb.h`): `time`, `millitm`, `timezone` (minutes
+/// west of UTC), `dstflag`. ucrtbase `time.rs` `_ftime64` writes it whole
+/// (D892).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Timeb64 {
+    pub time: i64,
+    pub millitm: u16,
+    pub timezone: i16,
+    pub dstflag: i16,
+    /// The tail to the 8-byte alignment; zero.
+    pub _pad0: u16,
+}
+
+assert_layout!(Timeb64, size = 16, { time: 0, millitm: 8, timezone: 10, dstflag: 12, _pad0: 14 });
+
+// D893: the 32-bit-time and wide layouts of slice 3 group 2, from the CRT
+// headers (`sys/stat.h`, `sys/timeb.h`, `sys/utime.h`, `corecrt_io.h`,
+// `corecrt_wio.h`, `direct.h`, `time.h`). ucrtbase writes each whole,
+// except the `_finddata*` families, which `fsops.rs` writes field by field
+// as it writes [`Finddata64i32`].
+
+/// `struct _stat32` (`sys/stat.h`): 32-bit times and a 32-bit `st_size`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Stat32 {
+    pub dev: u32,
+    pub ino: u16,
+    pub mode: u16,
+    pub nlink: i16,
+    pub uid: i16,
+    pub gid: i16,
+    /// The hole before `st_rdev`; zero.
+    pub _pad0: u16,
+    pub rdev: u32,
+    pub size: i32,
+    pub atime: i32,
+    pub mtime: i32,
+    pub ctime: i32,
+}
+
+assert_layout!(Stat32, size = 36, {
+    dev: 0, ino: 4, mode: 6, nlink: 8, uid: 10, gid: 12, _pad0: 14, rdev: 16, size: 20,
+    atime: 24, mtime: 28, ctime: 32,
+});
+
+/// `struct __timeb32` (`sys/timeb.h`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Timeb32 {
+    pub time: i32,
+    pub millitm: u16,
+    pub timezone: i16,
+    pub dstflag: i16,
+    /// The tail to the 4-byte alignment; zero.
+    pub _pad0: u16,
+}
+
+assert_layout!(Timeb32, size = 12, { time: 0, millitm: 4, timezone: 6, dstflag: 8, _pad0: 10 });
+
+/// `struct __utimbuf32` (`sys/utime.h`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Utimbuf32 {
+    pub actime: i32,
+    pub modtime: i32,
+}
+
+assert_layout!(Utimbuf32, size = 8, { actime: 0, modtime: 4 });
+
+/// `struct _timespec64` (`time.h`): `tv_sec`, then a `long` `tv_nsec`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Timespec64 {
+    pub sec: i64,
+    pub nsec: i32,
+    /// The tail to the 8-byte alignment; zero.
+    pub _pad0: u32,
+}
+
+assert_layout!(Timespec64, size = 16, { sec: 0, nsec: 8, _pad0: 12 });
+
+/// `struct _timespec32` (`time.h`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Timespec32 {
+    pub sec: i32,
+    pub nsec: i32,
+}
+
+assert_layout!(Timespec32, size = 8, { sec: 0, nsec: 4 });
+
+/// `struct _diskfree_t` (`direct.h`): four `unsigned`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Diskfree {
+    pub total_clusters: u32,
+    pub avail_clusters: u32,
+    pub sectors_per_cluster: u32,
+    pub bytes_per_sector: u32,
+}
+
+assert_layout!(Diskfree, size = 16, {
+    total_clusters: 0, avail_clusters: 4, sectors_per_cluster: 8, bytes_per_sector: 12,
+});
+
+/// `struct _finddata32_t` (`corecrt_io.h`): 32-bit times and size.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Finddata32 {
+    pub attrib: u32,
+    pub time_create: i32,
+    pub time_access: i32,
+    pub time_write: i32,
+    pub size: u32,
+    pub name: [u8; 260],
+}
+
+assert_layout!(Finddata32, size = 280, {
+    attrib: 0, time_create: 4, time_access: 8, time_write: 12, size: 16, name: 20,
+});
+
+/// `struct _finddata32i64_t` (`corecrt_io.h`): 32-bit times, 64-bit size.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Finddata32i64 {
+    pub attrib: u32,
+    pub time_create: i32,
+    pub time_access: i32,
+    pub time_write: i32,
+    pub size: i64,
+    pub name: [u8; 260],
+    /// The tail to the 8-byte alignment; never written.
+    pub _pad0: [u8; 4],
+}
+
+assert_layout!(Finddata32i64, size = 288, {
+    attrib: 0, time_create: 4, time_access: 8, time_write: 12, size: 16, name: 24, _pad0: 284,
+});
+
+/// `struct __finddata64_t` (`corecrt_io.h`): 64-bit times and size.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Finddata64 {
+    pub attrib: u32,
+    /// The hole before `time_create`; never written.
+    pub _pad0: u32,
+    pub time_create: i64,
+    pub time_access: i64,
+    pub time_write: i64,
+    pub size: i64,
+    pub name: [u8; 260],
+    /// The tail to the 8-byte alignment; never written.
+    pub _pad1: [u8; 4],
+}
+
+assert_layout!(Finddata64, size = 304, {
+    attrib: 0, _pad0: 4, time_create: 8, time_access: 16, time_write: 24, size: 32, name: 40, _pad1: 300,
+});
+
+/// `struct _wfinddata32_t` (`corecrt_wio.h`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Wfinddata32 {
+    pub attrib: u32,
+    pub time_create: i32,
+    pub time_access: i32,
+    pub time_write: i32,
+    pub size: u32,
+    pub name: [u16; 260],
+}
+
+assert_layout!(Wfinddata32, size = 540, {
+    attrib: 0, time_create: 4, time_access: 8, time_write: 12, size: 16, name: 20,
+});
+
+/// `struct _wfinddata32i64_t` (`corecrt_wio.h`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Wfinddata32i64 {
+    pub attrib: u32,
+    pub time_create: i32,
+    pub time_access: i32,
+    pub time_write: i32,
+    pub size: i64,
+    pub name: [u16; 260],
+}
+
+assert_layout!(Wfinddata32i64, size = 544, {
+    attrib: 0, time_create: 4, time_access: 8, time_write: 12, size: 16, name: 24,
+});
+
+/// `struct _wfinddata64_t` (`corecrt_wio.h`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Wfinddata64 {
+    pub attrib: u32,
+    /// The hole before `time_create`; never written.
+    pub _pad0: u32,
+    pub time_create: i64,
+    pub time_access: i64,
+    pub time_write: i64,
+    pub size: i64,
+    pub name: [u16; 260],
+}
+
+assert_layout!(Wfinddata64, size = 560, {
+    attrib: 0, _pad0: 4, time_create: 8, time_access: 16, time_write: 24, size: 32, name: 40,
+});
+
+/// `struct _wfinddata64i32_t` (`corecrt_wio.h`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Wfinddata64i32 {
+    pub attrib: u32,
+    /// The hole before `time_create`; never written.
+    pub _pad0: u32,
+    pub time_create: i64,
+    pub time_access: i64,
+    pub time_write: i64,
+    pub size: u32,
+    pub name: [u16; 260],
+    /// The tail to the 8-byte alignment; never written.
+    pub _pad1: [u8; 4],
+}
+
+assert_layout!(Wfinddata64i32, size = 560, {
+    attrib: 0, _pad0: 4, time_create: 8, time_access: 16, time_write: 24, size: 32, name: 36, _pad1: 556,
+});
+
+/// minwine's `_locale_t` block (D892), one process-heap block that
+/// `_create_locale` returns and `_free_locale` frees:
+/// - `locinfo`, `mbcinfo`: `__crt_locale_pointers` (`corecrt.h`), what a
+///   `_locale_t` points to. `locinfo` points at `pctype` below; `mbcinfo` is
+///   NULL (no header inline function reads it);
+/// - `pctype`, `mb_cur_max`, `lc_codepage`: `__crt_locale_data_public`
+///   (`corecrt.h`), the part of the locale data the SDK's inline ctype
+///   functions (`_chvalidchk_l`, `_ischartype_l`) read: the `__pctype_func`
+///   table of the `LC_CTYPE` code page, `MB_CUR_MAX` and the code page;
+/// - `state`: minwine's five categories, a `crate::locale::State`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LocaleObject {
+    pub locinfo: u64,
+    pub mbcinfo: u64,
+    pub pctype: u64,
+    pub mb_cur_max: i32,
+    pub lc_codepage: u32,
+    pub state: u32,
+    /// The tail to the 8-byte alignment; zero.
+    pub _pad0: u32,
+}
+
+assert_layout!(LocaleObject, size = 40, {
+    locinfo: 0, mbcinfo: 8, pctype: 16, mb_cur_max: 24, lc_codepage: 28, state: 32, _pad0: 36,
+});
+
 /// `struct lconv` (`locale.h`), with the eight `wchar_t *` of the Windows 7
 /// and later CRTs, msvcrt's included (D177):
 /// - `narrow`: `decimal_point`, `thousands_sep`, `grouping`,

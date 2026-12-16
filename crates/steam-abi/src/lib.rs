@@ -355,6 +355,12 @@ pub fn parse_app_id(text: &[u8]) -> Option<u32> {
 /// The guest `steam.exe` helper's rules (D837), kept here so the host tests
 /// them.
 pub mod helper {
+    /// `HKCU\<STEAM_KEY>`: the client's own key, which the Windows installer
+    /// makes and which is not volatile. The helper creates it before
+    /// [`ACTIVE_PROCESS_KEY`]: a volatile key's missing parents are created
+    /// volatile, and a volatile parent refuses the stable `Apps` key below
+    /// it (`ERROR_CHILD_MUST_BE_VOLATILE`, D900).
+    pub const STEAM_KEY: &str = r"Software\Valve\Steam";
     /// `HKCU\<ACTIVE_PROCESS_KEY>`: the running client's key, which a
     /// game's `steam_api64.dll` reads (D787 §3). It is volatile: it names a
     /// process.
@@ -370,6 +376,34 @@ pub mod helper {
     /// The helper's exit code when its command line names no program or
     /// the program could not be started; it logs why.
     pub const EXIT_FAILED: u32 = 1;
+
+    /// The signs of a running client a game may look for, which the helper
+    /// holds while the game runs (D900): two named events, a hidden window
+    /// of the client's popup class, and the game's `Apps` key.
+    pub const EVENTS: [&str; 2] = ["Steam3Master_SharedMemLock", r"Global\Valve_SteamIPC_Class"];
+    pub const WINDOW_CLASS: &str = "vguiPopupWindow";
+    pub const WINDOW_TITLE: &str = "Steam";
+    /// `HKCU\<APPS_KEY>\<app id>`, and its values.
+    pub const APPS_KEY: &str = r"Software\Valve\Steam\Apps";
+    pub const INSTALLED: &str = "Installed";
+    pub const RUNNING: &str = "Running";
+    pub const UPDATING: &str = "Updating";
+
+    /// `v` in decimal, in `out`: the name of an app's key under
+    /// [`APPS_KEY`].
+    pub fn decimal(v: u32, out: &mut [u8; 10]) -> &str {
+        let mut n = 0;
+        let mut x = v;
+        loop {
+            out[9 - n] = b'0' + (x % 10) as u8;
+            n += 1;
+            x /= 10;
+            if x == 0 {
+                break;
+            }
+        }
+        core::str::from_utf8(&out[10 - n..]).unwrap_or("0")
+    }
 
     /// Where the game's command line starts in the helper's own: after its
     /// first token and the blanks that follow it. The first token is read
@@ -425,6 +459,14 @@ mod tests {
         assert_eq!(rest(r#""unterminated quote"#), "");
         assert_eq!(rest(""), "");
         assert_eq!(helper::child_command_line(&[u16::from(b'a'), 0, u16::from(b'b')]), 1, "stops at a NUL");
+    }
+
+    /// D900: an app's key under `Apps` is its id in decimal.
+    #[test]
+    fn app_keys_are_decimal() {
+        for (v, s) in [(0, "0"), (7, "7"), (480, "480"), (1_903_340, "1903340"), (u32::MAX, "4294967295")] {
+            assert_eq!(helper::decimal(v, &mut [0; 10]), s);
+        }
     }
 
     #[test]

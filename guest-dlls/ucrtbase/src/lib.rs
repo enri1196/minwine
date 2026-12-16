@@ -12,7 +12,8 @@
 //! - [`signal`]: `signal`, `raise`, `_seh_filter_exe`, `_seh_filter_dll`;
 //! - [`process`]: spawn, exec, `_cwait`, `_pipe` and the module helpers
 //!   (D674 to D676);
-//! - [`string`]: strings, memory and character classes;
+//! - [`string`]: strings, memory and character classes; [`mbcs`]: the
+//!   multibyte-code-page functions (D896);
 //! - [`convert`]: `strtol`, `strtod`, `atoi`, `_itoa`;
 //! - [`conio`]: console input and output without stdio (D656);
 //! - [`locale`]: D107 locales, per-thread state and conversions; [`time`]: UTC clock.
@@ -25,6 +26,45 @@
 #![allow(non_snake_case)]
 
 extern crate alloc;
+
+/// A plain export and its OS-mode twin over one core that takes the CRT
+/// state first (D154, D887): the plain name passes `State::App`, the twin
+/// `State::Os`. The core is the only body, so the two cannot drift apart.
+macro_rules! twin {
+    ($(#[$m:meta])* $name:ident, $o_name:ident => $core:ident($($a:ident: $t:ty),* $(,)?) $(-> $r:ty)?) => {
+        $(#[$m])*
+        #[unsafe(no_mangle)]
+        pub extern "C" fn $name($($a: $t),*) $(-> $r)? {
+            $core($crate::errno::State::App $(, $a)*)
+        }
+
+        #[doc = concat!("`", stringify!($name), "`'s OS-mode twin: the OS CRT state (D154, D887).")]
+        #[unsafe(no_mangle)]
+        pub extern "C" fn $o_name($($a: $t),*) $(-> $r)? {
+            $core($crate::errno::State::Os $(, $a)*)
+        }
+    };
+}
+
+/// A `_l` export and its OS-mode twin over a core that reads no locale
+/// (D889, D895): the plain function's own core, the `_locale_t` (the last
+/// argument) not read. The plain name passes `State::App`, the twin
+/// `State::Os`, for the `errno` and handler a failure reports through.
+macro_rules! twin_l {
+    ($(#[$m:meta])* $name:ident, $o_name:ident => $core:ident($($a:ident: $t:ty),* $(,)?) $(-> $r:ty)?) => {
+        $(#[$m])*
+        #[unsafe(no_mangle)]
+        pub extern "C" fn $name($($a: $t,)* _locale: u64) $(-> $r)? {
+            $core($crate::errno::State::App $(, $a)*)
+        }
+
+        #[doc = concat!("`", stringify!($name), "`'s OS-mode twin: the OS CRT state (D154, D895).")]
+        #[unsafe(no_mangle)]
+        pub extern "C" fn $o_name($($a: $t,)* _locale: u64) $(-> $r)? {
+            $core($crate::errno::State::Os $(, $a)*)
+        }
+    };
+}
 
 pub mod aligned;
 pub mod conio;
@@ -40,6 +80,7 @@ pub mod invalid;
 pub mod locale;
 pub mod lowio;
 pub mod math;
+pub mod mbcs;
 pub mod printf;
 pub mod process;
 mod ptr;
@@ -66,8 +107,8 @@ const DLL_PROCESS_DETACH: u32 = 0;
 const DLL_PROCESS_ATTACH: u32 = 1;
 
 /// ucrtbase's entry point: the heap, per-thread data, descriptors and
-/// streams at attach (D104); a final flush at detach unless an exit path
-/// that must not flush ran.
+/// streams at attach (D104); a final flush at detach, whichever exit path
+/// led to it (D891).
 extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 {
     match reason {
         DLL_PROCESS_ATTACH => {
@@ -84,8 +125,9 @@ extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 
             conio::init();
             locale::init();
             string::init();
+            mbcs::init();
         }
-        DLL_PROCESS_DETACH if exit::flush_at_detach() => {
+        DLL_PROCESS_DETACH => {
             stdio::flush_all();
         }
         _ => {}

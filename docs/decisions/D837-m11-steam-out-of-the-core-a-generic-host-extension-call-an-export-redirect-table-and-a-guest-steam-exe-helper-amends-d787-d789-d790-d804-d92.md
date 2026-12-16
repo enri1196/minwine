@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-12
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D900
 - **Superseded by:** —
 
 The core holds no Steam code any more. nt-types, nt-abi, nt-layer, runtime,

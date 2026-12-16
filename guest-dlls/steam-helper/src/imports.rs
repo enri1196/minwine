@@ -1,6 +1,6 @@
-//! Functions imported from our kernelbase.dll, through the import library
-//! guest-build generates from its `exports.def`. steam.exe imports nothing
-//! else.
+//! Functions imported from our kernelbase.dll and user32.dll, through the
+//! import libraries guest-build generates from their `exports.def`.
+//! steam.exe imports nothing else.
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetCommandLineW() -> u64;
@@ -35,4 +35,17 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     ) -> u32;
     fn RegSetValueExW(hkey: u64, name: u64, reserved: u32, kind: u32, data: u64, size: u32) -> u32;
     fn RegCloseKey(hkey: u64) -> u32;
+    fn GetEnvironmentVariableW(name: u64, out: u64, size: u32) -> u32;
+    fn CreateEventW(attributes: u64, manual: u32, initial: u32, name: u64) -> u64;
+    fn SetEvent(handle: u64) -> u32;
+    fn CreateThread(attributes: u64, stack: u64, start: u64, param: u64, flags: u32, tid: u64) -> u64;
+}
+
+guest_common::imports! { "minwine_user32", raw_user32;
+    fn RegisterClassExW(class: u64) -> u16;
+    fn CreateWindowExW(ex: u32, class: u64, title: u64, style: u32, x: i32, y: i32, cx: i32, cy: i32, parent: u64, menu: u64, instance: u64, param: u64) -> u64;
+    fn DefWindowProcW(hwnd: u64, msg: u32, wp: u64, lp: u64) -> u64;
+    fn GetMessageW(msg: u64, hwnd: u64, min: u32, max: u32) -> i32;
+    fn TranslateMessage(msg: u64) -> u32;
+    fn DispatchMessageW(msg: u64) -> u64;
 }

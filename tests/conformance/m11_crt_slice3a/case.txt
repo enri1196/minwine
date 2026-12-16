@@ -1,0 +1,14 @@
+# M11, D892 (tests/guest-progs/m11_crt_slice3a.c): the 22 plain ucrtbase
+# functions slice 3 group 1 of the OS twins added with their twins: rename,
+# _stat64i32, _stat32i64, _fstat64i32, _wtoi64, _heapchk, _ftime64,
+# _getcwd, _creat, _create_locale, _free_locale, _strtod_l, _strtof_l,
+# _strtol_l, _chsize, _wsopen_dispatch, _wgetdcwd,
+# __std_type_info_destroy_list, _itow, _mbstrlen and _memicmp, each against
+# Learn (_purecall only in the learn case). Golden from Wine 11.23: the
+# checks where Wine departs from Learn (the invalid-parameter handler and
+# NULL arguments, _wtoi64's saturation, the public _locale_t data,
+# _purecall's SIGABRT; D892) run only in m11_crt_slice3a_learn.
+exe = m11_crt_slice3a.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display

@@ -1,0 +1,84 @@
+observe probe-work-directory yes
+observe begin-control 
+observe control-written yes
+observe control-load yes 0
+observe control-load-head file
+observe control-load-region size=0x2000 protect=0x2 type-image=yes
+observe control-load-b file
+observe control-view 0x0 map=0x40000003
+observe control-view-head file
+observe control-view-region size=0x2000 protect=0x2 type-image=yes
+observe control-view-b file
+observe control-removed yes
+observe begin-in-page 
+observe in-page-written yes
+observe in-page-load yes 0
+observe in-page-load-head file
+observe in-page-load-tail file
+observe in-page-load-region size=0x2000 protect=0x2 type-image=yes
+observe in-page-load-b file
+observe in-page-view 0x0 map=0x40000003
+observe in-page-view-head file
+observe in-page-view-tail file
+observe in-page-view-region size=0x2000 protect=0x2 type-image=yes
+observe in-page-view-b file
+observe in-page-removed yes
+observe begin-game 
+observe game-written yes
+observe game-load yes 0
+observe game-load-head file
+observe game-load-tail file
+observe game-load-region size=0x12000 protect=0x20 type-image=yes
+observe game-load-b file
+observe game-view 0x0 map=0x0
+observe game-view-head file
+observe game-view-tail file
+observe game-view-region size=0x12000 protect=0x20 type-image=yes
+observe game-view-b file
+observe game-removed yes
+observe begin-next-page 
+observe next-page-written yes
+observe next-page-load yes 0
+observe next-page-load-head file
+observe next-page-load-tail file
+observe next-page-load-region size=0x3000 protect=0x2 type-image=yes
+observe next-page-load-b file
+observe next-page-view 0x0 map=0x40000003
+observe next-page-view-head file
+observe next-page-view-tail file
+observe next-page-view-region size=0x3000 protect=0x2 type-image=yes
+observe next-page-view-b file
+observe next-page-removed yes
+observe begin-past-page 
+observe past-page-written yes
+observe past-page-load no 193
+observe past-page-view 0xc000007b
+observe past-page-removed yes
+observe begin-into-next 
+observe into-next-written yes
+observe into-next-load yes 0
+observe into-next-load-head file
+observe into-next-load-tail file
+observe into-next-load-over other@0x0
+observe into-next-load-region size=0x2000 protect=0x2 type-image=yes
+observe into-next-load-b file
+observe into-next-view 0x0 map=0x40000003
+observe into-next-view-head file
+observe into-next-view-tail file
+observe into-next-view-over other@0x0
+observe into-next-view-region size=0x2000 protect=0x2 type-image=yes
+observe into-next-view-b file
+observe into-next-removed yes
+observe begin-vs-zero 
+observe vs-zero-written yes
+observe vs-zero-load yes 0
+observe vs-zero-load-head file
+observe vs-zero-load-region size=0x2000 protect=0x2 type-image=yes
+observe vs-zero-load-b file
+observe vs-zero-view 0x0 map=0x40000003
+observe vs-zero-view-head file
+observe vs-zero-view-region size=0x2000 protect=0x2 type-image=yes
+observe vs-zero-view-b file
+observe vs-zero-removed yes
+observe probe-work-directory-removed yes
+observe done 1

@@ -1,0 +1,16 @@
+# M11, D892, self-checking (tests/guest-progs/m11_crt_slice3a.c with
+# "learn"): every check of m11_crt_slice3a plus the invalid-parameter paths
+# Learn documents for these functions (the handler and EINVAL for NULL
+# names and buffers, a bad radix or base, a negative _chsize; EBADF for a
+# bad descriptor; EACCES for _wgetdcwd of drive 27), _wtoi64's saturation
+# with ERANGE, the public _locale_t data the SDK's inline ctype functions
+# read (code page, MB_CUR_MAX, the class table), D892's NULL from
+# _create_locale for a bad category or name, and _purecall running the
+# SIGABRT handler in a child. D49: documented Windows contract and D892's
+# rules; no Wine golden.
+exe = m11_crt_slice3a.exe
+args = learn
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

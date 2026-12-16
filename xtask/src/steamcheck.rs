@@ -29,7 +29,11 @@ use crate::util::{self, Result};
 const KNOWN: [&str; 1] = ["steamapps/common/Deadlock/game/bin/win64/steam_api64.dll"];
 
 /// The lines a good run prints, in order.
-const EXPECTED: [&str; 12] = [
+const EXPECTED: [&str; 15] = [
+    // D900: what minwine's steam.exe holds while the game runs.
+    "steam-events: yes",
+    "steam-window: yes",
+    "app-running: yes",
     "load: ok",
     "init: ok",
     "user-interface: yes",
@@ -184,8 +188,13 @@ mod tests {
         let good = EXPECTED.join("\n") + "\n";
         assert_eq!(verdict(&good), Ok(()));
         assert_eq!(verdict(&good.replace("\n", "\r\n")), Ok(()));
-        assert!(verdict(&good.replace("app-id-is-480: yes", "app-id-is-480: no")).unwrap_err().contains("line 7"));
-        assert!(verdict("load: ok\ninit: failed, result 2: x\n").unwrap_err().contains("line 2"));
+        assert!(verdict(&good.replace("app-id-is-480: yes", "app-id-is-480: no")).unwrap_err().contains("line 10"));
+        assert!(verdict(&good.replace("steam-window: yes", "steam-window: no")).unwrap_err().contains("line 2"));
+        assert!(
+            verdict("steam-events: yes\nsteam-window: yes\napp-running: yes\nload: ok\ninit: failed, result 2: x\n")
+                .unwrap_err()
+                .contains("line 5")
+        );
         assert!(verdict("").is_err());
     }
 

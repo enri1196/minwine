@@ -4,24 +4,32 @@
 use core::cmp::Ordering;
 
 use crt::sort;
-use guest_common::{field, ptr};
+use guest_common::ptr;
 
-use crate::errno::{self, ENOMEM, Ptd};
+use crate::errno::{self, ENOMEM, State};
 use crate::invalid;
 
-/// `int rand(void)`: 0 to `RAND_MAX` (0x7FFF).
-#[unsafe(no_mangle)]
-pub extern "C" fn rand() -> i32 {
-    let slot = field!(errno::ptd(), Ptd.rand);
+fn rand_in(st: State) -> i32 {
+    let slot = st.rand();
     let (next, r) = sort::rand_step(slot.read());
     slot.write(next);
     r
 }
 
-/// `void srand(unsigned seed)`
-#[unsafe(no_mangle)]
-pub extern "C" fn srand(seed: u32) {
-    field!(errno::ptd(), Ptd.rand).write(seed);
+twin! {
+    /// `int rand(void)`: 0 to `RAND_MAX` (0x7FFF). The twin steps the OS
+    /// state's own sequence, seeded 1 (D888, r1 `rand-*`).
+    rand, _o_rand => rand_in() -> i32
+}
+
+fn srand_in(st: State, seed: u32) {
+    st.rand().write(seed);
+}
+
+twin! {
+    /// `void srand(unsigned seed)`: the twin seeds the OS state's sequence
+    /// only (D888).
+    srand, _o_srand => srand_in(seed: u32)
 }
 
 /// `errno_t rand_s(unsigned *value)`: 32 random bits from the processor's
@@ -31,8 +39,18 @@ pub extern "C" fn srand(seed: u32) {
 /// `*value` is 0 and the result `ENOMEM` (D178).
 #[unsafe(no_mangle)]
 pub extern "C" fn rand_s(value: u64) -> i32 {
+    rand_s_in(State::App, value)
+}
+
+/// `rand_s`'s OS-mode twin (D154, D887).
+#[unsafe(no_mangle)]
+pub extern "C" fn _o_rand_s(value: u64) -> i32 {
+    rand_s_in(State::Os, value)
+}
+
+fn rand_s_in(st: State, value: u64) -> i32 {
     if value == 0 {
-        return invalid::fail(errno::EINVAL);
+        return invalid::fail_in(st, errno::EINVAL);
     }
     match crate::ptr::rdrand32() {
         Some(v) => {
@@ -41,7 +59,7 @@ pub extern "C" fn rand_s(value: u64) -> i32 {
         }
         None => {
             ptr::write_u32(value, 0);
-            errno::set(ENOMEM);
+            errno::set_in(st, ENOMEM);
             ENOMEM
         }
     }
@@ -71,11 +89,21 @@ fn compare(f: u64, a: u64, b: u64) -> Ordering {
 /// zero width or a NULL comparison is an invalid parameter.
 #[unsafe(no_mangle)]
 pub extern "C" fn qsort(base: u64, number: u64, width: u64, cmp: u64) {
+    qsort_in(State::App, base, number, width, cmp);
+}
+
+/// `qsort`'s OS-mode twin (D154, D887).
+#[unsafe(no_mangle)]
+pub extern "C" fn _o_qsort(base: u64, number: u64, width: u64, cmp: u64) {
+    qsort_in(State::Os, base, number, width, cmp);
+}
+
+fn qsort_in(st: State, base: u64, number: u64, width: u64, cmp: u64) {
     if number == 0 {
         return;
     }
     if base == 0 || width == 0 || cmp == 0 || number.checked_mul(width).is_none() {
-        invalid::fail(());
+        invalid::fail_in(st, ());
         return;
     }
     let at = |i: usize| base + i as u64 * width;
@@ -93,8 +121,18 @@ pub extern "C" fn qsort(base: u64, number: u64, width: u64, cmp: u64) {
 /// are invalid parameters (`EINVAL`), whatever the count for the last two.
 #[unsafe(no_mangle)]
 pub extern "C" fn qsort_s(base: u64, number: u64, width: u64, cmp: u64, context: u64) {
+    qsort_s_in(State::App, base, number, width, cmp, context);
+}
+
+/// `qsort_s`'s OS-mode twin (D154, D887).
+#[unsafe(no_mangle)]
+pub extern "C" fn _o_qsort_s(base: u64, number: u64, width: u64, cmp: u64, context: u64) {
+    qsort_s_in(State::Os, base, number, width, cmp, context);
+}
+
+fn qsort_s_in(st: State, base: u64, number: u64, width: u64, cmp: u64, context: u64) {
     if cmp == 0 || width == 0 || (base == 0 && number != 0) || number.checked_mul(width).is_none() {
-        invalid::fail(());
+        invalid::fail_in(st, ());
         return;
     }
     let at = |i: usize| base + i as u64 * width;
@@ -109,14 +147,116 @@ pub extern "C" fn qsort_s(base: u64, number: u64, width: u64, cmp: u64, context:
 /// width, int (__cdecl *compare)(const void *key, const void *datum))`
 #[unsafe(no_mangle)]
 pub extern "C" fn bsearch(key: u64, base: u64, number: u64, width: u64, cmp: u64) -> u64 {
+    bsearch_in(State::App, key, base, number, width, cmp)
+}
+
+/// `bsearch`'s OS-mode twin (D154, D887).
+#[unsafe(no_mangle)]
+pub extern "C" fn _o_bsearch(key: u64, base: u64, number: u64, width: u64, cmp: u64) -> u64 {
+    bsearch_in(State::Os, key, base, number, width, cmp)
+}
+
+fn bsearch_in(st: State, key: u64, base: u64, number: u64, width: u64, cmp: u64) -> u64 {
     if number == 0 {
         return 0;
     }
     if key == 0 || base == 0 || width == 0 || cmp == 0 || number.checked_mul(width).is_none() {
-        return invalid::fail(0);
+        return invalid::fail_in(st, 0);
     }
     let at = |i: usize| base + i as u64 * width;
     sort::bsearch(number as usize, |i| compare(cmp, key, at(i))).map_or(0, at)
+}
+
+fn bsearch_s_in(st: State, key: u64, base: u64, number: u64, width: u64, cmp: u64, context: u64) -> u64 {
+    if key == 0 || (base == 0 && number != 0) || width == 0 || cmp == 0 || number.checked_mul(width).is_none() {
+        return invalid::fail_in(st, 0);
+    }
+    let at = |i: usize| base + i as u64 * width;
+    sort::bsearch(number as usize, |i| (ptr::call3(cmp, context, key, at(i)) as i32).cmp(&0)).map_or(0, at)
+}
+
+twin! {
+    /// `void *bsearch_s(const void *key, const void *base, size_t number,
+    /// size_t width, int (__cdecl *compare)(void *, const void *key, const
+    /// void *datum), void *context)` (D894, Learn "bsearch_s"'s table): a
+    /// NULL key, a NULL base with elements, a zero width or a NULL
+    /// comparison is an invalid parameter (NULL, `EINVAL`), whatever the
+    /// count for the first and the last two.
+    bsearch_s, _o_bsearch_s => bsearch_s_in(key: u64, base: u64, number: u64, width: u64, cmp: u64, context: u64) -> u64
+}
+
+/// The linear searches `_lfind` and `_lsearch` and their `_s` forms (D894,
+/// Learn "_lfind", "_lsearch", "_lfind_s", "_lsearch_s"): `test(element)`
+/// is the comparison's result for the key against an element, 0 for a
+/// match. A NULL key or count pointer, a NULL base with elements, a zero
+/// width or a NULL comparison is an invalid parameter: NULL and `EINVAL`.
+/// `_lsearch` appends the key when no element matches and counts it.
+fn linear(st: State, array: (u64, u64, u64), width: u64, cmp: u64, append: bool, test: impl Fn(u64) -> u64) -> u64 {
+    let (key, base, num) = array;
+    if key == 0 || num == 0 || cmp == 0 || width == 0 {
+        return invalid::fail_in(st, 0);
+    }
+    let count = u64::from(ptr::read_u32(num));
+    if base == 0 && count != 0 {
+        return invalid::fail_in(st, 0);
+    }
+    for i in 0..count {
+        let e = base + i * width;
+        if test(e) as i32 == 0 {
+            return e;
+        }
+    }
+    if !append {
+        return 0;
+    }
+    let e = base + count * width;
+    ptr::copy(e, key, width);
+    ptr::write_u32(num, count as u32 + 1);
+    e
+}
+
+fn lfind_in(st: State, key: u64, base: u64, num: u64, width: u32, cmp: u64) -> u64 {
+    linear(st, (key, base, num), u64::from(width), cmp, false, |e| ptr::call2(cmp, key, e))
+}
+
+twin! {
+    /// `void *_lfind(const void *key, const void *base, unsigned int *num,
+    /// unsigned int width, int (__cdecl *compare)(const void *, const void
+    /// *))` (D894): the first element the comparison finds equal, or NULL.
+    _lfind, _o__lfind => lfind_in(key: u64, base: u64, num: u64, width: u32, cmp: u64) -> u64
+}
+
+fn lsearch_in(st: State, key: u64, base: u64, num: u64, width: u32, cmp: u64) -> u64 {
+    linear(st, (key, base, num), u64::from(width), cmp, true, |e| ptr::call2(cmp, key, e))
+}
+
+twin! {
+    /// `void *_lsearch(const void *key, void *base, unsigned int *num,
+    /// unsigned int width, int (__cdecl *compare)(const void *, const void
+    /// *))` (D894): `_lfind`, appending the key when it is not found.
+    _lsearch, _o__lsearch => lsearch_in(key: u64, base: u64, num: u64, width: u32, cmp: u64) -> u64
+}
+
+fn lfind_s_in(st: State, key: u64, base: u64, num: u64, width: u64, cmp: u64, context: u64) -> u64 {
+    linear(st, (key, base, num), width, cmp, false, |e| ptr::call3(cmp, context, key, e))
+}
+
+twin! {
+    /// `void *_lfind_s(const void *key, const void *base, unsigned int *num,
+    /// size_t size, int (__cdecl *compare)(void *, const void *, const void
+    /// *), void *context)` (D894)
+    _lfind_s, _o__lfind_s => lfind_s_in(key: u64, base: u64, num: u64, width: u64, cmp: u64, context: u64) -> u64
+}
+
+fn lsearch_s_in(st: State, key: u64, base: u64, num: u64, width: u64, cmp: u64, context: u64) -> u64 {
+    linear(st, (key, base, num), width, cmp, true, |e| ptr::call3(cmp, context, key, e))
+}
+
+twin! {
+    /// `void *_lsearch_s(const void *key, void *base, unsigned int *num,
+    /// size_t size, int (__cdecl *compare)(void *, const void *, const void
+    /// *), void *context)` (D894)
+    _lsearch_s, _o__lsearch_s => lsearch_s_in(key: u64, base: u64, num: u64, width: u64, cmp: u64, context: u64) -> u64
 }
 
 // ------------------------------------------------ small runtime exports (D182)
@@ -142,6 +282,20 @@ pub extern "C" fn clock() -> i32 {
         return -1;
     }
     crt::secure::clock_value(now, CLOCK_START.load(core::sync::atomic::Ordering::Relaxed), freq)
+}
+
+/// `void _sleep(unsigned long duration)` (D894): `Sleep(duration)`. No CRT
+/// state, so its twin is an alias.
+#[unsafe(no_mangle)]
+pub extern "C" fn _sleep(duration: u32) {
+    crate::imports::Sleep(duration);
+}
+
+/// `void _seterrormode(int mode)` (D894): `SetErrorMode(mode)`. No CRT
+/// state, so its twin is an alias.
+#[unsafe(no_mangle)]
+pub extern "C" fn _seterrormode(mode: i32) {
+    crate::imports::SetErrorMode(mode as u32);
 }
 
 /// `int _getpid(void)`: the process identifier.

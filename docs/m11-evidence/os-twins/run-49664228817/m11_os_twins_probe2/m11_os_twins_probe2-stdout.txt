@@ -1,0 +1,133 @@
+observe probe-ucrtbase-loaded yes
+observe probe-work-directory yes
+observe begin-abort 
+observe abort-app-initial 0x2
+observe abort-os-initial 0x2
+observe abort-app-clear-reportfault-returns 0x2
+observe abort-app-after-app-clear 0x0
+observe abort-os-after-app-clear 0x0
+observe abort-app-after-app-set-msg 0x3
+observe abort-os-after-app-set-msg 0x3
+observe abort-os-clear-reportfault-returns 0x2
+observe abort-os-after-os-clear 0x0
+observe abort-app-after-os-clear 0x0
+observe abort-os-after-os-set-msg 0x3
+observe abort-app-after-os-set-msg 0x3
+observe abort-restored yes
+observe begin-endthread 
+observe endthread-bt-plain-end ended=yes exit-code=0 end-returned=no handle-closed=yes handle-closed-later=yes handle-names-thread=-
+observe endthread-bt-twin-end ended=yes exit-code=0 end-returned=no handle-closed=no handle-closed-later=no handle-names-thread=same
+observe endthread-bt-return ended=yes exit-code=0 handle-closed=yes handle-closed-later=yes handle-names-thread=-
+observe endthread-bt-plain-endx ended=yes exit-code=5 end-returned=no handle-closed=yes handle-closed-later=yes handle-names-thread=-
+observe endthread-bt-twin-endx ended=yes exit-code=5 end-returned=no handle-closed=no handle-closed-later=no handle-names-thread=same
+observe endthread-obt-twin-end ended=yes exit-code=0 end-returned=no handle-closed=no handle-closed-later=no handle-names-thread=same
+observe endthread-obt-plain-end ended=yes exit-code=0 end-returned=no handle-closed=yes handle-closed-later=yes handle-names-thread=-
+observe endthread-obt-return ended=yes exit-code=0 handle-closed=yes handle-closed-later=yes handle-names-thread=-
+observe endthread-btx-plain-endx ended=yes exit-code=5 end-returned=no handle-closed=no handle-closed-later=no handle-names-thread=same
+observe endthread-btx-twin-endx ended=yes exit-code=5 end-returned=no handle-closed=no handle-closed-later=no handle-names-thread=same
+observe endthread-btx-return ended=yes exit-code=9 handle-closed=no handle-closed-later=no handle-names-thread=same
+observe endthread-ct-plain-end ended=yes exit-code=0 end-returned=no handle-closed=no handle-closed-later=no handle-names-thread=same
+observe endthread-ct-twin-end ended=yes exit-code=0 end-returned=no handle-closed=no handle-closed-later=no handle-names-thread=same
+observe endthread-ct-twin-endx ended=yes exit-code=5 end-returned=no handle-closed=no handle-closed-later=no handle-names-thread=same
+observe endthread-ct-return ended=yes exit-code=9 handle-closed=no handle-closed-later=no handle-names-thread=same
+observe begin-threadlocale 
+observe threadlocale-main-app-query 2
+observe threadlocale-main-os-query 2
+observe threadlocale-main-app-initial C
+observe threadlocale-main-os-initial C
+observe threadlocale-w-app-app-enable-returns 2
+observe threadlocale-w-app-worker-app-query 1
+observe threadlocale-w-app-worker-os-query 2
+observe threadlocale-w-app-os-set de-DE
+observe threadlocale-w-app-worker-app-locale C
+observe threadlocale-w-app-worker-os-locale de-DE
+observe threadlocale-w-app-main-app-locale C
+observe threadlocale-w-app-main-os-locale de-DE
+observe threadlocale-w-app-main-app-locale-after C
+observe threadlocale-w-app-main-os-locale-after de-DE
+observe threadlocale-w-app-main-app-query-after 2
+observe threadlocale-w-app-main-os-query-after 2
+observe threadlocale-w-both-app-enable-returns 2
+observe threadlocale-w-both-os-enable-returns 2
+observe threadlocale-w-both-worker-app-query 1
+observe threadlocale-w-both-worker-os-query 1
+observe threadlocale-w-both-os-set fr-FR
+observe threadlocale-w-both-worker-app-locale C
+observe threadlocale-w-both-worker-os-locale fr-FR
+observe threadlocale-w-both-main-app-locale C
+observe threadlocale-w-both-main-os-locale C
+observe threadlocale-w-both-main-app-locale-after C
+observe threadlocale-w-both-main-os-locale-after C
+observe threadlocale-w-both-main-app-query-after 2
+observe threadlocale-w-both-main-os-query-after 2
+observe threadlocale-w-os-os-enable-returns 2
+observe threadlocale-w-os-worker-app-query 2
+observe threadlocale-w-os-worker-os-query 1
+observe threadlocale-w-os-os-set de-DE
+observe threadlocale-w-os-worker-app-locale C
+observe threadlocale-w-os-worker-os-locale de-DE
+observe threadlocale-w-os-main-app-locale C
+observe threadlocale-w-os-main-os-locale C
+observe threadlocale-w-os-main-app-locale-after C
+observe threadlocale-w-os-main-os-locale-after C
+observe threadlocale-w-os-main-app-query-after 2
+observe threadlocale-w-os-main-os-query-after 2
+observe threadlocale-w-app-plain-app-enable-returns 2
+observe threadlocale-w-app-plain-worker-app-query 1
+observe threadlocale-w-app-plain-worker-os-query 2
+observe threadlocale-w-app-plain-app-set de-DE
+observe threadlocale-w-app-plain-worker-app-locale de-DE
+observe threadlocale-w-app-plain-worker-os-locale C
+observe threadlocale-w-app-plain-main-app-locale C
+observe threadlocale-w-app-plain-main-os-locale C
+observe threadlocale-w-app-plain-main-app-locale-after C
+observe threadlocale-w-app-plain-main-os-locale-after C
+observe threadlocale-w-app-plain-main-app-query-after 2
+observe threadlocale-w-app-plain-main-os-query-after 2
+observe threadlocale-restored yes
+observe begin-wcrtomb 
+observe wcrtomb-app-set-utf8 English_United States.utf8
+observe wcrtomb-os-set-utf8 English_United States.utf8
+observe wcrtomb-plain-plain first=-1 bytes=- second=-1 bytes=-
+observe wcrtomb-plain-twin first=-1 bytes=- second=-1 bytes=-
+observe wcrtomb-twin-plain first=-1 bytes=- second=-1 bytes=-
+observe wcrtomb-twin-twin first=-1 bytes=- second=-1 bytes=-
+observe wcrtomb-wcsrtombs-plain-plain first=0 bytes=- taken=0 second=5 bytes=f09f988078
+observe wcrtomb-wcsrtombs-twin-twin first=0 bytes=- taken=0 second=5 bytes=f09f988078
+observe wcrtomb-wcsrtombs-cross not-observable
+observe wcrtomb-restored yes
+observe begin-child-oabort-a0-o2 
+observe missing _o_signal
+observe child-oabort-a0-o2 code=0xc0000409 handler=no oshandler=no returned=no
+observe begin-child-oabort-a2-o0 
+observe missing _o_signal
+observe child-oabort-a2-o0 code=0x3 handler=no oshandler=no returned=no
+observe begin-child-abort-a2-o0 
+observe missing _o_signal
+observe child-abort-a2-o0 code=0x3 handler=yes oshandler=no returned=no
+observe begin-child-abort-a0-o2 
+observe missing _o_signal
+observe child-abort-a0-o2 code=0xc0000409 handler=yes oshandler=no returned=no
+observe begin-child-fl-exit 
+observe child-fl-exit code=0x7 held=yes flushed=yes returned=no
+observe begin-child-fl-uexit 
+observe child-fl-uexit code=0x7 held=yes flushed=yes returned=no
+observe begin-child-fl-o-uexit 
+observe child-fl-o-uexit code=0x7 held=yes flushed=yes returned=no
+observe begin-child-fl-uExit 
+observe child-fl-uExit code=0x7 held=yes flushed=yes returned=no
+observe begin-child-fl-o-uExit 
+observe missing _o__Exit
+observe child-fl-o-uExit code=0x77 held=yes flushed=yes returned=yes
+observe begin-child-fl-quick 
+observe child-fl-quick code=0x7 held=yes flushed=yes returned=no
+observe begin-child-fl-o-quick 
+observe missing _o_quick_exit
+observe child-fl-o-quick code=0x77 held=yes flushed=yes returned=yes
+observe begin-child-fl-exitproc 
+observe child-fl-exitproc code=0x7 held=yes flushed=yes returned=no
+observe begin-child-fl-termproc 
+observe child-fl-termproc code=0x7 held=yes flushed=no returned=no
+observe probe-invalid-parameter-calls 0
+observe probe-work-directory-removed yes
+observe done 1

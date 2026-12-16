@@ -1,0 +1,25 @@
+# M11, D893 (tests/guest-progs/m11_crt_slice3b.c): the plain ucrtbase
+# functions slice 3 group 2 of the OS twins added with their twins, the file,
+# directory and time families: the 32-bit time conversions and their 2038
+# end, _ctime*_s, _wctime*, _ftime32(_s), _ftime64_s, _timespec*_get,
+# _strdate, _strtime and their wide and _s forms; _sopen,
+# _sopen_dispatch, _wcreat, _tell, _eof, _filelength, _fstat32(i64),
+# _umask_s; _stat32, _wstat32(i64), _access_s, _waccess_s, the 32-bit and
+# wide _utime/_futime forms, _mktemp, _wmktemp(_s), the 14 _findfirst and
+# _findnext forms; _chdir, _wchdir, _chdrive, _getdcwd, _getdiskfree,
+# _getdrives, _rmdir, _searchenv(_s), _wsearchenv(_s); _makepath(_s),
+# _wmakepath; _wfdopen, _wfreopen_s, tmpfile_s, _rmtmp, tmpnam_s, _wtmpnam_s,
+# _wperror; _wcreate_locale. Each against Learn. Golden from Wine 11.23:
+# the checks where Wine departs from Learn (the invalid-parameter handler and
+# NULL arguments, _mkgmtime32's 2038 end, _eof and _fstat32 of a closed
+# descriptor, _mktemp's EINVAL; D893) and _getsystime, _setsystime,
+# _umask_s, _findfirst32i64 and _wfindfirst32i64, which Wine 11.23 lacks,
+# run only in m11_crt_slice3b_learn. Then (D897, native run r3 of
+# m11_os_twins_probe3, GitHub run 49779783655) _Getdays, _Getmonths,
+# _Gettnames, _Strftime and their wide forms in the "C" locale; r3's
+# tmpnam_s counter step, the "C" block's %c, the block's wide half and
+# _stat32i64's EINVAL past 2038 run only in m11_crt_slice3b_learn.
+exe = m11_crt_slice3b.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display

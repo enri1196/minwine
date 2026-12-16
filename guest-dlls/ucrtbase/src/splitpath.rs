@@ -2,13 +2,15 @@
 //! D780): `crt::splitpath` finds the components; this module reads the
 //! guest's path and writes the buffers. The narrow forms split bytes: the
 //! separators, colon and dot are ASCII, and minwine's ANSI code page has no
-//! double-byte characters whose trail byte could be one (D107).
+//! double-byte characters whose trail byte could be one (D107). Each `_o_`
+//! twin runs the same core on the OS CRT state (D154, D887).
 
 use crt::secure::{EINVAL, ERANGE};
 use crt::splitpath::{self, Split};
 use guest_common::ptr::{self, GuestPtr};
 
-use crate::{errno, invalid};
+use crate::errno::{self, State};
+use crate::invalid;
 
 fn unit_at(s: u64, i: usize, unit: u64) -> u32 {
     if unit == 2 {
@@ -44,10 +46,10 @@ fn write_parts(path: u64, s: &Split, out: [u64; 4], unit: u64) {
     }
 }
 
-fn split_s(path: u64, bufs: [(u64, u64); 4], unit: u64) -> i32 {
+fn split_s(st: State, path: u64, bufs: [(u64, u64); 4], unit: u64) -> i32 {
     let given = bufs.map(|(p, n)| (p != 0, n as usize));
     if path == 0 || !splitpath::arguments_ok(given) {
-        return invalid::fail(EINVAL);
+        return invalid::fail_in(st, EINVAL);
     }
     let s = split_path(path, unit);
     if !splitpath::fits(&s, given) {
@@ -57,16 +59,16 @@ fn split_s(path: u64, bufs: [(u64, u64); 4], unit: u64) -> i32 {
                 put(p, 0, 0, unit);
             }
         }
-        errno::set(ERANGE);
+        errno::set_in(st, ERANGE);
         return ERANGE;
     }
     write_parts(path, &s, bufs.map(|(p, _)| p), unit);
     0
 }
 
-fn split_unbounded(path: u64, out: [u64; 4], unit: u64) {
+fn split_unbounded(st: State, path: u64, out: [u64; 4], unit: u64) {
     if path == 0 {
-        invalid::fail(());
+        invalid::fail_in(st, ());
         return;
     }
     write_parts(path, &split_path(path, unit), out, unit);
@@ -80,28 +82,68 @@ fn split_unbounded(path: u64, out: [u64; 4], unit: u64) {
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn _splitpath_s(path: u64, d: u64, dn: u64, r: u64, rn: u64, f: u64, fne: u64, e: u64, en: u64) -> i32 {
-    split_s(path, [(d, dn), (r, rn), (f, fne), (e, en)], 1)
+    split_s(State::App, path, [(d, dn), (r, rn), (f, fne), (e, en)], 1)
+}
+
+/// `_splitpath_s`'s OS-mode twin (D154, D887).
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn _o__splitpath_s(
+    path: u64,
+    d: u64,
+    dn: u64,
+    r: u64,
+    rn: u64,
+    f: u64,
+    fne: u64,
+    e: u64,
+    en: u64,
+) -> i32 {
+    split_s(State::Os, path, [(d, dn), (r, rn), (f, fne), (e, en)], 1)
 }
 
 /// `errno_t _wsplitpath_s(...)`: as `_splitpath_s`, in UTF-16 units.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn _wsplitpath_s(path: u64, d: u64, dn: u64, r: u64, rn: u64, f: u64, fne: u64, e: u64, en: u64) -> i32 {
-    split_s(path, [(d, dn), (r, rn), (f, fne), (e, en)], 2)
+    split_s(State::App, path, [(d, dn), (r, rn), (f, fne), (e, en)], 2)
 }
 
-/// `void _splitpath(const char *path, char *drive, char *dir, char *fname,
-/// char *ext)`: each buffer may be NULL; sizes are the caller's
-/// (`_MAX_DRIVE` and so on). A NULL path is the invalid parameter (Learn).
+/// `_wsplitpath_s`'s OS-mode twin (D154, D887).
 #[unsafe(no_mangle)]
-pub extern "C" fn _splitpath(path: u64, d: u64, r: u64, f: u64, e: u64) {
-    split_unbounded(path, [d, r, f, e], 1)
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn _o__wsplitpath_s(
+    path: u64,
+    d: u64,
+    dn: u64,
+    r: u64,
+    rn: u64,
+    f: u64,
+    fne: u64,
+    e: u64,
+    en: u64,
+) -> i32 {
+    split_s(State::Os, path, [(d, dn), (r, rn), (f, fne), (e, en)], 2)
 }
 
-/// `void _wsplitpath(...)`: as `_splitpath`, in UTF-16 units.
-#[unsafe(no_mangle)]
-pub extern "C" fn _wsplitpath(path: u64, d: u64, r: u64, f: u64, e: u64) {
-    split_unbounded(path, [d, r, f, e], 2)
+fn splitpath_in(st: State, path: u64, d: u64, r: u64, f: u64, e: u64) {
+    split_unbounded(st, path, [d, r, f, e], 1)
+}
+
+fn wsplitpath_in(st: State, path: u64, d: u64, r: u64, f: u64, e: u64) {
+    split_unbounded(st, path, [d, r, f, e], 2)
+}
+
+twin! {
+    /// `void _splitpath(const char *path, char *drive, char *dir, char *fname,
+    /// char *ext)`: each buffer may be NULL; sizes are the caller's
+    /// (`_MAX_DRIVE` and so on). A NULL path is the invalid parameter (Learn).
+    _splitpath, _o__splitpath => splitpath_in(path: u64, d: u64, r: u64, f: u64, e: u64)
+}
+
+twin! {
+    /// `void _wsplitpath(...)`: as `_splitpath`, in UTF-16 units.
+    _wsplitpath, _o__wsplitpath => wsplitpath_in(path: u64, d: u64, r: u64, f: u64, e: u64)
 }
 
 /// `errno_t _wmakepath_s(wchar_t *path, size_t sizeInWords, const wchar_t
@@ -113,22 +155,80 @@ pub extern "C" fn _wsplitpath(path: u64, d: u64, r: u64, f: u64, e: u64) {
 /// `_s` functions treat a destination too small).
 #[unsafe(no_mangle)]
 pub extern "C" fn _wmakepath_s(path: u64, size: u64, drive: u64, dir: u64, fname: u64, ext: u64) -> i32 {
+    wmakepath_s_in(State::App, path, size, drive, dir, fname, ext)
+}
+
+/// `_wmakepath_s`'s OS-mode twin (D154, D887).
+#[unsafe(no_mangle)]
+pub extern "C" fn _o__wmakepath_s(path: u64, size: u64, drive: u64, dir: u64, fname: u64, ext: u64) -> i32 {
+    wmakepath_s_in(State::Os, path, size, drive, dir, fname, ext)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn wmakepath_s_in(st: State, path: u64, size: u64, drive: u64, dir: u64, fname: u64, ext: u64) -> i32 {
+    makepath_s_at(st, path, size, [drive, dir, fname, ext], 2)
+}
+
+/// [`wmakepath_s_in`] in `unit`-byte units (D893: `_makepath_s` is the
+/// same in bytes).
+fn makepath_s_at(st: State, path: u64, size: u64, parts: [u64; 4], unit: u64) -> i32 {
     if path == 0 || size == 0 {
-        return invalid::fail(EINVAL);
+        return invalid::fail_in(st, EINVAL);
     }
-    let parts = [drive, dir, fname, ext];
-    let lens = parts.map(|p| if p == 0 { 0 } else { ptr::wcslen(p) });
+    let lens = parts.map(|p| match p {
+        0 => 0,
+        p if unit == 2 => ptr::wcslen(p),
+        p => ptr::strlen(p),
+    });
     let made = splitpath::make_by(
         lens,
-        |k, i| unit_at(parts[k], i, 2),
+        |k, i| unit_at(parts[k], i, unit),
         usize::try_from(size).unwrap_or(usize::MAX),
-        |i, u| put(path, i, u, 2),
+        |i, u| put(path, i, u, unit),
     );
     if made.is_none() {
-        put(path, 0, 0, 2);
-        invalid::parameter();
-        errno::set(ERANGE);
+        put(path, 0, 0, unit);
+        invalid::parameter_for(st);
+        errno::set_in(st, ERANGE);
         return ERANGE;
     }
     0
+}
+
+/// `errno_t _makepath_s(char *path, size_t sizeInBytes, const char *drive,
+/// const char *dir, const char *fname, const char *ext)` (D893): as
+/// `_wmakepath_s`, in bytes (Learn "_makepath_s, _wmakepath_s").
+#[unsafe(no_mangle)]
+pub extern "C" fn _makepath_s(path: u64, size: u64, drive: u64, dir: u64, fname: u64, ext: u64) -> i32 {
+    makepath_s_at(State::App, path, size, [drive, dir, fname, ext], 1)
+}
+
+/// `_makepath_s`'s OS-mode twin (D893): errno and the handler of the OS
+/// state.
+#[unsafe(no_mangle)]
+pub extern "C" fn _o__makepath_s(path: u64, size: u64, drive: u64, dir: u64, fname: u64, ext: u64) -> i32 {
+    makepath_s_at(State::Os, path, size, [drive, dir, fname, ext], 1)
+}
+
+/// `_makepath` and `_wmakepath` (D893, Learn "_makepath, _wmakepath"): the
+/// `_s` form with no bound on `path`, which the caller sized (`_MAX_PATH`);
+/// a NULL `path` is an invalid parameter.
+fn makepath_in(st: State, path: u64, drive: u64, dir: u64, fname: u64, ext: u64) {
+    makepath_s_at(st, path, u64::MAX, [drive, dir, fname, ext], 1);
+}
+
+fn wmakepath_in(st: State, path: u64, drive: u64, dir: u64, fname: u64, ext: u64) {
+    makepath_s_at(st, path, u64::MAX, [drive, dir, fname, ext], 2);
+}
+
+twin! {
+    /// `void _makepath(char *path, const char *drive, const char *dir, const
+    /// char *fname, const char *ext)`: see [`makepath_in`].
+    _makepath, _o__makepath => makepath_in(path: u64, drive: u64, dir: u64, fname: u64, ext: u64)
+}
+
+twin! {
+    /// `void _wmakepath(wchar_t *path, const wchar_t *drive, const wchar_t
+    /// *dir, const wchar_t *fname, const wchar_t *ext)`
+    _wmakepath, _o__wmakepath => wmakepath_in(path: u64, drive: u64, dir: u64, fname: u64, ext: u64)
 }

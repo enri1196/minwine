@@ -1,0 +1,197 @@
+observe probe-ucrtbase-loaded yes
+observe probe-work-directory yes
+observe begin-settings 
+observe settings-app-abort-behavior 0x2
+observe settings-os-abort-behavior 0x2
+observe settings-app-invalid-handler null
+observe settings-os-invalid-handler set
+observe settings-os-invalid-handler-vs-app other
+observe settings-app-umask 0x0
+observe settings-os-umask 0x0
+observe settings-app-umask-after-os-set 0x80
+observe settings-app-mbcp 0
+observe settings-os-mbcp 0
+observe settings-app-ismbblead-81 0
+observe settings-os-ismbblead-81 0
+observe settings-app-setmbcp-932 0
+observe settings-os-mbcp-after-app-932 0
+observe settings-app-ismbblead-81-932 1
+observe settings-os-ismbblead-81-after-app-932 0
+observe settings-os-setmbcp-932 0
+observe settings-app-mbcp-after-os-932 0
+observe begin-locale 
+observe locale-c-towlower-c4 196
+observe locale-c-o-towlower-c4 196
+observe locale-c-iswalpha-e4 1
+observe locale-c-o-iswalpha-e4 1
+observe locale-configthreadlocale 2
+observe locale-o-configthreadlocale 2
+observe locale-app-initial C
+observe locale-os-initial C
+observe locale-app-set-de de-DE
+observe locale-app-after-app-set de-DE
+observe locale-os-after-app-set C
+observe locale-app-codepage 1252
+observe locale-os-codepage 0
+observe locale-app-mb-cur-max 1
+observe locale-os-mb-cur-max 1
+observe locale-app-isalpha-e4 1
+observe locale-os-isalpha-e4 0
+observe locale-app-toupper-e4 196
+observe locale-os-toupper-e4 228
+observe locale-app-decimal-point ,
+observe locale-os-decimal-point .
+observe locale-app-strtod-1,5-x10 15
+observe locale-os-strtod-1,5-x10 10
+observe locale-app-stricmp-e4-c4 0
+observe locale-os-stricmp-e4-c4 1
+observe locale-de-towlower-c4 228
+observe locale-de-o-towlower-c4 196
+observe locale-os-set-fr fr-FR
+observe locale-app-after-os-set C
+observe locale-os-after-os-set fr-FR
+observe locale-app-codepage-after-os-set 0
+observe locale-mbrtowc-split plain=-2 twin=1 char=0xe4
+observe locale-mbrlen-split plain=-2 twin=1
+observe locale-app-restored C
+observe locale-os-restored C
+observe begin-rand 
+observe rand-os-first 41
+observe rand-app-first 41
+observe rand-seed-7 61
+observe rand-os-seed-7-same yes
+observe rand-app-after-os-srand first=41 second-unchanged=yes
+observe rand-os-after-app-srand first=41 second-unchanged=yes
+observe begin-token 
+observe token-strtok-first a
+observe family-exception-token 0xc0000005
+observe begin-buffers 
+observe buffers-gmtime-twin-vs-plain other
+observe buffers-gmtime-plain-year-after-twin 70
+observe buffers-asctime-twin-vs-plain other
+observe buffers-asctime-same-text yes
+observe buffers-wasctime-twin-vs-plain other
+observe buffers-strerror-twin-vs-plain other
+observe buffers-strerror-same-text yes
+observe buffers-strerror-plain-again same
+observe begin-newh 
+observe newh-app-initial-mode 0
+observe newh-app-initial-handler null
+observe newh-os-initial-mode 0
+observe newh-os-initial-handler null
+observe newh-os-mode-after-app-set 0
+observe newh-os-handler-after-app-set null
+observe newh-malloc-app-mode1 null=yes app-handler=1 os-handler=0
+observe newh-o-malloc-app-mode1 null=yes app-handler=0 os-handler=0
+observe newh-o-callnewh-app-handler ret=0 app-handler=0
+observe newh-o-malloc-os-mode1 null=yes app-handler=0 os-handler=1
+observe newh-malloc-os-mode1 null=yes app-handler=0 os-handler=0
+observe newh-callnewh-os-handler app-handler=1 os-handler=0
+observe begin-terminate 
+observe terminate-app-initial set
+observe terminate-os-initial set
+observe terminate-os-after-app-set other
+observe terminate-app-after-os-set other
+observe begin-fmode 
+observe fmode-app-initial 0x4000
+observe fmode-os-initial 0x4000
+observe fmode-p-fmode-twin-vs-plain other
+observe fmode-os-after-app-binary 0x4000
+observe fmode-app-after-os-binary 0x4000
+observe begin-tz 
+observe tz-app-initial timezone=28800 daylight=1 dstbias=-3600 std=PST dst=PDT
+observe tz-os-initial timezone=28800 daylight=1 dstbias=-3600 std=PST dst=PDT
+observe tz-o-get-timezone-matches yes
+observe tz-os-unchanged-after-app-tzset yes
+observe tz-app-after-tz-est 18000
+observe tz-os-unchanged-after-app-tz yes
+observe tz-os-tzset-after-app-tz est=no app-host-zone=yes builtin=no
+observe tz-os-tzset-after-os-tz-cst yes
+observe tz-app-tzset-after-os-tz-cst no
+observe begin-printf 
+observe printf-plain-count-off ret=-1 n=-7 app-handler=1 os-handler=0
+observe printf-twin-count-off ret=-1 n=-7 app-handler=0 os-handler=1
+observe printf-plain-app-count-on ret=2 n=2 app-handler=0 os-handler=0
+observe printf-twin-app-count-on ret=2 n=2 app-handler=0 os-handler=0
+observe begin-process 
+observe process-p-argc same
+observe process-p-argv same
+observe process-p-wargv same
+observe process-p-acmdln same
+observe process-acmdln-value same
+observe process-p-commode same
+observe process-commode app=0 os=0
+observe process-p-environ other
+observe process-p-wenviron other
+observe process-configure-narrow-argv 0
+observe process-app-argv argc=1 set=yes
+observe process-o-configure-narrow-argv 0
+observe process-app-argv-after-twin other
+observe process-argv-value other
+observe process-o-argc-matches yes
+observe process-configure-wide-argv 0
+observe process-o-configure-wide-argv 0
+observe process-app-wargv-after-twin other
+observe process-wargv-value other
+observe process-narrow-winmain-cmdline same
+observe process-narrow-winmain-cmdline-same-text yes
+observe process-wide-winmain-cmdline same
+observe process-wide-winmain-cmdline-same-text yes
+observe process-heap-handle same
+observe process-heap-handle-vs-process-heap same
+observe process-app-type 0
+observe process-app-type-after-o-set-gui 2
+observe begin-env 
+observe env-initialize-narrow 0
+observe env-o-initialize-narrow 0
+observe env-initial-table-twin-vs-plain same
+observe env-environ-twin-vs-plain other
+observe env-after-app-putenv app=a os=(null) process=a
+observe env-after-os-putenv app=(null) os=b process=b
+observe env-after-process-set app=(null) os=(null) process=c
+observe begin-streams 
+observe streams-stdout-twin-vs-plain same
+observe streams-stdin-twin-vs-plain same
+observe streams-app-open yes
+observe streams-size-buffered 0
+observe streams-size-after-o-fflush-null 3
+observe streams-o-flushall-count 4
+observe streams-size-after-o-flushall 6
+observe streams-flushall-count 4
+observe streams-o-wfopen yes
+observe streams-flushall-count-with-os-stream 5
+observe streams-o-flushall-count-with-os-stream 5
+observe streams-plain-fclose-of-os-stream 0
+observe streams-os-stream-size 3
+observe streams-fclose 0
+observe streams-o-puts-line yes
+observe begin-endthread 
+observe endthread-plain ended=yes handle-closed=yes
+observe endthread-twin ended=yes handle-closed=no
+observe begin-child-control 
+observe child-control code=0x77 atexit=no flushed=yes handler=no oshandler=no returned=yes
+observe begin-child-exit 
+observe child-exit code=0x5 atexit=yes flushed=yes handler=no oshandler=no returned=no
+observe begin-child-cexit 
+observe child-cexit code=0x77 atexit=yes flushed=yes handler=no oshandler=no returned=yes
+observe begin-child-uexit 
+observe child-uexit code=0x7 atexit=no flushed=yes handler=no oshandler=no returned=no
+observe begin-child-abort 
+observe child-abort code=0x3 atexit=no flushed=yes handler=no oshandler=no returned=no
+observe begin-child-raise 
+observe child-raise code=0x3 atexit=no flushed=yes handler=no oshandler=no returned=no
+observe begin-child-terminate 
+observe child-terminate code=0x3 atexit=no flushed=yes handler=no oshandler=no returned=no
+observe begin-child-crtatexit 
+observe child-crtatexit code=0x4 atexit=yes flushed=yes handler=yes oshandler=no returned=no
+observe begin-child-noreturn1 
+observe child-noreturn1 code=0xc0000409 atexit=no flushed=no handler=no oshandler=no returned=no
+observe begin-child-noreturn2 
+observe child-noreturn2 code=0xc0000409 atexit=no flushed=no handler=no oshandler=yes returned=no
+observe begin-child-osdefault 
+observe child-osdefault code=0x77 atexit=no flushed=yes handler=no oshandler=no returned=yes
+observe begin-child-fcloseall 
+observe child-fcloseall-count 1
+observe child-fcloseall code=0x77 atexit=no flushed=yes handler=no oshandler=no returned=yes
+observe probe-work-directory-removed yes
+observe done 1

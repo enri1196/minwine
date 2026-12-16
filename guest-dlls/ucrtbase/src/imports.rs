@@ -17,6 +17,9 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlInitializeCriticalSection(cs: u64) -> u32;
     fn RtlEnterCriticalSection(cs: u64) -> u32;
     fn RtlLeaveCriticalSection(cs: u64) -> u32;
+    fn RtlValidateHeap(heap: u64, flags: u32, block: u64) -> u8;
+    fn RtlInterlockedFlushSList(header: u64) -> u64;
+    fn RtlInterlockedPushEntrySList(head: u64, entry: u64) -> u64;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
@@ -55,6 +58,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn DeleteFileW(name: u64) -> u32;
     fn GetCurrentDirectoryW(n: u32, buffer: u64) -> u32;
     fn GetFullPathNameW(name: u64, n: u32, buffer: u64, file_part: u64) -> u32;
+    fn GetDriveTypeW(root: u64) -> u32;
     fn GetFileAttributesW(name: u64) -> u32;
     fn GetFileAttributesExW(name: u64, level: u32, info: u64) -> u32;
     fn GetFileInformationByHandle(h: u64, info: u64) -> u32;
@@ -70,10 +74,13 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn LockFile(h: u64, low: u32, high: u32, nlow: u32, nhigh: u32) -> u32;
     fn UnlockFile(h: u64, low: u32, high: u32, nlow: u32, nhigh: u32) -> u32;
     fn Sleep(ms: u32) -> ();
+    fn SetErrorMode(mode: u32) -> u32;
+    fn GetModuleFileNameW(module: u64, buffer: u64, size: u32) -> u32;
     fn QueryPerformanceCounter(counter: u64) -> u32;
     fn QueryPerformanceFrequency(frequency: u64) -> u32;
     fn MoveFileExW(existing: u64, new: u64, flags: u32) -> u32;
     fn GetACP() -> u32;
+    fn GetOEMCP() -> u32;
     fn GetConsoleMode(h: u64, mode: u64) -> u32;
     fn SetConsoleMode(h: u64, mode: u32) -> u32;
     fn GetConsoleCP() -> u32;
@@ -101,6 +108,14 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn LoadLibraryA(name: u64) -> u64;
     fn FreeLibrary(module: u64) -> u32;
     fn GetProcAddress(module: u64, name: u64) -> u64;
+    // D893: the directory, disk and local-clock calls of slice 3 group 2.
+    fn SetCurrentDirectoryW(name: u64) -> u32;
+    fn GetDiskFreeSpaceW(root: u64, spc: u64, bps: u64, free: u64, total: u64) -> u32;
+    fn GetLogicalDrives() -> u32;
+    fn GetLocalTime(st: u64) -> ();
+    fn SetLocalTime(st: u64) -> u32;
+    fn GetTempPathW(n: u32, buffer: u64) -> u32;
+    fn GetTempFileNameW(dir: u64, prefix: u64, unique: u32, name: u64) -> u32;
 }
 
 // ucrtbase.dll's ProcessHeap, SecretHeap and HeapBlock over ntdll's heap

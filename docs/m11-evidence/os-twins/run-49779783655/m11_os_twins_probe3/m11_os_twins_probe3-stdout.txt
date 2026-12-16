@@ -1,0 +1,442 @@
+observe probe-ucrtbase-loaded yes
+observe probe-work-directory yes
+observe begin-setup 
+observe setup-handlers-installed yes
+observe setup-app-locale C
+observe setup-os-locale C
+observe begin-tmpnam 
+observe tmpnam-narrow-1-plain ret=0 iph=0/0 dir=temp len=6 form=class:a9aa.9 counter=0
+observe tmpnam-narrow-2-plain ret=0 iph=0/0 dir=temp len=6 form=class:a9aa.9 counter=1 stem-vs-previous=same step=1
+observe tmpnam-narrow-3-twin ret=0 iph=0/0 dir=temp len=6 form=class:a9aa.9 counter=2 stem-vs-previous=same step=1
+observe tmpnam-narrow-4-twin ret=0 iph=0/0 dir=temp len=6 form=class:a9aa.9 counter=3 stem-vs-previous=same step=1
+observe tmpnam-narrow-5-plain ret=0 iph=0/0 dir=temp len=6 form=class:a9aa.9 counter=4 stem-vs-previous=same step=1
+observe tmpnam-narrow-name-repeated no
+observe tmpnam-narrow-twin-after-plain continues
+observe tmpnam-narrow-plain-after-twin after-twin
+observe tmpnam-wide-1-plain ret=0 iph=0/0 dir=temp len=6 form=class:a9aa.9 counter=0
+observe tmpnam-wide-2-plain ret=0 iph=0/0 dir=temp len=6 form=class:a9aa.9 counter=1 stem-vs-previous=same step=1
+observe tmpnam-wide-3-twin ret=0 iph=0/0 dir=temp len=6 form=class:a9aa.9 counter=2 stem-vs-previous=same step=1
+observe tmpnam-wide-4-twin ret=0 iph=0/0 dir=temp len=6 form=class:a9aa.9 counter=3 stem-vs-previous=same step=1
+observe tmpnam-wide-5-plain ret=0 iph=0/0 dir=temp len=6 form=class:a9aa.9 counter=4 stem-vs-previous=same step=1
+observe tmpnam-wide-name-repeated no
+observe tmpnam-wide-twin-after-plain continues
+observe tmpnam-wide-plain-after-twin after-twin
+observe tmpnam-wide-stem-vs-narrow other
+observe tmpnam-wide-first-counter-minus-narrow-last -4
+observe begin-timenames 
+observe timenames-C-set C
+observe timenames-C-getdays :Sun:Sunday:Mon:Monday:Tue:Tuesday:Wed:Wednesday:Thu:Thursday:Fri:Friday:Sat:Saturday
+observe timenames-C-getmonths :Jan:January:Feb:February:Mar:March:Apr:April:May:May:Jun:June:Jul:July:Aug:August:Sep:September:Oct:October:Nov:November:Dec:December
+observe timenames-C-w-getdays :Sun:Sunday:Mon:Monday:Tue:Tuesday:Wed:Wednesday:Thu:Thursday:Fri:Friday:Sat:Saturday
+observe timenames-C-w-getmonths :Jan:January:Feb:February:Mar:March:Apr:April:May:May:Jun:June:Jul:July:Aug:August:Sep:September:Oct:October:Nov:November:Dec:December
+observe timenames-C-gettnames-non-null yes
+observe timenames-C-gettnames-size 1506
+observe timenames-C-gettnames-p-0 704 a Sun
+observe timenames-C-gettnames-p-8 708 a Mon
+observe timenames-C-gettnames-p-16 712 a Tue
+observe timenames-C-gettnames-p-24 716 a Wed
+observe timenames-C-gettnames-p-32 720 a Thu
+observe timenames-C-gettnames-p-40 724 a Fri
+observe timenames-C-gettnames-p-48 728 a Sat
+observe timenames-C-gettnames-p-56 732 a Sunday
+observe timenames-C-gettnames-p-64 739 a Monday
+observe timenames-C-gettnames-p-72 746 a Tuesday
+observe timenames-C-gettnames-p-80 754 a Wednesday
+observe timenames-C-gettnames-p-88 764 a Thursday
+observe timenames-C-gettnames-p-96 773 a Friday
+observe timenames-C-gettnames-p-104 780 a Saturday
+observe timenames-C-gettnames-p-112 789 a Jan
+observe timenames-C-gettnames-p-120 793 a Feb
+observe timenames-C-gettnames-p-128 797 a Mar
+observe timenames-C-gettnames-p-136 801 a Apr
+observe timenames-C-gettnames-p-144 805 a May
+observe timenames-C-gettnames-p-152 809 a Jun
+observe timenames-C-gettnames-p-160 813 a Jul
+observe timenames-C-gettnames-p-168 817 a Aug
+observe timenames-C-gettnames-p-176 821 a Sep
+observe timenames-C-gettnames-p-184 825 a Oct
+observe timenames-C-gettnames-p-192 829 a Nov
+observe timenames-C-gettnames-p-200 833 a Dec
+observe timenames-C-gettnames-p-208 837 a January
+observe timenames-C-gettnames-p-216 845 a February
+observe timenames-C-gettnames-p-224 854 a March
+observe timenames-C-gettnames-p-232 860 a April
+observe timenames-C-gettnames-p-240 866 a May
+observe timenames-C-gettnames-p-248 870 a June
+observe timenames-C-gettnames-p-256 875 a July
+observe timenames-C-gettnames-p-264 880 a August
+observe timenames-C-gettnames-p-272 887 a September
+observe timenames-C-gettnames-p-280 897 a October
+observe timenames-C-gettnames-p-288 905 a November
+observe timenames-C-gettnames-p-296 914 a December
+observe timenames-C-gettnames-p-304 923 a AM
+observe timenames-C-gettnames-p-312 926 a PM
+observe timenames-C-gettnames-p-320 929 a MM/dd/yy
+observe timenames-C-gettnames-p-328 938 a dddd, MMMM dd, yyyy
+observe timenames-C-gettnames-p-336 958 a HH:mm:ss
+observe timenames-C-gettnames-p-344 value 0x1
+observe timenames-C-gettnames-p-352 968 w Sun
+observe timenames-C-gettnames-p-360 976 w Mon
+observe timenames-C-gettnames-p-368 984 w Tue
+observe timenames-C-gettnames-p-376 992 w Wed
+observe timenames-C-gettnames-p-384 1000 w Thu
+observe timenames-C-gettnames-p-392 1008 w Fri
+observe timenames-C-gettnames-p-400 1016 w Sat
+observe timenames-C-gettnames-p-408 1024 w Sunday
+observe timenames-C-gettnames-p-416 1038 w Monday
+observe timenames-C-gettnames-p-424 1052 w Tuesday
+observe timenames-C-gettnames-p-432 1068 w Wednesday
+observe timenames-C-gettnames-p-440 1088 w Thursday
+observe timenames-C-gettnames-p-448 1106 w Friday
+observe timenames-C-gettnames-p-456 1120 w Saturday
+observe timenames-C-gettnames-p-464 1138 w Jan
+observe timenames-C-gettnames-p-472 1146 w Feb
+observe timenames-C-gettnames-p-480 1154 w Mar
+observe timenames-C-gettnames-p-488 1162 w Apr
+observe timenames-C-gettnames-p-496 1170 w May
+observe timenames-C-gettnames-p-504 1178 w Jun
+observe timenames-C-gettnames-p-512 1186 w Jul
+observe timenames-C-gettnames-p-520 1194 w Aug
+observe timenames-C-gettnames-p-528 1202 w Sep
+observe timenames-C-gettnames-p-536 1210 w Oct
+observe timenames-C-gettnames-p-544 1218 w Nov
+observe timenames-C-gettnames-p-552 1226 w Dec
+observe timenames-C-gettnames-p-560 1234 w January
+observe timenames-C-gettnames-p-568 1250 w February
+observe timenames-C-gettnames-p-576 1268 w March
+observe timenames-C-gettnames-p-584 1280 w April
+observe timenames-C-gettnames-p-592 1292 w May
+observe timenames-C-gettnames-p-600 1300 w June
+observe timenames-C-gettnames-p-608 1310 w July
+observe timenames-C-gettnames-p-616 1320 w August
+observe timenames-C-gettnames-p-624 1334 w September
+observe timenames-C-gettnames-p-632 1354 w October
+observe timenames-C-gettnames-p-640 1370 w November
+observe timenames-C-gettnames-p-648 1388 w December
+observe timenames-C-gettnames-p-656 1406 w AM
+observe timenames-C-gettnames-p-664 1412 w PM
+observe timenames-C-gettnames-p-672 1418 w MM/dd/yy
+observe timenames-C-gettnames-p-680 1436 w dddd, MMMM dd, yyyy
+observe timenames-C-gettnames-p-688 1476 w HH:mm:ss
+observe timenames-C-gettnames-p-696 1494 w en-US
+observe timenames-C-gettnames-table words=88 strings-from=704
+observe timenames-C-w-gettnames-non-null yes
+observe timenames-C-w-gettnames-same-as-gettnames yes
+observe timenames-en-US-set en-US
+observe timenames-en-US-getdays :Sun:Sunday:Mon:Monday:Tue:Tuesday:Wed:Wednesday:Thu:Thursday:Fri:Friday:Sat:Saturday
+observe timenames-en-US-getmonths :Jan:January:Feb:February:Mar:March:Apr:April:May:May:Jun:June:Jul:July:Aug:August:Sep:September:Oct:October:Nov:November:Dec:December
+observe timenames-en-US-w-getdays :Sun:Sunday:Mon:Monday:Tue:Tuesday:Wed:Wednesday:Thu:Thursday:Fri:Friday:Sat:Saturday
+observe timenames-en-US-w-getmonths :Jan:January:Feb:February:Mar:March:Apr:April:May:May:Jun:June:Jul:July:Aug:August:Sep:September:Oct:October:Nov:November:Dec:December
+observe timenames-en-US-gettnames-non-null yes
+observe timenames-en-US-gettnames-size 1508
+observe timenames-en-US-gettnames-p-0 704 a Sun
+observe timenames-en-US-gettnames-p-8 708 a Mon
+observe timenames-en-US-gettnames-p-16 712 a Tue
+observe timenames-en-US-gettnames-p-24 716 a Wed
+observe timenames-en-US-gettnames-p-32 720 a Thu
+observe timenames-en-US-gettnames-p-40 724 a Fri
+observe timenames-en-US-gettnames-p-48 728 a Sat
+observe timenames-en-US-gettnames-p-56 732 a Sunday
+observe timenames-en-US-gettnames-p-64 739 a Monday
+observe timenames-en-US-gettnames-p-72 746 a Tuesday
+observe timenames-en-US-gettnames-p-80 754 a Wednesday
+observe timenames-en-US-gettnames-p-88 764 a Thursday
+observe timenames-en-US-gettnames-p-96 773 a Friday
+observe timenames-en-US-gettnames-p-104 780 a Saturday
+observe timenames-en-US-gettnames-p-112 789 a Jan
+observe timenames-en-US-gettnames-p-120 793 a Feb
+observe timenames-en-US-gettnames-p-128 797 a Mar
+observe timenames-en-US-gettnames-p-136 801 a Apr
+observe timenames-en-US-gettnames-p-144 805 a May
+observe timenames-en-US-gettnames-p-152 809 a Jun
+observe timenames-en-US-gettnames-p-160 813 a Jul
+observe timenames-en-US-gettnames-p-168 817 a Aug
+observe timenames-en-US-gettnames-p-176 821 a Sep
+observe timenames-en-US-gettnames-p-184 825 a Oct
+observe timenames-en-US-gettnames-p-192 829 a Nov
+observe timenames-en-US-gettnames-p-200 833 a Dec
+observe timenames-en-US-gettnames-p-208 837 a January
+observe timenames-en-US-gettnames-p-216 845 a February
+observe timenames-en-US-gettnames-p-224 854 a March
+observe timenames-en-US-gettnames-p-232 860 a April
+observe timenames-en-US-gettnames-p-240 866 a May
+observe timenames-en-US-gettnames-p-248 870 a June
+observe timenames-en-US-gettnames-p-256 875 a July
+observe timenames-en-US-gettnames-p-264 880 a August
+observe timenames-en-US-gettnames-p-272 887 a September
+observe timenames-en-US-gettnames-p-280 897 a October
+observe timenames-en-US-gettnames-p-288 905 a November
+observe timenames-en-US-gettnames-p-296 914 a December
+observe timenames-en-US-gettnames-p-304 923 a AM
+observe timenames-en-US-gettnames-p-312 926 a PM
+observe timenames-en-US-gettnames-p-320 929 a M/d/yyyy
+observe timenames-en-US-gettnames-p-328 938 a dddd, MMMM d, yyyy
+observe timenames-en-US-gettnames-p-336 957 a h:mm:ss tt
+observe timenames-en-US-gettnames-p-344 value 0x1
+observe timenames-en-US-gettnames-p-352 968 w Sun
+observe timenames-en-US-gettnames-p-360 976 w Mon
+observe timenames-en-US-gettnames-p-368 984 w Tue
+observe timenames-en-US-gettnames-p-376 992 w Wed
+observe timenames-en-US-gettnames-p-384 1000 w Thu
+observe timenames-en-US-gettnames-p-392 1008 w Fri
+observe timenames-en-US-gettnames-p-400 1016 w Sat
+observe timenames-en-US-gettnames-p-408 1024 w Sunday
+observe timenames-en-US-gettnames-p-416 1038 w Monday
+observe timenames-en-US-gettnames-p-424 1052 w Tuesday
+observe timenames-en-US-gettnames-p-432 1068 w Wednesday
+observe timenames-en-US-gettnames-p-440 1088 w Thursday
+observe timenames-en-US-gettnames-p-448 1106 w Friday
+observe timenames-en-US-gettnames-p-456 1120 w Saturday
+observe timenames-en-US-gettnames-p-464 1138 w Jan
+observe timenames-en-US-gettnames-p-472 1146 w Feb
+observe timenames-en-US-gettnames-p-480 1154 w Mar
+observe timenames-en-US-gettnames-p-488 1162 w Apr
+observe timenames-en-US-gettnames-p-496 1170 w May
+observe timenames-en-US-gettnames-p-504 1178 w Jun
+observe timenames-en-US-gettnames-p-512 1186 w Jul
+observe timenames-en-US-gettnames-p-520 1194 w Aug
+observe timenames-en-US-gettnames-p-528 1202 w Sep
+observe timenames-en-US-gettnames-p-536 1210 w Oct
+observe timenames-en-US-gettnames-p-544 1218 w Nov
+observe timenames-en-US-gettnames-p-552 1226 w Dec
+observe timenames-en-US-gettnames-p-560 1234 w January
+observe timenames-en-US-gettnames-p-568 1250 w February
+observe timenames-en-US-gettnames-p-576 1268 w March
+observe timenames-en-US-gettnames-p-584 1280 w April
+observe timenames-en-US-gettnames-p-592 1292 w May
+observe timenames-en-US-gettnames-p-600 1300 w June
+observe timenames-en-US-gettnames-p-608 1310 w July
+observe timenames-en-US-gettnames-p-616 1320 w August
+observe timenames-en-US-gettnames-p-624 1334 w September
+observe timenames-en-US-gettnames-p-632 1354 w October
+observe timenames-en-US-gettnames-p-640 1370 w November
+observe timenames-en-US-gettnames-p-648 1388 w December
+observe timenames-en-US-gettnames-p-656 1406 w AM
+observe timenames-en-US-gettnames-p-664 1412 w PM
+observe timenames-en-US-gettnames-p-672 1418 w M/d/yyyy
+observe timenames-en-US-gettnames-p-680 1436 w dddd, MMMM d, yyyy
+observe timenames-en-US-gettnames-p-688 1474 w h:mm:ss tt
+observe timenames-en-US-gettnames-p-696 1496 w en-US
+observe timenames-en-US-gettnames-table words=88 strings-from=704
+observe timenames-en-US-w-gettnames-non-null yes
+observe timenames-en-US-w-gettnames-same-as-gettnames yes
+observe timenames-de-DE-set de-DE
+observe timenames-de-DE-getdays :So:Sonntag:Mo:Montag:Di:Dienstag:Mi:Mittwoch:Do:Donnerstag:Fr:Freitag:Sa:Samstag
+observe timenames-de-DE-getmonths :Jan:Januar:Feb:Februar:Mrz:M\xe4rz:Apr:April:Mai:Mai:Jun:Juni:Jul:Juli:Aug:August:Sep:September:Okt:Oktober:Nov:November:Dez:Dezember
+observe timenames-de-DE-w-getdays :So:Sonntag:Mo:Montag:Di:Dienstag:Mi:Mittwoch:Do:Donnerstag:Fr:Freitag:Sa:Samstag
+observe timenames-de-DE-w-getmonths :Jan:Januar:Feb:Februar:Mrz:M\u00e4rz:Apr:April:Mai:Mai:Jun:Juni:Jul:Juli:Aug:August:Sep:September:Okt:Oktober:Nov:November:Dez:Dezember
+observe timenames-de-DE-gettnames-non-null yes
+observe timenames-de-DE-w-gettnames-non-null yes
+observe timenames-de-DE-w-gettnames-same-as-gettnames yes
+observe timenames-C-strftime-null 91 iph=0/0 Tue|Tuesday|Mar|March|PM|03/05/24|14:07:09|Tue Mar  5 14:07:09 2024|Tuesday, March 05, 2024
+observe timenames-C-strftime-block-C 84 iph=0/0 Tue|Tuesday|Mar|March|PM|03/05/24|14:07:09|03/05/24 14:07:09|Tuesday, March 05, 2024
+observe timenames-C-strftime-block-en-US 87 iph=0/0 Tue|Tuesday|Mar|March|PM|3/5/2024|2:07:09 PM|3/5/2024 2:07:09 PM|Tuesday, March 5, 2024
+observe timenames-C-strftime-block-de-DE 84 iph=0/0 Di|Dienstag|Mrz|M\xe4rz||05.03.2024|14:07:09|05.03.2024 14:07:09|Dienstag, 5. M\xe4rz 2024
+observe timenames-C-wcsftime-null 91 iph=0/0 Tue|Tuesday|Mar|March|PM|03/05/24|14:07:09|Tue Mar  5 14:07:09 2024|Tuesday, March 05, 2024
+observe timenames-C-wcsftime-block-C 84 iph=0/0 Tue|Tuesday|Mar|March|PM|03/05/24|14:07:09|03/05/24 14:07:09|Tuesday, March 05, 2024
+observe timenames-C-wcsftime-block-en-US 87 iph=0/0 Tue|Tuesday|Mar|March|PM|3/5/2024|2:07:09 PM|3/5/2024 2:07:09 PM|Tuesday, March 5, 2024
+observe timenames-C-wcsftime-block-de-DE 84 iph=0/0 Di|Dienstag|Mrz|M\u00e4rz||05.03.2024|14:07:09|05.03.2024 14:07:09|Dienstag, 5. M\u00e4rz 2024
+observe timenames-en-US-strftime-null 87 iph=0/0 Tue|Tuesday|Mar|March|PM|3/5/2024|2:07:09 PM|3/5/2024 2:07:09 PM|Tuesday, March 5, 2024
+observe timenames-en-US-strftime-block-C 84 iph=0/0 Tue|Tuesday|Mar|March|PM|03/05/24|14:07:09|03/05/24 14:07:09|Tuesday, March 05, 2024
+observe timenames-en-US-strftime-block-en-US 87 iph=0/0 Tue|Tuesday|Mar|March|PM|3/5/2024|2:07:09 PM|3/5/2024 2:07:09 PM|Tuesday, March 5, 2024
+observe timenames-en-US-strftime-block-de-DE 84 iph=0/0 Di|Dienstag|Mrz|M\xe4rz||05.03.2024|14:07:09|05.03.2024 14:07:09|Dienstag, 5. M\xe4rz 2024
+observe timenames-en-US-wcsftime-null 87 iph=0/0 Tue|Tuesday|Mar|March|PM|3/5/2024|2:07:09 PM|3/5/2024 2:07:09 PM|Tuesday, March 5, 2024
+observe timenames-en-US-wcsftime-block-C 84 iph=0/0 Tue|Tuesday|Mar|March|PM|03/05/24|14:07:09|03/05/24 14:07:09|Tuesday, March 05, 2024
+observe timenames-en-US-wcsftime-block-en-US 87 iph=0/0 Tue|Tuesday|Mar|March|PM|3/5/2024|2:07:09 PM|3/5/2024 2:07:09 PM|Tuesday, March 5, 2024
+observe timenames-en-US-wcsftime-block-de-DE 84 iph=0/0 Di|Dienstag|Mrz|M\u00e4rz||05.03.2024|14:07:09|05.03.2024 14:07:09|Dienstag, 5. M\u00e4rz 2024
+observe timenames-de-DE-strftime-null 84 iph=0/0 Di|Dienstag|Mrz|M\xe4rz||05.03.2024|14:07:09|05.03.2024 14:07:09|Dienstag, 5. M\xe4rz 2024
+observe timenames-de-DE-strftime-block-C 84 iph=0/0 Tue|Tuesday|Mar|March|PM|03/05/24|14:07:09|03/05/24 14:07:09|Tuesday, March 05, 2024
+observe timenames-de-DE-strftime-block-en-US 87 iph=0/0 Tue|Tuesday|Mar|March|PM|3/5/2024|2:07:09 PM|3/5/2024 2:07:09 PM|Tuesday, March 5, 2024
+observe timenames-de-DE-strftime-block-de-DE 84 iph=0/0 Di|Dienstag|Mrz|M\xe4rz||05.03.2024|14:07:09|05.03.2024 14:07:09|Dienstag, 5. M\xe4rz 2024
+observe timenames-de-DE-wcsftime-null 84 iph=0/0 Di|Dienstag|Mrz|M\u00e4rz||05.03.2024|14:07:09|05.03.2024 14:07:09|Dienstag, 5. M\u00e4rz 2024
+observe timenames-de-DE-wcsftime-block-C 84 iph=0/0 Tue|Tuesday|Mar|March|PM|03/05/24|14:07:09|03/05/24 14:07:09|Tuesday, March 05, 2024
+observe timenames-de-DE-wcsftime-block-en-US 87 iph=0/0 Tue|Tuesday|Mar|March|PM|3/5/2024|2:07:09 PM|3/5/2024 2:07:09 PM|Tuesday, March 5, 2024
+observe timenames-de-DE-wcsftime-block-de-DE 84 iph=0/0 Di|Dienstag|Mrz|M\u00e4rz||05.03.2024|14:07:09|05.03.2024 14:07:09|Dienstag, 5. M\u00e4rz 2024
+observe timenames-twin-C-strftime-block-de-DE 84 iph=0/0 Di|Dienstag|Mrz|M\xe4rz||05.03.2024|14:07:09|05.03.2024 14:07:09|Dienstag, 5. M\xe4rz 2024
+observe timenames-twin-C-wcsftime-block-de-DE 84 iph=0/0 Di|Dienstag|Mrz|M\u00e4rz||05.03.2024|14:07:09|05.03.2024 14:07:09|Dienstag, 5. M\u00e4rz 2024
+observe timenames-plain-app-de-DE-os-C getdays=app getmonths=app gettnames=app strftime=app w-getdays=app w-getmonths=app w-gettnames=app wcsftime=app
+observe timenames-twin-app-de-DE-os-C getdays=os getmonths=os gettnames=os strftime=os w-getdays=os w-getmonths=os w-gettnames=os wcsftime=os
+observe timenames-plain-app-C-os-de-DE getdays=app getmonths=app gettnames=app strftime=app w-getdays=app w-getmonths=app w-gettnames=app wcsftime=app
+observe timenames-twin-app-C-os-de-DE getdays=os getmonths=os gettnames=os strftime=os w-getdays=os w-getmonths=os w-gettnames=os wcsftime=os
+observe timenames-plain-app-en-US-os-C getdays=both getmonths=both gettnames=app strftime=app w-getdays=both w-getmonths=both w-gettnames=app wcsftime=app
+observe timenames-twin-app-en-US-os-C getdays=both getmonths=both gettnames=os strftime=os w-getdays=both w-getmonths=both w-gettnames=os wcsftime=os
+observe timenames-plain-app-C-os-en-US getdays=both getmonths=both gettnames=app strftime=app w-getdays=both w-getmonths=both w-gettnames=app wcsftime=app
+observe timenames-twin-app-C-os-en-US getdays=both getmonths=both gettnames=os strftime=os w-getdays=both w-getmonths=both w-gettnames=os wcsftime=os
+observe timenames-restored yes
+observe begin-typeinfo 
+observe typeinfo-plain-int filled=yes field=same depth-change=1 node-offset=16 iph=0/0 text=int
+observe typeinfo-twin-int filled=yes field=same depth-change=1 node-offset=16 iph=0/0 text=int
+observe typeinfo-plain-class-foo filled=yes field=same depth-change=1 node-offset=16 iph=0/0 text=class foo
+observe typeinfo-twin-class-foo filled=yes field=same depth-change=1 node-offset=16 iph=0/0 text=class foo
+observe typeinfo-plain-char-ptr filled=yes field=same depth-change=1 node-offset=16 iph=0/0 text=char * __ptr64
+observe typeinfo-twin-char-ptr filled=yes field=same depth-change=1 node-offset=16 iph=0/0 text=char * __ptr64
+observe typeinfo-plain-struct-ns-bar filled=yes field=same depth-change=1 node-offset=16 iph=0/0 text=struct ns::bar
+observe typeinfo-twin-struct-ns-bar filled=yes field=same depth-change=1 node-offset=16 iph=0/0 text=struct ns::bar
+observe typeinfo-plain-enum-color filled=yes field=same depth-change=1 node-offset=16 iph=0/0 text=enum color
+observe typeinfo-twin-enum-color filled=yes field=same depth-change=1 node-offset=16 iph=0/0 text=enum color
+observe typeinfo-plain-fn-ptr filled=yes field=same depth-change=1 node-offset=16 iph=0/0 text=void (__cdecl*)(void)
+observe typeinfo-twin-fn-ptr filled=yes field=same depth-change=1 node-offset=16 iph=0/0 text=void (__cdecl*)(void)
+observe typeinfo-plain-vector-int filled=yes field=same depth-change=1 node-offset=16 iph=0/0 text=class std::vector<int,class std::allocator<int> >
+observe typeinfo-twin-vector-int filled=yes field=same depth-change=1 node-offset=16 iph=0/0 text=class std::vector<int,class std::allocator<int> >
+observe typeinfo-same-object-plain-then-twin second=same plain-depth-change=1 twin-depth-change=0
+observe typeinfo-same-object-twin-then-plain second=same twin-depth-change=1 plain-depth-change=0
+observe typeinfo-fresh-objects-plain-then-twin second=other plain-depth-change=1 twin-depth-change=1 twin-text-same=yes
+observe typeinfo-plain-preset-field returned=field depth-change=0
+observe typeinfo-twin-preset-field returned=field depth-change=0
+observe typeinfo-plain-destroy-list-a depth-before=11 depth-after=0
+observe typeinfo-twin-destroy-list-b depth-before=7 depth-after=0
+observe begin-mbrtoc 
+observe mbrtoc-c16-app-C-whole-2byte first=2:0xe4
+observe mbrtoc-app-set-utf8 English_United States.utf8
+observe mbrtoc-os-set-utf8 English_United States.utf8
+observe mbrtoc-c16-2byte-plain-plain first=-2:- second=1:0xe4
+observe mbrtoc-c16-2byte-plain-twin first=-2:- second=1:0xe4
+observe mbrtoc-c16-2byte-twin-plain first=-2:- second=1:0xe4
+observe mbrtoc-c16-2byte-twin-twin first=-2:- second=1:0xe4
+observe mbrtoc-c32-2byte-plain-plain first=-2:- second=1:0xe4
+observe mbrtoc-c32-2byte-plain-twin first=-2:- second=1:0xe4
+observe mbrtoc-c32-2byte-twin-plain first=-2:- second=1:0xe4
+observe mbrtoc-c32-2byte-twin-twin first=-2:- second=1:0xe4
+observe mbrtoc-c16-4byte-split-plain-plain-plain first=-2:- second=2:0xd83d third=-3:0xde00
+observe mbrtoc-c16-4byte-split-plain-twin-twin first=-2:- second=2:0xd83d third=-3:0xde00
+observe mbrtoc-c16-4byte-split-twin-plain-plain first=-2:- second=2:0xd83d third=-3:0xde00
+observe mbrtoc-c16-4byte-split-plain-plain-twin first=-2:- second=2:0xd83d third=-3:0xde00
+observe mbrtoc-c16-4byte-split-twin-twin-plain first=-2:- second=2:0xd83d third=-3:0xde00
+observe mbrtoc-c16-4byte-split-twin-twin-twin first=-2:- second=2:0xd83d third=-3:0xde00
+observe mbrtoc-c16-low-plain-plain first=4:0xd83d second=-3:0xde00
+observe mbrtoc-c16-low-plain-twin first=4:0xd83d second=-3:0xde00
+observe mbrtoc-c16-low-twin-plain first=4:0xd83d second=-3:0xde00
+observe mbrtoc-c16-low-twin-twin first=4:0xd83d second=-3:0xde00
+observe mbrtoc-c32-4byte-split-plain-plain first=-2:- second=2:0x1f600
+observe mbrtoc-c32-4byte-split-plain-twin first=-2:- second=2:0x1f600
+observe mbrtoc-c32-4byte-split-twin-plain first=-2:- second=2:0x1f600
+observe mbrtoc-c32-4byte-split-twin-twin first=-2:- second=2:0x1f600
+observe mbrtoc-c16-then-c32-plain first=-2:- second=-1:-:e42
+observe mbrtoc-c32-then-c16-plain first=-2:- second=-1:-:e42
+observe mbrtoc-c16-then-c32-twin first=-2:- second=-1:-:e0
+observe mbrtoc-restored yes
+observe begin-mbctombb 
+observe mbctombb-app-initial-page 0
+observe mbctombb-os-initial-page 0
+observe mbctombb-app-set-0 0
+observe mbctombb-os-set-0 0
+observe mbctombb-0-bbtombc identity=yes changed=0
+observe mbctombb-0-ctombb-of-bbtombc identity=yes changed=0
+observe mbctombb-0-ctombb identity=yes changed=0
+observe mbctombb-app-set-932 0
+observe mbctombb-os-set-932 0
+observe mbctombb-932-bbtombc-20 8140 8149 8168 8194 8190 8193 8195 8166 8169 816a 8196 817b 8143 817c 8144 815e
+observe mbctombb-932-bbtombc-30 824f 8250 8251 8252 8253 8254 8255 8256 8257 8258 8146 8147 8183 8181 8184 8148
+observe mbctombb-932-bbtombc-40 8197 8260 8261 8262 8263 8264 8265 8266 8267 8268 8269 826a 826b 826c 826d 826e
+observe mbctombb-932-bbtombc-50 826f 8270 8271 8272 8273 8274 8275 8276 8277 8278 8279 816d 818f 816e 814f 8151
+observe mbctombb-932-bbtombc-60 8165 8281 8282 8283 8284 8285 8286 8287 8288 8289 828a 828b 828c 828d 828e 828f
+observe mbctombb-932-bbtombc-70 8290 8291 8292 8293 8294 8295 8296 8297 8298 8299 829a 816f 8162 8170 8150
+observe mbctombb-932-bbtombc-a1 8142 8175 8176 8141 8145 8392 8340 8342 8344 8346 8348 8383 8385 8387 8362 815b
+observe mbctombb-932-bbtombc-b1 8341 8343 8345 8347 8349 834a 834c 834e 8350 8352 8354 8356 8358 835a 835c 835e
+observe mbctombb-932-bbtombc-c1 8360 8363 8365 8367 8369 836a 836b 836c 836d 836e 8371 8374 8377 837a 837d 837e
+observe mbctombb-932-bbtombc-d1 8380 8381 8382 8384 8386 8388 8389 838a 838b 838c 838d 838f 8393 814a 814b
+observe mbctombb-932-ctombb-of-bbtombc-20 0020 0021 0022 0023 0024 0025 0026 0027 0028 0029 002a 002b 002c 002d 002e 002f
+observe mbctombb-932-ctombb-of-bbtombc-30 0030 0031 0032 0033 0034 0035 0036 0037 0038 0039 003a 003b 003c 003d 003e 003f
+observe mbctombb-932-ctombb-of-bbtombc-40 0040 0041 0042 0043 0044 0045 0046 0047 0048 0049 004a 004b 004c 004d 004e 004f
+observe mbctombb-932-ctombb-of-bbtombc-50 0050 0051 0052 0053 0054 0055 0056 0057 0058 0059 005a 005b 005c 005d 005e 005f
+observe mbctombb-932-ctombb-of-bbtombc-60 0060 0061 0062 0063 0064 0065 0066 0067 0068 0069 006a 006b 006c 006d 006e 006f
+observe mbctombb-932-ctombb-of-bbtombc-70 0070 0071 0072 0073 0074 0075 0076 0077 0078 0079 007a 007b 007c 007d 007e
+observe mbctombb-932-ctombb-of-bbtombc-a1 00a1 00a2 00a3 00a4 00a5 00a6 00a7 00a8 00a9 00aa 00ab 00ac 00ad 00ae 00af 00b0
+observe mbctombb-932-ctombb-of-bbtombc-b1 00b1 00b2 00b3 00b4 00b5 00b6 00b7 00b8 00b9 00ba 00bb 00bc 00bd 00be 00bf 00c0
+observe mbctombb-932-ctombb-of-bbtombc-c1 00c1 00c2 00c3 00c4 00c5 00c6 00c7 00c8 00c9 00ca 00cb 00cc 00cd 00ce 00cf 00d0
+observe mbctombb-932-ctombb-of-bbtombc-d1 00d1 00d2 00d3 00d4 00d5 00d6 00d7 00d8 00d9 00da 00db 00dc 00dd 00de 00df
+observe mbctombb-932-ctombb-8140 0020 00a4 00a1 002c 002e 00a5 003a 003b 003f 0021 00de 00df 814c 814d 814e 005e
+observe mbctombb-932-ctombb-8150 007e 005f 8152 8153 8154 8155 8156 8157 8158 8159 815a 00b0 815c 815d 002f 815f
+observe mbctombb-932-ctombb-8160 8160 8161 007c 8163 8164 0060 0027 8167 0022 0028 0029 816b 816c 005b 005d 007b
+observe mbctombb-932-ctombb-8170 007d 8171 8172 8173 8174 00a2 00a3 8177 8178 8179 817a 002b 002d 817d 817e 817f
+observe mbctombb-932-ctombb-8180 8180 003d 8182 003c 003e 8185 8186 8187 8188 8189 818a 818b 818c 818d 818e 005c
+observe mbctombb-932-ctombb-8190 0024 8191 8192 0025 0023 0026 002a 0040
+observe mbctombb-932-ctombb-824f 0030 0031 0032 0033 0034 0035 0036 0037 0038 0039 8259 825a 825b 825c 825d 825e
+observe mbctombb-932-ctombb-825f 825f 0041 0042 0043 0044 0045 0046 0047 0048 0049 004a 004b 004c 004d 004e 004f
+observe mbctombb-932-ctombb-826f 0050 0051 0052 0053 0054 0055 0056 0057 0058 0059 005a 827a 827b 827c 827d 827e
+observe mbctombb-932-ctombb-827f 827f 8280 0061 0062 0063 0064 0065 0066 0067 0068 0069 006a 006b 006c 006d 006e
+observe mbctombb-932-ctombb-828f 006f 0070 0071 0072 0073 0074 0075 0076 0077 0078 0079 007a
+observe mbctombb-932-ctombb-8340 00a7 00b1 00a8 00b2 00a9 00b3 00aa 00b4 00ab 00b5 00b6 00b6 00b7 00b7 00b8 00b8
+observe mbctombb-932-ctombb-8350 00b9 00b9 00ba 00ba 00bb 00bb 00bc 00bc 00bd 00bd 00be 00be 00bf 00bf 00c0 00c0
+observe mbctombb-932-ctombb-8360 00c1 00c1 00af 00c2 00c2 00c3 00c3 00c4 00c4 00c5 00c6 00c7 00c8 00c9 00ca 00ca
+observe mbctombb-932-ctombb-8370 00ca 00cb 00cb 00cb 00cc 00cc 00cc 00cd 00cd 00cd 00ce 00ce 00ce 00cf 00d0 837f
+observe mbctombb-932-ctombb-8380 00d1 00d2 00d3 00ac 00d4 00ad 00d5 00ae 00d6 00d7 00d8 00d9 00da 00db 00dc 00dc
+observe mbctombb-932-ctombb-8390 00b2 00b4 00a6 00dd 00b3 00b6 00b9
+observe mbctombb-plain-l-null-both-932 932
+observe mbctombb-twin-both-932 932
+observe mbctombb-twin-l-null-both-932 932
+observe mbctombb-plain-l-locale-C 0 twin=0
+observe mbctombb-plain-l-locale-ja-JP 932 twin=932
+observe mbctombb-plain-app-0-os-932 0
+observe mbctombb-plain-l-null-app-0-os-932 0
+observe mbctombb-twin-app-0-os-932 932
+observe mbctombb-twin-l-null-app-0-os-932 932
+observe mbctombb-plain-app-932-os-0 932
+observe mbctombb-plain-l-null-app-932-os-0 932
+observe mbctombb-twin-app-932-os-0 0
+observe mbctombb-twin-l-null-app-932-os-0 0
+observe mbctombb-restored yes
+observe begin-mbcs 
+observe mbcs-set-932 0
+observe mbcs-932-ismbcalpha-8260 1
+observe mbcs-932-ismbclower-8281 1
+observe mbcs-932-ismbcupper-8260 1
+observe mbcs-932-ismbcdigit-824f 1
+observe mbcs-932-ismbcspace-8140 1
+observe mbcs-932-ismbcpunct-8141 1
+observe mbcs-932-ismbcprint-8140 1
+observe mbcs-932-ismbcgraph-8140 0
+observe mbcs-932-ismbcsymbol-8141 1
+observe mbcs-932-mbcjmstojis-8130 result=0x0 errno=42 iph=0/0
+observe mbcs-932-mbsnccnt-lead-last result=1 errno=0 iph=0/0
+observe mbcs-932-mbsbtype-ascii-at-nul result=-1 errno=0 iph=0/0
+observe mbcs-932-mbsbtype-lead-then-nul-at-nul result=-1 errno=0 iph=0/0
+observe mbcs-932-mbsbtype-pair-at-nul result=-1 errno=0 iph=0/0
+observe mbcs-932-mbsbtype-pair-trail result=2 errno=0 iph=0/0
+observe mbcs-0-mbsbtype-ascii-at-nul result=0 errno=0 iph=0/0
+observe mbcs-0-mbsbtype-lead-then-nul-at-nul result=0 errno=0 iph=0/0
+observe mbcs-0-mbsbtype-pair-at-nul result=0 errno=0 iph=0/0
+observe mbcs-0-mbsbtype-pair-trail result=0 errno=0 iph=0/0
+observe mbcs-set-932 0
+observe mbcs-932-lead 81-9f,e0-fc
+observe mbcs-932-trail 40-7e,80-fc
+observe mbcs-set-936 0
+observe mbcs-936-lead 81-fe
+observe mbcs-936-trail 40-fe
+observe mbcs-set-949 0
+observe mbcs-949-lead 81-fe
+observe mbcs-949-trail 41-fe
+observe mbcs-set-950 0
+observe mbcs-950-lead 81-fe
+observe mbcs-950-trail 40-7e,a1-fe
+observe mbcs-set-1361 0
+observe mbcs-1361-lead 81-d3,d8-de,e0-f9
+observe mbcs-1361-trail 31-7e,81-fe
+observe mbcs-set-0 0
+observe mbcs-0-mbctype 0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001010101010101010101010101010101010101010101010101010000000000000202020202020202020202020202020202020202020202020202000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+observe mbcs-0-mbcasemap 00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000006162636465666768696a6b6c6d6e6f707172737475767778797a0000000000004142434445464748494a4b4c4d4e4f505152535455565758595a00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+observe mbcs-set-932 0
+observe mbcs-932-mbctype 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000008181818181818181818181818181818181818181818181818181808080808080828282828282828282828282828282828282828282828282828280808080800080c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c080a0a0a0a0a090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c000000
+observe mbcs-932-mbcasemap 00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000006162636465666768696a6b6c6d6e6f707172737475767778797a0000000000004142434445464748494a4b4c4d4e4f505152535455565758595a00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+observe mbcs-set-1252 0
+observe mbcs-1252-mbctype 0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001010101010101010101010101010101010101010101010101010000000000000202020202020202020202020202020202020202020202020202000000000000000002000000000000010001000100000000000000000000000200020002010000000000000000000002000000000000000000000200000000020000000000010101010101010101010101010101010101010101010100010101010101010202020202020202020202020202020202020202020202020002020202020202020
+observe mbcs-1252-mbcasemap 00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000006162636465666768696a6b6c6d6e6f707172737475767778797a0000000000004142434445464748494a4b4c4d4e4f505152535455565758595a0000000000000000830000000000009a009c009e00000000000000000000008a008c008eff00000000000000000000aa00000000000000000000b500000000ba0000000000e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f600f8f9fafbfcfdfedfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d600d8d9dadbdcddde9f
+observe mbcs-getmbcp-after-set-0 set=0 getmbcp=0
+observe mbcs-restored yes
+observe begin-misc 
+observe misc-file yes
+observe misc-utime64-2100 result=0 errno=0 iph=0/0
+observe misc-stored-mtime year=2100 month=1 day=1 hour=0 minute=0
+observe misc-stat32i64 result=0 errno=22 iph=0/0 mode=0x81b6 size=0 atime=0xffffffff mtime=0xffffffff ctime-written=yes
+observe misc-create-locale-cat-99-C null errno=0 iph=0/0
+observe misc-create-locale-cat-minus1-C null errno=0 iph=0/0
+observe misc-create-locale-all-null null errno=0 iph=0/0
+observe begin-child-mbsnbcnt-null0 
+observe child-mbsnbcnt-null0 code=0x77 returned=yes
+observe child-mbsnbcnt-null0-call result=0 errno=0 iph=0/0
+observe begin-child-mbsnbcnt-null1 
+observe child-mbsnbcnt-null1 code=0x77 returned=yes
+observe child-mbsnbcnt-null1-call result=0 errno=22 iph=1/0
+observe probe-invalid-parameter-calls app=0 os=0
+observe probe-work-directory-removed yes
+observe done 1

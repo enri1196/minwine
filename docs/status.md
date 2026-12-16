@@ -134,7 +134,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   mapping is an entry of a generic export-redirect table, which child
   processes inherit. `ActiveProcess` and `InstallPath` are written by a
   guest `steam.exe` helper, which the CLI runs with the game as its
-  argument and which runs the game as its child.
+  argument and which runs the game as its child. While the client runs,
+  the helper also holds what a game may check to see a running client:
+  the events `Steam3Master_SharedMemLock` and `Global\Valve_SteamIPC_Class`,
+  a hidden `vguiPopupWindow` window titled "Steam", and the game's
+  `HKCU\Software\Valve\Steam\Apps\<appid>` with `Running` 1 (D900).
   `cargo xtask package` builds a test build for outside testers,
   `target/package/minwine-<commit>-x86_64.tar.xz` with `SHA256SUMS`:
   the release build in compat-tool's layout, usable as a Steam tool or
@@ -1171,6 +1175,183 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - `_putenv_s` (M11, D883), the narrow `_wputenv_s`: both set, replace and
   remove (empty value) a variable in both CRT tables and the OS block
   (D211); a NULL name or value is `EINVAL`.
+- The OS-mode on-exit twins (M11, D886) Cyberpunk 2077 imports:
+  `_o__initialize_onexit_table` (an alias) and
+  `_o__register_onexit_function`, whose failed table growth sets the OS
+  `errno` instead of the application's (D154).
+- 136 more OS-mode CRT twins (M11, D887): 13 aliases of functions that
+  touch no CRT state (`_o_free`, `_o_memset`, `_o_wcscpy`, ...) and 123
+  adapters over the plain function's code for the integer conversions,
+  the bounded string copies, `_strdup`, sorting and searching, path
+  splitting, pure time, heap queries, the invalid-parameter entries, thread
+  start, descriptors, wide file names and the calls on a `FILE`. Each
+  reports its errors in the OS CRT state: the OS `errno` and `_doserrno`
+  and the OS invalid-parameter handler, never the application's (D154).
+  The wide ctype functions, the case-insensitive compares and the
+  floating-point conversions, which read the OS state's own locale, have
+  no twin yet.
+- 22 OS-mode CRT twins over the state both CRT states share (M11, D888,
+  native run 49624938243): `argv`, `__argc`, `__wargv`, `_acmdln` and the
+  narrow WinMain command line (the same pointers; `_o__configure_wide_argv`
+  replaces the table the application sees), `_commode`, the app type, the
+  heap handle, `_umask`, the stream table (`_o___acrt_iob_func`, `_o_puts`,
+  `_o_putchar`, `_o_getchar`, `_o_fflush`, `_o__flushall`, `_o_fclose`,
+  `_o__fcloseall`) and the exit paths (`_o_exit` and `_o__cexit` run the
+  application's `atexit` functions and flush its streams, `_o__exit` runs
+  neither, `_o__crt_atexit` registers into the table `exit` runs). Errors go
+  to the OS `errno` and invalid-parameter handler (D154).
+  `_o__configure_narrow_argv` waits for the OS locale.
+- 38 OS-mode CRT twins over the OS CRT state's own copies (M11, D888,
+  native run 49624938243): its new mode and handler (`_o__set_new_mode`,
+  `_o__set_new_handler`, `_o__callnewh`, and the heap family from
+  `_o_malloc` to `_o__aligned_offset_recalloc`, which retry under them
+  only), the `rand` seed, the `strtok` and `wcstok` positions, the
+  `_gmtime64`, `asctime` and `_wasctime` buffers, the terminate handler
+  (`_o_set_terminate`, `_o__get_terminate`, `_o_terminate`), a signal
+  table at the defaults (`_o_abort`, `_o_raise`, `_o__seh_filter_exe` run
+  no handler the application set) and `_fmode`, starting `_O_TEXT`
+  (`_o___p__fmode`, `_o__get_fmode`, `_o__set_fmode`, and the opens
+  `_o__wfopen`, `_o__wfopen_s`, `_o__wfsopen`, `_o__wfreopen`,
+  `_o__wsopen_s`, `_o__open_osfhandle`, `_o__fdopen`). `_o_strerror`
+  returns the plain function's constant text. `_o__set_abort_behavior` and
+  the narrow-name opens are still missing.
+- 28 OS-mode CRT twins over the OS CRT state's own environment tables and
+  time zone (M11, D888, native runs 49624938243 and 47080069744). The OS
+  narrow table is a copy of the environment at startup and the OS wide one
+  is made from the process environment on first use; `_o__putenv`,
+  `_o__wputenv` and their `_s` forms change them and the process
+  environment, never the application's tables, which never reach them
+  either (`_o_getenv`, `_o__wgetenv`, their `_s` and `_dupenv_s` forms,
+  `_o___p__environ`, `_o___p__wenviron` and the initializers; the initial
+  table is one for both). The OS zone (`_o__tzset`, `_o___timezone`,
+  `_o___daylight`, `_o___dstbias`, `_o___tzname`, the `_o__get_*` forms,
+  `_o__localtime64`, `_o__localtime64_s`, `_o__mktime64`) starts with the
+  application's defaults and reads `TZ` from the OS table. `_o_strftime`
+  reads the OS locale too (D890).
+- 59 OS-mode CRT twins over the OS CRT state's own locale (M11, D888,
+  D889, native run 49624938243): `_o_setlocale` sets and queries a copy
+  that starts "C" and that the application's `setlocale` never reaches
+  (nor the twin the application's), with the same names accepted;
+  `_o_localeconv`, `_o____lc_codepage_func`, `_o____lc_locale_name_func`,
+  `_o____mb_cur_max_func` and `_o___pctype_func` read it, and so do the
+  narrow and wide class and case twins (`_o_isalpha` and the others,
+  `_o__isctype`, `_o_tolower`, `_o_toupper`, `_o__strlwr`, `_o__strupr`,
+  the twelve `_o_isw*`, `_o_towlower`, `_o_towupper`, `_o__wcsupr`,
+  `_o__wcslwr_s`, `_o__wcsupr_s`), the compares (`_o__stricmp`,
+  `_o__strnicmp`, `_o__wcsicmp`, `_o__wcsnicmp`, `_o__wcsicoll`,
+  `_o_wcscoll`), the floating conversions (`_o_strtod`, `_o_strtof`,
+  `_o_atof`, `_o_wcstod`, `_o__wtof`) and the multibyte conversions over
+  the locale code page (`_o_mbtowc`, `_o_wctomb`, `_o_mbstowcs(_s)`,
+  `_o_wcstombs(_s)`, `_o_wcrtomb`, `_o_wcsrtombs`). `_o_strcoll` is a twin
+  instead of an alias. `towlower` and `towupper` map only A to Z in the
+  "C" locale, as Windows does (D889). `_o__configthreadlocale` is still
+  missing (r1 does not show whether the OS state has a per-thread mode).
+- The rest of the M11 OS-mode CRT twins whose state native run 49624938243
+  settles (D888, D890): 59 new twins and seven aliases made twins. The
+  OS state has its own multibyte code page (`_setmbcp` and `_getmbcp` are
+  exported now, both states start single-byte), read by `_o__ismbblead`
+  and fifteen `_o__mbs*` twins; `_o_mbrtowc`, `_o_mbrlen` and
+  `_o_mbsrtowcs` share the plain functions' internal `mbstate_t`, as
+  Windows does, and convert in the OS locale. The fourteen
+  `_o___stdio_common_v*printf*` and four `_o___stdio_common_v*scanf`
+  twins, the wide stream twins (`_o_fputwc`, `_o_putwc`, `_o_fputws`,
+  `_o_getwc`, `_o_fgetwc`, `_o_fgetws`, `_o_ungetwc`), the narrow-name
+  file calls and opens (`_o_fopen`, `_o_fopen_s`, `_o__fsopen`,
+  `_o_freopen`, `_o_freopen_s`, `_o__sopen_s`, `_o__access`, `_o__chmod`,
+  `_o__mkdir`, `_o_remove`, `_o__unlink`, `_o__stat64`, `_o__fullpath`,
+  `_o__findfirst64i32`, `_o__findnext64i32`, `_o__utime64`,
+  `_o__mktemp_s`), `_o_strftime`, `_o_wcsftime` and
+  `_o__configure_narrow_argv` read the OS locale, `_fmode` and time zone;
+  a refused `%n` goes to the OS handler, and `_set_printf_count_output` is
+  shared. `_o__set_abort_behavior`, `_o__endthread` and
+  `_o__configthreadlocale` are still missing.
+- The last three M11 OS-mode twins, from native run 49664228817 (D891):
+  `_o__set_abort_behavior` (an alias: both states set one abort
+  behaviour), `_o__endthread` and `_o__endthreadex` (they end the thread
+  and close no handle; `_o__endthreadex` was an alias) and
+  `_o__configthreadlocale` (the OS state's own per-thread locale mode,
+  under which `_o_setlocale` changes only the thread's OS locale). Two
+  plain fixes: `_endthreadex` closes a `_beginthread` thread's handle, and
+  buffered streams reach their files at ucrtbase's detach after `_exit`,
+  `_Exit`, `quick_exit` and `_o__exit` too, as after `ExitProcess`.
+- The last 17 M11 OS-mode twins, from native run 49779783655 (D897):
+  ucrtbase now exports all 1029 `_o_` names. The `tmpnam_s` and
+  `_wtmpnam_s` twins share the plain functions' name counter (one per
+  width, from 0). `_Getdays`, `_Getmonths`, `_Gettnames`, `_Strftime` and
+  their wide forms are new, plain and twin, with `_Gettnames`' block laid
+  out as Windows lays it out. `__std_type_info_name` is new in ucrtbase and
+  vcruntime140, over a new name undecorator. The `mbrtoc16` and `mbrtoc32`
+  twins share the plain functions' internal state. `_mbbtombc` and
+  `_mbctombb` (and their `_l` forms and twins) use code page 932's tables.
+  Plain fixes: the double-byte `_ismbc*` classes on code page 932,
+  `_mbsnccnt` at a lead byte, `_mbsbtype` on page 0, the 936 and 949 trail
+  bytes, the 1361 lead bytes, code page 1252's `_SBLOW` bytes, and
+  `_stat32i64`'s `EINVAL` past 2038.
+- Slice 3 group 5 of the M11 OS twins (D896): the mbcs family, 175
+  ucrtbase functions that were missing and their 173 `_o_` twins. They cover
+  the `_ismbb*` and `_ismbc*` classes, `_ismbslead`/`_ismbstrail`,
+  `_mbbtype`/`_mbsbtype`, `_mbclen`, `_mbccpy(_s)`, the code page 932
+  conversions (`_mbcjistojms`, `_mbcjmstojis`, `_mbctohira`, `_mbctokata`)
+  and ranges (`_ismbchira`, `_ismbcl0` to `_ismbcl2`, ...),
+  `__p__mbctype`/`__p__mbcasemap` (per state, rebuilt at `_setmbcp`), the
+  `_mbs*` lengths, counts, steps, bounded compares, fills, copies and
+  concatenations, `_mbstok(_s)` and `_mbsdup`, and the `_l` form of each.
+  Each reads the passed `_locale_t`'s code page, else the calling state's
+  `_setmbcp` page; `_mbstok` keeps a position per state. `_mbbtombc` and
+  `_mbctombb` stay absent until a native run gives code page 932's tables.
+- Slice 3 group 4 of the M11 OS twins (D895): the 66 `_l` locale variants
+  ucrtbase lacked and their 66 `_o_` twins. Each runs its plain function's
+  code with the `_locale_t` from `_create_locale`, or with the calling
+  state's locale when it is NULL. The class and case functions
+  (`_isctype_l`, `_tolower_l`, `_towupper_l`, `_strlwr_l`, `_wcsupr_s_l`,
+  ...), the multibyte conversions (`_mbtowc_l`, `_wcstombs_s_l`, ...),
+  `_wcsxfrm_l` and `_strftime_l`/`_wcsftime_l` read the passed locale. The
+  number conversions, compares and collations read none, as their plain
+  functions read none. The twins with NULL follow the OS locale.
+- Slice 3 group 3 of the M11 OS twins (D894): 100 ucrtbase functions that
+  were missing and 98 `_o_` twins. They cover the `_nolock` stream calls,
+  `fread_s`, `_getw`/`_putw`, `gets`, `gets_s`, `_getws`, `_getws_s`,
+  `_fgetchar`, `getwchar`, `putwchar`, `_putws`; `_strerror`, `_wcserror`
+  and their forms; `_stricoll`, `_strncoll`, `_strnicoll` and the wide
+  forms; the `_strset`/`_wcsset` families' `_s` forms, `_strlwr_s`,
+  `_strupr_s`, `_wcslwr`, `_swab`, `memcpy_s`, `wmemmove_s`; `_ecvt`,
+  `_fcvt`, `_gcvt` and their `_s` forms (Learn's examples); `_atodbl`,
+  `_atoflt`, `_atoldbl`, `wcstof`, `_wtoll` and the `_ltoa_s`/`_ltow`
+  integer forms; `btowc`, `wctob`, `mblen`, `mbrtoc16`, `mbrtoc32` and the
+  restartable `_s` conversions; `_wsetlocale`; `_lfind`, `_lsearch` and
+  their `_s` forms, `bsearch_s`; `_get_pgmptr`, `_get_wpgmptr` and the
+  `__p__` startup pointers; `_sleep`, `_seterrormode`; and
+  `__std_exception_copy`/`_destroy`, now shared with vcruntime140. Eleven
+  twins are aliases; the strerror and `_ecvt`/`_fcvt` twins use the OS
+  state's own buffers, the locale ones the OS locale, and the stream ones
+  the one stream table. `mbrtoc16` and `mbrtoc32` have no twin yet, and
+  `__std_type_info_name` is still missing.
+- Slice 3 group 2 of the M11 OS twins (D893): 85 ucrtbase functions of the
+  file, directory and time families that were missing, and 83 `_o_` twins.
+  They cover the 32-bit time forms (`_gmtime32`, `_localtime32`,
+  `_mktime32`, `_mkgmtime32`, `_ctime32_s`, `_wctime*`, `_ftime32`,
+  `_timespec32_get`) ending at January 18, 2038, `_strdate`/`_strtime` and
+  their forms, `_getsystime` and `_setsystime` (refused with
+  `ERROR_PRIVILEGE_NOT_HELD`), `_tell`, `_eof`, `_filelength`, the
+  `_stat32`/`_fstat32` forms, the 14 `_findfirst*`/`_findnext*` forms,
+  `_sopen`, `_wcreat`, `_umask_s`, `_access_s`, `_chdir`, `_chdrive`,
+  `_getdcwd`, `_getdrives`, `_getdiskfree`, `_rmdir`, `_mktemp`,
+  `_makepath`, `_searchenv`, `_wfdopen`, `_wfreopen_s`, `tmpfile_s`,
+  `_rmtmp`, `tmpnam_s`, `_wperror` and `_wcreate_locale`. The twin of
+  `_getdrives` is an alias. The other twins report in the OS state; the
+  narrow-name ones read the OS locale, the time-zone ones the OS zone, the
+  open ones the OS `_fmode` and `_searchenv` the OS environment.
+- Slice 3 group 1 of the M11 OS twins (D892): 22 ucrtbase functions that
+  were missing and their `_o_` twins. They are `rename`, `_stat64i32`,
+  `_stat32i64`, `_fstat64i32`, `_wtoi64`, `_heapchk`, `_ftime64`,
+  `_getcwd`, `_creat`, `_create_locale`, `_free_locale`, `_strtod_l`,
+  `_strtof_l`, `_strtol_l`, `_chsize`, `_wsopen_dispatch`, `_wgetdcwd`,
+  `__std_type_info_destroy_list`, `_purecall`, `_itow`, `_mbstrlen` and
+  `_memicmp`. A `_locale_t` carries the public locale data that the SDK's
+  inline ctype functions read. The twins of `_heapchk`, `_free_locale` and
+  `__std_type_info_destroy_list` are aliases. The other twins report in
+  the OS state, and the narrow-name ones and `_mbstrlen` read the OS
+  locale.
 - `imagehlp.dll` (M11, D884), a guest DLL with the attribute certificate
   table functions: `ImageEnumerateCertificates` (count and indices per
   type filter), `ImageGetCertificateHeader` and `ImageGetCertificateData`

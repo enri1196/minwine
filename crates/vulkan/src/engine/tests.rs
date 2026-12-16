@@ -480,6 +480,34 @@ fn create_instance_rewrites_its_create_info() {
 }
 
 #[test]
+fn long_device_chains_reach_the_driver() {
+    let m = FakeMemory::new();
+    let (e, h) = setup(&m);
+    // vkd3d-proton's VkDeviceCreateInfo: VkPhysicalDeviceFeatures2's chain,
+    // up to 86 structures in 3.2, beyond the 64 walked before.
+    let mut next = 0;
+    for i in 0..120u32 {
+        next = node(&m, 1_000_900_000 + i, 16, next);
+    }
+    let mut info = vec![0u8; 72];
+    info[0..4].copy_from_slice(&3u32.to_le_bytes());
+    info[8..16].copy_from_slice(&next.to_le_bytes());
+    let dev = m.zeroed(8);
+    assert_eq!(vk(call(&e, &h, "vkCreateDevice", &[PHYSICAL, m.map(&info), 0, dev])), 0);
+    assert_eq!(m.read_u64(dev), Ok(DEVICE));
+    // A chain that loops is still refused, without reaching the driver.
+    let looped = node(&m, 1_000_900_000, 16, 0);
+    m.write_u64(looped + offset_of!(BaseStructure, p_next) as u64, looped).unwrap();
+    info[8..16].copy_from_slice(&looped.to_le_bytes());
+    let dev = m.zeroed(8);
+    assert_eq!(
+        vk(call(&e, &h, "vkCreateDevice", &[PHYSICAL, m.map(&info), 0, dev])),
+        result::ERROR_INITIALIZATION_FAILED
+    );
+    assert_eq!(m.read_u64(dev), Ok(0));
+}
+
+#[test]
 fn create_instance_refusals() {
     let m = FakeMemory::new();
     let e = Engine::new();

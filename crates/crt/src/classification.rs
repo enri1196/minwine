@@ -41,9 +41,16 @@ pub fn dbcs_lead_byte(cp: u32, byte: u8) -> Option<bool> {
 }
 
 /// `_ismbblead(c)` under multibyte code page `cp` (D435): is the low byte
-/// of `c` a lead byte? A page outside D210's table has no lead bytes here.
+/// of `c` a lead byte? D210's table, except code page 1361, whose CRT lead
+/// bytes start at 0x81 where `IsDBCSLeadByteEx`'s start at 0x84 (D897, r3
+/// `mbcs-1361-lead 81-d3,d8-de,e0-f9`). A page outside D210's table has no
+/// lead bytes here.
 pub fn mbb_lead(cp: u32, c: u32) -> bool {
-    dbcs_lead_byte(cp, c as u8) == Some(true)
+    let b = c as u8;
+    if cp == 1361 {
+        return matches!(b, 0x81..=0xd3 | 0xd8..=0xde | 0xe0..=0xf9);
+    }
+    dbcs_lead_byte(cp, b) == Some(true)
 }
 
 /// `wctype(property)` (D738): the class mask `iswctype` takes for one of

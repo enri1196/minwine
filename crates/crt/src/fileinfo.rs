@@ -186,9 +186,35 @@ pub fn mktemp_digits(id: u32) -> [u8; 5] {
     d
 }
 
+/// The four characters before the dot of a `tmpnam_s` (`wide` false) or
+/// `_wtmpnam_s` name (D897). r3 shows a stem of a letter, a digit and two
+/// letters (`form=class:a9aa.9`) that holds no form of the process id and
+/// differs between the widths (`tmpnam-wide-stem-vs-narrow other`). How
+/// Windows derives it is not observed: here a width letter (`s` narrow, `t`
+/// wide), then nine minus the process id's last decimal digit (so a small
+/// id does not show as itself) and two letters from the rest of it
+/// (inferred; names that exist are skipped anyway).
+pub fn tmpnam_stem(pid: u32, wide: bool) -> [u8; 4] {
+    let rest = pid / 10;
+    [if wide { b't' } else { b's' }, b'9' - (pid % 10) as u8, b'a' + (rest % 26) as u8, b'a' + (rest / 26 % 26) as u8]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// r3's class pattern for both widths, the widths' stems apart.
+    #[test]
+    fn tmpnam_stems_follow_the_r3_pattern() {
+        for pid in [4, 1234, 7000, 65_532, u32::MAX] {
+            for wide in [false, true] {
+                let s = tmpnam_stem(pid, wide);
+                assert!(s[0].is_ascii_lowercase() && s[1].is_ascii_digit(), "{pid}");
+                assert!(s[2].is_ascii_lowercase() && s[3].is_ascii_lowercase(), "{pid}");
+            }
+            assert_ne!(tmpnam_stem(pid, false), tmpnam_stem(pid, true));
+        }
+    }
 
     #[test]
     fn mktemp_checks_the_template() {

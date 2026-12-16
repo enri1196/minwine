@@ -1,7 +1,11 @@
 // level: kernel32-only
 // link: crt_closure_watch
 // cflags: -ffreestanding -fno-builtin
-// D104/D210/D49: documented exit cleanup and LIFO contracts, no native run.
+// D104/D210/D49: documented exit cleanup and LIFO contracts. D891 (native
+// run r2 49664228817, child-fl-*): every path that reaches ExitProcess has
+// its streams flushed at ucrtbase's detach, so the observer sees the 8
+// buffered bytes after _exit, _Exit and quick_exit too (observed), and after
+// _c_exit and a no-report-fault abort (inferred: both end in ExitProcess).
 // No CRT startup: each mode calls ucrtbase's exports directly, avoiding
 // mingw's startup exit tables or statically linked exit wrappers.
 #include "k32.h"
@@ -20,6 +24,8 @@ static void __cdecl quick_one(void) {closure_watch_note(3);}
 static void __cdecl quick_two(void) {closure_watch_note(4);}
 static void __cdecl table_one(void) {local_sequence=10*local_sequence+1;}
 static void __cdecl table_three(void) {local_sequence=10*local_sequence+3;}
+static int tally;
+static void __cdecl table_tally(void) {tally++;}
 static void __cdecl table_two(void) {
     local_sequence=10*local_sequence+2;
     if(reg(&table,table_three)!=0)closure_watch_fail();
@@ -55,6 +61,37 @@ void entry(void) {
         expect(execute(&table)==0&&local_sequence==231);
         expect(execute(&table)==0&&local_sequence==231);
         expect(init(&table)==0&&reg(&table,table_one)==0&&execute(&table)==0&&local_sequence==2311);
+        // D154/D886: the OS-mode twins work on the same table format and
+        // leave both errno slots alone on success and for a NULL table. A
+        // failed growth (ENOMEM in the OS errno) cannot be driven here.
+        int (__cdecl *oinit)(table_t *)=GET(int (__cdecl *)(table_t *),"_o__initialize_onexit_table");
+        int (__cdecl *oexecute)(table_t *)=GET(int (__cdecl *)(table_t *),"_o__execute_onexit_table");
+        int (__cdecl *oreg)(table_t *,vfn)=GET(int (__cdecl *)(table_t *,vfn),"_o__register_onexit_function");
+        int *(__cdecl *app_errno)(void)=GET(int *(__cdecl *)(void),"_errno");
+        int *(__cdecl *os_errno)(void)=GET(int *(__cdecl *)(void),"_o__errno");
+        expect(oinit&&oexecute&&oreg&&app_errno&&os_errno);
+        if(!oinit||!oexecute||!oreg||!app_errno||!os_errno)ExitProcess(1);
+        int (__cdecl *plain)(table_t *,vfn)=reg;
+        *app_errno()=1111;*os_errno()=2222;
+        reg=oreg;local_sequence=0;
+        expect(oinit(&table)==0&&oexecute(&table)==0&&local_sequence==0);
+        expect(oreg(&table,table_one)==0&&oreg(&table,table_two)==0);
+        expect(oinit(&table)==0); // A nonempty table survives the twin's init too.
+        expect(oexecute(&table)==0&&local_sequence==231);
+        // Registered through the twin, run by the plain function, and back.
+        local_sequence=0;
+        expect(oinit(&table)==0&&oreg(&table,table_one)==0&&oreg(&table,table_three)==0);
+        expect(execute(&table)==0&&local_sequence==31);
+        local_sequence=0;
+        expect(init(&table)==0&&plain(&table,table_three)==0&&plain(&table,table_one)==0);
+        expect(oexecute(&table)==0&&local_sequence==13);
+        // Forty entries grow the twin's table past its first 32 slots.
+        expect(oinit(&table)==0);
+        for(int i=0;i<40;i++)expect(oreg(&table,table_tally)==0);
+        expect(oexecute(&table)==0&&tally==40);
+        expect(*app_errno()==1111&&*os_errno()==2222);
+        expect(oinit(NULL)==-1&&oreg(NULL,table_one)==-1&&oexecute(NULL)==-1);
+        expect(*app_errno()==1111&&*os_errno()==2222);
         closure_watch_expect(8,0);ExitProcess(0);
     }
     if(same(mode,"cexit")) {
@@ -69,7 +106,7 @@ void entry(void) {
     }
     if(same(mode,"c_exit")) {
         vfn f=GET(vfn,"_c_exit");expect(f!=NULL);if(!f)ExitProcess(1);
-        f();closure_watch_expect(0,0);ExitProcess(0);
+        f();closure_watch_expect(8,0);ExitProcess(0);
     }
     if(same(mode,"abort")) {
         unsigned (__cdecl *flags)(unsigned,unsigned)=GET(unsigned (__cdecl *)(unsigned,unsigned),"_set_abort_behavior");
@@ -77,11 +114,11 @@ void entry(void) {
         vfn f=GET(vfn,"abort");expect(flags&&sig&&f);if(!flags||!sig||!f)ExitProcess(1);
         unsigned old=flags(0,3);expect((flags(1,1)&3)==0);
         expect((flags(0,1)&3)==1);flags(old&~2u,3);
-        sig(22,(void *)aborted);closure_watch_expect(0,5);f();
+        sig(22,(void *)aborted);closure_watch_expect(8,5);f();
     } else {
         const char *name=same(mode,"quick_exit")?"quick_exit":same(mode,"_exit")?"_exit":same(mode,"_Exit")?"_Exit":"exit";
         void (__cdecl *f)(int)=GET(void (__cdecl *)(int),name);expect(f!=NULL);if(!f)ExitProcess(1);
-        closure_watch_expect(same(mode,"exit")?8:0,same(mode,"exit")?21:same(mode,"quick_exit")?43:0);
+        closure_watch_expect(8,same(mode,"exit")?21:same(mode,"quick_exit")?43:0);
         f(0);
     }
     expect(0);ExitProcess(1);

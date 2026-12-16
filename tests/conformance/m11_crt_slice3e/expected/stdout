@@ -1,0 +1,93 @@
+_create_locale C, .1252: ok
+page 0: no lead, trail or kana bytes: ok
+page 0: _mbclen, _mbslen count bytes: ok
+page 0: _mbsnbcnt, _mbsnccnt: ok
+page 0: _mbsninc, _mbsnextc: ok
+page 0: _mbsdec: ok
+page 0: _ismbcalpha, _ismbcdigit, _ismbclower, _ismbcupper: ok
+page 0: _mbbtype: ok
+page 0: _mbsbtype single: ok
+page 0: _mbbtombc, _mbctombb return c: ok
+page 0: the 932 ranges are 0: ok
+page 0: the 932 conversions return c: ok
+page 0: __p__mbctype has no lead or trail bytes: ok
+_setmbcp 932: ok
+932: lead bytes: ok
+932: not lead bytes: ok
+932: trail bytes: ok
+932: not trail bytes: ok
+932: _ismbbkana 0xA1 to 0xDF: ok
+932: single-byte katakana through _ismbc: ok
+932: __p__mbctype bits: ok
+932: _mbbtype: ok
+932: isleadbyte reads LC_CTYPE, not _setmbcp: ok
+932: _ismbclegal: ok
+932: _ismbchira, _ismbckata: ok
+932: _ismbcsymbol outside its range: ok
+932: _ismbcl0, _ismbcl1, _ismbcl2: ok
+932: _mbsbtype: ok
+932: _ismbslead: ok
+932: _ismbstrail: ok
+932: _mbclen: ok
+932: _mbccpy: ok
+932: _mbccpy_s double: ok
+932: _mbccpy_s single: ok
+932: _mbccpy_s NULL pCopied: ok
+932: _mbcjistojms: ok
+932: _mbcjmstojis: ok
+932: _mbcjistojms outside JIS: 0: ok
+932: _mbctohira: ok
+932: _mbctokata: ok
+932: _mbctolower, _mbctoupper: ok
+932: _ismbcalnum, _ismbcspace_l: ok
+932: _mbslen, _mbsnlen: ok
+932: _mbsnbcnt: ok
+932: _mbsnccnt: ok
+932: _mbsninc: ok
+932: _mbsdec: ok
+932: _mbsnextc: ok
+932: _mbsspnp: ok
+932: _mbsncmp, _mbsnbcmp: ok
+932: _mbsnicmp, _mbsnbicmp: ok
+932: _mbsnbcoll: ok
+932: _mbsupr keeps double-byte characters: ok
+932: _mbslwr: ok
+932: _mbsset double-byte: ok
+932: _mbsnbset: ok
+932: _mbscpy_s: ok
+932: _mbscat_s: ok
+932: _mbsncpy two characters, no terminator: ok
+932: _mbsncpy_s: ok
+932: _mbsnbcpy_s: ok
+932: _mbsncat: ok
+932: _mbsnbcat: ok
+932: _mbstok first token: ok
+932: _mbstok after a double-byte delimiter: ok
+932: _mbstok a trail byte equal to a delimiter is not one: ok
+932: _mbstok end: ok
+932: _mbstok_s: ok
+_mbsdup: ok
+932: fullwidth A is an upper letter: ok
+932: fullwidth a, 0: ok
+932: _ismbcspace of the ideographic space: ok
+932: kana and kanji are letters: ok
+932: _mbsnccnt counts no lead byte at the end: ok
+932: _mbbtombc: ok
+932: _mbbtombc outside its bytes: c: ok
+932: _mbctombb: ok
+932: _mbctombb of a kanji: c: ok
+932: _mbbtombc_l, _mbctombb_l: ok
+_ismbblead_l: ok
+_mbslen_l: ok
+_mbschr_l: ok
+_mbsinc_l: ok
+_mbclen_l, _mbsnbcnt_l: ok
+_ismbbkana_l: ok
+_mbcjistojms_l: ok
+_mbscmp_l, _mbsicmp_l: ok
+_mbsrchr_l: ok
+_mbstrlen_l bytes in C: ok
+_setmbcp _MB_CP_ANSI: the ANSI code page: ok
+_MB_CP_ANSI: single-byte: ok
+_setmbcp 0: ok
+failures: 0

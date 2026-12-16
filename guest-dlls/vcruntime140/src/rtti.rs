@@ -1,6 +1,6 @@
 //! RTTI at run time (D772): `__std_type_info_hash`, `__std_type_info_compare`,
-//! `__std_type_info_destroy_list` and `__RTDynamicCast`, over
-//! `crt::cxxeh::rtti`. RTTI records are read under the guest-pointer
+//! `__std_type_info_destroy_list`, `__std_type_info_name` (D897) and
+//! `__RTDynamicCast`, over `crt::cxxeh::rtti`. RTTI records are read under the guest-pointer
 //! contract (D14): a bad record faults in the caller, as on Windows.
 
 use crt::cxxeh::{Mem, rtti};
@@ -42,6 +42,16 @@ pub extern "C" fn __std_type_info_destroy_list(root: u64) {
         imports::free(node);
         node = next;
     }
+}
+
+/// `const char *__std_type_info_name(__std_type_info_data *data,
+/// __type_info_node *root)` (D897): guest-common's core with `malloc`'s
+/// nodes, as ucrtbase's export.
+#[unsafe(no_mangle)]
+pub extern "C" fn __std_type_info_name(data: u64, root: u64) -> u64 {
+    guest_common::typeinfo::name(data, root, imports::malloc, imports::free, |h, e| {
+        imports::RtlInterlockedPushEntrySList(h, e);
+    })
 }
 
 /// `PVOID __RTDynamicCast(PVOID inptr, LONG VfDelta, PVOID SrcType, PVOID

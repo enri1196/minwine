@@ -1,0 +1,125 @@
+_gmtime32 2000-02-29: ok
+_gmtime32 of the last 32-bit time: ok
+_gmtime32_s: ok
+_localtime32 matches _localtime64: ok
+_localtime32_s matches _localtime64: ok
+_mktime32 of _localtime32's fields: ok
+_mkgmtime32 2000-02-29: ok
+_difftime32: ok
+_ctime32_s matches asctime: ok
+_ctime64_s matches asctime: ok
+_wctime32 matches _wasctime: ok
+_wctime64 matches _wasctime: ok
+_wctime32_s: ok
+_wctime64_s: ok
+_ftime32_s: ok
+_ftime64_s: ok
+_timespec32_get TIME_UTC: ok
+_timespec64_get TIME_UTC: ok
+_ftime32 the clock: ok
+_ftime64_s the clock: ok
+_ftime32 and _ftime64_s timezone in minutes: ok
+_timespec32_get the clock: ok
+_timespec64_get the clock: ok
+_timespec64_get base 0: 0: ok
+_strdate MM/DD/YY: ok
+_strdate_s: ok
+_wstrdate: ok
+_wstrdate_s: ok
+_strtime HH:MM:SS: ok
+_strtime_s: ok
+_wstrtime: ok
+_wstrtime_s: ok
+_sopen creates: ok
+_tell after five bytes: ok
+_eof at the end: ok
+_eof before the end, the position kept: ok
+_filelength, the position kept: ok
+_fstat32 matches _fstat64: ok
+_fstat32i64 matches _fstat64: ok
+_tell of a closed descriptor: -1, EBADF: ok
+_filelength of a closed descriptor: -1, EBADF: ok
+_sopen_dispatch opens: ok
+_sopen_dispatch of a missing file: ENOENT, -1: ok
+_wcreat truncates: ok
+_stat32 matches _stat64: ok
+_wstat32: ok
+_wstat32i64: ok
+_stat32 of a directory: ok
+_stat32 of a missing file: -1, ENOENT: ok
+_access_s read and write: ok
+_waccess_s exists: ok
+_access_s of a missing file: ENOENT: ok
+_waccess_s of a missing file: ENOENT: ok
+_utime32 sets times: ok
+_wutime32: ok
+_wutime64: ok
+_futime32: ok
+_futime32 sets times: ok
+_utime32 of a missing file: -1, ENOENT: ok
+_findfirst32/_findnext32: ok
+_findfirst64/_findnext64: ok
+_wfindfirst32/_wfindnext32: ok
+_wfindfirst64/_wfindnext64: ok
+_wfindfirst64i32/_wfindnext64i32: ok
+_findfirst32 time_write matches _findfirst64: ok
+_findfirst32 no match: -1, ENOENT: ok
+_mktemp fills the template: ok
+_wmktemp fills the template: ok
+_wmktemp_s fills the template: ok
+_wmktemp_s of four Xs: EINVAL: ok
+_mkdir for _chdir: ok
+_chdir changes the directory: ok
+_getdcwd 0 is the current directory: ok
+_getdcwd NULL allocates: ok
+_wchdir back: ok
+_chdir to a missing one: -1, ENOENT: ok
+_rmdir removes: ok
+_rmdir of a missing one: -1, ENOENT: ok
+_chdrive to the current drive: ok
+_getdcwd of the current drive: ok
+_getdrives has the current drive: ok
+_getdiskfree of the current drive: ok
+_searchenv_s finds it in the variable's directory: ok
+_searchenv: ok
+_searchenv of a missing file: empty: ok
+_wsearchenv_s: ok
+_wsearchenv: ok
+_searchenv_s into 4 bytes: ERANGE: ok
+_makepath: ok
+_makepath_s: ok
+_makepath_s too small: ERANGE, empty: ok
+_wmakepath: ok
+_makepath of a name alone: ok
+_wfdopen reads: ok
+_wfreopen_s: ok
+_wfreopen_s gives a writing stream: ok
+_wfreopen_s appended: ok
+_utime64 past 2038: ok
+tmpfile_s: ok
+tmpfile_s is w+b: ok
+tmpfile_s again: ok
+_rmtmp closes both: ok
+_rmtmp again: none: ok
+tmpnam_s twice: two names: ok
+tmpnam_s in the temporary directory: ok
+tmpnam_s names no file: ok
+_wtmpnam_s: ok
+tmpnam_s into 1 byte: ERANGE: ok
+tmpnam_s twice more: ok
+_wperror writes stderr: ok
+_wcreate_locale C: ok
+_wcreate_locale's locale converts: ok
+_wcreate_locale of an unknown name: NULL: ok
+_wcreate_locale NULL: NULL: ok
+_Getdays: ok
+_Getmonths: ok
+_W_Getdays: ok
+_W_Getmonths: ok
+_Gettnames names: ok
+_Gettnames pictures: ok
+_W_Gettnames: the same block: ok
+_Strftime NULL: the locale's: ok
+_Strftime with the block: ok
+_Wcsftime with the block: ok
+failures: 0

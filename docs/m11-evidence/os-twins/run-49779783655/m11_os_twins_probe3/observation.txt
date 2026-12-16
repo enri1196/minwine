@@ -1,0 +1,24 @@
+# Native Windows observation manifest, written by run.ps1 during the run
+# (workflow m9-inherit-windows, run 49779783655 attempt 1). SHA256SUMS lists it; replay it with
+# cargo xtask m9-check --profile native-windows m11_os_twins_probe3
+# once this folder is committed and named by the case's windows-evidence.
+schema = minwine-m9-observation/1
+case = m11_os_twins_probe3
+host = GitHub-hosted runner win25-vs2026 20261207.335.1 (workflow m9-inherit-windows, run 49779783655 attempt 1)
+recorded = 2026-12-16
+product = Windows Server 2025 Datacenter
+display-version = 24H2
+os-version = 10.0.26100.33828
+os-build = 26100
+os-ubr = 33828
+build-capture = winver.txt
+source = tests/guest-progs/m11_os_twins_probe3.c
+source-revision = 37f364b591e3287e36b450e9158bb5a66f564c5d
+source-revision-basis = built by the build job of the same run on ubuntu-24.04 from 37f364b591e3287e36b450e9158bb5a66f564c5d with cargo xtask guest-dlls --release and cargo xtask guest-progs; PE builds are not bit-reproducible, so the exe hash is recorded and not matched to a rebuild
+exe = m11_os_twins_probe3.exe
+exe-sha256 = 433864d4bcfebce280eb28d55a07376babe538a06f004d386ec633a9423da2c0
+not-retained = m11_os_twins_probe3.exe
+runner = run.ps1
+stdout = m11_os_twins_probe3-stdout.txt
+stderr = m11_os_twins_probe3-stderr.txt
+exit = m11_os_twins_probe3-exit.txt

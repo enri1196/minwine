@@ -80,6 +80,21 @@ pub extern "C" fn _invalid_parameter_noinfo_noreturn() -> ! {
     crate::ptr::fastfail(FAST_FAIL_INVALID_ARG)
 }
 
+/// `_invalid_parameter_noinfo`'s OS-mode twin (D154, D887): the OS state's
+/// handler.
+#[unsafe(no_mangle)]
+pub extern "C" fn _o__invalid_parameter_noinfo() {
+    parameter_for(State::Os);
+}
+
+/// `_invalid_parameter_noinfo_noreturn`'s OS-mode twin (D154, D887): the
+/// OS state's handler, then the process ends anyway.
+#[unsafe(no_mangle)]
+pub extern "C" fn _o__invalid_parameter_noinfo_noreturn() -> ! {
+    parameter_for(State::Os);
+    crate::ptr::fastfail(FAST_FAIL_INVALID_ARG)
+}
+
 /// `void _invoke_watson(expression, function, file, line, reserved)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _invoke_watson(_e: u64, _f: u64, _file: u64, _line: u32, _r: u64) -> ! {
