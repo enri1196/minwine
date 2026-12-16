@@ -211,9 +211,12 @@ pub(crate) use file::{
     FileFsVolumeInformation, FileFullDirInformation, FileIdBothDirInformation, FileIdFullDirInformation,
     FileIdInformation, FileNameInformation, FileNamesInformation, FileNetworkOpenInformation,
     FileNotifyExtendedInformation, FileNotifyInformation, FilePipeInformation, FilePipeLocalInformation,
-    FilePipePeekBuffer, FilePipeWaitForBuffer, FileRenameInformation, FileStandardInformation, FileStreamInformation,
-    FileZeroDataInformation, SymlinkReparseHeader,
+    FilePipePeekBuffer, FilePipeWaitForBuffer, FileStandardInformation, FileStreamInformation, FileZeroDataInformation,
+    SymlinkReparseHeader,
 };
+// Ported to i686 (D1109).
+#[cfg(target_pointer_width = "32")]
+pub use file::FileRenameInformation;
 #[cfg(target_pointer_width = "64")]
 pub use firmware::{
     RawSmbiosData, SmbiosBiosInformation, SmbiosHeader, SmbiosSystemBoot, SmbiosSystemEnclosure,
@@ -275,11 +278,14 @@ pub use info::{
 pub(crate) use info::{
     AccessAllowedAce, AceHeader, Acl, CountedReasonContextHead, EventBasicInformation, ExplicitAccess,
     FileIoCompletionInformation, IoCompletionBasicInformation, KernelUserTimes, MutantBasicInformation,
-    MutantOwnerInformation, ObjectBasicInformation, ObjectHandleFlagInformation, ObjectTypeInformation,
-    ProcessBasicInformation, SectionBasicInformation, SectionImageInformation, SecurityDescriptor,
-    SecurityDescriptorRelative, SemaphoreBasicInformation, Sid, SidAndAttributes, TimerBasicInformation,
-    TimerSetCoalescableTimerInfo, TokenDefaultDacl, TokenMandatoryLabel, TokenOwner, TokenPrimaryGroup, Trustee,
+    MutantOwnerInformation, ObjectBasicInformation, ObjectTypeInformation, ProcessBasicInformation,
+    SectionBasicInformation, SectionImageInformation, SecurityDescriptor, SecurityDescriptorRelative,
+    SemaphoreBasicInformation, Sid, SidAndAttributes, TimerBasicInformation, TimerSetCoalescableTimerInfo,
+    TokenDefaultDacl, TokenMandatoryLabel, TokenOwner, TokenPrimaryGroup, Trustee,
 };
+// Ported to i686 (D1109).
+#[cfg(target_pointer_width = "32")]
+pub use info::ObjectHandleFlagInformation;
 #[cfg(target_pointer_width = "64")]
 pub use ldr::{LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo, PebLdrData};
 // Not yet ported to i686 (D1109): visible inside nt-types only.
@@ -440,22 +446,24 @@ pub use win32::{
 // Not yet ported to i686 (D1109): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use win32::{
-    ByHandleFileInformation, CacheRelationship, Copyfile2ChunkFinished, Copyfile2ChunkStarted,
-    Copyfile2ExtendedParameters, Copyfile2Message, Copyfile2StreamFinished, Copyfile2StreamStarted, CpInfo, CpInfoExA,
-    CpInfoExW, Createfile2ExtendedParameters, CurrencyFmtW, DynamicTimeZoneInformation, ExceptionPointers, FileMuiInfo,
-    FileTime, GroupRelationship, Guid, LogicalProcessorCacheInformation, LogicalProcessorCoreInformation,
-    LogicalProcessorNumaInformation, Luid, MemAddressRequirements, MemExtendedParameter, MemoryBasicInformation,
-    MemoryStatus, MemoryStatusEx, ModuleEntry32W, ModuleInfo, NumaNodeRelationship, NumberFmtW, OsVersionInfoExA,
-    Overlapped, PerformanceInformation, ProcessEntry32A, ProcessEntry32W, ProcessInformation, ProcessMemoryCountersEx,
-    ProcessorNumber, ProcessorPowerInformation, ProcessorRelationship, SecurityAttributes, SecurityFunctionTable,
-    StartupInfoExW, StartupInfoW, SystemBasicInformation, SystemCpuSetInformation, SystemInfo,
-    SystemLogicalProcessorInformation, SystemPowerStatus, SystemProcessInformation, SystemProcessorInformation,
-    SystemThreadInformation, ThreadBasicInformation, ThreadEntry32, VsFixedFileInfo, Win32FileAttributeData,
-    Win32FindDataW, Win32FindStreamData,
+    CacheRelationship, Copyfile2ChunkFinished, Copyfile2ChunkStarted, Copyfile2ExtendedParameters, Copyfile2Message,
+    Copyfile2StreamFinished, Copyfile2StreamStarted, CpInfo, CpInfoExA, CpInfoExW, CurrencyFmtW,
+    DynamicTimeZoneInformation, ExceptionPointers, FileMuiInfo, GroupRelationship, Guid,
+    LogicalProcessorCacheInformation, LogicalProcessorCoreInformation, LogicalProcessorNumaInformation, Luid,
+    MemAddressRequirements, MemExtendedParameter, MemoryBasicInformation, MemoryStatus, MemoryStatusEx, ModuleEntry32W,
+    ModuleInfo, NumaNodeRelationship, NumberFmtW, OsVersionInfoExA, PerformanceInformation, ProcessEntry32A,
+    ProcessEntry32W, ProcessInformation, ProcessMemoryCountersEx, ProcessorNumber, ProcessorPowerInformation,
+    ProcessorRelationship, SecurityFunctionTable, StartupInfoExW, SystemBasicInformation, SystemCpuSetInformation,
+    SystemInfo, SystemLogicalProcessorInformation, SystemPowerStatus, SystemProcessInformation,
+    SystemProcessorInformation, SystemThreadInformation, ThreadBasicInformation, ThreadEntry32, VsFixedFileInfo,
+    Win32FileAttributeData, Win32FindDataW, Win32FindStreamData,
 };
 // Ported to i686 (D1109).
 #[cfg(target_pointer_width = "32")]
-pub use win32::{ClientId, SystemTime, TimeZoneInformation};
+pub use win32::{
+    ByHandleFileInformation, ClientId, Createfile2ExtendedParameters, FileTime, Overlapped, SecurityAttributes,
+    StartupInfoW, SystemTime, TimeZoneInformation,
+};
 #[cfg(target_pointer_width = "64")]
 pub use wincrypt::{
     BcryptEccKeyBlob, BcryptRsaKeyBlob, CertContext, CertExtension, CertInfo, CertPublicKeyInfo, CertStrongSignPara,

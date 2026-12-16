@@ -91,7 +91,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding, plain)]
+    #[layout(size = 24, x86 = 12, no_padding, plain)]
     /// `SECURITY_ATTRIBUTES` (`minwinbase.h`). Checked against kernelbase's
     /// `sa + 8`/`sa + 16` reads (now `base::inherit` and `registry.rs`
     /// through this struct) and ucrtbase `process.rs` `pipe` (`[24u64, 0,
@@ -99,18 +99,18 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SecurityAttributes {
-        pub length: u32 = 0,
+        pub length: u32 = 0 | 0,
         /// The hole before `lpSecurityDescriptor`; zero.
-        pub _pad0: u32 = 4,
-        pub security_descriptor: u64 = 8,
-        pub inherit_handle: u32 = 16,
+        pub _pad0: [u8; crate::pick(4, 0)] = 4 | 4,
+        pub security_descriptor: crate::Ptr = 8 | 4,
+        pub inherit_handle: u32 = 16 | 8,
         /// The tail padding; zero.
-        pub _pad1: u32 = 20,
+        pub _pad1: [u8; crate::pick(4, 0)] = 20 | 12,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding, plain)]
+    #[layout(size = 32, x86 = 20, no_padding, plain)]
     /// `OVERLAPPED` (`minwinbase.h`). Checked against kernelbase `file.rs`'s
     /// former `ovl` constants (`INTERNAL` 0, `INTERNAL_HIGH` 8, `OFFSET` 16,
     /// `EVENT` 24) and the literal 8/16/20/24 offsets in `file.rs`,
@@ -125,12 +125,12 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Overlapped {
         /// `ULONG_PTR Internal`: the status.
-        pub internal: u64 = 0,
+        pub internal: crate::Ptr = 0 | 0,
         /// `ULONG_PTR InternalHigh`: the bytes transferred.
-        pub internal_high: u64 = 8,
-        pub offset: u32 = 16,
-        pub offset_high: u32 = 20,
-        pub event: u64 = 24,
+        pub internal_high: crate::Ptr = 8 | 4,
+        pub offset: u32 = 16 | 8,
+        pub offset_high: u32 = 20 | 12,
+        pub event: crate::SPtr = 24 | 16,
     }
 }
 
@@ -142,7 +142,7 @@ impl Overlapped {
 }
 
 crate::abi_struct! {
-    #[layout(size = 104, no_padding, plain)]
+    #[layout(size = 104, x86 = 68, no_padding, plain)]
     /// `STARTUPINFOW` (`processthreadsapi.h`). Checked against kernelbase
     /// `process.rs` `GetStartupInfoW` (104, filled with zeros first; 16, 24,
     /// 60, 64, 66, 72, 80, 88, 96) and `create.rs` (60, 66, 72, 80), and
@@ -152,28 +152,28 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct StartupInfoW {
-        pub cb: u32 = 0,
+        pub cb: u32 = 0 | 0,
         /// The hole before `lpReserved`; zero.
-        pub _pad0: u32 = 4,
-        pub reserved: u64 = 8,
-        pub desktop: u64 = 16,
-        pub title: u64 = 24,
-        pub x: u32 = 32,
-        pub y: u32 = 36,
-        pub x_size: u32 = 40,
-        pub y_size: u32 = 44,
-        pub x_count_chars: u32 = 48,
-        pub y_count_chars: u32 = 52,
-        pub fill_attribute: u32 = 56,
-        pub flags: u32 = 60,
-        pub show_window: u16 = 64,
-        pub cb_reserved2: u16 = 66,
+        pub _pad0: [u8; crate::pick(4, 0)] = 4 | 4,
+        pub reserved: crate::Ptr = 8 | 4,
+        pub desktop: crate::Ptr = 16 | 8,
+        pub title: crate::Ptr = 24 | 12,
+        pub x: u32 = 32 | 16,
+        pub y: u32 = 36 | 20,
+        pub x_size: u32 = 40 | 24,
+        pub y_size: u32 = 44 | 28,
+        pub x_count_chars: u32 = 48 | 32,
+        pub y_count_chars: u32 = 52 | 36,
+        pub fill_attribute: u32 = 56 | 40,
+        pub flags: u32 = 60 | 44,
+        pub show_window: u16 = 64 | 48,
+        pub cb_reserved2: u16 = 66 | 50,
         /// The hole before `lpReserved2`; zero.
-        pub _pad1: u32 = 68,
-        pub reserved2: u64 = 72,
-        pub std_input: u64 = 80,
-        pub std_output: u64 = 88,
-        pub std_error: u64 = 96,
+        pub _pad1: [u8; crate::pick(4, 0)] = 68 | 52,
+        pub reserved2: crate::Ptr = 72 | 52,
+        pub std_input: crate::SPtr = 80 | 56,
+        pub std_output: crate::SPtr = 88 | 60,
+        pub std_error: crate::SPtr = 96 | 64,
     }
 }
 
@@ -343,19 +343,19 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding, plain)]
+    #[layout(size = 32, x86 = 24, no_padding, plain)]
     /// `CREATEFILE2_EXTENDED_PARAMETERS` (`fileapi.h`). Today: kernelbase
     /// `file.rs` `CreateFile2` (4, 8, 16), which reads it through this
     /// struct now; `dwSize` is not checked.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Createfile2ExtendedParameters {
-        pub size: u32 = 0,
-        pub file_attributes: u32 = 4,
-        pub file_flags: u32 = 8,
-        pub security_qos_flags: u32 = 12,
-        pub security_attributes: u64 = 16,
-        pub template_file: u64 = 24,
+        pub size: u32 = 0 | 0,
+        pub file_attributes: u32 = 4 | 4,
+        pub file_flags: u32 = 8 | 8,
+        pub security_qos_flags: u32 = 12 | 12,
+        pub security_attributes: crate::Ptr = 16 | 16,
+        pub template_file: crate::SPtr = 24 | 20,
     }
 }
 

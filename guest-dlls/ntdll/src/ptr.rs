@@ -7,207 +7,216 @@
 
 pub use guest_common::ptr::*;
 
-use alloc::boxed::Box;
-use rtl::unwind::Context;
+#[cfg(not(target_arch = "x86"))]
+pub use x64::*;
 
-use crate::actctx::{ActCtxObject, ActCtxRef, Frame};
-use crate::heap::ProcessHeap;
-use crate::pool::PoolBlock;
-use crate::tqueue::TqueueBlock;
-use crate::uilang::LangBlock;
+/// The x64-only half: the exception assembly and the boxes of modules not
+/// yet in the i686 build (D1109).
+#[cfg(not(target_arch = "x86"))]
+mod x64 {
+    use super::*;
+    use alloc::boxed::Box;
+    use rtl::unwind::Context;
 
-// SAFETY: `#[repr(C)]`: a `u16`, then an array of `u16`s: 2 + 2 * N
-// bytes, 2-aligned, with no padding (uilang.rs asserts the three sizes it
-// uses); every bit pattern of each field is a value.
-unsafe impl<const N: usize> Pod for LangBlock<N> {}
+    use crate::actctx::{ActCtxObject, ActCtxRef, Frame};
+    use crate::heap::ProcessHeap;
+    use crate::pool::PoolBlock;
+    use crate::tqueue::TqueueBlock;
+    use crate::uilang::LangBlock;
 
-unsafe extern "system" {
-    fn RtlCaptureContext(context: *mut Context);
-    fn minwine_load_context(context: *const Context) -> !;
-    fn minwine_execute_handler_for_exception(record: u64, frame: u64, context: u64, dc: u64, handler: u64) -> u32;
-    fn minwine_execute_handler_for_unwind(record: u64, frame: u64, context: u64, dc: u64, handler: u64) -> u32;
-    fn minwine_copy_mapped_done();
-    fn minwine_tls_callback_done();
-    fn minwine_consolidate(target: *const Context, record: u64, callback: u64) -> u64;
-    fn minwine_call_user_apc(routine: u64, argument1: u64, argument2: u64, argument3: u64);
-    fn minwine_instrumentation_return(status: u32, callback: u64) -> u32;
-    fn DbgUiRemoteBreakin(context: u64) -> !;
-    fn RtlUserThreadStart(start: u64, parameter: u64) -> !;
-}
+    // SAFETY: `#[repr(C)]`: a `u16`, then an array of `u16`s: 2 + 2 * N
+    // bytes, 2-aligned, with no padding (uilang.rs asserts the three sizes it
+    // uses); every bit pattern of each field is a value.
+    unsafe impl<const N: usize> Pod for LangBlock<N> {}
 
-/// Return `status` from a system call through the process's
-/// instrumentation callback (icb.rs, D990): the callback runs with R10 the
-/// address it goes on at, and gives back the status it found in RAX.
-pub fn instrumentation_return(status: u32, callback: u64) -> u32 {
-    // SAFETY: `minwine_instrumentation_return` jumps to `callback` with EAX
-    // the status, RSP at its own return address and R10 the `ret` the
-    // callback jumps back to; a callback that keeps RSP and RAX, as Windows
-    // requires of one, returns the status here. The callback is guest code
-    // the program installed with `NtSetInformationProcess`, run under the
-    // guest-pointer contract.
-    unsafe { minwine_instrumentation_return(status, callback) }
-}
+    unsafe extern "system" {
+        fn RtlCaptureContext(context: *mut Context);
+        fn minwine_load_context(context: *const Context) -> !;
+        fn minwine_execute_handler_for_exception(record: u64, frame: u64, context: u64, dc: u64, handler: u64) -> u32;
+        fn minwine_execute_handler_for_unwind(record: u64, frame: u64, context: u64, dc: u64, handler: u64) -> u32;
+        fn minwine_copy_mapped_done();
+        fn minwine_tls_callback_done();
+        fn minwine_consolidate(target: *const Context, record: u64, callback: u64) -> u64;
+        fn minwine_call_user_apc(routine: u64, argument1: u64, argument2: u64, argument3: u64);
+        fn minwine_instrumentation_return(status: u32, callback: u64) -> u32;
+        fn DbgUiRemoteBreakin(context: u64) -> !;
+        fn RtlUserThreadStart(start: u64, parameter: u64) -> !;
+    }
 
-/// Call a user APC's `ApcRoutine(ApcArgument1, ApcArgument2, ApcArgument3)`
-/// in the APC dispatch frame (stubs.rs, D249, D251), whose unwind handler
-/// delivers the APCs still queued when an unwind leaves the routine.
-pub fn call_user_apc(routine: u64, argument1: u64, argument2: u64, argument3: u64) {
-    // SAFETY: `minwine_call_user_apc` calls `routine` with the Win64
-    // convention and the three arguments, and restores RSP before it
-    // returns. The routine is guest code the guest queued, called under the
-    // guest-pointer contract, as `call3` calls it.
-    unsafe { minwine_call_user_apc(routine, argument1, argument2, argument3) }
-}
+    /// Return `status` from a system call through the process's
+    /// instrumentation callback (icb.rs, D990): the callback runs with R10 the
+    /// address it goes on at, and gives back the status it found in RAX.
+    pub fn instrumentation_return(status: u32, callback: u64) -> u32 {
+        // SAFETY: `minwine_instrumentation_return` jumps to `callback` with EAX
+        // the status, RSP at its own return address and R10 the `ret` the
+        // callback jumps back to; a callback that keeps RSP and RAX, as Windows
+        // requires of one, returns the status here. The callback is guest code
+        // the program installed with `NtSetInformationProcess`, run under the
+        // guest-pointer contract.
+        unsafe { minwine_instrumentation_return(status, callback) }
+    }
 
-/// Call a `STATUS_UNWIND_CONSOLIDATE` callback in a frame whose unwind
-/// information restores `target` (except.rs, D168); returns where to
-/// continue.
-pub fn consolidate(target: &Context, record: u64, callback: u64) -> u64 {
-    // SAFETY: `minwine_consolidate` copies the CONTEXT at a 16-byte
-    // aligned address and calls `callback(record)` with the Win64
-    // convention, restoring every register it changes. The callback is
-    // guest code named by the record, called under the guest-pointer
-    // contract, as Windows' RtlRestoreContext does.
-    unsafe { minwine_consolidate(target, record, callback) }
-}
+    /// Call a user APC's `ApcRoutine(ApcArgument1, ApcArgument2, ApcArgument3)`
+    /// in the APC dispatch frame (stubs.rs, D249, D251), whose unwind handler
+    /// delivers the APCs still queued when an unwind leaves the routine.
+    pub fn call_user_apc(routine: u64, argument1: u64, argument2: u64, argument3: u64) {
+        // SAFETY: `minwine_call_user_apc` calls `routine` with the Win64
+        // convention and the three arguments, and restores RSP before it
+        // returns. The routine is guest code the guest queued, called under the
+        // guest-pointer contract, as `call3` calls it.
+        unsafe { minwine_call_user_apc(routine, argument1, argument2, argument3) }
+    }
 
-/// `DbgUiRemoteBreakin`'s address (except.rs), a thread start routine.
-pub fn dbg_ui_remote_breakin() -> u64 {
-    DbgUiRemoteBreakin as unsafe extern "system" fn(u64) -> ! as usize as u64
-}
+    /// Call a `STATUS_UNWIND_CONSOLIDATE` callback in a frame whose unwind
+    /// information restores `target` (except.rs, D168); returns where to
+    /// continue.
+    pub fn consolidate(target: &Context, record: u64, callback: u64) -> u64 {
+        // SAFETY: `minwine_consolidate` copies the CONTEXT at a 16-byte
+        // aligned address and calls `callback(record)` with the Win64
+        // convention, restoring every register it changes. The callback is
+        // guest code named by the record, called under the guest-pointer
+        // contract, as Windows' RtlRestoreContext does.
+        unsafe { minwine_consolidate(target, record, callback) }
+    }
 
-/// `RtlUserThreadStart`'s address (thread.rs), where a new thread starts.
-pub fn rtl_user_thread_start() -> u64 {
-    RtlUserThreadStart as unsafe extern "system" fn(u64, u64) -> ! as usize as u64
-}
+    /// `DbgUiRemoteBreakin`'s address (except.rs), a thread start routine.
+    pub fn dbg_ui_remote_breakin() -> u64 {
+        DbgUiRemoteBreakin as unsafe extern "system" fn(u64) -> ! as usize as u64
+    }
 
-/// Where `RtlCopyMappedMemory` returns its status (except.rs).
-pub fn copy_mapped_done() -> u64 {
-    minwine_copy_mapped_done as unsafe extern "system" fn() as usize as u64
-}
+    /// `RtlUserThreadStart`'s address (thread.rs), where a new thread starts.
+    pub fn rtl_user_thread_start() -> u64 {
+        RtlUserThreadStart as unsafe extern "system" fn(u64, u64) -> ! as usize as u64
+    }
 
-/// Where `minwine_call_tls_callback` resumes after an exception ended the
-/// callback (except.rs, D981).
-pub fn tls_callback_done() -> u64 {
-    minwine_tls_callback_done as unsafe extern "system" fn() as usize as u64
-}
+    /// Where `RtlCopyMappedMemory` returns its status (except.rs).
+    pub fn copy_mapped_done() -> u64 {
+        minwine_copy_mapped_done as unsafe extern "system" fn() as usize as u64
+    }
 
-/// Capture the caller's registers into `c`, as of the return from the
-/// capture: RIP is a return address in the caller. Always inlined, so the
-/// caller is the function that calls this.
-#[inline(always)]
-pub fn capture_context(c: &mut Context) {
-    // SAFETY: `RtlCaptureContext` (except.rs) writes a whole CONTEXT to a
-    // 16-byte aligned buffer, which `Context` is, and changes no register
-    // the Win64 convention keeps.
-    unsafe { RtlCaptureContext(c) }
-}
+    /// Where `minwine_call_tls_callback` resumes after an exception ended the
+    /// callback (except.rs, D981).
+    pub fn tls_callback_done() -> u64 {
+        minwine_tls_callback_done as unsafe extern "system" fn() as usize as u64
+    }
 
-/// Load every register from `c` and continue there (`iretq`).
-pub fn load_context(c: &Context) -> ! {
-    // SAFETY: `minwine_load_context` reads the CONTEXT at a 16-byte aligned
-    // address and never returns. Where it continues is guest-controlled, as
-    // `NtContinue` is on Windows: the guest-pointer contract.
-    unsafe { minwine_load_context(c) }
-}
+    /// Capture the caller's registers into `c`, as of the return from the
+    /// capture: RIP is a return address in the caller. Always inlined, so the
+    /// caller is the function that calls this.
+    #[inline(always)]
+    pub fn capture_context(c: &mut Context) {
+        // SAFETY: `RtlCaptureContext` (except.rs) writes a whole CONTEXT to a
+        // 16-byte aligned buffer, which `Context` is, and changes no register
+        // the Win64 convention keeps.
+        unsafe { RtlCaptureContext(c) }
+    }
 
-/// Call a language handler through `RtlpExecuteHandlerForException` or
-/// `...ForUnwind`, whose frames mark a nested exception or a collided
-/// unwind (D77).
-pub fn execute_handler(unwinding: bool, record: u64, frame: u64, context: u64, dc: u64, handler: u64) -> u32 {
-    // SAFETY: both stubs call `handler` with the Win64 convention and the
-    // four arguments; the handler is guest code the image's unwind data
-    // names, called under the guest-pointer contract.
-    unsafe {
-        if unwinding {
-            minwine_execute_handler_for_unwind(record, frame, context, dc, handler)
-        } else {
-            minwine_execute_handler_for_exception(record, frame, context, dc, handler)
+    /// Load every register from `c` and continue there (`iretq`).
+    pub fn load_context(c: &Context) -> ! {
+        // SAFETY: `minwine_load_context` reads the CONTEXT at a 16-byte aligned
+        // address and never returns. Where it continues is guest-controlled, as
+        // `NtContinue` is on Windows: the guest-pointer contract.
+        unsafe { minwine_load_context(c) }
+    }
+
+    /// Call a language handler through `RtlpExecuteHandlerForException` or
+    /// `...ForUnwind`, whose frames mark a nested exception or a collided
+    /// unwind (D77).
+    pub fn execute_handler(unwinding: bool, record: u64, frame: u64, context: u64, dc: u64, handler: u64) -> u32 {
+        // SAFETY: both stubs call `handler` with the Win64 convention and the
+        // four arguments; the handler is guest code the image's unwind data
+        // names, called under the guest-pointer contract.
+        unsafe {
+            if unwinding {
+                minwine_execute_handler_for_unwind(record, frame, context, dc, handler)
+            } else {
+                minwine_execute_handler_for_exception(record, frame, context, dc, handler)
+            }
         }
     }
-}
 
-/// The `CONTEXT` at `addr`, copied (its 0x4D0 bytes).
-pub fn read_context(addr: u64) -> Context {
-    GuestPtr::<Context>::new(addr).read()
-}
+    /// The `CONTEXT` at `addr`, copied (its 0x4D0 bytes).
+    pub fn read_context(addr: u64) -> Context {
+        GuestPtr::<Context>::new(addr).read()
+    }
 
-/// Write `c` to the `CONTEXT` at `addr` (its 0x4D0 bytes).
-pub fn write_context(addr: u64, c: &Context) {
-    GuestPtr::<Context>::new(addr).write(*c)
-}
+    /// Write `c` to the `CONTEXT` at `addr` (its 0x4D0 bytes).
+    pub fn write_context(addr: u64, c: &Context) {
+        GuestPtr::<Context>::new(addr).write(*c)
+    }
 
-/// The activation frame at `addr` back in the box it left (D689's first
-/// `unsafe` site): only `actctx::Stack::take`, with a frame it found by
-/// walking a thread's activation stack from its `ActiveFrame`.
-pub(crate) fn frame_from_raw(addr: u64) -> Box<Frame, ProcessHeap> {
-    // SAFETY: every frame on an activation stack is one `actctx::Stack::link`
-    // put there with `Box::into_raw_with_allocator` of a
-    // `Box<Frame, ProcessHeap>`, and the caller takes it off (or frees the
-    // stack it is on) before this call, so this is the only box over it.
-    // A program that writes a foreign address into the stack breaks this,
-    // as it breaks Windows' own heap frames.
-    unsafe { Box::from_raw_in(addr as *mut Frame, ProcessHeap::new()) }
-}
+    /// The activation frame at `addr` back in the box it left (D689's first
+    /// `unsafe` site): only `actctx::Stack::take`, with a frame it found by
+    /// walking a thread's activation stack from its `ActiveFrame`.
+    pub(crate) fn frame_from_raw(addr: u64) -> Box<Frame, ProcessHeap> {
+        // SAFETY: every frame on an activation stack is one `actctx::Stack::link`
+        // put there with `Box::into_raw_with_allocator` of a
+        // `Box<Frame, ProcessHeap>`, and the caller takes it off (or frees the
+        // stack it is on) before this call, so this is the only box over it.
+        // A program that writes a foreign address into the stack breaks this,
+        // as it breaks Windows' own heap frames.
+        unsafe { Box::from_raw_in(addr as *mut Frame, ProcessHeap::new()) }
+    }
 
-/// The context object at `addr` back in the box it was handed out from
-/// (D689's second `unsafe` site): only `actctx::ActCtx::release`, when the
-/// last reference goes.
-pub(crate) fn object_from_raw(addr: u64) -> Box<ActCtxObject, ProcessHeap> {
-    // SAFETY: `addr` is a validated handle (its magic read first), and every
-    // object with the magic is one `actctx::new_object` boxed and handed out
-    // with `Box::into_raw_with_allocator`. The caller's decrement took the
-    // count to zero and cleared the magic, so no other release frees it
-    // again. A release racing a program's use of a stale handle is the
-    // program's, as on Windows (D683).
-    unsafe { Box::from_raw_in(addr as *mut ActCtxObject, ProcessHeap::new()) }
-}
+    /// The context object at `addr` back in the box it was handed out from
+    /// (D689's second `unsafe` site): only `actctx::ActCtx::release`, when the
+    /// last reference goes.
+    pub(crate) fn object_from_raw(addr: u64) -> Box<ActCtxObject, ProcessHeap> {
+        // SAFETY: `addr` is a validated handle (its magic read first), and every
+        // object with the magic is one `actctx::new_object` boxed and handed out
+        // with `Box::into_raw_with_allocator`. The caller's decrement took the
+        // count to zero and cleared the magic, so no other release frees it
+        // again. A release racing a program's use of a stale handle is the
+        // program's, as on Windows (D683).
+        unsafe { Box::from_raw_in(addr as *mut ActCtxObject, ProcessHeap::new()) }
+    }
 
-/// A held context's compiled context, for as long as the reference
-/// (D689's fourth `unsafe` site, D688 rule 7's list): every lookup and
-/// query reads it in place.
-pub(crate) fn held_blob(r: &ActCtxRef) -> &[u8] {
-    let (addr, len) = r.blob_range();
-    // SAFETY: `r` holds a reference on the object (or the object is a
-    // never-freed default), so its blob is not freed while `r` is borrowed:
-    // the PEB's contexts live for the process (D314) and
-    // `RtlCreateActivationContext`'s copy is freed only by the last release
-    // (D683 item 4). Nothing writes a compiled context once it is made;
-    // bytes need no alignment.
-    unsafe { GuestSlice::new(GuestPtr::<u8>::new(addr), len).as_slice_unchecked() }
-}
+    /// A held context's compiled context, for as long as the reference
+    /// (D689's fourth `unsafe` site, D688 rule 7's list): every lookup and
+    /// query reads it in place.
+    pub(crate) fn held_blob(r: &ActCtxRef) -> &[u8] {
+        let (addr, len) = r.blob_range();
+        // SAFETY: `r` holds a reference on the object (or the object is a
+        // never-freed default), so its blob is not freed while `r` is borrowed:
+        // the PEB's contexts live for the process (D314) and
+        // `RtlCreateActivationContext`'s copy is freed only by the last release
+        // (D683 item 4). Nothing writes a compiled context once it is made;
+        // bytes need no alignment.
+        unsafe { GuestSlice::new(GuestPtr::<u8>::new(addr), len).as_slice_unchecked() }
+    }
 
-/// A thread-pool block at `addr` back in the box `pool.rs` handed it out of
-/// (the step 7 audit's §D unit 10): only `pool::free`, for a pool, a queued
-/// node, a callback object, a cleanup group or a wait thread's block.
-pub(crate) fn pool_block_from_raw<T: PoolBlock>(addr: u64) -> Box<T, ProcessHeap> {
-    // SAFETY: every `PoolBlock` is made only by `pool::hand_out`, which boxes
-    // it in a `Box<T, ProcessHeap>` and hands out its address with
-    // `Box::into_raw_with_allocator`. `pool.rs` frees each block once: a
-    // callback object when its last reference goes, a node past the free
-    // list's bound or with its pool, a pool when its last worker ends or
-    // `TpReleasePool` finds none, a wait thread's block or the default pool
-    // only when it could not be published. A pool or cleanup group handle
-    // the program passes (`TpReleasePool`, `TpReleaseCleanupGroup`) is
-    // trusted as Windows trusts it: a foreign or stale one is the program's
-    // error, freed by `RtlFreeHeap` as `HeapBlock::from_raw` freed it before.
-    unsafe { Box::from_raw_in(addr as *mut T, ProcessHeap::new()) }
-}
+    /// A thread-pool block at `addr` back in the box `pool.rs` handed it out of
+    /// (the step 7 audit's §D unit 10): only `pool::free`, for a pool, a queued
+    /// node, a callback object, a cleanup group or a wait thread's block.
+    pub(crate) fn pool_block_from_raw<T: PoolBlock>(addr: u64) -> Box<T, ProcessHeap> {
+        // SAFETY: every `PoolBlock` is made only by `pool::hand_out`, which boxes
+        // it in a `Box<T, ProcessHeap>` and hands out its address with
+        // `Box::into_raw_with_allocator`. `pool.rs` frees each block once: a
+        // callback object when its last reference goes, a node past the free
+        // list's bound or with its pool, a pool when its last worker ends or
+        // `TpReleasePool` finds none, a wait thread's block or the default pool
+        // only when it could not be published. A pool or cleanup group handle
+        // the program passes (`TpReleasePool`, `TpReleaseCleanupGroup`) is
+        // trusted as Windows trusts it: a foreign or stale one is the program's
+        // error, freed by `RtlFreeHeap` as `HeapBlock::from_raw` freed it before.
+        unsafe { Box::from_raw_in(addr as *mut T, ProcessHeap::new()) }
+    }
 
-/// A timer-queue block at `addr` back in the box `tqueue.rs` handed it out
-/// of (the step 7 audit's §D unit 10): only `tqueue::free`, for a queue, a
-/// queue's timer or a queue's one-thread environment.
-pub(crate) fn tqueue_block_from_raw<T: TqueueBlock>(addr: u64) -> Box<T, ProcessHeap> {
-    // SAFETY: every `TqueueBlock` is made only by `tqueue::hand_out`, which
-    // boxes it in a `Box<T, ProcessHeap>` and hands out its address with
-    // `Box::into_raw_with_allocator`. `tqueue.rs` frees each block once: a
-    // timer whose `TpAllocTimer` failed, a deleted timer in `finish`, and a
-    // queue with its environment when the queue's last reference goes, each
-    // magic cleared first. A queue or timer handle the program passes is
-    // dereferenced as Windows dereferences it (run r3): a foreign or stale
-    // one is the program's error, freed by `RtlFreeHeap` as
-    // `HeapBlock::from_raw` freed it before.
-    unsafe { Box::from_raw_in(addr as *mut T, ProcessHeap::new()) }
+    /// A timer-queue block at `addr` back in the box `tqueue.rs` handed it out
+    /// of (the step 7 audit's §D unit 10): only `tqueue::free`, for a queue, a
+    /// queue's timer or a queue's one-thread environment.
+    pub(crate) fn tqueue_block_from_raw<T: TqueueBlock>(addr: u64) -> Box<T, ProcessHeap> {
+        // SAFETY: every `TqueueBlock` is made only by `tqueue::hand_out`, which
+        // boxes it in a `Box<T, ProcessHeap>` and hands out its address with
+        // `Box::into_raw_with_allocator`. `tqueue.rs` frees each block once: a
+        // timer whose `TpAllocTimer` failed, a deleted timer in `finish`, and a
+        // queue with its environment when the queue's last reference goes, each
+        // magic cleared first. A queue or timer handle the program passes is
+        // dereferenced as Windows dereferences it (run r3): a foreign or stale
+        // one is the program's error, freed by `RtlFreeHeap` as
+        // `HeapBlock::from_raw` freed it before.
+        unsafe { Box::from_raw_in(addr as *mut T, ProcessHeap::new()) }
+    }
 }
 
 // `int _snwprintf_s(wchar_t *buffer, size_t sizeOfBuffer, size_t count,
@@ -219,7 +228,7 @@ pub(crate) fn tqueue_block_from_raw<T: TqueueBlock>(addr: u64) -> Box<T, Process
 // is the `va_list` given to `message::snwprintf_s_va` as its fifth
 // argument. The stack stays 16-byte aligned at the call. rustc exports
 // only Rust items, so the `.drectve` section exports the thunk (D12).
-#[cfg(windows)]
+#[cfg(all(windows, target_arch = "x86_64"))]
 core::arch::global_asm!(
     "    .text",
     "    .globl _snwprintf_s",

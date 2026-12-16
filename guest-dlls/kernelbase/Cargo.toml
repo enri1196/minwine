@@ -17,6 +17,9 @@ nt-types.workspace = true
 guest-common.workspace = true
 pe-core.workspace = true
 rtl.workspace = true
+
+# Used only by modules not yet in the i686 build (D1109).
+[target.'cfg(not(target_arch = "x86"))'.dependencies]
 manifest.workspace = true
 crt.workspace = true
 shell.workspace = true

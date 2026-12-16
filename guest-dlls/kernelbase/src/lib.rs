@@ -29,52 +29,94 @@
 
 #![no_std]
 #![allow(non_snake_case)]
+// The i686 build holds only the modules ported so far (D1109); what they
+// leave unused is used by the modules still to come.
+#![cfg_attr(target_arch = "x86", allow(dead_code, unused_imports, unused_variables))]
 
 extern crate alloc;
 
+#[cfg(not(target_arch = "x86"))]
 pub mod actctx;
 pub mod ansi;
 mod base;
+#[cfg(not(target_arch = "x86"))]
 pub mod console;
+#[cfg(not(target_arch = "x86"))]
 mod copy;
+#[cfg(not(target_arch = "x86"))]
 pub mod cpu;
+#[cfg(not(target_arch = "x86"))]
 pub mod create;
+#[cfg(not(target_arch = "x86"))]
 pub mod env;
+#[cfg(not(target_arch = "x86"))]
 pub mod error;
+#[cfg(not(target_arch = "x86"))]
 pub mod except;
+#[cfg(not(target_arch = "x86"))]
 pub mod fiber;
 pub mod file;
+#[cfg(not(target_arch = "x86"))]
 pub mod file_version;
+#[cfg(not(target_arch = "x86"))]
 pub mod fileops;
+#[cfg(not(target_arch = "x86"))]
 pub mod find;
+#[cfg(not(target_arch = "x86"))]
 pub mod firmware;
 mod imports;
+#[cfg(not(target_arch = "x86"))]
 pub mod iocp;
+#[cfg(not(target_arch = "x86"))]
 pub mod mapping;
+#[cfg(not(target_arch = "x86"))]
 pub mod memory;
+#[cfg(not(target_arch = "x86"))]
 pub mod mitigation;
+#[cfg(not(target_arch = "x86"))]
 pub mod module;
+#[cfg(not(target_arch = "x86"))]
 pub mod mui;
+#[cfg(not(target_arch = "x86"))]
 pub mod notify;
+#[cfg(not(target_arch = "x86"))]
 pub mod pathcch;
+#[cfg(not(target_arch = "x86"))]
 pub mod pipe;
+#[cfg(not(target_arch = "x86"))]
 pub mod pool;
+#[cfg(not(target_arch = "x86"))]
 pub mod power;
 pub mod process;
+#[cfg(not(target_arch = "x86"))]
 pub mod psapi;
+#[cfg(not(target_arch = "x86"))]
 pub mod registry;
+#[cfg(not(target_arch = "x86"))]
 pub mod registry_a;
+#[cfg(not(target_arch = "x86"))]
 pub mod resource;
+#[cfg(not(target_arch = "x86"))]
 pub mod security;
+#[cfg(not(target_arch = "x86"))]
 pub mod shlwapi;
+#[cfg(not(target_arch = "x86"))]
 pub mod string;
+#[cfg(not(target_arch = "x86"))]
 pub mod symlink;
+#[cfg(not(target_arch = "x86"))]
 pub mod sync;
+#[cfg(not(target_arch = "x86"))]
 pub mod thread;
+#[cfg(not(target_arch = "x86"))]
 pub mod time;
+#[cfg(not(target_arch = "x86"))]
 pub mod tls;
+#[cfg(not(target_arch = "x86"))]
 pub mod uilang;
+#[cfg(not(target_arch = "x86"))]
 pub mod version;
+#[cfg(not(target_arch = "x86"))]
 pub mod volume;
 
 #[cfg(windows)]
@@ -96,7 +138,9 @@ const DLL_THREAD_DETACH: u32 = 3;
 /// console's control events (D654); every thread joins the list of TEBs
 /// `TlsFree` walks and leaves it when it ends; at process detach the main
 /// thread's FLS callbacks run, as they do when any thread ends.
-extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 {
+extern "system" fn dll_main(_instance: nt_types::Ptr, reason: u32, _reserved: nt_types::Ptr) -> u32 {
+    // The i686 build has none of these modules yet (D1109).
+    #[cfg(not(target_arch = "x86"))]
     match reason {
         DLL_PROCESS_ATTACH => {
             except::install_unhandled_filter();
@@ -112,5 +156,7 @@ extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 
     1
 }
 
+#[cfg(not(target_arch = "x86"))]
 pub mod nls;
+#[cfg(not(target_arch = "x86"))]
 pub mod nls_a;

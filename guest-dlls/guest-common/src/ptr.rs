@@ -727,10 +727,27 @@ pod!(
 // The structures ported to i686 (D1109); the rest are not re-exported there.
 #[cfg(target_pointer_width = "32")]
 pod!(
-    nt_types::abi::UnicodeString,
     nt_types::abi::AnsiString,
+    nt_types::abi::ByHandleFileInformation,
+    nt_types::abi::ClientId,
+    nt_types::abi::Createfile2ExtendedParameters,
+    nt_types::abi::Curdir,
+    nt_types::abi::FileRenameInformation,
+    nt_types::abi::FileTime,
+    nt_types::abi::IoStatusBlock,
+    nt_types::abi::KuserSharedData,
+    nt_types::abi::ObjectAttributes,
+    nt_types::abi::Overlapped,
+    nt_types::abi::Peb,
+    nt_types::abi::RtlUserProcessParameters,
+    nt_types::abi::SecurityAttributes,
+    nt_types::abi::StartupInfoW,
     nt_types::abi::SystemTime,
-    nt_types::abi::TimeZoneInformation
+    nt_types::abi::Teb,
+    nt_types::abi::TebBlock,
+    nt_types::abi::TimeZoneInformation,
+    nt_types::abi::UnicodeString,
+    nt_types::abi::XmmSaveArea32,
 );
 
 // SAFETY: an array of `Pod` values is `Pod`.

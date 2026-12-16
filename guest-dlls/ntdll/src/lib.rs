@@ -34,41 +34,76 @@
 
 #![no_std]
 #![allow(non_snake_case)]
+// The i686 build holds only the modules ported so far (D1109); what they
+// leave unused is used by the modules still to come.
+#![cfg_attr(target_arch = "x86", allow(dead_code, unused_imports, unused_variables))]
 
 extern crate alloc;
 
+#[cfg(not(target_arch = "x86"))]
 pub mod actctx;
+#[cfg(not(target_arch = "x86"))]
 pub mod convert;
+#[cfg(not(target_arch = "x86"))]
 pub mod critsec;
+#[cfg(not(target_arch = "x86"))]
 pub mod crtstr;
+#[cfg(not(target_arch = "x86"))]
 pub mod delayload;
+#[cfg(not(target_arch = "x86"))]
 pub mod dlldir;
+#[cfg(not(target_arch = "x86"))]
 pub mod env;
+#[cfg(not(target_arch = "x86"))]
 pub mod etw;
+#[cfg(not(target_arch = "x86"))]
 pub mod except;
+#[cfg(not(target_arch = "x86"))]
 pub mod fls;
+#[cfg(not(target_arch = "x86"))]
 pub mod functable;
+#[cfg(not(target_arch = "x86"))]
 pub mod heap;
+#[cfg(not(target_arch = "x86"))]
 pub mod icb;
+#[cfg(not(target_arch = "x86"))]
 pub mod image;
+#[cfg(not(target_arch = "x86"))]
 pub mod math;
+#[cfg(not(target_arch = "x86"))]
 pub mod message;
+#[cfg(not(target_arch = "x86"))]
 pub mod misc;
+#[cfg(not(target_arch = "x86"))]
 pub mod path;
+#[cfg(not(target_arch = "x86"))]
 pub mod pool;
+#[cfg(not(target_arch = "x86"))]
 pub mod process;
 pub mod procparams;
 mod ptr;
+#[cfg(not(target_arch = "x86"))]
 pub mod rawsys;
+#[cfg(not(target_arch = "x86"))]
 pub mod resource;
+#[cfg(not(target_arch = "x86"))]
 pub mod slist;
+#[cfg(not(target_arch = "x86"))]
 pub mod strings;
 pub mod stubs;
+#[cfg(not(target_arch = "x86"))]
 pub mod sync;
+#[cfg(not(target_arch = "x86"))]
 pub mod thread;
+#[cfg(not(target_arch = "x86"))]
 pub mod time;
+#[cfg(not(target_arch = "x86"))]
 pub mod tqueue;
+#[cfg(not(target_arch = "x86"))]
 pub mod uilang;
+#[cfg(target_arch = "x86")]
+pub mod wow64;
+#[cfg(not(target_arch = "x86"))]
 pub mod xstate;
 
 #[cfg(windows)]
@@ -77,7 +112,7 @@ core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")))
 // Windows' shape, `mov r10, rcx; mov eax, N`, that jumps to the Rust
 // function `NtX`; `N` is the export's raw-syscall number (D953). Generated
 // by guest-build from exports.def.
-#[cfg(windows)]
+#[cfg(all(windows, target_arch = "x86_64"))]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/syscall_stubs.s")));
 
 guest_common::dll_entry!(dll_main);
@@ -86,6 +121,7 @@ guest_common::dll_entry!(dll_main);
 // frames' `Box<_, ProcessHeap>` (D689).
 guest_common::explicit_allocators_only!();
 
+#[cfg(not(target_arch = "x86"))]
 use nt_types::abi::Peb;
 
 /// `DLL_PROCESS_ATTACH`.
@@ -95,7 +131,10 @@ const DLL_PROCESS_ATTACH: u32 = 1;
 /// Creates the process heap unless the PEB already has one, then the PEB
 /// lock and the TLS bitmaps. Returns FALSE (the runtime then refuses to
 /// start the exe) if that fails.
-extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 {
+extern "system" fn dll_main(_instance: nt_types::Ptr, reason: u32, _reserved: nt_types::Ptr) -> u32 {
+    // The i686 build has no process heap, PEB lock or activation contexts
+    // yet: their modules are not ported (D1109).
+    #[cfg(not(target_arch = "x86"))]
     if reason == DLL_PROCESS_ATTACH {
         let slot = guest_common::field!(ptr::peb(), Peb.process_heap);
         if slot.read() == 0 {

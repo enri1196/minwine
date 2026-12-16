@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1111
 - **Superseded by:** —
 
 **Decision.** The guest crates reach the 32-bit ABI through two pointer-width integer types and an i686 build that holds only the modules already ported:

@@ -10,6 +10,7 @@ use nt_types::abi::{
 use nt_types::file::{
     access as acc, attribute, created, device, disposition as d, fs_class, info_class as ic, options as opt,
 };
+use nt_types::{Ptr, SPtr};
 
 use crate::base::{
     self, FALSE, INVALID_HANDLE_VALUE, IoStatusBlock, NtPath, OBJ_CASE_INSENSITIVE, ObjectAttributes, TRUE,
@@ -47,14 +48,17 @@ fn disposition(creation: u32) -> Option<u32> {
 /// DWORD dwFlagsAndAttributes, HANDLE hTemplateFile)`
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateFileW(
-    name: u64,
+    name: Ptr,
     access: u32,
     share: u32,
-    sa: u64,
+    sa: Ptr,
     creation: u32,
     flags: u32,
-    _template: u64,
+    _template: SPtr,
 ) -> u64 {
+    let name = nt_types::wide(name);
+    let sa = nt_types::wide(sa);
+    let _template = nt_types::wide_s(_template);
     let Some(disp) = disposition(creation) else {
         base::set_error(err::INVALID_PARAMETER);
         return INVALID_HANDLE_VALUE;
@@ -124,7 +128,7 @@ pub extern "system" fn CreateFileW(
         return INVALID_HANDLE_VALUE;
     }
     // CREATE_ALWAYS and OPEN_ALWAYS say whether the file was there.
-    let existed = matches!(iosb.information, created::FILE_OPENED | created::FILE_OVERWRITTEN);
+    let existed = matches!(nt_types::wide(iosb.information), created::FILE_OPENED | created::FILE_OVERWRITTEN);
     base::set_error(if (creation == 2 || creation == 4) && existed { err::ALREADY_EXISTS } else { err::SUCCESS });
     h
 }
@@ -132,19 +136,30 @@ pub extern "system" fn CreateFileW(
 /// `HANDLE CreateFileA(...)`
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateFileA(
-    name: u64,
+    name: Ptr,
     access: u32,
     share: u32,
-    sa: u64,
+    sa: Ptr,
     creation: u32,
     flags: u32,
-    template: u64,
+    template: SPtr,
 ) -> u64 {
+    let name = nt_types::wide(name);
+    let sa = nt_types::wide(sa);
+    let template = nt_types::wide_s(template);
     let Some(w) = Wide::from_ansi(name) else {
         base::set_error(err::NOT_ENOUGH_MEMORY);
         return INVALID_HANDLE_VALUE;
     };
-    CreateFileW(w.ptr(), access, share, sa, creation, flags, template)
+    CreateFileW(
+        nt_types::narrow(w.ptr()),
+        access,
+        share,
+        nt_types::narrow(sa),
+        creation,
+        flags,
+        nt_types::narrow(template),
+    )
 }
 
 /// `HANDLE ReOpenFile(HANDLE hOriginalFile, DWORD dwDesiredAccess, DWORD dwShareMode,
@@ -153,7 +168,8 @@ pub extern "system" fn CreateFileA(
 /// `ERROR_INVALID_PARAMETER`; a directory is refused (always
 /// `FILE_NON_DIRECTORY_FILE`); the sharing checks are a new open's.
 #[unsafe(no_mangle)]
-pub extern "system" fn ReOpenFile(original: u64, access: u32, share: u32, flags: u32) -> u64 {
+pub extern "system" fn ReOpenFile(original: SPtr, access: u32, share: u32, flags: u32) -> u64 {
+    let original = nt_types::wide_s(original);
     // Attributes, SECURITY_SQOS_PRESENT and the SQOS level bits (run
     // 48995863837: FILE_ATTRIBUTE_NORMAL, _HIDDEN and SECURITY_* are 87).
     if flags & 0x001F_FFFF != 0 {
@@ -190,7 +206,7 @@ pub extern "system" fn ReOpenFile(original: u64, access: u32, share: u32, flags:
     let case = if flags & flag::POSIX_SEMANTICS != 0 { 0 } else { OBJ_CASE_INSENSITIVE };
     // No name: the NULL handle is STATUS_OBJECT_PATH_SYNTAX_BAD (161).
     let mut oa = ObjectAttributes::new(0, case);
-    oa.root_directory = original;
+    oa.root_directory = nt_types::narrow(original);
     let (mut h, mut iosb) = (0u64, IoStatusBlock::default());
     let s = imports::NtCreateFile(
         addr_of(&mut h),
@@ -215,7 +231,9 @@ pub extern "system" fn ReOpenFile(original: u64, access: u32, share: u32, flags:
 /// `HANDLE CreateFile2(LPCWSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode,
 /// DWORD dwCreationDisposition, LPCREATEFILE2_EXTENDED_PARAMETERS pCreateExParams)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateFile2(name: u64, access: u32, share: u32, creation: u32, ex: u64) -> u64 {
+pub extern "system" fn CreateFile2(name: Ptr, access: u32, share: u32, creation: u32, ex: Ptr) -> u64 {
+    let name = nt_types::wide(name);
+    let ex = nt_types::wide(ex);
     // The attributes, the flags and the security attributes; `dwSize` is
     // not checked.
     let ex = GuestPtr::<Createfile2ExtendedParameters>::new(ex);
@@ -226,7 +244,7 @@ pub extern "system" fn CreateFile2(name: u64, access: u32, share: u32, creation:
         let flags = field!(ex, Createfile2ExtendedParameters.file_flags).read();
         (attributes | flags, field!(ex, Createfile2ExtendedParameters.security_attributes).read())
     };
-    CreateFileW(name, access, share, sa, creation, flags, 0)
+    CreateFileW(nt_types::narrow(name), access, share, sa, creation, flags, 0)
 }
 
 /// `OVERLAPPED.Offset | OffsetHigh << 32`.
@@ -271,11 +289,11 @@ fn transfer(write: bool, h: u64, buffer: u64, n: u32, count: u64, ov: u64) -> u3
     };
     if ov != 0 {
         let o = GuestPtr::<Overlapped>::new(ov);
-        let event = field!(o, Overlapped.event).read();
+        let event = nt_types::wide_s(field!(o, Overlapped.event).read());
         // The completion-port context, unless the event's low bit asks for
         // no packet (Task 12 posts packets).
         let ctx = if event & 1 != 0 { 0 } else { ov };
-        field!(o, Overlapped.internal).write(STATUS_PENDING as u64);
+        field!(o, Overlapped.internal).write(nt_types::narrow(STATUS_PENDING as u64));
         let s = call(event, ctx, ov, field!(o, Overlapped.offset).addr());
         if s == STATUS_PENDING {
             return fail(ERROR_IO_PENDING);
@@ -293,7 +311,7 @@ fn transfer(write: bool, h: u64, buffer: u64, n: u32, count: u64, ov: u64) -> u3
             return FALSE;
         }
         if count != 0 {
-            write_u32(count, field!(o, Overlapped.internal_high).read() as u32);
+            write_u32(count, nt_types::wide(field!(o, Overlapped.internal_high).read()) as u32);
         }
         return TRUE;
     }
@@ -304,7 +322,7 @@ fn transfer(write: bool, h: u64, buffer: u64, n: u32, count: u64, ov: u64) -> u3
         // an explicit offset (D255); should it pend, wait on the file before
         // this frame's block goes away.
         imports::NtWaitForSingleObject(h, 0, 0);
-        s = iosb.status as u32;
+        s = nt_types::wide(iosb.status) as u32;
     }
     if !write && s == NtStatus::END_OF_FILE.to_raw() {
         // At the end: TRUE with nothing read.
@@ -319,12 +337,12 @@ fn transfer(write: bool, h: u64, buffer: u64, n: u32, count: u64, ov: u64) -> u3
         // A warning reports its count with the error (observed for
         // ERROR_MORE_DATA, D284).
         if !nt_is_error(s) && count != 0 {
-            write_u32(count, iosb.information as u32);
+            write_u32(count, nt_types::wide(iosb.information) as u32);
         }
         return bool_of(s);
     }
     if count != 0 {
-        write_u32(count, iosb.information as u32);
+        write_u32(count, nt_types::wide(iosb.information) as u32);
     }
     TRUE
 }
@@ -334,14 +352,22 @@ fn transfer(write: bool, h: u64, buffer: u64, n: u32, count: u64, ov: u64) -> u3
 /// on a synchronous handle gives the offset, as on Windows; on an
 /// asynchronous one it is the request (D260).
 #[unsafe(no_mangle)]
-pub extern "system" fn ReadFile(h: u64, buffer: u64, n: u32, read: u64, ov: u64) -> u32 {
+pub extern "system" fn ReadFile(h: SPtr, buffer: Ptr, n: u32, read: Ptr, ov: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buffer = nt_types::wide(buffer);
+    let read = nt_types::wide(read);
+    let ov = nt_types::wide(ov);
     transfer(false, h, buffer, n, read, ov)
 }
 
 /// `BOOL WriteFile(HANDLE hFile, LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite,
 /// LPDWORD lpNumberOfBytesWritten, LPOVERLAPPED lpOverlapped)`
 #[unsafe(no_mangle)]
-pub extern "system" fn WriteFile(h: u64, buffer: u64, n: u32, written: u64, ov: u64) -> u32 {
+pub extern "system" fn WriteFile(h: SPtr, buffer: Ptr, n: u32, written: Ptr, ov: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buffer = nt_types::wide(buffer);
+    let written = nt_types::wide(written);
+    let ov = nt_types::wide(ov);
     transfer(true, h, buffer, n, written, ov)
 }
 
@@ -349,14 +375,18 @@ pub extern "system" fn WriteFile(h: u64, buffer: u64, n: u32, written: u64, ov: 
 /// LPDWORD lpNumberOfBytesTransferred, DWORD dwMilliseconds, BOOL bAlertable)`
 /// (D260): waits on `hEvent`, or on the file when it is NULL, only while
 /// `Internal` is `STATUS_PENDING`.
+#[cfg(not(target_arch = "x86"))] // needs `sync`, not yet in the i686 build (D1109)
 #[unsafe(no_mangle)]
-pub extern "system" fn GetOverlappedResultEx(h: u64, ov: u64, count: u64, ms: u32, alertable: u32) -> u32 {
+pub extern "system" fn GetOverlappedResultEx(h: SPtr, ov: Ptr, count: Ptr, ms: u32, alertable: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let ov = nt_types::wide(ov);
+    let count = nt_types::wide(count);
     let o = GuestPtr::<Overlapped>::new(ov);
     if ov_status(ov) == STATUS_PENDING {
         if ms == 0 {
             return fail(ERROR_IO_INCOMPLETE);
         }
-        let event = field!(o, Overlapped.event).read();
+        let event = nt_types::wide_s(field!(o, Overlapped.event).read());
         let on = if event != 0 { event } else { h };
         match crate::sync::WaitForSingleObjectEx(on, ms, alertable) {
             0 => {}
@@ -378,18 +408,29 @@ pub extern "system" fn GetOverlappedResultEx(h: u64, ov: u64, count: u64, ms: u3
 
 /// `BOOL GetOverlappedResult(HANDLE hFile, LPOVERLAPPED lpOverlapped,
 /// LPDWORD lpNumberOfBytesTransferred, BOOL bWait)`
+#[cfg(not(target_arch = "x86"))] // needs `sync`, not yet in the i686 build (D1109)
 #[unsafe(no_mangle)]
-pub extern "system" fn GetOverlappedResult(h: u64, ov: u64, count: u64, wait: u32) -> u32 {
-    GetOverlappedResultEx(h, ov, count, if wait != 0 { u32::MAX } else { 0 }, FALSE)
+pub extern "system" fn GetOverlappedResult(h: SPtr, ov: Ptr, count: Ptr, wait: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let ov = nt_types::wide(ov);
+    let count = nt_types::wide(count);
+    GetOverlappedResultEx(
+        nt_types::narrow(h),
+        nt_types::narrow(ov),
+        nt_types::narrow(count),
+        if wait != 0 { u32::MAX } else { 0 },
+        FALSE,
+    )
 }
 
 /// The APC routine of `ReadFileEx`/`WriteFileEx` (D260): on the initiating
 /// thread at an alertable wait, `ApcRoutine(ApcContext, IoStatusBlock, 0)`
 /// with the completion routine as the context and the `OVERLAPPED` as the
 /// block.
-pub(crate) extern "system" fn io_completion(routine: u64, ov: u64, _reserved: u64) {
+pub(crate) extern "system" fn io_completion(routine: Ptr, ov: Ptr, _reserved: Ptr) {
+    let (routine, ov) = (nt_types::wide(routine), nt_types::wide(ov));
     let error = imports::RtlNtStatusToDosError(ov_status(ov));
-    let transferred = field!(GuestPtr::<Overlapped>::new(ov), Overlapped.internal_high).read();
+    let transferred = nt_types::wide(field!(GuestPtr::<Overlapped>::new(ov), Overlapped.internal_high).read());
     ptr::call3(routine, error as u64, transferred & 0xFFFF_FFFF, ov);
 }
 
@@ -398,8 +439,8 @@ fn transfer_ex(write: bool, h: u64, buffer: u64, n: u32, ov: u64, routine: u64) 
         return fail(err::INVALID_PARAMETER);
     }
     let o = GuestPtr::<Overlapped>::new(ov);
-    field!(o, Overlapped.internal).write(STATUS_PENDING as u64);
-    let apc = io_completion as extern "system" fn(u64, u64, u64) as usize as u64;
+    field!(o, Overlapped.internal).write(nt_types::narrow(STATUS_PENDING as u64));
+    let apc = io_completion as extern "system" fn(Ptr, Ptr, Ptr) as usize as u64;
     let offset = field!(o, Overlapped.offset).addr();
     let s = if write {
         imports::NtWriteFile(h, 0, apc, routine, ov, buffer, n, offset, 0)
@@ -419,14 +460,22 @@ fn transfer_ex(write: bool, h: u64, buffer: u64, n: u32, ov: u64, routine: u64) 
 /// LPOVERLAPPED lpOverlapped, LPOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine)`
 /// (D260): the routine runs on this thread at an alertable wait.
 #[unsafe(no_mangle)]
-pub extern "system" fn ReadFileEx(h: u64, buffer: u64, n: u32, ov: u64, routine: u64) -> u32 {
+pub extern "system" fn ReadFileEx(h: SPtr, buffer: Ptr, n: u32, ov: Ptr, routine: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buffer = nt_types::wide(buffer);
+    let ov = nt_types::wide(ov);
+    let routine = nt_types::wide(routine);
     transfer_ex(false, h, buffer, n, ov, routine)
 }
 
 /// `BOOL WriteFileEx(HANDLE hFile, LPCVOID lpBuffer, DWORD nNumberOfBytesToWrite,
 /// LPOVERLAPPED lpOverlapped, LPOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine)`
 #[unsafe(no_mangle)]
-pub extern "system" fn WriteFileEx(h: u64, buffer: u64, n: u32, ov: u64, routine: u64) -> u32 {
+pub extern "system" fn WriteFileEx(h: SPtr, buffer: Ptr, n: u32, ov: Ptr, routine: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buffer = nt_types::wide(buffer);
+    let ov = nt_types::wide(ov);
+    let routine = nt_types::wide(routine);
     transfer_ex(true, h, buffer, n, ov, routine)
 }
 
@@ -436,7 +485,9 @@ pub extern "system" fn WriteFileEx(h: u64, buffer: u64, n: u32, ov: u64, routine
 /// `ERROR_NOT_FOUND` when none was reached. A successful cancel is only a
 /// request: the operation completes later.
 #[unsafe(no_mangle)]
-pub extern "system" fn CancelIoEx(h: u64, ov: u64) -> u32 {
+pub extern "system" fn CancelIoEx(h: SPtr, ov: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let ov = nt_types::wide(ov);
     let mut iosb = IoStatusBlock::default();
     bool_of(imports::NtCancelIoFileEx(h, ov, addr_of(&mut iosb)))
 }
@@ -444,7 +495,8 @@ pub extern "system" fn CancelIoEx(h: u64, ov: u64) -> u32 {
 /// `BOOL CancelIo(HANDLE hFile)`: through `NtCancelIoFile` (D261): the
 /// requests this thread issued on the file; it does not wait for them.
 #[unsafe(no_mangle)]
-pub extern "system" fn CancelIo(h: u64) -> u32 {
+pub extern "system" fn CancelIo(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     let mut iosb = IoStatusBlock::default();
     bool_of(imports::NtCancelIoFile(h, addr_of(&mut iosb)))
 }
@@ -456,7 +508,8 @@ pub extern "system" fn CancelIo(h: u64) -> u32 {
 /// needs `THREAD_TERMINATE`. A successful cancel is only a request: the
 /// operation may still complete.
 #[unsafe(no_mangle)]
-pub extern "system" fn CancelSynchronousIo(thread: u64) -> u32 {
+pub extern "system" fn CancelSynchronousIo(thread: SPtr) -> u32 {
+    let thread = nt_types::wide_s(thread);
     let mut iosb = IoStatusBlock::default();
     bool_of(imports::NtCancelSynchronousIoFile(thread, 0, addr_of(&mut iosb)))
 }
@@ -479,7 +532,8 @@ pub(crate) fn set_info(h: u64, class: u32, data: u64, len: u32) -> u32 {
 /// `SeManageVolumePrivilege`, so a writable handle gets
 /// `ERROR_PRIVILEGE_NOT_HELD`.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetFileValidData(h: u64, length: i64) -> u32 {
+pub extern "system" fn SetFileValidData(h: SPtr, length: i64) -> u32 {
+    let h = nt_types::wide_s(h);
     let mut v = length;
     base::bool_of(set_info(h, ic::FILE_VALID_DATA_LENGTH_INFORMATION, addr_of(&mut v), 8))
 }
@@ -491,7 +545,9 @@ fn size_of(h: u64) -> Result<u64, u32> {
 
 /// `BOOL GetFileSizeEx(HANDLE hFile, PLARGE_INTEGER lpFileSize)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileSizeEx(h: u64, size: u64) -> u32 {
+pub extern "system" fn GetFileSizeEx(h: SPtr, size: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let size = nt_types::wide(size);
     match size_of(h) {
         Ok(n) => {
             write_u64(size, n);
@@ -506,7 +562,9 @@ const INVALID_FILE_SIZE: u32 = u32::MAX;
 
 /// `DWORD GetFileSize(HANDLE hFile, LPDWORD lpFileSizeHigh)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileSize(h: u64, high: u64) -> u32 {
+pub extern "system" fn GetFileSize(h: SPtr, high: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let high = nt_types::wide(high);
     match size_of(h) {
         Ok(n) => {
             if high != 0 {
@@ -527,7 +585,9 @@ pub extern "system" fn GetFileSize(h: u64, high: u64) -> u32 {
 /// `BOOL SetFilePointerEx(HANDLE hFile, LARGE_INTEGER liDistanceToMove,
 /// PLARGE_INTEGER lpNewFilePointer, DWORD dwMoveMethod)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetFilePointerEx(h: u64, distance: i64, new: u64, method: u32) -> u32 {
+pub extern "system" fn SetFilePointerEx(h: SPtr, distance: i64, new: Ptr, method: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let new = nt_types::wide(new);
     let start = match method {
         0 => 0, // FILE_BEGIN
         1 => match query::<1>(h, ic::FILE_POSITION_INFORMATION) {
@@ -561,10 +621,12 @@ const INVALID_SET_FILE_POINTER: u32 = u32::MAX;
 /// `DWORD SetFilePointer(HANDLE hFile, LONG lDistanceToMove, PLONG lpDistanceToMoveHigh,
 /// DWORD dwMoveMethod)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetFilePointer(h: u64, low: i32, high: u64, method: u32) -> u32 {
+pub extern "system" fn SetFilePointer(h: SPtr, low: i32, high: Ptr, method: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let high = nt_types::wide(high);
     let distance = if high != 0 { (read_u32(high) as i64) << 32 | low as u32 as i64 } else { low as i64 };
     let mut new = 0u64;
-    if SetFilePointerEx(h, distance, addr_of(&mut new), method) == FALSE {
+    if SetFilePointerEx(nt_types::narrow(h), distance, nt_types::narrow(addr_of(&mut new)), method) == FALSE {
         return INVALID_SET_FILE_POINTER;
     }
     if high != 0 {
@@ -578,7 +640,8 @@ pub extern "system" fn SetFilePointer(h: u64, low: i32, high: u64, method: u32) 
 
 /// `BOOL SetEndOfFile(HANDLE hFile)`: at the file pointer.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetEndOfFile(h: u64) -> u32 {
+pub extern "system" fn SetEndOfFile(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     let mut pos = match query::<1>(h, ic::FILE_POSITION_INFORMATION) {
         Ok(b) => b[0],
         Err(s) => return bool_of(s),
@@ -592,7 +655,8 @@ pub extern "system" fn SetEndOfFile(h: u64) -> u32 {
 
 /// `BOOL FlushFileBuffers(HANDLE hFile)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FlushFileBuffers(h: u64) -> u32 {
+pub extern "system" fn FlushFileBuffers(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     let mut iosb = IoStatusBlock::default();
     bool_of(imports::NtFlushBuffersFile(h, addr_of(&mut iosb)))
 }
@@ -608,7 +672,8 @@ pub(crate) fn device_type(h: u64) -> Result<u32, u32> {
 /// `DWORD GetFileType(HANDLE hFile)`: `FILE_TYPE_DISK` (1), `CHAR` (2),
 /// `PIPE` (3) or `UNKNOWN` (0).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileType(h: u64) -> u32 {
+pub extern "system" fn GetFileType(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     match device_type(h) {
         Ok(device::DISK) => 1,
         Ok(device::NULL | device::CONSOLE) => 2,
@@ -626,7 +691,9 @@ pub extern "system" fn GetFileType(h: u64) -> u32 {
 
 /// `BOOL GetFileInformationByHandle(HANDLE hFile, LPBY_HANDLE_FILE_INFORMATION lpFileInformation)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileInformationByHandle(h: u64, info: u64) -> u32 {
+pub extern "system" fn GetFileInformationByHandle(h: SPtr, info: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let info = nt_types::wide(info);
     // FILE_ALL_INFORMATION's fixed part; a long name is cut with
     // STATUS_BUFFER_OVERFLOW, which is fine here.
     let mut all = [0u64; 16];
@@ -682,7 +749,9 @@ fn by_handle_class(class: u32) -> Option<(u32, bool, bool)> {
 /// `BOOL GetFileInformationByHandleEx(HANDLE hFile, FILE_INFO_BY_HANDLE_CLASS
 /// FileInformationClass, LPVOID lpFileInformation, DWORD dwBufferSize)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileInformationByHandleEx(h: u64, class: u32, info: u64, size: u32) -> u32 {
+pub extern "system" fn GetFileInformationByHandleEx(h: SPtr, class: u32, info: Ptr, size: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let info = nt_types::wide(info);
     let Some((nt, dir, restart)) = by_handle_class(class) else { return fail(err::INVALID_PARAMETER) };
     let mut iosb = IoStatusBlock::default();
     let s = if dir {
@@ -714,7 +783,9 @@ fn set_class(class: u32) -> Option<u32> {
 /// FileInformationClass, LPVOID lpFileInformation, DWORD dwBufferSize)`. A
 /// rename target that is a DOS path is converted to its NT path.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetFileInformationByHandle(h: u64, class: u32, info: u64, size: u32) -> u32 {
+pub extern "system" fn SetFileInformationByHandle(h: SPtr, class: u32, info: Ptr, size: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let info = nt_types::wide(info);
     let Some(nt) = set_class(class) else { return fail(err::INVALID_PARAMETER) };
     if nt != ic::FILE_RENAME_INFORMATION && nt != ic::FILE_RENAME_INFORMATION_EX {
         return bool_of(set_info(h, nt, info, size));
@@ -751,7 +822,11 @@ pub extern "system" fn SetFileInformationByHandle(h: u64, class: u32, info: u64,
 /// `BOOL GetFileTime(HANDLE hFile, LPFILETIME lpCreationTime, LPFILETIME lpLastAccessTime,
 /// LPFILETIME lpLastWriteTime)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileTime(h: u64, creation: u64, access: u64, write: u64) -> u32 {
+pub extern "system" fn GetFileTime(h: SPtr, creation: Ptr, access: Ptr, write: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let creation = nt_types::wide(creation);
+    let access = nt_types::wide(access);
+    let write = nt_types::wide(write);
     let b = match query::<5>(h, ic::FILE_BASIC_INFORMATION) {
         Ok(b) => b,
         Err(s) => return bool_of(s),
@@ -767,7 +842,11 @@ pub extern "system" fn GetFileTime(h: u64, creation: u64, access: u64, write: u6
 /// `BOOL SetFileTime(HANDLE hFile, const FILETIME *lpCreationTime,
 /// const FILETIME *lpLastAccessTime, const FILETIME *lpLastWriteTime)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetFileTime(h: u64, creation: u64, access: u64, write: u64) -> u32 {
+pub extern "system" fn SetFileTime(h: SPtr, creation: Ptr, access: Ptr, write: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let creation = nt_types::wide(creation);
+    let access = nt_types::wide(access);
+    let write = nt_types::wide(write);
     let mut b = [0u64; 5];
     for (i, p) in [creation, access, write].iter().enumerate() {
         if *p != 0 {
@@ -801,7 +880,7 @@ fn lock(h: u64, offset: u64, length: u64, flags: u32, ov: u64) -> u32 {
     if ov != 0 {
         let ov = GuestPtr::<Overlapped>::new(ov);
         field!(ov, Overlapped.internal_high).write(0);
-        field!(ov, Overlapped.internal).write(s as u64);
+        field!(ov, Overlapped.internal).write(nt_types::narrow(s as u64));
     }
     bool_of(s)
 }
@@ -818,14 +897,17 @@ fn dwords(low: u32, high: u32) -> u64 {
 /// `BOOL LockFile(HANDLE hFile, DWORD dwFileOffsetLow, DWORD dwFileOffsetHigh,
 /// DWORD nNumberOfBytesToLockLow, DWORD nNumberOfBytesToLockHigh)`
 #[unsafe(no_mangle)]
-pub extern "system" fn LockFile(h: u64, off_lo: u32, off_hi: u32, len_lo: u32, len_hi: u32) -> u32 {
+pub extern "system" fn LockFile(h: SPtr, off_lo: u32, off_hi: u32, len_lo: u32, len_hi: u32) -> u32 {
+    let h = nt_types::wide_s(h);
     lock(h, dwords(off_lo, off_hi), dwords(len_lo, len_hi), LOCK_FAIL_IMMEDIATELY | LOCK_EXCLUSIVE, 0)
 }
 
 /// `BOOL LockFileEx(HANDLE hFile, DWORD dwFlags, DWORD dwReserved,
 /// DWORD nNumberOfBytesToLockLow, DWORD nNumberOfBytesToLockHigh, LPOVERLAPPED lpOverlapped)`
 #[unsafe(no_mangle)]
-pub extern "system" fn LockFileEx(h: u64, flags: u32, reserved: u32, len_lo: u32, len_hi: u32, ov: u64) -> u32 {
+pub extern "system" fn LockFileEx(h: SPtr, flags: u32, reserved: u32, len_lo: u32, len_hi: u32, ov: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let ov = nt_types::wide(ov);
     if reserved != 0 || ov == 0 {
         return fail(err::INVALID_PARAMETER);
     }
@@ -835,14 +917,17 @@ pub extern "system" fn LockFileEx(h: u64, flags: u32, reserved: u32, len_lo: u32
 /// `BOOL UnlockFile(HANDLE hFile, DWORD dwFileOffsetLow, DWORD dwFileOffsetHigh,
 /// DWORD nNumberOfBytesToUnlockLow, DWORD nNumberOfBytesToUnlockHigh)`
 #[unsafe(no_mangle)]
-pub extern "system" fn UnlockFile(h: u64, off_lo: u32, off_hi: u32, len_lo: u32, len_hi: u32) -> u32 {
+pub extern "system" fn UnlockFile(h: SPtr, off_lo: u32, off_hi: u32, len_lo: u32, len_hi: u32) -> u32 {
+    let h = nt_types::wide_s(h);
     unlock(h, dwords(off_lo, off_hi), dwords(len_lo, len_hi))
 }
 
 /// `BOOL UnlockFileEx(HANDLE hFile, DWORD dwReserved, DWORD nNumberOfBytesToUnlockLow,
 /// DWORD nNumberOfBytesToUnlockHigh, LPOVERLAPPED lpOverlapped)`
 #[unsafe(no_mangle)]
-pub extern "system" fn UnlockFileEx(h: u64, reserved: u32, len_lo: u32, len_hi: u32, ov: u64) -> u32 {
+pub extern "system" fn UnlockFileEx(h: SPtr, reserved: u32, len_lo: u32, len_hi: u32, ov: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let ov = nt_types::wide(ov);
     if reserved != 0 || ov == 0 {
         return fail(err::INVALID_PARAMETER);
     }
@@ -854,7 +939,9 @@ pub extern "system" fn UnlockFileEx(h: u64, reserved: u32, len_lo: u32, len_hi: 
 /// `VOLUME_NAME_NT` (2) the native volume name, `VOLUME_NAME_NONE` (4) the path below
 /// the volume. `VOLUME_NAME_GUID` (1) is not supported.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFinalPathNameByHandleW(h: u64, out: u64, size: u32, flags: u32) -> u32 {
+pub extern "system" fn GetFinalPathNameByHandleW(h: SPtr, out: Ptr, size: u32, flags: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let out = nt_types::wide(out);
     if !matches!(flags & 7, 0 | 2 | 4) {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
@@ -923,12 +1010,14 @@ pub extern "system" fn GetFinalPathNameByHandleW(h: u64, out: u64, size: u32, fl
 
 /// `DWORD GetFinalPathNameByHandleA(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFinalPathNameByHandleA(h: u64, out: u64, size: u32, flags: u32) -> u32 {
+pub extern "system" fn GetFinalPathNameByHandleA(h: SPtr, out: Ptr, size: u32, flags: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let out = nt_types::wide(out);
     let Some(w) = HeapBlock::new(2 * 32800) else {
         base::set_error(err::NOT_ENOUGH_MEMORY);
         return 0;
     };
-    let n = GetFinalPathNameByHandleW(h, w.addr(), 32800, flags);
+    let n = GetFinalPathNameByHandleW(nt_types::narrow(h), nt_types::narrow(w.addr()), 32800, flags);
     if n == 0 || n >= 32800 {
         return n;
     }

@@ -999,7 +999,218 @@ pub fn guest_binaries(root: &Path) -> Result<Vec<String>> {
     errs.extend(absent_dlls(&sys32, &ours));
     errs.extend(self_imports_in(root)?);
     errs.extend(crate::guest::alloc_outside_group(root)?);
+    errs.extend(wow64_binaries(root, &defs_by_dll)?);
     Ok(errs)
+}
+
+/// A guest DLL's 32-bit preferred base, from its x86-64 one: slot k of the
+/// x86-64 bases (16 MiB apart from ntdll's) is the 4 MiB slot k from
+/// 0x7000_0000 upward while it stays below 0x7FC0_0000, then downward from
+/// 0x6FC0_0000 (D1111; guest-build's `x86_image_base` is the same rule).
+pub(crate) fn x86_image_base(x64: u64) -> u64 {
+    let k = (x64 - 0x3ff8_0000_0000) / 0x100_0000;
+    if k < 63 { 0x7000_0000 + k * 0x40_0000 } else { 0x7000_0000 - (k - 62) * 0x40_0000 }
+}
+
+/// After `guest-dlls` is built, each DLL of `target/guest/syswow64/`
+/// (D1108, D1111):
+/// - is a PE32 image at [`x86_image_base`] of its [`GUEST_DLLS`] base and
+///   imports only along that DLL's import direction;
+/// - exports a subset of its `exports.def` (the modules not yet ported are
+///   left out, D1109), with the `.def`'s forwarders;
+/// - gives each export of its own the stdcall decoration (`_Name@N`) that
+///   llvm-mingw's i686 import library has for it, so a 32-bit caller
+///   built against the SDK pops the same argument bytes the export does.
+///
+/// It prints how many `.def` names each DLL still lacks.
+fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, defs::DefFile>) -> Result<Vec<String>> {
+    let dir = root.join(crate::guest::SYSWOW64);
+    let cc = std::env::var("MINGW_CC").unwrap_or_else(|_| "x86_64-w64-mingw32-clang".into());
+    let libs = crate::guest::toolchain_bin(&cc)?.join("../i686-w64-mingw32/lib");
+    let mut errs = Vec::new();
+    for lib in crate::guest::WOW64_DLLS {
+        let dll = format!("{lib}.dll");
+        let Some(def) = defs_by_dll.get(&dll) else {
+            errs.push(format!("syswow64: {dll} has no exports.def"));
+            continue;
+        };
+        let path = dir.join(&dll);
+        let bytes = std::fs::read(&path)
+            .map_err(|e| format!("{}: {e} (run `cargo xtask guest-dlls` first)", path.display()))?;
+        let pe = goblin::pe::PE::parse(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        if pe.is_64 {
+            errs.push(format!("syswow64: {dll} is not a PE32 image"));
+            continue;
+        }
+        let Some(&(_, base, allowed)) = GUEST_DLLS.iter().find(|(name, _, _)| *name == dll) else {
+            errs.push(format!("syswow64: {dll} is not in xtask's GUEST_DLLS"));
+            continue;
+        };
+        let want = x86_image_base(base);
+        if pe.image_base != want {
+            errs.push(format!("syswow64: {dll} has image base {:#x}, not {want:#x} (D1111)", pe.image_base));
+        }
+        for imp in &pe.imports {
+            let idll = defs::dll_name(imp.dll);
+            if !allowed.contains(&idll.as_str()) {
+                errs.push(format!(
+                    "syswow64: {dll} imports {idll}!{}, outside its import direction {allowed:?}",
+                    imp.name
+                ));
+            }
+        }
+        let declared: BTreeSet<&str> = def.exports.iter().filter(|e| !e.noname).map(|e| e.name.as_str()).collect();
+        let built: BTreeSet<&str> = pe.exports.iter().filter_map(|e| e.name).collect();
+        for extra in built.difference(&declared) {
+            errs.push(format!("syswow64: {dll} exports {extra}, which is not in its exports.def"));
+        }
+        for e in def.exports.iter().filter(|e| e.forward.is_some()) {
+            let Some(x) = pe.exports.iter().find(|x| x.name == Some(e.name.as_str())) else { continue };
+            let got = match &x.reexport {
+                Some(goblin::pe::export::Reexport::DLLName { export, lib }) => format!("{lib}.{export}"),
+                Some(goblin::pe::export::Reexport::DLLOrdinal { ordinal, lib }) => format!("{lib}.#{ordinal}"),
+                None => String::new(),
+            };
+            if !got.eq_ignore_ascii_case(e.forward.as_deref().unwrap_or("")) {
+                errs.push(format!("syswow64: {dll} exports {} forwarded to {got:?}, unlike its exports.def", e.name));
+            }
+        }
+        for imp in &pe.imports {
+            let idll = defs::dll_name(imp.dll);
+            if !crate::guest::WOW64_DLLS.iter().any(|l| format!("{l}.dll") == idll) {
+                errs.push(format!("syswow64: {dll} imports {idll}!{}, which has no 32-bit build", imp.name));
+                continue;
+            }
+            let target = std::fs::read(dir.join(&idll)).unwrap_or_default();
+            let exported = goblin::pe::PE::parse(&target)
+                .map(|t| t.exports.iter().any(|e| e.name == Some(imp.name.as_ref())))
+                .unwrap_or(false);
+            if !exported {
+                errs.push(format!(
+                    "syswow64: {dll} imports {idll}!{}, which the 32-bit {idll} does not export",
+                    imp.name
+                ));
+            }
+        }
+        println!("syswow64: {dll} exports {} of the {} names of its exports.def", built.len(), declared.len());
+        // kernelbase has no import library of its own in llvm-mingw; its
+        // exports are kernel32's names with kernel32's decorations.
+        let sdk_lib = libs.join(format!("lib{}.a", if lib == "kernelbase" { "kernel32" } else { lib }));
+        let sdk = stdcall_imports(&std::fs::read(&sdk_lib).map_err(|e| format!("{}: {e}", sdk_lib.display()))?);
+        let ours = coff_decorations(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        if ours.by_name.is_empty() {
+            errs.push(format!("syswow64: {dll} has no COFF symbol table to check its stdcall decorations"));
+            continue;
+        }
+        for x in pe.exports.iter().filter(|x| x.reexport.is_none()) {
+            let Some(name) = x.name else { continue };
+            // An import entry (`jmp [__imp__Name]`, D860) pops nothing
+            // itself: the export it reaches is checked in its own DLL.
+            if code_at(&pe, &bytes, x.rva as u32).starts_with(&[0xff, 0x25]) {
+                continue;
+            }
+            // An alias export (`ZwX = NtX`) has no symbol of its own: the
+            // symbol at its address decides.
+            let got = ours.by_name.get(name).or_else(|| ours.by_rva.get(&(x.rva as u32)));
+            let (Some(want), Some(got)) = (sdk.get(name), got) else { continue };
+            if want != got {
+                let show = |n: &Option<u32>| n.map_or_else(|| format!("_{name}"), |n| format!("_{name}@{n}"));
+                errs.push(format!(
+                    "syswow64: {dll} exports {name} as {}, but the SDK's import library has {} (D1109)",
+                    show(got),
+                    show(want)
+                ));
+            }
+        }
+    }
+    Ok(errs)
+}
+
+/// The bytes of `pe` (from `bytes`) from `rva` to the end of its section.
+fn code_at<'a>(pe: &goblin::pe::PE, bytes: &'a [u8], rva: u32) -> &'a [u8] {
+    pe.sections
+        .iter()
+        .find(|s| rva >= s.virtual_address && rva - s.virtual_address < s.size_of_raw_data)
+        .and_then(|s| bytes.get((s.pointer_to_raw_data + rva - s.virtual_address) as usize..))
+        .unwrap_or(&[])
+}
+
+/// The imports of an i686 import library (`ar` archive of short import
+/// objects): each `__imp__Name@N` gives `Name -> Some(N)`, each
+/// `__imp__Name` without a decoration `Name -> None`.
+fn stdcall_imports(archive: &[u8]) -> std::collections::BTreeMap<String, Option<u32>> {
+    let mut out = std::collections::BTreeMap::new();
+    let ident = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+    let pat = b"__imp__";
+    let mut i = 0;
+    while let Some(off) = archive[i..].windows(pat.len()).position(|w| w == pat) {
+        let start = i + off + pat.len();
+        let mut end = start;
+        while end < archive.len() && ident(archive[end]) {
+            end += 1;
+        }
+        let name = String::from_utf8_lossy(&archive[start..end]).into_owned();
+        let mut n = None;
+        if archive.get(end) == Some(&b'@') {
+            let digits: String =
+                archive[end + 1..].iter().take_while(|c| c.is_ascii_digit()).map(|&c| c as char).collect();
+            n = digits.parse().ok();
+        }
+        if !name.is_empty() {
+            out.entry(name).or_insert(n);
+        }
+        i = end.max(start);
+    }
+    out
+}
+
+/// The external defined symbols of an i686 image's COFF symbol table.
+#[derive(Default)]
+struct Decorations {
+    /// `Name -> Some(N)` for `_Name@N`, `Name -> None` for `_Name`.
+    by_name: std::collections::BTreeMap<String, Option<u32>>,
+    /// The decoration of the symbols at each address, a decorated one first.
+    by_rva: std::collections::BTreeMap<u32, Option<u32>>,
+}
+
+/// The [`Decorations`] of an i686 image; empty without a symbol table.
+fn coff_decorations(bytes: &[u8]) -> std::result::Result<Decorations, String> {
+    let pe = goblin::pe::PE::parse(bytes).map_err(|e| e.to_string())?;
+    let coff = &pe.header.coff_header;
+    let mut out = Decorations::default();
+    let (Some(symbols), Some(strings)) =
+        (coff.symbols(bytes).map_err(|e| e.to_string())?, coff.strings(bytes).map_err(|e| e.to_string())?)
+    else {
+        return Ok(out);
+    };
+    for (_, inline, sym) in symbols.iter() {
+        if sym.storage_class != goblin::pe::symbol::IMAGE_SYM_CLASS_EXTERNAL || sym.section_number <= 0 {
+            continue;
+        }
+        let name = match inline {
+            Some(n) => n,
+            None => match sym.name(&strings) {
+                Ok(n) => n,
+                Err(_) => continue,
+            },
+        };
+        let Some(rest) = name.strip_prefix('_') else { continue };
+        let Some(section) = pe.sections.get(sym.section_number as usize - 1) else { continue };
+        let rva = section.virtual_address.wrapping_add(sym.value);
+        match rest.split_once('@') {
+            Some((n, d)) => {
+                if let Ok(d) = d.parse() {
+                    out.by_name.insert(n.to_string(), Some(d));
+                    out.by_rva.insert(rva, Some(d));
+                }
+            }
+            None => {
+                out.by_name.entry(rest.to_string()).or_insert(None);
+                out.by_rva.entry(rva).or_insert(None);
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// D738: a guest DLL must not export, as an entry of its own, a name that
@@ -1107,6 +1318,27 @@ fn absent_dlls(sys32: &Path, ours: &BTreeSet<String>) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn x86_bases_are_four_mib_slots_from_0x7000_0000() {
+        assert_eq!(x86_image_base(0x3ff8_0000_0000), 0x7000_0000);
+        assert_eq!(x86_image_base(0x3ff8_0200_0000), 0x7080_0000);
+        assert_eq!(x86_image_base(0x3ff8_3e00_0000), 0x7f80_0000);
+        assert_eq!(x86_image_base(0x3ff8_3f00_0000), 0x6fc0_0000);
+        let bases: BTreeSet<u64> = GUEST_DLLS.iter().map(|d| x86_image_base(d.1)).collect();
+        assert_eq!(bases.len(), GUEST_DLLS.len(), "two DLLs share a 32-bit base");
+        assert!(bases.iter().all(|b| b % 0x40_0000 == 0 && *b + 0x40_0000 <= 0x7fc0_0000));
+    }
+
+    #[test]
+    fn stdcall_imports_read_decorated_and_plain_names() {
+        let lib = b"!<arch>\n..__imp__WriteFile@20\0_WriteFile@20\0__imp__sprintf\0__imp__ExitProcess@4\0";
+        let m = stdcall_imports(lib);
+        assert_eq!(m.get("WriteFile"), Some(&Some(20)));
+        assert_eq!(m.get("ExitProcess"), Some(&Some(4)));
+        assert_eq!(m.get("sprintf"), Some(&None));
+        assert_eq!(m.len(), 3);
+    }
     use std::path::PathBuf;
 
     #[test]

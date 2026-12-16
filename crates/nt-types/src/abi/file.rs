@@ -56,7 +56,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 20, no_padding, plain)]
+    #[layout(size = 20, x86 = 12, no_padding, plain)]
     /// `FILE_RENAME_INFORMATION` up to `FileName`, which follows at 20
     /// (`FileNameLength` bytes, no NUL); the SDK's `sizeof` is 24. The
     /// Win32 `FILE_RENAME_INFO` (`winbase.h`) has the same layout. Packed
@@ -76,12 +76,12 @@ crate::abi_struct! {
         /// `union { BOOLEAN ReplaceIfExists; ULONG Flags; }`:
         /// `FileRenameInformation` reads the low byte,
         /// `FileRenameInformationEx` the `ULONG` (`FILE_RENAME_*`).
-        pub flags: u32 = 0,
+        pub flags: u32 = 0 | 0,
         /// The hole before `RootDirectory`.
-        pub _pad: u32 = 4,
-        pub root_directory: u64 = 8,
+        pub _pad: [u8; crate::pick(4, 0)] = 4 | 4,
+        pub root_directory: crate::SPtr = 8 | 4,
         /// The name's length in bytes.
-        pub file_name_length: u32 = 16,
+        pub file_name_length: u32 = 16 | 8,
     }
 }
 

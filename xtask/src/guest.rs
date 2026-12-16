@@ -194,7 +194,43 @@ pub fn clippy(root: &Path, target: &str) -> Result<()> {
 /// `cargo xtask guest-dlls [--release]`: build the separate guest workspace
 /// and copy the DLLs to `target/guest/system32/`.
 pub fn build_dlls(root: &Path, release: bool) -> Result<()> {
-    build_dlls_into(root, release, &root.join(SYSTEM32), None, &|_| {})
+    build_dlls_into(root, release, &root.join(SYSTEM32), None, &|_| {})?;
+    build_wow64_dlls(root, release)
+}
+
+/// The Rust target of the 32-bit guest DLLs (D1107, D1108).
+pub const GUEST_TARGET32: &str = "i686-pc-windows-gnu";
+
+/// Where `guest-dlls` puts the 32-bit DLLs, the prefix's SysWOW64 (D1108).
+pub const SYSWOW64: &str = "target/guest/syswow64";
+
+/// The guest DLLs built for i686 so far: WoW64 slice 1's set (D1109, D1111).
+/// The others follow as their modules are ported.
+pub const WOW64_DLLS: [&str; 3] = ["ntdll", "kernelbase", "kernel32"];
+
+/// Build [`WOW64_DLLS`] for [`GUEST_TARGET32`] in the guest workspace's own
+/// target directory and copy them to `target/guest/syswow64/`. The set has
+/// no D821 marker yet: no release run or package takes it.
+fn build_wow64_dlls(root: &Path, release: bool) -> Result<()> {
+    let ws = root.join("guest-dlls");
+    let mut cmd = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+    cmd.current_dir(&ws).args(["build", "--target", GUEST_TARGET32]);
+    for dll in WOW64_DLLS {
+        cmd.args(["-p", dll]);
+    }
+    if release {
+        cmd.arg("--release");
+    }
+    util::run(&mut cmd)?;
+    let out_dir = ws.join("target").join(GUEST_TARGET32).join(if release { "release" } else { "debug" });
+    let dst_dir = root.join(SYSWOW64);
+    std::fs::create_dir_all(&dst_dir).map_err(|e| format!("{}: {e}", dst_dir.display()))?;
+    for dll in WOW64_DLLS {
+        let (src, dst) = (out_dir.join(format!("{dll}.dll")), dst_dir.join(format!("{dll}.dll")));
+        std::fs::copy(&src, &dst).map_err(|e| format!("{}: {e}", src.display()))?;
+    }
+    println!("copied {} 32-bit DLLs to {}", WOW64_DLLS.len(), dst_dir.display());
+    Ok(())
 }
 
 /// [`build_dlls`] into the System32 folder `sys32`, with the guest
@@ -753,7 +789,7 @@ fn build_x86(cc: &str, out: &Path, src: &Path, text: &str, image: &Path, dll: bo
 
 /// The directory of the pinned llvm-mingw toolchain: the one that holds
 /// `$MINGW_CC`, found on `PATH` when it is a bare name.
-fn toolchain_bin(cc: &str) -> Result<PathBuf> {
+pub(crate) fn toolchain_bin(cc: &str) -> Result<PathBuf> {
     let p = Path::new(cc);
     let found = if p.components().count() > 1 {
         Some(p.to_path_buf())

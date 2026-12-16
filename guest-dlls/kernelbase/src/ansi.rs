@@ -15,7 +15,11 @@ pub fn acp() -> u32 {
     if v != 0 {
         return v;
     }
+    #[cfg(not(target_arch = "x86"))]
     let cp = manifest::policy::ansi_code_page(crate::actctx::process_blob().as_ref());
+    // The i686 build reads no manifest yet (D1109): the default code page.
+    #[cfg(target_arch = "x86")]
+    let cp = 1252;
     ACP.store(cp, Ordering::Relaxed);
     cp
 }

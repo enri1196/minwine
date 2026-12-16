@@ -4,10 +4,10 @@
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of, write_u16, write_u32, write_u64};
+use guest_common::ptr::{self, GuestPtr, addr_of, write_u16, write_u32};
 use nt_types::abi::{ClientId, ObjectHandleFlagInformation, Peb, RtlUserProcessParameters, StartupInfoW, Teb};
 use nt_types::file::duplicate as dup;
-use nt_types::{Handle, NtStatus};
+use nt_types::{Handle, NtStatus, Ptr, SPtr};
 
 use crate::base::{self, FALSE, INVALID_HANDLE_VALUE, TRUE, UnicodeString, bool_of, err, fail};
 use crate::imports::{self, HeapBlock};
@@ -46,7 +46,8 @@ pub extern "system" fn ExitProcess(code: u32) -> ! {
 
 /// `BOOL TerminateProcess(HANDLE hProcess, UINT uExitCode)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TerminateProcess(process: u64, code: u32) -> u32 {
+pub extern "system" fn TerminateProcess(process: SPtr, code: u32) -> u32 {
+    let process = nt_types::wide_s(process);
     if process == 0 {
         return fail(err::INVALID_HANDLE);
     }
@@ -64,13 +65,15 @@ pub extern "system" fn FatalExit(code: u32) -> ! {
 /// the message in a box; a console process writes nothing and ends with
 /// exit code 255.
 #[unsafe(no_mangle)]
-pub extern "system" fn FatalAppExitW(_action: u32, _message: u64) -> ! {
+pub extern "system" fn FatalAppExitW(_action: u32, _message: Ptr) -> ! {
+    let _message = nt_types::wide(_message);
     FatalExit(255)
 }
 
 /// `void FatalAppExitA(UINT uAction, LPCSTR lpMessageText)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FatalAppExitA(_action: u32, _message: u64) -> ! {
+pub extern "system" fn FatalAppExitA(_action: u32, _message: Ptr) -> ! {
+    let _message = nt_types::wide(_message);
     FatalExit(255)
 }
 
@@ -79,7 +82,8 @@ const STARTF_USESTDHANDLES: u32 = 0x100;
 
 /// `void GetStartupInfoW(LPSTARTUPINFOW lpStartupInfo)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetStartupInfoW(si: u64) {
+pub extern "system" fn GetStartupInfoW(si: Ptr) {
+    let si = nt_types::wide(si);
     type P = RtlUserProcessParameters;
     let p = base::params();
     let buffer = |s: GuestPtr<UnicodeString>| field!(s, UnicodeString.buffer).read().addr();
@@ -93,12 +97,12 @@ pub extern "system" fn GetStartupInfoW(si: u64) {
         cb: size_of::<StartupInfoW>() as u32,
         // lpDesktop "" (the parameters' empty DesktopInfo) and lpTitle, the
         // image path, as the oracle reports.
-        desktop: buffer(field!(p, P.desktop_info)),
-        title: buffer(field!(p, P.window_title)),
+        desktop: nt_types::narrow(buffer(field!(p, P.desktop_info))),
+        title: nt_types::narrow(buffer(field!(p, P.window_title))),
         flags: field!(p, P.window_flags).read() | STARTF_USESTDHANDLES,
         show_window: field!(p, P.show_window_flags).read() as u16,
         cb_reserved2,
-        reserved2,
+        reserved2: nt_types::narrow(reserved2),
         std_input: field!(p, P.standard_input).read(),
         std_output: field!(p, P.standard_output).read(),
         std_error: field!(p, P.standard_error).read(),
@@ -112,14 +116,15 @@ static STARTUP_A: [core::sync::atomic::AtomicU64; 2] =
 
 /// `void GetStartupInfoA(LPSTARTUPINFOA lpStartupInfo)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetStartupInfoA(si: u64) {
-    GetStartupInfoW(si);
+pub extern "system" fn GetStartupInfoA(si: Ptr) {
+    let si = nt_types::wide(si);
+    GetStartupInfoW(nt_types::narrow(si));
     // STARTUPINFOA has STARTUPINFOW's layout.
     let si = GuestPtr::<StartupInfoW>::new(si);
     for (i, member) in [field!(si, StartupInfoW.desktop), field!(si, StartupInfoW.title)].into_iter().enumerate() {
         let mut a = STARTUP_A[i].load(Ordering::Relaxed);
         if a == 0 {
-            let w = member.read();
+            let w = nt_types::wide(member.read());
             let n = if w == 0 { 0 } else { ptr::wcslen(w) };
             if let Some(copy) = HeapBlock::new(n as u64 + 1) {
                 base::to_ansi(w, n, copy.addr(), n + 1);
@@ -128,7 +133,7 @@ pub extern "system" fn GetStartupInfoA(si: u64) {
                 STARTUP_A[i].store(a, Ordering::Relaxed);
             }
         }
-        member.write(a);
+        member.write(nt_types::narrow(a));
     }
 }
 
@@ -141,15 +146,21 @@ pub extern "system" fn IsDebuggerPresent() -> u32 {
 /// `void OutputDebugStringW(LPCWSTR lpOutputString)`: no debugger is ever
 /// attached, so the string goes nowhere.
 #[unsafe(no_mangle)]
-pub extern "system" fn OutputDebugStringW(_s: u64) {}
+pub extern "system" fn OutputDebugStringW(_s: Ptr) {
+    let _s = nt_types::wide(_s);
+}
 
 /// `void OutputDebugStringA(LPCSTR lpOutputString)`
 #[unsafe(no_mangle)]
-pub extern "system" fn OutputDebugStringA(_s: u64) {}
+pub extern "system" fn OutputDebugStringA(_s: Ptr) {
+    let _s = nt_types::wide(_s);
+}
 
 /// `BOOL IsWow64Process(HANDLE hProcess, PBOOL Wow64Process)`: never.
 #[unsafe(no_mangle)]
-pub extern "system" fn IsWow64Process(_process: u64, wow64: u64) -> u32 {
+pub extern "system" fn IsWow64Process(_process: SPtr, wow64: Ptr) -> u32 {
+    let _process = nt_types::wide_s(_process);
+    let wow64 = nt_types::wide(wow64);
     if wow64 != 0 {
         write_u32(wow64, FALSE);
     }
@@ -158,7 +169,10 @@ pub extern "system" fn IsWow64Process(_process: u64, wow64: u64) -> u32 {
 
 /// `BOOL IsWow64Process2(HANDLE hProcess, USHORT *pProcessMachine, USHORT *pNativeMachine)`
 #[unsafe(no_mangle)]
-pub extern "system" fn IsWow64Process2(_process: u64, process_machine: u64, native: u64) -> u32 {
+pub extern "system" fn IsWow64Process2(_process: SPtr, process_machine: Ptr, native: Ptr) -> u32 {
+    let _process = nt_types::wide_s(_process);
+    let process_machine = nt_types::wide(process_machine);
+    let native = nt_types::wide(native);
     if process_machine != 0 {
         write_u16(process_machine, 0);
     }
@@ -170,7 +184,10 @@ pub extern "system" fn IsWow64Process2(_process: u64, process_machine: u64, nati
 
 /// `BOOL FlushInstructionCache(HANDLE hProcess, LPCVOID lpBaseAddress, SIZE_T dwSize)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FlushInstructionCache(process: u64, base: u64, size: u64) -> u32 {
+pub extern "system" fn FlushInstructionCache(process: SPtr, base: Ptr, size: Ptr) -> u32 {
+    let process = nt_types::wide_s(process);
+    let base = nt_types::wide(base);
+    let size = nt_types::wide(size);
     bool_of(imports::NtFlushInstructionCache(process, base, size))
 }
 
@@ -201,7 +218,8 @@ pub extern "system" fn MulDiv(n: i32, num: i32, den: i32) -> i32 {
 
 /// `BOOL CloseHandle(HANDLE hObject)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CloseHandle(h: u64) -> u32 {
+pub extern "system" fn CloseHandle(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     bool_of(imports::NtClose(h))
 }
 
@@ -210,14 +228,18 @@ pub extern "system" fn CloseHandle(h: u64) -> u32 {
 /// BOOL bInheritHandle, DWORD dwOptions)`
 #[unsafe(no_mangle)]
 pub extern "system" fn DuplicateHandle(
-    sp: u64,
-    source: u64,
-    tp: u64,
-    target: u64,
+    sp: SPtr,
+    source: SPtr,
+    tp: SPtr,
+    target: Ptr,
     access: u32,
     inherit: u32,
     options: u32,
 ) -> u32 {
+    let sp = nt_types::wide_s(sp);
+    let source = nt_types::wide_s(source);
+    let tp = nt_types::wide_s(tp);
+    let target = nt_types::wide(target);
     let attrs = if inherit != 0 { base::OBJ_INHERIT } else { 0 };
     let opts = options & (dup::CLOSE_SOURCE | dup::SAME_ACCESS);
     bool_of(imports::NtDuplicateObject(sp, source, tp, target, access, attrs, opts))
@@ -230,7 +252,9 @@ const HANDLE_FLAG_PROTECT_FROM_CLOSE: u32 = 2;
 
 /// `BOOL GetHandleInformation(HANDLE hObject, LPDWORD lpdwFlags)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetHandleInformation(h: u64, flags: u64) -> u32 {
+pub extern "system" fn GetHandleInformation(h: SPtr, flags: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let flags = nt_types::wide(flags);
     let mut f = ObjectHandleFlagInformation::default();
     let size = size_of::<ObjectHandleFlagInformation>() as u32;
     let s = imports::NtQueryObject(h, HANDLE_FLAG_CLASS, addr_of(&mut f), size, 0);
@@ -245,7 +269,8 @@ pub extern "system" fn GetHandleInformation(h: u64, flags: u64) -> u32 {
 
 /// `BOOL SetHandleInformation(HANDLE hObject, DWORD dwMask, DWORD dwFlags)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetHandleInformation(h: u64, mask: u32, flags: u32) -> u32 {
+pub extern "system" fn SetHandleInformation(h: SPtr, mask: u32, flags: u32) -> u32 {
+    let h = nt_types::wide_s(h);
     let mut f = ObjectHandleFlagInformation::default();
     let size = size_of::<ObjectHandleFlagInformation>() as u32;
     let s = imports::NtQueryObject(h, HANDLE_FLAG_CLASS, addr_of(&mut f), size, 0);
@@ -265,7 +290,7 @@ pub extern "system" fn SetHandleInformation(h: u64, mask: u32, flags: u32) -> u3
 #[unsafe(no_mangle)]
 pub extern "system" fn GetStdHandle(which: u32) -> u64 {
     match base::std_handle_slot(which) {
-        Some(slot) => slot.read(),
+        Some(slot) => nt_types::wide_s(slot.read()),
         None => {
             base::set_error(err::INVALID_HANDLE);
             INVALID_HANDLE_VALUE
@@ -275,10 +300,11 @@ pub extern "system" fn GetStdHandle(which: u32) -> u64 {
 
 /// `BOOL SetStdHandle(DWORD nStdHandle, HANDLE hHandle)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetStdHandle(which: u32, h: u64) -> u32 {
+pub extern "system" fn SetStdHandle(which: u32, h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     match base::std_handle_slot(which) {
         Some(slot) => {
-            slot.write(h);
+            slot.write(nt_types::narrow(h));
             TRUE
         }
         None => fail(err::INVALID_HANDLE),
@@ -287,13 +313,16 @@ pub extern "system" fn SetStdHandle(which: u32, h: u64) -> u32 {
 
 /// `BOOL SetStdHandleEx(DWORD nStdHandle, HANDLE hHandle, PHANDLE phPrevValue)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetStdHandleEx(which: u32, h: u64, prev: u64) -> u32 {
+pub extern "system" fn SetStdHandleEx(which: u32, h: SPtr, prev: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let prev = nt_types::wide(prev);
     match base::std_handle_slot(which) {
         Some(slot) => {
             if prev != 0 {
-                write_u64(prev, slot.read());
+                // A HANDLE: 4 bytes in the i686 build (D1109).
+                GuestPtr::<SPtr>::new(prev).write(slot.read());
             }
-            slot.write(h);
+            slot.write(nt_types::narrow(h));
             TRUE
         }
         None => fail(err::INVALID_HANDLE),
@@ -341,8 +370,11 @@ pub extern "system" fn WerSetFlags(flags: u32) -> u32 {
 /// an HRESULT (inferred). Another process's flags are in that process
 /// only, so asking for them is `HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)`
 /// (`limit wer-other-process`).
+#[cfg(not(target_arch = "x86"))] // needs `create`, not yet in the i686 build (D1109)
 #[unsafe(no_mangle)]
-pub extern "system" fn WerGetFlags(h: u64, flags: u64) -> u32 {
+pub extern "system" fn WerGetFlags(h: SPtr, flags: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let flags = nt_types::wide(flags);
     if flags == 0 {
         return hresult_of(err::INVALID_PARAMETER);
     }
@@ -425,7 +457,8 @@ static RESTART: guest_common::sync::SpinLock<Restart> =
 /// than `RESTART_MAX_CMD_LINE` characters is `E_INVALIDARG` (doc), as are
 /// other flags (inferred). NULL is an empty command line (doc).
 #[unsafe(no_mangle)]
-pub extern "system" fn RegisterApplicationRestart(line: u64, flags: u32) -> u32 {
+pub extern "system" fn RegisterApplicationRestart(line: Ptr, flags: u32) -> u32 {
+    let line = nt_types::wide(line);
     let units =
         if line == 0 { ptr::GuestSlice::new(GuestPtr::<u16>::new(0), 0) } else { ptr::wide_str(GuestPtr::new(line)) };
     if units.len() > RESTART_MAX_CMD_LINE || flags & !RESTART_FLAGS != 0 {
@@ -457,8 +490,13 @@ pub extern "system" fn UnregisterApplicationRestart() -> u32 {
 /// (doc; NULL inferred). A NULL `pcchSize` is `E_INVALIDARG` (inferred).
 /// Another process's registration is in that process only:
 /// `HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)` (`limit restart-other-process`).
+#[cfg(not(target_arch = "x86"))] // needs `create`, not yet in the i686 build (D1109)
 #[unsafe(no_mangle)]
-pub extern "system" fn GetApplicationRestartSettings(h: u64, out: u64, size: u64, flags: u64) -> u32 {
+pub extern "system" fn GetApplicationRestartSettings(h: SPtr, out: Ptr, size: Ptr, flags: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let out = nt_types::wide(out);
+    let size = nt_types::wide(size);
+    let flags = nt_types::wide(flags);
     if size == 0 {
         return E_INVALIDARG;
     }
@@ -505,7 +543,8 @@ fn sem_of_rtl(rtl: u32) -> u32 {
 
 /// `BOOL SetThreadErrorMode(DWORD dwNewMode, LPDWORD lpOldMode)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetThreadErrorMode(mode: u32, old: u64) -> u32 {
+pub extern "system" fn SetThreadErrorMode(mode: u32, old: Ptr) -> u32 {
+    let old = nt_types::wide(old);
     if mode & !SEM_THREAD.iter().fold(0, |m, &(s, _)| m | s) != 0 {
         return fail(err::INVALID_PARAMETER);
     }

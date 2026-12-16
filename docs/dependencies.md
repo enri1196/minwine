@@ -33,7 +33,8 @@ yanked) release at that time, selected by version number, not by upload order.
 | SDL_GameControllerDB | commit `01af257a606ebec9b932f274129c383873bbda67` (2026-11-26) | `https://github.com/mdqinc/SDL_GameControllerDB`; `gamecontrollerdb.txt` (616,066 bytes) SHA-256 `70215ee73f266b91e863fe42bd798bd5a1cee471932748c6660d9c9b97b96c7c`; `LICENSE` (884 bytes) SHA-256 `97f35b302b361680ec1e891e95d2d52097bb95abff361434916d99dc1305f127` | Zlib | `sys`'s gamepad part, through `SDL_AddGamepadMapping` (D454, D455) | fetched and verified by `cargo xtask gamepad-db`; its 753 `platform:Linux` lines vendored as the generated `crates/sys/data/gamecontrollerdb-linux.txt`, the licence beside it (`--check` regenerates and compares) |
 | Linux kernel (reference) | 7.3.3 (stable, 2026-11-06) | kernel.org `releases.json` | GPL-2.0 | host baseline (D216, D222) | pinned as reference; host runs 7.3.1-1-cachyos |
 | Rust toolchain | 1.100.1 (repo pin) | `rust-toolchain.toml` | MIT / Apache-2.0 | everything | moved from 1.97.0 on 2026-12-01 for stable custom allocators (D622) |
-| llvm-mingw | 20261006 (repo pin) | `docs/decisions/README.md` | per project | guest DLLs and test programs | unchanged; latest is 20261104 (see §4) |
+| llvm-mingw | 20261006 (repo pin) | `docs/decisions/README.md` | per project | guest DLLs and test programs; its i686 compiler, `llvm-dlltool -m i386` and i686 import libraries for the SysWOW64 DLLs and `// arch: x86` programs (D1108, D1111) | unchanged; latest is 20261104 (see §4) |
+| Rust target `i686-pc-windows-gnu` | the Rust toolchain's (1.100.1) | `rust-toolchain.toml` `targets`, installed by `rustup toolchain install` | MIT / Apache-2.0 | the 32-bit guest DLLs in `target/guest/syswow64` (D1108, D1111) | added 2026-12-16 for M11's WoW64 slice 1 |
 
 The archive hashes are of the files as downloaded from the GitHub tag
 archives. GitHub regenerates tag archives on request, so a later mismatch means

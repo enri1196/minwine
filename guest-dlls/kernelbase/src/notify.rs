@@ -62,7 +62,7 @@ fn read_changes(
         return TRUE;
     }
     let (event, apc, ctx) = if routine != 0 {
-        (0, io_completion as extern "system" fn(u64, u64, u64) as usize as u64, routine)
+        (0, io_completion as extern "system" fn(nt_types::Ptr, nt_types::Ptr, nt_types::Ptr) as usize as u64, routine)
     } else {
         let event = field!(GuestPtr::<Overlapped>::new(ov), Overlapped.event).read();
         // The completion-port context, unless the event's low bit asks for
