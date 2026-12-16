@@ -576,6 +576,13 @@ pub fn level_of(src: &str) -> Result<Level> {
 ///
 /// `// abi: msvc` builds the program for the Microsoft C++ ABI instead
 /// (D167): see [`build_msvc`].
+///
+/// `// arch: x86` builds a 32-bit (i386) program with the toolchain's
+/// `i686-w64-mingw32-clang` (`$MINGW_CC_X86` overrides) and its own import
+/// libraries (D1108); no header, or `// arch: x64`, is the default x86-64.
+/// A 32-bit DLL, a 32-bit `// abi: msvc` program and a 32-bit program that
+/// links one of the `.def` import libraries (built for x86-64 only) are
+/// refused for now.
 pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
     let cc = std::env::var("MINGW_CC").unwrap_or_else(|_| "x86_64-w64-mingw32-clang".into());
     let cxx = std::env::var("MINGW_CXX").unwrap_or_else(|_| "x86_64-w64-mingw32-clang++".into());
@@ -618,7 +625,14 @@ pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
     progs.sort_by_key(|(dll, _, _)| !*dll);
     for (dll, src, text) in progs {
         let level = level_of(&text).map_err(|e| format!("{}: {e}", src.display()))?;
+        let x86 = arch_is_x86(&text).map_err(|e| format!("{}: {e}", src.display()))?;
         let exe = out.join(src.with_extension(if dll { "dll" } else { "exe" }).file_name().unwrap());
+        if x86 {
+            build_x86(&cc, &out, &src, &text, &exe, dll, level).map_err(|e| format!("{}: {e}", src.display()))?;
+            println!("built {}", exe.display());
+            built.push(exe);
+            continue;
+        }
         match header_value(&text, "abi") {
             None => {}
             Some("msvc") => {
@@ -678,6 +692,63 @@ pub fn build_progs(root: &Path) -> Result<Vec<PathBuf>> {
         built.push(exe);
     }
     Ok(built)
+}
+
+/// Whether a program's `// arch:` header asks for a 32-bit build (D1108).
+fn arch_is_x86(src: &str) -> Result<bool> {
+    match header_value(src, "arch") {
+        None | Some("x64") => Ok(false),
+        Some("x86") => Ok(true),
+        Some(o) => Err(format!("unknown arch {o:?}")),
+    }
+}
+
+/// Build one `// arch: x86` program with the toolchain's i686 clang, next
+/// to `$MINGW_CC` (`$MINGW_CC_X86` overrides), the same way as an x86-64
+/// one: the same levels, `// link:` (the toolchain's i686 libraries only),
+/// `// cflags:` and entry point `entry` for the levels below `crt`.
+fn build_x86(cc: &str, out: &Path, src: &Path, text: &str, image: &Path, dll: bool, level: Level) -> Result<()> {
+    if dll {
+        return Err("a 32-bit DLL is not supported yet".into());
+    }
+    if header_value(text, "abi").is_some() {
+        return Err("`// abi:` is not supported with `// arch: x86`".into());
+    }
+    if header_value(text, "rc").is_some() {
+        return Err("`// rc:` is not supported with `// arch: x86`".into());
+    }
+    let cpp = src.extension().is_some_and(|e| e == "cpp");
+    let var = if cpp { "MINGW_CXX_X86" } else { "MINGW_CC_X86" };
+    let compiler = match std::env::var_os(var) {
+        Some(c) => PathBuf::from(c),
+        None => toolchain_bin(cc)?.join(if cpp { "i686-w64-mingw32-clang++" } else { "i686-w64-mingw32-clang" }),
+    };
+    let mut cmd = Command::new(compiler);
+    cmd.args(["-O1", "-Wall", "-Werror", "-o"]).arg(image).arg(src);
+    if level != Level::Crt {
+        cmd.args(["-nostdlib", "-e", "entry", "-Wl,--subsystem,console"]);
+    }
+    if let Some(libs) = header_value(text, "link") {
+        for l in libs.split_whitespace() {
+            if out.join(format!("lib{l}.a")).exists() {
+                return Err(format!("`// link: {l}` is an x86-64 import library from a .def file"));
+            }
+            cmd.arg(format!("-l{l}"));
+        }
+    }
+    match level {
+        Level::NtdllOnly => {
+            cmd.arg("-lntdll");
+        }
+        Level::Kernel32Only => {
+            cmd.arg("-lkernel32");
+        }
+        Level::Freestanding | Level::Crt => {}
+    }
+    if let Some(extra) = header_value(text, "cflags") {
+        cmd.args(extra.split_whitespace());
+    }
+    util::run(&mut cmd)
 }
 
 /// The directory of the pinned llvm-mingw toolchain: the one that holds
@@ -872,6 +943,14 @@ mod tests {
                     rtl v0.0.0 (/w/crates/rtl) []\n";
         assert_eq!(with_alloc(tree), ["zeroize v1.9.2"]);
         assert!(with_alloc("hybrid-array v0.4.15 [zeroize]\n").is_empty());
+    }
+
+    #[test]
+    fn reads_arch_header() {
+        assert!(!arch_is_x86("// level: crt\n").unwrap());
+        assert!(!arch_is_x86("// arch: x64\n").unwrap());
+        assert!(arch_is_x86("// level: crt\n// arch: x86\n").unwrap());
+        assert!(arch_is_x86("// arch: arm64").is_err());
     }
 
     fn temp_sys32(tag: &str) -> PathBuf {
