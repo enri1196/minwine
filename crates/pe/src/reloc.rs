@@ -12,16 +12,21 @@ use crate::bytes::{u16_at, u32_at, u64_at};
 use crate::{ALLOCATION_GRANULARITY, Image, ImageBytes, PeError};
 
 pub const REL_ABSOLUTE: u8 = 0;
+pub const REL_HIGHLOW: u8 = 3;
 pub const REL_DIR64: u8 = 10;
 
 /// Size of a block header (`IMAGE_BASE_RELOCATION`: `VirtualAddress`,
 /// `SizeOfBlock`).
 const BLOCK_HEADER: u32 = size_of::<ImageBaseRelocation>() as u32;
 
-/// Every DIR64 site of the image's relocation directory, in directory order.
-/// The whole directory is validated before anything is returned.
+/// Every site of the image's relocation directory, in directory order: the
+/// DIR64 sites of a PE32+ image, the HIGHLOW sites of a PE32 one (D1108).
+/// Any other type, DIR64 in a PE32 image and HIGHLOW in a PE32+ one
+/// included, is `UnsupportedRelocType`. The whole directory is validated
+/// before anything is returned.
 pub fn reloc_sites(mapped: &(impl ImageBytes + ?Sized), image: &Image) -> Result<Vec<u32>, PeError> {
     let Some(dir) = image.dirs.base_reloc else { return Ok(Vec::new()) };
+    let (site_kind, width) = if image.pe32plus { (REL_DIR64, 8) } else { (REL_HIGHLOW, 4) };
     let mut sites = Vec::new();
     let mut off = 0u32;
     while off < dir.size {
@@ -46,9 +51,10 @@ pub fn reloc_sites(mapped: &(impl ImageBytes + ?Sized), image: &Image) -> Result
             let rva = page.wrapping_add((entry & 0xFFF) as u32);
             match kind {
                 REL_ABSOLUTE => {}
-                REL_DIR64 => {
-                    let fits =
-                        page.checked_add((entry & 0xFFF) as u32).is_some_and(|r| r as u64 + 8 <= mapped.size() as u64);
+                k if k == site_kind => {
+                    let fits = page
+                        .checked_add((entry & 0xFFF) as u32)
+                        .is_some_and(|r| r as u64 + width <= mapped.size() as u64);
                     if !fits {
                         return Err(PeError::RelocOutOfImage { rva });
                     }
@@ -74,14 +80,16 @@ fn block_header(mapped: &(impl ImageBytes + ?Sized), block: u32) -> Option<Image
     })
 }
 
-/// Relocate a mapped image so it runs at `new_base`: every DIR64 site gets
-/// `new_base - preferred_base` added (mod 2^64). Nothing is written unless
-/// the whole directory is valid.
+/// Relocate a mapped image so it runs at `new_base`: every DIR64 site of a
+/// PE32+ image gets `new_base - preferred_base` added (mod 2^64), every
+/// HIGHLOW site of a PE32 image the same mod 2^32. A PE32 image must end
+/// below 4 GiB. Nothing is written unless the whole directory is valid.
 ///
 /// As on Windows, an image without a relocation directory loads anywhere
 /// (it has nothing to fix up) unless it is marked relocs-stripped.
 pub fn relocate(mapped: &mut [u8], image: &Image, new_base: u64) -> Result<(), PeError> {
-    if !new_base.is_multiple_of(ALLOCATION_GRANULARITY) || new_base.checked_add(image.size_of_image as u64).is_none() {
+    let end = new_base.checked_add(image.size_of_image as u64);
+    if !new_base.is_multiple_of(ALLOCATION_GRANULARITY) || end.is_none_or(|e| !image.pe32plus && e > 1 << 32) {
         return Err(PeError::BadImageBase(new_base));
     }
     let delta = new_base.wrapping_sub(image.preferred_base);
@@ -93,8 +101,13 @@ pub fn relocate(mapped: &mut [u8], image: &Image, new_base: u64) -> Result<(), P
     }
     for rva in reloc_sites(mapped, image)? {
         // In bounds: `reloc_sites` checked every site.
-        let v = u64_at(mapped, rva).ok_or(PeError::RelocOutOfImage { rva })?.wrapping_add(delta);
-        mapped[rva as usize..rva as usize + 8].copy_from_slice(&v.to_le_bytes());
+        if image.pe32plus {
+            let v = u64_at(mapped, rva).ok_or(PeError::RelocOutOfImage { rva })?.wrapping_add(delta);
+            mapped[rva as usize..rva as usize + 8].copy_from_slice(&v.to_le_bytes());
+        } else {
+            let v = u32_at(mapped, rva).ok_or(PeError::RelocOutOfImage { rva })?.wrapping_add(delta as u32);
+            mapped[rva as usize..rva as usize + 4].copy_from_slice(&v.to_le_bytes());
+        }
     }
     Ok(())
 }

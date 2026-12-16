@@ -2,7 +2,8 @@
 //! relocation and the export, import and TLS directories must reject
 //! anything malformed with a `PeError`, never panic or overflow; so must the
 //! raw-file resource reader, the RT_MUI configuration and the
-//! resource-update writer (M9 Task 41).
+//! resource-update writer (M9 Task 41), and the PE32 mode of the WoW64
+//! loader (M11, D1108).
 
 #![no_main]
 
@@ -74,33 +75,50 @@ fuzz_target!(|data: &[u8]| {
         mui(cfg);
     }
     mui(data);
-    let Ok(image) = pe::parse(data) else { return };
-    let _ = pe::describe(&image);
+    if let Ok(image) = pe::parse(data) {
+        loaded(data, &image, (data.len() as u64) << 32);
+    }
+    // The WoW64 loader's PE32 mode (D1108): 4-byte thunks, HIGHLOW
+    // relocations and the 32-bit TLS directory, below 4 GiB.
+    if let Ok(image) = pe::parse_x86(data) {
+        loaded(data, &image, (data.len() as u64) << 16);
+    }
+});
+
+/// Everything the loaders do with a parsed image.
+fn loaded(data: &[u8], image: &pe::Image, shift: u64) {
+    let _ = pe::describe(image);
     if image.size_of_image > MAX_FUZZ_IMAGE {
         return;
     }
-    let mut mapped = pe::map(data, &image);
-    let exports = pe::exports(&mapped, &image);
+    let mut mapped = pe::map(data, image);
+    let exports = pe::exports(&mapped, image);
     if let Ok(Some(e)) = &exports {
         assert!(e.names().is_sorted_by(|a, b| a.0 < b.0));
         assert!(e.names().all(|(n, i)| e.by_name(n) == e.targets().nth(i.into()).flatten()));
     }
-    let imports = pe::imports(&mapped, &image);
-    let tls = pe::tls(&mapped, &image, image.preferred_base);
+    let imports = pe::imports(&mapped, image);
+    let tls = pe::tls(&mapped, image, image.preferred_base);
     // The same directories read from the file (D1064).
     let read = |at: usize, buf: &mut [u8]| {
         buf.copy_from_slice(&data[at..at + buf.len()]);
         true
     };
-    let file = pe::FileBytes::new(&image, data.len(), read);
-    assert_eq!(pe::exports(&file, &image), exports);
-    assert_eq!(pe::imports(&file, &image), imports);
-    assert_eq!(pe::tls(&file, &image, image.preferred_base), tls);
+    let file = pe::FileBytes::new(image, data.len(), read);
+    assert_eq!(pe::exports(&file, image), exports);
+    assert_eq!(pe::imports(&file, image), imports);
+    assert_eq!(pe::tls(&file, image, image.preferred_base), tls);
+    if let (Ok(dlls), false) = (&imports, image.pe32plus) {
+        for e in dlls.iter().flat_map(|d| &d.entries) {
+            let _ = pe::write_iat_slot32(&mut mapped, e.slot_rva, u64::from(e.slot_rva));
+        }
+    }
     // Move the image by a 64 KiB multiple derived from the input, so both
     // directions and large deltas get exercised.
-    let base = image.preferred_base.wrapping_add((data.len() as u64) << 32) & !0xFFFF;
-    if pe::relocate(&mut mapped, &image, base).is_ok() {
-        let _ = pe::reloc_sites(&mapped, &image);
-        let _ = pe::tls(&mapped, &image, base);
+    let base = image.preferred_base.wrapping_add(shift) & !0xFFFF;
+    let base = if image.pe32plus { base } else { base & 0xFFFF_0000 };
+    if pe::relocate(&mut mapped, image, base).is_ok() {
+        let _ = pe::reloc_sites(&mapped, image);
+        let _ = pe::tls(&mapped, image, base);
     }
-});
+}

@@ -983,3 +983,144 @@ fn the_start_of_a_file_is_enough_for_its_headers() {
     // The file's length still counts.
     assert!(parse_start(&bytes[..0x400], bytes.len() - 1).is_err());
 }
+
+// ---- PE32 (i386) images: the WoW64 loader's mode (D1108) ----
+
+fn x86_builder() -> Builder {
+    Builder {
+        machine: MACHINE_I386,
+        magic: 0x10b,
+        pe32: true,
+        image_base: 0x40_0000,
+        characteristics: 0x0102, // EXECUTABLE_IMAGE | 32BIT_MACHINE
+        ..Builder::default()
+    }
+}
+
+fn x86_mapped() -> (Image, Vec<u8>) {
+    let bytes = x86_builder().build();
+    let img = parse_x86(&bytes).unwrap();
+    let m = map(&bytes, &img);
+    (img, m)
+}
+
+#[test]
+fn parse_x86_takes_i386_pe32_and_nothing_else() {
+    let img = parse_x86(&x86_builder().build()).unwrap();
+    assert_eq!(img.preferred_base, 0x40_0000);
+    assert_eq!(img.entry_rva, 0x1000);
+    assert!(!img.is_dll);
+    // The 64-bit loader still refuses it; the x86 loader refuses x64.
+    assert_eq!(parse(&x86_builder().build()).unwrap_err(), PeError::UnsupportedMachine(MACHINE_I386));
+    assert_eq!(parse_x86(&Builder::default().build()).unwrap_err(), PeError::UnsupportedMachine(0x8664));
+    // An i386 machine with a PE32+ optional header is not a PE32 image.
+    let b = Builder { magic: 0x20b, pe32: false, ..x86_builder() };
+    assert_eq!(parse_x86(&b.build()).unwrap_err(), PeError::NotPe32(0x20b));
+    // The loader rules (alignment, entry point inside the image) hold too.
+    let b = Builder { entry: 0x9000, ..x86_builder() };
+    assert!(parse_x86(&b.build()).is_err());
+}
+
+#[test]
+fn relocates_highlow_modulo_four_gib() {
+    let (mut img, mut m) = x86_mapped();
+    put32(&mut m, 0x2010, 0x40_1000);
+    put32(&mut m, 0x2020, 0xFFFF_FFF0);
+    let size = reloc_block(&mut m, 0x2800, 0x2000, &[(3, 0x10), (3, 0x20), (0, 0)]);
+    img.dirs.base_reloc = Some(Dir { rva: 0x2800, size });
+    assert_eq!(reloc_sites(&m, &img).unwrap(), vec![0x2010, 0x2020]);
+    relocate(&mut m, &img, 0x7000_0000).unwrap();
+    let get = |m: &[u8], at: usize| u32::from_le_bytes(m[at..at + 4].try_into().unwrap());
+    assert_eq!(get(&m, 0x2010), 0x7000_1000);
+    // The delta wraps as on Windows: a 32-bit add.
+    assert_eq!(get(&m, 0x2020), 0xFFFF_FFF0u32.wrapping_add(0x7000_0000 - 0x40_0000));
+    // Only four bytes are written per site.
+    assert_eq!(&m[0x2014..0x2018], &[0; 4]);
+}
+
+#[test]
+fn pe32_rejects_dir64_and_bases_past_four_gib() {
+    let (mut img, mut m) = x86_mapped();
+    let size = reloc_block(&mut m, 0x2800, 0x2000, &[(10, 0x10), (0, 0)]);
+    img.dirs.base_reloc = Some(Dir { rva: 0x2800, size });
+    let before = m.clone();
+    assert_eq!(
+        relocate(&mut m, &img, 0x7000_0000).unwrap_err(),
+        PeError::UnsupportedRelocType { kind: 10, rva: 0x2010 }
+    );
+    assert_eq!(m, before);
+
+    let (mut img, mut m) = x86_mapped();
+    let size = reloc_block(&mut m, 0x2800, 0x2000, &[(3, 0x10), (0, 0)]);
+    img.dirs.base_reloc = Some(Dir { rva: 0x2800, size });
+    // A PE32 image must end below 4 GiB.
+    assert!(matches!(relocate(&mut m, &img, 0x1_0000_0000).unwrap_err(), PeError::BadImageBase(_)));
+    let mut big = img.clone();
+    big.size_of_image = 0x1_0000;
+    relocate(&mut m.clone(), &big, 0xFFFF_0000).unwrap();
+    big.size_of_image = 0x1_1000;
+    assert!(matches!(relocate(&mut m, &big, 0xFFFF_0000).unwrap_err(), PeError::BadImageBase(_)));
+}
+
+#[test]
+fn parses_32_bit_import_thunks() {
+    let (mut img, mut m) = x86_mapped();
+    let d = 0x2400;
+    put32(&mut m, d, 0x2440);
+    put32(&mut m, d + 12, 0x2520);
+    put32(&mut m, d + 16, 0x2460);
+    for table in [0x2440, 0x2460] {
+        put32(&mut m, table, 0x2500);
+        put32(&mut m, table + 4, 1 << 31 | 7);
+    }
+    put_str(&mut m, 0x2502, "Foo");
+    put_str(&mut m, 0x2520, "kernel32.dll");
+    img.dirs.import = Some(Dir { rva: d as u32, size: 40 });
+    let v = imports(&m, &img).unwrap();
+    assert_eq!(
+        v,
+        vec![ImportDll {
+            dll: "kernel32.dll".into(),
+            entries: vec![
+                Import { slot_rva: 0x2460, symbol: Symbol::Name("Foo".into()), hint: 0 },
+                Import { slot_rva: 0x2464, symbol: Symbol::Ordinal(7), hint: 0 },
+            ],
+        }]
+    );
+    write_iat_slot32(&mut m, 0x2464, 0x7001_2345).unwrap();
+    assert_eq!(&m[0x2464..0x2468], &0x7001_2345u32.to_le_bytes());
+    // The next slot (the terminator) is untouched.
+    assert_eq!(&m[0x2468..0x246C], &[0; 4]);
+    assert!(write_iat_slot32(&mut m, 0x2460, 0x1_0000_0000).is_err(), "above 4 GiB");
+    assert!(write_iat_slot32(&mut m, 0x3FFD, 1).is_err(), "past the image");
+}
+
+#[test]
+fn parses_the_32_bit_tls_directory() {
+    let (mut img, mut m) = x86_mapped();
+    let base = img.preferred_base as u32;
+    put32(&mut m, 0x2600, base + 0x2700);
+    put32(&mut m, 0x2604, base + 0x2710);
+    put32(&mut m, 0x2608, base + 0x2720);
+    put32(&mut m, 0x260C, base + 0x2730);
+    put32(&mut m, 0x2610, 0x20);
+    put32(&mut m, 0x2614, 0x0030_0000);
+    put32(&mut m, 0x2730, base + 0x1000);
+    put32(&mut m, 0x2734, base + 0x1008);
+    img.dirs.tls = Some(Dir { rva: 0x2600, size: 24 });
+    let t = tls(&m, &img, img.preferred_base).unwrap().unwrap();
+    assert_eq!(
+        t,
+        Tls {
+            template_rva: 0x2700,
+            template_size: 0x10,
+            zero_fill: 0x20,
+            index_rva: 0x2720,
+            callbacks_rva: Some(0x2730),
+            characteristics: 0x0030_0000,
+        }
+    );
+    // A directory smaller than IMAGE_TLS_DIRECTORY32 is malformed.
+    img.dirs.tls = Some(Dir { rva: 0x2600, size: 20 });
+    assert!(tls(&m, &img, img.preferred_base).is_err());
+}

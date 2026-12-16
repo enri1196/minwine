@@ -5,18 +5,22 @@
 //! with an explicit error, because silent acceptance turns into confusing
 //! loader bugs later, and it is a fuzzing target.
 //!
-//! - [`parse`]: header and section-table validation for the loader.
+//! - [`parse`]: header and section-table validation for the loader
+//!   (PE32+ x86-64); [`parse_x86`]: the same for a 32-bit (i386, PE32)
+//!   image, which only a 32-bit process loads (WoW64, D1107, D1108).
 //! - [`parse_image_file`]: the memory manager's validation for an image
 //!   section (`SEC_IMAGE`, D445): any machine Windows knows, PE32 or PE32+.
 //! - [`map`]: lay the image out in a zeroed buffer of `SizeOfImage` bytes,
 //!   by [`layout`], which image sections share; [`page_protections`]: the
 //!   protection of each page of the laid-out image.
 //!   Everything below works on that buffer, where an RVA is an offset.
-//! - [`relocate`]: apply `.reloc` (DIR64 and ABSOLUTE only) for any base.
+//! - [`relocate`]: apply `.reloc` for any base: DIR64 and ABSOLUTE for
+//!   PE32+, HIGHLOW and ABSOLUTE for PE32.
 //! - [`exports`], [`imports`], [`tls`]: the export, import and TLS
 //!   directories. Binding imports against other modules is the loader's job
-//!   (`crates/loader`); [`write_iat_slot`] patches an IAT slot. They read
-//!   any [`ImageBytes`]: a laid-out image, or its file ([`FileBytes`]).
+//!   (`crates/loader`); [`write_iat_slot`] and [`write_iat_slot32`] patch
+//!   an IAT slot of a PE32+ or a PE32 image. They read any [`ImageBytes`]:
+//!   a laid-out image, or its file ([`FileBytes`]).
 //!
 //! Delay-load imports are never parsed or bound here: the image's own
 //! `__delayLoadHelper2` resolves them (plan M1).
@@ -43,7 +47,7 @@ pub use bytes::{FileBytes, ImageBytes, bytes_at};
 pub use exports::{ExportTarget, Exports, Forwarder, exports};
 pub use headers::{ABSENT_DLL_BASE, absent_dll_image, has_pe_signature, synthetic_header};
 pub use imports::{Import, ImportDll, imports};
-pub use reloc::{REL_ABSOLUTE, REL_DIR64, reloc_sites, relocate};
+pub use reloc::{REL_ABSOLUTE, REL_DIR64, REL_HIGHLOW, reloc_sites, relocate};
 pub use tls::{MAX_TLS_CALLBACKS, Tls, tls};
 
 /// The largest `SizeOfImage` accepted. Windows refuses 0x7FFFF000 and
@@ -70,8 +74,10 @@ pub enum PeError {
     Malformed(String),
     UnsupportedMachine(u16),
     NoOptionalHeader,
-    /// PE32 (32-bit) images are a non-goal (plan §1).
+    /// An x86-64 image whose optional header is not PE32+.
     NotPe32Plus(u16),
+    /// An i386 image whose optional header is not PE32 (D1108).
+    NotPe32(u16),
     /// An optional header magic that does not match the machine (image
     /// sections, D445).
     BadMagic {
@@ -156,9 +162,10 @@ impl fmt::Display for PeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             PeError::Malformed(s) => write!(f, "malformed PE: {s}"),
-            PeError::UnsupportedMachine(m) => write!(f, "unsupported machine {m:#06x} (x86-64 only)"),
+            PeError::UnsupportedMachine(m) => write!(f, "unsupported machine {m:#06x}"),
             PeError::NoOptionalHeader => f.write_str("missing optional header"),
-            PeError::NotPe32Plus(m) => write!(f, "optional header magic {m:#06x}: only PE32+ (64-bit) is supported"),
+            PeError::NotPe32Plus(m) => write!(f, "optional header magic {m:#06x}: an x86-64 image must be PE32+"),
+            PeError::NotPe32(m) => write!(f, "optional header magic {m:#06x}: an i386 image must be PE32"),
             PeError::BadMagic { machine, magic } => {
                 write!(f, "optional header magic {magic:#06x} does not match machine {machine:#06x}")
             }
@@ -177,7 +184,9 @@ impl fmt::Display for PeError {
             PeError::SectionDataOutOfFile { name } => write!(f, "section {name:?} raw data is outside the file"),
             PeError::BadEntryPoint(rva) => write!(f, "entry point {rva:#x} is not in an executable section"),
             PeError::BadDataDirectory { index } => write!(f, "data directory {index} is outside the image"),
-            PeError::BadImageBase(b) => write!(f, "cannot load at {b:#x}: not 64 KiB aligned or wraps"),
+            PeError::BadImageBase(b) => {
+                write!(f, "cannot load at {b:#x}: not 64 KiB aligned, or the image would wrap or end past 4 GiB (PE32)")
+            }
             PeError::RelocsStripped => f.write_str("the image must be relocated but its relocations are stripped"),
             PeError::BadRelocBlock { rva } => write!(f, "base relocation block at {rva:#x} is malformed"),
             PeError::UnsupportedRelocType { kind, rva } => {
@@ -237,8 +246,8 @@ pub struct Dirs {
     pub clr: Option<Dir>,
 }
 
-/// A validated image description: PE32+ x86-64 from [`parse`], any
-/// machine Windows knows from [`parse_image_file`].
+/// A validated image description: PE32+ x86-64 from [`parse`], PE32 i386
+/// from [`parse_x86`], any machine Windows knows from [`parse_image_file`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Image {
     /// `FileHeader.Machine`.
@@ -304,6 +313,9 @@ enum Mode {
     /// The loader: PE32+ x86-64 only, entry point and data directories
     /// checked.
     Loader,
+    /// The loader of a 32-bit process: PE32 i386 only, the same checks as
+    /// [`Mode::Loader`] (D1108).
+    LoaderX86,
     /// An image section: any machine Windows knows, PE32 or PE32+, flat
     /// images, no entry point check, data directories past the image
     /// ignored.
@@ -319,7 +331,8 @@ fn section_name(raw: &[u8; 8]) -> String {
     String::from_utf8_lossy(&raw[..end]).into_owned()
 }
 
-/// Parse and validate a PE32+ x86-64 image.
+/// Parse and validate a PE32+ x86-64 image. A 32-bit image is
+/// `UnsupportedMachine`: a 64-bit process never loads one.
 pub fn parse(bytes: &[u8]) -> Result<Image, PeError> {
     parse_with(bytes, bytes.len(), Mode::Loader)
 }
@@ -329,6 +342,13 @@ pub fn parse(bytes: &[u8]) -> Result<Image, PeError> {
 /// the headers go on past `start`: ask [`parse`] then (D1064).
 pub fn parse_start(start: &[u8], file_len: usize) -> Result<Image, PeError> {
     parse_with(start, file_len, Mode::Loader)
+}
+
+/// Parse and validate a PE32 i386 image for a 32-bit process (WoW64,
+/// D1108), with the loader's checks. Any other machine is
+/// `UnsupportedMachine`.
+pub fn parse_x86(bytes: &[u8]) -> Result<Image, PeError> {
+    parse_with(bytes, bytes.len(), Mode::LoaderX86)
 }
 
 /// Parse and validate a file as the memory manager does for an image
@@ -355,6 +375,7 @@ fn parse_with(bytes: &[u8], file_len: usize, mode: Mode) -> Result<Image, PeErro
     let coff = header.coff_header;
     let wide = match (mode, coff.machine) {
         (Mode::Loader, COFF_MACHINE_X86_64) => true,
+        (Mode::LoaderX86, MACHINE_I386) => false,
         (Mode::Section, MACHINE_AMD64 | MACHINE_ARM64) => true,
         (Mode::Section, MACHINE_I386 | MACHINE_ARMNT) => false,
         _ => return Err(PeError::UnsupportedMachine(coff.machine)),
@@ -363,6 +384,7 @@ fn parse_with(bytes: &[u8], file_len: usize, mode: Mode) -> Result<Image, PeErro
     let magic = opt.standard_fields.magic;
     match mode {
         Mode::Loader if magic != MAGIC_64 => return Err(PeError::NotPe32Plus(magic)),
+        Mode::LoaderX86 if magic != MAGIC_32 => return Err(PeError::NotPe32(magic)),
         Mode::Section if magic != if wide { MAGIC_64 } else { MAGIC_32 } => {
             return Err(PeError::BadMagic { machine: coff.machine, magic });
         }
@@ -374,7 +396,7 @@ fn parse_with(bytes: &[u8], file_len: usize, mode: Mode) -> Result<Image, PeErro
     let fa = w.file_alignment;
     if sa < PAGE_SIZE {
         // The PE format: below the page size, FileAlignment must match.
-        if mode == Mode::Loader || sa == 0 || !sa.is_power_of_two() || fa != sa {
+        if mode != Mode::Section || sa == 0 || !sa.is_power_of_two() || fa != sa {
             return Err(PeError::SectionAlignmentTooSmall(sa));
         }
     } else {
@@ -457,7 +479,7 @@ fn parse_with(bytes: &[u8], file_len: usize, mode: Mode) -> Result<Image, PeErro
     // handler may catch the fault (preloader.dll's entry is `ud2` in
     // .rdata with a handler in .pdata, D970). That an entry past the image
     // is refused is inferred.
-    if mode == Mode::Loader && (entry_rva != 0 || !is_dll) && entry_rva >= size_of_image {
+    if mode != Mode::Section && (entry_rva != 0 || !is_dll) && entry_rva >= size_of_image {
         return Err(PeError::BadEntryPoint(entry_rva));
     }
 
@@ -733,6 +755,18 @@ pub fn write_iat_slot(mapped: &mut [u8], rva: u32, value: u64) -> Result<(), PeE
     let slot = mapped
         .get_mut(rva as usize..)
         .and_then(|t| t.get_mut(..8))
+        .ok_or(PeError::BadImportDirectory { reason: "IAT slot outside the image" })?;
+    slot.copy_from_slice(&value.to_le_bytes());
+    Ok(())
+}
+
+/// Write an IAT slot (4 bytes, little-endian) of a mapped PE32 image. A
+/// value above 4 GiB cannot be bound into a 32-bit image (D1106).
+pub fn write_iat_slot32(mapped: &mut [u8], rva: u32, value: u64) -> Result<(), PeError> {
+    let value = u32::try_from(value).map_err(|_| PeError::BadImportDirectory { reason: "IAT value above 4 GiB" })?;
+    let slot = mapped
+        .get_mut(rva as usize..)
+        .and_then(|t| t.get_mut(..4))
         .ok_or(PeError::BadImportDirectory { reason: "IAT slot outside the image" })?;
     slot.copy_from_slice(&value.to_le_bytes());
     Ok(())
