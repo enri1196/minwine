@@ -1,0 +1,5 @@
+sound from 24.740 s to 150.341 s
+zero runs >=8 frames: 0  >=48 (1ms): 0 >=480: 0
+zero-run lengths (frames:count) top: []
+first 30 runs (t s, frames): []
+click candidates: 0

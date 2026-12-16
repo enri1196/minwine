@@ -272,8 +272,15 @@ fn the_engine_period_is_sdls_device_buffer() {
     assert_eq!(e.capacity(2_000_000, 48_000), 9600);
     assert_eq!(e.capacity(-5, 48_000), 2048);
     assert_eq!(e.buffer_limits(48_000), (426_667, 20_000_000));
+    // The buffer minwine asks SDL for (D939): Windows' 10 ms period.
+    let windows = Engine::of(Some(DeviceFormat { channels: 2, rate: 48_000, buffer_frames: 480 }));
+    assert_eq!(windows.period_hns(), 100_000);
+    assert_eq!(windows.period_frames(44_100), 441);
+    assert_eq!(windows.min_buffer_frames(48_000), 960);
+    assert_eq!(windows.buffer_limits(48_000), (200_000, 20_000_000));
     let none = Engine::of(None);
-    assert_eq!((none.buffer_frames, none.rate), (1024, 48_000));
+    assert_eq!((none.buffer_frames, none.rate), (480, 48_000));
+    assert_eq!(none.period_hns(), 100_000);
     let slow = Engine::of(Some(DeviceFormat { channels: 2, rate: 44_100, buffer_frames: 1024 }));
     assert_eq!(slow.period_hns(), 232_200);
     assert_eq!(slow.min_buffer_frames(48_000), 2230);
@@ -324,7 +331,7 @@ fn initialize_checks_come_in_order() {
     let s16 = format::parse(&plain(1, 2, 44_100, 16));
     assert_eq!(client::initialize_open(s16, &STEREO, 0, 0, &e), Err(hr::AUDCLNT_E_UNSUPPORTED_FORMAT));
     let (w, cap) = client::initialize_open(s16, &STEREO, AUTO, 0, &e).unwrap();
-    assert_eq!((w.rate, cap), (44_100, 1882));
+    assert_eq!((w.rate, cap), (44_100, 882));
     assert_eq!(
         client::initialize_open(Ok(STEREO), &STEREO, 0, 2_000_000, &e),
         Ok((Wave { mask: None, ..STEREO }, 9600))

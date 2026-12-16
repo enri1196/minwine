@@ -1,0 +1,7 @@
+OPENREQ cap=4455 fmt=WaveFormat { tag: Float, bits_per_sample: 32, valid_bits: 32, channels: 2, rate: 48000, channel_mask: None }
+O Playback spec=StreamSpec { format: F32, channels: 2, freq: 48000 } dev=DeviceFormat { sdl_format: 33056, format: Some(F32), channels: 2, freq: 48000, sample_frames: 1024 }
+2 passes after a callback: 2780
+3 passes after a callback: 428
+callbacks 3208
+   3208 add=0 total=8192
+mean callback interval ms 21.3333

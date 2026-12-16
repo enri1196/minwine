@@ -45,9 +45,10 @@ pub const BUFFERFLAGS_TIMESTAMP_ERROR: u32 = 0x4;
 /// 100-ns units per second (`REFERENCE_TIME`).
 pub const HNS_PER_SEC: u64 = 10_000_000;
 
-/// The engine period when SDL reports no device format: 1024 frames (Task
-/// 31 slice 0's SDL buffer) at the mix rate (D483 item 5).
-pub const FALLBACK_BUFFER_FRAMES: u32 = 1024;
+/// The engine period when SDL reports no device format: 480 frames at the
+/// mix rate, the SDL device buffer minwine asks for (10 ms, Windows'
+/// shared-mode engine period, D939; D483 item 5).
+pub const FALLBACK_BUFFER_FRAMES: u32 = 480;
 
 /// The largest buffer, two seconds at the stream's rate (D474 item 1).
 pub const MAX_BUFFER_SECONDS: u64 = 2;

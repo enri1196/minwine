@@ -11,7 +11,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use sys::sdl::Owner;
-use sys::sdl::audio::{AudioEvent, AudioStream, Direction, SampleFormat, StreamSpec, Target};
+use sys::sdl::audio::{AudioEvent, AudioStream, DEVICE_SAMPLE_FRAMES, Direction, SampleFormat, StreamSpec, Target};
 
 const HOTPLUG: &str = "minwine hotplug sink";
 
@@ -111,6 +111,12 @@ fn playback(sink: &sys::sdl::audio::AudioDevice) {
     // The stream's spec is SDL's hint, and the sink was not open: SDL opens
     // it in the stream's format (D473).
     assert_eq!((device.freq, device.format), (48000, Some(SampleFormat::F32)), "the hint opened the device");
+    // SDL's device buffer is Windows' 10 ms engine period (D939), listed and
+    // opened, unless the environment sets SDL's own variable.
+    if std::env::var_os("SDL_AUDIO_DEVICE_SAMPLE_FRAMES").is_none() {
+        assert_eq!(sink.format.sample_frames, DEVICE_SAMPLE_FRAMES, "listed with a 10 ms buffer");
+        assert_eq!(device.sample_frames, DEVICE_SAMPLE_FRAMES, "opened with a 10 ms buffer");
+    }
     assert!(!s.running(), "opened paused");
     let half_second: Vec<u8> = (0..24_000)
         .flat_map(|i| {

@@ -1498,6 +1498,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     key;
   - ncrypt's `NCryptFreeObject` and `NCryptGetProperty` answer
     `NTE_INVALID_HANDLE`.
+- WASAPI's shared-mode engine period is Windows' 10 ms (M11, D939):
+  minwine asks SDL for 480-frame device buffers, so GetDevicePeriod
+  answers 100000 and the buffer event comes every 10 ms, as on Windows.
+  Clair Obscur's XAudio2 no longer runs bursts of three passes per event,
+  which made Unreal Engine's mixer insert 512 frames of silence six times
+  a second (the crackle).
 
   Revocation is never checked: it reports offline. From Microsoft's
   documentation; not observed yet.

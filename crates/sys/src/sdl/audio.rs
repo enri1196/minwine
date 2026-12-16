@@ -19,7 +19,7 @@
 //! platform's endpoint table. They are never guest-visible (D467).
 
 use std::collections::BTreeMap;
-use std::ffi::{CString, c_int, c_void};
+use std::ffi::{CStr, CString, c_int, c_void};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
@@ -190,6 +190,14 @@ impl DeviceFormat {
     }
 }
 
+/// SDL's device buffer, in sample frames: 10 ms at 48000 Hz, Windows'
+/// shared-mode engine period at its default mix rate (D939). Each SDL
+/// callback is one engine period for mmdevapi (D483 item 5), so WASAPI's
+/// events come every 10 ms, as on Windows.
+pub const DEVICE_SAMPLE_FRAMES: u32 = 480;
+/// [`DEVICE_SAMPLE_FRAMES`] as `SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES` takes it.
+const DEVICE_SAMPLE_FRAMES_HINT: &CStr = c"480";
+
 /// One physical device as SDL lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AudioDevice {
@@ -294,6 +302,19 @@ impl Owner {
         if !unsafe { sdl3_sys::hints::SDL_SetHint(sdl3_sys::hints::SDL_HINT_AUDIO_DRIVER, c"pipewire".as_ptr()) } {
             return Err(format!("SDL_SetHint failed: {}", last_error()));
         }
+        // Windows' shared-mode engine period, 10 ms, as SDL's device buffer
+        // (D939). The hint is read when SDL adds or opens a physical device,
+        // so it is set before the subsystem lists any. SDL refuses it only
+        // when `SDL_AUDIO_DEVICE_SAMPLE_FRAMES` is in the environment: the
+        // user's figure then stands, and mmdevapi reports whatever buffer
+        // SDL took (D483 item 5).
+        // SAFETY: a static hint name and a static valid C string, copied by SDL.
+        let _ = unsafe {
+            sdl3_sys::hints::SDL_SetHint(
+                sdl3_sys::hints::SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES,
+                DEVICE_SAMPLE_FRAMES_HINT.as_ptr(),
+            )
+        };
         let name = CString::new(stream_name.replace('\0', "")).map_err(|_| "NUL in stream name")?;
         // SAFETY: a static hint name and a valid C string, copied by SDL.
         if !unsafe { sdl3_sys::hints::SDL_SetHint(sdl3_sys::hints::SDL_HINT_AUDIO_DEVICE_STREAM_NAME, name.as_ptr()) } {
@@ -919,6 +940,13 @@ mod tests {
             frame_bytes,
             wake: crate::notify::wake_eventfd().expect("eventfd"),
         }
+    }
+
+    #[test]
+    fn the_device_buffer_is_windows_engine_period() {
+        // 10 ms at 48000 Hz (D939), and the hint spells the same number.
+        assert_eq!(DEVICE_SAMPLE_FRAMES * 100, 48_000);
+        assert_eq!(DEVICE_SAMPLE_FRAMES_HINT.to_str().unwrap().parse::<u32>().unwrap(), DEVICE_SAMPLE_FRAMES);
     }
 
     #[test]
