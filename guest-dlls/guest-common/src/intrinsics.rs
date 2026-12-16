@@ -11,8 +11,13 @@
 //! The direction flag is clear on entry and exit.
 //!
 //! Only assembled for Windows targets; a host `cargo check` skips it.
+//!
+//! The i686 set (WoW64, D1108) follows below the x64 one: cdecl, arguments
+//! on the stack, EBX, ESI, EDI and EBP callee-saved, C names with a
+//! leading underscore, and no `.seh_*` directives (32-bit code unwinds
+//! through the `fs:[0]` chain, not tables).
 
-#[cfg(windows)]
+#[cfg(all(windows, target_arch = "x86_64"))]
 core::arch::global_asm!(
     r#"
     .text
@@ -216,6 +221,139 @@ _Unwind_Resume:
 "#
 );
 
+#[cfg(all(windows, target_arch = "x86"))]
+core::arch::global_asm!(
+    r#"
+    .text
+
+    .globl _memcpy
+    .def _memcpy; .scl 2; .type 32; .endef
+_memcpy:
+    push edi
+    push esi
+    mov edi, [esp + 12]
+    mov esi, [esp + 16]
+    mov ecx, [esp + 20]
+    mov eax, edi
+    rep movsb
+    pop esi
+    pop edi
+    ret
+
+    .globl _memmove
+    .def _memmove; .scl 2; .type 32; .endef
+_memmove:
+    push edi
+    push esi
+    mov edi, [esp + 12]
+    mov esi, [esp + 16]
+    mov ecx, [esp + 20]
+    mov eax, edi
+    // Copy backwards when dst lies inside (src, src + n).
+    cmp edi, esi
+    jbe 2f
+    lea edx, [esi + ecx]
+    cmp edi, edx
+    jae 2f
+    lea esi, [esi + ecx - 1]
+    lea edi, [edi + ecx - 1]
+    std
+    rep movsb
+    cld
+    jmp 3f
+2:
+    rep movsb
+3:
+    pop esi
+    pop edi
+    ret
+
+    .globl _memset
+    .def _memset; .scl 2; .type 32; .endef
+_memset:
+    push edi
+    mov edi, [esp + 8]
+    mov eax, [esp + 12]
+    mov ecx, [esp + 16]
+    mov edx, edi
+    rep stosb
+    mov eax, edx
+    pop edi
+    ret
+
+    // A byte loop: the SSE2 forms of D827 can follow when a 32-bit
+    // profile asks for them.
+    .globl _memcmp
+    .def _memcmp; .scl 2; .type 32; .endef
+_memcmp:
+    push esi
+    push edi
+    mov esi, [esp + 12]
+    mov edi, [esp + 16]
+    mov ecx, [esp + 20]
+    xor eax, eax
+    test ecx, ecx
+    jz 5f
+4:
+    movzx eax, byte ptr [esi]
+    movzx edx, byte ptr [edi]
+    sub eax, edx
+    jnz 5f
+    inc esi
+    inc edi
+    dec ecx
+    jnz 4b
+5:
+    pop edi
+    pop esi
+    ret
+
+    .globl _bcmp
+    .def _bcmp; .scl 2; .type 32; .endef
+_bcmp:
+    jmp _memcmp
+
+    .globl _strlen
+    .def _strlen; .scl 2; .type 32; .endef
+_strlen:
+    mov edx, [esp + 4]
+    mov eax, edx
+6:
+    cmp byte ptr [eax], 0
+    je 7f
+    inc eax
+    jmp 6b
+7:
+    sub eax, edx
+    ret
+
+    // See the x64 set: never reached with panic=abort, SEH skips the frame.
+    .globl _rust_eh_personality
+    .def _rust_eh_personality; .scl 2; .type 32; .endef
+_rust_eh_personality:
+    mov eax, 1
+    ret
+
+    .globl __Unwind_Resume
+    .def __Unwind_Resume; .scl 2; .type 32; .endef
+__Unwind_Resume:
+    ud2
+
+    // The target's rsbegin.o registers its DWARF frames with these (D1108).
+    // Guest DLLs never unwind through DWARF, so there is nothing to record.
+    .globl ___register_frame_info
+    .def ___register_frame_info; .scl 2; .type 32; .endef
+___register_frame_info:
+    ret
+
+    .globl ___deregister_frame_info
+    .def ___deregister_frame_info; .scl 2; .type 32; .endef
+___deregister_frame_info:
+    xor eax, eax
+    ret
+"#
+);
+
 // D123: the small safe SSE2 math instruction boundary.
 /// Read this thread's MXCSR without changing it.
 pub fn mxcsr() -> u32 {
@@ -375,6 +513,7 @@ pub fn publish(flags: u32) {
 /// C integer division's undefined zero/overflow domain raises the actual x86
 /// divide exception at the permitted instruction boundary (D130).
 pub fn integer_divide_fault(numerator: i64, denominator: i64, wide: bool) -> ! {
+    #[cfg(target_arch = "x86_64")]
     if wide {
         // SAFETY: reached only for zero divisor or MIN/-1, both of which
         // architecturally raise #DE. No memory operands. UD2 forbids return
@@ -382,7 +521,16 @@ pub fn integer_divide_fault(numerator: i64, denominator: i64, wide: bool) -> ! {
         unsafe {
             core::arch::asm!("cqo","idiv rcx","ud2",in("rax") numerator,in("rcx") denominator,options(noreturn,nostack))
         };
+    }
+    // i686 has no 64-bit idiv: the same #DE comes from the 32-bit one, with
+    // MIN/-1 or a zero divisor in its own width.
+    #[cfg(target_arch = "x86")]
+    let (numerator, denominator) = if wide {
+        (if denominator == -1 { i64::from(i32::MIN) } else { numerator }, denominator.signum())
     } else {
+        (numerator, denominator)
+    };
+    {
         // SAFETY: same conditions at the 32-bit Windows int/long width.
         unsafe {
             core::arch::asm!("cdq","idiv ecx","ud2",in("eax") numerator as i32,in("ecx") denominator as i32,options(noreturn,nostack))

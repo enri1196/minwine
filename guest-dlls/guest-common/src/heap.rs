@@ -53,7 +53,7 @@ pub trait Imports: 'static {
 
 /// The process heap's handle (`PEB.ProcessHeap`).
 pub fn process_heap() -> u64 {
-    crate::field!(ptr::peb(), Peb.process_heap).read()
+    nt_types::wide(crate::field!(ptr::peb(), Peb.process_heap).read())
 }
 
 /// [`RawHeap`] over a DLL's imports and guest memory.

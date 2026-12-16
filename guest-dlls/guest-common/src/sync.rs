@@ -12,7 +12,7 @@ use core::cell::UnsafeCell;
 use core::fmt;
 use core::mem::size_of;
 use core::ops::{Deref, DerefMut};
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicU32, Ordering};
 
 use nt_types::abi::RtlCriticalSection;
 use nt_types::{RawCall, Sysno};
@@ -127,15 +127,22 @@ impl Drop for BusyWord {
 /// in Rust reads it. Its words are atomics because they change, under other
 /// threads, behind the static's shared references.
 #[repr(transparent)]
-pub struct CriticalSectionStorage([AtomicU64; CS_WORDS]);
+pub struct CriticalSectionStorage([CsWord; CS_WORDS]);
 
-const CS_WORDS: usize = size_of::<RtlCriticalSection>() / size_of::<u64>();
+/// One pointer-sized word of the section: the x64 layout is 0x28 bytes at
+/// 8-byte alignment, the i686 one 0x18 bytes at 4 (D1109).
+#[cfg(target_pointer_width = "64")]
+type CsWord = core::sync::atomic::AtomicU64;
+#[cfg(target_pointer_width = "32")]
+type CsWord = AtomicU32;
+
+const CS_WORDS: usize = size_of::<RtlCriticalSection>() / size_of::<CsWord>();
 const _: () = assert!(size_of::<CriticalSectionStorage>() == size_of::<RtlCriticalSection>());
 const _: () = assert!(align_of::<CriticalSectionStorage>() == align_of::<RtlCriticalSection>());
 
 impl CriticalSectionStorage {
     pub const fn new() -> CriticalSectionStorage {
-        CriticalSectionStorage([const { AtomicU64::new(0) }; CS_WORDS])
+        CriticalSectionStorage([const { CsWord::new(0) }; CS_WORDS])
     }
 
     /// The section's address, to pass to `Rtl*CriticalSection`.

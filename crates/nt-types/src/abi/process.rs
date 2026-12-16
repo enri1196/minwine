@@ -17,7 +17,7 @@
 use super::{ClientId, UnicodeString};
 
 crate::abi_struct! {
-    #[layout(size = 0x1838, no_padding, plain)]
+    #[layout(size = 0x1838, x86 = 0x1038, no_padding, plain)]
     /// `TEB` as 10.0.19045 lays it out (phnt `ntpebteb.h`; 0x1838 bytes).
     /// The host writes it (loader `process.rs` `teb`, for the main thread
     /// and each new one, and runtime `modules.rs`'s
@@ -29,80 +29,80 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct Teb {
         /// `NT_TIB.ExceptionList`: unused on x64.
-        pub exception_list: u64 = 0x00,
+        pub exception_list: crate::Ptr = 0x00 | 0x00,
         /// `NT_TIB.StackBase`: the top of the stack (exclusive).
-        pub stack_base: u64 = 0x08,
+        pub stack_base: crate::Ptr = 0x08 | 0x04,
         /// `NT_TIB.StackLimit`: the lowest committed address of the stack.
-        pub stack_limit: u64 = 0x10,
+        pub stack_limit: crate::Ptr = 0x10 | 0x08,
         /// `NT_TIB.SubSystemTib`.
-        pub _r0: [u8; 8] = 0x18,
+        pub _r0: [u8; crate::pick(8, 4)] = 0x18 | 0x0C,
         /// `NT_TIB.FiberData` (a union with `Version`): the running
         /// fiber, which `winnt.h`'s inline `GetCurrentFiber` reads as
         /// `gs:[0x20]` and `GetFiberData` dereferences (D795).
-        pub fiber_data: u64 = 0x20,
+        pub fiber_data: crate::Ptr = 0x20 | 0x10,
         /// `NT_TIB.ArbitraryUserPointer`.
-        pub _r0b: [u8; 8] = 0x28,
+        pub _r0b: [u8; crate::pick(8, 4)] = 0x28 | 0x14,
         /// `NT_TIB.Self`: the TEB's own address (`gs:[0x30]`).
-        pub nt_tib_self: u64 = 0x30,
+        pub nt_tib_self: crate::Ptr = 0x30 | 0x18,
         /// `EnvironmentPointer`.
-        pub _r1: [u8; 8] = 0x38,
-        pub client_id: ClientId = 0x40,
+        pub _r1: [u8; crate::pick(8, 4)] = 0x38 | 0x1C,
+        pub client_id: ClientId = 0x40 | 0x20,
         /// `ActiveRpcHandle`.
-        pub _r2: [u8; 8] = 0x50,
-        pub thread_local_storage_pointer: u64 = 0x58,
-        pub process_environment_block: u64 = 0x60,
-        pub last_error_value: u32 = 0x68,
+        pub _r2: [u8; crate::pick(8, 4)] = 0x50 | 0x28,
+        pub thread_local_storage_pointer: crate::Ptr = 0x58 | 0x2C,
+        pub process_environment_block: crate::Ptr = 0x60 | 0x30,
+        pub last_error_value: u32 = 0x68 | 0x34,
         /// `CountOfOwnedCriticalSections` to `WOW32Reserved`.
-        pub _r3: [u8; 0x9C] = 0x6C,
+        pub _r3: [u8; crate::pick(0x9C, 0x8C)] = 0x6C | 0x38,
         /// `LCID CurrentLocale`: the thread's locale, which
         /// `GetThreadLocale` answers and `SetThreadLocale` sets (D862; phnt's
         /// name and offset, the field's use inferred).
-        pub current_locale: u32 = 0x108,
+        pub current_locale: u32 = 0x108 | 0xC4,
         /// `FpSoftwareStatusRegister` to `WorkingOnBehalfTicket`
         /// (`ActivationStack` at 0x290 among them).
-        pub _r3b: [u8; 0x1B4] = 0x10C,
+        pub _r3b: [u8; crate::pick(0x1B4, 0xDC)] = 0x10C | 0xC8,
         /// `NTSTATUS ExceptionCode`: what `KiRaiseUserExceptionDispatcher`
         /// raises (M7).
-        pub exception_code: u32 = 0x2C0,
+        pub exception_code: u32 = 0x2C0 | 0x1A4,
         /// The hole before `ActivationContextStackPointer`.
-        pub _pad0: u32 = 0x2C4,
+        pub _pad0: [u8; crate::pick(4, 0)] = 0x2C4 | 0x1A8,
         /// `PACTIVATION_CONTEXT_STACK ActivationContextStackPointer` (D315).
-        pub activation_context_stack_pointer: u64 = 0x2C8,
+        pub activation_context_stack_pointer: crate::Ptr = 0x2C8 | 0x1A8,
         /// `InstrumentationCallbackSp` to `RealClientId`, the GDI batch and
         /// the rest before `LastStatusValue`.
-        pub _r4: [u8; 0xF80] = 0x2D0,
+        pub _r4: [u8; crate::pick(0xF80, 0xA48)] = 0x2D0 | 0x1AC,
         /// `LastStatusValue`, which
         /// `RtlSetLastWin32ErrorAndNtStatusFromNtStatus` stores (checked
         /// under the oracle).
-        pub last_status_value: u32 = 0x1250,
+        pub last_status_value: u32 = 0x1250 | 0xBF4,
         /// The hole before `StaticUnicodeString`.
-        pub _pad1: u32 = 0x1254,
+        pub _pad1: [u8; crate::pick(4, 0)] = 0x1254 | 0xBF8,
         /// `StaticUnicodeString`, `StaticUnicodeBuffer[261]`.
-        pub _r5: [u8; 0x220] = 0x1258,
+        pub _r5: [u8; crate::pick(0x220, 0x214)] = 0x1258 | 0xBF8,
         /// `DeallocationStack`: the start of the stack's reservation.
-        pub deallocation_stack: u64 = 0x1478,
+        pub deallocation_stack: crate::Ptr = 0x1478 | 0xE0C,
         /// `TlsSlots[TLS_MINIMUM_AVAILABLE]`.
-        pub tls_slots: [u64; 64] = 0x1480,
+        pub tls_slots: [crate::Ptr; 64] = 0x1480 | 0xE10,
         /// `TlsLinks`, `Vdm`, `ReservedForNtRpc`, `DbgSsReserved[2]` (D683).
-        pub _r6: [u8; 0x30] = 0x1680,
+        pub _r6: [u8; crate::pick(0x30, 0x18)] = 0x1680 | 0xF10,
         /// `ULONG HardErrorMode`: the thread's error mode, which
         /// `RtlGetThreadErrorMode` and `RtlSetThreadErrorMode` keep.
-        pub hard_error_mode: u32 = 0x16B0,
+        pub hard_error_mode: u32 = 0x16B0 | 0xF28,
         /// `Instrumentation[11]` to `CurrentIdealProcessor`.
-        pub _r7: [u8; 0x94] = 0x16B4,
+        pub _r7: [u8; crate::pick(0x94, 0x4C)] = 0x16B4 | 0xF2C,
         /// `ULONG GuaranteedStackBytes`, which each fiber keeps its own
         /// of (D795).
-        pub guaranteed_stack_bytes: u32 = 0x1748,
+        pub guaranteed_stack_bytes: u32 = 0x1748 | 0xF78,
         /// `ReservedForPerf` to `ThreadPoolData`.
-        pub _r7b: [u8; 0x34] = 0x174C,
+        pub _r7b: [u8; crate::pick(0x34, 0x18)] = 0x174C | 0xF7C,
         /// `PVOID *TlsExpansionSlots`: the slots behind the 64.
-        pub tls_expansion_slots: u64 = 0x1780,
+        pub tls_expansion_slots: crate::Ptr = 0x1780 | 0xF94,
         /// `ChpeV2CpuAreaInfo` to `CurrentTransactionHandle`.
-        pub _r8: [u8; 0x38] = 0x1788,
+        pub _r8: [u8; crate::pick(0x38, 0x18)] = 0x1788 | 0xF98,
         /// `ActiveFrame`: the `RtlPushFrame` list (M7).
-        pub active_frame: u64 = 0x17C0,
+        pub active_frame: crate::Ptr = 0x17C0 | 0xFB0,
         /// `FlsData`: kernelbase's per-thread fiber-local storage (M4).
-        pub fls_data: u64 = 0x17C8,
+        pub fls_data: crate::Ptr = 0x17C8 | 0xFB4,
         /// The thread's UI-language fields (M9 Task 41, D667 item 2; native
         /// run r1 of `m9_uilang_probe`, `teb`): `PreferredLanguages` (the
         /// thread preferred list, a block of the default process heap),
@@ -110,17 +110,17 @@ crate::abi_struct! {
         /// merged lists, filled by the first merged query) and
         /// `MuiImpersonation` (a ULONG flag the merged query sets). Checked
         /// as D31 says: phnt's `ntpebteb.h` (master of 2026-12-02).
-        pub preferred_languages: u64 = 0x17D0,
-        pub user_pref_languages: u64 = 0x17D8,
-        pub merged_pref_languages: u64 = 0x17E0,
-        pub mui_impersonation: u32 = 0x17E8,
+        pub preferred_languages: crate::Ptr = 0x17D0 | 0xFB8,
+        pub user_pref_languages: crate::Ptr = 0x17D8 | 0xFBC,
+        pub merged_pref_languages: crate::Ptr = 0x17E0 | 0xFC0,
+        pub mui_impersonation: u32 = 0x17E8 | 0xFC4,
         /// `CrossTebFlags`.
-        pub _r9: [u8; 2] = 0x17EC,
+        pub _r9: [u8; 2] = 0x17EC | 0xFC8,
         /// `USHORT SameTebFlags`: bit 2 is `HasFiberData`, which
         /// `IsThreadAFiber` answers from (D795; phnt's name, inferred).
-        pub same_teb_flags: u16 = 0x17EE,
+        pub same_teb_flags: u16 = 0x17EE | 0xFCA,
         /// `TxnScopeEnterCallback` to `EffectiveContainerId`.
-        pub _r9b: [u8; 0x48] = 0x17F0,
+        pub _r9b: [u8; crate::pick(0x48, 0x6C)] = 0x17F0 | 0xFCC,
     }
 }
 
@@ -149,35 +149,35 @@ impl Default for Teb {
             exception_list: 0,
             stack_base: 0,
             stack_limit: 0,
-            _r0: [0; 8],
+            _r0: [0; crate::pick(8, 4)],
             fiber_data: 0,
-            _r0b: [0; 8],
+            _r0b: [0; crate::pick(8, 4)],
             nt_tib_self: 0,
-            _r1: [0; 8],
+            _r1: [0; crate::pick(8, 4)],
             client_id: ClientId::default(),
-            _r2: [0; 8],
+            _r2: [0; crate::pick(8, 4)],
             thread_local_storage_pointer: 0,
             process_environment_block: 0,
             last_error_value: 0,
-            _r3: [0; 0x9C],
+            _r3: [0; crate::pick(0x9C, 0x8C)],
             current_locale: 0,
-            _r3b: [0; 0x1B4],
+            _r3b: [0; crate::pick(0x1B4, 0xDC)],
             exception_code: 0,
-            _pad0: 0,
+            _pad0: [0; crate::pick(4, 0)],
             activation_context_stack_pointer: 0,
-            _r4: [0; 0xF80],
+            _r4: [0; crate::pick(0xF80, 0xA48)],
             last_status_value: 0,
-            _pad1: 0,
-            _r5: [0; 0x220],
+            _pad1: [0; crate::pick(4, 0)],
+            _r5: [0; crate::pick(0x220, 0x214)],
             deallocation_stack: 0,
             tls_slots: [0; 64],
-            _r6: [0; 0x30],
+            _r6: [0; crate::pick(0x30, 0x18)],
             hard_error_mode: 0,
-            _r7: [0; 0x94],
+            _r7: [0; crate::pick(0x94, 0x4C)],
             guaranteed_stack_bytes: 0,
-            _r7b: [0; 0x34],
+            _r7b: [0; crate::pick(0x34, 0x18)],
             tls_expansion_slots: 0,
-            _r8: [0; 0x38],
+            _r8: [0; crate::pick(0x38, 0x18)],
             active_frame: 0,
             fls_data: 0,
             preferred_languages: 0,
@@ -186,13 +186,13 @@ impl Default for Teb {
             mui_impersonation: 0,
             _r9: [0; 2],
             same_teb_flags: 0,
-            _r9b: [0; 0x48],
+            _r9b: [0; crate::pick(0x48, 0x6C)],
         }
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 0x2000, no_padding)]
+    #[layout(size = 0x2000, x86 = 0x2000, no_padding)]
     /// The two pages minwine reserves for each thread's TEB
     /// ([`Teb::ALLOC_SIZE`]): Windows' TEB, then minwine's own slots past
     /// its end (0x1838), where no program looks. ntdll `heap.rs` reaches
@@ -201,21 +201,21 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct TebBlock {
-        pub teb: Teb = 0,
-        pub _r0: [u8; 0xC8] = 0x1838,
+        pub teb: Teb = 0 | 0,
+        pub _r0: [u8; crate::pick(0xC8, 0x8)] = 0x1838 | 0x1038,
         /// The thread's process-heap cache (D393): a block of the process
         /// heap, or NULL.
-        pub heap_cache: u64 = 0x1900,
+        pub heap_cache: u64 = 0x1900 | 0x1040,
         /// The Vulkan command a direct call of `vulkan-1.dll` runs in the
         /// host's driver (D827), plus 1; 0 outside one. The guest's thunk
         /// writes it; the host's park and fault handlers read it.
-        pub vulkan_call: u64 = 0x1908,
+        pub vulkan_call: u64 = 0x1908 | 0x1048,
         /// Nonzero when a park was asked for during a direct call (D827):
         /// the host's park handler sets it, and the thunk, which reads it
         /// after clearing `vulkan_call`, enters the gate, which parks. Both
         /// are plain accesses of this thread's own: a locked one after the
         /// driver's call would wait for its write-combined command stores.
-        pub vulkan_park: u64 = 0x1910,
+        pub vulkan_park: u64 = 0x1910 | 0x1050,
         /// The top of the thread's raw-syscall stack (D977): a
         /// [`TebBlock::RAW_SYSCALL_STACK_SIZE`] reservation of the guest's
         /// that ntdll's `minwine_raw_syscall` runs a raw `syscall`'s
@@ -223,11 +223,11 @@ crate::abi_struct! {
         /// Windows' kernel stack leaves it. The runtime writes it when it
         /// makes the thread; 0: none (the service runs on the caller's
         /// stack).
-        pub raw_syscall_stack: u64 = 0x1918,
+        pub raw_syscall_stack: u64 = 0x1918 | 0x1058,
         /// `minwine_raw_syscall`'s scratch word: the resume address, held
         /// for the few instructions before it is on the raw-syscall stack.
-        pub raw_syscall_resume: u64 = 0x1920,
-        pub _r1: [u8; 0x6D8] = 0x1928,
+        pub raw_syscall_resume: u64 = 0x1920 | 0x1060,
+        pub _r1: [u8; crate::pick(0x6D8, 0xF98)] = 0x1928 | 0x1068,
     }
 }
 
@@ -239,7 +239,7 @@ impl TebBlock {
 }
 
 crate::abi_struct! {
-    #[layout(size = 0x7C8, no_padding, plain)]
+    #[layout(size = 0x7C8, x86 = 0x488, no_padding, plain)]
     /// `PEB` as 10.0.19045 lays it out (phnt `ntpebteb.h`; 0x7C8 bytes).
     /// The host writes it (loader `process.rs` `peb`; runtime
     /// `process.rs` `place_activation_contexts` and `dispatch.rs`
@@ -251,61 +251,61 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct Peb {
         /// `InheritedAddressSpace`, `ReadImageFileExecOptions`.
-        pub _r0: [u8; 2] = 0x00,
-        pub being_debugged: u8 = 0x02,
+        pub _r0: [u8; 2] = 0x00 | 0x00,
+        pub being_debugged: u8 = 0x02 | 0x02,
         /// `BitField`, the hole after it and `Mutant`.
-        pub _r1: [u8; 0xD] = 0x03,
-        pub image_base_address: u64 = 0x10,
+        pub _r1: [u8; crate::pick(0xD, 5)] = 0x03 | 0x03,
+        pub image_base_address: crate::Ptr = 0x10 | 0x08,
         /// `PPEB_LDR_DATA Ldr`.
-        pub ldr: u64 = 0x18,
-        pub process_parameters: u64 = 0x20,
+        pub ldr: crate::Ptr = 0x18 | 0x0C,
+        pub process_parameters: crate::Ptr = 0x20 | 0x10,
         /// `SubSystemData`.
-        pub _r2: [u8; 8] = 0x28,
-        pub process_heap: u64 = 0x30,
+        pub _r2: [u8; crate::pick(8, 4)] = 0x28 | 0x14,
+        pub process_heap: crate::Ptr = 0x30 | 0x18,
         /// `PRTL_CRITICAL_SECTION FastPebLock`.
-        pub fast_peb_lock: u64 = 0x38,
+        pub fast_peb_lock: crate::Ptr = 0x38 | 0x1C,
         /// `AtlThunkSListPtr` to `SystemReserved`/`AtlThunkSListPtr32`.
-        pub _r3: [u8; 0x38] = 0x40,
+        pub _r3: [u8; crate::pick(0x38, 0x20)] = 0x40 | 0x20,
         /// `PRTL_BITMAP TlsBitmap` and its `ULONG TlsBitmapBits[2]`
         /// (checked under the oracle, M4).
-        pub tls_bitmap: u64 = 0x78,
-        pub tls_bitmap_bits: [u32; 2] = 0x80,
+        pub tls_bitmap: crate::Ptr = 0x78 | 0x40,
+        pub tls_bitmap_bits: [u32; 2] = 0x80 | 0x44,
         /// `ReadOnlySharedMemoryBase` to `UnicodeCaseTableData`.
-        pub _r4: [u8; 0x30] = 0x88,
-        pub number_of_processors: u32 = 0xB8,
-        pub nt_global_flag: u32 = 0xBC,
+        pub _r4: [u8; crate::pick(0x30, 0x18)] = 0x88 | 0x4C,
+        pub number_of_processors: u32 = 0xB8 | 0x64,
+        pub nt_global_flag: u32 = 0xBC | 0x68,
         /// `CriticalSectionTimeout` to `GdiDCAttributeList`.
-        pub _r5: [u8; 0x50] = 0xC0,
-        pub loader_lock: u64 = 0x110,
-        pub os_major_version: u32 = 0x118,
-        pub os_minor_version: u32 = 0x11C,
-        pub os_build_number: u16 = 0x120,
-        pub os_csd_version: u16 = 0x122,
+        pub _r5: [u8; crate::pick(0x50, 0x34)] = 0xC0 | 0x6C,
+        pub loader_lock: crate::Ptr = 0x110 | 0xA0,
+        pub os_major_version: u32 = 0x118 | 0xA4,
+        pub os_minor_version: u32 = 0x11C | 0xA8,
+        pub os_build_number: u16 = 0x120 | 0xAC,
+        pub os_csd_version: u16 = 0x122 | 0xAE,
         /// `VER_PLATFORM_WIN32_NT` ([`Peb::PLATFORM_WIN32_NT`]).
-        pub os_platform_id: u32 = 0x124,
+        pub os_platform_id: u32 = 0x124 | 0xB0,
         /// `IMAGE_OPTIONAL_HEADER.Subsystem`.
-        pub image_subsystem: u32 = 0x128,
-        pub image_subsystem_major_version: u32 = 0x12C,
-        pub image_subsystem_minor_version: u32 = 0x130,
+        pub image_subsystem: u32 = 0x128 | 0xB4,
+        pub image_subsystem_major_version: u32 = 0x12C | 0xB8,
+        pub image_subsystem_minor_version: u32 = 0x130 | 0xBC,
         /// The hole after it, `ActiveProcessAffinityMask`,
         /// `GdiHandleBuffer[60]` and `PostProcessInitRoutine`.
-        pub _r6: [u8; 0x104] = 0x134,
+        pub _r6: [u8; crate::pick(0x104, 0x90)] = 0x134 | 0xC0,
         /// `PRTL_BITMAP TlsExpansionBitmap` and `ULONG
         /// TlsExpansionBitmapBits[32]`.
-        pub tls_expansion_bitmap: u64 = 0x238,
-        pub tls_expansion_bitmap_bits: [u32; 32] = 0x240,
-        pub session_id: u32 = 0x2C0,
+        pub tls_expansion_bitmap: crate::Ptr = 0x238 | 0x150,
+        pub tls_expansion_bitmap_bits: [u32; 32] = 0x240 | 0x154,
+        pub session_id: u32 = 0x2C0 | 0x1D4,
         /// The hole after it, `AppCompatFlags` to `CSDVersion`.
-        pub _r7: [u8; 0x34] = 0x2C4,
+        pub _r7: [u8; crate::pick(0x34, 0x20)] = 0x2C4 | 0x1D8,
         /// The process default compiled context (minwine's `mwAC` blob,
         /// D313/D314), absent without a manifest.
-        pub activation_context_data: u64 = 0x2F8,
+        pub activation_context_data: crate::Ptr = 0x2F8 | 0x1F8,
         /// `ProcessAssemblyStorageMap`.
-        pub _r8: [u8; 8] = 0x300,
+        pub _r8: [u8; crate::pick(8, 4)] = 0x300 | 0x1FC,
         /// The system default compiled context (D314).
-        pub system_default_activation_context_data: u64 = 0x308,
+        pub system_default_activation_context_data: crate::Ptr = 0x308 | 0x200,
         /// `SystemAssemblyStorageMap` to the end.
-        pub _r9: [u8; 0x4B8] = 0x310,
+        pub _r9: [u8; crate::pick(0x4B8, 0x284)] = 0x310 | 0x204,
     }
 }
 
@@ -324,20 +324,20 @@ impl Default for Peb {
         Peb {
             _r0: [0; 2],
             being_debugged: 0,
-            _r1: [0; 0xD],
+            _r1: [0; crate::pick(0xD, 5)],
             image_base_address: 0,
             ldr: 0,
             process_parameters: 0,
-            _r2: [0; 8],
+            _r2: [0; crate::pick(8, 4)],
             process_heap: 0,
             fast_peb_lock: 0,
-            _r3: [0; 0x38],
+            _r3: [0; crate::pick(0x38, 0x20)],
             tls_bitmap: 0,
             tls_bitmap_bits: [0; 2],
-            _r4: [0; 0x30],
+            _r4: [0; crate::pick(0x30, 0x18)],
             number_of_processors: 0,
             nt_global_flag: 0,
-            _r5: [0; 0x50],
+            _r5: [0; crate::pick(0x50, 0x34)],
             loader_lock: 0,
             os_major_version: 0,
             os_minor_version: 0,
@@ -347,33 +347,33 @@ impl Default for Peb {
             image_subsystem: 0,
             image_subsystem_major_version: 0,
             image_subsystem_minor_version: 0,
-            _r6: [0; 0x104],
+            _r6: [0; crate::pick(0x104, 0x90)],
             tls_expansion_bitmap: 0,
             tls_expansion_bitmap_bits: [0; 32],
             session_id: 0,
-            _r7: [0; 0x34],
+            _r7: [0; crate::pick(0x34, 0x20)],
             activation_context_data: 0,
-            _r8: [0; 8],
+            _r8: [0; crate::pick(8, 4)],
             system_default_activation_context_data: 0,
-            _r9: [0; 0x4B8],
+            _r9: [0; crate::pick(0x4B8, 0x284)],
         }
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 0x18, no_padding, plain)]
+    #[layout(size = 0x18, x86 = 0xC, no_padding, plain)]
     /// `CURDIR` (phnt `ntrtl.h`): the current directory's DOS path and its
     /// handle.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Curdir {
-        pub dos_path: UnicodeString = 0,
-        pub handle: u64 = 0x10,
+        pub dos_path: UnicodeString = 0 | 0,
+        pub handle: crate::SPtr = 0x10 | 8,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 0x440, no_padding, plain)]
+    #[layout(size = 0x440, x86 = 0x2C4, no_padding, plain)]
     /// `RTL_USER_PROCESS_PARAMETERS` without the strings that follow it,
     /// as 10.0.19045 lays it out, up to `DefaultThreadpoolThreadMaximum`
     /// (phnt `ntrtl.h`). The loader writes it with its string buffers after
@@ -386,51 +386,51 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct RtlUserProcessParameters {
-        pub maximum_length: u32 = 0x00,
-        pub length: u32 = 0x04,
+        pub maximum_length: u32 = 0x00 | 0x00,
+        pub length: u32 = 0x04 | 0x04,
         /// [`RtlUserProcessParameters::FLAG_NORMALIZED`] and others.
-        pub flags: u32 = 0x08,
-        pub debug_flags: u32 = 0x0C,
+        pub flags: u32 = 0x08 | 0x08,
+        pub debug_flags: u32 = 0x0C | 0x0C,
         /// NULL without a console, else minwine's connection marker (D651
         /// item 1).
-        pub console_handle: u64 = 0x10,
+        pub console_handle: crate::SPtr = 0x10 | 0x10,
         /// Bit 0 ([`RtlUserProcessParameters::CONSOLE_IGNORE_CTRL_C`]) is
         /// `SetConsoleCtrlHandler(NULL, TRUE)`'s (D654 item 2).
-        pub console_flags: u32 = 0x18,
+        pub console_flags: u32 = 0x18 | 0x14,
         /// The hole before `StandardInput`.
-        pub _pad0: u32 = 0x1C,
-        pub standard_input: u64 = 0x20,
-        pub standard_output: u64 = 0x28,
-        pub standard_error: u64 = 0x30,
-        pub current_directory: Curdir = 0x38,
-        pub dll_path: UnicodeString = 0x50,
-        pub image_path_name: UnicodeString = 0x60,
-        pub command_line: UnicodeString = 0x70,
-        pub environment: u64 = 0x80,
-        pub starting_x: u32 = 0x88,
-        pub starting_y: u32 = 0x8C,
-        pub count_x: u32 = 0x90,
-        pub count_y: u32 = 0x94,
-        pub count_chars_x: u32 = 0x98,
-        pub count_chars_y: u32 = 0x9C,
-        pub fill_attribute: u32 = 0xA0,
+        pub _pad0: [u8; crate::pick(4, 0)] = 0x1C | 0x18,
+        pub standard_input: crate::SPtr = 0x20 | 0x18,
+        pub standard_output: crate::SPtr = 0x28 | 0x1C,
+        pub standard_error: crate::SPtr = 0x30 | 0x20,
+        pub current_directory: Curdir = 0x38 | 0x24,
+        pub dll_path: UnicodeString = 0x50 | 0x30,
+        pub image_path_name: UnicodeString = 0x60 | 0x38,
+        pub command_line: UnicodeString = 0x70 | 0x40,
+        pub environment: crate::Ptr = 0x80 | 0x48,
+        pub starting_x: u32 = 0x88 | 0x4C,
+        pub starting_y: u32 = 0x8C | 0x50,
+        pub count_x: u32 = 0x90 | 0x54,
+        pub count_y: u32 = 0x94 | 0x58,
+        pub count_chars_x: u32 = 0x98 | 0x5C,
+        pub count_chars_y: u32 = 0x9C | 0x60,
+        pub fill_attribute: u32 = 0xA0 | 0x64,
         /// `STARTUPINFO.dwFlags`.
-        pub window_flags: u32 = 0xA4,
+        pub window_flags: u32 = 0xA4 | 0x68,
         /// `STARTUPINFO.wShowWindow`, held in a ULONG.
-        pub show_window_flags: u32 = 0xA8,
+        pub show_window_flags: u32 = 0xA8 | 0x6C,
         /// The hole before `WindowTitle`.
-        pub _pad1: u32 = 0xAC,
-        pub window_title: UnicodeString = 0xB0,
-        pub desktop_info: UnicodeString = 0xC0,
-        pub shell_info: UnicodeString = 0xD0,
+        pub _pad1: [u8; crate::pick(4, 0)] = 0xAC | 0x70,
+        pub window_title: UnicodeString = 0xB0 | 0x70,
+        pub desktop_info: UnicodeString = 0xC0 | 0x78,
+        pub shell_info: UnicodeString = 0xD0 | 0x80,
         /// The C runtime's `STARTUPINFO.lpReserved2` bytes (D674 item 7).
-        pub runtime_data: UnicodeString = 0xE0,
+        pub runtime_data: UnicodeString = 0xE0 | 0x88,
         /// `RTL_DRIVE_LETTER_CURDIR CurrentDirectories[32]`.
-        pub _r0: [u8; 0x300] = 0xF0,
-        pub environment_size: u64 = 0x3F0,
-        pub environment_version: u64 = 0x3F8,
+        pub _r0: [u8; crate::pick(0x300, 0x200)] = 0xF0 | 0x90,
+        pub environment_size: crate::Ptr = 0x3F0 | 0x290,
+        pub environment_version: crate::Ptr = 0x3F8 | 0x294,
         /// `PackageDependencyData` to `DefaultThreadpoolThreadMaximum`.
-        pub _r1: [u8; 0x40] = 0x400,
+        pub _r1: [u8; crate::pick(0x40, 0x2C)] = 0x400 | 0x298,
     }
 }
 
@@ -455,7 +455,7 @@ impl Default for RtlUserProcessParameters {
             debug_flags: 0,
             console_handle: 0,
             console_flags: 0,
-            _pad0: 0,
+            _pad0: [0; crate::pick(4, 0)],
             standard_input: 0,
             standard_output: 0,
             standard_error: 0,
@@ -473,15 +473,15 @@ impl Default for RtlUserProcessParameters {
             fill_attribute: 0,
             window_flags: 0,
             show_window_flags: 0,
-            _pad1: 0,
+            _pad1: [0; crate::pick(4, 0)],
             window_title: UnicodeString::default(),
             desktop_info: UnicodeString::default(),
             shell_info: UnicodeString::default(),
             runtime_data: UnicodeString::default(),
-            _r0: [0; 0x300],
+            _r0: [0; crate::pick(0x300, 0x200)],
             environment_size: 0,
             environment_version: 0,
-            _r1: [0; 0x40],
+            _r1: [0; crate::pick(0x40, 0x2C)],
         }
     }
 }

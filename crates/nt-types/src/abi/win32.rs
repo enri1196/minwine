@@ -80,13 +80,13 @@ impl FileTime {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding, plain)]
+    #[layout(size = 16, x86 = 8, no_padding, plain)]
     /// `CLIENT_ID` (`winternl.h`): the process and thread ids, as `HANDLE`s.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ClientId {
-        pub unique_process: u64 = 0,
-        pub unique_thread: u64 = 8,
+        pub unique_process: crate::SPtr = 0 | 0,
+        pub unique_thread: crate::SPtr = 8 | 4,
     }
 }
 

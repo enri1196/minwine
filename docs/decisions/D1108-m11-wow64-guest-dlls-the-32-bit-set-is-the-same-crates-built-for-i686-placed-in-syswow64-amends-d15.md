@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1109
 - **Superseded by:** —
 
 **Decision.** This is item 3 of D876. The 32-bit guest DLLs are built from the same crates as the 64-bit ones, for a second target, `i686-pc-windows-gnu`, with llvm-mingw's i686 tools. Where a Windows layout differs between the two architectures, the code uses `cfg(target_pointer_width)` or a pointer-width type alias. The 32-bit DLLs live in a SysWOW64 folder beside System32. On 2026-12-16 the user chose this (C1) over separate i686 crates (C2).

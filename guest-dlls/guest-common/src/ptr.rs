@@ -17,14 +17,16 @@ use core::mem::offset_of;
 
 use nt_types::abi::{KuserSharedData, KuserSharedDataPage, MinwineQpc, Peb, RtlUserProcessParameters, Teb};
 use nt_types::layout::{GATE_PAGE, KUSER_SHARED_DATA};
-use nt_types::{NtStatus, RawCall};
+use nt_types::{NtStatus, Ptr, RawCall, narrow};
 
 /// The runtime's gate entry (`extern "win64"`, which `"system"` is on the
 /// guest target).
+#[cfg(not(target_arch = "x86"))]
 type GateFn = extern "system" fn(*const RawCall) -> u32;
 
 /// Call through the gate page (plan §4.2). The first 8 bytes of
 /// [`GATE_PAGE`] hold the address of the runtime's gate entry.
+#[cfg(not(target_arch = "x86"))]
 pub fn gate_call(call: &RawCall) -> NtStatus {
     // SAFETY: the guest runtime maps the gate page (read-only) before any
     // guest code runs and stores a valid `extern "win64"` entry address in
@@ -34,6 +36,29 @@ pub fn gate_call(call: &RawCall) -> NtStatus {
     // The word is the address of a function with the `GateFn` signature,
     // installed by the runtime.
     NtStatus(GuestFn::<GateFn>::new(entry).call((call as *const RawCall,)))
+}
+
+/// Call through the transition page (D1107): in a 32-bit process the first
+/// 4 bytes of [`GATE_PAGE`] hold the address of the runtime's 32-bit entry,
+/// which takes the `RawCall`'s address in ECX and returns the status in EAX.
+#[cfg(target_arch = "x86")]
+pub fn gate_call(call: &RawCall) -> NtStatus {
+    // SAFETY: the runtime maps the transition page (read-only) before any
+    // 32-bit code runs and stores the entry's address in its first word.
+    let entry = unsafe { core::ptr::read_volatile(GATE_PAGE as *const u32) };
+    let status: u32;
+    // SAFETY: the entry follows D1107's convention: ECX holds the address of
+    // a live `RawCall`, EAX returns the status, EBX/ESI/EDI/EBP/ESP are
+    // preserved and the rest of the C ABI's caller-saved state is not.
+    unsafe {
+        core::arch::asm!(
+            "call eax",
+            inlateout("eax") entry => status,
+            in("ecx") call as *const RawCall,
+            clobber_abi("C"),
+        );
+    }
+    NtStatus(status)
 }
 
 /// Read a 32-bit TEB field at `offset` (`gs:[offset]`).
@@ -170,6 +195,7 @@ pub fn compare_exchange_i32(addr: u64, old: i32, new: i32) -> bool {
 }
 
 /// The TEB (`gs:[0x30]`).
+#[cfg(target_arch = "x86_64")]
 pub fn teb() -> u64 {
     let v: u64;
     // SAFETY: GS points at this thread's TEB (set by the runtime before
@@ -180,6 +206,18 @@ pub fn teb() -> u64 {
     v
 }
 
+/// The 32-bit TEB (`fs:[0x18]`) of a WoW64 thread (D1107).
+#[cfg(target_arch = "x86")]
+pub fn teb() -> u64 {
+    let v: u32;
+    // SAFETY: FS selects this thread's LDT entry, whose base is its TEB32
+    // (set by the runtime before entry), and `NtTib.Self` is at 0x18.
+    unsafe {
+        core::arch::asm!("mov {v}, dword ptr fs:[0x18]", v = out(reg) v, options(nostack, readonly, preserves_flags))
+    };
+    u64::from(v)
+}
+
 /// This thread's TEB ([`teb`]), typed.
 pub fn this_teb() -> GuestPtr<Teb> {
     GuestPtr::new(teb())
@@ -187,12 +225,12 @@ pub fn this_teb() -> GuestPtr<Teb> {
 
 /// The process's PEB (`TEB.ProcessEnvironmentBlock`).
 pub fn peb() -> GuestPtr<Peb> {
-    GuestPtr::new(crate::field!(this_teb(), Teb.process_environment_block).read())
+    GuestPtr::new(nt_types::wide(crate::field!(this_teb(), Teb.process_environment_block).read()))
 }
 
 /// The process's `RTL_USER_PROCESS_PARAMETERS` (`PEB.ProcessParameters`).
 pub fn process_parameters() -> GuestPtr<RtlUserProcessParameters> {
-    GuestPtr::new(crate::field!(peb(), Peb.process_parameters).read())
+    GuestPtr::new(nt_types::wide(crate::field!(peb(), Peb.process_parameters).read()))
 }
 
 /// `KUSER_SHARED_DATA` (read-only; the host keeps its clocks live).
@@ -284,6 +322,7 @@ macro_rules! pod {
 }
 
 pod!(u8, u16, u32, u64, u128, i8, i16, i32, i64, i128, f32, f64);
+#[cfg(target_pointer_width = "64")]
 pod!(
     nt_types::abi::UnicodeString,
     // D807: d3dcompiler_47's reflection descriptions.
@@ -685,6 +724,14 @@ pod!(
     nt_types::abi::FdSet,
     nt_types::abi::WsaProtocolInfoW,
 );
+// The structures ported to i686 (D1109); the rest are not re-exported there.
+#[cfg(target_pointer_width = "32")]
+pod!(
+    nt_types::abi::UnicodeString,
+    nt_types::abi::AnsiString,
+    nt_types::abi::SystemTime,
+    nt_types::abi::TimeZoneInformation
+);
 
 // SAFETY: an array of `Pod` values is `Pod`.
 unsafe impl<T: Pod, const N: usize> Pod for [T; N] {}
@@ -692,6 +739,7 @@ unsafe impl<T: Pod, const N: usize> Pod for [T; N] {}
 // SAFETY: `#[repr(C)]`: a `u64` and an array of `PsAttribute`s, which are
 // `Pod` (four `u64`s each, 8-aligned): 8 + 32 * N bytes and no padding,
 // for any `N`.
+#[cfg(target_pointer_width = "64")]
 unsafe impl<const N: usize> Pod for nt_types::abi::PsAttributeList<N> {}
 
 // SAFETY: a `#[repr(transparent)]` `u64` (and a zero-sized marker): any
@@ -1196,6 +1244,7 @@ pub fn cas_u32(addr: u64, old: u32, new: u32) -> bool {
 /// `cmpxchg16b` on the 16-byte aligned pair at `addr` (low word first):
 /// if it holds `old`, store `new`. Returns whether it did and the value it
 /// held.
+#[cfg(target_arch = "x86_64")]
 pub fn cas_u128(addr: u64, old: (u64, u64), new: (u64, u64)) -> (bool, (u64, u64)) {
     let (mut lo, mut hi) = old;
     let ok: u64;
@@ -1241,11 +1290,47 @@ pub trait Signature: Copy {
     fn call_at(addr: u64, args: Self::Args) -> Self::Output;
 }
 
+/// An argument type a callback may take (D1109). On x64 every type; on
+/// i686 only those with a 32-bit meaning, so a callback still typed with a
+/// `u64` pointer fails to compile there instead of passing 8 bytes. A
+/// genuinely 64-bit argument goes through [`Arg64`].
+pub trait Arg32 {}
+
+#[cfg(not(target_arch = "x86"))]
+impl<T> Arg32 for T {}
+
+#[cfg(target_arch = "x86")]
+impl Arg32 for u32 {}
+#[cfg(target_arch = "x86")]
+impl Arg32 for i32 {}
+#[cfg(target_arch = "x86")]
+impl Arg32 for u16 {}
+#[cfg(target_arch = "x86")]
+impl Arg32 for i16 {}
+#[cfg(target_arch = "x86")]
+impl Arg32 for u8 {}
+#[cfg(target_arch = "x86")]
+impl Arg32 for i8 {}
+#[cfg(target_arch = "x86")]
+impl Arg32 for f32 {}
+#[cfg(target_arch = "x86")]
+impl Arg32 for f64 {}
+#[cfg(target_arch = "x86")]
+impl Arg32 for Arg64 {}
+#[cfg(target_arch = "x86")]
+impl Arg32 for () {}
+
+/// A genuinely 64-bit callback argument (`ULONGLONG`, `LARGE_INTEGER` by
+/// value): 8 bytes on both targets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct Arg64(pub u64);
+
 /// Implements [`Signature`] for `extern "system" fn` of each argument
 /// count. The one place a guest address becomes a function pointer.
 macro_rules! signature {
     ($($t:ident $v:ident),*) => {
-        impl<R, $($t),*> Signature for extern "system" fn($($t),*) -> R {
+        impl<R: Arg32, $($t: Arg32),*> Signature for extern "system" fn($($t),*) -> R {
             type Args = ($($t,)*);
             type Output = R;
             fn call_at(addr: u64, ($($v,)*): ($($t,)*)) -> R {
@@ -1255,7 +1340,7 @@ macro_rules! signature {
                 // the guest-pointer contract: a bad address faults in the
                 // guest, as it would on Windows. A function pointer is an
                 // address whatever its signature, so the sizes match.
-                let f = unsafe { core::mem::transmute::<u64, Self>(addr) };
+                let f = unsafe { core::mem::transmute::<usize, Self>(addr as usize) };
                 f($($v),*)
             }
         }
@@ -1326,44 +1411,63 @@ pub fn vtbl<V>(obj: u64) -> GuestPtr<V> {
 /// Call guest code at `f` as `ULONG_PTR (WINAPI *)(ULONG_PTR)`: thread
 /// start routines, callbacks.
 pub fn call1(f: u64, a: u64) -> u64 {
-    GuestFn::<extern "system" fn(u64) -> u64>::new(f).call((a,))
+    nt_types::wide(GuestFn::<extern "system" fn(Ptr) -> Ptr>::new(f).call((narrow(a),)))
 }
 
 /// As [`call1`], with no argument: `_initterm`'s `void (*)(void)` and
 /// `int (*)(void)` entries (the result is RAX).
 pub fn call0(f: u64) -> u64 {
-    GuestFn::<extern "system" fn() -> u64>::new(f).call(())
+    nt_types::wide(GuestFn::<extern "system" fn() -> Ptr>::new(f).call(()))
 }
 
 /// As [`call1`], with five arguments: the CRT's invalid-parameter handler.
 pub fn call5(f: u64, a: u64, b: u64, c: u64, d: u64, e: u64) -> u64 {
-    GuestFn::<extern "system" fn(u64, u64, u64, u64, u64) -> u64>::new(f).call((a, b, c, d, e))
+    nt_types::wide(GuestFn::<extern "system" fn(Ptr, Ptr, Ptr, Ptr, Ptr) -> Ptr>::new(f).call((
+        narrow(a),
+        narrow(b),
+        narrow(c),
+        narrow(d),
+        narrow(e),
+    )))
 }
 
 /// As [`call1`], with six arguments: a Win32 thread-pool I/O callback
 /// (D268).
 pub fn call6(f: u64, a: u64, b: u64, c: u64, d: u64, e: u64, g6: u64) -> u64 {
-    GuestFn::<extern "system" fn(u64, u64, u64, u64, u64, u64) -> u64>::new(f).call((a, b, c, d, e, g6))
+    nt_types::wide(GuestFn::<extern "system" fn(Ptr, Ptr, Ptr, Ptr, Ptr, Ptr) -> Ptr>::new(f).call((
+        narrow(a),
+        narrow(b),
+        narrow(c),
+        narrow(d),
+        narrow(e),
+        narrow(g6),
+    )))
 }
 
 /// As [`call1`], with nine arguments: `CopyFileEx`'s `LPPROGRESS_ROUTINE`
 /// (D302).
 pub fn call9(f: u64, a: [u64; 9]) -> u64 {
-    type Nine = extern "system" fn(u64, u64, u64, u64, u64, u64, u64, u64, u64) -> u64;
-    GuestFn::<Nine>::new(f).call((a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8]))
+    type Nine = extern "system" fn(Ptr, Ptr, Ptr, Ptr, Ptr, Ptr, Ptr, Ptr, Ptr) -> Ptr;
+    let a = a.map(narrow);
+    nt_types::wide(GuestFn::<Nine>::new(f).call((a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8])))
 }
 
 /// As [`call1`], with two arguments.
 pub fn call2(f: u64, a: u64, b: u64) -> u64 {
-    GuestFn::<extern "system" fn(u64, u64) -> u64>::new(f).call((a, b))
+    nt_types::wide(GuestFn::<extern "system" fn(Ptr, Ptr) -> Ptr>::new(f).call((narrow(a), narrow(b))))
 }
 
 /// As [`call1`], with three arguments.
 pub fn call3(f: u64, a: u64, b: u64, c: u64) -> u64 {
-    GuestFn::<extern "system" fn(u64, u64, u64) -> u64>::new(f).call((a, b, c))
+    nt_types::wide(GuestFn::<extern "system" fn(Ptr, Ptr, Ptr) -> Ptr>::new(f).call((narrow(a), narrow(b), narrow(c))))
 }
 
 /// As [`call1`], with four arguments.
 pub fn call4(f: u64, a: u64, b: u64, c: u64, d: u64) -> u64 {
-    GuestFn::<extern "system" fn(u64, u64, u64, u64) -> u64>::new(f).call((a, b, c, d))
+    nt_types::wide(GuestFn::<extern "system" fn(Ptr, Ptr, Ptr, Ptr) -> Ptr>::new(f).call((
+        narrow(a),
+        narrow(b),
+        narrow(c),
+        narrow(d),
+    )))
 }

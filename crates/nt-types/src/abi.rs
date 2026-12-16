@@ -66,6 +66,7 @@ mod x3daudio;
 mod xaudio2;
 mod xinput;
 
+#[cfg(target_pointer_width = "64")]
 pub use actctx::{
     ActCtxA, ActCtxDataDllRedirection, ActCtxDataDllRedirectionPathSegment, ActCtxDataWindowClassRedirection,
     ActCtxSectionKeyedData, ActCtxSectionKeyedDataAssemblyMetadata, ActCtxW,
@@ -74,10 +75,28 @@ pub use actctx::{
     ActivationContextRunLevelInformation, ActivationContextStack, CompatibilityContextElement, PsAttribute,
     PsAttributeList, RtlActivationContextStackFrame, frame_flags,
 };
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use actctx::{
+    ActCtxA, ActCtxDataDllRedirection, ActCtxDataDllRedirectionPathSegment, ActCtxDataWindowClassRedirection,
+    ActCtxSectionKeyedData, ActCtxSectionKeyedDataAssemblyMetadata, ActCtxW,
+    ActivationContextAssemblyDetailedInformation, ActivationContextBasicInformation,
+    ActivationContextCompatibilityInformation, ActivationContextDetailedInformation,
+    ActivationContextRunLevelInformation, ActivationContextStack, CompatibilityContextElement, PsAttribute,
+    PsAttributeList, RtlActivationContextStackFrame, frame_flags,
+};
+#[cfg(target_pointer_width = "64")]
 pub use audioclient::{
     AudioClientActivationParams, AudioClientProperties, IAudioClientVtbl, IAudioRenderClientVtbl,
     IChannelAudioVolumeVtbl, ISimpleAudioVolumeVtbl,
 };
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use audioclient::{
+    AudioClientActivationParams, AudioClientProperties, IAudioClientVtbl, IAudioRenderClientVtbl,
+    IChannelAudioVolumeVtbl, ISimpleAudioVolumeVtbl,
+};
+#[cfg(target_pointer_width = "64")]
 pub use commctrl::{
     DllVersionInfo, DllVersionInfo2, ImageInfo, InitCommonControlsEx, NmCustomDraw, NmMouse, NmRebar, NmRebarChevron,
     NmTbCustomDraw, NmTbDispInfoW, NmTbGetInfoTipW, NmTbHotItem, NmTcKeyDown, NmToolTipsCreated, NmToolbarW,
@@ -85,32 +104,94 @@ pub use commctrl::{
     TaskDialogButton, TaskDialogConfig, TbAddBitmap, TbButton, TbButtonInfoW, TbInsertMark, TbMetrics, TcHitTestInfo,
     TcItemW, TtGetTitle, TtHitTestInfoW, TtToolInfoW,
 };
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use commctrl::{
+    DllVersionInfo, DllVersionInfo2, ImageInfo, InitCommonControlsEx, NmCustomDraw, NmMouse, NmRebar, NmRebarChevron,
+    NmTbCustomDraw, NmTbDispInfoW, NmTbGetInfoTipW, NmTbHotItem, NmTcKeyDown, NmToolTipsCreated, NmToolbarW,
+    NmTrbThumbPosChanging, NmTtDispInfoA, NmTtDispInfoW, PropSheetPageW, RbHitTestInfo, RebarBandInfoW, RebarInfo,
+    TaskDialogButton, TaskDialogConfig, TbAddBitmap, TbButton, TbButtonInfoW, TbInsertMark, TbMetrics, TcHitTestInfo,
+    TcItemW, TtGetTitle, TtHitTestInfoW, TtToolInfoW,
+};
+#[cfg(target_pointer_width = "64")]
 pub use commdlg::{
     ChooseColorW, ChooseFontW, ComdlgFilterSpec, IEnumShellItemsVtbl, IFileDialogControlEventsVtbl,
     IFileDialogCustomizeVtbl, IFileDialogEventsVtbl, IFileOpenDialogVtbl, IFileSaveDialogVtbl, IOleWindowVtbl,
     IShellItemArrayVtbl, OfNotifyW, OpenFileNameW, PrintDlgExW, PrintDlgW,
 };
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use commdlg::{
+    ChooseColorW, ChooseFontW, ComdlgFilterSpec, IEnumShellItemsVtbl, IFileDialogControlEventsVtbl,
+    IFileDialogCustomizeVtbl, IFileDialogEventsVtbl, IFileOpenDialogVtbl, IFileSaveDialogVtbl, IOleWindowVtbl,
+    IShellItemArrayVtbl, OfNotifyW, OpenFileNameW, PrintDlgExW, PrintDlgW,
+};
+#[cfg(target_pointer_width = "64")]
 pub use console::{
     CharInfo, ConsoleCursorInfo, ConsoleReadConsoleControl, ConsoleScreenBufferInfo, ConsoleScreenBufferInfoEx, Coord,
     InputRecord, KeyEventRecord, SmallRect,
 };
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use console::{
+    CharInfo, ConsoleCursorInfo, ConsoleReadConsoleControl, ConsoleScreenBufferInfo, ConsoleScreenBufferInfoEx, Coord,
+    InputRecord, KeyEventRecord, SmallRect,
+};
+#[cfg(target_pointer_width = "64")]
 pub use d3dcompiler::{
     D3d11ShaderBufferDesc, D3d11ShaderDesc, D3d11ShaderInputBindDesc, D3d11ShaderTypeDesc, D3d11ShaderVariableDesc,
     D3d11SignatureParameterDesc, DxbcChunk, DxbcHeader, Rd11, RdefBinding, RdefConstantBuffer, RdefHeader, RdefMember,
     RdefType, RdefVariable, RdefVariable5, SignatureElement, SignatureHeader, StatChunk, StatChunk5,
 };
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use d3dcompiler::{
+    D3d11ShaderBufferDesc, D3d11ShaderDesc, D3d11ShaderInputBindDesc, D3d11ShaderTypeDesc, D3d11ShaderVariableDesc,
+    D3d11SignatureParameterDesc, DxbcChunk, DxbcHeader, Rd11, RdefBinding, RdefConstantBuffer, RdefHeader, RdefMember,
+    RdefType, RdefVariable, RdefVariable5, SignatureElement, SignatureHeader, StatChunk, StatChunk5,
+};
+#[cfg(target_pointer_width = "64")]
 pub use delayload::{DelayloadInfo, DelayloadProcDescriptor, ImageDelayloadDescriptor};
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use delayload::{DelayloadInfo, DelayloadProcDescriptor, ImageDelayloadDescriptor};
+#[cfg(target_pointer_width = "64")]
 pub use dinput::{
     DiDataFormat, DiDevCaps, DiDeviceInstanceA, DiDeviceInstanceW, DiDeviceObjectData, DiDeviceObjectInstanceA,
     DiDeviceObjectInstanceW, DiObjectDataFormat, DiPropDword, DiPropGuidAndPath, DiPropHeader, DiPropPointer,
     DiPropRange, DiPropString,
 };
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use dinput::{
+    DiDataFormat, DiDevCaps, DiDeviceInstanceA, DiDeviceInstanceW, DiDeviceObjectData, DiDeviceObjectInstanceA,
+    DiDeviceObjectInstanceW, DiObjectDataFormat, DiPropDword, DiPropGuidAndPath, DiPropHeader, DiPropPointer,
+    DiPropRange, DiPropString,
+};
+#[cfg(target_pointer_width = "64")]
 pub use dsound::{DSBUFFERDESC1_SIZE, DsBufferDesc, DsCaps, DsbCaps, IDirectSound8Vtbl, IDirectSoundBuffer8Vtbl};
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use dsound::{
+    DSBUFFERDESC1_SIZE, DsBufferDesc, DsCaps, DsbCaps, IDirectSound8Vtbl, IDirectSoundBuffer8Vtbl,
+};
+#[cfg(target_pointer_width = "64")]
 pub use except::{
     Address64, Context, DispatcherContext, ExceptionFrame, ExceptionRecord, JumpBuffer, KnonvolatileContextPointers,
     M128A, MachineFrame, RuntimeFunction, ScopeTable, ScopeTableEntry, SetjmpFloat128, StackFrame64, SymbolInfo,
     TebActiveFrame, TebActiveFrameContext, UnwindInfoHeader, XmmSaveArea32, disposition,
 };
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use except::{
+    Address64, Context, DispatcherContext, ExceptionFrame, ExceptionRecord, JumpBuffer, KnonvolatileContextPointers,
+    M128A, MachineFrame, RuntimeFunction, ScopeTable, ScopeTableEntry, SetjmpFloat128, StackFrame64, SymbolInfo,
+    TebActiveFrame, TebActiveFrameContext, UnwindInfoHeader, disposition,
+};
+// Ported to i686 (D1109).
+#[cfg(target_pointer_width = "32")]
+pub use except::XmmSaveArea32;
+#[cfg(target_pointer_width = "64")]
 pub use file::{
     DuplicateExtentsData, FileAllInformation, FileAllocatedRangeBuffer, FileAttributeTagInformation,
     FileBasicInformation, FileBothDirInformation, FileCompletionInformation, FileDirectoryInformation,
@@ -121,10 +202,30 @@ pub use file::{
     FilePipePeekBuffer, FilePipeWaitForBuffer, FileRenameInformation, FileStandardInformation, FileStreamInformation,
     FileZeroDataInformation, SymlinkReparseHeader,
 };
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use file::{
+    DuplicateExtentsData, FileAllInformation, FileAllocatedRangeBuffer, FileAttributeTagInformation,
+    FileBasicInformation, FileBothDirInformation, FileCompletionInformation, FileDirectoryInformation,
+    FileFsAttributeInformation, FileFsDeviceInformation, FileFsFullSizeInformation, FileFsSizeInformation,
+    FileFsVolumeInformation, FileFullDirInformation, FileIdBothDirInformation, FileIdFullDirInformation,
+    FileIdInformation, FileNameInformation, FileNamesInformation, FileNetworkOpenInformation,
+    FileNotifyExtendedInformation, FileNotifyInformation, FilePipeInformation, FilePipeLocalInformation,
+    FilePipePeekBuffer, FilePipeWaitForBuffer, FileRenameInformation, FileStandardInformation, FileStreamInformation,
+    FileZeroDataInformation, SymlinkReparseHeader,
+};
+#[cfg(target_pointer_width = "64")]
 pub use firmware::{
     RawSmbiosData, SmbiosBiosInformation, SmbiosHeader, SmbiosSystemBoot, SmbiosSystemEnclosure,
     SmbiosSystemInformation, SystemFirmwareTableInformation,
 };
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use firmware::{
+    RawSmbiosData, SmbiosBiosInformation, SmbiosHeader, SmbiosSystemBoot, SmbiosSystemEnclosure,
+    SmbiosSystemInformation, SystemFirmwareTableInformation,
+};
+#[cfg(target_pointer_width = "64")]
 pub use gdi::{
     AmdUmdPrivateIds, Bitmap, BitmapCoreHeader, BitmapInfo2, BitmapInfoHeader, D3dkmtAdapterAddress, D3dkmtAdapterInfo,
     D3dkmtAdapterRegistryInfo, D3dkmtCreateDevice, D3dkmtEnumAdapters, D3dkmtEnumAdapters2, D3dkmtOpenAdapterFromLuid,
@@ -134,9 +235,33 @@ pub use gdi::{
     Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW, NewTextMetricW, OutlineTextMetricW, PaletteEntry, Panose,
     PointFx, TextMetricA, TextMetricW, TriVertex, TtPolyCurveHead, TtPolygonHeader, XForm,
 };
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use gdi::{
+    Bitmap, BitmapCoreHeader, BitmapInfo2, BitmapInfoHeader, D3dkmtAdapterAddress, D3dkmtAdapterInfo,
+    D3dkmtAdapterRegistryInfo, D3dkmtCreateDevice, D3dkmtEnumAdapters, D3dkmtEnumAdapters2, D3dkmtOpenAdapterFromLuid,
+    D3dkmtQueryAdapterInfo, D3dkmtQueryDeviceIds, D3dkmtSegmentGroupSizeInfo, D3dkmtSegmentSizeInfo, DevModeA,
+    DevModeW, DibSection, DisplayDeviceA, DisplayDeviceW, EnumLogFontExA, EnumLogFontExW, ExtLogPen, Fixed,
+    FontSignature, GlyphMetrics, GradientRect, GradientTriangle, LogBrush, LogFontA, LogFontW, LogPalette, LogPen,
+    Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW, NewTextMetricW, OutlineTextMetricW, PaletteEntry, Panose,
+    PointFx, TextMetricA, TextMetricW, TriVertex, TtPolyCurveHead, TtPolygonHeader, XForm,
+};
+#[cfg(target_pointer_width = "64")]
 pub use gdiplus::{GdiplusStartupInput, GdiplusStartupOutput, ImageCodecInfo, RectF};
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use gdiplus::{GdiplusStartupInput, GdiplusStartupOutput, ImageCodecInfo, RectF};
+#[cfg(target_pointer_width = "64")]
 pub use imm::{CandidateForm, CompositionForm, InputContext};
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use imm::{CandidateForm, CompositionForm, InputContext};
+#[cfg(target_pointer_width = "64")]
 pub use inet::UrlComponents;
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use inet::UrlComponents;
+#[cfg(target_pointer_width = "64")]
 pub use info::{
     AccessAllowedAce, AceHeader, Acl, CountedReasonContextHead, EventBasicInformation, ExplicitAccess,
     FileIoCompletionInformation, IoCompletionBasicInformation, KernelUserTimes, MutantBasicInformation,
@@ -145,14 +270,51 @@ pub use info::{
     SecurityDescriptorRelative, SemaphoreBasicInformation, Sid, SidAndAttributes, TimerBasicInformation,
     TimerSetCoalescableTimerInfo, TokenDefaultDacl, TokenMandatoryLabel, TokenOwner, TokenPrimaryGroup, Trustee,
 };
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use info::{
+    AccessAllowedAce, AceHeader, Acl, CountedReasonContextHead, EventBasicInformation, ExplicitAccess,
+    FileIoCompletionInformation, IoCompletionBasicInformation, KernelUserTimes, MutantBasicInformation,
+    MutantOwnerInformation, ObjectBasicInformation, ObjectHandleFlagInformation, ObjectTypeInformation,
+    ProcessBasicInformation, SectionBasicInformation, SectionImageInformation, SecurityDescriptor,
+    SecurityDescriptorRelative, SemaphoreBasicInformation, Sid, SidAndAttributes, TimerBasicInformation,
+    TimerSetCoalescableTimerInfo, TokenDefaultDacl, TokenMandatoryLabel, TokenOwner, TokenPrimaryGroup, Trustee,
+};
+#[cfg(target_pointer_width = "64")]
 pub use ldr::{LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo, PebLdrData};
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use ldr::{LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo, PebLdrData};
+#[cfg(target_pointer_width = "64")]
 pub use mmdeviceapi::{
     IActivateAudioInterfaceAsyncOperationVtbl, IActivateAudioInterfaceCompletionHandlerVtbl, IMMDeviceCollectionVtbl,
     IMMDeviceEnumeratorVtbl, IMMDeviceVtbl,
 };
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use mmdeviceapi::{
+    IActivateAudioInterfaceAsyncOperationVtbl, IActivateAudioInterfaceCompletionHandlerVtbl, IMMDeviceCollectionVtbl,
+    IMMDeviceEnumeratorVtbl, IMMDeviceVtbl,
+};
+#[cfg(target_pointer_width = "64")]
 pub use mmreg::{WaveFormatEx, WaveFormatExtensible};
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use mmreg::{WaveFormatEx, WaveFormatExtensible};
+#[cfg(target_pointer_width = "64")]
 pub use mmsystem::{MidiHdr, MmTime, TimeCaps, WaveHdr, WaveOutCapsA, WaveOutCapsW};
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use mmsystem::{MidiHdr, MmTime, TimeCaps, WaveHdr, WaveOutCapsA, WaveOutCapsW};
+#[cfg(target_pointer_width = "64")]
 pub use ole::{
+    ClipData, FormatEtc, IClassFactoryVtbl, IClientSecurityVtbl, IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl,
+    IPropertyStoreVtbl, IRunnableObjectVtbl, ISequentialStreamVtbl, IShellItemVtbl, IStreamVtbl, IUnknownVtbl, MultiQi,
+    PropVariant, PropertyKey, SafeArray, SafeArrayBound, SafeArrayPrefix, StatStg, StgMedium, Variant, VersionedStream,
+};
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use ole::{
     ClipData, FormatEtc, IClassFactoryVtbl, IClientSecurityVtbl, IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl,
     IPropertyStoreVtbl, IRunnableObjectVtbl, ISequentialStreamVtbl, IShellItemVtbl, IStreamVtbl, IUnknownVtbl, MultiQi,
     PropVariant, PropertyKey, SafeArray, SafeArrayBound, SafeArrayPrefix, StatStg, StgMedium, Variant, VersionedStream,
@@ -160,26 +322,71 @@ pub use ole::{
 pub use plain::Plain;
 #[doc(hidden)]
 pub use plain::field_size;
+#[cfg(target_pointer_width = "64")]
 pub use pool::{TpCallbackEnvironV3, TpPoolStackInformation};
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use pool::{TpCallbackEnvironV3, TpPoolStackInformation};
+#[cfg(target_pointer_width = "64")]
 pub use process::{
     Curdir, IoCounters, JobObjectBasicLimitInformation, JobObjectExtendedLimitInformation, KSystemTime,
     KuserSharedData, KuserSharedDataPage, MinwineQpc, Peb, RtlUserProcessParameters, Teb, TebBlock, UserApcRecord,
 };
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use process::{
+    IoCounters, JobObjectBasicLimitInformation, JobObjectExtendedLimitInformation, KSystemTime, UserApcRecord,
+};
+// Ported to i686 (D1109).
+#[cfg(target_pointer_width = "32")]
+pub use process::{
+    Curdir, KuserSharedData, KuserSharedDataPage, MinwineQpc, Peb, RtlUserProcessParameters, Teb, TebBlock,
+};
+#[cfg(target_pointer_width = "64")]
 pub use rawinput::{
     RawInputDevice, RawInputDeviceList, RawInputHeader, RawKeyboard, RawMouse, RidDeviceInfo, RidDeviceInfoKeyboard,
     RidDeviceInfoMouse,
 };
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use rawinput::{
+    RawInputDevice, RawInputDeviceList, RawInputHeader, RawKeyboard, RawMouse, RidDeviceInfo, RidDeviceInfoKeyboard,
+    RidDeviceInfoMouse,
+};
+#[cfg(target_pointer_width = "64")]
 pub use registry::{
     KeyBasicInformation, KeyFullInformation, KeyNameInformation, KeyNodeInformation, KeyOpenSubkeysInformation,
     KeyPidArray, KeyValueBasicInformation, KeyValueEntry, KeyValueFullInformation, KeyValuePartialInformation, ValentA,
     ValentW,
 };
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use registry::{
+    KeyBasicInformation, KeyFullInformation, KeyNameInformation, KeyNodeInformation, KeyOpenSubkeysInformation,
+    KeyPidArray, KeyValueBasicInformation, KeyValueEntry, KeyValueFullInformation, KeyValuePartialInformation, ValentA,
+    ValentW,
+};
+#[cfg(target_pointer_width = "64")]
 pub use rtl::{
     ContextChunk, ContextEx, DynamicFunctionTable, InvertedFunctionTable, InvertedFunctionTableEntry, ListEntry,
     OsVersionInfoExW, RtlBalancedNode, RtlBitmap, RtlCriticalSection, RtlHeapWalkEntry, SlistHeader,
     function_table_type,
 };
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use rtl::{
+    ContextChunk, ContextEx, DynamicFunctionTable, InvertedFunctionTable, InvertedFunctionTableEntry, ListEntry,
+    OsVersionInfoExW, RtlBalancedNode, RtlBitmap, SlistHeader, function_table_type,
+};
+// Ported to i686 (D1109).
+#[cfg(target_pointer_width = "32")]
+pub use rtl::RtlCriticalSection;
+#[cfg(target_pointer_width = "64")]
 pub use shell::{DropFiles, LinkInfoHeader, ShItemId, ShardAppIdInfo, ShellLinkHeader, VolumeIdHeader};
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use shell::{DropFiles, LinkInfoHeader, ShItemId, ShardAppIdInfo, ShellLinkHeader, VolumeIdHeader};
+#[cfg(target_pointer_width = "64")]
 pub use user::{
     Accel, CbtActivateStruct, CbtCreateWnd, ChangeFilterStruct, ComboBoxInfo, CompareItemStruct, CopyDataStruct,
     CreateStructW, CursorInfo, CwpRetStruct, CwpStruct, DeleteItemStruct, DisplayConfigDeviceInfoHeader,
@@ -189,10 +396,32 @@ pub use user::{
     Msg, MsgBoxParamsW, NcCalcSizeParams, NmHdr, NonClientMetricsA, NonClientMetricsW, PaintStruct, Point, Rect,
     ScrollBarInfo, ScrollInfo, Size, TrackMouseEvent, WindowInfo, WindowPlacement, WindowPos, WndClassExW, WndClassW,
 };
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use user::{
+    Accel, CbtActivateStruct, CbtCreateWnd, ChangeFilterStruct, ComboBoxInfo, CompareItemStruct, CopyDataStruct,
+    CreateStructW, CursorInfo, CwpRetStruct, CwpStruct, DeleteItemStruct, DisplayConfigDeviceInfoHeader,
+    DlgItemTemplate, DlgItemTemplateEx, DlgTemplate, DlgTemplateEx, DrawItemStruct, DrawTextParams, FlashWInfo,
+    HelpInfo, IconInfo, IconMetricsA, IconMetricsW, KbdLlHookStruct, LastInputInfo, MeasureItemStruct, MenuBarInfo,
+    MenuInfo, MenuItemInfoW, MinMaxInfo, MonitorInfo, MonitorInfoExA, MonitorInfoExW, MouseHookStruct, MsLlHookStruct,
+    Msg, MsgBoxParamsW, NcCalcSizeParams, NmHdr, NonClientMetricsA, NonClientMetricsW, PaintStruct, Point, Rect,
+    ScrollBarInfo, ScrollInfo, Size, TrackMouseEvent, WindowInfo, WindowPlacement, WindowPos, WndClassExW, WndClassW,
+};
+#[cfg(target_pointer_width = "64")]
 pub use usp10::{
     Abc, GOffset, ScriptAnalysis, ScriptControl, ScriptItem, ScriptLogAttr, ScriptState, ScriptVisAttr, usp,
 };
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use usp10::{
+    Abc, GOffset, ScriptAnalysis, ScriptControl, ScriptItem, ScriptLogAttr, ScriptState, ScriptVisAttr, usp,
+};
+#[cfg(target_pointer_width = "64")]
 pub use uxtheme::{BpAnimationParams, BpPaintParams};
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use uxtheme::{BpAnimationParams, BpPaintParams};
+#[cfg(target_pointer_width = "64")]
 pub use win32::{
     ByHandleFileInformation, CacheRelationship, ClientId, Copyfile2ChunkFinished, Copyfile2ChunkStarted,
     Copyfile2ExtendedParameters, Copyfile2Message, Copyfile2StreamFinished, Copyfile2StreamStarted, CpInfo, CpInfoExA,
@@ -208,25 +437,81 @@ pub use win32::{
     ThreadBasicInformation, ThreadEntry32, TimeZoneInformation, VsFixedFileInfo, Win32FileAttributeData,
     Win32FindDataW, Win32FindStreamData,
 };
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use win32::{
+    ByHandleFileInformation, CacheRelationship, Copyfile2ChunkFinished, Copyfile2ChunkStarted,
+    Copyfile2ExtendedParameters, Copyfile2Message, Copyfile2StreamFinished, Copyfile2StreamStarted, CpInfo, CpInfoExA,
+    CpInfoExW, Createfile2ExtendedParameters, CurrencyFmtW, DynamicTimeZoneInformation, ExceptionPointers, FileMuiInfo,
+    FileTime, GroupRelationship, Guid, LogicalProcessorCacheInformation, LogicalProcessorCoreInformation,
+    LogicalProcessorNumaInformation, Luid, MemAddressRequirements, MemExtendedParameter, MemoryBasicInformation,
+    MemoryStatus, MemoryStatusEx, ModuleEntry32W, ModuleInfo, NumaNodeRelationship, NumberFmtW, OsVersionInfoExA,
+    Overlapped, PerformanceInformation, ProcessEntry32A, ProcessEntry32W, ProcessInformation, ProcessMemoryCountersEx,
+    ProcessorNumber, ProcessorPowerInformation, ProcessorRelationship, SecurityAttributes, SecurityFunctionTable,
+    StartupInfoExW, StartupInfoW, SystemBasicInformation, SystemCpuSetInformation, SystemInfo,
+    SystemLogicalProcessorInformation, SystemPowerStatus, SystemProcessInformation, SystemProcessorInformation,
+    SystemThreadInformation, ThreadBasicInformation, ThreadEntry32, VsFixedFileInfo, Win32FileAttributeData,
+    Win32FindDataW, Win32FindStreamData,
+};
+// Ported to i686 (D1109).
+#[cfg(target_pointer_width = "32")]
+pub use win32::{ClientId, SystemTime, TimeZoneInformation};
+#[cfg(target_pointer_width = "64")]
 pub use wincrypt::{
     BcryptEccKeyBlob, BcryptRsaKeyBlob, CertContext, CertExtension, CertInfo, CertPublicKeyInfo, CertStrongSignPara,
     CmsgSignerInfo, CryptAlgorithmIdentifier, CryptAttribute, CryptAttributes, CryptBitBlob, CryptBlob,
     CryptDecodePara, WinCertificate, WintrustData, WintrustFileInfo, WintrustSignatureSettings,
 };
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use wincrypt::{
+    BcryptEccKeyBlob, BcryptRsaKeyBlob, CertContext, CertExtension, CertInfo, CertPublicKeyInfo, CmsgSignerInfo,
+    CryptAlgorithmIdentifier, CryptAttribute, CryptAttributes, CryptBitBlob, CryptBlob, WinCertificate, WintrustData,
+    WintrustFileInfo,
+};
+#[cfg(target_pointer_width = "64")]
 pub use winsock::{
     AddrInfo, FD_SETSIZE, FdSet, HostEnt, InterfaceInfo, IpMreq, Ipv6Mreq, Linger, ProtoEnt, ServEnt, SockAddrIn,
     SockAddrIn6, TimeVal, WsaData, WsaNetworkEvents, WsaPollFd, WsaProtocolInfoW,
 };
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use winsock::{
+    AddrInfo, FD_SETSIZE, FdSet, HostEnt, InterfaceInfo, IpMreq, Ipv6Mreq, Linger, SockAddrIn, SockAddrIn6, TimeVal,
+    WsaData, WsaNetworkEvents, WsaPollFd, WsaProtocolInfoW,
+};
+#[cfg(target_pointer_width = "64")]
 pub use x3daudio::{
     X3dAudioCone, X3dAudioDistanceCurve, X3dAudioDistanceCurvePoint, X3dAudioDspSettings, X3dAudioEmitter,
     X3dAudioHandle, X3dAudioListener, X3dAudioVector,
 };
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use x3daudio::{
+    X3dAudioCone, X3dAudioDistanceCurve, X3dAudioDistanceCurvePoint, X3dAudioDspSettings, X3dAudioEmitter,
+    X3dAudioHandle, X3dAudioListener, X3dAudioVector,
+};
+#[cfg(target_pointer_width = "64")]
 pub use xaudio2::{
     EchoInitData, EchoParameters, EffectChain, EffectDescriptor, FilterParameters, PerformanceData, ReverbParameters,
     ReverbParameters28, SendDescriptor, VoiceDetails, VoiceSends, VoiceState, VolumeMeterLevels,
     XapoRegistrationProperties, Xaudio2Buffer, Xaudio2BufferWma,
 };
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use xaudio2::{
+    EchoInitData, EchoParameters, EffectChain, EffectDescriptor, FilterParameters, PerformanceData, ReverbParameters,
+    ReverbParameters28, SendDescriptor, VoiceDetails, VoiceSends, VoiceState, VolumeMeterLevels,
+    XapoRegistrationProperties, Xaudio2Buffer, Xaudio2BufferWma,
+};
+#[cfg(target_pointer_width = "64")]
 pub use xinput::{
+    XInputBatteryInformation, XInputCapabilities, XInputCapabilitiesEx, XInputGamepad, XInputKeystroke, XInputState,
+    XInputVibration,
+};
+// Not yet ported to i686 (D1109): visible inside nt-types only.
+#[cfg(target_pointer_width = "32")]
+pub(crate) use xinput::{
     XInputBatteryInformation, XInputCapabilities, XInputCapabilitiesEx, XInputGamepad, XInputKeystroke, XInputState,
     XInputVibration,
 };
@@ -238,7 +523,8 @@ pub use xinput::{
 /// and may be NULL.
 #[repr(transparent)]
 pub struct BuffPtr<T> {
-    addr: u64,
+    // Pointer-width (D1109): 4 bytes in an i686 build.
+    addr: crate::Ptr,
     // `fn() -> T`: no `T` owned or borrowed, `Send`/`Sync` as a `u64`.
     _t: PhantomData<fn() -> T>,
 }
@@ -246,7 +532,7 @@ pub struct BuffPtr<T> {
 impl<T> BuffPtr<T> {
     /// The buffer at `addr`.
     pub const fn new(addr: u64) -> BuffPtr<T> {
-        BuffPtr { addr, _t: PhantomData }
+        BuffPtr { addr: crate::narrow(addr), _t: PhantomData }
     }
 
     /// NULL: no buffer.
@@ -260,7 +546,7 @@ impl<T> BuffPtr<T> {
     }
 
     pub const fn addr(self) -> u64 {
-        self.addr
+        crate::wide(self.addr)
     }
 
     pub const fn is_null(self) -> bool {
@@ -269,7 +555,7 @@ impl<T> BuffPtr<T> {
 
     /// The buffer from element `n` on (`Buffer + n` in C).
     pub const fn add(self, n: usize) -> BuffPtr<T> {
-        BuffPtr::new(self.addr.wrapping_add((n * size_of::<T>()) as u64))
+        BuffPtr::new(self.addr().wrapping_add((n * size_of::<T>()) as u64))
     }
 }
 
@@ -350,11 +636,11 @@ pub struct AnsiString {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ObjectAttributes {
     pub length: u32,
-    pub root_directory: u64,
-    pub object_name: u64,
+    pub root_directory: crate::SPtr,
+    pub object_name: crate::Ptr,
     pub attributes: u32,
-    pub security_descriptor: u64,
-    pub security_quality_of_service: u64,
+    pub security_descriptor: crate::Ptr,
+    pub security_quality_of_service: crate::Ptr,
 }
 
 impl ObjectAttributes {
@@ -364,7 +650,7 @@ impl ObjectAttributes {
         ObjectAttributes {
             length: size_of::<ObjectAttributes>() as u32,
             root_directory: 0,
-            object_name,
+            object_name: crate::narrow(object_name),
             attributes,
             security_descriptor: 0,
             security_quality_of_service: 0,
@@ -376,8 +662,8 @@ impl ObjectAttributes {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct IoStatusBlock {
-    pub status: u64,
-    pub information: u64,
+    pub status: crate::Ptr,
+    pub information: crate::Ptr,
 }
 
 crate::abi_struct! {
@@ -420,6 +706,7 @@ crate::plain_impl!(IoStatusBlock { status, information });
 // The layouts, as literals from phnt (`ntdef.h`, `ntioapi.h`; x64), the
 // values `layout::unicode_string`, `ansi_string`, `object_attributes` and
 // `io_status_block` held until §I unit 2 retired them (D688 rule 6).
+#[cfg(target_pointer_width = "64")]
 const _: () = assert!(size_of::<BuffPtr<u16>>() == 8);
 crate::assert_layout!(UnicodeString, size = 16, { length: 0, maximum_length: 2, buffer: 8 });
 crate::assert_layout!(AnsiString, size = 16, { length: 0, maximum_length: 2, buffer: 8 });
@@ -432,6 +719,22 @@ crate::assert_layout!(ObjectAttributes, size = 48, {
     security_quality_of_service: 40,
 });
 crate::assert_layout!(IoStatusBlock, size = 16, no_padding, { status: 0, information: 8 });
+
+// The i686 layouts (D1109), from clang's record layouts of the same phnt
+// structures for i686.
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(size_of::<BuffPtr<u16>>() == 4);
+crate::assert_layout!(x86: UnicodeString, size = 8, { length: 0, maximum_length: 2, buffer: 4 });
+crate::assert_layout!(x86: AnsiString, size = 8, { length: 0, maximum_length: 2, buffer: 4 });
+crate::assert_layout!(x86: ObjectAttributes, size = 24, {
+    length: 0,
+    root_directory: 4,
+    object_name: 8,
+    attributes: 12,
+    security_descriptor: 16,
+    security_quality_of_service: 20,
+});
+crate::assert_layout!(x86: IoStatusBlock, size = 8, no_padding, { status: 0, information: 4 });
 
 #[cfg(test)]
 mod tests {

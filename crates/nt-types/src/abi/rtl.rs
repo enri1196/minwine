@@ -111,7 +111,7 @@ crate::abi_struct! {
 const _: () = assert!(core::mem::align_of::<SlistHeader>() == 16);
 
 crate::abi_struct! {
-    #[layout(size = 40, no_padding, plain)]
+    #[layout(size = 40, x86 = 0x18, no_padding, plain)]
     /// `RTL_CRITICAL_SECTION` (`winnt.h`/phnt `ntrtl.h`, x64): a lock in
     /// the program's memory, shared by its threads. Today: ntdll
     /// `critsec.rs` (`layout::critical_section`: 0, 8, 12, 16, 24, 32,
@@ -127,17 +127,17 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RtlCriticalSection {
         /// `PRTL_CRITICAL_SECTION_DEBUG DebugInfo`.
-        pub debug_info: u64 = 0,
+        pub debug_info: crate::Ptr = 0 | 0,
         /// `LONG LockCount`.
-        pub lock_count: i32 = 8,
+        pub lock_count: i32 = 8 | 4,
         /// `LONG RecursionCount`.
-        pub recursion_count: i32 = 12,
+        pub recursion_count: i32 = 12 | 8,
         /// `HANDLE OwningThread`.
-        pub owning_thread: u64 = 16,
+        pub owning_thread: crate::SPtr = 16 | 0xC,
         /// `HANDLE LockSemaphore`.
-        pub lock_semaphore: u64 = 24,
+        pub lock_semaphore: crate::SPtr = 24 | 0x10,
         /// `ULONG_PTR SpinCount`.
-        pub spin_count: u64 = 32,
+        pub spin_count: crate::Ptr = 32 | 0x14,
     }
 }
 

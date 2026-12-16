@@ -71,14 +71,14 @@ impl<T: Plain, const N: usize> Plain for [T; N] {
 }
 
 impl<T> Plain for BuffPtr<T> {
-    const SIZE: usize = size_of::<u64>();
+    const SIZE: usize = size_of::<crate::Ptr>();
 
     fn write_to(&self, out: &mut [u8]) {
-        self.addr().write_to(out);
+        crate::narrow(self.addr()).write_to(out);
     }
 
     fn read_from(bytes: &[u8]) -> Option<Self> {
-        u64::read_from(bytes).map(BuffPtr::new)
+        crate::Ptr::read_from(bytes).map(|a| BuffPtr::new(crate::wide(a)))
     }
 }
 
@@ -160,7 +160,28 @@ macro_rules! plain_impl {
 /// ```
 #[macro_export]
 macro_rules! assert_layout {
+    // The x64 layout: checked in 64-bit builds. An i686 build checks only the
+    // `x86:` form, which a structure gets when it is ported (D1109); until
+    // then nt-types does not re-export it there.
     ($s:ty, size = $size:literal, { $($f:ident: $off:literal),+ $(,)? }) => {
+        #[cfg(target_pointer_width = "64")]
+        $crate::assert_layout!(@check $s, size = $size, { $($f: $off),+ });
+    };
+    ($s:ty, size = $size:literal, no_padding, { $($f:ident: $off:literal),+ $(,)? }) => {
+        #[cfg(target_pointer_width = "64")]
+        $crate::assert_layout!(@check $s, size = $size, no_padding, { $($f: $off),+ });
+    };
+    // The i686 layout (D1109), from clang's record layout of the same SDK
+    // structure for i686.
+    (x86: $s:ty, size = $size:literal, { $($f:ident: $off:literal),+ $(,)? }) => {
+        #[cfg(target_pointer_width = "32")]
+        $crate::assert_layout!(@check $s, size = $size, { $($f: $off),+ });
+    };
+    (x86: $s:ty, size = $size:literal, no_padding, { $($f:ident: $off:literal),+ $(,)? }) => {
+        #[cfg(target_pointer_width = "32")]
+        $crate::assert_layout!(@check $s, size = $size, no_padding, { $($f: $off),+ });
+    };
+    (@check $s:ty, size = $size:literal, { $($f:ident: $off:literal),+ }) => {
         const _: () = {
             assert!(::core::mem::size_of::<$s>() == $size, concat!("the size of ", stringify!($s)));
             $(
@@ -171,8 +192,8 @@ macro_rules! assert_layout {
             )+
         };
     };
-    ($s:ty, size = $size:literal, no_padding, { $($f:ident: $off:literal),+ $(,)? }) => {
-        $crate::assert_layout!($s, size = $size, { $($f: $off),+ });
+    (@check $s:ty, size = $size:literal, no_padding, { $($f:ident: $off:literal),+ }) => {
+        $crate::assert_layout!(@check $s, size = $size, { $($f: $off),+ });
         const _: () = assert!(
             0 $(+ $crate::abi::field_size(|s: $s| s.$f))+ == $size,
             concat!(stringify!($s), " has implicit padding, or a field is not listed"),
@@ -236,6 +257,25 @@ macro_rules! assert_layout {
 /// ```
 #[macro_export]
 macro_rules! abi_struct {
+    // A structure ported to i686 (D1109): `#[layout(size = X64, x86 = X86,
+    // options)]` and each field `= x64_offset | x86_offset`, the i686
+    // values from clang's record layout of the same SDK structure. A
+    // length that differs comes from `crate::pick(x64, x86)`.
+    (
+        #[layout(size = $size:literal, x86 = $size86:literal $(, $opt:ident)*)]
+        $(#[$m:meta])*
+        $vis:vis struct $s:ident {
+            $( $(#[$fm:meta])* $fvis:vis $f:ident: $t:ty = $off:literal | $off86:literal ),+ $(,)?
+        }
+    ) => {
+        $(#[$m])*
+        $vis struct $s {
+            $( $(#[$fm])* $fvis $f: $t, )+
+        }
+
+        $crate::abi_struct!(@impls $s, $size, { $($f: $off),+ }, $($opt)*);
+        $crate::abi_struct!(@x86 $s, $size86, { $($f: $off86),+ }, $($opt)*);
+    };
     (
         #[layout(size = $size:literal $(, $opt:ident)*)]
         $(#[$m:meta])*
@@ -263,6 +303,12 @@ macro_rules! abi_struct {
     (@impls $s:ident, $size:literal, { $($f:ident: $off:literal),+ }, no_padding plain) => {
         $crate::plain_impl!($s { $($f),+ });
         $crate::assert_layout!($s, size = $size, no_padding, { $($f: $off),+ });
+    };
+    (@x86 $s:ident, $size:literal, { $($f:ident: $off:literal),+ }, $(plain)?) => {
+        $crate::assert_layout!(x86: $s, size = $size, { $($f: $off),+ });
+    };
+    (@x86 $s:ident, $size:literal, { $($f:ident: $off:literal),+ }, no_padding $(plain)?) => {
+        $crate::assert_layout!(x86: $s, size = $size, no_padding, { $($f: $off),+ });
     };
     (@impls $s:ident, $size:literal, $fields:tt, $($opt:ident)*) => {
         ::core::compile_error!(concat!(
