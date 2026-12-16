@@ -85,8 +85,8 @@ const DLL_PROCESS_DETACH: u32 = 0;
 const DLL_PROCESS_ATTACH: u32 = 1;
 
 /// ucrtbase's entry point: the heap, per-thread data, descriptors and
-/// streams at attach (D104); a final flush at detach unless an exit path
-/// that must not flush ran.
+/// streams at attach (D104); a final flush at detach, whichever exit path
+/// led to it (D891).
 extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 {
     match reason {
         DLL_PROCESS_ATTACH => {
@@ -104,7 +104,7 @@ extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 
             locale::init();
             string::init();
         }
-        DLL_PROCESS_DETACH if exit::flush_at_detach() => {
+        DLL_PROCESS_DETACH => {
             stdio::flush_all();
         }
         _ => {}

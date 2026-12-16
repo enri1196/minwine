@@ -26,8 +26,8 @@ pub const EILSEQ: i32 = 42;
 
 nt_types::abi_struct! {
     // Today's offsets (the `field` constants this struct replaces).
-    #[layout(size = 1200, no_padding)]
-    /// The per-thread block, minwine's own layout: a zeroed 1200-byte process-heap block a heap walk or `HeapSize`
+    #[layout(size = 1208, no_padding)]
+    /// The per-thread block, minwine's own layout: a zeroed 1208-byte process-heap block a heap walk or `HeapSize`
     /// shows (D688 rule 3). The program holds interior pointers into it
     /// (`_errno`, `__doserrno`, `__fpecode`, `localeconv`, `gmtime`,
     /// `asctime`, `_wasctime`) and writes through them, so it is reached only
@@ -94,6 +94,11 @@ nt_types::abi_struct! {
         pub _pad2: u32 = 788,
         pub os_lconv: Lconv = 792,
         pub os_locale_query: [u8; 256] = 944,
+        /// The OS state's own `_configthreadlocale` setting and per-thread
+        /// locale, as `locale_mode` and `locale_state` are the
+        /// application's (D891, r2 `threadlocale-w-os-*`).
+        pub os_locale_mode: u32 = 1200,
+        pub os_locale_state: u32 = 1204,
     }
 }
 

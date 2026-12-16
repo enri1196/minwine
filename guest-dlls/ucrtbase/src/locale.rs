@@ -12,50 +12,66 @@ use guest_common::sync::CriticalSectionStorage;
 static GLOBAL: AtomicU32 = AtomicU32::new(0);
 static GENERATION: LconvGeneration = LconvGeneration::initial();
 
-/// The OS CRT state's locale (D888, D889): its own copy, "C" at start (r1
-/// `locale-os-initial`), changed only by `_o_setlocale`. One per process:
-/// `_configthreadlocale`'s per-thread mode is the application's only, as
-/// r1 does not show an OS one (`_o__configthreadlocale` stays absent).
+/// The OS CRT state's global locale (D888, D889): its own copy, "C" at
+/// start (r1 `locale-os-initial`), changed only by `_o_setlocale`. The OS
+/// state has its own `_configthreadlocale` mode too (D891, r2
+/// `threadlocale-*`): under it, `_o_setlocale` changes the thread's OS
+/// locale only.
 static OS_GLOBAL: AtomicU32 = AtomicU32::new(0);
 static OS_GENERATION: LconvGeneration = LconvGeneration::initial();
 
 /// The application's locale: the thread's under `_configthreadlocale`'s
 /// per-thread mode, else the global one.
 pub fn state() -> State {
-    let ptd = errno::ptd();
-    if field!(ptd, Ptd.locale_mode).read() == 1 {
-        State(field!(ptd, Ptd.locale_state).read())
-    } else {
-        State(GLOBAL.load(Ordering::Acquire))
-    }
+    state_in(errno::State::App)
 }
 
-/// The locale of CRT state `st`: the application's ([`state`]) or the OS
-/// state's own copy (D889).
-pub fn state_in(st: errno::State) -> State {
+/// State `st`'s global locale.
+fn global_of(st: errno::State) -> &'static AtomicU32 {
+    if st == errno::State::Os { &OS_GLOBAL } else { &GLOBAL }
+}
+
+/// State `st`'s `_configthreadlocale` setting and per-thread locale in this
+/// thread's block.
+fn thread_slots(st: errno::State) -> (GuestPtr<u32>, GuestPtr<u32>) {
+    let ptd = errno::ptd();
     match st {
-        errno::State::App => state(),
-        errno::State::Os => State(OS_GLOBAL.load(Ordering::Acquire)),
+        errno::State::App => (field!(ptd, Ptd.locale_mode), field!(ptd, Ptd.locale_state)),
+        errno::State::Os => (field!(ptd, Ptd.os_locale_mode), field!(ptd, Ptd.os_locale_state)),
     }
 }
 
-pub fn configure(kind: i32) -> i32 {
-    let ptd = errno::ptd();
-    let slot = field!(ptd, Ptd.locale_mode);
+/// The locale of CRT state `st` on this thread: the thread's own under the
+/// state's per-thread mode, else the state's global one (D889, D891).
+pub fn state_in(st: errno::State) -> State {
+    let (mode, local) = thread_slots(st);
+    if mode.read() == 1 { State(local.read()) } else { State(global_of(st).load(Ordering::Acquire)) }
+}
+
+twin! {
+    /// `int _configthreadlocale(int type)`: per-thread enable, disable or
+    /// query (D177). The twin sets the OS state's own mode, which neither
+    /// reaches nor follows the application's (D891, r2
+    /// `threadlocale-w-os-worker-app-query 2`, `-worker-os-query 1`).
+    _configthreadlocale, _o__configthreadlocale => configure_in(kind: i32) -> i32
+}
+
+fn configure_in(st: errno::State, kind: i32) -> i32 {
+    let (slot, local) = thread_slots(st);
     let old = if slot.read() == 1 { 1 } else { 2 };
     match kind {
         0 => {}
         1 => {
             if old != 1 {
-                field!(ptd, Ptd.locale_state).write(GLOBAL.load(Ordering::Acquire));
+                local.write(global_of(st).load(Ordering::Acquire));
             }
             slot.write(1);
         }
         2 | -1 => slot.write(2),
-        _ => return crate::invalid::fail(-1),
+        _ => return crate::invalid::fail_in(st, -1),
     }
     if kind != 0 && (if kind == 1 { 1 } else { 2 }) != old {
-        refresh_lconv(GENERATION.current());
+        refresh_lconv_in(st, generation_of(st).current());
     }
     old
 }
@@ -103,13 +119,11 @@ fn set_or_query(st: errno::State, category: i32, name: u64) -> u64 {
     let generation = generation_of(st);
     if name != 0 {
         let Some(locale) = Locale::lookup_ucrt(crate::ptr::cstr(name)) else { return 0 };
-        let ptd = errno::ptd();
-        let global = if st == errno::State::Os { &OS_GLOBAL } else { &GLOBAL };
-        if st == errno::State::App && field!(ptd, Ptd.locale_mode).read() == 1 {
-            let slot = field!(ptd, Ptd.locale_state);
+        let (mode, slot) = thread_slots(st);
+        if mode.read() == 1 {
             slot.write(State(slot.read()).set(category, locale).0);
         } else if let Ok(previous) =
-            global.try_update(Ordering::AcqRel, Ordering::Acquire, |s| Some(State(s).set(category, locale).0))
+            global_of(st).try_update(Ordering::AcqRel, Ordering::Acquire, |s| Some(State(s).set(category, locale).0))
             && matches!(category, 0 | 3 | 4)
             && previous != State(previous).set(category, locale).0
         {
@@ -184,10 +198,6 @@ fn lconv_slots(st: errno::State) -> (u64, GuestPtr<u32>) {
         errno::State::App => (field!(ptd, Ptd.lconv).addr(), field!(ptd, Ptd.lconv_generation)),
         errno::State::Os => (field!(ptd, Ptd.os_lconv).addr(), field!(ptd, Ptd.os_lconv_generation)),
     }
-}
-
-fn refresh_lconv(generation: u32) {
-    refresh_lconv_in(errno::State::App, generation);
 }
 
 fn refresh_lconv_in(st: errno::State, generation: u32) {

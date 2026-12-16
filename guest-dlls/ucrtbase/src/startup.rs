@@ -944,12 +944,6 @@ pub extern "C" fn _initterm_e(first: u64, last: u64) -> i32 {
     0
 }
 
-/// Per-thread enable/disable/query, backed by D177 locale snapshots.
-#[unsafe(no_mangle)]
-pub extern "C" fn _configthreadlocale(kind: i32) -> i32 {
-    crate::locale::configure(kind)
-}
-
 // --------------------------------------------------------- onexit tables
 
 /// ucrtbase's own `_onexit_table_t`s ([`OnexitTable`]: first, last, end),

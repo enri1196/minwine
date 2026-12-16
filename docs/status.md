@@ -1261,6 +1261,15 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   a refused `%n` goes to the OS handler, and `_set_printf_count_output` is
   shared. `_o__set_abort_behavior`, `_o__endthread` and
   `_o__configthreadlocale` are still missing.
+- The last three M11 OS-mode twins, from native run 49664228817 (D891):
+  `_o__set_abort_behavior` (an alias: both states set one abort
+  behaviour), `_o__endthread` and `_o__endthreadex` (they end the thread
+  and close no handle; `_o__endthreadex` was an alias) and
+  `_o__configthreadlocale` (the OS state's own per-thread locale mode,
+  under which `_o_setlocale` changes only the thread's OS locale). Two
+  plain fixes: `_endthreadex` closes a `_beginthread` thread's handle, and
+  buffered streams reach their files at ucrtbase's detach after `_exit`,
+  `_Exit`, `quick_exit` and `_o__exit` too, as after `ExitProcess`.
 - `imagehlp.dll` (M11, D884), a guest DLL with the attribute certificate
   table functions: `ImageEnumerateCertificates` (count and indices per
   type filter), `ImageGetCertificateHeader` and `ImageGetCertificateData`

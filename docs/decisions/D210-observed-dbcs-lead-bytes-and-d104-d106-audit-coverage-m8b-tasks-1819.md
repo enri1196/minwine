@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-06
 - **Milestone:** M8b
-- **Amended by:** —
+- **Amended by:** D891
 - **Superseded by:** —
 
 Recorded 2026-11-06. User-authorized implementation/test closure, no commit,

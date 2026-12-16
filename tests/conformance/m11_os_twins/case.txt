@@ -1,4 +1,4 @@
-# M11, D154, D886 to D890 (tests/guest-progs/m11_os_twins.c): the OS-mode
+# M11, D154, D886 to D891 (tests/guest-progs/m11_os_twins.c): the OS-mode
 # twins of D887's K1 (aliases) and K2 (adapters over the plain function's
 # core) classes, less the 28 the native run of m11_os_twins_probe moved to
 # the locale class, and the twins whose state that run (GitHub run
@@ -41,6 +41,17 @@
 # _o__invalid_parameter_noinfo_noreturn and the exit, abort, raise and
 # terminate twins run in children,
 # checked by exit code and marker files against run 49624938243's child lines.
+# Then (D891) native run r2 of m11_os_twins_probe2 (GitHub run
+# 49664228817, docs/m11-evidence/os-twins/run-49664228817/): the one abort
+# behaviour both _set_abort_behavior and its alias set (abort-*, queries
+# only), and in children the last setter deciding abort's and _o_abort's
+# exit code (child-*abort-*); _o__endthread and _o__endthreadex closing no
+# thread handle where the plain functions close a _beginthread one
+# (endthread-*); the OS state's own _configthreadlocale mode on worker
+# threads (threadlocale-*, en-US and .1252 standing in for de-DE and
+# fr-FR); and the flush at ucrtbase's detach after _o__exit, _exit, _Exit,
+# quick_exit and ExitProcess (child-fl-*). _o_signal, _o__Exit and
+# _o_quick_exit stay absent.
 # Self-checking (D49): Wine is not the reference for the OS state; FAIL
 # lines name the twin and the check.
 exe = m11_os_twins.exe

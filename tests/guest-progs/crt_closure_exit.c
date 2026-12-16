@@ -1,7 +1,11 @@
 // level: kernel32-only
 // link: crt_closure_watch
 // cflags: -ffreestanding -fno-builtin
-// D104/D210/D49: documented exit cleanup and LIFO contracts, no native run.
+// D104/D210/D49: documented exit cleanup and LIFO contracts. D891 (native
+// run r2 49664228817, child-fl-*): every path that reaches ExitProcess has
+// its streams flushed at ucrtbase's detach, so the observer sees the 8
+// buffered bytes after _exit, _Exit and quick_exit too (observed), and after
+// _c_exit and a no-report-fault abort (inferred: both end in ExitProcess).
 // No CRT startup: each mode calls ucrtbase's exports directly, avoiding
 // mingw's startup exit tables or statically linked exit wrappers.
 #include "k32.h"
@@ -102,7 +106,7 @@ void entry(void) {
     }
     if(same(mode,"c_exit")) {
         vfn f=GET(vfn,"_c_exit");expect(f!=NULL);if(!f)ExitProcess(1);
-        f();closure_watch_expect(0,0);ExitProcess(0);
+        f();closure_watch_expect(8,0);ExitProcess(0);
     }
     if(same(mode,"abort")) {
         unsigned (__cdecl *flags)(unsigned,unsigned)=GET(unsigned (__cdecl *)(unsigned,unsigned),"_set_abort_behavior");
@@ -110,11 +114,11 @@ void entry(void) {
         vfn f=GET(vfn,"abort");expect(flags&&sig&&f);if(!flags||!sig||!f)ExitProcess(1);
         unsigned old=flags(0,3);expect((flags(1,1)&3)==0);
         expect((flags(0,1)&3)==1);flags(old&~2u,3);
-        sig(22,(void *)aborted);closure_watch_expect(0,5);f();
+        sig(22,(void *)aborted);closure_watch_expect(8,5);f();
     } else {
         const char *name=same(mode,"quick_exit")?"quick_exit":same(mode,"_exit")?"_exit":same(mode,"_Exit")?"_Exit":"exit";
         void (__cdecl *f)(int)=GET(void (__cdecl *)(int),name);expect(f!=NULL);if(!f)ExitProcess(1);
-        closure_watch_expect(same(mode,"exit")?8:0,same(mode,"exit")?21:same(mode,"quick_exit")?43:0);
+        closure_watch_expect(8,same(mode,"exit")?21:same(mode,"quick_exit")?43:0);
         f(0);
     }
     expect(0);ExitProcess(1);

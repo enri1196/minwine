@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-878 entries: 867 active, 11 superseded.
+879 entries: 868 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -128,7 +128,7 @@ is in `claude.md`, section "Decisions".
 | D101 | Wine and GE-Proton pins, the Proton launch, and the bench-results branch (M8a) | active | M8a | — | — | [D101-wine-and-ge-proton-pins-the-proton-launch-and-the-bench-results-branch-m8a.md](D101-wine-and-ge-proton-pins-the-proton-launch-and-the-bench-results-branch-m8a.md) |
 | D102 | The installed znver4 Wine build is the Wine reference (from M8b) | active | — | — | — | [D102-the-installed-znver4-wine-build-is-the-wine-reference-from-m8b.md](D102-the-installed-znver4-wine-build-is-the-wine-reference-from-m8b.md) |
 | D103 | The C runtime: crates, imports, exports and API set resolution (M8b) | active | M8b | — | — | [D103-the-c-runtime-crates-imports-exports-and-api-set-resolution-m8b.md](D103-the-c-runtime-crates-imports-exports-and-api-set-resolution-m8b.md) |
-| D104 | UCRT process state: startup, exit, threads, heap and errors (M8b) | active | M8b | — | — | [D104-ucrt-process-state-startup-exit-threads-heap-and-errors-m8b.md](D104-ucrt-process-state-startup-exit-threads-heap-and-errors-m8b.md) |
+| D104 | UCRT process state: startup, exit, threads, heap and errors (M8b) | active | M8b | D891 | — | [D104-ucrt-process-state-startup-exit-threads-heap-and-errors-m8b.md](D104-ucrt-process-state-startup-exit-threads-heap-and-errors-m8b.md) |
 | D105 | UCRT low-level I/O and streams (M8b) | active | M8b | — | — | [D105-ucrt-low-level-io-and-streams-m8b.md](D105-ucrt-low-level-io-and-streams-m8b.md) |
 | D106 | printf, scanf and floating-point formatting (M8b) | active | M8b | D312 | — | [D106-printf-scanf-and-floating-point-formatting-m8b.md](D106-printf-scanf-and-floating-point-formatting-m8b.md) |
 | D107 | M8b scope answers: math, locales, msvcrt.dll, the corpus (M8b) | active | M8b | — | — | [D107-m8b-scope-answers-math-locales-msvcrtdll-the-corpus-m8b.md](D107-m8b-scope-answers-math-locales-msvcrtdll-the-corpus-m8b.md) |
@@ -202,7 +202,7 @@ is in `claude.md`, section "Decisions".
 | D175 | Corrected mapping probe and one Server 2025 workflow | active | — | — | — | [D175-corrected-mapping-probe-and-one-server-2025-workflow.md](D175-corrected-mapping-probe-and-one-server-2025-workflow.md) |
 | D176 | Applying the approved Windows mapping amendments (M8b Task 17) | active | M8b | — | — | [D176-applying-the-approved-windows-mapping-amendments-m8b-task-17.md](D176-applying-the-approved-windows-mapping-amendments-m8b-task-17.md) |
 | D177 | Retained locale, classification and UTC clock subset (M8b Task 18) | active | M8b | D192, D206 | — | [D177-retained-locale-classification-and-utc-clock-subset-m8b-task-18.md](D177-retained-locale-classification-and-utc-clock-subset-m8b-task-18.md) |
-| D178 | Task 19's reached corpus blockers: what is implemented and what is a scope conflict (M8b Task 19) | active | M8b | D204 | — | [D178-task-19s-reached-corpus-blockers-what-is-implemented-and-what-is-a-scope-conflict-m8b-task-19.md](D178-task-19s-reached-corpus-blockers-what-is-implemented-and-what-is-a-scope-conflict-m8b-task-19.md) |
+| D178 | Task 19's reached corpus blockers: what is implemented and what is a scope conflict (M8b Task 19) | active | M8b | D204, D891 | — | [D178-task-19s-reached-corpus-blockers-what-is-implemented-and-what-is-a-scope-conflict-m8b-task-19.md](D178-task-19s-reached-corpus-blockers-what-is-implemented-and-what-is-a-scope-conflict-m8b-task-19.md) |
 | D179 | Scope conflicts and three later blockers tagged, cheap blockers implemented (M8b Task 19 follow-up) | active | M8b | D302, D327, D445, D742, D747 | — | [D179-scope-conflicts-and-three-later-blockers-tagged-cheap-blockers-implemented-m8b-task-19-follow-up.md](D179-scope-conflicts-and-three-later-blockers-tagged-cheap-blockers-implemented-m8b-task-19-follow-up.md) |
 | D180 | The printf fprintf-to-file throughput workload (M8b Task 20) | active | M8b | — | — | [D180-the-printf-fprintf-to-file-throughput-workload-m8b-task-20.md](D180-the-printf-fprintf-to-file-throughput-workload-m8b-task-20.md) |
 | D181 | Approved Task 21 scope reconciliation and retained missing APIs (M8b) | active | M8b | D767, D768 | — | [D181-approved-task-21-scope-reconciliation-and-retained-missing-apis-m8b.md](D181-approved-task-21-scope-reconciliation-and-retained-missing-apis-m8b.md) |
@@ -234,7 +234,7 @@ is in `claude.md`, section "Decisions".
 | D207 | Locale probe records wcsxfrm keys for a sample set (M8b Task 18) | active | M8b | — | — | [D207-locale-probe-records-wcsxfrm-keys-for-a-sample-set-m8b-task-18.md](D207-locale-probe-records-wcsxfrm-keys-for-a-sample-set-m8b-task-18.md) |
 | D208 | Task 14 collided-action progress and direct streambuf coverage | active | — | — | — | [D208-task-14-collided-action-progress-and-direct-streambuf-coverage.md](D208-task-14-collided-action-progress-and-direct-streambuf-coverage.md) |
 | D209 | Closure policy and per-item decisions for M8b (user-approved 2026-11-06) | active | — | — | — | [D209-closure-policy-and-per-item-decisions-for-m8b-user-approved-2026-11-06.md](D209-closure-policy-and-per-item-decisions-for-m8b-user-approved-2026-11-06.md) |
-| D210 | Observed DBCS lead bytes and D104-D106 audit coverage (M8b Tasks 18/19) | active | M8b | — | — | [D210-observed-dbcs-lead-bytes-and-d104-d106-audit-coverage-m8b-tasks-1819.md](D210-observed-dbcs-lead-bytes-and-d104-d106-audit-coverage-m8b-tasks-1819.md) |
+| D210 | Observed DBCS lead bytes and D104-D106 audit coverage (M8b Tasks 18/19) | active | M8b | D891 | — | [D210-observed-dbcs-lead-bytes-and-d104-d106-audit-coverage-m8b-tasks-1819.md](D210-observed-dbcs-lead-bytes-and-d104-d106-audit-coverage-m8b-tasks-1819.md) |
 | D211 | Close Task 19 contracts and prepare observed XFRM data (M8b) | active | M8b | — | — | [D211-close-task-19-contracts-and-prepare-observed-xfrm-data-m8b.md](D211-close-task-19-contracts-and-prepare-observed-xfrm-data-m8b.md) |
 | D212 | Full Windows wcsxfrm evidence; STOP on incompatible collation data (M8b Task 18) | superseded | M8b | — | D214 | [D212-full-windows-wcsxfrm-evidence-stop-on-incompatible-collation-data-m8b-task-18.md](archive/D212-full-windows-wcsxfrm-evidence-stop-on-incompatible-collation-data-m8b-task-18.md) |
 | D213 | Locale probe adds CompareStringW pairs and a per-unit wcsxfrm sweep (M8b Task 18) | active | M8b | — | — | [D213-locale-probe-adds-comparestringw-pairs-and-a-per-unit-wcsxfrm-sweep-m8b-task-18.md](D213-locale-probe-adds-comparestringw-pairs-and-a-per-unit-wcsxfrm-sweep-m8b-task-18.md) |
@@ -900,8 +900,9 @@ is in `claude.md`, section "Decisions".
 | D885 | The MSI reader uses the msi and cfb crates; cabinets stay on zune-inflate | active | M11 | — | — | [D885-msi-reader-crates.md](D885-msi-reader-crates.md) |
 | D886 | M11: the OS-mode on-exit twins `_o__initialize_onexit_table` and `_o__register_onexit_function` | active | M11 | D888 | — | [D886-m11-the-os-mode-onexit-twins-initialize-onexit-table-and-register-onexit-function.md](D886-m11-the-os-mode-onexit-twins-initialize-onexit-table-and-register-onexit-function.md) |
 | D887 | M11: the OS-mode twins of existing ucrtbase functions in five classes | active | M11 | D888 | — | [D887-m11-the-os-mode-twins-of-existing-ucrtbase-functions-in-five-classes.md](D887-m11-the-os-mode-twins-of-existing-ucrtbase-functions-in-five-classes.md) |
-| D888 | M11: native run r1 of the OS-twins probe applied (amends D674, D886, D887) | active | M11 | D889, D890 | — | [D888-m11-native-run-r1-of-the-os-twins-probe-applied.md](D888-m11-native-run-r1-of-the-os-twins-probe-applied.md) |
-| D889 | M11: the OS CRT state's locale, and the "C" locale's wide case mapping (amends D888) | active | M11 | — | — | [D889-m11-the-os-crt-locale-and-the-c-locale-wide-case-mapping.md](D889-m11-the-os-crt-locale-and-the-c-locale-wide-case-mapping.md) |
-| D890 | M11: the rest of slice 2 of the OS twins: the multibyte code page, one internal mbstate_t, and the readers of the OS locale (amends D435, D888) | active | M11 | — | — | [D890-m11-the-rest-of-slice-2-of-the-os-twins.md](D890-m11-the-rest-of-slice-2-of-the-os-twins.md) |
+| D888 | M11: native run r1 of the OS-twins probe applied (amends D674, D886, D887) | active | M11 | D889, D890, D891 | — | [D888-m11-native-run-r1-of-the-os-twins-probe-applied.md](D888-m11-native-run-r1-of-the-os-twins-probe-applied.md) |
+| D889 | M11: the OS CRT state's locale, and the "C" locale's wide case mapping (amends D888) | active | M11 | D891 | — | [D889-m11-the-os-crt-locale-and-the-c-locale-wide-case-mapping.md](D889-m11-the-os-crt-locale-and-the-c-locale-wide-case-mapping.md) |
+| D890 | M11: the rest of slice 2 of the OS twins: the multibyte code page, one internal mbstate_t, and the readers of the OS locale (amends D435, D888) | active | M11 | D891 | — | [D890-m11-the-rest-of-slice-2-of-the-os-twins.md](D890-m11-the-rest-of-slice-2-of-the-os-twins.md) |
+| D891 | M11: native run r2 of the OS-twins probe applied (amends D104, D178, D210, D888, D889, D890) | active | M11 | — | — | [D891-m11-native-run-r2-of-the-os-twins-probe-applied.md](D891-m11-native-run-r2-of-the-os-twins-probe-applied.md) |
 
 <!-- index:end -->

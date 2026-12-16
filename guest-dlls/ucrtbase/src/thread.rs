@@ -8,7 +8,10 @@
 //! (`_beginthreadex`) or `_endthread` (`_beginthread`), which closes the
 //! thread's handle, as Microsoft documents ("_beginthread, _beginthreadex").
 //! The `_o_` twins report their own failures in the OS CRT state (D154,
-//! D887); the thread itself runs the same start routine.
+//! D887); the thread itself runs the same start routine. The plain
+//! `_endthread` and `_endthreadex` close a `_beginthread` thread's handle
+//! (either `_beginthread`'s); `_o__endthread` and `_o__endthreadex` never
+//! close it (D891, native run r2 `endthread-*`).
 
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
@@ -115,10 +118,32 @@ fn beginthreadex_in(
     h
 }
 
-/// `void _endthreadex(unsigned retval)`
+/// The end of the calling thread with `code`; `close` closes the handle of
+/// a thread `_beginthread` (or its twin) made first, as the plain functions
+/// do. Called from another kind of thread it just ends the thread (r2
+/// `endthread-btx-*`, `endthread-ct-*`: nothing closed).
+fn end_thread(code: u32, close: bool) -> ! {
+    let slot = field!(errno::ptd(), Ptd.thread_handle);
+    let h = slot.read();
+    if close && h != 0 {
+        slot.write(0);
+        CloseHandle(h);
+    }
+    ExitThread(code)
+}
+
+/// `void _endthreadex(unsigned retval)`: closes a `_beginthread` thread's
+/// handle too (D891, r2 `endthread-bt-plain-endx handle-closed=yes`).
 #[unsafe(no_mangle)]
 pub extern "C" fn _endthreadex(code: u32) -> ! {
-    ExitThread(code)
+    end_thread(code, true)
+}
+
+/// `_endthreadex`'s OS-mode twin: ends the thread with `code` and leaves
+/// every handle open (D891, r2 `endthread-bt-twin-endx handle-closed=no`).
+#[unsafe(no_mangle)]
+pub extern "C" fn _o__endthreadex(code: u32) -> ! {
+    end_thread(code, false)
 }
 
 /// `uintptr_t _beginthread(void (__cdecl *start)(void *), unsigned
@@ -167,11 +192,13 @@ fn beginthread_in(st: State, start: u64, stack_size: u32, arg: u64) -> u64 {
 /// closed first. Called from another kind of thread it just ends the thread.
 #[unsafe(no_mangle)]
 pub extern "C" fn _endthread() -> ! {
-    let slot = field!(errno::ptd(), Ptd.thread_handle);
-    let h = slot.read();
-    if h != 0 {
-        slot.write(0);
-        CloseHandle(h);
-    }
-    ExitThread(0)
+    end_thread(0, true)
+}
+
+/// `_endthread`'s OS-mode twin: ends the thread with code 0 and leaves its
+/// handle open, for a thread either `_beginthread` made too (D891, r2
+/// `endthread-bt-twin-end`, `endthread-obt-twin-end`: handle-closed=no).
+#[unsafe(no_mangle)]
+pub extern "C" fn _o__endthread() -> ! {
+    end_thread(0, false)
 }

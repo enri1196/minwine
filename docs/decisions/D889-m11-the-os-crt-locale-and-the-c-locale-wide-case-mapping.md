@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-15
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D891
 - **Superseded by:** —
 
 **Decision.** In "C" (`LC_CTYPE`), `towlower` and `towupper` map only A to

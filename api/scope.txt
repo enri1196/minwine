@@ -478,7 +478,7 @@ plan ucrtbase.dll|api-ms-win-crt-*.dll _o__flushall|_o_fclose|_o__fcloseall|_o_e
 # and handler of the heap family, rand, the strtok and wcstok positions,
 # the gmtime and asctime buffers, the terminate handler, the signal table,
 # _fmode). _o_strerror is an alias (constant texts). _o__set_abort_behavior
-# stays later (unsettled); the narrow-name opens are D890's, below.
+# was left later (unsettled, D891's below); the narrow-name opens are D890's, below.
 plan ucrtbase.dll|api-ms-win-crt-*.dll _o__set_new_handler|_o__set_new_mode|_o__callnewh|_o_malloc|_o_calloc|_o_realloc|_o__malloc_base|_o__calloc_base M11
 plan ucrtbase.dll|api-ms-win-crt-*.dll _o__realloc_base|_o__recalloc|_o__aligned_malloc|_o__aligned_realloc|_o__aligned_recalloc|_o__aligned_offset_malloc|_o__aligned_offset_realloc|_o__aligned_offset_recalloc M11
 plan ucrtbase.dll|api-ms-win-crt-*.dll _o_rand|_o_srand|_o_strtok|_o_wcstok|_o_asctime|_o__wasctime|_o__gmtime64|_o_strerror M11
@@ -497,8 +497,8 @@ plan ucrtbase.dll|api-ms-win-crt-*.dll _o___tzname|_o__localtime64|_o__localtime
 # locale-*). _o_strcoll keeps its M10 line above; it is now a twin, not an
 # alias. _o__strlwr and _o__strupr are exported too but keep their later
 # lines below: the M9 ledger owns them under T46, whose rule cannot take an
-# M11 target. _o__configthreadlocale stays later (r1 does not show whether the OS
-# state has its own per-thread mode, D889); the mbcs code page, mbstate_t
+# M11 target. _o__configthreadlocale was left later (r1 does not show whether the OS
+# state has its own per-thread mode, D889; D891's below); the mbcs code page, mbstate_t
 # and the readers over them are D890's, below.
 plan ucrtbase.dll|api-ms-win-crt-*.dll _o_setlocale|_o_localeconv|_o____lc_codepage_func|_o____lc_locale_name_func|_o____mb_cur_max_func|_o___pctype_func|_o_isalnum|_o_isalpha M11
 plan ucrtbase.dll|api-ms-win-crt-*.dll _o_isblank|_o_iscntrl|_o_isdigit|_o_isgraph|_o_islower|_o_isprint|_o_ispunct|_o_isspace M11
@@ -514,7 +514,7 @@ plan ucrtbase.dll|api-ms-win-crt-*.dll _o_wcstombs_s|_o_wcrtomb|_o_wcsrtombs M11
 # _mbs* twins over it, mbrtowc and mbrlen (one internal mbstate_t with the
 # plain functions), printf and scanf, the wide streams, the narrow-name file
 # calls and opens, strftime and narrow argv. _o__set_abort_behavior,
-# _o__endthread and _o__configthreadlocale stay later (unsettled, D888, D889).
+# _o__endthread and _o__configthreadlocale were left later (D888, D889): D891's.
 # _o__ismbblead is exported too but keeps its later line below: the M9
 # ledger owns it under T46, whose rule cannot take an M11 target.
 plan ucrtbase.dll|api-ms-win-crt-*.dll _setmbcp|_getmbcp|_o__setmbcp|_o__getmbcp|_o__mbschr|_o__mbsnbcpy|_o__mbsspn M11
@@ -525,6 +525,12 @@ plan ucrtbase.dll|api-ms-win-crt-*.dll _o___stdio_common_vswprintf_p|_o___stdio_
 plan ucrtbase.dll|api-ms-win-crt-*.dll _o_fputws|_o_fgetws|_o_fopen|_o_fopen_s|_o__fsopen|_o_freopen|_o_freopen_s|_o__sopen_s M11
 plan ucrtbase.dll|api-ms-win-crt-*.dll _o__access|_o__chmod|_o__findfirst64i32|_o__findnext64i32|_o__fullpath|_o__mkdir|_o__mktemp_s|_o_remove M11
 plan ucrtbase.dll|api-ms-win-crt-*.dll _o__stat64|_o__unlink|_o__utime64|_o_strftime|_o__configure_narrow_argv M11
+#
+# D891: native run r2 49664228817 settles the last three: the one abort
+# behaviour (an alias), _o__endthread (no handle closed) and the OS state's
+# own per-thread locale mode. The M9 ledger's owner for all three is POST,
+# so their later lines go.
+plan ucrtbase.dll|api-ms-win-crt-*.dll _o__set_abort_behavior|_o__endthread|_o__configthreadlocale M11
 
 # ------------------------------------------------------- M11 three games: wininet and winhttp
 # D835: wininet's HTTP client (a target program Part I's W forms, target
@@ -1766,7 +1772,6 @@ plan ucrtbase.dll _o__atoll_l later
 plan ucrtbase.dll _o__chdir later
 plan ucrtbase.dll _o__chdrive later
 plan ucrtbase.dll _o__chsize later
-plan ucrtbase.dll _o__configthreadlocale later
 plan ucrtbase.dll _o__creat later
 plan ucrtbase.dll _o__create_locale later
 plan ucrtbase.dll _o__ctime32_s later
@@ -1774,7 +1779,6 @@ plan ucrtbase.dll _o__ctime64_s later
 plan ucrtbase.dll _o__difftime32 later
 plan ucrtbase.dll _o__ecvt later
 plan ucrtbase.dll _o__ecvt_s later
-plan ucrtbase.dll _o__endthread later
 plan ucrtbase.dll _o__eof later
 plan ucrtbase.dll _o__fclose_nolock later
 plan ucrtbase.dll _o__fcvt later
@@ -2036,7 +2040,6 @@ plan ucrtbase.dll _o__rmdir later
 plan ucrtbase.dll _o__rmtmp later
 plan ucrtbase.dll _o__searchenv later
 plan ucrtbase.dll _o__searchenv_s later
-plan ucrtbase.dll _o__set_abort_behavior later
 plan ucrtbase.dll _o__seterrormode later
 plan ucrtbase.dll _o__setsystime later
 plan ucrtbase.dll _o__sleep later

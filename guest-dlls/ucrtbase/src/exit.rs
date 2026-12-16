@@ -3,14 +3,17 @@
 //! - `exit`: the exe's TLS destructor callback, the `atexit` table (last
 //!   in, first out), every stream flushed, then `ExitProcess`;
 //! - `_cexit`: the same cleanup without exiting; `_c_exit`: neither;
-//! - `_exit`/`_Exit`: no cleanup and no flush, not even at the DLL detach
-//!   `ExitProcess` causes;
+//! - `_exit`/`_Exit`: no cleanup;
 //! - `quick_exit`: the `at_quick_exit` table, then as `_exit`;
 //! - `abort`: `SIGABRT`'s handler, then, by `_set_abort_behavior`'s
 //!   default, the report-fault path, which is a fast fail since Windows 8.
 //!
-//! The C termination runs once; a second `exit` (from an `atexit`
-//! function, or another thread) goes straight to `ExitProcess`.
+//! Every path that reaches `ExitProcess` has its streams flushed at
+//! ucrtbase's process detach, cleanup or not (D891, native run r2
+//! `child-fl-*`: `_exit`, `_o__exit`, `_Exit`, `quick_exit` and a bare
+//! `ExitProcess` flush, `TerminateProcess` does not). The C termination runs
+//! once; a second `exit` (from an `atexit` function, or another thread) goes
+//! straight to `ExitProcess`.
 
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
@@ -25,11 +28,12 @@ use crate::{signal, stdio};
 /// `CRITICAL_SECTION` guarding the onexit tables and the termination.
 static LOCK: CriticalSectionStorage = CriticalSectionStorage::new();
 static TERMINATED: AtomicBool = AtomicBool::new(false);
-/// Set by the paths that must not flush at DLL detach.
-static NO_FLUSH: AtomicBool = AtomicBool::new(false);
 
 /// `_WRITE_ABORT_MSG`, `_CALL_REPORTFAULT`.
 const CALL_REPORTFAULT: u32 = 2;
+/// The one abort behaviour of both CRT states (D891, r2 `abort-*`:
+/// `_set_abort_behavior` and `_o__set_abort_behavior` read and change one
+/// value; the twin is an alias).
 static ABORT_BEHAVIOR: AtomicU32 = AtomicU32::new(CALL_REPORTFAULT);
 /// `FAST_FAIL_FATAL_APP_EXIT`.
 const FAST_FAIL_FATAL_APP_EXIT: u32 = 7;
@@ -48,11 +52,6 @@ pub fn lock() {
 
 pub fn unlock() {
     RtlLeaveCriticalSection(lock_addr());
-}
-
-/// Whether the DLL detach should still flush the streams.
-pub fn flush_at_detach() -> bool {
-    !NO_FLUSH.load(Ordering::Acquire)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -96,9 +95,6 @@ fn end(code: i32, cleanup: Cleanup) -> ! {
 }
 
 fn end_in(st: State, code: i32, cleanup: Cleanup) -> ! {
-    if cleanup != Cleanup::Full {
-        NO_FLUSH.store(true, Ordering::Release);
-    }
     terminate_c_in(st, cleanup);
     ExitProcess(code as u32);
     crate::ptr::fastfail(FAST_FAIL_FATAL_APP_EXIT)
@@ -150,7 +146,6 @@ pub extern "C" fn _o__cexit() {
 /// `void _c_exit(void)`
 #[unsafe(no_mangle)]
 pub extern "C" fn _c_exit() {
-    NO_FLUSH.store(true, Ordering::Release);
     terminate_c(Cleanup::None);
 }
 
@@ -168,8 +163,8 @@ pub extern "C" fn _set_abort_behavior(flags: u32, mask: u32) -> u32 {
 }
 
 /// `abort` in `st`: `st`'s `SIGABRT` handler, then the one abort
-/// behaviour (`_set_abort_behavior` has no twin: whether the OS state has
-/// its own is unsettled, D888).
+/// behaviour both states set (D891, r2 `child-oabort-*`, `child-abort-*`:
+/// the last setter's value decides between the fast fail and code 3).
 pub fn abort_in(st: State) -> ! {
     signal::raise_abort_in(st);
     if ABORT_BEHAVIOR.load(Ordering::Relaxed) & CALL_REPORTFAULT != 0 {

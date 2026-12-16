@@ -3474,7 +3474,7 @@ api-ms-win-crt-private-l1-1-0.dll	_o__chsize	core	later	missing	POST	post-M9	tie
 api-ms-win-crt-private-l1-1-0.dll	_o__chsize_s	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__close	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__commit	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-private-l1-1-0.dll	_o__configthreadlocale	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-crt-private-l1-1-0.dll	_o__configthreadlocale	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__configure_narrow_argv	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__configure_wide_argv	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__controlfp_s	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -3504,7 +3504,7 @@ api-ms-win-crt-private-l1-1-0.dll	_o__dup2	core	M11	partial	POST	post-M9	tier-de
 api-ms-win-crt-private-l1-1-0.dll	_o__dupenv_s	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__ecvt	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__ecvt_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-private-l1-1-0.dll	_o__endthread	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-crt-private-l1-1-0.dll	_o__endthread	core	M11	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__endthreadex	core	M11	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__eof	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__errno	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -3918,7 +3918,7 @@ api-ms-win-crt-private-l1-1-0.dll	_o__searchenv	core	later	missing	POST	post-M9	
 api-ms-win-crt-private-l1-1-0.dll	_o__searchenv_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__seh_filter_dll	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__seh_filter_exe	core	M11	implemented	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-crt-private-l1-1-0.dll	_o__set_abort_behavior	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-crt-private-l1-1-0.dll	_o__set_abort_behavior	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__set_app_type	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__set_doserrno	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-crt-private-l1-1-0.dll	_o__set_errno	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -21371,7 +21371,7 @@ ucrtbase.dll	_o__chsize	core	later	missing	POST	post-M9	tier-default-post-m9	pos
 ucrtbase.dll	_o__chsize_s	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__close	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__commit	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	_o__configthreadlocale	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ucrtbase.dll	_o__configthreadlocale	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__configure_narrow_argv	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__configure_wide_argv	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__controlfp_s	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -21401,7 +21401,7 @@ ucrtbase.dll	_o__dup2	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tr
 ucrtbase.dll	_o__dupenv_s	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__ecvt	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__ecvt_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	_o__endthread	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ucrtbase.dll	_o__endthread	core	M11	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__endthreadex	core	M11	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__eof	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__errno	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -21815,7 +21815,7 @@ ucrtbase.dll	_o__searchenv	core	later	missing	POST	post-M9	tier-default-post-m9	
 ucrtbase.dll	_o__searchenv_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__seh_filter_dll	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__seh_filter_exe	core	M11	implemented	POST	post-M9	tier-default-post-m9	post-tracked
-ucrtbase.dll	_o__set_abort_behavior	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ucrtbase.dll	_o__set_abort_behavior	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__set_app_type	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__set_doserrno	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ucrtbase.dll	_o__set_errno	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked

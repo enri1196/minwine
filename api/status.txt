@@ -2078,7 +2078,7 @@ ucrtbase.dll _set_new_handler tested tests=conformance:crt_corpus19_windows,conf
 ucrtbase.dll _query_new_handler implemented
 ucrtbase.dll _callnewh tested tests=conformance:crt_corpus19,conformance:crt_corpus19_windows,conformance:crt_closure_new_handler
 ucrtbase.dll _beginthreadex partial tests=conformance:crt_corpus19 # D178: no module reference on the start routine
-ucrtbase.dll _endthreadex implemented
+ucrtbase.dll _endthreadex implemented tests=conformance:m11_os_twins # D891: closes a _beginthread thread's handle too (r2 endthread-bt-plain-endx)
 ucrtbase.dll _beginthread partial tests=conformance:crt_corpus19 # D178: no module reference on the start routine
 ucrtbase.dll _endthread implemented # D178: closes a _beginthread thread handle
 ucrtbase.dll rand tested tests=conformance:crt_corpus19,crt::sort
@@ -3728,7 +3728,7 @@ ucrtbase.dll _o__tolower                              implemented tests=conforma
 ucrtbase.dll _o__toupper                              implemented tests=conformance:m11_os_twins   # alias (D887 K1); as _toupper
 ucrtbase.dll _o_wcscpy                                implemented tests=conformance:m11_os_twins   # alias (D887 K1); as wcscpy
 ucrtbase.dll _o__seh_filter_dll                       partial  tests=conformance:m11_os_twins   # alias (D887 K1); as _seh_filter_dll, with its gaps
-ucrtbase.dll _o__endthreadex                          implemented tests=conformance:m11_os_twins   # alias (D887 K1); as _endthreadex
+ucrtbase.dll _o__endthreadex                          implemented tests=conformance:m11_os_twins   # OS CRT state (D891): ends the thread with its argument and closes no handle (r2 endthread-*-twin-endx); was an alias (D887 K1)
 ucrtbase.dll _o_atoi                                  tested   tests=conformance:m11_os_twins   # OS CRT state (D154, D887 K2); as atoi
 ucrtbase.dll _o__atoi64                               implemented tests=conformance:m11_os_twins   # OS CRT state (D154, D887 K2); as _atoi64
 ucrtbase.dll _o_atol                                  implemented tests=conformance:m11_os_twins   # OS CRT state (D154, D887 K2); as atol
@@ -5713,3 +5713,8 @@ msvcp140.dll ?setiosflags@std@@YA?AU?$_Smanip@H@1@H@Z tested   tests=conformance
 # derived from its drive letter (rtl::volume).
 kernelbase.dll GetVolumeNameForVolumeMountPointW   partial  tests=conformance:m11_volume_names,rtl::volume   # \\?\Volume{GUID}\ of C: or Z: for X:\, \\?\X:\ or the GUID path (D882); no mounted folders: an existing folder ERROR_NOT_A_REPARSE_POINT, a missing one its open error; Learn gives no codes: NULL ERROR_INVALID_PARAMETER, no trailing backslash ERROR_INVALID_NAME, under 50 units ERROR_FILENAME_EXCED_RANGE (all inferred) (D882)
 kernelbase.dll GetVolumePathNamesForVolumeNameW    partial  tests=conformance:m11_volume_names,rtl::volume   # the volume's one drive path, X:\, as a double-NUL list of 5 units; short buffer ERROR_MORE_DATA and the size needed, success the units copied (Learn); whole strings kept in a short buffer, unknown GUID ERROR_FILE_NOT_FOUND, other string ERROR_INVALID_NAME, NULL ERROR_INVALID_PARAMETER (inferred) (D882)
+# M11 (D891): native run r2 49664228817 of m11_os_twins_probe2 settles the
+# last three OS-mode twins.
+ucrtbase.dll _o__set_abort_behavior                  tested   tests=conformance:m11_os_twins   # alias (D891): one abort behaviour for both states (r2 abort-*, child-*abort-*); as _set_abort_behavior
+ucrtbase.dll _o__endthread                           implemented tests=conformance:m11_os_twins   # OS CRT state (D891): ends the thread with 0 and closes no handle, also a _beginthread one's (r2 endthread-*-twin-end); as _endthread otherwise
+ucrtbase.dll _o__configthreadlocale                  partial  tests=conformance:m11_os_twins   # OS CRT state (D891): the OS state's own per-thread mode and locale (r2 threadlocale-*); as _configthreadlocale

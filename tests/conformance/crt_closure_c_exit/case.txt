@@ -1,4 +1,5 @@
 # D104/D210/D49: independent detach observer checks bytes and callback sequence.
+# D891 (inferred from run r2 49664228817): the buffered bytes reach the file at ucrtbase's detach.
 # Abort mode checks SIGABRT and cleared-reportfault effects; not native default-abort evidence.
 exe = crt_closure_exit.exe
 args = c_exit

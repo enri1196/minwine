@@ -238,6 +238,8 @@ static const char *const NAMES[] = {
     "putwc", "getwc", "fgetwc", "ungetwc", "fputws", "fgetws", "fopen", "fopen_s", "_fsopen", "freopen", "freopen_s",
     "_sopen_s", "_access", "_chmod", "_findfirst64i32", "_findnext64i32", "_fullpath", "_mkdir", "_mktemp_s", "remove",
     "_stat64", "_unlink", "_utime64", "strftime", "wcsftime", "_configure_narrow_argv",
+    // D891: native run r2 of m11_os_twins_probe2
+    "_set_abort_behavior", "_endthread", "_configthreadlocale",
 };
 
 static int resolve_all(void) {
@@ -2598,6 +2600,260 @@ typedef int (*AtexitFn)(void (*)(void));
 
 static const char *child_role;
 
+// ------------------------------------------------------------- D891 (r2)
+
+typedef unsigned (*AbortBeh)(unsigned, unsigned);
+typedef void (*EndFn)(void);
+typedef void (*EndxFn)(unsigned);
+
+// r2 abort-*: one abort behaviour both states read and set. Queries only:
+// nothing aborts in this process; the exit codes are the children's.
+static void abort_behavior(void) {
+    AbortBeh pab = P(AbortBeh, _set_abort_behavior), oab = O(AbortBeh, _set_abort_behavior);
+    unsigned a0 = pab(0, 0), o0 = oab(0, 0);
+    // r2 abort-app-initial 0x2, abort-os-initial 0x2.
+    check("shared", "abort.initial", a0 == _CALL_REPORTFAULT && o0 == _CALL_REPORTFAULT);
+    // r2 abort-app-clear-reportfault-returns 0x2, abort-app-after-app-clear
+    // 0x0, abort-os-after-app-clear 0x0.
+    check("shared", "abort.app-clear", pab(0, _CALL_REPORTFAULT) == 2 && pab(0, 0) == 0 && oab(0, 0) == 0);
+    pab(a0, ~0u);
+    // r2 abort-app-after-app-set-msg 0x3, abort-os-after-app-set-msg 0x3.
+    pab(_WRITE_ABORT_MSG, _WRITE_ABORT_MSG);
+    check("shared", "abort.app-set-msg", pab(0, 0) == 3 && oab(0, 0) == 3);
+    pab(a0, ~0u);
+    // r2 abort-os-clear-reportfault-returns 0x2, abort-os-after-os-clear 0x0,
+    // abort-app-after-os-clear 0x0.
+    check("shared", "abort.os-clear", oab(0, _CALL_REPORTFAULT) == 2 && oab(0, 0) == 0 && pab(0, 0) == 0);
+    oab(o0, ~0u);
+    // r2 abort-os-after-os-set-msg 0x3, abort-app-after-os-set-msg 0x3.
+    oab(_WRITE_ABORT_MSG, _WRITE_ABORT_MSG);
+    check("shared", "abort.os-set-msg", oab(0, 0) == 3 && pab(0, 0) == 3);
+    oab(o0, ~0u);
+    // r2 abort-restored yes.
+    check("shared", "abort.restored", pab(0, 0) == a0 && oab(0, 0) == o0);
+    // r2 "observe missing _o_signal", "missing _o__Exit", "missing
+    // _o_quick_exit": Windows has none of the three.
+    check("absent", "_o_signal", sym("_o_signal") == NULL);
+    check("absent", "_o__Exit", sym("_o__Exit") == NULL);
+    check("absent", "_o_quick_exit", sym("_o_quick_exit") == NULL);
+}
+
+enum { BY_BT, BY_OBT, BY_BTX, BY_CT };
+static HANDLE end_go;
+static EndFn end_fn;
+static EndxFn endx_fn;
+
+// The thread's end after the go event: the case's end call, or a return.
+static void end_body(void) {
+    WaitForSingleObject(end_go, 20000);
+    if (end_fn)
+        end_fn();
+    else if (endx_fn)
+        endx_fn(5);
+}
+
+static void __cdecl bt_end(void *p) {
+    (void)p;
+    end_body();
+}
+
+static unsigned __stdcall btx_end(void *p) {
+    (void)p;
+    end_body();
+    return 9;
+}
+
+static DWORD WINAPI ct_end(void *p) {
+    (void)p;
+    end_body();
+    return 9;
+}
+
+// As the probe's end_case: the thread's exit code, and whether the CRT
+// closed the handle it returned (GetHandleInformation on it once a
+// duplicate saw the thread end); a handle left open must still name the
+// thread, and is closed here.
+static void end_case(const char *name, int by, EndFn e, EndxFn ex, DWORD want_code, int want_closed) {
+    end_fn = e;
+    endx_fn = ex;
+    ResetEvent(end_go);
+    HANDLE h = NULL;
+    if (by == BY_BT || by == BY_OBT)
+        h = (HANDLE)(by == BY_BT ? P(Begin, _beginthread) : O(Begin, _beginthread))(bt_end, 0, NULL);
+    else if (by == BY_BTX)
+        h = (HANDLE)P(BeginEx, _beginthreadex)(NULL, 0, btx_end, NULL, 0, NULL);
+    else
+        h = CreateThread(NULL, 0, ct_end, NULL, 0, NULL);
+    if (!h || h == INVALID_HANDLE_VALUE) {
+        check("endthread.started", name, 0);
+        return;
+    }
+    HANDLE dup = NULL;
+    DuplicateHandle(GetCurrentProcess(), h, GetCurrentProcess(), &dup, 0, FALSE, DUPLICATE_SAME_ACCESS);
+    SetEvent(end_go);
+    DWORD w = dup ? WaitForSingleObject(dup, 20000) : WAIT_FAILED;
+    DWORD code = 0x7fff, flags = 0;
+    if (dup)
+        GetExitCodeThread(dup, &code);
+    int open = GetHandleInformation(h, &flags) != 0;
+    int names = open && dup && GetThreadId(h) == GetThreadId(dup);
+    char what[48];
+    snprintf(what, sizeof what, "%s.code", name);
+    check("endthread", what, w == WAIT_OBJECT_0 && code == want_code);
+    snprintf(what, sizeof what, "%s.handle-closed", name);
+    check("endthread", what, want_closed ? !open : names);
+    if (names)
+        CloseHandle(h);
+    if (dup)
+        CloseHandle(dup);
+}
+
+static void end_threads(void) {
+    EndFn pe = P(EndFn, _endthread), oe = O(EndFn, _endthread);
+    EndxFn pex = P(EndxFn, _endthreadex), oex = O(EndxFn, _endthreadex);
+    end_go = CreateEventW(NULL, TRUE, FALSE, NULL);
+    // r2 endthread-bt-plain-end exit-code=0 handle-closed=yes.
+    end_case("bt-plain-end", BY_BT, pe, NULL, 0, 1);
+    // r2 endthread-bt-twin-end exit-code=0 handle-closed=no
+    // handle-names-thread=same.
+    end_case("bt-twin-end", BY_BT, oe, NULL, 0, 0);
+    // r2 endthread-bt-return exit-code=0 handle-closed=yes.
+    end_case("bt-return", BY_BT, NULL, NULL, 0, 1);
+    // r2 endthread-bt-plain-endx exit-code=5 handle-closed=yes (the plain
+    // _endthreadex closed nothing before D891).
+    end_case("bt-plain-endx", BY_BT, NULL, pex, 5, 1);
+    // r2 endthread-bt-twin-endx exit-code=5 handle-closed=no.
+    end_case("bt-twin-endx", BY_BT, NULL, oex, 5, 0);
+    // r2 endthread-obt-twin-end, obt-plain-end, obt-return: a thread
+    // _o__beginthread made ends as a _beginthread one.
+    end_case("obt-twin-end", BY_OBT, oe, NULL, 0, 0);
+    end_case("obt-plain-end", BY_OBT, pe, NULL, 0, 1);
+    end_case("obt-return", BY_OBT, NULL, NULL, 0, 1);
+    // r2 endthread-btx-plain-endx, btx-twin-endx exit-code=5 and
+    // btx-return exit-code=9: no handle closed.
+    end_case("btx-plain-endx", BY_BTX, NULL, pex, 5, 0);
+    end_case("btx-twin-endx", BY_BTX, NULL, oex, 5, 0);
+    end_case("btx-return", BY_BTX, NULL, NULL, 9, 0);
+    // r2 endthread-ct-plain-end, ct-twin-end exit-code=0, ct-twin-endx
+    // exit-code=5: a CreateThread thread, nothing closed.
+    end_case("ct-plain-end", BY_CT, pe, NULL, 0, 0);
+    end_case("ct-twin-end", BY_CT, oe, NULL, 0, 0);
+    end_case("ct-twin-endx", BY_CT, NULL, oex, 5, 0);
+    CloseHandle(end_go);
+}
+
+// One worker of the per-thread locale cases: it enables the per-thread mode
+// of the application (app), of the OS state (os) or both, sets loc through
+// _o_setlocale, and waits with its settings in force while main looks.
+static struct {
+    int app, os;
+    const char *loc;
+    int en_app, en_os, q_app, q_os;
+    unsigned os_cp;
+    char app_locale[160], os_locale[160];
+} tl;
+static HANDLE tl_ready, tl_done;
+
+static void copy_name(char *d, const char *s, size_t cap) {
+    snprintf(d, cap, "%s", s ? s : "(null)");
+}
+
+static DWORD WINAPI tl_worker(void *p) {
+    (void)p;
+    IntOfInt ctl = P(IntOfInt, _configthreadlocale), octl = O(IntOfInt, _configthreadlocale);
+    Setlocale psl = P(Setlocale, setlocale), osl = O(Setlocale, setlocale);
+    tl.en_app = tl.app ? ctl(_ENABLE_PER_THREAD_LOCALE) : 0;
+    tl.en_os = tl.os ? octl(_ENABLE_PER_THREAD_LOCALE) : 0;
+    tl.q_app = ctl(0);
+    tl.q_os = octl(0);
+    osl(LC_ALL, tl.loc);
+    copy_name(tl.app_locale, psl(LC_ALL, NULL), sizeof tl.app_locale);
+    copy_name(tl.os_locale, osl(LC_ALL, NULL), sizeof tl.os_locale);
+    tl.os_cp = O(UintVoid, ___lc_codepage_func)();
+    SetEvent(tl_ready);
+    WaitForSingleObject(tl_done, 20000);
+    return 0;
+}
+
+// Runs one worker; main's OS locale while it waits and after it ended.
+static void tl_case(int app, int os, const char *loc, char *main_os, char *main_os_after) {
+    Setlocale osl = O(Setlocale, setlocale);
+    tl.app = app, tl.os = os, tl.loc = loc;
+    ResetEvent(tl_ready);
+    ResetEvent(tl_done);
+    HANDLE th = CreateThread(NULL, 0, tl_worker, NULL, 0, NULL);
+    if (!th || WaitForSingleObject(tl_ready, 20000) != WAIT_OBJECT_0)
+        check("os-locale", "thread.worker", 0);
+    copy_name(main_os, osl(LC_ALL, NULL), 160);
+    SetEvent(tl_done);
+    if (th) {
+        WaitForSingleObject(th, 20000);
+        CloseHandle(th);
+    }
+    copy_name(main_os_after, osl(LC_ALL, NULL), 160);
+}
+
+// r2 threadlocale-*: the OS state's own per-thread mode. Ours stands en-US
+// and .1252 in for r2's de-DE and fr-FR (D889, D891).
+static void thread_locales(void) {
+    IntOfInt ctl = P(IntOfInt, _configthreadlocale), octl = O(IntOfInt, _configthreadlocale);
+    Setlocale psl = P(Setlocale, setlocale), osl = O(Setlocale, setlocale);
+    UintVoid ocp = O(UintVoid, ___lc_codepage_func);
+    char main_os[160], after[160];
+    tl_ready = CreateEventW(NULL, TRUE, FALSE, NULL);
+    tl_done = CreateEventW(NULL, TRUE, FALSE, NULL);
+    // r2 threadlocale-main-app-query 2, threadlocale-main-os-query 2.
+    check("os-locale", "thread.main-query", ctl(0) == _DISABLE_PER_THREAD_LOCALE && octl(0) == _DISABLE_PER_THREAD_LOCALE);
+
+    // r2 threadlocale-w-app-*: the application's per-thread mode only. The
+    // worker's queries are 1 and 2 (worker-app-query 1, worker-os-query 2);
+    // its _o_setlocale changes the process-wide OS locale, which main sees
+    // while the worker waits and after it ended (main-os-locale de-DE,
+    // main-os-locale-after de-DE); the application's stays "C".
+    tl_case(1, 0, "en-US", main_os, after);
+    check("os-locale", "thread.w-app.enable", tl.en_app == 2);
+    check("os-locale", "thread.w-app.query", tl.q_app == 1 && tl.q_os == 2);
+    check("os-locale", "thread.w-app.worker", !is_a(tl.os_locale, "C") && is_a(tl.app_locale, "C"));
+    check("os-locale", "thread.w-app.main", is_a(main_os, tl.os_locale) && is_a(after, tl.os_locale));
+    check("os-locale", "thread.w-app.main-app", is_a(psl(LC_ALL, NULL), "C"));
+    // r2 threadlocale-w-app-main-app-query-after 2, main-os-query-after 2.
+    check("os-locale", "thread.w-app.main-query", ctl(0) == 2 && octl(0) == 2);
+    osl(LC_ALL, "C");
+
+    // r2 threadlocale-w-both-*: both per-thread modes on. The worker's
+    // _o_setlocale changes its own OS locale only (worker-os-locale fr-FR,
+    // main-os-locale C, main-os-locale-after C).
+    tl_case(1, 1, ".1252", main_os, after);
+    check("os-locale", "thread.w-both.enable", tl.en_app == 2 && tl.en_os == 2);
+    check("os-locale", "thread.w-both.query", tl.q_app == 1 && tl.q_os == 1);
+    check("os-locale", "thread.w-both.worker",
+          is_a(tl.os_locale, "English_United States.1252") && is_a(tl.app_locale, "C"));
+    check("os-locale", "thread.w-both.main", is_a(main_os, "C") && is_a(after, "C"));
+    // Inferred: the worker's OS readers follow its own OS locale, main's
+    // its "C".
+    check("os-locale", "thread.w-both.codepage", tl.os_cp == 1252 && ocp() == 0);
+    check("os-locale", "thread.w-both.main-query", ctl(0) == 2 && octl(0) == 2);
+
+    // r2 threadlocale-w-os-*: the OS mode alone (worker-app-query 2,
+    // worker-os-query 1): the application's mode does not follow it, and
+    // main's OS locale stays "C".
+    tl_case(0, 1, "en-US", main_os, after);
+    check("os-locale", "thread.w-os.enable", tl.en_os == 2);
+    check("os-locale", "thread.w-os.query", tl.q_app == 2 && tl.q_os == 1);
+    check("os-locale", "thread.w-os.worker", !is_a(tl.os_locale, "C") && is_a(tl.app_locale, "C"));
+    check("os-locale", "thread.w-os.main", is_a(main_os, "C") && is_a(after, "C") && is_a(psl(LC_ALL, NULL), "C"));
+    check("os-locale", "thread.w-os.main-query", ctl(0) == 2 && octl(0) == 2);
+
+    // Inferred (Learn _configthreadlocale for the plain function): a bad
+    // type is EINVAL and the calling state's handler.
+    OS_ERR(_configthreadlocale, EINVAL, 1, 0, octl(5));
+    APP_ERR(_configthreadlocale, EINVAL, 1, ctl(5));
+    // r2 threadlocale-restored yes.
+    check("os-locale", "thread.restored", is_a(psl(LC_ALL, NULL), "C") && is_a(osl(LC_ALL, NULL), "C"));
+    CloseHandle(tl_ready);
+    CloseHandle(tl_done);
+}
+
 static void marker(char *out, const char *role, const char *what) {
     snprintf(out, MAX_PATH, "%smw_os_twins_%s.%s", tmpa, role, what);
 }
@@ -2649,6 +2905,25 @@ static int exit_child(const char *role) {
         ExitProcess(size_of(flushed) == 4 && size_of(atexit_marker) == 0 ? 0x77 : 0x78);
     } else if (strcmp(role, "uexit") == 0) {
         O(ExitFn, _exit)(7);
+    } else if (strcmp(role, "puexit") == 0) {
+        P(ExitFn, _exit)(7);
+    } else if (strcmp(role, "uExit") == 0) {
+        P(ExitFn, _Exit)(7);
+    } else if (strcmp(role, "quick") == 0) {
+        P(ExitFn, quick_exit)(7);
+    } else if (strcmp(role, "exitproc") == 0) {
+        ExitProcess(7);
+    } else if (strncmp(role, "oabort-", 7) == 0 || strncmp(role, "pabort-", 7) == 0) {
+        // r2 child-*abort-aA-oO: the application's behaviour set to A, then
+        // the OS state's to O, and an application SIGABRT handler.
+        SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+        P(AbortBeh, _set_abort_behavior)((unsigned)(role[8] - '0'), 3);
+        O(AbortBeh, _set_abort_behavior)((unsigned)(role[11] - '0'), 3);
+        signal(SIGABRT, mark_sig);
+        if (role[0] == 'o')
+            O(VoidFn, abort)();
+        else
+            P(VoidFn, abort)();
     } else if (strcmp(role, "crtatexit") == 0) {
         O(AtexitFn, _crt_atexit)(mark_os_atexit);
         P(ExitFn, exit)(4);
@@ -2727,13 +3002,29 @@ static void exits(void) {
     check("child", "_cexit.returned", code == 0x77);
     check("child", "_cexit.atexit", has("cexit", "atexit"));
     clear_markers("cexit");
-    // r1 child-uexit code=0x7 atexit=no. Its flushed=yes is not asserted:
-    // the stream reached the file after the process ended, which
-    // separates no twin behaviour from the plain _exit's (D888).
+    // r1 child-uexit code=0x7 atexit=no; r2 child-fl-o-uexit flushed=yes:
+    // the buffered bytes reach the file at ucrtbase's detach (D891).
     code = run_child("uexit");
     check("child", "_exit.code", code == 7);
     check("child", "_exit.atexit", !has("uexit", "atexit"));
+    check("child", "_exit.flushed", marker_size("uexit", "flushed") == 4);
     clear_markers("uexit");
+    // r2 child-fl-uexit, child-fl-uExit, child-fl-quick, child-fl-exitproc:
+    // code=0x7 flushed=yes; the plain _exit, _Exit and quick_exit, and a
+    // bare ExitProcess, flush at ucrtbase's detach too (D891). None runs
+    // the atexit function (D104; r2 does not measure it).
+    static const char *const flushes[] = {"puexit", "uExit", "quick", "exitproc"};
+    for (unsigned i = 0; i < 4; i++) {
+        char name[32];
+        code = run_child(flushes[i]);
+        snprintf(name, sizeof name, "%s.code", flushes[i]);
+        check("child", name, code == 7);
+        snprintf(name, sizeof name, "%s.flushed", flushes[i]);
+        check("child", name, marker_size(flushes[i], "flushed") == 4);
+        snprintf(name, sizeof name, "%s.atexit", flushes[i]);
+        check("child", name, !has(flushes[i], "atexit"));
+        clear_markers(flushes[i]);
+    }
     // r1 child-crtatexit code=0x4 atexit=yes handler=yes: a function
     // registered with _o__crt_atexit runs at the plain exit.
     code = run_child("crtatexit");
@@ -2762,6 +3053,25 @@ static void exits(void) {
         snprintf(name, sizeof name, "%s.handler", ends[i]);
         check("child", name, !has(ends[i], "handler"));
         clear_markers(ends[i]);
+    }
+    // r2 child-oabort-a0-o2 code=0xc0000409 handler=no, child-oabort-a2-o0
+    // code=0x3 handler=no, child-abort-a2-o0 code=0x3 handler=yes,
+    // child-abort-a0-o2 code=0xc0000409 handler=yes: the last setter of the
+    // one abort behaviour decides (D891); _o_abort runs no application
+    // handler, abort does.
+    static const struct {
+        const char *role;
+        DWORD code;
+        int handler;
+    } aborts[] = {{"oabort-a0-o2", 0xC0000409, 0}, {"oabort-a2-o0", 3, 0}, {"pabort-a2-o0", 3, 1}, {"pabort-a0-o2", 0xC0000409, 1}};
+    for (unsigned i = 0; i < 4; i++) {
+        char name[32];
+        code = run_child(aborts[i].role);
+        snprintf(name, sizeof name, "%s.code", aborts[i].role);
+        check("child", name, code == aborts[i].code);
+        snprintf(name, sizeof name, "%s.handler", aborts[i].role);
+        check("child", name, has(aborts[i].role, "handler") == aborts[i].handler);
+        clear_markers(aborts[i].role);
     }
 }
 
@@ -2820,6 +3130,9 @@ int main(int argc, char **argv) {
     narrow_names();
     strftimes();
     narrow_argv();
+    abort_behavior();
+    end_threads();
+    thread_locales();
     exits();
 
     printf("m11_os_twins: %d checks, %d failures\n", checks, failures);
