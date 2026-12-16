@@ -12,7 +12,8 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use crate::actions::{Done, Stop, fail};
 use crate::session::{Pending, Session};
 use crate::{
-    Alloc, ERROR_FUNCTION_NOT_CALLED, ERROR_INSTALL_USEREXIT, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, Text, as_str, text,
+    Alloc, ERROR_FUNCTION_NOT_CALLED, ERROR_INSTALL_USEREXIT, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, Machine, Package,
+    Text, as_str, text,
 };
 
 /// The next temporary file's number, `MSI<n>.tmp`.
@@ -40,30 +41,52 @@ pub(crate) const CA_ASYNC: i32 = 0x80;
 /// `TempFolder`: that file's path.
 fn binary_file<A: Alloc>(s: &mut Session<'_, A>, name: &str, source: &str) -> Result<Text<A>, Stop> {
     let a = s.state.a.clone();
-    let mut stream = text(&a, "Binary.");
-    stream.extend_from_slice(source.as_bytes());
-    let mut bytes = text(&a, "");
-    if s.package.stream(as_str(&stream), &mut bytes).is_err() {
-        s.log(&["custom action ", name, ": the Binary table has no row ", source]);
-        return Err(fail());
-    }
-    let folder = s.state.get("TempFolder");
+    let folder = text(&a, s.state.get("TempFolder"));
     if folder.is_empty() {
         s.log(&["custom action ", name, ": TempFolder is not set"]);
         return Err(fail());
     }
-    let mut path = text(&a, folder);
+    write_binary(&a, s.machine, s.package, name, source, as_str(&folder)).map_err(|()| fail())
+}
+
+/// Binary row `row`'s bytes, written to a new `MSI<n>.tmp` in `folder`:
+/// that file's path. The failure is logged.
+fn write_binary<A: Alloc>(
+    a: &A,
+    machine: &mut dyn Machine<A>,
+    package: &mut dyn Package<A>,
+    name: &str,
+    row: &str,
+    folder: &str,
+) -> Result<Text<A>, ()> {
+    let mut stream = text(a, "Binary.");
+    stream.extend_from_slice(row.as_bytes());
+    let mut bytes = text(a, "");
+    if package.stream(as_str(&stream), &mut bytes).is_err() {
+        log(a, machine, &["custom action ", name, ": the Binary table has no row ", row]);
+        return Err(());
+    }
+    let mut path = text(a, folder);
     if !folder.ends_with('\\') {
         path.push(b'\\');
     }
     path.extend_from_slice(b"MSI");
     push_number(&mut path, NEXT.fetch_add(1, Ordering::Relaxed));
     path.extend_from_slice(b".tmp");
-    if s.machine.write_file(as_str(&path), &bytes).is_err() {
-        s.log(&["custom action ", name, ": its program could not be written to ", as_str(&path)]);
-        return Err(fail());
+    if machine.write_file(as_str(&path), &bytes).is_err() {
+        log(a, machine, &["custom action ", name, ": its program could not be written to ", as_str(&path)]);
+        return Err(());
     }
     Ok(path)
+}
+
+/// One log line, as `parts` joined, without a session.
+fn log<A: Alloc>(a: &A, machine: &mut dyn Machine<A>, parts: &[&str]) {
+    let mut line = text(a, "");
+    for p in parts {
+        line.extend_from_slice(p.as_bytes());
+    }
+    machine.log(as_str(&line));
 }
 
 /// The path of installed file `source` (`[#source]`).
@@ -242,6 +265,8 @@ pub(crate) fn wait_pending<A: Alloc>(s: &mut Session<'_, A>) {
         let _ = exited(s, as_str(&p.action), r, p.temporary, true);
     }
 }
+
+pub(crate) mod in_script;
 
 #[cfg(test)]
 mod tests;

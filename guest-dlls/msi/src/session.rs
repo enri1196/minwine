@@ -6,6 +6,7 @@
 //! exports reach it by handle; the install takes it back when the entry
 //! point returns.
 
+use msi_install::script::When;
 use msi_install::session::State;
 
 use crate::imports::ProcessHeap;
@@ -99,11 +100,21 @@ fn set_property(h: u32, name: Option<Wide>, value: Option<Wide>) -> u32 {
     if name.is_empty() {
         return ERROR_INVALID_PARAMETER;
     }
-    with_state(h, |s| s.set(as_str(&name), as_str(&value))).map_or(ERROR_INVALID_HANDLE, |()| ERROR_SUCCESS)
+    // An in-script action's session takes no property: 6 in run
+    // 49816191734 (D901).
+    with_state(h, |s| {
+        if s.deferred.is_some() {
+            return ERROR_INVALID_HANDLE;
+        }
+        s.set(as_str(&name), as_str(&value));
+        ERROR_SUCCESS
+    })
+    .unwrap_or(ERROR_INVALID_HANDLE)
 }
 
 /// `UINT MsiSetPropertyW(MSIHANDLE hInstall, LPCWSTR szName, LPCWSTR
 /// szValue)`: set the property; an empty or NULL value removes it (Learn).
+/// `ERROR_INVALID_HANDLE` in an in-script action's session (D901).
 pub extern "system" fn MsiSetPropertyW(h: u32, name: u64, value: u64) -> u32 {
     set_property(h, text::wide_in(name), text::wide_in(value))
 }
@@ -115,10 +126,11 @@ pub extern "system" fn MsiSetPropertyA(h: u32, name: u64, value: u64) -> u32 {
 
 /// `MSIHANDLE MsiGetActiveDatabase(MSIHANDLE hInstall)`: a read-only
 /// database handle over the session's package; 0 for a handle that is not
-/// a session (Learn).
+/// a session (Learn), and for an in-script action's session (run
+/// 49816191734, D901).
 pub extern "system" fn MsiGetActiveDatabase(h: u32) -> u32 {
     let package = with(h, |o| match o {
-        Object::Session { package, .. } => Some(*package),
+        Object::Session { package, state } if !state.as_ref().is_some_and(|s| s.deferred.is_some()) => Some(*package),
         _ => None,
     })
     .flatten();
@@ -132,24 +144,45 @@ pub extern "system" fn MsiGetActiveDatabase(h: u32) -> u32 {
 /// immediate action under minwine is never scheduled, in rollback or in
 /// commit; rollback is enabled; logging is reported off (inferred: the
 /// log belongs to the install, not the action). Maintenance is "the
-/// product is installed".
+/// product is installed". An in-script action's session answers TRUE only
+/// for its own mode: SCHEDULED, ROLLBACK or COMMIT (Learn, D900).
 pub extern "system" fn MsiGetMode(h: u32, mode: u32) -> u32 {
-    with_state(h, |s| match mode {
-        // MSIRUNMODE_MAINTENANCE.
-        2 => u32::from(!s.get("Installed").is_empty()),
-        // MSIRUNMODE_ROLLBACKENABLED.
-        3 => u32::from(s.get("RollbackDisabled").is_empty()),
-        // MSIRUNMODE_TARGETSHORTNAMES.
-        10 => u32::from(!s.get("SHORTFILENAMES").is_empty()),
-        _ => 0,
+    with_state(h, |s| {
+        if let Some(d) = s.deferred {
+            let own = match d.when {
+                When::Deferred => MSIRUNMODE_SCHEDULED,
+                When::Rollback => MSIRUNMODE_ROLLBACK,
+                When::Commit => MSIRUNMODE_COMMIT,
+            };
+            return u32::from(mode == own);
+        }
+        match mode {
+            // MSIRUNMODE_MAINTENANCE.
+            2 => u32::from(!s.get("Installed").is_empty()),
+            // MSIRUNMODE_ROLLBACKENABLED.
+            3 => u32::from(s.get("RollbackDisabled").is_empty()),
+            // MSIRUNMODE_TARGETSHORTNAMES.
+            10 => u32::from(!s.get("SHORTFILENAMES").is_empty()),
+            _ => 0,
+        }
     })
     .unwrap_or(0)
 }
 
-/// `LANGID MsiGetLanguage(MSIHANDLE hInstall)`: `ProductLanguage`; 0 for a
-/// handle that is not a session (Learn).
+/// `MSIRUNMODE_SCHEDULED`, `_ROLLBACK` and `_COMMIT`.
+const MSIRUNMODE_SCHEDULED: u32 = 16;
+const MSIRUNMODE_ROLLBACK: u32 = 17;
+const MSIRUNMODE_COMMIT: u32 = 18;
+
+/// `LANGID MsiGetLanguage(MSIHANDLE hInstall)`: `ProductLanguage`, or in
+/// an in-script action's session the product's language it was given
+/// (D900); 0 for a handle that is not a session (Learn).
 pub extern "system" fn MsiGetLanguage(h: u32) -> u16 {
-    with_state(h, |s| s.get("ProductLanguage").parse::<u16>().unwrap_or(0)).unwrap_or(0)
+    with_state(h, |s| match s.deferred {
+        Some(d) => d.language,
+        None => s.get("ProductLanguage").parse::<u16>().unwrap_or(0),
+    })
+    .unwrap_or(0)
 }
 
 /// Record `record` formatted: field 0 as the template with `[n]` taken
@@ -223,6 +256,11 @@ fn decimal(mut n: u32, buf: &mut [u8; 10]) -> &[u8] {
 fn format_record(h: u32, record: u32, buf: u64, count: u64, ansi: bool) -> u32 {
     if buf != 0 && count == 0 {
         return ERROR_INVALID_PARAMETER;
+    }
+    // In an in-script action's session Windows gave nothing back (run
+    // 49816191734); the error is inferred (D901).
+    if with_state(h, |s| s.deferred.is_some()) == Some(true) {
+        return ERROR_INVALID_HANDLE;
     }
     let text = match format(h, record) {
         Ok(t) => t,

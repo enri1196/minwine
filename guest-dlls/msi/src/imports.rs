@@ -66,6 +66,8 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetVersionExW(info: u64) -> u32;
     fn GetUserDefaultLCID() -> u32;
     fn GetSystemDefaultUILanguage() -> u16;
+    fn OpenProcessToken(process: u64, access: u32, token: u64) -> u32;
+    fn GetTokenInformation(token: u64, class: u32, info: u64, length: u32, ret: u64) -> u32;
     fn RegOpenKeyExW(key: u64, sub_key: u64, options: u32, sam: u32, out: u64) -> u32;
     fn RegCreateKeyExW(
         key: u64,

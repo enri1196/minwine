@@ -43,10 +43,14 @@
 //   deferfail  a deferred action fails: 1603, the rollback actions written
 //              before it run, the later one and the commit action do not
 //
-// and prints without checking what Learn leaves open: each recorder's
-// values, a failing commit action, ERROR_NO_MORE_ITEMS from a deferred
-// action, deferred EXE actions of types 34 and 50 (formatted when?), an
-// asynchronous deferred EXE, and a deferred action after InstallFinalize.
+// and, from run 49816191734 (D901): MsiSetProperty fails there, no
+// database handle, MsiFormatRecord gives nothing (its return printed),
+// UserSID in every session, no ProductCode or language in a commit action,
+// rollback in reverse order, every rollback action after a failing commit
+// action, ERROR_NO_MORE_ITEMS ends the script, the Target of in-script EXE
+// actions formatted when scheduled, an async deferred EXE waited for, and
+// 1603 for a deferred action after InstallFinalize. Each recorder's values
+// are printed too.
 //
 // The package registers no product. The checks follow Microsoft's
 // documentation of custom action return values and of each function, as
@@ -166,10 +170,21 @@ static void report(const char *scenario) {
             ERROR_SUCCESS)
             wcscpy(format, L"<none>");
         printf("%s %ls order %lu mode 0x%lx product %lu name-length %lu sid %lu set %lu set-back %lu language %lu "
-               "database %lu format \"%ls\"\n",
+               "database %lu format \"%ls\" format-result %lu\n",
                scenario, r, order, field(r, L"Mode"), field(r, L"Product"), field(r, L"NameLength"), field(r, L"Sid"),
-               field(r, L"Set"), field(r, L"SetBack"), field(r, L"Language"), field(r, L"Database"), format);
+               field(r, L"Set"), field(r, L"SetBack"), field(r, L"Language"), field(r, L"Database"), format,
+               field(r, L"FormatResult"));
     }
+}
+
+// Whether <name>Format, what MsiFormatRecordW gave, is empty.
+static int format_empty(const WCHAR *name) {
+    WCHAR full[96], v[256];
+    swprintf(full, 96, L"%lsFormat", name);
+    DWORD size = sizeof v;
+    return RegGetValueW(HKEY_LOCAL_MACHINE, KEY, full, RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY, NULL, v, &size) ==
+               ERROR_SUCCESS &&
+           v[0] == 0;
 }
 
 // Install ca.msi with properties after clearing the key; print and return
@@ -216,6 +231,15 @@ static void in_script(const WCHAR *exe, const WCHAR *windows, const WCHAR *cwd, 
     check(field(L"DefOne", L"Product") == 1, "defer-product-code");
     check(field(L"DefOne", L"NameLength") == 0, "defer-other-property-empty");
     check(field(L"DefOne", L"Language") == 1033, "defer-language");
+    // Run 49816191734 (D901).
+    check(field(L"DefOne", L"Set") == ERROR_INVALID_HANDLE && field(L"DefOne", L"SetBack") == 0 &&
+              field(L"CmOne", L"Set") == ERROR_INVALID_HANDLE,
+          "defer-set-property-fails");
+    check(field(L"DefOne", L"Database") == 0 && field(L"CmOne", L"Database") == 0, "defer-no-active-database");
+    check(format_empty(L"DefOne") && format_empty(L"CmOne"), "defer-format-record-gives-nothing");
+    check(field(L"Immediate", L"Sid") == 1 && field(L"DefOne", L"Sid") == 1 && field(L"CmOne", L"Sid") == 1,
+          "user-sid-in-every-session");
+    check(field(L"CmOne", L"Product") == 0 && field(L"CmOne", L"Language") == 0, "commit-no-product-code-or-language");
 
     // A failing deferred action: rollback actions written before it run,
     // the one after it and the commit action do not (Learn, D900).
@@ -229,29 +253,46 @@ static void in_script(const WCHAR *exe, const WCHAR *windows, const WCHAR *cwd, 
     check(dword(L"RbLate") == ABSENT, "deferfail-later-rollback-not-run");
     check(dword(L"CmOne") == ABSENT, "deferfail-commit-not-run");
     check(field(L"RbOne", L"Mode") == MODE_ROLLBACK, "rollback-mode-rollback-only");
+    check(failed != ABSENT && dword(L"RbTwo") == failed + 1 && dword(L"RbOne") == failed + 2,
+          "deferfail-rollback-reverse-order");
 
-    // Observed only (D900): a failing commit action, ERROR_NO_MORE_ITEMS
-    // in the script, in-script EXE actions, an asynchronous deferred EXE and
-    // a deferred action after InstallFinalize.
-    install("commitfail", L"DEFER=1 COMMITFAIL=1", ERROR_INSTALL_FAILURE);
+    // A failing commit action: 1603, every rollback action written so far
+    // runs, in reverse order (run 49816191734, D901).
+    check(install("commitfail", L"DEFER=1 COMMITFAIL=1", ERROR_INSTALL_FAILURE) == ERROR_INSTALL_FAILURE,
+          "commitfail-1603");
     report("commitfail");
-    install("deferskip", L"DEFERSKIP=1", ERROR_SUCCESS);
+    DWORD commit_failed = dword(L"CmFail");
+    check(commit_failed != ABSENT && dword(L"CmOne") < commit_failed && dword(L"RbLate") == commit_failed + 1 &&
+              dword(L"RbTwo") == commit_failed + 2 && dword(L"RbOne") == commit_failed + 3,
+          "commitfail-every-rollback-action-runs");
+    // ERROR_NO_MORE_ITEMS ends the script with success (D901).
+    check(install("deferskip", L"DEFERSKIP=1", ERROR_SUCCESS) == ERROR_SUCCESS, "deferskip-succeeds");
     report("deferskip");
+    check(dword(L"DefSkip") != ABSENT && dword(L"DefAfterSkip") == ABSENT, "deferskip-rest-of-script-skipped");
     WCHAR command[3 * MAX_PATH];
     swprintf(command, 3 * MAX_PATH, L"DEFEREXE=1 CAEXE=\"%ls\" TARGETDIR=\"%ls\"", exe, windows);
-    install("deferexe", command, ERROR_SUCCESS);
+    // The Target is formatted when the action is scheduled (D901).
+    check(install("deferexe", command, ERROR_SUCCESS) == ERROR_SUCCESS && dword(L"ExeDefExe") == 1 &&
+              same_dir(L"ExeDefExeDir", windows),
+          "deferexe-target-formatted-when-scheduled");
     printf("deferexe ran %lu directory %s\n", dword(L"ExeDefExe"),
            where(L"ExeDefExeDir", cwd, system, windows, temp, exedir));
     swprintf(command, 3 * MAX_PATH, L"DEFERPROP=1 CAEXE=\"%ls\"", exe);
-    install("deferprop", command, ERROR_SUCCESS);
+    check(install("deferprop", command, ERROR_SUCCESS) == ERROR_SUCCESS && dword(L"ExeDefProp") == 1 &&
+              same_dir(L"ExeDefPropDir", system),
+          "deferprop-runs-in-system32");
     printf("deferprop ran %lu directory %s\n", dword(L"ExeDefProp"),
            where(L"ExeDefPropDir", cwd, system, windows, temp, exedir));
-    install("deferasync", L"DEFERASYNC=1", ERROR_SUCCESS);
+    // An asynchronous deferred EXE is waited for (D901).
+    check(install("deferasync", L"DEFERASYNC=1", ERROR_SUCCESS) == ERROR_SUCCESS && dword(L"ExeDefAsync") == 1,
+          "deferasync-waited-for");
     printf("deferasync ran-at-return %lu\n", dword(L"ExeDefAsync"));
     int waited = 0;
     while (dword(L"ExeDefAsync") != 1 && waited < 10000) Sleep(100), waited += 100;
     printf("deferasync ran-within-10s %lu\n", dword(L"ExeDefAsync"));
-    install("deferout", L"DEFEROUT=1", ERROR_SUCCESS);
+    // After InstallFinalize: error 2762, 1603 (D901).
+    check(install("deferout", L"DEFEROUT=1", ERROR_INSTALL_FAILURE) == ERROR_INSTALL_FAILURE && dword(L"DefOut") == ABSENT,
+          "deferout-1603");
     report("deferout");
 }
 

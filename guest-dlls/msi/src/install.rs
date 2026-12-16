@@ -1002,8 +1002,70 @@ impl Properties {
         p.number("UILevel", INSTALLUILEVEL_NONE)?;
         p.number("SystemLanguageID", u32::from(k::GetSystemDefaultUILanguage()))?;
         p.number("UserLanguageID", k::GetUserDefaultLCID() & 0xFFFF)?;
+        // Every session has it, in-script ones too (run 49816191734, D901).
+        if let Some(sid) = user_sid() {
+            p.items.push(("UserSID", sid));
+        }
         Some(p)
     }
+}
+
+/// `TOKEN_QUERY`, `TokenUser` and `GetCurrentProcess()`'s pseudo-handle.
+const TOKEN_QUERY: u32 = 0x8;
+const TOKEN_USER: u32 = 1;
+const CURRENT_PROCESS: u64 = u64::MAX;
+
+/// The process's user as SID text (`S-1-5-21-…`), from the token's
+/// `TOKEN_USER`, whose SID pointer points into the same buffer.
+fn user_sid() -> Option<Bytes> {
+    let mut token = 0u64;
+    if k::OpenProcessToken(CURRENT_PROCESS, TOKEN_QUERY, addr_of(&mut token)) == 0 {
+        return None;
+    }
+    let mut buf = [0u8; 128];
+    let mut len = 0u32;
+    let ok = k::GetTokenInformation(token, TOKEN_USER, buf.as_mut_ptr() as u64, buf.len() as u32, addr_of(&mut len));
+    k::CloseHandle(token);
+    if ok == 0 {
+        return None;
+    }
+    let sid = u64::from_le_bytes(buf.get(..8)?.try_into().ok()?);
+    let at = usize::try_from(sid.checked_sub(buf.as_ptr() as u64)?).ok()?;
+    sid_text(buf.get(at..)?)
+}
+
+/// A binary SID as text: `S-<revision>-<authority>-<sub>…`.
+fn sid_text(sid: &[u8]) -> Option<Bytes> {
+    let (revision, count) = (*sid.first()?, usize::from(*sid.get(1)?));
+    let authority = sid.get(2..8)?.iter().fold(0u64, |a, &b| a << 8 | u64::from(b));
+    let mut out = bytes_of(b"S-")?;
+    push_decimal(&mut out, u64::from(revision))?;
+    out.try_reserve(1).ok()?;
+    out.push(b'-');
+    push_decimal(&mut out, authority)?;
+    for i in 0..count {
+        let sub = u32::from_le_bytes(sid.get(8 + 4 * i..12 + 4 * i)?.try_into().ok()?);
+        out.try_reserve(1).ok()?;
+        out.push(b'-');
+        push_decimal(&mut out, u64::from(sub))?;
+    }
+    Some(out)
+}
+
+fn push_decimal(out: &mut Bytes, mut n: u64) -> Option<()> {
+    let mut digits = [0u8; 20];
+    let mut i = digits.len();
+    loop {
+        i -= 1;
+        digits[i] = b'0' + (n % 10) as u8;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    out.try_reserve(digits.len() - i).ok()?;
+    out.extend_from_slice(&digits[i..]);
+    Some(())
 }
 
 // ---------------------------------------------------------------- install

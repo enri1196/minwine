@@ -11,10 +11,12 @@
 # 64-bit EXE (tests/guest-progs/m11_msi_ca_exe.c, committed as
 # tests/fixtures/msi/caexe64.exe) from the Binary table (type 2) and, staged
 # beside the checker, by path (types 34 and 50); the Continue and Async
-# options. Native evidence: docs/m11-evidence/msi-custom-action/
-# run-49793174197 (all 22 checks pass on Windows Server 2025; D899 from
-# runs 49785920533 and 49789757277). No golden: Wine was not run as the
-# oracle.
+# options. Slice 4c (D900, D901) adds deferred, rollback and commit
+# actions, run from the install script, and their sessions. Native
+# evidence: docs/m11-evidence/msi-custom-action/run-49793174197 (all 22
+# checks pass on Windows Server 2025; D899 from runs 49785920533 and
+# 49789757277) and run-49816191734 (slice 4c's probe, D901). No golden:
+# Wine was not run as the oracle.
 exe = m11_msi_custom_action.exe
 files = m11_msi_ca_exe.exe
 since = M11

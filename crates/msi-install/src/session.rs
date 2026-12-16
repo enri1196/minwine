@@ -99,6 +99,17 @@ pub struct State<A: Alloc> {
     environment: Vec<(Text<A>, Text<A>), A>,
     tables: Vec<(Text<A>, Option<Table<A>>), A>,
     pub costed: Option<Costed<A>>,
+    /// Set for an in-script custom action's session (D900): what
+    /// `MsiGetMode` and `MsiGetLanguage` answer there.
+    pub deferred: Option<Deferred>,
+}
+
+/// An in-script custom action's session (D900).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Deferred {
+    pub when: crate::script::When,
+    /// The product's language, for `MsiGetLanguage`.
+    pub language: u16,
 }
 
 impl<A: Alloc> State<A> {
@@ -108,6 +119,7 @@ impl<A: Alloc> State<A> {
             environment: Vec::new_in(a.clone()),
             tables: Vec::new_in(a.clone()),
             costed: None,
+            deferred: None,
             a,
         }
     }

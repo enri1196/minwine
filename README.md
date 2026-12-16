@@ -129,7 +129,8 @@ installer's System32 files go to the prefix, and minwine's own DLLs still
 load for their names (D894). There is no installer UI. DLL custom actions
 run in the installing process (D896, D897); 32-bit ones, such as that
 package's dependency check, wait for WoW64. EXE custom actions run as child
-processes (D898).
+processes (D898). Deferred, rollback and commit custom actions run from the
+install script with their `CustomActionData` (D900, D901).
 
 The initial directory is the executable's real directory. Built DLLs missing
 from the prefix are copied in; existing ones are kept, so use `--system32`

@@ -366,16 +366,21 @@ fn custom_action<A: Alloc>(s: &mut Session<'_, A>, name: &str) -> Done {
         s.log(&["Action ", name, " is neither a standard action nor in the CustomAction table"]);
         return Err(fail());
     };
+    let source = source.as_ref().map(as_str).unwrap_or("");
+    let target = target.as_ref().map(as_str).unwrap_or("");
+    if ty & CA_IN_SCRIPT != 0 {
+        // Queued in the script; 0x100 and 0x200 mean rollback and commit
+        // there (D900).
+        return crate::custom::in_script::schedule(s, name, ty, source, target);
+    }
     let base = ty & 0x3F;
     let exe = matches!(base, 2 | 18 | 34 | 50);
     // Async is implemented for EXE actions only (D898).
     let options = CA_CONTINUE | CA_SCHEDULING | if exe { CA_ASYNC } else { 0 };
-    if ty & !(0x3F | options) != 0 || ty & CA_IN_SCRIPT != 0 {
+    if ty & !(0x3F | options) != 0 {
         s.log(&["custom action ", name, ": its type options are not implemented in minwine (slice 4, D891)"]);
         return Err(fail());
     }
-    let source = source.as_ref().map(as_str).unwrap_or("");
-    let target = target.as_ref().map(as_str).unwrap_or("");
     match base {
         19 => {
             let message = s.state.format(target);

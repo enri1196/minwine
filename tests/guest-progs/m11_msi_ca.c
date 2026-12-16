@@ -127,7 +127,8 @@ static void put(HKEY k, const WCHAR *name, const WCHAR *suffix, DWORD v) {
 // length of the value read back, <name>Language MsiGetLanguage,
 // <name>Database whether MsiGetActiveDatabase gives a handle, and
 // <name>Format (REG_SZ) MsiFormatRecordW of
-// "[ProductCode]|[ProductName]|[CustomActionData]".
+// "[ProductCode]|[ProductName]|[CustomActionData]", with its return in
+// <name>FormatResult.
 static UINT record_session(MSIHANDLE h) {
     WCHAR name[64], value[128];
     DWORD n = 64;
@@ -170,7 +171,7 @@ static UINT record_session(MSIHANDLE h) {
     MsiRecordSetStringW(rec, 0, L"[ProductCode]|[ProductName]|[CustomActionData]");
     n = 128;
     value[0] = 0;
-    MsiFormatRecordW(h, rec, value, &n);
+    put(k, name, L"FormatResult", MsiFormatRecordW(h, rec, value, &n));
     MsiCloseHandle(rec);
     WCHAR full[96];
     copy(full, name);

@@ -10,6 +10,7 @@
 
 use alloc::vec::Vec;
 
+use crate::custom::in_script::Ran;
 use crate::registry::{self, Combine};
 use crate::version::{self, Mode, New};
 use crate::{Alloc, FileSource, Key, Machine, Package, Root, Text, as_str, text, value_type};
@@ -62,6 +63,60 @@ pub enum Op<A: Alloc> {
     /// Record each folder this script has created so far as an empty
     /// `REG_SZ` of `key` named with its `\` (`Installer\Folders`, D892).
     RecordFolders { key: RegKey<A> },
+    /// An in-script custom action (D900): a deferred one runs here, a
+    /// rollback one is kept for the rollback, a commit one for the end.
+    Action(Scheduled<A>),
+}
+
+/// When an in-script custom action runs (D900).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum When {
+    /// `msidbCustomActionTypeInScript`: in script order.
+    Deferred,
+    /// With `msidbCustomActionTypeRollback`: when the script is undone.
+    Rollback,
+    /// With `msidbCustomActionTypeCommit`: after the script succeeded.
+    Commit,
+}
+
+/// Where an in-script action's program is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProgramFile<A: Alloc> {
+    /// A Binary table row, written to `MSI<n>.tmp` in `folder` when the
+    /// action runs and deleted after.
+    Binary { row: Text<A>, folder: Text<A> },
+    /// A file on the machine.
+    Path(Text<A>),
+}
+
+/// What an in-script action runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Program<A: Alloc> {
+    /// Types 1 and 17: a DLL's entry point (D896).
+    Dll { file: ProgramFile<A>, entry: Text<A> },
+    /// Types 2, 18, 34 and 50: a process (D898, D899). Without `program`
+    /// (type 34), `arguments` is the whole command line.
+    Exe { program: Option<ProgramFile<A>>, arguments: Text<A>, directory: Option<Text<A>> },
+}
+
+/// An in-script custom action with all it needs, taken when its sequence
+/// row was reached (D900).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Scheduled<A: Alloc> {
+    pub name: Text<A>,
+    pub when: When,
+    pub program: Program<A>,
+    /// `CustomActionData`: the property named after the action.
+    pub data: Text<A>,
+    pub product_code: Text<A>,
+    pub user_sid: Text<A>,
+    pub language: u16,
+    /// `msidbCustomActionTypeContinue`: the return is ignored.
+    pub ignore: bool,
+    /// `msidbCustomActionTypeHideTarget`: the data stays out of the log.
+    pub hide: bool,
+    /// `msidbCustomActionTypeAsync` on a deferred EXE action (D901).
+    pub asynchronous: bool,
 }
 
 /// How to undo one change.
@@ -87,6 +142,8 @@ enum Undo<A: Alloc> {
     },
     DeleteKey(RegKey<A>),
     CreateKey(RegKey<A>),
+    /// A rollback custom action (D900).
+    Action(Scheduled<A>),
 }
 
 /// What the script reads besides its operations.
@@ -116,6 +173,12 @@ struct Run<'r, 'm, A: Alloc> {
     rollback_dirs: Vec<Text<A>, A>,
     next_backup: u32,
     settings: Settings<'m>,
+    /// The commit custom actions reached, in order (D900).
+    commits: Vec<Scheduled<A>, A>,
+    /// Asynchronous deferred EXE actions' processes (D901).
+    pending: Vec<crate::session::Pending<A>, A>,
+    /// A deferred action returned `ERROR_NO_MORE_ITEMS` (D901).
+    skip_rest: bool,
 }
 
 /// The folder part of `path` (no trailing `\`), if it has one below a root.
@@ -247,6 +310,27 @@ impl<A: Alloc> Run<'_, '_, A> {
 
     fn op(&mut self, op: &Op<A>) -> Result<(), u32> {
         match op {
+            Op::Action(action) => match action.when {
+                When::Deferred => match crate::custom::in_script::run(&self.a, self.machine, self.package, action)? {
+                    Ran::Done => Ok(()),
+                    Ran::SkipRest => {
+                        self.skip_rest = true;
+                        Ok(())
+                    }
+                    Ran::Started { process, temporary } => {
+                        self.pending.push(crate::session::Pending { action: action.name.clone(), process, temporary });
+                        Ok(())
+                    }
+                },
+                When::Rollback => {
+                    self.undo.push(Undo::Action(action.clone()));
+                    Ok(())
+                }
+                When::Commit => {
+                    self.commits.push(action.clone());
+                    Ok(())
+                }
+            },
             Op::CreateFolder { path } => self.make_dirs(as_str(path)),
             Op::InstallFile { path, source, size, version: v, languages } => {
                 let path = as_str(path);
@@ -396,9 +480,42 @@ impl<A: Alloc> Run<'_, '_, A> {
                 }
                 Undo::DeleteKey(k) => self.machine.delete_key(k.key()).is_ok(),
                 Undo::CreateKey(k) => self.machine.create_key(k.key()).is_ok(),
+                // Its return is logged and changes nothing (D900).
+                Undo::Action(action) => {
+                    let _ = crate::custom::in_script::run(&self.a, self.machine, self.package, action);
+                    true
+                }
             };
             if !ok {
                 self.log(&["rollback: an undo step failed; the machine may keep part of the install"]);
+            }
+        }
+    }
+
+    /// Wait for the asynchronous actions' processes; their exit codes are
+    /// logged and ignored, as for immediate ones (D899, D901).
+    fn wait_pending(&mut self) {
+        let pending = core::mem::replace(&mut self.pending, Vec::new_in(self.a.clone()));
+        for crate::session::Pending { action: name, process, temporary } in &pending {
+            let mut code = Vec::new_in(self.a.clone());
+            match self.machine.wait_process(*process) {
+                Ok(c) => {
+                    registry::push_decimal(&mut code, u64::from(c));
+                    self.log(&["custom action ", as_str(name), ": its program exited with ", as_str(&code)]);
+                }
+                Err(e) => {
+                    registry::push_decimal(&mut code, u64::from(e));
+                    self.log(&[
+                        "custom action ",
+                        as_str(name),
+                        ": its program could not be waited for (error ",
+                        as_str(&code),
+                        ")",
+                    ]);
+                }
+            }
+            if let Some(path) = temporary {
+                let _ = self.machine.delete_file(as_str(path));
             }
         }
     }
@@ -433,15 +550,36 @@ pub fn run<A: Alloc>(
         rollback_dirs: Vec::new_in(a.clone()),
         next_backup: 1,
         settings,
+        commits: Vec::new_in(a.clone()),
+        pending: Vec::new_in(a.clone()),
+        skip_rest: false,
     };
     for (i, op) in ops.iter().enumerate() {
+        if r.skip_rest {
+            r.log(&["script: a custom action skips the rest of the script"]);
+            break;
+        }
         if let Err(error) = r.op(op) {
             let mut code = Vec::new_in(a.clone());
             registry::push_decimal(&mut code, u64::from(error));
             r.log(&["script: operation failed with error ", as_str(&code), "; rolling back"]);
+            r.wait_pending();
             r.roll_back();
             r.clean_up();
             return Err(Failed { op: i, error });
+        }
+    }
+    r.wait_pending();
+    // Commit actions run once the script has succeeded; a failing one
+    // starts the rollback of every rollback action written so far (Learn,
+    // "Commit Custom Actions", run 49816191734, D900, D901).
+    let commits = core::mem::replace(&mut r.commits, Vec::new_in(a.clone()));
+    for action in &commits {
+        if let Err(error) = crate::custom::in_script::run(a, r.machine, r.package, action) {
+            r.log(&["script: commit custom action ", as_str(&action.name), " failed; rolling back"]);
+            r.roll_back();
+            r.clean_up();
+            return Err(Failed { op: ops.len(), error });
         }
     }
     r.clean_up();

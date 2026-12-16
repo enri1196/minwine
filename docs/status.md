@@ -1222,6 +1222,18 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   their exit codes ignored (D899). Async with Continue is not waited for. Case
   `m11_msi_custom_action` runs our own 64-bit EXE through types 2, 34 and 50.
   Type 18 is covered by unit tests only.
+- In-script custom actions (M11, installer slice 4c, D900, D901): deferred,
+  rollback and commit actions of the DLL and EXE types are queued in the
+  install script with the `CustomActionData` and command line of their
+  scheduling. Deferred ones run in script order in `InstallFinalize`.
+  Rollback ones run in reverse order when the script, or a commit action,
+  fails. Commit ones run after the script succeeds. Their session gives
+  only `CustomActionData`, `ProductCode` (not to commit actions) and
+  `UserSID`, and `MsiGetMode` answers SCHEDULED, ROLLBACK or COMMIT;
+  `MsiSetProperty` fails there. `ERROR_NO_MORE_ITEMS` ends the script, and
+  an asynchronous deferred EXE is waited for when it ends. `UserSID` is a
+  system property in every session. Native run 49816191734 settled what
+  Learn does not say; case `m11_msi_custom_action` checks it under minwine.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D901
 - **Superseded by:** —
 
 Installer slice 4c (D896) runs the custom actions with the in-script option (`msidbCustomActionTypeInScript`, 0x400) from the install script (D891). Deferred actions run in script order in `InstallFinalize`'s execution, among the file and registry operations. Rollback actions (0x400|0x100) run only when the script is undone, and commit actions (0x400|0x200) run only after it succeeds. Each runs with a deferred session that carries `CustomActionData`. Where Learn does not say what Windows does, the rule waits for a native probe: the user asked on 2026-12-16 to probe first and implement after. The probe's rules are recorded by a later decision that amends this one.

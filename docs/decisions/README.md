@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-888 entries: 877 active, 11 superseded.
+889 entries: 878 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -912,6 +912,7 @@ is in `claude.md`, section "Decisions".
 | D897 | M11 installer slice 4a: 32-bit custom action DLLs wait for WoW64, and 4a exits on a 64-bit test package (amends D896) | active | M11 | — | — | [D897-m11-installer-slice-4a-32-bit-custom-action-dlls-wait-for-wow64-and-4a-exits-on-a-64-bit-test-package-amends-d896.md](D897-m11-installer-slice-4a-32-bit-custom-action-dlls-wait-for-wow64-and-4a-exits-on-a-64-bit-test-package-amends-d896.md) |
 | D898 | M11 installer slice 4b: EXE custom actions run as child processes through CreateProcessW | active | M11 | D899 | — | [D898-m11-installer-slice-4b-exe-custom-actions-run-as-child-processes-through-createprocessw.md](D898-m11-installer-slice-4b-exe-custom-actions-run-as-child-processes-through-createprocessw.md) |
 | D899 | M11 installer slice 4b: EXE custom actions run in System32, and an Async action's exit code is ignored (amends D898) | active | M11 | — | — | [D899-m11-installer-slice-4b-exe-custom-actions-run-in-system32-and-an-async-actions-exit-code-is-ignored-amends-d898.md](D899-m11-installer-slice-4b-exe-custom-actions-run-in-system32-and-an-async-actions-exit-code-is-ignored-amends-d898.md) |
-| D900 | M11 installer slice 4c: deferred, rollback and commit custom actions run from the install script | active | M11 | — | — | [D900-m11-installer-slice-4c-deferred-rollback-and-commit-custom-actions-run-from-the-install-script.md](D900-m11-installer-slice-4c-deferred-rollback-and-commit-custom-actions-run-from-the-install-script.md) |
+| D900 | M11 installer slice 4c: deferred, rollback and commit custom actions run from the install script | active | M11 | D901 | — | [D900-m11-installer-slice-4c-deferred-rollback-and-commit-custom-actions-run-from-the-install-script.md](D900-m11-installer-slice-4c-deferred-rollback-and-commit-custom-actions-run-from-the-install-script.md) |
+| D901 | M11 installer slice 4c: what native run 49816191734 shows of in-script custom actions (amends D900) | active | M11 | — | — | [D901-m11-installer-slice-4c-what-native-run-49816191734-shows-of-in-script-custom-actions-amends-d900.md](D901-m11-installer-slice-4c-what-native-run-49816191734-shows-of-in-script-custom-actions-amends-d900.md) |
 
 <!-- index:end -->

@@ -31,3 +31,15 @@ its run id, with the workflow's own SHA256SUMS lines for those files.
   exit 0. D899's rules hold, and the Async action (8 s) is waited for at
   the end of the sequence while the 0xC0 one (30 s) is not. This is the
   native run that closes slice 4b (D898, D899).
+- `run-49816191734/` (dea86e3): installer slice 4c's probe (D900), before
+  the engine change. All 38 checks pass on Windows Server 2025, exit 0.
+  Deferred actions run after the immediate ones in script order with the
+  `CustomActionData` of their scheduling. The commit action runs after the
+  script; rollback actions run in reverse order after a failure, every one
+  written so far after a failing commit action. Recorded as D901 with what
+  the open points showed: `MsiSetProperty` returns 6 there, `UserSID` is set
+  in every session, a commit action sees no `ProductCode` and language 0,
+  `ERROR_NO_MORE_ITEMS` ends the script with success, and an asynchronous
+  deferred EXE is waited for. The `deferout` install printed its log lines,
+  because the checker expected 0 where Windows returns 1603 (error 2762);
+  those lines carry Windows Installer's own process and thread numbers.
