@@ -1075,6 +1075,46 @@ pub extern "C" fn perror(prefix: u64) {
     });
 }
 
+/// `_wperror` (D893, Learn "perror, _wperror"): `perror` with a wide
+/// prefix, converted to the code page of `st`'s `LC_CTYPE` (the ANSI code
+/// page in the "C" locale; inferred: Learn says only that it is the wide
+/// form). The message is the one for `st`'s `errno`; the twin reads the OS
+/// state's. Written to `stderr`, the one stream table (D888).
+fn wperror_in(st: State, prefix: u64) {
+    let m = message(errno::get_in(st));
+    let err = crate::stdio::__acrt_iob_func(2);
+    let mut text = 0u64;
+    let mut n = 0u64;
+    if prefix != 0 && GuestPtr::<u16>::new(prefix).read() != 0 {
+        let cp = crate::locale::codepage_in(st);
+        let need = crate::imports::WideCharToMultiByte(cp, 0, prefix, -1, 0, 0, 0, 0);
+        if need > 0 {
+            text = crate::heap::alloc_in(st, need as u64, false);
+            if text != 0 {
+                crate::imports::WideCharToMultiByte(cp, 0, prefix, -1, text, need, 0, 0);
+                n = need as u64 - 1;
+            }
+        }
+    }
+    crate::stdio::with_in(st, err, (), |s| {
+        if n > 0 {
+            s.write_in(st, text, n);
+            s.write_in(st, b": ".as_ptr() as u64, 2);
+        }
+        s.write_in(st, m.as_ptr() as u64, m.len() as u64 - 1);
+        s.write_in(st, b"\n".as_ptr() as u64, 1);
+        s.flush_in(st);
+    });
+    if text != 0 {
+        crate::heap::release(text);
+    }
+}
+
+twin! {
+    /// `void _wperror(const wchar_t *prefix)`: see [`wperror_in`].
+    _wperror, _o__wperror => wperror_in(prefix: u64)
+}
+
 // -------------------------------------------------------------- wide strings
 
 fn wlen(s: u64) -> u64 {

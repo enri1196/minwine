@@ -1321,3 +1321,176 @@ twin! {
     /// process environment (D888).
     _wputenv_s, _o__wputenv_s => wputenv_s_in(name: u64, value: u64) -> i32
 }
+
+// ------------------------------------------------------------- _searchenv
+
+/// The longest path `_searchenv` composes, in UTF-16 units.
+const SEARCH_MAX: usize = 1024;
+
+/// What a search for a file found.
+enum Search {
+    /// The path, its length without the terminator in the buffer.
+    Found(usize),
+    /// Not in the current directory, and the variable is not defined.
+    NoVariable,
+    NotFound,
+}
+
+const INVALID_ATTRIBUTES: u32 = u32::MAX;
+
+/// Look for the wide name `file` (D893, Learn "_searchenv_s"): first in
+/// the current directory (its full path), then in each `;`-separated
+/// directory of the wide list `dirs` (that directory, a `\` when it has no
+/// separator at its end, and the name). `dirs` is 0 when the variable is
+/// not defined.
+fn search_wide(file: u64, dirs: u64, out: &mut [u16; SEARCH_MAX]) -> Search {
+    let at = ptr::addr_of(out);
+    let n = crate::imports::GetFullPathNameW(file, SEARCH_MAX as u32, at, 0) as usize;
+    if n > 0 && n < SEARCH_MAX && crate::imports::GetFileAttributesW(at) != INVALID_ATTRIBUTES {
+        return Search::Found(n);
+    }
+    if dirs == 0 {
+        return Search::NoVariable;
+    }
+    let flen = ptr::wcslen(file);
+    let list = GuestPtr::<u16>::new(dirs);
+    let mut i = 0usize;
+    loop {
+        let start = i;
+        while !matches!(list.add(i).read(), 0 | 0x3b) {
+            i += 1;
+        }
+        let end = i;
+        if end > start {
+            let last = list.add(end - 1).read();
+            let sep = usize::from(last != u16::from(b'\\') && last != u16::from(b'/'));
+            let len = end - start + sep + flen;
+            if len < SEARCH_MAX {
+                for k in start..end {
+                    out[k - start] = list.add(k).read();
+                }
+                if sep == 1 {
+                    out[end - start] = u16::from(b'\\');
+                }
+                for k in 0..flen {
+                    out[end - start + sep + k] = GuestPtr::<u16>::new(file).add(k).read();
+                }
+                out[len] = 0;
+                if crate::imports::GetFileAttributesW(at) != INVALID_ATTRIBUTES {
+                    return Search::Found(len);
+                }
+            }
+        }
+        if list.add(i).read() == 0 {
+            return Search::NotFound;
+        }
+        i += 1;
+    }
+}
+
+/// `_searchenv_s` and `_wsearchenv_s` in `st` (D893, Learn "_searchenv_s,
+/// _wsearchenv_s"). A NULL `pathname` or `filename`, or a size of 0, is an
+/// invalid parameter (`EINVAL`, the buffer unchanged). An empty `filename`
+/// is `errno::ENOENT`. The variable is read from `st`'s own environment table
+/// (D888), so the twin sees the OS state's; a variable that is not defined
+/// leaves `pathname` unchanged and returns 0 (Learn). A file found nowhere
+/// leaves an empty string and returns `errno::ENOENT` (inferred: Learn says only
+/// the empty string). A path too long for `pathname` leaves an empty
+/// string and is `ERANGE` through the handler (inferred, as `_wmakepath_s`).
+/// Narrow names convert with the file code page of `st`'s locale (D890).
+fn searchenv_s_at(st: errno::State, file: u64, var: u64, path: u64, size: u64, wide: bool) -> i32 {
+    if path == 0 || file == 0 || size == 0 {
+        return invalid::fail_in(st, EINVAL);
+    }
+    let unit = if wide { 2 } else { 1 };
+    let empty = |p: u64| if wide { ptr::write_u16(p, 0) } else { ptr::write_u8(p, 0) };
+    if unit_at(file, 0, unit) == 0 {
+        empty(path);
+        errno::set_in(st, errno::ENOENT);
+        return errno::ENOENT;
+    }
+    let value = if var == 0 { 0 } else { getenv_impl(st, var, wide) };
+    let mut out = [0u16; SEARCH_MAX];
+    let found = if wide {
+        search_wide(file, value, &mut out)
+    } else {
+        crate::files::with_wide_in(st, file, None, |wf| {
+            Some(if value == 0 {
+                search_wide(wf, 0, &mut out)
+            } else {
+                crate::files::with_wide_in(st, value, None, |wv| Some(search_wide(wf, wv, &mut out)))?
+            })
+        })
+        .unwrap_or(Search::NotFound)
+    };
+    let n = match found {
+        Search::Found(n) => n,
+        Search::NoVariable => return 0,
+        Search::NotFound => {
+            empty(path);
+            errno::set_in(st, errno::ENOENT);
+            return errno::ENOENT;
+        }
+    };
+    let fits = if wide {
+        if (n as u64) < size {
+            ptr::copy(path, ptr::addr_of(&mut out), 2 * (n as u64 + 1));
+            true
+        } else {
+            false
+        }
+    } else {
+        let cp = crate::locale::file_codepage_in(st);
+        let cap = i32::try_from(size).unwrap_or(i32::MAX);
+        WideCharToMultiByte(cp, 0, ptr::addr_of(&mut out), -1, path, cap, 0, 0) > 0
+    };
+    if !fits {
+        empty(path);
+        invalid::parameter_for(st);
+        errno::set_in(st, ERANGE);
+        return ERANGE;
+    }
+    0
+}
+
+fn searchenv_s_in(st: errno::State, file: u64, var: u64, path: u64, size: u64) -> i32 {
+    searchenv_s_at(st, file, var, path, size, false)
+}
+
+fn wsearchenv_s_in(st: errno::State, file: u64, var: u64, path: u64, size: u64) -> i32 {
+    searchenv_s_at(st, file, var, path, size, true)
+}
+
+twin! {
+    /// `errno_t _searchenv_s(const char *filename, const char *varname, char
+    /// *pathname, size_t numberOfElements)`: see [`searchenv_s_at`].
+    _searchenv_s, _o__searchenv_s => searchenv_s_in(file: u64, var: u64, path: u64, size: u64) -> i32
+}
+
+twin! {
+    /// `errno_t _wsearchenv_s(const wchar_t *filename, const wchar_t
+    /// *varname, wchar_t *pathname, size_t numberOfElements)`
+    _wsearchenv_s, _o__wsearchenv_s => wsearchenv_s_in(file: u64, var: u64, path: u64, size: u64) -> i32
+}
+
+/// `_searchenv` and `_wsearchenv` (D893, Learn "_searchenv, _wsearchenv"):
+/// the `_s` form into a buffer the caller sized `_MAX_PATH` (260).
+fn searchenv_in(st: errno::State, file: u64, var: u64, path: u64) {
+    searchenv_s_at(st, file, var, path, 260, false);
+}
+
+fn wsearchenv_in(st: errno::State, file: u64, var: u64, path: u64) {
+    searchenv_s_at(st, file, var, path, 260, true);
+}
+
+twin! {
+    /// `void _searchenv(const char *filename, const char *varname, char
+    /// *pathname)`: see [`searchenv_in`].
+    _searchenv, _o__searchenv => searchenv_in(file: u64, var: u64, path: u64)
+}
+
+twin! {
+    /// `void _wsearchenv(const wchar_t *filename, const wchar_t *varname,
+    /// wchar_t *pathname)`
+    _wsearchenv, _o__wsearchenv => wsearchenv_in(file: u64, var: u64, path: u64)
+}

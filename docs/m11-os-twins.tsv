@@ -368,3 +368,96 @@ _o__purecall	_purecall	K3	signal-handlers,abort-behavior	exit	done (D892): new w
 _o__itow	_itow	K2	errno,invalid-handler	convert	done (D892): new with its plain function
 _o__mbstrlen	_mbstrlen	K2L	locale,errno,invalid-handler	multibyte	done (D892): new with its plain function; the OS state's LC_CTYPE (inferred); question: _mbstrlen(NULL)
 _o__memicmp	_memicmp	K2L	locale,errno,invalid-handler	string-compare	done (D892): new with its plain function; as _o__strnicmp (D889): no locale read, the OS errno and handler
+_o__access_s	_access_s	K2L	locale,errno,doserrno,invalid-handler	narrow-files	done (D893): new with its plain function; the name converted with the OS locale's file code page (inferred, D890)
+_o__chdir	_chdir	K2L	locale,errno,doserrno,invalid-handler	narrow-files	done (D893): new with its plain function; the OS locale's file code page (inferred, D890); the one process current directory
+_o__chdrive	_chdrive	K2	errno,doserrno,invalid-handler	directories	done (D893): new with its plain function; the one process current directory
+_o__ctime32_s	_ctime32_s	K3	timezone,environment,errno,invalid-handler	timezone-env	done (D893): new with its plain function; the OS state's own zone (D888)
+_o__ctime64_s	_ctime64_s	K3	timezone,environment,errno,invalid-handler	timezone-env	done (D893): new with its plain function; the OS state's own zone (D888)
+_o__difftime32	_difftime32	K2	errno,invalid-handler	time	done (D893): new with its plain function; as _o__difftime64
+_o__eof	_eof	K2	errno,doserrno,invalid-handler,descriptor-table	lowio	done (D893): new with its plain function; _eof's core
+_o__filelength	_filelength	K2	errno,doserrno,invalid-handler,descriptor-table	lowio	done (D893): new with its plain function; _filelengthi64's core
+_o__findfirst32	_findfirst32	K2L	locale,errno,invalid-handler	narrow-files	done (D893): new with its plain function; the OS locale's file code page (inferred, D890)
+_o__findfirst32i64	_findfirst32i64	K2L	locale,errno,invalid-handler	narrow-files	done (D893): new with its plain function; the OS locale's file code page (inferred, D890)
+_o__findfirst64	_findfirst64	K2L	locale,errno,invalid-handler	narrow-files	done (D893): new with its plain function; the OS locale's file code page (inferred, D890)
+_o__findnext32	_findnext32	K2L	locale,errno,invalid-handler	narrow-files	done (D893): new with its plain function; the OS locale's file code page (inferred, D890)
+_o__findnext32i64	_findnext32i64	K2L	locale,errno,invalid-handler	narrow-files	done (D893): new with its plain function; the OS locale's file code page (inferred, D890)
+_o__findnext64	_findnext64	K2L	locale,errno,invalid-handler	narrow-files	done (D893): new with its plain function; the OS locale's file code page (inferred, D890)
+_o__fstat32	_fstat32	K2	errno,doserrno,invalid-handler,descriptor-table	lowio	done (D893): new with its plain function; _fstat64's core
+_o__fstat32i64	_fstat32i64	K2	errno,doserrno,invalid-handler,descriptor-table	lowio	done (D893): new with its plain function; _fstat64's core
+_o__ftime32	_ftime32	K3	timezone,environment,errno,invalid-handler	timezone-env	done (D893): new with its plain function; the OS state's own zone (D888)
+_o__ftime32_s	_ftime32_s	K3	timezone,environment,errno,invalid-handler	timezone-env	done (D893): new with its plain function; the OS state's own zone (D888)
+_o__ftime64_s	_ftime64_s	K3	timezone,environment,errno,invalid-handler	timezone-env	done (D893): new with its plain function; the OS state's own zone (D888)
+_o__futime32	_futime32	K2	errno,doserrno,invalid-handler,descriptor-table	lowio	done (D893): new with its plain function; _futime64's core
+_o__getdcwd	_getdcwd	K2L	locale,errno,doserrno,invalid-handler	narrow-files	done (D893): new with its plain function; the OS locale's file code page (inferred, D890)
+_o__getdiskfree	_getdiskfree	K2	errno,doserrno,invalid-handler	directories	done (D893): new with its plain function; errors in the OS state
+_o__getdrives	_getdrives	K1	none	directories	done (D893): new with its plain function; alias; no CRT state
+_o__getsystime	_getsystime	K2	errno,invalid-handler	time	done (D893): new with its plain function; errors in the OS state
+_o__gmtime32	_gmtime32	K2	gmtime-buffer,errno,invalid-handler	time	done (D893): new with its plain function; the OS state's own tm buffer (D888, as _o__gmtime64)
+_o__gmtime32_s	_gmtime32_s	K2	errno,invalid-handler	time	done (D893): new with its plain function; as _o__gmtime64_s
+_o__localtime32	_localtime32	K3	timezone,environment,gmtime-buffer,errno,invalid-handler	timezone-env	done (D893): new with its plain function; the OS state's own zone and tm buffer (D888)
+_o__localtime32_s	_localtime32_s	K3	timezone,environment,errno,invalid-handler	timezone-env	done (D893): new with its plain function; the OS state's own zone (D888)
+_o__makepath	_makepath	K2	errno,invalid-handler	paths	done (D893): new with its plain function; _wmakepath_s's core
+_o__makepath_s	_makepath_s	K2	errno,invalid-handler	paths	done (D893): new with its plain function; _wmakepath_s's core
+_o__mkgmtime32	_mkgmtime32	K2	errno,invalid-handler	time	done (D893): new with its plain function; as _o__mkgmtime64
+_o__mktemp	_mktemp	K2L	locale,errno,invalid-handler	narrow-files	done (D893): new with its plain function; the OS locale's file code page (inferred, D890)
+_o__mktime32	_mktime32	K3	timezone,environment,errno,invalid-handler	timezone-env	done (D893): new with its plain function; the OS state's own zone (D888)
+_o__rmdir	_rmdir	K2L	locale,errno,doserrno,invalid-handler	narrow-files	done (D893): new with its plain function; the OS locale's file code page (inferred, D890)
+_o__rmtmp	_rmtmp	K3	stream-table,errno,invalid-handler	stdio-shared	done (D893): new with its plain function; the one stream table (D888)
+_o__searchenv	_searchenv	K3	environment,locale,errno,invalid-handler	timezone-env	done (D893): new with its plain function; the OS state's own environment table (D888)
+_o__searchenv_s	_searchenv_s	K3	environment,locale,errno,invalid-handler	timezone-env	done (D893): new with its plain function; the OS state's own environment table (D888)
+_o__setsystime	_setsystime	K2	errno,doserrno,invalid-handler	time	done (D893): new with its plain function; errors in the OS state
+_o__sopen	_sopen	K3	umask,fmode,locale,errno,doserrno,invalid-handler,descriptor-table	lowio-open	done (D893): new with its plain function; as _o__sopen_s: the OS _fmode and file code page, the shared _umask
+_o__sopen_dispatch	_sopen_dispatch	K3	umask,fmode,locale,errno,doserrno,invalid-handler,descriptor-table	lowio-open	done (D893): new with its plain function; as _o__sopen_s
+_o__stat32	_stat32	K2L	locale,errno,doserrno,invalid-handler	narrow-files	done (D893): new with its plain function; the OS locale's file code page (inferred, D890)
+_o__strdate	_strdate	K2	errno,invalid-handler	time	done (D893): new with its plain function; errors in the OS state
+_o__strdate_s	_strdate_s	K2	errno,invalid-handler	time	done (D893): new with its plain function; errors in the OS state
+_o__strtime	_strtime	K2	errno,invalid-handler	time	done (D893): new with its plain function; errors in the OS state
+_o__strtime_s	_strtime_s	K2	errno,invalid-handler	time	done (D893): new with its plain function; errors in the OS state
+_o__tell	_tell	K2	errno,doserrno,invalid-handler,descriptor-table	lowio	done (D893): new with its plain function; _lseek's core
+_o__timespec32_get	_timespec32_get	K2	errno,invalid-handler	time	done (D893): new with its plain function; errors in the OS state
+_o__timespec64_get	_timespec64_get	K2	errno,invalid-handler	time	done (D893): new with its plain function; errors in the OS state
+_o__umask_s	_umask_s	K3	umask,errno,invalid-handler	lowio-open	done (D893): new with its plain function; the one _umask (D888)
+_o__utime32	_utime32	K2L	locale,errno,doserrno,invalid-handler	narrow-files	done (D893): new with its plain function; the OS locale's file code page (inferred, D890)
+_o__waccess_s	_waccess_s	K2	errno,doserrno,invalid-handler	wide-files	done (D893): new with its plain function; errors in the OS state
+_o__wchdir	_wchdir	K2	errno,doserrno,invalid-handler	wide-files	done (D893): new with its plain function; the one process current directory
+_o__wcreat	_wcreat	K3	umask,fmode,errno,doserrno,invalid-handler,descriptor-table	lowio-open	done (D893): new with its plain function; the OS _fmode, the shared _umask
+_o__wcreate_locale	_wcreate_locale	K2	errno,new-handler	locale-object	done (D893): new with its plain function; the allocation reports in the OS state
+_o__wctime32	_wctime32	K3	timezone,environment,gmtime-buffer,asctime-buffer,errno,invalid-handler	timezone-env	done (D893): new with its plain function; the OS state's own zone and buffers (D888)
+_o__wctime32_s	_wctime32_s	K3	timezone,environment,errno,invalid-handler	timezone-env	done (D893): new with its plain function; the OS state's own zone (D888)
+_o__wctime64	_wctime64	K3	timezone,environment,gmtime-buffer,asctime-buffer,errno,invalid-handler	timezone-env	done (D893): new with its plain function; the OS state's own zone and buffers (D888)
+_o__wctime64_s	_wctime64_s	K3	timezone,environment,errno,invalid-handler	timezone-env	done (D893): new with its plain function; the OS state's own zone (D888)
+_o__wfdopen	_wfdopen	K3	fmode,stream-table,errno,doserrno,invalid-handler	stdio-shared	done (D893): new with its plain function; the OS _fmode, the one stream table (D888)
+_o__wfindfirst32	_wfindfirst32	K2	errno,invalid-handler	wide-files	done (D893): new with its plain function; errors in the OS state
+_o__wfindfirst32i64	_wfindfirst32i64	K2	errno,invalid-handler	wide-files	done (D893): new with its plain function; errors in the OS state
+_o__wfindfirst64	_wfindfirst64	K2	errno,invalid-handler	wide-files	done (D893): new with its plain function; errors in the OS state
+_o__wfindfirst64i32	_wfindfirst64i32	K2	errno,invalid-handler	wide-files	done (D893): new with its plain function; errors in the OS state
+_o__wfindnext32	_wfindnext32	K2	errno,invalid-handler	wide-files	done (D893): new with its plain function; errors in the OS state
+_o__wfindnext32i64	_wfindnext32i64	K2	errno,invalid-handler	wide-files	done (D893): new with its plain function; errors in the OS state
+_o__wfindnext64	_wfindnext64	K2	errno,invalid-handler	wide-files	done (D893): new with its plain function; errors in the OS state
+_o__wfindnext64i32	_wfindnext64i32	K2	errno,invalid-handler	wide-files	done (D893): new with its plain function; errors in the OS state
+_o__wfreopen_s	_wfreopen_s	K3	fmode,stream-table,errno,doserrno,invalid-handler	stdio-shared	done (D893): new with its plain function; the OS _fmode, the one stream table (D888)
+_o__wmakepath	_wmakepath	K2	errno,invalid-handler	paths	done (D893): new with its plain function; _wmakepath_s's core
+_o__wmktemp	_wmktemp	K2	errno,invalid-handler	wide-files	done (D893): new with its plain function; errors in the OS state
+_o__wmktemp_s	_wmktemp_s	K2	errno,invalid-handler	wide-files	done (D893): new with its plain function; errors in the OS state
+_o__wperror	_wperror	K2L	locale,errno,stream-table	stdio-shared	done (D893): new with its plain function; the OS errno and LC_CTYPE code page (inferred)
+_o__wsearchenv	_wsearchenv	K3	environment,errno,invalid-handler	timezone-env	done (D893): new with its plain function; the OS state's own environment table (D888)
+_o__wsearchenv_s	_wsearchenv_s	K3	environment,errno,invalid-handler	timezone-env	done (D893): new with its plain function; the OS state's own environment table (D888)
+_o__wstat32	_wstat32	K2	errno,doserrno,invalid-handler	wide-files	done (D893): new with its plain function; errors in the OS state
+_o__wstat32i64	_wstat32i64	K2	errno,doserrno,invalid-handler	wide-files	done (D893): new with its plain function; errors in the OS state
+_o__wstrdate	_wstrdate	K2	errno,invalid-handler	time	done (D893): new with its plain function; errors in the OS state
+_o__wstrdate_s	_wstrdate_s	K2	errno,invalid-handler	time	done (D893): new with its plain function; errors in the OS state
+_o__wstrtime	_wstrtime	K2	errno,invalid-handler	time	done (D893): new with its plain function; errors in the OS state
+_o__wstrtime_s	_wstrtime_s	K2	errno,invalid-handler	time	done (D893): new with its plain function; errors in the OS state
+_o__wutime32	_wutime32	K2	errno,doserrno,invalid-handler	wide-files	done (D893): new with its plain function; errors in the OS state
+_o__wutime64	_wutime64	K2	errno,doserrno,invalid-handler	wide-files	done (D893): new with its plain function; errors in the OS state
+_o_tmpfile_s	tmpfile_s	K3	stream-table,errno,doserrno,invalid-handler	stdio-shared	done (D893): new with its plain function; the one stream table (D888)
+_o_tmpnam_s	tmpnam_s	K3	unsettled	stdio-shared	absent (D893): probe: is the name counter per CRT state (does _o_tmpnam_s continue the plain sequence)?
+_o__wtmpnam_s	_wtmpnam_s	K3	unsettled	stdio-shared	absent (D893): probe: is the name counter per CRT state (does _o__wtmpnam_s continue the plain sequence)?
+_o__Getdays	_Getdays	K2L	locale	locale-time	absent (D893), with its plain function: Learn lists the name without a layout or prototype; probe: the text and size of the returned block
+_o__Getmonths	_Getmonths	K2L	locale	locale-time	absent (D893), with its plain function: Learn lists the name without a layout or prototype; probe: the text and size of the returned block
+_o__Gettnames	_Gettnames	K2L	locale	locale-time	absent (D893), with its plain function: Learn lists the name without a layout or prototype; probe: the text and size of the returned block
+_o__Strftime	_Strftime	K2L	locale	locale-time	absent (D893), with its plain function: Learn lists the name without a layout or prototype; probe: the text and size of the returned block
+_o__W_Getdays	_W_Getdays	K2L	locale	locale-time	absent (D893), with its plain function: Learn lists the name without a layout or prototype; probe: the text and size of the returned block
+_o__W_Getmonths	_W_Getmonths	K2L	locale	locale-time	absent (D893), with its plain function: Learn lists the name without a layout or prototype; probe: the text and size of the returned block
+_o__W_Gettnames	_W_Gettnames	K2L	locale	locale-time	absent (D893), with its plain function: Learn lists the name without a layout or prototype; probe: the text and size of the returned block
+_o__Wcsftime	_Wcsftime	K2L	locale	locale-time	absent (D893), with its plain function: Learn lists the name without a layout or prototype; probe: the text and size of the returned block

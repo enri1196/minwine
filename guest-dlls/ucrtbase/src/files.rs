@@ -13,7 +13,7 @@
 
 use core::sync::atomic::{AtomicI32, Ordering};
 
-use crt::abi::{Stat64, Stat64i32, Utimbuf64};
+use crt::abi::{Stat32, Stat32i64, Stat64, Stat64i32, Utimbuf32, Utimbuf64};
 use crt::fileinfo::{self, oflag, share, stat};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, GuestSlice};
@@ -206,10 +206,71 @@ twin! {
     _creat, _o__creat => creat_in(path: u64, pmode: i32) -> i32
 }
 
+/// `_wcreat` (D893): `_creat` with a wide name (Learn "_creat, _wcreat").
+fn wcreat_in(st: State, path: u64, pmode: i32) -> i32 {
+    if path == 0 {
+        return invalid::fail_in(st, -1);
+    }
+    open_wide_in(st, path, oflag::CREAT | oflag::TRUNC | oflag::RDWR, share::DENYNO, pmode)
+}
+
+twin! {
+    /// `int _wcreat(const wchar_t *path, int pmode)`: see [`wcreat_in`]; the
+    /// twin takes the OS state's `_fmode` (D888).
+    _wcreat, _o__wcreat => wcreat_in(path: u64, pmode: i32) -> i32
+}
+
+/// `_sopen` (D893): `_open` with the sharing `shflag` (Learn "_sopen,
+/// _wsopen"): the descriptor, or -1 with `errno`; a NULL name or a bad
+/// flag is an invalid parameter. The name converts as every narrow name.
+fn sopen_in(st: State, path: u64, oflags: i32, shflag: i32, pmode: i32) -> i32 {
+    if path == 0 {
+        return invalid::fail_in(st, -1);
+    }
+    with_wide_in(st, path, -1, |w| open_wide_in(st, w, oflags, shflag, pmode))
+}
+
+twin! {
+    /// `int _sopen(const char *path, int oflag, int shflag, ...)`: see
+    /// [`sopen_in`]; the optional `pmode` is in its register either way
+    /// (D103). The twin takes the OS state's `_fmode` and file code page.
+    _sopen, _o__sopen => sopen_in(path: u64, oflags: i32, shflag: i32, pmode: i32) -> i32
+}
+
+/// `_sopen_dispatch` (D893): the narrow [`wsopen_dispatch_in`], what the
+/// SDK's inline `_sopen` and `_open` reach; `secure` is not read, as there.
+fn sopen_dispatch_in(st: State, path: u64, oflags: i32, shflag: i32, pmode: i32, fd: u64, _secure: i32) -> i32 {
+    sopen_s(st, fd, path, oflags, shflag, pmode, false)
+}
+
+twin! {
+    /// `errno_t _sopen_dispatch(const char *path, int oflag, int shflag, int
+    /// pmode, int *pfh, int secure)`: see [`sopen_dispatch_in`].
+    _sopen_dispatch, _o__sopen_dispatch =>
+        sopen_dispatch_in(path: u64, oflags: i32, shflag: i32, pmode: i32, fd: u64, secure: i32) -> i32
+}
+
 /// `int _umask(int pmode)`: the previous mask.
 #[unsafe(no_mangle)]
 pub extern "C" fn _umask(mode: i32) -> i32 {
     UMASK.swap(mode & (fileinfo::S_IREAD | fileinfo::S_IWRITE), Ordering::Relaxed)
+}
+
+/// `_umask_s` (D893, Learn's error table): a NULL `pOldMode` or a mode with
+/// bits other than `_S_IREAD` and `_S_IWRITE` is an invalid parameter
+/// (`EINVAL`), the mask unchanged; else the old mask in `*pOldMode`. The
+/// mask is the one both states share (D888).
+fn umask_s_in(st: State, mode: i32, old: u64) -> i32 {
+    if old == 0 || mode & !(fileinfo::S_IREAD | fileinfo::S_IWRITE) != 0 {
+        return invalid::fail_in(st, EINVAL);
+    }
+    ptr::write_u32(old, _umask(mode) as u32);
+    0
+}
+
+twin! {
+    /// `errno_t _umask_s(int mode, int *pOldMode)`: see [`umask_s_in`].
+    _umask_s, _o__umask_s => umask_s_in(mode: i32, old: u64) -> i32
 }
 
 // ------------------------------------------------------------- stat
@@ -304,6 +365,90 @@ twin! {
     /// `int _fstat64i32(int fd, struct _stat64i32 *buffer)`: see
     /// [`fstat64i32_in`].
     _fstat64i32, _o__fstat64i32 => fstat64i32_in(fd: i32, buffer: u64) -> i32
+}
+
+/// `full` as a `_stat32i64`: each time past 2038 -1 (D892's rule).
+pub(crate) fn to_stat32i64(full: &Stat64) -> Stat32i64 {
+    use crate::time::time32;
+    Stat32i64 {
+        dev: full.dev,
+        ino: full.ino,
+        mode: full.mode,
+        nlink: full.nlink,
+        uid: full.uid,
+        gid: full.gid,
+        _pad0: 0,
+        rdev: full.rdev,
+        _pad1: 0,
+        size: full.size,
+        atime: time32(full.atime),
+        mtime: time32(full.mtime),
+        ctime: time32(full.ctime),
+        _pad2: 0,
+    }
+}
+
+/// `full` as a `_stat32` at `buffer` (D893): a size above 2 GiB - 1 is
+/// `EOVERFLOW` in `st`, as `_stat64i32`'s; each time past 2038 -1.
+pub(crate) fn store_stat32(st: State, full: &Stat64, buffer: u64) -> i32 {
+    use crate::time::time32;
+    if full.size as u64 > i32::MAX as u64 {
+        errno::set_in(st, EOVERFLOW);
+        return -1;
+    }
+    GuestPtr::<Stat32>::new(buffer).write(Stat32 {
+        dev: full.dev,
+        ino: full.ino,
+        mode: full.mode,
+        nlink: full.nlink,
+        uid: full.uid,
+        gid: full.gid,
+        _pad0: 0,
+        rdev: full.rdev,
+        size: full.size as i32,
+        atime: time32(full.atime),
+        mtime: time32(full.mtime),
+        ctime: time32(full.ctime),
+    });
+    0
+}
+
+/// `_fstat32` (D893): `_fstat64` into a `_stat32`, the checks in
+/// `_fstat64`'s order (Learn "_fstat, ...": a bad descriptor `EBADF`, a
+/// NULL buffer `EINVAL`, both through the handler).
+fn fstat32_in(st: State, fd: i32, buffer: u64) -> i32 {
+    if buffer == 0 {
+        return fstat64_in(st, fd, 0);
+    }
+    let mut full = Stat64::default();
+    if fstat64_in(st, fd, ptr::addr_of(&mut full)) != 0 {
+        return -1;
+    }
+    store_stat32(st, &full, buffer)
+}
+
+twin! {
+    /// `int _fstat32(int fd, struct _stat32 *buffer)`: see [`fstat32_in`].
+    _fstat32, _o__fstat32 => fstat32_in(fd: i32, buffer: u64) -> i32
+}
+
+/// `_fstat32i64` (D893): `_fstat64` with 32-bit times.
+fn fstat32i64_in(st: State, fd: i32, buffer: u64) -> i32 {
+    if buffer == 0 {
+        return fstat64_in(st, fd, 0);
+    }
+    let mut full = Stat64::default();
+    if fstat64_in(st, fd, ptr::addr_of(&mut full)) != 0 {
+        return -1;
+    }
+    GuestPtr::<Stat32i64>::new(buffer).write(to_stat32i64(&full));
+    0
+}
+
+twin! {
+    /// `int _fstat32i64(int fd, struct _stat32i64 *buffer)`: see
+    /// [`fstat32i64_in`].
+    _fstat32i64, _o__fstat32i64 => fstat32i64_in(fd: i32, buffer: u64) -> i32
 }
 
 /// The drive number (A: is 0) a wide path names, or the current drive's;
@@ -415,6 +560,12 @@ twin! {
 }
 
 fn futime64_in(st: State, fd: i32, times: u64) -> i32 {
+    futime_at(st, fd, times, false)
+}
+
+/// `_futime64`, or with `t32` `_futime32` (D893: a `__utimbuf32`, a time
+/// past 23:59:59 January 18, 2038, UTC refused as one before 1970 is).
+fn futime_at(st: State, fd: i32, times: u64, t32: bool) -> i32 {
     if lowio::check_in(st, fd).is_none() {
         return -1;
     }
@@ -423,10 +574,15 @@ fn futime64_in(st: State, fd: i32, times: u64) -> i32 {
         crate::imports::GetSystemTimeAsFileTime(ptr::addr_of(&mut now));
         (now, now)
     } else {
-        let t = GuestPtr::<Utimbuf64>::new(times);
-        let a = fileinfo::filetime(field!(t, Utimbuf64.actime).read());
-        let m = fileinfo::filetime(field!(t, Utimbuf64.modtime).read());
-        match (a, m) {
+        let (a, m) = if t32 {
+            let t = GuestPtr::<Utimbuf32>::new(times);
+            (i64::from(field!(t, Utimbuf32.actime).read()), i64::from(field!(t, Utimbuf32.modtime).read()))
+        } else {
+            let t = GuestPtr::<Utimbuf64>::new(times);
+            (field!(t, Utimbuf64.actime).read(), field!(t, Utimbuf64.modtime).read())
+        };
+        let time = |v: i64| if t32 && v > crate::time::MAX_TIME32 { None } else { fileinfo::filetime(v) };
+        match (time(a), time(m)) {
             (Some(a), Some(m)) => (a, m),
             _ => return invalid::fail_in(st, -1),
         }
@@ -450,15 +606,69 @@ fn utime64_in(st: State, path: u64, times: u64) -> i32 {
     if path == 0 {
         return invalid::fail_in(st, -1);
     }
-    let fd = with_wide_in(st, path, -1, |w| open_wide_in(st, w, oflag::RDWR | oflag::BINARY, share::DENYNO, 0));
+    with_wide_in(st, path, -1, |w| utime_wide(st, w, times, false))
+}
+
+/// `_utime64`'s body on the wide name `w`; with `t32` the times are a
+/// `__utimbuf32` (D893, as [`futime_at`]).
+fn utime_wide(st: State, w: u64, times: u64, t32: bool) -> i32 {
+    let fd = open_wide_in(st, w, oflag::RDWR | oflag::BINARY, share::DENYNO, 0);
     if fd < 0 {
         return -1;
     }
-    let r = futime64_in(st, fd, times);
+    let r = futime_at(st, fd, times, t32);
     let e = errno::get_in(st);
     lowio::close_in(st, fd);
     errno::set_in(st, e);
     r
+}
+
+fn utime32_in(st: State, path: u64, times: u64) -> i32 {
+    if path == 0 {
+        return invalid::fail_in(st, -1);
+    }
+    with_wide_in(st, path, -1, |w| utime_wide(st, w, times, true))
+}
+
+fn wutime64_in(st: State, path: u64, times: u64) -> i32 {
+    if path == 0 {
+        return invalid::fail_in(st, -1);
+    }
+    utime_wide(st, path, times, false)
+}
+
+fn wutime32_in(st: State, path: u64, times: u64) -> i32 {
+    if path == 0 {
+        return invalid::fail_in(st, -1);
+    }
+    utime_wide(st, path, times, true)
+}
+
+fn futime32_in(st: State, fd: i32, times: u64) -> i32 {
+    futime_at(st, fd, times, true)
+}
+
+twin! {
+    /// `int _utime32(const char *filename, struct __utimbuf32 *times)` (D893):
+    /// `_utime64` with 32-bit times; the twin converts in the OS locale.
+    _utime32, _o__utime32 => utime32_in(path: u64, times: u64) -> i32
+}
+
+twin! {
+    /// `int _wutime64(const wchar_t *filename, struct __utimbuf64 *times)`
+    /// (D893): `_utime64` with a wide name.
+    _wutime64, _o__wutime64 => wutime64_in(path: u64, times: u64) -> i32
+}
+
+twin! {
+    /// `int _wutime32(const wchar_t *filename, struct __utimbuf32 *times)`
+    _wutime32, _o__wutime32 => wutime32_in(path: u64, times: u64) -> i32
+}
+
+twin! {
+    /// `int _futime32(int fd, struct __utimbuf32 *times)` (D893): see
+    /// [`futime_at`].
+    _futime32, _o__futime32 => futime32_in(fd: i32, times: u64) -> i32
 }
 
 twin! {
@@ -483,37 +693,103 @@ const EEXIST: i32 = 17;
 /// trailing `X` (unobserved for DBCS pages, which minwine's locales do
 /// not use).
 fn mktemp_s_in(st: State, template: u64, size: u64) -> i32 {
+    mktemp_at(st, template, size, false)
+}
+
+/// [`mktemp_s_in`] on a narrow or (`wide`) UTF-16 template, `size` in its
+/// units (D893: `_wmktemp_s`, Learn "_mktemp_s, _wmktemp_s").
+fn mktemp_at(st: State, template: u64, size: u64, wide: bool) -> i32 {
     if template == 0 {
         return invalid::fail_in(st, EINVAL);
     }
-    let p = GuestPtr::<u8>::new(template);
+    let unit = |i: usize| -> u16 {
+        if wide {
+            GuestPtr::<u16>::new(template).add(i).read()
+        } else {
+            u16::from(GuestPtr::<u8>::new(template).add(i).read())
+        }
+    };
+    let put = |i: usize, c: u8| {
+        if wide {
+            GuestPtr::<u16>::new(template).add(i).write(u16::from(c));
+        } else {
+            GuestPtr::<u8>::new(template).add(i).write(c);
+        }
+    };
     let mut len = 0u64;
-    while len < size && p.add(len as usize).read() != 0 {
+    while len < size && unit(len as usize) != 0 {
         len += 1;
     }
     let tail = len.saturating_sub(fileinfo::MKTEMP_XS as u64) as usize;
-    let xs = (tail..len as usize).filter(|&i| p.add(i).read() == b'X').count();
+    let xs = (tail..len as usize).filter(|&i| unit(i) == u16::from(b'X')).count();
     let Some(at) = fileinfo::mktemp_template(len, size, xs) else {
         if size != 0 {
-            p.write(0);
+            put(0, 0);
         }
         return invalid::fail_in(st, EINVAL);
     };
     for (i, d) in fileinfo::mktemp_digits(crate::imports::GetCurrentThreadId()).into_iter().enumerate() {
-        p.add(at + 1 + i).write(d);
+        put(at + 1 + i, d);
     }
     let saved = errno::get_in(st);
     for letter in b'a'..=b'z' {
-        p.add(at).write(letter);
-        let taken = with_wide_in(st, template, false, |w| GetFileAttributesW(w) != INVALID_ATTRIBUTES);
+        put(at, letter);
+        let taken = if wide {
+            GetFileAttributesW(template) != INVALID_ATTRIBUTES
+        } else {
+            with_wide_in(st, template, false, |w| GetFileAttributesW(w) != INVALID_ATTRIBUTES)
+        };
         if !taken {
             errno::set_in(st, saved);
             return 0;
         }
     }
-    p.write(0);
+    put(0, 0);
     errno::set_in(st, EEXIST);
     EEXIST
+}
+
+fn wmktemp_s_in(st: State, template: u64, size: u64) -> i32 {
+    mktemp_at(st, template, size, true)
+}
+
+twin! {
+    /// `errno_t _wmktemp_s(wchar_t *nameTemplate, size_t sizeInChars)`
+    /// (D893): see [`mktemp_at`].
+    _wmktemp_s, _o__wmktemp_s => wmktemp_s_in(template: u64, size: u64) -> i32
+}
+
+/// `_mktemp` and `_wmktemp` (D893, Learn "_mktemp, _wmktemp"): the `_s`
+/// form over the template's own length; the template, or NULL (a bad form
+/// `EINVAL`, all 26 names taken `EEXIST` with an empty template). The
+/// invalid-parameter handler runs where the `_s` form runs it (inferred:
+/// Learn names no handler).
+fn mktemp_plain(st: State, template: u64, wide: bool) -> u64 {
+    let size = match template {
+        0 => 0,
+        t if wide => ptr::wcslen(t) as u64 + 1,
+        t => ptr::strlen(t) as u64 + 1,
+    };
+    if mktemp_at(st, template, size, wide) == 0 { template } else { 0 }
+}
+
+fn mktemp_in(st: State, template: u64) -> u64 {
+    mktemp_plain(st, template, false)
+}
+
+fn wmktemp_in(st: State, template: u64) -> u64 {
+    mktemp_plain(st, template, true)
+}
+
+twin! {
+    /// `char *_mktemp(char *nameTemplate)`: see [`mktemp_plain`]; the twin
+    /// converts the name in the OS locale.
+    _mktemp, _o__mktemp => mktemp_in(template: u64) -> u64
+}
+
+twin! {
+    /// `wchar_t *_wmktemp(wchar_t *nameTemplate)`: see [`mktemp_plain`].
+    _wmktemp, _o__wmktemp => wmktemp_in(template: u64) -> u64
 }
 
 twin! {
@@ -668,6 +944,28 @@ fn waccess_in(st: State, path: u64, mode: i32) -> i32 {
 twin! {
     /// `int _waccess(const wchar_t *path, int mode)`
     _waccess, _o__waccess => waccess_in(path: u64, mode: i32) -> i32
+}
+
+/// `_access_s` and `_waccess_s` (D893, Learn "_access_s, _waccess_s"): 0,
+/// or the `errno` value `_access` sets (`EACCES`, `ENOENT`, `EINVAL`); a
+/// NULL name or a bad mode is an invalid parameter.
+fn access_s_in(st: State, path: u64, mode: i32) -> i32 {
+    if access_in(st, path, mode) == 0 { 0 } else { errno::get_in(st) }
+}
+
+fn waccess_s_in(st: State, path: u64, mode: i32) -> i32 {
+    if waccess_in(st, path, mode) == 0 { 0 } else { errno::get_in(st) }
+}
+
+twin! {
+    /// `errno_t _access_s(const char *path, int mode)`: see [`access_s_in`];
+    /// the twin converts in the OS locale.
+    _access_s, _o__access_s => access_s_in(path: u64, mode: i32) -> i32
+}
+
+twin! {
+    /// `errno_t _waccess_s(const wchar_t *path, int mode)`
+    _waccess_s, _o__waccess_s => waccess_s_in(path: u64, mode: i32) -> i32
 }
 
 /// A wide string from `get(n, buffer)`, a Win32 "fill this buffer or say

@@ -35,9 +35,18 @@
 // _creat, _chsize, _wsopen_dispatch, the _locale_t functions and _l
 // conversions, _wtoi64, _itow, _mbstrlen, _memicmp, _ftime64, _heapchk,
 // __std_type_info_destroy_list and _purecall, the last in children); the
-// narrow-name and _mbstrlen locale checks are inferred. Every plain
-// function and twin is found by name in ucrtbase, so a missing export is a
-// FAIL line, not a load failure.
+// narrow-name and _mbstrlen locale checks are inferred. Then (D893) slice 3
+// group 2, the file, directory and time families: _getdrives' alias; each
+// other twin's result against the plain function's and its errors in the OS
+// state (once per family the plain function's in the application's); the
+// 32-bit time, ctime and ftime twins in the OS time zone; _sopen,
+// _sopen_dispatch, _wcreat and _wfdopen in the OS _fmode; the narrow-name
+// twins in the OS locale (inferred); _umask_s, tmpfile_s and _rmtmp on the
+// shared _umask and stream table; the current directory one for both
+// states; _searchenv through the OS environment table; _wperror with the
+// calling state's errno; tmpnam_s and _wtmpnam_s with no twin and the eight
+// locale-time names absent. Every plain function and twin is found by name
+// in ucrtbase, so a missing export is a FAIL line, not a load failure.
 //
 //   k1.*     the alias returns what the plain function returns
 //   same.*   the twin returns the plain function's very pointer (D888)
@@ -71,6 +80,7 @@
 // case. Self-checking (oracle = no): Wine is not the reference for the OS
 // state (D49). Prints names and results only.
 #include <ctype.h>
+#include <direct.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <io.h>
@@ -251,6 +261,18 @@ static const char *const NAMES[] = {
     "rename", "_stat64i32", "_stat32i64", "_fstat64i32", "_wtoi64", "_heapchk", "_ftime64", "_getcwd", "_creat",
     "_create_locale", "_free_locale", "_strtod_l", "_strtof_l", "_strtol_l", "_chsize", "_wsopen_dispatch", "_wgetdcwd",
     "__std_type_info_destroy_list", "_purecall", "_itow", "_mbstrlen", "_memicmp",
+    // D893: slice 3, group 2
+    "_access_s", "_chdir", "_chdrive", "_ctime32_s", "_ctime64_s", "_difftime32", "_eof", "_filelength", "_findfirst32",
+    "_findfirst32i64", "_findfirst64", "_findnext32", "_findnext32i64", "_findnext64", "_fstat32", "_fstat32i64",
+    "_ftime32", "_ftime32_s", "_ftime64_s", "_futime32", "_getdcwd", "_getdiskfree", "_getdrives", "_getsystime",
+    "_gmtime32", "_gmtime32_s", "_localtime32", "_localtime32_s", "_makepath", "_makepath_s", "_mkgmtime32", "_mktemp",
+    "_mktime32", "_rmdir", "_rmtmp", "_searchenv", "_searchenv_s", "_setsystime", "_sopen", "_sopen_dispatch", "_stat32",
+    "_strdate", "_strdate_s", "_strtime", "_strtime_s", "_tell", "_timespec32_get", "_timespec64_get", "_umask_s",
+    "_utime32", "_waccess_s", "_wchdir", "_wcreat", "_wcreate_locale", "_wctime32", "_wctime32_s", "_wctime64",
+    "_wctime64_s", "_wfdopen", "_wfindfirst32", "_wfindfirst32i64", "_wfindfirst64", "_wfindfirst64i32", "_wfindnext32",
+    "_wfindnext32i64", "_wfindnext64", "_wfindnext64i32", "_wfreopen_s", "_wmakepath", "_wmktemp", "_wmktemp_s",
+    "_wperror", "_wsearchenv", "_wsearchenv_s", "_wstat32", "_wstat32i64", "_wstrdate", "_wstrdate_s", "_wstrtime",
+    "_wstrtime_s", "_wutime32", "_wutime64", "tmpfile_s",
 };
 
 static int resolve_all(void) {
@@ -3284,6 +3306,454 @@ static void slice3_group1(void) {
     OS_ERR(_ftime64, EINVAL, 1, 0, O(G1Ftime, _ftime64)(NULL));
 }
 
+typedef char *(*G2Getdcwd)(int, char *, int);
+typedef int (*G2Path)(const char *);
+typedef int (*G2WPath)(const wchar_t *);
+typedef int (*G2Int)(int);
+typedef unsigned long (*G2Drives)(void);
+typedef unsigned (*G2Diskfree)(unsigned, struct _diskfree_t *);
+typedef errno_t (*G2SearchS)(const char *, const char *, char *, size_t);
+typedef errno_t (*G2WSearchS)(const wchar_t *, const wchar_t *, wchar_t *, size_t);
+typedef void (*G2Search)(const char *, const char *, char *);
+typedef void (*G2WSearch)(const wchar_t *, const wchar_t *, wchar_t *);
+typedef errno_t (*G2PutenvS)(const char *, const char *);
+typedef errno_t (*G2MakeS)(char *, size_t, const char *, const char *, const char *, const char *);
+typedef void (*G2Make)(char *, const char *, const char *, const char *, const char *);
+typedef void (*G2WMake)(wchar_t *, const wchar_t *, const wchar_t *, const wchar_t *, const wchar_t *);
+typedef int (*G2Sopen)(const char *, int, int, int);
+typedef errno_t (*G2SopenD)(const char *, int, int, int, int *, int);
+typedef int (*G2Wcreat)(const wchar_t *, int);
+typedef long (*G2FdLong)(int);
+typedef int (*G2Fstat32)(int, struct _stat32 *);
+typedef int (*G2Fstat32i64)(int, struct _stat32i64 *);
+typedef int (*G2Stat32)(const char *, struct _stat32 *);
+typedef int (*G2WStat32)(const wchar_t *, struct _stat32 *);
+typedef int (*G2WStat32i64)(const wchar_t *, struct _stat32i64 *);
+typedef errno_t (*G2AccessS)(const char *, int);
+typedef errno_t (*G2WAccessS)(const wchar_t *, int);
+typedef errno_t (*G2UmaskS)(int, int *);
+typedef int (*G2Umask)(int);
+typedef int (*G2Utime32)(const char *, struct __utimbuf32 *);
+typedef int (*G2WUtime32)(const wchar_t *, struct __utimbuf32 *);
+typedef int (*G2WUtime64)(const wchar_t *, struct __utimbuf64 *);
+typedef int (*G2Futime32)(int, struct __utimbuf32 *);
+typedef char *(*G2Mktemp)(char *);
+typedef wchar_t *(*G2WMktemp)(wchar_t *);
+typedef errno_t (*G2WMktempS)(wchar_t *, size_t);
+typedef intptr_t (*G2Find)(const char *, void *);
+typedef intptr_t (*G2WFind)(const wchar_t *, void *);
+typedef int (*G2Next)(intptr_t, void *);
+typedef struct tm *(*G2Tm32)(const __time32_t *);
+typedef errno_t (*G2Tm32S)(struct tm *, const __time32_t *);
+typedef __time32_t (*G2Mk32)(struct tm *);
+typedef double (*G2Diff32)(__time32_t, __time32_t);
+typedef errno_t (*G2Ctime32S)(char *, size_t, const __time32_t *);
+typedef errno_t (*G2Ctime64S)(char *, size_t, const __time64_t *);
+typedef errno_t (*G2WCtime32S)(wchar_t *, size_t, const __time32_t *);
+typedef errno_t (*G2WCtime64S)(wchar_t *, size_t, const __time64_t *);
+typedef wchar_t *(*G2WCtime32)(const __time32_t *);
+typedef wchar_t *(*G2WCtime64)(const __time64_t *);
+typedef void (*G2Ftime32)(struct __timeb32 *);
+typedef errno_t (*G2Ftime32S)(struct __timeb32 *);
+typedef errno_t (*G2Ftime64S)(struct __timeb64 *);
+typedef int (*G2Ts32)(struct _timespec32 *, int);
+typedef int (*G2Ts64)(struct _timespec64 *, int);
+typedef char *(*G2Strdate)(char *);
+typedef wchar_t *(*G2WStrdate)(wchar_t *);
+typedef errno_t (*G2StrdateS)(char *, size_t);
+typedef errno_t (*G2WStrdateS)(wchar_t *, size_t);
+typedef unsigned (*G2Getsystime)(struct tm *);
+typedef unsigned (*G2Setsystime)(struct tm *, unsigned);
+typedef FILE *(*G2Wfdopen)(int, const wchar_t *);
+typedef errno_t (*G2WfreopenS)(FILE **, const wchar_t *, const wchar_t *, FILE *);
+typedef errno_t (*G2TmpfileS)(FILE **);
+typedef int (*G2Rmtmp)(void);
+typedef void (*G2Wperror)(const wchar_t *);
+typedef _locale_t (*G2WCreate)(int, const wchar_t *);
+typedef long (*G2GetTz)(long *);
+
+/// What `_wperror` (plain or twin) writes to stderr with `errno` values
+/// set in both states, read back through a file standing in for fd 2.
+static int perror_text(G2Wperror f, const wchar_t *prefix, char *out, size_t n) {
+    wchar_t wfile[MAX_PATH];
+    temp_name(wfile, L"mw_os3b_perror.txt");
+    fflush(stderr);
+    int saved = _dup(2);
+    int fd = _wopen(wfile, _O_CREAT | _O_TRUNC | _O_RDWR | _O_BINARY, _S_IREAD | _S_IWRITE);
+    _dup2(fd, 2);
+    f(prefix);
+    _dup2(saved, 2);
+    _close(saved);
+    _lseek(fd, 0, SEEK_SET);
+    int k = _read(fd, out, (unsigned)n - 1);
+    out[k > 0 ? k : 0] = 0;
+    _close(fd);
+    _wunlink(wfile);
+    return k;
+}
+
+// D893: slice 3 group 2, the file, directory and time families. _getdrives
+// reads no CRT state (K1); the rest report in the OS state; the narrow-name
+// twins convert in the OS locale (K2L, inferred as D890's); _localtime32,
+// _mktime32, the ctime and ftime twins read the OS time zone; _sopen,
+// _sopen_dispatch, _wcreat and _wfdopen take the OS _fmode; _umask_s,
+// tmpfile_s and _rmtmp act on the shared _umask and stream table (D888);
+// _searchenv reads the OS environment table (D888). tmpnam_s and
+// _wtmpnam_s have no twin, and the eight locale-time names stay absent.
+static void slice3_group2(void) {
+    char name[MAX_PATH], missing[MAX_PATH], dir[MAX_PATH], u8[MAX_PATH], buf[MAX_PATH], obuf[MAX_PATH];
+    wchar_t wname[MAX_PATH], wmissing[MAX_PATH], wu8[MAX_PATH], wbuf[MAX_PATH], wobuf[MAX_PATH];
+    snprintf(name, sizeof name, "%smw_os3b_a.txt", tmpa);
+    snprintf(missing, sizeof missing, "%smw_os3b_none.txt", tmpa);
+    snprintf(dir, sizeof dir, "%smw_os3b_dir", tmpa);
+    temp_name(wname, L"mw_os3b_a.txt");
+    temp_name(wmissing, L"mw_os3b_none.txt");
+    _unlink(name);
+
+    // The absent: no twin for tmpnam_s and _wtmpnam_s, nothing for the
+    // locale-time names (D893).
+    check("absent", "_o_tmpnam_s", sym("_o_tmpnam_s") == NULL && sym("_o__wtmpnam_s") == NULL);
+    check("absent", "_Getdays", sym("_Getdays") == NULL && sym("_o__Getdays") == NULL && sym("_Gettnames") == NULL &&
+                                    sym("_Strftime") == NULL && sym("_W_Getmonths") == NULL && sym("_Wcsftime") == NULL);
+
+    // K1: no CRT state.
+    SAME("k1", _getdrives, P(G2Drives, _getdrives)(), O(G2Drives, _getdrives)());
+
+    // Time: each twin's result the plain function's; the zone the OS
+    // state's (both UTC here, the OS one read through its own getter).
+    __time32_t t = 951782400;
+    __time64_t t64 = t;
+    struct tm pm, om;
+    check("ok", "_gmtime32", !memcmp(P(G2Tm32, _gmtime32)(&t), O(G2Tm32, _gmtime32)(&t), sizeof(struct tm)));
+    check("same", "_gmtime32.buffer", P(G2Tm32, _gmtime32)(&t) != O(G2Tm32, _gmtime32)(&t));
+    check("ok", "_gmtime32_s", P(G2Tm32S, _gmtime32_s)(&pm, &t) == 0 && O(G2Tm32S, _gmtime32_s)(&om, &t) == 0 &&
+                                   !memcmp(&pm, &om, sizeof pm));
+    check("os-time", "_localtime32", !memcmp(O(G2Tm32, _localtime32)(&t), O(Gmtime, _localtime64)(&t64), sizeof(struct tm)));
+    check("os-time", "_localtime32_s", O(G2Tm32S, _localtime32_s)(&om, &t) == 0 &&
+                                           !memcmp(&om, O(Gmtime, _localtime64)(&t64), sizeof om));
+    om = *O(G2Tm32, _localtime32)(&t);
+    check("os-time", "_mktime32", O(G2Mk32, _mktime32)(&om) == t);
+    pm = *P(G2Tm32, _gmtime32)(&t);
+    check("ok", "_mkgmtime32", P(G2Mk32, _mkgmtime32)(&pm) == O(G2Mk32, _mkgmtime32)(&pm));
+    SAME("ok", _difftime32, P(G2Diff32, _difftime32)(9, 2), O(G2Diff32, _difftime32)(9, 2));
+    char pc[26], oc[26];
+    check("ok", "_ctime32_s", P(G2Ctime32S, _ctime32_s)(pc, 26, &t) == 0 && O(G2Ctime32S, _ctime32_s)(oc, 26, &t) == 0 && !strcmp(pc, oc));
+    check("ok", "_ctime64_s", P(G2Ctime64S, _ctime64_s)(pc, 26, &t64) == 0 && O(G2Ctime64S, _ctime64_s)(oc, 26, &t64) == 0 && !strcmp(pc, oc));
+    wchar_t pwc[26], owc[26];
+    check("ok", "_wctime32_s", P(G2WCtime32S, _wctime32_s)(pwc, 26, &t) == 0 && O(G2WCtime32S, _wctime32_s)(owc, 26, &t) == 0 && !wcscmp(pwc, owc));
+    check("ok", "_wctime64_s", P(G2WCtime64S, _wctime64_s)(pwc, 26, &t64) == 0 && O(G2WCtime64S, _wctime64_s)(owc, 26, &t64) == 0 && !wcscmp(pwc, owc));
+    wcscpy(pwc, P(G2WCtime32, _wctime32)(&t));
+    check("ok", "_wctime32", !wcscmp(pwc, O(G2WCtime32, _wctime32)(&t)));
+    check("same", "_wctime64.buffer", P(G2WCtime64, _wctime64)(&t64) != O(G2WCtime64, _wctime64)(&t64));
+    check("ok", "_wctime64", !wcscmp(pwc, O(G2WCtime64, _wctime64)(&t64)));
+    struct __timeb32 tb;
+    struct __timeb64 tb64;
+    long otz = 0;
+    O(G2GetTz, _get_timezone)(&otz);
+    O(G2Ftime32, _ftime32)(&tb);
+    check("os-time", "_ftime32", tb.timezone == otz / 60 && tb.millitm < 1000);
+    check("os-time", "_ftime32_s", O(G2Ftime32S, _ftime32_s)(&tb) == 0 && tb.timezone == otz / 60);
+    check("os-time", "_ftime64_s", O(G2Ftime64S, _ftime64_s)(&tb64) == 0 && tb64.timezone == otz / 60);
+    struct _timespec32 ts32;
+    struct _timespec64 ts64;
+    check("ok", "_timespec32_get", O(G2Ts32, _timespec32_get)(&ts32, TIME_UTC) == P(G2Ts32, _timespec32_get)(&ts32, TIME_UTC));
+    check("ok", "_timespec64_get", O(G2Ts64, _timespec64_get)(&ts64, TIME_UTC) == TIME_UTC && O(G2Ts64, _timespec64_get)(&ts64, 0) == 0);
+    char pd[9], od[9];
+    wchar_t pwd[9], owd[9];
+    check("ok", "_strdate", !strcmp(P(G2Strdate, _strdate)(pd), O(G2Strdate, _strdate)(od)));
+    check("ok", "_wstrdate", !wcscmp(P(G2WStrdate, _wstrdate)(pwd), O(G2WStrdate, _wstrdate)(owd)));
+    check("ok", "_strtime", strlen(O(G2Strdate, _strtime)(od)) == 8 && strlen(P(G2Strdate, _strtime)(pd)) == 8);
+    check("ok", "_wstrtime", wcslen(O(G2WStrdate, _wstrtime)(owd)) == 8);
+    check("ok", "_strdate_s", O(G2StrdateS, _strdate_s)(od, 9) == 0 && P(G2StrdateS, _strdate_s)(pd, 9) == 0 && !strcmp(pd, od));
+    check("ok", "_wstrdate_s", O(G2WStrdateS, _wstrdate_s)(owd, 9) == 0 && wcslen(owd) == 8);
+    check("ok", "_strtime_s", O(G2StrdateS, _strtime_s)(od, 9) == 0 && strlen(od) == 8);
+    check("ok", "_wstrtime_s", O(G2WStrdateS, _wstrtime_s)(owd, 9) == 0 && wcslen(owd) == 8);
+    unsigned pms = P(G2Getsystime, _getsystime)(&pm), oms = O(G2Getsystime, _getsystime)(&om);
+    check("ok", "_getsystime", pms < 1000 && oms < 1000 && pm.tm_year == om.tm_year && pm.tm_yday == om.tm_yday);
+    OS_ERR(_gmtime32, EINVAL, 1, 0, O(G2Tm32, _gmtime32)(NULL));
+    OS_ERR(_gmtime32_s, EINVAL, 1, 0, O(G2Tm32S, _gmtime32_s)(NULL, &t));
+    APP_ERR(_gmtime32_s, EINVAL, 1, P(G2Tm32S, _gmtime32_s)(NULL, &t));
+    OS_ERR(_localtime32, EINVAL, 1, 0, O(G2Tm32, _localtime32)(NULL));
+    OS_ERR(_localtime32_s, EINVAL, 1, 0, O(G2Tm32S, _localtime32_s)(NULL, &t));
+    OS_ERR(_mktime32, EINVAL, 1, 0, O(G2Mk32, _mktime32)(NULL));
+    struct tm late = {0};
+    late.tm_year = 138, late.tm_mday = 19;
+    OS_ERR(_mkgmtime32.2038, EINVAL, 0, 0, O(G2Mk32, _mkgmtime32)(&late));
+    OS_ERR(_difftime32, EINVAL, 1, 0, O(G2Diff32, _difftime32)(-1, 0));
+    OS_ERR(_ctime32_s, EINVAL, 1, 0, O(G2Ctime32S, _ctime32_s)(NULL, 26, &t));
+    OS_ERR(_ctime64_s.small, EINVAL, 1, 0, O(G2Ctime64S, _ctime64_s)(oc, 25, &t64));
+    OS_ERR(_wctime32_s, EINVAL, 1, 0, O(G2WCtime32S, _wctime32_s)(owc, 26, NULL));
+    OS_ERR(_wctime64_s, EINVAL, 1, 0, O(G2WCtime64S, _wctime64_s)(NULL, 26, &t64));
+    OS_ERR(_wctime32, EINVAL, 1, 0, O(G2WCtime32, _wctime32)(NULL));
+    OS_ERR(_wctime64, EINVAL, 1, 0, O(G2WCtime64, _wctime64)(NULL));
+    APP_ERR(_wctime64, EINVAL, 1, P(G2WCtime64, _wctime64)(NULL));
+    OS_ERR(_ftime32, EINVAL, 1, 0, O(G2Ftime32, _ftime32)(NULL));
+    OS_ERR(_ftime32_s, EINVAL, 1, 0, O(G2Ftime32S, _ftime32_s)(NULL));
+    OS_ERR(_ftime64_s, EINVAL, 1, 0, O(G2Ftime64S, _ftime64_s)(NULL));
+    OS_ERR(_timespec32_get, EINVAL, 1, 0, O(G2Ts32, _timespec32_get)(NULL, TIME_UTC));
+    OS_ERR(_timespec64_get, EINVAL, 1, 0, O(G2Ts64, _timespec64_get)(NULL, TIME_UTC));
+    OS_ERR(_strdate, EINVAL, 1, 0, O(G2Strdate, _strdate)(NULL));
+    OS_ERR(_wstrdate, EINVAL, 1, 0, O(G2WStrdate, _wstrdate)(NULL));
+    OS_ERR(_strtime, EINVAL, 1, 0, O(G2Strdate, _strtime)(NULL));
+    OS_ERR(_wstrtime, EINVAL, 1, 0, O(G2WStrdate, _wstrtime)(NULL));
+    OS_ERR(_strdate_s, EINVAL, 1, 0, O(G2StrdateS, _strdate_s)(od, 8));
+    OS_ERR(_wstrdate_s, EINVAL, 1, 0, O(G2WStrdateS, _wstrdate_s)(NULL, 9));
+    OS_ERR(_strtime_s, EINVAL, 1, 0, O(G2StrdateS, _strtime_s)(od, 0));
+    OS_ERR(_wstrtime_s, EINVAL, 1, 0, O(G2WStrdateS, _wstrtime_s)(owd, 3));
+    APP_ERR(_strtime_s, EINVAL, 1, P(G2StrdateS, _strtime_s)(pd, 0));
+    OS_ERR(_getsystime, EINVAL, 1, 0, O(G2Getsystime, _getsystime)(NULL));
+    OS_ERR(_setsystime, EINVAL, 1, 0, O(G2Setsystime, _setsystime)(NULL, 0));
+    // The current time back (the clock unchanged either way): the plain
+    // function's result and errno, in the OS state.
+    P(G2Getsystime, _getsystime)(&pm);
+    seed();
+    unsigned pr = P(G2Setsystime, _setsystime)(&pm, 0);
+    int pe = *app_errno();
+    if (pr != 0) {
+        OS_ERR(_setsystime.refused, pe, 0, pr, O(G2Setsystime, _setsystime)(&pm, 0));
+    } else {
+        check("ok", "_setsystime", O(G2Setsystime, _setsystime)(&pm, 0) == 0);
+    }
+
+    // Descriptors: _sopen, _sopen_dispatch and _wcreat take the OS _fmode.
+    int *of = O(PInt, __p__fmode)();
+    int saved_fmode = *of;
+    O(IntOfInt, _set_fmode)(_O_BINARY);
+    check("os-fmode", "_sopen", binary_fd(O(G2Sopen, _sopen)(name, _O_CREAT | _O_RDWR, 0x40, _S_IREAD | _S_IWRITE)));
+    int fd = -1;
+    check("os-fmode", "_sopen_dispatch", O(G2SopenD, _sopen_dispatch)(name, _O_RDWR, 0x40, 0, &fd, 1) == 0 && binary_fd(fd));
+    check("os-fmode", "_wcreat", binary_fd(O(G2Wcreat, _wcreat)(wname, _S_IREAD | _S_IWRITE)));
+    O(IntOfInt, _set_fmode)(saved_fmode);
+    fd = O(G2Sopen, _sopen)(name, _O_RDWR | _O_BINARY, 0x40, 0);
+    check("ok", "_sopen", fd >= 0 && _write(fd, "abcde", 5) == 5);
+    SAME("ok", _tell, P(G2FdLong, _tell)(fd), O(G2FdLong, _tell)(fd));
+    SAME("ok", _eof, P(G2Int, _eof)(fd), O(G2Int, _eof)(fd));
+    SAME("ok", _filelength, P(G2FdLong, _filelength)(fd), O(G2FdLong, _filelength)(fd));
+    struct _stat32 ps32, os32;
+    struct _stat32i64 ps64, os64;
+    check("ok", "_fstat32", P(G2Fstat32, _fstat32)(fd, &ps32) == 0 && O(G2Fstat32, _fstat32)(fd, &os32) == 0 && !memcmp(&ps32, &os32, sizeof ps32));
+    check("ok", "_fstat32i64", P(G2Fstat32i64, _fstat32i64)(fd, &ps64) == 0 && O(G2Fstat32i64, _fstat32i64)(fd, &os64) == 0 &&
+                                   !memcmp(&ps64, &os64, sizeof ps64));
+    struct __utimbuf32 ut = {1000000000, 1000000000};
+    check("ok", "_futime32", O(G2Futime32, _futime32)(fd, &ut) == 0);
+    _close(fd);
+    FD_ERR(G2FdLong, _tell, fd);
+    FD_ERR(G2Int, _eof, fd);
+    FD_ERR(G2FdLong, _filelength, fd);
+    FD_ERR(G2Fstat32, _fstat32, fd, &os32);
+    FD_ERR(G2Fstat32i64, _fstat32i64, fd, &os64);
+    FD_ERR(G2Futime32, _futime32, fd, &ut);
+    APP_ERR(_tell, EBADF, 1, P(G2FdLong, _tell)(fd));
+    OS_ERR(_sopen, ENOENT, 0, 2, O(G2Sopen, _sopen)(missing, _O_RDONLY, 0x40, 0));
+    OS_ERR(_sopen.null, EINVAL, 1, 0, O(G2Sopen, _sopen)(NULL, _O_RDONLY, 0x40, 0));
+    OS_ERR(_sopen_dispatch, ENOENT, 0, 2, O(G2SopenD, _sopen_dispatch)(missing, _O_RDONLY, 0x40, 0, &fd, 1));
+    OS_ERR(_wcreat, EINVAL, 1, 0, O(G2Wcreat, _wcreat)(NULL, 0));
+    // _umask_s: the one _umask (D888).
+    int old = -1, mid = -1;
+    check("shared", "_umask_s", O(G2UmaskS, _umask_s)(_S_IWRITE, &old) == 0 && P(G2Umask, _umask)(old) == _S_IWRITE);
+    check("shared", "_umask_s.back", P(G2UmaskS, _umask_s)(old, &mid) == 0 && mid == old);
+    OS_ERR(_umask_s, EINVAL, 1, 0, O(G2UmaskS, _umask_s)(0x1000, &mid));
+
+    // Names.
+    check("ok", "_stat32", P(G2Stat32, _stat32)(name, &ps32) == 0 && O(G2Stat32, _stat32)(name, &os32) == 0 && !memcmp(&ps32, &os32, sizeof ps32) &&
+                               os32.st_mtime == 1000000000);
+    check("ok", "_wstat32", O(G2WStat32, _wstat32)(wname, &os32) == 0 && !memcmp(&ps32, &os32, sizeof ps32));
+    check("ok", "_wstat32i64", O(G2WStat32i64, _wstat32i64)(wname, &os64) == 0 && P(G2WStat32i64, _wstat32i64)(wname, &ps64) == 0 &&
+                                   !memcmp(&ps64, &os64, sizeof ps64));
+    SAME("ok", _access_s, P(G2AccessS, _access_s)(name, 6), O(G2AccessS, _access_s)(name, 6));
+    SAME("ok", _waccess_s, P(G2WAccessS, _waccess_s)(wname, 0), O(G2WAccessS, _waccess_s)(wname, 0));
+    check("ok", "_utime32", O(G2Utime32, _utime32)(name, &ut) == 0);
+    check("ok", "_wutime32", O(G2WUtime32, _wutime32)(wname, &ut) == 0);
+    struct __utimbuf64 ut64 = {1100000000, 1100000000};
+    check("ok", "_wutime64", O(G2WUtime64, _wutime64)(wname, &ut64) == 0 && P(G2Stat32, _stat32)(name, &ps32) == 0 &&
+                                 ps32.st_mtime == 1100000000);
+    OS_ERR(_stat32, ENOENT, 0, 2, O(G2Stat32, _stat32)(missing, &os32));
+    OS_ERR(_stat32.null, EINVAL, 1, 0, O(G2Stat32, _stat32)(NULL, &os32));
+    APP_ERR(_stat32, ENOENT, 0, P(G2Stat32, _stat32)(missing, &ps32));
+    OS_ERR(_wstat32, ENOENT, 0, 2, O(G2WStat32, _wstat32)(wmissing, &os32));
+    OS_ERR(_wstat32i64, ENOENT, 0, 2, O(G2WStat32i64, _wstat32i64)(wmissing, &os64));
+    OS_ERR(_access_s, ENOENT, 0, 2, O(G2AccessS, _access_s)(missing, 0));
+    OS_ERR(_access_s.mode, EINVAL, 1, 0, O(G2AccessS, _access_s)(name, 1));
+    OS_ERR(_waccess_s, EINVAL, 1, 0, O(G2WAccessS, _waccess_s)(NULL, 0));
+    OS_ERR(_utime32, ENOENT, 0, 2, O(G2Utime32, _utime32)(missing, &ut));
+    OS_ERR(_wutime32, ENOENT, 0, 2, O(G2WUtime32, _wutime32)(wmissing, &ut));
+    OS_ERR(_wutime64, EINVAL, 1, 0, O(G2WUtime64, _wutime64)(NULL, &ut64));
+    char tpl[MAX_PATH], otpl[MAX_PATH];
+    snprintf(tpl, sizeof tpl, "%smw_os3bXXXXXX", tmpa);
+    strcpy(otpl, tpl);
+    check("ok", "_mktemp", P(G2Mktemp, _mktemp)(tpl) == tpl && O(G2Mktemp, _mktemp)(otpl) == otpl && !strcmp(tpl, otpl));
+    wchar_t wtpl[MAX_PATH], owtpl[MAX_PATH];
+    temp_name(wtpl, L"mw_os3bXXXXXX");
+    wcscpy(owtpl, wtpl);
+    check("ok", "_wmktemp", P(G2WMktemp, _wmktemp)(wtpl) == wtpl && O(G2WMktemp, _wmktemp)(owtpl) == owtpl && !wcscmp(wtpl, owtpl));
+    temp_name(owtpl, L"mw_os3bXXXXXX");
+    check("ok", "_wmktemp_s", O(G2WMktempS, _wmktemp_s)(owtpl, wcslen(owtpl) + 1) == 0 && !wcscmp(wtpl, owtpl));
+    OS_ERR(_mktemp, EINVAL, 1, 0, O(G2Mktemp, _mktemp)(NULL));
+    OS_ERR(_wmktemp, EINVAL, 1, 0, O(G2WMktemp, _wmktemp)(NULL));
+    OS_ERR(_wmktemp_s, EINVAL, 1, 0, O(G2WMktempS, _wmktemp_s)(NULL, 0));
+    APP_ERR(_wmktemp_s, EINVAL, 1, P(G2WMktempS, _wmktemp_s)(NULL, 0));
+
+    // The 14 searches: the plain function's record; no match ENOENT, a
+    // NULL record the handler, both in the OS state.
+    char pat[MAX_PATH], nopat[MAX_PATH];
+    wchar_t wpat[MAX_PATH], wnopat[MAX_PATH];
+    snprintf(pat, sizeof pat, "%smw_os3b_a.*", tmpa);
+    snprintf(nopat, sizeof nopat, "%smw_os3b_none.*", tmpa);
+    temp_name(wpat, L"mw_os3b_a.*");
+    temp_name(wnopat, L"mw_os3b_none.*");
+#define G2_FIND(first, next, type, fpat, fnopat, F)                                                                  \
+    do {                                                                                                             \
+        struct type pf_, of_;                                                                                        \
+        memset(&pf_, 0x5a, sizeof pf_);                                                                              \
+        memset(&of_, 0x5a, sizeof of_);                                                                              \
+        intptr_t ph_ = P(F, first)(fpat, &pf_), oh_ = O(F, first)(fpat, &of_);                                       \
+        check("ok", #first, ph_ != -1 && oh_ != -1 && !memcmp(&pf_, &of_, sizeof pf_));                             \
+        OS_ERR(next, ENOENT, 0, 0, O(G2Next, next)(oh_, &of_));                                                      \
+        OS_ERR(next.null, EINVAL, 1, 0, O(G2Next, next)(oh_, NULL));                                                 \
+        _findclose(ph_);                                                                                             \
+        _findclose(oh_);                                                                                             \
+        OS_ERR(first, ENOENT, 0, 0, O(F, first)(fnopat, &of_));                                                      \
+    } while (0)
+    G2_FIND(_findfirst32, _findnext32, _finddata32_t, pat, nopat, G2Find);
+    G2_FIND(_findfirst32i64, _findnext32i64, _finddata32i64_t, pat, nopat, G2Find);
+    G2_FIND(_findfirst64, _findnext64, __finddata64_t, pat, nopat, G2Find);
+    G2_FIND(_wfindfirst32, _wfindnext32, _wfinddata32_t, wpat, wnopat, G2WFind);
+    G2_FIND(_wfindfirst32i64, _wfindnext32i64, _wfinddata32i64_t, wpat, wnopat, G2WFind);
+    G2_FIND(_wfindfirst64, _wfindnext64, _wfinddata64_t, wpat, wnopat, G2WFind);
+    G2_FIND(_wfindfirst64i32, _wfindnext64i32, _wfinddata64i32_t, wpat, wnopat, G2WFind);
+    APP_ERR(_findfirst32, ENOENT, 0, P(G2Find, _findfirst32)(nopat, &ps32));
+
+    // Narrow names in the OS locale (UTF-8 here, the application's "C";
+    // inferred as D890's).
+    G1Setlocale osl = O(G1Setlocale, setlocale);
+    snprintf(u8, sizeof u8, "%smw_os3b_\xc3\xa4.u8", tmpa);
+    temp_name(wu8, L"mw_os3b_\xe4.u8");
+    _wunlink(wu8);
+    check("os-locale", "names3b.utf8", osl(LC_ALL, ".UTF8") != NULL);
+    fd = O(G2Sopen, _sopen)(u8, _O_CREAT | _O_RDWR, 0x40, _S_IREAD | _S_IWRITE);
+    check("os-names", "_sopen.utf8", fd >= 0 && GetFileAttributesW(wu8) != INVALID_FILE_ATTRIBUTES);
+    if (fd >= 0)
+        _close(fd);
+    check("os-names", "_stat32.utf8", O(G2Stat32, _stat32)(u8, &os32) == 0 && P(G2Stat32, _stat32)(u8, &ps32) == -1);
+    check("os-names", "_access_s.utf8", O(G2AccessS, _access_s)(u8, 0) == 0);
+    check("os-names", "_utime32.utf8", O(G2Utime32, _utime32)(u8, &ut) == 0);
+    struct _finddata32_t fu;
+    intptr_t hu = O(G2Find, _findfirst32)(u8, &fu);
+    check("os-names", "_findfirst32.utf8", hu != -1 && !strcmp(fu.name, "mw_os3b_\xc3\xa4.u8"));
+    if (hu != -1)
+        _findclose(hu);
+    _wunlink(wu8);
+    snprintf(buf, sizeof buf, "%smw_os3b_\xc3\xa4", tmpa);
+    temp_name(wbuf, L"mw_os3b_\xe4");
+    CreateDirectoryW(wbuf, NULL);
+    check("os-names", "_rmdir.utf8", O(G2Path, _rmdir)(buf) == 0 && GetFileAttributesW(wbuf) == INVALID_FILE_ATTRIBUTES);
+    osl(LC_ALL, "C");
+
+    // Directories: the current one is the process's, one for both states.
+    char saved[MAX_PATH];
+    GetCurrentDirectoryA(MAX_PATH, saved);
+    _rmdir(dir);
+    _mkdir(dir);
+    check("shared", "_chdir", O(G2Path, _chdir)(dir) == 0 && P(G2Getdcwd, _getdcwd)(0, buf, MAX_PATH) && !_stricmp(buf, dir));
+    check("ok", "_getdcwd", O(G2Getdcwd, _getdcwd)(0, obuf, MAX_PATH) && !strcmp(buf, obuf));
+    MultiByteToWideChar(CP_ACP, 0, saved, -1, wbuf, MAX_PATH);
+    check("shared", "_wchdir", O(G2WPath, _wchdir)(wbuf) == 0 && GetCurrentDirectoryW(MAX_PATH, wobuf) && !wcscmp(wbuf, wobuf));
+    int drive = (saved[0] | 0x20) - 'a' + 1;
+    check("ok", "_chdrive", O(G2Int, _chdrive)(drive) == 0);
+    SetCurrentDirectoryA(saved);
+    check("ok", "_rmdir", O(G2Path, _rmdir)(dir) == 0);
+    struct _diskfree_t pdf, odf;
+    check("ok", "_getdiskfree", P(G2Diskfree, _getdiskfree)(0, &pdf) == 0 && O(G2Diskfree, _getdiskfree)(0, &odf) == 0 &&
+                                    pdf.bytes_per_sector == odf.bytes_per_sector && pdf.total_clusters == odf.total_clusters);
+    OS_ERR(_chdir, EINVAL, 1, 0, O(G2Path, _chdir)(NULL));
+    OS_ERR(_chdir.missing, ENOENT, 0, 2, O(G2Path, _chdir)(missing));
+    OS_ERR(_wchdir, ENOENT, 0, 2, O(G2WPath, _wchdir)(wmissing));
+    APP_ERR(_chdir.missing, ENOENT, 0, P(G2Path, _chdir)(missing));
+    OS_ERR(_chdrive, EACCES, 1, ERROR_INVALID_DRIVE, O(G2Int, _chdrive)(27));
+    OS_ERR(_getdcwd, EACCES, 1, 0, O(G2Getdcwd, _getdcwd)(27, obuf, MAX_PATH));
+    OS_ERR(_getdcwd.small, ERANGE, 0, 0, O(G2Getdcwd, _getdcwd)(0, obuf, 2));
+    OS_ERR(_getdiskfree, EINVAL, 1, 0, O(G2Diskfree, _getdiskfree)(27, &odf));
+    OS_ERR(_rmdir, ENOENT, 0, 2, O(G2Path, _rmdir)(dir));
+    SetCurrentDirectoryA(saved);
+
+    // _searchenv reads the OS state's environment table (D888): a variable
+    // only _o__putenv_s set is there, and the twin finds the file through it.
+    int wfd = _wcreat(wname, _S_IREAD | _S_IWRITE);
+    _close(wfd);
+    O(G2PutenvS, _putenv_s)("MW_OS3B_DIRS", tmpa);
+    check("os-env", "_searchenv_s", O(G2SearchS, _searchenv_s)("mw_os3b_a.txt", "MW_OS3B_DIRS", obuf, MAX_PATH) == 0 && !_stricmp(obuf, name));
+    obuf[0] = 'x';
+    O(G2Search, _searchenv)("mw_os3b_a.txt", "MW_OS3B_DIRS", obuf);
+    check("os-env", "_searchenv", !_stricmp(obuf, name));
+    check("os-env", "_wsearchenv_s", O(G2WSearchS, _wsearchenv_s)(L"mw_os3b_a.txt", L"MW_OS3B_DIRS", wobuf, MAX_PATH) == 0 &&
+                                         !_wcsicmp(wobuf, wname));
+    O(G2WSearch, _wsearchenv)(L"mw_os3b_a.txt", L"MW_OS3B_DIRS", wobuf);
+    check("os-env", "_wsearchenv", !_wcsicmp(wobuf, wname));
+    OS_ERR(_searchenv_s.missing, ENOENT, 0, 0, O(G2SearchS, _searchenv_s)("mw_os3b_none.txt", "MW_OS3B_DIRS", obuf, MAX_PATH));
+    O(G2PutenvS, _putenv_s)("MW_OS3B_DIRS", "");
+    P(G2PutenvS, _putenv_s)("MW_OS3B_DIRS", "");
+    OS_ERR(_searchenv_s, EINVAL, 1, 0, O(G2SearchS, _searchenv_s)(NULL, "PATH", obuf, MAX_PATH));
+    OS_ERR(_searchenv, EINVAL, 1, 0, O(G2Search, _searchenv)("x", "PATH", NULL));
+    OS_ERR(_wsearchenv_s, EINVAL, 1, 0, O(G2WSearchS, _wsearchenv_s)(L"x", L"PATH", wobuf, 0));
+    OS_ERR(_wsearchenv, EINVAL, 1, 0, O(G2WSearch, _wsearchenv)(NULL, L"PATH", wobuf));
+    APP_ERR(_searchenv_s, EINVAL, 1, P(G2SearchS, _searchenv_s)(NULL, "PATH", buf, MAX_PATH));
+
+    // Paths.
+    P(G2Make, _makepath)(buf, "c", "d", "f", "e");
+    O(G2Make, _makepath)(obuf, "c", "d", "f", "e");
+    check("ok", "_makepath", !strcmp(buf, obuf) && !strcmp(obuf, "c:d\\f.e"));
+    check("ok", "_makepath_s", O(G2MakeS, _makepath_s)(obuf, MAX_PATH, "c", "d", "f", "e") == 0 && !strcmp(buf, obuf));
+    P(G2WMake, _wmakepath)(wbuf, L"c", L"d", L"f", L"e");
+    O(G2WMake, _wmakepath)(wobuf, L"c", L"d", L"f", L"e");
+    check("ok", "_wmakepath", !wcscmp(wbuf, wobuf));
+    OS_ERR(_makepath_s, EINVAL, 1, 0, O(G2MakeS, _makepath_s)(NULL, 9, "c", "d", "f", "e"));
+    OS_ERR(_makepath_s.small, ERANGE, 1, 0, O(G2MakeS, _makepath_s)(obuf, 3, "c", "d", "f", "e"));
+    OS_ERR(_makepath, EINVAL, 1, 0, O(G2Make, _makepath)(NULL, "c", "d", "f", "e"));
+    OS_ERR(_wmakepath, EINVAL, 1, 0, O(G2WMake, _wmakepath)(NULL, L"c", L"d", L"f", L"e"));
+    APP_ERR(_makepath_s, EINVAL, 1, P(G2MakeS, _makepath_s)(NULL, 9, "c", "d", "f", "e"));
+
+    // Streams: one table (D888).
+    fd = _wopen(wname, _O_RDONLY);
+    O(IntOfInt, _set_fmode)(_O_BINARY);
+    FILE *f = O(G2Wfdopen, _wfdopen)(fd, L"r");
+    O(IntOfInt, _set_fmode)(saved_fmode);
+    check("ok", "_wfdopen", f != NULL && _fileno(f) == fd);
+    FILE *r = NULL;
+    check("ok", "_wfreopen_s", O(G2WfreopenS, _wfreopen_s)(&r, wname, L"rb", f) == 0 && r == f);
+    fclose(r);
+    OS_ERR(_wfdopen, EBADF, 1, 0, O(G2Wfdopen, _wfdopen)(-1, L"r"));
+    OS_ERR(_wfreopen_s, EINVAL, 1, 0, O(G2WfreopenS, _wfreopen_s)(NULL, wname, L"r", stdout));
+    APP_ERR(_wfdopen, EBADF, 1, P(G2Wfdopen, _wfdopen)(-1, L"r"));
+    FILE *t1 = NULL, *t2 = NULL;
+    int made = P(G2TmpfileS, tmpfile_s)(&t1) == 0 && O(G2TmpfileS, tmpfile_s)(&t2) == 0 && t1 && t2;
+    check("ok", "tmpfile_s", made);
+    if (made) {
+        check("shared", "_rmtmp", O(G2Rmtmp, _rmtmp)() == 2 && P(G2Rmtmp, _rmtmp)() == 0);
+    }
+    OS_ERR(tmpfile_s, EINVAL, 1, 0, O(G2TmpfileS, tmpfile_s)(NULL));
+
+    // _wperror: the calling state's errno.
+    char text[128];
+    *app_errno() = EACCES;
+    *os_errno() = ENOENT;
+    perror_text(O(G2Wperror, _wperror), L"mw", text, sizeof text);
+    check("os-errno", "_wperror", !strncmp(text, "mw: No such file or directory", 29));
+    *app_errno() = EACCES;
+    *os_errno() = ENOENT;
+    perror_text(P(G2Wperror, _wperror), L"mw", text, sizeof text);
+    check("app-errno", "_wperror", !strncmp(text, "mw: Permission denied", 21));
+
+    // _wcreate_locale.
+    _locale_t l = O(G2WCreate, _wcreate_locale)(LC_ALL, L"C");
+    check("ok", "_wcreate_locale", l != NULL);
+    O(G1Free, _free_locale)(l);
+    seed();
+    check("ok", "_wcreate_locale.bad", O(G2WCreate, _wcreate_locale)(LC_ALL, L"Klingon") == NULL &&
+                                           O(G2WCreate, _wcreate_locale)(99, L"C") == NULL);
+    check("os.errno", "_wcreate_locale", *os_errno() == OS_ERRNO && os_hits == 0 && app_hits == 0);
+    _wunlink(wname);
+}
+
 int main(int argc, char **argv) {
     ucrt = GetModuleHandleW(L"ucrtbase.dll");
     if (!ucrt)
@@ -3343,6 +3813,7 @@ int main(int argc, char **argv) {
     end_threads();
     thread_locales();
     slice3_group1();
+    slice3_group2();
     exits();
 
     printf("m11_os_twins: %d checks, %d failures\n", checks, failures);

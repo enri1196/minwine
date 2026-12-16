@@ -166,22 +166,69 @@ pub extern "C" fn _o__wmakepath_s(path: u64, size: u64, drive: u64, dir: u64, fn
 
 #[allow(clippy::too_many_arguments)]
 fn wmakepath_s_in(st: State, path: u64, size: u64, drive: u64, dir: u64, fname: u64, ext: u64) -> i32 {
+    makepath_s_at(st, path, size, [drive, dir, fname, ext], 2)
+}
+
+/// [`wmakepath_s_in`] in `unit`-byte units (D893: `_makepath_s` is the
+/// same in bytes).
+fn makepath_s_at(st: State, path: u64, size: u64, parts: [u64; 4], unit: u64) -> i32 {
     if path == 0 || size == 0 {
         return invalid::fail_in(st, EINVAL);
     }
-    let parts = [drive, dir, fname, ext];
-    let lens = parts.map(|p| if p == 0 { 0 } else { ptr::wcslen(p) });
+    let lens = parts.map(|p| match p {
+        0 => 0,
+        p if unit == 2 => ptr::wcslen(p),
+        p => ptr::strlen(p),
+    });
     let made = splitpath::make_by(
         lens,
-        |k, i| unit_at(parts[k], i, 2),
+        |k, i| unit_at(parts[k], i, unit),
         usize::try_from(size).unwrap_or(usize::MAX),
-        |i, u| put(path, i, u, 2),
+        |i, u| put(path, i, u, unit),
     );
     if made.is_none() {
-        put(path, 0, 0, 2);
+        put(path, 0, 0, unit);
         invalid::parameter_for(st);
         errno::set_in(st, ERANGE);
         return ERANGE;
     }
     0
+}
+
+/// `errno_t _makepath_s(char *path, size_t sizeInBytes, const char *drive,
+/// const char *dir, const char *fname, const char *ext)` (D893): as
+/// `_wmakepath_s`, in bytes (Learn "_makepath_s, _wmakepath_s").
+#[unsafe(no_mangle)]
+pub extern "C" fn _makepath_s(path: u64, size: u64, drive: u64, dir: u64, fname: u64, ext: u64) -> i32 {
+    makepath_s_at(State::App, path, size, [drive, dir, fname, ext], 1)
+}
+
+/// `_makepath_s`'s OS-mode twin (D893): errno and the handler of the OS
+/// state.
+#[unsafe(no_mangle)]
+pub extern "C" fn _o__makepath_s(path: u64, size: u64, drive: u64, dir: u64, fname: u64, ext: u64) -> i32 {
+    makepath_s_at(State::Os, path, size, [drive, dir, fname, ext], 1)
+}
+
+/// `_makepath` and `_wmakepath` (D893, Learn "_makepath, _wmakepath"): the
+/// `_s` form with no bound on `path`, which the caller sized (`_MAX_PATH`);
+/// a NULL `path` is an invalid parameter.
+fn makepath_in(st: State, path: u64, drive: u64, dir: u64, fname: u64, ext: u64) {
+    makepath_s_at(st, path, u64::MAX, [drive, dir, fname, ext], 1);
+}
+
+fn wmakepath_in(st: State, path: u64, drive: u64, dir: u64, fname: u64, ext: u64) {
+    makepath_s_at(st, path, u64::MAX, [drive, dir, fname, ext], 2);
+}
+
+twin! {
+    /// `void _makepath(char *path, const char *drive, const char *dir, const
+    /// char *fname, const char *ext)`: see [`makepath_in`].
+    _makepath, _o__makepath => makepath_in(path: u64, drive: u64, dir: u64, fname: u64, ext: u64)
+}
+
+twin! {
+    /// `void _wmakepath(wchar_t *path, const wchar_t *drive, const wchar_t
+    /// *dir, const wchar_t *fname, const wchar_t *ext)`
+    _wmakepath, _o__wmakepath => wmakepath_in(path: u64, drive: u64, dir: u64, fname: u64, ext: u64)
 }

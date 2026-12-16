@@ -7,18 +7,22 @@
 //! and descriptor functions have `_o_` twins over the same cores, which
 //! report in the OS CRT state (D154, D887).
 
-use crt::abi::{Finddata64i32, Stat32i64, Stat64, Stat64i32};
+use crt::abi::{
+    Diskfree, Finddata32, Finddata32i64, Finddata64, Finddata64i32, Stat32i64, Stat64, Stat64i32, Wfinddata32,
+    Wfinddata32i64, Wfinddata64, Wfinddata64i32,
+};
 use crt::fileinfo;
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, GuestSlice};
 use nt_types::abi::{FileTime, Win32FindDataW};
 
 use crate::errno::{self, EACCES, EBADF, EINVAL, ENOENT, ENOMEM, ERANGE, State};
-use crate::files::{stat_wide, wide_result, with_wide_in};
+use crate::files::{stat_wide, store_stat32, to_stat32i64, wide_result, with_wide_in};
 use crate::imports::{
     CreateDirectoryW, DuplicateHandle, FindClose, FindFirstFileW, FindNextFileW, GetCurrentDirectoryW,
-    GetCurrentProcess, GetDriveTypeW, GetFileAttributesW, GetFullPathNameW, GetLastError, LockFile, RemoveDirectoryW,
-    SetFileAttributesW, SetLastError, Sleep, UnlockFile, WideCharToMultiByte,
+    GetCurrentProcess, GetDiskFreeSpaceW, GetDriveTypeW, GetFileAttributesW, GetFullPathNameW, GetLastError,
+    GetLogicalDrives, LockFile, RemoveDirectoryW, SetCurrentDirectoryW, SetFileAttributesW, SetLastError, Sleep,
+    UnlockFile, WideCharToMultiByte,
 };
 use crate::{heap, invalid, lowio};
 
@@ -111,6 +115,115 @@ fn wrmdir_in(st: State, path: u64) -> i32 {
     -1
 }
 
+/// `_rmdir` (D893): `_wrmdir` of the name converted as every narrow name
+/// is; NULL is an invalid parameter, as `_wrmdir`'s.
+fn rmdir_in(st: State, path: u64) -> i32 {
+    if path == 0 {
+        return invalid::fail_in(st, -1);
+    }
+    with_wide_in(st, path, -1, |w| wrmdir_in(st, w))
+}
+
+twin! {
+    /// `int _rmdir(const char *dirname)`: see [`rmdir_in`]; the twin converts
+    /// in the OS locale.
+    _rmdir, _o__rmdir => rmdir_in(path: u64) -> i32
+}
+
+/// `_chdir` and `_wchdir` (D893, Learn "_chdir, _wchdir"): 0, or -1 with
+/// the OS error through Windows' table (a missing directory `ENOENT`); NULL
+/// is an invalid parameter. The current directory is the process's, one
+/// for both CRT states.
+fn wchdir_in(st: State, path: u64) -> i32 {
+    if path == 0 {
+        return invalid::fail_in(st, -1);
+    }
+    os(st, SetCurrentDirectoryW(path))
+}
+
+fn chdir_in(st: State, path: u64) -> i32 {
+    if path == 0 {
+        return invalid::fail_in(st, -1);
+    }
+    with_wide_in(st, path, -1, |w| os(st, SetCurrentDirectoryW(w)))
+}
+
+twin! {
+    /// `int _chdir(const char *dirname)`: see [`wchdir_in`]; the twin converts
+    /// in the OS locale.
+    _chdir, _o__chdir => chdir_in(path: u64) -> i32
+}
+
+twin! {
+    /// `int _wchdir(const wchar_t *dirname)`: see [`wchdir_in`].
+    _wchdir, _o__wchdir => wchdir_in(path: u64) -> i32
+}
+
+/// `ERROR_INVALID_DRIVE`.
+const ERROR_INVALID_DRIVE: u32 = 15;
+
+/// `_chdrive` (D893, Learn "_chdrive"): drive 1 to 26 (A: to Z:) becomes
+/// the current drive, its own current directory the current directory
+/// (`SetCurrentDirectoryW("X:")`); 0 or -1. Any other drive is an invalid
+/// parameter with `EACCES` and `_doserrno` `ERROR_INVALID_DRIVE`.
+fn chdrive_in(st: State, drive: i32) -> i32 {
+    if !(1..=26).contains(&drive) {
+        invalid::parameter_for(st);
+        st.doserrno().write(ERROR_INVALID_DRIVE);
+        errno::set_in(st, EACCES);
+        return -1;
+    }
+    let name = [u16::from(b'A') + drive as u16 - 1, u16::from(b':'), 0];
+    os(st, SetCurrentDirectoryW(name.as_ptr() as u64))
+}
+
+twin! {
+    /// `int _chdrive(int drive)`: see [`chdrive_in`].
+    _chdrive, _o__chdrive => chdrive_in(drive: i32) -> i32
+}
+
+/// `_getdiskfree` (D893, Learn "_getdiskfree"): drive 0 (the current one)
+/// or 1 to 26; the clusters and sector sizes `GetDiskFreeSpaceW` gives, 0;
+/// else the operating system's error, recorded in `_doserrno` and `errno`.
+/// A NULL `driveinfo` or a drive above 26 is an invalid parameter
+/// returning `EINVAL`.
+fn getdiskfree_in(st: State, drive: u32, out: u64) -> u32 {
+    if out == 0 || drive > 26 {
+        return invalid::fail_in(st, EINVAL as u32);
+    }
+    let root = [u16::from(b'A') + drive as u16 - 1, u16::from(b':'), u16::from(b'\\'), 0];
+    let at = if drive == 0 { 0 } else { root.as_ptr() as u64 };
+    let mut d = Diskfree::default();
+    if GetDiskFreeSpaceW(
+        at,
+        ptr::addr_of(&mut d.sectors_per_cluster),
+        ptr::addr_of(&mut d.bytes_per_sector),
+        ptr::addr_of(&mut d.avail_clusters),
+        ptr::addr_of(&mut d.total_clusters),
+    ) == 0
+    {
+        let e = GetLastError();
+        lowio::set_os_error_in(st, e);
+        return e;
+    }
+    GuestPtr::<Diskfree>::new(out).write(d);
+    0
+}
+
+twin! {
+    /// `unsigned _getdiskfree(unsigned drive, struct _diskfree_t *driveinfo)`:
+    /// see [`getdiskfree_in`].
+    _getdiskfree, _o__getdiskfree => getdiskfree_in(drive: u32, out: u64) -> u32
+}
+
+/// `unsigned long _getdrives(void)` (D893): `GetLogicalDrives`, A: in bit
+/// 0; 0 on failure with the error for `GetLastError` (Learn). No CRT
+/// state, so its twin is an alias.
+#[unsafe(no_mangle)]
+pub extern "C" fn _getdrives() -> u32 {
+    GetLogicalDrives()
+}
+
 twin! {
     /// `int _wchmod(const wchar_t *filename, int pmode)`: only `_S_IWRITE`
     /// matters, as the read-only attribute.
@@ -193,7 +306,15 @@ fn getcwd_in(st: State, buffer: u64, maxlen: i32) -> u64 {
     if buffer != 0 && maxlen <= 0 {
         return invalid::fail_in(st, 0);
     }
-    let Some(cwd) = wide_result(st, GetCurrentDirectoryW) else { return 0 };
+    narrow_dir_into(st, buffer, maxlen, wide_result(st, GetCurrentDirectoryW))
+}
+
+/// The wide directory `dir` (a heap block, freed here) converted with the
+/// file code page of `st`'s locale into `buffer`, or a new block of at
+/// least `maxlen` bytes if `buffer` is NULL; `ERANGE` when it does not fit
+/// (`_getcwd`, `_getdcwd`).
+fn narrow_dir_into(st: State, buffer: u64, maxlen: i32, dir: Option<u64>) -> u64 {
+    let Some(cwd) = dir else { return 0 };
     let cp = crate::locale::file_codepage_in(st);
     let need = WideCharToMultiByte(cp, 0, cwd, -1, 0, 0, 0, 0);
     let r = if need <= 0 {
@@ -234,19 +355,41 @@ fn wgetdcwd_in(st: State, drive: i32, buffer: u64, maxlen: i32) -> u64 {
     if buffer != 0 && maxlen <= 0 {
         return invalid::fail_in(st, 0);
     }
+    wide_dir_into(st, buffer, maxlen, drive_dir(st, drive))
+}
+
+/// The current directory of `drive` (0 the current drive's) as a wide heap
+/// block, or `None` with the failure reported in `st` (`_wgetdcwd`,
+/// `_getdcwd`): a drive outside A: to Z: or one that does not exist is an
+/// invalid parameter with `EACCES`.
+fn drive_dir(st: State, drive: i32) -> Option<u64> {
     if drive == 0 {
-        return wide_dir_into(st, buffer, maxlen, wide_result(st, GetCurrentDirectoryW));
+        return wide_result(st, GetCurrentDirectoryW);
     }
     let letter = if (1..=26).contains(&drive) { u16::from(b'A') + drive as u16 - 1 } else { 0 };
     let root = [letter, u16::from(b':'), u16::from(b'\\'), 0];
     if letter == 0 || GetDriveTypeW(root.as_ptr() as u64) <= DRIVE_NO_ROOT_DIR {
         invalid::parameter_for(st);
         errno::set_in(st, EACCES);
-        return 0;
+        return None;
     }
     let name = [letter, u16::from(b':'), u16::from(b'.'), 0];
-    let dir = wide_result(st, |n, b| GetFullPathNameW(name.as_ptr() as u64, n, b, 0));
-    wide_dir_into(st, buffer, maxlen, dir)
+    wide_result(st, |n, b| GetFullPathNameW(name.as_ptr() as u64, n, b, 0))
+}
+
+/// `_getdcwd` (D893): `_wgetdcwd` with the directory converted as
+/// `_getcwd`'s; `maxlen` counts bytes.
+fn getdcwd_in(st: State, drive: i32, buffer: u64, maxlen: i32) -> u64 {
+    if buffer != 0 && maxlen <= 0 {
+        return invalid::fail_in(st, 0);
+    }
+    narrow_dir_into(st, buffer, maxlen, drive_dir(st, drive))
+}
+
+twin! {
+    /// `char *_getdcwd(int drive, char *buffer, int maxlen)`: see
+    /// [`getdcwd_in`]; the twin converts in the OS locale.
+    _getdcwd, _o__getdcwd => getdcwd_in(drive: i32, buffer: u64, maxlen: i32) -> u64
 }
 
 twin! {
@@ -314,12 +457,6 @@ twin! {
     _stat64i32, _o__stat64i32 => stat64i32_in(path: u64, buffer: u64) -> i32
 }
 
-/// A `time_t` as `__time32_t`: -1 when it does not fit (D892, inferred: the
-/// same "no time" value `_findfirst` gives).
-fn time32(t: i64) -> i32 {
-    i32::try_from(t).unwrap_or(-1)
-}
-
 fn stat32i64_in(st: State, path: u64, buffer: u64) -> i32 {
     if path == 0 || buffer == 0 {
         return invalid::fail_in(st, -1);
@@ -328,23 +465,66 @@ fn stat32i64_in(st: State, path: u64, buffer: u64) -> i32 {
     if with_wide_in(st, path, -1, |w| stat_wide(st, w, ptr::addr_of(&mut full))) != 0 {
         return -1;
     }
-    GuestPtr::<Stat32i64>::new(buffer).write(Stat32i64 {
-        dev: full.dev,
-        ino: full.ino,
-        mode: full.mode,
-        nlink: full.nlink,
-        uid: full.uid,
-        gid: full.gid,
-        _pad0: 0,
-        rdev: full.rdev,
-        _pad1: 0,
-        size: full.size,
-        atime: time32(full.atime),
-        mtime: time32(full.mtime),
-        ctime: time32(full.ctime),
-        _pad2: 0,
-    });
+    // A time that does not fit in 32 bits is -1 (D892, inferred: the same
+    // "no time" value `_findfirst` gives).
+    GuestPtr::<Stat32i64>::new(buffer).write(to_stat32i64(&full));
     0
+}
+
+/// `_wstat32i64` (D893): `_wstat64` with 32-bit times.
+fn wstat32i64_in(st: State, path: u64, buffer: u64) -> i32 {
+    if path == 0 || buffer == 0 {
+        return invalid::fail_in(st, -1);
+    }
+    let mut full = Stat64::default();
+    if stat_wide(st, path, ptr::addr_of(&mut full)) != 0 {
+        return -1;
+    }
+    GuestPtr::<Stat32i64>::new(buffer).write(to_stat32i64(&full));
+    0
+}
+
+twin! {
+    /// `int _wstat32i64(const wchar_t *path, struct _stat32i64 *buffer)`: see
+    /// [`wstat32i64_in`].
+    _wstat32i64, _o__wstat32i64 => wstat32i64_in(path: u64, buffer: u64) -> i32
+}
+
+/// `_stat32` (D893): `_stat64` into a `_stat32` (a size above 2 GiB - 1
+/// `EOVERFLOW`, as `_stat64i32`; a time past 2038 -1); the narrow name as
+/// every narrow name.
+fn stat32_in(st: State, path: u64, buffer: u64) -> i32 {
+    if path == 0 || buffer == 0 {
+        return invalid::fail_in(st, -1);
+    }
+    let mut full = Stat64::default();
+    if with_wide_in(st, path, -1, |w| stat_wide(st, w, ptr::addr_of(&mut full))) != 0 {
+        return -1;
+    }
+    store_stat32(st, &full, buffer)
+}
+
+twin! {
+    /// `int _stat32(const char *path, struct _stat32 *buffer)`: see
+    /// [`stat32_in`]; the twin converts in the OS locale.
+    _stat32, _o__stat32 => stat32_in(path: u64, buffer: u64) -> i32
+}
+
+fn wstat32_in(st: State, path: u64, buffer: u64) -> i32 {
+    if path == 0 || buffer == 0 {
+        return invalid::fail_in(st, -1);
+    }
+    let mut full = Stat64::default();
+    if stat_wide(st, path, ptr::addr_of(&mut full)) != 0 {
+        return -1;
+    }
+    store_stat32(st, &full, buffer)
+}
+
+twin! {
+    /// `int _wstat32(const wchar_t *path, struct _stat32 *buffer)`: see
+    /// [`stat32_in`].
+    _wstat32, _o__wstat32 => wstat32_in(path: u64, buffer: u64) -> i32
 }
 
 twin! {
@@ -362,22 +542,79 @@ fn time_of(t: FileTime) -> i64 {
     if ft == 0 { -1 } else { fileinfo::unix_time(ft) }
 }
 
-/// Fill a `_finddata64i32_t` from a `WIN32_FIND_DATAW`; the name in the
-/// file-name code page of `st`'s locale (ANSI, or UTF-8 in a UTF-8 locale).
-/// Field by field: neither the hole after `attrib` nor the name past its NUL
-/// is written.
-fn fill(st: State, out: u64, data: &mut Win32FindDataW) -> bool {
-    let o = GuestPtr::<Finddata64i32>::new(out);
+/// The `_finddata*_t` a search fills (D893): the widths of its times and
+/// size, and a narrow or wide name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Layout {
+    /// `_finddata64i32_t`, the one `_findfirst64i32` fills.
+    F64i32,
+    F32,
+    F32i64,
+    F64,
+    W32,
+    W32i64,
+    W64,
+    W64i32,
+}
+
+impl Layout {
+    fn wide(self) -> bool {
+        matches!(self, Layout::W32 | Layout::W32i64 | Layout::W64 | Layout::W64i32)
+    }
+}
+
+/// Store the attributes, the three times, the size and return the name
+/// field of the `$ty` at `$out`, field by field: neither a hole nor the name
+/// past its NUL is written.
+macro_rules! put_find {
+    ($ty:ident, $out:expr, $attrib:expr, [$c:expr, $a:expr, $w:expr], $size:expr) => {{
+        let o = GuestPtr::<$ty>::new($out);
+        field!(o, $ty.attrib).write($attrib);
+        field!(o, $ty.time_create).write($c);
+        field!(o, $ty.time_access).write($a);
+        field!(o, $ty.time_write).write($w);
+        field!(o, $ty.size).write($size);
+        field!(o, $ty.name)
+    }};
+}
+
+/// Fill the `layout` at `out` from a `WIN32_FIND_DATAW`: a 32-bit time
+/// past 2038 is -1 (D892's rule), a 32-bit size the low half; a narrow
+/// name in the file-name code page of `st`'s locale (ANSI, or UTF-8 in a
+/// UTF-8 locale), a wide one as found.
+fn fill(st: State, out: u64, data: &mut Win32FindDataW, layout: Layout) -> bool {
+    use crate::time::time32;
     let a = data.file_attributes;
-    field!(o, Finddata64i32.attrib).write(if a == FILE_ATTRIBUTE_NORMAL { 0 } else { a });
-    field!(o, Finddata64i32.time_create).write(time_of(data.creation_time));
-    field!(o, Finddata64i32.time_access).write(time_of(data.last_access_time));
-    field!(o, Finddata64i32.time_write).write(time_of(data.last_write_time));
-    field!(o, Finddata64i32.size).write(data.file_size_low);
+    let attrib = if a == FILE_ATTRIBUTE_NORMAL { 0 } else { a };
+    let [c, x, w] = [data.creation_time, data.last_access_time, data.last_write_time].map(time_of);
+    let t32 = [time32(c), time32(x), time32(w)];
+    let low = data.file_size_low;
+    let full = (u64::from(data.file_size_high) << 32 | u64::from(low)) as i64;
     let name = field!(GuestPtr::of(data), Win32FindDataW.file_name).addr();
-    let to = GuestSlice::from(field!(o, Finddata64i32.name));
-    let cp = crate::locale::file_codepage_in(st);
-    WideCharToMultiByte(cp, 0, name, -1, to.ptr().addr(), to.len() as i32, 0, 0) > 0
+    let narrow = |to: GuestSlice<u8>| {
+        let cp = crate::locale::file_codepage_in(st);
+        WideCharToMultiByte(cp, 0, name, -1, to.ptr().addr(), to.len() as i32, 0, 0) > 0
+    };
+    let wide = |to: GuestSlice<u16>| {
+        let n = ptr::wcslen(name).min(to.len() - 1);
+        ptr::copy(to.ptr().addr(), name, 2 * n as u64);
+        to.ptr().add(n).write(0);
+        true
+    };
+    match layout {
+        Layout::F64i32 => narrow(GuestSlice::from(put_find!(Finddata64i32, out, attrib, [c, x, w], low))),
+        Layout::F32 => narrow(GuestSlice::from(put_find!(Finddata32, out, attrib, [t32[0], t32[1], t32[2]], low))),
+        Layout::F32i64 => {
+            narrow(GuestSlice::from(put_find!(Finddata32i64, out, attrib, [t32[0], t32[1], t32[2]], full)))
+        }
+        Layout::F64 => narrow(GuestSlice::from(put_find!(Finddata64, out, attrib, [c, x, w], full))),
+        Layout::W32 => wide(GuestSlice::from(put_find!(Wfinddata32, out, attrib, [t32[0], t32[1], t32[2]], low))),
+        Layout::W32i64 => {
+            wide(GuestSlice::from(put_find!(Wfinddata32i64, out, attrib, [t32[0], t32[1], t32[2]], full)))
+        }
+        Layout::W64 => wide(GuestSlice::from(put_find!(Wfinddata64, out, attrib, [c, x, w], full))),
+        Layout::W64i32 => wide(GuestSlice::from(put_find!(Wfinddata64i32, out, attrib, [c, x, w], low))),
+    }
 }
 
 /// Learn's `errno` for a failed search, in `st`: no match is `ENOENT`.
@@ -395,16 +632,26 @@ fn search_error(st: State) {
 }
 
 fn findfirst64i32_in(st: State, spec: u64, out: u64) -> i64 {
+    find_first(st, spec, out, Layout::F64i32)
+}
+
+/// `_findfirst*` filling `layout` (D893): a narrow pattern converts as
+/// every narrow name, a wide one is used as it is.
+fn find_first(st: State, spec: u64, out: u64, layout: Layout) -> i64 {
     if spec == 0 || out == 0 {
         return invalid::fail_in(st, -1);
     }
     let mut data = Win32FindDataW::default();
-    let h = with_wide_in(st, spec, INVALID_HANDLE, |w| FindFirstFileW(w, ptr::addr_of(&mut data)));
+    let h = if layout.wide() {
+        FindFirstFileW(spec, ptr::addr_of(&mut data))
+    } else {
+        with_wide_in(st, spec, INVALID_HANDLE, |w| FindFirstFileW(w, ptr::addr_of(&mut data)))
+    };
     if h == INVALID_HANDLE {
         search_error(st);
         return -1;
     }
-    if !fill(st, out, &mut data) {
+    if !fill(st, out, &mut data, layout) {
         FindClose(h);
         errno::set_in(st, EINVAL);
         return -1;
@@ -419,6 +666,11 @@ twin! {
 }
 
 fn findnext64i32_in(st: State, handle: i64, out: u64) -> i32 {
+    find_next(st, handle, out, Layout::F64i32)
+}
+
+/// `_findnext*` filling `layout` (D893).
+fn find_next(st: State, handle: i64, out: u64, layout: Layout) -> i32 {
     if out == 0 || handle == -1 {
         return invalid::fail_in(st, -1);
     }
@@ -427,7 +679,7 @@ fn findnext64i32_in(st: State, handle: i64, out: u64) -> i32 {
         search_error(st);
         return -1;
     }
-    if !fill(st, out, &mut data) {
+    if !fill(st, out, &mut data, layout) {
         errno::set_in(st, EINVAL);
         return -1;
     }
@@ -438,6 +690,80 @@ twin! {
     /// `int _findnext64i32(intptr_t handle, struct _finddata64i32_t *fileinfo)`
     _findnext64i32, _o__findnext64i32 => findnext64i32_in(handle: i64, out: u64) -> i32
 }
+
+/// The other `_findfirst*`/`_findnext*` pairs (D893): [`find_first`] and
+/// [`find_next`] over their layout (Learn "_findfirst, ...": 32-bit or
+/// 64-bit times and size, narrow or wide names). The narrow twins convert
+/// in the OS locale (D890), the wide ones report in the OS state.
+macro_rules! find_pair {
+    ($first:ident, $o_first:ident, $first_in:ident, $next:ident, $o_next:ident, $next_in:ident, $layout:expr) => {
+        fn $first_in(st: State, spec: u64, out: u64) -> i64 {
+            find_first(st, spec, out, $layout)
+        }
+
+        twin! {
+            #[doc = concat!("`intptr_t ", stringify!($first), "(filespec, fileinfo)`: see [`find_first`].")]
+            $first, $o_first => $first_in(spec: u64, out: u64) -> i64
+        }
+
+        fn $next_in(st: State, handle: i64, out: u64) -> i32 {
+            find_next(st, handle, out, $layout)
+        }
+
+        twin! {
+            #[doc = concat!("`int ", stringify!($next), "(handle, fileinfo)`: see [`find_next`].")]
+            $next, $o_next => $next_in(handle: i64, out: u64) -> i32
+        }
+    };
+}
+
+find_pair!(_findfirst32, _o__findfirst32, findfirst32_in, _findnext32, _o__findnext32, findnext32_in, Layout::F32);
+find_pair!(
+    _findfirst32i64,
+    _o__findfirst32i64,
+    findfirst32i64_in,
+    _findnext32i64,
+    _o__findnext32i64,
+    findnext32i64_in,
+    Layout::F32i64
+);
+find_pair!(_findfirst64, _o__findfirst64, findfirst64_in, _findnext64, _o__findnext64, findnext64_in, Layout::F64);
+find_pair!(
+    _wfindfirst32,
+    _o__wfindfirst32,
+    wfindfirst32_in,
+    _wfindnext32,
+    _o__wfindnext32,
+    wfindnext32_in,
+    Layout::W32
+);
+find_pair!(
+    _wfindfirst32i64,
+    _o__wfindfirst32i64,
+    wfindfirst32i64_in,
+    _wfindnext32i64,
+    _o__wfindnext32i64,
+    wfindnext32i64_in,
+    Layout::W32i64
+);
+find_pair!(
+    _wfindfirst64,
+    _o__wfindfirst64,
+    wfindfirst64_in,
+    _wfindnext64,
+    _o__wfindnext64,
+    wfindnext64_in,
+    Layout::W64
+);
+find_pair!(
+    _wfindfirst64i32,
+    _o__wfindfirst64i32,
+    wfindfirst64i32_in,
+    _wfindnext64i32,
+    _o__wfindnext64i32,
+    wfindnext64i32_in,
+    Layout::W64i32
+);
 
 twin! {
     /// `int _findclose(intptr_t handle)`: `ENOENT` when it is no search.

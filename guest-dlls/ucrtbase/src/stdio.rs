@@ -43,6 +43,8 @@ const USER_BUFFER: u32 = 0x100;
 const SETVBUF: u32 = 0x200;
 const WRITING: u32 = 0x400;
 const READING: u32 = 0x800;
+/// Made by `tmpfile_s`: `_rmtmp` closes it (D893).
+const TEMP: u32 = 0x1000;
 
 pub struct Stream {
     /// `CRITICAL_SECTION`.
@@ -1676,6 +1678,271 @@ twin! {
     /// `FILE *_fdopen(int fd, const char *mode)`: a stream over `fd`, in the
     /// one stream table (D888); the twin reports in the OS state.
     _fdopen, _o__fdopen => fdopen_in(fd: i32, mode: u64) -> u64
+}
+
+/// `_wfdopen` (D893, Learn "_fdopen, _wfdopen"): `_fdopen` with a wide
+/// mode string.
+fn wfdopen_in(st: State, fd: i32, mode: u64) -> u64 {
+    if mode == 0 {
+        return invalid::fail_in(st, 0);
+    }
+    if lowio::check_in(st, fd).is_none() {
+        return 0;
+    }
+    let Some(m) = wide_mode(st, mode) else { return invalid::fail_in(st, 0) };
+    allocate_in(st, fd, m.flags).map_or(0, Stream::addr)
+}
+
+twin! {
+    /// `FILE *_wfdopen(int fd, const wchar_t *mode)`: see [`wfdopen_in`]; the
+    /// twin parses the mode with the OS state's `_fmode` (D888).
+    _wfdopen, _o__wfdopen => wfdopen_in(fd: i32, mode: u64) -> u64
+}
+
+/// `_wfreopen_s` (D893): `freopen_s` with a wide name and mode.
+fn wfreopen_s_in(st: State, result: u64, path: u64, mode: u64, file: u64) -> i32 {
+    if result == 0 {
+        return invalid::fail_in(st, EINVAL);
+    }
+    ptr::write_u64(result, 0);
+    let e = reopen(st, path, mode, file, true);
+    if e == 0 {
+        ptr::write_u64(result, file);
+    }
+    e
+}
+
+twin! {
+    /// `errno_t _wfreopen_s(FILE **result, const wchar_t *path, const wchar_t
+    /// *mode, FILE *stream)`: see [`wfreopen_s_in`]; the twin reopens in the
+    /// OS state's `_fmode` (D888).
+    _wfreopen_s, _o__wfreopen_s => wfreopen_s_in(result: u64, path: u64, mode: u64, file: u64) -> i32
+}
+
+/// The length of the root of the wide path `p`: `X:` or `\\server\share`
+/// (without the separator after it), or `None`.
+fn root_len(p: u64) -> Option<usize> {
+    let u = |i: usize| GuestPtr::<u16>::new(p).add(i).read();
+    let sep = |c: u16| c == u16::from(b'\\') || c == u16::from(b'/');
+    if u(0) != 0 && u(1) == u16::from(b':') {
+        return Some(2);
+    }
+    if !(sep(u(0)) && sep(u(1))) {
+        return None;
+    }
+    let mut seps = 2;
+    let mut i = 2;
+    loop {
+        match u(i) {
+            0 => return (seps == 3).then_some(i),
+            c if sep(c) => {
+                seps += 1;
+                if seps == 4 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+}
+
+/// `FILE_ATTRIBUTE_TEMPORARY`.
+const FILE_ATTRIBUTE_TEMPORARY: u32 = 0x100;
+/// `FILE_FLAG_DELETE_ON_CLOSE`.
+const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
+
+/// A new temporary file in the root directory of the current drive (Learn
+/// "tmpfile_s": `w+b`, deleted when the stream is closed or the program
+/// ends), as a `TEMP` stream; or 0 with the error in `st`. The file is made
+/// by `GetTempFileNameW` and opened to be deleted on close.
+fn open_temp(st: State) -> u64 {
+    let Some(cwd) = crate::files::wide_result(st, crate::imports::GetCurrentDirectoryW) else { return 0 };
+    let Some(len) = root_len(cwd) else {
+        heap::release(cwd);
+        errno::set_in(st, EINVAL);
+        return 0;
+    };
+    let mut root = [0u16; 272];
+    let mut name = [0u16; 272];
+    let len = len.min(root.len() - 2);
+    for (i, r) in root.iter_mut().enumerate().take(len) {
+        *r = GuestPtr::<u16>::new(cwd).add(i).read();
+    }
+    heap::release(cwd);
+    root[len] = u16::from(b'\\');
+    let prefix = [u16::from(b't'), 0];
+    if crate::imports::GetTempFileNameW(ptr::addr_of(&mut root), prefix.as_ptr() as u64, 0, ptr::addr_of(&mut name))
+        == 0
+    {
+        lowio::set_os_error_in(st, GetLastError());
+        return 0;
+    }
+    let flags = FILE_FLAG_DELETE_ON_CLOSE | FILE_ATTRIBUTE_TEMPORARY;
+    // `FILE_SHARE_DELETE` with read and write, as a delete-on-close handle
+    // needs for any other opener.
+    let h = CreateFileW(
+        ptr::addr_of(&mut name),
+        GENERIC_READ | GENERIC_WRITE,
+        SHARE_READ_WRITE | 4,
+        0,
+        CREATE_ALWAYS,
+        flags,
+        0,
+    );
+    if h == u64::MAX {
+        lowio::set_os_error_in(st, GetLastError());
+        crate::imports::DeleteFileW(ptr::addr_of(&mut name));
+        return 0;
+    }
+    let fd = lowio::allocate_in(st, h, 0);
+    if fd < 0 {
+        crate::imports::CloseHandle(h);
+        return 0;
+    }
+    match allocate_in(st, fd, UPDATE | TEMP) {
+        Some(s) => s.addr(),
+        None => {
+            lowio::close_in(st, fd);
+            0
+        }
+    }
+}
+
+/// `tmpfile_s` (D893, Learn "tmpfile_s"): 0 with the stream in `*pFilePtr`,
+/// or the error with NULL there; a NULL `pFilePtr` is an invalid parameter
+/// (`EINVAL`).
+fn tmpfile_s_in(st: State, out: u64) -> i32 {
+    if out == 0 {
+        return invalid::fail_in(st, EINVAL);
+    }
+    let f = open_temp(st);
+    ptr::write_u64(out, f);
+    if f == 0 { errno::get_in(st) } else { 0 }
+}
+
+twin! {
+    /// `errno_t tmpfile_s(FILE **pFilePtr)`: see [`tmpfile_s_in`]; the twin's
+    /// stream is in the one stream table (D888), its errors in the OS state.
+    tmpfile_s, _o_tmpfile_s => tmpfile_s_in(out: u64) -> i32
+}
+
+/// `_rmtmp` (D893, Learn "_rmtmp"): close every stream `tmpfile_s` made
+/// (closing deletes its file) and return how many. The stream table is one
+/// for both states (D888), so the twin closes the same streams, its errors
+/// in the OS state.
+fn rmtmp_in(st: State) -> i32 {
+    let mut n = 0;
+    for s in STREAMS.iter().skip(3) {
+        if s.flags() & (IN_USE | TEMP) != IN_USE | TEMP {
+            continue;
+        }
+        s.lock();
+        if s.flags() & (IN_USE | TEMP) == IN_USE | TEMP {
+            s.close_in(st);
+            n += 1;
+        }
+        s.unlock();
+    }
+    n
+}
+
+twin! {
+    /// `int _rmtmp(void)`: see [`rmtmp_in`].
+    _rmtmp, _o__rmtmp => rmtmp_in() -> i32
+}
+
+/// `tmpnam_s`'s counter: the next suffix to try.
+static TMPNAM: AtomicU32 = AtomicU32::new(0);
+
+/// `n` in base 32, digits `0`-`9` and `a`-`v`, into `out` from `at`;
+/// returns the end.
+fn base32(mut n: u32, out: &mut [u16], at: usize) -> usize {
+    let mut d = [0u16; 7];
+    let mut k = 0;
+    loop {
+        let v = (n % 32) as u8;
+        d[k] = u16::from(if v < 10 { b'0' + v } else { b'a' + v - 10 });
+        k += 1;
+        n /= 32;
+        if n == 0 {
+            break;
+        }
+    }
+    for i in 0..k {
+        out[at + i] = d[k - 1 - i];
+    }
+    at + k
+}
+
+/// The next name `tmpnam_s` gives, in `out` (NUL-terminated), its length;
+/// `None` when the temporary directory cannot be read. The name is the
+/// directory `GetTempPathW` gives (Learn "tmpnam_s": "unique in the
+/// designated Windows temporary directory returned by GetTempPathW"), then
+/// `s`, the process id and a counter in base 32 (inferred: Learn shows
+/// only that the names differ); names that exist are skipped.
+fn next_tmpnam(out: &mut [u16; 300]) -> Option<usize> {
+    let n = crate::imports::GetTempPathW(260, ptr::addr_of(out)) as usize;
+    if n == 0 || n >= 260 {
+        return None;
+    }
+    out[n] = u16::from(b's');
+    let pid = base32(crate::imports::GetCurrentProcessId(), out, n + 1);
+    out[pid] = u16::from(b'.');
+    loop {
+        let end = base32(TMPNAM.fetch_add(1, R), out, pid + 1);
+        out[end] = 0;
+        if crate::imports::GetFileAttributesW(ptr::addr_of(out)) == u32::MAX {
+            return Some(end);
+        }
+    }
+}
+
+/// `tmpnam_s` and `_wtmpnam_s` (D893, Learn "tmpnam_s, _wtmpnam_s"): a NULL
+/// `str` is an invalid parameter (`EINVAL`); a buffer too small for the
+/// name is `ERANGE`, the buffer unchanged and no handler (Learn's table
+/// names no handler for it; inferred). The narrow name is in the file code
+/// page of the application's locale. These have no `_o_` twin yet (D893:
+/// whether the counter is per state is unsettled).
+fn tmpnam_s_at(str: u64, size: u64, wide: bool) -> i32 {
+    let st = State::App;
+    if str == 0 {
+        return invalid::fail_in(st, EINVAL);
+    }
+    let mut name = [0u16; 300];
+    let Some(len) = next_tmpnam(&mut name) else {
+        lowio::set_os_error_in(st, GetLastError());
+        return errno::get_in(st);
+    };
+    if wide {
+        if len as u64 + 1 > size {
+            errno::set_in(st, errno::ERANGE);
+            return errno::ERANGE;
+        }
+        ptr::copy(str, ptr::addr_of(&mut name), 2 * (len as u64 + 1));
+        return 0;
+    }
+    let cp = crate::locale::file_codepage_in(st);
+    let need = crate::imports::WideCharToMultiByte(cp, 0, ptr::addr_of(&mut name), -1, 0, 0, 0, 0);
+    if need <= 0 || need as u64 > size {
+        errno::set_in(st, errno::ERANGE);
+        return errno::ERANGE;
+    }
+    crate::imports::WideCharToMultiByte(cp, 0, ptr::addr_of(&mut name), -1, str, need, 0, 0);
+    0
+}
+
+/// `errno_t tmpnam_s(char *str, size_t sizeInChars)`: see [`tmpnam_s_at`].
+#[unsafe(no_mangle)]
+pub extern "C" fn tmpnam_s(str: u64, size: u64) -> i32 {
+    tmpnam_s_at(str, size, false)
+}
+
+/// `errno_t _wtmpnam_s(wchar_t *str, size_t sizeInChars)`: see
+/// [`tmpnam_s_at`].
+#[unsafe(no_mangle)]
+pub extern "C" fn _wtmpnam_s(str: u64, size: u64) -> i32 {
+    tmpnam_s_at(str, size, true)
 }
 
 /// `int _set_printf_count_output(int enable)`: returns the old setting.

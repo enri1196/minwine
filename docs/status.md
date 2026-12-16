@@ -1270,6 +1270,21 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   plain fixes: `_endthreadex` closes a `_beginthread` thread's handle, and
   buffered streams reach their files at ucrtbase's detach after `_exit`,
   `_Exit`, `quick_exit` and `_o__exit` too, as after `ExitProcess`.
+- Slice 3 group 2 of the M11 OS twins (D893): 85 ucrtbase functions of the
+  file, directory and time families that were missing, and 83 `_o_` twins.
+  They cover the 32-bit time forms (`_gmtime32`, `_localtime32`,
+  `_mktime32`, `_mkgmtime32`, `_ctime32_s`, `_wctime*`, `_ftime32`,
+  `_timespec32_get`) ending at January 18, 2038, `_strdate`/`_strtime` and
+  their forms, `_getsystime` and `_setsystime` (refused with
+  `ERROR_PRIVILEGE_NOT_HELD`), `_tell`, `_eof`, `_filelength`, the
+  `_stat32`/`_fstat32` forms, the 14 `_findfirst*`/`_findnext*` forms,
+  `_sopen`, `_wcreat`, `_umask_s`, `_access_s`, `_chdir`, `_chdrive`,
+  `_getdcwd`, `_getdrives`, `_getdiskfree`, `_rmdir`, `_mktemp`,
+  `_makepath`, `_searchenv`, `_wfdopen`, `_wfreopen_s`, `tmpfile_s`,
+  `_rmtmp`, `tmpnam_s`, `_wperror` and `_wcreate_locale`. The twin of
+  `_getdrives` is an alias. The other twins report in the OS state; the
+  narrow-name ones read the OS locale, the time-zone ones the OS zone, the
+  open ones the OS `_fmode` and `_searchenv` the OS environment.
 - Slice 3 group 1 of the M11 OS twins (D892): 22 ucrtbase functions that
   were missing and their `_o_` twins. They are `rename`, `_stat64i32`,
   `_stat32i64`, `_fstat64i32`, `_wtoi64`, `_heapchk`, `_ftime64`,

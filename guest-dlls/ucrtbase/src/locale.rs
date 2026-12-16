@@ -536,6 +536,39 @@ fn create_locale_in(st: errno::State, category: i32, name: u64) -> u64 {
     block
 }
 
+/// `_wcreate_locale` (D893, Learn "_create_locale, _wcreate_locale"): the
+/// wide name as the narrow one `_create_locale` takes. Every name
+/// `setlocale` accepts is ASCII, so a name with any other character is no
+/// locale: NULL, as an unknown name is. The twin allocates in the OS state.
+fn wcreate_locale_in(st: errno::State, category: i32, name: u64) -> u64 {
+    if name == 0 {
+        return 0;
+    }
+    let len = guest_common::ptr::wcslen(name);
+    let w = GuestPtr::<u16>::new(name);
+    if (0..len).any(|i| w.add(i).read() >= 0x80) {
+        return 0;
+    }
+    let narrow = crate::heap::alloc_in(st, len as u64 + 1, false);
+    if narrow == 0 {
+        return 0;
+    }
+    let n = GuestPtr::<u8>::new(narrow);
+    for i in 0..len {
+        n.add(i).write(w.add(i).read() as u8);
+    }
+    n.add(len).write(0);
+    let r = create_locale_in(st, category, narrow);
+    crate::heap::release(narrow);
+    r
+}
+
+twin! {
+    /// `_locale_t _wcreate_locale(int category, const wchar_t *locale)`: see
+    /// [`wcreate_locale_in`].
+    _wcreate_locale, _o__wcreate_locale => wcreate_locale_in(category: i32, name: u64) -> u64
+}
+
 /// `void _free_locale(_locale_t locale)` (D892): frees a block
 /// `_create_locale` made; NULL does nothing. Its twin is an alias: no CRT
 /// state.

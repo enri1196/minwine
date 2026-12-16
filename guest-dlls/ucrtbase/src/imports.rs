@@ -105,6 +105,14 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn LoadLibraryA(name: u64) -> u64;
     fn FreeLibrary(module: u64) -> u32;
     fn GetProcAddress(module: u64, name: u64) -> u64;
+    // D893: the directory, disk and local-clock calls of slice 3 group 2.
+    fn SetCurrentDirectoryW(name: u64) -> u32;
+    fn GetDiskFreeSpaceW(root: u64, spc: u64, bps: u64, free: u64, total: u64) -> u32;
+    fn GetLogicalDrives() -> u32;
+    fn GetLocalTime(st: u64) -> ();
+    fn SetLocalTime(st: u64) -> u32;
+    fn GetTempPathW(n: u32, buffer: u64) -> u32;
+    fn GetTempFileNameW(dir: u64, prefix: u64, unique: u32, name: u64) -> u32;
 }
 
 // ucrtbase.dll's ProcessHeap, SecretHeap and HeapBlock over ntdll's heap

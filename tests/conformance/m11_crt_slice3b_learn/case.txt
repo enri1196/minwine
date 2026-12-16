@@ -1,0 +1,16 @@
+# M11, D893, self-checking (tests/guest-progs/m11_crt_slice3b.c with
+# "learn"): every check of m11_crt_slice3b plus the invalid-parameter paths
+# Learn documents for these functions (the handler and EINVAL for NULL
+# buffers and names, a bad mode, a short buffer, drive 27; EACCES and
+# ERROR_INVALID_DRIVE for _chdrive 27), _mkgmtime32's 2038 end, _eof and
+# _fstat32 of a closed descriptor, _mktemp's EINVAL, _umask_s,
+# _findfirst32i64 and _wfindfirst32i64, _getsystime against GetLocalTime,
+# and _setsystime with the current time (0, or ERROR_PRIVILEGE_NOT_HELD as
+# minwine refuses it; the clock is never changed). D49: documented Windows contract and D893's rules; no Wine
+# golden.
+exe = m11_crt_slice3b.exe
+args = learn
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

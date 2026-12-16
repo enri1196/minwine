@@ -498,6 +498,57 @@ twin! {
     _filelengthi64, _o__filelengthi64 => filelengthi64_in(fd: i32) -> i64
 }
 
+/// `long _filelength(int fd)` (D893): [`filelengthi64_in`]; a length
+/// above `LONG_MAX` is -1 with `EINVAL` (inferred, as `_lseek`'s result).
+fn filelength_in(st: State, fd: i32) -> i32 {
+    let r = filelengthi64_in(st, fd);
+    if r > i64::from(i32::MAX) {
+        errno::set_in(st, EINVAL);
+        return -1;
+    }
+    r as i32
+}
+
+twin! {
+    /// `long _filelength(int fd)`: see [`filelength_in`].
+    _filelength, _o__filelength => filelength_in(fd: i32) -> i32
+}
+
+/// `long _tell(int fd)` (D893): `_lseek(fd, 0, SEEK_CUR)` (Learn "_tell,
+/// _telli64").
+fn tell_in(st: State, fd: i32) -> i32 {
+    lseek_in(st, fd, 0, 1)
+}
+
+twin! {
+    /// `long _tell(int fd)`: see [`tell_in`].
+    _tell, _o__tell => tell_in(fd: i32) -> i32
+}
+
+/// `int _eof(int fd)` (D893, Learn "_eof"): 1 when the position is the
+/// end of the file, 0 when it is not, -1 on an error; a bad descriptor is
+/// an invalid parameter with `EBADF`. The position is put back, and the
+/// descriptor's flags are not touched.
+fn eof_in(st: State, fd: i32) -> i32 {
+    if check_in(st, fd).is_none() {
+        return -1;
+    }
+    let h = handle(fd);
+    let (mut here, mut end) = (0i64, 0i64);
+    if SetFilePointerEx(h, 0, ptr::addr_of(&mut here), 1) == 0 || SetFilePointerEx(h, 0, ptr::addr_of(&mut end), 2) == 0
+    {
+        set_os_error_in(st, GetLastError());
+        return -1;
+    }
+    SetFilePointerEx(h, here, 0, 0);
+    i32::from(here == end)
+}
+
+twin! {
+    /// `int _eof(int fd)`: see [`eof_in`].
+    _eof, _o__eof => eof_in(fd: i32) -> i32
+}
+
 fn lseek_in(st: State, fd: i32, offset: i32, origin: i32) -> i32 {
     let r = lseeki64_in(st, fd, i64::from(offset), origin);
     if r > i64::from(i32::MAX) {

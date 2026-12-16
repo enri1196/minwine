@@ -1,4 +1,4 @@
-# M11, D154, D886 to D891 (tests/guest-progs/m11_os_twins.c): the OS-mode
+# M11, D154, D886 to D893 (tests/guest-progs/m11_os_twins.c): the OS-mode
 # twins of D887's K1 (aliases) and K2 (adapters over the plain function's
 # core) classes, less the 28 the native run of m11_os_twins_probe moved to
 # the locale class, and the twins whose state that run (GitHub run
@@ -63,6 +63,17 @@
 # inferred), _create_locale's NULL without errno or handler, and in
 # children _o__purecall running no application SIGABRT handler where
 # _purecall runs it (code 3 both; inferred from abort, D892).
+# Then (D893) slice 3 group 2, the file, directory and time families: the
+# alias of _getdrives; each other twin's result against the plain
+# function's, its errors in the OS state and once per family the plain
+# function's in the application's; the 32-bit time, ctime and ftime twins in
+# the OS time zone; _sopen, _sopen_dispatch, _wcreat and _wfdopen in the OS
+# _fmode; the narrow-name twins in the OS locale (UTF-8 against the
+# application's "C", inferred); _umask_s, tmpfile_s and _rmtmp on the shared
+# _umask and stream table (D888); the one current directory; _searchenv
+# through the OS environment table; _wperror with the calling state's errno;
+# no twin for tmpnam_s and _wtmpnam_s, and _Getdays, _Gettnames, _Strftime
+# and their kin absent.
 # Self-checking (D49): Wine is not the reference for the OS state; FAIL
 # lines name the twin and the check.
 exe = m11_os_twins.exe
