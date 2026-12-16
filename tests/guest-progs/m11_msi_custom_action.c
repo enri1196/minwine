@@ -24,14 +24,13 @@
 // (its current directory) under the same key:
 //
 //   exe        EXE=1: type 2 (Run), Continue over exit 3 (Continue), Async
-//              waited for at the sequence's end (Async, after a 1 s wait),
-//              Async+Continue not waited for (NoWait, after 3 s, exit 7),
+//              waited for at the sequence's end (Async, after an 8 s wait),
+//              Async+Continue not waited for (NoWait, after 30 s, exit 7),
 //              type 50 (Property), type 34 in TARGETDIR, set to the Windows
-//              directory (Directory); type 2 runs in this program's current
-//              directory
+//              directory (Directory); types 2 and 50 run in System32 (D899)
 //   exe-fail   EXEFAIL=1: type 2 exits with 3: 1603
 //   async-fail ASYNCFAIL=1: an Async action exits with 9 after the next
-//              action ran: 1603
+//              action ran: ignored, the install succeeds (D899)
 //
 // The package registers no product. The checks follow Microsoft's
 // documentation of custom action return values and of each function.
@@ -153,10 +152,10 @@ int main(void) {
     RegDeleteKeyExW(HKEY_LOCAL_MACHINE, KEY, KEY_WOW64_64KEY, 0);
     check(MsiInstallProductW(L"ca.msi", command) == ERROR_SUCCESS, "exe-succeeds");
     check(dword(L"ExeRun") == 1, "exe-binary-ran");
-    check(same_dir(L"ExeRunDir", cwd), "exe-binary-current-directory");
-    // Where each EXE ran, as a relation to known folders (D898 observation).
     WCHAR system[MAX_PATH], temp[MAX_PATH], exedir[MAX_PATH];
     GetSystemDirectoryW(system, MAX_PATH);
+    check(same_dir(L"ExeRunDir", system) && same_dir(L"ExePropertyDir", system), "exe-runs-in-system32");
+    // Where each EXE ran, as a relation to known folders (D898 observation).
     GetTempPathW(MAX_PATH, temp);
     wcscpy(exedir, exe);
     exedir[n] = 0;
@@ -176,7 +175,7 @@ int main(void) {
     check(dword(L"ExeProperty") == 1, "exe-property-path");
     check(same_dir(L"ExeDirectoryDir", windows), "exe-directory-working-directory");
     int waited = 0;
-    while (dword(L"ExeNoWait") != 1 && waited < 30000) Sleep(100), waited += 100;
+    while (dword(L"ExeNoWait") != 1 && waited < 90000) Sleep(100), waited += 100;
     check(dword(L"ExeNoWait") == 1, "exe-no-wait-ran");
 
     RegDeleteKeyExW(HKEY_LOCAL_MACHINE, KEY, KEY_WOW64_64KEY, 0);
@@ -185,7 +184,7 @@ int main(void) {
     RegDeleteKeyExW(HKEY_LOCAL_MACHINE, KEY, KEY_WOW64_64KEY, 0);
     UINT async_fail = MsiInstallProductW(L"ca.msi", L"ASYNCFAIL=1");
     printf("async-fail returned %u\n", async_fail);
-    check(async_fail == ERROR_INSTALL_FAILURE, "async-fail-1603");
+    check(async_fail == ERROR_SUCCESS, "async-fail-exit-code-ignored");
     check(dword(L"ExeAfter") == 1, "async-fail-later-action-ran");
 
     RegDeleteKeyExW(HKEY_LOCAL_MACHINE, KEY, KEY_WOW64_64KEY, 0);

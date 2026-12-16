@@ -270,9 +270,8 @@ pub fn run_sequence<A: Alloc>(s: &mut Session<'_, A>, name: &str) -> Done {
         }
         Ok(())
     })();
-    // Asynchronous EXE actions end with the sequence (D898).
-    let waited = crate::custom::wait_pending(s);
-    let result = result.and(waited);
+    // Asynchronous EXE actions end with the sequence (D898, D899).
+    crate::custom::wait_pending(s);
     if result.is_err() {
         s.script = None;
         if let Some(i) = sequence::terminal(&steps, sequence::Termination::Failure) {

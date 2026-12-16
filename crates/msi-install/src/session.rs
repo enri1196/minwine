@@ -326,8 +326,6 @@ pub struct Pending<A: Alloc> {
     pub process: u64,
     /// A type 2 action's temporary file, deleted once the process ends.
     pub temporary: Option<Text<A>>,
-    /// The Continue option: the exit code is ignored.
-    pub ignore: bool,
 }
 
 impl<A: Alloc> core::fmt::Debug for Session<'_, A> {

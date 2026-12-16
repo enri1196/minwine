@@ -168,6 +168,14 @@ pub(crate) fn exe<A: Alloc>(
         }
         command
     };
+    if directory.is_none() {
+        // Windows runs them in System32, the installer service's current
+        // directory (D899, run 49789757277).
+        let system = s.state.get("System64Folder");
+        if !system.is_empty() {
+            directory = Some(text(&a, system));
+        }
+    }
     let ignore = options & CA_CONTINUE != 0;
     let process = match s.machine.start_process(as_str(&command), directory.as_ref().map(as_str)) {
         Ok(process) => process,
@@ -188,7 +196,7 @@ pub(crate) fn exe<A: Alloc>(
             s.machine.release_process(process);
             s.log(&["custom action ", name, ": started, not waited for"]);
         } else {
-            s.pending.push(Pending { action: text(&a, name), process, temporary, ignore });
+            s.pending.push(Pending { action: text(&a, name), process, temporary });
             s.log(&["custom action ", name, ": started, waited for at the end of the sequence"]);
         }
         return Ok(());
@@ -224,20 +232,15 @@ fn exited<A: Alloc>(
     }
 }
 
-/// Wait for the asynchronous EXE actions the sequence started (D898). All
-/// are waited for; the first failure is the result.
-pub(crate) fn wait_pending<A: Alloc>(s: &mut Session<'_, A>) -> Done {
+/// Wait for the asynchronous EXE actions the sequence started (D898).
+/// Their exit codes are logged and ignored, as Windows does (D899).
+pub(crate) fn wait_pending<A: Alloc>(s: &mut Session<'_, A>) {
     let a = s.state.a.clone();
     let pending = core::mem::replace(&mut s.pending, alloc::vec::Vec::new_in(a));
-    let mut result = Ok(());
     for p in pending {
         let r = s.machine.wait_process(p.process);
-        let done = exited(s, as_str(&p.action), r, p.temporary, p.ignore);
-        if result.is_ok() {
-            result = done;
-        }
+        let _ = exited(s, as_str(&p.action), r, p.temporary, true);
     }
-    result
 }
 
 #[cfg(test)]

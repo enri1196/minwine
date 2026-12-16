@@ -1217,8 +1217,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   package's WixDependencyCheck.
 - EXE custom actions (M11, installer slice 4b, D898): types 2, 18, 34 and 50
   run as child processes through `CreateProcessW`. A nonzero exit code fails
-  the install unless Continue is set. Async actions are waited for when their
-  sequence ends, and Async with Continue is not waited for. Case
+  the install unless Continue is set. Types 2, 18 and 50 run in System32, as on
+  Windows (D899). Async actions are waited for when their sequence ends, with
+  their exit codes ignored (D899). Async with Continue is not waited for. Case
   `m11_msi_custom_action` runs our own 64-bit EXE through types 2, 34 and 50.
   Type 18 is covered by unit tests only.
 - API targets up to M11 are declared (D100). Coverage is in

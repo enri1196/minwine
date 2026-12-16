@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D899
 - **Superseded by:** —
 
 Installer slice 4b (D896) runs EXE custom actions of types 2 (an EXE in the Binary table), 18 (an EXE the install put in place), 34 (a command line run in a directory) and 50 (an EXE whose path is a property's value) as child processes of the installing process, started with `CreateProcessW` (D278). The install engine (`crates/msi-install`) builds the command line and decides what the exit code means. The machine (`Machine`, D893) starts, waits for and releases processes, with defaults that fail as `run_dll`'s does. The user asked to go on with 4b on 2026-12-16.

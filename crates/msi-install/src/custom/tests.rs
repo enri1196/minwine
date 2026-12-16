@@ -157,6 +157,7 @@ fn session<R>(m: &mut Fake, body: impl FnOnce(&mut Session<'_, System>) -> R) ->
     let mut s = Session::new(System, &mut package, m);
     actions::prepare(&mut s, &init("")).unwrap();
     s.state.set("TempFolder", "C:\\Temp\\");
+    s.state.set("System64Folder", "C:\\Windows\\System32\\");
     body(&mut s)
 }
 
@@ -247,7 +248,9 @@ fn a_binary_exe_runs_from_a_temporary_file_with_its_arguments() {
     let (program, arguments) = ok.command.strip_prefix('"').unwrap().split_once('"').unwrap();
     assert!(program.starts_with("C:\\Temp\\MSI") && program.ends_with(".tmp"), "{program}");
     assert_eq!(arguments, " run Minwine Fixture");
-    assert!(ok.file_present && ok.waited && ok.directory.is_none());
+    assert!(ok.file_present && ok.waited);
+    // System32, where Windows runs them (D899).
+    assert_eq!(ok.directory.as_deref(), Some("C:\\Windows\\System32\\"));
     assert!(m.file(program).is_none(), "the temporary file is deleted");
     assert!(bare.command.ends_with(".tmp\""), "no space without arguments: {}", bare.command);
     assert!(m.logged("custom action ExeOk: its program exited with 0"));
@@ -310,6 +313,7 @@ fn installed_and_directory_exes_run_after_costing() {
     drop(s);
     let [installed, directory] = &m.processes[..] else { panic!("{:?}", m.processes) };
     assert!(installed.command.starts_with("\"C:\\Program Files\\Minwine Fixture\\"), "{}", installed.command);
+    // Without System64Folder, the installing process's directory.
     assert!(installed.command.ends_with("\" exit 0") && installed.directory.is_none());
     assert_eq!(directory.command, "\"C:\\Tools\\tool.exe\" go");
     assert_eq!(directory.directory.as_deref(), Some(target.as_str()));
@@ -319,8 +323,8 @@ fn installed_and_directory_exes_run_after_costing() {
 fn async_exes_are_waited_for_when_the_sequence_ends() {
     let mut m = machine();
     session(&mut m, |s| {
-        // ExeAsync exits with 4, seen only once the sequence ends.
-        assert_eq!(actions::run_sequence(s, "AsyncSequence"), Err(Stop(ERROR_INSTALL_FAILURE)));
+        // ExeAsync exits with 4 once the sequence ends: ignored (D899).
+        assert_eq!(actions::run_sequence(s, "AsyncSequence"), Ok(()));
         assert_eq!(s.state.get("CALLS"), "Ok");
         assert!(s.pending.is_empty());
     });

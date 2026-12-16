@@ -21,3 +21,9 @@ its run id, with the workflow's own SHA256SUMS lines for those files.
   run in the caller's current directory) and `async-fail-1603` (an Async
   action exiting with 9 did not make the install return 1603). The run
   printed neither the directory nor the return; the next run does.
+- `run-49789757277/` (afb01b3): types 2 and 50, waited for or Async, ran
+  in System32; type 34 in its directory. The ASYNCFAIL install returned 0:
+  an Async action's exit code is ignored. `exe-no-wait-not-waited-for`
+  failed too: the install took more than the 3 s the no-wait EXE slept, so
+  the 1 s and 3 s timings were too short to tell anything. Recorded as D899;
+  the fixture now waits 8 s and 30 s.
