@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-885 entries: 874 active, 11 superseded.
+886 entries: 875 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -562,10 +562,10 @@ is in `claude.md`, section "Decisions".
 | D546 | OpenGL through Mesa's Zink on our Vulkan: a pinned PE build | active | M10 | — | — | [D546-opengl-through-mesa-zink-on-our-vulkan-a-pinned-pe-build.md](D546-opengl-through-mesa-zink-on-our-vulkan-a-pinned-pe-build.md) |
 | D547 | Window-message benchmark workloads may import user32 | active | M10 | — | — | [D547-window-message-benchmark-workloads-may-import-user32.md](D547-window-message-benchmark-workloads-may-import-user32.md) |
 | D548 | Cross-process sends: an indexed ring, and replies from the window thread | active | M10 | D600 | — | [D548-cross-process-sends-an-indexed-ring-and-replies-from-the-window-thread.md](D548-cross-process-sends-an-indexed-ring-and-replies-from-the-window-thread.md) |
-| D549 | M9 Task 34: scope: XAudio2 2.9 only, its exports, interfaces, formats, effects, devices and limits | active | M9 | D554, D556, D558, D560 | — | [D549-m9-task-34-scope-xaudio2-2-9-only-exports-interfaces-formats-effects-devices-and-limits.md](D549-m9-task-34-scope-xaudio2-2-9-only-exports-interfaces-formats-effects-devices-and-limits.md) |
+| D549 | M9 Task 34: scope: XAudio2 2.9 only, its exports, interfaces, formats, effects, devices and limits | active | M9 | D554, D556, D558, D560, D898 | — | [D549-m9-task-34-scope-xaudio2-2-9-only-exports-interfaces-formats-effects-devices-and-limits.md](D549-m9-task-34-scope-xaudio2-2-9-only-exports-interfaces-formats-effects-devices-and-limits.md) |
 | D550 | M9 Task 34: FAudio's core with minwine's own platform layer, output through WASAPI, the engine thread and operation 115 (amends D221, D225, D229, D469) | active | M9 | D553, D554, D555, D557, D558, D560, D561, D562, D755 | — | [D550-m9-task-34-faudio-s-core-with-minwine-s-own-platform-layer-output-through-wasapi-the-engine-thread-and-operation-115-amends-d221-d225-d229-d469.md](D550-m9-task-34-faudio-s-core-with-minwine-s-own-platform-layer-output-through-wasapi-the-engine-thread-and-operation-115-amends-d221-d225-d229-d469.md) |
 | D551 | M9 Task 34: source buffers are read in place, as Windows does | active | M9 | D554, D562 | — | [D551-m9-task-34-source-buffers-are-read-in-place-as-windows-does.md](D551-m9-task-34-source-buffers-are-read-in-place-as-windows-does.md) |
-| D552 | M9 Task 34: validation and evidence | active | M9 | D553, D554, D562 | — | [D552-m9-task-34-validation-and-evidence.md](D552-m9-task-34-validation-and-evidence.md) |
+| D552 | M9 Task 34: validation and evidence | active | M9 | D553, D554, D562, D898 | — | [D552-m9-task-34-validation-and-evidence.md](D552-m9-task-34-validation-and-evidence.md) |
 | D553 | M9 Task 34: the platform functions FAudio's core references, and how its upstream tests are built (amends D550, D552) | active | M9 | — | — | [D553-m9-task-34-the-platform-functions-faudio-s-core-references-and-how-its-upstream-tests-are-built-amends-d550-d552.md](D553-m9-task-34-the-platform-functions-faudio-s-core-references-and-how-its-upstream-tests-are-built-amends-d550-d552.md) |
 | D554 | M9 Task 34: native probe run r1's answers (amends D549, D550, D551, D552) | active | M9 | D556, D557, D558, D560 | — | [D554-m9-task-34-native-probe-run-r1-s-answers-amends-d549-d550-d551-d552.md](D554-m9-task-34-native-probe-run-r1-s-answers-amends-d549-d550-d551-d552.md) |
 | D555 | M9 Task 34 slice 3: the engine thread and operation 115 as built (amends D550) | active | M9 | D560 | — | [D555-m9-task-34-slice-3-the-engine-thread-and-operation-115-as-built-amends-d550.md](D555-m9-task-34-slice-3-the-engine-thread-and-operation-115-as-built-amends-d550.md) |
@@ -910,5 +910,6 @@ is in `claude.md`, section "Decisions".
 | D895 | M11: slice 3 group 4 of the OS twins, the 66 `_l` locale variants and their plain functions | active | M11 | — | — | [D895-m11-slice-3-group-4-of-the-os-twins-the-l-locale-variants.md](D895-m11-slice-3-group-4-of-the-os-twins-the-l-locale-variants.md) |
 | D896 | M11: slice 3 group 5 of the OS twins, the mbcs family and its plain functions | active | M11 | D897 | — | [D896-m11-slice-3-group-5-of-the-os-twins-the-mbcs-family.md](D896-m11-slice-3-group-5-of-the-os-twins-the-mbcs-family.md) |
 | D897 | M11: native run r3 of the OS-twins probe applied (amends D887, D892, D893, D894, D896) | active | M11 | — | — | [D897-m11-native-run-r3-of-the-os-twins-probe-applied.md](D897-m11-native-run-r3-of-the-os-twins-probe-applied.md) |
+| D898 | faudio-check accepts the D735 absent images of XAudio2-family DLLs (amends D549, D552) | active | M11 | — | — | [D898-faudio-check-accepts-the-d735-absent-images-of-xaudio2-family-dlls.md](D898-faudio-check-accepts-the-d735-absent-images-of-xaudio2-family-dlls.md) |
 
 <!-- index:end -->

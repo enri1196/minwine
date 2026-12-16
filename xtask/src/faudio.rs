@@ -267,6 +267,7 @@ pub fn check(root: &Path) -> Result<Vec<String>> {
     // What the guest system32 ships, and which guest DLL sources exist.
     let ours_xaudio = root.join("guest-dlls/xaudio2_9/Cargo.toml").is_file();
     let mut shipped = Vec::new();
+    let mut absent = Vec::new();
     let sys32 = root.join("target/guest/system32");
     if let Ok(rd) = std::fs::read_dir(&sys32) {
         let mut names: Vec<String> = rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
@@ -294,6 +295,18 @@ pub fn check(root: &Path) -> Result<Vec<String>> {
                 }
             } else if lower == "xaudio2_9.dll" {
                 errs.push(format!("{}: xaudio2_9.dll is not built from guest-dlls/xaudio2_9", sys32.display()));
+            } else if let Some(name) = loader::thunks::absent_dlls().find(|a| a.eq_ignore_ascii_case(&n)) {
+                // D898: a D735 absent DLL is ours too, an image with no
+                // exports, accepted only byte for byte as `guest-dlls` writes it.
+                let bytes = std::fs::read(sys32.join(&n)).map_err(|e| format!("{n}: {e}"))?;
+                if bytes == pe::absent_dll_image(name) {
+                    absent.push(n);
+                } else {
+                    errs.push(format!(
+                        "{}: {n} is listed in docs/absent-dlls.txt but is not the absent image (D735, D898)",
+                        sys32.display()
+                    ));
+                }
             } else {
                 errs.push(format!(
                     "{}: ships {n}, an XAudio2-family DLL that is not ours (D549, D552)",
@@ -330,6 +343,9 @@ pub fn check(root: &Path) -> Result<Vec<String>> {
         println!("{}: no XAudio2-family DLL (xaudio2_9.dll not built yet)", sys32.display());
     } else {
         println!("{}: ships {} (ours, guest-dlls/xaudio2_9)", sys32.display(), shipped.join(" "));
+    }
+    if !absent.is_empty() {
+        println!("{}: absent DLLs (D735, D898, no exports): {}", sys32.display(), absent.join(" "));
     }
     Ok(errs)
 }
