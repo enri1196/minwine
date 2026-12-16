@@ -1270,6 +1270,18 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   plain fixes: `_endthreadex` closes a `_beginthread` thread's handle, and
   buffered streams reach their files at ucrtbase's detach after `_exit`,
   `_Exit`, `quick_exit` and `_o__exit` too, as after `ExitProcess`.
+- Slice 3 group 5 of the M11 OS twins (D896): the mbcs family, 175
+  ucrtbase functions that were missing and their 173 `_o_` twins. They cover
+  the `_ismbb*` and `_ismbc*` classes, `_ismbslead`/`_ismbstrail`,
+  `_mbbtype`/`_mbsbtype`, `_mbclen`, `_mbccpy(_s)`, the code page 932
+  conversions (`_mbcjistojms`, `_mbcjmstojis`, `_mbctohira`, `_mbctokata`)
+  and ranges (`_ismbchira`, `_ismbcl0` to `_ismbcl2`, ...),
+  `__p__mbctype`/`__p__mbcasemap` (per state, rebuilt at `_setmbcp`), the
+  `_mbs*` lengths, counts, steps, bounded compares, fills, copies and
+  concatenations, `_mbstok(_s)` and `_mbsdup`, and the `_l` form of each.
+  Each reads the passed `_locale_t`'s code page, else the calling state's
+  `_setmbcp` page; `_mbstok` keeps a position per state. `_mbbtombc` and
+  `_mbctombb` stay absent until a native run gives code page 932's tables.
 - Slice 3 group 4 of the M11 OS twins (D895): the 66 `_l` locale variants
   ucrtbase lacked and their 66 `_o_` twins. Each runs its plain function's
   code with the `_locale_t` from `_create_locale`, or with the calling

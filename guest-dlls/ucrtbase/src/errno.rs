@@ -26,8 +26,8 @@ pub const EILSEQ: i32 = 42;
 
 nt_types::abi_struct! {
     // Today's offsets (the `field` constants this struct replaces).
-    #[layout(size = 4776, no_padding)]
-    /// The per-thread block, minwine's own layout: a zeroed 4776-byte process-heap block a heap walk or `HeapSize`
+    #[layout(size = 4792, no_padding)]
+    /// The per-thread block, minwine's own layout: a zeroed 4792-byte process-heap block a heap walk or `HeapSize`
     /// shows (D688 rule 3). The program holds interior pointers into it
     /// (`_errno`, `__doserrno`, `__fpecode`, `localeconv`, `gmtime`,
     /// `asctime`, `_wasctime`) and writes through them, so it is reached only
@@ -115,6 +115,10 @@ nt_types::abi_struct! {
         /// `_wsetlocale`'s result text, each state's own (D894).
         pub wlocale: [u16; 512] = 2728,
         pub os_wlocale: [u16; 512] = 3752,
+        /// `_mbstok`'s saved positions, each state's own, apart from
+        /// `strtok`'s (D896).
+        pub mbstok: u64 = 4776,
+        pub os_mbstok: u64 = 4784,
     }
 }
 
@@ -220,6 +224,12 @@ impl State {
     pub fn wcstok(self) -> GuestPtr<u64> {
         let p = ptd();
         if self == Self::App { field!(p, Ptd.wcstok) } else { field!(p, Ptd.os_wcstok) }
+    }
+
+    /// This thread's `_mbstok` position of the state (D896).
+    pub fn mbstok(self) -> GuestPtr<u64> {
+        let p = ptd();
+        if self == Self::App { field!(p, Ptd.mbstok) } else { field!(p, Ptd.os_mbstok) }
     }
 
     /// This thread's `rand` state of the state.

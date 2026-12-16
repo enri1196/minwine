@@ -53,13 +53,13 @@ fn apply(st: State, o: Outcome, dst: u64, src: u64, unit: u64) -> i32 {
     }
 }
 
-fn copy_s(st: State, dst: u64, size: u64, src: u64, unit: u64) -> i32 {
+pub(crate) fn copy_s(st: State, dst: u64, size: u64, src: u64, unit: u64) -> i32 {
     let len = (src != 0 && dst != 0 && size != 0).then(|| bounded(src, size, unit));
     let o = secure::copy(dst != 0, size, if src == 0 { None } else { Some(len.unwrap_or(0)) });
     apply(st, o, dst, src, unit)
 }
 
-fn ncopy_s(st: State, dst: u64, size: u64, src: u64, count: u64, unit: u64) -> i32 {
+pub(crate) fn ncopy_s(st: State, dst: u64, size: u64, src: u64, count: u64, unit: u64) -> i32 {
     let avail = if src == 0 || dst == 0 || size == 0 {
         if src == 0 { None } else { Some(0) }
     } else {
@@ -68,13 +68,13 @@ fn ncopy_s(st: State, dst: u64, size: u64, src: u64, count: u64, unit: u64) -> i
     apply(st, secure::ncopy(dst != 0, size, avail, count), dst, src, unit)
 }
 
-fn concat_s(st: State, dst: u64, size: u64, src: u64, unit: u64) -> i32 {
+pub(crate) fn concat_s(st: State, dst: u64, size: u64, src: u64, unit: u64) -> i32 {
     let dst_len = if dst != 0 && size != 0 && src != 0 { bounded(dst, size, unit) } else { 0 };
     let src_len = (src != 0).then(|| if dst_len < size { bounded(src, secure::room(size, dst_len), unit) } else { 0 });
     apply(st, secure::concat(dst != 0, size, dst_len, src_len), dst, src, unit)
 }
 
-fn nconcat_s(st: State, dst: u64, size: u64, src: u64, count: u64, unit: u64) -> i32 {
+pub(crate) fn nconcat_s(st: State, dst: u64, size: u64, src: u64, count: u64, unit: u64) -> i32 {
     let dst_len = if dst != 0 && size != 0 && src != 0 { bounded(dst, size, unit) } else { 0 };
     let src_avail = (src != 0).then(|| {
         if dst != 0 && dst_len < size { bounded(src, secure::nconcat_limit(size, dst_len, count), unit) } else { 0 }

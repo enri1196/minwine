@@ -1,0 +1,14 @@
+# M11, D896 (tests/guest-progs/m11_crt_slice3e.c): the mbcs family slice 3
+# group 5 of the OS twins added with its twins: the _ismbb and _ismbc
+# classes, the code page 932 ranges and conversions (JIS, hiragana,
+# katakana), _mbbtype/_mbsbtype, _mbccpy, the lengths, counts and steps,
+# the bounded compares, case mappings and fills, the copies and
+# concatenations, _mbstok and the _l forms, each against Learn under the
+# _setmbcp pages 0, 932 (Shift JIS strings) and _MB_CP_ANSI; a passed
+# _locale_t's code page wins over the _setmbcp page. The page ends 0.
+# Golden from Wine 11.23: the invalid-parameter paths run only in
+# m11_crt_slice3e_learn (D896).
+exe = m11_crt_slice3e.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display

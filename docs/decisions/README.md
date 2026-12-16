@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-883 entries: 872 active, 11 superseded.
+884 entries: 873 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -908,5 +908,6 @@ is in `claude.md`, section "Decisions".
 | D893 | M11: slice 3 group 2 of the OS twins, the file, directory and time families, with their 85 plain functions | active | M11 | — | — | [D893-m11-slice-3-group-2-of-the-os-twins-the-file-directory-and-time-families.md](D893-m11-slice-3-group-2-of-the-os-twins-the-file-directory-and-time-families.md) |
 | D894 | M11: slice 3 group 3 of the OS twins, with their 100 plain functions | active | M11 | — | — | [D894-m11-slice-3-group-3-of-the-os-twins-and-their-plain-functions.md](D894-m11-slice-3-group-3-of-the-os-twins-and-their-plain-functions.md) |
 | D895 | M11: slice 3 group 4 of the OS twins, the 66 `_l` locale variants and their plain functions | active | M11 | — | — | [D895-m11-slice-3-group-4-of-the-os-twins-the-l-locale-variants.md](D895-m11-slice-3-group-4-of-the-os-twins-the-l-locale-variants.md) |
+| D896 | M11: slice 3 group 5 of the OS twins, the mbcs family and its plain functions | active | M11 | — | — | [D896-m11-slice-3-group-5-of-the-os-twins-the-mbcs-family.md](D896-m11-slice-3-group-5-of-the-os-twins-the-mbcs-family.md) |
 
 <!-- index:end -->

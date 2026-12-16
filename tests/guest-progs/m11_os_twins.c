@@ -55,7 +55,10 @@
 // _fputchar, _fputwchar, _putws and putwchar on the one stdout; gets, gets_s,
 // _getws, _getws_s, _fgetchar, getwchar and _fgetwchar on the one stdin (fd 0
 // pointed at a file and put back); each other twin's errors in the OS state;
-// no twin for mbrtoc16 and mbrtoc32, __std_type_info_name absent. Every plain
+// no twin for mbrtoc16 and mbrtoc32, __std_type_info_name absent. Then
+// (D896) slice 3 group 5, the mbcs family: each twin under its own state's
+// _setmbcp page and __p__mbctype table (932 against 0, both ways), a passed
+// _locale_t's page winning, each state's own _mbstok position. Every plain
 // function and twin is found by name in ucrtbase, so a missing export is a
 // FAIL line, not a load failure.
 //
@@ -75,7 +78,9 @@
 //   os-locale.* the OS locale: its initial "C", neither state's setlocale
 //              reaching the other, and each reader following its state's
 //              locale (the "C" wide case mapping too, D889)
-//   os-mbcs.*  an _mbs* twin under the OS multibyte code page 932
+//   os-mbcs.*  an _mbs* twin under the OS multibyte code page 932; from D896
+//              every mbcs twin under its state's page (932 against 0, both
+//              ways) and table (__p__mbctype)
 //   os-printf.*, os-scanf.*, os-wide.*, os-names.*, os-time.* a twin
 //              converting or formatting in the OS locale (or time zone)
 //   ok.*     the twin's success result equals the plain function's
@@ -104,6 +109,7 @@
 #include <string.h>
 #include <sys/locking.h>
 #include <malloc.h>
+#include <mbctype.h>
 #include <sys/stat.h>
 #include <sys/timeb.h>
 #include <sys/utime.h>
@@ -306,6 +312,30 @@ static const char *const NAMES[] = {
     "_wcslwr_l", "_wcslwr_s_l", "_wcsncoll_l", "_wcsnicmp_l", "_wcsnicoll_l", "_wcstod_l", "_wcstof_l", "_wcstoi64_l",
     "_wcstol_l", "_wcstoll_l", "_wcstombs_l", "_wcstombs_s_l", "_wcstoui64_l", "_wcstoul_l", "_wcstoull_l", "_wcsupr_l",
     "_wcsupr_s_l", "_wcsxfrm_l", "_wctomb_l", "_wctomb_s_l", "_wtof_l", "_wtoi64_l", "_wtoi_l", "_wtol_l", "_wtoll_l",
+    // D896: slice 3, group 5, the mbcs family
+    "__p__mbcasemap", "__p__mbctype", "_ismbbalnum", "_ismbbalnum_l", "_ismbbalpha", "_ismbbalpha_l", "_ismbbblank",
+    "_ismbbblank_l", "_ismbbgraph", "_ismbbgraph_l", "_ismbbkalnum", "_ismbbkalnum_l", "_ismbbkana", "_ismbbkana_l",
+    "_ismbbkprint", "_ismbbkprint_l", "_ismbbkpunct", "_ismbbkpunct_l", "_ismbblead_l", "_ismbbprint", "_ismbbprint_l",
+    "_ismbbpunct", "_ismbbpunct_l", "_ismbbtrail", "_ismbbtrail_l", "_ismbcalnum", "_ismbcalnum_l", "_ismbcalpha",
+    "_ismbcalpha_l", "_ismbcblank", "_ismbcblank_l", "_ismbcdigit", "_ismbcdigit_l", "_ismbcgraph", "_ismbcgraph_l",
+    "_ismbchira", "_ismbchira_l", "_ismbckata", "_ismbckata_l", "_ismbcl0", "_ismbcl0_l", "_ismbcl1", "_ismbcl1_l",
+    "_ismbcl2", "_ismbcl2_l", "_ismbclegal", "_ismbclegal_l", "_ismbclower", "_ismbclower_l", "_ismbcprint",
+    "_ismbcprint_l", "_ismbcpunct", "_ismbcpunct_l", "_ismbcspace_l", "_ismbcsymbol", "_ismbcsymbol_l", "_ismbcupper",
+    "_ismbcupper_l", "_ismbslead", "_ismbslead_l", "_ismbstrail", "_ismbstrail_l", "_mbbtype", "_mbbtype_l", "_mbccpy",
+    "_mbccpy_l", "_mbccpy_s", "_mbccpy_s_l", "_mbcjistojms", "_mbcjistojms_l", "_mbcjmstojis", "_mbcjmstojis_l",
+    "_mbclen", "_mbclen_l", "_mbctohira", "_mbctohira_l", "_mbctokata", "_mbctokata_l", "_mbctolower", "_mbctolower_l",
+    "_mbctoupper", "_mbctoupper_l", "_mbsbtype", "_mbsbtype_l", "_mbscat_s", "_mbscat_s_l", "_mbschr_l", "_mbscmp_l",
+    "_mbscoll_l", "_mbscpy_s", "_mbscpy_s_l", "_mbscspn_l", "_mbsdec", "_mbsdec_l", "_mbsicmp_l", "_mbsicoll_l",
+    "_mbsinc_l", "_mbslen", "_mbslen_l", "_mbslwr", "_mbslwr_l", "_mbslwr_s_l", "_mbsnbcat", "_mbsnbcat_l",
+    "_mbsnbcat_s", "_mbsnbcat_s_l", "_mbsnbcmp", "_mbsnbcmp_l", "_mbsnbcnt", "_mbsnbcnt_l", "_mbsnbcoll",
+    "_mbsnbcoll_l", "_mbsnbcpy_l", "_mbsnbcpy_s", "_mbsnbcpy_s_l", "_mbsnbicmp", "_mbsnbicmp_l", "_mbsnbicoll",
+    "_mbsnbicoll_l", "_mbsnbset", "_mbsnbset_l", "_mbsnbset_s", "_mbsnbset_s_l", "_mbsncat", "_mbsncat_l", "_mbsncat_s",
+    "_mbsncat_s_l", "_mbsnccnt", "_mbsnccnt_l", "_mbsncmp", "_mbsncmp_l", "_mbsncoll", "_mbsncoll_l", "_mbsncpy",
+    "_mbsncpy_l", "_mbsncpy_s", "_mbsncpy_s_l", "_mbsnextc", "_mbsnextc_l", "_mbsnicmp", "_mbsnicmp_l", "_mbsnicoll",
+    "_mbsnicoll_l", "_mbsninc", "_mbsninc_l", "_mbsnlen", "_mbsnlen_l", "_mbsnset", "_mbsnset_l", "_mbsnset_s",
+    "_mbsnset_s_l", "_mbspbrk_l", "_mbsrchr_l", "_mbsrev_l", "_mbsset", "_mbsset_l", "_mbsset_s", "_mbsset_s_l",
+    "_mbsspn_l", "_mbsspnp", "_mbsspnp_l", "_mbsstr_l", "_mbstok", "_mbstok_l", "_mbstok_s", "_mbstok_s_l",
+    "_mbstrlen_l", "_mbstrnlen", "_mbstrnlen_l", "_mbsupr", "_mbsupr_l", "_mbsupr_s_l", "isleadbyte",
 };
 
 static int resolve_all(void) {
@@ -4452,6 +4482,191 @@ static void slice3_group4(void) {
     release(ansi);
 }
 
+typedef int (*G5IntU)(unsigned int);
+typedef int (*G5IntUL)(unsigned int, _locale_t);
+typedef unsigned int (*G5Conv)(unsigned int);
+typedef unsigned char *(*G5Table)(void);
+typedef size_t (*G5Len)(const unsigned char *);
+typedef size_t (*G5LenL)(const unsigned char *, _locale_t);
+typedef size_t (*G5Count)(const unsigned char *, size_t);
+typedef int (*G5Slead)(const unsigned char *, const unsigned char *);
+typedef int (*G5Btype)(unsigned char, int);
+typedef int (*G5Sbtype)(const unsigned char *, size_t);
+typedef unsigned char *(*G5Dec)(const unsigned char *, const unsigned char *);
+typedef unsigned char *(*G5Ninc)(const unsigned char *, size_t);
+typedef unsigned int (*G5Nextc)(const unsigned char *);
+typedef int (*G5NCmp)(const unsigned char *, const unsigned char *, size_t);
+typedef unsigned char *(*G5Tok)(unsigned char *, const unsigned char *);
+typedef unsigned char *(*G5TokS)(unsigned char *, const unsigned char *, unsigned char **);
+typedef unsigned char *(*G5Case)(unsigned char *);
+typedef unsigned char *(*G5Set)(unsigned char *, unsigned int);
+typedef unsigned char *(*G5NSet)(unsigned char *, unsigned int, size_t);
+typedef errno_t (*G5SetS)(unsigned char *, size_t, unsigned int);
+typedef void (*G5Ccpy)(unsigned char *, const unsigned char *);
+typedef errno_t (*G5CcpyS)(unsigned char *, size_t, int *, const unsigned char *);
+typedef errno_t (*G5CpyS)(unsigned char *, size_t, const unsigned char *);
+typedef errno_t (*G5NCpyS)(unsigned char *, size_t, const unsigned char *, size_t);
+typedef unsigned char *(*G5NCpy)(unsigned char *, const unsigned char *, size_t);
+typedef unsigned char *(*G5Spnp)(const unsigned char *, const unsigned char *);
+typedef size_t (*G5Strnlen)(const char *, size_t);
+typedef size_t (*G5StrlenL)(const char *, _locale_t);
+
+// The plain function and its twin give the same answer.
+#define SAME5(T, n, ...) check("ok", #n, P(T, n)(__VA_ARGS__) == O(T, n)(__VA_ARGS__))
+// Under different pages: the twin answers `o`, the plain function `p`.
+#define APART(tag, T, n, o, p, ...) check(tag, #n, O(T, n)(__VA_ARGS__) == (o) && P(T, n)(__VA_ARGS__) == (p))
+
+// D896: slice 3 group 5, the mbcs family. With both states at page 0 each
+// twin answers as its plain function; with the application at 932 and the
+// OS state at 0, and the reverse, each reads its own state's _setmbcp page
+// and its own __p__mbctype table, and a passed _locale_t's code page wins
+// over either; _mbstok keeps one position per state; failures report in
+// the OS state, and once per family the plain function's in the
+// application's. The 932 semantics are Learn's (m11_crt_slice3e).
+static void slice3_group5(void) {
+    IntOfVoid pg = P(IntOfVoid, _getmbcp), og = O(IntOfVoid, _getmbcp);
+    IntOfInt ps = P(IntOfInt, _setmbcp), os = O(IntOfInt, _setmbcp);
+    G5Table pt = P(G5Table, __p__mbctype), ot = O(G5Table, __p__mbctype);
+    G5Table pc = P(G5Table, __p__mbcasemap), oc = O(G5Table, __p__mbcasemap);
+    _locale_t c = P(G4Create, _create_locale)(LC_ALL, "C");
+    const unsigned char *s = U8("a\x82\xa0" "b\x83\x41");
+    check("os-state", "g5.start", pg() == 0 && og() == 0 && c != NULL);
+    if (!c)
+        return;
+
+    // Both at page 0.
+    check("ok", "__p__mbctype", pt() != ot() && !memcmp(pt(), ot(), 257) && !(ot()[1 + 0x81] & _M1));
+    check("ok", "__p__mbcasemap", pc() != oc() && !memcmp(pc(), oc(), 256));
+    SAME5(G5IntU, _ismbbalnum, '7');
+    SAME5(G5IntU, _ismbbalpha, 'q');
+    SAME5(G5IntU, _ismbbblank, '\t');
+    SAME5(G5IntU, _ismbbgraph, '!');
+    SAME5(G5IntU, _ismbbprint, ' ');
+    SAME5(G5IntU, _ismbbpunct, '!');
+    SAME5(G5IntU, _ismbbkana, 0xb1);
+    SAME5(G5IntU, _ismbbtrail, 0x40);
+    SAME5(G5IntU, _ismbcalpha, 'a');
+    SAME5(G5IntU, _ismbcdigit, '7');
+    SAME5(G5IntU, _ismbcupper, 'A');
+    SAME5(G5IntU, _ismbclegal, 0x8140);
+    SAME5(G5IntU, _ismbcl0, 0x8140);
+    SAME5(G5Conv, _mbctoupper, 'a');
+    SAME5(G5Conv, _mbcjistojms, 0x2121);
+    SAME5(G5Len, _mbslen, s);
+    SAME5(G5Len, _mbclen, s + 1);
+    SAME5(G5Count, _mbsnbcnt, s, 2);
+    SAME5(G5Nextc, _mbsnextc, s + 1);
+    SAME5(G5Sbtype, _mbsbtype, s, 2);
+    SAME5(G5NCmp, _mbsncmp, U8("ab"), U8("ac"), 2);
+    SAME5(G5Strnlen, _mbstrnlen, "abc", 2);
+    check("ok", "_ismbcspace_l", P(G5IntUL, _ismbcspace_l)(' ', c) != 0 && O(G5IntUL, _ismbcspace_l)(' ', NULL) != 0);
+    check("ok", "isleadbyte", P(IntOfInt, isleadbyte)(0x81) == 0 && O(IntOfInt, isleadbyte)(0x81) == 0);
+    unsigned char a1[8] = "MiX", a2[8] = "MiX";
+    check("ok", "_mbsupr", O(G5Case, _mbsupr)(a1) == a1 && P(G5Case, _mbsupr)(a2) == a2 && !strcmp((char *)a1, "MIX") &&
+                               !strcmp((char *)a1, (char *)a2));
+    unsigned char t1[] = "a,b", t2[] = "x,y";
+    G5Tok ptok = P(G5Tok, _mbstok), otok = O(G5Tok, _mbstok);
+    // Each state's own _mbstok position, apart from the other's.
+    check("os-state", "_mbstok", otok(t1, U8(",")) == t1 && ptok(t2, U8(",")) == t2 && otok(NULL, U8(",")) == t1 + 2 &&
+                                     ptok(NULL, U8(",")) == t2 + 2 && otok(NULL, U8(",")) == NULL);
+
+    // The application at 932, the OS state at 0.
+    check("os-state", "g5.app-932", ps(932) == 0 && pg() == 932 && og() == 0);
+    check("os-mbcs", "__p__mbctype.app-932", (pt()[1 + 0x81] & _M1) && (pt()[1 + 0x40] & _M2) && (pt()[1 + 0xb1] & _MS) &&
+                                                 !(ot()[1 + 0x81] & _M1) && !(ot()[1 + 0xb1] & _MS));
+    check("os-mbcs", "_ismbbtrail", O(G5IntU, _ismbbtrail)(0x40) == 0 && P(G5IntU, _ismbbtrail)(0x40) != 0);
+    check("os-mbcs", "_ismbbkana", O(G5IntU, _ismbbkana)(0xb1) == 0 && P(G5IntU, _ismbbkana)(0xb1) != 0);
+    check("os-mbcs", "_ismbbkalnum", O(G5IntU, _ismbbkalnum)(0xb1) == 0 && P(G5IntU, _ismbbkalnum)(0xb1) != 0);
+    check("os-mbcs", "_ismbbalpha", O(G5IntU, _ismbbalpha)(0xb1) == 0 && P(G5IntU, _ismbbalpha)(0xb1) != 0);
+    APART("os-mbcs", G5IntU, _ismbclegal, 0, 1, 0x82a0);
+    APART("os-mbcs", G5IntU, _ismbchira, 0, 1, 0x82a0);
+    APART("os-mbcs", G5IntU, _ismbcl1, 0, 1, 0x889f);
+    APART("os-mbcs", G5Conv, _mbcjistojms, 0x2121, 0x8140, 0x2121);
+    APART("os-mbcs", G5Conv, _mbcjmstojis, 0x8140, 0x2121, 0x8140);
+    APART("os-mbcs", G5Conv, _mbctohira, 0x8341, 0x82a0, 0x8341);
+    APART("os-mbcs", G5Conv, _mbctokata, 0x82a0, 0x8341, 0x82a0);
+    APART("os-mbcs", G5Len, _mbslen, 6, 4, s);
+    APART("os-mbcs", G5Len, _mbclen, 1, 2, s + 1);
+    APART("os-mbcs", G5Count, _mbsnbcnt, 2, 3, s, 2);
+    APART("os-mbcs", G5Count, _mbsnccnt, 3, 2, s, 3);
+    APART("os-mbcs", G5Count, _mbsnlen, 6, 4, s, 10);
+    APART("os-mbcs", G5Ninc, _mbsninc, (unsigned char *)s + 2, (unsigned char *)s + 3, s, 2);
+    APART("os-mbcs", G5Dec, _mbsdec, (unsigned char *)s + 2, (unsigned char *)s + 1, s, s + 3);
+    APART("os-mbcs", G5Nextc, _mbsnextc, 0x82, 0x82a0, s + 1);
+    APART("os-mbcs", G5Slead, _ismbslead, 0, -1, s, s + 1);
+    APART("os-mbcs", G5Slead, _ismbstrail, 0, -1, s, s + 2);
+    APART("os-mbcs", G5Btype, _mbbtype, _MBC_ILLEGAL, _MBC_LEAD, 0x81, 0);
+    APART("os-mbcs", G5Sbtype, _mbsbtype, _MBC_ILLEGAL, _MBC_TRAIL, s, 2);
+    APART("os-mbcs", G5NCmp, _mbsncmp, 0, -1, U8("a\x82\xa0" "a"), U8("a\x82\xa1" "a"), 2);
+    const unsigned char *sp = U8("\x82\xa0\xa0" "x");
+    APART("os-mbcs", G5Spnp, _mbsspnp, (unsigned char *)sp + 3, (unsigned char *)sp + 2, sp, U8("\x82\xa0"));
+    unsigned char k1[] = "\x81\x40" "a", k2[] = "\x81\x40" "a";
+    check("os-mbcs", "_mbstok", otok(k1, U8("\x40")) == k1 && !strcmp((char *)k1, "\x81") && ptok(k2, U8("\x40")) == k2 &&
+                                    !strcmp((char *)k2, "\x81\x40" "a"));
+    // The plain function's _mbstrlen family reads LC_CTYPE, not _setmbcp.
+    SAME5(G5Strnlen, _mbstrnlen, (const char *)s, 10);
+    // A passed locale's code page wins over the application's 932.
+    check("os-locale", "_ismbblead_l", P(G5IntUL, _ismbblead_l)(0x81, c) == 0 && P(G5IntUL, _ismbblead_l)(0x81, NULL) != 0 &&
+                                           O(G5IntUL, _ismbblead_l)(0x81, NULL) == 0);
+    check("os-locale", "_mbslen_l", P(G5LenL, _mbslen_l)(s, c) == 6 && P(G5LenL, _mbslen_l)(s, NULL) == 4);
+
+    // The reverse: the OS state at 932, the application at 0.
+    check("os-state", "g5.os-932", ps(0) == 0 && os(932) == 0 && pg() == 0 && og() == 932);
+    check("os-mbcs", "__p__mbctype.os-932", (ot()[1 + 0x81] & _M1) && (ot()[1 + 0xa1] & _MP) && !(pt()[1 + 0x81] & _M1) &&
+                                                !(pt()[1 + 0xa1] & _MP));
+    check("os-mbcs", "_ismbbtrail.os", O(G5IntU, _ismbbtrail)(0x40) != 0 && P(G5IntU, _ismbbtrail)(0x40) == 0);
+    APART("os-mbcs", G5Len, _mbslen, 4, 6, s);
+    APART("os-mbcs", G5Conv, _mbcjistojms, 0x8140, 0x2121, 0x2121);
+    APART("os-mbcs", G5Slead, _ismbslead, -1, 0, s, s + 1);
+    check("os-locale", "_ismbblead_l.os", O(G5IntUL, _ismbblead_l)(0x81, c) == 0 && O(G5IntUL, _ismbblead_l)(0x81, NULL) != 0);
+    OS_ERR(_mbcjistojms, EILSEQ, 0, 0, O(G5Conv, _mbcjistojms)(0x2020));
+    unsigned char e1[4] = "x";
+    int copied = 0;
+    OS_ERR(_mbccpy_s.eilseq, EILSEQ, 0, 0, O(G5CcpyS, _mbccpy_s)(e1, 4, &copied, U8("\x82")));
+    // A lone lead byte is no character of 932: a space and EINVAL, no
+    // handler (Learn "_mbsnbset", inferred for _mbsset).
+    unsigned char f1[4] = "ab";
+    OS_ERR(_mbsset.invalid, EINVAL, 0, 0, O(G5Set, _mbsset)(f1, 0x81));
+    check("os-mbcs", "_mbsset.invalid", !strcmp((char *)f1, "  "));
+    check("os-state", "g5.os-restored", os(0) == 0 && og() == 0 && !(ot()[1 + 0x81] & _M1));
+
+    // Errors: the OS state's, and once per family the application's.
+    unsigned char buf[8] = "abc", *ctx = NULL;
+    OS_ERR(_ismbslead, EINVAL, 1, 0, O(G5Slead, _ismbslead)(NULL, s));
+    OS_ERR(_ismbstrail, EINVAL, 1, 0, O(G5Slead, _ismbstrail)(s, NULL));
+    OS_ERR(_mbsbtype, EINVAL, 1, 0, O(G5Sbtype, _mbsbtype)(NULL, 0));
+    OS_ERR(_mbccpy, EINVAL, 1, 0, (O(G5Ccpy, _mbccpy)(NULL, s), 0));
+    OS_ERR(_mbccpy_s, EINVAL, 1, 0, O(G5CcpyS, _mbccpy_s)(NULL, 4, &copied, s));
+    APP_ERR(_ismbslead, EINVAL, 1, P(G5Slead, _ismbslead)(NULL, s));
+    OS_ERR(_mbsdec, EINVAL, 1, 0, O(G5Dec, _mbsdec)(NULL, s));
+    OS_ERR(_mbsnextc, EINVAL, 1, 0, O(G5Nextc, _mbsnextc)(NULL));
+    OS_ERR(_mbsnbcnt, EINVAL, 1, 0, O(G5Count, _mbsnbcnt)(NULL, 1));
+    OS_ERR(_mbsspnp, EINVAL, 1, 0, O(G5Spnp, _mbsspnp)(NULL, s));
+    OS_ERR(_mbstrnlen, EINVAL, 1, 0, O(G5Strnlen, _mbstrnlen)(NULL, 1));
+    OS_ERR(_mbstrlen_l, EINVAL, 1, 0, O(G5StrlenL, _mbstrlen_l)(NULL, c));
+    APP_ERR(_mbsdec, EINVAL, 1, P(G5Dec, _mbsdec)(NULL, s));
+    OS_ERR(_mbsnbcmp, EINVAL, 1, 0, O(G5NCmp, _mbsnbcmp)(NULL, s, 1));
+    OS_ERR(_mbsnicmp, EINVAL, 1, 0, O(G5NCmp, _mbsnicmp)(s, NULL, 1));
+    OS_ERR(_mbsncoll, EINVAL, 1, 0, O(G5NCmp, _mbsncoll)(NULL, s, 1));
+    APP_ERR(_mbsnbcmp, EINVAL, 1, P(G5NCmp, _mbsnbcmp)(NULL, s, 1));
+    OS_ERR(_mbslwr, EINVAL, 1, 0, O(G5Case, _mbslwr)(NULL));
+    OS_ERR(_mbsset, EINVAL, 1, 0, O(G5Set, _mbsset)(NULL, 'x'));
+    OS_ERR(_mbsnbset, EINVAL, 1, 0, O(G5NSet, _mbsnbset)(NULL, 'x', 1));
+    OS_ERR(_mbsset_s, EINVAL, 1, 0, O(G5SetS, _mbsset_s)(NULL, 4, 'x'));
+    APP_ERR(_mbsset_s, EINVAL, 1, P(G5SetS, _mbsset_s)(NULL, 4, 'x'));
+    OS_ERR(_mbscpy_s, EINVAL, 1, 0, O(G5CpyS, _mbscpy_s)(NULL, 4, s));
+    OS_ERR(_mbscat_s, EINVAL, 1, 0, O(G5CpyS, _mbscat_s)(buf, 4, NULL));
+    OS_ERR(_mbsncpy_s, EINVAL, 1, 0, O(G5NCpyS, _mbsncpy_s)(NULL, 4, s, 1));
+    OS_ERR(_mbsnbcat_s, EINVAL, 1, 0, O(G5NCpyS, _mbsnbcat_s)(buf, 4, NULL, 1));
+    OS_ERR(_mbsncpy, EINVAL, 1, 0, O(G5NCpy, _mbsncpy)(NULL, s, 1));
+    OS_ERR(_mbsnbcat, EINVAL, 1, 0, O(G5NCpy, _mbsnbcat)(buf, NULL, 1));
+    APP_ERR(_mbscpy_s, EINVAL, 1, P(G5CpyS, _mbscpy_s)(NULL, 4, s));
+    OS_ERR(_mbstok, EINVAL, 1, 0, otok(buf, NULL));
+    OS_ERR(_mbstok_s, EINVAL, 1, 0, O(G5TokS, _mbstok_s)(NULL, U8(","), &ctx));
+    APP_ERR(_mbstok, EINVAL, 1, ptok(buf, NULL));
+    P(G4Free, _free_locale)(c);
+}
+
 int main(int argc, char **argv) {
     ucrt = GetModuleHandleW(L"ucrtbase.dll");
     if (!ucrt)
@@ -4514,6 +4729,7 @@ int main(int argc, char **argv) {
     slice3_group2();
     slice3_group3();
     slice3_group4();
+    slice3_group5();
     exits();
 
     printf("m11_os_twins: %d checks, %d failures\n", checks, failures);

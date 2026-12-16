@@ -289,6 +289,7 @@ fn setmbcp_in(st: errno::State, codepage: i32) -> i32 {
         }
     };
     MBCP[st.index()].store(cp, Ordering::Release);
+    crate::mbcs::refresh(st);
     0
 }
 
@@ -554,20 +555,70 @@ twin! {
 }
 
 fn mbstrlen_in(st: errno::State, s: u64) -> u64 {
+    mbstrlen_l_in(st, s, 0)
+}
+
+twin! {
+    /// `size_t _mbstrlen_l(const char *str, _locale_t locale)` (D896):
+    /// `_mbstrlen` in the `_locale_t`'s `LC_CTYPE` locale, the calling
+    /// state's for NULL (D895).
+    _mbstrlen_l, _o__mbstrlen_l => mbstrlen_l_in(s: u64, locale: u64) -> u64
+}
+
+fn mbstrlen_l_in(st: errno::State, s: u64, locale: u64) -> u64 {
     if s == 0 {
         return crate::invalid::fail_in(st, u64::MAX);
     }
+    mb_characters(st, ctype_of(st, locale), s, u64::MAX)
+}
+
+/// The characters of `s` in the `LC_CTYPE` locale `ctype` before the
+/// terminator or byte `max`, whichever comes first: `max` when no
+/// terminator ends a whole character within `max` bytes (Learn "strnlen,
+/// ..., _mbstrnlen"); an invalid character is -1 with `EILSEQ`.
+fn mb_characters(st: errno::State, ctype: Locale, s: u64, max: u64) -> u64 {
     let (mut n, mut at) = (0u64, s);
-    let ctype = state_in(st).get(2);
-    while ptr::read_u8(at) != 0 {
-        let Some((_, _, used)) = read_character(ctype, at, 4) else {
+    while at - s < max && ptr::read_u8(at) != 0 {
+        let room = (max - (at - s)).min(4) as usize;
+        let Some((_, _, used)) = read_character(ctype, at, room) else {
+            if room < 4 && read_character(ctype, at, 4).is_some() {
+                // A whole character does not fit before `max`.
+                return max;
+            }
             errno::set_in(st, EILSEQ);
             return u64::MAX;
         };
         n += 1;
         at += used as u64;
     }
-    n
+    if at - s >= max { max } else { n }
+}
+
+twin! {
+    /// `size_t _mbstrnlen(const char *str, size_t numberOfElements)`
+    /// (D896), Learn "strnlen, ..., _mbstrnlen": the characters of the
+    /// state's `LC_CTYPE` locale before the terminator, `numberOfElements`
+    /// when no terminator comes within that many bytes; NULL or a count
+    /// above `INT_MAX` is the invalid parameter, -1 with `EINVAL`; an
+    /// invalid character -1 with `EILSEQ`.
+    _mbstrnlen, _o__mbstrnlen => mbstrnlen_in(s: u64, max: u64) -> u64
+}
+
+fn mbstrnlen_in(st: errno::State, s: u64, max: u64) -> u64 {
+    mbstrnlen_l_in(st, s, max, 0)
+}
+
+twin! {
+    /// `size_t _mbstrnlen_l(const char *str, size_t numberOfElements,
+    /// _locale_t locale)` (D896)
+    _mbstrnlen_l, _o__mbstrnlen_l => mbstrnlen_l_in(s: u64, max: u64, locale: u64) -> u64
+}
+
+fn mbstrnlen_l_in(st: errno::State, s: u64, max: u64, locale: u64) -> u64 {
+    if s == 0 || max > i32::MAX as u64 {
+        return crate::invalid::fail_in(st, u64::MAX);
+    }
+    mb_characters(st, ctype_of(st, locale), s, max)
 }
 
 // ------------------------------------------------ locale objects (D892)

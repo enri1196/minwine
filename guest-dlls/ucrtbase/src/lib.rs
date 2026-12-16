@@ -12,7 +12,8 @@
 //! - [`signal`]: `signal`, `raise`, `_seh_filter_exe`, `_seh_filter_dll`;
 //! - [`process`]: spawn, exec, `_cwait`, `_pipe` and the module helpers
 //!   (D674 to D676);
-//! - [`string`]: strings, memory and character classes;
+//! - [`string`]: strings, memory and character classes; [`mbcs`]: the
+//!   multibyte-code-page functions (D896);
 //! - [`convert`]: `strtol`, `strtod`, `atoi`, `_itoa`;
 //! - [`conio`]: console input and output without stdio (D656);
 //! - [`locale`]: D107 locales, per-thread state and conversions; [`time`]: UTC clock.
@@ -79,6 +80,7 @@ pub mod invalid;
 pub mod locale;
 pub mod lowio;
 pub mod math;
+pub mod mbcs;
 pub mod printf;
 pub mod process;
 mod ptr;
@@ -123,6 +125,7 @@ extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 
             conio::init();
             locale::init();
             string::init();
+            mbcs::init();
         }
         DLL_PROCESS_DETACH => {
             stdio::flush_all();

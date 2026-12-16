@@ -95,6 +95,14 @@
 # LC_TIME) against the application's "C" (D889); the conversions, compares
 # and collations reading no locale; each twin's errors in the OS state and
 # once per family the plain function's in the application's.
+# Then (D896) slice 3 group 5, the mbcs family: with both states at page 0
+# each twin's result against the plain function's; with the application at
+# 932 and the OS state at 0, and the reverse, each twin reading its own
+# state's _setmbcp page and __p__mbctype table (lead, trail and katakana
+# bytes, the 932 ranges and conversions, lengths, counts, steps, compares
+# and _mbstok); a passed _locale_t's code page winning over either page;
+# each state's own _mbstok position; each twin's errors in the OS state and
+# once per family the plain function's in the application's.
 # Self-checking (D49): Wine is not the reference for the OS state; FAIL
 # lines name the twin and the check.
 exe = m11_os_twins.exe

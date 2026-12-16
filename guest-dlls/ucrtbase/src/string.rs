@@ -17,15 +17,15 @@ use crate::errno::{self, EINVAL, ERANGE, State};
 use crate::ptr::{cstr, strlen};
 use crate::{heap, invalid};
 
-const UPPER: u32 = 0x1;
-const LOWER: u32 = 0x2;
-const DIGIT: u32 = 0x4;
-const SPACE: u32 = 0x8;
-const PUNCT: u32 = 0x10;
+pub(crate) const UPPER: u32 = 0x1;
+pub(crate) const LOWER: u32 = 0x2;
+pub(crate) const DIGIT: u32 = 0x4;
+pub(crate) const SPACE: u32 = 0x8;
+pub(crate) const PUNCT: u32 = 0x10;
 const CONTROL: u32 = 0x20;
-const BLANK: u32 = 0x40;
+pub(crate) const BLANK: u32 = 0x40;
 const HEX: u32 = 0x80;
-const ALPHA: u32 = 0x100 | UPPER | LOWER;
+pub(crate) const ALPHA: u32 = 0x100 | UPPER | LOWER;
 
 /// The table bits of `c` (0 to 0x7F) in the "C" locale.
 fn class(c: u32) -> u32 {
@@ -83,7 +83,7 @@ fn narrow(st: State, c: i32, mask: u32) -> i32 {
 }
 
 /// [`narrow`] in the `LC_CTYPE` locale `ctype` (D895: a `_locale_t`'s).
-fn narrow_at(ctype: Locale, c: i32, mask: u32) -> i32 {
+pub(crate) fn narrow_at(ctype: Locale, c: i32, mask: u32) -> i32 {
     if (0..0x80).contains(&c) {
         return (class(c as u32) & mask) as i32;
     }
@@ -208,7 +208,7 @@ twin! {
     _isleadbyte_l, _o__isleadbyte_l => isleadbyte_l_in(c: i32, locale: u64) -> i32
 }
 
-fn isleadbyte_l_in(st: State, c: i32, locale: u64) -> i32 {
+pub(crate) fn isleadbyte_l_in(st: State, c: i32, locale: u64) -> i32 {
     narrow_at(crate::locale::ctype_of(st, locale), c & 0xff, LEADBYTE)
 }
 
@@ -231,7 +231,7 @@ fn tolower_l_in(st: State, c: i32, locale: u64) -> i32 {
 }
 
 /// `tolower` in the `LC_CTYPE` locale `ctype`.
-fn tolower_at(ctype: Locale, c: i32) -> i32 {
+pub(crate) fn tolower_at(ctype: Locale, c: i32) -> i32 {
     if (0x41..=0x5a).contains(&c) { c + 0x20 } else { case_byte(ctype, c, false) }
 }
 
@@ -254,7 +254,7 @@ fn toupper_l_in(st: State, c: i32, locale: u64) -> i32 {
 }
 
 /// `toupper` in the `LC_CTYPE` locale `ctype`.
-fn toupper_at(ctype: Locale, c: i32) -> i32 {
+pub(crate) fn toupper_at(ctype: Locale, c: i32) -> i32 {
     if (0x61..=0x7a).contains(&c) { c - 0x20 } else { case_byte(ctype, c, true) }
 }
 
@@ -426,7 +426,7 @@ pub extern "C" fn strncmp(a: u64, b: u64, n: u64) -> i32 {
 }
 
 /// The string at `addr`, at most `n` bytes.
-fn bounded<'a>(addr: u64, n: u64) -> &'a [u8] {
+pub(crate) fn bounded<'a>(addr: u64, n: u64) -> &'a [u8] {
     if n == 0 {
         return &[];
     }
@@ -444,7 +444,7 @@ fn fold(a: &[u8], b: &[u8]) -> i32 {
 }
 
 /// `_NLSCMPERROR`.
-const NLSCMPERROR: i32 = i32::MAX;
+pub(crate) const NLSCMPERROR: i32 = i32::MAX;
 
 // The case-insensitive and collating compares and their OS-mode twins
 // (D888 moved them to the locale class; D889). Ours fold A to Z only and
@@ -757,326 +757,6 @@ twin! {
     /// `errno_t _strupr_s_l(char *str, size_t numberOfElements, _locale_t
     /// locale)` (D895)
     _strupr_s_l, _o__strupr_s_l => strupr_s_l_in(s: u64, size: u64, locale: u64) -> i32
-}
-
-// The multibyte-code-page functions and their OS-mode twins (D888, D890):
-// each reads its CRT state's own `_setmbcp` page (`locale::mbcp_in`), maps
-// single bytes through that state's `tolower`/`toupper`, and reports
-// through that state's `errno` and handler.
-
-twin! {
-    /// `int _ismbblead(unsigned int c)` (D435, D890): nonzero (1) for a lead
-    /// byte of the state's multibyte code page, 0 (single-byte) at start (r1
-    /// `settings-app-ismbblead-81 0`); after `_setmbcp(932)` 0x81 leads for
-    /// the application and not for the OS state (r1
-    /// `settings-app-ismbblead-81-932 1`,
-    /// `settings-os-ismbblead-81-after-app-932 0`).
-    _ismbblead, _o__ismbblead => ismbblead_in(c: u32) -> i32
-}
-
-fn ismbblead_in(st: State, c: u32) -> i32 {
-    i32::from(crt::classification::mbb_lead(crate::locale::mbcp_in(st), c))
-}
-
-/// The lead-byte test of state `st`'s multibyte code page (`_ismbblead`'s).
-fn mb_lead(st: State) -> impl Fn(u8) -> bool + Copy {
-    let cp = crate::locale::mbcp_in(st);
-    move |b| crt::classification::mbb_lead(cp, u32::from(b))
-}
-
-twin! {
-    /// `unsigned char *_mbschr(const unsigned char *str, unsigned int c)`
-    /// (D796), Learn "strchr, wcschr, _mbschr": the first character equal to
-    /// `c` (a lead byte and its trail byte as `lead << 8 | trail`), the
-    /// terminator included; NULL when there is none. A NULL string is an
-    /// invalid parameter (NULL, `EINVAL`). A lead byte followed by the
-    /// terminator ends the search with NULL (inferred: an incomplete character
-    /// matches nothing).
-    _mbschr, _o__mbschr => mbschr_in(s: u64, c: u32) -> u64
-}
-
-fn mbschr_in(st: State, s: u64, c: u32) -> u64 {
-    if s == 0 {
-        return invalid::fail_in(st, 0);
-    }
-    let lead = mb_lead(st);
-    let p = GuestPtr::<u8>::new(s);
-    let mut i = 0usize;
-    loop {
-        let b = p.add(i).read();
-        if b != 0 && lead(b) {
-            let trail = p.add(i + 1).read();
-            if trail == 0 {
-                return 0;
-            }
-            if (u32::from(b) << 8 | u32::from(trail)) == c {
-                return s + i as u64;
-            }
-            i += 2;
-            continue;
-        }
-        if u32::from(b) == c {
-            return s + i as u64;
-        }
-        if b == 0 {
-            return 0;
-        }
-        i += 1;
-    }
-}
-
-twin! {
-    /// `unsigned char *_mbsnbcpy(unsigned char *dest, const unsigned char
-    /// *src, size_t count)` (D796), Learn "_mbsnbcpy, _mbsnbcpy_l": copies
-    /// `count` bytes of `src`; as `strncpy` (`_tcsncpy`'s mapping) a shorter
-    /// source is padded with NULs to `count` and a longer one is not
-    /// terminated. A two-byte character that `count` would split is not
-    /// copied: its lead byte becomes a NUL (inferred; Learn only says the
-    /// function recognizes multibyte characters). A NULL pointer is an invalid
-    /// parameter (NULL, `EINVAL`).
-    _mbsnbcpy, _o__mbsnbcpy => mbsnbcpy_in(dst: u64, src: u64, count: u64) -> u64
-}
-
-fn mbsnbcpy_in(st: State, dst: u64, src: u64, count: u64) -> u64 {
-    if dst == 0 || src == 0 {
-        return invalid::fail_in(st, 0);
-    }
-    let lead = mb_lead(st);
-    let (d, s) = (GuestPtr::<u8>::new(dst), GuestPtr::<u8>::new(src));
-    let count = count as usize;
-    let mut i = 0usize;
-    while i < count {
-        let b = s.add(i).read();
-        if b == 0 {
-            break;
-        }
-        if lead(b) {
-            let trail = s.add(i + 1).read();
-            if i + 1 == count || trail == 0 {
-                // The character does not fit, or is incomplete.
-                break;
-            }
-            d.add(i).write(b);
-            d.add(i + 1).write(trail);
-            i += 2;
-            continue;
-        }
-        d.add(i).write(b);
-        i += 1;
-    }
-    while i < count {
-        d.add(i).write(0);
-        i += 1;
-    }
-    dst
-}
-
-// ------------------------------------- multibyte strings (D865, mfc140u.dll)
-//
-// `crt::mbstring` decides over the bytes up to the terminator, the lead
-// bytes `mb_lead`'s (the state's multibyte code page, D435, D890); single
-// bytes map through the state's `tolower` and `toupper`. The functions that
-// Learn says validate their parameters treat NULL as an invalid parameter
-// (`EINVAL`).
-
-/// A guest string, changed in place.
-struct GuestBytes(u64);
-
-impl crt::mbstring::Bytes for GuestBytes {
-    fn get(&self, i: usize) -> u8 {
-        GuestPtr::<u8>::new(self.0).add(i).read()
-    }
-    fn set(&mut self, i: usize, b: u8) {
-        GuestPtr::<u8>::new(self.0).add(i).write(b)
-    }
-}
-
-/// Byte `b` through state `st`'s `tolower` (`upper` false) or `toupper`.
-fn case_of(st: State, b: u8, upper: bool) -> u8 {
-    let c = i32::from(b);
-    (if upper { toupper_in(st, c) } else { tolower_in(st, c) }) as u8
-}
-
-twin! {
-    /// `size_t _mbsspn(const unsigned char *str, const unsigned char
-    /// *strCharSet)`: NULL is `EINVAL` and 0 (Learn).
-    _mbsspn, _o__mbsspn => mbsspn_in(s: u64, set: u64) -> u64
-}
-
-fn mbsspn_in(st: State, s: u64, set: u64) -> u64 {
-    if s == 0 || set == 0 {
-        return invalid::fail_in(st, 0);
-    }
-    crt::mbstring::spn(cstr(s), cstr(set), mb_lead(st)) as u64
-}
-
-twin! {
-    /// `size_t _mbscspn(const unsigned char *str, const unsigned char
-    /// *strCharSet)`: NULL is `EINVAL` and 0 (Learn "strcspn, ...: _mbscspn
-    /// validates").
-    _mbscspn, _o__mbscspn => mbscspn_in(s: u64, set: u64) -> u64
-}
-
-fn mbscspn_in(st: State, s: u64, set: u64) -> u64 {
-    if s == 0 || set == 0 {
-        return invalid::fail_in(st, 0);
-    }
-    crt::mbstring::cspn(cstr(s), cstr(set), mb_lead(st)) as u64
-}
-
-twin! {
-    /// `unsigned char *_mbspbrk(const unsigned char *str, const unsigned char
-    /// *strCharSet)`: NULL is `EINVAL` and NULL (Learn).
-    _mbspbrk, _o__mbspbrk => mbspbrk_in(s: u64, set: u64) -> u64
-}
-
-fn mbspbrk_in(st: State, s: u64, set: u64) -> u64 {
-    if s == 0 || set == 0 {
-        return invalid::fail_in(st, 0);
-    }
-    crt::mbstring::pbrk(cstr(s), cstr(set), mb_lead(st)).map_or(0, |i| s + i as u64)
-}
-
-twin! {
-    /// `unsigned char *_mbsrchr(const unsigned char *str, unsigned int c)`: the
-    /// last character equal to `c` (a double-byte one as `lead << 8 | trail`),
-    /// 0 the terminator; NULL is `EINVAL` and NULL (Learn).
-    _mbsrchr, _o__mbsrchr => mbsrchr_in(s: u64, c: u32) -> u64
-}
-
-fn mbsrchr_in(st: State, s: u64, c: u32) -> u64 {
-    if s == 0 {
-        return invalid::fail_in(st, 0);
-    }
-    crt::mbstring::rchr(cstr(s), c, mb_lead(st)).map_or(0, |i| s + i as u64)
-}
-
-twin! {
-    /// `unsigned char *_mbsstr(const unsigned char *str, const unsigned char
-    /// *strSearch)`: a match starts on a character; NULL is `EINVAL` and NULL
-    /// (Learn).
-    _mbsstr, _o__mbsstr => mbsstr_in(s: u64, sub: u64) -> u64
-}
-
-fn mbsstr_in(st: State, s: u64, sub: u64) -> u64 {
-    if s == 0 || sub == 0 {
-        return invalid::fail_in(st, 0);
-    }
-    crt::mbstring::find(cstr(s), cstr(sub), mb_lead(st)).map_or(0, |i| s + i as u64)
-}
-
-twin! {
-    /// `int _mbscmp(const unsigned char *string1, const unsigned char
-    /// *string2)`: by character value; NULL is `EINVAL` and `_NLSCMPERROR`
-    /// (Learn).
-    _mbscmp, _o__mbscmp => mbscmp_in(a: u64, b: u64) -> i32
-}
-
-fn mbscmp_in(st: State, a: u64, b: u64) -> i32 {
-    if a == 0 || b == 0 {
-        return invalid::fail_in(st, NLSCMPERROR);
-    }
-    crt::mbstring::cmp(cstr(a), cstr(b), mb_lead(st), |c| c)
-}
-
-twin! {
-    /// `int _mbsicmp(const unsigned char *string1, const unsigned char
-    /// *string2)`: single bytes compared in lowercase (Learn), the state's
-    /// `tolower`; NULL is `EINVAL` and `_NLSCMPERROR`.
-    _mbsicmp, _o__mbsicmp => mbsicmp_in(a: u64, b: u64) -> i32
-}
-
-fn mbsicmp_in(st: State, a: u64, b: u64) -> i32 {
-    if a == 0 || b == 0 {
-        return invalid::fail_in(st, NLSCMPERROR);
-    }
-    crt::mbstring::cmp(cstr(a), cstr(b), mb_lead(st), |c| case_of(st, c, false))
-}
-
-twin! {
-    /// `int _mbscoll(const unsigned char *string1, const unsigned char
-    /// *string2)`: `_mbscmp`'s order, as `strcoll` is byte order in every
-    /// locale minwine has (D764); NULL is `EINVAL` and `_NLSCMPERROR`.
-    _mbscoll, _o__mbscoll => mbscmp_in(a: u64, b: u64) -> i32
-}
-
-twin! {
-    /// `int _mbsicoll(const unsigned char *string1, const unsigned char
-    /// *string2)`: `_mbsicmp`'s order, as `_mbscoll` is `_mbscmp`'s.
-    _mbsicoll, _o__mbsicoll => mbsicmp_in(a: u64, b: u64) -> i32
-}
-
-twin! {
-    /// `unsigned char *_mbsrev(unsigned char *str)`: the characters reversed in
-    /// place, each double-byte character's bytes in order (Learn); an
-    /// incomplete last character is cut (inferred). NULL is `EINVAL` and NULL
-    /// (Learn).
-    _mbsrev, _o__mbsrev => mbsrev_in(s: u64) -> u64
-}
-
-fn mbsrev_in(st: State, s: u64) -> u64 {
-    if s == 0 {
-        return invalid::fail_in(st, 0);
-    }
-    crt::mbstring::rev(&mut GuestBytes(s), strlen(s), mb_lead(st));
-    s
-}
-
-/// `_mbslwr_s`/`_mbsupr_s`: `crt::secure::in_place`'s checks (as
-/// `_wcslwr_s`), then each single-byte character through the state's
-/// `tolower` or `toupper`.
-fn mb_case_s(st: State, s: u64, size: u64, upper: bool) -> i32 {
-    let len = if s != 0 && size != 0 { bounded(s, size).len() as u64 } else { 0 };
-    if let Err(crt::secure::Outcome::Fail { errno: e, clear }) = crt::secure::in_place(s != 0, size, len) {
-        if clear {
-            ptr::write_u8(s, 0);
-        }
-        invalid::parameter_for(st);
-        errno::set_in(st, e);
-        return e;
-    }
-    crt::mbstring::map_case(&mut GuestBytes(s), len as usize, mb_lead(st), |b| case_of(st, b, upper));
-    0
-}
-
-fn mbslwr_s_in(st: State, s: u64, size: u64) -> i32 {
-    mb_case_s(st, s, size, false)
-}
-
-twin! {
-    /// `errno_t _mbslwr_s(unsigned char *str, size_t numberOfElements)`
-    _mbslwr_s, _o__mbslwr_s => mbslwr_s_in(s: u64, size: u64) -> i32
-}
-
-fn mbsupr_s_in(st: State, s: u64, size: u64) -> i32 {
-    mb_case_s(st, s, size, true)
-}
-
-twin! {
-    /// `errno_t _mbsupr_s(unsigned char *str, size_t numberOfElements)`
-    _mbsupr_s, _o__mbsupr_s => mbsupr_s_in(s: u64, size: u64) -> i32
-}
-
-twin! {
-    /// `unsigned char *_mbsinc(const unsigned char *current)`: the next
-    /// character, two bytes past a lead byte (Learn). NULL is the invalid
-    /// parameter with `EINVAL`; the answer is NULL (Learn says the function
-    /// "returns EINVAL", which a pointer cannot be; NULL inferred).
-    _mbsinc, _o__mbsinc => mbsinc_in(s: u64) -> u64
-}
-
-fn mbsinc_in(st: State, s: u64) -> u64 {
-    if s == 0 {
-        return invalid::fail_in(st, 0);
-    }
-    s + crt::mbstring::width(ptr::read_u8(s), mb_lead(st)) as u64
-}
-
-/// `int _ismbcspace(unsigned int c)`: nonzero (`_SPACE`, as `isspace`)
-/// for 0x20 and 0x09 to 0x0D (Learn's "_ismbc routines" table).
-#[unsafe(no_mangle)]
-pub extern "C" fn _ismbcspace(c: u32) -> i32 {
-    if crt::mbstring::mbc_space(c) { SPACE as i32 } else { 0 }
 }
 
 twin! {
@@ -1702,7 +1382,7 @@ twin! {
 }
 
 /// A bounded collation's checks: `Some(result)` when they decide it.
-fn bounded_checks(st: State, a: u64, b: u64, n: u64) -> Option<i32> {
+pub(crate) fn bounded_checks(st: State, a: u64, b: u64, n: u64) -> Option<i32> {
     if n == 0 {
         return Some(0);
     }
