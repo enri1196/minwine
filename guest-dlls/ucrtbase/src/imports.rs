@@ -17,6 +17,8 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlInitializeCriticalSection(cs: u64) -> u32;
     fn RtlEnterCriticalSection(cs: u64) -> u32;
     fn RtlLeaveCriticalSection(cs: u64) -> u32;
+    fn RtlValidateHeap(heap: u64, flags: u32, block: u64) -> u8;
+    fn RtlInterlockedFlushSList(header: u64) -> u64;
 }
 
 guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
@@ -55,6 +57,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn DeleteFileW(name: u64) -> u32;
     fn GetCurrentDirectoryW(n: u32, buffer: u64) -> u32;
     fn GetFullPathNameW(name: u64, n: u32, buffer: u64, file_part: u64) -> u32;
+    fn GetDriveTypeW(root: u64) -> u32;
     fn GetFileAttributesW(name: u64) -> u32;
     fn GetFileAttributesExW(name: u64, level: u32, info: u64) -> u32;
     fn GetFileInformationByHandle(h: u64, info: u64) -> u32;

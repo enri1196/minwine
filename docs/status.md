@@ -1270,6 +1270,17 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   plain fixes: `_endthreadex` closes a `_beginthread` thread's handle, and
   buffered streams reach their files at ucrtbase's detach after `_exit`,
   `_Exit`, `quick_exit` and `_o__exit` too, as after `ExitProcess`.
+- Slice 3 group 1 of the M11 OS twins (D892): 22 ucrtbase functions that
+  were missing and their `_o_` twins. They are `rename`, `_stat64i32`,
+  `_stat32i64`, `_fstat64i32`, `_wtoi64`, `_heapchk`, `_ftime64`,
+  `_getcwd`, `_creat`, `_create_locale`, `_free_locale`, `_strtod_l`,
+  `_strtof_l`, `_strtol_l`, `_chsize`, `_wsopen_dispatch`, `_wgetdcwd`,
+  `__std_type_info_destroy_list`, `_purecall`, `_itow`, `_mbstrlen` and
+  `_memicmp`. A `_locale_t` carries the public locale data that the SDK's
+  inline ctype functions read. The twins of `_heapchk`, `_free_locale` and
+  `__std_type_info_destroy_list` are aliases. The other twins report in
+  the OS state, and the narrow-name ones and `_mbstrlen` read the OS
+  locale.
 - `imagehlp.dll` (M11, D884), a guest DLL with the attribute certificate
   table functions: `ImageEnumerateCertificates` (count and indices per
   type filter), `ImageGetCertificateHeader` and `ImageGetCertificateData`

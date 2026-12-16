@@ -30,9 +30,14 @@
 // printf-*); and the wide streams, scanf, the narrow-name file calls,
 // strftime, wcsftime and _configure_narrow_argv in the calling state's
 // locale, _fmode and time zone (each check names its r1 line or says
-// "inferred"); every setting is restored. Every plain function and twin is
-// found by name in ucrtbase, so a missing export is a FAIL line, not a load
-// failure.
+// "inferred"); every setting is restored. Then (D892) slice 3 group 1: the
+// twins of the 22 names ucrtbase lacked (rename, the stat and cwd families,
+// _creat, _chsize, _wsopen_dispatch, the _locale_t functions and _l
+// conversions, _wtoi64, _itow, _mbstrlen, _memicmp, _ftime64, _heapchk,
+// __std_type_info_destroy_list and _purecall, the last in children); the
+// narrow-name and _mbstrlen locale checks are inferred. Every plain
+// function and twin is found by name in ucrtbase, so a missing export is a
+// FAIL line, not a load failure.
 //
 //   k1.*     the alias returns what the plain function returns
 //   same.*   the twin returns the plain function's very pointer (D888)
@@ -77,7 +82,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/locking.h>
+#include <malloc.h>
 #include <sys/stat.h>
+#include <sys/timeb.h>
 #include <sys/utime.h>
 #include <time.h>
 #include <wchar.h>
@@ -240,6 +247,10 @@ static const char *const NAMES[] = {
     "_stat64", "_unlink", "_utime64", "strftime", "wcsftime", "_configure_narrow_argv",
     // D891: native run r2 of m11_os_twins_probe2
     "_set_abort_behavior", "_endthread", "_configthreadlocale",
+    // D892: slice 3, group 1
+    "rename", "_stat64i32", "_stat32i64", "_fstat64i32", "_wtoi64", "_heapchk", "_ftime64", "_getcwd", "_creat",
+    "_create_locale", "_free_locale", "_strtod_l", "_strtof_l", "_strtol_l", "_chsize", "_wsopen_dispatch", "_wgetdcwd",
+    "__std_type_info_destroy_list", "_purecall", "_itow", "_mbstrlen", "_memicmp",
 };
 
 static int resolve_all(void) {
@@ -2942,6 +2953,16 @@ static int exit_child(const char *role) {
             P(SetTerm, set_terminate)(mark_term);
             O(VoidFn, terminate)();
         }
+    } else if (strcmp(role, "opurecall") == 0 || strcmp(role, "purecall") == 0) {
+        // D892: _purecall is the calling state's abort; an application
+        // SIGABRT handler that returns.
+        SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+        P(unsigned (*)(unsigned, unsigned), _set_abort_behavior)(0, 3);
+        signal(SIGABRT, mark_sig);
+        if (role[0] == 'o')
+            O(IntOfVoid, _purecall)();
+        else
+            P(IntOfVoid, _purecall)();
     } else if (strcmp(role, "fcloseall") == 0) {
         int n = O(IntOfVoid, _fcloseall)();
         ExitProcess(n == 1 && size_of(flushed) == 4 ? 0x77 : 0x78);
@@ -3073,6 +3094,194 @@ static void exits(void) {
         check("child", name, has(aborts[i].role, "handler") == aborts[i].handler);
         clear_markers(aborts[i].role);
     }
+    // D892: _o__purecall aborts in the OS state (code 3, no application
+    // handler), _purecall in the application's (its handler runs, then 3).
+    code = run_child("opurecall");
+    check("child", "_purecall.os.code", code == 3);
+    check("child", "_purecall.os.handler", !has("opurecall", "handler"));
+    clear_markers("opurecall");
+    code = run_child("purecall");
+    check("child", "_purecall.code", code == 3);
+    check("child", "_purecall.handler", has("purecall", "handler"));
+    clear_markers("purecall");
+}
+
+// ------------------------------------------------- D892: slice 3, group 1
+
+typedef int (*G1Rename)(const char *, const char *);
+typedef int (*G1Stat64i32)(const char *, struct _stat64i32 *);
+typedef int (*G1Stat32i64)(const char *, struct _stat32i64 *);
+typedef int (*G1Fstat64i32)(int, struct _stat64i32 *);
+typedef long long (*G1Wtoi64)(const wchar_t *);
+typedef int (*G1Void)(void);
+typedef void (*G1Ftime)(struct __timeb64 *);
+typedef int (*G1GetTz)(long *);
+typedef char *(*G1Getcwd)(char *, int);
+typedef int (*G1Creat)(const char *, int);
+typedef _locale_t (*G1Create)(int, const char *);
+typedef void (*G1Free)(_locale_t);
+typedef double (*G1Strtod)(const char *, char **, _locale_t);
+typedef float (*G1Strtof)(const char *, char **, _locale_t);
+typedef long (*G1Strtol)(const char *, char **, int, _locale_t);
+typedef int (*G1Chsize)(int, long);
+typedef int (*G1Dispatch)(const wchar_t *, int, int, int, int *, int);
+typedef wchar_t *(*G1Wgetdcwd)(int, wchar_t *, int);
+typedef void (*G1Destroy)(PSLIST_HEADER);
+typedef wchar_t *(*G1Itow)(int, wchar_t *, int);
+typedef size_t (*G1Mbstrlen)(const char *);
+typedef int (*G1Memicmp)(const void *, const void *, size_t);
+typedef char *(*G1Setlocale)(int, const char *);
+
+// D892: the 22 names ucrtbase lacked, plain and twin. _heapchk,
+// _free_locale and __std_type_info_destroy_list read no CRT state (K1);
+// the rest report in the OS state, and rename, _stat64i32, _stat32i64,
+// _getcwd, _creat and _mbstrlen read the OS locale (K2L). _purecall is in
+// exits().
+static void slice3_group1(void) {
+    char name[MAX_PATH], name2[MAX_PATH], missing[MAX_PATH], nodir[MAX_PATH], u8[MAX_PATH];
+    wchar_t wname[MAX_PATH], wmissing[MAX_PATH], wu8[MAX_PATH];
+    snprintf(name, sizeof name, "%smw_os3_a.txt", tmpa);
+    snprintf(name2, sizeof name2, "%smw_os3_b.txt", tmpa);
+    snprintf(missing, sizeof missing, "%smw_os3_none.txt", tmpa);
+    snprintf(nodir, sizeof nodir, "%smw_os3_none\\x.txt", tmpa);
+    temp_name(wname, L"mw_os3_a.txt");
+    temp_name(wmissing, L"mw_os3_none.txt");
+    _unlink(name);
+    _unlink(name2);
+
+    // K1: no CRT state.
+    SAME("k1", _heapchk, P(G1Void, _heapchk)(), O(G1Void, _heapchk)());
+    check("k1", "_heapchk.ok", O(G1Void, _heapchk)() == _HEAPOK);
+    O(G1Free, _free_locale)(P(G1Create, _create_locale)(LC_ALL, "C"));
+    P(G1Free, _free_locale)(O(G1Create, _create_locale)(LC_ALL, "C"));
+    O(G1Free, _free_locale)(NULL);
+    check("k1", "_free_locale", 1);
+    SLIST_HEADER *list = _aligned_malloc(sizeof(SLIST_HEADER), 16);
+    InitializeSListHead(list);
+    InterlockedPushEntrySList(list, (PSLIST_ENTRY)malloc(32));
+    InterlockedPushEntrySList(list, (PSLIST_ENTRY)malloc(32));
+    O(G1Destroy, __std_type_info_destroy_list)(list);
+    check("k1", "__std_type_info_destroy_list", QueryDepthSList(list) == 0);
+    _aligned_free(list);
+
+    // rename, the stat family and _creat: the plain function's results.
+    int fd = O(G1Creat, _creat)(name, _S_IREAD | _S_IWRITE);
+    check("ok", "_creat", fd >= 0 && _write(fd, "abcde", 5) == 5);
+    struct _stat64i32 pi, oi;
+    check("ok", "_fstat64i32", O(G1Fstat64i32, _fstat64i32)(fd, &oi) == 0 && P(G1Fstat64i32, _fstat64i32)(fd, &pi) == 0 &&
+                                   !memcmp(&pi, &oi, sizeof pi) && oi.st_size == 5);
+    check("ok", "_chsize", O(G1Chsize, _chsize)(fd, 3) == 0 && _filelengthi64(fd) == 3);
+    OS_ERR(_chsize, EINVAL, 1, 0, O(G1Chsize, _chsize)(fd, -1));
+    _close(fd);
+    OS_ERR(_fstat64i32, EBADF, 1, 0, O(G1Fstat64i32, _fstat64i32)(fd, &oi));
+    OS_ERR(_chsize.fd, EBADF, 1, 0, O(G1Chsize, _chsize)(fd, 1));
+    APP_ERR(_chsize.fd, EBADF, 1, P(G1Chsize, _chsize)(fd, 1));
+    check("ok", "rename", O(G1Rename, rename)(name, name2) == 0 && GetFileAttributesW(wname) == INVALID_FILE_ATTRIBUTES);
+    check("ok", "_stat64i32", O(G1Stat64i32, _stat64i32)(name2, &oi) == 0 && P(G1Stat64i32, _stat64i32)(name2, &pi) == 0 &&
+                                  !memcmp(&pi, &oi, sizeof pi) && oi.st_size == 3);
+    struct _stat32i64 p32, o32;
+    check("ok", "_stat32i64", O(G1Stat32i64, _stat32i64)(name2, &o32) == 0 && P(G1Stat32i64, _stat32i64)(name2, &p32) == 0 &&
+                                  !memcmp(&p32, &o32, sizeof p32) && o32.st_size == 3);
+    fd = O(G1Creat, _creat)(name, _S_IREAD | _S_IWRITE);
+    _close(fd);
+    OS_ERR(rename.exists, EEXIST, 0, 183, O(G1Rename, rename)(name, name2));
+    OS_ERR(rename.missing, ENOENT, 0, 2, O(G1Rename, rename)(missing, name2));
+    APP_ERR(rename.missing, ENOENT, 0, P(G1Rename, rename)(missing, name2));
+    OS_ERR(_stat64i32, ENOENT, 0, 2, O(G1Stat64i32, _stat64i32)(missing, &oi));
+    OS_ERR(_stat64i32.null, EINVAL, 1, 0, O(G1Stat64i32, _stat64i32)(NULL, &oi));
+    OS_ERR(_stat32i64, ENOENT, 0, 2, O(G1Stat32i64, _stat32i64)(missing, &o32));
+    OS_ERR(_stat32i64.null, EINVAL, 1, 0, O(G1Stat32i64, _stat32i64)(name2, NULL));
+    APP_ERR(_stat32i64.null, EINVAL, 1, P(G1Stat32i64, _stat32i64)(name2, NULL));
+    OS_ERR(_creat, EINVAL, 1, 0, O(G1Creat, _creat)(NULL, _S_IWRITE));
+    OS_ERR(_creat.nodir, ENOENT, 0, 3, O(G1Creat, _creat)(nodir, _S_IWRITE));
+
+    // Inferred (D890, D892): the narrow-name twins convert with the file
+    // code page of the OS locale; here UTF-8, the application's "C".
+    G1Setlocale osl = O(G1Setlocale, setlocale);
+    snprintf(u8, sizeof u8, "%smw_os3_\xc3\xa4.u8", tmpa);
+    temp_name(wu8, L"mw_os3_\xe4.u8");
+    _wunlink(wu8);
+    check("os-locale", "names3.utf8", osl(LC_ALL, ".UTF8") != NULL);
+    check("os-names", "rename.utf8", O(G1Rename, rename)(name, u8) == 0 && GetFileAttributesW(wu8) != INVALID_FILE_ATTRIBUTES);
+    check("os-names", "_stat64i32.utf8", O(G1Stat64i32, _stat64i32)(u8, &oi) == 0);
+    check("os-names", "_stat32i64.utf8", O(G1Stat32i64, _stat32i64)(u8, &o32) == 0);
+    check("os-names", "_stat64i32.plain", P(G1Stat64i32, _stat64i32)(u8, &pi) == -1);
+    check("os-names", "rename.back", O(G1Rename, rename)(u8, name) == 0);
+    fd = O(G1Creat, _creat)(u8, _S_IREAD | _S_IWRITE);
+    check("os-names", "_creat.utf8", fd >= 0 && GetFileAttributesW(wu8) != INVALID_FILE_ATTRIBUTES);
+    if (fd >= 0)
+        _close(fd);
+    _wunlink(wu8);
+    // _mbstrlen counts in the OS state's LC_CTYPE: UTF-8 there, "C" here.
+    check("os-locale", "_mbstrlen.utf8", O(G1Mbstrlen, _mbstrlen)("h\xc3\xa9") == 2 && P(G1Mbstrlen, _mbstrlen)("h\xc3\xa9") == 3);
+    OS_ERR(_mbstrlen.invalid, EILSEQ, 0, 0, O(G1Mbstrlen, _mbstrlen)("a\xff"));
+    osl(LC_ALL, "C");
+    SAME("ok", _mbstrlen, P(G1Mbstrlen, _mbstrlen)("abc"), O(G1Mbstrlen, _mbstrlen)("abc"));
+    OS_ERR(_mbstrlen, EINVAL, 1, 0, O(G1Mbstrlen, _mbstrlen)(NULL));
+    _unlink(name);
+    _unlink(name2);
+
+    // The current directory.
+    char pc[MAX_PATH], oc[MAX_PATH];
+    check("ok", "_getcwd", O(G1Getcwd, _getcwd)(oc, MAX_PATH) == oc && P(G1Getcwd, _getcwd)(pc, MAX_PATH) == pc && !strcmp(pc, oc));
+    char *oa = O(G1Getcwd, _getcwd)(NULL, 0);
+    check("ok", "_getcwd.alloc", oa && !strcmp(oa, pc));
+    free(oa);
+    OS_ERR(_getcwd, ERANGE, 0, 0, O(G1Getcwd, _getcwd)(oc, 2));
+    OS_ERR(_getcwd.zero, EINVAL, 1, 0, O(G1Getcwd, _getcwd)(oc, 0));
+    wchar_t pw[MAX_PATH], ow[MAX_PATH];
+    check("ok", "_wgetdcwd", O(G1Wgetdcwd, _wgetdcwd)(0, ow, MAX_PATH) == ow && P(G1Wgetdcwd, _wgetdcwd)(0, pw, MAX_PATH) == pw &&
+                                 !wcscmp(pw, ow));
+    int drive = (ow[0] | 0x20) - L'a' + 1;
+    check("ok", "_wgetdcwd.drive", O(G1Wgetdcwd, _wgetdcwd)(drive, ow, MAX_PATH) == ow && !wcscmp(pw, ow));
+    OS_ERR(_wgetdcwd, EACCES, 1, 0, O(G1Wgetdcwd, _wgetdcwd)(27, ow, MAX_PATH));
+    OS_ERR(_wgetdcwd.small, ERANGE, 0, 0, O(G1Wgetdcwd, _wgetdcwd)(0, ow, 2));
+    APP_ERR(_wgetdcwd, EACCES, 1, P(G1Wgetdcwd, _wgetdcwd)(27, pw, MAX_PATH));
+
+    // _wsopen_dispatch.
+    fd = -2;
+    check("ok", "_wsopen_dispatch", O(G1Dispatch, _wsopen_dispatch)(wname, _O_RDWR | _O_CREAT, 0x40, _S_IREAD | _S_IWRITE, &fd, 1) == 0 &&
+                                        fd >= 0 && _close(fd) == 0);
+    _wunlink(wname);
+    OS_ERR(_wsopen_dispatch, ENOENT, 0, 2, O(G1Dispatch, _wsopen_dispatch)(wmissing, _O_RDONLY, 0x40, 0, &fd, 0));
+    OS_ERR(_wsopen_dispatch.null, EINVAL, 1, 0, O(G1Dispatch, _wsopen_dispatch)(NULL, _O_RDONLY, 0x40, 0, &fd, 1));
+
+    // Numbers.
+    SAME("ok", _wtoi64, P(G1Wtoi64, _wtoi64)(L"-123456789012"), O(G1Wtoi64, _wtoi64)(L"-123456789012"));
+    OS_ERR(_wtoi64, EINVAL, 1, 0, O(G1Wtoi64, _wtoi64)(NULL));
+    OS_ERR(_wtoi64.range, ERANGE, 0, 0, O(G1Wtoi64, _wtoi64)(L"99999999999999999999"));
+    wchar_t pt[40], ot[40];
+    P(G1Itow, _itow)(-77, pt, 10);
+    O(G1Itow, _itow)(-77, ot, 10);
+    check("ok", "_itow", !wcscmp(pt, ot) && !wcscmp(ot, L"-77"));
+    OS_ERR(_itow, EINVAL, 1, 0, O(G1Itow, _itow)(5, ot, 1));
+    _locale_t l = O(G1Create, _create_locale)(LC_ALL, ".1252");
+    char *pe, *oe;
+    check("ok", "_create_locale", l != NULL);
+    check("ok", "_strtod_l", P(G1Strtod, _strtod_l)("2.5x", &pe, l) == O(G1Strtod, _strtod_l)("2.5x", &oe, NULL) && pe == oe);
+    check("ok", "_strtof_l", P(G1Strtof, _strtof_l)("0.25", &pe, NULL) == O(G1Strtof, _strtof_l)("0.25", &oe, l) && pe == oe);
+    check("ok", "_strtol_l", P(G1Strtol, _strtol_l)("-ff", &pe, 16, l) == O(G1Strtol, _strtol_l)("-ff", &oe, 16, l) && pe == oe);
+    OS_ERR(_strtod_l, EINVAL, 1, 0, O(G1Strtod, _strtod_l)(NULL, NULL, l));
+    OS_ERR(_strtof_l.range, ERANGE, 0, 0, O(G1Strtof, _strtof_l)("1e39", NULL, l));
+    OS_ERR(_strtol_l, EINVAL, 1, 0, O(G1Strtol, _strtol_l)("1", NULL, 1, l));
+    APP_ERR(_strtol_l, EINVAL, 1, P(G1Strtol, _strtol_l)("1", NULL, 1, l));
+    O(G1Free, _free_locale)(l);
+    // D892: a bad category or name is NULL with no errno and no handler.
+    seed();
+    check("ok", "_create_locale.bad", O(G1Create, _create_locale)(99, "C") == NULL &&
+                                          O(G1Create, _create_locale)(LC_ALL, "Klingon") == NULL);
+    check("os.errno", "_create_locale", *os_errno() == OS_ERRNO && *app_errno() == APP_ERRNO && os_hits == 0 && app_hits == 0);
+    SAME("ok", _memicmp, P(G1Memicmp, _memicmp)("aBc", "AbD", 3), O(G1Memicmp, _memicmp)("aBc", "AbD", 3));
+    OS_ERR(_memicmp, EINVAL, 1, 0, O(G1Memicmp, _memicmp)(NULL, "a", 1));
+
+    // _ftime64: the OS state's zone (D888).
+    struct __timeb64 pt64, ot64;
+    long otz = 0;
+    O(G1Ftime, _ftime64)(&ot64);
+    P(G1Ftime, _ftime64)(&pt64);
+    O(G1GetTz, _get_timezone)(&otz);
+    check("ok", "_ftime64", ot64.timezone == otz / 60 && ot64.millitm < 1000 && pt64.time - ot64.time <= 1);
+    OS_ERR(_ftime64, EINVAL, 1, 0, O(G1Ftime, _ftime64)(NULL));
 }
 
 int main(int argc, char **argv) {
@@ -3133,6 +3342,7 @@ int main(int argc, char **argv) {
     abort_behavior();
     end_threads();
     thread_locales();
+    slice3_group1();
     exits();
 
     printf("m11_os_twins: %d checks, %d failures\n", checks, failures);

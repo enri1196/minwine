@@ -30,6 +30,33 @@ pub extern "C" fn _time64(out: u64) -> i64 {
     seconds
 }
 
+fn ftime64_in(st: State, out: u64) {
+    if out == 0 {
+        return invalid::fail_in(st, ());
+    }
+    let z = zone_in(st);
+    let mut ticks = 0u64;
+    crate::imports::GetSystemTimeAsFileTime(&mut ticks as *mut u64 as u64);
+    let time = crt::time::filetime_to_time64(ticks).unwrap_or(-1);
+    let dst = calendar::localtime(time, &z).is_some_and(|tm| tm.isdst > 0);
+    GuestPtr::<crt::abi::Timeb64>::new(out).write(crt::abi::Timeb64 {
+        time,
+        millitm: (ticks / 10_000 % 1000) as u16,
+        timezone: (z.timezone / 60) as i16,
+        dstflag: i16::from(dst),
+        _pad0: 0,
+    });
+}
+
+twin! {
+    /// `void _ftime64(struct __timeb64 *timeptr)` (D892): the UTC time, its
+    /// milliseconds, the state's `_timezone` in minutes and whether daylight
+    /// time is in effect now, after the state's `_tzset` if nobody ran it
+    /// (Learn "_ftime, _ftime32, _ftime64"); NULL is an invalid parameter
+    /// with `EINVAL`. The twin reads the OS state's zone (D888).
+    _ftime64, _o__ftime64 => ftime64_in(out: u64)
+}
+
 // ------------------------------------------------------------- zone
 
 // Each CRT state has its own zone, indexed by [`State::index`] (D888, r1

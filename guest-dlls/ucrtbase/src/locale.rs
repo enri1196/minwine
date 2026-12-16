@@ -2,7 +2,7 @@
 use crate::errno::{self, Ptd};
 use crate::imports::{RtlEnterCriticalSection, RtlInitializeCriticalSection, RtlLeaveCriticalSection};
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use crt::abi::MbState;
+use crt::abi::{LocaleObject, MbState};
 use crt::locale::{LconvGeneration, Locale, State};
 use crt::secure::{EILSEQ, EINVAL, ERANGE, Pending, STRUNCATE, Step, TRUNCATE, utf8_step};
 use guest_common::field;
@@ -473,6 +473,75 @@ fn wcstombs_in(st: errno::State, out: u64, src: u64, max: usize) -> usize {
         units += used;
     }
     written
+}
+
+twin! {
+    /// `size_t _mbstrlen(const char *str)` (D892): the characters before the
+    /// terminator in the state's `LC_CTYPE` locale (Learn "strlen, ...,
+    /// _mbstrlen": not the `_setmbcp` page): every byte in "C" and code page
+    /// 1252, a UTF-8 sequence in a UTF-8 locale. An invalid sequence is
+    /// `(size_t)-1` with `EILSEQ`; NULL is an invalid parameter, -1 with
+    /// `EINVAL` (inferred, as `mbstowcs` here).
+    _mbstrlen, _o__mbstrlen => mbstrlen_in(s: u64) -> u64
+}
+
+fn mbstrlen_in(st: errno::State, s: u64) -> u64 {
+    if s == 0 {
+        return crate::invalid::fail_in(st, u64::MAX);
+    }
+    let (mut n, mut at) = (0u64, s);
+    while ptr::read_u8(at) != 0 {
+        let Some((_, _, used)) = read_character(st, at, 4) else {
+            errno::set_in(st, EILSEQ);
+            return u64::MAX;
+        };
+        n += 1;
+        at += used as u64;
+    }
+    n
+}
+
+// ------------------------------------------------ locale objects (D892)
+
+twin! {
+    /// `_locale_t _create_locale(int category, const char *locale)` (D892):
+    /// a new [`LocaleObject`] with `locale` in `category` (`LC_ALL` all five)
+    /// and "C" in the others, for the names `setlocale` accepts (D889);
+    /// NULL for any other name, a NULL name or a category outside `LC_ALL`
+    /// to `LC_TIME`, with no `errno` and no handler (inferred: Learn names
+    /// no error). The caller frees it with `_free_locale`; the twin
+    /// allocates in the OS state (its new handler, its `ENOMEM`).
+    _create_locale, _o__create_locale => create_locale_in(category: i32, name: u64) -> u64
+}
+
+fn create_locale_in(st: errno::State, category: i32, name: u64) -> u64 {
+    if name == 0 {
+        return 0;
+    }
+    let Some(state) = crt::locale::create(category, crate::ptr::cstr(name)) else { return 0 };
+    let block = crate::heap::alloc_in(st, size_of::<LocaleObject>() as u64, true);
+    if block == 0 {
+        return 0;
+    }
+    let ctype = state.get(2);
+    GuestPtr::<LocaleObject>::new(block).write(LocaleObject {
+        locinfo: block + core::mem::offset_of!(LocaleObject, pctype) as u64,
+        mbcinfo: 0,
+        pctype: crate::string::pctype_of(ctype.codepage()),
+        mb_cur_max: ctype.mb_max(),
+        lc_codepage: ctype.codepage(),
+        state: state.0,
+        _pad0: 0,
+    });
+    block
+}
+
+/// `void _free_locale(_locale_t locale)` (D892): frees a block
+/// `_create_locale` made; NULL does nothing. Its twin is an alias: no CRT
+/// state.
+#[unsafe(no_mangle)]
+pub extern "C" fn _free_locale(locale: u64) {
+    crate::heap::release(locale);
 }
 
 // ------------------------------------------------ restartable and bounded (D182)

@@ -1454,3 +1454,50 @@ _o__set_abort_behavior = _set_abort_behavior
 _o__endthread
 _o__endthreadex
 _o__configthreadlocale
+; M11 (D892): slice 3 group 1 of the OS twins, with the plain functions
+; ucrtbase lacked. _heapchk, _free_locale and __std_type_info_destroy_list
+; read no CRT state, so their twins are aliases; the rest are twin! cores.
+rename
+_o_rename
+_stat64i32
+_o__stat64i32
+_stat32i64
+_o__stat32i64
+_fstat64i32
+_o__fstat64i32
+_wtoi64
+_o__wtoi64
+_heapchk
+_o__heapchk = _heapchk
+_ftime64
+_o__ftime64
+_getcwd
+_o__getcwd
+_creat
+_o__creat
+_create_locale
+_o__create_locale
+_free_locale
+_o__free_locale = _free_locale
+_strtod_l
+_o__strtod_l
+_strtof_l
+_o__strtof_l
+_strtol_l
+_o__strtol_l
+_chsize
+_o__chsize
+_wsopen_dispatch
+_o__wsopen_dispatch
+_wgetdcwd
+_o__wgetdcwd
+__std_type_info_destroy_list
+_o___std_type_info_destroy_list = __std_type_info_destroy_list
+_purecall
+_o__purecall
+_itow
+_o__itow
+_mbstrlen
+_o__mbstrlen
+_memicmp
+_o__memicmp

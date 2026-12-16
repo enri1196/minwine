@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-879 entries: 868 active, 11 superseded.
+880 entries: 869 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -904,5 +904,6 @@ is in `claude.md`, section "Decisions".
 | D889 | M11: the OS CRT state's locale, and the "C" locale's wide case mapping (amends D888) | active | M11 | D891 | — | [D889-m11-the-os-crt-locale-and-the-c-locale-wide-case-mapping.md](D889-m11-the-os-crt-locale-and-the-c-locale-wide-case-mapping.md) |
 | D890 | M11: the rest of slice 2 of the OS twins: the multibyte code page, one internal mbstate_t, and the readers of the OS locale (amends D435, D888) | active | M11 | D891 | — | [D890-m11-the-rest-of-slice-2-of-the-os-twins.md](D890-m11-the-rest-of-slice-2-of-the-os-twins.md) |
 | D891 | M11: native run r2 of the OS-twins probe applied (amends D104, D178, D210, D888, D889, D890) | active | M11 | — | — | [D891-m11-native-run-r2-of-the-os-twins-probe-applied.md](D891-m11-native-run-r2-of-the-os-twins-probe-applied.md) |
+| D892 | M11: slice 3 group 1 of the OS twins, with their 22 plain functions, and minwine's `_locale_t` | active | M11 | — | — | [D892-m11-slice-3-group-1-of-the-os-twins-and-their-plain-functions.md](D892-m11-slice-3-group-1-of-the-os-twins-and-their-plain-functions.md) |
 
 <!-- index:end -->

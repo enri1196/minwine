@@ -186,6 +186,20 @@ pub extern "C" fn _o_abort() -> ! {
     abort_in(State::Os)
 }
 
+/// `_purecall` in `st` (D892): `st`'s `abort`. ucrtbase exports no
+/// `_set_purecall_handler` yet, so no purecall handler runs first.
+fn purecall_in(st: State) -> i32 {
+    abort_in(st)
+}
+
+twin! {
+    /// `int _purecall(void)` (D892): a pure virtual function was called;
+    /// Learn "_purecall": the default ends the program, here through the
+    /// calling state's `abort` (its `SIGABRT` handler, then the one abort
+    /// behaviour, D891), as vcruntime140's (D168).
+    _purecall, _o__purecall => purecall_in() -> i32
+}
+
 /// `terminate` in `st`: `st`'s handler of the calling thread, then `st`'s
 /// `abort` if it returns; with none, `abort`, C++'s default (Learn
 /// `terminate`, `set_terminate`).

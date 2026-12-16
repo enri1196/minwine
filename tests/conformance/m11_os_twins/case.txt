@@ -52,6 +52,17 @@
 # fr-FR); and the flush at ucrtbase's detach after _o__exit, _exit, _Exit,
 # quick_exit and ExitProcess (child-fl-*). _o_signal, _o__Exit and
 # _o_quick_exit stay absent.
+# Then (D892) slice 3 group 1: the twins of rename, _stat64i32, _stat32i64,
+# _fstat64i32, _wtoi64, _heapchk, _ftime64, _getcwd, _creat,
+# _create_locale, _free_locale, _strtod_l, _strtof_l, _strtol_l, _chsize,
+# _wsopen_dispatch, _wgetdcwd, __std_type_info_destroy_list, _purecall,
+# _itow, _mbstrlen and _memicmp: the aliases of _heapchk, _free_locale and
+# __std_type_info_destroy_list; each other twin's result against the plain
+# function's, its errors in the OS state, rename, the stat pair, _creat and
+# _mbstrlen in the OS locale (UTF-8 against the application's "C",
+# inferred), _create_locale's NULL without errno or handler, and in
+# children _o__purecall running no application SIGABRT handler where
+# _purecall runs it (code 3 both; inferred from abort, D892).
 # Self-checking (D49): Wine is not the reference for the OS state; FAIL
 # lines name the twin and the check.
 exe = m11_os_twins.exe

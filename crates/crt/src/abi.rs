@@ -207,6 +207,78 @@ pub struct Utimbuf64 {
 
 assert_layout!(Utimbuf64, size = 16, { actime: 0, modtime: 8 });
 
+/// `struct _stat32i64` (`sys/stat.h`): `_stat64` with 32-bit times. ucrtbase
+/// `fsops.rs` `_stat32i64` writes it whole (D892).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Stat32i64 {
+    pub dev: u32,
+    pub ino: u16,
+    pub mode: u16,
+    pub nlink: i16,
+    pub uid: i16,
+    pub gid: i16,
+    /// The hole before `st_rdev`; zero.
+    pub _pad0: u16,
+    pub rdev: u32,
+    /// The hole before `st_size`; zero.
+    pub _pad1: u32,
+    pub size: i64,
+    pub atime: i32,
+    pub mtime: i32,
+    pub ctime: i32,
+    /// The tail to the 8-byte alignment; zero.
+    pub _pad2: u32,
+}
+
+assert_layout!(Stat32i64, size = 48, {
+    dev: 0, ino: 4, mode: 6, nlink: 8, uid: 10, gid: 12, _pad0: 14, rdev: 16, _pad1: 20,
+    size: 24, atime: 32, mtime: 36, ctime: 40, _pad2: 44,
+});
+
+/// `struct __timeb64` (`sys/timeb.h`): `time`, `millitm`, `timezone` (minutes
+/// west of UTC), `dstflag`. ucrtbase `time.rs` `_ftime64` writes it whole
+/// (D892).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Timeb64 {
+    pub time: i64,
+    pub millitm: u16,
+    pub timezone: i16,
+    pub dstflag: i16,
+    /// The tail to the 8-byte alignment; zero.
+    pub _pad0: u16,
+}
+
+assert_layout!(Timeb64, size = 16, { time: 0, millitm: 8, timezone: 10, dstflag: 12, _pad0: 14 });
+
+/// minwine's `_locale_t` block (D892), one process-heap block that
+/// `_create_locale` returns and `_free_locale` frees:
+/// - `locinfo`, `mbcinfo`: `__crt_locale_pointers` (`corecrt.h`), what a
+///   `_locale_t` points to. `locinfo` points at `pctype` below; `mbcinfo` is
+///   NULL (no header inline function reads it);
+/// - `pctype`, `mb_cur_max`, `lc_codepage`: `__crt_locale_data_public`
+///   (`corecrt.h`), the part of the locale data the SDK's inline ctype
+///   functions (`_chvalidchk_l`, `_ischartype_l`) read: the `__pctype_func`
+///   table of the `LC_CTYPE` code page, `MB_CUR_MAX` and the code page;
+/// - `state`: minwine's five categories, a `crate::locale::State`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LocaleObject {
+    pub locinfo: u64,
+    pub mbcinfo: u64,
+    pub pctype: u64,
+    pub mb_cur_max: i32,
+    pub lc_codepage: u32,
+    pub state: u32,
+    /// The tail to the 8-byte alignment; zero.
+    pub _pad0: u32,
+}
+
+assert_layout!(LocaleObject, size = 40, {
+    locinfo: 0, mbcinfo: 8, pctype: 16, mb_cur_max: 24, lc_codepage: 28, state: 32, _pad0: 36,
+});
+
 /// `struct lconv` (`locale.h`), with the eight `wchar_t *` of the Windows 7
 /// and later CRTs, msvcrt's included (D177):
 /// - `narrow`: `decimal_point`, `thousands_sep`, `grouping`,

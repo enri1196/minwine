@@ -292,3 +292,30 @@ twin! {
 pub extern "C" fn _heapmin() -> i32 {
     0
 }
+
+/// `_HEAPOK`, `_HEAPBADNODE` (`malloc.h`).
+const HEAPOK: i32 = -2;
+const HEAPBADNODE: i32 = -4;
+
+/// `int _heapchk(void)` (D892): `_HEAPOK` when the heap's validation
+/// (`RtlValidateHeap`, `HeapValidate`'s) passes, else `_HEAPBADNODE`.
+/// Learn's `ENOSYS` is for a heap that cannot be validated, which never
+/// happens here, so no CRT state is touched and the twin is an alias.
+#[unsafe(no_mangle)]
+pub extern "C" fn _heapchk() -> i32 {
+    if crate::imports::RtlValidateHeap(heap(), 0, 0) != 0 { HEAPOK } else { HEAPBADNODE }
+}
+
+/// `void __std_type_info_destroy_list(__type_info_node *root)` (D892):
+/// ucrtbase's own copy of vcruntime140's (D772): the list, an
+/// `SLIST_HEADER`, is flushed at once and each node freed (they are
+/// `malloc`'s). No CRT state: the twin is an alias.
+#[unsafe(no_mangle)]
+pub extern "C" fn __std_type_info_destroy_list(root: u64) {
+    let mut node = crate::imports::RtlInterlockedFlushSList(root);
+    while node != 0 {
+        let next = guest_common::ptr::read_u64(node);
+        release(node);
+        node = next;
+    }
+}

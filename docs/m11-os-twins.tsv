@@ -346,3 +346,25 @@ _o__localtime64_s	_localtime64_s	K3	timezone,environment,errno,invalid-handler	t
 _o__mktime64	_mktime64	K3	timezone,environment,errno,invalid-handler	timezone-env	done (D888, r1 tz-*): the OS state's own zone, same initial values; _o__tzset reads TZ from the OS narrow table; was: _tzset reads TZ through the app's getenv; question: which environment does the OS copy read?
 _o_strftime	strftime	K3	timezone,environment,locale,errno,invalid-handler	timezone-env	done (D890): the OS LC_TIME locale, time zone and zone names; was: left for the OS locale (D888): reads LC_TIME as well as the OS zone; as _tzset, plus LC_TIME
 _o__tzset	_tzset	K3	timezone,environment,errno,invalid-handler	timezone-env	done (D888, r1 tz-*): the OS state's own zone, same initial values; _o__tzset reads TZ from the OS narrow table; was: _tzset reads TZ through the app's getenv; question: which environment does the OS copy read?
+_o_rename	rename	K2L	locale,errno,doserrno,invalid-handler	narrow-files	done (D892): new with its plain function; both names converted with the OS locale's file code page (D890's rule, inferred for this name)
+_o__stat64i32	_stat64i32	K2L	locale,errno,doserrno,invalid-handler	narrow-files	done (D892): new with its plain function; the OS locale's file code page
+_o__stat32i64	_stat32i64	K2L	locale,errno,doserrno,invalid-handler	narrow-files	done (D892): new with its plain function; the OS locale's file code page; question: a time past 2038 (ours -1)
+_o__fstat64i32	_fstat64i32	K2	errno,doserrno,invalid-handler,descriptor-table	lowio	done (D892): new with its plain function; the one descriptor table
+_o__wtoi64	_wtoi64	K2	errno,invalid-handler	convert	done (D892): new with its plain function
+_o__heapchk	_heapchk	K1	none	heap-misc	done (D892): alias; RtlValidateHeap of the process heap, no CRT state; question: a damaged heap
+_o__ftime64	_ftime64	K3	timezone,environment,errno,invalid-handler	timezone-env	done (D892): new with its plain function; the OS state's own zone (D888), as _o__localtime64
+_o__getcwd	_getcwd	K2L	locale,errno,doserrno,invalid-handler	narrow-files	done (D892): new with its plain function; the directory converted with the OS locale's file code page
+_o__creat	_creat	K3	umask,fmode,locale,errno,doserrno,invalid-handler,descriptor-table	lowio-open	done (D892): new with its plain function; as _o__sopen_s: the OS _fmode and file code page, the shared _umask
+_o__create_locale	_create_locale	K2	errno,new-handler	locale-object	done (D892): new with its plain function; minwine's _locale_t block (public head, then the five categories); the allocation reports in the OS state; question: errno/handler for a bad category or NULL name
+_o__free_locale	_free_locale	K1	none	locale-object	done (D892): alias; frees the block
+_o__strtod_l	_strtod_l	K2L	locale,errno,invalid-handler	convert	done (D892): new with its plain function; '.' in every locale ours has (D889), the _locale_t not read; the OS errno and handler
+_o__strtof_l	_strtof_l	K2L	locale,errno,invalid-handler	convert	done (D892): new with its plain function; as _o__strtod_l
+_o__strtol_l	_strtol_l	K2L	locale,errno,invalid-handler	convert	done (D892): new with its plain function; as _o__strtod_l
+_o__chsize	_chsize	K2	errno,doserrno,invalid-handler,descriptor-table	lowio	done (D892): new with its plain function; _chsize_s's core
+_o__wsopen_dispatch	_wsopen_dispatch	K3	umask,fmode,errno,doserrno,invalid-handler,descriptor-table	lowio-open	done (D892): new with its plain function; as _o__wsopen_s; question: does secure change any result
+_o__wgetdcwd	_wgetdcwd	K2	errno,doserrno,invalid-handler	wide-files	done (D892): new with its plain function; as _o__wgetcwd; question: _doserrno for a missing drive
+_o___std_type_info_destroy_list	__std_type_info_destroy_list	K1	none	heap-misc	done (D892): alias; ucrtbase's copy of vcruntime140's
+_o__purecall	_purecall	K3	signal-handlers,abort-behavior	exit	done (D892): new with its plain function; the OS state's abort, as _o_abort (inferred); question: exit code, an OS purecall handler
+_o__itow	_itow	K2	errno,invalid-handler	convert	done (D892): new with its plain function
+_o__mbstrlen	_mbstrlen	K2L	locale,errno,invalid-handler	multibyte	done (D892): new with its plain function; the OS state's LC_CTYPE (inferred); question: _mbstrlen(NULL)
+_o__memicmp	_memicmp	K2L	locale,errno,invalid-handler	string-compare	done (D892): new with its plain function; as _o__strnicmp (D889): no locale read, the OS errno and handler

@@ -585,6 +585,10 @@ pod!(
     crt::abi::FEnv,
     crt::abi::OnexitTable,
     crt::abi::Utimbuf64,
+    // D892: _stat32i64, _ftime64 and the _locale_t block.
+    crt::abi::Stat32i64,
+    crt::abi::Timeb64,
+    crt::abi::LocaleObject,
     crt::abi::Lconv,
     crt::abi::Tm,
     // C++ EH (the step 7 audit's §D unit 9, D690).

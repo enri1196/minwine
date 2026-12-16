@@ -118,6 +118,49 @@ twin! {
     _wtol, _o__wtol => wtoi_in(s: u64) -> i32
 }
 
+fn wtoi64_in(st: State, s: u64) -> i64 {
+    integer(st, s, 0, 10, true, 64, true) as i64
+}
+
+twin! {
+    /// `__int64 _wtoi64(const wchar_t *s)` (D892): `_atoi64` in UTF-16
+    /// units; saturated with `ERANGE`, NULL an invalid parameter (0).
+    _wtoi64, _o__wtoi64 => wtoi64_in(s: u64) -> i64
+}
+
+// The `_l` forms (D892): the `_locale_t`, or the calling state's locale when
+// it is NULL, gives the decimal point and the spaces. Every locale minwine
+// has uses '.' and the "C" spaces (D889), so the locale is not read and each
+// is its plain function; the twins report in the OS state.
+
+fn strtol_l_in(st: State, s: u64, end: u64, base: i32, _locale: u64) -> i32 {
+    integer(st, s, end, base, true, 32, false) as i32
+}
+
+twin! {
+    /// `long _strtol_l(const char *s, char **end, int base, _locale_t locale)`
+    _strtol_l, _o__strtol_l => strtol_l_in(s: u64, end: u64, base: i32, locale: u64) -> i32
+}
+
+fn strtod_l_in(st: State, s: u64, end: u64, _locale: u64) -> f64 {
+    floating(st, s, end, false)
+}
+
+twin! {
+    /// `double _strtod_l(const char *s, char **end, _locale_t locale)`
+    _strtod_l, _o__strtod_l => strtod_l_in(s: u64, end: u64, locale: u64) -> f64
+}
+
+fn strtof_l_in(st: State, s: u64, end: u64, _locale: u64) -> f32 {
+    strtof_in(st, s, end)
+}
+
+twin! {
+    /// `float _strtof_l(const char *s, char **end, _locale_t locale)`: as
+    /// `strtof`, through `double`.
+    _strtof_l, _o__strtof_l => strtof_l_in(s: u64, end: u64, locale: u64) -> f32
+}
+
 /// The floating conversions. The decimal point is '.' in every locale ours
 /// has ("C" and English), so they read no locale (D889: r1
 /// `locale-os-strtod-1,5-x10` 10 in the OS state's "C"); the twins report
@@ -273,6 +316,42 @@ twin! {
 twin! {
     /// `char *_ui64toa(unsigned __int64 value, char *buf, int radix)`
     _ui64toa, _o__ui64toa => ui64toa_in(value: u64, buf: u64, radix: i32) -> u64
+}
+
+/// [`to_text`] in UTF-16 units (D892): a bad buffer or radix is `st`'s
+/// `EINVAL` and invalid parameter, an empty string left when there is a
+/// buffer.
+fn to_wide_text(st: State, v: u64, neg: bool, buf: u64, radix: i32) -> u64 {
+    let out = GuestPtr::<u16>::new(buf);
+    if buf == 0 || !(2..=36).contains(&radix) {
+        if buf != 0 {
+            out.write(0);
+        }
+        errno::set_in(st, EINVAL);
+        invalid::parameter_for(st);
+        return buf;
+    }
+    let mut text = [0u8; 66];
+    let n = crt::secure::int_text(v, neg, radix as u32, &mut text);
+    for (i, &c) in text[..n].iter().enumerate() {
+        out.add(i).write(u16::from(c));
+    }
+    out.add(n).write(0);
+    buf
+}
+
+fn itow_in(st: State, value: i32, buf: u64, radix: i32) -> u64 {
+    if radix == 10 && value < 0 {
+        to_wide_text(st, u64::from(value.unsigned_abs()), true, buf, radix)
+    } else {
+        to_wide_text(st, u64::from(value as u32), false, buf, radix)
+    }
+}
+
+twin! {
+    /// `wchar_t *_itow(int value, wchar_t *buffer, int radix)` (D892):
+    /// `_itoa` in UTF-16 units, negative only in base 10.
+    _itow, _o__itow => itow_in(value: i32, buf: u64, radix: i32) -> u64
 }
 
 /// The `_s` forms of `_itoa` and friends: `errno_t` with a buffer size.

@@ -115,7 +115,13 @@ twin! {
 }
 
 fn pctype_in(st: State) -> u64 {
-    let table = if crate::locale::codepage_in(st) == 1252 { &PCTYPE_1252 } else { &PCTYPE_C };
+    pctype_of(crate::locale::codepage_in(st))
+}
+
+/// The `__pctype_func` table of an `LC_CTYPE` code page (a `_locale_t`'s
+/// too, D892): entry 0 at the address, -128 to -1 before it.
+pub(crate) fn pctype_of(codepage: u32) -> u64 {
+    let table = if codepage == 1252 { &PCTYPE_1252 } else { &PCTYPE_C };
     &table[128] as *const AtomicU16 as u64
 }
 
@@ -376,6 +382,25 @@ fn strnicmp_in(st: State, a: u64, b: u64, n: u64) -> i32 {
         return invalid::fail_in(st, NLSCMPERROR);
     }
     fold(bounded(a, n), bounded(b, n))
+}
+
+twin! {
+    /// `int _memicmp(const void *a, const void *b, size_t count)` (D892):
+    /// the first `count` bytes, NULs included, folded as `_strnicmp` folds
+    /// them (A to Z, D889); a count of 0 is 0, a NULL buffer otherwise an
+    /// invalid parameter, `_NLSCMPERROR` with `EINVAL` (Learn "_memicmp,
+    /// _memicmp_l").
+    _memicmp, _o__memicmp => memicmp_in(a: u64, b: u64, n: u64) -> i32
+}
+
+fn memicmp_in(st: State, a: u64, b: u64, n: u64) -> i32 {
+    if n == 0 {
+        return 0;
+    }
+    if a == 0 || b == 0 {
+        return invalid::fail_in(st, NLSCMPERROR);
+    }
+    fold(ptr::bytes(a, n as usize), ptr::bytes(b, n as usize))
 }
 
 /// `size_t strnlen(const char *s, size_t n)`

@@ -13,7 +13,7 @@
 
 use core::sync::atomic::{AtomicI32, Ordering};
 
-use crt::abi::{Stat64, Utimbuf64};
+use crt::abi::{Stat64, Stat64i32, Utimbuf64};
 use crt::fileinfo::{self, oflag, share, stat};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, GuestSlice};
@@ -173,6 +173,39 @@ twin! {
     _wsopen_s, _o__wsopen_s => wsopen_s_in(fd: u64, path: u64, oflags: i32, shflag: i32, pmode: i32) -> i32
 }
 
+/// `_wsopen_dispatch` (D892): the function the SDK's inline `_wsopen` and
+/// `_wopen` reach, `_wsopen_s` with the arguments in another order. Its
+/// `secure` flag selects between the `_s` and the plain validation in
+/// Microsoft's CRT; minwine's two validate alike, so it is not read.
+fn wsopen_dispatch_in(st: State, path: u64, oflags: i32, shflag: i32, pmode: i32, fd: u64, _secure: i32) -> i32 {
+    sopen_s(st, fd, path, oflags, shflag, pmode, true)
+}
+
+twin! {
+    /// `errno_t _wsopen_dispatch(const wchar_t *path, int oflag, int shflag,
+    /// int pmode, int *pfh, int secure)`: see [`wsopen_dispatch_in`]; the
+    /// twin takes the OS state's `_fmode` (D888).
+    _wsopen_dispatch, _o__wsopen_dispatch =>
+        wsopen_dispatch_in(path: u64, oflags: i32, shflag: i32, pmode: i32, fd: u64, secure: i32) -> i32
+}
+
+/// `_creat` (D892): `_open(path, _O_CREAT | _O_TRUNC | _O_RDWR, pmode)`
+/// (Learn "_creat, _wcreat"), the name converted as every narrow name is;
+/// NULL is an invalid parameter.
+fn creat_in(st: State, path: u64, pmode: i32) -> i32 {
+    if path == 0 {
+        return invalid::fail_in(st, -1);
+    }
+    let oflags = oflag::CREAT | oflag::TRUNC | oflag::RDWR;
+    with_wide_in(st, path, -1, |w| open_wide_in(st, w, oflags, share::DENYNO, pmode))
+}
+
+twin! {
+    /// `int _creat(const char *path, int pmode)`: see [`creat_in`]; the twin
+    /// takes the OS state's `_fmode` and file code page (D888, D890).
+    _creat, _o__creat => creat_in(path: u64, pmode: i32) -> i32
+}
+
 /// `int _umask(int pmode)`: the previous mask.
 #[unsafe(no_mangle)]
 pub extern "C" fn _umask(mode: i32) -> i32 {
@@ -230,6 +263,47 @@ fn fstat64_in(st: State, fd: i32, buffer: u64) -> i32 {
     field!(b, Stat64.atime).write(unix(info.last_access_time));
     field!(b, Stat64.mtime).write(unix(info.last_write_time));
     0
+}
+
+/// `_fstat64i32` (D892): `_fstat64` with a 32-bit `st_size`; a size above
+/// 2 GiB - 1 is `EOVERFLOW`, as `_wstat64i32` (unverified choice). The
+/// checks come in `_fstat64`'s order.
+fn fstat64i32_in(st: State, fd: i32, buffer: u64) -> i32 {
+    if buffer == 0 {
+        return fstat64_in(st, fd, 0);
+    }
+    let mut full = Stat64::default();
+    if fstat64_in(st, fd, ptr::addr_of(&mut full)) != 0 {
+        return -1;
+    }
+    if full.size as u64 > i32::MAX as u64 {
+        errno::set_in(st, EOVERFLOW);
+        return -1;
+    }
+    GuestPtr::<Stat64i32>::new(buffer).write(Stat64i32 {
+        dev: full.dev,
+        ino: full.ino,
+        mode: full.mode,
+        nlink: full.nlink,
+        uid: full.uid,
+        gid: full.gid,
+        _pad0: full._pad0,
+        rdev: full.rdev,
+        size: full.size as i32,
+        atime: full.atime,
+        mtime: full.mtime,
+        ctime: full.ctime,
+    });
+    0
+}
+
+/// `EOVERFLOW` (`errno.h`).
+const EOVERFLOW: i32 = 132;
+
+twin! {
+    /// `int _fstat64i32(int fd, struct _stat64i32 *buffer)`: see
+    /// [`fstat64i32_in`].
+    _fstat64i32, _o__fstat64i32 => fstat64i32_in(fd: i32, buffer: u64) -> i32
 }
 
 /// The drive number (A: is 0) a wide path names, or the current drive's;
@@ -477,6 +551,18 @@ fn chsize_s_in(st: State, fd: i32, size: i64) -> i32 {
     0
 }
 
+/// `_chsize` (D892): `_chsize_s` with a `long` size, 0 or -1 with `errno`
+/// (Learn "_chsize": `EBADF`, `ENOSPC`, `EINVAL`, the handler for a bad
+/// descriptor or a negative size, as `_chsize_s`).
+fn chsize_in(st: State, fd: i32, size: i32) -> i32 {
+    if chsize_s_in(st, fd, i64::from(size)) == 0 { 0 } else { -1 }
+}
+
+twin! {
+    /// `int _chsize(int fd, long size)`: see [`chsize_in`].
+    _chsize, _o__chsize => chsize_in(fd: i32, size: i32) -> i32
+}
+
 // ------------------------------------------------------------- names
 
 fn unlink_in(st: State, path: u64) -> i32 {
@@ -528,6 +614,19 @@ twin! {
     /// `int _wrename(const wchar_t *oldname, const wchar_t *newname)`: see
     /// [`wrename_in`].
     _wrename, _o__wrename => wrename_in(old: u64, new: u64) -> i32
+}
+
+/// `rename` (D892): `_wrename` of the two names converted as every narrow
+/// name is. A NULL name is checked no more than `_wrename` checks it: the
+/// conversion fails with the OS error (`EINVAL`), no handler.
+fn rename_in(st: State, old: u64, new: u64) -> i32 {
+    with_wide_in(st, old, -1, |o| with_wide_in(st, new, -1, |n| wrename_in(st, o, n)))
+}
+
+twin! {
+    /// `int rename(const char *oldname, const char *newname)`: see
+    /// [`rename_in`]; the twin converts in the OS locale.
+    rename, _o_rename => rename_in(old: u64, new: u64) -> i32
 }
 
 fn access_wide(st: State, w: u64, mode: i32) -> i32 {
