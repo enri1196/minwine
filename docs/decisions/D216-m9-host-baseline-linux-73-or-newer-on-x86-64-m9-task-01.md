@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-07
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D1107
 - **Superseded by:** —
 
 Recorded 2026-11-07 from the user's M9 plan (`docs/m9-implementation-tasks.md`

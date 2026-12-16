@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1087 entries: 1074 active, 13 superseded.
+1090 entries: 1077 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -39,7 +39,7 @@ is in `claude.md`, section "Decisions".
 | D12 | Forwarders via `.drectve` (rev. 3) | active | — | — | — | [D12-forwarders-via-drectve-rev-3.md](D12-forwarders-via-drectve-rev-3.md) |
 | D13 | `NtGateway::call` returns `Completion` (rev. 3) | active | — | — | — | [D13-ntgatewaycall-returns-completion-rev-3.md](D13-ntgatewaycall-returns-completion-rev-3.md) |
 | D14 | Guest `unsafe` confinement, made checkable (rev. 3) | active | — | D682 | — | [D14-guest-unsafe-confinement-made-checkable-rev-3.md](D14-guest-unsafe-confinement-made-checkable-rev-3.md) |
-| D15 | Toolchain pins (rev. 3) | active | — | D622 | — | [D15-toolchain-pins-rev-3.md](D15-toolchain-pins-rev-3.md) |
+| D15 | Toolchain pins (rev. 3) | active | — | D622, D1108 | — | [D15-toolchain-pins-rev-3.md](D15-toolchain-pins-rev-3.md) |
 | D16 | Empty `libgcc` archives for the guest link (M0) | active | M0 | — | — | [D16-empty-libgcc-archives-for-the-guest-link-m0.md](D16-empty-libgcc-archives-for-the-guest-link-m0.md) |
 | D17 | Wine oracle pinned to 11.20, Vulkan drivers off (M0) | active | M0 | D172, D602 | — | [D17-wine-oracle-pinned-to-1120-vulkan-drivers-off-m0.md](D17-wine-oracle-pinned-to-1120-vulkan-drivers-off-m0.md) |
 | D18 | `api/apiset.txt` is a real 10.0.19045 schema dump (M0, for M1) | active | M0 | D594, D603 | — | [D18-apiapisettxt-is-a-real-10019045-schema-dump-m0-for-m1.md](D18-apiapisettxt-is-a-real-10019045-schema-dump-m0-for-m1.md) |
@@ -60,7 +60,7 @@ is in `claude.md`, section "Decisions".
 | D33 | M2 refuses images it cannot run (M2) | active | M2 | D46 | — | [D33-m2-refuses-images-it-cannot-run-m2.md](D33-m2-refuses-images-it-cannot-run-m2.md) |
 | D34 | Conformance runner; the oracle disables winedbg (M2) | active | M2 | — | — | [D34-conformance-runner-the-oracle-disables-winedbg-m2.md](D34-conformance-runner-the-oracle-disables-winedbg-m2.md) |
 | D35 | Safe `sys` primitives and the entry trust contract (M2) | active | M2 | D98 | — | [D35-safe-sys-primitives-and-the-entry-trust-contract-m2.md](D35-safe-sys-primitives-and-the-entry-trust-contract-m2.md) |
-| D36 | VA manager semantics, stacks (M2) | active | M2 | D98 | — | [D36-va-manager-semantics-stacks-m2.md](D36-va-manager-semantics-stacks-m2.md) |
+| D36 | VA manager semantics, stacks (M2) | active | M2 | D98, D1106 | — | [D36-va-manager-semantics-stacks-m2.md](D36-va-manager-semantics-stacks-m2.md) |
 | D37 | Process environment details (M2) | active | M2 | D595 | — | [D37-process-environment-details-m2.md](D37-process-environment-details-m2.md) |
 | D38 | Fault-handling stopgap (M2, until M7) | superseded | M2 | — | D76 | [D38-fault-handling-stopgap-m2-until-m7.md](archive/D38-fault-handling-stopgap-m2-until-m7.md) |
 | D39 | The gate (M3) | active | M3 | — | — | [D39-the-gate-m3.md](D39-the-gate-m3.md) |
@@ -240,7 +240,7 @@ is in `claude.md`, section "Decisions".
 | D213 | Locale probe adds CompareStringW pairs and a per-unit wcsxfrm sweep (M8b Task 18) | active | M8b | — | — | [D213-locale-probe-adds-comparestringw-pairs-and-a-per-unit-wcsxfrm-sweep-m8b-task-18.md](D213-locale-probe-adds-comparestringw-pairs-and-a-per-unit-wcsxfrm-sweep-m8b-task-18.md) |
 | D214 | Windows English-US BMP collation and wcsxfrm keys (M8b Task 18) | active | M8b | — | — | [D214-windows-english-us-bmp-collation-and-wcsxfrm-keys-m8b-task-18.md](D214-windows-english-us-bmp-collation-and-wcsxfrm-keys-m8b-task-18.md) |
 | D215 | M8b closeout and M9 handoff | active | — | — | — | [D215-m8b-closeout-and-m9-handoff.md](D215-m8b-closeout-and-m9-handoff.md) |
-| D216 | M9 host baseline: Linux 7.3 or newer on x86-64 (M9 Task 01) | active | M9 | — | — | [D216-m9-host-baseline-linux-73-or-newer-on-x86-64-m9-task-01.md](D216-m9-host-baseline-linux-73-or-newer-on-x86-64-m9-task-01.md) |
+| D216 | M9 host baseline: Linux 7.3 or newer on x86-64 (M9 Task 01) | active | M9 | D1107 | — | [D216-m9-host-baseline-linux-73-or-newer-on-x86-64-m9-task-01.md](D216-m9-host-baseline-linux-73-or-newer-on-x86-64-m9-task-01.md) |
 | D217 | Wayland is the only M9 video backend (SDL3) | active | — | — | — | [D217-wayland-is-the-only-m9-video-backend-sdl3.md](D217-wayland-is-the-only-m9-video-backend-sdl3.md) |
 | D218 | io_uring and Linux descriptors are required M9 building blocks | active | — | D722, D728 | — | [D218-io_uring-and-linux-descriptors-are-required-m9-building-blocks.md](D218-io_uring-and-linux-descriptors-are-required-m9-building-blocks.md) |
 | D219 | The userspace synchronization engine stays the production backend | active | — | D239 | — | [D219-the-userspace-synchronization-engine-stays-the-production-backend.md](D219-the-userspace-synchronization-engine-stays-the-production-backend.md) |
@@ -1112,5 +1112,8 @@ is in `claude.md`, section "Decisions".
 | D1103 | Class information is given in the caller's character set and for the instance asked (amends D332, D344, D366) | active | M10 | — | — | [D1103-class-information-in-the-callers-character-set.md](D1103-class-information-in-the-callers-character-set.md) |
 | D1104 | Edit control text is converted both ways, and control messages with pointers are not posted (amends D329, D332, D394, D1093, D1098) | active | M10 | — | — | [D1104-edit-control-text-and-posted-pointers.md](D1104-edit-control-text-and-posted-pointers.md) |
 | D1105 | SDL ends a window's tiled state when it hides it, a third patch to the pinned SDL (amends D497) | active | M10 | — | — | [D1105-sdl-ends-a-window-s-tiled-state-when-it-hides-it.md](D1105-sdl-ends-a-window-s-tiled-state-when-it-hides-it.md) |
+| D1106 | M11 WoW64 low memory: a 32-bit process keeps what 32-bit code sees below its limit, and runtime-only data above 4 GiB (amends D36) | active | M11 | — | — | [D1106-m11-wow64-low-memory-a-32-bit-process-keeps-what-32-bit-code-sees-below-its-limit-and-runtime-only-data-above-4-gib-amends-d36.md](D1106-m11-wow64-low-memory-a-32-bit-process-keeps-what-32-bit-code-sees-below-its-limit-and-runtime-only-data-above-4-gib-amends-d36.md) |
+| D1107 | M11 WoW64 mode switch and thunks: 32-bit code runs under selector 0x23 with an LDT FS, and its calls are decoded by a 32-bit mode of nt-abi (amends D216) | active | M11 | — | — | [D1107-m11-wow64-mode-switch-and-thunks-32-bit-code-runs-under-selector-0x23-with-an-ldt-fs-and-its-calls-are-decoded-by-a-32-bit-mode-of-nt-abi-amends-d216.md](D1107-m11-wow64-mode-switch-and-thunks-32-bit-code-runs-under-selector-0x23-with-an-ldt-fs-and-its-calls-are-decoded-by-a-32-bit-mode-of-nt-abi-amends-d216.md) |
+| D1108 | M11 WoW64 guest DLLs: the 32-bit set is the same crates built for i686, placed in SysWOW64 (amends D15) | active | M11 | — | — | [D1108-m11-wow64-guest-dlls-the-32-bit-set-is-the-same-crates-built-for-i686-placed-in-syswow64-amends-d15.md](D1108-m11-wow64-guest-dlls-the-32-bit-set-is-the-same-crates-built-for-i686-placed-in-syswow64-amends-d15.md) |
 
 <!-- index:end -->

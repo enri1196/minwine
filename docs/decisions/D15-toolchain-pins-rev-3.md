@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** —
-- **Amended by:** D622
+- **Amended by:** D622, D1108
 - **Superseded by:** —
 
 - Rust 1.97.0 (`rust-toolchain.toml`).

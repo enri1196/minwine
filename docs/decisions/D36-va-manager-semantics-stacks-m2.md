@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** M2
-- **Amended by:** D98
+- **Amended by:** D98, D1106
 - **Superseded by:** —
 
 - **Granularity.** Reservations start on 64 KiB boundaries and are page-rounded. The rest of the last granule cannot be reserved by anything else, as on Windows. An address passed to `reserve` is rounded down to 64 KiB, as `NtAllocateVirtualMemory` does. Without an address, placement is first fit from the bottom of the range. A candidate the host has already mapped (`EEXIST`) is skipped, at most 1024 times.
