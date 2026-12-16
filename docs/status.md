@@ -1108,7 +1108,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `SetSecurityInfo` and `SetEntriesInAclW`/`A`. A file's descriptor is an
   xattr of its host inode, inherited down by Learn's ACE inheritance rules
   where none is stored; a filesystem without user xattrs is
-  `ERROR_NOT_SUPPORTED`. Records only, no access checks (D89). Not observed
+  `ERROR_NOT_SUPPORTED`. A descriptor the filesystem refuses as too large
+  for an xattr (`ENOSPC`, `E2BIG`) is kept in
+  `<prefix>/security-descriptors/` by its SHA-256, with a reference in the
+  xattr (D937). Records only, no access checks (D89). Not observed
   natively; the case is self-checking, as Wine differs.
 - `minwine run` waits for every guest process of the run and exits with
   the first one's code or signal (M11, D841), through a supervisor that

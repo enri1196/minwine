@@ -22,6 +22,8 @@ winsock.workspace = true
 http-client.workspace = true
 # D921: msi.dll's package reads.
 msi-package.workspace = true
+# D937: names large file security descriptors in the prefix by their hash.
+sha2.workspace = true
 
 [dev-dependencies]
 # D921: the MinwineMsi tests build their packages with the msi writer.

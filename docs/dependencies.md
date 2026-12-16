@@ -277,7 +277,7 @@ crates.io; Task 38's slice 2a moved both lockfiles to 0.11.3 (D617, D624).
 |---|---|---|---|---|
 | `digest` | 0.11.3 | MIT OR Apache-2.0 | shared digest and MAC traits | 36 |
 | `sha1` | 0.11.0 | MIT OR Apache-2.0 | SHA1 | 36 |
-| `sha2` | 0.11.3 | MIT OR Apache-2.0 | SHA256, SHA384, SHA512 (0.11.2 yanked; moved by Task 38 slice 2a, D617, D624) | 36 |
+| `sha2` | 0.11.3 | MIT OR Apache-2.0 | SHA256, SHA384, SHA512 (0.11.2 yanked; moved by Task 38 slice 2a, D617, D624); also nt-layer, which names large file security descriptors in the prefix by their SHA-256 (D937) | 36 |
 | `md-5` | 0.11.0 | MIT OR Apache-2.0 | MD5 | 36 |
 | `md2` | 0.11.0 | MIT OR Apache-2.0 | MD2 (legacy, in the 26100 matrix) | 36 |
 | `md4` | 0.11.0 | MIT OR Apache-2.0 | MD4 (legacy, in the 26100 matrix) | 36 |

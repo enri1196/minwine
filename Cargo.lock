@@ -1471,6 +1471,7 @@ dependencies = [
  "pe",
  "registry",
  "rtl",
+ "sha2",
  "sys",
  "winsock",
  "zune-png",

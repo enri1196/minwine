@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-905 entries: 894 active, 11 superseded.
+906 entries: 895 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -856,7 +856,7 @@ is in `claude.md`, section "Decisions".
 | D841 | M11: `minwine run` lasts until every guest process has ended, and ends as its first process | active | M11 | — | — | [D841-m11-minwine-run-lasts-until-every-guest-process-has-ended-and-ends-as-its-first-process.md](D841-m11-minwine-run-lasts-until-every-guest-process-has-ended-and-ends-as-its-first-process.md) |
 | D842 | M11: SteamUtils010 GetSteamUILanguage and SteamUser021 GetAuthSessionTicket forwarded (amends D791) | active | M11 | — | — | [D842-m11-steamutils010-getsteamuilanguage-and-steamuser021-getauthsessionticket-forwarded-amends-d791.md](D842-m11-steamutils010-getsteamuilanguage-and-steamuser021-getauthsessionticket-forwarded-amends-d791.md) |
 | D843 | A fatal guest fault logs the guest call stack | active | M11 | — | — | [D843-a-fatal-guest-fault-logs-the-guest-call-stack.md](D843-a-fatal-guest-fault-logs-the-guest-call-stack.md) |
-| D844 | M11: object security by name and handle, file descriptors in an xattr, and SetEntriesInAcl (amends D307, D794) | active | M11 | — | — | [D844-m11-object-security-by-name-and-handle-file-descriptors-in-an-xattr-and-setentriesinacl-amends-d307-d794.md](D844-m11-object-security-by-name-and-handle-file-descriptors-in-an-xattr-and-setentriesinacl-amends-d307-d794.md) |
+| D844 | M11: object security by name and handle, file descriptors in an xattr, and SetEntriesInAcl (amends D307, D794) | active | M11 | D937 | — | [D844-m11-object-security-by-name-and-handle-file-descriptors-in-an-xattr-and-setentriesinacl-amends-d307-d794.md](D844-m11-object-security-by-name-and-handle-file-descriptors-in-an-xattr-and-setentriesinacl-amends-d307-d794.md) |
 | D845 | M11: one display driver identity, the display class keys served in memory | active | M11 | — | — | [D845-m11-one-display-driver-identity-the-display-class-keys-served-in-memory.md](D845-m11-one-display-driver-identity-the-display-class-keys-served-in-memory.md) |
 | D846 | M11: the AMD driver identity is a chosen Adrenalin release, 26.11.2, overridable in the prefix | active | M11 | — | — | [D846-m11-the-amd-driver-identity-is-a-chosen-adrenalin-release-26-11-2-overridable-in-the-prefix.md](D846-m11-the-amd-driver-identity-is-a-chosen-adrenalin-release-26-11-2-overridable-in-the-prefix.md) |
 | D847 | M11: the NVIDIA driver identity is the host driver's version in its Windows forms | active | M11 | — | — | [D847-m11-the-nvidia-driver-identity-is-the-host-driver-s-version-in-its-windows-forms.md](D847-m11-the-nvidia-driver-identity-is-the-host-driver-s-version-in-its-windows-forms.md) |
@@ -930,5 +930,6 @@ is in `claude.md`, section "Decisions".
 | D934 | M11 installer slice 4c: deferred, rollback and commit custom actions run from the install script | active | M11 | D935 | — | [D934-m11-installer-slice-4c-deferred-rollback-and-commit-custom-actions-run-from-the-install-script.md](D934-m11-installer-slice-4c-deferred-rollback-and-commit-custom-actions-run-from-the-install-script.md) |
 | D935 | M11 installer slice 4c: what native run 49816191734 shows of in-script custom actions (amends D934) | active | M11 | — | — | [D935-m11-installer-slice-4c-what-native-run-49816191734-shows-of-in-script-custom-actions-amends-d934.md](D935-m11-installer-slice-4c-what-native-run-49816191734-shows-of-in-script-custom-actions-amends-d934.md) |
 | D936 | M11 installer slice 4d (Burn) waits for WoW64, and PR 27 closes at 4c (amends D930) | active | M11 | — | — | [D936-m11-installer-slice-4d-burn-waits-for-wow64-and-pr-27-closes-at-4c-amends-d930.md](D936-m11-installer-slice-4d-burn-waits-for-wow64-and-pr-27-closes-at-4c-amends-d930.md) |
+| D937 | A file's security descriptor too large for its filesystem's xattrs is kept in the prefix, by its hash (amends D844) | active | M11 | — | — | [D937-a-file-s-security-descriptor-too-large-for-its-filesystem-s-xattrs-is-kept-in-the-prefix-by-its-hash-amends-d844.md](D937-a-file-s-security-descriptor-too-large-for-its-filesystem-s-xattrs-is-kept-in-the-prefix-by-its-hash-amends-d844.md) |
 
 <!-- index:end -->

@@ -12,10 +12,19 @@
 //! (SYSTEM, Administrators and the user with full control, inherited by
 //! files and directories; inferred, no native run has read one).
 //!
+//! A descriptor larger than the filesystem's xattrs can hold (it refuses
+//! the value with `ENOSPC` or `E2BIG`) is kept in the prefix instead, in
+//! `<prefix>/security-descriptors/<sha256>`, and the inode's xattr holds a
+//! reference to it (D937): the inode still names its descriptor, so it
+//! still follows renames and hard links.
+//!
 //! The descriptor is minwine's record only: nothing checks access against
 //! it (D89: no security boundary), as before D844.
 
-use std::os::fd::{AsFd, AsRawFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
+use std::path::{Path, PathBuf};
+
+use sha2::{Digest, Sha256};
 
 use guest_mem::GuestPtr;
 use nt_abi::{NtReply, Output};
@@ -115,10 +124,84 @@ fn stored(sd: Option<Vec<u8>>) -> Option<Vec<u8>> {
     sd.filter(|s| security::parts(s).is_some())
 }
 
+/// The prefix folder of descriptors too large for their file's xattrs
+/// (D937).
+const STORE: &str = "security-descriptors";
+
+/// The start of an xattr that refers to a descriptor in [`STORE`] rather
+/// than holding it; the descriptor's SHA-256 follows (D937). No descriptor
+/// starts so: a descriptor's first byte is its revision, 1.
+const REFERENCE_TAG: &[u8; 8] = b"MWSDREF1";
+
+/// `ENOSPC` and `E2BIG`: the filesystem refuses an xattr value as too
+/// large for it (D937).
+const ENOSPC: i32 = 28;
+const E2BIG: i32 = 7;
+
+/// `<prefix>/security-descriptors`, or `None` when the prefix folder is
+/// unknown.
+fn store_dir(b: &NtLayer) -> Option<PathBuf> {
+    b.vfs.prefix_dir().ok().map(|p| p.join(STORE))
+}
+
+/// The name of the store file of a descriptor with this digest.
+fn store_name(digest: &[u8]) -> String {
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// What a file's xattr holds, as a descriptor: the descriptor itself, or
+/// the one its reference names when the store file is there and hashes to
+/// the reference's digest. Anything else reads as no stored descriptor, as
+/// a malformed one does (D844, D937).
+fn resolve(store: Option<&Path>, raw: Option<Vec<u8>>) -> Option<Vec<u8>> {
+    let raw = raw?;
+    let Some(digest) = raw.strip_prefix(&REFERENCE_TAG[..]).filter(|d| d.len() == 32) else {
+        return stored(Some(raw));
+    };
+    let bytes = std::fs::read(store?.join(store_name(digest))).ok()?;
+    if Sha256::digest(&bytes)[..] != *digest {
+        return None;
+    }
+    stored(Some(bytes))
+}
+
+/// Store `sd` for the open file `fd`: in its xattr, or, when the filesystem
+/// refuses the value as too large, in the prefix with a reference in the
+/// xattr (D937).
+fn write(store: Option<&Path>, fd: BorrowedFd<'_>, sd: &[u8]) -> std::io::Result<()> {
+    match sys::fs::set_security_xattr(fd, sd) {
+        Err(e) if matches!(e.raw_os_error(), Some(ENOSPC | E2BIG)) => match store {
+            Some(store) => write_by_reference(store, fd, sd),
+            None => Err(e),
+        },
+        r => r,
+    }
+}
+
+/// Write `sd` to its store file, through a temporary name so a reader
+/// never sees part of it, and set the reference on `fd` (D937).
+fn write_by_reference(store: &Path, fd: BorrowedFd<'_>, sd: &[u8]) -> std::io::Result<()> {
+    static TEMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let digest = Sha256::digest(sd);
+    let name = store_name(&digest);
+    std::fs::create_dir_all(store)?;
+    let n = TEMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let temp = store.join(format!("{name}.{}.{n}.tmp", std::process::id()));
+    let placed = std::fs::write(&temp, sd).and_then(|()| std::fs::rename(&temp, store.join(&name)));
+    if placed.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    placed?;
+    let mut reference = REFERENCE_TAG.to_vec();
+    reference.extend_from_slice(&digest);
+    sys::fs::set_security_xattr(fd, &reference)
+}
+
 /// The descriptor of file object `f`: its own, else the one inherited down
 /// from its nearest host ancestor with one, else from [`root`].
 fn effective(b: &mut NtLayer, f: &FileObject) -> Result<Vec<u8>, NtStatus> {
-    if let Some(sd) = stored(sys::fs::security_xattr(f.file.as_fd())) {
+    let store = store_dir(b);
+    if let Some(sd) = resolve(store.as_deref(), sys::fs::security_xattr(f.file.as_fd())) {
         return Ok(sd);
     }
     let (user, group) = creator(b)?;
@@ -130,7 +213,7 @@ fn effective(b: &mut NtLayer, f: &FileObject) -> Result<Vec<u8>, NtStatus> {
     if let Some(p) = path.as_deref().filter(|p| p.is_absolute()) {
         let mut cur = p.parent();
         while let Some(dir) = cur {
-            if let Some(sd) = stored(sys::fs::security_xattr_at(dir)) {
+            if let Some(sd) = resolve(store.as_deref(), sys::fs::security_xattr_at(dir)) {
                 top = Some(sd);
                 break;
             }
@@ -208,17 +291,91 @@ pub(crate) fn set(b: &mut NtLayer, h: Handle, info: u32, descriptor: &[u8]) -> R
     let current = effective(b, &f)?;
     let new = security::merge(&current, info, descriptor).ok_or(NtStatus::INVALID_PARAMETER)?;
     let new = security::dacl_control(new, info, descriptor);
-    sys::fs::set_security_xattr(f.file.as_fd(), &new).map_err(|e| xattr_status(&e))?;
+    write(store_dir(b).as_deref(), f.file.as_fd(), &new).map_err(|e| xattr_status(&e))?;
     Ok(NtReply::Status(NtStatus::SUCCESS))
 }
 
 /// The status of a failed store: a filesystem without user xattrs (or a
-/// pipe, which has no inode path) cannot keep a descriptor.
+/// pipe, which has no inode path) cannot keep a descriptor, or a reference
+/// to one (D937).
 fn xattr_status(e: &std::io::Error) -> NtStatus {
     const ENOTSUP: i32 = 95;
     const ENOENT: i32 = 2;
     match e.raw_os_error() {
         Some(ENOTSUP | ENOENT) => NtStatus::NOT_SUPPORTED,
         _ => crate::files::io_status(e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A fresh folder with a file in it, or `None` where the filesystem
+    /// keeps no user xattrs.
+    fn scratch(name: &str) -> Option<(PathBuf, std::fs::File)> {
+        let d = std::env::temp_dir().join(format!("minwine-filesec-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let f = std::fs::File::create(d.join("f")).unwrap();
+        match sys::fs::set_security_xattr(f.as_fd(), b"probe") {
+            Err(e) if e.raw_os_error() == Some(95) => None,
+            r => r.map(|()| (d, f)).ok(),
+        }
+    }
+
+    fn descriptor(entries: u32) -> Vec<u8> {
+        let everyone = security::sid("S-1-1-0").unwrap();
+        let d = security::acl(&(0..entries).map(|i| (3, i + 1, everyone.clone())).collect::<Vec<_>>());
+        security::build(0x1000, None, None, None, Some(&d))
+    }
+
+    #[test]
+    fn a_reference_names_a_descriptor_in_the_store_by_its_hash() {
+        let Some((d, f)) = scratch("reference") else { return };
+        let store = d.join(STORE);
+        let sd = descriptor(10);
+        write_by_reference(&store, f.as_fd(), &sd).unwrap();
+        let raw = sys::fs::security_xattr(f.as_fd()).unwrap();
+        assert_eq!((raw.len(), &raw[..8]), (40, &REFERENCE_TAG[..]));
+        let name = store_name(&raw[8..]);
+        assert_eq!(name.len(), 64);
+        assert_eq!(std::fs::read(store.join(&name)).unwrap(), sd);
+        assert_eq!(resolve(Some(&store), Some(raw.clone())), Some(sd.clone()));
+        assert_eq!(std::fs::read_dir(&store).unwrap().count(), 1, "no temporary file left");
+        // Without the store, or with a store file that does not hash to the
+        // digest, there is no stored descriptor.
+        assert_eq!(resolve(None, Some(raw.clone())), None);
+        std::fs::write(store.join(&name), descriptor(11)).unwrap();
+        assert_eq!(resolve(Some(&store), Some(raw.clone())), None, "tampered");
+        std::fs::remove_file(store.join(&name)).unwrap();
+        assert_eq!(resolve(Some(&store), Some(raw)), None, "missing");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_descriptor_too_large_for_the_xattr_goes_to_the_store_and_reads_back() {
+        let Some((d, f)) = scratch("large") else { return };
+        let store = d.join(STORE);
+        // A descriptor that fits is the xattr itself.
+        let small = descriptor(2);
+        write(Some(&store), f.as_fd(), &small).unwrap();
+        assert_eq!(sys::fs::security_xattr(f.as_fd()), Some(small.clone()));
+        assert_eq!(resolve(Some(&store), sys::fs::security_xattr(f.as_fd())), Some(small));
+        // 2000 entries, 40 KiB: past ext4's and btrfs's default limits.
+        let large = descriptor(2000);
+        write(Some(&store), f.as_fd(), &large).unwrap();
+        assert_eq!(resolve(Some(&store), sys::fs::security_xattr(f.as_fd())), Some(large));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_well_formed_descriptor_is_not_taken_for_a_reference() {
+        let sd = descriptor(1);
+        assert_eq!(sd[0], 1, "a descriptor starts with its revision");
+        assert_eq!(resolve(None, Some(sd.clone())), Some(sd));
+        let mut short = REFERENCE_TAG.to_vec();
+        short.extend_from_slice(&[0; 31]);
+        assert_eq!(resolve(None, Some(short)), None, "a malformed reference is no descriptor");
     }
 }
