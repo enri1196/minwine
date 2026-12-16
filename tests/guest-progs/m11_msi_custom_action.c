@@ -33,7 +33,8 @@
 //              action ran: ignored, the install succeeds (D899)
 //
 // The package registers no product. The checks follow Microsoft's
-// documentation of custom action return values and of each function.
+// documentation of custom action return values and of each function, as
+// corrected by native runs (D899); all pass in run 49793174197.
 // If the skip install fails, its return and the failing lines of its
 // Windows Installer log are printed, paths as <path>.
 // Each check prints "check <id> pass|fail"; the program exits 1 if any

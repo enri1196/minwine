@@ -27,3 +27,7 @@ its run id, with the workflow's own SHA256SUMS lines for those files.
   failed too: the install took more than the 3 s the no-wait EXE slept, so
   the 1 s and 3 s timings were too short to tell anything. Recorded as D899;
   the fixture now waits 8 s and 30 s.
+- `run-49793174197/` (7deea50): all 22 checks pass on Windows Server 2025,
+  exit 0. D899's rules hold, and the Async action (8 s) is waited for at
+  the end of the sequence while the 0xC0 one (30 s) is not. This is the
+  native run that closes slice 4b (D898, D899).
