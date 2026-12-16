@@ -45,6 +45,10 @@
 #include <wchar.h>
 
 #define KEY L"SOFTWARE\\MinwineCa"
+// winreg.h has it only for Windows 10 targets in some llvm-mingw releases.
+#ifndef RRF_SUBKEY_WOW6464KEY
+#define RRF_SUBKEY_WOW6464KEY 0x00010000
+#endif
 
 static int failures;
 
