@@ -15,9 +15,15 @@
 //!    `SteamClientDll64` and `SteamClientDll`; and `InstallPath` of
 //!    `HKLM\SOFTWARE\WOW6432Node\Valve\Steam`. Without a client it writes
 //!    nothing, and the game finds no Steam, as on Windows.
-//! 3. It starts the rest of its command line as its child, with its own
+//! 3. While the client runs, it also holds what a game may look for to see
+//!    a running client (D900): the named events `Steam3Master_SharedMemLock`
+//!    and `Global\Valve_SteamIPC_Class`, a hidden window of class
+//!    `vguiPopupWindow` titled "Steam" with its own message thread, and
+//!    `HKCU\Software\Valve\Steam\Apps\<SteamAppId>` with `Installed` and
+//!    `Running` 1 and `Updating` 0.
+//! 4. It starts the rest of its command line as its child, with its own
 //!    environment, current directory and console, waits for it, clears
-//!    `pid`, and exits with the game's exit code.
+//!    `pid` and the app's `Running`, and exits with the game's exit code.
 //!
 //! The command-line rule lives in `steam_abi::helper`, where the host tests
 //! it.
@@ -30,7 +36,7 @@ mod imports;
 
 use guest_common::ptr::GuestPtr;
 use guest_common::{log, ptr};
-use nt_types::abi::{ProcessInformation, StartupInfoW};
+use nt_types::abi::{Msg, ProcessInformation, StartupInfoW, WndClassExW};
 use nt_types::{NtStatus, RawCall, Sysno};
 use steam_abi::{BLOCK_SIZE, BLOCK_SLOTS, CLIENT_DIR, CLIENT_DLL_32, EXTENSION_ID, helper, op};
 
@@ -48,6 +54,9 @@ const REG_SZ: u32 = 1;
 const REG_DWORD: u32 = 4;
 const INFINITE: u32 = u32::MAX;
 const WAIT_OBJECT_0: u32 = 0;
+const WS_POPUP: u32 = 0x8000_0000;
+/// How long the game's start waits for the client's window (D900).
+const WINDOW_WAIT_MS: u32 = 5000;
 
 /// The program's entry: never returns.
 #[unsafe(no_mangle)]
@@ -66,7 +75,19 @@ fn run() -> u32 {
         return helper::EXIT_FAILED;
     }
     let active = publish();
+    // D900: only with a client, so that without one the game still finds no
+    // Steam, as on Windows.
+    let app = if active.is_some() {
+        presence();
+        app_running()
+    } else {
+        None
+    };
     let code = launch(&mut cmd, start);
+    if let Some(key) = app {
+        set_dword(key, helper::RUNNING, 0);
+        imports::RegCloseKey(key);
+    }
     if let Some(key) = active {
         set_dword(key, helper::PID, 0);
         imports::RegCloseKey(key);
@@ -140,14 +161,16 @@ impl Wide {
     }
 }
 
-/// Create (or open) `sub` of `root` for setting values.
-fn create_key(root: u64, sub: &str, options: u32) -> Option<u64> {
-    let mut name = Wide::new(&[sub]);
+/// Create (or open) the key named by `sub`'s parts, under `root`, for
+/// setting values.
+fn create_key(root: u64, sub: &[&str], options: u32) -> Option<u64> {
+    let mut name = Wide::new(sub);
     let mut key = 0u64;
     let r = imports::RegCreateKeyExW(root, name.addr(), 0, 0, options, KEY_SET_VALUE, 0, ptr::addr_of(&mut key), 0);
     if r != 0 {
         let mut b = [0; 10];
-        log::log(&[b"steam.exe: cannot create the key ", sub.as_bytes(), b", error ", hex(r, &mut b)]);
+        let path = sub.first().copied().unwrap_or("");
+        log::log(&[b"steam.exe: cannot create the key ", path.as_bytes(), b"..., error ", hex(r, &mut b)]);
         return None;
     }
     Some(key)
@@ -181,18 +204,117 @@ fn publish() -> Option<u64> {
         }
     }
     path.n = path.u.iter().position(|&u| u == 0).unwrap_or(MAX_TEXT - 1);
-    if let Some(install) = create_key(HKEY_LOCAL_MACHINE, helper::INSTALL_KEY, REG_OPTION_NON_VOLATILE) {
+    if let Some(install) = create_key(HKEY_LOCAL_MACHINE, &[helper::INSTALL_KEY], REG_OPTION_NON_VOLATILE) {
         set_string(install, helper::INSTALL_PATH, &mut Wide::new(&[CLIENT_DIR]));
         imports::RegCloseKey(install);
     }
-    let key = create_key(HKEY_CURRENT_USER, helper::ACTIVE_PROCESS_KEY, REG_OPTION_VOLATILE)?;
+    // The client's own key first, stable, so that the volatile one below it
+    // does not make it volatile too (D900's `Apps` key needs a stable parent).
+    if let Some(steam) = create_key(HKEY_CURRENT_USER, &[helper::STEAM_KEY], REG_OPTION_NON_VOLATILE) {
+        imports::RegCloseKey(steam);
+    }
+    let key = create_key(HKEY_CURRENT_USER, &[helper::ACTIVE_PROCESS_KEY], REG_OPTION_VOLATILE)?;
     set_string(key, helper::CLIENT_DLL_64, &mut path);
     set_string(key, helper::CLIENT_DLL_32, &mut Wide::new(&[CLIENT_DIR, "\\", CLIENT_DLL_32]));
     set_dword(key, helper::PID, imports::GetCurrentProcessId());
     Some(key)
 }
 
-/// Step 3: run `cmd[start..]` and wait; its exit code.
+/// Step 3, the events and the window (D900). The events' handles stay open
+/// until this program exits, and the window lives on its own thread; the
+/// game starts once the window exists or could not be made.
+fn presence() {
+    for name in helper::EVENTS {
+        let mut n = Wide::new(&[name]);
+        if imports::CreateEventW(0, 0, 0, n.addr()) == 0 {
+            let mut b = [0; 10];
+            log::log(&[
+                b"steam.exe: cannot create the event ",
+                name.as_bytes(),
+                b", error ",
+                hex(imports::GetLastError(), &mut b),
+            ]);
+        }
+    }
+    let ready = imports::CreateEventW(0, 1, 0, 0);
+    let thread = imports::CreateThread(0, 0, window_thread as *const () as u64, ready, 0, 0);
+    if thread == 0 {
+        let mut b = [0; 10];
+        log::log(&[b"steam.exe: cannot start the window's thread, error ", hex(imports::GetLastError(), &mut b)]);
+    } else {
+        imports::CloseHandle(thread);
+        if ready != 0 && imports::WaitForSingleObject(ready, WINDOW_WAIT_MS) != WAIT_OBJECT_0 {
+            log::log(&[b"steam.exe: the client's window was not made in time; the game starts anyway"]);
+        }
+    }
+    // The thread may still set it after a timeout: the handle stays open.
+}
+
+/// The window's thread: a hidden popup of the client's class, then its
+/// messages until the process ends.
+extern "system" fn window_thread(ready: u64) -> u32 {
+    let mut class = Wide::new(&[helper::WINDOW_CLASS]);
+    let mut title = Wide::new(&[helper::WINDOW_TITLE]);
+    let mut wc = WndClassExW {
+        cb_size: size_of::<WndClassExW>() as u32,
+        wnd_proc: window_proc as *const () as u64,
+        class_name: class.addr(),
+        ..WndClassExW::default()
+    };
+    let hwnd = if imports::RegisterClassExW(ptr::addr_of(&mut wc)) == 0 {
+        0
+    } else {
+        imports::CreateWindowExW(0, class.addr(), title.addr(), WS_POPUP, 40, 40, 400, 300, 0, 0, 0, 0)
+    };
+    if hwnd == 0 {
+        let mut b = [0; 10];
+        log::log(&[b"steam.exe: cannot make the client's window, error ", hex(imports::GetLastError(), &mut b)]);
+    }
+    if ready != 0 {
+        imports::SetEvent(ready);
+    }
+    if hwnd == 0 {
+        return 0;
+    }
+    let mut msg = Msg::default();
+    while imports::GetMessageW(ptr::addr_of(&mut msg), 0, 0, 0) > 0 {
+        imports::TranslateMessage(ptr::addr_of(&mut msg));
+        imports::DispatchMessageW(ptr::addr_of(&mut msg));
+    }
+    0
+}
+
+extern "system" fn window_proc(hwnd: u64, msg: u32, wp: u64, lp: u64) -> u64 {
+    imports::DefWindowProcW(hwnd, msg, wp, lp)
+}
+
+/// Step 3, the game's `Apps` key (D900): the open key with `Running` set,
+/// or `None` when `SteamAppId` names no app or the key cannot be made.
+fn app_running() -> Option<u64> {
+    let mut name = Wide::new(&["SteamAppId"]);
+    let mut value = [0u16; 16];
+    let n = imports::GetEnvironmentVariableW(name.addr(), ptr::addr_of(&mut value), value.len() as u32) as usize;
+    if n == 0 || n >= value.len() {
+        return None;
+    }
+    let mut ascii = [0u8; 16];
+    for (a, &u) in ascii.iter_mut().zip(&value[..n]) {
+        *a = u8::try_from(u).unwrap_or(b'?');
+    }
+    let id = steam_abi::parse_app_id(&ascii[..n])?;
+    let mut digits = [0u8; 10];
+    let key = create_key(
+        HKEY_CURRENT_USER,
+        &[helper::APPS_KEY, "\\", helper::decimal(id, &mut digits)],
+        REG_OPTION_NON_VOLATILE,
+    )?;
+    set_dword(key, helper::INSTALLED, 1);
+    set_dword(key, helper::RUNNING, 1);
+    set_dword(key, helper::UPDATING, 0);
+    Some(key)
+}
+
+/// Step 4: run `cmd[start..]` and wait; its exit code.
 fn launch(cmd: &mut [u16; MAX_COMMAND_LINE], start: usize) -> u32 {
     let mut startup = StartupInfoW { cb: size_of::<StartupInfoW>() as u32, ..StartupInfoW::default() };
     let mut info = ProcessInformation::default();

@@ -376,8 +376,11 @@ const GLOBAL_NAMES: [&str; 5] = [
 /// `VK_MAX_EXTENSION_NAME_SIZE`, and `VkExtensionProperties`' size.
 const NAME_SIZE: usize = MAX_EXTENSION_NAME_SIZE;
 const EXTENSION_PROPERTIES: usize = size_of::<ExtensionProperties>();
-/// The longest `pNext` chain walked.
-const MAX_CHAIN: usize = 64;
+/// The longest `pNext` chain walked: only a guard against a chain that
+/// loops, since Vulkan sets no limit. vkd3d-proton 3.2 hangs up to 86
+/// feature structures off `VkDeviceCreateInfo`, and the earlier 64 failed
+/// its `vkCreateDevice` before the driver saw it.
+const MAX_CHAIN: usize = 4096;
 /// `VkPhysicalDeviceGroupProperties`' size.
 const GROUP_PROPERTIES: u64 = size_of::<PhysicalDeviceGroupProperties>() as u64;
 

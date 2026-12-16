@@ -1,4 +1,5 @@
 // level: crt
+// link: user32 advapi32
 //
 // M11, D787 slice 1 and D788 (slice 2, callbacks): a game's steam_api64.dll
 // reaches the user's Steam client through minwine's steamclient64.dll. Run by
@@ -6,8 +7,18 @@
 // run time, never shipped) and a running, signed-in Steam client, so there are
 // no goldens.
 //
-// The program loads the DLL named by its argument (default steam_api64.dll
-// beside it) and calls its flat API, as a game does:
+// First, what minwine's steam.exe holds while its game runs (D900), seen
+// from the game:
+//
+//   OpenEventW of Steam3Master_SharedMemLock and Global\Valve_SteamIPC_Class
+//                                   steam-events: yes|no
+//   FindWindowW("vguiPopupWindow", "Steam"), a window of another process
+//                                   steam-window: yes|no
+//   HKCU\Software\Valve\Steam\Apps\480: Installed 1, Running 1, Updating 0
+//                                   app-running: yes|no
+//
+// The program then loads the DLL named by its argument (default
+// steam_api64.dll beside it) and calls its flat API, as a game does:
 //
 //   SteamAPI_InitFlat               init: ok, else the result code and message
 //   SteamAPI_SteamUser_v023         the user interface
@@ -116,8 +127,40 @@ static FARPROC need(HMODULE m, const char *name) {
     return f;
 }
 
+// One REG_DWORD of HKCU\Software\Valve\Steam\Apps\480, or -1.
+static long app_value(const wchar_t *name) {
+    DWORD v = 0, size = sizeof v;
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam\\Apps\\480", name, RRF_RT_REG_DWORD, NULL, &v,
+                     &size) != ERROR_SUCCESS) {
+        return -1;
+    }
+    return (long)v;
+}
+
+// D900: the signs of a running client that minwine's steam.exe holds.
+static int presence(void) {
+    int bad = 0;
+    HANDLE a = OpenEventW(SYNCHRONIZE, FALSE, L"Steam3Master_SharedMemLock");
+    HANDLE b = OpenEventW(SYNCHRONIZE, FALSE, L"Global\\Valve_SteamIPC_Class");
+    printf("steam-events: %s\n", a && b ? "yes" : "no");
+    bad |= !(a && b);
+    HWND w = FindWindowW(L"vguiPopupWindow", L"Steam");
+    DWORD pid = 0;
+    if (w) {
+        GetWindowThreadProcessId(w, &pid);
+    }
+    int window = w && pid != 0 && pid != GetCurrentProcessId() && !IsWindowVisible(w);
+    printf("steam-window: %s\n", window ? "yes" : "no");
+    bad |= !window;
+    int running = app_value(L"Installed") == 1 && app_value(L"Running") == 1 && app_value(L"Updating") == 0;
+    printf("app-running: %s\n", running ? "yes" : "no");
+    bad |= !running;
+    return bad;
+}
+
 int main(int argc, char **argv) {
     const char *path = argc > 1 ? argv[1] : "steam_api64.dll";
+    int presence_bad = presence();
     HMODULE api = LoadLibraryA(path);
     if (!api) {
         printf("load: failed, error %lu\n", GetLastError());
@@ -146,7 +189,7 @@ int main(int argc, char **argv) {
         return 2;
     }
     printf("init: ok\n");
-    int bad = 0;
+    int bad = presence_bad;
     void *user = user_of();
     void *utils = utils_of();
     printf("user-interface: %s\n", user ? "yes" : "no");

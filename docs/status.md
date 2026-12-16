@@ -134,7 +134,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   mapping is an entry of a generic export-redirect table, which child
   processes inherit. `ActiveProcess` and `InstallPath` are written by a
   guest `steam.exe` helper, which the CLI runs with the game as its
-  argument and which runs the game as its child.
+  argument and which runs the game as its child. While the client runs,
+  the helper also holds what a game may check to see a running client:
+  the events `Steam3Master_SharedMemLock` and `Global\Valve_SteamIPC_Class`,
+  a hidden `vguiPopupWindow` window titled "Steam", and the game's
+  `HKCU\Software\Valve\Steam\Apps\<appid>` with `Running` 1 (D900).
   `cargo xtask package` builds a test build for outside testers,
   `target/package/minwine-<commit>-x86_64.tar.xz` with `SHA256SUMS`:
   the release build in compat-tool's layout, usable as a Steam tool or
