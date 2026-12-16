@@ -1043,13 +1043,11 @@ fn install_package(id: u64, path: &[u8], command_line: &[u8], machine: &mut NtMa
 /// szCommandLine)`: install, or with `REMOVE=ALL` remove, the package
 /// (Learn). A NULL path is `ERROR_INVALID_PARAMETER` and a missing file
 /// `ERROR_FILE_NOT_FOUND` (run 49606840429).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiInstallProductW(path: u64, command_line: u64) -> u32 {
     install_product(path, text::wide_in(path), command_line, text::wide_in(command_line))
 }
 
 /// `MsiInstallProductA`: [`MsiInstallProductW`] with ANSI strings.
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiInstallProductA(path: u64, command_line: u64) -> u32 {
     install_product(path, text::ansi_in(path), command_line, text::ansi_in(command_line))
 }
@@ -1107,13 +1105,11 @@ fn configure(product: Option<Wide>, state: i32, extra: &[u16]) -> u32 {
 /// product through its cached package, `INSTALLSTATE_DEFAULT` runs the
 /// install again; the other states are `ERROR_CALL_NOT_IMPLEMENTED`
 /// (D891). An unknown product is `ERROR_UNKNOWN_PRODUCT` (run 49606840429).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiConfigureProductW(product: u64, _level: i32, state: i32) -> u32 {
     configure(text::wide_in(product), state, &[])
 }
 
 /// `MsiConfigureProductA`: [`MsiConfigureProductW`] with an ANSI product.
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiConfigureProductA(product: u64, _level: i32, state: i32) -> u32 {
     configure(text::ansi_in(product), state, &[])
 }
@@ -1121,7 +1117,6 @@ pub extern "system" fn MsiConfigureProductA(product: u64, _level: i32, state: i3
 /// `UINT MsiConfigureProductExW(LPCWSTR szProduct, int iInstallLevel,
 /// INSTALLSTATE eInstallState, LPCWSTR szCommandLine)`:
 /// [`MsiConfigureProductW`] with more properties.
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiConfigureProductExW(product: u64, _level: i32, state: i32, command_line: u64) -> u32 {
     let extra = if command_line == 0 { Some(text::wide()) } else { text::wide_in(command_line) };
     let Some(extra) = extra else { return ERROR_NOT_ENOUGH_MEMORY };
@@ -1129,7 +1124,6 @@ pub extern "system" fn MsiConfigureProductExW(product: u64, _level: i32, state: 
 }
 
 /// `MsiConfigureProductExA`: [`MsiConfigureProductExW`] with ANSI strings.
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiConfigureProductExA(product: u64, _level: i32, state: i32, command_line: u64) -> u32 {
     let extra = if command_line == 0 { Some(text::wide()) } else { text::ansi_in(command_line) };
     let Some(extra) = extra else { return ERROR_NOT_ENOUGH_MEMORY };
@@ -1140,7 +1134,6 @@ pub extern "system" fn MsiConfigureProductExA(product: u64, _level: i32, state: 
 /// *phWnd)`: the previous level; `INSTALLUILEVEL_NOCHANGE` for an invalid
 /// one (Learn). The level is kept, but every install runs with no UI
 /// (D891).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiSetInternalUI(level: u32, _window: u64) -> u32 {
     let base = level & !INSTALLUILEVEL_FLAGS;
     if base > INSTALLUILEVEL_FULL {
@@ -1168,13 +1161,11 @@ fn enable_log(path: Option<Option<Wide>>, attributes: u32) -> u32 {
 /// `UINT MsiEnableLogW(DWORD dwLogMode, LPCWSTR szLogFile, DWORD
 /// dwLogAttributes)`: the installs' log file, or none for NULL (Learn).
 /// Every mode logs the same lines: each action and what failed.
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiEnableLogW(_mode: u32, path: u64, attributes: u32) -> u32 {
     enable_log((path != 0).then(|| text::wide_in(path)), attributes)
 }
 
 /// `MsiEnableLogA`: [`MsiEnableLogW`] with an ANSI path.
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiEnableLogA(_mode: u32, path: u64, attributes: u32) -> u32 {
     enable_log((path != 0).then(|| text::ansi_in(path)), attributes)
 }
@@ -1190,13 +1181,11 @@ fn product_state(product: Option<Wide>) -> i32 {
 /// `INSTALLSTATE_DEFAULT` for a registered product, `INSTALLSTATE_UNKNOWN`
 /// for another GUID, `INSTALLSTATE_INVALIDARG` for no GUID (run
 /// 49606840429).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiQueryProductStateW(product: u64) -> i32 {
     product_state(text::wide_in(product))
 }
 
 /// `MsiQueryProductStateA`: [`MsiQueryProductStateW`] with an ANSI product.
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiQueryProductStateA(product: u64) -> i32 {
     product_state(text::ansi_in(product))
 }
@@ -1226,13 +1215,11 @@ fn product_info(product: Option<Wide>, property: Option<Wide>, buf: u64, count: 
 /// `UINT MsiGetProductInfoW(LPCWSTR szProduct, LPCWSTR szAttribute,
 /// LPWSTR lpValueBuf, LPDWORD pcchValueBuf)`: a registered product's
 /// property (Learn; the layout of D892).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiGetProductInfoW(product: u64, property: u64, buf: u64, count: u64) -> u32 {
     product_info(text::wide_in(product), text::wide_in(property), buf, count, false)
 }
 
 /// `MsiGetProductInfoA`: [`MsiGetProductInfoW`] with ANSI strings.
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiGetProductInfoA(product: u64, property: u64, buf: u64, count: u64) -> u32 {
     product_info(text::ansi_in(product), text::ansi_in(property), buf, count, true)
 }
@@ -1261,7 +1248,6 @@ fn write_guid(found: Result<Text<H>, u32>, buf: u64, ansi: bool) -> u32 {
 /// `UINT MsiEnumProductsW(DWORD iProductIndex, LPWSTR lpProductBuf)`: the
 /// `iProductIndex`th registered product; `ERROR_NO_MORE_ITEMS` after the
 /// last (Learn).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiEnumProductsW(index: u32, buf: u64) -> u32 {
     if buf == 0 {
         return ERROR_INVALID_PARAMETER;
@@ -1270,7 +1256,6 @@ pub extern "system" fn MsiEnumProductsW(index: u32, buf: u64) -> u32 {
 }
 
 /// `MsiEnumProductsA`: [`MsiEnumProductsW`] into an ANSI buffer.
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiEnumProductsA(index: u32, buf: u64) -> u32 {
     if buf == 0 {
         return ERROR_INVALID_PARAMETER;
@@ -1290,14 +1275,12 @@ fn enum_related(upgrade: Option<Wide>, reserved: u32, index: u32, buf: u64, ansi
 /// `UINT MsiEnumRelatedProductsW(LPCWSTR lpUpgradeCode, DWORD dwReserved,
 /// DWORD iProductIndex, LPWSTR lpProductBuf)`: the `iProductIndex`th
 /// registered product of the upgrade code (Learn).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiEnumRelatedProductsW(upgrade: u64, reserved: u32, index: u32, buf: u64) -> u32 {
     enum_related(text::wide_in(upgrade), reserved, index, buf, false)
 }
 
 /// `MsiEnumRelatedProductsA`: [`MsiEnumRelatedProductsW`] with ANSI
 /// strings.
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiEnumRelatedProductsA(upgrade: u64, reserved: u32, index: u32, buf: u64) -> u32 {
     enum_related(text::ansi_in(upgrade), reserved, index, buf, true)
 }

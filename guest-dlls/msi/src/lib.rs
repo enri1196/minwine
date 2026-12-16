@@ -42,6 +42,75 @@ use text::Wide;
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
+// Export each function at Windows' ordinal (native run 49670324904, D897):
+// rustc would export a `#[no_mangle]` function itself, with an ordinal of
+// its own choosing, so each export is an assembly label that jumps to the
+// Rust function, and `exports.def`'s `name @N` line exports that label
+// (as oleaut32 does, D321). Custom action DLLs import msi.dll by ordinal.
+guest_common::own_entry! {
+    MsiCloseAllHandles => MsiCloseAllHandles,
+    MsiCloseHandle => MsiCloseHandle,
+    MsiConfigureProductA => install::MsiConfigureProductA,
+    MsiConfigureProductExA => install::MsiConfigureProductExA,
+    MsiConfigureProductExW => install::MsiConfigureProductExW,
+    MsiConfigureProductW => install::MsiConfigureProductW,
+    MsiCreateRecord => MsiCreateRecord,
+    MsiDatabaseGetPrimaryKeysA => MsiDatabaseGetPrimaryKeysA,
+    MsiDatabaseGetPrimaryKeysW => MsiDatabaseGetPrimaryKeysW,
+    MsiDatabaseIsTablePersistentA => MsiDatabaseIsTablePersistentA,
+    MsiDatabaseIsTablePersistentW => MsiDatabaseIsTablePersistentW,
+    MsiDatabaseOpenViewA => MsiDatabaseOpenViewA,
+    MsiDatabaseOpenViewW => MsiDatabaseOpenViewW,
+    MsiEnableLogA => install::MsiEnableLogA,
+    MsiEnableLogW => install::MsiEnableLogW,
+    MsiEnumProductsA => install::MsiEnumProductsA,
+    MsiEnumProductsW => install::MsiEnumProductsW,
+    MsiEnumRelatedProductsA => install::MsiEnumRelatedProductsA,
+    MsiEnumRelatedProductsW => install::MsiEnumRelatedProductsW,
+    MsiEvaluateConditionA => session::MsiEvaluateConditionA,
+    MsiEvaluateConditionW => session::MsiEvaluateConditionW,
+    MsiFormatRecordA => session::MsiFormatRecordA,
+    MsiFormatRecordW => session::MsiFormatRecordW,
+    MsiGetActiveDatabase => session::MsiGetActiveDatabase,
+    MsiGetDatabaseState => MsiGetDatabaseState,
+    MsiGetLanguage => session::MsiGetLanguage,
+    MsiGetMode => session::MsiGetMode,
+    MsiGetProductInfoA => install::MsiGetProductInfoA,
+    MsiGetProductInfoW => install::MsiGetProductInfoW,
+    MsiGetPropertyA => session::MsiGetPropertyA,
+    MsiGetPropertyW => session::MsiGetPropertyW,
+    MsiGetSummaryInformationA => MsiGetSummaryInformationA,
+    MsiGetSummaryInformationW => MsiGetSummaryInformationW,
+    MsiInstallProductA => install::MsiInstallProductA,
+    MsiInstallProductW => install::MsiInstallProductW,
+    MsiOpenDatabaseA => MsiOpenDatabaseA,
+    MsiOpenDatabaseW => MsiOpenDatabaseW,
+    MsiProcessMessage => session::MsiProcessMessage,
+    MsiQueryProductStateA => install::MsiQueryProductStateA,
+    MsiQueryProductStateW => install::MsiQueryProductStateW,
+    MsiRecordClearData => MsiRecordClearData,
+    MsiRecordDataSize => MsiRecordDataSize,
+    MsiRecordGetFieldCount => MsiRecordGetFieldCount,
+    MsiRecordGetInteger => MsiRecordGetInteger,
+    MsiRecordGetStringA => MsiRecordGetStringA,
+    MsiRecordGetStringW => MsiRecordGetStringW,
+    MsiRecordIsNull => MsiRecordIsNull,
+    MsiRecordReadStream => MsiRecordReadStream,
+    MsiRecordSetInteger => MsiRecordSetInteger,
+    MsiRecordSetStringA => MsiRecordSetStringA,
+    MsiRecordSetStringW => MsiRecordSetStringW,
+    MsiSetInternalUI => install::MsiSetInternalUI,
+    MsiSetPropertyA => session::MsiSetPropertyA,
+    MsiSetPropertyW => session::MsiSetPropertyW,
+    MsiSummaryInfoGetPropertyA => MsiSummaryInfoGetPropertyA,
+    MsiSummaryInfoGetPropertyCount => MsiSummaryInfoGetPropertyCount,
+    MsiSummaryInfoGetPropertyW => MsiSummaryInfoGetPropertyW,
+    MsiViewClose => MsiViewClose,
+    MsiViewExecute => MsiViewExecute,
+    MsiViewFetch => MsiViewFetch,
+    MsiViewGetColumnInfo => MsiViewGetColumnInfo,
+}
+
 guest_common::dll_entry!();
 
 guest_common::explicit_allocators_only!();
@@ -286,14 +355,12 @@ fn hand_out(o: Object, out: GuestPtr<u32>) -> u32 {
 
 /// `UINT MsiCloseHandle(MSIHANDLE hAny)`. Closing 0 succeeds (inferred);
 /// any other handle that is not live is `ERROR_INVALID_HANDLE`.
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiCloseHandle(h: u32) -> u32 {
     if h == 0 || close(h) { ERROR_SUCCESS } else { ERROR_INVALID_HANDLE }
 }
 
 /// `UINT MsiCloseAllHandles()`: closes every handle; the number that were
 /// open (Learn).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiCloseAllHandles() -> u32 {
     let mut n = 0;
     for h in 1..=SLOTS as u32 {
@@ -339,20 +406,17 @@ fn open_database(path: Option<Wide>, persist: u64, patch_flag: u64, out: u64) ->
 /// `MSIDBOPEN_PATCHFILE`; every other mode `ERROR_CALL_NOT_IMPLEMENTED`
 /// (D890). A file that does not open, or is no package,
 /// `ERROR_OPEN_FAILED` (inferred).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiOpenDatabaseW(path: u64, persist: u64, out: u64) -> u32 {
     open_database(text::wide_in(path), persist, PATCHFILE_W, out)
 }
 
 /// `MsiOpenDatabaseA`: [`MsiOpenDatabaseW`] with ANSI strings.
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiOpenDatabaseA(path: u64, persist: u64, out: u64) -> u32 {
     open_database(text::ansi_in(path), persist, PATCHFILE_A, out)
 }
 
 /// `MSIDBSTATE MsiGetDatabaseState(MSIHANDLE hDatabase)`: always
 /// `MSIDBSTATE_READ`, the database being read-only (D890).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiGetDatabaseState(h: u32) -> i32 {
     if database(h).is_some() { MSIDBSTATE_READ } else { MSIDBSTATE_ERROR }
 }
@@ -426,14 +490,12 @@ fn primary_keys(h: u32, table: Option<Wide>, out: u64) -> u32 {
 /// szTableName, MSIHANDLE *phRecord)`: a record of the key columns' names,
 /// field 0 the table's name (Learn). A table the package lacks is
 /// `ERROR_INVALID_TABLE`.
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiDatabaseGetPrimaryKeysW(h: u32, table: u64, out: u64) -> u32 {
     primary_keys(h, text::wide_in(table), out)
 }
 
 /// `MsiDatabaseGetPrimaryKeysA`: [`MsiDatabaseGetPrimaryKeysW`] with an
 /// ANSI name.
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiDatabaseGetPrimaryKeysA(h: u32, table: u64, out: u64) -> u32 {
     primary_keys(h, text::ansi_in(table), out)
 }
@@ -453,14 +515,12 @@ fn is_table_persistent(h: u32, table: Option<Wide>) -> u32 {
 /// LPCWSTR szTableName)`: `MSICONDITION_TRUE` for a table of the package
 /// (a read-only database has no temporary tables), `MSICONDITION_NONE` for
 /// none, `MSICONDITION_ERROR` for a bad handle or name (Learn).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiDatabaseIsTablePersistentW(h: u32, table: u64) -> u32 {
     is_table_persistent(h, text::wide_in(table))
 }
 
 /// `MsiDatabaseIsTablePersistentA`: [`MsiDatabaseIsTablePersistentW`] with
 /// an ANSI name.
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiDatabaseIsTablePersistentA(h: u32, table: u64) -> u32 {
     is_table_persistent(h, text::ansi_in(table))
 }
@@ -511,13 +571,11 @@ fn open_view(h: u32, sql: Option<Wide>, out: u64) -> u32 {
 /// MSIHANDLE *phView)`: the query prepared on the host (D889). A query
 /// outside the documented SELECT form, or on a table the package lacks,
 /// is `ERROR_BAD_QUERY_SYNTAX`.
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiDatabaseOpenViewW(h: u32, sql: u64, out: u64) -> u32 {
     open_view(h, text::wide_in(sql), out)
 }
 
 /// `MsiDatabaseOpenViewA`: [`MsiDatabaseOpenViewW`] with ANSI SQL.
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiDatabaseOpenViewA(h: u32, sql: u64, out: u64) -> u32 {
     open_view(h, text::ansi_in(sql), out)
 }
@@ -546,7 +604,6 @@ fn set_state(h: u32, state: ViewState) {
 /// be closed first: `ERROR_FUNCTION_FAILED` (Learn's rule; the code
 /// inferred). A stream field as a value is `ERROR_FUNCTION_FAILED`
 /// (inferred).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiViewExecute(h: u32, record: u32) -> u32 {
     let Some((package, id, markers, state)) = view_of(h) else { return ERROR_INVALID_HANDLE };
     if let ViewState::Executed { total, next } = state
@@ -634,7 +691,6 @@ fn decode_row(package: u64, bytes: &[u8], count: u32) -> Option<Record> {
 /// of the next row; `ERROR_NO_MORE_ITEMS` after the last, and
 /// `ERROR_FUNCTION_FAILED` before `MsiViewExecute` (Learn). Rows come one
 /// per host call.
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiViewFetch(h: u32, out: u64) -> u32 {
     let Some((package, id, _, state)) = view_of(h) else { return ERROR_INVALID_HANDLE };
     if out == 0 {
@@ -670,7 +726,6 @@ pub extern "system" fn MsiViewFetch(h: u32, out: u64) -> u32 {
 
 /// `UINT MsiViewClose(MSIHANDLE hView)`: releases the result set; the view
 /// can execute again (Learn). A view not executed closes too (inferred).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiViewClose(h: u32) -> u32 {
     if view_of(h).is_none() {
         return ERROR_INVALID_HANDLE;
@@ -713,7 +768,6 @@ fn type_text(c: &ColumnRecord) -> Option<Wide> {
 /// `UINT MsiViewGetColumnInfo(MSIHANDLE hView, MSICOLINFO eColumnInfo,
 /// MSIHANDLE *phRecord)`: a record of the selected columns' names or type
 /// texts (Learn).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiViewGetColumnInfo(h: u32, info: u32, out: u64) -> u32 {
     let built = with(h, |o| {
         let Object::View(v) = o else { return Err(ERROR_INVALID_HANDLE) };
@@ -747,7 +801,6 @@ pub extern "system" fn MsiViewGetColumnInfo(h: u32, info: u32, out: u64) -> u32 
 
 /// `MSIHANDLE MsiCreateRecord(UINT cParams)`: a record of `cParams` null
 /// fields, field 0 included; 0 past 65535 fields (Learn) or with no room.
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiCreateRecord(count: u32) -> u32 {
     if count > MAX_FIELDS {
         return 0;
@@ -760,14 +813,12 @@ pub extern "system" fn MsiCreateRecord(count: u32) -> u32 {
 
 /// `UINT MsiRecordGetFieldCount(MSIHANDLE hRecord)`: the count, or
 /// `(UINT)-1` for a handle that is not a record (Learn).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiRecordGetFieldCount(h: u32) -> u32 {
     with_record(h, |r| r.fields.len() as u32 - 1).unwrap_or(u32::MAX)
 }
 
 /// `BOOL MsiRecordIsNull(MSIHANDLE hRecord, UINT iField)`: TRUE for a
 /// null field or one past the count, FALSE for a bad handle (Learn).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiRecordIsNull(h: u32, field: u32) -> u32 {
     with_record(h, |r| u32::from(matches!(r.fields.get(field as usize), None | Some(Field::Null)))).unwrap_or(0)
 }
@@ -796,7 +847,6 @@ fn parse_int(w: &[u16]) -> Option<i32> {
 
 /// `int MsiRecordGetInteger(MSIHANDLE hRecord, UINT iField)`: the integer,
 /// a string field's integer value, else `MSI_NULL_INTEGER` (Learn).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiRecordGetInteger(h: u32, field: u32) -> i32 {
     with_record(h, |r| match r.fields.get(field as usize) {
         Some(Field::Int(i)) => *i,
@@ -809,7 +859,6 @@ pub extern "system" fn MsiRecordGetInteger(h: u32, field: u32) -> i32 {
 /// `UINT MsiRecordSetInteger(MSIHANDLE hRecord, UINT iField, int iValue)`:
 /// `MSI_NULL_INTEGER` sets null; a field past the count is
 /// `ERROR_INVALID_PARAMETER` (Learn).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiRecordSetInteger(h: u32, field: u32, value: i32) -> u32 {
     let (r, old) = with_record(h, |r| match r.fields.get_mut(field as usize) {
         Some(f) => {
@@ -855,13 +904,11 @@ fn set_string(h: u32, field: u32, value: u64, ansi: bool) -> u32 {
 
 /// `UINT MsiRecordSetStringW(MSIHANDLE hRecord, UINT iField, LPCWSTR
 /// szValue)`.
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiRecordSetStringW(h: u32, field: u32, value: u64) -> u32 {
     set_string(h, field, value, false)
 }
 
 /// `MsiRecordSetStringA`: [`MsiRecordSetStringW`] with an ANSI string.
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiRecordSetStringA(h: u32, field: u32, value: u64) -> u32 {
     set_string(h, field, value, true)
 }
@@ -882,7 +929,6 @@ fn field_text(h: u32, field: u32) -> Result<Wide, u32> {
 /// `UINT MsiRecordGetStringW(MSIHANDLE hRecord, UINT iField, LPWSTR
 /// szValueBuf, LPDWORD pcchValueBuf)`: Learn's `ERROR_MORE_DATA` protocol
 /// ([`text::out_w`]).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiRecordGetStringW(h: u32, field: u32, buf: u64, count: u64) -> u32 {
     match field_text(h, field) {
         Ok(w) => text::out_w(&w, buf, count),
@@ -892,7 +938,6 @@ pub extern "system" fn MsiRecordGetStringW(h: u32, field: u32, buf: u64, count: 
 
 /// `MsiRecordGetStringA`: [`MsiRecordGetStringW`] in ANSI, counted in
 /// bytes.
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiRecordGetStringA(h: u32, field: u32, buf: u64, count: u64) -> u32 {
     match field_text(h, field) {
         Ok(w) => text::out_a(&w, buf, count),
@@ -909,7 +954,6 @@ fn stream_size(package: u64, name: &[u8]) -> Option<u64> {
 /// `UINT MsiRecordDataSize(MSIHANDLE hRecord, UINT iField)`: 0 for null,
 /// `sizeof(int)` for an integer, a string's length in characters, a
 /// stream's size in bytes; 0 for a bad handle (Learn).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiRecordDataSize(h: u32, field: u32) -> u32 {
     let found = with_record(h, |r| match r.fields.get(field as usize) {
         None | Some(Field::Null) => Ok(0),
@@ -936,7 +980,6 @@ pub extern "system" fn MsiRecordDataSize(h: u32, field: u32) -> u32 {
 /// stream, at most `*pcbDataBuf`, their count back; with none, the bytes
 /// left (Learn). A field that is not a stream is `ERROR_INVALID_DATATYPE`
 /// (inferred).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiRecordReadStream(h: u32, field: u32, buf: u64, count: u64) -> u32 {
     if count == 0 {
         return ERROR_INVALID_PARAMETER;
@@ -988,7 +1031,6 @@ pub extern "system" fn MsiRecordReadStream(h: u32, field: u32, buf: u64, count: 
 }
 
 /// `UINT MsiRecordClearData(MSIHANDLE hRecord)`: every field null (Learn).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiRecordClearData(h: u32) -> u32 {
     let cleared = with_record(h, |r| {
         let mut packages: Vec<u64, ProcessHeap> = Vec::new_in(ProcessHeap::new());
@@ -1044,21 +1086,18 @@ fn get_summary(h: u32, path: Option<Option<Wide>>, out: u64) -> u32 {
 /// szDatabasePath, UINT uiUpdateCount, MSIHANDLE *phSummaryInfo)`: the
 /// database's, or with `hDatabase` 0 the package at the path's (Learn).
 /// The update count is accepted; no property can be set (D890).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiGetSummaryInformationW(h: u32, path: u64, _updates: u32, out: u64) -> u32 {
     get_summary(h, (h == 0).then(|| text::wide_in(path)), out)
 }
 
 /// `MsiGetSummaryInformationA`: [`MsiGetSummaryInformationW`] with an ANSI
 /// path.
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiGetSummaryInformationA(h: u32, path: u64, _updates: u32, out: u64) -> u32 {
     get_summary(h, (h == 0).then(|| text::ansi_in(path)), out)
 }
 
 /// `UINT MsiSummaryInfoGetPropertyCount(MSIHANDLE hSummaryInfo, PUINT
 /// puiPropertyCount)`.
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiSummaryInfoGetPropertyCount(h: u32, out: u64) -> u32 {
     let count = with(h, |o| match o {
         Object::Summary { answer } => SummaryHeader::read_from(answer).map(|s| s.count),
@@ -1155,7 +1194,6 @@ fn summary_property(h: u32, pid: u32, o: PropertyOut, ansi: bool) -> u32 {
 /// LPDWORD pcchValueBuf)`: the property's type and value, `VT_EMPTY` for
 /// one the package lacks; a property id past 19 is
 /// `ERROR_UNKNOWN_PROPERTY` (Learn).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiSummaryInfoGetPropertyW(
     h: u32,
     pid: u32,
@@ -1169,7 +1207,6 @@ pub extern "system" fn MsiSummaryInfoGetPropertyW(
 }
 
 /// `MsiSummaryInfoGetPropertyA`: [`MsiSummaryInfoGetPropertyW`] in ANSI.
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiSummaryInfoGetPropertyA(
     h: u32,
     pid: u32,

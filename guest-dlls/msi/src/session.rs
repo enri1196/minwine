@@ -74,13 +74,11 @@ fn get_property(h: u32, name: Option<Wide>, buf: u64, count: u64, ansi: bool) ->
 /// `UINT MsiGetPropertyW(MSIHANDLE hInstall, LPCWSTR szName, LPWSTR
 /// szValueBuf, LPDWORD pcchValueBuf)`: the property's value, empty when it
 /// is not set, with the `ERROR_MORE_DATA` protocol (Learn).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiGetPropertyW(h: u32, name: u64, buf: u64, count: u64) -> u32 {
     get_property(h, text::wide_in(name), buf, count, false)
 }
 
 /// `MsiGetPropertyA`: [`MsiGetPropertyW`] with ANSI strings.
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiGetPropertyA(h: u32, name: u64, buf: u64, count: u64) -> u32 {
     get_property(h, text::ansi_in(name), buf, count, true)
 }
@@ -106,13 +104,11 @@ fn set_property(h: u32, name: Option<Wide>, value: Option<Wide>) -> u32 {
 
 /// `UINT MsiSetPropertyW(MSIHANDLE hInstall, LPCWSTR szName, LPCWSTR
 /// szValue)`: set the property; an empty or NULL value removes it (Learn).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiSetPropertyW(h: u32, name: u64, value: u64) -> u32 {
     set_property(h, text::wide_in(name), text::wide_in(value))
 }
 
 /// `MsiSetPropertyA`: [`MsiSetPropertyW`] with ANSI strings.
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiSetPropertyA(h: u32, name: u64, value: u64) -> u32 {
     set_property(h, text::ansi_in(name), text::ansi_in(value))
 }
@@ -120,7 +116,6 @@ pub extern "system" fn MsiSetPropertyA(h: u32, name: u64, value: u64) -> u32 {
 /// `MSIHANDLE MsiGetActiveDatabase(MSIHANDLE hInstall)`: a read-only
 /// database handle over the session's package; 0 for a handle that is not
 /// a session (Learn).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiGetActiveDatabase(h: u32) -> u32 {
     let package = with(h, |o| match o {
         Object::Session { package, .. } => Some(*package),
@@ -138,7 +133,6 @@ pub extern "system" fn MsiGetActiveDatabase(h: u32) -> u32 {
 /// commit; rollback is enabled; logging is reported off (inferred: the
 /// log belongs to the install, not the action). Maintenance is "the
 /// product is installed".
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiGetMode(h: u32, mode: u32) -> u32 {
     with_state(h, |s| match mode {
         // MSIRUNMODE_MAINTENANCE.
@@ -154,7 +148,6 @@ pub extern "system" fn MsiGetMode(h: u32, mode: u32) -> u32 {
 
 /// `LANGID MsiGetLanguage(MSIHANDLE hInstall)`: `ProductLanguage`; 0 for a
 /// handle that is not a session (Learn).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiGetLanguage(h: u32) -> u16 {
     with_state(h, |s| s.get("ProductLanguage").parse::<u16>().unwrap_or(0)).unwrap_or(0)
 }
@@ -241,13 +234,11 @@ fn format_record(h: u32, record: u32, buf: u64, count: u64, ansi: bool) -> u32 {
 
 /// `UINT MsiFormatRecordW(MSIHANDLE hInstall, MSIHANDLE hRecord, LPWSTR
 /// szResultBuf, LPDWORD pcchResultBuf)` (Learn).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiFormatRecordW(h: u32, record: u32, buf: u64, count: u64) -> u32 {
     format_record(h, record, buf, count, false)
 }
 
 /// `MsiFormatRecordA`: [`MsiFormatRecordW`] with an ANSI result.
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiFormatRecordA(h: u32, record: u32, buf: u64, count: u64) -> u32 {
     format_record(h, record, buf, count, true)
 }
@@ -256,7 +247,6 @@ pub extern "system" fn MsiFormatRecordA(h: u32, record: u32, buf: u64, count: u6
 /// MSIHANDLE hRecord)`: the formatted record goes to the install's log,
 /// and the answer is 0, no action taken: under minwine no UI answers
 /// (D896, inferred). -1 for a handle that is not a session (Learn).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiProcessMessage(h: u32, _kind: u32, record: u32) -> i32 {
     if with_state(h, |_| ()).is_none() {
         return -1;
@@ -286,13 +276,11 @@ fn evaluate(h: u32, condition: Option<Wide>) -> u32 {
 /// `MSICONDITION MsiEvaluateConditionW(MSIHANDLE hInstall, LPCWSTR
 /// szCondition)`: NONE for an empty condition, ERROR for a bad one or a
 /// handle that is not a session (Learn).
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiEvaluateConditionW(h: u32, condition: u64) -> u32 {
     evaluate(h, text::wide_in(condition))
 }
 
 /// `MsiEvaluateConditionA`: [`MsiEvaluateConditionW`] with ANSI text.
-#[unsafe(no_mangle)]
 pub extern "system" fn MsiEvaluateConditionA(h: u32, condition: u64) -> u32 {
     evaluate(h, text::ansi_in(condition))
 }
