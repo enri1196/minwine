@@ -43,3 +43,8 @@ its run id, with the workflow's own SHA256SUMS lines for those files.
   deferred EXE is waited for. The `deferout` install printed its log lines,
   because the checker expected 0 where Windows returns 1603 (error 2762);
   those lines carry Windows Installer's own process and thread numbers.
+- `run-49822832112/` (db8a8da): installer slice 4c with the engine change
+  (D900, D901). All 52 checks pass on Windows Server 2025, exit 0: the
+  probe's observations, now checks, hold. `MsiFormatRecord` returns 6
+  (`ERROR_INVALID_HANDLE`) in every in-script action, the code D901 had
+  inferred and minwine returns. This is the native run that closes slice 4c.

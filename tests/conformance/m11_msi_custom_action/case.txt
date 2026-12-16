@@ -15,7 +15,8 @@
 # actions, run from the install script, and their sessions. Native
 # evidence: docs/m11-evidence/msi-custom-action/run-49793174197 (all 22
 # checks pass on Windows Server 2025; D899 from runs 49785920533 and
-# 49789757277) and run-49816191734 (slice 4c's probe, D901). No golden:
+# 49789757277), run-49816191734 (slice 4c's probe, D901) and
+# run-49822832112 (all 52 checks pass, closing 4c). No golden:
 # Wine was not run as the oracle.
 exe = m11_msi_custom_action.exe
 files = m11_msi_ca_exe.exe

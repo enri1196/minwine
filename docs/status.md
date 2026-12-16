@@ -1233,7 +1233,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `MsiSetProperty` fails there. `ERROR_NO_MORE_ITEMS` ends the script, and
   an asynchronous deferred EXE is waited for when it ends. `UserSID` is a
   system property in every session. Native run 49816191734 settled what
-  Learn does not say; case `m11_msi_custom_action` checks it under minwine.
+  Learn does not say, and run 49822832112 passes all 52 checks of case
+  `m11_msi_custom_action`, which checks the same under minwine.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

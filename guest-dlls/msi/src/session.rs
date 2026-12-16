@@ -257,8 +257,8 @@ fn format_record(h: u32, record: u32, buf: u64, count: u64, ansi: bool) -> u32 {
     if buf != 0 && count == 0 {
         return ERROR_INVALID_PARAMETER;
     }
-    // In an in-script action's session Windows gave nothing back (run
-    // 49816191734); the error is inferred (D901).
+    // In an in-script action's session Windows gives nothing back and
+    // returns 6 (runs 49816191734 and 49822832112, D901).
     if with_state(h, |s| s.deferred.is_some()) == Some(true) {
         return ERROR_INVALID_HANDLE;
     }
