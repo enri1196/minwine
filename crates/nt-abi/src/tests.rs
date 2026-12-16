@@ -753,13 +753,15 @@ mod local_calls {
             local::decode(&c, &m),
             Ok(LocalRequest::LoadDll {
                 search_flags: None,
+                dll_path: None,
                 characteristics: 0,
                 name: wide("ntdll.dll"),
                 handle_out: GuestPtr::new(OUT)
             })
         );
-        // DllPath with bit 0 carries LOAD_LIBRARY_SEARCH_* flags; a search
-        // path pointer is ignored. DllCharacteristics is read when given.
+        // DllPath with bit 0 carries LOAD_LIBRARY_SEARCH_* flags; any other
+        // pointer is a NUL-terminated search path (D908). DllCharacteristics
+        // is read when given.
         let characteristics = field!(SLOTS, Slots.arg).cast::<u32>();
         m.write_pod(characteristics, &2).unwrap();
         let c = RawCall::new(Sysno::LdrLoadDll, &[0x801, characteristics.addr(), NAME, OUT]);
@@ -767,8 +769,17 @@ mod local_calls {
             local::decode(&c, &m),
             Ok(LocalRequest::LoadDll { search_flags: Some(0x800), characteristics: 2, .. })
         ));
-        let c = RawCall::new(Sysno::LdrLoadDll, &[NAME, 0, NAME, OUT]);
-        assert!(matches!(local::decode(&c, &m), Ok(LocalRequest::LoadDll { search_flags: None, .. })));
+        let c = RawCall::new(Sysno::LdrLoadDll, &[NAME + 16, 0, NAME, OUT]);
+        match local::decode(&c, &m) {
+            Ok(LocalRequest::LoadDll { search_flags: None, dll_path: Some(p), .. }) => assert_eq!(p, wide("ntdll.dll")),
+            r => panic!("{r:?}"),
+        }
+        // An unreadable search path faults; one with no NUL within the
+        // limit is too long.
+        let c = RawCall::new(Sysno::LdrLoadDll, &[0xdead_0000, 0, NAME, OUT]);
+        assert_eq!(local::decode(&c, &m), Err(NtStatus::ACCESS_VIOLATION), "unreadable DllPath");
+        assert_eq!(local::read_wide_terminated(&m, NAME + 16, 3), Err(NtStatus::NAME_TOO_LONG));
+        assert_eq!(local::read_wide_terminated(&m, NAME + 16, 9), Ok(wide("ntdll.dll")));
         let c = RawCall::new(Sysno::LdrLoadDll, &[0, 0xdead_0000, NAME, OUT]);
         assert_eq!(local::decode(&c, &m), Err(NtStatus::ACCESS_VIOLATION), "unreadable DllCharacteristics");
         let c = RawCall::new(Sysno::LdrGetDllHandle, &[1, 0, NAME, OUT]);

@@ -205,3 +205,137 @@ _Mbrtowc
 ?getloc@ios_base@std@@QEBA?AVlocale@2@XZ
 ?setprecision@std@@YA?AU?$_Smanip@_J@1@_J@Z
 ?setiosflags@std@@YA?AU?$_Smanip@H@1@H@Z
+
+; D906: Clair Obscur: Expedition 33's msvcp140 imports: the wchar_t streams,
+; codecvt<wchar_t>, istream extractors, exception_ptr, locale building,
+; _Locinfo and collation, the at-thread-exit and once helpers, and the
+; vftables programs name as data (DATA).
+??0?$basic_ios@_WU?$char_traits@_W@std@@@std@@IEAA@XZ
+??0?$basic_ostream@_WU?$char_traits@_W@std@@@std@@QEAA@PEAV?$basic_streambuf@_WU?$char_traits@_W@std@@@1@_N@Z
+??0?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@IEAA@XZ
+??0?$codecvt@_WDU_Mbstatet@@@std@@QEAA@_K@Z
+??1?$basic_ios@_WU?$char_traits@_W@std@@@std@@UEAA@XZ
+??1?$basic_ostream@_WU?$char_traits@_W@std@@@std@@UEAA@XZ
+??1?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@UEAA@XZ
+??1?$codecvt@_WDU_Mbstatet@@@std@@MEAA@XZ
+??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAF@Z
+??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAG@Z
+??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAH@Z
+??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAI@Z
+??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEA_K@Z
+??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAM@Z
+??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEA_N@Z
+??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAV01@AEAV01@@Z@Z
+??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAVios_base@1@AEAV21@@Z@Z
+??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@PEBX@Z
+??_7?$basic_ios@DU?$char_traits@D@std@@@std@@6B@  DATA
+??_7?$basic_iostream@DU?$char_traits@D@std@@@std@@6B@  DATA
+??_7?$basic_istream@DU?$char_traits@D@std@@@std@@6B@  DATA
+??_7?$basic_ostream@DU?$char_traits@D@std@@@std@@6B@  DATA
+??_7?$basic_streambuf@DU?$char_traits@D@std@@@std@@6B@  DATA
+??_7?$ctype@D@std@@6B@  DATA
+??_7_Facet_base@std@@6B@  DATA
+??_7ios_base@std@@6B@  DATA
+??7ios_base@std@@QEBA_NXZ
+_Cnd_register_at_thread_exit
+_Cnd_unregister_at_thread_exit
+??_D?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAXXZ
+?do_narrow@?$ctype@D@std@@MEBADDD@Z
+?do_narrow@?$ctype@D@std@@MEBAPEBDPEBD0DPEAD@Z
+?do_tolower@?$ctype@D@std@@MEBADD@Z
+?do_tolower@?$ctype@D@std@@MEBAPEBDPEADPEBD@Z
+?do_toupper@?$ctype@D@std@@MEBADD@Z
+?do_toupper@?$ctype@D@std@@MEBAPEBDPEADPEBD@Z
+?do_widen@?$ctype@D@std@@MEBADD@Z
+?do_widen@?$ctype@D@std@@MEBAPEBDPEBD0PEAD@Z
+?__ExceptionPtrAssign@@YAXPEAXPEBX@Z
+?__ExceptionPtrCopyException@@YAXPEAXPEBX1@Z
+?__ExceptionPtrCopy@@YAXPEAXPEBX@Z
+?__ExceptionPtrCreate@@YAXPEAX@Z
+?__ExceptionPtrCurrentException@@YAXPEAX@Z
+?__ExceptionPtrDestroy@@YAXPEAX@Z
+?__ExceptionPtrRethrow@@YAXPEBX@Z
+?__ExceptionPtrToBool@@YA_NPEBX@Z
+?_Execute_once@std@@YAHAEAUonce_flag@1@P6AHPEAX1PEAPEAX@Z1@Z
+?flush@?$basic_ostream@_WU?$char_traits@_W@std@@@std@@QEAAAEAV12@XZ
+?_Getcoll@_Locinfo@std@@QEBA?AU_Collvec@@XZ
+_Getctype
+?getline@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEAD_J@Z
+?imbue@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAAXAEBVlocale@2@@Z
+?in@?$codecvt@_WDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEBD1AEAPEBDPEA_W3AEAPEA_W@Z
+?_Ios_base_dtor@ios_base@std@@CAXPEAV12@@Z
+?_Locimp_Addfac@_Locimp@locale@std@@CAXPEAV123@PEAVfacet@23@_K@Z
+?_Locinfo_ctor@_Locinfo@std@@SAXPEAV12@PEBD@Z
+?_Locinfo_dtor@_Locinfo@std@@SAXPEAV12@@Z
+?_Lock@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@UEAAXXZ
+_Lock_shared_ptr_spin_lock
+?_New_Locimp@_Locimp@locale@std@@CAPEAV123@AEBV123@@Z
+?_Osfx@?$basic_ostream@_WU?$char_traits@_W@std@@@std@@QEAAXXZ
+?overflow@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHH@Z
+?_Pninc@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@IEAAPEA_WXZ
+?_Rethrow_future_exception@std@@YAXVexception_ptr@1@@Z
+?seekp@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@V?$fpos@U_Mbstatet@@@2@@Z
+?setbuf@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAAPEAV12@PEA_W_J@Z
+?setstate@?$basic_ios@_WU?$char_traits@_W@std@@@std@@QEAAXH_N@Z
+?sgetn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAA_JPEAD_J@Z
+?showmanyc@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAA_JXZ
+?sputc@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@QEAAG_W@Z
+?sputn@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@QEAA_JPEB_W_J@Z
+_Strcoll
+_Strxfrm
+?swap@?$basic_iostream@DU?$char_traits@D@std@@@std@@IEAAXAEAV12@@Z
+?swap@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXAEAV12@@Z
+?sync@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAAHXZ
+?tellp@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAA?AV?$fpos@U_Mbstatet@@@2@XZ
+?_Throw_future_error@std@@YAXAEBVerror_code@1@@Z
+?uflow@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAAGXZ
+?_Unlock@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@UEAAXXZ
+_Unlock_shared_ptr_spin_lock
+?_XGetLastError@std@@YAXXZ
+?_Xregex_error@std@@YAXW4error_type@regex_constants@1@@Z
+?xsgetn@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAA_JPEA_W_J@Z
+?xsputn@?$basic_streambuf@_WU?$char_traits@_W@std@@@std@@MEAA_JPEB_W_J@Z
+
+; D911: Clair Obscur: Expedition 33's second msvcp140 list: the Concurrency
+; task helpers and chores, the ymath.h helpers, basic_ios and ios_base::Init
+; members, codecvt<wchar_t> and ctype<char> members, the heap mutex and
+; condition variable, _Thrd_start and _Thrd_hardware_concurrency.
+??0?$basic_ios@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@@Z
+??0Init@ios_base@std@@QEAA@XZ
+??0task_continuation_context@Concurrency@@AEAA@XZ
+??1Init@ios_base@std@@QEAA@XZ
+?_Addfac@_Locimp@locale@std@@AEAAXPEAVfacet@23@_K@Z
+?_CallInContext@_ContextCallback@details@Concurrency@@QEBAXV?$function@$$A6AXXZ@std@@_N@Z
+?_Capture@_ContextCallback@details@Concurrency@@AEAAXXZ
+_Cnd_destroy
+_Cnd_init
+?copyfmt@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAAEAV12@AEBV12@@Z
+_Cosh
+_Dtest
+_Exp
+_FCosh
+_FDtest
+_FExp
+_FSinh
+?_Getcat@?$codecvt@_WDU_Mbstatet@@@std@@SA_KPEAPEBVfacet@locale@2@PEBV42@@Z
+?GetCurrentThreadId@platform@details@Concurrency@@YAJXZ
+?_LogCancelTask@_TaskEventLogger@details@Concurrency@@QEAAXXZ
+?_LogScheduleTask@_TaskEventLogger@details@Concurrency@@QEAAX_N@Z
+?_LogTaskCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ
+?_LogTaskExecutionCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ
+?_LogWorkItemCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ
+?_LogWorkItemStarted@_TaskEventLogger@details@Concurrency@@QEAAXXZ
+_Mtx_destroy
+_Mtx_init
+?out@?$codecvt@_WDU_Mbstatet@@@std@@QEBAHAEAU_Mbstatet@@PEB_W1AEAPEB_WPEAD3AEAPEAD@Z
+?rdbuf@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAPEAV?$basic_streambuf@DU?$char_traits@D@std@@@2@PEAV32@@Z
+?_Release_chore@details@Concurrency@@YAXPEAU_Threadpool_chore@12@@Z
+?ReportUnhandledError@_ExceptionHolder@details@Concurrency@@AEAAXXZ
+?_ReportUnobservedException@details@Concurrency@@YAXXZ
+?_Reset@_ContextCallback@details@Concurrency@@AEAAXXZ
+?_Schedule_chore@details@Concurrency@@YAHPEAU_Threadpool_chore@12@@Z
+_Sinh
+_Thrd_hardware_concurrency
+_Thrd_start
+?widen@?$ctype@D@std@@QEBADD@Z
+?_Xoverflow_error@std@@YAXPEBD@Z

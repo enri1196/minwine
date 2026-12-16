@@ -72,6 +72,8 @@ guest_common::imports! {
     fn NtFlushInstructionCache(process: u64, base: u64, length: u64) -> u32;
     fn NtGetTickCount() -> u32;
     fn LdrLoadDll(path: u64, chars: u64, name: u64, handle: u64) -> u32;
+    fn LdrSetDllDirectory(dir: u64) -> u32;
+    fn LdrGetDllDirectory(dir: u64) -> u32;
     fn LdrUnloadDll(handle: u64) -> u32;
     fn LdrGetDllHandle(path: u64, chars: u64, name: u64, handle: u64) -> u32;
     fn LdrGetProcedureAddress(module: u64, name: u64, ordinal: u32, address: u64) -> u32;
@@ -161,6 +163,12 @@ guest_common::imports! {
     fn NtAdjustPrivilegesToken(token: u64, disable_all: u8, new_state: u64, length: u32, previous: u64, ret: u64) -> u32;
     fn NtQueryInformationThread(thread: u64, class: u32, info: u64, length: u32, ret: u64) -> u32;
     fn NtSetInformationThread(thread: u64, class: u32, info: u64, length: u32) -> u32;
+    fn NtIsProcessInJob(process: u64, job: u64) -> u32;
+    fn NtOpenThreadToken(thread: u64, access: u32, as_self: u8, token: u64) -> u32;
+    fn NtImpersonateThread(server: u64, client: u64, qos: u64) -> u32;
+    fn NtAccessCheck(sd: u64, token: u64, desired: u32, mapping: u64, privileges: u64, length: u64, granted: u64, status: u64) -> u32;
+    fn NtQuerySecurityObject(handle: u64, info: u32, sd: u64, length: u32, needed: u64) -> u32;
+    fn NtQueryEvent(handle: u64, class: u32, info: u64, length: u32, ret: u64) -> u32;
     fn RtlExitUserThread(status: u32) -> ();
     fn RtlAcquireSRWLockExclusive(lock: u64) -> ();
     fn RtlReleaseSRWLockExclusive(lock: u64) -> ();

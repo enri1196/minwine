@@ -1,0 +1,8 @@
+; vcruntime140's telemetry hooks for m11_ucrt_cxx_gaps.cpp (D913), and the
+; `__std_terminate` clang names where an exception must not leave a cleanup
+; (minwine's ucrtbase does not export it).
+LIBRARY vcruntime140.dll
+EXPORTS
+__telemetry_main_invoke_trigger
+__telemetry_main_return_trigger
+__std_terminate

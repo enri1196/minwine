@@ -13,7 +13,9 @@
 //! - [`text`]: `inet_addr`, `inet_ntoa`, `inet_pton`, `inet_ntop`;
 //! - [`startup`]: `WSAStartup`'s negotiation and `WSADATA` (item 9);
 //! - [`poll`]: `select`'s and `WSAPoll`'s flags (items 5 and 6);
-//! - [`events`]: `WSAEventSelect`'s network event record (item 7).
+//! - [`events`]: `WSAEventSelect`'s network event record (item 7);
+//! - [`overlapped`]: `WSARecv`'s and `WSASend`'s flags, buffer arrays and
+//!   overlapped completion values (D914).
 #![no_std]
 
 #[cfg(test)]
@@ -21,6 +23,7 @@ extern crate std;
 
 pub mod error;
 pub mod events;
+pub mod overlapped;
 pub mod poll;
 pub mod proto;
 pub mod startup;

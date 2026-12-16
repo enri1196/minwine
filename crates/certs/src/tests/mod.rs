@@ -14,6 +14,7 @@ use crate::asn1::{days_from_civil, tag};
 use crate::crypto::{Crypto, Curve, Digest, HashAlg, Hasher, PublicKey};
 use crate::oid;
 
+mod chains;
 mod fixtures;
 mod real;
 mod synthetic;

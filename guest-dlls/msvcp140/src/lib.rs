@@ -12,6 +12,11 @@
 //! - [`except`]: the exceptions we throw and their categories;
 //! - [`lock`]: `_Lockit`; [`thread`]: the `xthreads.h` helpers;
 //!   [`fiopen`]: `_Fiopen`;
+//! - [`wstream`]: the `wchar_t` streambuf, ios and ostream, and
+//!   [`wcodecvt`]: `codecvt<wchar_t, char, _Mbstatet>` (D906);
+//! - [`exptr`]: `exception_ptr` (D906);
+//! - [`ppl`]: the Concurrency runtime's chores and task helpers, and
+//!   [`xmath`]: the `ymath.h` helpers (D911);
 //! - [`ptr`]: the vftables and ThrowInfo graphs in `global_asm!`.
 //!
 //! Number conversion is `crt::iostream`, the error texts `crt::syserr`.
@@ -19,6 +24,7 @@
 #![no_std]
 
 pub mod except;
+pub mod exptr;
 pub mod fiopen;
 #[allow(non_snake_case)]
 mod imports;
@@ -29,6 +35,7 @@ pub mod locale;
 pub mod locinfo;
 pub mod lock;
 pub mod ostream;
+pub mod ppl;
 mod ptr;
 pub mod random;
 pub mod stdstream;
@@ -36,6 +43,10 @@ pub mod stdstream;
 pub mod streambuf;
 pub mod thread;
 pub mod timeput;
+pub mod wcodecvt;
+#[allow(non_snake_case)]
+pub mod wstream;
+pub mod xmath;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));

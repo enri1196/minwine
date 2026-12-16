@@ -748,7 +748,7 @@ pub fn guest_unsafe(root: &Path) -> Vec<String> {
 /// Each guest DLL's preferred base (`docs/abi.md`) and the DLLs it may
 /// import from (the import direction of D103; vcruntime140 per D164). A
 /// new guest DLL must be added here.
-const GUEST_DLLS: [(&str, u64, &[&str]); 69] = [
+const GUEST_DLLS: [(&str, u64, &[&str]); 71] = [
     ("ntdll.dll", 0x3ff8_0000_0000, &[]),
     ("kernelbase.dll", 0x3ff8_0100_0000, &["ntdll.dll"]),
     ("kernel32.dll", 0x3ff8_0200_0000, &["ntdll.dll", "kernelbase.dll"]),
@@ -756,7 +756,7 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 69] = [
     ("vcruntime140.dll", 0x3ff8_0400_0000, &["ntdll.dll", "ucrtbase.dll"]),
     ("msvcrt.dll", 0x3ff8_0500_0000, &["ntdll.dll", "kernelbase.dll"]),
     ("vcruntime140_1.dll", 0x3ff8_0600_0000, &["ntdll.dll", "vcruntime140.dll"]),
-    ("msvcp140.dll", 0x3ff8_0700_0000, &["ntdll.dll", "ucrtbase.dll", "vcruntime140.dll"]),
+    ("msvcp140.dll", 0x3ff8_0700_0000, &["ntdll.dll", "kernelbase.dll", "ucrtbase.dll", "vcruntime140.dll"]),
     ("user32.dll", 0x3ff8_0800_0000, &["ntdll.dll", "kernelbase.dll"]),
     ("advapi32.dll", 0x3ff8_0900_0000, &["ntdll.dll", "kernelbase.dll", "bcryptprimitives.dll"]),
     ("combase.dll", 0x3ff8_0a00_0000, &["ntdll.dll", "kernelbase.dll"]),
@@ -808,7 +808,7 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 69] = [
     ("wsock32.dll", 0x3ff8_3400_0000, &["ws2_32.dll"]),
     ("d3dcompiler_47.dll", 0x3ff8_3500_0000, &["ntdll.dll"]),
     ("rpcrt4.dll", 0x3ff8_3600_0000, &["bcryptprimitives.dll"]),
-    ("iphlpapi.dll", 0x3ff8_3700_0000, &[]),
+    ("iphlpapi.dll", 0x3ff8_3700_0000, &["ntdll.dll"]),
     ("dsound.dll", 0x3ff8_3800_0000, &["ntdll.dll", "kernelbase.dll"]),
     ("psapi.dll", 0x3ff8_3900_0000, &["kernelbase.dll"]),
     ("atiadlxx.dll", 0x3ff8_3a00_0000, &["ntdll.dll", "user32.dll"]),
@@ -822,6 +822,8 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 69] = [
     ("cryptsp.dll", 0x3ff8_4200_0000, &[]),
     ("imagehlp.dll", 0x3ff8_4300_0000, &["kernelbase.dll"]),
     ("msi.dll", 0x3ff8_4400_0000, &["ntdll.dll", "kernelbase.dll"]),
+    ("msvcp140_2.dll", 0x3ff8_4500_0000, &[]),
+    ("ncrypt.dll", 0x3ff8_4600_0000, &[]),
 ];
 
 /// After `guest-dlls` is built: each DLL imports only from the DLLs

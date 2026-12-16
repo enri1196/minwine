@@ -35,3 +35,4 @@ SHGetSpecialFolderPathW
 SHSetKnownFolderPath
 ShellExecuteA
 ShellExecuteW
+ShellExecuteExW

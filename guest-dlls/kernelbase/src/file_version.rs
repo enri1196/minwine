@@ -14,12 +14,30 @@ pub(crate) fn read_whole(name: u64, flags: u32) -> Option<Vec<u8, ProcessHeap>> 
 }
 
 /// The file `name` names, opened for reading (`f` gets its handle), or
-/// `None` with the error set.
-fn with_file<T>(name: u64, flags: u32, f: impl FnOnce(u64) -> Option<T>) -> Option<T> {
+/// `None` with the error set. With `search`, a bare name (no `\`, `/` or
+/// drive) is looked for in the standard search order and is
+/// `ERROR_FILE_NOT_FOUND` when no directory has it (D902); any other name,
+/// and every name without `search`, is opened as it is.
+fn with_file<T>(name: u64, flags: u32, search: bool, f: impl FnOnce(u64) -> Option<T>) -> Option<T> {
     if name == 0 || read_u16(name) == 0 || flags & !7 != 0 {
         base::set_error(err::INVALID_PARAMETER);
         return None;
     }
+    let found = if search && rtl::path::is_bare_name(ptr::wide_str(GuestPtr::new(name)).iter()) {
+        let Some(b) = HeapBlock::new(2 * 32800) else {
+            base::set_error(err::NOT_ENOUGH_MEMORY);
+            return None;
+        };
+        let n = crate::fileops::search_standard(name, 32800, b.addr());
+        if n == 0 || n >= 32800 {
+            base::set_error(err::FILE_NOT_FOUND);
+            return None;
+        }
+        Some(b)
+    } else {
+        None
+    };
+    let name = found.as_ref().map_or(name, |b| b.addr());
     let h = file::CreateFileW(name, 0x80000000, 7, 0, 3, 0, 0);
     if h == u64::MAX {
         return None;
@@ -69,7 +87,7 @@ const RESOURCE_MAX: u32 = 256 * 1024 * 1024;
 /// read, for `resource_file::version` to fail on as it fails on the whole
 /// file.
 fn resources(name: u64, flags: u32) -> Option<Vec<u8, ProcessHeap>> {
-    with_file(name, flags, |h| {
+    with_file(name, flags, true, |h| {
         let mut len = 0u64;
         if file::GetFileSizeEx(h, addr_of(&mut len)) == 0 {
             return None;
@@ -116,8 +134,10 @@ fn resources(name: u64, flags: u32) -> Option<Vec<u8, ProcessHeap>> {
 
 /// The file's bytes in a `Vec` of kernelbase's, which `ReadFile` fills in
 /// place and the parsers then borrow (D688 rule 7: no view of guest memory).
+/// No search: `CreateActCtx` (D315) and `GetFileMUIInfo` open the name as
+/// given.
 fn bytes(name: u64, flags: u32) -> Option<Vec<u8, ProcessHeap>> {
-    with_file(name, flags, |h| {
+    with_file(name, flags, false, |h| {
         let mut len = 0u64;
         if file::GetFileSizeEx(h, addr_of(&mut len)) == 0 {
             return None;

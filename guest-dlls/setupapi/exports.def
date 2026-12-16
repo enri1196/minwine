@@ -2,16 +2,26 @@
 ; enumeration DXVK 3.2.1 imports, over minwine's device tree, whose devices
 ; are the monitors (D825; a monitor's EDID is looked up through it), and the
 ; call that frees a set. M11 (D800): a target program's device listing,
-; over the same tree.
+; over the same tree. D907: Clair Obscur's SetupDiGetClassDevsExW,
+; SetupDiGetDevicePropertyW and CM_Get_Device_IDW.
 LIBRARY setupapi.dll
 EXPORTS
+CM_Get_Device_IDW
+; D909: the device id list and device node lookup over the same tree, and
+; the driver store location (no INF is there).
+CM_Get_Device_ID_List_SizeW
+CM_Get_Device_ID_ListW
+CM_Locate_DevNodeW
+SetupGetInfDriverStoreLocationW
 SetupDiDestroyDeviceInfoList
 SetupDiEnumDeviceInfo
 SetupDiEnumDeviceInterfaces
 SetupDiGetClassDevsA
+SetupDiGetClassDevsExW
 SetupDiGetClassDevsW
 SetupDiGetDeviceInstanceIdW
 SetupDiGetDeviceInterfaceDetailW
+SetupDiGetDevicePropertyW
 SetupDiGetDeviceRegistryPropertyA
 SetupDiGetDeviceRegistryPropertyW
 SetupDiOpenDevRegKey

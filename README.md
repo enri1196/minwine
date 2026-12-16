@@ -105,7 +105,10 @@ Adrenalin 26.11.2 and NVIDIA cards as the host driver's version. Values set unde
 prefix replace the class key's values of the same name. With an NVIDIA
 card under NVIDIA's driver, DXVK reports it as NVIDIA (D856). With an
 AMD card, AMD GPU Services finds AMD's D3D12 driver, `amdxc64.dll`, and
-creates its D3D12 device without AMD's extensions (D857). Under `--steam`,
+creates its D3D12 device without AMD's extensions (D857). Vulkan's Win32
+external memory, semaphore and fence handles work over the host driver's
+file descriptors, as NT handles in minwine's handle table, so vkd3d-proton
+can create shared D3D12 heaps and fences within a process (D938). Under `--steam`,
 Microsoft's `mfc140u.dll` comes from the Visual C++ redistributable the
 user's Steam downloaded, unpacked into the prefix's System32; minwine
 never ships or downloads it (D859). kernel32 has the win.ini profile, atom
@@ -131,6 +134,34 @@ run in the installing process (D930, D931); 32-bit ones, such as that
 package's dependency check, wait for WoW64. EXE custom actions run as child
 processes (D932). Deferred, rollback and commit custom actions run from the
 install script with their `CustomActionData` (D934, D935).
+The
+Steam bridge carries Steam Cloud (ISteamRemoteStorage), lobbies, the
+server browser and the old peer-to-peer networking interface, which
+Clair Obscur: Expedition 33 asks for at start (D915).
+`GetFileVersionInfo*` searches for a bare file name as LoadLibrary does,
+and minwine's `msvcp140_2.dll` carries the Visual C++ runtime's version,
+so a launcher's runtime check by bare name passes (D902). ucrtbase has the
+`/J` startup's `__initialize_lconv_for_unsigned_char` (D903). msvcp140 has the
+wide streams, `exception_ptr`, the istream extractors and the locale
+building Clair Obscur imports (D906), and the Concurrency task runtime's
+thread-pool chores, the `ymath.h` helpers and the rest of the game's
+msvcp140 list (D911), and its other missing Win32
+imports exist: CryptoAPI and certificate stores (D904), certificate
+chains, their base and SSL policies and ncrypt.dll for its msquic.dll
+(D910), user32, gdi32,
+dwmapi and imm32 calls (D905), and kernel32, ole32, shell32, ws2_32,
+vcruntime140, setupapi and iphlpapi calls (D907), ws2_32's `WSARecv` and
+`WSASend`, overlapped ones included, for its msquic.dll (D914), and
+ucrtbase's own C++
+exception functions, name undecorator, `nexttoward` and `tmpfile` with
+vcruntime140's telemetry hooks (D913), and thread impersonation tokens
+with `AccessCheck` and `GetFileSecurityW` for its dbghelp's folder check,
+processor counts, `PathMatchSpecA`, network compartments and setupapi's
+device id lists (D909); its OpenGL `wgl*`
+imports stay absent until Mesa's opengl32 is installed (D546).
+`SetDllDirectory` adds its directory to the DLL search after the
+application directory, for `LoadLibrary`, delay loads and the imports of
+DLLs loaded later, so a plugin's delay-loaded DLL is found there (D908).
 
 The initial directory is the executable's real directory. Built DLLs missing
 from the prefix are copied in; existing ones are kept, so use `--system32`

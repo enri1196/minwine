@@ -1,0 +1,14 @@
+# M11, D909, self-checking (tests/guest-progs/m11_clair_gaps2.c): the
+# second set of kernel32, kernelbase, version, shlwapi, iphlpapi and
+# setupapi functions Clair Obscur: Expedition 33 imports, each through its
+# documented contract: GetMaximumProcessorCount and
+# GetMaximumProcessorGroupCount, version's GetFileVersionInfo(Size)ExW,
+# ImpersonateSelf / OpenThreadToken / AccessCheck over GetFileSecurityW's
+# descriptor / RevertToSelf (the dbghelp folder check), PathMatchSpecA,
+# the thread compartment, CM_Get_Device_ID_List(_Size)W /
+# CM_Locate_DevNodeW / CM_Get_Device_IDW and
+# SetupGetInfDriverStoreLocationW. What D909 infers is printed as
+# "observe" lines for a native run. No golden: Wine lacks several.
+exe = m11_clair_gaps2.exe
+since = M11
+oracle = no

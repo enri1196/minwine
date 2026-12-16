@@ -20,6 +20,9 @@ impl NtStatus {
     /// A notify-change request's changes did not fit: enumerate the
     /// directory (D297).
     pub const NOTIFY_ENUM_DIR: Self = Self(0x0000_010C);
+    /// `NtIsProcessInJob`'s two answers (success statuses, D907).
+    pub const PROCESS_NOT_IN_JOB: Self = Self(0x0000_0123);
+    pub const PROCESS_IN_JOB: Self = Self(0x0000_0124);
     pub const OBJECT_NAME_EXISTS: Self = Self(0x4000_0000);
     /// An image view not at the image's preferred base: the caller applies
     /// the fixups (D445).
@@ -228,6 +231,13 @@ impl NtStatus {
     pub const INVALID_SECURITY_DESCR: Self = Self(0xC000_0079);
     /// An owner the caller may not assign (D844).
     pub const INVALID_OWNER: Self = Self(0xC000_005A);
+    // Thread tokens and access checks (D909).
+    pub const NO_TOKEN: Self = Self(0xC000_007C);
+    pub const NO_IMPERSONATION_TOKEN: Self = Self(0xC000_005C);
+    pub const BAD_IMPERSONATION_LEVEL: Self = Self(0xC000_00A5);
+    pub const CANT_OPEN_ANONYMOUS: Self = Self(0xC000_00A6);
+    pub const BAD_TOKEN_TYPE: Self = Self(0xC000_00A8);
+    pub const GENERIC_NOT_MAPPED: Self = Self(0xC000_00E6);
 
     /// `NT_SUCCESS(status)`: success and informational codes.
     pub const fn is_success(self) -> bool {
@@ -294,6 +304,12 @@ impl NtStatus {
             0xC000_0056 => "STATUS_DELETE_PENDING",
             0xC000_0059 => "STATUS_REVISION_MISMATCH",
             0xC000_005A => "STATUS_INVALID_OWNER",
+            0xC000_005C => "STATUS_NO_IMPERSONATION_TOKEN",
+            0xC000_007C => "STATUS_NO_TOKEN",
+            0xC000_00A5 => "STATUS_BAD_IMPERSONATION_LEVEL",
+            0xC000_00A6 => "STATUS_CANT_OPEN_ANONYMOUS",
+            0xC000_00A8 => "STATUS_BAD_TOKEN_TYPE",
+            0xC000_00E6 => "STATUS_GENERIC_NOT_MAPPED",
             0xC000_0061 => "STATUS_PRIVILEGE_NOT_HELD",
             0xC000_007A => "STATUS_PROCEDURE_NOT_FOUND",
             0xC000_007B => "STATUS_INVALID_IMAGE_FORMAT",

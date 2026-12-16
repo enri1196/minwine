@@ -1,0 +1,18 @@
+# M11, D902, self-checking (tests/guest-progs/m11_file_version_search.c):
+# GetFileVersionInfoSizeW/A, GetFileVersionInfoW and
+# GetFileVersionInfoSizeExW of a bare file name search as LoadLibrary does.
+# System32's msvcp140_2.dll and vcruntime140_1.dll are found by bare name
+# with System32's file version, at least Clair Obscur's bootstrapper floor
+# 14.38.33130 (D855's 14.52.37025.0, msvcp140_2's resource added by D902),
+# and then load; the application directory wins over the current directory;
+# a name found nowhere, and a bare name only a sub directory has, fail with
+# error 2; "sub\<name>" comes from the current directory. Observed on
+# Windows by m11_file_version_search_probe, native run 49818248262
+# (docs/m11-evidence/file-version-search/run-49818248262/). No golden: the
+# probe's answers depend on Windows' own DLLs. Before D902 a bare name was
+# opened in the current directory only.
+exe = m11_file_version_search.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

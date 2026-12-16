@@ -137,3 +137,114 @@ pub extern "system" fn DwmGetColorizationColor(color: u64, opaque: u64) -> u32 {
     ptr::write_u32(opaque, u32::from(o));
     S_OK
 }
+
+// ------------------------------------------------------------ composition timing (D905)
+
+/// `sizeof(DWM_TIMING_INFO)`: dwmapi.h packs it to 1 byte.
+const TIMING_INFO_SIZE: usize = 292;
+
+/// The display's refresh: its rate in hertz (the current mode of the
+/// primary display, 60 when there is none) and the QPC frequency.
+struct Refresh {
+    hz: u32,
+    frequency: u64,
+    now: u64,
+}
+
+impl Refresh {
+    fn now() -> Refresh {
+        let mut dm = nt_types::abi::DevModeW {
+            size: size_of::<nt_types::abi::DevModeW>() as u16,
+            ..nt_types::abi::DevModeW::default()
+        };
+        let hz = if im::EnumDisplaySettingsW(0, u32::MAX, ptr::addr_of(&mut dm)) != 0 && dm.display_frequency > 1 {
+            dm.display_frequency
+        } else {
+            60
+        };
+        let mut frequency = 0i64;
+        im::RtlQueryPerformanceFrequency(ptr::addr_of(&mut frequency));
+        let mut now = 0i64;
+        im::RtlQueryPerformanceCounter(ptr::addr_of(&mut now));
+        Refresh { hz, frequency: (frequency as u64).max(1), now: now as u64 }
+    }
+
+    /// One refresh period in QPC units.
+    fn period(&self) -> u64 {
+        (self.frequency / u64::from(self.hz)).max(1)
+    }
+
+    /// The refreshes counted since QPC 0: minwine's vertical blanks are
+    /// whole periods of the mode's rate from QPC 0 (D905, inferred; the
+    /// host's presentation is not tied to them).
+    fn count(&self) -> u64 {
+        self.now / self.period()
+    }
+}
+
+/// `HRESULT DwmIsCompositionEnabled(BOOL *pfEnabled)`: TRUE, S_OK. Learn:
+/// since Windows 8 composition is always on and cannot be turned off. A
+/// NULL pointer is E_INVALIDARG (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn DwmIsCompositionEnabled(enabled: u64) -> u32 {
+    if enabled == 0 {
+        return E_INVALIDARG;
+    }
+    ptr::write_u32(enabled, 1);
+    S_OK
+}
+
+/// `HRESULT DwmFlush(void)`: S_OK once the next composition pass has
+/// started. minwine has no DWM frame clock: the call waits for the next
+/// vertical blank of [`Refresh::count`]'s model, at most one refresh
+/// period (D905, inferred: Windows' wait when nothing is outstanding is
+/// not observed).
+#[unsafe(no_mangle)]
+pub extern "system" fn DwmFlush() -> u32 {
+    let r = Refresh::now();
+    let next = (r.count() + 1) * r.period();
+    let ticks = next.saturating_sub(r.now);
+    // In 100 ns units, rounded up so the wait never ends before the blank.
+    let interval = (u128::from(ticks) * 10_000_000).div_ceil(u128::from(r.frequency)) as i64;
+    if interval > 0 {
+        let mut relative = -interval;
+        im::NtDelayExecution(0, ptr::addr_of(&mut relative));
+    }
+    S_OK
+}
+
+/// `HRESULT DwmGetCompositionTimingInfo(HWND hwnd, DWM_TIMING_INFO
+/// *pTimingInfo)`. Learn: since Windows 8.1 `hwnd` must be NULL
+/// (E_INVALIDARG otherwise) and the caller sets `cbSize`. A NULL pointer or
+/// a `cbSize` other than the structure's 292 bytes is E_INVALIDARG
+/// (inferred). minwine fills what its model knows (D905): `rateRefresh`
+/// and `rateCompose` (the mode's rate over 1), `qpcRefreshPeriod`,
+/// `qpcVBlank` (the last vertical blank), `cRefresh` (the refreshes since
+/// QPC 0), and `qpcCompose` (the next blank, when the next pass would
+/// start). Every frame and present counter is 0: no DWM frame is counted.
+#[unsafe(no_mangle)]
+pub extern "system" fn DwmGetCompositionTimingInfo(hwnd: u64, info: u64) -> u32 {
+    if hwnd != 0 || info == 0 {
+        return E_INVALIDARG;
+    }
+    if ptr::read_u32(info) as usize != TIMING_INFO_SIZE {
+        return E_INVALIDARG;
+    }
+    let r = Refresh::now();
+    let (period, count) = (r.period(), r.count());
+    let mut b = [0u8; TIMING_INFO_SIZE];
+    let mut put = |at: usize, v: &[u8]| b[at..at + v.len()].copy_from_slice(v);
+    put(0, &(TIMING_INFO_SIZE as u32).to_le_bytes());
+    // rateRefresh, qpcRefreshPeriod, rateCompose.
+    put(4, &r.hz.to_le_bytes());
+    put(8, &1u32.to_le_bytes());
+    put(12, &period.to_le_bytes());
+    put(20, &r.hz.to_le_bytes());
+    put(24, &1u32.to_le_bytes());
+    // qpcVBlank, cRefresh, then (after cDXRefresh) qpcCompose.
+    put(28, &(count * period).to_le_bytes());
+    put(36, &count.to_le_bytes());
+    put(48, &((count + 1) * period).to_le_bytes());
+    ptr::write_bytes(GuestPtr::new(info), &b);
+    S_OK
+}

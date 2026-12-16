@@ -1,0 +1,9 @@
+; Exports of our ncrypt.dll (M11, D910): the two functions msquic.dll
+; imports. minwine has no key storage provider (no NCryptOpenStorageProvider,
+; and no certificate has a key, D904 and D910), so no NCrypt handle can
+; exist and both answer NTE_INVALID_HANDLE. Every other ncrypt function is
+; absent: a fail-closed thunk for a static import, NULL from GetProcAddress.
+LIBRARY ncrypt.dll
+EXPORTS
+NCryptFreeObject
+NCryptGetProperty

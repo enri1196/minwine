@@ -78,8 +78,9 @@ pub(crate) fn duplicate(
                 Object::Thread(_) => nt_types::sync::thread::MAPPING.map(access),
                 Object::Sync(s) => crate::waits::mapping(s.kind).map(access),
                 Object::IoCompletion(_) => nt_types::sync::io_completion::MAPPING.map(access),
-                Object::Token => crate::tokens::map(access),
+                Object::Token(_) => crate::tokens::map(access),
                 Object::Job(_) => nt_types::sync::job::MAPPING.map(access),
+                Object::GpuShared(_) => crate::gpushare::access::MAPPING.map(access),
                 // Sections have their own rights; the file fallback below
                 // would map the generic rights wrongly (D170/D173).
                 // Duplicate MAXIMUM_ALLOWED grants zero, unlike create/open.
@@ -134,7 +135,7 @@ fn type_name(o: &Object) -> &'static str {
         Object::Process | Object::Child(_) => "Process",
         Object::Thread(_) | Object::ChildThread(_) => "Thread",
         Object::Key(_) => "Key",
-        Object::Token => "Token",
+        Object::Token(_) => "Token",
         Object::Job(_) => "Job",
         Object::Sync(s) => match s.kind {
             nt_abi::SyncKind::Event => "Event",
@@ -145,6 +146,7 @@ fn type_name(o: &Object) -> &'static str {
         },
         Object::Section(_) => "Section",
         Object::IoCompletion(_) => "IoCompletion",
+        Object::GpuShared(o) => o.kind().type_name(),
     }
 }
 
@@ -220,8 +222,9 @@ pub(crate) fn query(
                 Object::Section(s) => s.name.clone().unwrap_or_default(),
                 Object::IoCompletion(p) => p.name.clone().unwrap_or_default(),
                 Object::Key(k) => b.registry.key_name(k).unwrap_or_default(),
-                Object::Token => String::new(),
+                Object::Token(_) => String::new(),
                 Object::Job(j) => j.name.clone().unwrap_or_default(),
+                Object::GpuShared(o) => o.name().unwrap_or_default().to_string(),
             };
             // OBJECT_NAME_INFORMATION: the string, then its text.
             let (units, bytes) = text(&name);

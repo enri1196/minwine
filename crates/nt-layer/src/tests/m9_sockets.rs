@@ -333,3 +333,30 @@ fn data_calls_make_their_host_calls_off_the_lock() {
     peer.read_exact(&mut got).unwrap();
     assert_eq!(&got, b"pong");
 }
+
+/// D914: `msg::DONTWAIT` makes a blocking socket's receive and send answer
+/// `WSAEWOULDBLOCK` instead of waiting, and is not taken as a host flag.
+#[test]
+fn dontwait_never_waits_on_a_blocking_socket() {
+    let mut t = T::new("sock-dontwait");
+    let (l, port) = listener(&mut t);
+    let mut peer = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let (s, out) = call(&mut t, l, op::ACCEPT, &[], 8 + Addr::SIZE as u32);
+    assert_eq!(s, NtStatus::SUCCESS);
+    let a = Handle(u64::from_le_bytes(out[..8].try_into().unwrap()));
+    let header = ns::RecvHeader { flags: ns::msg::DONTWAIT, len: 4, addr_out: 0 }.encode();
+    let start = Instant::now();
+    assert_eq!(call(&mut t, a, op::RECV, &header, 4).0, wsa(10035));
+    assert!(start.elapsed() < Duration::from_secs(1));
+    peer.write_all(b"ping").unwrap();
+    assert_eq!(poll(&mut t, &[(a, ready::READ)], 5_000_000), (NtStatus::SUCCESS, vec![ready::READ]));
+    let (s, data) = call(&mut t, a, op::RECV, &header, 4);
+    assert_eq!((s, data.as_slice()), (NtStatus::SUCCESS, b"ping".as_slice()));
+    let mut input = ns::SendHeader { flags: ns::msg::DONTWAIT, to: None }.encode().to_vec();
+    input.extend_from_slice(b"pong");
+    assert_eq!(call(&mut t, a, op::SEND, &input, 0).0, NtStatus::SUCCESS);
+    assert_eq!(t.m.read_u32(RET).unwrap(), 4);
+    let mut got = [0u8; 4];
+    peer.read_exact(&mut got).unwrap();
+    assert_eq!(&got, b"pong");
+}

@@ -8,8 +8,8 @@ use std::thread::sleep;
 use std::time::Duration;
 
 use nt_types::abi::{
-    ClientId, EventBasicInformation, MutantBasicInformation, MutantOwnerInformation, Plain, SemaphoreBasicInformation,
-    ThreadBasicInformation, UnicodeString,
+    ClientId, EventBasicInformation, KernelUserTimes, MutantBasicInformation, MutantOwnerInformation, Plain,
+    SemaphoreBasicInformation, ThreadBasicInformation, UnicodeString,
 };
 use nt_types::file::OBJ_CASE_INSENSITIVE;
 use nt_types::sync::thread as th;
@@ -881,7 +881,8 @@ fn thread_information_is_recorded_not_applied() {
     for (class, len, s) in [
         (th::BASIC_INFORMATION, 40, NtStatus::INFO_LENGTH_MISMATCH),
         (th::IS_TERMINATED, 8, NtStatus::INFO_LENGTH_MISMATCH),
-        (th::TIMES, 32, NtStatus::NOT_IMPLEMENTED),
+        (th::ZERO_TLS_CELL, 4, NtStatus::NOT_IMPLEMENTED),
+        (th::TIMES, 40, NtStatus::INFO_LENGTH_MISMATCH),
         (th::MAX_CLASS, 4, NtStatus::INVALID_INFO_CLASS),
     ] {
         assert_eq!(t.query_thread(me, class, len), s, "class {class}");
@@ -1428,4 +1429,234 @@ fn alert_resume_and_apc_reserve_follow_runs_r1_r2() {
     assert_eq!(t.b.check_apc_reserve(&CTX, Handle(0x7770), 0), Err(NtStatus::INVALID_HANDLE));
     assert_eq!(t.b.check_apc_reserve(&CTX, e, 0), Err(NtStatus::OBJECT_TYPE_MISMATCH));
     assert_eq!(t.b.check_apc_reserve(&CTX, h, 0), Err(NtStatus::UNSUCCESSFUL), "an exited thread");
+}
+
+// ------------------------------------------------------------ ThreadTimes and NtIsProcessInJob (D907)
+
+#[test]
+fn thread_times_report_creation_exit_and_host_cpu_time() {
+    let mut t = T::new("thread-times");
+    let times = |t: &T| t.qbuf::<KernelUserTimes>();
+    // The calling thread: the host thread's own times; the main thread's
+    // creation is the process's.
+    t.b.set_create_time(0x01DB_0000_0000_0000);
+    assert_eq!(t.query_thread(Handle::CURRENT_THREAD, th::TIMES, KernelUserTimes::SIZE as u64), NtStatus::SUCCESS);
+    let me = times(&t);
+    assert_eq!((me.create_time, me.exit_time), (0x01DB_0000_0000_0000, 0));
+    assert_eq!(t.m.read_u32(PREV).unwrap(), KernelUserTimes::SIZE as u32, "the return length");
+    // A new thread: created now, no time run before it starts; its exit
+    // time is kept once it ends.
+    let (h, tid) = t.running_thread();
+    assert_eq!(t.query_thread(h, th::TIMES, KernelUserTimes::SIZE as u64), NtStatus::SUCCESS);
+    let other = times(&t);
+    assert!(other.create_time > 0x01DB_0000_0000_0000, "created after the process");
+    assert_eq!(other.exit_time, 0);
+    let _ = t.exit_thread(tid, 0);
+    assert_eq!(t.query_thread(h, th::TIMES, KernelUserTimes::SIZE as u64), NtStatus::SUCCESS);
+    let ended = times(&t);
+    assert!(ended.exit_time >= other.create_time);
+    // A thread that never ran: killed at its gate, no time run.
+    let (_, hs, _) = t.create_thread(th::CREATE_SUSPENDED);
+    assert_eq!(t.call(RawCall::new(Sysno::NtTerminateThread, &[hs.0, 3])), NtStatus::SUCCESS);
+    assert_eq!(t.query_thread(hs, th::TIMES, KernelUserTimes::SIZE as u64), NtStatus::SUCCESS);
+    let killed = times(&t);
+    assert!(killed.exit_time > 0);
+    assert_eq!((killed.kernel_time, killed.user_time), (0, 0));
+    // Bad arguments.
+    assert_eq!(t.query_thread(h, th::TIMES, 24), NtStatus::INFO_LENGTH_MISMATCH);
+    let c = RawCall::new(Sysno::NtQueryInformationThread, &[h.0, th::TIMES as u64, QBUF + 2, 32, 0]);
+    assert_eq!(t.call(c), NtStatus::DATATYPE_MISALIGNMENT);
+    let c = RawCall::new(Sysno::NtQueryInformationThread, &[h.0, th::TIMES as u64, 0, 32, 0]);
+    assert_eq!(t.call(c), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(t.query_thread(Handle(0x7770), th::TIMES, 32), NtStatus::INVALID_HANDLE);
+    let e = ok(t.event(0, true, false));
+    assert_eq!(t.query_thread(e, th::TIMES, 32), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(t.query_thread(Handle::CURRENT_PROCESS, th::TIMES, 32), NtStatus::OBJECT_TYPE_MISMATCH);
+    // THREAD_QUERY_LIMITED_INFORMATION is needed.
+    let weak = ok(t.handle_out(RawCall::new(Sysno::NtDuplicateObject, &[u64::MAX, h.0, u64::MAX, OUT, 0x2, 0, 0])));
+    assert_eq!(t.query_thread(weak, th::TIMES, 32), NtStatus::ACCESS_DENIED);
+}
+
+#[test]
+fn is_process_in_job_answers_for_the_process_and_its_jobs() {
+    use nt_types::sync::job;
+    let mut t = T::new("in-job");
+    let me = Handle::CURRENT_PROCESS;
+    let in_job = |t: &mut T, p: Handle, j: Handle| t.call(RawCall::new(Sysno::NtIsProcessInJob, &[p.0, j.0]));
+    let oa = t.unnamed();
+    let j1 = ok(t.handle_out(RawCall::new(Sysno::NtCreateJobObject, &[OUT, job::ALL_ACCESS as u64, oa])));
+    let oa = t.unnamed();
+    let j2 = ok(t.handle_out(RawCall::new(Sysno::NtCreateJobObject, &[OUT, job::ALL_ACCESS as u64, oa])));
+    assert_eq!(in_job(&mut t, me, Handle::NULL), NtStatus::PROCESS_NOT_IN_JOB);
+    assert_eq!(in_job(&mut t, me, j1), NtStatus::PROCESS_NOT_IN_JOB);
+    assert_eq!(t.call(RawCall::new(Sysno::NtAssignProcessToJobObject, &[j1.0, me.0])), NtStatus::SUCCESS);
+    assert_eq!(in_job(&mut t, me, Handle::NULL), NtStatus::PROCESS_IN_JOB);
+    assert_eq!(in_job(&mut t, me, j1), NtStatus::PROCESS_IN_JOB);
+    assert_eq!(in_job(&mut t, me, j2), NtStatus::PROCESS_NOT_IN_JOB);
+    // Bad handles and rights.
+    let e = ok(t.event(0, true, false));
+    assert_eq!(in_job(&mut t, me, e), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(in_job(&mut t, e, Handle::NULL), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(in_job(&mut t, Handle(0x7770), Handle::NULL), NtStatus::INVALID_HANDLE);
+    assert_eq!(in_job(&mut t, me, Handle(0x7770)), NtStatus::INVALID_HANDLE);
+    assert_eq!(in_job(&mut t, Handle::CURRENT_THREAD, Handle::NULL), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(in_job(&mut t, me, Handle::CURRENT_PROCESS), NtStatus::OBJECT_TYPE_MISMATCH);
+    // JOB_OBJECT_QUERY on the job (0x4), PROCESS_QUERY_LIMITED_INFORMATION
+    // on the process.
+    let weak_job =
+        ok(t.handle_out(RawCall::new(Sysno::NtDuplicateObject, &[u64::MAX, j1.0, u64::MAX, OUT, 0x1, 0, 0])));
+    assert_eq!(in_job(&mut t, me, weak_job), NtStatus::ACCESS_DENIED);
+    let weak_process =
+        ok(t.handle_out(RawCall::new(Sysno::NtDuplicateObject, &[u64::MAX, me.0, u64::MAX, OUT, 0x1, 0, 0])));
+    assert_eq!(in_job(&mut t, weak_process, Handle::NULL), NtStatus::ACCESS_DENIED);
+}
+
+// ------------------------------------------------------------ Thread tokens and NtAccessCheck (D909)
+
+#[test]
+fn impersonation_thread_tokens_and_access_checks() {
+    const SD: u64 = QBUF + 0x100; // a self-relative security descriptor
+    const QOS: u64 = QBUF; // SECURITY_QUALITY_OF_SERVICE
+    const MAP: u64 = QBUF + 0x20; // GENERIC_MAPPING
+    const PRIV: u64 = QBUF + 0x40; // PRIVILEGE_SET
+    const PLEN: u64 = QBUF + 0x60;
+    const GRANTED: u64 = QBUF + 0x68;
+    const STATUS: u64 = QBUF + 0x70;
+    const INFO: u64 = QBUF + 0x200; // token information
+    let mut t = T::new("thread-tokens");
+    let me = Handle::CURRENT_THREAD;
+    let open = |t: &mut T, th: Handle, access: u32| {
+        t.handle_out(RawCall::new(Sysno::NtOpenThreadToken, &[th.0, u64::from(access), 0, OUT]))
+    };
+    let impersonate = |t: &mut T, level: u32| {
+        t.m.write(QOS, &[12u32.to_le_bytes(), level.to_le_bytes(), 0u32.to_le_bytes()].concat()).unwrap();
+        t.call(RawCall::new(Sysno::NtImpersonateThread, &[me.0, me.0, QOS]))
+    };
+    // Not impersonating: no token.
+    assert_eq!(open(&mut t, me, 0x8).0, NtStatus::NO_TOKEN);
+    // ImpersonateSelf's call: the thread by itself, SecurityImpersonation.
+    assert_eq!(impersonate(&mut t, 2), NtStatus::SUCCESS);
+    let tok = ok(open(&mut t, me, 0x8 | 0x4));
+    t.m.write(INFO, &[0; 8]).unwrap();
+    let q = RawCall::new(Sysno::NtQueryInformationToken, &[tok.0, 8, INFO, 4, PLEN]);
+    assert_eq!(t.call(q), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_u32(INFO).unwrap(), 2, "TokenImpersonation");
+    let q = RawCall::new(Sysno::NtQueryInformationToken, &[tok.0, 9, INFO, 4, PLEN]);
+    assert_eq!(t.call(q), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_u32(INFO).unwrap(), 2, "SecurityImpersonation");
+    // An impersonation token adjusts no privilege here.
+    let tok_all = ok(open(&mut t, me, 0x000F_01FF));
+    let adj = RawCall::new(Sysno::NtAdjustPrivilegesToken, &[tok_all.0, 1, 0, 0, 0, 0]);
+    assert_eq!(t.call(adj), NtStatus::NOT_IMPLEMENTED);
+    // A right that is no token right.
+    assert_eq!(open(&mut t, me, 0x0100_0000).0, NtStatus::ACCESS_DENIED);
+
+    // Descriptors: owner and group Everyone; a DACL allowing Everyone
+    // FILE_GENERIC_READ, or one allowing a SID the token lacks.
+    let everyone = [1u8, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0];
+    let stranger = [1u8, 4, 0, 0, 0, 0, 0, 5, 21, 0, 0, 0, 9, 0, 0, 0, 9, 0, 0, 0, 9, 0, 0, 0, 0xF4, 1, 0, 0];
+    let sd = |sid: &[u8]| {
+        let ace_len = 8 + sid.len();
+        let mut v = vec![1u8, 0, 0x04, 0x80];
+        v.extend_from_slice(&20u32.to_le_bytes()); // owner
+        v.extend_from_slice(&20u32.to_le_bytes()); // group
+        v.extend_from_slice(&0u32.to_le_bytes()); // no SACL
+        v.extend_from_slice(&32u32.to_le_bytes()); // DACL
+        v.extend_from_slice(&everyone);
+        v.extend_from_slice(&[2, 0]);
+        v.extend_from_slice(&((8 + ace_len) as u16).to_le_bytes());
+        v.extend_from_slice(&[1, 0, 0, 0]);
+        v.extend_from_slice(&[0, 0]);
+        v.extend_from_slice(&(ace_len as u16).to_le_bytes());
+        v.extend_from_slice(&0x0012_0089u32.to_le_bytes());
+        v.extend_from_slice(sid);
+        v
+    };
+    // FILE_GENERIC_READ, _WRITE, _EXECUTE, FILE_ALL_ACCESS.
+    let map: Vec<u8> =
+        [0x0012_0089u32, 0x0012_0116, 0x0012_00A0, 0x001F_01FF].iter().flat_map(|m| m.to_le_bytes()).collect();
+    t.m.write(MAP, &map).unwrap();
+    let check = |t: &mut T, token: Handle, desired: u32, plen: u32| {
+        t.m.write(PLEN, &plen.to_le_bytes()).unwrap();
+        t.m.write(GRANTED, &[0xAA; 8]).unwrap();
+        t.m.write(STATUS, &[0xAA; 4]).unwrap();
+        t.call(RawCall::new(Sysno::NtAccessCheck, &[SD, token.0, u64::from(desired), MAP, PRIV, PLEN, GRANTED, STATUS]))
+    };
+    t.m.write(SD, &sd(&everyone)).unwrap();
+    assert_eq!(check(&mut t, tok, 0x1, 20), NtStatus::SUCCESS);
+    assert_eq!((t.m.read_u32(STATUS).unwrap(), t.m.read_u32(GRANTED).unwrap()), (0, 0x1));
+    assert_eq!(t.m.read_u32(PRIV).unwrap(), 0, "no privilege used");
+    // MAXIMUM_ALLOWED: what the entry allows, and the owner's (Everyone's)
+    // READ_CONTROL and WRITE_DAC; GENERIC_READ is not mapped.
+    assert_eq!(check(&mut t, tok, 0x0200_0000, 20), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_u32(GRANTED).unwrap(), 0x0012_0089 | 0x0004_0000);
+    assert_eq!(check(&mut t, tok, 0x8000_0000, 20), NtStatus::GENERIC_NOT_MAPPED);
+    // Writing is not allowed: the call succeeds, the check denies.
+    assert_eq!(check(&mut t, tok, 0x2, 20), NtStatus::SUCCESS);
+    assert_eq!((t.m.read_u32(STATUS).unwrap(), t.m.read_u32(GRANTED).unwrap()), (NtStatus::ACCESS_DENIED.to_raw(), 0));
+    t.m.write(SD, &sd(&stranger)).unwrap();
+    assert_eq!(check(&mut t, tok, 0x1, 20), NtStatus::SUCCESS);
+    assert_eq!(t.m.read_u32(STATUS).unwrap(), NtStatus::ACCESS_DENIED.to_raw());
+    // A short privilege set: its size back.
+    assert_eq!(check(&mut t, tok, 0x1, 4), NtStatus::BUFFER_TOO_SMALL);
+    assert_eq!(t.m.read_u32(PLEN).unwrap(), 20);
+    // A primary token, a token without TOKEN_QUERY, bad handles, a bad
+    // descriptor and a NULL mapping.
+    let primary = ok(t.handle_out(RawCall::new(Sysno::NtOpenProcessToken, &[u64::MAX, 0x8, OUT])));
+    assert_eq!(check(&mut t, primary, 0x1, 20), NtStatus::NO_IMPERSONATION_TOKEN);
+    let weak = ok(open(&mut t, me, 0x4));
+    assert_eq!(check(&mut t, weak, 0x1, 20), NtStatus::ACCESS_DENIED);
+    assert_eq!(check(&mut t, Handle(0x7770), 0x1, 20), NtStatus::INVALID_HANDLE);
+    let e = ok(t.event(0, true, false));
+    assert_eq!(check(&mut t, e, 0x1, 20), NtStatus::OBJECT_TYPE_MISMATCH);
+    t.m.write(SD, &[9u8; 20]).unwrap();
+    assert_eq!(check(&mut t, tok, 0x1, 20), NtStatus::INVALID_SECURITY_DESCR);
+    t.m.write(SD, &sd(&everyone)).unwrap();
+    let c = RawCall::new(Sysno::NtAccessCheck, &[SD, tok.0, 1, 0, PRIV, PLEN, GRANTED, STATUS]);
+    assert_eq!(t.call(c), NtStatus::ACCESS_VIOLATION);
+
+    // ThreadImpersonationToken: NULL ends the impersonation (RevertToSelf).
+    let set = |t: &mut T, th: Handle, token: Handle| {
+        t.m.write(QBUF + 0x300, &token.0.to_le_bytes()).unwrap();
+        t.call(RawCall::new(Sysno::NtSetInformationThread, &[th.0, 5, QBUF + 0x300, 8]))
+    };
+    assert_eq!(set(&mut t, me, Handle::NULL), NtStatus::SUCCESS);
+    assert_eq!(open(&mut t, me, 0x8).0, NtStatus::NO_TOKEN);
+    // A token handle sets it again; it needs TOKEN_IMPERSONATE; a primary
+    // token is the wrong kind.
+    assert_eq!(set(&mut t, me, tok), NtStatus::SUCCESS);
+    assert_ne!(ok(open(&mut t, me, 0x8)), Handle::NULL);
+    let query_only = ok(open(&mut t, me, 0x8));
+    assert_eq!(set(&mut t, me, query_only), NtStatus::ACCESS_DENIED);
+    assert_eq!(set(&mut t, me, primary), NtStatus::BAD_TOKEN_TYPE);
+    assert_eq!(set(&mut t, me, e), NtStatus::OBJECT_TYPE_MISMATCH);
+    t.m.write(QBUF + 0x300, &[0; 8]).unwrap();
+    let c = RawCall::new(Sysno::NtSetInformationThread, &[me.0, 5, QBUF + 0x300, 4]);
+    assert_eq!(t.call(c), NtStatus::INFO_LENGTH_MISMATCH);
+    // THREAD_SET_THREAD_TOKEN on the thread (0x80).
+    let (h, _) = t.running_thread();
+    let weak_thread =
+        ok(t.handle_out(RawCall::new(Sysno::NtDuplicateObject, &[u64::MAX, h.0, u64::MAX, OUT, 0x1, 0, 0])));
+    assert_eq!(set(&mut t, weak_thread, Handle::NULL), NtStatus::ACCESS_DENIED);
+    assert_eq!(open(&mut t, h, 0x8).0, NtStatus::NO_TOKEN, "another thread is not impersonating");
+    assert_eq!(open(&mut t, weak_thread, 0x8).0, NtStatus::ACCESS_DENIED, "QUERY_LIMITED_INFORMATION needed");
+
+    // Anonymous: no token can be opened. A level past delegation, a NULL
+    // quality of service, bad handles.
+    assert_eq!(impersonate(&mut t, 0), NtStatus::SUCCESS);
+    assert_eq!(open(&mut t, me, 0x8).0, NtStatus::CANT_OPEN_ANONYMOUS);
+    assert_eq!(impersonate(&mut t, 4), NtStatus::BAD_IMPERSONATION_LEVEL);
+    assert_eq!(t.call(RawCall::new(Sysno::NtImpersonateThread, &[me.0, me.0, 0])), NtStatus::ACCESS_VIOLATION);
+    assert_eq!(
+        t.call(RawCall::new(Sysno::NtImpersonateThread, &[me.0, me.0, QOS + 2])),
+        NtStatus::DATATYPE_MISALIGNMENT
+    );
+    t.m.write(QOS + 4, &2u32.to_le_bytes()).unwrap();
+    assert_eq!(t.call(RawCall::new(Sysno::NtImpersonateThread, &[0x7770, me.0, QOS])), NtStatus::INVALID_HANDLE);
+    assert_eq!(t.call(RawCall::new(Sysno::NtImpersonateThread, &[e.0, me.0, QOS])), NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(open(&mut t, Handle(0x7770), 0x8).0, NtStatus::INVALID_HANDLE);
+    assert_eq!(open(&mut t, e, 0x8).0, NtStatus::OBJECT_TYPE_MISMATCH);
+    assert_eq!(open(&mut t, Handle::CURRENT_PROCESS, 0x8).0, NtStatus::OBJECT_TYPE_MISMATCH);
+    let c = RawCall::new(Sysno::NtOpenThreadToken, &[me.0, 0x8, 0, 0]);
+    assert_eq!(t.call(c), NtStatus::ACCESS_VIOLATION);
 }

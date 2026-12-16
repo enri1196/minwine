@@ -6,3 +6,10 @@ LIBRARY iphlpapi.dll
 EXPORTS
 GetAdaptersInfo
 GetAdaptersAddresses
+; D907: the ICMP echo calls; IcmpSendEcho sends nothing (limit icmp-echo).
+IcmpCreateFile
+IcmpCloseHandle
+IcmpSendEcho
+; D909: network compartments: only the primary one.
+GetCurrentThreadCompartmentId
+SetCurrentThreadCompartmentId

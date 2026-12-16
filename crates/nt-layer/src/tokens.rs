@@ -33,6 +33,30 @@ const GRANTABLE: u32 = QUERY | QUERY_SOURCE | READ_CONTROL;
 /// (D798).
 pub const ADJUST_PRIVILEGES: u32 = 0x0020;
 const GRANTABLE_OWN: u32 = GRANTABLE | ADJUST_PRIVILEGES;
+
+/// What a token handle names (D909).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TokenKind {
+    /// A process's primary token (D543).
+    Primary,
+    /// A thread's impersonation token, at its `SECURITY_IMPERSONATION_LEVEL`.
+    Impersonation(u32),
+}
+
+/// `TOKEN_ALL_ACCESS`, `TOKEN_IMPERSONATE`, `TOKEN_WRITE` (`winnt.h`):
+/// an impersonation token of the process's own identity is opened with any
+/// token right, as the default DACL grants its user `GENERIC_ALL` (D802).
+const TOKEN_ALL_ACCESS: u32 = 0x000F_01FF;
+pub const IMPERSONATE: u32 = 0x0004;
+const TOKEN_WRITE: u32 = READ_CONTROL | 0xE0;
+const GENERIC_WRITE: u32 = 0x4000_0000;
+/// `SecurityAnonymous`, `SecurityIdentification`, `SecurityDelegation`.
+pub const ANONYMOUS: u32 = 0;
+pub const IDENTIFICATION: u32 = 1;
+pub const DELEGATION: u32 = 3;
+/// `TokenType`, `TokenImpersonationLevel`.
+const TOKEN_TYPE: u32 = 8;
+const TOKEN_IMPERSONATION_LEVEL: u32 = 9;
 /// `TOKEN_READ` and `TOKEN_EXECUTE`, what GENERIC_READ and GENERIC_EXECUTE
 /// map to.
 const TOKEN_READ: u32 = READ_CONTROL | QUERY;
@@ -214,8 +238,12 @@ pub(crate) fn adjust(
     return_length: Option<GuestPtr<u32>>,
 ) -> Result<NtReply, NtStatus> {
     let e = b.handles.get(token)?;
-    if !matches!(e.object, Object::Token) {
-        return Err(NtStatus::OBJECT_TYPE_MISMATCH);
+    match e.object {
+        Object::Token(TokenKind::Primary) => {}
+        // A thread's own privileges are not kept (D909, `limit
+        // impersonation-privileges`).
+        Object::Token(TokenKind::Impersonation(_)) => return Err(NtStatus::NOT_IMPLEMENTED),
+        _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
     }
     if e.access.0 & ADJUST_PRIVILEGES == 0 || previous != 0 && e.access.0 & QUERY == 0 {
         return Err(NtStatus::ACCESS_DENIED);
@@ -254,8 +282,12 @@ pub(crate) fn open(
     let own =
         matches!(crate::process::process_of(b, process, pr::QUERY_LIMITED_INFORMATION)?, crate::process::Proc::Current);
     let access = granted(access, own)?;
-    let entry =
-        Entry { object: Object::Token, access: Access(access), inherit: attributes & OBJ_INHERIT != 0, protect: false };
+    let entry = Entry {
+        object: Object::Token(TokenKind::Primary),
+        access: Access(access),
+        inherit: attributes & OBJ_INHERIT != 0,
+        protect: false,
+    };
     let handle = b.handles.insert_entry(entry)?;
     Ok(NtReply::Handle { status: NtStatus::SUCCESS, handle, handle_out, extra: Vec::new() })
 }
@@ -358,13 +390,19 @@ pub(crate) fn query(
     return_length: Option<GuestPtr<u32>>,
 ) -> Result<NtReply, NtStatus> {
     let e = b.handles.get(token)?;
-    if !matches!(e.object, Object::Token) {
-        return Err(NtStatus::OBJECT_TYPE_MISMATCH);
-    }
+    let Object::Token(kind) = e.object else { return Err(NtStatus::OBJECT_TYPE_MISMATCH) };
     if e.access.0 & QUERY == 0 {
         return Err(NtStatus::ACCESS_DENIED);
     }
     let data = match class {
+        // D909: `TokenPrimary` (1) or `TokenImpersonation` (2), and an
+        // impersonation token's level; a primary token has no level
+        // (`STATUS_INVALID_INFO_CLASS`, inferred).
+        TOKEN_TYPE => (if kind == TokenKind::Primary { 1u32 } else { 2 }).to_le_bytes().to_vec(),
+        TOKEN_IMPERSONATION_LEVEL => match kind {
+            TokenKind::Impersonation(level) => level.to_le_bytes().to_vec(),
+            TokenKind::Primary => return Err(NtStatus::INVALID_INFO_CLASS),
+        },
         TOKEN_INTEGRITY_LEVEL => integrity_level(buffer).to_vec(),
         TOKEN_USER => token_user(buffer, &user_sid(b)?),
         TOKEN_OWNER => {
@@ -392,6 +430,145 @@ pub(crate) fn query(
         return Ok(NtReply::Out { status: NtStatus::BUFFER_TOO_SMALL, outputs });
     }
     outputs.insert(0, Output::new(buffer, data));
+    Ok(NtReply::Out { status: NtStatus::SUCCESS, outputs })
+}
+
+/// An impersonation token's level, for `ThreadImpersonationToken` (D909):
+/// the handle needs `TOKEN_IMPERSONATE`; a primary token is
+/// `STATUS_BAD_TOKEN_TYPE` (Learn's `SetThreadToken`).
+pub(crate) fn impersonation_level(b: &NtLayer, token: Handle) -> Result<u32, NtStatus> {
+    let e = b.handles.get(token)?;
+    match e.object {
+        Object::Token(TokenKind::Impersonation(level)) if e.access.0 & IMPERSONATE != 0 => Ok(level),
+        Object::Token(TokenKind::Impersonation(_)) => Err(NtStatus::ACCESS_DENIED),
+        Object::Token(TokenKind::Primary) => Err(NtStatus::BAD_TOKEN_TYPE),
+        _ => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+    }
+}
+
+/// Rights on an impersonation token (D909): any token right, generic ones
+/// mapped; another right is `STATUS_ACCESS_DENIED`.
+fn granted_impersonation(access: u32) -> Result<u32, NtStatus> {
+    let mut a = map_for(access & !GENERIC_WRITE & !GENERIC_ALL, TOKEN_ALL_ACCESS);
+    if access & GENERIC_WRITE != 0 {
+        a |= TOKEN_WRITE;
+    }
+    if access & GENERIC_ALL != 0 {
+        a |= TOKEN_ALL_ACCESS;
+    }
+    if a & !TOKEN_ALL_ACCESS != 0 {
+        return Err(NtStatus::ACCESS_DENIED);
+    }
+    Ok(a)
+}
+
+/// `NtOpenThreadToken(Ex)` (D909): the thread's impersonation token. The
+/// thread handle needs `THREAD_QUERY_LIMITED_INFORMATION` (inferred). A
+/// thread with none is `STATUS_NO_TOKEN`, an anonymous one
+/// `STATUS_CANT_OPEN_ANONYMOUS` (Learn's `OpenThreadToken`). `OpenAsSelf`
+/// changes nothing: the thread and the process are the same user.
+pub(crate) fn open_thread(
+    b: &mut NtLayer,
+    ctx: &crate::CallCtx,
+    thread: Handle,
+    access: u32,
+    attributes: u32,
+    handle_out: GuestPtr<Handle>,
+) -> Result<NtReply, NtStatus> {
+    if attributes & !OBJ_INHERIT != 0 {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    let level = crate::threads::impersonation(b, ctx, thread, nt_types::sync::thread::QUERY_LIMITED_INFORMATION)?
+        .ok_or(NtStatus::NO_TOKEN)?;
+    if level == ANONYMOUS {
+        return Err(NtStatus::CANT_OPEN_ANONYMOUS);
+    }
+    let access = granted_impersonation(access)?;
+    let entry = Entry {
+        object: Object::Token(TokenKind::Impersonation(level)),
+        access: Access(access),
+        inherit: attributes & OBJ_INHERIT != 0,
+        protect: false,
+    };
+    let handle = b.handles.insert_entry(entry)?;
+    Ok(NtReply::Handle { status: NtStatus::SUCCESS, handle, handle_out, extra: Vec::new() })
+}
+
+/// `NtImpersonateThread` (D909): the server thread (`THREAD_IMPERSONATE`)
+/// impersonates the client thread (`THREAD_DIRECT_IMPERSONATION`) at the
+/// quality of service's level, at most the client's own when the client
+/// impersonates (inferred). Every thread of a process is the process's
+/// user, so the token is the process's identity. A level past
+/// `SecurityDelegation` is `STATUS_BAD_IMPERSONATION_LEVEL` (inferred).
+pub(crate) fn impersonate_thread(
+    b: &mut NtLayer,
+    ctx: &crate::CallCtx,
+    server: Handle,
+    client: Handle,
+    level: u32,
+) -> Result<NtReply, NtStatus> {
+    use nt_types::sync::thread as th;
+    if level > DELEGATION {
+        return Err(NtStatus::BAD_IMPERSONATION_LEVEL);
+    }
+    crate::threads::impersonation(b, ctx, server, th::IMPERSONATE)?;
+    let client_level = crate::threads::impersonation(b, ctx, client, th::DIRECT_IMPERSONATION)?;
+    let level = client_level.map_or(level, |c| c.min(level));
+    crate::threads::set_impersonation(b, ctx, server, th::IMPERSONATE, Some(level))?;
+    Ok(NtReply::Status(NtStatus::SUCCESS))
+}
+
+/// `PRIVILEGE_SET` with room for one `LUID_AND_ATTRIBUTES`: what
+/// `NtAccessCheck` needs at least (Learn's `AccessCheck`: the buffer is
+/// `ERROR_INSUFFICIENT_BUFFER` below it, the size given back).
+pub const PRIVILEGE_SET_SIZE: u32 = 20;
+
+/// `NtAccessCheck` (D909): the verdict of `rtl::access::check` for the
+/// token's user and enabled groups. The token must be an impersonation
+/// token (`STATUS_NO_IMPERSONATION_TOKEN`) at the identification level or
+/// above (`STATUS_BAD_IMPERSONATION_LEVEL`), opened with `TOKEN_QUERY`
+/// (Learn). The privilege set is written empty: no privilege is used.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn access_check(
+    b: &mut NtLayer,
+    sd: &[u8],
+    token: Handle,
+    desired: u32,
+    mapping: [u32; 4],
+    privileges: u64,
+    privileges_length: GuestPtr<u32>,
+    given_length: u32,
+    granted: GuestPtr<u32>,
+    status: GuestPtr<u32>,
+) -> Result<NtReply, NtStatus> {
+    let e = b.handles.get(token)?;
+    let level = match e.object {
+        Object::Token(TokenKind::Impersonation(level)) => level,
+        Object::Token(TokenKind::Primary) => return Err(NtStatus::NO_IMPERSONATION_TOKEN),
+        _ => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+    };
+    if e.access.0 & QUERY == 0 {
+        return Err(NtStatus::ACCESS_DENIED);
+    }
+    if level < IDENTIFICATION {
+        return Err(NtStatus::BAD_IMPERSONATION_LEVEL);
+    }
+    let m = rtl::secdesc::Mapping { read: mapping[0], write: mapping[1], execute: mapping[2], all: mapping[3] };
+    let user = user_sid(b)?;
+    let holds = |s: &[u8]| s == user.as_slice() || rtl::sid::is_enabled_group(s);
+    let verdict = rtl::access::check(sd, &holds, desired, &m).map_err(|e| NtStatus(e.status()))?;
+    if given_length < PRIVILEGE_SET_SIZE {
+        let outputs = vec![Output::u32(privileges_length, PRIVILEGE_SET_SIZE)];
+        return Ok(NtReply::Out { status: NtStatus::BUFFER_TOO_SMALL, outputs });
+    }
+    if privileges == 0 {
+        return Err(NtStatus::ACCESS_VIOLATION);
+    }
+    let (g, st) = match verdict {
+        Ok(g) => (g, NtStatus::SUCCESS.to_raw()),
+        Err(st) => (0, st),
+    };
+    let outputs = vec![Output::new(privileges, vec![0; 8]), Output::u32(granted, g), Output::u32(status, st)];
     Ok(NtReply::Out { status: NtStatus::SUCCESS, outputs })
 }
 

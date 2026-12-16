@@ -89,6 +89,40 @@ pub fn path_type(p: &[u16]) -> PathType {
     PathType::Relative
 }
 
+/// Is `name` a bare file name: no `\`, no `/` and no `:` (so no drive)?
+/// Only such a name gets a directory search; any other name is opened as
+/// it is (D902).
+pub fn is_bare_name(name: impl IntoIterator<Item = u16>) -> bool {
+    name.into_iter().all(|c| !sep(c) && c != COLON)
+}
+
+/// A directory of a file search.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchDir {
+    /// The directory of the process's executable.
+    Application,
+    /// The current directory.
+    Current,
+    /// System32.
+    System,
+    /// The Windows directory.
+    Windows,
+    /// Each `;`-separated directory of the `PATH` variable.
+    Path,
+}
+
+/// `SearchPathW`'s order when it is given no path.
+pub const SEARCH_PATH_ORDER: [SearchDir; 5] =
+    [SearchDir::Application, SearchDir::Current, SearchDir::System, SearchDir::Windows, SearchDir::Path];
+
+/// The standard (safe) search order Microsoft documents for `LoadLibrary`,
+/// which `GetFileVersionInfo` uses for a bare name (D902): the application
+/// directory before the current directory and System32 (observed, native
+/// run 49818248262); System32, then the Windows directory, then the
+/// current directory, then `PATH` (inferred from the documentation).
+pub const STANDARD_SEARCH_ORDER: [SearchDir; 5] =
+    [SearchDir::Application, SearchDir::System, SearchDir::Windows, SearchDir::Current, SearchDir::Path];
+
 fn ascii_upper(c: u16) -> u16 {
     if (b'a' as u16..=b'z' as u16).contains(&c) { c - 32 } else { c }
 }
@@ -646,5 +680,29 @@ mod tests {
         let huge = w(&"a\\".repeat(20_000));
         let mut big = std::vec![0u16; scratch_len(&huge, &cwd)];
         assert_eq!(full_path(&huge, &cwd, &mut big), Err(PathError::TooLong));
+    }
+
+    /// D902: only a name with no separator and no drive is searched for.
+    #[test]
+    fn bare_names() {
+        for n in ["msvcp140_2.dll", "x.dll", "noext", "a b.dll", ".dll"] {
+            assert!(is_bare_name(w(n)), "{n}");
+        }
+        for n in [r"sub\x.dll", "sub/x.dll", r".\x.dll", r"C:\x.dll", "C:x.dll", r"\x.dll", r"\\s\h\x.dll"] {
+            assert!(!is_bare_name(w(n)), "{n}");
+        }
+    }
+
+    /// D902: the standard order puts the application directory first and
+    /// System32 before the current directory; `SearchPathW`'s keeps the
+    /// current directory second.
+    #[test]
+    fn search_orders() {
+        use SearchDir::*;
+        let at = |o: &[SearchDir], d| o.iter().position(|&x| x == d).unwrap();
+        assert_eq!(STANDARD_SEARCH_ORDER, [Application, System, Windows, Current, Path]);
+        assert!(at(&STANDARD_SEARCH_ORDER, Application) < at(&STANDARD_SEARCH_ORDER, Current));
+        assert!(at(&STANDARD_SEARCH_ORDER, System) < at(&STANDARD_SEARCH_ORDER, Current));
+        assert_eq!(SEARCH_PATH_ORDER, [Application, Current, System, Windows, Path]);
     }
 }

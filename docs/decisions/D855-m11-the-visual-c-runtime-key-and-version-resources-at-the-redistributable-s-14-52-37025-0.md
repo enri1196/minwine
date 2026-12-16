@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-13
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D902
 - **Superseded by:** —
 
 minwine's registry seeds `HKLM\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\X64`

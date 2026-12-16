@@ -5,9 +5,11 @@
 //! variable functions, `_Thrd_detach`/`_sleep`/`_yield`, and the clocks
 //! of `xtimec.h` that a third-party SDK's and a third-party library's DLLs import.
 
+use core::sync::atomic::{AtomicU32, Ordering};
+
 use guest_common::field;
-use guest_common::ptr::{GuestPtr, addr_of, teb_read_u32, write_u32};
-use nt_types::abi::{Teb, ThreadBasicInformation};
+use guest_common::ptr::{GuestPtr, addr_of, teb_read_u32, write_u32, write_u64};
+use nt_types::abi::{GroupAffinity, ProcessorRelationship, Teb, ThreadBasicInformation};
 
 use crate::imports;
 use crate::layout::{Cnd, CsStorage, Mtx, Thrd, Timespec64};
@@ -91,12 +93,30 @@ pub extern "C" fn _Mtx_unlock(m: u64) -> i32 {
     SUCCESS
 }
 
-/// `void _Cnd_do_broadcast_at_thread_exit(void)`: wake the condition
-/// variables registered for this thread's exit. Registration
-/// (`_Cnd_register_at_thread_exit`) is not one of our exports, so none can
-/// be registered and there is nothing to do (D169).
+/// `void _Cnd_do_broadcast_at_thread_exit(void)`: for each registration
+/// of the calling thread (D906, `_Cnd_register_at_thread_exit`), set its
+/// flag to 1, unlock its mutex and broadcast its condition variable, then
+/// forget it.
 #[unsafe(no_mangle)]
-pub extern "C" fn _Cnd_do_broadcast_at_thread_exit() {}
+pub extern "C" fn _Cnd_do_broadcast_at_thread_exit() {
+    let me = u64::from(_Thrd_id());
+    at_exit::lock();
+    for e in &at_exit::TABLE {
+        if e[0].load(Ordering::Relaxed) == me && e[1].load(Ordering::Relaxed) != 0 {
+            let (c, m, res) =
+                (e[1].load(Ordering::Relaxed), e[2].load(Ordering::Relaxed), e[3].load(Ordering::Relaxed));
+            for w in e {
+                w.store(0, Ordering::Relaxed);
+            }
+            if res != 0 {
+                write_u32(res, 1);
+            }
+            _Mtx_unlock(m);
+            _Cnd_broadcast(c);
+        }
+    }
+    at_exit::unlock();
+}
 
 // ------------------------------------------------------------ D773
 
@@ -295,5 +315,217 @@ pub extern "C" fn throw_c_error(code: i32) -> ! {
         BUSY => crate::except::throw_cpp_error(DEVICE_OR_RESOURCE_BUSY),
         ERROR => crate::except::throw_cpp_error(INVALID_ARGUMENT),
         _ => guest_common::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED),
+    }
+}
+
+// ------------------------------------------------------------ D906
+
+/// The registrations of `_Cnd_register_at_thread_exit`: (thread id,
+/// condition variable, mutex, flag) per slot, a zero condition variable
+/// for a free one, behind a spin lock.
+mod at_exit {
+    use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+    pub const SLOTS: usize = 64;
+    pub static TABLE: [[AtomicU64; 4]; SLOTS] = [const { [const { AtomicU64::new(0) }; 4] }; SLOTS];
+    static LOCK: AtomicBool = AtomicBool::new(false);
+
+    pub fn lock() {
+        while LOCK.swap(true, Ordering::Acquire) {
+            core::hint::spin_loop();
+        }
+    }
+
+    pub fn unlock() {
+        LOCK.store(false, Ordering::Release);
+    }
+}
+
+/// `void _Cnd_register_at_thread_exit(_Cnd_t cond, _Mtx_t mtx, int *p)`:
+/// remember that the calling thread's exit must set `*p` to 1, unlock
+/// `mtx` and broadcast `cond` (`notify_all_at_thread_exit`, the
+/// `promise::set_*_at_thread_exit` family). Sixty-four registrations at
+/// once at most; one more fails fast with `STATUS_NOT_IMPLEMENTED`.
+#[unsafe(no_mangle)]
+pub extern "C" fn _Cnd_register_at_thread_exit(c: u64, m: u64, p: u64) {
+    let me = u64::from(_Thrd_id());
+    at_exit::lock();
+    let Some(e) = at_exit::TABLE.iter().find(|e| e[1].load(Ordering::Relaxed) == 0) else {
+        at_exit::unlock();
+        guest_common::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED)
+    };
+    e[0].store(me, Ordering::Relaxed);
+    e[2].store(m, Ordering::Relaxed);
+    e[3].store(p, Ordering::Relaxed);
+    e[1].store(c, Ordering::Relaxed);
+    at_exit::unlock();
+}
+
+/// `void _Cnd_unregister_at_thread_exit(_Mtx_t mtx)`: forget every
+/// registration of `mtx`, whichever thread made it.
+#[unsafe(no_mangle)]
+pub extern "C" fn _Cnd_unregister_at_thread_exit(m: u64) {
+    at_exit::lock();
+    for e in &at_exit::TABLE {
+        if e[1].load(Ordering::Relaxed) != 0 && e[2].load(Ordering::Relaxed) == m {
+            for w in e {
+                w.store(0, Ordering::Relaxed);
+            }
+        }
+    }
+    at_exit::unlock();
+}
+
+/// `int _Execute_once(once_flag &flag, int (__stdcall *callback)(void *,
+/// void *, void **), void *pv)`: `InitOnceExecuteOnce(&flag._Opaque,
+/// callback, pv, NULL)`, nonzero on success (the STL's `xonce.cpp`).
+#[unsafe(export_name = "?_Execute_once@std@@YAHAEAUonce_flag@1@P6AHPEAX1PEAPEAX@Z1@Z")]
+pub extern "C" fn execute_once(flag: u64, callback: u64, pv: u64) -> i32 {
+    i32::from(imports::RtlRunOnceExecuteOnce(flag, callback, pv, 0) == 0)
+}
+
+/// The flag of `_Lock_shared_ptr_spin_lock`.
+static SHARED_PTR_FLAG: AtomicU32 = AtomicU32::new(0);
+
+/// `void _Lock_shared_ptr_spin_lock(void)`: the process-wide spin lock of
+/// the atomic `shared_ptr` functions: exchange the flag to 1 until it was
+/// 0, reading it while it is held.
+#[unsafe(no_mangle)]
+pub extern "C" fn _Lock_shared_ptr_spin_lock() {
+    while SHARED_PTR_FLAG.swap(1, Ordering::Acquire) != 0 {
+        while SHARED_PTR_FLAG.load(Ordering::Relaxed) != 0 {
+            core::hint::spin_loop();
+        }
+    }
+}
+
+/// `void _Unlock_shared_ptr_spin_lock(void)`.
+#[unsafe(no_mangle)]
+pub extern "C" fn _Unlock_shared_ptr_spin_lock() {
+    SHARED_PTR_FLAG.store(0, Ordering::Release);
+}
+
+// ------------------------------------------------------------ D911
+
+/// `_Thrd_result _Mtx_init(_Mtx_t *mtx, int type)`: a zeroed heap mutex,
+/// built in place, into `*mtx` (null first); `_Nomem` without memory.
+#[unsafe(no_mangle)]
+pub extern "C" fn _Mtx_init(out: u64, type_: i32) -> i32 {
+    write_u64(out, 0);
+    let m = crate::imports::malloc(size_of::<Mtx>() as u64);
+    if m == 0 {
+        return NOMEM;
+    }
+    guest_common::ptr::fill(m, size_of::<Mtx>() as u64, 0);
+    _Mtx_init_in_situ(m, type_);
+    write_u64(out, m);
+    SUCCESS
+}
+
+/// `void _Mtx_destroy(_Mtx_t mtx)`: free a mutex `_Mtx_init` made; null is
+/// nothing to do.
+#[unsafe(no_mangle)]
+pub extern "C" fn _Mtx_destroy(m: u64) {
+    if m != 0 {
+        _Mtx_destroy_in_situ(m);
+        crate::imports::free(m);
+    }
+}
+
+/// `_Thrd_result _Cnd_init(_Cnd_t *cond)`: a zeroed heap condition
+/// variable, built in place, into `*cond` (null first); `_Nomem` without
+/// memory.
+#[unsafe(no_mangle)]
+pub extern "C" fn _Cnd_init(out: u64) -> i32 {
+    write_u64(out, 0);
+    let c = crate::imports::malloc(size_of::<Cnd>() as u64);
+    if c == 0 {
+        return NOMEM;
+    }
+    guest_common::ptr::fill(c, size_of::<Cnd>() as u64, 0);
+    _Cnd_init_in_situ(c);
+    write_u64(out, c);
+    SUCCESS
+}
+
+/// `void _Cnd_destroy(_Cnd_t cond)`: free a condition variable `_Cnd_init`
+/// made; null is nothing to do.
+#[unsafe(no_mangle)]
+pub extern "C" fn _Cnd_destroy(c: u64) {
+    if c != 0 {
+        crate::imports::free(c);
+    }
+}
+
+/// `_Thrd_result _Thrd_start(_Thrd_t *thr, unsigned (__stdcall *func)(void
+/// *), void *arg)`: ucrtbase's `_beginthreadex(NULL, 0, func, arg, 0,
+/// &thr->_Id)`, its handle into `thr->_Hnd`; `_Error` if there is none.
+#[unsafe(no_mangle)]
+pub extern "C" fn _Thrd_start(thr: u64, func: u64, arg: u64) -> i32 {
+    let t = GuestPtr::<Thrd>::new(thr);
+    let h = crate::imports::_beginthreadex(0, 0, func, arg, 0, field!(t, Thrd.id).addr());
+    field!(t, Thrd.hnd).write(h);
+    if h == 0 { ERROR } else { SUCCESS }
+}
+
+/// `RelationProcessorPackage`.
+const RELATION_PROCESSOR_PACKAGE: u32 = 3;
+/// `ERROR_INSUFFICIENT_BUFFER`.
+const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
+
+/// The logical processors the `SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX`
+/// records in `[buf, buf + len)` name: the bits of every group mask of
+/// every package (`PROCESSOR_RELATIONSHIP`, whose `GROUP_AFFINITY` array
+/// starts at its first mask and holds `GroupCount` entries within `Size`).
+fn count_processors(buf: u64, len: u64) -> u32 {
+    let head = core::mem::offset_of!(ProcessorRelationship, mask) as u64;
+    let entry = size_of::<GroupAffinity>() as u64;
+    let mut n = 0u32;
+    let mut at = 0u64;
+    while at + head <= len {
+        let rec = GuestPtr::<ProcessorRelationship>::new(buf + at);
+        let size = u64::from(field!(rec, ProcessorRelationship.size).read());
+        let groups = u64::from(field!(rec, ProcessorRelationship.group_count).read());
+        let masks = GuestPtr::<GroupAffinity>::new(field!(rec, ProcessorRelationship.mask).addr());
+        for g in 0..groups {
+            if head + entry * (g + 1) > size {
+                break;
+            }
+            n += field!(masks.add(g as usize), GroupAffinity.mask).read().count_ones();
+        }
+        if size == 0 {
+            break;
+        }
+        at += size;
+    }
+    n
+}
+
+/// `unsigned int _Thrd_hardware_concurrency(void)`: the logical processors
+/// of every processor package, from `GetLogicalProcessorInformationEx`; 0
+/// if it fails or there is no memory for its answer.
+#[unsafe(no_mangle)]
+pub extern "C" fn _Thrd_hardware_concurrency() -> u32 {
+    let mut local = [0u64; 32];
+    let mut len = size_of_val(&local) as u32;
+    if imports::GetLogicalProcessorInformationEx(RELATION_PROCESSOR_PACKAGE, addr_of(&mut local), addr_of(&mut len))
+        != 0
+    {
+        return count_processors(addr_of(&mut local), u64::from(len));
+    }
+    loop {
+        if imports::RtlGetLastWin32Error() != ERROR_INSUFFICIENT_BUFFER {
+            return 0;
+        }
+        let buf = imports::malloc(u64::from(len));
+        if buf == 0 {
+            return 0;
+        }
+        if imports::GetLogicalProcessorInformationEx(RELATION_PROCESSOR_PACKAGE, buf, addr_of(&mut len)) != 0 {
+            let n = count_processors(buf, u64::from(len));
+            imports::free(buf);
+            return n;
+        }
+        imports::free(buf);
     }
 }

@@ -10,6 +10,9 @@
 
 guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlRaiseException(record: u64) -> ();
+    // D913: ucrtbase's own C++ exception functions.
+    fn RtlUnwindEx(frame: u64, target_ip: u64, record: u64, retval: u64, context: u64, history: u64) -> ();
+    fn RtlPcToFileHeader(pc: u64, base: u64) -> u64;
     fn RtlAllocateHeap(heap: u64, flags: u32, size: u64) -> u64;
     fn RtlFreeHeap(heap: u64, flags: u32, ptr: u64) -> u8;
     fn RtlReAllocateHeap(heap: u64, flags: u32, ptr: u64, size: u64) -> u64;

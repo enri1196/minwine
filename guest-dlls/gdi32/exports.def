@@ -7,12 +7,15 @@
 ; palettes and the display DC the targets import (and SetPolyFillMode).
 ; D439 adds AddFontResourceExW and the glyph functions OpenTTD imports.
 ; D764 adds the 19 D3DKMT thunks DXVK 3.2.1 imports (d3dkmt.rs); D849
-; D3DKMTEnumAdapters, D3DKMTEnumAdapters2 and D3DKMTQueryAdapterInfo. Paths,
-; metafiles, printing and WGL are missing exports.
+; D3DKMTEnumAdapters, D3DKMTEnumAdapters2 and D3DKMTQueryAdapterInfo. D905
+; adds PtInRegion and ChoosePixelFormat, SetPixelFormat and SwapBuffers,
+; which call opengl32's WGL (D546). Paths, metafiles, printing and the
+; other pixel-format functions are missing exports.
 LIBRARY gdi32.dll
 EXPORTS
 AddFontResourceExW
 BitBlt
+ChoosePixelFormat
 CombineRgn
 CreateBitmap
 CreateCompatibleBitmap
@@ -98,6 +101,7 @@ OffsetWindowOrgEx
 PatBlt
 Polygon
 Polyline
+PtInRegion
 RealizePalette
 RectVisible
 Rectangle
@@ -119,6 +123,7 @@ SetGraphicsMode
 SetLayout
 SetMapMode
 SetPixel
+SetPixelFormat
 SetPolyFillMode
 SetROP2
 SetStretchBltMode
@@ -129,5 +134,6 @@ SetWindowOrgEx
 SetWorldTransform
 StretchBlt
 StretchDIBits
+SwapBuffers
 TextOutA
 TextOutW

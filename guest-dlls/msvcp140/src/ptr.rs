@@ -9,7 +9,7 @@
 //! puts the RTTI complete object locator (D169: none yet).
 
 #[cfg(windows)]
-use crate::{except, ios, istream, locale, ostream, streambuf, timeput};
+use crate::{except, ios, istream, locale, ostream, streambuf, timeput, wcodecvt, wstream};
 
 use guest_common::ptr::Pod;
 
@@ -17,6 +17,10 @@ use guest_common::ptr::Pod;
 // padding (layout.rs asserts it); every bit pattern of each field is a
 // value.
 unsafe impl Pod for crate::layout::ErrorCode {}
+
+// SAFETY: `#[repr(C)]`: two `u64`s, 16 bytes with no padding (layout.rs
+// asserts it); every bit pattern of each field is a value.
+unsafe impl Pod for crate::layout::ExceptionPtr {}
 
 #[cfg(windows)]
 core::arch::global_asm!(
@@ -157,6 +161,59 @@ minwine_msvcp_vt_generic_category:
 minwine_msvcp_vt_iostream_category:
     .quad {cat_del}, {iostream_name}, {iostream_message}, {cat_condition}, {cat_equiv_code}, {cat_equiv_cond}
 
+    // D906: the wide streams (basic_streambuf, basic_ios and basic_ostream
+    // of wchar_t, the same slots as char's), ios_base, _Facet_base (its
+    // _Incref and _Decref pure) and codecvt<wchar_t, char, _Mbstatet>.
+    .p2align 3
+    .quad 0
+    .globl minwine_msvcp_vt_wstreambuf
+minwine_msvcp_vt_wstreambuf:
+    .quad {wsb_del}, {w_lock}, {w_unlock}, {wsb_weof1}, {wsb_weof1}, {w_showmanyc}, {wsb_weof0}, {w_uflow}
+    .quad {w_xsgetn}, {w_xsputn}, {sb_seekoff}, {sb_seekpos}, {w_setbuf}, {w_sync}, {w_imbue}
+    .quad 0
+    .globl minwine_msvcp_vt_wios
+minwine_msvcp_vt_wios:
+    .quad {wios_del}
+    .quad 0
+    .globl minwine_msvcp_vt_wostream
+minwine_msvcp_vt_wostream:
+    .quad {wos_del}
+    .quad 0
+    .globl minwine_msvcp_vt_ios_base
+minwine_msvcp_vt_ios_base:
+    .quad {ios_base_del}
+    .quad 0
+    .globl minwine_msvcp_vt_facet_base
+minwine_msvcp_vt_facet_base:
+    .quad {facet_del}, {pure_virtual}, {pure_virtual}
+    .quad 0
+    .globl minwine_msvcp_vt_codecvt_w
+minwine_msvcp_vt_codecvt_w:
+    .quad {cvt_del}, {facet_incref}, {facet_decref}, {wc_noconv}, {wc_max_length}, {wc_encoding}
+    .quad {wc_in}, {wc_out}, {wc_unshift}, {wc_length}
+    .quad 0
+    .globl minwine_msvcp_vt_bad_exception
+minwine_msvcp_vt_bad_exception:
+    .quad {exc_del}, {exc_what}
+    .quad 0
+    .globl minwine_msvcp_vt_future_error
+minwine_msvcp_vt_future_error:
+    .quad {exc_del}, {exc_what}
+    .quad 0
+    .globl minwine_msvcp_vt_regex_error
+minwine_msvcp_vt_regex_error:
+    .quad {exc_del}, {exc_what}
+    .quad 0
+    .globl minwine_msvcp_vt_system_category
+minwine_msvcp_vt_system_category:
+    .quad {cat_del}, {system_name}, {system_message}, {system_condition}, {cat_equiv_code}, {cat_equiv_cond}
+
+    // D911: overflow_error.
+    .quad 0
+    .globl minwine_msvcp_vt_overflow_error
+minwine_msvcp_vt_overflow_error:
+    .quad {exc_del}, {exc_what}
+
     // The type_info vftable our TypeDescriptors name: never called.
     .quad 0
 minwine_msvcp_vt_type_info:
@@ -212,6 +269,30 @@ minwine_msvcp_ti_runtime_error:
     .rva {exc_dtor}
     .long 0
     .rva minwine_msvcp_cta_runtime_error
+    .globl minwine_msvcp_ti_bad_exception
+minwine_msvcp_ti_bad_exception:
+    .long 0
+    .rva {exc_dtor}
+    .long 0
+    .rva minwine_msvcp_cta_bad_exception
+    .globl minwine_msvcp_ti_future_error
+minwine_msvcp_ti_future_error:
+    .long 0
+    .rva {exc_dtor}
+    .long 0
+    .rva minwine_msvcp_cta_future_error
+    .globl minwine_msvcp_ti_regex_error
+minwine_msvcp_ti_regex_error:
+    .long 0
+    .rva {exc_dtor}
+    .long 0
+    .rva minwine_msvcp_cta_regex_error
+    .globl minwine_msvcp_ti_overflow_error
+minwine_msvcp_ti_overflow_error:
+    .long 0
+    .rva {exc_dtor}
+    .long 0
+    .rva minwine_msvcp_cta_overflow_error
 
     // CatchableTypeArrays, most derived first.
 minwine_msvcp_cta_bad_alloc:
@@ -240,6 +321,18 @@ minwine_msvcp_cta_invalid_argument:
 minwine_msvcp_cta_runtime_error:
     .long 2
     .rva minwine_msvcp_ct_runtime_error, minwine_msvcp_ct_exception
+minwine_msvcp_cta_bad_exception:
+    .long 2
+    .rva minwine_msvcp_ct_bad_exception, minwine_msvcp_ct_exception
+minwine_msvcp_cta_future_error:
+    .long 3
+    .rva minwine_msvcp_ct_future_error, minwine_msvcp_ct_logic_error, minwine_msvcp_ct_exception
+minwine_msvcp_cta_regex_error:
+    .long 3
+    .rva minwine_msvcp_ct_regex_error, minwine_msvcp_ct_runtime_error, minwine_msvcp_ct_exception
+minwine_msvcp_cta_overflow_error:
+    .long 3
+    .rva minwine_msvcp_ct_overflow_error, minwine_msvcp_ct_runtime_error, minwine_msvcp_ct_exception
 
     // CatchableType (properties, pType, PMD (mdisp, pdisp, vdisp),
     // sizeOrOffset, copyFunction); bad_alloc is marked 0x10, as MSVC does.
@@ -298,6 +391,26 @@ minwine_msvcp_ct_failure:
     .rva minwine_msvcp_td_failure
     .long 0, -1, 0, 0x28
     .rva {copy_failure}
+minwine_msvcp_ct_bad_exception:
+    .long 0
+    .rva minwine_msvcp_td_bad_exception
+    .long 0, -1, 0, 0x18
+    .rva {copy_bad_exception}
+minwine_msvcp_ct_future_error:
+    .long 0
+    .rva minwine_msvcp_td_future_error
+    .long 0, -1, 0, 0x28
+    .rva {copy_future_error}
+minwine_msvcp_ct_regex_error:
+    .long 0
+    .rva minwine_msvcp_td_regex_error
+    .long 0, -1, 0, 0x20
+    .rva {copy_regex_error}
+minwine_msvcp_ct_overflow_error:
+    .long 0
+    .rva minwine_msvcp_td_overflow_error
+    .long 0, -1, 0, 0x18
+    .rva {copy_overflow_error}
 
     // TypeDescriptors (pVFTable, spare, name).
     .data
@@ -345,6 +458,35 @@ minwine_msvcp_td_system_error:
 minwine_msvcp_td_failure:
     .quad minwine_msvcp_vt_type_info, 0
     .asciz ".?AVfailure@ios_base@std@@"
+    .p2align 3
+minwine_msvcp_td_bad_exception:
+    .quad minwine_msvcp_vt_type_info, 0
+    .asciz ".?AVbad_exception@std@@"
+    .p2align 3
+minwine_msvcp_td_future_error:
+    .quad minwine_msvcp_vt_type_info, 0
+    .asciz ".?AVfuture_error@std@@"
+    .p2align 3
+minwine_msvcp_td_regex_error:
+    .quad minwine_msvcp_vt_type_info, 0
+    .asciz ".?AVregex_error@std@@"
+    .p2align 3
+minwine_msvcp_td_overflow_error:
+    .quad minwine_msvcp_vt_type_info, 0
+    .asciz ".?AVoverflow_error@std@@"
+    .text
+
+    // D906: the vftables programs name as data (`??_7...6B@`), exported
+    // under their decorated names as aliases of the tables above.
+    .section .drectve,"yni"
+    .ascii " -export:??_7?$basic_ios@DU?$char_traits@D@std@@@std@@6B@=minwine_msvcp_vt_ios,DATA"
+    .ascii " -export:??_7?$basic_iostream@DU?$char_traits@D@std@@@std@@6B@=minwine_msvcp_vt_iostream,DATA"
+    .ascii " -export:??_7?$basic_istream@DU?$char_traits@D@std@@@std@@6B@=minwine_msvcp_vt_istream,DATA"
+    .ascii " -export:??_7?$basic_ostream@DU?$char_traits@D@std@@@std@@6B@=minwine_msvcp_vt_ostream,DATA"
+    .ascii " -export:??_7?$basic_streambuf@DU?$char_traits@D@std@@@std@@6B@=minwine_msvcp_vt_streambuf,DATA"
+    .ascii " -export:??_7?$ctype@D@std@@6B@=minwine_msvcp_vt_ctype,DATA"
+    .ascii " -export:??_7_Facet_base@std@@6B@=minwine_msvcp_vt_facet_base,DATA"
+    .ascii " -export:??_7ios_base@std@@6B@=minwine_msvcp_vt_ios_base,DATA"
     .text
 "#,
     sb_del = sym streambuf::sb_del,
@@ -422,6 +564,36 @@ minwine_msvcp_td_failure:
     copy_system_error_base = sym except::copy_system_error_base,
     copy_system_error = sym except::copy_system_error,
     copy_failure = sym except::copy_failure,
+    wsb_del = sym wstream::wsb_del,
+    w_lock = sym wstream::w_lock,
+    w_unlock = sym wstream::w_unlock,
+    wsb_weof1 = sym wstream::wsb_weof1,
+    wsb_weof0 = sym wstream::wsb_weof0,
+    w_showmanyc = sym wstream::w_showmanyc,
+    w_uflow = sym wstream::w_uflow,
+    w_xsgetn = sym wstream::w_xsgetn,
+    w_xsputn = sym wstream::w_xsputn,
+    w_setbuf = sym wstream::w_setbuf,
+    w_sync = sym wstream::w_sync,
+    w_imbue = sym wstream::w_imbue,
+    wios_del = sym wstream::wios_del,
+    wos_del = sym wstream::wos_del,
+    ios_base_del = sym ios::ios_base_del,
+    pure_virtual = sym locale::pure_virtual,
+    wc_noconv = sym wcodecvt::wc_noconv,
+    wc_max_length = sym wcodecvt::wc_max_length,
+    wc_encoding = sym wcodecvt::wc_encoding,
+    wc_in = sym wcodecvt::wc_in,
+    wc_out = sym wcodecvt::wc_out,
+    wc_unshift = sym wcodecvt::wc_unshift,
+    wc_length = sym wcodecvt::wc_length,
+    system_name = sym except::system_name,
+    system_message = sym except::system_message,
+    system_condition = sym except::system_condition,
+    copy_bad_exception = sym except::copy_bad_exception,
+    copy_future_error = sym except::copy_future_error,
+    copy_regex_error = sym except::copy_regex_error,
+    copy_overflow_error = sym except::copy_overflow_error,
 );
 
 macro_rules! tables {
@@ -483,6 +655,19 @@ tables! {
     ti_bad_function_call = minwine_msvcp_ti_bad_function_call;
     ti_system_error = minwine_msvcp_ti_system_error;
     ti_failure = minwine_msvcp_ti_failure;
+    vt_wstreambuf = minwine_msvcp_vt_wstreambuf;
+    vt_wios = minwine_msvcp_vt_wios;
+    vt_wostream = minwine_msvcp_vt_wostream;
+    vt_codecvt_w = minwine_msvcp_vt_codecvt_w;
+    vt_bad_exception = minwine_msvcp_vt_bad_exception;
+    vt_future_error = minwine_msvcp_vt_future_error;
+    vt_regex_error = minwine_msvcp_vt_regex_error;
+    vt_system_category = minwine_msvcp_vt_system_category;
+    ti_bad_exception = minwine_msvcp_ti_bad_exception;
+    ti_future_error = minwine_msvcp_ti_future_error;
+    ti_regex_error = minwine_msvcp_ti_regex_error;
+    vt_overflow_error = minwine_msvcp_vt_overflow_error;
+    ti_overflow_error = minwine_msvcp_ti_overflow_error;
 }
 
 /// MXCSR, for the rounding of decimal conversions (D169).
@@ -502,3 +687,19 @@ pub type DoConvert = extern "system" fn(u64, u64, u64, u64, u64, u64, u64, u64) 
 /// char) const` (D881): `this`, the hidden result pointer, the iterator by
 /// reference, then five more; eight integer arguments, as [`DoConvert`].
 pub type DoPut = DoConvert;
+
+/// `__fastfail(code)` (D911, `_ReportUnobservedException`): `int 0x29`
+/// with the code in ECX, which ends the process.
+pub fn fast_fail(code: u32) -> ! {
+    #[cfg(windows)]
+    // SAFETY: `int 0x29` with the code in ECX is the fast-fail request; it
+    // does not return.
+    unsafe {
+        core::arch::asm!("int 0x29", in("ecx") code, options(noreturn, nomem, nostack))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = code;
+        guest_common::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED)
+    }
+}

@@ -1,0 +1,22 @@
+[package]
+name = "ncrypt"
+description = "Our ncrypt.dll (M11, D910): NCryptFreeObject and NCryptGetProperty, which msquic imports. minwine has no key storage provider, so no NCrypt handle exists and both answer NTE_INVALID_HANDLE; the rest of ncrypt is absent."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+guest-common.workspace = true
+
+[build-dependencies]
+guest-build.workspace = true
+
+[lints]
+workspace = true

@@ -508,19 +508,34 @@ fn parse_with(bytes: &[u8], mode: Mode) -> Result<Image, PeError> {
     })
 }
 
+/// How many of a section's raw bytes an image holds (D901): `SizeOfRawData`,
+/// at most `VirtualSize` rounded up to the `SectionAlignment` and never past
+/// `SizeOfImage`. Native run 49801712176 shows the file's bytes past
+/// `VirtualSize` up to the next page (`SectionAlignment` 0x1000); rounding
+/// to a larger `SectionAlignment` is inferred. `VirtualSize` 0 stands for
+/// the raw size ([`Section::virtual_size`]), so such a section copies all of
+/// it. Sections cannot overlap ([`parse`] puts each at or past the previous
+/// one's rounded end), so a copy never reaches the next section's bytes.
+fn mapped_raw_len(image: &Image, s: &Section) -> u32 {
+    let rounded = align_up(s.virtual_size as u64, image.section_alignment as u64);
+    let room = image.size_of_image.saturating_sub(s.rva) as u64;
+    (s.raw_size as u64).min(rounded).min(room) as u32
+}
+
 /// Where an image's file bytes go when it is laid out: (offset in the
 /// image, offset in the file, length), for a file of `file_len` bytes. The
-/// headers at 0 and each section's `min(SizeOfRawData, VirtualSize)` raw
-/// bytes at its RVA; an image mapped flat ([`Image::mapped_flat`]) is the
-/// file itself, up to `SizeOfImage`. Everything else is zero. [`map`] and
-/// image sections (D445) both lay images out by this.
+/// headers at 0 and each section's raw bytes at its RVA, `SizeOfRawData`
+/// of them up to `VirtualSize` rounded up to the `SectionAlignment` (D901,
+/// native run 49801712176); an image mapped flat ([`Image::mapped_flat`])
+/// is the file itself, up to `SizeOfImage`. Everything else is zero.
+/// [`map`] and image sections (D445) both lay images out by this.
 pub fn layout(image: &Image, file_len: usize) -> Vec<(usize, usize, usize)> {
     if image.mapped_flat() {
         return vec![(0, 0, file_len.min(image.size_of_image as usize))];
     }
     let mut plan = vec![(0, 0, image.size_of_headers as usize)];
     for s in &image.sections {
-        let n = s.raw_size.min(s.virtual_size) as usize;
+        let n = mapped_raw_len(image, s) as usize;
         // No raw data (bss): `PointerToRawData` is meaningless and unchecked.
         if n != 0 {
             plan.push((s.rva as usize, s.raw_offset as usize, n));
@@ -571,15 +586,15 @@ pub fn page_protections(image: &Image) -> Vec<u32> {
     prot
 }
 
-/// The file offset of `rva` in an image file: in the headers, or in a
-/// section's raw data.
+/// The file offset of `rva` in an image file: in the headers, or in the
+/// raw data [`layout`] copies to a section.
 pub fn file_offset(image: &Image, rva: u32) -> Option<usize> {
     if image.mapped_flat() || rva < image.size_of_headers {
         return Some(rva as usize);
     }
     image.sections.iter().find_map(|s| {
         let off = rva.checked_sub(s.rva)?;
-        (off < s.raw_size.min(s.virtual_size)).then(|| s.raw_offset as usize + off as usize)
+        (off < mapped_raw_len(image, s)).then(|| s.raw_offset as usize + off as usize)
     })
 }
 
@@ -676,8 +691,9 @@ pub fn clr_flags(bytes: &[u8], image: &Image) -> Option<u32> {
 }
 
 /// Lay out a validated image: a zeroed buffer of `SizeOfImage` bytes with
-/// the headers at offset 0 and each section's raw data at its RVA. Only
-/// `min(SizeOfRawData, VirtualSize)` bytes are copied, as Windows does.
+/// the headers at offset 0 and each section's raw data at its RVA, as
+/// [`layout`] places them: `SizeOfRawData` bytes, at most `VirtualSize`
+/// rounded up to the `SectionAlignment` (D901, native run 49801712176).
 pub fn map(bytes: &[u8], image: &Image) -> Vec<u8> {
     let mut out = vec![0u8; image.size_of_image as usize];
     for (dst, src, n) in layout(image, bytes.len()) {

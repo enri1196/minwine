@@ -186,8 +186,13 @@ fn facet_delete(this: u64, flags: u32) -> u64 {
     this
 }
 
-/// `_Locimp`'s deleting destructor. Only the static classic one exists.
+/// `_Locimp`'s deleting destructor. The static classic one is never
+/// freed; one `_New_Locimp` made (D906) releases its facets (`delete
+/// facet->_Decref()`), its vector and its name first.
 pub extern "C" fn locimp_del(this: u64, flags: u32) -> u64 {
+    if !is_static(this) {
+        locimp_tidy(this);
+    }
     facet_delete(this, flags)
 }
 
@@ -466,43 +471,51 @@ fn copy_range(first: u64, last: u64, dest: u64) -> u64 {
 }
 
 /// `ctype<char>::do_tolower(char *first, const char *last) const`.
+#[unsafe(export_name = "?do_tolower@?$ctype@D@std@@MEBAPEBDPEADPEBD@Z")]
 pub extern "C" fn ct_tolower_range(_this: u64, first: u64, last: u64) -> u64 {
     map_range(first, last, c_lower)
 }
 
 /// `ctype<char>::do_tolower(char) const`.
+#[unsafe(export_name = "?do_tolower@?$ctype@D@std@@MEBADD@Z")]
 pub extern "C" fn ct_tolower(_this: u64, c: u64) -> u8 {
     c_lower(c as u8)
 }
 
 /// `ctype<char>::do_toupper(char *first, const char *last) const`.
+#[unsafe(export_name = "?do_toupper@?$ctype@D@std@@MEBAPEBDPEADPEBD@Z")]
 pub extern "C" fn ct_toupper_range(_this: u64, first: u64, last: u64) -> u64 {
     map_range(first, last, c_upper)
 }
 
 /// `ctype<char>::do_toupper(char) const`.
+#[unsafe(export_name = "?do_toupper@?$ctype@D@std@@MEBADD@Z")]
 pub extern "C" fn ct_toupper(_this: u64, c: u64) -> u8 {
     c_upper(c as u8)
 }
 
 /// `ctype<char>::do_widen(const char *first, const char *last, char *dest)
 /// const`: the bytes as they are ([facet.ctype.char.virtuals]).
+#[unsafe(export_name = "?do_widen@?$ctype@D@std@@MEBAPEBDPEBD0PEAD@Z")]
 pub extern "C" fn ct_widen_range(_this: u64, first: u64, last: u64, dest: u64) -> u64 {
     copy_range(first, last, dest)
 }
 
 /// `ctype<char>::do_widen(char) const`.
+#[unsafe(export_name = "?do_widen@?$ctype@D@std@@MEBADD@Z")]
 pub extern "C" fn ct_widen(_this: u64, c: u64) -> u8 {
     c as u8
 }
 
 /// `ctype<char>::do_narrow(const char *first, const char *last, char dflt,
 /// char *dest) const`: the bytes as they are.
+#[unsafe(export_name = "?do_narrow@?$ctype@D@std@@MEBAPEBDPEBD0DPEAD@Z")]
 pub extern "C" fn ct_narrow_range(_this: u64, first: u64, last: u64, _dflt: u64, dest: u64) -> u64 {
     copy_range(first, last, dest)
 }
 
 /// `ctype<char>::do_narrow(char, char dflt) const`.
+#[unsafe(export_name = "?do_narrow@?$ctype@D@std@@MEBADDD@Z")]
 pub extern "C" fn ct_narrow(_this: u64, c: u64, _dflt: u64) -> u8 {
     c as u8
 }
@@ -535,4 +548,167 @@ pub extern "C" fn ctype_tolower(this: u64, c: u64) -> u8 {
 #[unsafe(export_name = "?tolower@?$ctype@D@std@@QEBAPEBDPEADPEBD@Z")]
 pub extern "C" fn ctype_tolower_range(this: u64, first: u64, last: u64) -> u64 {
     call3(vfn(this, CtypeSlot::TolowerRange), this, first, last)
+}
+
+// ------------------------------------------------------------ D906
+
+/// The minimum length of a `_Locimp`'s facet vector once a facet is added
+/// (`MINCAT`, inferred from the STL's `locale.cpp`).
+const MINCAT: u64 = 40;
+
+/// `facet->_Incref()` through the facet's vftable.
+fn incref_of(f: u64) {
+    guest_common::ptr::call1(vfn(f, FacetSlot::Incref), f);
+}
+
+/// `delete facet->_Decref()` through the facet's vftable.
+fn release(f: u64) {
+    let dead = guest_common::ptr::call1(vfn(f, FacetSlot::Decref), f);
+    if dead != 0 {
+        guest_common::ptr::call2(vfn(dead, FacetSlot::Del), dead, 1);
+    }
+}
+
+/// `~_Locimp()` of a heap `_Locimp`: each facet released, the vector and
+/// the name freed (`_Locimp_dtor`, under the locale lock).
+fn locimp_tidy(this: u64) {
+    let imp = GuestPtr::<Locimp>::new(this);
+    lock::enter(0);
+    let vec = field!(imp, Locimp.facetvec).read();
+    let count = field!(imp, Locimp.facetcount).read();
+    for i in 0..count {
+        let f = GuestPtr::<u64>::new(vec).add(i as usize).read();
+        if f != 0 {
+            release(f);
+        }
+    }
+    if vec != 0 && vec != FACETVEC.as_ptr() as u64 {
+        imports::free(vec);
+    }
+    field!(imp, Locimp.facetvec).write(0);
+    field!(imp, Locimp.facetcount).write(0);
+    lock::leave(0);
+    let name = field!(field!(imp, Locimp.name), Yarn.myptr);
+    if name.read() != 0 && name.read() != NAME.as_ptr() as u64 {
+        imports::free(name.read());
+    }
+    name.write(0);
+}
+
+/// `static _Locimp *_Locimp::_New_Locimp(const _Locimp &right)`: a copy
+/// on the heap (`new _Locimp(right)`, inferred from the header's copy
+/// constructor and the STL's `_Locimp_ctor`): one reference, `right`'s
+/// category mask, `_Xparent` and name, and its facet vector copied with a
+/// reference to each facet. minwine's classic locale is copied like any
+/// other: it holds the facets it was built with.
+#[unsafe(export_name = "?_New_Locimp@_Locimp@locale@std@@CAPEAV123@AEBV123@@Z")]
+pub extern "C" fn new_locimp(right: u64) -> u64 {
+    let p = imports::malloc(size_of::<Locimp>() as u64);
+    if p == 0 {
+        except::bad_alloc();
+    }
+    guest_common::ptr::fill(p, size_of::<Locimp>() as u64, 0);
+    let (r, n) = (GuestPtr::<Locimp>::new(right), GuestPtr::<Locimp>::new(p));
+    field!(field!(n, Locimp.facet), Facet.vfptr).write(ptr::vt_locimp());
+    field!(field!(n, Locimp.facet), Facet.myrefs).write(1);
+    lock::enter(0);
+    let count = field!(r, Locimp.facetcount).read();
+    if count != 0 {
+        let vec = imports::malloc(count.saturating_mul(8));
+        if vec == 0 {
+            lock::leave(0);
+            imports::free(p);
+            except::bad_alloc();
+        }
+        let from = field!(r, Locimp.facetvec).read();
+        for i in 0..count as usize {
+            let f = GuestPtr::<u64>::new(from).add(i).read();
+            GuestPtr::<u64>::new(vec).add(i).write(f);
+            if f != 0 {
+                incref_of(f);
+            }
+        }
+        field!(n, Locimp.facetvec).write(vec);
+    }
+    field!(n, Locimp.facetcount).write(count);
+    lock::leave(0);
+    field!(n, Locimp.catmask).write(field!(r, Locimp.catmask).read());
+    field!(n, Locimp.xparent).write(field!(r, Locimp.xparent).read());
+    let name = crate::locinfo::yarn_c_str(field!(r, Locimp.name).addr());
+    crate::locinfo::yarn_assign(field!(n, Locimp.name).addr(), name);
+    p
+}
+
+/// `static void _Locimp::_Locimp_Addfac(_Locimp *, locale::facet *, size_t
+/// id)`: under the locale lock, the vector grown to `id + 1` entries (at
+/// least `MINCAT`) if it is shorter, the new facet referenced, then the old
+/// one at `id` released, and the new one stored.
+#[unsafe(export_name = "?_Locimp_Addfac@_Locimp@locale@std@@CAXPEAV123@PEAVfacet@23@_K@Z")]
+pub extern "C" fn locimp_addfac(this: u64, fac: u64, id: u64) {
+    let imp = GuestPtr::<Locimp>::new(this);
+    lock::enter(0);
+    let count = field!(imp, Locimp.facetcount).read();
+    let mut vec = field!(imp, Locimp.facetvec).read();
+    if id >= count {
+        let grown = id.saturating_add(1).max(MINCAT);
+        let bytes = grown.saturating_mul(8);
+        let new = if vec == 0 || vec == FACETVEC.as_ptr() as u64 {
+            // The classic locale's vector is static: copy it.
+            let n = imports::malloc(bytes);
+            if n != 0 && vec != 0 {
+                guest_common::ptr::copy(n, vec, count * 8);
+            }
+            n
+        } else {
+            imports::realloc(vec, bytes)
+        };
+        if new == 0 {
+            lock::leave(0);
+            except::bad_alloc();
+        }
+        for i in count..grown {
+            GuestPtr::<u64>::new(new).add(i as usize).write(0);
+        }
+        vec = new;
+        field!(imp, Locimp.facetvec).write(vec);
+        field!(imp, Locimp.facetcount).write(grown);
+    }
+    incref_of(fac);
+    let slot = GuestPtr::<u64>::new(vec).add(id as usize);
+    let old = slot.read();
+    if old != 0 {
+        release(old);
+    }
+    slot.write(fac);
+    lock::leave(0);
+}
+
+/// `_Facet_base`'s pure `_Incref` and `_Decref`: vcruntime's `_purecall`.
+pub extern "C" fn pure_virtual() {
+    imports::_purecall();
+}
+
+// ------------------------------------------------------------ D911
+
+/// `locale::_C_str()` of the locale at `l`: its `_Locimp`'s name, or ""
+/// when it has none.
+pub fn name_of(l: u64) -> u64 {
+    let imp = if l != 0 { imp_of(l) } else { GuestPtr::new(0) };
+    if imp.is_null() {
+        return NAME.as_ptr() as u64 + 1;
+    }
+    crate::locinfo::yarn_c_str(field!(imp, Locimp.name).addr())
+}
+
+/// `void locale::_Locimp::_Addfac(locale::facet *, size_t id)`: the member
+/// form of [`locimp_addfac`].
+#[unsafe(export_name = "?_Addfac@_Locimp@locale@std@@AEAAXPEAVfacet@23@_K@Z")]
+pub extern "C" fn locimp_addfac_member(this: u64, fac: u64, id: u64) {
+    locimp_addfac(this, fac, id);
+}
+
+/// `char ctype<char>::widen(char) const`: `do_widen`.
+#[unsafe(export_name = "?widen@?$ctype@D@std@@QEBADD@Z")]
+pub extern "C" fn ctype_widen(this: u64, c: u64) -> u8 {
+    call2(vfn(this, CtypeSlot::Widen), this, c & 0xFF) as u8
 }

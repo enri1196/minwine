@@ -58,6 +58,7 @@ GetHGlobalFromStream = combase.GetHGlobalFromStream
 IIDFromString = combase.IIDFromString
 ProgIDFromCLSID = combase.ProgIDFromCLSID
 PropVariantClear = combase.PropVariantClear
+PropVariantCopy = combase.PropVariantCopy
 SetErrorInfo = combase.SetErrorInfo
 StringFromCLSID = combase.StringFromCLSID
 StringFromGUID2 = combase.StringFromGUID2

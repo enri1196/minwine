@@ -159,6 +159,62 @@ pub fn parse_request(name: &str) -> Result<Request, LoadError> {
     Ok(Request::Path { nt: format!(r"\??\{dos}"), dos: dos.to_string() })
 }
 
+/// The directories of an `LdrLoadDll` search path string (D908, D912),
+/// each with one trailing backslash.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DllPath {
+    /// Searched after the application directory and before System32 (the
+    /// DLL directory of `SetDllDirectory`).
+    pub before_system: Vec<String>,
+    /// Searched after System32 (the current directory of the standard
+    /// order, D912).
+    pub after_system: Vec<String>,
+}
+
+impl DllPath {
+    /// Parse a search path string: `;`-separated entries; those before the
+    /// first empty entry go before System32, those after it after System32
+    /// (minwine's convention between ntdll and the loader, D912). Entries
+    /// that are drive-absolute paths (`C:\dir`, also with a `\\?\` or
+    /// `\??\` prefix) are kept; relative, UNC and malformed ones are left
+    /// out, as are repeats.
+    pub fn parse(path: &str) -> DllPath {
+        let mut p = DllPath::default();
+        let mut after = false;
+        for entry in path.split(';') {
+            if entry.is_empty() {
+                after = true;
+                continue;
+            }
+            let Some(dir) = absolute_dir(entry) else { continue };
+            if p.before_system.contains(&dir) || p.after_system.contains(&dir) {
+                continue;
+            }
+            if after { p.after_system.push(dir) } else { p.before_system.push(dir) }
+        }
+        p
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.before_system.is_empty() && self.after_system.is_empty()
+    }
+}
+
+/// A drive-absolute directory with one trailing backslash, or `None`.
+fn absolute_dir(entry: &str) -> Option<String> {
+    let entry = entry.replace('/', "\\");
+    let dos = entry.strip_prefix(r"\??\").or_else(|| entry.strip_prefix(r"\\?\")).unwrap_or(&entry);
+    let b = dos.as_bytes();
+    if b.len() < 3 || !b[0].is_ascii_alphabetic() || b[1] != b':' || b[2] != b'\\' {
+        return None;
+    }
+    let dos = dos.trim_end_matches('\\');
+    if dos.split('\\').skip(1).any(|c| c.is_empty() || c == "." || c == "..") {
+        return None;
+    }
+    Some(format!("{dos}\\"))
+}
+
 /// The guest-visible status for a failed load.
 pub fn status_of(e: &RunError) -> NtStatus {
     match e {
@@ -333,6 +389,10 @@ pub struct Modules {
     /// During a `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR` load: the directory of
     /// the DLL being loaded, with its trailing backslash (D445).
     load_dir: Option<String>,
+    /// During a `LdrLoadDll` given a search path string (D908, D912):
+    /// its directories, searched around System32 for the DLL and its
+    /// dependencies.
+    dll_path: DllPath,
     /// The embedder's export redirects (D790, D837): DLL paths whose
     /// images are mapped but never run, their exports leading to another
     /// module's.
@@ -542,6 +602,19 @@ impl Modules {
         req: &Request,
         search: Search,
     ) -> Result<Loaded, RunError> {
+        self.load_dynamic_in(env, req, search, &DllPath::default())
+    }
+
+    /// [`Modules::load_dynamic`] with the directories of a search path
+    /// string ([`DllPath`], D908, D912) around System32, for the DLL and
+    /// its dependencies.
+    pub fn load_dynamic_in<E: ModuleEnv>(
+        &mut self,
+        env: &mut E,
+        req: &Request,
+        search: Search,
+        dll_path: &DllPath,
+    ) -> Result<Loaded, RunError> {
         if self.shutdown {
             return Err(RunError::Status {
                 what: "loading during process shutdown".into(),
@@ -560,9 +633,11 @@ impl Modules {
                 });
             }
         };
+        self.dll_path = dll_path.clone();
         let mut added = Vec::new();
         let r = self.load_dll_inner(env, req, "", search, 0, false, &mut added);
         self.load_dir = None;
+        self.dll_path = DllPath::default();
         let base = match r {
             Ok(b) => b,
             Err(e) => {
@@ -756,8 +831,31 @@ impl Modules {
                     let dos = format!("{app}{key}");
                     c.push((format!(r"\??\{dos}"), dos));
                 }
+                // The search path string's directories (D908, D912), in the
+                // standard order only: the DLL directory after the
+                // application directory, the current directory after
+                // System32. One that repeats the application directory or
+                // System32 is not read again.
+                let standard = search.app && search.system32;
+                let system = r"C:\Windows\System32\";
+                let again = |dir: &str| {
+                    dir.eq_ignore_ascii_case(system)
+                        || self.app_dir.as_deref().is_some_and(|a| a.eq_ignore_ascii_case(dir))
+                };
+                if standard {
+                    for dir in self.dll_path.before_system.iter().filter(|d| !again(d)) {
+                        let dos = format!("{dir}{key}");
+                        c.push((format!(r"\??\{dos}"), dos));
+                    }
+                }
                 if search.system32 {
-                    c.push((format!("{SYSTEM32}{key}"), format!(r"C:\Windows\System32\{key}")));
+                    c.push((format!("{SYSTEM32}{key}"), format!(r"{system}{key}")));
+                }
+                if standard {
+                    for dir in self.dll_path.after_system.iter().filter(|d| !again(d)) {
+                        let dos = format!("{dir}{key}");
+                        c.push((format!(r"\??\{dos}"), dos));
+                    }
                 }
                 c
             }

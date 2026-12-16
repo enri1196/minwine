@@ -1070,6 +1070,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "msvcp140_2"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+]
+
+[[package]]
 name = "msvcrt"
 version = "0.0.0"
 dependencies = [
@@ -1077,6 +1085,14 @@ dependencies = [
  "guest-build",
  "guest-common",
  "nt-types",
+]
+
+[[package]]
+name = "ncrypt"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
 ]
 
 [[package]]
@@ -1652,6 +1668,7 @@ dependencies = [
  "guest-common",
  "nt-types",
  "rtl",
+ "vcruntime-eh",
 ]
 
 [[package]]

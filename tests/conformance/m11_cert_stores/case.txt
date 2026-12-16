@@ -1,0 +1,11 @@
+# M11, D904, self-checking (tests/guest-progs/m11_cert_stores.c): crypt32's
+# system stores read from the prefix's registry (a current-user store the
+# program writes, ROOT with the local machine's view and its AuthRoot
+# store), memory stores, CertEnumCertificatesInStore,
+# CertDuplicateCertificateContext, CertGetEnhancedKeyUsage (extension,
+# property and both, Learn's rules) and CertGetIntendedKeyUsage. Learn's
+# rules, minwine's where D904 says inferred. No goldens: the roots come from
+# the host's CA bundle (D863); no native run yet.
+exe = m11_cert_stores.exe
+since = M11
+oracle = no

@@ -334,3 +334,66 @@ pub extern "C" fn insert_ulong(this: u64, v: u64) -> u64 {
 pub extern "C" fn insert_long_double(this: u64, v: f64) -> u64 {
     insert(this, Num::Float(v))
 }
+
+// ------------------------------------------------------------ D906
+
+/// `ios_base::out`.
+const OUT: i32 = 2;
+/// `ios_base::cur`.
+const SEEK_CUR: i32 = 1;
+
+/// `operator<<(const void *)` ([ostream.inserters.arithmetic]):
+/// `num_put`'s `%p`, padded to `width()`, which is reset.
+#[unsafe(export_name = "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@PEBX@Z")]
+pub extern "C" fn insert_ptr(this: u64, p: u64) -> u64 {
+    let ios = vbase(this);
+    let mut state = 0;
+    if sentry(this) {
+        let f = Field {
+            flags: ios::flags_of(ios),
+            width: field!(ios::base(ios), IosBase.wide).read(),
+            precision: field!(ios::base(ios), IosBase.prec).read(),
+            fill: ios::fill_of(ios),
+        };
+        let mut out = Out { sb: ios::rdbuf_of(ios), failed: false };
+        let ok = iostream::put_ptr(&f, p, &mut out);
+        field!(ios::base(ios), IosBase.wide).write(0);
+        if !ok {
+            state |= BADBIT;
+        }
+    }
+    sentry_end(this);
+    ios::setstate(ios, state, false);
+    this
+}
+
+/// `pos_type tellp()` ([ostream.seeks]): `pubseekoff(0, cur, out)` unless
+/// `fail()`, else `pos_type(-1)`; through the hidden pointer.
+#[unsafe(export_name = "?tellp@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAA?AV?$fpos@U_Mbstatet@@@2@XZ")]
+pub extern "C" fn tellp(this: u64, ret: u64) -> u64 {
+    let ios = vbase(this);
+    sentry(this);
+    if ios::rdstate(ios) & (BADBIT | FAILBIT) == 0 {
+        streambuf::seekoff_into(ios::rdbuf_of(ios), ret, 0, SEEK_CUR, OUT);
+    } else {
+        streambuf::bad_pos(ret);
+    }
+    sentry_end(this);
+    ret
+}
+
+/// `basic_ostream& seekp(pos_type)` ([ostream.seeks]): unless `fail()`,
+/// `pubseekpos(pos, out)`, and `failbit` if that gives -1. The 24-byte
+/// position arrives by reference.
+#[unsafe(export_name = "?seekp@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@V?$fpos@U_Mbstatet@@@2@@Z")]
+pub extern "C" fn seekp_pos(this: u64, pos: u64) -> u64 {
+    let ios = vbase(this);
+    let mut state = 0;
+    sentry(this);
+    if ios::rdstate(ios) & (BADBIT | FAILBIT) == 0 && streambuf::pubseekpos(ios::rdbuf_of(ios), pos, OUT) == -1 {
+        state |= FAILBIT;
+    }
+    sentry_end(this);
+    ios::setstate(ios, state, false);
+    this
+}

@@ -15,6 +15,7 @@ use nt_types::abi::{
     Win32FileAttributeData,
 };
 use nt_types::file::{access as acc, attribute, disposition as d, disposition_ex, info_class as ic, options as opt};
+use rtl::path::{SEARCH_PATH_ORDER, STANDARD_SEARCH_ORDER, SearchDir};
 
 use crate::base::{
     self, IoStatusBlock, NtPath, OBJ_CASE_INSENSITIVE, ObjectAttributes, TRUE, UnicodeString, Wide, bool_of, err, fail,
@@ -815,6 +816,34 @@ pub extern "system" fn GetSystemDirectoryA(buffer: u64, size: u32) -> u32 {
 /// directory, then `PATH`.
 #[unsafe(no_mangle)]
 pub extern "system" fn SearchPathW(path: u64, name: u64, ext: u64, size: u32, buffer: u64, file_part: u64) -> u32 {
+    search(path, name, ext, size, buffer, file_part, &SEARCH_PATH_ORDER)
+}
+
+/// The full path of the file the bare name `name` names, found in the
+/// standard search order (D902: the application directory, System32, the
+/// Windows directory, the current directory, then `PATH`), into `buffer`
+/// (`size` units): its length, or 0 with `ERROR_FILE_NOT_FOUND` when no
+/// directory has it.
+pub(crate) fn search_standard(name: u64, size: u32, buffer: u64) -> u32 {
+    search(0, name, 0, size, buffer, 0, &STANDARD_SEARCH_ORDER)
+}
+
+/// The directory of the process's executable into `out` (`cap` units, no
+/// NUL): its length, or 0 when it does not fit.
+fn app_dir(out: u64, cap: u32) -> u32 {
+    let path = field!(base::params(), RtlUserProcessParameters.image_path_name);
+    let img = field!(path, UnicodeString.buffer).read().addr();
+    let l = ptr::wcslen(img);
+    let cut = (0..l).rev().find(|&i| GuestPtr::<u16>::new(img).add(i).read() == b'\\' as u16).unwrap_or(0);
+    if cut >= cap as usize {
+        return 0;
+    }
+    ptr::copy(out, img, 2 * cut as u64);
+    cut as u32
+}
+
+/// [`SearchPathW`] with `order` as its directories when it has no path.
+fn search(path: u64, name: u64, ext: u64, size: u32, buffer: u64, file_part: u64, order: &[SearchDir]) -> u32 {
     if name == 0 || read_u16(name) == 0 {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
@@ -859,31 +888,25 @@ pub extern "system" fn SearchPathW(path: u64, name: u64, ext: u64, size: u32, bu
     } else {
         let Some(dirs) = HeapBlock::new(2 * 1024) else { return fail(err::NOT_ENOUGH_MEMORY) };
         let mut found = None;
-        // The executable's directory, the current directory, System32,
-        // the Windows directory.
-        for which in 0..4 {
-            let n = match which {
-                0 => {
-                    let path = field!(base::params(), RtlUserProcessParameters.image_path_name);
-                    let img = field!(path, UnicodeString.buffer).read().addr();
-                    let l = ptr::wcslen(img);
-                    let cut =
-                        (0..l).rev().find(|&i| GuestPtr::<u16>::new(img).add(i).read() == b'\\' as u16).unwrap_or(0);
-                    ptr::copy(dirs.addr(), img, 2 * cut as u64);
-                    cut as u32
+        for &dir in order {
+            let n = match dir {
+                SearchDir::Application => app_dir(dirs.addr(), 1024),
+                SearchDir::Current => GetCurrentDirectoryW(1024, dirs.addr()),
+                SearchDir::System => GetSystemDirectoryW(dirs.addr(), 1024),
+                SearchDir::Windows => GetWindowsDirectoryW(dirs.addr(), 1024),
+                SearchDir::Path => {
+                    found = env_var("PATH").and_then(|(b, _)| search_list(b.addr(), &try_dir));
+                    0
                 }
-                1 => GetCurrentDirectoryW(1024, dirs.addr()),
-                2 => GetSystemDirectoryW(dirs.addr(), 1024),
-                _ => GetWindowsDirectoryW(dirs.addr(), 1024),
             };
             if n > 0 && n < 1024 {
                 found = try_dir(dirs.addr(), n as usize);
-                if found.is_some() {
-                    break;
-                }
+            }
+            if found.is_some() {
+                break;
             }
         }
-        found.or_else(|| env_var("PATH").and_then(|(b, _)| search_list(b.addr(), &try_dir)))
+        found
     };
     match r {
         Some(n) => n,

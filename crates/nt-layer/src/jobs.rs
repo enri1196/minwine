@@ -73,6 +73,11 @@ impl JobCore {
         }
     }
 
+    /// Is `c` a member?
+    fn has(&self, c: &Arc<ChildProcess>) -> bool {
+        lock(&self.state).members.iter().any(|m| Arc::ptr_eq(m, c))
+    }
+
     /// Terminate the member children (exit code 0, inferred). The process
     /// itself is not ended from here (`limit job-members`).
     fn kill_members(&self) {
@@ -183,6 +188,41 @@ pub(crate) fn assign(b: &mut NtLayer, job_h: Handle, process: Handle) -> Result<
         }
     }
     Ok(NtReply::Status(NtStatus::SUCCESS))
+}
+
+/// `NtIsProcessInJob` (D907): `STATUS_PROCESS_IN_JOB` or
+/// `STATUS_PROCESS_NOT_IN_JOB`, both success statuses. The process handle
+/// needs `PROCESS_QUERY_LIMITED_INFORMATION` and a job handle
+/// `JOB_OBJECT_QUERY` (Learn's `IsProcessInJob`); a NULL job asks for any
+/// job. The jobs looked at are this process's own and those its handles
+/// name (`limit job-nesting`: a job no handle of this process names is not
+/// seen). A family member's jobs are not known: `STATUS_NOT_SUPPORTED`
+/// (`limit job-members`).
+pub(crate) fn is_in_job(b: &NtLayer, process: Handle, job_h: Handle) -> Result<NtReply, NtStatus> {
+    let p = crate::process::process_of(b, process, pr::QUERY_LIMITED_INFORMATION)?;
+    let wanted = if job_h == Handle::NULL { None } else { Some(job_of(b, job_h, job::QUERY)?.core.clone()) };
+    let in_job = match p {
+        Proc::Current => match (&b.own_job, &wanted) {
+            (Some(own), Some(w)) => Arc::ptr_eq(own, w),
+            (own, None) => own.is_some(),
+            (None, Some(_)) => false,
+        },
+        Proc::Child(c) => {
+            if c.member.is_some() {
+                return Err(NtStatus::NOT_SUPPORTED);
+            }
+            match &wanted {
+                Some(w) => w.has(&c),
+                None => {
+                    b.own_job.as_ref().is_some_and(|o| o.has(&c))
+                        || b.handles.values().into_iter().any(|h| {
+                            b.handles.get(h).is_ok_and(|e| matches!(&e.object, Object::Job(j) if j.core.has(&c)))
+                        })
+                }
+            }
+        }
+    };
+    Ok(NtReply::Status(if in_job { NtStatus::PROCESS_IN_JOB } else { NtStatus::PROCESS_NOT_IN_JOB }))
 }
 
 /// A child this process just created joins the job the process is in,

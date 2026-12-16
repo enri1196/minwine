@@ -486,12 +486,14 @@ static int has_extension(const VkExtensionProperties *list, uint32_t n, const ch
     return 0;
 }
 
-// The platform-specific extensions minwine never offers (D754's filter).
+// The platform-specific extensions minwine never offers (D754's filter;
+// the KHR Win32 external-handle ones are served since D938, the NV one
+// is not).
 static const char *const NOT_OFFERED[] = {
     "VK_KHR_wayland_surface",          "VK_KHR_xlib_surface",           "VK_KHR_xcb_surface",
     "VK_EXT_debug_utils",              "VK_EXT_debug_report",           "VK_KHR_external_memory_fd",
     "VK_KHR_external_semaphore_fd",    "VK_KHR_external_fence_fd",      "VK_EXT_full_screen_exclusive",
-    "VK_KHR_external_memory_win32",    "VK_EXT_acquire_xlib_display",   "VK_EXT_device_memory_report",
+    "VK_NV_external_memory_win32",     "VK_EXT_acquire_xlib_display",   "VK_EXT_device_memory_report",
 };
 
 static void check_not_offered(const char *what, const VkExtensionProperties *list, uint32_t n) {

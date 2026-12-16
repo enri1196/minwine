@@ -2,8 +2,9 @@
 ; Windows' ws2_32.dll 10.0.26100.9818 (docs/m9-evidence/task46-winsock/
 ; exports-26100.9818.txt). htonl/ntohl, htons/ntohs and
 ; freeaddrinfo/FreeAddrInfoW share one function each, as on Windows. Every
-; other ws2_32 export is absent (D54, D735): overlapped I/O, AcceptEx and
-; its kind, WSAAsyncSelect, the protocol and service lookups and the rest.
+; other ws2_32 export is absent (D54, D735): AcceptEx and its kind,
+; WSAAsyncSelect, the protocol and service lookups and the rest. D914:
+; WSARecv, WSASend and WSAGetOverlappedResult, overlapped ones included.
 LIBRARY ws2_32.dll
 EXPORTS
 accept @1
@@ -32,6 +33,7 @@ socket @23
 FreeAddrInfoW @26
 GetAddrInfoW @31
 GetNameInfoW @33
+InetNtopW @34
 WSACloseEvent @45
 WSACreateEvent @50
 gethostbyaddr @51
@@ -40,9 +42,12 @@ gethostname @57
 WSADuplicateSocketW @59
 WSAEnumNetworkEvents @64
 WSAEventSelect @67
+WSAGetOverlappedResult @68
 WSAIoctl @78
 WSAPoll @88
+WSARecv @91
 WSAResetEvent @95
+WSASend @96
 WSASetEvent @100
 WSAGetLastError @111
 WSASetLastError @112

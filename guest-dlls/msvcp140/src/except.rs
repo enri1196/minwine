@@ -16,7 +16,7 @@ use guest_common::field;
 use guest_common::ptr::{GuestPtr, GuestSlice, addr_of, call3, copy, strlen};
 use nt_types::NtStatus;
 
-use crate::layout::{CategorySlot, ErrorCategory, ErrorCode, Exception, StdString, SystemError, vfn};
+use crate::layout::{CategorySlot, ErrorCategory, ErrorCode, Exception, RegexError, StdString, SystemError, vfn};
 use crate::{imports, ptr};
 
 static BAD_ALLOCATION: &[u8] = b"bad allocation\0";
@@ -410,4 +410,171 @@ pub extern "C" fn uncaught_exception() -> u8 {
 #[unsafe(export_name = "?uncaught_exceptions@std@@YAHXZ")]
 pub extern "C" fn uncaught_exceptions() -> i32 {
     i32::from(imports::__uncaught_exception() != 0)
+}
+
+// ------------------------------------------------------------ D906
+
+static EMPTY: &[u8] = b"\0";
+static BAD_EXCEPTION: &[u8] = b"bad exception\0";
+static SYSTEM: &[u8] = b"system\0";
+/// `_Future_error_map`'s texts, by `future_errc` (1 to 4).
+static FUTURE_TEXTS: [&[u8]; 4] =
+    [b"broken promise\0", b"future already retrieved\0", b"promise already satisfied\0", b"no state\0"];
+/// `regex_error::_Stringify`'s texts, by `error_type` (0 to 14).
+static REGEX_TEXTS: [&[u8]; 15] = [
+    b"regex_error(error_collate): The expression contained an invalid collating element name.\0",
+    b"regex_error(error_ctype): The expression contained an invalid character class name.\0",
+    b"regex_error(error_escape): The expression contained an invalid escaped character, or a trailing escape.\0",
+    b"regex_error(error_backref): The expression contained an invalid back reference.\0",
+    b"regex_error(error_brack): The expression contained mismatched [ and ].\0",
+    b"regex_error(error_paren): The expression contained mismatched ( and ).\0",
+    b"regex_error(error_brace): The expression contained mismatched { and }.\0",
+    b"regex_error(error_badbrace): The expression contained an invalid range in a {} expression.\0",
+    b"regex_error(error_range): The expression contained an invalid character range, such as [b-a] in most encodings.\0",
+    b"regex_error(error_space): There was insufficient memory to convert the expression into a finite state machine.\0",
+    b"regex_error(error_badrepeat): One of *?+{ was not preceded by a valid regular expression.\0",
+    b"regex_error(error_complexity): The complexity of an attempted match against a regular expression exceeded a pre-set level.\0",
+    b"regex_error(error_stack): There was insufficient memory to determine whether the regular expression could match the specified character sequence.\0",
+    b"regex_error(error_parse)\0",
+    b"regex_error(error_syntax)\0",
+];
+static REGEX_DEFAULT: &[u8] = b"regex_error\0";
+
+/// `error_category::_Addr` of the system category.
+const SYSTEM_ADDR: u64 = 7;
+static SYSTEM_CATEGORY: [AtomicU64; CATEGORY_WORDS] = [const { AtomicU64::new(0) }; CATEGORY_WORDS];
+
+/// The system category's object, built on first use (its vftable is ours).
+fn system_category() -> u64 {
+    let s = category(SYSTEM_CATEGORY.as_ptr() as u64);
+    if field!(s, ErrorCategory.vfptr).read() == 0 {
+        field!(s, ErrorCategory.addr).write(SYSTEM_ADDR);
+        field!(s, ErrorCategory.vfptr).write(ptr::vt_system_category());
+    }
+    s.addr()
+}
+
+/// `system_category().name()`: "system".
+pub extern "C" fn system_name(_this: u64) -> u64 {
+    sz(SYSTEM)
+}
+
+/// The system message of Win32 error `e` (`FormatMessageA` from the
+/// system, inserts ignored) into `buf` without its trailing white space;
+/// its length, 0 if there is none.
+fn system_text(e: i32, buf: &mut [u8; 512]) -> usize {
+    const FROM_SYSTEM: u32 = 0x1000;
+    const IGNORE_INSERTS: u32 = 0x200;
+    let n = imports::FormatMessageA(FROM_SYSTEM | IGNORE_INSERTS, 0, e as u32, 0, addr_of(buf), buf.len() as u32, 0);
+    let mut n = (n as usize).min(buf.len() - 1);
+    while n > 0 && matches!(buf[n - 1], b' ' | b'\t' | b'\r' | b'\n') {
+        n -= 1;
+    }
+    buf[n] = 0;
+    n
+}
+
+/// `system_category().message(e)`: the system's text for the Win32 error,
+/// or "unknown error" (the STL's `_System_error_message`).
+pub extern "C" fn system_message(_this: u64, ret: u64, e: i32) -> u64 {
+    let mut buf = [0u8; 512];
+    let n = system_text(e, &mut buf);
+    if n == 0 {
+        return message_string(ret, sz(UNKNOWN_ERROR));
+    }
+    make_string(ret, addr_of(&mut buf), n as u64)
+}
+
+/// `system_category().default_error_condition(e)`: the generic condition
+/// `_Winerror_map` names, else `{e, system_category()}`.
+pub extern "C" fn system_condition(this: u64, ret: u64, e: i32) -> u64 {
+    let g = winerror_map(e);
+    let c = if g != 0 {
+        ErrorCode { myval: g, _pad0: 0, mycat: GENERIC_CATEGORY.as_ptr() as u64 }
+    } else {
+        ErrorCode { myval: e, _pad0: 0, mycat: this }
+    };
+    GuestPtr::<ErrorCode>::new(ret).write(c);
+    ret
+}
+
+/// `[[noreturn]] void _XGetLastError()`: `system_error(error_code(
+/// GetLastError(), system_category()))`, whose `what()` is the
+/// category's message (the STL's `xonce.cpp`).
+#[unsafe(export_name = "?_XGetLastError@std@@YAXXZ")]
+pub extern "C" fn x_get_last_error() -> ! {
+    let e = imports::RtlGetLastWin32Error() as i32;
+    let mut obj = system_error(ptr::vt_system_error(), e, system_category());
+    let mut buf = [0u8; 512];
+    let n = system_text(e, &mut buf);
+    let text = if n == 0 { sz(UNKNOWN_ERROR) } else { addr_of(&mut buf) };
+    owned_message(&mut obj.exception, text);
+    throw(&mut obj, ptr::ti_system_error())
+}
+
+/// `[[noreturn]] void _Throw_future_error(const error_code &)`:
+/// `future_error(code)`, a `logic_error` whose `what()` is
+/// `_Future_error_map`'s text for the code's value (empty for another).
+#[unsafe(export_name = "?_Throw_future_error@std@@YAXAEBVerror_code@1@@Z")]
+pub extern "C" fn throw_future_error(code: u64) -> ! {
+    let code = GuestPtr::<ErrorCode>::new(code).read();
+    let text = match code.myval {
+        v @ 1..=4 => sz(FUTURE_TEXTS[v as usize - 1]),
+        _ => sz(EMPTY),
+    };
+    let mut obj = SystemError { exception: Exception { vfptr: ptr::vt_future_error(), data: data(text, 0) }, code };
+    throw(&mut obj, ptr::ti_future_error())
+}
+
+/// `[[noreturn]] void _Xregex_error(regex_constants::error_type)`:
+/// `regex_error(code)`, a `runtime_error` with `_Stringify(code)`'s text.
+#[unsafe(export_name = "?_Xregex_error@std@@YAXW4error_type@regex_constants@1@@Z")]
+pub extern "C" fn x_regex_error(code: i32) -> ! {
+    let text = REGEX_TEXTS.get(code as u32 as usize).copied().unwrap_or(REGEX_DEFAULT);
+    let mut obj = RegexError { exception: exception(ptr::vt_regex_error()), err: code, _pad0: 0 };
+    owned_message(&mut obj.exception, sz(text));
+    throw(&mut obj, ptr::ti_regex_error())
+}
+
+/// `throw bad_exception()` (`rethrow_exception` of a null pointer).
+pub fn bad_exception() -> ! {
+    let mut obj = Exception { vfptr: ptr::vt_bad_exception(), data: data(sz(BAD_EXCEPTION), 0) };
+    throw(&mut obj, ptr::ti_bad_exception())
+}
+
+pub extern "C" fn copy_future_error(dst: u64, src: u64) -> u64 {
+    copy_into(dst, src, ptr::vt_future_error(), true)
+}
+
+pub extern "C" fn copy_bad_exception(dst: u64, src: u64) -> u64 {
+    copy_into(dst, src, ptr::vt_bad_exception(), false)
+}
+
+pub extern "C" fn copy_regex_error(dst: u64, src: u64) -> u64 {
+    copy_into(dst, src, ptr::vt_regex_error(), false);
+    let (d, s) = (GuestPtr::<RegexError>::new(dst), GuestPtr::<RegexError>::new(src));
+    field!(d, RegexError.err).write(field!(s, RegexError.err).read());
+    field!(d, RegexError._pad0).write(0);
+    dst
+}
+
+/// `bad_alloc`'s message, for the `exception_ptr` an allocation failure
+/// gives.
+pub fn bad_allocation_text() -> u64 {
+    sz(BAD_ALLOCATION)
+}
+
+// ------------------------------------------------------------ D911
+
+/// `[[noreturn]] void _Xoverflow_error(const char *)`:
+/// `overflow_error(msg)`, a `runtime_error`.
+#[unsafe(export_name = "?_Xoverflow_error@std@@YAXPEBD@Z")]
+pub extern "C" fn x_overflow_error(msg: u64) -> ! {
+    let mut obj = exception(ptr::vt_overflow_error());
+    owned_message(&mut obj, msg);
+    throw(&mut obj, ptr::ti_overflow_error())
+}
+
+pub extern "C" fn copy_overflow_error(dst: u64, src: u64) -> u64 {
+    copy_into(dst, src, ptr::vt_overflow_error(), false)
 }

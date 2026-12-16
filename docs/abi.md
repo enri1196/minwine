@@ -230,6 +230,11 @@ a retired number stays as a `reserved (retired <name>)` row.
 | 174 | NtQuerySecurityObject | Broker | 5 |
 | 175 | NtSetSecurityObject | Broker | 3 |
 | 176 | MinwineMsi | Broker | 7 |
+| 177 | NtIsProcessInJob | Broker | 2 |
+| 178 | NtOpenThreadToken | Broker | 4 |
+| 179 | NtOpenThreadTokenEx | Broker | 5 |
+| 180 | NtImpersonateThread | Broker | 3 |
+| 181 | NtAccessCheck | Broker | 8 |
 
 Number 162 (`MinwineSteam`, D787) is retired (D837): it is not in the
 table, decodes as unknown, and is never reused.
@@ -296,6 +301,48 @@ copies the array in, at most 16 entries.
   `PAGE_NOACCESS` is `STATUS_INVALID_PARAMETER`; a valid placeholder
   request, and `MEM_REPLACE_PLACEHOLDER` (0x4000), are
   `STATUS_NOT_SUPPORTED` (minwine has no placeholders).
+
+`NtIsProcessInJob(ProcessHandle, JobHandle)` (177, D907) answers
+`STATUS_PROCESS_IN_JOB` (0x124) or `STATUS_PROCESS_NOT_IN_JOB` (0x123),
+both success statuses (phnt's names and values, not observed). The process
+handle needs `PROCESS_QUERY_LIMITED_INFORMATION`, a job handle
+`JOB_OBJECT_QUERY` (`STATUS_ACCESS_DENIED` otherwise); a NULL job asks
+whether the process is in any job. The process is the caller or a child
+the caller created (another family member is `STATUS_NOT_SUPPORTED`).
+`NtQueryInformationThread` answers `ThreadTimes` (1, D907): a 32-byte
+`KERNEL_USER_TIMES` with the thread's creation time, its exit time (0
+while it runs) and its kernel and user time, read from the host thread's
+`/proc` entry; another length is `STATUS_INFO_LENGTH_MISMATCH`.
+
+Thread tokens (D909). A thread of this process can hold an impersonation
+token of the process's own identity at a `SECURITY_IMPERSONATION_LEVEL`:
+`NtImpersonateThread(Server, Client, SecurityQos)` (180) gives the server
+thread (`THREAD_IMPERSONATE`) one at the quality of service's level, at
+most the client's (`THREAD_DIRECT_IMPERSONATION`) own when it
+impersonates; a NULL quality of service is `STATUS_ACCESS_VIOLATION`, a
+level past `SecurityDelegation` `STATUS_BAD_IMPERSONATION_LEVEL`.
+`NtSetInformationThread` class 5 (`ThreadImpersonationToken`, an 8-byte
+handle, `THREAD_SET_THREAD_TOKEN`) sets it from an impersonation token
+handle with `TOKEN_IMPERSONATE` (a primary token is
+`STATUS_BAD_TOKEN_TYPE`) or removes it for NULL.
+`NtOpenThreadToken(Thread, Access, OpenAsSelf, Token)` (178) and
+`NtOpenThreadTokenEx(..., HandleAttributes, Token)` (179) open it
+(`THREAD_QUERY_LIMITED_INFORMATION`, inferred): `STATUS_NO_TOKEN` without
+one, `STATUS_CANT_OPEN_ANONYMOUS` at the anonymous level; any token right
+is granted. `NtQueryInformationToken` answers `TokenType` (8) for both
+kinds and `TokenImpersonationLevel` (9) for impersonation tokens.
+`NtAccessCheck(SecurityDescriptor, ClientToken, DesiredAccess,
+GenericMapping, PrivilegeSet, PrivilegeSetLength, GrantedAccess,
+AccessStatus)` (180) needs an impersonation token
+(`STATUS_NO_IMPERSONATION_TOKEN`) with `TOKEN_QUERY` at the
+identification level or above; unmapped generic rights are
+`STATUS_GENERIC_NOT_MAPPED`; a privilege set shorter than 20 bytes is
+`STATUS_BUFFER_TOO_SMALL` with 20 written back. It writes an empty
+privilege set, the granted access (0 on a denial) and the check's status:
+the DACL walked in order for the token's user and enabled groups, the
+owner given `READ_CONTROL | WRITE_DAC` unless an `OWNER RIGHTS` entry
+says otherwise, `ACCESS_SYSTEM_SECURITY` denied (no privilege is held for
+it).
 
 ### Host extensions (D837)
 
@@ -725,6 +772,8 @@ each DLL's `build.rs`.
 | cryptsp.dll (M11, D880) | `0x3FF8_4200_0000` |
 | imagehlp.dll (M11, D884) | `0x3FF8_4300_0000` |
 | msi.dll (M11, D924) | `0x3FF8_4400_0000` |
+| msvcp140_2.dll (M11, D902) | `0x3FF8_4500_0000` |
+| ncrypt.dll (M11, D910) | `0x3FF8_4600_0000` |
 
 One guest program is built with the DLLs: `steam.exe` (M11, D837), with a
 preferred base of `0x1_4000_0000`, a program's usual base. It is a console
@@ -812,6 +861,48 @@ glslang.exe's inlined code also reads was checked against its machine code.
   `_errno`, and since D881 `setlocale`, `localeconv`, `__pctype_func`,
   `rand_s`, `strftime`) and vcruntime140 (`_CxxThrowException`, `__std_exception_copy`,
   `__std_exception_destroy`, and since D796 `__uncaught_exception`).
+- **Since D906:**
+  - **Imports:** msvcp140 also imports from kernelbase
+    (`FormatMessageA`, `LocaleNameToLCID`, `CompareStringA`,
+    `LCMapStringA`). It adds ntdll's `RtlPcToFileHeader`,
+    `RtlRaiseException`, `RtlRunOnceExecuteOnce` and
+    `RtlGetLastWin32Error`; ucrtbase's `realloc`,
+    `___lc_collate_cp_func` and `_wcsdup`; and vcruntime140's
+    `__current_exception` and `_purecall`.
+  - **Layouts:**
+    - the `wchar_t` streams have the `char` layouts below, except that
+      `basic_ios<wchar_t>` has a `wchar_t` `_Fillch` at 58 (size 60);
+    - `codecvt<wchar_t, char, _Mbstatet>` (40) is a `facet` with `_Cvt`
+      at 10;
+    - `_Collvec` (10) has `_Page` at 0 and `_LocaleName` at 8;
+    - `exception_ptr` (10) has the record at 0 and minwine's control
+      block at 8;
+    - `regex_error` (20) is an `exception` with `_Err` at 18;
+    - `future_error` (28) has the `system_error` layout.
+  - **Vftables:** the wide streambuf has the 15 `basic_streambuf` slots.
+    `codecvt<wchar_t>` has the `codecvt` slots. `ios_base` has one slot,
+    and `_Facet_base` has three, the last two `_purecall`.
+    `system_category` has the six `error_category` slots, and its
+    `_Addr` is 7.
+  - **Data exports:** the eight `??_7` vftables are exported as data.
+- **Since D911:**
+  - **Imports:** kernelbase's `CreateThreadpoolWork`,
+    `SubmitThreadpoolWork`, `CloseThreadpoolWork`, `GetModuleHandleExW`,
+    `FreeLibraryWhenCallbackReturns` and
+    `GetLogicalProcessorInformationEx`; ucrtbase's `_beginthreadex`, `exp`
+    and `sinh`.
+  - **Layouts** (the first two read from Clair Obscur's `libxess.dll`
+    call sites):
+    - `Concurrency::details::_Threadpool_chore` (18): 0 the work object;
+      8 the callback; 10 its data;
+    - `std::function` (40): seven pointers of storage; 38 the
+      `_Func_base *` (null when empty, the storage's own address when
+      stored locally); `_Func_base` slots 2 `_Do_call`, 4
+      `_Delete_this(bool)`. Passed by value as a pointer to the caller's
+      copy, which the callee destroys;
+    - `task_continuation_context` (10): 0 the context pointer; 8
+      `_M_RunInline`.
+  - **Vftables:** `overflow_error` has the `exception` slots.
 - **Entry point:** at process attach, the `_Lockit` locks, the classic
   locale, the error categories, then `cin`, `cout`, `cerr`.
 - **Like the vcruntime DLLs, it reaches a program only through
@@ -3604,7 +3695,10 @@ information calls, which msi.dll now also imports.
   encoded field by field (`Plain`) in `nt_types::socket`, with
   minwine's own family, type, option and ioctl numbers; ws2_32 translates
   Windows' values with `crates/winsock` and `sys::ip` maps them to the
-  host's.
+  host's. SEND's and RECV's `flags` may carry minwine's own
+  `msg::DONTWAIT` (`0x8000_0000`, D914): that attempt answers
+  `WSAEWOULDBLOCK` instead of waiting, whatever the socket's mode; it is
+  never passed to the host. ws2_32's overlapped `WSARecv`/`WSASend` use it.
 - **Statuses.** A Winsock error `e` is the status `0xE057_0000 | e`. A
   handle that is not a socket is `STATUS_OBJECT_TYPE_MISMATCH`, a short
   output `STATUS_BUFFER_TOO_SMALL` (RESOLVE writes the size it needs to
@@ -5534,6 +5628,60 @@ not served`, `dsound: writing the primary buffer is not served`,
   `VK_ERROR_INCOMPATIBLE_DRIVER`, the enumerations are empty and
   `vkEnumerateInstanceVersion` answers 1.4.363.
 
+## M11 Vulkan Win32 external handles (D938)
+
+`vulkan-1.dll` serves `VK_KHR_external_memory_win32`,
+`VK_KHR_external_semaphore_win32` and `VK_KHR_external_fence_win32` (spec
+version 1 each) over the host driver's `VK_KHR_external_memory_fd`,
+`VK_KHR_external_semaphore_fd` and `VK_KHR_external_fence_fd`. No new NT
+call: the gate's `MinwineVulkan` (syscall 159) serves them.
+
+- **Offered** in `vkEnumerateDeviceExtensionProperties` when the host
+  driver lists the fd counterpart; `vkCreateDevice` enables the fd one in
+  its place. The fd extensions, dma-buf and `SYNC_FD` stay hidden.
+- **Handle types**: memory's `OPAQUE_WIN32` (0x2), `OPAQUE_WIN32_KMT`
+  (0x4), `D3D11_TEXTURE` (0x8), `D3D11_TEXTURE_KMT` (0x10), `D3D12_HEAP`
+  (0x20) and `D3D12_RESOURCE` (0x40) are the host's `OPAQUE_FD` (0x1);
+  `HOST_ALLOCATION` and `HOST_MAPPED_FOREIGN_MEMORY` pass. A semaphore's
+  `OPAQUE_WIN32`, `KMT` and `D3D12_FENCE` (0x8), and a fence's
+  `OPAQUE_WIN32` and `KMT`, are `OPAQUE_FD`. Answers (the external
+  properties queries, `VkExternalImageFormatProperties`) give the guest
+  every type served over `OPAQUE_FD`; a type it was not offered is
+  unsupported (zero properties, `VK_ERROR_FORMAT_NOT_SUPPORTED` for an
+  image format).
+- **Rewritten structures**: `VkExportMemoryAllocateInfo`,
+  `VkExternalMemory{Buffer,Image}CreateInfo`,
+  `VkExport{Semaphore,Fence}CreateInfo`,
+  `VkPhysicalDeviceExternalImageFormatInfo` (handle types);
+  `VkExport*Win32HandleInfoKHR` (recorded, taken out of the chain);
+  `VkImportMemoryWin32HandleInfoKHR` (becomes `VkImportMemoryFdInfoKHR`
+  with a copy of the object's descriptor); `VkD3D12FenceSubmitInfoKHR`
+  (becomes `VkTimelineSemaphoreSubmitInfo`, the same layout). A semaphore
+  exported as a D3D12 fence is created as a timeline semaphore.
+- **An NT handle** (`vkGet*Win32HandleKHR` for a non-KMT type) is a
+  handle-table object of type `DxgkSharedResource` (memory) or
+  `DxgkSharedSyncObject` (semaphores, fences), made on the first request
+  from the host's `vkGet*FdKHR` and owning that descriptor; later requests
+  open more handles to it. Access: the `dwAccess` asked, `GENERIC_ALL`
+  when none; generic rights map to `READ_CONTROL | SYNCHRONIZE` (read),
+  `READ_CONTROL | 1` (write), `READ_CONTROL` (execute), all of
+  `STANDARD_RIGHTS_REQUIRED | SYNCHRONIZE | 1`. Inheritable when
+  `SECURITY_ATTRIBUTES.bInheritHandle` is set, but it does not cross into
+  a child: a child created with it inheritable fails with
+  `STATUS_NOT_SUPPORTED`, as one with a job's handle does (D282), and a
+  duplicate of it for a child is NULL. A name goes to
+  `\BaseNamedObjects\` with `Global\`, else the session's directory. The
+  object lives while a handle refers to it or the exporting Vulkan object
+  lives; not waitable.
+- **A KMT handle** is `0x4000_0000 + 4n` (bit 30 set, which vkd3d-proton
+  takes for a KMT handle), one per exported object, valid in the process
+  until the object is freed. Not an NT handle.
+- **Imports** of a handle that names no object of the class, of another
+  object type, or a name of nothing, are
+  `VK_ERROR_INVALID_EXTERNAL_HANDLE`; a `vkGet*Win32HandleKHR` of a type
+  not exported is `VK_ERROR_UNKNOWN`; a name already in use is
+  `VK_ERROR_OUT_OF_HOST_MEMORY`.
+
 ## M10 direct Vulkan calls (D827, D830)
 
 `vulkan-1.dll` calls a device command's host driver function itself, on
@@ -5598,6 +5746,14 @@ that function. Everything else takes syscall 159 as above.
   `vkWaitSemaphores`, `vkDeviceWaitIdle`, `vkQueueWaitIdle`) parks when
   the driver returns, the same as one blocked in a gated call, whose park
   is flagged in host code and taken at the gate's exit.
+- **Win32 external handles (D938)**: a device that enables
+  `VK_KHR_external_memory_win32`, `VK_KHR_external_semaphore_win32` or
+  `VK_KHR_external_fence_win32` gets no direct call for `vkQueueSubmit`,
+  `vkCreateBuffer`, `vkCreateImage`, `vkAllocateMemory`, `vkFreeMemory`,
+  `vkCreateSemaphore`, `vkDestroySemaphore`, `vkCreateFence`,
+  `vkDestroyFence` and `vkGetDevice{Buffer,Image,ImageSparse}MemoryRequirements`
+  (their words stay 0): those take the gate, which rewrites their handle
+  types. A device without those extensions keeps them direct.
 - **`MINWINE_VULKAN_GATE_COUNTS`** (minwine's host environment): set, not
   empty and not `0` or `off`, it counts each command that takes the gate
   (`FAST_DEVICES` excluded) and writes, through the runtime's log when the
@@ -5666,6 +5822,24 @@ that function. Everything else takes syscall 159 as above.
     `NEXT_CLIENT_CALL`. A `Path` argument (at most 260 bytes) is
     forwarded only when it is a bare name with no `\`, `/` or `:`; any
     other is logged once and the method answers 0 without a call.
+    D915 adds argument kinds and conversions. A `Bool` argument reaches
+    the client as 0 or 1, `U8` and `U16` zero-extended. A `Mem(n)`
+    argument (a struct of 17 to 64 bytes by value; the guest passes the
+    address of its copy, as MSVC does) is read from the guest (NULL or
+    unreadable: `STATUS_ACCESS_VIOLATION`, no call) and passed as System V
+    passes it: the first five integers after `this` in registers, then
+    the struct's eight-byte words and the later integers on the stack in
+    argument order. A `Response(kind)` argument (a guest
+    `ISteamMatchmaking*Response` object) is replaced by a host object of
+    that kind, whose methods queue each call the client makes for
+    `NEXT_CLIENT_CALL`; NULL stays NULL. The host object of a server-list
+    request lives until `ReleaseRequest` (conversion `ReleaseRequest`),
+    a query's until its last call or `CancelServerQuery` (`CancelQuery`);
+    either release drops the calls still queued for it, and a request
+    that fails (0, or `HSERVERQUERY_INVALID`) frees it at once. At most
+    1024 live host objects; past that the method answers 0 without a
+    call. `LocalFileChange` (`GetLocalFileChange`) answers NULL when the
+    path type the client wrote is absolute (1): that name is a host path.
   - `RELEASE_THREAD_LOCAL_MEMORY` (3), `IS_KNOWN_INTERFACE` (4),
     `NOTIFY_MISSING_INTERFACE` (5): the client's exports of those names
     (`Steam_IsKnownInterface` is the client's answer, not the table's:
@@ -5702,10 +5876,21 @@ that function. Everything else takes syscall 159 as above.
     guest function at 8, the text's length (u32) at 16, the text at 24
     and its NUL (at most 1023 bytes, cut to the buffer). A queued message
     whose hook was cleared since is skipped. The host keeps at most 256
-    messages; later ones are dropped and counted in a log line.
-    `Steam_BGetCallback` drains this queue on its own thread, calling each
-    function (`void __cdecl (int, const char *)`), before it asks for a
-    callback.
+    messages; later ones are dropped and counted in a log line. When no
+    hook message waits, the oldest response call (D915) is written: kind
+    2, the method's vtable slot at 4, the guest's response object at 8,
+    the payload's length at 16, the kind of response object at 20 (1 the
+    server list, 2 ping, 3 players, 4 rules), and the payload at 24, whole
+    or not at all (`STATUS_ACCESS_VIOLATION` when the buffer is short): a
+    list call's request (u64) and int; the ping answer's 372-byte
+    `gameserveritem_t`; a player's score (i32), time (f32) and name; a
+    rule and its value, each NUL-terminated; nothing for the other
+    methods. The host keeps at most 16384 response calls.
+    `Steam_BGetCallback` drains this queue on its own thread before it
+    asks for a callback and again after, calling each hook function
+    (`void __cdecl (int, const char *)`) or the response object's method
+    through its vtable (the ping answer's struct by reference into its
+    8-byte aligned buffer, a player's time in `xmm3`).
   - `CLIENT` (10, D837): the `steam.exe` helper's question ("Host
     extensions" above). The library is not loaded for it.
   - Pointers passed to the client unread are not checked: a bad one faults
@@ -6092,3 +6277,28 @@ the gate directly, as winhttp does with `MinwineHttp`.
   guest may close its handle once OPEN answers. The host keeps the
   package's bytes, the last stream read and the files of the last
   cabinet, decompressed whole at its first FILE.
+## M11 the DLL directory (D908)
+
+- **`LdrLoadDll`'s `DllPath`** (call 15): bit 0 set still carries
+  `LOAD_LIBRARY_SEARCH_*` flags (D445). Any other non-NULL value now
+  points at a NUL-terminated UTF-16 search path string of `;`-separated
+  directories (at most 32767 units; longer is `STATUS_NAME_TOO_LONG`, an
+  unreadable one `STATUS_ACCESS_VIOLATION`). The loader keeps its
+  drive-absolute entries (`C:\dir`, also with `\\?\` or `\??\`) and
+  searches them after the application directory and before System32, for
+  the DLL and its static imports, in that load only; other entries are
+  left out. Before D908 a pointer was ignored.
+- **ntdll** keeps the DLL directory of `SetDllDirectory` and passes it,
+  made absolute against the current directory of the moment, as that
+  string on every `LdrLoadDll` its caller gave no `DllPath` (kernelbase's
+  `LoadLibraryEx` without search flags, the delay-load resolver, ntdll's
+  own loads).
+- **D912**: entries after the first empty entry of the string are
+  searched after System32 instead. With no DLL directory set (never, or
+  after `SetDllDirectory(NULL)`) ntdll passes `;<current directory>`; after
+  `SetDllDirectory("")` it passes no string. `LdrSetDllDirectory(NULL)`
+  restores the default, an empty string sets "". New ntdll exports, real Windows names with phnt's
+  prototypes: `NTSTATUS LdrSetDllDirectory(PCUNICODE_STRING)` (NULL or an
+  empty string sets none) and `NTSTATUS LdrGetDllDirectory(PUNICODE_STRING)`
+  (the string and a NUL; `STATUS_BUFFER_TOO_SMALL` with `Length` the bytes
+  needed without the NUL when they do not fit).

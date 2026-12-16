@@ -1,0 +1,16 @@
+# M11, D913 (tests/guest-progs/m11_ucrt_cxx_gaps.cpp, ucrtbase_cxx.def,
+# vcruntime140_telemetry.def): Clair Obscur's ucrtbase and vcruntime140
+# gaps. ucrtbase's own __CxxFrameHandler3 and _CxxThrowException (a typed
+# catch, a base-class catch, a rethrow, a destructor run by the unwind) and
+# __uncaught_exception, in two threads; __unDName and __unDNameEx (member,
+# constructor, global, static datum, vftable, UNDNAME_NAME_ONLY,
+# UNDNAME_NO_MS_KEYWORDS, a given buffer, NULL outside the grammar and for
+# an unsupported flag); nexttoward and nexttowardf (C17 7.12.11.4);
+# tmpfile; vcruntime140's __telemetry_main_invoke_trigger and
+# __telemetry_main_return_trigger. The undecorated texts are Microsoft's
+# documented forms, inferred, not observed on Windows (D913). Checked by
+# the program itself (D49); no goldens: it must exit 0.
+exe = m11_ucrt_cxx_gaps.exe
+since = M11
+oracle = no
+timeout-seconds = 60

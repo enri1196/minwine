@@ -13,6 +13,7 @@ PathIsDirectoryA
 PathIsDirectoryW
 PathIsNetworkPathA
 PathIsNetworkPathW
+PathMatchSpecA
 PathMatchSpecW
 AssocQueryStringW
 ; M9 Task 41 (D667 item 1): shlwapi's own, at Windows' ordinals.

@@ -1,0 +1,12 @@
+# M11, D904, self-checking (tests/guest-progs/m11_capi_keys.c): the
+# CryptoAPI functions Clair Obscur imports beyond D747's hashing.
+# CryptEnumProvidersW lists the four providers minwine opens;
+# CryptGetProvParam answers PP_NAME, PP_PROVTYPE, PP_IMPTYPE, PP_VERSION
+# and PP_ENUMALGS (the context's hashes); the verification contexts hold no
+# key pair, so CryptGetUserKey and CryptSignHashW are NTE_NO_KEY and
+# CryptDestroyKey, CryptExportKey and CryptDecrypt NTE_BAD_KEY;
+# CryptSetHashParam's HP_HASHVAL sets and finishes a hash. Learn's rules,
+# minwine's where D904 says inferred. No goldens; no native run yet.
+exe = m11_capi_keys.exe
+since = M11
+oracle = no

@@ -120,7 +120,8 @@ t46-winspool	^winspool[.]drv$	^(ClosePrinter|DeviceCapabilitiesW|DocumentPropert
 # comdlg32 and winspool (D753, Task 46's names above), secur32 (D779, M10), iphlpapi (D808, M11) and
 # dsound (D818, M11).
 # D852 adds x3daudio1_7 and xapofx1_5 (a target program's static imports) and msvcp140_2, whose
-# exports no reference list has, so it has no rows and no rule.
+# exports no reference list has, so it has no rows and no rule. D902 makes msvcp140_2 a guest DLL
+# with no exports (its version resource); it still has no rows and no rule.
 comdlg32-rest	^comdlg32[.]dll$	.	POST	comdlg32-unowned-post-m9
 dsound-m11	^dsound[.]dll$	.	POST	dsound-over-wasapi-m11-post-m9
 iphlpapi-m11	^iphlpapi[.]dll$	.	POST	iphlpapi-m11-post-m9

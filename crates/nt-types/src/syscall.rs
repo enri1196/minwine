@@ -338,6 +338,15 @@ syscalls! {
     // D921: msi.dll's package reads (M11, installer slice 3,
     // `nt_types::msi`): the shape and checks of MinwineHttp.
     176 MinwineMsi                  Broker  7;
+    // D907: is a process in a job (M11, Clair Obscur's IsProcessInJob):
+    // process, job (NULL: any job).
+    177 NtIsProcessInJob            Broker  2;
+    // D909: thread impersonation tokens and access checks (M11, Clair
+    // Obscur's dbghelp: ImpersonateSelf, OpenThreadToken, AccessCheck).
+    178 NtOpenThreadToken           Broker  4;
+    179 NtOpenThreadTokenEx         Broker  5;
+    180 NtImpersonateThread         Broker  3;
+    181 NtAccessCheck               Broker  8;
 }
 
 impl Sysno {
@@ -584,7 +593,21 @@ mod tests {
         assert_eq!(Sysno::from_raw(176), Some(Sysno::MinwineMsi));
         assert_eq!(Sysno::MinwineMsi.desc().class, Class::Broker);
         assert_eq!(Sysno::MinwineMsi.desc().argc, 7);
-        assert_eq!(Sysno::from_raw(177), None);
+        // D907: appended after 176.
+        assert_eq!(Sysno::from_raw(177), Some(Sysno::NtIsProcessInJob));
+        assert_eq!(Sysno::NtIsProcessInJob.desc().class, Class::Broker);
+        assert_eq!(Sysno::NtIsProcessInJob.desc().argc, 2);
+        // D909: appended after 177.
+        assert_eq!(Sysno::from_raw(178), Some(Sysno::NtOpenThreadToken));
+        assert_eq!(Sysno::NtOpenThreadToken.desc().argc, 4);
+        assert_eq!(Sysno::from_raw(179), Some(Sysno::NtOpenThreadTokenEx));
+        assert_eq!(Sysno::NtOpenThreadTokenEx.desc().argc, 5);
+        assert_eq!(Sysno::from_raw(180), Some(Sysno::NtImpersonateThread));
+        assert_eq!(Sysno::NtImpersonateThread.desc().argc, 3);
+        assert_eq!(Sysno::from_raw(181), Some(Sysno::NtAccessCheck));
+        assert_eq!(Sysno::NtAccessCheck.desc().class, Class::Broker);
+        assert_eq!(Sysno::NtAccessCheck.desc().argc, 8);
+        assert_eq!(Sysno::from_raw(182), None);
     }
 
     #[test]

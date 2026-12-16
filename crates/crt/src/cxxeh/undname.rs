@@ -54,6 +54,7 @@ impl Text {
 }
 
 /// Up to ten earlier texts `0`-`9` name.
+#[derive(Clone, Copy)]
 struct Refs {
     t: [Text; 10],
     n: usize,
@@ -83,6 +84,11 @@ struct Parser<'a> {
     s: &'a [u8],
     i: usize,
     depth: u32,
+    /// Print `__ptr64` (D913: `UNDNAME_NO_MS_KEYWORDS` drops it).
+    ptr64: bool,
+    /// Print calling conventions (`UNDNAME_NO_MS_KEYWORDS` and
+    /// `UNDNAME_NO_ALLOCATION_LANGUAGE` drop them).
+    cc: bool,
 }
 
 impl Parser<'_> {
@@ -152,6 +158,12 @@ impl Parser<'_> {
     /// A qualified name: fragments up to the closing `@`, printed
     /// outermost first, joined by `::`.
     fn name(&mut self, refs: &mut Refs) -> Option<Text> {
+        self.qualified(refs).map(|(t, _)| t)
+    }
+
+    /// [`Parser::name`]'s text and its innermost fragment (D913: a
+    /// constructor's or destructor's class name).
+    fn qualified(&mut self, refs: &mut Refs) -> Option<(Text, Text)> {
         let mut parts: [Text; 8] = [Text::new(); 8];
         let mut k = 0;
         loop {
@@ -192,7 +204,7 @@ impl Parser<'_> {
             }
             out.put(p.get())?;
         }
-        Some(out)
+        Some((out, parts[0]))
     }
 
     /// `?$` already read: the template's name, then its arguments to the
@@ -335,7 +347,7 @@ impl Parser<'_> {
             _ => b"*",
         })?;
         let ptr64 = self.eat(b"E");
-        if ptr64 {
+        if ptr64 && self.ptr64 {
             d.put(b" __ptr64")?;
         }
         if matches!(kind, b'Q' | b'S') {
@@ -383,15 +395,7 @@ impl Parser<'_> {
     /// parameters. `ptr` is the declarator of a pointer to the function
     /// (`(__cdecl*)`), `None` for a function type (`__cdecl`).
     fn function(&mut self, refs: &mut Refs, ptr: Option<Text>, decl: &[u8]) -> Option<Text> {
-        let cc: &[u8] = match self.next()? {
-            b'A' | b'B' => b"__cdecl",
-            b'C' | b'D' => b"__pascal",
-            b'E' | b'F' => b"__thiscall",
-            b'G' | b'H' => b"__stdcall",
-            b'I' | b'J' => b"__fastcall",
-            b'Q' => b"__vectorcall",
-            _ => return None,
-        };
+        let cc = self.convention()?;
         let mut d = Text::new();
         match ptr {
             Some(p) => {
@@ -403,20 +407,53 @@ impl Parser<'_> {
             None => {
                 d.put(cc)?;
                 if !decl.is_empty() {
-                    d.put(b" ")?;
+                    if !cc.is_empty() {
+                        d.put(b" ")?;
+                    }
                     d.put(decl)?;
                 }
             }
         }
-        // The parameters: `X` alone is (void), `Z` alone (...); else types
-        // up to `@`, or up to `Z` for a trailing `...`; then the exception
-        // specification `Z`.
+        // The parameters, then the exception specification `Z`.
         let ret_cv = if self.eat(b"?") { self.cv()? } else { 0 };
-        let mut args = Refs::new();
         // The return type is parsed before the parameters but printed
         // around them, so it is read into a separate parser state first.
         let ret_at = self.i;
         let _ = self.ty(&mut Refs::new(), b"", ret_cv)?;
+        let params = self.params(refs)?;
+        // The exception specification: `Z`, none.
+        if !self.eat(b"Z") {
+            return None;
+        }
+        let after = self.i;
+        d.put(params.get())?;
+        // The return type around the declarator and the parameters.
+        self.i = ret_at;
+        let mut scratch = Refs::new();
+        let out = self.ty(&mut scratch, d.get(), ret_cv)?;
+        self.i = after;
+        Some(out)
+    }
+
+    /// A calling convention's letter: its keyword, or nothing when
+    /// conventions are not printed (D913).
+    fn convention(&mut self) -> Option<&'static [u8]> {
+        let cc: &'static [u8] = match self.next()? {
+            b'A' | b'B' => b"__cdecl",
+            b'C' | b'D' => b"__pascal",
+            b'E' | b'F' => b"__thiscall",
+            b'G' | b'H' => b"__stdcall",
+            b'I' | b'J' => b"__fastcall",
+            b'Q' => b"__vectorcall",
+            _ => return None,
+        };
+        Some(if self.cc { cc } else { b"" })
+    }
+
+    /// The parameters in parentheses: `X` alone is (void), `Z` alone
+    /// (...); else types up to `@`, or up to `Z` for a trailing `...`.
+    fn params(&mut self, refs: &mut Refs) -> Option<Text> {
+        let mut args = Refs::new();
         let mut params = Text::of(b"(")?;
         if self.eat(b"X") {
             params.put(b"void")?;
@@ -452,18 +489,7 @@ impl Parser<'_> {
             }
         }
         params.put(b")")?;
-        // The exception specification: `Z`, none.
-        if !self.eat(b"Z") {
-            return None;
-        }
-        let after = self.i;
-        d.put(params.get())?;
-        // The return type around the declarator and the parameters.
-        self.i = ret_at;
-        let mut scratch = Refs::new();
-        let out = self.ty(&mut scratch, d.get(), ret_cv)?;
-        self.i = after;
-        Some(out)
+        Some(params)
     }
 }
 
@@ -506,7 +532,7 @@ fn put_int(t: &mut Text, v: i64) -> Option<()> {
 /// grammar this module reads or the text does not fit.
 pub fn type_name(decorated: &[u8], out: &mut [u8]) -> Option<usize> {
     let s = decorated.strip_prefix(b".")?;
-    let mut p = Parser { s, i: 0, depth: 0 };
+    let mut p = Parser { s, i: 0, depth: 0, ptr64: true, cc: true };
     let mut refs = Refs::new();
     // A class type is `?AV...`: the `?A` before the type code.
     if p.eat(b"?A") {
@@ -540,11 +566,464 @@ pub fn type_info_name(decorated: &[u8], out: &mut [u8]) -> Option<usize> {
     Some(n)
 }
 
+// ---------------------------------------------------------------------------
+// Whole decorated names (D913): what `__unDName` and `__unDNameEx` print.
+
+/// The longest text [`symbol`] builds.
+pub const SYMBOL_CAP: usize = CAP;
+
+/// `UNDNAME_*` flags (`dbghelp.h`) [`symbol`] honours.
+pub mod flags {
+    /// `UNDNAME_NO_MS_KEYWORDS`: no calling conventions, no `__ptr64`.
+    pub const NO_MS_KEYWORDS: u32 = 0x0002;
+    /// `UNDNAME_NO_FUNCTION_RETURNS`: no return type.
+    pub const NO_FUNCTION_RETURNS: u32 = 0x0004;
+    /// `UNDNAME_NO_ALLOCATION_MODEL`: near/far, nothing on x64.
+    pub const NO_ALLOCATION_MODEL: u32 = 0x0008;
+    /// `UNDNAME_NO_ALLOCATION_LANGUAGE`: no calling conventions.
+    pub const NO_ALLOCATION_LANGUAGE: u32 = 0x0010;
+    /// `UNDNAME_NO_MS_THISTYPE`: no `__ptr64` after a member's parameters.
+    pub const NO_MS_THISTYPE: u32 = 0x0020;
+    /// `UNDNAME_NO_CV_THISTYPE`: no `const`/`volatile` there.
+    pub const NO_CV_THISTYPE: u32 = 0x0040;
+    /// `UNDNAME_NO_ACCESS_SPECIFIERS`: no `public:` and the like.
+    pub const NO_ACCESS_SPECIFIERS: u32 = 0x0080;
+    /// `UNDNAME_NO_RETURN_UDT_MODEL`: nothing on x64.
+    pub const NO_RETURN_UDT_MODEL: u32 = 0x0400;
+    /// `UNDNAME_32_BIT_DECODE`: the names read are x64's either way.
+    pub const DECODE_32_BIT: u32 = 0x0800;
+    /// `UNDNAME_NAME_ONLY`: the qualified name alone.
+    pub const NAME_ONLY: u32 = 0x1000;
+    /// `UNDNAME_NO_ARGUMENTS`: no parameter list.
+    pub const NO_ARGUMENTS: u32 = 0x2000;
+    /// `UNDNAME_NO_MEMBER_TYPE`: no `static` or `virtual`.
+    pub const NO_MEMBER_TYPE: u32 = 0x0200;
+    /// Every flag [`super::symbol`] reads; any other makes it give `None`
+    /// (`limit undname-flags`).
+    pub const SUPPORTED: u32 = NO_MS_KEYWORDS
+        | NO_FUNCTION_RETURNS
+        | NO_ALLOCATION_MODEL
+        | NO_ALLOCATION_LANGUAGE
+        | NO_MS_THISTYPE
+        | NO_CV_THISTYPE
+        | NO_ACCESS_SPECIFIERS
+        | NO_MEMBER_TYPE
+        | NO_RETURN_UDT_MODEL
+        | DECODE_32_BIT
+        | NAME_ONLY
+        | NO_ARGUMENTS;
+}
+
+/// A special name's code after `??`.
+enum Special {
+    Ctor,
+    Dtor,
+    Named(&'static [u8]),
+}
+
+/// The operator and special names `?<code>` and `?_<code>` stand for.
+fn special(c: u8, under: bool) -> Option<Special> {
+    let t: &'static [u8] = match (under, c) {
+        (false, b'0') => return Some(Special::Ctor),
+        (false, b'1') => return Some(Special::Dtor),
+        (false, b'2') => b"operator new",
+        (false, b'3') => b"operator delete",
+        (false, b'4') => b"operator=",
+        (false, b'5') => b"operator>>",
+        (false, b'6') => b"operator<<",
+        (false, b'7') => b"operator!",
+        (false, b'8') => b"operator==",
+        (false, b'9') => b"operator!=",
+        (false, b'A') => b"operator[]",
+        (false, b'C') => b"operator->",
+        (false, b'D') => b"operator*",
+        (false, b'E') => b"operator++",
+        (false, b'F') => b"operator--",
+        (false, b'G') => b"operator-",
+        (false, b'H') => b"operator+",
+        (false, b'I') => b"operator&",
+        (false, b'J') => b"operator->*",
+        (false, b'K') => b"operator/",
+        (false, b'L') => b"operator%",
+        (false, b'M') => b"operator<",
+        (false, b'N') => b"operator<=",
+        (false, b'O') => b"operator>",
+        (false, b'P') => b"operator>=",
+        (false, b'Q') => b"operator,",
+        (false, b'R') => b"operator()",
+        (false, b'S') => b"operator~",
+        (false, b'T') => b"operator^",
+        (false, b'U') => b"operator|",
+        (false, b'V') => b"operator&&",
+        (false, b'W') => b"operator||",
+        (false, b'X') => b"operator*=",
+        (false, b'Y') => b"operator+=",
+        (false, b'Z') => b"operator-=",
+        (true, b'0') => b"operator/=",
+        (true, b'1') => b"operator%=",
+        (true, b'2') => b"operator>>=",
+        (true, b'3') => b"operator<<=",
+        (true, b'4') => b"operator&=",
+        (true, b'5') => b"operator|=",
+        (true, b'6') => b"operator^=",
+        (true, b'7') => b"`vftable'",
+        (true, b'8') => b"`vbtable'",
+        (true, b'9') => b"`vcall'",
+        (true, b'A') => b"`typeof'",
+        (true, b'B') => b"`local static guard'",
+        (true, b'D') => b"`vbase destructor'",
+        (true, b'E') => b"`vector deleting destructor'",
+        (true, b'F') => b"`default constructor closure'",
+        (true, b'G') => b"`scalar deleting destructor'",
+        (true, b'H') => b"`vector constructor iterator'",
+        (true, b'I') => b"`vector destructor iterator'",
+        (true, b'J') => b"`vector vbase constructor iterator'",
+        (true, b'K') => b"`virtual displacement map'",
+        (true, b'L') => b"`eh vector constructor iterator'",
+        (true, b'M') => b"`eh vector destructor iterator'",
+        (true, b'N') => b"`eh vector vbase constructor iterator'",
+        (true, b'O') => b"`copy constructor closure'",
+        (true, b'U') => b"operator new[]",
+        (true, b'V') => b"operator delete[]",
+        _ => return None,
+    };
+    Some(Special::Named(t))
+}
+
+impl Parser<'_> {
+    /// The symbol's qualified name, its leading `?` already read.
+    fn symbol_name(&mut self, refs: &mut Refs) -> Option<(Text, bool)> {
+        let special = if self.eat(b"?") {
+            if self.peek() == Some(b'$') {
+                // A template function: `?$name@args@` is the first fragment.
+                self.i -= 1;
+                None
+            } else {
+                let under = self.eat(b"_");
+                Some(special(self.next()?, under)?)
+            }
+        } else {
+            None
+        };
+        let Some(sp) = special else {
+            return Some((self.name(refs)?, false));
+        };
+        let scope = if self.eat(b"@") { None } else { Some(self.qualified(refs)?) };
+        let mut out = Text::new();
+        let structor = matches!(sp, Special::Ctor | Special::Dtor);
+        match (sp, scope) {
+            (Special::Named(t), None) => out.put(t)?,
+            (Special::Named(t), Some((s, _))) => {
+                out.put(s.get())?;
+                out.put(b"::")?;
+                out.put(t)?;
+            }
+            (Special::Ctor | Special::Dtor, None) => return None,
+            (sp, Some((s, class))) => {
+                out.put(s.get())?;
+                out.put(if matches!(sp, Special::Dtor) { b"::~" } else { b"::" })?;
+                out.put(class.get())?;
+            }
+        }
+        Some((out, structor))
+    }
+
+    /// A whole decorated name after its `?` (D913).
+    fn symbol(&mut self, refs: &mut Refs, flags: u32) -> Option<Text> {
+        use flags::*;
+        let (name, structor) = self.symbol_name(refs)?;
+        let only = flags & NAME_ONLY != 0;
+        let access_of = |c: u8| -> &'static [u8] {
+            if flags & NO_ACCESS_SPECIFIERS != 0 {
+                return b"";
+            }
+            match c {
+                0 => b"private: ",
+                1 => b"protected: ",
+                _ => b"public: ",
+            }
+        };
+        let code = self.next()?;
+        match code {
+            // Data: a static member (private, protected, public) or a
+            // global; the type, then the storage's `E` and cv.
+            b'0'..=b'3' => {
+                if only {
+                    self.ty(refs, b"", 0)?;
+                    self.eat(b"E");
+                    self.cv()?;
+                    return Some(name);
+                }
+                let at = self.i;
+                let kind = self.peek()?;
+                self.ty(&mut refs.clone(), b"", 0)?;
+                self.eat(b"E");
+                let cv = self.cv()?;
+                let end = self.i;
+                self.i = at;
+                let pointer = matches!(kind, b'P' | b'Q' | b'R' | b'S' | b'A' | b'B');
+                let mut decl = Text::new();
+                if pointer {
+                    if cv & 1 != 0 {
+                        decl.put(b"const ")?;
+                    }
+                    if cv & 2 != 0 {
+                        decl.put(b"volatile ")?;
+                    }
+                }
+                decl.put(name.get())?;
+                let t = self.ty(refs, decl.get(), if pointer { 0 } else { cv })?;
+                self.i = end;
+                let mut out = Text::new();
+                if code != b'3' {
+                    out.put(access_of(code - b'0'))?;
+                    if flags & NO_MEMBER_TYPE == 0 {
+                        out.put(b"static ")?;
+                    }
+                }
+                out.put(t.get())?;
+                Some(out)
+            }
+            // A virtual table: its cv, then `{for ...}` scopes to `@`.
+            b'6' | b'7' => {
+                let cv = self.cv()?;
+                let mut out = Text::new();
+                if !only && cv & 1 != 0 {
+                    out.put(b"const ")?;
+                }
+                if !only && cv & 2 != 0 {
+                    out.put(b"volatile ")?;
+                }
+                out.put(name.get())?;
+                while !self.eat(b"@") {
+                    let n = self.name(refs)?;
+                    if !only {
+                        out.put(b"{for `")?;
+                        out.put(n.get())?;
+                        out.put(b"'}")?;
+                    }
+                }
+                Some(out)
+            }
+            _ => self.function_symbol(refs, flags, code, name, structor),
+        }
+    }
+
+    /// A function's encoding after its name: `code` its access and kind.
+    fn function_symbol(&mut self, refs: &mut Refs, flags: u32, code: u8, name: Text, structor: bool) -> Option<Text> {
+        use flags::*;
+        // (access: 0 private, 1 protected, 2 public, 3 none; kind: 0
+        // member, 1 static, 2 virtual, 3 global). Thunks (`G`, `H`, `O`,
+        // `P`, `W`, `X`) are not read.
+        let (access, kind) = match code {
+            b'A' | b'B' => (0, 0),
+            b'C' | b'D' => (0, 1),
+            b'E' | b'F' => (0, 2),
+            b'I' | b'J' => (1, 0),
+            b'K' | b'L' => (1, 1),
+            b'M' | b'N' => (1, 2),
+            b'Q' | b'R' => (2, 0),
+            b'S' | b'T' => (2, 1),
+            b'U' | b'V' => (2, 2),
+            b'Y' | b'Z' => (3, 3),
+            _ => return None,
+        };
+        // A member's `this`: `E` for `__ptr64`, then its cv.
+        let mut this = Text::new();
+        if kind == 0 || kind == 2 {
+            let ptr64 = self.eat(b"E");
+            let cv = self.cv()?;
+            if flags & NO_CV_THISTYPE == 0 {
+                if cv & 1 != 0 {
+                    this.put(b"const")?;
+                }
+                if cv & 2 != 0 {
+                    this.put(if this.n > 0 { b" volatile" } else { b"volatile" })?;
+                }
+            }
+            if ptr64 && self.ptr64 && flags & NO_MS_THISTYPE == 0 {
+                this.put(b" __ptr64")?;
+            }
+        }
+        let cc = self.convention()?;
+        // The return type: none (`@`) for a constructor or destructor.
+        let ret_cv = if structor {
+            if !self.eat(b"@") {
+                return None;
+            }
+            None
+        } else {
+            let cv = if self.eat(b"?") { self.cv()? } else { 0 };
+            let at = self.i;
+            self.ty(refs, b"", cv)?;
+            Some((at, cv))
+        };
+        let params = self.params(refs)?;
+        if !self.eat(b"Z") {
+            return None;
+        }
+        let end = self.i;
+        if flags & NAME_ONLY != 0 {
+            return Some(name);
+        }
+        let mut d = Text::new();
+        if !cc.is_empty() {
+            d.put(cc)?;
+            d.put(b" ")?;
+        }
+        d.put(name.get())?;
+        if flags & NO_ARGUMENTS == 0 {
+            d.put(params.get())?;
+            d.put(this.get())?;
+        }
+        let body = match ret_cv {
+            Some((at, cv)) if flags & NO_FUNCTION_RETURNS == 0 => {
+                self.i = at;
+                let mut scratch = *refs;
+                let t = self.ty(&mut scratch, d.get(), cv)?;
+                self.i = end;
+                t
+            }
+            _ => d,
+        };
+        let mut out = Text::new();
+        if access != 3 && flags & NO_ACCESS_SPECIFIERS == 0 {
+            out.put(match access {
+                0 => b"private: " as &[u8],
+                1 => b"protected: ",
+                _ => b"public: ",
+            })?;
+        }
+        if flags & NO_MEMBER_TYPE == 0 {
+            match kind {
+                1 => out.put(b"static ")?,
+                2 => out.put(b"virtual ")?,
+                _ => {}
+            }
+        }
+        out.put(body.get())?;
+        Some(out)
+    }
+}
+
+/// The undecorated text of a whole decorated name (`?` first) under the
+/// `UNDNAME_*` `flags` into `out` (D913): its length, or `None` for a name
+/// outside the grammar this module reads (thunks, RTTI descriptors, local
+/// scopes, conversion operators, ...), a flag outside [`flags::SUPPORTED`],
+/// or a text longer than [`SYMBOL_CAP`]. The spelling follows the type
+/// names r3 shows (D897); the symbol forms around them (access, `static`,
+/// `virtual`, the `this` qualifiers after the parameters) are Microsoft's
+/// documented undecorated forms, inferred, not observed.
+pub fn symbol(decorated: &[u8], flags: u32, out: &mut [u8]) -> Option<usize> {
+    if flags & !flags::SUPPORTED != 0 {
+        return None;
+    }
+    let s = decorated.strip_prefix(b"?")?;
+    let keywords = flags & flags::NO_MS_KEYWORDS == 0;
+    let cc = keywords && flags & flags::NO_ALLOCATION_LANGUAGE == 0;
+    let mut p = Parser { s, i: 0, depth: 0, ptr64: keywords, cc };
+    let mut refs = Refs::new();
+    let t = p.symbol(&mut refs, flags)?;
+    if p.i != s.len() || t.n > out.len() {
+        return None;
+    }
+    out[..t.n].copy_from_slice(t.get());
+    Some(t.n)
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;
     use super::*;
     use std::string::String;
+
+    fn sym(d: &str, flags: u32) -> Option<String> {
+        let mut out = [0u8; SYMBOL_CAP];
+        symbol(d.as_bytes(), flags, &mut out).map(|n| String::from_utf8(out[..n].to_vec()).unwrap())
+    }
+
+    /// Whole names (D913), in Microsoft's documented undecorated forms
+    /// (inferred).
+    #[test]
+    fn whole_names() {
+        for (d, t) in [
+            ("?f@C@@QEAAXXZ", "public: void __cdecl C::f(void) __ptr64"),
+            (
+                "?what@exception@std@@UEBAPEBDXZ",
+                "public: virtual char const * __ptr64 __cdecl std::exception::what(void)const __ptr64",
+            ),
+            ("??0C@@QEAA@XZ", "public: __cdecl C::C(void) __ptr64"),
+            ("??1C@@UEAA@XZ", "public: virtual __cdecl C::~C(void) __ptr64"),
+            ("?g@@YAHH@Z", "int __cdecl g(int)"),
+            ("?s@C@@SAXXZ", "public: static void __cdecl C::s(void)"),
+            ("?p@C@@AEAAXXZ", "private: void __cdecl C::p(void) __ptr64"),
+            ("?q@C@@IEBAHXZ", "protected: int __cdecl C::q(void)const __ptr64"),
+            ("?x@@3HA", "int x"),
+            ("?x@@3HB", "int const x"),
+            ("?x@C@@2HA", "public: static int C::x"),
+            ("?p@@3PEAHEA", "int * __ptr64 p"),
+            ("??_7C@@6B@", "const C::`vftable'"),
+            ("??_7D@@6BB@@@", "const D::`vftable'{for `B'}"),
+            ("??2@YAPEAX_K@Z", "void * __ptr64 __cdecl operator new(unsigned __int64)"),
+            (
+                "??4C@@QEAAAEAV0@AEBV0@@Z",
+                "public: class C & __ptr64 __cdecl C::operator=(class C const & __ptr64) __ptr64",
+            ),
+            (
+                "??$max@H@std@@YAAEBHAEBH0@Z",
+                "int const & __ptr64 __cdecl std::max<int>(int const & __ptr64,int const & __ptr64)",
+            ),
+            ("?h@@YAXP6AHH@Z@Z", "void __cdecl h(int (__cdecl*)(int))"),
+        ] {
+            assert_eq!(sym(d, 0).as_deref(), Some(t), "{d}");
+        }
+    }
+
+    #[test]
+    fn whole_names_under_flags() {
+        use flags::*;
+        let f = "?what@exception@std@@UEBAPEBDXZ";
+        assert_eq!(sym(f, NAME_ONLY).as_deref(), Some("std::exception::what"));
+        assert_eq!(
+            sym(f, NO_MS_KEYWORDS).as_deref(),
+            Some("public: virtual char const * std::exception::what(void)const")
+        );
+        assert_eq!(
+            sym(f, NO_ACCESS_SPECIFIERS | NO_MEMBER_TYPE).as_deref(),
+            Some("char const * __ptr64 __cdecl std::exception::what(void)const __ptr64")
+        );
+        assert_eq!(
+            sym(f, NO_FUNCTION_RETURNS).as_deref(),
+            Some("public: virtual __cdecl std::exception::what(void)const __ptr64")
+        );
+        assert_eq!(
+            sym(f, NO_THISTYPE_BOTH).as_deref(),
+            Some("public: virtual char const * __ptr64 __cdecl std::exception::what(void)")
+        );
+        assert_eq!(
+            sym(f, NO_ARGUMENTS).as_deref(),
+            Some("public: virtual char const * __ptr64 __cdecl std::exception::what")
+        );
+        assert_eq!(
+            sym(f, NO_ALLOCATION_LANGUAGE).as_deref(),
+            Some("public: virtual char const * __ptr64 std::exception::what(void)const __ptr64")
+        );
+        assert_eq!(sym("?x@C@@2HA", NAME_ONLY).as_deref(), Some("C::x"));
+        assert_eq!(sym("??_7C@@6B@", NAME_ONLY).as_deref(), Some("C::`vftable'"));
+    }
+
+    const NO_THISTYPE_BOTH: u32 = flags::NO_MS_THISTYPE | flags::NO_CV_THISTYPE;
+
+    #[test]
+    fn unreadable_whole_names() {
+        for d in ["", "f", "?", "?f@@", "?f@@YAXXZjunk", "??_R0?AVC@@@8", "?f@C@@WEAAXXZ", "??BC@@QEAAHXZ", "?f@@YAX"] {
+            assert_eq!(sym(d, 0), None, "{d}");
+        }
+        // UNDNAME_NO_LEADING_UNDERSCORES (1) and UNDNAME_NO_SPECIAL_SYMS
+        // (0x4000) are not read.
+        assert_eq!(sym("?g@@YAHH@Z", 1), None);
+        assert_eq!(sym("?g@@YAHH@Z", 0x4000), None);
+    }
 
     fn name(d: &str) -> Option<String> {
         let mut out = [0u8; 2048];

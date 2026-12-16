@@ -328,3 +328,63 @@ fn der_is_read_strictly() {
     assert!(t(b"20210229000000Z", asn1::tag::GENERALIZED_TIME).is_err());
     assert_eq!(asn1::unix_of_filetime(asn1::filetime(now())), now());
 }
+
+#[test]
+fn enhanced_and_intended_key_usages() {
+    use crate::usage::{self, EXT_ONLY, PROP_ONLY};
+    let pki = Pki::standard();
+    let leaf = Cert::parse(&pki.leaf).unwrap();
+    let root = Cert::parse(&pki.root).unwrap();
+    let list = |e: &usage::Enhanced<'_>| e.purposes().map(<[u8]>::to_vec).collect::<Vec<_>>();
+    // The extension alone; a property alone; neither: all uses.
+    let e = usage::enhanced(&leaf, None, 0).unwrap();
+    assert!(!e.all_uses());
+    assert_eq!(list(&e), [crate::oid::CODE_SIGNING.to_vec()]);
+    let both = seq(&[oid_tlv(crate::oid::TIME_STAMPING), oid_tlv(crate::oid::CODE_SIGNING)]);
+    let e = usage::enhanced(&root, Some(&both), 0).unwrap();
+    assert_eq!(list(&e), [crate::oid::TIME_STAMPING.to_vec(), crate::oid::CODE_SIGNING.to_vec()]);
+    let e = usage::enhanced(&root, None, 0).unwrap();
+    assert!(e.all_uses() && list(&e).is_empty());
+    // Both: the purposes on both lists, possibly none.
+    let e = usage::enhanced(&leaf, Some(&both), 0).unwrap();
+    assert_eq!(list(&e), [crate::oid::CODE_SIGNING.to_vec()]);
+    let ts = seq(&[oid_tlv(crate::oid::TIME_STAMPING)]);
+    let e = usage::enhanced(&leaf, Some(&ts), 0).unwrap();
+    assert!(!e.all_uses() && list(&e).is_empty());
+    // One source only.
+    assert_eq!(list(&usage::enhanced(&leaf, Some(&ts), EXT_ONLY).unwrap()), [crate::oid::CODE_SIGNING.to_vec()]);
+    assert_eq!(list(&usage::enhanced(&leaf, Some(&ts), PROP_ONLY).unwrap()), [crate::oid::TIME_STAMPING.to_vec()]);
+    assert_eq!(usage::enhanced(&root, None, EXT_ONLY).unwrap_err(), status::CRYPT_E_NOT_FOUND);
+    assert_eq!(usage::enhanced(&leaf, None, PROP_ONLY).unwrap_err(), status::CRYPT_E_NOT_FOUND);
+    assert_eq!(usage::enhanced(&leaf, None, EXT_ONLY | PROP_ONLY).unwrap_err(), status::E_INVALIDARG);
+    assert_eq!(usage::enhanced(&root, Some(&[0x30, 0x01]), 0).unwrap_err(), status::CRYPT_E_ASN1_BADTAG);
+    // The CERT_ENHKEY_USAGE block.
+    let e = usage::enhanced(&root, Some(&both), 0).unwrap();
+    let base = 0x5000_0000u64;
+    let mut out = vec![0u8; crate::layout::enhkey_usage_size(e.purposes())];
+    crate::layout::write_enhkey_usage(e.purposes(), base, &mut out);
+    assert_eq!(u32::from_le_bytes(out[..4].try_into().unwrap()), 2);
+    let rg = u64::from_le_bytes(out[8..16].try_into().unwrap());
+    let off = |a: u64| (a - base) as usize;
+    let cstr = |a: u64| {
+        let s = &out[off(a)..];
+        String::from_utf8(s[..s.iter().position(|&b| b == 0).unwrap()].to_vec()).unwrap()
+    };
+    let p0 = u64::from_le_bytes(out[off(rg)..off(rg) + 8].try_into().unwrap());
+    let p1 = u64::from_le_bytes(out[off(rg) + 8..off(rg) + 16].try_into().unwrap());
+    assert_eq!((cstr(p0), cstr(p1)), ("1.3.6.1.5.5.7.3.8".into(), "1.3.6.1.5.5.7.3.3".into()));
+    let mut none = vec![0xEEu8; crate::layout::enhkey_usage_size(core::iter::empty())];
+    crate::layout::write_enhkey_usage(core::iter::empty(), base, &mut none);
+    assert_eq!(none, [0u8; 16]);
+    // Key usage bits: digitalSignature | keyCertSign, and decipherOnly.
+    assert_eq!(usage::key_usage_bits(&[0x03, 0x02, 0x01, 0x86]), Ok(&[0x86u8][..]));
+    assert_eq!(usage::key_usage_bits(&[0x03, 0x03, 0x07, 0x80, 0x80]), Ok(&[0x80u8, 0x80][..]));
+    assert_eq!(usage::key_usage_bits(&[0x04, 0x01, 0x00]), Err(status::CRYPT_E_ASN1_BADTAG));
+    let mut buf = [0xFFu8; 4];
+    usage::fill_intended(Some(&[0x86, 0x80]), &mut buf[..1]);
+    assert_eq!(buf, [0x86, 0xFF, 0xFF, 0xFF]);
+    usage::fill_intended(Some(&[0x86]), &mut buf);
+    assert_eq!(buf, [0x86, 0, 0, 0]);
+    usage::fill_intended(None, &mut buf);
+    assert_eq!(buf, [0; 4]);
+}

@@ -25,6 +25,8 @@ use nt_types::vulkan::{self as vk, BLOCK_SLOTS, COMMANDS, Command, Ret, result, 
 use crate::args::{Split, result_slot};
 use crate::dispatch::{DispatchError, Registry, Table};
 use crate::extensions::{self, Route};
+use crate::external;
+pub use crate::external::Class;
 use crate::layout::{
     AcquireNextImageInfo, BaseStructure, CommandBufferAllocateInfo, DeviceCreateInfo, ExtensionProperties, Extent2D,
     InstanceCreateInfo, MAX_DEVICE_GROUP_SIZE, MAX_EXTENSION_NAME_SIZE, PhysicalDeviceDrmProperties,
@@ -98,7 +100,49 @@ pub trait Host {
     fn withdraw_device(&self, device: u64) {
         let _ = device;
     }
+
+    // Win32 external handles (D938): shared GPU objects in the process's
+    // handle table, each owning a host descriptor. Without them (a test
+    // host) nothing can be shared.
+
+    /// A shared GPU object of `class` that owns the host descriptor `fd`,
+    /// named `name` (an NT name) when given; else `fd` is closed and the
+    /// `VkResult` to answer is returned.
+    fn share_fd(&self, fd: i32, class: Class, name: Option<&[u16]>) -> Result<Shared, i32> {
+        let _ = (class, name);
+        self.close_fd(fd);
+        Err(result::ERROR_OUT_OF_HOST_MEMORY)
+    }
+    /// A new handle to `shared` with the Win32 `access` asked for (generic
+    /// rights included) and inheritable when `inherit`.
+    fn open_shared(&self, shared: &Shared, access: u32, inherit: bool) -> Result<u64, i32> {
+        let _ = (shared, access, inherit);
+        Err(result::ERROR_OUT_OF_HOST_MEMORY)
+    }
+    /// The shared GPU object of `class` a handle of the process refers to.
+    fn shared_of_handle(&self, handle: u64, class: Class) -> Option<Shared> {
+        let _ = (handle, class);
+        None
+    }
+    /// The shared GPU object of `class` named `name` (an NT name).
+    fn shared_by_name(&self, name: &[u16], class: Class) -> Option<Shared> {
+        let _ = (name, class);
+        None
+    }
+    /// A new descriptor for `shared`'s payload, for a driver's import.
+    fn dup_shared(&self, shared: &Shared) -> Option<i32> {
+        let _ = shared;
+        None
+    }
+    /// A descriptor the engine owns, closed (a failed import's).
+    fn close_fd(&self, fd: i32) {
+        let _ = fd;
+    }
 }
+
+/// A shared GPU object of the process, as the host made it (D938): kept by
+/// the engine while its Vulkan object lives, opaque to it.
+pub type Shared = std::sync::Arc<dyn std::any::Any + Send + Sync>;
 
 /// How a command's thunk reaches the host's function (D827, extended to
 /// every device-level command by default).
@@ -158,7 +202,7 @@ pub fn path(index: u16) -> Path {
     let Some(c) = COMMANDS.get(usize::from(index)) else { return Path::Gate(Gated::NotDeviceLevel) };
     let gated = if !c.dispatch.is_device_level() {
         Gated::NotDeviceLevel
-    } else if intercepts()[usize::from(index)].is_some() {
+    } else if intercepts()[usize::from(index)].is_some_and(|i| !i.per_device()) {
         Gated::Served
     } else if c.ret == Ret::Ptr {
         Gated::FunctionPointer
@@ -306,6 +350,43 @@ enum Intercept {
     AcquireNextImage,
     AcquireNextImage2,
     QueuePresent,
+    // Win32 external handles over the host's descriptors (D938).
+    /// `vkGet{Memory,Semaphore,Fence}Win32HandleKHR`.
+    Win32Get(Class),
+    /// `vkImport{Semaphore,Fence}Win32HandleKHR`.
+    Win32Import(Class),
+    MemoryWin32Properties,
+    /// `vkAllocateMemory`, `vkCreateSemaphore`, `vkCreateFence`: export and
+    /// import structures in the chain.
+    CreateExportable(Class),
+    /// `vkFreeMemory`, `vkDestroySemaphore`, `vkDestroyFence`.
+    DestroyExportable(Class),
+    /// `vkCreateBuffer` and `vkCreateImage`: their external handle types.
+    CreateResource,
+    /// `vkGetDevice{Buffer,Image,ImageSparse}MemoryRequirements`: those of
+    /// the create info they carry.
+    DeviceRequirements,
+    /// `vkQueueSubmit`: a D3D12 fence's values.
+    QueueSubmit,
+    /// `vkGetPhysicalDeviceExternal{Buffer,Semaphore,Fence}Properties`.
+    ExternalProperties(Class),
+    ImageFormatProperties2,
+}
+
+impl Intercept {
+    /// Served here only for a device that enabled a Win32 external-handle
+    /// extension (D938): such a device's directory leaves the command out,
+    /// so the thunk takes the gate; any other device calls it directly.
+    fn per_device(self) -> bool {
+        matches!(
+            self,
+            Intercept::CreateExportable(_)
+                | Intercept::DestroyExportable(_)
+                | Intercept::CreateResource
+                | Intercept::DeviceRequirements
+                | Intercept::QueueSubmit
+        )
+    }
 }
 
 fn intercepts() -> &'static [Option<Intercept>] {
@@ -357,6 +438,38 @@ fn intercepts() -> &'static [Option<Intercept>] {
                     "vkAcquireNextImageKHR" => Intercept::AcquireNextImage,
                     "vkAcquireNextImage2KHR" => Intercept::AcquireNextImage2,
                     "vkQueuePresentKHR" => Intercept::QueuePresent,
+                    "vkGetMemoryWin32HandleKHR" => Intercept::Win32Get(Class::Memory),
+                    "vkGetSemaphoreWin32HandleKHR" => Intercept::Win32Get(Class::Semaphore),
+                    "vkGetFenceWin32HandleKHR" => Intercept::Win32Get(Class::Fence),
+                    "vkImportSemaphoreWin32HandleKHR" => Intercept::Win32Import(Class::Semaphore),
+                    "vkImportFenceWin32HandleKHR" => Intercept::Win32Import(Class::Fence),
+                    "vkGetMemoryWin32HandlePropertiesKHR" => Intercept::MemoryWin32Properties,
+                    "vkAllocateMemory" => Intercept::CreateExportable(Class::Memory),
+                    "vkCreateSemaphore" => Intercept::CreateExportable(Class::Semaphore),
+                    "vkCreateFence" => Intercept::CreateExportable(Class::Fence),
+                    "vkFreeMemory" => Intercept::DestroyExportable(Class::Memory),
+                    "vkDestroySemaphore" => Intercept::DestroyExportable(Class::Semaphore),
+                    "vkDestroyFence" => Intercept::DestroyExportable(Class::Fence),
+                    "vkCreateBuffer" | "vkCreateImage" => Intercept::CreateResource,
+                    "vkGetDeviceBufferMemoryRequirements"
+                    | "vkGetDeviceBufferMemoryRequirementsKHR"
+                    | "vkGetDeviceImageMemoryRequirements"
+                    | "vkGetDeviceImageMemoryRequirementsKHR"
+                    | "vkGetDeviceImageSparseMemoryRequirements"
+                    | "vkGetDeviceImageSparseMemoryRequirementsKHR" => Intercept::DeviceRequirements,
+                    "vkQueueSubmit" => Intercept::QueueSubmit,
+                    "vkGetPhysicalDeviceExternalBufferProperties"
+                    | "vkGetPhysicalDeviceExternalBufferPropertiesKHR" => Intercept::ExternalProperties(Class::Memory),
+                    "vkGetPhysicalDeviceExternalSemaphoreProperties"
+                    | "vkGetPhysicalDeviceExternalSemaphorePropertiesKHR" => {
+                        Intercept::ExternalProperties(Class::Semaphore)
+                    }
+                    "vkGetPhysicalDeviceExternalFenceProperties" | "vkGetPhysicalDeviceExternalFencePropertiesKHR" => {
+                        Intercept::ExternalProperties(Class::Fence)
+                    }
+                    "vkGetPhysicalDeviceImageFormatProperties2" | "vkGetPhysicalDeviceImageFormatProperties2KHR" => {
+                        Intercept::ImageFormatProperties2
+                    }
                     _ => return None,
                 })
             })
@@ -399,6 +512,14 @@ struct State<F> {
     surfaces: HashMap<u64, Surface>,
     /// Each swapchain on a Win32 surface.
     swapchains: HashMap<u64, Swapchain>,
+    /// Each device's physical device (D938).
+    physical_of: HashMap<u64, u64>,
+    /// The memory, semaphores and fences created exportable (D938).
+    exports: HashMap<(Class, u64), win32_handles::Export>,
+    /// The KMT handles given out: value -> class and object (D938).
+    kmt: HashMap<u64, (Class, Shared)>,
+    /// The last KMT handle's number.
+    last_kmt: u64,
 }
 
 /// A Win32 surface: its instance and its window's token.
@@ -446,6 +567,23 @@ impl<F: Copy> State<F> {
     fn forget_device(&mut self, device: u64) {
         self.registry.remove_device(device);
         self.swapchains.retain(|_, s| s.device != device);
+        self.physical_of.remove(&device);
+        let gone: Vec<(Class, u64)> =
+            self.exports.iter().filter(|(_, e)| e.device == device).map(|(k, _)| *k).collect();
+        for (class, object) in gone {
+            self.forget_export(class, object);
+        }
+    }
+
+    /// `vkFreeMemory`, `vkDestroySemaphore`, `vkDestroyFence`: the export
+    /// record and its KMT handle (D938). The shared object goes when its
+    /// last handle is closed.
+    fn forget_export(&mut self, class: Class, object: u64) {
+        if let Some(e) = self.exports.remove(&(class, object))
+            && let Some(k) = e.kmt
+        {
+            self.kmt.remove(&k);
+        }
     }
 }
 
@@ -470,6 +608,10 @@ impl<F: Copy> Default for Engine<F> {
                 win32_instances: HashSet::new(),
                 surfaces: HashMap::new(),
                 swapchains: HashMap::new(),
+                physical_of: HashMap::new(),
+                exports: HashMap::new(),
+                kmt: HashMap::new(),
+                last_kmt: 0,
             }),
             global_ready: AtomicBool::new(false),
         }
@@ -795,6 +937,20 @@ impl<F: Copy> Engine<F> {
                 }
             }
             Intercept::QueuePresent => self.queue_present(host, mem, command, index, a),
+            Intercept::Win32Get(class) => self.win32_get(host, mem, scratch, class, a),
+            Intercept::Win32Import(class) => self.win32_import(host, mem, scratch, class, a),
+            Intercept::MemoryWin32Properties => self.memory_win32_properties(host, mem, scratch, a),
+            Intercept::CreateExportable(class) => self.create_exportable(host, mem, scratch, class, command, index, a),
+            Intercept::DestroyExportable(class) => {
+                Ok(self.forget_then_forward(host, command, index, a, |s| s.forget_export(class, a[1]))?.0)
+            }
+            Intercept::CreateResource => self.create_resource(host, mem, scratch, command, index, a),
+            Intercept::DeviceRequirements => self.device_requirements(host, mem, scratch, command, index, a),
+            Intercept::QueueSubmit => self.queue_submit(host, mem, scratch, command, index, a),
+            Intercept::ExternalProperties(class) => {
+                self.external_properties(host, mem, scratch, class, command, index, a)
+            }
+            Intercept::ImageFormatProperties2 => self.image_format_properties(host, mem, scratch, command, index, a),
         }
     }
 
@@ -1051,6 +1207,9 @@ impl<F: Copy> Engine<F> {
             Route::Hidden => false,
             Route::Win32Surface => self.read().win32_instances.contains(&instance),
             Route::Host => host.instance_proc(instance, &name).is_some(),
+            Route::Win32Handles => {
+                external::host_command(&name).is_some_and(|h| host.instance_proc(instance, h).is_some())
+            }
         };
         Ok(if offered { u64::from(index) + 1 } else { 0 })
     }
@@ -1068,8 +1227,14 @@ impl<F: Copy> Engine<F> {
         let instance = self.read().registry.instance_of_device(device).ok_or(DispatchError::UnknownHandle)?;
         let command = &COMMANDS[usize::from(index)];
         let offered = command.dispatch.is_device_level()
-            && extensions::route(command) == Route::Host
-            && host.device_proc(instance, device, &name).is_some();
+            && match extensions::route(command) {
+                Route::Host => host.device_proc(instance, device, &name).is_some(),
+                // The host's counterpart, there when its extension is enabled.
+                Route::Win32Handles => {
+                    external::host_command(&name).is_some_and(|h| host.device_proc(instance, device, h).is_some())
+                }
+                Route::Win32Surface | Route::Hidden => false,
+            };
         Ok(if offered { u64::from(index) + 1 } else { 0 })
     }
 
@@ -1308,6 +1473,12 @@ impl<F: Copy> Engine<F> {
         set_field_u64(&mut copy, offset_of!(DeviceCreateInfo, p_next), chain);
         set_field_u32(&mut copy, offset_of!(DeviceCreateInfo, enabled_layer_count), 0);
         set_field_u64(&mut copy, offset_of!(DeviceCreateInfo, pp_enabled_layer_names), 0);
+        // The Win32 external-handle extensions are the host's fd ones (D938).
+        if let Some(host_names) = extensions::host_device_list(&guest_refs) {
+            let names = put_names(scratch, &host_names);
+            set_field_u32(&mut copy, offset_of!(DeviceCreateInfo, enabled_extension_count), host_names.len() as u32);
+            set_field_u64(&mut copy, offset_of!(DeviceCreateInfo, pp_enabled_extension_names), names);
+        }
         let host_info = scratch.put(&copy);
         let out = scratch.alloc(8);
         let f = self.read().registry.resolve(index, physical)?;
@@ -1318,9 +1489,19 @@ impl<F: Copy> Engine<F> {
         }
         let device = scratch.read_u64(out)?;
         let table = Table::device(|n| host.device_proc(instance, device, n));
-        let fns: Vec<(u16, F)> =
-            (0..COMMANDS.len() as u16).filter(|&i| direct(i)).filter_map(|i| Some((i, table.get(i)?))).collect();
-        self.write().registry.add_device(physical, device, table)?;
+        // A device with Win32 external handles takes the gate for the
+        // commands whose structures carry handle types (D938).
+        let win32_handles = guest_refs.iter().any(|n| external::host_extension(n).is_some());
+        let fns: Vec<(u16, F)> = (0..COMMANDS.len() as u16)
+            .filter(|&i| direct(i))
+            .filter(|&i| !(win32_handles && intercepts()[usize::from(i)].is_some()))
+            .filter_map(|i| Some((i, table.get(i)?)))
+            .collect();
+        {
+            let mut s = self.write();
+            s.registry.add_device(physical, device, table)?;
+            s.physical_of.insert(device, physical);
+        }
         if mem.write_u64(a[3], device).is_err() {
             let destroy = {
                 let mut s = self.write();
@@ -1449,12 +1630,17 @@ fn host_extensions(
 }
 
 /// The offered names with the host's spec versions (`VK_KHR_win32_surface`
-/// takes the registry's, 6).
+/// takes the registry's, 6, and the Win32 external-handle ones theirs, 1).
 fn offer(names: &[&str], host: &[(String, u32)]) -> Vec<(String, u32)> {
     names
         .iter()
         .map(|&n| {
-            let spec = host.iter().find(|(h, _)| h == n).map_or(extensions::WIN32_SURFACE_SPEC_VERSION, |(_, s)| *s);
+            let spec = host
+                .iter()
+                .find(|(h, _)| h == n)
+                .map(|(_, s)| *s)
+                .or_else(|| external::spec_version(n))
+                .unwrap_or(extensions::WIN32_SURFACE_SPEC_VERSION);
             (n.to_string(), spec)
         })
         .collect()
@@ -1517,6 +1703,8 @@ fn copy_chain(mem: &dyn Memory, scratch: &mut dyn Scratch, head: u64) -> Result<
     }
     Ok(Ok(next))
 }
+
+mod win32_handles;
 
 #[cfg(test)]
 mod tests;

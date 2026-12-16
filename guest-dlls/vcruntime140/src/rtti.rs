@@ -70,3 +70,19 @@ pub extern "C" fn __RTDynamicCast(inptr: u64, vf_delta: i32, src: u64, target: u
         None => 0,
     }
 }
+
+/// `PVOID __RTtypeid(PVOID inptr)` (D907): `typeid` of a polymorphic
+/// object, the type descriptor (`type_info`) of its complete object, read
+/// from its complete object locator. Windows throws `std::bad_typeid` for
+/// NULL and `std::__non_rtti_object` for an object without a locator;
+/// minwine's vcruntime140 cannot raise those yet, so NULL ends the process
+/// visibly (`STATUS_NOT_IMPLEMENTED`, as `__RTDynamicCast`'s failed
+/// reference cast) and a bad locator as `__RTDynamicCast`'s does (`limit
+/// rtti-throw`).
+#[unsafe(no_mangle)]
+pub extern "C" fn __RTtypeid(inptr: u64) -> u64 {
+    if inptr == 0 {
+        guest_common::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED);
+    }
+    rtti::type_id(&Guest, inptr).unwrap_or_else(vcruntime_eh::eh::bad)
+}

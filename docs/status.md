@@ -977,8 +977,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   syscall (157 `MinwineSocket`), and blocking calls wait through the
   io_uring reactor and the sync engine, off the NT-layer lock, ending on
   readiness, timeout or `closesocket` (WSAEINTR). Sockets are inherited by
-  children. The resolver is glibc's; `gethostname` is "MINWINE". Not
-  implemented: overlapped I/O, completion ports, AcceptEx/ConnectEx,
+  children. The resolver is glibc's; `gethostname` is "MINWINE".
+  `WSARecv`, `WSASend` and `WSAGetOverlappedResult` (M11, D914) scatter and
+  gather, and complete overlapped calls by event or completion routine
+  (an APC) through a worker thread. Not
+  implemented: completion ports, AcceptEx/ConnectEx,
   WSAAsyncSelect, raw sockets, cross-process WSADuplicateSocket, port
   stealing, ReadFile/WriteFile on a socket; every other export is absent
   and fails closed. No native run yet.
@@ -1118,6 +1121,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   is a child subreaper.
 - The Steam bridge forwards SteamUtils010's `GetSteamUILanguage` and
   SteamUser021's `GetAuthSessionTicket` (M11, D842).
+- The Steam bridge carries SteamRemoteStorage016 (Steam Cloud),
+  SteamMatchMaking009, SteamMatchMakingServers002 and SteamNetworking006,
+  every method but `UGCDownloadToLocation` (a Windows path), with their
+  callback layouts. The server browser's response objects are the game's:
+  the client calls host objects, whose calls run on the game's objects on
+  the thread that next asks for a callback (M11, D915).
 - The display driver identity (M11, D845 to D849): each AMD card, and
   each NVIDIA card under NVIDIA's own driver, has an in-memory, read-only
   display class key (`Control\Class\{4d36e968-...}\NNNN`) with its name,
@@ -1419,6 +1428,117 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   system property in every session. Native run 49816191734 settled what
   Learn does not say, and run 49822832112 passes all 52 checks of case
   `m11_msi_custom_action`, which checks the same under minwine.
+- `GetFileVersionInfo*` of a bare file name (M11, D902) searches as
+  LoadLibrary does: the application directory, System32, the Windows
+  directory, the current directory, then `PATH` (the application directory
+  first, observed in native run 49818248262), so a check of
+  `msvcp140_2.dll` by bare name finds System32's. `msvcp140_2.dll` is a
+  guest DLL with no exports carrying D855's 14.52.37025.0 version resource.
+- `__initialize_lconv_for_unsigned_char` (M11, D903), the CRT startup call
+  of an MSVC `/J` program such as Clair Obscur: the "C" locale's lconv char
+  fields become 255 in every thread and in both CRT states.
+- Clair Obscur's 85 missing msvcp140 names (M11, D906):
+  - the `wchar_t` streambuf, ios and ostream, and
+    `codecvt<wchar_t, char, _Mbstatet>`;
+  - the `basic_istream<char>` extractors and `getline`;
+  - `exception_ptr`, which copies and rethrows thrown objects;
+  - `future_error`, `regex_error` and `_XGetLastError`'s `system_error`;
+  - `_New_Locimp` and `_Locimp_Addfac`, `_Strcoll` and `_Strxfrm`;
+  - `_Execute_once`, the at-thread-exit registrations and the
+    shared_ptr spin lock;
+  - eight vftables exported as data.
+
+  msvcp140 now imports from kernelbase too.
+- Clair Obscur's second list of 39 msvcp140 names (M11, D911):
+  - the Concurrency runtime's thread-pool chores (`_Schedule_chore`,
+    `_Release_chore`), `task_continuation_context`, `_ContextCallback`,
+    the task event logger, `ReportUnhandledError`, and
+    `_ReportUnobservedException`, which fast-fails;
+  - `_Exp`, `_Cosh`, `_Sinh`, `_Dtest` and their `float` forms;
+  - `basic_ios(streambuf *)`, `rdbuf(streambuf *)`, `copyfmt`,
+    `ios_base::Init`, `_Locimp::_Addfac`, `ctype<char>::widen`,
+    `codecvt<wchar_t>`'s `_Getcat` and `out`, `_Xoverflow_error`;
+  - `_Mtx_init`/`_Mtx_destroy`, `_Cnd_init`/`_Cnd_destroy`, `_Thrd_start`
+    and `_Thrd_hardware_concurrency`.
+- Clair Obscur's other missing Win32 imports (M11, D904, D905, D907):
+  - advapi32's CryptoAPI provider and key queries, crypt32's system and
+    memory certificate stores and key-usage calls (D904);
+  - user32's window station, touch, display-affinity, cursor-file and
+    `DrawStateW` calls, gdi32's `PtInRegion` and pixel-format calls over
+    opengl32's WGL, dwmapi's composition and timing, imm32's W names
+    (D905);
+  - kernel32's `IsProcessInJob` (a new NT call, 176), `GetThreadTimes`
+    (`ThreadTimes`), `SetThreadGroupAffinity`, the memory resource
+    notifications and `WerRegisterRuntimeExceptionModule`; ole32's
+    `PropVariantCopy`, shell32's `ShellExecuteExW`, ws2_32's `InetNtopW`,
+    vcruntime140's `__RTtypeid`, setupapi's `SetupDiGetClassDevsExW`,
+    `SetupDiGetDevicePropertyW` and `CM_Get_Device_IDW`, iphlpapi's ICMP
+    handle calls (`IcmpSendEcho` sends nothing) (D907).
+
+  opengl32's `wgl*` stay absent (D546).
+- `SetDllDirectoryW/A` and `GetDllDirectoryW/A` (M11, D908): the DLL
+  directory is searched after the application directory and before
+  System32 by `LoadLibrary(Ex)` without search flags, delay loads and the
+  static imports of DLLs loaded later (Clair Obscur's XeLL plugin and its
+  delay-loaded `libxell.dll`), and by `LOAD_LIBRARY_SEARCH_USER_DIRS` and
+  `_DEFAULT_DIRS`. ntdll keeps it (`LdrSetDllDirectory`,
+  `LdrGetDllDirectory`) and passes it to the loader as `LdrLoadDll`'s
+  search path string. The current directory is searched after System32
+  while no DLL directory is set or after `SetDllDirectory(NULL)`, not after
+  "" or with a directory set (D912). Observed in native run 49848658812.
+- crypt32's certificate chains and writable memory stores, and ncrypt.dll
+  (M11, D910), for Clair Obscur's msquic.dll:
+  - chain engines and `CertGetCertificateChain`, with per-element trust
+    bits;
+  - the base and SSL policies of `CertVerifyCertificateChainPolicy`, with
+    the server-name check;
+  - `CertCreateContext`, `CertAddCertificateContextToStore` and
+    `CertSetCertificateContextProperty` on memory stores;
+  - `CryptAcquireCertificatePrivateKey` and `PFXExportCertStoreEx` find no
+    key;
+  - ncrypt's `NCryptFreeObject` and `NCryptGetProperty` answer
+    `NTE_INVALID_HANDLE`.
+
+  Revocation is never checked: it reports offline. From Microsoft's
+  documentation; not observed yet.
+- Clair Obscur's ucrtbase and vcruntime140 gaps (M11, D913): ucrtbase's
+  own `_CxxThrowException`, `__CxxFrameHandler3` and
+  `__uncaught_exception` (instances of vcruntime140's, their thread state
+  in ucrtbase's), the name undecorator `__unDName` and `__unDNameEx` over
+  whole decorated names, `nexttoward`, `nexttowardf` and `tmpfile`; and
+  vcruntime140's no-op `__telemetry_main_invoke_trigger` and
+  `__telemetry_main_return_trigger`. The undecorated texts are
+  Microsoft's documented forms, not observed yet.
+- Clair Obscur's second Win32 gaps (M11, D909):
+  - thread impersonation tokens: `ImpersonateSelf` gives the thread a
+    token of the process's identity, `OpenThreadToken` opens it,
+    `RevertToSelf` removes it, and `AccessCheck` walks a descriptor's DACL
+    for the token's user and groups (new NT calls 177 to 180 and
+    `ThreadImpersonationToken`); `GetFileSecurityW` reads a file's
+    descriptor. Together they make its dbghelp's folder access check work;
+  - kernel32's `GetMaximumProcessorCount` and
+    `GetMaximumProcessorGroupCount`, version's `GetFileVersionInfoExW` and
+    `GetFileVersionInfoSizeExW` (forwarders to kernelbase), shlwapi's
+    `PathMatchSpecA`, iphlpapi's thread compartment (only the primary
+    one);
+  - setupapi's `CM_Get_Device_ID_List(_Size)W` and `CM_Locate_DevNodeW`
+    over its monitor devices, and `SetupGetInfDriverStoreLocationW`, which
+    finds no INF (XeSS's driver lookup).
+
+  Error orders and the compartment and driver-store answers are inferred,
+  not observed yet.
+- Vulkan's Win32 external handles (M11, D938): `VK_KHR_external_memory_win32`,
+  `VK_KHR_external_semaphore_win32` and `VK_KHR_external_fence_win32` are
+  offered when the host driver has the matching `_fd` extension and served
+  over it. Every Win32 handle type a Windows driver shares through one
+  payload (opaque, KMT, D3D11 texture, D3D12 heap, resource and fence) is
+  the host's `OPAQUE_FD`; a D3D12 fence is a timeline semaphore. An NT
+  handle is a shared GPU object in the handle table that owns the host
+  descriptor (`CloseHandle`, `DuplicateHandle`, names in the session's
+  namespace); a KMT handle is a per-process value. Sharing stays within
+  the process. vkd3d-proton 3.2 called `vkGetMemoryWin32HandleKHR`
+  through a NULL pointer for a shared heap before this. Case
+  `m11_vulkan_win32_handles` passes on RADV.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

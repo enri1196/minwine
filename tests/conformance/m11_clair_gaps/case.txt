@@ -1,0 +1,14 @@
+# M11, D907, self-checking (tests/guest-progs/m11_clair_gaps.c): the
+# kernel32, ole32, shell32, ws2_32, vcruntime140, setupapi and iphlpapi
+# functions Clair Obscur: Expedition 33 imports, each through its
+# documented contract: IsProcessInJob, GetThreadTimes,
+# SetThreadGroupAffinity, the memory resource notifications,
+# WerRegisterRuntimeExceptionModule's limit, PropVariantCopy's deep copy,
+# ShellExecuteExW's failure, InetNtopW, __RTtypeid over a locator built by
+# the program, SetupDiGetClassDevsExW / SetupDiGetDevicePropertyW /
+# CM_Get_Device_IDW against SetupDiGetDeviceInstanceIdW, and the ICMP
+# handle. What D907 infers is printed as "observe" lines for a native run.
+# No golden: Wine lacks several and answers others differently.
+exe = m11_clair_gaps.exe
+since = M11
+oracle = no

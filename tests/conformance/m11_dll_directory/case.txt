@@ -1,0 +1,24 @@
+# M11, D908, D912, self-checking (tests/guest-progs/m11_dll_directory.c):
+# SetDllDirectoryW/A put a directory into the standard DLL search order
+# after the application directory and before System32, for LoadLibrary(Ex)
+# without LOAD_LIBRARY_SEARCH_* flags, the static imports of a DLL loaded
+# after the call, a delay-load thunk (Clair Obscur's libxell.dll path) and
+# LOAD_LIBRARY_SEARCH_USER_DIRS / _DEFAULT_DIRS. The current directory is
+# in the standard order (after System32, the documented rank) with no DLL
+# directory set and after SetDllDirectoryW(NULL), and out of it with a
+# directory set or after SetDllDirectoryW(""); search flags never include
+# it. GetDllDirectoryW returns the directory, or the size needed when the
+# buffer is too small, with the last error 0 every time (1 for a NULL
+# buffer with none set); GetDllDirectoryA leaves the last error alone.
+# Observed on Windows by m11_dll_directory_probe, native run 49848658812
+# (Windows Server 2025 10.0.26100;
+# docs/m11-evidence/dll-directory/run-49848658812/). No golden: Wine keeps
+# the current directory after SetDllDirectoryW("") (D908). Before D908,
+# SetDllDirectoryW refused any directory with ERROR_NOT_SUPPORTED; before
+# D912 the current directory was never searched.
+exe = m11_dll_directory.exe
+files = m11_dlldir_tpl.dll m11_dlldir_user.dll m11_dlldir_dep.dll m11_dlldir_dly.dll
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

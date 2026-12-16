@@ -31,6 +31,13 @@
 #                       gets a host function that queues each message; the
 #                       guest's function runs on the thread that next asks
 #                       for a callback
+#       release-request forward, then free the host response object of the
+#                       server-list request argument 0 names, dropping its
+#                       queued calls (D915)
+#       cancel-query    the same for the server query argument 0 names
+#       local-file-change  forward; a name whose path type (argument 2)
+#                       comes back absolute is a host path: logged once,
+#                       and the method returns NULL (D915)
 #     return: void bool i32 u32 u64
 #       interface:<n>   an interface pointer whose version is argument <n>
 #                       (a string); wrapped in a guest object, NULL for a
@@ -42,6 +49,18 @@
 #       path            a file name: forwarded only when it is a bare name
 #                       (no drive, no separator); Windows paths are not
 #                       converted yet (D788), so such a call returns 0
+#       bool u8 u16     a C++ bool, uint8 or uint16: MSVC leaves the upper
+#                       bits of its register undefined; the host passes it
+#                       zero-extended, as the System V callee expects (D915)
+#       mem-<n>         a struct of n bytes (17 to 64) by value: MSVC
+#                       passes the address of a copy, System V the bytes
+#                       on the stack; the host reads them and places them
+#                       there (D915)
+#       list-response ping-response players-response rules-response
+#                       a guest ISteamMatchmaking*Response object the
+#                       client calls back: the client gets a host object
+#                       whose methods queue each call; the guest's runs on
+#                       the thread that next asks for a callback (D915)
 #     linux=<slot>: the Itanium slot when it differs from the MSVC one
 #       (overloads: STEAMUSERSTATS_INTERFACE_VERSION012's, D790)
 #
@@ -56,6 +75,10 @@
 #     the file lacks reaches the game as the Linux client lays it out,
 #     logged once per id.
 #     kind: u8 bool i16 u16 i32 u32 enum f32 u64 i64 steamid f64 ptr
+#       steamid         a CSteamID: 8 bytes, 1-byte aligned on both sides
+#                       (D915: a shipped steam_api64.dll's gameserveritem_t
+#                       holds one at offset 364, and lsteamclient packs
+#                       P2PSessionConnectFail_t by 1)
 #       callback-id     an i32 naming another callback
 #       callback-size   a u32: the size of the callback the callback-id
 #                       member names; rewritten to its Windows size
@@ -582,6 +605,23 @@ interface SteamInput005 47
 # War (2018)'s runs show (the "no layout" lines of D815's runs).
 callback 304 PersonaStateChange_t m_ulSteamID:u64 m_nChangeFlags:i32
 callback 336 FriendRichPresenceUpdate_t m_steamIDFriend:steamid m_nAppID:u32
+# ISteamMatchmaking's callbacks and call results (D915): members from the
+# public API reference (ISteamMatchmaking's callbacks section); the ids are
+# the Steamworks numbers (the matchmaking base, 500, plus each one's
+# offset), as Proton's lsteamclient lists them (read for behaviour only,
+# D787). Inferred, not yet seen in a run: a struct the client gives with
+# another size is passed as it laid it out, logged once.
+callback 502 FavoritesListChanged_t m_nIP:u32 m_nQueryPort:u32 m_nConnPort:u32 m_nAppID:u32 m_nFlags:u32 m_bAdd:bool m_unAccountId:u32
+callback 503 LobbyInvite_t m_ulSteamIDUser:u64 m_ulSteamIDLobby:u64 m_ulGameID:u64
+callback 504 LobbyEnter_t m_ulSteamIDLobby:u64 m_rgfChatPermissions:u32 m_bLocked:bool m_EChatRoomEnterResponse:u32
+callback 505 LobbyDataUpdate_t m_ulSteamIDLobby:u64 m_ulSteamIDMember:u64 m_bSuccess:u8
+callback 506 LobbyChatUpdate_t m_ulSteamIDLobby:u64 m_ulSteamIDUserChanged:u64 m_ulSteamIDMakingChange:u64 m_rgfChatMemberStateChange:u32
+callback 507 LobbyChatMsg_t m_ulSteamIDLobby:u64 m_ulSteamIDUser:u64 m_eChatEntryType:u8 m_iChatID:u32
+callback 509 LobbyGameCreated_t m_ulSteamIDLobby:u64 m_ulSteamIDGameServer:u64 m_unIP:u32 m_usPort:u16
+callback 510 LobbyMatchList_t m_nLobbiesMatching:u32
+callback 512 LobbyKicked_t m_ulSteamIDLobby:u64 m_ulSteamIDAdmin:u64 m_bKickedDueToDisconnect:u8
+callback 513 LobbyCreated_t m_eResult:enum m_ulSteamIDLobby:u64
+callback 516 FavoritesListAccountsUpdated_t m_eResult:enum
 # The id is what steam_api64.dll's dispatcher registers its own handler
 # for (Deadlock's, 0x13b403d9d: `mov $0x2bf,%edx`); the handler reads the
 # call handle at offset 0.
@@ -593,6 +633,41 @@ callback 705 CheckFileSignature_t m_eCheckFileSignature:enum
 # ISteamUserStats' UserStatsReceived_t (D817): members from the public API
 # reference; the id is what a target program's runs show.
 callback 1101 UserStatsReceived_t m_nGameID:u64 m_eResult:enum m_steamIDUser:steamid
+# ISteamNetworking's callbacks (D915), the networking base 1200; the same
+# sources and the same caveat as the matchmaking ones above.
+callback 1201 SocketStatusCallback_t m_hSocket:u32 m_hListenSocket:u32 m_steamIDRemote:steamid m_eSNetSocketState:i32
+callback 1202 P2PSessionRequest_t m_steamIDRemote:steamid
+callback 1203 P2PSessionConnectFail_t m_steamIDRemote:steamid m_eP2PSessionError:u8
+# ISteamRemoteStorage's callbacks and call results (D915), the remote
+# storage base 1300; the same sources and caveat. The array lengths are
+# the API reference's constants: a file name 260 (k_cchFilenameMax), 50
+# file ids per enumeration (k_unEnumeratePublishedFilesMaxResults), a
+# title 129, a description 8000, a tag list 1025, a URL 256.
+callback 1307 RemoteStorageFileShareResult_t m_eResult:enum m_hFile:u64 m_rgchFilename:u8*260
+callback 1309 RemoteStoragePublishFileResult_t m_eResult:enum m_nPublishedFileId:u64 m_bUserNeedsToAcceptWorkshopLegalAgreement:bool
+callback 1311 RemoteStorageDeletePublishedFileResult_t m_eResult:enum m_nPublishedFileId:u64
+callback 1312 RemoteStorageEnumerateUserPublishedFilesResult_t m_eResult:enum m_nResultsReturned:i32 m_nTotalResultCount:i32 m_rgPublishedFileId:u64*50
+callback 1313 RemoteStorageSubscribePublishedFileResult_t m_eResult:enum m_nPublishedFileId:u64
+callback 1314 RemoteStorageEnumerateUserSubscribedFilesResult_t m_eResult:enum m_nResultsReturned:i32 m_nTotalResultCount:i32 m_rgPublishedFileId:u64*50 m_rgRTimeSubscribed:u32*50
+callback 1315 RemoteStorageUnsubscribePublishedFileResult_t m_eResult:enum m_nPublishedFileId:u64
+callback 1316 RemoteStorageUpdatePublishedFileResult_t m_eResult:enum m_nPublishedFileId:u64 m_bUserNeedsToAcceptWorkshopLegalAgreement:bool
+callback 1317 RemoteStorageDownloadUGCResult_t m_eResult:enum m_hFile:u64 m_nAppID:u32 m_nSizeInBytes:i32 m_pchFileName:u8*260 m_ulSteamIDOwner:u64
+callback 1318 RemoteStorageGetPublishedFileDetailsResult_t m_eResult:enum m_nPublishedFileId:u64 m_nCreatorAppID:u32 m_nConsumerAppID:u32 m_rgchTitle:u8*129 m_rgchDescription:u8*8000 m_hFile:u64 m_hPreviewFile:u64 m_ulSteamIDOwner:u64 m_rtimeCreated:u32 m_rtimeUpdated:u32 m_eVisibility:enum m_bBanned:bool m_rgchTags:u8*1025 m_bTagsTruncated:bool m_pchFileName:u8*260 m_nFileSize:i32 m_nPreviewFileSize:i32 m_rgchURL:u8*256 m_eFileType:enum m_bAcceptedForUse:bool
+callback 1319 RemoteStorageEnumerateWorkshopFilesResult_t m_eResult:enum m_nResultsReturned:i32 m_nTotalResultCount:i32 m_rgPublishedFileId:u64*50 m_rgScore:f32*50 m_nAppId:u32 m_unStartIndex:u32
+callback 1320 RemoteStorageGetPublishedItemVoteDetailsResult_t m_eResult:enum m_unPublishedFileId:u64 m_nVotesFor:i32 m_nVotesAgainst:i32 m_nReports:i32 m_fScore:f32
+callback 1321 RemoteStoragePublishedFileSubscribed_t m_nPublishedFileId:u64 m_nAppID:u32
+callback 1322 RemoteStoragePublishedFileUnsubscribed_t m_nPublishedFileId:u64 m_nAppID:u32
+callback 1323 RemoteStoragePublishedFileDeleted_t m_nPublishedFileId:u64 m_nAppID:u32
+callback 1324 RemoteStorageUpdateUserPublishedItemVoteResult_t m_eResult:enum m_nPublishedFileId:u64
+callback 1325 RemoteStorageUserVoteDetails_t m_eResult:enum m_nPublishedFileId:u64 m_eVote:enum
+callback 1326 RemoteStorageEnumerateUserSharedWorkshopFilesResult_t m_eResult:enum m_nResultsReturned:i32 m_nTotalResultCount:i32 m_rgPublishedFileId:u64*50
+callback 1327 RemoteStorageSetUserPublishedFileActionResult_t m_eResult:enum m_nPublishedFileId:u64 m_eAction:enum
+callback 1328 RemoteStorageEnumeratePublishedFilesByUserActionResult_t m_eResult:enum m_eAction:enum m_nResultsReturned:i32 m_nTotalResultCount:i32 m_rgPublishedFileId:u64*50 m_rgRTimeUpdated:u32*50
+callback 1329 RemoteStoragePublishFileProgress_t m_dPercentFile:f64 m_bPreview:bool
+callback 1330 RemoteStoragePublishedFileUpdated_t m_nPublishedFileId:u64 m_nAppID:u32 m_ulUnused:u64
+callback 1331 RemoteStorageFileWriteAsyncComplete_t m_eResult:enum
+callback 1332 RemoteStorageFileReadAsyncComplete_t m_hFileReadAsync:u64 m_eResult:enum m_nOffset:u32 m_cubRead:u32
+callback 1333 RemoteStorageLocalFileChange_t
 
 # a target program's steam_api64.dll (D808): slots 0 to 75 from its flat
 # exports (target/steam-layer/gow, the "flat slots" table), all resolved;
@@ -784,3 +859,185 @@ interface SteamController008 34
 31 GetActionOriginFromXboxOrigin         forward   i32 int int
 32 TranslateActionOrigin                 forward   i32 int int
 33 GetControllerBindingRevision          forward   bool int ptr ptr
+
+# The four interfaces Clair Obscur: Expedition 33's steam_api64.dll
+# (Steamworks v157, SteamClient020) asks for after init; given NULL for
+# them the game faulted (D915). Slots from its flat exports
+# (docs/m11-evidence/steam-layer/clair-flat-slots.txt, all resolved; God
+# of War Ragnarok's agree), no overloads, so the Linux slots are the same;
+# signatures from Valve's public API reference. The user said yes on
+# 2026-12-16 to bridging all four to the real client as Steam does, Steam
+# Cloud included.
+#
+# ISteamRemoteStorage: Steam Cloud. File names are the API's names (a
+# relative name the client keeps in its own cloud folder, `/` allowed), not
+# paths, so they pass as they are (str); the client reads and writes only
+# its own storage, never the prefix. UGCHandle_t, PublishedFileId_t and
+# the update handle are u64 (int). SteamParamStringArray_t is read through
+# its pointer; its two members are at 0 and 8 on both sides. Left
+# unbridged: UGCDownloadToLocation, whose location is a Windows path the
+# Linux client cannot use (paths are not converted, D788). GetLocalFileChange
+# returns NULL for a name of the absolute path type (a host path).
+interface STEAMREMOTESTORAGE_INTERFACE_VERSION016 59
+0  FileWrite                             forward   bool str ptr int
+1  FileRead                              forward   i32 str ptr int
+2  FileWriteAsync                        forward   u64 str ptr int
+3  FileReadAsync                         forward   u64 str int int
+4  FileReadAsyncComplete                 forward   bool int ptr int
+5  FileForget                            forward   bool str
+6  FileDelete                            forward   bool str
+7  FileShare                             forward   u64 str
+8  SetSyncPlatforms                      forward   bool str int
+9  FileWriteStreamOpen                   forward   u64 str
+10 FileWriteStreamWriteChunk             forward   bool int ptr int
+11 FileWriteStreamClose                  forward   bool int
+12 FileWriteStreamCancel                 forward   bool int
+13 FileExists                            forward   bool str
+14 FilePersisted                         forward   bool str
+15 GetFileSize                           forward   i32 str
+16 GetFileTimestamp                      forward   u64 str
+17 GetSyncPlatforms                      forward   u32 str
+18 GetFileCount                          forward   i32
+19 GetFileNameAndSize                    forward   u64 int ptr
+20 GetQuota                              forward   bool ptr ptr
+21 IsCloudEnabledForAccount              forward   bool
+22 IsCloudEnabledForApp                  forward   bool
+23 SetCloudEnabledForApp                 forward   void bool
+24 UGCDownload                           forward   u64 int int
+25 GetUGCDownloadProgress                forward   bool int ptr ptr
+26 GetUGCDetails                         forward   bool int ptr ptr ptr ptr
+27 UGCRead                               forward   i32 int ptr int int int
+28 GetCachedUGCCount                     forward   i32
+29 GetCachedUGCHandle                    forward   u64 int
+30 PublishWorkshopFile                   forward   u64 str str int str str int ptr int
+31 CreatePublishedFileUpdateRequest      forward   u64 int
+32 UpdatePublishedFileFile               forward   bool int str
+33 UpdatePublishedFilePreviewFile        forward   bool int str
+34 UpdatePublishedFileTitle              forward   bool int str
+35 UpdatePublishedFileDescription        forward   bool int str
+36 UpdatePublishedFileVisibility         forward   bool int int
+37 UpdatePublishedFileTags               forward   bool int ptr
+38 CommitPublishedFileUpdate             forward   u64 int
+39 GetPublishedFileDetails               forward   u64 int int
+40 DeletePublishedFile                   forward   u64 int
+41 EnumerateUserPublishedFiles           forward   u64 int
+42 SubscribePublishedFile                forward   u64 int
+43 EnumerateUserSubscribedFiles          forward   u64 int
+44 UnsubscribePublishedFile              forward   u64 int
+45 UpdatePublishedFileSetChangeDescription forward bool int str
+46 GetPublishedItemVoteDetails           forward   u64 int
+47 UpdateUserPublishedItemVote           forward   u64 int bool
+48 GetUserPublishedItemVoteDetails       forward   u64 int
+49 EnumerateUserSharedWorkshopFiles      forward   u64 int int ptr ptr
+50 PublishVideo                          forward   u64 int str str str int str str int ptr
+51 SetUserPublishedFileAction            forward   u64 int int
+52 EnumeratePublishedFilesByUserAction   forward   u64 int int
+53 EnumeratePublishedWorkshopFiles       forward   u64 int int int int ptr ptr
+54 UGCDownloadToLocation                 unbridged u64 int str int
+55 GetLocalFileChangeCount               forward   i32
+56 GetLocalFileChange                    local-file-change u64 int ptr ptr
+57 BeginFileWriteBatch                   forward   bool
+58 EndFileWriteBatch                     forward   bool
+
+# ISteamMatchmaking: lobbies and favourite servers. A CSteamID argument is
+# an 8-byte class in a register on both sides (int), one returned is
+# sret-u64 (the flat GetLobbyByIndex passes the hidden pointer, the
+# evidence README); the IP and port of a favourite are u32 and u16.
+interface SteamMatchMaking009 38
+0  GetFavoriteGameCount                  forward   i32
+1  GetFavoriteGame                       forward   bool int ptr ptr ptr ptr ptr ptr
+2  AddFavoriteGame                       forward   i32 int int u16 u16 int int
+3  RemoveFavoriteGame                    forward   bool int int u16 u16 int
+4  RequestLobbyList                      forward   u64
+5  AddRequestLobbyListStringFilter       forward   void str str int
+6  AddRequestLobbyListNumericalFilter    forward   void str int int
+7  AddRequestLobbyListNearValueFilter    forward   void str int
+8  AddRequestLobbyListFilterSlotsAvailable forward void int
+9  AddRequestLobbyListDistanceFilter     forward   void int
+10 AddRequestLobbyListResultCountFilter  forward   void int
+11 AddRequestLobbyListCompatibleMembersFilter forward void int
+12 GetLobbyByIndex                       forward   sret-u64 int
+13 CreateLobby                           forward   u64 int int
+14 JoinLobby                             forward   u64 int
+15 LeaveLobby                            forward   void int
+16 InviteUserToLobby                     forward   bool int int
+17 GetNumLobbyMembers                    forward   i32 int
+18 GetLobbyMemberByIndex                 forward   sret-u64 int int
+19 GetLobbyData                          forward   u64 int str
+20 SetLobbyData                          forward   bool int str str
+21 GetLobbyDataCount                     forward   i32 int
+22 GetLobbyDataByIndex                   forward   bool int int ptr int ptr int
+23 DeleteLobbyData                       forward   bool int str
+24 GetLobbyMemberData                    forward   u64 int int str
+25 SetLobbyMemberData                    forward   void int str str
+26 SendLobbyChatMsg                      forward   bool int ptr int
+27 GetLobbyChatEntry                     forward   i32 int int ptr ptr int ptr
+28 RequestLobbyData                      forward   bool int
+29 SetLobbyGameServer                    forward   void int int u16 int
+30 GetLobbyGameServer                    forward   bool int ptr ptr ptr
+31 SetLobbyMemberLimit                   forward   bool int int
+32 GetLobbyMemberLimit                   forward   i32 int
+33 SetLobbyType                          forward   bool int int
+34 SetLobbyJoinable                      forward   bool int bool
+35 GetLobbyOwner                         forward   sret-u64 int
+36 SetLobbyOwner                         forward   bool int int
+37 SetLinkedLobby                        forward   bool int int
+
+# ISteamMatchmakingServers: the server browser. Each request takes a guest
+# response object the client calls back (ISteamMatchmakingServerListResponse
+# and the ping, players and rules responses, three or two virtual methods
+# each, at the flat exports' slots 0 to 2): the client gets a host object
+# that queues each call, and Steam_BGetCallback makes it on the guest's
+# object on its own thread (D915). A list request's host object lives
+# until ReleaseRequest; a query's until its last call (failed, refreshed,
+# or the ping's answer) or CancelServerQuery. HServerListRequest is a
+# pointer (u64), HServerQuery an int. gameserveritem_t is the same on both
+# sides (4-byte members, its CSteamID at 364, the evidence README), so
+# GetServerDetails' pointer and the ping answer's reference pass as they
+# are.
+interface SteamMatchMakingServers002 17
+0  RequestInternetServerList             forward   u64 int ptr int list-response
+1  RequestLANServerList                  forward   u64 int list-response
+2  RequestFriendsServerList              forward   u64 int ptr int list-response
+3  RequestFavoritesServerList            forward   u64 int ptr int list-response
+4  RequestHistoryServerList              forward   u64 int ptr int list-response
+5  RequestSpectatorServerList            forward   u64 int ptr int list-response
+6  ReleaseRequest                        release-request void int
+7  GetServerDetails                      forward   u64 int int
+8  CancelQuery                           forward   void int
+9  RefreshQuery                          forward   void int
+10 IsRefreshing                          forward   bool int
+11 GetServerCount                        forward   i32 int
+12 RefreshServer                         forward   void int int
+13 PingServer                            forward   i32 int u16 ping-response
+14 PlayerDetails                         forward   i32 int u16 players-response
+15 ServerRules                           forward   i32 int u16 rules-response
+16 CancelServerQuery                     cancel-query void int
+
+# ISteamNetworking: the old peer-to-peer and socket API. P2PSessionState_t
+# has 1- and 4-byte members only, the same on both sides. SteamIPAddress_t
+# (16 bytes, then a 4-byte type: 20, the evidence README) is passed by
+# value to CreateListenSocket and CreateConnectionSocket: mem-20.
+interface SteamNetworking006 22
+0  SendP2PPacket                         forward   bool int ptr int int int
+1  IsP2PPacketAvailable                  forward   bool ptr int
+2  ReadP2PPacket                         forward   bool ptr int ptr ptr int
+3  AcceptP2PSessionWithUser              forward   bool int
+4  CloseP2PSessionWithUser               forward   bool int
+5  CloseP2PChannelWithUser               forward   bool int int
+6  GetP2PSessionState                    forward   bool int ptr
+7  AllowP2PPacketRelay                   forward   bool bool
+8  CreateListenSocket                    forward   u32 int mem-20 u16 bool
+9  CreateP2PConnectionSocket             forward   u32 int int int bool
+10 CreateConnectionSocket                forward   u32 mem-20 u16 int
+11 DestroySocket                         forward   bool int bool
+12 DestroyListenSocket                   forward   bool int bool
+13 SendDataOnSocket                      forward   bool int ptr int bool
+14 IsDataAvailableOnSocket               forward   bool int ptr
+15 RetrieveDataFromSocket                forward   bool int ptr int ptr
+16 IsDataAvailable                       forward   bool int ptr ptr
+17 RetrieveData                          forward   bool int ptr int ptr ptr
+18 GetSocketInfo                         forward   bool int ptr ptr ptr ptr
+19 GetListenSocketInfo                   forward   bool int ptr ptr
+20 GetSocketConnectionType               forward   i32 int
+21 GetMaxPacketSize                      forward   i32 int

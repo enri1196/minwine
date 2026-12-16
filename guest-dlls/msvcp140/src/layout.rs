@@ -635,3 +635,112 @@ pub fn vbase(this: u64) -> u64 {
 pub fn vtordisp(vb: u64) -> GuestPtr<i32> {
     GuestPtr::new(vb.wrapping_sub(VTORDISP_BEFORE_VBASE))
 }
+
+// ------------------------------------------------------------ D906
+
+nt_types::abi_struct! {
+    #[layout(size = 0x60, no_padding)]
+    /// `basic_ios<wchar_t>` (`wios`, D906): `ios_base`, then these, with a
+    /// `wchar_t` fill character.
+    #[repr(C)]
+    pub struct WBasicIos {
+        pub base: IosBase = 0,
+        pub mystrbuf: u64 = 0x48,
+        pub tiestr: u64 = 0x50,
+        pub fillch: u16 = 0x58,
+        /// The tail to the class's size.
+        pub _pad0: [u16; 3] = 0x5A,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 0x40, no_padding)]
+    /// `codecvt<wchar_t, char, _Mbstatet>` (`xlocale`, D906): `facet`, then
+    /// `_Cvt`.
+    #[repr(C)]
+    pub struct CodecvtW {
+        pub facet: Facet = 0,
+        pub cvt: Cvtvec = 0x10,
+        /// The tail to the class's size.
+        pub _pad0: u32 = 0x3C,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 0x10, no_padding)]
+    /// `_Collvec` (`xlocinfo.h`, D906): the collation code page and the
+    /// `LC_COLLATE` locale name (a `_wcsdup` copy, NULL for "C").
+    #[repr(C)]
+    pub struct Collvec {
+        pub page: u32 = 0,
+        /// The hole before `_LocaleName`.
+        pub _pad0: u32 = 4,
+        pub localename: u64 = 8,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 0x10, no_padding)]
+    /// `exception_ptr` (`exception`, D906): the layout of
+    /// `shared_ptr<const EXCEPTION_RECORD>`: the record, then the block
+    /// that owns it.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct ExceptionPtr {
+        pub ptr: u64 = 0,
+        pub rep: u64 = 8,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 0x18, no_padding)]
+    /// `Concurrency::details::_Threadpool_chore` (`ppltaskscheduler.h`,
+    /// D911): the thread-pool work object, then the callback (`void
+    /// (__cdecl *)(void *)`) and its data. The order is inferred from the
+    /// STL's `taskscheduler.cpp` and its constructor's member list.
+    #[repr(C)]
+    pub struct ThreadpoolChore {
+        pub work: u64 = 0,
+        pub callback: u64 = 8,
+        pub data: u64 = 0x10,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 0x10, no_padding)]
+    /// `Concurrency::task_continuation_context` (`ppltasks.h`, D911):
+    /// `_ContextCallback`'s one member (the `IContextCallback` pointer or
+    /// the deferred-capture marker, a union), then `_M_RunInline`.
+    #[repr(C)]
+    pub struct ContextCallback {
+        pub context: u64 = 0,
+        pub run_inline: u8 = 8,
+        /// The tail to the class's size.
+        pub _pad0: [u8; 7] = 9,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 0x40, no_padding)]
+    /// `std::function` (`functional`'s `_Func_class`, D911): seven pointers
+    /// of local storage, then the `_Func_base *` implementation (null when
+    /// empty; the storage's own address when the callable is stored
+    /// locally). `_Small_object_num_ptrs` is 8 on x64 (`typeinfo`).
+    #[repr(C)]
+    pub struct StdFunction {
+        pub storage: [u64; 7] = 0,
+        pub impl_: u64 = 0x38,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 0x20, no_padding)]
+    /// `regex_error` (`regex`, D906): `runtime_error`, then `_Err`.
+    #[repr(C)]
+    pub struct RegexError {
+        pub exception: Exception = 0,
+        pub err: i32 = 0x18,
+        /// The tail to the class's size.
+        pub _pad0: u32 = 0x1C,
+    }
+}

@@ -28,6 +28,7 @@ extern crate alloc;
 
 mod imports;
 mod names;
+mod overlapped;
 mod ptr;
 mod sock;
 mod wait;
@@ -79,8 +80,11 @@ guest_common::own_entry! {
     WSADuplicateSocketW => sock::WSADuplicateSocketW,
     WSAEnumNetworkEvents => wait::WSAEnumNetworkEvents,
     WSAEventSelect => wait::WSAEventSelect,
+    WSAGetOverlappedResult => overlapped::WSAGetOverlappedResult,
     WSAIoctl => sock::WSAIoctl,
     WSAPoll => wait::WSAPoll,
+    WSARecv => overlapped::WSARecv,
+    WSASend => overlapped::WSASend,
     WSAResetEvent => wait::WSAResetEvent,
     WSASetEvent => wait::WSASetEvent,
     WSAGetLastError => WSAGetLastError,
@@ -96,6 +100,7 @@ guest_common::own_entry! {
     getnameinfo => names::getnameinfo,
     inet_ntop => names::inet_ntop,
     inet_pton => names::inet_pton,
+    InetNtopW => names::InetNtopW,
 }
 
 const DLL_PROCESS_ATTACH: u32 = 1;

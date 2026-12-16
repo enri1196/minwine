@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-11
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D915
 - **Superseded by:** —
 
 **Decision.** Step 3 of replacing Proton for God of War (2018) covers

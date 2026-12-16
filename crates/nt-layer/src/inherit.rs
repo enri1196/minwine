@@ -400,8 +400,9 @@ impl NtLayer {
                         | Object::Child(_)
                         | Object::ChildThread(_)
                         | Object::Key(_)
-                        | Object::Token
+                        | Object::Token(_)
                         | Object::Job(_)
+                        | Object::GpuShared(_)
                 )
             });
             if !crosses {
@@ -470,8 +471,10 @@ impl NtLayer {
                 | Object::Child(_)
                 | Object::ChildThread(_)
                 | Object::Key(_)
-                | Object::Token
-                | Object::Job(_) => {
+                | Object::Token(_)
+                | Object::Job(_)
+                // In-process only (D938).
+                | Object::GpuShared(_) => {
                     return Err(unsupported());
                 }
             };

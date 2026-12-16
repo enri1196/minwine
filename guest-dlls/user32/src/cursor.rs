@@ -7,7 +7,8 @@ use crate::imports::HeapBlock;
 use crate::proc;
 use crate::ptr::GuestPtr;
 use crate::{call, call_e, ptr};
-use controls::icons::{DirHeader, GroupEntry};
+use controls::icons::{DirHeader, FileEntry, GroupEntry};
+use nt_types::abi::Plain;
 use nt_types::window::{self as op, CaretRecord, cursor as c};
 
 const IMAGE_BITMAP: u32 = 0;
@@ -246,6 +247,164 @@ pub extern "system" fn LoadImageW(module: u64, name: u64, ty: u32, cx: i32, cy: 
 #[unsafe(no_mangle)]
 pub extern "system" fn LoadImageA(module: u64, name: u64, ty: u32, cx: i32, cy: i32, flags: u32) -> u64 {
     load_image(module, name, ty, cx, cy, flags, true)
+}
+
+/// The largest cursor file read (a whole .ani's frames included).
+const MAX_CURSOR_FILE: u64 = 16 << 20;
+
+/// The whole file at `path`, in a heap block, and its size; `Err` is the
+/// Win32 error (CreateFileW's for a file that cannot be opened).
+fn read_file(path: u64) -> Result<(HeapBlock, usize), u32> {
+    const GENERIC_READ: u32 = 0x8000_0000;
+    const FILE_SHARE_READ: u32 = 1;
+    const OPEN_EXISTING: u32 = 3;
+    let h = k::CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0);
+    if h == u64::MAX {
+        return Err(ptr::last_error());
+    }
+    let r = (|| {
+        let mut size = 0u64;
+        if k::GetFileSizeEx(h, ptr::addr_of(&mut size)) == 0 {
+            return Err(ptr::last_error());
+        }
+        if size > MAX_CURSOR_FILE {
+            return Err(ERROR_INVALID_DATA);
+        }
+        let block = HeapBlock::new_zeroed(size.max(1)).ok_or(8u32)?;
+        let mut at = 0u64;
+        while at < size {
+            let mut got = 0u32;
+            if k::ReadFile(h, block.addr() + at, (size - at) as u32, ptr::addr_of(&mut got), 0) == 0 {
+                return Err(ptr::last_error());
+            }
+            if got == 0 {
+                break;
+            }
+            at += u64::from(got);
+        }
+        Ok((block, at as usize))
+    })();
+    k::CloseHandle(h);
+    r
+}
+
+/// `ERROR_INVALID_DATA`: a file that is not a cursor (inferred).
+const ERROR_INVALID_DATA: u32 = 13;
+
+nt_types::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// A RIFF chunk's header: its four-character id and the length of the
+    /// data that follows (padded to an even length).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    struct RiffChunk {
+        id: [u8; 4] = 0,
+        len: u32 = 4,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 4, no_padding, plain)]
+    /// `LOCALHEADER`: the hot spot that starts an RT_CURSOR image.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    struct CursorHotSpot {
+        x: u16 = 0,
+        y: u16 = 2,
+    }
+}
+
+/// The chunks of `f` from `at` to `end`: each one's id, and its data's
+/// offset and length (cut at `end`).
+fn riff_chunks(f: &[u8], mut at: usize, end: usize) -> impl Iterator<Item = ([u8; 4], usize, usize)> + '_ {
+    core::iter::from_fn(move || {
+        let c = RiffChunk::read_from(f.get(at..end)?)?;
+        let body = at + RiffChunk::SIZE;
+        let len = (c.len as usize).min(end - body);
+        at = body.checked_add(len)?.checked_add(len & 1)?;
+        Some((c.id, body, len))
+    })
+}
+
+/// The `.cur` file inside a `.ani` (a RIFF `ACON`): its first frame, the
+/// first `icon` chunk of its `fram` list, as (offset, length) in `f`.
+fn ani_first_frame(f: &[u8]) -> Option<(usize, usize)> {
+    let (id, body, len) = riff_chunks(f, 0, f.len()).next()?;
+    if &id != b"RIFF" || f.get(body..body + 4)? != b"ACON" {
+        return None;
+    }
+    let (_, list, n) = riff_chunks(f, body + 4, body + len)
+        .find(|&(id, b, n)| &id == b"LIST" && n >= 4 && f.get(b..b + 4) == Some(b"fram"))?;
+    riff_chunks(f, list + 4, list + n).find(|&(id, _, _)| &id == b"icon").map(|(_, b, n)| (b, n))
+}
+
+/// A cursor image in a `.cur` file: its hot spot, offset and length.
+type CurEntry = (CursorHotSpot, usize, usize);
+
+/// The directory entry of `.cur` file `f` closest to `size` pixels square
+/// (a true-colour entry among equals): a `.cur` entry is an ICONDIRENTRY
+/// whose planes and bit count words hold the hot spot.
+fn cur_entry(f: &[u8], size: i32) -> Option<CurEntry> {
+    let head = DirHeader::parse(f)?;
+    if head.reserved != 0 || head.ty != DirHeader::CURSOR {
+        return None;
+    }
+    let entries = f.get(size_of::<DirHeader>()..)?;
+    let mut best: Option<(i32, u8, CurEntry)> = None;
+    for e in entries.chunks(size_of::<FileEntry>()).take(usize::from(head.count)) {
+        let e = FileEntry::parse(e)?;
+        let (w, h) = e.size();
+        let (off, len) = e.span(f.len() as u64)?;
+        let d = (w as i32 - size).abs() + (h as i32 - size).abs();
+        let better = match best {
+            None => true,
+            Some((bd, bc, _)) => d < bd || (d == bd && e.color_count == 0 && bc != 0),
+        };
+        if better {
+            let spot = CursorHotSpot { x: e.planes, y: e.bit_count };
+            best = Some((d, e.color_count, (spot, off as usize, len as usize)));
+        }
+    }
+    best.map(|(_, _, e)| e)
+}
+
+/// `HCURSOR LoadCursorFromFileW(LPCWSTR lpFileName)` (D905): a `.cur`
+/// file's cursor at the default cursor size (its directory entry closest
+/// to it, made as CreateIconFromResourceEx makes an RT_CURSOR image), or
+/// a `.ani` file's first frame, without its animation (`limit
+/// user32-ani`). A file that cannot be opened keeps CreateFileW's error; one
+/// that is neither format is NULL with ERROR_INVALID_DATA (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn LoadCursorFromFileW(path: u64) -> u64 {
+    let (block, n) = match read_file(path) {
+        Ok(v) => v,
+        Err(e) => {
+            ptr::set_last_error(e);
+            return 0;
+        }
+    };
+    let all = ptr::bytes(block.addr(), n);
+    let (base, len) = ani_first_frame(all).unwrap_or((0, n));
+    let Some((spot, off, size)) = cur_entry(&all[base..base + len], DEFAULT_SIZE) else {
+        ptr::set_last_error(ERROR_INVALID_DATA);
+        return 0;
+    };
+    // The RT_CURSOR image: the hot spot, then the file's image.
+    let head = CursorHotSpot::SIZE;
+    let Some(res) = HeapBlock::new_zeroed((head + size) as u64) else {
+        ptr::set_last_error(8);
+        return 0;
+    };
+    let mut spot_bytes = [0u8; CursorHotSpot::SIZE];
+    spot.write_to(&mut spot_bytes);
+    let image = &all[base + off..base + off + size];
+    ptr::write_bytes(GuestPtr::new(res.addr()), &spot_bytes);
+    ptr::write_bytes(GuestPtr::new(res.addr()).add(head), image);
+    let h = CreateIconFromResourceEx(res.addr(), (head + size) as u32, 0, 0x0003_0000, 0, 0, LR_DEFAULTSIZE);
+    if h == 0 {
+        ptr::set_last_error(ERROR_INVALID_DATA);
+    }
+    h
 }
 
 /// CopyImage of an icon or cursor: a new object at the size asked (run r3

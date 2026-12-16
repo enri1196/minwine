@@ -278,28 +278,106 @@ pub extern "system" fn AdjustTokenPrivileges(
     1
 }
 
+/// `NtCurrentThread()`.
+const CURRENT_THREAD: u64 = nt_types::Handle::CURRENT_THREAD.0;
+/// `ThreadImpersonationToken`.
+const THREAD_IMPERSONATION_TOKEN: u32 = 5;
+
 /// `BOOL ImpersonateSelf(SECURITY_IMPERSONATION_LEVEL ImpersonationLevel)`
-/// (D798 item 5). minwine has no thread tokens (D543): every thread acts
-/// with the process's token, which is the identity an impersonation of
-/// the process itself would carry, so the call changes nothing and is
-/// TRUE. A level outside `SecurityAnonymous` to `SecurityDelegation` is
+/// (D798 item 5, D909): the calling thread gets an impersonation token of
+/// the process's identity at `level`, through `NtImpersonateThread` of the
+/// thread by itself (Windows duplicates the process token and sets it on
+/// the thread; the result is the same token, inferred). A level outside
+/// `SecurityAnonymous` to `SecurityDelegation` is
 /// `ERROR_BAD_IMPERSONATION_LEVEL` (inferred). Not applied (`limit
-/// impersonation-none`): an anonymous or identification level's narrower
-/// access, and privileges adjusted for the thread alone.
+/// impersonation-privileges`): privileges adjusted for the thread alone.
 #[unsafe(no_mangle)]
 pub extern "system" fn ImpersonateSelf(level: u32) -> u32 {
     if level > SECURITY_DELEGATION {
         return fail(BAD_IMPERSONATION_LEVEL);
     }
+    // SECURITY_QUALITY_OF_SERVICE: Length, ImpersonationLevel,
+    // ContextTrackingMode (SECURITY_STATIC_TRACKING) and EffectiveOnly.
+    let mut qos: [u32; 3] = [12, level, 0];
+    bool_of(imports::NtImpersonateThread(CURRENT_THREAD, CURRENT_THREAD, ptr::addr_of(&mut qos)))
+}
+
+/// `BOOL RevertToSelf(void)` (D798 item 5, D909): the calling thread's
+/// impersonation token is removed (`ThreadImpersonationToken` set to
+/// NULL); a thread with none stays so and the call is TRUE (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn RevertToSelf() -> u32 {
+    let mut none = 0u64;
+    bool_of(imports::NtSetInformationThread(CURRENT_THREAD, THREAD_IMPERSONATION_TOKEN, ptr::addr_of(&mut none), 8))
+}
+
+/// `BOOL OpenThreadToken(HANDLE ThreadHandle, DWORD DesiredAccess, BOOL
+/// OpenAsSelf, PHANDLE TokenHandle)` (D909): `NtOpenThreadToken`. A thread
+/// that is not impersonating has no token: `ERROR_NO_TOKEN` (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn OpenThreadToken(thread: u64, access: u32, as_self: u32, token: u64) -> u32 {
+    bool_of(imports::NtOpenThreadToken(thread, access, u8::from(as_self != 0), token))
+}
+
+/// `BOOL AccessCheck(PSECURITY_DESCRIPTOR pSecurityDescriptor, HANDLE
+/// ClientToken, DWORD DesiredAccess, PGENERIC_MAPPING GenericMapping,
+/// PPRIVILEGE_SET PrivilegeSet, LPDWORD PrivilegeSetLength, LPDWORD
+/// GrantedAccess, LPBOOL AccessStatus)` (D909): `NtAccessCheck`. A call
+/// that fails is FALSE with its error (`ERROR_NO_IMPERSONATION_TOKEN` for a
+/// primary token, Learn); a check that denies is TRUE with
+/// `*AccessStatus` FALSE and the denial's error as the last error (Learn).
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn AccessCheck(
+    sd: u64,
+    token: u64,
+    desired: u32,
+    mapping: u64,
+    privileges: u64,
+    length: u64,
+    granted: u64,
+    status: u64,
+) -> u32 {
+    let mut verdict = 0u32;
+    let s =
+        imports::NtAccessCheck(sd, token, desired, mapping, privileges, length, granted, ptr::addr_of(&mut verdict));
+    if !NtStatus(s).is_success() {
+        return bool_of(s);
+    }
+    if NtStatus(verdict).is_success() {
+        ptr::write_u32(status, 1);
+    } else {
+        ptr::write_u32(status, 0);
+        crate::base::nt_error(verdict);
+    }
     1
 }
 
-/// `BOOL RevertToSelf(void)` (D798 item 5): no thread is impersonating
-/// (`ImpersonateSelf` above), so there is nothing to end: TRUE (inferred:
-/// Windows answers TRUE for a thread with no impersonation token too).
+/// `BOOL GetFileSecurityW(LPCWSTR lpFileName, SECURITY_INFORMATION
+/// RequestedInformation, PSECURITY_DESCRIPTOR pSecurityDescriptor, DWORD
+/// nLength, LPDWORD lpnLengthNeeded)` (D909): the file or directory opened
+/// with `READ_CONTROL` (and `ACCESS_SYSTEM_SECURITY` for the SACL), then
+/// `NtQuerySecurityObject` (D844), self-relative. A buffer too short is
+/// `ERROR_INSUFFICIENT_BUFFER` with the size in `*lpnLengthNeeded` (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn RevertToSelf() -> u32 {
-    1
+pub extern "system" fn GetFileSecurityW(name: u64, info: u32, sd: u64, length: u32, needed: u64) -> u32 {
+    use nt_types::file::access::{ACCESS_SYSTEM_SECURITY, READ_CONTROL};
+    /// `SACL_SECURITY_INFORMATION`.
+    const SACL: u32 = 8;
+    let mut access = 0;
+    if info & !SACL != 0 {
+        access |= READ_CONTROL;
+    }
+    if info & SACL != 0 {
+        access |= ACCESS_SYSTEM_SECURITY;
+    }
+    let h = match crate::base::open_dos(name, access, nt_types::file::options::FILE_OPEN_FOR_BACKUP_INTENT) {
+        Ok(h) => h,
+        Err(s) => return bool_of(s),
+    };
+    let s = imports::NtQuerySecurityObject(h, info, sd, length, needed);
+    crate::base::close(h);
+    bool_of(s)
 }
 
 // ---------------------------------------------------------------------------

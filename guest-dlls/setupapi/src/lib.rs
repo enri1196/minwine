@@ -590,3 +590,446 @@ pub extern "system" fn SetupDiGetDeviceInstanceIdW(set: u64, device: u64, id: u6
     write_units(id, t.units());
     1
 }
+
+// ------------------------------------------------------------ D907
+
+/// setupapi.h's `ERROR_INVALID_MACHINENAME`;
+/// winerror.h's `ERROR_NOT_FOUND`.
+const ERROR_INVALID_MACHINENAME: u32 = 0xE000_0220;
+const ERROR_NOT_FOUND: u32 = 1168;
+
+/// `HDEVINFO SetupDiGetClassDevsExW(const GUID *ClassGuid, PCWSTR
+/// Enumerator, HWND hwndParent, DWORD Flags, HDEVINFO DeviceInfoSet, PCWSTR
+/// MachineName, PVOID Reserved)` (D907): `SetupDiGetClassDevsW` on this
+/// computer. With `DeviceInfoSet` the devices go into that set, whose handle
+/// is returned (Learn); a handle that names no set is
+/// `ERROR_INVALID_HANDLE` (inferred). A `MachineName` is
+/// `ERROR_INVALID_MACHINENAME`: minwine has no remote computer (inferred
+/// code; Learn: remote use is unsupported since Windows 8). A non-NULL
+/// `Reserved` is `ERROR_INVALID_PARAMETER` (inferred).
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn SetupDiGetClassDevsExW(
+    class: u64,
+    enumerator: u64,
+    parent: u64,
+    flags: u32,
+    existing: u64,
+    machine: u64,
+    reserved: u64,
+) -> u64 {
+    if reserved != 0 {
+        return fail(ERROR_INVALID_PARAMETER, INVALID_HANDLE_VALUE);
+    }
+    if machine != 0 && ptr::read_u16(machine) != 0 {
+        return fail(ERROR_INVALID_MACHINENAME, INVALID_HANDLE_VALUE);
+    }
+    let into = if existing != 0 && existing != INVALID_HANDLE_VALUE {
+        match set_of(existing) {
+            Some((i, _)) => Some(i),
+            None => return fail(ERROR_INVALID_HANDLE, INVALID_HANDLE_VALUE),
+        }
+    } else {
+        None
+    };
+    let new = SetupDiGetClassDevsW(class, enumerator, parent, flags);
+    let Some(i) = into else { return new };
+    if new == INVALID_HANDLE_VALUE {
+        return new;
+    }
+    // Merge: the existing set holds the monitors if either does.
+    if let Some((j, holds)) = set_of(new) {
+        let mut live = LIVE.lock();
+        if holds == Set::Monitors {
+            live[i] = Set::Monitors;
+        }
+        live[j] = Set::Free;
+    }
+    existing
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 20, no_padding)]
+    /// `DEVPROPKEY`: the format id and the property id.
+    #[repr(C)]
+    struct DevPropKey {
+        fmtid: [u8; 16] = 0,
+        pid: u32 = 16,
+    }
+}
+
+/// `DEVPROPTYPE`s.
+const DEVPROP_TYPE_GUID: u32 = 0x0D;
+const DEVPROP_TYPE_STRING: u32 = 0x12;
+const DEVPROP_TYPE_STRING_LIST: u32 = 0x2012;
+/// `DEVPKEY_Device_*`'s format id and `DEVPKEY_Device_InstanceId`'s.
+const DEVPKEY_DEVICE: [u8; 16] = guid(0xa45c_254e, 0xdf1c, 0x4efd, [0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0]);
+const DEVPKEY_INSTANCE: [u8; 16] = guid(0x78c3_4fc8, 0x104a, 0x4aca, [0x9e, 0xa4, 0x52, 0x4d, 0x52, 0x99, 0x6e, 0x57]);
+
+/// The `SPDRP_*` a `DEVPKEY_Device_*` property id names (devpkey.h: the
+/// property id is the `SPDRP_*` + 2 for these).
+fn spdrp_of(pid: u32) -> Option<u32> {
+    match pid {
+        2 => Some(SPDRP_DEVICEDESC),
+        3 => Some(SPDRP_HARDWAREID),
+        4 => Some(SPDRP_COMPATIBLEIDS),
+        9 => Some(SPDRP_CLASS),
+        10 => Some(SPDRP_CLASSGUID),
+        13 => Some(SPDRP_MFG),
+        _ => None,
+    }
+}
+
+/// `BOOL SetupDiGetDevicePropertyW(HDEVINFO DeviceInfoSet,
+/// PSP_DEVINFO_DATA DeviceInfoData, const DEVPROPKEY *PropertyKey,
+/// DEVPROPTYPE *PropertyType, PBYTE PropertyBuffer, DWORD
+/// PropertyBufferSize, PDWORD RequiredSize, DWORD Flags)` (D907): the
+/// monitor properties `SetupDiGetDeviceRegistryPropertyW` gives, under
+/// their `DEVPKEY_Device_*` keys (strings as `DEVPROP_TYPE_STRING`, the id
+/// lists as `DEVPROP_TYPE_STRING_LIST`, the class GUID as
+/// `DEVPROP_TYPE_GUID`), and `DEVPKEY_Device_InstanceId`. Another key is
+/// `ERROR_NOT_FOUND` (Learn); flags other than 0 `ERROR_INVALID_FLAGS`,
+/// a NULL key or type `ERROR_INVALID_USER_BUFFER` (Learn's errors; the
+/// order of the checks is inferred).
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn SetupDiGetDevicePropertyW(
+    set: u64,
+    device: u64,
+    key: u64,
+    kind: u64,
+    buffer: u64,
+    size: u32,
+    required: u64,
+    flags: u32,
+) -> u32 {
+    let Some((_, holds)) = set_of(set) else { return fail(ERROR_INVALID_HANDLE, 0) };
+    if flags != 0 {
+        return fail(ERROR_INVALID_FLAGS, 0);
+    }
+    if key == 0 || kind == 0 || (buffer == 0 && size != 0) {
+        return fail(ERROR_INVALID_USER_BUFFER, 0);
+    }
+    let b = match device_of(holds, device) {
+        Ok((_, b)) => b,
+        Err(e) => return fail(e, 0),
+    };
+    let (fmtid, pid) = (read_guid(key), field!(GuestPtr::<DevPropKey>::new(key), DevPropKey.pid).read());
+    let (ty, t) = if fmtid == DEVPKEY_INSTANCE && pid == 256 {
+        let mut t = Text::new();
+        t.instance(&b, false);
+        (DEVPROP_TYPE_STRING, t)
+    } else {
+        let p = if fmtid == DEVPKEY_DEVICE { spdrp_of(pid) } else { None };
+        let Some((reg, t)) = p.and_then(|p| property(&b, p)) else { return fail(ERROR_NOT_FOUND, 0) };
+        if p == Some(SPDRP_CLASSGUID) {
+            (DEVPROP_TYPE_GUID, t)
+        } else {
+            (if reg == REG_MULTI_SZ { DEVPROP_TYPE_STRING_LIST } else { DEVPROP_TYPE_STRING }, t)
+        }
+    };
+    let need = match ty {
+        DEVPROP_TYPE_GUID => 16,
+        DEVPROP_TYPE_STRING_LIST => 2 * (t.len as u32 + 2),
+        _ => 2 * (t.len as u32 + 1),
+    };
+    ptr::write_u32(kind, ty);
+    if required != 0 {
+        ptr::write_u32(required, need);
+    }
+    if buffer == 0 || size < need {
+        return fail(ERROR_INSUFFICIENT_BUFFER, 0);
+    }
+    if ty == DEVPROP_TYPE_GUID {
+        ptr::write_bytes(GuestPtr::new(buffer), &MONITOR_CLASS);
+    } else {
+        write_units(buffer, t.units());
+        if ty == DEVPROP_TYPE_STRING_LIST {
+            GuestPtr::<u16>::new(buffer).add(t.len + 1).write(0);
+        }
+    }
+    1
+}
+
+/// `CONFIGRET`s.
+const CR_SUCCESS: u32 = 0x00;
+const CR_INVALID_POINTER: u32 = 0x03;
+const CR_INVALID_FLAG: u32 = 0x04;
+const CR_INVALID_DEVNODE: u32 = 0x05;
+const CR_BUFFER_SMALL: u32 = 0x1A;
+
+/// `CONFIGRET CM_Get_Device_IDW(DEVINST dnDevInst, PWSTR Buffer, ULONG
+/// BufferLen, ULONG ulFlags)` (D907): the instance id of a device this
+/// DLL's sets name (`SP_DEVINFO_DATA.DevInst`), as
+/// `SetupDiGetDeviceInstanceIdW` gives it. The length is in characters; an
+/// id exactly `BufferLen` long is written without its NUL (Learn), a
+/// longer one is `CR_BUFFER_SMALL` with nothing written (inferred). A
+/// `DEVINST` that is no monitor is `CR_INVALID_DEVNODE`, a NULL buffer
+/// `CR_INVALID_POINTER`, flags `CR_INVALID_FLAG` (Learn's codes, the
+/// order inferred). cfgmgr32's own device nodes (its root, D770) are not
+/// these (`limit devinst-namespaces`).
+#[unsafe(no_mangle)]
+pub extern "system" fn CM_Get_Device_IDW(inst: u32, buffer: u64, len: u32, flags: u32) -> u32 {
+    if buffer == 0 {
+        return CR_INVALID_POINTER;
+    }
+    if flags != 0 {
+        return CR_INVALID_FLAG;
+    }
+    let mut t = Text::new();
+    if inst == ROOT_DEVINST {
+        // D909: the root `CM_Locate_DevNodeW` gives.
+        t.str(ROOT_ID);
+    } else {
+        let Some(b) = inst.checked_sub(1).and_then(|i| monitor(u64::from(i))) else { return CR_INVALID_DEVNODE };
+        t.instance(&b, false);
+    }
+    let n = t.len;
+    if (len as usize) < n {
+        return CR_BUFFER_SMALL;
+    }
+    if len as usize == n {
+        let p = GuestPtr::<u16>::new(buffer);
+        for (i, &u) in t.units().iter().enumerate() {
+            p.add(i).write(u);
+        }
+    } else {
+        write_units(buffer, t.units());
+    }
+    CR_SUCCESS
+}
+
+// ------------------------------------------------------------ D909
+
+const CR_NO_SUCH_DEVNODE: u32 = 0x0D;
+const CR_INVALID_DEVICE_ID: u32 = 0x1E;
+
+/// The root device node `CM_Locate_DevNodeW` gives for no id (D909), in
+/// this DLL's device node numbering (monitor index + 1, D907); its value
+/// is this DLL's own (inferred: device node numbers are opaque).
+const ROOT_DEVINST: u32 = 0x0001_0000;
+const ROOT_ID: &str = "HTREE\\ROOT\\0";
+
+/// The most monitors listed.
+const MAX_DEVICES: u64 = 64;
+
+/// `CM_GETIDLIST_FILTER_*`.
+const FILTER_ENUMERATOR: u32 = 0x01;
+const FILTER_SERVICE: u32 = 0x02;
+const FILTER_RELATIONS: u32 = 0x04 | 0x08 | 0x10 | 0x20 | 0x80;
+const FILTER_PRESENT: u32 = 0x100;
+const FILTER_CLASS: u32 = 0x200;
+const FILTER_DONOTGENERATE: u32 = 0x1000_0040;
+const FILTER_BITS: u32 = 0x1000_03FF;
+
+fn upper(u: u16) -> u16 {
+    if (u16::from(b'a')..=u16::from(b'z')).contains(&u) { u - 32 } else { u }
+}
+
+/// The NUL-terminated string at `at`, at most 200 units (longer is `None`).
+fn read_text(at: u64) -> Option<Text> {
+    let mut t = Text::new();
+    let p = GuestPtr::<u16>::new(at);
+    for i in 0..t.units.len() {
+        let u = p.add(i).read();
+        if u == 0 {
+            return Some(t);
+        }
+        t.units[i] = u;
+        t.len = i + 1;
+    }
+    None
+}
+
+fn same(a: &[u16], b: &[u16]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(&x, &y)| upper(x) == upper(y))
+}
+
+/// Does monitor `b` pass the list filter (D909)? `ENUMERATOR` compares
+/// the instance id's first part, or the first two when the filter has
+/// two (Learn: "an enumerator, or an enumerator and a device id");
+/// `SERVICE` the monitor's service, `monitor` (inferred from published
+/// device listings); `CLASS` its setup class GUID. `PRESENT` holds for
+/// every listed monitor.
+fn passes(b: &[u8; md::SIZE], filter: &[u16], flags: u32) -> bool {
+    let mut id = Text::new();
+    id.instance(b, false);
+    if flags & FILTER_ENUMERATOR != 0 {
+        let parts = filter.iter().filter(|&&u| u == u16::from(b'\\')).count() + 1;
+        let mut seen = 0;
+        let end = id.units().iter().position(|&u| {
+            if u == u16::from(b'\\') {
+                seen += 1;
+            }
+            seen == parts
+        });
+        return same(&id.units()[..end.unwrap_or(id.len)], filter);
+    }
+    if flags & FILTER_SERVICE != 0 {
+        let service: [u16; 7] = [109, 111, 110, 105, 116, 111, 114];
+        return same(&service, filter);
+    }
+    if flags & FILTER_CLASS != 0 {
+        let mut class = Text::new();
+        class.str(MONITOR_CLASS_TEXT);
+        return same(class.units(), filter);
+    }
+    true
+}
+
+/// The device instance ids `CM_Get_Device_ID_List(_Size)W` gives for
+/// `filter` and `flags`, each passed to `each` (D909): the monitors (D825)
+/// that pass. A relations filter names a device: a monitor has no
+/// relations (an empty list); another id is `CR_INVALID_DEVICE_ID`
+/// (inferred). Checks, in an inferred order: unknown flags
+/// `CR_INVALID_FLAG`, a filter flag without a filter `CR_INVALID_POINTER`.
+fn each_id(filter: u64, flags: u32, mut each: impl FnMut(&[u16])) -> Result<(), u32> {
+    if flags & !FILTER_BITS != 0 {
+        return Err(CR_INVALID_FLAG);
+    }
+    let kind = flags & !FILTER_PRESENT & !FILTER_DONOTGENERATE;
+    if kind == 0 {
+        // No filter: the filter string is ignored (Learn).
+        for i in 0..MAX_DEVICES {
+            let Some(b) = monitor(i) else { break };
+            let mut t = Text::new();
+            t.instance(&b, false);
+            each(t.units());
+        }
+        return Ok(());
+    }
+    if filter == 0 {
+        return Err(CR_INVALID_POINTER);
+    }
+    let f = read_text(filter).ok_or(CR_INVALID_DEVICE_ID)?;
+    if kind & FILTER_RELATIONS != 0 {
+        let known = (0..MAX_DEVICES).map_while(monitor).any(|b| {
+            let mut t = Text::new();
+            t.instance(&b, false);
+            same(t.units(), f.units())
+        });
+        let mut root = Text::new();
+        root.str(ROOT_ID);
+        return if known || same(root.units(), f.units()) { Ok(()) } else { Err(CR_INVALID_DEVICE_ID) };
+    }
+    for i in 0..MAX_DEVICES {
+        let Some(b) = monitor(i) else { break };
+        if passes(&b, f.units(), kind) {
+            let mut t = Text::new();
+            t.instance(&b, false);
+            each(t.units());
+        }
+    }
+    Ok(())
+}
+
+/// `CONFIGRET CM_Get_Device_ID_List_SizeW(PULONG pulLen, PCWSTR pszFilter,
+/// ULONG ulFlags)` (D909): the list's size in characters, each id's NUL
+/// and the list's final NUL counted (an empty list is 1, inferred). NULL
+/// `pulLen` is `CR_INVALID_POINTER` (Learn's parameter rules).
+#[unsafe(no_mangle)]
+pub extern "system" fn CM_Get_Device_ID_List_SizeW(len: u64, filter: u64, flags: u32) -> u32 {
+    if len == 0 {
+        return CR_INVALID_POINTER;
+    }
+    let mut n = 1u32;
+    match each_id(filter, flags, |id| n += id.len() as u32 + 1) {
+        Ok(()) => {
+            ptr::write_u32(len, n);
+            CR_SUCCESS
+        }
+        Err(e) => e,
+    }
+}
+
+/// `CONFIGRET CM_Get_Device_ID_ListW(PCWSTR pszFilter, PZZWSTR Buffer,
+/// ULONG BufferLen, ULONG ulFlags)` (D909): the list, NUL-separated and
+/// ended by a second NUL. NULL `Buffer` or a zero length is
+/// `CR_INVALID_POINTER`; a list longer than `BufferLen` characters is
+/// `CR_BUFFER_SMALL` (Learn), the buffer then holding no list (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn CM_Get_Device_ID_ListW(filter: u64, buffer: u64, len: u32, flags: u32) -> u32 {
+    if buffer == 0 || len == 0 {
+        return CR_INVALID_POINTER;
+    }
+    let mut need = 1u32;
+    if let Err(e) = each_id(filter, flags, |id| need += id.len() as u32 + 1) {
+        return e;
+    }
+    if need > len {
+        ptr::write_u16(buffer, 0);
+        return CR_BUFFER_SMALL;
+    }
+    let mut at = buffer;
+    let _ = each_id(filter, flags, |id| {
+        write_units(at, id);
+        at += 2 * (id.len() as u64 + 1);
+    });
+    ptr::write_u16(at, 0);
+    CR_SUCCESS
+}
+
+/// `CM_LOCATE_DEVNODE_*`.
+const LOCATE_BITS: u32 = 0x07;
+
+/// `CONFIGRET CM_Locate_DevNodeW(PDEVINST pdnDevInst, DEVINSTID_W
+/// pDeviceID, ULONG ulFlags)` (D909): the device node of a monitor's
+/// instance id (case not significant, inferred), or the root for NULL or
+/// an empty id (Learn). Another id is `CR_NO_SUCH_DEVNODE`; an id longer
+/// than a device instance id can be (200 characters, `MAX_DEVICE_ID_LEN`)
+/// `CR_INVALID_DEVICE_ID`; NULL `pdnDevInst` `CR_INVALID_POINTER`;
+/// unknown flags `CR_INVALID_FLAG` (Learn, order inferred). `*pdnDevInst`
+/// is 0 on failure (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn CM_Locate_DevNodeW(inst: u64, id: u64, flags: u32) -> u32 {
+    if inst == 0 {
+        return CR_INVALID_POINTER;
+    }
+    ptr::write_u32(inst, 0);
+    if flags & !LOCATE_BITS != 0 {
+        return CR_INVALID_FLAG;
+    }
+    let Some(want) = (if id == 0 { Some(Text::new()) } else { read_text(id) }) else { return CR_INVALID_DEVICE_ID };
+    let mut root = Text::new();
+    root.str(ROOT_ID);
+    if want.len == 0 || same(want.units(), root.units()) {
+        ptr::write_u32(inst, ROOT_DEVINST);
+        return CR_SUCCESS;
+    }
+    for i in 0..MAX_DEVICES {
+        let Some(b) = monitor(i) else { break };
+        let mut t = Text::new();
+        t.instance(&b, false);
+        if same(t.units(), want.units()) {
+            ptr::write_u32(inst, i as u32 + 1);
+            return CR_SUCCESS;
+        }
+    }
+    CR_NO_SUCH_DEVNODE
+}
+
+/// `ERROR_FILE_NOT_FOUND`.
+const ERROR_FILE_NOT_FOUND: u32 = 2;
+
+/// `BOOL SetupGetInfDriverStoreLocationW(PCWSTR FileName,
+/// PSP_ALTPLATFORM_INFO AlternatePlatformInfo, PCWSTR LocaleName, PWSTR
+/// ReturnBuffer, DWORD ReturnBufferSize, PDWORD RequiredSize)` (D909):
+/// minwine's driver store holds no INF, so every name is
+/// `ERROR_FILE_NOT_FOUND` (inferred: Windows' answer for a published name
+/// that is not in its store); a NULL `FileName`, or a NULL `ReturnBuffer`
+/// with a size, is `ERROR_INVALID_PARAMETER` (inferred). A caller such as
+/// XeSS's driver lookup then takes its no-driver path.
+#[unsafe(no_mangle)]
+pub extern "system" fn SetupGetInfDriverStoreLocationW(
+    name: u64,
+    _platform: u64,
+    _locale: u64,
+    buffer: u64,
+    size: u32,
+    _required: u64,
+) -> u32 {
+    if name == 0 || ptr::read_u16(name) == 0 || (buffer == 0 && size != 0) {
+        return fail(ERROR_INVALID_PARAMETER, 0);
+    }
+    fail(ERROR_FILE_NOT_FOUND, 0)
+}

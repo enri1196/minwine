@@ -171,6 +171,45 @@ pub fn write_context(cert: &Cert<'_>, base: u64, store: u64, out: &mut [u8]) {
     context(cert, base, store, Some(out));
 }
 
+nt_types::abi_struct! {
+    #[layout(size = 16, plain)]
+    /// `CERT_ENHKEY_USAGE` (`CTL_USAGE`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CtlUsage {
+        pub c_usage_identifier: u32 = 0,
+        pub rgpsz_usage_identifier: u64 = 8,
+    }
+}
+
+/// Write (or measure) a `CERT_ENHKEY_USAGE` for `oids` at `base` (D904):
+/// the structure (`rgpszUsageIdentifier` NULL with no purpose), the
+/// pointer array, then each dotted OID with its NUL.
+fn enhkey_usage<'a>(oids: impl Iterator<Item = &'a [u8]> + Clone, base: u64, out: Option<&mut [u8]>) -> usize {
+    let mut a = Arena { out, base, at: 0 };
+    let head = a.reserve(CtlUsage::SIZE);
+    let n = oids.clone().count();
+    let arr = a.reserve(8 * n);
+    for (i, o) in oids.enumerate() {
+        let p = a.oid(o);
+        a.put(arr + 8 * i, &p);
+    }
+    let rg = if n == 0 { 0 } else { a.addr(arr) };
+    a.put(head, &CtlUsage { c_usage_identifier: n as u32, rgpsz_usage_identifier: rg });
+    a.at
+}
+
+/// The size of the `CERT_ENHKEY_USAGE` block for `oids`.
+pub fn enhkey_usage_size<'a>(oids: impl Iterator<Item = &'a [u8]> + Clone) -> usize {
+    enhkey_usage(oids, 0, None)
+}
+
+/// Write the `CERT_ENHKEY_USAGE` block for `oids`, for the address `base`,
+/// into `out` (`enhkey_usage_size` bytes).
+pub fn write_enhkey_usage<'a>(oids: impl Iterator<Item = &'a [u8]> + Clone, base: u64, out: &mut [u8]) {
+    enhkey_usage(oids, base, Some(out));
+}
+
 fn attributes<'a>(a: &mut Arena<'_>, attrs: impl Iterator<Item = Attribute<'a>> + Clone) -> CryptAttributes {
     let n = attrs.clone().count();
     if n == 0 {
@@ -229,4 +268,244 @@ pub fn signer_info_size(s: &SignerInfo<'_>) -> usize {
 /// `out` (`signer_info_size` bytes).
 pub fn write_signer_info(s: &SignerInfo<'_>, base: u64, out: &mut [u8]) {
     signer_info(s, base, Some(out));
+}
+
+// ------------------------------------------------------------- chains (D910)
+
+nt_types::abi_struct! {
+    #[layout(size = 72, plain)]
+    /// `CERT_CHAIN_CONTEXT` (its `TrustStatus` and `ChainId` inline).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CertChainContext {
+        pub cb_size: u32 = 0,
+        pub error_status: u32 = 4,
+        pub info_status: u32 = 8,
+        pub c_chain: u32 = 12,
+        pub rgp_chain: u64 = 16,
+        pub c_lower_quality_chain_context: u32 = 24,
+        pub rgp_lower_quality_chain_context: u64 = 32,
+        pub f_has_revocation_freshness_time: u32 = 40,
+        pub dw_revocation_freshness_time: u32 = 44,
+        pub dw_create_flags: u32 = 48,
+        pub chain_id0: u32 = 52,
+        pub chain_id1: u32 = 56,
+        pub chain_id2: u32 = 60,
+        pub chain_id3: u32 = 64,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 40, plain)]
+    /// `CERT_SIMPLE_CHAIN`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CertSimpleChain {
+        pub cb_size: u32 = 0,
+        pub error_status: u32 = 4,
+        pub info_status: u32 = 8,
+        pub c_element: u32 = 12,
+        pub rgp_element: u64 = 16,
+        pub p_trust_list_info: u64 = 24,
+        pub f_has_revocation_freshness_time: u32 = 32,
+        pub dw_revocation_freshness_time: u32 = 36,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 56, plain)]
+    /// `CERT_CHAIN_ELEMENT`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CertChainElement {
+        pub cb_size: u32 = 0,
+        pub p_cert_context: u64 = 8,
+        pub error_status: u32 = 16,
+        pub info_status: u32 = 20,
+        pub p_revocation_info: u64 = 24,
+        pub p_issuance_usage: u64 = 32,
+        pub p_application_usage: u64 = 40,
+        pub pwsz_extended_error_info: u64 = 48,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 32, plain)]
+    /// The head of `CERT_CHAIN_PARA`: `cbSize` and `RequestedUsage` (the
+    /// rest is read only when `cbSize` covers it, and nothing there is used).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CertChainParaHead {
+        pub cb_size: u32 = 0,
+        pub _pad0: u32 = 4,
+        pub usage_type: u32 = 8,
+        pub _pad1: u32 = 12,
+        pub c_usage_identifier: u32 = 16,
+        pub rgpsz_usage_identifier: u64 = 24,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 88, plain)]
+    /// `CERT_CHAIN_ENGINE_CONFIG` (Windows 7's, with the exclusive stores).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CertChainEngineConfig {
+        pub cb_size: u32 = 0,
+        pub h_restricted_root: u64 = 8,
+        pub h_restricted_trust: u64 = 16,
+        pub h_restricted_other: u64 = 24,
+        pub c_additional_store: u32 = 32,
+        pub rgh_additional_store: u64 = 40,
+        pub dw_flags: u32 = 48,
+        pub dw_url_retrieval_timeout: u32 = 52,
+        pub maximum_cached_certificates: u32 = 56,
+        pub cycle_detection_modulus: u32 = 60,
+        pub h_exclusive_root: u64 = 64,
+        pub h_exclusive_trusted_people: u64 = 72,
+        pub dw_exclusive_flags: u32 = 80,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 16, plain)]
+    /// `CERT_CHAIN_POLICY_PARA`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CertChainPolicyPara {
+        pub cb_size: u32 = 0,
+        pub dw_flags: u32 = 4,
+        pub pv_extra_policy_para: u64 = 8,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 24, plain)]
+    /// `CERT_CHAIN_POLICY_STATUS`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CertChainPolicyStatus {
+        pub cb_size: u32 = 0,
+        pub dw_error: u32 = 4,
+        pub l_chain_index: i32 = 8,
+        pub l_element_index: i32 = 12,
+        pub pv_extra_policy_status: u64 = 16,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 24, plain)]
+    /// `SSL_EXTRA_CERT_CHAIN_POLICY_PARA` (`HTTPSPolicyCallbackData`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SslExtraPolicyPara {
+        pub cb_size: u32 = 0,
+        pub dw_auth_type: u32 = 4,
+        pub fdw_checks: u32 = 8,
+        pub pwsz_server_name: u64 = 16,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 24, plain)]
+    /// `CERT_CREATE_CONTEXT_PARA` (its first three members).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CertCreateContextPara {
+        pub cb_size: u32 = 0,
+        pub pfn_free: u64 = 8,
+        pub pv_free: u64 = 16,
+    }
+}
+
+/// One element of a chain block: its context (a counted reference the
+/// chain holds), its trust bits and its application usage (`None`: any).
+#[derive(Clone, Copy, Debug)]
+pub struct ChainItem<'u> {
+    pub ctx: u64,
+    pub error: u32,
+    pub info: u32,
+    pub usage: Option<&'u [&'u [u8]]>,
+}
+
+/// Write (or measure) a chain block at `base`: the `CERT_CHAIN_CONTEXT`
+/// with one `CERT_SIMPLE_CHAIN` of `items` (leaf first), the element
+/// array, the elements and their `CERT_ENHKEY_USAGE` blocks. The chain's
+/// status is `status` (error, information); each `cbSize` is its
+/// structure's size.
+fn chain_context(
+    items: &[ChainItem<'_>],
+    status: (u32, u32),
+    create_flags: u32,
+    base: u64,
+    out: Option<&mut [u8]>,
+) -> usize {
+    let mut a = Arena { out, base, at: 0 };
+    let ctx_at = a.reserve(CertChainContext::SIZE);
+    let chains_at = a.reserve(8);
+    let simple_at = a.reserve(CertSimpleChain::SIZE);
+    let n = items.len();
+    let rg_at = a.reserve(8 * n);
+    let el_at = a.reserve(CertChainElement::SIZE * n);
+    for (i, it) in items.iter().enumerate() {
+        let usage = match it.usage {
+            Some(list) => {
+                let head = a.reserve(CtlUsage::SIZE);
+                let arr = a.reserve(8 * list.len());
+                for (k, o) in list.iter().enumerate() {
+                    let p = a.oid(o);
+                    a.put(arr + 8 * k, &p);
+                }
+                let rg = if list.is_empty() { 0 } else { a.addr(arr) };
+                a.put(head, &CtlUsage { c_usage_identifier: list.len() as u32, rgpsz_usage_identifier: rg });
+                a.addr(head)
+            }
+            None => 0,
+        };
+        let el = CertChainElement {
+            cb_size: CertChainElement::SIZE as u32,
+            p_cert_context: it.ctx,
+            error_status: it.error,
+            info_status: it.info,
+            p_application_usage: usage,
+            ..CertChainElement::default()
+        };
+        let at = el_at + i * CertChainElement::SIZE;
+        a.put(at, &el);
+        let p = a.addr(at);
+        a.put(rg_at + 8 * i, &p);
+    }
+    let simple = CertSimpleChain {
+        cb_size: CertSimpleChain::SIZE as u32,
+        error_status: status.0,
+        info_status: status.1,
+        c_element: n as u32,
+        rgp_element: if n == 0 { 0 } else { a.addr(rg_at) },
+        ..CertSimpleChain::default()
+    };
+    a.put(simple_at, &simple);
+    let sp = a.addr(simple_at);
+    a.put(chains_at, &sp);
+    let ctx = CertChainContext {
+        cb_size: CertChainContext::SIZE as u32,
+        error_status: status.0,
+        info_status: status.1,
+        c_chain: 1,
+        rgp_chain: a.addr(chains_at),
+        dw_create_flags: create_flags,
+        ..CertChainContext::default()
+    };
+    a.put(ctx_at, &ctx);
+    a.at
+}
+
+/// The size of a chain block of `items`.
+pub fn chain_context_size(items: &[ChainItem<'_>]) -> usize {
+    chain_context(items, (0, 0), 0, 0, None)
+}
+
+/// Write the chain block of `items` for the address `base` into `out`
+/// (`chain_context_size` bytes).
+pub fn write_chain_context(items: &[ChainItem<'_>], status: (u32, u32), create_flags: u32, base: u64, out: &mut [u8]) {
+    chain_context(items, status, create_flags, base, Some(out));
 }

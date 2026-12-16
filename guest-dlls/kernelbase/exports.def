@@ -972,3 +972,15 @@ GetStringTypeA
 GetDateFormatA
 GetTimeFormatA
 EnumSystemLocalesA
+; D907: Clair Obscur's imports: jobs, thread times and group affinity,
+; memory resource notifications and WER's runtime exception modules.
+IsProcessInJob
+GetThreadTimes
+SetThreadGroupAffinity
+CreateMemoryResourceNotification
+QueryMemoryResourceNotification
+WerRegisterRuntimeExceptionModule
+; D909: Clair Obscur's dbghelp: thread tokens, AccessCheck and file security.
+OpenThreadToken
+AccessCheck
+GetFileSecurityW

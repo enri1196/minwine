@@ -29,7 +29,7 @@ use crate::util::{self, Result};
 const KNOWN: [&str; 1] = ["steamapps/common/Deadlock/game/bin/win64/steam_api64.dll"];
 
 /// The lines a good run prints, in order.
-const EXPECTED: [&str; 15] = [
+const EXPECTED: [&str; 24] = [
     // D900: what minwine's steam.exe holds while the game runs.
     "steam-events: yes",
     "steam-window: yes",
@@ -45,6 +45,16 @@ const EXPECTED: [&str; 15] = [
     "check-file-signature-call: yes",
     "call-completed-callback: yes",
     "check-file-signature-result: yes",
+    // D915: the four interfaces Clair Obscur needs.
+    "remote-storage-interface: yes",
+    "cloud-file-count: yes",
+    "matchmaking-interface: yes",
+    "favorite-count: yes",
+    "networking-interface: yes",
+    "p2p-poll: done",
+    "servers-interface: yes",
+    "lan-request: yes",
+    "lan-refresh-complete: yes",
     "shutdown: done",
 ];
 

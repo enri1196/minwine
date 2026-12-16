@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-05
 - **Milestone:** M8b
-- **Amended by:** D302, D327, D445, D742, D747
+- **Amended by:** D302, D327, D445, D742, D747, D908
 - **Superseded by:** —
 
 Recorded 2026-11-05. The user approved the proposals in the Task 19 review:

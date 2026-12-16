@@ -482,6 +482,44 @@ pub enum NtRequest {
         job: Handle,
         process: Handle,
     },
+    /// `NtIsProcessInJob(ProcessHandle, JobHandle)` (D907).
+    IsProcessInJob {
+        process: Handle,
+        job: Handle,
+    },
+    /// `NtOpenThreadToken(ThreadHandle, DesiredAccess, OpenAsSelf,
+    /// TokenHandle)` and `NtOpenThreadTokenEx(ThreadHandle, DesiredAccess,
+    /// OpenAsSelf, HandleAttributes, TokenHandle)` (D909).
+    OpenThreadToken {
+        thread: Handle,
+        access: u32,
+        open_as_self: bool,
+        attributes: u32,
+        handle_out: GuestPtr<Handle>,
+    },
+    /// `NtImpersonateThread(ServerThreadHandle, ClientThreadHandle,
+    /// SecurityQos)` (D909): `level` is the `SECURITY_QUALITY_OF_SERVICE`'s
+    /// `ImpersonationLevel`.
+    ImpersonateThread {
+        server: Handle,
+        client: Handle,
+        level: u32,
+    },
+    /// `NtAccessCheck(SecurityDescriptor, ClientToken, DesiredAccess,
+    /// GenericMapping, PrivilegeSet, PrivilegeSetLength, GrantedAccess,
+    /// AccessStatus)` (D909): the descriptor read self-relative, the
+    /// mapping's four masks, `*PrivilegeSetLength` as given.
+    AccessCheck {
+        sd: Vec<u8>,
+        token: Handle,
+        desired: u32,
+        mapping: [u32; 4],
+        privileges: u64,
+        privileges_length: GuestPtr<u32>,
+        given_length: u32,
+        granted: GuestPtr<u32>,
+        status: GuestPtr<u32>,
+    },
     /// `NtSetInformationJobObject(JobHandle, JobObjectInformationClass,
     /// JobObjectInformation, JobObjectInformationLength)` (D798).
     SetInformationJobObject {
@@ -1454,6 +1492,54 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
         }
         Sysno::NtAssignProcessToJobObject => {
             Ok(NtRequest::AssignProcessToJobObject { job: Handle(a[0]), process: Handle(a[1]) })
+        }
+        Sysno::NtIsProcessInJob => Ok(NtRequest::IsProcessInJob { process: Handle(a[0]), job: Handle(a[1]) }),
+        Sysno::NtOpenThreadToken => Ok(NtRequest::OpenThreadToken {
+            thread: Handle(a[0]),
+            access: a[1] as u32,
+            open_as_self: a[2] as u8 != 0,
+            attributes: 0,
+            handle_out: out_ptr(a[3], 8)?,
+        }),
+        Sysno::NtOpenThreadTokenEx => Ok(NtRequest::OpenThreadToken {
+            thread: Handle(a[0]),
+            access: a[1] as u32,
+            open_as_self: a[2] as u8 != 0,
+            attributes: a[3] as u32,
+            handle_out: out_ptr(a[4], 8)?,
+        }),
+        Sysno::NtImpersonateThread => {
+            // SECURITY_QUALITY_OF_SERVICE: Length, ImpersonationLevel,
+            // ContextTrackingMode, EffectiveOnly.
+            if a[2] == 0 {
+                return Err(NtStatus::ACCESS_VIOLATION);
+            }
+            if misaligned(a[2], 4) {
+                return Err(NtStatus::DATATYPE_MISALIGNMENT);
+            }
+            let level = mem.read_pod(GuestPtr::<u32>::new(a[2] + 4))?;
+            Ok(NtRequest::ImpersonateThread { server: Handle(a[0]), client: Handle(a[1]), level })
+        }
+        Sysno::NtAccessCheck => {
+            let sd = registry::read_security_descriptor(mem, a[0])?;
+            if a[3] == 0 {
+                return Err(NtStatus::ACCESS_VIOLATION);
+            }
+            let m = |i: u64| mem.read_pod(GuestPtr::<u32>::new(a[3] + 4 * i));
+            let mapping = [m(0)?, m(1)?, m(2)?, m(3)?];
+            let privileges_length = out_ptr(a[5], 4)?;
+            let given_length = mem.read_pod(privileges_length)?;
+            Ok(NtRequest::AccessCheck {
+                sd,
+                token: Handle(a[1]),
+                desired: a[2] as u32,
+                mapping,
+                privileges: a[4],
+                privileges_length,
+                given_length,
+                granted: out_ptr(a[6], 4)?,
+                status: out_ptr(a[7], 4)?,
+            })
         }
         Sysno::NtSetInformationJobObject => {
             let (buffer, length) = (a[2], a[3] as u32 as usize);

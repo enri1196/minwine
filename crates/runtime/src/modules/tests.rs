@@ -267,6 +267,111 @@ fn the_dll_load_dir_is_searched_for_dependencies() {
     assert_eq!(status_of(&r.unwrap_err()), NtStatus::INVALID_PARAMETER);
 }
 
+/// D908, D912: a search path string names drive-absolute directories, the
+/// rest is left out; those after the first empty entry go after System32.
+#[test]
+fn search_path_strings_name_absolute_directories() {
+    let p = DllPath::parse(r"C:\game\bin");
+    assert_eq!(p.before_system, [r"C:\game\bin\"]);
+    assert!(p.after_system.is_empty());
+    let p = DllPath::parse(r"C:\a\;\\?\D:\b/c;rel\x;C:rel;C:;\\srv\s;C:\a;C:\x\..\y");
+    assert_eq!(p.before_system, [r"C:\a\", r"D:\b\c\"]);
+    let p = DllPath::parse(r";C:\work\cwd\");
+    assert!(p.before_system.is_empty());
+    assert_eq!(p.after_system, [r"C:\work\cwd\"]);
+    let p = DllPath::parse(r"C:\dd;;C:\;\??\e:\f\\;C:\dd");
+    assert_eq!(p.before_system, [r"C:\dd\"]);
+    assert_eq!(p.after_system, [r"C:\", r"e:\f\"]);
+    assert!(DllPath::parse("").is_empty());
+}
+
+/// D908: the DLL directory sits after the application directory and
+/// before System32, for the DLL and its static imports, and only for the
+/// load that passes it.
+#[test]
+fn the_dll_directory_follows_the_app_directory_and_precedes_system32() {
+    let dd = r"\??\C:\work\dd\";
+    let dirs = DllPath::parse(r"C:\work\dd");
+    let setup = || {
+        let (mut e, mut m) = (env(), modules());
+        m.end_process_start();
+        e.sys("kernel32.dll", plain_dll());
+        e.sys("kernelbase.dll", plain_dll());
+        e.files.insert(format!("{dd}only-dd.dll"), plain_dll());
+        e.app("both.dll", plain_dll());
+        e.files.insert(format!("{dd}both.dll"), plain_dll());
+        e.sys("sysdd.dll", plain_dll());
+        e.files.insert(format!("{dd}sysdd.dll"), plain_dll());
+        (e, m)
+    };
+    let name = |n: &str| Request::Name(n.into());
+    let (mut e, mut m) = setup();
+    let r = m.load_dynamic(&mut e, &name("only-dd.dll"), Search::DEFAULT);
+    assert_eq!(status_of(&r.unwrap_err()), NtStatus::DLL_NOT_FOUND, "not without the directory");
+    m.load_dynamic_in(&mut e, &name("only-dd.dll"), Search::DEFAULT, &dirs).unwrap();
+    assert_eq!(m.get("only-dd.dll").unwrap().path, r"C:\work\dd\only-dd.dll");
+    m.load_dynamic_in(&mut e, &name("both.dll"), Search::DEFAULT, &dirs).unwrap();
+    assert_eq!(m.get("both.dll").unwrap().path, r"C:\app\both.dll", "the application directory first");
+    m.load_dynamic_in(&mut e, &name("sysdd.dll"), Search::DEFAULT, &dirs).unwrap();
+    assert_eq!(m.get("sysdd.dll").unwrap().path, r"C:\work\dd\sysdd.dll", "before System32");
+    // The directories last only for the load that passes them.
+    e.files.insert(format!("{dd}later.dll"), plain_dll());
+    let r = m.load_dynamic(&mut e, &name("later.dll"), Search::DEFAULT);
+    assert_eq!(status_of(&r.unwrap_err()), NtStatus::DLL_NOT_FOUND);
+    // A search restricted by flags does not use them.
+    let r = m.load_dynamic_in(&mut e, &name("later.dll"), Search::from_flags(0x800), &dirs);
+    assert_eq!(status_of(&r.unwrap_err()), NtStatus::DLL_NOT_FOUND);
+
+    // A static import of the DLL loaded is searched there too.
+    let (mut e, mut m) = setup();
+    let fixdll = e.files.remove(&format!("{SYSTEM32}fixdll.dll")).unwrap();
+    e.files.insert(format!("{dd}fixdll.dll"), fixdll);
+    e.app("p.dll", dll_importing_fixdll());
+    let r = m.load_dynamic(&mut e, &name("p.dll"), Search::DEFAULT);
+    assert_eq!(status_of(&r.unwrap_err()), NtStatus::DLL_NOT_FOUND);
+    m.load_dynamic_in(&mut e, &name("p.dll"), Search::DEFAULT, &dirs).unwrap();
+    assert_eq!(m.get("fixdll.dll").unwrap().path, r"C:\work\dd\fixdll.dll");
+}
+
+/// D912: the current directory, passed after an empty entry, is searched
+/// after System32 and the application directory, in the standard order
+/// only, never for API set hosts or known DLLs.
+#[test]
+fn the_current_directory_comes_after_system32() {
+    let cwd = r"\??\C:\work\cwd\";
+    let dirs = DllPath::parse(r";C:\work\cwd");
+    let (mut e, mut m) = (env(), modules());
+    m.end_process_start();
+    let name = |n: &str| Request::Name(n.into());
+    e.files.insert(format!("{cwd}only-cwd.dll"), plain_dll());
+    e.app("app-cwd.dll", plain_dll());
+    e.files.insert(format!("{cwd}app-cwd.dll"), plain_dll());
+    e.sys("sys-cwd.dll", plain_dll());
+    e.files.insert(format!("{cwd}sys-cwd.dll"), plain_dll());
+    e.files.insert(format!("{cwd}wldap32.dll"), plain_dll());
+    let r = m.load_dynamic(&mut e, &name("only-cwd.dll"), Search::DEFAULT);
+    assert_eq!(status_of(&r.unwrap_err()), NtStatus::DLL_NOT_FOUND);
+    m.load_dynamic_in(&mut e, &name("only-cwd.dll"), Search::DEFAULT, &dirs).unwrap();
+    assert_eq!(m.get("only-cwd.dll").unwrap().path, r"C:\work\cwd\only-cwd.dll");
+    m.load_dynamic_in(&mut e, &name("app-cwd.dll"), Search::DEFAULT, &dirs).unwrap();
+    assert_eq!(m.get("app-cwd.dll").unwrap().path, r"C:\app\app-cwd.dll");
+    m.load_dynamic_in(&mut e, &name("sys-cwd.dll"), Search::DEFAULT, &dirs).unwrap();
+    assert_eq!(m.get("sys-cwd.dll").unwrap().path, r"C:\Windows\System32\sys-cwd.dll");
+    // Not in a search restricted by flags (a DllPath string never comes
+    // with flags: bit 0 tells them apart), and never for a known DLL.
+    e.files.insert(format!("{cwd}flags.dll"), plain_dll());
+    let r = m.load_dynamic_in(&mut e, &name("flags.dll"), Search::from_flags(0x800), &dirs);
+    assert_eq!(status_of(&r.unwrap_err()), NtStatus::DLL_NOT_FOUND);
+    let r = m.load_dynamic_in(&mut e, &name("WLDAP32.dll"), Search::DEFAULT, &dirs);
+    assert_eq!(status_of(&r.unwrap_err()), NtStatus::DLL_NOT_FOUND);
+    assert!(!e.reads.contains(&format!("{cwd}wldap32.dll")), "{:?}", e.reads);
+    // A current directory that is the application directory is read once.
+    e.reads.clear();
+    let r = m.load_dynamic_in(&mut e, &name("nowhere.dll"), Search::DEFAULT, &DllPath::parse(r";C:\app"));
+    assert_eq!(status_of(&r.unwrap_err()), NtStatus::DLL_NOT_FOUND);
+    assert_eq!(e.reads.iter().filter(|r| r.as_str() == r"\??\C:\app\nowhere.dll").count(), 1, "{:?}", e.reads);
+}
+
 #[test]
 fn loads_by_path_and_with_search_flags() {
     let (mut e, mut m) = (env(), modules());

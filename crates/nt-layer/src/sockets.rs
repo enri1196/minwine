@@ -353,14 +353,16 @@ pub(crate) fn request(
             {
                 return Err(wsa(we::WSAEAFNOSUPPORT));
             }
+            // `DONTWAIT` (D914): an overlapped send's attempt never waits.
+            let dontwait = hdr.flags & ns::msg::DONTWAIT != 0;
             let (nonblocking, timeout) = {
                 let st = lock(&s.st);
-                (st.nonblocking, st.sndtimeo)
+                (st.nonblocking || dontwait, st.sndtimeo)
             };
             // The bytes after the header, moved rather than copied.
             let w = SendOp {
                 sock: s,
-                flags: hdr.flags,
+                flags: hdr.flags & !ns::msg::DONTWAIT,
                 to: hdr.to,
                 data: input,
                 at: ns::SendHeader::SIZE,
@@ -381,12 +383,13 @@ pub(crate) fn request(
                 if let Some(sel) = st.select.as_mut() {
                     sel.record.received(hdr.flags & ns::msg::OOB != 0);
                 }
-                (st.nonblocking, st.rcvtimeo)
+                // `DONTWAIT` (D914): an overlapped receive's attempt.
+                (st.nonblocking || hdr.flags & ns::msg::DONTWAIT != 0, st.rcvtimeo)
             };
             arm(&s);
             let w = RecvOp {
                 sock: s,
-                flags: hdr.flags,
+                flags: hdr.flags & !ns::msg::DONTWAIT,
                 len,
                 addr_out: hdr.addr_out,
                 have: Vec::new(),

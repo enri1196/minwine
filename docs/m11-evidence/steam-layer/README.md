@@ -662,3 +662,31 @@ the D816 build.
 The cache that run c3 left in `shadercache/1593500/mesa_shader_cache`
 (176 MB) was deleted by the main session on 2026-12-11, with the user's
 approval. It predates D814's single-file Mesa cache.
+
+## Clair Obscur: Expedition 33's four interfaces (D915)
+
+`steamapps/common/Expedition 33/Engine/Binaries/ThirdParty/Steamworks/Steamv157/Win64/steam_api64.dll`
+(295336 bytes, sha256 first 16 `4df999c0c8cb1258`, Steamworks v157,
+SteamClient020) was read on 2026-12-16, read-only; the game was not
+launched for this. Its strings name `SteamMatchMaking009`,
+`SteamMatchMakingServers002`, `STEAMREMOTESTORAGE_INTERFACE_VERSION016` and
+`SteamNetworking006`.
+
+- `clair-flat-slots.txt`: for each of its 147 `SteamAPI_ISteamMatchmaking*`,
+  `SteamAPI_ISteamNetworking_*` and `SteamAPI_ISteamRemoteStorage_*` flat
+  exports, the vtable slot its body calls (`objdump -d` from the export's
+  address to the first `call`/`jmp *disp(%reg)`): all 147 resolved. The
+  slots of these interfaces in `api/steam/interfaces.txt` come from here;
+  God of War Ragnarok's table (`gowr-flat-slots.txt`) agrees on every one
+  it resolves.
+- What its code shows, with addresses (image base `0x13b400000`):
+  - `SteamAPI_ISteamMatchmaking_GetLobbyByIndex` (`0x13b402220`) passes a
+    hidden return pointer in `rdx` (`lea 0x30(%rsp),%rdx`): a `CSteamID`
+    return is `sret-u64`, as D808's.
+  - `SteamAPI_ISteamNetworking_CreateListenSocket` (`0x13b4026e0`) and
+    `CreateConnectionSocket` (`0x13b4026b0`) copy their `SteamIPAddress_t`
+    argument (16 bytes, then 4) to the stack and pass its address: a
+    20-byte struct by value is passed by reference on Windows.
+  - `SteamAPI_gameserveritem_t_Construct` (`0x13b403640`) writes the
+    `CSteamID` member at `0x16c` (364), after the `int` at `0x168`: the
+    class is not 8-aligned inside the struct.

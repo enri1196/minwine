@@ -13,6 +13,7 @@ mod devnotify;
 mod dialog;
 mod display_config;
 mod draw;
+mod drawstate;
 mod edit;
 mod focus;
 mod geometry;
@@ -31,6 +32,7 @@ mod rect;
 mod scroll;
 mod shape;
 mod state;
+mod station;
 mod text;
 
 use guest_common::field;

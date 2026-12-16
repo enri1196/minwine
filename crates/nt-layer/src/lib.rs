@@ -50,6 +50,7 @@ pub mod files;
 mod filesec;
 mod firmware;
 mod fsctl;
+pub mod gpushare;
 pub mod handles;
 pub mod http;
 mod idhash;
@@ -1601,6 +1602,35 @@ impl NtLayer {
             }
             NtRequest::OpenJobObject { handle_out, access, object } => jobs::open(self, handle_out, access, &object),
             NtRequest::AssignProcessToJobObject { job, process } => jobs::assign(self, job, process),
+            NtRequest::IsProcessInJob { process, job } => jobs::is_in_job(self, process, job),
+            NtRequest::OpenThreadToken { thread, access, open_as_self: _, attributes, handle_out } => {
+                tokens::open_thread(self, ctx, thread, access, attributes, handle_out)
+            }
+            NtRequest::ImpersonateThread { server, client, level } => {
+                tokens::impersonate_thread(self, ctx, server, client, level)
+            }
+            NtRequest::AccessCheck {
+                sd,
+                token,
+                desired,
+                mapping,
+                privileges,
+                privileges_length,
+                given_length,
+                granted,
+                status,
+            } => tokens::access_check(
+                self,
+                &sd,
+                token,
+                desired,
+                mapping,
+                privileges,
+                privileges_length,
+                given_length,
+                granted,
+                status,
+            ),
             NtRequest::SetInformationJobObject { job, class, data } => jobs::set_information(self, job, class, &data),
             NtRequest::QueryInformationJobObject { job, class, buffer, length, return_length } => {
                 jobs::query_information(self, job, class, buffer, length, return_length)

@@ -1,0 +1,23 @@
+# M11, D938, self-checking (tests/guest-progs/m11_vulkan_win32_handles.c):
+# Vulkan's Win32 external handles over the host driver's file descriptors.
+# The program loads vulkan-1.dll at run time and checks that the device
+# offers VK_KHR_external_memory_win32 and VK_KHR_external_semaphore_win32
+# but never the fd ones; that an OPAQUE_WIN32 buffer is exportable and
+# importable and compatible with the D3D types, a dma-buf not; that
+# host-visible memory exported as a named NT handle is imported from a
+# duplicate of the handle and by name, each mapping showing the other's
+# writes, with GetHandleInformation, DuplicateHandle and CloseHandle on the
+# handle and VK_ERROR_INVALID_EXTERNAL_HANDLE for an event's handle, a
+# closed one and an unknown name; the same through a KMT handle, which is
+# not an NT handle; and a timeline semaphore exported as a D3D12 fence and
+# imported into another, whose counter follows vkSignalSemaphore and a
+# vkQueueSubmit with VkD3D12FenceSubmitInfoKHR. The host needs a Vulkan
+# driver with VK_KHR_external_memory_fd and VK_KHR_external_semaphore_fd;
+# without a driver vkCreateInstance fails the case, as m10_vulkan_headless.
+# No native run (a Windows driver's handles are its own), so no goldens.
+# Run under minwine and passed on RADV (RX 9070 XT) on 2026-12-16.
+exe = m11_vulkan_win32_handles.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = no-display

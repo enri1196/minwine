@@ -134,6 +134,8 @@ tier mfreadwrite.dll               later
 tier imagehlp.dll                  later
 # D924: msi.dll, minwine's guest DLL for the installer engine (slice 3).
 tier msi.dll                       later
+# D910: ncrypt.dll, minwine's guest DLL for the two functions msquic imports.
+tier ncrypt.dll                    later
 tier api-ms-win-*                  later
 
 # kernelbase has no mingw-w64 import library; kernel32's list covers it.
@@ -161,6 +163,9 @@ noref nvapi64.dll
 # Nor has amdxc64 (D857): AMD's D3D12 user-mode driver; its one export is
 # AmdExtD3D.h's.
 noref amdxc64.dll
+# Nor has msvcp140_2 (D902): no reference list has its exports (D852), and
+# minwine's exports none; the DLL is there for its version resource.
+noref msvcp140_2.dll
 
 # ------------------------------------------------------- M9 Task 47
 # D828, the user's decisions of 2026-12-12, placed first so these exact rules win.
@@ -420,6 +425,9 @@ plan kernel32.dll|kernelbase.dll|api-ms-win-core-file-*.dll CreateHardLinkA|Crea
 plan advapi32.dll|api-ms-win-security-provider-ansi-*.dll GetNamedSecurityInfoA|GetNamedSecurityInfoW|GetSecurityInfo|SetNamedSecurityInfoA|SetNamedSecurityInfoW|SetSecurityInfo|SetEntriesInAclA|SetEntriesInAclW M11
 plan ntdll.dll NtQuerySecurityObject|ZwQuerySecurityObject|NtSetSecurityObject|ZwSetSecurityObject M11
 
+# ------------------------------------------------------- M11 Clair Obscur: the DLL directory (D908)
+plan ntdll.dll LdrSetDllDirectory|LdrGetDllDirectory M11
+
 # ------------------------------------------------------- M11 a target program CRT
 # D796: the ucrtbase and vcruntime140 functions a target program and
 # a target program import that minwine lacked (msvcp140's are M8's).
@@ -430,6 +438,13 @@ plan ucrtbase.dll|api-ms-win-crt-*.dll _chmod|_ctime64|_filelengthi64|freopen|_m
 # Part I) imports that minwine lacked.
 plan ucrtbase.dll|api-ms-win-crt-*.dll _recalloc|_expand|_resetstkoflw|_wcsrev|_wcsicoll|_wcslwr_s|wcsspn|wcscspn|wcspbrk|_wcsupr_s|wmemcpy_s|fgetws|fputws|clearerr_s|_itow_s|_ltow_s|_ultow_s|_wtol|_wmakepath_s|_mbspbrk|_mbsicoll|_mbscmp|_ismbcspace|_mbsrchr|_mbscoll|_mbsspn|_mbsrev|_mbslwr_s|_mbsupr_s|_mbscspn|_mbsicmp|_mbsstr|_mbsinc M11
 
+# ------------------------------------------------------- M11 Clair Obscur: CRT (D913)
+# D913: the ucrtbase and vcruntime140 functions Clair Obscur's DLLs import
+# that minwine lacked (its dbghelp.dll's C++ exception and undecorator
+# imports through api-ms-win-crt-private, OVRLipSync's math and tmpfile,
+# the Vorbis DLLs' telemetry hooks).
+plan ucrtbase.dll|api-ms-win-crt-*.dll _CxxThrowException|__CxxFrameHandler3|__uncaught_exception|__unDName|__unDNameEx|nexttoward|nexttowardf|tmpfile M11
+plan vcruntime140.dll __telemetry_main_invoke_trigger|__telemetry_main_return_trigger M11
 # ------------------------------------------------------- M11 CRT environment
 # D883: the narrow _wputenv_s a program's launcher unsets variables with.
 plan ucrtbase.dll|api-ms-win-crt-*.dll _putenv_s M11
@@ -744,6 +759,38 @@ plan iphlpapi.dll GetAdaptersInfo M11
 # DirectSoundEnumerateA/W, over our mmdevapi.dll (a target program's Bink
 # videos); dsound leaves the absent list.
 plan dsound.dll DirectSoundCreate|DirectSoundCreate8|DirectSoundEnumerateA|DirectSoundEnumerateW M11
+# D904, D905, D907: Clair Obscur: Expedition 33's imports minwine lacked.
+plan advapi32.dll CryptEnumProvidersW|CryptGetProvParam|CryptGetUserKey|CryptDestroyKey|CryptExportKey|CryptDecrypt|CryptSignHashW|CryptSetHashParam M11
+plan crypt32.dll CertOpenStore|CertOpenSystemStoreW|CertOpenSystemStoreA|CertEnumCertificatesInStore|CertDuplicateCertificateContext|CertGetEnhancedKeyUsage|CertGetIntendedKeyUsage M11
+# D910: msquic.dll's crypt32 and ncrypt imports.
+plan crypt32.dll CertAddCertificateContextToStore|CertCreateCertificateChainEngine|CertCreateContext|CertFreeCertificateChain|CertFreeCertificateChainEngine|CertGetCertificateChain|CertSetCertificateContextProperty|CertVerifyCertificateChainPolicy|CryptAcquireCertificatePrivateKey|PFXExportCertStoreEx M11
+plan ncrypt.dll NCryptFreeObject|NCryptGetProperty M11
+plan ncrypt.dll * later
+plan user32.dll GetProcessWindowStation|GetUserObjectInformationW|RegisterTouchWindow|GetTouchInputInfo|CloseTouchInputHandle|SetWindowDisplayAffinity|GetWindowDisplayAffinity|SendInput|LoadCursorFromFileW|DrawStateW M11
+plan gdi32.dll PtInRegion|ChoosePixelFormat|SetPixelFormat|SwapBuffers M11
+plan dwmapi.dll DwmIsCompositionEnabled|DwmGetCompositionTimingInfo|DwmFlush M11
+plan imm32.dll ImmGetDescriptionW|ImmGetIMEFileNameW M11
+plan kernel32.dll|kernelbase.dll IsProcessInJob|GetThreadTimes|SetThreadGroupAffinity|CreateMemoryResourceNotification|QueryMemoryResourceNotification|WerRegisterRuntimeExceptionModule M11
+plan ntdll.dll NtIsProcessInJob|ZwIsProcessInJob M11
+plan combase.dll|ole32.dll PropVariantCopy M11
+plan shell32.dll ShellExecuteExW M11
+plan ws2_32.dll InetNtopW M11
+plan vcruntime140.dll __RTtypeid M11
+plan setupapi.dll SetupDiGetClassDevsExW|SetupDiGetDevicePropertyW|CM_Get_Device_IDW M11
+plan iphlpapi.dll IcmpCreateFile|IcmpCloseHandle|IcmpSendEcho M11
+# D914: msquic.dll's WSARecv and WSASend, overlapped ones included.
+plan ws2_32.dll WSARecv|WSASend|WSAGetOverlappedResult M11
+# D909: Clair Obscur's second set: processor counts, thread tokens and
+# AccessCheck (its dbghelp's folder check), file security, PathMatchSpecA,
+# compartments, setupapi's device id list and node lookup, and version's
+# Ex forwarders.
+plan kernel32.dll GetMaximumProcessorCount|GetMaximumProcessorGroupCount|OpenThreadToken M11
+plan kernelbase.dll|advapi32.dll|api-ms-win-security-base-*.dll|api-ms-win-downlevel-advapi32-*.dll|api-ms-win-core-processthreads-*.dll OpenThreadToken|AccessCheck|GetFileSecurityW M11
+plan ntdll.dll NtOpenThreadToken|ZwOpenThreadToken|NtOpenThreadTokenEx|ZwOpenThreadTokenEx|NtImpersonateThread|ZwImpersonateThread|NtAccessCheck|ZwAccessCheck M11
+plan shlwapi.dll PathMatchSpecA M11
+plan iphlpapi.dll GetCurrentThreadCompartmentId|SetCurrentThreadCompartmentId M11
+plan setupapi.dll CM_Get_Device_ID_List_SizeW|CM_Get_Device_ID_ListW|CM_Locate_DevNodeW|SetupGetInfDriverStoreLocationW M11
+plan version.dll GetFileVersionInfoExW|GetFileVersionInfoSizeExW M11
 
 # ------------------------------------------------------- image sections
 # M9 Task 46 (D445): NtQuerySection, which image sections need, and the
@@ -1502,7 +1549,7 @@ plan ucrtbase.dll __current_exception later
 plan ucrtbase.dll __current_exception_context later
 plan ucrtbase.dll __dcrt_get_wide_environment_from_os later
 plan ucrtbase.dll __dcrt_initial_narrow_environment later
-plan ucrtbase.dll __initialize_lconv_for_unsigned_char later
+plan ucrtbase.dll __initialize_lconv_for_unsigned_char M11
 plan ucrtbase.dll __isascii later
 plan ucrtbase.dll __iscsym later
 plan ucrtbase.dll __iscsymf later
@@ -2166,6 +2213,12 @@ ref msvcrt.dll isprint
 # twins.
 ref ucrtbase.dll btowc
 ref ucrtbase.dll wctob
+# D913 (D120): Windows' ucrtbase.dll exports nexttoward and nexttowardf (C99
+# math, UCRT's <math.h> declares them); mingw-w64 supplies its own and
+# leaves them out of the import library. OVRLipSync.dll (Clair Obscur)
+# imports both.
+ref ucrtbase.dll nexttoward
+ref ucrtbase.dll nexttowardf
 # D477, D479 (M9 Task 32): mmdevapi.dll's class object.
 # CoCreateInstance(CLSID_MMDeviceEnumerator) loads mmdevapi.dll and calls
 # DllGetClassObject; DllCanUnloadNow is COM's unload check. Windows'
@@ -2276,3 +2329,8 @@ ref kernel32.dll RegSaveKeyExW
 ref kernel32.dll RegSetKeySecurity
 ref kernel32.dll RegSetValueExA
 ref kernel32.dll RegSetValueExW
+# D909 (D120): Windows' kernel32.dll exports OpenThreadToken as a forwarder
+# to api-ms-win-core-processthreads-l1-1-0 (native run 49113584341 of
+# m11_exports_probe); mingw-w64's kernel32 import library leaves it out.
+# Clair Obscur's dbghelp.dll imports it from kernel32.
+ref kernel32.dll OpenThreadToken

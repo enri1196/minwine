@@ -17,6 +17,8 @@ nt-types.workspace = true
 guest-common.workspace = true
 rtl.workspace = true
 crt.workspace = true
+# D913: ucrtbase's own C++ exception functions over the shared glue.
+vcruntime-eh.workspace = true
 
 [build-dependencies]
 guest-build.workspace = true

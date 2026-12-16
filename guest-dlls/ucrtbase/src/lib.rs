@@ -69,6 +69,7 @@ macro_rules! twin_l {
 pub mod aligned;
 pub mod conio;
 pub mod convert;
+pub mod cxxeh;
 pub mod errno;
 pub mod exit;
 pub mod files;
@@ -98,6 +99,10 @@ pub mod utility;
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
 
 guest_common::dll_entry!(dll_main);
+
+// D913: the guarded caller and the catch callback of ucrtbase's own C++
+// exception functions (`cxxeh`), over its runtime.
+vcruntime_eh::assembly!(cxxeh::Ucrt);
 
 // Every allocation of ucrtbase's own names its allocator (D682 item 3);
 // malloc stays the allocator it implements.

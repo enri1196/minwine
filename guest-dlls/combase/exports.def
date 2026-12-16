@@ -51,6 +51,7 @@ GetHGlobalFromStream
 IIDFromString
 ProgIDFromCLSID
 PropVariantClear
+PropVariantCopy
 SetErrorInfo
 StringFromCLSID
 StringFromGUID2

@@ -1,0 +1,14 @@
+# M11, D905, self-checking (tests/guest-progs/m11_clair_user32.c): the
+# user32, gdi32, dwmapi and imm32 functions Clair Obscur: Expedition 33
+# imports, each through its documented contract: the window station and
+# GetUserObjectInformationW's size rule, touch registration, window
+# display affinity, SendInput's size check, LoadCursorFromFileW of a .cur
+# and a .ani, DrawStateW's normal state, PtInRegion, the pixel-format
+# functions against opengl32's WGL (D546), dwmapi's composition and timing,
+# imm32's W names. What D905 infers is printed as "observe" lines for a
+# native run. No golden: Wine answers several differently. Without a
+# display the window checks use a message-only window (D543).
+exe = m11_clair_user32.exe
+since = M11
+oracle = no
+profiles = no-display

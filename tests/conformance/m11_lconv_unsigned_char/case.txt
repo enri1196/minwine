@@ -1,0 +1,13 @@
+# M11, D903 (tests/guest-progs/m11_lconv_unsigned_char.c): ucrtbase's
+# __initialize_lconv_for_unsigned_char, which an MSVC /J program's CRT
+# startup calls (Clair Obscur's SandFall-Win64-Shipping.exe). It returns 0
+# and the "C" locale's eight lconv char fields go from 127 to 255: in a
+# pointer localeconv already returned, after setlocale(LC_ALL, "C"), on
+# another thread and in _o_localeconv's OS-state lconv; ".1252" keeps its
+# own monetary values. Golden from Wine (D41), which implements the
+# function; the OS-state lines are D903's inference from the UCRT's one "C"
+# lconv, and Wine's _o_localeconv shares the application's lconv.
+exe = m11_lconv_unsigned_char.exe
+since = M11
+timeout-seconds = 60
+profiles = no-display

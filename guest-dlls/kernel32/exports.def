@@ -979,3 +979,16 @@ GetNumaProcessorNode
 ; M11 (D861): a forwarder, as Windows' is (to api-ms-win-core-processthreads-l1-1-1
 ; there).
 GetProcessMitigationPolicy = kernelbase.GetProcessMitigationPolicy
+; M11 (D907): code that jumps to kernelbase's, as Windows' kernel32 is
+; (run 49113584341).
+IsProcessInJob = k32_IsProcessInJob
+GetThreadTimes = k32_GetThreadTimes
+SetThreadGroupAffinity = k32_SetThreadGroupAffinity
+CreateMemoryResourceNotification = k32_CreateMemoryResourceNotification
+QueryMemoryResourceNotification = k32_QueryMemoryResourceNotification
+WerRegisterRuntimeExceptionModule = k32_WerRegisterRuntimeExceptionModule
+; M11 (D909): kernel32's own code, as Windows' is (run 49113584341), and
+; OpenThreadToken, a forwarder there (to api-ms-win-core-processthreads-l1-1-0).
+GetMaximumProcessorCount
+GetMaximumProcessorGroupCount
+OpenThreadToken = kernelbase.OpenThreadToken

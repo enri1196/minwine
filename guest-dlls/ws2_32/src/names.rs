@@ -491,27 +491,34 @@ pub extern "system" fn inet_ntoa(addr: u32) -> u64 {
 /// `WSAEAFNOSUPPORT`.
 pub extern "system" fn inet_ntop(af: i32, addr: u64, buf: u64, size: u64) -> u64 {
     pointer((|| {
-        let mut out = [0u8; 46];
-        let n = match af {
-            AF_INET => {
-                let mut ip = [0u8; 4];
-                ptr::read_in(addr, &mut ip);
-                text::ntop4(ip, &mut out)
-            }
-            AF_INET6 => {
-                let mut ip = [0u8; 16];
-                ptr::read_in(addr, &mut ip);
-                text::ntop6(ip, &mut out)
-            }
-            _ => return Err(WSAEAFNOSUPPORT),
-        }
-        .ok_or(WSA_INVALID_PARAMETER)?;
-        if buf == 0 || size < n as u64 + 1 {
-            return Err(WSA_INVALID_PARAMETER);
-        }
+        let (out, n) = ntop_text(af, addr, buf, size)?;
         ptr::write_out(buf, &out[..n + 1]);
         Ok(buf)
     })())
+}
+
+/// The text of `af`'s address at `addr` with its NUL, after
+/// `inet_ntop`'s checks of the family and of a buffer of `size` units.
+fn ntop_text(af: i32, addr: u64, buf: u64, size: u64) -> Result<([u8; 46], usize), u32> {
+    let mut out = [0u8; 46];
+    let n = match af {
+        AF_INET => {
+            let mut ip = [0u8; 4];
+            ptr::read_in(addr, &mut ip);
+            text::ntop4(ip, &mut out)
+        }
+        AF_INET6 => {
+            let mut ip = [0u8; 16];
+            ptr::read_in(addr, &mut ip);
+            text::ntop6(ip, &mut out)
+        }
+        _ => return Err(WSAEAFNOSUPPORT),
+    }
+    .ok_or(WSA_INVALID_PARAMETER)?;
+    if buf == 0 || size < n as u64 + 1 {
+        return Err(WSA_INVALID_PARAMETER);
+    }
+    Ok((out, n))
 }
 
 /// `inet_pton(Family, pszAddrString, pAddrBuf)`: 1, 0 for text that is not
@@ -533,4 +540,17 @@ pub extern "system" fn inet_pton(af: i32, src: u64, dst: u64) -> i32 {
         _ => text::pton6(s).map(|ip| ptr::write_out(dst, &ip)),
     }
     .map_or(0, |()| 1)
+}
+
+/// `InetNtopW(Family, pAddr, pStringBuf, StringBufSize)` (D907): as
+/// `inet_ntop`, the text in UTF-16 and the size in characters (Learn).
+pub extern "system" fn InetNtopW(af: i32, addr: u64, buf: u64, size: u64) -> u64 {
+    pointer((|| {
+        let (out, n) = ntop_text(af, addr, buf, size)?;
+        let to = ptr::GuestPtr::<u16>::new(buf);
+        for (i, &c) in out[..n + 1].iter().enumerate() {
+            to.add(i).write(u16::from(c));
+        }
+        Ok(buf)
+    })())
 }

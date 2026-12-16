@@ -308,11 +308,15 @@ pub enum Object {
     ChildThread(Arc<crate::process::ChildProcess>),
     /// A registry key (D305).
     Key(Arc<crate::registry::KeyObject>),
-    /// A process token (D543): every one is the same medium-level token;
-    /// the process's own can adjust its privileges (D798).
-    Token,
+    /// A token (D543): every process token is the same medium-level
+    /// token; the process's own can adjust its privileges (D798). D909: a
+    /// thread's impersonation token, at its impersonation level.
+    Token(crate::tokens::TokenKind),
     /// A job (D798).
     Job(Arc<crate::jobs::Job>),
+    /// A shared GPU object (D938): a host descriptor the GPU driver
+    /// exported, for Vulkan's Win32 external handles.
+    GpuShared(Arc<crate::gpushare::SharedGpuObject>),
 }
 
 /// `PROCESS_ALL_ACCESS` and `THREAD_ALL_ACCESS` (10.0.19045).

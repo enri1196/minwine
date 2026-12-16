@@ -1,0 +1,17 @@
+# M11, D906: the msvcp140 names Clair Obscur: Expedition 33 imports that
+# D906 implements: the eight vftables exported as data, the wchar_t
+# streambuf, ios and ostream writing to a buffer, codecvt<wchar_t, char,
+# _Mbstatet>, basic_istream<char>'s extractors of each type, getline and
+# manipulators, streambuf and ostream members, ctype<char>'s do_* members,
+# _New_Locimp and _Locimp_Addfac, _Locinfo's static members, _Getcoll,
+# _Getctype, _Strcoll and _Strxfrm, exception_ptr round trips,
+# _Throw_future_error, _Xregex_error, _XGetLastError, _Execute_once, the
+# at-thread-exit registrations and the shared_ptr spin lock
+# (tests/guest-progs/m11_msvcp_clair_gaps.c).
+# Self-checking: FAIL lines where minwine differs from the expectation;
+# "observe" lines are D906's inferred answers. No native run yet.
+exe = m11_msvcp_clair_gaps.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

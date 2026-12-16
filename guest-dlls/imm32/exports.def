@@ -20,8 +20,10 @@ ImmGetConversionListA
 ImmGetConversionListW
 ImmGetConversionStatus
 ImmGetDefaultIMEWnd
+ImmGetDescriptionW
 ImmGetIMCLockCount
 ImmGetIMEFileNameA
+ImmGetIMEFileNameW
 ImmGetOpenStatus
 ImmGetProperty
 ImmGetStatusWindowPos

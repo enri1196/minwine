@@ -555,6 +555,24 @@ pub extern "system" fn ImmGetIMEFileNameA(_hkl: u64, _buffer: u64, _length: u32)
     0
 }
 
+/// `UINT ImmGetIMEFileNameW(HKL, LPWSTR, UINT)` (D905): 0 with the last
+/// error left alone, as the A form answers (D410, r2 `imm-imefilename`):
+/// minwine's layouts have no IME file (the W form's answer is inferred
+/// from the A form's).
+#[unsafe(no_mangle)]
+pub extern "system" fn ImmGetIMEFileNameW(_hkl: u64, _buffer: u64, _length: u32) -> u32 {
+    0
+}
+
+/// `UINT ImmGetDescriptionW(HKL, LPWSTR, UINT)` (D905): 0 with the last
+/// error left alone. Learn: the description is an IME's; minwine's layouts
+/// have no IME engine behind them (D410), so there is none to copy
+/// (inferred, as ImmGetIMEFileNameA's observed 0).
+#[unsafe(no_mangle)]
+pub extern "system" fn ImmGetDescriptionW(_hkl: u64, _buffer: u64, _length: u32) -> u32 {
+    0
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn ImmEscapeW(_hkl: u64, _ctx: u64, _escape: u32, _data: u64) -> u64 {
     0

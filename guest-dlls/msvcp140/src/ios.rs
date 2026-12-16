@@ -1,5 +1,7 @@
 //! `ios_base` (`xiosbase`) and `basic_ios<char>` (`ios`), D169.
 
+use core::sync::atomic::{AtomicI32, Ordering};
+
 use guest_common::field;
 use guest_common::ptr::{GuestPtr, call3, fill};
 
@@ -102,7 +104,7 @@ fn free_list<T>(head: u64, next: fn(GuestPtr<T>) -> GuestPtr<u64>) {
 
 /// `~ios_base()`: the erase callbacks, then the storage, unless this is a
 /// standard stream (`_Stdstr` nonzero, D169).
-fn base_dtor(ios: u64) {
+pub fn base_dtor(ios: u64) {
     let b = base(ios);
     if field!(b, IosBase.stdstr).read() != 0 {
         return;
@@ -391,4 +393,177 @@ pub extern "C" fn imbue(this: u64, ret: u64, loc: u64) -> u64 {
         crate::streambuf::pubimbue(sb, loc);
     }
     ret
+}
+
+// ------------------------------------------------------- ios_base, D906
+
+/// `bool ios_base::operator!() const`: `fail()`.
+#[unsafe(export_name = "??7ios_base@std@@QEBA_NXZ")]
+pub extern "C" fn operator_not(this: u64) -> u8 {
+    fail(this)
+}
+
+/// `static void ios_base::_Ios_base_dtor(ios_base *)`: what `~ios_base()`
+/// does (the header's destructor calls it): the erase callbacks and the
+/// storage, unless the object is a standard stream.
+#[unsafe(export_name = "?_Ios_base_dtor@ios_base@std@@CAXPEAV12@@Z")]
+pub extern "C" fn ios_base_dtor(this: u64) {
+    base_dtor(this);
+}
+
+/// `ios_base`'s scalar deleting destructor, the one slot of its exported
+/// vftable.
+pub extern "C" fn ios_base_del(this: u64, flags: u32) -> u64 {
+    base_dtor(this);
+    if flags & 1 != 0 {
+        imports::free(this);
+    }
+    this
+}
+
+/// `basic_ios::swap(right)` (D906, inferred from [basic.ios.members]):
+/// `ios_base`'s state, flags, precision, width, `iword`/`pword` and
+/// callback lists and locale, then the tie and the fill character; the
+/// stream buffers stay where they are.
+pub fn swap(a: u64, b: u64) {
+    if a == b {
+        return;
+    }
+    let (x, y) = (base(a), base(b));
+    macro_rules! swap_field {
+        ($($f:ident),*) => {$(
+            let t = field!(x, IosBase.$f).read();
+            field!(x, IosBase.$f).write(field!(y, IosBase.$f).read());
+            field!(y, IosBase.$f).write(t);
+        )*};
+    }
+    swap_field!(mystate, except, fmtfl, prec, wide, arr, calls, ploc);
+    let (x, y) = (bios(a), bios(b));
+    let t = field!(x, BasicIos.tiestr).read();
+    field!(x, BasicIos.tiestr).write(field!(y, BasicIos.tiestr).read());
+    field!(y, BasicIos.tiestr).write(t);
+    let t = field!(x, BasicIos.fillch).read();
+    field!(x, BasicIos.fillch).write(field!(y, BasicIos.fillch).read());
+    field!(y, BasicIos.fillch).write(t);
+}
+
+// ------------------------------------------------------------- D911
+
+/// `ios_base::event::copyfmt_event`.
+const COPYFMT_EVENT: u64 = 2;
+
+/// `explicit basic_ios::basic_ios(basic_streambuf *sb)`: the default
+/// members, then `init(sb)`.
+#[unsafe(export_name = "??0?$basic_ios@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@@Z")]
+pub extern "C" fn ctor_sb(this: u64, sb: u64) -> u64 {
+    ctor(this);
+    init(this, sb, false);
+    this
+}
+
+/// `basic_streambuf *basic_ios::rdbuf(basic_streambuf *sb)`: the new
+/// buffer, then `clear()` (which adds `badbit` for a null one and may
+/// throw); the old buffer back.
+#[unsafe(export_name = "?rdbuf@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAPEAV?$basic_streambuf@DU?$char_traits@D@std@@@2@PEAV32@@Z")]
+pub extern "C" fn rdbuf_set(this: u64, sb: u64) -> u64 {
+    let old = rdbuf_of(this);
+    field!(bios(this), BasicIos.mystrbuf).write(sb);
+    clear(this, GOODBIT, false);
+    old
+}
+
+/// A new `malloc` node of `size` bytes at the head of the list `head`
+/// (its `next` is the node's first word), the rest written by `fill_in`;
+/// `bad_alloc` without memory.
+fn push_node(head: GuestPtr<u64>, size: u64, fill_in: impl FnOnce(u64)) {
+    let p = imports::malloc(size);
+    if p == 0 {
+        except::bad_alloc();
+    }
+    GuestPtr::<u64>::new(p).write(head.read());
+    fill_in(p);
+    head.write(p);
+}
+
+/// `basic_ios& basic_ios::copyfmt(const basic_ios &right)`: the tie and
+/// the fill character, then `ios_base::copyfmt` ([basic.ios.members]):
+/// unless `right` is this object, the erase callbacks run and the
+/// `iword`/`pword` and callback storage is freed; the locale, flags,
+/// precision and width are copied, then each nonzero `iword`/`pword`
+/// entry and each callback (each list rebuilt by insertion at its head,
+/// as `_Findarr` and `register_callback` do); the `copyfmt_event`
+/// callbacks run; and last the exception mask, which may throw.
+#[unsafe(export_name = "?copyfmt@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAAEAV12@AEBV12@@Z")]
+pub extern "C" fn copyfmt(this: u64, right: u64) -> u64 {
+    field!(bios(this), BasicIos.tiestr).write(tie_of(right));
+    field!(bios(this), BasicIos.fillch).write(fill_of(right));
+    if this == right {
+        return this;
+    }
+    let (x, y) = (base(this), base(right));
+    callfns(this, ERASE_EVENT);
+    free_list::<Iosarray>(field!(x, IosBase.arr).read(), |p| field!(p, Iosarray.next));
+    field!(x, IosBase.arr).write(0);
+    free_list::<Fnarray>(field!(x, IosBase.calls).read(), |p| field!(p, Fnarray.next));
+    field!(x, IosBase.calls).write(0);
+    let (lx, ly) = (field!(x, IosBase.ploc).read(), field!(y, IosBase.ploc).read());
+    if lx != 0 && ly != 0 {
+        locale::assign(lx, ly);
+    }
+    field!(x, IosBase.fmtfl).write(field!(y, IosBase.fmtfl).read());
+    field!(x, IosBase.prec).write(field!(y, IosBase.prec).read());
+    field!(x, IosBase.wide).write(field!(y, IosBase.wide).read());
+    let mut p = GuestPtr::<Iosarray>::new(field!(y, IosBase.arr).read());
+    while !p.is_null() {
+        let (index, lo, vp) =
+            (field!(p, Iosarray.index).read(), field!(p, Iosarray.lo).read(), field!(p, Iosarray.vp).read());
+        if lo != 0 || vp != 0 {
+            push_node(field!(x, IosBase.arr), size_of::<Iosarray>() as u64, |n| {
+                let n = GuestPtr::<Iosarray>::new(n);
+                field!(n, Iosarray.index).write(index);
+                field!(n, Iosarray.lo).write(lo);
+                field!(n, Iosarray.vp).write(vp);
+            });
+        }
+        p = GuestPtr::new(field!(p, Iosarray.next).read());
+    }
+    let mut p = GuestPtr::<Fnarray>::new(field!(y, IosBase.calls).read());
+    while !p.is_null() {
+        let (index, pfn) = (field!(p, Fnarray.index).read(), field!(p, Fnarray.pfn).read());
+        push_node(field!(x, IosBase.calls), size_of::<Fnarray>() as u64, |n| {
+            let n = GuestPtr::<Fnarray>::new(n);
+            field!(n, Fnarray.index).write(index);
+            field!(n, Fnarray._pad0).write(0);
+            field!(n, Fnarray.pfn).write(pfn);
+        });
+        p = GuestPtr::new(field!(p, Fnarray.next).read());
+    }
+    callfns(this, COPYFMT_EVENT);
+    field!(x, IosBase.except).write(field!(y, IosBase.except).read() & STATMASK);
+    base_clear(this, rdstate(this), false);
+    this
+}
+
+/// `ios_base::Init::_Init_cnt`: the constructions not yet destroyed, -1
+/// before the first.
+static INIT_CNT: AtomicI32 = AtomicI32::new(-1);
+
+/// `ios_base::Init::Init()` (`_Init_ctor`): one more live `Init` (the
+/// first sets the count to 1). The standard streams are built at process
+/// attach, so there is nothing else to do.
+#[unsafe(export_name = "??0Init@ios_base@std@@QEAA@XZ")]
+pub extern "C" fn init_ctor(this: u64) -> u64 {
+    let _ = INIT_CNT.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| Some(if n >= 0 { n + 1 } else { 1 }));
+    this
+}
+
+/// `ios_base::Init::~Init()` (`_Init_dtor`): one less; the last flushes
+/// `cerr`, `clog` and `cout`, in that order.
+#[unsafe(export_name = "??1Init@ios_base@std@@QEAA@XZ")]
+pub extern "C" fn init_dtor(_this: u64) {
+    if INIT_CNT.fetch_sub(1, Ordering::Relaxed) == 1 {
+        for s in crate::stdstream::flushed_at_exit() {
+            crate::ostream::flush(s);
+        }
+    }
 }

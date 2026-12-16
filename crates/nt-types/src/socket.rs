@@ -234,6 +234,10 @@ pub mod msg {
     pub const PEEK: u32 = 2;
     pub const DONTROUTE: u32 = 4;
     pub const WAITALL: u32 = 8;
+    /// minwine's own: answer `WSAEWOULDBLOCK` instead of waiting, whatever
+    /// the socket's blocking mode, for ws2_32's overlapped `WSARecv` and
+    /// `WSASend` (D914). Never passed to the host.
+    pub const DONTWAIT: u32 = 0x8000_0000;
 }
 
 /// [`op::SEND`]'s header: [`msg`] flags, and the destination when

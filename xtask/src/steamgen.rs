@@ -66,15 +66,17 @@ struct Callback {
     fields: Vec<(u16, u16, u16, &'static str)>,
 }
 
-/// A member kind's element size and converter role.
-fn member(kind: &str) -> Option<(u16, &'static str)> {
+/// A member kind's element size, natural alignment and converter role. A
+/// `CSteamID` is 1-byte aligned on both sides (D915).
+fn member(kind: &str) -> Option<(u16, u16, &'static str)> {
     Some(match kind {
-        "u8" | "bool" => (1, "Plain"),
-        "i16" | "u16" => (2, "Plain"),
-        "i32" | "u32" | "enum" | "f32" => (4, "Plain"),
-        "u64" | "i64" | "steamid" | "f64" | "ptr" => (8, "Plain"),
-        "callback-id" => (4, "CallbackId"),
-        "callback-size" => (4, "CallbackSize"),
+        "u8" | "bool" => (1, 1, "Plain"),
+        "i16" | "u16" => (2, 2, "Plain"),
+        "i32" | "u32" | "enum" | "f32" => (4, 4, "Plain"),
+        "u64" | "i64" | "f64" | "ptr" => (8, 8, "Plain"),
+        "steamid" => (8, 1, "Plain"),
+        "callback-id" => (4, 4, "CallbackId"),
+        "callback-size" => (4, 4, "CallbackSize"),
         _ => return None,
     })
 }
@@ -96,13 +98,13 @@ fn layout(id: i32, name: &str, members: &[&str]) -> std::result::Result<Callback
             Some((k, n)) => (k, n.parse::<u16>().ok().filter(|&n| n > 0).ok_or("bad count")?),
             None => (kind, 1),
         };
-        let (size, role) = member(kind).ok_or("unknown member kind")?;
+        let (size, natural, role) = member(kind).ok_or("unknown member kind")?;
         if role != "Plain" && count != 1 {
             return Err("a callback-id or callback-size member is one value");
         }
         has_id |= role == "CallbackId";
         has_size |= role == "CallbackSize";
-        let (wa, la) = (size.min(8), size.min(4));
+        let (wa, la) = (natural.min(8), natural.min(4));
         w = align(w, wa);
         l = align(l, la);
         let total = size.checked_mul(count).ok_or("too large")?;
@@ -133,7 +135,7 @@ struct Method {
     name: String,
     conv: &'static str,
     ret: String,
-    args: Vec<&'static str>,
+    args: Vec<String>,
 }
 
 fn conv(word: &str) -> Option<&'static str> {
@@ -143,19 +145,49 @@ fn conv(word: &str) -> Option<&'static str> {
         "callback-check" => "CallbackCheck",
         "unbridged" => "Unbridged",
         "warning-hook" => "WarningHook",
+        "release-request" => "ReleaseRequest",
+        "cancel-query" => "CancelQuery",
+        "local-file-change" => "LocalFileChange",
         _ => return None,
     })
 }
 
-fn arg(word: &str) -> Option<&'static str> {
+/// The `Arg` expression of an argument word.
+fn arg(word: &str) -> Option<String> {
     Some(match word {
-        "int" => "Int",
-        "ptr" => "Ptr",
-        "str" => "Str",
-        "fnptr" => "FnPtr",
-        "path" => "Path",
-        _ => return None,
+        "int" => "Int".into(),
+        "ptr" => "Ptr".into(),
+        "str" => "Str".into(),
+        "fnptr" => "FnPtr".into(),
+        "path" => "Path".into(),
+        "bool" => "Bool".into(),
+        "u8" => "U8".into(),
+        "u16" => "U16".into(),
+        "list-response" => "Response(Responder::List)".into(),
+        "ping-response" => "Response(Responder::Ping)".into(),
+        "players-response" => "Response(Responder::Players)".into(),
+        "rules-response" => "Response(Responder::Rules)".into(),
+        w => {
+            let n = w.strip_prefix("mem-")?.parse::<u8>().ok().filter(|n| (17..=64).contains(n))?;
+            format!("Mem({n})")
+        }
     })
+}
+
+/// How many integer slots the System V call takes for `args` after `this`
+/// (D915): the first five integers in registers, then every `Mem` struct's
+/// eight-byte words and the integers past the fifth on the stack, the
+/// registers padded to five when the stack is used.
+fn linux_slots(args: &[String]) -> usize {
+    let (mut regs, mut stack) = (0usize, 0usize);
+    for a in args {
+        match a.strip_prefix("Mem(").and_then(|n| n.strip_suffix(')')).and_then(|n| n.parse::<usize>().ok()) {
+            Some(n) => stack += n.div_ceil(8),
+            None if regs < 5 => regs += 1,
+            None => stack += 1,
+        }
+    }
+    if stack == 0 { regs } else { 5 + stack }
 }
 
 /// The `Ret` expression of a return word.
@@ -233,20 +265,33 @@ fn parse(text: &str) -> Result<Desc> {
                     }
                 }
                 // A struct return's guest pointer takes one more block slot.
-                if args.len() + usize::from(ret.starts_with("Sret(")) > MAX_ARGS {
+                if args.len() + usize::from(ret.starts_with("Sret(")) > MAX_ARGS || linux_slots(&args) > MAX_ARGS {
                     return Err(bad("too many arguments"));
                 }
                 if let Some(i) = r.strip_prefix("interface:").and_then(|i| i.parse::<usize>().ok())
-                    && args.get(i) != Some(&"Str")
+                    && args.get(i).map(String::as_str) != Some("Str")
                 {
                     return Err(bad("an interface return names a str argument"));
                 }
                 let fn_ok = matches!(conv, "Refuse" | "CallbackCheck" | "Unbridged" | "WarningHook");
-                if args.contains(&"FnPtr") && !fn_ok {
+                if args.iter().any(|a| a == "FnPtr") && !fn_ok {
                     return Err(bad("a guest function pointer is never forwarded"));
                 }
                 if matches!(conv, "CallbackCheck" | "WarningHook") && args != ["FnPtr"] {
                     return Err(bad("callback-check and warning-hook take one fnptr"));
+                }
+                let responses = args.iter().filter(|a| a.starts_with("Response(")).count();
+                if responses > 1 || (responses == 1 && !matches!(conv, "Forward" | "Unbridged")) {
+                    return Err(bad("one response object, in a forwarded method"));
+                }
+                if responses == 1 && !matches!(ret.as_str(), "U64" | "I32") {
+                    return Err(bad("a response object's method returns its request (u64) or query (i32)"));
+                }
+                if matches!(conv, "ReleaseRequest" | "CancelQuery") && (args != ["Int"] || ret != "Void") {
+                    return Err(bad("release-request and cancel-query take one int and return void"));
+                }
+                if conv == "LocalFileChange" && (args != ["Int", "Ptr", "Ptr"] || ret != "U64") {
+                    return Err(bad("local-file-change is u64 int ptr ptr"));
                 }
                 iface.methods.push(Method { slot, linux, name: name.to_string(), conv, ret, args });
             }
@@ -265,7 +310,9 @@ const HEADER: &str = "@generated by `cargo xtask steam-gen` from api/steam/inter
 fn render_table(d: &Desc) -> String {
     let mut s = format!("// {HEADER}\n");
     s.push_str("//! The interfaces, exports and callbacks of `api/steam/interfaces.txt`\n//! (D787, D788).\n\n");
-    s.push_str("use super::{Arg, Callback, Conv, Export, ExportKind, Field, Interface, Method, Ret, Role};\n\n");
+    s.push_str(
+        "use super::{Arg, Callback, Conv, Export, ExportKind, Field, Interface, Method, Responder, Ret, Role};\n\n",
+    );
     s.push_str("pub static EXPORTS: &[Export] = &[\n");
     for (name, kind) in &d.exports {
         let _ = writeln!(s, "    Export {{ name: \"{name}\", kind: ExportKind::{kind} }},");
@@ -399,7 +446,7 @@ interface Test001 4
 2 Third forward interface:1 int str linux=3
 3 Hook callback-check void fnptr
 callback 5 Done_t a:u64 b:callback-id c:callback-size
-callback 9 Mixed_t a:i32 b:steamid c:bool
+callback 9 Mixed_t a:i32 b:u64 c:bool
 callback 10 Text_t a:u8*3 b:u64*2
 callback 11 Empty_t
 ";
@@ -432,6 +479,51 @@ callback 11 Empty_t
         assert_eq!(text.fields, vec![(0, 0, 3, "Plain"), (8, 4, 16, "Plain")]);
         assert_eq!((text.windows_size, text.linux_size), (24, 20));
         assert_eq!((empty.windows_size, empty.linux_size, empty.fields.len()), (1, 1, 0));
+    }
+
+    /// D915: the argument kinds that are converted, the System V slot count
+    /// of a struct by value, the response objects' rules, and a CSteamID's
+    /// 1-byte alignment.
+    #[test]
+    fn converted_arguments_and_responses() {
+        let d = parse(
+            "interface Net001 4\n\
+             0 Listen forward u32 int mem-20 u16 bool\n\
+             1 List forward u64 int ptr int list-response\n\
+             2 Release release-request void int\n\
+             3 Change local-file-change u64 int ptr ptr\n\
+             callback 7 Fail_t a:steamid b:u8\n\
+             callback 8 Status_t a:u32 b:steamid c:i32\n",
+        )
+        .unwrap();
+        let m = &d.interfaces[0].methods;
+        assert_eq!(m[0].args, ["Int", "Mem(20)", "U16", "Bool"]);
+        assert_eq!(m[1].args[3], "Response(Responder::List)");
+        assert_eq!((m[2].conv, m[3].conv), ("ReleaseRequest", "LocalFileChange"));
+        // int, u16, bool in registers, padded to five, then three words.
+        assert_eq!(linux_slots(&m[0].args), 8);
+        assert_eq!(linux_slots(&m[1].args), 4);
+        let many: Vec<String> = (0..7).map(|_| "Int".to_string()).chain(["Mem(17)".to_string()]).collect();
+        assert_eq!(linux_slots(&many), 5 + 2 + 3);
+        assert!(render_table(&d).contains("args: &[Arg::Int, Arg::Mem(20), Arg::U16, Arg::Bool] }"));
+        assert!(render_thunks(&d).contains("forward(0, 2, this, &[a0])"), "a converted slot has a thunk");
+        let [fail, status] = &d.callbacks[..] else { panic!("two callbacks") };
+        assert_eq!((fail.windows_size, fail.linux_size), (9, 9));
+        assert_eq!(status.fields[2], (12, 12, 4, "Plain"));
+        assert_eq!((status.windows_size, status.linux_size), (16, 16));
+        for bad in [
+            "interface A 2\n0 X forward u64 int mem-16",
+            "interface A 2\n0 X forward u64 int mem-65",
+            "interface A 2\n0 X forward void list-response",
+            "interface A 2\n0 X refuse u64 list-response",
+            "interface A 2\n0 X forward u64 list-response ping-response",
+            "interface A 2\n0 X release-request void int int",
+            "interface A 2\n0 X cancel-query i32 int",
+            "interface A 2\n0 X local-file-change u64 int ptr",
+            "interface A 2\n0 X forward u64 mem-64 mem-64",
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

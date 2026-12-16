@@ -1,0 +1,8 @@
+; Exports of our msvcp140_2.dll (D902): none. Microsoft's exports the C++17
+; special math functions, which no reference list has and no target program
+; calls (D852); GetProcAddress of one returns NULL and a static import of
+; one binds to the loader's fail-closed thunk. The DLL exists for its
+; VS_VERSIONINFO resource (D855's version), which a bootstrapper's runtime
+; check reads.
+LIBRARY msvcp140_2.dll
+EXPORTS

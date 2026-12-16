@@ -444,6 +444,40 @@ pub extern "C" fn nextafterf(x: f32, y: f32) -> f32 {
     ) as u32)
 }
 
+/// `double nexttoward(double x, long double y)` (D913): MSVC's `long
+/// double` is `double`, so this is `nextafter` (C17 7.12.11.4), under its
+/// own name.
+#[unsafe(no_mangle)]
+pub extern "C" fn nexttoward(x: f64, y: f64) -> f64 {
+    f64::from_bits(run(Format::Binary64, Function::Nextafter, [x.to_bits(), y.to_bits(), 0], 0, b"nexttoward\0"))
+}
+
+/// `float nexttowardf(float x, long double y)` (D913, C17 7.12.11.4): `y`
+/// stays a `double`. `x` equal to `y` gives `y` as a `float` (exact then,
+/// its sign of zero kept); a NaN gives `nextafterf`'s NaN; otherwise the
+/// next `float` from `x` in `y`'s direction, compared in double precision,
+/// is `nextafterf` toward that infinity, with its overflow and underflow.
+#[unsafe(no_mangle)]
+pub extern "C" fn nexttowardf(x: f32, y: f64) -> f32 {
+    let wide = f64::from(x);
+    let target = if x.is_nan() || y.is_nan() {
+        y as f32
+    } else if wide == y {
+        return y as f32;
+    } else if wide < y {
+        f32::INFINITY
+    } else {
+        f32::NEG_INFINITY
+    };
+    f32::from_bits(run(
+        Format::Binary32,
+        Function::Nextafter,
+        [u64::from(x.to_bits()), u64::from(target.to_bits()), 0],
+        0,
+        b"nexttowardf\0",
+    ) as u32)
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn fabs(x: f64) -> f64 {
     f64::from_bits(run(Format::Binary64, Function::Fabs, [x.to_bits(), 0, 0], 0, b"fabs\0"))

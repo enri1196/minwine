@@ -7,7 +7,7 @@
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use crt::abi::{Lconv, Tm};
+use crt::abi::{Lconv, ThreadExceptionBlock, Tm};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 
@@ -26,8 +26,8 @@ pub const EILSEQ: i32 = 42;
 
 nt_types::abi_struct! {
     // Today's offsets (the `field` constants this struct replaces).
-    #[layout(size = 4792, no_padding)]
-    /// The per-thread block, minwine's own layout: a zeroed 4792-byte process-heap block a heap walk or `HeapSize`
+    #[layout(size = 4832, no_padding)]
+    /// The per-thread block, minwine's own layout: a zeroed 4832-byte process-heap block a heap walk or `HeapSize`
     /// shows (D688 rule 3). The program holds interior pointers into it
     /// (`_errno`, `__doserrno`, `__fpecode`, `localeconv`, `gmtime`,
     /// `asctime`, `_wasctime`) and writes through them, so it is reached only
@@ -119,6 +119,11 @@ nt_types::abi_struct! {
         /// `strtok`'s (D896).
         pub mbstok: u64 = 4776,
         pub os_mbstok: u64 = 4784,
+        /// ucrtbase's own C++ exception block (D913), vcruntime140's layout:
+        /// the current exception of a `_CxxThrowException` ucrtbase's
+        /// `__CxxFrameHandler3` caught, its catch-record chain and its
+        /// unwinding count (`__uncaught_exception`).
+        pub cxx: ThreadExceptionBlock = 4792,
     }
 }
 
@@ -180,6 +185,11 @@ pub fn ptd() -> GuestPtr<Ptd> {
     }
     SetLastError(saved);
     block
+}
+
+/// This thread's C++ exception block (D913).
+pub fn cxx_block() -> u64 {
+    field!(ptd(), Ptd.cxx).addr()
 }
 
 /// Explicit CRT state ownership; hardware floating state remains per thread.

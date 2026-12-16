@@ -2292,6 +2292,13 @@ twin! {
     tmpfile_s, _o_tmpfile_s => tmpfile_s_in(out: u64) -> i32
 }
 
+/// `FILE *tmpfile(void)` (D913, Learn "tmpfile"): `tmpfile_s`'s stream, or
+/// NULL with `errno` set.
+#[unsafe(no_mangle)]
+pub extern "C" fn tmpfile() -> u64 {
+    open_temp(State::App)
+}
+
 /// `_rmtmp` (D893, Learn "_rmtmp"): close every stream `tmpfile_s` made
 /// (closing deletes its file) and return how many. The stream table is one
 /// for both states (D888), so the twin closes the same streams, its errors

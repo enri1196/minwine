@@ -378,7 +378,18 @@ fn clock_ticks() -> u64 {
 /// User and kernel time of process `pid` (live or a zombie not yet reaped),
 /// in 100 ns units, from `/proc/<pid>/stat`.
 pub fn times_of(pid: i32) -> io::Result<(u64, u64)> {
-    let stat = std::fs::read(format!("/proc/{pid}/stat"))?;
+    stat_times(&format!("/proc/{pid}/stat"))
+}
+
+/// User and kernel time of host thread `tid` of this process, in 100 ns
+/// units, from `/proc/self/task/<tid>/stat` (`GetThreadTimes`).
+pub fn thread_times(tid: u32) -> io::Result<(u64, u64)> {
+    stat_times(&format!("/proc/self/task/{tid}/stat"))
+}
+
+/// utime and stime of a `stat` file, in 100 ns units.
+fn stat_times(path: &str) -> io::Result<(u64, u64)> {
+    let stat = std::fs::read(path)?;
     // The command name may contain spaces and parentheses: fields resume
     // after the last ')'. utime and stime are fields 14 and 15 (1-based),
     // the 12th and 13th after the name.
@@ -514,6 +525,22 @@ mod tests {
         pidfd_kill(s.pidfd.as_fd()).unwrap();
         let (u, k) = self_times();
         assert!(u + k > 0);
+    }
+
+    #[test]
+    fn this_threads_times_read_and_an_unknown_thread_fails() {
+        let mut x = 0u64;
+        for i in 0..2_000_000u64 {
+            x = std::hint::black_box(x.wrapping_mul(31).wrapping_add(i));
+        }
+        let (u, k) = thread_times(crate::thread::gettid()).unwrap();
+        assert!(
+            u + k <= {
+                let (pu, pk) = self_times();
+                pu + pk + 10_000_000
+            }
+        );
+        assert!(thread_times(u32::MAX).is_err());
     }
 
     #[test]

@@ -357,6 +357,231 @@ pub fn callback_registered_fn() -> u64 {
     callback_registered as *const () as u64
 }
 
+// --------------------------------------------------- response objects (D915)
+
+/// A host object the client calls in place of a guest
+/// `ISteamMatchmaking*Response` object (D915): its vtable first, as C++
+/// lays an object out, then its number.
+#[repr(C)]
+struct ResponseObject {
+    vtable: usize,
+    id: u64,
+}
+
+/// One call the client made on a response object.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResponseCall {
+    pub id: u64,
+    /// `steam_abi::Responder::code`.
+    pub kind: u32,
+    pub guest: u64,
+    pub slot: u32,
+    /// The arguments, as `steam_abi::client_call::RESPONSE` lays them out.
+    pub payload: Vec<u8>,
+}
+
+/// The most live response objects; a request past it is refused.
+pub const MAX_RESPONDERS: usize = 1024;
+/// The most queued response calls (a server list can answer thousands of
+/// servers); later ones are dropped and counted.
+const MAX_RESPONSE_CALLS: usize = 16384;
+/// The longest rule or player name kept; a longer one is cut.
+const MAX_NAME: usize = 255;
+
+// Each object is boxed: the client holds its address, which must not move
+// when the vectors grow.
+#[allow(clippy::vec_box)]
+struct Responders {
+    /// Live objects: number, guest object, kind, the object.
+    live: Vec<(u64, u64, u32, Box<ResponseObject>)>,
+    /// Objects the client called for the last time, freed at the next new
+    /// one (the client may still be returning from that call).
+    retired: Vec<Box<ResponseObject>>,
+    next: u64,
+    calls: VecDeque<ResponseCall>,
+    dropped: u64,
+}
+
+static RESPONDERS: Mutex<Responders> =
+    Mutex::new(Responders { live: Vec::new(), retired: Vec::new(), next: 1, calls: VecDeque::new(), dropped: 0 });
+
+fn responders() -> std::sync::MutexGuard<'static, Responders> {
+    RESPONDERS.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// `ISteamMatchmakingServerListResponse`'s vtable (System V).
+#[repr(C)]
+struct ListVtbl {
+    responded: extern "C" fn(*const ResponseObject, u64, i32),
+    failed: extern "C" fn(*const ResponseObject, u64, i32),
+    complete: extern "C" fn(*const ResponseObject, u64, i32),
+}
+
+/// `ISteamMatchmakingPingResponse`'s.
+#[repr(C)]
+struct PingVtbl {
+    responded: extern "C" fn(*const ResponseObject, *const u8),
+    failed: extern "C" fn(*const ResponseObject),
+}
+
+/// `ISteamMatchmakingPlayersResponse`'s.
+#[repr(C)]
+struct PlayersVtbl {
+    add: extern "C" fn(*const ResponseObject, *const c_char, i32, f32),
+    failed: extern "C" fn(*const ResponseObject),
+    complete: extern "C" fn(*const ResponseObject),
+}
+
+/// `ISteamMatchmakingRulesResponse`'s.
+#[repr(C)]
+struct RulesVtbl {
+    responded: extern "C" fn(*const ResponseObject, *const c_char, *const c_char),
+    failed: extern "C" fn(*const ResponseObject),
+    complete: extern "C" fn(*const ResponseObject),
+}
+
+static LIST_VTBL: ListVtbl = ListVtbl { responded: list_responded, failed: list_failed, complete: list_complete };
+static PING_VTBL: PingVtbl = PingVtbl { responded: ping_responded, failed: ping_failed };
+static PLAYERS_VTBL: PlayersVtbl = PlayersVtbl { add: players_add, failed: players_failed, complete: players_complete };
+static RULES_VTBL: RulesVtbl = RulesVtbl { responded: rules_responded, failed: rules_failed, complete: rules_complete };
+
+/// Queue the client's call of `slot` on `this` with `payload`; the object's
+/// last call retires it.
+fn queue_response(this: *const ResponseObject, slot: u32, payload: Vec<u8>) {
+    if this.is_null() {
+        return;
+    }
+    // SAFETY: the client calls a method on an object new_responder gave it,
+    // which stays allocated until release_responder or after its last call.
+    let id = unsafe { (*this).id };
+    let mut r = responders();
+    let Some(i) = r.live.iter().position(|o| o.0 == id) else { return };
+    let (guest, kind) = (r.live[i].1, r.live[i].2);
+    if steam_abi::Responder::from_code(kind).is_some_and(|k| k.last(slot)) {
+        let gone = r.live.remove(i);
+        r.retired.push(gone.3);
+    }
+    if r.calls.len() >= MAX_RESPONSE_CALLS {
+        r.dropped += 1;
+        return;
+    }
+    r.calls.push_back(ResponseCall { id, kind, guest, slot, payload });
+}
+
+/// The bytes of the NUL-terminated `text`, at most `max` (none for NULL).
+fn c_bytes(text: *const c_char, max: usize) -> Vec<u8> {
+    if text.is_null() {
+        return Vec::new();
+    }
+    // SAFETY: the client passes a NUL-terminated string; strnlen reads at
+    // most `max` bytes of it.
+    let n = unsafe { libc::strnlen(text, max) };
+    // SAFETY: the n bytes strnlen read.
+    unsafe { core::slice::from_raw_parts(text.cast::<u8>(), n) }.to_vec()
+}
+
+fn list_payload(request: u64, value: i32) -> Vec<u8> {
+    let mut p = request.to_le_bytes().to_vec();
+    p.extend(value.to_le_bytes());
+    p.extend([0; 4]);
+    p
+}
+
+extern "C" fn list_responded(this: *const ResponseObject, request: u64, server: i32) {
+    queue_response(this, 0, list_payload(request, server));
+}
+extern "C" fn list_failed(this: *const ResponseObject, request: u64, server: i32) {
+    queue_response(this, 1, list_payload(request, server));
+}
+extern "C" fn list_complete(this: *const ResponseObject, request: u64, response: i32) {
+    queue_response(this, 2, list_payload(request, response));
+}
+
+extern "C" fn ping_responded(this: *const ResponseObject, server: *const u8) {
+    if server.is_null() {
+        return queue_response(this, 0, vec![0; steam_abi::client_call::SERVER_ITEM]);
+    }
+    // SAFETY: the client passes a gameserveritem_t, SERVER_ITEM bytes, by
+    // reference for the call's length.
+    let item = unsafe { core::slice::from_raw_parts(server, steam_abi::client_call::SERVER_ITEM) }.to_vec();
+    queue_response(this, 0, item);
+}
+extern "C" fn ping_failed(this: *const ResponseObject) {
+    queue_response(this, 1, Vec::new());
+}
+
+extern "C" fn players_add(this: *const ResponseObject, name: *const c_char, score: i32, time: f32) {
+    let mut p = score.to_le_bytes().to_vec();
+    p.extend(time.to_bits().to_le_bytes());
+    p.extend(c_bytes(name, MAX_NAME));
+    p.push(0);
+    queue_response(this, 0, p);
+}
+extern "C" fn players_failed(this: *const ResponseObject) {
+    queue_response(this, 1, Vec::new());
+}
+extern "C" fn players_complete(this: *const ResponseObject) {
+    queue_response(this, 2, Vec::new());
+}
+
+extern "C" fn rules_responded(this: *const ResponseObject, rule: *const c_char, value: *const c_char) {
+    let mut p = c_bytes(rule, MAX_NAME);
+    p.push(0);
+    let room = steam_abi::client_call::MAX_TEXT - p.len() - 1;
+    p.extend(c_bytes(value, room));
+    p.push(0);
+    queue_response(this, 0, p);
+}
+extern "C" fn rules_failed(this: *const ResponseObject) {
+    queue_response(this, 1, Vec::new());
+}
+extern "C" fn rules_complete(this: *const ResponseObject) {
+    queue_response(this, 2, Vec::new());
+}
+
+/// A new response object of `kind` (`steam_abi::Responder::code`) for the
+/// guest's object `guest`: its number and its address, which the client
+/// gets in place of the guest's. `None` for an unknown kind or past
+/// [`MAX_RESPONDERS`].
+pub fn new_responder(kind: u32, guest: u64) -> Option<(u64, u64)> {
+    let vtable = match steam_abi::Responder::from_code(kind)? {
+        steam_abi::Responder::List => &LIST_VTBL as *const ListVtbl as usize,
+        steam_abi::Responder::Ping => &PING_VTBL as *const PingVtbl as usize,
+        steam_abi::Responder::Players => &PLAYERS_VTBL as *const PlayersVtbl as usize,
+        steam_abi::Responder::Rules => &RULES_VTBL as *const RulesVtbl as usize,
+    };
+    let mut r = responders();
+    r.retired.clear();
+    if r.live.len() >= MAX_RESPONDERS {
+        return None;
+    }
+    let id = r.next;
+    r.next += 1;
+    let object = Box::new(ResponseObject { vtable, id });
+    let address = &*object as *const ResponseObject as u64;
+    r.live.push((id, guest, kind, object));
+    Some((id, address))
+}
+
+/// Free response object `id`, once the client is done with it
+/// (`ReleaseRequest`, `CancelServerQuery`), and drop its queued calls.
+pub fn release_responder(id: u64) {
+    let mut r = responders();
+    r.calls.retain(|c| c.id != id);
+    if let Some(i) = r.live.iter().position(|o| o.0 == id) {
+        let gone = r.live.remove(i);
+        r.retired.push(gone.3);
+    }
+}
+
+/// The oldest queued response call, and how many were dropped since the
+/// last call that reported a drop.
+pub fn next_response_call() -> (Option<ResponseCall>, u64) {
+    let mut r = responders();
+    let dropped = core::mem::take(&mut r.dropped);
+    (r.calls.pop_front(), dropped)
+}
+
 /// `u64` for one argument of a shape.
 macro_rules! int_arg {
     ($i:tt) => {
@@ -545,6 +770,111 @@ mod tests {
         assert_eq!(next_hook_call().0, Some(HookCall { hook: 2, severity: 1, text: b"low disk".to_vec() }));
         assert_eq!(next_hook_call().0, Some(HookCall { hook: 0, severity: 0, text: Vec::new() }));
         assert_eq!(next_hook_call().0, None);
+    }
+
+    /// SteamIPAddress_t: 20 bytes, by value on the System V stack.
+    #[repr(C, packed)]
+    #[derive(Clone, Copy)]
+    struct Ip {
+        bytes: [u8; 16],
+        kind: u32,
+    }
+
+    extern "C" fn listen(this: u64, port: u64, ip: Ip, nport: u64, relay: u64) -> u64 {
+        let kind = ip.kind;
+        get(this)
+            + port
+            + u64::from(ip.bytes[0])
+            + u64::from(ip.bytes[15]) * 1000
+            + u64::from(kind) * 100_000
+            + nport * 1_000_000
+            + relay * 1_000_000_000
+    }
+
+    /// D915: the steam crate's arrangement of a struct by value (five
+    /// registers after `this`, then its words on the stack) is what a
+    /// System V callee of that signature reads.
+    #[test]
+    fn a_struct_by_value_is_read_from_the_stack() {
+        let vtable = [std::hint::black_box(listen as *const () as usize)];
+        let object = Object { vtable: vtable.as_ptr(), value: 1 };
+        let o = &object as *const Object as u64;
+        let mut bytes = [0u8; 24];
+        bytes[0] = 2;
+        bytes[15] = 3;
+        bytes[16] = 4;
+        let w = |i: usize| u64::from_le_bytes(bytes[i..i + 8].try_into().unwrap());
+        let got = call_method(o, 0, &[5, 6, 1, 0, 0, w(0), w(8), w(16)]);
+        assert_eq!(got, Some(1 + 5 + 2 + 3000 + 400_000 + 6_000_000 + 1_000_000_000));
+    }
+
+    /// D915: a response object's methods, called as the client calls them,
+    /// queue their calls for the guest object; the last call of a query
+    /// retires the object, and a release drops what is queued.
+    #[test]
+    fn response_objects_queue_the_clients_calls() {
+        while next_response_call().0.is_some() {}
+        let code = |r: steam_abi::Responder| r.code();
+        let vt = |address: u64, slot: usize| {
+            // SAFETY: address is a ResponseObject whose first word is its
+            // vtable.
+            let table = unsafe { *(address as *const usize) } as *const usize;
+            // SAFETY: the vtable has at least slot + 1 function words.
+            let entry = unsafe { table.add(slot) };
+            // SAFETY: as above.
+            unsafe { *entry }
+        };
+        let (list, la) = new_responder(code(steam_abi::Responder::List), 0x1_4000_5000).unwrap();
+        // SAFETY: slot 0 of a list object is ServerResponded(this, request, int).
+        let responded = unsafe { core::mem::transmute::<usize, extern "C" fn(u64, u64, i32)>(vt(la, 0)) };
+        responded(la, 0xBEEF, 3);
+        // SAFETY: slot 2 is RefreshComplete, of the same shape.
+        let complete = unsafe { core::mem::transmute::<usize, extern "C" fn(u64, u64, i32)>(vt(la, 2)) };
+        complete(la, 0xBEEF, 0);
+        let (c, dropped) = next_response_call();
+        assert_eq!(dropped, 0);
+        let c = c.unwrap();
+        assert_eq!((c.id, c.kind, c.guest, c.slot), (list, 1, 0x1_4000_5000, 0));
+        assert_eq!(c.payload, [0xEF, 0xBE, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(next_response_call().0.unwrap().slot, 2);
+        // A list object lives on after RefreshComplete: it still queues.
+        responded(la, 0xBEEF, 4);
+        release_responder(list);
+        assert_eq!(next_response_call().0, None, "dropped by the release");
+
+        let (players, pa) = new_responder(code(steam_abi::Responder::Players), 0x1_4000_6000).unwrap();
+        // SAFETY: slot 0 of a players object is AddPlayerToList(this, name, score, time).
+        let add = unsafe { core::mem::transmute::<usize, extern "C" fn(u64, *const c_char, i32, f32)>(vt(pa, 0)) };
+        add(pa, c"Gordon".as_ptr(), 12, 1.5);
+        // SAFETY: slot 2 is PlayersRefreshComplete(this).
+        let done = unsafe { core::mem::transmute::<usize, extern "C" fn(u64)>(vt(pa, 2)) };
+        done(pa);
+        done(pa);
+        let c = next_response_call().0.unwrap();
+        assert_eq!(c.id, players);
+        let mut want = 12i32.to_le_bytes().to_vec();
+        want.extend(1.5f32.to_bits().to_le_bytes());
+        want.extend(b"Gordon\0");
+        assert_eq!(c.payload, want);
+        assert_eq!(next_response_call().0.unwrap().slot, 2);
+        assert_eq!(next_response_call().0, None, "retired after its last call");
+
+        let (_, ra) = new_responder(code(steam_abi::Responder::Rules), 0x1_4000_7000).unwrap();
+        // SAFETY: slot 0 of a rules object is RulesResponded(this, rule, value).
+        let rule =
+            unsafe { core::mem::transmute::<usize, extern "C" fn(u64, *const c_char, *const c_char)>(vt(ra, 0)) };
+        rule(ra, c"map".as_ptr(), c"de_dust".as_ptr());
+        assert_eq!(next_response_call().0.unwrap().payload, b"map\0de_dust\0");
+
+        let (_, pa) = new_responder(code(steam_abi::Responder::Ping), 0x1_4000_8000).unwrap();
+        let mut item = [0u8; steam_abi::client_call::SERVER_ITEM];
+        item[364] = 0x42;
+        // SAFETY: slot 0 of a ping object is ServerResponded(this, gameserveritem_t &).
+        let ping = unsafe { core::mem::transmute::<usize, extern "C" fn(u64, *const u8)>(vt(pa, 0)) };
+        ping(pa, item.as_ptr());
+        let c = next_response_call().0.unwrap();
+        assert_eq!((c.kind, c.payload.len(), c.payload[364]), (2, 372, 0x42));
+        assert_eq!(new_responder(9, 1), None, "an unknown kind");
     }
 
     #[test]

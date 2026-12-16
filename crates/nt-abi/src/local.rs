@@ -88,10 +88,13 @@ pub enum LocalRequest {
     },
     /// `LdrLoadDll(DllPath, DllCharacteristics, DllName, *DllHandle)`.
     /// `search_flags` are the `LOAD_LIBRARY_SEARCH_*` flags when `DllPath`
-    /// carries them (its low bit set); a search path string is ignored.
+    /// carries them (its low bit set); otherwise a non-NULL `DllPath` is a
+    /// NUL-terminated `;`-separated directory list, `dll_path` (D908: ntdll
+    /// passes the DLL directory of `SetDllDirectory` this way).
     /// `characteristics` is `*DllCharacteristics`, 0 when NULL.
     LoadDll {
         search_flags: Option<u32>,
+        dll_path: Option<Vec<u16>>,
         characteristics: u32,
         name: Vec<u16>,
         handle_out: GuestPtr<u64>,
@@ -660,6 +663,37 @@ fn decode_set_timer2(mem: &dyn GuestMemory, a: &[u64]) -> Result<LocalRequest, N
     Ok(LocalRequest::SetTimer2 { timer: Handle(a[0]), due, period })
 }
 
+/// The longest `LdrLoadDll` search path string read, in units without its
+/// NUL: a `UNICODE_STRING`'s limit.
+pub const MAX_DLL_PATH: usize = 0x7FFF;
+
+/// The NUL-terminated UTF-16 string at `addr`, without its NUL, read up to
+/// each page end at a time so that nothing past the terminator's page is
+/// touched. No alignment is required. Longer than `max` units:
+/// `STATUS_NAME_TOO_LONG`.
+pub fn read_wide_terminated(mem: &dyn GuestMemory, addr: u64, max: usize) -> Result<Vec<u16>, NtStatus> {
+    const PAGE: u64 = 0x1000;
+    let mut bytes = Vec::new();
+    let mut at = addr;
+    loop {
+        let chunk = (PAGE - at % PAGE).max(2) as usize;
+        let mut buf = vec![0u8; chunk];
+        mem.read(at, &mut buf)?;
+        bytes.extend_from_slice(&buf);
+        at += chunk as u64;
+        let units = bytes.len() / 2;
+        if let Some(end) = (0..units).position(|i| bytes[2 * i] == 0 && bytes[2 * i + 1] == 0) {
+            if end > max {
+                return Err(NtStatus::NAME_TOO_LONG);
+            }
+            return Ok((0..end).map(|i| u16::from_le_bytes([bytes[2 * i], bytes[2 * i + 1]])).collect());
+        }
+        if units > max {
+            return Err(NtStatus::NAME_TOO_LONG);
+        }
+    }
+}
+
 /// Decode a local call. Errors are the status the guest will see, as for
 /// [`crate::decode`].
 pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtStatus> {
@@ -740,13 +774,19 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
             let handle_out = out_ptr(a[3], 8)?;
             Ok(if nr == Sysno::LdrLoadDll {
                 // Bit 0 of DllPath marks LOAD_LIBRARY_SEARCH_* flags, not a
-                // pointer to a search path.
+                // pointer to a search path (D445); any other non-NULL value
+                // is the search path string (D908).
                 let search_flags = (a[0] & 1 == 1).then_some((a[0] & !1) as u32);
+                let dll_path = match a[0] {
+                    0 => None,
+                    p if p & 1 == 1 => None,
+                    p => Some(read_wide_terminated(mem, p, MAX_DLL_PATH)?),
+                };
                 let characteristics = match a[1] {
                     0 => 0,
                     p => mem.read_u32(p)?,
                 };
-                LocalRequest::LoadDll { search_flags, characteristics, name, handle_out }
+                LocalRequest::LoadDll { search_flags, dll_path, characteristics, name, handle_out }
             } else {
                 LocalRequest::GetDllHandle { name, handle_out }
             })

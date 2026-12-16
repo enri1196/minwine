@@ -13,3 +13,24 @@ CertNameToStrW
 CryptMsgClose
 CryptMsgGetParam
 CryptQueryObject
+; D904: system stores read from the prefix's registry, memory and collection
+; stores, enumeration and the key usages.
+CertDuplicateCertificateContext
+CertEnumCertificatesInStore
+CertGetEnhancedKeyUsage
+CertGetIntendedKeyUsage
+CertOpenStore
+CertOpenSystemStoreA
+CertOpenSystemStoreW
+; D910: msquic's chain building and policy, writable memory stores and
+; contexts, and the private-key calls (no certificate has a key).
+CertAddCertificateContextToStore
+CertCreateCertificateChainEngine
+CertCreateContext
+CertFreeCertificateChain
+CertFreeCertificateChainEngine
+CertGetCertificateChain
+CertSetCertificateContextProperty
+CertVerifyCertificateChainPolicy
+CryptAcquireCertificatePrivateKey
+PFXExportCertStoreEx

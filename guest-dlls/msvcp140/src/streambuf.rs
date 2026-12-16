@@ -786,3 +786,37 @@ pub extern "C" fn fb_imbue(_this: u64, loc: u64) {
         guest_common::rt::fail_fast(nt_types::NtStatus::NOT_IMPLEMENTED);
     }
 }
+
+// ------------------------------------------------------------ D906
+
+/// `virtual int overflow(int)` of the base: `eof` ([streambuf.virt.put]).
+#[unsafe(export_name = "?overflow@?$basic_streambuf@DU?$char_traits@D@std@@@std@@MEAAHH@Z")]
+pub extern "C" fn overflow(_this: u64, _c: i32) -> i32 {
+    EOF
+}
+
+/// `streamsize sgetn(char *, streamsize)`: `xsgetn()`.
+#[unsafe(export_name = "?sgetn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAA_JPEAD_J@Z")]
+pub extern "C" fn sgetn_export(this: u64, p: u64, n: i64) -> i64 {
+    sgetn(this, p, n)
+}
+
+/// `void swap(basic_streambuf &right)` ([streambuf.assign]): the get and
+/// put areas (through each object's `_IG*`/`_IP*` pointers, as `setg` and
+/// `setp` reach them) and the locales change places.
+#[unsafe(export_name = "?swap@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAXAEAV12@@Z")]
+pub extern "C" fn swap(this: u64, right: u64) {
+    if this == right {
+        return;
+    }
+    let areas = |s: u64| (eback_of(s), gptr_of(s), egptr_of(s), pbase_of(s), pptr_of(s), epptr_of(s));
+    let (a, b) = (areas(this), areas(right));
+    for (s, (gf, gn, ge, pf, pn, pe)) in [(this, b), (right, a)] {
+        setg(s, gf, gn, ge);
+        setp_next(s, pf, pn, pe);
+    }
+    let (la, lb) = (field!(sb(this), Streambuf.plocale), field!(sb(right), Streambuf.plocale));
+    let t = la.read();
+    la.write(lb.read());
+    lb.write(t);
+}

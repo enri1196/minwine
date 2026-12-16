@@ -19,6 +19,9 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn NtMapViewOfSection(section: u64, process: u64, base: u64, zero_bits: u64, commit: u64, offset: u64, size: u64, inherit: u32, allocation: u32, protect: u32) -> u32;
     fn NtUnmapViewOfSection(process: u64, base: u64) -> u32;
     fn NtQuerySystemInformation(class: u32, info: u64, length: u32, returned: u64) -> u32;
+    fn LdrLoadDll(path: u64, flags: u64, name: u64, handle: u64) -> u32;
+    fn LdrGetProcedureAddress(module: u64, name: u64, ordinal: u32, address: u64) -> u32;
+    fn RtlNtStatusToDosError(status: u32) -> u32;
 }
 
 // gdi32.dll's ProcessHeap, SecretHeap and HeapBlock over ntdll's heap, and

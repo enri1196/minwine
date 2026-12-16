@@ -64,3 +64,15 @@ pub extern "C" fn __std_exception_copy(from: u64, to: u64) {
 pub extern "C" fn __std_exception_destroy(data: u64) {
     guest_common::stdexcept::destroy(data, imports::free);
 }
+
+/// `void __telemetry_main_invoke_trigger(HINSTANCE)` (D913): a no-op. The
+/// static CRT calls it before `main`/`DllMain`; Microsoft's vcruntime140
+/// does nothing in it since the 2015 runtime's telemetry was taken out
+/// (inferred, not observed). Nothing is recorded or sent here.
+#[unsafe(no_mangle)]
+pub extern "C" fn __telemetry_main_invoke_trigger(_instance: u64) {}
+
+/// `void __telemetry_main_return_trigger(HINSTANCE)` (D913): the matching
+/// no-op after `main`/`DllMain` returns.
+#[unsafe(no_mangle)]
+pub extern "C" fn __telemetry_main_return_trigger(_instance: u64) {}

@@ -13,6 +13,9 @@
 //!   machine's root store, and `WinVerifyTrust`'s verdict.
 //! - [`layout`]: the `CERT_CONTEXT` and `CMSG_SIGNER_INFO` blocks.
 //! - [`bcrypt`]: [`crypto::Crypto`] over bcrypt.dll's exports.
+//! - [`usage`]: the enhanced and intended key usages (D904).
+//! - [`policy`]: a built chain's usage and revocation bits and the base
+//!   and SSL chain policies (D910).
 //!
 //! Nothing here allocates: every structure borrows the caller's bytes.
 
@@ -32,9 +35,11 @@ pub mod oid;
 pub mod pe;
 pub mod pem;
 pub mod pkcs7;
+pub mod policy;
 pub mod roots;
 pub mod status;
 pub mod trust;
+pub mod usage;
 
 #[cfg(test)]
 mod tests;

@@ -12,7 +12,6 @@
 mf.dll
 mfplat.dll
 mfreadwrite.dll
-msvcp140_2.dll
 normaliz.dll
 opengl32.dll
 wldap32.dll

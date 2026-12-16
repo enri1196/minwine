@@ -26,6 +26,7 @@ pub mod args;
 pub mod dispatch;
 pub mod engine;
 pub mod extensions;
+pub mod external;
 pub mod layout;
 pub mod memory;
 pub mod surface;

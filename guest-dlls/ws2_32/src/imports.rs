@@ -29,6 +29,11 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn TlsGetValue(i: u32) -> u64;
     fn TlsSetValue(i: u32, v: u64) -> u32;
     fn GetCurrentProcessId() -> u32;
+    // D914: an overlapped call's worker thread, its completion routine's
+    // APC, and `WSAGetOverlappedResult`'s wait.
+    fn CreateThread(attributes: u64, stack: u64, start: u64, param: u64, flags: u32, tid: u64) -> u64;
+    fn QueueUserAPC(routine: u64, thread: u64, data: u64) -> u32;
+    fn WaitForSingleObject(handle: u64, ms: u32) -> u32;
 }
 
 // ws2_32.dll's ProcessHeap and HeapBlock over the two heap imports above

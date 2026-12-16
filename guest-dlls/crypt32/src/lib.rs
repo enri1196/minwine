@@ -11,6 +11,11 @@
 //! - The name strings and properties are computed from the context's
 //!   encoded certificate, so they work on any context.
 //! - Hashes go through bcrypt.dll's exports ([`Bcrypt`]).
+//! - `CertOpenStore` and `CertOpenSystemStore` (D904) make a store of a
+//!   system store's certificates, read from the prefix's registry, or an
+//!   empty memory or collection store; `CertEnumCertificatesInStore`,
+//!   `CertDuplicateCertificateContext` and the key usages work on any
+//!   store's contexts.
 //!
 //! minwine's own state is owned by `Box`/`Vec` over the process heap and
 //! the handle tables; a context block is a `HeapBlock` its store owns.
@@ -20,7 +25,9 @@
 
 extern crate alloc;
 
+mod chain;
 mod imports;
+mod write;
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -32,7 +39,7 @@ use certs::pkcs7::{SignedData, SignerId};
 use certs::{Property, layout, status};
 use guest_common::handles::Table;
 use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, set_last_error};
-use nt_types::abi::{CertContext, CertInfo, CryptBlob};
+use nt_types::abi::{CertContext, CertExtension, CertInfo, CryptBlob, Plain};
 
 use imports::{self as k, HeapBlock, ProcessHeap};
 
@@ -69,27 +76,34 @@ const MAX_FILE: u64 = 1 << 30;
 /// Certificates a store gives contexts for.
 const MAX_CERTS: usize = 32;
 /// The largest name or certificate copied in from a caller's blob.
-const MAX_BLOB: usize = 1 << 20;
+pub(crate) const MAX_BLOB: usize = 1 << 20;
 
-type Bytes = Vec<u8, ProcessHeap>;
-type Units = Vec<u16, ProcessHeap>;
+pub(crate) type Bytes = Vec<u8, ProcessHeap>;
+pub(crate) type Units = Vec<u16, ProcessHeap>;
 
-fn bytes(n: usize) -> Option<Bytes> {
+pub(crate) fn bytes(n: usize) -> Option<Bytes> {
     let mut v = Vec::new_in(ProcessHeap::new());
     v.try_reserve_exact(n).ok()?;
     v.resize(n, 0);
     Some(v)
 }
 
-fn copy_in(addr: u64, len: usize) -> Option<Bytes> {
+pub(crate) fn copy_slice(b: &[u8]) -> Option<Bytes> {
+    let mut v = Vec::new_in(ProcessHeap::new());
+    v.try_reserve_exact(b.len()).ok()?;
+    v.extend_from_slice(b);
+    Some(v)
+}
+
+pub(crate) fn copy_in(addr: u64, len: usize) -> Option<Bytes> {
     let mut v = bytes(len)?;
     GuestSlice::new(GuestPtr::<u8>::new(addr), len).read_into(&mut v);
     Some(v)
 }
 
-/// bcrypt.dll's hash exports for `certs::bcrypt` (crypt32 verifies no
-/// signature, so it imports no key functions).
-struct Bcrypt;
+/// bcrypt.dll's exports for `certs::bcrypt`: hashes, and since D910 the
+/// public keys a chain's signatures are checked with.
+pub(crate) struct Bcrypt;
 
 impl certs::bcrypt::Calls for Bcrypt {
     fn create_hash(alg: u64) -> Option<u64> {
@@ -105,13 +119,37 @@ impl certs::bcrypt::Calls for Bcrypt {
     fn destroy_hash(hash: u64) {
         k::BCryptDestroyHash(hash);
     }
-    fn import_key(_alg: u64, _blob_type: &[u16], _blob: &[u8]) -> Option<u64> {
-        None
+    fn import_key(alg: u64, blob_type: &[u16], blob: &[u8]) -> Option<u64> {
+        let mut key = 0u64;
+        let st = k::BCryptImportKeyPair(
+            alg,
+            0,
+            blob_type.as_ptr() as u64,
+            addr_of(&mut key),
+            blob.as_ptr() as u64,
+            blob.len() as u32,
+            0,
+        );
+        (st == 0).then_some(key)
     }
-    fn verify(_key: u64, _pkcs1: Option<&[u16]>, _digest: &[u8], _signature: &[u8]) -> bool {
-        false
+    fn verify(key: u64, pkcs1: Option<&[u16]>, digest: &[u8], signature: &[u8]) -> bool {
+        // `BCRYPT_PKCS1_PADDING_INFO { LPCWSTR pszAlgId }` and
+        // `BCRYPT_PAD_PKCS1`, as wintrust's.
+        let mut info = pkcs1.map_or(0, |n| n.as_ptr() as u64);
+        let (padding, flags) = if pkcs1.is_some() { (addr_of(&mut info), 2) } else { (0, 0) };
+        k::BCryptVerifySignature(
+            key,
+            padding,
+            digest.as_ptr() as u64,
+            digest.len() as u32,
+            signature.as_ptr() as u64,
+            signature.len() as u32,
+            flags,
+        ) == 0
     }
-    fn destroy_key(_key: u64) {}
+    fn destroy_key(key: u64) {
+        k::BCryptDestroyKey(key);
+    }
 }
 
 /// The whole file at the NUL-terminated path `path`, or the error.
@@ -169,31 +207,97 @@ fn msg_bytes(h: u64) -> Option<Bytes> {
 
 // -------------------------------------------------------------- stores
 
-/// A store of a message's certificates.
-struct Store {
-    data: Bytes,
-    open: bool,
-    ctx: [Option<HeapBlock>; MAX_CERTS],
-    refs: [u32; MAX_CERTS],
+/// A property value set on a store entry (D904's usage property, D910's
+/// `CertSetCertificateContextProperty`).
+pub(crate) type Props = Vec<(u32, Bytes), ProcessHeap>;
+
+/// One certificate of a store: its encoding, its properties (a system
+/// store's entry has its `CERT_ENHKEY_USAGE_PROP_ID` value, D904) and,
+/// once replaced in the store, `gone` (D910: its contexts stay valid,
+/// enumeration skips it).
+pub(crate) struct Entry {
+    pub(crate) cert: Bytes,
+    pub(crate) props: Props,
+    pub(crate) gone: bool,
+}
+
+impl Entry {
+    pub(crate) fn new(cert: Bytes) -> Entry {
+        Entry { cert, props: Vec::new_in(ProcessHeap::new()), gone: false }
+    }
+
+    pub(crate) fn prop(&self, id: u32) -> Option<&[u8]> {
+        self.props.iter().find(|(i, _)| *i == id).map(|(_, v)| v.as_slice())
+    }
+}
+
+/// What kind of store it is, for what it may be given (D910).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    /// A memory store, a message's store (D739 §3) or the store of a
+    /// created context: certificates can be added.
+    Memory,
+    /// A collection store: it has no siblings (none can be added), so an
+    /// add has nowhere to go.
+    Collection,
+    /// A system store read from the registry (D904): never written.
+    System,
+}
+
+/// A store: a message's certificates (D739 §3), a system store's read
+/// from the registry, or a memory or collection store (D904, D910).
+pub(crate) struct Store {
+    pub(crate) certs: Vec<Entry, ProcessHeap>,
+    pub(crate) open: bool,
+    pub(crate) ctx: Vec<Option<HeapBlock>, ProcessHeap>,
+    pub(crate) refs: Vec<u32, ProcessHeap>,
+    pub(crate) kind: Kind,
+    /// Opened with `CERT_STORE_READONLY_FLAG`.
+    pub(crate) readonly: bool,
+    /// `CertCreateContext`'s `pfnFree(pvFree)` with
+    /// `CERT_CREATE_CONTEXT_NOCOPY_FLAG`, called when the store goes.
+    pub(crate) on_free: Option<(u64, u64)>,
 }
 
 impl Store {
-    fn in_use(&self) -> bool {
+    /// A store of `certs`, `None` without memory.
+    fn new(certs: Vec<Entry, ProcessHeap>, kind: Kind) -> Option<Store> {
+        let n = certs.len();
+        let mut ctx = Vec::new_in(ProcessHeap::new());
+        ctx.try_reserve_exact(n).ok()?;
+        ctx.resize_with(n, || None);
+        let mut refs = Vec::new_in(ProcessHeap::new());
+        refs.try_reserve_exact(n).ok()?;
+        refs.resize(n, 0);
+        Some(Store { certs, open: true, ctx, refs, kind, readonly: false, on_free: None })
+    }
+
+    /// Append `e`: its index, `None` without memory.
+    pub(crate) fn push(&mut self, e: Entry) -> Option<usize> {
+        self.certs.try_reserve(1).ok()?;
+        self.ctx.try_reserve(1).ok()?;
+        self.refs.try_reserve(1).ok()?;
+        self.certs.push(e);
+        self.ctx.push(None);
+        self.refs.push(0);
+        Some(self.certs.len() - 1)
+    }
+
+    pub(crate) fn in_use(&self) -> bool {
         self.refs.iter().any(|&r| r != 0)
     }
 
-    fn index_of(&self, ctx: u64) -> Option<usize> {
+    pub(crate) fn index_of(&self, ctx: u64) -> Option<usize> {
         self.ctx.iter().position(|b| b.as_ref().is_some_and(|b| b.addr() == ctx))
     }
 
     /// Certificate `i`'s context, made at the first use: its address.
-    fn context(&mut self, i: usize, handle: u64) -> Option<u64> {
-        if i >= MAX_CERTS {
+    pub(crate) fn context(&mut self, i: usize, handle: u64) -> Option<u64> {
+        if i >= self.certs.len() {
             return None;
         }
         if self.ctx[i].is_none() {
-            let sd = SignedData::parse(&self.data).ok()?;
-            let cert = sd.certificates().nth(i)?;
+            let cert = Cert::parse(&self.certs[i].cert).ok()?;
             let size = layout::context_size(&cert);
             let block = HeapBlock::new(size as u64)?;
             let mut buf = bytes(size)?;
@@ -205,24 +309,49 @@ impl Store {
     }
 }
 
-static STORES: Table<Box<Store, ProcessHeap>, 64> = Table::new();
+/// Stores, the created contexts' and a chain's elements' included (D910).
+pub(crate) static STORES: Table<Box<Store, ProcessHeap>, 256> = Table::new();
+
+/// A new open store of `certs`: its handle, `None` without memory or a
+/// free handle.
+pub(crate) fn install(certs: Vec<Entry, ProcessHeap>, kind: Kind) -> Option<u64> {
+    let s = Store::new(certs, kind)?;
+    let b = guest_common::try_box!(s, ProcessHeap::new()).ok()?;
+    STORES.insert(b).ok()
+}
+
+/// Free a removed store, calling its `pfnFree` (D910) after.
+pub(crate) fn dispose(s: Box<Store, ProcessHeap>) {
+    let on_free = s.on_free;
+    drop(s);
+    if let Some((f, arg)) = on_free {
+        ptr::call1(f, arg);
+    }
+}
+
+/// The store (its handle) context `ctx` names.
+pub(crate) fn store_of(ctx: u64) -> u64 {
+    guest_common::field!(GuestPtr::<CertContext>::new(ctx), CertContext.h_cert_store).read()
+}
 
 /// Drop a reference to context `ctx` (of the store its `hCertStore`
 /// names); free the store if it is closed and no reference is left.
-fn release(ctx: u64) {
-    let store = guest_common::field!(GuestPtr::<CertContext>::new(ctx), CertContext.h_cert_store).read();
+pub(crate) fn release(ctx: u64) {
+    let store = store_of(ctx);
     let gone = STORES.with(store, |s| {
         if let Some(i) = s.index_of(ctx) {
             s.refs[i] = s.refs[i].saturating_sub(1);
         }
         !s.open && !s.in_use()
     });
-    if gone == Some(true) {
-        drop(STORES.remove(store));
+    if gone == Some(true)
+        && let Some(s) = STORES.remove(store)
+    {
+        dispose(s);
     }
 }
 
-fn fail<T>(e: u32, v: T) -> T {
+pub(crate) fn fail<T>(e: u32, v: T) -> T {
     set_last_error(e);
     v
 }
@@ -279,14 +408,17 @@ pub extern "system" fn CryptQueryObject(
     };
     let mut made_store = 0u64;
     if store != 0 {
-        let Some(data) = copy() else { return fail(status::ERROR_NOT_ENOUGH_MEMORY, 0) };
-        let s = Store { data, open: true, ctx: [const { None }; MAX_CERTS], refs: [0; MAX_CERTS] };
-        let Ok(b) = guest_common::try_box!(s, ProcessHeap::new()) else {
-            return fail(status::ERROR_NOT_ENOUGH_MEMORY, 0);
-        };
-        match STORES.insert(b) {
-            Ok(h) => made_store = h,
-            Err(_) => return fail(status::ERROR_NOT_ENOUGH_MEMORY, 0),
+        let mut certs = Vec::new_in(ProcessHeap::new());
+        for c in sd.certificates().take(MAX_CERTS) {
+            let Some(cert) = copy_slice(c.raw) else { return fail(status::ERROR_NOT_ENOUGH_MEMORY, 0) };
+            if certs.try_reserve(1).is_err() {
+                return fail(status::ERROR_NOT_ENOUGH_MEMORY, 0);
+            }
+            certs.push(Entry::new(cert));
+        }
+        match install(certs, Kind::Memory) {
+            Some(h) => made_store = h,
+            None => return fail(status::ERROR_NOT_ENOUGH_MEMORY, 0),
         }
     }
     let mut made_msg = 0u64;
@@ -433,8 +565,11 @@ pub extern "system" fn CertFindCertificateInStore(
         _ => return fail(status::ERROR_NOT_SUPPORTED, 0),
     };
     let found = STORES.with(store, |s| {
-        let sd = SignedData::parse(&s.data).ok()?;
-        let i = sd.certificates().enumerate().skip(start).find_map(|(i, c)| {
+        let i = s.certs.iter().enumerate().skip(start).find_map(|(i, e)| {
+            if e.gone {
+                return None;
+            }
+            let c = Cert::parse(&e.cert).ok()?;
             let hit = match &want {
                 None => true,
                 Some((issuer, serial)) => {
@@ -477,8 +612,10 @@ pub extern "system" fn CertCloseStore(store: u64, flags: u32) -> i32 {
     }) else {
         return fail(status::E_INVALIDARG, 0);
     };
-    if force || !busy {
-        drop(STORES.remove(store));
+    if (force || !busy)
+        && let Some(s) = STORES.remove(store)
+    {
+        dispose(s);
     }
     if busy && flags & CERT_CLOSE_STORE_CHECK_FLAG != 0 {
         return fail(status::CRYPT_E_PENDING_CLOSE, 0);
@@ -487,7 +624,7 @@ pub extern "system" fn CertCloseStore(store: u64, flags: u32) -> i32 {
 }
 
 /// The encoded certificate of context `ctx`.
-fn context_cert(ctx: u64) -> Option<Bytes> {
+pub(crate) fn context_cert(ctx: u64) -> Option<Bytes> {
     if ctx == 0 {
         return None;
     }
@@ -597,6 +734,10 @@ pub extern "system" fn CertGetNameStringA(ctx: u64, ty: u32, flags: u32, para: u
 #[unsafe(no_mangle)]
 pub extern "system" fn CertGetCertificateContextProperty(ctx: u64, id: u32, out: u64, pcb: u64) -> i32 {
     let Some(der) = context_cert(ctx) else { return fail(status::E_INVALIDARG, 0) };
+    // A value set on the store's entry (D910) comes first.
+    if let Some(v) = entry_prop(ctx, id) {
+        return give(out, pcb, v.len(), |o| ptr::write_bytes(GuestPtr::new(o), &v));
+    }
     let Ok(cert) = Cert::parse(&der) else { return fail(status::CRYPT_E_ASN1_BADTAG, 0) };
     let mut cng = certs::bcrypt::Cng::<Bcrypt>::new();
     let put = |b: &[u8]| give(out, pcb, b.len(), |o| ptr::write_bytes(GuestPtr::new(o), b));
@@ -607,4 +748,386 @@ pub extern "system" fn CertGetCertificateContextProperty(ctx: u64, id: u32, out:
         Property::NotFound => fail(status::CRYPT_E_NOT_FOUND, 0),
         Property::Unsupported => fail(status::ERROR_NOT_SUPPORTED, 0),
     }
+}
+
+// ------------------------------------------------------- system stores (D904)
+
+const CERT_STORE_PROV_MEMORY: u64 = 2;
+const CERT_STORE_PROV_SYSTEM_A: u64 = 9;
+const CERT_STORE_PROV_SYSTEM_W: u64 = 10;
+const CERT_STORE_PROV_COLLECTION: u64 = 11;
+const CERT_STORE_DELETE_FLAG: u32 = 0x10;
+const CERT_STORE_CREATE_NEW_FLAG: u32 = 0x2000;
+const CERT_STORE_OPEN_EXISTING_FLAG: u32 = 0x4000;
+const CERT_STORE_NO_CRYPT_RELEASE_FLAG: u32 = 0x1;
+const CERT_STORE_READONLY_FLAG: u32 = 0x8000;
+const LOCATION_SHIFT: u32 = 16;
+const LOCATION_MASK: u32 = 0x00FF_0000;
+pub(crate) const CURRENT_USER: u32 = 1;
+pub(crate) const LOCAL_MACHINE: u32 = 2;
+const CURRENT_USER_GROUP_POLICY: u32 = 7;
+const LOCAL_MACHINE_GROUP_POLICY: u32 = 8;
+const LOCAL_MACHINE_ENTERPRISE: u32 = 9;
+const HKEY_CURRENT_USER: u64 = 0xFFFF_FFFF_8000_0001;
+const HKEY_LOCAL_MACHINE: u64 = 0xFFFF_FFFF_8000_0002;
+const KEY_READ: u32 = 0x2_0019;
+const CP_ACP: u32 = 0;
+/// Certificates one store holds at most (a root store with the host's
+/// bundle has a few hundred).
+const MAX_STORE_CERTS: usize = 4096;
+/// The longest store name taken, in units.
+const MAX_NAME: usize = 255;
+
+/// The registry places of the physical stores (Learn, "System Store
+/// Locations"): the root key and the path the store's name follows.
+const CU_DEFAULT: (u64, &str) = (HKEY_CURRENT_USER, "Software\\Microsoft\\SystemCertificates\\");
+const CU_POLICY: (u64, &str) = (HKEY_CURRENT_USER, "Software\\Policies\\Microsoft\\SystemCertificates\\");
+const LM_DEFAULT: (u64, &str) = (HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\SystemCertificates\\");
+const LM_POLICY: (u64, &str) = (HKEY_LOCAL_MACHINE, "SOFTWARE\\Policies\\Microsoft\\SystemCertificates\\");
+const LM_ENTERPRISE: (u64, &str) = (HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\EnterpriseCertificates\\");
+
+/// An open registry key, closed when dropped.
+struct RegKey(u64);
+
+impl Drop for RegKey {
+    fn drop(&mut self) {
+        k::RegCloseKey(self.0);
+    }
+}
+
+fn reg_open(root: u64, path: &[u16]) -> Option<RegKey> {
+    let mut h = 0u64;
+    (k::RegOpenKeyExW(root, path.as_ptr() as u64, 0, KEY_READ, addr_of(&mut h)) == 0).then_some(RegKey(h))
+}
+
+/// The `Blob` value of key `h`.
+fn reg_blob(h: u64) -> Option<Bytes> {
+    let name: [u16; 5] = [b'B' as u16, b'l' as u16, b'o' as u16, b'b' as u16, 0];
+    let mut size = 0u32;
+    if k::RegQueryValueExW(h, name.as_ptr() as u64, 0, 0, 0, addr_of(&mut size)) != 0 || size as usize > MAX_BLOB {
+        return None;
+    }
+    let mut v = bytes(size as usize)?;
+    (k::RegQueryValueExW(h, name.as_ptr() as u64, 0, 0, v.as_mut_ptr() as u64, addr_of(&mut size)) == 0).then(|| {
+        v.truncate(size as usize);
+        v
+    })
+}
+
+/// Does `name` equal the ASCII `s`, case ignored?
+fn named(name: &[u16], s: &str) -> bool {
+    name.len() == s.len() && name.iter().zip(s.bytes()).all(|(&u, b)| u < 0x80 && (u as u8).eq_ignore_ascii_case(&b))
+}
+
+/// Append the certificates of the physical store `name` at `place`: true
+/// if its key exists. An entry whose `Blob` is not a serialized element
+/// with a certificate that parses is skipped.
+fn read_physical(place: (u64, &str), name: &[u16], out: &mut Vec<Entry, ProcessHeap>) -> bool {
+    let tail = "\\Certificates";
+    let mut path: Units = Vec::new_in(ProcessHeap::new());
+    if path.try_reserve_exact(place.1.len() + name.len() + tail.len() + 1).is_err() {
+        return false;
+    }
+    path.extend(place.1.bytes().map(u16::from));
+    path.extend_from_slice(name);
+    path.extend(tail.bytes().map(u16::from));
+    path.push(0);
+    let Some(store) = reg_open(place.0, &path) else { return false };
+    let mut i = 0u32;
+    while out.len() < MAX_STORE_CERTS {
+        let mut sub = [0u16; 256];
+        let mut cch = sub.len() as u32;
+        if k::RegEnumKeyExW(store.0, i, sub.as_mut_ptr() as u64, addr_of(&mut cch), 0, 0, 0, 0) != 0 {
+            break;
+        }
+        i += 1;
+        let Some(entry) = reg_open(store.0, &sub[..=(cch as usize).min(255)]) else { continue };
+        let Some(blob) = reg_blob(entry.0) else { continue };
+        let Some((cert, usage)) = certs::roots::store_element(&blob) else { continue };
+        if Cert::parse(cert).is_err() {
+            continue;
+        }
+        let made = copy_slice(cert).and_then(|cert| {
+            let mut e = Entry::new(cert);
+            if let Some(u) = usage {
+                let u = copy_slice(u)?;
+                e.props.try_reserve(1).ok()?;
+                e.props.push((certs::roots::CERT_ENHKEY_USAGE_PROP_ID, u));
+            }
+            Some(e)
+        });
+        let Some(e) = made else { break };
+        if out.try_reserve(1).is_err() {
+            break;
+        }
+        out.push(e);
+    }
+    true
+}
+
+/// The certificates of system store `name` at `location` (D904, Learn's
+/// "System Store Locations" tables): a current user's `Root` is its own
+/// and the local machine's; its `Trust` and `CA` add the user's group
+/// policy too; the local machine's `Root` adds `AuthRoot`, and its `Root`,
+/// `Trust` and `CA` the machine's group policy and enterprise stores.
+/// Every other store is its location's own (inferred: Learn lists only
+/// these four). `Some(exists)`, `None` for an unsupported location.
+pub(crate) fn system_store(location: u32, name: &[u16], out: &mut Vec<Entry, ProcessHeap>) -> Option<bool> {
+    let shared = named(name, "Root") || named(name, "Trust") || named(name, "CA");
+    let any = match location {
+        CURRENT_USER => {
+            let mut any = read_physical(CU_DEFAULT, name, out);
+            if named(name, "Trust") || named(name, "CA") {
+                any |= read_physical(CU_POLICY, name, out);
+            }
+            if shared {
+                any |= system_store(LOCAL_MACHINE, name, out).unwrap_or(false);
+            }
+            any
+        }
+        LOCAL_MACHINE => {
+            let mut any = read_physical(LM_DEFAULT, name, out);
+            if named(name, "Root") {
+                let auth: [u16; 8] = b"AuthRoot".map(u16::from);
+                any |= read_physical(LM_DEFAULT, &auth, out);
+            }
+            if shared {
+                any |= read_physical(LM_POLICY, name, out);
+                any |= read_physical(LM_ENTERPRISE, name, out);
+            }
+            any
+        }
+        CURRENT_USER_GROUP_POLICY => read_physical(CU_POLICY, name, out),
+        LOCAL_MACHINE_GROUP_POLICY => read_physical(LM_POLICY, name, out),
+        LOCAL_MACHINE_ENTERPRISE => read_physical(LM_ENTERPRISE, name, out),
+        // The services' and users' locations (`limit crypt32-stores`).
+        _ => return None,
+    };
+    Some(any)
+}
+
+/// A NUL-terminated wide string at `p`, at most [`MAX_NAME`] units.
+pub(crate) fn wide_name(p: u64) -> Option<Units> {
+    let mut v: Units = Vec::new_in(ProcessHeap::new());
+    v.try_reserve_exact(MAX_NAME).ok()?;
+    for i in 0..=MAX_NAME {
+        let u = GuestPtr::<u16>::new(p).add(i).read();
+        if u == 0 {
+            return Some(v);
+        }
+        if i == MAX_NAME {
+            return None;
+        }
+        v.push(u);
+    }
+    None
+}
+
+/// An ANSI name at `p` in the ANSI code page, as units.
+fn ansi_name(p: u64) -> Option<Units> {
+    let n = ptr::strlen(p).min(MAX_NAME + 1);
+    if n > MAX_NAME {
+        return None;
+    }
+    let mut v: Units = Vec::new_in(ProcessHeap::new());
+    v.try_reserve_exact(n).ok()?;
+    v.resize(n, 0);
+    if n != 0 {
+        let got = k::MultiByteToWideChar(CP_ACP, 0, p, n as i32, v.as_mut_ptr() as u64, n as i32);
+        v.truncate(got.max(0) as usize);
+    }
+    Some(v)
+}
+
+/// The ASCII provider name at `p` (case ignored) as a provider number:
+/// `CERT_STORE_PROV_MEMORY`'s "Memory", `sz_CERT_STORE_PROV_SYSTEM`'s
+/// "System" (the W form) and "Collection"; 0 for any other.
+fn provider_of_name(p: u64) -> u64 {
+    let n = ptr::strlen(p).min(32);
+    let mut b = [0u8; 32];
+    ptr::read_bytes_into(GuestPtr::new(p), &mut b[..n]);
+    let s = &b[..n];
+    if s.eq_ignore_ascii_case(b"Memory") {
+        CERT_STORE_PROV_MEMORY
+    } else if s.eq_ignore_ascii_case(b"System") {
+        CERT_STORE_PROV_SYSTEM_W
+    } else if s.eq_ignore_ascii_case(b"Collection") {
+        CERT_STORE_PROV_COLLECTION
+    } else {
+        0
+    }
+}
+
+/// `HCERTSTORE CertOpenStore(LPCSTR lpszStoreProvider, DWORD
+/// dwEncodingType, HCRYPTPROV_LEGACY hCryptProv, DWORD dwFlags, const void
+/// *pvPara)` (D904): an empty memory or collection store (nothing can be
+/// added: no add function is exported), or a system store read from the
+/// prefix's registry, read only. Another provider is
+/// `ERROR_FILE_NOT_FOUND` (inferred: no such store provider); deleting or
+/// creating a store, and the services' and users' locations, are
+/// `ERROR_NOT_SUPPORTED` (`limit crypt32-stores`).
+#[unsafe(no_mangle)]
+pub extern "system" fn CertOpenStore(provider: u64, _encoding: u32, _prov: u64, flags: u32, para: u64) -> u64 {
+    let id = if provider >> 16 == 0 { provider } else { provider_of_name(provider) };
+    if flags & CERT_STORE_DELETE_FLAG != 0 {
+        return fail(status::ERROR_NOT_SUPPORTED, 0);
+    }
+    let mut certs = Vec::new_in(ProcessHeap::new());
+    let kind = match id {
+        CERT_STORE_PROV_MEMORY => Kind::Memory,
+        CERT_STORE_PROV_COLLECTION => Kind::Collection,
+        _ => Kind::System,
+    };
+    match id {
+        CERT_STORE_PROV_MEMORY | CERT_STORE_PROV_COLLECTION => {}
+        CERT_STORE_PROV_SYSTEM_A | CERT_STORE_PROV_SYSTEM_W => {
+            if para == 0 {
+                return fail(status::E_INVALIDARG, 0);
+            }
+            let name = if id == CERT_STORE_PROV_SYSTEM_W { wide_name(para) } else { ansi_name(para) };
+            let Some(name) = name else { return fail(status::E_INVALIDARG, 0) };
+            if name.is_empty() || name.contains(&u16::from(b'\\')) {
+                // A service, user or computer prefix (`limit crypt32-stores`).
+                return fail(status::E_INVALIDARG, 0);
+            }
+            if flags & CERT_STORE_CREATE_NEW_FLAG != 0 {
+                return fail(status::ERROR_NOT_SUPPORTED, 0);
+            }
+            let location = (flags & LOCATION_MASK) >> LOCATION_SHIFT;
+            match system_store(location, &name, &mut certs) {
+                None if location == 0 => return fail(status::E_INVALIDARG, 0),
+                None => return fail(status::ERROR_NOT_SUPPORTED, 0),
+                Some(false) if flags & CERT_STORE_OPEN_EXISTING_FLAG != 0 => {
+                    return fail(status::ERROR_FILE_NOT_FOUND, 0);
+                }
+                Some(_) => {}
+            }
+        }
+        _ => return fail(status::ERROR_FILE_NOT_FOUND, 0),
+    }
+    let Some(h) = install(certs, kind) else { return fail(status::ERROR_NOT_ENOUGH_MEMORY, 0) };
+    STORES.with(h, |s| s.readonly = flags & CERT_STORE_READONLY_FLAG != 0);
+    h
+}
+
+/// `HCERTSTORE CertOpenSystemStoreW(HCRYPTPROV_LEGACY hProv, LPCWSTR
+/// szSubsystemProtocol)`: the current user's system store of that name
+/// (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn CertOpenSystemStoreW(prov: u64, name: u64) -> u64 {
+    let flags = CERT_STORE_NO_CRYPT_RELEASE_FLAG | (CURRENT_USER << LOCATION_SHIFT);
+    CertOpenStore(CERT_STORE_PROV_SYSTEM_W, 0, prov, flags, name)
+}
+
+/// `HCERTSTORE CertOpenSystemStoreA(HCRYPTPROV_LEGACY hProv, LPCSTR
+/// szSubsystemProtocol)`: the name in the ANSI code page.
+#[unsafe(no_mangle)]
+pub extern "system" fn CertOpenSystemStoreA(prov: u64, name: u64) -> u64 {
+    let flags = CERT_STORE_NO_CRYPT_RELEASE_FLAG | (CURRENT_USER << LOCATION_SHIFT);
+    CertOpenStore(CERT_STORE_PROV_SYSTEM_A, 0, prov, flags, name)
+}
+
+/// `PCCERT_CONTEXT CertEnumCertificatesInStore(HCERTSTORE hCertStore,
+/// PCCERT_CONTEXT pPrevCertContext)` (Learn): the next certificate's
+/// context, `pPrevCertContext` freed; past the last NULL with
+/// `CRYPT_E_NOT_FOUND`. A context of another store, or a store that is not
+/// one, is `E_INVALIDARG` (inferred, as `CertFindCertificateInStore`).
+#[unsafe(no_mangle)]
+pub extern "system" fn CertEnumCertificatesInStore(store: u64, prev: u64) -> u64 {
+    CertFindCertificateInStore(store, 0, 0, CERT_FIND_ANY, 0, prev)
+}
+
+/// `PCCERT_CONTEXT CertDuplicateCertificateContext(PCCERT_CONTEXT
+/// pCertContext)` (Learn): the same context, one more reference to free.
+#[unsafe(no_mangle)]
+pub extern "system" fn CertDuplicateCertificateContext(ctx: u64) -> u64 {
+    if ctx == 0 {
+        return 0;
+    }
+    let store = guest_common::field!(GuestPtr::<CertContext>::new(ctx), CertContext.h_cert_store).read();
+    STORES.with(store, |s| {
+        if let Some(i) = s.index_of(ctx) {
+            s.refs[i] += 1;
+        }
+    });
+    ctx
+}
+
+/// Property `id` of context `ctx`'s store entry, copied.
+pub(crate) fn entry_prop(ctx: u64, id: u32) -> Option<Bytes> {
+    let store = store_of(ctx);
+    STORES.with(store, |s| s.index_of(ctx).and_then(|i| s.certs[i].prop(id).and_then(copy_slice))).flatten()
+}
+
+/// `BOOL CertGetEnhancedKeyUsage(PCCERT_CONTEXT pCertContext, DWORD
+/// dwFlags, PCERT_ENHKEY_USAGE pUsage, DWORD *pcbUsage)` (D904, Learn): the
+/// extension's purposes, the property's, or the ones on both; none with
+/// `CRYPT_E_NOT_FOUND` as the last error when the certificate has neither
+/// (good for all uses), with 0 when no use is left.
+#[unsafe(no_mangle)]
+pub extern "system" fn CertGetEnhancedKeyUsage(ctx: u64, flags: u32, out: u64, pcb: u64) -> i32 {
+    let Some(der) = context_cert(ctx) else { return fail(status::E_INVALIDARG, 0) };
+    let Ok(cert) = Cert::parse(&der) else { return fail(status::CRYPT_E_ASN1_BADTAG, 0) };
+    let prop = entry_prop(ctx, certs::roots::CERT_ENHKEY_USAGE_PROP_ID);
+    let e = match certs::usage::enhanced(&cert, prop.as_deref(), flags) {
+        Ok(e) => e,
+        Err(err) => return fail(err, 0),
+    };
+    let size = layout::enhkey_usage_size(e.purposes());
+    let Some(mut buf) = bytes(size) else { return fail(status::ERROR_NOT_ENOUGH_MEMORY, 0) };
+    let r = give(out, pcb, size, |o| {
+        layout::write_enhkey_usage(e.purposes(), o, &mut buf);
+        ptr::write_bytes(GuestPtr::new(o), &buf);
+    });
+    if r != 0 {
+        set_last_error(if e.all_uses() { status::CRYPT_E_NOT_FOUND } else { status::ERROR_SUCCESS });
+    }
+    r
+}
+
+/// `BOOL CertGetIntendedKeyUsage(DWORD dwCertEncodingType, PCERT_INFO
+/// pCertInfo, BYTE *pbKeyUsage, DWORD cbKeyUsage)` (D904, Learn): the key
+/// usage extension's bits, up to `cbKeyUsage` bytes and the rest zeroed;
+/// without the extension the buffer zeroed, FALSE and last error 0.
+/// `szOID_KEY_ATTRIBUTES` is not read (`limit crypt32-key-usage`).
+#[unsafe(no_mangle)]
+pub extern "system" fn CertGetIntendedKeyUsage(_encoding: u32, info: u64, out: u64, cb: u32) -> i32 {
+    if info == 0 {
+        return fail(status::E_INVALIDARG, 0);
+    }
+    let info = GuestPtr::<CertInfo>::new(info).read();
+    let mut value = None;
+    for i in 0..info.c_extension as u64 {
+        let mut raw = [0u8; CertExtension::SIZE];
+        ptr::read_bytes_into(GuestPtr::new(info.rg_extension + i * CertExtension::SIZE as u64), &mut raw);
+        let Some(x) = CertExtension::read_from(&raw) else { continue };
+        if x.psz_obj_id == 0 {
+            continue;
+        }
+        let n = ptr::strlen(x.psz_obj_id).min(16);
+        let mut oid = [0u8; 16];
+        ptr::read_bytes_into(GuestPtr::new(x.psz_obj_id), &mut oid[..n]);
+        if &oid[..n] == certs::usage::KEY_USAGE_DOTTED {
+            let len = x.value.cb_data as usize;
+            if len > MAX_BLOB || (len != 0 && x.value.pb_data == 0) {
+                return fail(status::E_INVALIDARG, 0);
+            }
+            value = copy_in(x.value.pb_data, len);
+            break;
+        }
+    }
+    let Some(mut buf) = bytes(cb as usize) else { return fail(status::ERROR_NOT_ENOUGH_MEMORY, 0) };
+    let (bits, r) = match value.as_deref().map(certs::usage::key_usage_bits) {
+        Some(Ok(b)) => (Some(b), 1),
+        Some(Err(e)) => return fail(e, 0),
+        None => (None, 0),
+    };
+    certs::usage::fill_intended(bits, &mut buf);
+    if out != 0 && cb != 0 {
+        ptr::write_bytes(GuestPtr::new(out), &buf);
+    }
+    if r == 0 {
+        set_last_error(status::ERROR_SUCCESS);
+    }
+    r
 }

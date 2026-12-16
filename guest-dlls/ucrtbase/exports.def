@@ -678,6 +678,8 @@ _o__fd_int
 
 setlocale
 localeconv
+; D903: the /J startup's call; no _o_ twin exists.
+__initialize_lconv_for_unsigned_char
 _lock_locales
 ___lc_locale_name_func
 _unlock_locales
@@ -2409,3 +2411,15 @@ _o__mbctombb
 _mbctombb_l
 _o__mbctombb_l
 _o__ismbcspace
+; D913: Clair Obscur's gaps. The C++ exception functions and the name
+; undecorator ucrtbase exports beside vcruntime140 (api-ms-win-crt-private),
+; ucrtbase's own instances (src/cxxeh.rs); nexttoward and nexttowardf
+; (src/math.rs); tmpfile (src/stdio.rs).
+_CxxThrowException
+__CxxFrameHandler3
+__uncaught_exception
+__unDName
+__unDNameEx
+nexttoward
+nexttowardf
+tmpfile

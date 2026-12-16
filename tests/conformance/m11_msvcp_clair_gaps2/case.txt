@@ -1,0 +1,19 @@
+# M11, D911: the second list of msvcp140 names Clair Obscur: Expedition 33
+# imports: the Concurrency runtime's chores on the thread pool,
+# task_continuation_context, _ContextCallback, the task event logger,
+# _ExceptionHolder::ReportUnhandledError and _ReportUnobservedException (in
+# a child, which must end with a fast fail), the ymath.h helpers (_Exp,
+# _Cosh, _Sinh, _Dtest and their float forms), basic_ios(streambuf *),
+# rdbuf(streambuf *), copyfmt, ios_base::Init, _Locimp::_Addfac,
+# ctype<char>::widen, codecvt<wchar_t>'s _Getcat and out, the heap mutex
+# and condition variable, _Thrd_start, _Thrd_hardware_concurrency and
+# _Xoverflow_error (tests/guest-progs/m11_msvcp_clair_gaps2.c).
+# Self-checking: FAIL lines where minwine differs from the expectation;
+# "observe" lines are D911's inferred answers. The _Threadpool_chore and
+# std::function layouts were read from the game's libxess.dll machine code
+# (D911). No native run yet.
+exe = m11_msvcp_clair_gaps2.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

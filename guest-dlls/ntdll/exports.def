@@ -15,18 +15,26 @@ KiUserInvertedFunctionTable DATA
 LdrAddRefDll
 LdrDisableThreadCalloutsForDll
 LdrFindEntryForAddress
+LdrGetDllDirectory
 LdrGetDllFullName
 LdrGetDllHandle
 LdrGetDllHandleEx
 LdrGetProcedureAddress
 LdrLoadDll
 LdrLockLoaderLock
+LdrSetDllDirectory
 LdrShutdownProcess
 LdrShutdownThread
 LdrUnloadDll
 LdrUnlockLoaderLock
 NtAdjustPrivilegesToken
 NtAssignProcessToJobObject
+NtIsProcessInJob
+; D909: thread tokens, impersonation and access checks.
+NtOpenThreadToken
+NtOpenThreadTokenEx
+NtImpersonateThread
+NtAccessCheck
 NtAlertThread
 NtAlertResumeThread
 NtQueueApcThreadEx
@@ -498,6 +506,11 @@ minwine_call_init_routine
 minwine_report_unhandled
 ZwAdjustPrivilegesToken = NtAdjustPrivilegesToken
 ZwAssignProcessToJobObject = NtAssignProcessToJobObject
+ZwIsProcessInJob = NtIsProcessInJob
+ZwOpenThreadToken = NtOpenThreadToken
+ZwOpenThreadTokenEx = NtOpenThreadTokenEx
+ZwImpersonateThread = NtImpersonateThread
+ZwAccessCheck = NtAccessCheck
 ZwAlertThreadByThreadId = NtAlertThreadByThreadId
 ZwAlertResumeThread = NtAlertResumeThread
 ZwQueueApcThreadEx = NtQueueApcThreadEx

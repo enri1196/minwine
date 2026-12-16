@@ -563,7 +563,9 @@ fn acquire(out: u64, container: u64, provider: Option<&mut dyn FnMut(usize) -> u
     if out == 0 {
         return crypt_fail(capi::ERROR_INVALID_PARAMETER);
     }
-    match capi::acquire(provider, container != 0, ptype, flags).and_then(|t| CONTEXTS.with(|c| c.open(t))) {
+    match capi::acquire_provider(provider, container != 0, ptype, flags)
+        .and_then(|o| CONTEXTS.with(|c| c.open_provider(o)))
+    {
         Ok(h) => {
             write_u64(out, h);
             1
@@ -689,6 +691,161 @@ pub extern "system" fn CryptGetHashParam(h: u64, param: u32, data: u64, len: u64
 #[unsafe(no_mangle)]
 pub extern "system" fn CryptDestroyHash(h: u64) -> u32 {
     match HASHES.with(|t| t.destroy(h)) {
+        Ok(()) => 1,
+        Err(e) => crypt_fail(e),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Providers, parameters and keys (D904). minwine's contexts are verification
+// contexts with no key pair, and nothing makes a key (D747 §2): the key
+// functions fail as Learn says they do for a key that does not exist.
+
+/// The size protocol of `CryptGetProvParam` and `CryptEnumProviders`
+/// (Learn): `*len` set to `bytes.len()`; with `data` NULL that is all,
+/// with a short buffer `ERROR_MORE_DATA`, else the bytes are copied.
+/// `Ok(true)` when they were.
+fn give(data: u64, len: u64, bytes: &[u8]) -> Result<bool, u32> {
+    let fits = capi::fits(data != 0, read_u32(len), bytes.len());
+    write_u32(len, bytes.len() as u32);
+    if fits? {
+        ptr::write_bytes(GuestPtr::new(data), bytes);
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+/// `BOOL CryptEnumProvidersW(DWORD dwIndex, DWORD *pdwReserved, DWORD
+/// dwFlags, DWORD *pdwProvType, LPWSTR szProvName, DWORD *pcbProvName)`
+/// (D904): the four providers minwine opens, in their registry order;
+/// the name's size in bytes with its NUL.
+#[unsafe(no_mangle)]
+pub extern "system" fn CryptEnumProvidersW(
+    index: u32,
+    reserved: u64,
+    flags: u32,
+    ptype: u64,
+    name: u64,
+    len: u64,
+) -> u32 {
+    if len == 0 {
+        return crypt_fail(capi::ERROR_INVALID_PARAMETER);
+    }
+    let (n, t) = match capi::enum_provider(index, reserved != 0, flags) {
+        Ok(p) => p,
+        Err(e) => return crypt_fail(e),
+    };
+    let mut wide = [0u8; 2 * 64];
+    for (i, b) in n.bytes().enumerate() {
+        wide[2 * i] = b;
+    }
+    if ptype != 0 {
+        write_u32(ptype, t);
+    }
+    match give(name, len, &wide[..2 * (n.len() + 1)]) {
+        Ok(_) => 1,
+        Err(e) => crypt_fail(e),
+    }
+}
+
+/// `BOOL CryptGetProvParam(HCRYPTPROV hProv, DWORD dwParam, BYTE *pbData,
+/// DWORD *pdwDataLen, DWORD dwFlags)` (D904): `PP_NAME`, `PP_PROVTYPE`,
+/// `PP_IMPTYPE`, `PP_VERSION` and `PP_ENUMALGS` (the context's hashes).
+#[unsafe(no_mangle)]
+pub extern "system" fn CryptGetProvParam(prov: u64, param: u32, data: u64, len: u64, flags: u32) -> u32 {
+    if len == 0 {
+        return crypt_fail(capi::ERROR_INVALID_PARAMETER);
+    }
+    // The size first, without moving an enumeration; then the value, which
+    // moves it only when the buffer takes it.
+    let probe = match CONTEXTS.with(|c| c.prov_param(prov, param, flags, false)) {
+        Ok(v) => v,
+        Err(e) => return crypt_fail(e),
+    };
+    let (bytes, n) = probe.bytes();
+    let room = data != 0 && read_u32(len) as usize >= n;
+    if room && param == capi::PP_ENUMALGS {
+        let _ = CONTEXTS.with(|c| c.prov_param(prov, param, flags, true));
+    }
+    match give(data, len, &bytes[..n]) {
+        Ok(_) => 1,
+        Err(e) => crypt_fail(e),
+    }
+}
+
+/// `BOOL CryptGetUserKey(HCRYPTPROV hProv, DWORD dwKeySpec, HCRYPTKEY
+/// *phUserKey)` (D904): `NTE_NO_KEY` on every live context.
+#[unsafe(no_mangle)]
+pub extern "system" fn CryptGetUserKey(prov: u64, _key_spec: u32, _out: u64) -> u32 {
+    crypt_fail(CONTEXTS.with(|c| capi::user_key(c, prov)))
+}
+
+/// `BOOL CryptDestroyKey(HCRYPTKEY hKey)` (D904): no handle names a key.
+#[unsafe(no_mangle)]
+pub extern "system" fn CryptDestroyKey(_key: u64) -> u32 {
+    crypt_fail(capi::no_key())
+}
+
+/// `BOOL CryptExportKey(HCRYPTKEY hKey, HCRYPTKEY hExpKey, DWORD dwBlobType,
+/// DWORD dwFlags, BYTE *pbData, DWORD *pdwDataLen)` (D904): no handle names
+/// a key.
+#[unsafe(no_mangle)]
+pub extern "system" fn CryptExportKey(
+    _key: u64,
+    _exp_key: u64,
+    _blob_type: u32,
+    _flags: u32,
+    _data: u64,
+    _len: u64,
+) -> u32 {
+    crypt_fail(capi::no_key())
+}
+
+/// `BOOL CryptDecrypt(HCRYPTKEY hKey, HCRYPTHASH hHash, BOOL Final, DWORD
+/// dwFlags, BYTE *pbData, DWORD *pdwDataLen)` (D904): no handle names a
+/// key.
+#[unsafe(no_mangle)]
+pub extern "system" fn CryptDecrypt(_key: u64, _hash: u64, _final: u32, _flags: u32, _data: u64, _len: u64) -> u32 {
+    crypt_fail(capi::no_key())
+}
+
+/// `BOOL CryptSignHashW(HCRYPTHASH hHash, DWORD dwKeySpec, LPCWSTR
+/// szDescription, DWORD dwFlags, BYTE *pbSignature, DWORD *pdwSigLen)`
+/// (D904): the hash, flags and key spec checked, then `NTE_NO_KEY`, for the
+/// size query too (a signature's size is its key's).
+#[unsafe(no_mangle)]
+pub extern "system" fn CryptSignHashW(
+    h: u64,
+    key_spec: u32,
+    _description: u64,
+    flags: u32,
+    _sig: u64,
+    len: u64,
+) -> u32 {
+    let e = HASHES.with(|t| t.sign(h, key_spec, flags));
+    if len == 0 && e == capi::NTE_NO_KEY {
+        return crypt_fail(capi::ERROR_INVALID_PARAMETER);
+    }
+    crypt_fail(e)
+}
+
+/// `BOOL CryptSetHashParam(HCRYPTHASH hHash, DWORD dwParam, const BYTE
+/// *pbData, DWORD dwFlags)` (D904): `HP_HASHVAL` sets the value, of the
+/// hash's size, and finishes the hash.
+#[unsafe(no_mangle)]
+pub extern "system" fn CryptSetHashParam(h: u64, param: u32, data: u64, flags: u32) -> u32 {
+    if param == capi::HP_HASHVAL && data == 0 && HASHES.with(|t| t.size_of(h)).is_some() && flags == 0 {
+        return crypt_fail(capi::ERROR_INVALID_PARAMETER);
+    }
+    // The bytes are read before the lock is taken.
+    let mut value = [0u8; 32];
+    if param == capi::HP_HASHVAL
+        && flags == 0
+        && let Some(n) = HASHES.with(|t| t.size_of(h))
+    {
+        ptr::read_bytes_into(GuestPtr::new(data), &mut value[..n]);
+    }
+    match HASHES.with(|t| t.set_param(h, param, flags, |v| v.copy_from_slice(&value[..v.len()]))) {
         Ok(()) => 1,
         Err(e) => crypt_fail(e),
     }

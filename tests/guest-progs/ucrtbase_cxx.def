@@ -1,0 +1,24 @@
+; ucrtbase's own C++ exception functions, name undecorator, nexttoward and
+; tmpfile for m11_ucrt_cxx_gaps.cpp (D913): the program's frames name
+; ucrtbase's `__CxxFrameHandler3` and its throws call ucrtbase's
+; `_CxxThrowException`, as a dbghelp built against api-ms-win-crt-private
+; does. memcpy and memset are what clang's lowering of object copies may
+; call.
+LIBRARY ucrtbase.dll
+EXPORTS
+__CxxFrameHandler3
+_CxxThrowException
+__uncaught_exception
+__unDName
+__unDNameEx
+nexttoward
+nexttowardf
+tmpfile
+fwrite
+fread
+rewind
+fclose
+malloc
+free
+memcpy
+memset

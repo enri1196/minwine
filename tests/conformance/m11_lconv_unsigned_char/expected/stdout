@@ -1,0 +1,27 @@
+export found yes
+os twin found yes
+before int_frac_digits=127 frac_digits=127 p_cs_precedes=127 p_sep_by_space=127 n_cs_precedes=127 n_sep_by_space=127 p_sign_posn=127 n_sign_posn=127
+before 127 yes
+os-before int_frac_digits=127 frac_digits=127 p_cs_precedes=127 p_sep_by_space=127 n_cs_precedes=127 n_sep_by_space=127 p_sign_posn=127 n_sign_posn=127
+os before 127 yes
+returns 0 yes
+old-pointer int_frac_digits=255 frac_digits=255 p_cs_precedes=255 p_sep_by_space=255 n_cs_precedes=255 n_sep_by_space=255 p_sign_posn=255 n_sign_posn=255
+old pointer 255 yes
+after int_frac_digits=255 frac_digits=255 p_cs_precedes=255 p_sep_by_space=255 n_cs_precedes=255 n_sep_by_space=255 p_sign_posn=255 n_sign_posn=255
+after 255 yes
+os-after int_frac_digits=255 frac_digits=255 p_cs_precedes=255 p_sep_by_space=255 n_cs_precedes=255 n_sep_by_space=255 p_sign_posn=255 n_sign_posn=255
+os after 255 yes
+thread int_frac_digits=255 frac_digits=255 p_cs_precedes=255 p_sep_by_space=255 n_cs_precedes=255 n_sep_by_space=255 p_sign_posn=255 n_sign_posn=255
+thread 255 yes
+set C yes
+set-C int_frac_digits=255 frac_digits=255 p_cs_precedes=255 p_sep_by_space=255 n_cs_precedes=255 n_sep_by_space=255 p_sign_posn=255 n_sign_posn=255
+set C 255 yes
+set 1252 yes
+set-1252 int_frac_digits=2 frac_digits=2 p_cs_precedes=1 p_sep_by_space=0 n_cs_precedes=1 n_sep_by_space=0 p_sign_posn=3 n_sign_posn=0
+1252 own values yes
+back to C yes
+back-C int_frac_digits=255 frac_digits=255 p_cs_precedes=255 p_sep_by_space=255 n_cs_precedes=255 n_sep_by_space=255 p_sign_posn=255 n_sign_posn=255
+back C 255 yes
+again returns 0 yes
+again 255 yes
+failures 0

@@ -36,8 +36,8 @@ use std::sync::{Mutex, MutexGuard};
 use nt_types::abi::Plain;
 
 use steam_abi::{
-    self as steam, Arg, BLOCK_SLOTS, Callback, CallbackMsg, ClientCall, Conv, MAX_VERSION, Method, Ret, Role,
-    client_call, object, op,
+    self as steam, Arg, BLOCK_SLOTS, Callback, CallbackMsg, ClientCall, Conv, MAX_VERSION, Method, Responder, Ret,
+    Role, client_call, object, op,
 };
 
 /// The client library, as the engine uses it.
@@ -86,6 +86,28 @@ pub trait Host {
     fn client_running(&self) -> bool {
         false
     }
+    /// A host object of `kind` the client calls in place of the guest's
+    /// response object `guest` (D915): its number and its address, or
+    /// `None` when the host holds too many.
+    fn new_responder(&self, kind: Responder, guest: u64) -> Option<(u64, u64)>;
+    /// Free response object `id` (unknown or freed: nothing) and drop the
+    /// calls queued for it.
+    fn release_responder(&self, id: u64);
+    /// The oldest queued response call, and how many were dropped since.
+    fn next_response_call(&self) -> (Option<ResponseCall>, u64);
+}
+
+/// One call the client made on a host response object, queued for the
+/// guest's object (D915).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResponseCall {
+    pub kind: Responder,
+    /// The method's vtable slot.
+    pub slot: u32,
+    /// The guest's object.
+    pub guest: u64,
+    /// The arguments, laid out as [`client_call::RESPONSE`] says.
+    pub payload: Vec<u8>,
 }
 
 /// A callback as the Linux client gives it.
@@ -156,7 +178,19 @@ struct State {
     /// The guest function of each host hook function, by the
     /// `(interface, slot)` that set it.
     hooks: Vec<(u16, u16, u64)>,
+    /// The host response object of each live server-list request and
+    /// server query (D915), until `ReleaseRequest` or `CancelServerQuery`.
+    requests: Vec<(u64, u64)>,
+    queries: Vec<(u32, u64)>,
 }
+
+/// The most request and query entries kept (D915): a query whose object
+/// ended by itself is never cancelled, so the oldest are forgotten.
+const MAX_RESPONDERS: usize = 1024;
+
+/// `HSERVERQUERY_INVALID`: the query a failed `PingServer`, `PlayerDetails`
+/// or `ServerRules` returns.
+const INVALID_QUERY: u32 = u32::MAX;
 
 /// The process's bridge state.
 #[derive(Debug, Default)]
@@ -227,6 +261,44 @@ fn env_notices(names: &[String]) -> Vec<String> {
         lines.push(format!("{HEAD}{line}{TAIL}"));
     }
     lines
+}
+
+/// The System V integer slots of a call whose guest arguments are `args`
+/// of `kinds` (D915): narrow integers zero-extended, a `bool` 0 or 1, a
+/// response object replaced by `responder` (the host's object, or 0), and
+/// a struct by value read from the guest's copy. The first five integers
+/// after `this` go in registers; struct words and later integers go on
+/// the stack in argument order, so the registers are padded to five when
+/// the stack is used.
+fn linux_args(mem: &dyn Memory, kinds: &[Arg], args: &[u64], responder: u64) -> Result<Vec<u64>, CallError> {
+    let (mut regs, mut stack) = (Vec::new(), Vec::new());
+    for (&a, kind) in args.iter().zip(kinds) {
+        let v = match *kind {
+            Arg::Int | Arg::Ptr | Arg::Str | Arg::FnPtr | Arg::Path => a,
+            Arg::Bool => u64::from(a & 0xff != 0),
+            Arg::U8 => a & 0xff,
+            Arg::U16 => a & 0xffff,
+            Arg::Response(_) => responder,
+            Arg::Mem(n) => {
+                let mut bytes = vec![0u8; usize::from(n).div_ceil(8) * 8];
+                if a == 0 {
+                    return Err(CallError::Fault);
+                }
+                mem.read(a, &mut bytes[..usize::from(n)]).map_err(|_| CallError::Fault)?;
+                stack.extend(bytes.as_chunks::<8>().0.iter().map(|w| u64::from_le_bytes(*w)));
+                continue;
+            }
+        };
+        if regs.len() < 5 { regs.push(v) } else { stack.push(v) }
+    }
+    if !stack.is_empty() {
+        regs.resize(5, 0);
+        regs.extend(stack);
+    }
+    if regs.len() > steam::MAX_METHOD_ARGS {
+        return Err(CallError::NotBridged);
+    }
+    Ok(regs)
 }
 
 /// The number of the leading `u64`s of a block a call reads.
@@ -481,6 +553,39 @@ impl Engine {
                 host.call(m.name, address, m.linux, &[f]);
                 Ok(0)
             }
+            Conv::ReleaseRequest | Conv::CancelQuery => {
+                host.call(m.name, address, m.linux, args);
+                let id = {
+                    let mut st = self.lock();
+                    if m.conv == Conv::ReleaseRequest {
+                        let i = st.requests.iter().position(|&(h, _)| h == args[0]);
+                        i.map(|i| st.requests.remove(i).1)
+                    } else {
+                        let i = st.queries.iter().position(|&(q, _)| q == args[0] as u32);
+                        i.map(|i| st.queries.remove(i).1)
+                    }
+                };
+                if let Some(id) = id {
+                    host.release_responder(id);
+                }
+                Ok(0)
+            }
+            Conv::LocalFileChange => {
+                let name = masked(m.ret, host.call(m.name, address, m.linux, args));
+                let mut kind = [0u8; 4];
+                if name != 0
+                    && args[2] != 0
+                    && mem.read(args[2], &mut kind).is_ok()
+                    && u32::from_le_bytes(kind) == steam::FILE_PATH_ABSOLUTE
+                {
+                    self.once(
+                        log,
+                        format!("steam: {version}::{} named a host path; paths are not converted yet (D788, D915); it returns NULL", m.name),
+                    );
+                    return Ok(0);
+                }
+                Ok(name)
+            }
             Conv::Forward => {
                 for (a, kind) in args.iter().zip(m.args) {
                     if *kind == Arg::Path && !bare_name(read_cstr_max(mem, *a, MAX_PATH)?.as_bytes()) {
@@ -491,17 +596,82 @@ impl Engine {
                         return Ok(0);
                     }
                 }
+                let Some((id, host_object)) = self.responder(host, log, m, args, version) else { return Ok(0) };
+                let linux = match linux_args(mem, m.args, args, host_object) {
+                    Ok(l) => l,
+                    Err(e) => {
+                        if id != 0 {
+                            host.release_responder(id);
+                        }
+                        return Err(e);
+                    }
+                };
                 if let Ret::Sret(n) = m.ret {
-                    return self.struct_return(host, mem, m, address, args, block, usize::from(n));
+                    return self.struct_return(host, mem, m, address, &linux, block, usize::from(n));
                 }
                 if let Ret::Interface(n) = m.ret {
                     let wanted = read_cstr(mem, args[usize::from(n)])?;
                     let Some(i) = self.bridged(log, &wanted) else { return Ok(0) };
-                    let address = host.call(m.name, address, m.linux, args);
+                    let address = host.call(m.name, address, m.linux, &linux);
                     return Ok(self.wrap(log, address, i));
                 }
-                Ok(masked(m.ret, host.call(m.name, address, m.linux, args)))
+                let r = masked(m.ret, host.call(m.name, address, m.linux, &linux));
+                if id != 0 {
+                    self.keep_responder(host, m.ret, r, id);
+                }
+                Ok(r)
             }
+        }
+    }
+
+    /// The host response object for a method's response argument (D915):
+    /// `Some((0, 0))` when it has none or the guest passed NULL,
+    /// `Some((id, address))` for a new one, `None` (logged once) when the
+    /// host can make no more, and the method then returns 0 uncalled.
+    fn responder(
+        &self,
+        host: &dyn Host,
+        log: &dyn Fn(&str),
+        m: &Method,
+        args: &[u64],
+        version: &str,
+    ) -> Option<(u64, u64)> {
+        let found = m.args.iter().zip(args).find_map(|(k, &a)| match k {
+            Arg::Response(kind) => Some((*kind, a)),
+            _ => None,
+        });
+        let Some((kind, guest)) = found.filter(|&(_, g)| g != 0) else { return Some((0, 0)) };
+        let made = host.new_responder(kind, guest);
+        if made.is_none() {
+            self.once(log, format!("steam: no more host response objects (D915); {version}::{} did nothing", m.name));
+        }
+        made
+    }
+
+    /// Keep response object `id` under the request or query `result`
+    /// names, or free it when the call failed (D915).
+    fn keep_responder(&self, host: &dyn Host, ret: Ret, result: u64, id: u64) {
+        let failed = match ret {
+            Ret::I32 => result as u32 == INVALID_QUERY,
+            _ => result == 0,
+        };
+        if failed {
+            host.release_responder(id);
+            return;
+        }
+        let mut st = self.lock();
+        if ret == Ret::I32 {
+            let q = result as u32;
+            st.queries.retain(|&(old, _)| old != q);
+            if st.queries.len() >= MAX_RESPONDERS {
+                st.queries.remove(0);
+            }
+            st.queries.push((q, id));
+        } else {
+            if st.requests.len() >= MAX_RESPONDERS {
+                st.requests.remove(0);
+            }
+            st.requests.push((result, id));
         }
     }
 
@@ -697,7 +867,7 @@ impl Engine {
                     "steam: {dropped} warning-hook messages were dropped: no guest thread asked for callbacks"
                 ));
             }
-            let Some(call) = call else { return Ok(0) };
+            let Some(call) = call else { return self.next_response(host, mem, log, addr, room) };
             let guest = self.lock().hooks.get(call.hook).map_or(0, |h| h.2);
             if guest == 0 {
                 continue;
@@ -717,6 +887,41 @@ impl Engine {
             mem.write(addr, &out).map_err(|_| CallError::Fault)?;
             return Ok(1);
         }
+    }
+
+    /// The oldest queued response call (D915), written to the guest's
+    /// buffer of `room` bytes: its payload whole, or a fault.
+    fn next_response(
+        &self,
+        host: &dyn Host,
+        mem: &dyn Memory,
+        log: &dyn Fn(&str),
+        addr: u64,
+        room: usize,
+    ) -> Result<u64, CallError> {
+        let (call, dropped) = host.next_response_call();
+        if dropped != 0 {
+            log(&format!(
+                "steam: {dropped} server-browser responses were dropped: no guest thread asked for callbacks"
+            ));
+        }
+        let Some(call) = call else { return Ok(0) };
+        let n = call.payload.len();
+        if n > client_call::MAX_TEXT || client_call::HEADER + n > room {
+            return Err(CallError::Fault);
+        }
+        let header = ClientCall {
+            kind: client_call::RESPONSE,
+            arg: call.slot as i32,
+            function: call.guest,
+            text_len: n as u32,
+            reserved: call.kind.code(),
+        };
+        let mut out = vec![0u8; client_call::HEADER];
+        header.write_to(&mut out);
+        out.extend_from_slice(&call.payload);
+        mem.write(addr, &out).map_err(|_| CallError::Fault)?;
+        Ok(1)
     }
 }
 

@@ -103,6 +103,82 @@ pub mod client_call {
     pub const MAX_TEXT: usize = 1023;
     /// `void __cdecl hook(int nSeverity, const char *pchDebugText)`.
     pub const WARNING_HOOK: u32 = 1;
+    /// A method of a guest `ISteamMatchmaking*Response` object (D915):
+    /// `function` is the guest object, `arg` the method's vtable slot,
+    /// `reserved` the [`super::Responder`] (its [`super::Responder::code`]),
+    /// and the `text_len` bytes after the header its arguments:
+    ///
+    /// - a server-list response, every slot: the request (u64) at 0 and
+    ///   the server index or the response code (i32) at 8;
+    /// - the ping response's `ServerResponded`: the 372-byte
+    ///   `gameserveritem_t`, passed to the guest by reference;
+    /// - the players response's `AddPlayerToList`: the score (i32) at 0,
+    ///   the time played (f32 bits) at 4, the name and its NUL at 8;
+    /// - the rules response's `RulesResponded`: the rule and its NUL, then
+    ///   the value and its NUL;
+    /// - every other slot: nothing.
+    pub const RESPONSE: u32 = 2;
+    /// A ping response's `gameserveritem_t`: the same on both sides.
+    pub const SERVER_ITEM: usize = 372;
+}
+
+/// The kind of a guest response object a server-browser method takes
+/// (D915): its vtable is the interface's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Responder {
+    /// `ISteamMatchmakingServerListResponse`: `ServerResponded(HServerListRequest,
+    /// int)`, `ServerFailedToRespond(HServerListRequest, int)`,
+    /// `RefreshComplete(HServerListRequest, EMatchMakingServerResponse)`.
+    List,
+    /// `ISteamMatchmakingPingResponse`: `ServerResponded(gameserveritem_t &)`,
+    /// `ServerFailedToRespond()`.
+    Ping,
+    /// `ISteamMatchmakingPlayersResponse`: `AddPlayerToList(const char *,
+    /// int, float)`, `PlayersFailedToRespond()`, `PlayersRefreshComplete()`.
+    Players,
+    /// `ISteamMatchmakingRulesResponse`: `RulesResponded(const char *, const
+    /// char *)`, `RulesFailedToRespond()`, `RulesRefreshComplete()`.
+    Rules,
+}
+
+impl Responder {
+    /// Its number in a [`ClientCall`]'s `reserved`.
+    pub const fn code(self) -> u32 {
+        match self {
+            Responder::List => 1,
+            Responder::Ping => 2,
+            Responder::Players => 3,
+            Responder::Rules => 4,
+        }
+    }
+
+    pub const fn from_code(code: u32) -> Option<Responder> {
+        match code {
+            1 => Some(Responder::List),
+            2 => Some(Responder::Ping),
+            3 => Some(Responder::Players),
+            4 => Some(Responder::Rules),
+            _ => None,
+        }
+    }
+
+    /// The number of its virtual methods.
+    pub const fn slots(self) -> u32 {
+        match self {
+            Responder::Ping => 2,
+            _ => 3,
+        }
+    }
+
+    /// Whether the client calls the object no more after `slot`: a query's
+    /// answer or its end. A list's object lives until `ReleaseRequest`.
+    pub const fn last(self, slot: u32) -> bool {
+        match self {
+            Responder::List => false,
+            Responder::Ping => true,
+            Responder::Players | Responder::Rules => slot >= 1,
+        }
+    }
 }
 
 nt_types::abi_struct! {
@@ -168,6 +244,17 @@ pub enum Conv {
     /// function that queues each message; the guest's function runs on the
     /// thread that next asks for a callback.
     WarningHook,
+    /// `ISteamMatchmakingServers::ReleaseRequest(hRequest)` (D915):
+    /// forwarded, then the host's response object of the request is freed
+    /// and its queued calls dropped.
+    ReleaseRequest,
+    /// `ISteamMatchmakingServers::CancelServerQuery(hQuery)` (D915): the
+    /// same for a query.
+    CancelQuery,
+    /// `ISteamRemoteStorage::GetLocalFileChange(iFile, pEChangeType,
+    /// pEFilePathType)` (D915): forwarded; a name of the absolute path type
+    /// is a host path, so the method answers NULL (logged once).
+    LocalFileChange,
 }
 
 /// A method's return kind.
@@ -212,7 +299,27 @@ pub enum Arg {
     /// A file name (D788): forwarded only when it is a bare name, without
     /// a drive or a separator; Windows paths are not converted yet.
     Path,
+    /// A C++ `bool` (D915): MSVC sets only the low byte of its register;
+    /// passed as 0 or 1.
+    Bool,
+    /// A `uint8`, passed zero-extended (D915).
+    U8,
+    /// A `uint16`, passed zero-extended (D915).
+    U16,
+    /// A struct of `n` bytes (17 to 64) by value (D915): the guest passes
+    /// the address of a copy (MSVC), System V takes the bytes on the stack
+    /// in eight-byte words, after the integers that fit in registers.
+    Mem(u8),
+    /// A guest response object the client calls back (D915): the client
+    /// gets a host object whose methods queue each call for a guest thread
+    /// (NULL stays NULL).
+    Response(Responder),
 }
+
+/// The ABI value of `ISteamRemoteStorage`'s
+/// `k_ERemoteStorageFilePathType_Absolute`: a name that is a full path
+/// (D915).
+pub const FILE_PATH_ABSOLUTE: u32 = 1;
 
 /// One named slot of an interface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -520,6 +627,56 @@ mod tests {
         assert_eq!(method(utils, 9).unwrap().name, "GetAppID");
         assert_eq!(method(client, 19), None);
         assert_eq!(interface_index(b"SteamUser024"), None);
+    }
+
+    /// D915: the four versions Clair Obscur asks for, at its flat exports'
+    /// slots, and the layouts of their callbacks.
+    #[test]
+    fn the_interfaces_and_callbacks_of_d915() {
+        let at = |v: &[u8], slot| method(interface_index(v).unwrap(), slot).unwrap();
+        let storage = b"STEAMREMOTESTORAGE_INTERFACE_VERSION016";
+        assert_eq!(interface(interface_index(storage).unwrap()).unwrap().slots, 59);
+        assert_eq!(at(storage, 0).name, "FileWrite");
+        assert_eq!(at(storage, 0).args, &[Arg::Str, Arg::Ptr, Arg::Int], "a cloud name is not a path");
+        assert_eq!(at(storage, 54).conv, Conv::Unbridged);
+        assert_eq!(at(storage, 56).conv, Conv::LocalFileChange);
+        assert_eq!(at(storage, 58).name, "EndFileWriteBatch");
+        let mm = b"SteamMatchMaking009";
+        assert_eq!(at(mm, 12).ret, Ret::SretU64);
+        assert_eq!(at(mm, 34).args, &[Arg::Int, Arg::Bool]);
+        assert_eq!(at(mm, 37).name, "SetLinkedLobby");
+        let servers = b"SteamMatchMakingServers002";
+        assert_eq!(at(servers, 0).args[3], Arg::Response(Responder::List));
+        assert_eq!(at(servers, 13).args, &[Arg::Int, Arg::U16, Arg::Response(Responder::Ping)]);
+        assert_eq!(at(servers, 14).args[2], Arg::Response(Responder::Players));
+        assert_eq!(at(servers, 15).args[2], Arg::Response(Responder::Rules));
+        assert_eq!((at(servers, 6).conv, at(servers, 16).conv), (Conv::ReleaseRequest, Conv::CancelQuery));
+        let net = b"SteamNetworking006";
+        assert_eq!(at(net, 8).args, &[Arg::Int, Arg::Mem(20), Arg::U16, Arg::Bool]);
+        assert_eq!(at(net, 21).name, "GetMaxPacketSize");
+        for v in [&storage[..], mm, servers, net] {
+            let i = interface(interface_index(v).unwrap()).unwrap();
+            assert_eq!(i.methods.len(), usize::from(i.slots), "every slot named");
+        }
+        let sizes = |id| callback(id).map(|c| (c.windows_size, c.linux_size, c.same_layout()));
+        assert_eq!(sizes(504), Some((24, 20, false)), "LobbyEnter_t");
+        assert_eq!(sizes(513), Some((16, 12, false)), "LobbyCreated_t");
+        assert_eq!(sizes(507), Some((24, 24, true)), "LobbyChatMsg_t");
+        assert_eq!(sizes(1203), Some((9, 9, true)), "P2PSessionConnectFail_t: a CSteamID is 1-aligned");
+        assert_eq!(sizes(1201), Some((20, 20, true)), "SocketStatusCallback_t");
+        assert_eq!(sizes(1307), Some((280, 272, false)), "RemoteStorageFileShareResult_t");
+        assert_eq!(sizes(1317), Some((296, 288, false)), "RemoteStorageDownloadUGCResult_t");
+        assert_eq!(sizes(1318), Some((9760, 9748, false)), "RemoteStorageGetPublishedFileDetailsResult_t");
+        assert_eq!(sizes(1328), Some((616, 616, true)));
+        assert_eq!(sizes(1332), Some((24, 20, false)), "RemoteStorageFileReadAsyncComplete_t");
+        assert_eq!(sizes(1333), Some((1, 1, true)), "an empty struct");
+        assert_eq!(sizes(336), Some((12, 12, true)), "FriendRichPresenceUpdate_t");
+        for r in [Responder::List, Responder::Ping, Responder::Players, Responder::Rules] {
+            assert_eq!(Responder::from_code(r.code()), Some(r));
+            assert!(r.last(r.slots() - 1) != (r == Responder::List));
+        }
+        assert_eq!(Responder::from_code(0), None);
+        assert!(!Responder::Players.last(0) && Responder::Ping.last(0));
     }
 
     #[test]

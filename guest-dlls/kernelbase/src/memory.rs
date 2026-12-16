@@ -10,7 +10,10 @@ use core::mem::size_of;
 
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of};
-use nt_types::abi::{KuserSharedData, MemoryBasicInformation, MemoryStatus, MemoryStatusEx, SystemBasicInformation};
+use nt_types::abi::{
+    EventBasicInformation, KuserSharedData, MemoryBasicInformation, MemoryStatus, MemoryStatusEx,
+    SystemBasicInformation,
+};
 use nt_types::memory::{
     MEM_COMMIT, MEM_RELEASE, PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY,
     PAGE_READONLY, PAGE_READWRITE, PAGE_WRITECOPY,
@@ -677,6 +680,75 @@ pub extern "system" fn GlobalMemoryStatus(m: u64) {
     field!(m, MemoryStatus.avail_page_file).write(phys);
     field!(m, MemoryStatus.total_virtual).write(virt);
     field!(m, MemoryStatus.avail_virtual).write(virt);
+}
+
+// ------------------------------------------------------------ memory resource notifications (D907)
+
+/// `SYNCHRONIZE | EVENT_QUERY_STATE`: the rights a notification handle has
+/// (inferred: Windows' handle is to a kernel event the caller only waits
+/// on and queries).
+const NOTIFICATION_ACCESS: u32 = 0x0010_0001;
+
+/// Is `kind`'s condition true? The levels are those Windows long
+/// documented for `CreateMemoryResourceNotification` (no longer on its
+/// Learn page, so inferred): low below about 32 MB per 4 GB of memory, at
+/// most 64 MB; high at three times that. minwine's available memory is
+/// all of it (`GlobalMemoryStatusEx`, D58), so it does not change while
+/// the process runs.
+fn memory_condition(kind: u32) -> Option<bool> {
+    const MB: u64 = 1 << 20;
+    let (phys, _) = memory()?;
+    let low = (32 * MB * phys.div_ceil(4 << 30)).clamp(32 * MB, 64 * MB);
+    let available = phys;
+    Some(if kind == 0 { available < low } else { available >= 3 * low })
+}
+
+/// `HANDLE CreateMemoryResourceNotification(MEMORY_RESOURCE_NOTIFICATION_TYPE
+/// NotificationType)` (D907): an event of this process, signaled while the
+/// condition holds, waitable and queryable as Learn's object is. A type
+/// other than `LowMemoryResourceNotification` (0) and
+/// `HighMemoryResourceNotification` (1) is NULL with
+/// `ERROR_INVALID_PARAMETER` (inferred). Windows' object is a system-wide
+/// event; minwine's memory figures are fixed (`memory_condition`), so the
+/// state set at creation is the state for the process's life (`limit
+/// memory-notification`).
+#[unsafe(no_mangle)]
+pub extern "system" fn CreateMemoryResourceNotification(kind: u32) -> u64 {
+    if kind > 1 {
+        fail(err::INVALID_PARAMETER);
+        return 0;
+    }
+    let Some(signaled) = memory_condition(kind) else {
+        fail(err::NOT_ENOUGH_MEMORY);
+        return 0;
+    };
+    let mut h = 0u64;
+    // A notification (manual-reset) event: a wait does not clear it.
+    let s = imports::NtCreateEvent(addr_of(&mut h), NOTIFICATION_ACCESS, 0, 0, signaled as u8);
+    if s != 0 {
+        base::nt_error(s);
+        return 0;
+    }
+    h
+}
+
+/// `BOOL QueryMemoryResourceNotification(HANDLE ResourceNotificationHandle,
+/// PBOOL ResourceState)` (D907): the event's state (`NtQueryEvent`), as
+/// Learn describes; a handle that is not an event fails with the query's
+/// error, a NULL `ResourceState` is `ERROR_INVALID_PARAMETER` (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn QueryMemoryResourceNotification(h: u64, state: u64) -> u32 {
+    if state == 0 {
+        return fail(err::INVALID_PARAMETER);
+    }
+    let mut info = EventBasicInformation::default();
+    let s = imports::NtQueryEvent(h, 0, addr_of(&mut info), size_of::<EventBasicInformation>() as u32, 0);
+    if s != 0 {
+        base::nt_error(s);
+        return FALSE;
+    }
+    GuestPtr::<u32>::new(state).write((info.event_state != 0) as u32);
+    TRUE
 }
 
 // ------------------------------------------------------------ IsBad*Ptr

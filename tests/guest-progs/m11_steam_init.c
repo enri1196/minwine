@@ -41,6 +41,23 @@
 //                                   Windows size, 4)
 //                                   check-file-signature-result: yes|no
 //                                   (not failed, a documented value 0..4)
+//   D915, the four interfaces Clair Obscur needs, read-only:
+//   SteamAPI_SteamRemoteStorage_v016  remote-storage-interface: yes|no
+//   ISteamRemoteStorage_GetFileCount  cloud-file-count: yes|no (not negative)
+//   SteamAPI_SteamMatchmaking_v009    matchmaking-interface: yes|no
+//   ISteamMatchmaking_GetFavoriteGameCount
+//                                   favorite-count: yes|no (not negative)
+//   SteamAPI_SteamNetworking_v006     networking-interface: yes|no
+//   ISteamNetworking_IsP2PPacketAvailable
+//                                   p2p-poll: done
+//   SteamAPI_SteamMatchmakingServers_v002
+//                                   servers-interface: yes|no
+//   ISteamMatchmakingServers_RequestLANServerList, with this program's
+//   ISteamMatchmakingServerListResponse; SteamAPI_RunCallbacks for up to 20
+//   seconds, until the client calls its RefreshComplete for the request on
+//   this thread; then ReleaseRequest:
+//                                   lan-request: yes|no
+//                                   lan-refresh-complete: yes|no
 //   SteamAPI_Shutdown               shutdown: done
 //
 // The callback objects have the shape steam_api64.dll's dispatcher uses
@@ -68,6 +85,34 @@ typedef void (*Hook)(int severity, const char *text);
 typedef void (*SetHook)(void *utils, Hook hook);
 typedef uint64_t (*CheckFileSignature)(void *utils, const char *name);
 typedef void (*RunCallbacks)(void);
+typedef int32_t (*CountOf)(void *self);
+typedef uint8_t (*P2PAvailable)(void *net, uint32_t *size, int channel);
+
+// ISteamMatchmakingServerListResponse, as the game implements it (D915).
+typedef struct ListResponse ListResponse;
+typedef struct {
+    void (*responded)(ListResponse *self, void *request, int server);
+    void (*failed)(ListResponse *self, void *request, int server);
+    void (*complete)(ListResponse *self, void *request, int response);
+} ListResponseVtbl;
+struct ListResponse {
+    const ListResponseVtbl *vtbl;
+    void *request;
+    int completed;
+    DWORD thread;
+};
+static void list_responded(ListResponse *self, void *request, int server) {
+    (void)self, (void)request, (void)server;
+}
+static void list_complete(ListResponse *self, void *request, int response) {
+    (void)response;
+    if (request == self->request && GetCurrentThreadId() == self->thread) {
+        self->completed = 1;
+    }
+}
+static const ListResponseVtbl LIST_VTBL = {list_responded, list_responded, list_complete};
+typedef void *(*RequestLAN)(void *servers, uint32_t app, ListResponse *response);
+typedef void (*ReleaseRequest)(void *servers, void *request);
 
 typedef struct Callback Callback;
 typedef struct {
@@ -238,6 +283,42 @@ int main(int argc, char **argv) {
         printf("check-file-signature-result: %s\n", answered ? "yes" : "no");
         set_hook(utils, NULL);
         bad = bad || !call || !completed || !answered;
+
+        // D915: the four interfaces, read-only.
+        void *storage = ((Accessor)need(api, "SteamAPI_SteamRemoteStorage_v016"))();
+        printf("remote-storage-interface: %s\n", storage ? "yes" : "no");
+        int files = storage ? ((CountOf)need(api, "SteamAPI_ISteamRemoteStorage_GetFileCount"))(storage) : -1;
+        printf("cloud-file-count: %s\n", files >= 0 ? "yes" : "no");
+        void *mm = ((Accessor)need(api, "SteamAPI_SteamMatchmaking_v009"))();
+        printf("matchmaking-interface: %s\n", mm ? "yes" : "no");
+        int favorites = mm ? ((CountOf)need(api, "SteamAPI_ISteamMatchmaking_GetFavoriteGameCount"))(mm) : -1;
+        printf("favorite-count: %s\n", favorites >= 0 ? "yes" : "no");
+        void *net = ((Accessor)need(api, "SteamAPI_SteamNetworking_v006"))();
+        printf("networking-interface: %s\n", net ? "yes" : "no");
+        if (net) {
+            uint32_t size = 0;
+            ((P2PAvailable)need(api, "SteamAPI_ISteamNetworking_IsP2PPacketAvailable"))(net, &size, 0);
+        }
+        printf("p2p-poll: done\n");
+        void *servers = ((Accessor)need(api, "SteamAPI_SteamMatchmakingServers_v002"))();
+        printf("servers-interface: %s\n", servers ? "yes" : "no");
+        static ListResponse lan = {&LIST_VTBL, NULL, 0, 0};
+        lan.thread = GetCurrentThreadId();
+        if (servers) {
+            lan.request = ((RequestLAN)need(api, "SteamAPI_ISteamMatchmakingServers_RequestLANServerList"))(
+                servers, 480, &lan);
+        }
+        printf("lan-request: %s\n", lan.request ? "yes" : "no");
+        for (int i = 0; lan.request && i < 400 && !lan.completed; i++) {
+            run_callbacks();
+            Sleep(50);
+        }
+        printf("lan-refresh-complete: %s\n", lan.completed ? "yes" : "no");
+        if (lan.request) {
+            ((ReleaseRequest)need(api, "SteamAPI_ISteamMatchmakingServers_ReleaseRequest"))(servers, lan.request);
+        }
+        bad = bad || !storage || files < 0 || !mm || favorites < 0 || !net || !servers || !lan.request ||
+              !lan.completed;
     }
     fflush(stdout);
     shutdown();

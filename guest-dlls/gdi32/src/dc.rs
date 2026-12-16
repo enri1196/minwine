@@ -143,6 +143,30 @@ pub extern "system" fn CombineRgn(dst: u64, a: u64, b: u64, mode: i32) -> i32 {
     dc(d::COMBINE, &[dst, a, b, s(mode)]) as i32
 }
 
+/// `BOOL PtInRegion(HRGN hrgn, int x, int y)` (D905): whether the region
+/// holds the pixel at `x`, `y`, asked as the region's intersection with
+/// that pixel's one-pixel rectangle (a region's right and bottom edges are
+/// outside it, as CombineRgn has them). A handle that is no region is
+/// FALSE. The last error is left as it was, whatever the answer
+/// (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn PtInRegion(hrgn: u64, x: i32, y: i32) -> u32 {
+    let (Some(r), Some(b)) = (x.checked_add(1), y.checked_add(1)) else { return 0 };
+    let saved = ptr::last_error();
+    let pixel = crate::CreateRectRgn(x, y, r, b);
+    let inside = pixel != 0 && matches!(CombineRgn(pixel, hrgn, pixel, RGN_AND), SIMPLEREGION | COMPLEXREGION);
+    if pixel != 0 {
+        crate::DeleteObject(pixel);
+    }
+    ptr::set_last_error(saved);
+    u32::from(inside)
+}
+
+/// CombineRgn's RGN_AND and its answers SIMPLEREGION and COMPLEXREGION.
+const RGN_AND: i32 = 1;
+const SIMPLEREGION: i32 = 2;
+const COMPLEXREGION: i32 = 3;
+
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateRectRgnIndirect(r: u64) -> u64 {
     let [l, t, rr, b] = rect(r);

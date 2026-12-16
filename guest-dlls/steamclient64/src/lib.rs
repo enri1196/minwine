@@ -19,9 +19,10 @@
 //!   are generated logging thunks (`api/steam/interfaces.txt`).
 //! - Callbacks (D788): `Steam_BGetCallback`, `Steam_FreeLastCallback` and
 //!   `Steam_GetAPICallResult` are forwarded; the host converts each struct
-//!   to the Windows layout by callback id. Before it asks for a callback,
-//!   `Steam_BGetCallback` runs the client-to-guest calls the host queued
-//!   (the warning hooks) on its own thread.
+//!   to the Windows layout by callback id. Before and after it asks for a
+//!   callback, `Steam_BGetCallback` runs the client-to-guest calls the host
+//!   queued (the warning hooks, and the server browser's calls on the
+//!   game's response objects, D915) on its own thread.
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -33,11 +34,13 @@ mod thunks;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use guest_common::log::{self, Once};
-use guest_common::ptr;
+use guest_common::ptr::{self, GuestFn, GuestPtr};
 use nt_types::abi::Plain;
 use nt_types::abi::{BuffPtr, IoStatusBlock, ObjectAttributes, UnicodeString};
 use nt_types::{NtStatus, RawCall, Sysno};
-use steam_abi::{self as st, BLOCK_SIZE, BLOCK_SLOTS, ClientCall, EXTENSION_ID, ExportKind, client_call, object, op};
+use steam_abi::{
+    self as st, BLOCK_SIZE, BLOCK_SLOTS, ClientCall, EXTENSION_ID, ExportKind, Responder, client_call, object, op,
+};
 
 guest_common::dll_entry!();
 
@@ -409,23 +412,78 @@ pub extern "system" fn Steam_ReleaseThreadLocalMemory(thread_exit: u32) {
 
 // ------------------------------------------------------------- callbacks
 
+/// A queued call's buffer: 8-byte aligned, so that a `gameserveritem_t`
+/// after the header is aligned for the guest's reference (D915).
+#[repr(C, align(8))]
+struct CallBuf([u8; client_call::HEADER + client_call::MAX_TEXT + 1]);
+
 /// Run the client-to-guest calls the host queued, oldest first, on this
-/// thread (D788).
+/// thread (D788, D915).
 fn run_client_calls() {
-    let mut buf = [0u8; client_call::HEADER + client_call::MAX_TEXT + 1];
-    // A bound, so that a hook that makes the client warn again cannot keep
-    // this thread here.
-    for _ in 0..64 {
+    let mut buf = CallBuf([0u8; client_call::HEADER + client_call::MAX_TEXT + 1]);
+    // A bound, so that a hook that makes the client warn again, or a
+    // response that makes it answer again, cannot keep this thread here.
+    for _ in 0..256 {
         let addr = ptr::addr_of(&mut buf);
-        match call(op::NEXT_CLIENT_CALL, &[addr, buf.len() as u64]) {
+        match call(op::NEXT_CLIENT_CALL, &[addr, buf.0.len() as u64]) {
             Ok(1) => {}
             _ => return,
         }
-        let Some(c) = ClientCall::read_from(&buf) else { return };
+        let Some(c) = ClientCall::read_from(&buf.0) else { return };
+        let data = addr + client_call::HEADER as u64;
         if c.kind == client_call::WARNING_HOOK && c.function != 0 {
             // `void __cdecl hook(int nSeverity, const char *pchDebugText)`.
-            ptr::call2(c.function, c.arg as i64 as u64, addr + client_call::HEADER as u64);
+            ptr::call2(c.function, c.arg as i64 as u64, data);
+        } else if c.kind == client_call::RESPONSE && c.function != 0 {
+            let n = (c.text_len as usize).min(client_call::MAX_TEXT);
+            respond(c, data, &buf.0[client_call::HEADER..client_call::HEADER + n]);
         }
+    }
+}
+
+/// Call the method a response call names on the guest's response object
+/// (D915): `c.function` is the object, `c.arg` the slot, `c.reserved` its
+/// kind; `payload` (at `data`) the arguments as `client_call::RESPONSE`
+/// lays them out.
+fn respond(c: ClientCall, data: u64, payload: &[u8]) {
+    let Some(kind) = Responder::from_code(c.reserved) else { return };
+    let slot = c.arg as u32;
+    if slot >= kind.slots() {
+        return;
+    }
+    let this = c.function;
+    // The object's vtable, then the method's word in it.
+    let f = GuestPtr::<u64>::new(ptr::read_u64(this)).add(slot as usize).read();
+    let word = |at: usize| payload.get(at..at + 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    match (kind, slot) {
+        (Responder::List, _) => {
+            // `(HServerListRequest, int)`: the server or the response code.
+            let mut request = [0u8; 8];
+            if let Some(b) = payload.get(..8) {
+                request.copy_from_slice(b);
+            }
+            GuestFn::<extern "system" fn(u64, u64, i32)>::new(f).call((
+                this,
+                u64::from_le_bytes(request),
+                word(8) as i32,
+            ));
+        }
+        // `ServerResponded(gameserveritem_t &server)`.
+        (Responder::Ping, 0) => GuestFn::<extern "system" fn(u64, u64)>::new(f).call((this, data)),
+        // `AddPlayerToList(const char *pchName, int nScore, float flTimePlayed)`.
+        (Responder::Players, 0) => GuestFn::<extern "system" fn(u64, u64, i32, f32)>::new(f).call((
+            this,
+            data + 8,
+            word(0) as i32,
+            f32::from_bits(word(4)),
+        )),
+        // `RulesResponded(const char *pchRule, const char *pchValue)`.
+        (Responder::Rules, 0) => {
+            let rule = payload.iter().position(|&b| b == 0).unwrap_or(payload.len());
+            GuestFn::<extern "system" fn(u64, u64, u64)>::new(f).call((this, data, data + rule as u64 + 1));
+        }
+        // The failed and completed methods take nothing.
+        _ => GuestFn::<extern "system" fn(u64)>::new(f).call((this,)),
     }
 }
 
@@ -438,7 +496,11 @@ pub extern "system" fn Steam_BGetCallback(pipe: u32, msg: u64, _unused: u64) -> 
         return 0;
     }
     run_client_calls();
-    call(op::BGET_CALLBACK, &[u64::from(pipe), msg]).map_or(0, |v| u32::from(v != 0))
+    let got = call(op::BGET_CALLBACK, &[u64::from(pipe), msg]).map_or(0, |v| u32::from(v != 0));
+    // What the client queued while it was asked (a server browser's answers,
+    // D915) runs now, not a frame later.
+    run_client_calls();
+    got
 }
 
 /// `bool Steam_FreeLastCallback(HSteamPipe hSteamPipe)`.

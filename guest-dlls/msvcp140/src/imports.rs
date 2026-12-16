@@ -23,6 +23,12 @@ guest_common::imports! { "minwine_ntdll", raw_ntdll;
     fn RtlGetSystemTimePrecise() -> i64;
     fn NtYieldExecution() -> u32;
     fn NtDelayExecution(alertable: u8, interval: u64) -> u32;
+    // D906: exception_ptr's image bases and rethrow, `_Execute_once`,
+    // `_XGetLastError`.
+    fn RtlPcToFileHeader(pc: u64, base: u64) -> u64;
+    fn RtlRaiseException(record: u64) -> ();
+    fn RtlRunOnceExecuteOnce(once: u64, init: u64, param: u64, context: u64) -> u32;
+    fn RtlGetLastWin32Error() -> u32;
 }
 
 // ucrtbase's are `extern "C"`, which is the same convention on x64.
@@ -56,6 +62,31 @@ guest_common::imports! { "minwine_ucrtbase", raw_ucrtbase;
     fn __pctype_func() -> u64;
     fn rand_s(value: u64) -> i32;
     fn strftime(buffer: u64, max: u64, format: u64, tm: u64) -> u64;
+    // D906: locale building, `_Getcoll` and `_Getctype`.
+    fn realloc(ptr: u64, size: u64) -> u64;
+    fn ___lc_collate_cp_func() -> u32;
+    fn _wcsdup(s: u64) -> u64;
+    // D911: `_Thrd_start`, and `exp` and `sinh` for the `xmath` helpers.
+    fn _beginthreadex(security: u64, stack: u32, start: u64, arg: u64, flags: u32, id: u64) -> u64;
+    fn exp(x: f64) -> f64;
+    fn sinh(x: f64) -> f64;
+}
+
+// D906: `system_category().message()`, and `_Strcoll` and `_Strxfrm` of a
+// named locale.
+guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
+    fn FormatMessageA(flags: u32, source: u64, id: u32, lang: u32, buffer: u64, size: u32, args: u64) -> u32;
+    fn LocaleNameToLCID(name: u64, flags: u32) -> u32;
+    fn CompareStringA(lcid: u32, flags: u32, s1: u64, n1: i32, s2: u64, n2: i32) -> i32;
+    fn LCMapStringA(lcid: u32, flags: u32, src: u64, n: i32, dst: u64, cap: i32) -> i32;
+    // D911: the Concurrency runtime's chores on the thread pool, and
+    // `_Thrd_hardware_concurrency`.
+    fn CreateThreadpoolWork(callback: u64, context: u64, env: u64) -> u64;
+    fn SubmitThreadpoolWork(work: u64) -> ();
+    fn CloseThreadpoolWork(work: u64) -> ();
+    fn GetModuleHandleExW(flags: u32, name: u64, module: u64) -> u32;
+    fn FreeLibraryWhenCallbackReturns(instance: u64, module: u64) -> ();
+    fn GetLogicalProcessorInformationEx(relation: u32, buffer: u64, length: u64) -> u32;
 }
 
 guest_common::imports! { "minwine_vcruntime140", raw_vcruntime140;
@@ -64,4 +95,8 @@ guest_common::imports! { "minwine_vcruntime140", raw_vcruntime140;
     fn __std_exception_destroy(data: u64) -> ();
     // D796: `std::uncaught_exception`.
     fn __uncaught_exception() -> u8;
+    // D906: `current_exception`, and the pure virtual slots of
+    // `_Facet_base`'s vftable.
+    fn __current_exception() -> u64;
+    fn _purecall() -> ();
 }

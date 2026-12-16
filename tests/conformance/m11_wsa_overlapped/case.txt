@@ -1,0 +1,12 @@
+# M11, D914, self-checking (tests/guest-progs/m11_wsa_overlapped.c):
+# ws2_32's WSARecv, WSASend and WSAGetOverlappedResult on a loopback TCP
+# pair. Scatter/gather, MSG_PEEK, WSAEINVAL for no buffers, MSG_PARTIAL
+# refused on a send, WSAEWOULDBLOCK on a non-blocking socket; overlapped
+# calls with an event (WSA_IO_PENDING, WSA_IO_INCOMPLETE, completion),
+# an immediate completion, a completion routine run in an alertable wait,
+# an overlapped send, and closesocket ending a pending receive. Learn's
+# rules; D914's inferred answers print as observe lines. No goldens: no
+# native run yet.
+exe = m11_wsa_overlapped.exe
+since = M11
+oracle = no

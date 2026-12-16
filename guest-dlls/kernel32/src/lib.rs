@@ -296,3 +296,22 @@ pub extern "system" fn GetNumaProcessorNode(processor: u8, node: u64) -> u32 {
     guest_common::ptr::GuestPtr::<u8>::new(node).write(if ok != 0 { ex as u8 } else { 0xFF });
     ok
 }
+
+/// `DWORD GetMaximumProcessorCount(WORD GroupNumber)` (D909), kernel32's
+/// own as on Windows (native run 49113584341: code, no jump): the most
+/// logical processors the group can have. minwine has one group and no
+/// processors added while it runs, so the most is the active count
+/// (inferred: Windows counts the processors that could be hot-added too).
+/// `ALL_PROCESSOR_GROUPS` is every group's; another group than 0 is 0 with
+/// `ERROR_INVALID_PARAMETER`, as `GetActiveProcessorCount`'s (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetMaximumProcessorCount(group: u32) -> u32 {
+    imports::GetActiveProcessorCount(group & 0xffff)
+}
+
+/// `WORD GetMaximumProcessorGroupCount(void)` (D909), kernel32's own as on
+/// Windows (run 49113584341): minwine has one processor group (D179).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetMaximumProcessorGroupCount() -> u16 {
+    1
+}

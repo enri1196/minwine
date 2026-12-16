@@ -9,7 +9,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use crate::{HookCall, Host, Out, RawCallback};
+use crate::{HookCall, Host, Out, RawCallback, ResponseCall};
 
 /// The loaded client library, for the process's life.
 static CLIENT: OnceLock<steam_sys::Client> = OnceLock::new();
@@ -119,5 +119,22 @@ impl Host for SysHost {
 
     fn client_running(&self) -> bool {
         std::env::var_os("HOME").is_some_and(|home| crate::discover(&PathBuf::from(home)).is_some())
+    }
+
+    fn new_responder(&self, kind: steam_abi::Responder, guest: u64) -> Option<(u64, u64)> {
+        steam_sys::new_responder(kind.code(), guest)
+    }
+
+    fn release_responder(&self, id: u64) {
+        steam_sys::release_responder(id);
+    }
+
+    fn next_response_call(&self) -> (Option<ResponseCall>, u64) {
+        let (call, dropped) = steam_sys::next_response_call();
+        let call = call.and_then(|c| {
+            let kind = steam_abi::Responder::from_code(c.kind)?;
+            Some(ResponseCall { kind, slot: c.slot, guest: c.guest, payload: c.payload })
+        });
+        (call, dropped)
     }
 }

@@ -11,7 +11,10 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of, write_u32, write_u64};
-use nt_types::abi::{ClientId, ProcessorNumber, PsAttribute, PsAttributeList, Teb, ThreadBasicInformation};
+use nt_types::abi::{
+    ClientId, GroupAffinity, KernelUserTimes, ProcessorNumber, PsAttribute, PsAttributeList, Teb,
+    ThreadBasicInformation,
+};
 use nt_types::sync::thread as th;
 use nt_types::{Handle, NtStatus};
 
@@ -421,6 +424,72 @@ pub extern "system" fn SetThreadIdealProcessor(h: u64, n: u32) -> u32 {
         return u32::MAX;
     }
     s
+}
+
+/// `BOOL SetThreadGroupAffinity(HANDLE hThread, const GROUP_AFFINITY
+/// *GroupAffinity, PGROUP_AFFINITY PreviousGroupAffinity)` (D907): minwine
+/// has one processor group, so the group must be 0 and the reserved words
+/// zero (`ERROR_INVALID_PARAMETER`, inferred); the mask is set as
+/// `SetThreadAffinityMask` sets it (recorded, not applied, D75). The
+/// previous affinity is read first, with the thread's query right
+/// (inferred order); a NULL `GroupAffinity` is `ERROR_NOACCESS` (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn SetThreadGroupAffinity(h: u64, affinity: u64, previous: u64) -> u32 {
+    if affinity == 0 {
+        return fail(err::NOACCESS);
+    }
+    let old = if previous != 0 {
+        match basic(h) {
+            Ok(info) => Some(info.affinity_mask),
+            Err(_) => return FALSE,
+        }
+    } else {
+        None
+    };
+    let a = GuestPtr::<GroupAffinity>::new(affinity);
+    let reserved = field!(a, GroupAffinity.reserved0).read()
+        | field!(a, GroupAffinity.reserved1).read()
+        | field!(a, GroupAffinity.reserved2).read();
+    if field!(a, GroupAffinity.group).read() != 0 || reserved != 0 {
+        return fail(err::INVALID_PARAMETER);
+    }
+    let mut m = field!(a, GroupAffinity.mask).read();
+    let s = imports::NtSetInformationThread(h, th::AFFINITY_MASK, addr_of(&mut m), 8);
+    if s != 0 {
+        base::nt_error(s);
+        return FALSE;
+    }
+    if let Some(mask) = old {
+        // Field by field: the previous group 0 and its mask.
+        let p = GuestPtr::<GroupAffinity>::new(previous);
+        field!(p, GroupAffinity.mask).write(mask);
+        field!(p, GroupAffinity.group).write(0);
+        field!(p, GroupAffinity.reserved0).write(0);
+        field!(p, GroupAffinity.reserved1).write(0);
+        field!(p, GroupAffinity.reserved2).write(0);
+    }
+    TRUE
+}
+
+/// `BOOL GetThreadTimes(HANDLE hThread, LPFILETIME lpCreationTime,
+/// LPFILETIME lpExitTime, LPFILETIME lpKernelTime, LPFILETIME lpUserTime)`
+/// (D907): `ThreadTimes`, as `GetProcessTimes` reads `ProcessTimes`; the
+/// exit time is 0 while the thread runs.
+#[unsafe(no_mangle)]
+pub extern "system" fn GetThreadTimes(h: u64, create: u64, exit: u64, kernel: u64, user: u64) -> u32 {
+    let mut t = KernelUserTimes::default();
+    let size = size_of::<KernelUserTimes>() as u32;
+    let s = imports::NtQueryInformationThread(h, th::TIMES, addr_of(&mut t), size, 0);
+    if s != 0 {
+        base::nt_error(s);
+        return FALSE;
+    }
+    for (out, v) in
+        [create, exit, kernel, user].into_iter().zip([t.create_time, t.exit_time, t.kernel_time, t.user_time])
+    {
+        write_u64(out, v as u64);
+    }
+    TRUE
 }
 
 /// Group 0, processor `n`, into the `PROCESSOR_NUMBER` at `at` (if any),

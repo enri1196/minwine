@@ -365,9 +365,17 @@ pub extern "system" fn NtQueryVirtualMemory(
 
 /// `NTSTATUS LdrLoadDll(PWSTR DllPath, PULONG DllCharacteristics,
 /// PUNICODE_STRING DllName, PVOID *DllHandle)`: a `Local` call into the
-/// runtime's loader (D46).
+/// runtime's loader (D46). Without a `DllPath`, the DLL directory of
+/// `SetDllDirectory` goes as the search path string (D908).
 #[unsafe(no_mangle)]
 pub extern "system" fn LdrLoadDll(path: u64, characteristics: u64, name: u64, handle: u64) -> u32 {
+    if path == 0 {
+        match crate::dlldir::search_path() {
+            Ok(Some(dirs)) => return call(Sysno::LdrLoadDll, &[dirs.as_ptr() as u64, characteristics, name, handle]),
+            Ok(None) => {}
+            Err(s) => return s.to_raw(),
+        }
+    }
     call(Sysno::LdrLoadDll, &[path, characteristics, name, handle])
 }
 
@@ -611,6 +619,55 @@ pub extern "system" fn NtOpenJobObject(job: u64, access: u32, attributes: u64) -
 #[unsafe(no_mangle)]
 pub extern "system" fn NtAssignProcessToJobObject(job: u64, process: u64) -> u32 {
     call(Sysno::NtAssignProcessToJobObject, &[job, process])
+}
+
+/// `NTSTATUS NtIsProcessInJob(HANDLE ProcessHandle, HANDLE JobHandle)`
+/// (D907): `STATUS_PROCESS_IN_JOB` or `STATUS_PROCESS_NOT_IN_JOB`.
+#[unsafe(no_mangle)]
+pub extern "system" fn NtIsProcessInJob(process: u64, job: u64) -> u32 {
+    call(Sysno::NtIsProcessInJob, &[process, job])
+}
+
+/// `NTSTATUS NtOpenThreadToken(HANDLE ThreadHandle, ACCESS_MASK
+/// DesiredAccess, BOOLEAN OpenAsSelf, PHANDLE TokenHandle)` (D909).
+#[unsafe(no_mangle)]
+pub extern "system" fn NtOpenThreadToken(thread: u64, access: u32, as_self: u8, token: u64) -> u32 {
+    call(Sysno::NtOpenThreadToken, &[thread, access as u64, as_self as u64, token])
+}
+
+/// `NTSTATUS NtOpenThreadTokenEx(HANDLE ThreadHandle, ACCESS_MASK
+/// DesiredAccess, BOOLEAN OpenAsSelf, ULONG HandleAttributes, PHANDLE
+/// TokenHandle)` (D909).
+#[unsafe(no_mangle)]
+pub extern "system" fn NtOpenThreadTokenEx(thread: u64, access: u32, as_self: u8, attributes: u32, token: u64) -> u32 {
+    call(Sysno::NtOpenThreadTokenEx, &[thread, access as u64, as_self as u64, attributes as u64, token])
+}
+
+/// `NTSTATUS NtImpersonateThread(HANDLE ServerThreadHandle, HANDLE
+/// ClientThreadHandle, PSECURITY_QUALITY_OF_SERVICE SecurityQos)` (D909).
+#[unsafe(no_mangle)]
+pub extern "system" fn NtImpersonateThread(server: u64, client: u64, qos: u64) -> u32 {
+    call(Sysno::NtImpersonateThread, &[server, client, qos])
+}
+
+/// `NTSTATUS NtAccessCheck(PSECURITY_DESCRIPTOR SecurityDescriptor, HANDLE
+/// ClientToken, ACCESS_MASK DesiredAccess, PGENERIC_MAPPING GenericMapping,
+/// PPRIVILEGE_SET PrivilegeSet, PULONG PrivilegeSetLength, PACCESS_MASK
+/// GrantedAccess, PNTSTATUS AccessStatus)` (D909).
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn NtAccessCheck(
+    sd: u64,
+    token: u64,
+    desired: u32,
+    mapping: u64,
+    privileges: u64,
+    privileges_length: u64,
+    granted: u64,
+    status: u64,
+) -> u32 {
+    let args = [sd, token, desired as u64, mapping, privileges, privileges_length, granted, status];
+    call(Sysno::NtAccessCheck, &args)
 }
 
 /// `NTSTATUS NtSetInformationJobObject(HANDLE JobHandle,

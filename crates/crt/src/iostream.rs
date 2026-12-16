@@ -338,6 +338,123 @@ impl FloatField {
     }
 }
 
+/// `num_put::do_put` for a `const void *`: `%p`, 16 upper-case hex digits
+/// with no prefix on x64, padded as stage 3 says.
+pub fn put_ptr(f: &Field, p: u64, out: &mut impl Sink) -> bool {
+    let table = b"0123456789ABCDEF";
+    let mut digits = [0u8; 16];
+    for (i, d) in digits.iter_mut().enumerate() {
+        *d = table[((p >> (60 - 4 * i)) & 0xF) as usize];
+    }
+    padded(f, out, &[], digits.len(), |emit, _| emit(&digits))
+}
+
+/// Characters an integer field may hold before it is converted; a longer
+/// field is a conversion failure (inferred, as [`FLOAT_FIELD_MAX`]).
+pub const INT_FIELD_MAX: usize = 64;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum I {
+    Start,
+    Sign,
+    /// A leading `0`.
+    Zero,
+    /// `0x` or `0X`.
+    X,
+    Digits,
+}
+
+/// Stage 2 of `num_get::do_get` for an integer ([facet.num.get.virtuals]):
+/// a sign, then the digits of the stream's `basefield` (with `0x` for
+/// `hex`); with no `basefield`, the C rules of `%i` (`0x` hexadecimal, a
+/// leading `0` octal). The first character refused stays in the stream.
+#[derive(Clone, Debug)]
+pub struct IntField {
+    buf: [u8; INT_FIELD_MAX],
+    len: usize,
+    too_long: bool,
+    /// 0 (any), 8, 10 or 16, from `basefield`.
+    base: u32,
+    /// The base the digits are read in, once known.
+    eff: u32,
+    s: I,
+}
+
+/// The value stage 3 stores (its bits; signed values sign-extended), and
+/// whether `failbit` is set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IntParsed {
+    pub value: u64,
+    pub fail: bool,
+}
+
+impl IntField {
+    /// A field read under the stream's format flags.
+    pub fn new(flags: i32) -> IntField {
+        let base = match flags & BASEFIELD {
+            OCT => 8,
+            HEX => 16,
+            0 => 0,
+            _ => 10,
+        };
+        IntField {
+            buf: [0; INT_FIELD_MAX],
+            len: 0,
+            too_long: false,
+            base,
+            eff: if base == 0 { 10 } else { base },
+            s: I::Start,
+        }
+    }
+
+    fn digit(c: u8, base: u32) -> bool {
+        (c as char).is_digit(base)
+    }
+
+    /// Take `c` into the field if it continues it.
+    pub fn accept(&mut self, c: u8) -> bool {
+        let next = match (self.s, c) {
+            (I::Start, b'+' | b'-') => I::Sign,
+            (I::Start | I::Sign, b'0') => {
+                if self.base == 0 {
+                    self.eff = 8;
+                }
+                I::Zero
+            }
+            (I::Start | I::Sign, _) if Self::digit(c, self.eff) => I::Digits,
+            (I::Zero, b'x' | b'X') if self.base == 0 || self.base == 16 => {
+                self.eff = 16;
+                I::X
+            }
+            (I::Zero | I::X | I::Digits, _) if Self::digit(c, self.eff) => I::Digits,
+            _ => return false,
+        };
+        self.s = next;
+        if self.len < INT_FIELD_MAX {
+            self.buf[self.len] = c;
+            self.len += 1;
+        } else {
+            self.too_long = true;
+        }
+        true
+    }
+
+    /// Stage 3 as `strtoll` (`signed`) or `strtoull` of `bits` bits (32 or
+    /// 64): zero and `failbit` unless the whole field converts; a value out
+    /// of range saturates with `failbit`; a negated unsigned value wraps,
+    /// as `strtoull` does.
+    pub fn finish(&self, signed: bool, bits: u32) -> IntParsed {
+        if !matches!(self.s, I::Zero | I::Digits) || self.too_long {
+            return IntParsed { value: 0, fail: true };
+        }
+        let r = strto::int(|i| if i < self.len { u32::from(self.buf[i]) } else { 0 }, self.eff, signed, bits);
+        if r.end != self.len {
+            return IntParsed { value: 0, fail: true };
+        }
+        IntParsed { value: r.value, fail: r.overflow }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -487,6 +604,51 @@ mod tests {
         let (p, _) = parse("1e999");
         assert!(p.fail && p.value == f64::INFINITY);
         assert!(is_space(b'\x0b') && is_space(b' ') && !is_space(b'x'));
+    }
+
+    fn iparse(flags: i32, s: &str, signed: bool, bits: u32) -> (IntParsed, usize) {
+        let mut f = IntField::new(flags);
+        let mut n = 0;
+        for &c in s.as_bytes() {
+            if !f.accept(c) {
+                break;
+            }
+            n += 1;
+        }
+        (f.finish(signed, bits), n)
+    }
+
+    #[test]
+    fn an_integer_field_follows_basefield() {
+        let ok = |value: u64| IntParsed { value, fail: false };
+        assert_eq!(iparse(DEC, "-42 ", true, 32), (ok((-42i64) as u64), 3));
+        assert_eq!(iparse(DEC, "+7x", true, 64), (ok(7), 2));
+        assert_eq!(iparse(DEC, "0x10", true, 64), (ok(0), 1));
+        assert_eq!(iparse(HEX, "0x1Fg", false, 64), (ok(31), 4));
+        assert_eq!(iparse(HEX, "ff", false, 64), (ok(255), 2));
+        assert_eq!(iparse(OCT, "0178", false, 64), (ok(15), 3));
+        // No basefield: the C rules of %i.
+        assert_eq!(iparse(0, "0x1a", true, 64), (ok(26), 4));
+        assert_eq!(iparse(0, "017", true, 64), (ok(15), 3));
+        assert_eq!(iparse(0, "19", true, 64), (ok(19), 2));
+        // Nothing, a lone sign or a bare 0x converts to nothing.
+        assert_eq!(iparse(DEC, "", true, 64), (IntParsed { value: 0, fail: true }, 0));
+        assert_eq!(iparse(DEC, "-", true, 64), (IntParsed { value: 0, fail: true }, 1));
+        assert_eq!(iparse(HEX, "0x", true, 64), (IntParsed { value: 0, fail: true }, 2));
+        // Out of range saturates with failbit; a negated unsigned wraps.
+        assert_eq!(iparse(DEC, "99999999999", true, 32).0, IntParsed { value: i32::MAX as u64, fail: true });
+        assert_eq!(iparse(DEC, "99999999999999999999", false, 64).0, IntParsed { value: u64::MAX, fail: true });
+        assert_eq!(iparse(DEC, "-1", false, 64).0, ok(u64::MAX));
+    }
+
+    #[test]
+    fn pointers_are_sixteen_hex_digits() {
+        let mut b = Buf::new();
+        assert!(put_ptr(&field(DEC), 0xABC, &mut b));
+        assert_eq!(b.text(), "0000000000000ABC");
+        let mut b = Buf::new();
+        assert!(put_ptr(&Field { flags: LEFT, width: 18, precision: 6, fill: b'_' }, 1, &mut b));
+        assert_eq!(b.text(), "0000000000000001__");
     }
 
     #[test]

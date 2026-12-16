@@ -4,7 +4,7 @@
 
 use core::mem::offset_of;
 
-use crt::iostream::{self, FloatField};
+use crt::iostream::{self, FloatField, IntField, IntParsed};
 use guest_common::field;
 use guest_common::ptr::{GuestPtr, write_u64};
 
@@ -344,4 +344,256 @@ pub extern "C" fn tellg(this: u64, ret: u64) -> u64 {
     }
     sentry_end(this);
     ret
+}
+
+// ------------------------------------------------------------ D906
+
+/// Stage 2 and 3 of the classic `num_get` for an integer
+/// ([facet.num.get.virtuals]) after the sentry: the field's characters
+/// taken from the buffer, `eofbit` if the input ended, the value
+/// (`strtoll` or `strtoull` of `bits` bits) and whether it failed.
+fn get_int(this: u64, signed: bool, bits: u32, state: &mut i32) -> Option<IntParsed> {
+    let ios = vbase(this);
+    if !sentry(this, false) {
+        return None;
+    }
+    let sb = ios::rdbuf_of(ios);
+    let mut field = IntField::new(ios::flags_of(ios));
+    let mut c = streambuf::sgetc(sb);
+    while c != EOF && field.accept(c as u8) {
+        c = streambuf::snextc(sb);
+    }
+    if c == EOF {
+        *state |= EOFBIT;
+    }
+    Some(field.finish(signed, bits))
+}
+
+/// An arithmetic extractor ([istream.formatted.arithmetic]): `get`, then
+/// `store` writes the value and says whether it failed; the state last.
+fn extract_int(this: u64, signed: bool, bits: u32, store: impl FnOnce(IntParsed) -> bool) -> u64 {
+    let ios = vbase(this);
+    let mut state = 0;
+    if let Some(p) = get_int(this, signed, bits, &mut state)
+        && store(p)
+    {
+        state |= FAILBIT;
+    }
+    sentry_end(this);
+    ios::setstate(ios, state, false);
+    this
+}
+
+/// `operator>>(short &)`: a `long`, then `failbit` and `SHRT_MIN` or
+/// `SHRT_MAX` outside `short`'s range.
+#[unsafe(export_name = "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAF@Z")]
+pub extern "C" fn extract_short(this: u64, val: u64) -> u64 {
+    extract_int(this, true, 32, |p| {
+        let v = i64::from(p.value as u32 as i32);
+        let c = v.clamp(i64::from(i16::MIN), i64::from(i16::MAX));
+        GuestPtr::<u16>::new(val).write(c as i16 as u16);
+        p.fail || c != v
+    })
+}
+
+/// `operator>>(unsigned short &)`: `num_get`'s `unsigned short`, as
+/// `strtoul`, then `failbit` and `USHRT_MAX` above its range (inferred).
+#[unsafe(export_name = "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAG@Z")]
+pub extern "C" fn extract_ushort(this: u64, val: u64) -> u64 {
+    extract_int(this, false, 32, |p| {
+        let big = p.value > u64::from(u16::MAX);
+        GuestPtr::<u16>::new(val).write(if big { u16::MAX } else { p.value as u16 });
+        p.fail || big
+    })
+}
+
+/// `operator>>(int &)`: a `long`, 32 bits on Windows.
+#[unsafe(export_name = "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAH@Z")]
+pub extern "C" fn extract_int32(this: u64, val: u64) -> u64 {
+    extract_int(this, true, 32, |p| {
+        GuestPtr::<u32>::new(val).write(p.value as u32);
+        p.fail
+    })
+}
+
+/// `operator>>(unsigned int &)`.
+#[unsafe(export_name = "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAI@Z")]
+pub extern "C" fn extract_uint(this: u64, val: u64) -> u64 {
+    extract_int(this, false, 32, |p| {
+        GuestPtr::<u32>::new(val).write(p.value as u32);
+        p.fail
+    })
+}
+
+/// `operator>>(unsigned long long &)`.
+#[unsafe(export_name = "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEA_K@Z")]
+pub extern "C" fn extract_u64(this: u64, val: u64) -> u64 {
+    extract_int(this, false, 64, |p| {
+        write_u64(val, p.value);
+        p.fail
+    })
+}
+
+/// `operator>>(float &)`: the `double` field's value narrowed, as `strtof`
+/// gives it; `failbit` also when a finite value overflows `float`.
+#[unsafe(export_name = "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEAM@Z")]
+pub extern "C" fn extract_float(this: u64, val: u64) -> u64 {
+    let ios = vbase(this);
+    let mut state = 0;
+    if sentry(this, false) {
+        let sb = ios::rdbuf_of(ios);
+        let mut field = FloatField::new();
+        let mut c = streambuf::sgetc(sb);
+        while c != EOF && field.accept(c as u8) {
+            c = streambuf::snextc(sb);
+        }
+        if c == EOF {
+            state |= EOFBIT;
+        }
+        let p = field.finish();
+        let f = p.value as f32;
+        GuestPtr::<u32>::new(val).write(f.to_bits());
+        if p.fail || (p.value.is_finite() && f.is_infinite()) {
+            state |= FAILBIT;
+        }
+    }
+    sentry_end(this);
+    ios::setstate(ios, state, false);
+    this
+}
+
+/// `operator>>(bool &)` ([facet.num.get.virtuals]): with `boolalpha` the
+/// classic `numpunct`'s `true` or `false`, matched a character at a time;
+/// otherwise a `long`, 0 `false`, 1 `true`, any other value `true` with
+/// `failbit`. No match stores `false` with `failbit`.
+#[unsafe(export_name = "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@AEA_N@Z")]
+pub extern "C" fn extract_bool(this: u64, val: u64) -> u64 {
+    let ios = vbase(this);
+    if ios::flags_of(ios) & iostream::flags::BOOLALPHA == 0 {
+        return extract_int(this, true, 32, |p| {
+            let v = p.value as u32 as i32;
+            guest_common::ptr::write_u8(val, u8::from(!p.fail && v != 0));
+            p.fail || (v != 0 && v != 1)
+        });
+    }
+    let mut state = 0;
+    if sentry(this, false) {
+        let sb = ios::rdbuf_of(ios);
+        const NAMES: [&[u8]; 2] = [b"false", b"true"];
+        let mut alive = [true, true];
+        let mut k = 0;
+        let mut found = None;
+        let mut c = streambuf::sgetc(sb);
+        loop {
+            if c == EOF {
+                state |= EOFBIT;
+                break;
+            }
+            let mut any = false;
+            for (i, n) in NAMES.iter().enumerate() {
+                alive[i] &= n.get(k) == Some(&(c as u8));
+                any |= alive[i];
+            }
+            if !any {
+                break;
+            }
+            k += 1;
+            if let Some(i) = (0..2).find(|&i| alive[i] && NAMES[i].len() == k) {
+                streambuf::sbumpc(sb);
+                found = Some(i == 1);
+                break;
+            }
+            c = streambuf::snextc(sb);
+        }
+        guest_common::ptr::write_u8(val, u8::from(found == Some(true)));
+        if found.is_none() {
+            state |= FAILBIT;
+        }
+    }
+    sentry_end(this);
+    ios::setstate(ios, state, false);
+    this
+}
+
+/// `operator>>(basic_istream &(*)(basic_istream &))`: `f(*this)`.
+#[unsafe(export_name = "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAV01@AEAV01@@Z@Z")]
+pub extern "C" fn extract_istream_manip(this: u64, f: u64) -> u64 {
+    guest_common::ptr::call1(f, this)
+}
+
+/// `operator>>(ios_base &(*)(ios_base &))`: `f(*this)`, then `*this`.
+#[unsafe(export_name = "??5?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAVios_base@1@AEAV21@@Z@Z")]
+pub extern "C" fn extract_ios_base_manip(this: u64, f: u64) -> u64 {
+    guest_common::ptr::call1(f, vbase(this));
+    this
+}
+
+/// `basic_istream& getline(char *s, streamsize n)` ([istream.unformatted]):
+/// `getline(s, n, widen('\n'))`. Characters are stored until the end of
+/// the input (`eofbit`), the delimiter (extracted, not stored) or `n - 1`
+/// stored with more to come (`failbit`); a NUL follows when `n > 0`. No
+/// character extracted sets `failbit`.
+#[unsafe(export_name = "?getline@?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAAEAV12@PEAD_J@Z")]
+pub extern "C" fn getline(this: u64, s: u64, n: i64) -> u64 {
+    const DELIM: i32 = b'\n' as i32;
+    let ios = vbase(this);
+    let mut state = 0;
+    let mut extracted: i64 = 0;
+    let mut stored: i64 = 0;
+    chcount(this).write(0);
+    if sentry(this, true) && n > 0 {
+        let sb = ios::rdbuf_of(ios);
+        let mut c = streambuf::sgetc(sb);
+        loop {
+            if c == EOF {
+                state |= EOFBIT;
+                break;
+            }
+            if c == DELIM {
+                streambuf::sbumpc(sb);
+                extracted += 1;
+                break;
+            }
+            if stored >= n - 1 {
+                state |= FAILBIT;
+                break;
+            }
+            GuestPtr::<u8>::new(s).add(stored as usize).write(c as u8);
+            stored += 1;
+            extracted += 1;
+            c = streambuf::snextc(sb);
+        }
+    }
+    if n > 0 {
+        GuestPtr::<u8>::new(s).add(stored as usize).write(0);
+    }
+    chcount(this).write(extracted);
+    sentry_end(this);
+    if extracted == 0 {
+        state |= FAILBIT;
+    }
+    ios::setstate(ios, state, false);
+    this
+}
+
+/// The virtual-base destructor (`??_D`) of `basic_istream<char>`: `this`
+/// is the object; its own destructor, then `basic_ios`'s.
+#[unsafe(export_name = "??_D?$basic_istream@DU?$char_traits@D@std@@@std@@QEAAXXZ")]
+pub extern "C" fn vbase_dtor(this: u64) {
+    dtor(this + ISTREAM_VBASE);
+    ios::dtor(vbase(this));
+}
+
+/// `void basic_iostream::swap(basic_iostream &right)` ([iostream.assign]):
+/// `basic_istream::swap`: `basic_ios::swap`, then `_Chcount`.
+#[unsafe(export_name = "?swap@?$basic_iostream@DU?$char_traits@D@std@@@std@@IEAAXAEAV12@@Z")]
+pub extern "C" fn iostream_swap(this: u64, right: u64) {
+    if this == right {
+        return;
+    }
+    ios::swap(vbase(this), vbase(right));
+    let (a, b) = (chcount(this), chcount(right));
+    let t = a.read();
+    a.write(b.read());
+    b.write(t);
 }

@@ -16,16 +16,36 @@ use nt_types::NtStatus;
 use nt_types::vulkan::{BLOCK_SLOTS, Ret};
 use sys::vulkan::{self as host, VkFn};
 
+use std::os::fd::IntoRawFd;
+
+use gateway::InProcessGateway;
+use nt_layer::gpushare::{GpuKind, SharedGpuObject};
+use nt_types::vulkan::result;
+
 use crate::wsi::WindowSystem;
 use vulkan::dispatch::DispatchError;
-use vulkan::engine::{CallError, Engine, Host, WaylandWindow};
+use vulkan::engine::{CallError, Class, Engine, Host, Shared, WaylandWindow};
 use vulkan::memory::{Fault, HostScratch, Memory};
 use vulkan::surface::Snapshot;
 
-/// The host's loader and the process's windows, for the engine.
+/// The host's loader, the process's windows and its handle table (for
+/// the shared GPU objects of D938), for the engine.
 struct SysHost<'a> {
     windows: &'a dyn WindowSystem,
+    nt: Option<&'a InProcessGateway>,
 }
+
+/// The handle table's kind of a Vulkan object's payload.
+fn gpu_kind(class: Class) -> GpuKind {
+    match class {
+        Class::Memory => GpuKind::Resource,
+        Class::Semaphore => GpuKind::Semaphore,
+        Class::Fence => GpuKind::Fence,
+    }
+}
+
+/// `VK_ERROR_INVALID_EXTERNAL_HANDLE`.
+const INVALID_EXTERNAL_HANDLE: i32 = vulkan::external::ERROR_INVALID_EXTERNAL_HANDLE;
 
 impl Host for SysHost<'_> {
     type Fn = VkFn;
@@ -79,6 +99,43 @@ impl Host for SysHost<'_> {
     fn withdraw_device(&self, device: u64) {
         host::withdraw_device(device);
     }
+
+    fn share_fd(&self, fd: i32, class: Class, name: Option<&[u16]>) -> Result<Shared, i32> {
+        // The driver's export: a descriptor this process now owns.
+        let owned = sys::shm::adopt_fd(fd).ok_or(INVALID_EXTERNAL_HANDLE)?;
+        let Some(nt) = self.nt else { return Err(result::ERROR_OUT_OF_HOST_MEMORY) };
+        // A name in use, or a bad one (inferred: Vulkan has no closer code).
+        let obj = nt
+            .with_nt_layer(|b| b.share_gpu(owned, gpu_kind(class), name))
+            .map_err(|_| result::ERROR_OUT_OF_HOST_MEMORY)?;
+        Ok(obj)
+    }
+
+    fn open_shared(&self, shared: &Shared, access: u32, inherit: bool) -> Result<u64, i32> {
+        let obj = shared.clone().downcast::<SharedGpuObject>().map_err(|_| INVALID_EXTERNAL_HANDLE)?;
+        let nt = self.nt.ok_or(result::ERROR_OUT_OF_HOST_MEMORY)?;
+        nt.with_nt_layer(|b| b.open_gpu_shared(&obj, access, inherit))
+            .map(|h| h.0)
+            .map_err(|_| result::ERROR_OUT_OF_HOST_MEMORY)
+    }
+
+    fn shared_of_handle(&self, handle: u64, class: Class) -> Option<Shared> {
+        let obj = self.nt?.with_nt_layer(|b| b.gpu_shared(nt_types::Handle(handle), gpu_kind(class))).ok()?;
+        Some(obj)
+    }
+
+    fn shared_by_name(&self, name: &[u16], class: Class) -> Option<Shared> {
+        let obj = self.nt?.with_nt_layer(|b| b.gpu_shared_by_name(name, gpu_kind(class))).ok()?;
+        Some(obj)
+    }
+
+    fn dup_shared(&self, shared: &Shared) -> Option<i32> {
+        Some(shared.downcast_ref::<SharedGpuObject>()?.dup_fd()?.into_raw_fd())
+    }
+
+    fn close_fd(&self, fd: i32) {
+        drop(sys::shm::adopt_fd(fd));
+    }
 }
 
 /// The guest's memory, for the engine.
@@ -111,6 +168,7 @@ fn engine() -> &'static Engine<VkFn> {
 /// naming the command (D761, an exception to invariant 2).
 pub(crate) fn call(
     windows: &dyn WindowSystem,
+    nt: Option<&InProcessGateway>,
     log: &dyn Fn(&str),
     mem: &dyn GuestMemory,
     command: u16,
@@ -128,7 +186,8 @@ pub(crate) fn call(
         counts[usize::from(command)].fetch_add(1, Ordering::Relaxed);
     }
     let mut scratch = HostScratch::new();
-    let r = host::running(command, || engine().call(&SysHost { windows }, &Guest(mem), &mut scratch, command, block));
+    let r =
+        host::running(command, || engine().call(&SysHost { windows, nt }, &Guest(mem), &mut scratch, command, block));
     if let Err(e) = r {
         report_void(log, command, e);
     }

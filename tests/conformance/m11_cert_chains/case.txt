@@ -1,0 +1,10 @@
+# M11, D910, self-checking (tests/guest-progs/m11_cert_chains.c): crypt32's
+# chain engines, CertGetCertificateChain's elements and trust bits, the
+# base and SSL policies, CertCreateContext, CertAddCertificateContextToStore
+# and CertSetCertificateContextProperty on memory stores, the private-key
+# calls that find no key, and ncrypt.dll's two functions. Learn's rules,
+# minwine's where D910 says inferred (and limit crypt32-revocation). No
+# goldens: Wine's crypt32 differs (D910); no native run yet.
+exe = m11_cert_chains.exe
+since = M11
+oracle = no

@@ -32,6 +32,7 @@ strstr = ucrtbase.strstr
 ; D772: RTTI at run time (src/rtti.rs), and the wide string search
 ; functions, ucrtbase's as strchr's are.
 __RTDynamicCast
+__RTtypeid
 __std_type_info_compare
 __std_type_info_destroy_list
 __std_type_info_hash
@@ -46,3 +47,6 @@ __intrinsic_setjmp = ntdll._setjmp
 longjmp = ntdll.longjmp
 __uncaught_exception
 __uncaught_exceptions
+; D913: the static CRT's telemetry hooks, no-ops as Microsoft's (src/std.rs).
+__telemetry_main_invoke_trigger
+__telemetry_main_return_trigger

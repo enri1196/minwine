@@ -37,7 +37,7 @@ use sys::gate::GateResult;
 
 use crate::client::{Client, SCRATCH_SIZE};
 use crate::clock::{Clock, TimeBase};
-use crate::modules::{self, DLL_PROCESS_ATTACH, DLL_PROCESS_DETACH, InitStep, ModuleEnv, Modules, Search};
+use crate::modules::{self, DLL_PROCESS_ATTACH, DLL_PROCESS_DETACH, DllPath, InitStep, ModuleEnv, Modules, Search};
 use crate::threads::{self, LoaderLock, ProcessEnd, ThreadTable};
 use crate::vm::{Host, MemType, Protect, Vm};
 use crate::{RunError, local};
@@ -1014,8 +1014,8 @@ impl<H: Host> Runtime<H> {
             LocalRequest::Window(request) => self.window_request(request),
             LocalRequest::Platform(request) => self.platform_request(request),
             LocalRequest::Callback(request) => self.callback_request(request),
-            LocalRequest::LoadDll { search_flags, characteristics, name, handle_out } => {
-                self.load_dll(search_flags, characteristics, &name, handle_out)
+            LocalRequest::LoadDll { search_flags, dll_path, characteristics, name, handle_out } => {
+                self.load_dll(search_flags, dll_path.as_deref(), characteristics, &name, handle_out)
             }
             LocalRequest::GetDllHandle { name, handle_out } => {
                 let name = String::from_utf16(&name).map_err(|_| NtStatus::DLL_NOT_FOUND);
@@ -1240,9 +1240,15 @@ impl<H: Host> Runtime<H> {
                 local::get_write_watch(&self.vm, mem, (process, flags, base, size), (addresses, count, granularity)),
             ),
             // D754: vulkan-1.dll's call, outside every runtime lock.
-            LocalRequest::Vulkan { command, block, result } => {
-                status(crate::vulkan::call(self, &|m| self.log(m), mem, command, &block, result))
-            }
+            LocalRequest::Vulkan { command, block, result } => status(crate::vulkan::call(
+                self,
+                self.in_process.as_deref(),
+                &|m| self.log(m),
+                mem,
+                command,
+                &block,
+                result,
+            )),
             // D837: a host extension's call, outside every runtime lock.
             LocalRequest::Extension { extension, operation, block, result } => status(crate::extension::call(
                 self.extensions.get(),
@@ -1412,6 +1418,7 @@ impl<H: Host> Runtime<H> {
     fn load_dll(
         &self,
         search_flags: Option<u32>,
+        dll_path: Option<&[u16]>,
         characteristics: u32,
         name: &[u16],
         handle_out: guest_mem::GuestPtr<u64>,
@@ -1427,8 +1434,11 @@ impl<H: Host> Runtime<H> {
             Err(e) => return status(modules::status_of(&RunError::Load(e))),
         };
         let search = search_flags.map_or(Search::DEFAULT, Search::from_flags);
+        // A search path string (D908, D912): its directories join the
+        // standard order around System32.
+        let dirs = dll_path.map_or_else(DllPath::default, |p| DllPath::parse(&String::from_utf16_lossy(p)));
         let _loader = self.loader.guard(self.tid());
-        let loaded = match self.with_modules(|m, env| m.load_dynamic(env, &req, search)) {
+        let loaded = match self.with_modules(|m, env| m.load_dynamic_in(env, &req, search, &dirs)) {
             Ok(l) => l,
             Err(e) => return status(modules::status_of(&e)),
         };

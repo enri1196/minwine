@@ -31,7 +31,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use guest_mem::to_bytes;
 use nt_abi::{NtReply, ObjectAttributes, Output};
-use nt_types::abi::{ClientId, Plain, ThreadBasicInformation, UnicodeString};
+use nt_types::abi::{ClientId, KernelUserTimes, Plain, ThreadBasicInformation, UnicodeString};
 use nt_types::file::{OBJ_INHERIT, OBJ_VALID_ATTRIBUTES};
 use nt_types::sync::thread as th;
 use nt_types::{Handle, NtStatus};
@@ -100,10 +100,21 @@ struct ThreadState {
     start_context: Option<Box<nt_types::abi::Context>>,
     /// `NtSetContextThread` changed it: the thread starts through it.
     context_set: bool,
+    /// When it was created, an NT system time (0: the main thread, whose
+    /// creation is the process's); the host thread that runs it, once it
+    /// started (D907).
+    create_time: u64,
+    host_tid: u32,
+    /// Its exit time, kernel and user time, kept when it ended.
+    end_times: Option<(u64, u64, u64)>,
     /// Alerted by `NtAlertResumeThread` and not yet taken (D349): an
     /// alertable wait or delay takes it after any queued APC; `NtTestAlert`
     /// neither reports nor takes it (Task 07 follow-up apc-ex probe run r2).
     kernel_alerted: bool,
+    /// The impersonation level of its impersonation token, while it has
+    /// one (D909): `ImpersonateSelf`'s `NtImpersonateThread`, or a token
+    /// set through `ThreadImpersonationToken`.
+    impersonation: Option<u32>,
 }
 
 impl ThreadState {
@@ -219,6 +230,25 @@ fn thread_of(b: &NtLayer, ctx: &CallCtx, h: Handle, needed: u32) -> Result<Arc<T
     }
 }
 
+/// The impersonation level of the thread behind `h` (D909), `None` when it
+/// has no impersonation token; the handle needs `needed`.
+pub(crate) fn impersonation(b: &NtLayer, ctx: &CallCtx, h: Handle, needed: u32) -> Result<Option<u32>, NtStatus> {
+    Ok(thread_of(b, ctx, h, needed)?.state().impersonation)
+}
+
+/// Give the thread behind `h` an impersonation token at `level`, or end
+/// its impersonation (`None`) (D909); the handle needs `needed`.
+pub(crate) fn set_impersonation(
+    b: &NtLayer,
+    ctx: &CallCtx,
+    h: Handle,
+    needed: u32,
+    level: Option<u32>,
+) -> Result<(), NtStatus> {
+    thread_of(b, ctx, h, needed)?.state().impersonation = level;
+    Ok(())
+}
+
 /// The id of the thread behind `h`, a thread of this process, if the
 /// handle grants `needed` (D362).
 pub(crate) fn tid_of(b: &NtLayer, ctx: &CallCtx, h: Handle, needed: u32) -> Result<u32, NtStatus> {
@@ -243,6 +273,7 @@ pub(crate) fn register(
     let t = ThreadObject::new(&b.engine, tid, flags & th::CREATE_SUSPENDED != 0, affinity)?;
     t.state().start_address = start_address;
     t.state().hidden = flags & th::HIDE_FROM_DEBUGGER != 0;
+    t.state().create_time = nt_now();
     let granted = th::with_implied(th::MAPPING.map(access));
     let entry = Entry {
         object: Object::Thread(t.clone()),
@@ -310,6 +341,8 @@ pub(crate) fn start(b: &mut NtLayer, ctx: &CallCtx, teb: u64) -> Result<StartOp,
         }
         st.teb = teb;
         st.create_handle = None;
+        // The runtime starts a thread on its own host thread (D907).
+        st.host_tid = sys::thread::gettid();
     }
     Ok(StartOp { engine: b.engine.clone(), thread: t })
 }
@@ -509,6 +542,9 @@ fn exit_current(b: &mut NtLayer, t: &Arc<ThreadObject>, code: u32) -> NtReply {
     {
         let mut st = t.state();
         st.exit_code = Some(code);
+        // The caller is the thread: its own host thread's times.
+        let (user, kernel) = sys::process::thread_times(sys::thread::gettid()).unwrap_or((0, 0));
+        st.end_times = Some((nt_now(), kernel, user));
         drop_apcs(&b.engine, t, &mut st);
     }
     let _ = b.engine.set_event(&t.exited);
@@ -575,6 +611,7 @@ fn kill_unstarted(b: &mut NtLayer, t: &ThreadObject, code: u32) {
         let mut st = t.state();
         st.killed = true;
         st.exit_code = Some(code);
+        st.end_times = Some((nt_now(), 0, 0));
         drop_apcs(&b.engine, t, &mut st);
     }
     let _ = b.engine.set_event(&t.exited);
@@ -791,6 +828,7 @@ pub(crate) fn query(
         }
         th::HIDE_FROM_DEBUGGER_CLASS => (1, th::QUERY_INFORMATION),
         th::NAME_INFORMATION => (0, th::QUERY_LIMITED_INFORMATION),
+        th::TIMES => (KernelUserTimes::SIZE, th::QUERY_LIMITED_INFORMATION),
         c if c < th::MAX_CLASS => return Err(NtStatus::NOT_IMPLEMENTED),
         _ => return Err(NtStatus::INVALID_INFO_CLASS),
     };
@@ -821,6 +859,7 @@ pub(crate) fn query(
         th::IS_TERMINATED => u32_data(st.exit_code.is_some() as u32),
         th::SUSPEND_COUNT => u32_data(st.suspend),
         th::HIDE_FROM_DEBUGGER_CLASS => vec![st.hidden as u8],
+        th::TIMES => to_bytes(&thread_times(b, ctx, &t, &st)),
         _ => {
             // THREAD_NAME_INFORMATION: a UNICODE_STRING, then the text (no
             // NUL).
@@ -839,6 +878,34 @@ pub(crate) fn query(
     Ok((NtStatus::SUCCESS, data, n))
 }
 
+/// The current NT system time (100 ns units since 1601).
+fn nt_now() -> u64 {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    nt_types::sync::UNIX_EPOCH_AS_NT as u64 + (since.as_nanos() / 100) as u64
+}
+
+/// `ThreadTimes` (D907): the creation time (the process's for the main
+/// thread), the exit time once it ended, and the kernel and user time of
+/// its host thread: read from the host while it runs, kept at its end. A
+/// thread that has not started has run for no time.
+fn thread_times(b: &NtLayer, ctx: &CallCtx, t: &ThreadObject, st: &ThreadState) -> KernelUserTimes {
+    let create_time = if st.create_time == 0 { b.create_time } else { st.create_time };
+    let (exit_time, kernel, user) = match st.end_times {
+        Some(e) => e,
+        None => {
+            let host = if t.tid == ctx.tid { sys::thread::gettid() } else { st.host_tid };
+            let (user, kernel) = if host == 0 { (0, 0) } else { sys::process::thread_times(host).unwrap_or((0, 0)) };
+            (0, kernel, user)
+        }
+    };
+    KernelUserTimes {
+        create_time: create_time as i64,
+        exit_time: exit_time as i64,
+        kernel_time: kernel as i64,
+        user_time: user as i64,
+    }
+}
+
 /// `NtSetInformationThread`. The status of `ThreadIdealProcessor` is the
 /// previous ideal processor, as on Windows.
 pub(crate) fn set(
@@ -849,6 +916,18 @@ pub(crate) fn set(
     data: &[u8],
     name: Option<&[u16]>,
 ) -> Result<NtStatus, NtStatus> {
+    if class == th::IMPERSONATION_TOKEN {
+        // D909: a token handle, NULL to end the impersonation (Learn's
+        // `SetThreadToken`); the thread needs `THREAD_SET_THREAD_TOKEN`.
+        if data.len() != 8 {
+            return Err(NtStatus::INFO_LENGTH_MISMATCH);
+        }
+        let t = thread_of(b, ctx, h, th::SET_THREAD_TOKEN)?;
+        let token = Handle(u64::read_from(data).unwrap_or(0));
+        let level = if token.0 == 0 { None } else { Some(crate::tokens::impersonation_level(b, token)?) };
+        t.state().impersonation = level;
+        return Ok(NtStatus::SUCCESS);
+    }
     let (size, needed) = match class {
         th::PRIORITY | th::BASE_PRIORITY | th::IDEAL_PROCESSOR | th::PRIORITY_BOOST => (4, th::SET_INFORMATION),
         th::AFFINITY_MASK | th::QUERY_SET_WIN32_START_ADDRESS => (8, th::SET_INFORMATION),

@@ -28,6 +28,13 @@ struct FakeHost {
     env_checks: RefCell<u32>,
     /// Whether the Linux client runs, for CLIENT (D837).
     running: bool,
+    /// D915: the response objects made (kind, guest object), the ones
+    /// released, the calls queued for the guest, and whether no more can
+    /// be made.
+    responders: RefCell<Vec<(Responder, u64)>>,
+    released: RefCell<Vec<u64>>,
+    responses: RefCell<Vec<ResponseCall>>,
+    responders_full: bool,
 }
 
 impl Host for FakeHost {
@@ -94,6 +101,22 @@ impl Host for FakeHost {
     }
     fn client_running(&self) -> bool {
         self.running
+    }
+    fn new_responder(&self, kind: Responder, guest: u64) -> Option<(u64, u64)> {
+        if self.responders_full {
+            return None;
+        }
+        let mut r = self.responders.borrow_mut();
+        r.push((kind, guest));
+        let id = r.len() as u64;
+        Some((id, 0xF000 + id))
+    }
+    fn release_responder(&self, id: u64) {
+        self.released.borrow_mut().push(id);
+    }
+    fn next_response_call(&self) -> (Option<ResponseCall>, u64) {
+        let mut q = self.responses.borrow_mut();
+        ((!q.is_empty()).then(|| q.remove(0)), 0)
     }
 }
 
@@ -597,4 +620,230 @@ fn the_extension_maps_failures_to_distinct_statuses_and_wants_a_whole_block() {
     // The provider knows only the Steam id.
     assert!(provide(steam_abi::EXTENSION_ID).is_some());
     assert!(provide(steam_abi::EXTENSION_ID + 1).is_none());
+}
+
+/// The four interface versions of D915, each at its own address in `mem`.
+const STORAGE: u64 = 0x900;
+const MATCHMAKING: u64 = 0xA00;
+const SERVERS: u64 = 0xB00;
+const NETWORKING: u64 = 0xC00;
+
+/// An initialized run with the D915 versions' strings in memory.
+fn with_d915() -> Run {
+    let mut r = Run::new();
+    r.m.put(STORAGE, b"STEAMREMOTESTORAGE_INTERFACE_VERSION016\0");
+    r.m.put(MATCHMAKING, b"SteamMatchMaking009\0");
+    r.m.put(SERVERS, b"SteamMatchMakingServers002\0");
+    r.m.put(NETWORKING, b"SteamNetworking006\0");
+    r.call(op::INIT, &[1, 480]).unwrap();
+    r
+}
+
+/// D915: the four versions Clair Obscur asks for are bridged, through
+/// CreateInterface and SteamClient020's accessors alike.
+#[test]
+fn the_four_interfaces_of_d915_are_bridged() {
+    let mut r = with_d915();
+    r.m.put(0xD00, b"SteamClient020\0");
+    let client = r.call(op::CREATE_INTERFACE, &[0xD00]).unwrap();
+    for (version, slot) in [(STORAGE, 17), (MATCHMAKING, 10), (SERVERS, 11), (NETWORKING, 16)] {
+        assert_ne!(r.call(op::CREATE_INTERFACE, &[version]).unwrap(), 0);
+        *r.h.rax.borrow_mut() = 0x5000 + slot;
+        let o = r.call(op::METHOD, &[client, slot, 1, 1, version]).unwrap();
+        assert_ne!(o, 0, "slot {slot}");
+    }
+    assert!(r.lines.borrow().iter().all(|l| !l.contains("not bridged")), "{:?}", r.lines.borrow());
+}
+
+/// D915: a bool, uint8 and uint16 argument reach System V zero-extended,
+/// whatever MSVC left in the upper bits.
+#[test]
+fn narrow_arguments_are_zero_extended() {
+    let r = with_d915();
+    let mm = r.call(op::CREATE_INTERFACE, &[MATCHMAKING]).unwrap();
+    // SetLobbyJoinable(CSteamID, bool).
+    *r.h.rax.borrow_mut() = 1;
+    assert_eq!(r.call(op::METHOD, &[mm, 34, 0x0186_0000_0000_0001, 0xFFFF_FF01]), Ok(1));
+    assert_eq!(r.h.calls.borrow().last().unwrap().2, vec![0x0186_0000_0000_0001, 1]);
+    assert_eq!(r.call(op::METHOD, &[mm, 34, 7, 0xFFFF_FF00]), Ok(1));
+    assert_eq!(r.h.calls.borrow().last().unwrap().2, vec![7, 0]);
+    // AddFavoriteGame(AppId_t, uint32 ip, uint16, uint16, uint32, uint32).
+    assert_eq!(r.call(op::METHOD, &[mm, 2, 480, 0x7F00_0001, 0xDEAD_6987, 0xBEEF_6988, 1, 2]), Ok(1));
+    assert_eq!(r.h.calls.borrow().last().unwrap().2, vec![480, 0x7F00_0001, 0x6987, 0x6988, 1, 2]);
+    // GetLobbyByIndex returns a CSteamID through the guest's pointer.
+    *r.h.rax.borrow_mut() = 0x0186_0000_0000_0042;
+    assert_eq!(r.call(op::METHOD, &[mm, 12, 0]), Ok(0x0186_0000_0000_0042));
+}
+
+/// D915: SteamIPAddress_t by value: the guest's 20 bytes go on the System V
+/// stack after the registers, padded to five; an unreadable copy is a
+/// fault and nothing is called.
+#[test]
+fn a_struct_by_value_goes_on_the_stack() {
+    let mut r = with_d915();
+    let net = r.call(op::CREATE_INTERFACE, &[NETWORKING]).unwrap();
+    let ip: Vec<u8> = (1..=16).chain([1, 0, 0, 0]).collect();
+    r.m.put(0x1000, &ip);
+    *r.h.rax.borrow_mut() = 0xFFFF_FFFF_0000_0009;
+    // CreateListenSocket(int nVirtualP2PPort, SteamIPAddress_t, uint16, bool).
+    assert_eq!(r.call(op::METHOD, &[net, 8, 3, 0x1000, 0x1_6987, 0x101]), Ok(9));
+    let words = |b: &[u8]| u64::from_le_bytes(b.try_into().unwrap());
+    let want = vec![3, 0x6987, 1, 0, 0, words(&ip[0..8]), words(&ip[8..16]), 1];
+    assert_eq!(r.h.calls.borrow().last().unwrap(), &(0x1001, 8, want));
+    // CreateConnectionSocket(SteamIPAddress_t, uint16, int).
+    r.call(op::METHOD, &[net, 10, 0x1000, 27015, 5]).unwrap();
+    assert_eq!(r.h.calls.borrow().last().unwrap().2, vec![27015, 5, 0, 0, 0, words(&ip[0..8]), words(&ip[8..16]), 1]);
+    let calls = r.h.calls.borrow().len();
+    assert_eq!(r.call(op::METHOD, &[net, 10, 0xdead_0000, 1, 1]), Err(CallError::Fault));
+    assert_eq!(r.call(op::METHOD, &[net, 10, 0, 1, 1]), Err(CallError::Fault));
+    assert_eq!(r.h.calls.borrow().len(), calls);
+}
+
+/// D915: a server-browser request hands the client a host object for the
+/// guest's response object, kept until ReleaseRequest; a query's until
+/// CancelServerQuery; a failed request's freed at once. NULL stays NULL.
+#[test]
+fn response_objects_live_as_long_as_their_request() {
+    let r = with_d915();
+    let servers = r.call(op::CREATE_INTERFACE, &[SERVERS]).unwrap();
+    // RequestLANServerList(AppId_t, ISteamMatchmakingServerListResponse *).
+    *r.h.rax.borrow_mut() = 0x7_0000_BEEF;
+    assert_eq!(r.call(op::METHOD, &[servers, 1, 480, 0x1_4000_5000]), Ok(0x7_0000_BEEF));
+    assert_eq!(r.h.calls.borrow().last().unwrap().2, vec![480, 0xF001], "the host's object, not the guest's");
+    assert_eq!(*r.h.responders.borrow(), vec![(Responder::List, 0x1_4000_5000)]);
+    assert_eq!(r.e.lock().requests, vec![(0x7_0000_BEEF, 1)]);
+    // RequestInternetServerList(app, filters, count, response): failed.
+    *r.h.rax.borrow_mut() = 0;
+    assert_eq!(r.call(op::METHOD, &[servers, 0, 480, 0x2000, 2, 0x1_4000_6000]), Ok(0));
+    assert_eq!(*r.h.released.borrow(), vec![2]);
+    // ReleaseRequest frees the first.
+    assert_eq!(r.call(op::METHOD, &[servers, 6, 0x7_0000_BEEF]), Ok(0));
+    assert_eq!(r.h.calls.borrow().last().unwrap(), &(0x1001, 6, vec![0x7_0000_BEEF]));
+    assert_eq!(*r.h.released.borrow(), vec![2, 1]);
+    assert!(r.e.lock().requests.is_empty());
+    // PingServer(ip, port, response): HSERVERQUERY_INVALID frees at once.
+    *r.h.rax.borrow_mut() = 0xFFFF_FFFF;
+    assert_eq!(r.call(op::METHOD, &[servers, 13, 0x7F00_0001, 0x1_6987, 0x1_4000_7000]), Ok(0xFFFF_FFFF));
+    assert_eq!(r.h.calls.borrow().last().unwrap().2, vec![0x7F00_0001, 0x6987, 0xF003]);
+    assert_eq!(r.h.released.borrow().last(), Some(&3));
+    // ServerRules: query 7, kept until CancelServerQuery(7).
+    *r.h.rax.borrow_mut() = 7;
+    assert_eq!(r.call(op::METHOD, &[servers, 15, 1, 2, 0x1_4000_8000]), Ok(7));
+    assert_eq!(r.h.responders.borrow().last(), Some(&(Responder::Rules, 0x1_4000_8000)));
+    assert_eq!(r.e.lock().queries, vec![(7, 4)]);
+    r.call(op::METHOD, &[servers, 16, 7]).unwrap();
+    assert_eq!(r.h.released.borrow().last(), Some(&4));
+    assert!(r.e.lock().queries.is_empty());
+    // Releasing what is not kept releases nothing.
+    let released = r.h.released.borrow().len();
+    r.call(op::METHOD, &[servers, 6, 0x1234]).unwrap();
+    r.call(op::METHOD, &[servers, 16, 99]).unwrap();
+    assert_eq!(r.h.released.borrow().len(), released);
+    // A NULL response object is passed as NULL, without a host object.
+    *r.h.rax.borrow_mut() = 0x99;
+    r.call(op::METHOD, &[servers, 1, 480, 0]).unwrap();
+    assert_eq!(r.h.calls.borrow().last().unwrap().2, vec![480, 0]);
+    assert_eq!(r.h.responders.borrow().len(), 4);
+    // No more host objects: the method returns 0 uncalled, logged once.
+    let r = Run { h: FakeHost { responders_full: true, ..FakeHost::default() }, ..with_d915() };
+    let servers = r.call(op::CREATE_INTERFACE, &[SERVERS]).unwrap();
+    assert_eq!(r.call(op::METHOD, &[servers, 1, 480, 0x1_4000_5000]), Ok(0));
+    assert!(r.h.calls.borrow().is_empty());
+    assert!(r.lines.borrow().iter().any(|l| l.contains("no more host response objects")));
+}
+
+/// D915: a queued response call reaches the guest's buffer after the
+/// warning hooks: the object, the slot, the kind and the arguments.
+#[test]
+fn response_calls_are_written_for_a_guest_thread() {
+    let r = with_d915();
+    let mut payload = 0x7_0000_BEEFu64.to_le_bytes().to_vec();
+    payload.extend(3i32.to_le_bytes());
+    payload.extend([0; 4]);
+    r.h.responses.borrow_mut().push(ResponseCall {
+        kind: Responder::List,
+        slot: 0,
+        guest: 0x1_4000_5000,
+        payload: payload.clone(),
+    });
+    r.h.hook_calls.borrow_mut().push(HookCall { hook: 0, severity: 0, text: b"x".to_vec() });
+    // A hook with no guest function is skipped; the response follows.
+    assert_eq!(r.call(op::NEXT_CLIENT_CALL, &[OUT, 1048]), Ok(1));
+    let header = ClientCall::read_from(&r.m.get(OUT, client_call::HEADER)).unwrap();
+    assert_eq!(
+        header,
+        ClientCall { kind: client_call::RESPONSE, arg: 0, function: 0x1_4000_5000, text_len: 16, reserved: 1 }
+    );
+    assert_eq!(r.m.get(OUT + client_call::HEADER as u64, 16), payload);
+    assert_eq!(r.call(op::NEXT_CLIENT_CALL, &[OUT, 1048]), Ok(0));
+    // A ping answer's server item does not fit a short buffer: a fault.
+    r.h.responses.borrow_mut().push(ResponseCall {
+        kind: Responder::Ping,
+        slot: 0,
+        guest: 0x1_4000_7000,
+        payload: vec![0; client_call::SERVER_ITEM],
+    });
+    assert_eq!(r.call(op::NEXT_CLIENT_CALL, &[OUT, 64]), Err(CallError::Fault));
+}
+
+/// D915: GetLocalFileChange answers NULL for a name of the absolute path
+/// type (a host path), logged once, and the client's name otherwise.
+#[test]
+fn a_local_file_change_with_a_host_path_is_null() {
+    let mut r = with_d915();
+    let storage = r.call(op::CREATE_INTERFACE, &[STORAGE]).unwrap();
+    *r.h.rax.borrow_mut() = 0x7777_0000;
+    r.m.put(WRITABLE + 0x100, &1u32.to_le_bytes());
+    assert_eq!(r.call(op::METHOD, &[storage, 56, 0, WRITABLE, WRITABLE + 0x100]), Ok(0));
+    assert_eq!(r.h.calls.borrow().last().unwrap().2, vec![0, WRITABLE, WRITABLE + 0x100]);
+    assert!(r.lines.borrow().iter().any(|l| l.contains("GetLocalFileChange named a host path")));
+    r.m.put(WRITABLE + 0x100, &2u32.to_le_bytes());
+    assert_eq!(r.call(op::METHOD, &[storage, 56, 0, WRITABLE, WRITABLE + 0x100]), Ok(0x7777_0000));
+    assert_eq!(r.call(op::METHOD, &[storage, 56, 0, WRITABLE, 0]), Ok(0x7777_0000), "no type pointer");
+    // Cloud file names pass as they are, separators and all.
+    r.m.put(0x1000, b"saves/slot1.sav\0");
+    *r.h.rax.borrow_mut() = 1;
+    assert_eq!(r.call(op::METHOD, &[storage, 0, 0x1000, 0x2000, 64]), Ok(1));
+    assert_eq!(r.h.calls.borrow().last().unwrap().2, vec![0x1000, 0x2000, 64]);
+    // UGCDownloadToLocation takes a Windows path: unbridged.
+    assert_eq!(r.call(op::METHOD, &[storage, 54, 1, 0x1000, 0]), Err(CallError::NotBridged));
+}
+
+/// D915: LobbyEnter_t (504) comes from the client in 20 bytes and reaches
+/// the guest in Windows' 24; RemoteStorageFileReadAsyncComplete_t (1332)
+/// as a call result likewise.
+#[test]
+fn the_new_callbacks_are_converted() {
+    let r = with_d915();
+    let mut linux = 0x0186_0000_0000_0042u64.to_le_bytes().to_vec();
+    linux.extend(5u32.to_le_bytes());
+    linux.extend([1, 0xEE, 0xEE, 0xEE]);
+    linux.extend(1u32.to_le_bytes());
+    let raw = RawCallback { user: 1, id: 504, param: 0xCCCC, size: 20 };
+    r.h.callbacks.borrow_mut().push((raw, linux));
+    assert_eq!(r.call(op::BGET_CALLBACK, &[1, OUT]), Ok(1));
+    let msg = CallbackMsg::read_from(&r.m.get(OUT, CallbackMsg::SIZE)).unwrap();
+    assert_eq!(msg.size, 24);
+    {
+        let st = r.e.lock();
+        let buf = &st.pending[0].1;
+        let off = (msg.param - buf.as_ptr() as u64) as usize;
+        let mut want = 0x0186_0000_0000_0042u64.to_le_bytes().to_vec();
+        want.extend(5u32.to_le_bytes());
+        want.extend([1, 0, 0, 0]);
+        want.extend(1u32.to_le_bytes());
+        want.extend([0; 4]);
+        assert_eq!(&buf[off..off + 24], &want[..]);
+    }
+    assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
+    let mut result = 0x55u64.to_le_bytes().to_vec();
+    result.extend(1u32.to_le_bytes());
+    result.extend(0u32.to_le_bytes());
+    result.extend(64u32.to_le_bytes());
+    let r = Run { h: FakeHost { result, ..FakeHost::default() }, ..with_d915() };
+    assert_eq!(r.call(op::GET_API_CALL_RESULT, &[1, 0x55, OUT, 24, 1332, 0]), Ok(1));
+    assert_eq!(r.h.results.borrow().last().unwrap(), &None, "through a host buffer");
+    let w = r.m.get(OUT, 24);
+    assert_eq!(&w[..8], &0x55u64.to_le_bytes());
+    assert_eq!(&w[8..20], &[1, 0, 0, 0, 0, 0, 0, 0, 64, 0, 0, 0]);
 }

@@ -133,6 +133,39 @@ pub extern "system" fn PathMatchSpecW(file: u64, spec: u64) -> u32 {
     u32::from(shell::matchspec::path_match_spec(&Wide(file), &Wide(spec)))
 }
 
+/// The most UTF-16 units `PathMatchSpecA` converts a string to (D909).
+const MATCH_UNITS: usize = 4096;
+
+/// A converted ANSI string, read by unit up to its NUL.
+struct Units([u16; MATCH_UNITS]);
+
+impl shell::text::Text for Units {
+    fn at(&self, i: usize) -> u16 {
+        self.0.get(i).copied().unwrap_or(0)
+    }
+}
+
+/// The NUL-terminated ANSI string at `s` in UTF-16 (`CP_ACP`), with its
+/// NUL; `None` if it does not fit.
+fn ansi_units(s: u64) -> Option<Units> {
+    let mut u = Units([0; MATCH_UNITS]);
+    let n = k::MultiByteToWideChar(0, 0, s, -1, u.0.as_mut_ptr() as u64, MATCH_UNITS as i32);
+    (n > 0).then_some(u)
+}
+
+/// `BOOL PathMatchSpecA(LPCSTR pszFile, LPCSTR pszSpec)` (D909):
+/// `PathMatchSpecW`'s match on both strings in the ANSI code page. NULL is
+/// FALSE (inferred, as the W form); a string longer than 4095 units is
+/// FALSE (`limit path-match-spec-a-length`).
+#[unsafe(no_mangle)]
+pub extern "system" fn PathMatchSpecA(file: u64, spec: u64) -> u32 {
+    if file == 0 || spec == 0 {
+        return 0;
+    }
+    let (Some(f), Some(s)) = (ansi_units(file), ansi_units(spec)) else { return 0 };
+    u32::from(shell::matchspec::path_match_spec(&f, &s))
+}
+
 /// `HKEY_CLASSES_ROOT`.
 const HKEY_CLASSES_ROOT: u64 = 0xFFFF_FFFF_8000_0000;
 const KEY_QUERY_VALUE: u32 = 1;

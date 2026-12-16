@@ -50,6 +50,12 @@ fn a<const N: usize>(s: &[AtomicU64; N]) -> u64 {
     s.as_ptr() as u64
 }
 
+/// `cerr`, `clog` and `cout`: what the last `ios_base::Init` destructor
+/// flushes, in that order (D911).
+pub fn flushed_at_exit() -> [u64; 3] {
+    [a(&CERR), a(&CLOG), a(&COUT)]
+}
+
 /// Construct the standard streams (process attach, after the locale).
 pub fn attach() {
     let (fin, fout, ferr) = (a(&FB_IN), a(&FB_OUT), a(&FB_ERR));

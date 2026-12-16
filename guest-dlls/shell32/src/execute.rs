@@ -11,6 +11,11 @@
 //! starts an executable for "open" (its own association) and opens what
 //! the registry associates.
 
+use core::mem::size_of;
+
+use guest_common::field;
+use guest_common::ptr::GuestPtr;
+
 use crate::imports as k;
 
 const SE_ERR_NOASSOC: u64 = 31;
@@ -32,4 +37,51 @@ pub extern "system" fn ShellExecuteW(_hwnd: u64, _verb: u64, _file: u64, _params
 #[unsafe(no_mangle)]
 pub extern "system" fn ShellExecuteA(_hwnd: u64, _verb: u64, _file: u64, _params: u64, _dir: u64, _show: i32) -> u64 {
     no_association()
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 112, no_padding)]
+    /// `SHELLEXECUTEINFOW` on x64, as far as `ShellExecuteExW` reads and
+    /// writes it: `cbSize` and `hInstApp`.
+    #[repr(C)]
+    struct ExecuteInfo {
+        size: u32 = 0,
+        mask: u32 = 4,
+        hwnd: u64 = 8,
+        verb: u64 = 16,
+        file: u64 = 24,
+        parameters: u64 = 32,
+        directory: u64 = 40,
+        show: i32 = 48,
+        pad: u32 = 52,
+        inst_app: u64 = 56,
+        id_list: u64 = 64,
+        class: u64 = 72,
+        key_class: u64 = 80,
+        hot_key: u32 = 88,
+        pad2: u32 = 92,
+        icon: u64 = 96,
+        process: u64 = 104,
+    }
+}
+
+/// `sizeof(SHELLEXECUTEINFOW)` on x64.
+const EXECUTE_INFO_SIZE: u32 = size_of::<ExecuteInfo>() as u32;
+const ERROR_ACCESS_DENIED: u32 = 5;
+
+/// `BOOL ShellExecuteExW(SHELLEXECUTEINFOW *pExecInfo)` (D907): as
+/// ShellExecuteW (D789), nothing is associated, so FALSE with
+/// `hInstApp` = SE_ERR_NOASSOC and ERROR_NO_ASSOCIATION; `hProcess` is
+/// left alone (Learn sets it only when a process starts). A NULL block or a
+/// `cbSize` other than the x64 size (112) is ERROR_ACCESS_DENIED
+/// (inferred). Partial for the same reason as ShellExecuteW.
+#[unsafe(no_mangle)]
+pub extern "system" fn ShellExecuteExW(info: u64) -> u32 {
+    let e = GuestPtr::<ExecuteInfo>::new(info);
+    if info == 0 || field!(e, ExecuteInfo.size).read() != EXECUTE_INFO_SIZE {
+        k::SetLastError(ERROR_ACCESS_DENIED);
+        return 0;
+    }
+    field!(e, ExecuteInfo.inst_app).write(no_association());
+    0
 }

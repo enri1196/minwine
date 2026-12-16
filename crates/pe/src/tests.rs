@@ -19,7 +19,8 @@ fn parses_and_maps_a_minimal_image() {
     assert_eq!(&m[0x2000..0x2004], b"DATA");
     // The rest of .data (bss part) and gaps are zero.
     assert!(m[0x2004..0x3800].iter().all(|&b| b == 0));
-    // Raw padding beyond VirtualSize is not copied.
+    // .text's raw padding past VirtualSize (zero in this file) is copied
+    // (D901); past SizeOfRawData the page is zero.
     assert!(m[0x1010..0x2000].iter().all(|&b| b == 0));
 }
 
@@ -568,6 +569,117 @@ fn maps_sections_without_raw_data_regardless_of_their_pointer() {
     assert!(m[0x2000..0x3800].iter().all(|&b| b == 0));
 }
 
+// ------------------------------------------------- raw bytes past VirtualSize (D901)
+
+/// A's file byte at section offset `k`, never zero (as the probe's).
+fn a_byte(k: usize) -> u8 {
+    ((k * 13 + 0x5b) & 0xff) as u8 | 1
+}
+
+/// The probe's shape (tests/guest-progs/m11_section_tail_probe.c): a DLL
+/// with section A at 0x1000 (`vs` / `raw`, filled with [`a_byte`]) and
+/// section B (0x200 bytes of 0xEE) at `b_rva`. Returns the file, its map
+/// and its image-section layout.
+fn section_tail(vs: u32, raw: usize, chars: u32, b_rva: u32) -> (Vec<u8>, Vec<u8>) {
+    let b = Builder {
+        dll: true,
+        entry: 0,
+        sections: vec![
+            Sec { name: "A", rva: 0x1000, vsize: vs, data: (0..raw).map(a_byte).collect(), chars },
+            Sec { name: "B", rva: b_rva, vsize: 0x200, data: vec![0xEE; 0x200], chars: SCN_RDATA },
+        ],
+        ..Default::default()
+    };
+    let bytes = b.build();
+    let img = parse(&bytes).unwrap();
+    let m = map(&bytes, &img);
+    assert_eq!(section_image(&bytes, false).unwrap().layout, layout(&img, bytes.len()));
+    let b_at = b_rva as usize;
+    assert!(m[b_at..b_at + 0x200].iter().all(|&x| x == 0xEE), "B keeps its own bytes");
+    (bytes, m)
+}
+
+fn holds_a(m: &[u8], len: usize) -> bool {
+    m[0x1000..0x1000 + len].iter().enumerate().all(|(k, &x)| x == a_byte(k))
+}
+
+#[test]
+fn raw_bytes_past_virtual_size_are_mapped_to_the_page_end() {
+    // in-page: VirtualSize 0x100, SizeOfRawData 0x400.
+    let (_, m) = section_tail(0x100, 0x400, SCN_RDATA, 0x2000);
+    assert!(holds_a(&m, 0x400));
+    assert!(m[0x1400..0x2000].iter().all(|&x| x == 0));
+    // next-page: 0x1100 / 0x1400, the tail on A's second page.
+    let (_, m) = section_tail(0x1100, 0x1400, SCN_RDATA, 0x3000);
+    assert!(holds_a(&m, 0x1400));
+    assert!(m[0x2400..0x3000].iter().all(|&x| x == 0));
+    // game: Clair Obscur's .text, 0x112e0 / 0x11400, code.
+    let (_, m) = section_tail(0x112e0, 0x11400, SCN_CODE, 0x13000);
+    assert!(holds_a(&m, 0x11400));
+    assert!(m[0x12400..0x13000].iter().all(|&x| x == 0));
+    // vs-zero: VirtualSize 0 stands for the raw size, all of it mapped.
+    let (_, m) = section_tail(0, 0x400, SCN_RDATA, 0x2000);
+    assert!(holds_a(&m, 0x400));
+    assert!(m[0x1400..0x2000].iter().all(|&x| x == 0));
+}
+
+#[test]
+fn raw_bytes_stop_at_the_rounded_virtual_size() {
+    // into-next: 0x100 / 0x1400 with B at 0x2000; A's copy ends at 0x2000
+    // and the page at 0x2000 is B's (section_tail checks B).
+    let (bytes, m) = section_tail(0x100, 0x1400, SCN_RDATA, 0x2000);
+    assert!(holds_a(&m, 0x1000));
+    let img = parse(&bytes).unwrap();
+    assert_eq!(layout(&img, bytes.len())[1].2, 0x1000);
+    assert_eq!(file_offset(&img, 0x1FFF), Some(layout(&img, bytes.len())[1].1 + 0xFFF));
+    // past-page: the same with B at 0x3000. Windows refuses this image
+    // (run 49801712176); minwine loads it (D901) and maps one page of A.
+    let (_, m) = section_tail(0x100, 0x1400, SCN_RDATA, 0x3000);
+    assert!(holds_a(&m, 0x1000));
+    assert!(m[0x2000..0x3000].iter().all(|&x| x == 0));
+}
+
+#[test]
+fn raw_bytes_never_run_past_the_image() {
+    // A VirtualSize rounded up past SizeOfImage: the copy ends at the image.
+    let b = Builder {
+        dll: true,
+        entry: 0,
+        size_of_image: Some(0x1100),
+        sections: vec![Sec {
+            name: "A",
+            rva: 0x1000,
+            vsize: 0x100,
+            data: (0..0x400).map(a_byte).collect(),
+            chars: SCN_RDATA,
+        }],
+        ..Default::default()
+    };
+    let bytes = b.build();
+    let img = parse(&bytes).unwrap();
+    assert_eq!(layout(&img, bytes.len())[1].2, 0x100);
+    let m = map(&bytes, &img);
+    assert_eq!(m.len(), 0x1100);
+    assert!(holds_a(&m, 0x100));
+    // A SectionAlignment above the page rounds VirtualSize to it (inferred).
+    let b = Builder {
+        dll: true,
+        entry: 0,
+        section_alignment: 0x2000,
+        sections: vec![Sec {
+            name: "A",
+            rva: 0x2000,
+            vsize: 0x100,
+            data: (0..0x2400).map(a_byte).collect(),
+            chars: SCN_RDATA,
+        }],
+        ..Default::default()
+    };
+    let bytes = b.build();
+    let img = parse(&bytes).unwrap();
+    assert_eq!(layout(&img, bytes.len())[1], (0x2000, 0x400, 0x2000));
+}
+
 // ------------------------------------------------------------ image sections (D445)
 
 #[test]
@@ -656,7 +768,8 @@ fn layout_and_page_protections_follow_the_sections() {
     let plan = layout(&img, bytes.len());
     assert_eq!(plan[0], (0, 0, 0x400));
     assert_eq!(plan[1].0, 0x1000);
-    assert_eq!(plan[1].2, 0x10);
+    // All of .text's 0x200 raw bytes, past its VirtualSize of 0x10 (D901).
+    assert_eq!(plan[1].2, 0x200);
     assert_eq!(
         page_protections(&img),
         vec![page::READONLY, page::EXECUTE_READ, page::WRITECOPY, page::WRITECOPY, page::READONLY, page::READONLY,]

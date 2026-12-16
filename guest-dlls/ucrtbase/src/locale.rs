@@ -1,7 +1,7 @@
 //! D107 locale subset; independent categories and per-thread snapshots (D177).
 use crate::errno::{self, Ptd};
 use crate::imports::{RtlEnterCriticalSection, RtlInitializeCriticalSection, RtlLeaveCriticalSection};
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use crt::abi::{LocaleObject, MbState};
 use crt::locale::{LconvGeneration, Locale, State};
 use crt::secure::{EILSEQ, EINVAL, ERANGE, Pending, STRUNCATE, Step, TRUNCATE, utf8_step};
@@ -214,8 +214,31 @@ fn lconv_slots(st: errno::State) -> (u64, GuestPtr<u32>) {
 
 fn refresh_lconv_in(st: errno::State, generation: u32) {
     let (lconv, recorded) = lconv_slots(st);
-    guest_common::locale::lconv(lconv, state_in(st), false);
+    guest_common::locale::lconv(lconv, state_in(st), UNSIGNED_CHAR.load(Ordering::Acquire));
     recorded.write(generation);
+}
+
+/// Set by `__initialize_lconv_for_unsigned_char`: the "C" locale's lconv
+/// char fields are `UCHAR_MAX`, not `CHAR_MAX` (D903). One flag for the
+/// DLL, so both CRT states' "C" lconv (inferred, D903).
+static UNSIGNED_CHAR: AtomicBool = AtomicBool::new(false);
+
+/// `int __initialize_lconv_for_unsigned_char(void)` (D903): the startup
+/// of an MSVC `/J` (unsigned `char`) program calls it. The "C" locale's
+/// eight lconv char fields become 255, from now on in every thread and in
+/// both CRT states; a non-"C" `LC_MONETARY` keeps its own values. This
+/// thread's objects are rebuilt at once, so a pointer `localeconv` already
+/// returned shows the change; other threads' at their next `localeconv`.
+/// Always 0. No `_o_` twin exists.
+#[unsafe(no_mangle)]
+pub extern "C" fn __initialize_lconv_for_unsigned_char() -> i32 {
+    UNSIGNED_CHAR.store(true, Ordering::Release);
+    for st in [errno::State::App, errno::State::Os] {
+        let generation = generation_of(st);
+        generation.bump();
+        refresh_lconv_in(st, generation.current());
+    }
+    0
 }
 
 twin! {

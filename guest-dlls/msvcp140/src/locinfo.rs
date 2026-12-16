@@ -17,7 +17,7 @@ use crt::xlocinfo::{self, Cvt, Mbrtowc};
 use guest_common::field;
 use guest_common::ptr::GuestPtr;
 
-use crate::layout::{Cvtvec, Locinfo, WYarn, Yarn};
+use crate::layout::{Collvec, Ctypevec, Cvtvec, Locinfo, WYarn, Yarn};
 use crate::{except, imports, lock};
 
 /// `LC_CTYPE`'s index in `___lc_locale_name_func`'s array.
@@ -282,4 +282,154 @@ pub extern "C" fn get_true(_this: u64) -> u64 {
 #[unsafe(export_name = "?_Getlconv@_Locinfo@std@@QEBAPEBUlconv@@XZ")]
 pub extern "C" fn get_lconv(_this: u64) -> u64 {
     imports::localeconv()
+}
+
+// ------------------------------------------------------------ D906
+
+/// `LC_COLLATE`'s index in `___lc_locale_name_func`'s array.
+const LC_COLLATE: usize = 1;
+/// `EINVAL`.
+const EINVAL: i32 = 22;
+/// `_NLSCMPERROR`: what a failed comparison returns.
+const NLSCMPERROR: i32 = i32::MAX;
+const SORT_STRINGSORT: u32 = 0x1000;
+const LCMAP_SORTKEY: u32 = 0x400;
+
+/// `static void _Locinfo::_Locinfo_ctor(_Locinfo *, const char *name)`:
+/// what the header's inlined constructor calls once its lock and yarns
+/// are built: the current locale name into `_Oldlocname` (empty for
+/// none), and `setlocale(LC_ALL, name)`'s answer into `_Newlocname` (`*`
+/// if it refuses or `name` is null).
+#[unsafe(export_name = "?_Locinfo_ctor@_Locinfo@std@@SAXPEAV12@PEBD@Z")]
+pub extern "C" fn locinfo_ctor_static(this: u64, name: u64) {
+    let li = GuestPtr::<Locinfo>::new(this);
+    let old = imports::setlocale(LC_ALL, 0);
+    yarn_assign(field!(li, Locinfo.oldlocname).addr(), if old != 0 { old } else { EMPTY.as_ptr() as u64 });
+    let new = if name != 0 { imports::setlocale(LC_ALL, name) } else { 0 };
+    yarn_assign(field!(li, Locinfo.newlocname).addr(), if new != 0 { new } else { STAR.as_ptr() as u64 });
+}
+
+/// `static void _Locinfo::_Locinfo_dtor(_Locinfo *)`: the old locale back
+/// unless its name is empty; the yarns and the lock are the header's.
+#[unsafe(export_name = "?_Locinfo_dtor@_Locinfo@std@@SAXPEAV12@@Z")]
+pub extern "C" fn locinfo_dtor_static(this: u64) {
+    let li = GuestPtr::<Locinfo>::new(this);
+    let old = field!(field!(li, Locinfo.oldlocname), Yarn.myptr).read();
+    if old != 0 && guest_common::ptr::read_u8(old) != 0 {
+        imports::setlocale(LC_ALL, old);
+    }
+}
+
+/// The current locale's name for category `cat`, a `_wcsdup` copy the
+/// facet frees, or NULL for the "C" locale.
+fn name_copy(cat: usize) -> u64 {
+    let name = GuestPtr::<u64>::new(imports::___lc_locale_name_func()).add(cat).read();
+    if name == 0 { 0 } else { imports::_wcsdup(name) }
+}
+
+/// `_Collvec _Locinfo::_Getcoll() const`, through the hidden pointer: the
+/// C runtime's collation code page and `LC_COLLATE` name.
+#[unsafe(export_name = "?_Getcoll@_Locinfo@std@@QEBA?AU_Collvec@@XZ")]
+pub extern "C" fn get_coll(_this: u64, ret: u64) -> u64 {
+    let r = GuestPtr::<Collvec>::new(ret);
+    field!(r, Collvec.page).write(imports::___lc_collate_cp_func());
+    field!(r, Collvec._pad0).write(0);
+    field!(r, Collvec.localename).write(name_copy(LC_COLLATE));
+    ret
+}
+
+/// `_Ctypevec _Getctype(void)`, through the hidden pointer: the code page,
+/// a `malloc` copy of the C runtime's 256-entry class table that the facet
+/// owns (`_Delfl` 1; the table itself, not owned, without memory), and the
+/// `LC_CTYPE` name.
+#[unsafe(no_mangle)]
+pub extern "C" fn _Getctype(ret: u64) -> u64 {
+    let r = GuestPtr::<Ctypevec>::new(ret);
+    let table = imports::__pctype_func();
+    let copy = imports::malloc(256 * 2);
+    if copy != 0 {
+        guest_common::ptr::copy(copy, table, 256 * 2);
+    }
+    field!(r, Ctypevec.page).write(imports::___lc_codepage_func());
+    field!(r, Ctypevec._pad0).write(0);
+    field!(r, Ctypevec.table).write(if copy != 0 { copy } else { table });
+    field!(r, Ctypevec.delfl).write(i32::from(copy != 0));
+    field!(r, Ctypevec._pad1).write(0);
+    field!(r, Ctypevec.localename).write(name_copy(LC_CTYPE));
+    ret
+}
+
+/// The `LC_COLLATE` locale name `coll` names, or the C runtime's when
+/// `coll` is NULL; 0 for the "C" locale.
+fn coll_name(coll: u64) -> u64 {
+    if coll != 0 {
+        field!(GuestPtr::<Collvec>::new(coll), Collvec.localename).read()
+    } else {
+        GuestPtr::<u64>::new(imports::___lc_locale_name_func()).add(LC_COLLATE).read()
+    }
+}
+
+fn span(first: u64, last: u64) -> u64 {
+    last.saturating_sub(first)
+}
+
+/// `int _Strcoll(const char *s1, const char *e1, const char *s2, const char
+/// *e2, const _Collvec *)`: the "C" locale compares the bytes, then the
+/// lengths (-1, 0 or 1); a named locale compares with `CompareStringA`
+/// (`SORT_STRINGSORT`) less 2, and a failure is `_NLSCMPERROR` with
+/// `EINVAL` (inferred from the STL's `xstrcoll.cpp`).
+#[unsafe(no_mangle)]
+pub extern "C" fn _Strcoll(s1: u64, e1: u64, s2: u64, e2: u64, coll: u64) -> i32 {
+    let (n1, n2) = (span(s1, e1), span(s2, e2));
+    let name = coll_name(coll);
+    if name == 0 {
+        for i in 0..n1.min(n2) {
+            let (a, b) =
+                (GuestPtr::<u8>::new(s1).add(i as usize).read(), GuestPtr::<u8>::new(s2).add(i as usize).read());
+            if a != b {
+                return if a < b { -1 } else { 1 };
+            }
+        }
+        return match n1.cmp(&n2) {
+            core::cmp::Ordering::Less => -1,
+            core::cmp::Ordering::Equal => 0,
+            core::cmp::Ordering::Greater => 1,
+        };
+    }
+    let lcid = imports::LocaleNameToLCID(name, 0);
+    let clamp = |n: u64| n.min(i32::MAX as u64) as i32;
+    let r = imports::CompareStringA(lcid, SORT_STRINGSORT, s1, clamp(n1), s2, clamp(n2));
+    if r == 0 {
+        GuestPtr::<i32>::new(imports::_errno()).write(EINVAL);
+        return NLSCMPERROR;
+    }
+    r - 2
+}
+
+/// `size_t _Strxfrm(char *s1, char *e1, const char *s2, const char *e2,
+/// const _Collvec *)`: the length of `[s2, e2)`'s transformed form, stored
+/// at `s1` when it fits in `[s1, e1)`. The "C" locale's form is the bytes
+/// themselves; a named locale's is `LCMapStringA`'s sort key (inferred, as
+/// [`_Strcoll`]); a failure is `INT_MAX` with `EINVAL`.
+#[unsafe(no_mangle)]
+pub extern "C" fn _Strxfrm(s1: u64, e1: u64, s2: u64, e2: u64, coll: u64) -> u64 {
+    let (n1, n2) = (span(s1, e1), span(s2, e2));
+    let name = coll_name(coll);
+    if name == 0 {
+        if n2 <= n1 && n2 != 0 {
+            guest_common::ptr::copy(s1, s2, n2);
+        }
+        return n2;
+    }
+    let lcid = imports::LocaleNameToLCID(name, 0);
+    let clamp = |n: u64| n.min(i32::MAX as u64) as i32;
+    let need = imports::LCMapStringA(lcid, LCMAP_SORTKEY, s2, clamp(n2), 0, 0);
+    if need <= 0 {
+        GuestPtr::<i32>::new(imports::_errno()).write(EINVAL);
+        return NLSCMPERROR as u64;
+    }
+    if need as u64 <= n1 {
+        imports::LCMapStringA(lcid, LCMAP_SORTKEY, s2, clamp(n2), s1, need);
+    }
+    need as u64
 }

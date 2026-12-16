@@ -3,6 +3,7 @@
 
 use core::mem::size_of;
 
+use com::bstr::Header;
 use com::hr;
 use com::propvariant::{self as pv, Element, Plan};
 use guest_common::field;
@@ -12,7 +13,7 @@ use crate::base;
 use crate::errorinfo::bstr_free;
 use crate::imports as k;
 use crate::memory::CoTaskBlock;
-use crate::ptr::{self, GuestPtr, read_u64};
+use crate::ptr::{self, GuestPtr, read_u64, write_u64};
 
 // `com::propvariant`'s strides are these structs' sizes.
 const _: () = assert!(size_of::<PropVariant>() as u64 == pv::SIZE);
@@ -44,26 +45,39 @@ fn release(p: u64) {
     }
 }
 
-/// oleaut32's `SafeArrayDestroy`, loaded at the first SAFEARRAY (combase
-/// does not import oleaut32); 0 when it cannot be had.
-fn safe_array_destroy() -> u64 {
-    static PROC: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
-    let p = PROC.load(core::sync::atomic::Ordering::Acquire);
+/// oleaut32's export `name` (NUL-terminated), loaded at its first use and
+/// kept in `cache` (combase does not import oleaut32); 0 when it cannot be
+/// had.
+fn oleaut32_proc(cache: &core::sync::atomic::AtomicU64, name: &[u8]) -> u64 {
+    let p = cache.load(core::sync::atomic::Ordering::Acquire);
     if p != 0 {
         return p;
     }
-    let mut name = [0u16; 13];
-    for (d, c) in name.iter_mut().zip("oleaut32.dll".encode_utf16()) {
+    let mut dll = [0u16; 13];
+    for (d, c) in dll.iter_mut().zip("oleaut32.dll".encode_utf16()) {
         *d = c;
     }
-    let m = k::LoadLibraryExW(ptr::addr_of(&mut name), 0, 0);
+    let m = k::LoadLibraryExW(ptr::addr_of(&mut dll), 0, 0);
     if m == 0 {
         return 0;
     }
-    let mut sym = *b"SafeArrayDestroy\0";
+    let mut sym = [0u8; 20];
+    sym[..name.len()].copy_from_slice(name);
     let p = k::GetProcAddress(m, ptr::addr_of(&mut sym));
-    PROC.store(p, core::sync::atomic::Ordering::Release);
+    cache.store(p, core::sync::atomic::Ordering::Release);
     p
+}
+
+/// oleaut32's `SafeArrayDestroy`, loaded at the first SAFEARRAY.
+fn safe_array_destroy() -> u64 {
+    static PROC: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+    oleaut32_proc(&PROC, b"SafeArrayDestroy\0")
+}
+
+/// oleaut32's `SafeArrayCopy`, loaded at the first SAFEARRAY copied (D907).
+fn safe_array_copy() -> u64 {
+    static PROC: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+    oleaut32_proc(&PROC, b"SafeArrayCopy\0")
 }
 
 /// Free a `CLIPDATA` block's data (its `pClipData`).
@@ -155,4 +169,189 @@ pub extern "system" fn PropVariantClear(v: u64) -> u32 {
         return hr::S_OK;
     }
     clear(v, 0)
+}
+
+// ------------------------------------------------------------ PropVariantCopy (D907)
+
+/// A CoTaskMem copy of the `n` bytes at `src`; `Err(E_OUTOFMEMORY)`
+/// without memory. NULL stays NULL.
+fn co_task_copy(src: u64, n: u64) -> Result<u64, u32> {
+    if src == 0 {
+        return Ok(0);
+    }
+    let b = CoTaskBlock::new(n.max(1)).ok_or(hr::E_OUTOFMEMORY)?;
+    ptr::copy(b.addr(), src, n);
+    Ok(b.into_raw())
+}
+
+/// A copy of the CoTaskMem string at `p` (`wide`: UTF-16), its NUL
+/// included.
+fn string_copy(p: u64, wide: bool) -> Result<u64, u32> {
+    if p == 0 {
+        return Ok(0);
+    }
+    let n = if wide { 2 * (ptr::wcslen(p) as u64 + 1) } else { ptr::strlen(p) as u64 + 1 };
+    co_task_copy(p, n)
+}
+
+/// A copy of the BSTR at `p`, by its byte length (embedded NULs kept).
+fn bstr_copy(p: u64) -> Result<u64, u32> {
+    if p == 0 {
+        return Ok(0);
+    }
+    let len = field!(GuestPtr::<Header>::new(p - com::bstr::HEADER), Header.byte_len).read();
+    let size = com::bstr::block_size(u64::from(len)).ok_or(hr::E_OUTOFMEMORY)?;
+    let b = crate::imports::HeapBlock::new(size).ok_or(hr::E_OUTOFMEMORY)?;
+    field!(GuestPtr::<Header>::new(b.addr()), Header.byte_len).write(len);
+    let q = b.addr() + com::bstr::HEADER;
+    ptr::copy(q, p, u64::from(len));
+    GuestPtr::<u16>::new(q + u64::from(len)).write(0);
+    Ok(b.into_raw() + com::bstr::HEADER)
+}
+
+/// A copy of the `CLIPDATA` at `src` into `dst` (both in place): its
+/// `cbSize` counts the `ulClipFmt` word before the data (Learn's CLIPDATA).
+fn clip_copy(dst: u64, src: u64) -> Result<(), u32> {
+    let (s, d) = (GuestPtr::<ClipData>::new(src), GuestPtr::<ClipData>::new(dst));
+    let size = field!(s, ClipData.size).read();
+    let data = co_task_copy(field!(s, ClipData.clip_data).read(), u64::from(size.saturating_sub(4)))?;
+    field!(d, ClipData.size).write(size);
+    field!(d, ClipData.clip_fmt).write(field!(s, ClipData.clip_fmt).read());
+    field!(d, ClipData.clip_data).write(data);
+    Ok(())
+}
+
+/// Make the PROPVARIANT at `dst`, already a byte copy of `src`, own copies
+/// of what `src` owns. On an error what was copied stays for `clear` to
+/// free: each pointer is either the copy or NULL.
+fn deep_copy(dst: u64, src: u64, vt: u16, plan: Plan, depth: u32) -> Result<(), u32> {
+    let v = value(src);
+    let set = |p: u64| field!(var(dst), PropVariant.value).write(p);
+    match plan {
+        Plan::Nothing => {}
+        Plan::Bstr => {
+            set(0);
+            set(bstr_copy(v)?);
+        }
+        Plan::CoTask => {
+            set(0);
+            set(match vt {
+                pv::VT_LPSTR => string_copy(v, false)?,
+                pv::VT_LPWSTR => string_copy(v, true)?,
+                _ => co_task_copy(v, 16)?,
+            });
+        }
+        Plan::Blob => {
+            field!(var(dst), PropVariant.data).write(0);
+            let d = co_task_copy(data(src), u64::from(count(src)))?;
+            field!(var(dst), PropVariant.data).write(d);
+        }
+        Plan::Interface => {
+            if v != 0 {
+                base::add_ref(v);
+            }
+        }
+        Plan::ClipData => {
+            set(0);
+            if v != 0 {
+                let b = CoTaskBlock::new(size_of::<ClipData>() as u64).ok_or(hr::E_OUTOFMEMORY)?;
+                GuestPtr::<ClipData>::new(b.addr()).write(ClipData::default());
+                let c = b.into_raw();
+                set(c);
+                clip_copy(c, v)?;
+            }
+        }
+        Plan::VersionedStream => {
+            set(0);
+            if v != 0 {
+                let c = co_task_copy(v, size_of::<VersionedStream>() as u64)?;
+                let stream = field!(GuestPtr::<VersionedStream>::new(c), VersionedStream.stream).read();
+                if stream != 0 {
+                    base::add_ref(stream);
+                }
+                set(c);
+            }
+        }
+        Plan::SafeArray => {
+            set(0);
+            if v != 0 {
+                let f = safe_array_copy();
+                if f == 0 {
+                    return Err(hr::STG_E_INVALIDPARAMETER);
+                }
+                let mut out = 0u64;
+                let r = ptr::call2(f, v, ptr::addr_of(&mut out)) as u32;
+                if base::failed(r) {
+                    return Err(r);
+                }
+                set(out);
+            }
+        }
+        Plan::Vector { size, each } => {
+            let (n, elems) = (u64::from(count(src)), data(src));
+            field!(var(dst), PropVariant.data).write(0);
+            if elems == 0 {
+                return Ok(());
+            }
+            let total = n.checked_mul(size).ok_or(hr::E_OUTOFMEMORY)?;
+            let b = CoTaskBlock::new(total.max(1)).ok_or(hr::E_OUTOFMEMORY)?;
+            let copy = b.addr();
+            // Owned pointers zeroed first, so a failure part way leaves
+            // nothing `clear` would free twice.
+            if each == Element::Nothing {
+                ptr::copy(copy, elems, total);
+            } else {
+                ptr::fill(copy, total, 0);
+            }
+            field!(var(dst), PropVariant.data).write(b.into_raw());
+            for i in 0..n {
+                let (d, e) = (copy + i * size, elems + i * size);
+                match each {
+                    Element::Nothing => {}
+                    Element::Bstr => write_u64(d, bstr_copy(read_u64(e))?),
+                    Element::CoTask => write_u64(d, string_copy(read_u64(e), vt & !pv::VT_VECTOR == pv::VT_LPWSTR)?),
+                    Element::ClipData => clip_copy(d, e)?,
+                    Element::PropVariant => {
+                        let r = copy_into(d, e, depth + 1);
+                        if base::failed(r) {
+                            return Err(r);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Copy the PROPVARIANT at `src` into `dst`; on an error `dst` is cleared
+/// (inferred) and the error returned.
+fn copy_into(dst: u64, src: u64, depth: u32) -> u32 {
+    let vt = field!(var(src), PropVariant.vt).read();
+    let Some(plan) = pv::plan(vt).filter(|_| depth <= MAX_DEPTH) else {
+        var(dst).write(PropVariant::default());
+        return hr::STG_E_INVALIDPARAMETER;
+    };
+    var(dst).write(var(src).read());
+    match deep_copy(dst, src, vt, plan, depth) {
+        Ok(()) => hr::S_OK,
+        Err(e) => {
+            clear(dst, depth);
+            e
+        }
+    }
+}
+
+/// `HRESULT PropVariantCopy(PROPVARIANT *pvarDest, const PROPVARIANT
+/// *pvarSrc)` (D907): Learn's deep copy. The value is copied as
+/// `PropVariantClear` would free it: strings, BSTRs (by their length),
+/// CLSIDs, blobs, CLIPDATA, versioned streams and vectors are copied,
+/// interfaces get a reference (`AddRef`), a SAFEARRAY goes through
+/// oleaut32's `SafeArrayCopy`, a `VT_BYREF` value is copied as the pointer.
+/// `pvarDest` is not cleared first (Learn: it is overwritten). A type
+/// `PropVariantClear` refuses is `STG_E_INVALIDPARAMETER` with `pvarDest`
+/// zeroed (inferred); out of memory is `E_OUTOFMEMORY`.
+#[unsafe(no_mangle)]
+pub extern "system" fn PropVariantCopy(dst: u64, src: u64) -> u32 {
+    copy_into(dst, src, 0)
 }

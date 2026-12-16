@@ -3,6 +3,8 @@
 
 use nt_types::vulkan::{self, Command, ExtKind, Origin, result};
 
+use crate::external;
+
 /// `VK_KHR_win32_surface`, served by minwine over the next two.
 pub const WIN32_SURFACE: &str = "VK_KHR_win32_surface";
 /// `VK_KHR_WIN32_SURFACE_SPEC_VERSION` in the pinned registry.
@@ -53,12 +55,17 @@ pub fn instance_extensions<'a>(host: &[&'a str]) -> Vec<&'a str> {
     out
 }
 
-/// The device extensions advertised, from the host's.
+/// The device extensions advertised, from the host's, in the host's
+/// order, then each Win32 external-handle extension whose file-descriptor
+/// counterpart the host has (D938).
 pub fn device_extensions<'a>(host: &[&'a str]) -> Vec<&'a str> {
-    host.iter()
+    let mut out: Vec<&str> = host
+        .iter()
         .copied()
         .filter(|n| visible(n) && vulkan::extension(n).is_some_and(|e| e.kind == ExtKind::Device))
-        .collect()
+        .collect();
+    out.extend(external::SERVED.iter().filter(|(_, fd, _)| host.contains(fd)).map(|(w, _, _)| *w));
+    out
 }
 
 /// `vkCreateInstance`'s enabled extensions as the host gets them:
@@ -84,6 +91,23 @@ pub fn check_device_list(guest: &[&str], advertised: &[&str]) -> Result<(), i32>
     if guest.iter().all(|n| advertised.contains(n)) { Ok(()) } else { Err(result::ERROR_EXTENSION_NOT_PRESENT) }
 }
 
+/// `vkCreateDevice`'s enabled extensions as the host gets them: each Win32
+/// external-handle extension becomes its file-descriptor counterpart
+/// (without a duplicate, D938). `None` when the list needs no change.
+pub fn host_device_list<'a>(guest: &[&'a str]) -> Option<Vec<&'a str>> {
+    if !guest.iter().any(|n| external::host_extension(n).is_some()) {
+        return None;
+    }
+    let mut out: Vec<&'a str> = Vec::with_capacity(guest.len());
+    for &name in guest {
+        let host = external::host_extension(name).unwrap_or(name);
+        if !out.contains(&host) {
+            out.push(host);
+        }
+    }
+    Some(out)
+}
+
 /// How a command reaches its implementation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {
@@ -91,6 +115,9 @@ pub enum Route {
     Host,
     /// Served by minwine: `VK_KHR_win32_surface`'s two commands.
     Win32Surface,
+    /// Served by minwine over the host's file descriptors: the Win32
+    /// external memory, semaphore and fence commands (D938).
+    Win32Handles,
     /// Never offered: `vkGet*ProcAddr` answers NULL.
     Hidden,
 }
@@ -104,6 +131,8 @@ pub fn route(command: &Command) -> Route {
             let names = || list.iter().map(|&i| vulkan::EXTENSIONS[usize::from(i)].name);
             if names().any(|n| n == WIN32_SURFACE) {
                 Route::Win32Surface
+            } else if names().any(|n| external::host_extension(n).is_some()) {
+                Route::Win32Handles
             } else if names().any(visible) {
                 Route::Host
             } else {
@@ -151,7 +180,16 @@ mod tests {
             "VK_KHR_dynamic_rendering",
             "VK_KHR_surface",
         ];
-        assert_eq!(device_extensions(&host), ["VK_KHR_swapchain", "VK_KHR_dynamic_rendering"]);
+        assert_eq!(
+            device_extensions(&host),
+            ["VK_KHR_swapchain", "VK_KHR_dynamic_rendering", "VK_KHR_external_memory_win32"]
+        );
+        let host = ["VK_KHR_external_semaphore_fd", "VK_KHR_external_fence_fd", "VK_KHR_external_memory_win32"];
+        assert_eq!(
+            device_extensions(&host),
+            ["VK_KHR_external_semaphore_win32", "VK_KHR_external_fence_win32"],
+            "the host's own Win32 names are not passed on"
+        );
         // From the 1.4.363 registry (D763): DXVK 3.2.1 needs the first two.
         let host = ["VK_KHR_load_store_op_none", "VK_KHR_maintenance6", "VK_NV_external_compute_queue"];
         assert_eq!(device_extensions(&host), ["VK_KHR_load_store_op_none", "VK_KHR_maintenance6"]);
@@ -170,6 +208,16 @@ mod tests {
             check_device_list(&["VK_KHR_external_memory_fd"], &["VK_KHR_swapchain"]),
             Err(result::ERROR_EXTENSION_NOT_PRESENT)
         );
+        assert_eq!(host_device_list(&["VK_KHR_swapchain"]), None);
+        assert_eq!(
+            host_device_list(&[
+                "VK_KHR_external_memory_win32",
+                "VK_KHR_external_memory_fd",
+                "VK_KHR_external_semaphore_win32",
+                "VK_KHR_swapchain"
+            ]),
+            Some(vec!["VK_KHR_external_memory_fd", "VK_KHR_external_semaphore_fd", "VK_KHR_swapchain"])
+        );
     }
 
     #[test]
@@ -181,7 +229,12 @@ mod tests {
         assert_eq!(route(cmd("vkGetPhysicalDeviceWin32PresentationSupportKHR")), Route::Win32Surface);
         assert_eq!(route(cmd("vkCreateWaylandSurfaceKHR")), Route::Hidden);
         assert_eq!(route(cmd("vkGetMemoryFdKHR")), Route::Hidden);
-        assert_eq!(route(cmd("vkGetMemoryWin32HandleKHR")), Route::Hidden);
+        assert_eq!(route(cmd("vkGetMemoryWin32HandleKHR")), Route::Win32Handles);
+        assert_eq!(route(cmd("vkGetMemoryWin32HandlePropertiesKHR")), Route::Win32Handles);
+        assert_eq!(route(cmd("vkImportSemaphoreWin32HandleKHR")), Route::Win32Handles);
+        assert_eq!(route(cmd("vkGetFenceWin32HandleKHR")), Route::Win32Handles);
+        assert_eq!(route(cmd("vkGetMemoryWin32HandleNV")), Route::Hidden);
+        assert_eq!(route(cmd("vkGetSemaphoreFdKHR")), Route::Hidden);
         assert_eq!(route(cmd("vkCreateDebugUtilsMessengerEXT")), Route::Hidden);
         assert_eq!(route(cmd("vkAcquireFullScreenExclusiveModeEXT")), Route::Hidden);
         assert_eq!(route(cmd("vkCmdPushDescriptorSet")), Route::Host);

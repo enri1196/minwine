@@ -9,7 +9,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, write_u16, write_u64};
 use guest_common::sync::SpinLock;
-use nt_types::abi::{AnsiString, BuffPtr, LdrDataTableEntry, Peb};
+use nt_types::abi::{AnsiString, BuffPtr, LdrDataTableEntry, Peb, UnicodeString};
 
 use crate::base::{self, FALSE, TRUE, Wide, bool_of, err, fail};
 use crate::imports::{self, HeapBlock};
@@ -110,8 +110,15 @@ const SEARCH_DLL_LOAD_DIR: u32 = 0x100;
 /// `SetDefaultDllDirectories`'s flags (0: the standard order).
 static DEFAULT_DIRS: AtomicU32 = AtomicU32::new(0);
 
-/// `LOAD_LIBRARY_SEARCH_USER_DIRS`: directories added by `AddDllDirectory`.
+/// `LOAD_LIBRARY_SEARCH_USER_DIRS`: directories added by `AddDllDirectory`
+/// or `SetDllDirectory`.
 const SEARCH_USER_DIRS: u32 = 0x400;
+/// `LOAD_LIBRARY_SEARCH_DEFAULT_DIRS`: "a combination of
+/// LOAD_LIBRARY_SEARCH_APPLICATION_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, and
+/// LOAD_LIBRARY_SEARCH_USER_DIRS" (LoadLibraryExW; D908).
+const SEARCH_DEFAULT_DIRS: u32 = 0x1000;
+/// `STATUS_BUFFER_TOO_SMALL`.
+const STATUS_BUFFER_TOO_SMALL: u32 = 0xC000_0023;
 /// `STATUS_DLL_NOT_FOUND`.
 const STATUS_DLL_NOT_FOUND: u32 = 0xC000_0135;
 /// `STATUS_NO_MEMORY`.
@@ -122,13 +129,17 @@ const STATUS_NO_MEMORY: u32 = 0xC000_0017;
 const USER_DIR_SLOTS: usize = 8;
 static USER_DIRS: SpinLock<[Option<HeapBlock>; USER_DIR_SLOTS]> = SpinLock::new([const { None }; USER_DIR_SLOTS]);
 
-/// Tries the user directories for a bare name when the search asks for them.
-/// `Ok(Some(h))` loaded the module, `Ok(None)` means no user directory holds
-/// it, and `Err(status)` is a failure other than not-found. Trying user
-/// directories before the loader's own search is a choice the documentation
-/// does not state (D179).
+/// Tries the user directories for a bare name when the search asks for them
+/// (`LOAD_LIBRARY_SEARCH_USER_DIRS`, or `LOAD_LIBRARY_SEARCH_DEFAULT_DIRS`
+/// which includes it): those of `AddDllDirectory`, then the DLL directory
+/// of `SetDllDirectory` ("directories added using the AddDllDirectory or
+/// the SetDllDirectory function are searched"; their order "is
+/// unspecified", D908). `Ok(Some(h))` loaded the module, `Ok(None)` means
+/// no user directory holds it, and `Err(status)` is a failure other than
+/// not-found. Trying user directories before the loader's own search is a
+/// choice the documentation does not state (D179).
 fn load_from_user_dirs(name: u64, search: u32, dont_resolve: bool) -> Result<Option<u64>, u32> {
-    if search & SEARCH_USER_DIRS == 0 {
+    if search & (SEARCH_USER_DIRS | SEARCH_DEFAULT_DIRS) == 0 {
         return Ok(None);
     }
     let n = ptr::wcslen(name);
@@ -142,26 +153,17 @@ fn load_from_user_dirs(name: u64, search: u32, dont_resolve: bool) -> Result<Opt
     };
     let mut chars = if dont_resolve { 2u32 } else { 0 };
     let chars_ptr = if chars != 0 { addr_of(&mut chars) } else { 0 };
-    for slot in 0..USER_DIR_SLOTS {
-        // The directory is copied into the path under the lock: once it is
-        // let go, RemoveDllDirectory may free it, and the loader is never
-        // called under it.
-        let dir_len = USER_DIRS.with(|dirs| {
-            let dir = dirs[slot].as_ref()?.addr();
-            let (dir, out) = (GuestPtr::<u16>::new(dir), GuestPtr::<u16>::new(buf.addr()));
-            let dn = ptr::wcslen(dir.addr());
-            for i in 0..dn {
-                out.add(i).write(dir.add(i).read());
-            }
-            if dn == 0 || dir.add(dn - 1).read() != b'\\' as u16 {
-                out.add(dn).write(b'\\' as u16);
-                return Some(dn + 1);
-            }
-            Some(dn)
-        });
-        let Some(mut len) = dir_len else { continue };
+    // `buf` holds a directory of `dn` units: add the separator and the
+    // name, then load it.
+    let try_dir = |dn: usize| -> Result<Option<u64>, u32> {
+        let out = GuestPtr::<u16>::new(buf.addr());
+        let mut len = dn;
+        if dn == 0 || out.add(dn - 1).read() != b'\\' as u16 {
+            out.add(dn).write(b'\\' as u16);
+            len += 1;
+        }
         let mut put = |c: u16| {
-            GuestPtr::<u16>::new(buf.addr()).add(len).write(c);
+            out.add(len).write(c);
             len += 1;
         };
         for i in 0..n {
@@ -175,15 +177,43 @@ fn load_from_user_dirs(name: u64, search: u32, dont_resolve: bool) -> Result<Opt
         put(0);
         let mut us = base::unicode_string(buf.addr());
         let mut h = 0u64;
-        let s = imports::LdrLoadDll(0, chars_ptr, addr_of(&mut us), addr_of(&mut h));
-        if s == 0 {
+        match imports::LdrLoadDll(0, chars_ptr, addr_of(&mut us), addr_of(&mut h)) {
+            0 => Ok(Some(h)),
+            STATUS_DLL_NOT_FOUND => Ok(None),
+            s => Err(s),
+        }
+    };
+    for slot in 0..USER_DIR_SLOTS {
+        // The directory is copied into the path under the lock: once it is
+        // let go, RemoveDllDirectory may free it, and the loader is never
+        // called under it.
+        let dir_len = USER_DIRS.with(|dirs| {
+            let dir = GuestPtr::<u16>::new(dirs[slot].as_ref()?.addr());
+            let out = GuestPtr::<u16>::new(buf.addr());
+            let dn = ptr::wcslen(dir.addr());
+            for i in 0..dn {
+                out.add(i).write(dir.add(i).read());
+            }
+            Some(dn)
+        });
+        let Some(dn) = dir_len else { continue };
+        if let Some(h) = try_dir(dn)? {
             return Ok(Some(h));
         }
-        if s != STATUS_DLL_NOT_FOUND {
-            return Err(s);
-        }
     }
-    Ok(None)
+    // The DLL directory, made absolute as ntdll's search makes it.
+    let Some(dir) = HeapBlock::new(2 * 32768) else {
+        return Err(STATUS_NO_MEMORY);
+    };
+    let mut us = UnicodeString { length: 0, maximum_length: 0xFFFE, buffer: BuffPtr::new(dir.addr()) };
+    if imports::LdrGetDllDirectory(addr_of(&mut us)) != 0 || us.length == 0 {
+        return Ok(None);
+    }
+    let dn = imports::RtlGetFullPathName_U(dir.addr(), 2 * 32800, buf.addr(), 0) as usize / 2;
+    if dn == 0 || dn + n + 6 >= 32800 {
+        return Ok(None);
+    }
+    try_dir(dn)
 }
 
 /// `HMODULE LoadLibraryExW(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFlags)`
@@ -503,37 +533,105 @@ pub extern "system" fn RemoveDllDirectory(cookie: u64) -> u32 {
     TRUE
 }
 
-/// `BOOL SetDllDirectoryW(LPCWSTR lpPathName)`: only the default (NULL or
-/// empty) can be set.
+/// `BOOL SetDllDirectoryW(LPCWSTR lpPathName)` (D908, D912): ntdll's
+/// `LdrSetDllDirectory` keeps the directory, which every later load without
+/// `LOAD_LIBRARY_SEARCH_*` flags searches after the application directory,
+/// the current directory then left out. NULL restores the default order
+/// (the current directory in it); "" sets no directory and leaves the
+/// current directory out (native run 49848658812). The string is kept as
+/// given; it is made absolute at each load.
 #[unsafe(no_mangle)]
 pub extern "system" fn SetDllDirectoryW(path: u64) -> u32 {
-    if path == 0 || read_u16(path) == 0 { TRUE } else { fail(err::NOT_SUPPORTED) }
+    if path == 0 {
+        return bool_of(imports::LdrSetDllDirectory(0));
+    }
+    if read_u16(path) == 0 {
+        let mut empty = UnicodeString { length: 0, maximum_length: 2, buffer: BuffPtr::new(path) };
+        return bool_of(imports::LdrSetDllDirectory(addr_of(&mut empty)));
+    }
+    // A UNICODE_STRING's limit (RtlInitUnicodeStringEx's NAME_TOO_LONG).
+    if ptr::wcslen(path) > 0x7FFE {
+        return fail(err::FILENAME_EXCED_RANGE);
+    }
+    let mut us = base::unicode_string(path);
+    bool_of(imports::LdrSetDllDirectory(addr_of(&mut us)))
 }
 
 /// `BOOL SetDllDirectoryA(LPCSTR lpPathName)`
 #[unsafe(no_mangle)]
 pub extern "system" fn SetDllDirectoryA(path: u64) -> u32 {
-    if path == 0 || ptr::read_u8(path) == 0 { TRUE } else { fail(err::NOT_SUPPORTED) }
+    if path == 0 {
+        return SetDllDirectoryW(0);
+    }
+    match Wide::from_ansi(path) {
+        Some(w) => SetDllDirectoryW(w.ptr()),
+        None => fail(err::NOT_ENOUGH_MEMORY),
+    }
 }
 
-/// `DWORD GetDllDirectoryW(DWORD nBufferLength, LPWSTR lpBuffer)`: none.
+/// The DLL directory into the UTF-16 buffer `buffer` of `size` units
+/// (`LdrGetDllDirectory`): `Ok(length)` without the NUL, or `Err(needed)`
+/// with it when it does not fit, an empty string then stored when the
+/// buffer has room for one unit; `Err(0)` for another failure, the error
+/// set.
+fn dll_directory(size: u32, buffer: u64) -> Result<u32, u32> {
+    let max = if buffer == 0 { 0 } else { (u64::from(size) * 2).min(0xFFFE) as u16 };
+    let mut us = UnicodeString { length: 0, maximum_length: max, buffer: BuffPtr::new(buffer) };
+    match imports::LdrGetDllDirectory(addr_of(&mut us)) {
+        0 => Ok(u32::from(us.length) / 2),
+        STATUS_BUFFER_TOO_SMALL => {
+            if size > 0 && buffer != 0 {
+                write_u16(buffer, 0);
+            }
+            Err(u32::from(us.length) / 2 + 1)
+        }
+        s => {
+            base::nt_error(s);
+            Err(0)
+        }
+    }
+}
+
+/// `DWORD GetDllDirectoryW(DWORD nBufferLength, LPWSTR lpBuffer)`: the
+/// length copied without the NUL, or the size needed with it when the
+/// buffer is too small (documented). Native run 49848658812: the last
+/// error is 0 on every one of these returns, and with none set a NULL
+/// buffer answers 1 (D912). An empty string is stored when the buffer is
+/// too small but has room for one unit (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetDllDirectoryW(size: u32, buffer: u64) -> u32 {
-    if size > 0 && buffer != 0 {
-        write_u16(buffer, 0);
+    match dll_directory(size, buffer) {
+        Err(0) => 0,
+        Ok(n) | Err(n) => {
+            base::set_error(err::SUCCESS);
+            n
+        }
     }
-    base::set_error(err::SUCCESS);
-    0
 }
 
-/// `DWORD GetDllDirectoryA(DWORD nBufferLength, LPSTR lpBuffer)`
+/// `DWORD GetDllDirectoryA(DWORD nBufferLength, LPSTR lpBuffer)`: as
+/// [`GetDllDirectoryW`], in bytes of the ANSI code page, but the last error
+/// is left as it was (native run 49848658812, D912).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetDllDirectoryA(size: u32, buffer: u64) -> u32 {
-    if size > 0 && buffer != 0 {
+    let Some(w) = HeapBlock::new(2 * 32768) else { return fail(err::NOT_ENOUGH_MEMORY) };
+    let n = match dll_directory(32768, w.addr()) {
+        Ok(n) => n,
+        Err(n) => return n,
+    };
+    // None set: an empty string, or the one unit it needs (as the W call).
+    if n == 0 {
+        if size > 0 && buffer != 0 {
+            ptr::write_u8(buffer, 0);
+            return 0;
+        }
+        return 1;
+    }
+    let r = base::to_ansi(w.addr(), n as usize, buffer, size as usize) as u32;
+    if r > size && size > 0 && buffer != 0 {
         ptr::write_u8(buffer, 0);
     }
-    base::set_error(err::SUCCESS);
-    0
+    r
 }
 
 // ------------------------------------------------------------ delay loads

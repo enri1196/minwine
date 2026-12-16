@@ -99,11 +99,9 @@ fn base_at<M: Mem + ?Sized>(m: &M, image: u64, array: u64, i: u32) -> Result<Bas
     })
 }
 
-/// `dynamic_cast` of the polymorphic sub-object at `inptr` (whose vfptr is
-/// `vf_delta` bytes into the source object), statically of type `src`, to
-/// `target`: the target sub-object's address, or `None` when the cast
-/// fails. `inptr` is not null (the caller answers null with null).
-pub fn dynamic_cast<M: Mem + ?Sized>(m: &M, inptr: u64, vf_delta: i32, src: u64, target: u64) -> Result<Option<u64>> {
+/// The complete object locator of the polymorphic object at `inptr` and
+/// its image's base (from the locator's `pSelf`).
+fn locator<M: Mem + ?Sized>(m: &M, inptr: u64) -> Result<(RttiCompleteObjectLocator, u64)> {
     let vftable = read_u64(m, inptr)?;
     // The locator's address is the slot before the vftable's first.
     let col_at: u64 = read_value(m, BuffPtr::<u8>::new(vftable).add(-8i64 as usize).addr())?;
@@ -111,7 +109,23 @@ pub fn dynamic_cast<M: Mem + ?Sized>(m: &M, inptr: u64, vf_delta: i32, src: u64,
     if col.signature != COL_SIG_REV1 {
         return Err(Error::Table("complete object locator signature"));
     }
-    let image = col_at.wrapping_sub(col.p_self as i64 as u64);
+    Ok((col, col_at.wrapping_sub(col.p_self as i64 as u64)))
+}
+
+/// `typeid` of the polymorphic object at `inptr` (`__RTtypeid`, D907): the
+/// type descriptor of its complete object, from its locator. `inptr` is
+/// not null (the caller throws `std::bad_typeid` for null).
+pub fn type_id<M: Mem + ?Sized>(m: &M, inptr: u64) -> Result<u64> {
+    let (col, image) = locator(m, inptr)?;
+    Ok(rva(image, col.p_type_descriptor))
+}
+
+/// `dynamic_cast` of the polymorphic sub-object at `inptr` (whose vfptr is
+/// `vf_delta` bytes into the source object), statically of type `src`, to
+/// `target`: the target sub-object's address, or `None` when the cast
+/// fails. `inptr` is not null (the caller answers null with null).
+pub fn dynamic_cast<M: Mem + ?Sized>(m: &M, inptr: u64, vf_delta: i32, src: u64, target: u64) -> Result<Option<u64>> {
+    let (col, image) = locator(m, inptr)?;
     let mut complete = inptr.wrapping_sub(u64::from(col.offset));
     if col.cd_offset != 0 {
         let at = BuffPtr::<u8>::new(inptr).add(-i64::from(col.cd_offset) as usize).addr();
@@ -232,9 +246,22 @@ mod tests {
         fn col(&mut self, col: u64, offset: u32, chd: u64, vft: u64) {
             self.u32(col, COL_SIG_REV1);
             self.u32(col + 4, offset);
+            let td = self.td_of_chd(chd);
+            self.i32(col + 12, td);
             self.i32(col + 16, (chd - BASE) as i32);
             self.i32(col + 20, (col - BASE) as i32);
             self.u64(vft - 8, col);
+        }
+        /// The RVA of the type descriptor of `chd`'s first base (the
+        /// class itself), as the compiler writes it in the locator.
+        fn td_of_chd(&self, chd: u64) -> i32 {
+            let mut b = [0u8; 4];
+            self.read(chd + 12, &mut b);
+            let array = BASE.wrapping_add(i32::from_le_bytes(b) as i64 as u64);
+            self.read(array, &mut b);
+            let bcd = BASE.wrapping_add(i32::from_le_bytes(b) as i64 as u64);
+            self.read(bcd, &mut b);
+            i32::from_le_bytes(b)
         }
         fn chd(&mut self, chd: u64, attributes: u32, bases: &[u64], array: u64) {
             self.u32(chd + 4, attributes);
@@ -298,6 +325,13 @@ mod tests {
         assert_eq!(dynamic_cast(&m, obj, 0, td_b, td_b), Ok(Some(obj)));
         assert_eq!(dynamic_cast(&m, obj, 0, td_b, td_o), Ok(None));
         assert!(dynamic_cast(&m, BASE + 0x3800, 0, td_b, td_d).is_err(), "no vftable");
+    }
+
+    #[test]
+    fn type_id_is_the_complete_object_s_descriptor() {
+        let (m, td_d, ..) = single_image();
+        assert_eq!(type_id(&m, BASE + 0x3000), Ok(td_d));
+        assert!(type_id(&m, BASE + 0x3800).is_err(), "no vftable");
     }
 
     /// struct A { virtual f(); }; struct B { virtual g(); };

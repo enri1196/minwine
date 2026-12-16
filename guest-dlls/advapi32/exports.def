@@ -41,6 +41,16 @@ CryptCreateHash
 CryptHashData
 CryptGetHashParam
 CryptDestroyHash
+; D904: providers, their parameters, and the key functions, which fail
+; without keys.
+CryptDecrypt
+CryptDestroyKey
+CryptEnumProvidersW
+CryptExportKey
+CryptGetProvParam
+CryptGetUserKey
+CryptSetHashParam
+CryptSignHashW
 ; D738 item 12: SIDs and token membership, kernelbase's as on Windows.
 AllocateAndInitializeSid = kernelbase.AllocateAndInitializeSid
 CheckTokenMembership = kernelbase.CheckTokenMembership
@@ -56,6 +66,10 @@ AdjustTokenPrivileges = kernelbase.AdjustTokenPrivileges
 GetTokenInformation = kernelbase.GetTokenInformation
 ImpersonateSelf = kernelbase.ImpersonateSelf
 OpenProcessToken = kernelbase.OpenProcessToken
+; D909: kernelbase's, as api-ms-win-security-base and -processthreads host them.
+OpenThreadToken = kernelbase.OpenThreadToken
+AccessCheck = kernelbase.AccessCheck
+GetFileSecurityW = kernelbase.GetFileSecurityW
 RevertToSelf = kernelbase.RevertToSelf
 RegCloseKey = kernelbase.RegCloseKey
 RegConnectRegistryA

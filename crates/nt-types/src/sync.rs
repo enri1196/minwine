@@ -265,6 +265,8 @@ pub mod thread {
     pub const PRIORITY: u32 = 2;
     pub const BASE_PRIORITY: u32 = 3;
     pub const AFFINITY_MASK: u32 = 4;
+    /// `ThreadImpersonationToken` (D909): set only.
+    pub const IMPERSONATION_TOKEN: u32 = 5;
     pub const QUERY_SET_WIN32_START_ADDRESS: u32 = 9;
     pub const ZERO_TLS_CELL: u32 = 10;
     pub const AM_I_LAST_THREAD: u32 = 12;

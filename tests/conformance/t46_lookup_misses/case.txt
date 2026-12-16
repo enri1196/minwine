@@ -1,7 +1,7 @@
 # M9 Task 46 follow-up (D745), self-checking
 # (tests/guest-progs/t46_lookup_misses.c): the lookup-miss log. With
 # MINWINE_LOOKUP_MISSES naming a file in C:\work, GetProcAddress misses
-# by name and by ordinal in kernel32.dll and in the absent iphlpapi.dll
+# by name and by ordinal in kernel32.dll and in the absent wldap32.dll
 # keep Windows' answers and are each named once in the file, in order;
 # nothing reaches stderr (D735's line moved to the log). minwine's own
 # diagnostic, with no Windows counterpart: no goldens, no native run.
@@ -9,6 +9,6 @@ exe = t46_lookup_misses.exe
 since = M9
 oracle = no
 host-env = MINWINE_LOOKUP_MISSES=lookup-misses
-stderr-lacks = minwine[guest]: iphlpapi.dll!
+stderr-lacks = minwine[guest]: wldap32.dll!
 stderr-lacks = minwine[guest]: kernel32.dll!
 stderr-lacks = minwine[guest]: pid

@@ -5,9 +5,9 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr, addr_of, write_u16, write_u32, write_u64};
-use nt_types::Handle;
 use nt_types::abi::{ClientId, ObjectHandleFlagInformation, Peb, RtlUserProcessParameters, StartupInfoW, Teb};
 use nt_types::file::duplicate as dup;
+use nt_types::{Handle, NtStatus};
 
 use crate::base::{self, FALSE, INVALID_HANDLE_VALUE, TRUE, UnicodeString, bool_of, err, fail};
 use crate::imports::{self, HeapBlock};
@@ -355,6 +355,49 @@ pub extern "system" fn WerGetFlags(h: u64, flags: u64) -> u32 {
     }
     write_u32(flags, WER_FLAGS.load(Ordering::Relaxed));
     0
+}
+
+/// `WER_MAX_REGISTERED_RUNTIME_EXCEPTION_MODULES`.
+const WER_MAX_RUNTIME_MODULES: u32 = 16;
+/// Runtime exception modules registered.
+static WER_RUNTIME_MODULES: AtomicU32 = AtomicU32::new(0);
+
+/// `HRESULT WerRegisterRuntimeExceptionModule(PCWSTR
+/// pwszOutOfProcessCallbackDll, PVOID pContext)` (D907): counted as
+/// registered, up to `WER_MAX_REGISTERED_RUNTIME_EXCEPTION_MODULES` (16),
+/// past which it is `HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER)` (Learn).
+/// minwine has no WER service, so a module is never loaded or called, as
+/// `WerSetFlags`' flags change nothing (`limit wer-service`). A NULL name
+/// is `E_INVALIDARG` (inferred); the name is not checked against WER's
+/// registry list, which Learn requires only for the crash-time load
+/// (inferred). `WerUnregisterRuntimeExceptionModule` is not exported.
+#[unsafe(no_mangle)]
+pub extern "system" fn WerRegisterRuntimeExceptionModule(dll: u64, _context: u64) -> u32 {
+    if dll == 0 {
+        return hresult_of(err::INVALID_PARAMETER);
+    }
+    let r = WER_RUNTIME_MODULES
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| (n < WER_MAX_RUNTIME_MODULES).then_some(n + 1));
+    if r.is_err() { hresult_of(err::INSUFFICIENT_BUFFER) } else { 0 }
+}
+
+/// `BOOL IsProcessInJob(HANDLE ProcessHandle, HANDLE JobHandle, PBOOL
+/// Result)` (D907): `NtIsProcessInJob`'s two success statuses as TRUE and
+/// FALSE; its errors as the last error.
+#[unsafe(no_mangle)]
+pub extern "system" fn IsProcessInJob(process: u64, job: u64, result: u64) -> u32 {
+    let s = imports::NtIsProcessInJob(process, job);
+    let v = match NtStatus(s) {
+        NtStatus::PROCESS_IN_JOB => 1,
+        NtStatus::PROCESS_NOT_IN_JOB => 0,
+        st if st.is_success() => 0,
+        _ => {
+            base::nt_error(s);
+            return 0;
+        }
+    };
+    write_u32(result, v);
+    1
 }
 
 /// `RESTART_MAX_CMD_LINE`.

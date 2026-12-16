@@ -6,12 +6,15 @@
 //! adds the DC's state, mapping and clipping, pens and shapes, pixels,
 //! alpha blending, palettes and the display DC (`dc`); D439 private fonts
 //! and glyph data (`font`). D764 the D3DKMT thunks DXVK imports (`d3dkmt`).
+//! D905 the pixel-format functions, which call opengl32's WGL as D546 has
+//! it (`pixel_format`), and PtInRegion (`dc`).
 #![no_std]
 #![allow(non_snake_case)]
 mod d3dkmt;
 mod dc;
 mod font;
 mod imports;
+mod pixel_format;
 mod ptr;
 mod text;
 

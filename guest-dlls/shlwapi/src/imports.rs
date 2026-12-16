@@ -10,6 +10,7 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn GetFileAttributesA(name: u64) -> u32;
     fn GetLastError() -> u32;
     fn SetLastError(e: u32) -> ();
+    fn MultiByteToWideChar(cp: u32, flags: u32, src: u64, len: i32, dst: u64, dstlen: i32) -> i32;
     fn PathIsUNCW(path: u64) -> u32;
     fn PathIsUNCA(path: u64) -> u32;
     fn RegOpenKeyExW(key: u64, sub: u64, options: u32, sam: u32, out: u64) -> u32;
