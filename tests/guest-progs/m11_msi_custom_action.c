@@ -32,6 +32,22 @@
 //   async-fail ASYNCFAIL=1: an Async action exits with 9 after the next
 //              action ran: ignored, the install succeeds (D899)
 //
+// Slice 4c (D900) adds in-script actions: the DLL's Deferred entries record
+// under their CustomActionData what the session gives and their place in
+// the order of the recording actions:
+//
+//   defer      DEFER=1: deferred actions run from the script after the
+//              immediate ones, with the data of their scheduling; the
+//              commit action after them; no rollback action; MsiGetMode,
+//              ProductCode, other properties and MsiGetLanguage there
+//   deferfail  a deferred action fails: 1603, the rollback actions written
+//              before it run, the later one and the commit action do not
+//
+// and prints without checking what Learn leaves open: each recorder's
+// values, a failing commit action, ERROR_NO_MORE_ITEMS from a deferred
+// action, deferred EXE actions of types 34 and 50 (formatted when?), an
+// asynchronous deferred EXE, and a deferred action after InstallFinalize.
+//
 // The package registers no product. The checks follow Microsoft's
 // documentation of custom action return values and of each function, as
 // corrected by native runs (D899); all pass in run 49793174197.
@@ -115,6 +131,130 @@ static void why(const WCHAR *path) {
     }
 }
 
+// ---- slice 4c (D900): in-script actions ----------------------------------
+
+#define ABSENT 0xFFFFFFFF
+// MSIRUNMODE_SCHEDULED, _ROLLBACK and _COMMIT as bits of <name>Mode.
+#define MODE_SCHEDULED (1u << 16)
+#define MODE_ROLLBACK (1u << 17)
+#define MODE_COMMIT (1u << 18)
+
+// The names the DLL records under (m11_msi_ca.c, record_session).
+static const WCHAR *const recorders[] = {L"Immediate", L"RbOne",   L"DefOne",  L"CmOne",        L"RbTwo",
+                                         L"DefTwo",    L"DefImp",  L"DefTs",   L"DefFail",      L"RbLate",
+                                         L"CmFail",    L"DefSkip", L"DefAfterSkip", L"DefOut",  L"Changed"};
+
+static DWORD field(const WCHAR *name, const WCHAR *suffix) {
+    WCHAR full[96];
+    swprintf(full, 96, L"%ls%ls", name, suffix);
+    return dword(full);
+}
+
+// Each recorder's place in the order and what its session gave.
+static void report(const char *scenario) {
+    for (size_t i = 0; i < sizeof recorders / sizeof *recorders; i++) {
+        const WCHAR *r = recorders[i];
+        DWORD order = dword(r);
+        if (order == ABSENT) {
+            printf("%s %ls absent\n", scenario, r);
+            continue;
+        }
+        WCHAR full[96], format[256];
+        swprintf(full, 96, L"%lsFormat", r);
+        DWORD size = sizeof format;
+        if (RegGetValueW(HKEY_LOCAL_MACHINE, KEY, full, RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY, NULL, format, &size) !=
+            ERROR_SUCCESS)
+            wcscpy(format, L"<none>");
+        printf("%s %ls order %lu mode 0x%lx product %lu name-length %lu sid %lu set %lu set-back %lu language %lu "
+               "database %lu format \"%ls\"\n",
+               scenario, r, order, field(r, L"Mode"), field(r, L"Product"), field(r, L"NameLength"), field(r, L"Sid"),
+               field(r, L"Set"), field(r, L"SetBack"), field(r, L"Language"), field(r, L"Database"), format);
+    }
+}
+
+// Install ca.msi with properties after clearing the key; print and return
+// the result, and the log's failing lines when it is not expected.
+static UINT install(const char *scenario, const WCHAR *properties, UINT expected) {
+    RegDeleteKeyExW(HKEY_LOCAL_MACHINE, KEY, KEY_WOW64_64KEY, 0);
+    MsiEnableLogW(INSTALLLOGMODE_VERBOSE, L"defer.log", 0);
+    UINT r = MsiInstallProductW(L"ca.msi", properties);
+    MsiEnableLogW(0, NULL, 0);
+    printf("%s returned %u\n", scenario, r);
+    if (r != expected) why(L"defer.log");
+    return r;
+}
+
+static const char *where(const WCHAR *name, const WCHAR *cwd, const WCHAR *system, const WCHAR *windows,
+                         const WCHAR *temp, const WCHAR *exedir) {
+    return same_dir(name, cwd)       ? "caller"
+           : same_dir(name, system)  ? "system"
+           : same_dir(name, windows) ? "windows"
+           : same_dir(name, temp)    ? "temp"
+           : same_dir(name, exedir)  ? "exe-folder"
+                                     : "other";
+}
+
+static void in_script(const WCHAR *exe, const WCHAR *windows, const WCHAR *cwd, const WCHAR *system,
+                      const WCHAR *temp, const WCHAR *exedir) {
+    // A deferred action runs from the script, after every immediate action,
+    // with the CustomActionData of its scheduling; commit actions run after
+    // the script, rollback actions do not run (Learn, D900).
+    check(install("defer", L"DEFER=1", ERROR_SUCCESS) == ERROR_SUCCESS, "defer-succeeds");
+    report("defer");
+    check(dword(L"Immediate") == 1 && dword(L"DefOne") == 2 && dword(L"DefTwo") == 3, "defer-after-immediate-actions");
+    check(dword(L"Changed") == ABSENT, "defer-data-taken-when-scheduled");
+    check(dword(L"RbOne") == ABSENT && dword(L"RbTwo") == ABSENT && dword(L"RbLate") == ABSENT,
+          "defer-rollback-not-run");
+    DWORD last = dword(L"DefTwo");
+    if (dword(L"DefImp") != ABSENT && dword(L"DefImp") > last) last = dword(L"DefImp");
+    if (dword(L"DefTs") != ABSENT && dword(L"DefTs") > last) last = dword(L"DefTs");
+    check(dword(L"CmOne") != ABSENT && dword(L"CmOne") > last, "defer-commit-after-script");
+    check(field(L"DefOne", L"Mode") == MODE_SCHEDULED, "defer-mode-scheduled-only");
+    check(field(L"CmOne", L"Mode") == MODE_COMMIT, "commit-mode-commit-only");
+    check((field(L"Immediate", L"Mode") & (MODE_SCHEDULED | MODE_ROLLBACK | MODE_COMMIT)) == 0,
+          "immediate-mode-not-in-script");
+    check(field(L"DefOne", L"Product") == 1, "defer-product-code");
+    check(field(L"DefOne", L"NameLength") == 0, "defer-other-property-empty");
+    check(field(L"DefOne", L"Language") == 1033, "defer-language");
+
+    // A failing deferred action: rollback actions written before it run,
+    // the one after it and the commit action do not (Learn, D900).
+    check(install("deferfail", L"DEFER=1 DEFERFAIL=1", ERROR_INSTALL_FAILURE) == ERROR_INSTALL_FAILURE,
+          "deferfail-1603");
+    report("deferfail");
+    DWORD failed = dword(L"DefFail");
+    check(failed != ABSENT && dword(L"RbOne") != ABSENT && dword(L"RbOne") > failed && dword(L"RbTwo") != ABSENT &&
+              dword(L"RbTwo") > failed,
+          "deferfail-rollback-ran");
+    check(dword(L"RbLate") == ABSENT, "deferfail-later-rollback-not-run");
+    check(dword(L"CmOne") == ABSENT, "deferfail-commit-not-run");
+    check(field(L"RbOne", L"Mode") == MODE_ROLLBACK, "rollback-mode-rollback-only");
+
+    // Observed only (D900): a failing commit action, ERROR_NO_MORE_ITEMS
+    // in the script, in-script EXE actions, an asynchronous deferred EXE and
+    // a deferred action after InstallFinalize.
+    install("commitfail", L"DEFER=1 COMMITFAIL=1", ERROR_INSTALL_FAILURE);
+    report("commitfail");
+    install("deferskip", L"DEFERSKIP=1", ERROR_SUCCESS);
+    report("deferskip");
+    WCHAR command[3 * MAX_PATH];
+    swprintf(command, 3 * MAX_PATH, L"DEFEREXE=1 CAEXE=\"%ls\" TARGETDIR=\"%ls\"", exe, windows);
+    install("deferexe", command, ERROR_SUCCESS);
+    printf("deferexe ran %lu directory %s\n", dword(L"ExeDefExe"),
+           where(L"ExeDefExeDir", cwd, system, windows, temp, exedir));
+    swprintf(command, 3 * MAX_PATH, L"DEFERPROP=1 CAEXE=\"%ls\"", exe);
+    install("deferprop", command, ERROR_SUCCESS);
+    printf("deferprop ran %lu directory %s\n", dword(L"ExeDefProp"),
+           where(L"ExeDefPropDir", cwd, system, windows, temp, exedir));
+    install("deferasync", L"DEFERASYNC=1", ERROR_SUCCESS);
+    printf("deferasync ran-at-return %lu\n", dword(L"ExeDefAsync"));
+    int waited = 0;
+    while (dword(L"ExeDefAsync") != 1 && waited < 10000) Sleep(100), waited += 100;
+    printf("deferasync ran-within-10s %lu\n", dword(L"ExeDefAsync"));
+    install("deferout", L"DEFEROUT=1", ERROR_SUCCESS);
+    report("deferout");
+}
+
 int main(void) {
     MsiSetInternalUI(INSTALLUILEVEL_NONE, NULL);
     RegDeleteKeyExW(HKEY_LOCAL_MACHINE, KEY, KEY_WOW64_64KEY, 0);
@@ -187,6 +327,8 @@ int main(void) {
     printf("async-fail returned %u\n", async_fail);
     check(async_fail == ERROR_SUCCESS, "async-fail-exit-code-ignored");
     check(dword(L"ExeAfter") == 1, "async-fail-later-action-ran");
+
+    in_script(exe, windows, cwd, system, temp, exedir);
 
     RegDeleteKeyExW(HKEY_LOCAL_MACHINE, KEY, KEY_WOW64_64KEY, 0);
     printf("failures %d\n", failures);

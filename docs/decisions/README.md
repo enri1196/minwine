@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-887 entries: 876 active, 11 superseded.
+888 entries: 877 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -908,9 +908,10 @@ is in `claude.md`, section "Decisions".
 | D893 | M11 installer slice 3d: msi.dll's install API and msiexec.exe run msi-install in the calling process | active | M11 | D895 | — | [D893-m11-installer-slice-3d-msi-dll-s-install-api-and-msiexec-exe-run-msi-install-in-the-calling-process.md](D893-m11-installer-slice-3d-msi-dll-s-install-api-and-msiexec-exe-run-msi-install-in-the-calling-process.md) |
 | D894 | M11: under the System32 overlay, writes to C:\Windows\System32 go to the prefix's own System32 (amends D97, D859) | active | M11 | — | — | [D894-m11-under-the-system32-overlay-writes-to-c-windows-system32-go-to-the-prefix-s-own-system32-amends-d97-d859.md](D894-m11-under-the-system32-overlay-writes-to-c-windows-system32-go-to-the-prefix-s-own-system32-amends-d97-d859.md) |
 | D895 | M11 installer slice 3e: the MSI engine's exit, the fixture and the Visual C++ runtime install under msiexec /quiet | active | M11 | — | — | [D895-m11-installer-slice-3e-the-msi-engine-s-exit-the-fixture-and-the-visual-c-runtime-install-under-msiexec-quiet.md](D895-m11-installer-slice-3e-the-msi-engine-s-exit-the-fixture-and-the-visual-c-runtime-install-under-msiexec-quiet.md) |
-| D896 | M11 installer slice 4: custom actions, split into 4a to 4d; 4a runs DLL custom actions in the installing process | active | M11 | D897, D898 | — | [D896-m11-installer-slice-4-custom-actions-split-into-4a-to-4d-and-4a-runs-dll-custom-actions-in-process.md](D896-m11-installer-slice-4-custom-actions-split-into-4a-to-4d-and-4a-runs-dll-custom-actions-in-process.md) |
+| D896 | M11 installer slice 4: custom actions, split into 4a to 4d; 4a runs DLL custom actions in the installing process | active | M11 | D897, D898, D900 | — | [D896-m11-installer-slice-4-custom-actions-split-into-4a-to-4d-and-4a-runs-dll-custom-actions-in-process.md](D896-m11-installer-slice-4-custom-actions-split-into-4a-to-4d-and-4a-runs-dll-custom-actions-in-process.md) |
 | D897 | M11 installer slice 4a: 32-bit custom action DLLs wait for WoW64, and 4a exits on a 64-bit test package (amends D896) | active | M11 | — | — | [D897-m11-installer-slice-4a-32-bit-custom-action-dlls-wait-for-wow64-and-4a-exits-on-a-64-bit-test-package-amends-d896.md](D897-m11-installer-slice-4a-32-bit-custom-action-dlls-wait-for-wow64-and-4a-exits-on-a-64-bit-test-package-amends-d896.md) |
 | D898 | M11 installer slice 4b: EXE custom actions run as child processes through CreateProcessW | active | M11 | D899 | — | [D898-m11-installer-slice-4b-exe-custom-actions-run-as-child-processes-through-createprocessw.md](D898-m11-installer-slice-4b-exe-custom-actions-run-as-child-processes-through-createprocessw.md) |
 | D899 | M11 installer slice 4b: EXE custom actions run in System32, and an Async action's exit code is ignored (amends D898) | active | M11 | — | — | [D899-m11-installer-slice-4b-exe-custom-actions-run-in-system32-and-an-async-actions-exit-code-is-ignored-amends-d898.md](D899-m11-installer-slice-4b-exe-custom-actions-run-in-system32-and-an-async-actions-exit-code-is-ignored-amends-d898.md) |
+| D900 | M11 installer slice 4c: deferred, rollback and commit custom actions run from the install script | active | M11 | — | — | [D900-m11-installer-slice-4c-deferred-rollback-and-commit-custom-actions-run-from-the-install-script.md](D900-m11-installer-slice-4c-deferred-rollback-and-commit-custom-actions-run-from-the-install-script.md) |
 
 <!-- index:end -->

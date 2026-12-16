@@ -71,12 +71,13 @@ name: m11-three-games-windows
 #   m11_msi_ordinals_probe.exe  installer slice 4a (D896): msi.dll's export
 #                            table, ordinal and name, for the custom action
 #                            DLLs that import msi.dll by ordinal
-#   m11_msi_custom_action.exe  installer slice 4a/4b (D896, D897, D898): the
-#                            self-checking conformance case's program, on
+#   m11_msi_custom_action.exe  installer slices 4a to 4c (D896 to D900):
+#                            the self-checking conformance case's program, on
 #                            tests/conformance/m11_msi_custom_action/ca.msi
 #                            (copied beside it), with m11_msi_ca_exe.exe
 #                            beside it; run in that folder. DLL and EXE
-#                            custom actions; it writes and deletes
+#                            custom actions, immediate, deferred, rollback
+#                            and commit; it writes and deletes
 #                            HKLM\SOFTWARE\MinwineCa and registers no product
 #
 # The probes print relations and Windows' own constants only: no address,

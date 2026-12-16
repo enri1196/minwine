@@ -743,10 +743,53 @@ pub(crate) fn ca_package() -> Vec<u8> {
                     ("ExeDirectory", 34, "TARGETDIR", "\"[CAEXE]\" mark Directory"),
                     ("ExeAsyncFail", 2 | 0x80, "EXE", "wait 500 exit 9"),
                     ("ExeAfter", 2, "EXE", "mark After"),
+                    // In-script actions (D900): 0x400 deferred, 0x100
+                    // rollback, 0x200 commit, 0x800 NoImpersonate, 0x2000
+                    // HideTarget, 0x4000 TSAware. The DLL entries record
+                    // under their CustomActionData, which a type 51 action
+                    // sets from the property named after each.
+                    ("RbOne", 1 | 0xD00, "CA", "Deferred"),
+                    ("DefOne", 1 | 0xC00, "CA", "Deferred"),
+                    ("CmOne", 1 | 0xE00, "CA", "Deferred"),
+                    ("RbTwo", 1 | 0xD00, "CA", "Deferred"),
+                    ("DefTwo", 1 | 0x2C00, "CA", "Deferred"),
+                    ("DefImp", 1 | 0x400, "CA", "Deferred"),
+                    ("DefTs", 1 | 0x4400, "CA", "Deferred"),
+                    ("DefFail", 1 | 0xC00, "CA", "DeferredFail"),
+                    ("RbLate", 1 | 0xD00, "CA", "Deferred"),
+                    ("CmFail", 1 | 0xE00, "CA", "DeferredFail"),
+                    ("DefSkip", 1 | 0xC00, "CA", "DeferredSkip"),
+                    ("DefAfterSkip", 1 | 0xC00, "CA", "Deferred"),
+                    ("DefOut", 1 | 0xC00, "CA", "Deferred"),
+                    ("Immediate", 1, "CA", "Deferred"),
+                    ("DefExe", 34 | 0xC00, "TARGETDIR", "\"[CAEXE]\" mark DefExe"),
+                    ("DefProp", 50 | 0xC00, "CAEXE", "mark DefProp"),
+                    ("DefAsync", 2 | 0xC80, "EXE", "wait 3000 mark DefAsync"),
                 ]
                 .iter()
                 .map(|(a, t, src, tgt)| vec![s(a), i(*t), s(src), s(tgt)]),
             )
+            .chain(
+                [
+                    "RbOne",
+                    "DefOne",
+                    "CmOne",
+                    "RbTwo",
+                    "DefTwo",
+                    "DefImp",
+                    "DefTs",
+                    "DefFail",
+                    "RbLate",
+                    "CmFail",
+                    "DefSkip",
+                    "DefAfterSkip",
+                    "DefOut",
+                ]
+                .iter()
+                .map(|a| vec![s(&format!("Set{a}")), i(51), s(a), s(a)]),
+            )
+            // Changes DefOne's property after DefOne is scheduled.
+            .chain([vec![s("SetDefOneLate"), i(51), s("DefOne"), s("Changed")]])
             .collect(),
     );
     table(
@@ -775,7 +818,40 @@ pub(crate) fn ca_package() -> Vec<u8> {
             ("ExeDirectory", Some("EXE"), 1770),
             ("ExeAsyncFail", Some("ASYNCFAIL"), 1780),
             ("ExeAfter", Some("ASYNCFAIL"), 1790),
+            // In-script actions (D900), each after the type 51 action that
+            // sets its CustomActionData.
+            ("SetRbOne", Some("DEFER"), 1800),
+            ("RbOne", Some("DEFER"), 1801),
+            ("SetDefOne", Some("DEFER"), 1802),
+            ("DefOne", Some("DEFER"), 1803),
+            ("SetDefOneLate", Some("DEFER"), 1804),
+            ("SetCmOne", Some("DEFER"), 1805),
+            ("CmOne", Some("DEFER"), 1806),
+            ("SetRbTwo", Some("DEFER"), 1807),
+            ("RbTwo", Some("DEFER"), 1808),
+            ("SetDefTwo", Some("DEFER"), 1809),
+            ("DefTwo", Some("DEFER"), 1810),
+            ("SetDefImp", Some("DEFER"), 1811),
+            ("DefImp", Some("DEFER"), 1812),
+            ("SetDefTs", Some("DEFER"), 1813),
+            ("DefTs", Some("DEFER"), 1814),
+            ("SetDefFail", Some("DEFERFAIL"), 1815),
+            ("DefFail", Some("DEFERFAIL"), 1816),
+            ("SetRbLate", Some("DEFER"), 1817),
+            ("RbLate", Some("DEFER"), 1818),
+            ("SetCmFail", Some("COMMITFAIL"), 1819),
+            ("CmFail", Some("COMMITFAIL"), 1820),
+            ("SetDefSkip", Some("DEFERSKIP"), 1821),
+            ("DefSkip", Some("DEFERSKIP"), 1822),
+            ("SetDefAfterSkip", Some("DEFERSKIP"), 1823),
+            ("DefAfterSkip", Some("DEFERSKIP"), 1824),
+            ("Immediate", Some("DEFER"), 1830),
+            ("DefExe", Some("DEFEREXE"), 1840),
+            ("DefProp", Some("DEFERPROP"), 1841),
+            ("DefAsync", Some("DEFERASYNC"), 1842),
             ("InstallFinalize", None, 6600),
+            ("SetDefOut", Some("DEFEROUT"), 6650),
+            ("DefOut", Some("DEFEROUT"), 6700),
         ]
         .iter()
         .map(|(a, c, q)| vec![s(a), c.map_or_else(n, s), i(*q)])
