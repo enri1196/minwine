@@ -1,7 +1,7 @@
 // level: crt
 // link: msi advapi32
 //
-// M11 installer slices 3e and 4a (D887, D895, D896): the exit runs on Microsoft's
+// M11 installer slices 3e and 4a (D887, D895, D896, D897): the exit runs on Microsoft's
 // vc_runtimeMinimum_x64.msi of the Visual C++ v14 x64 redistributable
 // 14.52.37025.0. Not a conformance case: the package is Microsoft's and is
 // never committed (D874). Run by hand from a folder holding the package and
@@ -19,10 +19,11 @@
 //              own msvcp140, vcruntime140 and vcruntime140_1 kept (D891),
 //              the Registry table's values, the registration
 //   repeat     the same command on the installed product
-//   uninstall  msiexec /x {product} /quiet /l*v vcx.log, which runs
-//              WixDependencyCheck, a DLL custom action (type 1, D896;
-//              before 4a it failed the uninstall, D895): the files, values
-//              and registration go
+//   uninstall  msiexec /x {product} /quiet /l*v vcx.log: WixDependencyCheck
+//              is a 32-bit DLL custom action (type 1), which msi.dll cannot
+//              load until WoW64 (error 193, D897), so the uninstall fails and
+//              the product stays; then with IGNOREDEPENDENCIES=ALL, which
+//              skips that action: the files, values and registration go
 //
 // Each check prints "check <id> pass|fail"; the program exits 1 if any
 // failed. It prints no paths, sizes of minwine's own files or dates.
@@ -337,9 +338,13 @@ int main(void) {
     check_code(msiexec(L"/i " PACKAGE L" /quiet NOVSUI=1"), ERROR_SUCCESS, "repeat");
     check(MsiQueryProductStateW(PRODUCT) == INSTALLSTATE_DEFAULT, "repeat-state");
 
-    // uninstall: WixDependencyCheck, a DLL custom action (type 1), runs in
-    // msiexec (D896); no other product depends on this one, so it passes.
-    check_code(msiexec(L"/x " PRODUCT L" /quiet /l*v vcx.log"), ERROR_SUCCESS, "uninstall");
+    // uninstall: WixDependencyCheck is a 32-bit DLL custom action, which
+    // msi.dll cannot load before WoW64 (D897): the uninstall rolls back.
+    check_code(msiexec(L"/x " PRODUCT L" /quiet /l*v vcx.log"), ERROR_INSTALL_FAILURE, "uninstall-custom-action");
+    check(MsiQueryProductStateW(PRODUCT) == INSTALLSTATE_DEFAULT, "uninstall-custom-action-state");
+    installed_files("uninstall-custom-action");
+    // IGNOREDEPENDENCIES=ALL is the condition's way past it.
+    check_code(msiexec(L"/x " PRODUCT L" /quiet IGNOREDEPENDENCIES=ALL"), ERROR_SUCCESS, "uninstall");
     check(MsiQueryProductStateW(PRODUCT) == INSTALLSTATE_UNKNOWN, "uninstall-state");
     removed_files();
     check(!reg_text(EDITION, KEY_WOW64_64KEY, L"Install", got, 300), "removed-value-edition");
