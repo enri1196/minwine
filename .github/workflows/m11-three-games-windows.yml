@@ -79,6 +79,23 @@ name: m11-three-games-windows
 #                            custom actions, immediate, deferred, rollback
 #                            and commit; it writes and deletes
 #                            HKLM\SOFTWARE\MinwineCa and registers no product
+#   m11_wow64_probe.exe      32-bit guests (WoW64, D875, D876, D1106 to D1108),
+#                            not a game's: a 32-bit (i386) program built from
+#                            its `// arch: x86` header, without
+#                            LARGE_ADDRESS_AWARE: IsWow64Process(2),
+#                            ProcessWow64Information, GetSystemInfo against
+#                            GetNativeSystemInfo, KUSER_SHARED_DATA from
+#                            32-bit code, where memory lands and where the
+#                            address space ends, the TEB32 and PEB32 fields
+#                            and WowTebOffset, WOW32Reserved against
+#                            Wow64Transition, the segment selectors,
+#                            System32/SysWOW64 file redirection, WOW6432Node
+#                            registry redirection (volatile keys it creates
+#                            and deletes), the environment, misalignment
+#                            statuses, a fault through a VEH and an fs:[0]
+#                            frame, and int 0x2e, int 0x80, sysenter and
+#                            syscall in child processes of itself
+#   m11_wow64_probe_laa.exe  the same source with LARGE_ADDRESS_AWARE
 #   m11_icacls_probe.exe     God of War Ragnarok's PS PC SDK runtime (D800):
 #                            Windows' icacls.exe on folders and files of its
 #                            own under C:\ProgramData, the profile and the
@@ -150,7 +167,7 @@ permissions:
 env:
   # Pinned toolchain for guest DLLs and test programs (same pin as ci.yml, D15).
   LLVM_MINGW_VERSION: "20261006"
-  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe m11_exports_probe m11_msi_install_probe m11_msi_ordinals_probe m11_msi_custom_action m11_icacls_probe m11_rawsys_probe m11_keyedevent_probe m11_mapdll_probe m11_tfsyscall_probe m11_knowndlls_probe m11_pspc_ntcalls_probe m11_mfplat_probe"
+  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe m11_exports_probe m11_msi_install_probe m11_msi_ordinals_probe m11_msi_custom_action m11_icacls_probe m11_rawsys_probe m11_keyedevent_probe m11_mapdll_probe m11_tfsyscall_probe m11_knowndlls_probe m11_pspc_ntcalls_probe m11_mfplat_probe m11_wow64_probe m11_wow64_probe_laa"
   # The probes the run job runs: the input's subset, else all of them.
   RUN_PROBES: ${{ inputs.probes }}
 
