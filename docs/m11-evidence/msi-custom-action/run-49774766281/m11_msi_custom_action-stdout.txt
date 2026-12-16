@@ -1,0 +1,23 @@
+check skip-succeeds fail
+check skip-report-not-run pass
+check fail-1603 pass
+check fail-report-not-run pass
+check run-succeeds fail
+check run-property-round-trip fail
+check run-mode-not-scheduled fail
+check run-language fail
+check run-active-database fail
+check run-no-registration pass
+check exe-succeeds fail
+check exe-binary-ran fail
+check exe-binary-current-directory fail
+check exe-continue-ignores-exit-code fail
+check exe-async-waited-for fail
+check exe-no-wait-not-waited-for pass
+check exe-property-path fail
+check exe-directory-working-directory fail
+check exe-no-wait-ran fail
+check exe-fail-1603 pass
+check async-fail-1603 pass
+check async-fail-later-action-ran fail
+failures 15

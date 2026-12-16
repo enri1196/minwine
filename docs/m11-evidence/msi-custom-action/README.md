@@ -1,0 +1,12 @@
+# Native runs of m11_msi_custom_action (installer slices 4a and 4b, D896, D897, D898)
+
+Each run of `.github/workflows/m11-three-games-windows.yml` is filed unedited under
+its run id, with the workflow's own SHA256SUMS lines for those files.
+
+- 49773614630 (cc1d437): failed in the build job. The pinned llvm-mingw's
+  winreg.h lacks `RRF_SUBKEY_WOW6464KEY`, so the checker did not compile and
+  nothing ran on Windows. Fixed in 38250e6.
+- `run-49774766281/` (38250e6): every install of ca.msi returned 1603 on
+  Windows Server 2025, the SKIPCA one included. 15 of 22 checks failed. The
+  checker printed no reason, so the next run prints the Windows log's failing
+  lines.

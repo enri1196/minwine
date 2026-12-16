@@ -82,11 +82,49 @@ static int same_dir(const WCHAR *name, const WCHAR *dir) {
     return a == b && _wcsnicmp(v, dir, a) == 0;
 }
 
+// After a failed install: the lines of the Windows Installer log at path
+// that say why, with each path replaced by <path> (no host paths in the
+// output).
+static void why(const WCHAR *path) {
+    FILE *f = _wfopen(path, L"rb");
+    if (!f) return;
+    static unsigned char raw[1 << 20];
+    size_t n = fread(raw, 1, sizeof raw, f), len = 0;
+    fclose(f);
+    static char text[1 << 19];
+    int wide = n >= 2 && raw[0] == 0xFF && raw[1] == 0xFE;
+    for (size_t i = wide ? 2 : 0; i < n && len < sizeof text - 1; i += wide ? 2 : 1)
+        text[len++] = (wide && raw[i + 1]) ? '?' : (char)raw[i];
+    text[len] = 0;
+    for (char *line = strtok(text, "\r\n"); line; line = strtok(NULL, "\r\n")) {
+        if (!strstr(line, "Return value 3") && !strstr(line, "error code") && !strstr(line, "Error ") &&
+            !strstr(line, "Note: ") && !strstr(line, "CustomAction "))
+            continue;
+        printf("log ");
+        for (char *c = line; *c; c++) {
+            if (((*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z')) && c[1] == ':' && c[2] == '\\') {
+                printf("<path>");
+                while (c[1] && c[1] != ' ' && c[1] != '"' && c[1] != '\'' && c[1] != ',') c++;
+            } else {
+                putchar(*c);
+            }
+        }
+        putchar('\n');
+    }
+}
+
 int main(void) {
     MsiSetInternalUI(INSTALLUILEVEL_NONE, NULL);
     RegDeleteKeyExW(HKEY_LOCAL_MACHINE, KEY, KEY_WOW64_64KEY, 0);
 
-    check(MsiInstallProductW(L"ca.msi", L"SKIPCA=1") == ERROR_SUCCESS, "skip-succeeds");
+    MsiEnableLogW(INSTALLLOGMODE_VERBOSE, L"skip.log", 0);
+    UINT skip = MsiInstallProductW(L"ca.msi", L"SKIPCA=1");
+    MsiEnableLogW(0, NULL, 0);
+    check(skip == ERROR_SUCCESS, "skip-succeeds");
+    if (skip != ERROR_SUCCESS) {
+        printf("skip returned %u\n", skip);
+        why(L"skip.log");
+    }
     check(!key_exists(), "skip-report-not-run");
 
     check(MsiInstallProductW(L"ca.msi", L"FAILCA=1") == ERROR_INSTALL_FAILURE, "fail-1603");
