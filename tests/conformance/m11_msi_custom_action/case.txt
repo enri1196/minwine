@@ -7,9 +7,14 @@
 # return codes (success, ERROR_NO_MORE_ITEMS, ERROR_INSTALL_FAILURE) and
 # the session API the DLL calls: MsiGetProperty, MsiSetProperty,
 # MsiGetMode, MsiGetLanguage, MsiGetActiveDatabase with a view, and
-# MsiProcessMessage. The checks follow Learn; no native run yet. No
-# golden: Wine was not run as the oracle.
+# MsiProcessMessage. Slice 4b (D898) adds EXE custom actions: our own
+# 64-bit EXE (tests/guest-progs/m11_msi_ca_exe.c, committed as
+# tests/fixtures/msi/caexe64.exe) from the Binary table (type 2) and, staged
+# beside the checker, by path (types 34 and 50); the Continue and Async
+# options. The checks follow Learn; no native run yet. No golden: Wine was
+# not run as the oracle.
 exe = m11_msi_custom_action.exe
+files = m11_msi_ca_exe.exe
 since = M11
 oracle = no
 timeout-seconds = 120

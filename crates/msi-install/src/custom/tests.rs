@@ -1,5 +1,6 @@
-//! DLL custom actions (D896) on the fixture package, with CustomAction
-//! rows and a Binary stream added, and the DLL modelled by the machine.
+//! DLL (D896) and EXE (D898) custom actions on the fixture package, with
+//! CustomAction rows and Binary streams added, and the DLL and the
+//! processes modelled by the machine.
 
 use std::alloc::System;
 use std::string::{String, ToString};
@@ -14,6 +15,7 @@ use crate::{
 };
 
 const DLL: &[u8] = b"MZ a custom action DLL";
+const EXE: &[u8] = b"MZ a custom action EXE";
 
 /// The fixture with custom actions of types 1 and 17 and one Binary row.
 struct WithActions {
@@ -32,6 +34,19 @@ const ROWS: &[(&str, i32, &str, &str)] = &[
     ("DllInScript", 1 | 0x400, "CA", "Ok"),
     ("DllNoRow", 1, "Nope", "Ok"),
     ("DllNoEntry", 1, "CA", "Missing"),
+    ("DllAsync", 1 | 0x80, "CA", "Ok"),
+    ("ExeOk", 2, "EXE", "run [ProductName]"),
+    ("ExeNoArguments", 2, "EXE", ""),
+    ("ExeFail", 2, "EXE", "exit 3"),
+    ("ExeFailContinue", 2 | 0x40, "EXE", "exit 3"),
+    ("ExeAsync", 2 | 0x80, "EXE", "exit 4"),
+    ("ExeAsyncOk", 2 | 0x80, "EXE", "exit 0"),
+    ("ExeNoWait", 2 | 0xC0, "EXE", "exit 5"),
+    ("ExeInScript", 2 | 0x400, "EXE", ""),
+    ("ExeNoRow", 2, "Nope", ""),
+    ("ExeProperty", 50, "TOOL", "exit [EXITCODE]"),
+    ("ExeDirectory", 34, "TARGETDIR", "\"C:\\Tools\\tool.exe\" go"),
+    ("ExeNoDirectory", 34, "NOSUCHDIR", "tool.exe"),
 ];
 
 impl Package<System> for WithActions {
@@ -41,8 +56,10 @@ impl Package<System> for WithActions {
             && let Some(t) = t.as_mut()
         {
             let installed = self.installed.clone();
-            let extra =
-                ROWS.iter().map(|r| (r.0, r.1, r.2, r.3)).chain([("DllInstalled", 17, installed.as_str(), "Ok")]);
+            let extra = ROWS.iter().map(|r| (r.0, r.1, r.2, r.3)).chain([
+                ("DllInstalled", 17, installed.as_str(), "Ok"),
+                ("ExeInstalled", 18, installed.as_str(), "exit 0"),
+            ]);
             for (action, ty, source, target) in extra {
                 let mut row = Vec::new_in(System);
                 for c in &t.columns {
@@ -57,13 +74,19 @@ impl Package<System> for WithActions {
                 t.rows.push(row);
             }
         }
-        if name == "TestSequence" {
+        let sequence: &[(&str, i32)] = match name {
+            "TestSequence" => &[("DllOk", 1), ("DllSkip", 2), ("DllFail", 3)],
+            "AsyncSequence" => &[("ExeAsync", 1), ("ExeNoWait", 2), ("DllOk", 3)],
+            "AsyncOkSequence" => &[("ExeAsyncOk", 1), ("DllOk", 2)],
+            _ => &[],
+        };
+        if !sequence.is_empty() {
             let mut columns = Vec::new_in(System);
             let mut rows = Vec::new_in(System);
             for c in ["Action", "Condition", "Sequence"] {
                 columns.push(text(&System, c));
             }
-            for (action, n) in [("DllOk", 1), ("DllSkip", 2), ("DllFail", 3)] {
+            for &(action, n) in sequence {
                 let mut row = Vec::new_in(System);
                 row.push(Field::Str(text(&System, action)));
                 row.push(Field::Null);
@@ -88,10 +111,11 @@ impl Package<System> for WithActions {
     }
 
     fn stream(&mut self, name: &str, out: &mut Text<System>) -> Result<(), u32> {
-        if name != "Binary.CA" {
-            return Err(FILE_NOT_FOUND);
-        }
-        out.extend_from_slice(DLL);
+        out.extend_from_slice(match name {
+            "Binary.CA" => DLL,
+            "Binary.EXE" => EXE,
+            _ => return Err(FILE_NOT_FOUND),
+        });
         Ok(())
     }
 }
@@ -123,6 +147,7 @@ fn machine() -> Fake {
     let mut m = Fake::windows();
     m.dirs.insert("c:\\temp".into());
     m.dll = Some(Dll(model));
+    m.exe = true;
     m
 }
 
@@ -209,4 +234,109 @@ fn skip_the_rest_ends_the_sequence_with_success() {
         assert_eq!(s.state.get("CALLS"), "Ok;Skip");
     });
     assert!(m.logged("Action DllSkip skips the rest of TestSequence."));
+}
+
+#[test]
+fn a_binary_exe_runs_from_a_temporary_file_with_its_arguments() {
+    let mut m = machine();
+    session(&mut m, |s| {
+        assert_eq!(actions::action(s, "ExeOk"), Ok(()));
+        assert_eq!(actions::action(s, "ExeNoArguments"), Ok(()));
+    });
+    let [ok, bare] = &m.processes[..] else { panic!("{:?}", m.processes) };
+    let (program, arguments) = ok.command.strip_prefix('"').unwrap().split_once('"').unwrap();
+    assert!(program.starts_with("C:\\Temp\\MSI") && program.ends_with(".tmp"), "{program}");
+    assert_eq!(arguments, " run Minwine Fixture");
+    assert!(ok.file_present && ok.waited && ok.directory.is_none());
+    assert!(m.file(program).is_none(), "the temporary file is deleted");
+    assert!(bare.command.ends_with(".tmp\""), "no space without arguments: {}", bare.command);
+    assert!(m.logged("custom action ExeOk: its program exited with 0"));
+}
+
+#[test]
+fn an_exe_fails_on_a_nonzero_exit_code_unless_continue() {
+    let mut m = machine();
+    session(&mut m, |s| {
+        assert_eq!(actions::action(s, "ExeFail"), Err(Stop(ERROR_INSTALL_FAILURE)));
+        assert_eq!(actions::action(s, "ExeFailContinue"), Ok(()));
+        s.state.set("TOOL", "C:\\Tools\\tool.exe");
+        s.state.set("EXITCODE", "259");
+        // The DLL codes mean nothing special for an EXE (D898).
+        assert_eq!(actions::action(s, "ExeProperty"), Err(Stop(ERROR_INSTALL_FAILURE)));
+    });
+    assert_eq!(m.processes[2].command, "\"C:\\Tools\\tool.exe\" exit 259");
+    assert!(m.logged("custom action ExeFail: its program exited with 3"));
+}
+
+#[test]
+fn what_cannot_start_fails_the_install_visibly() {
+    let mut m = machine();
+    session(&mut m, |s| {
+        assert_eq!(actions::action(s, "ExeInScript"), Err(Stop(ERROR_INSTALL_FAILURE)));
+        assert_eq!(actions::action(s, "DllAsync"), Err(Stop(ERROR_INSTALL_FAILURE)));
+        assert_eq!(actions::action(s, "ExeNoRow"), Err(Stop(ERROR_INSTALL_FAILURE)));
+        // TOOL is not set.
+        assert_eq!(actions::action(s, "ExeProperty"), Err(Stop(ERROR_INSTALL_FAILURE)));
+        assert_eq!(actions::action(s, "ExeNoDirectory"), Err(Stop(ERROR_INSTALL_FAILURE)));
+    });
+    assert!(m.processes.is_empty());
+    assert!(m.logged("custom action ExeProperty: property TOOL is empty"));
+    let mut m = machine();
+    m.exe = false;
+    session(&mut m, |s| assert_eq!(actions::action(s, "ExeOk"), Err(Stop(ERROR_INSTALL_FAILURE))));
+    assert!(m.logged("custom action ExeOk: its program could not be started (error 2)"));
+    assert!(!m.files.keys().any(|f| f.ends_with(".tmp")), "the temporary file is deleted");
+}
+
+#[test]
+fn installed_and_directory_exes_run_after_costing() {
+    let mut m = machine();
+    let mut package = WithActions { fixture: Fixture::open(), installed: String::new() };
+    let key = {
+        let t = package.fixture.table("File").unwrap().unwrap();
+        let k = t.column("File");
+        crate::session::str_at(&t.rows[0], k).unwrap().to_string()
+    };
+    package.installed = key;
+    let mut s = Session::new(System, &mut package, &mut m);
+    actions::prepare(&mut s, &init("")).unwrap();
+    for a in ["CostInitialize", "FileCost", "CostFinalize"] {
+        actions::action(&mut s, a).unwrap();
+    }
+    assert_eq!(actions::action(&mut s, "ExeInstalled"), Ok(()));
+    assert_eq!(actions::action(&mut s, "ExeDirectory"), Ok(()));
+    let target = s.state.directory_path("TARGETDIR").unwrap();
+    let target = core::str::from_utf8(&target).unwrap().to_string();
+    drop(s);
+    let [installed, directory] = &m.processes[..] else { panic!("{:?}", m.processes) };
+    assert!(installed.command.starts_with("\"C:\\Program Files\\Minwine Fixture\\"), "{}", installed.command);
+    assert!(installed.command.ends_with("\" exit 0") && installed.directory.is_none());
+    assert_eq!(directory.command, "\"C:\\Tools\\tool.exe\" go");
+    assert_eq!(directory.directory.as_deref(), Some(target.as_str()));
+}
+
+#[test]
+fn async_exes_are_waited_for_when_the_sequence_ends() {
+    let mut m = machine();
+    session(&mut m, |s| {
+        // ExeAsync exits with 4, seen only once the sequence ends.
+        assert_eq!(actions::run_sequence(s, "AsyncSequence"), Err(Stop(ERROR_INSTALL_FAILURE)));
+        assert_eq!(s.state.get("CALLS"), "Ok");
+        assert!(s.pending.is_empty());
+    });
+    let [async_, no_wait] = &m.processes[..] else { panic!("{:?}", m.processes) };
+    assert!(async_.waited && !async_.released);
+    assert!(no_wait.released && !no_wait.waited);
+    let after = m.log.iter().position(|l| l == "Action ended: DllOk. Return value 1.").unwrap();
+    let exited = m.log.iter().position(|l| l == "custom action ExeAsync: its program exited with 4").unwrap();
+    assert!(after < exited, "waited for at the end of the sequence");
+    // 0xC0 leaves the temporary file: the program may still run from it.
+    let left = no_wait.command.strip_prefix('"').unwrap().split('"').next().unwrap();
+    assert!(m.file(left).is_some());
+    let waited = async_.command.strip_prefix('"').unwrap().split('"').next().unwrap();
+    assert!(m.file(waited).is_none());
+
+    let mut m = machine();
+    session(&mut m, |s| assert_eq!(actions::run_sequence(s, "AsyncOkSequence"), Ok(())));
+    assert!(m.processes[0].waited);
 }

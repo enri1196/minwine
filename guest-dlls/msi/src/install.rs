@@ -68,6 +68,9 @@ const FILE_END: u32 = 2;
 /// `LOAD_WITH_ALTERED_SEARCH_PATH`: the DLL's own folder first for its
 /// dependencies.
 const LOAD_WITH_ALTERED_SEARCH_PATH: u32 = 0x8;
+/// `WaitForSingleObject`'s `INFINITE` and `WAIT_FAILED`.
+const INFINITE: u32 = 0xFFFF_FFFF;
+const WAIT_FAILED: u32 = 0xFFFF_FFFF;
 const INVALID_HANDLE_VALUE: u64 = u64::MAX;
 
 // Registry.
@@ -102,7 +105,11 @@ pub(crate) fn package_of_install() -> u64 {
 pub(crate) fn log_line(line: &str) {
     let log = ACTION_LOG.load(Ordering::Relaxed);
     if log != 0 {
-        NtMachine { log }.log(line);
+        let mut m = NtMachine { log };
+        m.log(line);
+        // The handle belongs to the install's machine: dropping this copy
+        // would close it.
+        core::mem::forget(m);
     }
 }
 
@@ -785,6 +792,53 @@ impl Machine<H> for NtMachine {
         }
         k::FreeLibrary(module);
         Ok(code)
+    }
+
+    fn start_process(&mut self, command_line: &str, directory: Option<&str>) -> Result<u64, u32> {
+        // CreateProcessW may write to the command line: a buffer of our own.
+        let mut command = wz(command_line).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
+        let directory = match directory {
+            Some(d) => Some(wz(d).ok_or(ERROR_NOT_ENOUGH_MEMORY)?),
+            None => None,
+        };
+        // STARTUPINFOW (104 bytes, `cb` first) and PROCESS_INFORMATION.
+        let mut startup = [0u64; 13];
+        startup[0] = 104;
+        let mut info = [0u64; 3];
+        let ok = k::CreateProcessW(
+            0,
+            command.as_mut_ptr() as u64,
+            0,
+            0,
+            0,
+            0,
+            0,
+            directory.as_ref().map_or(0, |d| d.as_ptr() as u64),
+            startup.as_mut_ptr() as u64,
+            info.as_mut_ptr() as u64,
+        );
+        if ok == 0 {
+            return Err(last_error());
+        }
+        k::CloseHandle(info[1]);
+        Ok(info[0])
+    }
+
+    fn wait_process(&mut self, process: u64) -> Result<u32, u32> {
+        let mut code = 0u32;
+        let result = if k::WaitForSingleObject(process, INFINITE) == WAIT_FAILED
+            || k::GetExitCodeProcess(process, &raw mut code as u64) == 0
+        {
+            Err(last_error())
+        } else {
+            Ok(code)
+        };
+        k::CloseHandle(process);
+        result
+    }
+
+    fn release_process(&mut self, process: u64) {
+        k::CloseHandle(process);
     }
 }
 

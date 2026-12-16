@@ -313,17 +313,35 @@ pub struct Session<'m, A: Alloc> {
     pub machine: &'m mut dyn Machine<A>,
     /// The script, from `InstallInitialize` to `InstallFinalize`.
     pub script: Option<Vec<Op<A>, A>>,
+    /// Asynchronous EXE custom actions the running sequence waits for at
+    /// its end (D898).
+    pub pending: Vec<Pending<A>, A>,
+}
+
+/// An asynchronous EXE custom action that has not been waited for (D898).
+#[derive(Debug)]
+pub struct Pending<A: Alloc> {
+    pub action: Text<A>,
+    /// The machine's token for the process.
+    pub process: u64,
+    /// A type 2 action's temporary file, deleted once the process ends.
+    pub temporary: Option<Text<A>>,
+    /// The Continue option: the exit code is ignored.
+    pub ignore: bool,
 }
 
 impl<A: Alloc> core::fmt::Debug for Session<'_, A> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("Session").field("script", &self.script.as_ref().map(|s| s.len())).finish_non_exhaustive()
+        f.debug_struct("Session")
+            .field("script", &self.script.as_ref().map(|s| s.len()))
+            .field("pending", &self.pending.len())
+            .finish_non_exhaustive()
     }
 }
 
 impl<'m, A: Alloc> Session<'m, A> {
     pub fn new(a: A, package: &'m mut dyn Package<A>, machine: &'m mut dyn Machine<A>) -> Session<'m, A> {
-        Session { state: State::new(a), package, machine, script: None }
+        Session { state: State::new(a.clone()), package, machine, script: None, pending: Vec::new_in(a) }
     }
 
     /// Load table `name` (once) and return it; `Ok(None)` when the package

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-15
 - **Milestone:** M11
-- **Amended by:** D897
+- **Amended by:** D897, D898
 - **Superseded by:** —
 
 Installer slice 4 (D874), custom actions, is done in four parts. Part 4a runs DLL custom actions of types 1 (DLL from the Binary table) and 17 (DLL that is an installed file) in the installing process, with their scheduling options, and gives them the session API they call back into. Part 4b runs EXE custom actions (types 2, 18, 34 and 50) as child processes, with the return-code and asynchronous options. Part 4c runs deferred, rollback and commit custom actions from the install script, with `CustomActionData`. Part 4d is Burn: `VC_redist.x64.exe` and its bundled packages, after which D813's Steam install-script skip can be lifted. Script custom actions (types 5, 6, 21, 22, 37, 38, 53 and 54: VBScript and JScript) stay unsupported: minwine has no script engine, so they fail the install visibly as today (D891). The user asked for 4a on 2026-12-15 and deferred the PR 27 CI run.

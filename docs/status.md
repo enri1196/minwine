@@ -1215,6 +1215,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `m11_msi_custom_action`, on our own 64-bit DLL. A 32-bit custom action
   DLL fails visibly (error 193) until WoW64: so does the Visual C++
   package's WixDependencyCheck.
+- EXE custom actions (M11, installer slice 4b, D898): types 2, 18, 34 and 50
+  run as child processes through `CreateProcessW`. A nonzero exit code fails
+  the install unless Continue is set. Async actions are waited for when their
+  sequence ends, and Async with Continue is not waited for. Case
+  `m11_msi_custom_action` runs our own 64-bit EXE through types 2, 34 and 50.
+  Type 18 is covered by unit tests only.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

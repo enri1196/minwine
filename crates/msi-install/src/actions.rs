@@ -12,6 +12,7 @@ use msi_engine::State as InstallState;
 use msi_engine::cost::{self, ComponentRow, ConditionRow, FeatureComponent, FeatureRow, Selection, Tables};
 use msi_engine::sequence::{self, Step};
 
+use crate::custom::{CA_ASYNC, CA_CONTINUE};
 use crate::registry;
 use crate::script::{self, Op, RegKey, Source};
 use crate::session::{COMPONENT_64BIT, Component, Costed, Directory, Feature, File, Init, Session, int_at, str_at};
@@ -269,6 +270,9 @@ pub fn run_sequence<A: Alloc>(s: &mut Session<'_, A>, name: &str) -> Done {
         }
         Ok(())
     })();
+    // Asynchronous EXE actions end with the sequence (D898).
+    let waited = crate::custom::wait_pending(s);
+    let result = result.and(waited);
     if result.is_err() {
         s.script = None;
         if let Some(i) = sequence::terminal(&steps, sequence::Termination::Failure) {
@@ -344,9 +348,7 @@ fn other<A: Alloc>(s: &mut Session<'_, A>, name: &str) -> Done {
 
 // ---- custom actions -------------------------------------------------------
 
-/// `msidbCustomActionTypeContinue`, the scheduling bits and the
-/// in-script bits.
-const CA_CONTINUE: i32 = 0x40;
+/// The scheduling bits and the in-script bits.
 const CA_SCHEDULING: i32 = 0x300;
 const CA_IN_SCRIPT: i32 = 0x400 | 0x800 | 0x1000 | 0x2000 | 0x4000;
 
@@ -366,7 +368,10 @@ fn custom_action<A: Alloc>(s: &mut Session<'_, A>, name: &str) -> Done {
         return Err(fail());
     };
     let base = ty & 0x3F;
-    if ty & !(0x3F | CA_CONTINUE | CA_SCHEDULING) != 0 || ty & CA_IN_SCRIPT != 0 {
+    let exe = matches!(base, 2 | 18 | 34 | 50);
+    // Async is implemented for EXE actions only (D898).
+    let options = CA_CONTINUE | CA_SCHEDULING | if exe { CA_ASYNC } else { 0 };
+    if ty & !(0x3F | options) != 0 || ty & CA_IN_SCRIPT != 0 {
         s.log(&["custom action ", name, ": its type options are not implemented in minwine (slice 4, D891)"]);
         return Err(fail());
     }
@@ -390,6 +395,7 @@ fn custom_action<A: Alloc>(s: &mut Session<'_, A>, name: &str) -> Done {
             Ok(())
         }
         1 | 17 => crate::custom::dll(s, name, base, source, target, ty & CA_CONTINUE != 0),
+        2 | 18 | 34 | 50 => crate::custom::exe(s, name, base, source, target, ty),
         _ => {
             s.log(&["custom action ", name, ": its type is not implemented in minwine (slice 4, D891)"]);
             Err(fail())

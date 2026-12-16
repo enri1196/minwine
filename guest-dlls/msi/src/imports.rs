@@ -46,6 +46,20 @@ guest_common::imports! { "minwine_kernelbase", raw_kernelbase;
     fn LoadLibraryExW(name: u64, file: u64, flags: u32) -> u64;
     fn GetProcAddress(module: u64, name: u64) -> u64;
     fn FreeLibrary(module: u64) -> u32;
+    fn CreateProcessW(
+        application: u64,
+        command_line: u64,
+        process_sa: u64,
+        thread_sa: u64,
+        inherit: u32,
+        flags: u32,
+        environment: u64,
+        directory: u64,
+        startup: u64,
+        info: u64,
+    ) -> u32;
+    fn WaitForSingleObject(handle: u64, ms: u32) -> u32;
+    fn GetExitCodeProcess(process: u64, code: u64) -> u32;
     fn GetEnvironmentStringsW() -> u64;
     fn FreeEnvironmentStringsW(block: u64) -> u32;
     fn GetNativeSystemInfo(info: u64) -> ();

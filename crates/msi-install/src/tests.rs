@@ -45,6 +45,22 @@ pub(crate) struct Fake {
     pub log: StdVec<String>,
     /// What a DLL custom action does (D896); `None` fails it.
     pub dll: Option<Dll>,
+    /// Whether EXE custom actions start (D898); false fails them.
+    pub exe: bool,
+    /// The processes started, in order.
+    pub processes: StdVec<Process>,
+}
+
+/// A process an EXE custom action started (D898). Its exit code is the
+/// number after `exit ` in its command line, else 0.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Process {
+    pub command: String,
+    pub directory: Option<String>,
+    /// Whether the program's file was on the machine when it started.
+    pub file_present: bool,
+    pub waited: bool,
+    pub released: bool,
 }
 
 /// A DLL custom action's model: the machine, the DLL's path, its entry
@@ -302,6 +318,34 @@ impl Machine<System> for Fake {
     fn run_dll(&mut self, path: &str, entry: &str, state: &mut crate::session::State<System>) -> Result<u32, u32> {
         let dll = self.dll.ok_or(FILE_NOT_FOUND)?;
         (dll.0)(self, path, entry, state)
+    }
+
+    fn start_process(&mut self, command_line: &str, directory: Option<&str>) -> Result<u64, u32> {
+        if !self.exe {
+            return Err(FILE_NOT_FOUND);
+        }
+        let program = command_line.strip_prefix('"').and_then(|c| c.split('"').next()).unwrap_or(command_line);
+        let file_present = self.file(program).is_some();
+        self.processes.push(Process {
+            command: command_line.to_string(),
+            directory: directory.map(str::to_string),
+            file_present,
+            ..Process::default()
+        });
+        Ok(self.processes.len() as u64)
+    }
+
+    fn wait_process(&mut self, process: u64) -> Result<u32, u32> {
+        let p = &mut self.processes[process as usize - 1];
+        assert!(!p.waited && !p.released, "a process is waited for or released once");
+        p.waited = true;
+        Ok(p.command.split("exit ").nth(1).and_then(|n| n.trim().parse().ok()).unwrap_or(0))
+    }
+
+    fn release_process(&mut self, process: u64) {
+        let p = &mut self.processes[process as usize - 1];
+        assert!(!p.waited && !p.released, "a process is waited for or released once");
+        p.released = true;
     }
 }
 

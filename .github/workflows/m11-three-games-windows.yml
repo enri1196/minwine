@@ -71,6 +71,13 @@ name: m11-three-games-windows
 #   m11_msi_ordinals_probe.exe  installer slice 4a (D896): msi.dll's export
 #                            table, ordinal and name, for the custom action
 #                            DLLs that import msi.dll by ordinal
+#   m11_msi_custom_action.exe  installer slice 4a/4b (D896, D897, D898): the
+#                            self-checking conformance case's program, on
+#                            tests/conformance/m11_msi_custom_action/ca.msi
+#                            (copied beside it), with m11_msi_ca_exe.exe
+#                            beside it; run in that folder. DLL and EXE
+#                            custom actions; it writes and deletes
+#                            HKLM\SOFTWARE\MinwineCa and registers no product
 #
 # The probes print relations and Windows' own constants only: no address,
 # pid, path, SID, user or machine name of the runner, and no count or size
@@ -85,7 +92,7 @@ permissions:
 env:
   # Pinned toolchain for guest DLLs and test programs (same pin as ci.yml, D15).
   LLVM_MINGW_VERSION: "20261006"
-  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe m11_exports_probe m11_msi_install_probe m11_msi_ordinals_probe"
+  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe m11_exports_probe m11_msi_install_probe m11_msi_ordinals_probe m11_msi_custom_action"
 
 jobs:
   build:
@@ -120,6 +127,8 @@ jobs:
           for p in $PROBES; do cp "target/guest-progs/$p.exe" build-output/; done
           cp target/guest-progs/hello.exe build-output/m11_unsigned.exe
           cp tests/fixtures/msi/install.msi build-output/m11_msi_install.msi
+          cp tests/conformance/m11_msi_custom_action/ca.msi build-output/ca.msi
+          cp target/guest-progs/m11_msi_ca_exe.exe build-output/
 
       - name: Sign hello.exe with a throwaway certificate (tools/authenticode/sign.py)
         run: |
@@ -188,8 +197,11 @@ jobs:
           foreach ($p in $env:PROBES -split ' ') {
             $exe = (Resolve-Path "binary/$p.exe").Path
             $start = Get-Date
-            $proc = Start-Process -FilePath $exe -NoNewWindow -PassThru `
-              -RedirectStandardOutput "evidence/$p-stdout.txt" -RedirectStandardError "evidence/$p-stderr.txt"
+            # The custom action case opens ca.msi from its current directory.
+            $dir = if ($p -eq 'm11_msi_custom_action') { Split-Path $exe } else { (Get-Location).Path }
+            $proc = Start-Process -FilePath $exe -WorkingDirectory $dir -NoNewWindow -PassThru `
+              -RedirectStandardOutput (Join-Path $PWD "evidence/$p-stdout.txt") `
+              -RedirectStandardError (Join-Path $PWD "evidence/$p-stderr.txt")
             if (-not $proc.WaitForExit(900000)) {
               $proc.Kill()
               "timeout" | Out-File -Encoding ascii "evidence/$p-exit.txt"

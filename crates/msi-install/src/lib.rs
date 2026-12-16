@@ -250,6 +250,27 @@ pub trait Machine<A: Alloc> {
         let _ = (path, entry, state);
         Err(ERROR_FUNCTION_FAILED)
     }
+
+    /// Start a process for an EXE custom action (D898): `command_line` as
+    /// `CreateProcessW` takes it, in `directory` (`None`: the installing
+    /// process's current directory). A token for [`Machine::wait_process`]
+    /// or [`Machine::release_process`], or the Windows error.
+    fn start_process(&mut self, command_line: &str, directory: Option<&str>) -> Result<u64, u32> {
+        let _ = (command_line, directory);
+        Err(ERROR_FUNCTION_FAILED)
+    }
+
+    /// Wait for a started process to end and release it: its exit code, or
+    /// the Windows error.
+    fn wait_process(&mut self, process: u64) -> Result<u32, u32> {
+        let _ = process;
+        Err(ERROR_FUNCTION_FAILED)
+    }
+
+    /// Release a started process without waiting for it.
+    fn release_process(&mut self, process: u64) {
+        let _ = process;
+    }
 }
 
 #[cfg(test)]

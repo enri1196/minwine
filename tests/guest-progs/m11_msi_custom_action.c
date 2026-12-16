@@ -17,9 +17,24 @@
 //           (MsiGetLanguage, ProductLanguage), PropertyRows (the 6 rows of
 //           the Property table through MsiGetActiveDatabase and a view)
 //
+// Slice 4b (D898) adds EXE custom actions running our own 64-bit EXE
+// (tests/guest-progs/m11_msi_ca_exe.c, in the Binary table as
+// tests/fixtures/msi/caexe64.exe, and by path as m11_msi_ca_exe.exe beside
+// this program, property CAEXE). The EXE writes Exe<Name> and Exe<Name>Dir
+// (its current directory) under the same key:
+//
+//   exe        EXE=1: type 2 (Run), Continue over exit 3 (Continue), Async
+//              waited for at the sequence's end (Async, after a 1 s wait),
+//              Async+Continue not waited for (NoWait, after 3 s, exit 7),
+//              type 50 (Property), type 34 in TARGETDIR, set to the Windows
+//              directory (Directory); type 2 runs in this program's current
+//              directory
+//   exe-fail   EXEFAIL=1: type 2 exits with 3: 1603
+//   async-fail ASYNCFAIL=1: an Async action exits with 9 after the next
+//              action ran: 1603
+//
 // The package registers no product. The checks follow Microsoft's
-// documentation of custom action return values and of each function;
-// no native run yet (D896: 4b adds a test EXE and its native run).
+// documentation of custom action return values and of each function.
 // Each check prints "check <id> pass|fail"; the program exits 1 if any
 // failed.
 
@@ -27,6 +42,7 @@
 #include <msi.h>
 #include <stdio.h>
 #include <string.h>
+#include <wchar.h>
 
 #define KEY L"SOFTWARE\\MinwineCa"
 
@@ -50,6 +66,18 @@ static DWORD dword(const WCHAR *name) {
     return v;
 }
 
+// Whether string value name equals dir, ignoring case and a trailing '\'.
+static int same_dir(const WCHAR *name, const WCHAR *dir) {
+    WCHAR v[MAX_PATH];
+    DWORD size = sizeof v;
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, KEY, name, RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY, NULL, v, &size) != ERROR_SUCCESS)
+        return 0;
+    size_t a = wcslen(v), b = wcslen(dir);
+    if (a && v[a - 1] == L'\\') a--;
+    if (b && dir[b - 1] == L'\\') b--;
+    return a == b && _wcsnicmp(v, dir, a) == 0;
+}
+
 int main(void) {
     MsiSetInternalUI(INSTALLUILEVEL_NONE, NULL);
     RegDeleteKeyExW(HKEY_LOCAL_MACHINE, KEY, KEY_WOW64_64KEY, 0);
@@ -69,6 +97,34 @@ int main(void) {
     check(dword(L"Language") == 1033, "run-language");
     check(dword(L"PropertyRows") == 6, "run-active-database");
     check(MsiQueryProductStateW(L"{4D696E77-696E-4500-8000-0000000000C1}") == INSTALLSTATE_UNKNOWN, "run-no-registration");
+
+    // EXE actions (D898): the EXE beside this program, by path.
+    WCHAR exe[MAX_PATH], windows[MAX_PATH], cwd[MAX_PATH], command[3 * MAX_PATH];
+    DWORD n = GetModuleFileNameW(NULL, exe, MAX_PATH);
+    while (n && exe[n - 1] != L'\\') n--;
+    wcscpy(exe + n, L"m11_msi_ca_exe.exe");
+    GetWindowsDirectoryW(windows, MAX_PATH);
+    GetCurrentDirectoryW(MAX_PATH, cwd);
+    swprintf(command, 3 * MAX_PATH, L"EXE=1 CAEXE=\"%ls\" TARGETDIR=\"%ls\"", exe, windows);
+    RegDeleteKeyExW(HKEY_LOCAL_MACHINE, KEY, KEY_WOW64_64KEY, 0);
+    check(MsiInstallProductW(L"ca.msi", command) == ERROR_SUCCESS, "exe-succeeds");
+    check(dword(L"ExeRun") == 1, "exe-binary-ran");
+    check(same_dir(L"ExeRunDir", cwd), "exe-binary-current-directory");
+    check(dword(L"ExeContinue") == 1, "exe-continue-ignores-exit-code");
+    check(dword(L"ExeAsync") == 1, "exe-async-waited-for");
+    check(dword(L"ExeNoWait") == 0xFFFFFFFF, "exe-no-wait-not-waited-for");
+    check(dword(L"ExeProperty") == 1, "exe-property-path");
+    check(same_dir(L"ExeDirectoryDir", windows), "exe-directory-working-directory");
+    int waited = 0;
+    while (dword(L"ExeNoWait") != 1 && waited < 30000) Sleep(100), waited += 100;
+    check(dword(L"ExeNoWait") == 1, "exe-no-wait-ran");
+
+    RegDeleteKeyExW(HKEY_LOCAL_MACHINE, KEY, KEY_WOW64_64KEY, 0);
+    check(MsiInstallProductW(L"ca.msi", L"EXEFAIL=1") == ERROR_INSTALL_FAILURE, "exe-fail-1603");
+
+    RegDeleteKeyExW(HKEY_LOCAL_MACHINE, KEY, KEY_WOW64_64KEY, 0);
+    check(MsiInstallProductW(L"ca.msi", L"ASYNCFAIL=1") == ERROR_INSTALL_FAILURE, "async-fail-1603");
+    check(dword(L"ExeAfter") == 1, "async-fail-later-action-ran");
 
     RegDeleteKeyExW(HKEY_LOCAL_MACHINE, KEY, KEY_WOW64_64KEY, 0);
     printf("failures %d\n", failures);

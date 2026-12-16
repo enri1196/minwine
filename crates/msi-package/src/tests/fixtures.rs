@@ -705,8 +705,14 @@ pub(crate) fn ca_package() -> Vec<u8> {
         vec![],
     );
     table(&mut db, "FeatureComponents", vec![id("Feature_", 38), id("Component_", 72)], vec![]);
-    table(&mut db, "Binary", vec![id("Name", 72), Column::build("Data").binary()], vec![vec![s("CA"), Value::Binary]]);
+    table(
+        &mut db,
+        "Binary",
+        vec![id("Name", 72), Column::build("Data").binary()],
+        vec![vec![s("CA"), Value::Binary], vec![s("EXE"), Value::Binary]],
+    );
     db.write_stream("Binary.CA").unwrap().write_all(CA_DLL).unwrap();
+    db.write_stream("Binary.EXE").unwrap().write_all(CA_EXE).unwrap();
     table(
         &mut db,
         "CustomAction",
@@ -716,7 +722,28 @@ pub(crate) fn ca_package() -> Vec<u8> {
             Column::build("Source").nullable().string(72),
             Column::build("Target").nullable().string(255),
         ],
-        ["Record", "Report", "Fail", "Skip"].iter().map(|e| vec![s(&format!("Ca{e}")), i(1), s("CA"), s(e)]).collect(),
+        ["Record", "Report", "Fail", "Skip"]
+            .iter()
+            .map(|e| vec![s(&format!("Ca{e}")), i(1), s("CA"), s(e)])
+            .chain(
+                // EXE actions (D898): types 2 (Binary), 50 (property), 34
+                // (directory), with the Continue (0x40) and Async (0x80)
+                // options.
+                [
+                    ("ExeRun", 2, "EXE", "mark Run"),
+                    ("ExeFail", 2, "EXE", "exit 3"),
+                    ("ExeContinue", 2 | 0x40, "EXE", "mark Continue exit 3"),
+                    ("ExeAsync", 2 | 0x80, "EXE", "wait 1000 mark Async"),
+                    ("ExeNoWait", 2 | 0xC0, "EXE", "wait 3000 mark NoWait exit 7"),
+                    ("ExeProperty", 50, "CAEXE", "mark Property"),
+                    ("ExeDirectory", 34, "TARGETDIR", "\"[CAEXE]\" mark Directory"),
+                    ("ExeAsyncFail", 2 | 0x80, "EXE", "wait 500 exit 9"),
+                    ("ExeAfter", 2, "EXE", "mark After"),
+                ]
+                .iter()
+                .map(|(a, t, src, tgt)| vec![s(a), i(*t), s(src), s(tgt)]),
+            )
+            .collect(),
     );
     table(
         &mut db,
@@ -735,6 +762,15 @@ pub(crate) fn ca_package() -> Vec<u8> {
             ("CaRecord", None, 1600),
             ("CaFail", Some("FAILCA"), 1650),
             ("CaReport", None, 1700),
+            ("ExeRun", Some("EXE"), 1710),
+            ("ExeFail", Some("EXEFAIL"), 1720),
+            ("ExeContinue", Some("EXE"), 1730),
+            ("ExeAsync", Some("EXE"), 1740),
+            ("ExeNoWait", Some("EXE"), 1750),
+            ("ExeProperty", Some("EXE"), 1760),
+            ("ExeDirectory", Some("EXE"), 1770),
+            ("ExeAsyncFail", Some("ASYNCFAIL"), 1780),
+            ("ExeAfter", Some("ASYNCFAIL"), 1790),
             ("InstallFinalize", None, 6600),
         ]
         .iter()
@@ -748,6 +784,9 @@ pub(crate) fn ca_package() -> Vec<u8> {
 
 /// The custom action DLL `ca_package` embeds.
 const CA_DLL: &[u8] = include_bytes!("../../../../tests/fixtures/msi/ca64.dll");
+/// The custom action EXE `ca_package` embeds (D898), built from
+/// tests/guest-progs/m11_msi_ca_exe.c.
+const CA_EXE: &[u8] = include_bytes!("../../../../tests/fixtures/msi/caexe64.exe");
 
 /// The copy the m11_msi_custom_action conformance case runs (D897).
 fn ca_case_path() -> PathBuf {
