@@ -1,0 +1,50 @@
+observe probe-version-loaded yes
+observe probe-work-directory yes
+observe probe-sub-directory yes
+observe probe-a-b-differ yes
+observe probe-copies yes
+observe probe-cwd-set yes
+observe app-only-size yes 0
+observe app-only-found app
+observe app-only-info yes 0
+observe app-only-fixed yes
+observe cwd-only-size yes 0
+observe cwd-only-found cwd
+observe cwd-only-info yes 0
+observe cwd-only-fixed yes
+observe app-and-cwd-size yes 0
+observe app-and-cwd-found app
+observe app-and-cwd-info yes 0
+observe app-and-cwd-fixed yes
+observe sys-and-app-copied yes
+observe sys-and-app-sizes-differ yes
+observe sys-and-app-size yes 0
+observe sys-and-app-found app
+observe sys-and-app-info yes 0
+observe sys-and-app-fixed yes
+observe system-msvcp140_2-in-system32 yes
+observe system-msvcp140_2-size yes 0
+observe system-msvcp140_2-found system
+observe system-msvcp140_2-info yes 0
+observe system-msvcp140_2-fixed yes
+observe system-vcruntime140_1-in-system32 yes
+observe system-vcruntime140_1-size yes 0
+observe system-vcruntime140_1-found system
+observe system-vcruntime140_1-info yes 0
+observe system-vcruntime140_1-fixed yes
+observe system-kernel32-in-system32 yes
+observe system-kernel32-size yes 0
+observe system-kernel32-found system
+observe system-kernel32-info yes 0
+observe system-kernel32-fixed no
+observe missing-size no 2
+observe relative-size yes 0
+observe relative-found sub
+observe relative-info yes 0
+observe relative-fixed yes
+observe relative-bare-size no 2
+observe ex-flags-size yes 0
+observe ex-flags-matches-cwd yes
+observe probe-sub-removed yes
+observe probe-work-directory-removed yes
+observe done 1
