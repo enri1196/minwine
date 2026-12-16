@@ -620,3 +620,150 @@ fn install_fixture_reads_back() {
     let broken: Vec<crate::File> = rows.into_iter().filter(|f| f.key == "broken.txt").collect();
     assert!(p.extract(&broken).is_err());
 }
+
+/// The custom action package (installer slice 4a, D896, D897): a per-machine
+/// x64 package with no files, whose Binary row `CA` is our own 64-bit
+/// custom action DLL (`tests/fixtures/msi/ca64.dll`, built from
+/// `tests/guest-progs/m11_msi_ca.c`). Its execute sequence runs `Record`
+/// then `Report` (type 1), with `Skip` before them when SKIPCA is set and
+/// `Fail` between them when FAILCA is set. It registers no product. Its
+/// bytes are the same on every run.
+pub(crate) fn ca_package() -> Vec<u8> {
+    let mut db = msi::Package::create(PackageType::Installer, Cursor::new(Vec::new())).unwrap();
+    {
+        let info = db.summary_info_mut();
+        info.set_title("Installation Database");
+        info.set_subject("Minwine Custom Action Fixture");
+        info.set_author("minwine");
+        info.set_arch("x64");
+        info.set_languages(&[LanguageId::from(1033)]);
+        info.set_page_count(500);
+        info.set_word_count(2);
+        info.set_creating_application("msi-package fixtures");
+        info.set_creation_time(UNIX_EPOCH + Duration::from_secs(1_700_000_000));
+        info.set_uuid(uuid::Uuid::parse_str(&fixture_guid(0xC0)).unwrap());
+    }
+    let s = |v: &str| Value::from(v);
+    let n = || Value::Null;
+    let i = |v: i32| Value::Int(v);
+    let id = |name: &str, len| Column::build(name).primary_key().id_string(len);
+    let table = |db: &mut msi::Package<Cursor<Vec<u8>>>, name: &str, columns: Vec<Column>, rows: Vec<Vec<Value>>| {
+        db.create_table(name, columns).unwrap();
+        if !rows.is_empty() {
+            db.insert_rows(rows.into_iter().fold(Insert::into(name), Insert::row)).unwrap();
+        }
+    };
+    table(
+        &mut db,
+        "Property",
+        vec![id("Property", 72), Column::build("Value").localizable().text_string(0)],
+        [
+            ("ProductCode", fixture_guid(0xC1)),
+            ("ProductName", "Minwine CA Fixture".into()),
+            ("ProductVersion", "1.0.0".into()),
+            ("ProductLanguage", "1033".into()),
+            ("Manufacturer", "minwine".into()),
+            ("ALLUSERS", "1".into()),
+        ]
+        .iter()
+        .map(|(k, v)| vec![s(k), s(v)])
+        .collect(),
+    );
+    table(
+        &mut db,
+        "Directory",
+        vec![
+            id("Directory", 72),
+            Column::build("Directory_Parent").nullable().id_string(72),
+            Column::build("DefaultDir").string(255),
+        ],
+        vec![vec![s("TARGETDIR"), n(), s("SourceDir")]],
+    );
+    table(
+        &mut db,
+        "Feature",
+        vec![
+            id("Feature", 38),
+            Column::build("Feature_Parent").nullable().id_string(38),
+            Column::build("Title").nullable().localizable().text_string(64),
+            Column::build("Display").nullable().int16(),
+            Column::build("Level").int16(),
+            Column::build("Attributes").int16(),
+        ],
+        vec![vec![s("Main"), n(), s("Main"), i(1), i(1), i(0)]],
+    );
+    table(
+        &mut db,
+        "Component",
+        vec![
+            id("Component", 72),
+            Column::build("ComponentId").nullable().string(38),
+            Column::build("Directory_").id_string(72),
+            Column::build("Attributes").int16(),
+            Column::build("Condition").nullable().string(255),
+        ],
+        vec![],
+    );
+    table(&mut db, "FeatureComponents", vec![id("Feature_", 38), id("Component_", 72)], vec![]);
+    table(&mut db, "Binary", vec![id("Name", 72), Column::build("Data").binary()], vec![vec![s("CA"), Value::Binary]]);
+    db.write_stream("Binary.CA").unwrap().write_all(CA_DLL).unwrap();
+    table(
+        &mut db,
+        "CustomAction",
+        vec![
+            id("Action", 72),
+            Column::build("Type").int16(),
+            Column::build("Source").nullable().string(72),
+            Column::build("Target").nullable().string(255),
+        ],
+        ["Record", "Report", "Fail", "Skip"].iter().map(|e| vec![s(&format!("Ca{e}")), i(1), s("CA"), s(e)]).collect(),
+    );
+    table(
+        &mut db,
+        "InstallExecuteSequence",
+        vec![
+            id("Action", 72),
+            Column::build("Condition").nullable().string(255),
+            Column::build("Sequence").nullable().int16(),
+        ],
+        [
+            ("CostInitialize", None, 800),
+            ("CostFinalize", None, 1000),
+            ("InstallValidate", None, 1400),
+            ("InstallInitialize", None, 1500),
+            ("CaSkip", Some("SKIPCA"), 1550),
+            ("CaRecord", None, 1600),
+            ("CaFail", Some("FAILCA"), 1650),
+            ("CaReport", None, 1700),
+            ("InstallFinalize", None, 6600),
+        ]
+        .iter()
+        .map(|(a, c, q)| vec![s(a), c.map_or_else(n, s), i(*q)])
+        .collect(),
+    );
+    let mut bytes = db.into_inner().unwrap().into_inner();
+    zero_root_times(&mut bytes);
+    bytes
+}
+
+/// The custom action DLL `ca_package` embeds.
+const CA_DLL: &[u8] = include_bytes!("../../../../tests/fixtures/msi/ca64.dll");
+
+/// The copy the m11_msi_custom_action conformance case runs (D897).
+fn ca_case_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/conformance/m11_msi_custom_action/ca.msi")
+}
+
+#[test]
+fn ca_fixture() {
+    let built = ca_package();
+    assert_eq!(built, ca_package(), "the package must be the same on every build");
+    let path = ca_case_path();
+    if std::env::var_os("MSI_WRITE_FIXTURES").is_some() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &built).unwrap();
+        return;
+    }
+    let have = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    assert!(have == built, "{} differs: MSI_WRITE_FIXTURES=1 cargo test -p msi-package fixtures", path.display());
+}

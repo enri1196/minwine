@@ -1206,6 +1206,15 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   System32 overlay, writes to `C:\Windows\System32` go to the prefix's own
   System32 (D894). Registry seed level 16: the system environment's
   `PROCESSOR_ARCHITECTURE`.
+- DLL custom actions (M11, installer slice 4a, D896, D897): types 1 and 17
+  run in the installing process with a session handle (`MsiGetProperty`,
+  `MsiSetProperty`, `MsiGetMode`, `MsiGetLanguage`, `MsiGetActiveDatabase`,
+  `MsiProcessMessage`, `MsiFormatRecord`, `MsiEvaluateCondition`), and
+  their return codes map as documented. msi.dll exports every function at
+  Windows' ordinal (run 49670324904). Self-checking case
+  `m11_msi_custom_action`, on our own 64-bit DLL. A 32-bit custom action
+  DLL fails visibly (error 193) until WoW64: so does the Visual C++
+  package's WixDependencyCheck.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

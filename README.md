@@ -126,8 +126,9 @@ failure, and the product is registered as native Windows registers it
 (D891, D892, D893). The Visual C++ runtime's `vc_runtimeMinimum_x64.msi`
 installs with `msiexec /i ... /quiet` (D895); under the System32 overlay an
 installer's System32 files go to the prefix, and minwine's own DLLs still
-load for their names (D894). There is no installer UI, and DLL custom
-actions do not run yet.
+load for their names (D894). There is no installer UI. DLL custom actions
+run in the installing process (D896, D897); 32-bit ones, such as that
+package's dependency check, wait for WoW64.
 
 The initial directory is the executable's real directory. Built DLLs missing
 from the prefix are copied in; existing ones are kept, so use `--system32`

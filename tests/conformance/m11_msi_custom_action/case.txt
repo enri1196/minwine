@@ -1,0 +1,17 @@
+# M11, installer slice 4a (D896, D897), self-checking
+# (tests/guest-progs/m11_msi_custom_action.c): DLL custom actions (type 1)
+# from ca.msi's Binary table, our own 64-bit DLL built from
+# tests/guest-progs/m11_msi_ca.c and committed as tests/fixtures/msi/ca64.dll.
+# `MSI_WRITE_FIXTURES=1 cargo test -p msi-package fixtures` writes ca.msi
+# here (a plain `cargo test -p msi-package` fails if it is stale). The
+# return codes (success, ERROR_NO_MORE_ITEMS, ERROR_INSTALL_FAILURE) and
+# the session API the DLL calls: MsiGetProperty, MsiSetProperty,
+# MsiGetMode, MsiGetLanguage, MsiGetActiveDatabase with a view, and
+# MsiProcessMessage. The checks follow Learn; no native run yet. No
+# golden: Wine was not run as the oracle.
+exe = m11_msi_custom_action.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = no-display
+input = ca.msi ca.msi
