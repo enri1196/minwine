@@ -1,0 +1,24 @@
+# Native Windows observation manifest, written by run.ps1 during the run
+# (workflow m9-inherit-windows, run 49801712176 attempt 1). SHA256SUMS lists it; replay it with
+# cargo xtask m9-check --profile native-windows m11_section_tail_probe
+# once this folder is committed and named by the case's windows-evidence.
+schema = minwine-m9-observation/1
+case = m11_section_tail_probe
+host = GitHub-hosted runner win25-vs2026 20261213.340.1 (workflow m9-inherit-windows, run 49801712176 attempt 1)
+recorded = 2026-12-16
+product = Windows Server 2025 Datacenter
+display-version = 24H2
+os-version = 10.0.26100.34034
+os-build = 26100
+os-ubr = 34034
+build-capture = winver.txt
+source = tests/guest-progs/m11_section_tail_probe.c
+source-revision = 79d6cbabb191e74088a1440fba300494acace03f
+source-revision-basis = built by the build job of the same run on ubuntu-24.04 from 79d6cbabb191e74088a1440fba300494acace03f with cargo xtask guest-dlls --release and cargo xtask guest-progs; PE builds are not bit-reproducible, so the exe hash is recorded and not matched to a rebuild
+exe = m11_section_tail_probe.exe
+exe-sha256 = 50af98b7f08479aa770db0cb95d4f3f975af384b5f858823a7f18674b3df1305
+not-retained = m11_section_tail_probe.exe
+runner = run.ps1
+stdout = m11_section_tail_probe-stdout.txt
+stderr = m11_section_tail_probe-stderr.txt
+exit = m11_section_tail_probe-exit.txt
