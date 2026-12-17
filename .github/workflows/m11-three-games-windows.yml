@@ -79,6 +79,20 @@ name: m11-three-games-windows
 #                            custom actions, immediate, deferred, rollback
 #                            and commit; it writes and deletes
 #                            HKLM\SOFTWARE\MinwineCa and registers no product
+#   m11_icacls_probe.exe     God of War Ragnarok's PS PC SDK runtime (D800):
+#                            Windows' icacls.exe on folders and files of its
+#                            own under C:\ProgramData, the profile and the
+#                            temp folder (display, /grant, /deny, /remove,
+#                            /setowner, /findsid, /verify, /reset,
+#                            /inheritance, /setintegritylevel, /save,
+#                            /restore, the options and the errors), the
+#                            installer's own command on its own folder, and
+#                            the account-name, SID-string and SDDL functions
+#                            icacls builds on. It leaves its folders on the
+#                            runner.
+#
+# Input `probes` (optional): a space-separated subset of the list in PROBES
+# to run instead of all of them, in that order.
 #
 # The probes print relations and Windows' own constants only: no address,
 # pid, path, SID, user or machine name of the runner, and no count or size
@@ -86,6 +100,11 @@ name: m11-three-games-windows
 
 on:
   workflow_dispatch:
+    inputs:
+      probes:
+        description: "Probes to run (space-separated names from PROBES); empty runs them all"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -93,7 +112,9 @@ permissions:
 env:
   # Pinned toolchain for guest DLLs and test programs (same pin as ci.yml, D15).
   LLVM_MINGW_VERSION: "20261006"
-  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe m11_exports_probe m11_msi_install_probe m11_msi_ordinals_probe m11_msi_custom_action"
+  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe m11_exports_probe m11_msi_install_probe m11_msi_ordinals_probe m11_msi_custom_action m11_icacls_probe"
+  # The probes the run job runs: the input's subset, else all of them.
+  RUN_PROBES: ${{ inputs.probes }}
 
 jobs:
   build:
@@ -195,7 +216,8 @@ jobs:
           New-Item -ItemType Directory -Force evidence | Out-Null
           Copy-Item binary/source-revision.txt evidence/
           if (Test-Path binary/osslsigncode-verify.txt) { Copy-Item binary/osslsigncode-verify.txt evidence/ }
-          foreach ($p in $env:PROBES -split ' ') {
+          $list = if ($env:RUN_PROBES) { $env:RUN_PROBES } else { $env:PROBES }
+          foreach ($p in $list -split ' ') {
             $exe = (Resolve-Path "binary/$p.exe").Path
             $start = Get-Date
             # The custom action case opens ca.msi from its current directory.
