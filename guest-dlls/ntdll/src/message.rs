@@ -10,7 +10,8 @@
 use crt::printf::{self, Config, Env, LEGACY_WIDE_SPECIFIERS, Out};
 use rtl::message::{self, Error, Insert, Options};
 
-use crate::ptr::{GuestPtr, read_u8, read_u16, read_u64, write_u32};
+use crate::ptr::{GuestPtr, read_ptr, read_u8, read_u16, write_u32};
+use nt_types::Ptr;
 
 const STATUS_BUFFER_OVERFLOW: u32 = 0x8000_0005;
 const STATUS_INVALID_PARAMETER: u32 = 0xC000_000D;
@@ -22,8 +23,8 @@ struct Slots {
 
 impl Env for Slots {
     fn arg(&mut self) -> u64 {
-        let v = read_u64(self.next);
-        self.next += 8;
+        let v = read_ptr(self.next);
+        self.next += crate::ptr::PTR_BYTES;
         v
     }
     fn byte(&self, addr: u64) -> u8 {
@@ -114,7 +115,7 @@ fn format_message(
         return STATUS_INVALID_PARAMETER;
     }
     // A va_list is a pointer to the slots; an array is the slots.
-    let base = if args == 0 || array != 0 { args } else { read_u64(args) };
+    let base = if args == 0 || array != 0 { args } else { read_ptr(args) };
     let opts = Options { width, ignore_inserts: ignore_inserts != 0, array: array != 0, has_args: args != 0 };
     let cfg = Config {
         options: if ansi != 0 { 0 } else { LEGACY_WIDE_SPECIFIERS },
@@ -168,16 +169,20 @@ fn format_message(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RtlFormatMessage(
-    format: u64,
+    format: Ptr,
     width: u32,
     ignore_inserts: u8,
     ansi: u8,
     array: u8,
-    args: u64,
-    buffer: u64,
+    args: Ptr,
+    buffer: Ptr,
     size: u32,
-    returned: u64,
+    returned: Ptr,
 ) -> u32 {
+    let format = nt_types::wide(format);
+    let args = nt_types::wide(args);
+    let buffer = nt_types::wide(buffer);
+    let returned = nt_types::wide(returned);
     format_message(format, width, ignore_inserts, ansi, array, args, buffer, size, returned)
 }
 
@@ -188,17 +193,19 @@ pub extern "system" fn RtlFormatMessage(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RtlFormatMessageEx(
-    format: u64,
+    format: Ptr,
     width: u32,
     ignore_inserts: u8,
     ansi: u8,
     array: u8,
-    args: u64,
-    buffer: u64,
+    args: Ptr,
+    buffer: Ptr,
     size: u32,
-    returned: u64,
+    returned: Ptr,
     _flags: u32,
 ) -> u32 {
+    let (format, args, buffer, returned) =
+        (nt_types::wide(format), nt_types::wide(args), nt_types::wide(buffer), nt_types::wide(returned));
     format_message(format, width, ignore_inserts, ansi, array, args, buffer, size, returned)
 }
 

@@ -159,6 +159,8 @@ guest_common::imports! {
     fn NtOpenThread(handle: Ptr, access: u32, oa: Ptr, client_id: Ptr) -> u32;
     fn NtOpenProcess(handle: Ptr, access: u32, oa: Ptr, client_id: Ptr) -> u32;
     fn NtQueryInformationProcess(process: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32;
+    fn RtlWow64EnableFsRedirection(enable: u8) -> u32;
+    fn RtlWow64EnableFsRedirectionEx(disable: Ptr, old: Ptr) -> u32;
     fn NtOpenProcessToken(process: SPtr, access: u32, token: Ptr) -> u32;
     fn NtQueryInformationToken(token: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32;
     fn NtAdjustPrivilegesToken(token: SPtr, disable_all: u8, new_state: Ptr, length: u32, previous: Ptr, ret: Ptr) -> u32;
@@ -260,7 +262,7 @@ pub fn user_fiber_start() -> u64 {
 // The register switch of fiber.rs's assembly (D795).
 #[cfg(windows)]
 unsafe extern "system" {
-    fn minwine_fiber_switch(save: u64, load: u64);
+    fn minwine_fiber_switch(save: nt_types::Ptr, load: nt_types::Ptr);
 }
 
 /// Save the caller's nonvolatile registers, MXCSR and the x87 control
@@ -276,7 +278,7 @@ pub fn fiber_switch(save: u64, load: u64) {
     // Win64 convention keeps is as it was when this call returns, which
     // happens when a later switch loads `save`.
     unsafe {
-        minwine_fiber_switch(save, load)
+        minwine_fiber_switch(nt_types::narrow(save), nt_types::narrow(load))
     }
     #[cfg(not(windows))]
     {

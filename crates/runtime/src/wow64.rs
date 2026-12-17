@@ -34,6 +34,19 @@ fn addr32(what: &'static str, v: u64) -> Result<u32, RunError> {
     u32::try_from(v).map_err(|_| RunError::Host { what, err: format!("{v:#x} is above 4 GiB (D1106)") })
 }
 
+/// What the call thunks need of a WoW64 process (D1114): its PEB, the
+/// PEB32 32-bit code is given instead, and the highest address 32-bit code
+/// can use.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Wow64Process {
+    pub peb64: u64,
+    pub peb32: u64,
+    pub user_max: u64,
+    /// The 32-bit entry of the transition page, each TEB32's
+    /// `WOW32Reserved` (D1110).
+    pub transition: u32,
+}
+
 /// What 32-bit code starts with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Process32 {
@@ -62,7 +75,7 @@ pub fn build32<H: Host>(
     };
     let env_block = match &spec.environment_block {
         Some(b) => b.clone(),
-        None => lp::environment_block(&lp::environment(spec.number_of_processors, &spec.env)?)?,
+        None => lp::environment_block(&lp32::environment32(lp::environment(spec.number_of_processors, &spec.env)?))?,
     };
     let env_size = env_block.len() as u64;
     let environment = place(vm, "environment (32-bit)", None, env_block.len(), Protect::ReadWrite, |_| Ok(env_block))?;
@@ -92,22 +105,47 @@ pub fn build32<H: Host>(
     let peb =
         place(vm, "PEB32", None, Peb::ALLOC_SIZE, Protect::ReadWrite, |_| Ok(lp32::peb(&peb_info, image_base, pp)))?;
     let peb = addr32("the PEB32", peb)?;
-    let teb = addr32("the TEB32", p.teb + u64::from(lp32::TEB32_OFFSET))?;
+    let stack = Stack32 { base: p.stack_base, limit: p.stack_limit, deallocation: p.deallocation_stack };
+    let ids = (spec.process_id as u32, spec.thread_id as u32);
+    let teb = write_teb32(vm, p.teb, peb, stack, ids, transition)?;
     let stack_base = addr32("the stack", p.stack_base)?;
+    Ok(Process32 { peb, teb, stack_base, entry: addr32("the exe's entry point", p.entry)? })
+}
+
+/// A thread's stack, as its TEB32 records it.
+#[derive(Clone, Copy, Debug)]
+pub struct Stack32 {
+    pub base: u64,
+    pub limit: u64,
+    pub deallocation: u64,
+}
+
+/// Write the TEB32 of the thread whose TEB block is at `teb64` (D1107): at
+/// the TEB64 plus `0x2000`, the TEB64's `WowTebOffset` pointing at it.
+/// `ids` is the (process, thread) id pair. Returns the TEB32's address.
+pub fn write_teb32<H: Host>(
+    vm: &mut Vm<H>,
+    teb64: u64,
+    peb32: u32,
+    stack: Stack32,
+    ids: (u32, u32),
+    transition: u32,
+) -> Result<u32, RunError> {
+    let teb = addr32("the TEB32", teb64 + u64::from(lp32::TEB32_OFFSET))?;
     let info = TebInfo32 {
         teb,
-        peb,
-        stack_base,
-        stack_limit: addr32("the stack", p.stack_limit)?,
-        deallocation_stack: addr32("the stack", p.deallocation_stack)?,
-        process_id: spec.process_id as u32,
-        thread_id: spec.thread_id as u32,
+        peb: peb32,
+        stack_base: addr32("the stack", stack.base)?,
+        stack_limit: addr32("the stack", stack.limit)?,
+        deallocation_stack: addr32("the stack", stack.deallocation)?,
+        process_id: ids.0,
+        thread_id: ids.1,
         transition,
     };
     let vm_err = |err| RunError::Vm { what: "TEB32", err };
     vm.write(u64::from(teb), &lp32::teb(&info)).map_err(vm_err)?;
-    vm.write(p.teb + lp32::WOW_TEB_OFFSET64 as u64, &(lp32::TEB32_OFFSET as i32).to_le_bytes()).map_err(vm_err)?;
-    Ok(Process32 { peb, teb, stack_base, entry: addr32("the exe's entry point", p.entry)? })
+    vm.write(teb64 + lp32::WOW_TEB_OFFSET64 as u64, &(lp32::TEB32_OFFSET as i32).to_le_bytes()).map_err(vm_err)?;
+    Ok(teb)
 }
 
 /// The 32-bit form of `dispatch::SysCaller`: calls 32-bit code with each

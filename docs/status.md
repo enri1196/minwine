@@ -2145,9 +2145,20 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `NtTerminateThread`, `NtYieldExecution`, `LdrShutdownProcess`,
   `MinwineLog`, and synchronous `NtWriteFile` / `NtReadFile` with a 32-bit
   `IO_STATUS_BLOCK`. Case `m11_wow64_hello` (golden from Wine 11.21's own
-  WoW64). Not yet: exceptions, threads, static TLS, asynchronous I/O and
-  every other system call, which return `STATUS_NOT_IMPLEMENTED` with a log
-  line (D1112).
+  WoW64).
+- 32-bit programs, WoW64 slice 2 (M11, D1113, D1114): every call the i686
+  ntdll, kernelbase and kernel32 make goes through nt-abi's widening thunks
+  into the x64 handlers, with the information classes that differ converted
+  one by one. 32-bit threads (`RtlUserThreadStart`), the default thread pool,
+  SEH (vectored handlers and `fs:[0]` frames, faults delivered as x86 frames),
+  static TLS with its callbacks, 32-bit child processes, System32 to
+  SysWOW64 redirection with `Wow64DisableWow64FsRedirection`, the registry's
+  32-bit view by default (seed level 17's `Wow6432Node` `CurrentVersion`
+  keys), the WoW64 environment and system information. Case
+  `m11_wow64_kernel32` checks them against native runs 49922160311 and
+  49924811442. Not yet: APCs and I/O that pends, x86 `CONTEXT` calls, and
+  `IsWow64Process` on another process, which fail visibly or answer FALSE
+  (D1114).
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

@@ -9,14 +9,15 @@ pub use guest_common::ptr::*;
 
 #[cfg(not(target_arch = "x86"))]
 pub use x64::*;
+#[cfg(target_arch = "x86")]
+pub use x86::*;
 
-/// The x64-only half: the exception assembly and the boxes of modules not
-/// yet in the i686 build (D1109).
-#[cfg(not(target_arch = "x86"))]
-mod x64 {
+pub(crate) use boxes::*;
+
+/// The boxes ntdll hands out and takes back, and the `Pod` blocks it reads.
+mod boxes {
     use super::*;
     use alloc::boxed::Box;
-    use rtl::unwind::Context;
 
     use crate::actctx::{ActCtxObject, ActCtxRef, Frame};
     use crate::heap::ProcessHeap;
@@ -28,6 +29,86 @@ mod x64 {
     // bytes, 2-aligned, with no padding (uilang.rs asserts the three sizes it
     // uses); every bit pattern of each field is a value.
     unsafe impl<const N: usize> Pod for LangBlock<N> {}
+
+    /// The activation frame at `addr` back in the box it left (D689's first
+    /// `unsafe` site): only `actctx::Stack::take`, with a frame it found by
+    /// walking a thread's activation stack from its `ActiveFrame`.
+    pub(crate) fn frame_from_raw(addr: u64) -> Box<Frame, ProcessHeap> {
+        // SAFETY: every frame on an activation stack is one `actctx::Stack::link`
+        // put there with `Box::into_raw_with_allocator` of a
+        // `Box<Frame, ProcessHeap>`, and the caller takes it off (or frees the
+        // stack it is on) before this call, so this is the only box over it.
+        // A program that writes a foreign address into the stack breaks this,
+        // as it breaks Windows' own heap frames.
+        unsafe { Box::from_raw_in(addr as *mut Frame, ProcessHeap::new()) }
+    }
+
+    /// The context object at `addr` back in the box it was handed out from
+    /// (D689's second `unsafe` site): only `actctx::ActCtx::release`, when the
+    /// last reference goes.
+    pub(crate) fn object_from_raw(addr: u64) -> Box<ActCtxObject, ProcessHeap> {
+        // SAFETY: `addr` is a validated handle (its magic read first), and every
+        // object with the magic is one `actctx::new_object` boxed and handed out
+        // with `Box::into_raw_with_allocator`. The caller's decrement took the
+        // count to zero and cleared the magic, so no other release frees it
+        // again. A release racing a program's use of a stale handle is the
+        // program's, as on Windows (D683).
+        unsafe { Box::from_raw_in(addr as *mut ActCtxObject, ProcessHeap::new()) }
+    }
+
+    /// A held context's compiled context, for as long as the reference
+    /// (D689's fourth `unsafe` site, D688 rule 7's list): every lookup and
+    /// query reads it in place.
+    pub(crate) fn held_blob(r: &ActCtxRef) -> &[u8] {
+        let (addr, len) = r.blob_range();
+        // SAFETY: `r` holds a reference on the object (or the object is a
+        // never-freed default), so its blob is not freed while `r` is borrowed:
+        // the PEB's contexts live for the process (D314) and
+        // `RtlCreateActivationContext`'s copy is freed only by the last release
+        // (D683 item 4). Nothing writes a compiled context once it is made;
+        // bytes need no alignment.
+        unsafe { GuestSlice::new(GuestPtr::<u8>::new(addr), len).as_slice_unchecked() }
+    }
+
+    /// A thread-pool block at `addr` back in the box `pool.rs` handed it out of
+    /// (the step 7 audit's §D unit 10): only `pool::free`, for a pool, a queued
+    /// node, a callback object, a cleanup group or a wait thread's block.
+    pub(crate) fn pool_block_from_raw<T: PoolBlock>(addr: u64) -> Box<T, ProcessHeap> {
+        // SAFETY: every `PoolBlock` is made only by `pool::hand_out`, which boxes
+        // it in a `Box<T, ProcessHeap>` and hands out its address with
+        // `Box::into_raw_with_allocator`. `pool.rs` frees each block once: a
+        // callback object when its last reference goes, a node past the free
+        // list's bound or with its pool, a pool when its last worker ends or
+        // `TpReleasePool` finds none, a wait thread's block or the default pool
+        // only when it could not be published. A pool or cleanup group handle
+        // the program passes (`TpReleasePool`, `TpReleaseCleanupGroup`) is
+        // trusted as Windows trusts it: a foreign or stale one is the program's
+        // error, freed by `RtlFreeHeap` as `HeapBlock::from_raw` freed it before.
+        unsafe { Box::from_raw_in(addr as *mut T, ProcessHeap::new()) }
+    }
+
+    /// A timer-queue block at `addr` back in the box `tqueue.rs` handed it out
+    /// of (the step 7 audit's §D unit 10): only `tqueue::free`, for a queue, a
+    /// queue's timer or a queue's one-thread environment.
+    pub(crate) fn tqueue_block_from_raw<T: TqueueBlock>(addr: u64) -> Box<T, ProcessHeap> {
+        // SAFETY: every `TqueueBlock` is made only by `tqueue::hand_out`, which
+        // boxes it in a `Box<T, ProcessHeap>` and hands out its address with
+        // `Box::into_raw_with_allocator`. `tqueue.rs` frees each block once: a
+        // timer whose `TpAllocTimer` failed, a deleted timer in `finish`, and a
+        // queue with its environment when the queue's last reference goes, each
+        // magic cleared first. A queue or timer handle the program passes is
+        // dereferenced as Windows dereferences it (run r3): a foreign or stale
+        // one is the program's error, freed by `RtlFreeHeap` as
+        // `HeapBlock::from_raw` freed it before.
+        unsafe { Box::from_raw_in(addr as *mut T, ProcessHeap::new()) }
+    }
+}
+
+/// The x64-only half: the exception assembly (D1109; x86 has its own, D1113).
+#[cfg(not(target_arch = "x86"))]
+mod x64 {
+    use super::*;
+    use rtl::unwind::Context;
 
     unsafe extern "system" {
         fn RtlCaptureContext(context: *mut Context);
@@ -144,78 +225,47 @@ mod x64 {
     pub fn write_context(addr: u64, c: &Context) {
         GuestPtr::<Context>::new(addr).write(*c)
     }
+}
 
-    /// The activation frame at `addr` back in the box it left (D689's first
-    /// `unsafe` site): only `actctx::Stack::take`, with a frame it found by
-    /// walking a thread's activation stack from its `ActiveFrame`.
-    pub(crate) fn frame_from_raw(addr: u64) -> Box<Frame, ProcessHeap> {
-        // SAFETY: every frame on an activation stack is one `actctx::Stack::link`
-        // put there with `Box::into_raw_with_allocator` of a
-        // `Box<Frame, ProcessHeap>`, and the caller takes it off (or frees the
-        // stack it is on) before this call, so this is the only box over it.
-        // A program that writes a foreign address into the stack breaks this,
-        // as it breaks Windows' own heap frames.
-        unsafe { Box::from_raw_in(addr as *mut Frame, ProcessHeap::new()) }
+/// The x86 half: calls into the 32-bit exception assembly (except32.rs,
+/// D1113).
+#[cfg(target_arch = "x86")]
+mod x86 {
+    unsafe extern "C" {
+        fn minwine_call_handler32(record: u32, frame: u32, context: u32, dc: u32, handler: u32, guard: u32) -> u32;
+        fn minwine_load_context32(context: u32) -> !;
+    }
+    unsafe extern "system" {
+        fn RtlRaiseException(record: u32);
     }
 
-    /// The context object at `addr` back in the box it was handed out from
-    /// (D689's second `unsafe` site): only `actctx::ActCtx::release`, when the
-    /// last reference goes.
-    pub(crate) fn object_from_raw(addr: u64) -> Box<ActCtxObject, ProcessHeap> {
-        // SAFETY: `addr` is a validated handle (its magic read first), and every
-        // object with the magic is one `actctx::new_object` boxed and handed out
-        // with `Box::into_raw_with_allocator`. The caller's decrement took the
-        // count to zero and cleared the magic, so no other release frees it
-        // again. A release racing a program's use of a stale handle is the
-        // program's, as on Windows (D683).
-        unsafe { Box::from_raw_in(addr as *mut ActCtxObject, ProcessHeap::new()) }
+    /// Call an x86 exception handler, `handler(record, frame, context, dc)`,
+    /// behind a registration whose handler is `guard` (D1113).
+    pub fn call_handler32(record: u32, frame: u32, context: u32, dc: u32, handler: u32, guard: u32) -> u32 {
+        // SAFETY: the assembly calls `handler` with the four arguments and
+        // takes ESP back from EBP, so either calling convention returns; it
+        // restores `fs:[0]` and the registers cdecl keeps. The handler is
+        // guest code the registration chain names, called under the
+        // guest-pointer contract, as Windows calls it.
+        unsafe { minwine_call_handler32(record, frame, context, dc, handler, guard) }
     }
 
-    /// A held context's compiled context, for as long as the reference
-    /// (D689's fourth `unsafe` site, D688 rule 7's list): every lookup and
-    /// query reads it in place.
-    pub(crate) fn held_blob(r: &ActCtxRef) -> &[u8] {
-        let (addr, len) = r.blob_range();
-        // SAFETY: `r` holds a reference on the object (or the object is a
-        // never-freed default), so its blob is not freed while `r` is borrowed:
-        // the PEB's contexts live for the process (D314) and
-        // `RtlCreateActivationContext`'s copy is freed only by the last release
-        // (D683 item 4). Nothing writes a compiled context once it is made;
-        // bytes need no alignment.
-        unsafe { GuestSlice::new(GuestPtr::<u8>::new(addr), len).as_slice_unchecked() }
+    /// Load the integer and control registers of the x86 `CONTEXT` at
+    /// `context` and continue there (`iretd`).
+    pub fn load_context32(context: u64) -> ! {
+        // SAFETY: the assembly reads the CONTEXT and never returns. Where it
+        // continues is guest-controlled, as `NtContinue` is on Windows: the
+        // guest-pointer contract.
+        unsafe { minwine_load_context32(context as u32) }
     }
 
-    /// A thread-pool block at `addr` back in the box `pool.rs` handed it out of
-    /// (the step 7 audit's §D unit 10): only `pool::free`, for a pool, a queued
-    /// node, a callback object, a cleanup group or a wait thread's block.
-    pub(crate) fn pool_block_from_raw<T: PoolBlock>(addr: u64) -> Box<T, ProcessHeap> {
-        // SAFETY: every `PoolBlock` is made only by `pool::hand_out`, which boxes
-        // it in a `Box<T, ProcessHeap>` and hands out its address with
-        // `Box::into_raw_with_allocator`. `pool.rs` frees each block once: a
-        // callback object when its last reference goes, a node past the free
-        // list's bound or with its pool, a pool when its last worker ends or
-        // `TpReleasePool` finds none, a wait thread's block or the default pool
-        // only when it could not be published. A pool or cleanup group handle
-        // the program passes (`TpReleasePool`, `TpReleaseCleanupGroup`) is
-        // trusted as Windows trusts it: a foreign or stale one is the program's
-        // error, freed by `RtlFreeHeap` as `HeapBlock::from_raw` freed it before.
-        unsafe { Box::from_raw_in(addr as *mut T, ProcessHeap::new()) }
-    }
-
-    /// A timer-queue block at `addr` back in the box `tqueue.rs` handed it out
-    /// of (the step 7 audit's §D unit 10): only `tqueue::free`, for a queue, a
-    /// queue's timer or a queue's one-thread environment.
-    pub(crate) fn tqueue_block_from_raw<T: TqueueBlock>(addr: u64) -> Box<T, ProcessHeap> {
-        // SAFETY: every `TqueueBlock` is made only by `tqueue::hand_out`, which
-        // boxes it in a `Box<T, ProcessHeap>` and hands out its address with
-        // `Box::into_raw_with_allocator`. `tqueue.rs` frees each block once: a
-        // timer whose `TpAllocTimer` failed, a deleted timer in `finish`, and a
-        // queue with its environment when the queue's last reference goes, each
-        // magic cleared first. A queue or timer handle the program passes is
-        // dereferenced as Windows dereferences it (run r3): a foreign or stale
-        // one is the program's error, freed by `RtlFreeHeap` as
-        // `HeapBlock::from_raw` freed it before.
-        unsafe { Box::from_raw_in(addr as *mut T, ProcessHeap::new()) }
+    /// `RtlRaiseException(record)` through the export, which captures this
+    /// caller's context and returns if a handler continues execution.
+    pub fn raise_exception32(record: u32) {
+        // SAFETY: the export takes one stdcall argument, the record's
+        // address, which the caller owns; it returns as a call when a
+        // handler continues execution, its registers restored.
+        unsafe { RtlRaiseException(record) }
     }
 }
 

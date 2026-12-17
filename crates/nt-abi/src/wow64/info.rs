@@ -1,0 +1,543 @@
+//! Information classes from 32-bit code (D1114): the classes whose
+//! structures hold pointer-sized fields are converted, through the thunk
+//! area; the others pass as they are. A class with pointer-sized fields
+//! not converted yet fails with `STATUS_NOT_IMPLEMENTED`.
+//!
+//! An output is written by the 64-bit handler into the thunk area, then
+//! narrowed into the caller's buffer by [`Out::finish`]: a structure
+//! declared with both layouts (D1109) through its generated
+//! [`Wow64Struct`] conversion, the rest here. Lengths are converted both
+//! ways: the handler is given the room the x64 form needs for the caller's
+//! x86 length, and the caller is told the x86 length of what the handler
+//! reports.
+
+use guest_mem::{GuestMemory, GuestMemoryExt};
+use nt_types::abi::{
+    FileCompletionInformation, FileRenameInformation, MemoryBasicInformation, ObjectTypeInformation, Plain,
+    ProcessBasicInformation, SectionBasicInformation, SectionBasicInformation32, SidAndAttributes, SidAndAttributes32,
+    SystemBasicInformation, SystemLogicalProcessorInformation, ThreadBasicInformation, UnicodeString, UnicodeString32,
+    Wow64Convert, Wow64Struct,
+};
+use nt_types::{Handle, NtStatus};
+
+use super::{A, Ctx, Fixup, Thunk, handle64};
+
+/// The shape of an output, x64 and x86.
+#[derive(Clone, Copy, Debug)]
+pub enum Shape {
+    /// One dual-layout structure.
+    Struct { convert: Wow64Convert, size64: usize, size86: usize },
+    /// An array of them.
+    Array { convert: Wow64Convert, size64: usize, size86: usize },
+    /// A `UNICODE_STRING` at the start of a head of `head64` (x64) or
+    /// `head86` (x86) bytes, the rest of the head the same in both, then
+    /// the string's characters.
+    Unicode { head64: usize, head86: usize },
+    /// One pointer-sized value (a handle's low half is the handle).
+    Ptr,
+    /// `SECTION_BASIC_INFORMATION`.
+    SectionBasic,
+    /// A token class: a head with SID or ACL pointers into the data after
+    /// it.
+    Token(TokenHead),
+}
+
+/// The heads of the token classes converted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TokenHead {
+    /// `TOKEN_USER`, `TOKEN_MANDATORY_LABEL`: one `SID_AND_ATTRIBUTES`.
+    SidAndAttributes,
+    /// `TOKEN_OWNER`, `TOKEN_PRIMARY_GROUP`, `TOKEN_DEFAULT_DACL`: one
+    /// pointer.
+    Pointer,
+    /// `TOKEN_GROUPS`: a count, then that many `SID_AND_ATTRIBUTES`.
+    Groups,
+}
+
+/// A value 32-bit code sees differently from 64-bit code, set in the x64
+/// form before it is narrowed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fix {
+    None,
+    /// `PebBaseAddress`: the PEB32.
+    Peb,
+    /// `TebBaseAddress`: the TEB32.
+    Teb,
+    /// `MaximumUserModeAddress`: the 32-bit limit.
+    SystemBasic,
+    /// A region reaching past the 32-bit limit ends there.
+    Memory,
+}
+
+/// An information class's output, converted once the handler returns.
+#[derive(Clone, Copy, Debug)]
+pub struct Out {
+    shape: Shape,
+    fix: Fix,
+    /// The handler's buffer in the thunk area, and its length.
+    scratch: u64,
+    len64: u32,
+    /// The caller's buffer and its length.
+    guest: u64,
+    len32: u32,
+    /// The handler's return length (an 8-byte slot), and the caller's
+    /// (`ULONG` or `SIZE_T`: 4 bytes either way), or 0.
+    ret_scratch: u64,
+    ret_guest: u64,
+    /// The handler's return length is a `SIZE_T`.
+    ret_wide: bool,
+}
+
+/// `TOKEN_GROUPS.Groups`: after the count, at the pointer alignment.
+const GROUPS64: usize = 8;
+const GROUPS86: usize = 4;
+
+fn grow(shape: Shape, len32: u32) -> u32 {
+    let delta = |a: usize, b: usize| (a - b) as u32;
+    match shape {
+        Shape::Struct { size64, size86, .. } if len32 as usize >= size86 => size64 as u32,
+        Shape::Struct { .. } => len32,
+        Shape::Array { size64, size86, .. } => (len32 as usize / size86 * size64) as u32,
+        Shape::Unicode { head64, head86 } if len32 as usize >= head86 => len32.saturating_add(delta(head64, head86)),
+        Shape::Unicode { .. } => len32,
+        Shape::Ptr if len32 == 4 => 8,
+        Shape::Ptr => len32,
+        Shape::SectionBasic if len32 as usize >= SectionBasicInformation32::SIZE => {
+            SectionBasicInformation::SIZE as u32
+        }
+        Shape::SectionBasic => len32,
+        // The head of TOKEN_GROUPS doubles: room for twice the length.
+        Shape::Token(_) => len32.saturating_mul(2).saturating_add(GROUPS64 as u32),
+    }
+}
+
+/// The x86 length of an x64 return length.
+fn shrink(shape: Shape, ret64: u64) -> u64 {
+    match shape {
+        Shape::Struct { size64, size86, .. } if ret64 == size64 as u64 => size86 as u64,
+        Shape::Array { size64, size86, .. } => ret64.div_ceil(size64 as u64) * size86 as u64,
+        Shape::Unicode { head64, head86 } if ret64 >= head64 as u64 => ret64 - (head64 - head86) as u64,
+        Shape::Ptr if ret64 == 8 => 4,
+        Shape::SectionBasic if ret64 == SectionBasicInformation::SIZE as u64 => SectionBasicInformation32::SIZE as u64,
+        // A token class's x86 form is the smaller: its x64 length is enough.
+        _ => ret64,
+    }
+}
+
+impl Out {
+    /// Narrow the handler's output into the caller's buffer and give the
+    /// caller the x86 return length. `Err` is the status the caller
+    /// receives instead of `status`.
+    pub(super) fn finish(&self, status: NtStatus, ctx: &Ctx, mem: &dyn GuestMemory) -> Result<(), NtStatus> {
+        let av = |_| NtStatus::ACCESS_VIOLATION;
+        let ret64 = if self.ret_wide {
+            mem.read_u64(self.ret_scratch).map_err(av)?
+        } else {
+            u64::from(mem.read_u32(self.ret_scratch).map_err(av)?)
+        };
+        let mut ret86 = shrink(self.shape, ret64);
+        let mut result = Ok(());
+        if status.is_success() || status == NtStatus::BUFFER_OVERFLOW {
+            let mut b = mem.read_vec(self.scratch, self.len64 as usize).map_err(av)?;
+            let valid = match ret64 {
+                0 => b.len(),
+                n => (n as usize).min(b.len()),
+            };
+            self.fixup(&mut b, ctx);
+            let x86 = self.narrow(&b[..valid]);
+            if self.guest != 0 {
+                let n = x86.len().min(self.len32 as usize);
+                mem.write(self.guest, &x86[..n]).map_err(av)?;
+            }
+            if x86.len() > self.len32 as usize {
+                result = Err(NtStatus::BUFFER_TOO_SMALL);
+            }
+            if matches!(self.shape, Shape::Token(_) | Shape::Unicode { .. }) {
+                ret86 = x86.len() as u64;
+            }
+        }
+        if self.ret_guest != 0 {
+            mem.write_u32(self.ret_guest, ret86 as u32).map_err(av)?;
+        }
+        result
+    }
+
+    /// Set the values 32-bit code sees differently in the x64 form `b`.
+    fn fixup(&self, b: &mut [u8], ctx: &Ctx) {
+        match self.fix {
+            Fix::None => {}
+            Fix::Peb => {
+                if let Some(mut v) = ProcessBasicInformation::read_from(b) {
+                    if v.peb_base_address == ctx.peb64 {
+                        v.peb_base_address = ctx.peb32;
+                    }
+                    v.write_to(b);
+                }
+            }
+            Fix::Teb => {
+                if let Some(mut v) = ThreadBasicInformation::read_from(b) {
+                    if v.teb_base_address != 0 {
+                        v.teb_base_address += ctx.teb32_delta;
+                    }
+                    v.write_to(b);
+                }
+            }
+            Fix::SystemBasic => {
+                if let Some(mut v) = SystemBasicInformation::read_from(b) {
+                    v.maximum_user_mode_address = ctx.user_max;
+                    v.write_to(b);
+                }
+            }
+            Fix::Memory => {
+                if let Some(mut v) = MemoryBasicInformation::read_from(b) {
+                    let end = ctx.user_max + 1;
+                    if v.base_address.saturating_add(v.region_size) > end {
+                        v.region_size = end.saturating_sub(v.base_address);
+                    }
+                    v.write_to(b);
+                }
+            }
+        }
+    }
+
+    /// Rebase a pointer of the x64 output (`head64` bytes of head) to the
+    /// x86 one (`head86`): pointers into the data after the head move with
+    /// it, NULL stays NULL.
+    fn rebase(&self, p: u64, head64: usize, head86: usize) -> u32 {
+        let data = self.scratch + head64 as u64;
+        let end = self.scratch + u64::from(self.len64);
+        if p >= data && p < end { (self.guest + head86 as u64 + (p - data)) as u32 } else { p as u32 }
+    }
+
+    /// The x86 form of the x64 output `b`.
+    fn narrow(&self, b: &[u8]) -> Vec<u8> {
+        match self.shape {
+            Shape::Struct { convert, size64, size86 } => {
+                let mut x86 = vec![0u8; size86];
+                if b.len() >= size64 {
+                    convert(false, b, &mut x86, &mut |p| p);
+                }
+                x86
+            }
+            Shape::Array { convert, size64, size86 } => {
+                let n = b.len() / size64;
+                let mut x86 = vec![0u8; n * size86];
+                for (s, d) in b.chunks_exact(size64).zip(x86.chunks_exact_mut(size86)) {
+                    convert(false, s, d, &mut |p| p);
+                }
+                x86
+            }
+            Shape::Unicode { head64, head86 } => {
+                let Some(s) = UnicodeString::read_from(b) else { return b.to_vec() };
+                let mut x86 = vec![0u8; head86];
+                let s32 = UnicodeString32 {
+                    length: s.length,
+                    maximum_length: s.maximum_length,
+                    buffer: self.rebase(s.buffer.addr(), head64, head86),
+                };
+                s32.write_to(&mut x86);
+                if let (Some(from), Some(to)) =
+                    (b.get(UnicodeString::SIZE..head64), x86.get_mut(UnicodeString32::SIZE..head86))
+                {
+                    to.copy_from_slice(from);
+                }
+                x86.extend_from_slice(b.get(head64..).unwrap_or_default());
+                x86
+            }
+            Shape::Ptr => match u64::read_from(b) {
+                Some(v) => (v as u32).to_le_bytes().to_vec(),
+                None => b.to_vec(),
+            },
+            Shape::SectionBasic => {
+                let Some(v) = SectionBasicInformation::read_from(b) else { return b.to_vec() };
+                let x86 = SectionBasicInformation32 {
+                    base_address: v.base_address as u32,
+                    allocation_attributes: v.allocation_attributes,
+                    maximum_size: v.maximum_size,
+                };
+                guest_mem::to_bytes(&x86)
+            }
+            Shape::Token(head) => self.narrow_token(head, b),
+        }
+    }
+
+    fn narrow_token(&self, head: TokenHead, b: &[u8]) -> Vec<u8> {
+        let sa = |me: &Self, at: usize, head64: usize, head86: usize| {
+            let s = b.get(at..).and_then(SidAndAttributes::read_from).unwrap_or_default();
+            SidAndAttributes32 { sid: me.rebase(s.sid, head64, head86), attributes: s.attributes }
+        };
+        let (head64, head86, mut x86) = match head {
+            TokenHead::SidAndAttributes => {
+                let (h64, h86) = (SidAndAttributes::SIZE, SidAndAttributes32::SIZE);
+                (h64, h86, guest_mem::to_bytes(&sa(self, 0, h64, h86)))
+            }
+            TokenHead::Pointer => {
+                let (h64, h86) = (u64::SIZE, u32::SIZE);
+                let p = u64::read_from(b).unwrap_or_default();
+                (h64, h86, self.rebase(p, h64, h86).to_le_bytes().to_vec())
+            }
+            TokenHead::Groups => {
+                let n = u32::read_from(b).unwrap_or_default() as usize;
+                let n = n.min(b.len().saturating_sub(GROUPS64) / SidAndAttributes::SIZE);
+                let (h64, h86) = (GROUPS64 + n * SidAndAttributes::SIZE, GROUPS86 + n * SidAndAttributes32::SIZE);
+                let mut x86 = (n as u32).to_le_bytes().to_vec();
+                for i in 0..n {
+                    x86.extend(guest_mem::to_bytes(&sa(self, GROUPS64 + i * SidAndAttributes::SIZE, h64, h86)));
+                }
+                (h64, h86, x86)
+            }
+        };
+        x86.resize(head86, 0);
+        x86.extend_from_slice(b.get(head64..).unwrap_or_default());
+        x86
+    }
+}
+
+/// Route an output of `shape` through the thunk area: arguments `buf`,
+/// `len` and `ret` are the call's buffer, length and return length.
+fn out(t: &mut Thunk<'_>, shape: Shape, fix: Fix, [buf, len, ret]: [usize; 3], ret_wide: bool) -> Result<(), NtStatus> {
+    let a = t.call.args;
+    let len32 = a[len] as u32;
+    let ret_scratch = t.put(&[0u8; 8])?;
+    let len64 = grow(shape, len32).min(u32::try_from(t.room()).unwrap_or(u32::MAX));
+    let scratch = t.alloc(u64::from(len64))?;
+    t.mem.write(scratch, &vec![0u8; len64 as usize]).map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
+    t.call.args[buf] = if a[buf] == 0 { 0 } else { scratch };
+    t.call.args[len] = u64::from(len64);
+    t.call.args[ret] = ret_scratch;
+    t.fixups.push(Fixup::Out(Out {
+        shape,
+        fix,
+        scratch,
+        len64,
+        guest: a[buf],
+        len32,
+        ret_scratch,
+        ret_guest: a[ret],
+        ret_wide,
+    }));
+    Ok(())
+}
+
+fn of<T: Wow64Struct + Plain>() -> Shape {
+    Shape::Struct { convert: T::convert, size64: T::SIZE, size86: T::X86_SIZE }
+}
+
+fn array_of<T: Wow64Struct + Plain>() -> Shape {
+    Shape::Array { convert: T::convert, size64: T::SIZE, size86: T::X86_SIZE }
+}
+
+const UNICODE: Shape = Shape::Unicode { head64: UnicodeString::SIZE, head86: UnicodeString32::SIZE };
+
+/// `NtQueryInformationProcess` (`ProcessHandle, Class, Buffer, Length,
+/// ReturnLength`).
+pub(super) fn process(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
+    let a = t.call.args;
+    let (shape, fix) = match a[1] as u32 {
+        nt_types::memory::PROCESS_BASIC_INFORMATION => (of::<ProcessBasicInformation>(), Fix::Peb),
+        // ProcessDebugPort, ProcessDebugObjectHandle.
+        7 | 30 => (Shape::Ptr, Fix::None),
+        // ProcessConsoleHostProcess.
+        49 => (Shape::Ptr, Fix::None),
+        // ProcessImageFileName, ...Win32, ProcessCommandLineInformation.
+        27 | nt_types::memory::PROCESS_IMAGE_FILE_NAME_WIN32 | 60 => (UNICODE, Fix::None),
+        // ProcessWow64Information: the PEB32 of a WoW64 process, answered
+        // here for this one; other processes are 64-bit.
+        26 => return wow64_information(t),
+        // ProcessQuotaLimits, ProcessVmCounters, ProcessImageInformation.
+        1 | 3 | 37 => return Err(NtStatus::NOT_IMPLEMENTED),
+        _ => return Ok(()),
+    };
+    out(t, shape, fix, [2, 3, 4], false)
+}
+
+fn wow64_information(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
+    let a = t.call.args;
+    if a[3] as u32 != 4 {
+        return Err(NtStatus::INFO_LENGTH_MISMATCH);
+    }
+    let v = if a[0] == Handle::CURRENT_PROCESS.0 { t.ctx.peb32 as u32 } else { 0 };
+    t.mem.write_u32(a[2], v).map_err(|_| NtStatus::ACCESS_VIOLATION)?;
+    if a[4] != 0 {
+        t.mem.write_u32(a[4], 4).map_err(|_| NtStatus::ACCESS_VIOLATION)?;
+    }
+    t.answer = Some(NtStatus::SUCCESS);
+    Ok(())
+}
+
+/// `NtQuerySystemInformation` (`Class, Buffer, Length, ReturnLength`).
+pub(super) fn system(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
+    use nt_types::memory as m;
+    let (shape, fix) = match t.call.args[0] as u32 {
+        m::SYSTEM_BASIC_INFORMATION => (of::<SystemBasicInformation>(), Fix::SystemBasic),
+        // SystemEmulationBasicInformation: what 32-bit code is given.
+        62 => {
+            t.call.args[0] = u64::from(m::SYSTEM_BASIC_INFORMATION);
+            (of::<SystemBasicInformation>(), Fix::SystemBasic)
+        }
+        // SystemLogicalProcessorInformation.
+        73 => (array_of::<SystemLogicalProcessorInformation>(), Fix::None),
+        // SystemRangeStartInformation.
+        50 => (Shape::Ptr, Fix::None),
+        // Process, module, handle, file cache, NUMA and extended process
+        // lists.
+        m::SYSTEM_PROCESS_INFORMATION | 11 | 16 | 21 | 55 | 57 | 64 => return Err(NtStatus::NOT_IMPLEMENTED),
+        _ => return Ok(()),
+    };
+    out(t, shape, fix, [1, 2, 3], false)
+}
+
+/// `NtQueryVirtualMemory` (`ProcessHandle, BaseAddress, Class, Buffer,
+/// Length, ReturnLength`): an address past the 32-bit limit is refused as
+/// Windows refuses it.
+pub(super) fn memory(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
+    if t.call.args[1] > t.ctx.user_max {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    let (shape, fix) = match t.call.args[2] as u32 {
+        nt_types::memory::MEMORY_BASIC_INFORMATION => (of::<MemoryBasicInformation>(), Fix::Memory),
+        // MemoryMappedFilenameInformation.
+        2 => (UNICODE, Fix::None),
+        _ => return Err(NtStatus::NOT_IMPLEMENTED),
+    };
+    out(t, shape, fix, [3, 4, 5], true)
+}
+
+/// `NtQueryObject` (`Handle, Class, Buffer, Length, ReturnLength`).
+pub(super) fn object(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
+    let shape = match t.call.args[1] as u32 {
+        // ObjectNameInformation.
+        1 => UNICODE,
+        // ObjectTypeInformation: its name, then 32-bit fields only.
+        2 => Shape::Unicode {
+            head64: ObjectTypeInformation::SIZE,
+            head86: ObjectTypeInformation::SIZE - (UnicodeString::SIZE - UnicodeString32::SIZE),
+        },
+        // ObjectTypesInformation.
+        3 => return Err(NtStatus::NOT_IMPLEMENTED),
+        _ => return Ok(()),
+    };
+    out(t, shape, Fix::None, [2, 3, 4], false)
+}
+
+/// `NtQueryInformationThread` (`ThreadHandle, Class, Buffer, Length,
+/// ReturnLength`).
+pub(super) fn thread(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
+    use nt_types::sync::thread as c;
+    let (shape, fix) = match t.call.args[1] as u32 {
+        c::BASIC_INFORMATION => (of::<ThreadBasicInformation>(), Fix::Teb),
+        c::QUERY_SET_WIN32_START_ADDRESS => (Shape::Ptr, Fix::None),
+        c::NAME_INFORMATION => (UNICODE, Fix::None),
+        // ThreadGroupInformation (GROUP_AFFINITY).
+        30 => return Err(NtStatus::NOT_IMPLEMENTED),
+        _ => return Ok(()),
+    };
+    out(t, shape, fix, [2, 3, 4], false)
+}
+
+/// `NtQueryMutant` (`MutantHandle, Class, Buffer, Length, ReturnLength`):
+/// MutantOwnerInformation is a `CLIENT_ID`.
+pub(super) fn mutant(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
+    match t.call.args[1] as u32 {
+        1 => out(t, of::<nt_types::abi::ClientId>(), Fix::None, [2, 3, 4], false),
+        _ => Ok(()),
+    }
+}
+
+/// `NtSetInformationThread` (`ThreadHandle, Class, Buffer, Length`).
+pub(super) fn set_thread(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
+    use nt_types::sync::thread as c;
+    match t.call.args[1] as u32 {
+        c::AFFINITY_MASK | c::QUERY_SET_WIN32_START_ADDRESS => widen_ptr(t, false),
+        // ThreadImpersonationToken.
+        5 => widen_ptr(t, true),
+        c::NAME_INFORMATION => {
+            if t.call.args[3] as usize == UnicodeString32::SIZE {
+                t.arg(2, A::Us)?;
+                t.call.args[3] = UnicodeString::SIZE as u64;
+            }
+            Ok(())
+        }
+        30 => Err(NtStatus::NOT_IMPLEMENTED),
+        _ => Ok(()),
+    }
+}
+
+/// A set class's one pointer-sized value at argument 2, widened.
+fn widen_ptr(t: &mut Thunk<'_>, signed: bool) -> Result<(), NtStatus> {
+    let (p, len) = (t.call.args[2], t.call.args[3] as u32);
+    if len != 4 {
+        return Ok(());
+    }
+    let Some(v) = t.read::<u32>(p) else { return Ok(()) };
+    let v = if signed { handle64(v) } else { u64::from(v) };
+    t.call.args[2] = t.put(&v.to_le_bytes())?;
+    t.call.args[3] = 8;
+    Ok(())
+}
+
+/// `NtQuerySection` (`SectionHandle, Class, Buffer, Length,
+/// ReturnLength`).
+pub(super) fn section(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
+    match t.call.args[1] as u32 {
+        // SectionBasicInformation.
+        0 => out(t, Shape::SectionBasic, Fix::None, [2, 3, 4], true),
+        _ => Err(NtStatus::NOT_IMPLEMENTED),
+    }
+}
+
+/// `NtQueryInformationToken` (`TokenHandle, Class, Buffer, Length,
+/// ReturnLength`).
+pub(super) fn token(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
+    let shape = match t.call.args[1] as u32 {
+        // TokenUser, TokenIntegrityLevel.
+        1 | 25 => Shape::Token(TokenHead::SidAndAttributes),
+        // TokenOwner, TokenPrimaryGroup, TokenDefaultDacl.
+        4..=6 => Shape::Token(TokenHead::Pointer),
+        // TokenGroups, TokenRestrictedSids, TokenLogonSid.
+        2 | 13 | 28 => Shape::Token(TokenHead::Groups),
+        // TokenLinkedToken.
+        19 => Shape::Ptr,
+        // TokenGroupsAndPrivileges, TokenSecurityAttributes.
+        11 | 31 => return Err(NtStatus::NOT_IMPLEMENTED),
+        _ => return Ok(()),
+    };
+    out(t, shape, Fix::None, [2, 3, 4], false)
+}
+
+/// `NtSetInformationFile` (`FileHandle, IoStatusBlock, Buffer, Length,
+/// Class`): the rename and link classes (a root directory handle) and the
+/// completion classes (a port and a key) are widened.
+pub(super) fn set_file(t: &mut Thunk<'_>) -> Result<(), NtStatus> {
+    use nt_types::file::info_class as c;
+    t.arg(1, A::Io)?;
+    let (p, len32) = (t.call.args[2], t.call.args[3] as u32 as usize);
+    match t.call.args[4] as u32 {
+        c::FILE_RENAME_INFORMATION | c::FILE_LINK_INFORMATION | c::FILE_RENAME_INFORMATION_EX | 72 => {
+            const HEAD86: usize = FileRenameInformation::X86_SIZE;
+            if len32 < HEAD86 {
+                return Ok(());
+            }
+            let Some(head) = t.read::<[u8; HEAD86]>(p) else { return Ok(()) };
+            let Ok(name) = t.mem.read_vec(p + HEAD86 as u64, len32 - HEAD86) else { return Ok(()) };
+            let mut x64 = vec![0u8; FileRenameInformation::SIZE];
+            FileRenameInformation::convert(true, &head, &mut x64, &mut |v| v);
+            x64.extend_from_slice(&name);
+            t.call.args[3] = x64.len() as u64;
+            t.call.args[2] = t.put(&x64)?;
+        }
+        c::FILE_COMPLETION_INFORMATION | 61 => {
+            const X86: usize = FileCompletionInformation::X86_SIZE;
+            if len32 != X86 {
+                return Ok(());
+            }
+            let Some(head) = t.read::<[u8; X86]>(p) else { return Ok(()) };
+            let mut x64 = [0u8; FileCompletionInformation::SIZE];
+            FileCompletionInformation::convert(true, &head, &mut x64, &mut |v| v);
+            t.call.args[3] = x64.len() as u64;
+            t.call.args[2] = t.put(&x64)?;
+        }
+        _ => {}
+    }
+    Ok(())
+}

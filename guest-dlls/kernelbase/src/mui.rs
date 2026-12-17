@@ -21,6 +21,7 @@ use crate::imports;
 use crate::imports::HeapBlock;
 use guest_common::ptr::{self, GuestPtr, addr_of, read_u32, write_u16, write_u32};
 use nt_types::abi::FileMuiInfo;
+use nt_types::{Ptr, SPtr};
 
 const NO_MORE_FILES: u32 = 18;
 const INVALID_DATA: u32 = 13;
@@ -54,13 +55,19 @@ fn config_of(file: &[u8]) -> Option<Config<'_>> {
 #[unsafe(no_mangle)]
 pub extern "system" fn GetFileMUIPath(
     flags: u32,
-    path: u64,
-    lang: u64,
-    lcch: u64,
-    out: u64,
-    pcch: u64,
-    en: u64,
+    path: Ptr,
+    lang: Ptr,
+    lcch: Ptr,
+    out: Ptr,
+    pcch: Ptr,
+    en: Ptr,
 ) -> u32 {
+    let path = nt_types::wide(path);
+    let lang = nt_types::wide(lang);
+    let lcch = nt_types::wide(lcch);
+    let out = nt_types::wide(out);
+    let pcch = nt_types::wide(pcch);
+    let en = nt_types::wide(en);
     match imports::RtlGetFileMUIPath(flags, path, lang, lcch, out, pcch, en) {
         0 => {
             base::set_error(err::SUCCESS);
@@ -77,7 +84,10 @@ pub extern "system" fn GetFileMUIPath(
 /// that cannot be read gives its error (2 for a missing one) and a size of
 /// 0; one that is not PE counts as a file without resources.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetFileMUIInfo(flags: u32, path: u64, info: u64, pcb: u64) -> u32 {
+pub extern "system" fn GetFileMUIInfo(flags: u32, path: Ptr, info: Ptr, pcb: Ptr) -> u32 {
+    let path = nt_types::wide(path);
+    let info = nt_types::wide(info);
+    let pcb = nt_types::wide(pcb);
     if pcb == 0 || path == 0 {
         return base::fail(err::INVALID_PARAMETER);
     }
@@ -203,14 +213,25 @@ fn load_indirect<R>(
     raw[n..n + part.len()].copy_from_slice(part);
     raw[n + part.len()] = 0;
     let mut path = [0u16; 1024];
-    let k = crate::env::ExpandEnvironmentStringsW(addr_of(&mut raw[0]), addr_of(&mut path[0]), path.len() as u32);
+    let k = crate::env::ExpandEnvironmentStringsW(
+        nt_types::narrow(addr_of(&mut raw[0])),
+        nt_types::narrow(addr_of(&mut path[0])),
+        path.len() as u32,
+    );
     if k == 0 || k as usize > path.len() {
         return Err(err::FILENAME_EXCED_RANGE);
     }
     let mut found = [0u16; 1024];
     let relative = !path.iter().take_while(|&&u| u != 0).any(|&u| u == u16::from(b'\\') || u == u16::from(b':'));
     let at = if search && relative {
-        let m = crate::fileops::SearchPathW(0, addr_of(&mut path[0]), 0, found.len() as u32, addr_of(&mut found[0]), 0);
+        let m = crate::fileops::SearchPathW(
+            0,
+            nt_types::narrow(addr_of(&mut path[0])),
+            0,
+            found.len() as u32,
+            nt_types::narrow(addr_of(&mut found[0])),
+            0,
+        );
         if m == 0 || m as usize >= found.len() { addr_of(&mut path[0]) } else { addr_of(&mut found[0]) }
     } else {
         addr_of(&mut path[0])
@@ -292,14 +313,19 @@ const REG_MUI_STRING_TRUNCATE: u32 = 1;
 /// string to it.
 #[unsafe(no_mangle)]
 pub extern "system" fn RegLoadMUIStringW(
-    key: u64,
-    value: u64,
-    out: u64,
+    key: SPtr,
+    value: Ptr,
+    out: Ptr,
     cb: u32,
-    pcb: u64,
+    pcb: Ptr,
     flags: u32,
-    dir: u64,
+    dir: Ptr,
 ) -> u32 {
+    let key = nt_types::wide_s(key);
+    let value = nt_types::wide(value);
+    let out = nt_types::wide(out);
+    let pcb = nt_types::wide(pcb);
+    let dir = nt_types::wide(dir);
     if flags & !REG_MUI_STRING_TRUNCATE != 0
         || flags & REG_MUI_STRING_TRUNCATE != 0 && pcb != 0
         || !cb.is_multiple_of(2)
@@ -308,7 +334,14 @@ pub extern "system" fn RegLoadMUIStringW(
         return err::INVALID_PARAMETER;
     }
     let (mut kind, mut size) = (0u32, 0u32);
-    let e = crate::registry::RegQueryValueExW(key, value, 0, addr_of(&mut kind), 0, addr_of(&mut size));
+    let e = crate::registry::RegQueryValueExW(
+        nt_types::narrow(key),
+        nt_types::narrow(value),
+        0,
+        nt_types::narrow(addr_of(&mut kind)),
+        0,
+        nt_types::narrow(addr_of(&mut size)),
+    );
     if e != 0 {
         return e;
     }
@@ -316,7 +349,14 @@ pub extern "system" fn RegLoadMUIStringW(
         return INVALID_DATA;
     }
     let Some(data) = HeapBlock::new(u64::from(size) + 4) else { return err::NOT_ENOUGH_MEMORY };
-    let e = crate::registry::RegQueryValueExW(key, value, 0, addr_of(&mut kind), data.addr(), addr_of(&mut size));
+    let e = crate::registry::RegQueryValueExW(
+        nt_types::narrow(key),
+        nt_types::narrow(value),
+        0,
+        nt_types::narrow(addr_of(&mut kind)),
+        nt_types::narrow(data.addr()),
+        nt_types::narrow(addr_of(&mut size)),
+    );
     if e != 0 {
         return e;
     }
@@ -325,7 +365,11 @@ pub extern "system" fn RegLoadMUIStringW(
     end.write(0);
     end.add(1).write(0);
     let Some(mut text) = base::zeros::<u16>(4096) else { return err::NOT_ENOUGH_MEMORY };
-    let k = crate::env::ExpandEnvironmentStringsW(data.addr(), text.as_mut_ptr() as u64, 4096);
+    let k = crate::env::ExpandEnvironmentStringsW(
+        nt_types::narrow(data.addr()),
+        nt_types::narrow(text.as_mut_ptr() as u64),
+        4096,
+    );
     if k == 0 || k > 4096 {
         return INVALID_DATA;
     }
@@ -364,13 +408,18 @@ pub extern "system" fn RegLoadMUIStringW(
 /// written (r2 `indirect-rega-*`: 120, the buffer untouched).
 #[unsafe(no_mangle)]
 pub extern "system" fn RegLoadMUIStringA(
-    _key: u64,
-    _value: u64,
-    _out: u64,
+    _key: SPtr,
+    _value: Ptr,
+    _out: Ptr,
     _cb: u32,
-    _pcb: u64,
+    _pcb: Ptr,
     _flags: u32,
-    _dir: u64,
+    _dir: Ptr,
 ) -> u32 {
+    let _key = nt_types::wide_s(_key);
+    let _value = nt_types::wide(_value);
+    let _out = nt_types::wide(_out);
+    let _pcb = nt_types::wide(_pcb);
+    let _dir = nt_types::wide(_dir);
     err::CALL_NOT_IMPLEMENTED
 }

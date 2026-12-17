@@ -375,7 +375,6 @@ pub extern "system" fn WriteFile(h: SPtr, buffer: Ptr, n: u32, written: Ptr, ov:
 /// LPDWORD lpNumberOfBytesTransferred, DWORD dwMilliseconds, BOOL bAlertable)`
 /// (D260): waits on `hEvent`, or on the file when it is NULL, only while
 /// `Internal` is `STATUS_PENDING`.
-#[cfg(not(target_arch = "x86"))] // needs `sync`, not yet in the i686 build (D1109)
 #[unsafe(no_mangle)]
 pub extern "system" fn GetOverlappedResultEx(h: SPtr, ov: Ptr, count: Ptr, ms: u32, alertable: u32) -> u32 {
     let h = nt_types::wide_s(h);
@@ -388,7 +387,7 @@ pub extern "system" fn GetOverlappedResultEx(h: SPtr, ov: Ptr, count: Ptr, ms: u
         }
         let event = nt_types::wide_s(field!(o, Overlapped.event).read());
         let on = if event != 0 { event } else { h };
-        match crate::sync::WaitForSingleObjectEx(on, ms, alertable) {
+        match crate::sync::WaitForSingleObjectEx(nt_types::narrow(on), ms, alertable) {
             0 => {}
             crate::sync::WAIT_TIMEOUT => return fail(crate::sync::WAIT_TIMEOUT),
             crate::sync::WAIT_IO_COMPLETION => return fail(crate::sync::WAIT_IO_COMPLETION),
@@ -408,7 +407,6 @@ pub extern "system" fn GetOverlappedResultEx(h: SPtr, ov: Ptr, count: Ptr, ms: u
 
 /// `BOOL GetOverlappedResult(HANDLE hFile, LPOVERLAPPED lpOverlapped,
 /// LPDWORD lpNumberOfBytesTransferred, BOOL bWait)`
-#[cfg(not(target_arch = "x86"))] // needs `sync`, not yet in the i686 build (D1109)
 #[unsafe(no_mangle)]
 pub extern "system" fn GetOverlappedResult(h: SPtr, ov: Ptr, count: Ptr, wait: u32) -> u32 {
     let h = nt_types::wide_s(h);

@@ -232,11 +232,7 @@ crate::abi_struct! {
         /// here, reached from the TEB32 at `-0x2000`, when 32-bit code
         /// leaves. Unused elsewhere.
         pub wow64_host_fs: u64 = 0x1928 | 0x1068,
-        /// In a 32-bit process, the 64-bit `IO_STATUS_BLOCK` a synchronous
-        /// 32-bit I/O call is run with; the runtime copies it out to the
-        /// caller's 32-bit block (D1111). Unused elsewhere.
-        pub wow64_io_status: [u64; 2] = 0x1930 | 0x1070,
-        pub _r1: [u8; crate::pick(0x6C0, 0xF80)] = 0x1940 | 0x1080,
+        pub _r1: [u8; crate::pick(0x6D0, 0xF90)] = 0x1930 | 0x1070,
     }
 }
 
@@ -496,7 +492,7 @@ impl Default for RtlUserProcessParameters {
 }
 
 crate::abi_struct! {
-    #[layout(size = 12, no_padding, plain)]
+    #[layout(size = 12, x86 = 0xC, no_padding, plain)]
     /// `KSYSTEM_TIME` (phnt `ntexapi.h`): a 64-bit time another agent
     /// updates while it is read. The writer stores `High2Time`, `LowPart`,
     /// `High1Time` in that order, as separate stores; a reader reads
@@ -506,9 +502,9 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct KSystemTime {
-        pub low_part: u32 = 0,
-        pub high1_time: u32 = 4,
-        pub high2_time: u32 = 8,
+        pub low_part: u32 = 0 | 0x0,
+        pub high1_time: u32 = 4 | 0x4,
+        pub high2_time: u32 = 8 | 0x8,
     }
 }
 

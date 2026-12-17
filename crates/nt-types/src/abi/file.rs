@@ -16,7 +16,7 @@
 //! `prepare_wait`, `files.rs` `set_information`).
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding, plain)]
+    #[layout(size = 16, x86 = 0x10, no_padding, plain)]
     /// `FILE_PIPE_PEEK_BUFFER` up to `Data`, which follows at 16 (the
     /// peeked bytes); the SDK's `sizeof` is 20. Today: written by nt-layer
     /// `pipes.rs` `fs_control` (the four `ULONG`s in order, then the data);
@@ -25,15 +25,15 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FilePipePeekBuffer {
-        pub named_pipe_state: u32 = 0,
-        pub read_data_available: u32 = 4,
-        pub number_of_messages: u32 = 8,
-        pub message_length: u32 = 12,
+        pub named_pipe_state: u32 = 0 | 0x0,
+        pub read_data_available: u32 = 4 | 0x4,
+        pub number_of_messages: u32 = 8 | 0x8,
+        pub message_length: u32 = 12 | 0xC,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 14, no_padding, plain)]
+    #[layout(size = 14, x86 = 0x10, no_padding, plain)]
     /// `FILE_PIPE_WAIT_FOR_BUFFER` up to `Name`, which follows at 14
     /// (`NameLength` bytes, no NUL); the SDK's `sizeof` is 16. Packed to 2,
     /// `Name`'s alignment, so the struct ends where the name starts. Today:
@@ -45,13 +45,13 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FilePipeWaitForBuffer {
         /// `LARGE_INTEGER Timeout`: relative (negative), in 100 ns units.
-        pub timeout: i64 = 0,
+        pub timeout: i64 = 0 | 0x0,
         /// The name's length in bytes.
-        pub name_length: u32 = 8,
+        pub name_length: u32 = 8 | 0x8,
         /// `BOOLEAN TimeoutSpecified`.
-        pub timeout_specified: u8 = 12,
+        pub timeout_specified: u8 = 12 | 0xC,
         /// The byte before `Name`; zero.
-        pub _pad: u8 = 13,
+        pub _pad: [u8; crate::pick(1, 3)] = 13 | 0xD,
     }
 }
 
@@ -233,7 +233,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding, plain)]
+    #[layout(size = 16, x86 = 0x8, no_padding, plain)]
     /// `FILE_COMPLETION_INFORMATION` (`NtSetInformationFile`). It replaces
     /// `sync::io_completion::FILE_COMPLETION_INFORMATION_SIZE` (16). Written
     /// by kernelbase `iocp.rs` `CreateIoCompletionPort`; read by nt-layer
@@ -242,14 +242,14 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FileCompletionInformation {
         /// `HANDLE Port`.
-        pub port: u64 = 0,
+        pub port: crate::SPtr = 0 | 0x0,
         /// `PVOID Key`.
-        pub key: u64 = 8,
+        pub key: crate::Ptr = 8 | 0x4,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding, plain)]
+    #[layout(size = 24, x86 = 0x18, no_padding, plain)]
     /// `FILE_STREAM_INFORMATION` up to `StreamName`, which follows at 24
     /// (`StreamNameLength` bytes); entries are 8-byte aligned and chained by
     /// `NextEntryOffset`. The SDK's `sizeof`, the smallest buffer the class
@@ -261,15 +261,15 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FileStreamInformation {
-        pub next_entry_offset: u32 = 0,
-        pub stream_name_length: u32 = 4,
-        pub stream_size: i64 = 8,
-        pub stream_allocation_size: i64 = 16,
+        pub next_entry_offset: u32 = 0 | 0x0,
+        pub stream_name_length: u32 = 4 | 0x4,
+        pub stream_size: i64 = 8 | 0x8,
+        pub stream_allocation_size: i64 = 16 | 0x10,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 64, no_padding, plain)]
+    #[layout(size = 64, x86 = 0x40, no_padding, plain)]
     /// `FILE_DIRECTORY_INFORMATION` up to `FileName`, which follows at 64;
     /// the other directory classes start with these fields. Entries are
     /// 8-byte aligned and chained by `NextEntryOffset`. With the classes
@@ -283,48 +283,48 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FileDirectoryInformation {
-        pub next_entry_offset: u32 = 0,
-        pub file_index: u32 = 4,
-        pub creation_time: i64 = 8,
-        pub last_access_time: i64 = 16,
-        pub last_write_time: i64 = 24,
-        pub change_time: i64 = 32,
-        pub end_of_file: i64 = 40,
-        pub allocation_size: i64 = 48,
-        pub file_attributes: u32 = 56,
+        pub next_entry_offset: u32 = 0 | 0x0,
+        pub file_index: u32 = 4 | 0x4,
+        pub creation_time: i64 = 8 | 0x8,
+        pub last_access_time: i64 = 16 | 0x10,
+        pub last_write_time: i64 = 24 | 0x18,
+        pub change_time: i64 = 32 | 0x20,
+        pub end_of_file: i64 = 40 | 0x28,
+        pub allocation_size: i64 = 48 | 0x30,
+        pub file_attributes: u32 = 56 | 0x38,
         /// The name's length in bytes.
-        pub file_name_length: u32 = 60,
+        pub file_name_length: u32 = 60 | 0x3C,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 68, no_padding, plain)]
+    #[layout(size = 68, x86 = 0x44, no_padding, plain)]
     /// `FILE_FULL_DIR_INFORMATION` up to `FileName`, which follows at 68
     /// (`NAME_FULL`, `EA_SIZE` 64); packed to 4 so the struct ends there.
     #[repr(C, packed(4))]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FileFullDirInformation {
-        pub dir: FileDirectoryInformation = 0,
-        pub ea_size: u32 = 64,
+        pub dir: FileDirectoryInformation = 0 | 0x0,
+        pub ea_size: u32 = 64 | 0x40,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 20, no_padding, plain)]
+    #[layout(size = 20, x86 = 0x14, no_padding, plain)]
     /// `REPARSE_DATA_BUFFER` of `IO_REPARSE_TAG_SYMLINK` up to `PathBuffer`,
     /// which follows at 20 (D833). Offsets and lengths are in bytes, the
     /// offsets from `PathBuffer`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SymlinkReparseHeader {
-        pub tag: u32 = 0,
-        pub data_length: u16 = 4,
-        pub reserved: u16 = 6,
-        pub substitute_name_offset: u16 = 8,
-        pub substitute_name_length: u16 = 10,
-        pub print_name_offset: u16 = 12,
-        pub print_name_length: u16 = 14,
-        pub flags: u32 = 16,
+        pub tag: u32 = 0 | 0x0,
+        pub data_length: u16 = 4 | 0x4,
+        pub reserved: u16 = 6 | 0x6,
+        pub substitute_name_offset: u16 = 8 | 0x8,
+        pub substitute_name_length: u16 = 10 | 0xA,
+        pub print_name_offset: u16 = 12 | 0xC,
+        pub print_name_length: u16 = 14 | 0xE,
+        pub flags: u32 = 16 | 0x10,
     }
 }
 
@@ -345,20 +345,20 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 94, no_padding, plain)]
+    #[layout(size = 94, x86 = 0x5E, no_padding, plain)]
     /// `FILE_BOTH_DIR_INFORMATION` up to `FileName`, which follows at 94
     /// (`NAME_BOTH`, `SHORT_NAME_LENGTH` 68, `SHORT_NAME` 70); packed to 2
     /// so the struct ends there.
     #[repr(C, packed(2))]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FileBothDirInformation {
-        pub dir: FileDirectoryInformation = 0,
-        pub ea_size: u32 = 64,
+        pub dir: FileDirectoryInformation = 0 | 0x0,
+        pub ea_size: u32 = 64 | 0x40,
         /// `CCHAR ShortNameLength`, in bytes.
-        pub short_name_length: u8 = 68,
+        pub short_name_length: u8 = 68 | 0x44,
         /// The byte before `ShortName`; zero.
-        pub _pad: u8 = 69,
-        pub short_name: [u16; 12] = 70,
+        pub _pad: u8 = 69 | 0x45,
+        pub short_name: [u16; 12] = 70 | 0x46,
     }
 }
 
@@ -487,7 +487,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 8, no_padding, plain)]
+    #[layout(size = 8, x86 = 0x8, no_padding, plain)]
     /// `FILE_PIPE_INFORMATION`. Written by nt-layer `pipes.rs`
     /// `query_class`; read by nt-layer `pipes.rs` `set_information` (0, 4)
     /// and kernelbase `pipe.rs` `TransactNamedPipe`.
@@ -495,14 +495,14 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FilePipeInformation {
         /// `FILE_PIPE_BYTE_STREAM_MODE` or `_MESSAGE_MODE`.
-        pub read_mode: u32 = 0,
+        pub read_mode: u32 = 0 | 0x0,
         /// `FILE_PIPE_QUEUE_OPERATION` or `_COMPLETE_OPERATION`.
-        pub completion_mode: u32 = 4,
+        pub completion_mode: u32 = 4 | 0x4,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 40, no_padding, plain)]
+    #[layout(size = 40, x86 = 0x28, no_padding, plain)]
     /// `FILE_PIPE_LOCAL_INFORMATION`: ten `ULONG`s. It replaces
     /// `file::pipe::LOCAL_INFORMATION_SIZE` (40). Written by nt-layer
     /// `pipes.rs` `local_information` (the ten words in this order); read
@@ -512,16 +512,16 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FilePipeLocalInformation {
-        pub named_pipe_type: u32 = 0,
-        pub named_pipe_configuration: u32 = 4,
-        pub maximum_instances: u32 = 8,
-        pub current_instances: u32 = 12,
-        pub inbound_quota: u32 = 16,
-        pub read_data_available: u32 = 20,
-        pub outbound_quota: u32 = 24,
-        pub write_quota_available: u32 = 28,
-        pub named_pipe_state: u32 = 32,
-        pub named_pipe_end: u32 = 36,
+        pub named_pipe_type: u32 = 0 | 0x0,
+        pub named_pipe_configuration: u32 = 4 | 0x4,
+        pub maximum_instances: u32 = 8 | 0x8,
+        pub current_instances: u32 = 12 | 0xC,
+        pub inbound_quota: u32 = 16 | 0x10,
+        pub read_data_available: u32 = 20 | 0x14,
+        pub outbound_quota: u32 = 24 | 0x18,
+        pub write_quota_available: u32 = 28 | 0x1C,
+        pub named_pipe_state: u32 = 32 | 0x20,
+        pub named_pipe_end: u32 = 36 | 0x24,
     }
 }
 
@@ -553,7 +553,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding, plain)]
+    #[layout(size = 32, x86 = 0x20, no_padding, plain)]
     /// `DUPLICATE_EXTENTS_DATA` (`winioctl.h`), the layout of minwine's
     /// private `FSCTL_MINWINE_COPY_RANGE` input (D302, `docs/abi.md`): the
     /// source handle, the source offset, the destination offset and the
@@ -564,10 +564,12 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct DuplicateExtentsData {
         /// `HANDLE FileHandle`: the source.
-        pub file_handle: u64 = 0,
-        pub source_file_offset: i64 = 8,
-        pub target_file_offset: i64 = 16,
-        pub byte_count: i64 = 24,
+        pub file_handle: crate::SPtr = 0 | 0x0,
+        /// The hole before `SourceFileOffset` on x86.
+        pub _pad0: [u8; crate::pick(0, 4)] = 8 | 0x4,
+        pub source_file_offset: i64 = 8 | 0x8,
+        pub target_file_offset: i64 = 16 | 0x10,
+        pub byte_count: i64 = 24 | 0x18,
     }
 }
 

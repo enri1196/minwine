@@ -1012,6 +1012,12 @@ pub(crate) fn x86_image_base(x64: u64) -> u64 {
     if k < 63 { 0x7000_0000 + k * 0x40_0000 } else { 0x7000_0000 - (k - 62) * 0x40_0000 }
 }
 
+/// Exports whose llvm-mingw i686 import-library decoration predates the
+/// prototype they have since Windows 8, as (DLL, name, argument bytes): the
+/// export keeps today's prototype (D1113). `RtlProcessFlsData(FlsData, Flags)`
+/// gained its `Flags`; only minwine's kernelbase calls it.
+const SDK_STALE_DECORATIONS: &[(&str, &str, u32)] = &[("ntdll", "RtlProcessFlsData", 8)];
+
 /// After `guest-dlls` is built, each DLL of `target/guest/syswow64/`
 /// (D1108, D1111):
 /// - is a PE32 image at [`x86_image_base`] of its [`GUEST_DLLS`] base and
@@ -1023,6 +1029,9 @@ pub(crate) fn x86_image_base(x64: u64) -> u64 {
 ///   built against the SDK pops the same argument bytes the export does.
 ///
 /// It prints how many `.def` names each DLL still lacks.
+///
+/// [`SDK_STALE_DECORATIONS`] lists the exports whose import-library entry
+/// predates their current prototype.
 fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, defs::DefFile>) -> Result<Vec<String>> {
     let dir = root.join(crate::guest::SYSWOW64);
     let cc = std::env::var("MINGW_CC").unwrap_or_else(|_| "x86_64-w64-mingw32-clang".into());
@@ -1113,7 +1122,8 @@ fn wow64_binaries(root: &Path, defs_by_dll: &std::collections::BTreeMap<String, 
             // symbol at its address decides.
             let got = ours.by_name.get(name).or_else(|| ours.by_rva.get(&(x.rva as u32)));
             let (Some(want), Some(got)) = (sdk.get(name), got) else { continue };
-            if want != got {
+            let stale = SDK_STALE_DECORATIONS.iter().any(|&(l, n, bytes)| l == lib && n == name && *got == Some(bytes));
+            if want != got && !stale {
                 let show = |n: &Option<u32>| n.map_or_else(|| format!("_{name}"), |n| format!("_{name}@{n}"));
                 errs.push(format!(
                     "syswow64: {dll} exports {name} as {}, but the SDK's import library has {} (D1109)",

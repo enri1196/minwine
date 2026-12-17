@@ -16,8 +16,10 @@ use nt_types::abi::{ExceptionRecord, UserApcRecord, disposition as disp};
 use nt_types::{NtStatus, Ptr, RawCall, SPtr, Sysno};
 
 #[cfg(not(target_arch = "x86"))]
+use crate::ptr::GuestPtr;
+#[cfg(not(target_arch = "x86"))]
 use crate::ptr::call_user_apc;
-use crate::ptr::{GuestPtr, read_u32};
+use crate::ptr::read_u32;
 
 fn call(nr: Sysno, args: &[u64]) -> u32 {
     let status = gate_call(&RawCall::new(nr, args)).to_raw();
@@ -143,6 +145,7 @@ fn after_wait(status: u32) -> u32 {
 
 /// `NtGetContextThread`/`NtSetContextThread` on another thread (D792):
 /// the broker answers for a thread that has not started yet.
+#[cfg(not(target_arch = "x86"))]
 pub(crate) fn context_thread(nr: Sysno, thread: u64, context: u64) -> u32 {
     call(nr, &[thread, context])
 }
@@ -233,7 +236,6 @@ pub(crate) extern "system" fn raw_NtTerminateProcess(process: u64, exit_status: 
 #[allow(non_snake_case)]
 #[inline(always)]
 extern "system" fn body_NtTerminateProcess(process: u64, exit_status: u32) -> u32 {
-    #[cfg(not(target_arch = "x86"))]
     if crate::except::exit_stack_wanted(exit_status) && crate::except::is_this_process(process) {
         crate::except::log_exit_stack(exit_status);
     }
@@ -615,7 +617,6 @@ pub extern "system" fn LdrUnloadDll(handle: Ptr) -> u32 {
     let handle = nt_types::wide(handle);
     let s = call(Sysno::LdrUnloadDll, &[handle]);
     // The satellites of a module that is gone go with it (D668 item 3).
-    #[cfg(not(target_arch = "x86"))]
     crate::resource::after_unload();
     s
 }

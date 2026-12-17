@@ -4,7 +4,7 @@
 
 use crt::cxxeh::undname;
 
-use crate::ptr::{GuestPtr, compare_exchange_u64, read_u64, strlen};
+use crate::ptr::{GuestPtr, compare_exchange_u64, strlen};
 
 /// The bytes before the text in a list node: its `SLIST_ENTRY` (D897, r3
 /// `typeinfo-*-node-offset=16`).
@@ -25,11 +25,11 @@ pub fn name(
     free: impl FnOnce(u64),
     push: impl FnOnce(u64, u64),
 ) -> u64 {
-    let have = read_u64(data);
+    let have = crate::ptr::read_ptr(data);
     if have != 0 {
         return have;
     }
-    let decorated = data + 8;
+    let decorated = data + crate::ptr::PTR_BYTES;
     let len = strlen(decorated);
     let room = undname::type_info_name_room(len);
     let node = alloc(NODE_HEAD + room as u64 + 1);

@@ -17,9 +17,10 @@ use pe_core::image::{
     Infallibly, OPTIONAL_HEADER, Section,
 };
 
-use crate::ptr::{self, GuestImage, GuestPtr, GuestSlice, addr_of, write_u64};
+use crate::ptr::{self, GuestImage, GuestPtr, GuestSlice, addr_of, write_ptr};
 use crate::strings::set;
 use crate::stubs;
+use nt_types::Ptr;
 
 /// Longest list followed (bounds a corrupt list).
 const MAX_ENTRIES: usize = 1024;
@@ -28,10 +29,10 @@ type Entry = GuestPtr<LdrDataTableEntry>;
 
 /// The entries of the load-order list.
 fn entries() -> impl Iterator<Item = Entry> {
-    let ldr = GuestPtr::<PebLdrData>::new(field!(ptr::peb(), Peb.ldr).read());
+    let ldr = GuestPtr::<PebLdrData>::new(nt_types::wide(field!(ptr::peb(), Peb.ldr).read()));
     let head = field!(ldr, PebLdrData.in_load_order_module_list).addr();
     let flink = |at: u64| field!(GuestPtr::<ListEntry>::new(at), ListEntry.flink).read();
-    let mut link = if ldr.is_null() { head } else { flink(head) };
+    let mut link = if ldr.is_null() { head } else { nt_types::wide(flink(head)) };
     let mut n = 0;
     core::iter::from_fn(move || {
         if ldr.is_null() || link == head || link == 0 || n >= MAX_ENTRIES {
@@ -40,26 +41,28 @@ fn entries() -> impl Iterator<Item = Entry> {
         n += 1;
         // The entry whose `InLoadOrderLinks` this is.
         let entry = Entry::new(link - offset_of!(LdrDataTableEntry, in_load_order_links) as u64);
-        link = flink(link);
+        link = nt_types::wide(flink(link));
         Some(entry)
     })
 }
 
 /// The LDR entry of the module containing `addr`.
-fn entry_for(addr: u64) -> Option<Entry> {
+pub(crate) fn entry_for(addr: u64) -> Option<Entry> {
     entries().find(|&e| {
         let base = field!(e, LdrDataTableEntry.dll_base).read();
         let size = field!(e, LdrDataTableEntry.size_of_image).read() as u64;
-        addr >= base && addr - base < size
+        addr >= nt_types::wide(base) && addr - nt_types::wide(base) < size
     })
 }
 
 /// `NTSTATUS LdrFindEntryForAddress(PVOID Address, PLDR_DATA_TABLE_ENTRY *TableEntry)`
 #[unsafe(no_mangle)]
-pub extern "system" fn LdrFindEntryForAddress(addr: u64, entry: u64) -> u32 {
+pub extern "system" fn LdrFindEntryForAddress(addr: Ptr, entry: Ptr) -> u32 {
+    let addr = nt_types::wide(addr);
+    let entry = nt_types::wide(entry);
     match entry_for(addr) {
         Some(e) => {
-            write_u64(entry, e.addr());
+            write_ptr(entry, e.addr());
             NtStatus::SUCCESS.to_raw()
         }
         None => NtStatus::NO_MORE_ENTRIES.to_raw(),
@@ -89,8 +92,10 @@ pub extern "system" fn LdrEnumerateLoadedModules(reserved: u8, callback: u64, co
 /// `NTSTATUS LdrGetDllFullName(PVOID DllHandle, PUNICODE_STRING FullDllName)`:
 /// NULL means the exe.
 #[unsafe(no_mangle)]
-pub extern "system" fn LdrGetDllFullName(module: u64, full: GuestPtr<UnicodeString>) -> u32 {
-    let base = if module == 0 { field!(ptr::peb(), Peb.image_base_address).read() } else { module };
+pub extern "system" fn LdrGetDllFullName(module: Ptr, full: Ptr) -> u32 {
+    let module = nt_types::wide(module);
+    let full = GuestPtr::<UnicodeString>::new(nt_types::wide(full));
+    let base = if module == 0 { field!(ptr::peb(), Peb.image_base_address).read() } else { nt_types::narrow(module) };
     let Some(e) = entries().find(|&e| field!(e, LdrDataTableEntry.dll_base).read() == base) else {
         return NtStatus::DLL_NOT_FOUND.to_raw();
     };
@@ -109,22 +114,31 @@ pub extern "system" fn LdrGetDllFullName(module: u64, full: GuestPtr<UnicodeStri
 /// PUNICODE_STRING DllName, PVOID *DllHandle)`: `UNCHANGED_REFCOUNT` (1) or
 /// `PIN` (2).
 #[unsafe(no_mangle)]
-pub extern "system" fn LdrGetDllHandleEx(flags: u32, path: u64, chars: u64, name: u64, handle: u64) -> u32 {
+pub extern "system" fn LdrGetDllHandleEx(flags: u32, path: Ptr, chars: Ptr, name: Ptr, handle: Ptr) -> u32 {
+    let path = nt_types::wide(path);
+    let chars = nt_types::wide(chars);
+    let name = nt_types::wide(name);
+    let handle = nt_types::wide(handle);
     if flags & !3 != 0 || flags == 3 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
     let mut h = 0u64;
-    let s = stubs::LdrGetDllHandle(path, chars, name, addr_of(&mut h));
+    let s = stubs::LdrGetDllHandle(
+        nt_types::narrow(path),
+        nt_types::narrow(chars),
+        nt_types::narrow(name),
+        nt_types::narrow(addr_of(&mut h)),
+    );
     if s != 0 {
         return s;
     }
     if flags & 1 == 0 {
-        let s = stubs::LdrAddRefDll(if flags & 2 != 0 { 1 } else { 0 }, h);
+        let s = stubs::LdrAddRefDll(if flags & 2 != 0 { 1 } else { 0 }, nt_types::narrow(h));
         if s != 0 {
             return s;
         }
     }
-    write_u64(handle, h);
+    write_ptr(handle, h);
     NtStatus::SUCCESS.to_raw()
 }
 
@@ -153,22 +167,25 @@ fn nt_headers(base: u64, limit: u64) -> Option<u64> {
 
 /// `PIMAGE_NT_HEADERS RtlImageNtHeader(PVOID Base)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlImageNtHeader(base: u64) -> u64 {
+pub extern "system" fn RtlImageNtHeader(base: Ptr) -> u64 {
+    let base = nt_types::wide(base);
     nt_headers(base, 0x1000_0000).unwrap_or(0)
 }
 
 /// `NTSTATUS RtlImageNtHeaderEx(ULONG Flags, PVOID Base, ULONG64 Size,
 /// PIMAGE_NT_HEADERS *OutHeaders)`: flag 1 skips the size check.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlImageNtHeaderEx(flags: u32, base: u64, size: u64, out: u64) -> u32 {
+pub extern "system" fn RtlImageNtHeaderEx(flags: u32, base: Ptr, size: u64, out: Ptr) -> u32 {
+    let base = nt_types::wide(base);
+    let out = nt_types::wide(out);
     if out == 0 || flags & !1 != 0 || base == 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    write_u64(out, 0);
+    write_ptr(out, 0);
     let limit = if flags & 1 != 0 { 0x1000_0000 } else { size };
     match nt_headers(base, limit) {
         Some(nt) => {
-            write_u64(out, nt);
+            write_ptr(out, nt);
             NtStatus::SUCCESS.to_raw()
         }
         None => NtStatus::INVALID_IMAGE_FORMAT.to_raw(),
@@ -192,17 +209,22 @@ fn section_of(nt: u64, rva: u32) -> Option<Section<'static, GuestImage>> {
 /// `PIMAGE_SECTION_HEADER RtlImageRvaToSection(PIMAGE_NT_HEADERS NtHeaders, PVOID Base,
 /// ULONG Rva)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlImageRvaToSection(nt: u64, _base: u64, rva: u32) -> u64 {
+pub extern "system" fn RtlImageRvaToSection(nt: Ptr, _base: Ptr, rva: u32) -> u64 {
+    let nt = nt_types::wide(nt);
+    let _base = nt_types::wide(_base);
     section_of(nt, rva).map_or(0, |s| s.addr())
 }
 
 /// `PVOID RtlImageRvaToVa(PIMAGE_NT_HEADERS NtHeaders, PVOID Base, ULONG Rva,
 /// PIMAGE_SECTION_HEADER *LastRvaSection)`: for an image read as a file.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlImageRvaToVa(nt: u64, base: u64, rva: u32, last: u64) -> u64 {
+pub extern "system" fn RtlImageRvaToVa(nt: Ptr, base: Ptr, rva: u32, last: Ptr) -> u64 {
+    let nt = nt_types::wide(nt);
+    let base = nt_types::wide(base);
+    let last = nt_types::wide(last);
     let Some(s) = section_of(nt, rva) else { return 0 };
     if last != 0 {
-        write_u64(last, s.addr());
+        write_ptr(last, s.addr());
     }
     base + (rva - s.virtual_address().infallible()) as u64 + s.pointer_to_raw_data().infallible() as u64
 }
@@ -211,7 +233,9 @@ pub extern "system" fn RtlImageRvaToVa(nt: u64, base: u64, rva: u32, last: u64) 
 /// USHORT DirectoryEntry, PULONG Size)`: a PE32+ or a PE32 image (an x86
 /// image mapped as an image section or a file, D445).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlImageDirectoryEntryToData(base: u64, mapped: u8, entry: u16, size: u64) -> u64 {
+pub extern "system" fn RtlImageDirectoryEntryToData(base: Ptr, mapped: u8, entry: u16, size: Ptr) -> u64 {
+    let base = nt_types::wide(base);
+    let size = nt_types::wide(size);
     // A data-file mapping has bit 0 of the base set.
     let b = base & !1;
     let Some(nt) = nt_headers(b, 0x1000_0000) else { return 0 };
@@ -229,16 +253,27 @@ pub extern "system" fn RtlImageDirectoryEntryToData(base: u64, mapped: u8, entry
         ptr::write_u32(size, dir.size);
     }
     let rva = dir.virtual_address;
-    if mapped != 0 && base & 1 == 0 { b + rva as u64 } else { RtlImageRvaToVa(nt, b, rva, 0) }
+    if mapped != 0 && base & 1 == 0 {
+        b + rva as u64
+    } else {
+        RtlImageRvaToVa(nt_types::narrow(nt), nt_types::narrow(b), rva, 0)
+    }
 }
 
 /// `PVOID RtlFindExportedRoutineByName(PVOID DllBase, PCSTR RoutineName)`:
 /// a binary search of the export names; a forwarder's string is returned
 /// as is.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlFindExportedRoutineByName(base: u64, name: u64) -> u64 {
+pub extern "system" fn RtlFindExportedRoutineByName(base: Ptr, name: Ptr) -> u64 {
+    let base = nt_types::wide(base);
+    let name = nt_types::wide(name);
     let mut size = 0u32;
-    let dir = RtlImageDirectoryEntryToData(base, 1, IMAGE_DIRECTORY_ENTRY_EXPORT as u16, addr_of(&mut size));
+    let dir = RtlImageDirectoryEntryToData(
+        nt_types::narrow(base),
+        1,
+        IMAGE_DIRECTORY_ENTRY_EXPORT as u16,
+        nt_types::narrow(addr_of(&mut size)),
+    );
     if dir == 0 {
         return 0;
     }

@@ -26,7 +26,8 @@ use nt_types::abi::{
 };
 
 use crate::heap::{HeapBlock, HeapCopy, ProcessHeap};
-use crate::ptr::{self, GuestPtr, GuestSlice, read_u32, write_u64};
+use crate::ptr::{self, GuestPtr, GuestSlice, read_u32, write_ptr};
+use nt_types::Ptr;
 
 nt_types::abi_struct! {
     #[layout(size = 40, no_padding)]
@@ -92,12 +93,12 @@ impl FramePtr {
 
     /// `Previous`: the frame below, 0 for none.
     fn previous(self) -> u64 {
-        field!(self.header(), RtlActivationContextStackFrame.previous).read()
+        nt_types::wide(field!(self.header(), RtlActivationContextStackFrame.previous).read())
     }
 
     /// `ActivationContext`: 0 for a frame of NULL.
     fn context(self) -> u64 {
-        field!(self.header(), RtlActivationContextStackFrame.activation_context).read()
+        nt_types::wide(field!(self.header(), RtlActivationContextStackFrame.activation_context).read())
     }
 
     fn flags(self) -> u32 {
@@ -206,7 +207,7 @@ fn process_obj() -> u64 {
         return o;
     }
     let field = field!(ptr::peb(), Peb.activation_context_data);
-    let Some((addr, len)) = blob_at(field.read()) else { return 0 };
+    let Some((addr, len)) = blob_at(nt_types::wide(field.read())) else { return 0 };
     let Some(n) = new_object(addr, len, false, STATIC) else { return 0 };
     match PROCESS.compare_exchange(0, core::ptr::addr_of!(*n) as u64, Ordering::AcqRel, Ordering::Acquire) {
         // The process default's for the rest of the process.
@@ -223,7 +224,7 @@ pub(crate) fn init() {
         (field!(peb, Peb.system_default_activation_context_data), &SYSTEM),
     ];
     for (field, slot) in fields {
-        if let Some((addr, len)) = blob_at(field.read()) {
+        if let Some((addr, len)) = blob_at(nt_types::wide(field.read())) {
             // The defaults are kept for the rest of the process.
             slot.store(new_object(addr, len, false, STATIC).map_or(0, into_handle), Ordering::Release);
         }
@@ -340,14 +341,14 @@ struct Stack(GuestPtr<ActivationContextStack>);
 
 impl Stack {
     /// `TEB.ActivationContextStackPointer` of the thread whose TEB is `teb`.
-    fn slot(teb: u64) -> GuestPtr<u64> {
+    fn slot(teb: u64) -> GuestPtr<nt_types::Ptr> {
         field!(GuestPtr::<Teb>::new(teb), Teb.activation_context_stack_pointer)
     }
 
     /// The stack of the thread whose TEB is `teb`, if it has one.
     fn of(teb: u64) -> Option<Stack> {
         let s = Stack::slot(teb).read();
-        (s != 0).then(|| Stack(GuestPtr::new(s)))
+        (s != 0).then(|| Stack(GuestPtr::new(nt_types::wide(s))))
     }
 
     /// The calling thread's stack, if it has one.
@@ -372,17 +373,17 @@ impl Stack {
             ..Default::default()
         });
         // The thread's (its TEB's) from now on, until `free`.
-        Stack::slot(teb).write(block.into_raw());
+        Stack::slot(teb).write(nt_types::narrow(block.into_raw()));
         Some(s)
     }
 
-    fn active_field(self) -> GuestPtr<u64> {
+    fn active_field(self) -> GuestPtr<nt_types::Ptr> {
         field!(self.0, ActivationContextStack.active_frame)
     }
 
     /// `ActiveFrame` as it is, NULL included.
     fn active_frame(self) -> FramePtr {
-        FramePtr::new(self.active_field().read())
+        FramePtr::new(nt_types::wide(self.active_field().read()))
     }
 
     /// The top frame, if any.
@@ -422,10 +423,10 @@ impl Stack {
         // The frame is this function's alone until `link` publishes it.
         *frame = Frame {
             frame: RtlActivationContextStackFrame {
-                previous: self.active_field().read(),
-                activation_context: h,
+                previous: nt_types::narrow(nt_types::wide(self.active_field().read())),
+                activation_context: nt_types::narrow(h),
                 flags,
-                _pad: 0,
+                _pad: Default::default(),
             },
             cookie,
         };
@@ -436,14 +437,14 @@ impl Stack {
     /// Put `frame` on top: the stack's until it is taken off.
     fn link(self, frame: Box<Frame, ProcessHeap>) -> FramePtr {
         let f = FramePtr::new(Box::into_raw_with_allocator(frame).0 as u64);
-        self.active_field().write(f.addr());
+        self.active_field().write(nt_types::narrow(f.addr()));
         f
     }
 
     /// Take frame `f` off the top (`ActiveFrame` becomes its `Previous`)
     /// and own it again.
     fn unlink(self, f: FramePtr) -> OwnedFrame {
-        self.active_field().write(f.previous());
+        self.active_field().write(nt_types::narrow(f.previous()));
         Stack::take(f)
     }
 
@@ -558,10 +559,10 @@ impl InitFrame {
         // The frame is this function's alone until `link` publishes it.
         *frame = Frame {
             frame: RtlActivationContextStackFrame {
-                previous: stack.active_field().read(),
+                previous: nt_types::narrow(nt_types::wide(stack.active_field().read())),
                 activation_context: 0,
                 flags: frame_flags::OBSERVED_INIT_ROUTINE,
-                _pad: 0,
+                _pad: Default::default(),
             },
             cookie: 0,
         };
@@ -583,7 +584,11 @@ impl Drop for InitFrame {
 #[unsafe(no_mangle)]
 pub extern "system" fn minwine_call_init_routine(entry: u64, base: u64, reason: u32, reserved: u64) -> u32 {
     let frame = InitFrame::push();
-    let ok = ptr::GuestFn::<extern "system" fn(u64, u32, u64) -> u32>::new(entry).call((base, reason, reserved));
+    let ok = ptr::GuestFn::<extern "system" fn(nt_types::Ptr, u32, nt_types::Ptr) -> u32>::new(entry).call((
+        nt_types::narrow(base),
+        reason,
+        nt_types::narrow(reserved),
+    ));
     drop(frame);
     ok
 }
@@ -596,12 +601,16 @@ pub extern "system" fn minwine_call_init_routine(entry: u64, base: u64, reason: 
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlCreateActivationContext(
     _flags: u32,
-    data: u64,
+    data: Ptr,
     _extra: u32,
-    _notify: u64,
-    _context: u64,
-    out: u64,
+    _notify: Ptr,
+    _context: Ptr,
+    out: Ptr,
 ) -> u32 {
+    let data = nt_types::wide(data);
+    let _notify = nt_types::wide(_notify);
+    let _context = nt_types::wide(_context);
+    let out = nt_types::wide(out);
     if data == 0 || out == 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
@@ -613,28 +622,31 @@ pub extern "system" fn RtlCreateActivationContext(
     // The object owns the copy (`ActCtx::release`); the caller owns the
     // object.
     let _ = copy.into_raw();
-    write_u64(out, into_handle(o));
+    write_ptr(out, into_handle(o));
     NtStatus::SUCCESS.to_raw()
 }
 
 /// `VOID RtlAddRefActivationContext(HANDLE ActCtx)`: NULL and
 /// `INVALID_HANDLE_VALUE` are ignored.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlAddRefActivationContext(h: u64) {
+pub extern "system" fn RtlAddRefActivationContext(h: Ptr) {
+    let h = nt_types::wide(h);
     add_ref_handle(h);
 }
 
 /// `VOID RtlReleaseActivationContext(HANDLE ActCtx)`: the last reference
 /// frees it, active or not (run r1).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlReleaseActivationContext(h: u64) {
+pub extern "system" fn RtlReleaseActivationContext(h: Ptr) {
+    let h = nt_types::wide(h);
     release_handle(h);
 }
 
 /// `NTSTATUS RtlZombifyActivationContext(HANDLE ActCtx)`: marked; a zombie
 /// still answers (run r2).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlZombifyActivationContext(h: u64) -> u32 {
+pub extern "system" fn RtlZombifyActivationContext(h: Ptr) -> u32 {
+    let h = nt_types::wide(h);
     let Some(c) = ActCtx::from_handle(h) else { return NtStatus::INVALID_PARAMETER.to_raw() };
     c.zombify();
     NtStatus::SUCCESS.to_raw()
@@ -643,11 +655,13 @@ pub extern "system" fn RtlZombifyActivationContext(h: u64) -> u32 {
 /// `NTSTATUS RtlActivateActivationContext(ULONG Flags, HANDLE ActCtx, PULONG_PTR Cookie)`:
 /// the Ex function on the calling thread, `Flags` 0 only.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlActivateActivationContext(flags: u32, h: u64, cookie: u64) -> u32 {
+pub extern "system" fn RtlActivateActivationContext(flags: u32, h: Ptr, cookie: Ptr) -> u32 {
+    let h = nt_types::wide(h);
+    let cookie = nt_types::wide(cookie);
     if flags != 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    RtlActivateActivationContextEx(0, ptr::teb(), h, cookie)
+    RtlActivateActivationContextEx(0, nt_types::narrow(ptr::teb()), nt_types::narrow(h), nt_types::narrow(cookie))
 }
 
 /// `NTSTATUS RtlActivateActivationContextEx(ULONG Flags, PTEB Teb, PVOID ActivationContext,
@@ -657,7 +671,10 @@ pub extern "system" fn RtlActivateActivationContext(flags: u32, h: u64, cookie: 
 /// caller's reference (D685). A NULL `Teb` is minwine's
 /// `STATUS_INVALID_PARAMETER`.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlActivateActivationContextEx(flags: u32, teb: u64, h: u64, cookie: u64) -> u32 {
+pub extern "system" fn RtlActivateActivationContextEx(flags: u32, teb: Ptr, h: Ptr, cookie: Ptr) -> u32 {
+    let teb = nt_types::wide(teb);
+    let h = nt_types::wide(h);
+    let cookie = nt_types::wide(cookie);
     if flags & !ACTIVATE_EX_RELEASE_ON_STACK_DEALLOCATION != 0
         || teb == 0
         || h == INVALID_HANDLE
@@ -668,7 +685,7 @@ pub extern "system" fn RtlActivateActivationContextEx(flags: u32, teb: u64, h: u
     }
     match push(teb, h, flags & ACTIVATE_EX_RELEASE_ON_STACK_DEALLOCATION != 0) {
         Some(c) => {
-            write_u64(cookie, c);
+            write_ptr(cookie, c);
             NtStatus::SUCCESS.to_raw()
         }
         None => NtStatus::NO_MEMORY.to_raw(),
@@ -688,7 +705,8 @@ pub extern "system" fn RtlFreeThreadActivationContextStack() {
 /// `VOID RtlDeactivateActivationContext(ULONG Flags, ULONG_PTR Cookie)`:
 /// raises on an earlier frame's or an unknown cookie (D315).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDeactivateActivationContext(_flags: u32, cookie: u64) {
+pub extern "system" fn RtlDeactivateActivationContext(_flags: u32, cookie: Ptr) {
+    let cookie = nt_types::wide(cookie);
     if let Err(s) = Stack::pop_cookie(cookie) {
         crate::except::RtlRaiseStatus(s);
     }
@@ -697,13 +715,14 @@ pub extern "system" fn RtlDeactivateActivationContext(_flags: u32, cookie: u64) 
 /// `NTSTATUS RtlGetActiveActivationContext(PHANDLE ActCtx)`: with a
 /// reference; NULL while nothing (or NULL) is activated.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetActiveActivationContext(out: u64) -> u32 {
+pub extern "system" fn RtlGetActiveActivationContext(out: Ptr) -> u32 {
+    let out = nt_types::wide(out);
     if out == 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
     let h = Stack::active().unwrap_or(0);
     add_ref_handle(h);
-    write_u64(out, h);
+    write_ptr(out, h);
     NtStatus::SUCCESS.to_raw()
 }
 
@@ -762,13 +781,18 @@ fn copy_str(dst: u64, b: &Blob<'_>, s: blob::Str) {
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlQueryInformationActivationContext(
     flags: u32,
-    h: u64,
-    sub: u64,
+    h: Ptr,
+    sub: Ptr,
     class: u32,
-    buf: u64,
-    len: u64,
-    ret: u64,
+    buf: Ptr,
+    len: Ptr,
+    ret: Ptr,
 ) -> u32 {
+    let h = nt_types::wide(h);
+    let sub = nt_types::wide(sub);
+    let buf = nt_types::wide(buf);
+    let len = nt_types::wide(len);
+    let ret = nt_types::wide(ret);
     let o = match resolve(flags, h) {
         Ok(o) => o,
         Err(s) => return s,
@@ -786,7 +810,10 @@ pub extern "system" fn RtlQueryInformationActivationContext(
                     add_ref_handle(handle);
                 }
                 // `dwFlags` and the padding zero, as before (D689 §3).
-                GuestPtr::new(buf).write(ActivationContextBasicInformation { act_ctx: handle, ..Default::default() });
+                GuestPtr::new(buf).write(ActivationContextBasicInformation {
+                    act_ctx: nt_types::narrow(handle),
+                    ..Default::default()
+                });
             }
             0
         }
@@ -827,7 +854,7 @@ pub extern "system" fn RtlQueryInformationActivationContext(
                     if a.fits() {
                         info.write(ActivationContextCompatibilityInformation {
                             element_count: (c.len() / blob::COMPAT_SIZE) as u32,
-                            _pad: 0,
+                            _pad: Default::default(),
                         });
                         // The elements, as the compiled context holds them.
                         ptr::write_bytes(info.add(1).cast(), c);
@@ -843,7 +870,7 @@ pub extern "system" fn RtlQueryInformationActivationContext(
         return status;
     }
     if ret != 0 {
-        write_u64(ret, a.need);
+        write_ptr(ret, a.need);
     }
     if a.need > 0 && !a.fits() {
         return NtStatus::BUFFER_TOO_SMALL.to_raw();
@@ -882,8 +909,8 @@ fn detailed(a: &mut Answer, b: Option<&Blob<'_>>) -> u32 {
             root_configuration_path_type: 1,
             app_dir_path_type: 2,
             app_dir_path_chars: root.directory.len / 2 + 1,
-            root_manifest_path: manifest,
-            app_dir_path: d,
+            root_manifest_path: nt_types::narrow(manifest),
+            app_dir_path: nt_types::narrow(d),
             ..Default::default()
         });
         copy_str(manifest, b, root.manifest);
@@ -920,9 +947,9 @@ fn assembly(a: &mut Answer, b: &Blob<'_>, i: usize) -> u32 {
             policy_path_type: 1,
             manifest_version_major: 1,
             assembly_directory_name_length: if root { 0 } else { x.directory.len },
-            assembly_encoded_assembly_identity: s,
-            assembly_manifest_path: s + id,
-            assembly_directory_name: if root { 0 } else { s + id + man },
+            assembly_encoded_assembly_identity: nt_types::narrow(s),
+            assembly_manifest_path: nt_types::narrow(s + id),
+            assembly_directory_name: if root { 0 } else { nt_types::narrow(s + id + man) },
             ..Default::default()
         });
         copy_str(s, b, x.identity);
@@ -969,16 +996,16 @@ fn fill_keyed(data: u64, flags: u32, o: u64, b: &Blob<'_>, f: &Found) {
     let size = field!(k, K.cb_size).read();
     let base = b.bytes().as_ptr() as u64;
     field!(k, K.data_format_version).write(1);
-    field!(k, K.data).write(base + f.data.off as u64);
+    field!(k, K.data).write(nt_types::narrow(base + f.data.off as u64));
     field!(k, K.length).write(f.data.len);
     field!(k, K.section_global_data).write(0);
     field!(k, K.section_global_data_length).write(0);
-    field!(k, K.section_base).write(base + f.section.off as u64);
+    field!(k, K.section_base).write(nt_types::narrow(base + f.section.off as u64));
     field!(k, K.section_total_length).write(f.section.len);
     let defaults = o == process_obj() || o == SYSTEM.load(Ordering::Acquire);
     let h = if flags & FIND_RETURN_HACTCTX != 0 && !defaults { o } else { 0 };
     add_ref_handle(h);
-    field!(k, K.act_ctx).write(h);
+    field!(k, K.act_ctx).write(nt_types::narrow(h));
     if size >= K::SIZE_TO_ASSEMBLY_ROSTER_INDEX {
         field!(k, K.assembly_roster_index).write(f.roster);
     }
@@ -1003,11 +1030,14 @@ fn check_keyed(flags: u32, data: u64) -> Result<(), u32> {
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlFindActivationContextSectionString(
     flags: u32,
-    ext: u64,
+    ext: Ptr,
     section: u32,
-    name: u64,
-    data: u64,
+    name: Ptr,
+    data: Ptr,
 ) -> u32 {
+    let ext = nt_types::wide(ext);
+    let name = nt_types::wide(name);
+    let data = nt_types::wide(data);
     if let Err(s) = check_keyed(flags, data) {
         return s;
     }
@@ -1041,11 +1071,14 @@ pub extern "system" fn RtlFindActivationContextSectionString(
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlFindActivationContextSectionGuid(
     flags: u32,
-    ext: u64,
+    ext: Ptr,
     section: u32,
-    guid: u64,
-    data: u64,
+    guid: Ptr,
+    data: Ptr,
 ) -> u32 {
+    let ext = nt_types::wide(ext);
+    let guid = nt_types::wide(guid);
+    let data = nt_types::wide(data);
     if let Err(s) = check_keyed(flags, data) {
         return s;
     }
@@ -1068,7 +1101,7 @@ pub extern "system" fn RtlFindActivationContextSectionGuid(
             // compiled context: the answer names that context as the
             // section's global data (D319, amending D313).
             let k = GuestPtr::<ActCtxSectionKeyedData>::new(data);
-            field!(k, ActCtxSectionKeyedData.section_global_data).write(b.bytes().as_ptr() as u64);
+            field!(k, ActCtxSectionKeyedData.section_global_data).write(nt_types::narrow(b.bytes().as_ptr() as u64));
             field!(k, ActCtxSectionKeyedData.section_global_data_length).write(b.len() as u32);
         },
     );
@@ -1085,13 +1118,19 @@ pub extern "system" fn RtlFindActivationContextSectionGuid(
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlQueryActivationContextApplicationSettings(
     flags: u32,
-    h: u64,
-    ns: u64,
-    name: u64,
-    buf: u64,
-    size: u64,
-    written: u64,
+    h: Ptr,
+    ns: Ptr,
+    name: Ptr,
+    buf: Ptr,
+    size: Ptr,
+    written: Ptr,
 ) -> u32 {
+    let h = nt_types::wide(h);
+    let ns = nt_types::wide(ns);
+    let name = nt_types::wide(name);
+    let buf = nt_types::wide(buf);
+    let size = nt_types::wide(size);
+    let written = nt_types::wide(written);
     if flags != 0 || name == 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
@@ -1120,7 +1159,7 @@ pub extern "system" fn RtlQueryActivationContextApplicationSettings(
     let Some(v) = b.setting(&nsb[..nn], &nameb[..mn]) else { return STATUS_SXS_KEY_NOT_FOUND };
     let chars = v.len as u64 / 2 + 1;
     if written != 0 {
-        write_u64(written, chars);
+        write_ptr(written, chars);
     }
     if buf == 0 || size < chars {
         return NtStatus::BUFFER_TOO_SMALL.to_raw();

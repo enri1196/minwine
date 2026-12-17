@@ -11,7 +11,7 @@
 //! everything minwine writes (D688 rule 10).
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding, plain)]
+    #[layout(size = 16, x86 = 0x8, no_padding, plain)]
     /// `RTL_BITMAP` (phnt `ntrtl.h`): the bitmap's size in bits and the
     /// address of its `ULONG`s. Today: ntdll `process.rs` `init`, which
     /// wrote the PEB's two (`PEB.TlsBitmap`, `PEB.TlsExpansionBitmap`) at
@@ -22,16 +22,16 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RtlBitmap {
         /// `ULONG SizeOfBitMap`.
-        pub size_of_bitmap: u32 = 0,
+        pub size_of_bitmap: u32 = 0 | 0x0,
         /// The hole before `Buffer`; zero.
-        pub _pad0: u32 = 4,
+        pub _pad0: [u8; crate::pick(4, 0)] = 4 | 0x4,
         /// `PULONG Buffer`.
-        pub buffer: u64 = 8,
+        pub buffer: crate::Ptr = 8 | 0x4,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 284, no_padding, plain)]
+    #[layout(size = 284, x86 = 0x11C, no_padding, plain)]
     /// `OSVERSIONINFOEXW` (`winnt.h`), which is also phnt's
     /// `RTL_OSVERSIONINFOEXW`; `OSVERSIONINFOW` (276 bytes) is the same up
     /// to `szCSDVersion`, so its size is
@@ -44,23 +44,23 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct OsVersionInfoExW {
         /// `dwOSVersionInfoSize`: 276 or 284, the caller's.
-        pub os_version_info_size: u32 = 0,
-        pub major_version: u32 = 4,
-        pub minor_version: u32 = 8,
-        pub build_number: u32 = 12,
-        pub platform_id: u32 = 16,
+        pub os_version_info_size: u32 = 0 | 0x0,
+        pub major_version: u32 = 4 | 0x4,
+        pub minor_version: u32 = 8 | 0x8,
+        pub build_number: u32 = 12 | 0xC,
+        pub platform_id: u32 = 16 | 0x10,
         /// `WCHAR szCSDVersion[128]`.
-        pub csd_version: [u16; 128] = 20,
-        pub service_pack_major: u16 = 276,
-        pub service_pack_minor: u16 = 278,
-        pub suite_mask: u16 = 280,
-        pub product_type: u8 = 282,
-        pub reserved: u8 = 283,
+        pub csd_version: [u16; 128] = 20 | 0x14,
+        pub service_pack_major: u16 = 276 | 0x114,
+        pub service_pack_minor: u16 = 278 | 0x116,
+        pub suite_mask: u16 = 280 | 0x118,
+        pub product_type: u8 = 282 | 0x11A,
+        pub reserved: u8 = 283 | 0x11B,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 8, no_padding, plain)]
+    #[layout(size = 8, x86 = 0x8, no_padding, plain)]
     /// `CONTEXT_CHUNK` (`winnt.h`): a part of an extended context, at
     /// `Offset` bytes from its `CONTEXT_EX` (negative for the `CONTEXT`
     /// before it). Today: ntdll `xstate.rs`, `{LONG Offset, DWORD Length}`
@@ -68,13 +68,13 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ContextChunk {
-        pub offset: i32 = 0,
-        pub length: u32 = 4,
+        pub offset: i32 = 0 | 0x0,
+        pub length: u32 = 4 | 0x4,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 0x20, no_padding, plain)]
+    #[layout(size = 0x20, x86 = 0x20, no_padding, plain)]
     /// `CONTEXT_EX` (`winnt.h`) with `KernelCet`, as current SDKs and
     /// Windows size it: 0x20, the size `RtlGetExtendedContextLength` counts
     /// (older SDKs end at `XState`, 0x18; the step 7 audit's note). Today:
@@ -84,10 +84,10 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ContextEx {
-        pub all: ContextChunk = 0,
-        pub legacy: ContextChunk = 8,
-        pub xstate: ContextChunk = 16,
-        pub kernel_cet: ContextChunk = 24,
+        pub all: ContextChunk = 0 | 0x0,
+        pub legacy: ContextChunk = 8 | 0x8,
+        pub xstate: ContextChunk = 16 | 0x10,
+        pub kernel_cet: ContextChunk = 24 | 0x18,
     }
 }
 
@@ -142,7 +142,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding, plain)]
+    #[layout(size = 16, x86 = 0x8, no_padding, plain)]
     /// `LIST_ENTRY` (`winnt.h`, x64): a doubly linked list's links, each
     /// the address of the neighbour's `LIST_ENTRY`; a head links to itself
     /// when the list is empty. Today: ntdll `functable.rs` (`t::FLINK` 0,
@@ -151,9 +151,9 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ListEntry {
         /// `struct _LIST_ENTRY *Flink`: the next entry.
-        pub flink: u64 = 0,
+        pub flink: crate::Ptr = 0 | 0x0,
         /// `struct _LIST_ENTRY *Blink`: the previous entry.
-        pub blink: u64 = 8,
+        pub blink: crate::Ptr = 8 | 0x4,
     }
 }
 

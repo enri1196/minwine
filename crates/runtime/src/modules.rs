@@ -880,11 +880,10 @@ impl Modules {
                 // System32. One that repeats the application directory or
                 // System32 is not read again.
                 let standard = search.app && search.system32;
-                let (nt_system, system) = if self.wow64 {
-                    (SYSWOW64, r"C:\Windows\SysWOW64\")
-                } else {
-                    (SYSTEM32, r"C:\Windows\System32\")
-                };
+                // A 32-bit process's come from SysWOW64, recorded under
+                // System32, as GetModuleFileNameW reports them (D1110).
+                let nt_system = if self.wow64 { SYSWOW64 } else { SYSTEM32 };
+                let system = r"C:\Windows\System32\";
                 let again = |dir: &str| {
                     dir.eq_ignore_ascii_case(system)
                         || self.app_dir.as_deref().is_some_and(|a| a.eq_ignore_ascii_case(dir))
@@ -961,11 +960,12 @@ impl Modules {
         added: &mut Vec<String>,
     ) -> Result<(), RunError> {
         let ldr_err = |err| RunError::Vm { what: "loader data", err };
+        let x86 = self.wow64;
         if self.ldr.is_none() {
             let r = env.vm(|vm| -> Result<u64, VmError> {
                 let b = vm.reserve(None, LdrRegion::SIZE, MemType::Private, Protect::ReadWrite)?;
                 vm.commit(b, LdrRegion::SIZE, Protect::ReadWrite)?;
-                vm.write(b, &ldr::ldr_data(b))?;
+                vm.write(b, &ldr::ldr_data(b, x86))?;
                 Ok(b)
             });
             self.ldr = Some(LdrRegion { base: r.map_err(ldr_err)?, slots: vec![false; MAX_MODULES] });
@@ -993,7 +993,7 @@ impl Modules {
             original_base: base,
             load_reason: if self.pin_new { Le::LOAD_REASON_STATIC_DEPENDENCY } else { Le::LOAD_REASON_DYNAMIC_LOAD },
         };
-        env.vm(|vm| vm.write(at, &ldr::entry(&info, at))).map_err(ldr_err)?;
+        env.vm(|vm| vm.write(at, &ldr::entry(&info, at, x86))).map_err(ldr_err)?;
         self.loaded.push(LoadedModule {
             name: key.to_string(),
             base,
@@ -1029,18 +1029,25 @@ impl Modules {
         let exe_first = self.loaded.iter().filter(|m| m.is_exe).chain(self.loaded.iter().filter(|m| !m.is_exe));
         let order: Vec<u64> = exe_first.map(addr).collect();
         let init: Vec<u64> = self.init_order.iter().filter_map(|n| self.get(n)).map(addr).collect();
-        let mut writes = ldr::link(region.ldr_addr(), List::Load, &order);
-        writes.extend(ldr::link(region.ldr_addr(), List::Memory, &order));
-        writes.extend(ldr::link(region.ldr_addr(), List::Initialization, &init));
+        // A WoW64 process's lists are 32-bit code's (D1114).
+        let x86 = self.wow64;
+        let mut writes = ldr::link(region.ldr_addr(), List::Load, &order, x86);
+        writes.extend(ldr::link(region.ldr_addr(), List::Memory, &order, x86));
+        writes.extend(ldr::link(region.ldr_addr(), List::Initialization, &init, x86));
         for m in self.loaded.iter().filter(|m| !self.init_order.contains(&m.name)) {
-            writes.push(ldr::unlink(addr(m), List::Initialization));
+            writes.push(ldr::unlink(addr(m), List::Initialization, x86));
         }
         env.vm(|vm| -> Result<(), VmError> {
-            // One 16-byte `LIST_ENTRY` store each, in this order.
+            // One `LIST_ENTRY` store each (16 bytes, 8 in x86), in this order.
             for (at, flink, blink) in writes {
-                let mut b = [0u8; ListEntry::SIZE];
-                ListEntry { flink, blink }.write_to(&mut b);
-                vm.write(at, &b)?;
+                if x86 {
+                    let b = [(flink as u32).to_le_bytes(), (blink as u32).to_le_bytes()].concat();
+                    vm.write(at, &b)?;
+                } else {
+                    let mut b = [0u8; ListEntry::SIZE];
+                    ListEntry { flink, blink }.write_to(&mut b);
+                    vm.write(at, &b)?;
+                }
             }
             Ok(())
         })
@@ -1050,7 +1057,8 @@ impl Modules {
     /// Set bits in a module's LDR `Flags`.
     fn set_ldr_flags<E: ModuleEnv>(&self, env: &mut E, key: &str, set: u32) {
         let (Some(region), Some(m)) = (&self.ldr, self.get(key)) else { return };
-        let at = region.slot_addr(m.slot) + (offset_of!(LdrSlot, entry) + offset_of!(Le, flags)) as u64;
+        let flags = if self.wow64 { Le::x86_offset("flags") } else { offset_of!(Le, flags) };
+        let at = region.slot_addr(m.slot) + (offset_of!(LdrSlot, entry) + flags) as u64;
         env.vm(|vm| {
             let mut b = [0u8; 4];
             if vm.read(at, &mut b).is_ok() {
@@ -1079,14 +1087,6 @@ impl Modules {
         }
         if self.get(key).is_some() {
             return Err(LoadError::DuplicateModule(key.to_string()).into());
-        }
-        // Static TLS of a 32-bit image needs the TEB32's TLS slots, which
-        // nothing lays out yet (D1112): refused visibly, before mapping.
-        if self.wow64 && image.dirs.tls.is_some() {
-            return Err(RunError::Status {
-                what: format!("{path}: static TLS in a 32-bit image is not supported yet (D1112)"),
-                status: NtStatus::NOT_SUPPORTED,
-            });
         }
         let base = env.vm(|vm| mapped.reserve(vm, image))?;
         let entry = (image.entry_rva != 0).then(|| base + image.entry_rva as u64);
@@ -1221,11 +1221,16 @@ impl Modules {
         if self.tls_threads.iter().any(|t| t.teb == teb_addr) {
             return Ok(());
         }
+        let slot32 = self.tls_slot32(teb_addr);
         let array = env
             .vm(|vm| -> Result<u64, VmError> {
                 let a = vm.reserve(None, TLS_ARRAY_SIZE, MemType::Private, Protect::ReadWrite)?;
                 vm.commit(a, TLS_ARRAY_SIZE, Protect::ReadWrite)?;
                 vm.write(teb_addr + offset_of!(Teb, thread_local_storage_pointer) as u64, &a.to_le_bytes())?;
+                // 32-bit code reads the TEB32's pointer (D1114).
+                if let Some(at) = slot32 {
+                    vm.write(at, &(a as u32).to_le_bytes())?;
+                }
                 Ok(a)
             })
             .map_err(|err| RunError::Vm { what: "static TLS", err })?;
@@ -1239,13 +1244,27 @@ impl Modules {
     pub fn remove_thread<E: ModuleEnv>(&mut self, env: &mut E, teb_addr: u64) {
         let Some(i) = self.tls_threads.iter().position(|t| t.teb == teb_addr) else { return };
         let t = self.tls_threads.remove(i);
+        let slot32 = self.tls_slot32(teb_addr);
         env.vm(|vm| {
             for &b in t.blocks.values() {
                 let _ = vm.release(b);
             }
             let _ = vm.write(teb_addr + offset_of!(Teb, thread_local_storage_pointer) as u64, &0u64.to_le_bytes());
+            if let Some(at) = slot32 {
+                let _ = vm.write(at, &0u32.to_le_bytes());
+            }
             let _ = vm.release(t.array);
         });
+    }
+
+    /// In a WoW64 process, the TEB32's `ThreadLocalStoragePointer` of the
+    /// thread whose TEB64 is at `teb_addr`.
+    fn tls_slot32(&self, teb_addr: u64) -> Option<u64> {
+        self.wow64.then(|| {
+            teb_addr
+                + u64::from(loader::process::x86::TEB32_OFFSET)
+                + Teb::x86_offset("thread_local_storage_pointer") as u64
+        })
     }
 
     /// The block of module `name` in the thread with TEB `teb`.
@@ -1265,12 +1284,18 @@ impl Modules {
                 }
                 let size = (t.template.len() as u64 + t.zero_fill as u64).max(1);
                 let array = thread.array;
+                let x86 = self.wow64;
                 let block = env
                     .vm(|vm| -> Result<u64, VmError> {
                         let b = vm.reserve(None, size, MemType::Private, Protect::ReadWrite)?;
                         vm.commit(b, size, Protect::ReadWrite)?;
                         vm.write(b, &t.template)?;
-                        vm.write(array + 8 * t.index as u64, &b.to_le_bytes())?;
+                        // A pointer-sized element: 4 bytes for 32-bit code (D1114).
+                        if x86 {
+                            vm.write(array + 4 * t.index as u64, &(b as u32).to_le_bytes())?;
+                        } else {
+                            vm.write(array + 8 * t.index as u64, &b.to_le_bytes())?;
+                        }
                         Ok(b)
                     })
                     .map_err(tls_err)?;

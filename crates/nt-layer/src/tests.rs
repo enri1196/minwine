@@ -770,7 +770,7 @@ fn system_information() {
     assert_eq!(sbi.minimum_user_mode_address, 0x1_0000, "MinimumUserModeAddress");
     assert_eq!(sbi.maximum_user_mode_address, 0x3FFF_FFFF_FFFF, "MaximumUserModeAddress");
     assert_eq!(sbi.number_of_processors, 4, "NumberOfProcessors");
-    assert_eq!((sbi._pad0, sbi._pad1), (0, [0; 7]), "the holes are zero");
+    assert_eq!((sbi._pad0, sbi._pad1), ([0; 4], [0; 7]), "the holes are zero");
     assert_eq!(t.call(q(0, BUF, 63, 0)), NtStatus::INFO_LENGTH_MISMATCH);
     assert_eq!(t.call(q(0, BUF, 0xFFFF_FFFF, 0)), NtStatus::INFO_LENGTH_MISMATCH);
     assert_eq!(t.call(q(0, 0, 64, 0)), NtStatus::ACCESS_VIOLATION);

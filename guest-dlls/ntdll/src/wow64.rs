@@ -1,97 +1,60 @@
-//! The functions of the 32-bit ntdll that kernelbase's and kernel32's
-//! ported modules import before ntdll's own modules that hold them are
-//! ported (D1111). Each is either the same rule as its x64 version, over
-//! the TEB32, or fails visibly with a log line naming the module still to
-//! port; the x64 build compiles none of this.
+//! WoW64 file-system redirection's per-thread switch (D1110): the flag
+//! lives where Windows keeps it, the TEB64's
+//! `TlsSlots[WOW64_TLS_FILESYSREDIR]`, nonzero while the redirection is
+//! off. The host's call thunks read it for each file name (D1114). A 64-bit
+//! process has no redirection, and the calls fail with
+//! `STATUS_NOT_IMPLEMENTED` there.
 
-use guest_common::field;
-use nt_types::abi::Teb;
-use nt_types::{Handle, NtStatus, Ptr, SPtr};
+use nt_types::{NtStatus, Ptr};
 
-use crate::ptr::{this_teb, write_u32};
-use crate::stubs;
-
-/// One log line saying `what` is not in the 32-bit ntdll yet.
-fn not_yet(what: &[u8]) {
-    guest_common::log::log(&[b"ntdll: ", what, b" is not in the 32-bit ntdll yet (D1111)"]);
+/// `RtlWow64EnableFsRedirectionEx`'s slot: the TEB64's `TlsSlots[8]`.
+#[cfg(target_arch = "x86")]
+fn redirection_slot() -> u64 {
+    /// The TEB64 is `0x2000` below the TEB32 (D1106, D1110).
+    const TEB64_BELOW_TEB32: u64 = 0x2000;
+    /// The TEB64's `TlsSlots`: the x64 layout, which this i686 build's
+    /// `Teb` does not describe.
+    const TEB64_TLS_SLOTS: u64 = 0x1480;
+    const WOW64_TLS_FILESYSREDIR: u64 = 8;
+    let teb64 = crate::ptr::teb() - TEB64_BELOW_TEB32;
+    teb64 + TEB64_TLS_SLOTS + WOW64_TLS_FILESYSREDIR * 8
 }
 
-/// `VOID RtlExitUserProcess(NTSTATUS ExitStatus)`: x64's order without its
-/// locks, which guard against other threads, and a 32-bit process has
-/// only its first thread yet (D1111). The other threads end, the DLLs get
-/// `DLL_PROCESS_DETACH`, then the process ends.
+/// `NTSTATUS RtlWow64EnableFsRedirectionEx(PVOID Wow64FsEnableRedirection,
+/// PVOID *OldFsRedirectionLevel)`: the first argument becomes the thread's
+/// flag (nonzero turns the redirection off); the old one goes to the second.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlExitUserProcess(status: u32) -> ! {
-    stubs::NtTerminateProcess(nt_types::narrow(Handle::NULL.0), status);
-    stubs::LdrShutdownProcess();
-    stubs::NtTerminateProcess(nt_types::narrow(Handle::CURRENT_PROCESS.0), status);
-    guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
-}
-
-/// `ULONG RtlNtStatusToDosError(NTSTATUS Status)`: records the status as
-/// the thread's last one, as x64's does.
-#[unsafe(no_mangle)]
-pub extern "system" fn RtlNtStatusToDosError(status: u32) -> u32 {
-    field!(this_teb(), Teb.last_status_value).write(status);
-    rtl::error::dos_error(status)
-}
-
-/// `ULONG RtlGetThreadErrorMode(VOID)`
-#[unsafe(no_mangle)]
-pub extern "system" fn RtlGetThreadErrorMode() -> u32 {
-    field!(this_teb(), Teb.hard_error_mode).read()
-}
-
-/// `NTSTATUS RtlSetThreadErrorMode(ULONG NewMode, PULONG OldMode)`: the
-/// `RTL_ERRORMODE_*` bits, as x64's.
-#[unsafe(no_mangle)]
-pub extern "system" fn RtlSetThreadErrorMode(mode: u32, old: Ptr) -> u32 {
-    let old = nt_types::wide(old);
-    if mode & !0x70 != 0 {
-        return NtStatus::INVALID_PARAMETER_1.to_raw();
+pub extern "system" fn RtlWow64EnableFsRedirectionEx(disable: Ptr, old: Ptr) -> u32 {
+    let (disable, old) = (nt_types::wide(disable), nt_types::wide(old));
+    #[cfg(target_arch = "x86")]
+    {
+        if old == 0 {
+            return NtStatus::ACCESS_VIOLATION.0;
+        }
+        let slot = redirection_slot();
+        crate::ptr::write_ptr(old, crate::ptr::read_u64(slot));
+        crate::ptr::write_u64(slot, disable);
+        NtStatus::SUCCESS.0
     }
-    let at = field!(this_teb(), Teb.hard_error_mode);
-    if old != 0 {
-        write_u32(old, at.read());
+    #[cfg(not(target_arch = "x86"))]
+    {
+        let _ = (disable, old);
+        NtStatus::NOT_IMPLEMENTED.0
     }
-    at.write(mode);
-    NtStatus::SUCCESS.to_raw()
 }
 
-/// `PVOID RtlAllocateHeap(PVOID, ULONG, SIZE_T)`: no 32-bit heap yet, so
-/// NULL with `STATUS_NO_MEMORY` as the last status and
-/// `ERROR_NOT_ENOUGH_MEMORY` as the last error, as a failed allocation.
+/// `NTSTATUS RtlWow64EnableFsRedirection(BOOLEAN Wow64FsEnableRedirection)`:
+/// the redirection on (TRUE) or off.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlAllocateHeap(_heap: SPtr, _flags: u32, _size: Ptr) -> Ptr {
-    not_yet(b"the heap (RtlAllocateHeap)");
-    let teb = this_teb();
-    field!(teb, Teb.last_error_value).write(rtl::error::dos_error(NtStatus::NO_MEMORY.to_raw()));
-    field!(teb, Teb.last_status_value).write(NtStatus::NO_MEMORY.to_raw());
-    0
-}
-
-/// `BOOLEAN RtlFreeHeap(PVOID, ULONG, PVOID)`: nothing was allocated, so
-/// freeing NULL succeeds, as Windows' does, and anything else fails.
-#[unsafe(no_mangle)]
-pub extern "system" fn RtlFreeHeap(_heap: SPtr, _flags: u32, p: Ptr) -> u8 {
-    if p == 0 {
-        return 1;
+pub extern "system" fn RtlWow64EnableFsRedirection(enable: u8) -> u32 {
+    #[cfg(target_arch = "x86")]
+    {
+        crate::ptr::write_u64(redirection_slot(), u64::from(enable == 0));
+        NtStatus::SUCCESS.0
     }
-    not_yet(b"the heap (RtlFreeHeap)");
-    0
-}
-
-/// `VOID RtlFreeUnicodeString(PUNICODE_STRING)`: no 32-bit heap made the
-/// buffer, so there is nothing of ours to free; logged.
-#[unsafe(no_mangle)]
-pub extern "system" fn RtlFreeUnicodeString(_s: Ptr) {
-    not_yet(b"the heap (RtlFreeUnicodeString)");
-}
-
-/// `NTSTATUS RtlDosPathNameToNtPathName_U_WithStatus(PCWSTR, PUNICODE_STRING,
-/// PWSTR*, PRTL_RELATIVE_NAME_U)`: the path module is not ported yet.
-#[unsafe(no_mangle)]
-pub extern "system" fn RtlDosPathNameToNtPathName_U_WithStatus(_dos: Ptr, _nt: Ptr, _part: Ptr, _rel: Ptr) -> u32 {
-    not_yet(b"path conversion (RtlDosPathNameToNtPathName_U_WithStatus)");
-    NtStatus::NOT_IMPLEMENTED.to_raw()
+    #[cfg(not(target_arch = "x86"))]
+    {
+        let _ = enable;
+        NtStatus::NOT_IMPLEMENTED.0
+    }
 }

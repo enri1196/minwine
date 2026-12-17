@@ -9,11 +9,12 @@
 //! `ERROR_NOT_SUPPORTED`.
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of, write_u32, write_u64};
+use guest_common::ptr::{self, GuestPtr, addr_of, write_ptr, write_u32};
 use nt_types::abi::{LdrDataTableEntry, ModuleInfo, Peb, PebLdrData, UnicodeString};
 
 use crate::base::{self, TRUE, err, fail};
 use crate::imports;
+use nt_types::{Ptr, SPtr};
 
 /// The process `h` is the calling one: its pseudo handle, or a handle
 /// whose process id is ours. `Err` is the Win32 error to fail with.
@@ -21,7 +22,7 @@ pub(crate) fn own(h: u64) -> Result<(), u32> {
     if h == u64::MAX {
         return Ok(());
     }
-    match crate::create::GetProcessId(h) {
+    match crate::create::GetProcessId(nt_types::narrow(h)) {
         0 => Err(crate::process::GetLastError()),
         id if id == crate::process::GetCurrentProcessId() => Ok(()),
         _ => Err(err::NOT_SUPPORTED),
@@ -33,14 +34,14 @@ pub(crate) fn own(h: u64) -> Result<(), u32> {
 fn each_module(mut f: impl FnMut(GuestPtr<LdrDataTableEntry>) -> bool) {
     let mut cookie = 0u64;
     let locked = imports::LdrLockLoaderLock(0, 0, addr_of(&mut cookie)) == 0;
-    let ldr = GuestPtr::<PebLdrData>::new(field!(ptr::peb(), Peb.ldr).read());
+    let ldr = GuestPtr::<PebLdrData>::new(nt_types::wide(field!(ptr::peb(), Peb.ldr).read()));
     let head = field!(ldr, PebLdrData.in_load_order_module_list).addr();
-    let mut link = ptr::read_u64(head);
+    let mut link = ptr::read_ptr(head);
     while link != head && link != 0 {
         if !f(GuestPtr::new(link)) {
             break;
         }
-        link = ptr::read_u64(link);
+        link = ptr::read_ptr(link);
     }
     if locked {
         imports::LdrUnlockLoaderLock(0, cookie);
@@ -49,7 +50,7 @@ fn each_module(mut f: impl FnMut(GuestPtr<LdrDataTableEntry>) -> bool) {
 
 /// The loader entry of `module` (NULL: the exe) in the calling process.
 fn entry(module: u64) -> Option<GuestPtr<LdrDataTableEntry>> {
-    let base = if module == 0 { field!(ptr::peb(), Peb.image_base_address).read() } else { module };
+    let base = if module == 0 { field!(ptr::peb(), Peb.image_base_address).read() } else { nt_types::narrow(module) };
     let mut found = None;
     each_module(|e| {
         if field!(e, LdrDataTableEntry.dll_base).read() == base {
@@ -65,7 +66,9 @@ fn entry(module: u64) -> Option<GuestPtr<LdrDataTableEntry>> {
 /// lpcbNeeded)`: the calling process's id, if it fits; `*lpcbNeeded` is
 /// the bytes written (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn K32EnumProcesses(ids: u64, cb: u32, needed: u64) -> u32 {
+pub extern "system" fn K32EnumProcesses(ids: Ptr, cb: u32, needed: Ptr) -> u32 {
+    let ids = nt_types::wide(ids);
+    let needed = nt_types::wide(needed);
     let mut written = 0;
     if cb >= 4 {
         write_u32(ids, crate::process::GetCurrentProcessId());
@@ -79,14 +82,17 @@ pub extern "system" fn K32EnumProcesses(ids: u64, cb: u32, needed: u64) -> u32 {
 /// cb, LPDWORD lpcbNeeded)`: the module handles that fit, in load order;
 /// `*lpcbNeeded` is the bytes all of them need (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn K32EnumProcessModules(h: u64, modules: u64, cb: u32, needed: u64) -> u32 {
+pub extern "system" fn K32EnumProcessModules(h: SPtr, modules: Ptr, cb: u32, needed: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let modules = nt_types::wide(modules);
+    let needed = nt_types::wide(needed);
     if let Err(e) = own(h) {
         return fail(e);
     }
-    let (fit, mut n) = (u64::from(cb / 8), 0u64);
+    let (fit, mut n) = (u64::from(cb) / ptr::PTR_BYTES, 0u64);
     each_module(|e| {
         if n < fit {
-            GuestPtr::<u64>::new(modules).add(n as usize).write(field!(e, LdrDataTableEntry.dll_base).read());
+            GuestPtr::<nt_types::Ptr>::new(modules).add(n as usize).write(field!(e, LdrDataTableEntry.dll_base).read());
         }
         n += 1;
         true
@@ -112,7 +118,10 @@ fn copy_name(name: UnicodeString, out: u64, size: u32) -> u32 {
 /// `DWORD K32GetModuleBaseNameW(HANDLE hProcess, HMODULE hModule, LPWSTR
 /// lpBaseName, DWORD nSize)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn K32GetModuleBaseNameW(h: u64, module: u64, out: u64, size: u32) -> u32 {
+pub extern "system" fn K32GetModuleBaseNameW(h: SPtr, module: Ptr, out: Ptr, size: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let module = nt_types::wide(module);
+    let out = nt_types::wide(out);
     if let Err(e) = own(h) {
         return fail(e);
     }
@@ -128,9 +137,17 @@ pub extern "system" fn K32GetModuleBaseNameW(h: u64, module: u64, out: u64, size
 /// returns `nSize` (observed: 5 for `KERNEL32.DLL` into 5 characters,
 /// native run 48516471360, D778).
 #[unsafe(no_mangle)]
-pub extern "system" fn K32GetModuleBaseNameA(h: u64, module: u64, out: u64, size: u32) -> u32 {
+pub extern "system" fn K32GetModuleBaseNameA(h: SPtr, module: Ptr, out: Ptr, size: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let module = nt_types::wide(module);
+    let out = nt_types::wide(out);
     let mut w = [0u16; 261];
-    let n = K32GetModuleBaseNameW(h, module, addr_of(&mut w), w.len() as u32);
+    let n = K32GetModuleBaseNameW(
+        nt_types::narrow(h),
+        nt_types::narrow(module),
+        nt_types::narrow(addr_of(&mut w)),
+        w.len() as u32,
+    );
     if n == 0 {
         return 0;
     }
@@ -149,7 +166,10 @@ pub extern "system" fn K32GetModuleBaseNameA(h: u64, module: u64, out: u64, size
 /// lpFilename, DWORD nSize)`: the module's full name, truncated to the
 /// buffer.
 #[unsafe(no_mangle)]
-pub extern "system" fn K32GetModuleFileNameExW(h: u64, module: u64, out: u64, size: u32) -> u32 {
+pub extern "system" fn K32GetModuleFileNameExW(h: SPtr, module: Ptr, out: Ptr, size: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let module = nt_types::wide(module);
+    let out = nt_types::wide(out);
     if let Err(e) = own(h) {
         return fail(e);
     }
@@ -163,7 +183,10 @@ pub extern "system" fn K32GetModuleFileNameExW(h: u64, module: u64, out: u64, si
 /// LPMODULEINFO lpmodinfo, DWORD cb)`: base, image size and entry point;
 /// a `cb` short of `MODULEINFO` is `ERROR_INSUFFICIENT_BUFFER` (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn K32GetModuleInformation(h: u64, module: u64, info: u64, cb: u32) -> u32 {
+pub extern "system" fn K32GetModuleInformation(h: SPtr, module: Ptr, info: Ptr, cb: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let module = nt_types::wide(module);
+    let info = nt_types::wide(info);
     if let Err(e) = own(h) {
         return fail(e);
     }
@@ -174,7 +197,7 @@ pub extern "system" fn K32GetModuleInformation(h: u64, module: u64, info: u64, c
     GuestPtr::<ModuleInfo>::new(info).write(ModuleInfo {
         base_of_dll: field!(e, LdrDataTableEntry.dll_base).read(),
         size_of_image: field!(e, LdrDataTableEntry.size_of_image).read(),
-        _pad0: 0,
+        _pad0: Default::default(),
         entry_point: field!(e, LdrDataTableEntry.entry_point).read(),
     });
     TRUE
@@ -192,7 +215,9 @@ static PEAKS: guest_common::sync::SpinLock<(u64, u64)> = guest_common::sync::Spi
 /// values a query has seen, and the fault and pool counts 0 (inferred, a
 /// partial answer). A `cb` short of 72 is `ERROR_INSUFFICIENT_BUFFER`.
 #[unsafe(no_mangle)]
-pub extern "system" fn K32GetProcessMemoryInfo(h: u64, counters: u64, cb: u32) -> u32 {
+pub extern "system" fn K32GetProcessMemoryInfo(h: SPtr, counters: Ptr, cb: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let counters = nt_types::wide(counters);
     use nt_types::abi::{MemoryBasicInformation, Plain, ProcessMemoryCountersEx};
     const MEM_COMMIT: u32 = 0x1000;
     const MEM_PRIVATE: u32 = 0x2_0000;
@@ -210,13 +235,13 @@ pub extern "system" fn K32GetProcessMemoryInfo(h: u64, counters: u64, cb: u32) -
             break;
         }
         if mbi.state == MEM_COMMIT {
-            committed += mbi.region_size;
+            committed += nt_types::wide(mbi.region_size);
             if mbi.type_ == MEM_PRIVATE {
-                private += mbi.region_size;
+                private += nt_types::wide(mbi.region_size);
             }
         }
         match mbi.base_address.checked_add(mbi.region_size) {
-            Some(next) if next > at => at = next,
+            Some(next) if next > nt_types::narrow(at) => at = nt_types::wide(next),
             _ => break,
         }
     }
@@ -228,11 +253,11 @@ pub extern "system" fn K32GetProcessMemoryInfo(h: u64, counters: u64, cb: u32) -
     let filled = cb.min(size_of::<ProcessMemoryCountersEx>() as u32);
     let c = ProcessMemoryCountersEx {
         cb: filled,
-        working_set_size: committed,
-        peak_working_set_size: peak_ws,
-        pagefile_usage: private,
-        peak_pagefile_usage: peak_pf,
-        private_usage: private,
+        working_set_size: nt_types::narrow(committed),
+        peak_working_set_size: nt_types::narrow(peak_ws),
+        pagefile_usage: nt_types::narrow(private),
+        peak_pagefile_usage: nt_types::narrow(peak_pf),
+        private_usage: nt_types::narrow(private),
         ..Default::default()
     };
     if filled as usize == size_of::<ProcessMemoryCountersEx>() {
@@ -266,7 +291,7 @@ fn readable(mut at: u64, len: u64) -> u64 {
             break;
         }
         match mbi.base_address.checked_add(mbi.region_size) {
-            Some(next) if next > at => at = next,
+            Some(next) if next > nt_types::narrow(at) => at = nt_types::wide(next),
             _ => break,
         }
     }
@@ -281,10 +306,15 @@ fn readable(mut at: u64, len: u64) -> u64 {
 /// address and across a page's end alike (observed, native run
 /// 48516471360, D778).
 #[unsafe(no_mangle)]
-pub extern "system" fn ReadProcessMemory(h: u64, base: u64, buffer: u64, size: u64, read: u64) -> u32 {
+pub extern "system" fn ReadProcessMemory(h: SPtr, base: Ptr, buffer: Ptr, size: Ptr, read: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let base = nt_types::wide(base);
+    let buffer = nt_types::wide(buffer);
+    let size = nt_types::wide(size);
+    let read = nt_types::wide(read);
     const ERROR_PARTIAL_COPY: u32 = 299;
     if read != 0 {
-        write_u64(read, 0);
+        write_ptr(read, 0);
     }
     if let Err(e) = own(h) {
         return fail(e);
@@ -296,7 +326,7 @@ pub extern "system" fn ReadProcessMemory(h: u64, base: u64, buffer: u64, size: u
         ptr::copy(buffer, base, size);
     }
     if read != 0 {
-        write_u64(read, size);
+        write_ptr(read, size);
     }
     TRUE
 }
@@ -340,7 +370,10 @@ fn granted(h: u64) -> u32 {
 /// but some other bit is invalid; bit 0x2, or 0, lists the 64-bit modules;
 /// bit 0x1 sets `ERROR_PARTIAL_COPY`, this process having no 32-bit ones.
 #[unsafe(no_mangle)]
-pub extern "system" fn K32EnumProcessModulesEx(h: u64, modules: u64, cb: u32, needed: u64, filter: u32) -> u32 {
+pub extern "system" fn K32EnumProcessModulesEx(h: SPtr, modules: Ptr, cb: u32, needed: Ptr, filter: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let modules = nt_types::wide(modules);
+    let needed = nt_types::wide(needed);
     if let Err(e) = own(h) {
         return fail(e);
     }
@@ -355,7 +388,7 @@ pub extern "system" fn K32EnumProcessModulesEx(h: u64, modules: u64, cb: u32, ne
         return fail(err::NOACCESS);
     }
     if filter == 0 || filter & LIST_MODULES_64BIT != 0 {
-        K32EnumProcessModules(h, modules, cb, needed);
+        K32EnumProcessModules(nt_types::narrow(h), nt_types::narrow(modules), cb, nt_types::narrow(needed));
     } else {
         write_u32(needed, 0);
     }
@@ -372,9 +405,17 @@ pub extern "system" fn K32EnumProcessModulesEx(h: u64, modules: u64, cb: u32, ne
 /// `ERROR_INSUFFICIENT_BUFFER` with the buffer untouched; a bad module or
 /// process handle is `ERROR_INVALID_HANDLE`; a limited handle works.
 #[unsafe(no_mangle)]
-pub extern "system" fn K32GetModuleFileNameExA(h: u64, module: u64, out: u64, size: u32) -> u32 {
+pub extern "system" fn K32GetModuleFileNameExA(h: SPtr, module: Ptr, out: Ptr, size: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let module = nt_types::wide(module);
+    let out = nt_types::wide(out);
     let mut w = [0u16; 1024];
-    let n = K32GetModuleFileNameExW(h, module, addr_of(&mut w), w.len() as u32);
+    let n = K32GetModuleFileNameExW(
+        nt_types::narrow(h),
+        nt_types::narrow(module),
+        nt_types::narrow(addr_of(&mut w)),
+        w.len() as u32,
+    );
     if n == 0 {
         return 0;
     }
@@ -438,7 +479,8 @@ fn process_counts() -> (u32, u32, u32) {
 /// part (0 in minwine, which reports the page file as free). minwine has
 /// no system cache or kernel pools (0). The counts are the process list's.
 #[unsafe(no_mangle)]
-pub extern "system" fn K32GetPerformanceInfo(info: u64, cb: u32) -> u32 {
+pub extern "system" fn K32GetPerformanceInfo(info: Ptr, cb: u32) -> u32 {
+    let info = nt_types::wide(info);
     use nt_types::abi::PerformanceInformation;
     const ERROR_BAD_LENGTH: u32 = 24;
     if (cb as usize) < size_of::<PerformanceInformation>() {
@@ -450,11 +492,11 @@ pub extern "system" fn K32GetPerformanceInfo(info: u64, cb: u32) -> u32 {
     GuestPtr::<PerformanceInformation>::new(info).write(PerformanceInformation {
         cb: size_of::<PerformanceInformation>() as u32,
         commit_total: 0,
-        commit_limit: phys / page,
+        commit_limit: nt_types::narrow(phys / page),
         commit_peak: 0,
-        physical_total: phys / page,
-        physical_available: phys / page,
-        page_size: page,
+        physical_total: nt_types::narrow(phys / page),
+        physical_available: nt_types::narrow(phys / page),
+        page_size: nt_types::narrow(page),
         handle_count: handles,
         process_count: processes,
         thread_count: threads,
@@ -469,7 +511,9 @@ pub extern "system" fn K32GetPerformanceInfo(info: u64, cb: u32) -> u32 {
 /// bad handle and a thread handle are `ERROR_INVALID_HANDLE`; a limited
 /// handle works; a NULL count faults.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessHandleCount(h: u64, count: u64) -> u32 {
+pub extern "system" fn GetProcessHandleCount(h: SPtr, count: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let count = nt_types::wide(count);
     let mut n = 0u32;
     let s = imports::NtQueryInformationProcess(h, nt_types::memory::PROCESS_HANDLE_COUNT, addr_of(&mut n), 4, 0);
     if s != 0 {

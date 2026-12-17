@@ -8,10 +8,15 @@
 //! Each module gets a fixed slot of [`SLOT_SIZE`] bytes: the entry, then
 //! `FullDllName` as a NUL-terminated UTF-16 string. `BaseDllName` points at
 //! the file name inside it, as on Windows.
+//!
+//! A WoW64 process gets them in the i686 layout (D1114): only 32-bit code
+//! reads them there, through the PEB32. Every builder takes `x86` for that.
 
 use std::mem::{offset_of, size_of};
 
-use nt_types::abi::{BuffPtr, LdrDataTableEntry, ListEntry, PebLdrData, Plain, UnicodeString};
+use nt_types::abi::{
+    BuffPtr, LdrDataTableEntry, ListEntry, PebLdrData, Plain, UnicodeString, UnicodeString32, Wow64Struct,
+};
 
 /// Bytes per module slot: the entry and its names.
 pub const SLOT_SIZE: usize = 0x400;
@@ -41,20 +46,38 @@ fn self_linked(addr: u64) -> ListEntry {
     ListEntry { flink: addr, blink: addr }
 }
 
-/// `PEB_LDR_DATA` at `addr`, with its three lists empty.
-pub fn ldr_data(addr: u64) -> Vec<u8> {
-    let head = |off: usize| self_linked(addr + off as u64);
-    let mut b = vec![0u8; PebLdrData::SIZE];
-    PebLdrData {
-        length: PebLdrData::SIZE as u32,
-        initialized: 1,
-        in_load_order_module_list: head(offset_of!(PebLdrData, in_load_order_module_list)),
-        in_memory_order_module_list: head(offset_of!(PebLdrData, in_memory_order_module_list)),
-        in_initialization_order_module_list: head(offset_of!(PebLdrData, in_initialization_order_module_list)),
-        ..PebLdrData::default()
+/// The offset of a field in the x64 layout, or in the i686 one.
+macro_rules! off {
+    ($x86:expr, $t:ty, $f:ident) => {
+        if $x86 { <$t>::x86_offset(stringify!($f)) } else { offset_of!($t, $f) }
+    };
+}
+
+/// `s`'s bytes in the x64 layout, or narrowed to the i686 one.
+fn layout<T: Plain + Wow64Struct>(s: &T, x86: bool) -> Vec<u8> {
+    let mut b = vec![0u8; T::SIZE];
+    s.write_to(&mut b);
+    if !x86 {
+        return b;
     }
-    .write_to(&mut b);
-    b
+    let mut n = vec![0u8; <T as Wow64Struct>::X86_SIZE];
+    T::convert(false, &b, &mut n, &mut |v| v);
+    n
+}
+
+/// `PEB_LDR_DATA` at `addr`, with its three lists empty.
+pub fn ldr_data(addr: u64, x86: bool) -> Vec<u8> {
+    let head = |off: usize| self_linked(addr + off as u64);
+    let length = if x86 { PebLdrData::X86_SIZE } else { PebLdrData::SIZE };
+    let data = PebLdrData {
+        length: length as u32,
+        initialized: 1,
+        in_load_order_module_list: head(off!(x86, PebLdrData, in_load_order_module_list)),
+        in_memory_order_module_list: head(off!(x86, PebLdrData, in_memory_order_module_list)),
+        in_initialization_order_module_list: head(off!(x86, PebLdrData, in_initialization_order_module_list)),
+        ..PebLdrData::default()
+    };
+    layout(&data, x86)
 }
 
 /// What a module's entry says.
@@ -77,7 +100,7 @@ pub struct EntryInfo<'a> {
 
 /// The slot for one module at `addr` ([`SLOT_SIZE`] bytes). Its list links
 /// point at themselves until [`link`] chains them.
-pub fn entry(info: &EntryInfo<'_>, addr: u64) -> Vec<u8> {
+pub fn entry(info: &EntryInfo<'_>, addr: u64, x86: bool) -> Vec<u8> {
     type E = LdrDataTableEntry;
     let links = |off: usize| self_linked(addr + off as u64);
     let units: Vec<u16> = info.full_name.encode_utf16().take(MAX_FULL_NAME).collect();
@@ -89,10 +112,10 @@ pub fn entry(info: &EntryInfo<'_>, addr: u64) -> Vec<u8> {
     let file = units.iter().rposition(|&u| u == b'\\' as u16 || u == b'/' as u16).map_or(0, |i| i + 1);
     let base_len = (2 * (units.len() - file)) as u16;
     let entry = E {
-        in_load_order_links: links(offset_of!(E, in_load_order_links)),
-        in_memory_order_links: links(offset_of!(E, in_memory_order_links)),
-        in_initialization_order_links: links(offset_of!(E, in_initialization_order_links)),
-        hash_links: links(offset_of!(E, hash_links)),
+        in_load_order_links: links(off!(x86, E, in_load_order_links)),
+        in_memory_order_links: links(off!(x86, E, in_memory_order_links)),
+        in_initialization_order_links: links(off!(x86, E, in_initialization_order_links)),
+        hash_links: links(off!(x86, E, hash_links)),
         dll_base: info.base,
         entry_point: info.entry_point,
         size_of_image: info.size_of_image,
@@ -110,6 +133,20 @@ pub fn entry(info: &EntryInfo<'_>, addr: u64) -> Vec<u8> {
     };
     let mut b = vec![0u8; SLOT_SIZE];
     LdrSlot { entry, name }.write_to(&mut b);
+    if x86 {
+        // The narrowed entry, then zeros up to the name, which stays put.
+        let n = layout(&entry, true);
+        b[..offset_of!(LdrSlot, name)].fill(0);
+        b[..n.len()].copy_from_slice(&n);
+        // `UNICODE_STRING` has no x86 form of its own (it is
+        // `UnicodeString32`): its two names are written as such.
+        for (field, s) in [("full_dll_name", entry.full_dll_name), ("base_dll_name", entry.base_dll_name)] {
+            let s32 =
+                UnicodeString32 { length: s.length, maximum_length: s.maximum_length, buffer: s.buffer.addr() as u32 };
+            let at = E::x86_offset(field);
+            s32.write_to(&mut b[at..at + UnicodeString32::SIZE]);
+        }
+    }
     b
 }
 
@@ -130,14 +167,14 @@ pub enum List {
 impl List {
     /// The offsets of the list head in `PEB_LDR_DATA` and of the links in
     /// an entry.
-    fn offsets(self) -> (usize, usize) {
+    fn offsets(self, x86: bool) -> (usize, usize) {
         type L = PebLdrData;
         type E = LdrDataTableEntry;
         match self {
-            List::Load => (offset_of!(L, in_load_order_module_list), offset_of!(E, in_load_order_links)),
-            List::Memory => (offset_of!(L, in_memory_order_module_list), offset_of!(E, in_memory_order_links)),
+            List::Load => (off!(x86, L, in_load_order_module_list), off!(x86, E, in_load_order_links)),
+            List::Memory => (off!(x86, L, in_memory_order_module_list), off!(x86, E, in_memory_order_links)),
             List::Initialization => {
-                (offset_of!(L, in_initialization_order_module_list), offset_of!(E, in_initialization_order_links))
+                (off!(x86, L, in_initialization_order_module_list), off!(x86, E, in_initialization_order_links))
             }
         }
     }
@@ -147,8 +184,8 @@ impl List {
 /// into `list` of the `PEB_LDR_DATA` at `ldr`: `(address, Flink, Blink)`
 /// for the head and every entry. An entry not in the list is not touched;
 /// the caller resets its links with [`unlink`].
-pub fn link(ldr: u64, list: List, entries: &[u64]) -> Vec<(u64, u64, u64)> {
-    let (head_off, links_off) = list.offsets();
+pub fn link(ldr: u64, list: List, entries: &[u64], x86: bool) -> Vec<(u64, u64, u64)> {
+    let (head_off, links_off) = list.offsets(x86);
     let head = ldr + head_off as u64;
     let node = |i: usize| entries[i] + links_off as u64;
     let n = entries.len();
@@ -166,8 +203,8 @@ pub fn link(ldr: u64, list: List, entries: &[u64]) -> Vec<(u64, u64, u64)> {
 
 /// The write that makes the slot at `addr`'s `list` links point at
 /// themselves (an entry not in the list).
-pub fn unlink(addr: u64, list: List) -> (u64, u64, u64) {
-    let node = addr + list.offsets().1 as u64;
+pub fn unlink(addr: u64, list: List, x86: bool) -> (u64, u64, u64) {
+    let node = addr + list.offsets(x86).1 as u64;
     (node, node, node)
 }
 
@@ -192,7 +229,7 @@ mod tests {
             load_reason: E::LOAD_REASON_DYNAMIC_LOAD,
         };
         let at = 0x5_0000;
-        let b = entry(&info, at);
+        let b = entry(&info, at, false);
         assert_eq!(b.len(), SLOT_SIZE);
         let slot = LdrSlot::read_from(&b).unwrap();
         let e = slot.entry;
@@ -227,7 +264,7 @@ mod tests {
             original_base: 0,
             load_reason: 0,
         };
-        let slot = LdrSlot::read_from(&entry(&info, 0x1000)).unwrap();
+        let slot = LdrSlot::read_from(&entry(&info, 0x1000, false)).unwrap();
         assert_eq!(slot.entry.full_dll_name.length as usize, 2 * MAX_FULL_NAME);
         assert_eq!(slot.name[NAME_UNITS - 1], 0);
     }
@@ -235,14 +272,47 @@ mod tests {
     #[test]
     fn lists_chain_through_the_head() {
         let ldr = 0x1_0000;
-        let d = PebLdrData::read_from(&ldr_data(ldr)).unwrap();
+        let d = PebLdrData::read_from(&ldr_data(ldr, false)).unwrap();
         assert_eq!((d.length, d.initialized), (0x58, 1));
         assert_eq!(d.in_memory_order_module_list.flink, ldr + 0x20);
-        assert_eq!(link(ldr, List::Load, &[]), vec![(ldr + 0x10, ldr + 0x10, ldr + 0x10)]);
+        assert_eq!(link(ldr, List::Load, &[], false), vec![(ldr + 0x10, ldr + 0x10, ldr + 0x10)]);
         let (a, b) = (0x2_0000, 0x3_0000);
-        let w = link(ldr, List::Memory, &[a, b]);
+        let w = link(ldr, List::Memory, &[a, b], false);
         let (head, na, nb) = (ldr + 0x20, a + 0x10, b + 0x10);
         assert_eq!(w, vec![(head, na, nb), (na, nb, head), (nb, head, na)]);
-        assert_eq!(unlink(a, List::Initialization), (a + 0x20, a + 0x20, a + 0x20));
+        assert_eq!(unlink(a, List::Initialization, false), (a + 0x20, a + 0x20, a + 0x20));
+    }
+
+    #[test]
+    fn the_x86_layout_is_what_32_bit_code_reads() {
+        let rd = |b: &[u8], at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+        let ldr = 0x5000u64;
+        let d = ldr_data(ldr, true);
+        assert_eq!(d.len(), PebLdrData::X86_SIZE);
+        assert_eq!(rd(&d, 0), PebLdrData::X86_SIZE as u32);
+        let head = PebLdrData::x86_offset("in_load_order_module_list");
+        assert_eq!((rd(&d, head), rd(&d, head + 4)), (0x500C, 0x500C));
+        let info = EntryInfo {
+            base: 0x7000_0000,
+            entry_point: 0x7000_1000,
+            size_of_image: 0x2000,
+            full_name: r"C:\Windows\System32\ntdll.dll",
+            flags: 4,
+            load_count: 1,
+            tls_index: 0xFFFF,
+            time_date_stamp: 0,
+            original_base: 0x7000_0000,
+            load_reason: 0,
+        };
+        let at = 0x1_0000u64;
+        let b = entry(&info, at, true);
+        assert_eq!(b.len(), SLOT_SIZE);
+        assert_eq!(rd(&b, E::x86_offset("dll_base")), 0x7000_0000);
+        assert_eq!(rd(&b, E::x86_offset("size_of_image")), 0x2000);
+        let full = E::x86_offset("full_dll_name");
+        assert_eq!(rd(&b, full + 4), (at + offset_of!(LdrSlot, name) as u64) as u32);
+        let mem = E::x86_offset("in_memory_order_links");
+        assert_eq!(rd(&b, mem), (at as u32) + mem as u32);
+        assert_eq!(link(ldr, List::Memory, &[at], true)[1], (at + mem as u64, ldr + 0x14, ldr + 0x14));
     }
 }

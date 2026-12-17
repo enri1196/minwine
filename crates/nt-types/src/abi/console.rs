@@ -13,15 +13,15 @@
 use super::Plain;
 
 crate::abi_struct! {
-    #[layout(size = 4, no_padding, plain)]
+    #[layout(size = 4, x86 = 0x4, no_padding, plain)]
     /// `COORD` (`wincontypes.h`): a cell's column and row, or a size in
     /// cells. Passed by value as its 32 bits, `X` low
     /// ([`from_bits`](Self::from_bits)).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Coord {
-        pub x: i16 = 0,
-        pub y: i16 = 2,
+        pub x: i16 = 0 | 0x0,
+        pub y: i16 = 2 | 0x2,
     }
 }
 
@@ -39,7 +39,7 @@ impl Coord {
 }
 
 crate::abi_struct! {
-    #[layout(size = 8, no_padding, plain)]
+    #[layout(size = 8, x86 = 0x8, no_padding, plain)]
     /// `SMALL_RECT` (`wincontypes.h`): inclusive cell coordinates. Before:
     /// kernelbase `read_rect`/`write_rect` (`[0, 2, 4, 6]`) and its two
     /// `u32` halves at 0 and 4; nt-layer `output.rs` `rect_arg` and
@@ -47,15 +47,15 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SmallRect {
-        pub left: i16 = 0,
-        pub top: i16 = 2,
-        pub right: i16 = 4,
-        pub bottom: i16 = 6,
+        pub left: i16 = 0 | 0x0,
+        pub top: i16 = 2 | 0x2,
+        pub right: i16 = 4 | 0x4,
+        pub bottom: i16 = 6 | 0x6,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 4, no_padding, plain)]
+    #[layout(size = 4, x86 = 0x4, no_padding, plain)]
     /// `CHAR_INFO` (`wincontypes.h`): a cell. `Char` is a union of the
     /// `WCHAR UnicodeChar` and the `CHAR AsciiChar` in its low byte; the
     /// A forms use the low byte. Before: nt-layer `output.rs` (the
@@ -64,13 +64,13 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CharInfo {
         /// `Char.UnicodeChar` (`Char.AsciiChar` its low byte).
-        pub char_: u16 = 0,
-        pub attributes: u16 = 2,
+        pub char_: u16 = 0 | 0x0,
+        pub attributes: u16 = 2 | 0x2,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 8, no_padding, plain)]
+    #[layout(size = 8, x86 = 0x8, no_padding, plain)]
     /// `CONSOLE_CURSOR_INFO` (`consoleapi2.h`). kernelbase passes the
     /// program's pointer straight to the console call; nt-layer reads it
     /// (`SET_CURSOR_INFO`) and writes it (`GET_CURSOR_INFO`).
@@ -78,14 +78,14 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ConsoleCursorInfo {
         /// `DWORD dwSize`: 1 to 100.
-        pub size: u32 = 0,
+        pub size: u32 = 0 | 0x0,
         /// `BOOL bVisible`.
-        pub visible: u32 = 4,
+        pub visible: u32 = 4 | 0x4,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding, plain)]
+    #[layout(size = 16, x86 = 0x10, no_padding, plain)]
     /// `CONSOLE_READCONSOLE_CONTROL` (`consoleapi.h`), `ReadConsoleW`'s
     /// last argument. kernelbase reads `nInitialChars` and
     /// `dwCtrlWakeupMask` (4, 8 before) and writes `dwControlKeyState`
@@ -93,15 +93,15 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ConsoleReadConsoleControl {
-        pub length: u32 = 0,
-        pub initial_chars: u32 = 4,
-        pub ctrl_wakeup_mask: u32 = 8,
-        pub control_key_state: u32 = 12,
+        pub length: u32 = 0 | 0x0,
+        pub initial_chars: u32 = 4 | 0x4,
+        pub ctrl_wakeup_mask: u32 = 8 | 0x8,
+        pub control_key_state: u32 = 12 | 0xC,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 22, no_padding, plain)]
+    #[layout(size = 22, x86 = 0x16, no_padding, plain)]
     /// `CONSOLE_SCREEN_BUFFER_INFO` (`consoleapi2.h`): the fields of
     /// [`ConsoleScreenBufferInfoEx`] from `dwSize` to
     /// `dwMaximumWindowSize`, in the same order (the Ex structure's bytes 4
@@ -109,16 +109,16 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ConsoleScreenBufferInfo {
-        pub size: Coord = 0,
-        pub cursor_position: Coord = 4,
-        pub attributes: u16 = 8,
-        pub window: SmallRect = 10,
-        pub maximum_window_size: Coord = 18,
+        pub size: Coord = 0 | 0x0,
+        pub cursor_position: Coord = 4 | 0x4,
+        pub attributes: u16 = 8 | 0x8,
+        pub window: SmallRect = 10 | 0xA,
+        pub maximum_window_size: Coord = 18 | 0x12,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 96, no_padding, plain)]
+    #[layout(size = 96, x86 = 0x60, no_padding, plain)]
     /// `CONSOLE_SCREEN_BUFFER_INFOEX` (`consoleapi2.h`): `GET_SCREEN_INFO`'s
     /// reply, which nt-layer `output.rs` `screen_info` writes whole with
     /// `cbSize` set, and kernelbase reads (`GetConsoleScreenBufferInfo`,
@@ -130,17 +130,17 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ConsoleScreenBufferInfoEx {
         /// `ULONG cbSize`: 96.
-        pub cb_size: u32 = 0,
-        pub size: Coord = 4,
-        pub cursor_position: Coord = 8,
-        pub attributes: u16 = 12,
-        pub window: SmallRect = 14,
-        pub maximum_window_size: Coord = 22,
-        pub popup_attributes: u16 = 26,
+        pub cb_size: u32 = 0 | 0x0,
+        pub size: Coord = 4 | 0x4,
+        pub cursor_position: Coord = 8 | 0x8,
+        pub attributes: u16 = 12 | 0xC,
+        pub window: SmallRect = 14 | 0xE,
+        pub maximum_window_size: Coord = 22 | 0x16,
+        pub popup_attributes: u16 = 26 | 0x1A,
         /// `BOOL bFullscreenSupported`.
-        pub fullscreen_supported: u32 = 28,
+        pub fullscreen_supported: u32 = 28 | 0x1C,
         /// `COLORREF ColorTable[16]`.
-        pub color_table: [u32; 16] = 32,
+        pub color_table: [u32; 16] = 32 | 0x20,
     }
 }
 
@@ -176,7 +176,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 20, no_padding, plain)]
+    #[layout(size = 20, x86 = 0x14, no_padding, plain)]
     /// `INPUT_RECORD` (`wincontypes.h`): `EventType`, the two bytes before
     /// the union (kept as they came, so a record a program writes reads
     /// back byte for byte), and the 16-byte `Event` union, whose arm
@@ -190,13 +190,13 @@ crate::abi_struct! {
     #[repr(C, align(4))]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct InputRecord {
-        pub event_type: u16 = 0,
+        pub event_type: u16 = 0 | 0x0,
         /// The hole before the union: zero in what minwine makes, as the
         /// program wrote it otherwise.
-        pub _pad0: u16 = 2,
+        pub _pad0: u16 = 2 | 0x2,
         /// `Event`, as its bytes; [`InputRecord::key_event`] and
         /// [`InputRecord::window_buffer_size`] read its arms.
-        pub event: [u8; 16] = 4,
+        pub event: [u8; 16] = 4 | 0x4,
     }
 }
 

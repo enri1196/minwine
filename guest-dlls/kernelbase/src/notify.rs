@@ -15,6 +15,7 @@ use crate::base::{
 };
 use crate::file::{STATUS_PENDING, io_completion, nt_is_error};
 use crate::imports;
+use nt_types::{Ptr, SPtr};
 
 /// The `IO_STATUS_BLOCK` of every change-notification handle's request
 /// (D297): the handle's own event reports the change, so no one reads it.
@@ -49,7 +50,7 @@ fn read_changes(
             // An asynchronous handle with no OVERLAPPED: wait before this
             // frame's block goes away.
             imports::NtWaitForSingleObject(h, 0, 0);
-            s = iosb.status as u32;
+            s = nt_types::wide(iosb.status) as u32;
         }
         if !NtStatus(s).is_success() {
             base::nt_error(s);
@@ -57,7 +58,7 @@ fn read_changes(
         }
         // An overflow is TRUE with 0 bytes (documented).
         if returned != 0 {
-            write_u32(returned, iosb.information as u32);
+            write_u32(returned, nt_types::wide(iosb.information) as u32);
         }
         return TRUE;
     }
@@ -69,8 +70,19 @@ fn read_changes(
         // no packet (D267).
         (event, 0, if event & 1 != 0 { 0 } else { ov })
     };
-    field!(GuestPtr::<Overlapped>::new(ov), Overlapped.internal).write(STATUS_PENDING as u64);
-    let s = imports::NtNotifyChangeDirectoryFileEx(h, event, apc, ctx, ov, buffer, length, filter, tree, class);
+    field!(GuestPtr::<Overlapped>::new(ov), Overlapped.internal).write(nt_types::narrow(STATUS_PENDING as u64));
+    let s = imports::NtNotifyChangeDirectoryFileEx(
+        h,
+        nt_types::wide(event),
+        apc,
+        ctx,
+        ov,
+        buffer,
+        length,
+        filter,
+        tree,
+        class,
+    );
     if nt_is_error(s) {
         base::nt_error(s);
         return FALSE;
@@ -86,15 +98,20 @@ fn read_changes(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn ReadDirectoryChangesW(
-    h: u64,
-    buffer: u64,
+    h: SPtr,
+    buffer: Ptr,
     length: u32,
     subtree: u32,
     filter: u32,
-    returned: u64,
-    ov: u64,
-    routine: u64,
+    returned: Ptr,
+    ov: Ptr,
+    routine: Ptr,
 ) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buffer = nt_types::wide(buffer);
+    let returned = nt_types::wide(returned);
+    let ov = nt_types::wide(ov);
+    let routine = nt_types::wide(routine);
     read_changes(h, buffer, length, subtree, filter, returned, ov, routine, n::CLASS_INFORMATION)
 }
 
@@ -105,16 +122,21 @@ pub extern "system" fn ReadDirectoryChangesW(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn ReadDirectoryChangesExW(
-    h: u64,
-    buffer: u64,
+    h: SPtr,
+    buffer: Ptr,
     length: u32,
     subtree: u32,
     filter: u32,
-    returned: u64,
-    ov: u64,
-    routine: u64,
+    returned: Ptr,
+    ov: Ptr,
+    routine: Ptr,
     class: u32,
 ) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buffer = nt_types::wide(buffer);
+    let returned = nt_types::wide(returned);
+    let ov = nt_types::wide(ov);
+    let routine = nt_types::wide(routine);
     read_changes(h, buffer, length, subtree, filter, returned, ov, routine, class)
 }
 
@@ -139,7 +161,8 @@ fn arm(h: u64, subtree: u32, filter: u32) -> u32 {
 /// DWORD dwNotifyFilter)`: the directory, opened asynchronously for
 /// listing, with its first request (D297).
 #[unsafe(no_mangle)]
-pub extern "system" fn FindFirstChangeNotificationW(path: u64, subtree: u32, filter: u32) -> u64 {
+pub extern "system" fn FindFirstChangeNotificationW(path: Ptr, subtree: u32, filter: u32) -> u64 {
+    let path = nt_types::wide(path);
     let mut p = match NtPath::new(path) {
         Ok(p) => p,
         Err(s) => {
@@ -175,19 +198,21 @@ pub extern "system" fn FindFirstChangeNotificationW(path: u64, subtree: u32, fil
 /// `HANDLE FindFirstChangeNotificationA(LPCSTR lpPathName, BOOL bWatchSubtree,
 /// DWORD dwNotifyFilter)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FindFirstChangeNotificationA(path: u64, subtree: u32, filter: u32) -> u64 {
+pub extern "system" fn FindFirstChangeNotificationA(path: Ptr, subtree: u32, filter: u32) -> u64 {
+    let path = nt_types::wide(path);
     let Some(w) = Wide::from_ansi(path) else {
         base::set_error(err::NOT_ENOUGH_MEMORY);
         return INVALID_HANDLE_VALUE;
     };
-    FindFirstChangeNotificationW(w.ptr(), subtree, filter)
+    FindFirstChangeNotificationW(nt_types::narrow(w.ptr()), subtree, filter)
 }
 
 /// `BOOL FindNextChangeNotification(HANDLE hChangeHandle)`: the next request;
 /// the watch keeps the first call's filter and subtree (D297), so the
 /// filter passed here is not used.
 #[unsafe(no_mangle)]
-pub extern "system" fn FindNextChangeNotification(h: u64) -> u32 {
+pub extern "system" fn FindNextChangeNotification(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     let s = arm(h, 0, n::CHANGE_FILE_NAME);
     if !NtStatus(s).is_success() {
         base::nt_error(s);
@@ -198,6 +223,7 @@ pub extern "system" fn FindNextChangeNotification(h: u64) -> u32 {
 
 /// `BOOL FindCloseChangeNotification(HANDLE hChangeHandle)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FindCloseChangeNotification(h: u64) -> u32 {
+pub extern "system" fn FindCloseChangeNotification(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     base::bool_of(imports::NtClose(h))
 }

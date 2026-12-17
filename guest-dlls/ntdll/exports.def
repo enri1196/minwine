@@ -488,6 +488,8 @@ RtlWakeAllConditionVariable
 RtlWakeConditionVariable
 RtlWalkFrameChain
 RtlWalkHeap
+RtlWow64EnableFsRedirection
+RtlWow64EnableFsRedirectionEx
 RtlZeroMemory
 RtlZombifyActivationContext
 RtlpNotOwnerCriticalSection

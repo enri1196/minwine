@@ -13,10 +13,14 @@ use nt_types::section::{self, file_map, sec};
 
 use crate::base::{self, CURRENT_PROCESS, IoStatusBlock, TRUE, bool_of, err};
 use crate::{imports, sync};
+use nt_types::{Ptr, SPtr};
 
 /// `HANDLE CreateFileMappingW(HANDLE, SECURITY_ATTRIBUTES*, DWORD, DWORD, DWORD, LPCWSTR)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateFileMappingW(file: u64, sa: u64, protect: u32, hi: u32, lo: u32, name: u64) -> u64 {
+pub extern "system" fn CreateFileMappingW(file: SPtr, sa: Ptr, protect: u32, hi: u32, lo: u32, name: Ptr) -> u64 {
+    let file = nt_types::wide_s(file);
+    let sa = nt_types::wide(sa);
+    let name = nt_types::wide(name);
     let protection = protect & !sec::KNOWN;
     let mut attributes = protect & sec::KNOWN;
     if attributes == 0 {
@@ -62,12 +66,18 @@ pub extern "system" fn CreateFileMappingW(file: u64, sa: u64, protect: u32, hi: 
 
 /// ANSI name conversion uses the same code page as other A wrappers.
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateFileMappingA(file: u64, sa: u64, protect: u32, hi: u32, lo: u32, name: u64) -> u64 {
-    sync::with_wide(name, |w| CreateFileMappingW(file, sa, protect, hi, lo, w))
+pub extern "system" fn CreateFileMappingA(file: SPtr, sa: Ptr, protect: u32, hi: u32, lo: u32, name: Ptr) -> u64 {
+    let file = nt_types::wide_s(file);
+    let sa = nt_types::wide(sa);
+    let name = nt_types::wide(name);
+    sync::with_wide(name, |w| {
+        CreateFileMappingW(nt_types::narrow(file), nt_types::narrow(sa), protect, hi, lo, nt_types::narrow(w))
+    })
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn OpenFileMappingW(access: u32, inherit: u32, name: u64) -> u64 {
+pub extern "system" fn OpenFileMappingW(access: u32, inherit: u32, name: Ptr) -> u64 {
+    let name = nt_types::wide(name);
     let access = if access == file_map::COPY { section::MAP_READ } else { access };
     let access =
         if access & file_map::EXECUTE != 0 { (access & !file_map::EXECUTE) | section::MAP_EXECUTE } else { access };
@@ -75,17 +85,21 @@ pub extern "system" fn OpenFileMappingW(access: u32, inherit: u32, name: u64) ->
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn OpenFileMappingA(access: u32, inherit: u32, name: u64) -> u64 {
+pub extern "system" fn OpenFileMappingA(access: u32, inherit: u32, name: Ptr) -> u64 {
+    let name = nt_types::wide(name);
     if name == 0 {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
     }
-    sync::with_wide(name, |w| OpenFileMappingW(access, inherit, w))
+    sync::with_wide(name, |w| OpenFileMappingW(access, inherit, nt_types::narrow(w)))
 }
 
 /// D173: WRITE wins over COPY; no data bits select a NOACCESS view.
 #[unsafe(no_mangle)]
-pub extern "system" fn MapViewOfFileEx(section: u64, access: u32, hi: u32, lo: u32, size: u64, address: u64) -> u64 {
+pub extern "system" fn MapViewOfFileEx(section: SPtr, access: u32, hi: u32, lo: u32, size: Ptr, address: Ptr) -> u64 {
+    let section = nt_types::wide_s(section);
+    let size = nt_types::wide(size);
+    let address = nt_types::wide(address);
     let protection = if access & file_map::WRITE != 0 {
         PAGE_READWRITE
     } else if access & file_map::COPY != 0 {
@@ -123,17 +137,22 @@ pub extern "system" fn MapViewOfFileEx(section: u64, access: u32, hi: u32, lo: u
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn MapViewOfFile(section: u64, access: u32, hi: u32, lo: u32, size: u64) -> u64 {
-    MapViewOfFileEx(section, access, hi, lo, size, 0)
+pub extern "system" fn MapViewOfFile(section: SPtr, access: u32, hi: u32, lo: u32, size: Ptr) -> u64 {
+    let section = nt_types::wide_s(section);
+    let size = nt_types::wide(size);
+    MapViewOfFileEx(nt_types::narrow(section), access, hi, lo, nt_types::narrow(size), 0)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn UnmapViewOfFile(address: u64) -> u32 {
+pub extern "system" fn UnmapViewOfFile(address: Ptr) -> u32 {
+    let address = nt_types::wide(address);
     bool_of(imports::NtUnmapViewOfSection(CURRENT_PROCESS, address))
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn FlushViewOfFile(address: u64, size: u64) -> u32 {
+pub extern "system" fn FlushViewOfFile(address: Ptr, size: Ptr) -> u32 {
+    let address = nt_types::wide(address);
+    let size = nt_types::wide(size);
     let (mut base, mut length, mut io) = (address, size, IoStatusBlock::default());
     let s = imports::NtFlushVirtualMemory(CURRENT_PROCESS, addr_of(&mut base), addr_of(&mut length), addr_of(&mut io));
     if s == NtStatus::NOT_MAPPED_DATA.to_raw() { TRUE } else { bool_of(s) }

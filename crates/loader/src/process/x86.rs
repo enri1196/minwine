@@ -123,6 +123,16 @@ pub const WOW_TEB_OFFSET32: usize = 0xFDC;
 /// The distance from a thread's TEB64 to its TEB32 (D1106).
 pub const TEB32_OFFSET: u32 = 0x2000;
 
+/// The distance from a thread's TEB64 to its thunk area, after the TEB32:
+/// where the host widens what a 32-bit call points at (D1114).
+pub const THUNK_OFFSET: u32 = 0x4000;
+
+/// The thunk area's size: the largest converted output fits (D1114).
+pub const THUNK_SIZE: u32 = 0x4_0000;
+
+/// A WoW64 thread's TEB block: TEB64, TEB32 and thunk area.
+pub const TEB_BLOCK_SIZE: usize = (THUNK_OFFSET + THUNK_SIZE) as usize;
+
 /// The TEB32 ([`Teb::ALLOC_SIZE`] bytes): the NT_TIB with the end of the
 /// SEH chain, the stack, `Self`, the client id, the PEB32, and the fields
 /// D1110 observed.
@@ -141,6 +151,30 @@ pub fn teb(info: &TebInfo32) -> Vec<u8> {
     put32(&mut b, WOW32_RESERVED, info.transition);
     put32(&mut b, WOW_TEB_OFFSET32, TEB32_OFFSET.wrapping_neg());
     b
+}
+
+/// What 32-bit code's environment has instead (D1110's native run): the
+/// processor seen through WoW64, and the Program Files folders of 32-bit
+/// programs. Applied over the whole environment, `--env` included, as
+/// Windows sets them for every 32-bit process.
+pub const WOW64_ENVIRONMENT: [(&str, &str); 4] = [
+    ("PROCESSOR_ARCHITECTURE", "x86"),
+    ("PROCESSOR_ARCHITEW6432", "AMD64"),
+    ("ProgramFiles", r"C:\Program Files (x86)"),
+    ("CommonProgramFiles", r"C:\Program Files (x86)\Common Files"),
+];
+
+/// `vars` (as `super::environment` gives them) with
+/// [`WOW64_ENVIRONMENT`] set, still sorted.
+pub fn environment32(mut vars: Vec<(String, String)>) -> Vec<(String, String)> {
+    for (k, v) in WOW64_ENVIRONMENT {
+        match vars.iter_mut().find(|(n, _)| n.eq_ignore_ascii_case(k)) {
+            Some(slot) => slot.1 = v.to_string(),
+            None => vars.push((k.to_string(), v.to_string())),
+        }
+    }
+    vars.sort_by_key(|(k, _)| k.to_ascii_uppercase());
+    vars
 }
 
 #[cfg(test)]

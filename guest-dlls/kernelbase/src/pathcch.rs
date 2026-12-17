@@ -3,12 +3,13 @@
 //! reads and writes the guest's buffers in place, and copies a path to the
 //! heap where the output is the input.
 
-use guest_common::ptr::{GuestPtr, write_u16, write_u64};
+use guest_common::ptr::{GuestPtr, write_ptr, write_u16};
 use shell::cch;
 use shell::hr;
 use shell::text::{Text, TextMut};
 
 use crate::imports::HeapBlock;
+use nt_types::Ptr;
 
 /// A guest string: UTF-16 (`wide`) or ANSI bytes, read and written by
 /// unit.
@@ -78,7 +79,9 @@ fn scratch(cch: usize) -> Option<HeapBlock> {
 
 /// `HRESULT PathCchSkipRoot(PCWSTR pszPath, PCWSTR *ppszRootEnd)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathCchSkipRoot(path: u64, end: u64) -> u32 {
+pub extern "system" fn PathCchSkipRoot(path: Ptr, end: Ptr) -> u32 {
+    let path = nt_types::wide(path);
+    let end = nt_types::wide(end);
     if path == 0 || end == 0 {
         return hr::E_INVALIDARG;
     }
@@ -88,11 +91,11 @@ pub extern "system" fn PathCchSkipRoot(path: u64, end: u64) -> u32 {
     }
     match cch::skip_root(&t) {
         Ok(e) => {
-            write_u64(end, path + 2 * e as u64);
+            write_ptr(end, path + 2 * e as u64);
             hr::S_OK
         }
         Err(h) => {
-            write_u64(end, 0);
+            write_ptr(end, 0);
             h
         }
     }
@@ -100,13 +103,16 @@ pub extern "system" fn PathCchSkipRoot(path: u64, end: u64) -> u32 {
 
 /// `BOOL PathCchIsRoot(PCWSTR pszPath)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathCchIsRoot(path: u64) -> u32 {
+pub extern "system" fn PathCchIsRoot(path: Ptr) -> u32 {
+    let path = nt_types::wide(path);
     (path != 0 && cch::is_root(&G::w(path))) as u32
 }
 
 /// `HRESULT PathCchAddBackslash(PWSTR pszPath, size_t cchPath)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathCchAddBackslash(path: u64, size: u64) -> u32 {
+pub extern "system" fn PathCchAddBackslash(path: Ptr, size: Ptr) -> u32 {
+    let path = nt_types::wide(path);
+    let size = nt_types::wide(size);
     if path == 0 {
         return hr::E_INVALIDARG;
     }
@@ -116,7 +122,11 @@ pub extern "system" fn PathCchAddBackslash(path: u64, size: u64) -> u32 {
 /// `HRESULT PathCchAddBackslashEx(PWSTR pszPath, size_t cchPath, PWSTR *ppszEnd,
 /// size_t *pcchRemaining)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathCchAddBackslashEx(path: u64, size: u64, end: u64, rem: u64) -> u32 {
+pub extern "system" fn PathCchAddBackslashEx(path: Ptr, size: Ptr, end: Ptr, rem: Ptr) -> u32 {
+    let path = nt_types::wide(path);
+    let size = nt_types::wide(size);
+    let end = nt_types::wide(end);
+    let rem = nt_types::wide(rem);
     if path == 0 {
         return hr::E_INVALIDARG;
     }
@@ -127,10 +137,10 @@ pub extern "system" fn PathCchAddBackslashEx(path: u64, size: u64, end: u64, rem
 fn ex_out(path: u64, h: u32, e: Option<usize>, r: usize, end: u64, rem: u64) -> u32 {
     if let Some(e) = e {
         if end != 0 {
-            write_u64(end, path + 2 * e as u64);
+            write_ptr(end, path + 2 * e as u64);
         }
         if rem != 0 {
-            write_u64(rem, r as u64);
+            write_ptr(rem, r as u64);
         }
     }
     h
@@ -138,7 +148,9 @@ fn ex_out(path: u64, h: u32, e: Option<usize>, r: usize, end: u64, rem: u64) -> 
 
 /// `HRESULT PathCchRemoveBackslash(PWSTR pszPath, size_t cchPath)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathCchRemoveBackslash(path: u64, size: u64) -> u32 {
+pub extern "system" fn PathCchRemoveBackslash(path: Ptr, size: Ptr) -> u32 {
+    let path = nt_types::wide(path);
+    let size = nt_types::wide(size);
     if path == 0 {
         return hr::E_INVALIDARG;
     }
@@ -148,7 +160,11 @@ pub extern "system" fn PathCchRemoveBackslash(path: u64, size: u64) -> u32 {
 /// `HRESULT PathCchRemoveBackslashEx(PWSTR pszPath, size_t cchPath, PWSTR *ppszEnd,
 /// size_t *pcchRemaining)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathCchRemoveBackslashEx(path: u64, size: u64, end: u64, rem: u64) -> u32 {
+pub extern "system" fn PathCchRemoveBackslashEx(path: Ptr, size: Ptr, end: Ptr, rem: Ptr) -> u32 {
+    let path = nt_types::wide(path);
+    let size = nt_types::wide(size);
+    let end = nt_types::wide(end);
+    let rem = nt_types::wide(rem);
     if path == 0 {
         return hr::E_INVALIDARG;
     }
@@ -158,21 +174,27 @@ pub extern "system" fn PathCchRemoveBackslashEx(path: u64, size: u64, end: u64, 
 
 /// `HRESULT PathCchFindExtension(PCWSTR pszPath, size_t cchPath, PCWSTR *ppszExt)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathCchFindExtension(path: u64, size: u64, ext: u64) -> u32 {
+pub extern "system" fn PathCchFindExtension(path: Ptr, size: Ptr, ext: Ptr) -> u32 {
+    let path = nt_types::wide(path);
+    let size = nt_types::wide(size);
+    let ext = nt_types::wide(ext);
     if path == 0 || ext == 0 {
         if ext != 0 {
-            write_u64(ext, 0);
+            write_ptr(ext, 0);
         }
         return hr::E_INVALIDARG;
     }
     let (h, e) = cch::find_extension(&G::w(path), size as usize);
-    write_u64(ext, e.map_or(0, |e| path + 2 * e as u64));
+    write_ptr(ext, e.map_or(0, |e| path + 2 * e as u64));
     h
 }
 
 /// `HRESULT PathCchAddExtension(PWSTR pszPath, size_t cchPath, PCWSTR pszExt)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathCchAddExtension(path: u64, size: u64, ext: u64) -> u32 {
+pub extern "system" fn PathCchAddExtension(path: Ptr, size: Ptr, ext: Ptr) -> u32 {
+    let path = nt_types::wide(path);
+    let size = nt_types::wide(size);
+    let ext = nt_types::wide(ext);
     if path == 0 || ext == 0 {
         return hr::E_INVALIDARG;
     }
@@ -181,7 +203,10 @@ pub extern "system" fn PathCchAddExtension(path: u64, size: u64, ext: u64) -> u3
 
 /// `HRESULT PathCchRenameExtension(PWSTR pszPath, size_t cchPath, PCWSTR pszExt)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathCchRenameExtension(path: u64, size: u64, ext: u64) -> u32 {
+pub extern "system" fn PathCchRenameExtension(path: Ptr, size: Ptr, ext: Ptr) -> u32 {
+    let path = nt_types::wide(path);
+    let size = nt_types::wide(size);
+    let ext = nt_types::wide(ext);
     if path == 0 || ext == 0 {
         return hr::E_INVALIDARG;
     }
@@ -190,7 +215,9 @@ pub extern "system" fn PathCchRenameExtension(path: u64, size: u64, ext: u64) ->
 
 /// `HRESULT PathCchRemoveExtension(PWSTR pszPath, size_t cchPath)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathCchRemoveExtension(path: u64, size: u64) -> u32 {
+pub extern "system" fn PathCchRemoveExtension(path: Ptr, size: Ptr) -> u32 {
+    let path = nt_types::wide(path);
+    let size = nt_types::wide(size);
     if path == 0 {
         return hr::E_INVALIDARG;
     }
@@ -199,7 +226,9 @@ pub extern "system" fn PathCchRemoveExtension(path: u64, size: u64) -> u32 {
 
 /// `HRESULT PathCchRemoveFileSpec(PWSTR pszPath, size_t cchPath)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathCchRemoveFileSpec(path: u64, size: u64) -> u32 {
+pub extern "system" fn PathCchRemoveFileSpec(path: Ptr, size: Ptr) -> u32 {
+    let path = nt_types::wide(path);
+    let size = nt_types::wide(size);
     if path == 0 {
         return hr::E_INVALIDARG;
     }
@@ -208,7 +237,9 @@ pub extern "system" fn PathCchRemoveFileSpec(path: u64, size: u64) -> u32 {
 
 /// `HRESULT PathCchStripPrefix(PWSTR pszPath, size_t cchPath)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathCchStripPrefix(path: u64, size: u64) -> u32 {
+pub extern "system" fn PathCchStripPrefix(path: Ptr, size: Ptr) -> u32 {
+    let path = nt_types::wide(path);
+    let size = nt_types::wide(size);
     if path == 0 {
         return hr::E_INVALIDARG;
     }
@@ -217,7 +248,9 @@ pub extern "system" fn PathCchStripPrefix(path: u64, size: u64) -> u32 {
 
 /// `HRESULT PathCchStripToRoot(PWSTR pszPath, size_t cchPath)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathCchStripToRoot(path: u64, size: u64) -> u32 {
+pub extern "system" fn PathCchStripToRoot(path: Ptr, size: Ptr) -> u32 {
+    let path = nt_types::wide(path);
+    let size = nt_types::wide(size);
     if path == 0 {
         return hr::E_INVALIDARG;
     }
@@ -226,14 +259,20 @@ pub extern "system" fn PathCchStripToRoot(path: u64, size: u64) -> u32 {
 
 /// `HRESULT PathCchCanonicalize(PWSTR pszPathOut, size_t cchPathOut, PCWSTR pszPathIn)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathCchCanonicalize(out: u64, size: u64, src: u64) -> u32 {
+pub extern "system" fn PathCchCanonicalize(out: Ptr, size: Ptr, src: Ptr) -> u32 {
+    let out = nt_types::wide(out);
+    let size = nt_types::wide(size);
+    let src = nt_types::wide(src);
     canonicalize(out, size, src, None)
 }
 
 /// `HRESULT PathCchCanonicalizeEx(PWSTR pszPathOut, size_t cchPathOut, PCWSTR pszPathIn,
 /// ULONG dwFlags)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathCchCanonicalizeEx(out: u64, size: u64, src: u64, flags: u32) -> u32 {
+pub extern "system" fn PathCchCanonicalizeEx(out: Ptr, size: Ptr, src: Ptr, flags: u32) -> u32 {
+    let out = nt_types::wide(out);
+    let size = nt_types::wide(size);
+    let src = nt_types::wide(src);
     canonicalize(out, size, src, Some(flags))
 }
 
@@ -255,14 +294,22 @@ fn canonicalize(out: u64, size: u64, src: u64, flags: Option<u32>) -> u32 {
 /// `HRESULT PathCchCombine(PWSTR pszPathOut, size_t cchPathOut, PCWSTR pszPathIn,
 /// PCWSTR pszMore)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathCchCombine(out: u64, size: u64, a: u64, b: u64) -> u32 {
-    PathCchCombineEx(out, size, a, b, 0)
+pub extern "system" fn PathCchCombine(out: Ptr, size: Ptr, a: Ptr, b: Ptr) -> u32 {
+    let out = nt_types::wide(out);
+    let size = nt_types::wide(size);
+    let a = nt_types::wide(a);
+    let b = nt_types::wide(b);
+    PathCchCombineEx(nt_types::narrow(out), nt_types::narrow(size), nt_types::narrow(a), nt_types::narrow(b), 0)
 }
 
 /// `HRESULT PathCchCombineEx(PWSTR pszPathOut, size_t cchPathOut, PCWSTR pszPathIn,
 /// PCWSTR pszMore, ULONG dwFlags)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathCchCombineEx(out: u64, size: u64, a: u64, b: u64, flags: u32) -> u32 {
+pub extern "system" fn PathCchCombineEx(out: Ptr, size: Ptr, a: Ptr, b: Ptr, flags: u32) -> u32 {
+    let out = nt_types::wide(out);
+    let size = nt_types::wide(size);
+    let a = nt_types::wide(a);
+    let b = nt_types::wide(b);
     if out == 0 {
         return hr::E_INVALIDARG;
     }
@@ -284,13 +331,19 @@ pub extern "system" fn PathCchCombineEx(out: u64, size: u64, a: u64, b: u64, fla
 
 /// `HRESULT PathCchAppend(PWSTR pszPath, size_t cchPath, PCWSTR pszMore)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathCchAppend(path: u64, size: u64, more: u64) -> u32 {
-    PathCchAppendEx(path, size, more, 0)
+pub extern "system" fn PathCchAppend(path: Ptr, size: Ptr, more: Ptr) -> u32 {
+    let path = nt_types::wide(path);
+    let size = nt_types::wide(size);
+    let more = nt_types::wide(more);
+    PathCchAppendEx(nt_types::narrow(path), nt_types::narrow(size), nt_types::narrow(more), 0)
 }
 
 /// `HRESULT PathCchAppendEx(PWSTR pszPath, size_t cchPath, PCWSTR pszMore, ULONG dwFlags)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PathCchAppendEx(path: u64, size: u64, more: u64, flags: u32) -> u32 {
+pub extern "system" fn PathCchAppendEx(path: Ptr, size: Ptr, more: Ptr, flags: u32) -> u32 {
+    let path = nt_types::wide(path);
+    let size = nt_types::wide(size);
+    let more = nt_types::wide(more);
     if path == 0 {
         return hr::E_INVALIDARG;
     }

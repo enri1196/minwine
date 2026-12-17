@@ -90,3 +90,19 @@ fn the_teb32_has_the_fields_d942_observed() {
     assert_eq!(rd32(&b, 0xFDC) as i32, -0x2000);
     assert_eq!(rd32(&b, 0xC4), Teb::DEFAULT_LOCALE);
 }
+
+#[test]
+fn environment32_is_what_32_bit_code_sees() {
+    let base = crate::process::environment(4, &[("ProgramFiles".into(), r"D:\X".into())]).unwrap();
+    let v = super::environment32(base);
+    let get = |k: &str| v.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+    assert_eq!(get("PROCESSOR_ARCHITECTURE"), Some("x86"));
+    assert_eq!(get("PROCESSOR_ARCHITEW6432"), Some("AMD64"));
+    assert_eq!(get("ProgramFiles"), Some(r"C:\Program Files (x86)"));
+    assert_eq!(get("ProgramW6432"), Some(r"C:\Program Files"));
+    assert_eq!(get("CommonProgramFiles"), Some(r"C:\Program Files (x86)\Common Files"));
+    assert_eq!(get("CommonProgramW6432"), Some(r"C:\Program Files\Common Files"));
+    let mut sorted = v.clone();
+    sorted.sort_by_key(|(k, _)| k.to_ascii_uppercase());
+    assert_eq!(v, sorted);
+}

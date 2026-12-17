@@ -196,6 +196,7 @@ fn create(
         return Err(NtStatus::INVALID_PARAMETER);
     }
     let view32 = view_of(access)?;
+    let view64 = access & acc::WOW64_64KEY != 0;
     let granted = nt_types::registry::grant(access)?;
     let root = root_of(b, &object)?;
     let name = object.name.unwrap_or_default();
@@ -203,7 +204,7 @@ fn create(
     let found = match b.registry.device_at(root.as_deref(), &name) {
         // A device key exists already (D825).
         Some(i) => Found::Node { node: Node::Device(i), logical: None },
-        None => b.registry.resolve(root.as_deref(), &name, open_link, view32)?,
+        None => b.registry.resolve(root.as_deref(), &name, open_link, view32, view64)?,
     };
     let (node, logical, disp) = match found {
         Found::Node { node, logical } => {
@@ -234,7 +235,7 @@ fn create(
             (Node::Key(h, id), logical, d)
         }
     };
-    let k = KeyObject::new(node, view32 || root.as_ref().is_some_and(|r| r.view32), logical);
+    let k = KeyObject::new(node, view32 || (!view64 && root.as_ref().is_some_and(|r| r.view32)), logical);
     let handle = insert(b, k, granted, object.attributes)?;
     let extra = disp_out.map(|p| vec![Output::u32(p, disp)]).unwrap_or_default();
     Ok(NtReply::Handle { status: NtStatus::SUCCESS, handle, handle_out, extra })
@@ -251,13 +252,14 @@ fn open(
         return Err(NtStatus::INVALID_PARAMETER_4);
     }
     let view32 = view_of(access)?;
+    let view64 = access & acc::WOW64_64KEY != 0;
     let granted = nt_types::registry::grant(access)?;
     let root = root_of(b, &object)?;
     let name = object.name.unwrap_or_default();
     let (node, logical) = match b.registry.device_at(root.as_deref(), &name) {
         Some(i) => (Node::Device(i), None),
         None => {
-            let found = b.registry.resolve(root.as_deref(), &name, options & opt::OPEN_LINK != 0, view32)?;
+            let found = b.registry.resolve(root.as_deref(), &name, options & opt::OPEN_LINK != 0, view32, view64)?;
             let Found::Node { node, logical } = found else { return Err(NtStatus::OBJECT_NAME_NOT_FOUND) };
             (node, logical)
         }
@@ -265,7 +267,7 @@ fn open(
     if let Node::Key(h, id) = node {
         alive(&mut b.registry, h, id)?;
     }
-    let k = KeyObject::new(node, view32 || root.as_ref().is_some_and(|r| r.view32), logical);
+    let k = KeyObject::new(node, view32 || (!view64 && root.as_ref().is_some_and(|r| r.view32)), logical);
     let handle = insert(b, k, granted, object.attributes)?;
     Ok(NtReply::Handle { status: NtStatus::SUCCESS, handle, handle_out, extra: Vec::new() })
 }
@@ -284,14 +286,14 @@ fn subkey_view(r: &mut Registry, k: &KeyObject, index: u32) -> Result<info::KeyV
             }
             let mounts = mounts_below(r, k.node);
             let name = mounts.get(i - n).ok_or(NtStatus::NO_MORE_ENTRIES)?.clone();
-            let node = r.resolve(Some(k), &name, false, false)?;
+            let node = r.resolve(Some(k), &name, false, false, false)?;
             let Found::Node { node, .. } = node else { return Err(NtStatus::NO_MORE_ENTRIES) };
             view(r, &KeyObject::new(node, false, None))
         }
         _ => {
             let children = virtual_children(r, k.node)?;
             let name = children.get(index as usize).ok_or(NtStatus::NO_MORE_ENTRIES)?.clone();
-            let Found::Node { node, .. } = r.resolve(Some(k), &name, false, false)? else {
+            let Found::Node { node, .. } = r.resolve(Some(k), &name, false, false, false)? else {
                 return Err(NtStatus::NO_MORE_ENTRIES);
             };
             view(r, &KeyObject::new(node, false, None))
@@ -653,7 +655,7 @@ fn arm(
         Some(oa) => {
             let root = root_of(b, &oa)?;
             let Found::Node { node, .. } =
-                b.registry.resolve(root.as_deref(), &oa.name.unwrap_or_default(), false, false)?
+                b.registry.resolve(root.as_deref(), &oa.name.unwrap_or_default(), false, false, false)?
             else {
                 return Err(NtStatus::OBJECT_NAME_NOT_FOUND);
             };

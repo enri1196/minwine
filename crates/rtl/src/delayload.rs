@@ -120,15 +120,15 @@ impl Info {
     pub fn delayload_info(&self) -> DelayloadInfo {
         DelayloadInfo {
             size: size_of::<DelayloadInfo>() as u32,
-            delayload_descriptor: self.descriptor,
-            thunk_address: self.thunk,
-            target_dll_name: self.dll_name,
+            delayload_descriptor: nt_types::narrow(self.descriptor),
+            thunk_address: nt_types::narrow(self.thunk),
+            target_dll_name: nt_types::narrow(self.dll_name),
             target_api_descriptor: DelayloadProcDescriptor {
                 import_described_by_name: u32::from(matches!(self.import, Import::Name(_))),
-                description: self.import.proc_arg(),
+                description: nt_types::narrow(self.import.proc_arg()),
                 ..DelayloadProcDescriptor::default()
             },
-            target_module_base: self.module,
+            target_module_base: nt_types::narrow(self.module),
             last_error: self.last_error,
             ..DelayloadInfo::default()
         }

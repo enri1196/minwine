@@ -20,6 +20,7 @@ use rtl::uilang::{self, Form};
 
 use crate::base::{FALSE, TRUE, err, fail, nt_error, set_error};
 use crate::imports;
+use nt_types::{Ptr, SPtr};
 
 /// `MUI_*` flags (`winnls.h`).
 const MUI_LANGUAGE_ID: u32 = uilang::MUI_LANGUAGE_ID;
@@ -105,7 +106,10 @@ fn capacity(buf: u64, cch: u64) -> u32 {
 /// `BOOL GetThreadPreferredUILanguages(DWORD dwFlags, PULONG
 /// pulNumLanguages, PZZWSTR pwszLanguagesBuffer, PULONG pcchLanguagesBuffer)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetThreadPreferredUILanguages(flags: u32, num: u64, buf: u64, cch: u64) -> u32 {
+pub extern "system" fn GetThreadPreferredUILanguages(flags: u32, num: Ptr, buf: Ptr, cch: Ptr) -> u32 {
+    let num = nt_types::wide(num);
+    let buf = nt_types::wide(buf);
+    let cch = nt_types::wide(cch);
     if num == 0 || cch == 0 {
         return fail(err::INVALID_PARAMETER);
     }
@@ -124,7 +128,10 @@ pub extern "system" fn GetThreadPreferredUILanguages(flags: u32, num: u64, buf: 
 /// `BOOL GetProcessPreferredUILanguages(DWORD dwFlags, PULONG
 /// pulNumLanguages, PZZWSTR pwszLanguagesBuffer, PULONG pcchLanguagesBuffer)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessPreferredUILanguages(flags: u32, num: u64, buf: u64, cch: u64) -> u32 {
+pub extern "system" fn GetProcessPreferredUILanguages(flags: u32, num: Ptr, buf: Ptr, cch: Ptr) -> u32 {
+    let num = nt_types::wide(num);
+    let buf = nt_types::wide(buf);
+    let cch = nt_types::wide(cch);
     if num == 0 || cch == 0 {
         return fail(err::INVALID_PARAMETER);
     }
@@ -159,14 +166,20 @@ fn user_or_system(system: bool, flags: u32, num: u64, buf: u64, cch: u64) -> u32
 /// `BOOL GetUserPreferredUILanguages(DWORD dwFlags, PULONG
 /// pulNumLanguages, PZZWSTR pwszLanguagesBuffer, PULONG pcchLanguagesBuffer)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetUserPreferredUILanguages(flags: u32, num: u64, buf: u64, cch: u64) -> u32 {
+pub extern "system" fn GetUserPreferredUILanguages(flags: u32, num: Ptr, buf: Ptr, cch: Ptr) -> u32 {
+    let num = nt_types::wide(num);
+    let buf = nt_types::wide(buf);
+    let cch = nt_types::wide(cch);
     user_or_system(false, flags, num, buf, cch)
 }
 
 /// `BOOL GetSystemPreferredUILanguages(DWORD dwFlags, PULONG
 /// pulNumLanguages, PZZWSTR pwszLanguagesBuffer, PULONG pcchLanguagesBuffer)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetSystemPreferredUILanguages(flags: u32, num: u64, buf: u64, cch: u64) -> u32 {
+pub extern "system" fn GetSystemPreferredUILanguages(flags: u32, num: Ptr, buf: Ptr, cch: Ptr) -> u32 {
+    let num = nt_types::wide(num);
+    let buf = nt_types::wide(buf);
+    let cch = nt_types::wide(cch);
     user_or_system(true, flags, num, buf, cch)
 }
 
@@ -175,27 +188,35 @@ pub extern "system" fn GetSystemPreferredUILanguages(flags: u32, num: u64, buf: 
 /// `BOOL SetThreadPreferredUILanguages(DWORD dwFlags, PCZZWSTR
 /// pwszLanguagesBuffer, PULONG pulNumLanguages)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetThreadPreferredUILanguages(flags: u32, list: u64, num: u64) -> u32 {
+pub extern "system" fn SetThreadPreferredUILanguages(flags: u32, list: Ptr, num: Ptr) -> u32 {
+    let list = nt_types::wide(list);
+    let num = nt_types::wide(num);
     crate::base::bool_of(imports::RtlSetThreadPreferredUILanguages(flags, list, num))
 }
 
 /// `BOOL SetThreadPreferredUILanguages2(ULONG flags, PCZZWSTR languages,
 /// PULONG numLanguagesSet, PHSAVEDUILANGUAGES snapshot)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetThreadPreferredUILanguages2(flags: u32, list: u64, num: u64, snapshot: u64) -> u32 {
+pub extern "system" fn SetThreadPreferredUILanguages2(flags: u32, list: Ptr, num: Ptr, snapshot: Ptr) -> u32 {
+    let list = nt_types::wide(list);
+    let num = nt_types::wide(num);
+    let snapshot = nt_types::wide(snapshot);
     crate::base::bool_of(imports::RtlSetThreadPreferredUILanguages2(flags, list, num, snapshot))
 }
 
 /// `void RestoreThreadPreferredUILanguages(const HSAVEDUILANGUAGES snapshot)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RestoreThreadPreferredUILanguages(snapshot: u64) {
+pub extern "system" fn RestoreThreadPreferredUILanguages(snapshot: Ptr) {
+    let snapshot = nt_types::wide(snapshot);
     imports::RtlRestoreThreadPreferredUILanguages(snapshot);
 }
 
 /// `BOOL SetProcessPreferredUILanguages(DWORD dwFlags, PCZZWSTR
 /// pwszLanguagesBuffer, PULONG pulNumLanguages)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetProcessPreferredUILanguages(flags: u32, list: u64, num: u64) -> u32 {
+pub extern "system" fn SetProcessPreferredUILanguages(flags: u32, list: Ptr, num: Ptr) -> u32 {
+    let list = nt_types::wide(list);
+    let num = nt_types::wide(num);
     crate::base::bool_of(imports::RtlSetProcessPreferredUILanguages(flags, list, num))
 }
 
@@ -206,7 +227,11 @@ pub extern "system" fn SetProcessPreferredUILanguages(flags: u32, list: u64, num
 /// flags other than one form are ERROR_INVALID_PARAMETER with nothing
 /// written (r1 `0xc`, `0x10`, `0x1008`).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetUILanguageInfo(flags: u32, langs: u64, fallback: u64, cch: u64, attrs: u64) -> u32 {
+pub extern "system" fn GetUILanguageInfo(flags: u32, langs: Ptr, fallback: Ptr, cch: Ptr, attrs: Ptr) -> u32 {
+    let langs = nt_types::wide(langs);
+    let fallback = nt_types::wide(fallback);
+    let cch = nt_types::wide(cch);
+    let attrs = nt_types::wide(attrs);
     if !matches!(flags, 0 | MUI_LANGUAGE_ID | MUI_LANGUAGE_NAME) || cch == 0 {
         return fail(err::INVALID_PARAMETER);
     }
@@ -231,7 +256,9 @@ const ENUM_UI_FLAGS: u32 = 0x7C;
 /// dwFlags, LONG_PTR lParam)`: the installed language, by name with
 /// `MUI_LANGUAGE_NAME`, else as four hex digits (r1 `info-EnumUILanguages*`).
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumUILanguagesW(proc_: u64, flags: u32, lparam: u64) -> u32 {
+pub extern "system" fn EnumUILanguagesW(proc_: Ptr, flags: u32, lparam: SPtr) -> u32 {
+    let proc_ = nt_types::wide(proc_);
+    let lparam = nt_types::wide_s(lparam);
     if proc_ == 0 {
         return fail(err::INVALID_PARAMETER);
     }
@@ -264,7 +291,9 @@ pub extern "system" fn IsValidLanguageGroup(group: u32, flags: u32) -> u32 {
 /// than 0 ERROR_INVALID_FLAGS (r1). minwine's one locale, English (United
 /// States) (D107), is the only one, in group 1.
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumLanguageGroupLocalesW(proc_: u64, group: u32, flags: u32, lparam: u64) -> u32 {
+pub extern "system" fn EnumLanguageGroupLocalesW(proc_: Ptr, group: u32, flags: u32, lparam: SPtr) -> u32 {
+    let proc_ = nt_types::wide(proc_);
+    let lparam = nt_types::wide_s(lparam);
     if proc_ == 0 || !known_group(group) {
         return fail(err::INVALID_PARAMETER);
     }
@@ -282,7 +311,8 @@ pub extern "system" fn EnumLanguageGroupLocalesW(proc_: u64, group: u32, flags: 
 /// as much of the name as fits with its NUL; its length. A buffer of one
 /// unit gets nothing (r1 `-1`: `r=0 data=[]`).
 #[unsafe(no_mangle)]
-pub extern "system" fn VerLanguageNameW(lang: u32, buf: u64, cch: u32) -> u32 {
+pub extern "system" fn VerLanguageNameW(lang: u32, buf: Ptr, cch: u32) -> u32 {
+    let buf = nt_types::wide(buf);
     let name = uilang::display_name(if lang > 0xFFFF { 0 } else { lang as u16 });
     if buf == 0 || cch <= 1 {
         return 0;
@@ -299,7 +329,8 @@ pub extern "system" fn VerLanguageNameW(lang: u32, buf: u64, cch: u32) -> u32 {
 /// the W form, but a buffer of one byte gets its NUL (r1 `-1`:
 /// `data=[\0]`).
 #[unsafe(no_mangle)]
-pub extern "system" fn VerLanguageNameA(lang: u32, buf: u64, cch: u32) -> u32 {
+pub extern "system" fn VerLanguageNameA(lang: u32, buf: Ptr, cch: u32) -> u32 {
+    let buf = nt_types::wide(buf);
     let name = uilang::display_name(if lang > 0xFFFF { 0 } else { lang as u16 });
     if buf == 0 || cch == 0 {
         return 0;

@@ -14,6 +14,7 @@ use nt_types::NtStatus;
 use nt_types::abi::{BuffPtr, ObjectAttributes, SecurityAttributes, UnicodeString};
 
 use crate::imports::{self, HeapBlock};
+use nt_types::{Ptr, SPtr};
 
 /// `JOB_OBJECT_ALL_ACCESS`, `OBJ_INHERIT`, `OBJ_OPENIF`.
 const JOB_OBJECT_ALL_ACCESS: u32 = 0x001F_001F;
@@ -100,7 +101,9 @@ fn bool_of(status: u32) -> u32 {
 /// creations do). The security descriptor is not read (D543: no object
 /// security).
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateJobObjectW(sa: u64, name: u64) -> u64 {
+pub extern "system" fn CreateJobObjectW(sa: Ptr, name: Ptr) -> u64 {
+    let sa = nt_types::wide(sa);
+    let name = nt_types::wide(name);
     let mut n = match ObjectName::new(name) {
         Ok(n) => n,
         Err(e) => {
@@ -135,8 +138,10 @@ pub extern "system" fn CreateJobObjectW(sa: u64, name: u64) -> u64 {
 /// `HANDLE CreateJobObjectA(LPSECURITY_ATTRIBUTES lpJobAttributes, LPCSTR
 /// lpName)`: the name in the ANSI code page, then the W form.
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateJobObjectA(sa: u64, name: u64) -> u64 {
-    crate::with_wide(name, |w| CreateJobObjectW(sa, w))
+pub extern "system" fn CreateJobObjectA(sa: Ptr, name: Ptr) -> u64 {
+    let sa = nt_types::wide(sa);
+    let name = nt_types::wide(name);
+    crate::with_wide(name, |w| CreateJobObjectW(nt_types::narrow(sa), nt_types::narrow(w)))
 }
 
 /// `HANDLE OpenJobObjectW(DWORD dwDesiredAccess, BOOL bInheritHandle,
@@ -144,7 +149,8 @@ pub extern "system" fn CreateJobObjectA(sa: u64, name: u64) -> u64 {
 /// `ERROR_INVALID_PARAMETER` and an empty name `ERROR_INVALID_NAME`, as for
 /// kernelbase's other `Open*` functions (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn OpenJobObjectW(access: u32, inherit_handle: u32, name: u64) -> u64 {
+pub extern "system" fn OpenJobObjectW(access: u32, inherit_handle: u32, name: Ptr) -> u64 {
+    let name = nt_types::wide(name);
     if name == 0 {
         imports::SetLastError(ERROR_INVALID_PARAMETER);
         return 0;
@@ -174,15 +180,18 @@ pub extern "system" fn OpenJobObjectW(access: u32, inherit_handle: u32, name: u6
 /// `HANDLE OpenJobObjectA(DWORD dwDesiredAccess, BOOL bInheritHandle,
 /// LPCSTR lpName)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn OpenJobObjectA(access: u32, inherit_handle: u32, name: u64) -> u64 {
-    crate::with_wide(name, |w| OpenJobObjectW(access, inherit_handle, w))
+pub extern "system" fn OpenJobObjectA(access: u32, inherit_handle: u32, name: Ptr) -> u64 {
+    let name = nt_types::wide(name);
+    crate::with_wide(name, |w| OpenJobObjectW(access, inherit_handle, nt_types::narrow(w)))
 }
 
 /// `BOOL AssignProcessToJobObject(HANDLE hJob, HANDLE hProcess)` (Learn:
 /// `JOB_OBJECT_ASSIGN_PROCESS` on the job, `PROCESS_SET_QUOTA` and
 /// `PROCESS_TERMINATE` on the process).
 #[unsafe(no_mangle)]
-pub extern "system" fn AssignProcessToJobObject(job: u64, process: u64) -> u32 {
+pub extern "system" fn AssignProcessToJobObject(job: SPtr, process: SPtr) -> u32 {
+    let job = nt_types::wide_s(job);
+    let process = nt_types::wide_s(process);
     bool_of(imports::NtAssignProcessToJobObject(job, process))
 }
 
@@ -191,7 +200,9 @@ pub extern "system" fn AssignProcessToJobObject(job: u64, process: u64) -> u32 {
 /// cbJobObjectInformationLength)`: the basic and extended limits; other
 /// classes fail (`limit job-classes`).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetInformationJobObject(job: u64, class: u32, info: u64, length: u32) -> u32 {
+pub extern "system" fn SetInformationJobObject(job: SPtr, class: u32, info: Ptr, length: u32) -> u32 {
+    let job = nt_types::wide_s(job);
+    let info = nt_types::wide(info);
     bool_of(imports::NtSetInformationJobObject(job, class, info, length))
 }
 
@@ -202,6 +213,9 @@ pub extern "system" fn SetInformationJobObject(job: u64, class: u32, info: u64, 
 /// of the job this process is in; NULL with no job stays
 /// `ERROR_INVALID_HANDLE` (D738's answer, inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn QueryInformationJobObject(job: u64, class: u32, info: u64, length: u32, ret: u64) -> u32 {
+pub extern "system" fn QueryInformationJobObject(job: SPtr, class: u32, info: Ptr, length: u32, ret: Ptr) -> u32 {
+    let job = nt_types::wide_s(job);
+    let info = nt_types::wide(info);
+    let ret = nt_types::wide(ret);
     bool_of(imports::NtQueryInformationJobObject(job, class, info, length, ret))
 }

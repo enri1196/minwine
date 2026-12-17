@@ -14,6 +14,7 @@ use nt_types::abi::{ContextChunk, ContextEx};
 use rtl::unwind::Context;
 
 use crate::ptr::{self, GuestPtr, write_u32, write_u64};
+use nt_types::Ptr;
 
 /// `XSTATE_MASK_LEGACY`: x87 and SSE.
 pub const LEGACY_FEATURES: u64 = 3;
@@ -55,13 +56,15 @@ pub extern "system" fn RtlGetEnabledExtendedFeatures(mask: u64) -> u64 {
 
 /// `NTSTATUS RtlGetExtendedContextLength2(ULONG ContextFlags, PULONG ContextLength, ULONG64 XStateCompactionMask)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetExtendedContextLength2(flags: u32, length: u64, _mask: u64) -> u32 {
+pub extern "system" fn RtlGetExtendedContextLength2(flags: u32, length: Ptr, _mask: u64) -> u32 {
+    let length = nt_types::wide(length);
     status(check(flags).map(|()| write_u32(length, CONTEXT_SIZE + CONTEXT_EX_SIZE + ALIGNMENT_SLACK)))
 }
 
 /// `NTSTATUS RtlGetExtendedContextLength(ULONG ContextFlags, PULONG ContextLength)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetExtendedContextLength(flags: u32, length: u64) -> u32 {
+pub extern "system" fn RtlGetExtendedContextLength(flags: u32, length: Ptr) -> u32 {
+    let length = nt_types::wide(length);
     RtlGetExtendedContextLength2(flags, length, u64::MAX)
 }
 
@@ -69,7 +72,9 @@ pub extern "system" fn RtlGetExtendedContextLength(flags: u32, length: u64) -> u
 /// ULONG64 XStateCompactionMask)`: the `CONTEXT` at the first 16-byte
 /// boundary of the buffer, its `CONTEXT_EX` right after it.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInitializeExtendedContext2(buffer: u64, flags: u32, context_ex: u64, _mask: u64) -> u32 {
+pub extern "system" fn RtlInitializeExtendedContext2(buffer: Ptr, flags: u32, context_ex: Ptr, _mask: u64) -> u32 {
+    let buffer = nt_types::wide(buffer);
+    let context_ex = nt_types::wide(context_ex);
     if let Err(s) = check(flags) {
         return s.to_raw();
     }
@@ -87,13 +92,17 @@ pub extern "system" fn RtlInitializeExtendedContext2(buffer: u64, flags: u32, co
 
 /// `NTSTATUS RtlInitializeExtendedContext(PVOID Context, ULONG ContextFlags, PCONTEXT_EX *ContextEx)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInitializeExtendedContext(buffer: u64, flags: u32, context_ex: u64) -> u32 {
+pub extern "system" fn RtlInitializeExtendedContext(buffer: Ptr, flags: u32, context_ex: Ptr) -> u32 {
+    let buffer = nt_types::wide(buffer);
+    let context_ex = nt_types::wide(context_ex);
     RtlInitializeExtendedContext2(buffer, flags, context_ex, u64::MAX)
 }
 
 /// `PCONTEXT RtlLocateLegacyContext(PCONTEXT_EX ContextEx, PULONG Length)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlLocateLegacyContext(context_ex: u64, length: u64) -> u64 {
+pub extern "system" fn RtlLocateLegacyContext(context_ex: Ptr, length: Ptr) -> u64 {
+    let context_ex = nt_types::wide(context_ex);
+    let length = nt_types::wide(length);
     let legacy = field!(GuestPtr::<ContextEx>::new(context_ex), ContextEx.legacy);
     if length != 0 {
         write_u32(length, field!(legacy, ContextChunk.length).read());
@@ -111,27 +120,34 @@ pub extern "system" fn RtlLocateExtendedFeature2(_context_ex: u64, _id: u32, _co
 
 /// `PVOID RtlLocateExtendedFeature(PCONTEXT_EX ContextEx, ULONG FeatureId, PULONG Length)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlLocateExtendedFeature(context_ex: u64, id: u32, length: u64) -> u64 {
+pub extern "system" fn RtlLocateExtendedFeature(context_ex: Ptr, id: u32, length: Ptr) -> u64 {
+    let context_ex = nt_types::wide(context_ex);
+    let length = nt_types::wide(length);
     RtlLocateExtendedFeature2(context_ex, id, 0, length)
 }
 
 /// `ULONG64 RtlGetExtendedFeaturesMask(PCONTEXT_EX ContextEx)`: the
 /// XSAVE features present beyond the legacy ones: none.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetExtendedFeaturesMask(_context_ex: u64) -> u64 {
+pub extern "system" fn RtlGetExtendedFeaturesMask(_context_ex: Ptr) -> u64 {
+    let _context_ex = nt_types::wide(_context_ex);
     0
 }
 
 /// `VOID RtlSetExtendedFeaturesMask(PCONTEXT_EX ContextEx, ULONG64 FeatureMask)`:
 /// without an XSAVE area there is nothing to mark.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetExtendedFeaturesMask(_context_ex: u64, _mask: u64) {}
+pub extern "system" fn RtlSetExtendedFeaturesMask(_context_ex: Ptr, _mask: u64) {
+    let _context_ex = nt_types::wide(_context_ex);
+}
 
 /// `NTSTATUS RtlCopyContext(PCONTEXT Destination, DWORD ContextFlags, PCONTEXT Source)`:
 /// the parts both `ContextFlags` and the source's flags select; the
 /// destination's flags gain them.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlCopyContext(dst: u64, flags: u32, src: u64) -> u32 {
+pub extern "system" fn RtlCopyContext(dst: Ptr, flags: u32, src: Ptr) -> u32 {
+    let dst = nt_types::wide(dst);
+    let src = nt_types::wide(src);
     if flags & Context::AMD64 == 0 || flags & !VALID_FLAGS != 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
@@ -147,7 +163,9 @@ pub extern "system" fn RtlCopyContext(dst: u64, flags: u32, src: u64) -> u32 {
 
 /// `NTSTATUS RtlCopyExtendedContext(PCONTEXT_EX Destination, ULONG ContextFlags, PCONTEXT_EX Source)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlCopyExtendedContext(dst: u64, flags: u32, src: u64) -> u32 {
+pub extern "system" fn RtlCopyExtendedContext(dst: Ptr, flags: u32, src: Ptr) -> u32 {
+    let dst = nt_types::wide(dst);
+    let src = nt_types::wide(src);
     if flags & Context::XSTATE == Context::XSTATE {
         return NtStatus::NOT_SUPPORTED.to_raw();
     }

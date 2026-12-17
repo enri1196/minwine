@@ -774,10 +774,13 @@ macro_rules! virtual_memory {
 
         impl $crate::heap::PageImports for PageImports {
             fn allocate(process: u64, base: u64, size: u64, kind: u32, protect: u32) -> u32 {
-                $alloc(process, base, 0, size, kind, protect)
+                // On i686 the pointer-sized arguments are 32-bit (D1109); `base`
+                // and `size` name `u64` slots, whose low halves 32-bit code's
+                // `PVOID` and `SIZE_T` are.
+                $alloc(nt_types::narrow(process), nt_types::narrow(base), 0, nt_types::narrow(size), kind, protect)
             }
             fn free(process: u64, base: u64, size: u64, kind: u32) -> u32 {
-                $free(process, base, size, kind)
+                $free(nt_types::narrow(process), nt_types::narrow(base), nt_types::narrow(size), kind)
             }
         }
 

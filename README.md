@@ -102,13 +102,14 @@ it off for a run).
 Everything else that works, feature by feature, is in
 [`docs/status.md`](docs/status.md).
 
-32-bit (i686) programs have begun (WoW64, D875, D1106 to D1112): an i386 exe
-runs in the same process as minwine, its code under the 32-bit code selector,
-with minwine's ntdll, kernelbase and kernel32 built for i686 and installed in
-the prefix's `Windows\SysWOW64`. So far a console program that writes
-through `WriteFile` and leaves with `ExitProcess` runs to its exit (case
-`m11_wow64_hello`); exceptions, threads, static TLS, asynchronous I/O and
-most system calls are not converted yet and fail visibly (D1112).
+32-bit (i686) programs run their kernel32 layer (WoW64, D875, D1106 to D1114):
+an i386 exe runs in the same process as minwine, its code under the 32-bit
+code selector, with minwine's ntdll, kernelbase and kernel32 built for i686
+and installed in the prefix's `Windows\SysWOW64`. Threads, the thread pool,
+structured exceptions, static TLS, 32-bit child processes, System32
+redirection and the registry's 32-bit view work (cases `m11_wow64_hello`,
+`m11_wow64_kernel32`); APCs, I/O that pends and the other DLLs' 32-bit builds
+are not there yet, and fail visibly (D1114).
 
 The initial directory is the executable's real directory.
 `minwine desktop-entry app.exe` prints a `.desktop` file for a program;

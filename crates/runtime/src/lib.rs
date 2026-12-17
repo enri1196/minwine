@@ -748,6 +748,7 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     // An i386 exe runs as a WoW64 process (D1106 to D1112): its code is
     // 32-bit, its addresses below its 32-bit limit.
     let wow64 = pe::parse_x86(&exe).is_ok();
+    let limit32 = pe::parse_x86(&exe).map(|i| wow64::limit32(&i)).unwrap_or(0x7FFF_0000);
     if wow64 {
         if !sys::wow64::host_supports_wow64() {
             return Err(RunError::Host {
@@ -755,9 +756,8 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
                 err: "the host kernel does not let user code use FSGSBASE (D1107)".into(),
             });
         }
-        let limit = pe::parse_x86(&exe).map(|i| wow64::limit32(&i)).unwrap_or(0x7FFF_0000);
         rt.with_vm(|vm| {
-            vm.set_limit32(limit);
+            vm.set_limit32(limit32);
             process::map_fixed_pages_wow64(vm, sys::wow64::transition_page(TRANSITION_PAGE))
         })?;
         rt.set_wow64();
@@ -804,7 +804,14 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     let p = rt.with_vm(|vm| process::build(vm, &spec, &exe_info))?;
     let p32 = if wow64 {
         let entry = TRANSITION_PAGE + sys::wow64::ENTRY32_OFFSET;
-        Some(rt.with_vm(|vm| wow64::build32(vm, &spec, &exe_info, &p, entry))?)
+        let p32 = rt.with_vm(|vm| wow64::build32(vm, &spec, &exe_info, &p, entry))?;
+        rt.set_wow64_process(wow64::Wow64Process {
+            peb64: p.peb,
+            peb32: u64::from(p32.peb),
+            user_max: limit32 - 1,
+            transition: entry,
+        });
+        Some(p32)
     } else {
         None
     };
@@ -814,6 +821,9 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
         .map_err(|status| RunError::Status { what: "registering the process PEB".into(), status })?;
     rt.image_started(image_path);
     rt.set_peb(p.peb)?;
+    if let Some(w) = &p32 {
+        rt.set_peb32(w.peb)?;
+    }
     rt.set_main_teb(p.teb)?;
     let thread_start = rt.set_thread_start(image.stack_reserve, image.stack_commit);
 

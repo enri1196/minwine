@@ -21,7 +21,7 @@
 use super::UnicodeString;
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding, plain)]
+    #[layout(size = 16, x86 = 0x10, no_padding, plain)]
     /// `KEY_BASIC_INFORMATION` (class `KeyBasicInformation`, 0) up to
     /// `Name`, which follows at 16 (`NameLength` bytes, no NUL); the SDK's
     /// `sizeof` is 24. Written by nt-layer `registry/info.rs` `key`
@@ -32,14 +32,14 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct KeyBasicInformation {
         /// `LARGE_INTEGER LastWriteTime`.
-        pub last_write_time: i64 = 0,
-        pub title_index: u32 = 8,
-        pub name_length: u32 = 12,
+        pub last_write_time: i64 = 0 | 0x0,
+        pub title_index: u32 = 8 | 0x8,
+        pub name_length: u32 = 12 | 0xC,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding, plain)]
+    #[layout(size = 24, x86 = 0x18, no_padding, plain)]
     /// `KEY_NODE_INFORMATION` (class `KeyNodeInformation`, 1) up to `Name`,
     /// which follows at 24; the class, when the key has one, is at
     /// `ClassOffset` from the start (`u32::MAX` without one); the SDK's
@@ -51,16 +51,16 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct KeyNodeInformation {
         /// `LARGE_INTEGER LastWriteTime`.
-        pub last_write_time: i64 = 0,
-        pub title_index: u32 = 8,
-        pub class_offset: u32 = 12,
-        pub class_length: u32 = 16,
-        pub name_length: u32 = 20,
+        pub last_write_time: i64 = 0 | 0x0,
+        pub title_index: u32 = 8 | 0x8,
+        pub class_offset: u32 = 12 | 0xC,
+        pub class_length: u32 = 16 | 0x10,
+        pub name_length: u32 = 20 | 0x14,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 44, no_padding, plain)]
+    #[layout(size = 44, x86 = 0x2C, no_padding, plain)]
     /// `KEY_FULL_INFORMATION` (class `KeyFullInformation`, 2) up to
     /// `Class`, which follows at 44 (`ClassOffset` is 44 with a class,
     /// `u32::MAX` without); the SDK's `sizeof` is 48. Packed to 4 so the
@@ -73,22 +73,22 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct KeyFullInformation {
         /// `LARGE_INTEGER LastWriteTime`.
-        pub last_write_time: i64 = 0,
-        pub title_index: u32 = 8,
-        pub class_offset: u32 = 12,
-        pub class_length: u32 = 16,
-        pub sub_keys: u32 = 20,
+        pub last_write_time: i64 = 0 | 0x0,
+        pub title_index: u32 = 8 | 0x8,
+        pub class_offset: u32 = 12 | 0xC,
+        pub class_length: u32 = 16 | 0x10,
+        pub sub_keys: u32 = 20 | 0x14,
         /// Bytes, as every length here.
-        pub max_name_len: u32 = 24,
-        pub max_class_len: u32 = 28,
-        pub values: u32 = 32,
-        pub max_value_name_len: u32 = 36,
-        pub max_value_data_len: u32 = 40,
+        pub max_name_len: u32 = 24 | 0x18,
+        pub max_class_len: u32 = 28 | 0x1C,
+        pub values: u32 = 32 | 0x20,
+        pub max_value_name_len: u32 = 36 | 0x24,
+        pub max_value_data_len: u32 = 40 | 0x28,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 4, no_padding, plain)]
+    #[layout(size = 4, x86 = 0x4, no_padding, plain)]
     /// `KEY_NAME_INFORMATION` (class `KeyNameInformation`, 3) up to `Name`,
     /// which follows at 4 (`NameLength` bytes, the key's full NT name, no
     /// NUL); the SDK's `sizeof` is 8. Written by nt-layer
@@ -98,12 +98,12 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct KeyNameInformation {
-        pub name_length: u32 = 0,
+        pub name_length: u32 = 0 | 0x0,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 12, no_padding, plain)]
+    #[layout(size = 12, x86 = 0xC, no_padding, plain)]
     /// `KEY_VALUE_BASIC_INFORMATION` (class `KeyValueBasicInformation`, 0)
     /// up to `Name`, which follows at 12; the SDK's `sizeof` is 16. Written
     /// by nt-layer `registry/info.rs` `value` (`vc::BASIC`, fixed 12); read
@@ -111,15 +111,15 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct KeyValueBasicInformation {
-        pub title_index: u32 = 0,
+        pub title_index: u32 = 0 | 0x0,
         /// `ULONG Type` (`REG_*`).
-        pub type_: u32 = 4,
-        pub name_length: u32 = 8,
+        pub type_: u32 = 4 | 0x4,
+        pub name_length: u32 = 8 | 0x8,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 20, no_padding, plain)]
+    #[layout(size = 20, x86 = 0x14, no_padding, plain)]
     /// `KEY_VALUE_FULL_INFORMATION` (classes `KeyValueFullInformation`, 1,
     /// and `KeyValueFullInformationAlign64`, 3) up to `Name`, which follows
     /// at 20; the data is at `DataOffset` from the start; the SDK's
@@ -130,17 +130,17 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct KeyValueFullInformation {
-        pub title_index: u32 = 0,
+        pub title_index: u32 = 0 | 0x0,
         /// `ULONG Type` (`REG_*`).
-        pub type_: u32 = 4,
-        pub data_offset: u32 = 8,
-        pub data_length: u32 = 12,
-        pub name_length: u32 = 16,
+        pub type_: u32 = 4 | 0x4,
+        pub data_offset: u32 = 8 | 0x8,
+        pub data_length: u32 = 12 | 0xC,
+        pub name_length: u32 = 16 | 0x10,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 12, no_padding, plain)]
+    #[layout(size = 12, x86 = 0xC, no_padding, plain)]
     /// `KEY_VALUE_PARTIAL_INFORMATION` (class
     /// `KeyValuePartialInformation`, 2) up to `Data`, which follows at 12
     /// (`DataLength` bytes); the SDK's `sizeof` is 16. Written by nt-layer
@@ -151,15 +151,15 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct KeyValuePartialInformation {
-        pub title_index: u32 = 0,
+        pub title_index: u32 = 0 | 0x0,
         /// `ULONG Type` (`REG_*`).
-        pub type_: u32 = 4,
-        pub data_length: u32 = 8,
+        pub type_: u32 = 4 | 0x4,
+        pub data_length: u32 = 8 | 0x8,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding, plain)]
+    #[layout(size = 24, x86 = 0x10, no_padding, plain)]
     /// `KEY_VALUE_ENTRY` (`wdm.h`, `winternl.h`), an element of
     /// `NtQueryMultipleValueKey`'s `ValueEntries`. The caller sets
     /// `ValueName`; the call writes `DataLength`, `DataOffset` (into the
@@ -172,18 +172,18 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct KeyValueEntry {
         /// `PUNICODE_STRING ValueName`.
-        pub value_name: u64 = 0,
-        pub data_length: u32 = 8,
-        pub data_offset: u32 = 12,
+        pub value_name: crate::Ptr = 0 | 0x0,
+        pub data_length: u32 = 8 | 0x4,
+        pub data_offset: u32 = 12 | 0x8,
         /// `ULONG Type` (`REG_*`).
-        pub type_: u32 = 16,
+        pub type_: u32 = 16 | 0xC,
         /// The hole after `Type`; no one writes it.
-        pub _pad0: u32 = 20,
+        pub _pad0: [u8; crate::pick(4, 0)] = 20 | 0x10,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding, plain)]
+    #[layout(size = 32, x86 = 0x10, no_padding, plain)]
     /// `VALENTW` (`winreg.h` `value_entW`), an element of
     /// `RegQueryMultipleValuesW`'s list: the program sets `ve_valuename`,
     /// the call stores `ve_valuelen`, `ve_valueptr` and `ve_type` in that
@@ -194,15 +194,15 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ValentW {
         /// `LPWSTR ve_valuename`.
-        pub valuename: u64 = 0,
-        pub valuelen: u32 = 8,
+        pub valuename: crate::Ptr = 0 | 0x0,
+        pub valuelen: u32 = 8 | 0x4,
         /// The hole before `ve_valueptr`; never written.
-        pub _pad0: u32 = 12,
+        pub _pad0: [u8; crate::pick(4, 0)] = 12 | 0x8,
         /// `DWORD_PTR ve_valueptr`.
-        pub valueptr: u64 = 16,
-        pub type_: u32 = 24,
+        pub valueptr: crate::Ptr = 16 | 0x8,
+        pub type_: u32 = 24 | 0xC,
         /// The hole after `ve_type`; never written.
-        pub _pad1: u32 = 28,
+        pub _pad1: [u8; crate::pick(4, 0)] = 28 | 0x10,
     }
 }
 

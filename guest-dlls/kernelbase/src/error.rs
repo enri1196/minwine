@@ -9,10 +9,11 @@
 //! `%n` is CR LF, and `%%`, `%.`, `%!`, `%\ ` and `%t` stand for
 //! themselves.
 
-use guest_common::ptr::{self, GuestPtr, read_u64, write_u64};
+use guest_common::ptr::{self, GuestPtr, read_ptr, write_ptr};
 
 use crate::base::{self, err};
 use crate::imports::HeapBlock;
+use nt_types::Ptr;
 
 const ALLOCATE_BUFFER: u32 = 0x100;
 const IGNORE_INSERTS: u32 = 0x200;
@@ -68,7 +69,12 @@ fn format_wide(src: u64, flags: u32, slots: u64, out: &mut Out) -> bool {
         |ins, put| {
             let Some(buf) = HeapBlock::new(2 * MAX_MESSAGE as u64) else { return Err(rtl::message::Error::Invalid) };
             let mut text = Out { buf, len: 0 };
-            insert(&mut text, &ins.spec[..ins.len], GuestPtr::<u64>::new(slots).add(ins.slot).read(), true);
+            insert(
+                &mut text,
+                &ins.spec[..ins.len],
+                nt_types::wide(GuestPtr::<nt_types::Ptr>::new(slots).add(ins.slot).read()),
+                true,
+            );
             for i in 0..text.len {
                 put(GuestPtr::<u16>::new(text.buf.addr()).add(i).read());
             }
@@ -331,7 +337,7 @@ fn format(src: u64, wide: bool, flags: u32, args: u64, out: &mut Out) -> bool {
                 if args == 0 {
                     return false;
                 }
-                let arg = GuestPtr::<u64>::new(args).add(index as usize - 1).read();
+                let arg = nt_types::wide(GuestPtr::<nt_types::Ptr>::new(args).add(index as usize - 1).read());
                 let f: &[u16] = if flen == 0 { &[b's' as u16] } else { &fmt[..flen] };
                 insert(out, f, arg, wide);
             }
@@ -364,7 +370,7 @@ fn format_message(flags: u32, source: u64, _id: u32, _lang: u32, buffer: u64, si
     } else if flags & ARGUMENT_ARRAY != 0 {
         args
     } else {
-        read_u64(args)
+        read_ptr(args)
     };
     let ok =
         if wide { format_wide(source, flags, slots, &mut out) } else { format(source, false, flags, slots, &mut out) };
@@ -381,7 +387,7 @@ fn format_message(flags: u32, source: u64, _id: u32, _lang: u32, buffer: u64, si
         };
         // The program's, for `LocalFree`.
         let p = p.into_raw();
-        write_u64(buffer, p);
+        write_ptr(buffer, p);
         (p, n + 1)
     } else {
         (buffer, size as usize)
@@ -404,13 +410,16 @@ fn format_message(flags: u32, source: u64, _id: u32, _lang: u32, buffer: u64, si
 #[unsafe(no_mangle)]
 pub extern "system" fn FormatMessageW(
     flags: u32,
-    source: u64,
+    source: Ptr,
     id: u32,
     lang: u32,
-    buffer: u64,
+    buffer: Ptr,
     size: u32,
-    args: u64,
+    args: Ptr,
 ) -> u32 {
+    let source = nt_types::wide(source);
+    let buffer = nt_types::wide(buffer);
+    let args = nt_types::wide(args);
     format_message(flags, source, id, lang, buffer, size, args, true)
 }
 
@@ -418,12 +427,15 @@ pub extern "system" fn FormatMessageW(
 #[unsafe(no_mangle)]
 pub extern "system" fn FormatMessageA(
     flags: u32,
-    source: u64,
+    source: Ptr,
     id: u32,
     lang: u32,
-    buffer: u64,
+    buffer: Ptr,
     size: u32,
-    args: u64,
+    args: Ptr,
 ) -> u32 {
+    let source = nt_types::wide(source);
+    let buffer = nt_types::wide(buffer);
+    let args = nt_types::wide(args);
     format_message(flags, source, id, lang, buffer, size, args, false)
 }

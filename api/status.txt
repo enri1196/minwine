@@ -445,6 +445,10 @@ kernelbase.dll GetSystemTimeAsFileTime                      tested   tests=confo
 kernelbase.dll GetSystemTimePreciseAsFileTime               tested   tests=conformance:k32_more,rtl::time
 kernelbase.dll GetSystemWindowsDirectoryA                   tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll GetSystemWindowsDirectoryW                   implemented
+kernelbase.dll GetSystemWow64Directory2A               tested   tests=conformance:m11_wow64_kernel32
+kernelbase.dll GetSystemWow64Directory2W               tested   tests=conformance:m11_wow64_kernel32
+kernelbase.dll GetSystemWow64DirectoryA                tested   tests=conformance:m11_wow64_kernel32
+kernelbase.dll GetSystemWow64DirectoryW                tested   tests=conformance:m11_wow64_kernel32
 kernelbase.dll GetTempFileNameA                             tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll GetTempFileNameW                             tested   tests=conformance:k32_more,rtl::path
 kernelbase.dll GetTempPath2A                                implemented
@@ -727,6 +731,9 @@ kernelbase.dll VirtualQuery                                 tested   tests=confo
 kernelbase.dll VirtualQueryEx                               tested   tests=conformance:k32_more,rtl::heap
 kernelbase.dll VirtualUnlock                                stub       # pages cannot be pinned; fails closed
 kernelbase.dll WideCharToMultiByte                          tested   tests=conformance:k32_basics,conformance:k32_more,conformance:k32_classification_subset
+kernelbase.dll Wow64DisableWow64FsRedirection          tested   tests=conformance:m11_wow64_kernel32
+kernelbase.dll Wow64EnableWow64FsRedirection           tested   tests=conformance:m11_wow64_kernel32
+kernelbase.dll Wow64RevertWow64FsRedirection           tested   tests=conformance:m11_wow64_kernel32
 kernelbase.dll WriteConsoleA                                tested   tests=conformance:k32_more   # console: through the output code page (UTF-8 carried) and output mode onto the shadow, UTF-8 to the terminal (D653 items 1 and 2); no console: error 6 (D57, D651)
 kernelbase.dll WriteConsoleInputA                           implemented   # console: records queued as typed, characters through the input code page (D652 item 4); no console: error 6 (D57)
 kernelbase.dll WriteConsoleInputW                           tested   tests=conformance:m9_console   # console: records queued as typed (D652 item 4); no console: error 6 (D57)
@@ -1052,6 +1059,8 @@ ntdll.dll RtlUnwindEx                                    tested   tests=conforma
 ntdll.dll RtlVirtualUnwind                               tested   tests=conformance:k32_context,conformance:k32_cxx,rtl::unwind::tests
 ntdll.dll RtlVirtualUnwind2                              implemented
 ntdll.dll RtlWalkFrameChain                              implemented
+ntdll.dll RtlWow64EnableFsRedirection                  tested   tests=conformance:m11_wow64_kernel32   # 32-bit only; NOT_IMPLEMENTED in a 64-bit process (D1110)
+ntdll.dll RtlWow64EnableFsRedirectionEx                tested   tests=conformance:m11_wow64_kernel32   # 32-bit only; NOT_IMPLEMENTED in a 64-bit process (D1110)
 ntdll.dll ZwContinue                                     implemented   # (alias of NtContinue)
 ntdll.dll ZwContinueEx                                   implemented   # (alias of NtContinueEx)
 ntdll.dll ZwGetContextThread                             partial  tests=conformance:k32_context,conformance:m7_selfcheck,conformance:m11_start_context   # (alias of NtGetContextThread); the calling thread, or one not started (D78, D792)

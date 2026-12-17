@@ -1,21 +1,38 @@
 use super::*;
 use guest_mem::VecMemory;
 use nt_types::Handle;
+use nt_types::abi::{ProcessBasicInformation, ThreadBasicInformation};
 
-const SCRATCH: u64 = 0x1_0000;
+const SCRATCH: u64 = 0x10_0000;
+const SCRATCH_LEN: u64 = 0x1_0000;
 const IOSB32: u64 = 0x2_0000;
 const BUF: u64 = 0x3_0000;
+const OUT: u64 = 0x4_0000;
+/// Named slots past [`OUT`]: an x86 `OBJECT_ATTRIBUTES`, a size, and the
+/// x86 return lengths.
+const OA_AT: u64 = OUT + 0x40;
+const SIZE_AT: u64 = OUT + 4;
+const RET_AT: u64 = OUT + 0x100;
+const RET8_AT: u64 = OUT + 8;
+const RET_FAR: u64 = OUT + 0x800;
+
+const CTX: Ctx = Ctx {
+    scratch: SCRATCH,
+    scratch_len: SCRATCH_LEN,
+    peb64: 0x7F00_0000,
+    peb32: 0x7F01_0000,
+    teb32_delta: 0x2000,
+    user_max: 0x7FFE_FFFF,
+    fs_redirect: true,
+};
 
 fn mem() -> VecMemory {
     let m = VecMemory::new();
-    m.map(SCRATCH, 16);
+    m.map(SCRATCH, SCRATCH_LEN as usize);
     m.map(IOSB32, 8);
     m.map_bytes(BUF, b"hello");
+    m.map(OUT, 0x1000);
     m
-}
-
-fn write_call(iosb: u64) -> RawCall {
-    RawCall::new(Sysno::NtWriteFile, &[Handle::STD_OUTPUT.0, 0, 0, 0, iosb, BUF, 5, 0, 0])
 }
 
 fn rd(m: &VecMemory, at: u64, n: usize) -> Vec<u8> {
@@ -24,33 +41,55 @@ fn rd(m: &VecMemory, at: u64, n: usize) -> Vec<u8> {
     b
 }
 
+fn write_call(iosb: u64) -> RawCall {
+    RawCall::new(Sysno::NtWriteFile, &[Handle::STD_OUTPUT.0, 0, 0, 0, iosb, BUF, 5, 0, 0])
+}
+
+fn tr(nr: Sysno, args: &[u64], m: &VecMemory) -> Result<Translated, NtStatus> {
+    translate(nr, &RawCall::new(nr, args), &CTX, m)
+}
+
+#[test]
+fn every_table_entry_has_its_calls_argument_count() {
+    for n in 0..512 {
+        let Some(nr) = Sysno::from_raw(n) else { continue };
+        if let Some(s) = shapes(nr) {
+            assert_eq!(s.len(), nr.desc().argc as usize, "{nr:?}");
+        }
+    }
+}
+
 #[test]
 fn calls_are_same_converted_or_not_implemented() {
     assert_eq!(kind(Sysno::NtTerminateProcess), Kind32::Same);
     assert_eq!(kind(Sysno::MinwineLog), Kind32::Same);
     assert_eq!(kind(Sysno::NtWriteFile), Kind32::Native32);
-    assert_eq!(kind(Sysno::NtReadFile), Kind32::Native32);
-    // A call with pointer-sized fields in what it points at, not converted.
-    assert_eq!(kind(Sysno::NtQueryInformationProcess), Kind32::NoneYet);
+    assert_eq!(kind(Sysno::NtCreateFile), Kind32::Native32);
+    assert_eq!(kind(Sysno::NtQueryInformationProcess), Kind32::Native32);
+    // x86 CONTEXTs and APCs (D1113).
+    assert_eq!(kind(Sysno::NtGetContextThread), Kind32::NoneYet);
+    assert_eq!(kind(Sysno::NtQueueApcThread), Kind32::NoneYet);
     let m = mem();
-    let c = RawCall::new(Sysno::NtQueryInformationProcess, &[Handle::CURRENT_PROCESS.0, 0, 0, 0, 0]);
-    assert_eq!(translate(Sysno::NtQueryInformationProcess, &c, SCRATCH, &m), Err(NtStatus::NOT_IMPLEMENTED));
+    assert_eq!(
+        tr(Sysno::NtGetContextThread, &[Handle::CURRENT_THREAD.0, OUT], &m).unwrap_err(),
+        NtStatus::NOT_IMPLEMENTED
+    );
     let c = RawCall::new(Sysno::NtTerminateProcess, &[Handle::CURRENT_PROCESS.0, 7]);
-    assert_eq!(translate(Sysno::NtTerminateProcess, &c, SCRATCH, &m), Ok(Translated { call: c, fixup: None }));
+    let t = translate(Sysno::NtTerminateProcess, &c, &CTX, &m).unwrap();
+    assert_eq!((t.call, t.fixups.len(), t.answer), (c, 0, None));
 }
 
 #[test]
-fn a_synchronous_write_uses_the_scratch_block_and_copies_out_8_bytes() {
+fn a_synchronous_write_gets_a_64_bit_block_and_copies_8_bytes_back() {
     let m = mem();
-    let t = translate(Sysno::NtWriteFile, &write_call(IOSB32), SCRATCH, &m).unwrap();
-    assert_eq!(t.call.args[4], SCRATCH);
+    let t = translate(Sysno::NtWriteFile, &write_call(IOSB32), &CTX, &m).unwrap();
+    let block = t.call.args[4];
+    assert!((SCRATCH..SCRATCH + SCRATCH_LEN).contains(&block) && block.is_multiple_of(16));
     assert_eq!(t.call.args[5..7], [BUF, 5]);
-    assert_eq!(rd(&m, SCRATCH, 8), u64::MAX.to_le_bytes());
-    // The 64-bit handler's IO_STATUS_BLOCK: status zero-extended, then the
-    // count.
-    m.write(SCRATCH, &0u64.to_le_bytes()).unwrap();
-    m.write(SCRATCH + 8, &5u64.to_le_bytes()).unwrap();
-    assert_eq!(finish(t.fixup, NtStatus::SUCCESS, &m), NtStatus::SUCCESS);
+    // The 64-bit handler's IO_STATUS_BLOCK: status, then the count.
+    m.write(block, &0u64.to_le_bytes()).unwrap();
+    m.write(block + 8, &5u64.to_le_bytes()).unwrap();
+    assert_eq!(finish(&t.fixups, NtStatus::SUCCESS, &CTX, &m), NtStatus::SUCCESS);
     assert_eq!(rd(&m, IOSB32, 8), [0, 0, 0, 0, 5, 0, 0, 0]);
 }
 
@@ -58,48 +97,348 @@ fn a_synchronous_write_uses_the_scratch_block_and_copies_out_8_bytes() {
 fn an_unwritten_status_block_is_left_alone() {
     let m = mem();
     m.write(IOSB32, &[0xAA; 8]).unwrap();
-    let t = translate(Sysno::NtWriteFile, &write_call(IOSB32), SCRATCH, &m).unwrap();
+    let t = translate(Sysno::NtWriteFile, &write_call(IOSB32), &CTX, &m).unwrap();
     // The handler refused the call before writing anything.
-    assert_eq!(finish(t.fixup, NtStatus::INVALID_HANDLE, &m), NtStatus::INVALID_HANDLE);
+    assert_eq!(finish(&t.fixups, NtStatus::INVALID_HANDLE, &CTX, &m), NtStatus::INVALID_HANDLE);
     assert_eq!(rd(&m, IOSB32, 8), [0xAA; 8]);
 }
 
 #[test]
-fn bad_status_block_pointers_get_windows_statuses() {
+fn a_pointer_the_thunk_cannot_read_passes_on_for_the_handler_to_refuse() {
     let m = mem();
-    assert_eq!(translate(Sysno::NtWriteFile, &write_call(0), SCRATCH, &m), Err(NtStatus::ACCESS_VIOLATION));
-    assert_eq!(
-        translate(Sysno::NtWriteFile, &write_call(IOSB32 + 2), SCRATCH, &m),
-        Err(NtStatus::DATATYPE_MISALIGNMENT)
-    );
+    for p in [0, IOSB32 + 2, 0x7000_0000] {
+        let t = translate(Sysno::NtWriteFile, &write_call(p), &CTX, &m).unwrap();
+        assert_eq!(t.call.args[4], p);
+        assert!(t.fixups.is_empty());
+    }
     // A 4-aligned block is enough on x86.
-    assert!(translate(Sysno::NtWriteFile, &write_call(IOSB32 + 4), SCRATCH, &m).is_ok());
-    // Unmapped: the operation happens, the caller gets an access
-    // violation for the block, as a 64-bit caller does.
-    let t = translate(Sysno::NtWriteFile, &write_call(0x7000_0000), SCRATCH, &m).unwrap();
-    m.write(SCRATCH, &0u64.to_le_bytes()).unwrap();
-    assert_eq!(finish(t.fixup, NtStatus::SUCCESS, &m), NtStatus::ACCESS_VIOLATION);
-    // No scratch block (a thread without its TEB64 mapped): refused before
-    // anything happens.
-    assert_eq!(translate(Sysno::NtWriteFile, &write_call(IOSB32), 0x7100_0000, &m), Err(NtStatus::ACCESS_VIOLATION));
+    m.map(0x2_1004, 8);
+    let t = translate(Sysno::NtWriteFile, &write_call(0x2_1004), &CTX, &m).unwrap();
+    assert_ne!(t.call.args[4], 0x2_1004);
 }
 
 #[test]
-fn asynchronous_transfers_are_not_converted_yet() {
+fn apc_routines_are_not_converted_yet() {
     let m = mem();
-    for (i, v) in [(1, 0x44), (2, 0x40_1000), (3, 0x30_0000)] {
-        let mut c = write_call(IOSB32);
-        c.args[i] = v;
-        assert_eq!(translate(Sysno::NtWriteFile, &c, SCRATCH, &m), Err(NtStatus::NOT_IMPLEMENTED), "arg {i}");
-    }
+    let mut c = write_call(IOSB32);
+    c.args[2] = 0x40_1000;
+    assert_eq!(translate(Sysno::NtWriteFile, &c, &CTX, &m).unwrap_err(), NtStatus::NOT_IMPLEMENTED);
+    // An event alone is fine.
+    c.args[2] = 0;
+    c.args[1] = 0x44;
+    assert!(translate(Sysno::NtWriteFile, &c, &CTX, &m).is_ok());
 }
 
 #[test]
 fn a_huge_information_value_keeps_its_low_32_bits() {
     let m = mem();
-    let t = translate(Sysno::NtReadFile, &write_call(IOSB32), SCRATCH, &m).unwrap();
-    m.write(SCRATCH, &0x8000_0005u64.to_le_bytes()).unwrap();
-    m.write(SCRATCH + 8, &0x1_0000_0010u64.to_le_bytes()).unwrap();
-    assert_eq!(finish(t.fixup, NtStatus(0x8000_0005), &m), NtStatus(0x8000_0005));
+    let t = translate(Sysno::NtReadFile, &write_call(IOSB32), &CTX, &m).unwrap();
+    let block = t.call.args[4];
+    m.write(block, &0x8000_0005u64.to_le_bytes()).unwrap();
+    m.write(block + 8, &0x1_0000_0010u64.to_le_bytes()).unwrap();
+    assert_eq!(finish(&t.fixups, NtStatus(0x8000_0005), &CTX, &m), NtStatus(0x8000_0005));
     assert_eq!(rd(&m, IOSB32, 8), [5, 0, 0, 0x80, 0x10, 0, 0, 0]);
+}
+
+#[test]
+fn object_attributes_and_their_name_are_widened_and_the_handle_narrowed() {
+    let m = mem();
+    // UNICODE_STRING32 at OUT+0x100 over "Ev" at OUT+0x200; the
+    // OBJECT_ATTRIBUTES32 at OUT+0x40, root directory -1.
+    m.write(OUT + 0x200, &[b'E', 0, b'v', 0]).unwrap();
+    m.write_pod(GuestPtr::new(RET_AT), &UnicodeString32 { length: 4, maximum_length: 4, buffer: (OUT + 0x200) as u32 })
+        .unwrap();
+    let oa = ObjectAttributes32 {
+        length: 24,
+        root_directory: u32::MAX,
+        object_name: (RET_AT) as u32,
+        attributes: 0x40,
+        security_descriptor: 0,
+        security_quality_of_service: 0,
+    };
+    m.write_pod(GuestPtr::new(OA_AT), &oa).unwrap();
+    m.write_u32(OUT, 0xCCCC_CCCC).unwrap();
+    let t = tr(Sysno::NtCreateEvent, &[OUT, 0x1F_0003, OA_AT, 0, 0], &m).unwrap();
+    let oa64: ObjectAttributes = m.read_pod(GuestPtr::new(t.call.args[2])).unwrap();
+    assert_eq!(oa64.length as usize, ObjectAttributes::SIZE);
+    assert_eq!(oa64.root_directory, u64::MAX, "sign-extended");
+    assert_eq!(oa64.attributes, 0x40);
+    let name: UnicodeString = m.read_pod(GuestPtr::new(oa64.object_name)).unwrap();
+    assert_eq!((name.length, name.buffer.addr()), (4, OUT + 0x200));
+    // The handler writes a handle into the 8-byte slot.
+    let slot = t.call.args[0];
+    assert_eq!(m.read_u64(slot).unwrap(), 0xFFFF_FFFF_CCCC_CCCC, "read in, sign-extended");
+    m.write_u64(slot, 0x1234).unwrap();
+    assert_eq!(finish(&t.fixups, NtStatus::SUCCESS, &CTX, &m), NtStatus::SUCCESS);
+    assert_eq!(m.read_u32(OUT).unwrap(), 0x1234);
+    // A wrong length reaches the decoder as one it refuses.
+    m.write_u32(OA_AT, 48).unwrap();
+    let t = tr(Sysno::NtCreateEvent, &[OUT, 0x1F_0003, OA_AT, 0, 0], &m).unwrap();
+    let oa64: ObjectAttributes = m.read_pod(GuestPtr::new(t.call.args[2])).unwrap();
+    assert_eq!(oa64.length, 0);
+}
+
+#[test]
+fn an_allocation_reads_and_writes_back_its_base_and_size() {
+    let m = mem();
+    m.write_u32(OUT, 0).unwrap();
+    m.write_u32(SIZE_AT, 0x1_0000).unwrap();
+    let t = tr(Sysno::NtAllocateVirtualMemory, &[Handle::CURRENT_PROCESS.0, OUT, 0, SIZE_AT, 0x3000, 4], &m).unwrap();
+    assert_eq!(m.read_u64(t.call.args[3]).unwrap(), 0x1_0000);
+    m.write_u64(t.call.args[1], 0x50_0000).unwrap();
+    assert_eq!(finish(&t.fixups, NtStatus::SUCCESS, &CTX, &m), NtStatus::SUCCESS);
+    assert_eq!((m.read_u32(OUT).unwrap(), m.read_u32(SIZE_AT).unwrap()), (0x50_0000, 0x1_0000));
+}
+
+#[test]
+fn a_wait_on_several_handles_gets_them_sign_extended() {
+    let m = mem();
+    m.write(OUT, &[0x10, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF]).unwrap();
+    let t = tr(Sysno::NtWaitForMultipleObjects, &[2, OUT, 0, 0, 0], &m).unwrap();
+    assert_eq!(rd(&m, t.call.args[1], 16), [0x10, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
+}
+
+#[test]
+fn process_basic_information_is_narrowed_with_the_peb32() {
+    let m = mem();
+    let t = tr(Sysno::NtQueryInformationProcess, &[Handle::CURRENT_PROCESS.0, 0, OUT, 24, RET_AT], &m).unwrap();
+    assert_eq!(t.call.args[3] as usize, ProcessBasicInformation::SIZE);
+    let pbi = ProcessBasicInformation {
+        peb_base_address: CTX.peb64,
+        affinity_mask: 0xF,
+        base_priority: 8,
+        unique_process_id: 0x20,
+        ..Default::default()
+    };
+    m.write_pod(GuestPtr::new(t.call.args[2]), &pbi).unwrap();
+    m.write_u32(t.call.args[4], ProcessBasicInformation::SIZE as u32).unwrap();
+    assert_eq!(finish(&t.fixups, NtStatus::SUCCESS, &CTX, &m), NtStatus::SUCCESS);
+    let x86 = rd(&m, OUT, 24);
+    let w = |i: usize| u32::from_le_bytes(x86[i..i + 4].try_into().unwrap());
+    // ExitStatus, PebBaseAddress, AffinityMask, BasePriority, UniqueProcessId.
+    assert_eq!([w(0), w(4), w(8), w(12), w(16)], [0, CTX.peb32 as u32, 0xF, 8, 0x20]);
+    assert_eq!(m.read_u32(RET_AT).unwrap(), 24);
+}
+
+#[test]
+fn a_short_buffer_is_told_the_x86_length() {
+    let m = mem();
+    let t = tr(Sysno::NtQueryInformationProcess, &[Handle::CURRENT_PROCESS.0, 0, OUT, 8, RET_AT], &m).unwrap();
+    assert_eq!(t.call.args[3], 8);
+    m.write_u32(t.call.args[4], ProcessBasicInformation::SIZE as u32).unwrap();
+    assert_eq!(finish(&t.fixups, NtStatus::INFO_LENGTH_MISMATCH, &CTX, &m), NtStatus::INFO_LENGTH_MISMATCH);
+    assert_eq!(m.read_u32(RET_AT).unwrap(), 24);
+}
+
+#[test]
+fn thread_basic_information_narrows_its_client_id_and_gives_the_teb32() {
+    let m = mem();
+    let t = tr(Sysno::NtQueryInformationThread, &[Handle::CURRENT_THREAD.0, 0, OUT, 28, 0], &m).unwrap();
+    let tbi = ThreadBasicInformation {
+        exit_status: 0x103,
+        teb_base_address: 0x7EF0_0000,
+        client_id: nt_types::abi::ClientId { unique_process: 0x20, unique_thread: 0x24 },
+        affinity_mask: 3,
+        priority: 9,
+        base_priority: -1,
+        ..Default::default()
+    };
+    m.write_pod(GuestPtr::new(t.call.args[2]), &tbi).unwrap();
+    assert_eq!(finish(&t.fixups, NtStatus::SUCCESS, &CTX, &m), NtStatus::SUCCESS);
+    let x86 = rd(&m, OUT, 28);
+    let w = |i: usize| u32::from_le_bytes(x86[i..i + 4].try_into().unwrap());
+    assert_eq!([w(0), w(4), w(8), w(12), w(16), w(20), w(24)], [0x103, 0x7EF0_2000, 0x20, 0x24, 3, 9, u32::MAX]);
+}
+
+#[test]
+fn this_process_is_a_wow64_one_and_others_are_not() {
+    let m = mem();
+    let t = tr(Sysno::NtQueryInformationProcess, &[Handle::CURRENT_PROCESS.0, 26, OUT, 4, RET8_AT], &m).unwrap();
+    assert_eq!(t.answer, Some(NtStatus::SUCCESS));
+    assert_eq!((m.read_u32(OUT).unwrap(), m.read_u32(RET8_AT).unwrap()), (CTX.peb32 as u32, 4));
+    let t = tr(Sysno::NtQueryInformationProcess, &[0x44, 26, OUT, 4, 0], &m).unwrap();
+    assert_eq!((t.answer, m.read_u32(OUT).unwrap()), (Some(NtStatus::SUCCESS), 0));
+    assert_eq!(
+        tr(Sysno::NtQueryInformationProcess, &[0x44, 26, OUT, 8, 0], &m).unwrap_err(),
+        NtStatus::INFO_LENGTH_MISMATCH
+    );
+}
+
+#[test]
+fn an_object_name_moves_its_buffer_with_the_shorter_head() {
+    let m = mem();
+    let t = tr(Sysno::NtQueryObject, &[0x44, 1, OUT, 0x100, RET_FAR], &m).unwrap();
+    let (b, len64) = (t.call.args[2], t.call.args[3]);
+    assert_eq!(len64, 0x108);
+    let name = UnicodeString { length: 4, maximum_length: 6, buffer: nt_types::abi::BuffPtr::new(b + 16) };
+    m.write_pod(GuestPtr::new(b), &name).unwrap();
+    m.write(b + 16, &[b'\\', 0, b'A', 0, 0, 0]).unwrap();
+    m.write_u32(t.call.args[4], 22).unwrap();
+    assert_eq!(finish(&t.fixups, NtStatus::SUCCESS, &CTX, &m), NtStatus::SUCCESS);
+    let s: UnicodeString32 = m.read_pod(GuestPtr::new(OUT)).unwrap();
+    assert_eq!((s.length, s.maximum_length, u64::from(s.buffer)), (4, 6, OUT + 8));
+    assert_eq!(rd(&m, OUT + 8, 6), [b'\\', 0, b'A', 0, 0, 0]);
+    assert_eq!(m.read_u32(RET_FAR).unwrap(), 14);
+}
+
+#[test]
+fn a_token_user_points_at_its_sid_after_the_shorter_head() {
+    let m = mem();
+    let t = tr(Sysno::NtQueryInformationToken, &[0x44, 1, OUT, 0x40, RET_FAR], &m).unwrap();
+    let b = t.call.args[2];
+    let sid = [1u8, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0];
+    m.write_pod(GuestPtr::new(b), &nt_types::abi::SidAndAttributes { sid: b + 16, attributes: 0, _pad: 0 }).unwrap();
+    m.write(b + 16, &sid).unwrap();
+    m.write_u32(t.call.args[4], 28).unwrap();
+    assert_eq!(finish(&t.fixups, NtStatus::SUCCESS, &CTX, &m), NtStatus::SUCCESS);
+    assert_eq!(m.read_u32(OUT).unwrap() as u64, OUT + 8);
+    assert_eq!(rd(&m, OUT + 8, 12), sid);
+    assert_eq!(m.read_u32(RET_FAR).unwrap(), 20);
+}
+
+#[test]
+fn memory_past_the_32_bit_limit_is_refused_and_a_free_region_ends_there() {
+    let m = mem();
+    let args = |a: u64| [Handle::CURRENT_PROCESS.0, a, 0, OUT, 28, 0];
+    assert_eq!(tr(Sysno::NtQueryVirtualMemory, &args(0x8000_0000), &m).unwrap_err(), NtStatus::INVALID_PARAMETER);
+    let t = tr(Sysno::NtQueryVirtualMemory, &args(0x7000_0000), &m).unwrap();
+    let mbi = nt_types::abi::MemoryBasicInformation {
+        base_address: 0x7000_0000,
+        region_size: 0x7FFF_0000_0000,
+        state: 0x1_0000,
+        protect: 1,
+        ..Default::default()
+    };
+    m.write_pod(GuestPtr::new(t.call.args[3]), &mbi).unwrap();
+    assert_eq!(finish(&t.fixups, NtStatus::SUCCESS, &CTX, &m), NtStatus::SUCCESS);
+    let x86 = rd(&m, OUT, 28);
+    let w = |i: usize| u32::from_le_bytes(x86[i..i + 4].try_into().unwrap());
+    // BaseAddress, RegionSize, State, Protect.
+    assert_eq!([w(0), w(12), w(16), w(20)], [0x7000_0000, 0x0FFF_0000, 0x1_0000, 1]);
+}
+
+#[test]
+fn a_rename_widens_its_root_handle_and_keeps_its_name() {
+    let m = mem();
+    // ReplaceIfExists 1, RootDirectory 8, FileNameLength 4, "ab".
+    m.write(OUT, &[1, 0, 0, 0, 8, 0, 0, 0, 4, 0, 0, 0, b'a', 0, b'b', 0]).unwrap();
+    let t = tr(Sysno::NtSetInformationFile, &[0x44, IOSB32, OUT, 16, 10], &m).unwrap();
+    assert_eq!(t.call.args[3], 24);
+    let x64 = rd(&m, t.call.args[2], 24);
+    assert_eq!(x64, [1, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, b'a', 0, b'b', 0]);
+}
+
+#[test]
+fn a_full_thunk_area_refuses_the_call() {
+    let m = mem();
+    let ctx = Ctx { scratch_len: 16, ..CTX };
+    m.write_u32(OUT, 0).unwrap();
+    let c = RawCall::new(Sysno::NtAllocateVirtualMemory, &[Handle::CURRENT_PROCESS.0, OUT, 0, OUT, 0x3000, 4]);
+    assert_eq!(translate(Sysno::NtAllocateVirtualMemory, &c, &ctx, &m).unwrap_err(), NtStatus::INSUFFICIENT_RESOURCES);
+}
+
+#[test]
+fn system32_names_syswow64_except_its_exempt_folders_and_sysnative_names_system32() {
+    let r = |s: &str, on: bool| {
+        super::redirect_system32(&s.encode_utf16().collect::<Vec<_>>(), on).map(|v| String::from_utf16(&v).unwrap())
+    };
+    assert_eq!(
+        r(r"\??\C:\Windows\System32\kernel32.dll", true).as_deref(),
+        Some(r"\??\C:\Windows\SysWOW64\kernel32.dll")
+    );
+    assert_eq!(r(r"\??\c:\WINDOWS\SYSTEM32", true).as_deref(), Some(r"\??\c:\WINDOWS\SysWOW64"));
+    assert_eq!(r(r"\SystemRoot\system32\x", true).as_deref(), Some(r"\SystemRoot\SysWOW64\x"));
+    assert_eq!(r(r"\??\C:\Windows\System32\kernel32.dll", false), None);
+    assert_eq!(r(r"\??\C:\Windows\System32\drivers\etc\hosts", true), None);
+    assert_eq!(
+        r(r"\??\C:\Windows\System32\drivers\x.sys", true).as_deref(),
+        Some(r"\??\C:\Windows\SysWOW64\drivers\x.sys")
+    );
+    assert_eq!(r(r"\??\C:\Windows\System32\spool\a", true), None);
+    assert_eq!(r(r"\??\C:\Windows\System32\spooler", true).as_deref(), Some(r"\??\C:\Windows\SysWOW64\spooler"));
+    assert_eq!(
+        r(r"\??\C:\Windows\Sysnative\kernel32.dll", true).as_deref(),
+        Some(r"\??\C:\Windows\System32\kernel32.dll")
+    );
+    assert_eq!(
+        r(r"\??\C:\Windows\Sysnative\kernel32.dll", false).as_deref(),
+        Some(r"\??\C:\Windows\System32\kernel32.dll")
+    );
+    assert_eq!(r(r"\??\C:\Windows\System32x\a", true), None);
+    assert_eq!(r(r"\??\D:\Windows\System32\a", true), None);
+}
+
+#[test]
+fn a_file_open_under_system32_is_redirected_and_a_key_is_not() {
+    let m = mem();
+    let name: Vec<u8> = r"\??\C:\Windows\System32\a.dll".encode_utf16().flat_map(|c| c.to_le_bytes()).collect();
+    m.map(0x5000, 0x1000);
+    m.write(0x5000, &name).unwrap();
+    let us =
+        nt_types::abi::UnicodeString32 { length: name.len() as u16, maximum_length: name.len() as u16, buffer: 0x5000 };
+    m.write(0x5100, &guest_mem::to_bytes(&us)).unwrap();
+    let oa =
+        nt_types::abi::ObjectAttributes32 { length: 24, object_name: 0x5100, attributes: 0x40, ..Default::default() };
+    m.write(0x5200, &guest_mem::to_bytes(&oa)).unwrap();
+    let read_name = |t: &Translated, oa_arg: usize| {
+        let oa: ObjectAttributes = m.read_pod(GuestPtr::new(t.call.args[oa_arg])).unwrap();
+        let us: UnicodeString = m.read_pod(GuestPtr::new(oa.object_name)).unwrap();
+        let b = rd(&m, us.buffer.addr(), us.length as usize);
+        String::from_utf16(&b.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()).unwrap()
+    };
+    let t = tr(Sysno::NtOpenFile, &[OUT, 1, 0x5200, OUT + 8, 1, 0], &m).unwrap();
+    assert_eq!(read_name(&t, 2), r"\??\C:\Windows\SysWOW64\a.dll");
+    let t = tr(Sysno::NtOpenKey, &[OUT, 1, 0x5200], &m).unwrap();
+    assert_eq!(read_name(&t, 2), r"\??\C:\Windows\System32\a.dll");
+}
+
+#[test]
+fn a_misaligned_information_buffer_is_bounced_and_copied_back() {
+    let m = mem();
+    // NtQueryVolumeInformationFile(h, iosb, OUT + 4, 24, class 1).
+    let t = tr(Sysno::NtQueryVolumeInformationFile, &[8, IOSB32, OUT + 4, 24, 1], &m).unwrap();
+    let bounced = t.call.args[2];
+    assert!(bounced.is_multiple_of(8) && bounced != OUT + 4);
+    m.write(bounced, &[0xAB; 24]).unwrap();
+    assert_eq!(finish(&t.fixups, NtStatus::SUCCESS, &CTX, &m), NtStatus::SUCCESS);
+    assert_eq!(rd(&m, OUT + 4, 24), vec![0xAB; 24]);
+    // An aligned one passes on as it is.
+    let t = tr(Sysno::NtQueryVolumeInformationFile, &[8, IOSB32, OUT + 8, 24, 1], &m).unwrap();
+    assert_eq!(t.call.args[2], OUT + 8);
+}
+
+#[test]
+fn a_mutant_owner_is_a_narrowed_client_id() {
+    let m = mem();
+    let t = tr(Sysno::NtQueryMutant, &[8, 1, OUT, 8, 0], &m).unwrap();
+    assert_ne!(t.call.args[2], OUT);
+    assert_eq!(t.call.args[3], 16);
+    let id = nt_types::abi::ClientId { unique_process: 0x20, unique_thread: 0x24 };
+    m.write_pod(GuestPtr::new(t.call.args[2]), &id).unwrap();
+    assert_eq!(finish(&t.fixups, NtStatus::SUCCESS, &CTX, &m), NtStatus::SUCCESS);
+    assert_eq!(rd(&m, OUT, 8), [0x20, 0, 0, 0, 0x24, 0, 0, 0]);
+    // MutantBasicInformation is the same on both.
+    let t = tr(Sysno::NtQueryMutant, &[8, 0, OUT, 8, 0], &m).unwrap();
+    assert_eq!(t.call.args[2], OUT);
+}
+
+#[test]
+fn a_key_is_opened_in_the_32_bit_view_unless_a_view_is_named() {
+    use nt_types::registry::access as acc;
+    let m = mem();
+    let oa = nt_types::abi::ObjectAttributes32 { length: 24, ..Default::default() };
+    m.map(0x5000, 0x1000);
+    m.write(0x5200, &guest_mem::to_bytes(&oa)).unwrap();
+    for (nr, args) in [
+        (Sysno::NtOpenKey, vec![OUT, u64::from(acc::QUERY_VALUE), 0x5200]),
+        (Sysno::NtOpenKeyEx, vec![OUT, u64::from(acc::QUERY_VALUE), 0x5200, 0]),
+        (Sysno::NtCreateKey, vec![OUT, u64::from(acc::QUERY_VALUE), 0x5200, 0, 0, 0, 0]),
+    ] {
+        let t = tr(nr, &args, &m).unwrap();
+        assert_eq!(t.call.args[1] as u32, acc::QUERY_VALUE | acc::WOW64_32KEY, "{nr:?}");
+        let mut named = args.clone();
+        named[1] |= u64::from(acc::WOW64_64KEY);
+        let t = tr(nr, &named, &m).unwrap();
+        assert_eq!(t.call.args[1] as u32, acc::QUERY_VALUE | acc::WOW64_64KEY, "{nr:?}");
+    }
 }

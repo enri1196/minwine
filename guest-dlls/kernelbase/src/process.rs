@@ -156,30 +156,83 @@ pub extern "system" fn OutputDebugStringA(_s: Ptr) {
     let _s = nt_types::wide(_s);
 }
 
-/// `BOOL IsWow64Process(HANDLE hProcess, PBOOL Wow64Process)`: never.
+/// `BOOL IsWow64Process(HANDLE hProcess, PBOOL Wow64Process)`: never in a
+/// 64-bit process; from 32-bit code, whether `ProcessWow64Information`
+/// gives the process a PEB32 (D1110).
 #[unsafe(no_mangle)]
-pub extern "system" fn IsWow64Process(_process: SPtr, wow64: Ptr) -> u32 {
-    let _process = nt_types::wide_s(_process);
+pub extern "system" fn IsWow64Process(process: SPtr, wow64: Ptr) -> u32 {
+    let process = nt_types::wide_s(process);
     let wow64 = nt_types::wide(wow64);
+    let Some(is) = is_wow64(process) else { return FALSE };
     if wow64 != 0 {
-        write_u32(wow64, FALSE);
+        write_u32(wow64, u32::from(is));
     }
     TRUE
 }
 
-/// `BOOL IsWow64Process2(HANDLE hProcess, USHORT *pProcessMachine, USHORT *pNativeMachine)`
+/// Whether `process` is a WoW64 one; `None` with the last error set if it
+/// cannot be asked.
+fn is_wow64(process: u64) -> Option<bool> {
+    #[cfg(target_arch = "x86")]
+    {
+        /// `ProcessWow64Information`.
+        const PROCESS_WOW64_INFORMATION: u32 = 26;
+        let mut peb32: u32 = 0;
+        let s = imports::NtQueryInformationProcess(process, PROCESS_WOW64_INFORMATION, addr_of(&mut peb32), 4, 0);
+        (bool_of(s) != FALSE).then_some(peb32 != 0)
+    }
+    #[cfg(not(target_arch = "x86"))]
+    {
+        let _ = process;
+        Some(false)
+    }
+}
+
+/// `IMAGE_FILE_MACHINE_I386` and `IMAGE_FILE_MACHINE_AMD64`.
+const MACHINE_I386: u16 = 0x014C;
+const MACHINE_AMD64: u16 = 0x8664;
+
+/// `BOOL IsWow64Process2(HANDLE hProcess, USHORT *pProcessMachine, USHORT *pNativeMachine)`:
+/// the process machine is `IMAGE_FILE_MACHINE_UNKNOWN` for a native process,
+/// `IMAGE_FILE_MACHINE_I386` for a WoW64 one (D1110).
 #[unsafe(no_mangle)]
-pub extern "system" fn IsWow64Process2(_process: SPtr, process_machine: Ptr, native: Ptr) -> u32 {
-    let _process = nt_types::wide_s(_process);
+pub extern "system" fn IsWow64Process2(process: SPtr, process_machine: Ptr, native: Ptr) -> u32 {
+    let process = nt_types::wide_s(process);
     let process_machine = nt_types::wide(process_machine);
     let native = nt_types::wide(native);
+    let Some(wow64) = is_wow64(process) else { return FALSE };
     if process_machine != 0 {
-        write_u16(process_machine, 0);
+        write_u16(process_machine, if wow64 { MACHINE_I386 } else { 0 });
     }
     if native != 0 {
-        write_u16(native, 0x8664);
+        write_u16(native, MACHINE_AMD64);
     }
     TRUE
+}
+
+/// `BOOL Wow64DisableWow64FsRedirection(PVOID *OldValue)`: the calling
+/// thread's file-system redirection off (D1110). A 64-bit process has none:
+/// `ERROR_INVALID_FUNCTION`, from `STATUS_NOT_IMPLEMENTED`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Wow64DisableWow64FsRedirection(old: Ptr) -> u32 {
+    let old = nt_types::wide(old);
+    bool_of(imports::RtlWow64EnableFsRedirectionEx(1, old))
+}
+
+/// `BOOL Wow64RevertWow64FsRedirection(PVOID OlValue)`: the value
+/// `Wow64DisableWow64FsRedirection` saved, back.
+#[unsafe(no_mangle)]
+pub extern "system" fn Wow64RevertWow64FsRedirection(value: Ptr) -> u32 {
+    let value = nt_types::wide(value);
+    let mut old: Ptr = 0;
+    bool_of(imports::RtlWow64EnableFsRedirectionEx(value, addr_of(&mut old)))
+}
+
+/// `BOOLEAN Wow64EnableWow64FsRedirection(BOOLEAN Wow64FsEnableRedirection)`:
+/// kernel32's older switch.
+#[unsafe(no_mangle)]
+pub extern "system" fn Wow64EnableWow64FsRedirection(enable: u8) -> u8 {
+    u8::from(bool_of(imports::RtlWow64EnableFsRedirection(enable)) != FALSE)
 }
 
 /// `BOOL FlushInstructionCache(HANDLE hProcess, LPCVOID lpBaseAddress, SIZE_T dwSize)`
@@ -370,7 +423,6 @@ pub extern "system" fn WerSetFlags(flags: u32) -> u32 {
 /// an HRESULT (inferred). Another process's flags are in that process
 /// only, so asking for them is `HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)`
 /// (`limit wer-other-process`).
-#[cfg(not(target_arch = "x86"))] // needs `create`, not yet in the i686 build (D1109)
 #[unsafe(no_mangle)]
 pub extern "system" fn WerGetFlags(h: SPtr, flags: Ptr) -> u32 {
     let h = nt_types::wide_s(h);
@@ -378,7 +430,7 @@ pub extern "system" fn WerGetFlags(h: SPtr, flags: Ptr) -> u32 {
     if flags == 0 {
         return hresult_of(err::INVALID_PARAMETER);
     }
-    let pid = crate::create::GetProcessId(h);
+    let pid = crate::create::GetProcessId(nt_types::narrow(h));
     if pid == 0 {
         return hresult_of(GetLastError());
     }
@@ -490,7 +542,6 @@ pub extern "system" fn UnregisterApplicationRestart() -> u32 {
 /// (doc; NULL inferred). A NULL `pcchSize` is `E_INVALIDARG` (inferred).
 /// Another process's registration is in that process only:
 /// `HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED)` (`limit restart-other-process`).
-#[cfg(not(target_arch = "x86"))] // needs `create`, not yet in the i686 build (D1109)
 #[unsafe(no_mangle)]
 pub extern "system" fn GetApplicationRestartSettings(h: SPtr, out: Ptr, size: Ptr, flags: Ptr) -> u32 {
     let h = nt_types::wide_s(h);
@@ -500,7 +551,7 @@ pub extern "system" fn GetApplicationRestartSettings(h: SPtr, out: Ptr, size: Pt
     if size == 0 {
         return E_INVALIDARG;
     }
-    let pid = crate::create::GetProcessId(h);
+    let pid = crate::create::GetProcessId(nt_types::narrow(h));
     if pid == 0 {
         return hresult_of(GetLastError());
     }

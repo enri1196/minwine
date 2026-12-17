@@ -61,13 +61,28 @@ pub fn gate_call(call: &RawCall) -> NtStatus {
     NtStatus(status)
 }
 
-/// Read a 32-bit TEB field at `offset` (`gs:[offset]`).
+/// The segment register based at this thread's TEB: GS on x64, FS (the
+/// TEB32's LDT entry, D1107) on x86.
+#[cfg(target_arch = "x86_64")]
+macro_rules! teb_seg {
+    () => {
+        "gs"
+    };
+}
+#[cfg(target_arch = "x86")]
+macro_rules! teb_seg {
+    () => {
+        "fs"
+    };
+}
+
+/// Read a 32-bit TEB field at `offset` (`gs:[offset]`, `fs:[offset]` on x86).
 pub fn teb_read_u32(offset: usize) -> u32 {
     let v: u32;
-    // SAFETY: GS points at this thread's TEB (set by the runtime before
-    // entry); `offset` is a field offset inside the TEB.
+    // SAFETY: GS (FS on x86) points at this thread's TEB (set by the runtime
+    // before entry); `offset` is a field offset inside the TEB.
     unsafe {
-        core::arch::asm!("mov {v:e}, dword ptr gs:[{o}]", v = out(reg) v, o = in(reg) offset, options(nostack, readonly, preserves_flags))
+        core::arch::asm!(concat!("mov {v:e}, dword ptr ", teb_seg!(), ":[{o}]"), v = out(reg) v, o = in(reg) offset, options(nostack, readonly, preserves_flags))
     };
     v
 }
@@ -76,7 +91,7 @@ pub fn teb_read_u32(offset: usize) -> u32 {
 pub fn teb_write_u32(offset: usize, value: u32) {
     // SAFETY: as for `teb_read_u32`; the TEB is writable by its own thread.
     unsafe {
-        core::arch::asm!("mov dword ptr gs:[{o}], {v:e}", v = in(reg) value, o = in(reg) offset, options(nostack, preserves_flags))
+        core::arch::asm!(concat!("mov dword ptr ", teb_seg!(), ":[{o}], {v:e}"), v = in(reg) value, o = in(reg) offset, options(nostack, preserves_flags))
     };
 }
 
@@ -129,6 +144,22 @@ pub fn write_u32(addr: u64, v: u32) {
 pub fn write_u64(addr: u64, v: u64) {
     // SAFETY: guest-pointer contract above.
     unsafe { core::ptr::write_unaligned(addr as *mut u64, v) }
+}
+
+/// A pointer-sized word (`PVOID`, `HANDLE`, `SIZE_T`, `ULONG_PTR`): 8 bytes
+/// on x64, 4 on x86, where it is zero-extended (D1109, D1113). Every guest slot
+/// of one of these types is read and written through these, so that a 32-bit
+/// process's 4-byte slot is never written past.
+pub fn read_ptr(addr: u64) -> u64 {
+    // SAFETY: guest-pointer contract above.
+    unsafe { core::ptr::read_unaligned(addr as *const usize) as u64 }
+}
+
+/// See [`read_ptr`]; a value wider than the word is truncated, as a
+/// 32-bit store of it would be.
+pub fn write_ptr(addr: u64, v: u64) {
+    // SAFETY: guest-pointer contract above.
+    unsafe { core::ptr::write_unaligned(addr as *mut usize, v as usize) }
 }
 
 /// `memmove`: the ranges may overlap.
@@ -375,6 +406,7 @@ pod!(
     nt_types::abi::MemoryBasicInformation,
     pe_core::image::ImageDosHeader,
     pe_core::image::ImageNtHeaders64,
+    pe_core::image::ImageNtHeaders32,
     nt_types::abi::Win32FindDataW,
     nt_types::abi::ModuleEntry32W,
     nt_types::abi::ModuleInfo,
@@ -727,36 +759,161 @@ pod!(
 // The structures ported to i686 (D1109); the rest are not re-exported there.
 #[cfg(target_pointer_width = "32")]
 pod!(
+    nt_types::abi::ActCtxA,
+    nt_types::abi::ActCtxSectionKeyedData,
+    nt_types::abi::ActCtxSectionKeyedDataAssemblyMetadata,
+    nt_types::abi::ActCtxW,
+    nt_types::abi::ActivationContextAssemblyDetailedInformation,
+    nt_types::abi::ActivationContextBasicInformation,
+    nt_types::abi::ActivationContextCompatibilityInformation,
+    nt_types::abi::ActivationContextDetailedInformation,
+    nt_types::abi::ActivationContextRunLevelInformation,
+    nt_types::abi::ActivationContextStack,
     nt_types::abi::AnsiString,
     nt_types::abi::ByHandleFileInformation,
+    nt_types::abi::CacheRelationship,
+    nt_types::abi::CharInfo,
     nt_types::abi::ClientId,
+    nt_types::abi::ConsoleReadConsoleControl,
+    nt_types::abi::ConsoleScreenBufferInfo,
+    nt_types::abi::ConsoleScreenBufferInfoEx,
+    nt_types::abi::Context32,
+    nt_types::abi::ContextChunk,
+    nt_types::abi::Coord,
+    nt_types::abi::Copyfile2ChunkFinished,
+    nt_types::abi::Copyfile2ChunkStarted,
+    nt_types::abi::Copyfile2ExtendedParameters,
+    nt_types::abi::Copyfile2Message,
+    nt_types::abi::Copyfile2StreamFinished,
+    nt_types::abi::Copyfile2StreamStarted,
+    nt_types::abi::CpInfo,
+    nt_types::abi::CpInfoExA,
+    nt_types::abi::CpInfoExW,
     nt_types::abi::Createfile2ExtendedParameters,
     nt_types::abi::Curdir,
+    nt_types::abi::CurrencyFmtW,
+    nt_types::abi::DynamicTimeZoneInformation,
+    nt_types::abi::ExceptionRecord,
+    nt_types::abi::ExceptionRecord32,
+    nt_types::abi::FileDirectoryInformation,
+    nt_types::abi::FilePipePeekBuffer,
+    nt_types::abi::FilePipeWaitForBuffer,
     nt_types::abi::FileRenameInformation,
+    nt_types::abi::FileStreamInformation,
     nt_types::abi::FileTime,
+    nt_types::abi::FloatingSaveArea,
+    nt_types::abi::Guid,
     nt_types::abi::IoStatusBlock,
+    nt_types::abi::KSystemTime,
+    nt_types::abi::KeyBasicInformation,
+    nt_types::abi::KeyFullInformation,
+    nt_types::abi::KeyNodeInformation,
+    nt_types::abi::KeyValueBasicInformation,
+    nt_types::abi::KeyValueEntry,
+    nt_types::abi::KeyValueFullInformation,
+    nt_types::abi::KeyValuePartialInformation,
     nt_types::abi::KuserSharedData,
+    nt_types::abi::LdrEnumResourceEntry,
+    nt_types::abi::LdrResourceInfo,
+    nt_types::abi::LogicalProcessorCacheInformation,
+    nt_types::abi::LogicalProcessorCoreInformation,
+    nt_types::abi::LogicalProcessorNumaInformation,
+    nt_types::abi::Luid,
+    nt_types::abi::MemoryBasicInformation,
+    nt_types::abi::ModuleEntry32W,
+    nt_types::abi::ModuleInfo,
+    nt_types::abi::NumaNodeRelationship,
+    nt_types::abi::NumberFmtW,
     nt_types::abi::ObjectAttributes,
+    nt_types::abi::OsVersionInfoExA,
     nt_types::abi::Overlapped,
     nt_types::abi::Peb,
+    nt_types::abi::PerformanceInformation,
+    nt_types::abi::ProcessEntry32A,
+    nt_types::abi::ProcessEntry32W,
+    nt_types::abi::ProcessInformation,
+    nt_types::abi::ProcessMemoryCountersEx,
+    nt_types::abi::ProcessorRelationship,
+    nt_types::abi::PsAttribute,
+    nt_types::abi::RtlActivationContextStackFrame,
+    nt_types::abi::RtlBitmap,
     nt_types::abi::RtlUserProcessParameters,
     nt_types::abi::SecurityAttributes,
+    nt_types::abi::SecurityDescriptor,
+    nt_types::abi::SmallRect,
+    nt_types::abi::StartupInfoExW,
     nt_types::abi::StartupInfoW,
+    nt_types::abi::SymlinkReparseHeader,
+    nt_types::abi::SystemFirmwareTableInformation,
+    nt_types::abi::SystemInfo,
+    nt_types::abi::SystemLogicalProcessorInformation,
+    nt_types::abi::SystemPowerStatus,
+    nt_types::abi::SystemProcessInformation,
+    nt_types::abi::SystemProcessorInformation,
+    nt_types::abi::SystemThreadInformation,
     nt_types::abi::SystemTime,
     nt_types::abi::Teb,
     nt_types::abi::TebBlock,
+    nt_types::abi::ThreadBasicInformation,
+    nt_types::abi::ThreadEntry32,
+    nt_types::abi::TimeFields,
     nt_types::abi::TimeZoneInformation,
     nt_types::abi::UnicodeString,
+    nt_types::abi::ValentW,
+    nt_types::abi::Win32FileAttributeData,
+    nt_types::abi::Win32FindDataW,
+    nt_types::abi::Win32FindStreamData,
     nt_types::abi::XmmSaveArea32,
+    crt::abi::CatchRecord,
+    crt::abi::ConsolidationParams,
+    crt::abi::Diskfree,
+    crt::abi::FEnv,
+    crt::abi::Finddata32,
+    crt::abi::Finddata32i64,
+    crt::abi::Finddata64,
+    crt::abi::Finddata64i32,
+    crt::abi::Iobuf,
+    crt::abi::Lconv,
+    crt::abi::LocaleObject,
+    crt::abi::MbState,
+    crt::abi::OnexitTable,
+    crt::abi::Stat32,
+    crt::abi::Stat32i64,
+    crt::abi::Stat64,
+    crt::abi::Stat64i32,
+    crt::abi::StdExceptionData,
+    crt::abi::ThreadExceptionBlock,
+    crt::abi::Timeb32,
+    crt::abi::Timeb64,
+    crt::abi::Timespec32,
+    crt::abi::Timespec64,
+    crt::abi::Tm,
+    crt::abi::Utimbuf32,
+    crt::abi::Utimbuf64,
+    crt::abi::Wfinddata32,
+    crt::abi::Wfinddata32i64,
+    crt::abi::Wfinddata64,
+    crt::abi::Wfinddata64i32,
+    nt_types::console::ReadHeader,
+    nt_types::console::RectRequest,
+    nt_types::console::WriteCharsHeader,
+    nt_types::console::WriteInputHeader,
+    nt_types::create_process::CreateProcessRequest,
+    nt_types::window::AdapterRecord,
+    nt_types::window::GpString,
+    nt_types::window::GpTarget,
+    nt_types::window::PropEntry,
+    pe_core::image::ImageDosHeader,
+    pe_core::image::ImageNtHeaders32,
+    pe_core::image::ImageNtHeaders64,
 );
 
 // SAFETY: an array of `Pod` values is `Pod`.
 unsafe impl<T: Pod, const N: usize> Pod for [T; N] {}
 
-// SAFETY: `#[repr(C)]`: a `u64` and an array of `PsAttribute`s, which are
-// `Pod` (four `u64`s each, 8-aligned): 8 + 32 * N bytes and no padding,
-// for any `N`.
-#[cfg(target_pointer_width = "64")]
+// SAFETY: `#[repr(C)]`: a `Ptr` and an array of `PsAttribute`s, which are
+// `Pod` (four `Ptr`s each, `Ptr`-aligned): 8 + 32 * N bytes on x64, 4 +
+// 16 * N on x86 (D1109), and no padding, for any `N`.
 unsafe impl<const N: usize> Pod for nt_types::abi::PsAttributeList<N> {}
 
 // SAFETY: a `#[repr(transparent)]` `u64` (and a zero-sized marker): any
@@ -826,6 +983,12 @@ impl<T> GuestPtr<T> {
 
     pub const fn is_null(self) -> bool {
         self.addr == 0
+    }
+
+    /// The address as a pointer-sized argument of an export (D1109): what
+    /// one export passes when it calls another.
+    pub const fn arg(self) -> nt_types::Ptr {
+        nt_types::narrow(self.addr)
     }
 
     /// The `n`th `T` after this one (`p + n` in C).
@@ -1258,6 +1421,65 @@ pub fn cas_u32(addr: u64, old: u32, new: u32) -> bool {
     atomic_u32(addr).compare_exchange(old, new, Ordering::SeqCst, Ordering::SeqCst).is_ok()
 }
 
+// Pointer-sized words, atomically: the `u64` forms on x64, 4-byte words on
+// x86 (D1113). Values are zero-extended; wider ones are truncated.
+
+fn atomic_ptr<'a>(addr: u64) -> &'a core::sync::atomic::AtomicUsize {
+    // SAFETY: as for `atomic_u64`, for a naturally aligned pointer-sized word.
+    unsafe { core::sync::atomic::AtomicUsize::from_ptr(addr as *mut usize) }
+}
+
+#[inline]
+pub fn load_ptr(addr: u64) -> u64 {
+    atomic_ptr(addr).load(Ordering::SeqCst) as u64
+}
+
+pub fn store_ptr(addr: u64, v: u64) {
+    atomic_ptr(addr).store(v as usize, Ordering::SeqCst)
+}
+
+/// As [`store_u64_release`].
+pub fn store_ptr_release(addr: u64, v: u64) {
+    atomic_ptr(addr).store(v as usize, Ordering::Release)
+}
+
+/// Returns the previous value.
+pub fn swap_ptr(addr: u64, v: u64) -> u64 {
+    atomic_ptr(addr).swap(v as usize, Ordering::SeqCst) as u64
+}
+
+/// Returns the previous value.
+pub fn fetch_add_ptr(addr: u64, v: u64) -> u64 {
+    atomic_ptr(addr).fetch_add(v as usize, Ordering::SeqCst) as u64
+}
+
+/// Returns the previous value.
+pub fn fetch_or_ptr(addr: u64, v: u64) -> u64 {
+    atomic_ptr(addr).fetch_or(v as usize, Ordering::SeqCst) as u64
+}
+
+/// Returns the previous value.
+pub fn fetch_and_ptr(addr: u64, v: u64) -> u64 {
+    atomic_ptr(addr).fetch_and(v as usize, Ordering::SeqCst) as u64
+}
+
+/// True if the word held `old` and now holds `new`.
+pub fn cas_ptr(addr: u64, old: u64, new: u64) -> bool {
+    atomic_ptr(addr).compare_exchange(old as usize, new as usize, Ordering::SeqCst, Ordering::SeqCst).is_ok()
+}
+
+/// As [`cas_u64_seen`].
+#[inline]
+pub fn cas_ptr_seen(addr: u64, old: u64, new: u64) -> Result<(), u64> {
+    atomic_ptr(addr)
+        .compare_exchange(old as usize, new as usize, Ordering::SeqCst, Ordering::SeqCst)
+        .map(drop)
+        .map_err(|v| v as u64)
+}
+
+/// The width of a pointer-sized word, in bytes (8 on x64, 4 on x86).
+pub const PTR_BYTES: u64 = core::mem::size_of::<usize>() as u64;
+
 /// `cmpxchg16b` on the 16-byte aligned pair at `addr` (low word first):
 /// if it holds `old`, store `new`. Returns whether it did and the value it
 /// held.
@@ -1418,11 +1640,11 @@ impl<F: Signature> GuestFn<F> {
 }
 
 /// The vtable of the COM interface pointer `obj`: the address its first
-/// qword holds, as a `V`, one of `nt_types::abi`'s vtable structs
+/// pointer-sized word holds, as a `V`, one of `nt_types::abi`'s vtable structs
 /// (`IUnknownVtbl`, ...). A method's address is then read by its name with
 /// [`field!`](crate::field), never by a slot number.
 pub fn vtbl<V>(obj: u64) -> GuestPtr<V> {
-    GuestPtr::new(GuestPtr::<u64>::new(obj).read())
+    GuestPtr::new(read_ptr(obj))
 }
 
 /// Call guest code at `f` as `ULONG_PTR (WINAPI *)(ULONG_PTR)`: thread

@@ -46,12 +46,13 @@ use guest_common::field;
 
 use crate::ptr::{
     self, GuestPtr, GuestSlice, addr_of, call2, call3, call4, call5, fetch_add_u64, load_u32, load_u64, store_u32,
-    write_u64,
+    write_ptr,
 };
 use crate::stubs;
 use crate::sync::{
     RtlAcquireSRWLockExclusive as lock, RtlReleaseSRWLockExclusive as unlock, RtlWaitOnAddress, RtlWakeAddressAll,
 };
+use nt_types::{Ptr, SPtr};
 
 // ------------------------------------------------------------ layouts
 
@@ -211,24 +212,26 @@ fn now() -> u64 {
 }
 
 /// Start a thread of the pool machinery at `start(param)`.
-fn spawn(start: extern "system" fn(u64) -> u32, param: u64, reserve: u64, commit: u64) -> bool {
+/// `start` takes a pointer-width parameter: it is a thread routine of the
+/// calling architecture (D1109).
+fn spawn(start: extern "system" fn(Ptr) -> u32, param: u64, reserve: u64, commit: u64) -> bool {
     let mut h = 0u64;
     let s = crate::thread::RtlCreateUserThread(
-        Handle::CURRENT_PROCESS.0,
+        nt_types::narrow(Handle::CURRENT_PROCESS.0),
         0,
         0,
         0,
-        reserve,
-        commit,
-        start as *const () as u64,
-        param,
-        addr_of(&mut h),
+        nt_types::narrow(reserve),
+        nt_types::narrow(commit),
+        nt_types::narrow(start as *const () as u64),
+        nt_types::narrow(param),
+        nt_types::narrow(addr_of(&mut h)),
         0,
     );
     if s != 0 {
         return false;
     }
-    stubs::NtClose(h);
+    stubs::NtClose(nt_types::narrow(h));
     true
 }
 
@@ -262,7 +265,7 @@ fn default_pool() -> u64 {
 /// field by field (a V1 environment is shorter than V3, D691).
 fn env_pool(e: GuestPtr<TpCallbackEnvironV3>) -> u64 {
     let p = if !e.is_null() { field!(e, TpCallbackEnvironV3.pool).read() } else { 0 };
-    if p != 0 { p } else { default_pool() }
+    if p != 0 { nt_types::wide(p) } else { default_pool() }
 }
 
 /// Count one more worker if none is idle and the pool allows it. Under the
@@ -282,9 +285,9 @@ fn start_worker(p: PoolPtr) -> bool {
     if spawn(worker, p.addr(), reserve, commit) {
         true
     } else {
-        lock(field!(p, Pool.lock).addr());
+        lock(nt_types::narrow(field!(p, Pool.lock).addr()));
         store_u32(field!(p, Pool.threads).addr(), load_u32(field!(p, Pool.threads).addr()) - 1);
-        unlock(field!(p, Pool.lock).addr());
+        unlock(nt_types::narrow(field!(p, Pool.lock).addr()));
         false
     }
 }
@@ -296,8 +299,8 @@ const LINGER_TICKS: u64 = 5_000;
 
 /// A worker thread: run queued callbacks until the pool closes. Its spent
 /// node goes back to the pool's free list the next time it holds the lock.
-extern "system" fn worker(p: u64) -> u32 {
-    let p = PoolPtr::new(p);
+extern "system" fn worker(p: Ptr) -> u32 {
+    let p = PoolPtr::new(nt_types::wide(p));
     let (lock_at, head, closing) = (field!(p, Pool.lock).addr(), field!(p, Pool.head), field!(p, Pool.closing));
     let (idle, lingering) = (field!(p, Pool.idle).addr(), field!(p, Pool.lingering).addr());
     let mut spent: Option<NodePtr> = None;
@@ -307,7 +310,7 @@ extern "system" fn worker(p: u64) -> u32 {
     // good.
     let mut lingered = false;
     loop {
-        lock(lock_at);
+        lock(nt_types::narrow(lock_at));
         if let Some(n) = spent {
             keep_node(p, n);
         }
@@ -317,7 +320,7 @@ extern "system" fn worker(p: u64) -> u32 {
             // others sleep at once, so pollers never crowd the lock.
             if !lingered && load_u32(lingering) == 0 {
                 store_u32(lingering, 1);
-                unlock(lock_at);
+                unlock(nt_types::narrow(lock_at));
                 let start = crate::time::performance_counter();
                 let mut n = 0u32;
                 while load_u64(head.addr()) == 0 && load_u32(closing.addr()) == 0 {
@@ -330,12 +333,17 @@ extern "system" fn worker(p: u64) -> u32 {
                         break;
                     }
                 }
-                lock(lock_at);
+                lock(nt_types::narrow(lock_at));
                 store_u32(lingering, 0);
                 continue;
             }
             store_u32(idle, load_u32(idle) + 1);
-            crate::sync::RtlSleepConditionVariableSRW(field!(p, Pool.cv).addr(), lock_at, 0, 0);
+            crate::sync::RtlSleepConditionVariableSRW(
+                nt_types::narrow(field!(p, Pool.cv).addr()),
+                nt_types::narrow(lock_at),
+                0,
+                0,
+            );
             store_u32(idle, load_u32(idle) - 1);
         }
         let n = NodePtr::new(head.read());
@@ -343,7 +351,7 @@ extern "system" fn worker(p: u64) -> u32 {
             // Closing, nothing left: the last worker frees the pool.
             let left = load_u32(field!(p, Pool.threads).addr()) - 1;
             store_u32(field!(p, Pool.threads).addr(), left);
-            unlock(lock_at);
+            unlock(nt_types::narrow(lock_at));
             if left == 0 {
                 free_pool(p);
             }
@@ -354,7 +362,7 @@ extern "system" fn worker(p: u64) -> u32 {
         if next == 0 {
             field!(p, Pool.tail).write(0);
         }
-        unlock(lock_at);
+        unlock(nt_types::narrow(lock_at));
         run(ObjPtr::new(field!(n, Node.object).read()), n);
         spent = Some(n);
         lingered = false;
@@ -408,18 +416,18 @@ fn submit(o: ObjPtr, arg: u64) -> bool {
 fn enqueue(o: ObjPtr, arg: u64, status: u64, information: u64) -> bool {
     let p = PoolPtr::new(field!(o, TpObject.pool).read());
     let lock_at = field!(p, Pool.lock).addr();
-    lock(lock_at);
+    lock(nt_types::narrow(lock_at));
     let mut n = NodePtr::new(field!(p, Pool.free).read());
     if !n.is_null() {
         field!(p, Pool.free).write(field!(n, Node.next).read());
         store_u32(field!(p, Pool.free_count).addr(), load_u32(field!(p, Pool.free_count).addr()) - 1);
     } else {
-        unlock(lock_at);
+        unlock(nt_types::narrow(lock_at));
         // The queue's, then the free list's, until `keep_node` or
         // `free_pool` frees it.
         let Some(fresh) = hand_out(Node::default()) else { return false };
         n = fresh;
-        lock(lock_at);
+        lock(nt_types::narrow(lock_at));
     }
     field!(n, Node.next).write(0);
     field!(n, Node.object).write(o.addr());
@@ -437,9 +445,9 @@ fn enqueue(o: ObjPtr, arg: u64, status: u64, information: u64) -> bool {
     // Only an idle worker sleeps on the variable (D324); busy ones come
     // back to the queue by themselves, and a polling one sees the work.
     if load_u32(field!(p, Pool.idle).addr()) != 0 && load_u32(field!(p, Pool.lingering).addr()) == 0 {
-        crate::sync::RtlWakeConditionVariable(field!(p, Pool.cv).addr());
+        crate::sync::RtlWakeConditionVariable(nt_types::narrow(field!(p, Pool.cv).addr()));
     }
-    unlock(lock_at);
+    unlock(nt_types::narrow(lock_at));
     if start {
         start_worker(p);
     }
@@ -449,7 +457,7 @@ fn enqueue(o: ObjPtr, arg: u64, status: u64, information: u64) -> bool {
 /// Drop the queued callbacks of `o`; how many there were.
 fn cancel_queued(o: ObjPtr) -> u64 {
     let p = PoolPtr::new(field!(o, TpObject.pool).read());
-    lock(field!(p, Pool.lock).addr());
+    lock(nt_types::narrow(field!(p, Pool.lock).addr()));
     let (mut prev, mut n) = (NodePtr::null(), NodePtr::new(field!(p, Pool.head).read()));
     let mut dropped = 0u64;
     while !n.is_null() {
@@ -470,7 +478,7 @@ fn cancel_queued(o: ObjPtr) -> u64 {
         }
         n = NodePtr::new(next);
     }
-    unlock(field!(p, Pool.lock).addr());
+    unlock(nt_types::narrow(field!(p, Pool.lock).addr()));
     for _ in 0..dropped {
         done_pending(o);
         release(o);
@@ -482,7 +490,7 @@ fn cancel_queued(o: ObjPtr) -> u64 {
 fn done_pending(o: ObjPtr) {
     let pending = field!(o, TpObject.pending).addr();
     if fetch_add_u64(pending, u64::MAX) == 1 {
-        RtlWakeAddressAll(pending);
+        RtlWakeAddressAll(nt_types::narrow(pending));
     }
 }
 
@@ -494,14 +502,14 @@ fn wait_idle(o: ObjPtr) {
         if v == 0 {
             return;
         }
-        RtlWaitOnAddress(pending, addr_of(&mut v), 8, 0);
+        RtlWaitOnAddress(nt_types::narrow(pending), nt_types::narrow(addr_of(&mut v)), 8, 0);
     }
 }
 
 /// Drop a reference to `o`; the last frees it.
 fn release(o: ObjPtr) {
     if fetch_add_u64(field!(o, TpObject.refs).addr(), u64::MAX) == 1 {
-        crate::actctx::RtlReleaseActivationContext(field!(o, TpObject.actctx).read());
+        crate::actctx::RtlReleaseActivationContext(nt_types::narrow(field!(o, TpObject.actctx).read()));
         free(o);
     }
 }
@@ -529,8 +537,8 @@ fn run(o: ObjPtr, n: NodePtr) {
             // `PTP_IO_CALLBACK(Instance, Context, ApcContext, IoStatusBlock, Io)`
             // with the block on this stack (D268).
             let mut iosb = IoStatusBlock {
-                status: field!(n, Node.status).read(),
-                information: field!(n, Node.information).read(),
+                status: nt_types::narrow(field!(n, Node.status).read()),
+                information: nt_types::narrow(field!(n, Node.information).read()),
             };
             call5(cb, i.addr(), ctx, arg, addr_of(&mut iosb), o.addr());
         }
@@ -548,23 +556,23 @@ fn run(o: ObjPtr, n: NodePtr) {
     drop(activation);
     let e = field!(i, CallbackInstance.event).read();
     if e != 0 {
-        stubs::NtSetEvent(e, 0);
+        stubs::NtSetEvent(nt_types::narrow(e), 0);
     }
     let s = field!(i, CallbackInstance.semaphore).read();
     if s != 0 {
-        stubs::NtReleaseSemaphore(s, field!(i, CallbackInstance.semaphore_count).read() as i32, 0);
+        stubs::NtReleaseSemaphore(nt_types::narrow(s), field!(i, CallbackInstance.semaphore_count).read() as i32, 0);
     }
     let m = field!(i, CallbackInstance.mutex).read();
     if m != 0 {
-        stubs::NtReleaseMutant(m, 0);
+        stubs::NtReleaseMutant(nt_types::narrow(m), 0);
     }
     let cs = field!(i, CallbackInstance.critical_section).read();
     if cs != 0 {
-        crate::critsec::RtlLeaveCriticalSection(cs);
+        crate::critsec::RtlLeaveCriticalSection(nt_types::narrow(cs));
     }
     let dll = field!(i, CallbackInstance.dll).read();
     if dll != 0 {
-        stubs::LdrUnloadDll(dll);
+        stubs::LdrUnloadDll(nt_types::narrow(dll));
     }
     if field!(i, CallbackInstance.disassociated).read() == 0 {
         done_pending(o);
@@ -600,20 +608,29 @@ fn new_object(out: u64, kind: u32, callback: u64, context: u64, e: u64) -> u32 {
     }
     // Whole before anything else can reach it (D691), with the creator's
     // reference, until `release` drops the last.
-    let object =
-        TpObject { kind, callback, context, pool: p, refs: 1, group, cancel_callback, finalize, ..TpObject::default() };
+    let object = TpObject {
+        kind,
+        callback,
+        context,
+        pool: p,
+        refs: 1,
+        group: nt_types::wide(group),
+        cancel_callback: nt_types::wide(cancel_callback),
+        finalize: nt_types::wide(finalize),
+        ..TpObject::default()
+    };
     let Some(o) = hand_out(object) else { return NtStatus::NO_MEMORY.to_raw() };
     let mut actctx = 0u64;
-    crate::actctx::RtlGetActiveActivationContext(addr_of(&mut actctx));
+    crate::actctx::RtlGetActiveActivationContext(nt_types::narrow(addr_of(&mut actctx)));
     field!(o, TpObject.actctx).write(actctx);
     if group != 0 {
-        let g = GroupPtr::new(group);
-        lock(field!(g, CleanupGroup.lock).addr());
+        let g = GroupPtr::new(nt_types::wide(group));
+        lock(nt_types::narrow(field!(g, CleanupGroup.lock).addr()));
         field!(o, TpObject.group_next).write(field!(g, CleanupGroup.head).read());
         field!(g, CleanupGroup.head).write(o.addr());
-        unlock(field!(g, CleanupGroup.lock).addr());
+        unlock(nt_types::narrow(field!(g, CleanupGroup.lock).addr()));
     }
-    write_u64(out, o.addr());
+    write_ptr(out, o.addr());
     NtStatus::SUCCESS.to_raw()
 }
 
@@ -623,7 +640,7 @@ fn leave_group(o: ObjPtr) {
     if g.is_null() {
         return;
     }
-    lock(field!(g, CleanupGroup.lock).addr());
+    lock(nt_types::narrow(field!(g, CleanupGroup.lock).addr()));
     let mut at = field!(g, CleanupGroup.head);
     while at.read() != 0 {
         if at.read() == o.addr() {
@@ -633,7 +650,7 @@ fn leave_group(o: ObjPtr) {
         at = field!(ObjPtr::new(at.read()), TpObject.group_next);
     }
     field!(o, TpObject.group).write(0);
-    unlock(field!(g, CleanupGroup.lock).addr());
+    unlock(nt_types::narrow(field!(g, CleanupGroup.lock).addr()));
 }
 
 /// Stop whatever would queue new callbacks of `o`: its timer or wait.
@@ -676,29 +693,32 @@ fn wait_callbacks(o: u64, cancel: u32) {
 
 /// `NTSTATUS TpAllocPool(PTP_POOL *PoolReturn, PVOID Reserved)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TpAllocPool(out: u64, _reserved: u64) -> u32 {
+pub extern "system" fn TpAllocPool(out: Ptr, _reserved: Ptr) -> u32 {
+    let out = nt_types::wide(out);
+    let _reserved = nt_types::wide(_reserved);
     if out == 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
     let Some(p) = new_pool() else { return NtStatus::NO_MEMORY.to_raw() };
     // The program's, for `TpReleasePool`.
-    write_u64(out, p.addr());
+    write_ptr(out, p.addr());
     NtStatus::SUCCESS.to_raw()
 }
 
 /// `VOID TpReleasePool(PTP_POOL Pool)`: the workers end once the queue is
 /// empty; the last frees the pool.
 #[unsafe(no_mangle)]
-pub extern "system" fn TpReleasePool(p: u64) {
+pub extern "system" fn TpReleasePool(p: SPtr) {
+    let p = nt_types::wide_s(p);
     if p == 0 || p == DEFAULT_POOL.load(Ordering::Acquire) {
         return;
     }
     let p = PoolPtr::new(p);
-    lock(field!(p, Pool.lock).addr());
+    lock(nt_types::narrow(field!(p, Pool.lock).addr()));
     store_u32(field!(p, Pool.closing).addr(), 1);
     let none = load_u32(field!(p, Pool.threads).addr()) == 0;
-    crate::sync::RtlWakeAllConditionVariable(field!(p, Pool.cv).addr());
-    unlock(field!(p, Pool.lock).addr());
+    crate::sync::RtlWakeAllConditionVariable(nt_types::narrow(field!(p, Pool.cv).addr()));
+    unlock(nt_types::narrow(field!(p, Pool.lock).addr()));
     if none {
         free_pool(p);
     }
@@ -706,7 +726,8 @@ pub extern "system" fn TpReleasePool(p: u64) {
 
 /// `VOID TpSetPoolMaxThreads(PTP_POOL Pool, LONG MaxThreads)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TpSetPoolMaxThreads(p: u64, max: u32) {
+pub extern "system" fn TpSetPoolMaxThreads(p: SPtr, max: u32) {
+    let p = nt_types::wide_s(p);
     if p != 0 {
         store_u32(field!(PoolPtr::new(p), Pool.max).addr(), max.max(1));
     }
@@ -715,20 +736,21 @@ pub extern "system" fn TpSetPoolMaxThreads(p: u64, max: u32) {
 /// `NTSTATUS TpSetPoolMinThreads(PTP_POOL Pool, LONG MinThreads)`: starts
 /// workers up to the minimum.
 #[unsafe(no_mangle)]
-pub extern "system" fn TpSetPoolMinThreads(p: u64, min: u32) -> u32 {
+pub extern "system" fn TpSetPoolMinThreads(p: SPtr, min: u32) -> u32 {
+    let p = nt_types::wide_s(p);
     if p == 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
     let p = PoolPtr::new(p);
     store_u32(field!(p, Pool.min).addr(), min);
     loop {
-        lock(field!(p, Pool.lock).addr());
+        lock(nt_types::narrow(field!(p, Pool.lock).addr()));
         let threads = load_u32(field!(p, Pool.threads).addr());
         let more = threads < min;
         if more {
             store_u32(field!(p, Pool.threads).addr(), threads + 1);
         }
-        unlock(field!(p, Pool.lock).addr());
+        unlock(nt_types::narrow(field!(p, Pool.lock).addr()));
         if !more {
             return NtStatus::SUCCESS.to_raw();
         }
@@ -740,25 +762,29 @@ pub extern "system" fn TpSetPoolMinThreads(p: u64, min: u32) -> u32 {
 
 /// `NTSTATUS TpSetPoolStackInformation(PTP_POOL Pool, PTP_POOL_STACK_INFORMATION Info)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TpSetPoolStackInformation(p: u64, info: u64) -> u32 {
+pub extern "system" fn TpSetPoolStackInformation(p: SPtr, info: Ptr) -> u32 {
+    let p = nt_types::wide_s(p);
+    let info = nt_types::wide(info);
     if p == 0 || info == 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
     let (p, info) = (PoolPtr::new(p), GuestPtr::<TpPoolStackInformation>::new(info));
-    field!(p, Pool.stack_reserve).write(field!(info, TpPoolStackInformation.stack_reserve).read());
-    field!(p, Pool.stack_commit).write(field!(info, TpPoolStackInformation.stack_commit).read());
+    field!(p, Pool.stack_reserve).write(nt_types::wide(field!(info, TpPoolStackInformation.stack_reserve).read()));
+    field!(p, Pool.stack_commit).write(nt_types::wide(field!(info, TpPoolStackInformation.stack_commit).read()));
     NtStatus::SUCCESS.to_raw()
 }
 
 /// `NTSTATUS TpQueryPoolStackInformation(PTP_POOL Pool, PTP_POOL_STACK_INFORMATION Info)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TpQueryPoolStackInformation(p: u64, info: u64) -> u32 {
+pub extern "system" fn TpQueryPoolStackInformation(p: SPtr, info: Ptr) -> u32 {
+    let p = nt_types::wide_s(p);
+    let info = nt_types::wide(info);
     if p == 0 || info == 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
     let (p, info) = (PoolPtr::new(p), GuestPtr::<TpPoolStackInformation>::new(info));
-    field!(info, TpPoolStackInformation.stack_reserve).write(field!(p, Pool.stack_reserve).read());
-    field!(info, TpPoolStackInformation.stack_commit).write(field!(p, Pool.stack_commit).read());
+    field!(info, TpPoolStackInformation.stack_reserve).write(nt_types::narrow(field!(p, Pool.stack_reserve).read()));
+    field!(info, TpPoolStackInformation.stack_commit).write(nt_types::narrow(field!(p, Pool.stack_commit).read()));
     NtStatus::SUCCESS.to_raw()
 }
 
@@ -767,13 +793,18 @@ pub extern "system" fn TpQueryPoolStackInformation(p: u64, info: u64) -> u32 {
 /// `NTSTATUS TpAllocWork(PTP_WORK *WorkReturn, PTP_WORK_CALLBACK Callback, PVOID Context,
 /// PTP_CALLBACK_ENVIRON CallbackEnviron)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TpAllocWork(out: u64, callback: u64, context: u64, e: u64) -> u32 {
+pub extern "system" fn TpAllocWork(out: Ptr, callback: Ptr, context: Ptr, e: Ptr) -> u32 {
+    let out = nt_types::wide(out);
+    let callback = nt_types::wide(callback);
+    let context = nt_types::wide(context);
+    let e = nt_types::wide(e);
     new_object(out, WORK, callback, context, e)
 }
 
 /// `VOID TpPostWork(PTP_WORK Work)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TpPostWork(w: u64) {
+pub extern "system" fn TpPostWork(w: Ptr) {
+    let w = nt_types::wide(w);
     if w != 0 {
         submit(ObjPtr::new(w), 0);
     }
@@ -781,20 +812,25 @@ pub extern "system" fn TpPostWork(w: u64) {
 
 /// `VOID TpWaitForWork(PTP_WORK Work, LOGICAL CancelPendingCallbacks)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TpWaitForWork(w: u64, cancel: u32) {
+pub extern "system" fn TpWaitForWork(w: Ptr, cancel: u32) {
+    let w = nt_types::wide(w);
     wait_callbacks(w, cancel)
 }
 
 /// `VOID TpReleaseWork(PTP_WORK Work)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TpReleaseWork(w: u64) {
+pub extern "system" fn TpReleaseWork(w: Ptr) {
+    let w = nt_types::wide(w);
     close(w)
 }
 
 /// `NTSTATUS TpSimpleTryPost(PTP_SIMPLE_CALLBACK Callback, PVOID Context,
 /// PTP_CALLBACK_ENVIRON CallbackEnviron)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TpSimpleTryPost(callback: u64, context: u64, e: u64) -> u32 {
+pub extern "system" fn TpSimpleTryPost(callback: Ptr, context: Ptr, e: Ptr) -> u32 {
+    let callback = nt_types::wide(callback);
+    let context = nt_types::wide(context);
+    let e = nt_types::wide(e);
     let mut o = 0u64;
     let s = new_object(addr_of(&mut o), SIMPLE, callback, context, e);
     if s != 0 {
@@ -811,14 +847,18 @@ pub extern "system" fn TpSimpleTryPost(callback: u64, context: u64, e: u64) -> u
 
 /// `VOID TpCallbackSetEventOnCompletion(PTP_CALLBACK_INSTANCE Instance, HANDLE Event)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TpCallbackSetEventOnCompletion(i: u64, event: u64) {
+pub extern "system" fn TpCallbackSetEventOnCompletion(i: Ptr, event: SPtr) {
+    let i = nt_types::wide(i);
+    let event = nt_types::wide_s(event);
     field!(InstPtr::new(i), CallbackInstance.event).write(event);
 }
 
 /// `VOID TpCallbackReleaseSemaphoreOnCompletion(PTP_CALLBACK_INSTANCE Instance,
 /// HANDLE Semaphore, LONG ReleaseCount)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TpCallbackReleaseSemaphoreOnCompletion(i: u64, sem: u64, count: u32) {
+pub extern "system" fn TpCallbackReleaseSemaphoreOnCompletion(i: Ptr, sem: SPtr, count: u32) {
+    let i = nt_types::wide(i);
+    let sem = nt_types::wide_s(sem);
     let i = InstPtr::new(i);
     field!(i, CallbackInstance.semaphore).write(sem);
     field!(i, CallbackInstance.semaphore_count).write(count as u64);
@@ -826,20 +866,26 @@ pub extern "system" fn TpCallbackReleaseSemaphoreOnCompletion(i: u64, sem: u64, 
 
 /// `VOID TpCallbackReleaseMutexOnCompletion(PTP_CALLBACK_INSTANCE Instance, HANDLE Mutex)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TpCallbackReleaseMutexOnCompletion(i: u64, mutex: u64) {
+pub extern "system" fn TpCallbackReleaseMutexOnCompletion(i: Ptr, mutex: SPtr) {
+    let i = nt_types::wide(i);
+    let mutex = nt_types::wide_s(mutex);
     field!(InstPtr::new(i), CallbackInstance.mutex).write(mutex);
 }
 
 /// `VOID TpCallbackLeaveCriticalSectionOnCompletion(PTP_CALLBACK_INSTANCE Instance,
 /// PRTL_CRITICAL_SECTION CriticalSection)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TpCallbackLeaveCriticalSectionOnCompletion(i: u64, cs: u64) {
+pub extern "system" fn TpCallbackLeaveCriticalSectionOnCompletion(i: Ptr, cs: Ptr) {
+    let i = nt_types::wide(i);
+    let cs = nt_types::wide(cs);
     field!(InstPtr::new(i), CallbackInstance.critical_section).write(cs);
 }
 
 /// `VOID TpCallbackUnloadDllOnCompletion(PTP_CALLBACK_INSTANCE Instance, PVOID DllHandle)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TpCallbackUnloadDllOnCompletion(i: u64, dll: u64) {
+pub extern "system" fn TpCallbackUnloadDllOnCompletion(i: Ptr, dll: Ptr) {
+    let i = nt_types::wide(i);
+    let dll = nt_types::wide(dll);
     field!(InstPtr::new(i), CallbackInstance.dll).write(dll);
 }
 
@@ -847,20 +893,22 @@ pub extern "system" fn TpCallbackUnloadDllOnCompletion(i: u64, dll: u64) {
 /// can always start (up to the pool's maximum), so this succeeds unless the
 /// pool is at it.
 #[unsafe(no_mangle)]
-pub extern "system" fn TpCallbackMayRunLong(i: u64) -> u32 {
+pub extern "system" fn TpCallbackMayRunLong(i: Ptr) -> u32 {
+    let i = nt_types::wide(i);
     let o = ObjPtr::new(field!(InstPtr::new(i), CallbackInstance.object).read());
     let p = PoolPtr::new(field!(o, TpObject.pool).read());
-    lock(field!(p, Pool.lock).addr());
+    lock(nt_types::narrow(field!(p, Pool.lock).addr()));
     let room = load_u32(field!(p, Pool.threads).addr()) < load_u32(field!(p, Pool.max).addr())
         || load_u32(field!(p, Pool.idle).addr()) > 0;
-    unlock(field!(p, Pool.lock).addr());
+    unlock(nt_types::narrow(field!(p, Pool.lock).addr()));
     if room { NtStatus::SUCCESS.to_raw() } else { NtStatus::TOO_MANY_THREADS.to_raw() }
 }
 
 /// `VOID TpDisassociateCallback(PTP_CALLBACK_INSTANCE Instance)`: the callback no longer
 /// counts for `TpWaitFor*`.
 #[unsafe(no_mangle)]
-pub extern "system" fn TpDisassociateCallback(i: u64) {
+pub extern "system" fn TpDisassociateCallback(i: Ptr) {
+    let i = nt_types::wide(i);
     let i = InstPtr::new(i);
     if field!(i, CallbackInstance.disassociated).read() == 0 {
         field!(i, CallbackInstance.disassociated).write(1);
@@ -896,7 +944,7 @@ fn unlist(t: ObjPtr) {
 /// Set (due time in system time) or cancel timer `t`. Returns whether it
 /// was set.
 fn set_timer(t: ObjPtr, due: Option<u64>, period: u32) -> bool {
-    lock(timers_lock());
+    lock(nt_types::narrow(timers_lock()));
     let set = field!(t, TpObject.set).addr();
     let was = load_u32(set) != 0;
     if was {
@@ -914,8 +962,8 @@ fn set_timer(t: ObjPtr, due: Option<u64>, period: u32) -> bool {
         TIMERS.store(t.addr(), Ordering::Relaxed);
     }
     TIMERS_CHANGED.fetch_add(1, Ordering::AcqRel);
-    unlock(timers_lock());
-    RtlWakeAddressAll(TIMERS_CHANGED.as_ptr() as u64);
+    unlock(nt_types::narrow(timers_lock()));
+    RtlWakeAddressAll(nt_types::narrow(TIMERS_CHANGED.as_ptr() as u64));
     if due.is_some()
         && TIMER_THREAD.compare_exchange(0, 1, Ordering::AcqRel, Ordering::Relaxed).is_ok()
         && !spawn(timer_thread, 0, 0, 0)
@@ -926,9 +974,9 @@ fn set_timer(t: ObjPtr, due: Option<u64>, period: u32) -> bool {
 }
 
 /// The timer thread: queue each timer's callback when it is due.
-extern "system" fn timer_thread(_: u64) -> u32 {
+extern "system" fn timer_thread(_: Ptr) -> u32 {
     loop {
-        lock(timers_lock());
+        lock(nt_types::narrow(timers_lock()));
         let t_now = now();
         let mut next = NO_DEADLINE;
         let mut t = ObjPtr::new(TIMERS.load(Ordering::Relaxed));
@@ -957,7 +1005,7 @@ extern "system" fn timer_thread(_: u64) -> u32 {
             t = after;
         }
         let mut seen = TIMERS_CHANGED.load(Ordering::Acquire);
-        unlock(timers_lock());
+        unlock(nt_types::narrow(timers_lock()));
         sleep_until(TIMERS_CHANGED.as_ptr() as u64, &mut seen, next);
     }
 }
@@ -966,7 +1014,7 @@ extern "system" fn timer_thread(_: u64) -> u32 {
 /// time) at the latest.
 fn sleep_until(word: u64, seen: &mut u64, deadline: u64) {
     if deadline == NO_DEADLINE {
-        RtlWaitOnAddress(word, addr_of(seen), 8, 0);
+        RtlWaitOnAddress(nt_types::narrow(word), nt_types::narrow(addr_of(seen)), 8, 0);
         return;
     }
     let left = deadline.saturating_sub(now());
@@ -974,7 +1022,7 @@ fn sleep_until(word: u64, seen: &mut u64, deadline: u64) {
         return;
     }
     let mut li = -(left.min(i64::MAX as u64) as i64);
-    RtlWaitOnAddress(word, addr_of(seen), 8, addr_of(&mut li));
+    RtlWaitOnAddress(nt_types::narrow(word), nt_types::narrow(addr_of(seen)), 8, nt_types::narrow(addr_of(&mut li)));
 }
 
 /// A `LARGE_INTEGER*` due time as system time: negative is relative.
@@ -986,39 +1034,50 @@ fn due_time(at: u64) -> u64 {
 /// `NTSTATUS TpAllocTimer(PTP_TIMER *Timer, PTP_TIMER_CALLBACK Callback, PVOID Context,
 /// PTP_CALLBACK_ENVIRON CallbackEnviron)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TpAllocTimer(out: u64, callback: u64, context: u64, e: u64) -> u32 {
+pub extern "system" fn TpAllocTimer(out: Ptr, callback: Ptr, context: Ptr, e: Ptr) -> u32 {
+    let out = nt_types::wide(out);
+    let callback = nt_types::wide(callback);
+    let context = nt_types::wide(context);
+    let e = nt_types::wide(e);
     new_object(out, TIMER, callback, context, e)
 }
 
 /// `LOGICAL TpSetTimerEx(PTP_TIMER Timer, PLARGE_INTEGER DueTime, LONG Period, LONG WindowLength)`:
 /// whether the timer was set before. NULL cancels it.
 #[unsafe(no_mangle)]
-pub extern "system" fn TpSetTimerEx(t: u64, due: u64, period: u32, _window: u32) -> u32 {
+pub extern "system" fn TpSetTimerEx(t: Ptr, due: Ptr, period: u32, _window: u32) -> u32 {
+    let t = nt_types::wide(t);
+    let due = nt_types::wide(due);
     let d = (due != 0).then(|| due_time(due));
     set_timer(ObjPtr::new(t), d, period) as u32
 }
 
 /// `VOID TpSetTimer(PTP_TIMER Timer, PLARGE_INTEGER DueTime, LONG Period, LONG WindowLength)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TpSetTimer(t: u64, due: u64, period: u32, window: u32) {
-    TpSetTimerEx(t, due, period, window);
+pub extern "system" fn TpSetTimer(t: Ptr, due: Ptr, period: u32, window: u32) {
+    let t = nt_types::wide(t);
+    let due = nt_types::wide(due);
+    TpSetTimerEx(nt_types::narrow(t), nt_types::narrow(due), period, window);
 }
 
 /// `LOGICAL TpIsTimerSet(PTP_TIMER Timer)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TpIsTimerSet(t: u64) -> u32 {
+pub extern "system" fn TpIsTimerSet(t: Ptr) -> u32 {
+    let t = nt_types::wide(t);
     load_u32(field!(ObjPtr::new(t), TpObject.reported).addr())
 }
 
 /// `VOID TpWaitForTimer(PTP_TIMER Timer, LOGICAL CancelPendingCallbacks)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TpWaitForTimer(t: u64, cancel: u32) {
+pub extern "system" fn TpWaitForTimer(t: Ptr, cancel: u32) {
+    let t = nt_types::wide(t);
     wait_callbacks(t, cancel)
 }
 
 /// `VOID TpReleaseTimer(PTP_TIMER Timer)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TpReleaseTimer(t: u64) {
+pub extern "system" fn TpReleaseTimer(t: Ptr) {
+    let t = nt_types::wide(t);
     close(t)
 }
 
@@ -1040,57 +1099,57 @@ fn slots(w: WaiterPtr) -> GuestSlice<u64> {
 /// A wait thread with a free slot, started if none has one; the thread
 /// and the slot, with the thread's lock held.
 fn free_slot() -> Option<(WaiterPtr, usize)> {
-    lock(waiters_lock());
+    lock(nt_types::narrow(waiters_lock()));
     let mut w = WaiterPtr::new(WAITERS.load(Ordering::Acquire));
     while !w.is_null() {
-        lock(field!(w, Waiter.lock).addr());
+        lock(nt_types::narrow(field!(w, Waiter.lock).addr()));
         if let Some(i) = (0..WAIT_SLOTS).find(|&i| slots(w).get(i) == 0) {
-            unlock(waiters_lock());
+            unlock(nt_types::narrow(waiters_lock()));
             return Some((w, i));
         }
-        unlock(field!(w, Waiter.lock).addr());
+        unlock(nt_types::narrow(field!(w, Waiter.lock).addr()));
         w = WaiterPtr::new(field!(w, Waiter.next).read());
     }
     let Some(w) = hand_out(Waiter::empty()) else {
-        unlock(waiters_lock());
+        unlock(nt_types::narrow(waiters_lock()));
         return None;
     };
     let mut wake = 0u64;
-    if stubs::NtCreateEvent(addr_of(&mut wake), nt_types::sync::event::ALL_ACCESS, 0, 1, 0) != 0 {
-        unlock(waiters_lock());
+    if stubs::NtCreateEvent(nt_types::narrow(addr_of(&mut wake)), nt_types::sync::event::ALL_ACCESS, 0, 1, 0) != 0 {
+        unlock(nt_types::narrow(waiters_lock()));
         free(w);
         return None;
     }
     field!(w, Waiter.wake).write(wake);
     if !spawn(wait_thread, w.addr(), 0, 0) {
-        stubs::NtClose(wake);
-        unlock(waiters_lock());
+        stubs::NtClose(nt_types::narrow(wake));
+        unlock(nt_types::narrow(waiters_lock()));
         free(w);
         return None;
     }
     // Its thread's and the waiter list's for the rest of the process.
     field!(w, Waiter.next).write(WAITERS.load(Ordering::Acquire));
     WAITERS.store(w.addr(), Ordering::Release);
-    lock(field!(w, Waiter.lock).addr());
-    unlock(waiters_lock());
+    lock(nt_types::narrow(field!(w, Waiter.lock).addr()));
+    unlock(nt_types::narrow(waiters_lock()));
     Some((w, 0))
 }
 
 /// Disarm wait `o` if it is armed. Returns whether it was.
 fn disarm_wait(o: ObjPtr) -> bool {
-    lock(waiters_lock());
+    lock(nt_types::narrow(waiters_lock()));
     let w = WaiterPtr::new(field!(o, TpObject.waiter).read());
     let armed = !w.is_null();
     if armed {
-        lock(field!(w, Waiter.lock).addr());
+        lock(nt_types::narrow(field!(w, Waiter.lock).addr()));
         let slot = field!(o, TpObject.slot).read() - 1;
         slots(w).set(slot as usize, 0);
         field!(o, TpObject.waiter).write(0);
         field!(o, TpObject.slot).write(0);
-        unlock(field!(w, Waiter.lock).addr());
-        stubs::NtSetEvent(field!(w, Waiter.wake).read(), 0);
+        unlock(nt_types::narrow(field!(w, Waiter.lock).addr()));
+        stubs::NtSetEvent(nt_types::narrow(field!(w, Waiter.wake).read()), 0);
     }
-    unlock(waiters_lock());
+    unlock(nt_types::narrow(waiters_lock()));
     if armed {
         release(o);
     }
@@ -1109,13 +1168,14 @@ fn fire(w: WaiterPtr, i: usize, o: ObjPtr, result: u64) {
 
 /// A wait thread: wait for its armed waits' handles, their deadlines, or
 /// its wake event (the slots changed).
-extern "system" fn wait_thread(w: u64) -> u32 {
-    let w = WaiterPtr::new(w);
-    let mut handles = [0u64; WAIT_SLOTS + 1];
+extern "system" fn wait_thread(w: Ptr) -> u32 {
+    let w = WaiterPtr::new(nt_types::wide(w));
+    // HANDLEs are pointer-sized: 4 bytes each for 32-bit code.
+    let mut handles: [nt_types::Ptr; WAIT_SLOTS + 1] = [0; WAIT_SLOTS + 1];
     let mut objects = [ObjPtr::null(); WAIT_SLOTS];
     loop {
-        lock(field!(w, Waiter.lock).addr());
-        handles[0] = field!(w, Waiter.wake).read();
+        lock(nt_types::narrow(field!(w, Waiter.lock).addr()));
+        handles[0] = nt_types::narrow(field!(w, Waiter.wake).read());
         let mut n = 0usize;
         let mut next = NO_DEADLINE;
         let t_now = now();
@@ -1130,16 +1190,22 @@ extern "system" fn wait_thread(w: u64) -> u32 {
                 continue;
             }
             next = next.min(deadline);
-            handles[1 + n] = field!(o, TpObject.handle).read();
+            handles[1 + n] = nt_types::narrow(field!(o, TpObject.handle).read());
             objects[n] = o;
             // Kept alive while the wait below may name it.
             fetch_add_u64(field!(o, TpObject.refs).addr(), 1);
             n += 1;
         }
-        unlock(field!(w, Waiter.lock).addr());
+        unlock(nt_types::narrow(field!(w, Waiter.lock).addr()));
         let mut li = -(next.saturating_sub(now()).min(i64::MAX as u64) as i64);
         let timeout = if next == NO_DEADLINE { 0 } else { addr_of(&mut li) };
-        let s = stubs::NtWaitForMultipleObjects(1 + n as u32, addr_of(&mut handles), 1, 0, timeout) as u64;
+        let s = stubs::NtWaitForMultipleObjects(
+            1 + n as u32,
+            nt_types::narrow(addr_of(&mut handles)),
+            1,
+            0,
+            nt_types::narrow(timeout),
+        ) as u64;
         let index = match s {
             1..=63 => s,
             0x81..=0xBF => s - 0x80,
@@ -1147,7 +1213,7 @@ extern "system" fn wait_thread(w: u64) -> u32 {
         };
         if index != 0 && index as usize <= n {
             let o = objects[index as usize - 1];
-            lock(field!(w, Waiter.lock).addr());
+            lock(nt_types::narrow(field!(w, Waiter.lock).addr()));
             // Still armed here, and not disarmed and armed again meanwhile.
             if field!(o, TpObject.waiter).read() == w.addr() {
                 let slot = (field!(o, TpObject.slot).read() - 1) as usize;
@@ -1155,7 +1221,7 @@ extern "system" fn wait_thread(w: u64) -> u32 {
                     fire(w, slot, o, if s >= 0x80 { 0x80 } else { 0 });
                 }
             }
-            unlock(field!(w, Waiter.lock).addr());
+            unlock(nt_types::narrow(field!(w, Waiter.lock).addr()));
         }
         for &o in &objects[..n] {
             release(o);
@@ -1166,14 +1232,22 @@ extern "system" fn wait_thread(w: u64) -> u32 {
 /// `NTSTATUS TpAllocWait(PTP_WAIT *WaitReturn, PTP_WAIT_CALLBACK Callback, PVOID Context,
 /// PTP_CALLBACK_ENVIRON CallbackEnviron)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TpAllocWait(out: u64, callback: u64, context: u64, e: u64) -> u32 {
+pub extern "system" fn TpAllocWait(out: Ptr, callback: Ptr, context: Ptr, e: Ptr) -> u32 {
+    let out = nt_types::wide(out);
+    let callback = nt_types::wide(callback);
+    let context = nt_types::wide(context);
+    let e = nt_types::wide(e);
     new_object(out, WAIT, callback, context, e)
 }
 
 /// `LOGICAL TpSetWaitEx(PTP_WAIT Wait, HANDLE Handle, PLARGE_INTEGER Timeout, PVOID Reserved)`:
 /// arm the wait (a NULL handle only disarms it); whether it was armed before.
 #[unsafe(no_mangle)]
-pub extern "system" fn TpSetWaitEx(o: u64, h: u64, timeout: u64, _reserved: u64) -> u32 {
+pub extern "system" fn TpSetWaitEx(o: Ptr, h: SPtr, timeout: Ptr, _reserved: Ptr) -> u32 {
+    let o = nt_types::wide(o);
+    let h = nt_types::wide_s(h);
+    let timeout = nt_types::wide(timeout);
+    let _reserved = nt_types::wide(_reserved);
     if o == 0 {
         return 0;
     }
@@ -1190,26 +1264,31 @@ pub extern "system" fn TpSetWaitEx(o: u64, h: u64, timeout: u64, _reserved: u64)
     field!(o, TpObject.waiter).write(w.addr());
     field!(o, TpObject.slot).write(i as u64 + 1);
     slots(w).set(i, o.addr());
-    unlock(field!(w, Waiter.lock).addr());
-    stubs::NtSetEvent(field!(w, Waiter.wake).read(), 0);
+    unlock(nt_types::narrow(field!(w, Waiter.lock).addr()));
+    stubs::NtSetEvent(nt_types::narrow(field!(w, Waiter.wake).read()), 0);
     was as u32
 }
 
 /// `VOID TpSetWait(PTP_WAIT Wait, HANDLE Handle, PLARGE_INTEGER Timeout)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TpSetWait(o: u64, h: u64, timeout: u64) {
-    TpSetWaitEx(o, h, timeout, 0);
+pub extern "system" fn TpSetWait(o: Ptr, h: SPtr, timeout: Ptr) {
+    let o = nt_types::wide(o);
+    let h = nt_types::wide_s(h);
+    let timeout = nt_types::wide(timeout);
+    TpSetWaitEx(nt_types::narrow(o), nt_types::narrow(h), nt_types::narrow(timeout), 0);
 }
 
 /// `VOID TpWaitForWait(PTP_WAIT Wait, LOGICAL CancelPendingCallbacks)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TpWaitForWait(o: u64, cancel: u32) {
+pub extern "system" fn TpWaitForWait(o: Ptr, cancel: u32) {
+    let o = nt_types::wide(o);
     wait_callbacks(o, cancel)
 }
 
 /// `VOID TpReleaseWait(PTP_WAIT Wait)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TpReleaseWait(o: u64) {
+pub extern "system" fn TpReleaseWait(o: Ptr) {
+    let o = nt_types::wide(o);
     close(o)
 }
 
@@ -1217,13 +1296,14 @@ pub extern "system" fn TpReleaseWait(o: u64) {
 
 /// `NTSTATUS TpAllocCleanupGroup(PTP_CLEANUP_GROUP *CleanupGroupReturn)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TpAllocCleanupGroup(out: u64) -> u32 {
+pub extern "system" fn TpAllocCleanupGroup(out: Ptr) -> u32 {
+    let out = nt_types::wide(out);
     if out == 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
     let Some(g) = hand_out(CleanupGroup::default()) else { return NtStatus::NO_MEMORY.to_raw() };
     // The program's, for `TpReleaseCleanupGroup`.
-    write_u64(out, g.addr());
+    write_ptr(out, g.addr());
     NtStatus::SUCCESS.to_raw()
 }
 
@@ -1231,13 +1311,15 @@ pub extern "system" fn TpAllocCleanupGroup(out: u64) -> u32 {
 /// LOGICAL CancelPendingCallbacks, PVOID CleanupParameter)`: every member is waited for (its
 /// queued callbacks dropped first if asked, with the group's cancel callback) and released.
 #[unsafe(no_mangle)]
-pub extern "system" fn TpReleaseCleanupGroupMembers(g: u64, cancel: u32, cleanup_context: u64) {
+pub extern "system" fn TpReleaseCleanupGroupMembers(g: Ptr, cancel: u32, cleanup_context: Ptr) {
+    let g = nt_types::wide(g);
+    let cleanup_context = nt_types::wide(cleanup_context);
     if g == 0 {
         return;
     }
     let g = GroupPtr::new(g);
     loop {
-        lock(field!(g, CleanupGroup.lock).addr());
+        lock(nt_types::narrow(field!(g, CleanupGroup.lock).addr()));
         let o = ObjPtr::new(field!(g, CleanupGroup.head).read());
         if !o.is_null() {
             field!(g, CleanupGroup.head).write(field!(o, TpObject.group_next).read());
@@ -1245,7 +1327,7 @@ pub extern "system" fn TpReleaseCleanupGroupMembers(g: u64, cancel: u32, cleanup
             // Keep it alive while it is waited for.
             fetch_add_u64(field!(o, TpObject.refs).addr(), 1);
         }
-        unlock(field!(g, CleanupGroup.lock).addr());
+        unlock(nt_types::narrow(field!(g, CleanupGroup.lock).addr()));
         if o.is_null() {
             return;
         }
@@ -1273,7 +1355,8 @@ pub extern "system" fn TpReleaseCleanupGroupMembers(g: u64, cancel: u32, cleanup
 
 /// `VOID TpReleaseCleanupGroup(PTP_CLEANUP_GROUP CleanupGroup)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TpReleaseCleanupGroup(g: u64) {
+pub extern "system" fn TpReleaseCleanupGroup(g: Ptr) {
+    let g = nt_types::wide(g);
     if g != 0 {
         free(GroupPtr::new(g));
     }
@@ -1293,7 +1376,9 @@ fn io_port() -> u64 {
         return p;
     }
     let mut h = 0u64;
-    if stubs::NtCreateIoCompletion(addr_of(&mut h), nt_types::sync::io_completion::ALL_ACCESS, 0, 0) != 0 {
+    if stubs::NtCreateIoCompletion(nt_types::narrow(addr_of(&mut h)), nt_types::sync::io_completion::ALL_ACCESS, 0, 0)
+        != 0
+    {
         return 0;
     }
     match IO_PORT.compare_exchange(0, h, Ordering::AcqRel, Ordering::Acquire) {
@@ -1306,7 +1391,7 @@ fn io_port() -> u64 {
             h
         }
         Err(other) => {
-            stubs::NtClose(h);
+            stubs::NtClose(nt_types::narrow(h));
             other
         }
     }
@@ -1316,10 +1401,17 @@ fn io_port() -> u64 {
 /// operation's packet queues its callback with the start's count and
 /// reference, a discarded one releases its reference, and one nobody
 /// started is ignored (documented, StartThreadpoolIo).
-extern "system" fn io_thread(port: u64) -> u32 {
+extern "system" fn io_thread(port: Ptr) -> u32 {
+    let port = nt_types::wide(port);
     loop {
         let (mut key, mut ctx, mut iosb) = (0u64, 0u64, IoStatusBlock::default());
-        let s = stubs::NtRemoveIoCompletion(port, addr_of(&mut key), addr_of(&mut ctx), addr_of(&mut iosb), 0);
+        let s = stubs::NtRemoveIoCompletion(
+            nt_types::narrow(port),
+            nt_types::narrow(addr_of(&mut key)),
+            nt_types::narrow(addr_of(&mut ctx)),
+            nt_types::narrow(addr_of(&mut iosb)),
+            0,
+        );
         if s != 0 {
             if s == NtStatus::ABANDONED_WAIT_0.to_raw() {
                 return 0;
@@ -1331,10 +1423,10 @@ extern "system" fn io_thread(port: u64) -> u32 {
             continue;
         }
         let io_lock = field!(o, TpObject.io_lock).addr();
-        lock(io_lock);
+        lock(nt_types::narrow(io_lock));
         let started = field!(o, TpObject.io_started).read();
         if started == 0 {
-            unlock(io_lock);
+            unlock(nt_types::narrow(io_lock));
             continue;
         }
         field!(o, TpObject.io_started).write(started - 1);
@@ -1342,12 +1434,12 @@ extern "system" fn io_thread(port: u64) -> u32 {
         if discarded > 0 {
             field!(o, TpObject.io_discarded).write(discarded - 1);
         }
-        unlock(io_lock);
+        unlock(nt_types::narrow(io_lock));
         if discarded > 0 {
             release(o);
             continue;
         }
-        if !enqueue(o, ctx, iosb.status & 0xFFFF_FFFF, iosb.information) {
+        if !enqueue(o, ctx, nt_types::wide(iosb.status) & 0xFFFF_FFFF, nt_types::wide(iosb.information)) {
             // Out of memory: the callback cannot run; its count and
             // reference go.
             done_pending(o);
@@ -1364,11 +1456,11 @@ fn discard_started(o: ObjPtr) {
         return;
     }
     let io_lock = field!(o, TpObject.io_lock).addr();
-    lock(io_lock);
+    lock(nt_types::narrow(io_lock));
     let started = field!(o, TpObject.io_started).read();
     let fresh = started - field!(o, TpObject.io_discarded).read();
     field!(o, TpObject.io_discarded).write(started);
-    unlock(io_lock);
+    unlock(nt_types::narrow(io_lock));
     for _ in 0..fresh {
         done_pending(o);
     }
@@ -1378,7 +1470,12 @@ fn discard_started(o: ObjPtr) {
 /// PVOID Context, PTP_CALLBACK_ENVIRON CallbackEnviron)`: the file is associated with the
 /// process's thread-pool port, the object as its key (D268).
 #[unsafe(no_mangle)]
-pub extern "system" fn TpAllocIoCompletion(out: u64, file: u64, callback: u64, context: u64, e: u64) -> u32 {
+pub extern "system" fn TpAllocIoCompletion(out: Ptr, file: SPtr, callback: Ptr, context: Ptr, e: Ptr) -> u32 {
+    let out = nt_types::wide(out);
+    let file = nt_types::wide_s(file);
+    let callback = nt_types::wide(callback);
+    let context = nt_types::wide(context);
+    let e = nt_types::wide(e);
     if out == 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
@@ -1394,9 +1491,9 @@ pub extern "system" fn TpAllocIoCompletion(out: u64, file: u64, callback: u64, c
         let mut info = [port, o];
         let mut iosb = IoStatusBlock::default();
         stubs::NtSetInformationFile(
-            file,
-            addr_of(&mut iosb),
-            addr_of(&mut info),
+            nt_types::narrow(file),
+            nt_types::narrow(addr_of(&mut iosb)),
+            nt_types::narrow(addr_of(&mut info)),
             16,
             nt_types::file::info_class::FILE_COMPLETION_INFORMATION,
         )
@@ -1405,14 +1502,15 @@ pub extern "system" fn TpAllocIoCompletion(out: u64, file: u64, callback: u64, c
         close(o);
         return s;
     }
-    write_u64(out, o);
+    write_ptr(out, o);
     NtStatus::SUCCESS.to_raw()
 }
 
 /// `VOID TpStartAsyncIoOperation(PTP_IO Io)`: one more expected completion,
 /// which counts as an outstanding callback and holds a reference.
 #[unsafe(no_mangle)]
-pub extern "system" fn TpStartAsyncIoOperation(o: u64) {
+pub extern "system" fn TpStartAsyncIoOperation(o: Ptr) {
+    let o = nt_types::wide(o);
     if o == 0 {
         return;
     }
@@ -1420,25 +1518,26 @@ pub extern "system" fn TpStartAsyncIoOperation(o: u64) {
     fetch_add_u64(field!(o, TpObject.pending).addr(), 1);
     fetch_add_u64(field!(o, TpObject.refs).addr(), 1);
     let io_lock = field!(o, TpObject.io_lock).addr();
-    lock(io_lock);
+    lock(nt_types::narrow(io_lock));
     field!(o, TpObject.io_started).write(field!(o, TpObject.io_started).read() + 1);
-    unlock(io_lock);
+    unlock(nt_types::narrow(io_lock));
 }
 
 /// `VOID TpCancelAsyncIoOperation(PTP_IO Io)`: one expected completion fewer
 /// (none expected: no effect). The kernel I/O is not cancelled.
 #[unsafe(no_mangle)]
-pub extern "system" fn TpCancelAsyncIoOperation(o: u64) {
+pub extern "system" fn TpCancelAsyncIoOperation(o: Ptr) {
+    let o = nt_types::wide(o);
     if o == 0 {
         return;
     }
     let o = ObjPtr::new(o);
     let io_lock = field!(o, TpObject.io_lock).addr();
-    lock(io_lock);
+    lock(nt_types::narrow(io_lock));
     let started = field!(o, TpObject.io_started).read();
     let discarded = field!(o, TpObject.io_discarded).read();
     if started == 0 {
-        unlock(io_lock);
+        unlock(nt_types::narrow(io_lock));
         return;
     }
     field!(o, TpObject.io_started).write(started - 1);
@@ -1447,7 +1546,7 @@ pub extern "system" fn TpCancelAsyncIoOperation(o: u64) {
     if !counted {
         field!(o, TpObject.io_discarded).write(discarded - 1);
     }
-    unlock(io_lock);
+    unlock(nt_types::narrow(io_lock));
     if counted {
         done_pending(o);
     }
@@ -1456,13 +1555,15 @@ pub extern "system" fn TpCancelAsyncIoOperation(o: u64) {
 
 /// `VOID TpWaitForIoCompletion(PTP_IO Io, LOGICAL CancelPendingCallbacks)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TpWaitForIoCompletion(o: u64, cancel: u32) {
+pub extern "system" fn TpWaitForIoCompletion(o: Ptr, cancel: u32) {
+    let o = nt_types::wide(o);
     wait_callbacks(o, cancel)
 }
 
 /// `VOID TpReleaseIoCompletion(PTP_IO Io)`: it goes when no callback and no
 /// started operation holds it (documented: freed asynchronously).
 #[unsafe(no_mangle)]
-pub extern "system" fn TpReleaseIoCompletion(o: u64) {
+pub extern "system" fn TpReleaseIoCompletion(o: Ptr) {
+    let o = nt_types::wide(o);
     close(o)
 }

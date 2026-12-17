@@ -138,7 +138,7 @@ fn handles_in(b: &NtLayer, hive: HiveRef) -> usize {
 /// The mount a target names, which must be a loaded hive's root.
 fn mount_of(b: &mut NtLayer, target: &ObjectAttributes) -> Result<u32, NtStatus> {
     let root = if target.root == Handle::NULL { None } else { Some(key_of(b, target.root, 0)?.0) };
-    match b.registry.resolve(root.as_deref(), target.name.as_deref().unwrap_or(&[]), true, false) {
+    match b.registry.resolve(root.as_deref(), target.name.as_deref().unwrap_or(&[]), true, false, false) {
         Ok(Found::Node { node: Node::Key(HiveRef::Mount(i), ROOT), .. }) => Ok(i),
         // A store hive, or a key that is not a hive's root (r6: SOFTWARE).
         Ok(Found::Node { .. }) => Err(NtStatus::ACCESS_DENIED),
@@ -220,7 +220,7 @@ fn load(
     }
     if !app
         && b.registry
-            .resolve(None, target.name.as_deref().unwrap_or(&[]), true, false)
+            .resolve(None, target.name.as_deref().unwrap_or(&[]), true, false, false)
             .is_ok_and(|f| matches!(f, Found::Node { .. }))
     {
         return Err(NtStatus::OBJECT_NAME_COLLISION);
@@ -391,7 +391,7 @@ fn open_subkeys(
     required: Option<GuestPtr<u32>>,
 ) -> Result<NtReply, NtStatus> {
     let root = if target.root == Handle::NULL { None } else { Some(key_of(b, target.root, 0)?.0) };
-    let found = b.registry.resolve(root.as_deref(), target.name.as_deref().unwrap_or(&[]), true, false)?;
+    let found = b.registry.resolve(root.as_deref(), target.name.as_deref().unwrap_or(&[]), true, false, false)?;
     let hive = match found {
         Found::Node { node: Node::Key(h, ROOT), .. } => h,
         _ => return Err(NtStatus::INVALID_PARAMETER),

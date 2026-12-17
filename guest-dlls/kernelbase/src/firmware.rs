@@ -22,6 +22,7 @@ use nt_types::memory::{FIRMWARE_TABLE_ENUMERATE, FIRMWARE_TABLE_GET, SYSTEM_FIRM
 
 use crate::base::{err, fail, nt_error, set_error};
 use crate::imports::{self, HeapBlock};
+use nt_types::Ptr;
 
 const HEAD: u32 = size_of::<SystemFirmwareTableInformation>() as u32;
 
@@ -58,7 +59,8 @@ fn query(provider: u32, action: u32, id: u32, buffer: u64, size: u32) -> u32 {
 /// `UINT GetSystemFirmwareTable(DWORD FirmwareTableProviderSignature,
 /// DWORD FirmwareTableID, PVOID pFirmwareTableBuffer, DWORD BufferSize)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetSystemFirmwareTable(provider: u32, id: u32, buffer: u64, size: u32) -> u32 {
+pub extern "system" fn GetSystemFirmwareTable(provider: u32, id: u32, buffer: Ptr, size: u32) -> u32 {
+    let buffer = nt_types::wide(buffer);
     query(provider, FIRMWARE_TABLE_GET, id, buffer, size)
 }
 
@@ -66,6 +68,7 @@ pub extern "system" fn GetSystemFirmwareTable(provider: u32, id: u32, buffer: u6
 /// PVOID pFirmwareTableEnumBuffer, DWORD BufferSize)`: the provider's
 /// table ids, a `DWORD` each.
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumSystemFirmwareTables(provider: u32, buffer: u64, size: u32) -> u32 {
+pub extern "system" fn EnumSystemFirmwareTables(provider: u32, buffer: Ptr, size: u32) -> u32 {
+    let buffer = nt_types::wide(buffer);
     query(provider, FIRMWARE_TABLE_ENUMERATE, 0, buffer, size)
 }

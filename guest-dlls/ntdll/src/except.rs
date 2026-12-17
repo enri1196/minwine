@@ -30,26 +30,49 @@
 //! vectored handlers and function table callbacks. None is made while this
 //! module holds a lock or anything else that must be released.
 
+#[cfg(not(target_arch = "x86"))]
 use core::cell::Cell;
-use core::mem::{offset_of, size_of};
+#[cfg(not(target_arch = "x86"))]
+use core::mem::offset_of;
+use core::mem::size_of;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use guest_common::field;
+#[cfg(not(target_arch = "x86"))]
+use nt_types::Sysno;
+#[cfg(not(target_arch = "x86"))]
 use nt_types::abi::{
     ClientId, ExceptionFrame, ExceptionRecord, InvertedFunctionTableEntry, JumpBuffer, KnonvolatileContextPointers,
     KuserSharedDataPage, MachineFrame, MemoryBasicInformation, Peb, ProcessBasicInformation, Teb, TebActiveFrame,
     ThreadBasicInformation, XmmSaveArea32, disposition as disp,
 };
+use nt_types::abi::{ExceptionRecord, ProcessBasicInformation, Teb, TebActiveFrame, disposition as disp};
+#[cfg(not(target_arch = "x86"))]
 use nt_types::layout::{GUEST_END, GUEST_START, KUSER_SHARED_DATA};
+#[cfg(not(target_arch = "x86"))]
 use nt_types::sync::thread as th;
-use nt_types::{Handle, NtStatus, Sysno};
+use nt_types::{Handle, NtStatus};
+#[cfg(not(target_arch = "x86"))]
 use rtl::except::{Dispatched, DispatcherContext, Env, HandlerCall, Lookup, ScopeEnv};
+#[cfg(not(target_arch = "x86"))]
 use rtl::stackwalk;
+#[cfg(not(target_arch = "x86"))]
 use rtl::unwind::{self, Context, Error, Memory, RuntimeFunction, UNW_FLAG_NHANDLER};
 
+// The x86 half: SEH over the `fs:[0]` chain (D1113).
+#[cfg(target_arch = "x86")]
+pub use crate::except32::*;
+
+#[cfg(not(target_arch = "x86"))]
+use crate::functable;
 use crate::heap::HeapBlock;
-use crate::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u64, write_u32, write_u64};
-use crate::{functable, stubs, sync};
+use crate::ptr::{self, GuestPtr, addr_of};
+#[cfg(not(target_arch = "x86"))]
+use crate::ptr::{GuestSlice, read_u64, write_u32, write_u64};
+use crate::{stubs, sync};
+use nt_types::Ptr;
+#[cfg(not(target_arch = "x86"))]
+use nt_types::SPtr;
 
 // ------------------------------------------------------------ assembly
 
@@ -58,7 +81,7 @@ use crate::{functable, stubs, sync};
 // them up by name and patch their first byte. DbgUiRemoteBreakin is the
 // start address of the thread a debugger injects: it breaks when the PEB
 // says a debugger is attached, then ends its thread.
-#[cfg(windows)]
+#[cfg(all(windows, not(target_arch = "x86")))]
 core::arch::global_asm!(
     r#"
     .text
@@ -100,7 +123,7 @@ DbgUiRemoteBreakin:
 "#
 );
 
-#[cfg(windows)]
+#[cfg(all(windows, not(target_arch = "x86")))]
 core::arch::global_asm!(
     r#"
     .text
@@ -479,6 +502,7 @@ minwine_consolidate:
 /// own: the assembly takes its size and offsets from here as `const`
 /// operands (today's 0x38 and 0x30), and the handlers read it with
 /// `field!`. It is never built in Rust.
+#[cfg(not(target_arch = "x86"))]
 #[allow(dead_code)]
 #[repr(C)]
 struct HandlerFrame {
@@ -491,32 +515,43 @@ struct HandlerFrame {
 }
 
 /// `Xmm0` in a `CONTEXT`: the union's `FltSave.XmmRegisters[0]`.
+#[cfg(not(target_arch = "x86"))]
 const CONTEXT_XMM0: usize = offset_of!(Context, flt_save) + offset_of!(XmmSaveArea32, xmm_registers);
 
 /// `minwine_consolidate`'s allocation, and where its machine frame sits
 /// (right above it): the home slots (0x20), the CONTEXT copy, and 8 bytes
 /// that, with the 0x28 above, keep RSP 16-byte aligned at the call.
+#[cfg(not(target_arch = "x86"))]
 const CONSOLIDATE_MACHINE_FRAME: usize = 0x20 + size_of::<Context>() + 8;
 
 // Today's literals, which the assembly had.
+#[cfg(not(target_arch = "x86"))]
 const _: () = assert!(CONTEXT_XMM0 == 0x1A0 && CONSOLIDATE_MACHINE_FRAME == 0x4F8 && size_of::<Context>() == 0x4D0);
+#[cfg(not(target_arch = "x86"))]
 const _: () =
     assert!(Context::FULL | Context::SEGMENTS == 0x10_000F && Context::USER_CS == 0x33 && Context::USER_SS == 0x2B);
+#[cfg(not(target_arch = "x86"))]
 const _: () = assert!(offset_of!(JumpBuffer, spare) == 0x5E && offset_of!(JumpBuffer, xmm) == 0x60);
+#[cfg(not(target_arch = "x86"))]
 const _: () = assert!(offset_of!(MachineFrame, rip) == 0 && offset_of!(MachineFrame, rsp) == 0x18);
 // The dispatcher's frame: the CONTEXT at RSP (passed as RSP), the record
 // and the machine frame above it.
+#[cfg(not(target_arch = "x86"))]
 const _: () = assert!(offset_of!(ExceptionFrame, context) == 0);
+#[cfg(not(target_arch = "x86"))]
 const _: () =
     assert!(offset_of!(ExceptionFrame, record) == 0x4F0 && offset_of!(ExceptionFrame, machine_frame) == 0x590);
 
 /// The frame's fifth argument (`handler`) from its establisher frame: past
 /// the frame, the return address and the caller's four home slots.
+#[cfg(not(target_arch = "x86"))]
 const HANDLER_ARGUMENT: usize = size_of::<HandlerFrame>() + 8 + 4 * 8;
 
 // Today's offsets; RSP stays 16-byte aligned at the call (the entry RSP is
 // 8 past a multiple of 16).
+#[cfg(not(target_arch = "x86"))]
 const _: () = assert!(size_of::<HandlerFrame>() == 0x38 && size_of::<HandlerFrame>() % 16 == 8);
+#[cfg(not(target_arch = "x86"))]
 const _: () = assert!(offset_of!(HandlerFrame, dispatcher_context) == 0x30 && HANDLER_ARGUMENT == 0x60);
 
 /// The `EXCEPTION_RECORD` at `record`.
@@ -525,6 +560,7 @@ fn record_at(record: u64) -> GuestPtr<ExceptionRecord> {
 }
 
 /// The `DISPATCHER_CONTEXT` at `dc`.
+#[cfg(not(target_arch = "x86"))]
 fn dispatcher_at(dc: u64) -> GuestPtr<DispatcherContext> {
     GuestPtr::new(dc)
 }
@@ -537,27 +573,35 @@ fn dispatcher_at(dc: u64) -> GuestPtr<DispatcherContext> {
 /// retrying while the epoch is odd or changes. Atomics, so no Rust
 /// reference covers memory another thread writes; nothing here reads it
 /// as the struct.
+#[cfg(not(target_arch = "x86"))]
 #[repr(C, align(8))]
 pub struct InvertedFunctionTable([AtomicU32; TABLE_WORDS]);
 
 /// The table's size in `u32`s (0x3010 bytes).
+#[cfg(not(target_arch = "x86"))]
 const TABLE_WORDS: usize = size_of::<nt_types::abi::InvertedFunctionTable>() / 4;
+#[cfg(not(target_arch = "x86"))]
 const _: () = assert!(TABLE_WORDS * 4 == 0x3010);
+#[cfg(not(target_arch = "x86"))]
 const _: () = assert!(core::mem::align_of::<nt_types::abi::InvertedFunctionTable>() == 8);
 
+#[cfg(not(target_arch = "x86"))]
 #[allow(non_upper_case_globals)]
 #[unsafe(no_mangle)]
 pub static KiUserInvertedFunctionTable: InvertedFunctionTable =
     InvertedFunctionTable([const { AtomicU32::new(0) }; TABLE_WORDS]);
 
+#[cfg(not(target_arch = "x86"))]
 fn inverted_table() -> u64 {
     &KiUserInvertedFunctionTable as *const InvertedFunctionTable as u64
 }
 
 /// Our own memory (the inverted table, structures ntdll built): read
 /// without checks.
+#[cfg(not(target_arch = "x86"))]
 pub(crate) struct Raw;
 
+#[cfg(not(target_arch = "x86"))]
 impl Memory for Raw {
     fn read(&self, addr: u64, buf: &mut [u8]) -> bool {
         ptr::copy(buf.as_mut_ptr() as u64, addr, buf.len() as u64);
@@ -575,8 +619,10 @@ impl Memory for Raw {
 }
 
 /// An image's memory: reads inside `[base, base + size)` only.
+#[cfg(not(target_arch = "x86"))]
 struct ImageMem(u64, u64);
 
+#[cfg(not(target_arch = "x86"))]
 impl Memory for ImageMem {
     fn read(&self, addr: u64, buf: &mut [u8]) -> bool {
         let ok = addr >= self.0 && addr.checked_add(buf.len() as u64).is_some_and(|e| e <= self.0 + self.1);
@@ -589,6 +635,7 @@ impl Memory for ImageMem {
 }
 
 /// The image covering `pc`: base and size.
+#[cfg(not(target_arch = "x86"))]
 pub(crate) fn image_of(pc: u64) -> Option<(u64, u64)> {
     let e = image_entry(pc)?;
     Some((e.image_base, e.size_of_image as u64))
@@ -692,6 +739,7 @@ fn start_up_view(pc: u64) -> Option<InvertedFunctionTableEntry> {
 /// leaf: a guest call or jump through a NULL or small pointer took it
 /// there (M9 Task 41, native run r1 of m9_delayload_probe), and Windows
 /// unwinds it by the return address at RSP.
+#[cfg(not(target_arch = "x86"))]
 pub(crate) fn lookup(pc: u64) -> Lookup {
     if pc < GUEST_START {
         return Lookup::Leaf;
@@ -716,6 +764,7 @@ pub(crate) fn lookup(pc: u64) -> Lookup {
 // ------------------------------------------------------------ the walk
 
 /// The dispatcher's view of memory and its calls into handlers.
+#[cfg(not(target_arch = "x86"))]
 pub(crate) struct Walk {
     stack: (u64, u64),
     /// The record, context and dispatcher context the walk was given:
@@ -725,6 +774,7 @@ pub(crate) struct Walk {
     image: Cell<(u64, u64)>,
 }
 
+#[cfg(not(target_arch = "x86"))]
 impl Walk {
     pub(crate) fn new(record: u64, context: u64) -> Walk {
         let t = ptr::this_teb();
@@ -752,6 +802,7 @@ impl Walk {
     }
 }
 
+#[cfg(not(target_arch = "x86"))]
 impl Memory for Walk {
     fn read(&self, addr: u64, buf: &mut [u8]) -> bool {
         let Some(end) = addr.checked_add(buf.len() as u64) else { return false };
@@ -764,6 +815,7 @@ impl Memory for Walk {
     }
 }
 
+#[cfg(not(target_arch = "x86"))]
 impl Env for Walk {
     fn lookup(&self, pc: u64) -> Result<Lookup, Error> {
         Ok(lookup(pc))
@@ -783,6 +835,7 @@ impl Env for Walk {
 /// The handler of `RtlpExecuteHandlerForException`'s frame: an exception
 /// raised inside a handler is nested. The new dispatch learns the frame of
 /// the handler that raised it.
+#[cfg(not(target_arch = "x86"))]
 #[cfg_attr(not(windows), allow(dead_code))] // called from the assembly, which is Windows-only
 extern "system" fn nested_exception_handler(record: u64, frame: u64, _context: u64, dc: u64) -> u32 {
     if field!(record_at(record), ExceptionRecord.exception_flags).read() & ExceptionRecord::UNWIND != 0 {
@@ -797,6 +850,7 @@ extern "system" fn nested_exception_handler(record: u64, frame: u64, _context: u
 /// The handler of `RtlpExecuteHandlerForUnwind`'s frame: an unwind that
 /// passes it collided with the unwind that called the handler. The new
 /// unwind takes over the old one's dispatcher context, all but `TargetIp`.
+#[cfg(not(target_arch = "x86"))]
 #[cfg_attr(not(windows), allow(dead_code))] // called from the assembly, which is Windows-only
 extern "system" fn collided_unwind_handler(record: u64, frame: u64, _context: u64, dc: u64) -> u32 {
     if field!(record_at(record), ExceptionRecord.exception_flags).read() & ExceptionRecord::UNWIND == 0 {
@@ -816,6 +870,7 @@ extern "system" fn collided_unwind_handler(record: u64, frame: u64, _context: u6
 /// `RtlDispatchException`: the vectored handlers, then the frames, then
 /// the vectored continue handlers. True if the exception's context is to
 /// be resumed.
+#[cfg(not(target_arch = "x86"))]
 pub(crate) fn dispatch_exception(record: u64, context: u64) -> bool {
     if call_vectored(&VECTORED[0], record, context) {
         call_vectored(&VECTORED[1], record, context);
@@ -835,6 +890,7 @@ pub(crate) fn dispatch_exception(record: u64, context: u64) -> bool {
 /// Raise `status` as a noncontinuable exception whose record chains to
 /// `record` (a bad disposition, continuing a noncontinuable exception, a
 /// bad stack while unwinding).
+#[cfg(not(target_arch = "x86"))]
 fn raise_nested(status: NtStatus, record: u64) -> ! {
     let mut r = ExceptionRecord {
         exception_code: status.to_raw(),
@@ -846,6 +902,7 @@ fn raise_nested(status: NtStatus, record: u64) -> ! {
     second_chance(addr_of(&mut r), 0)
 }
 
+#[cfg(not(target_arch = "x86"))]
 #[cfg_attr(not(windows), allow(dead_code))] // called from the assembly, which is Windows-only
 extern "system" fn ki_user_exception_dispatcher(record: u64, context: u64) -> ! {
     if dispatch_exception(record, context) {
@@ -856,15 +913,16 @@ extern "system" fn ki_user_exception_dispatcher(record: u64, context: u64) -> ! 
 
 /// Nothing handled the exception: log it (and its stack, when `context`
 /// is not 0) and end the process with its code (D78, D79, D843).
+#[cfg(not(target_arch = "x86"))]
 fn second_chance(record: u64, context: u64) -> ! {
     log_unhandled(record, context);
-    stubs::NtTerminateProcess(Handle::CURRENT_PROCESS.0, exit_code(record));
+    stubs::NtTerminateProcess(nt_types::narrow(Handle::CURRENT_PROCESS.0), exit_code(record));
     guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
 }
 
 /// Set once an unhandled exception's stack report (D843) has started; the
 /// process ends after it.
-static REPORTING: AtomicBool = AtomicBool::new(false);
+pub(crate) static REPORTING: AtomicBool = AtomicBool::new(false);
 /// The code of the exception whose stack is reported.
 static REPORTED_CODE: AtomicU32 = AtomicU32::new(0);
 
@@ -872,7 +930,7 @@ static REPORTED_CODE: AtomicU32 = AtomicU32::new(0);
 /// once a stack report has started, the reported exception's code, so an
 /// exception the report itself raises (a corrupt module list) does not
 /// change the exit status (D843).
-fn exit_code(record: u64) -> u32 {
+pub(crate) fn exit_code(record: u64) -> u32 {
     if REPORTING.load(Ordering::Acquire) {
         return REPORTED_CODE.load(Ordering::Acquire);
     }
@@ -893,7 +951,7 @@ pub(crate) fn log_unhandled(record: u64, context: u64) {
     let r = record_at(record);
     text(&mut line, format_hex(&mut hex, field!(r, ExceptionRecord.exception_code).read() as u64, 8));
     text(&mut line, b" at ");
-    text(&mut line, format_hex(&mut hex, field!(r, ExceptionRecord.exception_address).read(), 1));
+    text(&mut line, format_hex(&mut hex, nt_types::wide(field!(r, ExceptionRecord.exception_address).read()), 1));
     stubs::minwine_log(&line[..n]);
     if context != 0 {
         log_stack(field!(r, ExceptionRecord.exception_code).read(), context);
@@ -906,6 +964,7 @@ pub(crate) fn log_unhandled(record: u64, context: u64) {
 /// through [`Raw`], which is ntdll's own list. Only the first report of the
 /// process runs: an exception it raises ends the process with the reported
 /// code ([`exit_code`]).
+#[cfg(not(target_arch = "x86"))]
 fn log_stack(code: u32, context: u64) {
     if REPORTING.load(Ordering::Acquire) {
         stubs::minwine_log(b"call stack not shown: another report (D843) has started");
@@ -927,11 +986,13 @@ fn log_stack(code: u32, context: u64) {
 // ------------------------------------------------------------ exit report (D853)
 
 /// Set once the process's exit report (D853) has started.
+#[cfg(not(target_arch = "x86"))]
 static EXIT_REPORTED: AtomicBool = AtomicBool::new(false);
 
 /// Is the exit report (D853) wanted for a self-exit with `status`: the
 /// runtime set the `MINWINE_EXIT_STACK` flag, the status is not 0, and
 /// neither this report nor an unhandled exception's (D843) has run.
+#[cfg(not(target_arch = "x86"))]
 pub(crate) fn exit_stack_wanted(status: u32) -> bool {
     let page = GuestPtr::<KuserSharedDataPage>::new(KUSER_SHARED_DATA);
     stackwalk::exit_report_wanted(field!(page, KuserSharedDataPage.minwine_flags).read(), status)
@@ -946,6 +1007,7 @@ pub(crate) fn exit_stack_wanted(status: u32) -> bool {
 /// down; the walk starts here and skips this frame and the export's, so
 /// frame 0 is the export's caller. Never inlined: the two frames skipped
 /// must be there. Once per process.
+#[cfg(not(target_arch = "x86"))]
 #[inline(never)]
 pub(crate) fn log_exit_stack(status: u32) {
     if EXIT_REPORTED.swap(true, Ordering::AcqRel) {
@@ -964,6 +1026,7 @@ pub(crate) fn log_exit_stack(status: u32) {
 // ------------------------------------------------------------ filter report (D854)
 
 /// Set once the process's filter report (D854) has started.
+#[cfg(not(target_arch = "x86"))]
 static FILTER_REPORTED: AtomicBool = AtomicBool::new(false);
 
 /// `VOID minwine_report_unhandled(PEXCEPTION_POINTERS ExceptionPointers)`:
@@ -975,6 +1038,7 @@ static FILTER_REPORTED: AtomicBool = AtomicBool::new(false);
 /// and nothing once D843's report has started. The pointers, the record and
 /// the context are read through [`Walk`] (the thread's stack and the
 /// images), so a bad pointer ends the report with a line, not a fault.
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn minwine_report_unhandled(pointers: u64) {
     let page = GuestPtr::<KuserSharedDataPage>::new(KUSER_SHARED_DATA);
@@ -1003,7 +1067,8 @@ pub(crate) fn is_this_process(process: u64) -> bool {
     }
     let mut pbi = ProcessBasicInformation::default();
     let size = size_of::<ProcessBasicInformation>() as u32;
-    let s = stubs::NtQueryInformationProcess(process, 0, addr_of(&mut pbi), size, 0);
+    let s =
+        stubs::NtQueryInformationProcess(nt_types::narrow(process), 0, nt_types::narrow(addr_of(&mut pbi)), size, 0);
     let own = field!(ptr::this_teb(), Teb.client_id).read().unique_process;
     s == NtStatus::SUCCESS.to_raw() && pbi.unique_process_id == own
 }
@@ -1022,13 +1087,17 @@ fn format_hex(buf: &mut [u8; 18], v: u64, min: usize) -> &[u8] {
 /// `NTSTATUS NtRaiseException(PEXCEPTION_RECORD ExceptionRecord, PCONTEXT ContextRecord,
 /// BOOLEAN FirstChance)`: dispatch, or with `FirstChance` FALSE end the
 /// process (D78).
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
-pub extern "system" fn NtRaiseException(record: u64, context: u64, first_chance: u8) -> u32 {
+pub extern "system" fn NtRaiseException(record: Ptr, context: Ptr, first_chance: u8) -> u32 {
+    let record = nt_types::wide(record);
+    let context = nt_types::wide(context);
     body_NtRaiseException(record, context, first_chance)
 }
 
 /// `NtRaiseException` itself, which a raw `syscall` reaches whatever the export's
 /// bytes hold (D1011).
+#[cfg(not(target_arch = "x86"))]
 #[allow(non_snake_case)]
 #[inline(never)]
 pub(crate) extern "system" fn raw_NtRaiseException(record: u64, context: u64, first_chance: u8) -> u32 {
@@ -1048,6 +1117,7 @@ extern "system" fn body_NtRaiseException(record: u64, context: u64, first_chance
 }
 
 /// Unwind `c` from the function it is in to that function's caller.
+#[cfg(not(target_arch = "x86"))]
 fn unwind_to_caller(c: &mut Context) -> bool {
     match lookup(c.rip) {
         Lookup::Function { image_base, entry, .. } => {
@@ -1061,9 +1131,11 @@ fn unwind_to_caller(c: &mut Context) -> bool {
 /// `VOID RtlRaiseException(PEXCEPTION_RECORD ExceptionRecord)`: dispatch
 /// with the caller's context; the exception's address is the return
 /// address. Returns if a handler continues execution.
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 #[inline(never)]
-pub extern "system" fn RtlRaiseException(record: u64) {
+pub extern "system" fn RtlRaiseException(record: Ptr) {
+    let record = nt_types::wide(record);
     let mut c = Context::default();
     ptr::capture_context(&mut c);
     if !unwind_to_caller(&mut c) {
@@ -1090,15 +1162,18 @@ pub extern "system" fn RtlRaiseStatus(status: u32) {
 
 /// `VOID RtlRaiseNoncontinuableException(PEXCEPTION_RECORD ExceptionRecord, PCONTEXT Context)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlRaiseNoncontinuableException(record: u64, context: u64) {
+pub extern "system" fn RtlRaiseNoncontinuableException(record: Ptr, context: Ptr) {
+    let record = nt_types::wide(record);
+    let context = nt_types::wide(context);
     let flags = field!(record_at(record), ExceptionRecord.exception_flags);
     flags.write(flags.read() | ExceptionRecord::NONCONTINUABLE);
-    NtRaiseException(record, context, 1);
+    NtRaiseException(nt_types::narrow(record), nt_types::narrow(context), 1);
 }
 
 /// `NTSTATUS KiRaiseUserExceptionDispatcher(VOID)`: raise
 /// `TEB.ExceptionCode`, as the kernel asks for an invalid handle closed
 /// under a debugger.
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn KiRaiseUserExceptionDispatcher() -> u32 {
     let code = ptr::teb_read_u32(offset_of!(Teb, exception_code));
@@ -1111,11 +1186,14 @@ pub extern "system" fn KiRaiseUserExceptionDispatcher() -> u32 {
 
 /// EFLAGS bits a context may set: the arithmetic flags, TF, DF, AC, ID;
 /// IF and bit 1 are always set.
+#[cfg(not(target_arch = "x86"))]
 const EFLAGS_USER: u32 = 0x0024_0DD5 | 0x100;
+#[cfg(not(target_arch = "x86"))]
 const EFLAGS_FIXED: u32 = 0x202;
 
 /// Load `c`, after filling in the floating-point state if its flags lack
 /// it and sanitizing what `iretq` and `fxrstor` would refuse.
+#[cfg(not(target_arch = "x86"))]
 fn restore(c: &mut Context) -> ! {
     if c.context_flags & Context::FLOATING_POINT != Context::FLOATING_POINT {
         let mut now = Context::default();
@@ -1131,6 +1209,7 @@ fn restore(c: &mut Context) -> ! {
 }
 
 /// The registers of a `_JUMP_BUFFER` (D80), into `c`.
+#[cfg(not(target_arch = "x86"))]
 fn apply_jump_buffer(c: &mut Context, buf: u64) {
     let j = GuestPtr::<JumpBuffer>::new(buf);
     c.rbx = field!(j, JumpBuffer.rbx).read();
@@ -1156,8 +1235,11 @@ fn apply_jump_buffer(c: &mut Context, buf: u64) {
 /// callback returns where to continue. The callback runs in
 /// `minwine_consolidate`'s frame, whose unwind information leads to the
 /// target context (D168).
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlRestoreContext(context: u64, record: u64) -> ! {
+pub extern "system" fn RtlRestoreContext(context: Ptr, record: Ptr) -> ! {
+    let context = nt_types::wide(context);
+    let record = nt_types::wide(record);
     let mut c = ptr::read_context(context);
     let r = record_at(record);
     if record != 0 && field!(r, ExceptionRecord.number_parameters).read() >= 1 {
@@ -1176,13 +1258,16 @@ pub extern "system" fn RtlRestoreContext(context: u64, record: u64) -> ! {
 
 /// `NTSTATUS NtContinue(PCONTEXT ContextRecord, BOOLEAN TestAlert)`: there
 /// are no APCs, so the alert does nothing (D74, D78).
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
-pub extern "system" fn NtContinue(context: u64, _test_alert: u8) -> u32 {
+pub extern "system" fn NtContinue(context: Ptr, _test_alert: u8) -> u32 {
+    let context = nt_types::wide(context);
     body_NtContinue(context, _test_alert)
 }
 
 /// `NtContinue` itself, which a raw `syscall` reaches whatever the export's
 /// bytes hold (D1011).
+#[cfg(not(target_arch = "x86"))]
 #[allow(non_snake_case)]
 #[inline(never)]
 pub(crate) extern "system" fn raw_NtContinue(context: u64, _test_alert: u8) -> u32 {
@@ -1199,13 +1284,17 @@ extern "system" fn body_NtContinue(context: u64, _test_alert: u8) -> u32 {
 }
 
 /// `NTSTATUS NtContinueEx(PCONTEXT ContextRecord, PVOID ContinueArgument)`
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
-pub extern "system" fn NtContinueEx(context: u64, _argument: u64) -> u32 {
+pub extern "system" fn NtContinueEx(context: Ptr, _argument: Ptr) -> u32 {
+    let context = nt_types::wide(context);
+    let _argument = nt_types::wide(_argument);
     body_NtContinueEx(context, _argument)
 }
 
 /// `NtContinueEx` itself, which a raw `syscall` reaches whatever the export's
 /// bytes hold (D1011).
+#[cfg(not(target_arch = "x86"))]
 #[allow(non_snake_case)]
 #[inline(never)]
 pub(crate) extern "system" fn raw_NtContinueEx(context: u64, _argument: u64) -> u32 {
@@ -1228,6 +1317,7 @@ extern "system" fn body_NtContinueEx(context: u64, _argument: u64) -> u32 {
 /// run the unwind handlers of every frame up to `TargetFrame`, then
 /// continue there at `TargetIp` with RAX = `ReturnValue`. The walk starts
 /// at this function's own frame; `ContextRecord` is not needed as scratch.
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 #[inline(never)]
 pub extern "system" fn RtlUnwindEx(frame: u64, target_ip: u64, record: u64, retval: u64, _context: u64, _history: u64) {
@@ -1250,12 +1340,18 @@ pub extern "system" fn RtlUnwindEx(frame: u64, target_ip: u64, record: u64, retv
 
 /// `VOID RtlUnwind(PVOID TargetFrame, PVOID TargetIp, PEXCEPTION_RECORD ExceptionRecord,
 /// PVOID ReturnValue)`
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlUnwind(frame: u64, target_ip: u64, record: u64, retval: u64) {
+pub extern "system" fn RtlUnwind(frame: Ptr, target_ip: Ptr, record: Ptr, retval: Ptr) {
+    let frame = nt_types::wide(frame);
+    let target_ip = nt_types::wide(target_ip);
+    let record = nt_types::wide(record);
+    let retval = nt_types::wide(retval);
     RtlUnwindEx(frame, target_ip, record, retval, 0, 0);
 }
 
 /// `VOID _local_unwind(PVOID TargetFrame, PVOID TargetIp)`
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn _local_unwind(frame: u64, target_ip: u64) {
     RtlUnwindEx(frame, target_ip, 0, 0, 0, 0);
@@ -1264,8 +1360,10 @@ pub extern "system" fn _local_unwind(frame: u64, target_ip: u64) {
 /// `void longjmp(jmp_buf env, int value)`: unwind to the `_setjmp` caller's
 /// frame through every `__finally` in between, or with a `Frame` of zero
 /// restore the buffer directly (D80). A value of 0 returns 1.
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
-pub extern "system" fn longjmp(buf: u64, value: i32) -> ! {
+pub extern "system" fn longjmp(buf: Ptr, value: i32) -> ! {
+    let buf = nt_types::wide(buf);
     let value = if value == 0 { 1 } else { value } as u32 as u64;
     let mut r = ExceptionRecord {
         exception_code: NtStatus::LONGJUMP.to_raw(),
@@ -1288,8 +1386,11 @@ pub extern "system" fn longjmp(buf: u64, value: i32) -> ! {
 /// `NTSTATUS RtlGuardCheckLongJumpTarget(PVOID PcValue, BOOL IsFastFail, PBOOL IsLongJumpTarget)`:
 /// every target is valid; minwine does not enforce Control Flow Guard
 /// (D83).
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGuardCheckLongJumpTarget(_pc: u64, _fast_fail: u32, is_target: u64) -> u32 {
+pub extern "system" fn RtlGuardCheckLongJumpTarget(_pc: Ptr, _fast_fail: u32, is_target: Ptr) -> u32 {
+    let _pc = nt_types::wide(_pc);
+    let is_target = nt_types::wide(is_target);
     if is_target != 0 {
         write_u32(is_target, 1);
     }
@@ -1300,6 +1401,7 @@ pub extern "system" fn RtlGuardCheckLongJumpTarget(_pc: u64, _fast_fail: u32, is
 
 /// `PRUNTIME_FUNCTION RtlLookupFunctionEntry(DWORD64 ControlPc, PDWORD64 ImageBase,
 /// PUNWIND_HISTORY_TABLE HistoryTable)`
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlLookupFunctionEntry(pc: u64, image_base: u64, _history: u64) -> u64 {
     let (base, entry) = match lookup(pc) {
@@ -1314,6 +1416,7 @@ pub extern "system" fn RtlLookupFunctionEntry(pc: u64, image_base: u64, _history
 
 /// `PRUNTIME_FUNCTION RtlLookupFunctionTable(DWORD64 ControlPc, PDWORD64 ImageBase, PULONG Length)`:
 /// the table covering `pc` and its size in bytes.
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlLookupFunctionTable(pc: u64, image_base: u64, length: u64) -> u64 {
     let found = image_entry(pc);
@@ -1326,14 +1429,18 @@ pub extern "system" fn RtlLookupFunctionTable(pc: u64, image_base: u64, length: 
 /// `PVOID RtlPcToFileHeader(PVOID PcValue, PVOID *BaseOfImage)`: through
 /// the inverted table, without the loader lock (D77), and while the process
 /// starts an image view's own headers (D981).
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlPcToFileHeader(pc: u64, base: u64) -> u64 {
+pub extern "system" fn RtlPcToFileHeader(pc: Ptr, base: Ptr) -> u64 {
+    let pc = nt_types::wide(pc);
+    let base = nt_types::wide(base);
     let b = image_of(pc).map_or(0, |i| i.0);
     write_u64(base, b);
     b
 }
 
 /// The common part of `RtlVirtualUnwind` and `RtlVirtualUnwind2`.
+#[cfg(not(target_arch = "x86"))]
 fn virtual_unwind(
     handler_type: u32,
     image_base: u64,
@@ -1369,6 +1476,7 @@ fn virtual_unwind(
 /// PRUNTIME_FUNCTION FunctionEntry, PCONTEXT ContextRecord, PVOID *HandlerData,
 /// PULONG64 EstablisherFrame, PKNONVOLATILE_CONTEXT_POINTERS ContextPointers)`:
 /// a bad table returns NULL and leaves the context alone.
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlVirtualUnwind(
     handler_type: u32,
@@ -1395,6 +1503,7 @@ pub extern "system" fn RtlVirtualUnwind(
 /// PVOID *HandlerData, PULONG_PTR EstablisherFrame, PKNONVOLATILE_CONTEXT_POINTERS ContextPointers,
 /// PULONG_PTR LowLimit, PULONG_PTR HighLimit, PEXCEPTION_ROUTINE *HandlerRoutine, ULONG UnwindFlags)`:
 /// the limits, when given, bound the establisher frame.
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlVirtualUnwind2(
     handler_type: u32,
@@ -1432,8 +1541,10 @@ pub extern "system" fn RtlVirtualUnwind2(
 
 // ------------------------------------------------------------ __C_specific_handler
 
+#[cfg(not(target_arch = "x86"))]
 struct Scopes(Walk);
 
+#[cfg(not(target_arch = "x86"))]
 impl Memory for Scopes {
     fn read(&self, addr: u64, buf: &mut [u8]) -> bool {
         self.0.read(addr, buf)
@@ -1444,6 +1555,7 @@ impl Memory for Scopes {
     }
 }
 
+#[cfg(not(target_arch = "x86"))]
 impl ScopeEnv for Scopes {
     fn call_filter(&mut self, filter: u64, record: u64, context: u64, frame: u64) -> i32 {
         let mut pointers = [record, context];
@@ -1462,6 +1574,7 @@ impl ScopeEnv for Scopes {
 /// `EXCEPTION_DISPOSITION __C_specific_handler(PEXCEPTION_RECORD ExceptionRecord,
 /// PVOID EstablisherFrame, PCONTEXT ContextRecord, PDISPATCHER_CONTEXT DispatcherContext)`:
 /// the scope tables of `__try`, `__except` and `__finally`.
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn __C_specific_handler(record: u64, frame: u64, context: u64, dc: u64) -> u32 {
     let mut s = Scopes(Walk::new(record, context));
@@ -1471,6 +1584,7 @@ pub extern "system" fn __C_specific_handler(record: u64, frame: u64, context: u6
 
 /// The handler of `RtlCopyMappedMemory`'s frame: an access violation in
 /// the copy returns its code.
+#[cfg(not(target_arch = "x86"))]
 #[cfg_attr(not(windows), allow(dead_code))] // called from the assembly, which is Windows-only
 extern "system" fn copy_mapped_handler(record: u64, frame: u64, context: u64, _dc: u64) -> u32 {
     let r = record_at(record);
@@ -1517,14 +1631,15 @@ extern "system" fn tls_callback_handler(record: u64, frame: u64, context: u64, _
 
 // ------------------------------------------------------------ unhandled exceptions
 
-static UNHANDLED_FILTER: AtomicU64 = AtomicU64::new(0);
+pub(crate) static UNHANDLED_FILTER: AtomicU64 = AtomicU64::new(0);
 
 /// `VOID RtlSetUnhandledExceptionFilter(PRTL_UNHANDLED_EXCEPTION_FILTER UnhandledExceptionFilter)`:
 /// the filter of every thread's outermost `__except` (D79); kernelbase
 /// sets `UnhandledExceptionFilter`.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetUnhandledExceptionFilter(filter: u64) {
-    UNHANDLED_FILTER.store(crate::process::RtlEncodePointer(filter), Ordering::Release);
+pub extern "system" fn RtlSetUnhandledExceptionFilter(filter: Ptr) {
+    let filter = nt_types::wide(filter);
+    UNHANDLED_FILTER.store(crate::process::RtlEncodePointer(nt_types::narrow(filter)), Ordering::Release);
 }
 
 /// The unhandled-exception filter's verdict on `record` and `context`
@@ -1546,13 +1661,15 @@ pub(crate) fn unhandled_filter(record: u64, context: u64) -> i32 {
 /// `LONG RtlUnhandledExceptionFilter(PEXCEPTION_POINTERS ExceptionPointers)`:
 /// with no debugger, `EXCEPTION_CONTINUE_SEARCH`.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlUnhandledExceptionFilter(_pointers: u64) -> i32 {
+pub extern "system" fn RtlUnhandledExceptionFilter(_pointers: Ptr) -> i32 {
+    let _pointers = nt_types::wide(_pointers);
     disp::FILTER_CONTINUE_SEARCH
 }
 
 /// `LONG RtlUnhandledExceptionFilter2(PEXCEPTION_POINTERS ExceptionPointers, ULONG Flags)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlUnhandledExceptionFilter2(_pointers: u64, _flags: u32) -> i32 {
+pub extern "system" fn RtlUnhandledExceptionFilter2(_pointers: Ptr, _flags: u32) -> i32 {
+    let _pointers = nt_types::wide(_pointers);
     disp::FILTER_CONTINUE_SEARCH
 }
 
@@ -1561,6 +1678,7 @@ pub extern "system" fn RtlUnhandledExceptionFilter2(_pointers: u64, _flags: u32)
 /// the process ends with its code, from the search phase: nothing is
 /// unwound, so no `__finally` block runs, and there is no
 /// `DLL_PROCESS_DETACH` (D84).
+#[cfg(not(target_arch = "x86"))]
 #[cfg_attr(not(windows), allow(dead_code))] // called from the assembly, which is Windows-only
 pub(crate) extern "system" fn thread_start_handler(record: u64, _frame: u64, context: u64, _dc: u64) -> u32 {
     if field!(record_at(record), ExceptionRecord.exception_flags).read() & ExceptionRecord::UNWIND != 0 {
@@ -1627,9 +1745,9 @@ fn add_vectored(list: usize, first: u32, handler: u64) -> u64 {
     let Some(block) = HeapBlock::new(size_of::<VectoredEntry>() as u64) else { return 0 };
     let entry = block.addr();
     let e = GuestPtr::<VectoredEntry>::new(entry);
-    field!(e, VectoredEntry.encoded_handler).write(crate::process::RtlEncodePointer(handler));
+    field!(e, VectoredEntry.encoded_handler).write(crate::process::RtlEncodePointer(nt_types::narrow(handler)));
     field!(e, VectoredEntry.list).write(list as u64);
-    sync::RtlAcquireSRWLockExclusive(l.lock.as_ptr() as u64);
+    sync::RtlAcquireSRWLockExclusive(nt_types::narrow(l.lock.as_ptr() as u64));
     let n = l.count.load(Ordering::Relaxed) as usize;
     let added = n < MAX_VECTORED;
     if added {
@@ -1640,7 +1758,7 @@ fn add_vectored(list: usize, first: u32, handler: u64) -> u64 {
         l.entries[at].store(entry, Ordering::Relaxed);
         l.count.store(n as u64 + 1, Ordering::Relaxed);
     }
-    sync::RtlReleaseSRWLockExclusive(l.lock.as_ptr() as u64);
+    sync::RtlReleaseSRWLockExclusive(nt_types::narrow(l.lock.as_ptr() as u64));
     if !added {
         return 0;
     }
@@ -1650,7 +1768,7 @@ fn add_vectored(list: usize, first: u32, handler: u64) -> u64 {
 
 fn remove_vectored(list: usize, handle: u64) -> u32 {
     let l = &VECTORED[list];
-    sync::RtlAcquireSRWLockExclusive(l.lock.as_ptr() as u64);
+    sync::RtlAcquireSRWLockExclusive(nt_types::narrow(l.lock.as_ptr() as u64));
     let n = l.count.load(Ordering::Relaxed) as usize;
     let found = (0..n).find(|&i| l.entries[i].load(Ordering::Relaxed) == handle);
     if let Some(i) = found {
@@ -1659,7 +1777,7 @@ fn remove_vectored(list: usize, handle: u64) -> u32 {
         }
         l.count.store(n as u64 - 1, Ordering::Relaxed);
     }
-    sync::RtlReleaseSRWLockExclusive(l.lock.as_ptr() as u64);
+    sync::RtlReleaseSRWLockExclusive(nt_types::narrow(l.lock.as_ptr() as u64));
     match found {
         Some(_) => {
             drop(HeapBlock::from_raw(handle));
@@ -1676,39 +1794,63 @@ fn call_vectored(l: &Vectored, record: u64, context: u64) -> bool {
         return false;
     }
     let mut handlers = [0u64; MAX_VECTORED];
-    sync::RtlAcquireSRWLockShared(l.lock.as_ptr() as u64);
+    sync::RtlAcquireSRWLockShared(nt_types::narrow(l.lock.as_ptr() as u64));
     let n = l.count.load(Ordering::Relaxed) as usize;
     for (h, e) in handlers.iter_mut().zip(&l.entries[..n]) {
         let entry = GuestPtr::<VectoredEntry>::new(e.load(Ordering::Relaxed));
-        *h = crate::process::RtlDecodePointer(field!(entry, VectoredEntry.encoded_handler).read());
+        *h = crate::process::RtlDecodePointer(nt_types::narrow(field!(entry, VectoredEntry.encoded_handler).read()));
     }
-    sync::RtlReleaseSRWLockShared(l.lock.as_ptr() as u64);
-    let mut pointers = [record, context];
+    sync::RtlReleaseSRWLockShared(nt_types::narrow(l.lock.as_ptr() as u64));
+    // `EXCEPTION_POINTERS`: two pointers, 4 bytes each on x86 (D1113).
+    let mut pointers = [nt_types::narrow(record), nt_types::narrow(context)];
     let p = addr_of(&mut pointers);
     handlers[..n].iter().any(|&h| ptr::call1(h, p) as i32 == disp::FILTER_CONTINUE_EXECUTION)
 }
 
+/// The vectored exception handlers; true if one continues execution, the
+/// vectored continue handlers called after it (the x86 dispatcher's first
+/// step, D1113).
+#[cfg(target_arch = "x86")]
+pub(crate) fn call_vectored_lists(record: u64, context: u64) -> bool {
+    if call_vectored(&VECTORED[0], record, context) {
+        call_vectored(&VECTORED[1], record, context);
+        return true;
+    }
+    false
+}
+
+/// The vectored continue handlers, after a frame's handler continued
+/// execution (the x86 dispatcher, D1113).
+#[cfg(target_arch = "x86")]
+pub(crate) fn call_vectored_continue(record: u64, context: u64) {
+    call_vectored(&VECTORED[1], record, context);
+}
+
 /// `PVOID RtlAddVectoredExceptionHandler(ULONG First, PVECTORED_EXCEPTION_HANDLER Handler)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlAddVectoredExceptionHandler(first: u32, handler: u64) -> u64 {
+pub extern "system" fn RtlAddVectoredExceptionHandler(first: u32, handler: Ptr) -> u64 {
+    let handler = nt_types::wide(handler);
     add_vectored(0, first, handler)
 }
 
 /// `ULONG RtlRemoveVectoredExceptionHandler(PVOID Handle)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlRemoveVectoredExceptionHandler(handle: u64) -> u32 {
+pub extern "system" fn RtlRemoveVectoredExceptionHandler(handle: Ptr) -> u32 {
+    let handle = nt_types::wide(handle);
     remove_vectored(0, handle)
 }
 
 /// `PVOID RtlAddVectoredContinueHandler(ULONG First, PVECTORED_EXCEPTION_HANDLER Handler)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlAddVectoredContinueHandler(first: u32, handler: u64) -> u64 {
+pub extern "system" fn RtlAddVectoredContinueHandler(first: u32, handler: Ptr) -> u64 {
+    let handler = nt_types::wide(handler);
     add_vectored(1, first, handler)
 }
 
 /// `ULONG RtlRemoveVectoredContinueHandler(PVOID Handle)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlRemoveVectoredContinueHandler(handle: u64) -> u32 {
+pub extern "system" fn RtlRemoveVectoredContinueHandler(handle: Ptr) -> u32 {
+    let handle = nt_types::wide(handle);
     remove_vectored(1, handle)
 }
 
@@ -1716,13 +1858,20 @@ pub extern "system" fn RtlRemoveVectoredContinueHandler(handle: u64) -> u32 {
 
 /// Is `thread` the calling thread (D78)? `Err` is the status of a bad
 /// handle.
+#[cfg(not(target_arch = "x86"))]
 fn is_current_thread(thread: u64) -> Result<bool, u32> {
     if thread == Handle::CURRENT_THREAD.0 {
         return Ok(true);
     }
     let mut info = ThreadBasicInformation::default();
     let size = size_of::<ThreadBasicInformation>() as u32;
-    let s = stubs::NtQueryInformationThread(thread, th::BASIC_INFORMATION, addr_of(&mut info), size, 0);
+    let s = stubs::NtQueryInformationThread(
+        nt_types::narrow(thread),
+        th::BASIC_INFORMATION,
+        nt_types::narrow(addr_of(&mut info)),
+        size,
+        0,
+    );
     if s != 0 {
         return Err(s);
     }
@@ -1732,6 +1881,7 @@ fn is_current_thread(thread: u64) -> Result<bool, u32> {
 
 /// Copy the parts `flags` selects from `src` to `dst`: each `CONTEXT_*`
 /// flag's registers ([`Context::copy_parts`]).
+#[cfg(not(target_arch = "x86"))]
 pub(crate) fn copy_parts(dst: &mut Context, src: &Context, flags: u32) {
     dst.copy_parts(src, flags);
 }
@@ -1740,14 +1890,18 @@ pub(crate) fn copy_parts(dst: &mut Context, src: &Context, flags: u32) {
 /// the calling thread's registers as of the return, the parts
 /// `ContextFlags` asks for; debug registers read as zero. Another thread's
 /// come from the broker (D792): only one that has not started yet.
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 #[inline(never)]
-pub extern "system" fn NtGetContextThread(thread: u64, context: u64) -> u32 {
+pub extern "system" fn NtGetContextThread(thread: SPtr, context: Ptr) -> u32 {
+    let thread = nt_types::wide_s(thread);
+    let context = nt_types::wide(context);
     body_NtGetContextThread(thread, context)
 }
 
 /// `NtGetContextThread` itself, which a raw `syscall` reaches whatever the export's
 /// bytes hold (D1011).
+#[cfg(not(target_arch = "x86"))]
 #[allow(non_snake_case)]
 #[inline(never)]
 pub(crate) extern "system" fn raw_NtGetContextThread(thread: u64, context: u64) -> u32 {
@@ -1783,14 +1937,18 @@ extern "system" fn body_NtGetContextThread(thread: u64, context: u64) -> u32 {
 /// and the rest as of the return; a nonzero debug register is
 /// `STATUS_NOT_SUPPORTED`. Another thread's go to the broker (D792): only
 /// one that has not started yet, which starts with them.
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 #[inline(never)]
-pub extern "system" fn NtSetContextThread(thread: u64, context: u64) -> u32 {
+pub extern "system" fn NtSetContextThread(thread: SPtr, context: Ptr) -> u32 {
+    let thread = nt_types::wide_s(thread);
+    let context = nt_types::wide(context);
     body_NtSetContextThread(thread, context)
 }
 
 /// `NtSetContextThread` itself, which a raw `syscall` reaches whatever the export's
 /// bytes hold (D1011).
+#[cfg(not(target_arch = "x86"))]
 #[allow(non_snake_case)]
 #[inline(never)]
 pub(crate) extern "system" fn raw_NtSetContextThread(thread: u64, context: u64) -> u32 {
@@ -1826,8 +1984,14 @@ extern "system" fn body_NtSetContextThread(thread: u64, context: u64) -> u32 {
 
 /// `VOID RtlInitializeContext(HANDLE Process, PCONTEXT Context, PVOID Parameter,
 /// PVOID InitialPc, PVOID InitialSp)`: a fresh user-mode context.
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInitializeContext(_process: u64, context: u64, parameter: u64, pc: u64, sp: u64) {
+pub extern "system" fn RtlInitializeContext(_process: SPtr, context: Ptr, parameter: Ptr, pc: Ptr, sp: Ptr) {
+    let _process = nt_types::wide_s(_process);
+    let context = nt_types::wide(context);
+    let parameter = nt_types::wide(parameter);
+    let pc = nt_types::wide(pc);
+    let sp = nt_types::wide(sp);
     let mut c = Context {
         context_flags: Context::FULL | Context::SEGMENTS,
         rcx: parameter,
@@ -1852,6 +2016,7 @@ pub extern "system" fn RtlInitializeContext(_process: u64, context: u64, paramet
 
 /// The return addresses above the caller of a walk function, skipping
 /// `skip`, into `out`; stops at host code, a bad frame or the stack's top.
+#[cfg(not(target_arch = "x86"))]
 fn walk_frames(start: &mut Context, skip: u32, out: &mut dyn FnMut(u64) -> bool) {
     let stack_base = field!(ptr::this_teb(), Teb.stack_base).read();
     let mut skip = skip;
@@ -1886,9 +2051,12 @@ fn walk_frames(start: &mut Context, skip: u32, out: &mut dyn FnMut(u64) -> bool)
 /// `USHORT RtlCaptureStackBackTrace(ULONG FramesToSkip, ULONG FramesToCapture, PVOID *BackTrace,
 /// PULONG BackTraceHash)`: the first entry is where the caller returns to;
 /// the hash is the sum of the entries.
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 #[inline(never)]
-pub extern "system" fn RtlCaptureStackBackTrace(skip: u32, count: u32, trace: u64, hash: u64) -> u16 {
+pub extern "system" fn RtlCaptureStackBackTrace(skip: u32, count: u32, trace: Ptr, hash: Ptr) -> u16 {
+    let trace = nt_types::wide(trace);
+    let hash = nt_types::wide(hash);
     let mut c = Context::default();
     ptr::capture_context(&mut c);
     let (mut n, mut sum) = (0u32, 0u32);
@@ -1910,9 +2078,11 @@ pub extern "system" fn RtlCaptureStackBackTrace(skip: u32, count: u32, trace: u6
 
 /// `ULONG RtlWalkFrameChain(PVOID *Callers, ULONG Count, ULONG Flags)`:
 /// user-mode frames only (`Flags` 0); anything else captures nothing.
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 #[inline(never)]
-pub extern "system" fn RtlWalkFrameChain(callers: u64, count: u32, flags: u32) -> u32 {
+pub extern "system" fn RtlWalkFrameChain(callers: Ptr, count: u32, flags: u32) -> u32 {
+    let callers = nt_types::wide(callers);
     if flags != 0 {
         return 0;
     }
@@ -1932,9 +2102,12 @@ pub extern "system" fn RtlWalkFrameChain(callers: u64, count: u32, flags: u32) -
 
 /// `VOID RtlGetCallersAddress(PVOID *CallersAddress, PVOID *CallersCaller)`:
 /// where the caller returns to, and where that function returns to.
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 #[inline(never)]
-pub extern "system" fn RtlGetCallersAddress(callers_address: u64, callers_caller: u64) {
+pub extern "system" fn RtlGetCallersAddress(callers_address: Ptr, callers_caller: Ptr) {
+    let callers_address = nt_types::wide(callers_address);
+    let callers_caller = nt_types::wide(callers_caller);
     let mut c = Context::default();
     ptr::capture_context(&mut c);
     let mut found = [0u64; 2];
@@ -1949,26 +2122,30 @@ pub extern "system" fn RtlGetCallersAddress(callers_address: u64, callers_caller
 }
 
 /// `TEB.ActiveFrame`, the head of the thread's `TEB_ACTIVE_FRAME` list.
-fn active_frame() -> GuestPtr<u64> {
+fn active_frame() -> GuestPtr<nt_types::Ptr> {
     field!(ptr::this_teb(), Teb.active_frame)
 }
 
 /// `PTEB_ACTIVE_FRAME RtlGetFrame(VOID)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlGetFrame() -> u64 {
-    active_frame().read()
+    nt_types::wide(active_frame().read())
 }
 
 /// `VOID RtlPushFrame(PTEB_ACTIVE_FRAME Frame)`: the frame's `Previous`
 /// takes the head, then the head the frame; nothing else in it is written.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlPushFrame(frame: u64) {
-    field!(GuestPtr::<TebActiveFrame>::new(frame), TebActiveFrame.previous).write(RtlGetFrame());
-    active_frame().write(frame);
+pub extern "system" fn RtlPushFrame(frame: Ptr) {
+    let frame = nt_types::wide(frame);
+    field!(GuestPtr::<TebActiveFrame>::new(frame), TebActiveFrame.previous).write(nt_types::narrow(RtlGetFrame()));
+    active_frame().write(nt_types::narrow(frame));
 }
 
 /// `VOID RtlPopFrame(PTEB_ACTIVE_FRAME Frame)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlPopFrame(frame: u64) {
-    active_frame().write(field!(GuestPtr::<TebActiveFrame>::new(frame), TebActiveFrame.previous).read());
+pub extern "system" fn RtlPopFrame(frame: Ptr) {
+    let frame = nt_types::wide(frame);
+    active_frame().write(nt_types::narrow(nt_types::wide(
+        field!(GuestPtr::<TebActiveFrame>::new(frame), TebActiveFrame.previous).read(),
+    )));
 }

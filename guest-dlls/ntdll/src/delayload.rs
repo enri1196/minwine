@@ -24,6 +24,7 @@ use rtl::delayload::{self, Env, Import, Info};
 use crate::heap::ProcessHeap;
 use crate::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u8, read_u32, read_u64};
 use crate::stubs;
+use nt_types::Ptr;
 
 /// `LDR_ADDREF_DLL_PIN`.
 const ADDREF_PIN: u32 = 1;
@@ -42,28 +43,35 @@ const MAX_NAME: usize = 259;
 fn writable(addr: u64, write: impl FnOnce()) {
     let mut mbi = MemoryBasicInformation::default();
     let len = size_of::<MemoryBasicInformation>() as u64;
-    let s = stubs::NtQueryVirtualMemory(CURRENT_PROCESS, addr, 0, addr_of(&mut mbi), len, 0);
+    let s = stubs::NtQueryVirtualMemory(
+        nt_types::narrow(CURRENT_PROCESS),
+        nt_types::narrow(addr),
+        0,
+        nt_types::narrow(addr_of(&mut mbi)),
+        nt_types::narrow(len),
+        0,
+    );
     if s != 0 || mbi.protect & WRITABLE != 0 {
         write();
         return;
     }
     let (mut base, mut size, mut old) = (addr, 8u64, 0u32);
     let changed = stubs::NtProtectVirtualMemory(
-        CURRENT_PROCESS,
-        addr_of(&mut base),
-        addr_of(&mut size),
+        nt_types::narrow(CURRENT_PROCESS),
+        nt_types::narrow(addr_of(&mut base)),
+        nt_types::narrow(addr_of(&mut size)),
         PAGE_READWRITE,
-        addr_of(&mut old),
+        nt_types::narrow(addr_of(&mut old)),
     ) == 0;
     write();
     if changed {
         let (mut base, mut size, mut unused) = (addr, 8u64, 0u32);
         stubs::NtProtectVirtualMemory(
-            CURRENT_PROCESS,
-            addr_of(&mut base),
-            addr_of(&mut size),
+            nt_types::narrow(CURRENT_PROCESS),
+            nt_types::narrow(addr_of(&mut base)),
+            nt_types::narrow(addr_of(&mut size)),
             old,
-            addr_of(&mut unused),
+            nt_types::narrow(addr_of(&mut unused)),
         );
     }
 }
@@ -95,11 +103,11 @@ impl Env for Guest {
         }
         let mut us = UnicodeString::terminated(BuffPtr::of(&units), n);
         let mut h = 0u64;
-        let s = stubs::LdrLoadDll(0, 0, addr_of(&mut us), addr_of(&mut h));
+        let s = stubs::LdrLoadDll(0, 0, nt_types::narrow(addr_of(&mut us)), nt_types::narrow(addr_of(&mut h)));
         if s != 0 {
             return Err(NtStatus(s));
         }
-        match stubs::LdrAddRefDll(ADDREF_PIN, h) {
+        match stubs::LdrAddRefDll(ADDREF_PIN, nt_types::narrow(h)) {
             0 => Ok(h),
             s => Err(NtStatus(s)),
         }
@@ -111,9 +119,19 @@ impl Env for Guest {
             Import::Name(name) => {
                 let n = ptr::strlen(name).min(0xFFFE) as u16;
                 let mut a = AnsiString { length: n, maximum_length: n + 1, buffer: BuffPtr::new(name) };
-                stubs::LdrGetProcedureAddress(module, addr_of(&mut a), 0, addr_of(&mut addr))
+                stubs::LdrGetProcedureAddress(
+                    nt_types::narrow(module),
+                    nt_types::narrow(addr_of(&mut a)),
+                    0,
+                    nt_types::narrow(addr_of(&mut addr)),
+                )
             }
-            Import::Ordinal(o) => stubs::LdrGetProcedureAddress(module, 0, u32::from(o), addr_of(&mut addr)),
+            Import::Ordinal(o) => stubs::LdrGetProcedureAddress(
+                nt_types::narrow(module),
+                0,
+                u32::from(o),
+                nt_types::narrow(addr_of(&mut addr)),
+            ),
         };
         if s == 0 { Ok(addr) } else { Err(NtStatus(s)) }
     }
@@ -121,7 +139,7 @@ impl Env for Guest {
     fn store_module(&mut self, slot: u64, module: u64) -> u64 {
         let mut held = module;
         writable(slot, || {
-            held = match ptr::cas_u64_seen(slot, 0, module) {
+            held = match ptr::cas_ptr_seen(slot, 0, module) {
                 Ok(()) => module,
                 Err(other) => other,
             };
@@ -130,7 +148,7 @@ impl Env for Guest {
     }
 
     fn write_slot(&mut self, slot: u64, value: u64) {
-        writable(slot, || ptr::store_u64_release(slot, value));
+        writable(slot, || ptr::store_ptr_release(slot, value));
     }
 
     fn dll_hook(&mut self, hook: u64, reason: u32, info: &Info) -> u64 {
@@ -152,20 +170,27 @@ impl Env for Guest {
 /// `Flags` is reserved and not read.
 #[unsafe(no_mangle)]
 pub extern "system" fn LdrResolveDelayLoadedAPI(
-    base: u64,
-    descriptor: u64,
-    dll_hook: u64,
-    sys_hook: u64,
-    thunk: u64,
+    base: Ptr,
+    descriptor: Ptr,
+    dll_hook: Ptr,
+    sys_hook: Ptr,
+    thunk: Ptr,
     _flags: u32,
 ) -> u64 {
+    let base = nt_types::wide(base);
+    let descriptor = nt_types::wide(descriptor);
+    let dll_hook = nt_types::wide(dll_hook);
+    let sys_hook = nt_types::wide(sys_hook);
+    let thunk = nt_types::wide(thunk);
     delayload::resolve(&mut Guest, base, descriptor, dll_hook, sys_hook, thunk)
 }
 
 /// `NTSTATUS LdrResolveDelayLoadsFromDll(PVOID ParentModuleBase,
 /// PCSTR TargetDllName, ULONG Flags)` (phnt's `ntldr.h`).
 #[unsafe(no_mangle)]
-pub extern "system" fn LdrResolveDelayLoadsFromDll(base: u64, name: u64, flags: u32) -> u32 {
+pub extern "system" fn LdrResolveDelayLoadsFromDll(base: Ptr, name: Ptr, flags: u32) -> u32 {
+    let base = nt_types::wide(base);
+    let name = nt_types::wide(name);
     if flags != 0 {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }

@@ -201,7 +201,8 @@ impl<H: Host> Runtime<H> {
         if req.handle_list.is_some() && !inherit {
             return Err(NtStatus::INVALID_PARAMETER);
         }
-        // The image: found, a PE32+ x86-64 executable (D278).
+        // The image: found, a PE32+ x86-64 executable (D278), or a PE32 i386
+        // one, which runs as a 32-bit (WoW64) child (D1108).
         let image = utf16_string(&req.image)?;
         let bytes = self.read_image(&format!(r"\??\{image}"))?;
         // D281: an empty file is a bad image (193); a non-empty file with no PE
@@ -212,7 +213,7 @@ impl<H: Host> Runtime<H> {
         if !pe::has_pe_signature(&bytes) {
             return Err(NtStatus::INVALID_IMAGE_NOT_MZ);
         }
-        let pe = pe::parse(&bytes).map_err(|_| NtStatus::INVALID_IMAGE_FORMAT)?;
+        let pe = pe::parse(&bytes).or_else(|_| pe::parse_x86(&bytes)).map_err(|_| NtStatus::INVALID_IMAGE_FORMAT)?;
         let is_dll = pe.is_dll;
         if is_dll && !dll_image {
             return Err(NtStatus::INVALID_IMAGE_FORMAT);

@@ -14,6 +14,7 @@ use crate::base::{TRUE, err, fail};
 use crate::imports::HeapBlock;
 use crate::nls;
 use guest_common::ptr::{self, GuestPtr};
+use nt_types::Ptr;
 
 const LOCALE_USE_CP_ACP: u32 = 0x4000_0000;
 
@@ -82,7 +83,9 @@ fn narrow(utf8: bool, w: u64, n: usize, dst: u64, cap: i32) -> i32 {
 /// `ERROR_INVALID_PARAMETER` (Learn), checked here before the mapping
 /// flags (inferred order).
 #[unsafe(no_mangle)]
-pub extern "system" fn LCMapStringA(lcid: u32, flags: u32, src: u64, count: i32, dst: u64, cap: i32) -> i32 {
+pub extern "system" fn LCMapStringA(lcid: u32, flags: u32, src: Ptr, count: i32, dst: Ptr, cap: i32) -> i32 {
+    let src = nt_types::wide(src);
+    let dst = nt_types::wide(dst);
     if src == 0 || count == 0 || cap < 0 || (cap > 0 && dst == 0) {
         fail(err::INVALID_PARAMETER);
         return 0;
@@ -99,7 +102,14 @@ pub extern "system" fn LCMapStringA(lcid: u32, flags: u32, src: u64, count: i32,
         fail(err::NOT_ENOUGH_MEMORY);
         return 0;
     };
-    let m = nls::LCMapStringW(lcid, flags, w.addr(), units as i32, out.addr(), units as i32);
+    let m = nls::LCMapStringW(
+        lcid,
+        flags,
+        nt_types::narrow(w.addr()),
+        units as i32,
+        nt_types::narrow(out.addr()),
+        units as i32,
+    );
     if m <= 0 {
         return 0;
     }
@@ -113,7 +123,9 @@ pub extern "system" fn LCMapStringA(lcid: u32, flags: u32, src: u64, count: i32,
 /// the NUL and includes it. The same buffer for both, or a NULL one, is
 /// `ERROR_INVALID_PARAMETER`, as `GetStringTypeExA` has it (D210).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetStringTypeA(_lcid: u32, kind: u32, src: u64, count: i32, out: u64) -> u32 {
+pub extern "system" fn GetStringTypeA(_lcid: u32, kind: u32, src: Ptr, count: i32, out: Ptr) -> u32 {
+    let src = nt_types::wide(src);
+    let out = nt_types::wide(out);
     if src == 0 || out == 0 || src == out {
         return fail(err::INVALID_PARAMETER);
     }
@@ -121,7 +133,7 @@ pub extern "system" fn GetStringTypeA(_lcid: u32, kind: u32, src: u64, count: i3
     let Some((w, units)) = widen(false, src, n) else {
         return fail(err::NOT_ENOUGH_MEMORY);
     };
-    nls::GetStringTypeW(kind, w.addr(), units as i32, out)
+    nls::GetStringTypeW(kind, nt_types::narrow(w.addr()), units as i32, nt_types::narrow(out))
 }
 
 /// The NUL-terminated ANSI picture at `fmt` widened (NULL stays 0), with
@@ -138,7 +150,7 @@ fn picture(utf8: bool, fmt: u64) -> Result<(Option<HeapBlock>, u64), ()> {
 /// The body of `GetDateFormatA` and `GetTimeFormatA`: the W form's text
 /// (its checks, its pictures) narrowed into `buf`, the count with the NUL.
 fn format_a(
-    w_form: extern "system" fn(u32, u32, u64, u64, u64, i32) -> i32,
+    w_form: extern "system" fn(u32, u32, Ptr, Ptr, Ptr, i32) -> i32,
     lcid: u32,
     flags: u32,
     st: u64,
@@ -155,7 +167,7 @@ fn format_a(
         fail(err::NOT_ENOUGH_MEMORY);
         return 0;
     };
-    let need = w_form(lcid, flags, st, pic, 0, 0);
+    let need = w_form(lcid, flags, nt_types::narrow(st), nt_types::narrow(pic), 0, 0);
     if need <= 0 {
         return 0;
     }
@@ -163,7 +175,7 @@ fn format_a(
         fail(err::NOT_ENOUGH_MEMORY);
         return 0;
     };
-    if w_form(lcid, flags, st, pic, text.addr(), need) != need {
+    if w_form(lcid, flags, nt_types::narrow(st), nt_types::narrow(pic), nt_types::narrow(text.addr()), need) != need {
         return 0;
     }
     // The text and its NUL.
@@ -174,7 +186,10 @@ fn format_a(
 /// *lpDate, LPCSTR lpFormat, LPSTR lpDateStr, int cchDate)` (Learn):
 /// `GetDateFormatW`'s date in ANSI.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetDateFormatA(lcid: u32, flags: u32, st: u64, fmt: u64, buf: u64, cch: i32) -> i32 {
+pub extern "system" fn GetDateFormatA(lcid: u32, flags: u32, st: Ptr, fmt: Ptr, buf: Ptr, cch: i32) -> i32 {
+    let st = nt_types::wide(st);
+    let fmt = nt_types::wide(fmt);
+    let buf = nt_types::wide(buf);
     format_a(nls::GetDateFormatW, lcid, flags, st, fmt, buf, cch)
 }
 
@@ -182,7 +197,10 @@ pub extern "system" fn GetDateFormatA(lcid: u32, flags: u32, st: u64, fmt: u64, 
 /// *lpTime, LPCSTR lpFormat, LPSTR lpTimeStr, int cchTime)` (Learn):
 /// `GetTimeFormatW`'s time in ANSI.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetTimeFormatA(lcid: u32, flags: u32, st: u64, fmt: u64, buf: u64, cch: i32) -> i32 {
+pub extern "system" fn GetTimeFormatA(lcid: u32, flags: u32, st: Ptr, fmt: Ptr, buf: Ptr, cch: i32) -> i32 {
+    let st = nt_types::wide(st);
+    let fmt = nt_types::wide(fmt);
+    let buf = nt_types::wide(buf);
     format_a(nls::GetTimeFormatW, lcid, flags, st, fmt, buf, cch)
 }
 
@@ -190,7 +208,8 @@ pub extern "system" fn GetTimeFormatA(lcid: u32, flags: u32, st: u64, fmt: u64, 
 /// dwFlags)`: `EnumSystemLocalesW`'s checks and its one locale (D177,
 /// D114), the identifier `00000409` as an ANSI string.
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumSystemLocalesA(callback: u64, flags: u32) -> u32 {
+pub extern "system" fn EnumSystemLocalesA(callback: Ptr, flags: u32) -> u32 {
+    let callback = nt_types::wide(callback);
     if callback == 0 {
         return fail(err::INVALID_PARAMETER);
     }

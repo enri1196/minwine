@@ -109,15 +109,15 @@ pub fn set_part(sd: SecurityDescriptor, part: Part, value: u64, defaulted: bool)
     let flag = |control: u16, bit: u16| if defaulted { control | bit } else { control & !bit };
     match part {
         Part::Owner => {
-            out.owner = value;
+            out.owner = nt_types::narrow(value);
             out.control = flag(out.control, SE_OWNER_DEFAULTED);
         }
         Part::Group => {
-            out.group = value;
+            out.group = nt_types::narrow(value);
             out.control = flag(out.control, SE_GROUP_DEFAULTED);
         }
         Part::Dacl => {
-            out.dacl = value;
+            out.dacl = nt_types::narrow(value);
             out.control = flag(out.control | SE_DACL_PRESENT, SE_DACL_DEFAULTED);
         }
         Part::NoDacl => out.control &= !SE_DACL_PRESENT,

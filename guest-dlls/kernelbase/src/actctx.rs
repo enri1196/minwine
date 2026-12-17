@@ -13,6 +13,7 @@ use nt_types::abi::{ActCtxA, ActCtxW, Peb};
 use crate::base::{self, BuffPtr, TRUE, UnicodeString, Wide, err};
 use crate::imports::{self, HeapBlock, ProcessHeap};
 use alloc::vec::Vec;
+use nt_types::{Ptr, SPtr};
 
 /// The compiled context `PEB.ActivationContextData` names (D314), viewed
 /// for the process's life as ntdll views it (`ptr::peb_activation_context`,
@@ -22,7 +23,8 @@ pub fn process_blob() -> Option<Blob<'static>> {
     if a == 0 {
         return None;
     }
-    Blob::new(ptr::peb_activation_context(a, ptr::activation_context_total(a) as usize)).ok()
+    Blob::new(ptr::peb_activation_context(nt_types::wide(a), ptr::activation_context_total(nt_types::wide(a)) as usize))
+        .ok()
 }
 
 /// `ACTCTX_FLAG_*`.
@@ -258,7 +260,7 @@ fn create(actctx: u64) -> Result<u64, u32> {
     // The full path of the source, and its directory for private
     // assemblies (or lpAssemblyDirectory).
     let full = HeapBlock::new(2 * 32768).ok_or(err::NOT_ENOUGH_MEMORY)?;
-    let n = crate::fileops::GetFullPathNameW(source, 32768, full.addr(), 0);
+    let n = crate::fileops::GetFullPathNameW(source, 32768, nt_types::narrow(full.addr()), 0);
     if n == 0 || n >= 32768 {
         return Err(ptr::last_error());
     }
@@ -273,7 +275,7 @@ fn create(actctx: u64) -> Result<u64, u32> {
             // Resource names that are strings are not supported (D315).
             return Err(ERROR_RESOURCE_NAME_NOT_FOUND);
         }
-        match crate::file_version::resource_file::resource(bytes, 24, name as u32) {
+        match crate::file_version::resource_file::resource(bytes, 24, nt_types::wide(name) as u32) {
             Ok(Some(m)) => m,
             Ok(None) => return Err(ERROR_RESOURCE_NAME_NOT_FOUND),
             Err(_) => return Err(ERROR_RESOURCE_DATA_NOT_FOUND),
@@ -287,7 +289,7 @@ fn create(actctx: u64) -> Result<u64, u32> {
     let src_str = as_str(&src_path[..src_n]);
     let dir = if flags & FLAG_ASSEMBLY_DIRECTORY_VALID != 0 && field!(actctx, ActCtxW.assembly_directory).read() != 0 {
         let mut d = [0u8; PATH];
-        let k = utf8_of(field!(actctx, ActCtxW.assembly_directory).read(), &mut d);
+        let k = utf8_of(nt_types::wide(field!(actctx, ActCtxW.assembly_directory).read()), &mut d);
         src.app_n = put(&mut src.app, as_str(&d[..k]).trim_end_matches('\\'));
         as_str(&src.app[..src.app_n])
     } else {
@@ -316,7 +318,7 @@ fn create(actctx: u64) -> Result<u64, u32> {
         let len = ptr::activation_context_total(blob.as_ptr() as u64);
         let keep = HeapBlock::new(len).ok_or(err::NOT_ENOUGH_MEMORY)?;
         ptr::copy(keep.addr(), blob.as_ptr() as u64, len);
-        if !ptr::cas_u64(field.addr(), 0, keep.addr()) {
+        if !ptr::cas_ptr(field.addr(), 0, keep.addr()) {
             return Err(ERROR_SXS_PROCESS_DEFAULT_ALREADY_SET);
         }
         // The PEB's for the rest of the process.
@@ -333,7 +335,8 @@ fn create(actctx: u64) -> Result<u64, u32> {
 
 /// `HANDLE CreateActCtxW(PCACTCTXW pActCtx)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateActCtxW(actctx: u64) -> u64 {
+pub extern "system" fn CreateActCtxW(actctx: Ptr) -> u64 {
+    let actctx = nt_types::wide(actctx);
     match create(actctx) {
         Ok(h) => {
             base::set_error(0);
@@ -349,7 +352,8 @@ pub extern "system" fn CreateActCtxW(actctx: u64) -> u64 {
 /// `HANDLE CreateActCtxA(PCACTCTXA pActCtx)`: the strings converted from
 /// the ANSI code page, then `CreateActCtxW`.
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateActCtxA(actctx: u64) -> u64 {
+pub extern "system" fn CreateActCtxA(actctx: Ptr) -> u64 {
+    let actctx = nt_types::wide(actctx);
     if actctx == 0 {
         base::set_error(err::INVALID_PARAMETER);
         return base::INVALID_HANDLE_VALUE;
@@ -359,9 +363,12 @@ pub extern "system" fn CreateActCtxA(actctx: u64) -> u64 {
     // Strings (not integer resource IDs) converted; the copies live until
     // the W call returns.
     let conv = |a: u64| if a >> 16 == 0 { Some(None) } else { Wide::from_ansi(a).map(Some) };
-    let (Some(src), Some(dir), Some(res), Some(app)) =
-        (Wide::from_ansi(a.source), conv(a.assembly_directory), conv(a.resource_name), conv(a.application_name))
-    else {
+    let (Some(src), Some(dir), Some(res), Some(app)) = (
+        Wide::from_ansi(nt_types::wide(a.source)),
+        conv(nt_types::wide(a.assembly_directory)),
+        conv(nt_types::wide(a.resource_name)),
+        conv(nt_types::wide(a.application_name)),
+    ) else {
         base::set_error(err::NOT_ENOUGH_MEMORY);
         return base::INVALID_HANDLE_VALUE;
     };
@@ -369,46 +376,52 @@ pub extern "system" fn CreateActCtxA(actctx: u64) -> u64 {
     let mut w = ActCtxW {
         cb_size: a.cb_size,
         flags: a.flags,
-        source: src.ptr(),
+        source: nt_types::narrow(src.ptr()),
         processor_architecture: a.processor_architecture,
         lang_id: a.lang_id,
         _pad: a._pad,
-        assembly_directory: or(&dir, a.assembly_directory),
-        resource_name: or(&res, a.resource_name),
-        application_name: or(&app, a.application_name),
+        assembly_directory: nt_types::narrow(or(&dir, nt_types::wide(a.assembly_directory))),
+        resource_name: nt_types::narrow(or(&res, nt_types::wide(a.resource_name))),
+        application_name: nt_types::narrow(or(&app, nt_types::wide(a.application_name))),
         module: a.module,
     };
-    CreateActCtxW(addr_of(&mut w))
+    CreateActCtxW(nt_types::narrow(addr_of(&mut w)))
 }
 
 /// `void AddRefActCtx(HANDLE hActCtx)`
 #[unsafe(no_mangle)]
-pub extern "system" fn AddRefActCtx(h: u64) {
+pub extern "system" fn AddRefActCtx(h: SPtr) {
+    let h = nt_types::wide_s(h);
     imports::RtlAddRefActivationContext(h);
 }
 
 /// `void ReleaseActCtx(HANDLE hActCtx)`
 #[unsafe(no_mangle)]
-pub extern "system" fn ReleaseActCtx(h: u64) {
+pub extern "system" fn ReleaseActCtx(h: SPtr) {
+    let h = nt_types::wide_s(h);
     imports::RtlReleaseActivationContext(h);
 }
 
 /// `BOOL ZombifyActCtx(HANDLE hActCtx)`
 #[unsafe(no_mangle)]
-pub extern "system" fn ZombifyActCtx(h: u64) -> u32 {
+pub extern "system" fn ZombifyActCtx(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     base::bool_of(imports::RtlZombifyActivationContext(h))
 }
 
 /// `BOOL ActivateActCtx(HANDLE hActCtx, ULONG_PTR *lpCookie)`
 #[unsafe(no_mangle)]
-pub extern "system" fn ActivateActCtx(h: u64, cookie: u64) -> u32 {
+pub extern "system" fn ActivateActCtx(h: SPtr, cookie: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let cookie = nt_types::wide(cookie);
     base::bool_of(imports::RtlActivateActivationContext(0, h, cookie))
 }
 
 /// `BOOL DeactivateActCtx(DWORD dwFlags, ULONG_PTR ulCookie)`: an earlier
 /// frame's or an unknown cookie raises (D315).
 #[unsafe(no_mangle)]
-pub extern "system" fn DeactivateActCtx(flags: u32, cookie: u64) -> u32 {
+pub extern "system" fn DeactivateActCtx(flags: u32, cookie: Ptr) -> u32 {
+    let cookie = nt_types::wide(cookie);
     if flags & !1 != 0 {
         return base::fail(err::INVALID_PARAMETER);
     }
@@ -418,7 +431,8 @@ pub extern "system" fn DeactivateActCtx(flags: u32, cookie: u64) -> u32 {
 
 /// `BOOL GetCurrentActCtx(HANDLE *lphActCtx)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetCurrentActCtx(out: u64) -> u32 {
+pub extern "system" fn GetCurrentActCtx(out: Ptr) -> u32 {
+    let out = nt_types::wide(out);
     if out == 0 {
         return base::fail(err::INVALID_PARAMETER);
     }
@@ -446,7 +460,12 @@ fn query_flags(f: u32) -> Option<u32> {
 /// `BOOL QueryActCtxW(DWORD dwFlags, HANDLE hActCtx, PVOID pvSubInstance, ULONG ulInfoClass,
 /// PVOID pvBuffer, SIZE_T cbBuffer, SIZE_T *pcbWrittenOrRequired)`
 #[unsafe(no_mangle)]
-pub extern "system" fn QueryActCtxW(flags: u32, h: u64, sub: u64, class: u32, buf: u64, len: u64, ret: u64) -> u32 {
+pub extern "system" fn QueryActCtxW(flags: u32, h: SPtr, sub: Ptr, class: u32, buf: Ptr, len: Ptr, ret: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let sub = nt_types::wide(sub);
+    let buf = nt_types::wide(buf);
+    let len = nt_types::wide(len);
+    let ret = nt_types::wide(ret);
     let Some(f) = query_flags(flags) else { return base::fail(err::INVALID_PARAMETER) };
     base::bool_of(imports::RtlQueryInformationActivationContext(f, h, sub, class, buf, len, ret))
 }
@@ -456,20 +475,29 @@ pub extern "system" fn QueryActCtxW(flags: u32, h: u64, sub: u64, class: u32, bu
 #[unsafe(no_mangle)]
 pub extern "system" fn QueryActCtxSettingsW(
     flags: u32,
-    h: u64,
-    ns: u64,
-    name: u64,
-    buf: u64,
-    size: u64,
-    written: u64,
+    h: SPtr,
+    ns: Ptr,
+    name: Ptr,
+    buf: Ptr,
+    size: Ptr,
+    written: Ptr,
 ) -> u32 {
+    let h = nt_types::wide_s(h);
+    let ns = nt_types::wide(ns);
+    let name = nt_types::wide(name);
+    let buf = nt_types::wide(buf);
+    let size = nt_types::wide(size);
+    let written = nt_types::wide(written);
     base::bool_of(imports::RtlQueryActivationContextApplicationSettings(flags, h, ns, name, buf, size, written))
 }
 
 /// `BOOL FindActCtxSectionStringW(DWORD dwFlags, const GUID *lpExtensionGuid, ULONG ulSectionId,
 /// LPCWSTR lpStringToFind, PACTCTX_SECTION_KEYED_DATA ReturnedData)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FindActCtxSectionStringW(flags: u32, ext: u64, section: u32, key: u64, data: u64) -> u32 {
+pub extern "system" fn FindActCtxSectionStringW(flags: u32, ext: Ptr, section: u32, key: Ptr, data: Ptr) -> u32 {
+    let ext = nt_types::wide(ext);
+    let key = nt_types::wide(key);
+    let data = nt_types::wide(data);
     if key == 0 {
         return base::fail(err::INVALID_PARAMETER);
     }
@@ -484,18 +512,24 @@ pub extern "system" fn FindActCtxSectionStringW(flags: u32, ext: u64, section: u
 /// `BOOL FindActCtxSectionStringA(...)`: the key converted from the ANSI
 /// code page.
 #[unsafe(no_mangle)]
-pub extern "system" fn FindActCtxSectionStringA(flags: u32, ext: u64, section: u32, key: u64, data: u64) -> u32 {
+pub extern "system" fn FindActCtxSectionStringA(flags: u32, ext: Ptr, section: u32, key: Ptr, data: Ptr) -> u32 {
+    let ext = nt_types::wide(ext);
+    let key = nt_types::wide(key);
+    let data = nt_types::wide(data);
     if key == 0 {
         return base::fail(err::INVALID_PARAMETER);
     }
     let Some(w) = Wide::from_ansi(key) else { return base::fail(err::NOT_ENOUGH_MEMORY) };
-    FindActCtxSectionStringW(flags, ext, section, w.ptr(), data)
+    FindActCtxSectionStringW(flags, nt_types::narrow(ext), section, nt_types::narrow(w.ptr()), nt_types::narrow(data))
 }
 
 /// `BOOL FindActCtxSectionGuid(DWORD dwFlags, const GUID *lpExtensionGuid, ULONG ulSectionId,
 /// const GUID *lpGuidToFind, PACTCTX_SECTION_KEYED_DATA ReturnedData)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FindActCtxSectionGuid(flags: u32, ext: u64, section: u32, guid: u64, data: u64) -> u32 {
+pub extern "system" fn FindActCtxSectionGuid(flags: u32, ext: Ptr, section: u32, guid: Ptr, data: Ptr) -> u32 {
+    let ext = nt_types::wide(ext);
+    let guid = nt_types::wide(guid);
+    let data = nt_types::wide(data);
     base::bool_of(imports::RtlFindActivationContextSectionGuid(flags, ext, section, guid, data))
 }
 

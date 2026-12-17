@@ -82,6 +82,120 @@ impl<T> Plain for BuffPtr<T> {
     }
 }
 
+/// The conversion of a dual-layout structure (D1109) between its x64 and x86
+/// forms, for the host's WoW64 thunks (D1114). [`abi_struct!`](crate::abi_struct)
+/// implements it for every structure declared with `x86 = `.
+#[cfg(target_pointer_width = "64")]
+pub trait Wow64Struct {
+    /// The size of the x86 form.
+    const X86_SIZE: usize;
+    /// Convert the structure at the start of `from` into `to`: x64 to x86,
+    /// or x86 to x64 when `widen`. `to` holds at least the target form's
+    /// size and is written field by field; bytes no field covers are left
+    /// as they are. `map` rebases each `Ptr` field read on the way to x86.
+    fn convert(widen: bool, from: &[u8], to: &mut [u8], map: &mut dyn FnMut(u64) -> u64);
+}
+
+/// The conversion of one field's type when it is itself a dual-layout
+/// structure (autoref specialisation: see [`ProbeStruct`]).
+#[cfg(target_pointer_width = "64")]
+pub type Wow64Convert = fn(bool, &[u8], &mut [u8], &mut dyn FnMut(u64) -> u64);
+
+/// A type to ask whether it is a [`Wow64Struct`]: `(&&Probe::<T>::NEW).wow64()`
+/// is the struct's conversion if it is one, `None` otherwise.
+#[cfg(target_pointer_width = "64")]
+#[derive(Debug)]
+pub struct Probe<T>(core::marker::PhantomData<T>);
+
+#[cfg(target_pointer_width = "64")]
+impl<T> Probe<T> {
+    pub const NEW: Self = Probe(core::marker::PhantomData);
+}
+
+/// The [`Probe`] answer for a [`Wow64Struct`].
+#[cfg(target_pointer_width = "64")]
+pub trait ProbeStruct {
+    fn wow64(&self) -> Option<Wow64Convert>;
+}
+
+#[cfg(target_pointer_width = "64")]
+impl<T: Wow64Struct> ProbeStruct for &Probe<T> {
+    fn wow64(&self) -> Option<Wow64Convert> {
+        Some(T::convert)
+    }
+}
+
+/// The [`Probe`] answer for any other type.
+#[cfg(target_pointer_width = "64")]
+pub trait ProbePlain {
+    fn wow64(&self) -> Option<Wow64Convert> {
+        None
+    }
+}
+
+#[cfg(target_pointer_width = "64")]
+impl<T> ProbePlain for Probe<T> {}
+
+/// Whether a field type, as `stringify!` spells it, is pointer-sized:
+/// `Ptr` or `SPtr` (any path), alone or as an array's element. The second
+/// value is whether it is signed (`SPtr`: a handle, sign-extended).
+#[cfg(target_pointer_width = "64")]
+fn pointer_type(ty: &str) -> (bool, bool) {
+    let t = ty.trim();
+    let t = t.strip_prefix('[').and_then(|e| e.split(';').next()).unwrap_or(t).trim();
+    let last = t.rsplit("::").next().unwrap_or(t).trim();
+    (last == "Ptr" || last == "SPtr", last == "SPtr")
+}
+
+/// One field of a [`Wow64Struct`] conversion (the code `abi_struct!`
+/// generates calls it once per field). `size` is the field type's x64
+/// size, `ty` its type as written; the field spans `x64` (start, end) in
+/// the x64 form and `x86` in the x86 form, the ends being the next field's
+/// offsets (or the sizes).
+#[cfg(target_pointer_width = "64")]
+#[allow(clippy::too_many_arguments)]
+pub fn wow64_field(
+    widen: bool,
+    ty: &str,
+    nested: Option<Wow64Convert>,
+    size: usize,
+    x64: (usize, usize),
+    x86: (usize, usize),
+    from: &[u8],
+    to: &mut [u8],
+    map: &mut dyn FnMut(u64) -> u64,
+) {
+    let (w64, w86) = (x64.1.saturating_sub(x64.0).min(size), x86.1.saturating_sub(x86.0));
+    let ((src, sw), (dst, dw)) = if widen { ((x86.0, w86), (x64.0, w64)) } else { ((x64.0, w64), (x86.0, w86)) };
+    if sw == 0 || dw == 0 {
+        return;
+    }
+    let (Some(src), Some(dst)) = (from.get(src..src + sw), to.get_mut(dst..dst + dw)) else { return };
+    if let Some(convert) = nested {
+        convert(widen, src, dst, map);
+        return;
+    }
+    let (pointer, signed) = pointer_type(ty);
+    if pointer && w64 == 2 * w86 {
+        // Each element: 8 bytes in x64, 4 in x86.
+        for (s, d) in src.chunks_exact(if widen { 4 } else { 8 }).zip(dst.chunks_exact_mut(if widen { 8 } else { 4 })) {
+            if widen {
+                let v = u32::read_from(s).expect("a 4-byte chunk");
+                let v = if signed { v as i32 as i64 as u64 } else { u64::from(v) };
+                v.write_to(d);
+            } else {
+                let v = u64::read_from(s).expect("an 8-byte chunk");
+                let v = if signed { v } else { map(v) };
+                (v as u32).write_to(d);
+            }
+        }
+        return;
+    }
+    let n = sw.min(dw);
+    dst[..n].copy_from_slice(&src[..n]);
+    dst[n..].fill(0);
+}
+
 /// Byte equality of two strings in a constant (`x86_offset`, D1111).
 pub const fn str_eq(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -303,6 +417,34 @@ macro_rules! abi_struct {
             pub const fn x86_offset(name: &str) -> usize {
                 $( if $crate::abi::plain::str_eq(name, stringify!($f)) { return $off86; } )+
                 panic!("not a field of the structure")
+            }
+        }
+
+        #[cfg(target_pointer_width = "64")]
+        impl $crate::abi::plain::Wow64Struct for $s {
+            const X86_SIZE: usize = $size86;
+            fn convert(widen: bool, from: &[u8], to: &mut [u8], map: &mut dyn FnMut(u64) -> u64) {
+                #[allow(unused_imports)]
+                use $crate::abi::plain::{ProbePlain as _, ProbeStruct as _};
+                let x64 = [$($off),+];
+                let x86 = [$($off86),+];
+                let mut i = 0usize;
+                $(
+                    let next = i + 1;
+                    $crate::abi::plain::wow64_field(
+                        widen,
+                        stringify!($t),
+                        (&&$crate::abi::plain::Probe::<$t>::NEW).wow64(),
+                        ::core::mem::size_of::<$t>(),
+                        ($off, x64.get(next).copied().unwrap_or($size)),
+                        ($off86, x86.get(next).copied().unwrap_or($size86)),
+                        from,
+                        to,
+                        map,
+                    );
+                    i = next;
+                )+
+                let _ = i;
             }
         }
     };

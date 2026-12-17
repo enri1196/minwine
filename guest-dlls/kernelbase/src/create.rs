@@ -5,7 +5,7 @@
 //! call (`nt_types::create_process::CreateProcessRequest`, D701).
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of, read_u16, read_u64, write_u32, write_u64};
+use guest_common::ptr::{self, GuestPtr, addr_of, read_ptr, read_u16, write_ptr, write_u32, write_u64};
 use nt_types::abi::{
     KernelUserTimes, ProcessBasicInformation, ProcessInformation, StartupInfoExW, StartupInfoW, SystemBasicInformation,
 };
@@ -14,6 +14,7 @@ use nt_types::{Handle, NtStatus, RawCall, Sysno};
 
 use crate::base::{self, ObjectAttributes, TRUE, Wide, err, fail};
 use crate::imports::{self, HeapBlock};
+use nt_types::{Ptr, SPtr};
 
 nt_types::abi_struct! {
     #[layout(size = 24, no_padding)]
@@ -104,7 +105,14 @@ fn is_space(c: u16) -> bool {
 fn search(name: u64, out: u64) -> u32 {
     let ext = [b'.' as u16, b'e' as u16, b'x' as u16, b'e' as u16, 0];
     let mut ext = ext;
-    let n = crate::fileops::SearchPathW(0, name, addr_of(&mut ext), 32768, out, 0);
+    let n = crate::fileops::SearchPathW(
+        0,
+        nt_types::narrow(name),
+        nt_types::narrow(addr_of(&mut ext)),
+        32768,
+        nt_types::narrow(out),
+        0,
+    );
     if n >= 32768 { 0 } else { n }
 }
 
@@ -175,7 +183,7 @@ fn environment(env: u64, unicode: bool) -> Option<Units> {
 
 /// Is `p` an existing directory?
 fn is_directory(p: u64) -> bool {
-    let a = crate::fileops::GetFileAttributesW(p);
+    let a = crate::fileops::GetFileAttributesW(nt_types::narrow(p));
     a != u32::MAX && a & nt_types::file::attribute::DIRECTORY != 0
 }
 
@@ -229,7 +237,7 @@ fn create(
     let image_len = if app != 0 {
         // As given, completed from the current directory; no search, no
         // default extension.
-        match crate::fileops::GetFullPathNameW(app, 32768, image.addr(), 0) {
+        match crate::fileops::GetFullPathNameW(nt_types::narrow(app), 32768, nt_types::narrow(image.addr()), 0) {
             0 => return Err(ptr::last_error()),
             n if n >= 32768 => return Err(err::FILENAME_EXCED_RANGE),
             n => n,
@@ -250,9 +258,9 @@ fn create(
         if !is_directory(cwd) {
             return Err(267); // ERROR_DIRECTORY
         }
-        crate::fileops::GetFullPathNameW(cwd, 32768, dir.addr(), 0)
+        crate::fileops::GetFullPathNameW(nt_types::narrow(cwd), 32768, nt_types::narrow(dir.addr()), 0)
     } else {
-        crate::fileops::GetCurrentDirectoryW(32768, dir.addr())
+        crate::fileops::GetCurrentDirectoryW(32768, nt_types::narrow(dir.addr()))
     } as usize;
     if dir_len == 0 || dir_len >= 32768 {
         return Err(267);
@@ -268,7 +276,7 @@ fn create(
         if field!(si, StartupInfoW.cb).read() < size_of::<StartupInfoExW>() as u32 {
             return Err(err::INVALID_PARAMETER);
         }
-        GuestPtr::new(field!(si.cast::<StartupInfoExW>(), StartupInfoExW.attribute_list).read())
+        GuestPtr::new(nt_types::wide(field!(si.cast::<StartupInfoExW>(), StartupInfoExW.attribute_list).read()))
     } else {
         GuestPtr::null()
     };
@@ -303,7 +311,7 @@ fn create(
         (field!(si, StartupInfoW.cb_reserved2).read(), field!(si, StartupInfoW.reserved2).read());
     if cb_reserved2 != 0 && lp_reserved2 != 0 {
         fl |= cp::FLAG_RUNTIME_DATA;
-        req.runtime_data = lp_reserved2;
+        req.runtime_data = nt_types::wide(lp_reserved2);
         req.runtime_data_len = u32::from(cb_reserved2);
     }
     req.image = image.addr();
@@ -326,9 +334,9 @@ fn create(
         req.std_handles.iter_mut().zip([0xFFFF_FFF6u32, 0xFFFF_FFF5, 0xFFFF_FFF4].into_iter().zip(given))
     {
         *slot = if si_flags & cp::STARTF_USESTDHANDLES != 0 {
-            given.read()
+            nt_types::wide(given.read())
         } else {
-            base::std_handle_slot(which).map_or(0, |slot| slot.read())
+            base::std_handle_slot(which).map_or(0, |slot| nt_types::wide(slot.read()))
         };
     }
     // The runtime writes the outputs into the block: read them back through
@@ -340,8 +348,8 @@ fn create(
     }
     // PROCESS_INFORMATION: all 24 bytes, as before.
     GuestPtr::<ProcessInformation>::new(pi).write(ProcessInformation {
-        process: field!(r, CreateProcessRequest.process_handle).read(),
-        thread: field!(r, CreateProcessRequest.thread_handle).read(),
+        process: nt_types::narrow(field!(r, CreateProcessRequest.process_handle).read()),
+        thread: nt_types::narrow(field!(r, CreateProcessRequest.thread_handle).read()),
         process_id: field!(r, CreateProcessRequest.process_id).read(),
         thread_id: field!(r, CreateProcessRequest.thread_id).read(),
     });
@@ -356,17 +364,25 @@ fn create(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn CreateProcessW(
-    app: u64,
-    cmd: u64,
-    pa: u64,
-    ta: u64,
+    app: Ptr,
+    cmd: Ptr,
+    pa: Ptr,
+    ta: Ptr,
     inherit: u32,
     flags: u32,
-    env: u64,
-    cwd: u64,
-    si: u64,
-    pi: u64,
+    env: Ptr,
+    cwd: Ptr,
+    si: Ptr,
+    pi: Ptr,
 ) -> u32 {
+    let app = nt_types::wide(app);
+    let cmd = nt_types::wide(cmd);
+    let pa = nt_types::wide(pa);
+    let ta = nt_types::wide(ta);
+    let env = nt_types::wide(env);
+    let cwd = nt_types::wide(cwd);
+    let si = nt_types::wide(si);
+    let pi = nt_types::wide(pi);
     match create(app, cmd, pa, ta, inherit, flags, env, cwd, si, pi) {
         Ok(()) => TRUE,
         Err(e) => fail(e),
@@ -378,23 +394,42 @@ pub extern "system" fn CreateProcessW(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn CreateProcessA(
-    app: u64,
-    cmd: u64,
-    pa: u64,
-    ta: u64,
+    app: Ptr,
+    cmd: Ptr,
+    pa: Ptr,
+    ta: Ptr,
     inherit: u32,
     flags: u32,
-    env: u64,
-    cwd: u64,
-    si: u64,
-    pi: u64,
+    env: Ptr,
+    cwd: Ptr,
+    si: Ptr,
+    pi: Ptr,
 ) -> u32 {
+    let app = nt_types::wide(app);
+    let cmd = nt_types::wide(cmd);
+    let pa = nt_types::wide(pa);
+    let ta = nt_types::wide(ta);
+    let env = nt_types::wide(env);
+    let cwd = nt_types::wide(cwd);
+    let si = nt_types::wide(si);
+    let pi = nt_types::wide(pi);
     let (Some(a), Some(c), Some(d)) = (Wide::from_ansi(app), Wide::from_ansi(cmd), Wide::from_ansi(cwd)) else {
         return fail(err::NOT_ENOUGH_MEMORY);
     };
     // STARTUPINFOA has the same layout; only its flags, handles, C runtime
     // data and attribute list are read.
-    CreateProcessW(a.ptr(), c.ptr(), pa, ta, inherit, flags, env, d.ptr(), si, pi)
+    CreateProcessW(
+        nt_types::narrow(a.ptr()),
+        nt_types::narrow(c.ptr()),
+        nt_types::narrow(pa),
+        nt_types::narrow(ta),
+        inherit,
+        flags,
+        nt_types::narrow(env),
+        nt_types::narrow(d.ptr()),
+        nt_types::narrow(si),
+        nt_types::narrow(pi),
+    )
 }
 
 /// `BOOL CreateProcessInternalW(HANDLE hUserToken, ..., PHANDLE
@@ -402,23 +437,44 @@ pub extern "system" fn CreateProcessA(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn CreateProcessInternalW(
-    token: u64,
-    app: u64,
-    cmd: u64,
-    pa: u64,
-    ta: u64,
+    token: SPtr,
+    app: Ptr,
+    cmd: Ptr,
+    pa: Ptr,
+    ta: Ptr,
     inherit: u32,
     flags: u32,
-    env: u64,
-    cwd: u64,
-    si: u64,
-    pi: u64,
-    new_token: u64,
+    env: Ptr,
+    cwd: Ptr,
+    si: Ptr,
+    pi: Ptr,
+    new_token: Ptr,
 ) -> u32 {
+    let token = nt_types::wide_s(token);
+    let app = nt_types::wide(app);
+    let cmd = nt_types::wide(cmd);
+    let pa = nt_types::wide(pa);
+    let ta = nt_types::wide(ta);
+    let env = nt_types::wide(env);
+    let cwd = nt_types::wide(cwd);
+    let si = nt_types::wide(si);
+    let pi = nt_types::wide(pi);
+    let new_token = nt_types::wide(new_token);
     if token != 0 || new_token != 0 {
         return fail(err::NOT_SUPPORTED);
     }
-    CreateProcessW(app, cmd, pa, ta, inherit, flags, env, cwd, si, pi)
+    CreateProcessW(
+        nt_types::narrow(app),
+        nt_types::narrow(cmd),
+        nt_types::narrow(pa),
+        nt_types::narrow(ta),
+        inherit,
+        flags,
+        nt_types::narrow(env),
+        nt_types::narrow(cwd),
+        nt_types::narrow(si),
+        nt_types::narrow(pi),
+    )
 }
 
 /// `PROCESS_BASIC_INFORMATION` of `h`, or the error.
@@ -459,7 +515,7 @@ fn is_current_process(h: u64) -> Result<bool, u32> {
     if h == Handle::CURRENT_PROCESS.0 {
         return Ok(true);
     }
-    Ok(basic(h)?.unique_process_id == u64::from(crate::process::GetCurrentProcessId()))
+    Ok(basic(h)?.unique_process_id == nt_types::narrow(u64::from(crate::process::GetCurrentProcessId())))
 }
 
 /// `BOOL SetPriorityClass(HANDLE hProcess, DWORD dwPriorityClass)` (D798
@@ -474,7 +530,8 @@ fn is_current_process(h: u64) -> Result<bool, u32> {
 /// item 5), and Windows then sets the high class (inferred, not observed).
 /// Another process is `ERROR_NOT_SUPPORTED` (`limit priority-class-other`).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetPriorityClass(process: u64, class: u32) -> u32 {
+pub extern "system" fn SetPriorityClass(process: SPtr, class: u32) -> u32 {
+    let process = nt_types::wide_s(process);
     use core::sync::atomic::Ordering::Relaxed;
     let recorded = match class {
         IDLE_PRIORITY_CLASS
@@ -511,7 +568,8 @@ pub extern "system" fn SetPriorityClass(process: u64, class: u32) -> u32 {
 /// creation class, `limit priority-class-other`). A handle the query
 /// refuses is 0 with its error (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetPriorityClass(process: u64) -> u32 {
+pub extern "system" fn GetPriorityClass(process: SPtr) -> u32 {
+    let process = nt_types::wide_s(process);
     match is_current_process(process) {
         Ok(true) => PRIORITY_CLASS.load(core::sync::atomic::Ordering::Relaxed),
         Ok(false) => NORMAL_PRIORITY_CLASS,
@@ -525,7 +583,9 @@ pub extern "system" fn GetPriorityClass(process: u64) -> u32 {
 /// `BOOL GetExitCodeProcess(HANDLE hProcess, LPDWORD lpExitCode)`:
 /// `STILL_ACTIVE` (259) while it runs.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetExitCodeProcess(h: u64, code: u64) -> u32 {
+pub extern "system" fn GetExitCodeProcess(h: SPtr, code: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let code = nt_types::wide(code);
     match basic(h) {
         Ok(pbi) => {
             write_u32(code, pbi.exit_status);
@@ -537,9 +597,10 @@ pub extern "system" fn GetExitCodeProcess(h: u64, code: u64) -> u32 {
 
 /// `DWORD GetProcessId(HANDLE Process)`: 0 on failure.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessId(h: u64) -> u32 {
+pub extern "system" fn GetProcessId(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     match basic(h) {
-        Ok(pbi) => pbi.unique_process_id as u32,
+        Ok(pbi) => nt_types::wide(pbi.unique_process_id) as u32,
         Err(e) => {
             base::set_error(e);
             0
@@ -553,7 +614,10 @@ pub extern "system" fn GetProcessId(h: u64) -> u32 {
 /// `SYSTEM_BASIC_INFORMATION.ActiveProcessorsAffinityMask`. Both pointers
 /// are written; a bad one faults (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessAffinityMask(h: u64, process_mask: u64, system_mask: u64) -> u32 {
+pub extern "system" fn GetProcessAffinityMask(h: SPtr, process_mask: Ptr, system_mask: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let process_mask = nt_types::wide(process_mask);
+    let system_mask = nt_types::wide(system_mask);
     let pbi = match basic(h) {
         Ok(pbi) => pbi,
         Err(e) => return fail(e),
@@ -564,15 +628,20 @@ pub extern "system" fn GetProcessAffinityMask(h: u64, process_mask: u64, system_
     if !NtStatus(s).is_success() {
         return fail(imports::RtlNtStatusToDosError(s));
     }
-    write_u64(process_mask, pbi.affinity_mask);
-    write_u64(system_mask, sbi.active_processors_affinity_mask);
+    write_ptr(process_mask, nt_types::wide(pbi.affinity_mask));
+    write_ptr(system_mask, nt_types::wide(sbi.active_processors_affinity_mask));
     TRUE
 }
 
 /// `BOOL GetProcessTimes(HANDLE hProcess, LPFILETIME lpCreationTime,
 /// LPFILETIME lpExitTime, LPFILETIME lpKernelTime, LPFILETIME lpUserTime)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessTimes(h: u64, create: u64, exit: u64, kernel: u64, user: u64) -> u32 {
+pub extern "system" fn GetProcessTimes(h: SPtr, create: Ptr, exit: Ptr, kernel: Ptr, user: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let create = nt_types::wide(create);
+    let exit = nt_types::wide(exit);
+    let kernel = nt_types::wide(kernel);
+    let user = nt_types::wide(user);
     let mut t = KernelUserTimes::default();
     let size = size_of::<KernelUserTimes>() as u32;
     let s = imports::NtQueryInformationProcess(h, nt_types::memory::PROCESS_TIMES, addr_of(&mut t), size, 0);
@@ -609,18 +678,20 @@ pub extern "system" fn OpenProcess(access: u32, inherit: u32, pid: u32) -> u64 {
 /// `BOOL InitializeProcThreadAttributeList(LPPROC_THREAD_ATTRIBUTE_LIST
 /// lpAttributeList, DWORD dwAttributeCount, DWORD dwFlags, PSIZE_T lpSize)`
 #[unsafe(no_mangle)]
-pub extern "system" fn InitializeProcThreadAttributeList(list: u64, count: u32, flags: u32, size: u64) -> u32 {
+pub extern "system" fn InitializeProcThreadAttributeList(list: Ptr, count: u32, flags: u32, size: Ptr) -> u32 {
+    let list = nt_types::wide(list);
+    let size = nt_types::wide(size);
     if flags != 0 || count > MAX_ATTRIBUTES || size == 0 {
         return fail(err::INVALID_PARAMETER);
     }
     let needed = list_size(count);
-    if list == 0 || read_u64(size) < needed {
-        write_u64(size, needed);
+    if list == 0 || read_ptr(size) < needed {
+        write_ptr(size, needed);
         return fail(err::INSUFFICIENT_BUFFER);
     }
     ptr::fill(list, needed, 0);
     field!(GuestPtr::<AttributeList>::new(list), AttributeList.capacity).write(count);
-    write_u64(size, needed);
+    write_ptr(size, needed);
     TRUE
 }
 
@@ -646,14 +717,20 @@ fn attribute_size(attribute: u64) -> Option<u64> {
 /// pseudoconsole (D655 item 4).
 #[unsafe(no_mangle)]
 pub extern "system" fn UpdateProcThreadAttribute(
-    list: u64,
+    list: Ptr,
     flags: u32,
-    attribute: u64,
-    value: u64,
-    size: u64,
-    previous: u64,
-    return_size: u64,
+    attribute: Ptr,
+    value: Ptr,
+    size: Ptr,
+    previous: Ptr,
+    return_size: Ptr,
 ) -> u32 {
+    let list = nt_types::wide(list);
+    let attribute = nt_types::wide(attribute);
+    let value = nt_types::wide(value);
+    let size = nt_types::wide(size);
+    let previous = nt_types::wide(previous);
+    let return_size = nt_types::wide(return_size);
     if list == 0 || flags != 0 || previous != 0 || return_size != 0 {
         return fail(err::INVALID_PARAMETER);
     }
@@ -682,4 +759,6 @@ pub extern "system" fn UpdateProcThreadAttribute(
 /// `void DeleteProcThreadAttributeList(LPPROC_THREAD_ATTRIBUTE_LIST
 /// lpAttributeList)`: nothing to free.
 #[unsafe(no_mangle)]
-pub extern "system" fn DeleteProcThreadAttributeList(_list: u64) {}
+pub extern "system" fn DeleteProcThreadAttributeList(_list: Ptr) {
+    let _list = nt_types::wide(_list);
+}

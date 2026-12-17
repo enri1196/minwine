@@ -24,6 +24,7 @@ use nt_types::memory::{SYSTEM_CPU_SET_INFORMATION, SYSTEM_LOGICAL_PROCESSOR_AND_
 use crate::base::{FALSE, TRUE, err, fail, nt_error};
 use crate::imports;
 use crate::imports::HeapBlock;
+use nt_types::{Ptr, SPtr};
 
 /// `ERROR_CPU_SET_INVALID`.
 const ERROR_CPU_SET_INVALID: u32 = 813;
@@ -70,7 +71,9 @@ fn query_into(class: u32, input: u64, input_length: u32, buffer: u64, length: u3
 /// ReturnedLength)`: `ReturnedLength` is the buffer's size on input, the
 /// bytes written (or needed) on output.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetLogicalProcessorInformationEx(relationship: u32, buffer: u64, returned: u64) -> u32 {
+pub extern "system" fn GetLogicalProcessorInformationEx(relationship: u32, buffer: Ptr, returned: Ptr) -> u32 {
+    let buffer = nt_types::wide(buffer);
+    let returned = nt_types::wide(returned);
     let mut r = relationship;
     query(SYSTEM_LOGICAL_PROCESSOR_AND_GROUP_INFORMATION, addr_of(&mut r), 4, buffer, returned, true)
 }
@@ -85,7 +88,8 @@ const RELATION_NUMA_NODE: u32 = 1;
 /// reads it from the system's NUMA map rather than these records is
 /// inferred; so is `ERROR_INVALID_PARAMETER` for NULL.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetNumaHighestNodeNumber(highest: u64) -> u32 {
+pub extern "system" fn GetNumaHighestNodeNumber(highest: Ptr) -> u32 {
+    let highest = nt_types::wide(highest);
     if highest == 0 {
         return fail(err::INVALID_PARAMETER);
     }
@@ -114,16 +118,19 @@ pub extern "system" fn GetNumaHighestNodeNumber(highest: u64) -> u32 {
 /// allocated to any process, so `Process` changes no flag.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetSystemCpuSetInformation(
-    info: u64,
+    info: Ptr,
     length: u32,
-    returned: u64,
-    process: u64,
+    returned: Ptr,
+    process: SPtr,
     flags: u32,
 ) -> u32 {
+    let info = nt_types::wide(info);
+    let returned = nt_types::wide(returned);
+    let process = nt_types::wide_s(process);
     if flags != 0 || returned == 0 {
         return fail(err::INVALID_PARAMETER);
     }
-    if process != 0 && process != u64::MAX && crate::create::GetProcessId(process) == 0 {
+    if process != 0 && process != u64::MAX && crate::create::GetProcessId(nt_types::narrow(process)) == 0 {
         return FALSE;
     }
     let mut p = process;
@@ -158,7 +165,9 @@ fn set_ids(out: &mut [u32; MAX_SETS]) -> usize {
 /// ULONG CpuSetIdCount)`: each id one of `GetSystemCpuSetInformation`'s;
 /// none clears the selection. Accepted, not applied.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetThreadSelectedCpuSets(thread: u64, ids: u64, count: u32) -> u32 {
+pub extern "system" fn SetThreadSelectedCpuSets(thread: SPtr, ids: Ptr, count: u32) -> u32 {
+    let thread = nt_types::wide_s(thread);
+    let ids = nt_types::wide(ids);
     if crate::thread::basic(thread).is_err() {
         return FALSE;
     }
@@ -182,7 +191,9 @@ pub extern "system" fn SetThreadSelectedCpuSets(thread: u64, ids: u64, count: u3
 /// `ThreadPowerThrottling` checked and accepted; minwine has neither memory
 /// priorities nor EcoQoS, so nothing changes.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetThreadInformation(thread: u64, class: u32, info: u64, size: u32) -> u32 {
+pub extern "system" fn SetThreadInformation(thread: SPtr, class: u32, info: Ptr, size: u32) -> u32 {
+    let thread = nt_types::wide_s(thread);
+    let info = nt_types::wide(info);
     if crate::thread::basic(thread).is_err() {
         return FALSE;
     }
@@ -304,7 +315,9 @@ fn legacy_record(at: u64, dst: u64) -> bool {
 /// the length needed; success writes the length used and leaves the last
 /// error.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetLogicalProcessorInformation(buffer: u64, returned: u64) -> u32 {
+pub extern "system" fn GetLogicalProcessorInformation(buffer: Ptr, returned: Ptr) -> u32 {
+    let buffer = nt_types::wide(buffer);
+    let returned = nt_types::wide(returned);
     if returned == 0 {
         return fail(err::INVALID_PARAMETER);
     }
@@ -364,13 +377,15 @@ fn numa_records(nodes: &mut [NumaNodeRelationship; 64]) -> usize {
 /// `Reserved` is `ERROR_INVALID_PARAMETER` with the node 0xFFFF; NULL
 /// pointers fault.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetNumaProcessorNodeEx(processor: u64, node: u64) -> u32 {
+pub extern "system" fn GetNumaProcessorNodeEx(processor: Ptr, node: Ptr) -> u32 {
+    let processor = nt_types::wide(processor);
+    let node = nt_types::wide(node);
     let p = GuestPtr::<u32>::new(processor).read();
     let (group, number, reserved) = (p & 0xFFFF, (p >> 16) & 0xFF, p >> 24);
     let mut nodes = [NumaNodeRelationship::default(); 64];
     let n = numa_records(&mut nodes);
     let found = (group == 0 && reserved == 0 && number < 64)
-        .then(|| nodes[..n].iter().find(|r| r.group == 0 && r.mask & (1u64 << number) != 0))
+        .then(|| nodes[..n].iter().find(|r| r.group == 0 && nt_types::wide(r.mask) & (1u64 << number) != 0))
         .flatten();
     let out = GuestPtr::<u16>::new(node);
     match found {
@@ -391,14 +406,16 @@ pub extern "system" fn GetNumaProcessorNodeEx(processor: u64, node: u64) -> u32 
 /// is `ERROR_INVALID_PARAMETER` with the output untouched; a NULL output
 /// faults.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetNumaNodeProcessorMaskEx(node: u16, mask: u64) -> u32 {
+pub extern "system" fn GetNumaNodeProcessorMaskEx(node: u16, mask: Ptr) -> u32 {
+    let mask = nt_types::wide(mask);
     let mut nodes = [NumaNodeRelationship::default(); 64];
     let n = numa_records(&mut nodes);
     let Some(r) = nodes[..n].iter().find(|r| r.node_number == u32::from(node)) else {
         return fail(err::INVALID_PARAMETER);
     };
-    let out = GuestPtr::<u64>::new(mask);
+    // `GROUP_AFFINITY`: a `KAFFINITY` mask, then the group.
+    let out = GuestPtr::<nt_types::Ptr>::new(mask);
     out.write(r.mask);
-    out.add(1).write(u64::from(r.group));
+    GuestPtr::<u16>::new(out.add(1).addr()).write(r.group);
     TRUE
 }

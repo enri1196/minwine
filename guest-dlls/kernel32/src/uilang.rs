@@ -8,6 +8,7 @@ use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 
 use crate::imports;
+use nt_types::{Ptr, SPtr};
 
 const ERROR_INVALID_PARAMETER: u32 = 87;
 
@@ -44,7 +45,8 @@ nt_types::abi_struct! {
 
 /// `UILANGUAGE_ENUMPROCW` for `EnumUILanguagesA`: the caller's procedure
 /// with the name in ANSI.
-extern "system" fn ui_thunk(name: u64, cb: u64) -> u32 {
+extern "system" fn ui_thunk(name: Ptr, cb: Ptr) -> u32 {
+    let (name, cb) = (nt_types::wide(name), nt_types::wide(cb));
     let cb = GuestPtr::<EnumThunk>::new(cb);
     let c = field!(cb, EnumThunk.proc_).read();
     let lparam = field!(cb, EnumThunk.lparam).read();
@@ -53,7 +55,8 @@ extern "system" fn ui_thunk(name: u64, cb: u64) -> u32 {
 }
 
 /// `LANGGROUPLOCALE_ENUMPROCW` for `EnumLanguageGroupLocalesA`.
-extern "system" fn lgl_thunk(group: u32, lcid: u32, name: u64, cb: u64) -> u32 {
+extern "system" fn lgl_thunk(group: u32, lcid: u32, name: Ptr, cb: Ptr) -> u32 {
+    let (name, cb) = (nt_types::wide(name), nt_types::wide(cb));
     let cb = GuestPtr::<EnumThunk>::new(cb);
     let c = field!(cb, EnumThunk.proc_).read();
     let lparam = field!(cb, EnumThunk.lparam).read();
@@ -64,25 +67,29 @@ extern "system" fn lgl_thunk(group: u32, lcid: u32, name: u64, cb: u64) -> u32 {
 /// `BOOL EnumUILanguagesA(UILANGUAGE_ENUMPROCA, DWORD, LONG_PTR)`:
 /// kernelbase's W enumeration, each name passed on in ANSI.
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumUILanguagesA(proc_: u64, flags: u32, lparam: u64) -> u32 {
+pub extern "system" fn EnumUILanguagesA(proc_: Ptr, flags: u32, lparam: SPtr) -> u32 {
+    let proc_ = nt_types::wide(proc_);
+    let lparam = nt_types::wide_s(lparam);
     if proc_ == 0 {
         imports::SetLastError(ERROR_INVALID_PARAMETER);
         return 0;
     }
     let mut cb = EnumThunk { proc_, lparam };
-    let thunk = ui_thunk as extern "system" fn(u64, u64) -> u32;
+    let thunk = ui_thunk as extern "system" fn(Ptr, Ptr) -> u32;
     imports::EnumUILanguagesW(thunk as usize as u64, flags, ptr::addr_of(&mut cb))
 }
 
 /// `BOOL EnumLanguageGroupLocalesA(LANGGROUPLOCALE_ENUMPROCA, LGRPID, DWORD, LONG_PTR)`
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumLanguageGroupLocalesA(proc_: u64, group: u32, flags: u32, lparam: u64) -> u32 {
+pub extern "system" fn EnumLanguageGroupLocalesA(proc_: Ptr, group: u32, flags: u32, lparam: SPtr) -> u32 {
+    let proc_ = nt_types::wide(proc_);
+    let lparam = nt_types::wide_s(lparam);
     if proc_ == 0 {
         imports::SetLastError(ERROR_INVALID_PARAMETER);
         return 0;
     }
     let mut cb = EnumThunk { proc_, lparam };
-    let thunk = lgl_thunk as extern "system" fn(u32, u32, u64, u64) -> u32;
+    let thunk = lgl_thunk as extern "system" fn(u32, u32, Ptr, Ptr) -> u32;
     imports::EnumLanguageGroupLocalesW(thunk as usize as u64, group, flags, ptr::addr_of(&mut cb))
 }
 
@@ -91,7 +98,10 @@ pub extern "system" fn EnumLanguageGroupLocalesA(proc_: u64, group: u32, flags: 
 /// ERROR_INVALID_PARAMETER with the status `STATUS_INVALID_PARAMETER`, for
 /// every argument r1 tried (D667 item 3).
 #[unsafe(no_mangle)]
-pub extern "system" fn NotifyUILanguageChange(_flags: u32, _new: u64, _prev: u64, _reserved: u32, status: u64) -> u32 {
+pub extern "system" fn NotifyUILanguageChange(_flags: u32, _new: Ptr, _prev: Ptr, _reserved: u32, status: Ptr) -> u32 {
+    let _new = nt_types::wide(_new);
+    let _prev = nt_types::wide(_prev);
+    let status = nt_types::wide(status);
     if status != 0 {
         ptr::write_u32(status, 0xC000_000D);
     }
@@ -137,7 +147,7 @@ fn load_string(h: u64, id: u32, buf: u64, max: i32, lang: u16) -> i32 {
         return 0;
     }
     if max == 0 {
-        ptr::write_u64(buf, p + 2);
+        ptr::write_ptr(buf, p + 2);
         return n;
     }
     if max < 0 {
@@ -153,8 +163,8 @@ fn load_string(h: u64, id: u32, buf: u64, max: i32, lang: u16) -> i32 {
 /// (D667 item 1; no public declaration, r2 calls it with `LoadStringW`'s
 /// arguments and it answers as `LoadStringW` does).
 #[unsafe(no_mangle)]
-pub extern "system" fn LoadStringBaseW(h: u64, id: u32, buf: u64, max: i32) -> i32 {
-    load_string(h, id, buf, max, 0)
+pub extern "system" fn LoadStringBaseW(h: Ptr, id: u32, buf: Ptr, max: i32) -> i32 {
+    load_string(nt_types::wide(h), id, nt_types::wide(buf), max, 0)
 }
 
 /// `int LoadStringBaseExW(HINSTANCE, UINT, LPWSTR, int, LANGID)`:
@@ -162,6 +172,6 @@ pub extern "system" fn LoadStringBaseW(h: u64, id: u32, buf: u64, max: i32) -> i
 /// (`fallback-lsbexw-lang410`: 0x0410 finds it-IT's strings or fails with
 /// 1815, as `FindResourceExW` of 0x0410 does).
 #[unsafe(no_mangle)]
-pub extern "system" fn LoadStringBaseExW(h: u64, id: u32, buf: u64, max: i32, lang: u64) -> i32 {
-    load_string(h, id, buf, max, lang as u16)
+pub extern "system" fn LoadStringBaseExW(h: Ptr, id: u32, buf: Ptr, max: i32, lang: Ptr) -> i32 {
+    load_string(nt_types::wide(h), id, nt_types::wide(buf), max, lang as u16)
 }

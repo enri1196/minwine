@@ -17,6 +17,7 @@ use rtl::heap::{self, Heap, Memory, RecursiveLock};
 
 use crate::ptr::{self, GuestPtr, addr_of};
 use crate::{stubs, sync};
+use nt_types::{Ptr, SPtr};
 
 /// Most heaps a process can have at once.
 const MAX_HEAPS: usize = 64;
@@ -46,10 +47,10 @@ impl Memory for Guest {
     fn reserve(&mut self, size: u64) -> Option<u64> {
         let (mut base, mut sz) = (0u64, size);
         let s = stubs::NtAllocateVirtualMemory(
-            Handle::CURRENT_PROCESS.0,
-            addr_of(&mut base),
+            nt_types::narrow(Handle::CURRENT_PROCESS.0),
+            nt_types::narrow(addr_of(&mut base)),
             0,
-            addr_of(&mut sz),
+            nt_types::narrow(addr_of(&mut sz)),
             MEM_RESERVE,
             PAGE_READWRITE,
         );
@@ -58,10 +59,10 @@ impl Memory for Guest {
     fn commit(&mut self, addr: u64, size: u64, execute: bool) -> bool {
         let (mut base, mut sz) = (addr, size);
         let s = stubs::NtAllocateVirtualMemory(
-            Handle::CURRENT_PROCESS.0,
-            addr_of(&mut base),
+            nt_types::narrow(Handle::CURRENT_PROCESS.0),
+            nt_types::narrow(addr_of(&mut base)),
             0,
-            addr_of(&mut sz),
+            nt_types::narrow(addr_of(&mut sz)),
             MEM_COMMIT,
             if execute { PAGE_EXECUTE_READWRITE } else { PAGE_READWRITE },
         );
@@ -69,12 +70,17 @@ impl Memory for Guest {
     }
     fn release(&mut self, base: u64) {
         let (mut b, mut sz) = (base, 0u64);
-        stubs::NtFreeVirtualMemory(Handle::CURRENT_PROCESS.0, addr_of(&mut b), addr_of(&mut sz), MEM_RELEASE);
+        stubs::NtFreeVirtualMemory(
+            nt_types::narrow(Handle::CURRENT_PROCESS.0),
+            nt_types::narrow(addr_of(&mut b)),
+            nt_types::narrow(addr_of(&mut sz)),
+            MEM_RELEASE,
+        );
     }
 }
 
 pub(crate) fn process_heap() -> u64 {
-    field!(ptr::peb(), Peb.process_heap).read()
+    nt_types::wide(field!(ptr::peb(), Peb.process_heap).read())
 }
 
 /// The heap's lock, in its header.
@@ -151,12 +157,17 @@ pub(crate) fn begin_exit() {
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlCreateHeap(
     flags: u32,
-    base: u64,
-    reserve: u64,
-    _commit: u64,
-    lock: u64,
-    _params: u64,
+    base: Ptr,
+    reserve: Ptr,
+    _commit: Ptr,
+    lock: Ptr,
+    _params: Ptr,
 ) -> u64 {
+    let base = nt_types::wide(base);
+    let reserve = nt_types::wide(reserve);
+    let _commit = nt_types::wide(_commit);
+    let lock = nt_types::wide(lock);
+    let _params = nt_types::wide(_params);
     if base != 0 || lock != 0 {
         return 0;
     }
@@ -175,7 +186,8 @@ fn or_no_memory(p: Option<u64>) -> u64 {
 /// `PVOID RtlDestroyHeap(PVOID HeapHandle)`: NULL on success, the heap
 /// otherwise. The process heap cannot be destroyed.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlDestroyHeap(h: u64) -> u64 {
+pub extern "system" fn RtlDestroyHeap(h: SPtr) -> u64 {
+    let h = nt_types::wide_s(h);
     if h == process_heap() {
         return h;
     }
@@ -193,7 +205,9 @@ pub extern "system" fn RtlDestroyHeap(h: u64) -> u64 {
 
 /// `PVOID RtlAllocateHeap(PVOID HeapHandle, ULONG Flags, SIZE_T Size)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlAllocateHeap(h: u64, flags: u32, size: u64) -> u64 {
+pub extern "system" fn RtlAllocateHeap(h: SPtr, flags: u32, size: Ptr) -> u64 {
+    let h = nt_types::wide_s(h);
+    let size = nt_types::wide(size);
     if let Some(p) = cache_alloc(h, flags, size) {
         return p;
     }
@@ -202,7 +216,9 @@ pub extern "system" fn RtlAllocateHeap(h: u64, flags: u32, size: u64) -> u64 {
 
 /// `BOOLEAN RtlFreeHeap(PVOID HeapHandle, ULONG Flags, PVOID BaseAddress)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlFreeHeap(h: u64, flags: u32, p: u64) -> u8 {
+pub extern "system" fn RtlFreeHeap(h: SPtr, flags: u32, p: Ptr) -> u8 {
+    let h = nt_types::wide_s(h);
+    let p = nt_types::wide(p);
     if cache_free(h, p) {
         return 1;
     }
@@ -389,27 +405,35 @@ pub(crate) fn cache_flush() {
 
 /// `PVOID RtlReAllocateHeap(PVOID HeapHandle, ULONG Flags, PVOID BaseAddress, SIZE_T Size)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlReAllocateHeap(h: u64, flags: u32, p: u64, size: u64) -> u64 {
+pub extern "system" fn RtlReAllocateHeap(h: SPtr, flags: u32, p: Ptr, size: Ptr) -> u64 {
+    let h = nt_types::wide_s(h);
+    let p = nt_types::wide(p);
+    let size = nt_types::wide(size);
     or_no_memory(locked(h, flags, || Heap(h).realloc(&mut Guest, flags, p, size)))
 }
 
 /// `SIZE_T RtlSizeHeap(PVOID HeapHandle, ULONG Flags, PVOID BaseAddress)`:
 /// `(SIZE_T)-1` for anything that is not a block of the heap.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSizeHeap(h: u64, flags: u32, p: u64) -> u64 {
+pub extern "system" fn RtlSizeHeap(h: SPtr, flags: u32, p: Ptr) -> u64 {
+    let h = nt_types::wide_s(h);
+    let p = nt_types::wide(p);
     locked(h, flags, || Heap(h).size(&Guest, p)).unwrap_or(u64::MAX)
 }
 
 /// `BOOLEAN RtlValidateHeap(PVOID HeapHandle, ULONG Flags, LPCVOID BaseAddress)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlValidateHeap(h: u64, flags: u32, p: u64) -> u8 {
+pub extern "system" fn RtlValidateHeap(h: SPtr, flags: u32, p: Ptr) -> u8 {
+    let h = nt_types::wide_s(h);
+    let p = nt_types::wide(p);
     locked(h, flags, || Heap(h).validate(&Guest, p)) as u8
 }
 
 /// `BOOLEAN RtlLockHeap(PVOID HeapHandle)`: recursive, as Windows' heap
 /// lock. A heap without serialization only checks the heap.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlLockHeap(h: u64) -> u8 {
+pub extern "system" fn RtlLockHeap(h: SPtr) -> u8 {
+    let h = nt_types::wide_s(h);
     let heap = Heap(h);
     if !heap.valid(&Guest) {
         return 0;
@@ -422,7 +446,8 @@ pub extern "system" fn RtlLockHeap(h: u64) -> u8 {
 
 /// `BOOLEAN RtlUnlockHeap(PVOID HeapHandle)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlUnlockHeap(h: u64) -> u8 {
+pub extern "system" fn RtlUnlockHeap(h: SPtr) -> u8 {
+    let h = nt_types::wide_s(h);
     let heap = Heap(h);
     if !heap.valid(&Guest) {
         return 0;
@@ -459,11 +484,12 @@ pub extern "system" fn RtlWalkHeap(h: u64, entry: u64) -> u32 {
 /// `ULONG RtlGetProcessHeaps(ULONG NumberOfHeaps, PVOID *ProcessHeaps)`: the
 /// number of heaps; up to `NumberOfHeaps` of them are stored.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlGetProcessHeaps(count: u32, out: u64) -> u32 {
+pub extern "system" fn RtlGetProcessHeaps(count: u32, out: Ptr) -> u32 {
+    let out = nt_types::wide(out);
     let mut n = 0u32;
     for h in HEAPS.iter().map(|s| s.load(Ordering::Acquire)).filter(|&h| h > CLAIMED) {
         if n < count {
-            GuestPtr::<u64>::new(out).add(n as usize).write(h);
+            GuestPtr::<nt_types::Ptr>::new(out).add(n as usize).write(nt_types::narrow(h));
         }
         n += 1;
     }
@@ -479,7 +505,11 @@ const HEAP_ENABLE_TERMINATION_ON_CORRUPTION: u32 = 1;
 /// PSIZE_T ReturnLength)`: the compatibility class only, which is 0 (a
 /// standard heap: there is no low-fragmentation front end).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlQueryHeapInformation(h: u64, class: u32, info: u64, len: u64, ret: u64) -> u32 {
+pub extern "system" fn RtlQueryHeapInformation(h: Ptr, class: u32, info: Ptr, len: Ptr, ret: Ptr) -> u32 {
+    let h = nt_types::wide(h);
+    let info = nt_types::wide(info);
+    let len = nt_types::wide(len);
+    let ret = nt_types::wide(ret);
     if class != HEAP_COMPATIBILITY_INFORMATION {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
@@ -487,7 +517,7 @@ pub extern "system" fn RtlQueryHeapInformation(h: u64, class: u32, info: u64, le
         return NtStatus::INVALID_HANDLE.to_raw();
     }
     if ret != 0 {
-        ptr::write_u64(ret, 4);
+        ptr::write_ptr(ret, 4);
     }
     if len < 4 {
         return NtStatus::BUFFER_TOO_SMALL.to_raw();
@@ -501,7 +531,10 @@ pub extern "system" fn RtlQueryHeapInformation(h: u64, class: u32, info: u64, le
 /// termination on corruption (the heap fails closed anyway) and the
 /// compatibility hints (accepted, the heap is unchanged).
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlSetHeapInformation(h: u64, class: u32, info: u64, len: u64) -> u32 {
+pub extern "system" fn RtlSetHeapInformation(h: Ptr, class: u32, info: Ptr, len: Ptr) -> u32 {
+    let h = nt_types::wide(h);
+    let info = nt_types::wide(info);
+    let len = nt_types::wide(len);
     match class {
         HEAP_ENABLE_TERMINATION_ON_CORRUPTION => NtStatus::SUCCESS.to_raw(),
         HEAP_COMPATIBILITY_INFORMATION => {

@@ -10,6 +10,7 @@ use crate::base::{self, FALSE, IoStatusBlock, NtPath, TRUE, Wide, bool_of, err, 
 use crate::fileops::volume_handle;
 use crate::imports;
 use crate::imports::HeapBlock;
+use nt_types::{Ptr, SPtr};
 
 /// Query a volume class into a stack buffer.
 fn volume<const N: usize>(h: u64, class: u32) -> Result<[u64; N], u32> {
@@ -29,7 +30,11 @@ fn with_volume<R>(root: u64, f: impl FnOnce(u64) -> Result<R, u32>) -> Result<R,
 /// `BOOL GetDiskFreeSpaceExW(LPCWSTR lpDirectoryName, PULARGE_INTEGER lpFreeBytesAvailableToCaller,
 /// PULARGE_INTEGER lpTotalNumberOfBytes, PULARGE_INTEGER lpTotalNumberOfFreeBytes)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetDiskFreeSpaceExW(dir: u64, avail: u64, total: u64, free: u64) -> u32 {
+pub extern "system" fn GetDiskFreeSpaceExW(dir: Ptr, avail: Ptr, total: Ptr, free: Ptr) -> u32 {
+    let dir = nt_types::wide(dir);
+    let avail = nt_types::wide(avail);
+    let total = nt_types::wide(total);
+    let free = nt_types::wide(free);
     match with_volume(dir, |h| volume::<4>(h, fs_class::FULL_SIZE)) {
         Ok(b) => {
             let unit = (b[3] & 0xFFFF_FFFF) * (b[3] >> 32);
@@ -46,9 +51,18 @@ pub extern "system" fn GetDiskFreeSpaceExW(dir: u64, avail: u64, total: u64, fre
 
 /// `BOOL GetDiskFreeSpaceExA(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetDiskFreeSpaceExA(dir: u64, avail: u64, total: u64, free: u64) -> u32 {
+pub extern "system" fn GetDiskFreeSpaceExA(dir: Ptr, avail: Ptr, total: Ptr, free: Ptr) -> u32 {
+    let dir = nt_types::wide(dir);
+    let avail = nt_types::wide(avail);
+    let total = nt_types::wide(total);
+    let free = nt_types::wide(free);
     match Wide::from_ansi(dir) {
-        Some(w) => GetDiskFreeSpaceExW(w.ptr(), avail, total, free),
+        Some(w) => GetDiskFreeSpaceExW(
+            nt_types::narrow(w.ptr()),
+            nt_types::narrow(avail),
+            nt_types::narrow(total),
+            nt_types::narrow(free),
+        ),
         None => fail(err::NOT_ENOUGH_MEMORY),
     }
 }
@@ -56,7 +70,12 @@ pub extern "system" fn GetDiskFreeSpaceExA(dir: u64, avail: u64, total: u64, fre
 /// `BOOL GetDiskFreeSpaceW(LPCWSTR lpRootPathName, LPDWORD lpSectorsPerCluster,
 /// LPDWORD lpBytesPerSector, LPDWORD lpNumberOfFreeClusters, LPDWORD lpTotalNumberOfClusters)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetDiskFreeSpaceW(root: u64, spc: u64, bps: u64, free: u64, total: u64) -> u32 {
+pub extern "system" fn GetDiskFreeSpaceW(root: Ptr, spc: Ptr, bps: Ptr, free: Ptr, total: Ptr) -> u32 {
+    let root = nt_types::wide(root);
+    let spc = nt_types::wide(spc);
+    let bps = nt_types::wide(bps);
+    let free = nt_types::wide(free);
+    let total = nt_types::wide(total);
     match with_volume(root, |h| volume::<3>(h, fs_class::SIZE)) {
         Ok(b) => {
             let cap = |v: u64| v.min(u32::MAX as u64) as u32;
@@ -73,9 +92,20 @@ pub extern "system" fn GetDiskFreeSpaceW(root: u64, spc: u64, bps: u64, free: u6
 
 /// `BOOL GetDiskFreeSpaceA(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetDiskFreeSpaceA(root: u64, spc: u64, bps: u64, free: u64, total: u64) -> u32 {
+pub extern "system" fn GetDiskFreeSpaceA(root: Ptr, spc: Ptr, bps: Ptr, free: Ptr, total: Ptr) -> u32 {
+    let root = nt_types::wide(root);
+    let spc = nt_types::wide(spc);
+    let bps = nt_types::wide(bps);
+    let free = nt_types::wide(free);
+    let total = nt_types::wide(total);
     match Wide::from_ansi(root) {
-        Some(w) => GetDiskFreeSpaceW(w.ptr(), spc, bps, free, total),
+        Some(w) => GetDiskFreeSpaceW(
+            nt_types::narrow(w.ptr()),
+            nt_types::narrow(spc),
+            nt_types::narrow(bps),
+            nt_types::narrow(free),
+            nt_types::narrow(total),
+        ),
         None => fail(err::NOT_ENOUGH_MEMORY),
     }
 }
@@ -87,7 +117,8 @@ const DRIVE_FIXED: u32 = 3;
 /// `UINT GetDriveTypeW(LPCWSTR lpRootPathName)`: C: (or the current
 /// drive) and Z: are fixed; no other drive is mapped.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetDriveTypeW(root: u64) -> u32 {
+pub extern "system" fn GetDriveTypeW(root: Ptr) -> u32 {
+    let root = nt_types::wide(root);
     if root == 0 || read_u16(root) == 0 {
         return DRIVE_FIXED;
     }
@@ -101,9 +132,10 @@ pub extern "system" fn GetDriveTypeW(root: u64) -> u32 {
 
 /// `UINT GetDriveTypeA(LPCSTR lpRootPathName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetDriveTypeA(root: u64) -> u32 {
+pub extern "system" fn GetDriveTypeA(root: Ptr) -> u32 {
+    let root = nt_types::wide(root);
     match Wide::from_ansi(root) {
-        Some(w) => GetDriveTypeW(w.ptr()),
+        Some(w) => GetDriveTypeW(nt_types::narrow(w.ptr())),
         None => DRIVE_NO_ROOT_DIR,
     }
 }
@@ -116,7 +148,8 @@ pub extern "system" fn GetLogicalDrives() -> u32 {
 
 /// `DWORD GetLogicalDriveStringsW(DWORD nBufferLength, LPWSTR lpBuffer)`: C: and Z:.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetLogicalDriveStringsW(size: u32, buffer: u64) -> u32 {
+pub extern "system" fn GetLogicalDriveStringsW(size: u32, buffer: Ptr) -> u32 {
+    let buffer = nt_types::wide(buffer);
     if size < 9 {
         return 9;
     }
@@ -128,7 +161,8 @@ pub extern "system" fn GetLogicalDriveStringsW(size: u32, buffer: u64) -> u32 {
 
 /// `DWORD GetLogicalDriveStringsA(DWORD nBufferLength, LPSTR lpBuffer)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetLogicalDriveStringsA(size: u32, buffer: u64) -> u32 {
+pub extern "system" fn GetLogicalDriveStringsA(size: u32, buffer: Ptr) -> u32 {
+    let buffer = nt_types::wide(buffer);
     if size < 9 {
         return 9;
     }
@@ -183,15 +217,21 @@ fn info_of(
 /// LPDWORD lpFileSystemFlags, LPWSTR lpFileSystemNameBuffer, DWORD nFileSystemNameSize)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetVolumeInformationW(
-    root: u64,
-    name: u64,
+    root: Ptr,
+    name: Ptr,
     name_size: u32,
-    serial: u64,
-    max_comp: u64,
-    flags: u64,
-    fs: u64,
+    serial: Ptr,
+    max_comp: Ptr,
+    flags: Ptr,
+    fs: Ptr,
     fs_size: u32,
 ) -> u32 {
+    let root = nt_types::wide(root);
+    let name = nt_types::wide(name);
+    let serial = nt_types::wide(serial);
+    let max_comp = nt_types::wide(max_comp);
+    let flags = nt_types::wide(flags);
+    let fs = nt_types::wide(fs);
     match with_volume(root, |h| info_of(h, name, name_size, serial, max_comp, flags, fs, fs_size)) {
         Ok(()) => TRUE,
         Err(s) => bool_of(s),
@@ -201,15 +241,21 @@ pub extern "system" fn GetVolumeInformationW(
 /// `BOOL GetVolumeInformationByHandleW(HANDLE hFile, ...)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetVolumeInformationByHandleW(
-    h: u64,
-    name: u64,
+    h: SPtr,
+    name: Ptr,
     name_size: u32,
-    serial: u64,
-    max_comp: u64,
-    flags: u64,
-    fs: u64,
+    serial: Ptr,
+    max_comp: Ptr,
+    flags: Ptr,
+    fs: Ptr,
     fs_size: u32,
 ) -> u32 {
+    let h = nt_types::wide_s(h);
+    let name = nt_types::wide(name);
+    let serial = nt_types::wide(serial);
+    let max_comp = nt_types::wide(max_comp);
+    let flags = nt_types::wide(flags);
+    let fs = nt_types::wide(fs);
     match info_of(h, name, name_size, serial, max_comp, flags, fs, fs_size) {
         Ok(()) => TRUE,
         Err(s) => bool_of(s),
@@ -219,19 +265,35 @@ pub extern "system" fn GetVolumeInformationByHandleW(
 /// `BOOL GetVolumeInformationA(...)`
 #[unsafe(no_mangle)]
 pub extern "system" fn GetVolumeInformationA(
-    root: u64,
-    name: u64,
+    root: Ptr,
+    name: Ptr,
     name_size: u32,
-    serial: u64,
-    max_comp: u64,
-    flags: u64,
-    fs: u64,
+    serial: Ptr,
+    max_comp: Ptr,
+    flags: Ptr,
+    fs: Ptr,
     fs_size: u32,
 ) -> u32 {
+    let root = nt_types::wide(root);
+    let name = nt_types::wide(name);
+    let serial = nt_types::wide(serial);
+    let max_comp = nt_types::wide(max_comp);
+    let flags = nt_types::wide(flags);
+    let fs = nt_types::wide(fs);
     let (Some(r), Some(n), Some(f)) = (Wide::from_ansi(root), HeapBlock::new(2 * 64), HeapBlock::new(2 * 64)) else {
         return fail(err::NOT_ENOUGH_MEMORY);
     };
-    if GetVolumeInformationW(r.ptr(), n.addr(), 64, serial, max_comp, flags, f.addr(), 64) == FALSE {
+    if GetVolumeInformationW(
+        nt_types::narrow(r.ptr()),
+        nt_types::narrow(n.addr()),
+        64,
+        nt_types::narrow(serial),
+        nt_types::narrow(max_comp),
+        nt_types::narrow(flags),
+        nt_types::narrow(f.addr()),
+        64,
+    ) == FALSE
+    {
         return FALSE;
     }
     if name != 0 && name_size > 0 {
@@ -246,7 +308,9 @@ pub extern "system" fn GetVolumeInformationA(
 /// `BOOL GetVolumePathNameW(LPCWSTR lpszFileName, LPWSTR lpszVolumePathName, DWORD cchBufferLength)`:
 /// Return the root of a normalized C:/Z: path.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetVolumePathNameW(name: u64, out: u64, size: u32) -> u32 {
+pub extern "system" fn GetVolumePathNameW(name: Ptr, out: Ptr, size: u32) -> u32 {
+    let name = nt_types::wide(name);
+    let out = nt_types::wide(out);
     if size < 4 {
         return fail(err::FILENAME_EXCED_RANGE);
     }
@@ -265,7 +329,9 @@ pub extern "system" fn GetVolumePathNameW(name: u64, out: u64, size: u32) -> u32
 
 /// `BOOL GetVolumePathNameA(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetVolumePathNameA(name: u64, out: u64, size: u32) -> u32 {
+pub extern "system" fn GetVolumePathNameA(name: Ptr, out: Ptr, size: u32) -> u32 {
+    let name = nt_types::wide(name);
+    let out = nt_types::wide(out);
     if size < 4 {
         return fail(err::FILENAME_EXCED_RANGE);
     }
@@ -330,7 +396,9 @@ fn units(s: u64) -> impl Iterator<Item = u16> + Clone {
 /// backslash `ERROR_INVALID_NAME`, under 50 units `ERROR_FILENAME_EXCED_RANGE`
 /// (as `GetVolumePathNameW`).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetVolumeNameForVolumeMountPointW(mount: u64, out: u64, size: u32) -> u32 {
+pub extern "system" fn GetVolumeNameForVolumeMountPointW(mount: Ptr, out: Ptr, size: u32) -> u32 {
+    let mount = nt_types::wide(mount);
+    let out = nt_types::wide(out);
     use rtl::volume::MountPoint;
     if mount == 0 {
         return fail(err::INVALID_PARAMETER);
@@ -372,7 +440,10 @@ pub extern "system" fn GetVolumeNameForVolumeMountPointW(mount: u64, out: u64, s
 /// any other string `ERROR_INVALID_NAME`; a NULL buffer counts as no room
 /// and a NULL length pointer is not written.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetVolumePathNamesForVolumeNameW(name: u64, out: u64, size: u32, ret: u64) -> u32 {
+pub extern "system" fn GetVolumePathNamesForVolumeNameW(name: Ptr, out: Ptr, size: u32, ret: Ptr) -> u32 {
+    let name = nt_types::wide(name);
+    let out = nt_types::wide(out);
+    let ret = nt_types::wide(ret);
     if name == 0 {
         return fail(err::INVALID_PARAMETER);
     }
@@ -411,15 +482,20 @@ pub extern "system" fn GetVolumePathNamesForVolumeNameW(name: u64, out: u64, siz
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn DeviceIoControl(
-    device: u64,
+    device: SPtr,
     code: u32,
-    input: u64,
+    input: Ptr,
     in_len: u32,
-    output: u64,
+    output: Ptr,
     out_len: u32,
-    returned: u64,
-    overlapped: u64,
+    returned: Ptr,
+    overlapped: Ptr,
 ) -> u32 {
+    let device = nt_types::wide_s(device);
+    let input = nt_types::wide(input);
+    let output = nt_types::wide(output);
+    let returned = nt_types::wide(returned);
+    let overlapped = nt_types::wide(overlapped);
     const STATUS_PENDING: u32 = 0x103;
     const ERROR_IO_PENDING: u32 = 997;
     if code >> 16 != nt_types::file::fsctl::DEVICE_FILE_SYSTEM {
@@ -430,8 +506,19 @@ pub extern "system" fn DeviceIoControl(
         let o = GuestPtr::<Overlapped>::new(overlapped);
         let event = field!(o, Overlapped.event).read();
         let ctx = if event & 1 != 0 { 0 } else { overlapped };
-        field!(o, Overlapped.internal).write(STATUS_PENDING as u64);
-        let s = imports::NtFsControlFile(device, event, 0, ctx, overlapped, code, input, in_len, output, out_len);
+        field!(o, Overlapped.internal).write(nt_types::narrow(STATUS_PENDING as u64));
+        let s = imports::NtFsControlFile(
+            device,
+            nt_types::wide(event),
+            0,
+            ctx,
+            overlapped,
+            code,
+            input,
+            in_len,
+            output,
+            out_len,
+        );
         if s == STATUS_PENDING {
             return fail(ERROR_IO_PENDING);
         }
@@ -440,7 +527,7 @@ pub extern "system" fn DeviceIoControl(
         }
         return bool_of(s);
     }
-    let mut iosb = IoStatusBlock { status: STATUS_PENDING as u64, information: 0 };
+    let mut iosb = IoStatusBlock { status: nt_types::narrow(STATUS_PENDING as u64), information: 0 };
     let mut s = imports::NtFsControlFile(device, 0, 0, 0, addr_of(&mut iosb), code, input, in_len, output, out_len);
     if s == STATUS_PENDING {
         // An asynchronous handle with no OVERLAPPED: wait on the file.

@@ -294,8 +294,8 @@ pub fn build<H: Host>(vm: &mut Vm<H>, spec: &ProcessSpec, exe: &ExeInfo) -> Resu
     };
     let peb = place(vm, "PEB", None, Peb::ALLOC_SIZE, Protect::ReadWrite, |_| Ok(lp::peb(&peb_info)))?;
     // A WoW64 thread's block: the TEB64, then its TEB32 (D1106), which
-    // `wow64::build32` writes.
-    let teb_len = if exe.wow64 { 2 * Teb::ALLOC_SIZE } else { Teb::ALLOC_SIZE };
+    // `wow64::build32` writes, then its thunk area (D1114).
+    let teb_len = if exe.wow64 { loader::process::x86::TEB_BLOCK_SIZE } else { Teb::ALLOC_SIZE };
     let teb = place(vm, "TEB", None, teb_len, Protect::ReadWrite, |base| {
         let mut b = lp::teb(&TebInfo {
             teb: base,
@@ -380,14 +380,16 @@ pub struct ThreadMemory {
 
 /// Reserve a stack of `reserve` bytes (all but the guard page committed,
 /// as for the main thread), a TEB for thread `thread_id` of the process
-/// whose PEB is `peb`, and the thread's raw-syscall stack (D977). Nothing
-/// is left behind on failure.
+/// whose PEB is `peb`, in a block of `teb_len` bytes (a WoW64 thread's TEB
+/// block holds its TEB32 and call-thunk area too, D1114), and the thread's
+/// raw-syscall stack (D977). Nothing is left behind on failure.
 pub fn build_thread<H: Host>(
     vm: &mut Vm<H>,
     peb: u64,
     process_id: u64,
     thread_id: u64,
     reserve: u64,
+    teb_len: usize,
 ) -> Result<ThreadMemory, RunError> {
     let stack_size = stack_reserve(reserve)?;
     let stack = vm.reserve(None, stack_size, MemType::Private, Protect::ReadWrite).map_err(vm_err("stack"))?;
@@ -396,8 +398,8 @@ pub fn build_thread<H: Host>(
         return Err(vm_err("stack")(e));
     }
     let (stack_base, stack_limit) = (stack + stack_size, stack + PAGE_SIZE);
-    let teb = place(vm, "TEB", None, Teb::ALLOC_SIZE, Protect::ReadWrite, |base| {
-        Ok(lp::teb(&TebInfo {
+    let teb = place(vm, "TEB", None, teb_len, Protect::ReadWrite, |base| {
+        let mut b = lp::teb(&TebInfo {
             teb: base,
             peb,
             stack_base,
@@ -405,7 +407,9 @@ pub fn build_thread<H: Host>(
             deallocation_stack: stack,
             process_id,
             thread_id,
-        }))
+        });
+        b.resize(teb_len, 0);
+        Ok(b)
     });
     let teb = match teb {
         Ok(teb) => teb,

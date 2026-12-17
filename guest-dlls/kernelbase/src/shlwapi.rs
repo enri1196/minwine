@@ -272,7 +272,11 @@ pub extern "system" fn PathCombineA(dst: u64, a: u64, b: u64) -> u64 {
 /// The attributes of a path, or `INVALID_FILE_ATTRIBUTES` with the last
 /// error set.
 fn attributes(p: u64, wide: bool) -> u32 {
-    if wide { crate::fileops::GetFileAttributesW(p) } else { crate::fileops::GetFileAttributesA(p) }
+    if wide {
+        crate::fileops::GetFileAttributesW(nt_types::narrow(p))
+    } else {
+        crate::fileops::GetFileAttributesA(nt_types::narrow(p))
+    }
 }
 
 /// `BOOL PathFileExistsW(LPCWSTR pszPath)`: the last error is the

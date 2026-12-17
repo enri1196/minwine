@@ -417,7 +417,7 @@ fn a_level_4_store_gains_the_mmdevice_enumerator_class() {
         seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
     }
     assert_eq!(t.seed_level(), seed::LEVEL);
-    assert_eq!(seed::LEVEL, 17);
+    assert_eq!(seed::LEVEL, 18);
     let c = t.key(find(&t, class).unwrap()).unwrap();
     // D507: the class's name (level 6), as native runs r1 and r2 show it.
     assert_eq!(c.value(&u("")).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, seed::sz("MMDeviceEnumerator class"))));
@@ -1692,4 +1692,37 @@ fn the_machine_hive_id_tells_a_store_from_the_next() {
     drop(Store::open(&dir, "u").unwrap());
     assert!(Store::machine_hive_id(&dir).is_some_and(|new| new != id));
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_level_17_store_gains_the_32_bit_views_current_version_keys() {
+    let ctx = seed::Context { sid: "S-1-5-21-1-2-3-1001", user: "u" };
+    let value = |t: &Tree, p: &str, n: &str| {
+        let comps: Vec<Vec<u16>> = p.split('\\').map(u).collect();
+        let refs: Vec<&[u16]> = comps.iter().map(Vec::as_slice).collect();
+        let k = t.key(t.lookup(ROOT, &refs).unwrap()).unwrap();
+        k.value(&u(n)).map(|v| (v.ty, v.data.clone()))
+    };
+    let store = |level: u32| {
+        let mut m = Tree::new(1);
+        {
+            let mut txn = crate::Txn::new(&mut m, 1, BOOT_A);
+            txn.set_seed_level(level).unwrap();
+            seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
+        }
+        m
+    };
+    let m = store(17);
+    let w = seed::WOW64_WINDOWS_CURRENT_VERSION;
+    assert_eq!(value(&m, w, "ProgramFilesDir"), Some((REG_SZ, seed::sz(r"C:\Program Files (x86)"))));
+    assert_eq!(value(&m, w, "ProgramW6432Dir"), Some((REG_SZ, seed::sz(r"C:\Program Files"))));
+    assert_eq!(value(&m, w, "CommonFilesDir"), Some((REG_SZ, seed::sz(r"C:\Program Files (x86)\Common Files"))));
+    // The version values match the 64-bit key's, the newest level's.
+    let m = store(0);
+    for n in ["CurrentBuild", "UBR", "ProductName", "CurrentMajorVersionNumber"] {
+        let native = value(&m, seed::CURRENT_VERSION, n);
+        assert!(native.is_some(), "{n}");
+        assert_eq!(value(&m, seed::WOW64_CURRENT_VERSION, n), native, "{n}");
+    }
+    assert_eq!(value(&m, seed::WOW64_CURRENT_VERSION, "CurrentBuild"), Some((REG_SZ, seed::sz("26100"))));
 }

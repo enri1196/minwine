@@ -18,6 +18,7 @@ use rtl::heap::RecursiveLock;
 use crate::heap::HeapBlock;
 use crate::ptr::{self, GuestPtr, GuestSlice};
 use crate::sync;
+use nt_types::Ptr;
 
 /// `FLS_MAXIMUM_AVAILABLE` (10.0.19045).
 pub const FLS_SLOTS: usize = 4080;
@@ -75,7 +76,7 @@ fn data(create: bool) -> Option<u64> {
     let at = field!(ptr::this_teb(), Teb.fls_data);
     let d = at.read();
     if d != 0 || !create {
-        return (d != 0).then_some(d);
+        return (d != 0).then_some(nt_types::wide(d));
     }
     let array = HeapBlock::new_zeroed(size_of::<FlsArray>() as u64)?;
     let d = array.addr();
@@ -86,14 +87,16 @@ fn data(create: bool) -> Option<u64> {
         return None;
     }
     // The thread's (its TEB's) until FLS_FREE.
-    at.write(array.into_raw());
+    at.write(nt_types::narrow(array.into_raw()));
     Some(d)
 }
 
 /// `NTSTATUS RtlFlsAlloc(PFLS_CALLBACK_FUNCTION Callback, PULONG FlsIndex)`: index 0 is never
 /// handed out.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlFlsAlloc(callback: u64, index: u64) -> u32 {
+pub extern "system" fn RtlFlsAlloc(callback: Ptr, index: Ptr) -> u32 {
+    let callback = nt_types::wide(callback);
+    let index = nt_types::wide(index);
     for (i, slot) in CALLBACKS.iter().enumerate().skip(1) {
         if slot.compare_exchange(0, callback | IN_USE, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
             ptr::write_u32(index, i as u32);
@@ -130,17 +133,19 @@ pub extern "system" fn RtlFlsFree(i: u32) -> u32 {
 
 /// `NTSTATUS RtlFlsGetValue(ULONG FlsIndex, PVOID *FlsData)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlFlsGetValue(i: u32, value: u64) -> u32 {
+pub extern "system" fn RtlFlsGetValue(i: u32, value: Ptr) -> u32 {
+    let value = nt_types::wide(value);
     if !valid(i) {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
-    ptr::write_u64(value, data(false).map_or(0, |d| values(d).get(i as usize)));
+    ptr::write_ptr(value, data(false).map_or(0, |d| values(d).get(i as usize)));
     NtStatus::SUCCESS.to_raw()
 }
 
 /// `NTSTATUS RtlFlsSetValue(ULONG FlsIndex, PVOID FlsData)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlFlsSetValue(i: u32, value: u64) -> u32 {
+pub extern "system" fn RtlFlsSetValue(i: u32, value: Ptr) -> u32 {
+    let value = nt_types::wide(value);
     if !valid(i) {
         return NtStatus::INVALID_PARAMETER.to_raw();
     }
@@ -156,7 +161,8 @@ pub extern "system" fn RtlFlsSetValue(i: u32, value: u64) -> u32 {
 /// `VOID RtlProcessFlsData(PVOID FlsData, ULONG Flags)`: run the callbacks
 /// for the values in `FlsData` (a thread's array) and/or free it.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlProcessFlsData(d: u64, flags: u32) {
+pub extern "system" fn RtlProcessFlsData(d: Ptr, flags: u32) {
+    let d = nt_types::wide(d);
     if d == 0 {
         return;
     }
@@ -180,7 +186,7 @@ pub extern "system" fn RtlProcessFlsData(d: u64, flags: u32) {
         }
         unlock();
         let at = field!(ptr::this_teb(), Teb.fls_data);
-        if at.read() == d {
+        if at.read() == nt_types::narrow(d) {
             at.write(0);
         }
         drop(HeapBlock::from_raw(d));

@@ -307,6 +307,10 @@ GetSystemTimeAsFileTime
 GetSystemTimePreciseAsFileTime
 GetSystemWindowsDirectoryA
 GetSystemWindowsDirectoryW
+GetSystemWow64Directory2A
+GetSystemWow64Directory2W
+GetSystemWow64DirectoryA
+GetSystemWow64DirectoryW
 GetTempFileNameA
 GetTempFileNameW
 GetTempPath2A
@@ -720,6 +724,9 @@ WaitNamedPipeA
 WaitNamedPipeW
 WaitOnAddress
 WideCharToMultiByte
+Wow64DisableWow64FsRedirection
+Wow64EnableWow64FsRedirection
+Wow64RevertWow64FsRedirection
 WriteConsoleA
 WriteConsoleInputA
 WriteConsoleInputW

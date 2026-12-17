@@ -14,6 +14,7 @@ use guest_common::ptr::{self, GuestPtr, addr_of};
 use rtl::profile::{self, Encoding};
 
 use crate::imports::{self, ProcessHeap};
+use nt_types::Ptr;
 
 type Units = Vec<u16, ProcessHeap>;
 type Bytes = Vec<u8, ProcessHeap>;
@@ -297,7 +298,9 @@ fn no_memory() -> u32 {
 /// `DWORD GetPrivateProfileSectionNamesW(LPWSTR lpszReturnBuffer, DWORD
 /// nSize, LPCWSTR lpFileName)` (D740 item 2).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetPrivateProfileSectionNamesW(out: u64, size: u32, name: u64) -> u32 {
+pub extern "system" fn GetPrivateProfileSectionNamesW(out: Ptr, size: u32, name: Ptr) -> u32 {
+    let out = nt_types::wide(out);
+    let name = nt_types::wide(name);
     if out == 0 {
         return 0;
     }
@@ -310,7 +313,9 @@ pub extern "system" fn GetPrivateProfileSectionNamesW(out: u64, size: u32, name:
 /// nSize, LPCSTR lpFileName)` (D798 item 1): the W list in the ANSI code
 /// page, the same rules counted in bytes.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetPrivateProfileSectionNamesA(out: u64, size: u32, name: u64) -> u32 {
+pub extern "system" fn GetPrivateProfileSectionNamesA(out: Ptr, size: u32, name: Ptr) -> u32 {
+    let out = nt_types::wide(out);
+    let name = nt_types::wide(name);
     if out == 0 {
         return 0;
     }
@@ -325,7 +330,10 @@ pub extern "system" fn GetPrivateProfileSectionNamesA(out: u64, size: u32, name:
 /// `UINT GetPrivateProfileIntW(LPCWSTR lpAppName, LPCWSTR lpKeyName, INT
 /// nDefault, LPCWSTR lpFileName)` (D740 item 2).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetPrivateProfileIntW(section: u64, key: u64, default: i32, name: u64) -> u32 {
+pub extern "system" fn GetPrivateProfileIntW(section: Ptr, key: Ptr, default: i32, name: Ptr) -> u32 {
+    let section = nt_types::wide(section);
+    let key = nt_types::wide(key);
+    let name = nt_types::wide(name);
     if section == 0 || key == 0 {
         return default as u32;
     }
@@ -340,11 +348,14 @@ pub extern "system" fn GetPrivateProfileIntW(section: u64, key: u64, default: i3
 /// `UINT GetPrivateProfileIntA(LPCSTR lpAppName, LPCSTR lpKeyName, INT
 /// nDefault, LPCSTR lpFileName)` (D798 item 1): the W form's rules.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetPrivateProfileIntA(section: u64, key: u64, default: i32, name: u64) -> u32 {
+pub extern "system" fn GetPrivateProfileIntA(section: Ptr, key: Ptr, default: i32, name: Ptr) -> u32 {
+    let section = nt_types::wide(section);
+    let key = nt_types::wide(key);
+    let name = nt_types::wide(name);
     let (Ok(s), Ok(k), Ok(f)) = (ansi_name(section), ansi_name(key), ansi_name(name)) else {
         return default as u32;
     };
-    GetPrivateProfileIntW(addr(&s), addr(&k), default, addr(&f))
+    GetPrivateProfileIntW(nt_types::narrow(addr(&s)), nt_types::narrow(addr(&k)), default, nt_types::narrow(addr(&f)))
 }
 
 /// `DWORD GetPrivateProfileStringW(LPCWSTR lpAppName, LPCWSTR lpKeyName,
@@ -352,13 +363,18 @@ pub extern "system" fn GetPrivateProfileIntA(section: u64, key: u64, default: i3
 /// lpFileName)` (D798 item 1). A NULL buffer is 0 (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn GetPrivateProfileStringW(
-    section: u64,
-    key: u64,
-    default: u64,
-    out: u64,
+    section: Ptr,
+    key: Ptr,
+    default: Ptr,
+    out: Ptr,
     size: u32,
-    name: u64,
+    name: Ptr,
 ) -> u32 {
+    let section = nt_types::wide(section);
+    let key = nt_types::wide(key);
+    let default = nt_types::wide(default);
+    let out = nt_types::wide(out);
+    let name = nt_types::wide(name);
     if out == 0 {
         return 0;
     }
@@ -379,13 +395,18 @@ pub extern "system" fn GetPrivateProfileStringW(
 /// counts are in bytes, by the W form's rules.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetPrivateProfileStringA(
-    section: u64,
-    key: u64,
-    default: u64,
-    out: u64,
+    section: Ptr,
+    key: Ptr,
+    default: Ptr,
+    out: Ptr,
     size: u32,
-    name: u64,
+    name: Ptr,
 ) -> u32 {
+    let section = nt_types::wide(section);
+    let key = nt_types::wide(key);
+    let default = nt_types::wide(default);
+    let out = nt_types::wide(out);
+    let name = nt_types::wide(name);
     if out == 0 {
         return 0;
     }
@@ -413,7 +434,10 @@ fn section_found(section: Option<&[u16]>, name: u64) -> Option<Found> {
 /// `DWORD GetPrivateProfileSectionW(LPCWSTR lpAppName, LPWSTR
 /// lpReturnedString, DWORD nSize, LPCWSTR lpFileName)` (D798 item 1).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetPrivateProfileSectionW(section: u64, out: u64, size: u32, name: u64) -> u32 {
+pub extern "system" fn GetPrivateProfileSectionW(section: Ptr, out: Ptr, size: u32, name: Ptr) -> u32 {
+    let section = nt_types::wide(section);
+    let out = nt_types::wide(out);
+    let name = nt_types::wide(name);
     if out == 0 {
         return 0;
     }
@@ -430,7 +454,10 @@ pub extern "system" fn GetPrivateProfileSectionW(section: u64, out: u64, size: u
 /// `DWORD GetPrivateProfileSectionA(LPCSTR lpAppName, LPSTR
 /// lpReturnedString, DWORD nSize, LPCSTR lpFileName)` (D798 item 1).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetPrivateProfileSectionA(section: u64, out: u64, size: u32, name: u64) -> u32 {
+pub extern "system" fn GetPrivateProfileSectionA(section: Ptr, out: Ptr, size: u32, name: Ptr) -> u32 {
+    let section = nt_types::wide(section);
+    let out = nt_types::wide(out);
+    let name = nt_types::wide(name);
     if out == 0 {
         return 0;
     }
@@ -505,7 +532,11 @@ fn edit_file(name: u64, edit: impl FnOnce(&[u16], &mut dyn FnMut(&[u16])) -> boo
 /// flushes and answers 0): 0, the last error untouched (inferred for a
 /// NULL section alone).
 #[unsafe(no_mangle)]
-pub extern "system" fn WritePrivateProfileStringW(section: u64, key: u64, string: u64, name: u64) -> u32 {
+pub extern "system" fn WritePrivateProfileStringW(section: Ptr, key: Ptr, string: Ptr, name: Ptr) -> u32 {
+    let section = nt_types::wide(section);
+    let key = nt_types::wide(key);
+    let string = nt_types::wide(string);
+    let name = nt_types::wide(name);
     let Some(s) = owned(section) else {
         return if section == 0 { 0 } else { no_memory() };
     };
@@ -526,11 +557,20 @@ pub extern "system" fn WritePrivateProfileStringW(section: u64, key: u64, string
 /// UTF-16 through the ANSI code page; the file's storage decides what is
 /// written, as for the W form.
 #[unsafe(no_mangle)]
-pub extern "system" fn WritePrivateProfileStringA(section: u64, key: u64, string: u64, name: u64) -> u32 {
+pub extern "system" fn WritePrivateProfileStringA(section: Ptr, key: Ptr, string: Ptr, name: Ptr) -> u32 {
+    let section = nt_types::wide(section);
+    let key = nt_types::wide(key);
+    let string = nt_types::wide(string);
+    let name = nt_types::wide(name);
     let (Ok(s), Ok(k), Ok(v), Ok(f)) = (ansi_name(section), ansi_name(key), ansi_name(string), ansi_name(name)) else {
         return no_memory();
     };
-    WritePrivateProfileStringW(addr(&s), addr(&k), addr(&v), addr(&f))
+    WritePrivateProfileStringW(
+        nt_types::narrow(addr(&s)),
+        nt_types::narrow(addr(&k)),
+        nt_types::narrow(addr(&v)),
+        nt_types::narrow(addr(&f)),
+    )
 }
 
 /// The strings of a double-NUL list of UTF-16 units at `p`, at most
@@ -552,7 +592,10 @@ fn entries(p: u64) -> Option<Units> {
 /// added at the end (doc). A NULL list deletes the section (inferred). A
 /// NULL section is the flush form, as for `WritePrivateProfileStringW`.
 #[unsafe(no_mangle)]
-pub extern "system" fn WritePrivateProfileSectionW(section: u64, string: u64, name: u64) -> u32 {
+pub extern "system" fn WritePrivateProfileSectionW(section: Ptr, string: Ptr, name: Ptr) -> u32 {
+    let section = nt_types::wide(section);
+    let string = nt_types::wide(string);
+    let name = nt_types::wide(name);
     let Some(s) = owned(section) else {
         return if section == 0 { 0 } else { no_memory() };
     };
@@ -570,10 +613,13 @@ pub extern "system" fn WritePrivateProfileSectionW(section: u64, string: u64, na
 /// `BOOL WritePrivateProfileSectionA(LPCSTR lpAppName, LPCSTR lpString,
 /// LPCSTR lpFileName)` (D798 item 1): the list through the ANSI code page.
 #[unsafe(no_mangle)]
-pub extern "system" fn WritePrivateProfileSectionA(section: u64, string: u64, name: u64) -> u32 {
+pub extern "system" fn WritePrivateProfileSectionA(section: Ptr, string: Ptr, name: Ptr) -> u32 {
+    let section = nt_types::wide(section);
+    let string = nt_types::wide(string);
+    let name = nt_types::wide(name);
     let (Ok(s), Ok(f)) = (ansi_name(section), ansi_name(name)) else { return no_memory() };
     if string == 0 {
-        return WritePrivateProfileSectionW(addr(&s), 0, addr(&f));
+        return WritePrivateProfileSectionW(nt_types::narrow(addr(&s)), 0, nt_types::narrow(addr(&f)));
     }
     let g = GuestPtr::<u8>::new(string);
     let mut n = 0;
@@ -588,7 +634,11 @@ pub extern "system" fn WritePrivateProfileSectionA(section: u64, string: u64, na
     ptr::read_bytes_into(g, &mut b);
     b.extend_from_slice(&[0, 0]);
     let Some(w) = convert(0, &b) else { return no_memory() };
-    WritePrivateProfileSectionW(addr(&s), w.as_ptr() as u64, addr(&f))
+    WritePrivateProfileSectionW(
+        nt_types::narrow(addr(&s)),
+        nt_types::narrow(w.as_ptr() as u64),
+        nt_types::narrow(addr(&f)),
+    )
 }
 
 // ------------------------------------------------------------ win.ini (D862)
@@ -602,68 +652,108 @@ pub extern "system" fn WritePrivateProfileSectionA(section: u64, string: u64, na
 
 /// `UINT GetProfileIntW(LPCWSTR lpAppName, LPCWSTR lpKeyName, INT nDefault)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProfileIntW(section: u64, key: u64, default: i32) -> u32 {
-    GetPrivateProfileIntW(section, key, default, 0)
+pub extern "system" fn GetProfileIntW(section: Ptr, key: Ptr, default: i32) -> u32 {
+    let section = nt_types::wide(section);
+    let key = nt_types::wide(key);
+    GetPrivateProfileIntW(nt_types::narrow(section), nt_types::narrow(key), default, 0)
 }
 
 /// `UINT GetProfileIntA(LPCSTR lpAppName, LPCSTR lpKeyName, INT nDefault)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProfileIntA(section: u64, key: u64, default: i32) -> u32 {
-    GetPrivateProfileIntA(section, key, default, 0)
+pub extern "system" fn GetProfileIntA(section: Ptr, key: Ptr, default: i32) -> u32 {
+    let section = nt_types::wide(section);
+    let key = nt_types::wide(key);
+    GetPrivateProfileIntA(nt_types::narrow(section), nt_types::narrow(key), default, 0)
 }
 
 /// `DWORD GetProfileStringW(LPCWSTR lpAppName, LPCWSTR lpKeyName, LPCWSTR
 /// lpDefault, LPWSTR lpReturnedString, DWORD nSize)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProfileStringW(section: u64, key: u64, default: u64, out: u64, size: u32) -> u32 {
-    GetPrivateProfileStringW(section, key, default, out, size, 0)
+pub extern "system" fn GetProfileStringW(section: Ptr, key: Ptr, default: Ptr, out: Ptr, size: u32) -> u32 {
+    let section = nt_types::wide(section);
+    let key = nt_types::wide(key);
+    let default = nt_types::wide(default);
+    let out = nt_types::wide(out);
+    GetPrivateProfileStringW(
+        nt_types::narrow(section),
+        nt_types::narrow(key),
+        nt_types::narrow(default),
+        nt_types::narrow(out),
+        size,
+        0,
+    )
 }
 
 /// `DWORD GetProfileStringA(LPCSTR lpAppName, LPCSTR lpKeyName, LPCSTR
 /// lpDefault, LPSTR lpReturnedString, DWORD nSize)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProfileStringA(section: u64, key: u64, default: u64, out: u64, size: u32) -> u32 {
-    GetPrivateProfileStringA(section, key, default, out, size, 0)
+pub extern "system" fn GetProfileStringA(section: Ptr, key: Ptr, default: Ptr, out: Ptr, size: u32) -> u32 {
+    let section = nt_types::wide(section);
+    let key = nt_types::wide(key);
+    let default = nt_types::wide(default);
+    let out = nt_types::wide(out);
+    GetPrivateProfileStringA(
+        nt_types::narrow(section),
+        nt_types::narrow(key),
+        nt_types::narrow(default),
+        nt_types::narrow(out),
+        size,
+        0,
+    )
 }
 
 /// `DWORD GetProfileSectionW(LPCWSTR lpAppName, LPWSTR lpReturnedString,
 /// DWORD nSize)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProfileSectionW(section: u64, out: u64, size: u32) -> u32 {
-    GetPrivateProfileSectionW(section, out, size, 0)
+pub extern "system" fn GetProfileSectionW(section: Ptr, out: Ptr, size: u32) -> u32 {
+    let section = nt_types::wide(section);
+    let out = nt_types::wide(out);
+    GetPrivateProfileSectionW(nt_types::narrow(section), nt_types::narrow(out), size, 0)
 }
 
 /// `DWORD GetProfileSectionA(LPCSTR lpAppName, LPSTR lpReturnedString,
 /// DWORD nSize)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProfileSectionA(section: u64, out: u64, size: u32) -> u32 {
-    GetPrivateProfileSectionA(section, out, size, 0)
+pub extern "system" fn GetProfileSectionA(section: Ptr, out: Ptr, size: u32) -> u32 {
+    let section = nt_types::wide(section);
+    let out = nt_types::wide(out);
+    GetPrivateProfileSectionA(nt_types::narrow(section), nt_types::narrow(out), size, 0)
 }
 
 /// `BOOL WriteProfileStringW(LPCWSTR lpAppName, LPCWSTR lpKeyName, LPCWSTR
 /// lpString)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn WriteProfileStringW(section: u64, key: u64, string: u64) -> u32 {
-    WritePrivateProfileStringW(section, key, string, 0)
+pub extern "system" fn WriteProfileStringW(section: Ptr, key: Ptr, string: Ptr) -> u32 {
+    let section = nt_types::wide(section);
+    let key = nt_types::wide(key);
+    let string = nt_types::wide(string);
+    WritePrivateProfileStringW(nt_types::narrow(section), nt_types::narrow(key), nt_types::narrow(string), 0)
 }
 
 /// `BOOL WriteProfileStringA(LPCSTR lpAppName, LPCSTR lpKeyName, LPCSTR
 /// lpString)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn WriteProfileStringA(section: u64, key: u64, string: u64) -> u32 {
-    WritePrivateProfileStringA(section, key, string, 0)
+pub extern "system" fn WriteProfileStringA(section: Ptr, key: Ptr, string: Ptr) -> u32 {
+    let section = nt_types::wide(section);
+    let key = nt_types::wide(key);
+    let string = nt_types::wide(string);
+    WritePrivateProfileStringA(nt_types::narrow(section), nt_types::narrow(key), nt_types::narrow(string), 0)
 }
 
 /// `BOOL WriteProfileSectionW(LPCWSTR lpAppName, LPCWSTR lpString)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn WriteProfileSectionW(section: u64, string: u64) -> u32 {
-    WritePrivateProfileSectionW(section, string, 0)
+pub extern "system" fn WriteProfileSectionW(section: Ptr, string: Ptr) -> u32 {
+    let section = nt_types::wide(section);
+    let string = nt_types::wide(string);
+    WritePrivateProfileSectionW(nt_types::narrow(section), nt_types::narrow(string), 0)
 }
 
 /// `BOOL WriteProfileSectionA(LPCSTR lpAppName, LPCSTR lpString)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn WriteProfileSectionA(section: u64, string: u64) -> u32 {
-    WritePrivateProfileSectionA(section, string, 0)
+pub extern "system" fn WriteProfileSectionA(section: Ptr, string: Ptr) -> u32 {
+    let section = nt_types::wide(section);
+    let string = nt_types::wide(string);
+    WritePrivateProfileSectionA(nt_types::narrow(section), nt_types::narrow(string), 0)
 }
 
 /// `BOOL GetStringTypeExA(LCID Locale, DWORD dwInfoType, LPCSTR lpSrcStr,
@@ -674,7 +764,9 @@ pub extern "system" fn WriteProfileSectionA(section: u64, string: u64) -> u32 {
 /// minwine, D210), through `GetStringTypeW`. The same buffer for both is
 /// `ERROR_INVALID_PARAMETER` (doc).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetStringTypeExA(_locale: u32, kind: u32, src: u64, count: i32, out: u64) -> u32 {
+pub extern "system" fn GetStringTypeExA(_locale: u32, kind: u32, src: Ptr, count: i32, out: Ptr) -> u32 {
+    let src = nt_types::wide(src);
+    let out = nt_types::wide(out);
     if src == 0 || out == 0 || src == out {
         imports::SetLastError(87);
         return 0;

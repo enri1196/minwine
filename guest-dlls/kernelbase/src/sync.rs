@@ -11,6 +11,7 @@ use nt_types::sync::{event, mutant, semaphore, timer};
 
 use crate::base::{self, BuffPtr, FALSE, OBJ_INHERIT, ObjectAttributes, TRUE, UnicodeString, Wide, err};
 use crate::imports::{self, HeapBlock};
+use nt_types::{Ptr, SPtr};
 
 /// `INFINITE`.
 pub const INFINITE: u32 = u32::MAX;
@@ -51,7 +52,7 @@ fn wait_result(s: u32) -> u32 {
 fn real_handle(h: u64) -> u64 {
     match h as u32 {
         v @ 0xFFFF_FFF4..=0xFFFF_FFF6 if h >> 32 == 0 || h >> 32 == 0xFFFF_FFFF => {
-            base::std_handle_slot(v).map_or(h, |slot| slot.read())
+            base::std_handle_slot(v).map_or(h, |slot| nt_types::wide(slot.read()))
         }
         _ => h,
     }
@@ -196,7 +197,9 @@ const CREATE_EVENT_INITIAL_SET: u32 = 2;
 /// `HANDLE CreateEventExW(LPSECURITY_ATTRIBUTES lpEventAttributes, LPCWSTR lpName,
 /// DWORD dwFlags, DWORD dwDesiredAccess)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateEventExW(sa: u64, name: u64, flags: u32, access: u32) -> u64 {
+pub extern "system" fn CreateEventExW(sa: Ptr, name: Ptr, flags: u32, access: u32) -> u64 {
+    let sa = nt_types::wide(sa);
+    let name = nt_types::wide(name);
     if flags & !(CREATE_EVENT_MANUAL_RESET | CREATE_EVENT_INITIAL_SET) != 0 {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
@@ -209,8 +212,10 @@ pub extern "system" fn CreateEventExW(sa: u64, name: u64, flags: u32, access: u3
 /// `HANDLE CreateEventExA(LPSECURITY_ATTRIBUTES lpEventAttributes, LPCSTR lpName,
 /// DWORD dwFlags, DWORD dwDesiredAccess)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateEventExA(sa: u64, name: u64, flags: u32, access: u32) -> u64 {
-    with_wide(name, |w| CreateEventExW(sa, w, flags, access))
+pub extern "system" fn CreateEventExA(sa: Ptr, name: Ptr, flags: u32, access: u32) -> u64 {
+    let sa = nt_types::wide(sa);
+    let name = nt_types::wide(name);
+    with_wide(name, |w| CreateEventExW(nt_types::narrow(sa), nt_types::narrow(w), flags, access))
 }
 
 fn event_flags(manual: u32, initial: u32) -> u32 {
@@ -220,36 +225,43 @@ fn event_flags(manual: u32, initial: u32) -> u32 {
 /// `HANDLE CreateEventW(LPSECURITY_ATTRIBUTES lpEventAttributes, BOOL bManualReset,
 /// BOOL bInitialState, LPCWSTR lpName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateEventW(sa: u64, manual: u32, initial: u32, name: u64) -> u64 {
-    CreateEventExW(sa, name, event_flags(manual, initial), event::ALL_ACCESS)
+pub extern "system" fn CreateEventW(sa: Ptr, manual: u32, initial: u32, name: Ptr) -> u64 {
+    let sa = nt_types::wide(sa);
+    let name = nt_types::wide(name);
+    CreateEventExW(nt_types::narrow(sa), nt_types::narrow(name), event_flags(manual, initial), event::ALL_ACCESS)
 }
 
 /// `HANDLE CreateEventA(LPSECURITY_ATTRIBUTES lpEventAttributes, BOOL bManualReset,
 /// BOOL bInitialState, LPCSTR lpName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateEventA(sa: u64, manual: u32, initial: u32, name: u64) -> u64 {
-    CreateEventExA(sa, name, event_flags(manual, initial), event::ALL_ACCESS)
+pub extern "system" fn CreateEventA(sa: Ptr, manual: u32, initial: u32, name: Ptr) -> u64 {
+    let sa = nt_types::wide(sa);
+    let name = nt_types::wide(name);
+    CreateEventExA(nt_types::narrow(sa), nt_types::narrow(name), event_flags(manual, initial), event::ALL_ACCESS)
 }
 
 /// `HANDLE OpenEventW(DWORD dwDesiredAccess, BOOL bInheritHandle, LPCWSTR lpName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn OpenEventW(access: u32, inherit_handle: u32, name: u64) -> u64 {
+pub extern "system" fn OpenEventW(access: u32, inherit_handle: u32, name: Ptr) -> u64 {
+    let name = nt_types::wide(name);
     open_named(name, inherit_handle, |h, oa| imports::NtOpenEvent(h, access, oa))
 }
 
 /// `HANDLE OpenEventA(DWORD dwDesiredAccess, BOOL bInheritHandle, LPCSTR lpName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn OpenEventA(access: u32, inherit_handle: u32, name: u64) -> u64 {
+pub extern "system" fn OpenEventA(access: u32, inherit_handle: u32, name: Ptr) -> u64 {
+    let name = nt_types::wide(name);
     if name == 0 {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
     }
-    with_wide(name, |w| OpenEventW(access, inherit_handle, w))
+    with_wide(name, |w| OpenEventW(access, inherit_handle, nt_types::narrow(w)))
 }
 
 /// `BOOL SetEvent(HANDLE hEvent)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetEvent(h: u64) -> u32 {
+pub extern "system" fn SetEvent(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     // A fast event nobody waits for: one CAS, no gateway call (D421).
     if fastsync::set_event(h).is_some() {
         return TRUE;
@@ -259,7 +271,8 @@ pub extern "system" fn SetEvent(h: u64) -> u32 {
 
 /// `BOOL ResetEvent(HANDLE hEvent)`
 #[unsafe(no_mangle)]
-pub extern "system" fn ResetEvent(h: u64) -> u32 {
+pub extern "system" fn ResetEvent(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     if fastsync::reset_event(h).is_some() {
         return TRUE;
     }
@@ -268,7 +281,8 @@ pub extern "system" fn ResetEvent(h: u64) -> u32 {
 
 /// `BOOL PulseEvent(HANDLE hEvent)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PulseEvent(h: u64) -> u32 {
+pub extern "system" fn PulseEvent(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     base::bool_of(imports::NtPulseEvent(h, 0))
 }
 
@@ -286,7 +300,9 @@ const CREATE_WAITABLE_TIMER_HIGH_RESOLUTION: u32 = 2;
 /// timer probe run r1, t2-high-resolution-type; D345); a named one stays a
 /// timer (not observed). Every timer here has the host timer's resolution.
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateWaitableTimerExW(sa: u64, name: u64, flags: u32, access: u32) -> u64 {
+pub extern "system" fn CreateWaitableTimerExW(sa: Ptr, name: Ptr, flags: u32, access: u32) -> u64 {
+    let sa = nt_types::wide(sa);
+    let name = nt_types::wide(name);
     if flags & !(CREATE_WAITABLE_TIMER_MANUAL_RESET | CREATE_WAITABLE_TIMER_HIGH_RESOLUTION) != 0 {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
@@ -304,15 +320,18 @@ pub extern "system" fn CreateWaitableTimerExW(sa: u64, name: u64, flags: u32, ac
 /// `HANDLE CreateWaitableTimerW(LPSECURITY_ATTRIBUTES lpTimerAttributes,
 /// BOOL bManualReset, LPCWSTR lpTimerName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateWaitableTimerW(sa: u64, manual: u32, name: u64) -> u64 {
+pub extern "system" fn CreateWaitableTimerW(sa: Ptr, manual: u32, name: Ptr) -> u64 {
+    let sa = nt_types::wide(sa);
+    let name = nt_types::wide(name);
     let flags = if manual != 0 { CREATE_WAITABLE_TIMER_MANUAL_RESET } else { 0 };
-    CreateWaitableTimerExW(sa, name, flags, timer::ALL_ACCESS)
+    CreateWaitableTimerExW(nt_types::narrow(sa), nt_types::narrow(name), flags, timer::ALL_ACCESS)
 }
 
 /// `HANDLE OpenWaitableTimerW(DWORD dwDesiredAccess, BOOL bInheritHandle,
 /// LPCWSTR lpTimerName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn OpenWaitableTimerW(access: u32, inherit_handle: u32, name: u64) -> u64 {
+pub extern "system" fn OpenWaitableTimerW(access: u32, inherit_handle: u32, name: Ptr) -> u64 {
+    let name = nt_types::wide(name);
     open_named(name, inherit_handle, |h, oa| imports::NtOpenTimer(h, access, oa))
 }
 
@@ -334,13 +353,17 @@ fn set_timer_result(s: u32) -> u32 {
 /// next alertable wait.
 #[unsafe(no_mangle)]
 pub extern "system" fn SetWaitableTimer(
-    h: u64,
-    due: u64,
+    h: SPtr,
+    due: Ptr,
     period: i32,
-    routine: u64,
-    argument: u64,
+    routine: Ptr,
+    argument: Ptr,
     resume: u32,
 ) -> u32 {
+    let h = nt_types::wide_s(h);
+    let due = nt_types::wide(due);
+    let routine = nt_types::wide(routine);
+    let argument = nt_types::wide(argument);
     set_timer_result(imports::NtSetTimer(h, due, routine, argument, (resume != 0) as u8, period, 0))
 }
 
@@ -353,21 +376,27 @@ pub extern "system" fn SetWaitableTimer(
 /// at its due time (D253).
 #[unsafe(no_mangle)]
 pub extern "system" fn SetWaitableTimerEx(
-    h: u64,
-    due: u64,
+    h: SPtr,
+    due: Ptr,
     period: i32,
-    routine: u64,
-    argument: u64,
-    _wake_context: u64,
+    routine: Ptr,
+    argument: Ptr,
+    _wake_context: Ptr,
     _tolerable_delay: u32,
 ) -> u32 {
+    let h = nt_types::wide_s(h);
+    let due = nt_types::wide(due);
+    let routine = nt_types::wide(routine);
+    let argument = nt_types::wide(argument);
+    let _wake_context = nt_types::wide(_wake_context);
     set_timer_result(imports::NtSetTimer(h, due, routine, argument, 0, period, 0))
 }
 
 /// `BOOL CancelWaitableTimer(HANDLE hTimer)`: the signal state stays as it is;
 /// a completion routine not yet run is cancelled.
 #[unsafe(no_mangle)]
-pub extern "system" fn CancelWaitableTimer(h: u64) -> u32 {
+pub extern "system" fn CancelWaitableTimer(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     base::bool_of(imports::NtCancelTimer(h, 0))
 }
 
@@ -379,7 +408,9 @@ const CREATE_MUTEX_INITIAL_OWNER: u32 = 1;
 /// `HANDLE CreateMutexExW(LPSECURITY_ATTRIBUTES lpMutexAttributes, LPCWSTR lpName,
 /// DWORD dwFlags, DWORD dwDesiredAccess)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateMutexExW(sa: u64, name: u64, flags: u32, access: u32) -> u64 {
+pub extern "system" fn CreateMutexExW(sa: Ptr, name: Ptr, flags: u32, access: u32) -> u64 {
+    let sa = nt_types::wide(sa);
+    let name = nt_types::wide(name);
     if flags & !CREATE_MUTEX_INITIAL_OWNER != 0 {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
@@ -391,44 +422,53 @@ pub extern "system" fn CreateMutexExW(sa: u64, name: u64, flags: u32, access: u3
 /// `HANDLE CreateMutexExA(LPSECURITY_ATTRIBUTES lpMutexAttributes, LPCSTR lpName,
 /// DWORD dwFlags, DWORD dwDesiredAccess)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateMutexExA(sa: u64, name: u64, flags: u32, access: u32) -> u64 {
-    with_wide(name, |w| CreateMutexExW(sa, w, flags, access))
+pub extern "system" fn CreateMutexExA(sa: Ptr, name: Ptr, flags: u32, access: u32) -> u64 {
+    let sa = nt_types::wide(sa);
+    let name = nt_types::wide(name);
+    with_wide(name, |w| CreateMutexExW(nt_types::narrow(sa), nt_types::narrow(w), flags, access))
 }
 
 /// `HANDLE CreateMutexW(LPSECURITY_ATTRIBUTES lpMutexAttributes, BOOL bInitialOwner,
 /// LPCWSTR lpName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateMutexW(sa: u64, owner: u32, name: u64) -> u64 {
+pub extern "system" fn CreateMutexW(sa: Ptr, owner: u32, name: Ptr) -> u64 {
+    let sa = nt_types::wide(sa);
+    let name = nt_types::wide(name);
     let flags = if owner != 0 { CREATE_MUTEX_INITIAL_OWNER } else { 0 };
-    CreateMutexExW(sa, name, flags, mutant::ALL_ACCESS)
+    CreateMutexExW(nt_types::narrow(sa), nt_types::narrow(name), flags, mutant::ALL_ACCESS)
 }
 
 /// `HANDLE CreateMutexA(LPSECURITY_ATTRIBUTES lpMutexAttributes, BOOL bInitialOwner,
 /// LPCSTR lpName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateMutexA(sa: u64, owner: u32, name: u64) -> u64 {
-    with_wide(name, |w| CreateMutexW(sa, owner, w))
+pub extern "system" fn CreateMutexA(sa: Ptr, owner: u32, name: Ptr) -> u64 {
+    let sa = nt_types::wide(sa);
+    let name = nt_types::wide(name);
+    with_wide(name, |w| CreateMutexW(nt_types::narrow(sa), owner, nt_types::narrow(w)))
 }
 
 /// `HANDLE OpenMutexW(DWORD dwDesiredAccess, BOOL bInheritHandle, LPCWSTR lpName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn OpenMutexW(access: u32, inherit_handle: u32, name: u64) -> u64 {
+pub extern "system" fn OpenMutexW(access: u32, inherit_handle: u32, name: Ptr) -> u64 {
+    let name = nt_types::wide(name);
     open_named(name, inherit_handle, |h, oa| imports::NtOpenMutant(h, access, oa))
 }
 
 /// `HANDLE OpenMutexA(DWORD dwDesiredAccess, BOOL bInheritHandle, LPCSTR lpName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn OpenMutexA(access: u32, inherit_handle: u32, name: u64) -> u64 {
+pub extern "system" fn OpenMutexA(access: u32, inherit_handle: u32, name: Ptr) -> u64 {
+    let name = nt_types::wide(name);
     if name == 0 {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
     }
-    with_wide(name, |w| OpenMutexW(access, inherit_handle, w))
+    with_wide(name, |w| OpenMutexW(access, inherit_handle, nt_types::narrow(w)))
 }
 
 /// `BOOL ReleaseMutex(HANDLE hMutex)`
 #[unsafe(no_mangle)]
-pub extern "system" fn ReleaseMutex(h: u64) -> u32 {
+pub extern "system" fn ReleaseMutex(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     base::bool_of(imports::NtReleaseMutant(h, 0))
 }
 
@@ -438,13 +478,15 @@ pub extern "system" fn ReleaseMutex(h: u64) -> u32 {
 /// LONG lMaximumCount, LPCWSTR lpName, DWORD dwFlags, DWORD dwDesiredAccess)`
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateSemaphoreExW(
-    sa: u64,
+    sa: Ptr,
     initial: i32,
     maximum: i32,
-    name: u64,
+    name: Ptr,
     flags: u32,
     access: u32,
 ) -> u64 {
+    let sa = nt_types::wide(sa);
+    let name = nt_types::wide(name);
     if flags != 0 {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
@@ -456,49 +498,59 @@ pub extern "system" fn CreateSemaphoreExW(
 /// LONG lMaximumCount, LPCSTR lpName, DWORD dwFlags, DWORD dwDesiredAccess)`
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateSemaphoreExA(
-    sa: u64,
+    sa: Ptr,
     initial: i32,
     maximum: i32,
-    name: u64,
+    name: Ptr,
     flags: u32,
     access: u32,
 ) -> u64 {
-    with_wide(name, |w| CreateSemaphoreExW(sa, initial, maximum, w, flags, access))
+    let sa = nt_types::wide(sa);
+    let name = nt_types::wide(name);
+    with_wide(name, |w| CreateSemaphoreExW(nt_types::narrow(sa), initial, maximum, nt_types::narrow(w), flags, access))
 }
 
 /// `HANDLE CreateSemaphoreW(LPSECURITY_ATTRIBUTES lpSemaphoreAttributes, LONG lInitialCount,
 /// LONG lMaximumCount, LPCWSTR lpName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateSemaphoreW(sa: u64, initial: i32, maximum: i32, name: u64) -> u64 {
-    CreateSemaphoreExW(sa, initial, maximum, name, 0, semaphore::ALL_ACCESS)
+pub extern "system" fn CreateSemaphoreW(sa: Ptr, initial: i32, maximum: i32, name: Ptr) -> u64 {
+    let sa = nt_types::wide(sa);
+    let name = nt_types::wide(name);
+    CreateSemaphoreExW(nt_types::narrow(sa), initial, maximum, nt_types::narrow(name), 0, semaphore::ALL_ACCESS)
 }
 
 /// `HANDLE CreateSemaphoreA(LPSECURITY_ATTRIBUTES lpSemaphoreAttributes, LONG lInitialCount,
 /// LONG lMaximumCount, LPCSTR lpName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateSemaphoreA(sa: u64, initial: i32, maximum: i32, name: u64) -> u64 {
-    CreateSemaphoreExA(sa, initial, maximum, name, 0, semaphore::ALL_ACCESS)
+pub extern "system" fn CreateSemaphoreA(sa: Ptr, initial: i32, maximum: i32, name: Ptr) -> u64 {
+    let sa = nt_types::wide(sa);
+    let name = nt_types::wide(name);
+    CreateSemaphoreExA(nt_types::narrow(sa), initial, maximum, nt_types::narrow(name), 0, semaphore::ALL_ACCESS)
 }
 
 /// `HANDLE OpenSemaphoreW(DWORD dwDesiredAccess, BOOL bInheritHandle, LPCWSTR lpName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn OpenSemaphoreW(access: u32, inherit_handle: u32, name: u64) -> u64 {
+pub extern "system" fn OpenSemaphoreW(access: u32, inherit_handle: u32, name: Ptr) -> u64 {
+    let name = nt_types::wide(name);
     open_named(name, inherit_handle, |h, oa| imports::NtOpenSemaphore(h, access, oa))
 }
 
 /// `HANDLE OpenSemaphoreA(DWORD dwDesiredAccess, BOOL bInheritHandle, LPCSTR lpName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn OpenSemaphoreA(access: u32, inherit_handle: u32, name: u64) -> u64 {
+pub extern "system" fn OpenSemaphoreA(access: u32, inherit_handle: u32, name: Ptr) -> u64 {
+    let name = nt_types::wide(name);
     if name == 0 {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
     }
-    with_wide(name, |w| OpenSemaphoreW(access, inherit_handle, w))
+    with_wide(name, |w| OpenSemaphoreW(access, inherit_handle, nt_types::narrow(w)))
 }
 
 /// `BOOL ReleaseSemaphore(HANDLE hSemaphore, LONG lReleaseCount, LPLONG lpPreviousCount)`
 #[unsafe(no_mangle)]
-pub extern "system" fn ReleaseSemaphore(h: u64, count: i32, previous: u64) -> u32 {
+pub extern "system" fn ReleaseSemaphore(h: SPtr, count: i32, previous: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let previous = nt_types::wide(previous);
     // Only without a previous-count pointer: the kernel probes one before
     // it changes anything, which the gateway does (D421).
     if previous == 0
@@ -513,7 +565,8 @@ pub extern "system" fn ReleaseSemaphore(h: u64, count: i32, previous: u64) -> u3
 
 /// `DWORD WaitForSingleObjectEx(HANDLE hHandle, DWORD dwMilliseconds, BOOL bAlertable)`
 #[unsafe(no_mangle)]
-pub extern "system" fn WaitForSingleObjectEx(h: u64, ms: u32, alertable: u32) -> u32 {
+pub extern "system" fn WaitForSingleObjectEx(h: SPtr, ms: u32, alertable: u32) -> u32 {
+    let h = nt_types::wide_s(h);
     // A signalled fast object, or a zero timeout on an unsignalled one,
     // without the gateway; alertable waits always take it (D421).
     if alertable == 0 {
@@ -531,14 +584,16 @@ pub extern "system" fn WaitForSingleObjectEx(h: u64, ms: u32, alertable: u32) ->
 
 /// `DWORD WaitForSingleObject(HANDLE hHandle, DWORD dwMilliseconds)`
 #[unsafe(no_mangle)]
-pub extern "system" fn WaitForSingleObject(h: u64, ms: u32) -> u32 {
-    WaitForSingleObjectEx(h, ms, FALSE)
+pub extern "system" fn WaitForSingleObject(h: SPtr, ms: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    WaitForSingleObjectEx(nt_types::narrow(h), ms, FALSE)
 }
 
 /// `DWORD WaitForMultipleObjectsEx(DWORD nCount, const HANDLE *lpHandles, BOOL bWaitAll,
 /// DWORD dwMilliseconds, BOOL bAlertable)`
 #[unsafe(no_mangle)]
-pub extern "system" fn WaitForMultipleObjectsEx(count: u32, handles: u64, all: u32, ms: u32, alertable: u32) -> u32 {
+pub extern "system" fn WaitForMultipleObjectsEx(count: u32, handles: Ptr, all: u32, ms: u32, alertable: u32) -> u32 {
+    let handles = nt_types::wide(handles);
     let n = nt_types::sync::MAXIMUM_WAIT_OBJECTS;
     if count == 0 || count as usize > n {
         base::set_error(err::INVALID_PARAMETER);
@@ -546,7 +601,7 @@ pub extern "system" fn WaitForMultipleObjectsEx(count: u32, handles: u64, all: u
     }
     let mut list = [0u64; nt_types::sync::MAXIMUM_WAIT_OBJECTS];
     for (i, slot) in list.iter_mut().take(count as usize).enumerate() {
-        *slot = real_handle(GuestPtr::<u64>::new(handles).add(i).read());
+        *slot = real_handle(nt_types::wide_s(GuestPtr::<nt_types::SPtr>::new(handles).add(i).read()));
     }
     // Wait-any over fast objects only (D421); wait-all and alertable waits
     // take the gateway.
@@ -560,20 +615,28 @@ pub extern "system" fn WaitForMultipleObjectsEx(count: u32, handles: u64, all: u
     let mut li = 0i64;
     let t = timeout(ms, &mut li);
     let ty = if all != 0 { nt_types::sync::wait_type::WAIT_ALL } else { nt_types::sync::wait_type::WAIT_ANY };
-    wait_result(imports::NtWaitForMultipleObjects(count, addr_of(&mut list), ty, (alertable != 0) as u8, t))
+    // The call's array is of `HANDLE`s: 4 bytes each in a 32-bit process.
+    let mut handles = [0 as Ptr; nt_types::sync::MAXIMUM_WAIT_OBJECTS];
+    for (d, s) in handles.iter_mut().zip(&list[..count as usize]) {
+        *d = nt_types::narrow(*s);
+    }
+    wait_result(imports::NtWaitForMultipleObjects(count, addr_of(&mut handles), ty, (alertable != 0) as u8, t))
 }
 
 /// `DWORD WaitForMultipleObjects(DWORD nCount, const HANDLE *lpHandles, BOOL bWaitAll,
 /// DWORD dwMilliseconds)`
 #[unsafe(no_mangle)]
-pub extern "system" fn WaitForMultipleObjects(count: u32, handles: u64, all: u32, ms: u32) -> u32 {
-    WaitForMultipleObjectsEx(count, handles, all, ms, FALSE)
+pub extern "system" fn WaitForMultipleObjects(count: u32, handles: Ptr, all: u32, ms: u32) -> u32 {
+    let handles = nt_types::wide(handles);
+    WaitForMultipleObjectsEx(count, nt_types::narrow(handles), all, ms, FALSE)
 }
 
 /// `DWORD SignalObjectAndWait(HANDLE hObjectToSignal, HANDLE hObjectToWaitOn,
 /// DWORD dwMilliseconds, BOOL bAlertable)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SignalObjectAndWait(signal: u64, wait: u64, ms: u32, alertable: u32) -> u32 {
+pub extern "system" fn SignalObjectAndWait(signal: SPtr, wait: SPtr, ms: u32, alertable: u32) -> u32 {
+    let signal = nt_types::wide_s(signal);
+    let wait = nt_types::wide_s(wait);
     let mut li = 0i64;
     let t = timeout(ms, &mut li);
     let s = imports::NtSignalAndWaitForSingleObject(real_handle(signal), real_handle(wait), (alertable != 0) as u8, t);
@@ -611,14 +674,16 @@ pub extern "system" fn SwitchToThread() -> u32 {
 /// "always succeeds and returns a nonzero value" from Windows Vista on
 /// (Microsoft Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn InitializeCriticalSectionAndSpinCount(cs: u64, spin: u32) -> u32 {
+pub extern "system" fn InitializeCriticalSectionAndSpinCount(cs: Ptr, spin: u32) -> u32 {
+    let cs = nt_types::wide(cs);
     base::bool_of(imports::RtlInitializeCriticalSectionAndSpinCount(cs, spin))
 }
 
 /// `BOOL InitializeCriticalSectionEx(LPCRITICAL_SECTION, DWORD SpinCount,
 /// DWORD Flags)`: nonzero on success, zero with the last error on failure.
 #[unsafe(no_mangle)]
-pub extern "system" fn InitializeCriticalSectionEx(cs: u64, spin: u32, flags: u32) -> u32 {
+pub extern "system" fn InitializeCriticalSectionEx(cs: Ptr, spin: u32, flags: u32) -> u32 {
+    let cs = nt_types::wide(cs);
     base::bool_of(imports::RtlInitializeCriticalSectionEx(cs, spin, flags))
 }
 
@@ -636,7 +701,9 @@ fn sleep_result(s: u32) -> u32 {
 /// `BOOL SleepConditionVariableCS(PCONDITION_VARIABLE ConditionVariable,
 /// PCRITICAL_SECTION CriticalSection, DWORD dwMilliseconds)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SleepConditionVariableCS(cv: u64, cs: u64, ms: u32) -> u32 {
+pub extern "system" fn SleepConditionVariableCS(cv: Ptr, cs: Ptr, ms: u32) -> u32 {
+    let cv = nt_types::wide(cv);
+    let cs = nt_types::wide(cs);
     let mut li = 0i64;
     let t = timeout(ms, &mut li);
     sleep_result(imports::RtlSleepConditionVariableCS(cv, cs, t))
@@ -645,7 +712,9 @@ pub extern "system" fn SleepConditionVariableCS(cv: u64, cs: u64, ms: u32) -> u3
 /// `BOOL SleepConditionVariableSRW(PCONDITION_VARIABLE ConditionVariable, PSRWLOCK SRWLock,
 /// DWORD dwMilliseconds, ULONG Flags)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SleepConditionVariableSRW(cv: u64, lock: u64, ms: u32, flags: u32) -> u32 {
+pub extern "system" fn SleepConditionVariableSRW(cv: Ptr, lock: Ptr, ms: u32, flags: u32) -> u32 {
+    let cv = nt_types::wide(cv);
+    let lock = nt_types::wide(lock);
     let mut li = 0i64;
     let t = timeout(ms, &mut li);
     sleep_result(imports::RtlSleepConditionVariableSRW(cv, lock, t, flags))
@@ -656,7 +725,10 @@ pub extern "system" fn SleepConditionVariableSRW(cv: u64, lock: u64, ms: u32, fl
 /// `BOOL InitOnceBeginInitialize(LPINIT_ONCE lpInitOnce, DWORD dwFlags, PBOOL fPending,
 /// LPVOID *lpContext)`
 #[unsafe(no_mangle)]
-pub extern "system" fn InitOnceBeginInitialize(once: u64, flags: u32, pending: u64, context: u64) -> u32 {
+pub extern "system" fn InitOnceBeginInitialize(once: Ptr, flags: u32, pending: Ptr, context: Ptr) -> u32 {
+    let once = nt_types::wide(once);
+    let pending = nt_types::wide(pending);
+    let context = nt_types::wide(context);
     let s = imports::RtlRunOnceBeginInitialize(once, flags, context);
     if s == NtStatus::UNSUCCESSFUL.to_raw() {
         base::set_error(ERROR_GEN_FAILURE);
@@ -672,7 +744,9 @@ pub extern "system" fn InitOnceBeginInitialize(once: u64, flags: u32, pending: u
 
 /// `BOOL InitOnceComplete(LPINIT_ONCE lpInitOnce, DWORD dwFlags, LPVOID lpContext)`
 #[unsafe(no_mangle)]
-pub extern "system" fn InitOnceComplete(once: u64, flags: u32, context: u64) -> u32 {
+pub extern "system" fn InitOnceComplete(once: Ptr, flags: u32, context: Ptr) -> u32 {
+    let once = nt_types::wide(once);
+    let context = nt_types::wide(context);
     let s = imports::RtlRunOnceComplete(once, flags, context);
     if s == NtStatus::UNSUCCESSFUL.to_raw() {
         base::set_error(ERROR_GEN_FAILURE);
@@ -684,7 +758,11 @@ pub extern "system" fn InitOnceComplete(once: u64, flags: u32, context: u64) -> 
 /// `BOOL InitOnceExecuteOnce(PINIT_ONCE InitOnce, PINIT_ONCE_FN InitFn, PVOID Parameter,
 /// LPVOID *Context)`
 #[unsafe(no_mangle)]
-pub extern "system" fn InitOnceExecuteOnce(once: u64, init: u64, param: u64, context: u64) -> u32 {
+pub extern "system" fn InitOnceExecuteOnce(once: Ptr, init: Ptr, param: Ptr, context: Ptr) -> u32 {
+    let once = nt_types::wide(once);
+    let init = nt_types::wide(init);
+    let param = nt_types::wide(param);
+    let context = nt_types::wide(context);
     (imports::RtlRunOnceExecuteOnce(once, init, param, context) == 0) as u32
 }
 
@@ -693,7 +771,10 @@ pub extern "system" fn InitOnceExecuteOnce(once: u64, init: u64, param: u64, con
 /// `BOOL WaitOnAddress(volatile VOID *Address, PVOID CompareAddress, SIZE_T AddressSize,
 /// DWORD dwMilliseconds)`
 #[unsafe(no_mangle)]
-pub extern "system" fn WaitOnAddress(address: u64, compare: u64, size: u64, ms: u32) -> u32 {
+pub extern "system" fn WaitOnAddress(address: Ptr, compare: Ptr, size: Ptr, ms: u32) -> u32 {
+    let address = nt_types::wide(address);
+    let compare = nt_types::wide(compare);
+    let size = nt_types::wide(size);
     let mut li = 0i64;
     let t = timeout(ms, &mut li);
     sleep_result(imports::RtlWaitOnAddress(address, compare, size, t))
@@ -702,7 +783,8 @@ pub extern "system" fn WaitOnAddress(address: u64, compare: u64, size: u64, ms: 
 /// `BOOL InitializeSynchronizationBarrier(LPSYNCHRONIZATION_BARRIER lpBarrier,
 /// LONG lTotalThreads, LONG lSpinCount)`
 #[unsafe(no_mangle)]
-pub extern "system" fn InitializeSynchronizationBarrier(barrier: u64, total: i32, spin: i32) -> u32 {
+pub extern "system" fn InitializeSynchronizationBarrier(barrier: Ptr, total: i32, spin: i32) -> u32 {
+    let barrier = nt_types::wide(barrier);
     if total < 1 {
         base::set_error(err::INVALID_PARAMETER);
         return FALSE;
@@ -713,12 +795,14 @@ pub extern "system" fn InitializeSynchronizationBarrier(barrier: u64, total: i32
 /// `BOOL EnterSynchronizationBarrier(LPSYNCHRONIZATION_BARRIER lpBarrier, DWORD dwFlags)`:
 /// TRUE for the last thread to arrive.
 #[unsafe(no_mangle)]
-pub extern "system" fn EnterSynchronizationBarrier(barrier: u64, flags: u32) -> u32 {
+pub extern "system" fn EnterSynchronizationBarrier(barrier: Ptr, flags: u32) -> u32 {
+    let barrier = nt_types::wide(barrier);
     imports::RtlBarrier(barrier, flags) as u32
 }
 
 /// `BOOL DeleteSynchronizationBarrier(LPSYNCHRONIZATION_BARRIER lpBarrier)`
 #[unsafe(no_mangle)]
-pub extern "system" fn DeleteSynchronizationBarrier(_barrier: u64) -> u32 {
+pub extern "system" fn DeleteSynchronizationBarrier(_barrier: Ptr) -> u32 {
+    let _barrier = nt_types::wide(_barrier);
     TRUE
 }

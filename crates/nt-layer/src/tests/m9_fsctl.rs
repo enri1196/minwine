@@ -315,6 +315,7 @@ fn the_private_range_copy_checks_both_files_and_copies_exactly() {
     let input = |h: Handle, from: u64, to: u64, len: u64| {
         guest_mem::to_bytes(&DuplicateExtentsData {
             file_handle: h.0,
+            _pad0: Default::default(),
             source_file_offset: from as i64,
             target_file_offset: to as i64,
             byte_count: len as i64,

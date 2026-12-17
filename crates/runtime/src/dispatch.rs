@@ -21,6 +21,8 @@
 use std::mem::offset_of;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
+
+use crate::wow64::Wow64Process;
 use std::time::{Duration, Instant};
 
 use gateway::{CallCtx, Completion, InProcessGateway, NtGateway};
@@ -154,6 +156,9 @@ pub struct Runtime<H: Host> {
     /// The exe is i386 (WoW64, D1107): calls come from 32-bit code and go
     /// through `nt_abi::wow64` (D1112).
     pub(crate) wow64: AtomicBool,
+    /// The WoW64 process's PEB, PEB32 and 32-bit limit, once built: what
+    /// the call thunks need (D1114).
+    pub(crate) wow64_process: OnceLock<Wow64Process>,
     /// The exe's `SizeOfStackReserve`, for threads that ask for no size.
     pub(crate) default_stack: AtomicU64,
     /// The exe's `SizeOfStackCommit` (D805).
@@ -336,6 +341,7 @@ impl<H: Host> Runtime<H> {
             tls_routine: AtomicU64::new(0),
             raw_syscall_entry: AtomicU64::new(0),
             wow64: AtomicBool::new(false),
+            wow64_process: OnceLock::new(),
             default_stack: AtomicU64::new(0),
             default_commit: AtomicU64::new(0),
             clock: Mutex::new(None),
@@ -789,6 +795,14 @@ impl<H: Host> Runtime<H> {
             .map_err(|err| RunError::Vm { what: "PEB", err })
     }
 
+    /// A WoW64 process's PEB32 is built: point its `Ldr` at the loader
+    /// data, which is in the i686 layout there (D1114).
+    pub fn set_peb32(&self, peb32: u32) -> Result<(), RunError> {
+        let ldr = lock(&self.modules).ldr_data().unwrap_or(0) as u32;
+        let at = u64::from(peb32) + Peb::x86_offset("ldr") as u64;
+        self.with_vm(|vm| vm.write(at, &ldr.to_le_bytes())).map_err(|err| RunError::Vm { what: "PEB32", err })
+    }
+
     /// The main thread's TEB is built: lay out its static TLS.
     pub fn set_main_teb(&self, teb: u64) -> Result<(), RunError> {
         self.with_modules(|m, env| m.set_main_teb(env, teb))
@@ -806,12 +820,6 @@ impl<H: Host> Runtime<H> {
     pub fn set_thread_start(&self, stack_reserve: u64, stack_commit: u64) -> Option<u64> {
         self.default_stack.store(stack_reserve, Ordering::Relaxed);
         self.default_commit.store(stack_commit, Ordering::Relaxed);
-        // The 32-bit ntdll's routines take 32-bit frames and contexts: none
-        // of them is called from the host yet, and a fault in 32-bit code
-        // stays fatal (D1112).
-        if self.is_wow64() {
-            return None;
-        }
         let ntdll = self.ntdll_entry()?.0;
         let export = |name: &str| {
             let symbol = Symbol::Name(name.into());
@@ -819,6 +827,15 @@ impl<H: Host> Runtime<H> {
         };
         if let Some(addr) = export("KiUserExceptionDispatcher") {
             self.exception_dispatcher.store(addr, Ordering::Relaxed);
+        }
+        // In a WoW64 process that is the 32-bit ntdll's dispatcher, which
+        // takes the x86 frame (D1113), and the 32-bit RtlUserThreadStart,
+        // stdcall (start, parameter). Its other routines take 32-bit frames
+        // and contexts the host does not build yet (D1112).
+        if self.is_wow64() {
+            let addr = export("RtlUserThreadStart")?;
+            self.thread_start.store(addr, Ordering::Relaxed);
+            return Some(addr);
         }
         if let Some(addr) = export("RtlRestoreContext") {
             self.context_restore.store(addr, Ordering::Relaxed);
@@ -1018,29 +1035,56 @@ impl<H: Host> Runtime<H> {
         self.wow64.load(Ordering::Relaxed)
     }
 
-    /// A call from 32-bit code (D1107 option 2, D1112): translated by
-    /// `nt_abi::wow64`, handled as a 64-bit call, its outputs converted
-    /// back.
+    /// The WoW64 process is built: its PEB32 and limit, for the thunks.
+    pub fn set_wow64_process(&self, w: Wow64Process) {
+        let _ = self.wow64_process.set(w);
+    }
+
+    /// A call from 32-bit code (D1107 option 2, D1112, D1114): translated by
+    /// `nt_abi::wow64` into the thread's thunk area, handled as a 64-bit
+    /// call, its outputs converted back.
     fn dispatch32(&self, nr: Sysno, call: &RawCall) -> GateResult {
-        let scratch =
-            threads::current().map_or(0, |c| c.info.teb + offset_of!(nt_types::abi::TebBlock, wow64_io_status) as u64);
-        let t = match nt_abi::wow64::translate(nr, call, scratch, &*self.mem) {
+        /// The TLS slot WoW64 keeps the redirection flag in.
+        const WOW64_TLS_FILESYSREDIR: u64 = 8;
+        use loader::process::x86 as lp32;
+        let w = self.wow64_process.get().copied().unwrap_or_default();
+        let teb = threads::current().map_or(0, |c| c.info.teb);
+        // Wow64DisableWow64FsRedirection's flag: the TEB64's
+        // `TlsSlots[WOW64_TLS_FILESYSREDIR]`, nonzero while it is off (D1110).
+        let redirect_slot =
+            teb + std::mem::offset_of!(nt_types::abi::Teb, tls_slots) as u64 + WOW64_TLS_FILESYSREDIR * 8;
+        let mut slot = [0u8; 8];
+        let fs_redirect = self.mem.read(redirect_slot, &mut slot).is_ok() && slot == [0; 8];
+        let ctx = nt_abi::wow64::Ctx {
+            scratch: teb + u64::from(lp32::THUNK_OFFSET),
+            scratch_len: u64::from(lp32::THUNK_SIZE),
+            peb64: w.peb64,
+            peb32: w.peb32,
+            teb32_delta: u64::from(lp32::TEB32_OFFSET),
+            user_max: w.user_max,
+            fs_redirect,
+        };
+        let t = match nt_abi::wow64::translate(nr, call, &ctx, &*self.mem) {
             Ok(t) => t,
             Err(s) => {
                 if s == NtStatus::NOT_IMPLEMENTED {
-                    self.log(&format!("{nr:?} from 32-bit code is not converted yet (D1112)"));
+                    self.log(&format!("{nr:?} from 32-bit code is not converted yet (D1114)"));
                 }
                 return status(s);
             }
         };
-        let r = self.dispatch_nr(nr, &t.call);
+        let r = match t.answer {
+            Some(s) => GateResult::Return(s.0),
+            None => self.dispatch_nr(nr, &t.call),
+        };
         match r {
-            GateResult::Return(raw) if t.fixup.is_some() => {
+            GateResult::Return(raw) if !t.fixups.is_empty() => {
                 let s = NtStatus(raw);
-                if s == NtStatus::PENDING {
-                    self.log(&format!("{nr:?} from 32-bit code pended; its status block is lost (D1112)"));
+                if s == NtStatus::PENDING && t.fixups.iter().any(|f| matches!(f, nt_abi::wow64::Fixup::IoStatus { .. }))
+                {
+                    self.log(&format!("{nr:?} from 32-bit code pended; its status block is lost (D1114)"));
                 }
-                status(nt_abi::wow64::finish(t.fixup, s, &*self.mem))
+                status(nt_abi::wow64::finish(&t.fixups, s, &ctx, &*self.mem))
             }
             r => r,
         }

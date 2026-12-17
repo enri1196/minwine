@@ -18,7 +18,7 @@
 use super::{ClientId, IoStatusBlock};
 
 crate::abi_struct! {
-    #[layout(size = 48, no_padding, plain)]
+    #[layout(size = 48, x86 = 0x18, no_padding, plain)]
     /// `PROCESS_BASIC_INFORMATION`. It replaces
     /// `layout::process_basic_information` (`EXIT_STATUS` 0,
     /// `PEB_BASE_ADDRESS` 8, `AFFINITY_MASK` 16, `BASE_PRIORITY` 24,
@@ -31,23 +31,23 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ProcessBasicInformation {
         /// `NTSTATUS ExitStatus`.
-        pub exit_status: u32 = 0,
+        pub exit_status: u32 = 0 | 0x0,
         /// The hole before `PebBaseAddress`; zero.
-        pub _pad0: u32 = 4,
-        pub peb_base_address: u64 = 8,
+        pub _pad0: [u8; crate::pick(4, 0)] = 4 | 0x4,
+        pub peb_base_address: crate::Ptr = 8 | 0x4,
         /// `KAFFINITY AffinityMask`.
-        pub affinity_mask: u64 = 16,
+        pub affinity_mask: crate::Ptr = 16 | 0x8,
         /// `KPRIORITY BasePriority`.
-        pub base_priority: i32 = 24,
+        pub base_priority: i32 = 24 | 0xC,
         /// The hole before `UniqueProcessId`; zero.
-        pub _pad1: u32 = 28,
-        pub unique_process_id: u64 = 32,
-        pub inherited_from_unique_process_id: u64 = 40,
+        pub _pad1: [u8; crate::pick(4, 0)] = 28 | 0x10,
+        pub unique_process_id: crate::SPtr = 32 | 0x10,
+        pub inherited_from_unique_process_id: crate::SPtr = 40 | 0x14,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding, plain)]
+    #[layout(size = 32, x86 = 0x20, no_padding, plain)]
     /// `KERNEL_USER_TIMES` (`ProcessTimes`, D278): four `LARGE_INTEGER`s. It
     /// replaces `layout::kernel_user_times` (0, 8, 16, 24, size 32); asserted
     /// against it before it went. Written by nt-layer `process.rs` `query`;
@@ -55,10 +55,10 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct KernelUserTimes {
-        pub create_time: i64 = 0,
-        pub exit_time: i64 = 8,
-        pub kernel_time: i64 = 16,
-        pub user_time: i64 = 24,
+        pub create_time: i64 = 0 | 0x0,
+        pub exit_time: i64 = 8 | 0x8,
+        pub kernel_time: i64 = 16 | 0x10,
+        pub user_time: i64 = 24 | 0x18,
     }
 }
 
@@ -214,7 +214,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 56, no_padding, plain)]
+    #[layout(size = 56, x86 = 0x38, no_padding, plain)]
     /// `OBJECT_BASIC_INFORMATION` (`ObjectBasicInformation`). It replaces
     /// `layout::object_basic_information` (`ATTRIBUTES` 0, `GRANTED_ACCESS`
     /// 4, `HANDLE_COUNT` 8, `POINTER_COUNT` 12, size 56); asserted against it
@@ -224,18 +224,18 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ObjectBasicInformation {
         /// `OBJ_*`.
-        pub attributes: u32 = 0,
-        pub granted_access: u32 = 4,
-        pub handle_count: u32 = 8,
-        pub pointer_count: u32 = 12,
-        pub paged_pool_charge: u32 = 16,
-        pub non_paged_pool_charge: u32 = 20,
-        pub reserved: [u32; 3] = 24,
-        pub name_info_size: u32 = 36,
-        pub type_info_size: u32 = 40,
-        pub security_descriptor_size: u32 = 44,
+        pub attributes: u32 = 0 | 0x0,
+        pub granted_access: u32 = 4 | 0x4,
+        pub handle_count: u32 = 8 | 0x8,
+        pub pointer_count: u32 = 12 | 0xC,
+        pub paged_pool_charge: u32 = 16 | 0x10,
+        pub non_paged_pool_charge: u32 = 20 | 0x14,
+        pub reserved: [u32; 3] = 24 | 0x18,
+        pub name_info_size: u32 = 36 | 0x24,
+        pub type_info_size: u32 = 40 | 0x28,
+        pub security_descriptor_size: u32 = 44 | 0x2C,
         /// `LARGE_INTEGER CreationTime`.
-        pub creation_time: i64 = 48,
+        pub creation_time: i64 = 48 | 0x30,
     }
 }
 
@@ -462,7 +462,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 40, no_padding, plain)]
+    #[layout(size = 40, x86 = 0x14, no_padding, plain)]
     /// `SECURITY_DESCRIPTOR` (`winnt.h`, x64): the absolute descriptor, its
     /// parts as pointers (NULL for none). Revision and Control are where
     /// [`SecurityDescriptorRelative`] has them. nt-abi `registry.rs`
@@ -473,25 +473,25 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SecurityDescriptor {
         /// `SECURITY_DESCRIPTOR_REVISION` (1).
-        pub revision: u8 = 0,
-        pub sbz1: u8 = 1,
+        pub revision: u8 = 0 | 0x0,
+        pub sbz1: u8 = 1 | 0x1,
         /// `SECURITY_DESCRIPTOR_CONTROL` (`SE_*`).
-        pub control: u16 = 2,
+        pub control: u16 = 2 | 0x2,
         /// The hole before `Owner`; never read.
-        pub _pad0: u32 = 4,
+        pub _pad0: [u8; crate::pick(4, 0)] = 4 | 0x4,
         /// `PSID Owner`.
-        pub owner: u64 = 8,
+        pub owner: crate::Ptr = 8 | 0x4,
         /// `PSID Group`.
-        pub group: u64 = 16,
+        pub group: crate::Ptr = 16 | 0x8,
         /// `PACL Sacl`.
-        pub sacl: u64 = 24,
+        pub sacl: crate::Ptr = 24 | 0xC,
         /// `PACL Dacl`.
-        pub dacl: u64 = 32,
+        pub dacl: crate::Ptr = 32 | 0x10,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 8, no_padding, plain)]
+    #[layout(size = 8, x86 = 0x8, no_padding, plain)]
     /// `ACL` (`winnt.h`): the header its `AceCount` ACEs follow, `AclSize`
     /// bytes in all. nt-abi `registry.rs` reads its first 4 bytes, as
     /// before, for `AclSize` (once the literal 2). nt-layer
@@ -500,11 +500,11 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Acl {
-        pub acl_revision: u8 = 0,
-        pub sbz1: u8 = 1,
-        pub acl_size: u16 = 2,
-        pub ace_count: u16 = 4,
-        pub sbz2: u16 = 6,
+        pub acl_revision: u8 = 0 | 0x0,
+        pub sbz1: u8 = 1 | 0x1,
+        pub acl_size: u16 = 2 | 0x2,
+        pub ace_count: u16 = 4 | 0x4,
+        pub sbz2: u16 = 6 | 0x6,
     }
 }
 
@@ -558,7 +558,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 4, no_padding, plain)]
+    #[layout(size = 4, x86 = 0x4, no_padding, plain)]
     /// `ACE_HEADER` (`winnt.h`): the head of every ACE, `AceSize` bytes in
     /// all. nt-layer `registry/security.rs` writes and reads it as part of
     /// [`AccessAllowedAce`] (once the literals 0, 1, `at + 2`).
@@ -566,15 +566,15 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct AceHeader {
         /// `ACCESS_ALLOWED_ACE_TYPE` (0), `ACCESS_DENIED_ACE_TYPE` (1), ...
-        pub ace_type: u8 = 0,
+        pub ace_type: u8 = 0 | 0x0,
         /// `OBJECT_INHERIT_ACE` (1), `CONTAINER_INHERIT_ACE` (2), ...
-        pub ace_flags: u8 = 1,
-        pub ace_size: u16 = 2,
+        pub ace_flags: u8 = 1 | 0x1,
+        pub ace_size: u16 = 2 | 0x2,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 8, no_padding, plain)]
+    #[layout(size = 8, x86 = 0x8, no_padding, plain)]
     /// `ACCESS_ALLOWED_ACE` (`winnt.h`) up to `SidStart`, the first 4
     /// bytes of the SID that follows at 8 (`AceSize - 8` bytes); the SDK's
     /// `sizeof` is 12. The access-denied and audit ACEs share this layout.
@@ -584,8 +584,8 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct AccessAllowedAce {
-        pub header: AceHeader = 0,
+        pub header: AceHeader = 0 | 0x0,
         /// `ACCESS_MASK Mask`.
-        pub mask: u32 = 4,
+        pub mask: u32 = 4 | 0x4,
     }
 }

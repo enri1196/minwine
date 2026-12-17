@@ -443,8 +443,14 @@ pub fn x86_absent(dir: &Path) -> BTreeSet<String> {
         if x86_only {
             let decl = line.strip_prefix("pub(crate) ").or_else(|| line.strip_prefix("pub ")).unwrap_or(line);
             if let Some(name) = decl.strip_prefix("mod ").and_then(|m| m.strip_suffix(';')) {
-                for f in fn_names(&module_source(&src, name.trim())) {
+                let module = module_source(&src, name.trim());
+                for f in fn_names(&module) {
                     out.remove(&f);
+                }
+                // Its assembly's labels too, undecorated (`_RtlUnwind@16`,
+                // ntdll's x86 `except32`, D1113).
+                for label in asm_labels(&module) {
+                    out.remove(undecorated(&label));
                 }
             }
         }
@@ -457,6 +463,15 @@ pub fn x86_absent(dir: &Path) -> BTreeSet<String> {
         .collect();
     out.extend(aliases.into_iter().map(|(name, _)| name));
     out
+}
+
+/// An i686 symbol without its C decoration: `_Name@16` and `_Name` are `Name`.
+fn undecorated(label: &str) -> &str {
+    let name = label.strip_prefix('_').unwrap_or(label);
+    match name.rsplit_once('@') {
+        Some((n, d)) if !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()) => n,
+        _ => name,
+    }
 }
 
 /// Whether the trimmed `line` is [`X86_GATE`], a trailing comment allowed.
@@ -838,6 +853,14 @@ mod tests {
         }
         });
         assert_eq!(gated.into_iter().collect::<Vec<_>>(), ["NtContinue", "helper", "kb_DebugBreak"]);
+    }
+
+    #[test]
+    fn undecorated_drops_the_underscore_and_the_argument_bytes() {
+        assert_eq!(undecorated("_RtlUnwind@16"), "RtlUnwind");
+        assert_eq!(undecorated("_RtlUnwind"), "RtlUnwind");
+        assert_eq!(undecorated("kb_DebugBreak"), "kb_DebugBreak");
+        assert_eq!(undecorated("_a@b"), "a@b");
     }
 
     #[test]

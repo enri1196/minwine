@@ -7,6 +7,7 @@
 use guest_common::ptr::{GuestPtr, GuestSlice, write_u32};
 
 use crate::base::{FALSE, TRUE, err, fail};
+use nt_types::{Ptr, SPtr};
 
 /// `PROCESS_MITIGATION_POLICY` values the run answers.
 const DEP: u32 = 0;
@@ -91,12 +92,15 @@ fn answer(policy: u32, length: u64) -> Result<Answer, u32> {
 /// answers, its ASLR flags from this process's exe (a limit: every minwine
 /// process answers alike).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessMitigationPolicy(process: u64, policy: u32, buffer: u64, length: u64) -> u32 {
+pub extern "system" fn GetProcessMitigationPolicy(process: SPtr, policy: u32, buffer: Ptr, length: Ptr) -> u32 {
+    let process = nt_types::wide_s(process);
+    let buffer = nt_types::wide(buffer);
+    let length = nt_types::wide(length);
     let a = match answer(policy, length) {
         Ok(a) => a,
         Err(e) => return fail(e),
     };
-    if crate::create::GetProcessId(process) == 0 {
+    if crate::create::GetProcessId(nt_types::narrow(process)) == 0 {
         return FALSE;
     }
     match a {

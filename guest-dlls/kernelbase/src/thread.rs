@@ -10,7 +10,7 @@ use core::mem::size_of;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of, write_u32, write_u64};
+use guest_common::ptr::{self, GuestPtr, addr_of, write_ptr, write_u32, write_u64};
 use nt_types::abi::{
     ClientId, GroupAffinity, KernelUserTimes, ProcessorNumber, PsAttribute, PsAttributeList, Teb,
     ThreadBasicInformation,
@@ -21,6 +21,7 @@ use nt_types::{Handle, NtStatus};
 use crate::base::{self, FALSE, OBJ_INHERIT, ObjectAttributes, TRUE, UnicodeString, err, fail};
 use crate::imports::{self, HeapBlock};
 use crate::memory::LocalBlock;
+use nt_types::{Ptr, SPtr};
 
 /// `CREATE_SUSPENDED`, `STACK_SIZE_PARAM_IS_A_RESERVATION`.
 const CREATE_SUSPENDED: u32 = 0x4;
@@ -65,7 +66,7 @@ pub(crate) fn remove_teb() {
     imports::RtlReleaseSRWLockExclusive(tebs_lock());
     let x = field!(GuestPtr::<Teb>::new(t), Teb.tls_expansion_slots);
     // The TEB's expansion slots (`tls::slot`).
-    if let Some(slots) = HeapBlock::from_raw(x.read()) {
+    if let Some(slots) = HeapBlock::from_raw(nt_types::wide(x.read())) {
         x.write(0);
         drop(slots);
     }
@@ -91,15 +92,22 @@ pub(crate) fn for_each_teb(mut f: impl FnMut(u64)) {
 /// Attribute lists are not supported.
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateRemoteThreadEx(
-    process: u64,
-    sa: u64,
-    stack: u64,
-    start: u64,
-    parameter: u64,
+    process: SPtr,
+    sa: Ptr,
+    stack: Ptr,
+    start: Ptr,
+    parameter: Ptr,
     flags: u32,
-    attributes: u64,
-    tid: u64,
+    attributes: Ptr,
+    tid: Ptr,
 ) -> u64 {
+    let process = nt_types::wide_s(process);
+    let sa = nt_types::wide(sa);
+    let stack = nt_types::wide(stack);
+    let start = nt_types::wide(start);
+    let parameter = nt_types::wide(parameter);
+    let attributes = nt_types::wide(attributes);
+    let tid = nt_types::wide(tid);
     if attributes != 0 || flags & !(CREATE_SUSPENDED | STACK_SIZE_PARAM_IS_A_RESERVATION) != 0 {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
@@ -115,23 +123,23 @@ pub extern "system" fn CreateRemoteThreadEx(
     // The client id's attribute, and the TEB's only with a context: the
     // list counts one or two (D689).
     let mut list = PsAttributeList {
-        total_length: size_of::<PsAttributeList<1>>() as u64,
+        total_length: nt_types::narrow(size_of::<PsAttributeList<1>>() as u64),
         attributes: [
             PsAttribute {
-                attribute: th::ATTRIBUTE_CLIENT_ID,
-                size: size_of::<ClientId>() as u64,
-                value: addr_of(&mut cid),
+                attribute: nt_types::narrow(th::ATTRIBUTE_CLIENT_ID),
+                size: nt_types::narrow(size_of::<ClientId>() as u64),
+                value: nt_types::narrow(addr_of(&mut cid)),
                 return_length: 0,
             },
             PsAttribute::default(),
         ],
     };
     if ctx != 0 {
-        list.total_length += size_of::<PsAttribute>() as u64;
+        list.total_length += nt_types::narrow(size_of::<PsAttribute>() as u64);
         list.attributes[1] = PsAttribute {
-            attribute: th::ATTRIBUTE_TEB_ADDRESS,
-            size: size_of::<u64>() as u64,
-            value: addr_of(&mut teb),
+            attribute: nt_types::narrow(th::ATTRIBUTE_TEB_ADDRESS),
+            size: nt_types::narrow(size_of::<u64>() as u64),
+            value: nt_types::narrow(addr_of(&mut teb)),
             return_length: 0,
         };
     }
@@ -183,7 +191,7 @@ pub extern "system" fn CreateRemoteThreadEx(
         }
     }
     if tid != 0 {
-        write_u32(tid, cid.unique_thread as u32);
+        write_u32(tid, nt_types::wide(cid.unique_thread) as u32);
     }
     h
 }
@@ -205,23 +213,52 @@ fn abandon(h: u64, status: u32) -> u64 {
 /// DWORD dwCreationFlags, LPDWORD lpThreadId)`
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateRemoteThread(
-    process: u64,
-    sa: u64,
-    stack: u64,
-    start: u64,
-    parameter: u64,
+    process: SPtr,
+    sa: Ptr,
+    stack: Ptr,
+    start: Ptr,
+    parameter: Ptr,
     flags: u32,
-    tid: u64,
+    tid: Ptr,
 ) -> u64 {
-    CreateRemoteThreadEx(process, sa, stack, start, parameter, flags, 0, tid)
+    let process = nt_types::wide_s(process);
+    let sa = nt_types::wide(sa);
+    let stack = nt_types::wide(stack);
+    let start = nt_types::wide(start);
+    let parameter = nt_types::wide(parameter);
+    let tid = nt_types::wide(tid);
+    CreateRemoteThreadEx(
+        nt_types::narrow(process),
+        nt_types::narrow(sa),
+        nt_types::narrow(stack),
+        nt_types::narrow(start),
+        nt_types::narrow(parameter),
+        flags,
+        0,
+        nt_types::narrow(tid),
+    )
 }
 
 /// `HANDLE CreateThread(LPSECURITY_ATTRIBUTES lpThreadAttributes, SIZE_T dwStackSize,
 /// LPTHREAD_START_ROUTINE lpStartAddress, LPVOID lpParameter, DWORD dwCreationFlags,
 /// LPDWORD lpThreadId)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateThread(sa: u64, stack: u64, start: u64, parameter: u64, flags: u32, tid: u64) -> u64 {
-    CreateRemoteThreadEx(Handle::CURRENT_PROCESS.0, sa, stack, start, parameter, flags, 0, tid)
+pub extern "system" fn CreateThread(sa: Ptr, stack: Ptr, start: Ptr, parameter: Ptr, flags: u32, tid: Ptr) -> u64 {
+    let sa = nt_types::wide(sa);
+    let stack = nt_types::wide(stack);
+    let start = nt_types::wide(start);
+    let parameter = nt_types::wide(parameter);
+    let tid = nt_types::wide(tid);
+    CreateRemoteThreadEx(
+        nt_types::narrow(Handle::CURRENT_PROCESS.0),
+        nt_types::narrow(sa),
+        nt_types::narrow(stack),
+        nt_types::narrow(start),
+        nt_types::narrow(parameter),
+        flags,
+        0,
+        nt_types::narrow(tid),
+    )
 }
 
 /// End the calling thread with `code`, as `ExitThread` does: kernelbase
@@ -235,7 +272,8 @@ pub fn exit_thread(code: u32) -> ! {
 /// `BOOL TerminateThread(HANDLE hThread, DWORD dwExitCode)`: only a thread
 /// that has not started can be ended (plan §1).
 #[unsafe(no_mangle)]
-pub extern "system" fn TerminateThread(h: u64, code: u32) -> u32 {
+pub extern "system" fn TerminateThread(h: SPtr, code: u32) -> u32 {
+    let h = nt_types::wide_s(h);
     if h == 0 {
         return fail(err::INVALID_HANDLE);
     }
@@ -247,7 +285,9 @@ pub extern "system" fn TerminateThread(h: u64, code: u32) -> u32 {
 /// activation context (Task 20). Windows' kernelbase queues ntdll's
 /// `RtlDispatchAPC` the same way, so `pfnAPC` is only a value to the
 /// runtime: it may be any guest address, and its module is not pinned.
-extern "system" fn dispatch_user_apc(routine: u64, data: u64, activation_context: u64) {
+extern "system" fn dispatch_user_apc(routine: Ptr, data: Ptr, activation_context: Ptr) {
+    let (routine, data, activation_context) =
+        (nt_types::wide(routine), nt_types::wide(data), nt_types::wide(activation_context));
     // With the context that was active when it was queued (D315).
     crate::actctx::with_context(activation_context, || ptr::call1(routine, data));
 }
@@ -256,8 +296,11 @@ extern "system" fn dispatch_user_apc(routine: u64, data: u64, activation_context
 /// nonzero on success. The handle needs `THREAD_SET_CONTEXT`; a thread that
 /// is exiting refuses with `ERROR_GEN_FAILURE`.
 #[unsafe(no_mangle)]
-pub extern "system" fn QueueUserAPC(routine: u64, h: u64, data: u64) -> u32 {
-    let dispatcher = dispatch_user_apc as extern "system" fn(u64, u64, u64) as usize as u64;
+pub extern "system" fn QueueUserAPC(routine: Ptr, h: SPtr, data: Ptr) -> u32 {
+    let routine = nt_types::wide(routine);
+    let h = nt_types::wide_s(h);
+    let data = nt_types::wide(data);
+    let dispatcher = dispatch_user_apc as extern "system" fn(Ptr, Ptr, Ptr) as usize as u64;
     let ctx = crate::actctx::active();
     let s = imports::NtQueueApcThread(h, dispatcher, routine, data, ctx);
     if s != 0 && ctx != 0 {
@@ -269,7 +312,8 @@ pub extern "system" fn QueueUserAPC(routine: u64, h: u64, data: u64) -> u32 {
 /// `DWORD SuspendThread(HANDLE hThread)`: the previous suspend count, or
 /// -1. Only a thread that has not started can be suspended (plan §1).
 #[unsafe(no_mangle)]
-pub extern "system" fn SuspendThread(h: u64) -> u32 {
+pub extern "system" fn SuspendThread(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     let mut prev = 0u32;
     let s = imports::NtSuspendThread(h, addr_of(&mut prev));
     if s != 0 {
@@ -281,7 +325,8 @@ pub extern "system" fn SuspendThread(h: u64) -> u32 {
 
 /// `DWORD ResumeThread(HANDLE hThread)`
 #[unsafe(no_mangle)]
-pub extern "system" fn ResumeThread(h: u64) -> u32 {
+pub extern "system" fn ResumeThread(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     let mut prev = 0u32;
     let s = imports::NtResumeThread(h, addr_of(&mut prev));
     if s != 0 {
@@ -322,7 +367,9 @@ pub(crate) fn basic(h: u64) -> Result<ThreadBasicInformation, u32> {
 
 /// `BOOL GetExitCodeThread(HANDLE hThread, LPDWORD lpExitCode)`: `STILL_ACTIVE` while it runs.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetExitCodeThread(h: u64, code: u64) -> u32 {
+pub extern "system" fn GetExitCodeThread(h: SPtr, code: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let code = nt_types::wide(code);
     match basic(h) {
         Ok(info) => {
             write_u32(code, info.exit_status);
@@ -334,19 +381,22 @@ pub extern "system" fn GetExitCodeThread(h: u64, code: u64) -> u32 {
 
 /// `DWORD GetThreadId(HANDLE Thread)`: 0 on failure.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetThreadId(h: u64) -> u32 {
-    basic(h).map_or(0, |info| info.client_id.unique_thread as u32)
+pub extern "system" fn GetThreadId(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
+    basic(h).map_or(0, |info| nt_types::wide(info.client_id.unique_thread) as u32)
 }
 
 /// `DWORD GetProcessIdOfThread(HANDLE Thread)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetProcessIdOfThread(h: u64) -> u32 {
-    basic(h).map_or(0, |info| info.client_id.unique_process as u32)
+pub extern "system" fn GetProcessIdOfThread(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
+    basic(h).map_or(0, |info| nt_types::wide(info.client_id.unique_process) as u32)
 }
 
 /// `int GetThreadPriority(HANDLE hThread)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetThreadPriority(h: u64) -> i32 {
+pub extern "system" fn GetThreadPriority(h: SPtr) -> i32 {
+    let h = nt_types::wide_s(h);
     match basic(h) {
         Ok(info) => match info.base_priority {
             p if p >= th::SATURATION => PRIORITY_TIME_CRITICAL,
@@ -364,7 +414,8 @@ fn set_u32(h: u64, class: u32, v: u32) -> u32 {
 
 /// `BOOL SetThreadPriority(HANDLE hThread, int nPriority)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetThreadPriority(h: u64, priority: i32) -> u32 {
+pub extern "system" fn SetThreadPriority(h: SPtr, priority: i32) -> u32 {
+    let h = nt_types::wide_s(h);
     let v = match priority {
         MODE_BACKGROUND_BEGIN | MODE_BACKGROUND_END => {
             // Recorded nowhere: the host scheduler is not touched (D75).
@@ -380,7 +431,9 @@ pub extern "system" fn SetThreadPriority(h: u64, priority: i32) -> u32 {
 
 /// `BOOL GetThreadPriorityBoost(HANDLE hThread, PBOOL pDisablePriorityBoost)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetThreadPriorityBoost(h: u64, disabled: u64) -> u32 {
+pub extern "system" fn GetThreadPriorityBoost(h: SPtr, disabled: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let disabled = nt_types::wide(disabled);
     let mut v = 0u32;
     let s = imports::NtQueryInformationThread(h, th::PRIORITY_BOOST, addr_of(&mut v), 4, 0);
     if s != 0 {
@@ -393,14 +446,17 @@ pub extern "system" fn GetThreadPriorityBoost(h: u64, disabled: u64) -> u32 {
 
 /// `BOOL SetThreadPriorityBoost(HANDLE hThread, BOOL bDisablePriorityBoost)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetThreadPriorityBoost(h: u64, disable: u32) -> u32 {
+pub extern "system" fn SetThreadPriorityBoost(h: SPtr, disable: u32) -> u32 {
+    let h = nt_types::wide_s(h);
     base::bool_of(set_u32(h, th::PRIORITY_BOOST, (disable != 0) as u32))
 }
 
 /// `DWORD_PTR SetThreadAffinityMask(HANDLE hThread, DWORD_PTR dwThreadAffinityMask)`: the
 /// previous mask, or 0.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetThreadAffinityMask(h: u64, mask: u64) -> u64 {
+pub extern "system" fn SetThreadAffinityMask(h: SPtr, mask: Ptr) -> u64 {
+    let h = nt_types::wide_s(h);
+    let mask = nt_types::wide(mask);
     let old = match basic(h) {
         Ok(info) => info.affinity_mask,
         Err(_) => return 0,
@@ -411,13 +467,14 @@ pub extern "system" fn SetThreadAffinityMask(h: u64, mask: u64) -> u64 {
         base::nt_error(s);
         return 0;
     }
-    old
+    nt_types::wide(old)
 }
 
 /// `DWORD SetThreadIdealProcessor(HANDLE hThread, DWORD dwIdealProcessor)`: the previous
 /// ideal processor, or -1.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetThreadIdealProcessor(h: u64, n: u32) -> u32 {
+pub extern "system" fn SetThreadIdealProcessor(h: SPtr, n: u32) -> u32 {
+    let h = nt_types::wide_s(h);
     let s = set_u32(h, th::IDEAL_PROCESSOR, n);
     if s & 0xC000_0000 == 0xC000_0000 {
         base::nt_error(s);
@@ -506,12 +563,15 @@ fn processor_number(at: u64, n: u32) {
 /// `BOOL SetThreadIdealProcessorEx(HANDLE hThread, PPROCESSOR_NUMBER lpIdealProcessor,
 /// PPROCESSOR_NUMBER lpPreviousIdealProcessor)`: group 0 only.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetThreadIdealProcessorEx(h: u64, ideal: u64, previous: u64) -> u32 {
+pub extern "system" fn SetThreadIdealProcessorEx(h: SPtr, ideal: Ptr, previous: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let ideal = nt_types::wide(ideal);
+    let previous = nt_types::wide(previous);
     let ideal = GuestPtr::<ProcessorNumber>::new(ideal);
     if ideal.is_null() || field!(ideal, ProcessorNumber.group).read() != 0 {
         return fail(err::INVALID_PARAMETER);
     }
-    let prev = SetThreadIdealProcessor(h, field!(ideal, ProcessorNumber.number).read() as u32);
+    let prev = SetThreadIdealProcessor(nt_types::narrow(h), field!(ideal, ProcessorNumber.number).read() as u32);
     if prev == u32::MAX {
         return FALSE;
     }
@@ -521,9 +581,11 @@ pub extern "system" fn SetThreadIdealProcessorEx(h: u64, ideal: u64, previous: u
 
 /// `BOOL GetThreadIdealProcessorEx(HANDLE hThread, PPROCESSOR_NUMBER lpIdealProcessor)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetThreadIdealProcessorEx(h: u64, ideal: u64) -> u32 {
+pub extern "system" fn GetThreadIdealProcessorEx(h: SPtr, ideal: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let ideal = nt_types::wide(ideal);
     // MAXIMUM_PROCESSORS asks for the current value without changing it.
-    let cur = SetThreadIdealProcessor(h, 64);
+    let cur = SetThreadIdealProcessor(nt_types::narrow(h), 64);
     if cur == u32::MAX {
         return FALSE;
     }
@@ -533,7 +595,9 @@ pub extern "system" fn GetThreadIdealProcessorEx(h: u64, ideal: u64) -> u32 {
 
 /// `BOOL GetThreadIOPendingFlag(HANDLE hThread, PBOOL lpIOIsPending)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetThreadIOPendingFlag(h: u64, pending: u64) -> u32 {
+pub extern "system" fn GetThreadIOPendingFlag(h: SPtr, pending: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let pending = nt_types::wide(pending);
     let mut v = 0u32;
     let s = imports::NtQueryInformationThread(h, th::IS_IO_PENDING, addr_of(&mut v), 4, 0);
     if s != 0 {
@@ -554,22 +618,32 @@ fn hresult(s: u32) -> u32 {
 
 /// `HRESULT SetThreadDescription(HANDLE hThread, PCWSTR lpThreadDescription)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetThreadDescription(h: u64, text: u64) -> u32 {
+pub extern "system" fn SetThreadDescription(h: SPtr, text: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let text = nt_types::wide(text);
     let mut us = base::unicode_string(text);
     us.maximum_length = us.length;
-    hresult(imports::NtSetInformationThread(h, th::NAME_INFORMATION, addr_of(&mut us), 16))
+    hresult(imports::NtSetInformationThread(
+        h,
+        th::NAME_INFORMATION,
+        addr_of(&mut us),
+        size_of::<UnicodeString>() as u32,
+    ))
 }
 
 /// `HRESULT GetThreadDescription(HANDLE hThread, PWSTR *ppszThreadDescription)`: a copy the
 /// caller frees with `LocalFree`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetThreadDescription(h: u64, out: u64) -> u32 {
-    write_u64(out, 0);
+pub extern "system" fn GetThreadDescription(h: SPtr, out: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let out = nt_types::wide(out);
+    write_ptr(out, 0);
     let mut need = 0u32;
-    let mut probe = [0u8; 16];
-    let s = imports::NtQueryInformationThread(h, th::NAME_INFORMATION, addr_of(&mut probe), 16, addr_of(&mut need));
+    let mut probe = UnicodeString::default();
+    let size = size_of::<UnicodeString>() as u32;
+    let s = imports::NtQueryInformationThread(h, th::NAME_INFORMATION, addr_of(&mut probe), size, addr_of(&mut need));
     let len = match s {
-        0 => 16,
+        0 => size,
         s if s == NtStatus::BUFFER_TOO_SMALL.to_raw() => need,
         s => return hresult(s),
     };
@@ -586,22 +660,25 @@ pub extern "system" fn GetThreadDescription(h: u64, out: u64) -> u32 {
     };
     ptr::copy(copy.addr(), name.buffer.addr(), 2 * units);
     // The caller's, for `LocalFree`.
-    write_u64(out, copy.into_raw());
+    write_ptr(out, copy.into_raw());
     hresult(0)
 }
 
 /// `VOID GetCurrentThreadStackLimits(PULONG_PTR LowLimit, PULONG_PTR HighLimit)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetCurrentThreadStackLimits(low: u64, high: u64) {
+pub extern "system" fn GetCurrentThreadStackLimits(low: Ptr, high: Ptr) {
+    let low = nt_types::wide(low);
+    let high = nt_types::wide(high);
     let t = ptr::this_teb();
-    write_u64(low, field!(t, Teb.deallocation_stack).read());
-    write_u64(high, field!(t, Teb.stack_base).read());
+    write_ptr(low, nt_types::wide(field!(t, Teb.deallocation_stack).read()));
+    write_ptr(high, nt_types::wide(field!(t, Teb.stack_base).read()));
 }
 
 /// `BOOL SetThreadStackGuarantee(PULONG StackSizeInBytes)`: the stack is committed whole, so
 /// any guarantee holds; the previous one (0) is returned.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetThreadStackGuarantee(size: u64) -> u32 {
+pub extern "system" fn SetThreadStackGuarantee(size: Ptr) -> u32 {
+    let size = nt_types::wide(size);
     if size == 0 {
         return fail(err::INVALID_PARAMETER);
     }

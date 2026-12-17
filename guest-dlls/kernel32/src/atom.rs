@@ -18,6 +18,7 @@ use nt_types::window::{self as op, atom as sel};
 use nt_types::{NtStatus, RawCall, Sysno};
 
 use crate::imports;
+use nt_types::Ptr;
 
 /// `ERROR_INSUFFICIENT_BUFFER`: `GetAtomName` with a size of 0 (inferred).
 const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
@@ -178,43 +179,52 @@ fn name_a(table: u64, atom: u16, out: u64, size: i32) -> u32 {
 
 /// `ATOM GlobalAddAtomW(LPCWSTR lpString)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GlobalAddAtomW(name: u64) -> u32 {
+pub extern "system" fn GlobalAddAtomW(name: Ptr) -> u32 {
+    let name = nt_types::wide(name);
     named(sel::ADD, sel::GLOBAL, name, Text::wide)
 }
 
 /// `ATOM GlobalAddAtomA(LPCSTR lpString)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GlobalAddAtomA(name: u64) -> u32 {
+pub extern "system" fn GlobalAddAtomA(name: Ptr) -> u32 {
+    let name = nt_types::wide(name);
     named(sel::ADD, sel::GLOBAL, name, Text::ansi)
 }
 
 /// `ATOM GlobalFindAtomW(LPCWSTR lpString)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GlobalFindAtomW(name: u64) -> u32 {
+pub extern "system" fn GlobalFindAtomW(name: Ptr) -> u32 {
+    let name = nt_types::wide(name);
     named(sel::FIND, sel::GLOBAL, name, Text::wide)
 }
 
 /// `ATOM GlobalFindAtomA(LPCSTR lpString)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GlobalFindAtomA(name: u64) -> u32 {
+pub extern "system" fn GlobalFindAtomA(name: Ptr) -> u32 {
+    let name = nt_types::wide(name);
     named(sel::FIND, sel::GLOBAL, name, Text::ansi)
 }
 
 /// `ATOM GlobalDeleteAtom(ATOM nAtom)`: 0, or `nAtom` on failure (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn GlobalDeleteAtom(atom: u64) -> u32 {
+pub extern "system" fn GlobalDeleteAtom(atom: u32) -> u32 {
+    let atom = u64::from(atom);
     delete(sel::GLOBAL, atom as u16)
 }
 
 /// `UINT GlobalGetAtomNameW(ATOM nAtom, LPWSTR lpBuffer, int nSize)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GlobalGetAtomNameW(atom: u64, out: u64, size: i32) -> u32 {
+pub extern "system" fn GlobalGetAtomNameW(atom: u32, out: Ptr, size: i32) -> u32 {
+    let atom = u64::from(atom);
+    let out = nt_types::wide(out);
     name_w(sel::GLOBAL, atom as u16, out, size)
 }
 
 /// `UINT GlobalGetAtomNameA(ATOM nAtom, LPSTR lpBuffer, int nSize)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GlobalGetAtomNameA(atom: u64, out: u64, size: i32) -> u32 {
+pub extern "system" fn GlobalGetAtomNameA(atom: u32, out: Ptr, size: i32) -> u32 {
+    let atom = u64::from(atom);
+    let out = nt_types::wide(out);
     name_a(sel::GLOBAL, atom as u16, out, size)
 }
 
@@ -222,42 +232,51 @@ pub extern "system" fn GlobalGetAtomNameA(atom: u64, out: u64, size: i32) -> u32
 
 /// `ATOM AddAtomW(LPCWSTR lpString)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn AddAtomW(name: u64) -> u32 {
+pub extern "system" fn AddAtomW(name: Ptr) -> u32 {
+    let name = nt_types::wide(name);
     named(sel::ADD, sel::LOCAL, name, Text::wide)
 }
 
 /// `ATOM AddAtomA(LPCSTR lpString)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn AddAtomA(name: u64) -> u32 {
+pub extern "system" fn AddAtomA(name: Ptr) -> u32 {
+    let name = nt_types::wide(name);
     named(sel::ADD, sel::LOCAL, name, Text::ansi)
 }
 
 /// `ATOM FindAtomW(LPCWSTR lpString)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn FindAtomW(name: u64) -> u32 {
+pub extern "system" fn FindAtomW(name: Ptr) -> u32 {
+    let name = nt_types::wide(name);
     named(sel::FIND, sel::LOCAL, name, Text::wide)
 }
 
 /// `ATOM FindAtomA(LPCSTR lpString)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn FindAtomA(name: u64) -> u32 {
+pub extern "system" fn FindAtomA(name: Ptr) -> u32 {
+    let name = nt_types::wide(name);
     named(sel::FIND, sel::LOCAL, name, Text::ansi)
 }
 
 /// `ATOM DeleteAtom(ATOM nAtom)`: 0, or `nAtom` on failure (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn DeleteAtom(atom: u64) -> u32 {
+pub extern "system" fn DeleteAtom(atom: u32) -> u32 {
+    let atom = u64::from(atom);
     delete(sel::LOCAL, atom as u16)
 }
 
 /// `UINT GetAtomNameW(ATOM nAtom, LPWSTR lpBuffer, int nSize)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetAtomNameW(atom: u64, out: u64, size: i32) -> u32 {
+pub extern "system" fn GetAtomNameW(atom: u32, out: Ptr, size: i32) -> u32 {
+    let atom = u64::from(atom);
+    let out = nt_types::wide(out);
     name_w(sel::LOCAL, atom as u16, out, size)
 }
 
 /// `UINT GetAtomNameA(ATOM nAtom, LPSTR lpBuffer, int nSize)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetAtomNameA(atom: u64, out: u64, size: i32) -> u32 {
+pub extern "system" fn GetAtomNameA(atom: u32, out: Ptr, size: i32) -> u32 {
+    let atom = u64::from(atom);
+    let out = nt_types::wide(out);
     name_a(sel::LOCAL, atom as u16, out, size)
 }

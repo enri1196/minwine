@@ -10,7 +10,7 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use guest_common::field;
 use guest_common::ptr::{
-    self, GuestPtr, GuestSlice, addr_of, copy, fill, gate_call, read_u16, read_u32, write_u32, write_u64,
+    self, GuestPtr, GuestSlice, addr_of, copy, fill, gate_call, read_u16, read_u32, write_ptr, write_u32, write_u64,
 };
 use nt_types::abi::{
     KeyBasicInformation, KeyFullInformation, KeyNameInformation, KeyNodeInformation, KeyValueBasicInformation,
@@ -21,6 +21,7 @@ use nt_types::{NtStatus, RawCall, Sysno};
 
 use crate::base::{self, BuffPtr, IoStatusBlock, NtPath, OBJ_CASE_INSENSITIVE, ObjectAttributes, UnicodeString};
 use crate::imports::{self, HeapBlock};
+use nt_types::{Ptr, SPtr};
 
 /// Win32 errors these functions return.
 pub mod e {
@@ -164,7 +165,7 @@ fn ascii(s: &str) -> Buf {
 pub fn nt_open(root: u64, name: (u64, usize), access: u32, options: u32) -> Result<u64, u32> {
     let mut us = UnicodeString::counted(BuffPtr::new(name.0), name.1);
     let mut oa = ObjectAttributes::new(addr_of(&mut us), OBJ_CASE_INSENSITIVE);
-    oa.root_directory = root;
+    oa.root_directory = nt_types::narrow(root);
     let mut h = 0u64;
     let s = imports::NtOpenKeyEx(addr_of(&mut h), access, addr_of(&mut oa), options);
     if s == 0 { Ok(h) } else { Err(s) }
@@ -176,7 +177,7 @@ fn nt_create(root: u64, name: (u64, usize), access: u32, options: u32, class: u6
     let sa = GuestPtr::<SecurityAttributes>::new(sa);
     let sd = if sa.is_null() { 0 } else { field!(sa, SecurityAttributes.security_descriptor).read() };
     let mut oa = ObjectAttributes::new(addr_of(&mut us), OBJ_CASE_INSENSITIVE | base::inherit(sa.addr()));
-    oa.root_directory = root;
+    oa.root_directory = nt_types::narrow(root);
     oa.security_descriptor = sd;
     let mut cls = base::unicode_string(class);
     let class = if class == 0 { 0 } else { addr_of(&mut cls) };
@@ -502,7 +503,10 @@ pub fn open_opt(hkey: u64, sub: u64, access: u32) -> Result<Opened, u32> {
 /// `LSTATUS RegOpenKeyExW(HKEY hKey, LPCWSTR lpSubKey, DWORD ulOptions,
 /// REGSAM samDesired, PHKEY phkResult)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegOpenKeyExW(hkey: u64, sub: u64, options: u32, sam: u32, out: u64) -> u32 {
+pub extern "system" fn RegOpenKeyExW(hkey: SPtr, sub: Ptr, options: u32, sam: u32, out: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sub = nt_types::wide(sub);
+    let out = nt_types::wide(out);
     if out == 0 {
         return e::INVALID_PARAMETER;
     }
@@ -511,7 +515,7 @@ pub extern "system" fn RegOpenKeyExW(hkey: u64, sub: u64, options: u32, sam: u32
         // The predefined value itself (r3 `same=1`), once it can be opened.
         return match key(hkey) {
             Ok(_) => {
-                write_u64(out, hkey);
+                write_ptr(out, hkey);
                 e::SUCCESS
             }
             Err(x) => x,
@@ -523,11 +527,11 @@ pub extern "system" fn RegOpenKeyExW(hkey: u64, sub: u64, options: u32, sam: u32
     let r = key(hkey).and_then(|k| open_sub(k, (sub, n), sam, options & ko::OPEN_VALID).map_err(st));
     match r {
         Ok(h) => {
-            write_u64(out, h);
+            write_ptr(out, h);
             e::SUCCESS
         }
         Err(x) => {
-            write_u64(out, 0);
+            write_ptr(out, 0);
             x
         }
     }
@@ -624,16 +628,22 @@ pub fn create(k: Key, sub: (u64, usize), class: u64, options: u32, sam: u32, sa:
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RegCreateKeyExW(
-    hkey: u64,
-    sub: u64,
+    hkey: SPtr,
+    sub: Ptr,
     reserved: u32,
-    class: u64,
+    class: Ptr,
     options: u32,
     sam: u32,
-    sa: u64,
-    out: u64,
-    disposition: u64,
+    sa: Ptr,
+    out: Ptr,
+    disposition: Ptr,
 ) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sub = nt_types::wide(sub);
+    let class = nt_types::wide(class);
+    let sa = nt_types::wide(sa);
+    let out = nt_types::wide(out);
+    let disposition = nt_types::wide(disposition);
     if out == 0 || sub == 0 {
         return e::BADKEY;
     }
@@ -647,7 +657,7 @@ pub extern "system" fn RegCreateKeyExW(
     let r = key(hkey).and_then(|k| create(k, (sub, n), class, options, sam, sa));
     match r {
         Ok((h, d)) => {
-            write_u64(out, h);
+            write_ptr(out, h);
             if disposition != 0 {
                 write_u32(disposition, d);
             }
@@ -659,7 +669,8 @@ pub extern "system" fn RegCreateKeyExW(
 
 /// `LSTATUS RegCloseKey(HKEY hKey)`: a predefined key stays open (D307).
 #[unsafe(no_mangle)]
-pub extern "system" fn RegCloseKey(hkey: u64) -> u32 {
+pub extern "system" fn RegCloseKey(hkey: SPtr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
     if predefined(hkey).is_some() {
         return e::SUCCESS;
     }
@@ -672,7 +683,9 @@ pub extern "system" fn RegCloseKey(hkey: u64) -> u32 {
 /// `LSTATUS RegOverridePredefKey(HKEY hKey, HKEY hNewHKey)`: maps a
 /// predefined key for this process; NULL restores it (D307).
 #[unsafe(no_mangle)]
-pub extern "system" fn RegOverridePredefKey(hkey: u64, new: u64) -> u32 {
+pub extern "system" fn RegOverridePredefKey(hkey: SPtr, new: SPtr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let new = nt_types::wide_s(new);
     let Some(i) = predefined(hkey).filter(|&i| i <= 5 && i != 4) else { return e::INVALID_HANDLE };
     let mut dup = 0u64;
     if new != 0 {
@@ -701,14 +714,17 @@ pub extern "system" fn RegDisablePredefinedCacheEx() -> u32 {
 
 /// `LSTATUS RegOpenCurrentUser(REGSAM samDesired, PHKEY phkResult)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegOpenCurrentUser(sam: u32, out: u64) -> u32 {
+pub extern "system" fn RegOpenCurrentUser(sam: u32, out: Ptr) -> u32 {
+    let out = nt_types::wide(out);
     open_user(false, sam, out)
 }
 
 /// `LSTATUS RegOpenUserClassesRoot(HANDLE hToken, DWORD dwOptions, REGSAM samDesired,
 /// PHKEY phkResult)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegOpenUserClassesRoot(_token: u64, options: u32, sam: u32, out: u64) -> u32 {
+pub extern "system" fn RegOpenUserClassesRoot(_token: SPtr, options: u32, sam: u32, out: Ptr) -> u32 {
+    let _token = nt_types::wide_s(_token);
+    let out = nt_types::wide(out);
     if options != 0 {
         return e::INVALID_PARAMETER;
     }
@@ -722,7 +738,7 @@ fn open_user(classes: bool, sam: u32, out: u64) -> u32 {
     let Some(p) = user_path(classes) else { return e::FILE_NOT_FOUND };
     match open_abs(&p, sam) {
         Ok(h) => {
-            write_u64(out, h);
+            write_ptr(out, h);
             e::SUCCESS
         }
         Err(s) => st(s),
@@ -734,7 +750,9 @@ fn open_user(classes: bool, sam: u32, out: u64) -> u32 {
 
 /// `LSTATUS RegDeleteKeyExW(HKEY hKey, LPCWSTR lpSubKey, REGSAM samDesired, DWORD Reserved)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegDeleteKeyExW(hkey: u64, sub: u64, sam: u32, reserved: u32) -> u32 {
+pub extern "system" fn RegDeleteKeyExW(hkey: SPtr, sub: Ptr, sam: u32, reserved: u32) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sub = nt_types::wide(sub);
     if sub == 0 || reserved != 0 {
         return e::INVALID_PARAMETER;
     }
@@ -769,7 +787,9 @@ fn delete_value(k: Key, name: u64) -> u32 {
 
 /// `LSTATUS RegDeleteValueW(HKEY hKey, LPCWSTR lpValueName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegDeleteValueW(hkey: u64, name: u64) -> u32 {
+pub extern "system" fn RegDeleteValueW(hkey: SPtr, name: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let name = nt_types::wide(name);
     match key(hkey) {
         Ok(k) => delete_value(k, name),
         Err(x) => x,
@@ -778,7 +798,10 @@ pub extern "system" fn RegDeleteValueW(hkey: u64, name: u64) -> u32 {
 
 /// `LSTATUS RegDeleteKeyValueW(HKEY hKey, LPCWSTR lpSubKey, LPCWSTR lpValueName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegDeleteKeyValueW(hkey: u64, sub: u64, name: u64) -> u32 {
+pub extern "system" fn RegDeleteKeyValueW(hkey: SPtr, sub: Ptr, name: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sub = nt_types::wide(sub);
+    let name = nt_types::wide(name);
     match open_opt(hkey, sub, ka::SET_VALUE) {
         Ok(o) => delete_value(o.k, name),
         Err(x) => x,
@@ -827,7 +850,9 @@ fn clear(h: u64) -> u32 {
 /// `LSTATUS RegDeleteTreeW(HKEY hKey, LPCWSTR lpSubKey)`: the subkey and
 /// everything below it; with no subkey, the key's subkeys and values.
 #[unsafe(no_mangle)]
-pub extern "system" fn RegDeleteTreeW(hkey: u64, sub: u64) -> u32 {
+pub extern "system" fn RegDeleteTreeW(hkey: SPtr, sub: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sub = nt_types::wide(sub);
     let n = wlen(sub);
     let o = match open_opt(hkey, sub, ka::ALL) {
         Ok(o) => o,
@@ -846,7 +871,10 @@ pub extern "system" fn RegDeleteTreeW(hkey: u64, sub: u64) -> u32 {
 /// `LSTATUS RegSetValueExW(HKEY hKey, LPCWSTR lpValueName, DWORD Reserved, DWORD dwType,
 /// const BYTE *lpData, DWORD cbData)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegSetValueExW(hkey: u64, name: u64, reserved: u32, t: u32, data: u64, size: u32) -> u32 {
+pub extern "system" fn RegSetValueExW(hkey: SPtr, name: Ptr, reserved: u32, t: u32, data: Ptr, size: u32) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let name = nt_types::wide(name);
+    let data = nt_types::wide(data);
     if reserved != 0 {
         return e::INVALID_PARAMETER;
     }
@@ -867,7 +895,11 @@ pub fn set_value(h: u64, name: u64, t: u32, data: u64, size: u32) -> u32 {
 /// `LSTATUS RegSetKeyValueW(HKEY hKey, LPCWSTR lpSubKey, LPCWSTR lpValueName, DWORD dwType,
 /// LPCVOID lpData, DWORD cbData)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegSetKeyValueW(hkey: u64, sub: u64, name: u64, t: u32, data: u64, size: u32) -> u32 {
+pub extern "system" fn RegSetKeyValueW(hkey: SPtr, sub: Ptr, name: Ptr, t: u32, data: Ptr, size: u32) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sub = nt_types::wide(sub);
+    let name = nt_types::wide(name);
+    let data = nt_types::wide(data);
     if data == 0 && size != 0 {
         return e::NOACCESS;
     }
@@ -906,7 +938,13 @@ pub fn read_value(k: Key, name: u64) -> Result<(u32, Buf, usize, usize), u32> {
 /// LPDWORD lpType, LPBYTE lpData, LPDWORD lpcbData)`: `ERROR_MORE_DATA` copies
 /// nothing and stores the size needed (r3).
 #[unsafe(no_mangle)]
-pub extern "system" fn RegQueryValueExW(hkey: u64, name: u64, reserved: u64, t: u64, data: u64, size: u64) -> u32 {
+pub extern "system" fn RegQueryValueExW(hkey: SPtr, name: Ptr, reserved: Ptr, t: Ptr, data: Ptr, size: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let name = nt_types::wide(name);
+    let reserved = nt_types::wide(reserved);
+    let t = nt_types::wide(t);
+    let data = nt_types::wide(data);
+    let size = nt_types::wide(size);
     if reserved != 0 || (data != 0 && size == 0) {
         return e::INVALID_PARAMETER;
     }
@@ -993,7 +1031,13 @@ fn type_ok(rt: u32, t: u32) -> bool {
 /// LPDWORD pdwType, PVOID pvData, LPDWORD pcbData)`, as r3 measured it (D307).
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub extern "system" fn RegGetValueW(hkey: u64, sub: u64, name: u64, flags: u32, t: u64, data: u64, size: u64) -> u32 {
+pub extern "system" fn RegGetValueW(hkey: SPtr, sub: Ptr, name: Ptr, flags: u32, t: Ptr, data: Ptr, size: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sub = nt_types::wide(sub);
+    let name = nt_types::wide(name);
+    let t = nt_types::wide(t);
+    let data = nt_types::wide(data);
+    let size = nt_types::wide(size);
     let rt = flags & rrf::RT_ANY;
     if rt == 0 || (data != 0 && size == 0) {
         return e::INVALID_PARAMETER;
@@ -1036,7 +1080,7 @@ fn get_value(hkey: u64, sub: u64, name: u64, flags: u32, t: u64, data: u64, size
         let mut src = Buf::new();
         src.push(raw, n & !1);
         src.push_u16(0);
-        let need = 2 * crate::env::ExpandEnvironmentStringsW(src.p(), 0, 0) as usize;
+        let need = 2 * crate::env::ExpandEnvironmentStringsW(nt_types::narrow(src.p()), 0, 0) as usize;
         let report = n.max(need);
         if t != 0 {
             write_u32(t, ty::SZ);
@@ -1049,7 +1093,7 @@ fn get_value(hkey: u64, sub: u64, name: u64, flags: u32, t: u64, data: u64, size
             if need > cap {
                 return e::MORE_DATA;
             }
-            crate::env::ExpandEnvironmentStringsW(src.p(), data, (cap / 2) as u32);
+            crate::env::ExpandEnvironmentStringsW(nt_types::narrow(src.p()), nt_types::narrow(data), (cap / 2) as u32);
         }
         return if type_ok(rt, ty::SZ) { e::SUCCESS } else { e::UNSUPPORTED_TYPE };
     }
@@ -1083,7 +1127,11 @@ fn get_value(hkey: u64, sub: u64, name: u64, flags: u32, t: u64, data: u64, size
 /// LPWSTR lpValueBuf, LPDWORD ldwTotsize)`: `NtQueryMultipleValueKey`'s
 /// packing (D305); a NULL buffer is `ERROR_NOACCESS` (D307).
 #[unsafe(no_mangle)]
-pub extern "system" fn RegQueryMultipleValuesW(hkey: u64, list: u64, count: u32, buffer: u64, total: u64) -> u32 {
+pub extern "system" fn RegQueryMultipleValuesW(hkey: SPtr, list: Ptr, count: u32, buffer: Ptr, total: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let list = nt_types::wide(list);
+    let buffer = nt_types::wide(buffer);
+    let total = nt_types::wide(total);
     if total == 0 {
         return e::INVALID_PARAMETER;
     }
@@ -1104,8 +1152,8 @@ pub extern "system" fn RegQueryMultipleValuesW(hkey: u64, list: u64, count: u32,
     let strings = entries.add(n).cast::<UnicodeString>();
     for i in 0..n {
         let name = field!(list.add(i), ValentW.valuename).read();
-        strings.add(i).write(base::unicode_string(name));
-        field!(entries.add(i), KeyValueEntry.value_name).write(strings.add(i).addr());
+        strings.add(i).write(base::unicode_string(nt_types::wide(name)));
+        field!(entries.add(i), KeyValueEntry.value_name).write(nt_types::narrow(strings.add(i).addr()));
     }
     tab.len = tab.cap;
     let mut length = read_u32(total);
@@ -1124,7 +1172,7 @@ pub extern "system" fn RegQueryMultipleValuesW(hkey: u64, list: u64, count: u32,
         let entry = entries.add(i).read();
         let v = list.add(i);
         field!(v, ValentW.valuelen).write(entry.data_length);
-        field!(v, ValentW.valueptr).write(buffer + entry.data_offset as u64);
+        field!(v, ValentW.valueptr).write(nt_types::narrow(buffer + entry.data_offset as u64));
         field!(v, ValentW.type_).write(entry.type_);
     }
     e::SUCCESS
@@ -1285,15 +1333,22 @@ fn put_name(src: u64, n: usize, dst: u64, cch: u64) -> bool {
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RegEnumKeyExW(
-    hkey: u64,
+    hkey: SPtr,
     index: u32,
-    name: u64,
-    cch: u64,
-    reserved: u64,
-    class: u64,
-    cch_class: u64,
-    time: u64,
+    name: Ptr,
+    cch: Ptr,
+    reserved: Ptr,
+    class: Ptr,
+    cch_class: Ptr,
+    time: Ptr,
 ) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let name = nt_types::wide(name);
+    let cch = nt_types::wide(cch);
+    let reserved = nt_types::wide(reserved);
+    let class = nt_types::wide(class);
+    let cch_class = nt_types::wide(cch_class);
+    let time = nt_types::wide(time);
     if name == 0 || cch == 0 || reserved != 0 || (class != 0 && cch_class == 0) {
         return e::INVALID_PARAMETER;
     }
@@ -1334,15 +1389,22 @@ pub extern "system" fn RegEnumKeyExW(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RegEnumValueW(
-    hkey: u64,
+    hkey: SPtr,
     index: u32,
-    name: u64,
-    cch: u64,
-    reserved: u64,
-    t: u64,
-    data: u64,
-    size: u64,
+    name: Ptr,
+    cch: Ptr,
+    reserved: Ptr,
+    t: Ptr,
+    data: Ptr,
+    size: Ptr,
 ) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let name = nt_types::wide(name);
+    let cch = nt_types::wide(cch);
+    let reserved = nt_types::wide(reserved);
+    let t = nt_types::wide(t);
+    let data = nt_types::wide(data);
+    let size = nt_types::wide(size);
     if name == 0 || cch == 0 || reserved != 0 || (data != 0 && size == 0) {
         return e::INVALID_PARAMETER;
     }
@@ -1447,19 +1509,31 @@ pub fn query_info(hkey: u64) -> Result<KeyInfo, u32> {
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RegQueryInfoKeyW(
-    hkey: u64,
-    class: u64,
-    cch_class: u64,
-    reserved: u64,
-    subkeys: u64,
-    max_sub: u64,
-    max_class: u64,
-    values: u64,
-    max_name: u64,
-    max_data: u64,
-    sd: u64,
-    time: u64,
+    hkey: SPtr,
+    class: Ptr,
+    cch_class: Ptr,
+    reserved: Ptr,
+    subkeys: Ptr,
+    max_sub: Ptr,
+    max_class: Ptr,
+    values: Ptr,
+    max_name: Ptr,
+    max_data: Ptr,
+    sd: Ptr,
+    time: Ptr,
 ) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let class = nt_types::wide(class);
+    let cch_class = nt_types::wide(cch_class);
+    let reserved = nt_types::wide(reserved);
+    let subkeys = nt_types::wide(subkeys);
+    let max_sub = nt_types::wide(max_sub);
+    let max_class = nt_types::wide(max_class);
+    let values = nt_types::wide(values);
+    let max_name = nt_types::wide(max_name);
+    let max_data = nt_types::wide(max_data);
+    let sd = nt_types::wide(sd);
+    let time = nt_types::wide(time);
     if reserved != 0 || (class != 0 && cch_class == 0) {
         return e::INVALID_PARAMETER;
     }
@@ -1495,7 +1569,8 @@ pub extern "system" fn RegQueryInfoKeyW(
 
 /// `LSTATUS RegFlushKey(HKEY hKey)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegFlushKey(hkey: u64) -> u32 {
+pub extern "system" fn RegFlushKey(hkey: SPtr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
     match handle(hkey) {
         Ok(h) => st(imports::NtFlushKey(h)),
         Err(x) => x,
@@ -1555,7 +1630,10 @@ fn copy_tree(src: u64, dst: u64) -> u32 {
 
 /// `LSTATUS RegCopyTreeW(HKEY hKeySrc, LPCWSTR lpSubKey, HKEY hKeyDest)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegCopyTreeW(src: u64, sub: u64, dst: u64) -> u32 {
+pub extern "system" fn RegCopyTreeW(src: SPtr, sub: Ptr, dst: SPtr) -> u32 {
+    let src = nt_types::wide_s(src);
+    let sub = nt_types::wide(sub);
+    let dst = nt_types::wide_s(dst);
     let d = match key(dst) {
         Ok(k) => k,
         Err(x) => return x,
@@ -1577,12 +1655,14 @@ static NOTIFY_IOSB: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 /// HANDLE hEvent, BOOL fAsynchronous)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RegNotifyChangeKeyValue(
-    hkey: u64,
+    hkey: SPtr,
     tree: u32,
     filter: u32,
-    event: u64,
+    event: SPtr,
     asynchronous: u32,
 ) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let event = nt_types::wide_s(event);
     if asynchronous != 0 && event == 0 {
         return e::INVALID_PARAMETER;
     }
@@ -1601,7 +1681,10 @@ pub extern "system" fn RegNotifyChangeKeyValue(
 /// `LSTATUS RegGetKeySecurity(HKEY hKey, SECURITY_INFORMATION SecurityInformation,
 /// PSECURITY_DESCRIPTOR pSecurityDescriptor, LPDWORD lpcbSecurityDescriptor)` (D307)
 #[unsafe(no_mangle)]
-pub extern "system" fn RegGetKeySecurity(hkey: u64, info: u32, sd: u64, size: u64) -> u32 {
+pub extern "system" fn RegGetKeySecurity(hkey: SPtr, info: u32, sd: Ptr, size: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sd = nt_types::wide(sd);
+    let size = nt_types::wide(size);
     if size == 0 {
         return e::NOACCESS;
     }
@@ -1617,7 +1700,9 @@ pub extern "system" fn RegGetKeySecurity(hkey: u64, info: u32, sd: u64, size: u6
 /// `LSTATUS RegSetKeySecurity(HKEY hKey, SECURITY_INFORMATION SecurityInformation,
 /// PSECURITY_DESCRIPTOR pSecurityDescriptor)` (D307)
 #[unsafe(no_mangle)]
-pub extern "system" fn RegSetKeySecurity(hkey: u64, info: u32, sd: u64) -> u32 {
+pub extern "system" fn RegSetKeySecurity(hkey: SPtr, info: u32, sd: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sd = nt_types::wide(sd);
     if sd == 0 {
         return e::INVALID_PARAMETER;
     }
@@ -1639,7 +1724,10 @@ fn file_oa(p: &mut NtPath) -> ObjectAttributes {
 /// `LSTATUS RegLoadKeyW(HKEY hKey, LPCWSTR lpSubKey, LPCWSTR lpFile)`: the
 /// hive mounted at `hKey\lpSubKey` (directly below MACHINE or USER, r6).
 #[unsafe(no_mangle)]
-pub extern "system" fn RegLoadKeyW(hkey: u64, sub: u64, file: u64) -> u32 {
+pub extern "system" fn RegLoadKeyW(hkey: SPtr, sub: Ptr, file: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sub = nt_types::wide(sub);
+    let file = nt_types::wide(file);
     if sub == 0 || file == 0 {
         return e::INVALID_PARAMETER;
     }
@@ -1669,7 +1757,9 @@ static APP_HIVES: AtomicU32 = AtomicU32::new(0);
 /// `LSTATUS RegLoadAppKeyW(LPCWSTR lpFile, PHKEY phkResult, REGSAM samDesired,
 /// DWORD dwOptions, DWORD Reserved)`: mounted at `\REGISTRY\A\{GUID}` (r4).
 #[unsafe(no_mangle)]
-pub extern "system" fn RegLoadAppKeyW(file: u64, out: u64, sam: u32, options: u32, reserved: u32) -> u32 {
+pub extern "system" fn RegLoadAppKeyW(file: Ptr, out: Ptr, sam: u32, options: u32, reserved: u32) -> u32 {
+    let file = nt_types::wide(file);
+    let out = nt_types::wide(out);
     if file == 0 || out == 0 || reserved != 0 {
         return e::INVALID_PARAMETER;
     }
@@ -1702,7 +1792,7 @@ pub extern "system" fn RegLoadAppKeyW(file: u64, out: u64, sam: u32, options: u3
     if s != 0 {
         return st(s);
     }
-    write_u64(out, h);
+    write_ptr(out, h);
     e::SUCCESS
 }
 
@@ -1732,7 +1822,9 @@ fn hive_file(file: u64, write: bool) -> Result<u64, u32> {
 
 /// `LSTATUS RegRestoreKeyW(HKEY hKey, LPCWSTR lpFile, DWORD dwFlags)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegRestoreKeyW(hkey: u64, file: u64, flags: u32) -> u32 {
+pub extern "system" fn RegRestoreKeyW(hkey: SPtr, file: Ptr, flags: u32) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let file = nt_types::wide(file);
     let k = match key(hkey) {
         Ok(k) => k,
         Err(x) => return x,
@@ -1752,7 +1844,10 @@ pub extern "system" fn RegRestoreKeyW(hkey: u64, file: u64, flags: u32) -> u32 {
 /// `REG_LATEST_FORMAT` (2), the latter optionally with `REG_NO_COMPRESSION`
 /// (4); an existing file is `ERROR_ALREADY_EXISTS` (r4).
 #[unsafe(no_mangle)]
-pub extern "system" fn RegSaveKeyExW(hkey: u64, file: u64, _sa: u64, flags: u32) -> u32 {
+pub extern "system" fn RegSaveKeyExW(hkey: SPtr, file: Ptr, _sa: Ptr, flags: u32) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let file = nt_types::wide(file);
+    let _sa = nt_types::wide(_sa);
     let format = match flags {
         1 => Some(1),
         2 | 6 => Some(2),

@@ -5,25 +5,41 @@
 //! The vectored handlers are forwarders to ntdll (`exports.def`), as on
 //! Windows.
 
+#[cfg(not(target_arch = "x86"))]
 use core::mem::offset_of;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of, read_u32, write_u32, write_u64};
-use nt_types::abi::{Context, ExceptionRecord, XmmSaveArea32, disposition as disp};
+use guest_common::ptr::{self, GuestPtr, addr_of};
+#[cfg(not(target_arch = "x86"))]
+use guest_common::ptr::{read_u32, write_u32, write_u64};
+use nt_types::abi::{ExceptionRecord, disposition as disp};
+// x64 contexts only: x86 has no xstate yet (D1113).
+#[cfg(not(target_arch = "x86"))]
+use nt_types::abi::{Context, XmmSaveArea32};
 use nt_types::{Handle, NtStatus};
 
+#[cfg(not(target_arch = "x86"))]
 use crate::base::{self, FALSE, TRUE, err};
 use crate::imports;
+use nt_types::Ptr;
+#[cfg(not(target_arch = "x86"))]
+use nt_types::SPtr;
 
 /// Where a `CONTEXT`'s `FltSave` starts, and its `Xmm0` (0x100 and 0x1A0).
+#[cfg(not(target_arch = "x86"))]
 const FLT_SAVE: usize = offset_of!(Context, flt_save);
+#[cfg(not(target_arch = "x86"))]
 const XMM0: usize = FLT_SAVE + offset_of!(XmmSaveArea32, xmm_registers);
+#[cfg(not(target_arch = "x86"))]
 const _: () = assert!(FLT_SAVE == 0x100 && XMM0 == 0x1A0);
 
 /// `XSTATE_LEGACY_FLOATING_POINT`, `XSTATE_LEGACY_SSE` and their mask.
+#[cfg(not(target_arch = "x86"))]
 const XSTATE_LEGACY_FLOATING_POINT: u32 = 0;
+#[cfg(not(target_arch = "x86"))]
 const XSTATE_LEGACY_SSE: u32 = 1;
+#[cfg(not(target_arch = "x86"))]
 const XSTATE_MASK_LEGACY: u64 = 3;
 
 // `void DebugBreak(void)` (D798 item 3): a breakpoint exception in the
@@ -33,7 +49,7 @@ const XSTATE_MASK_LEGACY: u64 = 3;
 // unhandled-exception path (D79). A leaf in assembly: no stack use, so its
 // unwind entry has an empty prologue. The label is `kb_DebugBreak`,
 // exported as `DebugBreak = kb_DebugBreak` (a label is not a Rust export).
-#[cfg(windows)]
+#[cfg(all(windows, not(target_arch = "x86")))]
 core::arch::global_asm!(
     ".text",
     ".globl kb_DebugBreak",
@@ -45,12 +61,25 @@ core::arch::global_asm!(
     "ret",
     ".seh_endproc",
 );
+// The same leaf on x86 (D1113), where `DebugBreak` is `stdcall` with no
+// arguments: both spellings of the label, as the linker may look for either.
+#[cfg(all(windows, target_arch = "x86"))]
+core::arch::global_asm!(
+    ".text",
+    ".globl _kb_DebugBreak",
+    ".globl _kb_DebugBreak@0",
+    "_kb_DebugBreak:",
+    "_kb_DebugBreak@0:",
+    "int3",
+    "ret",
+);
 
 /// `VOID RaiseException(DWORD dwExceptionCode, DWORD dwExceptionFlags, DWORD nNumberOfArguments,
 /// const ULONG_PTR *lpArguments)`: at most 15 arguments; of the flags only
 /// `EXCEPTION_NONCONTINUABLE` stays.
 #[unsafe(no_mangle)]
-pub extern "system" fn RaiseException(code: u32, flags: u32, count: u32, args: u64) {
+pub extern "system" fn RaiseException(code: u32, flags: u32, count: u32, args: Ptr) {
+    let args = nt_types::wide(args);
     let mut r = ExceptionRecord {
         exception_code: code,
         exception_flags: flags & ExceptionRecord::NONCONTINUABLE,
@@ -60,7 +89,7 @@ pub extern "system" fn RaiseException(code: u32, flags: u32, count: u32, args: u
         let n = (count as usize).min(ExceptionRecord::MAXIMUM_PARAMETERS);
         r.number_parameters = n as u32;
         for (i, v) in r.exception_information[..n].iter_mut().enumerate() {
-            *v = GuestPtr::<u64>::new(args).add(i).read();
+            *v = GuestPtr::<nt_types::Ptr>::new(args).add(i).read();
         }
     }
     imports::RtlRaiseException(addr_of(&mut r));
@@ -72,7 +101,8 @@ static TOP_FILTER: AtomicU64 = AtomicU64::new(0);
 /// `LPTOP_LEVEL_EXCEPTION_FILTER SetUnhandledExceptionFilter(LPTOP_LEVEL_EXCEPTION_FILTER lpTopLevelExceptionFilter)`:
 /// returns the previous filter.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetUnhandledExceptionFilter(filter: u64) -> u64 {
+pub extern "system" fn SetUnhandledExceptionFilter(filter: Ptr) -> u64 {
+    let filter = nt_types::wide(filter);
     let old = TOP_FILTER.swap(imports::RtlEncodePointer(filter), Ordering::AcqRel);
     if old == 0 { 0 } else { imports::RtlDecodePointer(old) }
 }
@@ -85,7 +115,8 @@ pub extern "system" fn SetUnhandledExceptionFilter(filter: u64) -> u64 {
 /// which ends the process. Under `MINWINE_EXIT_STACK=1`, ntdll first logs
 /// the exception's record, registers and call stack (D854).
 #[unsafe(no_mangle)]
-pub extern "system" fn UnhandledExceptionFilter(pointers: u64) -> i32 {
+pub extern "system" fn UnhandledExceptionFilter(pointers: Ptr) -> i32 {
+    let pointers = nt_types::wide(pointers);
     imports::minwine_report_unhandled(pointers);
     let encoded = TOP_FILTER.load(Ordering::Acquire);
     let filter = if encoded == 0 { 0 } else { imports::RtlDecodePointer(encoded) };
@@ -102,7 +133,7 @@ pub extern "system" fn UnhandledExceptionFilter(pointers: u64) -> i32 {
 /// kernelbase's process attach: `UnhandledExceptionFilter` becomes ntdll's
 /// unhandled-exception filter (D79).
 pub(crate) fn install_unhandled_filter() {
-    let filter: extern "system" fn(u64) -> i32 = UnhandledExceptionFilter;
+    let filter: extern "system" fn(Ptr) -> i32 = UnhandledExceptionFilter;
     imports::RtlSetUnhandledExceptionFilter(filter as usize as u64);
 }
 
@@ -110,7 +141,9 @@ pub(crate) fn install_unhandled_filter() {
 /// no handler runs; the process ends with the exception's code, or
 /// `STATUS_FAIL_FAST_EXCEPTION` without a record.
 #[unsafe(no_mangle)]
-pub extern "system" fn RaiseFailFastException(record: u64, _context: u64, _flags: u32) {
+pub extern "system" fn RaiseFailFastException(record: Ptr, _context: Ptr, _flags: u32) {
+    let record = nt_types::wide(record);
+    let _context = nt_types::wide(_context);
     let code = if record == 0 {
         NtStatus::FAIL_FAST_EXCEPTION.to_raw()
     } else {
@@ -124,14 +157,20 @@ pub extern "system" fn RaiseFailFastException(record: u64, _context: u64, _flags
 
 /// `BOOL GetThreadContext(HANDLE hThread, LPCONTEXT lpContext)`: the calling
 /// thread's only (D78).
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
-pub extern "system" fn GetThreadContext(thread: u64, context: u64) -> u32 {
+pub extern "system" fn GetThreadContext(thread: SPtr, context: Ptr) -> u32 {
+    let thread = nt_types::wide_s(thread);
+    let context = nt_types::wide(context);
     base::bool_of(imports::NtGetContextThread(thread, context))
 }
 
 /// `BOOL SetThreadContext(HANDLE hThread, const CONTEXT *lpContext)`
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
-pub extern "system" fn SetThreadContext(thread: u64, context: u64) -> u32 {
+pub extern "system" fn SetThreadContext(thread: SPtr, context: Ptr) -> u32 {
+    let thread = nt_types::wide_s(thread);
+    let context = nt_types::wide(context);
     base::bool_of(imports::NtSetContextThread(thread, context))
 }
 
@@ -140,8 +179,12 @@ pub extern "system" fn SetThreadContext(thread: u64, context: u64) -> u32 {
 /// `BOOL InitializeContext2(PVOID Buffer, DWORD ContextFlags, PCONTEXT *Context, PDWORD ContextLength,
 /// ULONG64 XStateCompactionMask)`: without a buffer, or with one too small,
 /// `ERROR_INSUFFICIENT_BUFFER` and the length needed.
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
-pub extern "system" fn InitializeContext2(buffer: u64, flags: u32, context: u64, length: u64, mask: u64) -> u32 {
+pub extern "system" fn InitializeContext2(buffer: Ptr, flags: u32, context: Ptr, length: Ptr, mask: u64) -> u32 {
+    let buffer = nt_types::wide(buffer);
+    let context = nt_types::wide(context);
+    let length = nt_types::wide(length);
     let mut need = 0u32;
     let s = imports::RtlGetExtendedContextLength2(flags, addr_of(&mut need), mask);
     if !NtStatus(s).is_success() {
@@ -162,18 +205,26 @@ pub extern "system" fn InitializeContext2(buffer: u64, flags: u32, context: u64,
 }
 
 /// `BOOL InitializeContext(PVOID Buffer, DWORD ContextFlags, PCONTEXT *Context, PDWORD ContextLength)`
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
-pub extern "system" fn InitializeContext(buffer: u64, flags: u32, context: u64, length: u64) -> u32 {
+pub extern "system" fn InitializeContext(buffer: Ptr, flags: u32, context: Ptr, length: Ptr) -> u32 {
+    let buffer = nt_types::wide(buffer);
+    let context = nt_types::wide(context);
+    let length = nt_types::wide(length);
     InitializeContext2(buffer, flags, context, length, u64::MAX)
 }
 
 /// `BOOL CopyContext(PCONTEXT Destination, DWORD ContextFlags, PCONTEXT Source)`
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
-pub extern "system" fn CopyContext(dst: u64, flags: u32, src: u64) -> u32 {
+pub extern "system" fn CopyContext(dst: Ptr, flags: u32, src: Ptr) -> u32 {
+    let dst = nt_types::wide(dst);
+    let src = nt_types::wide(src);
     base::bool_of(imports::RtlCopyContext(dst, flags, src))
 }
 
 /// `DWORD64 GetEnabledXStateFeatures(void)`: x87 and SSE (D83).
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn GetEnabledXStateFeatures() -> u64 {
     imports::RtlGetEnabledExtendedFeatures(u64::MAX)
@@ -181,24 +232,30 @@ pub extern "system" fn GetEnabledXStateFeatures() -> u64 {
 
 /// `DWORD64 GetThreadEnabledXStateFeatures(void)`: every thread has the
 /// process's features.
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn GetThreadEnabledXStateFeatures() -> u64 {
     GetEnabledXStateFeatures()
 }
 
 /// The `ContextFlags` of the program's `CONTEXT` at `context`.
+#[cfg(not(target_arch = "x86"))]
 fn flags_of(context: u64) -> GuestPtr<u32> {
     field!(GuestPtr::<Context>::new(context), Context.context_flags)
 }
 
+#[cfg(not(target_arch = "x86"))]
 fn context_flags(context: u64) -> u32 {
     flags_of(context).read()
 }
 
 /// `BOOL GetXStateFeaturesMask(PCONTEXT Context, PDWORD64 FeatureMask)`: the
 /// legacy features if the context has its floating-point state.
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
-pub extern "system" fn GetXStateFeaturesMask(context: u64, mask: u64) -> u32 {
+pub extern "system" fn GetXStateFeaturesMask(context: Ptr, mask: Ptr) -> u32 {
+    let context = nt_types::wide(context);
+    let mask = nt_types::wide(mask);
     let flags = context_flags(context);
     if flags & Context::AMD64 == 0 {
         return FALSE;
@@ -210,8 +267,10 @@ pub extern "system" fn GetXStateFeaturesMask(context: u64, mask: u64) -> u32 {
 /// `BOOL SetXStateFeaturesMask(PCONTEXT Context, DWORD64 FeatureMask)`: a
 /// legacy feature selects the floating-point state; any other needs AVX
 /// state, which no context has here (D83).
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
-pub extern "system" fn SetXStateFeaturesMask(context: u64, mask: u64) -> u32 {
+pub extern "system" fn SetXStateFeaturesMask(context: Ptr, mask: u64) -> u32 {
+    let context = nt_types::wide(context);
     let flags = context_flags(context);
     if flags & Context::AMD64 == 0 {
         return FALSE;
@@ -225,8 +284,11 @@ pub extern "system" fn SetXStateFeaturesMask(context: u64, mask: u64) -> u32 {
 /// `PVOID LocateXStateFeature(PCONTEXT Context, DWORD FeatureId, PDWORD Length)`:
 /// the x87 state is the start of `FltSave`, the SSE state its XMM
 /// registers; no other feature exists here.
+#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
-pub extern "system" fn LocateXStateFeature(context: u64, id: u32, length: u64) -> u64 {
+pub extern "system" fn LocateXStateFeature(context: Ptr, id: u32, length: Ptr) -> u64 {
+    let context = nt_types::wide(context);
+    let length = nt_types::wide(length);
     if context_flags(context) & Context::AMD64 == 0 {
         return 0;
     }

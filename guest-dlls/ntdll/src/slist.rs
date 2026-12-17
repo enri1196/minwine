@@ -11,6 +11,7 @@ use guest_common::field;
 use nt_types::abi::SlistHeader;
 
 use crate::ptr::{self, GuestPtr, cas_u128};
+use nt_types::Ptr;
 
 const DEPTH_MASK: u64 = 0xFFFF;
 const SEQUENCE_ONE: u64 = 1 << 16;
@@ -40,7 +41,8 @@ fn next_lo(lo: u64, delta: i64) -> u64 {
 
 /// `VOID RtlInitializeSListHead(PSLIST_HEADER ListHead)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInitializeSListHead(head: u64) {
+pub extern "system" fn RtlInitializeSListHead(head: Ptr) {
+    let head = nt_types::wide(head);
     let (lo, hi) = words(head);
     ptr::store_u64(lo, 0);
     ptr::store_u64(hi, 0);
@@ -48,13 +50,15 @@ pub extern "system" fn RtlInitializeSListHead(head: u64) {
 
 /// `PSLIST_ENTRY RtlFirstEntrySList(const SLIST_HEADER *ListHead)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlFirstEntrySList(head: u64) -> u64 {
+pub extern "system" fn RtlFirstEntrySList(head: Ptr) -> u64 {
+    let head = nt_types::wide(head);
     first(ptr::load_u64(words(head).1))
 }
 
 /// `USHORT RtlQueryDepthSList(PSLIST_HEADER ListHead)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlQueryDepthSList(head: u64) -> u16 {
+pub extern "system" fn RtlQueryDepthSList(head: Ptr) -> u16 {
+    let head = nt_types::wide(head);
     (ptr::load_u64(words(head).0) & DEPTH_MASK) as u16
 }
 
@@ -74,14 +78,19 @@ fn push_list(head: u64, list: u64, last: u64, count: u64) -> u64 {
 /// `PSLIST_ENTRY RtlInterlockedPushEntrySList(PSLIST_HEADER ListHead, PSLIST_ENTRY ListEntry)`:
 /// the previous first entry.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInterlockedPushEntrySList(head: u64, entry: u64) -> u64 {
+pub extern "system" fn RtlInterlockedPushEntrySList(head: Ptr, entry: Ptr) -> u64 {
+    let head = nt_types::wide(head);
+    let entry = nt_types::wide(entry);
     push_list(head, entry, entry, 1)
 }
 
 /// `PSLIST_ENTRY RtlInterlockedPushListSListEx(PSLIST_HEADER ListHead, PSLIST_ENTRY List,
 /// PSLIST_ENTRY ListEnd, ULONG Count)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInterlockedPushListSListEx(head: u64, list: u64, last: u64, count: u32) -> u64 {
+pub extern "system" fn RtlInterlockedPushListSListEx(head: Ptr, list: Ptr, last: Ptr, count: u32) -> u64 {
+    let head = nt_types::wide(head);
+    let list = nt_types::wide(list);
+    let last = nt_types::wide(last);
     push_list(head, list, last, count as u64)
 }
 
@@ -95,7 +104,8 @@ pub extern "system" fn RtlInterlockedPushListSList(head: u64, list: u64, last: u
 /// `PSLIST_ENTRY RtlInterlockedPopEntrySList(PSLIST_HEADER ListHead)`: NULL
 /// when empty.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInterlockedPopEntrySList(head: u64) -> u64 {
+pub extern "system" fn RtlInterlockedPopEntrySList(head: Ptr) -> u64 {
+    let head = nt_types::wide(head);
     loop {
         let (lo, hi) = read(head);
         let entry = first(hi);
@@ -112,7 +122,8 @@ pub extern "system" fn RtlInterlockedPopEntrySList(head: u64) -> u64 {
 /// `PSLIST_ENTRY RtlInterlockedFlushSList(PSLIST_HEADER ListHead)`: the
 /// whole chain, the list left empty.
 #[unsafe(no_mangle)]
-pub extern "system" fn RtlInterlockedFlushSList(head: u64) -> u64 {
+pub extern "system" fn RtlInterlockedFlushSList(head: Ptr) -> u64 {
+    let head = nt_types::wide(head);
     loop {
         let (lo, hi) = read(head);
         let entry = first(hi);

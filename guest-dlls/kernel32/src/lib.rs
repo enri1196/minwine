@@ -13,24 +13,15 @@
 
 #![no_std]
 #![allow(non_snake_case)]
-// The i686 build holds only the modules ported so far (D1109); what they
-// leave unused is used by the modules still to come.
-#![cfg_attr(target_arch = "x86", allow(dead_code, unused_imports, unused_variables))]
 
 extern crate alloc;
 
-#[cfg(not(target_arch = "x86"))]
 pub mod atom;
 mod imports;
-#[cfg(not(target_arch = "x86"))]
 pub mod jobs;
-#[cfg(not(target_arch = "x86"))]
 pub mod profile;
-#[cfg(not(target_arch = "x86"))]
 pub mod resupdate;
-#[cfg(not(target_arch = "x86"))]
 pub mod toolhelp;
-#[cfg(not(target_arch = "x86"))]
 pub mod uilang;
 
 use guest_common::ptr;
@@ -68,7 +59,6 @@ const ERROR_INVALID_PARAMETER: u32 = 87;
 /// A name in the ANSI code page as a new NUL-terminated UTF-16 string in
 /// the process heap (`None` for a NULL name), as kernelbase's `*A`
 /// named-object functions convert theirs (D314); `Err` when out of memory.
-#[cfg(not(target_arch = "x86"))] // needs kernelbase's MultiByteToWideChar (`string`), not yet in its i686 build (D1111)
 fn wide(name: u64) -> Result<Option<HeapBlock>, ()> {
     if name == 0 {
         return Ok(None);
@@ -80,7 +70,6 @@ fn wide(name: u64) -> Result<Option<HeapBlock>, ()> {
     Ok(Some(w))
 }
 
-#[cfg(not(target_arch = "x86"))] // needs kernelbase's MultiByteToWideChar (`string`), not yet in its i686 build (D1111)
 fn with_wide(name: u64, f: impl FnOnce(u64) -> u64) -> u64 {
     match wide(name) {
         Ok(w) => f(w.as_ref().map_or(0, HeapBlock::addr)),
@@ -93,7 +82,6 @@ fn with_wide(name: u64, f: impl FnOnce(u64) -> u64) -> u64 {
 
 /// `HANDLE CreateWaitableTimerExA(LPSECURITY_ATTRIBUTES lpTimerAttributes,
 /// LPCSTR lpTimerName, DWORD dwFlags, DWORD dwDesiredAccess)`
-#[cfg(not(target_arch = "x86"))] // needs kernelbase's CreateWaitableTimerExW (`sync`), not yet in its i686 build (D1111)
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateWaitableTimerExA(sa: Ptr, name: Ptr, flags: u32, access: u32) -> u64 {
     let sa = nt_types::wide(sa);
@@ -103,7 +91,6 @@ pub extern "system" fn CreateWaitableTimerExA(sa: Ptr, name: Ptr, flags: u32, ac
 
 /// `HANDLE CreateWaitableTimerA(LPSECURITY_ATTRIBUTES lpTimerAttributes,
 /// BOOL bManualReset, LPCSTR lpTimerName)`
-#[cfg(not(target_arch = "x86"))] // needs kernelbase's CreateWaitableTimerExW (`sync`), not yet in its i686 build (D1111)
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateWaitableTimerA(sa: Ptr, manual: u32, name: Ptr) -> u64 {
     let sa = nt_types::wide(sa);
@@ -119,7 +106,6 @@ pub extern "system" fn CreateWaitableTimerA(sa: Ptr, manual: u32, name: Ptr) -> 
 /// `HANDLE OpenWaitableTimerA(DWORD dwDesiredAccess, BOOL bInheritHandle,
 /// LPCSTR lpTimerName)`: a NULL name is ERROR_INVALID_PARAMETER (run r1
 /// ansi-open-null-name).
-#[cfg(not(target_arch = "x86"))] // needs kernelbase's OpenWaitableTimerW (`sync`), not yet in its i686 build (D1111)
 #[unsafe(no_mangle)]
 pub extern "system" fn OpenWaitableTimerA(access: u32, inherit: u32, name: Ptr) -> u64 {
     let name = nt_types::wide(name);
@@ -219,7 +205,6 @@ const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
 /// session, `nt_types::sync::SESSION_ID`. A process that cannot be opened
 /// fails with `OpenProcess`'s error; a NULL pointer is
 /// `ERROR_INVALID_PARAMETER` (inferred).
-#[cfg(not(target_arch = "x86"))] // needs kernelbase's OpenProcess (`create`), not yet in its i686 build (D1111)
 #[unsafe(no_mangle)]
 pub extern "system" fn ProcessIdToSessionId(pid: u32, out: Ptr) -> u32 {
     let out = nt_types::wide(out);
@@ -242,7 +227,6 @@ pub extern "system" fn ProcessIdToSessionId(pid: u32, out: Ptr) -> u32 {
 /// on a process `GetProcessAffinityMask` can query. minwine records no
 /// process affinity: the call succeeds and threads keep every processor,
 /// as `SetThreadAffinityMask`'s mask is recorded and not applied (partial).
-#[cfg(not(target_arch = "x86"))] // needs kernelbase's GetProcessAffinityMask (`create`), not yet in its i686 build (D1111)
 #[unsafe(no_mangle)]
 pub extern "system" fn SetProcessAffinityMask(h: SPtr, mask: Ptr) -> u32 {
     let h = nt_types::wide_s(h);
@@ -264,7 +248,6 @@ pub extern "system" fn SetProcessAffinityMask(h: SPtr, mask: Ptr) -> u32 {
 /// Windows (`api-ms-win-core-file-ansi-l2` is hosted by kernel32). The
 /// names go through the ANSI code page, then kernelbase's `ReplaceFileW`
 /// answers.
-#[cfg(not(target_arch = "x86"))] // needs kernelbase's ReplaceFileW (`fileops`), not yet in its i686 build (D1111)
 #[unsafe(no_mangle)]
 pub extern "system" fn ReplaceFileA(
     replaced: Ptr,
@@ -295,8 +278,6 @@ pub extern "system" fn ReplaceFileA(
 /// has a zero mask), so it agrees with `GetNumaHighestNodeNumber` (D790). A
 /// node above the highest is `ERROR_INVALID_PARAMETER`, as is a NULL mask
 /// (inferred).
-// `NUMA_NODE_RELATIONSHIP` (a `KAFFINITY` mask) is not ported (D1109).
-#[cfg(not(target_arch = "x86"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn GetNumaNodeProcessorMask(node: u8, mask: Ptr) -> u32 {
     let mask = nt_types::wide(mask);
@@ -325,7 +306,7 @@ pub extern "system" fn GetNumaNodeProcessorMask(node: u8, mask: Ptr) -> u32 {
         return 0;
     }
     let m = nodes.iter().find(|r| r.node_number == u32::from(node) && r.group == 0).map_or(0, |r| r.mask);
-    guest_common::ptr::GuestPtr::<u64>::new(mask).write(m);
+    guest_common::ptr::GuestPtr::<u64>::new(mask).write(nt_types::wide(m));
     1
 }
 
@@ -334,7 +315,6 @@ pub extern "system" fn GetNumaNodeProcessorMask(node: u8, mask: Ptr) -> u32 {
 /// 0's processor through `GetNumaProcessorNodeEx`. Native run 48995863837:
 /// a processor past the last is `ERROR_INVALID_PARAMETER` with the node
 /// 0xFF; a NULL node faults.
-#[cfg(not(target_arch = "x86"))] // needs kernelbase's GetNumaProcessorNodeEx (`cpu`), not yet in its i686 build (D1111)
 #[unsafe(no_mangle)]
 pub extern "system" fn GetNumaProcessorNode(processor: u8, node: Ptr) -> u32 {
     let node = nt_types::wide(node);

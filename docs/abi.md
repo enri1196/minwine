@@ -6988,11 +6988,13 @@ is their only user.
   bare name it keeps the standard order (Learn leaves that case
   undefined). Before D957 kernelbase dropped the flag.
 
-## M11 32-bit (WoW64) processes (D1106 to D1112)
+## M11 32-bit (WoW64) processes (D1106 to D1114)
 
 An i386 (PE32) exe runs in the same host process and thread as minwine, with
-its code under selector `0x23` (D1107). Slice 1 runs kernel32 console output
-to `ExitProcess`; what is not converted yet fails visibly (D1112).
+its code under selector `0x23` (D1107). Slice 2 runs what the 32-bit ntdll,
+kernelbase and kernel32 do: threads, exceptions, static TLS, child processes,
+the registry's 32-bit view and System32 redirection (D1113, D1114); what is not
+converted yet fails visibly.
 
 **Limit.** Everything the guest's 32-bit code sees is placed below
 `0x7FFF_0000`, or `0xFFFF_0000` for a large-address-aware image (D1106, D1110).
@@ -7014,14 +7016,22 @@ a `RawCall` (u64 arguments, handles sign-extended) in `ECX` and calls the
 entry (D1107). FS holds a per-thread LDT selector whose base is the TEB32;
 the transition restores the host's FS base from `TebBlock.wow64_host_fs`.
 
-**System calls from 32-bit code** (D1112): `NtClose`, `NtTerminateProcess`,
-`NtTerminateThread`, `NtYieldExecution`, `LdrShutdownProcess` and
-`MinwineLog` pass through unchanged. Synchronous `NtWriteFile` and
-`NtReadFile` take an 8-byte `IO_STATUS_BLOCK32` (NULL:
-`STATUS_ACCESS_VIOLATION`; not 4-aligned: `STATUS_DATATYPE_MISALIGNMENT`),
-which the host fills from the scratch block. An event, APC routine or APC
-context, and every other number, return `STATUS_NOT_IMPLEMENTED` with a log
-line.
+**System calls from 32-bit code** (D1114): nt-abi's `wow64` thunks widen
+each call's structures (`OBJECT_ATTRIBUTES32`, `UNICODE_STRING32`,
+`IO_STATUS_BLOCK32`, pointer-sized in/out values, handles) into the thread's
+thunk area, call the x64 handler, and narrow its outputs back; information
+classes with pointer-sized fields are converted one by one. File opens
+under System32 are redirected to SysWOW64 unless the thread's
+`TlsSlots[8]` (TEB64 `+0x14C0`) is nonzero, and key opens that name no view
+get `KEY_WOW64_32KEY`. APCs, x86 `CONTEXT` calls and the classes not
+converted return `STATUS_NOT_IMPLEMENTED` with a log line; a read or write
+that pends loses its 32-bit status block (D1114).
+
+**Exceptions** (D1113): a fault in 32-bit code resumes in the 32-bit
+`KiUserExceptionDispatcher` with ESP at the `EXCEPTION_POINTERS` words, then
+the x86 `EXCEPTION_RECORD` and `CONTEXT` (`CONTEXT_ALL`, `CS 0x23`,
+`DS`/`ES`/`SS`/`GS 0x2B`), below the faulting ESP. Threads start in the
+32-bit `RtlUserThreadStart(start, argument)`.
 
 **Process blocks** (D1110, D1112):
 
@@ -7029,13 +7039,17 @@ line.
 |---|---|---|
 | TEB64 + TEB32 | one allocation of two TEB sizes; TEB32 = TEB64 + `0x2000` | TEB64 `WowTebOffset` (`+0x180C`) = `+0x2000`, TEB32 `WowTebOffset` (`+0xFDC`) = `-0x2000`; TEB32 `ExceptionList` = `0xFFFFFFFF`, `WOW32Reserved` (`+0xC0`) = the transition entry |
 | `TebBlock.wow64_host_fs` | TEB64 `+0x1928` | `ULONG64`: the host's FS base, restored on every return to 64-bit code |
-| `TebBlock.wow64_io_status` | TEB64 `+0x1930` | `IO_STATUS_BLOCK` scratch for converted calls; `u64::MAX` in `Status` while unwritten |
-| PEB32, 32-bit process parameters, environment copy | below the limit | the exe's entry and every `DllMain` get the PEB32; the PEB64 and its loader data stay for the host |
+| thunk area | TEB64 `+0x4000`, `0x4_0000` bytes, in the same allocation (`TEB_BLOCK_SIZE`) | written only by the host's call thunks (D1114) |
+| static TLS | TEB32 `ThreadLocalStoragePointer` (`+0x2C`) | the same per-thread array as the TEB64's, 4-byte elements (D1114) |
+| PEB32, 32-bit process parameters, environment copy | below the limit | the exe's entry and every `DllMain` get the PEB32; its environment has `PROCESSOR_ARCHITECTURE=x86` and the `(x86)` program folders (D1110) |
+| loader data | PEB32 `Ldr` | the i686 layout: 4-byte `LIST_ENTRY`s, `UNICODE_STRING32` names, SysWOW64 DLLs under their System32 names (D1114) |
 
 **DLLs.** The 32-bit ntdll, kernelbase and kernel32 are built for
 `i686-pc-windows-gnu` into `target/guest/syswow64` (D1108, D1111) and installed
 in the prefix's `Windows\SysWOW64`, the search directory after the
 application's. Their preferred bases follow D1111's rule (16 MiB x64 slot k
 becomes `0x7000_0000 + k × 4 MiB`): ntdll `0x7000_0000`, kernelbase
-`0x7040_0000`, kernel32 `0x7080_0000`. A missing import fails the load, and a
-32-bit image with static TLS is refused with `STATUS_NOT_SUPPORTED` (D1112).
+`0x7040_0000`, kernel32 `0x7080_0000`. A missing import fails the load (D1112).
+The 32-bit ntdll adds `RtlWow64EnableFsRedirection` and
+`RtlWow64EnableFsRedirectionEx`, which fail with `STATUS_NOT_IMPLEMENTED` in a
+64-bit process (D1114).

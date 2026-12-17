@@ -6,7 +6,7 @@
 //! D284) below.
 
 use guest_common::field;
-use guest_common::ptr::{self, GuestPtr, addr_of, read_u32, write_u32, write_u64};
+use guest_common::ptr::{self, GuestPtr, addr_of, read_u32, write_ptr, write_u32};
 use nt_types::NtStatus;
 use nt_types::abi::{
     FilePipeInformation, FilePipeLocalInformation, FilePipePeekBuffer, FilePipeWaitForBuffer, Overlapped,
@@ -17,6 +17,7 @@ use crate::base::{
     self, BuffPtr, FALSE, IoStatusBlock, OBJ_CASE_INSENSITIVE, ObjectAttributes, TRUE, UnicodeString, err,
 };
 use crate::imports::{self, HeapBlock};
+use nt_types::{Ptr, SPtr};
 
 /// `\Device\NamedPipe\`, NUL-terminated.
 static ROOT: [u16; 19] = {
@@ -43,7 +44,10 @@ fn string_of(units: &'static [u16]) -> UnicodeString {
 /// `BOOL CreatePipe(PHANDLE hReadPipe, PHANDLE hWritePipe,
 /// LPSECURITY_ATTRIBUTES lpPipeAttributes, DWORD nSize)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreatePipe(read: u64, write: u64, sa: u64, size: u32) -> u32 {
+pub extern "system" fn CreatePipe(read: Ptr, write: Ptr, sa: Ptr, size: u32) -> u32 {
+    let read = nt_types::wide(read);
+    let write = nt_types::wide(write);
+    let sa = nt_types::wide(sa);
     let attrs = OBJ_CASE_INSENSITIVE | base::inherit(sa);
     // The pipe file system's root.
     let mut root_name = string_of(&ROOT);
@@ -64,7 +68,7 @@ pub extern "system" fn CreatePipe(read: u64, write: u64, sa: u64, size: u32) -> 
     let quota = if size == 0 { pipe::DEFAULT_QUOTA } else { size };
     let mut empty = string_of(&EMPTY);
     let mut oa = ObjectAttributes::new(addr_of(&mut empty), attrs);
-    oa.root_directory = root;
+    oa.root_directory = nt_types::narrow(root);
     let mut timeout = DEFAULT_TIMEOUT;
     let mut r = 0u64;
     let s = imports::NtCreateNamedPipeFile(
@@ -88,7 +92,7 @@ pub extern "system" fn CreatePipe(read: u64, write: u64, sa: u64, size: u32) -> 
         return fail_nt(s);
     }
     // The write end: the client end, opened relative to the read end.
-    oa.root_directory = r;
+    oa.root_directory = nt_types::narrow(r);
     let mut w = 0u64;
     let s = imports::NtOpenFile(
         addr_of(&mut w),
@@ -102,8 +106,8 @@ pub extern "system" fn CreatePipe(read: u64, write: u64, sa: u64, size: u32) -> 
         imports::NtClose(r);
         return fail_nt(s);
     }
-    write_u64(read, r);
-    write_u64(write, w);
+    write_ptr(read, r);
+    write_ptr(write, w);
     TRUE
 }
 
@@ -115,7 +119,12 @@ fn fail_nt(s: u32) -> u32 {
 /// `BOOL PeekNamedPipe(HANDLE hNamedPipe, LPVOID lpBuffer, DWORD nBufferSize,
 /// LPDWORD lpBytesRead, LPDWORD lpTotalBytesAvail, LPDWORD lpBytesLeftThisMessage)`
 #[unsafe(no_mangle)]
-pub extern "system" fn PeekNamedPipe(h: u64, buffer: u64, size: u32, read: u64, avail: u64, left: u64) -> u32 {
+pub extern "system" fn PeekNamedPipe(h: SPtr, buffer: Ptr, size: u32, read: Ptr, avail: Ptr, left: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buffer = nt_types::wide(buffer);
+    let read = nt_types::wide(read);
+    let avail = nt_types::wide(avail);
+    let left = nt_types::wide(left);
     let size = if buffer == 0 { 0 } else { size };
     let header = size_of::<FilePipePeekBuffer>();
     let total = (size as u64).saturating_add(header as u64);
@@ -133,7 +142,7 @@ pub extern "system" fn PeekNamedPipe(h: u64, buffer: u64, size: u32, read: u64, 
     if s != 0 && s != NtStatus::BUFFER_OVERFLOW.to_raw() {
         return fail_nt(s);
     }
-    let got = (iosb.information as u32).saturating_sub(header as u32);
+    let got = (nt_types::wide(iosb.information) as u32).saturating_sub(header as u32);
     if got > 0 {
         // `Data`, after the fixed part.
         ptr::copy(buffer, out.add(1).addr(), got as u64);
@@ -155,7 +164,12 @@ pub extern "system" fn PeekNamedPipe(h: u64, buffer: u64, size: u32, read: u64, 
 /// `BOOL GetNamedPipeInfo(HANDLE hNamedPipe, LPDWORD lpFlags, LPDWORD
 /// lpOutBufferSize, LPDWORD lpInBufferSize, LPDWORD lpMaxInstances)`
 #[unsafe(no_mangle)]
-pub extern "system" fn GetNamedPipeInfo(h: u64, flags: u64, out_size: u64, in_size: u64, max: u64) -> u32 {
+pub extern "system" fn GetNamedPipeInfo(h: SPtr, flags: Ptr, out_size: Ptr, in_size: Ptr, max: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let flags = nt_types::wide(flags);
+    let out_size = nt_types::wide(out_size);
+    let in_size = nt_types::wide(in_size);
+    let max = nt_types::wide(max);
     let info = match local_info(h) {
         Ok(i) => i,
         Err(s) => return fail_nt(s),
@@ -183,7 +197,11 @@ pub extern "system" fn GetNamedPipeInfo(h: u64, flags: u64, out_size: u64, in_si
 /// `BOOL SetNamedPipeHandleState(HANDLE hNamedPipe, LPDWORD lpMode,
 /// LPDWORD lpMaxCollectionCount, LPDWORD lpCollectDataTimeout)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetNamedPipeHandleState(h: u64, mode: u64, count: u64, timeout: u64) -> u32 {
+pub extern "system" fn SetNamedPipeHandleState(h: SPtr, mode: Ptr, count: Ptr, timeout: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let mode = nt_types::wide(mode);
+    let count = nt_types::wide(count);
+    let timeout = nt_types::wide(timeout);
     const PIPE_READMODE_MESSAGE: u32 = 2;
     const PIPE_NOWAIT: u32 = 1;
     if mode != 0 {
@@ -253,15 +271,17 @@ const STATUS_PENDING: u32 = 0x103;
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn CreateNamedPipeW(
-    name: u64,
+    name: Ptr,
     open_mode: u32,
     pipe_mode: u32,
     max: u32,
     out_size: u32,
     in_size: u32,
     timeout_ms: u32,
-    sa: u64,
+    sa: Ptr,
 ) -> u64 {
+    let name = nt_types::wide(name);
+    let sa = nt_types::wide(sa);
     const OPEN_VALID: u32 = PIPE_ACCESS_INBOUND
         | PIPE_ACCESS_OUTBOUND
         | FILE_FLAG_FIRST_PIPE_INSTANCE
@@ -339,7 +359,7 @@ pub extern "system" fn CreateNamedPipeW(
         return base::INVALID_HANDLE_VALUE;
     }
     // A later instance of an existing pipe: ERROR_ALREADY_EXISTS (observed).
-    base::set_error(if iosb.information == nt_types::file::created::FILE_CREATED {
+    base::set_error(if iosb.information == nt_types::narrow(nt_types::file::created::FILE_CREATED) {
         err::SUCCESS
     } else {
         err::ALREADY_EXISTS
@@ -351,20 +371,31 @@ pub extern "system" fn CreateNamedPipeW(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn CreateNamedPipeA(
-    name: u64,
+    name: Ptr,
     open_mode: u32,
     pipe_mode: u32,
     max: u32,
     out_size: u32,
     in_size: u32,
     timeout_ms: u32,
-    sa: u64,
+    sa: Ptr,
 ) -> u64 {
+    let name = nt_types::wide(name);
+    let sa = nt_types::wide(sa);
     let Some(w) = base::Wide::from_ansi(name) else {
         base::set_error(err::NOT_ENOUGH_MEMORY);
         return base::INVALID_HANDLE_VALUE;
     };
-    CreateNamedPipeW(w.ptr(), open_mode, pipe_mode, max, out_size, in_size, timeout_ms, sa)
+    CreateNamedPipeW(
+        nt_types::narrow(w.ptr()),
+        open_mode,
+        pipe_mode,
+        max,
+        out_size,
+        in_size,
+        timeout_ms,
+        nt_types::narrow(sa),
+    )
 }
 
 /// `\\server\pipe\` names (not `\\.\`, `\\?\`): remote pipes are not
@@ -388,8 +419,8 @@ fn control(h: u64, code: u32, input: u64, input_len: u32, ov: u64) -> u32 {
         let o = GuestPtr::<Overlapped>::new(ov);
         let event = field!(o, Overlapped.event).read();
         let ctx = if event & 1 != 0 { 0 } else { ov };
-        field!(o, Overlapped.internal).write(STATUS_PENDING as u64);
-        let s = imports::NtFsControlFile(h, event, 0, ctx, ov, code, input, input_len, 0, 0);
+        field!(o, Overlapped.internal).write(nt_types::narrow(STATUS_PENDING as u64));
+        let s = imports::NtFsControlFile(h, nt_types::wide(event), 0, ctx, ov, code, input, input_len, 0, 0);
         if s == STATUS_PENDING {
             return base::fail(ERROR_IO_PENDING);
         }
@@ -400,20 +431,23 @@ fn control(h: u64, code: u32, input: u64, input_len: u32, ov: u64) -> u32 {
     if s == STATUS_PENDING {
         // An asynchronous handle with no OVERLAPPED: wait on the file.
         imports::NtWaitForSingleObject(h, 0, 0);
-        s = iosb.status as u32;
+        s = nt_types::wide(iosb.status) as u32;
     }
     base::bool_of(s)
 }
 
 /// `BOOL ConnectNamedPipe(HANDLE hNamedPipe, LPOVERLAPPED lpOverlapped)`
 #[unsafe(no_mangle)]
-pub extern "system" fn ConnectNamedPipe(h: u64, ov: u64) -> u32 {
+pub extern "system" fn ConnectNamedPipe(h: SPtr, ov: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let ov = nt_types::wide(ov);
     control(h, pipe::FSCTL_PIPE_LISTEN, 0, 0, ov)
 }
 
 /// `BOOL DisconnectNamedPipe(HANDLE hNamedPipe)`
 #[unsafe(no_mangle)]
-pub extern "system" fn DisconnectNamedPipe(h: u64) -> u32 {
+pub extern "system" fn DisconnectNamedPipe(h: SPtr) -> u32 {
+    let h = nt_types::wide_s(h);
     control(h, pipe::FSCTL_PIPE_DISCONNECT, 0, 0, 0)
 }
 
@@ -443,7 +477,8 @@ fn pipe_name(name: u64) -> Result<(u64, usize), u32> {
 /// `BOOL WaitNamedPipeW(LPCWSTR lpNamedPipeName, DWORD nTimeOut)` (D284):
 /// `FSCTL_PIPE_WAIT` to `\Device\NamedPipe\`.
 #[unsafe(no_mangle)]
-pub extern "system" fn WaitNamedPipeW(name: u64, timeout_ms: u32) -> u32 {
+pub extern "system" fn WaitNamedPipeW(name: Ptr, timeout_ms: u32) -> u32 {
+    let name = nt_types::wide(name);
     let (units, n) = match pipe_name(name) {
         Ok(v) => v,
         Err(e) => return base::fail(e),
@@ -462,7 +497,12 @@ pub extern "system" fn WaitNamedPipeW(name: u64, timeout_ms: u32) -> u32 {
     };
     // The fixed part's 14 bytes, the zero after `TimeoutSpecified` included,
     // then `Name`.
-    header.write(FilePipeWaitForBuffer { timeout, name_length: bytes as u32, timeout_specified: specified, _pad: 0 });
+    header.write(FilePipeWaitForBuffer {
+        timeout,
+        name_length: bytes as u32,
+        timeout_specified: specified,
+        _pad: Default::default(),
+    });
     ptr::copy(header.add(1).addr(), units, bytes as u64);
     let mut root_name = string_of(&ROOT);
     let mut root_oa = ObjectAttributes::new(addr_of(&mut root_name), OBJ_CASE_INSENSITIVE);
@@ -484,11 +524,12 @@ pub extern "system" fn WaitNamedPipeW(name: u64, timeout_ms: u32) -> u32 {
 
 /// `BOOL WaitNamedPipeA(LPCSTR lpNamedPipeName, DWORD nTimeOut)`
 #[unsafe(no_mangle)]
-pub extern "system" fn WaitNamedPipeA(name: u64, timeout_ms: u32) -> u32 {
+pub extern "system" fn WaitNamedPipeA(name: Ptr, timeout_ms: u32) -> u32 {
+    let name = nt_types::wide(name);
     let Some(w) = base::Wide::from_ansi(name) else {
         return base::fail(err::NOT_ENOUGH_MEMORY);
     };
-    WaitNamedPipeW(w.ptr(), timeout_ms)
+    WaitNamedPipeW(nt_types::narrow(w.ptr()), timeout_ms)
 }
 
 /// The local information of a pipe handle, or the failure's status.
@@ -522,14 +563,19 @@ fn pipe_modes(h: u64) -> Result<FilePipeInformation, u32> {
 /// the message, then a read of the reply as `ReadFile` makes it.
 #[unsafe(no_mangle)]
 pub extern "system" fn TransactNamedPipe(
-    h: u64,
-    input: u64,
+    h: SPtr,
+    input: Ptr,
     input_len: u32,
-    output: u64,
+    output: Ptr,
     output_len: u32,
-    read: u64,
-    ov: u64,
+    read: Ptr,
+    ov: Ptr,
 ) -> u32 {
+    let h = nt_types::wide_s(h);
+    let input = nt_types::wide(input);
+    let output = nt_types::wide(output);
+    let read = nt_types::wide(read);
+    let ov = nt_types::wide(ov);
     let info = match local_info(h) {
         Ok(i) => i,
         Err(s) => return fail_nt(s),
@@ -547,26 +593,48 @@ pub extern "system" fn TransactNamedPipe(
     // The write, whole, before the read begins.
     let mut n = 0u32;
     let wrote = if ov != 0 {
-        let mut wov = [0u64; 4];
         let ev = event();
         if ev == 0 {
             return base::fail(err::NOT_ENOUGH_MEMORY);
         }
         // The low bit: no completion-port packet for this private write.
-        wov[3] = ev | 1;
-        let ok = crate::file::WriteFile(h, input, input_len, addr_of(&mut n), addr_of(&mut wov));
+        let mut wov = nt_types::abi::Overlapped { event: nt_types::narrow(ev | 1), ..Default::default() };
+        let ok = crate::file::WriteFile(
+            nt_types::narrow(h),
+            nt_types::narrow(input),
+            input_len,
+            nt_types::narrow(addr_of(&mut n)),
+            nt_types::narrow(addr_of(&mut wov)),
+        );
         let ok = ok != 0
             || (ptr::last_error() == ERROR_IO_PENDING
-                && crate::file::GetOverlappedResult(h, addr_of(&mut wov), addr_of(&mut n), TRUE) != 0);
+                && crate::file::GetOverlappedResult(
+                    nt_types::narrow(h),
+                    nt_types::narrow(addr_of(&mut wov)),
+                    nt_types::narrow(addr_of(&mut n)),
+                    TRUE,
+                ) != 0);
         imports::NtClose(ev);
         ok
     } else {
-        crate::file::WriteFile(h, input, input_len, addr_of(&mut n), 0) != 0
+        crate::file::WriteFile(
+            nt_types::narrow(h),
+            nt_types::narrow(input),
+            input_len,
+            nt_types::narrow(addr_of(&mut n)),
+            0,
+        ) != 0
     };
     if !wrote {
         return FALSE;
     }
-    crate::file::ReadFile(h, output, output_len, read, ov)
+    crate::file::ReadFile(
+        nt_types::narrow(h),
+        nt_types::narrow(output),
+        output_len,
+        nt_types::narrow(read),
+        nt_types::narrow(ov),
+    )
 }
 
 /// A private notification event, not signalled.
@@ -583,29 +651,42 @@ fn event() -> u64 {
 /// transact, close.
 #[unsafe(no_mangle)]
 pub extern "system" fn CallNamedPipeW(
-    name: u64,
-    input: u64,
+    name: Ptr,
+    input: Ptr,
     input_len: u32,
-    output: u64,
+    output: Ptr,
     output_len: u32,
-    read: u64,
+    read: Ptr,
     timeout_ms: u32,
 ) -> u32 {
-    let open = || crate::file::CreateFileW(name, acc::GENERIC_READ | acc::GENERIC_WRITE, 0, 0, 3, 0, 0);
+    let name = nt_types::wide(name);
+    let input = nt_types::wide(input);
+    let output = nt_types::wide(output);
+    let read = nt_types::wide(read);
+    let open =
+        || crate::file::CreateFileW(nt_types::narrow(name), acc::GENERIC_READ | acc::GENERIC_WRITE, 0, 0, 3, 0, 0);
     let mut h = open();
     if h == base::INVALID_HANDLE_VALUE {
         if ptr::last_error() != ERROR_PIPE_BUSY {
             return FALSE;
         }
-        WaitNamedPipeW(name, timeout_ms);
+        WaitNamedPipeW(nt_types::narrow(name), timeout_ms);
         h = open();
         if h == base::INVALID_HANDLE_VALUE {
             return FALSE;
         }
     }
     let mut mode = PIPE_READMODE_MESSAGE;
-    let ok = SetNamedPipeHandleState(h, addr_of(&mut mode), 0, 0) != 0
-        && TransactNamedPipe(h, input, input_len, output, output_len, read, 0) != 0;
+    let ok = SetNamedPipeHandleState(nt_types::narrow(h), nt_types::narrow(addr_of(&mut mode)), 0, 0) != 0
+        && TransactNamedPipe(
+            nt_types::narrow(h),
+            nt_types::narrow(input),
+            input_len,
+            nt_types::narrow(output),
+            output_len,
+            nt_types::narrow(read),
+            0,
+        ) != 0;
     let e = ptr::last_error();
     imports::NtClose(h);
     if !ok {
@@ -617,18 +698,30 @@ pub extern "system" fn CallNamedPipeW(
 /// `BOOL CallNamedPipeA(...)`
 #[unsafe(no_mangle)]
 pub extern "system" fn CallNamedPipeA(
-    name: u64,
-    input: u64,
+    name: Ptr,
+    input: Ptr,
     input_len: u32,
-    output: u64,
+    output: Ptr,
     output_len: u32,
-    read: u64,
+    read: Ptr,
     timeout_ms: u32,
 ) -> u32 {
+    let name = nt_types::wide(name);
+    let input = nt_types::wide(input);
+    let output = nt_types::wide(output);
+    let read = nt_types::wide(read);
     let Some(w) = base::Wide::from_ansi(name) else {
         return base::fail(err::NOT_ENOUGH_MEMORY);
     };
-    CallNamedPipeW(w.ptr(), input, input_len, output, output_len, read, timeout_ms)
+    CallNamedPipeW(
+        nt_types::narrow(w.ptr()),
+        nt_types::narrow(input),
+        input_len,
+        nt_types::narrow(output),
+        output_len,
+        nt_types::narrow(read),
+        timeout_ms,
+    )
 }
 
 /// `BOOL GetNamedPipeHandleStateW(HANDLE hNamedPipe, LPDWORD lpState,
@@ -639,14 +732,20 @@ pub extern "system" fn CallNamedPipeA(
 /// default), a client's is `ERROR_INVALID_FUNCTION`.
 #[unsafe(no_mangle)]
 pub extern "system" fn GetNamedPipeHandleStateW(
-    h: u64,
-    state: u64,
-    cur: u64,
-    max_count: u64,
-    collect_timeout: u64,
-    user: u64,
+    h: SPtr,
+    state: Ptr,
+    cur: Ptr,
+    max_count: Ptr,
+    collect_timeout: Ptr,
+    user: Ptr,
     user_size: u32,
 ) -> u32 {
+    let h = nt_types::wide_s(h);
+    let state = nt_types::wide(state);
+    let cur = nt_types::wide(cur);
+    let max_count = nt_types::wide(max_count);
+    let collect_timeout = nt_types::wide(collect_timeout);
+    let user = nt_types::wide(user);
     if max_count != 0 || collect_timeout != 0 {
         return base::fail(err::INVALID_PARAMETER);
     }

@@ -8,6 +8,7 @@ use nt_types::abi::{Peb, Teb};
 
 use crate::base::{self, TRUE, err, fail};
 use crate::imports::{self, HeapBlock};
+use nt_types::Ptr;
 
 /// `TLS_OUT_OF_INDEXES`, `FLS_OUT_OF_INDEXES`.
 const OUT_OF_INDEXES: u32 = u32::MAX;
@@ -33,23 +34,23 @@ fn allocated(i: u32) -> bool {
 
 /// Slot `i` of the thread whose TEB is `t`, if it has it: one of
 /// `TlsSlots`, or of the `TlsExpansionSlots` block.
-fn slot_of(t: GuestPtr<Teb>, i: u32) -> Option<GuestPtr<u64>> {
+fn slot_of(t: GuestPtr<Teb>, i: u32) -> Option<GuestPtr<Ptr>> {
     if i < SLOTS {
-        return Some(field!(t, Teb.tls_slots).cast::<u64>().add(i as usize));
+        return Some(field!(t, Teb.tls_slots).cast::<Ptr>().add(i as usize));
     }
     let x = field!(t, Teb.tls_expansion_slots).read();
-    (x != 0).then(|| GuestPtr::<u64>::new(x).add((i - SLOTS) as usize))
+    (x != 0).then(|| GuestPtr::<Ptr>::new(nt_types::wide(x)).add((i - SLOTS) as usize))
 }
 
 /// The current thread's slot `i`, allocating the expansion slots if
 /// `create`.
-fn slot(i: u32, create: bool) -> Option<GuestPtr<u64>> {
+fn slot(i: u32, create: bool) -> Option<GuestPtr<Ptr>> {
     let t = ptr::this_teb();
     if i >= SLOTS && create {
         let x = field!(t, Teb.tls_expansion_slots);
         if x.read() == 0 {
             // The TEB's until the thread ends (`thread::remove_teb`).
-            x.write(HeapBlock::new_zeroed(8 * EXPANSION as u64)?.into_raw());
+            x.write(nt_types::narrow(HeapBlock::new_zeroed(ptr::PTR_BYTES * EXPANSION as u64)?.into_raw()));
         }
     }
     slot_of(t, i)
@@ -120,7 +121,7 @@ pub extern "system" fn TlsGetValue2(i: u32) -> u64 {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
     }
-    slot(i, false).map_or(0, |s| s.read())
+    slot(i, false).map_or(0, |s| nt_types::wide(s.read()))
 }
 
 /// `LPVOID TlsGetValue(DWORD dwTlsIndex)`: sets the last error to 0 on
@@ -132,18 +133,19 @@ pub extern "system" fn TlsGetValue(i: u32) -> u64 {
         return 0;
     }
     base::set_error(err::SUCCESS);
-    slot(i, false).map_or(0, |s| s.read())
+    slot(i, false).map_or(0, |s| nt_types::wide(s.read()))
 }
 
 /// `BOOL TlsSetValue(DWORD dwTlsIndex, LPVOID lpTlsValue)`
 #[unsafe(no_mangle)]
-pub extern "system" fn TlsSetValue(i: u32, v: u64) -> u32 {
+pub extern "system" fn TlsSetValue(i: u32, v: Ptr) -> u32 {
+    let v = nt_types::wide(v);
     if i >= SLOTS + EXPANSION {
         return fail(err::INVALID_PARAMETER);
     }
     match slot(i, true) {
         Some(s) => {
-            s.write(v);
+            s.write(nt_types::narrow(v));
             TRUE
         }
         None => fail(err::NOT_ENOUGH_MEMORY),
@@ -156,7 +158,8 @@ pub extern "system" fn TlsSetValue(i: u32, v: u64) -> u32 {
 /// `RtlFlsAlloc` (M6), which keeps the values and runs the callbacks when
 /// a thread ends.
 #[unsafe(no_mangle)]
-pub extern "system" fn FlsAlloc(callback: u64) -> u32 {
+pub extern "system" fn FlsAlloc(callback: Ptr) -> u32 {
+    let callback = nt_types::wide(callback);
     let mut i = 0u32;
     if imports::RtlFlsAlloc(callback, ptr::addr_of(&mut i)) != 0 {
         base::set_error(ERROR_NO_MORE_ITEMS);
@@ -194,7 +197,8 @@ pub extern "system" fn FlsGetValue2(i: u32) -> u64 {
 
 /// `BOOL FlsSetValue(DWORD dwFlsIndex, PVOID lpFlsData)`
 #[unsafe(no_mangle)]
-pub extern "system" fn FlsSetValue(i: u32, v: u64) -> u32 {
+pub extern "system" fn FlsSetValue(i: u32, v: Ptr) -> u32 {
+    let v = nt_types::wide(v);
     match imports::RtlFlsSetValue(i, v) {
         0 => TRUE,
         s if s == nt_types::NtStatus::NO_MEMORY.to_raw() => fail(err::NOT_ENOUGH_MEMORY),
@@ -205,5 +209,5 @@ pub extern "system" fn FlsSetValue(i: u32, v: u64) -> u32 {
 /// The process is detaching: the main thread's FLS callbacks run, as they
 /// do when any other thread ends (`RtlExitUserThread`).
 pub(crate) fn run_fls_callbacks() {
-    imports::RtlProcessFlsData(field!(ptr::this_teb(), Teb.fls_data).read(), 1);
+    imports::RtlProcessFlsData(nt_types::wide(field!(ptr::this_teb(), Teb.fls_data).read()), 1);
 }

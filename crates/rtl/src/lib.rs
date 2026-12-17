@@ -46,14 +46,8 @@
 
 #![no_std]
 
-// Uses nt-types structures not yet ported to i686 (D1109).
-#[cfg(not(target_arch = "x86"))]
 pub mod access;
-// Uses nt-types structures not yet ported to i686 (D1109).
-#[cfg(not(target_arch = "x86"))]
 pub mod account;
-// Uses nt-types structures not yet ported to i686 (D1109).
-#[cfg(not(target_arch = "x86"))]
 pub mod acl;
 pub mod atom;
 pub mod bytechar;
@@ -61,12 +55,10 @@ pub mod case;
 pub mod console;
 pub mod cp1252;
 pub mod cp437;
-// Uses nt-types structures not yet ported to i686 (D1109).
-#[cfg(not(target_arch = "x86"))]
 pub mod delayload;
 pub mod env;
 pub mod error;
-// Uses nt-types structures not yet ported to i686 (D1109).
+// x64 unwinding and function tables; x86 has its own (D1113).
 #[cfg(not(target_arch = "x86"))]
 pub mod except;
 pub mod fiber;
@@ -74,8 +66,6 @@ pub mod hash;
 pub mod heap;
 pub mod md5;
 pub mod message;
-// Uses nt-types structures not yet ported to i686 (D1109).
-#[cfg(not(target_arch = "x86"))]
 pub mod mui;
 pub mod number;
 pub mod path;
@@ -85,11 +75,9 @@ pub mod profile;
 pub mod rawsys;
 #[cfg(not(target_arch = "x86"))]
 pub mod sddl;
-// Uses nt-types structures not yet ported to i686 (D1109).
-#[cfg(not(target_arch = "x86"))]
 pub mod secdesc;
 pub mod sid;
-// Uses nt-types structures not yet ported to i686 (D1109).
+// x64 unwinding and function tables; x86 has its own (D1113).
 #[cfg(not(target_arch = "x86"))]
 pub mod sidstr;
 // Uses nt-types structures not yet ported to i686 (D1109).
@@ -97,7 +85,7 @@ pub mod sidstr;
 pub mod stackwalk;
 pub mod time;
 pub mod uilang;
-// Uses nt-types structures not yet ported to i686 (D1109).
+// x64 unwinding and function tables; x86 has its own (D1113).
 #[cfg(not(target_arch = "x86"))]
 pub mod unwind;
 pub mod utf8;

@@ -16,6 +16,7 @@ use nt_types::file::{access as acc, attribute, disposition as d, info_class as i
 
 use crate::base::{self, IoStatusBlock, NtPath, OBJ_CASE_INSENSITIVE, ObjectAttributes, Wide, err};
 use crate::imports::{self, ProcessHeap};
+use nt_types::Ptr;
 
 /// `SYMBOLIC_LINK_FLAG_DIRECTORY`, `SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE`.
 const FLAG_DIRECTORY: u32 = 0x1;
@@ -103,13 +104,13 @@ fn privilege_held() -> bool {
 fn developer_mode() -> bool {
     let (mut value, mut size) = (0u32, 4u32);
     let r = crate::registry::RegGetValueW(
-        HKLM,
-        APP_MODEL_UNLOCK.as_ptr() as u64,
-        ALLOW_DEVELOPMENT.as_ptr() as u64,
+        nt_types::narrow(HKLM),
+        nt_types::narrow(APP_MODEL_UNLOCK.as_ptr() as u64),
+        nt_types::narrow(ALLOW_DEVELOPMENT.as_ptr() as u64),
         RRF_RT_REG_DWORD,
         0,
-        addr_of(&mut value),
-        addr_of(&mut size),
+        nt_types::narrow(addr_of(&mut value)),
+        nt_types::narrow(addr_of(&mut size)),
     );
     r == err::SUCCESS && value != 0
 }
@@ -157,7 +158,9 @@ fn reparse_buffer(substitute: (u64, usize), print: (u64, usize), flags: u32) -> 
 ///   `ERROR_PATH_NOT_FOUND`, an empty target `ERROR_INVALID_REPARSE_DATA`
 ///   (the link is not left behind). Success sets the last error to 0.
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateSymbolicLinkW(link: u64, target: u64, flags: u32) -> u8 {
+pub extern "system" fn CreateSymbolicLinkW(link: Ptr, target: Ptr, flags: u32) -> u8 {
+    let link = nt_types::wide(link);
+    let target = nt_types::wide(target);
     if link == 0 || target == 0 {
         base::set_error(err::INVALID_PARAMETER);
         return 0;
@@ -249,9 +252,11 @@ pub extern "system" fn CreateSymbolicLinkW(link: u64, target: u64, flags: u32) -
 /// lpTargetFileName, DWORD dwFlags)`: both names through the ANSI code
 /// page (D314), then [`CreateSymbolicLinkW`].
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateSymbolicLinkA(link: u64, target: u64, flags: u32) -> u8 {
+pub extern "system" fn CreateSymbolicLinkA(link: Ptr, target: Ptr, flags: u32) -> u8 {
+    let link = nt_types::wide(link);
+    let target = nt_types::wide(target);
     match (Wide::from_ansi(link), Wide::from_ansi(target)) {
-        (Some(l), Some(t)) => CreateSymbolicLinkW(l.ptr(), t.ptr(), flags),
+        (Some(l), Some(t)) => CreateSymbolicLinkW(nt_types::narrow(l.ptr()), nt_types::narrow(t.ptr()), flags),
         _ => {
             base::set_error(err::NOT_ENOUGH_MEMORY);
             0

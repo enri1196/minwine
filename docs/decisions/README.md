@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1094 entries: 1081 active, 13 superseded.
+1096 entries: 1083 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1118,6 +1118,8 @@ is in `claude.md`, section "Decisions".
 | D1109 | M11 WoW64: the 32-bit ABI of the shared guest crates comes from pointer-width parameter types taken from the SDK, and modules are ported to i686 one at a time (amends D1108) | active | M11 | D1111 | — | [D1109-m11-wow64-32-bit-abi-of-the-shared-guest-crates-pointer-width-parameter-types-sdk-derived-and-modules-ported-one-at-a-time-amends-d1108.md](D1109-m11-wow64-32-bit-abi-of-the-shared-guest-crates-pointer-width-parameter-types-sdk-derived-and-modules-ported-one-at-a-time-amends-d1108.md) |
 | D1110 | M11 WoW64: rules taken from native run 49924811442, and the transition page at the gate page's address (amends D1106, D1107) | active | M11 | — | — | [D1110-m11-wow64-rules-taken-from-native-run-49924811442-and-the-transition-page-at-the-gate-page-address-amends-d1106-d1107.md](D1110-m11-wow64-rules-taken-from-native-run-49924811442-and-the-transition-page-at-the-gate-page-address-amends-d1106-d1107.md) |
 | D1111 | M11 WoW64: the SysWOW64 build, its checks, and the import rules of a partly ported set (amends D1109) | active | M11 | — | — | [D1111-m11-wow64-the-syswow64-build-its-checks-and-the-import-rules-of-a-partly-ported-set-amends-d1109.md](D1111-m11-wow64-the-syswow64-build-its-checks-and-the-import-rules-of-a-partly-ported-set-amends-d1109.md) |
-| D1112 | M11 WoW64 slice 1: how the host runs an i386 process, and what stays unconverted (amends D1107) | active | M11 | — | — | [D1112-m11-wow64-slice-1-how-the-host-runs-an-i386-process-and-what-stays-unconverted-amends-d1107.md](D1112-m11-wow64-slice-1-how-the-host-runs-an-i386-process-and-what-stays-unconverted-amends-d1107.md) |
+| D1112 | M11 WoW64 slice 1: how the host runs an i386 process, and what stays unconverted (amends D1107) | active | M11 | D1113, D1114 | — | [D1112-m11-wow64-slice-1-how-the-host-runs-an-i386-process-and-what-stays-unconverted-amends-d1107.md](D1112-m11-wow64-slice-1-how-the-host-runs-an-i386-process-and-what-stays-unconverted-amends-d1107.md) |
+| D1113 | M11 WoW64: x86 exceptions, thread starts and callback arguments (amends D1112) | active | M11 | — | — | [D1113-m11-wow64-x86-exceptions-thread-starts-and-callback-arguments-amends-d1112.md](D1113-m11-wow64-x86-exceptions-thread-starts-and-callback-arguments-amends-d1112.md) |
+| D1114 | M11 WoW64 slice 2: the host call thunks, and what 32-bit code sees (amends D1112) | active | M11 | — | — | [D1114-m11-wow64-slice-2-the-host-call-thunks-and-what-32-bit-code-sees-amends-d1112.md](D1114-m11-wow64-slice-2-the-host-call-thunks-and-what-32-bit-code-sees-amends-d1112.md) |
 
 <!-- index:end -->
