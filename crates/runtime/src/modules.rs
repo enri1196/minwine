@@ -51,6 +51,8 @@ use crate::vm::{Host, MemType, Protect, Vm, VmError};
 #[cfg(test)]
 pub const APP: &str = r"\??\C:\app\";
 pub const SYSTEM32: &str = r"\??\C:\Windows\System32\";
+/// Where a process whose exe is i386 finds the system's DLLs (D1108).
+pub const SYSWOW64: &str = r"\??\C:\Windows\SysWOW64\";
 
 /// The syscall number the fail-closed thunks call (D54).
 const THUNK_SYSNO: u32 = nt_types::Sysno::MinwineFailClosedThunk as u32;
@@ -422,6 +424,9 @@ pub struct Modules {
     /// The process was created by `NtCreateUserProcess`, which takes a DLL
     /// as its image (D991): the main image may be one.
     dll_main_image: bool,
+    /// The exe is i386 (WoW64, D1108): every module is a PE32 image from
+    /// SysWOW64, and nothing 64-bit is bound into one (D1112).
+    wow64: bool,
 }
 
 /// An export redirect (D790, generic since D837): loads of the DLL at
@@ -486,6 +491,22 @@ pub struct Loaded {
 impl Modules {
     pub fn new() -> Self {
         Modules { pin_new: true, ..Self::default() }
+    }
+
+    /// The process's exe is i386 (D1108): set before ntdll loads.
+    pub fn set_wow64(&mut self) {
+        self.wow64 = true;
+    }
+
+    pub fn is_wow64(&self) -> bool {
+        self.wow64
+    }
+
+    /// Parse an image as this process loads it: PE32+ x86-64, or PE32 i386
+    /// in a WoW64 process.
+    fn parse(&self, bytes: &[u8]) -> Result<Image, LoadError> {
+        let r = if self.wow64 { pe::parse_x86(bytes) } else { pe::parse(bytes) };
+        r.map_err(LoadError::Pe)
     }
 
     /// Set before even ntdll is loaded, so every application search uses
@@ -578,7 +599,7 @@ impl Modules {
         image_path: &str,
         bytes: &[u8],
     ) -> Result<(Image, u64), RunError> {
-        let image = pe::parse(bytes).map_err(LoadError::Pe)?;
+        let image = self.parse(bytes)?;
         let (_, file_name) = image_path.rsplit_once('\\').ok_or_else(|| LoadError::BadFileName(image_path.into()))?;
         loader::process::image_path(file_name)?;
         self.set_application_path(image_path)?;
@@ -718,12 +739,14 @@ impl Modules {
         }
         let (path, file) = match self.open_dll(env, req, &key, search) {
             Ok(found) => found,
-            Err(RunError::Load(LoadError::DllNotFound(_))) if static_import && thunks::is_known_dll(&key) => {
+            Err(RunError::Load(LoadError::DllNotFound(_)))
+                if static_import && !self.wow64 && thunks::is_known_dll(&key) =>
+            {
                 return self.synthesize(env, &key, added);
             }
             Err(e) => return Err(e),
         };
-        let file = Opened::new(file)?;
+        let file = Opened::new(file, self.wow64)?;
         loader::process::check_image(&file.image, &key, true)?;
         let target = self.redirects.iter().find(|r| path.eq_ignore_ascii_case(&r.module)).map(|r| r.target.clone());
         // Nothing of the file stays but the laid-out image, or its mapping,
@@ -857,7 +880,11 @@ impl Modules {
                 // System32. One that repeats the application directory or
                 // System32 is not read again.
                 let standard = search.app && search.system32;
-                let system = r"C:\Windows\System32\";
+                let (nt_system, system) = if self.wow64 {
+                    (SYSWOW64, r"C:\Windows\SysWOW64\")
+                } else {
+                    (SYSTEM32, r"C:\Windows\System32\")
+                };
                 let again = |dir: &str| {
                     dir.eq_ignore_ascii_case(system)
                         || self.app_dir.as_deref().is_some_and(|a| a.eq_ignore_ascii_case(dir))
@@ -869,7 +896,7 @@ impl Modules {
                     }
                 }
                 if search.system32 {
-                    c.push((format!("{SYSTEM32}{key}"), format!(r"{system}{key}")));
+                    c.push((format!("{nt_system}{key}"), format!(r"{system}{key}")));
                 }
                 if standard {
                     for dir in self.dll_path.after_system.iter().filter(|d| !again(d)) {
@@ -1053,6 +1080,14 @@ impl Modules {
         if self.get(key).is_some() {
             return Err(LoadError::DuplicateModule(key.to_string()).into());
         }
+        // Static TLS of a 32-bit image needs the TEB32's TLS slots, which
+        // nothing lays out yet (D1112): refused visibly, before mapping.
+        if self.wow64 && image.dirs.tls.is_some() {
+            return Err(RunError::Status {
+                what: format!("{path}: static TLS in a 32-bit image is not supported yet (D1112)"),
+                status: NtStatus::NOT_SUPPORTED,
+            });
+        }
         let base = env.vm(|vm| mapped.reserve(vm, image))?;
         let entry = (image.entry_rva != 0).then(|| base + image.entry_rva as u64);
         let (tls, callbacks) = match self.assign_tls(&mut mapped, image, base) {
@@ -1099,9 +1134,12 @@ impl Modules {
         // kernelbase): load it, as Windows does, and bind again. Each round
         // loads one more module, so this ends.
         let slots = loop {
-            let (table, thunk_pool) = (&self.table, &mut self.thunks);
+            let (table, thunk_pool, wow64) = (&self.table, &mut self.thunks, self.wow64);
             let r = env.vm(|vm| {
                 loader::resolve_imports(&imports, key, table, |e| match e {
+                    // The fail-closed thunks are 64-bit code: a 32-bit
+                    // import of a missing export fails the load (D1112).
+                    LoadError::ExportNotFound { .. } if wow64 => Err(e),
                     LoadError::ExportNotFound { dll, symbol } => {
                         thunk_pool.get(vm, format!("{dll}!{symbol}")).map_err(|_| LoadError::TooManyModules)
                     }
@@ -1124,7 +1162,15 @@ impl Modules {
         };
         for (rva, address) in slots {
             // `pe::imports` checked that every slot lies in the image.
-            mapped.write(rva, &address.to_le_bytes());
+            if image.pe32plus {
+                mapped.write(rva, &address.to_le_bytes());
+            } else {
+                // A PE32 image has 4-byte slots (D1108).
+                let address = u32::try_from(address).map_err(|_| {
+                    LoadError::Pe(pe::PeError::BadImportDirectory { reason: "IAT value above 4 GiB" })
+                })?;
+                mapped.write(rva, &address.to_le_bytes());
+            }
         }
         env.vm(|vm| mapped.place(vm, image, base))?;
         Ok(base)
@@ -1284,6 +1330,10 @@ impl Modules {
         /// The header's bytes, before the entries.
         const TABLE_HEADER: usize = offset_of!(Table, table_entry);
         const ENTRY: usize = size_of::<InvertedFunctionTableEntry>();
+        // A 32-bit process has no x64 unwind data to publish (D1112).
+        if self.wow64 {
+            return;
+        }
         let symbol = Symbol::Name("KiUserInvertedFunctionTable".into());
         let Ok((_, at)) = self.table.resolve("ntdll.dll", "ntdll.dll", &symbol) else { return };
         let mut images: Vec<&LoadedModule> = self.loaded.iter().collect();

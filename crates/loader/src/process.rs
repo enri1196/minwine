@@ -452,5 +452,7 @@ pub fn kuser_shared_data() -> Vec<u8> {
     b
 }
 
+pub mod x86;
+
 #[cfg(test)]
 mod tests;

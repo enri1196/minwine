@@ -70,6 +70,9 @@ pub struct ExeInfo {
     pub subsystem: u16,
     /// `MajorSubsystemVersion`, `MinorSubsystemVersion` (D791).
     pub subsystem_version: (u16, u16),
+    /// A PE32 (i386) exe: its threads' TEB blocks hold a TEB32 after the
+    /// TEB64 (D1106).
+    pub wow64: bool,
 }
 
 impl ExeInfo {
@@ -80,6 +83,7 @@ impl ExeInfo {
             stack_reserve: image.stack_reserve,
             subsystem: image.subsystem,
             subsystem_version: image.subsystem_version,
+            wow64: !image.pe32plus,
         }
     }
 }
@@ -108,7 +112,7 @@ fn vm_err(what: &'static str) -> impl FnOnce(VmError) -> RunError {
 /// Reserve and commit fresh memory for `len` bytes, write `bytes(base)`
 /// there and leave it with `protect`. `addr` places it, or `None` for
 /// anywhere.
-fn place<H: Host>(
+pub(crate) fn place<H: Host>(
     vm: &mut Vm<H>,
     what: &'static str,
     addr: Option<u64>,
@@ -216,13 +220,24 @@ pub fn stack_reserve(size_of_stack_reserve: u64) -> Result<u64, RunError> {
 /// (D421). They come first, before any image,
 /// so nothing can take their addresses.
 pub fn map_fixed_pages<H: Host>(vm: &mut Vm<H>, gate_entry: u64) -> Result<(), RunError> {
-    let kusd = lp::kuser_shared_data();
-    place(vm, "KUSER_SHARED_DATA", Some(KUSER_SHARED_DATA), kusd.len(), Protect::ReadOnly, |_| Ok(kusd))?;
     // The entry slot is the page's first `u64` (`docs/abi.md`), which
     // guest-common's `gate_call` and the loader's thunks read.
     let mut gate = vec![0u8; PAGE_SIZE as usize];
     gate_entry.write_to(&mut gate);
-    place(vm, "gate page", Some(GATE_PAGE), gate.len(), Protect::ReadOnly, |_| Ok(gate))?;
+    map_fixed(vm, "gate page", gate, Protect::ReadOnly)
+}
+
+/// [`map_fixed_pages`] for a process whose exe is i386 (D1110): the
+/// transition page `sys::wow64::transition_page` built, executable, where
+/// the gate page goes.
+pub fn map_fixed_pages_wow64<H: Host>(vm: &mut Vm<H>, transition: Vec<u8>) -> Result<(), RunError> {
+    map_fixed(vm, "transition page", transition, Protect::ExecuteRead)
+}
+
+fn map_fixed<H: Host>(vm: &mut Vm<H>, what: &'static str, page: Vec<u8>, protect: Protect) -> Result<(), RunError> {
+    let kusd = lp::kuser_shared_data();
+    place(vm, "KUSER_SHARED_DATA", Some(KUSER_SHARED_DATA), kusd.len(), Protect::ReadOnly, |_| Ok(kusd))?;
+    place(vm, what, Some(GATE_PAGE), page.len(), protect, |_| Ok(page))?;
     // The fast-sync arena's range (D421): zero-filled here, so that guest
     // code finds no entries; the runtime maps the shared arena over it.
     let (base, size) = (nt_types::fastsync::BASE, nt_types::fastsync::SIZE);
@@ -278,8 +293,11 @@ pub fn build<H: Host>(vm: &mut Vm<H>, spec: &ProcessSpec, exe: &ExeInfo) -> Resu
         subsystem_version: exe.subsystem_version,
     };
     let peb = place(vm, "PEB", None, Peb::ALLOC_SIZE, Protect::ReadWrite, |_| Ok(lp::peb(&peb_info)))?;
-    let teb = place(vm, "TEB", None, Teb::ALLOC_SIZE, Protect::ReadWrite, |base| {
-        Ok(lp::teb(&TebInfo {
+    // A WoW64 thread's block: the TEB64, then its TEB32 (D1106), which
+    // `wow64::build32` writes.
+    let teb_len = if exe.wow64 { 2 * Teb::ALLOC_SIZE } else { Teb::ALLOC_SIZE };
+    let teb = place(vm, "TEB", None, teb_len, Protect::ReadWrite, |base| {
+        let mut b = lp::teb(&TebInfo {
             teb: base,
             peb,
             stack_base,
@@ -287,7 +305,9 @@ pub fn build<H: Host>(vm: &mut Vm<H>, spec: &ProcessSpec, exe: &ExeInfo) -> Resu
             deallocation_stack: stack,
             process_id: spec.process_id,
             thread_id: spec.thread_id,
-        }))
+        });
+        b.resize(teb_len, 0);
+        Ok(b)
     })?;
     // Kept for the process's life, as the main thread's stack is.
     let raw_syscall_stack = raw_syscall_stack(vm, teb)?;

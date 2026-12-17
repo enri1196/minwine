@@ -471,6 +471,10 @@ pub struct Vm<H: Host> {
     end: u64,
     regions: BTreeMap<u64, Region<H::Source>>,
     next_view: u64,
+    /// In a process whose exe is i386 (D1106): the end (exclusive) of what
+    /// 32-bit code can address. Placement without an address stays below
+    /// it.
+    limit32: Option<u64>,
 }
 
 /// How many occupied candidates a placement search skips before giving up.
@@ -481,7 +485,7 @@ impl<H: Host> Vm<H> {
     pub fn new(host: H, start: u64, end: u64) -> Self {
         assert!(start.is_multiple_of(ALLOCATION_GRANULARITY) && end.is_multiple_of(ALLOCATION_GRANULARITY));
         assert!(start < end);
-        Vm { host, start, end, regions: BTreeMap::new(), next_view: 1 }
+        Vm { host, start, end, regions: BTreeMap::new(), next_view: 1, limit32: None }
     }
 
     pub fn host(&self) -> &H {
@@ -558,17 +562,31 @@ impl<H: Host> Vm<H> {
     /// The lowest free, granule-aligned base at or above `from` with room
     /// for `size` bytes.
     fn find_free(&self, from: u64, size: u64) -> Option<u64> {
+        let end = self.limit32.map_or(self.end, |l| l.min(self.end));
         let mut cursor = from.max(self.start).checked_next_multiple_of(ALLOCATION_GRANULARITY)?;
         for r in self.regions.values() {
             if r.granule_end() <= cursor {
                 continue;
             }
             if cursor.checked_add(size)? <= r.base {
-                return Some(cursor);
+                break;
             }
             cursor = r.granule_end();
         }
-        (cursor.checked_add(size)? <= self.end).then_some(cursor)
+        (cursor.checked_add(size)? <= end).then_some(cursor)
+    }
+
+    /// An i386 process (D1106): placement without an address stays below
+    /// `limit` (the highest user address plus one, `0x7FFF_0000` or
+    /// `0xFFFF_0000`).
+    pub fn set_limit32(&mut self, limit: u64) {
+        self.limit32 = Some(limit);
+    }
+
+    /// The end (exclusive) of what 32-bit code can address, in an i386
+    /// process.
+    pub fn limit32(&self) -> Option<u64> {
+        self.limit32
     }
 
     /// The next search start after `base..base + size` failed with

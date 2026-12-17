@@ -2133,6 +2133,21 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   `m10_box_text_selfcheck`.
 - A global hook whose module is not loaded is refused with 126 (M10, D1097), as a native
   run shows.
+- 32-bit programs, WoW64 slice 1 (M11, D875, D1106 to D1112): an i386 exe
+  runs in the same host process and thread, its code under selector `0x23`
+  with an LDT FS whose base is the TEB32, entering the host through the
+  transition page at `0x7FFD_0000` (D1107, D1110). The VA manager keeps the
+  process below its 32-bit limit; the loader's WoW64 mode loads PE32 DLLs
+  from `Windows\SysWOW64` with 4-byte IAT slots; the PEB32, TEB32 and
+  32-bit process parameters follow native run 49924811442 (D1110). The
+  i686 ntdll, kernelbase and kernel32 are the same crates, partly ported
+  (D1108, D1109, D1111). Converted calls: `NtClose`, `NtTerminateProcess`,
+  `NtTerminateThread`, `NtYieldExecution`, `LdrShutdownProcess`,
+  `MinwineLog`, and synchronous `NtWriteFile` / `NtReadFile` with a 32-bit
+  `IO_STATUS_BLOCK`. Case `m11_wow64_hello` (golden from Wine 11.21's own
+  WoW64). Not yet: exceptions, threads, static TLS, asynchronous I/O and
+  every other system call, which return `STATUS_NOT_IMPLEMENTED` with a log
+  line (D1112).
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

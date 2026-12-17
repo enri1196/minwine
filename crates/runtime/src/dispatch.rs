@@ -151,6 +151,9 @@ pub struct Runtime<H: Host> {
     /// `ntdll!minwine_raw_syscall`, where a guest's raw `syscall` resumes
     /// (D953); 0 when ntdll has none or [`RAW_SYSCALLS_VAR`] turns it off.
     pub(crate) raw_syscall_entry: AtomicU64,
+    /// The exe is i386 (WoW64, D1107): calls come from 32-bit code and go
+    /// through `nt_abi::wow64` (D1112).
+    pub(crate) wow64: AtomicBool,
     /// The exe's `SizeOfStackReserve`, for threads that ask for no size.
     pub(crate) default_stack: AtomicU64,
     /// The exe's `SizeOfStackCommit` (D805).
@@ -332,6 +335,7 @@ impl<H: Host> Runtime<H> {
             init_routine: AtomicU64::new(0),
             tls_routine: AtomicU64::new(0),
             raw_syscall_entry: AtomicU64::new(0),
+            wow64: AtomicBool::new(false),
             default_stack: AtomicU64::new(0),
             default_commit: AtomicU64::new(0),
             clock: Mutex::new(None),
@@ -802,6 +806,12 @@ impl<H: Host> Runtime<H> {
     pub fn set_thread_start(&self, stack_reserve: u64, stack_commit: u64) -> Option<u64> {
         self.default_stack.store(stack_reserve, Ordering::Relaxed);
         self.default_commit.store(stack_commit, Ordering::Relaxed);
+        // The 32-bit ntdll's routines take 32-bit frames and contexts: none
+        // of them is called from the host yet, and a fault in 32-bit code
+        // stays fatal (D1112).
+        if self.is_wow64() {
+            return None;
+        }
         let ntdll = self.ntdll_entry()?.0;
         let export = |name: &str| {
             let symbol = Symbol::Name(name.into());
@@ -974,10 +984,14 @@ impl<H: Host> Runtime<H> {
     pub(crate) fn call_tls_callbacks(&self, s: &InitStep, reason: u64) -> Result<(), InitError> {
         let Some(array) = s.callbacks else { return Ok(()) };
         let via = if reason == DLL_THREAD_ATTACH { self.tls_routine.load(Ordering::Relaxed) } else { 0 };
+        // A 32-bit image's array holds 4-byte pointers (D1108).
+        let width = if self.is_wow64() { 4 } else { 8 };
+        let entry_at = |at: u64| {
+            let mut b = [0u8; 8];
+            self.mem.read(at, &mut b[..width as usize]).ok().map(|()| u64::from_le_bytes(b))
+        };
         for i in 0..u64::from(pe::MAX_TLS_CALLBACKS) {
-            let Some(cb) =
-                array.checked_add(8 * i).and_then(|at| guest_mem::GuestMemoryExt::read_u64(&*self.mem, at).ok())
-            else {
+            let Some(cb) = array.checked_add(width * i).and_then(entry_at) else {
                 self.log(&format!(
                     "{}: TLS callback array entry {i} at {array:#x} is unreadable; the walk ends",
                     s.name
@@ -992,6 +1006,44 @@ impl<H: Host> Runtime<H> {
         }
         self.log(&format!("{}: more than {} TLS callbacks; the walk ends", s.name, pe::MAX_TLS_CALLBACKS));
         Ok(())
+    }
+
+    /// The process's exe is i386 (D1107): set before any guest code runs.
+    pub fn set_wow64(&self) {
+        self.wow64.store(true, Ordering::Relaxed);
+        lock(&self.modules).set_wow64();
+    }
+
+    pub(crate) fn is_wow64(&self) -> bool {
+        self.wow64.load(Ordering::Relaxed)
+    }
+
+    /// A call from 32-bit code (D1107 option 2, D1112): translated by
+    /// `nt_abi::wow64`, handled as a 64-bit call, its outputs converted
+    /// back.
+    fn dispatch32(&self, nr: Sysno, call: &RawCall) -> GateResult {
+        let scratch =
+            threads::current().map_or(0, |c| c.info.teb + offset_of!(nt_types::abi::TebBlock, wow64_io_status) as u64);
+        let t = match nt_abi::wow64::translate(nr, call, scratch, &*self.mem) {
+            Ok(t) => t,
+            Err(s) => {
+                if s == NtStatus::NOT_IMPLEMENTED {
+                    self.log(&format!("{nr:?} from 32-bit code is not converted yet (D1112)"));
+                }
+                return status(s);
+            }
+        };
+        let r = self.dispatch_nr(nr, &t.call);
+        match r {
+            GateResult::Return(raw) if t.fixup.is_some() => {
+                let s = NtStatus(raw);
+                if s == NtStatus::PENDING {
+                    self.log(&format!("{nr:?} from 32-bit code pended; its status block is lost (D1112)"));
+                }
+                status(nt_abi::wow64::finish(t.fixup, s, &*self.mem))
+            }
+            r => r,
+        }
     }
 
     /// Handle the call whose `RawCall` is at guest address `call`.
@@ -1043,6 +1095,9 @@ impl<H: Host> Runtime<H> {
 
     /// Call `nr` through the wait trace when it is on, else directly.
     fn dispatch_wait_or_nr(&self, nr: Sysno, call: &RawCall) -> GateResult {
+        if self.is_wow64() {
+            return self.dispatch32(nr, call);
+        }
         // The wait trace (D820), when `MINWINE_TRACE_WAITS` names a file.
         if let Some(trace) = crate::wait_trace::get()
             && let Some(kind) = crate::wait_trace::Kind::of(nr)

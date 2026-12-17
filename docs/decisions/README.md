@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1093 entries: 1080 active, 13 superseded.
+1094 entries: 1081 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1113,10 +1113,11 @@ is in `claude.md`, section "Decisions".
 | D1104 | Edit control text is converted both ways, and control messages with pointers are not posted (amends D329, D332, D394, D1093, D1098) | active | M10 | — | — | [D1104-edit-control-text-and-posted-pointers.md](D1104-edit-control-text-and-posted-pointers.md) |
 | D1105 | SDL ends a window's tiled state when it hides it, a third patch to the pinned SDL (amends D497) | active | M10 | — | — | [D1105-sdl-ends-a-window-s-tiled-state-when-it-hides-it.md](D1105-sdl-ends-a-window-s-tiled-state-when-it-hides-it.md) |
 | D1106 | M11 WoW64 low memory: a 32-bit process keeps what 32-bit code sees below its limit, and runtime-only data above 4 GiB (amends D36) | active | M11 | D1110 | — | [D1106-m11-wow64-low-memory-a-32-bit-process-keeps-what-32-bit-code-sees-below-its-limit-and-runtime-only-data-above-4-gib-amends-d36.md](D1106-m11-wow64-low-memory-a-32-bit-process-keeps-what-32-bit-code-sees-below-its-limit-and-runtime-only-data-above-4-gib-amends-d36.md) |
-| D1107 | M11 WoW64 mode switch and thunks: 32-bit code runs under selector 0x23 with an LDT FS, and its calls are decoded by a 32-bit mode of nt-abi (amends D216) | active | M11 | D1110 | — | [D1107-m11-wow64-mode-switch-and-thunks-32-bit-code-runs-under-selector-0x23-with-an-ldt-fs-and-its-calls-are-decoded-by-a-32-bit-mode-of-nt-abi-amends-d216.md](D1107-m11-wow64-mode-switch-and-thunks-32-bit-code-runs-under-selector-0x23-with-an-ldt-fs-and-its-calls-are-decoded-by-a-32-bit-mode-of-nt-abi-amends-d216.md) |
+| D1107 | M11 WoW64 mode switch and thunks: 32-bit code runs under selector 0x23 with an LDT FS, and its calls are decoded by a 32-bit mode of nt-abi (amends D216) | active | M11 | D1110, D1112 | — | [D1107-m11-wow64-mode-switch-and-thunks-32-bit-code-runs-under-selector-0x23-with-an-ldt-fs-and-its-calls-are-decoded-by-a-32-bit-mode-of-nt-abi-amends-d216.md](D1107-m11-wow64-mode-switch-and-thunks-32-bit-code-runs-under-selector-0x23-with-an-ldt-fs-and-its-calls-are-decoded-by-a-32-bit-mode-of-nt-abi-amends-d216.md) |
 | D1108 | M11 WoW64 guest DLLs: the 32-bit set is the same crates built for i686, placed in SysWOW64 (amends D15) | active | M11 | D1109 | — | [D1108-m11-wow64-guest-dlls-the-32-bit-set-is-the-same-crates-built-for-i686-placed-in-syswow64-amends-d15.md](D1108-m11-wow64-guest-dlls-the-32-bit-set-is-the-same-crates-built-for-i686-placed-in-syswow64-amends-d15.md) |
 | D1109 | M11 WoW64: the 32-bit ABI of the shared guest crates comes from pointer-width parameter types taken from the SDK, and modules are ported to i686 one at a time (amends D1108) | active | M11 | D1111 | — | [D1109-m11-wow64-32-bit-abi-of-the-shared-guest-crates-pointer-width-parameter-types-sdk-derived-and-modules-ported-one-at-a-time-amends-d1108.md](D1109-m11-wow64-32-bit-abi-of-the-shared-guest-crates-pointer-width-parameter-types-sdk-derived-and-modules-ported-one-at-a-time-amends-d1108.md) |
 | D1110 | M11 WoW64: rules taken from native run 49924811442, and the transition page at the gate page's address (amends D1106, D1107) | active | M11 | — | — | [D1110-m11-wow64-rules-taken-from-native-run-49924811442-and-the-transition-page-at-the-gate-page-address-amends-d1106-d1107.md](D1110-m11-wow64-rules-taken-from-native-run-49924811442-and-the-transition-page-at-the-gate-page-address-amends-d1106-d1107.md) |
 | D1111 | M11 WoW64: the SysWOW64 build, its checks, and the import rules of a partly ported set (amends D1109) | active | M11 | — | — | [D1111-m11-wow64-the-syswow64-build-its-checks-and-the-import-rules-of-a-partly-ported-set-amends-d1109.md](D1111-m11-wow64-the-syswow64-build-its-checks-and-the-import-rules-of-a-partly-ported-set-amends-d1109.md) |
+| D1112 | M11 WoW64 slice 1: how the host runs an i386 process, and what stays unconverted (amends D1107) | active | M11 | — | — | [D1112-m11-wow64-slice-1-how-the-host-runs-an-i386-process-and-what-stays-unconverted-amends-d1107.md](D1112-m11-wow64-slice-1-how-the-host-runs-an-i386-process-and-what-stays-unconverted-amends-d1107.md) |
 
 <!-- index:end -->

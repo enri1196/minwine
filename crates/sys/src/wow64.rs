@@ -35,8 +35,8 @@ pub const CS32: u16 = 0x23;
 pub const DS32: u16 = 0x2B;
 
 /// Where the TEB64's `wow64_host_fs` is from the TEB32 (TEB32 = TEB64 +
-/// 0x2000, D1106; the field is at 0x1918 of the TEB64, D1111).
-pub const HOST_FS_FROM_TEB32: i64 = 0x1918 - 0x2000;
+/// 0x2000, D1106; the field is at 0x1928 of the TEB64, D1111).
+pub const HOST_FS_FROM_TEB32: i64 = 0x1928 - 0x2000;
 
 /// The transition page's 32-bit entry, which the page's first `u32` names
 /// (D1110).
@@ -226,17 +226,17 @@ unsafe extern "sysv64" {
 /// far-jump to `0x33` stubs on the page, which jump on to the host.
 pub fn transition_page(page: u32) -> Vec<u8> {
     let mut p = vec![0xCCu8; 4096];
-    p[..4].copy_from_slice(&(page + ENTRY32_OFFSET).to_le_bytes());
+    p[..4].copy_from_slice(&(page + ENTRY32_OFFSET).to_le_bytes()); // byte-offset: the page's entry word (D1110)
     let mut put = |at: u32, target: u64| {
         let at = at as usize;
         // jmp far 0x33:page+at+0x10
         p[at] = 0xEA;
-        p[at + 1..at + 5].copy_from_slice(&(page + at as u32 + 0x10).to_le_bytes());
-        p[at + 5..at + 7].copy_from_slice(&0x33u16.to_le_bytes());
+        p[at + 1..at + 5].copy_from_slice(&(page + at as u32 + 0x10).to_le_bytes()); // byte-offset: instruction encoding
+        p[at + 5..at + 7].copy_from_slice(&0x33u16.to_le_bytes()); // byte-offset: instruction encoding
         // movabs r11, target; jmp r11
         let s = at + 0x10;
         p[s..s + 2].copy_from_slice(&[0x49, 0xBB]);
-        p[s + 2..s + 10].copy_from_slice(&target.to_le_bytes());
+        p[s + 2..s + 10].copy_from_slice(&target.to_le_bytes()); // byte-offset: instruction encoding
         p[s + 10..s + 13].copy_from_slice(&[0x41, 0xFF, 0xE3]);
     };
     put(ENTRY32_OFFSET, minwine_wow64_gate as *const () as usize as u64);

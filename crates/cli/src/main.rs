@@ -428,6 +428,15 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
         Ok(None) => {}
         Err(e) => eprintln!("minwine: fsr4: {e}; the FSR upgrade is off for this run"),
     }
+    // D1112: the 32-bit guest DLLs beside the 64-bit ones (D1111), into the
+    // prefix's SysWOW64.
+    let syswow64 = match &o.system32 {
+        Some(s) => s.parent().map(|p| p.join("syswow64")),
+        None => default_system32().and_then(|s| s.parent().map(|p| p.join("syswow64"))),
+    };
+    if let Some(source) = syswow64.filter(|s| s.is_dir()) {
+        prefix.install_syswow64(&source)?;
+    }
     // D787: the Steam client DLL and D837's steam.exe, from the same
     // directory; D790: with the user's own Valve-signed DLL at the client
     // path when Steam has it.

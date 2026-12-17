@@ -63,6 +63,7 @@ mod uxtheme;
 mod win32;
 mod wincrypt;
 mod winsock;
+mod wow64;
 mod x3daudio;
 mod xaudio2;
 mod xinput;
@@ -507,6 +508,7 @@ pub use xaudio2::{
     XapoRegistrationProperties, Xaudio2Buffer, Xaudio2BufferWma,
 };
 // Not yet ported to i686 (D1109): visible inside nt-types only.
+pub use wow64::{ClientId32, IoStatusBlock32, UnicodeString32};
 #[cfg(target_pointer_width = "32")]
 pub(crate) use xaudio2::{
     EchoInitData, EchoParameters, EffectChain, EffectDescriptor, FilterParameters, PerformanceData, ReverbParameters,

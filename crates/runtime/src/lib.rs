@@ -69,6 +69,7 @@ mod timers;
 pub mod vm;
 pub mod wait_trace;
 pub mod window_trace;
+pub mod wow64;
 
 #[cfg(test)]
 mod testing;
@@ -722,14 +723,21 @@ impl Ended {
 }
 
 /// The guest main thread: build the process and run it.
+/// Where an i386 process's transition page goes: the gate page's address
+/// (D1110).
+const TRANSITION_PAGE: u32 = nt_types::layout::GATE_PAGE as u32;
+
+// The signal prologue and the gate find the host FS base through the
+// TEB32 (`sys::wow64`); the field must be where they look.
+const _: () = assert!(
+    std::mem::offset_of!(nt_types::abi::TebBlock, wow64_host_fs) as i64 == sys::wow64::HOST_FS_FROM_TEB32 + 0x2000
+);
+
 fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended, RunError> {
     // Loading and PEB/TEB construction use guarded copies before SEH is armed.
     let _alt_stack = sys::signals::install_fault_handlers().map_err(host_err("fault handlers"))?;
     let file_name = startup.image_path.rsplit('\\').next().expect("image file name");
     let identity = startup.identity;
-    rt.with_vm(|vm| process::map_fixed_pages(vm, sys::gate::gate_entry_address()))?;
-    rt.set_clock(live_kuser_shared_data(rt.time(), identity.number_of_processors)?);
-    live_fast_sync(rt)?;
     let image_path = &startup.image_path;
     let exe = rt
         .read_image(&format!(r"\??\{image_path}"))
@@ -737,6 +745,27 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     if startup.dll_main_image {
         rt.with_modules(|m, _| m.allow_dll_main_image());
     }
+    // An i386 exe runs as a WoW64 process (D1106 to D1112): its code is
+    // 32-bit, its addresses below its 32-bit limit.
+    let wow64 = pe::parse_x86(&exe).is_ok();
+    if wow64 {
+        if !sys::wow64::host_supports_wow64() {
+            return Err(RunError::Host {
+                what: "starting a 32-bit program",
+                err: "the host kernel does not let user code use FSGSBASE (D1107)".into(),
+            });
+        }
+        let limit = pe::parse_x86(&exe).map(|i| wow64::limit32(&i)).unwrap_or(0x7FFF_0000);
+        rt.with_vm(|vm| {
+            vm.set_limit32(limit);
+            process::map_fixed_pages_wow64(vm, sys::wow64::transition_page(TRANSITION_PAGE))
+        })?;
+        rt.set_wow64();
+    } else {
+        rt.with_vm(|vm| process::map_fixed_pages(vm, sys::gate::gate_entry_address()))?;
+    }
+    rt.set_clock(live_kuser_shared_data(rt.time(), identity.number_of_processors)?);
+    live_fast_sync(rt)?;
     let (image, base) = rt.load_process_modules(image_path, &exe)?;
     // The app identity, before any window (D375).
     let _ = rt.app.set(identity::of(rt.app_declared.get().map(String::as_str), file_name, &exe));
@@ -771,7 +800,14 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
         console_flags: startup.console_flags,
         runtime_data: startup.runtime_data.clone(),
     };
-    let p = rt.with_vm(|vm| process::build(vm, &spec, &process::ExeInfo::new(&image, base)))?;
+    let exe_info = process::ExeInfo::new(&image, base);
+    let p = rt.with_vm(|vm| process::build(vm, &spec, &exe_info))?;
+    let p32 = if wow64 {
+        let entry = TRANSITION_PAGE + sys::wow64::ENTRY32_OFFSET;
+        Some(rt.with_vm(|vm| wow64::build32(vm, &spec, &exe_info, &p, entry))?)
+    } else {
+        None
+    };
     let system = actctx::SYSTEM_DEFAULT;
     rt.with_vm(|vm| process::place_activation_contexts(vm, p.peb, context.as_deref(), system))?;
     rt.process_started(p.peb)
@@ -787,11 +823,27 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     let _gate = sys::gate::install(&host_gate_stack, Rc::new(move |call| dispatcher.dispatch(call)));
     let _armed = rt.arm_faults(p.deallocation_stack);
     sys::thread::set_gs_base(p.teb).map_err(host_err("setting the GS base"))?;
+    // 32-bit code's FS: an LDT entry on the TEB32; the host's own FS base
+    // saved in the TEB64 for the way back (D1107).
+    let _ldt = match &p32 {
+        Some(w) => {
+            let e = sys::wow64::LdtEntry::new(w.teb, nt_types::abi::Teb::ALLOC_SIZE as u32)
+                .map_err(host_err("the TEB32's LDT entry"))?;
+            e.use_on_this_thread();
+            let fs = sys::wow64::host_fs_base().map_err(host_err("reading the host FS base"))?;
+            let at = p.teb + std::mem::offset_of!(nt_types::abi::TebBlock, wow64_host_fs) as u64;
+            rt.with_vm(|vm| vm.write(at, &fs.to_le_bytes())).map_err(|err| RunError::Vm { what: "TEB64", err })?;
+            sys::wow64::activate(TRANSITION_PAGE);
+            Some(e)
+        }
+        None => None,
+    };
     let info = ThreadInfo::new(identity.main_thread.tid, p.teb);
     rt.threads.add(info.clone());
     let _park = sys::park::register(info.park.clone());
     info.set_host_tid(sys::thread::gettid());
-    let caller = Arc::new(SysCaller::new(p.stack_base));
+    let caller: Arc<dyn dispatch::GuestCaller> =
+        if wow64 { Arc::new(wow64::Sys32Caller::new(p.stack_base)) } else { Arc::new(SysCaller::new(p.stack_base)) };
     rt.set_caller(caller.clone());
     let _current = threads::enter(Current { gw: rt.main_gateway(), ctx: rt.main_ctx(), caller, info });
     match rt.thread_started(p.teb) {
@@ -806,14 +858,19 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     if let Some(sock) = &startup.resume {
         wait_for_resume(sock);
     }
-    let enter = |entry, args| {
-        sys::entry::enter_guest(entry, p.stack_base, args)
-            .map_err(|e| RunError::Host { what: "entering the guest", err: e.to_string() })
+    let enter = |entry, args: [u64; 3]| match &p32 {
+        // stdcall: the arguments truncated to 32 bits on the stack.
+        Some(w) => sys::wow64::enter_guest32(entry as u32, w.stack_base, &args.map(|a| a as u32))
+            .map_err(|e| RunError::Host { what: "entering 32-bit code", err: e.to_string() }),
+        None => sys::entry::enter_guest(entry, p.stack_base, args)
+            .map_err(|e| RunError::Host { what: "entering the guest", err: e.to_string() }),
     };
+    // What 32-bit code is handed: the PEB32, not the PEB64.
+    let peb = p32.map_or(p.peb, |w| u64::from(w.peb));
 
     // ntdll's process initialization (the process heap) comes first.
     if let Some(ntdll) = rt.ntdll_entry() {
-        match enter(ntdll.1, [ntdll.0, DLL_PROCESS_ATTACH, p.peb])? {
+        match enter(ntdll.1, [ntdll.0, DLL_PROCESS_ATTACH, peb])? {
             GuestReturn::Returned(0) => {
                 return Err(RunError::Host {
                     what: "initializing ntdll.dll",
@@ -832,7 +889,7 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     }
     match thread_start {
         // The Windows rule (D75): the main thread starts like any other.
-        Some(start) => match enter(start, [p.entry, p.peb, 0])? {
+        Some(start) => match enter(start, [p.entry, peb, 0])? {
             GuestReturn::Returned(code) => Ok(match rt.exit_thread_from_host(sys::entry::IntegerReturn(code).u32()) {
                 Some(code) => Ended::Process(code),
                 None => Ended::Thread,
@@ -842,7 +899,7 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
         // An ntdll without RtlUserThreadStart: returning from the entry
         // point ends the process as ExitProcess does, the DLLs detached
         // first (NtTerminateProcess skips that).
-        None => match enter(p.entry, [p.peb, 0, 0])? {
+        None => match enter(p.entry, [peb, 0, 0])? {
             GuestReturn::Returned(code) => {
                 Ok(Ended::Process(rt.end_process()?.unwrap_or(sys::entry::IntegerReturn(code).u32())))
             }

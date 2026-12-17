@@ -47,7 +47,7 @@ pub(crate) fn u32_at(b: &[u8], o: usize) -> usize {
 }
 
 fn contents(file: ImageFile, map: bool) -> (Image, Contents) {
-    Opened::new(file).unwrap().contents(map).unwrap()
+    Opened::new(file, false).unwrap().contents(map).unwrap()
 }
 
 fn is_mapped(bytes: &[u8], overlay: bool, map: bool) -> bool {
@@ -90,7 +90,7 @@ fn a_bad_file_is_refused_as_its_bytes_are() {
     for bad in [&b""[..], b"MZ", &good[..0x80], &good[..0x1000], &good[..good.len() - 1], &machine] {
         let want = LoadError::Pe(pe::parse(bad).unwrap_err()).to_string();
         for overlay in [false, true] {
-            let got = Opened::new(loader_file(bad, overlay)).unwrap_err().to_string();
+            let got = Opened::new(loader_file(bad, overlay), false).unwrap_err().to_string();
             assert_eq!(got, want, "{} bytes", bad.len());
         }
     }
@@ -104,7 +104,7 @@ fn a_file_cut_short_is_an_error() {
     let cut = || {
         let ImageFile::File(f) = loader_file(&bytes, true) else { unreachable!() };
         let file = std::fs::File::from(f.backing.descriptor().try_clone_to_owned().unwrap());
-        (Opened::new(ImageFile::File(f)).unwrap(), file)
+        (Opened::new(ImageFile::File(f), false).unwrap(), file)
     };
     let (opened, file) = cut();
     file.set_len(0x1000).unwrap();

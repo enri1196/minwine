@@ -6987,3 +6987,55 @@ is their only user.
   `LOAD_WITH_ALTERED_SEARCH_PATH` and a name with a path separator; for a
   bare name it keeps the standard order (Learn leaves that case
   undefined). Before D957 kernelbase dropped the flag.
+
+## M11 32-bit (WoW64) processes (D1106 to D1112)
+
+An i386 (PE32) exe runs in the same host process and thread as minwine, with
+its code under selector `0x23` (D1107). Slice 1 runs kernel32 console output
+to `ExitProcess`; what is not converted yet fails visibly (D1112).
+
+**Limit.** Everything the guest's 32-bit code sees is placed below
+`0x7FFF_0000`, or `0xFFFF_0000` for a large-address-aware image (D1106, D1110).
+The exe and DLLs go at their preferred bases when free.
+
+**Transition page** (D1110), mapped execute-read at the gate page's address
+`0x7FFD_0000`, where an i386 process has no 64-bit gate page:
+
+| offset | contents |
+|---|---|
+| `+0x00` | `ULONG`: the 32-bit entry's address (`page + 0x40`) |
+| `+0x40` | 32-bit entry: `jmp far 0x33:page+0x50` |
+| `+0x50` | 64-bit stub to the host's 32-bit gate |
+| `+0x80` | "back to 64": `jmp far 0x33:page+0x90`, the return address of every host call into 32-bit code |
+| `+0x90` | 64-bit stub to the host's return path |
+
+The rest of the page is `int3`. A 32-bit ntdll stub passes the address of
+a `RawCall` (u64 arguments, handles sign-extended) in `ECX` and calls the
+entry (D1107). FS holds a per-thread LDT selector whose base is the TEB32;
+the transition restores the host's FS base from `TebBlock.wow64_host_fs`.
+
+**System calls from 32-bit code** (D1112): `NtClose`, `NtTerminateProcess`,
+`NtTerminateThread`, `NtYieldExecution`, `LdrShutdownProcess` and
+`MinwineLog` pass through unchanged. Synchronous `NtWriteFile` and
+`NtReadFile` take an 8-byte `IO_STATUS_BLOCK32` (NULL:
+`STATUS_ACCESS_VIOLATION`; not 4-aligned: `STATUS_DATATYPE_MISALIGNMENT`),
+which the host fills from the scratch block. An event, APC routine or APC
+context, and every other number, return `STATUS_NOT_IMPLEMENTED` with a log
+line.
+
+**Process blocks** (D1110, D1112):
+
+| block | where | notes |
+|---|---|---|
+| TEB64 + TEB32 | one allocation of two TEB sizes; TEB32 = TEB64 + `0x2000` | TEB64 `WowTebOffset` (`+0x180C`) = `+0x2000`, TEB32 `WowTebOffset` (`+0xFDC`) = `-0x2000`; TEB32 `ExceptionList` = `0xFFFFFFFF`, `WOW32Reserved` (`+0xC0`) = the transition entry |
+| `TebBlock.wow64_host_fs` | TEB64 `+0x1928` | `ULONG64`: the host's FS base, restored on every return to 64-bit code |
+| `TebBlock.wow64_io_status` | TEB64 `+0x1930` | `IO_STATUS_BLOCK` scratch for converted calls; `u64::MAX` in `Status` while unwritten |
+| PEB32, 32-bit process parameters, environment copy | below the limit | the exe's entry and every `DllMain` get the PEB32; the PEB64 and its loader data stay for the host |
+
+**DLLs.** The 32-bit ntdll, kernelbase and kernel32 are built for
+`i686-pc-windows-gnu` into `target/guest/syswow64` (D1108, D1111) and installed
+in the prefix's `Windows\SysWOW64`, the search directory after the
+application's. Their preferred bases follow D1111's rule (16 MiB x64 slot k
+becomes `0x7000_0000 + k × 4 MiB`): ntdll `0x7000_0000`, kernelbase
+`0x7040_0000`, kernel32 `0x7080_0000`. A missing import fails the load, and a
+32-bit image with static TLS is refused with `STATUS_NOT_SUPPORTED` (D1112).

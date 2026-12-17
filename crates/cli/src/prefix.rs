@@ -374,6 +374,30 @@ impl Prefix {
         Ok(notes)
     }
 
+    /// D1112: the 32-bit guest DLLs of `source` (`target/guest/syswow64`,
+    /// D1111) in the prefix's `C:\Windows\SysWOW64`, where a process whose
+    /// exe is i386 finds them (D1108). SysWOW64 has no overlay as System32
+    /// has, so each DLL follows the build: written where missing, replaced
+    /// when it differs. Other files there stay. Returns the names written.
+    pub fn install_syswow64(&self, source: &Path) -> io::Result<Vec<String>> {
+        let dir = ensure_dir(&self.drive_c, "Windows/SysWOW64")?;
+        let mut names: Vec<String> = fs::read_dir(source)?
+            .flatten()
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|n| n.to_ascii_lowercase().ends_with(".dll"))
+            .collect();
+        names.sort();
+        let mut written = Vec::new();
+        for name in names {
+            let bytes = fs::read(source.join(&name))?;
+            if fs::read(dir.join(&name)).ok().as_deref() != Some(&bytes[..]) {
+                keep_equal(&dir, &name, &bytes)?;
+                written.push(name);
+            }
+        }
+        Ok(written)
+    }
+
     /// The Steam client bridge's DLLs and the `steam.exe` helper (D837) in
     /// `C:\Program Files (x86)\Steam`, Steam's default Windows folder
     /// (D787, D790). With `valve`, the
@@ -630,6 +654,30 @@ mod tests {
         assert!(p.install_steam_client(&source, Some(b"valve 2")).unwrap());
         assert_eq!(fs::read(&dll).unwrap(), b"valve 2", "a Steam update is taken at the next launch");
         assert!(!is_pe32plus_dll(b"valve"));
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn the_32_bit_dlls_follow_the_build_into_syswow64() {
+        let base = std::env::temp_dir().join(format!("minwine-prefix-wow64-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let p = Prefix::new(&base, Some("tester")).unwrap();
+        let source = base.join("syswow64-build");
+        fs::create_dir_all(&source).unwrap();
+        assert!(p.install_syswow64(&base.join("absent")).is_err());
+        fs::write(source.join("ntdll.dll"), b"one").unwrap();
+        fs::write(source.join("kernel32.dll"), b"k").unwrap();
+        fs::write(source.join("notes.txt"), b"not a dll").unwrap();
+        assert_eq!(p.install_syswow64(&source).unwrap(), ["kernel32.dll", "ntdll.dll"]);
+        let dir = p.drive_c.join("Windows/SysWOW64");
+        assert_eq!(fs::read(dir.join("ntdll.dll")).unwrap(), b"one");
+        assert!(!dir.join("notes.txt").exists());
+        assert!(p.install_syswow64(&source).unwrap().is_empty(), "nothing to do when current");
+        fs::write(source.join("ntdll.dll"), b"two").unwrap();
+        fs::write(dir.join("other.dll"), b"the user's").unwrap();
+        assert_eq!(p.install_syswow64(&source).unwrap(), ["ntdll.dll"]);
+        assert_eq!(fs::read(dir.join("ntdll.dll")).unwrap(), b"two", "a newer build replaces it");
+        assert_eq!(fs::read(dir.join("other.dll")).unwrap(), b"the user's");
         fs::remove_dir_all(base).unwrap();
     }
 
