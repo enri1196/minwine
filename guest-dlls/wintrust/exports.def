@@ -4,3 +4,8 @@
 LIBRARY wintrust.dll
 EXPORTS
 WinVerifyTrust
+; D954: God of War Ragnarök's signer checks: the state WTD_STATEACTION_VERIFY
+; keeps, and its signers and certificates.
+WTHelperGetProvCertFromChain
+WTHelperGetProvSignerFromChain
+WTHelperProvDataFromStateData

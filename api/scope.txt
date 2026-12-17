@@ -765,6 +765,9 @@ plan crypt32.dll CertOpenStore|CertOpenSystemStoreW|CertOpenSystemStoreA|CertEnu
 # D910: msquic.dll's crypt32 and ncrypt imports.
 plan crypt32.dll CertAddCertificateContextToStore|CertCreateCertificateChainEngine|CertCreateContext|CertFreeCertificateChain|CertFreeCertificateChainEngine|CertGetCertificateChain|CertSetCertificateContextProperty|CertVerifyCertificateChainPolicy|CryptAcquireCertificatePrivateKey|PFXExportCertStoreEx M11
 plan ncrypt.dll NCryptFreeObject|NCryptGetProperty M11
+# D954: God of War Ragnarök's signature checks of the PS PC SDK runtime.
+plan crypt32.dll CryptVerifyMessageSignature|CryptDecodeObject|CertVerifyTimeValidity|CryptMemAlloc|CryptMemFree|CertAddStoreToCollection M11
+plan wintrust.dll WTHelperProvDataFromStateData|WTHelperGetProvSignerFromChain|WTHelperGetProvCertFromChain M11
 plan ncrypt.dll * later
 plan user32.dll GetProcessWindowStation|GetUserObjectInformationW|RegisterTouchWindow|GetTouchInputInfo|CloseTouchInputHandle|SetWindowDisplayAffinity|GetWindowDisplayAffinity|SendInput|LoadCursorFromFileW|DrawStateW M11
 plan gdi32.dll PtInRegion|ChoosePixelFormat|SetPixelFormat|SwapBuffers M11

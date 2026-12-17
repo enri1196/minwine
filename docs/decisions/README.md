@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-937 entries: 926 active, 11 superseded.
+938 entries: 927 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -962,5 +962,6 @@ is in `claude.md`, section "Decisions".
 | D951 | M11: icacls.exe, account names, SID strings, descriptor strings and file integrity labels (amends D793, D844) | active | M11 | — | — | [D951-m11-icacls-exe-account-names-sid-strings-descriptor-strings-and-file-integrity-labels.md](D951-m11-icacls-exe-account-names-sid-strings-descriptor-strings-and-file-integrity-labels.md) |
 | D952 | kernel32 loads at process start, after ntdll | active | M11 | — | — | [D952-m11-kernel32-loads-at-process-start-after-ntdll.md](D952-m11-kernel32-loads-at-process-start-after-ntdll.md) |
 | D953 | Raw `syscall` instructions reach ntdll through Syscall User Dispatch | active | M11 | — | — | [D953-m11-raw-syscall-instructions-through-syscall-user-dispatch.md](D953-m11-raw-syscall-instructions-through-syscall-user-dispatch.md) |
+| D954 | crypt32's signed messages and WinTrust's provider data for God of War Ragnarök's signature checks | active | M11 | — | — | [D954-m11-crypt32-signed-messages-and-wintrust-s-provider-data-for-god-of-war-ragnarok.md](D954-m11-crypt32-signed-messages-and-wintrust-s-provider-data-for-god-of-war-ragnarok.md) |
 
 <!-- index:end -->

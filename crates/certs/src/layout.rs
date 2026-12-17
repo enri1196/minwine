@@ -509,3 +509,247 @@ pub fn chain_context_size(items: &[ChainItem<'_>]) -> usize {
 pub fn write_chain_context(items: &[ChainItem<'_>], status: (u32, u32), create_flags: u32, base: u64, out: &mut [u8]) {
     chain_context(items, status, create_flags, base, Some(out));
 }
+
+// ----------------------------------------------- wintrust's state (D954)
+
+nt_types::abi_struct! {
+    #[layout(size = 240, plain)]
+    /// `CRYPT_PROVIDER_DATA` (`wintrust.h`, with Windows 8's `pSigState`
+    /// and `pSigSettings`); the offsets of mingw-w64's header up to
+    /// `dwUIStateFlags`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CryptProviderData {
+        pub cb_struct: u32 = 0,
+        pub p_wintrust_data: u64 = 8,
+        pub f_opened_file: u32 = 16,
+        pub h_wnd_parent: u64 = 24,
+        pub pg_action_id: u64 = 32,
+        pub h_prov: u64 = 40,
+        pub dw_error: u32 = 48,
+        pub dw_reg_security_settings: u32 = 52,
+        pub dw_reg_policy_settings: u32 = 56,
+        pub ps_pfns: u64 = 64,
+        pub cdw_trust_step_errors: u32 = 72,
+        pub padw_trust_step_errors: u64 = 80,
+        pub ch_stores: u32 = 88,
+        pub pah_stores: u64 = 96,
+        pub dw_encoding: u32 = 104,
+        pub h_msg: u64 = 112,
+        pub cs_signers: u32 = 120,
+        pub pas_signers: u64 = 128,
+        pub cs_prov_priv_data: u32 = 136,
+        pub pas_prov_priv_data: u64 = 144,
+        pub dw_subject_choice: u32 = 152,
+        pub p_pd_sip: u64 = 160,
+        pub psz_usage_oid: u64 = 168,
+        pub f_recall_with_state: u32 = 176,
+        pub sft_system_time_low: u32 = 180,
+        pub sft_system_time_high: u32 = 184,
+        pub psz_ctl_signer_usage_oid: u64 = 192,
+        pub dw_prov_flags: u32 = 200,
+        pub dw_final_error: u32 = 204,
+        pub p_request_usage: u64 = 208,
+        pub dw_trust_pub_settings: u32 = 216,
+        pub dw_ui_state_flags: u32 = 220,
+        pub p_sig_state: u64 = 224,
+        pub p_sig_settings: u64 = 232,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 64, plain)]
+    /// `CRYPT_PROVIDER_SGNR`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CryptProviderSgnr {
+        pub cb_struct: u32 = 0,
+        pub sft_verify_as_of_low: u32 = 4,
+        pub sft_verify_as_of_high: u32 = 8,
+        pub cs_cert_chain: u32 = 12,
+        pub pas_cert_chain: u64 = 16,
+        pub dw_signer_type: u32 = 24,
+        pub ps_signer: u64 = 32,
+        pub dw_error: u32 = 40,
+        pub cs_counter_signers: u32 = 44,
+        pub pas_counter_signers: u64 = 48,
+        pub p_chain_context: u64 = 56,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 88, plain)]
+    /// `CRYPT_PROVIDER_CERT`.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CryptProviderCert {
+        pub cb_struct: u32 = 0,
+        pub p_cert: u64 = 8,
+        pub f_commercial: u32 = 16,
+        pub f_trusted_root: u32 = 20,
+        pub f_self_signed: u32 = 24,
+        pub f_test_cert: u32 = 28,
+        pub dw_revoked_reason: u32 = 32,
+        pub dw_confidence: u32 = 36,
+        pub dw_error: u32 = 40,
+        pub p_trust_list_context: u64 = 48,
+        pub f_trust_list_signer_cert: u32 = 56,
+        pub p_ctl_context: u64 = 64,
+        pub dw_ctl_error: u32 = 72,
+        pub f_is_cyclic: u32 = 76,
+        pub p_chain_element: u64 = 80,
+    }
+}
+
+/// `TRUSTERROR_MAX_STEPS`: the length of `padwTrustStepErrors`.
+pub const TRUSTERROR_MAX_STEPS: usize = 38;
+
+/// `CERT_CONFIDENCE_*` (`wintrust.h`).
+pub mod confidence {
+    pub const SIG: u32 = 0x1000_0000;
+    pub const TIME: u32 = 0x0100_0000;
+    pub const TIMENEST: u32 = 0x0010_0000;
+    pub const AUTHIDEXT: u32 = 0x0001_0000;
+}
+
+/// One certificate of a signer's chain in the provider block: its context
+/// and the `CRYPT_PROVIDER_CERT` members minwine sets.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ProviderCert {
+    pub ctx: u64,
+    pub trusted_root: bool,
+    pub self_signed: bool,
+    pub confidence: u32,
+    pub error: u32,
+}
+
+/// What a `CRYPT_PROVIDER_DATA` block says (D954).
+#[derive(Clone, Copy, Debug)]
+pub struct ProviderView<'v, 'a> {
+    /// The caller's `WINTRUST_DATA`.
+    pub wintrust_data: u64,
+    pub action: [u8; 16],
+    pub prov_flags: u32,
+    pub final_error: u32,
+    /// Now, as a `FILETIME`.
+    pub system_time: u64,
+    /// The message's store and message handles (0 without a signature).
+    pub store: u64,
+    pub msg: u64,
+    /// The signer, its error and the chain's time (a `FILETIME`).
+    pub signer: Option<(&'v SignerInfo<'a>, u32, u64)>,
+    pub certs: &'v [ProviderCert],
+    /// The signer's timestamp: its signer, its time (a `FILETIME`) and
+    /// its chain, the signer's one countersigner.
+    pub stamp: Option<(&'v SignerInfo<'a>, u64, &'v [ProviderCert])>,
+}
+
+/// `SGNR_TYPE_TIMESTAMP` (`wintrust.h`): a countersigner that is a
+/// timestamp.
+pub const SGNR_TYPE_TIMESTAMP: u32 = 0x10;
+
+/// Write a `CRYPT_PROVIDER_SGNR` at `at`, its certificate array and its
+/// `CMSG_SIGNER_INFO` after it.
+fn provider_sgnr(
+    a: &mut Arena<'_>,
+    at: usize,
+    s: &SignerInfo<'_>,
+    certs: &[ProviderCert],
+    error: u32,
+    time: u64,
+    ty: u32,
+) -> CryptProviderSgnr {
+    let list = a.reserve(CryptProviderCert::SIZE * certs.len());
+    for (i, c) in certs.iter().enumerate() {
+        let pc = CryptProviderCert {
+            cb_struct: CryptProviderCert::SIZE as u32,
+            p_cert: c.ctx,
+            f_trusted_root: u32::from(c.trusted_root),
+            f_self_signed: u32::from(c.self_signed),
+            dw_confidence: c.confidence,
+            dw_error: c.error,
+            ..CryptProviderCert::default()
+        };
+        a.put(list + i * CryptProviderCert::SIZE, &pc);
+    }
+    let n = signer_info_size(s);
+    let info = a.reserve(n);
+    let info_addr = a.addr(info);
+    signer_info(s, info_addr, a.out.as_deref_mut().map(|o| &mut o[info..info + n]));
+    let g = CryptProviderSgnr {
+        cb_struct: CryptProviderSgnr::SIZE as u32,
+        sft_verify_as_of_low: time as u32,
+        sft_verify_as_of_high: (time >> 32) as u32,
+        cs_cert_chain: certs.len() as u32,
+        pas_cert_chain: if certs.is_empty() { 0 } else { a.addr(list) },
+        dw_signer_type: ty,
+        ps_signer: info_addr,
+        dw_error: error,
+        ..CryptProviderSgnr::default()
+    };
+    a.put(at, &g);
+    g
+}
+
+/// Write (or measure) the provider block at `base`: the
+/// `CRYPT_PROVIDER_DATA`, the action GUID, the step errors, the store
+/// array, the signer with its `CRYPT_PROVIDER_CERT` array and its
+/// `CMSG_SIGNER_INFO` block.
+fn provider_data(v: &ProviderView<'_, '_>, base: u64, out: Option<&mut [u8]>) -> usize {
+    let mut a = Arena { out, base, at: 0 };
+    let head = a.reserve(CryptProviderData::SIZE);
+    let guid = a.reserve(16);
+    if let Some(o) = a.out.as_deref_mut() {
+        o[guid..guid + 16].copy_from_slice(&v.action);
+    }
+    let steps = a.reserve(4 * TRUSTERROR_MAX_STEPS);
+    let stores = if v.store != 0 { a.reserve(8) } else { 0 };
+    if v.store != 0 {
+        a.put(stores, &v.store);
+    }
+    let mut signers = 0;
+    if let Some((s, error, time)) = v.signer {
+        let sgnr = a.reserve(CryptProviderSgnr::SIZE);
+        let mut g = provider_sgnr(&mut a, sgnr, s, v.certs, error, time, 0);
+        if let Some((ts, ttime, tcerts)) = v.stamp {
+            let counter = a.reserve(CryptProviderSgnr::SIZE);
+            provider_sgnr(&mut a, counter, ts, tcerts, 0, ttime, SGNR_TYPE_TIMESTAMP);
+            g.cs_counter_signers = 1;
+            g.pas_counter_signers = a.addr(counter);
+            a.put(sgnr, &g);
+        }
+        signers = a.addr(sgnr);
+    }
+    let d = CryptProviderData {
+        cb_struct: CryptProviderData::SIZE as u32,
+        p_wintrust_data: v.wintrust_data,
+        pg_action_id: a.addr(guid),
+        cdw_trust_step_errors: TRUSTERROR_MAX_STEPS as u32,
+        padw_trust_step_errors: a.addr(steps),
+        ch_stores: u32::from(v.store != 0),
+        pah_stores: if v.store != 0 { a.addr(stores) } else { 0 },
+        dw_encoding: ENCODING,
+        h_msg: v.msg,
+        cs_signers: u32::from(signers != 0),
+        pas_signers: signers,
+        f_recall_with_state: 1,
+        sft_system_time_low: v.system_time as u32,
+        sft_system_time_high: (v.system_time >> 32) as u32,
+        dw_prov_flags: v.prov_flags,
+        dw_final_error: v.final_error,
+        ..CryptProviderData::default()
+    };
+    a.put(head, &d);
+    a.at
+}
+
+/// The size of the provider block of `v`.
+pub fn provider_data_size(v: &ProviderView<'_, '_>) -> usize {
+    provider_data(v, 0, None)
+}
+
+/// Write the provider block of `v` for the address `base` into `out`
+/// (`provider_data_size` bytes, zeroed).
+pub fn write_provider_data(v: &ProviderView<'_, '_>, base: u64, out: &mut [u8]) {
+    provider_data(v, base, Some(out));
+}

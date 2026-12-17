@@ -16,6 +16,7 @@ use crate::oid;
 
 mod chains;
 mod fixtures;
+mod message;
 mod real;
 mod synthetic;
 

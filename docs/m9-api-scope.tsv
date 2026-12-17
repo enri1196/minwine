@@ -6824,7 +6824,7 @@ crypt32.dll	CertAddEnhancedKeyUsageIdentifier	later	later	missing	POST	post-M9	c
 crypt32.dll	CertAddRefServerOcspResponse	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CertAddRefServerOcspResponseContext	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CertAddSerializedElementToStore	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
-crypt32.dll	CertAddStoreToCollection	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
+crypt32.dll	CertAddStoreToCollection	later	M11	partial	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CertAlgIdToOID	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CertCloseServerOcspResponse	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CertCloseStore	later	M9	partial	T46	M9	target-blockers	t46-crypt32
@@ -6930,7 +6930,7 @@ crypt32.dll	CertVerifyCTLUsage	later	later	missing	POST	post-M9	crypto-unowned-p
 crypt32.dll	CertVerifyCertificateChainPolicy	later	M11	partial	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CertVerifyRevocation	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CertVerifySubjectCertificateContext	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
-crypt32.dll	CertVerifyTimeValidity	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
+crypt32.dll	CertVerifyTimeValidity	later	M11	tested	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CertVerifyValidityNesting	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	ChainWlxLogoffEvent	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CloseCertPerformanceData	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
@@ -6942,7 +6942,7 @@ crypt32.dll	CryptCloseAsyncHandle	later	later	missing	POST	post-M9	crypto-unowne
 crypt32.dll	CryptCreateAsyncHandle	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptCreateKeyIdentifierFromCSP	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptDecodeMessage	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
-crypt32.dll	CryptDecodeObject	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
+crypt32.dll	CryptDecodeObject	later	M11	partial	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptDecodeObjectEx	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptDecryptAndVerifyMessageSignature	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptDecryptMessage	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
@@ -6984,8 +6984,8 @@ crypt32.dll	CryptInitOIDFunctionSet	later	later	missing	POST	post-M9	crypto-unow
 crypt32.dll	CryptInstallDefaultContext	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptInstallOIDFunctionAddress	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptLoadSip	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
-crypt32.dll	CryptMemAlloc	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
-crypt32.dll	CryptMemFree	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
+crypt32.dll	CryptMemAlloc	later	M11	tested	POST	post-M9	crypto-unowned-post-m9	crypto-rest
+crypt32.dll	CryptMemFree	later	M11	tested	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptMemRealloc	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptMsgCalculateEncodedLength	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptMsgClose	later	M9	partial	T46	M9	target-blockers	t46-crypt32
@@ -7050,7 +7050,7 @@ crypt32.dll	CryptVerifyCertificateSignatureEx	later	later	missing	POST	post-M9	c
 crypt32.dll	CryptVerifyDetachedMessageHash	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptVerifyDetachedMessageSignature	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptVerifyMessageHash	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
-crypt32.dll	CryptVerifyMessageSignature	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
+crypt32.dll	CryptVerifyMessageSignature	later	M11	tested	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptVerifyMessageSignatureWithKey	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptVerifyTimeStampSignature	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	I_CertChainEngineIsDisallowedCertificate	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
@@ -26074,14 +26074,14 @@ wintrust.dll	WTHelperGetFileHandle	later	later	missing	POST	post-M9	crypto-unown
 wintrust.dll	WTHelperGetFileHash	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 wintrust.dll	WTHelperGetFileName	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 wintrust.dll	WTHelperGetKnownUsages	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
-wintrust.dll	WTHelperGetProvCertFromChain	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
+wintrust.dll	WTHelperGetProvCertFromChain	later	M11	tested	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 wintrust.dll	WTHelperGetProvPrivateDataFromChain	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
-wintrust.dll	WTHelperGetProvSignerFromChain	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
+wintrust.dll	WTHelperGetProvSignerFromChain	later	M11	tested	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 wintrust.dll	WTHelperIsChainedToMicrosoft	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 wintrust.dll	WTHelperIsChainedToMicrosoftFromStateData	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 wintrust.dll	WTHelperIsInRootStore	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 wintrust.dll	WTHelperOpenKnownStores	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
-wintrust.dll	WTHelperProvDataFromStateData	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
+wintrust.dll	WTHelperProvDataFromStateData	later	M11	partial	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 wintrust.dll	WTIsFirstConfigCiResultPreferred	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 wintrust.dll	WTLogConfigCiScriptEvent	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 wintrust.dll	WTLogConfigCiSignerEvent	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest

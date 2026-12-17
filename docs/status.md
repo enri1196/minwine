@@ -1458,6 +1458,22 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   Self-checking case `m11_raw_syscall`. `MINWINE_RAW_SYSCALLS=0` turns
   dispatch off. Windows' own service numbers and stub-prologue parsing are
   not provided.
+- Signed messages and WinTrust's provider data (M11, D954), for God of War
+  Ragnarök's checks of the PS PC SDK runtime's signature:
+  - `CryptVerifyMessageSignature` checks the signer's signature with its
+    certificate's key and returns the content in the size protocol and the
+    signer's context. It does not check the chain, as on Windows.
+  - `CryptDecodeObject` decodes `PKCS_UTC_TIME` and `szOID_RSA_signingTime`.
+    Other types are `ERROR_NOT_SUPPORTED`, with a log line.
+  - `CertVerifyTimeValidity`, `CryptMemAlloc`, `CryptMemFree`, and
+    `CertAddStoreToCollection` with siblings ordered by priority.
+  - `WinVerifyTrust`'s `WTD_STATEACTION_VERIFY` keeps a
+    `CRYPT_PROVIDER_DATA` with the signer, its chain and its RFC 3161 or
+    PKCS #9 timestamp as countersigner 0.
+  - `WTHelperProvDataFromStateData`, `WTHelperGetProvSignerFromChain` and
+    `WTHelperGetProvCertFromChain` read that block. `psPfns`, `pPDSip` and
+    `pChainContext` are NULL.
+  - Self-checking case `m11_crypt_verify_message`.
 - `GetFileVersionInfo*` of a bare file name (M11, D902) searches as
   LoadLibrary does: the application directory, System32, the Windows
   directory, the current directory, then `PATH` (the application directory

@@ -3,7 +3,8 @@
 //! - [`asn1`]: DER elements as borrowed spans (RustCrypto's `der` reads
 //!   the headers, `const-oid` the object identifiers).
 //! - [`cert`]: X.509 certificates; [`pkcs7`]: SignedData, signers,
-//!   attributes, `SpcIndirectDataContent` and `TSTInfo`.
+//!   attributes, `SpcIndirectDataContent` and `TSTInfo`; [`message`]:
+//!   `CryptVerifyMessageSignature`'s check (D954).
 //! - [`name`]: `CertNameToStr` and `CertGetNameString`.
 //! - [`pe`]: a PE's attribute certificate table and Authenticode digest.
 //! - [`pem`]: PEM certificate bundles (the host's CA bundle, D863).
@@ -30,6 +31,7 @@ pub mod cert;
 pub mod chain;
 pub mod crypto;
 pub mod layout;
+pub mod message;
 pub mod name;
 pub mod oid;
 pub mod pe;

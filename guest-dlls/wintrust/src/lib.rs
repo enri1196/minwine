@@ -13,9 +13,10 @@ extern crate alloc;
 
 mod imports;
 
-use alloc::boxed::Box;
 use alloc::vec::Vec;
 
+use certs::layout::{CryptProviderCert, CryptProviderData, CryptProviderSgnr, ProviderCert, ProviderView};
+use certs::pe::Image;
 use certs::roots::{Anchor, pinned};
 use certs::status;
 use certs::trust::{Policy, Verdict, store_anchor, verify_file};
@@ -27,7 +28,7 @@ use nt_types::abi::{
     WintrustFileInfo,
 };
 
-use imports::{self as k, ProcessHeap};
+use imports::{self as k, HeapBlock, ProcessHeap};
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
@@ -258,24 +259,194 @@ fn store_blobs(path: &[u16], out: &mut Vec<Bytes, ProcessHeap>) {
     }
 }
 
-/// What `WTD_STATEACTION_VERIFY` hands back: the verdict it reached.
+/// What `WTD_STATEACTION_VERIFY` hands back (D954): the
+/// `CRYPT_PROVIDER_DATA` block, whose address is the state handle (as
+/// Windows' `hWVTStateData` is, inferred), and what it holds a reference
+/// to: the signer's certificate contexts, the message's store and the
+/// message. `WTD_STATEACTION_CLOSE` frees them.
 struct WvtState {
-    _result: u32,
+    block: HeapBlock,
+    contexts: Vec<u64, ProcessHeap>,
+    store: u64,
+    msg: u64,
 }
 
-static STATES: Table<Box<WvtState, ProcessHeap>, 64> = Table::new();
+impl guest_common::handles::Owner for WvtState {
+    fn handle(&self) -> u64 {
+        self.block.addr()
+    }
+}
 
-/// The verdict for the file at `path`.
-fn verify_path(path: u64, prov_flags: u32) -> Verdict {
-    let file = match read_file(path) {
-        Ok(f) => f,
-        Err(e) => return Verdict::no_signature(e),
+impl Drop for WvtState {
+    fn drop(&mut self) {
+        for &c in &self.contexts {
+            k::CertFreeCertificateContext(c);
+        }
+        if self.store != 0 {
+            k::CertCloseStore(self.store, 0);
+        }
+        if self.msg != 0 {
+            k::CryptMsgClose(self.msg);
+        }
+    }
+}
+
+static STATES: Table<WvtState, 64> = Table::new();
+
+const CERT_QUERY_OBJECT_FILE: u32 = 1;
+const CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED: u32 = 1 << 10;
+const CERT_QUERY_FORMAT_FLAG_BINARY: u32 = 1 << 1;
+const CERT_STORE_CERTIFICATE_CONTEXT: u32 = 1;
+
+/// The `CRYPT_PROVIDER_CERT` members of each chain element (D954, all
+/// inferred: Learn names the members, not when each is set). A context is
+/// a copy of the certificate (`CertCreateContext`); its confidence bits
+/// are what the chain shows: a good signature, a valid time, a validity
+/// within the issuer's, an authority key identifier that matches.
+fn provider_certs(
+    chain: &certs::chain::Built<'_>,
+    contexts: &mut Vec<u64, ProcessHeap>,
+) -> Option<Vec<ProviderCert, ProcessHeap>> {
+    use certs::chain::{error, info};
+    use certs::layout::confidence;
+    let els = chain.elements();
+    let mut out = Vec::new_in(ProcessHeap::new());
+    out.try_reserve_exact(els.len()).ok()?;
+    contexts.try_reserve(els.len()).ok()?;
+    for (i, e) in els.iter().enumerate() {
+        let raw = e.cert.raw;
+        let ctx = k::CertCreateContext(
+            CERT_STORE_CERTIFICATE_CONTEXT,
+            certs::layout::ENCODING,
+            raw.as_ptr() as u64,
+            raw.len() as u32,
+            0,
+            0,
+        );
+        if ctx == 0 {
+            return None;
+        }
+        contexts.push(ctx);
+        let nests = match els.get(i + 1) {
+            Some(up) => up.cert.not_before <= e.cert.not_before && e.cert.not_after <= up.cert.not_after,
+            None => true,
+        };
+        let mut c = 0;
+        if e.error & error::NOT_SIGNATURE_VALID == 0 {
+            c |= confidence::SIG;
+        }
+        if e.error & error::NOT_TIME_VALID == 0 {
+            c |= confidence::TIME;
+        }
+        if nests {
+            c |= confidence::TIMENEST;
+        }
+        if e.info & info::HAS_KEY_MATCH_ISSUER != 0 {
+            c |= confidence::AUTHIDEXT;
+        }
+        let err = if e.error & error::NOT_SIGNATURE_VALID != 0 {
+            status::TRUST_E_CERT_SIGNATURE
+        } else if e.error & error::UNTRUSTED_ROOT != 0 {
+            status::CERT_E_UNTRUSTEDROOT
+        } else if e.error & error::NOT_TIME_VALID != 0 {
+            status::CERT_E_EXPIRED
+        } else {
+            0
+        };
+        let last = i + 1 == els.len();
+        out.push(ProviderCert {
+            ctx,
+            trusted_root: last && chain.anchor.is_some(),
+            self_signed: e.info & info::IS_SELF_SIGNED != 0,
+            confidence: c,
+            error: err,
+        });
+    }
+    Some(out)
+}
+
+/// The state of a `WTD_STATEACTION_VERIFY` call on the file at `path`
+/// (its bytes `file`, `None` if it could not be read), `data` the
+/// caller's `WINTRUST_DATA`: its handle, 0 without memory.
+#[allow(clippy::too_many_arguments)]
+fn make_state<'a>(
+    cng: &mut certs::bcrypt::Cng<Bcrypt>,
+    path: u64,
+    file: Option<&'a [u8]>,
+    anchors: &[Anchor<'a>],
+    policy: &Policy,
+    data: u64,
+    prov_flags: u32,
+    verdict: Verdict,
+) -> u64 {
+    let provider =
+        file.and_then(|f| Image::parse(f).ok()).and_then(|image| certs::trust::provider(cng, &image, anchors, policy));
+    let mut contexts: Vec<u64, ProcessHeap> = Vec::new_in(ProcessHeap::new());
+    let (mut store, mut msg) = (0u64, 0u64);
+    if provider.is_some() {
+        k::CryptQueryObject(
+            CERT_QUERY_OBJECT_FILE,
+            path,
+            CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED,
+            CERT_QUERY_FORMAT_FLAG_BINARY,
+            0,
+            0,
+            0,
+            0,
+            addr_of(&mut store),
+            addr_of(&mut msg),
+            0,
+        );
+    }
+    let certs_of = provider.as_ref().map(|p| provider_certs(&p.chain, &mut contexts));
+    let stamp = provider.as_ref().and_then(|p| p.stamp.as_ref());
+    let stamp_certs = stamp.and_then(|t| provider_certs(&t.chain, &mut contexts));
+    let mut ft = 0u64;
+    k::GetSystemTimeAsFileTime(addr_of(&mut ft));
+    let empty: [ProviderCert; 0] = [];
+    let list = match &certs_of {
+        Some(Some(l)) => l.as_slice(),
+        _ => &empty,
     };
+    let signer_error = if verdict.result == status::ERROR_SUCCESS { 0 } else { verdict.result };
+    let view = ProviderView {
+        wintrust_data: data,
+        action: GENERIC_VERIFY_V2,
+        prov_flags,
+        final_error: verdict.result,
+        system_time: ft,
+        store,
+        msg,
+        signer: provider.as_ref().map(|p| (&p.signer, signer_error, certs::asn1::filetime(p.time))),
+        certs: list,
+        stamp: stamp.map(|t| {
+            let l = stamp_certs.as_ref().map_or(&empty[..], |l| l.as_slice());
+            (&t.signer, certs::asn1::filetime(t.time), l)
+        }),
+    };
+    let size = certs::layout::provider_data_size(&view);
+    let made = bytes(size).and_then(|mut buf| {
+        let block = HeapBlock::new(size as u64)?;
+        certs::layout::write_provider_data(&view, block.addr(), &mut buf);
+        ptr::write_bytes(GuestPtr::new(block.addr()), &buf);
+        Some(block)
+    });
+    let state = made.map(|block| WvtState { block, contexts, store, msg });
+    match state {
+        Some(s) => STATES.insert(s).unwrap_or(0),
+        None => 0,
+    }
+}
+
+/// The verdict for the file at `path`; with `keep` (the caller's
+/// `WINTRUST_DATA`), also the state `WTD_STATEACTION_VERIFY` hands back.
+fn verify_path(path: u64, prov_flags: u32, keep: Option<u64>) -> (Verdict, u64) {
+    let file = read_file(path);
     let blobs = machine_roots();
     let mut anchors: Vec<Anchor<'_>, ProcessHeap> = Vec::new_in(ProcessHeap::new());
     let extra = blobs.iter().filter_map(|b| store_anchor(b.as_slice()));
     if anchors.try_reserve(certs::roots::PINNED.len() + blobs.len()).is_err() {
-        return Verdict::of(status::ERROR_NOT_ENOUGH_MEMORY);
+        return (Verdict::of(status::ERROR_NOT_ENOUGH_MEMORY), 0);
     }
     // One at a time: a pinned root's `'static` borrow shortens to the
     // blobs' on push (`extend` would need the types equal).
@@ -287,7 +458,15 @@ fn verify_path(path: u64, prov_flags: u32) -> Verdict {
     k::GetSystemTimeAsFileTime(addr_of(&mut ft));
     let policy = Policy::of_flags(prov_flags, certs::asn1::unix_of_filetime(ft));
     let mut cng = certs::bcrypt::Cng::<Bcrypt>::new();
-    verify_file(&mut cng, &file, &anchors, &policy)
+    let verdict = match &file {
+        Ok(f) => verify_file(&mut cng, f, &anchors, &policy),
+        Err(e) => Verdict::no_signature(*e),
+    };
+    let state = match keep {
+        Some(d) => make_state(&mut cng, path, file.as_deref().ok(), &anchors, &policy, d, prov_flags, verdict),
+        None => 0,
+    };
+    (verdict, state)
 }
 
 fn done(v: Verdict) -> i32 {
@@ -325,28 +504,82 @@ pub extern "system" fn WinVerifyTrust(_hwnd: u64, action: u64, data: u64) -> i32
         a if a <= WTD_STATEACTION_AUTO_CACHE_FLUSH => return done(Verdict::of(status::HRESULT_NOT_SUPPORTED)),
         _ => return done(Verdict::of(status::E_INVALIDARG)),
     }
-    let verdict = if field!(d, WintrustData.dw_union_choice).read() != WTD_CHOICE_FILE {
-        Verdict::of(status::HRESULT_NOT_SUPPORTED)
+    let keep = (field!(d, WintrustData.dw_state_action).read() == WTD_STATEACTION_VERIFY).then_some(data);
+    let (verdict, made) = if field!(d, WintrustData.dw_union_choice).read() != WTD_CHOICE_FILE {
+        (Verdict::of(status::HRESULT_NOT_SUPPORTED), 0)
     } else {
         let f = GuestPtr::<WintrustFileInfo>::new(field!(d, WintrustData.p_choice).read());
         if f.is_null()
             || (field!(f, WintrustFileInfo.cb_struct).read() as usize) < WintrustFileInfo::SIZE
             || field!(f, WintrustFileInfo.pcwsz_file_path).read() == 0
         {
-            Verdict::of(status::E_INVALIDARG)
+            (Verdict::of(status::E_INVALIDARG), 0)
         } else {
             verify_path(
                 field!(f, WintrustFileInfo.pcwsz_file_path).read(),
                 field!(d, WintrustData.dw_prov_flags).read(),
+                keep,
             )
         }
     };
-    if field!(d, WintrustData.dw_state_action).read() == WTD_STATEACTION_VERIFY {
-        let h = guest_common::try_box!(WvtState { _result: verdict.result }, ProcessHeap::new())
-            .ok()
-            .and_then(|b| STATES.insert(b).ok())
-            .unwrap_or(0);
-        state.write(h);
+    if keep.is_some() {
+        state.write(made);
     }
     done(verdict)
+}
+
+/// `CRYPT_PROVIDER_DATA *WTHelperProvDataFromStateData(HANDLE hStateData)`
+/// (Learn, D954): the state handle is the provider data's address, so it
+/// is returned as it is (inferred: Windows' handle is that pointer).
+#[unsafe(no_mangle)]
+pub extern "system" fn WTHelperProvDataFromStateData(state: u64) -> u64 {
+    state
+}
+
+/// `CRYPT_PROVIDER_SGNR *WTHelperGetProvSignerFromChain(CRYPT_PROVIDER_DATA
+/// *pProvData, DWORD idxSigner, BOOL fCounterSigner, DWORD
+/// idxCounterSigner)` (Learn, D954): signer `idxSigner`, or its countersigner
+/// `idxCounterSigner`; NULL past the end or for a NULL `pProvData`. It reads
+/// the caller's structure, whoever made it.
+#[unsafe(no_mangle)]
+pub extern "system" fn WTHelperGetProvSignerFromChain(data: u64, signer: u32, counter: i32, counter_index: u32) -> u64 {
+    if data == 0 {
+        return 0;
+    }
+    let d = GuestPtr::<CryptProviderData>::new(data);
+    let (n, arr) = (field!(d, CryptProviderData.cs_signers).read(), field!(d, CryptProviderData.pas_signers).read());
+    if signer >= n || arr == 0 {
+        return 0;
+    }
+    let s = arr + u64::from(signer) * CryptProviderSgnr::SIZE as u64;
+    if counter == 0 {
+        return s;
+    }
+    let g = GuestPtr::<CryptProviderSgnr>::new(s);
+    let (n, arr) = (
+        field!(g, CryptProviderSgnr.cs_counter_signers).read(),
+        field!(g, CryptProviderSgnr.pas_counter_signers).read(),
+    );
+    if counter_index >= n || arr == 0 {
+        return 0;
+    }
+    arr + u64::from(counter_index) * CryptProviderSgnr::SIZE as u64
+}
+
+/// `CRYPT_PROVIDER_CERT *WTHelperGetProvCertFromChain(CRYPT_PROVIDER_SGNR
+/// *pSgnr, DWORD idxCert)` (Learn, D954): certificate `idxCert` of the
+/// signer's chain (0 the signer's own), NULL past the end or for a NULL
+/// `pSgnr`.
+#[unsafe(no_mangle)]
+pub extern "system" fn WTHelperGetProvCertFromChain(sgnr: u64, index: u32) -> u64 {
+    if sgnr == 0 {
+        return 0;
+    }
+    let g = GuestPtr::<CryptProviderSgnr>::new(sgnr);
+    let (n, arr) =
+        (field!(g, CryptProviderSgnr.cs_cert_chain).read(), field!(g, CryptProviderSgnr.pas_cert_chain).read());
+    if index >= n || arr == 0 {
+        return 0;
+    }
+    arr + u64::from(index) * CryptProviderCert::SIZE as u64
 }

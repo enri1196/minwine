@@ -129,10 +129,87 @@ fn verify_image<'a>(
     }
 }
 
+/// What `WinVerifyTrust`'s `WTD_STATEACTION_VERIFY` keeps for the
+/// `WTHelper*` functions (D954): the signature's signer and the chain of
+/// its certificate, built at the time the verdict checks it at.
+#[derive(Clone, Copy, Debug)]
+pub struct Provider<'a> {
+    pub sd: SignedData<'a>,
+    pub signer: SignerInfo<'a>,
+    /// When the chain is checked, seconds since 1970: the timestamp's time,
+    /// else now (as [`verify_file`]'s step 7).
+    pub time: i64,
+    /// The signer's certificate first, the root (when one is reached) last.
+    pub chain: chain::Built<'a>,
+    /// The signer's timestamp, if it has one whose signer certificate is
+    /// found: `WTHelperGetProvSignerFromChain`'s countersigner 0.
+    pub stamp: Option<Stamp<'a>>,
+}
+
+/// A timestamp's signer as WinTrust shows it (D954): an RFC 3161 token's
+/// signer, or a PKCS #9 countersignature, with its time and the chain of
+/// its certificate built at that time for time stamping.
+#[derive(Clone, Copy, Debug)]
+pub struct Stamp<'a> {
+    pub signer: SignerInfo<'a>,
+    /// The time it states, seconds since 1970.
+    pub time: i64,
+    pub chain: chain::Built<'a>,
+}
+
+/// The [`Stamp`] of `signer`, parsed but not checked (the verdict checks
+/// it): `None` without a timestamp, or one whose parts do not parse.
+fn stamp<'a>(
+    crypto: &mut impl Crypto,
+    sd: &SignedData<'a>,
+    signer: &SignerInfo<'a>,
+    anchors: &[Anchor<'a>],
+    policy: &Policy,
+) -> Option<Stamp<'a>> {
+    let want = |time| Want { time, purpose: (!policy.no_usage).then_some(oid::TIME_STAMPING) };
+    if let Some(a) = signer.unsigned_attr(oid::RFC3161_COUNTER_SIGN) {
+        let token = SignedData::parse(a.value().ok()?.raw).ok()?;
+        let tst = TstInfo::parse(token.content_bytes()).ok()?;
+        let ts = token.signer(0)?;
+        let bag = token.certificates().chain(sd.certificates());
+        let tsa = find_in(bag.clone(), ts.sid)?;
+        let chain = chain::build(crypto, &tsa, bag, anchors, want(tst.time));
+        return Some(Stamp { signer: ts, time: tst.time, chain });
+    }
+    let a = signer.unsigned_attr(oid::COUNTER_SIGNATURE)?;
+    let cs = SignerInfo::parse(a.value().ok()?).ok()?;
+    let tsa = sd.find_cert(cs.sid)?;
+    let time = cs.signed_attr(oid::SIGNING_TIME).and_then(|a| a.value().ok()).and_then(|v| asn1::time(v).ok())?;
+    let chain = chain::build(crypto, &tsa, sd.certificates(), anchors, want(time));
+    Some(Stamp { signer: cs, time, chain })
+}
+
+/// The [`Provider`] view of `image`'s signature, `None` when it has no
+/// signature of the shape [`verify_file`] checks or no signer certificate.
+pub fn provider<'a>(
+    crypto: &mut impl Crypto,
+    image: &Image<'a>,
+    anchors: &[Anchor<'a>],
+    policy: &Policy,
+) -> Option<Provider<'a>> {
+    let p = parse(image).ok()?;
+    let signer_cert = p.sd.find_cert(p.signer.sid)?;
+    let checked = timestamp(crypto, &p.sd, &p.signer, anchors, policy).ok().flatten();
+    let lifetime = policy.lifetime || signer_cert.names_usage(oid::LIFETIME_SIGNING);
+    let time = match checked {
+        Some(t) if !lifetime => t,
+        _ => policy.now,
+    };
+    let purpose = (!policy.no_usage).then_some(oid::CODE_SIGNING);
+    let chain = chain::build(crypto, &signer_cert, p.sd.certificates(), anchors, Want { time, purpose });
+    let stamp = stamp(crypto, &p.sd, &p.signer, anchors, policy);
+    Some(Provider { sd: p.sd, signer: p.signer, time, chain, stamp })
+}
+
 /// A signer's signed attributes (content type, message digest of
 /// `content`) and signature over them; without signed attributes, the
 /// signature over `content` itself.
-fn check_signer(
+pub(crate) fn check_signer(
     crypto: &mut impl Crypto,
     signer: &SignerInfo<'_>,
     cert: &Cert<'_>,

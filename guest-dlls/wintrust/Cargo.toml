@@ -1,6 +1,6 @@
 [package]
 name = "wintrust"
-description = "Our wintrust.dll (M9 Task 46 step 3, D739 §4): WinVerifyTrust with WINTRUST_ACTION_GENERIC_VERIFY_V2 on a file, the Authenticode verification of crates/certs: the PE digest, the signer, the RFC 3161 or PKCS #9 timestamp and the chain to the pinned roots or the machine's root store, offline. Hashes and signatures through bcrypt.dll; the rest of wintrust is absent."
+description = "Our wintrust.dll (M9 Task 46 step 3, D739 §4): WinVerifyTrust with WINTRUST_ACTION_GENERIC_VERIFY_V2 on a file, the Authenticode verification of crates/certs: the PE digest, the signer, the RFC 3161 or PKCS #9 timestamp and the chain to the pinned roots or the machine's root store, offline. WTD_STATEACTION_VERIFY keeps a CRYPT_PROVIDER_DATA that the WTHelper* functions read (D954). Hashes and signatures through bcrypt.dll; certificate contexts through crypt32.dll; the rest of wintrust is absent."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

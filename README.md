@@ -141,6 +141,10 @@ A program's own raw `syscall` instructions run ntdll's exports through
 Linux Syscall User Dispatch (Linux 5.11), numbered as the PlayStation PC
 SDK's packer numbers them, so both SDK installers of God of War Ragnarök
 complete under `msiexec /quiet` (D953).
+crypt32 verifies signed messages (`CryptVerifyMessageSignature`) and
+wintrust keeps the provider data of `WTD_STATEACTION_VERIFY`, with the
+timestamp as countersigner, so God of War Ragnarök's signature checks of
+the PS PC SDK runtime pass (D954).
 The
 Steam bridge carries Steam Cloud (ISteamRemoteStorage), lobbies, the
 server browser and the old peer-to-peer networking interface, which

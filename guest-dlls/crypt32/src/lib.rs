@@ -16,6 +16,10 @@
 //!   empty memory or collection store; `CertEnumCertificatesInStore`,
 //!   `CertDuplicateCertificateContext` and the key usages work on any
 //!   store's contexts.
+//! - Signed messages (D954, `message.rs`): `CryptVerifyMessageSignature`
+//!   over `certs::message`, `CryptDecodeObject`'s time types,
+//!   `CertVerifyTimeValidity`, `CryptMemAlloc`/`CryptMemFree`; collections'
+//!   siblings (`collection.rs`, `CertAddStoreToCollection`).
 //!
 //! minwine's own state is owned by `Box`/`Vec` over the process heap and
 //! the handle tables; a context block is a `HeapBlock` its store owns.
@@ -26,7 +30,9 @@
 extern crate alloc;
 
 mod chain;
+mod collection;
 mod imports;
+mod message;
 mod write;
 
 use alloc::boxed::Box;
@@ -257,6 +263,11 @@ pub(crate) struct Store {
     /// `CertCreateContext`'s `pfnFree(pvFree)` with
     /// `CERT_CREATE_CONTEXT_NOCOPY_FLAG`, called when the store goes.
     pub(crate) on_free: Option<(u64, u64)>,
+    /// A collection's sibling stores and their priorities (D954).
+    pub(crate) siblings: Vec<(u64, u32), ProcessHeap>,
+    /// For each of a collection's entries, the sibling entry it mirrors:
+    /// the sibling's handle and the entry's index there (D954).
+    pub(crate) mirrors: Vec<(u64, usize), ProcessHeap>,
 }
 
 impl Store {
@@ -269,7 +280,17 @@ impl Store {
         let mut refs = Vec::new_in(ProcessHeap::new());
         refs.try_reserve_exact(n).ok()?;
         refs.resize(n, 0);
-        Some(Store { certs, open: true, ctx, refs, kind, readonly: false, on_free: None })
+        Some(Store {
+            certs,
+            open: true,
+            ctx,
+            refs,
+            kind,
+            readonly: false,
+            on_free: None,
+            siblings: Vec::new_in(ProcessHeap::new()),
+            mirrors: Vec::new_in(ProcessHeap::new()),
+        })
     }
 
     /// Append `e`: its index, `None` without memory.
@@ -541,6 +562,8 @@ pub extern "system" fn CertFindCertificateInStore(
     para: u64,
     prev: u64,
 ) -> u64 {
+    // A collection takes its siblings' new certificates first (D954).
+    collection::sync(store);
     let start = if prev == 0 {
         0
     } else {
@@ -960,8 +983,8 @@ fn provider_of_name(p: u64) -> u64 {
 
 /// `HCERTSTORE CertOpenStore(LPCSTR lpszStoreProvider, DWORD
 /// dwEncodingType, HCRYPTPROV_LEGACY hCryptProv, DWORD dwFlags, const void
-/// *pvPara)` (D904): an empty memory or collection store (nothing can be
-/// added: no add function is exported), or a system store read from the
+/// *pvPara)` (D904): an empty memory or collection store (D910 adds to a
+/// memory store, D954 siblings to a collection), or a system store read from the
 /// prefix's registry, read only. Another provider is
 /// `ERROR_FILE_NOT_FOUND` (inferred: no such store provider); deleting or
 /// creating a store, and the services' and users' locations, are

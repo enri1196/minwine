@@ -1,0 +1,16 @@
+# M11, D954, self-checking (tests/guest-progs/m11_crypt_verify_message.c):
+# crypt32's CryptVerifyMessageSignature on a fixed signed message (the size
+# protocol, the signer's context, the failures), CryptDecodeObject's time
+# types, CertVerifyTimeValidity, CryptMemAlloc/Free and
+# CertAddStoreToCollection; wintrust's WTD_STATEACTION_VERIFY state through
+# WTHelperProvDataFromStateData, WTHelperGetProvSignerFromChain (the
+# RFC 3161 timestamp as countersigner) and WTHelperGetProvCertFromChain on
+# t46_trust's stamped image (root.cer and stamped.bin are copies of
+# t46_trust's, made by `cargo test -p certs fixtures`). Learn's rules,
+# minwine's where D954 says inferred. No goldens: no native run yet, and
+# Wine's crypt32 differs (D910).
+exe = m11_crypt_verify_message.exe
+since = M11
+oracle = no
+input = root.cer root.cer
+input = stamped.bin stamped.exe

@@ -1,4 +1,5 @@
-//! Functions imported from our ntdll.dll, kernelbase.dll and bcrypt.dll,
+//! Functions imported from our ntdll.dll, kernelbase.dll, bcrypt.dll and
+//! (since D954, for `WTD_STATEACTION_VERIFY`'s state) crypt32.dll,
 //! through the import libraries guest-build generates from their
 //! `exports.def`.
 //!
@@ -31,6 +32,14 @@ guest_common::imports! { "minwine_bcrypt", raw_bcrypt;
     fn BCryptImportKeyPair(alg: u64, import: u64, blob_type: u64, key: u64, blob: u64, len: u32, flags: u32) -> u32;
     fn BCryptVerifySignature(key: u64, padding: u64, hash: u64, cb_hash: u32, sig: u64, cb_sig: u32, flags: u32) -> u32;
     fn BCryptDestroyKey(key: u64) -> u32;
+}
+
+guest_common::imports! { "minwine_crypt32", raw_crypt32;
+    fn CryptQueryObject(object_type: u32, object: u64, content: u32, format: u32, flags: u32, encoding: u64, content_type: u64, format_type: u64, store: u64, msg: u64, context: u64) -> i32;
+    fn CertCreateContext(ty: u32, encoding: u32, pb: u64, cb: u32, flags: u32, para: u64) -> u64;
+    fn CertFreeCertificateContext(ctx: u64) -> i32;
+    fn CertCloseStore(store: u64, flags: u32) -> i32;
+    fn CryptMsgClose(msg: u64) -> i32;
 }
 
 guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);

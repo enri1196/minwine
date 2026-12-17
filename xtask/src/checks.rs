@@ -785,7 +785,7 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 71] = [
     ("userenv.dll", 0x3ff8_2100_0000, &["ntdll.dll", "kernelbase.dll"]),
     ("bcryptprimitives.dll", 0x3ff8_2200_0000, &["ntdll.dll"]),
     ("crypt32.dll", 0x3ff8_2300_0000, &["ntdll.dll", "kernelbase.dll", "bcrypt.dll"]),
-    ("wintrust.dll", 0x3ff8_2400_0000, &["ntdll.dll", "kernelbase.dll", "bcrypt.dll"]),
+    ("wintrust.dll", 0x3ff8_2400_0000, &["ntdll.dll", "kernelbase.dll", "bcrypt.dll", "crypt32.dll"]),
     ("ws2_32.dll", 0x3ff8_2500_0000, &["ntdll.dll", "kernelbase.dll"]),
     ("gdiplus.dll", 0x3ff8_2600_0000, &["ntdll.dll", "kernelbase.dll", "gdi32.dll"]),
     ("winhttp.dll", 0x3ff8_2700_0000, &["ntdll.dll", "kernelbase.dll"]),

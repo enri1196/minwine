@@ -34,3 +34,11 @@ CertSetCertificateContextProperty
 CertVerifyCertificateChainPolicy
 CryptAcquireCertificatePrivateKey
 PFXExportCertStoreEx
+; D954: God of War Ragnarök's signature checks: signed messages, the
+; signing time, collections and CryptoAPI's own allocator.
+CertAddStoreToCollection
+CertVerifyTimeValidity
+CryptDecodeObject
+CryptMemAlloc
+CryptMemFree
+CryptVerifyMessageSignature

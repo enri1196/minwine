@@ -63,7 +63,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | cfgmgr32.dll | 281 | 1 | 0 | 4 | 0 | 276 | 0 | 0.4% |
 | comctl32.dll | 148 | 8 | 16 | 8 | 0 | 116 | 0 | 5.4% |
 | comdlg32.dll | 28 | 1 | 0 | 15 | 0 | 12 | 0 | 3.6% |
-| crypt32.dll | 298 | 5 | 0 | 22 | 0 | 271 | 0 | 1.7% |
+| crypt32.dll | 298 | 9 | 0 | 24 | 0 | 265 | 0 | 3.0% |
 | d3dcompiler_47.dll | 29 | 1 | 0 | 0 | 0 | 28 | 28 | 3.4% |
 | dbghelp.dll | 231 | 9 | 0 | 7 | 0 | 215 | 0 | 3.9% |
 | dinput.dll | 7 | 5 | 0 | 0 | 0 | 2 | 0 | 71.4% |
@@ -107,7 +107,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | wininet.dll | 293 | 0 | 0 | 21 | 0 | 272 | 0 | 0.0% |
 | winmm.dll | 209 | 5 | 0 | 50 | 0 | 154 | 0 | 2.4% |
 | winspool.drv | 199 | 0 | 0 | 7 | 0 | 192 | 0 | 0.0% |
-| wintrust.dll | 158 | 0 | 0 | 1 | 0 | 157 | 0 | 0.0% |
+| wintrust.dll | 158 | 2 | 0 | 2 | 0 | 154 | 0 | 1.3% |
 | wldap32.dll | 245 | 0 | 0 | 0 | 0 | 245 | 0 | 0.0% |
 | ws2_32.dll | 197 | 1 | 0 | 54 | 0 | 142 | 0 | 0.5% |
 | wsock32.dll | 75 | 2 | 2 | 27 | 0 | 44 | 0 | 2.7% |
@@ -120,7 +120,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | xinput1_3.dll | 7 | 0 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 14370 | 521 | 144 | 1324 | 19 | 12362 | 599 | 3.6% |
+| **total** | 14370 | 527 | 144 | 1327 | 19 | 12353 | 599 | 3.7% |
 
 ### Later tier by target milestone
 
@@ -129,8 +129,8 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
 | M9 | 1337 | 322 | 110 | 905 | 0 | 0 |
 | M10 | 104 | 36 | 1 | 52 | 15 | 0 |
-| M11 | 241 | 24 | 3 | 205 | 4 | 5 |
-| later | 11918 | 25 | 23 | 118 | 0 | 11752 |
+| M11 | 250 | 30 | 3 | 208 | 4 | 5 |
+| later | 11909 | 25 | 23 | 118 | 0 | 11743 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
 | unplanned | 599 | 0 | 0 | 0 | 0 | 599 |
 
