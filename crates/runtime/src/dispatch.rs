@@ -710,6 +710,10 @@ impl<H: Host> Runtime<H> {
         self.with_modules(|m, env| {
             m.set_application_path(image_path)?;
             m.load_dll(env, "ntdll.dll", "")?;
+            // Windows' process start loads kernel32 (and with it kernelbase)
+            // before the exe's imports, so they follow ntdll in the loader
+            // lists whatever the exe imports.
+            m.load_dll(env, "kernel32.dll", "")?;
             m.load_exe(env, image_path, bytes)
         })
     }

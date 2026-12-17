@@ -252,6 +252,49 @@ pub extern "system" fn RtlExpandEnvironmentStrings_U(
     NtStatus::SUCCESS.to_raw()
 }
 
+/// `NTSTATUS RtlExpandEnvironmentStrings(PVOID Environment, PCWSTR Source,
+/// SIZE_T SourceLength, PWSTR Destination, SIZE_T DestinationLength,
+/// PSIZE_T ReturnLength)`: `_U` with counted strings, lengths in units;
+/// `ReturnLength` the units needed with the NUL (inferred from `_U`'s
+/// bytes; phnt's prototype, not observed). A packed runtime (the PS PC SDK's
+/// `runtime.dll`) finds it by walking ntdll's exports.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlExpandEnvironmentStrings(
+    environment: u64,
+    source: u64,
+    source_len: u64,
+    dest: u64,
+    dest_len: u64,
+    ret: u64,
+) -> u32 {
+    let n = source_len as usize;
+    if n > MAX_BLOCK_UNITS || (source == 0 && n != 0) {
+        return NtStatus::INVALID_PARAMETER.to_raw();
+    }
+    let Some(su) = to_units(ptr::bytes(source, 2 * n)) else { return NtStatus::NO_MEMORY.to_raw() };
+    let room = (dest_len as usize).min(MAX_BLOCK_UNITS);
+    let Some(mut out) = scratch(room) else { return NtStatus::NO_MEMORY.to_raw() };
+    let lock = environment == 0;
+    if lock {
+        RtlAcquirePebLock();
+    }
+    let b = block(which(environment));
+    let n = env::expand(&su, |name| env::find(b, name), b, &mut out);
+    if lock {
+        RtlReleasePebLock();
+    }
+    if ret != 0 {
+        write_u64(ret, n as u64 + 1);
+    }
+    if n + 1 > room || dest == 0 {
+        return NtStatus::BUFFER_TOO_SMALL.to_raw();
+    }
+    let to = GuestPtr::<u16>::new(dest);
+    GuestSlice::new(to, n).copy_from(&out[..n]);
+    to.add(n).write(0);
+    NtStatus::SUCCESS.to_raw()
+}
+
 /// `NTSTATUS RtlCreateEnvironment(BOOLEAN CloneCurrentEnvironment, PVOID *Environment)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlCreateEnvironment(clone: u8, environment: u64) -> u32 {

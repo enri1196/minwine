@@ -261,6 +261,7 @@ RtlEqualUnicodeString
 RtlEraseUnicodeString
 RtlExitUserProcess
 RtlExitUserThread
+RtlExpandEnvironmentStrings
 RtlExpandEnvironmentStrings_U
 RtlFillMemory
 RtlFindActivationContextSectionGuid

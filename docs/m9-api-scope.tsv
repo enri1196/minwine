@@ -15773,7 +15773,7 @@ ntdll.dll	RtlEthernetStringToAddressW	core	later	missing	POST	post-M9	tier-defau
 ntdll.dll	RtlExecuteUmsThread	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlExitUserProcess	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlExitUserThread	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	RtlExpandEnvironmentStrings	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	RtlExpandEnvironmentStrings	core	later	partial	POST	post-M9	pspc-runtime-m11-post-m9	m11-pspc-runtime
 ntdll.dll	RtlExpandEnvironmentStrings_U	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlExpandHashTable	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlExtendCorrelationVector	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-935 entries: 924 active, 11 superseded.
+936 entries: 925 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -960,5 +960,6 @@ is in `claude.md`, section "Decisions".
 | D949 | M11: a window has one Vulkan swapchain that is not retired; a second is VK_ERROR_NATIVE_WINDOW_IN_USE_KHR (amends D754) | active | M11 | — | — | [D949-m11-a-window-has-one-vulkan-swapchain-that-is-not-retired-a-second-is-vk-error-native-window-in-use-khr-amends-d754.md](D949-m11-a-window-has-one-vulkan-swapchain-that-is-not-retired-a-second-is-vk-error-native-window-in-use-khr-amends-d754.md) |
 | D950 | When KWin's output order gives no primary, the primary monitor is XWayland's RandR primary (amends D824, D947) | active | M11 | — | — | [D950-when-kwin-s-output-order-gives-no-primary-the-primary-monitor-is-xwayland-s-randr-primary-amends-d824-d947.md](D950-when-kwin-s-output-order-gives-no-primary-the-primary-monitor-is-xwayland-s-randr-primary-amends-d824-d947.md) |
 | D951 | M11: icacls.exe, account names, SID strings, descriptor strings and file integrity labels (amends D793, D844) | active | M11 | — | — | [D951-m11-icacls-exe-account-names-sid-strings-descriptor-strings-and-file-integrity-labels.md](D951-m11-icacls-exe-account-names-sid-strings-descriptor-strings-and-file-integrity-labels.md) |
+| D952 | kernel32 loads at process start, after ntdll | active | M11 | — | — | [D952-m11-kernel32-loads-at-process-start-after-ntdll.md](D952-m11-kernel32-loads-at-process-start-after-ntdll.md) |
 
 <!-- index:end -->
