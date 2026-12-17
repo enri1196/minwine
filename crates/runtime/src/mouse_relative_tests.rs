@@ -322,3 +322,28 @@ fn set_cursor_pos_in_relative_mode_moves_the_virtual_cursor_without_a_warp() {
     relative_set_pos(&mut ui, 160, 110, 5, &mut errors);
     assert_eq!((ui.mouse.x, ui.mouse.y), (200, 150));
 }
+
+#[test]
+fn empty_clip_and_fullscreen_hidden_cursor_confine_pointer() {
+    let (mut ui, a, _b, _e) = desktop();
+    // An empty clip rectangle pins to (l - 1, t - 1) and still confines on
+    // Wayland to a 1x1 logical rect inside the surface.
+    ui.mouse.clip = Some((220, 150, 220, 150));
+    let (all, beyond) = pointer_plan(&mut ui);
+    assert!(!beyond);
+    assert_eq!(all, [Video::MouseRect { id: a, rect: Some((119, 99, 1, 1)) }]);
+    ui.mouse.clip = None;
+    assert_eq!(pointer_plan(&mut ui).0, [Video::MouseRect { id: a, rect: None }]);
+
+    // Focused fullscreen window with a hidden cursor confines to the surface
+    // even without ClipCursor, and releases when cursor shows or focus leaves.
+    ui.windows.get_mut(a).unwrap().geo.fullscreen = true;
+    ui.cursors.show(false);
+    assert_eq!(pointer_plan(&mut ui).0, [Video::MouseRect { id: a, rect: Some((0, 0, 240, 200)) }]);
+    ui.input.keyboard = false;
+    assert_eq!(pointer_plan(&mut ui).0, [Video::MouseRect { id: a, rect: None }]);
+    ui.input.keyboard = true;
+    assert_eq!(pointer_plan(&mut ui).0, [Video::MouseRect { id: a, rect: Some((0, 0, 240, 200)) }]);
+    ui.cursors.show(true);
+    assert_eq!(pointer_plan(&mut ui).0, [Video::MouseRect { id: a, rect: None }]);
+}

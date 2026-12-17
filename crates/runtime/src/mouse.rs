@@ -190,7 +190,9 @@ pub(crate) fn pointer_plan(ui: &mut Desktop) -> (Vec<Video>, bool) {
     ui.mouse.relative_sent = want_relative;
     // The confinement: the clip's part inside the foreground toplevel's
     // surface while the process has the native focus, in that toplevel's
-    // logical units.
+    // logical units. When no clip is active, a focused fullscreen window
+    // with a hidden cursor still confines to its surface so fast motion
+    // cannot escape onto an adjacent monitor before SetCursorPos runs.
     let fg = ui.input.foreground_window();
     let root = ui.windows.root(fg).unwrap_or(0);
     let mut beyond = false;
@@ -198,7 +200,22 @@ pub(crate) fn pointer_plan(ui: &mut Desktop) -> (Vec<Video>, bool) {
     let clip = ui.mouse.clip.filter(|_| ui.input.keyboard && root != 0);
     let want = match (clip, clip.and_then(|_| surface(ui, root))) {
         (Some((l, t, r, b)), Some(s)) => {
-            let c = display::Rect::new(l, t, r, b);
+            // An empty clip rectangle (l == r or t == b) pins to (l - 1, t - 1)
+            // in nt_layer::mouse::clipped; give it a 1x1 physical rect so
+            // intersection and Wayland confinement still hold.
+            let (cl, cr) = if l == r {
+                let px = l.saturating_sub(1);
+                (px, px.saturating_add(1))
+            } else {
+                (l, r)
+            };
+            let (ct, cb) = if t == b {
+                let py = t.saturating_sub(1);
+                (py, py.saturating_add(1))
+            } else {
+                (t, b)
+            };
+            let c = display::Rect::new(cl, ct, cr, cb);
             let i = c.intersect(&s);
             beyond = i != c;
             let tl = logical_of(ui, root, i.left, i.top);
@@ -211,6 +228,15 @@ pub(crate) fn pointer_plan(ui: &mut Desktop) -> (Vec<Video>, bool) {
                 }
                 _ => None,
             }
+        }
+        (None, _) if ui.input.keyboard && root != 0 && ui.cursors.hidden() => {
+            ui.windows.get(root).ok().filter(|w| w.geo.fullscreen).map(|w| {
+                let (lw, lh) = match w.geo.asked {
+                    (a, b) if a > 0 && b > 0 => (a, b),
+                    _ => w.geo.native_size(),
+                };
+                (root, (0, 0, lw.max(1), lh.max(1)))
+            })
         }
         _ => None,
     };
