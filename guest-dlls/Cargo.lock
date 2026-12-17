@@ -1140,6 +1140,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ntdsapi"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "nt-types",
+ "spn",
+]
+
+[[package]]
 name = "num-traits"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1617,6 +1627,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "spn"
+version = "0.0.0"
+dependencies = [
+ "winsock",
+]
+
+[[package]]
 name = "sponge-cursor"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1678,6 +1695,23 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "tbs"
+version = "0.0.0"
+dependencies = [
+ "guest-build",
+ "guest-common",
+ "nt-types",
+ "tbs-core",
+]
+
+[[package]]
+name = "tbs-core"
+version = "0.0.0"
+dependencies = [
+ "nt-types",
 ]
 
 [[package]]

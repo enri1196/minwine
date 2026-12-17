@@ -812,6 +812,7 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
     if let Object::File(f) = &object
         && let Some(s) = crate::pipes::fails_at_once(f, matches!(operation, pending::Operation::Write { .. }), length)
             .or_else(|| crate::hid::fails_at_once(f, matches!(operation, pending::Operation::Write { .. }), length))
+            .or_else(|| crate::tpm::fails_at_once(f))
     {
         return Err(s);
     }
@@ -1281,6 +1282,8 @@ impl Target {
             pending::Operation::Control { code, input, length, source } => match &self.object {
                 // A HID collection's IOCTL (D942).
                 Object::File(f) if f.hid.is_some() => crate::hid::execute(f, code, &input, length),
+                // The host TPM's codes (D955).
+                Object::File(f) if f.tpm.is_some() => crate::tpm::execute(f, code, &input, length),
                 Object::File(f) => crate::fsctl::execute(f, code, &input, length, source.as_ref()),
                 _ => (Err(NtStatus::OBJECT_TYPE_MISMATCH), Vec::new()),
             },
@@ -2677,9 +2680,12 @@ impl StatOp {
 /// The lookup `NtQueryAttributesFile` makes for a path.
 pub(crate) fn path_attributes(b: &NtLayer, path: NtPath, info: u64, full: bool) -> Result<StatOp, NtStatus> {
     match path {
-        NtPath::NullDevice | NtPath::NamedPipeRoot | NtPath::CngDevice | NtPath::Console(_) | NtPath::HidDevice(_) => {
-            Err(NtStatus::INVALID_DEVICE_REQUEST)
-        }
+        NtPath::NullDevice
+        | NtPath::NamedPipeRoot
+        | NtPath::CngDevice
+        | NtPath::Console(_)
+        | NtPath::HidDevice(_)
+        | NtPath::TpmDevice => Err(NtStatus::INVALID_DEVICE_REQUEST),
         NtPath::File { .. } => {
             // A catalog made after this sees its events from 0 (D872).
             let seen = b.share.as_ref().map_or(0, |c| c.events());

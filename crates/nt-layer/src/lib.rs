@@ -76,6 +76,7 @@ pub mod threads;
 pub mod timers;
 pub mod tokens;
 pub mod topology;
+pub mod tpm;
 pub mod vfs;
 pub mod waits;
 
@@ -372,6 +373,9 @@ pub struct NtLayer {
     entropy_reported: Arc<std::sync::atomic::AtomicBool>,
     /// The host's HID collections and the XInput twin rule (D942, D943).
     hid: Arc<hid::Hid>,
+    /// The host's TPM behind `\Device\TPM` (D955): none until the runtime
+    /// installs the host's.
+    tpm: Arc<tpm::Tpm>,
     /// The file-id table, shared with directory watches (D300).
     ids: files::SharedIds,
     io_locks: files::IoLocks,
@@ -513,6 +517,7 @@ impl NtLayer {
             entropy: Arc::new(cng::HostEntropy),
             entropy_reported: Arc::default(),
             hid: Arc::default(),
+            tpm: Arc::default(),
             ids: files::SharedIds::default(),
             io_locks: files::IoLocks::default(),
             locks: Arc::new(locks::Locks::new(lock_hints)),
@@ -786,6 +791,13 @@ impl NtLayer {
     /// runtime installs the host's hidraw devices or a test script.
     pub fn set_hid_backend(&mut self, backend: Arc<dyn hid::Backend>) {
         self.hid.set_backend(backend);
+    }
+
+    /// Where `\Device\TPM`'s host files are (D955): the host's
+    /// ([`sys::tpm::Paths::host`]), a test's, or none (no TPM, the
+    /// default).
+    pub fn set_tpm_paths(&mut self, paths: Option<sys::tpm::Paths>) {
+        self.tpm.set_paths(paths);
     }
 
     /// The XInput twin rule's state (D943), shared with the pads' model.
@@ -1396,8 +1408,14 @@ impl NtLayer {
             // run without this lock; every other answer is a refusal.
             req @ NtRequest::DeviceIoControlFile { .. } => {
                 // A HID collection's codes (D942).
-                let prepared =
-                    if hid::serves(self, &req) { hid::prepare(self, ctx, req) } else { cng::prepare(self, ctx, req) };
+                // The host TPM's codes (D955).
+                let prepared = if hid::serves(self, &req) {
+                    hid::prepare(self, ctx, req)
+                } else if tpm::serves(self, &req) {
+                    tpm::prepare(self, ctx, req)
+                } else {
+                    cng::prepare(self, ctx, req)
+                };
                 return match prepared {
                     Ok(files::Prepared::Block(op)) => Handled::Block(Blocking::Io(op)),
                     Ok(files::Prepared::Pending) => Handled::Reply(NtReply::Status(NtStatus::PENDING)),
@@ -2024,6 +2042,19 @@ impl NtLayer {
                 object.opened_access = access;
                 object.share_access = cf.share_access;
                 object.hid = Some(end);
+                if sync == 0 {
+                    object.signal = Some(self.file_signal()?);
+                }
+                (Object::File(std::sync::Arc::new(object)), nt_types::file::created::FILE_OPENED)
+            }
+            // The host's TPM (D955): any disposition opens it.
+            NtPath::TpmDevice => {
+                let (file, end) = tpm::open(self)?;
+                let mode = o & (opt::FILE_SYNCHRONOUS_IO_ALERT | opt::FILE_SYNCHRONOUS_IO_NONALERT);
+                let mut object = FileObject::new(file, NtPath::TpmDevice, false, mode, None);
+                object.opened_access = access;
+                object.share_access = cf.share_access;
+                object.tpm = Some(end);
                 if sync == 0 {
                     object.signal = Some(self.file_signal()?);
                 }

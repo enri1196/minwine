@@ -179,6 +179,10 @@ pub struct HostFacts {
     /// in guest code need to reach ntdll (D953). Optional: without it they
     /// go to Linux.
     pub syscall_user_dispatch: Outcome,
+    /// The host's TPM 2.0 and its event log, which tbs.dll uses (D955).
+    /// Optional and informational: without it programs see a PC without a
+    /// TPM, which is normal.
+    pub tpm: Outcome,
     pub wayland_socket: Outcome,
     pub sdl: SdlFacts,
     pub requested: ProbeRequest,
@@ -203,6 +207,9 @@ pub mod id {
     /// Syscall User Dispatch: a guest's raw `syscall` resumes in ntdll
     /// (D953). Optional; no profile requires it.
     pub const SYSCALL_USER_DISPATCH: &str = "syscall.user_dispatch";
+    /// The host's TPM for tbs.dll (D955). Optional; no profile requires
+    /// it.
+    pub const TPM_DEVICE: &str = "tpm.device";
     pub const WAYLAND_SOCKET: &str = "wayland.socket";
     pub const SDL_VERSION: &str = "sdl.version";
     pub const SDL_VIDEO_WAYLAND: &str = "sdl.video.wayland";
@@ -425,6 +432,7 @@ pub fn evaluate(facts: &HostFacts) -> Report {
         Requirement::Optional,
         facts.syscall_user_dispatch.clone(),
     ));
+    checks.push(check(id::TPM_DEVICE, Layer::DeviceAccess, Requirement::Optional, facts.tpm.clone()));
     checks.push(check(id::WAYLAND_SOCKET, Layer::Compositor, Requirement::Required, facts.wayland_socket.clone()));
 
     let version_outcome = if facts.sdl.version == PINNED_SDL {
@@ -491,6 +499,7 @@ pub(crate) fn healthy_facts() -> HostFacts {
         scm_rights: Outcome::Available,
         mmap_fixed_noreplace: Outcome::Available,
         syscall_user_dispatch: Outcome::Available,
+        tpm: Outcome::Available,
         wayland_socket: Outcome::Available,
         sdl: SdlFacts {
             version: PINNED_SDL.into(),
@@ -693,6 +702,20 @@ mod tests {
                 p.name
             );
         }
+    }
+
+    #[test]
+    fn no_usable_tpm_is_reported_but_needed_by_no_profile() {
+        // D955: programs then see a PC without a TPM, which is normal.
+        let mut f = healthy_facts();
+        f.tpm = Outcome::Denied("/dev/tpmrm0: Permission denied (os error 13); programs see a PC without a TPM".into());
+        let r = evaluate(&f);
+        let check = r.check(id::TPM_DEVICE).expect("the probe has a check");
+        assert_eq!((check.requirement, check.layer), (Requirement::Optional, Layer::DeviceAccess));
+        for p in PROFILES {
+            assert!(profile(&r, p.name).missing.iter().all(|m| !m.starts_with(id::TPM_DEVICE)), "{}", p.name);
+        }
+        assert!(r.linux_core_supported());
     }
 
     #[test]

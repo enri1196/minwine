@@ -145,6 +145,11 @@ crypt32 verifies signed messages (`CryptVerifyMessageSignature`) and
 wintrust keeps the provider data of `WTD_STATEACTION_VERIFY`, with the
 timestamp as countersigner, so God of War Ragnarök's signature checks of
 the PS PC SDK runtime pass (D954).
+minwine's own `tbs.dll` gives programs the host's TPM 2.0 through
+`/dev/tpmrm0` when this user may open it, and otherwise answers as a PC
+without a TPM, which is the normal case; `minwine doctor` reports which
+(D955). Its own `ntdsapi.dll` composes service principal names (D956).
+With both, God of War Ragnarök's PS PC SDK runtime loads.
 The
 Steam bridge carries Steam Cloud (ISteamRemoteStorage), lobbies, the
 server browser and the old peer-to-peer networking interface, which

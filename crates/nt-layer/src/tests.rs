@@ -864,6 +864,7 @@ mod m11_hid;
 mod m11_msi;
 mod m11_reparse;
 mod m11_sysinfo;
+mod m11_tpm;
 mod m4;
 mod m6;
 mod m9_async;

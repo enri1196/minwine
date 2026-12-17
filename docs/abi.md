@@ -809,6 +809,8 @@ each DLL's `build.rs`.
 | msi.dll (M11, D924) | `0x3FF8_4400_0000` |
 | msvcp140_2.dll (M11, D902) | `0x3FF8_4500_0000` |
 | ncrypt.dll (M11, D910) | `0x3FF8_4600_0000` |
+| tbs.dll (M11, D955) | `0x3FF8_4700_0000` |
+| ntdsapi.dll (M11, D956) | `0x3FF8_4800_0000` |
 
 One guest program is built with the DLLs: `steam.exe` (M11, D837), with a
 preferred base of `0x1_4000_0000`, a program's usual base. It is a console
@@ -6452,3 +6454,35 @@ the gate directly, as winhttp does with `MinwineHttp`.
   node numbers start at `0x20000`. `CM_Get_Device_IDW` gives their
   instance ids.
 
+
+## M11 the host's TPM, `\Device\TPM` (D955)
+
+minwine's own device name and codes (no Windows driver has them); tbs.dll
+is their only user.
+
+- **Opening**: `NtCreateFile` or `NtOpenFile` of `\Device\TPM` (any
+  case, any disposition) opens the host's TPM 2.0 resource manager
+  (`/dev/tpmrm0`) and reads the firmware's TCG event log
+  (`/sys/kernel/security/tpm0/binary_bios_measurements`; a host without
+  one gives a TPM with no log). Each handle has its own session space,
+  flushed when it closes. A host without a TPM is
+  `STATUS_OBJECT_NAME_NOT_FOUND`; a TPM or log this user may not open is
+  `STATUS_ACCESS_DENIED`. Either is reported once a process, as
+  information: programs see a PC without a TPM. Reads and writes are
+  `STATUS_INVALID_DEVICE_REQUEST`. The handle is not inherited by a child.
+- **`NtDeviceIoControlFile`** (`nt_types::tpm::ioctl`), on the blocking
+  executor:
+  - `0x22E800` (submit; read and write access): the input, 10 to 4096
+    bytes, is one TPM command; the output receives the response.
+    `STATUS_INVALID_PARAMETER` for another length, `STATUS_BUFFER_TOO_SMALL`
+    for a response longer than the output, `STATUS_IO_DEVICE_ERROR` when the
+    host refuses the command.
+  - `0x222804` (information): 16 bytes, little endian: the TPM version
+    (`TPM_VERSION_20` 2), the `TPM_IFTYPE_*` interface type from the Linux
+    driver, a revision (0), the event log's length. `STATUS_BUFFER_TOO_SMALL`
+    under 16.
+  - `0x226808` (log; read access): the event log. `STATUS_NOT_FOUND` without
+    one, `STATUS_BUFFER_TOO_SMALL` for an output shorter than it.
+  - Any other code is `STATUS_INVALID_DEVICE_REQUEST`; a NULL output with
+    a length `STATUS_INVALID_PARAMETER`; a code needing access the handle
+    lacks `STATUS_ACCESS_DENIED`.

@@ -1,0 +1,19 @@
+[package]
+name = "ntdsapi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+[lib]
+crate-type = ["cdylib"]
+test = false
+doctest = false
+bench = false
+[dependencies]
+guest-common.workspace = true
+nt-types.workspace = true
+spn.workspace = true
+[build-dependencies]
+guest-build.workspace = true
+[lints]
+workspace = true

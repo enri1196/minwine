@@ -372,12 +372,13 @@ fn encode_record(w: &mut Writer, r: &HandleRecord) {
                 }
                 // A file object never has these paths (a pipe end is kind
                 // 12); the importer refuses them. A HID collection's handle
-                // is not passed to a child (D942).
+                // is not passed to a child (D942), nor a TPM handle (D955).
                 NtPath::NullDevice
                 | NtPath::NamedPipeRoot
                 | NtPath::CngDevice
                 | NtPath::Console(_)
-                | NtPath::HidDevice(_) => {
+                | NtPath::HidDevice(_)
+                | NtPath::TpmDevice => {
                     p.u8(0xFF);
                     p.u8(0);
                     p.u16(0);

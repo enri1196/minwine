@@ -63,6 +63,8 @@ pub enum NtPath {
     /// A HID collection by its interface name (`\??\hid#...#{...}`, D942),
     /// lower case.
     HidDevice(String),
+    /// `\Device\TPM`, the host's TPM (D955).
+    TpmDevice,
 }
 
 impl fmt::Display for NtPath {
@@ -83,6 +85,7 @@ impl fmt::Display for NtPath {
             NtPath::CngDevice => f.write_str(r"\Device\CNG"),
             NtPath::Console(_) => f.write_str(r"\Device\ConDrv"),
             NtPath::HidDevice(name) => write!(f, r"\??\{name}"),
+            NtPath::TpmDevice => f.write_str(r"\Device\TPM"),
         }
     }
 }
@@ -100,7 +103,8 @@ impl NtPath {
             | NtPath::NamedPipeRoot
             | NtPath::CngDevice
             | NtPath::Console(_)
-            | NtPath::HidDevice(_) => Err(NtStatus::OBJECT_TYPE_MISMATCH),
+            | NtPath::HidDevice(_)
+            | NtPath::TpmDevice => Err(NtStatus::OBJECT_TYPE_MISMATCH),
         }
     }
 }
@@ -176,6 +180,10 @@ pub fn normalize_absolute(name: &str) -> Result<NtPath, NtStatus> {
     // which the device ignores (D575, `cng-open-*`).
     if lower == r"\device\cng" || lower.starts_with(r"\device\cng\") {
         return Ok(NtPath::CngDevice);
+    }
+    // The host's TPM (D955), minwine's own device name.
+    if crate::tpm::is_device_name(&lower) {
+        return Ok(NtPath::TpmDevice);
     }
     // The console driver's names (D651 item 2).
     if let Some(n) = crate::console::condrv_name(&lower) {

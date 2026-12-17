@@ -1474,6 +1474,21 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     `WTHelperGetProvCertFromChain` read that block. `psPfns`, `pPDSip` and
     `pChainContext` are NULL.
   - Self-checking case `m11_crypt_verify_message`.
+- tbs.dll over the host's TPM 2.0 (M11, D955): `Tbsi_Context_Create`,
+  `Tbsi_GetDeviceInfo`, `Tbsi_Get_TCG_Log`, `Tbsip_Submit_Command` and
+  `Tbsip_Context_Close` over minwine's `\Device\TPM`, which opens
+  `/dev/tpmrm0` and the firmware's event log.
+  - Without a usable host TPM (none, or not open to this user) every call
+    that needs it is `TBS_E_TPM_NOT_FOUND`, as on a PC without a TPM. One
+    informational log line says so; `minwine doctor`'s optional
+    `tpm.device` check names the optional group (usually `tss`).
+  - Commands go to the chip as they are; the log's and the response's size
+    protocols are Learn's.
+  - Self-checking case `m11_tbs_ntdsapi`, which passes with and without a
+    TPM.
+- ntdsapi.dll's SPN functions (M11, D956): `DsMakeSpnA` as Windows answered
+  the recorded cases, `DsGetSpnA` on instance names or the computer's
+  NetBIOS or DNS name, `DsFreeSpnArrayA`.
 - `GetFileVersionInfo*` of a bare file name (M11, D902) searches as
   LoadLibrary does: the application directory, System32, the Windows
   directory, the current directory, then `PATH` (the application directory

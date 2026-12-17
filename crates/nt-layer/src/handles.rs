@@ -195,6 +195,8 @@ pub struct FileObject {
     pub watch: Mutex<Option<Arc<crate::dirnotify::Watch>>>,
     /// A HID collection's end (D942); `None` for anything else.
     pub hid: Option<crate::hid::HidEnd>,
+    /// A `\Device\TPM` handle's end (D955); `None` for anything else.
+    pub tpm: Option<crate::tpm::TpmEnd>,
 }
 
 /// The host descriptor, for an asynchronous executor (D257), which keeps
@@ -228,6 +230,7 @@ impl FileObject {
             share: None,
             watch: Mutex::new(None),
             hid: None,
+            tpm: None,
         }
     }
 

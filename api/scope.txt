@@ -136,6 +136,10 @@ tier imagehlp.dll                  later
 tier msi.dll                       later
 # D910: ncrypt.dll, minwine's guest DLL for the two functions msquic imports.
 tier ncrypt.dll                    later
+# D955, D956: tbs.dll and ntdsapi.dll, minwine's guest DLLs for the TPM Base
+# Services and SPN functions God of War Ragnarok's PS PC SDK runtime imports.
+tier tbs.dll                       later
+tier ntdsapi.dll                   later
 tier api-ms-win-*                  later
 
 # kernelbase has no mingw-w64 import library; kernel32's list covers it.
@@ -769,6 +773,12 @@ plan ncrypt.dll NCryptFreeObject|NCryptGetProperty M11
 plan crypt32.dll CryptVerifyMessageSignature|CryptDecodeObject|CertVerifyTimeValidity|CryptMemAlloc|CryptMemFree|CertAddStoreToCollection M11
 plan wintrust.dll WTHelperProvDataFromStateData|WTHelperGetProvSignerFromChain|WTHelperGetProvCertFromChain M11
 plan ncrypt.dll * later
+# D955: the PS PC SDK runtime's tbs imports, and Tbsip_Submit_Command.
+plan tbs.dll Tbsi_Context_Create|Tbsi_GetDeviceInfo|Tbsi_Get_TCG_Log|Tbsip_Context_Close|Tbsip_Submit_Command M11
+plan tbs.dll * later
+# D956: the PS PC SDK runtime's ntdsapi imports.
+plan ntdsapi.dll DsMakeSpnA|DsGetSpnA|DsFreeSpnArrayA M11
+plan ntdsapi.dll * later
 plan user32.dll GetProcessWindowStation|GetUserObjectInformationW|RegisterTouchWindow|GetTouchInputInfo|CloseTouchInputHandle|SetWindowDisplayAffinity|GetWindowDisplayAffinity|SendInput|LoadCursorFromFileW|DrawStateW M11
 plan gdi32.dll PtInRegion|ChoosePixelFormat|SetPixelFormat|SwapBuffers M11
 plan dwmapi.dll DwmIsCompositionEnabled|DwmGetCompositionTimingInfo|DwmFlush M11

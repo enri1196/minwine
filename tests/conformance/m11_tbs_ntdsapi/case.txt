@@ -1,0 +1,12 @@
+# M11, D955, D956: tbs.dll's TPM Base Services and ntdsapi.dll's SPN
+# functions (tests/guest-progs/m11_tbs_ntdsapi.c). Self-checking, no golden:
+# Wine is not the oracle here and no native run observed these DLLs. FAIL
+# lines are where minwine differs from Learn, or from the DsMakeSpn answers
+# Windows gave in the cases Wine's ntdsapi tests record (D956). The tbs part
+# passes on a host whose TPM this user can open ("TPM usable") and on one
+# without ("no TPM"); "observe" lines are D955's inferred answers.
+exe = m11_tbs_ntdsapi.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

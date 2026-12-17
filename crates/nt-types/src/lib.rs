@@ -25,6 +25,7 @@ pub mod socket;
 pub mod status;
 pub mod sync;
 pub mod syscall;
+pub mod tpm;
 pub mod vulkan;
 
 pub use status::NtStatus;

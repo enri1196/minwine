@@ -1,0 +1,13 @@
+[package]
+name = "tbs-core"
+description = "tbs.dll's TPM Base Services rules (M11, D955): the TBS_RESULT codes, the context parameters, TPM_DEVICE_INFO, the TCG log's size protocol and Tbsip_Submit_Command's checks, per Microsoft Learn. no_std without alloc; used by guest-dlls/tbs, tested on the host."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+nt-types.workspace = true
+
+[lints]
+workspace = true

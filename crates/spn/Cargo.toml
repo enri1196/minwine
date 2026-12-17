@@ -1,0 +1,13 @@
+[package]
+name = "spn"
+description = "ntdsapi.dll's service principal names (M11, D956): DsMakeSpn's composition and DsGetSpn's, per Microsoft Learn and the Windows answers Wine's ntdsapi tests record. no_std without alloc; used by guest-dlls/ntdsapi, tested on the host."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+winsock.workspace = true
+
+[lints]
+workspace = true

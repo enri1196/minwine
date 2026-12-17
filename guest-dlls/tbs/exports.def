@@ -1,0 +1,10 @@
+; Exports of our tbs.dll (M11, D955): TPM Base Services over the host's
+; TPM 2.0 behind \Device\TPM. Without a usable host TPM the answers are a
+; PC's without a TPM (TBS_E_TPM_NOT_FOUND).
+LIBRARY tbs.dll
+EXPORTS
+Tbsi_Context_Create
+Tbsi_GetDeviceInfo
+Tbsi_Get_TCG_Log
+Tbsip_Context_Close
+Tbsip_Submit_Command

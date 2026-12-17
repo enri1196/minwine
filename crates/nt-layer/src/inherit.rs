@@ -504,6 +504,8 @@ impl NtLayer {
             || f.delete_on_close.load(std::sync::atomic::Ordering::Relaxed)
             // A HID collection's handle stays (D942).
             || f.hid.is_some()
+            // And a TPM handle's (D955).
+            || f.tpm.is_some()
         {
             return Err(unsupported());
         }

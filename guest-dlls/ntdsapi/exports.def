@@ -1,0 +1,7 @@
+; Exports of our ntdsapi.dll (M11, D956): the service principal name
+; functions a target program imports.
+LIBRARY ntdsapi.dll
+EXPORTS
+DsFreeSpnArrayA
+DsGetSpnA
+DsMakeSpnA

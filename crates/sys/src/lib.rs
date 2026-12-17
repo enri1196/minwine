@@ -55,6 +55,8 @@
 //!   vulkan-1.dll's commands (M10, D754).
 //! - [`hidraw`]: the host's HID devices through Linux's hidraw, for the NT
 //!   layer's HID collections (M11, D940).
+//! - [`tpm`]: the host's TPM 2.0 resource manager, its TCG event log and
+//!   its sysfs description, for tbs.dll (M11, D955).
 //!
 //! No replacement sandbox is planned (D89).
 
@@ -93,6 +95,7 @@ pub mod supervise;
 pub mod terminal;
 pub mod thread;
 pub mod timer;
+pub mod tpm;
 pub mod tsc;
 pub mod tty;
 pub mod uring;

@@ -81,6 +81,35 @@ fn syscall_user_dispatch() -> Outcome {
     }
 }
 
+/// The host's TPM for tbs.dll (D955): its resource manager and its event
+/// log opened and closed (nothing is sent to the chip). Without them
+/// programs see a PC without a TPM, which is normal, so each detail says
+/// so; group membership is only an optional hint.
+fn tpm() -> Outcome {
+    let p = sys::tpm::Paths::host();
+    let opened = sys::tpm::open_device(&p).map(drop).map_err(|e| (e, &p.device)).and_then(|()| {
+        match sys::tpm::open_log(&p) {
+            Ok(_) => Ok(()),
+            // A TPM without a firmware log is still a TPM.
+            Err(e) if e.raw_os_error() == Some(ENOENT) => Ok(()),
+            Err(e) => Err((e, &p.log)),
+        }
+    });
+    let (e, path) = match opened {
+        Ok(()) => return Outcome::Available,
+        Err(x) => x,
+    };
+    let what = format!("{}", path.display());
+    match classify(&e, &what) {
+        Outcome::Denied(d) => Outcome::Denied(format!(
+            "{d}; programs see a PC without a TPM, which is normal (optional: membership of the group that owns it, \
+             usually tss, lets them use it)"
+        )),
+        Outcome::Missing(d) => Outcome::Missing(format!("{d}; programs see a PC without a TPM")),
+        other => other,
+    }
+}
+
 /// The Wayland socket for this user: `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY`.
 fn wayland_socket() -> Outcome {
     let display = match std::env::var("WAYLAND_DISPLAY") {
@@ -119,6 +148,7 @@ pub fn gather(requested: ProbeRequest) -> HostFacts {
         scm_rights: probe("SCM_RIGHTS", fd::scm_rights_probe()),
         mmap_fixed_noreplace: probe("MAP_FIXED_NOREPLACE", kernel::mmap_fixed_noreplace_probe()),
         syscall_user_dispatch: syscall_user_dispatch(),
+        tpm: tpm(),
         wayland_socket: wayland_socket(),
         sdl: sdl_facts(requested),
         requested,

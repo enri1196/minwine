@@ -438,6 +438,9 @@ pub fn nt_layer(cfg: &RunConfig, number_of_processors: u32) -> Result<NtLayer, R
     // D848).
     display_devices::set_up(&mut nt_layer);
     set_up_hid(&mut nt_layer, Arc::new(log));
+    // The host's TPM behind `\Device\TPM` (D955); one that cannot be
+    // opened is a PC without a TPM.
+    nt_layer.set_tpm_paths(Some(sys::tpm::Paths::host()));
     Ok(nt_layer)
 }
 
@@ -578,6 +581,8 @@ pub fn run_child(
     // The same HID collections (D942): a game Steam starts runs as the
     // `steam.exe` helper's child.
     set_up_hid(&mut nt_layer, Arc::new(log));
+    // And the host's TPM (D955).
+    nt_layer.set_tpm_paths(Some(sys::tpm::Paths::host()));
     nt_layer.set_console_terminal(console_launcher(&new_console_terminal));
     children::start_console(&boot, &mut nt_layer).map_err(|s| refuse(&sock, "the child's console".into(), s))?;
     nt_layer.set_cookie(random_u32());
