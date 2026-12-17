@@ -81,6 +81,8 @@ pub mod result {
     pub const ERROR_UNKNOWN: i32 = -13;
     /// `VK_KHR_surface` (extension 1), offset 0.
     pub const ERROR_SURFACE_LOST_KHR: i32 = -1_000_000_000;
+    /// `VK_KHR_surface` (extension 1), offset 1.
+    pub const ERROR_NATIVE_WINDOW_IN_USE_KHR: i32 = -1_000_000_001;
     /// `VK_KHR_swapchain` (extension 2), offset 4.
     pub const ERROR_OUT_OF_DATE_KHR: i32 = -1_000_001_004;
 }

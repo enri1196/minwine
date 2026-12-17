@@ -43,6 +43,10 @@ struct Seen {
     depth_bias: Option<(u64, Vec<f32>)>,
     destroyed: Vec<&'static str>,
     wayland_surface: Option<(u64, u64)>,
+    /// The surfaces made, and the (surface, oldSwapchain) of each
+    /// swapchain creation the driver got (D949).
+    surfaces_made: u64,
+    swapchains_asked: Vec<(u64, u64)>,
     released: Vec<u64>,
     acquired_images: u32,
     presented: u32,
@@ -407,7 +411,8 @@ impl Host for FakeHost<'_> {
                 let display = m.read_u64(i[1] + offset_of!(WaylandSurfaceCreateInfo, display) as u64).unwrap();
                 let surface = m.read_u64(i[1] + offset_of!(WaylandSurfaceCreateInfo, surface) as u64).unwrap();
                 seen.wayland_surface = Some((display, surface));
-                m.write_u64(i[3], SURFACE).unwrap();
+                m.write_u64(i[3], SURFACE + seen.surfaces_made).unwrap();
+                seen.surfaces_made += 1;
                 0
             }
             "vkGetPhysicalDeviceSurfaceCapabilitiesKHR" => {
@@ -429,7 +434,17 @@ impl Host for FakeHost<'_> {
             }
             "vkGetPhysicalDeviceWaylandPresentationSupportKHR" => u64::from(i[2] == DISPLAY),
             "vkCreateSwapchainKHR" => {
-                m.write_u64(i[3], SWAPCHAIN).unwrap();
+                // Each new swapchain a new handle; a minImageCount of 99
+                // fails.
+                let field = |at: usize| i[1] + at as u64;
+                let surface = m.read_u64(field(offset_of!(SwapchainCreateInfo, surface))).unwrap();
+                let old = m.read_u64(field(offset_of!(SwapchainCreateInfo, old_swapchain))).unwrap();
+                let n = seen.swapchains_asked.len() as u64;
+                seen.swapchains_asked.push((surface, old));
+                if m.read_u32(field(offset_of!(SwapchainCreateInfo, min_image_count))).unwrap() == 99 {
+                    return result::ERROR_INITIALIZATION_FAILED as u32 as u64;
+                }
+                m.write_u64(i[3], SWAPCHAIN + n).unwrap();
                 0
             }
             "vkAcquireNextImageKHR" => {
@@ -1066,6 +1081,72 @@ fn destroying_an_instance_or_device_forgets_what_was_under_it() {
     // The instance goes without its surface: the window is released.
     call(&e, &h, "vkDestroyInstance", &[INSTANCE, 0]).unwrap();
     assert_eq!(h.seen.borrow().released, [TOKEN]);
+}
+
+/// D949: a window has one swapchain that is not retired. A second one, on
+/// any surface of the window, is VK_ERROR_NATIVE_WINDOW_IN_USE_KHR before
+/// the driver sees it; `oldSwapchain` hands the window over; the window is
+/// free again once its swapchain is destroyed, a creation fails or the
+/// device goes.
+#[test]
+fn a_window_has_one_swapchain() {
+    let m = FakeMemory::new();
+    let (e, h) = win32_setup(&m);
+    let create = m.zeroed(size_of::<Win32SurfaceCreateInfo>());
+    m.write_u64(create + offset_of!(Win32SurfaceCreateInfo, hwnd) as u64, HWND).unwrap();
+    let second = m.zeroed(8);
+    assert_eq!(vk(call(&e, &h, "vkCreateWin32SurfaceKHR", &[INSTANCE, create, 0, second])), 0);
+    let second = m.read_u64(second).unwrap();
+    assert_ne!(second, SURFACE);
+    let in_use = result::ERROR_NATIVE_WINDOW_IN_USE_KHR;
+    let make = |surface: u64, old: u64| {
+        let info = swapchain_info(&m, surface, 800, 600);
+        m.write_u64(info + offset_of!(SwapchainCreateInfo, old_swapchain) as u64, old).unwrap();
+        let out = m.zeroed(8);
+        let r = vk(call(&e, &h, "vkCreateSwapchainKHR", &[DEVICE, info, 0, out]));
+        (r, m.read_u64(out).unwrap())
+    };
+    let asked = || h.seen.borrow().swapchains_asked.len();
+
+    let (r, first) = make(SURFACE, 0);
+    assert_eq!((r, first), (0, SWAPCHAIN));
+    // Another surface of the window, and the same surface: in use.
+    assert_eq!(make(second, 0).0, in_use);
+    assert_eq!(make(SURFACE, 0).0, in_use);
+    assert_eq!(asked(), 1, "the driver saw neither");
+
+    // oldSwapchain hands the window over, from any surface of it.
+    let (r, next) = make(second, first);
+    assert_eq!(r, 0);
+    assert_eq!(h.seen.borrow().swapchains_asked[1], (second, first));
+    assert_eq!(make(SURFACE, first).0, in_use, "the retired one cannot hand it over again");
+    // Destroying the retired one leaves the window to the new one.
+    call(&e, &h, "vkDestroySwapchainKHR", &[DEVICE, first, 0]).unwrap();
+    assert_eq!(make(SURFACE, 0).0, in_use);
+    // Destroying the window's swapchain frees the window.
+    call(&e, &h, "vkDestroySwapchainKHR", &[DEVICE, next, 0]).unwrap();
+    // Two on the window in one shared creation: in use, nothing taken.
+    let mut one = vec![0u8; size_of::<SwapchainCreateInfo>()];
+    m.read(swapchain_info(&m, second, 800, 600), &mut one).unwrap();
+    let pair = m.map(&[one.clone(), one].concat());
+    let before = asked();
+    assert_eq!(vk(call(&e, &h, "vkCreateSharedSwapchainsKHR", &[DEVICE, 2, pair, 0, m.zeroed(16)])), in_use);
+    assert_eq!(asked(), before, "the driver saw neither");
+    let (r, third) = make(SURFACE, 0);
+    assert_eq!(r, 0);
+
+    // A creation that fails retires its oldSwapchain: the window is free.
+    let info = swapchain_info(&m, second, 800, 600);
+    m.write_u64(info + offset_of!(SwapchainCreateInfo, old_swapchain) as u64, third).unwrap();
+    m.write_u32(info + offset_of!(SwapchainCreateInfo, min_image_count) as u64, 99).unwrap();
+    let r = vk(call(&e, &h, "vkCreateSwapchainKHR", &[DEVICE, info, 0, m.zeroed(8)]));
+    assert_eq!(r, result::ERROR_INITIALIZATION_FAILED);
+    assert_eq!(make(second, 0).0, 0);
+
+    // The device goes with its swapchain (invalid use): the window is free.
+    call(&e, &h, "vkDestroyDevice", &[DEVICE, 0]).unwrap();
+    call(&e, &h, "vkCreateDevice", &[PHYSICAL, m.zeroed(72), 0, m.zeroed(8)]).unwrap();
+    assert_eq!(make(SURFACE, 0).0, 0);
 }
 
 /// The guest's memory, recording the longest single access.

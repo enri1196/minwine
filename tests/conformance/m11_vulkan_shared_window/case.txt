@@ -1,0 +1,19 @@
+# M11, D949, self-checking (tests/guest-progs/m11_vulkan_shared_window.c):
+# one window, two VkInstances with a surface and a device each, as a game
+# over vkd3d-proton makes them. A window has one swapchain that is not
+# retired: a second, from either instance or another surface of the
+# window, is VK_ERROR_NATIVE_WINDOW_IN_USE_KHR (the Vulkan specification,
+# vkCreateSwapchainKHR) and the first still presents; the first destroyed,
+# the other instance's swapchain is made and presents; oldSwapchain
+# rebuilds it; the window goes back to the first instance and presents
+# again. Before D949 the second swapchain reached the window's wl_surface
+# and the compositor closed the connection ("the surface already has a
+# syncobj_surface object associated", COSMIC with RADV). Needs a Wayland
+# display and a Vulkan driver that presents there. No native run (Windows'
+# drivers were not observed), so no goldens. Run under minwine and passed
+# on RADV (RX 9070 XT) under COSMIC on 2026-12-17.
+exe = m11_vulkan_shared_window.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = nested-wayland physical-desktop

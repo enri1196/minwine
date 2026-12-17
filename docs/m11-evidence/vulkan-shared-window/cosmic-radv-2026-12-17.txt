@@ -1,0 +1,60 @@
+# D949 evidence: two Vulkan swapchains on one window, under minwine
+# Host: COSMIC (Wayland), AMD RX 9070 XT, Mesa 26.3.2 RADV; minwine built from 8361865b.
+# The compositor advertises wp_linux_drm_syncobj_manager_v1 version 1; RADV binds it
+# and creates one wp_linux_drm_syncobj_surface_v1 per swapchain on the wl_surface it is given.
+# Command (both runs): WAYLAND_DEBUG=client timeout 120 minwine run --prefix P --system32 S --console=none m11_vulkan_shared_window.exe
+# Lines below are filtered from the WAYLAND_DEBUG stream (get_surface, syncobj destroy, wl_display.error).
+
+## Run 1: before D949 (first version of the program: a swapchain on each instance's surface, both alive)
+exit status: 5
+### program output
+observe S-two second swapchain
+observe S-two second present -1000001004 -1000001004
+FAIL S-two second presents
+observe S-two first present -1000001004 -1000001004
+FAIL S-two first presents after the second
+observe S-two second present -1000001004 -1000001004
+FAIL S-recreate the new swapchain presents
+FAIL S-same vkCreateSwapchainKHR: -1000000000, expected 0
+observe S-two second present -1000001004 -1000001004
+FAIL S-release the second presents after the first is gone
+FAIL: 5 failure(s)
+### minwine stderr (not WAYLAND_DEBUG)
+minwine[guest]: SDL video driver: wayland
+minwine[guest]: app identity: app id minwine.m11_vulkan_shared_window (derived), name "m11_vulkan_shared_window"; xdg-toplevel-icon-v1 not tried (no icon yet)
+WARNING: radv is not a conformant Vulkan implementation, testing use only.
+WARNING: radv is not a conformant Vulkan implementation, testing use only.
+wp_linux_drm_syncobj_manager_v1#75: error 0: the surface already has a syncobj_surface object associated
+ERROR: Wayland display connection closed by server (fatal)
+minwine: restriction clipboard-unfocused absent (protocol): the selection is shown to the focused client only; the clipboard keeps the last offer seen
+### WAYLAND_DEBUG, filtered
+[18:25:39.123116] {Default Queue} wl_registry#2.global(61, "wp_linux_drm_syncobj_manager_v1", 1)
+[18:25:39.489003] {mesa vk display queue}  -> wp_linux_drm_syncobj_manager_v1#54.get_surface(new id wp_linux_drm_syncobj_surface_v1#62, wl_surface#3)
+[18:25:39.577709] {mesa vk display queue}  -> wp_linux_drm_syncobj_manager_v1#75.get_surface(new id wp_linux_drm_syncobj_surface_v1#85, wl_surface#3)
+[18:25:39.578519] {Display Queue} wl_display#1.error(wp_linux_drm_syncobj_manager_v1#75, 0, "the surface already has a syncobj_surface object associated")
+
+## Run 2: with D949 (tests/guest-progs/m11_vulkan_shared_window.c as filed)
+exit status: 0
+### program output
+ok: 0 failure(s)
+### minwine stderr (not WAYLAND_DEBUG)
+minwine[guest]: SDL video driver: wayland
+minwine[guest]: app identity: app id minwine.m11_vulkan_shared_window (derived), name "m11_vulkan_shared_window"; xdg-toplevel-icon-v1 not tried (no icon yet)
+WARNING: radv is not a conformant Vulkan implementation, testing use only.
+WARNING: radv is not a conformant Vulkan implementation, testing use only.
+minwine: restriction clipboard-unfocused absent (protocol): the selection is shown to the focused client only; the clipboard keeps the last offer seen
+### WAYLAND_DEBUG, filtered
+[18:33:40.539122] {mesa vk display queue}  -> wp_linux_drm_syncobj_manager_v1#56.get_surface(new id wp_linux_drm_syncobj_surface_v1#62, wl_surface#3)
+[18:33:40.703163] {mesa vk display queue}  -> wp_linux_drm_syncobj_surface_v1#62.destroy()
+[18:33:40.703542] {mesa vk display queue}  -> wp_linux_drm_syncobj_manager_v1#78.get_surface(new id wp_linux_drm_syncobj_surface_v1#62, wl_surface#3)
+[18:33:40.796400] {mesa vk display queue}  -> wp_linux_drm_syncobj_surface_v1#62.destroy()
+[18:33:40.796449] {mesa vk display queue}  -> wp_linux_drm_syncobj_manager_v1#78.get_surface(new id wp_linux_drm_syncobj_surface_v1#70, wl_surface#3)
+[18:33:40.952379] {mesa vk display queue}  -> wp_linux_drm_syncobj_surface_v1#70.destroy()
+[18:33:41.064192] {mesa vk display queue}  -> wp_linux_drm_syncobj_manager_v1#56.get_surface(new id wp_linux_drm_syncobj_surface_v1#76, wl_surface#3)
+[18:33:41.157928] {mesa vk display queue}  -> wp_linux_drm_syncobj_surface_v1#76.destroy()
+
+## The same run's GDI frame before the first surface (SDL's opengles2 framebuffer, D237): Mesa's EGL commits on the wl_surface Vulkan is later given
+[18:33:40.173112] {mesa egl surface queue}  -> wl_surface#3.attach(wl_buffer#54, 0, 0)
+[18:33:40.174029] {mesa egl surface queue}  -> wl_surface#3.attach(wl_buffer#48, 0, 0)
+[18:33:40.185153] {mesa egl surface queue}  -> wl_surface#3.attach(wl_buffer#55, 0, 0)
+[18:33:40.539122] {mesa vk display queue}  -> wp_linux_drm_syncobj_manager_v1#56.get_surface(new id wp_linux_drm_syncobj_surface_v1#62, wl_surface#3)

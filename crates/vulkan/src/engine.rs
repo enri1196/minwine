@@ -512,6 +512,9 @@ struct State<F> {
     surfaces: HashMap<u64, Surface>,
     /// Each swapchain on a Win32 surface.
     swapchains: HashMap<u64, Swapchain>,
+    /// Each window's swapchain that is not retired, by token, or
+    /// [`CREATING`] while one is being made (D949).
+    presenting: HashMap<u64, u64>,
     /// Each device's physical device (D938).
     physical_of: HashMap<u64, u64>,
     /// The memory, semaphores and fences created exportable (D938).
@@ -537,6 +540,10 @@ struct Swapchain {
     token: u64,
     created_at: u32,
 }
+
+/// [`State::presenting`]'s value while a swapchain is being created on the
+/// window: `VK_NULL_HANDLE`, which no created swapchain is.
+const CREATING: u64 = 0;
 
 impl<F: Copy> State<F> {
     /// `vkDestroyInstance`: the instance and everything recorded under it.
@@ -566,6 +573,8 @@ impl<F: Copy> State<F> {
     /// swapchains.
     fn forget_device(&mut self, device: u64) {
         self.registry.remove_device(device);
+        let swapchains = &self.swapchains;
+        self.presenting.retain(|_, h| swapchains.get(h).is_none_or(|s| s.device != device));
         self.swapchains.retain(|_, s| s.device != device);
         self.physical_of.remove(&device);
         let gone: Vec<(Class, u64)> =
@@ -584,6 +593,36 @@ impl<F: Copy> State<F> {
         {
             self.kmt.remove(&k);
         }
+    }
+
+    /// D949: a swapchain creation of `device` takes each of its windows,
+    /// given as (token, `oldSwapchain`): a window is free when it has no
+    /// swapchain that is not retired, or when `oldSwapchain` is that
+    /// swapchain (on the same device), which the creation retires. All of
+    /// them are taken ([`CREATING`]), or none and false.
+    fn take_windows(&mut self, device: u64, windows: &[(u64, u64)]) -> bool {
+        let mut taken: Vec<(u64, Option<u64>)> = Vec::new();
+        for &(token, old) in windows {
+            let free = match self.presenting.get(&token) {
+                None => true,
+                Some(&current) => {
+                    current != CREATING
+                        && current == old
+                        && self.swapchains.get(&old).is_some_and(|s| s.device == device)
+                }
+            };
+            if !free {
+                for (token, before) in taken.into_iter().rev() {
+                    match before {
+                        Some(h) => self.presenting.insert(token, h),
+                        None => self.presenting.remove(&token),
+                    };
+                }
+                return false;
+            }
+            taken.push((token, self.presenting.insert(token, CREATING)));
+        }
+        true
     }
 }
 
@@ -608,6 +647,7 @@ impl<F: Copy> Default for Engine<F> {
                 win32_instances: HashSet::new(),
                 surfaces: HashMap::new(),
                 swapchains: HashMap::new(),
+                presenting: HashMap::new(),
                 physical_of: HashMap::new(),
                 exports: HashMap::new(),
                 kmt: HashMap::new(),
@@ -923,7 +963,16 @@ impl<F: Copy> Engine<F> {
                 self.create_swapchains(host, mem, command, index, a, a[2], a[1] as u32, a[4])
             }
             Intercept::DestroySwapchain => {
-                Ok(self.forget_then_forward(host, command, index, a, |s| s.swapchains.remove(&a[1]))?.0)
+                let (r, gone) = self.forget_then_forward(host, command, index, a, |s| s.swapchains.remove(&a[1]))?;
+                // D949: the window is free once the driver destroyed its
+                // swapchain, not before: the next one must not meet it.
+                if let Some(gone) = gone {
+                    let mut s = self.write();
+                    if s.presenting.get(&gone.token) == Some(&a[1]) {
+                        s.presenting.remove(&gone.token);
+                    }
+                }
+                Ok(r)
             }
             Intercept::AcquireNextImage | Intercept::AcquireNextImage2 => {
                 let swapchain = if which == Intercept::AcquireNextImage {
@@ -1066,8 +1115,11 @@ impl<F: Copy> Engine<F> {
 
     /// `vkCreateSwapchainKHR` and `vkCreateSharedSwapchainsKHR`: each
     /// create info on a Win32 surface is checked against its window first
-    /// (stale, or an extent that is not the window's), then the swapchains
-    /// are recorded with the size generation they were made at.
+    /// (stale, or an extent that is not the window's), then its window is
+    /// taken: a window has one swapchain that is not retired, whatever the
+    /// instance (D949), and the driver never sees a second one, which a
+    /// Wayland driver would put on the same `wl_surface`. Then the
+    /// swapchains are recorded with the size generation they were made at.
     #[allow(clippy::too_many_arguments)]
     fn create_swapchains<H: Host<Fn = F>>(
         &self,
@@ -1103,19 +1155,37 @@ impl<F: Copy> Engine<F> {
             if let Err(e) = win32::check_swapchain_extent(requested, &snapshot) {
                 return Ok(vk_result(e));
             }
-            windows.push(Some((token, snapshot.size_generation)));
+            let old = field_u64(&info, offset_of!(SwapchainCreateInfo, old_swapchain));
+            windows.push(Some((token, snapshot.size_generation, old)));
         }
-        let r = self.forward(host, command, index, a)?;
-        if r as i32 != result::SUCCESS {
-            return Ok(r);
-        }
-        let handles = read_handles(mem, out, count as usize)?;
         let device = a[0];
+        let taken: Vec<(u64, u64)> = windows.iter().flatten().map(|&(token, _, old)| (token, old)).collect();
+        if !self.write().take_windows(device, &taken) {
+            return Ok(vk_result(result::ERROR_NATIVE_WINDOW_IN_USE_KHR));
+        }
+        let r = self.forward(host, command, index, a);
+        let handles = match r {
+            Ok(r) if r as i32 == result::SUCCESS => Some(read_handles(mem, out, count as usize)),
+            _ => None,
+        };
         let mut s = self.write();
+        let Some(Ok(handles)) = handles else {
+            // Nothing made: the windows are free again. An `oldSwapchain`
+            // is retired even so (the specification, vkCreateSwapchainKHR).
+            for (token, _) in &taken {
+                s.presenting.remove(token);
+            }
+            return match handles {
+                Some(Err(fault)) => Err(fault.into()),
+                _ => r,
+            };
+        };
+        let r = r?;
         for (handle, window) in handles.into_iter().zip(windows) {
             match window {
-                Some((token, created_at)) => {
+                Some((token, created_at, _)) => {
                     s.swapchains.insert(handle, Swapchain { device, token, created_at });
+                    s.presenting.insert(token, handle);
                 }
                 // A handle reused from a Win32 swapchain the program never
                 // destroyed is not that swapchain.

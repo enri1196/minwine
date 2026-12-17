@@ -1550,6 +1550,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   the process. vkd3d-proton 3.2 called `vkGetMemoryWin32HandleKHR`
   through a NULL pointer for a shared heap before this. Case
   `m11_vulkan_win32_handles` passes on RADV.
+- One Vulkan swapchain per window (M11, D949): a second swapchain on a
+  window that has one, from any instance or surface, is
+  `VK_ERROR_NATIVE_WINDOW_IN_USE_KHR` before the host driver sees it, as
+  the Vulkan specification has it; `oldSwapchain` hands the window over.
+  Before this a second swapchain reached SDL's `wl_surface` and the
+  compositor closed the connection over its second
+  `wp_linux_drm_syncobj_surface_v1`. Case `m11_vulkan_shared_window`
+  passes on RADV under COSMIC.
 - HID passthrough (M11, D940 to D944): every `/dev/hidraw*` node the user
   can open for reading is a set of HID top-level collections, parsed from
   its report descriptor by the new `hid-descriptor` crate (D941):

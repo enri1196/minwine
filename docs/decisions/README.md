@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-933 entries: 922 active, 11 superseded.
+934 entries: 923 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -766,7 +766,7 @@ is in `claude.md`, section "Decisions".
 | D751 | M9 Task 46: WinHTTP fully asynchronous, requests as futures on the reactor, one completion queue and one callback thread per process (amends D750) | active | M9 | — | — | [D751-m9-task-46-winhttp-fully-asynchronous-requests-as-reactor-futures-amends-d750.md](D751-m9-task-46-winhttp-fully-asynchronous-requests-as-reactor-futures-amends-d750.md) |
 | D752 | M9 Task 46: usp10 (Uniscribe), the seven functions OpenTTD 15.3 calls, over cosmic-text's shaper (amends D735) | active | M9 | — | — | [D752-m9-task-46-usp10-uniscribe-the-seven-functions-openttd-15-3-calls-over-cosmic-text-s-shaper-amends-d735.md](D752-m9-task-46-usp10-uniscribe-the-seven-functions-openttd-15-3-calls-over-cosmic-text-s-shaper-amends-d735.md) |
 | D753 | M9 Task 46: comdlg32, the file, colour, font and print dialogs the M9 target set calls, and winspool.drv with no printers (amends D348, D735) | active | M9 | D756 | — | [D753-m9-task-46-comdlg32-the-file-colour-font-and-print-dialogs-the-m9-target-set-calls-and-winspool-drv-with-no-printers-amends-d348-d735.md](D753-m9-task-46-comdlg32-the-file-colour-font-and-print-dialogs-the-m9-target-set-calls-and-winspool-drv-with-no-printers-amends-d348-d735.md) |
-| D754 | M10: the surface contract and vulkan-1.dll, a generated gate call per command over the host Vulkan loader (amends D726) | active | M10 | D761, D763, D825, D827, D830, D938, D948 | — | [D754-m10-the-surface-contract-and-vulkan-1-dll-a-generated-gate-call-per-command-over-the-host-loader-amends-d726.md](D754-m10-the-surface-contract-and-vulkan-1-dll-a-generated-gate-call-per-command-over-the-host-loader-amends-d726.md) |
+| D754 | M10: the surface contract and vulkan-1.dll, a generated gate call per command over the host Vulkan loader (amends D726) | active | M10 | D761, D763, D825, D827, D830, D938, D948, D949 | — | [D754-m10-the-surface-contract-and-vulkan-1-dll-a-generated-gate-call-per-command-over-the-host-loader-amends-d726.md](D754-m10-the-surface-contract-and-vulkan-1-dll-a-generated-gate-call-per-command-over-the-host-loader-amends-d726.md) |
 | D755 | FAudio's SIMD choice is made once from the target's features, not from SDL's CPU queries (amends D550) | active | M9 | — | — | [D755-faudio-s-simd-choice-is-made-once-from-the-target-s-features-not-from-sdl-s-cpu-queries-amends-d550.md](D755-faudio-s-simd-choice-is-made-once-from-the-target-s-features-not-from-sdl-s-cpu-queries-amends-d550.md) |
 | D756 | M9 Task 46: comdlg32 and winspool follow native runs 1 and 2 of t46_comdlg32 (amends D753) | active | M9 | D757 | — | [D756-m9-task-46-comdlg32-and-winspool-follow-native-runs-1-and-2-amends-d753.md](D756-m9-task-46-comdlg32-and-winspool-follow-native-runs-1-and-2-amends-d753.md) |
 | D757 | M9 Task 46: comdlg32 follows native run 3 of t46_comdlg32 (amends D756) | active | M9 | D758 | — | [D757-m9-task-46-comdlg32-follows-native-run-3-of-t46-comdlg32-amends-d756.md](D757-m9-task-46-comdlg32-follows-native-run-3-of-t46-comdlg32-amends-d756.md) |
@@ -957,6 +957,7 @@ is in `claude.md`, section "Decisions".
 | D946 | M11: A HID write needs only the length of the report it names (amends D942) | active | M11 | — | — | [D946-m11-a-hid-write-needs-only-the-length-of-the-report-it-names-amends-d942.md](D946-m11-a-hid-write-needs-only-the-length-of-the-report-it-names-amends-d942.md) |
 | D947 | On KDE the primary monitor is the one KWin announces first in its output order (amends D824) | active | M11 | D950 | — | [D947-on-kde-the-primary-monitor-is-the-one-kwin-announces-first-in-its-output-order-amends-d824.md](D947-on-kde-the-primary-monitor-is-the-one-kwin-announces-first-in-its-output-order-amends-d824.md) |
 | D948 | M11: vkd3d-proton's shader cache, one folder per GPU, set by vulkan-1.dll's vkCreateDevice (amends D754, D814) | active | M11 | — | — | [D948-m11-vkd3d-proton-s-shader-cache-one-folder-per-gpu-set-by-vulkan-1-dll-s-vkcreatedevice-amends-d754-d814.md](D948-m11-vkd3d-proton-s-shader-cache-one-folder-per-gpu-set-by-vulkan-1-dll-s-vkcreatedevice-amends-d754-d814.md) |
+| D949 | M11: a window has one Vulkan swapchain that is not retired; a second is VK_ERROR_NATIVE_WINDOW_IN_USE_KHR (amends D754) | active | M11 | — | — | [D949-m11-a-window-has-one-vulkan-swapchain-that-is-not-retired-a-second-is-vk-error-native-window-in-use-khr-amends-d754.md](D949-m11-a-window-has-one-vulkan-swapchain-that-is-not-retired-a-second-is-vk-error-native-window-in-use-khr-amends-d754.md) |
 | D950 | When KWin's output order gives no primary, the primary monitor is XWayland's RandR primary (amends D824, D947) | active | M11 | — | — | [D950-when-kwin-s-output-order-gives-no-primary-the-primary-monitor-is-xwayland-s-randr-primary-amends-d824-d947.md](D950-when-kwin-s-output-order-gives-no-primary-the-primary-monitor-is-xwayland-s-randr-primary-amends-d824-d947.md) |
 
 <!-- index:end -->
