@@ -117,6 +117,7 @@ pub(crate) fn outputs(list: &[DisplayInfo]) -> Vec<Output> {
                 scale_milli: d.scale_milli.max(1),
                 refresh_mhz: d.refresh_mhz,
                 primary: d.primary,
+                compositor_primary: d.compositor_primary,
                 connector: None,
                 edid: None,
             }
@@ -138,6 +139,7 @@ pub(crate) fn stand_in() -> Vec<Output> {
         scale_milli: 1000,
         refresh_mhz: 60_000,
         primary: true,
+        compositor_primary: false,
         connector: None,
         edid: None,
     }]
@@ -421,7 +423,9 @@ pub(crate) fn geometry_event(ui: &mut Desktop, e: &platform::video::WindowEvent,
         // Names can carry a monitor's serial (wlroots' descriptions): left out.
         E::Displays(list) => crate::window_trace::trace_window!(
             "compositor displays {:?}",
-            list.iter().map(|d| (d.id, d.x, d.y, d.w, d.h, d.pixels, d.refresh_mhz, d.primary)).collect::<Vec<_>>()
+            list.iter()
+                .map(|d| (d.id, d.x, d.y, d.w, d.h, d.pixels, d.refresh_mhz, d.primary, d.compositor_primary))
+                .collect::<Vec<_>>()
         ),
         E::Size(..) | E::Display(..) | E::State(..) | E::Focus(..) => {
             crate::window_trace::trace_window!("compositor {e:?}")

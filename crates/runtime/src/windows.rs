@@ -2831,6 +2831,7 @@ mod geometry_tests {
             scale_milli: scale,
             refresh_mhz: 60_000,
             primary,
+            compositor_primary: false,
             connector: None,
             edid: None,
         };
@@ -2912,6 +2913,7 @@ mod geometry_tests {
             scale_milli: scale,
             refresh_mhz: 60_000,
             primary,
+            compositor_primary: false,
         };
         let list = vec![info(1, 0, 1920, 1080, 2000, true), info(2, 1920, 1920, 1080, 1000, false)];
         let events = vec![WindowEvent::Displays(list), WindowEvent::Display(hwnd, 2, 1000)];

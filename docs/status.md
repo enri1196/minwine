@@ -167,6 +167,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   through `targets run`'s `compositor = host`, `state-from` and
   `--package`; the Vulkan handle maps hash with a multiply-rotate hasher
   (D826).
+  On KDE Plasma the primary monitor is the one KDE names primary, read
+  from KWin's output order (`kde_output_order_v1`), wherever it sits; the
+  other monitors are placed around it (D947).
 
 ## Implemented
 

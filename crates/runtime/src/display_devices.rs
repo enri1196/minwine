@@ -386,6 +386,7 @@ mod tests {
             scale_milli: 1000,
             refresh_mhz: 60_000,
             primary: false,
+            compositor_primary: false,
             connector: None,
             edid: None,
         }

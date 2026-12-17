@@ -6025,8 +6025,9 @@ Two diagnostics, off unless minwine's host environment sets them.
   window (style, rectangle, `SWP_*` flags, visibility, show state,
   compositor fullscreen, monitor, and what is sent to the compositor),
   the display settings changes asked, and what the compositor reports
-  (the outputs' positions, sizes, pixels, refresh and primary flag, a
-  window's size, output, state and focus). Output names are not written:
+  (the outputs' positions, sizes, pixels, refresh, SDL's primary flag and
+  the compositor's from KDE's output order (D947), a window's size,
+  output, state and focus). Output names are not written:
   a compositor's description can carry a monitor's serial number. It
   changes nothing the guest sees.
 - `MINWINE_OUTPUT_CONNECTORS=<output>=<connector>,...` matches an output

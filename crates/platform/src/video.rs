@@ -328,7 +328,8 @@ fn words(b: &[u8]) -> Vec<u64> {
 
 /// The display list as bytes: per display, 13 little-endian 32-bit
 /// values (id, x, y, w, h, usable x, y, w, h, pixel w, h, scale, refresh),
-/// primary as one byte, the name's length as one byte and its UTF-8.
+/// one byte of flags (bit 0 SDL's primary, bit 1 the compositor's, D947),
+/// the name's length as one byte and its UTF-8.
 pub fn encode_displays(list: &[DisplayInfo]) -> Vec<u8> {
     let mut b = Vec::new();
     for d in list {
@@ -350,7 +351,7 @@ pub fn encode_displays(list: &[DisplayInfo]) -> Vec<u8> {
         ] {
             b.extend_from_slice(&v.to_le_bytes());
         }
-        b.push(u8::from(d.primary));
+        b.push(u8::from(d.primary) | u8::from(d.compositor_primary) << 1);
         let name = &d.name.as_bytes()[..d.name.len().min(200)];
         b.push(name.len() as u8);
         b.extend_from_slice(name);
@@ -378,7 +379,8 @@ pub fn decode_displays(mut b: &[u8]) -> Vec<DisplayInfo> {
             pixels: (v(9), v(10)),
             scale_milli: v(11) as u32,
             refresh_mhz: v(12) as u32,
-            primary: b[52] != 0,
+            primary: b[52] & 1 != 0,
+            compositor_primary: b[52] & 2 != 0,
         });
         b = &b[54 + n..];
     }
@@ -530,6 +532,31 @@ mod tests {
         assert_eq!(decode_wsi(&encode_wsi(&w)[..40]), None, "short");
         assert_eq!(Command::WsiRelease { id: 9, destroy: true }.window(), Some(9));
         assert_eq!(Command::WaylandDisplay.window(), None);
+    }
+
+    /// The display list round trips, with both primary flags (D947).
+    #[test]
+    fn display_lists_round_trip() {
+        let d = |id: u32, name: &str, x: i32, primary: bool, compositor_primary: bool| DisplayInfo {
+            id,
+            name: name.into(),
+            x,
+            y: 0,
+            w: 2560,
+            h: 1440,
+            usable: [x, 0, 2560, 1400],
+            pixels: (2560, 1440),
+            scale_milli: 1000,
+            refresh_mhz: 59_951,
+            primary,
+            compositor_primary,
+        };
+        let list =
+            vec![d(3, "Gigabyte GBT274E", 2160, false, true), d(4, "Dell", 0, true, false), d(5, "", 9, true, true)];
+        let b = encode_displays(&list);
+        assert_eq!(decode_displays(&b), list);
+        assert_eq!(b[52], 2, "the compositor's primary is bit 1");
+        assert_eq!(decode_displays(&b[..b.len() - 1]), list[..2], "a short record ends the list");
     }
 
     #[test]

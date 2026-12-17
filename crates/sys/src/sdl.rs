@@ -124,6 +124,7 @@ mod tests {
 
 pub mod audio;
 mod gamepad;
+mod output_order;
 pub use gamepad::{JoystickInfo, JoystickState, MAPPINGS, PadEvent, PadInfo, PadPower, PadState, RUMBLE_MS, TestStep};
 
 static OWNER_TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -895,10 +896,21 @@ impl Owner {
                 scale_milli: (f64::from(density) * 1000.0).round() as u32,
                 refresh_mhz: (f64::from(refresh) * 1000.0).round() as u32,
                 primary: id == primary,
+                compositor_primary: false,
             });
         }
         // SAFETY: the array SDL allocated above.
         unsafe { sdl3_sys::stdinc::SDL_free(list.cast()) };
+        // The primary KWin announces (D947), read on this owner thread.
+        let display = self.wayland_display().unwrap_or(0) as *mut std::ffi::c_void;
+        if let Some(a) = output_order::query(display)
+            && let Some(p) = a.order.first()
+        {
+            let shown: Vec<(&str, i32, i32)> = out.iter().map(|d| (d.name.as_str(), d.x, d.y)).collect();
+            if let Some(i) = output_order::primary_index(&shown, &a.outputs, p) {
+                out[i].compositor_primary = true;
+            }
+        }
         Ok(out)
     }
 
@@ -1579,4 +1591,7 @@ pub struct DisplayInfo {
     pub scale_milli: u32,
     pub refresh_mhz: u32,
     pub primary: bool,
+    /// The compositor announces this output as the user's primary (KDE's
+    /// `kde_output_order_v1`, D947); SDL's `primary` is only its guess.
+    pub compositor_primary: bool,
 }

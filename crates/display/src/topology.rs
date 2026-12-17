@@ -40,7 +40,11 @@ pub struct Output {
     pub scale_milli: u32,
     /// The refresh rate in millihertz (0 when unknown).
     pub refresh_mhz: u32,
+    /// SDL's primary flag: a guess on Wayland.
     pub primary: bool,
+    /// The compositor announces the output as the user's primary (KDE's
+    /// output order, D947).
+    pub compositor_primary: bool,
     /// The connector the host's DRM device names it by (`DP-1`), when the
     /// output could be matched to one (D825).
     pub connector: Option<String>,
@@ -275,12 +279,15 @@ impl Topology {
             }
         }
         // Primary first, then by position. Windows' primary monitor holds
-        // the virtual screen's origin (Learn, "The Virtual Screen"); Wayland
-        // has no primary, so the output at the compositor's logical origin is
-        // it (D824), else the one SDL calls primary, else the first.
+        // the virtual screen's origin (Learn, "The Virtual Screen"); the
+        // rectangles are placed around it. The primary is the one the
+        // compositor announces (KDE, D947), else the output at the
+        // compositor's logical origin (D824), else the one SDL calls
+        // primary, else the first.
         let primary = next
             .iter()
-            .position(|m| (m.output.logical.left, m.output.logical.top) == (0, 0))
+            .position(|m| m.output.compositor_primary)
+            .or_else(|| next.iter().position(|m| (m.output.logical.left, m.output.logical.top) == (0, 0)))
             .or_else(|| next.iter().position(|m| m.output.primary))
             .unwrap_or(0);
         if !next.is_empty() {
@@ -558,6 +565,7 @@ mod tests {
             scale_milli: scale,
             refresh_mhz: 60_000,
             primary,
+            compositor_primary: false,
             connector: None,
             edid: None,
         }
@@ -590,6 +598,25 @@ mod tests {
         // A window on the primary's rectangle is on the primary.
         let r = Rect::sized(0, 0, 3840, 2160);
         assert_eq!(t.from_rect(View::Physical, &r, DEFAULTTONULL), Some(p.handle));
+    }
+
+    /// The tester's KDE desktop (D947): a portrait 2160x3840 output at the
+    /// origin and KDE's primary, a 2560x1440 one, to its right and 1020
+    /// lower. The primary moves to (0, 0) and the portrait one to its left.
+    #[test]
+    fn the_compositor_s_primary_holds_the_origin() {
+        let mut t = Topology::default();
+        let portrait = out(1, "Dell (HDMI-A-1)", 0, 0, 2160, 3840, 1000, true);
+        let landscape =
+            Output { compositor_primary: true, ..out(2, "Gigabyte GBT274E", 2160, 1020, 2560, 1440, 1000, false) };
+        t.update(&[portrait, landscape]);
+        let p = t.primary().unwrap();
+        assert_eq!(p.output.key, 2);
+        assert_eq!(t.monitors()[0].handle, p.handle);
+        assert_eq!(t.rects(View::Physical), [Rect::new(0, 0, 2560, 1440), Rect::new(-2160, -1020, 0, 2820)]);
+        assert_eq!(t.virtual_screen(View::Physical), Rect::new(-2160, -1020, 2560, 2820));
+        assert_eq!(t.from_point(View::Physical, 0, 0, DEFAULTTONULL), Some(p.handle));
+        assert_eq!(t.from_point(View::Physical, -1, 0, DEFAULTTONULL), Some(t.monitors()[1].handle));
     }
 
     /// With an EDID, the native size and the usual sizes are listed at
