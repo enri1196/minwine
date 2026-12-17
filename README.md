@@ -137,6 +137,10 @@ install script with their `CustomActionData` (D934, D935).
 minwine's own `icacls.exe` shows and edits files' ACLs with Windows' texts
 and exit codes, over new advapi32 account-name, SID-string and
 descriptor-string functions (D951).
+A program's own raw `syscall` instructions run ntdll's exports through
+Linux Syscall User Dispatch (Linux 5.11), numbered as the PlayStation PC
+SDK's packer numbers them, so both SDK installers of God of War Ragnarök
+complete under `msiexec /quiet` (D953).
 The
 Steam bridge carries Steam Cloud (ISteamRemoteStorage), lobbies, the
 server browser and the old peer-to-peer networking interface, which

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-936 entries: 925 active, 11 superseded.
+937 entries: 926 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -961,5 +961,6 @@ is in `claude.md`, section "Decisions".
 | D950 | When KWin's output order gives no primary, the primary monitor is XWayland's RandR primary (amends D824, D947) | active | M11 | — | — | [D950-when-kwin-s-output-order-gives-no-primary-the-primary-monitor-is-xwayland-s-randr-primary-amends-d824-d947.md](D950-when-kwin-s-output-order-gives-no-primary-the-primary-monitor-is-xwayland-s-randr-primary-amends-d824-d947.md) |
 | D951 | M11: icacls.exe, account names, SID strings, descriptor strings and file integrity labels (amends D793, D844) | active | M11 | — | — | [D951-m11-icacls-exe-account-names-sid-strings-descriptor-strings-and-file-integrity-labels.md](D951-m11-icacls-exe-account-names-sid-strings-descriptor-strings-and-file-integrity-labels.md) |
 | D952 | kernel32 loads at process start, after ntdll | active | M11 | — | — | [D952-m11-kernel32-loads-at-process-start-after-ntdll.md](D952-m11-kernel32-loads-at-process-start-after-ntdll.md) |
+| D953 | Raw `syscall` instructions reach ntdll through Syscall User Dispatch | active | M11 | — | — | [D953-m11-raw-syscall-instructions-through-syscall-user-dispatch.md](D953-m11-raw-syscall-instructions-through-syscall-user-dispatch.md) |
 
 <!-- index:end -->

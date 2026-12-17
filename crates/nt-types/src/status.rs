@@ -47,6 +47,8 @@ impl NtStatus {
     pub const NOT_MAPPED_VIEW: Self = Self(0xC000_0019);
     pub const UNABLE_TO_FREE_VM: Self = Self(0xC000_001A);
     pub const UNABLE_TO_DELETE_SECTION: Self = Self(0xC000_001B);
+    /// A system call number past the service table (a raw `syscall`, D953).
+    pub const INVALID_SYSTEM_SERVICE: Self = Self(0xC000_001C);
     pub const ILLEGAL_INSTRUCTION: Self = Self(0xC000_001D);
     pub const ACCESS_DENIED: Self = Self(0xC000_0022);
     pub const BUFFER_TOO_SMALL: Self = Self(0xC000_0023);
@@ -285,6 +287,7 @@ impl NtStatus {
             0xC000_0019 => "STATUS_NOT_MAPPED_VIEW",
             0xC000_001A => "STATUS_UNABLE_TO_FREE_VM",
             0xC000_001B => "STATUS_UNABLE_TO_DELETE_SECTION",
+            0xC000_001C => "STATUS_INVALID_SYSTEM_SERVICE",
             0xC000_001D => "STATUS_ILLEGAL_INSTRUCTION",
             0xC000_0022 => "STATUS_ACCESS_DENIED",
             0xC000_0023 => "STATUS_BUFFER_TOO_SMALL",

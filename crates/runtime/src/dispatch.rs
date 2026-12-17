@@ -40,7 +40,7 @@ use crate::clock::{Clock, TimeBase};
 use crate::modules::{self, DLL_PROCESS_ATTACH, DLL_PROCESS_DETACH, DllPath, InitStep, ModuleEnv, Modules, Search};
 use crate::threads::{self, LoaderLock, ProcessEnd, ThreadTable};
 use crate::vm::{Host, MemType, Protect, Vm};
-use crate::{RunError, local};
+use crate::{RAW_SYSCALLS_VAR, RunError, local};
 
 /// Explicit Win64 scalar call frame; full integer/pointer return.
 pub trait GuestCaller: Send + Sync {
@@ -141,6 +141,9 @@ pub struct Runtime<H: Host> {
     /// `ntdll!minwine_call_init_routine`, minwine's private export that
     /// calls a `DllMain(DLL_THREAD_ATTACH)` under a frame of NULL (D687).
     pub(crate) init_routine: AtomicU64,
+    /// `ntdll!minwine_raw_syscall`, where a guest's raw `syscall` resumes
+    /// (D953); 0 when ntdll has none or [`RAW_SYSCALLS_VAR`] turns it off.
+    pub(crate) raw_syscall_entry: AtomicU64,
     /// The exe's `SizeOfStackReserve`, for threads that ask for no size.
     pub(crate) default_stack: AtomicU64,
     /// The exe's `SizeOfStackCommit` (D805).
@@ -314,6 +317,7 @@ impl<H: Host> Runtime<H> {
             exception_dispatcher: AtomicU64::new(0),
             context_restore: AtomicU64::new(0),
             init_routine: AtomicU64::new(0),
+            raw_syscall_entry: AtomicU64::new(0),
             default_stack: AtomicU64::new(0),
             default_commit: AtomicU64::new(0),
             clock: Mutex::new(None),
@@ -712,8 +716,15 @@ impl<H: Host> Runtime<H> {
             m.load_dll(env, "ntdll.dll", "")?;
             // Windows' process start loads kernel32 (and with it kernelbase)
             // before the exe's imports, so they follow ntdll in the loader
-            // lists whatever the exe imports.
-            m.load_dll(env, "kernel32.dll", "")?;
+            // lists whatever the exe imports (D952). A System32 without
+            // kernel32 (a test's minimal ntdll) is no error here: an exe
+            // that imports it still fails at its own import.
+            match m.load_dll(env, "kernel32.dll", "") {
+                Err(RunError::Load(loader::LoadError::DllNotFound(_))) => {}
+                r => {
+                    r?;
+                }
+            }
             m.load_exe(env, image_path, bytes)
         })
     }
@@ -744,7 +755,8 @@ impl<H: Host> Runtime<H> {
     /// (D805), and where
     /// guest faults resume: `ntdll!KiUserExceptionDispatcher` (D76), and
     /// what `DLL_THREAD_ATTACH` is called through:
-    /// `ntdll!minwine_call_init_routine` (D687).
+    /// `ntdll!minwine_call_init_routine` (D687), and where a raw `syscall`
+    /// resumes: `ntdll!minwine_raw_syscall` (D953).
     pub fn set_thread_start(&self, stack_reserve: u64, stack_commit: u64) -> Option<u64> {
         self.default_stack.store(stack_reserve, Ordering::Relaxed);
         self.default_commit.store(stack_commit, Ordering::Relaxed);
@@ -762,6 +774,11 @@ impl<H: Host> Runtime<H> {
         if let Some(addr) = export("minwine_call_init_routine") {
             self.init_routine.store(addr, Ordering::Relaxed);
         }
+        if let Some(addr) = export("minwine_raw_syscall")
+            && !std::env::var(RAW_SYSCALLS_VAR).is_ok_and(|v| matches!(v.as_str(), "0" | "off"))
+        {
+            self.raw_syscall_entry.store(addr, Ordering::Relaxed);
+        }
         let addr = export("RtlUserThreadStart")?;
         self.thread_start.store(addr, Ordering::Relaxed);
         Some(addr)
@@ -770,11 +787,37 @@ impl<H: Host> Runtime<H> {
     /// Deliver the calling thread's guest faults to the guest (D76), if
     /// ntdll exports `KiUserExceptionDispatcher`; `deallocation_stack` is
     /// the base of its stack, the guard page. Without it, faults stay fatal.
-    pub(crate) fn arm_faults(&self, deallocation_stack: u64) -> Option<sys::signals::Armed> {
+    /// Its raw `syscall` instructions resume in ntdll (D953) when ntdll has
+    /// `minwine_raw_syscall` and the host can dispatch them; otherwise they
+    /// go to Linux, and the first thread that could not logs why.
+    pub(crate) fn arm_faults(
+        &self,
+        deallocation_stack: u64,
+    ) -> (Option<sys::signals::Armed>, Option<sys::signals::RawSyscalls>) {
         // A fatal fault in guest code reports the guest's stack (D843).
         crate::crash::install();
         let dispatcher = self.exception_dispatcher.load(Ordering::Relaxed);
-        (dispatcher != 0).then(|| sys::signals::arm(dispatcher, deallocation_stack, deallocation_stack + PAGE_SIZE))
+        let armed = (dispatcher != 0)
+            .then(|| sys::signals::arm(dispatcher, deallocation_stack, deallocation_stack + PAGE_SIZE));
+        let entry = self.raw_syscall_entry.load(Ordering::Relaxed);
+        let raw = if entry == 0 {
+            None
+        } else {
+            match sys::signals::dispatch_raw_syscalls(entry) {
+                Ok(r) => Some(r),
+                Err(e) => {
+                    static LOGGED: std::sync::Once = std::sync::Once::new();
+                    LOGGED.call_once(|| {
+                        self.log(&format!(
+                            "raw syscall instructions go to Linux: Syscall User Dispatch is unavailable ({e}); \
+                             it needs Linux 5.11 (D953)"
+                        ))
+                    });
+                    None
+                }
+            }
+        };
+        (armed, raw)
     }
 
     /// Process start, after ntdll's own initialization: initialize every

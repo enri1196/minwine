@@ -17,6 +17,7 @@ const EPERM: i32 = 1;
 const EACCES: i32 = 13;
 const ENODEV: i32 = 19;
 const ENOSYS: i32 = 38;
+const EINVAL: i32 = 22;
 
 /// Map an I/O error from a probe to an outcome. `ENOSYS`, `ENOENT` and
 /// `ENODEV` mean the interface is absent; `EPERM` and `EACCES` mean it is
@@ -67,6 +68,19 @@ fn io_uring() -> (Outcome, Vec<(&'static str, bool)>) {
     }
 }
 
+/// Syscall User Dispatch (D953), turned on and off on a thread of its own.
+/// The kernel refuses an unknown `prctl` option with `EINVAL`, so that is
+/// absence here.
+fn syscall_user_dispatch() -> Outcome {
+    match sys::signals::raw_syscall_dispatch_probe() {
+        Ok(()) => Outcome::Available,
+        Err(e) if e.raw_os_error() == Some(EINVAL) => {
+            Outcome::Missing(format!("prctl(PR_SET_SYSCALL_USER_DISPATCH): {e}; Linux 5.11 has it"))
+        }
+        Err(e) => classify(&e, "prctl(PR_SET_SYSCALL_USER_DISPATCH)"),
+    }
+}
+
 /// The Wayland socket for this user: `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY`.
 fn wayland_socket() -> Outcome {
     let display = match std::env::var("WAYLAND_DISPLAY") {
@@ -104,6 +118,7 @@ pub fn gather(requested: ProbeRequest) -> HostFacts {
         socketpair: probe("socketpair", fd::socketpair()),
         scm_rights: probe("SCM_RIGHTS", fd::scm_rights_probe()),
         mmap_fixed_noreplace: probe("MAP_FIXED_NOREPLACE", kernel::mmap_fixed_noreplace_probe()),
+        syscall_user_dispatch: syscall_user_dispatch(),
         wayland_socket: wayland_socket(),
         sdl: sdl_facts(requested),
         requested,

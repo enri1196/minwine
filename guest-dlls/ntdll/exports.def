@@ -6,7 +6,8 @@
 ; directives). minwine_call_init_routine is minwine's private export, no
 ; Windows API: the runtime calls DllMain(DLL_THREAD_ATTACH) through it (D687).
 ; minwine_report_unhandled is another: kernelbase's UnhandledExceptionFilter
-; calls it first, for the MINWINE_EXIT_STACK report (D854).
+; calls it first, for the MINWINE_EXIT_STACK report (D854). minwine_raw_syscall
+; is a third: the runtime resumes a guest's raw `syscall` there (D953).
 LIBRARY ntdll.dll
 EXPORTS
 KiRaiseUserExceptionDispatcher
@@ -504,6 +505,7 @@ _setjmp
 _setjmpex
 longjmp
 minwine_call_init_routine
+minwine_raw_syscall
 minwine_report_unhandled
 ZwAdjustPrivilegesToken = NtAdjustPrivilegesToken
 ZwAssignProcessToJobObject = NtAssignProcessToJobObject

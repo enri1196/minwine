@@ -205,6 +205,10 @@ impl RedistMarker {
     }
 }
 
+/// The system catalog folder every Windows has (D953). It holds no
+/// catalog here; the PlayStation PC SDK's packer opens and lists it.
+const SYSTEM_CATALOGS: &str = "Windows/System32/CatRoot/{F750E6C3-38EE-11D1-85E5-00C04FC295EE}";
+
 /// Where a fixed known folder lives below `drive_c`, for `user` (D326).
 fn fixed_dir(f: Fixed, user: &str) -> Option<String> {
     Some(match f {
@@ -280,7 +284,7 @@ impl Prefix {
         let drive_c = path.join("drive_c");
         fs::create_dir_all(&drive_c)?;
         let system32 = ensure_dir(&drive_c, "Windows/System32")?;
-        for dir in ["Windows/Temp", "ProgramData", "Program Files", "work"] {
+        for dir in ["Windows/Temp", "ProgramData", "Program Files", "work", SYSTEM_CATALOGS] {
             ensure_dir(&drive_c, dir)?;
         }
         ensure_dir(&drive_c, &format!("Users/{user}/AppData/Local/Temp"))?;
@@ -532,6 +536,7 @@ mod tests {
             "ProgramData/Microsoft/Windows/Start Menu/Programs/Startup",
             "Program Files (x86)/Common Files",
             "Windows/Fonts",
+            SYSTEM_CATALOGS,
         ] {
             assert!(c.join(d).is_dir(), "{d}");
         }

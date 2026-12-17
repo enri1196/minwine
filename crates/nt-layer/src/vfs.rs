@@ -164,6 +164,11 @@ pub fn normalize_absolute(name: &str) -> Result<NtPath, NtStatus> {
             }
         }
     }
+    // `\SystemRoot`, the object directory's link to the Windows directory
+    // (D953): `\SystemRoot\system32\...` names `C:\Windows\system32\...`.
+    if lower == r"\systemroot" || lower.starts_with(r"\systemroot\") {
+        return normalize_absolute(&format!(r"\??\C:\Windows{}", &name[r"\SystemRoot".len()..]));
+    }
     if lower == r"\device\null" {
         return Ok(NtPath::NullDevice);
     }
@@ -1162,6 +1167,20 @@ mod tests {
 
     fn file(root: Root, c: &[&str]) -> NtPath {
         NtPath::File { root, components: c.iter().map(|s| s.to_string()).collect(), trailing_separator: false }
+    }
+
+    /// D953: `\SystemRoot` is the Windows directory, in any case.
+    #[test]
+    fn system_root_names_the_windows_directory() {
+        let cat = r"\SYSTEMROOT\system32\CatRoot\{F750E6C3-38EE-11D1-85E5-00C04FC295EE}";
+        assert_eq!(
+            abs(cat),
+            Ok(file(Root::C, &["Windows", "system32", "CatRoot", "{F750E6C3-38EE-11D1-85E5-00C04FC295EE}"]))
+        );
+        assert_eq!(abs(r"\SystemRoot"), Ok(file(Root::C, &["Windows"])));
+        assert_eq!(abs(r"\systemroot\"), abs(r"\??\C:\Windows\"));
+        assert_eq!(abs(r"\SystemRootX\a"), Err(NtStatus::OBJECT_PATH_NOT_FOUND));
+        assert_eq!(abs(r"\SystemRoot\..\a"), Err(NtStatus::OBJECT_NAME_INVALID));
     }
 
     /// D390: every way `open` succeeds returns the metadata of the

@@ -24,6 +24,11 @@
 //!
 //! A thread asked to park (D72) that faults outside a guarded copy parks instead.
 //!
+//! SIGSYS is a guest's raw `syscall` (D953): a thread that ran
+//! [`dispatch_raw_syscalls`] has Syscall User Dispatch on for every address
+//! below the host range, and [`on_sigsys`] resumes it in ntdll's
+//! `minwine_raw_syscall`, writing no guest memory.
+//!
 //! The handler is async-signal-safe: no allocation and no locks; it reads
 //! thread-locals, writes memory, and calls only `write(2)` (through
 //! `rustix`), `_exit(2)`, `tcsetattr(3)` (a console's armed terminal state,
@@ -56,6 +61,7 @@ const SIGBUS: i32 = libc::SIGBUS;
 const BUS_ADRERR: i32 = 2;
 const SIGFPE: i32 = libc::SIGFPE;
 const SIGSEGV: i32 = libc::SIGSEGV;
+const SIGSYS: i32 = libc::SIGSYS;
 
 pub const STATUS_ACCESS_VIOLATION: u32 = 0xC000_0005;
 pub const STATUS_ILLEGAL_INSTRUCTION: u32 = 0xC000_001D;
@@ -295,6 +301,7 @@ pub fn status_for(sig: i32) -> (u32, &'static str) {
         SIGILL => (STATUS_ILLEGAL_INSTRUCTION, "SIGILL"),
         SIGFPE => (STATUS_INTEGER_DIVIDE_BY_ZERO, "SIGFPE"),
         SIGTRAP => (NtStatus::BREAKPOINT.to_raw(), "SIGTRAP"),
+        SIGSYS => (NtStatus::INVALID_SYSTEM_SERVICE.to_raw(), "SIGSYS"),
         _ => (STATUS_ACCESS_VIOLATION, "signal"),
     }
 }
@@ -961,6 +968,145 @@ pub fn install_fault_handlers() -> io::Result<AltStack> {
     }
     COPY_READY.with(|s| s.set(true));
     Ok(alt)
+}
+
+// ------------------------------------------------------------ raw syscalls
+
+/// `prctl(PR_SET_SYSCALL_USER_DISPATCH, mode, offset, length, selector)`
+/// and its modes (`linux/prctl.h`, Linux 5.11), and the `si_code` of the
+/// SIGSYS it raises (`SYS_USER_DISPATCH`). The `libc` crate has them only
+/// for Android.
+const PR_SET_SYSCALL_USER_DISPATCH: i32 = 59;
+const PR_SYS_DISPATCH_OFF: libc::c_ulong = 0;
+const PR_SYS_DISPATCH_ON: libc::c_ulong = 1;
+const SYS_USER_DISPATCH: i32 = 2;
+
+/// The range whose `syscall` instructions always go to Linux: from the end
+/// of the guest range to the top of a 57-bit address space. Every host
+/// mapping lies there (the guest range is claimed below it, D26), so host
+/// code, the C library's signal return included, is never trapped, and
+/// no selector byte has to change at the gate (D953).
+const HOST_SYSCALLS_START: u64 = GUEST_END;
+const HOST_SYSCALLS_LEN: u64 = (1 << 57) - GUEST_END;
+
+/// Where a guest's raw `syscall` resumes: ntdll's `minwine_raw_syscall`
+/// (0: none). One ntdll serves every thread.
+static RAW_SYSCALL_ENTRY: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
+/// The SIGSYS handler's installation, once per process.
+static SIGSYS_HANDLER: std::sync::OnceLock<Result<(), i32>> = std::sync::OnceLock::new();
+
+/// Turn Syscall User Dispatch on or off for the calling thread.
+fn set_syscall_dispatch(on: bool) -> io::Result<()> {
+    let (mode, start, len) = if on {
+        (PR_SYS_DISPATCH_ON, HOST_SYSCALLS_START as libc::c_ulong, HOST_SYSCALLS_LEN as libc::c_ulong)
+    } else {
+        (PR_SYS_DISPATCH_OFF, 0, 0)
+    };
+    // SAFETY: prctl(2) with integer arguments and no selector (NULL): it
+    // changes how the kernel treats this thread's own `syscall`
+    // instructions outside the host range, and reads or writes no memory.
+    let r = unsafe { libc::prctl(PR_SET_SYSCALL_USER_DISPATCH, mode, start, len, 0 as libc::c_ulong) };
+    if r != 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+}
+
+/// Raw `syscall` instructions in guest code on this thread resume in the
+/// guest (D953). Dropping it turns the dispatch off again.
+#[derive(Debug)]
+pub struct RawSyscalls {
+    _not_send: PhantomData<*const ()>,
+}
+
+impl Drop for RawSyscalls {
+    fn drop(&mut self) {
+        let _ = set_syscall_dispatch(false);
+    }
+}
+
+/// Dispatch this thread's raw `syscall` instructions in guest code (D953):
+/// Syscall User Dispatch traps those outside the host range, and the
+/// SIGSYS handler resumes the thread at `entry`, ntdll's
+/// `minwine_raw_syscall`, as the CPU leaves a `syscall`: RCX the address
+/// after the instruction, R11 the flags, RAX and the arguments as they
+/// were. The handler writes no guest memory. Needs the thread's fault
+/// handlers ([`install_fault_handlers`]) and Linux 5.11; an error leaves
+/// raw syscalls going to Linux, as before.
+pub fn dispatch_raw_syscalls(entry: u64) -> io::Result<RawSyscalls> {
+    if !copy_ready() {
+        return Err(io::Error::other("raw syscalls need the thread's fault handlers first"));
+    }
+    if !(GUEST_START..GUEST_END).contains(&entry) {
+        return Err(io::Error::from_raw_os_error(libc::EINVAL));
+    }
+    let installed = SIGSYS_HANDLER.get_or_init(|| {
+        let handler: extern "C" fn(i32, *mut core::ffi::c_void, *mut core::ffi::c_void) = on_sigsys;
+        // SAFETY: all-zero bytes are a valid `struct sigaction`: no
+        // handler, an empty mask, no flags, no restorer.
+        let mut act: libc::sigaction = unsafe { std::mem::zeroed() };
+        act.sa_sigaction = handler as libc::sighandler_t;
+        act.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK;
+        // SAFETY: `act` is a valid `struct sigaction` whose handler is an
+        // async-signal-safe `extern "C"` function with the SA_SIGINFO
+        // signature.
+        let r = unsafe { libc::sigaction(SIGSYS, &act, core::ptr::null_mut()) };
+        if r != 0 { Err(io::Error::last_os_error().raw_os_error().unwrap_or(libc::EINVAL)) } else { Ok(()) }
+    });
+    if let Err(e) = installed {
+        return Err(io::Error::from_raw_os_error(*e));
+    }
+    RAW_SYSCALL_ENTRY.store(entry, core::sync::atomic::Ordering::Release);
+    set_syscall_dispatch(true)?;
+    Ok(RawSyscalls { _not_send: PhantomData })
+}
+
+/// Can this host dispatch raw syscalls (Syscall User Dispatch, Linux
+/// 5.11)? Turned on and off again on a short-lived thread of its own, so
+/// nothing is left behind (D226).
+pub fn raw_syscall_dispatch_probe() -> io::Result<()> {
+    std::thread::spawn(|| set_syscall_dispatch(true).and_then(|()| set_syscall_dispatch(false)))
+        .join()
+        .map_err(|_| io::Error::other("the probe thread panicked"))?
+}
+
+/// The SIGSYS handler (D953). A guest's raw `syscall` (Syscall User
+/// Dispatch's `si_code`, RIP in the guest range, a thread that runs guest
+/// code) resumes at ntdll's entry with RCX and R11 set as the CPU sets them
+/// for a `syscall`; the kernel has put the number back in RAX. Anything
+/// else ends the process, as a fault in host code does. Async-signal-safe:
+/// it reads an atomic and the signal frame and writes the frame's
+/// registers only.
+extern "C" fn on_sigsys(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ffi::c_void) {
+    // SAFETY: `info` is the kernel's 128-byte `siginfo_t` for this signal
+    // (SA_SIGINFO), readable and written before the handler ran; copied out.
+    let si_code = unsafe { info.cast::<libc::siginfo_t>().read_unaligned() }.si_code;
+    let uc = uc.cast::<libc::ucontext_t>();
+    // SAFETY: `uc` is the kernel's `ucontext_t` for this signal; the
+    // projection stays inside its `uc_mcontext` and forms no reference.
+    let gregs: *mut [libc::greg_t; reg::COUNT] = unsafe { &raw mut (*uc).uc_mcontext.gregs };
+    // SAFETY: the kernel wrote the general registers before the handler ran.
+    let g = unsafe { gregs.read_unaligned() }.map(|r| r as u64);
+    let set = |r: usize, v: u64| {
+        // SAFETY: `gregs` is the kernel's register array in the
+        // `ucontext_t`, which `sigreturn` restores; `r < COUNT`.
+        unsafe { gregs.cast::<u64>().wrapping_add(r).write_unaligned(v) }
+    };
+    let rip = g[reg::RIP];
+    let entry = RAW_SYSCALL_ENTRY.load(core::sync::atomic::Ordering::Acquire);
+    let reason: &[u8] = if si_code != SYS_USER_DISPATCH {
+        b"not a raw syscall"
+    } else if entry == 0 {
+        b"raw syscall with no entry"
+    } else if crate::park::in_host() || !(GUEST_START..GUEST_END).contains(&rip) {
+        b"raw syscall in host code"
+    } else {
+        b""
+    };
+    if !reason.is_empty() {
+        fatal(sig, status_for(sig).0, rip, rip, reason, None);
+    }
+    set(reg::RCX, rip);
+    set(reg::R11, g[reg::EFL]);
+    set(reg::RIP, entry);
 }
 
 /// The eventfd `SIGWINCH` signals (-1: none).

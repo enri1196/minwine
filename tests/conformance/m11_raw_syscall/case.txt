@@ -1,0 +1,14 @@
+# M11, D953, self-checking (tests/guest-progs/m11_raw_syscall.c): raw
+# `syscall` instructions from a stub of the program's own, numbered the way
+# the PlayStation PC SDK's packed runtime.dll numbers them (ntdll's Zw*
+# exports in address order, observed under minwine: D953,
+# docs/m11-evidence/raw-syscall/runtime-dll-trace.txt). ZwOpenFile,
+# ZwQueryDirectoryFile (the result an ntdll call gives), ZwClose, and a
+# number past the table answering STATUS_INVALID_SYSTEM_SERVICE. No
+# golden: Wine numbers raw syscalls its own way, and minwine's numbers are
+# not Windows'.
+exe = m11_raw_syscall.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

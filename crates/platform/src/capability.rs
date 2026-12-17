@@ -175,6 +175,10 @@ pub struct HostFacts {
     pub scm_rights: Outcome,
     /// `MAP_FIXED_NOREPLACE` refuses to replace a live mapping (R11).
     pub mmap_fixed_noreplace: Outcome,
+    /// Syscall User Dispatch (Linux 5.11), which raw `syscall` instructions
+    /// in guest code need to reach ntdll (D953). Optional: without it they
+    /// go to Linux.
+    pub syscall_user_dispatch: Outcome,
     pub wayland_socket: Outcome,
     pub sdl: SdlFacts,
     pub requested: ProbeRequest,
@@ -196,6 +200,9 @@ pub mod id {
     pub const SOCKETPAIR: &str = "socketpair.seqpacket";
     pub const SCM_RIGHTS: &str = "socketpair.scm_rights";
     pub const MMAP_FIXED_NOREPLACE: &str = "mmap.fixed_noreplace";
+    /// Syscall User Dispatch: a guest's raw `syscall` resumes in ntdll
+    /// (D953). Optional; no profile requires it.
+    pub const SYSCALL_USER_DISPATCH: &str = "syscall.user_dispatch";
     pub const WAYLAND_SOCKET: &str = "wayland.socket";
     pub const SDL_VERSION: &str = "sdl.version";
     pub const SDL_VIDEO_WAYLAND: &str = "sdl.video.wayland";
@@ -412,6 +419,12 @@ pub fn evaluate(facts: &HostFacts) -> Report {
     checks.push(from_probe(id::SOCKETPAIR, Layer::KernelAbi, &facts.socketpair));
     checks.push(from_probe(id::SCM_RIGHTS, Layer::KernelAbi, &facts.scm_rights));
     checks.push(from_probe(id::MMAP_FIXED_NOREPLACE, Layer::KernelAbi, &facts.mmap_fixed_noreplace));
+    checks.push(check(
+        id::SYSCALL_USER_DISPATCH,
+        Layer::KernelAbi,
+        Requirement::Optional,
+        facts.syscall_user_dispatch.clone(),
+    ));
     checks.push(check(id::WAYLAND_SOCKET, Layer::Compositor, Requirement::Required, facts.wayland_socket.clone()));
 
     let version_outcome = if facts.sdl.version == PINNED_SDL {
@@ -477,6 +490,7 @@ pub(crate) fn healthy_facts() -> HostFacts {
         pidfd_child: Outcome::Available,
         scm_rights: Outcome::Available,
         mmap_fixed_noreplace: Outcome::Available,
+        syscall_user_dispatch: Outcome::Available,
         wayland_socket: Outcome::Available,
         sdl: SdlFacts {
             version: PINNED_SDL.into(),
@@ -679,6 +693,26 @@ mod tests {
                 p.name
             );
         }
+    }
+
+    #[test]
+    fn no_syscall_user_dispatch_is_reported_but_needed_by_no_profile() {
+        // D953: raw syscalls then go to Linux, as before; the host is still
+        // supported.
+        let mut f = healthy_facts();
+        f.syscall_user_dispatch = Outcome::Missing("prctl(PR_SET_SYSCALL_USER_DISPATCH): Invalid argument".into());
+        let r = evaluate(&f);
+        let check = r.check(id::SYSCALL_USER_DISPATCH).expect("the probe has a check");
+        assert_eq!(check.requirement, Requirement::Optional);
+        assert_eq!(check.outcome.label(), "missing");
+        for p in PROFILES {
+            assert!(
+                profile(&r, p.name).missing.iter().all(|m| !m.starts_with(id::SYSCALL_USER_DISPATCH)),
+                "{}",
+                p.name
+            );
+        }
+        assert!(r.linux_core_supported());
     }
 
     #[test]

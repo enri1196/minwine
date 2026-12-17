@@ -466,6 +466,40 @@ total   136
 ntdll stubs build it on the guest stack and pass its address in RCX to the
 gate entry.
 
+## Raw `syscall` instructions (M11, D953)
+
+Guest code may issue its own `syscall` instructions. These numbers are not
+the table above, and they are not Windows':
+
+- **Number.** Number `n` names the `n`-th `Zw*` export of minwine's ntdll,
+  counted from 0 in address (RVA) order. Forwarders are skipped, and two
+  names at one address keep a number each. The numbers can change with any
+  ntdll build. A program derives them from the ntdll it runs with, as the
+  PlayStation PC SDK's packer does (D953). Windows' per-build numbers and
+  ntdll stub prologues (`mov r10, rcx; mov eax, imm32`) are not provided.
+- **Arguments** are Windows': R10, RDX, R8, R9, then the caller's stack from
+  `[RSP + 0x28]` at the `syscall` (the stub's return address at `[RSP]`).
+  At most 16 arguments are passed. The NTSTATUS comes back in RAX at the
+  instruction after the `syscall`. RCX and R11 are clobbered, as Windows'
+  `syscall` clobbers them, and the other registers are preserved under the
+  Win64 convention.
+- **Unknown numbers** return `STATUS_INVALID_SYSTEM_SERVICE` (0xC000001C).
+  ntdll logs each such number once.
+- **Mechanism.** Each guest thread runs with Linux Syscall User Dispatch on.
+  The allowed region is `[0x4000_0000_0000, 1 << 57)`, the host range above
+  the guest range, and there is no selector byte. A `syscall` in the guest
+  range raises `SIGSYS`. `sys`'s handler sets RCX to the resume address,
+  R11 to RFLAGS and RIP to ntdll's private export `minwine_raw_syscall`
+  (RAX already holds the number), and writes no guest memory.
+  `minwine_raw_syscall` pushes RCX as a return address, keeps an RBP frame
+  with unwind data, calls the export and returns to the resume address. A
+  `SIGSYS` outside these conditions terminates the process with
+  `STATUS_INVALID_SYSTEM_SERVICE`.
+- **Host.** This needs Linux 5.11 (`minwine doctor`:
+  `syscall.user_dispatch`, optional). Without it, or with the host variable
+  `MINWINE_RAW_SYSCALLS=0` (or `off`), raw `syscall` instructions go to
+  Linux as before.
+
 ## Fixed addresses
 
 | what | address | notes |
@@ -1118,6 +1152,9 @@ same paths. Current-directory storage retains its existing 260-unit bound;
 module full names must fit the existing LDR slot rather than being truncated.
 Native object names use `\Device\HarddiskVolume1` for C: and
 `\Device\HarddiskVolume2` for Z:, with both spellings accepted by the resolver.
+`\SystemRoot` names `\??\C:\Windows`, in any case (D953). Every prefix has the
+empty system catalog folder
+`C:\Windows\System32\CatRoot\{F750E6C3-38EE-11D1-85E5-00C04FC295EE}` (D953).
 Volume data stays synthetic. Final-path formatting uses the logical drive;
 physical symlink target canonicalization remains unsupported. No syscall
 numbers, structure offsets or status-fd framing change.

@@ -23,7 +23,9 @@
 //! - M9 Task 41: UI languages ([`uilang`]: the settings, the TEB's
 //!   language lists and the `Nt*UILanguage*` calls handled in ntdll) and
 //!   delay-load resolution ([`delayload`]).
-//! - M11: the DLL directory of `SetDllDirectory` ([`dlldir`], D908).
+//! - M11: the DLL directory of `SetDllDirectory` ([`dlldir`], D908), and
+//!   raw `syscall` instructions, which the runtime resumes in [`rawsys`]
+//!   (D953).
 //! - The process initialization: the runtime calls this DLL's entry point
 //!   with `DLL_PROCESS_ATTACH` before every other DLL's (D46), which
 //!   creates the process heap, the PEB lock and the TLS bitmaps.
@@ -54,6 +56,7 @@ pub mod path;
 pub mod pool;
 pub mod process;
 mod ptr;
+pub mod rawsys;
 pub mod resource;
 pub mod slist;
 pub mod strings;

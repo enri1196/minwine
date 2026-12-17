@@ -479,3 +479,136 @@ fn arming_is_per_thread_and_undone_on_drop() {
     assert_eq!(DISPATCHER.with(Cell::get), 0);
     assert_eq!(GUARD.with(Cell::get), (0, 0));
 }
+
+// ------------------------------------------------------------ raw syscalls (D953)
+
+mod raw_syscalls {
+    use super::*;
+    use crate::entry::{GuestReturn, enter_guest};
+    use crate::mm::{Prot, map_fixed_noreplace, protect, unmap};
+
+    /// The entry every test dispatches to (one process-wide entry): it
+    /// returns `(RCX - CODE) << 32 | (EAX + R10D)` to the address in RCX,
+    /// so a test sees where the thread was resumed from, the number and
+    /// the first argument. It touches no memory, the stack included.
+    const ENTRY: u64 = 0x2400_0000_0000;
+    const ENTRY_CODE: [u8; 25] = [
+        0x48, 0x89, 0xCA, // mov rdx, rcx
+        0x49, 0xBB, 0, 0, 0, 0, 0x00, 0x24, 0, 0, // mov r11, CODE (0x2400_0010_0000)
+        0x4C, 0x29, 0xDA, // sub rdx, r11
+        0x48, 0xC1, 0xE2, 0x20, // shl rdx, 32
+        0x44, 0x01, 0xD0, // add eax, r10d
+        0x48, 0x09, // or rax, rdx (the ModRM follows)
+    ];
+    const CODE: u64 = 0x2400_0010_0000;
+    const STACK: u64 = 0x2400_0020_0000;
+
+    fn entry_code() -> Vec<u8> {
+        let mut c = ENTRY_CODE.to_vec();
+        c[5..13].copy_from_slice(&CODE.to_le_bytes());
+        c.extend([0xD0, 0xFF, 0xE1]); // (or rax, rdx) jmp rcx
+        c
+    }
+
+    /// `mov eax, nr; mov r10d, 0x77; syscall; ret`: the `syscall` ends at
+    /// offset 13. With `bad_stack`, RSP is 0x10 at the `syscall` (kept in
+    /// R9 and put back after it).
+    fn caller(nr: u32, bad_stack: bool) -> Vec<u8> {
+        let mut c = Vec::new();
+        if bad_stack {
+            c.extend([0x49, 0x89, 0xE1]); // mov r9, rsp
+            c.extend([0x48, 0xC7, 0xC4, 0x10, 0, 0, 0]); // mov rsp, 0x10
+        }
+        c.push(0xB8); // mov eax, nr
+        c.extend(nr.to_le_bytes());
+        c.extend([0x41, 0xBA, 0x77, 0, 0, 0]); // mov r10d, 0x77
+        c.extend([0x0F, 0x05]); // syscall
+        if bad_stack {
+            c.extend([0x4C, 0x89, 0xCC]); // mov rsp, r9
+        }
+        c.push(0xC3); // ret
+        c
+    }
+
+    fn map(at: u64, code: &[u8]) {
+        map_fixed_noreplace(at, 0x1000, Prot::RW).unwrap();
+        crate::guest_copy::GuestAccess::new().unwrap().write(at, code).unwrap();
+        protect(at, 0x1000, Prot::RX).unwrap();
+    }
+
+    /// Run `caller(nr, bad_stack)` on a fresh thread, with raw syscalls
+    /// dispatched to [`ENTRY`] or not. The tests take turns: the pages are
+    /// fixed.
+    fn run(nr: u32, bad_stack: bool, dispatch: bool) -> GuestReturn {
+        static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
+        crate::mm::tests::claim();
+        let _alt = install_fault_handlers().unwrap();
+        map(ENTRY, &entry_code());
+        let at = CODE + if bad_stack { 0x1_0000 } else { 0 };
+        map(at, &caller(nr, bad_stack));
+        map_fixed_noreplace(STACK, 0x1_0000, Prot::RW).unwrap();
+        let r = std::thread::spawn(move || {
+            let _alt = install_fault_handlers().unwrap();
+            let _raw = dispatch.then(|| dispatch_raw_syscalls(ENTRY).unwrap());
+            // Host code's own system calls still reach Linux.
+            assert_eq!(rustix::process::getpid().as_raw_nonzero().get() as u32, std::process::id());
+            enter_guest(at, STACK + 0x1_0000, [0; 3]).unwrap()
+        })
+        .join()
+        .unwrap();
+        for a in [ENTRY, at] {
+            unmap(a, 0x1000).unwrap();
+        }
+        unmap(STACK, 0x1_0000).unwrap();
+        r
+    }
+
+    #[test]
+    fn a_raw_syscall_resumes_at_the_entry_as_the_cpu_leaves_a_syscall() {
+        // Resumed from offset 13, the instruction after the `syscall`, with
+        // the number in EAX and R10 untouched.
+        assert_eq!(run(0x52, false, true), GuestReturn::Returned(13 << 32 | (0x52 + 0x77)));
+        // Any number: the entry decides what it means.
+        assert_eq!(run(0x1234, false, true), GuestReturn::Returned(13 << 32 | (0x1234 + 0x77)));
+    }
+
+    #[test]
+    fn a_bad_stack_pointer_reaches_the_entry_untouched() {
+        // The handler reads and writes no guest memory: RSP 0x10 at the
+        // `syscall` neither faults in the handler nor crashes the host.
+        assert_eq!(run(0x0F, true, true), GuestReturn::Returned((0x1_0000 + 23) << 32 | (0x0F + 0x77)));
+    }
+
+    #[test]
+    fn without_dispatch_a_raw_syscall_goes_to_linux() {
+        // getpid (39) as Linux runs it: what minwine did before D953.
+        assert_eq!(run(39, false, false), GuestReturn::Returned(u64::from(std::process::id())));
+    }
+
+    #[test]
+    fn dispatch_needs_fault_handlers_and_a_guest_entry() {
+        std::thread::spawn(|| {
+            assert!(dispatch_raw_syscalls(ENTRY).is_err(), "no alternate stack on this thread");
+            let _alt = install_fault_handlers().unwrap();
+            assert!(dispatch_raw_syscalls(GUEST_END).is_err(), "an entry outside the guest range");
+        })
+        .join()
+        .unwrap();
+    }
+
+    #[test]
+    fn the_probe_leaves_dispatch_off() {
+        raw_syscall_dispatch_probe().unwrap();
+        // This thread never had it on: a raw getpid still reaches Linux.
+        assert_eq!(rustix::process::getpid().as_raw_nonzero().get() as u32, std::process::id());
+    }
+
+    #[test]
+    fn a_sigsys_is_invalid_system_service() {
+        assert_eq!(status_for(SIGSYS), (0xC000_001C, "SIGSYS"));
+        // The host range covers every host mapping above the guest range.
+        assert_eq!(HOST_SYSCALLS_START, GUEST_END);
+        assert_eq!(HOST_SYSCALLS_START + HOST_SYSCALLS_LEN, 1 << 57);
+    }
+}

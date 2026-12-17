@@ -357,6 +357,11 @@ fn live_kuser_shared_data(time: clock::TimeBase, processors: u32) -> Result<cloc
 /// gateway, as before D421.
 pub const FAST_SYNC_VAR: &str = "MINWINE_FAST_SYNC";
 
+/// The host variable that turns the dispatch of raw `syscall`
+/// instructions off (D953): `MINWINE_RAW_SYSCALLS=0` (or `off`). They then
+/// go to Linux, as before D953.
+pub const RAW_SYSCALLS_VAR: &str = "MINWINE_RAW_SYSCALLS";
+
 /// Map the fast-sync arena over its reserved range and give it to the NT
 /// layer (D421), unless [`FAST_SYNC_VAR`] turns it off.
 fn live_fast_sync(rt: &Arc<Runtime<LinuxHost>>) -> Result<(), RunError> {

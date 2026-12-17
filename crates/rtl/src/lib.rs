@@ -37,7 +37,8 @@
 //! - [`atom`], the naming rules of atom tables (D862);
 //! - [`acl`], absolute security descriptors and ACLs edited in place
 //!   (D880);
-//! - [`volume`], the volume GUID paths of the C: and Z: drives (D882).
+//! - [`volume`], the volume GUID paths of the C: and Z: drives (D882);
+//! - [`rawsys`], the numbers of raw `syscall` instructions (D953).
 
 #![no_std]
 
@@ -63,6 +64,7 @@ pub mod number;
 pub mod path;
 pub mod privilege;
 pub mod profile;
+pub mod rawsys;
 pub mod sddl;
 pub mod secdesc;
 pub mod sid;

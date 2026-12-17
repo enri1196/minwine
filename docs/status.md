@@ -1445,6 +1445,19 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   runtime's `SetWritePermissions` returns 0. Self-checking case `m11_icacls`;
   `cargo test -p acl-text` replays 271 of the run's cases. `/l` does nothing;
   children with their own descriptor are not updated (D844).
+- Raw `syscall` instructions (M11, D953): each guest thread runs with
+  Linux Syscall User Dispatch on (Linux 5.11, `minwine doctor`'s optional
+  `syscall.user_dispatch`). The allowed region is the host range, so there
+  is no selector byte. A guest `syscall` resumes in ntdll's private
+  `minwine_raw_syscall`, which runs the `Zw*` export the number names, by
+  address order of ntdll's `Zw*` exports as the PlayStation PC SDK's packer
+  numbers them. Unknown numbers return `STATUS_INVALID_SYSTEM_SERVICE`.
+  `\SystemRoot` resolves to `C:\Windows`, and every prefix has the empty
+  system catalog folder `System32\CatRoot\{F750E6C3-...}`. The SDK's
+  `CreateAntiTamperCatcache` returns 0, and both SDK MSIs install.
+  Self-checking case `m11_raw_syscall`. `MINWINE_RAW_SYSCALLS=0` turns
+  dispatch off. Windows' own service numbers and stub-prologue parsing are
+  not provided.
 - `GetFileVersionInfo*` of a bare file name (M11, D902) searches as
   LoadLibrary does: the application directory, System32, the Windows
   directory, the current directory, then `PATH` (the application directory
