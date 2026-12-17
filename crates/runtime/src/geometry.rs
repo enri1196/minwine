@@ -472,6 +472,14 @@ pub(crate) fn geometry_event(ui: &mut Desktop, e: &platform::video::WindowEvent,
         }
         E::Size(h, lw, lh, pw, ph) => {
             let Ok(w) = ui.windows.get_mut(*h) else { return };
+            // While fullscreen, the compositor's configure sets the actual
+            // surface logical size (used for pointer mapping and MouseRect),
+            // without resizing the Windows window record.
+            if w.geo.fullscreen {
+                w.geo.asked = (*lw, *lh);
+                w.geo.answered_size((*lw, *lh));
+                return;
+            }
             // After a show, sizes up to the one asked again are stale.
             if w.geo.settling > 0 {
                 w.geo.settling = if w.geo.asked == (*lw, *lh) { 0 } else { w.geo.settling - 1 };
@@ -491,7 +499,7 @@ pub(crate) fn geometry_event(ui: &mut Desktop, e: &platform::video::WindowEvent,
                     return;
                 }
             }
-            if w.geo.fullscreen || w.geo.state == ShowState::Minimized || !w.visible {
+            if w.geo.state == ShowState::Minimized || !w.visible {
                 return;
             }
             w.geo.asked = (*lw, *lh);
@@ -509,12 +517,17 @@ pub(crate) fn geometry_event(ui: &mut Desktop, e: &platform::video::WindowEvent,
         E::Display(h, key, _scale) => {
             let Some(reported) = ui.display.topology.by_key(*key).cloned() else { return };
             let Ok(w) = ui.windows.get_mut(*h) else { return };
-            // The first output reported is the compositor's placement, and
-            // a fullscreen window stays on the monitor it covers (the
-            // compositor was asked to show it there): neither is a move by
+            // An unmapped window has no compositor placement yet: do not
+            // consume `placed` or move the record before the window is shown.
+            if !w.visible {
+                return;
+            }
+            // Reports while settling right after a show, the first output
+            // reported after showing or leaving fullscreen, and any report
+            // while fullscreen are the compositor's placement, not a move by
             // the program or the user, so the window stays on its record's
             // monitor (D824).
-            let first = !std::mem::replace(&mut w.geo.placed, true);
+            let first = if w.geo.settling > 0 { true } else { !std::mem::replace(&mut w.geo.placed, true) };
             let keep = first || w.geo.fullscreen;
             let m = if keep {
                 let view = window_view(&ui.display, w);
@@ -1543,23 +1556,39 @@ impl<H: Host> Runtime<H> {
         }
         let mut a = a;
         if a[8] & pos::FROM_COMPOSITOR != 0 {
-            // The compositor's report may be stale by now: take its size as
-            // it is (D341), and drop the work when the client already has it.
-            let Some((lw, lh, pw, ph, _)) = self.native_place(hwnd) else { return Ok(0) };
-            let mut ui = lock(&self.windows);
-            let w = ui.windows.get_mut(hwnd)?;
-            if w.geo.state == ShowState::Minimized || w.geo.fullscreen {
-                return Ok(0);
+            if flags & SWP_NOSIZE != 0 {
+                // Stale compositor move (`private::GEOMETRY`): drop if the
+                // window is hidden, minimized, fullscreen, or already on its
+                // monitor (for example, the program moved or fullscreened it
+                // before this notify ran).
+                let ui = lock(&self.windows);
+                let w = ui.windows.get(hwnd)?;
+                if !w.visible || w.geo.state == ShowState::Minimized || w.geo.fullscreen {
+                    return Ok(0);
+                }
+                let view = window_view(&ui.display, w);
+                if ui.display.topology.from_rect(view, &w.geo.rect, topology::DEFAULTTONULL) == Some(w.geo.monitor) {
+                    return Ok(0);
+                }
+            } else {
+                // The compositor's report may be stale by now: take its size as
+                // it is (D341), and drop the work when the client already has it.
+                let Some((lw, lh, pw, ph, _)) = self.native_place(hwnd) else { return Ok(0) };
+                let mut ui = lock(&self.windows);
+                let w = ui.windows.get_mut(hwnd)?;
+                if w.geo.state == ShowState::Minimized || w.geo.fullscreen {
+                    return Ok(0);
+                }
+                let (cw, ch) = client_from_compositor(&ui.display, ui.windows.get(hwnd)?, lw, lh, pw, ph);
+                let w = ui.windows.get_mut(hwnd)?;
+                w.geo.asked = (lw, lh);
+                if (cw, ch) == (w.geo.client.width(), w.geo.client.height()) && a[6] as u32 & SWP_NOMOVE != 0 {
+                    return Ok(0);
+                }
+                let r = w.geo.rect;
+                a[4] = (cw + r.width() - w.geo.client.width()) as i64 as u64;
+                a[5] = (ch + r.height() - w.geo.client.height()) as i64 as u64;
             }
-            let (cw, ch) = client_from_compositor(&ui.display, ui.windows.get(hwnd)?, lw, lh, pw, ph);
-            let w = ui.windows.get_mut(hwnd)?;
-            w.geo.asked = (lw, lh);
-            if (cw, ch) == (w.geo.client.width(), w.geo.client.height()) && a[6] as u32 & SWP_NOMOVE != 0 {
-                return Ok(0);
-            }
-            let r = w.geo.rect;
-            a[4] = (cw + r.width() - w.geo.client.width()) as i64 as u64;
-            a[5] = (ch + r.height() - w.geo.client.height()) as i64 as u64;
         }
         let tid = self.caller_tid();
         let mut ui = lock(&self.windows);
@@ -1870,9 +1899,51 @@ impl<H: Host> Runtime<H> {
             if !w.visible && w.geo.state == ShowState::Minimized {
                 f |= SWP_NOCLIENTSIZE;
             }
-            // The SDL window follows (unless the compositor said so).
+            // Fullscreen (D342): a borderless visible window covering a
+            // monitor. The monitor is the one whose rectangle it covers, as
+            // MonitorFromWindow finds it on Windows, not the output the
+            // compositor first showed it on (D824): the compositor is asked
+            // for fullscreen on that output.
             let tid = w.owner.tid;
+            let view = window_view(display, w);
+            let covered = display
+                .topology
+                .monitors()
+                .iter()
+                .map(|m| m.handle)
+                .find(|&h| display.topology.rect_of(h, view).is_some_and(|(m, _)| m == nr));
+            let borderless = w.style & (WS_CAPTION | WS_THICKFRAME) == 0;
+            let fs = w.parent == 0 && w.visible && covered.is_some() && borderless && w.geo.state == ShowState::Normal;
+            let fs_monitor = if fs { covered.unwrap_or(0) } else { 0 };
+            // Keep monitor and monitor_dpi in step when the program places a
+            // top-level window on another monitor (or enters fullscreen on
+            // one) so logical_request below uses the destination monitor's
+            // scale rather than a stale scale from another output.
+            if w.parent == 0 && w.geo.state != ShowState::Minimized && (fs || !p.from_compositor) {
+                let target_mon = if fs {
+                    Some(fs_monitor)
+                } else if nr != p.old_rect {
+                    display.topology.from_rect(view, &nr, topology::DEFAULTTONEAREST)
+                } else {
+                    None
+                };
+                if let Some(mon) = target_mon
+                    && mon != 0
+                    && mon != w.geo.monitor
+                {
+                    w.geo.monitor = mon;
+                    if let Some(m) = display.topology.get(mon) {
+                        w.geo.monitor_dpi = m.dpi;
+                        w.geo.dpi_queued = 0;
+                    }
+                } else if fs && let Some(m) = display.topology.get(fs_monitor) {
+                    w.geo.monitor_dpi = m.dpi;
+                    w.geo.dpi_queued = 0;
+                }
+            }
+            // The SDL window follows (unless the compositor said so).
             let (lw, lh, _) = logical_request(display, w);
+            let was_fs = w.geo.fullscreen;
             if !p.from_compositor {
                 if let Some(s) = p.state {
                     let n = match s {
@@ -1887,36 +1958,33 @@ impl<H: Host> Runtime<H> {
                     }
                     w.geo.ask_state(n);
                 }
-                if w.geo.state != ShowState::Minimized && resized && w.geo.asked != (lw, lh) {
+                if !fs && w.geo.state != ShowState::Minimized && resized && w.geo.asked != (lw, lh) {
                     native.size = Some((lw, lh));
                     w.geo.ask_size((lw, lh));
                 }
             } else if w.geo.state != ShowState::Minimized {
                 w.geo.asked = (lw, lh);
             }
-            // Fullscreen (D342): a borderless visible window covering a
-            // monitor. The monitor is the one whose rectangle it covers, as
-            // MonitorFromWindow finds it on Windows, not the output the
-            // compositor first showed it on (D824): the compositor is asked
-            // for fullscreen on that output.
-            let view = window_view(display, w);
-            let covered = display
-                .topology
-                .monitors()
-                .iter()
-                .map(|m| m.handle)
-                .find(|&h| display.topology.rect_of(h, view).is_some_and(|(m, _)| m == nr));
-            let borderless = w.style & (WS_CAPTION | WS_THICKFRAME) == 0;
-            let fs = w.parent == 0 && w.visible && covered.is_some() && borderless && w.geo.state == ShowState::Normal;
-            let fs_monitor = if fs { covered.unwrap_or(0) } else { 0 };
-            if fs != w.geo.fullscreen || fs_monitor != w.geo.fullscreen_monitor {
+            if fs != was_fs || fs_monitor != w.geo.fullscreen_monitor {
                 w.geo.fullscreen = fs;
                 w.geo.fullscreen_monitor = fs_monitor;
                 native.fullscreen = Some(fs);
                 native.fullscreen_display = display.topology.get(fs_monitor).map(|m| m.output.key);
-                if !fs && w.geo.state != ShowState::Minimized {
-                    native.size = Some((lw, lh));
-                    w.geo.ask_size((lw, lh));
+                if fs {
+                    // The compositor sizes a fullscreen surface to the
+                    // output's logical size; do not also send Video::Resize.
+                    w.geo.asked = (lw, lh);
+                } else {
+                    // Leaving fullscreen: the compositor restores the toplevel
+                    // to its pre-fullscreen output; treat that report as
+                    // placement, not a user drag.
+                    if was_fs {
+                        w.geo.placed = false;
+                    }
+                    if w.geo.state != ShowState::Minimized {
+                        native.size = Some((lw, lh));
+                        w.geo.ask_size((lw, lh));
+                    }
                 }
             }
             // Decorations (D824): the compositor's title bar stands for a
@@ -1936,8 +2004,9 @@ impl<H: Host> Runtime<H> {
             if erase {
                 bits |= pos::ERASE;
             }
-            // A shown window is asked its size again (it maps at its first).
-            if native.show == Some(true) && w.geo.state != ShowState::Minimized && native.size.is_none() {
+            // A shown window is asked its size again (it maps at its first),
+            // unless it is entering fullscreen (the compositor sizes it).
+            if native.show == Some(true) && !fs && w.geo.state != ShowState::Minimized && native.size.is_none() {
                 native.size = Some(w.geo.asked);
             }
             let (nw, nh) = w.geo.native_size();
@@ -2571,8 +2640,11 @@ impl<H: Host> Runtime<H> {
                 return Ok(0);
             }
             let r = w.geo.rect;
-            let s =
-                Rect::sized(r.left, r.top, dpi::scale(r.width(), old, new_dpi), dpi::scale(r.height(), old, new_dpi));
+            let s = if w.geo.fullscreen {
+                display.topology.rect_of(mon, window_view(display, w)).map_or(r, |(mr, _)| mr)
+            } else {
+                Rect::sized(r.left, r.top, dpi::scale(r.width(), old, new_dpi), dpi::scale(r.height(), old, new_dpi))
+            };
             let v2 = w.geo.context.is_some_and(|c| c.awareness == Awareness::PerMonitorV2);
             w.geo.monitor_dpi = new_dpi;
             (s, new_dpi, v2)

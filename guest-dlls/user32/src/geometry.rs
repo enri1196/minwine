@@ -887,15 +887,14 @@ pub(crate) fn serve_private(hwnd: u64, message: u32, wp: u64, lp: u64) -> u64 {
     match message {
         private::GEOMETRY => {
             let flags = SWP_NOZORDER | SWP_NOACTIVATE | 0x1;
-            u64::from(set_window_pos(hwnd, 0, lo(wp), hi(wp), 0, 0, flags, 0))
+            u64::from(set_window_pos(hwnd, 0, lo(wp), hi(wp), 0, 0, flags, pos::FROM_COMPOSITOR))
         }
         private::SIZE => {
             let flags = SWP_NOZORDER | SWP_NOACTIVATE | 0x2;
             u64::from(set_window_pos(hwnd, 0, lo(wp), hi(wp), lo(lp), hi(lp), flags, pos::FROM_COMPOSITOR))
         }
         private::DPI_CHANGED => {
-            let mut rect = Rect::default();
-            let at = GuestPtr::of(&mut rect);
+            let at = ptr::dpi_rect_slot();
             let mut r = DpiChange::default();
             let (ok, _) = call_e(op::DPI_CHANGE, &[hwnd, at.addr(), ptr::addr_of(&mut r)]);
             if ok == 0 {
