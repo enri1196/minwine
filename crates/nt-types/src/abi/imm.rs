@@ -11,7 +11,7 @@ use super::gdi::LogFontW;
 use super::user::{Point, Rect};
 
 crate::abi_struct! {
-    #[layout(size = 28, no_padding, plain)]
+    #[layout(size = 28, x86 = 0x1C, no_padding, plain)]
     /// `COMPOSITIONFORM` (`imm.h`). Before: nt-layer `imm.rs`
     /// `COMPFORM_SIZE` (28), runtime `imm.rs` `area` (style 0, the point at
     /// 4 and 8, the rectangle from 12) and user32 `keyboard.rs` `ime_caret`
@@ -19,9 +19,9 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CompositionForm {
-        pub style: u32 = 0,
-        pub current_pos: Point = 4,
-        pub area: Rect = 12,
+        pub style: u32 = 0 | 0x0,
+        pub current_pos: Point = 4 | 0x4,
+        pub area: Rect = 12 | 0xC,
     }
 }
 

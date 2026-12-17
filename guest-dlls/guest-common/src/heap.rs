@@ -587,17 +587,17 @@ macro_rules! co_task_mem {
             const NAME: &'static str = "CoTaskBlock";
             const ZEROED: u32 = 1;
             fn allocate(flags: u32, len: u64) -> u64 {
-                let b = ($alloc)(len);
+                let b = ($alloc)(len as _);
                 if b != 0 && flags & Self::ZEROED != 0 {
                     $crate::ptr::fill(b, len, 0);
                 }
                 b
             }
             fn reallocate(block: u64, _flags: u32, len: u64) -> u64 {
-                ($realloc)(block, len)
+                ($realloc)(block as _, len as _)
             }
             fn free(block: u64) {
-                let _ = $free(block);
+                let _ = $free(block as _);
             }
         }
 
@@ -776,11 +776,12 @@ macro_rules! virtual_memory {
             fn allocate(process: u64, base: u64, size: u64, kind: u32, protect: u32) -> u32 {
                 // On i686 the pointer-sized arguments are 32-bit (D1109); `base`
                 // and `size` name `u64` slots, whose low halves 32-bit code's
-                // `PVOID` and `SIZE_T` are.
-                $alloc(nt_types::narrow(process), nt_types::narrow(base), 0, nt_types::narrow(size), kind, protect)
+                // `PVOID` and `SIZE_T` are. `as _` fits both an import's
+                // wrapper (`u64` slots) and ntdll's own stubs (`Ptr`, D1115).
+                $alloc(process as _, base as _, 0, size as _, kind, protect)
             }
             fn free(process: u64, base: u64, size: u64, kind: u32) -> u32 {
-                $free(nt_types::narrow(process), nt_types::narrow(base), nt_types::narrow(size), kind)
+                $free(process as _, base as _, size as _, kind)
             }
         }
 

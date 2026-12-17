@@ -17,6 +17,7 @@ use core::mem::{offset_of, size_of};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 use nt_types::abi::{self, Msg, NmHdr, NmTtDispInfoA, NmTtDispInfoW, Point, TtGetTitle, TtHitTestInfoW, TtToolInfoW};
+use nt_types::{Ptr, SPtr};
 
 /// "tooltips_class32".
 pub(crate) const CLASS: [u16; 17] = [116, 111, 111, 108, 116, 105, 112, 115, 95, 99, 108, 97, 115, 115, 51, 50, 0];
@@ -207,7 +208,7 @@ fn colour(v: u64, default: i32) -> u32 {
 
 /// Register the class (Learn: tooltips have CS_DBLCLKS and CS_SAVEBITS).
 pub(crate) fn register() -> bool {
-    let p = proc as extern "system" fn(u64, u32, u64, u64) -> u64;
+    let p = proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
     ctl::register_class(&CLASS, 0x808, p as usize as u64, 32512, 0)
 }
 
@@ -235,7 +236,7 @@ fn named(b: Block, ti: Ti) -> Option<usize> {
     if !valid(ti) {
         return None;
     }
-    find(b, field!(ti, TtToolInfoW.hwnd).read(), field!(ti, TtToolInfoW.id).read())
+    find(b, nt_types::wide_s(field!(ti, TtToolInfoW.hwnd).read()), nt_types::wide(field!(ti, TtToolInfoW.id).read()))
 }
 
 /// A tool's text from a TOOLINFO's lpszText: a callback, a resource id of
@@ -243,7 +244,11 @@ fn named(b: Block, ti: Ti) -> Option<usize> {
 fn text_of(ti: Ti, ansi: bool) -> u64 {
     let s = field!(ti, TtToolInfoW.text).read();
     let hinst = field!(ti, TtToolInfoW.hinst).read();
-    if s == TEXT_CALLBACK || (s <= 0xFFFF && hinst != 0) { s } else { ctl::dup(s, ansi) }
+    if s == nt_types::narrow(TEXT_CALLBACK) || (s <= 0xFFFF && hinst != 0) {
+        nt_types::wide(s)
+    } else {
+        ctl::dup(nt_types::wide(s), ansi)
+    }
 }
 
 fn free_tool_text(t: At) {
@@ -264,13 +269,19 @@ fn tool_window(t: At) -> u64 {
 }
 
 /// TTF_SUBCLASS: the tool's window relays its mouse messages.
-extern "system" fn relay_proc(h: u64, m: u32, wp: u64, lp: u64, _id: u64, tip: u64) -> u64 {
+extern "system" fn relay_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr, _id: Ptr, tip: Ptr) -> u64 {
+    let h = nt_types::wide_s(h);
+    let wp = nt_types::wide(wp);
+    let lp = nt_types::wide_s(lp);
+    let _id = nt_types::wide(_id);
+    let tip = nt_types::wide(tip);
     ctl::relay(tip, h, m, wp, lp);
-    subclass::DefSubclassProc(h, m, wp, lp)
+    subclass::DefSubclassProc(nt_types::narrow(h), m, nt_types::narrow(wp), nt_types::narrow(lp))
 }
 
 fn relay_fn() -> u64 {
-    let f = relay_proc as extern "system" fn(u64, u32, u64, u64, u64, u64) -> u64;
+    let f = relay_proc
+        as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr, nt_types::Ptr, nt_types::Ptr) -> u64;
     f as usize as u64
 }
 
@@ -283,13 +294,13 @@ fn add_tool(h: u64, b: Block, ti: Ti, ansi: bool) -> u64 {
     let Some(at) = t.insert(i) else { return 0 };
     // The TOOLINFO's fields as far as its size goes: lParam only from V2.
     field!(at, Tool.flags).write(field!(ti, TtToolInfoW.flags).read());
-    field!(at, Tool.hwnd).write(field!(ti, TtToolInfoW.hwnd).read());
-    field!(at, Tool.id).write(field!(ti, TtToolInfoW.id).read());
+    field!(at, Tool.hwnd).write(nt_types::wide_s(field!(ti, TtToolInfoW.hwnd).read()));
+    field!(at, Tool.id).write(nt_types::wide(field!(ti, TtToolInfoW.id).read()));
     field!(at, Tool.rect).write(field!(ti, TtToolInfoW.rect).read());
-    field!(at, Tool.hinst).write(field!(ti, TtToolInfoW.hinst).read());
+    field!(at, Tool.hinst).write(nt_types::wide(field!(ti, TtToolInfoW.hinst).read()));
     field!(at, Tool.text).write(text_of(ti, ansi));
     if has_lparam(ti) {
-        field!(at, Tool.lparam).write(field!(ti, TtToolInfoW.lparam).read());
+        field!(at, Tool.lparam).write(nt_types::wide(field!(ti, TtToolInfoW.lparam).read()));
     }
     // The tool's window says which notifications it reads (NF_QUERY).
     let owner = field!(at, Tool.hwnd).read();
@@ -303,7 +314,12 @@ fn add_tool(h: u64, b: Block, ti: Ti, ansi: bool) -> u64 {
     if flags & tt::TTF_SUBCLASS != 0 {
         let w = tool_window(at);
         if w != 0 {
-            subclass::SetWindowSubclass(w, relay_fn(), h, h);
+            subclass::SetWindowSubclass(
+                nt_types::narrow(w),
+                nt_types::narrow(relay_fn()),
+                nt_types::narrow(h),
+                nt_types::narrow(h),
+            );
         }
     }
     1
@@ -335,7 +351,7 @@ fn del_tool(h: u64, b: Block, i: usize) {
             field!(at, Tool.flags).read() & tt::TTF_SUBCLASS != 0 && tool_window(at) == w
         });
         if !more {
-            subclass::RemoveWindowSubclass(w, relay_fn(), h);
+            subclass::RemoveWindowSubclass(nt_types::narrow(w), nt_types::narrow(relay_fn()), nt_types::narrow(h));
         }
     }
 }
@@ -346,19 +362,19 @@ fn del_tool(h: u64, b: Block, i: usize) {
 fn fill_info(b: Block, i: usize, ti: Ti, ansi: bool) {
     let at = tools(b).at(i);
     field!(ti, TtToolInfoW.flags).write(field!(at, Tool.flags).read() & !T_ANSI);
-    field!(ti, TtToolInfoW.hwnd).write(field!(at, Tool.hwnd).read());
-    field!(ti, TtToolInfoW.id).write(field!(at, Tool.id).read());
+    field!(ti, TtToolInfoW.hwnd).write(nt_types::narrow(field!(at, Tool.hwnd).read()));
+    field!(ti, TtToolInfoW.id).write(nt_types::narrow(field!(at, Tool.id).read()));
     field!(ti, TtToolInfoW.rect).write(field!(at, Tool.rect).read());
-    field!(ti, TtToolInfoW.hinst).write(field!(at, Tool.hinst).read());
+    field!(ti, TtToolInfoW.hinst).write(nt_types::narrow(field!(at, Tool.hinst).read()));
     let s = field!(at, Tool.text).read();
     let dst = field!(ti, TtToolInfoW.text).read();
     if s == TEXT_CALLBACK || (s <= 0xFFFF && field!(at, Tool.hinst).read() != 0) {
-        field!(ti, TtToolInfoW.text).write(s);
-    } else if dst != 0 && dst != TEXT_CALLBACK {
-        ctl::put(dst, 80, s, ansi);
+        field!(ti, TtToolInfoW.text).write(nt_types::narrow(s));
+    } else if dst != 0 && dst != nt_types::narrow(TEXT_CALLBACK) {
+        ctl::put(nt_types::wide(dst), 80, s, ansi);
     }
     if has_lparam(ti) {
-        field!(ti, TtToolInfoW.lparam).write(field!(at, Tool.lparam).read());
+        field!(ti, TtToolInfoW.lparam).write(nt_types::narrow(field!(at, Tool.lparam).read()));
     }
 }
 
@@ -400,19 +416,19 @@ fn fetch_text(h: u64, b: Block, i: usize) -> u64 {
     let w = GuestPtr::of(&mut nm);
     let a = w.cast::<NmTtDispInfoA>();
     let hdr = field!(w, NmTtDispInfoW.hdr);
-    field!(hdr, NmHdr.hwnd_from).write(h);
-    field!(hdr, NmHdr.id_from).write(field!(at, Tool.id).read());
+    field!(hdr, NmHdr.hwnd_from).write(nt_types::narrow(h));
+    field!(hdr, NmHdr.id_from).write(nt_types::narrow(field!(at, Tool.id).read()));
     field!(hdr, NmHdr.code).write((if ansi { TTN_GETDISPINFOA } else { TTN_GETDISPINFOW }) as u32);
     let buf = if ansi { field!(a, NmTtDispInfoA.sz_text).addr() } else { field!(w, NmTtDispInfoW.sz_text).addr() };
     let text = field!(w, NmTtDispInfoW.text);
-    text.write(buf);
+    text.write(nt_types::narrow(buf));
     let (inst, flags, lparam) = if ansi {
         (field!(a, NmTtDispInfoA.hinst), field!(a, NmTtDispInfoA.flags), field!(a, NmTtDispInfoA.lparam))
     } else {
         (field!(w, NmTtDispInfoW.hinst), field!(w, NmTtDispInfoW.flags), field!(w, NmTtDispInfoW.lparam))
     };
     flags.write(field!(at, Tool.flags).read() & !T_ANSI);
-    lparam.write(field!(at, Tool.lparam).read());
+    lparam.write(nt_types::narrow(field!(at, Tool.lparam).read()));
     let owner = field!(at, Tool.hwnd).read();
     if owner != 0 {
         im::SendMessageW(owner, WM_NOTIFY, field!(at, Tool.id).read(), w.addr());
@@ -422,11 +438,11 @@ fn fetch_text(h: u64, b: Block, i: usize) -> u64 {
     let out = if text == 0 {
         ctl::dup(buf, ansi)
     } else if text <= 0xFFFF && inst != 0 {
-        load_string(inst, text)
-    } else if text == TEXT_CALLBACK {
+        load_string(nt_types::wide(inst), nt_types::wide(text))
+    } else if text == nt_types::narrow(TEXT_CALLBACK) {
         0
     } else {
-        ctl::dup(text, ansi)
+        ctl::dup(nt_types::wide(text), ansi)
     };
     if flags.read() & tt::TTF_DI_SETITEM != 0 && out != 0 {
         // The tools are read again after the window's answer.
@@ -491,7 +507,8 @@ fn notify_tool(h: u64, b: Block, i: usize, code: i32) -> u64 {
     }
     let id = field!(at, Tool.id).read();
     // A zeroed NMHDR, as before: its tail padding is the named `_pad0`.
-    let mut nm = NmHdr { hwnd_from: h, id_from: id, code: code as u32, ..NmHdr::default() };
+    let mut nm =
+        NmHdr { hwnd_from: nt_types::narrow(h), id_from: nt_types::narrow(id), code: code as u32, ..NmHdr::default() };
     im::SendMessageW(owner, WM_NOTIFY, id, GuestPtr::of(&mut nm).addr())
 }
 
@@ -575,8 +592,8 @@ fn relay_event(h: u64, b: Block, msg: GuestPtr<Msg>) {
     let (w, m, lp) = (field!(msg, Msg.hwnd).read(), field!(msg, Msg.message).read(), field!(msg, Msg.l_param).read());
     match m {
         WM_MOUSEMOVE => {
-            let (x, y) = ctl::point(lp);
-            let found = tool_at(b, w, x, y).map(|i| i as u64 + 1).unwrap_or(0);
+            let (x, y) = ctl::point(nt_types::wide(lp));
+            let found = tool_at(b, nt_types::wide(w), x, y).map(|i| i as u64 + 1).unwrap_or(0);
             if found == get!(b, cur) {
                 return;
             }
@@ -678,7 +695,10 @@ fn track(h: u64, b: Block, on: bool, ti: Ti) {
     show(h, b, i, true);
 }
 
-extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
+extern "system" fn proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
+    let h = nt_types::wide_s(h);
+    let wp = nt_types::wide(wp);
+    let lp = nt_types::wide_s(lp);
     let b = block(h);
     match m {
         WM_NCCREATE => {
@@ -780,10 +800,10 @@ extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
                 field!(at, Tool.flags).write(field!(ti, TtToolInfoW.flags).read() | ansi_bit);
                 field!(at, Tool.rect).write(field!(ti, TtToolInfoW.rect).read());
                 free_tool_text(at);
-                field!(at, Tool.hinst).write(field!(ti, TtToolInfoW.hinst).read());
+                field!(at, Tool.hinst).write(nt_types::wide(field!(ti, TtToolInfoW.hinst).read()));
                 field!(at, Tool.text).write(text_of(ti, m == TTM_SETTOOLINFOA));
                 if has_lparam(ti) {
-                    field!(at, Tool.lparam).write(field!(ti, TtToolInfoW.lparam).read());
+                    field!(at, Tool.lparam).write(nt_types::wide(field!(ti, TtToolInfoW.lparam).read()));
                 }
             }
             0
@@ -796,7 +816,7 @@ extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             let pt = field!(hit, TtHitTestInfoW.pt);
             let (w, x, y) =
                 (field!(hit, TtHitTestInfoW.hwnd).read(), field!(pt, Point.x).read(), field!(pt, Point.y).read());
-            match tool_at(b, w, x, y) {
+            match tool_at(b, nt_types::wide(w), x, y) {
                 Some(i) => {
                     let ti = field!(hit, TtHitTestInfoW.ti);
                     if valid(ti) {
@@ -817,10 +837,10 @@ extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
                 let n = if wp == 0 { 80 } else { wp as i32 };
                 if s == TEXT_CALLBACK || s <= 0xFFFF {
                     let t = fetch_text(h, b, i);
-                    ctl::put(dst, n, t, m == TTM_GETTEXTA);
+                    ctl::put(nt_types::wide(dst), n, t, m == TTM_GETTEXTA);
                     ctl::free_text(t);
                 } else {
-                    ctl::put(dst, n, s, m == TTM_GETTEXTA);
+                    ctl::put(nt_types::wide(dst), n, s, m == TTM_GETTEXTA);
                 }
             }
             0
@@ -830,7 +850,7 @@ extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             if let Some(i) = named(b, ti) {
                 let at = tools(b).at(i);
                 free_tool_text(at);
-                field!(at, Tool.hinst).write(field!(ti, TtToolInfoW.hinst).read());
+                field!(at, Tool.hinst).write(nt_types::wide(field!(ti, TtToolInfoW.hinst).read()));
                 field!(at, Tool.text).write(text_of(ti, m == TTM_UPDATETIPTEXTA));
                 if get!(b, shown) != 0 && (get!(b, cur) == i as u64 + 1 || get!(b, track) == i as u64 + 1) {
                     show(h, b, i, get!(b, track) != 0);
@@ -968,7 +988,7 @@ extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
                 let gt = GuestPtr::<TtGetTitle>::new(lp);
                 field!(gt, TtGetTitle.bitmap).write(get!(b, title_icon) as u32);
                 let n = field!(gt, TtGetTitle.cch).read() as i32;
-                ctl::put(field!(gt, TtGetTitle.title).read(), n, get!(b, title), false);
+                ctl::put(nt_types::wide(field!(gt, TtGetTitle.title).read()), n, get!(b, title), false);
             }
             0
         }

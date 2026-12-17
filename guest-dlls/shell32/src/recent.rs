@@ -14,6 +14,7 @@ use shell::text::BACKSLASH;
 
 use crate::imports::{self as k, VirtualRegion};
 use crate::{User, Z, idl, read_wide, resolve, terminated, z};
+use nt_types::Ptr;
 
 const SHARD_PIDL: u32 = 1;
 const SHARD_PATHA: u32 = 2;
@@ -47,7 +48,8 @@ const LABEL_UNITS: usize = 261;
 
 /// `void SHAddToRecentDocs(UINT uFlags, LPCVOID pv)` (D748).
 #[unsafe(no_mangle)]
-pub extern "system" fn SHAddToRecentDocs(flags: u32, pv: u64) {
+pub extern "system" fn SHAddToRecentDocs(flags: u32, pv: Ptr) {
+    let pv = nt_types::wide(pv);
     // The function reports nothing: the caller's last error is kept.
     let saved = k::GetLastError();
     if pv == 0 {
@@ -75,10 +77,12 @@ fn path_of(flags: u32, pv: u64, out: &mut PathBuf) -> bool {
         SHARD_PIDL => idl::path_of(pv, out),
         SHARD_APPIDINFOIDLIST => {
             let pidl = field!(GuestPtr::<ShardAppIdInfo>::new(pv), ShardAppIdInfo.item).read();
-            pidl != 0 && idl::path_of(pidl, out)
+            pidl != 0 && idl::path_of(nt_types::wide(pidl), out)
         }
         SHARD_SHELLITEM => idl::item_path(pv, out),
-        SHARD_APPIDINFO => idl::item_path(field!(GuestPtr::<ShardAppIdInfo>::new(pv), ShardAppIdInfo.item).read(), out),
+        SHARD_APPIDINFO => {
+            idl::item_path(nt_types::wide(field!(GuestPtr::<ShardAppIdInfo>::new(pv), ShardAppIdInfo.item).read()), out)
+        }
         // SHARD_LINK and SHARD_APPIDINFOLINK: "not added to the Recent
         // folder" (Learn); anything else: nothing.
         _ => false,

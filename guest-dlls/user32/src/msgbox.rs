@@ -13,6 +13,7 @@ use core::mem::size_of;
 use guest_common::field;
 use nt_types::abi::{HelpInfo, MsgBoxParamsW, NonClientMetricsW, TextMetricW};
 use nt_types::window::{self as op, gdi_text as t};
+use nt_types::{Ptr, SPtr};
 
 const WM_INITDIALOG: u32 = 0x110;
 const WM_COMMAND: u32 = 0x111;
@@ -142,7 +143,13 @@ fn message_font() -> (u16, [u16; 33]) {
     let mut ncm = NonClientMetricsW { cb_size: size_of::<NonClientMetricsW>() as u32, ..NonClientMetricsW::default() };
     let np = GuestPtr::of(&mut ncm);
     let mut face = [0u16; 33];
-    if crate::geometry::SystemParametersInfoW(0x29, size_of::<NonClientMetricsW>() as u32, np.addr(), 0) != 0 {
+    if crate::geometry::SystemParametersInfoW(
+        0x29,
+        size_of::<NonClientMetricsW>() as u32,
+        nt_types::narrow(np.addr()),
+        0,
+    ) != 0
+    {
         let font = field!(np, NonClientMetricsW.message_font).read();
         let height = font.height;
         face[..32].copy_from_slice(&font.face_name);
@@ -164,7 +171,13 @@ fn icon_of(kind: u32, inst: u64, user: u64) -> u64 {
         0x20 => 32514,
         0x30 => 32515,
         0x40 => 32516,
-        MB_USERICON => return if user != 0 { crate::cursor::LoadIconW(inst, user) } else { 0 },
+        MB_USERICON => {
+            return if user != 0 {
+                crate::cursor::LoadIconW(nt_types::narrow(inst), nt_types::narrow(user))
+            } else {
+                0
+            };
+        }
         _ => return 0,
     };
     crate::cursor::LoadIconW(0, id)
@@ -246,7 +259,7 @@ fn message_box(
     wr.ws(text);
     wr.w(0);
     let mut info = MsgBoxInit { kind, owner, icon, help_id: help, callback };
-    let p = box_proc as extern "system" fn(u64, u32, u64, u64) -> u64;
+    let p = box_proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
     let r = crate::dialog::modal(inst, wr.b.addr(), owner, p as usize as u64, ptr::addr_of(&mut info), false);
     ptr::set_last_error(0);
     r as i32
@@ -256,12 +269,12 @@ fn message_box(
 /// three fifths of the work area), the icon left of it, the buttons
 /// centred below; the box centred on its owner or the work area.
 fn layout(h: u64, b: &MsgBoxInit) {
-    let font = crate::SendMessageW(h, WM_GETFONT, 0, 0);
-    let text = crate::state::GetDlgItem(h, i32::from(TEXT_ID));
+    let font = crate::SendMessageW(nt_types::narrow(h), WM_GETFONT, 0, 0);
+    let text = crate::state::GetDlgItem(nt_types::narrow(h), i32::from(TEXT_ID));
     let mut work = [0i32; 4];
-    crate::geometry::SystemParametersInfoW(0x30, 0, ptr::addr_of(&mut work), 0);
+    crate::geometry::SystemParametersInfoW(0x30, 0, nt_types::narrow(ptr::addr_of(&mut work)), 0);
     let max_w = ((work[2] - work[0]) * 3 / 5).max(200);
-    let hdc = crate::GetDC(h);
+    let hdc = crate::GetDC(nt_types::narrow(h));
     let old = if font != 0 && hdc != 0 { crate::controls::select(hdc, font) } else { 0 };
     let mut r = [0i32, 0, max_w, 0];
     let len = crate::state::default_gettextlength(text, false);
@@ -270,7 +283,13 @@ fn layout(h: u64, b: &MsgBoxInit) {
         crate::state::default_gettext(text, len + 1, tb.addr(), false);
         // DT_CALCRECT | DT_WORDBREAK | DT_EXPANDTABS | DT_NOPREFIX |
         // DT_EDITCONTROL.
-        crate::draw::DrawTextW(hdc, tb.addr(), -1, ptr::addr_of(&mut r), 0x400 | 0x10 | 0x40 | 0x800 | 0x2000);
+        crate::draw::DrawTextW(
+            nt_types::narrow(hdc),
+            nt_types::narrow(tb.addr()),
+            -1,
+            nt_types::narrow(ptr::addr_of(&mut r)),
+            0x400 | 0x10 | 0x40 | 0x800 | 0x2000,
+        );
     }
     let mut tm = TextMetricW::default();
     let tp = GuestPtr::of(&mut tm);
@@ -290,7 +309,7 @@ fn layout(h: u64, b: &MsgBoxInit) {
         crate::controls::select(hdc, old);
     }
     if hdc != 0 {
-        crate::ReleaseDC(h, hdc);
+        crate::ReleaseDC(nt_types::narrow(h), nt_types::narrow(hdc));
     }
     let margin = 12;
     let icon = if b.icon != 0 { 32 } else { 0 };
@@ -311,8 +330,8 @@ fn layout(h: u64, b: &MsgBoxInit) {
         }
     };
     if b.icon != 0 {
-        let ic = crate::state::GetDlgItem(h, i32::from(ICON_ID));
-        crate::SendMessageW(ic, STM_SETICON, b.icon, 0);
+        let ic = crate::state::GetDlgItem(nt_types::narrow(h), i32::from(ICON_ID));
+        crate::SendMessageW(nt_types::narrow(ic), STM_SETICON, nt_types::narrow(b.icon), 0);
         place(ic, margin, margin + (content_h - icon) / 2, icon, icon);
     }
     place(text, text_x, text_y, tw, th);
@@ -325,18 +344,18 @@ fn layout(h: u64, b: &MsgBoxInit) {
         ids[list.len()] = 9;
     }
     for id in &ids[..n] {
-        place(crate::state::GetDlgItem(h, i32::from(*id)), x, row_y, bw, bh);
+        place(crate::state::GetDlgItem(nt_types::narrow(h), i32::from(*id)), x, row_y, bw, bh);
         x += bw + gap;
     }
     // The window around that client, centred.
-    let style = crate::GetWindowLongW(h, -16);
-    let ex = crate::GetWindowLongW(h, -20);
+    let style = crate::GetWindowLongW(nt_types::narrow(h), -16);
+    let ex = crate::GetWindowLongW(nt_types::narrow(h), -20);
     let mut wr = [0i32, 0, client_w, client_h];
-    crate::geometry::AdjustWindowRectEx(ptr::addr_of(&mut wr), style, 0, ex);
+    crate::geometry::AdjustWindowRectEx(nt_types::narrow(ptr::addr_of(&mut wr)), style, 0, ex);
     let (ww, wh) = (wr[2] - wr[0], wr[3] - wr[1]);
     let mut area = work;
-    if b.owner != 0 && crate::state::IsWindowVisible(b.owner) != 0 {
-        crate::geometry::GetWindowRect(b.owner, ptr::addr_of(&mut area));
+    if b.owner != 0 && crate::state::IsWindowVisible(nt_types::narrow(b.owner)) != 0 {
+        crate::geometry::GetWindowRect(nt_types::narrow(b.owner), nt_types::narrow(ptr::addr_of(&mut area)));
     }
     let x = (area[0] + (area[2] - area[0] - ww) / 2).max(work[0]);
     let y = (area[1] + (area[3] - area[1] - wh) / 2).max(work[1]);
@@ -344,7 +363,10 @@ fn layout(h: u64, b: &MsgBoxInit) {
 }
 
 /// The box's dialog procedure.
-pub extern "system" fn box_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
+pub extern "system" fn box_proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
+    let h = nt_types::wide_s(h);
+    let wp = nt_types::wide(wp);
+    let lp = nt_types::wide_s(lp);
     match m {
         WM_INITDIALOG => {
             crate::SetWindowLongPtrW(h, DWLP_USER, lp);
@@ -355,10 +377,10 @@ pub extern "system" fn box_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             let n = list.len() + usize::from(b.kind & MB_HELP != 0);
             let d = (((b.kind & MB_DEFMASK) >> 8) as usize).min(n - 1);
             let id = if d < list.len() { list[d].1 } else { 9 };
-            let btn = crate::state::GetDlgItem(h, i32::from(id));
+            let btn = crate::state::GetDlgItem(nt_types::narrow(h), i32::from(id));
             if btn != 0 {
-                crate::SendMessageW(h, DM_SETDEFID, u64::from(id), 0);
-                crate::SendMessageW(h, WM_NEXTDLGCTL, btn, 1);
+                crate::SendMessageW(nt_types::narrow(h), DM_SETDEFID, nt_types::narrow(u64::from(id)), 0);
+                crate::SendMessageW(nt_types::narrow(h), WM_NEXTDLGCTL, nt_types::narrow(btn), 1);
             }
             if b.kind & MB_ICONMASK != 0 {
                 crate::cursor::MessageBeep(b.kind & MB_ICONMASK);
@@ -380,7 +402,7 @@ pub extern "system" fn box_proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             let list = buttons(b.kind & MB_TYPEMASK);
             if list.iter().any(|(_, i)| *i == id) {
                 let result = if b.kind & MB_TYPEMASK == 0 && id == IDCANCEL { 1 } else { i64::from(id) };
-                crate::dialog::EndDialog(h, result);
+                crate::dialog::EndDialog(nt_types::narrow(h), nt_types::narrow(result as u64));
             }
             1
         }
@@ -403,27 +425,33 @@ fn help(h: u64, b: &MsgBoxInit) {
     let mut hi = HelpInfo {
         cb_size: size_of::<HelpInfo>() as u32,
         context_type: 1,
-        item_handle: h,
-        context_id: b.help_id,
+        item_handle: nt_types::narrow(h),
+        context_id: nt_types::narrow(b.help_id),
         ..HelpInfo::default()
     };
     let hp = GuestPtr::of(&mut hi);
     if b.callback != 0 {
         ptr::call1(b.callback, hp.addr());
     } else if b.owner != 0 {
-        crate::SendMessageW(b.owner, WM_HELP, 0, hp.addr());
+        crate::SendMessageW(nt_types::narrow(b.owner), WM_HELP, 0, nt_types::narrow(hp.addr()));
     }
 }
 
 // ------------------------------------------------------------ exports
 
 #[unsafe(no_mangle)]
-pub extern "system" fn MessageBoxW(owner: u64, text: u64, caption: u64, kind: u32) -> i32 {
+pub extern "system" fn MessageBoxW(owner: SPtr, text: Ptr, caption: Ptr, kind: u32) -> i32 {
+    let owner = nt_types::wide_s(owner);
+    let text = nt_types::wide(text);
+    let caption = nt_types::wide(caption);
     message_box(owner, text, caption, kind, 0, 0, 0, 0)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn MessageBoxExW(owner: u64, text: u64, caption: u64, kind: u32, _lang: u16) -> i32 {
+pub extern "system" fn MessageBoxExW(owner: SPtr, text: Ptr, caption: Ptr, kind: u32, _lang: u16) -> i32 {
+    let owner = nt_types::wide_s(owner);
+    let text = nt_types::wide(text);
+    let caption = nt_types::wide(caption);
     message_box(owner, text, caption, kind, 0, 0, 0, 0)
 }
 
@@ -432,14 +460,20 @@ fn wide(p: u64) -> Option<HeapBlock> {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn MessageBoxA(owner: u64, text: u64, caption: u64, kind: u32) -> i32 {
+pub extern "system" fn MessageBoxA(owner: SPtr, text: Ptr, caption: Ptr, kind: u32) -> i32 {
+    let owner = nt_types::wide_s(owner);
+    let text = nt_types::wide(text);
+    let caption = nt_types::wide(caption);
     let (t, c) = (wide(text), wide(caption));
     message_box(owner, t.as_ref().map_or(0, |b| b.addr()), c.as_ref().map_or(0, |b| b.addr()), kind, 0, 0, 0, 0)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn MessageBoxExA(owner: u64, text: u64, caption: u64, kind: u32, _lang: u16) -> i32 {
-    MessageBoxA(owner, text, caption, kind)
+pub extern "system" fn MessageBoxExA(owner: SPtr, text: Ptr, caption: Ptr, kind: u32, _lang: u16) -> i32 {
+    let owner = nt_types::wide_s(owner);
+    let text = nt_types::wide(text);
+    let caption = nt_types::wide(caption);
+    MessageBoxA(nt_types::narrow(owner), nt_types::narrow(text), nt_types::narrow(caption), kind)
 }
 
 /// MessageBoxIndirect: MSGBOXPARAMS (80 bytes): an MB_USERICON from its
@@ -459,28 +493,39 @@ fn indirect(p: u64, ansi: bool) -> i32 {
     let help = field!(p, MsgBoxParamsW.context_help_id).read();
     let callback = field!(p, MsgBoxParamsW.callback).read();
     if ansi {
-        let (t, c) = (wide(text), wide(caption));
-        let ic = if icon > 0xFFFF { wide(icon) } else { None };
+        let (t, c) = (wide(nt_types::wide(text)), wide(nt_types::wide(caption)));
+        let ic = if icon > 0xFFFF { wide(nt_types::wide(icon)) } else { None };
         return message_box(
-            owner,
+            nt_types::wide(owner),
             t.as_ref().map_or(0, |b| b.addr()),
             c.as_ref().map_or(0, |b| b.addr()),
             kind,
-            inst,
-            ic.as_ref().map_or(icon, |b| b.addr()),
-            help,
-            callback,
+            nt_types::wide(inst),
+            ic.as_ref().map_or(nt_types::wide(icon), |b| b.addr()),
+            nt_types::wide(help),
+            nt_types::wide(callback),
         );
     }
-    message_box(owner, text, caption, kind, inst, icon, help, callback)
+    message_box(
+        nt_types::wide(owner),
+        nt_types::wide(text),
+        nt_types::wide(caption),
+        kind,
+        nt_types::wide(inst),
+        nt_types::wide(icon),
+        nt_types::wide(help),
+        nt_types::wide(callback),
+    )
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn MessageBoxIndirectW(p: u64) -> i32 {
+pub extern "system" fn MessageBoxIndirectW(p: Ptr) -> i32 {
+    let p = nt_types::wide(p);
     indirect(p, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn MessageBoxIndirectA(p: u64) -> i32 {
+pub extern "system" fn MessageBoxIndirectA(p: Ptr) -> i32 {
+    let p = nt_types::wide(p);
     indirect(p, true)
 }

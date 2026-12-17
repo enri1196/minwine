@@ -13,6 +13,7 @@ use crate::base::{self, read_guid, ts, write_guid};
 use crate::f;
 use crate::imports::HeapBlock;
 use crate::ptr::{self, GuestPtr, write_u32, write_u64};
+use nt_types::Ptr;
 
 nt_types::abi_struct! {
     // Before: `eo::VT_CREATE` 0, `VT_INFO` 8, `REFS` 16, `GUID` 24, `SOURCE` 40,
@@ -163,20 +164,29 @@ fn set_string(this: u64, text: Text, s: u64) -> u32 {
     hr::S_OK
 }
 
-extern "system" fn c_set_guid(this: u64, g: u64) -> u32 {
+extern "system" fn c_set_guid(this: Ptr, g: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let g = nt_types::wide(g);
     write_guid(field!(obj_of(this, eo::VT_CREATE), ErrorObject.guid).addr(), &read_guid(g));
     hr::S_OK
 }
-extern "system" fn c_set_source(this: u64, s: u64) -> u32 {
+extern "system" fn c_set_source(this: Ptr, s: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let s = nt_types::wide(s);
     set_string(this, source, s)
 }
-extern "system" fn c_set_description(this: u64, s: u64) -> u32 {
+extern "system" fn c_set_description(this: Ptr, s: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let s = nt_types::wide(s);
     set_string(this, description, s)
 }
-extern "system" fn c_set_helpfile(this: u64, s: u64) -> u32 {
+extern "system" fn c_set_helpfile(this: Ptr, s: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let s = nt_types::wide(s);
     set_string(this, helpfile, s)
 }
-extern "system" fn c_set_context(this: u64, c: u32) -> u32 {
+extern "system" fn c_set_context(this: Ptr, c: u32) -> u32 {
+    let this = nt_types::wide(this);
     field!(obj_of(this, eo::VT_CREATE), ErrorObject.context).write(c);
     hr::S_OK
 }
@@ -189,23 +199,33 @@ fn get_string(this: u64, text: Text, out: u64) -> u32 {
     write_u64(out, bstr_of(text(o).read()));
     hr::S_OK
 }
-extern "system" fn i_get_guid(this: u64, out: u64) -> u32 {
+extern "system" fn i_get_guid(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_INVALIDARG;
     }
     write_guid(out, &read_guid(field!(obj_of(this, eo::VT_INFO), ErrorObject.guid).addr()));
     hr::S_OK
 }
-extern "system" fn i_get_source(this: u64, out: u64) -> u32 {
+extern "system" fn i_get_source(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     get_string(this, source, out)
 }
-extern "system" fn i_get_description(this: u64, out: u64) -> u32 {
+extern "system" fn i_get_description(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     get_string(this, description, out)
 }
-extern "system" fn i_get_helpfile(this: u64, out: u64) -> u32 {
+extern "system" fn i_get_helpfile(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     get_string(this, helpfile, out)
 }
-extern "system" fn i_get_context(this: u64, out: u64) -> u32 {
+extern "system" fn i_get_context(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_INVALIDARG;
     }
@@ -245,7 +265,8 @@ pub fn init() -> bool {
 
 /// `HRESULT CreateErrorInfo(ICreateErrorInfo **pperrinfo)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateErrorInfo(out: u64) -> u32 {
+pub extern "system" fn CreateErrorInfo(out: Ptr) -> u32 {
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_INVALIDARG;
     }
@@ -264,7 +285,8 @@ pub extern "system" fn CreateErrorInfo(out: u64) -> u32 {
 
 /// `HRESULT SetErrorInfo(ULONG dwReserved, IErrorInfo *perrinfo)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SetErrorInfo(reserved: u32, info: u64) -> u32 {
+pub extern "system" fn SetErrorInfo(reserved: u32, info: Ptr) -> u32 {
+    let info = nt_types::wide(info);
     if reserved != 0 {
         return hr::E_INVALIDARG;
     }
@@ -282,7 +304,8 @@ pub extern "system" fn SetErrorInfo(reserved: u32, info: u64) -> u32 {
 /// `HRESULT GetErrorInfo(ULONG dwReserved, IErrorInfo **pperrinfo)`: hands
 /// the thread's object over, `S_FALSE` with NULL when there is none.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetErrorInfo(reserved: u32, out: u64) -> u32 {
+pub extern "system" fn GetErrorInfo(reserved: u32, out: Ptr) -> u32 {
+    let out = nt_types::wide(out);
     if reserved != 0 || out == 0 {
         return hr::E_INVALIDARG;
     }

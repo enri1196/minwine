@@ -27,6 +27,8 @@ use crate::prop;
 use crate::ptr::{self, GuestPtr, GuestSlice};
 use crate::text;
 use crate::tpl::{self, Tpl};
+use nt_types::Ptr;
+use nt_types::SPtr;
 
 const CC_RGBINIT: u32 = 0x1;
 const CC_FULLOPEN: u32 = 0x2;
@@ -95,14 +97,16 @@ type St = RefCell<Cc>;
 
 /// `BOOL ChooseColorW(LPCHOOSECOLORW)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn ChooseColorW(p: u64) -> u32 {
+pub extern "system" fn ChooseColorW(p: Ptr) -> u32 {
+    let p = nt_types::wide(p);
     run(p)
 }
 
 /// `BOOL ChooseColorA(LPCHOOSECOLORA)`: the same layout; no string is
 /// read.
 #[unsafe(no_mangle)]
-pub extern "system" fn ChooseColorA(p: u64) -> u32 {
+pub extern "system" fn ChooseColorA(p: Ptr) -> u32 {
+    let p = nt_types::wide(p);
     run(p)
 }
 
@@ -141,12 +145,12 @@ fn run(p: u64) -> u32 {
         return fail(err::CDERR_INITIALIZATION);
     }
     let mut custom = [0u32; 16];
-    GuestSlice::<u32>::new(GuestPtr::new(cust), 16).read_into(&mut custom);
+    GuestSlice::<u32>::new(GuestPtr::new(nt_types::wide(cust)), 16).read_into(&mut custom);
     let color = if flags & CC_RGBINIT != 0 { field!(c, ChooseColorW.rgb_result).read() & 0xFF_FFFF } else { 0 };
     let hls = cm::rgb_to_hls(color);
     let st = Cc {
         cc: p,
-        hook: if flags & CC_ENABLEHOOK != 0 { field!(c, ChooseColorW.hook).read() } else { 0 },
+        hook: if flags & CC_ENABLEHOOK != 0 { nt_types::wide(field!(c, ChooseColorW.hook).read()) } else { 0 },
         flags,
         color,
         custom,
@@ -162,14 +166,14 @@ fn run(p: u64) -> u32 {
     let owner = field!(c, ChooseColorW.owner).read();
     let b = alloc::boxed::Box::new_in(RefCell::new(st), ProcessHeap::new());
     let (raw, heap) = alloc::boxed::Box::into_raw_with_allocator(b);
-    let proc_ = dialog_proc as extern "system" fn(u64, u32, u64, u64) -> u64;
-    let r = k::DialogBoxIndirectParamW(0, tpl.addr(), owner, proc_ as usize as u64, raw as u64);
+    let proc_ = dialog_proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
+    let r = k::DialogBoxIndirectParamW(0, tpl.addr(), nt_types::wide(owner), proc_ as usize as u64, raw as u64);
     let st = ptr::unleak(raw, heap).into_inner();
     match r {
         -1 => fail(err::CDERR_DIALOGFAILURE),
         1 => {
             field!(c, ChooseColorW.rgb_result).write(st.color);
-            GuestSlice::<u32>::new(GuestPtr::new(cust), 16).copy_from(&st.custom);
+            GuestSlice::<u32>::new(GuestPtr::new(nt_types::wide(cust)), 16).copy_from(&st.custom);
             crate::set_error(0);
             1
         }
@@ -246,7 +250,10 @@ fn build(flags: u32) -> Tpl {
     t
 }
 
-extern "system" fn dialog_proc(h: u64, msg: u32, wp: u64, lp: u64) -> u64 {
+extern "system" fn dialog_proc(h: SPtr, msg: u32, wp: Ptr, lp: SPtr) -> u64 {
+    let h = nt_types::wide_s(h);
+    let wp = nt_types::wide(wp);
+    let lp = nt_types::wide_s(lp);
     if msg == WM_INITDIALOG {
         prop::set(h, lp);
     }
@@ -408,7 +415,7 @@ fn command(c: &St, h: u64, id: u16, code: u16) {
             };
             let m = register("commdlg_help");
             if owner != 0 && m != 0 {
-                k::SendMessageW(owner, m, h, cc);
+                k::SendMessageW(nt_types::wide(owner), m, h, cc);
             }
         }
         (COLOR_MIX, BN_CLICKED) => {
@@ -570,15 +577,15 @@ fn draw(c: &St, h: u64, lp: u64) {
             } else {
                 (48 + usize::from(id - CUSTOM_BASE), custom[usize::from(id - CUSTOM_BASE)])
             };
-            fill(dc, &r, k::GetSysColor(COLOR_BTNFACE));
+            fill(nt_types::wide(dc), &r, k::GetSysColor(COLOR_BTNFACE));
             let inner = Rect { left: r.left + 2, top: r.top + 2, right: r.right - 2, bottom: r.bottom - 2 };
-            fill(dc, &inner, v);
+            fill(nt_types::wide(dc), &inner, v);
             let mut e = inner;
             // EDGE_SUNKEN, BF_RECT.
-            k::DrawEdge(dc, GuestPtr::of(&mut e).addr(), 0xA, 0xF);
+            k::DrawEdge(nt_types::wide(dc), GuestPtr::of(&mut e).addr(), 0xA, 0xF);
             if chosen == Some(i) || d.item_state & (ODS_SELECTED | ODS_FOCUS) != 0 {
                 let mut f = r;
-                k::DrawFocusRect(dc, GuestPtr::of(&mut f).addr());
+                k::DrawFocusRect(nt_types::wide(dc), GuestPtr::of(&mut f).addr());
             }
         }
         COLOR_RAINBOW => {
@@ -591,7 +598,7 @@ fn draw(c: &St, h: u64, lp: u64) {
                     let (hue, sat) = cm::spectrum_at(x + CELL / 2, y + CELL / 2, w, hh);
                     let cell =
                         Rect { left: r.left + x, top: r.top + y, right: r.left + x + CELL, bottom: r.top + y + CELL };
-                    fill(dc, &cell, cm::spectrum_color(hue, sat));
+                    fill(nt_types::wide(dc), &cell, cm::spectrum_color(hue, sat));
                     x += CELL;
                 }
                 y += CELL;
@@ -599,7 +606,7 @@ fn draw(c: &St, h: u64, lp: u64) {
             let (px, py) = cm::spectrum_point(hls.0, hls.2, w, hh);
             let mark =
                 Rect { left: r.left + px - 3, top: r.top + py - 3, right: r.left + px + 4, bottom: r.top + py + 4 };
-            fill(dc, &mark, 0);
+            fill(nt_types::wide(dc), &mark, 0);
         }
         COLOR_LUMSCROLL => {
             let hh = r.bottom - r.top;
@@ -607,17 +614,17 @@ fn draw(c: &St, h: u64, lp: u64) {
             while y < hh {
                 let lum = cm::luminance_at(y, hh);
                 let row = Rect { left: r.left, top: r.top + y, right: r.right, bottom: r.top + y + 2 };
-                fill(dc, &row, cm::hls_to_rgb(hls.0, lum, hls.2));
+                fill(nt_types::wide(dc), &row, cm::hls_to_rgb(hls.0, lum, hls.2));
                 y += 2;
             }
             let at = cm::luminance_row(hls.1, hh);
             let mark = Rect { left: r.left, top: r.top + at - 1, right: r.right, bottom: r.top + at + 2 };
-            fill(dc, &mark, 0);
+            fill(nt_types::wide(dc), &mark, 0);
         }
         COLOR_CURRENT => {
             let mid = (r.left + r.right) / 2;
-            fill(dc, &Rect { right: mid, ..r }, color);
-            fill(dc, &Rect { left: mid, ..r }, solid(h, color));
+            fill(nt_types::wide(dc), &Rect { right: mid, ..r }, color);
+            fill(nt_types::wide(dc), &Rect { left: mid, ..r }, solid(h, color));
         }
         _ => {}
     }

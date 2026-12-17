@@ -21,6 +21,7 @@ use rtl::sid;
 
 use crate::imports::{self as k, HeapBlock, LocalBlock};
 use crate::security::{MAX_ENTRIES, read_sid, trustee_sid};
+use nt_types::{Ptr, SPtr};
 
 const SUCCESS: u32 = 0;
 const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
@@ -316,15 +317,21 @@ fn get_named(name: u64, ty: u32, info: u32, parts: [u64; 4], sd_out: u64) -> u32
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn GetNamedSecurityInfoW(
-    name: u64,
+    name: Ptr,
     ty: u32,
     info: u32,
-    owner: u64,
-    group: u64,
-    dacl: u64,
-    sacl: u64,
-    sd: u64,
+    owner: Ptr,
+    group: Ptr,
+    dacl: Ptr,
+    sacl: Ptr,
+    sd: Ptr,
 ) -> u32 {
+    let name = nt_types::wide(name);
+    let owner = nt_types::wide(owner);
+    let group = nt_types::wide(group);
+    let dacl = nt_types::wide(dacl);
+    let sacl = nt_types::wide(sacl);
+    let sd = nt_types::wide(sd);
     get_named(name, ty, info, [owner, group, dacl, sacl], sd)
 }
 
@@ -332,15 +339,21 @@ pub extern "system" fn GetNamedSecurityInfoW(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn GetNamedSecurityInfoA(
-    name: u64,
+    name: Ptr,
     ty: u32,
     info: u32,
-    owner: u64,
-    group: u64,
-    dacl: u64,
-    sacl: u64,
-    sd: u64,
+    owner: Ptr,
+    group: Ptr,
+    dacl: Ptr,
+    sacl: Ptr,
+    sd: Ptr,
 ) -> u32 {
+    let name = nt_types::wide(name);
+    let owner = nt_types::wide(owner);
+    let group = nt_types::wide(group);
+    let dacl = nt_types::wide(dacl);
+    let sacl = nt_types::wide(sacl);
+    let sd = nt_types::wide(sd);
     let Some(w) = crate::Wide::from_ansi(name) else { return ERROR_NOT_ENOUGH_MEMORY };
     get_named(w.ptr(), ty, info, [owner, group, dacl, sacl], sd)
 }
@@ -353,15 +366,21 @@ pub extern "system" fn GetNamedSecurityInfoA(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn GetSecurityInfo(
-    handle: u64,
+    handle: SPtr,
     ty: u32,
     info: u32,
-    owner: u64,
-    group: u64,
-    dacl: u64,
-    sacl: u64,
-    sd: u64,
+    owner: Ptr,
+    group: Ptr,
+    dacl: Ptr,
+    sacl: Ptr,
+    sd: Ptr,
 ) -> u32 {
+    let handle = nt_types::wide_s(handle);
+    let owner = nt_types::wide(owner);
+    let group = nt_types::wide(group);
+    let dacl = nt_types::wide(dacl);
+    let sacl = nt_types::wide(sacl);
+    let sd = nt_types::wide(sd);
     let kind = match kind_of(ty, false) {
         Ok(k) => k,
         Err(e) => return e,
@@ -555,10 +574,10 @@ fn set(t: &Target, info: u32, owner: u64, group: u64, dacl: u64, sacl: u64) -> u
     let mut sd = SecurityDescriptor {
         revision: 1,
         control,
-        owner: o_sid.as_mut().map_or(0, |s| addr_of(&mut s.0)),
-        group: g_sid.as_mut().map_or(0, |s| addr_of(&mut s.0)),
-        dacl: if info & DACL != 0 { dacl_at } else { 0 },
-        sacl: if info & LABEL != 0 { sacl } else { 0 },
+        owner: o_sid.as_mut().map_or(0, |s| nt_types::narrow(addr_of(&mut s.0))),
+        group: g_sid.as_mut().map_or(0, |s| nt_types::narrow(addr_of(&mut s.0))),
+        dacl: if info & DACL != 0 { nt_types::narrow(dacl_at) } else { 0 },
+        sacl: if info & LABEL != 0 { nt_types::narrow(sacl) } else { 0 },
         ..Default::default()
     };
     match t.o.kind {
@@ -641,14 +660,19 @@ fn set_named(name: u64, ty: u32, info: u32, owner: u64, group: u64, dacl: u64, s
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn SetNamedSecurityInfoW(
-    name: u64,
+    name: Ptr,
     ty: u32,
     info: u32,
-    owner: u64,
-    group: u64,
-    dacl: u64,
-    sacl: u64,
+    owner: Ptr,
+    group: Ptr,
+    dacl: Ptr,
+    sacl: Ptr,
 ) -> u32 {
+    let name = nt_types::wide(name);
+    let owner = nt_types::wide(owner);
+    let group = nt_types::wide(group);
+    let dacl = nt_types::wide(dacl);
+    let sacl = nt_types::wide(sacl);
     set_named(name, ty, info, owner, group, dacl, sacl)
 }
 
@@ -656,14 +680,19 @@ pub extern "system" fn SetNamedSecurityInfoW(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn SetNamedSecurityInfoA(
-    name: u64,
+    name: Ptr,
     ty: u32,
     info: u32,
-    owner: u64,
-    group: u64,
-    dacl: u64,
-    sacl: u64,
+    owner: Ptr,
+    group: Ptr,
+    dacl: Ptr,
+    sacl: Ptr,
 ) -> u32 {
+    let name = nt_types::wide(name);
+    let owner = nt_types::wide(owner);
+    let group = nt_types::wide(group);
+    let dacl = nt_types::wide(dacl);
+    let sacl = nt_types::wide(sacl);
     let Some(w) = crate::Wide::from_ansi(name) else { return ERROR_NOT_ENOUGH_MEMORY };
     set_named(w.ptr(), ty, info, owner, group, dacl, sacl)
 }
@@ -675,14 +704,19 @@ pub extern "system" fn SetNamedSecurityInfoA(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn SetSecurityInfo(
-    handle: u64,
+    handle: SPtr,
     ty: u32,
     info: u32,
-    owner: u64,
-    group: u64,
-    dacl: u64,
-    sacl: u64,
+    owner: Ptr,
+    group: Ptr,
+    dacl: Ptr,
+    sacl: Ptr,
 ) -> u32 {
+    let handle = nt_types::wide_s(handle);
+    let owner = nt_types::wide(owner);
+    let group = nt_types::wide(group);
+    let dacl = nt_types::wide(dacl);
+    let sacl = nt_types::wide(sacl);
     let kind = match kind_of(ty, false) {
         Ok(k) => k,
         Err(e) => return e,
@@ -718,7 +752,12 @@ fn set_entries_in_acl(count: u32, list: u64, old: u64, new_out: u64, wide: bool)
             SET_AUDIT_SUCCESS | SET_AUDIT_FAILURE => return ERROR_CALL_NOT_IMPLEMENTED,
             _ => {}
         }
-        let sid = match trustee_sid(e.trustee_multiple_trustee, e.trustee_form, e.trustee_name, wide) {
+        let sid = match trustee_sid(
+            nt_types::wide(e.trustee_multiple_trustee),
+            e.trustee_form,
+            nt_types::wide(e.trustee_name),
+            wide,
+        ) {
             Ok(s) => s,
             Err(err) => return err,
         };
@@ -758,12 +797,18 @@ fn set_entries_in_acl(count: u32, list: u64, old: u64, new_out: u64, wide: bool)
 /// in canonical order, in `LocalAlloc` memory. Trustees as
 /// `BuildSecurityDescriptorW`'s (D794, D844); at most 32 entries.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetEntriesInAclW(count: u32, list: u64, old: u64, new_acl: u64) -> u32 {
+pub extern "system" fn SetEntriesInAclW(count: u32, list: Ptr, old: Ptr, new_acl: Ptr) -> u32 {
+    let list = nt_types::wide(list);
+    let old = nt_types::wide(old);
+    let new_acl = nt_types::wide(new_acl);
     set_entries_in_acl(count, list, old, new_acl, true)
 }
 
 /// `SetEntriesInAclA`: as the W form, trustee names in ANSI.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetEntriesInAclA(count: u32, list: u64, old: u64, new_acl: u64) -> u32 {
+pub extern "system" fn SetEntriesInAclA(count: u32, list: Ptr, old: Ptr, new_acl: Ptr) -> u32 {
+    let list = nt_types::wide(list);
+    let old = nt_types::wide(old);
+    let new_acl = nt_types::wide(new_acl);
     set_entries_in_acl(count, list, old, new_acl, false)
 }

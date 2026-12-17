@@ -202,11 +202,11 @@ pub(crate) fn create_block(h: u64, cs: u64, slots: u64) -> bool {
     let b = b.into_raw();
     im::SetWindowLongPtrW(h, 0, b);
     let parent = field!(GuestPtr::<CreateStructW>::new(cs), CreateStructW.hwnd_parent).read();
-    set_common(b, cc::parent, parent);
+    set_common(b, cc::parent, nt_types::wide(parent));
     set_common(b, cc::hwnd, h);
     if parent != 0 {
         // NF_QUERY; NFR_ANSI is 1.
-        let f = im::SendMessageW(parent, WM_NOTIFYFORMAT, h, 3);
+        let f = im::SendMessageW(nt_types::wide(parent), WM_NOTIFYFORMAT, h, 3);
         set_common(b, cc::ansi, u64::from(f == 1));
     }
     true
@@ -542,8 +542,8 @@ pub(crate) fn notify(h: u64, nm: u64, code: i32) -> u64 {
     // Field stores: NMHDR's first 20 bytes, its tail padding as the
     // caller's structure has it (D688 rule 10).
     let p = GuestPtr::<NmHdr>::new(nm);
-    field!(p, NmHdr.hwnd_from).write(h);
-    field!(p, NmHdr.id_from).write(id);
+    field!(p, NmHdr.hwnd_from).write(nt_types::narrow(h));
+    field!(p, NmHdr.id_from).write(nt_types::narrow(id));
     field!(p, NmHdr.code).write(code as u32);
     if parent == 0 {
         return 0;
@@ -561,10 +561,10 @@ pub(crate) fn notify_code(h: u64, code: i32) -> u64 {
 /// point.
 pub(crate) fn notify_mouse(h: u64, code: i32, item: u64, data: u64, pt: (i32, i32), hit: u64) -> u64 {
     let mut nm = NmMouse {
-        item_spec: item,
-        item_data: data,
+        item_spec: nt_types::narrow(item),
+        item_data: nt_types::narrow(data),
         pt: Point { x: pt.0, y: pt.1 },
-        hit_info: hit,
+        hit_info: nt_types::narrow(hit),
         ..NmMouse::default()
     };
     notify(h, GuestPtr::of(&mut nm).addr(), code)
@@ -578,11 +578,11 @@ pub(crate) fn notify_mouse(h: u64, code: i32, item: u64, data: u64, pt: (i32, i3
 pub(crate) fn custom_draw(h: u64, nm: u64, stage: u32, hdc: u64, r: Rect, item: u64, state: u32, lparam: u64) -> u64 {
     let p = GuestPtr::<NmCustomDraw>::new(nm);
     field!(p, NmCustomDraw.draw_stage).write(stage);
-    field!(p, NmCustomDraw.hdc).write(hdc);
+    field!(p, NmCustomDraw.hdc).write(nt_types::narrow(hdc));
     field!(p, NmCustomDraw.rc).write(to_abi(r));
-    field!(p, NmCustomDraw.item_spec).write(item);
+    field!(p, NmCustomDraw.item_spec).write(nt_types::narrow(item));
     field!(p, NmCustomDraw.item_state).write(state);
-    field!(p, NmCustomDraw.item_lparam).write(lparam);
+    field!(p, NmCustomDraw.item_lparam).write(nt_types::narrow(lparam));
     notify(h, nm, NM_CUSTOMDRAW)
 }
 
@@ -704,7 +704,7 @@ pub(crate) fn track_leave(h: u64) {
     let mut tme = abi::TrackMouseEvent {
         cb_size: size_of::<abi::TrackMouseEvent>() as u32,
         flags: 2,
-        hwnd_track: h,
+        hwnd_track: nt_types::narrow(h),
         ..abi::TrackMouseEvent::default()
     };
     im::TrackMouseEvent(ptr::addr_of(&mut tme));
@@ -736,10 +736,10 @@ pub(crate) fn set_tool(tip: u64, h: u64, id: u64, r: Rect, add: bool) {
     }
     let mut ti = TtToolInfoW {
         cb_size: size_of::<TtToolInfoW>() as u32,
-        hwnd: h,
-        id,
+        hwnd: nt_types::narrow(h),
+        id: nt_types::narrow(id),
         rect: to_abi(r),
-        text: TEXT_CALLBACK,
+        text: nt_types::narrow(TEXT_CALLBACK),
         ..TtToolInfoW::default()
     };
     im::SendMessageW(tip, if add { TTM_ADDTOOLW } else { TTM_NEWTOOLRECTW }, 0, GuestPtr::of(&mut ti).addr());
@@ -749,7 +749,12 @@ pub(crate) fn del_tool(tip: u64, h: u64, id: u64) {
     if tip == 0 {
         return;
     }
-    let mut ti = TtToolInfoW { cb_size: size_of::<TtToolInfoW>() as u32, hwnd: h, id, ..TtToolInfoW::default() };
+    let mut ti = TtToolInfoW {
+        cb_size: size_of::<TtToolInfoW>() as u32,
+        hwnd: nt_types::narrow(h),
+        id: nt_types::narrow(id),
+        ..TtToolInfoW::default()
+    };
     im::SendMessageW(tip, TTM_DELTOOLW, 0, GuestPtr::of(&mut ti).addr());
 }
 
@@ -758,7 +763,13 @@ pub(crate) fn relay(tip: u64, h: u64, m: u32, wp: u64, lp: u64) {
     if tip == 0 || !(WM_MOUSEFIRST..=WM_MOUSELAST).contains(&m) {
         return;
     }
-    let mut msg = Msg { hwnd: h, message: m, w_param: wp, l_param: lp, ..Msg::default() };
+    let mut msg = Msg {
+        hwnd: nt_types::narrow(h),
+        message: m,
+        w_param: nt_types::narrow(wp),
+        l_param: nt_types::narrow(lp),
+        ..Msg::default()
+    };
     im::SendMessageW(tip, TTM_RELAYEVENT, 0, GuestPtr::of(&mut msg).addr());
 }
 
@@ -771,12 +782,12 @@ pub(crate) fn register_class(name: &[u16], style: u32, proc: u64, cursor: u64, b
     let mut wc = abi::WndClassExW {
         cb_size: size_of::<abi::WndClassExW>() as u32,
         style: style | 0x4000,
-        wnd_proc: proc,
+        wnd_proc: nt_types::narrow(proc),
         wnd_extra: 8,
-        instance: crate::instance(),
-        cursor: im::LoadCursorW(0, cursor),
-        background: brush,
-        class_name: name.as_ptr() as u64,
+        instance: nt_types::narrow(crate::instance()),
+        cursor: nt_types::narrow(im::LoadCursorW(0, cursor)),
+        background: nt_types::narrow(brush),
+        class_name: nt_types::narrow(name.as_ptr() as u64),
         ..abi::WndClassExW::default()
     };
     im::RegisterClassExW(ptr::addr_of(&mut wc)) != 0 || ptr::last_error() == 1410

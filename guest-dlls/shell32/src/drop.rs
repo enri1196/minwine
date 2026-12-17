@@ -9,6 +9,7 @@ use nt_types::abi::{DropFiles, Point};
 use shell::drop as df;
 
 use crate::imports::{self as k, GlobalBlock, LocalBlock};
+use nt_types::{Ptr, SPtr};
 
 const CP_ACP: u32 = 0;
 const GWL_EXSTYLE: i32 = -20;
@@ -64,7 +65,9 @@ impl Drop for Locked {
 /// NUL. ANSI names (`fWide` 0) are converted through the ANSI code page.
 /// An index past the list, or a handle that does not lock, gives 0.
 #[unsafe(no_mangle)]
-pub extern "system" fn DragQueryFileW(h: u64, index: u32, buf: u64, cch: u32) -> u32 {
+pub extern "system" fn DragQueryFileW(h: SPtr, index: u32, buf: Ptr, cch: u32) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buf = nt_types::wide(buf);
     let Some(l) = Locked::new(h) else { return 0 };
     if index == COUNT {
         return df::count(l.at());
@@ -102,7 +105,9 @@ pub extern "system" fn DragQueryFileW(h: u64, index: u32, buf: u64, cch: u32) ->
 /// `BOOL DragQueryPoint(HDROP hDrop, POINT *ppt)`: the drop point, and
 /// TRUE when it was in the client area (`fNC` 0).
 #[unsafe(no_mangle)]
-pub extern "system" fn DragQueryPoint(h: u64, pt: u64) -> u32 {
+pub extern "system" fn DragQueryPoint(h: SPtr, pt: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let pt = nt_types::wide(pt);
     let Some(l) = Locked::new(h) else { return 0 };
     let pt = GuestPtr::<Point>::new(pt);
     let from = field!(l.header, DropFiles.pt);
@@ -113,7 +118,8 @@ pub extern "system" fn DragQueryPoint(h: u64, pt: u64) -> u32 {
 
 /// `void DragFinish(HDROP hDrop)`: frees the handle.
 #[unsafe(no_mangle)]
-pub extern "system" fn DragFinish(h: u64) {
+pub extern "system" fn DragFinish(h: SPtr) {
+    let h = nt_types::wide_s(h);
     // The HDROP the window's WM_DROPFILES handed the program.
     drop(GlobalBlock::from_raw(h));
 }
@@ -121,7 +127,8 @@ pub extern "system" fn DragFinish(h: u64) {
 /// `void DragAcceptFiles(HWND hWnd, BOOL fAccept)`: sets or clears the
 /// window's WS_EX_ACCEPTFILES; nothing for a window that does not exist.
 #[unsafe(no_mangle)]
-pub extern "system" fn DragAcceptFiles(hwnd: u64, accept: u32) {
+pub extern "system" fn DragAcceptFiles(hwnd: SPtr, accept: u32) {
+    let hwnd = nt_types::wide_s(hwnd);
     if k::IsWindow(hwnd) == 0 {
         return;
     }

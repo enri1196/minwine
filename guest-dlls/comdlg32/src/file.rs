@@ -27,6 +27,7 @@ use crate::imports::{self as k, ProcessHeap};
 use crate::text::{self, W};
 use crate::tpl::{self, Tpl};
 use crate::{com, ofn, ptr};
+use nt_types::{Ptr, SPtr};
 
 // The engine's options (minwine's own bits; the callers map theirs).
 pub const MULTI: u32 = 0x1;
@@ -328,7 +329,7 @@ pub fn run(spec: Spec) -> Ended {
         Session { spec, hwnd: 0, folder, entered: false, pattern: text::new(), result: None, closed: None, hook: 0 };
     let b = alloc::boxed::Box::new_in(RefCell::new(session), ProcessHeap::new());
     let (raw, heap) = alloc::boxed::Box::into_raw_with_allocator(b);
-    let p = dialog_proc as extern "system" fn(u64, u32, u64, u64) -> u64;
+    let p = dialog_proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
     let r = k::DialogBoxIndirectParamW(0, tpl.addr(), owner, p as usize as u64, raw as u64);
     // SAFETY-free: the dialog has ended (the call returned), so nothing
     // reaches the session any more; the box is taken back and dropped.
@@ -549,7 +550,10 @@ fn rows_of(c: &Custom) -> i16 {
 
 // ------------------------------------------------------------ the procedure
 
-extern "system" fn dialog_proc(h: u64, msg: u32, wp: u64, lp: u64) -> u64 {
+extern "system" fn dialog_proc(h: SPtr, msg: u32, wp: Ptr, lp: SPtr) -> u64 {
+    let h = nt_types::wide_s(h);
+    let wp = nt_types::wide(wp);
+    let lp = nt_types::wide_s(lp);
     if msg == WM_INITDIALOG {
         k::SetWindowLongPtrW(h, DWLP_USER, lp);
     }

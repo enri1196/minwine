@@ -17,6 +17,7 @@ use guest_common::field;
 use guest_common::ptr::GuestPtr;
 
 use crate::imports as k;
+use nt_types::{Ptr, SPtr};
 
 const SE_ERR_NOASSOC: u64 = 31;
 const ERROR_NO_ASSOCIATION: u32 = 1155;
@@ -29,13 +30,23 @@ fn no_association() -> u64 {
 /// `HINSTANCE ShellExecuteW(HWND, LPCWSTR verb, LPCWSTR file, LPCWSTR
 /// parameters, LPCWSTR directory, INT show)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn ShellExecuteW(_hwnd: u64, _verb: u64, _file: u64, _params: u64, _dir: u64, _show: i32) -> u64 {
+pub extern "system" fn ShellExecuteW(_hwnd: SPtr, _verb: Ptr, _file: Ptr, _params: Ptr, _dir: Ptr, _show: i32) -> u64 {
+    let _hwnd = nt_types::wide_s(_hwnd);
+    let _verb = nt_types::wide(_verb);
+    let _file = nt_types::wide(_file);
+    let _params = nt_types::wide(_params);
+    let _dir = nt_types::wide(_dir);
     no_association()
 }
 
 /// `HINSTANCE ShellExecuteA(...)`: as ShellExecuteW.
 #[unsafe(no_mangle)]
-pub extern "system" fn ShellExecuteA(_hwnd: u64, _verb: u64, _file: u64, _params: u64, _dir: u64, _show: i32) -> u64 {
+pub extern "system" fn ShellExecuteA(_hwnd: SPtr, _verb: Ptr, _file: Ptr, _params: Ptr, _dir: Ptr, _show: i32) -> u64 {
+    let _hwnd = nt_types::wide_s(_hwnd);
+    let _verb = nt_types::wide(_verb);
+    let _file = nt_types::wide(_file);
+    let _params = nt_types::wide(_params);
+    let _dir = nt_types::wide(_dir);
     no_association()
 }
 

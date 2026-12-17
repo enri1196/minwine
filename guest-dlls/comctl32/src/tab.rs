@@ -15,6 +15,7 @@ use core::mem::size_of;
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 use nt_types::abi::{self, DrawItemStruct, NmTcKeyDown, TcHitTestInfo, TcItemW};
+use nt_types::{Ptr, SPtr};
 
 /// "SysTabControl32".
 pub(crate) const CLASS: [u16; 16] = [83, 121, 115, 84, 97, 98, 67, 111, 110, 116, 114, 111, 108, 51, 50, 0];
@@ -191,7 +192,11 @@ fn icon_size(b: Block) -> (i32, i32) {
     let il = get!(b, images);
     let (mut cx, mut cy) = (0i32, 0i32);
     if il != 0 {
-        crate::imagelist::ImageList_GetIconSize(il, ptr::addr_of(&mut cx), ptr::addr_of(&mut cy));
+        crate::imagelist::ImageList_GetIconSize(
+            nt_types::narrow(il),
+            nt_types::narrow(ptr::addr_of(&mut cx)),
+            nt_types::narrow(ptr::addr_of(&mut cy)),
+        );
     }
     (cx, cy)
 }
@@ -316,7 +321,7 @@ fn set_item(b: Block, i: usize, ti: Ti, ansi: bool) {
     let mask = field!(ti, TcItemW.mask).read();
     if mask & TCIF_TEXT != 0 {
         ctl::free_text(field!(at, Tab.text).read());
-        field!(at, Tab.text).write(ctl::dup(field!(ti, TcItemW.text).read(), ansi));
+        field!(at, Tab.text).write(ctl::dup(nt_types::wide(field!(ti, TcItemW.text).read()), ansi));
     }
     if mask & TCIF_IMAGE != 0 {
         field!(at, Tab.image).write(field!(ti, TcItemW.image).read());
@@ -336,7 +341,7 @@ fn get_item(b: Block, i: usize, ti: Ti, ansi: bool) {
     let mask = field!(ti, TcItemW.mask).read();
     if mask & TCIF_TEXT != 0 {
         ctl::put(
-            field!(ti, TcItemW.text).read(),
+            nt_types::wide(field!(ti, TcItemW.text).read()),
             field!(ti, TcItemW.cch_text_max).read(),
             field!(at, Tab.text).read(),
             ansi,
@@ -439,11 +444,11 @@ fn draw_owner(h: u64, b: Block, hdc: u64, i: usize, r: Rect, selected: bool, foc
         // ODA_DRAWENTIRE.
         item_action: 1,
         item_state: u32::from(selected) | if focus { 0x10 } else { 0 },
-        hwnd_item: h,
-        hdc,
+        hwnd_item: nt_types::narrow(h),
+        hdc: nt_types::narrow(hdc),
         rc_item: abi::Rect { left: r.l, top: r.t, right: r.r, bottom: r.b },
         // The data's first 8 bytes, as before.
-        item_data: items(b).tail(i).cast::<u64>().read(),
+        item_data: nt_types::narrow(items(b).tail(i).cast::<u64>().read()),
         ..DrawItemStruct::default()
     };
     let parent = common(b.addr(), cc::parent);
@@ -494,7 +499,7 @@ fn draw_tab(h: u64, b: Block, hdc: u64, i: usize, style: u32, focused: bool) {
     let mut text_r = Rect { l: inner.l + pad_x - 2, r: inner.r - pad_x + 2, ..inner };
     if let Some(img) = image(b, i) {
         let y = inner.t + (inner.height() - icy) / 2;
-        crate::imagelist::ImageList_Draw(get!(b, images), img, hdc, text_r.l, y, 0);
+        crate::imagelist::ImageList_Draw(nt_types::narrow(get!(b, images)), img, nt_types::narrow(hdc), text_r.l, y, 0);
         text_r.l += icx + tl::ICON_GAP;
     }
     let s = field!(at, Tab.text).read();
@@ -617,12 +622,15 @@ fn key(h: u64, b: Block, vk: u64, lp: u64) {
 }
 
 pub(crate) fn register() -> bool {
-    let p = proc as extern "system" fn(u64, u32, u64, u64) -> u64;
+    let p = proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
     // CS_DBLCLKS | CS_GLOBALCLASS, the class style Windows' has.
     ctl::register_class(&CLASS, 0x8, p as usize as u64, 32512, 0)
 }
 
-extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
+extern "system" fn proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
+    let h = nt_types::wide_s(h);
+    let wp = nt_types::wide(wp);
+    let lp = nt_types::wide_s(lp);
     let b = block(h);
     if !b.is_null() && (WM_MOUSEFIRST..=WM_MOUSELAST).contains(&m) {
         ctl::relay(get!(b, tip), h, m, wp, lp);
@@ -849,7 +857,7 @@ extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
         TCM_REMOVEIMAGE => {
             let il = get!(b, images);
             if il != 0 {
-                crate::imagelist::ImageList_Remove(il, wp as i32);
+                crate::imagelist::ImageList_Remove(nt_types::narrow(il), wp as i32);
             }
             for i in 0..count(b) {
                 let img = field!(items(b).at(i), Tab.image);

@@ -10,6 +10,7 @@ use core::mem::size_of;
 use guest_common::field;
 use nt_types::abi::{Accel, Msg};
 use nt_types::window::{self as op, accel as a};
+use nt_types::{Ptr, SPtr};
 
 const FVIRTKEY: u8 = 0x01;
 const FSHIFT: u8 = 0x04;
@@ -51,7 +52,8 @@ fn is_char(p: u64, i: u64) -> bool {
 /// CreateAcceleratorTableW: a NULL array is NULL with the last error left
 /// alone (r2 `acc-create-null 0 12345`).
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateAcceleratorTableW(entries: u64, count: i32) -> u64 {
+pub extern "system" fn CreateAcceleratorTableW(entries: Ptr, count: i32) -> u64 {
+    let entries = nt_types::wide(entries);
     if entries == 0 {
         return 0;
     }
@@ -61,7 +63,8 @@ pub extern "system" fn CreateAcceleratorTableW(entries: u64, count: i32) -> u64 
 /// CreateAcceleratorTableA: a character entry's key is a byte of the
 /// system code page (D409, D416), converted in a copy.
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateAcceleratorTableA(entries: u64, count: i32) -> u64 {
+pub extern "system" fn CreateAcceleratorTableA(entries: Ptr, count: i32) -> u64 {
+    let entries = nt_types::wide(entries);
     if entries == 0 {
         return 0;
     }
@@ -93,15 +96,19 @@ pub extern "system" fn CreateAcceleratorTableA(entries: u64, count: i32) -> u64 
 /// CopyAcceleratorTableW: a NULL buffer gives the count; the last error is
 /// left alone (r2 `acc-copy`, `acc-copy-3`, `acc-copy-0-buffer`).
 #[unsafe(no_mangle)]
-pub extern "system" fn CopyAcceleratorTableW(table: u64, buffer: u64, count: i32) -> i32 {
+pub extern "system" fn CopyAcceleratorTableW(table: SPtr, buffer: Ptr, count: i32) -> i32 {
+    let table = nt_types::wide_s(table);
+    let buffer = nt_types::wide(buffer);
     call(op::ACCEL, &[a::COPY, table, buffer, count.max(0) as u64]) as i32
 }
 
 /// CopyAcceleratorTableA: the character keys back through the system code
 /// page (`?` for a character it lacks).
 #[unsafe(no_mangle)]
-pub extern "system" fn CopyAcceleratorTableA(table: u64, buffer: u64, count: i32) -> i32 {
-    let n = CopyAcceleratorTableW(table, buffer, count);
+pub extern "system" fn CopyAcceleratorTableA(table: SPtr, buffer: Ptr, count: i32) -> i32 {
+    let table = nt_types::wide_s(table);
+    let buffer = nt_types::wide(buffer);
+    let n = CopyAcceleratorTableW(nt_types::narrow(table), nt_types::narrow(buffer), count);
     if buffer != 0 {
         for i in 0..n.max(0) as u64 {
             if is_char(buffer, i) {
@@ -116,7 +123,8 @@ pub extern "system" fn CopyAcceleratorTableA(table: u64, buffer: u64, count: i32
 /// DestroyAcceleratorTable: TRUE once, then FALSE and 1403 (r2
 /// `acc-destroy-again`, `acc-destroy-null`).
 #[unsafe(no_mangle)]
-pub extern "system" fn DestroyAcceleratorTable(table: u64) -> u32 {
+pub extern "system" fn DestroyAcceleratorTable(table: SPtr) -> u32 {
+    let table = nt_types::wide_s(table);
     call(op::ACCEL, &[a::DESTROY, table]) as u32
 }
 
@@ -142,22 +150,32 @@ fn load(module: u64, name: u64, ansi: bool) -> u64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn LoadAcceleratorsW(module: u64, name: u64) -> u64 {
+pub extern "system" fn LoadAcceleratorsW(module: Ptr, name: Ptr) -> u64 {
+    let module = nt_types::wide(module);
+    let name = nt_types::wide(name);
     load(module, name, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn LoadAcceleratorsA(module: u64, name: u64) -> u64 {
+pub extern "system" fn LoadAcceleratorsA(module: Ptr, name: Ptr) -> u64 {
+    let module = nt_types::wide(module);
+    let name = nt_types::wide(name);
     load(module, name, true)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn TranslateAcceleratorW(hwnd: u64, table: u64, msg: u64) -> i32 {
+pub extern "system" fn TranslateAcceleratorW(hwnd: SPtr, table: SPtr, msg: Ptr) -> i32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let table = nt_types::wide_s(table);
+    let msg = nt_types::wide(msg);
     translate(hwnd, table, msg, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn TranslateAcceleratorA(hwnd: u64, table: u64, msg: u64) -> i32 {
+pub extern "system" fn TranslateAcceleratorA(hwnd: SPtr, table: SPtr, msg: Ptr) -> i32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let table = nt_types::wide_s(table);
+    let msg = nt_types::wide(msg);
     translate(hwnd, table, msg, true)
 }
 
@@ -217,10 +235,12 @@ struct Holder {
 
 /// The menu bar's search (D416): a menu's own items, then each submenu.
 fn holder(menu: u64, cmd: u32, position: i32, depth: u32) -> Option<Holder> {
-    let n = crate::menu::GetMenuItemCount(menu);
+    let n = crate::menu::GetMenuItemCount(nt_types::narrow(menu));
     for i in 0..n {
-        if crate::menu::GetSubMenu(menu, i) == 0 && crate::menu::GetMenuItemID(menu, i) == cmd {
-            let state = crate::menu::GetMenuState(menu, i as u32, MF_BYPOSITION);
+        if crate::menu::GetSubMenu(nt_types::narrow(menu), i) == 0
+            && crate::menu::GetMenuItemID(nt_types::narrow(menu), i) == cmd
+        {
+            let state = crate::menu::GetMenuState(nt_types::narrow(menu), i as u32, MF_BYPOSITION);
             return Some(Holder { menu, position, state });
         }
     }
@@ -228,7 +248,7 @@ fn holder(menu: u64, cmd: u32, position: i32, depth: u32) -> Option<Holder> {
         return None;
     }
     (0..n).find_map(|i| {
-        let sub = crate::menu::GetSubMenu(menu, i);
+        let sub = crate::menu::GetSubMenu(nt_types::narrow(menu), i);
         if sub == 0 { None } else { holder(sub, cmd, i, depth + 1) }
     })
 }
@@ -244,7 +264,7 @@ fn translate(hwnd: u64, table: u64, msg: u64, ansi: bool) -> i32 {
         return 0;
     }
     let saved = ptr::last_error();
-    if crate::state::IsWindow(hwnd) == 0 {
+    if crate::state::IsWindow(nt_types::narrow(hwnd)) == 0 {
         ptr::set_last_error(INVALID_WINDOW);
         return 0;
     }
@@ -253,7 +273,11 @@ fn translate(hwnd: u64, table: u64, msg: u64, ansi: bool) -> i32 {
         ptr::set_last_error(e);
         return 0;
     }
-    let key = if message == WM_CHAR && ansi { crate::proc::char_a_to_w(wparam) } else { wparam };
+    let key = if message == WM_CHAR && ansi {
+        crate::proc::char_a_to_w(nt_types::wide(wparam))
+    } else {
+        nt_types::wide(wparam)
+    };
     let cmd = match find(table, n, message, key) {
         None => {
             ptr::set_last_error(saved);
@@ -265,17 +289,17 @@ fn translate(hwnd: u64, table: u64, msg: u64, ansi: bool) -> i32 {
         }
         Some(Ok(c)) => u32::from(c),
     };
-    let style = crate::GetWindowLongW(hwnd, -16);
-    let bar = if style & WS_CHILD != 0 { 0 } else { crate::menu::GetMenu(hwnd) };
+    let style = crate::GetWindowLongW(nt_types::narrow(hwnd), -16);
+    let bar = if style & WS_CHILD != 0 { 0 } else { crate::menu::GetMenu(nt_types::narrow(hwnd)) };
     let in_bar = if bar != 0 { holder(bar, cmd, 0, 0) } else { None };
     let system = if in_bar.is_none() && style & WS_SYSMENU != 0 {
-        let s = crate::menu::GetSystemMenu(hwnd, 0);
+        let s = crate::menu::GetSystemMenu(nt_types::narrow(hwnd), 0);
         if s != 0 { holder(s, cmd, 0, 0).map(|h| (s, h)) } else { None }
     } else {
         None
     };
-    let enabled = crate::geometry::IsIconic(hwnd) == 0
-        && crate::state::IsWindowEnabled(hwnd) != 0
+    let enabled = crate::geometry::IsIconic(nt_types::narrow(hwnd)) == 0
+        && crate::state::IsWindowEnabled(nt_types::narrow(hwnd)) != 0
         && crate::focus::GetCapture() != hwnd;
     ptr::set_last_error(saved);
     // r3 `ta-ctrl-s`, `ta-alt-f4-sc-close`: the popup's WM_INITMENUPOPUP
@@ -283,25 +307,30 @@ fn translate(hwnd: u64, table: u64, msg: u64, ansi: bool) -> i32 {
     // WM_UNINITMENUPOPUP comes last.
     if let Some(h) = in_bar {
         let popup = h.menu != bar;
-        SendMessageW(hwnd, WM_INITMENU, bar, 0);
+        SendMessageW(nt_types::narrow(hwnd), WM_INITMENU, nt_types::narrow(bar), 0);
         if popup {
-            SendMessageW(hwnd, WM_INITMENUPOPUP, h.menu, u64::from(h.position as u16));
+            SendMessageW(
+                nt_types::narrow(hwnd),
+                WM_INITMENUPOPUP,
+                nt_types::narrow(h.menu),
+                nt_types::narrow(u64::from(h.position as u16)),
+            );
         }
         if enabled && h.state & MF_GRAYED_DISABLED == 0 {
-            SendMessageW(hwnd, WM_COMMAND, 0x1_0000 | u64::from(cmd), 0);
+            SendMessageW(nt_types::narrow(hwnd), WM_COMMAND, nt_types::narrow(0x1_0000 | u64::from(cmd)), 0);
         }
         if popup {
-            SendMessageW(hwnd, WM_UNINITMENUPOPUP, h.menu, 0);
+            SendMessageW(nt_types::narrow(hwnd), WM_UNINITMENUPOPUP, nt_types::narrow(h.menu), 0);
         }
     } else if let Some((s, h)) = system {
-        SendMessageW(hwnd, WM_INITMENU, s, 0);
-        SendMessageW(hwnd, WM_INITMENUPOPUP, s, 0);
+        SendMessageW(nt_types::narrow(hwnd), WM_INITMENU, nt_types::narrow(s), 0);
+        SendMessageW(nt_types::narrow(hwnd), WM_INITMENUPOPUP, nt_types::narrow(s), 0);
         if enabled && h.state & MF_GRAYED_DISABLED == 0 {
-            SendMessageW(hwnd, WM_SYSCOMMAND, u64::from(cmd), 0x1_0000);
+            SendMessageW(nt_types::narrow(hwnd), WM_SYSCOMMAND, nt_types::narrow(u64::from(cmd)), 0x1_0000);
         }
-        SendMessageW(hwnd, WM_UNINITMENUPOPUP, s, 0);
+        SendMessageW(nt_types::narrow(hwnd), WM_UNINITMENUPOPUP, nt_types::narrow(s), 0);
     } else if enabled {
-        SendMessageW(hwnd, WM_COMMAND, 0x1_0000 | u64::from(cmd), 0);
+        SendMessageW(nt_types::narrow(hwnd), WM_COMMAND, nt_types::narrow(0x1_0000 | u64::from(cmd)), 0);
     }
     1
 }

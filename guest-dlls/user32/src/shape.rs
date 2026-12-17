@@ -4,6 +4,7 @@
 
 use crate::{call, call_e, ptr};
 use nt_types::window::{self as op, LayeredAttributes, shape as sel};
+use nt_types::{Ptr, SPtr};
 
 const SWP_NOSIZE: u32 = 0x1;
 const SWP_NOMOVE: u32 = 0x2;
@@ -23,14 +24,19 @@ fn shape(selector: u64, args: &[u64]) -> u64 {
 /// alpha (LWA_ALPHA) of a WS_EX_LAYERED window; FALSE with
 /// ERROR_INVALID_PARAMETER for a window that is not layered.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetLayeredWindowAttributes(hwnd: u64, key: u32, alpha: u8, flags: u32) -> u32 {
+pub extern "system" fn SetLayeredWindowAttributes(hwnd: SPtr, key: u32, alpha: u8, flags: u32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
     shape(sel::LAYERED_SET, &[hwnd, u64::from(key), u64::from(alpha), u64::from(flags)]) as u32
 }
 
 /// GetLayeredWindowAttributes: what SetLayeredWindowAttributes set; each
 /// out pointer may be NULL.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetLayeredWindowAttributes(hwnd: u64, key: u64, alpha: u64, flags: u64) -> u32 {
+pub extern "system" fn GetLayeredWindowAttributes(hwnd: SPtr, key: Ptr, alpha: Ptr, flags: Ptr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let key = nt_types::wide(key);
+    let alpha = nt_types::wide(alpha);
+    let flags = nt_types::wide(flags);
     let mut out = LayeredAttributes::default();
     if shape(sel::LAYERED_GET, &[hwnd, ptr::addr_of(&mut out)]) == 0 {
         return 0;
@@ -54,7 +60,9 @@ pub extern "system" fn GetLayeredWindowAttributes(hwnd: u64, key: u64, alpha: u6
 /// SetWindowPos), so the call carries SWP_FRAMECHANGED, which sends both
 /// (and WM_NCCALCSIZE; memory: Windows' own sequence is not documented).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetWindowRgn(hwnd: u64, hrgn: u64, redraw: u32) -> i32 {
+pub extern "system" fn SetWindowRgn(hwnd: SPtr, hrgn: SPtr, redraw: u32) -> i32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let hrgn = nt_types::wide_s(hrgn);
     if shape(sel::RGN_SET, &[hwnd, hrgn, u64::from(redraw != 0)]) == 0 {
         return 0;
     }
@@ -71,13 +79,17 @@ pub extern "system" fn SetWindowRgn(hwnd: u64, hrgn: u64, redraw: u32) -> i32 {
 /// GetWindowRgn: a copy of the window region into `hrgn`; ERROR (0) when
 /// the window has none.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetWindowRgn(hwnd: u64, hrgn: u64) -> i32 {
+pub extern "system" fn GetWindowRgn(hwnd: SPtr, hrgn: SPtr) -> i32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let hrgn = nt_types::wide_s(hrgn);
     shape(sel::RGN_GET, &[hwnd, hrgn]) as i32
 }
 
 /// GetWindowRgnBox: the window region's bounds; ERROR (0) without one.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetWindowRgnBox(hwnd: u64, rect: u64) -> i32 {
+pub extern "system" fn GetWindowRgnBox(hwnd: SPtr, rect: Ptr) -> i32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let rect = nt_types::wide(rect);
     if rect == 0 {
         ptr::set_last_error(998);
         return 0;
@@ -89,7 +101,9 @@ pub extern "system" fn GetWindowRgnBox(hwnd: u64, rect: u64) -> i32 {
 /// CHANGEFILTERSTRUCT's ExtStatus. minwine has no integrity levels, so
 /// the filter blocks nothing (D443).
 #[unsafe(no_mangle)]
-pub extern "system" fn ChangeWindowMessageFilterEx(hwnd: u64, message: u32, action: u32, cfs: u64) -> u32 {
+pub extern "system" fn ChangeWindowMessageFilterEx(hwnd: SPtr, message: u32, action: u32, cfs: Ptr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let cfs = nt_types::wide(cfs);
     shape(sel::MSG_FILTER, &[hwnd, u64::from(message), u64::from(action), cfs]) as u32
 }
 

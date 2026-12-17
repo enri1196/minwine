@@ -11,6 +11,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use guest_common::field;
 use guest_common::ptr::{self, GuestPtr};
 use nt_types::abi::{Bitmap, BitmapInfo2, BitmapInfoHeader, IconInfo, ImageInfo, Rect};
+use nt_types::{Ptr, SPtr};
 
 const MAGIC: u64 = u64::from_le_bytes(*b"MWIMLIST");
 const ILC_MASK: u32 = 0x1;
@@ -341,7 +342,8 @@ fn destroy_bitmaps(l: &List) {
 /// `BOOL ImageList_Destroy(HIMAGELIST)`: NULL or a stale list is FALSE (run
 /// r3 `cc-il-destroy-null 0 12345`).
 #[unsafe(no_mangle)]
-pub extern "system" fn ImageList_Destroy(h: u64) -> u32 {
+pub extern "system" fn ImageList_Destroy(h: Ptr) -> u32 {
+    let h = nt_types::wide(h);
     crate::locked(|| {
         let Some(l) = List::read(h) else { return 0 };
         let Some(block) = crate::LIVE.remove(h) else { return 0 };
@@ -353,7 +355,8 @@ pub extern "system" fn ImageList_Destroy(h: u64) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImageList_GetImageCount(h: u64) -> i32 {
+pub extern "system" fn ImageList_GetImageCount(h: Ptr) -> i32 {
+    let h = nt_types::wide(h);
     crate::locked(|| List::read(h).map_or(0, |l| l.count as i32))
 }
 
@@ -362,7 +365,10 @@ pub extern "system" fn ImageList_GetImageCount(h: u64) -> i32 {
 /// Windows ends it with ERROR_INVALID_HANDLE (run r3
 /// `cc-il-add-two-wide 0 6`).
 #[unsafe(no_mangle)]
-pub extern "system" fn ImageList_Add(h: u64, image: u64, mask: u64) -> i32 {
+pub extern "system" fn ImageList_Add(h: Ptr, image: SPtr, mask: SPtr) -> i32 {
+    let h = nt_types::wide(h);
+    let image = nt_types::wide_s(image);
+    let mask = nt_types::wide_s(mask);
     crate::locked(|| {
         let Some(mut l) = List::read(h) else { return -1 };
         let Some((w, _)) = size_of(image) else { return -1 };
@@ -387,7 +393,9 @@ pub extern "system" fn ImageList_Add(h: u64, image: u64, mask: u64) -> i32 {
 /// pixel's), and those pixels become black. The caller's error stays (run
 /// r3 `cc-il-addmasked 2 12345`).
 #[unsafe(no_mangle)]
-pub extern "system" fn ImageList_AddMasked(h: u64, image: u64, key: u32) -> i32 {
+pub extern "system" fn ImageList_AddMasked(h: Ptr, image: SPtr, key: u32) -> i32 {
+    let h = nt_types::wide(h);
+    let image = nt_types::wide_s(image);
     crate::locked(|| {
         let Some(mut l) = List::read(h) else { return -1 };
         let Some((w, _)) = size_of(image) else { return -1 };
@@ -428,7 +436,9 @@ pub extern "system" fn ImageList_AddMasked(h: u64, image: u64, key: u32) -> i32 
 /// index, or -1 for an index out of range. Windows ends every call with
 /// ERROR_INVALID_HANDLE (run r3 `cc-il-replaceicon-* 4 6`, `0 6`, `-1 6`).
 #[unsafe(no_mangle)]
-pub extern "system" fn ImageList_ReplaceIcon(h: u64, i: i32, icon: u64) -> i32 {
+pub extern "system" fn ImageList_ReplaceIcon(h: Ptr, i: i32, icon: SPtr) -> i32 {
+    let h = nt_types::wide(h);
+    let icon = nt_types::wide_s(icon);
     crate::locked(|| {
         let Some(mut l) = List::read(h) else { return -1 };
         ptr::set_last_error(ERROR_INVALID_HANDLE);
@@ -458,7 +468,8 @@ pub extern "system" fn ImageList_ReplaceIcon(h: u64, i: i32, icon: u64) -> i32 {
 /// `BOOL ImageList_Remove(HIMAGELIST, int i)`: -1 removes them all; the
 /// images after `i` move down.
 #[unsafe(no_mangle)]
-pub extern "system" fn ImageList_Remove(h: u64, i: i32) -> u32 {
+pub extern "system" fn ImageList_Remove(h: Ptr, i: i32) -> u32 {
+    let h = nt_types::wide(h);
     crate::locked(|| {
         let Some(mut l) = List::read(h) else { return 0 };
         if i == -1 {
@@ -477,7 +488,10 @@ pub extern "system" fn ImageList_Remove(h: u64, i: i32) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImageList_GetIconSize(h: u64, cx: u64, cy: u64) -> u32 {
+pub extern "system" fn ImageList_GetIconSize(h: Ptr, cx: Ptr, cy: Ptr) -> u32 {
+    let h = nt_types::wide(h);
+    let cx = nt_types::wide(cx);
+    let cy = nt_types::wide(cy);
     crate::locked(|| {
         let Some(l) = List::read(h) else { return 0 };
         if cx == 0 || cy == 0 {
@@ -492,7 +506,8 @@ pub extern "system" fn ImageList_GetIconSize(h: u64, cx: u64, cy: u64) -> u32 {
 /// `BOOL ImageList_SetIconSize(HIMAGELIST, int cx, int cy)`: the list is
 /// emptied (run r3 `cc-il-count-after-seticonsize 0`).
 #[unsafe(no_mangle)]
-pub extern "system" fn ImageList_SetIconSize(h: u64, cx: i32, cy: i32) -> u32 {
+pub extern "system" fn ImageList_SetIconSize(h: Ptr, cx: i32, cy: i32) -> u32 {
+    let h = nt_types::wide(h);
     crate::locked(|| {
         let Some(mut l) = List::read(h) else { return 0 };
         if cx <= 0 || cy <= 0 {
@@ -515,7 +530,9 @@ pub extern "system" fn ImageList_SetIconSize(h: u64, cx: i32, cy: i32) -> u32 {
 /// `BOOL ImageList_GetImageInfo(HIMAGELIST, int i, IMAGEINFO *)`: the
 /// list's own bitmaps and the image's rectangle in them.
 #[unsafe(no_mangle)]
-pub extern "system" fn ImageList_GetImageInfo(h: u64, i: i32, info: u64) -> u32 {
+pub extern "system" fn ImageList_GetImageInfo(h: Ptr, i: i32, info: Ptr) -> u32 {
+    let h = nt_types::wide(h);
+    let info = nt_types::wide(info);
     crate::locked(|| {
         let Some(l) = List::read(h) else { return 0 };
         if !rules::valid(i, l.count) || info == 0 {
@@ -524,8 +541,8 @@ pub extern "system" fn ImageList_GetImageInfo(h: u64, i: i32, info: u64) -> u32 
         let (x, y) = l.cell(i as usize);
         // All 40 bytes, the unused fields 0, as before.
         GuestPtr::<ImageInfo>::new(info).write(ImageInfo {
-            image: l.image,
-            mask: l.mask,
+            image: nt_types::narrow(l.image),
+            mask: nt_types::narrow(l.mask),
             rc_image: Rect { left: x, top: y, right: x + l.cx, bottom: y + l.cy },
             ..ImageInfo::default()
         });
@@ -537,7 +554,8 @@ pub extern "system" fn ImageList_GetImageInfo(h: u64, i: i32, info: u64) -> u32 
 /// image's size with its mask, hot spot at its centre (run r3
 /// `cc-il-geticon-info`: 16x16x1 mask, 16x16x32 colour, hot 8,8).
 #[unsafe(no_mangle)]
-pub extern "system" fn ImageList_GetIcon(h: u64, i: i32, _flags: u32) -> u64 {
+pub extern "system" fn ImageList_GetIcon(h: Ptr, i: i32, _flags: u32) -> u64 {
+    let h = nt_types::wide(h);
     crate::locked(|| {
         let Some(l) = List::read(h) else { return 0 };
         if !rules::valid(i, l.count) {
@@ -561,7 +579,8 @@ fn icon_of(l: &List, i: usize) -> u64 {
                 im::PatBlt(d, 0, 0, l.cx, l.cy, BLACKNESS);
             }
         });
-        let mut ii = IconInfo { icon: 1, mask, color, ..IconInfo::default() };
+        let mut ii =
+            IconInfo { icon: 1, mask: nt_types::narrow(mask), color: nt_types::narrow(color), ..IconInfo::default() };
         icon = im::CreateIconIndirect(ptr::addr_of(&mut ii));
     }
     for b in [color, mask] {
@@ -594,7 +613,9 @@ fn draw(l: &List, i: usize, hdc: u64, x: i32, y: i32, style: u32) -> bool {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ImageList_Draw(h: u64, i: i32, hdc: u64, x: i32, y: i32, style: u32) -> u32 {
+pub extern "system" fn ImageList_Draw(h: Ptr, i: i32, hdc: SPtr, x: i32, y: i32, style: u32) -> u32 {
+    let h = nt_types::wide(h);
+    let hdc = nt_types::wide_s(hdc);
     crate::locked(|| {
         let Some(l) = List::read(h) else { return 0 };
         if !rules::valid(i, l.count) {
@@ -707,7 +728,8 @@ fn leave_drag() {
 /// `BOOL ImageList_BeginDrag(HIMAGELIST, int i, int dxHotspot, int
 /// dyHotspot)`: image `i` copied as the drag image.
 #[unsafe(no_mangle)]
-pub extern "system" fn ImageList_BeginDrag(h: u64, i: i32, dx: i32, dy: i32) -> u32 {
+pub extern "system" fn ImageList_BeginDrag(h: Ptr, i: i32, dx: i32, dy: i32) -> u32 {
+    let h = nt_types::wide(h);
     crate::locked(|| {
         let Some(l) = List::read(h) else { return 0 };
         if !rules::valid(i, l.count) {
@@ -729,7 +751,8 @@ pub extern "system" fn ImageList_BeginDrag(h: u64, i: i32, dx: i32, dy: i32) -> 
 /// the window at (`x`, `y`) of its window rectangle. Drawing on the screen
 /// (no window) is not supported: FALSE with ERROR_NOT_SUPPORTED.
 #[unsafe(no_mangle)]
-pub extern "system" fn ImageList_DragEnter(hwnd: u64, x: i32, y: i32) -> u32 {
+pub extern "system" fn ImageList_DragEnter(hwnd: SPtr, x: i32, y: i32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
     crate::locked(|| {
         let Some(l) = List::read(dget(&DRAG.list)) else { return 0 };
         if hwnd == 0 || im::IsWindow(hwnd) == 0 {

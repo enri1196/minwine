@@ -18,6 +18,7 @@ use nt_types::abi::{SafeArray, SafeArrayBound, SafeArrayPrefix};
 use crate::bstr;
 use crate::imports::HeapBlock;
 use crate::variant;
+use nt_types::Ptr;
 
 const FADF_HAVEIID: u16 = 0x40;
 const FADF_HAVEVARTYPE: u16 = 0x80;
@@ -69,7 +70,7 @@ fn elem_size(psa: u64) -> u64 {
 }
 
 fn data(psa: u64) -> u64 {
-    field!(sa(psa), SafeArray.data).read()
+    nt_types::wide(field!(sa(psa), SafeArray.data).read())
 }
 
 /// Bound `i` as stored (the last dimension is stored first).
@@ -113,20 +114,21 @@ fn descriptor(t: u16, n: u32, bounds: &[(u32, i32)], inline: bool) -> u64 {
         field!(prefix(psa), SafeArrayPrefix.vartype).write(u32::from(t));
     }
     if inline {
-        field!(a, SafeArray.data).write(psa + desc);
+        field!(a, SafeArray.data).write(nt_types::narrow(psa + desc));
     } else {
         let Some(d) = HeapBlock::new_zeroed(total.saturating_mul(u64::from(size)).max(1)) else {
             return 0;
         };
         // The array's until `SafeArrayDestroy`.
-        field!(a, SafeArray.data).write(d.into_raw());
+        field!(a, SafeArray.data).write(nt_types::narrow(d.into_raw()));
     }
     // The caller's until `SafeArrayDestroy`.
     owner.into_raw() + PRE
 }
 
 /// `SAFEARRAY *SafeArrayCreate(VARTYPE vt, UINT cDims, SAFEARRAYBOUND *rgsabound)`
-pub extern "system" fn SafeArrayCreate(t: u16, n: u32, bounds: u64) -> u64 {
+pub extern "system" fn SafeArrayCreate(t: u16, n: u32, bounds: Ptr) -> u64 {
+    let bounds = nt_types::wide(bounds);
     if n == 0 || bounds == 0 || n > 64 || matches!(t, vt::EMPTY | vt::NULL) {
         return 0;
     }
@@ -167,7 +169,10 @@ fn element(psa: u64, indices: u64) -> Result<u64, u32> {
 }
 
 /// `HRESULT SafeArrayPutElement(SAFEARRAY *psa, LONG *rgIndices, void *pv)`
-pub extern "system" fn SafeArrayPutElement(psa: u64, indices: u64, pv: u64) -> u32 {
+pub extern "system" fn SafeArrayPutElement(psa: Ptr, indices: Ptr, pv: Ptr) -> u32 {
+    let psa = nt_types::wide(psa);
+    let indices = nt_types::wide(indices);
+    let pv = nt_types::wide(pv);
     if psa == 0 || indices == 0 {
         return hr::E_INVALIDARG;
     }
@@ -193,7 +198,7 @@ pub extern "system" fn SafeArrayPutElement(psa: u64, indices: u64, pv: u64) -> u
             variant::release(old);
         }
     } else if f & FADF_VARIANT != 0 {
-        return variant::VariantCopy(at, pv);
+        return variant::VariantCopy(nt_types::narrow(at), nt_types::narrow(pv));
     } else {
         ptr::copy(at, pv, elem_size(psa));
     }
@@ -201,7 +206,10 @@ pub extern "system" fn SafeArrayPutElement(psa: u64, indices: u64, pv: u64) -> u
 }
 
 /// `HRESULT SafeArrayGetElement(SAFEARRAY *psa, LONG *rgIndices, void *pv)`
-pub extern "system" fn SafeArrayGetElement(psa: u64, indices: u64, pv: u64) -> u32 {
+pub extern "system" fn SafeArrayGetElement(psa: Ptr, indices: Ptr, pv: Ptr) -> u32 {
+    let psa = nt_types::wide(psa);
+    let indices = nt_types::wide(indices);
+    let pv = nt_types::wide(pv);
     if psa == 0 || indices == 0 || pv == 0 {
         return hr::E_INVALIDARG;
     }
@@ -224,8 +232,8 @@ pub extern "system" fn SafeArrayGetElement(psa: u64, indices: u64, pv: u64) -> u
         }
         write_u64(pv, v);
     } else if f & FADF_VARIANT != 0 {
-        variant::VariantInit(pv);
-        return variant::VariantCopy(pv, at);
+        variant::VariantInit(nt_types::narrow(pv));
+        return variant::VariantCopy(nt_types::narrow(pv), nt_types::narrow(at));
     } else {
         ptr::copy(pv, at, elem_size(psa));
     }
@@ -233,12 +241,14 @@ pub extern "system" fn SafeArrayGetElement(psa: u64, indices: u64, pv: u64) -> u
 }
 
 /// `UINT SafeArrayGetDim(SAFEARRAY *psa)`
-pub extern "system" fn SafeArrayGetDim(psa: u64) -> u32 {
+pub extern "system" fn SafeArrayGetDim(psa: Ptr) -> u32 {
+    let psa = nt_types::wide(psa);
     if psa == 0 { 0 } else { dims(psa) }
 }
 
 /// `UINT SafeArrayGetElemsize(SAFEARRAY *psa)`
-pub extern "system" fn SafeArrayGetElemsize(psa: u64) -> u32 {
+pub extern "system" fn SafeArrayGetElemsize(psa: Ptr) -> u32 {
+    let psa = nt_types::wide(psa);
     if psa == 0 { 0 } else { field!(sa(psa), SafeArray.element_size).read() }
 }
 
@@ -257,17 +267,23 @@ fn bound_of(psa: u64, n: u32, out: u64, upper: bool) -> u32 {
 }
 
 /// `HRESULT SafeArrayGetLBound(SAFEARRAY *psa, UINT nDim, LONG *plLbound)`
-pub extern "system" fn SafeArrayGetLBound(psa: u64, n: u32, out: u64) -> u32 {
+pub extern "system" fn SafeArrayGetLBound(psa: Ptr, n: u32, out: Ptr) -> u32 {
+    let psa = nt_types::wide(psa);
+    let out = nt_types::wide(out);
     bound_of(psa, n, out, false)
 }
 
 /// `HRESULT SafeArrayGetUBound(SAFEARRAY *psa, UINT nDim, LONG *plUbound)`
-pub extern "system" fn SafeArrayGetUBound(psa: u64, n: u32, out: u64) -> u32 {
+pub extern "system" fn SafeArrayGetUBound(psa: Ptr, n: u32, out: Ptr) -> u32 {
+    let psa = nt_types::wide(psa);
+    let out = nt_types::wide(out);
     bound_of(psa, n, out, true)
 }
 
 /// `HRESULT SafeArrayGetVartype(SAFEARRAY *psa, VARTYPE *pvt)`
-pub extern "system" fn SafeArrayGetVartype(psa: u64, out: u64) -> u32 {
+pub extern "system" fn SafeArrayGetVartype(psa: Ptr, out: Ptr) -> u32 {
+    let psa = nt_types::wide(psa);
+    let out = nt_types::wide(out);
     if psa == 0 || out == 0 {
         return hr::E_INVALIDARG;
     }
@@ -286,7 +302,8 @@ pub extern "system" fn SafeArrayGetVartype(psa: u64, out: u64) -> u32 {
 }
 
 /// `HRESULT SafeArrayLock(SAFEARRAY *psa)`
-pub extern "system" fn SafeArrayLock(psa: u64) -> u32 {
+pub extern "system" fn SafeArrayLock(psa: Ptr) -> u32 {
+    let psa = nt_types::wide(psa);
     if psa == 0 {
         return hr::E_INVALIDARG;
     }
@@ -301,7 +318,8 @@ pub extern "system" fn SafeArrayLock(psa: u64) -> u32 {
 
 /// `HRESULT SafeArrayUnlock(SAFEARRAY *psa)`: `E_UNEXPECTED` when not
 /// locked (run r5).
-pub extern "system" fn SafeArrayUnlock(psa: u64) -> u32 {
+pub extern "system" fn SafeArrayUnlock(psa: Ptr) -> u32 {
+    let psa = nt_types::wide(psa);
     if psa == 0 {
         return hr::E_INVALIDARG;
     }
@@ -315,11 +333,13 @@ pub extern "system" fn SafeArrayUnlock(psa: u64) -> u32 {
 }
 
 /// `HRESULT SafeArrayAccessData(SAFEARRAY *psa, void **ppvData)`
-pub extern "system" fn SafeArrayAccessData(psa: u64, out: u64) -> u32 {
+pub extern "system" fn SafeArrayAccessData(psa: Ptr, out: Ptr) -> u32 {
+    let psa = nt_types::wide(psa);
+    let out = nt_types::wide(out);
     if psa == 0 || out == 0 {
         return hr::E_INVALIDARG;
     }
-    let r = SafeArrayLock(psa);
+    let r = SafeArrayLock(nt_types::narrow(psa));
     if r == hr::S_OK {
         write_u64(out, data(psa));
     }
@@ -327,8 +347,9 @@ pub extern "system" fn SafeArrayAccessData(psa: u64, out: u64) -> u32 {
 }
 
 /// `HRESULT SafeArrayUnaccessData(SAFEARRAY *psa)`
-pub extern "system" fn SafeArrayUnaccessData(psa: u64) -> u32 {
-    SafeArrayUnlock(psa)
+pub extern "system" fn SafeArrayUnaccessData(psa: Ptr) -> u32 {
+    let psa = nt_types::wide(psa);
+    SafeArrayUnlock(nt_types::narrow(psa))
 }
 
 /// Free each element's resources.
@@ -348,13 +369,14 @@ fn clear_elements(psa: u64) {
             }
             write_u64(at, 0);
         } else if f & FADF_VARIANT != 0 {
-            variant::VariantClear(at);
+            variant::VariantClear(nt_types::narrow(at));
         }
     }
 }
 
 /// `HRESULT SafeArrayDestroy(SAFEARRAY *psa)`
-pub extern "system" fn SafeArrayDestroy(psa: u64) -> u32 {
+pub extern "system" fn SafeArrayDestroy(psa: Ptr) -> u32 {
+    let psa = nt_types::wide(psa);
     if psa == 0 {
         return hr::S_OK;
     }
@@ -371,7 +393,9 @@ pub extern "system" fn SafeArrayDestroy(psa: u64) -> u32 {
 
 /// `HRESULT SafeArrayCopy(SAFEARRAY *psa, SAFEARRAY **ppsaOut)`: a plain
 /// copy, deep for owned elements.
-pub extern "system" fn SafeArrayCopy(psa: u64, out: u64) -> u32 {
+pub extern "system" fn SafeArrayCopy(psa: Ptr, out: Ptr) -> u32 {
+    let psa = nt_types::wide(psa);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_INVALIDARG;
     }
@@ -380,7 +404,7 @@ pub extern "system" fn SafeArrayCopy(psa: u64, out: u64) -> u32 {
         return hr::S_OK;
     }
     let mut t = 0u16;
-    if SafeArrayGetVartype(psa, ptr::addr_of(&mut t)) != hr::S_OK {
+    if SafeArrayGetVartype(nt_types::narrow(psa), nt_types::narrow(ptr::addr_of(&mut t))) != hr::S_OK {
         return hr::E_INVALIDARG;
     }
     let n = dims(psa);
@@ -405,7 +429,7 @@ pub extern "system" fn SafeArrayCopy(psa: u64, out: u64) -> u32 {
             }
             write_u64(d, p);
         } else if f & FADF_VARIANT != 0 {
-            variant::VariantCopy(d, s);
+            variant::VariantCopy(nt_types::narrow(d), nt_types::narrow(s));
         } else {
             ptr::copy(d, s, size);
         }

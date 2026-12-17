@@ -3,6 +3,7 @@
 
 use crate::imports as k;
 use crate::ptr::{self, GuestPtr};
+use nt_types::Ptr;
 
 const CP_ACP: u32 = 0;
 const CP_OEMCP: u32 = 1;
@@ -65,22 +66,26 @@ fn case_buff_w(p: u64, n: u32, upper: bool) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn CharUpperW(p: u64) -> u64 {
+pub extern "system" fn CharUpperW(p: Ptr) -> u64 {
+    let p = nt_types::wide(p);
     case_w(p, true)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn CharLowerW(p: u64) -> u64 {
+pub extern "system" fn CharLowerW(p: Ptr) -> u64 {
+    let p = nt_types::wide(p);
     case_w(p, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn CharUpperBuffW(p: u64, n: u32) -> u32 {
+pub extern "system" fn CharUpperBuffW(p: Ptr, n: u32) -> u32 {
+    let p = nt_types::wide(p);
     case_buff_w(p, n, true)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn CharLowerBuffW(p: u64, n: u32) -> u32 {
+pub extern "system" fn CharLowerBuffW(p: Ptr, n: u32) -> u32 {
+    let p = nt_types::wide(p);
     case_buff_w(p, n, false)
 }
 
@@ -126,7 +131,9 @@ fn recode(src: u64, n: usize, dst: u64, from: u32, to: u32) -> bool {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn CharToOemA(src: u64, dst: u64) -> u32 {
+pub extern "system" fn CharToOemA(src: Ptr, dst: Ptr) -> u32 {
+    let src = nt_types::wide(src);
+    let dst = nt_types::wide(dst);
     if src == 0 || dst == 0 {
         return 0;
     }
@@ -135,7 +142,9 @@ pub extern "system" fn CharToOemA(src: u64, dst: u64) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn CharToOemBuffA(src: u64, dst: u64, n: u32) -> u32 {
+pub extern "system" fn CharToOemBuffA(src: Ptr, dst: Ptr, n: u32) -> u32 {
+    let src = nt_types::wide(src);
+    let dst = nt_types::wide(dst);
     if src == 0 || dst == 0 {
         return 0;
     }
@@ -143,7 +152,9 @@ pub extern "system" fn CharToOemBuffA(src: u64, dst: u64, n: u32) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn CharToOemBuffW(src: u64, dst: u64, n: u32) -> u32 {
+pub extern "system" fn CharToOemBuffW(src: Ptr, dst: Ptr, n: u32) -> u32 {
+    let src = nt_types::wide(src);
+    let dst = nt_types::wide(dst);
     if src == 0 || dst == 0 {
         return 0;
     }
@@ -154,7 +165,9 @@ pub extern "system" fn CharToOemBuffW(src: u64, dst: u64, n: u32) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn CharToOemW(src: u64, dst: u64) -> u32 {
+pub extern "system" fn CharToOemW(src: Ptr, dst: Ptr) -> u32 {
+    let src = nt_types::wide(src);
+    let dst = nt_types::wide(dst);
     if src == 0 || dst == 0 {
         return 0;
     }
@@ -163,7 +176,9 @@ pub extern "system" fn CharToOemW(src: u64, dst: u64) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn OemToCharA(src: u64, dst: u64) -> u32 {
+pub extern "system" fn OemToCharA(src: Ptr, dst: Ptr) -> u32 {
+    let src = nt_types::wide(src);
+    let dst = nt_types::wide(dst);
     if src == 0 || dst == 0 {
         return 0;
     }
@@ -172,7 +187,9 @@ pub extern "system" fn OemToCharA(src: u64, dst: u64) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn OemToCharBuffA(src: u64, dst: u64, n: u32) -> u32 {
+pub extern "system" fn OemToCharBuffA(src: Ptr, dst: Ptr, n: u32) -> u32 {
+    let src = nt_types::wide(src);
+    let dst = nt_types::wide(dst);
     if src == 0 || dst == 0 {
         return 0;
     }
@@ -180,7 +197,9 @@ pub extern "system" fn OemToCharBuffA(src: u64, dst: u64, n: u32) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn OemToCharW(src: u64, dst: u64) -> u32 {
+pub extern "system" fn OemToCharW(src: Ptr, dst: Ptr) -> u32 {
+    let src = nt_types::wide(src);
+    let dst = nt_types::wide(dst);
     if src == 0 || dst == 0 {
         return 0;
     }
@@ -219,7 +238,10 @@ impl Out {
 /// `%hs` ANSI (run r3 help-wsprintf*). The output is at most 1023
 /// characters and a NUL; the value is its length.
 #[unsafe(no_mangle)]
-pub extern "system" fn wvsprintfW(buf: u64, fmt: u64, args: u64) -> i32 {
+pub extern "system" fn wvsprintfW(buf: Ptr, fmt: Ptr, args: Ptr) -> i32 {
+    let buf = nt_types::wide(buf);
+    let fmt = nt_types::wide(fmt);
+    let args = nt_types::wide(args);
     if buf == 0 || fmt == 0 {
         return 0;
     }
@@ -463,7 +485,9 @@ fn find_string(module: u64, id: u32) -> Option<(u64, u32)> {
 /// found in the thread's UI-language order, satellites included (D668
 /// item 3).
 #[unsafe(no_mangle)]
-pub extern "system" fn LoadStringW(module: u64, id: u32, buf: u64, max: i32) -> i32 {
+pub extern "system" fn LoadStringW(module: Ptr, id: u32, buf: Ptr, max: i32) -> i32 {
+    let module = nt_types::wide(module);
+    let buf = nt_types::wide(buf);
     if buf == 0 {
         ptr::set_last_error(87);
         return 0;
@@ -480,7 +504,9 @@ pub extern "system" fn LoadStringW(module: u64, id: u32, buf: u64, max: i32) -> 
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn LoadStringA(module: u64, id: u32, buf: u64, max: i32) -> i32 {
+pub extern "system" fn LoadStringA(module: Ptr, id: u32, buf: Ptr, max: i32) -> i32 {
+    let module = nt_types::wide(module);
+    let buf = nt_types::wide(buf);
     if buf == 0 || max <= 0 {
         ptr::set_last_error(87);
         return 0;

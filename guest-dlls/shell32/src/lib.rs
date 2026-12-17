@@ -26,6 +26,7 @@ use shell::known::{self, Csidl, Fixed, PathBuf, Sys, kf};
 use shell::text::BACKSLASH;
 
 use imports::{self as k, CoTaskBlock};
+use nt_types::{Ptr, SPtr};
 
 guest_common::dll_entry!();
 
@@ -375,7 +376,10 @@ fn read_guid(p: u64) -> known::Guid {
 /// PWSTR *ppszPath)`: the path in a CoTaskMem block of its exact size; NULL
 /// on failure (D326).
 #[unsafe(no_mangle)]
-pub extern "system" fn SHGetKnownFolderPath(rfid: u64, flags: u32, token: u64, out: u64) -> u32 {
+pub extern "system" fn SHGetKnownFolderPath(rfid: Ptr, flags: u32, token: SPtr, out: Ptr) -> u32 {
+    let rfid = nt_types::wide(rfid);
+    let token = nt_types::wide_s(token);
+    let out = nt_types::wide(out);
     if out == 0 || rfid == 0 {
         return hr::E_INVALIDARG;
     }
@@ -428,7 +432,10 @@ fn folder_path(csidl: u32, token: u64, ty: u32, p: &mut PathBuf) -> u32 {
 /// LPWSTR pszPath)`: the path into a `MAX_PATH` buffer, written only on
 /// success.
 #[unsafe(no_mangle)]
-pub extern "system" fn SHGetFolderPathW(_hwnd: u64, csidl: i32, token: u64, ty: u32, path: u64) -> u32 {
+pub extern "system" fn SHGetFolderPathW(_hwnd: SPtr, csidl: i32, token: SPtr, ty: u32, path: Ptr) -> u32 {
+    let _hwnd = nt_types::wide_s(_hwnd);
+    let token = nt_types::wide_s(token);
+    let path = nt_types::wide(path);
     if path == 0 {
         return hr::E_INVALIDARG;
     }
@@ -446,7 +453,10 @@ pub extern "system" fn SHGetFolderPathW(_hwnd: u64, csidl: i32, token: u64, ty: 
 
 /// `HRESULT SHGetFolderPathA(...)`: the same in the process code page.
 #[unsafe(no_mangle)]
-pub extern "system" fn SHGetFolderPathA(_hwnd: u64, csidl: i32, token: u64, ty: u32, path: u64) -> u32 {
+pub extern "system" fn SHGetFolderPathA(_hwnd: SPtr, csidl: i32, token: SPtr, ty: u32, path: Ptr) -> u32 {
+    let _hwnd = nt_types::wide_s(_hwnd);
+    let token = nt_types::wide_s(token);
+    let path = nt_types::wide(path);
     if path == 0 {
         return hr::E_INVALIDARG;
     }
@@ -476,18 +486,22 @@ const CSIDL_FLAG_CREATE: u32 = 0x8000;
 
 /// `BOOL SHGetSpecialFolderPathW(HWND hwnd, LPWSTR pszPath, int csidl, BOOL fCreate)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SHGetSpecialFolderPathW(hwnd: u64, path: u64, csidl: i32, create: u32) -> u32 {
+pub extern "system" fn SHGetSpecialFolderPathW(hwnd: SPtr, path: Ptr, csidl: i32, create: u32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let path = nt_types::wide(path);
     let c = csidl as u32 | if create != 0 { CSIDL_FLAG_CREATE } else { 0 };
-    let h = SHGetFolderPathW(hwnd, c as i32, 0, 0, path);
+    let h = SHGetFolderPathW(nt_types::narrow(hwnd), c as i32, 0, 0, nt_types::narrow(path));
     special_error(c);
     (h == hr::S_OK) as u32
 }
 
 /// `BOOL SHGetSpecialFolderPathA(HWND hwnd, LPSTR pszPath, int csidl, BOOL fCreate)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SHGetSpecialFolderPathA(hwnd: u64, path: u64, csidl: i32, create: u32) -> u32 {
+pub extern "system" fn SHGetSpecialFolderPathA(hwnd: SPtr, path: Ptr, csidl: i32, create: u32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let path = nt_types::wide(path);
     let c = csidl as u32 | if create != 0 { CSIDL_FLAG_CREATE } else { 0 };
-    let h = SHGetFolderPathA(hwnd, c as i32, 0, 0, path);
+    let h = SHGetFolderPathA(nt_types::narrow(hwnd), c as i32, 0, 0, nt_types::narrow(path));
     special_error(c);
     (h == hr::S_OK) as u32
 }
@@ -514,7 +528,10 @@ fn set_value(root: u64, sub: &str, name: &str, ty: u32, v: &mut PathBuf) -> u32 
 /// unexpanded) and its Shell Folders value (D326). Nothing is created or
 /// moved.
 #[unsafe(no_mangle)]
-pub extern "system" fn SHSetKnownFolderPath(rfid: u64, flags: u32, token: u64, path: u64) -> u32 {
+pub extern "system" fn SHSetKnownFolderPath(rfid: Ptr, flags: u32, token: SPtr, path: Ptr) -> u32 {
+    let rfid = nt_types::wide(rfid);
+    let token = nt_types::wide_s(token);
+    let path = nt_types::wide(path);
     if !known::set_flags_ok(flags) || rfid == 0 {
         return hr::E_INVALIDARG;
     }

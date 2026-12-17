@@ -12,7 +12,7 @@ use super::user::Point;
 use super::win32::{FileTime, Guid};
 
 crate::abi_struct! {
-    #[layout(size = 3, no_padding)]
+    #[layout(size = 3, x86 = 0x3, no_padding)]
     /// `SHITEMID` (`shtypes.h`, packed 1): an ID list item's head, `cb`
     /// (the item's size, its own two bytes included; 0 ends the list), then
     /// `abID`, whose first byte minwine's items use as their type. Before:
@@ -20,14 +20,14 @@ crate::abi_struct! {
     #[repr(C, packed)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ShItemId {
-        pub cb: u16 = 0,
+        pub cb: u16 = 0 | 0x0,
         /// `BYTE abID[1]`: the item's first data byte.
-        pub ab_id: [u8; 1] = 2,
+        pub ab_id: [u8; 1] = 2 | 0x2,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 20, no_padding)]
+    #[layout(size = 20, x86 = 0x14, no_padding)]
     /// `DROPFILES` (`shlobj.h`, packed 1; every field 4-aligned, so the
     /// offsets are the natural ones): the header of an `HDROP` block, the
     /// names at `pFiles` from its start. Before: `shell::drop`'s `P_FILES`
@@ -36,10 +36,10 @@ crate::abi_struct! {
     #[repr(C, packed)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct DropFiles {
-        pub files: u32 = 0,
-        pub pt: Point = 4,
-        pub nc: u32 = 12,
-        pub wide: u32 = 16,
+        pub files: u32 = 0 | 0x0,
+        pub pt: Point = 4 | 0x4,
+        pub nc: u32 = 12 | 0xC,
+        pub wide: u32 = 16 | 0x10,
     }
 }
 
@@ -109,7 +109,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, x86 = 0x8, no_padding)]
     /// `SHARDAPPIDINFO` and `SHARDAPPIDINFOIDLIST` (`shlobj_core.h`), one
     /// shape: the item (an `IShellItem *`, or an absolute ID list), then
     /// the AppUserModelID string. `SHAddToRecentDocs` reads the item
@@ -117,7 +117,7 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ShardAppIdInfo {
-        pub item: u64 = 0,
-        pub app_id: u64 = 8,
+        pub item: crate::Ptr = 0 | 0x0,
+        pub app_id: crate::Ptr = 8 | 0x4,
     }
 }

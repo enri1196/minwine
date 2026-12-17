@@ -438,7 +438,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 20, no_padding, plain)]
+    #[layout(size = 20, x86 = 0x14, no_padding, plain)]
     /// `SECURITY_DESCRIPTOR_RELATIVE` (`winnt.h`): the self-relative
     /// descriptor's head, its parts at byte offsets from its start (0 for
     /// none). nt-abi `registry.rs` `read_security_descriptor` reads it (one
@@ -450,14 +450,14 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SecurityDescriptorRelative {
         /// `SECURITY_DESCRIPTOR_REVISION` (1).
-        pub revision: u8 = 0,
-        pub sbz1: u8 = 1,
+        pub revision: u8 = 0 | 0x0,
+        pub sbz1: u8 = 1 | 0x1,
         /// `SECURITY_DESCRIPTOR_CONTROL` (`SE_*`).
-        pub control: u16 = 2,
-        pub owner: u32 = 4,
-        pub group: u32 = 8,
-        pub sacl: u32 = 12,
-        pub dacl: u32 = 16,
+        pub control: u16 = 2 | 0x2,
+        pub owner: u32 = 4 | 0x4,
+        pub group: u32 = 8 | 0x8,
+        pub sacl: u32 = 12 | 0xC,
+        pub dacl: u32 = 16 | 0x10,
     }
 }
 
@@ -509,7 +509,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding, plain)]
+    #[layout(size = 32, x86 = 0x14, no_padding, plain)]
     /// `TRUSTEE_W` / `TRUSTEE_A` (`accctrl.h`, x64): who an access entry
     /// is for. advapi32 `security.rs` fills it (`BuildTrusteeWithNameW`)
     /// and reads it (`BuildSecurityDescriptorW`'s owner and group, D794).
@@ -517,22 +517,22 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Trustee {
         /// `PTRUSTEE pMultipleTrustee`: NULL (Learn: not supported).
-        pub multiple_trustee: u64 = 0,
+        pub multiple_trustee: crate::Ptr = 0 | 0x0,
         /// `MULTIPLE_TRUSTEE_OPERATION`: `NO_MULTIPLE_TRUSTEE` (0).
-        pub multiple_trustee_operation: u32 = 8,
+        pub multiple_trustee_operation: u32 = 8 | 0x4,
         /// `TRUSTEE_FORM`: `TRUSTEE_IS_SID` (0), `TRUSTEE_IS_NAME` (1), ...
-        pub trustee_form: u32 = 12,
+        pub trustee_form: u32 = 12 | 0x8,
         /// `TRUSTEE_TYPE`: `TRUSTEE_IS_UNKNOWN` (0), ...
-        pub trustee_type: u32 = 16,
+        pub trustee_type: u32 = 16 | 0xC,
         /// The hole before `ptstrName`.
-        pub _pad: u32 = 20,
+        pub _pad: [u8; crate::pick(4, 0)] = 20 | 0x10,
         /// `LPWSTR ptstrName`: the name, or the SID by `trustee_form`.
-        pub name: u64 = 24,
+        pub name: crate::Ptr = 24 | 0x10,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 48, no_padding, plain)]
+    #[layout(size = 48, x86 = 0x20, no_padding, plain)]
     /// `EXPLICIT_ACCESS_W` / `_A` (`accctrl.h`, x64): one access entry,
     /// its `TRUSTEE` inline from offset 16 (the fields of [`Trustee`],
     /// prefixed). advapi32 `security.rs` fills it
@@ -541,19 +541,19 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ExplicitAccess {
-        pub access_permissions: u32 = 0,
+        pub access_permissions: u32 = 0 | 0x0,
         /// `ACCESS_MODE`: `GRANT_ACCESS` (1), `SET_ACCESS` (2), ...
-        pub access_mode: u32 = 4,
+        pub access_mode: u32 = 4 | 0x4,
         /// `grfInheritance`: the ACE inheritance flags.
-        pub inheritance: u32 = 8,
+        pub inheritance: u32 = 8 | 0x8,
         /// The hole before `Trustee`.
-        pub _pad: u32 = 12,
-        pub trustee_multiple_trustee: u64 = 16,
-        pub trustee_multiple_trustee_operation: u32 = 24,
-        pub trustee_form: u32 = 28,
-        pub trustee_type: u32 = 32,
-        pub trustee_pad: u32 = 36,
-        pub trustee_name: u64 = 40,
+        pub _pad: [u8; crate::pick(4, 0)] = 12 | 0xC,
+        pub trustee_multiple_trustee: crate::Ptr = 16 | 0xC,
+        pub trustee_multiple_trustee_operation: u32 = 24 | 0x10,
+        pub trustee_form: u32 = 28 | 0x14,
+        pub trustee_type: u32 = 32 | 0x18,
+        pub trustee_pad: [u8; crate::pick(4, 0)] = 36 | 0x1C,
+        pub trustee_name: crate::Ptr = 40 | 0x1C,
     }
 }
 

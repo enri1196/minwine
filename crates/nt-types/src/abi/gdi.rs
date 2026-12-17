@@ -12,7 +12,7 @@ use super::user::{Point, Rect};
 use super::win32::Luid;
 
 crate::abi_struct! {
-    #[layout(size = 92, no_padding, plain)]
+    #[layout(size = 92, x86 = 0x5C, no_padding, plain)]
     /// `LOGFONTW` (`wingdi.h`). Before: nt-layer `imm.rs` `LOGFONT_SIZE`
     /// (92), which imm32's `LOGFONTW` repeated (D696); user32
     /// `dialog.rs` `create_font`, a `[u8; 92]` (height 0, weight 16, italic
@@ -22,26 +22,26 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct LogFontW {
-        pub height: i32 = 0,
-        pub width: i32 = 4,
-        pub escapement: i32 = 8,
-        pub orientation: i32 = 12,
-        pub weight: i32 = 16,
-        pub italic: u8 = 20,
-        pub underline: u8 = 21,
-        pub strike_out: u8 = 22,
-        pub char_set: u8 = 23,
-        pub out_precision: u8 = 24,
-        pub clip_precision: u8 = 25,
-        pub quality: u8 = 26,
-        pub pitch_and_family: u8 = 27,
+        pub height: i32 = 0 | 0x0,
+        pub width: i32 = 4 | 0x4,
+        pub escapement: i32 = 8 | 0x8,
+        pub orientation: i32 = 12 | 0xC,
+        pub weight: i32 = 16 | 0x10,
+        pub italic: u8 = 20 | 0x14,
+        pub underline: u8 = 21 | 0x15,
+        pub strike_out: u8 = 22 | 0x16,
+        pub char_set: u8 = 23 | 0x17,
+        pub out_precision: u8 = 24 | 0x18,
+        pub clip_precision: u8 = 25 | 0x19,
+        pub quality: u8 = 26 | 0x1A,
+        pub pitch_and_family: u8 = 27 | 0x1B,
         /// `LF_FACESIZE` (32) units, NUL-terminated.
-        pub face_name: [u16; 32] = 28,
+        pub face_name: [u16; 32] = 28 | 0x1C,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 60, no_padding, plain)]
+    #[layout(size = 60, x86 = 0x3C, no_padding, plain)]
     /// `TEXTMETRICW` (`wingdi.h`): eleven `LONG`s, four `WCHAR`s, five
     /// bytes and 3 bytes of tail padding. Before: the `[u8; 60]` buffers of
     /// user32 (`draw.rs` `metrics`: height 0, ascent 4, external leading
@@ -54,33 +54,33 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TextMetricW {
-        pub height: i32 = 0,
-        pub ascent: i32 = 4,
-        pub descent: i32 = 8,
-        pub internal_leading: i32 = 12,
-        pub external_leading: i32 = 16,
-        pub ave_char_width: i32 = 20,
-        pub max_char_width: i32 = 24,
-        pub weight: i32 = 28,
-        pub overhang: i32 = 32,
-        pub digitized_aspect_x: i32 = 36,
-        pub digitized_aspect_y: i32 = 40,
-        pub first_char: u16 = 44,
-        pub last_char: u16 = 46,
-        pub default_char: u16 = 48,
-        pub break_char: u16 = 50,
-        pub italic: u8 = 52,
-        pub underlined: u8 = 53,
-        pub struck_out: u8 = 54,
-        pub pitch_and_family: u8 = 55,
-        pub char_set: u8 = 56,
+        pub height: i32 = 0 | 0x0,
+        pub ascent: i32 = 4 | 0x4,
+        pub descent: i32 = 8 | 0x8,
+        pub internal_leading: i32 = 12 | 0xC,
+        pub external_leading: i32 = 16 | 0x10,
+        pub ave_char_width: i32 = 20 | 0x14,
+        pub max_char_width: i32 = 24 | 0x18,
+        pub weight: i32 = 28 | 0x1C,
+        pub overhang: i32 = 32 | 0x20,
+        pub digitized_aspect_x: i32 = 36 | 0x24,
+        pub digitized_aspect_y: i32 = 40 | 0x28,
+        pub first_char: u16 = 44 | 0x2C,
+        pub last_char: u16 = 46 | 0x2E,
+        pub default_char: u16 = 48 | 0x30,
+        pub break_char: u16 = 50 | 0x32,
+        pub italic: u8 = 52 | 0x34,
+        pub underlined: u8 = 53 | 0x35,
+        pub struck_out: u8 = 54 | 0x36,
+        pub pitch_and_family: u8 = 55 | 0x37,
+        pub char_set: u8 = 56 | 0x38,
         /// The tail padding; zero.
-        pub _pad0: [u8; 3] = 57,
+        pub _pad0: [u8; 3] = 57 | 0x39,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 60, no_padding, plain)]
+    #[layout(size = 60, x86 = 0x3C, no_padding, plain)]
     /// `LOGFONTA` (`wingdi.h`): [`LogFontW`]'s first 28 bytes, then a
     /// 32-byte `lfFaceName`. Before: gdi32 `text.rs` `EnumFontFamiliesA`,
     /// the first 60 bytes of a zeroed `[u8; 188]` (the 28 bytes copied from
@@ -89,26 +89,26 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct LogFontA {
-        pub height: i32 = 0,
-        pub width: i32 = 4,
-        pub escapement: i32 = 8,
-        pub orientation: i32 = 12,
-        pub weight: i32 = 16,
-        pub italic: u8 = 20,
-        pub underline: u8 = 21,
-        pub strike_out: u8 = 22,
-        pub char_set: u8 = 23,
-        pub out_precision: u8 = 24,
-        pub clip_precision: u8 = 25,
-        pub quality: u8 = 26,
-        pub pitch_and_family: u8 = 27,
+        pub height: i32 = 0 | 0x0,
+        pub width: i32 = 4 | 0x4,
+        pub escapement: i32 = 8 | 0x8,
+        pub orientation: i32 = 12 | 0xC,
+        pub weight: i32 = 16 | 0x10,
+        pub italic: u8 = 20 | 0x14,
+        pub underline: u8 = 21 | 0x15,
+        pub strike_out: u8 = 22 | 0x16,
+        pub char_set: u8 = 23 | 0x17,
+        pub out_precision: u8 = 24 | 0x18,
+        pub clip_precision: u8 = 25 | 0x19,
+        pub quality: u8 = 26 | 0x1A,
+        pub pitch_and_family: u8 = 27 | 0x1B,
         /// `LF_FACESIZE` (32) bytes, NUL-terminated.
-        pub face_name: [u8; 32] = 28,
+        pub face_name: [u8; 32] = 28 | 0x1C,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 56, no_padding, plain)]
+    #[layout(size = 56, x86 = 0x38, no_padding, plain)]
     /// `TEXTMETRICA` (`wingdi.h`, `pshpack4`): [`TextMetricW`]'s eleven
     /// `LONG`s, the four characters as bytes, the five bytes and 3 bytes
     /// of tail padding. Before: gdi32 `text.rs` `EnumFontFamiliesA`, the
@@ -118,33 +118,33 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TextMetricA {
-        pub height: i32 = 0,
-        pub ascent: i32 = 4,
-        pub descent: i32 = 8,
-        pub internal_leading: i32 = 12,
-        pub external_leading: i32 = 16,
-        pub ave_char_width: i32 = 20,
-        pub max_char_width: i32 = 24,
-        pub weight: i32 = 28,
-        pub overhang: i32 = 32,
-        pub digitized_aspect_x: i32 = 36,
-        pub digitized_aspect_y: i32 = 40,
-        pub first_char: u8 = 44,
-        pub last_char: u8 = 45,
-        pub default_char: u8 = 46,
-        pub break_char: u8 = 47,
-        pub italic: u8 = 48,
-        pub underlined: u8 = 49,
-        pub struck_out: u8 = 50,
-        pub pitch_and_family: u8 = 51,
-        pub char_set: u8 = 52,
+        pub height: i32 = 0 | 0x0,
+        pub ascent: i32 = 4 | 0x4,
+        pub descent: i32 = 8 | 0x8,
+        pub internal_leading: i32 = 12 | 0xC,
+        pub external_leading: i32 = 16 | 0x10,
+        pub ave_char_width: i32 = 20 | 0x14,
+        pub max_char_width: i32 = 24 | 0x18,
+        pub weight: i32 = 28 | 0x1C,
+        pub overhang: i32 = 32 | 0x20,
+        pub digitized_aspect_x: i32 = 36 | 0x24,
+        pub digitized_aspect_y: i32 = 40 | 0x28,
+        pub first_char: u8 = 44 | 0x2C,
+        pub last_char: u8 = 45 | 0x2D,
+        pub default_char: u8 = 46 | 0x2E,
+        pub break_char: u8 = 47 | 0x2F,
+        pub italic: u8 = 48 | 0x30,
+        pub underlined: u8 = 49 | 0x31,
+        pub struck_out: u8 = 50 | 0x32,
+        pub pitch_and_family: u8 = 51 | 0x33,
+        pub char_set: u8 = 52 | 0x34,
         /// The tail padding; zero.
-        pub _pad0: [u8; 3] = 53,
+        pub _pad0: [u8; 3] = 53 | 0x35,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 76, no_padding, plain)]
+    #[layout(size = 76, x86 = 0x4C, no_padding, plain)]
     /// `NEWTEXTMETRICW` (`wingdi.h`, `pshpack4`). The header repeats
     /// TEXTMETRICW's fields inline; `tm` holds them, with the same offsets
     /// (`tmCharSet` 56, its 3 bytes of padding, `ntmFlags` 60). Before:
@@ -152,17 +152,17 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct NewTextMetricW {
-        pub tm: TextMetricW = 0,
+        pub tm: TextMetricW = 0 | 0x0,
         /// `NTM_ITALIC`, `NTM_BOLD`, `NTM_REGULAR`, ...
-        pub ntm_flags: u32 = 60,
-        pub ntm_size_em: u32 = 64,
-        pub ntm_cell_height: u32 = 68,
-        pub ntm_avg_width: u32 = 72,
+        pub ntm_flags: u32 = 60 | 0x3C,
+        pub ntm_size_em: u32 = 64 | 0x40,
+        pub ntm_cell_height: u32 = 68 | 0x44,
+        pub ntm_avg_width: u32 = 72 | 0x48,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 72, no_padding)]
+    #[layout(size = 72, x86 = 0x48, no_padding)]
     /// `NEWTEXTMETRICA` (`wingdi.h`, `pshpack4`): TEXTMETRICA's fields
     /// inline (`tm`, `tmCharSet` 52, 3 bytes of padding), `ntmFlags` at 56.
     /// Before: gdi32 `text.rs` `EnumFontFamiliesA`, the ntm fields copied
@@ -170,27 +170,27 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct NewTextMetricA {
-        pub tm: TextMetricA = 0,
-        pub ntm_flags: u32 = 56,
-        pub ntm_size_em: u32 = 60,
-        pub ntm_cell_height: u32 = 64,
-        pub ntm_avg_width: u32 = 68,
+        pub tm: TextMetricA = 0 | 0x0,
+        pub ntm_flags: u32 = 56 | 0x38,
+        pub ntm_size_em: u32 = 60 | 0x3C,
+        pub ntm_cell_height: u32 = 64 | 0x40,
+        pub ntm_avg_width: u32 = 68 | 0x44,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 24, no_padding, plain)]
+    #[layout(size = 24, x86 = 0x18, no_padding, plain)]
     /// `FONTSIGNATURE` (`wingdi.h`): `fsUsb[4]`, then `fsCsb[2]`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct FontSignature {
-        pub usb: [u32; 4] = 0,
-        pub csb: [u32; 2] = 16,
+        pub usb: [u32; 4] = 0 | 0x0,
+        pub csb: [u32; 2] = 16 | 0x10,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 100, no_padding, plain)]
+    #[layout(size = 100, x86 = 0x64, no_padding, plain)]
     /// `NEWTEXTMETRICEXW` (`wingdi.h`): what EnumFontFamiliesExW's
     /// procedure gets. Today: the second part of a
     /// `nt_types::window::gdi_text::ENUM` record, from
@@ -200,26 +200,26 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct NewTextMetricExW {
-        pub ntm_tm: NewTextMetricW = 0,
-        pub ntm_font_sig: FontSignature = 76,
+        pub ntm_tm: NewTextMetricW = 0 | 0x0,
+        pub ntm_font_sig: FontSignature = 76 | 0x4C,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 96, no_padding)]
+    #[layout(size = 96, x86 = 0x60, no_padding)]
     /// `NEWTEXTMETRICEXA` (`wingdi.h`). Before: gdi32 `text.rs`
     /// `EnumFontFamiliesA`, a zeroed `[u8; 96]` (the ntm fields and
     /// FONTSIGNATURE copied to 56).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct NewTextMetricExA {
-        pub ntm_tm: NewTextMetricA = 0,
-        pub ntm_font_sig: FontSignature = 72,
+        pub ntm_tm: NewTextMetricA = 0 | 0x0,
+        pub ntm_font_sig: FontSignature = 72 | 0x48,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 348, no_padding, plain)]
+    #[layout(size = 348, x86 = 0x15C, no_padding, plain)]
     /// `ENUMLOGFONTEXW` (`wingdi.h`): what EnumFontFamiliesExW's procedure
     /// gets; ENUMLOGFONTW is its first 284 bytes. Today: the first part of
     /// a `nt_types::window::gdi_text::ENUM` record, written by the host's
@@ -228,12 +228,12 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct EnumLogFontExW {
-        pub elf_log_font: LogFontW = 0,
+        pub elf_log_font: LogFontW = 0 | 0x0,
         /// `LF_FULLFACESIZE` (64) units.
-        pub elf_full_name: [u16; 64] = 92,
+        pub elf_full_name: [u16; 64] = 92 | 0x5C,
         /// `LF_FACESIZE` (32) units.
-        pub elf_style: [u16; 32] = 220,
-        pub elf_script: [u16; 32] = 284,
+        pub elf_style: [u16; 32] = 220 | 0xDC,
+        pub elf_script: [u16; 32] = 284 | 0x11C,
     }
 }
 
@@ -250,19 +250,19 @@ impl Default for EnumLogFontExW {
 }
 
 crate::abi_struct! {
-    #[layout(size = 188, no_padding)]
+    #[layout(size = 188, x86 = 0xBC, no_padding)]
     /// `ENUMLOGFONTEXA` (`wingdi.h`). Before: gdi32 `text.rs`
     /// `EnumFontFamiliesA`, a zeroed `[u8; 188]` (LOGFONTA at 0, the full
     /// name narrowed at 60, the style at 124, the script at 156).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct EnumLogFontExA {
-        pub elf_log_font: LogFontA = 0,
+        pub elf_log_font: LogFontA = 0 | 0x0,
         /// `LF_FULLFACESIZE` (64) bytes.
-        pub elf_full_name: [u8; 64] = 60,
+        pub elf_full_name: [u8; 64] = 60 | 0x3C,
         /// `LF_FACESIZE` (32) bytes.
-        pub elf_style: [u8; 32] = 124,
-        pub elf_script: [u8; 32] = 156,
+        pub elf_style: [u8; 32] = 124 | 0x7C,
+        pub elf_script: [u8; 32] = 156 | 0x9C,
     }
 }
 
@@ -287,18 +287,18 @@ const _: () = {
 };
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding, plain)]
+    #[layout(size = 16, x86 = 0xC, no_padding, plain)]
     /// `LOGBRUSH` (`wingdi.h`): ExtCreatePen's brush, and GetObject's answer
     /// for a brush. Before: gdi32 `dc.rs` `ExtCreatePen`, `lbStyle` at 0,
     /// `lbColor` at 4 and `lbHatch` at 8; gdi's `object_bytes` (§G 22).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct LogBrush {
-        pub style: u32 = 0,
+        pub style: u32 = 0 | 0x0,
         /// `COLORREF`.
-        pub color: u32 = 4,
+        pub color: u32 = 4 | 0x4,
         /// `ULONG_PTR lbHatch`: a hatch style, or a packed DIB's handle.
-        pub hatch: u64 = 8,
+        pub hatch: crate::Ptr = 8 | 0x8,
     }
 }
 
@@ -340,7 +340,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 40, no_padding, plain)]
+    #[layout(size = 40, x86 = 0x28, no_padding, plain)]
     /// `BITMAPINFOHEADER` (`wingdi.h`): a DIB's header, as CreateDIBSection,
     /// the DIB transfers and GetDIBits read it and as GetDIBits and
     /// GetObject's `DIBSECTION` write it. Before (§G 22): gdi's `dib.rs`
@@ -350,17 +350,17 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct BitmapInfoHeader {
-        pub size: u32 = 0,
-        pub width: i32 = 4,
-        pub height: i32 = 8,
-        pub planes: u16 = 12,
-        pub bit_count: u16 = 14,
-        pub compression: u32 = 16,
-        pub size_image: u32 = 20,
-        pub x_pels_per_meter: i32 = 24,
-        pub y_pels_per_meter: i32 = 28,
-        pub clr_used: u32 = 32,
-        pub clr_important: u32 = 36,
+        pub size: u32 = 0 | 0x0,
+        pub width: i32 = 4 | 0x4,
+        pub height: i32 = 8 | 0x8,
+        pub planes: u16 = 12 | 0xC,
+        pub bit_count: u16 = 14 | 0xE,
+        pub compression: u32 = 16 | 0x10,
+        pub size_image: u32 = 20 | 0x14,
+        pub x_pels_per_meter: i32 = 24 | 0x18,
+        pub y_pels_per_meter: i32 = 28 | 0x1C,
+        pub clr_used: u32 = 32 | 0x20,
+        pub clr_important: u32 = 36 | 0x24,
     }
 }
 
@@ -383,7 +383,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 48, no_padding)]
+    #[layout(size = 48, x86 = 0x30, no_padding)]
     /// `BITMAPINFO` (`wingdi.h`) with two `RGBQUAD`s in `bmiColors` (at
     /// 40): a 1-bit DIB's black and white palette; the 32-bit formats read
     /// none. Before: uxtheme `lib.rs`'s own `BitmapInfo2` (the header, then
@@ -392,30 +392,30 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct BitmapInfo2 {
-        pub header: BitmapInfoHeader = 0,
+        pub header: BitmapInfoHeader = 0 | 0x0,
         /// `RGBQUAD bmiColors[2]` as `0x00RRGGBB`.
-        pub colors: [u32; 2] = 40,
+        pub colors: [u32; 2] = 40 | 0x28,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 32, no_padding, plain)]
+    #[layout(size = 32, x86 = 0x18, no_padding, plain)]
     /// `BITMAP` (`wingdi.h`): GetObject's answer for a bitmap. Before: gdi's
     /// `bitmap_object`, the width at 4, height 8, width bytes 12, planes 16,
     /// bits per pixel 18 and the bits 24 (§G 22).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Bitmap {
-        pub ty: i32 = 0,
-        pub width: i32 = 4,
-        pub height: i32 = 8,
-        pub width_bytes: i32 = 12,
-        pub planes: u16 = 16,
-        pub bits_pixel: u16 = 18,
+        pub ty: i32 = 0 | 0x0,
+        pub width: i32 = 4 | 0x4,
+        pub height: i32 = 8 | 0x8,
+        pub width_bytes: i32 = 12 | 0xC,
+        pub planes: u16 = 16 | 0x10,
+        pub bits_pixel: u16 = 18 | 0x12,
         /// The hole before `bmBits`; zero.
-        pub _pad0: [u8; 4] = 20,
+        pub _pad0: [u8; crate::pick(4, 0)] = 20 | 0x14,
         /// `LPVOID bmBits`.
-        pub bits: u64 = 24,
+        pub bits: crate::Ptr = 24 | 0x14,
     }
 }
 
@@ -442,13 +442,13 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 4, no_padding, plain)]
+    #[layout(size = 4, x86 = 0x4, no_padding, plain)]
     /// `FIXED` (`wingdi.h`): a 16.16 number, the fraction first.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Fixed {
-        pub fract: u16 = 0,
-        pub value: i16 = 2,
+        pub fract: u16 = 0 | 0x0,
+        pub value: i16 = 2 | 0x2,
     }
 }
 
@@ -578,21 +578,21 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 16, no_padding)]
+    #[layout(size = 16, x86 = 0x10, no_padding)]
     /// `MAT2` (`wingdi.h`): GetGlyphOutline's transform. Before: gdi32
     /// `font.rs` `GetGlyphOutlineW`, four `u32`s at 0, 4, 8 and 12.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Mat2 {
-        pub m11: Fixed = 0,
-        pub m12: Fixed = 4,
-        pub m21: Fixed = 8,
-        pub m22: Fixed = 12,
+        pub m11: Fixed = 0 | 0x0,
+        pub m12: Fixed = 4 | 0x4,
+        pub m21: Fixed = 8 | 0x8,
+        pub m22: Fixed = 12 | 0xC,
     }
 }
 
 crate::abi_struct! {
-    #[layout(size = 840, no_padding, plain)]
+    #[layout(size = 840, x86 = 0x348, no_padding, plain)]
     /// `DISPLAY_DEVICEW` (`wingdi.h`). Before: crates/runtime
     /// `geometry.rs` `display_device` (`cb`, the name's 32 units at 4, the
     /// string's 128 at 68, `StateFlags` at 324, the id and key, 128 units
@@ -600,12 +600,12 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct DisplayDeviceW {
-        pub cb: u32 = 0,
-        pub device_name: [u16; 32] = 4,
-        pub device_string: [u16; 128] = 68,
-        pub state_flags: u32 = 324,
-        pub device_id: [u16; 128] = 328,
-        pub device_key: [u16; 128] = 584,
+        pub cb: u32 = 0 | 0x0,
+        pub device_name: [u16; 32] = 4 | 0x4,
+        pub device_string: [u16; 128] = 68 | 0x44,
+        pub state_flags: u32 = 324 | 0x144,
+        pub device_id: [u16; 128] = 328 | 0x148,
+        pub device_key: [u16; 128] = 584 | 0x248,
     }
 }
 
@@ -625,7 +625,7 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
-    #[layout(size = 220, no_padding, plain)]
+    #[layout(size = 220, x86 = 220, no_padding, plain)]
     /// `DEVMODEW` (`wingdi.h`), with the display arm of its unions
     /// (`dmPosition`, `dmDisplayOrientation`, `dmDisplayFixedOutput`;
     /// `dmDisplayFlags`). Before: crates/runtime `geometry.rs` `devmode`
@@ -635,35 +635,35 @@ crate::abi_struct! {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct DevModeW {
-        pub device_name: [u16; 32] = 0,
-        pub spec_version: u16 = 64,
-        pub driver_version: u16 = 66,
-        pub size: u16 = 68,
-        pub driver_extra: u16 = 70,
-        pub fields: u32 = 72,
-        pub position: Point = 76,
-        pub display_orientation: u32 = 84,
-        pub display_fixed_output: u32 = 88,
-        pub color: i16 = 92,
-        pub duplex: i16 = 94,
-        pub y_resolution: i16 = 96,
-        pub tt_option: i16 = 98,
-        pub collate: i16 = 100,
-        pub form_name: [u16; 32] = 102,
-        pub log_pixels: u16 = 166,
-        pub bits_per_pel: u32 = 168,
-        pub pels_width: u32 = 172,
-        pub pels_height: u32 = 176,
-        pub display_flags: u32 = 180,
-        pub display_frequency: u32 = 184,
-        pub icm_method: u32 = 188,
-        pub icm_intent: u32 = 192,
-        pub media_type: u32 = 196,
-        pub dither_type: u32 = 200,
-        pub reserved1: u32 = 204,
-        pub reserved2: u32 = 208,
-        pub panning_width: u32 = 212,
-        pub panning_height: u32 = 216,
+        pub device_name: [u16; 32] = 0 | 0,
+        pub spec_version: u16 = 64 | 64,
+        pub driver_version: u16 = 66 | 66,
+        pub size: u16 = 68 | 68,
+        pub driver_extra: u16 = 70 | 70,
+        pub fields: u32 = 72 | 72,
+        pub position: Point = 76 | 76,
+        pub display_orientation: u32 = 84 | 84,
+        pub display_fixed_output: u32 = 88 | 88,
+        pub color: i16 = 92 | 92,
+        pub duplex: i16 = 94 | 94,
+        pub y_resolution: i16 = 96 | 96,
+        pub tt_option: i16 = 98 | 98,
+        pub collate: i16 = 100 | 100,
+        pub form_name: [u16; 32] = 102 | 102,
+        pub log_pixels: u16 = 166 | 166,
+        pub bits_per_pel: u32 = 168 | 168,
+        pub pels_width: u32 = 172 | 172,
+        pub pels_height: u32 = 176 | 176,
+        pub display_flags: u32 = 180 | 180,
+        pub display_frequency: u32 = 184 | 184,
+        pub icm_method: u32 = 188 | 188,
+        pub icm_intent: u32 = 192 | 192,
+        pub media_type: u32 = 196 | 196,
+        pub dither_type: u32 = 200 | 200,
+        pub reserved1: u32 = 204 | 204,
+        pub reserved2: u32 = 208 | 208,
+        pub panning_width: u32 = 212 | 212,
+        pub panning_height: u32 = 216 | 216,
     }
 }
 

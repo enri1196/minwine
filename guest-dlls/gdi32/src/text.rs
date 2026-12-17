@@ -12,6 +12,7 @@ use nt_types::abi::{
     EnumLogFontExA, EnumLogFontExW, LogFontA, LogFontW, NewTextMetricA, NewTextMetricExA, NewTextMetricExW, TextMetricA,
 };
 use nt_types::window::{self as op, gdi_text as t};
+use nt_types::{Ptr, SPtr};
 
 const CLR_INVALID: u32 = 0xFFFF_FFFF;
 const GDI_ERROR: u32 = 0xFFFF_FFFF;
@@ -38,7 +39,8 @@ fn state(hdc: u64, which: u32, set: Option<u32>, bad: u32) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateFontIndirectW(lf: u64) -> u64 {
+pub extern "system" fn CreateFontIndirectW(lf: Ptr) -> u64 {
+    let lf = nt_types::wide(lf);
     if lf == 0 {
         ptr::set_last_error(87);
         return 0;
@@ -62,8 +64,9 @@ pub extern "system" fn CreateFontW(
     clip_precision: u32,
     quality: u32,
     pitch_family: u32,
-    face: u64,
+    face: Ptr,
 ) -> u64 {
+    let face = nt_types::wide(face);
     let mut lf = LogFontW {
         height,
         width,
@@ -87,51 +90,61 @@ pub extern "system" fn CreateFontW(
             *d = c;
         }
     }
-    CreateFontIndirectW(GuestPtr::of(&mut lf).addr())
+    CreateFontIndirectW(nt_types::narrow(GuestPtr::of(&mut lf).addr()))
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetTextColor(hdc: u64, color: u32) -> u32 {
+pub extern "system" fn SetTextColor(hdc: SPtr, color: u32) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
     state(hdc, 0, Some(color), CLR_INVALID)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetTextColor(hdc: u64) -> u32 {
+pub extern "system" fn GetTextColor(hdc: SPtr) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
     state(hdc, 0, None, CLR_INVALID)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetBkColor(hdc: u64, color: u32) -> u32 {
+pub extern "system" fn SetBkColor(hdc: SPtr, color: u32) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
     state(hdc, 1, Some(color), CLR_INVALID)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetBkColor(hdc: u64) -> u32 {
+pub extern "system" fn GetBkColor(hdc: SPtr) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
     state(hdc, 1, None, CLR_INVALID)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetBkMode(hdc: u64, mode: i32) -> i32 {
+pub extern "system" fn SetBkMode(hdc: SPtr, mode: i32) -> i32 {
+    let hdc = nt_types::wide_s(hdc);
     state(hdc, 2, Some(mode as u32), 0) as i32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetBkMode(hdc: u64) -> i32 {
+pub extern "system" fn GetBkMode(hdc: SPtr) -> i32 {
+    let hdc = nt_types::wide_s(hdc);
     state(hdc, 2, None, 0) as i32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetTextAlign(hdc: u64, align: u32) -> u32 {
+pub extern "system" fn SetTextAlign(hdc: SPtr, align: u32) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
     state(hdc, 3, Some(align), GDI_ERROR)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetTextAlign(hdc: u64) -> u32 {
+pub extern "system" fn GetTextAlign(hdc: SPtr) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
     state(hdc, 3, None, GDI_ERROR)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetTextMetricsW(hdc: u64, tm: u64) -> u32 {
+pub extern "system" fn GetTextMetricsW(hdc: SPtr, tm: Ptr) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
+    let tm = nt_types::wide(tm);
     call(op::GDI_TEXT, &[t::METRICS, hdc, tm, 0]) as u32
 }
 
@@ -144,30 +157,44 @@ fn extent(hdc: u64, text: u64, count: i32, max: i32, fit: u64, dx: u64, size: u6
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetTextExtentPoint32W(hdc: u64, text: u64, count: i32, size: u64) -> u32 {
+pub extern "system" fn GetTextExtentPoint32W(hdc: SPtr, text: Ptr, count: i32, size: Ptr) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
+    let text = nt_types::wide(text);
+    let size = nt_types::wide(size);
     extent(hdc, text, count, -1, 0, 0, size)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetTextExtentPointW(hdc: u64, text: u64, count: i32, size: u64) -> u32 {
+pub extern "system" fn GetTextExtentPointW(hdc: SPtr, text: Ptr, count: i32, size: Ptr) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
+    let text = nt_types::wide(text);
+    let size = nt_types::wide(size);
     extent(hdc, text, count, -1, 0, 0, size)
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn GetTextExtentExPointW(
-    hdc: u64,
-    text: u64,
+    hdc: SPtr,
+    text: Ptr,
     count: i32,
     max: i32,
-    fit: u64,
-    dx: u64,
-    size: u64,
+    fit: Ptr,
+    dx: Ptr,
+    size: Ptr,
 ) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
+    let text = nt_types::wide(text);
+    let fit = nt_types::wide(fit);
+    let dx = nt_types::wide(dx);
+    let size = nt_types::wide(size);
     extent(hdc, text, count, if fit != 0 { max } else { -1 }, fit, dx, size)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetTextExtentPoint32A(hdc: u64, text: u64, count: i32, size: u64) -> u32 {
+pub extern "system" fn GetTextExtentPoint32A(hdc: SPtr, text: Ptr, count: i32, size: Ptr) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
+    let text = nt_types::wide(text);
+    let size = nt_types::wide(size);
     let Some((b, n)) = widen(text, count) else {
         ptr::set_last_error(8);
         return 0;
@@ -177,14 +204,19 @@ pub extern "system" fn GetTextExtentPoint32A(hdc: u64, text: u64, count: i32, si
 
 #[unsafe(no_mangle)]
 pub extern "system" fn GetTextExtentExPointA(
-    hdc: u64,
-    text: u64,
+    hdc: SPtr,
+    text: Ptr,
     count: i32,
     max: i32,
-    fit: u64,
-    dx: u64,
-    size: u64,
+    fit: Ptr,
+    dx: Ptr,
+    size: Ptr,
 ) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
+    let text = nt_types::wide(text);
+    let fit = nt_types::wide(fit);
+    let dx = nt_types::wide(dx);
+    let size = nt_types::wide(size);
     let Some((b, n)) = widen(text, count) else {
         ptr::set_last_error(8);
         return 0;
@@ -195,15 +227,19 @@ pub extern "system" fn GetTextExtentExPointA(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn ExtTextOutW(
-    hdc: u64,
+    hdc: SPtr,
     x: i32,
     y: i32,
     options: u32,
-    rect: u64,
-    text: u64,
+    rect: Ptr,
+    text: Ptr,
     count: u32,
-    dx: u64,
+    dx: Ptr,
 ) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
+    let rect = nt_types::wide(rect);
+    let text = nt_types::wide(text);
+    let dx = nt_types::wide(dx);
     let n = if text == 0 { 0 } else { u64::from(count) };
     call(op::GDI_TEXT, &[t::OUT, hdc, s(x), s(y), u64::from(options), rect, text, n, dx]) as u32
 }
@@ -211,15 +247,19 @@ pub extern "system" fn ExtTextOutW(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn ExtTextOutA(
-    hdc: u64,
+    hdc: SPtr,
     x: i32,
     y: i32,
     options: u32,
-    rect: u64,
-    text: u64,
+    rect: Ptr,
+    text: Ptr,
     count: u32,
-    dx: u64,
+    dx: Ptr,
 ) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
+    let rect = nt_types::wide(rect);
+    let text = nt_types::wide(text);
+    let dx = nt_types::wide(dx);
     let Some((b, n)) = widen(text, if text == 0 { 0 } else { count as i32 }) else {
         ptr::set_last_error(8);
         return 0;
@@ -228,21 +268,25 @@ pub extern "system" fn ExtTextOutA(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn TextOutW(hdc: u64, x: i32, y: i32, text: u64, count: i32) -> u32 {
+pub extern "system" fn TextOutW(hdc: SPtr, x: i32, y: i32, text: Ptr, count: i32) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
+    let text = nt_types::wide(text);
     if count < 0 {
         ptr::set_last_error(87);
         return 0;
     }
-    ExtTextOutW(hdc, x, y, 0, 0, text, count as u32, 0)
+    ExtTextOutW(nt_types::narrow(hdc), x, y, 0, 0, nt_types::narrow(text), count as u32, 0)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn TextOutA(hdc: u64, x: i32, y: i32, text: u64, count: i32) -> u32 {
+pub extern "system" fn TextOutA(hdc: SPtr, x: i32, y: i32, text: Ptr, count: i32) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
+    let text = nt_types::wide(text);
     if count < 0 {
         ptr::set_last_error(87);
         return 0;
     }
-    ExtTextOutA(hdc, x, y, 0, 0, text, count as u32, 0)
+    ExtTextOutA(nt_types::narrow(hdc), x, y, 0, 0, nt_types::narrow(text), count as u32, 0)
 }
 
 const TRUETYPE_FONTTYPE: u64 = 4;
@@ -293,7 +337,11 @@ fn each_font(b: &Option<HeapBlock>, n: u64, mut each: impl FnMut(u64) -> i32) ->
 /// call's, or 1 when nothing was enumerated. The fonts are the installed
 /// ones; `hdc` names no device fonts, so it is not consulted.
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumFontFamiliesW(_hdc: u64, face: u64, proc: u64, lparam: u64) -> i32 {
+pub extern "system" fn EnumFontFamiliesW(_hdc: SPtr, face: Ptr, proc: Ptr, lparam: SPtr) -> i32 {
+    let _hdc = nt_types::wide_s(_hdc);
+    let face = nt_types::wide(face);
+    let proc = nt_types::wide(proc);
+    let lparam = nt_types::wide_s(lparam);
     let Some((b, n)) = fonts(face, None) else {
         return 0;
     };
@@ -307,7 +355,11 @@ pub extern "system" fn EnumFontFamiliesW(_hdc: u64, face: u64, proc: u64, lparam
 /// ENUMLOGFONTEXW* and NEWTEXTMETRICEXW*. A NULL LOGFONT is read as an
 /// empty one with DEFAULT_CHARSET; the flags are reserved.
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumFontFamiliesExW(_hdc: u64, lf: u64, proc: u64, lparam: u64, _flags: u32) -> i32 {
+pub extern "system" fn EnumFontFamiliesExW(_hdc: SPtr, lf: Ptr, proc: Ptr, lparam: SPtr, _flags: u32) -> i32 {
+    let _hdc = nt_types::wide_s(_hdc);
+    let lf = nt_types::wide(lf);
+    let proc = nt_types::wide(proc);
+    let lparam = nt_types::wide_s(lparam);
     const DEFAULT_CHARSET: u8 = 1;
     let (face, charset) = if lf == 0 {
         (0, DEFAULT_CHARSET)
@@ -340,7 +392,11 @@ fn narrow(dst: GuestSlice<u8>, src: GuestSlice<u16>) {
 /// gets, as W's procedure gets the Ex structs. The TEXTMETRIC characters
 /// are bytes as in GetTextMetricsA.
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumFontFamiliesA(_hdc: u64, face: u64, proc: u64, lparam: u64) -> i32 {
+pub extern "system" fn EnumFontFamiliesA(_hdc: SPtr, face: Ptr, proc: Ptr, lparam: SPtr) -> i32 {
+    let _hdc = nt_types::wide_s(_hdc);
+    let face = nt_types::wide(face);
+    let proc = nt_types::wide(proc);
+    let lparam = nt_types::wide_s(lparam);
     let wide = if face == 0 {
         None
     } else {

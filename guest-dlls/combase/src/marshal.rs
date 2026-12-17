@@ -21,6 +21,7 @@ use crate::call::{self, CallRecord, rec};
 use crate::f;
 use crate::imports::HeapBlock;
 use crate::ptr::{self, GuestPtr, addr_of, vtbl, write_u32, write_u64};
+use nt_types::Ptr;
 
 // Call methods (call records).
 pub const M_ACTIVATE: u64 = 1;
@@ -316,7 +317,7 @@ fn read_objref(stream: u64) -> Result<[u8; objref::SIZE], u32> {
     let mut b = [0u8; objref::SIZE];
     let mut got = 0u32;
     let read = field!(vtbl::<ISequentialStreamVtbl>(stream), ISequentialStreamVtbl.read).read();
-    let r = ptr::call4(read, stream, addr_of(&mut b), objref::SIZE as u64, addr_of(&mut got)) as u32;
+    let r = ptr::call4(nt_types::wide(read), stream, addr_of(&mut b), objref::SIZE as u64, addr_of(&mut got)) as u32;
     if base::failed(r) {
         return Err(r);
     }
@@ -422,13 +423,17 @@ pub fn neutral_proxy(obj: u64) -> Result<u64, u32> {
 fn stream_write(stream: u64, b: &[u8; objref::SIZE]) -> u32 {
     let mut buf = *b;
     let write = field!(vtbl::<ISequentialStreamVtbl>(stream), ISequentialStreamVtbl.write).read();
-    ptr::call4(write, stream, addr_of(&mut buf), objref::SIZE as u64, 0) as u32
+    ptr::call4(nt_types::wide(write), stream, addr_of(&mut buf), objref::SIZE as u64, 0) as u32
 }
 
 /// `HRESULT CoMarshalInterface(LPSTREAM pStm, REFIID riid, LPUNKNOWN pUnk, DWORD dwDestContext,
 /// LPVOID pvDestContext, DWORD mshlflags)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CoMarshalInterface(stream: u64, iid: u64, unk: u64, ctx: u32, _pv: u64, flags: u32) -> u32 {
+pub extern "system" fn CoMarshalInterface(stream: Ptr, iid: Ptr, unk: Ptr, ctx: u32, _pv: Ptr, flags: u32) -> u32 {
+    let stream = nt_types::wide(stream);
+    let iid = nt_types::wide(iid);
+    let unk = nt_types::wide(unk);
+    let _pv = nt_types::wide(_pv);
     if stream == 0 || unk == 0 || iid == 0 || !objref::context_known(ctx) || !objref::flags_known(flags) {
         return hr::E_INVALIDARG;
     }
@@ -440,7 +445,10 @@ pub extern "system" fn CoMarshalInterface(stream: u64, iid: u64, unk: u64, ctx: 
 
 /// `HRESULT CoUnmarshalInterface(LPSTREAM pStm, REFIID riid, LPVOID *ppv)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CoUnmarshalInterface(stream: u64, iid: u64, out: u64) -> u32 {
+pub extern "system" fn CoUnmarshalInterface(stream: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let stream = nt_types::wide(stream);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     if stream == 0 || iid == 0 || out == 0 {
         return hr::E_INVALIDARG;
     }
@@ -461,7 +469,8 @@ pub extern "system" fn CoUnmarshalInterface(stream: u64, iid: u64, out: u64) -> 
 /// `HRESULT CoReleaseMarshalData(LPSTREAM pStm)`: once per data; a second
 /// release does nothing (run r5).
 #[unsafe(no_mangle)]
-pub extern "system" fn CoReleaseMarshalData(stream: u64) -> u32 {
+pub extern "system" fn CoReleaseMarshalData(stream: Ptr) -> u32 {
+    let stream = nt_types::wide(stream);
     if stream == 0 {
         return hr::E_INVALIDARG;
     }
@@ -491,7 +500,10 @@ pub extern "system" fn CoReleaseMarshalData(stream: u64) -> u32 {
 
 /// `HRESULT CoMarshalInterThreadInterfaceInStream(REFIID riid, LPUNKNOWN pUnk, LPSTREAM *ppStm)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CoMarshalInterThreadInterfaceInStream(iid: u64, unk: u64, out: u64) -> u32 {
+pub extern "system" fn CoMarshalInterThreadInterfaceInStream(iid: Ptr, unk: Ptr, out: Ptr) -> u32 {
+    let iid = nt_types::wide(iid);
+    let unk = nt_types::wide(unk);
+    let out = nt_types::wide(out);
     if unk == 0 || iid == 0 || out == 0 {
         return hr::E_INVALIDARG;
     }
@@ -501,7 +513,7 @@ pub extern "system" fn CoMarshalInterThreadInterfaceInStream(iid: u64, unk: u64,
         Err(e) => return e,
     };
     let mut s = 0u64;
-    let r = crate::stream::CreateStreamOnHGlobal(0, 1, addr_of(&mut s));
+    let r = crate::stream::CreateStreamOnHGlobal(0, 1, nt_types::narrow(addr_of(&mut s)));
     if base::failed(r) {
         return r;
     }
@@ -513,11 +525,14 @@ pub extern "system" fn CoMarshalInterThreadInterfaceInStream(iid: u64, unk: u64,
 
 /// `HRESULT CoGetInterfaceAndReleaseStream(LPSTREAM pStm, REFIID iid, LPVOID *ppv)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CoGetInterfaceAndReleaseStream(stream: u64, iid: u64, out: u64) -> u32 {
+pub extern "system" fn CoGetInterfaceAndReleaseStream(stream: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let stream = nt_types::wide(stream);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     if stream == 0 {
         return hr::E_INVALIDARG;
     }
-    let r = CoUnmarshalInterface(stream, iid, out);
+    let r = CoUnmarshalInterface(nt_types::narrow(stream), nt_types::narrow(iid), nt_types::narrow(out));
     base::release(stream);
     r
 }
@@ -526,7 +541,8 @@ pub extern "system" fn CoGetInterfaceAndReleaseStream(stream: u64, iid: u64, out
 /// object's stubs go; proxies keep their cached interfaces, new calls are
 /// `CO_E_OBJNOTCONNECTED` (run r5).
 #[unsafe(no_mangle)]
-pub extern "system" fn CoDisconnectObject(unk: u64, _reserved: u32) -> u32 {
+pub extern "system" fn CoDisconnectObject(unk: Ptr, _reserved: u32) -> u32 {
+    let unk = nt_types::wide(unk);
     if unk == 0 {
         return hr::E_INVALIDARG;
     }
@@ -814,7 +830,11 @@ unknown_thunks!(m_qi, m_ar, m_rl, px::MARSHAL);
 unknown_thunks!(e_qi, e_ar, e_rl, px::SEC);
 
 // IClassFactory.
-extern "system" fn c_create(this: u64, outer: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn c_create(this: Ptr, outer: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let outer = nt_types::wide(outer);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -840,25 +860,39 @@ extern "system" fn c_create(this: u64, outer: u64, iid: u64, out: u64) -> u32 {
         Err(e) => e,
     }
 }
-extern "system" fn c_lock(this: u64, lock_: u32) -> u32 {
+extern "system" fn c_lock(this: Ptr, lock_: u32) -> u32 {
+    let this = nt_types::wide(this);
     invoke_hr(this - px::CF, M_CF_LOCK, &[u64::from(lock_)])
 }
 
 // IStream: the caller's buffers are passed through (one process).
-extern "system" fn s_read(this: u64, pv: u64, cb: u32, got: u64) -> u32 {
+extern "system" fn s_read(this: Ptr, pv: Ptr, cb: u32, got: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let pv = nt_types::wide(pv);
+    let got = nt_types::wide(got);
     invoke_hr(this - px::STREAM, M_READ, &[pv, u64::from(cb), got])
 }
-extern "system" fn s_write(this: u64, pv: u64, cb: u32, done: u64) -> u32 {
+extern "system" fn s_write(this: Ptr, pv: Ptr, cb: u32, done: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let pv = nt_types::wide(pv);
+    let done = nt_types::wide(done);
     invoke_hr(this - px::STREAM, M_WRITE, &[pv, u64::from(cb), done])
 }
-extern "system" fn s_seek(this: u64, mv: u64, origin: u32, pos: u64) -> u32 {
+extern "system" fn s_seek(this: Ptr, mv: u64, origin: u32, pos: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let pos = nt_types::wide(pos);
     invoke_hr(this - px::STREAM, M_SEEK, &[mv, u64::from(origin), pos])
 }
-extern "system" fn s_setsize(this: u64, size: u64) -> u32 {
+extern "system" fn s_setsize(this: Ptr, size: u64) -> u32 {
+    let this = nt_types::wide(this);
     invoke_hr(this - px::STREAM, M_SETSIZE, &[size])
 }
 /// `CopyTo` reads through the proxy and writes to the destination here.
-extern "system" fn s_copyto(this: u64, dst: u64, cb: u64, read: u64, written: u64) -> u32 {
+extern "system" fn s_copyto(this: Ptr, dst: Ptr, cb: u64, read: Ptr, written: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let dst = nt_types::wide(dst);
+    let read = nt_types::wide(read);
+    let written = nt_types::wide(written);
     let mut buf = [0u8; 4096];
     let (mut total_r, mut total_w) = (0u64, 0u64);
     let mut left = cb;
@@ -866,7 +900,12 @@ extern "system" fn s_copyto(this: u64, dst: u64, cb: u64, read: u64, written: u6
     while left > 0 {
         let want = left.min(buf.len() as u64) as u32;
         let mut got = 0u32;
-        let r = s_read(this, addr_of(&mut buf), want, addr_of(&mut got));
+        let r = s_read(
+            nt_types::narrow(this),
+            nt_types::narrow(addr_of(&mut buf)),
+            want,
+            nt_types::narrow(addr_of(&mut got)),
+        );
         if base::failed(r) {
             res = r;
             break;
@@ -877,7 +916,7 @@ extern "system" fn s_copyto(this: u64, dst: u64, cb: u64, read: u64, written: u6
         total_r += u64::from(got);
         let mut put = 0u32;
         let write = field!(vtbl::<ISequentialStreamVtbl>(dst), ISequentialStreamVtbl.write).read();
-        let w = ptr::call4(write, dst, addr_of(&mut buf), u64::from(got), addr_of(&mut put)) as u32;
+        let w = ptr::call4(nt_types::wide(write), dst, addr_of(&mut buf), u64::from(got), addr_of(&mut put)) as u32;
         total_w += u64::from(put);
         if base::failed(w) {
             res = w;
@@ -893,22 +932,30 @@ extern "system" fn s_copyto(this: u64, dst: u64, cb: u64, read: u64, written: u6
     }
     res
 }
-extern "system" fn s_commit(this: u64, flags: u32) -> u32 {
+extern "system" fn s_commit(this: Ptr, flags: u32) -> u32 {
+    let this = nt_types::wide(this);
     invoke_hr(this - px::STREAM, M_COMMIT, &[u64::from(flags)])
 }
-extern "system" fn s_revert(this: u64) -> u32 {
+extern "system" fn s_revert(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     invoke_hr(this - px::STREAM, M_REVERT, &[])
 }
-extern "system" fn s_lock(this: u64, off: u64, cb: u64, ty: u32) -> u32 {
+extern "system" fn s_lock(this: Ptr, off: u64, cb: u64, ty: u32) -> u32 {
+    let this = nt_types::wide(this);
     invoke_hr(this - px::STREAM, M_LOCK, &[off, cb, u64::from(ty)])
 }
-extern "system" fn s_unlock(this: u64, off: u64, cb: u64, ty: u32) -> u32 {
+extern "system" fn s_unlock(this: Ptr, off: u64, cb: u64, ty: u32) -> u32 {
+    let this = nt_types::wide(this);
     invoke_hr(this - px::STREAM, M_UNLOCK, &[off, cb, u64::from(ty)])
 }
-extern "system" fn s_stat(this: u64, stat: u64, flag: u32) -> u32 {
+extern "system" fn s_stat(this: Ptr, stat: Ptr, flag: u32) -> u32 {
+    let this = nt_types::wide(this);
+    let stat = nt_types::wide(stat);
     invoke_hr(this - px::STREAM, M_STAT, &[stat, u64::from(flag)])
 }
-extern "system" fn s_clone(this: u64, out: u64) -> u32 {
+extern "system" fn s_clone(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -931,52 +978,90 @@ extern "system" fn s_clone(this: u64, out: u64) -> u32 {
 
 // IMarshal: the proxy marshals as its object (standard marshaling).
 extern "system" fn m_unmarshal_class(
-    _this: u64,
-    _iid: u64,
-    _pv: u64,
+    _this: Ptr,
+    _iid: Ptr,
+    _pv: Ptr,
     _ctx: u32,
-    _pvctx: u64,
+    _pvctx: Ptr,
     _flags: u32,
-    out: u64,
+    out: Ptr,
 ) -> u32 {
+    let _this = nt_types::wide(_this);
+    let _iid = nt_types::wide(_iid);
+    let _pv = nt_types::wide(_pv);
+    let _pvctx = nt_types::wide(_pvctx);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
     write_guid(out, &CLSID_STDMARSHAL);
     hr::S_OK
 }
-extern "system" fn m_size_max(_this: u64, _iid: u64, _pv: u64, _ctx: u32, _pvctx: u64, _flags: u32, out: u64) -> u32 {
+extern "system" fn m_size_max(_this: Ptr, _iid: Ptr, _pv: Ptr, _ctx: u32, _pvctx: Ptr, _flags: u32, out: Ptr) -> u32 {
+    let _this = nt_types::wide(_this);
+    let _iid = nt_types::wide(_iid);
+    let _pv = nt_types::wide(_pv);
+    let _pvctx = nt_types::wide(_pvctx);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
     write_u32(out, objref::SIZE as u32);
     hr::S_OK
 }
-extern "system" fn m_marshal(this: u64, stream: u64, iid: u64, _pv: u64, ctx: u32, pvctx: u64, flags: u32) -> u32 {
-    CoMarshalInterface(stream, iid, this - px::MARSHAL, ctx, pvctx, flags)
+extern "system" fn m_marshal(this: Ptr, stream: Ptr, iid: Ptr, _pv: Ptr, ctx: u32, pvctx: Ptr, flags: u32) -> u32 {
+    let this = nt_types::wide(this);
+    let stream = nt_types::wide(stream);
+    let iid = nt_types::wide(iid);
+    let _pv = nt_types::wide(_pv);
+    let pvctx = nt_types::wide(pvctx);
+    CoMarshalInterface(
+        nt_types::narrow(stream),
+        nt_types::narrow(iid),
+        nt_types::narrow(this - px::MARSHAL),
+        ctx,
+        nt_types::narrow(pvctx),
+        flags,
+    )
 }
-extern "system" fn m_unmarshal(_this: u64, stream: u64, iid: u64, out: u64) -> u32 {
-    CoUnmarshalInterface(stream, iid, out)
+extern "system" fn m_unmarshal(_this: Ptr, stream: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let _this = nt_types::wide(_this);
+    let stream = nt_types::wide(stream);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
+    CoUnmarshalInterface(nt_types::narrow(stream), nt_types::narrow(iid), nt_types::narrow(out))
 }
-extern "system" fn m_release_data(_this: u64, stream: u64) -> u32 {
-    CoReleaseMarshalData(stream)
+extern "system" fn m_release_data(_this: Ptr, stream: Ptr) -> u32 {
+    let _this = nt_types::wide(_this);
+    let stream = nt_types::wide(stream);
+    CoReleaseMarshalData(nt_types::narrow(stream))
 }
-extern "system" fn m_disconnect(_this: u64, _reserved: u32) -> u32 {
+extern "system" fn m_disconnect(_this: Ptr, _reserved: u32) -> u32 {
+    let _this = nt_types::wide(_this);
     hr::S_OK
 }
 
 // IClientSecurity (run r3's blanket).
 extern "system" fn e_query(
-    _this: u64,
-    _proxy: u64,
-    authn: u64,
-    authz: u64,
-    principal: u64,
-    level: u64,
-    imp: u64,
-    info: u64,
-    caps: u64,
+    _this: Ptr,
+    _proxy: Ptr,
+    authn: Ptr,
+    authz: Ptr,
+    principal: Ptr,
+    level: Ptr,
+    imp: Ptr,
+    info: Ptr,
+    caps: Ptr,
 ) -> u32 {
+    let _this = nt_types::wide(_this);
+    let _proxy = nt_types::wide(_proxy);
+    let authn = nt_types::wide(authn);
+    let authz = nt_types::wide(authz);
+    let principal = nt_types::wide(principal);
+    let level = nt_types::wide(level);
+    let imp = nt_types::wide(imp);
+    let info = nt_types::wide(info);
+    let caps = nt_types::wide(caps);
     for (p, v) in [(authn, 10u32), (authz, 0), (level, 6), (imp, 2), (caps, 0)] {
         if p != 0 {
             write_u32(p, v);
@@ -990,19 +1075,26 @@ extern "system" fn e_query(
     hr::S_OK
 }
 extern "system" fn e_set(
-    _this: u64,
-    _proxy: u64,
+    _this: Ptr,
+    _proxy: Ptr,
     _a: u32,
     _b: u32,
-    _c: u64,
+    _c: Ptr,
     _d: u32,
     _e: u32,
-    _f: u64,
+    _f: Ptr,
     _g: u32,
 ) -> u32 {
+    let _this = nt_types::wide(_this);
+    let _proxy = nt_types::wide(_proxy);
+    let _c = nt_types::wide(_c);
+    let _f = nt_types::wide(_f);
     hr::S_OK
 }
-extern "system" fn e_copy(_this: u64, proxy: u64, out: u64) -> u32 {
+extern "system" fn e_copy(_this: Ptr, proxy: Ptr, out: Ptr) -> u32 {
+    let _this = nt_types::wide(_this);
+    let proxy = nt_types::wide(proxy);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -1016,22 +1108,31 @@ extern "system" fn e_copy(_this: u64, proxy: u64, out: u64) -> u32 {
 /// RPC_AUTH_IDENTITY_HANDLE *pAuthInfo, DWORD *pCapabilites)`
 #[unsafe(no_mangle)]
 pub extern "system" fn CoQueryProxyBlanket(
-    proxy: u64,
-    authn: u64,
-    authz: u64,
-    principal: u64,
-    level: u64,
-    imp: u64,
-    info: u64,
-    caps: u64,
+    proxy: Ptr,
+    authn: Ptr,
+    authz: Ptr,
+    principal: Ptr,
+    level: Ptr,
+    imp: Ptr,
+    info: Ptr,
+    caps: Ptr,
 ) -> u32 {
+    let proxy = nt_types::wide(proxy);
+    let authn = nt_types::wide(authn);
+    let authz = nt_types::wide(authz);
+    let principal = nt_types::wide(principal);
+    let level = nt_types::wide(level);
+    let imp = nt_types::wide(imp);
+    let info = nt_types::wide(info);
+    let caps = nt_types::wide(caps);
     if proxy == 0 {
         return hr::E_INVALIDARG;
     }
     match base::qi(proxy, &IID_ICLIENTSECURITY) {
         Ok(s) => {
             let query = field!(vtbl::<IClientSecurityVtbl>(s), IClientSecurityVtbl.query_blanket).read();
-            let r = ptr::call9(query, [s, proxy, authn, authz, principal, level, imp, info, caps]) as u32;
+            let r =
+                ptr::call9(nt_types::wide(query), [s, proxy, authn, authz, principal, level, imp, info, caps]) as u32;
             base::release(s);
             r
         }
@@ -1055,16 +1156,21 @@ static SECURITY_SET: AtomicU32 = AtomicU32::new(0);
 /// observes it); the arguments are not checked (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn CoInitializeSecurity(
-    _descriptor: u64,
+    _descriptor: Ptr,
     _services: i32,
-    _service_list: u64,
-    _reserved1: u64,
+    _service_list: Ptr,
+    _reserved1: Ptr,
     _authn_level: u32,
     _imp_level: u32,
-    _auth_list: u64,
+    _auth_list: Ptr,
     _capabilities: u32,
-    _reserved3: u64,
+    _reserved3: Ptr,
 ) -> u32 {
+    let _descriptor = nt_types::wide(_descriptor);
+    let _service_list = nt_types::wide(_service_list);
+    let _reserved1 = nt_types::wide(_reserved1);
+    let _auth_list = nt_types::wide(_auth_list);
+    let _reserved3 = nt_types::wide(_reserved3);
     if apt::current().is_none() {
         return hr::CO_E_NOTINITIALIZED;
     }
@@ -1080,15 +1186,18 @@ pub extern "system" fn CoInitializeSecurity(
 /// in-process calls are not authenticated.
 #[unsafe(no_mangle)]
 pub extern "system" fn CoSetProxyBlanket(
-    proxy: u64,
+    proxy: Ptr,
     _a: u32,
     _b: u32,
-    _c: u64,
+    _c: Ptr,
     _d: u32,
     _e: u32,
-    _f: u64,
+    _f: Ptr,
     _g: u32,
 ) -> u32 {
+    let proxy = nt_types::wide(proxy);
+    let _c = nt_types::wide(_c);
+    let _f = nt_types::wide(_f);
     if proxy == 0 {
         return hr::E_INVALIDARG;
     }
@@ -1105,8 +1214,8 @@ pub extern "system" fn CoSetProxyBlanket(
 
 /// The method `m` names (`|v| field!(v, IStreamVtbl.seek)`) of the
 /// interface pointer `i`: only that slot of its vtable is read.
-fn method_of<V>(i: u64, m: fn(GuestPtr<V>) -> GuestPtr<u64>) -> u64 {
-    m(vtbl(i)).read()
+fn method_of<V>(i: u64, m: fn(GuestPtr<V>) -> GuestPtr<nt_types::Ptr>) -> u64 {
+    nt_types::wide(m(vtbl(i)).read())
 }
 
 /// Call `method` of `obj` under the guard: an exception is
@@ -1240,7 +1349,10 @@ fn ftm_refs(o: u64) -> u64 {
 static FTM_VT_UNK: AtomicU64 = AtomicU64::new(0);
 static FTM_VT_MARSHAL: AtomicU64 = AtomicU64::new(0);
 
-extern "system" fn fu_qi(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn fu_qi(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -1258,10 +1370,12 @@ extern "system" fn fu_qi(this: u64, iid: u64, out: u64) -> u32 {
     write_u64(out, 0);
     hr::E_NOINTERFACE
 }
-extern "system" fn fu_ar(this: u64) -> u32 {
+extern "system" fn fu_ar(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     ptr::fetch_add_u32(ftm_refs(this), 1) + 1
 }
-extern "system" fn fu_rl(this: u64) -> u32 {
+extern "system" fn fu_rl(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     let n = ptr::fetch_add_u32(ftm_refs(this), u32::MAX).wrapping_sub(1);
     if n == 0 {
         drop(HeapBlock::from_raw(this));
@@ -1273,31 +1387,55 @@ fn outer_of(m: u64) -> u64 {
     let o = ftm(m - offset_of!(FreeThreadedMarshaler, marshal) as u64);
     field!(o, FreeThreadedMarshaler.outer).read()
 }
-extern "system" fn fm_qi(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn fm_qi(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     let o = outer_of(this);
-    ptr::call3(field!(base::unknown(o), IUnknownVtbl.query_interface).read(), o, iid, out) as u32
+    ptr::call3(nt_types::wide(field!(base::unknown(o), IUnknownVtbl.query_interface).read()), o, iid, out) as u32
 }
-extern "system" fn fm_ar(this: u64) -> u32 {
+extern "system" fn fm_ar(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     base::add_ref(outer_of(this))
 }
-extern "system" fn fm_rl(this: u64) -> u32 {
+extern "system" fn fm_rl(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     base::release(outer_of(this))
 }
-extern "system" fn fm_class(_this: u64, _iid: u64, _pv: u64, _ctx: u32, _pvctx: u64, _flags: u32, out: u64) -> u32 {
+extern "system" fn fm_class(_this: Ptr, _iid: Ptr, _pv: Ptr, _ctx: u32, _pvctx: Ptr, _flags: u32, out: Ptr) -> u32 {
+    let _this = nt_types::wide(_this);
+    let _iid = nt_types::wide(_iid);
+    let _pv = nt_types::wide(_pv);
+    let _pvctx = nt_types::wide(_pvctx);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
     write_guid(out, &CLSID_FREEMARSHALER);
     hr::S_OK
 }
-extern "system" fn fm_marshal(this: u64, stream: u64, iid: u64, pv: u64, ctx: u32, pvctx: u64, flags: u32) -> u32 {
+extern "system" fn fm_marshal(this: Ptr, stream: Ptr, iid: Ptr, pv: Ptr, ctx: u32, pvctx: Ptr, flags: u32) -> u32 {
+    let this = nt_types::wide(this);
+    let stream = nt_types::wide(stream);
+    let iid = nt_types::wide(iid);
+    let pv = nt_types::wide(pv);
+    let pvctx = nt_types::wide(pvctx);
     let _ = pv;
-    CoMarshalInterface(stream, iid, outer_of(this), ctx, pvctx, flags)
+    CoMarshalInterface(
+        nt_types::narrow(stream),
+        nt_types::narrow(iid),
+        nt_types::narrow(outer_of(this)),
+        ctx,
+        nt_types::narrow(pvctx),
+        flags,
+    )
 }
 
 /// `HRESULT CoCreateFreeThreadedMarshaler(LPUNKNOWN punkOuter, LPUNKNOWN *ppunkMarshal)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CoCreateFreeThreadedMarshaler(outer: u64, out: u64) -> u32 {
+pub extern "system" fn CoCreateFreeThreadedMarshaler(outer: Ptr, out: Ptr) -> u32 {
+    let outer = nt_types::wide(outer);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_INVALIDARG;
     }

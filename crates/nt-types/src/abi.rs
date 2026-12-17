@@ -106,9 +106,9 @@ pub use commctrl::{
     TaskDialogButton, TaskDialogConfig, TbAddBitmap, TbButton, TbButtonInfoW, TbInsertMark, TbMetrics, TcHitTestInfo,
     TcItemW, TtGetTitle, TtHitTestInfoW, TtToolInfoW,
 };
-// Not yet ported to i686 (D1109): visible inside nt-types only.
+// Ported to i686 (D1109).
 #[cfg(target_pointer_width = "32")]
-pub(crate) use commctrl::{
+pub use commctrl::{
     DllVersionInfo, DllVersionInfo2, ImageInfo, InitCommonControlsEx, NmCustomDraw, NmMouse, NmRebar, NmRebarChevron,
     NmTbCustomDraw, NmTbDispInfoW, NmTbGetInfoTipW, NmTbHotItem, NmTcKeyDown, NmToolTipsCreated, NmToolbarW,
     NmTrbThumbPosChanging, NmTtDispInfoA, NmTtDispInfoW, PropSheetPageW, RbHitTestInfo, RebarBandInfoW, RebarInfo,
@@ -121,9 +121,9 @@ pub use commdlg::{
     IFileDialogCustomizeVtbl, IFileDialogEventsVtbl, IFileOpenDialogVtbl, IFileSaveDialogVtbl, IOleWindowVtbl,
     IShellItemArrayVtbl, OfNotifyW, OpenFileNameW, PrintDlgExW, PrintDlgW,
 };
-// Not yet ported to i686 (D1109): visible inside nt-types only.
+// Ported to i686 (D1109).
 #[cfg(target_pointer_width = "32")]
-pub(crate) use commdlg::{
+pub use commdlg::{
     ChooseColorW, ChooseFontW, ComdlgFilterSpec, IEnumShellItemsVtbl, IFileDialogControlEventsVtbl,
     IFileDialogCustomizeVtbl, IFileDialogEventsVtbl, IFileOpenDialogVtbl, IFileSaveDialogVtbl, IOleWindowVtbl,
     IShellItemArrayVtbl, OfNotifyW, OpenFileNameW, PrintDlgExW, PrintDlgW,
@@ -250,13 +250,17 @@ pub use gdi::{
 // Not yet ported to i686 (D1109): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use gdi::{
-    Bitmap, BitmapCoreHeader, BitmapInfo2, BitmapInfoHeader, D3dkmtAdapterAddress, D3dkmtAdapterInfo,
-    D3dkmtAdapterRegistryInfo, D3dkmtCreateDevice, D3dkmtEnumAdapters, D3dkmtEnumAdapters2, D3dkmtOpenAdapterFromLuid,
-    D3dkmtQueryAdapterInfo, D3dkmtQueryDeviceIds, D3dkmtSegmentGroupSizeInfo, D3dkmtSegmentSizeInfo, DevModeA,
-    DevModeW, DibSection, DisplayDeviceA, DisplayDeviceW, EnumLogFontExA, EnumLogFontExW, ExtLogPen, Fixed,
-    FontSignature, GlyphMetrics, GradientRect, GradientTriangle, LogBrush, LogFontA, LogFontW, LogPalette, LogPen,
-    Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW, NewTextMetricW, OutlineTextMetricW, PaletteEntry, Panose,
-    PointFx, TextMetricA, TextMetricW, TriVertex, TtPolyCurveHead, TtPolygonHeader, XForm,
+    BitmapCoreHeader, D3dkmtAdapterAddress, D3dkmtAdapterInfo, D3dkmtAdapterRegistryInfo, D3dkmtCreateDevice,
+    D3dkmtEnumAdapters, D3dkmtEnumAdapters2, D3dkmtOpenAdapterFromLuid, D3dkmtQueryAdapterInfo, D3dkmtQueryDeviceIds,
+    D3dkmtSegmentGroupSizeInfo, D3dkmtSegmentSizeInfo, DevModeA, DibSection, DisplayDeviceA, ExtLogPen, Fixed,
+    FontSignature, GlyphMetrics, GradientRect, GradientTriangle, LogPalette, LogPen, NewTextMetricW,
+    OutlineTextMetricW, PaletteEntry, Panose, PointFx, TriVertex, TtPolyCurveHead, TtPolygonHeader, XForm,
+};
+// Ported to i686 (D1109).
+#[cfg(target_pointer_width = "32")]
+pub use gdi::{
+    Bitmap, BitmapInfo2, BitmapInfoHeader, DevModeW, DisplayDeviceW, EnumLogFontExA, EnumLogFontExW, LogBrush,
+    LogFontA, LogFontW, Mat2, NewTextMetricA, NewTextMetricExA, NewTextMetricExW, TextMetricA, TextMetricW,
 };
 #[cfg(target_pointer_width = "64")]
 pub use gdiplus::{GdiplusStartupInput, GdiplusStartupOutput, ImageCodecInfo, RectF};
@@ -267,7 +271,10 @@ pub(crate) use gdiplus::{GdiplusStartupInput, GdiplusStartupOutput, ImageCodecIn
 pub use imm::{CandidateForm, CompositionForm, InputContext};
 // Not yet ported to i686 (D1109): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
-pub(crate) use imm::{CandidateForm, CompositionForm, InputContext};
+pub(crate) use imm::{CandidateForm, InputContext};
+// Ported to i686 (D1109).
+#[cfg(target_pointer_width = "32")]
+pub use imm::CompositionForm;
 #[cfg(target_pointer_width = "64")]
 pub use inet::UrlComponents;
 // Not yet ported to i686 (D1109): visible inside nt-types only.
@@ -285,17 +292,16 @@ pub use info::{
 // Not yet ported to i686 (D1109): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use info::{
-    CountedReasonContextHead, EventBasicInformation, ExplicitAccess, FileIoCompletionInformation,
-    IoCompletionBasicInformation, MutantBasicInformation, MutantOwnerInformation, ObjectTypeInformation,
-    SectionBasicInformation, SectionImageInformation, SecurityDescriptorRelative, SemaphoreBasicInformation, Sid,
-    SidAndAttributes, TimerBasicInformation, TimerSetCoalescableTimerInfo, TokenDefaultDacl, TokenMandatoryLabel,
-    TokenOwner, TokenPrimaryGroup, Trustee,
+    CountedReasonContextHead, EventBasicInformation, FileIoCompletionInformation, IoCompletionBasicInformation,
+    MutantBasicInformation, MutantOwnerInformation, ObjectTypeInformation, SectionBasicInformation,
+    SectionImageInformation, SemaphoreBasicInformation, Sid, SidAndAttributes, TimerBasicInformation,
+    TimerSetCoalescableTimerInfo, TokenDefaultDacl, TokenMandatoryLabel, TokenOwner, TokenPrimaryGroup,
 };
 // Ported to i686 (D1109).
 #[cfg(target_pointer_width = "32")]
 pub use info::{
-    AccessAllowedAce, AceHeader, Acl, KernelUserTimes, ObjectBasicInformation, ObjectHandleFlagInformation,
-    ProcessBasicInformation, SecurityDescriptor,
+    AccessAllowedAce, AceHeader, Acl, ExplicitAccess, KernelUserTimes, ObjectBasicInformation,
+    ObjectHandleFlagInformation, ProcessBasicInformation, SecurityDescriptor, SecurityDescriptorRelative, Trustee,
 };
 #[cfg(target_pointer_width = "64")]
 pub use ldr::{LdrDataTableEntry, LdrEnumResourceEntry, LdrResourceInfo, PebLdrData};
@@ -331,11 +337,17 @@ pub use ole::{
 };
 // Not yet ported to i686 (D1109): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
-pub(crate) use ole::{
+pub(crate) use ole::{IPropertyStoreVtbl, PropertyKey};
+// Ported to i686 (D1109).
+#[cfg(target_pointer_width = "32")]
+pub use ole::{
     ClipData, FormatEtc, IClassFactoryVtbl, IClientSecurityVtbl, IDataObjectVtbl, IDropSourceVtbl, IDropTargetVtbl,
-    IPropertyStoreVtbl, IRunnableObjectVtbl, ISequentialStreamVtbl, IShellItemVtbl, IStreamVtbl, IUnknownVtbl, MultiQi,
-    PropVariant, PropertyKey, SafeArray, SafeArrayBound, SafeArrayPrefix, StatStg, StgMedium, Variant, VersionedStream,
+    IRunnableObjectVtbl, ISequentialStreamVtbl, IShellItemVtbl, IStreamVtbl, IUnknownVtbl, MultiQi, SafeArray,
+    SafeArrayBound, SafeArrayPrefix, StatStg, StgMedium, VersionedStream,
 };
+// Ported to i686 (D1109): their own x86 definitions (D1115).
+#[cfg(target_pointer_width = "32")]
+pub use ole::{PropVariant, Variant};
 pub use plain::Plain;
 #[doc(hidden)]
 pub use plain::field_size;
@@ -404,12 +416,9 @@ pub(crate) use rtl::{
 pub use rtl::{ContextChunk, ContextEx, ListEntry, OsVersionInfoExW, RtlBitmap, RtlCriticalSection};
 #[cfg(target_pointer_width = "64")]
 pub use shell::{DropFiles, LinkInfoHeader, ShItemId, ShardAppIdInfo, ShellLinkHeader, VolumeIdHeader};
-// Not yet ported to i686 (D1109): visible inside nt-types only.
-#[cfg(target_pointer_width = "32")]
-pub(crate) use shell::{DropFiles, ShItemId, ShardAppIdInfo};
 // Ported to i686 (D1109).
 #[cfg(target_pointer_width = "32")]
-pub use shell::{LinkInfoHeader, ShellLinkHeader, VolumeIdHeader};
+pub use shell::{DropFiles, LinkInfoHeader, ShItemId, ShardAppIdInfo, ShellLinkHeader, VolumeIdHeader};
 #[cfg(target_pointer_width = "64")]
 pub use user::{
     Accel, CbtActivateStruct, CbtCreateWnd, ChangeFilterStruct, ComboBoxInfo, CompareItemStruct, CopyDataStruct,
@@ -423,13 +432,18 @@ pub use user::{
 // Not yet ported to i686 (D1109): visible inside nt-types only.
 #[cfg(target_pointer_width = "32")]
 pub(crate) use user::{
-    Accel, CbtActivateStruct, CbtCreateWnd, ChangeFilterStruct, ComboBoxInfo, CompareItemStruct, CopyDataStruct,
-    CreateStructW, CursorInfo, CwpRetStruct, CwpStruct, DeleteItemStruct, DisplayConfigDeviceInfoHeader,
-    DlgItemTemplate, DlgItemTemplateEx, DlgTemplate, DlgTemplateEx, DrawItemStruct, DrawTextParams, FlashWInfo,
-    HelpInfo, IconInfo, IconMetricsA, IconMetricsW, KbdLlHookStruct, LastInputInfo, MeasureItemStruct, MenuBarInfo,
-    MenuInfo, MenuItemInfoW, MinMaxInfo, MonitorInfo, MonitorInfoExA, MonitorInfoExW, MouseHookStruct, MsLlHookStruct,
-    Msg, MsgBoxParamsW, NcCalcSizeParams, NmHdr, NonClientMetricsA, NonClientMetricsW, PaintStruct, Point, Rect,
-    ScrollBarInfo, ScrollInfo, Size, TrackMouseEvent, WindowInfo, WindowPlacement, WindowPos, WndClassExW, WndClassW,
+    ChangeFilterStruct, CopyDataStruct, IconMetricsA, IconMetricsW, KbdLlHookStruct, MonitorInfoExA, MonitorInfoExW,
+    MsLlHookStruct, NonClientMetricsA,
+};
+// Ported to i686 (D1109).
+#[cfg(target_pointer_width = "32")]
+pub use user::{
+    Accel, CbtActivateStruct, CbtCreateWnd, ComboBoxInfo, CompareItemStruct, CreateStructW, CursorInfo, CwpRetStruct,
+    CwpStruct, DeleteItemStruct, DisplayConfigDeviceInfoHeader, DlgItemTemplate, DlgItemTemplateEx, DlgTemplate,
+    DlgTemplateEx, DrawItemStruct, DrawTextParams, FlashWInfo, HelpInfo, IconInfo, LastInputInfo, MeasureItemStruct,
+    MenuBarInfo, MenuInfo, MenuItemInfoW, MinMaxInfo, MonitorInfo, MouseHookStruct, Msg, MsgBoxParamsW,
+    NcCalcSizeParams, NmHdr, NonClientMetricsW, PaintStruct, Point, Rect, ScrollBarInfo, ScrollInfo, Size,
+    TrackMouseEvent, WindowInfo, WindowPlacement, WindowPos, WndClassExW, WndClassW,
 };
 #[cfg(target_pointer_width = "64")]
 pub use usp10::{
@@ -442,9 +456,9 @@ pub(crate) use usp10::{
 };
 #[cfg(target_pointer_width = "64")]
 pub use uxtheme::{BpAnimationParams, BpPaintParams};
-// Not yet ported to i686 (D1109): visible inside nt-types only.
+// Ported to i686 (D1109).
 #[cfg(target_pointer_width = "32")]
-pub(crate) use uxtheme::{BpAnimationParams, BpPaintParams};
+pub use uxtheme::{BpAnimationParams, BpPaintParams};
 #[cfg(target_pointer_width = "64")]
 pub use win32::{
     ByHandleFileInformation, CacheRelationship, ClientId, Copyfile2ChunkFinished, Copyfile2ChunkStarted,

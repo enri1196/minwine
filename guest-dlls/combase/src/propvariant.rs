@@ -14,10 +14,11 @@ use crate::errorinfo::bstr_free;
 use crate::imports as k;
 use crate::memory::CoTaskBlock;
 use crate::ptr::{self, GuestPtr, read_u64, write_u64};
+use nt_types::Ptr;
 
 // `com::propvariant`'s strides are these structs' sizes.
 const _: () = assert!(size_of::<PropVariant>() as u64 == pv::SIZE);
-const _: () = assert!(size_of::<ClipData>() == 16);
+const _: () = assert!(size_of::<ClipData>() == nt_types::pick(16, 12));
 
 /// The PROPVARIANT at `v`.
 fn var(v: u64) -> GuestPtr<PropVariant> {
@@ -26,7 +27,7 @@ fn var(v: u64) -> GuestPtr<PropVariant> {
 
 /// The value or the pointer.
 fn value(v: u64) -> u64 {
-    field!(var(v), PropVariant.value).read()
+    nt_types::wide(field!(var(v), PropVariant.value).read())
 }
 
 /// A counted arm's count (`cElems`, `cbSize`): the value's low `DWORD`.
@@ -36,7 +37,7 @@ fn count(v: u64) -> u32 {
 
 /// A counted arm's pointer (`pBlobData`, `pElems`).
 fn data(v: u64) -> u64 {
-    field!(var(v), PropVariant.data).read()
+    nt_types::wide(field!(var(v), PropVariant.data).read())
 }
 
 fn release(p: u64) {
@@ -83,7 +84,7 @@ fn safe_array_copy() -> u64 {
 /// Free a `CLIPDATA` block's data (its `pClipData`).
 fn free_clip_data(clip: u64) {
     if clip != 0 {
-        drop(CoTaskBlock::from_raw(field!(GuestPtr::<ClipData>::new(clip), ClipData.clip_data).read()));
+        drop(CoTaskBlock::from_raw(nt_types::wide(field!(GuestPtr::<ClipData>::new(clip), ClipData.clip_data).read())));
     }
 }
 
@@ -111,7 +112,7 @@ fn free(v: u64, plan: Plan, depth: u32) {
         }
         Plan::VersionedStream => {
             if p != 0 {
-                release(field!(GuestPtr::<VersionedStream>::new(p), VersionedStream.stream).read());
+                release(nt_types::wide(field!(GuestPtr::<VersionedStream>::new(p), VersionedStream.stream).read()));
             }
             drop(CoTaskBlock::from_raw(p));
         }
@@ -164,7 +165,8 @@ fn clear(v: u64, depth: u32) -> u32 {
 /// D435). The elements of a vector of PROPVARIANTs are cleared each the
 /// same way, their results not kept.
 #[unsafe(no_mangle)]
-pub extern "system" fn PropVariantClear(v: u64) -> u32 {
+pub extern "system" fn PropVariantClear(v: Ptr) -> u32 {
+    let v = nt_types::wide(v);
     if v == 0 {
         return hr::S_OK;
     }

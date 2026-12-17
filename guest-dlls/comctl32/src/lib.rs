@@ -37,6 +37,7 @@ use guest_common::field;
 use guest_common::handles::Table;
 use guest_common::ptr::GuestPtr;
 use imports::{self as im, HeapBlock};
+use nt_types::Ptr;
 use nt_types::abi::{
     ActCtxSectionKeyedData, DllVersionInfo, DllVersionInfo2, InitCommonControlsEx as Icc, Peb, PropSheetPageW,
 };
@@ -79,7 +80,9 @@ pub(crate) fn instance() -> u64 {
     INSTANCE.load(Ordering::Relaxed)
 }
 
-extern "system" fn dll_main(instance: u64, reason: u32, _reserved: u64) -> u32 {
+extern "system" fn dll_main(instance: Ptr, reason: u32, _reserved: Ptr) -> u32 {
+    let instance = nt_types::wide(instance);
+    let _reserved = nt_types::wide(_reserved);
     if reason == DLL_PROCESS_ATTACH {
         INSTANCE.store(instance, Ordering::Relaxed);
         note_activated_context();
@@ -117,7 +120,10 @@ fn manifest_v6() -> bool {
     if a == 0 {
         return false;
     }
-    let Ok(blob) = Blob::new(ptr::bytes(a, ptr::activation_context_total(a) as usize)) else { return false };
+    let Ok(blob) = Blob::new(ptr::bytes(nt_types::wide(a), ptr::activation_context_total(nt_types::wide(a)) as usize))
+    else {
+        return false;
+    };
     (0..blob.count(S_ASSEMBLY)).any(|i| {
         let asm = blob.assembly(i);
         asm.version[0] == 6
@@ -146,12 +152,12 @@ pub(crate) fn note_activated_context() {
     // FIND_ACTCTX_SECTION_KEY_RETURN_HACTCTX, the DLL redirection section.
     if im::FindActCtxSectionStringW(1, 0, 2, name.as_ptr() as u64, ptr::addr_of(&mut data)) != 0 {
         let found = data.act_ctx;
-        if found == active && !CONTEXT_NOTED.swap(true, Ordering::Relaxed) {
+        if found == nt_types::narrow(active) && !CONTEXT_NOTED.swap(true, Ordering::Relaxed) {
             log(&[b"comctl32: loaded under an activated context; this process has no Common-Controls 6 manifest, \
                      so comctl32 is version 5.82 (D372)"]);
         }
         if found != 0 {
-            im::ReleaseActCtx(found);
+            im::ReleaseActCtx(nt_types::wide(found));
         }
     }
     im::ReleaseActCtx(active);
@@ -163,7 +169,8 @@ pub(crate) fn note_activated_context() {
 /// and `comctl-v6-version`, D598), DLLVER_PLATFORM_NT; a DLLVERSIONINFO2
 /// also gets its packed version.
 #[unsafe(no_mangle)]
-pub extern "system" fn DllGetVersion(info: u64) -> u32 {
+pub extern "system" fn DllGetVersion(info: Ptr) -> u32 {
+    let info = nt_types::wide(info);
     note_activated_context();
     if info == 0 {
         return E_INVALIDARG;
@@ -283,7 +290,8 @@ static NOTED: AtomicU32 = AtomicU32::new(0);
 /// shows (`cc-init 1 1410`); version 5.82 does not know them (FALSE, the
 /// error untouched).
 #[unsafe(no_mangle)]
-pub extern "system" fn InitCommonControlsEx(p: u64) -> u32 {
+pub extern "system" fn InitCommonControlsEx(p: Ptr) -> u32 {
+    let p = nt_types::wide(p);
     note_activated_context();
     // dwSize first, then dwICC only once it says 8, as before.
     let p = GuestPtr::<Icc>::new(p);
@@ -412,7 +420,7 @@ const _: () = assert!(PAGE_HEADER == 8);
 
 /// A string field the page keeps its own copy of: a pointer (not a
 /// resource id) under its flag, the header strings only from V2 on.
-fn page_strings(page: GuestPtr<PropSheetPageW>, size: u32, flags: u32) -> [(GuestPtr<u64>, bool); 3] {
+fn page_strings(page: GuestPtr<PropSheetPageW>, size: u32, flags: u32) -> [(GuestPtr<nt_types::Ptr>, bool); 3] {
     let v2 = size >= PropSheetPageW::SIZE_V2;
     [
         (field!(page, PropSheetPageW.title), flags & PSP_USETITLE != 0),
@@ -427,7 +435,8 @@ fn page_strings(page: GuestPtr<PropSheetPageW>, size: u32, flags: u32) -> [(Gues
 /// PSP_USEREFPARENT counts on, PSP_USECALLBACK gets PSPCB_ADDREF. The
 /// handle is the copy, after an 8-byte header.
 #[unsafe(no_mangle)]
-pub extern "system" fn CreatePropertySheetPageW(p: u64) -> u64 {
+pub extern "system" fn CreatePropertySheetPageW(p: Ptr) -> u64 {
+    let p = nt_types::wide(p);
     if p == 0 {
         return 0;
     }
@@ -446,11 +455,11 @@ pub extern "system" fn CreatePropertySheetPageW(p: u64) -> u64 {
     ptr::copy(page.addr(), p, u64::from(size));
     let flags = field!(page, PropSheetPageW.flags).read();
     for (at, on) in page_strings(page, size, flags) {
-        let s = at.read();
+        let s = nt_types::wide(at.read());
         if on && s > 0xFFFF {
             let units = ptr::wide_str(GuestPtr::new(s)).iter();
             // The page's: `free_strings` takes it back.
-            at.write(HeapBlock::from_units(units).map_or(0, HeapBlock::into_raw));
+            at.write(nt_types::narrow(HeapBlock::from_units(units).map_or(0, HeapBlock::into_raw)));
         }
     }
     // The table's until DestroyPropertySheetPage.
@@ -462,13 +471,13 @@ pub extern "system" fn CreatePropertySheetPageW(p: u64) -> u64 {
     if flags & PSP_USEREFPARENT != 0 {
         let r = field!(page, PropSheetPageW.ref_parent).read();
         if r != 0 {
-            ptr::write_u32(r, ptr::read_u32(r).wrapping_add(1));
+            ptr::write_u32(nt_types::wide(r), ptr::read_u32(nt_types::wide(r)).wrapping_add(1));
         }
     }
     if flags & PSP_USECALLBACK != 0 {
         let cb = field!(page, PropSheetPageW.callback).read();
         if cb != 0 {
-            ptr::call3(cb, 0, PSPCB_ADDREF, page.addr());
+            ptr::call3(nt_types::wide(cb), 0, PSPCB_ADDREF, page.addr());
         }
     }
     page.addr()
@@ -477,7 +486,7 @@ pub extern "system" fn CreatePropertySheetPageW(p: u64) -> u64 {
 /// Free the copies of the strings of `page`.
 fn free_strings(page: GuestPtr<PropSheetPageW>, size: u32, flags: u32) {
     for (at, on) in page_strings(page, size, flags) {
-        let s = at.read();
+        let s = nt_types::wide(at.read());
         if on && s > 0xFFFF {
             drop(HeapBlock::from_raw(s));
         }
@@ -488,7 +497,8 @@ fn free_strings(page: GuestPtr<PropSheetPageW>, size: u32, flags: u32) {
 /// parent's count back, the copy freed (run r3 `cc-psp-destroy 1`); a
 /// handle that is no page is FALSE.
 #[unsafe(no_mangle)]
-pub extern "system" fn DestroyPropertySheetPage(h: u64) -> u32 {
+pub extern "system" fn DestroyPropertySheetPage(h: Ptr) -> u32 {
+    let h = nt_types::wide(h);
     let block = h.wrapping_sub(PAGE_HEADER);
     if h < PAGE_HEADER || !live(block, PAGE) {
         return 0;
@@ -499,14 +509,14 @@ pub extern "system" fn DestroyPropertySheetPage(h: u64) -> u32 {
     if flags & PSP_USECALLBACK != 0 {
         let cb = field!(page, PropSheetPageW.callback).read();
         if cb != 0 {
-            ptr::call3(cb, 0, PSPCB_RELEASE, h);
+            ptr::call3(nt_types::wide(cb), 0, PSPCB_RELEASE, h);
         }
     }
     // Read again after the callback, as before.
     if flags & PSP_USEREFPARENT != 0 {
         let r = field!(page, PropSheetPageW.ref_parent).read();
         if r != 0 {
-            ptr::write_u32(r, ptr::read_u32(r).wrapping_sub(1));
+            ptr::write_u32(nt_types::wide(r), ptr::read_u32(nt_types::wide(r)).wrapping_sub(1));
         }
     }
     free_strings(page, size, flags);

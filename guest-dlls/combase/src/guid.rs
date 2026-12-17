@@ -9,11 +9,14 @@ use crate::base::{self, Wide, read_guid, write_guid};
 use crate::imports as k;
 use crate::memory::CoTaskBlock;
 use crate::ptr::{self, GuestPtr, addr_of, write_u64};
+use nt_types::Ptr;
 
 /// `int StringFromGUID2(REFGUID rguid, LPOLESTR lpsz, int cchMax)`: 39, or 0
 /// when the buffer is smaller (nothing written).
 #[unsafe(no_mangle)]
-pub extern "system" fn StringFromGUID2(guid: u64, out: u64, cch: i32) -> i32 {
+pub extern "system" fn StringFromGUID2(guid: Ptr, out: Ptr, cch: i32) -> i32 {
+    let guid = nt_types::wide(guid);
+    let out = nt_types::wide(out);
     if cch < g::TEXT_UNITS as i32 || out == 0 {
         return 0;
     }
@@ -27,7 +30,9 @@ pub extern "system" fn StringFromGUID2(guid: u64, out: u64, cch: i32) -> i32 {
 
 /// `HRESULT StringFromCLSID(REFCLSID rclsid, LPOLESTR *lplpsz)`
 #[unsafe(no_mangle)]
-pub extern "system" fn StringFromCLSID(guid: u64, out: u64) -> u32 {
+pub extern "system" fn StringFromCLSID(guid: Ptr, out: Ptr) -> u32 {
+    let guid = nt_types::wide(guid);
+    let out = nt_types::wide(out);
     if guid == 0 || out == 0 {
         return hr::E_INVALIDARG;
     }
@@ -40,8 +45,10 @@ pub extern "system" fn StringFromCLSID(guid: u64, out: u64) -> u32 {
 
 /// `HRESULT StringFromIID(REFIID rclsid, LPOLESTR *lplpsz)`
 #[unsafe(no_mangle)]
-pub extern "system" fn StringFromIID(guid: u64, out: u64) -> u32 {
-    StringFromCLSID(guid, out)
+pub extern "system" fn StringFromIID(guid: Ptr, out: Ptr) -> u32 {
+    let guid = nt_types::wide(guid);
+    let out = nt_types::wide(out);
+    StringFromCLSID(nt_types::narrow(guid), nt_types::narrow(out))
 }
 
 fn at(s: u64) -> impl Fn(usize) -> u16 {
@@ -78,7 +85,7 @@ fn progid_context(name: u64) -> Option<[u8; 16]> {
         return None;
     }
     let p = data.data;
-    (p != 0).then(|| read_guid(p))
+    (p != 0).then(|| read_guid(nt_types::wide(p)))
 }
 
 fn progid_lookup(name: u64, context: bool) -> Result<[u8; 16], u32> {
@@ -107,13 +114,17 @@ fn clsid_from_progid(name: u64, out: u64) -> u32 {
 
 /// `HRESULT CLSIDFromProgID(LPCOLESTR lpszProgID, LPCLSID lpclsid)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CLSIDFromProgID(name: u64, out: u64) -> u32 {
+pub extern "system" fn CLSIDFromProgID(name: Ptr, out: Ptr) -> u32 {
+    let name = nt_types::wide(name);
+    let out = nt_types::wide(out);
     clsid_from_progid(name, out)
 }
 
 /// `HRESULT CLSIDFromProgIDEx(LPCOLESTR lpszProgID, LPCLSID lpclsid)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CLSIDFromProgIDEx(name: u64, out: u64) -> u32 {
+pub extern "system" fn CLSIDFromProgIDEx(name: Ptr, out: Ptr) -> u32 {
+    let name = nt_types::wide(name);
+    let out = nt_types::wide(out);
     clsid_from_progid(name, out)
 }
 
@@ -121,7 +132,9 @@ pub extern "system" fn CLSIDFromProgIDEx(name: u64, out: u64) -> u32 {
 /// parsed with Windows' partial writes, other text as a registry ProgID
 /// (run r4: not the context's), NULL as `GUID_NULL`.
 #[unsafe(no_mangle)]
-pub extern "system" fn CLSIDFromString(s: u64, out: u64) -> u32 {
+pub extern "system" fn CLSIDFromString(s: Ptr, out: Ptr) -> u32 {
+    let s = nt_types::wide(s);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_INVALIDARG;
     }
@@ -155,7 +168,9 @@ pub extern "system" fn CLSIDFromString(s: u64, out: u64) -> u32 {
 
 /// `HRESULT IIDFromString(LPCOLESTR lpsz, LPIID lpiid)`
 #[unsafe(no_mangle)]
-pub extern "system" fn IIDFromString(s: u64, out: u64) -> u32 {
+pub extern "system" fn IIDFromString(s: Ptr, out: Ptr) -> u32 {
+    let s = nt_types::wide(s);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_INVALIDARG;
     }
@@ -178,7 +193,7 @@ fn progid_of_context(clsid: &[u8; 16]) -> Option<u64> {
     }
     let addr = data.section_global_data;
     let len = data.section_global_data_length as usize;
-    let b = Blob::new(ptr::bytes(addr, len)).ok()?;
+    let b = Blob::new(ptr::bytes(nt_types::wide(addr), len)).ok()?;
     let f = b.find_com(clsid)?;
     let (_, progid, _) = b.com_entry(&f);
     (progid.len > 0).then(|| CoTaskBlock::from_units(b.units(progid)).map_or(0, CoTaskBlock::into_raw))
@@ -186,7 +201,9 @@ fn progid_of_context(clsid: &[u8; 16]) -> Option<u64> {
 
 /// `HRESULT ProgIDFromCLSID(REFCLSID clsid, LPOLESTR *lplpszProgID)`
 #[unsafe(no_mangle)]
-pub extern "system" fn ProgIDFromCLSID(clsid: u64, out: u64) -> u32 {
+pub extern "system" fn ProgIDFromCLSID(clsid: Ptr, out: Ptr) -> u32 {
+    let clsid = nt_types::wide(clsid);
+    let out = nt_types::wide(out);
     if clsid == 0 || out == 0 {
         return hr::E_INVALIDARG;
     }
@@ -220,7 +237,8 @@ pub extern "system" fn ProgIDFromCLSID(clsid: u64, out: u64) -> u32 {
 /// `HRESULT CoCreateGuid(GUID *pguid)`: a version-4 GUID from the
 /// processor's DRBG.
 #[unsafe(no_mangle)]
-pub extern "system" fn CoCreateGuid(out: u64) -> u32 {
+pub extern "system" fn CoCreateGuid(out: Ptr) -> u32 {
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_INVALIDARG;
     }

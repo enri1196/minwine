@@ -36,6 +36,7 @@ use cng::capi;
 use guest_common::ptr::{self, GuestPtr, GuestSlice, addr_of, read_u16, read_u32, write_u32, write_u64};
 use guest_common::sync::SpinLock;
 use nt_types::abi::{ObjectAttributes, UnicodeString};
+use nt_types::{Ptr, SPtr};
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
@@ -109,7 +110,10 @@ fn empty(s: u64) -> bool {
 /// `LSTATUS RegOpenKeyW(HKEY hKey, LPCWSTR lpSubKey, PHKEY phkResult)`: NULL or
 /// `""` returns the same handle.
 #[unsafe(no_mangle)]
-pub extern "system" fn RegOpenKeyW(hkey: u64, sub: u64, out: u64) -> u32 {
+pub extern "system" fn RegOpenKeyW(hkey: SPtr, sub: Ptr, out: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sub = nt_types::wide(sub);
+    let out = nt_types::wide(out);
     if out == 0 {
         return INVALID_PARAMETER;
     }
@@ -122,15 +126,21 @@ pub extern "system" fn RegOpenKeyW(hkey: u64, sub: u64, out: u64) -> u32 {
 
 /// `LSTATUS RegOpenKeyA(HKEY hKey, LPCSTR lpSubKey, PHKEY phkResult)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegOpenKeyA(hkey: u64, sub: u64, out: u64) -> u32 {
+pub extern "system" fn RegOpenKeyA(hkey: SPtr, sub: Ptr, out: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sub = nt_types::wide(sub);
+    let out = nt_types::wide(out);
     wide!(sub);
-    RegOpenKeyW(hkey, sub.ptr(), out)
+    RegOpenKeyW(nt_types::narrow(hkey), nt_types::narrow(sub.ptr()), nt_types::narrow(out))
 }
 
 /// `LSTATUS RegCreateKeyW(HKEY hKey, LPCWSTR lpSubKey, PHKEY phkResult)`: NULL
 /// is `ERROR_BADKEY`.
 #[unsafe(no_mangle)]
-pub extern "system" fn RegCreateKeyW(hkey: u64, sub: u64, out: u64) -> u32 {
+pub extern "system" fn RegCreateKeyW(hkey: SPtr, sub: Ptr, out: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sub = nt_types::wide(sub);
+    let out = nt_types::wide(out);
     if sub == 0 || out == 0 {
         return BADKEY;
     }
@@ -139,36 +149,47 @@ pub extern "system" fn RegCreateKeyW(hkey: u64, sub: u64, out: u64) -> u32 {
 
 /// `LSTATUS RegCreateKeyA(HKEY hKey, LPCSTR lpSubKey, PHKEY phkResult)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegCreateKeyA(hkey: u64, sub: u64, out: u64) -> u32 {
+pub extern "system" fn RegCreateKeyA(hkey: SPtr, sub: Ptr, out: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sub = nt_types::wide(sub);
+    let out = nt_types::wide(out);
     if sub == 0 || out == 0 {
         return BADKEY;
     }
     wide!(sub);
-    RegCreateKeyW(hkey, sub.ptr(), out)
+    RegCreateKeyW(nt_types::narrow(hkey), nt_types::narrow(sub.ptr()), nt_types::narrow(out))
 }
 
 /// `LSTATUS RegDeleteKeyW(HKEY hKey, LPCWSTR lpSubKey)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegDeleteKeyW(hkey: u64, sub: u64) -> u32 {
+pub extern "system" fn RegDeleteKeyW(hkey: SPtr, sub: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sub = nt_types::wide(sub);
     k::RegDeleteKeyExW(hkey, sub, 0, 0)
 }
 
 /// `LSTATUS RegDeleteKeyA(HKEY hKey, LPCSTR lpSubKey)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegDeleteKeyA(hkey: u64, sub: u64) -> u32 {
+pub extern "system" fn RegDeleteKeyA(hkey: SPtr, sub: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sub = nt_types::wide(sub);
     k::RegDeleteKeyExA(hkey, sub, 0, 0)
 }
 
 /// `LSTATUS RegEnumKeyW(HKEY hKey, DWORD dwIndex, LPWSTR lpName, DWORD cchName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegEnumKeyW(hkey: u64, index: u32, name: u64, cch: u32) -> u32 {
+pub extern "system" fn RegEnumKeyW(hkey: SPtr, index: u32, name: Ptr, cch: u32) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let name = nt_types::wide(name);
     let mut n = cch;
     k::RegEnumKeyExW(hkey, index, name, addr_of(&mut n), 0, 0, 0, 0)
 }
 
 /// `LSTATUS RegEnumKeyA(HKEY hKey, DWORD dwIndex, LPSTR lpName, DWORD cchName)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegEnumKeyA(hkey: u64, index: u32, name: u64, cch: u32) -> u32 {
+pub extern "system" fn RegEnumKeyA(hkey: SPtr, index: u32, name: Ptr, cch: u32) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let name = nt_types::wide(name);
     let mut n = cch;
     k::RegEnumKeyExA(hkey, index, name, addr_of(&mut n), 0, 0, 0, 0)
 }
@@ -235,7 +256,11 @@ fn query_default(h: u64, data: u64, size: u64, ansi: bool) -> u32 {
 
 /// `LSTATUS RegQueryValueW(HKEY hKey, LPCWSTR lpSubKey, LPWSTR lpData, PLONG lpcbData)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegQueryValueW(hkey: u64, sub: u64, data: u64, size: u64) -> u32 {
+pub extern "system" fn RegQueryValueW(hkey: SPtr, sub: Ptr, data: Ptr, size: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sub = nt_types::wide(sub);
+    let data = nt_types::wide(data);
+    let size = nt_types::wide(size);
     match sub_key(hkey, sub, KEY_QUERY_VALUE, false) {
         Ok(s) => query_default(s.h, data, size, false),
         Err(r) => r,
@@ -244,7 +269,11 @@ pub extern "system" fn RegQueryValueW(hkey: u64, sub: u64, data: u64, size: u64)
 
 /// `LSTATUS RegQueryValueA(HKEY hKey, LPCSTR lpSubKey, LPSTR lpData, PLONG lpcbData)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegQueryValueA(hkey: u64, sub: u64, data: u64, size: u64) -> u32 {
+pub extern "system" fn RegQueryValueA(hkey: SPtr, sub: Ptr, data: Ptr, size: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sub = nt_types::wide(sub);
+    let data = nt_types::wide(data);
+    let size = nt_types::wide(size);
     wide!(sub);
     match sub_key(hkey, sub.ptr(), KEY_QUERY_VALUE, false) {
         Ok(s) => query_default(s.h, data, size, true),
@@ -255,7 +284,10 @@ pub extern "system" fn RegQueryValueA(hkey: u64, sub: u64, data: u64, size: u64)
 /// `LSTATUS RegSetValueW(HKEY hKey, LPCWSTR lpSubKey, DWORD dwType, LPCWSTR lpData,
 /// DWORD cbData)`: `REG_SZ` only; `cbData` is ignored; the path is created.
 #[unsafe(no_mangle)]
-pub extern "system" fn RegSetValueW(hkey: u64, sub: u64, t: u32, data: u64, _size: u32) -> u32 {
+pub extern "system" fn RegSetValueW(hkey: SPtr, sub: Ptr, t: u32, data: Ptr, _size: u32) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sub = nt_types::wide(sub);
+    let data = nt_types::wide(data);
     if t != REG_SZ || data == 0 {
         return INVALID_PARAMETER;
     }
@@ -269,7 +301,10 @@ pub extern "system" fn RegSetValueW(hkey: u64, sub: u64, t: u32, data: u64, _siz
 /// `LSTATUS RegSetValueA(HKEY hKey, LPCSTR lpSubKey, DWORD dwType, LPCSTR lpData,
 /// DWORD cbData)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegSetValueA(hkey: u64, sub: u64, t: u32, data: u64, _size: u32) -> u32 {
+pub extern "system" fn RegSetValueA(hkey: SPtr, sub: Ptr, t: u32, data: Ptr, _size: u32) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sub = nt_types::wide(sub);
+    let data = nt_types::wide(data);
     if t != REG_SZ || data == 0 {
         return INVALID_PARAMETER;
     }
@@ -292,18 +327,26 @@ fn transaction(txn: u64) -> u32 {
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RegCreateKeyTransactedW(
-    _hkey: u64,
-    _sub: u64,
+    _hkey: SPtr,
+    _sub: Ptr,
     _reserved: u32,
-    _class: u64,
+    _class: Ptr,
     _options: u32,
     _sam: u32,
-    _sa: u64,
-    _out: u64,
-    _disposition: u64,
-    txn: u64,
-    _ext: u64,
+    _sa: Ptr,
+    _out: Ptr,
+    _disposition: Ptr,
+    txn: SPtr,
+    _ext: Ptr,
 ) -> u32 {
+    let _hkey = nt_types::wide_s(_hkey);
+    let _sub = nt_types::wide(_sub);
+    let _class = nt_types::wide(_class);
+    let _sa = nt_types::wide(_sa);
+    let _out = nt_types::wide(_out);
+    let _disposition = nt_types::wide(_disposition);
+    let txn = nt_types::wide_s(txn);
+    let _ext = nt_types::wide(_ext);
     transaction(txn)
 }
 
@@ -311,18 +354,26 @@ pub extern "system" fn RegCreateKeyTransactedW(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn RegCreateKeyTransactedA(
-    _hkey: u64,
-    _sub: u64,
+    _hkey: SPtr,
+    _sub: Ptr,
     _reserved: u32,
-    _class: u64,
+    _class: Ptr,
     _options: u32,
     _sam: u32,
-    _sa: u64,
-    _out: u64,
-    _disposition: u64,
-    txn: u64,
-    _ext: u64,
+    _sa: Ptr,
+    _out: Ptr,
+    _disposition: Ptr,
+    txn: SPtr,
+    _ext: Ptr,
 ) -> u32 {
+    let _hkey = nt_types::wide_s(_hkey);
+    let _sub = nt_types::wide(_sub);
+    let _class = nt_types::wide(_class);
+    let _sa = nt_types::wide(_sa);
+    let _out = nt_types::wide(_out);
+    let _disposition = nt_types::wide(_disposition);
+    let txn = nt_types::wide_s(txn);
+    let _ext = nt_types::wide(_ext);
     transaction(txn)
 }
 
@@ -330,41 +381,59 @@ pub extern "system" fn RegCreateKeyTransactedA(
 /// REGSAM samDesired, PHKEY phkResult, HANDLE hTransaction, PVOID pExtendedParemeter)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RegOpenKeyTransactedW(
-    _h: u64,
-    _s: u64,
+    _h: SPtr,
+    _s: Ptr,
     _o: u32,
     _sam: u32,
-    _out: u64,
-    txn: u64,
-    _x: u64,
+    _out: Ptr,
+    txn: SPtr,
+    _x: Ptr,
 ) -> u32 {
+    let _h = nt_types::wide_s(_h);
+    let _s = nt_types::wide(_s);
+    let _out = nt_types::wide(_out);
+    let txn = nt_types::wide_s(txn);
+    let _x = nt_types::wide(_x);
     transaction(txn)
 }
 
 /// `LSTATUS RegOpenKeyTransactedA(...)`
 #[unsafe(no_mangle)]
 pub extern "system" fn RegOpenKeyTransactedA(
-    _h: u64,
-    _s: u64,
+    _h: SPtr,
+    _s: Ptr,
     _o: u32,
     _sam: u32,
-    _out: u64,
-    txn: u64,
-    _x: u64,
+    _out: Ptr,
+    txn: SPtr,
+    _x: Ptr,
 ) -> u32 {
+    let _h = nt_types::wide_s(_h);
+    let _s = nt_types::wide(_s);
+    let _out = nt_types::wide(_out);
+    let txn = nt_types::wide_s(txn);
+    let _x = nt_types::wide(_x);
     transaction(txn)
 }
 
 /// `LSTATUS RegDeleteKeyTransactedW(HKEY hKey, LPCWSTR lpSubKey, REGSAM samDesired,
 /// DWORD Reserved, HANDLE hTransaction, PVOID pExtendedParameter)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegDeleteKeyTransactedW(_h: u64, _s: u64, _sam: u32, _r: u32, txn: u64, _x: u64) -> u32 {
+pub extern "system" fn RegDeleteKeyTransactedW(_h: SPtr, _s: Ptr, _sam: u32, _r: u32, txn: SPtr, _x: Ptr) -> u32 {
+    let _h = nt_types::wide_s(_h);
+    let _s = nt_types::wide(_s);
+    let txn = nt_types::wide_s(txn);
+    let _x = nt_types::wide(_x);
     transaction(txn)
 }
 
 /// `LSTATUS RegDeleteKeyTransactedA(...)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegDeleteKeyTransactedA(_h: u64, _s: u64, _sam: u32, _r: u32, txn: u64, _x: u64) -> u32 {
+pub extern "system" fn RegDeleteKeyTransactedA(_h: SPtr, _s: Ptr, _sam: u32, _r: u32, txn: SPtr, _x: Ptr) -> u32 {
+    let _h = nt_types::wide_s(_h);
+    let _s = nt_types::wide(_s);
+    let txn = nt_types::wide_s(txn);
+    let _x = nt_types::wide(_x);
     transaction(txn)
 }
 
@@ -393,7 +462,10 @@ fn local(machine: u64) -> bool {
 /// a new handle to the local key (r3), `ERROR_BAD_NETPATH` for another
 /// machine.
 #[unsafe(no_mangle)]
-pub extern "system" fn RegConnectRegistryW(machine: u64, hkey: u64, out: u64) -> u32 {
+pub extern "system" fn RegConnectRegistryW(machine: Ptr, hkey: SPtr, out: Ptr) -> u32 {
+    let machine = nt_types::wide(machine);
+    let hkey = nt_types::wide_s(hkey);
+    let out = nt_types::wide(out);
     if !local(machine) {
         return BAD_NETPATH;
     }
@@ -406,23 +478,32 @@ pub extern "system" fn RegConnectRegistryW(machine: u64, hkey: u64, out: u64) ->
 
 /// `LSTATUS RegConnectRegistryA(LPCSTR lpMachineName, HKEY hKey, PHKEY phkResult)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegConnectRegistryA(machine: u64, hkey: u64, out: u64) -> u32 {
+pub extern "system" fn RegConnectRegistryA(machine: Ptr, hkey: SPtr, out: Ptr) -> u32 {
+    let machine = nt_types::wide(machine);
+    let hkey = nt_types::wide_s(hkey);
+    let out = nt_types::wide(out);
     wide!(machine);
-    RegConnectRegistryW(machine.ptr(), hkey, out)
+    RegConnectRegistryW(nt_types::narrow(machine.ptr()), nt_types::narrow(hkey), nt_types::narrow(out))
 }
 
 /// `LSTATUS RegConnectRegistryExW(LPCWSTR lpMachineName, HKEY hKey, ULONG Flags,
 /// PHKEY phkResult)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegConnectRegistryExW(machine: u64, hkey: u64, _flags: u32, out: u64) -> u32 {
-    RegConnectRegistryW(machine, hkey, out)
+pub extern "system" fn RegConnectRegistryExW(machine: Ptr, hkey: SPtr, _flags: u32, out: Ptr) -> u32 {
+    let machine = nt_types::wide(machine);
+    let hkey = nt_types::wide_s(hkey);
+    let out = nt_types::wide(out);
+    RegConnectRegistryW(nt_types::narrow(machine), nt_types::narrow(hkey), nt_types::narrow(out))
 }
 
 /// `LSTATUS RegConnectRegistryExA(LPCSTR lpMachineName, HKEY hKey, ULONG Flags,
 /// PHKEY phkResult)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegConnectRegistryExA(machine: u64, hkey: u64, _flags: u32, out: u64) -> u32 {
-    RegConnectRegistryA(machine, hkey, out)
+pub extern "system" fn RegConnectRegistryExA(machine: Ptr, hkey: SPtr, _flags: u32, out: Ptr) -> u32 {
+    let machine = nt_types::wide(machine);
+    let hkey = nt_types::wide_s(hkey);
+    let out = nt_types::wide(out);
+    RegConnectRegistryA(nt_types::narrow(machine), nt_types::narrow(hkey), nt_types::narrow(out))
 }
 
 // ---------------------------------------------------------------------------
@@ -446,14 +527,17 @@ fn valid(hkey: u64) -> u32 {
 /// `LONG RegDisableReflectionKey(HKEY hBase)`: reflection is gone since
 /// Windows 7; it succeeds (r3 `wow64-disable-reflection`).
 #[unsafe(no_mangle)]
-pub extern "system" fn RegDisableReflectionKey(hkey: u64) -> u32 {
+pub extern "system" fn RegDisableReflectionKey(hkey: SPtr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
     valid(hkey)
 }
 
 /// `LONG RegQueryReflectionKey(HKEY hBase, BOOL *bIsReflectionDisabled)`: always
 /// disabled (r3 `wow64-query-reflection 0 1`).
 #[unsafe(no_mangle)]
-pub extern "system" fn RegQueryReflectionKey(hkey: u64, disabled: u64) -> u32 {
+pub extern "system" fn RegQueryReflectionKey(hkey: SPtr, disabled: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let disabled = nt_types::wide(disabled);
     if disabled == 0 {
         return INVALID_PARAMETER;
     }
@@ -466,7 +550,10 @@ pub extern "system" fn RegQueryReflectionKey(hkey: u64, disabled: u64) -> u32 {
 
 /// `LSTATUS RegCopyTreeA(HKEY hKeySrc, LPCSTR lpSubKey, HKEY hKeyDest)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegCopyTreeA(src: u64, sub: u64, dst: u64) -> u32 {
+pub extern "system" fn RegCopyTreeA(src: SPtr, sub: Ptr, dst: SPtr) -> u32 {
+    let src = nt_types::wide_s(src);
+    let sub = nt_types::wide(sub);
+    let dst = nt_types::wide_s(dst);
     wide!(sub);
     k::RegCopyTreeW(src, sub.ptr(), dst)
 }
@@ -474,14 +561,20 @@ pub extern "system" fn RegCopyTreeA(src: u64, sub: u64, dst: u64) -> u32 {
 /// `LSTATUS RegSaveKeyW(HKEY hKey, LPCWSTR lpFile, const LPSECURITY_ATTRIBUTES
 /// lpSecurityAttributes)`: the standard format.
 #[unsafe(no_mangle)]
-pub extern "system" fn RegSaveKeyW(hkey: u64, file: u64, sa: u64) -> u32 {
+pub extern "system" fn RegSaveKeyW(hkey: SPtr, file: Ptr, sa: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let file = nt_types::wide(file);
+    let sa = nt_types::wide(sa);
     k::RegSaveKeyExW(hkey, file, sa, 1)
 }
 
 /// `LSTATUS RegSaveKeyA(HKEY hKey, LPCSTR lpFile, const LPSECURITY_ATTRIBUTES
 /// lpSecurityAttributes)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegSaveKeyA(hkey: u64, file: u64, sa: u64) -> u32 {
+pub extern "system" fn RegSaveKeyA(hkey: SPtr, file: Ptr, sa: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let file = nt_types::wide(file);
+    let sa = nt_types::wide(sa);
     k::RegSaveKeyExA(hkey, file, sa, 1)
 }
 
@@ -513,7 +606,11 @@ impl Drop for NtPath {
 /// LPCWSTR lpOldFile)`: a loaded hive's root only; the swap happens at its
 /// unload (D308).
 #[unsafe(no_mangle)]
-pub extern "system" fn RegReplaceKeyW(hkey: u64, sub: u64, new: u64, old: u64) -> u32 {
+pub extern "system" fn RegReplaceKeyW(hkey: SPtr, sub: Ptr, new: Ptr, old: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sub = nt_types::wide(sub);
+    let new = nt_types::wide(new);
+    let old = nt_types::wide(old);
     if new == 0 || old == 0 {
         return INVALID_PARAMETER;
     }
@@ -540,9 +637,18 @@ pub extern "system" fn RegReplaceKeyW(hkey: u64, sub: u64, new: u64, old: u64) -
 
 /// `LSTATUS RegReplaceKeyA(HKEY hKey, LPCSTR lpSubKey, LPCSTR lpNewFile, LPCSTR lpOldFile)`
 #[unsafe(no_mangle)]
-pub extern "system" fn RegReplaceKeyA(hkey: u64, sub: u64, new: u64, old: u64) -> u32 {
+pub extern "system" fn RegReplaceKeyA(hkey: SPtr, sub: Ptr, new: Ptr, old: Ptr) -> u32 {
+    let hkey = nt_types::wide_s(hkey);
+    let sub = nt_types::wide(sub);
+    let new = nt_types::wide(new);
+    let old = nt_types::wide(old);
     wide!(sub, new, old);
-    RegReplaceKeyW(hkey, sub.ptr(), new.ptr(), old.ptr())
+    RegReplaceKeyW(
+        nt_types::narrow(hkey),
+        nt_types::narrow(sub.ptr()),
+        nt_types::narrow(new.ptr()),
+        nt_types::narrow(old.ptr()),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -580,14 +686,20 @@ fn acquire(out: u64, container: u64, provider: Option<&mut dyn FnMut(usize) -> u
 /// `BOOL CryptAcquireContextW(HCRYPTPROV *phProv, LPCWSTR szContainer,
 /// LPCWSTR szProvider, DWORD dwProvType, DWORD dwFlags)` (D738 item 6).
 #[unsafe(no_mangle)]
-pub extern "system" fn CryptAcquireContextW(out: u64, container: u64, provider: u64, ptype: u32, flags: u32) -> u32 {
+pub extern "system" fn CryptAcquireContextW(out: Ptr, container: Ptr, provider: Ptr, ptype: u32, flags: u32) -> u32 {
+    let out = nt_types::wide(out);
+    let container = nt_types::wide(container);
+    let provider = nt_types::wide(provider);
     let mut unit = |i: usize| GuestPtr::<u16>::new(provider).add(i).read();
     acquire(out, container, (provider != 0).then_some(&mut unit as &mut dyn FnMut(usize) -> u16), ptype, flags)
 }
 
 /// `BOOL CryptAcquireContextA(...)`: the names in code page 1252 (D48).
 #[unsafe(no_mangle)]
-pub extern "system" fn CryptAcquireContextA(out: u64, container: u64, provider: u64, ptype: u32, flags: u32) -> u32 {
+pub extern "system" fn CryptAcquireContextA(out: Ptr, container: Ptr, provider: Ptr, ptype: u32, flags: u32) -> u32 {
+    let out = nt_types::wide(out);
+    let container = nt_types::wide(container);
+    let provider = nt_types::wide(provider);
     let mut unit = |i: usize| rtl::cp1252::to_unicode(GuestPtr::<u8>::new(provider + i as u64).read());
     acquire(out, container, (provider != 0).then_some(&mut unit as &mut dyn FnMut(usize) -> u16), ptype, flags)
 }
@@ -595,7 +707,8 @@ pub extern "system" fn CryptAcquireContextA(out: u64, container: u64, provider: 
 /// `BOOL CryptReleaseContext(HCRYPTPROV hProv, DWORD dwFlags)`: a nonzero
 /// `dwFlags` still releases the context, then fails (Learn).
 #[unsafe(no_mangle)]
-pub extern "system" fn CryptReleaseContext(h: u64, flags: u32) -> u32 {
+pub extern "system" fn CryptReleaseContext(h: SPtr, flags: u32) -> u32 {
+    let h = nt_types::wide_s(h);
     // Its hashes are orphaned with it (D747 §7): contexts, then hashes.
     let closed = CONTEXTS.with(|c| {
         let closed = c.close(h);
@@ -615,7 +728,9 @@ pub extern "system" fn CryptReleaseContext(h: u64, flags: u32) -> u32 {
 
 /// `BOOL CryptGenRandom(HCRYPTPROV hProv, DWORD dwLen, BYTE *pbBuffer)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CryptGenRandom(h: u64, len: u32, buffer: u64) -> u32 {
+pub extern "system" fn CryptGenRandom(h: SPtr, len: u32, buffer: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let buffer = nt_types::wide(buffer);
     if !CONTEXTS.with(|c| c.live(h)) {
         return crypt_fail(capi::NTE_BAD_UID);
     }
@@ -633,7 +748,10 @@ static HASHES: SpinLock<capi::Hashes> = SpinLock::new(capi::Hashes::new());
 /// `BOOL CryptCreateHash(HCRYPTPROV hProv, ALG_ID Algid, HCRYPTKEY hKey,
 /// DWORD dwFlags, HCRYPTHASH *phHash)` (D747 §3).
 #[unsafe(no_mangle)]
-pub extern "system" fn CryptCreateHash(prov: u64, alg: u32, key: u64, flags: u32, out: u64) -> u32 {
+pub extern "system" fn CryptCreateHash(prov: SPtr, alg: u32, key: u32, flags: u32, out: Ptr) -> u32 {
+    let prov = nt_types::wide_s(prov);
+    let key = u64::from(key);
+    let out = nt_types::wide(out);
     if out == 0 {
         return crypt_fail(capi::ERROR_INVALID_PARAMETER);
     }
@@ -650,7 +768,9 @@ pub extern "system" fn CryptCreateHash(prov: u64, alg: u32, key: u64, flags: u32
 /// dwDataLen, DWORD dwFlags)` (D747 §4): the data copied in 1 KiB pieces,
 /// none of them read under the lock.
 #[unsafe(no_mangle)]
-pub extern "system" fn CryptHashData(h: u64, data: u64, len: u32, flags: u32) -> u32 {
+pub extern "system" fn CryptHashData(h: u32, data: Ptr, len: u32, flags: u32) -> u32 {
+    let h = u64::from(h);
+    let data = nt_types::wide(data);
     if let Err(e) = HASHES.with(|t| t.check_data(h, flags)) {
         return crypt_fail(e);
     }
@@ -670,7 +790,10 @@ pub extern "system" fn CryptHashData(h: u64, data: u64, len: u32, flags: u32) ->
 /// `BOOL CryptGetHashParam(HCRYPTHASH hHash, DWORD dwParam, BYTE *pbData,
 /// DWORD *pdwDataLen, DWORD dwFlags)` (D747 §5).
 #[unsafe(no_mangle)]
-pub extern "system" fn CryptGetHashParam(h: u64, param: u32, data: u64, len: u64, flags: u32) -> u32 {
+pub extern "system" fn CryptGetHashParam(h: u32, param: u32, data: Ptr, len: Ptr, flags: u32) -> u32 {
+    let h = u64::from(h);
+    let data = nt_types::wide(data);
+    let len = nt_types::wide(len);
     if len == 0 {
         return crypt_fail(capi::ERROR_INVALID_PARAMETER);
     }
@@ -692,7 +815,8 @@ pub extern "system" fn CryptGetHashParam(h: u64, param: u32, data: u64, len: u64
 
 /// `BOOL CryptDestroyHash(HCRYPTHASH hHash)` (D747 §6).
 #[unsafe(no_mangle)]
-pub extern "system" fn CryptDestroyHash(h: u64) -> u32 {
+pub extern "system" fn CryptDestroyHash(h: u32) -> u32 {
+    let h = u64::from(h);
     match HASHES.with(|t| t.destroy(h)) {
         Ok(()) => 1,
         Err(e) => crypt_fail(e),
@@ -857,6 +981,7 @@ pub extern "system" fn CryptSetHashParam(h: u64, param: u32, data: u64, flags: u
 /// `BOOLEAN SystemFunction036(PVOID RandomBuffer, ULONG RandomBufferLength)`
 /// (`RtlGenRandom`): TRUE, the bytes from `ProcessPrng`.
 #[unsafe(no_mangle)]
-pub extern "system" fn SystemFunction036(buffer: u64, len: u32) -> u8 {
+pub extern "system" fn SystemFunction036(buffer: Ptr, len: u32) -> u8 {
+    let buffer = nt_types::wide(buffer);
     k::ProcessPrng(buffer, u64::from(len)) as u8
 }

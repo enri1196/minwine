@@ -9,10 +9,12 @@ use crate::base::{self, read_guid};
 use crate::f;
 use crate::imports::{self as k, HeapBlock};
 use crate::ptr::write_u64;
+use nt_types::Ptr;
 
 /// `LPVOID CoTaskMemAlloc(SIZE_T cb)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CoTaskMemAlloc(n: u64) -> u64 {
+pub extern "system" fn CoTaskMemAlloc(n: Ptr) -> u64 {
+    let n = nt_types::wide(n);
     k::RtlAllocateHeap(k::GetProcessHeap(), 0, n)
 }
 
@@ -20,7 +22,8 @@ guest_common::co_task_mem!(CoTaskMemAlloc, CoTaskMemRealloc, CoTaskMemFree);
 
 /// `void CoTaskMemFree(LPVOID pv)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CoTaskMemFree(p: u64) {
+pub extern "system" fn CoTaskMemFree(p: Ptr) {
+    let p = nt_types::wide(p);
     if p != 0 {
         k::RtlFreeHeap(k::GetProcessHeap(), 0, p);
     }
@@ -29,12 +32,14 @@ pub extern "system" fn CoTaskMemFree(p: u64) {
 /// `LPVOID CoTaskMemRealloc(LPVOID pv, SIZE_T cb)`: NULL allocates, 0
 /// frees and returns NULL.
 #[unsafe(no_mangle)]
-pub extern "system" fn CoTaskMemRealloc(p: u64, n: u64) -> u64 {
+pub extern "system" fn CoTaskMemRealloc(p: Ptr, n: Ptr) -> u64 {
+    let p = nt_types::wide(p);
+    let n = nt_types::wide(n);
     if p == 0 {
-        return CoTaskMemAlloc(n);
+        return CoTaskMemAlloc(nt_types::narrow(n));
     }
     if n == 0 {
-        CoTaskMemFree(p);
+        CoTaskMemFree(nt_types::narrow(p));
         return 0;
     }
     k::RtlReAllocateHeap(k::GetProcessHeap(), 0, p, n)
@@ -43,7 +48,10 @@ pub extern "system" fn CoTaskMemRealloc(p: u64, n: u64) -> u64 {
 /// The one IMalloc: a heap block holding its vtable.
 static MALLOC: AtomicU64 = AtomicU64::new(0);
 
-extern "system" fn m_qi(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn m_qi(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
@@ -55,28 +63,43 @@ extern "system" fn m_qi(this: u64, iid: u64, out: u64) -> u32 {
     write_u64(out, 0);
     hr::E_NOINTERFACE
 }
-extern "system" fn m_addref(_this: u64) -> u32 {
+extern "system" fn m_addref(_this: Ptr) -> u32 {
+    let _this = nt_types::wide(_this);
     1
 }
-extern "system" fn m_release(_this: u64) -> u32 {
+extern "system" fn m_release(_this: Ptr) -> u32 {
+    let _this = nt_types::wide(_this);
     1
 }
-extern "system" fn m_alloc(_this: u64, n: u64) -> u64 {
-    CoTaskMemAlloc(n)
+extern "system" fn m_alloc(_this: Ptr, n: Ptr) -> u64 {
+    let _this = nt_types::wide(_this);
+    let n = nt_types::wide(n);
+    CoTaskMemAlloc(nt_types::narrow(n))
 }
-extern "system" fn m_realloc(_this: u64, p: u64, n: u64) -> u64 {
-    CoTaskMemRealloc(p, n)
+extern "system" fn m_realloc(_this: Ptr, p: Ptr, n: Ptr) -> u64 {
+    let _this = nt_types::wide(_this);
+    let p = nt_types::wide(p);
+    let n = nt_types::wide(n);
+    CoTaskMemRealloc(nt_types::narrow(p), nt_types::narrow(n))
 }
-extern "system" fn m_free(_this: u64, p: u64) {
-    CoTaskMemFree(p)
+extern "system" fn m_free(_this: Ptr, p: Ptr) {
+    let _this = nt_types::wide(_this);
+    let p = nt_types::wide(p);
+    CoTaskMemFree(nt_types::narrow(p))
 }
-extern "system" fn m_getsize(_this: u64, p: u64) -> u64 {
+extern "system" fn m_getsize(_this: Ptr, p: Ptr) -> u64 {
+    let _this = nt_types::wide(_this);
+    let p = nt_types::wide(p);
     if p == 0 { u64::MAX } else { k::RtlSizeHeap(k::GetProcessHeap(), 0, p) }
 }
-extern "system" fn m_didalloc(_this: u64, p: u64) -> i32 {
+extern "system" fn m_didalloc(_this: Ptr, p: Ptr) -> i32 {
+    let _this = nt_types::wide(_this);
+    let p = nt_types::wide(p);
     if p == 0 { -1 } else { i32::from(k::RtlValidateHeap(k::GetProcessHeap(), 0, p) != 0) }
 }
-extern "system" fn m_minimize(_this: u64) {}
+extern "system" fn m_minimize(_this: Ptr) {
+    let _this = nt_types::wide(_this);
+}
 
 pub fn init() -> bool {
     let vt = base::vtable(&[
@@ -102,7 +125,8 @@ pub fn init() -> bool {
 /// `HRESULT CoGetMalloc(DWORD dwMemContext, LPMALLOC *ppMalloc)`: context 1
 /// only; a NULL out-pointer faults, as on Windows.
 #[unsafe(no_mangle)]
-pub extern "system" fn CoGetMalloc(context: u32, out: u64) -> u32 {
+pub extern "system" fn CoGetMalloc(context: u32, out: Ptr) -> u32 {
+    let out = nt_types::wide(out);
     if context != 1 {
         write_u64(out, 0);
         return hr::E_INVALIDARG;

@@ -30,6 +30,7 @@ use crate::file::{self, CDCS_ENABLED, CDCS_VISIBLE, Custom, Event, Host, Item, K
 use crate::imports::{self as k, CoTaskBlock, ProcessHeap};
 use crate::ptr::{self, GuestPtr, call2, call3, call4, vtbl, write_u32, write_u64};
 use crate::text::{self, W};
+use nt_types::{Ptr, SPtr};
 
 // HRESULTs.
 const S_OK: u32 = 0;
@@ -96,7 +97,7 @@ const SFGAO_READONLY: u32 = 0x0004_0000;
 /// A method's address, for a vtable.
 macro_rules! f {
     ($f:expr) => {
-        $f as *const () as u64
+        $f as *const () as nt_types::Ptr
     };
 }
 
@@ -153,7 +154,10 @@ fn factory_vtbl() -> u64 {
     })
 }
 
-extern "system" fn cf_query_interface(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn cf_query_interface(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }
@@ -169,15 +173,21 @@ extern "system" fn cf_query_interface(this: u64, iid: u64, out: u64) -> u32 {
     }
 }
 
-extern "system" fn cf_add_ref(_this: u64) -> u32 {
+extern "system" fn cf_add_ref(_this: Ptr) -> u32 {
+    let _this = nt_types::wide(_this);
     2
 }
 
-extern "system" fn cf_release(_this: u64) -> u32 {
+extern "system" fn cf_release(_this: Ptr) -> u32 {
+    let _this = nt_types::wide(_this);
     1
 }
 
-extern "system" fn cf_create_instance(this: u64, outer: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn cf_create_instance(this: Ptr, outer: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let outer = nt_types::wide(outer);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }
@@ -187,13 +197,14 @@ extern "system" fn cf_create_instance(this: u64, outer: u64, iid: u64, out: u64)
     }
     let save = this == &SAVE_FACTORY as *const Factory as u64;
     let Some(obj) = Dialog::create(save) else { return E_OUTOFMEMORY };
-    let r = d_query_interface(obj, iid, out);
-    d_release(obj);
+    let r = d_query_interface(nt_types::narrow(obj), nt_types::narrow(iid), nt_types::narrow(out));
+    d_release(nt_types::narrow(obj));
     r
 }
 
 /// Locks change nothing: comdlg32 is never unloaded (D760).
-extern "system" fn cf_lock_server(_this: u64, _lock: u32) -> u32 {
+extern "system" fn cf_lock_server(_this: Ptr, _lock: u32) -> u32 {
+    let _this = nt_types::wide(_this);
     S_OK
 }
 
@@ -412,7 +423,10 @@ fn showing(obj: u64) -> Option<u64> {
     with(obj, |s| (s.showing && s.hwnd != 0).then_some(s.hwnd)).ok().flatten()
 }
 
-extern "system" fn d_query_interface(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn d_query_interface(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }
@@ -433,19 +447,21 @@ extern "system" fn d_query_interface(this: u64, iid: u64, out: u64) -> u32 {
     } else {
         return E_NOINTERFACE;
     };
-    d_add_ref(this);
+    d_add_ref(nt_types::narrow(this));
     write_u64(out, at);
     S_OK
 }
 
-extern "system" fn d_add_ref(this: u64) -> u32 {
+extern "system" fn d_add_ref(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     match object(this) {
         Some(d) => d.refs.fetch_add(1, Ordering::AcqRel) + 1,
         None => 0,
     }
 }
 
-extern "system" fn d_release(this: u64) -> u32 {
+extern "system" fn d_release(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     let Some(d) = object(this) else { return 0 };
     let n = d.refs.fetch_sub(1, Ordering::AcqRel) - 1;
     if n == 0 {
@@ -464,13 +480,13 @@ extern "system" fn d_release(this: u64) -> u32 {
 /// `IUnknown::Release` on the program's object `o` (none for 0).
 fn release(o: u64) {
     if o != 0 {
-        ptr::call1(field!(vtbl::<IUnknownVtbl>(o), IUnknownVtbl.release).read(), o);
+        ptr::call1(nt_types::wide(field!(vtbl::<IUnknownVtbl>(o), IUnknownVtbl.release).read()), o);
     }
 }
 
 fn add_ref(o: u64) {
     if o != 0 {
-        ptr::call1(field!(vtbl::<IUnknownVtbl>(o), IUnknownVtbl.add_ref).read(), o);
+        ptr::call1(nt_types::wide(field!(vtbl::<IUnknownVtbl>(o), IUnknownVtbl.add_ref).read()), o);
     }
 }
 
@@ -503,7 +519,7 @@ fn item_path(psi: u64) -> Option<W> {
     }
     let mut p = 0u64;
     let f = field!(vtbl::<IShellItemVtbl>(psi), IShellItemVtbl.get_display_name).read();
-    if call3(f, psi, u64::from(SIGDN_FILESYSPATH), ptr::addr_of(&mut p)) as u32 != S_OK || p == 0 {
+    if call3(nt_types::wide(f), psi, u64::from(SIGDN_FILESYSPATH), ptr::addr_of(&mut p)) as u32 != S_OK || p == 0 {
         return None;
     }
     let w = text::read(p);
@@ -531,7 +547,9 @@ fn give_item(out: u64, path: &[u16]) -> u32 {
 // ---- IModalWindow and IFileDialog
 
 /// `HRESULT Show(HWND hwndOwner)`.
-extern "system" fn d_show(this: u64, owner: u64) -> u32 {
+extern "system" fn d_show(this: Ptr, owner: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let owner = nt_types::wide(owner);
     let spec = with(this, |s| {
         if s.showing {
             return None;
@@ -580,7 +598,7 @@ extern "system" fn d_show(this: u64, owner: u64) -> u32 {
         Ok(None) => return E_UNEXPECTED,
         Err(e) => return e,
     };
-    d_add_ref(this);
+    d_add_ref(nt_types::narrow(this));
     let ended = file::run(spec);
     let r = with(this, |s| {
         s.showing = false;
@@ -602,20 +620,22 @@ extern "system" fn d_show(this: u64, owner: u64) -> u32 {
             CANCELLED
         }
     });
-    d_release(this);
+    d_release(nt_types::narrow(this));
     hr(r)
 }
 
 /// `HRESULT SetFileTypes(UINT cFileTypes, const COMDLG_FILTERSPEC *)`:
 /// once, before `Show`.
-extern "system" fn d_set_file_types(this: u64, count: u32, specs: u64) -> u32 {
+extern "system" fn d_set_file_types(this: Ptr, count: u32, specs: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let specs = nt_types::wide(specs);
     if count == 0 || specs == 0 {
         return E_INVALIDARG;
     }
     let mut filters = file::list();
     for i in 0..count as usize {
         let sp = GuestPtr::<ComdlgFilterSpec>::new(specs).add(i).read();
-        filters.push((text::read(sp.name), text::read(sp.spec)));
+        filters.push((text::read(nt_types::wide(sp.name)), text::read(nt_types::wide(sp.spec))));
     }
     hr(with(this, |s| {
         if s.filters_set || s.showing {
@@ -628,7 +648,8 @@ extern "system" fn d_set_file_types(this: u64, count: u32, specs: u64) -> u32 {
 }
 
 /// `HRESULT SetFileTypeIndex(UINT iFileType)`: one-based.
-extern "system" fn d_set_file_type_index(this: u64, i: u32) -> u32 {
+extern "system" fn d_set_file_type_index(this: Ptr, i: u32) -> u32 {
+    let this = nt_types::wide(this);
     let h = showing(this);
     let r = with(this, |s| s.filter = (i as usize).saturating_sub(1));
     if let Some(h) = h {
@@ -642,7 +663,9 @@ extern "system" fn d_set_file_type_index(this: u64, i: u32) -> u32 {
 }
 
 /// `HRESULT GetFileTypeIndex(UINT *piFileType)`: one-based.
-extern "system" fn d_get_file_type_index(this: u64, out: u64) -> u32 {
+extern "system" fn d_get_file_type_index(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }
@@ -654,7 +677,10 @@ extern "system" fn d_get_file_type_index(this: u64, out: u64) -> u32 {
 }
 
 /// `HRESULT Advise(IFileDialogEvents *, DWORD *pdwCookie)`.
-extern "system" fn d_advise(this: u64, sink: u64, cookie: u64) -> u32 {
+extern "system" fn d_advise(this: Ptr, sink: Ptr, cookie: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let sink = nt_types::wide(sink);
+    let cookie = nt_types::wide(cookie);
     if sink == 0 || cookie == 0 {
         return E_INVALIDARG;
     }
@@ -666,7 +692,7 @@ extern "system" fn d_advise(this: u64, sink: u64, cookie: u64) -> u32 {
     let iid = IID_IFILEDIALOGCONTROLEVENTS;
     let mut g = iid;
     let qi = field!(vtbl::<IUnknownVtbl>(sink), IUnknownVtbl.query_interface).read();
-    if call3(qi, sink, GuestPtr::of(&mut g).addr(), ptr::addr_of(&mut controls)) as u32 != S_OK {
+    if call3(nt_types::wide(qi), sink, GuestPtr::of(&mut g).addr(), ptr::addr_of(&mut controls)) as u32 != S_OK {
         controls = 0;
     }
     add_ref(sink);
@@ -691,7 +717,8 @@ extern "system" fn d_advise(this: u64, sink: u64, cookie: u64) -> u32 {
 }
 
 /// `HRESULT Unadvise(DWORD dwCookie)`.
-extern "system" fn d_unadvise(this: u64, cookie: u32) -> u32 {
+extern "system" fn d_unadvise(this: Ptr, cookie: u32) -> u32 {
+    let this = nt_types::wide(this);
     let r = with(this, |s| {
         let i = s.sinks.iter().position(|x| cookie != 0 && x.cookie == cookie)?;
         Some(core::mem::take(&mut s.sinks[i]))
@@ -707,7 +734,8 @@ extern "system" fn d_unadvise(this: u64, cookie: u32) -> u32 {
     }
 }
 
-extern "system" fn d_set_options(this: u64, fos: u32) -> u32 {
+extern "system" fn d_set_options(this: Ptr, fos: u32) -> u32 {
+    let this = nt_types::wide(this);
     if fos & FOS_FORCEFILESYSTEM == 0 && fos & FOS_PICKFOLDERS != 0 {
         // Folders are file-system folders here whatever is asked.
     }
@@ -717,7 +745,9 @@ extern "system" fn d_set_options(this: u64, fos: u32) -> u32 {
     }))
 }
 
-extern "system" fn d_get_options(this: u64, out: u64) -> u32 {
+extern "system" fn d_get_options(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }
@@ -727,7 +757,9 @@ extern "system" fn d_get_options(this: u64, out: u64) -> u32 {
     }))
 }
 
-extern "system" fn d_set_default_folder(this: u64, psi: u64) -> u32 {
+extern "system" fn d_set_default_folder(this: Ptr, psi: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let psi = nt_types::wide(psi);
     let Some(p) = item_path(psi) else { return E_INVALIDARG };
     hr(with(this, |s| {
         s.default_folder = p;
@@ -737,7 +769,9 @@ extern "system" fn d_set_default_folder(this: u64, psi: u64) -> u32 {
 
 /// `HRESULT SetFolder(IShellItem *)`: the folder `Show` starts in; while
 /// the dialog shows, it goes there.
-extern "system" fn d_set_folder(this: u64, psi: u64) -> u32 {
+extern "system" fn d_set_folder(this: Ptr, psi: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let psi = nt_types::wide(psi);
     let Some(p) = item_path(psi) else { return E_INVALIDARG };
     if let Some(h) = showing(this) {
         if let Some(c) = file::session(h) {
@@ -753,7 +787,9 @@ extern "system" fn d_set_folder(this: u64, psi: u64) -> u32 {
 
 /// `HRESULT GetFolder(IShellItem **)`: the folder shown, or the one `Show`
 /// would start in.
-extern "system" fn d_get_folder(this: u64, out: u64) -> u32 {
+extern "system" fn d_get_folder(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }
@@ -773,7 +809,9 @@ extern "system" fn d_get_folder(this: u64, out: u64) -> u32 {
 }
 
 /// `HRESULT GetCurrentSelection(IShellItem **)`.
-extern "system" fn d_get_current_selection(this: u64, out: u64) -> u32 {
+extern "system" fn d_get_current_selection(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }
@@ -786,7 +824,9 @@ extern "system" fn d_get_current_selection(this: u64, out: u64) -> u32 {
     }
 }
 
-extern "system" fn d_set_file_name(this: u64, p: u64) -> u32 {
+extern "system" fn d_set_file_name(this: Ptr, p: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let p = nt_types::wide(p);
     let n = arg(p).unwrap_or_else(text::new);
     if let Some(h) = showing(this) {
         file::set_typed_name(h, &n);
@@ -798,7 +838,9 @@ extern "system" fn d_set_file_name(this: u64, p: u64) -> u32 {
 }
 
 /// `HRESULT GetFileName(LPWSTR *)`: the text in the name field.
-extern "system" fn d_get_file_name(this: u64, out: u64) -> u32 {
+extern "system" fn d_get_file_name(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }
@@ -812,7 +854,9 @@ extern "system" fn d_get_file_name(this: u64, out: u64) -> u32 {
     give_string(out, &n)
 }
 
-extern "system" fn d_set_title(this: u64, p: u64) -> u32 {
+extern "system" fn d_set_title(this: Ptr, p: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let p = nt_types::wide(p);
     let t = arg(p).unwrap_or_else(text::new);
     if let Some(h) = showing(this) {
         text::set_window(h, &t);
@@ -823,7 +867,9 @@ extern "system" fn d_set_title(this: u64, p: u64) -> u32 {
     }))
 }
 
-extern "system" fn d_set_ok_button_label(this: u64, p: u64) -> u32 {
+extern "system" fn d_set_ok_button_label(this: Ptr, p: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let p = nt_types::wide(p);
     let t = arg(p).unwrap_or_else(text::new);
     if let Some(h) = showing(this) {
         text::set_window(file::control(h, file::IDOK), &t);
@@ -834,7 +880,9 @@ extern "system" fn d_set_ok_button_label(this: u64, p: u64) -> u32 {
     }))
 }
 
-extern "system" fn d_set_file_name_label(this: u64, p: u64) -> u32 {
+extern "system" fn d_set_file_name_label(this: Ptr, p: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let p = nt_types::wide(p);
     let t = arg(p).unwrap_or_else(text::new);
     if let Some(h) = showing(this) {
         text::set_window(file::control(h, file::STC3), &t);
@@ -847,7 +895,9 @@ extern "system" fn d_set_file_name_label(this: u64, p: u64) -> u32 {
 
 /// `HRESULT GetResult(IShellItem **)`: the choice (the first of a
 /// multiple one); `E_UNEXPECTED` before there is one.
-extern "system" fn d_get_result(this: u64, out: u64) -> u32 {
+extern "system" fn d_get_result(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }
@@ -859,7 +909,9 @@ extern "system" fn d_get_result(this: u64, out: u64) -> u32 {
     }
 }
 
-extern "system" fn d_add_place(this: u64, psi: u64, _where: u32) -> u32 {
+extern "system" fn d_add_place(this: Ptr, psi: Ptr, _where: u32) -> u32 {
+    let this = nt_types::wide(this);
+    let psi = nt_types::wide(psi);
     let Some(p) = item_path(psi) else { return E_INVALIDARG };
     hr(with(this, |s| {
         s.places.push(p);
@@ -867,7 +919,9 @@ extern "system" fn d_add_place(this: u64, psi: u64, _where: u32) -> u32 {
     }))
 }
 
-extern "system" fn d_set_default_extension(this: u64, p: u64) -> u32 {
+extern "system" fn d_set_default_extension(this: Ptr, p: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let p = nt_types::wide(p);
     let e = arg(p).map(|e| e.strip_prefix(&[u16::from(b'.')]).map_or(e.clone(), text::of));
     if let Some(h) = showing(this)
         && let Some(c) = file::session(h)
@@ -881,7 +935,8 @@ extern "system" fn d_set_default_extension(this: u64, p: u64) -> u32 {
 }
 
 /// `HRESULT Close(HRESULT hr)`: end the dialog; `Show` answers `hr`.
-extern "system" fn d_close(this: u64, code: u32) -> u32 {
+extern "system" fn d_close(this: Ptr, code: u32) -> u32 {
+    let this = nt_types::wide(this);
     match showing(this) {
         Some(h) => {
             file::close(h, code);
@@ -891,21 +946,28 @@ extern "system" fn d_close(this: u64, code: u32) -> u32 {
     }
 }
 
-extern "system" fn d_set_client_guid(this: u64, _guid: u64) -> u32 {
+extern "system" fn d_set_client_guid(this: Ptr, _guid: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let _guid = nt_types::wide(_guid);
     hr(with(this, |_| S_OK))
 }
 
-extern "system" fn d_clear_client_data(this: u64) -> u32 {
+extern "system" fn d_clear_client_data(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     hr(with(this, |_| S_OK))
 }
 
-extern "system" fn d_set_filter(_this: u64, _filter: u64) -> u32 {
+extern "system" fn d_set_filter(_this: Ptr, _filter: Ptr) -> u32 {
+    let _this = nt_types::wide(_this);
+    let _filter = nt_types::wide(_filter);
     crate::not_built(0x10, b"IFileDialog::SetFilter (deprecated)");
     E_NOTIMPL
 }
 
 /// `HRESULT GetResults(IShellItemArray **)`.
-extern "system" fn d_get_results(this: u64, out: u64) -> u32 {
+extern "system" fn d_get_results(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }
@@ -918,7 +980,9 @@ extern "system" fn d_get_results(this: u64, out: u64) -> u32 {
 }
 
 /// `HRESULT GetSelectedItems(IShellItemArray **)`.
-extern "system" fn d_get_selected_items(this: u64, out: u64) -> u32 {
+extern "system" fn d_get_selected_items(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }
@@ -929,7 +993,9 @@ extern "system" fn d_get_selected_items(this: u64, out: u64) -> u32 {
 }
 
 /// `HRESULT SetSaveAsItem(IShellItem *)`: its folder and name.
-extern "system" fn d_set_save_as_item(this: u64, psi: u64) -> u32 {
+extern "system" fn d_set_save_as_item(this: Ptr, psi: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let psi = nt_types::wide(psi);
     let Some(p) = item_path(psi) else { return E_INVALIDARG };
     hr(with(this, |s| {
         s.folder = text::of(name::parent(&p));
@@ -943,42 +1009,60 @@ fn no_properties() -> u32 {
     E_NOTIMPL
 }
 
-extern "system" fn d_set_properties(_this: u64, _store: u64) -> u32 {
+extern "system" fn d_set_properties(_this: Ptr, _store: Ptr) -> u32 {
+    let _this = nt_types::wide(_this);
+    let _store = nt_types::wide(_store);
     no_properties()
 }
 
-extern "system" fn d_set_collected_properties(_this: u64, _list: u64, _append: u32) -> u32 {
+extern "system" fn d_set_collected_properties(_this: Ptr, _list: Ptr, _append: u32) -> u32 {
+    let _this = nt_types::wide(_this);
+    let _list = nt_types::wide(_list);
     no_properties()
 }
 
-extern "system" fn d_get_properties(_this: u64, out: u64) -> u32 {
+extern "system" fn d_get_properties(_this: Ptr, out: Ptr) -> u32 {
+    let _this = nt_types::wide(_this);
+    let out = nt_types::wide(out);
     if out != 0 {
         write_u64(out, 0);
     }
     no_properties()
 }
 
-extern "system" fn d_apply_properties(_this: u64, _psi: u64, _store: u64, _hwnd: u64, _sink: u64) -> u32 {
+extern "system" fn d_apply_properties(_this: Ptr, _psi: Ptr, _store: Ptr, _hwnd: SPtr, _sink: Ptr) -> u32 {
+    let _this = nt_types::wide(_this);
+    let _psi = nt_types::wide(_psi);
+    let _store = nt_types::wide(_store);
+    let _hwnd = nt_types::wide_s(_hwnd);
+    let _sink = nt_types::wide(_sink);
     no_properties()
 }
 
 // ---- IOleWindow
 
-extern "system" fn w_query_interface(this: u64, iid: u64, out: u64) -> u32 {
-    d_query_interface(this - WINDOW, iid, out)
+extern "system" fn w_query_interface(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
+    d_query_interface(nt_types::narrow(this - WINDOW), nt_types::narrow(iid), nt_types::narrow(out))
 }
 
-extern "system" fn w_add_ref(this: u64) -> u32 {
-    d_add_ref(this - WINDOW)
+extern "system" fn w_add_ref(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    d_add_ref(nt_types::narrow(this - WINDOW))
 }
 
-extern "system" fn w_release(this: u64) -> u32 {
-    d_release(this - WINDOW)
+extern "system" fn w_release(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    d_release(nt_types::narrow(this - WINDOW))
 }
 
 /// `HRESULT GetWindow(HWND *)`: the dialog while it shows, else `E_FAIL`
 /// (inferred).
-extern "system" fn w_get_window(this: u64, out: u64) -> u32 {
+extern "system" fn w_get_window(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }
@@ -994,7 +1078,8 @@ extern "system" fn w_get_window(this: u64, out: u64) -> u32 {
     }
 }
 
-extern "system" fn w_context_sensitive_help(_this: u64, _enter: u32) -> u32 {
+extern "system" fn w_context_sensitive_help(_this: Ptr, _enter: u32) -> u32 {
+    let _this = nt_types::wide(_this);
     E_NOTIMPL
 }
 
@@ -1037,16 +1122,21 @@ fn customize_vtbl() -> IFileDialogCustomizeVtbl {
     }
 }
 
-extern "system" fn c_query_interface(this: u64, iid: u64, out: u64) -> u32 {
-    d_query_interface(this - CUSTOMIZE, iid, out)
+extern "system" fn c_query_interface(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
+    d_query_interface(nt_types::narrow(this - CUSTOMIZE), nt_types::narrow(iid), nt_types::narrow(out))
 }
 
-extern "system" fn c_add_ref(this: u64) -> u32 {
-    d_add_ref(this - CUSTOMIZE)
+extern "system" fn c_add_ref(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    d_add_ref(nt_types::narrow(this - CUSTOMIZE))
 }
 
-extern "system" fn c_release(this: u64) -> u32 {
-    d_release(this - CUSTOMIZE)
+extern "system" fn c_release(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    d_release(nt_types::narrow(this - CUSTOMIZE))
 }
 
 /// Add a control of `kind`: before `Show` only (inferred), its ID unused.
@@ -1071,53 +1161,71 @@ fn add_control(this: u64, id: u32, kind: Kind, label: W, checked: bool) -> u32 {
     }))
 }
 
-extern "system" fn c_enable_open_drop_down(_this: u64, _id: u32) -> u32 {
+extern "system" fn c_enable_open_drop_down(_this: Ptr, _id: u32) -> u32 {
+    let _this = nt_types::wide(_this);
     crate::not_built(0x40, b"IFileDialogCustomize::EnableOpenDropDown and AddMenu");
     E_NOTIMPL
 }
 
-extern "system" fn c_add_menu(_this: u64, _id: u32, _label: u64) -> u32 {
+extern "system" fn c_add_menu(_this: Ptr, _id: u32, _label: Ptr) -> u32 {
+    let _this = nt_types::wide(_this);
+    let _label = nt_types::wide(_label);
     crate::not_built(0x40, b"IFileDialogCustomize::EnableOpenDropDown and AddMenu");
     E_NOTIMPL
 }
 
-extern "system" fn c_add_push_button(this: u64, id: u32, label: u64) -> u32 {
+extern "system" fn c_add_push_button(this: Ptr, id: u32, label: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let label = nt_types::wide(label);
     add_control(this, id, Kind::Push, arg(label).unwrap_or_else(text::new), false)
 }
 
-extern "system" fn c_add_combo_box(this: u64, id: u32) -> u32 {
+extern "system" fn c_add_combo_box(this: Ptr, id: u32) -> u32 {
+    let this = nt_types::wide(this);
     add_control(this, id, Kind::Combo, text::new(), false)
 }
 
-extern "system" fn c_add_radio_button_list(this: u64, id: u32) -> u32 {
+extern "system" fn c_add_radio_button_list(this: Ptr, id: u32) -> u32 {
+    let this = nt_types::wide(this);
     add_control(this, id, Kind::Radio, text::new(), false)
 }
 
-extern "system" fn c_add_check_button(this: u64, id: u32, label: u64, checked: u32) -> u32 {
+extern "system" fn c_add_check_button(this: Ptr, id: u32, label: Ptr, checked: u32) -> u32 {
+    let this = nt_types::wide(this);
+    let label = nt_types::wide(label);
     add_control(this, id, Kind::Check, arg(label).unwrap_or_else(text::new), checked != 0)
 }
 
-extern "system" fn c_add_edit_box(this: u64, id: u32, t: u64) -> u32 {
+extern "system" fn c_add_edit_box(this: Ptr, id: u32, t: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let t = nt_types::wide(t);
     add_control(this, id, Kind::Edit, arg(t).unwrap_or_else(text::new), false)
 }
 
-extern "system" fn c_add_separator(this: u64, id: u32) -> u32 {
+extern "system" fn c_add_separator(this: Ptr, id: u32) -> u32 {
+    let this = nt_types::wide(this);
     add_control(this, id, Kind::Separator, text::new(), false)
 }
 
-extern "system" fn c_add_text(this: u64, id: u32, t: u64) -> u32 {
+extern "system" fn c_add_text(this: Ptr, id: u32, t: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let t = nt_types::wide(t);
     add_control(this, id, Kind::Text, arg(t).unwrap_or_else(text::new), false)
 }
 
-extern "system" fn c_start_visual_group(this: u64, id: u32, label: u64) -> u32 {
+extern "system" fn c_start_visual_group(this: Ptr, id: u32, label: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let label = nt_types::wide(label);
     add_control(this, id, Kind::Group, arg(label).unwrap_or_else(text::new), false)
 }
 
-extern "system" fn c_end_visual_group(this: u64) -> u32 {
+extern "system" fn c_end_visual_group(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     hr(with(this - CUSTOMIZE, |_| S_OK))
 }
 
-extern "system" fn c_make_prominent(this: u64, id: u32) -> u32 {
+extern "system" fn c_make_prominent(this: Ptr, id: u32) -> u32 {
+    let this = nt_types::wide(this);
     hr(with(this - CUSTOMIZE, |s| if s.custom.iter().any(|c| c.id == id) { S_OK } else { E_INVALIDARG }))
 }
 
@@ -1133,7 +1241,9 @@ fn wid(i: usize) -> u16 {
     file::CUSTOM_BASE + i as u16
 }
 
-extern "system" fn c_set_control_label(this: u64, id: u32, label: u64) -> u32 {
+extern "system" fn c_set_control_label(this: Ptr, id: u32, label: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let label = nt_types::wide(label);
     let (i, kind, h) = match find(this, id) {
         Ok(f) => f,
         Err(e) => return e,
@@ -1153,7 +1263,9 @@ extern "system" fn c_set_control_label(this: u64, id: u32, label: u64) -> u32 {
     }))
 }
 
-extern "system" fn c_get_control_state(this: u64, id: u32, out: u64) -> u32 {
+extern "system" fn c_get_control_state(this: Ptr, id: u32, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }
@@ -1166,7 +1278,8 @@ extern "system" fn c_get_control_state(this: u64, id: u32, out: u64) -> u32 {
     }))
 }
 
-extern "system" fn c_set_control_state(this: u64, id: u32, state: u32) -> u32 {
+extern "system" fn c_set_control_state(this: Ptr, id: u32, state: u32) -> u32 {
+    let this = nt_types::wide(this);
     let (i, kind, h) = match find(this, id) {
         Ok(f) => f,
         Err(e) => return e,
@@ -1187,7 +1300,9 @@ extern "system" fn c_set_control_state(this: u64, id: u32, state: u32) -> u32 {
     S_OK
 }
 
-extern "system" fn c_get_edit_box_text(this: u64, id: u32, out: u64) -> u32 {
+extern "system" fn c_get_edit_box_text(this: Ptr, id: u32, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     let (i, kind, h) = match find(this, id) {
         Ok(f) => f,
         Err(e) => return e,
@@ -1205,7 +1320,9 @@ extern "system" fn c_get_edit_box_text(this: u64, id: u32, out: u64) -> u32 {
     give_string(out, &t)
 }
 
-extern "system" fn c_set_edit_box_text(this: u64, id: u32, t: u64) -> u32 {
+extern "system" fn c_set_edit_box_text(this: Ptr, id: u32, t: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let t = nt_types::wide(t);
     let (i, kind, h) = match find(this, id) {
         Ok(f) => f,
         Err(e) => return e,
@@ -1223,7 +1340,9 @@ extern "system" fn c_set_edit_box_text(this: u64, id: u32, t: u64) -> u32 {
     }))
 }
 
-extern "system" fn c_get_check_button_state(this: u64, id: u32, out: u64) -> u32 {
+extern "system" fn c_get_check_button_state(this: Ptr, id: u32, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }
@@ -1242,7 +1361,8 @@ extern "system" fn c_get_check_button_state(this: u64, id: u32, out: u64) -> u32
     S_OK
 }
 
-extern "system" fn c_set_check_button_state(this: u64, id: u32, on: u32) -> u32 {
+extern "system" fn c_set_check_button_state(this: Ptr, id: u32, on: u32) -> u32 {
+    let this = nt_types::wide(this);
     let (i, kind, h) = match find(this, id) {
         Ok(f) => f,
         Err(e) => return e,
@@ -1262,7 +1382,9 @@ extern "system" fn c_set_check_button_state(this: u64, id: u32, on: u32) -> u32 
 /// `HRESULT AddControlItem(DWORD dwIDCtl, DWORD dwIDItem, LPCWSTR
 /// pszLabel)`: an item of a combo box or a radio list (radio items before
 /// `Show` only, inferred).
-extern "system" fn c_add_control_item(this: u64, id: u32, item: u32, label: u64) -> u32 {
+extern "system" fn c_add_control_item(this: Ptr, id: u32, item: u32, label: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let label = nt_types::wide(label);
     let (i, kind, h) = match find(this, id) {
         Ok(f) => f,
         Err(e) => return e,
@@ -1286,7 +1408,8 @@ extern "system" fn c_add_control_item(this: u64, id: u32, item: u32, label: u64)
     hr(r)
 }
 
-extern "system" fn c_remove_control_item(this: u64, id: u32, item: u32) -> u32 {
+extern "system" fn c_remove_control_item(this: Ptr, id: u32, item: u32) -> u32 {
+    let this = nt_types::wide(this);
     let (i, kind, h) = match find(this, id) {
         Ok(f) => f,
         Err(e) => return e,
@@ -1314,11 +1437,14 @@ extern "system" fn c_remove_control_item(this: u64, id: u32, item: u32) -> u32 {
 }
 
 /// Learn: not implemented.
-extern "system" fn c_remove_all_control_items(_this: u64, _id: u32) -> u32 {
+extern "system" fn c_remove_all_control_items(_this: Ptr, _id: u32) -> u32 {
+    let _this = nt_types::wide(_this);
     E_NOTIMPL
 }
 
-extern "system" fn c_get_control_item_state(this: u64, id: u32, item: u32, out: u64) -> u32 {
+extern "system" fn c_get_control_item_state(this: Ptr, id: u32, item: u32, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }
@@ -1333,7 +1459,8 @@ extern "system" fn c_get_control_item_state(this: u64, id: u32, item: u32, out: 
     }))
 }
 
-extern "system" fn c_set_control_item_state(this: u64, id: u32, item: u32, state: u32) -> u32 {
+extern "system" fn c_set_control_item_state(this: Ptr, id: u32, item: u32, state: u32) -> u32 {
+    let this = nt_types::wide(this);
     let (i, kind, h) = match find(this, id) {
         Ok(f) => f,
         Err(e) => return e,
@@ -1356,7 +1483,9 @@ extern "system" fn c_set_control_item_state(this: u64, id: u32, item: u32, state
     }
 }
 
-extern "system" fn c_get_selected_control_item(this: u64, id: u32, out: u64) -> u32 {
+extern "system" fn c_get_selected_control_item(this: Ptr, id: u32, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }
@@ -1388,7 +1517,8 @@ extern "system" fn c_get_selected_control_item(this: u64, id: u32, out: u64) -> 
     }
 }
 
-extern "system" fn c_set_selected_control_item(this: u64, id: u32, item: u32) -> u32 {
+extern "system" fn c_set_selected_control_item(this: Ptr, id: u32, item: u32) -> u32 {
+    let this = nt_types::wide(this);
     let (i, kind, h) = match find(this, id) {
         Ok(f) => f,
         Err(e) => return e,
@@ -1425,7 +1555,9 @@ extern "system" fn c_set_selected_control_item(this: u64, id: u32, item: u32) ->
     }
 }
 
-extern "system" fn c_set_control_item_text(this: u64, id: u32, item: u32, label: u64) -> u32 {
+extern "system" fn c_set_control_item_text(this: Ptr, id: u32, item: u32, label: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let label = nt_types::wide(label);
     let (i, kind, h) = match find(this, id) {
         Ok(f) => f,
         Err(e) => return e,
@@ -1481,7 +1613,7 @@ pub fn notify(obj: u64, h: u64, e: Event) -> u32 {
             let mut refused = false;
             for s in live {
                 let f = field!(ev(s), IFileDialogEventsVtbl.on_folder_changing).read();
-                if call3(f, s.events, obj, item) as u32 & 0x8000_0000 != 0 {
+                if call3(nt_types::wide(f), s.events, obj, item) as u32 & 0x8000_0000 != 0 {
                     refused = true;
                     break;
                 }
@@ -1491,27 +1623,29 @@ pub fn notify(obj: u64, h: u64, e: Event) -> u32 {
         }
         Event::FolderChange => {
             for s in live {
-                call2(field!(ev(s), IFileDialogEventsVtbl.on_folder_change).read(), s.events, obj);
+                call2(nt_types::wide(field!(ev(s), IFileDialogEventsVtbl.on_folder_change).read()), s.events, obj);
             }
             0
         }
         Event::SelChange => {
             for s in live {
-                call2(field!(ev(s), IFileDialogEventsVtbl.on_selection_change).read(), s.events, obj);
+                call2(nt_types::wide(field!(ev(s), IFileDialogEventsVtbl.on_selection_change).read()), s.events, obj);
             }
             0
         }
         Event::TypeChange(i) => {
             let _ = with(obj, |st| st.filter = i);
             for s in live {
-                call2(field!(ev(s), IFileDialogEventsVtbl.on_type_change).read(), s.events, obj);
+                call2(nt_types::wide(field!(ev(s), IFileDialogEventsVtbl.on_type_change).read()), s.events, obj);
             }
             0
         }
         Event::FileOk(o) => {
             let _ = with(obj, |st| st.result = Some(o.clone()));
             for s in live {
-                if call2(field!(ev(s), IFileDialogEventsVtbl.on_file_ok).read(), s.events, obj) as u32 != S_OK {
+                if call2(nt_types::wide(field!(ev(s), IFileDialogEventsVtbl.on_file_ok).read()), s.events, obj) as u32
+                    != S_OK
+                {
                     let _ = with(obj, |st| st.result = None);
                     return 1;
                 }
@@ -1523,14 +1657,14 @@ pub fn notify(obj: u64, h: u64, e: Event) -> u32 {
             let Some(item) = new_item(path) else { return 0 };
             let mut resp = 0u32;
             let f = field!(ev(s), IFileDialogEventsVtbl.on_overwrite).read();
-            let r = call4(f, s.events, obj, item, ptr::addr_of(&mut resp)) as u32;
+            let r = call4(nt_types::wide(f), s.events, obj, item, ptr::addr_of(&mut resp)) as u32;
             release(item);
             if r == S_OK { resp.min(2) } else { 0 }
         }
         Event::Button(id) => {
             for s in live.filter(|s| s.controls != 0) {
                 call3(
-                    field!(ctl(s), IFileDialogControlEventsVtbl.on_button_clicked).read(),
+                    nt_types::wide(field!(ctl(s), IFileDialogControlEventsVtbl.on_button_clicked).read()),
                     s.controls,
                     pfdc,
                     u64::from(id),
@@ -1546,7 +1680,7 @@ pub fn notify(obj: u64, h: u64, e: Event) -> u32 {
             });
             for s in live.filter(|s| s.controls != 0) {
                 let f = field!(ctl(s), IFileDialogControlEventsVtbl.on_check_button_toggled).read();
-                call4(f, s.controls, pfdc, u64::from(id), u64::from(on));
+                call4(nt_types::wide(f), s.controls, pfdc, u64::from(id), u64::from(on));
             }
             0
         }
@@ -1558,7 +1692,7 @@ pub fn notify(obj: u64, h: u64, e: Event) -> u32 {
             });
             for s in live.filter(|s| s.controls != 0) {
                 let f = field!(ctl(s), IFileDialogControlEventsVtbl.on_item_selected).read();
-                call4(f, s.controls, pfdc, u64::from(id), u64::from(item));
+                call4(nt_types::wide(f), s.controls, pfdc, u64::from(id), u64::from(item));
             }
             0
         }
@@ -1609,7 +1743,10 @@ fn path_item<'a>(this: u64) -> Option<&'a PathItem> {
     ITEMS.contains(this).then(|| ptr::leaked::<PathItem>(this))
 }
 
-extern "system" fn i_query_interface(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn i_query_interface(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }
@@ -1619,7 +1756,7 @@ extern "system" fn i_query_interface(this: u64, iid: u64, out: u64) -> u32 {
     }
     match read_guid(iid) {
         Some(g) if g == IID_IUNKNOWN || g == IID_ISHELLITEM => {
-            i_add_ref(this);
+            i_add_ref(nt_types::narrow(this));
             write_u64(out, this);
             S_OK
         }
@@ -1630,11 +1767,13 @@ extern "system" fn i_query_interface(this: u64, iid: u64, out: u64) -> u32 {
     }
 }
 
-extern "system" fn i_add_ref(this: u64) -> u32 {
+extern "system" fn i_add_ref(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     path_item(this).map_or(0, |i| i.refs.fetch_add(1, Ordering::AcqRel) + 1)
 }
 
-extern "system" fn i_release(this: u64) -> u32 {
+extern "system" fn i_release(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     let Some(i) = path_item(this) else { return 0 };
     let n = i.refs.fetch_sub(1, Ordering::AcqRel) - 1;
     if n == 0 {
@@ -1643,14 +1782,21 @@ extern "system" fn i_release(this: u64) -> u32 {
     n
 }
 
-extern "system" fn i_bind_to_handler(_this: u64, _bc: u64, _bhid: u64, _iid: u64, out: u64) -> u32 {
+extern "system" fn i_bind_to_handler(_this: Ptr, _bc: Ptr, _bhid: Ptr, _iid: Ptr, out: Ptr) -> u32 {
+    let _this = nt_types::wide(_this);
+    let _bc = nt_types::wide(_bc);
+    let _bhid = nt_types::wide(_bhid);
+    let _iid = nt_types::wide(_iid);
+    let out = nt_types::wide(out);
     if out != 0 {
         write_u64(out, 0);
     }
     MK_E_NOOBJECT
 }
 
-extern "system" fn i_get_parent(this: u64, out: u64) -> u32 {
+extern "system" fn i_get_parent(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }
@@ -1666,7 +1812,9 @@ extern "system" fn i_get_parent(this: u64, out: u64) -> u32 {
 
 /// The path for the absolute forms, `file:///` for the URL, the last
 /// component for the others (as shell32's items, D348).
-extern "system" fn i_get_display_name(this: u64, sigdn: u32, out: u64) -> u32 {
+extern "system" fn i_get_display_name(this: Ptr, sigdn: u32, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }
@@ -1687,7 +1835,9 @@ extern "system" fn i_get_display_name(this: u64, sigdn: u32, out: u64) -> u32 {
     }
 }
 
-extern "system" fn i_get_attributes(this: u64, mask: u32, out: u64) -> u32 {
+extern "system" fn i_get_attributes(this: Ptr, mask: u32, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }
@@ -1706,7 +1856,10 @@ extern "system" fn i_get_attributes(this: u64, mask: u32, out: u64) -> u32 {
     if has & mask == mask { S_OK } else { S_FALSE }
 }
 
-extern "system" fn i_compare(this: u64, other: u64, _hint: u32, out: u64) -> u32 {
+extern "system" fn i_compare(this: Ptr, other: Ptr, _hint: u32, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let other = nt_types::wide(other);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }
@@ -1780,7 +1933,10 @@ fn array<'a>(this: u64) -> Option<&'a Array> {
     ARRAYS.contains(this).then(|| ptr::leaked::<Array>(this))
 }
 
-extern "system" fn a_query_interface(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn a_query_interface(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }
@@ -1790,7 +1946,7 @@ extern "system" fn a_query_interface(this: u64, iid: u64, out: u64) -> u32 {
     }
     match read_guid(iid) {
         Some(g) if g == IID_IUNKNOWN || g == IID_ISHELLITEMARRAY => {
-            a_add_ref(this);
+            a_add_ref(nt_types::narrow(this));
             write_u64(out, this);
             S_OK
         }
@@ -1801,11 +1957,13 @@ extern "system" fn a_query_interface(this: u64, iid: u64, out: u64) -> u32 {
     }
 }
 
-extern "system" fn a_add_ref(this: u64) -> u32 {
+extern "system" fn a_add_ref(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     array(this).map_or(0, |a| a.refs.fetch_add(1, Ordering::AcqRel) + 1)
 }
 
-extern "system" fn a_release(this: u64) -> u32 {
+extern "system" fn a_release(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     let Some(a) = array(this) else { return 0 };
     let n = a.refs.fetch_sub(1, Ordering::AcqRel) - 1;
     if n == 0 {
@@ -1814,7 +1972,12 @@ extern "system" fn a_release(this: u64) -> u32 {
     n
 }
 
-extern "system" fn a_bind_to_handler(_this: u64, _bc: u64, _bhid: u64, _iid: u64, out: u64) -> u32 {
+extern "system" fn a_bind_to_handler(_this: Ptr, _bc: Ptr, _bhid: Ptr, _iid: Ptr, out: Ptr) -> u32 {
+    let _this = nt_types::wide(_this);
+    let _bc = nt_types::wide(_bc);
+    let _bhid = nt_types::wide(_bhid);
+    let _iid = nt_types::wide(_iid);
+    let out = nt_types::wide(out);
     crate::not_built(0x80, b"IShellItemArray's handler and property methods");
     if out != 0 {
         write_u64(out, 0);
@@ -1822,7 +1985,11 @@ extern "system" fn a_bind_to_handler(_this: u64, _bc: u64, _bhid: u64, _iid: u64
     E_NOTIMPL
 }
 
-extern "system" fn a_get_property_store(_this: u64, _flags: u64, _iid: u64, out: u64) -> u32 {
+extern "system" fn a_get_property_store(_this: Ptr, _flags: u32, _iid: Ptr, out: Ptr) -> u32 {
+    let _this = nt_types::wide(_this);
+    let _flags = u64::from(_flags);
+    let _iid = nt_types::wide(_iid);
+    let out = nt_types::wide(out);
     crate::not_built(0x80, b"IShellItemArray's handler and property methods");
     if out != 0 {
         write_u64(out, 0);
@@ -1832,7 +1999,9 @@ extern "system" fn a_get_property_store(_this: u64, _flags: u64, _iid: u64, out:
 
 /// `GetAttributes(SIATTRIBFLAGS, SFGAOF mask, SFGAOF *)`: the AND of the
 /// items' (`SIATTRIBFLAGS_AND`, the only one read here).
-extern "system" fn a_get_attributes(this: u64, _flags: u32, mask: u32, out: u64) -> u32 {
+extern "system" fn a_get_attributes(this: Ptr, _flags: u32, mask: u32, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }
@@ -1841,15 +2010,17 @@ extern "system" fn a_get_attributes(this: u64, _flags: u32, mask: u32, out: u64)
     for p in arr.paths.iter() {
         let Some(i) = new_item(p) else { return E_OUTOFMEMORY };
         let mut a = 0u32;
-        i_get_attributes(i, mask, ptr::addr_of(&mut a));
-        i_release(i);
+        i_get_attributes(nt_types::narrow(i), mask, nt_types::narrow(ptr::addr_of(&mut a)));
+        i_release(nt_types::narrow(i));
         all &= a;
     }
     write_u32(out, all);
     if all == mask { S_OK } else { S_FALSE }
 }
 
-extern "system" fn a_get_count(this: u64, out: u64) -> u32 {
+extern "system" fn a_get_count(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }
@@ -1858,7 +2029,9 @@ extern "system" fn a_get_count(this: u64, out: u64) -> u32 {
     S_OK
 }
 
-extern "system" fn a_get_item_at(this: u64, i: u32, out: u64) -> u32 {
+extern "system" fn a_get_item_at(this: Ptr, i: u32, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }
@@ -1875,7 +2048,9 @@ extern "system" fn a_get_item_at(this: u64, i: u32, out: u64) -> u32 {
     }
 }
 
-extern "system" fn a_enum_items(this: u64, out: u64) -> u32 {
+extern "system" fn a_enum_items(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }
@@ -1904,7 +2079,7 @@ fn give_enum(out: u64, arr: u64, at: u32) -> u32 {
         return E_OUTOFMEMORY;
     };
     // The enumerator keeps its array alive.
-    a_add_ref(arr);
+    a_add_ref(nt_types::narrow(arr));
     write_u64(out, h);
     S_OK
 }
@@ -1914,7 +2089,10 @@ fn enumerator<'a>(this: u64) -> Option<&'a Enum> {
     ENUMS.contains(this).then(|| ptr::leaked::<Enum>(this))
 }
 
-extern "system" fn e_query_interface(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn e_query_interface(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }
@@ -1924,7 +2102,7 @@ extern "system" fn e_query_interface(this: u64, iid: u64, out: u64) -> u32 {
     }
     match read_guid(iid) {
         Some(g) if g == IID_IUNKNOWN || g == IID_IENUMSHELLITEMS => {
-            e_add_ref(this);
+            e_add_ref(nt_types::narrow(this));
             write_u64(out, this);
             S_OK
         }
@@ -1935,24 +2113,29 @@ extern "system" fn e_query_interface(this: u64, iid: u64, out: u64) -> u32 {
     }
 }
 
-extern "system" fn e_add_ref(this: u64) -> u32 {
+extern "system" fn e_add_ref(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     enumerator(this).map_or(0, |e| e.refs.fetch_add(1, Ordering::AcqRel) + 1)
 }
 
-extern "system" fn e_release(this: u64) -> u32 {
+extern "system" fn e_release(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     let Some(e) = enumerator(this) else { return 0 };
     let n = e.refs.fetch_sub(1, Ordering::AcqRel) - 1;
     if n == 0 {
         let arr = e.array;
         if ENUMS.remove(this).is_some() {
-            a_release(arr);
+            a_release(nt_types::narrow(arr));
         }
     }
     n
 }
 
 /// `HRESULT Next(ULONG celt, IShellItem **rgelt, ULONG *pceltFetched)`.
-extern "system" fn e_next(this: u64, count: u32, out: u64, fetched: u64) -> u32 {
+extern "system" fn e_next(this: Ptr, count: u32, out: Ptr, fetched: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
+    let fetched = nt_types::wide(fetched);
     if out == 0 || (count > 1 && fetched == 0) {
         return E_POINTER;
     }
@@ -1972,7 +2155,8 @@ extern "system" fn e_next(this: u64, count: u32, out: u64, fetched: u64) -> u32 
     if n == count { S_OK } else { S_FALSE }
 }
 
-extern "system" fn e_skip(this: u64, count: u32) -> u32 {
+extern "system" fn e_skip(this: Ptr, count: u32) -> u32 {
+    let this = nt_types::wide(this);
     let Some(e) = enumerator(this) else { return E_POINTER };
     let Some(arr) = array(e.array) else { return E_UNEXPECTED };
     let len = arr.paths.len() as u32;
@@ -1981,13 +2165,16 @@ extern "system" fn e_skip(this: u64, count: u32) -> u32 {
     if to <= len { S_OK } else { S_FALSE }
 }
 
-extern "system" fn e_reset(this: u64) -> u32 {
+extern "system" fn e_reset(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     let Some(e) = enumerator(this) else { return E_POINTER };
     e.at.set(0);
     S_OK
 }
 
-extern "system" fn e_clone(this: u64, out: u64) -> u32 {
+extern "system" fn e_clone(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return E_POINTER;
     }

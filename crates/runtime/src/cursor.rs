@@ -76,7 +76,7 @@ impl<H: Host> Runtime<H> {
                     icon: u32::from(img.icon),
                     x_hotspot: img.hot.0 as u32,
                     y_hotspot: img.hot.1 as u32,
-                    _pad0: 0,
+                    _pad0: Default::default(),
                     mask,
                     color,
                 };

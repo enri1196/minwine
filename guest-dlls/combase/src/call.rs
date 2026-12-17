@@ -15,6 +15,7 @@ use crate::base::{self, lock, ts};
 use crate::f;
 use crate::imports::{self as k, HeapBlock};
 use crate::ptr::{self, GuestPtr, GuestSlice, write_u32};
+use nt_types::Ptr;
 
 nt_types::abi_struct! {
     // Before: `rec::NEXT` 0, `METHOD` 8, `STUB` 16, `ARGS` 24 (8 words),
@@ -105,7 +106,8 @@ pub fn run(r: u64) {
     complete(r, result);
 }
 
-extern "system" fn mta_worker(r: u64) -> u32 {
+extern "system" fn mta_worker(r: Ptr) -> u32 {
+    let r = nt_types::wide(r);
     apt::minwine_com_internal_thread();
     apt::CoInitializeEx(0, 0);
     base::ts_set(ts::worker, 1);
@@ -274,7 +276,11 @@ pub fn call(a: usize, record: &HeapBlock) -> u32 {
 /// leaving the called method is caught, its frames unwound, and the call
 /// returns the exception code (D320: `RPC_E_SERVERFAULT` to the caller).
 #[cfg_attr(not(windows), allow(dead_code))] // named by ptr.rs's assembly, Windows-only
-pub(crate) extern "system" fn guard_handler(record: u64, frame: u64, context: u64, _dc: u64) -> u32 {
+pub(crate) extern "system" fn guard_handler(record: Ptr, frame: Ptr, context: Ptr, _dc: Ptr) -> u32 {
+    let record = nt_types::wide(record);
+    let frame = nt_types::wide(frame);
+    let context = nt_types::wide(context);
+    let _dc = nt_types::wide(_dc);
     let r = GuestPtr::<ExceptionRecord>::new(record);
     if field!(r, ExceptionRecord.exception_flags).read() & ExceptionRecord::UNWIND != 0 {
         return disp::CONTINUE_SEARCH;
@@ -294,7 +300,8 @@ static PUMP_EVENT: AtomicU64 = AtomicU64::new(0);
 /// waits call `pump` each time they wake and wake when the returned event
 /// is signalled. NULL removes the pump.
 #[unsafe(no_mangle)]
-pub extern "system" fn minwine_com_set_pump(cb: u64) -> u64 {
+pub extern "system" fn minwine_com_set_pump(cb: Ptr) -> u64 {
+    let cb = nt_types::wide(cb);
     let mut e = PUMP_EVENT.load(Ordering::Acquire);
     if e == 0 {
         e = k::CreateEventW(0, 0, 0, 0);
@@ -534,7 +541,9 @@ fn wait_common(flags: u32, ms: u32, count: u32, handles: u64, index: u64) -> u32
 /// `HRESULT CoWaitForMultipleHandles(DWORD dwFlags, DWORD dwTimeout, ULONG cHandles,
 /// LPHANDLE pHandles, LPDWORD lpdwindex)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CoWaitForMultipleHandles(flags: u32, ms: u32, count: u32, handles: u64, index: u64) -> u32 {
+pub extern "system" fn CoWaitForMultipleHandles(flags: u32, ms: u32, count: u32, handles: Ptr, index: Ptr) -> u32 {
+    let handles = nt_types::wide(handles);
+    let index = nt_types::wide(index);
     match cw::check_handles(flags, count, handles == 0, index == 0) {
         Check::NoIndex => hr::E_INVALIDARG,
         Check::Untouched(h) => h,
@@ -550,7 +559,9 @@ pub extern "system" fn CoWaitForMultipleHandles(flags: u32, ms: u32, count: u32,
 /// const HANDLE *pHandles, LPDWORD lpdwindex)`: the index is set to 0 first
 /// (a NULL one faults, run r5).
 #[unsafe(no_mangle)]
-pub extern "system" fn CoWaitForMultipleObjects(flags: u32, ms: u32, count: u32, handles: u64, index: u64) -> u32 {
+pub extern "system" fn CoWaitForMultipleObjects(flags: u32, ms: u32, count: u32, handles: Ptr, index: Ptr) -> u32 {
+    let handles = nt_types::wide(handles);
+    let index = nt_types::wide(index);
     write_u32(index, 0);
     match cw::check_objects(flags, count) {
         Check::NoIndex => hr::E_INVALIDARG,

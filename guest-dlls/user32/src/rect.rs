@@ -2,6 +2,7 @@
 //! `help-*` lines. A NULL rectangle answers FALSE with no error.
 
 use crate::ptr::GuestPtr;
+use nt_types::Ptr;
 use nt_types::abi::Rect;
 
 /// A rectangle's four edges, as user32's code computes with them. Its
@@ -42,7 +43,8 @@ impl From<Rect> for Rc {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetRect(rc: u64, l: i32, t: i32, r: i32, b: i32) -> u32 {
+pub extern "system" fn SetRect(rc: Ptr, l: i32, t: i32, r: i32, b: i32) -> u32 {
+    let rc = nt_types::wide(rc);
     if rc == 0 {
         return 0;
     }
@@ -51,12 +53,15 @@ pub extern "system" fn SetRect(rc: u64, l: i32, t: i32, r: i32, b: i32) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetRectEmpty(rc: u64) -> u32 {
-    SetRect(rc, 0, 0, 0, 0)
+pub extern "system" fn SetRectEmpty(rc: Ptr) -> u32 {
+    let rc = nt_types::wide(rc);
+    SetRect(nt_types::narrow(rc), 0, 0, 0, 0)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn CopyRect(dst: u64, src: u64) -> u32 {
+pub extern "system" fn CopyRect(dst: Ptr, src: Ptr) -> u32 {
+    let dst = nt_types::wide(dst);
+    let src = nt_types::wide(src);
     if dst == 0 || src == 0 {
         return 0;
     }
@@ -65,14 +70,18 @@ pub extern "system" fn CopyRect(dst: u64, src: u64) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn IsRectEmpty(rc: u64) -> u32 {
+pub extern "system" fn IsRectEmpty(rc: Ptr) -> u32 {
+    let rc = nt_types::wide(rc);
     u32::from(rc == 0 || Rc::read(rc).empty())
 }
 
 /// IntersectRect: an empty intersection (or an empty or inverted source,
 /// run r3 help-intersect-inverted) sets the destination empty, FALSE.
 #[unsafe(no_mangle)]
-pub extern "system" fn IntersectRect(dst: u64, a: u64, b: u64) -> u32 {
+pub extern "system" fn IntersectRect(dst: Ptr, a: Ptr, b: Ptr) -> u32 {
+    let dst = nt_types::wide(dst);
+    let a = nt_types::wide(a);
+    let b = nt_types::wide(b);
     if dst == 0 || a == 0 || b == 0 {
         return 0;
     }
@@ -88,7 +97,10 @@ pub extern "system" fn IntersectRect(dst: u64, a: u64, b: u64) -> u32 {
 
 /// UnionRect: an empty source does not count; both empty is FALSE.
 #[unsafe(no_mangle)]
-pub extern "system" fn UnionRect(dst: u64, a: u64, b: u64) -> u32 {
+pub extern "system" fn UnionRect(dst: Ptr, a: Ptr, b: Ptr) -> u32 {
+    let dst = nt_types::wide(dst);
+    let a = nt_types::wide(a);
+    let b = nt_types::wide(b);
     if dst == 0 || a == 0 || b == 0 {
         return 0;
     }
@@ -107,7 +119,8 @@ pub extern "system" fn UnionRect(dst: u64, a: u64, b: u64) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn InflateRect(rc: u64, dx: i32, dy: i32) -> u32 {
+pub extern "system" fn InflateRect(rc: Ptr, dx: i32, dy: i32) -> u32 {
+    let rc = nt_types::wide(rc);
     if rc == 0 {
         return 0;
     }
@@ -117,7 +130,8 @@ pub extern "system" fn InflateRect(rc: u64, dx: i32, dy: i32) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn OffsetRect(rc: u64, dx: i32, dy: i32) -> u32 {
+pub extern "system" fn OffsetRect(rc: Ptr, dx: i32, dy: i32) -> u32 {
+    let rc = nt_types::wide(rc);
     if rc == 0 {
         return 0;
     }
@@ -139,7 +153,9 @@ pub extern "system" fn PtInRect(rc: u64, pt: u64) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn EqualRect(a: u64, b: u64) -> u32 {
+pub extern "system" fn EqualRect(a: Ptr, b: Ptr) -> u32 {
+    let a = nt_types::wide(a);
+    let b = nt_types::wide(b);
     if a == 0 || b == 0 {
         return 0;
     }
@@ -148,7 +164,10 @@ pub extern "system" fn EqualRect(a: u64, b: u64) -> u32 {
 
 /// SubtractRect: `a` less `b` when `b` covers a whole side of it, else `a`.
 #[unsafe(no_mangle)]
-pub extern "system" fn SubtractRect(dst: u64, a: u64, b: u64) -> u32 {
+pub extern "system" fn SubtractRect(dst: Ptr, a: Ptr, b: Ptr) -> u32 {
+    let dst = nt_types::wide(dst);
+    let a = nt_types::wide(a);
+    let b = nt_types::wide(b);
     if dst == 0 || a == 0 || b == 0 {
         return 0;
     }

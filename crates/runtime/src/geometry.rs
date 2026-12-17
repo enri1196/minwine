@@ -1583,7 +1583,7 @@ impl<H: Host> Runtime<H> {
             cx: r.width(),
             cy: r.height(),
             flags,
-            _pad0: 0,
+            _pad0: Default::default(),
         };
         self.mem.write_pod(GuestPtr::new(at), &p).map_err(|_| BAD_POINTER)
     }

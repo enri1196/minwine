@@ -12,6 +12,7 @@ use crate::base::{self, read_guid};
 use crate::f;
 use crate::imports::{self as k, GlobalBlock, HeapBlock};
 use crate::ptr::{self, GuestPtr, vtbl, write_u32, write_u64};
+use nt_types::Ptr;
 
 nt_types::abi_struct! {
     // Before: `store::HGLOBAL` 0, `SIZE` 8, `REFS` 16, `DELETE` 20, `BYTES` 24.
@@ -123,13 +124,16 @@ fn reserve(s: u64, n: u64) -> Result<(), u32> {
     Ok(())
 }
 
-extern "system" fn qi(this: u64, iid: u64, out: u64) -> u32 {
+extern "system" fn qi(this: Ptr, iid: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let iid = nt_types::wide(iid);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_POINTER;
     }
     let g = read_guid(iid);
     if g == IID_IUNKNOWN || g == IID_ISEQUENTIALSTREAM || g == IID_ISTREAM {
-        addref(this);
+        addref(nt_types::narrow(this));
         write_u64(out, this);
         return hr::S_OK;
     }
@@ -141,11 +145,13 @@ fn refs(s: u64) -> u64 {
     field!(stream(s), HGlobalStream.refs).addr()
 }
 
-extern "system" fn addref(this: u64) -> u32 {
+extern "system" fn addref(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     ptr::fetch_add_u32(refs(this), 1) + 1
 }
 
-extern "system" fn release(this: u64) -> u32 {
+extern "system" fn release(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     let n = ptr::fetch_add_u32(refs(this), u32::MAX).wrapping_sub(1);
     if n == 0 {
         let sto = store_of(this);
@@ -160,7 +166,10 @@ extern "system" fn release(this: u64) -> u32 {
     n
 }
 
-extern "system" fn read(this: u64, pv: u64, cb: u32, got: u64) -> u32 {
+extern "system" fn read(this: Ptr, pv: Ptr, cb: u32, got: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let pv = nt_types::wide(pv);
+    let got = nt_types::wide(got);
     let pos = pos(this);
     let size = size_of(this);
     let n = if pos >= size { 0 } else { (size - pos).min(u64::from(cb)) };
@@ -177,7 +186,10 @@ extern "system" fn read(this: u64, pv: u64, cb: u32, got: u64) -> u32 {
     hr::S_OK
 }
 
-extern "system" fn write(this: u64, pv: u64, cb: u32, done: u64) -> u32 {
+extern "system" fn write(this: Ptr, pv: Ptr, cb: u32, done: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let pv = nt_types::wide(pv);
+    let done = nt_types::wide(done);
     let pos = pos(this);
     let end = pos + u64::from(cb);
     if let Err(e) = reserve(this, end) {
@@ -201,7 +213,9 @@ extern "system" fn write(this: u64, pv: u64, cb: u32, done: u64) -> u32 {
     hr::S_OK
 }
 
-extern "system" fn seek(this: u64, mv: u64, origin: u32, newpos: u64) -> u32 {
+extern "system" fn seek(this: Ptr, mv: u64, origin: u32, newpos: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let newpos = nt_types::wide(newpos);
     let pos = pos(this);
     let from = match origin {
         0 => 0,
@@ -229,7 +243,8 @@ extern "system" fn seek(this: u64, mv: u64, origin: u32, newpos: u64) -> u32 {
     hr::S_OK
 }
 
-extern "system" fn set_size(this: u64, size: u64) -> u32 {
+extern "system" fn set_size(this: Ptr, size: u64) -> u32 {
+    let this = nt_types::wide(this);
     let sto = store_of(this);
     let h = hglobal(sto);
     // The HGLOBAL follows the size (run r5: GlobalSize 4 after SetSize(4)).
@@ -246,7 +261,11 @@ extern "system" fn set_size(this: u64, size: u64) -> u32 {
     hr::S_OK
 }
 
-extern "system" fn copy_to(this: u64, dst: u64, cb: u64, read_out: u64, written_out: u64) -> u32 {
+extern "system" fn copy_to(this: Ptr, dst: Ptr, cb: u64, read_out: Ptr, written_out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let dst = nt_types::wide(dst);
+    let read_out = nt_types::wide(read_out);
+    let written_out = nt_types::wide(written_out);
     let pos = pos(this);
     let size = size_of(this);
     let n = if pos >= size { 0 } else { (size - pos).min(cb) };
@@ -256,7 +275,7 @@ extern "system" fn copy_to(this: u64, dst: u64, cb: u64, read_out: u64, written_
         let h = hglobal(store_of(this));
         let p = k::GlobalLock(h);
         let write = field!(vtbl::<ISequentialStreamVtbl>(dst), ISequentialStreamVtbl.write).read();
-        r = ptr::call4(write, dst, p + pos, n, ptr::addr_of(&mut put)) as u32;
+        r = ptr::call4(nt_types::wide(write), dst, p + pos, n, ptr::addr_of(&mut put)) as u32;
         k::GlobalUnlock(h);
     }
     set_pos(this, pos + n);
@@ -269,20 +288,25 @@ extern "system" fn copy_to(this: u64, dst: u64, cb: u64, read_out: u64, written_
     r
 }
 
-extern "system" fn commit(_this: u64, _flags: u32) -> u32 {
+extern "system" fn commit(_this: Ptr, _flags: u32) -> u32 {
+    let _this = nt_types::wide(_this);
     hr::S_OK
 }
 
-extern "system" fn revert(_this: u64) -> u32 {
+extern "system" fn revert(_this: Ptr) -> u32 {
+    let _this = nt_types::wide(_this);
     hr::S_OK
 }
 
-extern "system" fn lock_region(_this: u64, _off: u64, _cb: u64, _ty: u32) -> u32 {
+extern "system" fn lock_region(_this: Ptr, _off: u64, _cb: u64, _ty: u32) -> u32 {
+    let _this = nt_types::wide(_this);
     hr::STG_E_INVALIDFUNCTION
 }
 
 /// `STATSTG`: no name, type `STGTY_STREAM`, the size; whatever the flag.
-extern "system" fn stat(this: u64, out: u64, _flag: u32) -> u32 {
+extern "system" fn stat(this: Ptr, out: Ptr, _flag: u32) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_INVALIDARG;
     }
@@ -292,7 +316,9 @@ extern "system" fn stat(this: u64, out: u64, _flag: u32) -> u32 {
     hr::S_OK
 }
 
-extern "system" fn clone(this: u64, out: u64) -> u32 {
+extern "system" fn clone(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_INVALIDARG;
     }
@@ -341,13 +367,15 @@ pub fn rewind(s: u64) {
     if ours(s) {
         set_pos(s, 0);
     } else {
-        ptr::call4(field!(vtbl::<IStreamVtbl>(s), IStreamVtbl.seek).read(), s, 0, 0, 0);
+        ptr::call4(nt_types::wide(field!(vtbl::<IStreamVtbl>(s), IStreamVtbl.seek).read()), s, 0, 0, 0);
     }
 }
 
 /// `HRESULT CreateStreamOnHGlobal(HGLOBAL hGlobal, BOOL fDeleteOnRelease, LPSTREAM *ppstm)`
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateStreamOnHGlobal(h: u64, delete: u32, out: u64) -> u32 {
+pub extern "system" fn CreateStreamOnHGlobal(h: Ptr, delete: u32, out: Ptr) -> u32 {
+    let h = nt_types::wide(h);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_INVALIDARG;
     }
@@ -389,7 +417,9 @@ pub extern "system" fn CreateStreamOnHGlobal(h: u64, delete: u32, out: u64) -> u
 /// `HRESULT GetHGlobalFromStream(LPSTREAM pstm, HGLOBAL *phglobal)`: our
 /// streams only (run r5: another object is `E_INVALIDARG`).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetHGlobalFromStream(s: u64, out: u64) -> u32 {
+pub extern "system" fn GetHGlobalFromStream(s: Ptr, out: Ptr) -> u32 {
+    let s = nt_types::wide(s);
+    let out = nt_types::wide(out);
     if s == 0 || out == 0 || !ours(s) {
         return hr::E_INVALIDARG;
     }

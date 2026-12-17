@@ -15,6 +15,7 @@ use nt_types::abi::{
     self, NmHdr, NmTbCustomDraw, NmTbDispInfoW, NmTbGetInfoTipW, NmTbHotItem, NmToolTipsCreated, NmToolbarW,
     NmTtDispInfoW, Point, Size, TbAddBitmap, TbButton, TbButtonInfoW, TbInsertMark, TbMetrics,
 };
+use nt_types::{Ptr, SPtr};
 
 /// "ToolbarWindow32".
 pub(crate) const CLASS: [u16; 16] = [84, 111, 111, 108, 98, 97, 114, 87, 105, 110, 100, 111, 119, 51, 50, 0];
@@ -351,9 +352,9 @@ fn tbbutton(at: At) -> TbButton {
         id_command: cmd(at) as i32,
         state: state(at),
         style: bstyle(at),
-        reserved: [0; 6],
-        data: data(at),
-        string: field!(at, Button.string).read(),
+        reserved: Default::default(),
+        data: nt_types::narrow(data(at)),
+        string: nt_types::narrow(field!(at, Button.string).read()),
     }
 }
 
@@ -373,7 +374,12 @@ fn bitmap_size(b: Block) -> (i32, i32) {
     let l = get!(b, il);
     if l != 0 {
         let (mut cx, mut cy) = (0i32, 0i32);
-        if il::ImageList_GetIconSize(l, ptr::addr_of(&mut cx), ptr::addr_of(&mut cy)) != 0 {
+        if il::ImageList_GetIconSize(
+            nt_types::narrow(l),
+            nt_types::narrow(ptr::addr_of(&mut cx)),
+            nt_types::narrow(ptr::addr_of(&mut cy)),
+        ) != 0
+        {
             return (cx, cy);
         }
     }
@@ -528,12 +534,12 @@ fn read_tbbutton(at: At, p: GuestPtr<TbButton>, ansi: bool) {
     field!(at, Button.id).write(t.id_command as u32);
     set_state(at, t.state);
     field!(at, Button.style).write(t.style);
-    field!(at, Button.data).write(t.data);
+    field!(at, Button.data).write(nt_types::wide(t.data));
     let s = t.string;
-    field!(at, Button.string).write(s);
+    field!(at, Button.string).write(nt_types::wide(s));
     // A pointer rather than an index: the button keeps a copy.
     if s > 0xFFFF && s as i64 > 0 {
-        field!(at, Button.text).write(ctl::dup(s, ansi));
+        field!(at, Button.text).write(ctl::dup(nt_types::wide(s), ansi));
     }
 }
 
@@ -636,8 +642,11 @@ fn add_bitmap(h: u64, b: Block, count: u64, p: u64) -> u64 {
         // are not drawn (D440).
         if get!(b, noted) & 1 == 0 {
             set!(b, noted, get!(b, noted) | 1);
-            let what: &[u8] =
-                if inst == HINST_COMMCTRL { b"the standard bitmaps (HINST_COMMCTRL)" } else { b"a bitmap resource" };
+            let what: &[u8] = if inst == nt_types::narrow(HINST_COMMCTRL) {
+                b"the standard bitmaps (HINST_COMMCTRL)"
+            } else {
+                b"a bitmap resource"
+            };
             crate::log(&[b"comctl32: toolbar TB_ADDBITMAP of ", what, b" adds blank images (D440)"]);
         }
     }
@@ -650,13 +659,13 @@ fn add_bitmap(h: u64, b: Block, count: u64, p: u64) -> u64 {
             set!(b, il, list);
         }
     }
-    let first = il::ImageList_GetImageCount(list).max(0) as u64;
+    let first = il::ImageList_GetImageCount(nt_types::narrow(list)).max(0) as u64;
     if inst == 0 && id != 0 {
-        il::ImageList_AddMasked(list, id, 0xC0C0C0);
+        il::ImageList_AddMasked(nt_types::narrow(list), id, 0xC0C0C0);
     } else {
         // Blank images keep the indexes the program counts on.
         let blank = im::CreateBitmap(bw * count.max(1) as i32, bh, 1, 32, 0);
-        il::ImageList_Add(list, blank, 0);
+        il::ImageList_Add(nt_types::narrow(list), nt_types::narrow(blank), 0);
         im::DeleteObject(blank);
     }
     changed(h, b);
@@ -739,10 +748,15 @@ fn get_info(b: Block, i: usize, p: Info, ansi: bool) {
         field!(p, TbButtonInfoW.cx).write(rect(b, i).width() as u16);
     }
     if mask & TBIF_LPARAM != 0 {
-        field!(p, TbButtonInfoW.lparam).write(data(at));
+        field!(p, TbButtonInfoW.lparam).write(nt_types::narrow(data(at)));
     }
     if mask & TBIF_TEXT != 0 {
-        ctl::put(field!(p, TbButtonInfoW.text).read(), field!(p, TbButtonInfoW.cch_text).read(), text(b, i), ansi);
+        ctl::put(
+            nt_types::wide(field!(p, TbButtonInfoW.text).read()),
+            field!(p, TbButtonInfoW.cch_text).read(),
+            text(b, i),
+            ansi,
+        );
     }
 }
 
@@ -765,11 +779,11 @@ fn set_info(h: u64, b: Block, i: usize, p: Info, ansi: bool) {
         field!(at, Button.cx).write(u32::from(field!(p, TbButtonInfoW.cx).read()));
     }
     if mask & TBIF_LPARAM != 0 {
-        field!(at, Button.data).write(field!(p, TbButtonInfoW.lparam).read());
+        field!(at, Button.data).write(nt_types::wide(field!(p, TbButtonInfoW.lparam).read()));
     }
     if mask & TBIF_TEXT != 0 {
         ctl::free_text(field!(at, Button.text).read());
-        field!(at, Button.text).write(ctl::dup(field!(p, TbButtonInfoW.text).read(), ansi));
+        field!(at, Button.text).write(ctl::dup(nt_types::wide(field!(p, TbButtonInfoW.text).read()), ansi));
     }
     changed(h, b);
 }
@@ -811,7 +825,7 @@ fn image_of(h: u64, b: Block, i: usize) -> i32 {
     let mut nm = NmTbDispInfoW {
         mask: TBNF_IMAGE,
         id_command: cmd(at) as i32,
-        lparam: data(at),
+        lparam: nt_types::narrow(data(at)),
         image: -1,
         ..Default::default()
     };
@@ -916,7 +930,7 @@ fn draw_button(h: u64, b: Block, hdc: u64, m: &Metrics, i: usize, nm: Cd, item_d
             get!(b, il)
         };
         if list != 0 {
-            il::ImageList_Draw(list, img & 0xFFFF, hdc, img_r.l, img_r.t, 1);
+            il::ImageList_Draw(nt_types::narrow(list), img & 0xFFFF, nt_types::narrow(hdc), img_r.l, img_r.t, 1);
         }
     }
     if shows {
@@ -1154,31 +1168,31 @@ fn tip_text(h: u64, b: Block, wp: u64, lp: u64, ansi: bool) -> u64 {
     let given = field!(di, NmTtDispInfoW.text).read();
     let buf = field!(di, NmTtDispInfoW.sz_text).addr();
     let empty = |p: u64| p == 0 || if ansi { ptr::read_u8(p) == 0 } else { ptr::read_u16(p) == 0 };
-    if !(empty(given) && empty(buf)) && given != TEXT_CALLBACK {
+    if !(empty(nt_types::wide(given)) && empty(buf)) && given != nt_types::narrow(TEXT_CALLBACK) {
         return r;
     }
     let id = field!(field!(di, NmTtDispInfoW.hdr), NmHdr.id_from).read();
-    let Some(i) = index_of(b, id) else { return r };
+    let Some(i) = index_of(b, nt_types::wide(id)) else { return r };
     let at = buttons(b).at(i);
     let mut tip = [0u16; 80];
     let mut nm = NmTbGetInfoTipW {
-        text: tip.as_mut_ptr() as u64,
+        text: nt_types::narrow(tip.as_mut_ptr() as u64),
         cch_text_max: 80,
         item: cmd(at) as i32,
-        lparam: data(at),
+        lparam: nt_types::narrow(data(at)),
         ..Default::default()
     };
     ctl::notify(h, GuestPtr::of(&mut nm).addr(), TBN_GETINFOTIPW);
     let src = if tip[0] != 0 { tip.as_ptr() as u64 } else { text(b, i) };
     if ctl::len(src) > 0 {
         ctl::put(buf, 80, src, ansi);
-        field!(di, NmTtDispInfoW.text).write(buf);
+        field!(di, NmTtDispInfoW.text).write(nt_types::narrow(buf));
     }
     r
 }
 
 pub(crate) fn register() -> bool {
-    let p = proc as extern "system" fn(u64, u32, u64, u64) -> u64;
+    let p = proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
     ctl::register_class(&CLASS, 0x8, p as usize as u64, 32512, 0)
 }
 
@@ -1189,7 +1203,10 @@ fn limited(b: Block, bit: u64, what: &[u8]) {
     }
 }
 
-extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
+extern "system" fn proc(h: SPtr, m: u32, wp: Ptr, lp: SPtr) -> u64 {
+    let h = nt_types::wide_s(h);
+    let wp = nt_types::wide(wp);
+    let lp = nt_types::wide_s(lp);
     let b = block(h);
     if !b.is_null() && (WM_MOUSEFIRST..=WM_MOUSELAST).contains(&m) {
         ctl::relay(get!(b, tip), h, m, wp, lp);
@@ -1208,7 +1225,7 @@ extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
                 let tip = ctl::make_tooltip(h);
                 set!(b, tip, tip);
                 set!(b, own_tip, 1);
-                let mut nm = NmToolTipsCreated { hwnd_tooltips: tip, ..Default::default() };
+                let mut nm = NmToolTipsCreated { hwnd_tooltips: nt_types::narrow(tip), ..Default::default() };
                 ctl::notify(h, GuestPtr::of(&mut nm).addr(), NM_TOOLTIPSCREATED);
             }
             autosize(h, b);
@@ -1233,7 +1250,7 @@ extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
                 tools(b).clear();
             }
             if get!(b, il_own) != 0 {
-                il::ImageList_Destroy(get!(b, il_own));
+                il::ImageList_Destroy(nt_types::narrow(get!(b, il_own)));
             }
             0
         }
@@ -1332,7 +1349,7 @@ extern "system" fn proc(h: u64, m: u32, wp: u64, lp: u64) -> u64 {
             let hdr = GuestPtr::<NmHdr>::new(lp);
             let code = field!(hdr, NmHdr.code).read() as i32;
             if lp != 0
-                && field!(hdr, NmHdr.hwnd_from).read() == get!(b, tip)
+                && nt_types::wide_s(field!(hdr, NmHdr.hwnd_from).read()) == get!(b, tip)
                 && (code == TTN_GETDISPINFOW || code == TTN_GETDISPINFOA)
             {
                 return tip_text(h, b, wp, lp, code == TTN_GETDISPINFOA);

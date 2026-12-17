@@ -24,6 +24,8 @@ use crate::prop;
 use crate::ptr::{self, GuestPtr};
 use crate::text::{self, W};
 use crate::tpl::{self, Tpl};
+use nt_types::Ptr;
+use nt_types::SPtr;
 
 const CF_SCREENFONTS: u32 = 0x1;
 const CF_PRINTERFONTS: u32 = 0x2;
@@ -154,14 +156,16 @@ type St = RefCell<Cf>;
 
 /// `BOOL ChooseFontW(LPCHOOSEFONTW)`.
 #[unsafe(no_mangle)]
-pub extern "system" fn ChooseFontW(p: u64) -> u32 {
+pub extern "system" fn ChooseFontW(p: Ptr) -> u32 {
+    let p = nt_types::wide(p);
     run(p, false)
 }
 
 /// `BOOL ChooseFontA(LPCHOOSEFONTA)`: the same layout, with a `LOGFONTA`
 /// and an ANSI `lpszStyle`.
 #[unsafe(no_mangle)]
-pub extern "system" fn ChooseFontA(p: u64) -> u32 {
+pub extern "system" fn ChooseFontA(p: Ptr) -> u32 {
+    let p = nt_types::wide(p);
     run(p, true)
 }
 
@@ -205,7 +209,7 @@ fn run(p: u64, ansi: bool) -> u32 {
     let mut st = Cf {
         cf: p,
         ansi,
-        hook: if flags & CF_ENABLEHOOK != 0 { field!(c, ChooseFontW.hook).read() } else { 0 },
+        hook: if flags & CF_ENABLEHOOK != 0 { nt_types::wide(field!(c, ChooseFontW.hook).read()) } else { 0 },
         flags,
         faces,
         dpi,
@@ -218,7 +222,7 @@ fn run(p: u64, ansi: bool) -> u32 {
         charset: DEFAULT_CHARSET,
     };
     if flags & CF_INITTOLOGFONTSTRUCT != 0 && lfp != 0 {
-        let lf = read_lf(lfp, ansi);
+        let lf = read_lf(nt_types::wide(lfp), ansi);
         st.face = text::of(face_of(&lf.face_name));
         st.style = fm::style_of(lf.weight, lf.italic != 0);
         // The nearest whole point (inferred).
@@ -231,7 +235,7 @@ fn run(p: u64, ansi: bool) -> u32 {
     if flags & CF_USESTYLE != 0 {
         let sp = field!(c, ChooseFontW.style).read();
         if sp != 0 {
-            let name = if ansi { text::read_a(sp) } else { text::read(sp) };
+            let name = if ansi { text::read_a(nt_types::wide(sp)) } else { text::read(nt_types::wide(sp)) };
             if let Some(i) = STYLES.iter().position(|s| eq_fold(&text::lit(s.0), &name)) {
                 st.style = i;
             }
@@ -241,8 +245,8 @@ fn run(p: u64, ansi: bool) -> u32 {
     let owner = field!(c, ChooseFontW.owner).read();
     let b = alloc::boxed::Box::new_in(RefCell::new(st), ProcessHeap::new());
     let (raw, heap) = alloc::boxed::Box::into_raw_with_allocator(b);
-    let proc_ = dialog_proc as extern "system" fn(u64, u32, u64, u64) -> u64;
-    let r = k::DialogBoxIndirectParamW(0, tpl.addr(), owner, proc_ as usize as u64, raw as u64);
+    let proc_ = dialog_proc as extern "system" fn(nt_types::SPtr, u32, nt_types::Ptr, nt_types::SPtr) -> u64;
+    let r = k::DialogBoxIndirectParamW(0, tpl.addr(), nt_types::wide(owner), proc_ as usize as u64, raw as u64);
     let st = ptr::unleak(raw, heap).into_inner();
     match r {
         -1 => fail(err::CDERR_DIALOGFAILURE),
@@ -326,7 +330,10 @@ struct Enum {
     faces: List<Face>,
 }
 
-extern "system" fn enum_proc(elf: u64, _ntm: u64, ty: u32, lp: u64) -> i32 {
+extern "system" fn enum_proc(elf: Ptr, _ntm: Ptr, ty: u32, lp: SPtr) -> i32 {
+    let elf = nt_types::wide(elf);
+    let _ntm = nt_types::wide(_ntm);
+    let lp = nt_types::wide_s(lp);
     let e = ptr::leaked::<RefCell<Enum>>(lp);
     let mut e = e.borrow_mut();
     let x = GuestPtr::<EnumLogFontExW>::new(elf).read();
@@ -364,7 +371,7 @@ fn enumerate(flags: u32) -> List<Face> {
     let e = RefCell::new(Enum { flags, faces: list() });
     let mut lf = LogFontW { char_set: DEFAULT_CHARSET, ..LogFontW::default() };
     let dc = k::GetDC(0);
-    let proc_ = enum_proc as extern "system" fn(u64, u64, u32, u64) -> i32;
+    let proc_ = enum_proc as extern "system" fn(nt_types::Ptr, nt_types::Ptr, u32, nt_types::SPtr) -> i32;
     k::EnumFontFamiliesExW(dc, GuestPtr::of(&mut lf).addr(), proc_ as usize as u64, &e as *const _ as u64, 0);
     k::ReleaseDC(0, dc);
     let mut faces = e.into_inner().faces;
@@ -412,7 +419,10 @@ fn build(flags: u32) -> Tpl {
 
 // ------------------------------------------------------------ the dialog
 
-extern "system" fn dialog_proc(h: u64, msg: u32, wp: u64, lp: u64) -> u64 {
+extern "system" fn dialog_proc(h: SPtr, msg: u32, wp: Ptr, lp: SPtr) -> u64 {
+    let h = nt_types::wide_s(h);
+    let wp = nt_types::wide(wp);
+    let lp = nt_types::wide_s(lp);
     if msg == WM_INITDIALOG {
         prop::set(h, lp);
     }
@@ -674,7 +684,7 @@ fn command(c: &St, h: u64, id: u16, code: u16) {
             let z = text::z(&text::lit("commdlg_help"));
             let m = k::RegisterWindowMessageW(text::addr(&z));
             if owner != 0 && m != 0 {
-                k::SendMessageW(owner, m, h, cf);
+                k::SendMessageW(nt_types::wide(owner), m, h, cf);
             }
         }
         // Apply reaches the hook only (D753 §7).
@@ -842,7 +852,7 @@ fn ok(c: &St, h: u64) {
 fn write_result(b: &Cf) {
     let p = GuestPtr::<ChooseFontW>::new(b.cf);
     let lf = logfont(b, b.dpi);
-    write_lf(field!(p, ChooseFontW.log_font).read(), b.ansi, &lf);
+    write_lf(nt_types::wide(field!(p, ChooseFontW.log_font).read()), b.ansi, &lf);
     field!(p, ChooseFontW.point_size).write(b.size);
     if b.flags & CF_EFFECTS != 0 {
         field!(p, ChooseFontW.rgb_colors).write(b.color);
@@ -880,9 +890,9 @@ fn write_result(b: &Cf) {
             let name = text::lit(STYLES[b.style].0);
             // LF_FACESIZE units (doc).
             if b.ansi {
-                text::write_a(sp, 32, &name);
+                text::write_a(nt_types::wide(sp), 32, &name);
             } else {
-                text::write(sp, 32, &name);
+                text::write(nt_types::wide(sp), 32, &name);
             }
         }
     }
@@ -897,13 +907,16 @@ fn styles_lack_bold(face: &[u16]) -> bool {
     // (any style seen, a bold one seen)
     let seen = (Cell::new(false), Cell::new(false));
     let dc = k::GetDC(0);
-    let proc_ = bold_proc as extern "system" fn(u64, u64, u32, u64) -> i32;
+    let proc_ = bold_proc as extern "system" fn(nt_types::Ptr, nt_types::Ptr, u32, nt_types::SPtr) -> i32;
     k::EnumFontFamiliesExW(dc, GuestPtr::of(&mut lf).addr(), proc_ as usize as u64, &seen as *const _ as u64, 0);
     k::ReleaseDC(0, dc);
     seen.0.get() && !seen.1.get()
 }
 
-extern "system" fn bold_proc(elf: u64, _ntm: u64, _ty: u32, lp: u64) -> i32 {
+extern "system" fn bold_proc(elf: Ptr, _ntm: Ptr, _ty: u32, lp: SPtr) -> i32 {
+    let elf = nt_types::wide(elf);
+    let _ntm = nt_types::wide(_ntm);
+    let lp = nt_types::wide_s(lp);
     let seen = ptr::leaked::<(Cell<bool>, Cell<bool>)>(lp);
     seen.0.set(true);
     let lf = field!(GuestPtr::<EnumLogFontExW>::new(elf), EnumLogFontExW.elf_log_font).read();
@@ -923,19 +936,19 @@ fn draw(c: &St, lp: u64) {
     let dc = d.hdc;
     let mut r = d.rc_item;
     let rp = GuestPtr::of(&mut r).addr();
-    k::FillRect(dc, rp, k::GetSysColorBrush(COLOR_BTNFACE));
+    k::FillRect(nt_types::wide(dc), rp, k::GetSysColorBrush(COLOR_BTNFACE));
     let (mut lf, color, known) = {
         let b = c.borrow();
-        let dpi = k::GetDeviceCaps(dc, LOGPIXELSY).max(1);
+        let dpi = k::GetDeviceCaps(nt_types::wide(dc), LOGPIXELSY).max(1);
         (logfont(&b, dpi), b.color, b.faces.iter().any(|f| eq_fold(&f.name, &b.face)))
     };
     let font = k::CreateFontIndirectW(GuestPtr::of(&mut lf).addr());
-    let old = k::SelectObject(dc, font);
-    k::SetBkMode(dc, 1);
-    k::SetTextColor(dc, if known { color } else { k::GetSysColor(COLOR_GRAYTEXT) });
+    let old = k::SelectObject(nt_types::wide(dc), font);
+    k::SetBkMode(nt_types::wide(dc), 1);
+    k::SetTextColor(nt_types::wide(dc), if known { color } else { k::GetSysColor(COLOR_GRAYTEXT) });
     let z = text::z(&text::lit("AaBbYyZz"));
     // DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX.
-    k::DrawTextW(dc, text::addr(&z), -1, rp, 0x1 | 0x4 | 0x20 | 0x800);
-    k::SelectObject(dc, old);
+    k::DrawTextW(nt_types::wide(dc), text::addr(&z), -1, rp, 0x1 | 0x4 | 0x20 | 0x800);
+    k::SelectObject(nt_types::wide(dc), old);
     k::DeleteObject(font);
 }

@@ -10,6 +10,7 @@ use crate::{call_e, ptr};
 use guest_common::field;
 use nt_types::abi::{DrawTextParams, TextMetricW};
 use nt_types::window::{self as op, SYS_COLORS, gdi_text as t};
+use nt_types::{Ptr, SPtr};
 
 const COLOR_WINDOW: u64 = 5;
 const COLOR_WINDOWFRAME: u64 = 6;
@@ -142,7 +143,9 @@ fn edge(hdc: u64, r: &mut Rc, edge: u32, flags: u32) {
 /// help-drawedge-adjusted 12,12,58,38). Diagonal edges are not drawn:
 /// ERROR_NOT_SUPPORTED.
 #[unsafe(no_mangle)]
-pub extern "system" fn DrawEdge(hdc: u64, rc: u64, kind: u32, flags: u32) -> u32 {
+pub extern "system" fn DrawEdge(hdc: SPtr, rc: Ptr, kind: u32, flags: u32) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
+    let rc = nt_types::wide(rc);
     if rc == 0 {
         return 0;
     }
@@ -161,7 +164,9 @@ pub extern "system" fn DrawEdge(hdc: u64, rc: u64, kind: u32, flags: u32) -> u32
 /// DrawFocusRect: a dotted outline, every other pixel inverted (drawn
 /// twice it goes away, as Windows' XOR does).
 #[unsafe(no_mangle)]
-pub extern "system" fn DrawFocusRect(hdc: u64, rc: u64) -> u32 {
+pub extern "system" fn DrawFocusRect(hdc: SPtr, rc: Ptr) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
+    let rc = nt_types::wide(rc);
     if rc == 0 {
         return 0;
     }
@@ -193,7 +198,10 @@ pub extern "system" fn DrawFocusRect(hdc: u64, rc: u64) -> u32 {
 
 /// FrameRect: a one-pixel border in `brush`.
 #[unsafe(no_mangle)]
-pub extern "system" fn FrameRect(hdc: u64, rc: u64, brush: u64) -> i32 {
+pub extern "system" fn FrameRect(hdc: SPtr, rc: Ptr, brush: SPtr) -> i32 {
+    let hdc = nt_types::wide_s(hdc);
+    let rc = nt_types::wide(rc);
+    let brush = nt_types::wide_s(brush);
     if rc == 0 {
         return 0;
     }
@@ -271,7 +279,9 @@ fn push_face(hdc: u64, r: &mut Rc, state: u32) {
 /// help-drawframecontrol-bad 0 12345). It ends with no error (run r3
 /// help-drawframecontrol 1 0).
 #[unsafe(no_mangle)]
-pub extern "system" fn DrawFrameControl(hdc: u64, rc: u64, kind: u32, state: u32) -> u32 {
+pub extern "system" fn DrawFrameControl(hdc: SPtr, rc: Ptr, kind: u32, state: u32) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
+    let rc = nt_types::wide(rc);
     if rc == 0 || !(DFC_CAPTION..=DFC_POPUPMENU).contains(&kind) {
         return 0;
     }
@@ -761,7 +771,10 @@ fn draw_text(hdc: u64, src: u64, count: i32, rc: u64, format: u32, params: u64) 
 
 /// DrawTextW: DrawTextExW without parameters.
 #[unsafe(no_mangle)]
-pub extern "system" fn DrawTextW(hdc: u64, text: u64, count: i32, rc: u64, format: u32) -> i32 {
+pub extern "system" fn DrawTextW(hdc: SPtr, text: Ptr, count: i32, rc: Ptr, format: u32) -> i32 {
+    let hdc = nt_types::wide_s(hdc);
+    let text = nt_types::wide(text);
+    let rc = nt_types::wide(rc);
     draw_text(hdc, text, count, rc, format, 0)
 }
 
@@ -769,7 +782,11 @@ pub extern "system" fn DrawTextW(hdc: u64, text: u64, count: i32, rc: u64, forma
 /// margins, and receives the number of characters processed (run r3
 /// help-drawtextex-length 3).
 #[unsafe(no_mangle)]
-pub extern "system" fn DrawTextExW(hdc: u64, text: u64, count: i32, rc: u64, format: u32, params: u64) -> i32 {
+pub extern "system" fn DrawTextExW(hdc: SPtr, text: Ptr, count: i32, rc: Ptr, format: u32, params: Ptr) -> i32 {
+    let hdc = nt_types::wide_s(hdc);
+    let text = nt_types::wide(text);
+    let rc = nt_types::wide(rc);
+    let params = nt_types::wide(params);
     draw_text(hdc, text, count, rc, format, params)
 }
 

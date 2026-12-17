@@ -14,6 +14,7 @@ use nt_types::abi::{MinMaxInfo, Msg, NcCalcSizeParams, Rect, Size, WindowPlaceme
 use nt_types::window::{
     self as op, DpiChange, FrameSides, MonitorEntry, MoveSize, ShowPlan, ShowStep, dpi as sel, pos, private, show,
 };
+use nt_types::{Ptr, SPtr};
 
 const WM_MOVE: u32 = 0x03;
 const WM_SIZE: u32 = 0x05;
@@ -47,14 +48,18 @@ fn dpi(selector: u64, a: u64, b: u64) -> (u64, u32) {
 /// `ERROR_INVALID_WINDOW_HANDLE`; a point outside the window converts all
 /// the same (inferred).
 #[unsafe(no_mangle)]
-pub extern "system" fn LogicalToPhysicalPointForPerMonitorDPI(hwnd: u64, pt: u64) -> u32 {
+pub extern "system" fn LogicalToPhysicalPointForPerMonitorDPI(hwnd: SPtr, pt: Ptr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let pt = nt_types::wide(pt);
     call(op::DPI, &[sel::LOGICAL_TO_PHYSICAL, hwnd, pt]) as u32
 }
 
 /// `BOOL PhysicalToLogicalPointForPerMonitorDPI(HWND hWnd, LPPOINT
 /// lpPoint)` (D798): the reverse.
 #[unsafe(no_mangle)]
-pub extern "system" fn PhysicalToLogicalPointForPerMonitorDPI(hwnd: u64, pt: u64) -> u32 {
+pub extern "system" fn PhysicalToLogicalPointForPerMonitorDPI(hwnd: SPtr, pt: Ptr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let pt = nt_types::wide(pt);
     call(op::DPI, &[sel::PHYSICAL_TO_LOGICAL, hwnd, pt]) as u32
 }
 
@@ -71,7 +76,8 @@ pub extern "system" fn IsProcessDPIAware() -> u32 {
 /// `BOOL SetProcessDpiAwarenessContext(ctx)` (run r1): ERROR_INVALID_PARAMETER
 /// for an invalid context, ERROR_ACCESS_DENIED once the awareness is set.
 #[unsafe(no_mangle)]
-pub extern "system" fn SetProcessDpiAwarenessContext(ctx: u64) -> u32 {
+pub extern "system" fn SetProcessDpiAwarenessContext(ctx: Ptr) -> u32 {
+    let ctx = nt_types::wide(ctx);
     call(op::DPI, &[sel::SET_PROCESS, ctx]) as u32
 }
 
@@ -82,18 +88,21 @@ pub extern "system" fn GetThreadDpiAwarenessContext() -> u64 {
 
 /// The old context, or NULL with ERROR_INVALID_PARAMETER (run r1, set-thread-bad).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetThreadDpiAwarenessContext(ctx: u64) -> u64 {
+pub extern "system" fn SetThreadDpiAwarenessContext(ctx: Ptr) -> u64 {
+    let ctx = nt_types::wide(ctx);
     call(op::DPI, &[sel::SET_THREAD, ctx])
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetWindowDpiAwarenessContext(hwnd: u64) -> u64 {
+pub extern "system" fn GetWindowDpiAwarenessContext(hwnd: SPtr) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
     call(op::DPI, &[sel::WINDOW, hwnd])
 }
 
 /// -1 with ERROR_INVALID_PARAMETER for an invalid context (run r1).
 #[unsafe(no_mangle)]
-pub extern "system" fn GetAwarenessFromDpiAwarenessContext(ctx: u64) -> i32 {
+pub extern "system" fn GetAwarenessFromDpiAwarenessContext(ctx: Ptr) -> i32 {
+    let ctx = nt_types::wide(ctx);
     let (v, e) = dpi(sel::AWARENESS, ctx, 0);
     if e != 0 {
         ptr::set_last_error(e);
@@ -103,27 +112,33 @@ pub extern "system" fn GetAwarenessFromDpiAwarenessContext(ctx: u64) -> i32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetDpiFromDpiAwarenessContext(ctx: u64) -> u32 {
+pub extern "system" fn GetDpiFromDpiAwarenessContext(ctx: Ptr) -> u32 {
+    let ctx = nt_types::wide(ctx);
     call(op::DPI, &[sel::CONTEXT_DPI, ctx]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn IsValidDpiAwarenessContext(ctx: u64) -> u32 {
+pub extern "system" fn IsValidDpiAwarenessContext(ctx: Ptr) -> u32 {
+    let ctx = nt_types::wide(ctx);
     call(op::DPI, &[sel::VALID, ctx]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn AreDpiAwarenessContextsEqual(a: u64, b: u64) -> u32 {
+pub extern "system" fn AreDpiAwarenessContextsEqual(a: Ptr, b: Ptr) -> u32 {
+    let a = nt_types::wide(a);
+    let b = nt_types::wide(b);
     call(op::DPI, &[sel::EQUAL, a, b]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn EnableNonClientDpiScaling(hwnd: u64) -> u32 {
+pub extern "system" fn EnableNonClientDpiScaling(hwnd: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
     call(op::DPI, &[sel::NONCLIENT, hwnd]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetDpiForWindow(hwnd: u64) -> u32 {
+pub extern "system" fn GetDpiForWindow(hwnd: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
     call(op::DPI, &[sel::WINDOW_DPI, hwnd]) as u32
 }
 
@@ -169,17 +184,20 @@ fn adjust(rect: u64, style: u32, menu: u32, ex: u32, dpi: u32, for_dpi: bool) ->
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn AdjustWindowRect(rect: u64, style: u32, menu: u32) -> u32 {
+pub extern "system" fn AdjustWindowRect(rect: Ptr, style: u32, menu: u32) -> u32 {
+    let rect = nt_types::wide(rect);
     adjust(rect, style, menu, 0, 0, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn AdjustWindowRectEx(rect: u64, style: u32, menu: u32, ex: u32) -> u32 {
+pub extern "system" fn AdjustWindowRectEx(rect: Ptr, style: u32, menu: u32, ex: u32) -> u32 {
+    let rect = nt_types::wide(rect);
     adjust(rect, style, menu, ex, 0, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn AdjustWindowRectExForDpi(rect: u64, style: u32, menu: u32, ex: u32, dpi: u32) -> u32 {
+pub extern "system" fn AdjustWindowRectExForDpi(rect: Ptr, style: u32, menu: u32, ex: u32, dpi: u32) -> u32 {
+    let rect = nt_types::wide(rect);
     adjust(rect, style, menu, ex, dpi, true)
 }
 
@@ -199,17 +217,20 @@ fn spi(action: u32, uiparam: u32, pv: u64, winini: u32, dpi: u32, for_dpi: bool,
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SystemParametersInfoW(action: u32, uiparam: u32, pv: u64, winini: u32) -> u32 {
+pub extern "system" fn SystemParametersInfoW(action: u32, uiparam: u32, pv: Ptr, winini: u32) -> u32 {
+    let pv = nt_types::wide(pv);
     spi(action, uiparam, pv, winini, 0, false, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SystemParametersInfoA(action: u32, uiparam: u32, pv: u64, winini: u32) -> u32 {
+pub extern "system" fn SystemParametersInfoA(action: u32, uiparam: u32, pv: Ptr, winini: u32) -> u32 {
+    let pv = nt_types::wide(pv);
     spi(action, uiparam, pv, winini, 0, false, true)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SystemParametersInfoForDpi(action: u32, uiparam: u32, pv: u64, winini: u32, dpi: u32) -> u32 {
+pub extern "system" fn SystemParametersInfoForDpi(action: u32, uiparam: u32, pv: Ptr, winini: u32, dpi: u32) -> u32 {
+    let pv = nt_types::wide(pv);
     spi(action, uiparam, pv, winini, dpi, true, false)
 }
 
@@ -221,7 +242,11 @@ pub extern "system" fn SystemParametersInfoForDpi(action: u32, uiparam: u32, pv:
 /// is called back from the kernel on Windows (a NULL one ends the process
 /// with 0xC000041D, run r1): `Guard::Fatal`.
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumDisplayMonitors(hdc: u64, clip: u64, f: u64, data: u64) -> u32 {
+pub extern "system" fn EnumDisplayMonitors(hdc: SPtr, clip: Ptr, f: Ptr, data: SPtr) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
+    let clip = nt_types::wide(clip);
+    let f = nt_types::wide(f);
+    let data = nt_types::wide_s(data);
     let mut list = [MonitorEntry::default(); 16];
     let (n, e) = call_e(op::MONITORS, &[ptr::addr_of(&mut list), list.len() as u64, clip]);
     if e != 0 {
@@ -245,12 +270,16 @@ fn monitor_info(h: u64, info: u64, ansi: bool) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetMonitorInfoW(h: u64, info: u64) -> u32 {
+pub extern "system" fn GetMonitorInfoW(h: SPtr, info: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let info = nt_types::wide(info);
     monitor_info(h, info, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetMonitorInfoA(h: u64, info: u64) -> u32 {
+pub extern "system" fn GetMonitorInfoA(h: SPtr, info: Ptr) -> u32 {
+    let h = nt_types::wide_s(h);
+    let info = nt_types::wide(info);
     monitor_info(h, info, true)
 }
 
@@ -263,17 +292,21 @@ pub extern "system" fn MonitorFromPoint(pt: u64, flags: u32) -> u64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn MonitorFromRect(rect: u64, flags: u32) -> u64 {
+pub extern "system" fn MonitorFromRect(rect: Ptr, flags: u32) -> u64 {
+    let rect = nt_types::wide(rect);
     call(op::MONITOR_FROM, &[1, rect, 0, u64::from(flags)])
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn MonitorFromWindow(hwnd: u64, flags: u32) -> u64 {
+pub extern "system" fn MonitorFromWindow(hwnd: SPtr, flags: u32) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
     call(op::MONITOR_FROM, &[2, hwnd, 0, u64::from(flags)])
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumDisplayDevicesW(name: u64, index: u32, dd: u64, flags: u32) -> u32 {
+pub extern "system" fn EnumDisplayDevicesW(name: Ptr, index: u32, dd: Ptr, flags: u32) -> u32 {
+    let name = nt_types::wide(name);
+    let dd = nt_types::wide(dd);
     call(op::DISPLAY_DEVICE, &[name, u64::from(index), dd, u64::from(flags), 0]) as u32
 }
 
@@ -281,22 +314,30 @@ pub extern "system" fn EnumDisplayDevicesW(name: u64, index: u32, dd: u64, flags
 /// PDISPLAY_DEVICEA lpDisplayDevice, DWORD dwFlags)` (D764): the W call's
 /// answer in a `DISPLAY_DEVICEA`, the name in the ANSI code page.
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumDisplayDevicesA(name: u64, index: u32, dd: u64, flags: u32) -> u32 {
+pub extern "system" fn EnumDisplayDevicesA(name: Ptr, index: u32, dd: Ptr, flags: u32) -> u32 {
+    let name = nt_types::wide(name);
+    let dd = nt_types::wide(dd);
     call(op::DISPLAY_DEVICE, &[name, u64::from(index), dd, u64::from(flags), 1]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumDisplaySettingsW(name: u64, mode: u32, dm: u64) -> u32 {
+pub extern "system" fn EnumDisplaySettingsW(name: Ptr, mode: u32, dm: Ptr) -> u32 {
+    let name = nt_types::wide(name);
+    let dm = nt_types::wide(dm);
     call(op::DISPLAY_SETTINGS, &[name, u64::from(mode), dm, 0, 0, 0]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumDisplaySettingsExW(name: u64, mode: u32, dm: u64, flags: u32) -> u32 {
+pub extern "system" fn EnumDisplaySettingsExW(name: Ptr, mode: u32, dm: Ptr, flags: u32) -> u32 {
+    let name = nt_types::wide(name);
+    let dm = nt_types::wide(dm);
     call(op::DISPLAY_SETTINGS, &[name, u64::from(mode), dm, u64::from(flags), 1, 0]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn EnumDisplaySettingsA(name: u64, mode: u32, dm: u64) -> u32 {
+pub extern "system" fn EnumDisplaySettingsA(name: Ptr, mode: u32, dm: Ptr) -> u32 {
+    let name = nt_types::wide(name);
+    let dm = nt_types::wide(dm);
     call(op::DISPLAY_SETTINGS, &[name, u64::from(mode), dm, 0, 0, 1]) as u32
 }
 
@@ -304,14 +345,22 @@ pub extern "system" fn EnumDisplaySettingsA(name: u64, mode: u32, dm: u64) -> u3
 /// A change sends WM_DISPLAYCHANGE to every window; this thread's get it
 /// before the function returns (run r2, change-trace-800).
 #[unsafe(no_mangle)]
-pub extern "system" fn ChangeDisplaySettingsExW(name: u64, dm: u64, hwnd: u64, flags: u32, lparam: u64) -> i32 {
+pub extern "system" fn ChangeDisplaySettingsExW(name: Ptr, dm: Ptr, hwnd: SPtr, flags: u32, lparam: Ptr) -> i32 {
+    let name = nt_types::wide(name);
+    let dm = nt_types::wide(dm);
+    let hwnd = nt_types::wide_s(hwnd);
+    let lparam = nt_types::wide(lparam);
     change_display(name, dm, hwnd, flags, lparam, false)
 }
 
 /// ChangeDisplaySettingsExA: the W call with an ANSI device name and a
 /// DEVMODEA.
 #[unsafe(no_mangle)]
-pub extern "system" fn ChangeDisplaySettingsExA(name: u64, dm: u64, hwnd: u64, flags: u32, lparam: u64) -> i32 {
+pub extern "system" fn ChangeDisplaySettingsExA(name: Ptr, dm: Ptr, hwnd: SPtr, flags: u32, lparam: Ptr) -> i32 {
+    let name = nt_types::wide(name);
+    let dm = nt_types::wide(dm);
+    let hwnd = nt_types::wide_s(hwnd);
+    let lparam = nt_types::wide(lparam);
     change_display(name, dm, hwnd, flags, lparam, true)
 }
 
@@ -325,25 +374,28 @@ fn change_display(name: u64, dm: u64, hwnd: u64, flags: u32, lparam: u64, ansi: 
     if v == 0 && flags & 2 == 0 {
         // Serve the WM_DISPLAYCHANGE sends to this thread now.
         let mut msg = Msg::default();
-        crate::PeekMessageW(ptr::addr_of(&mut msg), 0, 0, 0, 0x0040_0000);
+        crate::PeekMessageW(nt_types::narrow(ptr::addr_of(&mut msg)), 0, 0, 0, 0x0040_0000);
     }
     v as i32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ChangeDisplaySettingsW(dm: u64, flags: u32) -> i32 {
-    ChangeDisplaySettingsExW(0, dm, 0, flags, 0)
+pub extern "system" fn ChangeDisplaySettingsW(dm: Ptr, flags: u32) -> i32 {
+    let dm = nt_types::wide(dm);
+    ChangeDisplaySettingsExW(0, nt_types::narrow(dm), 0, flags, 0)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ChangeDisplaySettingsA(dm: u64, flags: u32) -> i32 {
+pub extern "system" fn ChangeDisplaySettingsA(dm: Ptr, flags: u32) -> i32 {
     ChangeDisplaySettingsExA(0, dm, 0, flags, 0)
 }
 
 // ------------------------------------------------------------ geometry queries
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetWindowRect(hwnd: u64, rect: u64) -> u32 {
+pub extern "system" fn GetWindowRect(hwnd: SPtr, rect: Ptr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let rect = nt_types::wide(rect);
     call(op::WINDOW_RECT, &[hwnd, rect]) as u32
 }
 
@@ -353,12 +405,17 @@ pub extern "system" fn GetDesktopWindow() -> u64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn MapWindowPoints(from: u64, to: u64, pts: u64, count: u32) -> i32 {
+pub extern "system" fn MapWindowPoints(from: SPtr, to: SPtr, pts: Ptr, count: u32) -> i32 {
+    let from = nt_types::wide_s(from);
+    let to = nt_types::wide_s(to);
+    let pts = nt_types::wide(pts);
     call(op::MAP_POINTS, &[from, to, pts, u64::from(count)]) as i32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ClientToScreen(hwnd: u64, pt: u64) -> u32 {
+pub extern "system" fn ClientToScreen(hwnd: SPtr, pt: Ptr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let pt = nt_types::wide(pt);
     let (_, e) = call_e(op::MAP_POINTS, &[hwnd, 0, pt, 1]);
     if e != 0 {
         ptr::set_last_error(e);
@@ -368,7 +425,9 @@ pub extern "system" fn ClientToScreen(hwnd: u64, pt: u64) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ScreenToClient(hwnd: u64, pt: u64) -> u32 {
+pub extern "system" fn ScreenToClient(hwnd: SPtr, pt: Ptr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let pt = nt_types::wide(pt);
     let (_, e) = call_e(op::MAP_POINTS, &[0, hwnd, pt, 1]);
     if e != 0 {
         ptr::set_last_error(e);
@@ -378,12 +437,14 @@ pub extern "system" fn ScreenToClient(hwnd: u64, pt: u64) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn IsIconic(hwnd: u64) -> u32 {
+pub extern "system" fn IsIconic(hwnd: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
     call(op::WINDOW_STATE, &[hwnd, 0]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn IsZoomed(hwnd: u64) -> u32 {
+pub extern "system" fn IsZoomed(hwnd: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
     call(op::WINDOW_STATE, &[hwnd, 1]) as u32
 }
 
@@ -457,7 +518,12 @@ impl Pos {
                 cy: i64::from(cy),
                 flags: u64::from(flags),
             };
-            let r = crate::SendMessageW(self.hwnd, private::SETPOS, 0, GuestPtr::of(&mut args).addr());
+            let r = crate::SendMessageW(
+                nt_types::narrow(self.hwnd),
+                private::SETPOS,
+                0,
+                nt_types::narrow(GuestPtr::of(&mut args).addr()),
+            );
             self.remote = true;
             return if r != 0 { Some(false) } else { None };
         }
@@ -497,7 +563,7 @@ impl Pos {
         // A child moved, shown or hidden: its parent's background now
         // (M9 Task 26, run r3 own-create-child-visible-trace: B.erase).
         if self.committed & pos::PARENT_ERASE != 0 {
-            crate::erase_now(crate::state::GetParent(self.hwnd));
+            crate::erase_now(crate::state::GetParent(nt_types::narrow(self.hwnd)));
         }
     }
 
@@ -544,14 +610,17 @@ pub(crate) fn set_window_pos(hwnd: u64, after: u64, x: i32, y: i32, cx: i32, cy:
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SetWindowPos(hwnd: u64, after: u64, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> u32 {
+pub extern "system" fn SetWindowPos(hwnd: SPtr, after: SPtr, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let after = nt_types::wide_s(after);
     set_window_pos(hwnd, after, x, y, cx, cy, flags, 0)
 }
 
 /// MoveWindow: SetWindowPos without a z-order change or activation, and
 /// SWP_NOREDRAW without repaint (run r2, move-trace-*).
 #[unsafe(no_mangle)]
-pub extern "system" fn MoveWindow(hwnd: u64, x: i32, y: i32, cx: i32, cy: i32, repaint: u32) -> u32 {
+pub extern "system" fn MoveWindow(hwnd: SPtr, x: i32, y: i32, cx: i32, cy: i32, repaint: u32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
     let flags = SWP_NOZORDER | SWP_NOACTIVATE | if repaint == 0 { 0x8 } else { 0 };
     set_window_pos(hwnd, 0, x, y, cx, cy, flags, 0)
 }
@@ -565,13 +634,23 @@ pub(crate) fn default_poschanged(hwnd: u64, wp: u64) {
     }
     let size_first = bits & 512 != 0;
     if size_first && bits & pos::SIZE != 0 {
-        crate::SendMessageW(hwnd, WM_SIZE, r.size_wparam, r.size_lparam);
+        crate::SendMessageW(
+            nt_types::narrow(hwnd),
+            WM_SIZE,
+            nt_types::narrow(r.size_wparam),
+            nt_types::narrow(r.size_lparam),
+        );
     }
     if bits & pos::MOVE != 0 {
-        crate::SendMessageW(hwnd, WM_MOVE, 0, r.move_lparam);
+        crate::SendMessageW(nt_types::narrow(hwnd), WM_MOVE, 0, nt_types::narrow(r.move_lparam));
     }
     if !size_first && bits & pos::SIZE != 0 {
-        crate::SendMessageW(hwnd, WM_SIZE, r.size_wparam, r.size_lparam);
+        crate::SendMessageW(
+            nt_types::narrow(hwnd),
+            WM_SIZE,
+            nt_types::narrow(r.size_wparam),
+            nt_types::narrow(r.size_lparam),
+        );
     }
 }
 
@@ -647,7 +726,7 @@ fn owned_hide(hwnd: u64) {
     use nt_types::window::relation as rel;
     let Some((_b, list)) = crate::listed(hwnd, rel::OWNED) else { return };
     for o in list.iter() {
-        if crate::state::IsWindowVisible(o) == 0 {
+        if crate::state::IsWindowVisible(nt_types::narrow(o)) == 0 {
             continue;
         }
         crate::kernel_send(o, WM_SHOWWINDOW, 0, SW_PARENTCLOSING);
@@ -686,12 +765,15 @@ pub(crate) fn create_states(hwnd: u64, style: u32) {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn ShowWindowAsync(hwnd: u64, cmd: i32) -> u32 {
+pub extern "system" fn ShowWindowAsync(hwnd: SPtr, cmd: i32) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
     call(op::SHOW_ASYNC, &[hwnd, cmd as u32 as u64]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetWindowPlacement(hwnd: u64, wp: u64) -> u32 {
+pub extern "system" fn GetWindowPlacement(hwnd: SPtr, wp: Ptr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let wp = nt_types::wide(wp);
     call(op::PLACEMENT, &[hwnd, wp, 0]) as u32
 }
 
@@ -699,7 +781,9 @@ pub extern "system" fn GetWindowPlacement(hwnd: u64, wp: u64) -> u32 {
 /// positions are taken; a window in its normal state moves there; then
 /// ShowWindow(showCmd).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetWindowPlacement(hwnd: u64, wp: u64) -> u32 {
+pub extern "system" fn SetWindowPlacement(hwnd: SPtr, wp: Ptr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let wp = nt_types::wide(wp);
     let (normal, e) = call_e(op::PLACEMENT, &[hwnd, wp, 1]);
     if e != 0 {
         ptr::set_last_error(e);
@@ -802,15 +886,18 @@ pub extern "system" fn BeginDeferWindowPos(count: i32) -> u64 {
 /// the HDWP and answers NULL (run r2, defer-invalid-hwnd).
 #[unsafe(no_mangle)]
 pub extern "system" fn DeferWindowPos(
-    dwp: u64,
-    hwnd: u64,
-    after: u64,
+    dwp: Ptr,
+    hwnd: SPtr,
+    after: SPtr,
     x: i32,
     y: i32,
     cx: i32,
     cy: i32,
     flags: u32,
 ) -> u64 {
+    let dwp = nt_types::wide(dwp);
+    let hwnd = nt_types::wide_s(hwnd);
+    let after = nt_types::wide_s(after);
     let Some(old) = dwp_block(dwp) else { return 0 };
     if call_e(op::WINDOW_STATE, &[hwnd, 0]).1 != 0 {
         dwp_free(dwp);
@@ -843,7 +930,8 @@ pub extern "system" fn DeferWindowPos(
 /// EndDeferWindowPos: every WM_WINDOWPOSCHANGING and WM_NCCALCSIZE, then
 /// every repaint, then every WM_WINDOWPOSCHANGED (run r2, defer-trace).
 #[unsafe(no_mangle)]
-pub extern "system" fn EndDeferWindowPos(dwp: u64) -> u32 {
+pub extern "system" fn EndDeferWindowPos(dwp: Ptr) -> u32 {
+    let dwp = nt_types::wide(dwp);
     let Some(block) = dwp_block(dwp) else { return 0 };
     let n = field!(block, DeferBlock.count).read() as usize;
     let entries = dwp_entries(block, n);

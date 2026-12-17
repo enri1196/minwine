@@ -17,6 +17,7 @@
 
 use crate::ptr::{self, GuestPtr};
 use guest_common::sync::SpinLock;
+use nt_types::{Ptr, SPtr};
 
 const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
@@ -60,7 +61,9 @@ fn filter_ok(filter: u64) -> bool {
 /// NotificationFilter, DWORD Flags)`: a handle, or NULL with the last
 /// error.
 #[unsafe(no_mangle)]
-pub extern "system" fn RegisterDeviceNotificationW(_recipient: u64, filter: u64, _flags: u32) -> u64 {
+pub extern "system" fn RegisterDeviceNotificationW(_recipient: SPtr, filter: Ptr, _flags: u32) -> u64 {
+    let _recipient = nt_types::wide_s(_recipient);
+    let filter = nt_types::wide(filter);
     if filter == 0 {
         return fail(ERROR_INVALID_PARAMETER, 0);
     }
@@ -76,7 +79,8 @@ pub extern "system" fn RegisterDeviceNotificationW(_recipient: u64, filter: u64,
 /// `BOOL UnregisterDeviceNotification(HDEVNOTIFY Handle)`: the
 /// registration ends; a handle that is not live is ERROR_INVALID_HANDLE.
 #[unsafe(no_mangle)]
-pub extern "system" fn UnregisterDeviceNotification(h: u64) -> u32 {
+pub extern "system" fn UnregisterDeviceNotification(h: Ptr) -> u32 {
+    let h = nt_types::wide(h);
     let Some(i) = slot_of(h) else { return fail(ERROR_INVALID_HANDLE, 0) };
     LIVE.lock()[i] = false;
     1

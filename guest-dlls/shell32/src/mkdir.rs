@@ -22,6 +22,7 @@
 
 use crate::{imports as k, read_wide, terminated};
 use guest_common::ptr::addr_of;
+use nt_types::{Ptr, SPtr};
 use shell::known::PathBuf;
 use shell::text::BACKSLASH;
 
@@ -56,7 +57,10 @@ fn make(p: &mut PathBuf, n: usize, sa: u64) -> u32 {
 /// `int SHCreateDirectoryExW(HWND hwnd, LPCWSTR pszPath, const
 /// SECURITY_ATTRIBUTES *psa)`: ERROR_SUCCESS or a Win32 error code.
 #[unsafe(no_mangle)]
-pub extern "system" fn SHCreateDirectoryExW(_hwnd: u64, path: u64, sa: u64) -> i32 {
+pub extern "system" fn SHCreateDirectoryExW(_hwnd: SPtr, path: Ptr, sa: Ptr) -> i32 {
+    let _hwnd = nt_types::wide_s(_hwnd);
+    let path = nt_types::wide(path);
+    let sa = nt_types::wide(sa);
     let mut p = PathBuf::new();
     if path == 0 {
         return fail(ERROR_BAD_PATHNAME);

@@ -22,6 +22,7 @@ use shell::known::{self, Csidl, PathBuf, kf};
 
 use crate::imports::{self as k, CoTaskBlock};
 use crate::{User, read_guid, resolve, user_of};
+use nt_types::{Ptr, SPtr};
 
 const T_ROOT: u8 = 0x1F;
 const T_DRIVE: u8 = 0x2F;
@@ -273,13 +274,15 @@ pub(crate) fn path_of(p: u64, out: &mut PathBuf) -> bool {
 
 /// `UINT ILGetSize(PCUIDLIST_RELATIVE pidl)`: 0 for NULL.
 #[unsafe(no_mangle)]
-pub extern "system" fn ILGetSize(p: u64) -> u32 {
+pub extern "system" fn ILGetSize(p: Ptr) -> u32 {
+    let p = nt_types::wide(p);
     size_of(p) as u32
 }
 
 /// `PIDLIST_RELATIVE ILClone(PCUIDLIST_RELATIVE pidl)`: NULL for NULL.
 #[unsafe(no_mangle)]
-pub extern "system" fn ILClone(p: u64) -> u64 {
+pub extern "system" fn ILClone(p: Ptr) -> u64 {
+    let p = nt_types::wide(p);
     let n = size_of(p);
     if n == 0 {
         return 0;
@@ -298,14 +301,17 @@ pub extern "system" fn ILClone(p: u64) -> u64 {
 
 /// `void ILFree(PIDLIST_RELATIVE pidl)`
 #[unsafe(no_mangle)]
-pub extern "system" fn ILFree(p: u64) {
+pub extern "system" fn ILFree(p: Ptr) {
+    let p = nt_types::wide(p);
     drop(CoTaskBlock::from_raw(p));
 }
 
 /// `BOOL ILIsEqual(PCIDLIST_ABSOLUTE pidl1, PCIDLIST_ABSOLUTE pidl2)`: two
 /// NULLs are equal, one is not (run r1); minwine's lists compare as bytes.
 #[unsafe(no_mangle)]
-pub extern "system" fn ILIsEqual(a: u64, b: u64) -> u32 {
+pub extern "system" fn ILIsEqual(a: Ptr, b: Ptr) -> u32 {
+    let a = nt_types::wide(a);
+    let b = nt_types::wide(b);
     if a == 0 || b == 0 {
         return u32::from(a == b);
     }
@@ -332,7 +338,9 @@ fn copy_out(p: &PathBuf, buf: u64, cch: u64) -> bool {
 /// cchPath, GPFIDL_FLAGS uOpts)` (run r2 path-ex-*): the flags are taken;
 /// the last error is 0 except for a zero-sized buffer, which is left alone.
 #[unsafe(no_mangle)]
-pub extern "system" fn SHGetPathFromIDListEx(pidl: u64, buf: u64, cch: u32, _flags: u32) -> u32 {
+pub extern "system" fn SHGetPathFromIDListEx(pidl: Ptr, buf: Ptr, cch: u32, _flags: u32) -> u32 {
+    let pidl = nt_types::wide(pidl);
+    let buf = nt_types::wide(buf);
     if cch == 0 {
         return 0;
     }
@@ -348,14 +356,18 @@ pub extern "system" fn SHGetPathFromIDListEx(pidl: u64, buf: u64, cch: u32, _fla
 /// `BOOL SHGetPathFromIDListW(PCIDLIST_ABSOLUTE pidl, LPWSTR pszPath)`: a
 /// `MAX_PATH` buffer.
 #[unsafe(no_mangle)]
-pub extern "system" fn SHGetPathFromIDListW(pidl: u64, buf: u64) -> u32 {
-    SHGetPathFromIDListEx(pidl, buf, MAX_PATH as u32, 0)
+pub extern "system" fn SHGetPathFromIDListW(pidl: Ptr, buf: Ptr) -> u32 {
+    let pidl = nt_types::wide(pidl);
+    let buf = nt_types::wide(buf);
+    SHGetPathFromIDListEx(nt_types::narrow(pidl), nt_types::narrow(buf), MAX_PATH as u32, 0)
 }
 
 /// `BOOL SHGetPathFromIDListA(PCIDLIST_ABSOLUTE pidl, LPSTR pszPath)`: the
 /// path in the process code page.
 #[unsafe(no_mangle)]
-pub extern "system" fn SHGetPathFromIDListA(pidl: u64, buf: u64) -> u32 {
+pub extern "system" fn SHGetPathFromIDListA(pidl: Ptr, buf: Ptr) -> u32 {
+    let pidl = nt_types::wide(pidl);
+    let buf = nt_types::wide(buf);
     k::SetLastError(0);
     let mut p = PathBuf::new();
     if pidl == 0 || !path_of(pidl, &mut p) || p.len as u64 >= MAX_PATH {
@@ -372,7 +384,10 @@ pub extern "system" fn SHGetPathFromIDListA(pidl: u64, buf: u64) -> u32 {
 /// HANDLE hToken, PIDLIST_ABSOLUTE *ppidl)`: the flags and the token as
 /// `SHGetKnownFolderPath` takes them (D326); NULL on failure.
 #[unsafe(no_mangle)]
-pub extern "system" fn SHGetKnownFolderIDList(rfid: u64, flags: u32, token: u64, out: u64) -> u32 {
+pub extern "system" fn SHGetKnownFolderIDList(rfid: Ptr, flags: u32, token: SPtr, out: Ptr) -> u32 {
+    let rfid = nt_types::wide(rfid);
+    let token = nt_types::wide_s(token);
+    let out = nt_types::wide(out);
     if out == 0 || rfid == 0 {
         return hr::E_INVALIDARG;
     }
@@ -411,7 +426,10 @@ const CSIDL_DRIVES: u32 = 0x11;
 /// takes it, its flags included; `dwReserved` is not checked (run r1
 /// location-windows-reserved1: S_OK).
 #[unsafe(no_mangle)]
-pub extern "system" fn SHGetFolderLocation(_hwnd: u64, csidl: i32, token: u64, _reserved: u32, out: u64) -> u32 {
+pub extern "system" fn SHGetFolderLocation(_hwnd: SPtr, csidl: i32, token: SPtr, _reserved: u32, out: Ptr) -> u32 {
+    let _hwnd = nt_types::wide_s(_hwnd);
+    let token = nt_types::wide_s(token);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_INVALIDARG;
     }
@@ -442,8 +460,10 @@ pub extern "system" fn SHGetFolderLocation(_hwnd: u64, csidl: i32, token: u64, _
 
 /// `HRESULT SHGetSpecialFolderLocation(HWND hwnd, int csidl, PIDLIST_ABSOLUTE *ppidl)`
 #[unsafe(no_mangle)]
-pub extern "system" fn SHGetSpecialFolderLocation(hwnd: u64, csidl: i32, out: u64) -> u32 {
-    SHGetFolderLocation(hwnd, csidl, 0, 0, out)
+pub extern "system" fn SHGetSpecialFolderLocation(hwnd: SPtr, csidl: i32, out: Ptr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let out = nt_types::wide(out);
+    SHGetFolderLocation(nt_types::narrow(hwnd), csidl, 0, 0, nt_types::narrow(out))
 }
 
 // ------------------------------------------------------------ IShellItem
@@ -495,15 +515,15 @@ fn vtable() -> u64 {
     }
     let fns = IShellItemVtbl {
         unknown: IUnknownVtbl {
-            query_interface: qi as *const () as u64,
-            add_ref: add_ref as *const () as u64,
-            release: release as *const () as u64,
+            query_interface: nt_types::narrow(qi as *const () as u64),
+            add_ref: nt_types::narrow(add_ref as *const () as u64),
+            release: nt_types::narrow(release as *const () as u64),
         },
-        bind_to_handler: bind_to_handler as *const () as u64,
-        get_parent: get_parent as *const () as u64,
-        get_display_name: get_display_name as *const () as u64,
-        get_attributes: get_attributes as *const () as u64,
-        compare: compare as *const () as u64,
+        bind_to_handler: nt_types::narrow(bind_to_handler as *const () as u64),
+        get_parent: nt_types::narrow(get_parent as *const () as u64),
+        get_display_name: nt_types::narrow(get_display_name as *const () as u64),
+        get_attributes: nt_types::narrow(get_attributes as *const () as u64),
+        compare: nt_types::narrow(compare as *const () as u64),
     };
     let Some(t) = CoTaskBlock::new(core::mem::size_of::<IShellItemVtbl>() as u64) else { return 0 };
     GuestPtr::new(t.addr()).write(fns);
@@ -534,12 +554,15 @@ fn guid_is(p: u64, g: &[u8; 16]) -> bool {
     p != 0 && (0..16).all(|i| b.get(i) == g[i])
 }
 
-extern "system" fn qi(this: u64, riid: u64, out: u64) -> u32 {
+extern "system" fn qi(this: Ptr, riid: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let riid = nt_types::wide(riid);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_INVALIDARG;
     }
     if guid_is(riid, &IID_IUNKNOWN) || guid_is(riid, &IID_ISHELLITEM) {
-        add_ref(this);
+        add_ref(nt_types::narrow(this));
         write_u64(out, this);
         return hr::S_OK;
     }
@@ -547,11 +570,13 @@ extern "system" fn qi(this: u64, riid: u64, out: u64) -> u32 {
     E_NOINTERFACE
 }
 
-extern "system" fn add_ref(this: u64) -> u32 {
+extern "system" fn add_ref(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     (fetch_add_u64(field!(item(this), ShellItem.refs).addr(), 1) + 1) as u32
 }
 
-extern "system" fn release(this: u64) -> u32 {
+extern "system" fn release(this: Ptr) -> u32 {
+    let this = nt_types::wide(this);
     let left = fetch_add_u64(field!(item(this), ShellItem.refs).addr(), u64::MAX) - 1;
     if left == 0 {
         drop(CoTaskBlock::from_raw(list(this)));
@@ -562,7 +587,12 @@ extern "system" fn release(this: u64) -> u32 {
 
 /// No handler is supported here: `MK_E_NOOBJECT`, Windows' answer for a
 /// handler an item does not have (run r2 item-bind-bogus), output NULL.
-extern "system" fn bind_to_handler(_this: u64, _bc: u64, _bhid: u64, _riid: u64, out: u64) -> u32 {
+extern "system" fn bind_to_handler(_this: Ptr, _bc: Ptr, _bhid: Ptr, _riid: Ptr, out: Ptr) -> u32 {
+    let _this = nt_types::wide(_this);
+    let _bc = nt_types::wide(_bc);
+    let _bhid = nt_types::wide(_bhid);
+    let _riid = nt_types::wide(_riid);
+    let out = nt_types::wide(out);
     if out != 0 {
         write_u64(out, 0);
     }
@@ -571,7 +601,9 @@ extern "system" fn bind_to_handler(_this: u64, _bc: u64, _bhid: u64, _riid: u64,
 
 /// The parent: a folder's parent folder, a drive's This PC, This PC's the
 /// desktop; the desktop has none (`MK_E_NOOBJECT`, run r2 item-parent-*).
-extern "system" fn get_parent(this: u64, out: u64) -> u32 {
+extern "system" fn get_parent(this: Ptr, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     write_u64(out, 0);
     let parent = match target_of(list(this)) {
         Some(Target::Desktop) | None => return MK_E_NOOBJECT,
@@ -614,7 +646,9 @@ const SIGDN_URL: u32 = 0x8006_8000;
 /// URL, the last component for the relative and display forms (an
 /// unknown form too). This PC's parsing name is its CLSID, its display
 /// name "This PC", and it has no file-system path (`E_INVALIDARG`).
-extern "system" fn get_display_name(this: u64, sigdn: u32, out: u64) -> u32 {
+extern "system" fn get_display_name(this: Ptr, sigdn: u32, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     write_u64(out, 0);
     let mut name = PathBuf::new();
     let absolute = matches!(sigdn, SIGDN_FILESYSPATH | SIGDN_DESKTOPABSOLUTEPARSING | SIGDN_DESKTOPABSOLUTEEDITING);
@@ -692,7 +726,9 @@ fn last_kind(p: u64) -> u8 {
 /// the disk (D753 §5): a directory is a folder, a file is not, a
 /// read-only file is `SFGAO_READONLY`; a path the disk does not have keeps
 /// its item's type.
-extern "system" fn get_attributes(this: u64, mask: u32, out: u64) -> u32 {
+extern "system" fn get_attributes(this: Ptr, mask: u32, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let out = nt_types::wide(out);
     let folder = SFGAO_FILESYSTEM | SFGAO_FOLDER | SFGAO_FILESYSANCESTOR;
     let has = match target_of(list(this)) {
         Some(Target::Computer) => SFGAO_FOLDER | SFGAO_FILESYSANCESTOR,
@@ -731,7 +767,10 @@ fn upper(c: u16) -> u16 {
 /// Compare by parsing name, case-insensitively: `S_OK` and 0 when equal,
 /// else `S_FALSE` and the order (run r2 item-compare-*). A NULL item
 /// faults, as on Windows (item-compare-null).
-extern "system" fn compare(this: u64, other: u64, _hint: u32, out: u64) -> u32 {
+extern "system" fn compare(this: Ptr, other: Ptr, _hint: u32, out: Ptr) -> u32 {
+    let this = nt_types::wide(this);
+    let other = nt_types::wide(other);
+    let out = nt_types::wide(out);
     let (mut a, mut b) = (PathBuf::new(), PathBuf::new());
     if !parsing(this, &mut a) || !parsing(other, &mut b) {
         return hr::E_INVALIDARG;
@@ -754,7 +793,11 @@ const CO_E_NOTINITIALIZED: u32 = 0x8004_01F0;
 /// `IUnknown`) of the folder, in a thread that initialized COM
 /// (`CO_E_NOTINITIALIZED` otherwise, run r2 item-without-com).
 #[unsafe(no_mangle)]
-pub extern "system" fn SHGetKnownFolderItem(rfid: u64, flags: u32, token: u64, riid: u64, out: u64) -> u32 {
+pub extern "system" fn SHGetKnownFolderItem(rfid: Ptr, flags: u32, token: SPtr, riid: Ptr, out: Ptr) -> u32 {
+    let rfid = nt_types::wide(rfid);
+    let token = nt_types::wide_s(token);
+    let riid = nt_types::wide(riid);
+    let out = nt_types::wide(out);
     write_u64(out, 0);
     let mut ty = [0u32; 2];
     if k::CoGetApartmentType(addr_of(&mut ty[0]), addr_of(&mut ty[1])) == CO_E_NOTINITIALIZED {
@@ -785,7 +828,11 @@ pub extern "system" fn SHGetKnownFolderItem(rfid: u64, flags: u32, token: u64, r
 /// path (relative, UNC, a parsing name) is `E_INVALIDARG` (inferred), and
 /// so is a drive path with forward slashes (D758: observed in run 4).
 #[unsafe(no_mangle)]
-pub extern "system" fn SHCreateItemFromParsingName(path: u64, _bc: u64, riid: u64, out: u64) -> u32 {
+pub extern "system" fn SHCreateItemFromParsingName(path: Ptr, _bc: Ptr, riid: Ptr, out: Ptr) -> u32 {
+    let path = nt_types::wide(path);
+    let _bc = nt_types::wide(_bc);
+    let riid = nt_types::wide(riid);
+    let out = nt_types::wide(out);
     if out == 0 {
         return hr::E_INVALIDARG;
     }

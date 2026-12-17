@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1096 entries: 1083 active, 13 superseded.
+1097 entries: 1084 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1121,5 +1121,6 @@ is in `claude.md`, section "Decisions".
 | D1112 | M11 WoW64 slice 1: how the host runs an i386 process, and what stays unconverted (amends D1107) | active | M11 | D1113, D1114 | — | [D1112-m11-wow64-slice-1-how-the-host-runs-an-i386-process-and-what-stays-unconverted-amends-d1107.md](D1112-m11-wow64-slice-1-how-the-host-runs-an-i386-process-and-what-stays-unconverted-amends-d1107.md) |
 | D1113 | M11 WoW64: x86 exceptions, thread starts and callback arguments (amends D1112) | active | M11 | — | — | [D1113-m11-wow64-x86-exceptions-thread-starts-and-callback-arguments-amends-d1112.md](D1113-m11-wow64-x86-exceptions-thread-starts-and-callback-arguments-amends-d1112.md) |
 | D1114 | M11 WoW64 slice 2: the host call thunks, and what 32-bit code sees (amends D1112) | active | M11 | — | — | [D1114-m11-wow64-slice-2-the-host-call-thunks-and-what-32-bit-code-sees-amends-d1112.md](D1114-m11-wow64-slice-2-the-host-call-thunks-and-what-32-bit-code-sees-amends-d1112.md) |
+| D1115 | M11 WoW64 slice 4: the installer DLL set before the CRT, and its 32-bit layouts | active | M11 | — | — | [D1115-m11-wow64-slice-4-installer-dll-set-before-the-crt-and-its-32-bit-layouts.md](D1115-m11-wow64-slice-4-installer-dll-set-before-the-crt-and-its-32-bit-layouts.md) |
 
 <!-- index:end -->

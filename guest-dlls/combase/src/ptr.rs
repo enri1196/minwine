@@ -94,9 +94,32 @@ pub fn caught_landing() -> u64 {
 
 /// 64 random bits from the processor's DRBG (as ucrtbase's `rand_s`,
 /// D178); `None` if it keeps failing.
+#[cfg(target_arch = "x86_64")]
 pub fn rdrand64() -> Option<u64> {
     for _ in 0..16 {
         let v: u64;
+        let ok: u8;
+        // SAFETY: RDRAND writes a register and the carry flag only.
+        unsafe {
+            core::arch::asm!("rdrand {v}", "setc {ok}", v = out(reg) v, ok = out(reg_byte) ok, options(nomem, nostack));
+        }
+        if ok != 0 {
+            return Some(v);
+        }
+    }
+    None
+}
+
+/// i686 (D1109): 32-bit code has no 64-bit RDRAND, so two 32-bit draws.
+#[cfg(target_arch = "x86")]
+pub fn rdrand64() -> Option<u64> {
+    Some(u64::from(rdrand32()?) | u64::from(rdrand32()?) << 32)
+}
+
+#[cfg(target_arch = "x86")]
+fn rdrand32() -> Option<u32> {
+    for _ in 0..16 {
+        let v: u32;
         let ok: u8;
         // SAFETY: RDRAND writes a register and the carry flag only.
         unsafe {

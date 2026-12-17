@@ -7,6 +7,7 @@ use crate::proc;
 use crate::ptr::GuestPtr;
 use crate::{SendMessageW, call, call_e, ptr};
 use nt_types::window::{self as op, ClipboardPeek, ClipboardStep, clipboard as cb};
+use nt_types::{Ptr, SPtr};
 
 const WM_RENDERFORMAT: u32 = 0x305;
 const WM_RENDERALLFORMATS: u32 = 0x306;
@@ -34,7 +35,8 @@ fn clip(selector: u64, args: &[u64]) -> u64 {
 /// OpenClipboard; handles another client's selection released are freed
 /// here first (only a guest thread may, D368).
 #[unsafe(no_mangle)]
-pub extern "system" fn OpenClipboard(hwnd: u64) -> u32 {
+pub extern "system" fn OpenClipboard(hwnd: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
     let mut buf = [0u64; 32];
     loop {
         let n = call_e(op::CLIPBOARD, &[cb::ORPHANS, ptr::addr_of(&mut buf), 32]).0 as usize;
@@ -113,7 +115,7 @@ pub extern "system" fn CloseClipboard() -> u32 {
         return 0;
     }
     if viewer != 0 {
-        SendMessageW(viewer, WM_DRAWCLIPBOARD, 0, 0);
+        SendMessageW(nt_types::narrow(viewer), WM_DRAWCLIPBOARD, 0, 0);
     }
     1
 }
@@ -131,7 +133,7 @@ pub extern "system" fn EmptyClipboard() -> u32 {
         return 0;
     }
     if prev != 0 {
-        SendMessageW(prev, WM_DESTROYCLIPBOARD, 0, 0);
+        SendMessageW(nt_types::narrow(prev), WM_DESTROYCLIPBOARD, 0, 0);
     }
     for &h in &buf[..(n as usize).min(64)] {
         free_global(h);
@@ -148,7 +150,8 @@ fn gdi_format(format: u32) -> bool {
 /// 1 0); NULL marks the format delayed (0, the error untouched); a handle
 /// that is no global memory is ERROR_INVALID_HANDLE (cb-set-garbage-handle).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetClipboardData(format: u32, h: u64) -> u64 {
+pub extern "system" fn SetClipboardData(format: u32, h: SPtr) -> u64 {
+    let h = nt_types::wide_s(h);
     if h != 0 && !gdi_format(format) && k::GlobalFlags(h) == GMEM_INVALID_HANDLE {
         ptr::set_last_error(6);
         return 0;
@@ -267,7 +270,7 @@ pub extern "system" fn GetClipboardData(format: u32) -> u64 {
                 return r.first;
             }
             2 => {
-                SendMessageW(r.first, WM_RENDERFORMAT, r.second, 0);
+                SendMessageW(nt_types::narrow(r.first), WM_RENDERFORMAT, nt_types::narrow(r.second), 0);
                 call_e(op::CLIPBOARD, &[cb::RENDER_DONE]);
                 rendered = true;
             }
@@ -356,35 +359,41 @@ fn register(name: u64, ansi: bool) -> u32 {
 /// RegisterClipboardFormat: 0xC000 on; case-insensitive; an empty name 0;
 /// NULL ERROR_INVALID_PARAMETER (r3 cb-register-*).
 #[unsafe(no_mangle)]
-pub extern "system" fn RegisterClipboardFormatW(name: u64) -> u32 {
+pub extern "system" fn RegisterClipboardFormatW(name: Ptr) -> u32 {
+    let name = nt_types::wide(name);
     register(name, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RegisterClipboardFormatA(name: u64) -> u32 {
+pub extern "system" fn RegisterClipboardFormatA(name: Ptr) -> u32 {
+    let name = nt_types::wide(name);
     register(name, true)
 }
 
 /// RegisterWindowMessage: the same atoms as the clipboard formats (r3
 /// cb-register-windowmessage-same).
 #[unsafe(no_mangle)]
-pub extern "system" fn RegisterWindowMessageW(name: u64) -> u32 {
+pub extern "system" fn RegisterWindowMessageW(name: Ptr) -> u32 {
+    let name = nt_types::wide(name);
     register(name, false)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RegisterWindowMessageA(name: u64) -> u32 {
+pub extern "system" fn RegisterWindowMessageA(name: Ptr) -> u32 {
+    let name = nt_types::wide(name);
     register(name, true)
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetClipboardFormatNameW(format: u32, buf: u64, count: i32) -> i32 {
+pub extern "system" fn GetClipboardFormatNameW(format: u32, buf: Ptr, count: i32) -> i32 {
+    let buf = nt_types::wide(buf);
     clip(cb::FORMAT_NAME, &[u64::from(format), buf, count.max(0) as u64]) as i32
 }
 
 /// GetClipboardFormatNameA: the name in the ANSI code page, bytes counted.
 #[unsafe(no_mangle)]
-pub extern "system" fn GetClipboardFormatNameA(format: u32, buf: u64, count: i32) -> i32 {
+pub extern "system" fn GetClipboardFormatNameA(format: u32, buf: Ptr, count: i32) -> i32 {
+    let buf = nt_types::wide(buf);
     let Some(w) = crate::proc::buf(2 * 256) else { return 0 };
     let n = clip(cb::FORMAT_NAME, &[u64::from(format), w.addr(), if count <= 0 { 0 } else { 256 }]);
     if n == 0 {
@@ -398,26 +407,29 @@ pub extern "system" fn GetClipboardFormatNameA(format: u32, buf: u64, count: i32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn AddClipboardFormatListener(hwnd: u64) -> u32 {
+pub extern "system" fn AddClipboardFormatListener(hwnd: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
     clip(cb::LISTENER, &[hwnd, 1]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn RemoveClipboardFormatListener(hwnd: u64) -> u32 {
+pub extern "system" fn RemoveClipboardFormatListener(hwnd: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
     clip(cb::LISTENER, &[hwnd, 0]) as u32
 }
 
 /// SetClipboardViewer: the window becomes the chain's head and gets
 /// WM_DRAWCLIPBOARD at once; the previous head (r3 cb-viewer-set 0).
 #[unsafe(no_mangle)]
-pub extern "system" fn SetClipboardViewer(hwnd: u64) -> u64 {
+pub extern "system" fn SetClipboardViewer(hwnd: SPtr) -> u64 {
+    let hwnd = nt_types::wide_s(hwnd);
     let (prev, e) = call_e(op::CLIPBOARD, &[cb::SET_VIEWER, hwnd]);
     if e != 0 {
         ptr::set_last_error(e);
         return 0;
     }
     if hwnd != 0 {
-        SendMessageW(hwnd, WM_DRAWCLIPBOARD, 0, 0);
+        SendMessageW(nt_types::narrow(hwnd), WM_DRAWCLIPBOARD, 0, 0);
     }
     prev
 }
@@ -430,10 +442,12 @@ pub extern "system" fn GetClipboardViewer() -> u64 {
 /// ChangeClipboardChain: the head is unlinked silently (r3
 /// cb-viewer-remove-trace -); otherwise the head gets WM_CHANGECBCHAIN.
 #[unsafe(no_mangle)]
-pub extern "system" fn ChangeClipboardChain(hwnd: u64, next: u64) -> u32 {
+pub extern "system" fn ChangeClipboardChain(hwnd: SPtr, next: SPtr) -> u32 {
+    let hwnd = nt_types::wide_s(hwnd);
+    let next = nt_types::wide_s(next);
     let head = call_e(op::CLIPBOARD, &[cb::CHANGE_CHAIN, hwnd, next]).0;
     if head != 0 {
-        SendMessageW(head, WM_CHANGECBCHAIN, hwnd, next);
+        SendMessageW(nt_types::narrow(head), WM_CHANGECBCHAIN, nt_types::narrow(hwnd), nt_types::narrow(next));
     }
     1
 }

@@ -10,6 +10,8 @@
 //! it (`pixel_format`), and PtInRegion (`dc`).
 #![no_std]
 #![allow(non_snake_case)]
+// The D3DKMT thunks are for 64-bit DXVK; not in the 32-bit set (D1115).
+#[cfg(not(target_arch = "x86"))]
 mod d3dkmt;
 mod dc;
 mod font;
@@ -20,6 +22,7 @@ mod swap;
 mod text;
 
 use imports::VirtualRegion;
+use nt_types::{Ptr, SPtr};
 use nt_types::{RawCall, Sysno, window as op};
 
 guest_common::dll_entry!();
@@ -161,17 +164,20 @@ pub extern "system" fn CreateRectRgn(left: i32, top: i32, right: i32, bottom: i3
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateCompatibleDC(hdc: u64) -> u64 {
+pub extern "system" fn CreateCompatibleDC(hdc: SPtr) -> u64 {
+    let hdc = nt_types::wide_s(hdc);
     call(op::GDI_CREATE_DC, &[hdc])
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateCompatibleBitmap(hdc: u64, width: i32, height: i32) -> u64 {
+pub extern "system" fn CreateCompatibleBitmap(hdc: SPtr, width: i32, height: i32) -> u64 {
+    let hdc = nt_types::wide_s(hdc);
     call(op::GDI_COMPAT_BITMAP, &[hdc, s(width), s(height)])
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn CreateBitmap(width: i32, height: i32, planes: u32, bpp: u32, bits: u64) -> u64 {
+pub extern "system" fn CreateBitmap(width: i32, height: i32, planes: u32, bpp: u32, bits: Ptr) -> u64 {
+    let bits = nt_types::wide(bits);
     call(op::GDI_CREATE_BITMAP, &[s(width), s(height), u64::from(planes), u64::from(bpp), bits])
 }
 
@@ -180,13 +186,17 @@ pub extern "system" fn CreateBitmap(width: i32, height: i32, planes: u32, bpp: u
 /// view of the caller's file mapping (`hSection`) at `offset` (D744 §9).
 #[unsafe(no_mangle)]
 pub extern "system" fn CreateDIBSection(
-    hdc: u64,
-    info: u64,
+    hdc: SPtr,
+    info: Ptr,
     usage: u32,
-    bits_out: u64,
-    section: u64,
+    bits_out: Ptr,
+    section: SPtr,
     offset: u32,
 ) -> u64 {
+    let hdc = nt_types::wide_s(hdc);
+    let info = nt_types::wide(info);
+    let bits_out = nt_types::wide(bits_out);
+    let section = nt_types::wide_s(section);
     let fail = |e: u32| {
         if bits_out != 0 {
             ptr::write_u64(bits_out, 0);
@@ -264,7 +274,9 @@ pub extern "system" fn CreateDIBSection(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn SelectObject(hdc: u64, object: u64) -> u64 {
+pub extern "system" fn SelectObject(hdc: SPtr, object: Ptr) -> u64 {
+    let hdc = nt_types::wide_s(hdc);
+    let object = nt_types::wide(object);
     let mut free = op::FreeBits::default();
     let v = call(op::GDI_SELECT, &[hdc, object, ptr::addr_of(&mut free)]);
     free_bits(&free);
@@ -272,7 +284,8 @@ pub extern "system" fn SelectObject(hdc: u64, object: u64) -> u64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn DeleteObject(object: u64) -> u32 {
+pub extern "system" fn DeleteObject(object: Ptr) -> u32 {
+    let object = nt_types::wide(object);
     let mut free = op::FreeBits::default();
     let v = call(op::GDI_DELETE, &[object, ptr::addr_of(&mut free)]);
     free_bits(&free);
@@ -280,7 +293,8 @@ pub extern "system" fn DeleteObject(object: u64) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn DeleteDC(hdc: u64) -> u32 {
+pub extern "system" fn DeleteDC(hdc: SPtr) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
     let mut free = op::FreeBits::default();
     let v = call(op::GDI_DELETE_DC, &[hdc, ptr::addr_of(&mut free)]);
     free_bits(&free);
@@ -288,54 +302,64 @@ pub extern "system" fn DeleteDC(hdc: u64) -> u32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetObjectW(object: u64, size: i32, buffer: u64) -> i32 {
+pub extern "system" fn GetObjectW(object: SPtr, size: i32, buffer: Ptr) -> i32 {
+    let object = nt_types::wide_s(object);
+    let buffer = nt_types::wide(buffer);
     call(op::GDI_OBJECT, &[object, size.max(0) as u64, buffer, 0]) as i32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetObjectA(object: u64, size: i32, buffer: u64) -> i32 {
+pub extern "system" fn GetObjectA(object: SPtr, size: i32, buffer: Ptr) -> i32 {
+    let object = nt_types::wide_s(object);
+    let buffer = nt_types::wide(buffer);
     call(op::GDI_OBJECT, &[object, size.max(0) as u64, buffer, 1]) as i32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn GetDeviceCaps(hdc: u64, index: i32) -> i32 {
+pub extern "system" fn GetDeviceCaps(hdc: SPtr, index: i32) -> i32 {
+    let hdc = nt_types::wide_s(hdc);
     call(op::GDI_CAPS, &[hdc, s(index)]) as i32
 }
 
 // ------------------------------------------------------------ drawing
 
 #[unsafe(no_mangle)]
-pub extern "system" fn PatBlt(hdc: u64, x: i32, y: i32, w: i32, h: i32, rop: u32) -> u32 {
+pub extern "system" fn PatBlt(hdc: SPtr, x: i32, y: i32, w: i32, h: i32, rop: u32) -> u32 {
+    let hdc = nt_types::wide_s(hdc);
     call(op::GDI_PATBLT, &[hdc, s(x), s(y), s(w), s(h), u64::from(rop)]) as u32
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn BitBlt(dst: u64, x: i32, y: i32, w: i32, h: i32, src: u64, sx: i32, sy: i32, rop: u32) -> u32 {
+pub extern "system" fn BitBlt(dst: SPtr, x: i32, y: i32, w: i32, h: i32, src: SPtr, sx: i32, sy: i32, rop: u32) -> u32 {
+    let dst = nt_types::wide_s(dst);
+    let src = nt_types::wide_s(src);
     call(op::GDI_BLT, &[dst, s(x), s(y), s(w), s(h), src, s(sx), s(sy), 0, 0, u64::from(rop), 0]) as u32
 }
 
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn StretchBlt(
-    dst: u64,
+    dst: SPtr,
     x: i32,
     y: i32,
     w: i32,
     h: i32,
-    src: u64,
+    src: SPtr,
     sx: i32,
     sy: i32,
     sw: i32,
     sh: i32,
     rop: u32,
 ) -> u32 {
+    let dst = nt_types::wide_s(dst);
+    let src = nt_types::wide_s(src);
     call(op::GDI_BLT, &[dst, s(x), s(y), s(w), s(h), src, s(sx), s(sy), s(sw), s(sh), u64::from(rop), 1]) as u32
 }
 
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn SetDIBitsToDevice(
-    hdc: u64,
+    hdc: SPtr,
     x: i32,
     y: i32,
     w: u32,
@@ -344,10 +368,13 @@ pub extern "system" fn SetDIBitsToDevice(
     ys: i32,
     start: u32,
     lines: u32,
-    bits: u64,
-    info: u64,
+    bits: Ptr,
+    info: Ptr,
     usage: u32,
 ) -> i32 {
+    let hdc = nt_types::wide_s(hdc);
+    let bits = nt_types::wide(bits);
+    let info = nt_types::wide(info);
     touch(info);
     let args = [
         hdc,
@@ -369,7 +396,7 @@ pub extern "system" fn SetDIBitsToDevice(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn StretchDIBits(
-    hdc: u64,
+    hdc: SPtr,
     x: i32,
     y: i32,
     w: i32,
@@ -378,11 +405,14 @@ pub extern "system" fn StretchDIBits(
     ys: i32,
     ws: i32,
     hs: i32,
-    bits: u64,
-    info: u64,
+    bits: Ptr,
+    info: Ptr,
     usage: u32,
     rop: u32,
 ) -> i32 {
+    let hdc = nt_types::wide_s(hdc);
+    let bits = nt_types::wide(bits);
+    let info = nt_types::wide(info);
     touch(info);
     let mut args = op::StretchDibits {
         hdc,
@@ -404,14 +434,18 @@ pub extern "system" fn StretchDIBits(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn GetDIBits(
-    hdc: u64,
-    bitmap: u64,
+    hdc: SPtr,
+    bitmap: SPtr,
     start: u32,
     lines: u32,
-    bits: u64,
-    info: u64,
+    bits: Ptr,
+    info: Ptr,
     usage: u32,
 ) -> i32 {
+    let hdc = nt_types::wide_s(hdc);
+    let bitmap = nt_types::wide_s(bitmap);
+    let bits = nt_types::wide(bits);
+    let info = nt_types::wide(info);
     touch(info);
     call(op::GDI_GET_DIBITS, &[hdc, bitmap, u64::from(start), u64::from(lines), bits, info, u64::from(usage)]) as i32
 }
