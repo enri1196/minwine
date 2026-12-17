@@ -5542,8 +5542,9 @@ not served`, `dsound: writing the primary buffer is not served`,
   - The command runs on the calling thread's host gate stack, 8 MiB
     above a 1 MiB guard region (D761): the driver may compile pipelines
     with LLVM there.
-- **The guest DLL** `vulkan-1.dll` (image base `0x3FF8_2B00_0000`, no
-  imports) is `guest-dlls/vulkan-1`. Each command is a thunk generated
+- **The guest DLL** `vulkan-1.dll` (image base `0x3FF8_2B00_0000`; it
+  imports from ntdll and kernelbase only, for the shader cache folder per
+  GPU of D948) is `guest-dlls/vulkan-1`. Each command is a thunk generated
   into `src/thunks.rs` (`extern "system"`, one typed parameter per
   argument): it fills a block on its stack and makes the call. It
   exports the core commands of Vulkan 1.0 to 1.4 and those of
@@ -5553,6 +5554,14 @@ not served`, `dsound: writing the primary buffer is not served`,
   `vkGetDeviceProcAddr` ask the host, which answers a command's index
   plus 1 or 0; the DLL returns that command's thunk (the exported
   function for an exported name) or NULL.
+- **`vkCreateDevice`** (D948) is the generated thunk wrapped by `lib.rs`:
+  after a device is created, a set `VKD3D_SHADER_CACHE_PATH` is pointed
+  at `<base>\<vendor>-<device>` (the GPU's Vulkan ids in lowercase hex, at
+  least 4 digits each), a folder created if needed, so vkd3d-proton keeps
+  one cache file per GPU. `<base>` is the value found before the first
+  device, or one the program set since; the value set is `<base>`
+  itself when the folder cannot be made or the path would pass 259
+  characters. An unset or empty variable stays as it is.
 - **The host's rules** are the `vulkan` crate's `engine`, over
   `sys::vulkan`:
   - the procedure addresses: with a NULL instance, the five global

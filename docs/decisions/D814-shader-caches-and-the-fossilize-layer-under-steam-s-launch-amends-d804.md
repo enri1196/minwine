@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-11
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D948
 - **Superseded by:** —
 
 **Decision.** When Steam launches a game through the tool (D813), the

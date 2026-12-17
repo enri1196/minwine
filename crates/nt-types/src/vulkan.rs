@@ -9,6 +9,7 @@
 
 #[rustfmt::skip]
 mod table;
+pub mod shader_cache;
 
 pub use table::{BY_NAME, COMMANDS, EXTENSIONS, HEADER_VERSION, REGISTRY, STRUCTURES};
 

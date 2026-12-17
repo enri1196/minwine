@@ -55,7 +55,6 @@ pub extern "system" fn vkGetPhysicalDeviceImageFormatProperties(a0: u64, a1: u32
     call(10, &[a0, u64::from(a1), u64::from(a2), u64::from(a3), u64::from(a4), u64::from(a5), a6]) as u32 as i32
 }
 
-#[unsafe(no_mangle)]
 pub extern "system" fn vkCreateDevice(a0: u64, a1: u64, a2: u64, a3: u64) -> i32 {
     call(11, &[a0, a1, a2, a3]) as u32 as i32
 }
@@ -5772,7 +5771,7 @@ pub fn thunk(index: u16) -> usize {
         8 => vkGetPhysicalDeviceFeatures as *const () as usize,
         9 => vkGetPhysicalDeviceFormatProperties as *const () as usize,
         10 => vkGetPhysicalDeviceImageFormatProperties as *const () as usize,
-        11 => vkCreateDevice as *const () as usize,
+        11 => crate::vkCreateDevice as *const () as usize,
         12 => vkDestroyDevice as *const () as usize,
         13 => vkEnumerateInstanceVersion as *const () as usize,
         14 => vkEnumerateInstanceLayerProperties as *const () as usize,

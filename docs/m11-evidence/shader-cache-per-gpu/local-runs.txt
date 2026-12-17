@@ -1,0 +1,103 @@
+D948: vkd3d-proton 3.2's shader cache, one folder per GPU. Local runs, 2026-12-17.
+Host: AMD Radeon RX 9070 XT (RADV GFX1201, 1002:7550) + AMD Radeon 610M iGPU
+(RADV RAPHAEL_MENDOCINO, 1002:13c0), COSMIC Wayland. <wt> is the worktree root.
+
+Program: cache_gpus.c (this folder), built with
+  x86_64-w64-mingw32-clang -O1 -I tests/guest-progs cache_gpus.c -o cache_gpus.exe -luuid
+It creates a D3D12 device with one graphics pipeline on adapter 0, adapter 1,
+then adapter 0 again (Clair Obscur's NVIDIA, iGPU, NVIDIA order), and prints
+VKD3D_SHADER_CACHE_PATH as the guest sees it after each creation.
+
+Command (each run; 'before' is vulkan-1.dll of master 8361865b, 'after' this change):
+  timeout 180 target/debug/minwine run --console=none --prefix target/d948/<k>/prefix \
+    --system32 target/d948/<k>/system32 --env VKD3D_SHADER_CACHE_PATH=Z:\...\target\d948\<k>\cache \
+    --env VKD3D_DEBUG=info --env VKD3D_LOG_FILE=Z:\...\target\d948\<k>\vkd3d-<n>.log target/d948/cache_gpus.exe
+All four runs exited 0.
+
+== before, run 1: program output
+adapter 0: "AMD Radeon RX 9070 XT (RADV GFX1201)" 1002:7550 device S_OK; VKD3D_SHADER_CACHE_PATH=<wt>\target\d948\before\cache
+adapter 0: pipeline S_OK
+adapter 1: "AMD Ryzen 7 9800X3D 8-Core Processor (RADV RAPHAEL_MENDOCINO)" 1002:13c0 device S_OK; VKD3D_SHADER_CACHE_PATH=<wt>\target\d948\before\cache
+adapter 1: pipeline S_OK
+adapter 0: "AMD Radeon RX 9070 XT (RADV GFX1201)" 1002:7550 device S_OK; VKD3D_SHADER_CACHE_PATH=<wt>\target\d948\before\cache
+adapter 0: pipeline S_OK
+done
+== before, run 1: vkd3d-proton's disk cache lines (VKD3D_LOG_FILE)
+000c:info:vkd3d_pipeline_library_init_disk_cache: Remapping VKD3D_SHADER_CACHE to: <wt>\target\d948\before\cache\vkd3d-proton.cache_gpus.exe.cache.
+0014:info:vkd3d_pipeline_library_disk_cache_merge: No write cache exists. No need to merge any disk caches.
+0014:info:vkd3d_pipeline_library_disk_cache_initial_setup: Failed to map read-only cache: <wt>\target\d948\before\cache\vkd3d-proton.cache_gpus.exe.cache.
+000c:info:vkd3d_pipeline_library_init_disk_cache: Remapping VKD3D_SHADER_CACHE to: <wt>\target\d948\before\cache\vkd3d-proton.cache_gpus.exe.cache.
+001c:info:vkd3d_pipeline_library_disk_cache_merge: Promoting write cache to read cache. No need to merge any disk caches.
+001c:info:vkd3d_pipeline_library_disk_cache_initial_setup: Cannot load existing on-disk cache due to driver version mismatch.
+000c:info:vkd3d_pipeline_library_init_disk_cache: Remapping VKD3D_SHADER_CACHE to: <wt>\target\d948\before\cache\vkd3d-proton.cache_gpus.exe.cache.
+0024:info:vkd3d_pipeline_library_disk_cache_merge: Write cache is invalid (hr #887e0001), nuking it.
+
+== before, run 2: program output
+adapter 0: "AMD Radeon RX 9070 XT (RADV GFX1201)" 1002:7550 device S_OK; VKD3D_SHADER_CACHE_PATH=<wt>\target\d948\before\cache
+adapter 0: pipeline S_OK
+adapter 1: "AMD Ryzen 7 9800X3D 8-Core Processor (RADV RAPHAEL_MENDOCINO)" 1002:13c0 device S_OK; VKD3D_SHADER_CACHE_PATH=<wt>\target\d948\before\cache
+adapter 1: pipeline S_OK
+adapter 0: "AMD Radeon RX 9070 XT (RADV GFX1201)" 1002:7550 device S_OK; VKD3D_SHADER_CACHE_PATH=<wt>\target\d948\before\cache
+adapter 0: pipeline S_OK
+done
+== before, run 2: vkd3d-proton's disk cache lines (VKD3D_LOG_FILE)
+002c:info:vkd3d_pipeline_library_init_disk_cache: Remapping VKD3D_SHADER_CACHE to: <wt>\target\d948\before\cache\vkd3d-proton.cache_gpus.exe.cache.
+0034:info:vkd3d_pipeline_library_disk_cache_merge: Merging disk caches.
+002c:info:vkd3d_pipeline_library_init_disk_cache: Remapping VKD3D_SHADER_CACHE to: <wt>\target\d948\before\cache\vkd3d-proton.cache_gpus.exe.cache.
+003c:info:vkd3d_pipeline_library_disk_cache_merge: Write cache is invalid (hr #887e0001), nuking it.
+003c:info:vkd3d_pipeline_library_disk_cache_initial_setup: Cannot load existing on-disk cache due to driver version mismatch.
+002c:info:vkd3d_pipeline_library_init_disk_cache: Remapping VKD3D_SHADER_CACHE to: <wt>\target\d948\before\cache\vkd3d-proton.cache_gpus.exe.cache.
+0044:info:vkd3d_pipeline_library_disk_cache_merge: Write cache is invalid (hr #887e0001), nuking it.
+
+== before: cache folder after run 2 (path, bytes)
+vkd3d-proton.cache_gpus.exe.cache 344
+vkd3d-proton.cache_gpus.exe.cache.write 344
+
+== after, run 1: program output
+adapter 0: "AMD Radeon RX 9070 XT (RADV GFX1201)" 1002:7550 device S_OK; VKD3D_SHADER_CACHE_PATH=<wt>\target\d948\after\cache\1002-7550
+adapter 0: pipeline S_OK
+adapter 1: "AMD Ryzen 7 9800X3D 8-Core Processor (RADV RAPHAEL_MENDOCINO)" 1002:13c0 device S_OK; VKD3D_SHADER_CACHE_PATH=<wt>\target\d948\after\cache\1002-13c0
+adapter 1: pipeline S_OK
+adapter 0: "AMD Radeon RX 9070 XT (RADV GFX1201)" 1002:7550 device S_OK; VKD3D_SHADER_CACHE_PATH=<wt>\target\d948\after\cache\1002-7550
+adapter 0: pipeline S_OK
+done
+== after, run 1: vkd3d-proton's disk cache lines (VKD3D_LOG_FILE)
+000c:info:vkd3d_pipeline_library_init_disk_cache: Remapping VKD3D_SHADER_CACHE to: <wt>\target\d948\after\cache\1002-7550\vkd3d-proton.cache_gpus.exe.cache.
+0014:info:vkd3d_pipeline_library_disk_cache_merge: No write cache exists. No need to merge any disk caches.
+0014:info:vkd3d_pipeline_library_disk_cache_initial_setup: Failed to map read-only cache: <wt>\target\d948\after\cache\1002-7550\vkd3d-proton.cache_gpus.exe.cache.
+000c:info:vkd3d_pipeline_library_init_disk_cache: Remapping VKD3D_SHADER_CACHE to: <wt>\target\d948\after\cache\1002-13c0\vkd3d-proton.cache_gpus.exe.cache.
+001c:info:vkd3d_pipeline_library_disk_cache_merge: No write cache exists. No need to merge any disk caches.
+001c:info:vkd3d_pipeline_library_disk_cache_initial_setup: Failed to map read-only cache: <wt>\target\d948\after\cache\1002-13c0\vkd3d-proton.cache_gpus.exe.cache.
+000c:info:vkd3d_pipeline_library_init_disk_cache: Remapping VKD3D_SHADER_CACHE to: <wt>\target\d948\after\cache\1002-7550\vkd3d-proton.cache_gpus.exe.cache.
+0024:info:vkd3d_pipeline_library_disk_cache_merge: Promoting write cache to read cache. No need to merge any disk caches.
+
+== after, run 2: program output
+adapter 0: "AMD Radeon RX 9070 XT (RADV GFX1201)" 1002:7550 device S_OK; VKD3D_SHADER_CACHE_PATH=<wt>\target\d948\after\cache\1002-7550
+adapter 0: pipeline S_OK
+adapter 1: "AMD Ryzen 7 9800X3D 8-Core Processor (RADV RAPHAEL_MENDOCINO)" 1002:13c0 device S_OK; VKD3D_SHADER_CACHE_PATH=<wt>\target\d948\after\cache\1002-13c0
+adapter 1: pipeline S_OK
+adapter 0: "AMD Radeon RX 9070 XT (RADV GFX1201)" 1002:7550 device S_OK; VKD3D_SHADER_CACHE_PATH=<wt>\target\d948\after\cache\1002-7550
+adapter 0: pipeline S_OK
+done
+== after, run 2: vkd3d-proton's disk cache lines (VKD3D_LOG_FILE)
+002c:info:vkd3d_pipeline_library_init_disk_cache: Remapping VKD3D_SHADER_CACHE to: <wt>\target\d948\after\cache\1002-7550\vkd3d-proton.cache_gpus.exe.cache.
+0034:info:vkd3d_pipeline_library_disk_cache_merge: Merging disk caches.
+002c:info:vkd3d_pipeline_library_init_disk_cache: Remapping VKD3D_SHADER_CACHE to: <wt>\target\d948\after\cache\1002-13c0\vkd3d-proton.cache_gpus.exe.cache.
+003c:info:vkd3d_pipeline_library_disk_cache_merge: Promoting write cache to read cache. No need to merge any disk caches.
+002c:info:vkd3d_pipeline_library_init_disk_cache: Remapping VKD3D_SHADER_CACHE to: <wt>\target\d948\after\cache\1002-7550\vkd3d-proton.cache_gpus.exe.cache.
+0044:info:vkd3d_pipeline_library_disk_cache_merge: Merging disk caches.
+
+== after: cache folder after run 2 (path, bytes)
+1002-13c0/vkd3d-proton.cache_gpus.exe.cache 344
+1002-13c0/vkd3d-proton.cache_gpus.exe.cache.write 344
+1002-7550/vkd3d-proton.cache_gpus.exe.cache 344
+1002-7550/vkd3d-proton.cache_gpus.exe.cache.write 344
+
+== after, a host path (VKD3D_SHADER_CACHE_PATH=<wt>/target/d948/after/unixcache): output
+adapter 0 ... VKD3D_SHADER_CACHE_PATH=<d948>/after/unixcache/1002-7550
+adapter 1 ... VKD3D_SHADER_CACHE_PATH=<d948>/after/unixcache/1002-13c0
+adapter 0 ... VKD3D_SHADER_CACHE_PATH=<d948>/after/unixcache/1002-7550
+folders 1002-7550/ and 1002-13c0/ created under it (through Z:).
+
+== after, the variable unset: it stays unset for all three devices; vkd3d-proton
+wrote its default vkd3d-proton.cache in the working directory, no folder was made.

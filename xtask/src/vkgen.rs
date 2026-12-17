@@ -25,6 +25,11 @@ const PIN_SHA256: &str = "55ec60950cfb18c3575dcf5fd52741b2bb70eb1e466408f803a910
 const EXPORTED_EXTENSIONS: [&str; 5] =
     ["VK_KHR_surface", "VK_KHR_swapchain", "VK_KHR_display", "VK_KHR_display_swapchain", "VK_KHR_win32_surface"];
 
+/// The commands `vulkan-1.dll`'s `lib.rs` wraps: their generated thunk is
+/// neither exported nor in the table, the wrapper of the same name in
+/// `lib.rs` is, and it calls the thunk (`vkCreateDevice`, D948).
+const WRAPPED: [&str; 1] = ["vkCreateDevice"];
+
 pub fn run(root: &Path, args: &[String]) -> Result<()> {
     let (input, check) = match args {
         [input] if !input.starts_with('-') => (input, false),
@@ -868,7 +873,8 @@ fn render_thunks(r: &Registry, order: &[&str]) -> String {
             "U32" => (" -> u32", " as u32"),
             _ => (" -> u64", ""),
         };
-        if r.exported(name) {
+        let wrapped = WRAPPED.contains(name);
+        if r.exported(name) && !wrapped {
             let _ = writeln!(s, "#[unsafe(no_mangle)]");
         }
         let slow = format!("call({index}, &[{}]){conv}", args.join(", "));
@@ -897,7 +903,8 @@ fn render_thunks(r: &Registry, order: &[&str]) -> String {
             format!("    {slow}")
         };
         let _ = writeln!(s, "pub extern \"system\" fn {name}({}){ret} {{\n{body}\n}}\n", params.join(", "));
-        let _ = writeln!(table, "        {index} => {name} as *const () as usize,");
+        let owner = if wrapped { "crate::" } else { "" };
+        let _ = writeln!(table, "        {index} => {owner}{name} as *const () as usize,");
     }
     let _ = writeln!(
         s,
@@ -1120,5 +1127,47 @@ mod tests {
             t.contains("pub extern \"system\" fn vkGetPhysicalThing(a0: u64, a1: u64) {\n    call(2, &[a0, a1]);\n}"),
             "{t}"
         );
+    }
+
+    /// D948: a wrapped command's thunk is neither exported nor in the
+    /// table; `lib.rs`'s wrapper of the same name is.
+    #[test]
+    fn a_wrapped_command_leaves_its_export_to_lib_rs() {
+        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<registry>
+  <types>
+    <type category="handle"><type>VK_DEFINE_HANDLE</type>(<name>VkPhysicalDevice</name>)</type>
+    <type category="handle"><type>VK_DEFINE_HANDLE</type>(<name>VkDevice</name>)</type>
+  </types>
+  <commands>
+    <command><proto><type>VkResult</type> <name>vkCreateDevice</name></proto>
+      <param><type>VkPhysicalDevice</type> <name>physicalDevice</name></param>
+      <param>const <type>VkDeviceCreateInfo</type>* <name>pCreateInfo</name></param>
+      <param>const <type>VkAllocationCallbacks</type>* <name>pAllocator</name></param>
+      <param><type>VkDevice</type>* <name>pDevice</name></param></command>
+    <command><proto><type>void</type> <name>vkDestroyDevice</name></proto>
+      <param><type>VkDevice</type> <name>device</name></param>
+      <param>const <type>VkAllocationCallbacks</type>* <name>pAllocator</name></param></command>
+  </commands>
+  <feature api="vulkan" name="VK_VERSION_1_0" number="1.0">
+    <require><command name="vkCreateDevice"/><command name="vkDestroyDevice"/></require>
+  </feature>
+  <extensions/>
+</registry>"#;
+        let r = Registry::parse(xml).unwrap();
+        assert!(r.exported("vkCreateDevice"));
+        let t = render_thunks(&r, &r.order.iter().map(String::as_str).collect::<Vec<_>>());
+        assert!(
+            t.contains(
+                "\npub extern \"system\" fn vkCreateDevice(a0: u64, a1: u64, a2: u64, a3: u64) -> i32 {\n    \
+                 call(0, &[a0, a1, a2, a3]) as u32 as i32\n}"
+            ),
+            "{t}"
+        );
+        assert!(!t.contains("#[unsafe(no_mangle)]\npub extern \"system\" fn vkCreateDevice"), "{t}");
+        assert!(t.contains("        0 => crate::vkCreateDevice as *const () as usize,"), "{t}");
+        assert!(t.contains("#[unsafe(no_mangle)]\npub extern \"system\" fn vkDestroyDevice"), "{t}");
+        assert!(t.contains("        1 => vkDestroyDevice as *const () as usize,"), "{t}");
+        assert!(render_def(&r, &r.order.iter().map(String::as_str).collect::<Vec<_>>()).contains("\nvkCreateDevice\n"));
     }
 }

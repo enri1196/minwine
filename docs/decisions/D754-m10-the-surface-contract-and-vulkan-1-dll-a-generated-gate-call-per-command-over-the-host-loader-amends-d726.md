@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-08
 - **Milestone:** M10
-- **Amended by:** D761, D763, D825, D827, D830, D938
+- **Amended by:** D761, D763, D825, D827, D830, D938, D948
 - **Superseded by:** —
 
 **Decision.** M10 starts with the surface contract D726 item 2 moved

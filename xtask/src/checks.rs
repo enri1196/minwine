@@ -796,7 +796,8 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 71] = [
         &["ntdll.dll", "kernelbase.dll", "user32.dll", "gdi32.dll", "combase.dll", "shell32.dll", "winspool.drv"],
     ),
     ("winspool.drv", 0x3ff8_2a00_0000, &[]),
-    ("vulkan-1.dll", 0x3ff8_2b00_0000, &[]),
+    // D948: the shader cache folder per GPU (environment, a directory).
+    ("vulkan-1.dll", 0x3ff8_2b00_0000, &["ntdll.dll", "kernelbase.dll"]),
     ("setupapi.dll", 0x3ff8_2c00_0000, &["ntdll.dll"]),
     ("hid.dll", 0x3ff8_2d00_0000, &["ntdll.dll"]),
     ("xinput9_1_0.dll", 0x3ff8_2e00_0000, &["xinput1_4.dll"]),

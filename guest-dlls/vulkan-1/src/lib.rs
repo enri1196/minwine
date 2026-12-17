@@ -16,10 +16,15 @@
 //! A command of a queue or a command buffer calls the host's function
 //! directly when the host has published it (D827, [`ptr`]): no gate, no
 //! block, no lookup in the host.
+//!
+//! [`vkCreateDevice`] is the generated thunk, then vkd3d-proton's shader
+//! cache folder of the device's GPU (D948, [`cache`]).
 
 #![no_std]
 #![allow(non_snake_case)]
 
+mod cache;
+mod imports;
 mod ptr;
 #[rustfmt::skip]
 mod thunks;
@@ -82,4 +87,16 @@ pub extern "system" fn vkGetInstanceProcAddr(instance: u64, name: u64) -> u64 {
 #[unsafe(no_mangle)]
 pub extern "system" fn vkGetDeviceProcAddr(device: u64, name: u64) -> u64 {
     thunk_of(call(index("vkGetDeviceProcAddr"), &[device, name]))
+}
+
+/// `vkCreateDevice(physicalDevice, pCreateInfo, pAllocator, pDevice)`: a
+/// created device's GPU gets its own vkd3d-proton shader cache folder
+/// (D948).
+#[unsafe(no_mangle)]
+pub extern "system" fn vkCreateDevice(physical: u64, info: u64, allocator: u64, device: u64) -> i32 {
+    let r = thunks::vkCreateDevice(physical, info, allocator, device);
+    if r == result::SUCCESS {
+        cache::device_created(physical);
+    }
+    r
 }
