@@ -8,7 +8,7 @@
 
 use guest_common::ptr::{GuestPtr, write_u32, write_u64};
 
-use crate::imports::{self as k, LocalBlock};
+use crate::imports::{self as k, HeapBlock, LocalBlock};
 
 const TRUE: u32 = 1;
 const FALSE: u32 = 0;
@@ -94,13 +94,125 @@ pub extern "system" fn ConvertStringSecurityDescriptorToSecurityDescriptorA(
     convert(&|i| u16::from(bytes.add(i).read()), len, revision, out, size)
 }
 
+/// `BOOL ConvertSecurityDescriptorToStringSecurityDescriptorW(
+/// PSECURITY_DESCRIPTOR SecurityDescriptor, DWORD RequestedStringSDRevision,
+/// SECURITY_INFORMATION SecurityInformation, LPWSTR *StringSecurityDescriptor,
+/// PULONG StringSecurityDescriptorLen)` (Learn; D951): the string of the
+/// parts asked for (`rtl::sddl::format`, the rules native run 50122810967
+/// showed) in `LocalAlloc` memory. Observed: a revision other than 1 is
+/// `ERROR_UNKNOWN_REVISION`; no part asked for gives an empty string.
+/// Inferred: a NULL descriptor or out pointer is `ERROR_INVALID_PARAMETER`;
+/// an absolute descriptor is read through its pointers.
+#[unsafe(no_mangle)]
+pub extern "system" fn ConvertSecurityDescriptorToStringSecurityDescriptorW(
+    sd: u64,
+    revision: u32,
+    info: u32,
+    out: u64,
+    len_out: u64,
+) -> u32 {
+    if sd == 0 || out == 0 {
+        return fail(ERROR_INVALID_PARAMETER);
+    }
+    if revision != SDDL_REVISION_1 {
+        return fail(ERROR_UNKNOWN_REVISION);
+    }
+    let Some(copy) = relative_copy(sd) else { return fail(ERROR_NOT_ENOUGH_MEMORY) };
+    let bytes = guest_common::ptr::bytes(copy.addr(), copy.size());
+    let domain = crate::account::machine_domain();
+    let domain = domain.as_ref().map(|d| &d.0[..d.1]);
+    let mut units = 0usize;
+    let reported = match rtl::sddl::format(bytes, info, domain, &mut |_| units += 1) {
+        Ok(n) => n,
+        Err(e) => return fail(e.win32()),
+    };
+    let Some(block) = LocalBlock::new(2 * (units as u64 + 1)) else { return fail(ERROR_NOT_ENOUGH_MEMORY) };
+    let dst = GuestPtr::<u16>::new(block.addr());
+    let mut at = 0;
+    let _ = rtl::sddl::format(bytes, info, domain, &mut |u| {
+        dst.add(at).write(u);
+        at += 1;
+    });
+    dst.add(at).write(0);
+    write_u64(out, block.into_raw());
+    if len_out != 0 {
+        write_u32(len_out, reported as u32);
+    }
+    TRUE
+}
+
+/// A self-relative copy of descriptor `sd` (self-relative or absolute) in a
+/// process-heap block: the header, then the owner, group, SACL and DACL.
+fn relative_copy(sd: u64) -> Option<RelCopy> {
+    let head = GuestPtr::<SecurityDescriptorRelative>::new(sd).read();
+    let control = head.control;
+    let parts = if control & secdesc::SE_SELF_RELATIVE != 0 {
+        let at = |o: u32| if o == 0 { 0 } else { sd + u64::from(o) };
+        [at(head.owner), at(head.group), at(head.sacl), at(head.dacl)]
+    } else {
+        let abs = GuestPtr::<SecurityDescriptor>::new(sd).read();
+        [abs.owner, abs.group, abs.sacl, abs.dacl]
+    };
+    let sid_len = |p: u64| if p == 0 { 0 } else { sid::length(GuestPtr::<u8>::new(p).add(1).read().min(15)) };
+    let acl_len = |p: u64| {
+        if p == 0 {
+            0
+        } else {
+            AclHeader::read_from(guest_common::ptr::bytes(p, AclHeader::SIZE)).map_or(0, |h| usize::from(h.acl_size))
+        }
+    };
+    let lens = [sid_len(parts[0]), sid_len(parts[1]), acl_len(parts[2]), acl_len(parts[3])];
+    const HEADER: usize = 20;
+    let size = HEADER + lens.iter().sum::<usize>();
+    let block = HeapBlock::new(size as u64)?;
+    let dst = GuestPtr::<u8>::new(block.addr());
+    let mut offsets = [0u32; 4];
+    let mut at = HEADER;
+    for i in 0..4 {
+        if parts[i] == 0 {
+            continue;
+        }
+        offsets[i] = at as u32;
+        guest_common::ptr::copy(block.addr() + at as u64, parts[i], lens[i] as u64);
+        at += lens[i];
+    }
+    dst.write(head.revision);
+    dst.add(1).write(0);
+    let control = control | secdesc::SE_SELF_RELATIVE;
+    for (i, b) in control.to_le_bytes().into_iter().enumerate() {
+        dst.add(2 + i).write(b);
+    }
+    // `SECURITY_DESCRIPTOR_RELATIVE`: owner, group, SACL, DACL offsets.
+    for (i, o) in offsets.into_iter().enumerate() {
+        for (j, b) in o.to_le_bytes().into_iter().enumerate() {
+            dst.add(4 + 4 * i + j).write(b);
+        }
+    }
+    Some(RelCopy { block, size })
+}
+
+struct RelCopy {
+    block: HeapBlock,
+    size: usize,
+}
+
+impl RelCopy {
+    fn addr(&self) -> u64 {
+        self.block.addr()
+    }
+
+    fn size(&self) -> usize {
+        self.size
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Trustees, explicit access entries and BuildSecurityDescriptor (D794): what
 // the crash client does with the descriptor above. It grants GENERIC_ALL to
 // CURRENT_USER, the token's user, which is the prefix's own user SID
 // (`S-1-5-21-a-b-c-1001`, the registry store's).
 
-use nt_types::abi::{ExplicitAccess, SecurityDescriptor, SecurityDescriptorRelative, Trustee};
+use nt_types::abi::{Acl as AclHeader, ExplicitAccess, Plain, SecurityDescriptor, SecurityDescriptorRelative, Trustee};
 use rtl::secdesc::{self, Entry, Sid};
 use rtl::sid;
 

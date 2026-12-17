@@ -1433,6 +1433,18 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   system property in every session. Native run 49816191734 settled what
   Learn does not say, and run 49822832112 passes all 52 checks of case
   `m11_msi_custom_action`, which checks the same under minwine.
+- `icacls.exe` (M11, D951): minwine's own, in System32 (`guest-dlls/icacls`,
+  its logic in `crates/acl-text`): the display, `/grant[:r]`, `/deny`,
+  `/remove[:g|:d]`, `/inheritance:e|d|r`, `/setintegritylevel`, `/setowner`,
+  `/findsid`, `/verify`, `/reset`, `/save`, `/restore` with `/substitute`,
+  wildcards, `/t`, `/c`, `/q`, with the texts and exit codes of native run
+  50122810967. advapi32 adds `LookupAccountSidW`, `LookupAccountNameW`,
+  `ConvertSidToStringSidW`, `ConvertStringSidToSidW` and
+  `ConvertSecurityDescriptorToStringSecurityDescriptorW`; files keep a
+  mandatory label (`LABEL_SECURITY_INFORMATION`). The PlayStation PC SDK
+  runtime's `SetWritePermissions` returns 0. Self-checking case `m11_icacls`;
+  `cargo test -p acl-text` replays 271 of the run's cases. `/l` does nothing;
+  children with their own descriptor are not updated (D844).
 - `GetFileVersionInfo*` of a bare file name (M11, D902) searches as
   LoadLibrary does: the application directory, System32, the Windows
   directory, the current directory, then `PATH` (the application directory

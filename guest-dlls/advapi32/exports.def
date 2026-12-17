@@ -15,6 +15,13 @@ SystemFunction036
 ; Windows.
 ConvertStringSecurityDescriptorToSecurityDescriptorA
 ConvertStringSecurityDescriptorToSecurityDescriptorW
+; D951: descriptors to strings (src/security.rs), account names and SID
+; strings (src/account.rs), for icacls.exe.
+ConvertSecurityDescriptorToStringSecurityDescriptorW
+ConvertSidToStringSidW
+ConvertStringSidToSidW
+LookupAccountNameW
+LookupAccountSidW
 ; D794: trustees, explicit access entries and BuildSecurityDescriptor
 ; (src/security.rs), CURRENT_USER the prefix's user SID.
 BuildExplicitAccessWithNameA

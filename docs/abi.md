@@ -3672,6 +3672,27 @@ information calls, which msi.dll now also imports.
   `ERROR_CALL_NOT_IMPLEMENTED` for `/a`, `/j`, `/p`, `/f`, `/update`, `/y`
   and `/z`.
 
+## M11 icacls.exe, account names, SID and descriptor strings, file labels (D951)
+
+No NT call is added.
+
+- **`icacls.exe`** (`guest-dlls/icacls`, image base `0x1_4000_0000`, beside
+  the DLLs in System32) imports kernelbase and advapi32. Its command line,
+  notation, edits and texts are `crates/acl-text`'s; it reads and sets
+  descriptors with `GetNamedSecurityInfoW` and `SetNamedSecurityInfoW`
+  (`SE_FILE_OBJECT`), writes OEM (code page 437) text to the standard
+  handles, and exits with icacls's codes (0, 87, 160, a Win32 error, -1).
+- **advapi32 exports** `LookupAccountSidW`, `LookupAccountNameW`,
+  `ConvertSidToStringSidW`, `ConvertStringSidToSidW` and
+  `ConvertSecurityDescriptorToStringSecurityDescriptorW` (strings and SIDs in
+  `LocalAlloc` memory). `SetNamedSecurityInfoW` and `SetSecurityInfo` pass
+  `pSacl` for `LABEL_SECURITY_INFORMATION`.
+- **`NtQuerySecurityObject` and `NtSetSecurityObject` on a file** take
+  `LABEL_SECURITY_INFORMATION` (0x10): read with `READ_CONTROL`, the SACL's
+  mandatory-label entries only; set with `WRITE_OWNER`, those entries
+  replaced and the SACL's `SE_SACL_AUTO_INHERITED` and `SE_SACL_PROTECTED`
+  taken from the new descriptor.
+
 ## M9 Winsock (D749)
 
 - **ws2_32.dll** (`guest-dlls/ws2_32`, base in the table above) imports

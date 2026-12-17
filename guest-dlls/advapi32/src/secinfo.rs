@@ -44,6 +44,13 @@ const GROUP: u32 = 0x2;
 const DACL: u32 = 0x4;
 const SACL: u32 = 0x8;
 const PROTECTED_DACL: u32 = 0x8000_0000;
+/// `LABEL_SECURITY_INFORMATION`, `PROTECTED_SACL_SECURITY_INFORMATION`.
+const LABEL: u32 = 0x10;
+const PROTECTED_SACL: u32 = 0x4000_0000;
+/// `SE_SACL_PRESENT`, `SE_SACL_AUTO_INHERITED`, `SE_SACL_PROTECTED`.
+const SE_SACL_PRESENT: u16 = 0x0010;
+const SE_SACL_AUTO_INHERITED: u16 = 0x0800;
+const SE_SACL_PROTECTED: u16 = 0x2000;
 const UNPROTECTED_DACL: u32 = 0x2000_0000;
 
 /// `READ_CONTROL`, `WRITE_DAC`, `WRITE_OWNER`.
@@ -492,7 +499,7 @@ struct Target {
 /// its explicit ones and `SE_DACL_AUTO_INHERITED` (Learn's
 /// `SetNamedSecurityInfoW` remarks); without a parent (a handle) the DACL
 /// is set as given (`limit security-handle-inherit`).
-fn set(t: &Target, info: u32, owner: u64, group: u64, dacl: u64) -> u32 {
+fn set(t: &Target, info: u32, owner: u64, group: u64, dacl: u64, sacl: u64) -> u32 {
     let (new_owner, new_group) = match (
         (info & OWNER != 0).then(|| sid_at(owner)).transpose(),
         (info & GROUP != 0).then(|| sid_at(group)).transpose(),
@@ -513,6 +520,11 @@ fn set(t: &Target, info: u32, owner: u64, group: u64, dacl: u64) -> u32 {
             || (info & UNPROTECTED_DACL == 0 && cur_control & secdesc::SE_DACL_PROTECTED != 0);
         if protected {
             control |= secdesc::SE_DACL_PROTECTED;
+            // A named object keeps its DACL marked auto-inherited (D951:
+            // run 50122810967 read `D:PAI` back after icacls protected one).
+            if t.parent.is_some() {
+                control |= secdesc::SE_DACL_AUTO_INHERITED;
+            }
         } else if let Some(p) = &t.parent {
             control |= secdesc::SE_DACL_AUTO_INHERITED;
             if dacl != 0 {
@@ -533,6 +545,12 @@ fn set(t: &Target, info: u32, owner: u64, group: u64, dacl: u64) -> u32 {
             control |= cur_control & secdesc::SE_DACL_AUTO_INHERITED;
         }
     }
+    // The mandatory label (D951): the SACL's label entries, auto-inherited
+    // unless protected (native run 50122810967 read `S:AI(ML;...)` back).
+    if info & LABEL != 0 {
+        control |= SE_SACL_PRESENT;
+        control |= if info & PROTECTED_SACL != 0 { SE_SACL_PROTECTED } else { SE_SACL_AUTO_INHERITED };
+    }
     let (mut o_sid, mut g_sid) = (new_owner, new_group);
     let mut sd = SecurityDescriptor {
         revision: 1,
@@ -540,6 +558,7 @@ fn set(t: &Target, info: u32, owner: u64, group: u64, dacl: u64) -> u32 {
         owner: o_sid.as_mut().map_or(0, |s| addr_of(&mut s.0)),
         group: g_sid.as_mut().map_or(0, |s| addr_of(&mut s.0)),
         dacl: if info & DACL != 0 { dacl_at } else { 0 },
+        sacl: if info & LABEL != 0 { sacl } else { 0 },
         ..Default::default()
     };
     match t.o.kind {
@@ -574,7 +593,7 @@ fn set_checks(info: u32, owner: u64, group: u64) -> Result<(), u32> {
 /// The access a set opens its object with.
 fn set_access(info: u32) -> u32 {
     let mut access = READ_CONTROL;
-    if info & (OWNER | GROUP) != 0 {
+    if info & (OWNER | GROUP | LABEL) != 0 {
         access |= WRITE_OWNER;
     }
     if info & DACL != 0 {
@@ -585,7 +604,7 @@ fn set_access(info: u32) -> u32 {
 
 /// `SetNamedSecurityInfoW`'s and `SetNamedSecurityInfoA`'s common part,
 /// `name` UTF-16.
-fn set_named(name: u64, ty: u32, info: u32, owner: u64, group: u64, dacl: u64) -> u32 {
+fn set_named(name: u64, ty: u32, info: u32, owner: u64, group: u64, dacl: u64, sacl: u64) -> u32 {
     if name == 0 {
         return ERROR_INVALID_PARAMETER;
     }
@@ -608,7 +627,7 @@ fn set_named(name: u64, ty: u32, info: u32, owner: u64, group: u64, dacl: u64) -
         }
         Kind::Key => Target { o, parent: key_parent(name, ty), container: true, mapping: &secdesc::KEY_MAPPING },
     };
-    set(&t, info, owner, group, dacl)
+    set(&t, info, owner, group, dacl, sacl)
 }
 
 /// `DWORD SetNamedSecurityInfoW(LPWSTR pObjectName, SE_OBJECT_TYPE
@@ -617,7 +636,8 @@ fn set_named(name: u64, ty: u32, info: u32, owner: u64, group: u64, dacl: u64) -
 /// with the file (D844: an xattr; a filesystem without user xattrs is
 /// `ERROR_NOT_SUPPORTED`) or the key. Existing children that have a
 /// descriptor of their own are not updated (`limit
-/// security-propagation`); the others inherit from it when read.
+/// security-propagation`); the others inherit from it when read. With
+/// `LABEL_SECURITY_INFORMATION` the SACL's label entries are set (D951).
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn SetNamedSecurityInfoW(
@@ -627,9 +647,9 @@ pub extern "system" fn SetNamedSecurityInfoW(
     owner: u64,
     group: u64,
     dacl: u64,
-    _sacl: u64,
+    sacl: u64,
 ) -> u32 {
-    set_named(name, ty, info, owner, group, dacl)
+    set_named(name, ty, info, owner, group, dacl, sacl)
 }
 
 /// `SetNamedSecurityInfoA`: as the W form, the name an ANSI string.
@@ -642,10 +662,10 @@ pub extern "system" fn SetNamedSecurityInfoA(
     owner: u64,
     group: u64,
     dacl: u64,
-    _sacl: u64,
+    sacl: u64,
 ) -> u32 {
     let Some(w) = crate::Wide::from_ansi(name) else { return ERROR_NOT_ENOUGH_MEMORY };
-    set_named(w.ptr(), ty, info, owner, group, dacl)
+    set_named(w.ptr(), ty, info, owner, group, dacl, sacl)
 }
 
 /// `DWORD SetSecurityInfo(HANDLE handle, SE_OBJECT_TYPE ObjectType,
@@ -661,7 +681,7 @@ pub extern "system" fn SetSecurityInfo(
     owner: u64,
     group: u64,
     dacl: u64,
-    _sacl: u64,
+    sacl: u64,
 ) -> u32 {
     let kind = match kind_of(ty, false) {
         Ok(k) => k,
@@ -672,7 +692,7 @@ pub extern "system" fn SetSecurityInfo(
     }
     let mapping = if kind == Kind::Key { &secdesc::KEY_MAPPING } else { &secdesc::FILE_MAPPING };
     let t = Target { o: Opened { kind, h: handle, close: false }, parent: None, container: true, mapping };
-    set(&t, info, owner, group, dacl)
+    set(&t, info, owner, group, dacl, sacl)
 }
 
 // ---------------------------------------------------------------------------

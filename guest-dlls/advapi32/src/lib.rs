@@ -16,12 +16,15 @@
 //! D880 adds the event log's writer (`eventlog.rs`), the service manager's
 //! client over an empty database (`services.rs`), `BuildTrusteeWithSidW`,
 //! and forwarders to kernelbase's absolute descriptor and ACL functions.
+//! D951 adds the account lookups and SID strings (`account.rs`) and
+//! `ConvertSecurityDescriptorToStringSecurityDescriptorW` (`security.rs`).
 //! advapi32's other families (the rest of security, the rest of services
 //! and the event log, the rest of cryptography) are not exported (D307).
 
 #![no_std]
 #![allow(non_snake_case)]
 
+mod account;
 mod eventlog;
 mod imports;
 mod secinfo;

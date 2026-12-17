@@ -66,6 +66,7 @@ pub mod profile;
 pub mod sddl;
 pub mod secdesc;
 pub mod sid;
+pub mod sidstr;
 pub mod stackwalk;
 pub mod time;
 pub mod uilang;

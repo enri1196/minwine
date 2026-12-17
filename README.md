@@ -134,6 +134,9 @@ run in the installing process (D930, D931); 32-bit ones, such as that
 package's dependency check, wait for WoW64. EXE custom actions run as child
 processes (D932). Deferred, rollback and commit custom actions run from the
 install script with their `CustomActionData` (D934, D935).
+minwine's own `icacls.exe` shows and edits files' ACLs with Windows' texts
+and exit codes, over new advapi32 account-name, SID-string and
+descriptor-string functions (D951).
 The
 Steam bridge carries Steam Cloud (ISteamRemoteStorage), lobbies, the
 server browser and the old peer-to-peer networking interface, which

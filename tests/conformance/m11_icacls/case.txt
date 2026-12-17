@@ -1,0 +1,13 @@
+# M11, D951, self-checking (tests/guest-progs/m11_icacls.c): minwine's
+# icacls.exe run as a child process (the PlayStation PC SDK's command, a
+# grant on a file and on a folder, a deny and its removal, an integrity
+# label, the usage and error texts) and the advapi32 account and SID
+# string functions it builds on. The expected texts, exit codes and DACLs
+# are native run 50122810967's (docs/m11-evidence/icacls/run-50122810967,
+# m11_icacls_probe on Windows Server 2025; D951). No golden: Wine's icacls
+# is not Windows'.
+exe = m11_icacls.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = no-display

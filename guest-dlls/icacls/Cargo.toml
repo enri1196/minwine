@@ -1,0 +1,26 @@
+[package]
+name = "icacls"
+description = "minwine's icacls.exe (M11, D951): shows and edits files' ACLs as Windows' icacls does, its logic in the acl-text crate, carried out through advapi32's security functions and kernelbase's file functions."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "icacls"
+path = "src/main.rs"
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+guest-common.workspace = true
+acl-text.workspace = true
+nt-types.workspace = true
+rtl.workspace = true
+
+[build-dependencies]
+guest-build.workspace = true
+
+[lints]
+workspace = true

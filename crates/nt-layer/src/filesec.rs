@@ -28,6 +28,7 @@ use sha2::{Digest, Sha256};
 
 use guest_mem::GuestPtr;
 use nt_abi::{NtReply, Output};
+use nt_types::abi::{AceHeader, Acl as AclHeader, Plain};
 use nt_types::{Handle, NtStatus};
 use rtl::secdesc::{self, Acl, Child};
 
@@ -40,6 +41,10 @@ const READ_CONTROL: u32 = 0x0002_0000;
 const WRITE_DAC: u32 = 0x0004_0000;
 const WRITE_OWNER: u32 = 0x0008_0000;
 const ACCESS_SYSTEM_SECURITY: u32 = 0x0100_0000;
+/// `LABEL_SECURITY_INFORMATION`: the SACL's mandatory label entries, read
+/// with `READ_CONTROL` and written with `WRITE_OWNER` (Learn's
+/// `SECURITY_INFORMATION`; D951).
+const LABEL: u32 = 0x10;
 /// `FILE_ALL_ACCESS`.
 const FILE_ALL: u32 = 0x001F_01FF;
 /// `OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE`.
@@ -242,14 +247,18 @@ pub(crate) fn query(
     needed: GuestPtr<u32>,
 ) -> Result<NtReply, NtStatus> {
     let mut want = 0;
-    if info & (security::OWNER | security::GROUP | security::DACL) != 0 {
+    if info & (security::OWNER | security::GROUP | security::DACL | LABEL) != 0 {
         want |= READ_CONTROL;
     }
     if info & security::SACL != 0 {
         want |= ACCESS_SYSTEM_SECURITY;
     }
     let f = file_with(b, h, want)?;
-    let sd = security::select(&effective(b, &f)?, info);
+    let current = effective(b, &f)?;
+    let mut sd = security::select(&current, info);
+    if info & LABEL != 0 && info & security::SACL == 0 {
+        sd = with_labels_of(&sd, &current);
+    }
     let mut outputs = vec![Output::u32(needed, sd.len() as u32)];
     if (length as usize) < sd.len() {
         return Ok(NtReply::Out { status: NtStatus::BUFFER_TOO_SMALL, outputs });
@@ -272,14 +281,14 @@ pub(crate) fn set(b: &mut NtLayer, h: Handle, info: u32, descriptor: &[u8]) -> R
     if info & security::DACL != 0 {
         want |= WRITE_DAC;
     }
-    if info & (security::OWNER | security::GROUP) != 0 {
+    if info & (security::OWNER | security::GROUP | LABEL) != 0 {
         want |= WRITE_OWNER;
     }
     if info & security::SACL != 0 {
         want |= ACCESS_SYSTEM_SECURITY;
     }
     let f = file_with(b, h, want)?;
-    if info & (security::OWNER | security::GROUP | security::DACL | security::SACL) == 0 {
+    if info & (security::OWNER | security::GROUP | security::DACL | security::SACL | LABEL) == 0 {
         return Ok(NtReply::Status(NtStatus::SUCCESS));
     }
     if info & security::OWNER != 0 {
@@ -290,9 +299,77 @@ pub(crate) fn set(b: &mut NtLayer, h: Handle, info: u32, descriptor: &[u8]) -> R
     }
     let current = effective(b, &f)?;
     let new = security::merge(&current, info, descriptor).ok_or(NtStatus::INVALID_PARAMETER)?;
-    let new = security::dacl_control(new, info, descriptor);
+    let mut new = security::dacl_control(new, info, descriptor);
+    if info & LABEL != 0 && info & security::SACL == 0 {
+        new = set_labels(&new, descriptor).ok_or(NtStatus::INVALID_PARAMETER)?;
+    }
     write(store_dir(b).as_deref(), f.file.as_fd(), &new).map_err(|e| xattr_status(&e))?;
     Ok(NtReply::Status(NtStatus::SUCCESS))
+}
+
+/// `SYSTEM_MANDATORY_LABEL_ACE_TYPE`.
+const ML_ACE: u8 = 0x11;
+/// `SE_SACL_AUTO_INHERITED`, `SE_SACL_PROTECTED`.
+const SACL_CONTROL: u16 = 0x0800 | 0x2000;
+
+/// The entries of `acl` (each whole, its header included) whose type is
+/// (`label`) or is not (`!label`) the mandatory label's.
+fn label_entries(acl: &[u8], label: bool) -> Vec<&[u8]> {
+    let mut out = Vec::new();
+    let count = AclHeader::read_from(acl).map_or(0, |h| h.ace_count);
+    let mut at = AclHeader::SIZE;
+    for _ in 0..count {
+        let Some(head) = acl.get(at..).and_then(AceHeader::read_from) else { break };
+        let size = usize::from(head.ace_size);
+        let Some(ace) = acl.get(at..at + size).filter(|_| size >= 8) else { break };
+        if (head.ace_type == ML_ACE) == label {
+            out.push(ace);
+        }
+        at += size;
+    }
+    out
+}
+
+/// An ACL (`ACL_REVISION` 2) of these entries.
+fn acl_of(entries: &[&[u8]]) -> Vec<u8> {
+    let size = 8 + entries.iter().map(|e| e.len()).sum::<usize>();
+    let mut a = vec![2, 0];
+    a.extend((size as u16).to_le_bytes());
+    a.extend((entries.len() as u16).to_le_bytes());
+    a.extend([0, 0]);
+    for e in entries {
+        a.extend_from_slice(e);
+    }
+    a
+}
+
+/// `selected` (a query's result without its SACL) with the label entries
+/// of `current`'s SACL, for `LABEL_SECURITY_INFORMATION` (D951): a SACL of
+/// those entries and the SACL's control bits, none when it has none.
+fn with_labels_of(selected: &[u8], current: &[u8]) -> Vec<u8> {
+    let (Some(sel), Some(cur)) = (security::parts(selected), security::parts(current)) else {
+        return selected.to_vec();
+    };
+    let labels = cur.3.as_deref().map(|s| label_entries(s, true)).unwrap_or_default();
+    if labels.is_empty() {
+        return selected.to_vec();
+    }
+    let control = sel.0 & !(0x0004 | 0x0010 | SACL_CONTROL) | cur.0 & SACL_CONTROL;
+    security::build(control, sel.1.as_deref(), sel.2.as_deref(), Some(&acl_of(&labels)), sel.4.as_deref())
+}
+
+/// `merged` (a set's result) with its SACL's label entries replaced by
+/// those of `new`'s SACL and its SACL control bits taken from `new`, for
+/// `LABEL_SECURITY_INFORMATION` (D951); a SACL left empty is dropped.
+fn set_labels(merged: &[u8], new: &[u8]) -> Option<Vec<u8>> {
+    let (control, owner, group, sacl, dacl) = security::parts(merged)?;
+    let (new_control, .., new_sacl, _) = security::parts(new)?;
+    let mut entries = sacl.as_deref().map(|s| label_entries(s, false)).unwrap_or_default();
+    entries.extend(new_sacl.as_deref().map(|s| label_entries(s, true)).unwrap_or_default());
+    let control = control & !(0x0004 | 0x0010 | SACL_CONTROL) | new_control & SACL_CONTROL;
+    let sacl = (!entries.is_empty()).then(|| acl_of(&entries));
+    let control = if sacl.is_some() { control } else { control & !SACL_CONTROL };
+    Some(security::build(control, owner.as_deref(), group.as_deref(), sacl.as_deref(), dacl.as_deref()))
 }
 
 /// The status of a failed store: a filesystem without user xattrs (or a
@@ -367,6 +444,50 @@ mod tests {
         write(Some(&store), f.as_fd(), &large).unwrap();
         assert_eq!(resolve(Some(&store), sys::fs::security_xattr(f.as_fd())), Some(large));
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A SACL of a label entry (`ML`, `flags`, policy `mask`, level `rid`).
+    fn label_sacl(flags: u8, mask: u32, rid: u32) -> Vec<u8> {
+        let mut ace = vec![ML_ACE, flags, 20, 0];
+        ace.extend(mask.to_le_bytes());
+        ace.extend(security::sid(&format!("S-1-16-{rid}")).unwrap());
+        acl_of(&[&ace])
+    }
+
+    #[test]
+    fn labels_are_read_and_replaced_alone() {
+        // A DACL and an audit entry; the label set replaces no other part.
+        let audit = {
+            let mut a = security::acl(&[(0, 1, security::sid("S-1-1-0").unwrap())]);
+            a[8] = 2; // SYSTEM_AUDIT_ACE_TYPE
+            a
+        };
+        let current = security::build(0x0400, None, None, Some(&audit), Some(&security::acl(&[])));
+        assert_eq!(with_labels_of(&security::select(&current, LABEL), &current), security::select(&current, LABEL));
+        // Set High (NW) with the SACL auto-inherited: the audit entry stays.
+        let new = security::build(0x0800, None, None, Some(&label_sacl(0, 1, 12288)), None);
+        let set = set_labels(&current, &new).unwrap();
+        let (control, _, _, sacl, dacl) = security::parts(&set).unwrap();
+        assert_eq!(control & (0x0010 | SACL_CONTROL | 0x0400), 0x0010 | 0x0800 | 0x0400);
+        assert!(dacl.is_some());
+        let sacl = sacl.unwrap();
+        assert_eq!((label_entries(&sacl, false).len(), label_entries(&sacl, true).len()), (1, 1));
+        // Read back with the label only: the SACL holds the label alone.
+        let read = with_labels_of(&security::select(&set, LABEL), &set);
+        let (control, o, g, sacl, dacl) = security::parts(&read).unwrap();
+        assert_eq!((o, g, dacl), (None, None, None));
+        assert_eq!(control & (0x0010 | SACL_CONTROL), 0x0010 | 0x0800);
+        assert_eq!(sacl.unwrap(), label_sacl(0, 1, 12288));
+        // A new label replaces the old one; none removes it and its SACL bits.
+        let low = security::build(0, None, None, Some(&label_sacl(3, 1, 4096)), None);
+        let set2 = set_labels(&set, &low).unwrap();
+        let sacl = security::parts(&set2).unwrap().3.unwrap();
+        assert_eq!(label_entries(&sacl, true), [&label_sacl(3, 1, 4096)[8..]]);
+        let label_only = security::build(0, None, None, Some(&label_sacl(0, 1, 8192)), None);
+        let only = set_labels(&security::build(0, None, None, None, None), &label_only).unwrap();
+        let none = set_labels(&only, &security::build(0, None, None, None, None)).unwrap();
+        assert_eq!(security::parts(&none).unwrap().3, None);
+        assert_eq!(security::parts(&none).unwrap().0 & (0x0010 | SACL_CONTROL), 0);
     }
 
     #[test]

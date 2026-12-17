@@ -3,6 +3,14 @@
 version = 4
 
 [[package]]
+name = "acl-text"
+version = "0.0.0"
+dependencies = [
+ "nt-types",
+ "rtl",
+]
+
+[[package]]
 name = "advapi32"
 version = "0.0.0"
 dependencies = [
@@ -822,6 +830,17 @@ dependencies = [
  "subtle",
  "typenum",
  "zeroize",
+]
+
+[[package]]
+name = "icacls"
+version = "0.0.0"
+dependencies = [
+ "acl-text",
+ "guest-build",
+ "guest-common",
+ "nt-types",
+ "rtl",
 ]
 
 [[package]]

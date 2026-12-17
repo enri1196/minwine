@@ -25,6 +25,8 @@
 //! token starts or ends), and the errors of malformed strings the probe
 //! does not give.
 
+use nt_types::abi::{AccessAllowedAce, Acl as AclHeader, Plain, SecurityDescriptorRelative};
+
 use crate::sid;
 
 /// Why a string has no descriptor, as Windows told them apart (D802,
@@ -141,8 +143,11 @@ const RIGHTS: [(&str, u32); 28] = [
 ];
 
 /// SID aliases that need no domain (Learn, "SID Strings"), as
-/// `(alias, authority, sub-authorities)`.
-const ALIASES: [(&str, u8, &[u32]); 37] = [
+/// `(alias, authority, sub-authorities)`. The SD-to-string direction
+/// ([`format`]) writes each of these SIDs as its alias: native run
+/// 50122810967 showed every one but `WR` so (D951); `ER` to `SS` were added
+/// then, from its `sddl` lines.
+const ALIASES: [(&str, u8, &[u32]); 49] = [
     ("WD", 1, &[0]),
     ("CO", 3, &[0]),
     ("CG", 3, &[1]),
@@ -175,11 +180,23 @@ const ALIASES: [(&str, u8, &[u32]); 37] = [
     ("LU", 5, &[32, 559]),
     ("IS", 5, &[32, 568]),
     ("CY", 5, &[32, 569]),
+    ("ER", 5, &[32, 573]),
+    ("CD", 5, &[32, 574]),
+    ("RA", 5, &[32, 575]),
+    ("ES", 5, &[32, 576]),
+    ("MS", 5, &[32, 577]),
+    ("HA", 5, &[32, 578]),
+    ("AA", 5, &[32, 579]),
+    ("RM", 5, &[32, 580]),
+    ("UD", 5, &[84, 0, 0, 0, 0, 0]),
     ("AC", 15, &[2, 1]),
     ("LW", 16, &[4096]),
     ("ME", 16, &[8192]),
+    ("MP", 16, &[8448]),
     ("HI", 16, &[12288]),
     ("SI", 16, &[16384]),
+    ("AS", 18, &[1]),
+    ("SS", 18, &[2]),
 ];
 
 /// Aliases of a domain's SIDs: known, but not mapped without a domain.
@@ -545,6 +562,312 @@ pub fn convert(at: &dyn Fn(usize) -> u16, len: usize, put: &mut dyn FnMut(usize,
     Ok(size)
 }
 
+/// The SID of a two-letter alias that needs no domain (either case), for
+/// `ConvertStringSidToSidW` (D951).
+pub fn alias(units: &[u16]) -> Option<Sid> {
+    let src = Src { at: &|i| units[i] };
+    let s = Span { start: 0, end: units.len() };
+    ALIASES
+        .iter()
+        .find(|(name, ..)| src.is_ignore_case(s, name))
+        .map(|&(_, authority, subs)| sid::encode([0, 0, 0, 0, 0, authority], subs))
+}
+
+// ---------------------------------------------------------------------------
+// Descriptor to string: `ConvertSecurityDescriptorToStringSecurityDescriptorW`
+// (M11, D951).
+
+/// `SECURITY_INFORMATION` bits the string direction reads.
+pub const OWNER: u32 = 0x1;
+pub const GROUP: u32 = 0x2;
+pub const DACL: u32 = 0x4;
+pub const SACL: u32 = 0x8;
+pub const LABEL: u32 = 0x10;
+
+/// `SYSTEM_MANDATORY_LABEL_ACE_TYPE`.
+const ML: u8 = 0x11;
+
+/// The rights written as one token when the mask is exactly theirs, in the
+/// order they are tried (run 50122810967: `0x20019` is `KR`, not `KX`).
+const WHOLE_RIGHTS: [(&str, u32); 7] = [
+    ("FA", 0x001F_01FF),
+    ("FR", 0x0012_0089),
+    ("FW", 0x0012_0116),
+    ("FX", 0x0012_00A0),
+    ("KA", 0x000F_003F),
+    ("KR", 0x0002_0019),
+    ("KW", 0x0002_0006),
+];
+
+/// The one-bit rights, written in this (ascending bit) order when a mask
+/// is made of them alone.
+const BIT_RIGHTS: [(&str, u32); 17] = [
+    ("CC", 0x1),
+    ("DC", 0x2),
+    ("LC", 0x4),
+    ("SW", 0x8),
+    ("RP", 0x10),
+    ("WP", 0x20),
+    ("DT", 0x40),
+    ("LO", 0x80),
+    ("CR", 0x100),
+    ("SD", 0x1_0000),
+    ("RC", 0x2_0000),
+    ("WD", 0x4_0000),
+    ("WO", 0x8_0000),
+    ("GA", 0x1000_0000),
+    ("GX", 0x2000_0000),
+    ("GW", 0x4000_0000),
+    ("GR", 0x8000_0000),
+];
+
+/// A label ACE's policy bits.
+const LABEL_RIGHTS: [(&str, u32); 3] = [("NW", 0x1), ("NR", 0x2), ("NX", 0x4)];
+
+/// The ACE flags in the order they are written (`OICINPIOID`).
+const FLAGS_OUT: [(&str, u8); 7] =
+    [("OI", 0x01), ("CI", 0x02), ("NP", 0x04), ("IO", 0x08), ("ID", 0x10), ("SA", 0x40), ("FA", 0x80)];
+
+/// Writes a string a unit at a time and counts what
+/// `ConvertSecurityDescriptorToStringSecurityDescriptorW` reports as its
+/// length.
+struct Text<'a> {
+    out: &'a mut dyn FnMut(u16),
+    units: usize,
+    /// The units Windows counts beyond the string (see [`format`]).
+    extra: usize,
+}
+
+impl Text<'_> {
+    fn str(&mut self, s: &str) {
+        for b in s.bytes() {
+            (self.out)(u16::from(b));
+            self.units += 1;
+        }
+    }
+}
+
+/// A part of a self-relative descriptor, by its offset field.
+fn sd_part(sd: &[u8], field: usize) -> Option<&[u8]> {
+    let o = u32::from_le_bytes(sd.get(field..field + 4)?.try_into().ok()?) as usize;
+    (o != 0).then(|| sd.get(o..)).flatten()
+}
+
+fn write_sid(t: &mut Text, s: &[u8], domain: Option<&[u8]>) -> Result<(), Error> {
+    let header: &[u8; 8] = s.first_chunk().ok_or(Error::InvalidSid)?;
+    let n = sid::length(header[1]).min(s.len());
+    let s = &s[..n];
+    for &(name, authority, subs) in &ALIASES {
+        let (b, len) = sid::encode([0, 0, 0, 0, 0, authority], subs);
+        if b[..len] == *s {
+            t.str(name);
+            return Ok(());
+        }
+    }
+    if let Some(d) = domain {
+        for (name, rid) in [("LA", 500), ("LG", 501)] {
+            if crate::sidstr::with_rid(d, rid).is_some_and(|(b, len)| b[..len] == *s) {
+                t.str(name);
+                return Ok(());
+            }
+        }
+    }
+    let mut out = |u: u16| {
+        (t.out)(u);
+        t.units += 1;
+    };
+    crate::sidstr::format(s, &mut out).map_err(|_| Error::InvalidSid)
+}
+
+fn write_rights(t: &mut Text, ty: u8, mask: u32) {
+    if mask == 0 {
+        return;
+    }
+    let table: &[(&str, u32)] = if ty == ML { &LABEL_RIGHTS } else { &BIT_RIGHTS };
+    if ty != ML
+        && let Some((name, _)) = WHOLE_RIGHTS.iter().find(|(_, m)| *m == mask)
+    {
+        t.str(name);
+        return;
+    }
+    let known = table.iter().fold(0, |a, (_, m)| a | m);
+    if mask & !known == 0 {
+        for (name, m) in table {
+            if mask & m != 0 {
+                t.str(name);
+            }
+        }
+        return;
+    }
+    // `0x` and lower-case hex; Windows counts it as ten units.
+    let mut buf = [0u8; 10];
+    let mut at = buf.len();
+    let mut v = mask;
+    loop {
+        at -= 1;
+        buf[at] = b"0123456789abcdef"[(v & 0xF) as usize];
+        v >>= 4;
+        if v == 0 {
+            break;
+        }
+    }
+    t.str("0x");
+    t.str(core::str::from_utf8(&buf[at..]).unwrap_or(""));
+    t.extra += 10 - (2 + buf.len() - at);
+}
+
+fn write_guid(t: &mut Text, g: &[u8]) {
+    let hex = |t: &mut Text, b: u8| {
+        let d = b"0123456789abcdef";
+        let pair = [d[usize::from(b >> 4)], d[usize::from(b & 0xF)]];
+        t.str(core::str::from_utf8(&pair).unwrap_or(""));
+    };
+    for &i in &[3, 2, 1, 0] {
+        hex(t, g[i]);
+    }
+    t.str("-");
+    for &i in &[5, 4] {
+        hex(t, g[i]);
+    }
+    t.str("-");
+    for &i in &[7, 6] {
+        hex(t, g[i]);
+    }
+    t.str("-");
+    for &b in &g[8..10] {
+        hex(t, b);
+    }
+    t.str("-");
+    for &b in &g[10..16] {
+        hex(t, b);
+    }
+}
+
+/// One ACL part (`D:` or `S:`): its control flags, then its ACEs, or
+/// `NO_ACCESS_CONTROL` for a NULL ACL. `labels_only` keeps the label ACEs
+/// of a SACL (`LABEL_SECURITY_INFORMATION` without `SACL_…`).
+fn write_acl(
+    t: &mut Text,
+    tag: &str,
+    flags: [bool; 3],
+    acl: Option<&[u8]>,
+    labels_only: bool,
+    domain: Option<&[u8]>,
+) -> Result<(), Error> {
+    t.str(tag);
+    for (on, name) in flags.into_iter().zip(["P", "AR", "AI"]) {
+        if on {
+            t.str(name);
+        }
+    }
+    let Some(acl) = acl else {
+        t.str("NO_ACCESS_CONTROL");
+        t.extra += 1;
+        return Ok(());
+    };
+    let head = AclHeader::read_from(acl).ok_or(Error::InvalidAcl)?;
+    let size = usize::from(head.acl_size).min(acl.len());
+    let mut at = ACL_HEADER;
+    for _ in 0..head.ace_count {
+        let ace = acl.get(at..size).ok_or(Error::InvalidAcl)?;
+        let fixed = AccessAllowedAce::read_from(ace).ok_or(Error::InvalidAcl)?;
+        let (ty, ace_flags) = (fixed.header.ace_type, fixed.header.ace_flags);
+        let ace_size = usize::from(fixed.header.ace_size);
+        let ace = ace.get(..ace_size).filter(|_| ace_size >= 12).ok_or(Error::InvalidAcl)?;
+        at += ace_size;
+        if labels_only && ty != ML {
+            continue;
+        }
+        let name = ACE_TYPES.iter().find(|(_, v)| *v == ty).ok_or(Error::InvalidAcl)?.0;
+        let mask = fixed.mask;
+        t.str("(");
+        t.str(name);
+        t.str(";");
+        for (f, bit) in FLAGS_OUT {
+            if ace_flags & bit != 0 {
+                t.str(f);
+            }
+        }
+        t.str(";");
+        write_rights(t, ty, mask);
+        t.str(";");
+        let mut sid_at = 8;
+        if is_object_ace(ty) {
+            let present = u32::from_le_bytes(ace.get(8..12).ok_or(Error::InvalidAcl)?.try_into().unwrap_or([0; 4]));
+            sid_at = 12;
+            for bit in [ACE_OBJECT_TYPE_PRESENT, ACE_INHERITED_OBJECT_TYPE_PRESENT] {
+                if present & bit != 0 {
+                    let g = ace.get(sid_at..sid_at + 16).ok_or(Error::InvalidAcl)?;
+                    write_guid(t, g);
+                    sid_at += 16;
+                }
+                t.str(";");
+            }
+        } else {
+            t.str(";;");
+        }
+        write_sid(t, ace.get(sid_at..).ok_or(Error::InvalidAcl)?, domain)?;
+        t.str(")");
+        t.extra += 1;
+    }
+    Ok(())
+}
+
+/// The string of self-relative descriptor `sd`'s parts `info`, a unit at a
+/// time through `out`; returns the length Windows reports for it.
+///
+/// Observed (native run 50122810967, `sddl` lines, D951): the parts in the
+/// order owner, group, DACL, SACL; a part the descriptor lacks is left
+/// out, a NULL DACL is `D:NO_ACCESS_CONTROL`; the control flags `P`, `AR`,
+/// `AI` in that order; ACE flags in the order `OI CI NP IO ID`; a mask
+/// that is exactly `FA`, `FR`, `FW`, `FX`, `KA`, `KR` or `KW` as that
+/// token, one made of one-bit rights only as their tokens in ascending bit
+/// order, any other as `0x` and lower-case hex; a SID with an alias as the
+/// alias (the machine's accounts 500 and 501 as `LA` and `LG`), any other
+/// as its `S-1-…` string; a label ACE's policy as `NW`, `NR`, `NX`.
+///
+/// The reported length (the `StringSecurityDescriptorLen` out value) was
+/// the string's length plus one per ACE written, plus one for a NULL ACL,
+/// plus, for each mask written in hex, the units that take it to ten. That
+/// rule is inferred from the lengths the run reported; with no ACE, the
+/// length is the string's alone.
+///
+/// Inferred: object ACEs' GUIDs in lower case; `SACL_…` writes every ACE
+/// of the SACL, `LABEL_…` alone only its label ACEs.
+pub fn format(sd: &[u8], info: u32, domain: Option<&[u8]>, out: &mut dyn FnMut(u16)) -> Result<usize, Error> {
+    let head = SecurityDescriptorRelative::read_from(sd).ok_or(Error::Syntax)?;
+    if head.revision != 1 {
+        return Err(Error::Syntax);
+    }
+    let control = head.control;
+    let mut t = Text { out, units: 0, extra: 0 };
+    for (bit, field, tag) in [(OWNER, 4, "O:"), (GROUP, 8, "G:")] {
+        if info & bit != 0
+            && let Some(s) = sd_part(sd, field)
+        {
+            t.str(tag);
+            write_sid(&mut t, s, domain)?;
+        }
+    }
+    if info & DACL != 0 && control & SE_DACL_PRESENT != 0 {
+        let flags = [
+            control & SE_DACL_PROTECTED != 0,
+            control & SE_DACL_AUTO_INHERIT_REQ != 0,
+            control & SE_DACL_AUTO_INHERITED != 0,
+        ];
+        write_acl(&mut t, "D:", flags, sd_part(sd, 16), false, domain)?;
+    }
+    if info & (SACL | LABEL) != 0 && control & SE_SACL_PRESENT != 0 {
+        let flags = [
+            control & SE_SACL_PROTECTED != 0,
+            control & SE_SACL_AUTO_INHERIT_REQ != 0,
+            control & SE_SACL_AUTO_INHERITED != 0,
+        ];
+        write_acl(&mut t, "S:", flags, sd_part(sd, 12), info & SACL == 0, domain)?;
+    }
+    Ok(t.units + t.extra)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -649,5 +972,87 @@ mod tests {
         assert_eq!(&g[dacl + 20..dacl + 36], &[4, 3, 2, 1, 6, 5, 8, 7, 9, 10, 11, 12, 13, 14, 15, 16]);
         assert_eq!(sd("D:(A;;CR;00000000-0000-0000-0000-000000000000;;WD)"), Err(Error::InvalidAcl));
         assert_eq!(sd("D:(OA;;CR;0000;;WD)"), Err(Error::InvalidAcl));
+    }
+
+    /// `s` parsed and written back with `info`: the string and the length
+    /// reported.
+    fn back(s: &str, info: u32) -> (std::string::String, usize) {
+        let b = sd(s).unwrap();
+        let domain = sid::encode([0, 0, 0, 0, 0, 5], &[21, 1, 2, 3]);
+        let mut out = Vec::new();
+        let n = format(&b, info, Some(&domain.0[..domain.1]), &mut |u| out.push(u)).unwrap();
+        (std::string::String::from_utf16(&out).unwrap(), n)
+    }
+
+    const ALL: u32 = OWNER | GROUP | DACL | SACL;
+
+    #[test]
+    fn descriptors_write_back_as_windows_wrote_them() {
+        // Native run 50122810967, `sddl` lines: (in, out, reported length).
+        let cases = [
+            ("D:(A;;0x1f01ff;;;BU)", "D:(A;;FA;;;BU)", 15),
+            ("D:(A;;0x1301bf;;;BU)", "D:(A;;0x1301bf;;;BU)", 23),
+            ("D:(A;;0x120089;;;BU)", "D:(A;;FR;;;BU)", 15),
+            ("D:(A;;0x10000;;;BU)", "D:(A;;SD;;;BU)", 15),
+            ("D:(A;;0x100000;;;BU)", "D:(A;;0x100000;;;BU)", 23),
+            ("D:(A;;0x1000000;;;BU)", "D:(A;;0x1000000;;;BU)", 23),
+            ("D:(A;;0xe0000000;;;BU)", "D:(A;;GXGWGR;;;BU)", 19),
+            ("D:(A;;0xf0000000;;;BU)", "D:(A;;GAGXGWGR;;;BU)", 21),
+            ("D:(A;;0x116;;;BU)", "D:(A;;DCLCRPCR;;;BU)", 21),
+            ("D:(A;;0x1ff;;;BU)", "D:(A;;CCDCLCSWRPWPDTLOCR;;;BU)", 31),
+            ("D:(A;;0xd0116;;;BU)", "D:(A;;DCLCRPCRSDWDWO;;;BU)", 27),
+            ("D:(A;;0xf003f;;;BU)", "D:(A;;KA;;;BU)", 15),
+            ("D:(A;;0x20019;;;BU)", "D:(A;;KR;;;BU)", 15),
+            ("D:(A;;0x1200a0;;;BU)", "D:(A;;FX;;;BU)", 15),
+            ("D:(A;;0x0;;;BU)", "D:(A;;;;;BU)", 13),
+            ("D:(A;;0x200;;;BU)", "D:(A;;0x200;;;BU)", 23),
+            ("D:(A;;0x101f01ff;;;BU)", "D:(A;;0x101f01ff;;;BU)", 23),
+            ("D:(A;OICIIONPID;FA;;;BU)", "D:(A;OICINPIOID;FA;;;BU)", 25),
+            ("D:(A;IDOI;FA;;;BU)", "D:(A;OIID;FA;;;BU)", 19),
+            ("D:PARAI(A;;FA;;;BU)", "D:PARAI(A;;FA;;;BU)", 20),
+            ("D:NO_ACCESS_CONTROL", "D:NO_ACCESS_CONTROL", 20),
+            ("D:", "D:", 2),
+            ("D:P", "D:P", 3),
+            ("O:BAG:SY", "O:BAG:SY", 8),
+            ("O:SYG:SYD:(D;;FA;;;WD)", "O:SYG:SYD:(D;;FA;;;WD)", 23),
+            ("D:(D;OICI;0x1301bf;;;WD)(A;;FA;;;BU)", "D:(D;OICI;0x1301bf;;;WD)(A;;FA;;;BU)", 40),
+            ("S:(ML;OICI;NWNR;;;LW)", "S:(ML;OICI;NWNR;;;LW)", 22),
+            ("S:PAI(ML;;NW;;;HI)", "S:PAI(ML;;NW;;;HI)", 19),
+            ("D:(A;;GA;;;BU)(A;;GRGW;;;BU)(A;;GXGR;;;BU)", "D:(A;;GA;;;BU)(A;;GWGR;;;BU)(A;;GXGR;;;BU)", 45),
+            ("D:(A;;FAGA;;;BU)", "D:(A;;0x101f01ff;;;BU)", 23),
+            ("D:(A;;RPWPCCDCLCSWRCWDWOGA;;;S-1-5-21-1-2-3-500)", "D:(A;;CCDCLCSWRPWPRCWDWOGA;;;LA)", 33),
+            ("O:S-1-5-32-545G:S-1-5-32-544", "O:BUG:BA", 8),
+            ("D:(A;;FA;;;S-1-0-0)", "D:(A;;FA;;;S-1-0-0)", 20),
+            ("D:(A;;FA;;;S-1-5-32-562)", "D:(A;;FA;;;S-1-5-32-562)", 25),
+            ("D:(A;;FA;;;S-1-5-84-0-0-0-0-0)", "D:(A;;FA;;;UD)", 15),
+            ("D:(A;;FA;;;S-1-16-8448)", "D:(A;;FA;;;MP)", 15),
+            ("D:(A;;FA;;;S-1-18-2)", "D:(A;;FA;;;SS)", 15),
+            ("D:(A;;FA;;;S-1-5-21-1-2-3-501)", "D:(A;;FA;;;LG)", 15),
+            ("D:(A;;FA;;;S-1-5-21-1-2-3-513)", "D:(A;;FA;;;S-1-5-21-1-2-3-513)", 31),
+        ];
+        for (input, out, len) in cases {
+            assert_eq!(back(input, ALL), (out.into(), len), "{input}");
+        }
+    }
+
+    #[test]
+    fn the_parts_asked_for() {
+        // DACL only: an owner and group alone give nothing; a SACL is left out.
+        assert_eq!(back("O:BAG:SY", DACL), ("".into(), 0));
+        assert_eq!(back("S:(ML;;NW;;;HI)", DACL), ("".into(), 0));
+        assert_eq!(back("O:SYG:SYD:(D;;FA;;;WD)", DACL).0, "D:(D;;FA;;;WD)");
+        // The label alone: the SACL's label entries.
+        assert_eq!(back("D:(A;;FA;;;BU)S:AI(ML;;NW;;;HI)", DACL | LABEL).0, "D:(A;;FA;;;BU)S:AI(ML;;NW;;;HI)");
+        assert_eq!(back("S:(AU;SA;FA;;;WD)(ML;;NW;;;LW)", LABEL).0, "S:(ML;;NW;;;LW)");
+        assert_eq!(back("D:(A;;FA;;;BU)", 0), ("".into(), 0));
+    }
+
+    #[test]
+    fn the_aliases_parse_both_ways() {
+        let w: Vec<u16> = "mp".encode_utf16().collect();
+        let (b, n) = alias(&w).unwrap();
+        assert_eq!(&b[..n], &sid::encode([0, 0, 0, 0, 0, 16], &[8448]).0[..12]);
+        assert!(alias(&"DA".encode_utf16().collect::<Vec<_>>()).is_none());
+        assert_eq!(back("D:(A;;FA;;;ER)(A;;FA;;;as)", DACL).0, "D:(A;;FA;;;ER)(A;;FA;;;AS)");
     }
 }
