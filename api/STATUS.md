@@ -75,7 +75,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | hid.dll | 44 | 20 | 0 | 6 | 0 | 18 | 0 | 45.5% |
 | imagehlp.dll | 148 | 0 | 0 | 3 | 0 | 145 | 0 | 0.0% |
 | imm32.dll | 137 | 19 | 8 | 14 | 0 | 96 | 0 | 13.9% |
-| iphlpapi.dll | 348 | 1 | 0 | 5 | 1 | 341 | 0 | 0.3% |
+| iphlpapi.dll | 348 | 2 | 0 | 8 | 1 | 337 | 0 | 0.6% |
 | mf.dll | 91 | 0 | 0 | 0 | 0 | 91 | 0 | 0.0% |
 | mfplat.dll | 241 | 0 | 0 | 0 | 0 | 241 | 0 | 0.0% |
 | mfreadwrite.dll | 5 | 0 | 0 | 0 | 0 | 5 | 0 | 0.0% |
@@ -94,7 +94,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | rpcrt4.dll | 572 | 1 | 0 | 0 | 0 | 571 | 571 | 0.2% |
 | secur32.dll | 106 | 0 | 0 | 2 | 0 | 104 | 0 | 0.0% |
 | sensapi.dll | 3 | 2 | 0 | 1 | 0 | 0 | 0 | 66.7% |
-| setupapi.dll | 759 | 1 | 0 | 15 | 1 | 742 | 0 | 0.1% |
+| setupapi.dll | 759 | 1 | 0 | 17 | 1 | 740 | 0 | 0.1% |
 | shcore.dll | 97 | 1 | 0 | 5 | 0 | 91 | 0 | 1.0% |
 | shell32.dll | 386 | 6 | 1 | 21 | 0 | 358 | 0 | 1.6% |
 | shlwapi.dll | 457 | 38 | 0 | 15 | 0 | 404 | 0 | 8.3% |
@@ -122,7 +122,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | xinput1_3.dll | 7 | 0 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 14515 | 530 | 144 | 1332 | 19 | 12490 | 599 | 3.7% |
+| **total** | 14515 | 531 | 144 | 1337 | 19 | 12484 | 599 | 3.7% |
 
 ### Later tier by target milestone
 
@@ -132,7 +132,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M9 | 1337 | 322 | 110 | 905 | 0 | 0 |
 | M10 | 104 | 36 | 1 | 52 | 15 | 0 |
 | M11 | 258 | 33 | 3 | 213 | 4 | 5 |
-| later | 12046 | 25 | 23 | 118 | 0 | 11880 |
+| later | 12046 | 26 | 23 | 123 | 0 | 11874 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
 | unplanned | 599 | 0 | 0 | 0 | 0 | 599 |
 

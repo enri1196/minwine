@@ -1489,6 +1489,18 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - ntdsapi.dll's SPN functions (M11, D956): `DsMakeSpnA` as Windows answered
   the recorded cases, `DsGetSpnA` on instance names or the computer's
   NetBIOS or DNS name, `DsFreeSpnArrayA`.
+- `LoadLibraryExW` with `LOAD_WITH_ALTERED_SEARCH_PATH` (M11, D957): for a
+  path, the DLL's static imports are searched in its own directory, in the
+  application directory's place, then in System32. God of War Ragnarök's PS
+  PC SDK loads its `libcurl.dll` this way, which needs the SDK folder's
+  `zlib1.dll`.
+- God of War Ragnarök's PS PC SDK start-up gaps (M11, D958): `_sopen_s`
+  takes `_SH_SECURE`; `SetupDiClassGuidsFromNameA/W` know Learn's 24
+  system-defined setup classes; iphlpapi's `GetIfTable2(Ex)`,
+  `GetIfEntry2` and `FreeMibTable` answer for a machine that lists no
+  interface (D808's limit); every prefix has its own random
+  `HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid` (seed level 17).
+  Self-checking case `m11_pspc_gaps`.
 - `GetFileVersionInfo*` of a bare file name (M11, D902) searches as
   LoadLibrary does: the application directory, System32, the Windows
   directory, the current directory, then `PATH` (the application directory

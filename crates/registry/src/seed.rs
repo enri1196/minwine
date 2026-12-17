@@ -20,14 +20,16 @@
 //! ([`dialog_entries`]), level 13 (M10, D778) the KnownDLLs key and the
 //! MMCSS task keys ([`m10_entries`]), level 14 (D781) the KnownDLLs data
 //! as Windows spells it and the Games task's values, level 15 (D855) the
-//! Visual C++ runtime's key ([`vc_runtime_entries`]).
+//! Visual C++ runtime's key ([`vc_runtime_entries`]), level 16 (D929) the
+//! processor architecture, level 17 (D958) the machine's `MachineGuid`
+//! ([`machine_guid`]).
 
 use crate::hive::Txn;
 use crate::tree::{ROOT, flags};
 use crate::{Error, HiveKind, utf16};
 
 /// The newest seed level.
-pub const LEVEL: u32 = 16;
+pub const LEVEL: u32 = 17;
 
 pub const REG_SZ: u32 = 1;
 pub const REG_EXPAND_SZ: u32 = 2;
@@ -813,5 +815,46 @@ pub(crate) fn apply(txn: &mut Txn<'_>, hive: HiveKind, ctx: &Context<'_>) -> Res
             }
         }
     }
+    if hive == HiveKind::Machine && from < 17 {
+        machine_guid(txn)?;
+    }
     txn.set_seed_level(LEVEL)
+}
+
+/// `HKLM\SOFTWARE\Microsoft\Cryptography`.
+pub const CRYPTOGRAPHY: &str = r"SOFTWARE\Microsoft\Cryptography";
+
+/// Level 17 (D958): `CRYPTOGRAPHY`'s `MachineGuid`, the GUID Windows gives
+/// a machine when it is installed, which programs read to tell machines
+/// apart (God of War Ragnarök's PS PC SDK fails to start without it). Each
+/// store gets its own, random, version 4, as `REG_SZ` in lower case without
+/// braces (inferred from published registry listings: no native run of
+/// ours shows the key). Unlike the other seeds it is no constant: it is
+/// set only where the value is missing, so a store keeps the one it has.
+fn machine_guid(txn: &mut Txn<'_>) -> Result<(), Error> {
+    let mut id = ROOT;
+    for c in CRYPTOGRAPHY.split('\\') {
+        id = txn.create_key(id, &utf16(c), None, 0)?.0;
+    }
+    let name = utf16("MachineGuid");
+    if txn.tree().key(id).and_then(|k| k.value(&name)).is_some() {
+        return Ok(());
+    }
+    let mut b: [u8; 16] = crate::store::random()?;
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    txn.set_value(id, &name, REG_SZ, &sz(&guid_text(&b)))
+}
+
+/// `b` as `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`, lower case, its bytes in
+/// order.
+pub fn guid_text(b: &[u8; 16]) -> String {
+    let mut t = String::with_capacity(36);
+    for (i, x) in b.iter().enumerate() {
+        if matches!(i, 4 | 6 | 8 | 10) {
+            t.push('-');
+        }
+        t.push_str(&format!("{x:02x}"));
+    }
+    t
 }

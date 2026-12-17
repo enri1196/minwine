@@ -1,0 +1,18 @@
+# M11, D957, D958, self-checking (tests/guest-progs/m11_pspc_gaps.c): the
+# calls God of War Ragnarök's PS PC SDK makes at scePsPcInitialize that
+# minwine answered differently from Windows, each through its documented
+# contract: LoadLibraryExW with LOAD_WITH_ALTERED_SEARCH_PATH finds a
+# DLL's dependencies in the DLL's own directory (D957); _sopen_s takes
+# _SH_SECURE; SetupDiClassGuidsFromNameA/W give a setup class's GUID;
+# GetIfTable2Ex/GetIfTable2 give a table FreeMibTable frees, GetIfEntry2
+# checks its row; HKLM\SOFTWARE\Microsoft\Cryptography holds a MachineGuid
+# (D958). What D957 and D958 infer is printed as "observe" lines for a
+# native run. No golden: Wine's interface table lists the host's
+# interfaces (minwine lists none, D808's limit) and its prefix holds its
+# own MachineGuid.
+exe = m11_pspc_gaps.exe
+files = m11_dlldir_user.dll m11_dlldir_dep.dll
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

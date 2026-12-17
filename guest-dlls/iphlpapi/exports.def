@@ -13,3 +13,9 @@ IcmpSendEcho
 ; D909: network compartments: only the primary one.
 GetCurrentThreadCompartmentId
 SetCurrentThreadCompartmentId
+; D958: the interface table, empty like the adapter lists (limit
+; iphlpapi-adapters), and the call that frees it.
+GetIfTable2
+GetIfTable2Ex
+GetIfEntry2
+FreeMibTable

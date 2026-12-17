@@ -417,7 +417,7 @@ fn a_level_4_store_gains_the_mmdevice_enumerator_class() {
         seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
     }
     assert_eq!(t.seed_level(), seed::LEVEL);
-    assert_eq!(seed::LEVEL, 16);
+    assert_eq!(seed::LEVEL, 17);
     let c = t.key(find(&t, class).unwrap()).unwrap();
     // D507: the class's name (level 6), as native runs r1 and r2 show it.
     assert_eq!(c.value(&u("")).map(|v| (v.ty, v.data.clone())), Some((REG_SZ, seed::sz("MMDeviceEnumerator class"))));
@@ -1610,4 +1610,61 @@ fn stores_hold_the_system_processor_architecture() {
     let refs: Vec<&[u16]> = comps.iter().map(Vec::as_slice).collect();
     let k = t.key(t.lookup(ROOT, &refs).unwrap()).unwrap();
     assert_eq!(k.value(&u("PROCESSOR_ARCHITECTURE")).unwrap().data, seed::sz("ARM64"), "the program's value");
+}
+
+/// Level 17 (D958): each store has its own `MachineGuid`, a lower-case
+/// version 4 GUID without braces; a second store's differs, reopening
+/// keeps it, and a value a program set stays.
+#[test]
+fn stores_hold_a_machine_guid_of_their_own() {
+    let guid = |s: &Store| {
+        let id = lookup(s, HiveKind::Machine, seed::CRYPTOGRAPHY).unwrap();
+        s.hive(HiveKind::Machine)
+            .read(|t| t.key(id).unwrap().value(&u("MachineGuid")).map(|v| (v.ty, v.data.clone())))
+            .unwrap()
+            .unwrap()
+    };
+    let p = scratch("machine-guid-a");
+    let q = scratch("machine-guid-b");
+    let (a, b) = (open(&p, BOOT_A), open(&q, BOOT_A));
+    let (ga, gb) = (guid(&a), guid(&b));
+    assert_eq!(ga.0, REG_SZ);
+    assert_ne!(ga.1, gb.1, "each store is a machine of its own");
+    let text: String = String::from_utf16(
+        &ga.1.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect::<Vec<_>>(),
+    )
+    .unwrap();
+    assert_eq!(text.len(), 36, "{text}");
+    for (i, c) in text.chars().enumerate() {
+        if matches!(i, 8 | 13 | 18 | 23) {
+            assert_eq!(c, '-', "{text}");
+        } else {
+            assert!(c.is_ascii_digit() || ('a'..='f').contains(&c), "{text}");
+        }
+    }
+    assert_eq!(text.as_bytes()[14], b'4', "version 4: {text}");
+    assert!(matches!(text.as_bytes()[19], b'8' | b'9' | b'a' | b'b'), "RFC 4122 variant: {text}");
+    drop(a);
+    let a = open(&p, BOOT_A);
+    assert_eq!(guid(&a), ga, "reopening keeps it");
+    drop((a, b));
+    let _ = std::fs::remove_dir_all(p);
+    let _ = std::fs::remove_dir_all(q);
+    // A level 16 store whose value a program set.
+    let mut t = Tree::new(1);
+    let ctx = seed::Context { sid: "S-1-5-21-1-2-3-1001", user: "u" };
+    let comps: Vec<Vec<u16>> = seed::CRYPTOGRAPHY.split('\\').map(u).collect();
+    {
+        let mut txn = crate::Txn::new(&mut t, 1, BOOT_A);
+        let mut id = ROOT;
+        for c in &comps {
+            id = txn.create_key(id, c, None, 0).unwrap().0;
+        }
+        txn.set_value(id, &u("MachineGuid"), REG_SZ, &seed::sz("set-by-a-program")).unwrap();
+        txn.set_seed_level(16).unwrap();
+        seed::apply(&mut txn, HiveKind::Machine, &ctx).unwrap();
+    }
+    let refs: Vec<&[u16]> = comps.iter().map(Vec::as_slice).collect();
+    let k = t.key(t.lookup(ROOT, &refs).unwrap()).unwrap();
+    assert_eq!(k.value(&u("MachineGuid")).unwrap().data, seed::sz("set-by-a-program"));
 }

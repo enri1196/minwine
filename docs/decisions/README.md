@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-940 entries: 929 active, 11 superseded.
+942 entries: 931 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -965,5 +965,7 @@ is in `claude.md`, section "Decisions".
 | D954 | crypt32's signed messages and WinTrust's provider data for God of War Ragnarök's signature checks | active | M11 | — | — | [D954-m11-crypt32-signed-messages-and-wintrust-s-provider-data-for-god-of-war-ragnarok.md](D954-m11-crypt32-signed-messages-and-wintrust-s-provider-data-for-god-of-war-ragnarok.md) |
 | D955 | tbs.dll over the host's TPM 2.0, and a PC without a TPM otherwise | active | M11 | — | — | [D955-m11-tbs-dll-over-the-host-tpm-and-a-pc-without-a-tpm-otherwise.md](D955-m11-tbs-dll-over-the-host-tpm-and-a-pc-without-a-tpm-otherwise.md) |
 | D956 | ntdsapi.dll's service principal name functions | active | M11 | — | — | [D956-m11-ntdsapi-dll-s-service-principal-name-functions.md](D956-m11-ntdsapi-dll-s-service-principal-name-functions.md) |
+| D957 | LOAD_WITH_ALTERED_SEARCH_PATH searches the DLL's own directory | active | M11 | — | — | [D957-load-with-altered-search-path-searches-the-dlls-own-directory.md](D957-load-with-altered-search-path-searches-the-dlls-own-directory.md) |
+| D958 | God of War Ragnarök's PS PC SDK start-up gaps: _SH_SECURE, setup class GUIDs, the interface table and MachineGuid | active | M11 | — | — | [D958-god-of-war-ragnarok-ps-pc-sdk-start-up-gaps-sh-secure-setup-class-guids-interface-table-and-machineguid.md](D958-god-of-war-ragnarok-ps-pc-sdk-start-up-gaps-sh-secure-setup-class-guids-interface-table-and-machineguid.md) |
 
 <!-- index:end -->

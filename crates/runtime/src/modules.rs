@@ -101,6 +101,9 @@ impl Search {
     /// The application directory, then `C:\Windows\System32`.
     pub const DEFAULT: Search = Search { dll_dir: false, app: true, system32: true };
     pub const SYSTEM32: Search = Search { dll_dir: false, app: false, system32: true };
+    /// `LOAD_WITH_ALTERED_SEARCH_PATH`'s order: the directory of the DLL
+    /// being loaded, then System32 (D957).
+    pub const ALTERED: Search = Search { dll_dir: true, app: false, system32: true };
 
     /// The `LOAD_LIBRARY_SEARCH_*` flags `LdrLoadDll` gets in its search
     /// path argument: the DLL's directory (0x100, D445), application
@@ -109,11 +112,20 @@ impl Search {
     /// default order. `LOAD_LIBRARY_SEARCH_USER_DIRS` adds nothing here:
     /// kernelbase tries the added directories itself (D179). The flags
     /// apply to the DLL and its dependencies (LoadLibraryExW).
+    /// `LOAD_WITH_ALTERED_SEARCH_PATH` (0x8) alone, which kernelbase passes
+    /// for a path: the DLL's directory in the application directory's place,
+    /// then System32 (D957).
     pub fn from_flags(flags: u32) -> Search {
         let dll_dir = flags & 0x100 != 0;
         let app = flags & (0x200 | 0x1000) != 0;
         let system32 = flags & (0x800 | 0x1000) != 0;
-        if dll_dir || app || system32 { Search { dll_dir, app, system32 } } else { Search::DEFAULT }
+        if dll_dir || app || system32 {
+            Search { dll_dir, app, system32 }
+        } else if flags & 0x8 != 0 {
+            Search::ALTERED
+        } else {
+            Search::DEFAULT
+        }
     }
 }
 

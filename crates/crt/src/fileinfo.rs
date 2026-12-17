@@ -30,6 +30,9 @@ pub mod share {
     pub const DENYWR: i32 = 0x20;
     pub const DENYRD: i32 = 0x30;
     pub const DENYNO: i32 = 0x40;
+    /// `_SH_SECURE`: others may read a file opened only for reading, and
+    /// nothing else (D958).
+    pub const SECURE: i32 = 0x80;
 }
 
 /// `_S_IREAD` and `_S_IWRITE`, the `pmode` bits.
@@ -80,6 +83,8 @@ pub fn create_args(oflag: i32, shflag: i32, pmode: i32) -> Option<CreateArgs> {
         share::DENYWR => FILE_SHARE_READ,
         share::DENYRD => FILE_SHARE_WRITE,
         share::DENYNO => FILE_SHARE_READ | FILE_SHARE_WRITE,
+        share::SECURE if access == GENERIC_READ => FILE_SHARE_READ,
+        share::SECURE => 0,
         _ => return None,
     };
     let disposition = match oflag & (oflag::CREAT | oflag::EXCL | oflag::TRUNC) {
@@ -254,6 +259,16 @@ mod tests {
         assert_eq!(create_args(3, share::DENYNO, 0), None);
         assert_eq!(create_args(0, 0, 0), None);
         assert_eq!(create_args(0, 0x50, 0), None);
+    }
+
+    /// D958: `_SH_SECURE` shares reading with a file opened only for
+    /// reading, and nothing with one opened for writing.
+    #[test]
+    fn sh_secure_shares_reading_with_readers_only() {
+        assert_eq!(create_args(oflag::RDONLY, share::SECURE, 0).unwrap().share, FILE_SHARE_READ);
+        assert_eq!(create_args(oflag::WRONLY, share::SECURE, 0).unwrap().share, 0);
+        assert_eq!(create_args(oflag::RDWR | oflag::CREAT, share::SECURE, S_IWRITE).unwrap().share, 0);
+        assert_eq!(create_args(oflag::BINARY, 0x80 | share::DENYNO, 0), None);
     }
 
     #[test]

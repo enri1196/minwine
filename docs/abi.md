@@ -6486,3 +6486,15 @@ is their only user.
   - Any other code is `STATUS_INVALID_DEVICE_REQUEST`; a NULL output with
     a length `STATUS_INVALID_PARAMETER`; a code needing access the handle
     lacks `STATUS_ACCESS_DENIED`.
+
+## M11 LOAD_WITH_ALTERED_SEARCH_PATH (D957)
+
+- **`LdrLoadDll`'s `DllPath`** (call 15), flag-tagged (bit 0 set): bit 3,
+  `LOAD_WITH_ALTERED_SEARCH_PATH` (0x8), alone among the bits, is the
+  alternate search order: the directory of the DLL being loaded, in the
+  application directory's place, then System32, for the DLL's static
+  imports. With any `LOAD_LIBRARY_SEARCH_*` bit the search bits decide, as
+  before. kernelbase's `LoadLibraryExW` passes `0x9` for
+  `LOAD_WITH_ALTERED_SEARCH_PATH` and a name with a path separator; for a
+  bare name it keeps the standard order (Learn leaves that case
+  undefined). Before D957 kernelbase dropped the flag.

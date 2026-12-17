@@ -885,3 +885,25 @@ fn a_redirected_dll_with_a_forwarded_export_is_refused() {
     assert_eq!(status_of(&err), NtStatus::INVALID_IMAGE_FORMAT);
     assert!(m.get("sc.dll").is_none() && m.get("bridge.dll").is_none(), "the load is rolled back");
 }
+
+/// D957: `LOAD_WITH_ALTERED_SEARCH_PATH` (0x8, which kernelbase passes for
+/// a path) searches the DLL's directory for its dependencies, in the
+/// application directory's place, then System32; a search flag beside it
+/// is that flag's order.
+#[test]
+fn the_altered_search_path_finds_dependencies_in_the_dlls_directory() {
+    assert_eq!(Search::from_flags(0x8), Search::ALTERED);
+    assert_eq!(Search::from_flags(0x8 | 0x800), Search::from_flags(0x800));
+    let plug = r"\??\C:\work\plug\";
+    let (mut e, mut m) = (env(), modules());
+    m.end_process_start();
+    e.sys("kernel32.dll", plain_dll());
+    e.sys("kernelbase.dll", plain_dll());
+    let fixdll = e.files.remove(&format!("{SYSTEM32}fixdll.dll")).unwrap();
+    e.files.insert(format!("{plug}fixdll.dll"), fixdll);
+    e.files.insert(format!("{plug}p.dll"), dll_importing_fixdll());
+    let req = parse_request(r"C:\work\plug\p.dll").unwrap();
+    let l = m.load_dynamic(&mut e, &req, Search::from_flags(0x8)).unwrap();
+    assert_eq!(m.get("fixdll.dll").unwrap().path, r"C:\work\plug\fixdll.dll");
+    assert_eq!(m.get("p.dll").unwrap().base, l.base);
+}

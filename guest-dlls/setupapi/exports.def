@@ -13,6 +13,9 @@ CM_Get_Device_ID_List_SizeW
 CM_Get_Device_ID_ListW
 CM_Locate_DevNodeW
 SetupGetInfDriverStoreLocationW
+; D958: a setup class's GUIDs from its name.
+SetupDiClassGuidsFromNameA
+SetupDiClassGuidsFromNameW
 SetupDiDestroyDeviceInfoList
 SetupDiEnumDeviceInfo
 SetupDiEnumDeviceInterfaces

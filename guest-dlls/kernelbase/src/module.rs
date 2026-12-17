@@ -256,7 +256,11 @@ pub extern "system" fn LoadLibraryExW(name: u64, file: u64, flags: u32) -> u64 {
         None
     };
     let mut us = base::unicode_string(full.as_ref().map_or(name, |b| b.addr()));
+    // LOAD_WITH_ALTERED_SEARCH_PATH with a path: the loader gets the flag,
+    // and the DLL's directory takes the application directory's place for
+    // its dependencies (D957). Without a path it is the standard order.
     let search = match flags & SEARCH_FLAGS {
+        0 if flags & ALTERED_SEARCH_PATH != 0 && has_sep => ALTERED_SEARCH_PATH,
         0 => DEFAULT_DIRS.load(Ordering::Relaxed),
         f => f,
     };

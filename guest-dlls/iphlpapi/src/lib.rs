@@ -1,8 +1,10 @@
 //! Our iphlpapi.dll (M11, D808): `GetAdaptersInfo`, which a target program
 //! (2018) imports, and `GetAdaptersAddresses` (D880), which The target program's
 //! a third-party DLL imports. D907: the ICMP echo calls Clair Obscur
-//! imports (`IcmpCreateFile`, `IcmpSendEcho`, `IcmpCloseHandle`). The rest
-//! of iphlpapi stays absent (D735).
+//! imports (`IcmpCreateFile`, `IcmpSendEcho`, `IcmpCloseHandle`). D958: the
+//! interface table God of War Ragnarök's PS PC SDK reads (`GetIfTable2Ex`,
+//! `GetIfTable2`, `GetIfEntry2`, `FreeMibTable`). The rest of iphlpapi stays
+//! absent (D735).
 
 #![no_std]
 #![allow(non_snake_case)]
@@ -138,4 +140,67 @@ pub extern "system" fn GetCurrentThreadCompartmentId() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn SetCurrentThreadCompartmentId(id: u32) -> u32 {
     if id == COMPARTMENT_PRIMARY { 0 } else { ERROR_INVALID_PARAMETER }
+}
+
+/// `ERROR_FILE_NOT_FOUND`, `ERROR_NOT_ENOUGH_MEMORY`.
+const ERROR_FILE_NOT_FOUND: u32 = 2;
+const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
+/// `MibIfTableNormalWithoutStatistics`, the highest `MIB_IF_TABLE_LEVEL`
+/// (`MibIfTableNormal` 0 and `MibIfTableRaw` 1 below it).
+const MIB_IF_TABLE_LEVEL_MAX: u32 = 2;
+/// `MIB_IF_TABLE2`'s header: `NumEntries`, padded to the 8-byte alignment
+/// of the `MIB_IF_ROW2` array that follows it.
+const IF_TABLE2_HEADER: u64 = 8;
+
+/// `NETIO_STATUS GetIfTable2Ex(MIB_IF_TABLE_LEVEL Level, PMIB_IF_TABLE2
+/// *Table)` (D958): a table of no interfaces, `NO_ERROR`, under the same
+/// `limit iphlpapi-adapters` as `GetAdaptersAddresses` (D808, D880): a
+/// Windows machine always lists at least its loopback interface here. The
+/// table is a process-heap block the caller frees with `FreeMibTable`. A
+/// NULL `Table` or an unknown level is `ERROR_INVALID_PARAMETER` (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetIfTable2Ex(level: u32, table: u64) -> u32 {
+    if table == 0 || level > MIB_IF_TABLE_LEVEL_MAX {
+        return ERROR_INVALID_PARAMETER;
+    }
+    // Zeroed: `NumEntries` is 0.
+    let Some(block) = imports::HeapBlock::new_zeroed(IF_TABLE2_HEADER) else {
+        return ERROR_NOT_ENOUGH_MEMORY;
+    };
+    ptr::write_u64(table, block.into_raw());
+    0
+}
+
+/// `NETIO_STATUS GetIfTable2(PMIB_IF_TABLE2 *Table)` (D958): `GetIfTable2Ex`
+/// at `MibIfTableNormal` (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetIfTable2(table: u64) -> u32 {
+    GetIfTable2Ex(0, table)
+}
+
+/// `NETIO_STATUS GetIfEntry2(PMIB_IF_ROW2 Row)` (D958): minwine lists no
+/// interface, so a row naming one by `InterfaceLuid` (offset 0) or, when
+/// that is zero, `InterfaceIndex` (offset 8) is `ERROR_FILE_NOT_FOUND`,
+/// Learn's code for an interface "not a value on the local machine". A
+/// NULL row, or one with both unspecified, is `ERROR_INVALID_PARAMETER`
+/// (Learn).
+#[unsafe(no_mangle)]
+pub extern "system" fn GetIfEntry2(row: u64) -> u32 {
+    if row == 0 {
+        return ERROR_INVALID_PARAMETER;
+    }
+    // `InterfaceLuid` and `InterfaceIndex`, the row's first 12 bytes.
+    let mut key = [0u8; 12];
+    ptr::read_bytes_into(ptr::GuestPtr::new(row), &mut key);
+    if key.iter().all(|&b| b == 0) {
+        return ERROR_INVALID_PARAMETER;
+    }
+    ERROR_FILE_NOT_FOUND
+}
+
+/// `VOID FreeMibTable(PVOID Memory)` (D958): frees a table this DLL handed
+/// out; NULL is nothing to free (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn FreeMibTable(memory: u64) {
+    drop(imports::HeapBlock::from_raw(memory));
 }
