@@ -49,7 +49,8 @@ mod mmdeviceapi;
 mod mmreg;
 mod mmsystem;
 mod ole;
-mod plain;
+#[doc(hidden)]
+pub mod plain;
 mod pool;
 mod process;
 mod rawinput;

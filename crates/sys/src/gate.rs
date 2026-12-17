@@ -272,6 +272,30 @@ pub fn call_nested_frame(entry: u64, frame: &Win64CallFrame) -> Result<GuestRetu
     Ok(r)
 }
 
+/// [`call_nested`] for 32-bit guest code (D1107): `entry` called with
+/// `args` on the 32-bit stack just below the frame of the gate call in
+/// progress, the gate re-armed for the duration.
+pub fn call_nested32(entry: u32, args: &[u32]) -> Result<GuestReturn, NestError> {
+    let guest_rsp = GUEST_RSP.with(Cell::get);
+    if guest_rsp == 0 {
+        return Err(NestError::NotInGateCall);
+    }
+    let depth = DEPTH.with(Cell::get);
+    let marker = 0u8;
+    let sp = &marker as *const u8 as u64;
+    let limit = HOST_LIMIT.with(Cell::get);
+    if depth >= MAX_NESTING || sp < limit || sp - limit < NESTED_STACK_RESERVE {
+        return Err(NestError::TooDeep);
+    }
+    // The 32-bit caller's frame and its RawCall are at or above the stack
+    // pointer the gate saw; the space below is free.
+    let Ok(stack_top) = u32::try_from(guest_rsp & !15) else { return Err(NestError::NotInGateCall) };
+    DEPTH.with(|d| d.set(depth + 1));
+    let r = crate::wow64::call_entry32_rearmed(entry, stack_top, args);
+    DEPTH.with(|d| d.set(depth));
+    r.map_err(NestError::Entry)
+}
+
 /// Encode a result for the asm: bit 32 set means "leave", bit 33 "only
 /// this thread".
 fn encode(r: GateResult) -> u64 {

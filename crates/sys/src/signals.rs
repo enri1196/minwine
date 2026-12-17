@@ -972,12 +972,14 @@ pub fn install_fault_handlers() -> io::Result<AltStack> {
     // SAFETY: all-zero bytes are a valid `struct sigaction`: no handler, an
     // empty mask, no flags, no restorer.
     let mut act: libc::sigaction = unsafe { std::mem::zeroed() };
-    act.sa_sigaction = handler as libc::sighandler_t;
     act.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_NODEFER;
     for sig in [SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP] {
-        // SAFETY: `act` is a valid `struct sigaction` whose handler is an
-        // async-signal-safe `extern "C"` function with the SA_SIGINFO
-        // signature.
+        // Behind the WoW64 prologue, which gives the handler the host's FS
+        // base when 32-bit code was interrupted (D1107).
+        act.sa_sigaction = crate::wow64::hook(sig, handler) as libc::sighandler_t;
+        // SAFETY: `act` is a valid `struct sigaction` whose handler is the
+        // WoW64 prologue in front of an async-signal-safe `extern "C"`
+        // function with the SA_SIGINFO signature.
         let r = unsafe { libc::sigaction(sig, &act, core::ptr::null_mut()) };
         if r != 0 {
             return Err(io::Error::last_os_error());
@@ -1157,12 +1159,13 @@ fn install_restarting(
     // SAFETY: all-zero bytes are a valid `struct sigaction`: no handler, an
     // empty mask, no flags, no restorer.
     let mut act: libc::sigaction = unsafe { std::mem::zeroed() };
-    act.sa_sigaction = handler as libc::sighandler_t;
     act.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_RESTART;
     for &sig in sigs {
-        // SAFETY: `act` is a valid `struct sigaction` whose handler is an
-        // async-signal-safe `extern "C"` function with the SA_SIGINFO
-        // signature.
+        // Behind the WoW64 prologue (D1107).
+        act.sa_sigaction = crate::wow64::hook(sig, handler) as libc::sighandler_t;
+        // SAFETY: `act` is a valid `struct sigaction` whose handler is the
+        // WoW64 prologue in front of an async-signal-safe `extern "C"`
+        // function with the SA_SIGINFO signature.
         if unsafe { libc::sigaction(sig, &act, core::ptr::null_mut()) } != 0 {
             return Err(io::Error::last_os_error());
         }

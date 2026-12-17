@@ -227,7 +227,16 @@ crate::abi_struct! {
         /// `minwine_raw_syscall`'s scratch word: the resume address, held
         /// for the few instructions before it is on the raw-syscall stack.
         pub raw_syscall_resume: u64 = 0x1920 | 0x1060,
-        pub _r1: [u8; crate::pick(0x6D8, 0xF98)] = 0x1928 | 0x1068,
+        /// In a 32-bit process (D1107, D1111), the host's FS base for this
+        /// thread: the mode switch and the signal handlers restore it from
+        /// here, reached from the TEB32 at `-0x2000`, when 32-bit code
+        /// leaves. Unused elsewhere.
+        pub wow64_host_fs: u64 = 0x1928 | 0x1068,
+        /// In a 32-bit process, the 64-bit `IO_STATUS_BLOCK` a synchronous
+        /// 32-bit I/O call is run with; the runtime copies it out to the
+        /// caller's 32-bit block (D1111). Unused elsewhere.
+        pub wow64_io_status: [u64; 2] = 0x1930 | 0x1070,
+        pub _r1: [u8; crate::pick(0x6C0, 0xF80)] = 0x1940 | 0x1080,
     }
 }
 

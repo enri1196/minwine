@@ -105,6 +105,7 @@ pub mod tsc;
 pub mod tty;
 pub mod uring;
 pub mod vulkan;
+pub mod wow64;
 pub mod write_watch;
 
 #[cfg(test)]

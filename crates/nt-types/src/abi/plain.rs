@@ -82,6 +82,22 @@ impl<T> Plain for BuffPtr<T> {
     }
 }
 
+/// Byte equality of two strings in a constant (`x86_offset`, D1111).
+pub const fn str_eq(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
 /// The size of the field `field` returns, for
 /// [`assert_layout!`](crate::assert_layout)'s padding check: the closure is
 /// never called, it only names the field's type.
@@ -275,6 +291,20 @@ macro_rules! abi_struct {
 
         $crate::abi_struct!(@impls $s, $size, { $($f: $off),+ }, $($opt)*);
         $crate::abi_struct!(@x86 $s, $size86, { $($f: $off86),+ }, $($opt)*);
+
+        impl $s {
+            /// The size of the i686 layout (D1109), for 64-bit host code that
+            /// writes the 32-bit structure of a WoW64 process (D1111).
+            pub const X86_SIZE: usize = $size86;
+
+            /// The offset of field `name` in the i686 layout (D1109, D1111).
+            /// Used in a constant, a name that is not a field fails to
+            /// compile.
+            pub const fn x86_offset(name: &str) -> usize {
+                $( if $crate::abi::plain::str_eq(name, stringify!($f)) { return $off86; } )+
+                panic!("not a field of the structure")
+            }
+        }
     };
     (
         #[layout(size = $size:literal $(, $opt:ident)*)]

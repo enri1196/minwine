@@ -191,7 +191,7 @@ const _: () = {
 
 #[derive(Clone, Copy)]
 #[repr(C)]
-struct RawReturn {
+pub(crate) struct RawReturn {
     value: u64,
     kind: u64,
 }
@@ -225,7 +225,7 @@ pub enum GuestReturn {
 }
 
 impl GuestReturn {
-    fn from_raw(v: RawReturn) -> GuestReturn {
+    pub(crate) fn from_raw(v: RawReturn) -> GuestReturn {
         match v.kind {
             0 => GuestReturn::Returned(v.value),
             1 => GuestReturn::Exited(v.value as u32),
