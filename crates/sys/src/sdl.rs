@@ -125,6 +125,7 @@ mod tests {
 pub mod audio;
 mod gamepad;
 mod output_order;
+mod xwayland;
 pub use gamepad::{JoystickInfo, JoystickState, MAPPINGS, PadEvent, PadInfo, PadPower, PadState, RUMBLE_MS, TestStep};
 
 static OWNER_TAKEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -901,15 +902,21 @@ impl Owner {
         }
         // SAFETY: the array SDL allocated above.
         unsafe { sdl3_sys::stdinc::SDL_free(list.cast()) };
-        // The primary KWin announces (D947), read on this owner thread.
+        // The primary KWin announces (D947), else XWayland's RandR primary
+        // (D950), read on this owner thread.
         let display = self.wayland_display().unwrap_or(0) as *mut std::ffi::c_void;
-        if let Some(a) = output_order::query(display)
-            && let Some(p) = a.order.first()
-        {
+        let announced = output_order::query(display);
+        let outputs = announced.as_ref().map_or(&[][..], |a| &a.outputs[..]);
+        let found = {
             let shown: Vec<(&str, i32, i32)> = out.iter().map(|d| (d.name.as_str(), d.x, d.y)).collect();
-            if let Some(i) = output_order::primary_index(&shown, &a.outputs, p) {
-                out[i].compositor_primary = true;
-            }
+            announced
+                .as_ref()
+                .and_then(|a| a.order.as_ref()?.first())
+                .and_then(|p| output_order::primary_index(&shown, outputs, p))
+                .or_else(|| xwayland::primary_index(&shown, outputs, &xwayland::query()?))
+        };
+        if let Some(i) = found {
+            out[i].compositor_primary = true;
         }
         Ok(out)
     }
@@ -1592,6 +1599,7 @@ pub struct DisplayInfo {
     pub refresh_mhz: u32,
     pub primary: bool,
     /// The compositor announces this output as the user's primary (KDE's
-    /// `kde_output_order_v1`, D947); SDL's `primary` is only its guess.
+    /// `kde_output_order_v1`, D947, else XWayland's RandR primary, D950);
+    /// SDL's `primary` is only its guess.
     pub compositor_primary: bool,
 }

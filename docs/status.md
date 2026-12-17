@@ -169,7 +169,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   (D826).
   On KDE Plasma the primary monitor is the one KDE names primary, read
   from KWin's output order (`kde_output_order_v1`), wherever it sits; the
-  other monitors are placed around it (D947).
+  other monitors are placed around it (D947). Elsewhere it is the primary
+  the compositor gives Xwayland (X11's RandR primary: COSMIC's choice in its
+  settings, Mutter's primary monitor), read while Xwayland runs (D950).
 
 ## Implemented
 

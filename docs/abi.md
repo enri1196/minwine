@@ -6026,7 +6026,8 @@ Two diagnostics, off unless minwine's host environment sets them.
   compositor fullscreen, monitor, and what is sent to the compositor),
   the display settings changes asked, and what the compositor reports
   (the outputs' positions, sizes, pixels, refresh, SDL's primary flag and
-  the compositor's from KDE's output order (D947), a window's size,
+  the compositor's from KDE's output order (D947) or XWayland's RandR
+  primary (D950), a window's size,
   output, state and focus). Output names are not written:
   a compositor's description can carry a monitor's serial number. It
   changes nothing the guest sees.

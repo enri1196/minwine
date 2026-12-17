@@ -43,7 +43,7 @@ pub struct Output {
     /// SDL's primary flag: a guess on Wayland.
     pub primary: bool,
     /// The compositor announces the output as the user's primary (KDE's
-    /// output order, D947).
+    /// output order, D947, else XWayland's RandR primary, D950).
     pub compositor_primary: bool,
     /// The connector the host's DRM device names it by (`DP-1`), when the
     /// output could be matched to one (D825).
@@ -281,9 +281,10 @@ impl Topology {
         // Primary first, then by position. Windows' primary monitor holds
         // the virtual screen's origin (Learn, "The Virtual Screen"); the
         // rectangles are placed around it. The primary is the one the
-        // compositor announces (KDE, D947), else the output at the
-        // compositor's logical origin (D824), else the one SDL calls
-        // primary, else the first.
+        // compositor announces (KDE's output order, D947, else XWayland's
+        // RandR primary, D950), else the output at the compositor's
+        // logical origin (D824), else the one SDL calls primary, else the
+        // first.
         let primary = next
             .iter()
             .position(|m| m.output.compositor_primary)

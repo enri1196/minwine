@@ -9,11 +9,14 @@
 //! owner thread ([`super::Owner::displays`]). The binding is made per query
 //! and torn down before it returns: displays are enumerated only at start
 //! and on display events, and KWin sends the whole list on every bind, so
-//! no state outlives a query. Any failure (no library, no global, no
-//! `done`) answers `None`.
+//! no state outlives a query. Any failure (no library, no registry, a
+//! failed roundtrip) answers `None`; a compositor without the global, or
+//! one that sends no `done`, answers its outputs without an order.
 //!
 //! The protocol's description says regular clients must not use it; it is
 //! read only, and it is the only source of KDE's primary on Wayland (D947).
+//! The `wl_output` names and descriptions read with it also match XWayland's
+//! primary output to SDL's display ([`super::xwayland`], D950).
 
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::sync::OnceLock;
@@ -56,8 +59,9 @@ pub(crate) struct OutputInfo {
 /// What the compositor announced.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Announced {
-    /// The output names, the primary first.
-    pub order: Vec<String>,
+    /// The output names, the primary first; `None` without
+    /// `kde_output_order_v1` or its `done`.
+    pub order: Option<Vec<String>>,
     pub outputs: Vec<OutputInfo>,
 }
 
@@ -330,9 +334,9 @@ static OUTPUT_LISTENER: OutputListener = OutputListener {
     description: output_description,
 };
 
-/// The output order KWin announces on `display` (SDL's `wl_display`), with
-/// the outputs it names; `None` when the compositor does not announce one.
-/// Call it on the thread that owns SDL's video.
+/// The `wl_output`s of `display` (SDL's `wl_display`) and the order KWin
+/// announces, if it does; `None` when they cannot be read. Call it on the
+/// thread that owns SDL's video.
 pub(crate) fn query(display: *mut c_void) -> Option<Announced> {
     if display.is_null() {
         return None;
@@ -412,19 +416,19 @@ fn with_registry(wl: &Wl, display: *mut c_void, queue: *mut c_void, registry: *m
         return None;
     }
     let found: Vec<Global> = globals.clone();
-    let order_global = found.iter().find(|g| g.1 == "kde_output_order_v1")?.0;
+    let order_global = found.iter().find(|g| g.1 == "kde_output_order_v1").map(|g| g.0);
     let output_globals: Vec<u32> =
         found.iter().filter(|g| g.1 == "wl_output" && g.2 >= OUTPUT_VERSION).map(|g| g.0).collect();
 
     let mut order = Order::default();
-    let order_proxy =
-        bind(wl, registry, order_global, (&raw const ORDER_INTERFACE.0) as usize, c"kde_output_order_v1", 1);
-    if order_proxy.is_null() {
-        return None;
+    let order_proxy = order_global
+        .map(|g| bind(wl, registry, g, (&raw const ORDER_INTERFACE.0) as usize, c"kde_output_order_v1", 1))
+        .filter(|p| !p.is_null());
+    if let Some(p) = order_proxy {
+        // SAFETY: a live proxy, a static listener of its events and `order`,
+        // which outlives the proxy's dispatch here.
+        unsafe { (wl.add_listener)(p, (&raw const ORDER_LISTENER).cast(), (&raw mut order).cast()) };
     }
-    // SAFETY: a live proxy, a static listener of its events and `order`,
-    // which outlives the proxy's dispatch here.
-    unsafe { (wl.add_listener)(order_proxy, (&raw const ORDER_LISTENER).cast(), (&raw mut order).cast()) };
     let mut infos: Vec<Box<OutputInfo>> = output_globals.iter().map(|_| Box::default()).collect();
     let mut outputs = Vec::new();
     for (&g, info) in output_globals.iter().zip(infos.iter_mut()) {
@@ -438,7 +442,8 @@ fn with_registry(wl: &Wl, display: *mut c_void, queue: *mut c_void, registry: *m
         unsafe { (wl.add_listener)(p, (&raw const OUTPUT_LISTENER).cast(), at) };
         outputs.push(p);
     }
-    // KWin sends the list on bind; a few roundtrips at most.
+    // The outputs and KWin's list are sent on bind: one roundtrip delivers
+    // them, a few at most for the list's `done`.
     let mut ok = true;
     for _ in 0..4 {
         // SAFETY: SDL's live display and our queue.
@@ -446,7 +451,7 @@ fn with_registry(wl: &Wl, display: *mut c_void, queue: *mut c_void, registry: *m
             ok = false;
             break;
         }
-        if order.complete().is_some() {
+        if order_proxy.is_none() || order.complete().is_some() {
             break;
         }
     }
@@ -455,9 +460,14 @@ fn with_registry(wl: &Wl, display: *mut c_void, queue: *mut c_void, registry: *m
         // our live proxy, which is not used again.
         unsafe { (wl.marshal_flags)(p, DESTROY, std::ptr::null(), OUTPUT_VERSION, MARSHAL_DESTROY) };
     }
-    // SAFETY: kde_output_order_v1.destroy on our live proxy, not used again.
-    unsafe { (wl.marshal_flags)(order_proxy, DESTROY, std::ptr::null(), 1, MARSHAL_DESTROY) };
-    let names = order.complete().filter(|_| ok)?.to_vec();
+    if let Some(p) = order_proxy {
+        // SAFETY: kde_output_order_v1.destroy on our live proxy, not used again.
+        unsafe { (wl.marshal_flags)(p, DESTROY, std::ptr::null(), 1, MARSHAL_DESTROY) };
+    }
+    if !ok {
+        return None;
+    }
+    let names = order.complete().map(<[String]>::to_vec);
     Some(Announced { order: names, outputs: infos.into_iter().map(|b| *b).collect() })
 }
 
