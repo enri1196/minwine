@@ -97,6 +97,12 @@ name: m11-three-games-windows
 #                            three ways, service 0xFFFFFFFF, ZwClose(NULL)),
 #                            and whether ntdll's stub numbers match the Zw*
 #                            export address order (D953)
+#   m11_keyedevent_probe.exe the same packer (D977): NtWaitForKeyedEvent and
+#                            NtReleaseKeyedEvent's statuses with each argument
+#                            bad alone and in pairs (check order), own and
+#                            system keyed events, access rights; and whether
+#                            an exception reaches a handler in an image
+#                            mapped only with NtMapViewOfSection(SEC_IMAGE)
 #
 # Input `probes` (optional): a space-separated subset of the list in PROBES
 # to run instead of all of them, in that order.
@@ -119,7 +125,7 @@ permissions:
 env:
   # Pinned toolchain for guest DLLs and test programs (same pin as ci.yml, D15).
   LLVM_MINGW_VERSION: "20261006"
-  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe m11_exports_probe m11_msi_install_probe m11_msi_ordinals_probe m11_msi_custom_action m11_icacls_probe m11_rawsys_probe"
+  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe m11_exports_probe m11_msi_install_probe m11_msi_ordinals_probe m11_msi_custom_action m11_icacls_probe m11_rawsys_probe m11_keyedevent_probe"
   # The probes the run job runs: the input's subset, else all of them.
   RUN_PROBES: ${{ inputs.probes }}
 
