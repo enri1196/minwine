@@ -282,7 +282,7 @@ pub(crate) fn request(
     return_length: Option<GuestPtr<u32>>,
 ) -> Result<Done, NtStatus> {
     let reply = |o: Outcome, rest: &[u8]| out(output, output_length, o, &[rest], return_length).map(Done::Reply);
-    if !(op::OPEN_SESSION..=op::SET_REDIRECTS).contains(&operation) {
+    if !(op::OPEN_SESSION..=op::WRITE).contains(&operation) {
         return Err(NtStatus::INVALID_PARAMETER);
     }
     match operation {
@@ -439,8 +439,12 @@ pub(crate) fn request(
             let mut at = <nh::SendHeader as Plain>::SIZE;
             let headers = text(&input, &mut at, h.headers_len)?;
             let body = input[at..].to_vec();
-            Op::Send { headers, body }
+            // The declared length may pass the body: the rest comes by
+            // WRITE (D962). Less than the body is the guest's error.
+            let more = h.total.checked_sub(body.len() as u32).ok_or(NtStatus::INVALID_PARAMETER)?;
+            Op::Send { headers, body, more }
         }
+        op::WRITE => Op::Write { data: input },
         op::RECEIVE => Op::Receive,
         op::AVAILABLE => Op::Available,
         op::READ => {
@@ -532,7 +536,7 @@ impl Wake for Notify {
 /// answered to its waiter or queued (D751 item 2).
 fn finish(slot: &Arc<Slot>, queue: &Queue, req: Request, operation: u32, r: Result<Answer, Fail>) {
     let (outcome, data) = match r {
-        Ok(Answer::Sent(n) | Answer::Available(n)) => (Outcome::ok(n), Vec::new()),
+        Ok(Answer::Sent(n) | Answer::Available(n) | Answer::Written(n)) => (Outcome::ok(n), Vec::new()),
         Ok(Answer::Received(n)) => {
             (Outcome { redirects: n, ..Outcome::default() }, headers_answer(&req).unwrap_or_default())
         }

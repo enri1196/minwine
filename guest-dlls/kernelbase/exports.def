@@ -489,6 +489,8 @@ PathRenameExtensionA
 PathRenameExtensionW
 PathSkipRootA
 PathSkipRootW
+PathStripPathA
+PathStripPathW
 PathStripToRootA
 PathStripToRootW
 PathUnquoteSpacesA
@@ -692,6 +694,7 @@ UnmapViewOfFile
 UnregisterWait
 UnregisterWaitEx
 UpdateProcThreadAttribute
+UrlEscapeW
 VerifyConsoleIoHandle
 VerifyVersionInfoA
 VerifyVersionInfoW

@@ -16,7 +16,8 @@
 //! - [`argv`]: `CommandLineToArgvW`'s splitting (D435);
 //! - [`drop`]: the `DROPFILES` block of an `HDROP` (D435);
 //! - [`userenv`]: `GetUserProfileDirectoryW`'s buffer rule (D737);
-//! - [`lnk`]: shell link files, [MS-SHLLINK] (D748).
+//! - [`lnk`]: shell link files, [MS-SHLLINK] (D748);
+//! - [`url`]: `UrlEscapeW`'s escaping (D962).
 
 #![no_std]
 
@@ -32,6 +33,7 @@ pub mod legacy;
 pub mod lnk;
 pub mod matchspec;
 pub mod text;
+pub mod url;
 pub mod userenv;
 
 #[cfg(test)]

@@ -1,0 +1,9 @@
+# M11, D962 (tests/guest-progs/m11_shlwapi_url.c): shlwapi's PathStripPathA
+# and PathStripPathW over drive, UNC, relative and root paths, and
+# UrlEscapeW: the default rules for the http, file, mailto and other
+# schemes, each flag (SPACES_ONLY, DONT_ESCAPE_EXTRA_INFO, PERCENT,
+# SEGMENT_ONLY, AS_UTF8, ASCII_URI_COMPONENT and PsPcSdk's 0x83000),
+# characters past ASCII, the size protocol and E_INVALIDARG. Golden from
+# Wine.
+exe = m11_shlwapi_url.exe
+since = M11

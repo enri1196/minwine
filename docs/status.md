@@ -1004,8 +1004,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   per-process completion queue and run their callbacks on one callback
   thread per process, with no thread per request. M11 added
   WinHttpAddRequestHeaders, WinHttpSetOption, WinHttpCheckPlatform and the
-  two proxy queries (D835). Not implemented: WinHttpWriteData, most
-  options, authentication, WebSockets, connection reuse across requests,
+  two proxy queries (D835), and WinHttpWriteData (D962). Not implemented:
+  chunked request bodies, most options, authentication, WebSockets, connection reuse across requests,
   the informational callbacks (resolving, connecting, sending); every
   other export is absent and fails closed. No native run yet.
 - Uniscribe (M9 Task 46 follow-up, D752): usp10.dll exports the seven
@@ -1514,6 +1514,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     per-boot key in a volatile registry key.
   - A DPAPI prompt is `ERROR_NOT_SUPPORTED`; the error codes are inferred.
     No dpapi.dll. Self-checking case `m11_dpapi`.
+- PS PC SDK requests (M11, D962), for God of War Ragnarök's `PsPcSdk.dll`:
+  `WinHttpWriteData` gives the request body that `WinHttpSendRequest`'s
+  `dwTotalLength` declared past its optional data, synchronous and
+  asynchronous (one `WRITE_COMPLETE` per call), through a new
+  `MinwineHttp` WRITE operation that streams into hyper's body;
+  shlwapi's `PathStripPathA/W` and `UrlEscapeW` (every Learn flag; Wine's
+  golden except `URL_ESCAPE_ASCII_URI_COMPONENT`, where Wine departs from
+  Learn). Not observed natively.
 - `GetFileVersionInfo*` of a bare file name (M11, D902) searches as
   LoadLibrary does: the application directory, System32, the Windows
   directory, the current directory, then `PATH` (the application directory

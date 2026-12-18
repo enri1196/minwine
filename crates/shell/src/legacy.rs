@@ -39,7 +39,26 @@ pub fn find_file_name(t: &(impl Text + ?Sized)) -> usize {
     last
 }
 
-/// `PathSkipRoot`: `PathCchSkipRoot`'s answer, except that a drive without
+/// `PathStripPath`: the file name [`find_file_name`] finds, moved with its
+/// NUL to the start of the buffer (Learn: the path portion removed). A
+/// path whose file name is the whole path is left as it is.
+pub fn strip_path(t: &mut (impl TextMut + ?Sized)) {
+    let f = find_file_name(t);
+    if f == 0 {
+        return;
+    }
+    let mut i = 0;
+    loop {
+        let c = t.at(f + i);
+        t.put(i, c);
+        if c == NUL {
+            return;
+        }
+        i += 1;
+    }
+}
+
+/// `PathSkipRoot`:`PathCchSkipRoot`'s answer, except that a drive without
 /// its `\` has no root to skip.
 pub fn skip_root(t: &(impl Text + ?Sized), ext: bool) -> Option<usize> {
     match cch::root_ext(t, ext) {

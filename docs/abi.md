@@ -3796,11 +3796,17 @@ No NT call is added.
   Input and output are each at most `MAX_TRANSFER` (1 MiB). The operations
   (`nt_types::http::op`) are 1 OPEN_SESSION, 2 ADD_ROOT, 3 SET_TIMEOUTS,
   4 OPEN_REQUEST, 5 SEND, 6 RECEIVE, 7 HEADERS, 8 AVAILABLE, 9 READ,
-  10 CANCEL, 11 CLOSE, 12 QUEUE, 13 DRAIN (D751) and 14 SET_REDIRECTS
+  10 CANCEL, 11 CLOSE, 12 QUEUE, 13 DRAIN (D751), 14 SET_REDIRECTS
   (D835: a request's redirect policy before SEND, a `u32` from
   `nt_types::http::redirect`, 0 NEVER, 1 NOT_TO_HTTP, the default, 2
   ALWAYS; another value is `STATUS_INVALID_PARAMETER`, a session id
-  `ERROR_WINHTTP_INCORRECT_HANDLE_TYPE`). Every output starts
+  `ERROR_WINHTTP_INCORRECT_HANDLE_TYPE`) and 15 WRITE (D962:
+  `WinHttpWriteData`, input the next body bytes of a request whose SEND
+  declared `SendHeader.total` past its body; the `Outcome`'s count is the
+  bytes written; a request with none left to write answers
+  `ERROR_WINHTTP_INCORRECT_HANDLE_STATE`, more bytes than are left
+  `ERROR_INVALID_PARAMETER`). SEND's `total` below its body's length is
+  `STATUS_INVALID_PARAMETER`; the request's `Content-Length` is `total`. Every output starts
   with an `Outcome` (16 bytes: the WinHTTP or Win32 error, 0 for success;
   the TLS failure flags; a count; the redirects followed); OPEN_SESSION and
   OPEN_REQUEST follow it with the `u64` id, HEADERS and a RECEIVE's
@@ -3815,7 +3821,7 @@ No NT call is added.
   the NT handle of an auto-reset event. `ReturnLength` gets the whole
   answer's length; a short output is `STATUS_BUFFER_TOO_SMALL` (DRAIN
   keeps the completion queued). An unknown id is `STATUS_INVALID_HANDLE`.
-- **Futures, not waits (D751).** SEND, RECEIVE, AVAILABLE and READ start
+- **Futures, not waits (D751).** SEND, WRITE, RECEIVE, AVAILABLE and READ start
   the operation as a future on the process's executor, which the reactor
   polls on its own thread (`Executor::post`, run with the reactor's next
   commands), woken by its one-shot polls (`Executor::poll_once`) and

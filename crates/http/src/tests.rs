@@ -201,6 +201,7 @@ fn answer(g: &Got, w: &mut impl Write) {
             simple(w, "200 OK", "", &body);
         }
         "/redirect" => simple(w, "302 Found", "Location: plain\r\n", b""),
+        "/redirect307" => simple(w, "307 Temporary Redirect", "Location: echo\r\n", b""),
         "/loop" => simple(w, "302 Found", "Location: /loop\r\n", b""),
         "/teapot" => simple(w, "418 I'm a little teapot", "", b"short and stout"),
         "/slow" => {
@@ -353,7 +354,7 @@ fn session() -> Arc<Session> {
 
 /// Send, receive and read the whole body, as one future.
 async fn fetch_on(exec: &Arc<Exec>, r: &mut Request, headers: &str, body: &[u8]) -> Result<Vec<u8>, Fail> {
-    r.perform(exec, Op::Send { headers: headers.into(), body: body.to_vec() }).await?;
+    r.perform(exec, Op::Send { headers: headers.into(), body: body.to_vec(), more: 0 }).await?;
     r.perform(exec, Op::Receive).await?;
     let mut all = Vec::new();
     loop {
@@ -447,6 +448,45 @@ fn post_with_extra_headers() {
 }
 
 #[test]
+fn a_body_written_after_the_send() {
+    // D962: WinHttpSendRequest declares 7 bytes and gives 2; WinHttpWriteData
+    // gives the rest; the server gets one body of the declared length.
+    let port = http_server();
+    let e = exec();
+    let r = Request::open(session(), target(false, "127.0.0.1", port, "POST", "/echo")).unwrap();
+    let state = Fail::err(error::INCORRECT_HANDLE_STATE);
+    assert_eq!(r.check(&Op::Write { data: b"x".to_vec() }), Err(state));
+    let (r, a) = run(&e, r, Op::Send { headers: String::new(), body: b"ab".to_vec(), more: 5 });
+    assert_eq!(a, Ok(Answer::Sent(2)));
+    assert_eq!(r.check(&Op::Write { data: b"too long".to_vec() }), Err(Fail::err(error::INVALID_PARAMETER)));
+    let (r, a) = run(&e, r, Op::Write { data: b"cde".to_vec() });
+    assert_eq!(a, Ok(Answer::Written(3)));
+    let (r, a) = run(&e, r, Op::Write { data: b"fg".to_vec() });
+    assert_eq!(a, Ok(Answer::Written(2)));
+    assert_eq!(r.check(&Op::Write { data: b"h".to_vec() }), Err(state));
+    let (r, a) = run(&e, r, Op::Receive);
+    assert_eq!(a, Ok(Answer::Received(0)));
+    let (_, a) = run(&e, r, Op::Read { max: 4096 });
+    let Ok(Answer::Read(body)) = a else { panic!("{a:?}") };
+    let text = String::from_utf8(body).unwrap();
+    assert!(text.contains("content-length: 7\n"), "{text}");
+    assert!(text.ends_with("\n\nabcdefg"), "{text}");
+    // A 307 sends the whole body again, the written bytes included.
+    let r = Request::open(session(), target(false, "127.0.0.1", port, "POST", "/redirect307")).unwrap();
+    let (r, a) = run(&e, r, Op::Send { headers: String::new(), body: Vec::new(), more: 3 });
+    assert_eq!(a, Ok(Answer::Sent(0)));
+    let (r, a) = run(&e, r, Op::Write { data: b"xyz".to_vec() });
+    assert_eq!(a, Ok(Answer::Written(3)));
+    let (r, a) = run(&e, r, Op::Receive);
+    assert_eq!(a, Ok(Answer::Received(1)));
+    let (_, a) = run(&e, r, Op::Read { max: 4096 });
+    let Ok(Answer::Read(body)) = a else { panic!("{a:?}") };
+    let text = String::from_utf8(body).unwrap();
+    assert!(text.starts_with("POST /echo HTTP/1.1\n"), "{text}");
+    assert!(text.ends_with("\n\nxyz"), "{text}");
+}
+
+#[test]
 fn redirects_followed_and_bounded() {
     let port = http_server();
     let (r, body) = fetch(&session(), target(false, "127.0.0.1", port, "GET", "/redirect"), "", b"").unwrap();
@@ -464,7 +504,7 @@ fn a_request_that_follows_no_redirect_answers_the_redirect() {
     let e = exec();
     let mut r = Request::open(session(), target(false, "127.0.0.1", port, "GET", "/redirect")).unwrap();
     r.redirect_policy = Redirects::Never;
-    let (r, a) = run(&e, r, Op::Send { headers: String::new(), body: Vec::new() });
+    let (r, a) = run(&e, r, Op::Send { headers: String::new(), body: Vec::new(), more: 0 });
     a.unwrap();
     let (r, a) = run(&e, r, Op::Receive);
     assert_eq!(a, Ok(Answer::Received(0)));
@@ -475,7 +515,7 @@ fn a_request_that_follows_no_redirect_answers_the_redirect() {
     // The loop that fails under the default policy ends at its first answer.
     let mut r = Request::open(session(), target(false, "127.0.0.1", port, "GET", "/loop")).unwrap();
     r.redirect_policy = Redirects::Never;
-    let (r, a) = run(&e, r, Op::Send { headers: String::new(), body: Vec::new() });
+    let (r, a) = run(&e, r, Op::Send { headers: String::new(), body: Vec::new(), more: 0 });
     a.unwrap();
     let (r, a) = run(&e, r, Op::Receive);
     assert_eq!(a, Ok(Answer::Received(0)));
@@ -510,12 +550,12 @@ fn phases_are_checked() {
     assert_eq!(a, Err(state));
     // A header line that is not one fails the call before it starts.
     assert_eq!(
-        r.check(&Op::Send { headers: "no colon".into(), body: Vec::new() }),
+        r.check(&Op::Send { headers: "no colon".into(), body: Vec::new(), more: 0 }),
         Err(Fail::err(error::INVALID_PARAMETER))
     );
-    let (r, a) = run(&e, r, Op::Send { headers: String::new(), body: Vec::new() });
+    let (r, a) = run(&e, r, Op::Send { headers: String::new(), body: Vec::new(), more: 0 });
     assert_eq!(a, Ok(Answer::Sent(0)));
-    assert_eq!(r.check(&Op::Send { headers: String::new(), body: Vec::new() }), Err(state));
+    assert_eq!(r.check(&Op::Send { headers: String::new(), body: Vec::new(), more: 0 }), Err(state));
     r.canceller().set();
     let (_, a) = run(&e, r, Op::Receive);
     assert_eq!(a, Err(Fail::err(error::OPERATION_CANCELLED)));
@@ -699,7 +739,7 @@ fn cancelling_a_read_mid_body_closes_the_connection() {
     let (port, ended) = stalling_server();
     let e = exec();
     let r = Request::open(session(), target(false, "127.0.0.1", port, "GET", "/")).unwrap();
-    let (r, a) = run(&e, r, Op::Send { headers: String::new(), body: Vec::new() });
+    let (r, a) = run(&e, r, Op::Send { headers: String::new(), body: Vec::new(), more: 0 });
     a.unwrap();
     let (r, a) = run(&e, r, Op::Receive);
     a.unwrap();

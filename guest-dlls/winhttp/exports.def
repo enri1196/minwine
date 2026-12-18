@@ -1,7 +1,8 @@
 ; Exports of our winhttp.dll (D750): the twelve functions OpenTTD 15.3
 ; imports, and the five a target program and a target program import
-; (D835). Every other winhttp function is absent (D54, D735): a
-; fail-closed thunk for a static import, NULL from GetProcAddress.
+; (D835), and WinHttpWriteData for PsPcSdk (D962). Every other winhttp
+; function is absent (D54, D735): a fail-closed thunk for a static
+; import, NULL from GetProcAddress.
 LIBRARY winhttp.dll
 EXPORTS
 WinHttpAddRequestHeaders
@@ -21,3 +22,4 @@ WinHttpSendRequest
 WinHttpSetOption
 WinHttpSetStatusCallback
 WinHttpSetTimeouts
+WinHttpWriteData

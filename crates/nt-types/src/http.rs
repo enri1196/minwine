@@ -88,6 +88,11 @@ pub mod op {
     /// Handle a request. Input `u32`, a [`super::redirect`] policy: which
     /// redirects the request's next receive follows (D835).
     pub const SET_REDIRECTS: u32 = 14;
+    /// Handle a request sent with [`super::SendHeader::total`] past its
+    /// body: input the next body bytes (`WinHttpWriteData`, D962). Output
+    /// [`super::Outcome`] (`value` the bytes written). Completes when the
+    /// host took the bytes for the connection.
+    pub const WRITE: u32 = 15;
 }
 
 /// [`op::SET_REDIRECTS`]' policies (D835).
@@ -194,7 +199,8 @@ crate::abi_struct! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SendHeader {
         pub headers_len: u32 = 0,
-        /// The `Content-Length` the program declared.
+        /// The `Content-Length` the program declared: the body's own length,
+        /// or more, the rest given by [`op::WRITE`] (D962).
         pub total: u32 = 4,
     }
 }

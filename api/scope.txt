@@ -703,6 +703,11 @@ plan vcruntime140.dll __std_type_info_name M11
 # of War target program import. Every other export of both stays later.
 plan wininet.dll InternetOpenA|InternetOpenW|InternetConnectA|InternetConnectW|HttpOpenRequestA|HttpOpenRequestW|HttpAddRequestHeadersW|HttpSendRequestA|HttpSendRequestW|HttpQueryInfoA|HttpQueryInfoW|InternetReadFile|InternetQueryOptionA|InternetSetOptionA|InternetSetOptionW|InternetCloseHandle|InternetCreateUrlW|InternetTimeToSystemTimeW M11
 plan winhttp.dll WinHttpAddRequestHeaders|WinHttpSetOption|WinHttpCheckPlatform|WinHttpGetDefaultProxyConfiguration|WinHttpGetIEProxyConfigForCurrentUser M11
+# D962: God of War Ragnarök's PsPcSdk.dll: WinHttpWriteData, and
+# shlwapi's PathStripPathA/W and UrlEscapeW (kernelbase's code).
+plan winhttp.dll WinHttpWriteData M11
+plan kernelbase.dll|shlwapi.dll|api-ms-win-downlevel-shlwapi-l1-1-0.dll PathStripPathA|PathStripPathW|UrlEscapeW M11
+plan api-ms-win-core-url-l1-1-0.dll UrlEscapeW M11
 plan vcruntime140.dll __intrinsic_setjmp|longjmp|__uncaught_exception|__uncaught_exceptions M11
 
 # ------------------------------------------------------- M11 a target program Win32

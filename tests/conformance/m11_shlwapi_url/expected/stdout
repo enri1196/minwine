@@ -1,0 +1,38 @@
+shlwapi loaded 1
+strip.drive A [file.txt] W [file.txt]
+strip.trailing A [sub\] W [sub\]
+strip.root A [c:\] W [c:\]
+strip.drive_only A [c:] W [c:]
+strip.drive_rel A [file] W [file]
+strip.bare A [file.txt] W [file.txt]
+strip.unc_share A [share] W [share]
+strip.unc_file A [x.bin] W [x.bin]
+strip.spaces A [a file] W [a file]
+strip.slash A [file] W [file]
+strip.empty A [] W []
+escape.http 0x0 22 [http://h/a%20b?c d#e f]
+escape.http_extra 0x0 22 [http://h/a%20b?c d#e f]
+escape.http_spaces 0x0 23 [http://h/a%20b<c>?d%20e]
+escape.http_percent 0x0 20 [http://h/50%25%20off]
+escape.http_unsafe 0x0 43 [http://h/%3Ca%3E%22%7Bb%7D%7C/%5E%5Bc%5D%60]
+escape.http_control 0x0 17 [http://h/a%09b%7F]
+escape.http_noslash 0x0 14 [http:a%20b%2Fc]
+escape.segment 0x0 17 [a%20b%2Fc%3Fd%23e]
+escape.file_localhost 0x0 16 [file:///c:/x%20y]
+escape.file_backslash 0x0 20 [file:///c:/a%20b%23c]
+escape.file_two 0x0 11 [file://c:/x]
+escape.mailto 0x0 24 [mailto:a%2Fb%3Fc%20d%23e]
+escape.other 0x0 13 [foo:a%2Fb%20c]
+escape.relative 0x0 11 [dir/a%20b?c]
+escape.latin 0x0 4 [%E9\u20AC]
+escape.utf8 0x0 15 [%C3%A9%E2%82%AC]
+escape.utf8_pair 0x0 12 [%F0%9F%98%80]
+escape.utf8_lone 0x0 11 [a%EF%BF%BDz]
+size.one 0x80004003 10 first unit 120
+size.short 0x80004003 10
+size.exact 0x0 9 [a%20b%2Fc]
+invalid.null_url 0x80070057
+invalid.null_out 0x80070057
+invalid.null_count 0x80070057
+invalid.zero_count 0x80070057 0
+m11_shlwapi_url done

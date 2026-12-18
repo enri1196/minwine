@@ -2460,7 +2460,7 @@ api-ms-win-core-url-l1-1-0.dll	UrlCompareW	core	later	missing	POST	post-M9	tier-
 api-ms-win-core-url-l1-1-0.dll	UrlCreateFromPathA	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-url-l1-1-0.dll	UrlCreateFromPathW	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-url-l1-1-0.dll	UrlEscapeA	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-core-url-l1-1-0.dll	UrlEscapeW	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-core-url-l1-1-0.dll	UrlEscapeW	core	M11	partial	POST	post-M9	pspc-shlwapi-winhttp-m11-post-m9	m11-pspc-shlwapi-winhttp
 api-ms-win-core-url-l1-1-0.dll	UrlFixupW	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-url-l1-1-0.dll	UrlGetLocationA	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-core-url-l1-1-0.dll	UrlGetLocationW	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -5482,8 +5482,8 @@ api-ms-win-downlevel-shlwapi-l1-1-0.dll	PathSearchAndQualifyA	later	later	missin
 api-ms-win-downlevel-shlwapi-l1-1-0.dll	PathSearchAndQualifyW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-downlevel-shlwapi-l1-1-0.dll	PathSkipRootA	later	M9	tested	T22	M9	known-folders-path-helpers	known-folders-paths
 api-ms-win-downlevel-shlwapi-l1-1-0.dll	PathSkipRootW	later	M9	tested	T22	M9	known-folders-path-helpers	known-folders-paths
-api-ms-win-downlevel-shlwapi-l1-1-0.dll	PathStripPathA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-downlevel-shlwapi-l1-1-0.dll	PathStripPathW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-downlevel-shlwapi-l1-1-0.dll	PathStripPathA	later	M11	tested	POST	post-M9	pspc-shlwapi-winhttp-m11-post-m9	m11-pspc-shlwapi-winhttp
+api-ms-win-downlevel-shlwapi-l1-1-0.dll	PathStripPathW	later	M11	tested	POST	post-M9	pspc-shlwapi-winhttp-m11-post-m9	m11-pspc-shlwapi-winhttp
 api-ms-win-downlevel-shlwapi-l1-1-0.dll	PathStripToRootA	later	M9	tested	T22	M9	known-folders-path-helpers	known-folders-paths
 api-ms-win-downlevel-shlwapi-l1-1-0.dll	PathStripToRootW	later	M9	tested	T22	M9	known-folders-path-helpers	known-folders-paths
 api-ms-win-downlevel-shlwapi-l1-1-0.dll	PathUnExpandEnvStringsA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -5569,7 +5569,7 @@ api-ms-win-downlevel-shlwapi-l1-1-0.dll	UrlCanonicalizeW	later	later	missing	POS
 api-ms-win-downlevel-shlwapi-l1-1-0.dll	UrlCombineA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-downlevel-shlwapi-l1-1-0.dll	UrlCombineW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-downlevel-shlwapi-l1-1-0.dll	UrlCreateFromPathW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-api-ms-win-downlevel-shlwapi-l1-1-0.dll	UrlEscapeW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+api-ms-win-downlevel-shlwapi-l1-1-0.dll	UrlEscapeW	later	M11	partial	POST	post-M9	pspc-shlwapi-winhttp-m11-post-m9	m11-pspc-shlwapi-winhttp
 api-ms-win-downlevel-shlwapi-l1-1-0.dll	UrlFixupW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-downlevel-shlwapi-l1-1-0.dll	UrlGetLocationW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 api-ms-win-downlevel-shlwapi-l1-1-0.dll	UrlGetPartW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -12047,6 +12047,8 @@ kernelbase.dll	PathRenameExtensionA	core	M9	tested	T22	M9	known-folders-path-hel
 kernelbase.dll	PathRenameExtensionW	core	M9	tested	T22	M9	known-folders-path-helpers	known-folders-paths
 kernelbase.dll	PathSkipRootA	core	M9	tested	T22	M9	known-folders-path-helpers	known-folders-paths
 kernelbase.dll	PathSkipRootW	core	M9	tested	T22	M9	known-folders-path-helpers	known-folders-paths
+kernelbase.dll	PathStripPathA	core	M11	tested	POST	post-M9	pspc-shlwapi-winhttp-m11-post-m9	m11-pspc-shlwapi-winhttp
+kernelbase.dll	PathStripPathW	core	M11	tested	POST	post-M9	pspc-shlwapi-winhttp-m11-post-m9	m11-pspc-shlwapi-winhttp
 kernelbase.dll	PathStripToRootA	core	M9	tested	T22	M9	known-folders-path-helpers	known-folders-paths
 kernelbase.dll	PathStripToRootW	core	M9	tested	T22	M9	known-folders-path-helpers	known-folders-paths
 kernelbase.dll	PathUnquoteSpacesA	core	M9	tested	T22	M9	known-folders-path-helpers	known-folders-paths
@@ -12270,6 +12272,7 @@ kernelbase.dll	UnregisterApplicationRestart	core	M9	partial	T46	M9	target-blocke
 kernelbase.dll	UnregisterWait	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	UnregisterWaitEx	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	UpdateProcThreadAttribute	core	M9	partial	T14	M9	createprocess-lifecycle	process-create
+kernelbase.dll	UrlEscapeW	core	M11	partial	POST	post-M9	pspc-shlwapi-winhttp-m11-post-m9	m11-pspc-shlwapi-winhttp
 kernelbase.dll	VerFindFileA	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	VerFindFileW	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 kernelbase.dll	VerLanguageNameA	core	M9	partial	T41	M9	ui-language-mui-resources	ui-language
@@ -20978,8 +20981,8 @@ shlwapi.dll	PathSetDlgItemPathA	later	later	missing	POST	post-M9	tier-default-po
 shlwapi.dll	PathSetDlgItemPathW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shlwapi.dll	PathSkipRootA	later	M9	tested	T22	M9	known-folders-path-helpers	known-folders-paths
 shlwapi.dll	PathSkipRootW	later	M9	tested	T22	M9	known-folders-path-helpers	known-folders-paths
-shlwapi.dll	PathStripPathA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-shlwapi.dll	PathStripPathW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+shlwapi.dll	PathStripPathA	later	M11	tested	POST	post-M9	pspc-shlwapi-winhttp-m11-post-m9	m11-pspc-shlwapi-winhttp
+shlwapi.dll	PathStripPathW	later	M11	tested	POST	post-M9	pspc-shlwapi-winhttp-m11-post-m9	m11-pspc-shlwapi-winhttp
 shlwapi.dll	PathStripToRootA	later	M9	tested	T22	M9	known-folders-path-helpers	known-folders-paths
 shlwapi.dll	PathStripToRootW	later	M9	tested	T22	M9	known-folders-path-helpers	known-folders-paths
 shlwapi.dll	PathUnExpandEnvStringsA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -21231,7 +21234,7 @@ shlwapi.dll	UrlCompareW	later	later	missing	POST	post-M9	tier-default-post-m9	po
 shlwapi.dll	UrlCreateFromPathA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shlwapi.dll	UrlCreateFromPathW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shlwapi.dll	UrlEscapeA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-shlwapi.dll	UrlEscapeW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+shlwapi.dll	UrlEscapeW	later	M11	partial	POST	post-M9	pspc-shlwapi-winhttp-m11-post-m9	m11-pspc-shlwapi-winhttp
 shlwapi.dll	UrlFixupW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shlwapi.dll	UrlGetLocationA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 shlwapi.dll	UrlGetLocationW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -25416,7 +25419,7 @@ winhttp.dll	WinHttpWebSocketQueryCloseStatus	later	later	missing	POST	post-M9	ti
 winhttp.dll	WinHttpWebSocketReceive	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 winhttp.dll	WinHttpWebSocketSend	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 winhttp.dll	WinHttpWebSocketShutdown	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-winhttp.dll	WinHttpWriteData	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+winhttp.dll	WinHttpWriteData	later	M11	partial	POST	post-M9	pspc-shlwapi-winhttp-m11-post-m9	m11-pspc-shlwapi-winhttp
 winhttp.dll	WinHttpWriteProxySettings	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 wininet.dll	AppCacheCheckManifest	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 wininet.dll	AppCacheCloseHandle	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

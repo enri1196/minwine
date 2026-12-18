@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-945 entries: 934 active, 11 superseded.
+946 entries: 935 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -970,5 +970,6 @@ is in `claude.md`, section "Decisions".
 | D959 | DPAPI in Windows' blob layout, with master keys in the user's AppData | active | M11 | — | — | [D959-dpapi-in-windows-blob-layout-with-master-keys-in-the-users-appdata.md](D959-dpapi-in-windows-blob-layout-with-master-keys-in-the-users-appdata.md) |
 | D960 | DPAPI errors and argument rules | active | M11 | — | — | [D960-dpapi-errors-and-argument-rules.md](D960-dpapi-errors-and-argument-rules.md) |
 | D961 | CryptProtectMemory's keys, the DPAPI_SYSTEM secret and the master key race rules | active | M11 | — | — | [D961-cryptprotectmemory-keys-dpapi-system-secret-and-master-key-race-rules.md](D961-cryptprotectmemory-keys-dpapi-system-secret-and-master-key-race-rules.md) |
+| D962 | PsPcSdk's WinHttpWriteData, PathStripPath and UrlEscapeW | active | M11 | — | — | [D962-pspcsdk-winhttpwritedata-pathstrippath-and-urlescapew.md](D962-pspcsdk-winhttpwritedata-pathstrippath-and-urlescapew.md) |
 
 <!-- index:end -->

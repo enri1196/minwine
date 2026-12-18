@@ -97,3 +97,108 @@ fn flags_and_new_profile_layout() {
     let base = known::default_rel(known::by_symbol("SendTo").unwrap(), |r| parts.push(r));
     assert_eq!((base, parts), (Fixed::Profile, std::vec!["AppData\\Roaming", "Microsoft\\Windows\\SendTo"]));
 }
+
+/// A NUL-terminated buffer for the in-place helpers.
+struct Buf(Vec<u16>);
+
+impl crate::text::Text for Buf {
+    fn at(&self, i: usize) -> u16 {
+        self.0.get(i).copied().unwrap_or(0)
+    }
+}
+
+impl crate::text::TextMut for Buf {
+    fn put(&mut self, i: usize, c: u16) {
+        self.0[i] = c;
+    }
+}
+
+fn strip(s: &str) -> std::string::String {
+    let mut b = Buf(w(s));
+    b.0.push(0);
+    crate::legacy::strip_path(&mut b);
+    let n = b.0.iter().position(|&c| c == 0).unwrap();
+    std::string::String::from_utf16(&b.0[..n]).unwrap()
+}
+
+#[test]
+fn strip_path_keeps_the_file_name() {
+    // Learn's example.
+    assert_eq!(strip("C:\\TEST\\FILE"), "FILE");
+    assert_eq!(strip("C:\\TEST\\FILE.TXT"), "FILE.TXT");
+    // PathFindFileName's answer: a trailing separator keeps its component.
+    assert_eq!(strip("C:\\TEST\\"), "TEST\\");
+    assert_eq!(strip("C:\\"), "C:\\");
+    assert_eq!(strip("C:FILE"), "FILE");
+    assert_eq!(strip("\\\\server\\share"), "share");
+    assert_eq!(strip("a/b/c.txt"), "c.txt");
+    assert_eq!(strip("FILE"), "FILE");
+    assert_eq!(strip(""), "");
+}
+
+fn esc(s: &str, flags: u32) -> std::string::String {
+    let src = w(s);
+    let mut out = Vec::new();
+    let n = crate::url::escape(&src[..], flags, |c| out.push(c));
+    assert_eq!(n, out.len(), "{s}");
+    std::string::String::from_utf16(&out).unwrap()
+}
+
+fn esc_units(src: &[u16], flags: u32) -> std::string::String {
+    let mut out = Vec::new();
+    crate::url::escape(src, flags, |c| out.push(c));
+    std::string::String::from_utf16(&out).unwrap()
+}
+
+#[test]
+fn url_escape_flags() {
+    use crate::url::*;
+    // Unsafe characters before the first `?` or `#`, nothing after them.
+    assert_eq!(esc("http://h/a b", 0), "http://h/a%20b");
+    assert_eq!(esc("http://h/a b?c d#e f", 0), "http://h/a%20b?c d#e f");
+    assert_eq!(esc("http://h/<>\"{}|^[]`&", 0), "http://h/%3C%3E%22%7B%7D%7C%5E%5B%5D%60%26");
+    assert_eq!(esc("http://h/\x01\x7f", 0), "http://h/%01%7F");
+    assert_eq!(esc("/a%b", 0), "/a%b");
+    // Spaces only, everywhere.
+    assert_eq!(esc("a b?c d#e\\f", URL_ESCAPE_SPACES_ONLY), "a%20b?c%20d#e\\f");
+    assert_eq!(esc("a b%", URL_ESCAPE_SPACES_ONLY | URL_ESCAPE_PERCENT), "a%20b%");
+    // The whole string as one segment.
+    assert_eq!(esc("a/b?c#d e", URL_ESCAPE_SEGMENT_ONLY), "a%2Fb%3Fc%23d%20e");
+    assert_eq!(esc("/a%b", URL_ESCAPE_PERCENT), "/a%25b");
+    assert_eq!(esc("a%b?%", URL_ESCAPE_PERCENT | URL_ESCAPE_SEGMENT_ONLY), "a%25b%3F%25");
+    // Latin-1 as its code, the rest of Unicode as it is, unless UTF-8.
+    assert_eq!(esc("\u{e9}\u{20ac}", 0), "%E9\u{20ac}");
+    assert_eq!(esc("\u{e9}\u{20ac}\u{1f600}", URL_ESCAPE_AS_UTF8), "%C3%A9%E2%82%AC%F0%9F%98%80");
+    assert_eq!(esc_units(&[0xD800, b'a' as u16], URL_ESCAPE_AS_UTF8), "%EF%BF%BDa");
+    // The PS PC SDK's flags: an RFC 3986 component.
+    let sdk = URL_ESCAPE_ASCII_URI_COMPONENT | URL_ESCAPE_SEGMENT_ONLY | URL_ESCAPE_PERCENT;
+    assert_eq!(sdk, 0x83000);
+    assert_eq!(esc("a b/c?d=e&f~g_h.i-j%#+", sdk), "a%20b%2Fc%3Fd%3De%26f~g_h.i-j%25%23%2B");
+    assert_eq!(esc("AZaz09", sdk), "AZaz09");
+    assert_eq!(esc("", sdk), "");
+}
+
+#[test]
+fn url_escape_schemes() {
+    // http: `\` reads as `/`; `/` escaped only after an opaque `scheme:`.
+    assert_eq!(esc("http://h/a\\b", 0), "http://h/a/b");
+    assert_eq!(esc("https:\\h\\a", 0), "https:/h/a");
+    assert_eq!(esc("http:h/a", 0), "http:h%2Fa");
+    // Other schemes keep `\` unsafe.
+    assert_eq!(esc("foo://h/a\\b", 0), "foo://h/a%5Cb");
+    assert_eq!(esc("foo:a/b", 0), "foo:a%2Fb");
+    assert_eq!(esc("ftp:/a/b", 0), "ftp:/a/b");
+    // No scheme: a drive letter is none, and `/` stays.
+    assert_eq!(esc("c:/a b/c", 0), "c:/a%20b/c");
+    assert_eq!(esc("a/b\\c", 0), "a/b%5Cc");
+    // mailto: escapes `/`, `?` and `#`, and never stops.
+    assert_eq!(esc("mailto:a/b?c d#e", 0), "mailto:a%2Fb%3Fc%20d%23e");
+    // file: `#` escaped, slashes after the colon made canonical.
+    assert_eq!(esc("file:///c:/a b#c", 0), "file:///c:/a%20b%23c");
+    assert_eq!(esc("file:///c:/a?b c", 0), "file:///c:/a?b c");
+    assert_eq!(esc("file:/c:\\x", 0), "file:///c:/x");
+    assert_eq!(esc("file:\\\\srv\\x", 0), "file://srv/x");
+    assert_eq!(esc("file://localhost/c:/x", 0), "file:///c:/x");
+    assert_eq!(esc("file:////srv/x", 0), "file://srv/x");
+    assert_eq!(esc("file:x/y", 0), "file:x/y");
+}

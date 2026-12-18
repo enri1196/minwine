@@ -93,6 +93,7 @@ mod status {
     pub const HEADERS_AVAILABLE: u32 = 0x2_0000;
     pub const DATA_AVAILABLE: u32 = 0x4_0000;
     pub const READ_COMPLETE: u32 = 0x8_0000;
+    pub const WRITE_COMPLETE: u32 = 0x10_0000;
     pub const REQUEST_ERROR: u32 = 0x20_0000;
     pub const SENDREQUEST_COMPLETE: u32 = 0x40_0000;
 }
@@ -102,6 +103,7 @@ mod api {
     pub const RECEIVE_RESPONSE: u64 = 1;
     pub const QUERY_DATA_AVAILABLE: u64 = 2;
     pub const READ_DATA: u64 = 3;
+    pub const WRITE_DATA: u64 = 4;
     pub const SEND_REQUEST: u64 = 5;
 }
 
@@ -144,9 +146,14 @@ struct Inet {
     /// delivered (D750 item 9's busy rule).
     busy: bool,
     /// That operation (`nh::op`) and its pointer: `lpOptional` of a send,
-    /// the buffer of a read.
+    /// the buffer of a read or of a write.
     op: u32,
     arg: u64,
+    /// An asynchronous write's bytes not yet given to the host (their
+    /// address and length) and the bytes it wrote so far (D962).
+    write_at: u64,
+    write_left: u32,
+    write_done: u32,
     /// Callbacks for this handle running on the callback thread now.
     calling: u32,
     /// An event a closing thread waits on until `calling` is 0.
@@ -181,6 +188,9 @@ impl Inet {
             busy: false,
             op: 0,
             arg: 0,
+            write_at: 0,
+            write_left: 0,
+            write_done: 0,
             calling: 0,
             waiter: 0,
             closing: false,
@@ -534,6 +544,7 @@ fn api_of(operation: u32) -> u64 {
         op::SEND => api::SEND_REQUEST,
         op::RECEIVE => api::RECEIVE_RESPONSE,
         op::AVAILABLE => api::QUERY_DATA_AVAILABLE,
+        op::WRITE => api::WRITE_DATA,
         _ => api::READ_DATA,
     }
 }
@@ -545,12 +556,21 @@ fn api_of(operation: u32) -> u64 {
 fn deliver(o: Outcome, c: Completion, data: Bytes) {
     let h = c.tag;
     let mut data = Some(data);
+    // An asynchronous write's next piece goes to the host before any
+    // callback: one WRITE_COMPLETE for the whole buffer (D962).
+    if c.operation == op::WRITE && o.error == 0 && write_on(h, c.id, o.value) {
+        return;
+    }
     let claimed = with_any(h, |x| {
         if x.kind != Kind::Request || x.host != c.id || x.closing || !x.busy {
             return None;
         }
         x.busy = false;
         x.calling += 1;
+        if c.operation == op::WRITE && o.error != 0 {
+            x.write_left = 0;
+            x.write_done = 0;
+        }
         if o.error == 0 {
             match c.operation {
                 op::SEND => x.phase = SENT,
@@ -581,6 +601,11 @@ fn deliver(o: Outcome, c: Completion, data: Bytes) {
                 let mut n = o.value;
                 notify(h, status::DATA_AVAILABLE, addr_of(&mut n), 4);
             }
+            op::WRITE => {
+                // Learn: a pointer to the DWORD of bytes written.
+                let mut n = with_any(h, |x| core::mem::take(&mut x.write_done)).unwrap_or(o.value);
+                notify(h, status::WRITE_COMPLETE, addr_of(&mut n), 4);
+            }
             _ => {
                 let got = data.as_ref().map_or(0, |d| d.len());
                 if let Some(d) = &data
@@ -600,6 +625,68 @@ fn deliver(o: Outcome, c: Completion, data: Bytes) {
             }
         }
     });
+}
+
+/// After an asynchronous write's piece of `n` bytes: give the host the
+/// next piece, if any. True when one went (its completion follows) or the
+/// handle is no longer that request's; false when the write is done or
+/// the host refused the piece at once, the completion then delivered as
+/// the write's (its error, if refused: [`deliver`] reads `write_left`).
+fn write_on(h: u64, id: u64, n: u32) -> bool {
+    let next = with_any(h, |x| {
+        if x.kind != Kind::Request || x.host != id || x.closing || !x.busy {
+            return None;
+        }
+        x.write_done = x.write_done.saturating_add(n);
+        if x.write_left == 0 {
+            return Some(None);
+        }
+        let len = x.write_left.min(nh::MAX_TRANSFER);
+        let at = x.write_at;
+        x.write_at += u64::from(len);
+        x.write_left -= len;
+        Some(Some((x.host, at, len)))
+    })
+    .flatten();
+    let Some(Some((host, at, len))) = next else { return next.is_none() };
+    let mut piece = bytes();
+    if piece.try_reserve_exact(len as usize).is_err() {
+        refused_write(h, ERROR_NOT_ENOUGH_MEMORY);
+        return true;
+    }
+    piece.resize(len as usize, 0);
+    ptr::read_bytes_into(GuestPtr::new(at), &mut piece);
+    let e = match call(host, op::WRITE, &piece, Outcome::SIZE) {
+        Ok((r, _)) if r.error == 0 => return true,
+        Ok((r, _)) => r.error,
+        Err(e) => e,
+    };
+    refused_write(h, e);
+    true
+}
+
+/// The host refused an asynchronous write's later piece: the write ends
+/// with that error.
+fn refused_write(h: u64, e: u32) {
+    let live = with_any(h, |x| {
+        x.write_left = 0;
+        x.write_done = 0;
+        let live = x.busy && !x.closing;
+        x.busy = false;
+        if live {
+            x.calling += 1;
+        }
+        live
+    });
+    if live == Some(true) {
+        notify_error(h, api::WRITE_DATA, e);
+        with_any(h, |x| {
+            x.calling -= 1;
+            if x.calling == 0 && x.waiter != 0 {
+                k::NtSetEvent(x.waiter, 0);
+            }
+        });
+    }
 }
 
 /// Start an asynchronous operation on `h`: accepted (a completion
@@ -1000,11 +1087,9 @@ fn send_request(
     if total != 0 && total < optional_len {
         return Err(ERROR_INVALID_PARAMETER);
     }
-    if total > optional_len {
-        // The rest would come by WinHttpWriteData, not exported (D750
-        // item 4).
-        return Err(ERROR_NOT_SUPPORTED);
-    }
+    // Learn: dwTotalLength past the optional data leaves the rest to
+    // WinHttpWriteData (D962); 0 means the optional data is all.
+    let total = total.max(optional_len);
     let mut body = bytes();
     body.try_reserve_exact(optional_len as usize).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)?;
     body.resize(optional_len as usize, 0);
@@ -1016,16 +1101,76 @@ fn send_request(
         o.headers = None;
     })?;
     if asynchronous {
-        let input = send_input(&text, &body, optional_len)?;
+        let input = send_input(&text, &body, total)?;
         submit(h, op::SEND, &input, optional)?;
         return Ok(1);
     }
-    let r = op_send(h, host, &text, &body, optional_len);
+    let r = op_send(h, host, &text, &body, total);
     if r.error != 0 {
         notify_secure(h, r.secure);
         return Err(r.error);
     }
     Ok(1)
+}
+
+/// `BOOL WinHttpWriteData(HINTERNET hRequest, LPCVOID lpBuffer, DWORD
+/// dwNumberOfBytesToWrite, LPDWORD lpdwNumberOfBytesWritten)` (D962): the
+/// body bytes WinHttpSendRequest's `dwTotalLength` declared past its
+/// optional data, after the send and before the receive.
+#[unsafe(no_mangle)]
+pub extern "system" fn WinHttpWriteData(h: u64, buf: u64, len: u32, written: u64) -> u32 {
+    let r = (|| {
+        let (host, asynchronous) = request_in(h, SENT)?;
+        if buf == 0 && len != 0 {
+            return Err(ERROR_INVALID_PARAMETER);
+        }
+        let first = len.min(nh::MAX_TRANSFER);
+        let piece = |at: u64, n: u32| -> Result<Bytes, u32> {
+            let mut v = bytes();
+            v.try_reserve_exact(n as usize).map_err(|_| ERROR_NOT_ENOUGH_MEMORY)?;
+            v.resize(n as usize, 0);
+            if n > 0 {
+                ptr::read_bytes_into(GuestPtr::new(at), &mut v);
+            }
+            Ok(v)
+        };
+        if asynchronous {
+            // Learn: the buffer stays valid until WRITE_COMPLETE; the rest
+            // of a buffer past one transfer goes piece by piece.
+            let data = piece(buf, first)?;
+            with(h, |o| {
+                o.write_at = buf + u64::from(first);
+                o.write_left = len - first;
+                o.write_done = 0;
+            })?;
+            if let Err(e) = submit(h, op::WRITE, &data, buf) {
+                with_any(h, |o| o.write_left = 0);
+                return Err(e);
+            }
+            return Ok(1);
+        }
+        // As WinHttpReadData's count: zero before any work.
+        if written != 0 {
+            ptr::write_u32(written, 0);
+        }
+        let mut done = 0u32;
+        loop {
+            let n = (len - done).min(nh::MAX_TRANSFER);
+            let r = outcome(host, op::WRITE, &piece(buf + u64::from(done), n)?);
+            if r.error != 0 {
+                return Err(r.error);
+            }
+            done += r.value;
+            if done >= len || r.value == 0 {
+                break;
+            }
+        }
+        if written != 0 {
+            ptr::write_u32(written, done);
+        }
+        Ok(1)
+    })();
+    r.unwrap_or_else(fail)
 }
 
 /// `BOOL WinHttpReceiveResponse(HINTERNET hRequest, LPVOID lpReserved)`

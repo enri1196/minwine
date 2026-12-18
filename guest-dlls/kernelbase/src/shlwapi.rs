@@ -80,6 +80,18 @@ both!(
     u32
 );
 
+// `void PathStripPath(LPWSTR pszPath)` (D962): the file name
+// `PathFindFileName` finds, moved to the start; NULL does nothing
+// (inferred).
+both!(
+    PathStripPathW,
+    PathStripPathA,
+    |p, wide| if p != 0 {
+        legacy::strip_path(&mut g(p, wide))
+    },
+    ()
+);
+
 // `BOOL PathUnquoteSpaces(LPWSTR lpsz)`
 both!(
     PathUnquoteSpacesW,
@@ -286,4 +298,38 @@ fn file_exists(p: u64, wide: bool) -> u32 {
     }
     ptr::set_last_error(saved);
     1
+}
+
+/// `HRESULT UrlEscapeW(PCWSTR pszUrl, PWSTR pszEscaped, DWORD *pcchEscaped,
+/// DWORD dwFlags)` (`api-ms-win-core-url-l1-1-0`, D962): `shell::url`'s
+/// escaping. Learn's size protocol: with room for the result and its NUL,
+/// S_OK and the units written without the NUL; else `E_POINTER` and the
+/// units needed with the NUL, nothing written. A NULL pointer or a count
+/// of 0 is `E_INVALIDARG` (inferred). The output may be the URL's own
+/// buffer (Learn, Windows 8 and later), so the URL is read from a copy.
+#[unsafe(no_mangle)]
+pub extern "system" fn UrlEscapeW(url: u64, escaped: u64, pcch: u64, flags: u32) -> u32 {
+    if url == 0 || escaped == 0 || pcch == 0 {
+        return shell::hr::E_INVALIDARG;
+    }
+    let have = ptr::read_u32(pcch) as usize;
+    if have == 0 {
+        return shell::hr::E_INVALIDARG;
+    }
+    let Some(c) = copy_of(url, true) else { return shell::hr::E_OUTOFMEMORY };
+    let src = g(c.addr(), true);
+    let need = shell::url::escape(&src, flags, |_| {});
+    if need >= have {
+        ptr::write_u32(pcch, need.saturating_add(1).min(u32::MAX as usize) as u32);
+        return shell::hr::E_POINTER;
+    }
+    let mut dst = g(escaped, true);
+    let mut i = 0;
+    shell::url::escape(&src, flags, |u| {
+        dst.put(i, u);
+        i += 1;
+    });
+    dst.put(need, 0);
+    ptr::write_u32(pcch, need as u32);
+    shell::hr::S_OK
 }

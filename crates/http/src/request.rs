@@ -145,8 +145,12 @@ enum Phase {
 /// One operation of a request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Op {
-    /// `WinHttpSendRequest`: extra `Name: value` lines and the body.
-    Send { headers: String, body: Vec<u8> },
+    /// `WinHttpSendRequest`: extra `Name: value` lines, the body, and `more`
+    /// body bytes the program declared that [`Op::Write`] gives after the
+    /// send (D962; the `Content-Length` is the body's plus `more`).
+    Send { headers: String, body: Vec<u8>, more: u32 },
+    /// `WinHttpWriteData`: the next of the body's declared bytes (D962).
+    Write { data: Vec<u8> },
     /// `WinHttpReceiveResponse`.
     Receive,
     /// `WinHttpQueryDataAvailable`.
@@ -166,6 +170,108 @@ pub enum Answer {
     Available(u32),
     /// The bytes read, empty at the end.
     Read(Vec<u8>),
+    /// The body bytes written.
+    Written(u32),
+}
+
+/// The body bytes [`Op::Write`] gives after the send (D962), queued for
+/// hyper, which takes them as the request's body.
+#[derive(Debug, Default)]
+struct Feed {
+    st: Mutex<FeedState>,
+}
+
+#[derive(Debug, Default)]
+struct FeedState {
+    chunks: VecDeque<Bytes>,
+    /// Every declared byte was queued, or the response was asked for.
+    ended: bool,
+    /// hyper, waiting for the next chunk.
+    reader: Option<std::task::Waker>,
+    /// A write, waiting for hyper to take its chunk.
+    writer: Option<std::task::Waker>,
+}
+
+impl Feed {
+    /// Queue `b`; `last` ends the body after it.
+    fn push(&self, b: Bytes, last: bool) {
+        let mut st = lock(&self.st);
+        if !b.is_empty() {
+            st.chunks.push_back(b);
+        }
+        st.ended |= last;
+        if let Some(w) = st.reader.take() {
+            w.wake();
+        }
+    }
+
+    /// No more bytes come.
+    fn end(&self) {
+        self.push(Bytes::new(), true);
+    }
+
+    /// Ready once hyper took every queued chunk.
+    fn poll_taken(&self, cx: &mut Context<'_>) -> Poll<()> {
+        let mut st = lock(&self.st);
+        if st.chunks.is_empty() {
+            return Poll::Ready(());
+        }
+        st.writer = Some(cx.waker().clone());
+        Poll::Pending
+    }
+
+    fn poll_next(&self, cx: &mut Context<'_>) -> Poll<Option<Bytes>> {
+        let mut st = lock(&self.st);
+        if let Some(b) = st.chunks.pop_front() {
+            if st.chunks.is_empty()
+                && let Some(w) = st.writer.take()
+            {
+                w.wake();
+            }
+            return Poll::Ready(Some(b));
+        }
+        if st.ended {
+            return Poll::Ready(None);
+        }
+        st.reader = Some(cx.waker().clone());
+        Poll::Pending
+    }
+}
+
+/// A request's body: whole at the send, or fed by writes after it with
+/// its declared length (D962).
+enum OutBody {
+    Whole(Full<Bytes>),
+    Fed { feed: Arc<Feed>, total: u64 },
+}
+
+impl http_body::Body for OutBody {
+    type Data = Bytes;
+    type Error = std::convert::Infallible;
+
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<http_body::Frame<Bytes>, Self::Error>>> {
+        match self.get_mut() {
+            OutBody::Whole(b) => Pin::new(b).poll_frame(cx),
+            OutBody::Fed { feed, .. } => feed.poll_next(cx).map(|b| b.map(|b| Ok(http_body::Frame::data(b)))),
+        }
+    }
+
+    fn is_end_stream(&self) -> bool {
+        match self {
+            OutBody::Whole(b) => b.is_end_stream(),
+            OutBody::Fed { .. } => false,
+        }
+    }
+
+    fn size_hint(&self) -> http_body::SizeHint {
+        match self {
+            OutBody::Whole(b) => b.size_hint(),
+            OutBody::Fed { total, .. } => http_body::SizeHint::with_exact(*total),
+        }
+    }
 }
 
 /// The I/O hyper gets: plain, TLS, or TLS through a proxy tunnel.
@@ -247,7 +353,7 @@ struct Live {
     sent: Arc<Signal>,
     response: Pending,
     /// Kept so the connection stays open while the response is read.
-    sender: http1::SendRequest<Full<Bytes>>,
+    sender: http1::SendRequest<OutBody>,
     /// An answer that came before the request was seen written.
     early: Option<hyper::Result<Response<Incoming>>>,
 }
@@ -277,6 +383,13 @@ pub struct Request {
     method: Method,
     extra: Vec<(HeaderName, HeaderValue)>,
     body: Bytes,
+    /// The body bytes the program declared and has not written yet, and
+    /// the feed they go through (D962).
+    more: u64,
+    feed: Option<Arc<Feed>>,
+    /// The bytes written after the send, for a redirect that sends the
+    /// body again.
+    written: Vec<Bytes>,
     phase: Phase,
     live: Option<Live>,
     head: Option<Head>,
@@ -450,6 +563,9 @@ impl Request {
             target,
             extra: Vec::new(),
             body: Bytes::new(),
+            more: 0,
+            feed: None,
+            written: Vec::new(),
             phase: Phase::Open,
             live: None,
             head: None,
@@ -511,15 +627,22 @@ impl Request {
         }
         let state = || Fail::err(error::INCORRECT_HANDLE_STATE);
         match op {
-            Op::Send { headers, body } => {
+            Op::Send { headers, body, more } => {
                 // A new send after a whole response: the request starts again.
                 if self.phase == Phase::Sent || (self.phase == Phase::Received && !self.eof) {
                     return Err(state());
                 }
                 let extra = parse_headers(headers).map_err(Fail::err)?;
-                if !body.is_empty() && extra.iter().any(|(n, _)| n == header::TRANSFER_ENCODING) {
+                if (!body.is_empty() || *more > 0) && extra.iter().any(|(n, _)| n == header::TRANSFER_ENCODING) {
                     return Err(Fail::err(error::INVALID_PARAMETER));
                 }
+            }
+            // Only the bytes the send declared, after it (D962, inferred).
+            Op::Write { .. } if self.phase != Phase::Sent || self.feed.is_none() || self.more == 0 => {
+                return Err(state());
+            }
+            Op::Write { data } if data.len() as u64 > self.more => {
+                return Err(Fail::err(error::INVALID_PARAMETER));
             }
             Op::Receive if self.phase != Phase::Sent => return Err(state()),
             Op::Available | Op::Read { .. } if self.phase != Phase::Received => return Err(state()),
@@ -535,7 +658,8 @@ impl Request {
         let cancel = self.cancel.clone();
         let run = async {
             match op {
-                Op::Send { headers, body } => self.send(exec, &headers, body).await.map(Answer::Sent),
+                Op::Send { headers, body, more } => self.send(exec, &headers, body, more).await.map(Answer::Sent),
+                Op::Write { data } => self.write(exec, data).await.map(Answer::Written),
                 Op::Receive => self.receive(exec).await.map(Answer::Received),
                 Op::Available => self.available(exec).await.map(Answer::Available),
                 Op::Read { max } => self.read(exec, max).await.map(Answer::Read),
@@ -544,16 +668,56 @@ impl Request {
         rt::unless(&cancel, run).await.unwrap_or(Err(Fail::err(error::OPERATION_CANCELLED)))
     }
 
-    /// `WinHttpSendRequest`: `headers` are extra `Name: value` lines.
-    /// Returns the body bytes written.
-    async fn send(&mut self, exec: &Arc<Exec>, headers: &str, body: Vec<u8>) -> Result<u32, Fail> {
+    /// `WinHttpSendRequest`: `headers` are extra `Name: value` lines;
+    /// `more` body bytes come by [`Request::write`] (D962). Returns the
+    /// body bytes written.
+    async fn send(&mut self, exec: &Arc<Exec>, headers: &str, body: Vec<u8>, more: u32) -> Result<u32, Fail> {
         self.extra = parse_headers(headers).map_err(Fail::err)?;
         self.reset();
         self.body = Bytes::from(body);
+        self.more = u64::from(more);
+        self.feed = (more > 0).then(Arc::default);
+        self.written.clear();
         let n = self.body.len() as u32;
         self.establish(exec).await?;
         self.phase = Phase::Sent;
         Ok(n)
+    }
+
+    /// `WinHttpWriteData` (D962): `data` goes to the body's feed; done once
+    /// hyper took it, or once the server answered first. Returns the bytes
+    /// written.
+    async fn write(&mut self, exec: &Arc<Exec>, data: Vec<u8>) -> Result<u32, Fail> {
+        let state = || Fail::err(error::INCORRECT_HANDLE_STATE);
+        let feed = self.feed.clone().ok_or_else(state)?;
+        let ms = self.timeouts.send;
+        let n = data.len();
+        let b = Bytes::from(data);
+        self.more = self.more.saturating_sub(n as u64);
+        self.written.push(b.clone());
+        feed.push(b, self.more == 0);
+        let live = self.live.as_mut().ok_or_else(state)?;
+        let Live { response, early, .. } = live;
+        timed(
+            exec,
+            ms,
+            std::future::poll_fn(|cx| {
+                if early.is_none()
+                    && let Poll::Ready(r) = response.as_mut().poll(cx)
+                {
+                    *early = Some(r);
+                }
+                if early.is_some() {
+                    return Poll::Ready(());
+                }
+                feed.poll_taken(cx)
+            }),
+        )
+        .await?;
+        if let Some(Err(e)) = early {
+            return Err(hyper_fail(e));
+        }
+        Ok(n as u32)
     }
 
     /// Connect to the URL now, start the request on it, and run until it
@@ -606,7 +770,7 @@ impl Request {
         let sent = Arc::new(Signal::default());
         let marked = Marked { io, sent: sent.clone(), wrote: false };
         let (sender, conn) =
-            timed(exec, t.send, http1::Builder::new().title_case_headers(true).handshake::<_, Full<Bytes>>(marked))
+            timed(exec, t.send, http1::Builder::new().title_case_headers(true).handshake::<_, OutBody>(marked))
                 .await?
                 .map_err(|e| hyper_fail(&e))?;
         hyper::rt::Executor::execute(&group, async move {
@@ -637,7 +801,7 @@ impl Request {
     }
 
     /// The request for the URL now; `absolute` for a plain proxy.
-    fn build(&mut self, absolute: bool) -> Result<http::Request<Full<Bytes>>, Fail> {
+    fn build(&mut self, absolute: bool) -> Result<http::Request<OutBody>, Fail> {
         let uri = if absolute { self.url.text() } else { self.url.target.clone() };
         let version = if self.target.http10 { Version::HTTP_10 } else { Version::HTTP_11 };
         let mut b = http::Request::builder().method(self.method.clone()).uri(uri.as_str()).version(version);
@@ -665,9 +829,10 @@ impl Request {
         for (n, v) in &self.extra {
             add(n.as_str(), v.to_str().unwrap_or_default().to_string());
         }
-        let wants_length = !self.body.is_empty() || matches!(self.method, Method::POST | Method::PUT);
+        let total = self.body.len() as u64 + self.more;
+        let wants_length = total > 0 || matches!(self.method, Method::POST | Method::PUT);
         if wants_length && !has(&header::CONTENT_LENGTH) && !has(&header::TRANSFER_ENCODING) {
-            add("Content-Length", self.body.len().to_string());
+            add("Content-Length", total.to_string());
         }
         let mut text =
             format!("{} {} {}\r\n", self.method, uri, if self.target.http10 { "HTTP/1.0" } else { "HTTP/1.1" });
@@ -676,7 +841,14 @@ impl Request {
             text.push_str(&format!("{n}: {v}\r\n"));
         }
         self.request_text = text;
-        b.body(Full::new(self.body.clone())).map_err(|_| Fail::err(error::INVALID_PARAMETER))
+        let body = match &self.feed {
+            Some(feed) => {
+                feed.push(self.body.clone(), self.more == 0);
+                OutBody::Fed { feed: feed.clone(), total }
+            }
+            None => OutBody::Whole(Full::new(self.body.clone())),
+        };
+        b.body(body).map_err(|_| Fail::err(error::INVALID_PARAMETER))
     }
 
     /// The URL a response redirects to, if it is followed under the
@@ -703,6 +875,19 @@ impl Request {
     }
 
     async fn receive_inner(&mut self, exec: &Arc<Exec>) -> Result<u32, Fail> {
+        // The response ends the body's writes (Learn, WinHttpWriteData);
+        // bytes the program declared and did not write leave the body
+        // short, which hyper fails (D962, inferred).
+        if let Some(f) = self.feed.take() {
+            f.end();
+            let mut whole = self.body.to_vec();
+            for w in self.written.drain(..) {
+                whole.extend_from_slice(&w);
+            }
+            // A redirect that sends the body again sends what was written.
+            self.body = Bytes::from(whole);
+            self.more = 0;
+        }
         loop {
             let mut live = self.live.take().ok_or(Fail::err(error::INCORRECT_HANDLE_STATE))?;
             let resp = match live.early.take() {

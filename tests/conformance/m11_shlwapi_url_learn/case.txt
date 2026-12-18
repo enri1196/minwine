@@ -1,0 +1,10 @@
+# M11, D962, self-checking (tests/guest-progs/m11_shlwapi_url.c with
+# "learn"): UrlEscapeW's URL_ESCAPE_ASCII_URI_COMPONENT, alone and in
+# PsPcSdk.dll's 0x83000, percent-encodes every ASCII character outside RFC
+# 3986's unreserved set, "%" included (Learn). Wine 11.23 departs from
+# Learn here (D962), so these checks are kept out of m11_shlwapi_url's
+# golden. D49: documented Windows contract; no Wine golden; no native run.
+exe = m11_shlwapi_url.exe
+args = learn
+since = M11
+oracle = no

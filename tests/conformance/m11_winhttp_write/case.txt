@@ -1,0 +1,12 @@
+# M11, D962, self-checking (tests/guest-progs/m11_winhttp_write.c):
+# WinHttpWriteData against the program's own loopback HTTP/1.1 server (a
+# winsock thread on 127.0.0.1; nothing leaves the machine): the body
+# WinHttpSendRequest's dwTotalLength declares past its optional data, given
+# by synchronous writes (the count written, a 3 MiB body in one call) and
+# by an asynchronous write started from SENDREQUEST_COMPLETE (one
+# WRITE_COMPLETE with a DWORD of the bytes written); the handle-state and
+# NULL-buffer errors. D962's inferred answers print as observe lines. No
+# golden; no native run.
+exe = m11_winhttp_write.exe
+since = M11
+oracle = no
