@@ -7009,8 +7009,8 @@ crypt32.dll	CryptObjectLocatorGetUpdated	later	later	missing	POST	post-M9	crypto
 crypt32.dll	CryptObjectLocatorInitialize	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptObjectLocatorIsChanged	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptObjectLocatorRelease	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
-crypt32.dll	CryptProtectData	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
-crypt32.dll	CryptProtectMemory	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
+crypt32.dll	CryptProtectData	later	later	tested	POST	post-M9	crypto-unowned-post-m9	crypto-rest
+crypt32.dll	CryptProtectMemory	later	later	tested	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptQueryObject	later	M9	partial	T46	M9	target-blockers	t46-crypt32
 crypt32.dll	CryptRegisterDefaultOIDFunction	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptRegisterOIDFunction	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
@@ -7039,8 +7039,8 @@ crypt32.dll	CryptSignMessageWithKey	later	later	missing	POST	post-M9	crypto-unow
 crypt32.dll	CryptStringToBinaryA	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptStringToBinaryW	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptUninstallDefaultContext	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
-crypt32.dll	CryptUnprotectData	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
-crypt32.dll	CryptUnprotectMemory	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
+crypt32.dll	CryptUnprotectData	later	later	tested	POST	post-M9	crypto-unowned-post-m9	crypto-rest
+crypt32.dll	CryptUnprotectMemory	later	later	tested	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptUnregisterDefaultOIDFunction	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptUnregisterOIDFunction	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptUnregisterOIDInfo	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-942 entries: 931 active, 11 superseded.
+945 entries: 934 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -967,5 +967,8 @@ is in `claude.md`, section "Decisions".
 | D956 | ntdsapi.dll's service principal name functions | active | M11 | — | — | [D956-m11-ntdsapi-dll-s-service-principal-name-functions.md](D956-m11-ntdsapi-dll-s-service-principal-name-functions.md) |
 | D957 | LOAD_WITH_ALTERED_SEARCH_PATH searches the DLL's own directory | active | M11 | — | — | [D957-load-with-altered-search-path-searches-the-dlls-own-directory.md](D957-load-with-altered-search-path-searches-the-dlls-own-directory.md) |
 | D958 | God of War Ragnarök's PS PC SDK start-up gaps: _SH_SECURE, setup class GUIDs, the interface table and MachineGuid | active | M11 | — | — | [D958-god-of-war-ragnarok-ps-pc-sdk-start-up-gaps-sh-secure-setup-class-guids-interface-table-and-machineguid.md](D958-god-of-war-ragnarok-ps-pc-sdk-start-up-gaps-sh-secure-setup-class-guids-interface-table-and-machineguid.md) |
+| D959 | DPAPI in Windows' blob layout, with master keys in the user's AppData | active | M11 | — | — | [D959-dpapi-in-windows-blob-layout-with-master-keys-in-the-users-appdata.md](D959-dpapi-in-windows-blob-layout-with-master-keys-in-the-users-appdata.md) |
+| D960 | DPAPI errors and argument rules | active | M11 | — | — | [D960-dpapi-errors-and-argument-rules.md](D960-dpapi-errors-and-argument-rules.md) |
+| D961 | CryptProtectMemory's keys, the DPAPI_SYSTEM secret and the master key race rules | active | M11 | — | — | [D961-cryptprotectmemory-keys-dpapi-system-secret-and-master-key-race-rules.md](D961-cryptprotectmemory-keys-dpapi-system-secret-and-master-key-race-rules.md) |
 
 <!-- index:end -->

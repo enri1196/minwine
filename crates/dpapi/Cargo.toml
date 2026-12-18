@@ -1,0 +1,19 @@
+[package]
+name = "dpapi"
+description = "DPAPI in Windows' layout (M11, D959 to D961): CryptProtectData's blob, the master key file and its Preferred file, the key derivations (DPAPI's PBKDF2 variant, the user's pre-key from the password hash and SID, CryptDeriveKey's expansion), AES-256 and HMAC-SHA-512, and CryptProtectMemory's rules. no_std without alloc; used by guest-dlls/crypt32, tested on the host."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+digest.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+hmac.workspace = true
+aes.workspace = true
+cipher.workspace = true
+zeroize.workspace = true
+
+[lints]
+workspace = true

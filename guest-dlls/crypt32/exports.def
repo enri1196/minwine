@@ -42,3 +42,9 @@ CryptDecodeObject
 CryptMemAlloc
 CryptMemFree
 CryptVerifyMessageSignature
+; D959 to D961: DPAPI, master keys in the user's AppData (God of War
+; Ragnarök's PS PC SDK).
+CryptProtectData
+CryptProtectMemory
+CryptUnprotectData
+CryptUnprotectMemory

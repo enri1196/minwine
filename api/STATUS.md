@@ -63,7 +63,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | cfgmgr32.dll | 281 | 1 | 0 | 4 | 0 | 276 | 0 | 0.4% |
 | comctl32.dll | 148 | 8 | 16 | 8 | 0 | 116 | 0 | 5.4% |
 | comdlg32.dll | 28 | 1 | 0 | 15 | 0 | 12 | 0 | 3.6% |
-| crypt32.dll | 298 | 9 | 0 | 24 | 0 | 265 | 0 | 3.0% |
+| crypt32.dll | 298 | 13 | 0 | 24 | 0 | 261 | 0 | 4.4% |
 | d3dcompiler_47.dll | 29 | 1 | 0 | 0 | 0 | 28 | 28 | 3.4% |
 | dbghelp.dll | 231 | 9 | 0 | 7 | 0 | 215 | 0 | 3.9% |
 | dinput.dll | 7 | 5 | 0 | 0 | 0 | 2 | 0 | 71.4% |
@@ -122,7 +122,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | xinput1_3.dll | 7 | 0 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 14515 | 531 | 144 | 1337 | 19 | 12484 | 599 | 3.7% |
+| **total** | 14515 | 535 | 144 | 1337 | 19 | 12480 | 599 | 3.7% |
 
 ### Later tier by target milestone
 
@@ -132,7 +132,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M9 | 1337 | 322 | 110 | 905 | 0 | 0 |
 | M10 | 104 | 36 | 1 | 52 | 15 | 0 |
 | M11 | 258 | 33 | 3 | 213 | 4 | 5 |
-| later | 12046 | 26 | 23 | 123 | 0 | 11874 |
+| later | 12046 | 30 | 23 | 123 | 0 | 11870 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
 | unplanned | 599 | 0 | 0 | 0 | 0 | 599 |
 

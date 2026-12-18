@@ -49,6 +49,8 @@ cng = { path = "../crates/cng" }
 # D941: HID preparsed data, read by hid.dll (no_std, no alloc).
 hid-descriptor = { path = "../crates/hid-descriptor", default-features = false }
 certs = { path = "../crates/certs" }
+# D959: DPAPI in Windows' layout, for crypt32.dll (no_std, no alloc).
+dpapi = { path = "../crates/dpapi" }
 # The Windows Installer install (D925), no_std over msi.dll's process heap.
 msi-install = { path = "../crates/msi-install" }
 msi-engine = { path = "../crates/msi-engine" }

@@ -20,6 +20,9 @@
 //!   over `certs::message`, `CryptDecodeObject`'s time types,
 //!   `CertVerifyTimeValidity`, `CryptMemAlloc`/`CryptMemFree`; collections'
 //!   siblings (`collection.rs`, `CertAddStoreToCollection`).
+//! - DPAPI (D959 to D961, `protect.rs`): `CryptProtectData`,
+//!   `CryptUnprotectData`, `CryptProtectMemory`, `CryptUnprotectMemory`
+//!   over `crates/dpapi`, master keys in the user's AppData.
 //!
 //! minwine's own state is owned by `Box`/`Vec` over the process heap and
 //! the handle tables; a context block is a `HeapBlock` its store owns.
@@ -33,6 +36,7 @@ mod chain;
 mod collection;
 mod imports;
 mod message;
+mod protect;
 mod write;
 
 use alloc::boxed::Box;

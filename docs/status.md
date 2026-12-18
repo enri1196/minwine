@@ -1501,6 +1501,19 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   interface (D808's limit); every prefix has its own random
   `HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid` (seed level 17).
   Self-checking case `m11_pspc_gaps`.
+- DPAPI in Windows' layout (M11, D959 to D961), for God of War Ragnarök's
+  PS PC SDK, over the new `crates/dpapi`:
+  - `CryptProtectData` and `CryptUnprotectData` write and read Windows'
+    blob (AES-256, SHA-512) under a master key in
+    `%APPDATA%\Microsoft\Protect\<SID>\<GUID>` with its `Preferred` file,
+    made once per user and prefix; `CRYPTPROTECT_LOCAL_MACHINE` uses
+    `System32\Microsoft\Protect\S-1-5-18`, wrapped under a `DPAPI_SYSTEM`
+    secret in the prefix registry. Known-answer tests against real Windows
+    blobs and hashcat's master key sample.
+  - `CryptProtectMemory` and `CryptUnprotectMemory` in each scope, the
+    per-boot key in a volatile registry key.
+  - A DPAPI prompt is `ERROR_NOT_SUPPORTED`; the error codes are inferred.
+    No dpapi.dll. Self-checking case `m11_dpapi`.
 - `GetFileVersionInfo*` of a bare file name (M11, D902) searches as
   LoadLibrary does: the application directory, System32, the Windows
   directory, the current directory, then `PATH` (the application directory

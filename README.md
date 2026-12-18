@@ -150,6 +150,10 @@ minwine's own `tbs.dll` gives programs the host's TPM 2.0 through
 without a TPM, which is the normal case; `minwine doctor` reports which
 (D955). Its own `ntdsapi.dll` composes service principal names (D956).
 With both, God of War Ragnarök's PS PC SDK runtime loads.
+crypt32's DPAPI (`CryptProtectData`, `CryptUnprotectData`,
+`CryptProtectMemory`) writes and reads blobs in Windows' layout, under a
+master key minwine keeps where Windows does, in the user's
+`AppData\Roaming\Microsoft\Protect\<SID>` (D959 to D961).
 The
 Steam bridge carries Steam Cloud (ISteamRemoteStorage), lobbies, the
 server browser and the old peer-to-peer networking interface, which

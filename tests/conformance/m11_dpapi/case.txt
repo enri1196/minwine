@@ -1,0 +1,11 @@
+# M11, D959 to D961, self-checking (tests/guest-progs/m11_dpapi.c):
+# crypt32's CryptProtectData / CryptUnprotectData in Windows' blob layout
+# (round trips, the fields, the failures, CRYPTPROTECT_LOCAL_MACHINE), the
+# user's master key store under %APPDATA%\Microsoft\Protect\<SID>\
+# (Preferred and the key file's header) and CryptProtectMemory /
+# CryptUnprotectMemory in each scope. Minwine's rules where D960 and D961
+# say inferred. No goldens: no native run yet, and Wine's DPAPI does not
+# write Windows' blobs or key files (D959).
+exe = m11_dpapi.exe
+since = M11
+oracle = no
