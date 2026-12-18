@@ -1003,21 +1003,21 @@ fn cargo_metadata(root: &Path, manifest: &Path, target: &str) -> Result<Json> {
     parse_json(&text)
 }
 
-fn get<'a>(j: &'a Json, key: &str) -> Option<&'a Json> {
+pub(crate) fn get<'a>(j: &'a Json, key: &str) -> Option<&'a Json> {
     match j {
         Json::Obj(fields) => fields.iter().find(|(k, _)| k == key).map(|(_, v)| v),
         _ => None,
     }
 }
 
-fn get_str<'a>(j: &'a Json, key: &str) -> Option<&'a str> {
+pub(crate) fn get_str<'a>(j: &'a Json, key: &str) -> Option<&'a str> {
     match get(j, key) {
         Some(Json::Str(s)) => Some(s),
         _ => None,
     }
 }
 
-fn arr(j: Option<&Json>) -> &[Json] {
+pub(crate) fn arr(j: Option<&Json>) -> &[Json] {
     match j {
         Some(Json::Arr(a)) => a,
         _ => &[],
@@ -1169,7 +1169,7 @@ as Cargo downloaded it, into rust-crates/<name>-<version>/.
 
 /// A small JSON reader for `cargo metadata`: integers as `Num`, any
 /// other number as its text.
-fn parse_json(text: &str) -> Result<Json> {
+pub(crate) fn parse_json(text: &str) -> Result<Json> {
     let mut p = Reader { b: text.as_bytes(), i: 0 };
     let v = p.value()?;
     p.ws();

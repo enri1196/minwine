@@ -74,7 +74,8 @@ jobs:
           tar -xJf "$RUNNER_TEMP"/llvm-mingw-*.tar.xz -C "$RUNNER_TEMP"
           echo "$(ls -d "$RUNNER_TEMP"/llvm-mingw-*-x86_64)/bin" >> "$GITHUB_PATH"
       - run: x86_64-w64-mingw32-clang --version
-      - run: cargo clippy --manifest-path guest-dlls/Cargo.toml --workspace --target x86_64-pc-windows-gnu -- -D warnings
+      # Two runs, the DLLs that reach cng and then the rest (D976).
+      - run: cargo xtask guest-clippy --target x86_64-pc-windows-gnu
       - run: cargo xtask guest-dlls --release
       - run: cargo xtask check-guest-binaries
       - run: cargo xtask guest-progs

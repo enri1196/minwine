@@ -833,7 +833,8 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 73] = [
 /// After `guest-dlls` is built: each DLL imports only from the DLLs
 /// [`GUEST_DLLS`] allows it (ntdll from none), has its preferred base,
 /// and its exports equal its `exports.def` exactly, with each forwarder
-/// of the `.def` a forwarder to the same target in the binary.
+/// of the `.def` a forwarder to the same target in the binary. Also the
+/// split build's rule (D976): no `alloc` feature outside the cng group.
 pub fn guest_binaries(root: &Path) -> Result<Vec<String>> {
     let sys32 = root.join("target/guest/system32");
     let mut errs = Vec::new();
@@ -931,6 +932,7 @@ pub fn guest_binaries(root: &Path) -> Result<Vec<String>> {
     }
     errs.extend(absent_dlls(&sys32, &ours));
     errs.extend(self_imports_in(root)?);
+    errs.extend(crate::guest::alloc_outside_group(root)?);
     Ok(errs)
 }
 

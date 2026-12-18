@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-18
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D976
 - **Superseded by:** —
 
 minwine's ntdll exports `MD5Init`, `MD5Update` and `MD5Final`. They work on

@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::m9check::Json;
 use crate::util::{self, Result};
 
 pub const GUEST_TARGET: &str = "x86_64-pc-windows-gnu";
@@ -15,6 +16,146 @@ const DLL_FILE_NAMES: [(&str, &str); 1] = [("vulkan_1.dll", "vulkan-1.dll")];
 /// (D837; msiexec.exe, D927; icacls.exe, D951).
 const GUEST_EXES: [&str; 3] = ["steam.exe", "msiexec.exe", "icacls.exe"];
 
+/// The guest crate whose RustCrypto closure turns on `alloc` features
+/// (`zeroize/alloc` through rsa, dsa and der; `hybrid-array/alloc` through
+/// ml-dsa). The guest packages that reach it build apart from the rest
+/// (D976).
+const ALLOC_ROOT: &str = "cng";
+
+fn cargo() -> Command {
+    Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+}
+
+/// The guest workspace's `cargo metadata` for the guest target, with
+/// `adjust` applied (the package build's `--locked`).
+fn guest_metadata(ws: &Path, adjust: &dyn Fn(&mut Command)) -> Result<Json> {
+    let mut cmd = cargo();
+    cmd.current_dir(ws).args(["metadata", "--format-version", "1", "--filter-platform", GUEST_TARGET]);
+    adjust(&mut cmd);
+    crate::package::parse_json(&util::output(&mut cmd)?)
+}
+
+/// The guest workspace members whose normal dependencies reach
+/// [`ALLOC_ROOT`], by name and sorted: the DLLs that get its `alloc`
+/// features (D976). Read from the resolve graph, so a DLL that starts to
+/// use cng joins the group by itself.
+fn alloc_group(meta: &Json) -> Result<Vec<String>> {
+    use crate::package::{arr, get, get_str};
+    use std::collections::{BTreeMap, BTreeSet};
+    let names: BTreeMap<&str, &str> =
+        arr(get(meta, "packages")).iter().filter_map(|p| Some((get_str(p, "id")?, get_str(p, "name")?))).collect();
+    let root = names
+        .iter()
+        .find(|(_, n)| **n == ALLOC_ROOT)
+        .map(|(id, _)| *id)
+        .ok_or_else(|| format!("cargo metadata: no package {ALLOC_ROOT} in the guest workspace (D976)"))?;
+    let nodes: BTreeMap<&str, &Json> = arr(get(get(meta, "resolve").ok_or("cargo metadata: no resolve")?, "nodes"))
+        .iter()
+        .filter_map(|n| Some((get_str(n, "id")?, n)))
+        .collect();
+    let mut group = Vec::new();
+    for member in arr(get(meta, "workspace_members")) {
+        let Json::Str(member) = member else { continue };
+        let mut seen = BTreeSet::from([member.as_str()]);
+        let mut queue = vec![member.as_str()];
+        while let Some(id) = queue.pop() {
+            for dep in nodes.get(id).map_or(&[][..], |n| arr(get(n, "deps"))) {
+                let normal =
+                    arr(get(dep, "dep_kinds")).iter().any(|k| matches!(get(k, "kind"), Some(Json::Null) | None));
+                if let Some(pkg) = get_str(dep, "pkg")
+                    && normal
+                    && seen.insert(pkg)
+                {
+                    queue.push(pkg);
+                }
+            }
+        }
+        if seen.contains(root)
+            && let Some(name) = names.get(member.as_str())
+        {
+            group.push((*name).to_string());
+        }
+    }
+    group.sort();
+    Ok(group)
+}
+
+/// The package selections of the guest build, in order (D976): the
+/// [`alloc_group`] first (none if it is empty), then the rest of the
+/// workspace, so cargo unifies the group's `alloc` features only among the
+/// group's own DLLs.
+fn selections(group: &[String]) -> Vec<Vec<String>> {
+    let mut out = Vec::new();
+    if !group.is_empty() {
+        out.push(group.iter().flat_map(|p| ["-p".to_string(), p.clone()]).collect());
+    }
+    let mut rest = vec!["--workspace".to_string()];
+    rest.extend(group.iter().flat_map(|p| ["--exclude".to_string(), p.clone()]));
+    out.push(rest);
+    out
+}
+
+/// The packages `cargo tree -f '{p} [{f}]'` output lists with an `alloc`
+/// feature turned on, each once.
+fn with_alloc(tree: &str) -> Vec<String> {
+    let mut out: Vec<String> = tree
+        .lines()
+        .filter_map(|l| {
+            let (pkg, rest) = l.rsplit_once(" [")?;
+            let (features, _) = rest.split_once(']')?;
+            features.split(',').any(|f| f == "alloc").then(|| pkg.trim().to_string())
+        })
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// `check-guest-binaries`' check of the split build (D976): the guest
+/// packages outside the [`alloc_group`], resolved together as the second
+/// build resolves them, turn on no `alloc` feature of any crate. One that
+/// did would put `alloc` into every DLL that links `rtl` (its `md-5`), and
+/// those without an allocator would stop linking.
+pub fn alloc_outside_group(root: &Path) -> Result<Vec<String>> {
+    let ws = root.join("guest-dlls");
+    let group = alloc_group(&guest_metadata(&ws, &|_| {})?)?;
+    let rest = selections(&group).pop().unwrap_or_default();
+    let tree = util::output(
+        cargo()
+            .current_dir(&ws)
+            .args(["tree", "--target", GUEST_TARGET, "-e", "normal", "--prefix", "none", "-f", "{p} [{f}]"])
+            .args(&rest),
+    )?;
+    Ok(with_alloc(&tree)
+        .into_iter()
+        .map(|p| {
+            format!(
+                "{p} has its `alloc` feature in the guest build of the DLLs outside {group:?} (the {ALLOC_ROOT} \
+                 group); only that group may turn `alloc` on (D976)"
+            )
+        })
+        .collect())
+}
+
+/// `cargo xtask guest-clippy [--target TRIPLE]`: `cargo clippy -- -D
+/// warnings` over the guest workspace for `target`, in the build's two
+/// selections (D976). rustc asks for a global allocator when it checks a
+/// DLL that links `alloc`, so one run over the whole workspace fails on the
+/// DLLs that have none, as the build would.
+pub fn clippy(root: &Path, target: &str) -> Result<()> {
+    let ws = root.join("guest-dlls");
+    for selection in selections(&alloc_group(&guest_metadata(&ws, &|_| {})?)?) {
+        util::run(
+            cargo()
+                .current_dir(&ws)
+                .args(["clippy", "--target", target])
+                .args(&selection)
+                .args(["--", "-D", "warnings"]),
+        )?;
+    }
+    Ok(())
+}
+
 /// `cargo xtask guest-dlls [--release]`: build the separate guest workspace
 /// and copy the DLLs to `target/guest/system32/`.
 pub fn build_dlls(root: &Path, release: bool) -> Result<()> {
@@ -23,8 +164,11 @@ pub fn build_dlls(root: &Path, release: bool) -> Result<()> {
 
 /// [`build_dlls`] into the System32 folder `sys32`, with the guest
 /// workspace's own target directory unless `target_dir` names another, and
-/// `adjust` applied to the cargo command (D823's package build: its own
-/// target directory, remapped paths and stripped symbols).
+/// `adjust` applied to each cargo command (D823's package build: its own
+/// target directory, remapped paths and stripped symbols). The workspace
+/// builds in two cargo invocations on the same target directory (D976):
+/// the DLLs that reach cng, then the rest, so cng's `alloc` features stay
+/// out of ntdll and every other DLL.
 pub fn build_dlls_into(
     root: &Path,
     release: bool,
@@ -33,16 +177,19 @@ pub fn build_dlls_into(
     adjust: &dyn Fn(&mut Command),
 ) -> Result<()> {
     let ws = root.join("guest-dlls");
-    let mut cmd = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
-    cmd.current_dir(&ws).args(["build", "--target", GUEST_TARGET]);
-    if release {
-        cmd.arg("--release");
+    let group = alloc_group(&guest_metadata(&ws, adjust)?)?;
+    for selection in selections(&group) {
+        let mut cmd = cargo();
+        cmd.current_dir(&ws).args(["build", "--target", GUEST_TARGET]).args(&selection);
+        if release {
+            cmd.arg("--release");
+        }
+        if let Some(t) = target_dir {
+            cmd.arg("--target-dir").arg(t);
+        }
+        adjust(&mut cmd);
+        util::run(&mut cmd)?;
     }
-    if let Some(t) = target_dir {
-        cmd.arg("--target-dir").arg(t);
-    }
-    adjust(&mut cmd);
-    util::run(&mut cmd)?;
     let profile = if release { "release" } else { "debug" };
     let out_dir = target_dir.map_or_else(|| ws.join("target"), Path::to_path_buf).join(GUEST_TARGET).join(profile);
     let sys32 = sys32.to_path_buf();
@@ -567,6 +714,60 @@ mod tests {
         assert!(level_of("int x;").is_err());
         assert!(level_of("// level: bogus").is_err());
         assert_eq!(header_value("// cflags: -DFOO -O2\n", "cflags"), Some("-DFOO -O2"));
+    }
+
+    /// `cargo metadata` of members `ntdll` (`rtl` normal), `bcrypt` (`cng`
+    /// normal), `advapi32` (`bcrypt` normal) and `tool` (`cng` only as a
+    /// build and a dev dependency): the group is the two that reach cng
+    /// through normal dependencies (D976).
+    #[test]
+    fn the_alloc_group_is_the_members_that_reach_cng() {
+        let dep = |pkg: &str, kind: &str| format!(r#"{{"pkg": "{pkg}", "dep_kinds": [{{"kind": {kind}}}]}}"#);
+        let node = |id: &str, deps: &[String]| format!(r#"{{"id": "{id}", "deps": [{}]}}"#, deps.join(","));
+        let pkg = |id: &str| format!(r#"{{"id": "{id}#0", "name": "{id}"}}"#);
+        let names = ["ntdll", "rtl", "bcrypt", "advapi32", "cng", "tool"];
+        let meta = format!(
+            r#"{{"packages": [{}], "workspace_members": ["ntdll#0", "bcrypt#0", "advapi32#0", "tool#0"],
+                "resolve": {{"nodes": [{}, {}, {}, {}, {}, {}]}}}}"#,
+            names.map(pkg).join(","),
+            node("ntdll#0", &[dep("rtl#0", "null")]),
+            node("rtl#0", &[]),
+            node("bcrypt#0", &[dep("cng#0", "null")]),
+            node("advapi32#0", &[dep("bcrypt#0", "null")]),
+            node("cng#0", &[]),
+            node("tool#0", &[dep("cng#0", "\"build\""), dep("cng#0", "\"dev\"")]),
+        );
+        let meta = crate::package::parse_json(&meta).unwrap();
+        assert_eq!(alloc_group(&meta).unwrap(), ["advapi32", "bcrypt"]);
+        let without = crate::package::parse_json(r#"{"packages": [], "resolve": {"nodes": []}}"#).unwrap();
+        assert!(alloc_group(&without).unwrap_err().contains("no package cng"));
+    }
+
+    #[test]
+    fn the_build_selects_the_group_then_the_rest() {
+        let group = ["advapi32".to_string(), "bcrypt".to_string()];
+        assert_eq!(
+            selections(&group),
+            [
+                vec!["-p", "advapi32", "-p", "bcrypt"],
+                vec!["--workspace", "--exclude", "advapi32", "--exclude", "bcrypt"]
+            ]
+        );
+        // No group: one build of the whole workspace, never a bare `cargo
+        // build` of the default members.
+        assert_eq!(selections(&[]), [vec!["--workspace"]]);
+    }
+
+    #[test]
+    fn the_tree_check_finds_alloc_features() {
+        let tree = "ntdll v0.0.0 (/w/guest-dlls/ntdll) [default]\n\
+                    zeroize v1.9.2 [alloc,default]\n\
+                    hybrid-array v0.4.15 [zeroize]\n\
+                    zeroize v1.9.2 [alloc,default] (*)\n\
+                    allocator-api2 v0.2.0 [allocx]\n\
+                    rtl v0.0.0 (/w/crates/rtl) []\n";
+        assert_eq!(with_alloc(tree), ["zeroize v1.9.2"]);
+        assert!(with_alloc("hybrid-array v0.4.15 [zeroize]\n").is_empty());
     }
 
     fn temp_sys32(tag: &str) -> PathBuf {

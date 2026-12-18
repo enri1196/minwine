@@ -70,8 +70,11 @@ API coverage
 
 Builds
   guest-dlls [--release]                      build guest-dlls/ into target/guest/system32/, marked as a debug or
-                                              release set in target/guest/system32.profile (D821)
-  guest-progs                                 build tests/guest-progs/*.c, *.cpp, *.def
+                                              release set in target/guest/system32.profile (D821); two cargo
+                                              builds, the DLLs that reach cng, then the rest (D976)
+  guest-clippy [--target TRIPLE]              clippy -D warnings over guest-dlls/ in the same two runs (D976;
+                                              default target x86_64-unknown-linux-gnu)
+  guest-progs                                build tests/guest-progs/*.c, *.cpp, *.def
   oracle [--wine <path>] [case...]            record golden outputs under Wine
   conformance [--corpus] [--repeat N] [--keep-prefix] [case...]
                                               run the cases under minwine
@@ -94,7 +97,8 @@ Checks
                                               unless --list-warnings lists each
   decisions [--check|--index]                 validate docs/decisions/ and regenerate its index (claude.md, Decisions)
   check-guest-unsafe                          unsafe confinement in guest DLL sources; #[global_allocator] only in bcrypt and guest-common (D623, D682)
-  check-guest-binaries                        imports/exports of built guest DLLs
+  check-guest-binaries                        imports/exports of built guest DLLs; no `alloc` feature outside
+                                              the cng group (D976)
   check-nt-layer-deps                         NT semantics do not depend on the loader or PE parser (D90)
   check-platform-deps                         platform reaches no runtime, NT or guest crate (plan §4)
   fetch-tools                                 download and verify the pinned CMake, SDL3, FAudio, DXVK and vkd3d-proton archives (docs/dependencies.md)
@@ -332,6 +336,10 @@ fn main() -> ExitCode {
         "guest-dlls" => {
             let release = take_flag(&mut args, "--release");
             no_more(&args).and_then(|()| guest::build_dlls(&root, release))
+        }
+        "guest-clippy" => {
+            let target = take_value(&mut args, "--target").unwrap_or_else(|| "x86_64-unknown-linux-gnu".into());
+            no_more(&args).and_then(|()| guest::clippy(&root, &target))
         }
         "guest-progs" => no_more(&args).and_then(|()| guest::build_progs(&root).map(|_| ())),
         "oracle" => {

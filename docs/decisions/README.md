@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-959 entries: 948 active, 11 superseded.
+960 entries: 949 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -979,10 +979,11 @@ is in `claude.md`, section "Decisions".
 | D968 | TLS callbacks are read from the mapped image as they are called (amends D20) | active | M11 | — | — | [D968-tls-callbacks-are-read-from-the-mapped-image-as-they-are-called.md](D968-tls-callbacks-are-read-from-the-mapped-image-as-they-are-called.md) |
 | D969 | Export names are not validated when an image is mapped (amends D20) | active | M11 | — | — | [D969-export-names-are-not-validated-when-an-image-is-mapped.md](D969-export-names-are-not-validated-when-an-image-is-mapped.md) |
 | D970 | An entry point need not lie in an executable section | active | M11 | — | — | [D970-an-entry-point-need-not-lie-in-an-executable-section.md](D970-an-entry-point-need-not-lie-in-an-executable-section.md) |
-| D971 | ntdll's MD5Init, MD5Update and MD5Final over the caller's MD5_CTX | active | M11 | — | — | [D971-ntdll-md5init-md5update-and-md5final-over-the-caller-s-md5-ctx.md](D971-ntdll-md5init-md5update-and-md5final-over-the-caller-s-md5-ctx.md) |
+| D971 | ntdll's MD5Init, MD5Update and MD5Final over the caller's MD5_CTX | active | M11 | D976 | — | [D971-ntdll-md5init-md5update-and-md5final-over-the-caller-s-md5-ctx.md](D971-ntdll-md5init-md5update-and-md5final-over-the-caller-s-md5-ctx.md) |
 | D972 | ntdll exports __chkstk, memcmp and memset | active | M11 | — | — | [D972-ntdll-exports-chkstk-memcmp-and-memset.md](D972-ntdll-exports-chkstk-memcmp-and-memset.md) |
 | D973 | ntdll carries a version resource, 10.0.26100.8037 | active | M11 | — | — | [D973-ntdll-carries-a-version-resource-10-0-26100-8037.md](D973-ntdll-carries-a-version-resource-10-0-26100-8037.md) |
 | D974 | NtMapViewOfSection accepts MEM_DIFFERENT_IMAGE_BASE_OK (amends D170) | active | M11 | — | — | [D974-ntmapviewofsection-accepts-mem-different-image-base-ok.md](D974-ntmapviewofsection-accepts-mem-different-image-base-ok.md) |
 | D975 | A raw syscall returns with RCX, R11 and RFLAGS as sysret leaves them (amends D953) | active | M11 | — | — | [D975-a-raw-syscall-returns-with-rcx-r11-and-rflags-as-sysret-leaves-them.md](D975-a-raw-syscall-returns-with-rcx-r11-and-rflags-as-sysret-leaves-them.md) |
+| D976 | The guest build runs in two cargo invocations, so only the cng DLLs get `alloc` (amends D971) | active | M11 | — | — | [D976-the-guest-build-runs-in-two-cargo-invocations-so-only-the-cng-dlls-get-alloc.md](D976-the-guest-build-runs-in-two-cargo-invocations-so-only-the-cng-dlls-get-alloc.md) |
 
 <!-- index:end -->
