@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-18
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D977
 - **Superseded by:** —
 
 ntdll's `minwine_raw_syscall` (D953) now returns to the instruction after a

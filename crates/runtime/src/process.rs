@@ -9,7 +9,7 @@ use std::mem::offset_of;
 use loader::LoadError;
 use loader::process::{self as lp, PebInfo, ProcessParams, TebInfo};
 use nt_types::Handle;
-use nt_types::abi::{Peb, Plain, Teb};
+use nt_types::abi::{Peb, Plain, Teb, TebBlock};
 use nt_types::layout::{ALLOCATION_GRANULARITY, GATE_PAGE, KUSER_SHARED_DATA, PAGE_SIZE};
 use pe::{Image, PeError};
 
@@ -97,6 +97,8 @@ pub struct Process {
     pub stack_limit: u64,
     /// Base of the stack reservation (the guard page).
     pub deallocation_stack: u64,
+    /// Base of the raw-syscall stack's reservation (D977).
+    pub raw_syscall_stack: u64,
 }
 
 fn vm_err(what: &'static str) -> impl FnOnce(VmError) -> RunError {
@@ -283,8 +285,39 @@ pub fn build<H: Host>(vm: &mut Vm<H>, spec: &ProcessSpec, exe: &ExeInfo) -> Resu
             thread_id: spec.thread_id,
         }))
     })?;
+    // Kept for the process's life, as the main thread's stack is.
+    let raw_syscall_stack = raw_syscall_stack(vm, teb)?;
 
-    Ok(Process { image_base: exe.base, entry: exe.entry, peb, teb, stack_base, stack_limit, deallocation_stack: stack })
+    Ok(Process {
+        image_base: exe.base,
+        entry: exe.entry,
+        peb,
+        teb,
+        stack_base,
+        stack_limit,
+        deallocation_stack: stack,
+        raw_syscall_stack,
+    })
+}
+
+/// The thread's raw-syscall stack (D977): a
+/// [`TebBlock::RAW_SYSCALL_STACK_SIZE`] reservation, its lowest page left
+/// reserved as a guard and the rest committed, its end written to the
+/// thread's TEB block (`raw_syscall_stack`), where ntdll's
+/// `minwine_raw_syscall` finds it. Returns the reservation; nothing is left
+/// behind on failure.
+fn raw_syscall_stack<H: Host>(vm: &mut Vm<H>, teb: u64) -> Result<u64, RunError> {
+    let size = TebBlock::RAW_SYSCALL_STACK_SIZE;
+    let base = vm.reserve(None, size, MemType::Private, Protect::ReadWrite).map_err(vm_err("raw syscall stack"))?;
+    let top = (base + size).to_le_bytes();
+    let made = vm
+        .commit(base + PAGE_SIZE, size - PAGE_SIZE, Protect::ReadWrite)
+        .and_then(|()| vm.write(teb + offset_of!(TebBlock, raw_syscall_stack) as u64, &top));
+    if let Err(e) = made {
+        let _ = vm.release(base);
+        return Err(vm_err("raw syscall stack")(e));
+    }
+    Ok(base)
 }
 
 /// Place the compiled activation contexts read-only and name them in the
@@ -309,7 +342,7 @@ pub fn place_activation_contexts<H: Host>(
     put(offset_of!(Peb, system_default_activation_context_data), system)
 }
 
-/// A new thread's stack and TEB (M6).
+/// A new thread's stack and TEB (M6), and its raw-syscall stack (D977).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ThreadMemory {
     pub teb: u64,
@@ -317,11 +350,14 @@ pub struct ThreadMemory {
     pub stack_base: u64,
     /// Base of the stack reservation (the guard page).
     pub deallocation_stack: u64,
+    /// Base of the raw-syscall stack's reservation.
+    pub raw_syscall_stack: u64,
 }
 
 /// Reserve a stack of `reserve` bytes (all but the guard page committed,
-/// as for the main thread) and a TEB for thread `thread_id` of the process
-/// whose PEB is `peb`. Nothing is left behind on failure.
+/// as for the main thread), a TEB for thread `thread_id` of the process
+/// whose PEB is `peb`, and the thread's raw-syscall stack (D977). Nothing
+/// is left behind on failure.
 pub fn build_thread<H: Host>(
     vm: &mut Vm<H>,
     peb: u64,
@@ -347,9 +383,17 @@ pub fn build_thread<H: Host>(
             thread_id,
         }))
     });
-    match teb {
-        Ok(teb) => Ok(ThreadMemory { teb, stack_base, deallocation_stack: stack }),
+    let teb = match teb {
+        Ok(teb) => teb,
         Err(e) => {
+            let _ = vm.release(stack);
+            return Err(e);
+        }
+    };
+    match raw_syscall_stack(vm, teb) {
+        Ok(raw) => Ok(ThreadMemory { teb, stack_base, deallocation_stack: stack, raw_syscall_stack: raw }),
+        Err(e) => {
+            let _ = vm.release(teb);
             let _ = vm.release(stack);
             Err(e)
         }
@@ -360,6 +404,7 @@ pub fn build_thread<H: Host>(
 pub fn free_thread<H: Host>(vm: &mut Vm<H>, t: &ThreadMemory) {
     let _ = vm.release(t.deallocation_stack);
     let _ = vm.release(t.teb);
+    let _ = vm.release(t.raw_syscall_stack);
 }
 
 #[cfg(test)]

@@ -21,6 +21,15 @@
 //              RCX the address after the `syscall`, R11 the flags it was
 //              issued with, and those flags still set, as the CPU's
 //              `sysret` leaves them; for ZwClose of NULL and for 0xFFF
+//   state      (D977, native run 50306002506 of m11_rawsys_probe) a third
+//              stub fills 0x200 bytes below RSP, gives R9 and XMM0-5
+//              sentinels, issues the `syscall` and stores what it returns
+//              with: no byte below RSP changed, RDX as it went in (0), R8
+//              changed, R9, R10 and XMM0-5 zero, and RAX zero-extended
+//              except for STATUS_ACCESS_VIOLATION, which is sign-extended;
+//              for ZwWaitForSingleObject on the process (STATUS_TIMEOUT),
+//              on a bad handle, with a bad timeout pointer, and ZwClose of
+//              NULL, as the native run did them
 //
 // Self-checking (D49, oracle = no): Wine sends a raw `syscall` to its own
 // numbering, not ntdll's export order, and minwine's numbers are not
@@ -66,12 +75,14 @@ typedef NTSTATUS_(NTAPI *query_fn)(HANDLE, HANDLE, PVOID, PVOID, IOSB *, PVOID, 
 #define STATUS_NO_SUCH_FILE_ ((NTSTATUS_)0xC000000F)
 #define STATUS_INVALID_HANDLE_ ((NTSTATUS_)0xC0000008)
 #define STATUS_INVALID_SYSTEM_SERVICE_ ((NTSTATUS_)0xC000001C)
+#define STATUS_TIMEOUT_ ((NTSTATUS_)0x00000102)
+#define STATUS_ACCESS_VIOLATION_ ((NTSTATUS_)0xC0000005)
 #define FILE_ID_FULL_DIRECTORY_INFORMATION 0x26
 #define NAME_LENGTH_AT 0x3C
 #define NAME_AT 0x50
 
 static int failures;
-static raw_fn raw, regs;
+static raw_fn raw, regs, state;
 static HMODULE ntdll;
 
 static void verify(const char *label, int ok) {
@@ -163,9 +174,55 @@ static void make_stub(void) {
         0xC3, // ret
     };
     memcpy(p + 0x100, regs_code, sizeof regs_code);
-    VirtualProtect(p, 0x1000, PAGE_EXECUTE_READ, &old);
     FlushInstructionCache(GetCurrentProcess(), p + 0x100, sizeof regs_code);
     regs = (raw_fn)(p + 0x100);
+    // D977: the state a `syscall` returns with, into the buffer that is the
+    // eleventh argument (the State fields below, in order).
+    static const BYTE state_code[] = {
+        0x48, 0x89, 0x7C, 0x24, 0x08, // mov [rsp + 8], rdi
+        0x48, 0x89, 0x4C, 0x24, 0x10, // mov [rsp + 0x10], rcx
+        0x48, 0x8D, 0xBC, 0x24, 0x00, 0xFE, 0xFF, 0xFF, // lea rdi, [rsp - 0x200]
+        0xB9, 0x40, 0x00, 0x00, 0x00, // mov ecx, 0x40
+        0x48, 0xB8, 0xA5, 0xA5, 0xA5, 0xA5, 0xA5, 0xA5, 0xA5, 0xA5, // mov rax, STACK_FILL
+        0xF3, 0x48, 0xAB, // rep stosq
+        0x48, 0x8B, 0x7C, 0x24, 0x08, // mov rdi, [rsp + 8]
+        0x4C, 0x8B, 0x54, 0x24, 0x10, // mov r10, [rsp + 0x10]
+        0x8B, 0x44, 0x24, 0x60, // mov eax, [rsp + 0x60]
+        0x66, 0x0F, 0x76, 0xC0, // pcmpeqd xmm0, xmm0
+        0x66, 0x0F, 0x76, 0xC9, // pcmpeqd xmm1, xmm1
+        0x66, 0x0F, 0x76, 0xD2, // pcmpeqd xmm2, xmm2
+        0x66, 0x0F, 0x76, 0xDB, // pcmpeqd xmm3, xmm3
+        0x66, 0x0F, 0x76, 0xE4, // pcmpeqd xmm4, xmm4
+        0x66, 0x0F, 0x76, 0xED, // pcmpeqd xmm5, xmm5
+        0x0F, 0x05, // syscall
+        0x48, 0x8B, 0x4C, 0x24, 0x58, // mov rcx, [rsp + 0x58]
+        0x48, 0x89, 0x01, // mov [rcx], rax
+        0x48, 0x89, 0x51, 0x08, // mov [rcx + 8], rdx
+        0x4C, 0x89, 0x41, 0x10, // mov [rcx + 0x10], r8
+        0x4C, 0x89, 0x49, 0x18, // mov [rcx + 0x18], r9
+        0x4C, 0x89, 0x51, 0x20, // mov [rcx + 0x20], r10
+        0xF3, 0x0F, 0x7F, 0x41, 0x28, // movdqu [rcx + 0x28], xmm0
+        0xF3, 0x0F, 0x7F, 0x49, 0x38, // movdqu [rcx + 0x38], xmm1
+        0xF3, 0x0F, 0x7F, 0x51, 0x48, // movdqu [rcx + 0x48], xmm2
+        0xF3, 0x0F, 0x7F, 0x59, 0x58, // movdqu [rcx + 0x58], xmm3
+        0xF3, 0x0F, 0x7F, 0x61, 0x68, // movdqu [rcx + 0x68], xmm4
+        0xF3, 0x0F, 0x7F, 0x69, 0x78, // movdqu [rcx + 0x78], xmm5
+        0x48, 0x8D, 0x94, 0x24, 0x00, 0xFE, 0xFF, 0xFF, // lea rdx, [rsp - 0x200]
+        0x45, 0x31, 0xC0, // xor r8d, r8d
+        0x49, 0xB9, 0xA5, 0xA5, 0xA5, 0xA5, 0xA5, 0xA5, 0xA5, 0xA5, // mov r9, STACK_FILL
+        0x4C, 0x39, 0x0A, // 1: cmp [rdx], r9
+        0x74, 0x03, // je 2f
+        0x49, 0xFF, 0xC0, // inc r8
+        0x48, 0x83, 0xC2, 0x08, // 2: add rdx, 8
+        0x48, 0x39, 0xE2, // cmp rdx, rsp
+        0x72, 0xEF, // jb 1b
+        0x4C, 0x89, 0x81, 0x88, 0x00, 0x00, 0x00, // mov [rcx + 0x88], r8
+        0xC3, // ret
+    };
+    memcpy(p + 0x200, state_code, sizeof state_code);
+    VirtualProtect(p, 0x1000, PAGE_EXECUTE_READ, &old);
+    FlushInstructionCache(GetCurrentProcess(), p + 0x200, sizeof state_code);
+    state = (raw_fn)(p + 0x200);
 }
 
 // Where `regs` resumes after its `syscall`.
@@ -269,6 +326,54 @@ static void sysret(void) {
     sysret_case("unknown", 0, 0xFFF, STATUS_INVALID_SYSTEM_SERVICE_);
 }
 
+// What the `state` stub stores.
+typedef struct {
+    ULONG_PTR rax, rdx, r8, r9, r10;
+    BYTE xmm[6][16];
+    ULONG_PTR changed;
+} State;
+
+#define R9_SENTINEL 0x5A5A5A5A5A5A5A5Aull
+
+static void state_case(const char *label, ULONG_PTR a1, ULONG_PTR a3, ULONG_PTR nr, NTSTATUS_ want) {
+    static State st;
+    static const BYTE zeros[16];
+    char name[64];
+    memset(&st, 0xCC, sizeof st);
+    NTSTATUS_ s = state(a1, 0, a3, (ULONG_PTR)R9_SENTINEL, 0, 0, 0, 0, 0, 0, (ULONG_PTR)&st, nr);
+    snprintf(name, sizeof name, "state.%s.status", label);
+    verify(name, s == want && (NTSTATUS_)st.rax == want);
+    // Sign-extended for STATUS_ACCESS_VIOLATION only (run 50306002506).
+    ULONG_PTR upper = want == STATUS_ACCESS_VIOLATION_ ? 0xFFFFFFFFull : 0;
+    snprintf(name, sizeof name, "state.%s.rax_upper_half", label);
+    verify(name, (st.rax >> 32) == upper);
+    snprintf(name, sizeof name, "state.%s.rdx", label);
+    verify(name, st.rdx == 0);
+    snprintf(name, sizeof name, "state.%s.r8", label);
+    verify(name, st.r8 != a3 && st.r8 != 0);
+    snprintf(name, sizeof name, "state.%s.r9", label);
+    verify(name, st.r9 == 0);
+    snprintf(name, sizeof name, "state.%s.r10", label);
+    verify(name, st.r10 == 0);
+    int xmm_zero = 1;
+    for (int x = 0; x < 6; x++)
+        xmm_zero &= !memcmp(st.xmm[x], zeros, 16);
+    snprintf(name, sizeof name, "state.%s.xmm0_5", label);
+    verify(name, xmm_zero);
+    snprintf(name, sizeof name, "state.%s.stack_below_rsp", label);
+    verify(name, st.changed == 0);
+}
+
+static void state_checks(void) {
+    static LARGE_INTEGER zero;
+    ULONG_PTR wait = number_of("ZwWaitForSingleObject");
+    state_case("wait.self", (ULONG_PTR)GetCurrentProcess(), (ULONG_PTR)&zero, wait, STATUS_TIMEOUT_);
+    state_case("wait.badhandle", (ULONG_PTR)(LONG_PTR)-10000, (ULONG_PTR)&zero, wait, STATUS_INVALID_HANDLE_);
+    state_case("wait.badtimeout", (ULONG_PTR)GetCurrentProcess(), (ULONG_PTR)(LONG_PTR)-10000, wait,
+               STATUS_ACCESS_VIOLATION_);
+    state_case("close.null", 0, 0, number_of("ZwClose"), STATUS_INVALID_HANDLE_);
+}
+
 int main(void) {
     ntdll = GetModuleHandleW(L"ntdll.dll");
     number_calls();
@@ -290,6 +395,7 @@ int main(void) {
     close_();
     unknown();
     sysret();
+    state_checks();
     DeleteFileW(file_a);
     DeleteFileW(file_b);
     RemoveDirectoryW(dir_);

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-960 entries: 949 active, 11 superseded.
+961 entries: 950 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -961,7 +961,7 @@ is in `claude.md`, section "Decisions".
 | D950 | When KWin's output order gives no primary, the primary monitor is XWayland's RandR primary (amends D824, D947) | active | M11 | — | — | [D950-when-kwin-s-output-order-gives-no-primary-the-primary-monitor-is-xwayland-s-randr-primary-amends-d824-d947.md](D950-when-kwin-s-output-order-gives-no-primary-the-primary-monitor-is-xwayland-s-randr-primary-amends-d824-d947.md) |
 | D951 | M11: icacls.exe, account names, SID strings, descriptor strings and file integrity labels (amends D793, D844) | active | M11 | — | — | [D951-m11-icacls-exe-account-names-sid-strings-descriptor-strings-and-file-integrity-labels.md](D951-m11-icacls-exe-account-names-sid-strings-descriptor-strings-and-file-integrity-labels.md) |
 | D952 | kernel32 loads at process start, after ntdll | active | M11 | — | — | [D952-m11-kernel32-loads-at-process-start-after-ntdll.md](D952-m11-kernel32-loads-at-process-start-after-ntdll.md) |
-| D953 | Raw `syscall` instructions reach ntdll through Syscall User Dispatch | active | M11 | D975 | — | [D953-m11-raw-syscall-instructions-through-syscall-user-dispatch.md](D953-m11-raw-syscall-instructions-through-syscall-user-dispatch.md) |
+| D953 | Raw `syscall` instructions reach ntdll through Syscall User Dispatch | active | M11 | D975, D977 | — | [D953-m11-raw-syscall-instructions-through-syscall-user-dispatch.md](D953-m11-raw-syscall-instructions-through-syscall-user-dispatch.md) |
 | D954 | crypt32's signed messages and WinTrust's provider data for God of War Ragnarök's signature checks | active | M11 | — | — | [D954-m11-crypt32-signed-messages-and-wintrust-s-provider-data-for-god-of-war-ragnarok.md](D954-m11-crypt32-signed-messages-and-wintrust-s-provider-data-for-god-of-war-ragnarok.md) |
 | D955 | tbs.dll over the host's TPM 2.0, and a PC without a TPM otherwise | active | M11 | — | — | [D955-m11-tbs-dll-over-the-host-tpm-and-a-pc-without-a-tpm-otherwise.md](D955-m11-tbs-dll-over-the-host-tpm-and-a-pc-without-a-tpm-otherwise.md) |
 | D956 | ntdsapi.dll's service principal name functions | active | M11 | — | — | [D956-m11-ntdsapi-dll-s-service-principal-name-functions.md](D956-m11-ntdsapi-dll-s-service-principal-name-functions.md) |
@@ -983,7 +983,8 @@ is in `claude.md`, section "Decisions".
 | D972 | ntdll exports __chkstk, memcmp and memset | active | M11 | — | — | [D972-ntdll-exports-chkstk-memcmp-and-memset.md](D972-ntdll-exports-chkstk-memcmp-and-memset.md) |
 | D973 | ntdll carries a version resource, 10.0.26100.8037 | active | M11 | — | — | [D973-ntdll-carries-a-version-resource-10-0-26100-8037.md](D973-ntdll-carries-a-version-resource-10-0-26100-8037.md) |
 | D974 | NtMapViewOfSection accepts MEM_DIFFERENT_IMAGE_BASE_OK (amends D170) | active | M11 | — | — | [D974-ntmapviewofsection-accepts-mem-different-image-base-ok.md](D974-ntmapviewofsection-accepts-mem-different-image-base-ok.md) |
-| D975 | A raw syscall returns with RCX, R11 and RFLAGS as sysret leaves them (amends D953) | active | M11 | — | — | [D975-a-raw-syscall-returns-with-rcx-r11-and-rflags-as-sysret-leaves-them.md](D975-a-raw-syscall-returns-with-rcx-r11-and-rflags-as-sysret-leaves-them.md) |
+| D975 | A raw syscall returns with RCX, R11 and RFLAGS as sysret leaves them (amends D953) | active | M11 | D977 | — | [D975-a-raw-syscall-returns-with-rcx-r11-and-rflags-as-sysret-leaves-them.md](D975-a-raw-syscall-returns-with-rcx-r11-and-rflags-as-sysret-leaves-them.md) |
 | D976 | The guest build runs in two cargo invocations, so only the cng DLLs get `alloc` (amends D971) | active | M11 | — | — | [D976-the-guest-build-runs-in-two-cargo-invocations-so-only-the-cng-dlls-get-alloc.md](D976-the-guest-build-runs-in-two-cargo-invocations-so-only-the-cng-dlls-get-alloc.md) |
+| D977 | A raw syscall returns with the state Windows 26100 leaves, and writes nothing below the caller's RSP (amends D953, D975) | active | M11 | — | — | [D977-a-raw-syscall-returns-with-the-state-windows-26100-leaves-and-writes-nothing-below-the-caller-s-rsp.md](D977-a-raw-syscall-returns-with-the-state-windows-26100-leaves-and-writes-nothing-below-the-caller-s-rsp.md) |
 
 <!-- index:end -->

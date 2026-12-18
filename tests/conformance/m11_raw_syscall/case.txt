@@ -6,7 +6,11 @@
 # ZwQueryDirectoryFile (the result an ntdll call gives), ZwClose, and a
 # number past the table answering STATUS_INVALID_SYSTEM_SERVICE, and
 # (D975) RCX, R11 and the flags after a raw `syscall` as `sysret` leaves
-# them. No
+# them, and (D977) the rest of the state a raw `syscall` returns with:
+# nothing written below RSP, RDX kept, R8 changed, R9, R10 and XMM0-5
+# zero, RAX sign-extended for STATUS_ACCESS_VIOLATION only, checked against
+# native run 50306002506 of m11_rawsys_probe
+# (docs/m11-evidence/rawsys/run-50306002506/). No
 # golden: Wine numbers raw syscalls its own way, and minwine's numbers are
 # not Windows'.
 exe = m11_raw_syscall.exe

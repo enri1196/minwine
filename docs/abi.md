@@ -482,19 +482,29 @@ the table above, and they are not Windows':
   At most 16 arguments are passed. The NTSTATUS comes back in RAX at the
   instruction after the `syscall`. RCX holds that instruction's address,
   and R11 and RFLAGS hold the flags the `syscall` was issued with (RF
-  clear), as `SYSRET` leaves them (D975). The other registers are
-  preserved under the Win64 convention.
+  clear), as `SYSRET` leaves them (D975). As on Windows 26100 (D977): RDX,
+  R9 and R10 are zero, R8 holds the caller's RSP, XMM0 to XMM5 are zero,
+  RAX is the status zero-extended except `STATUS_ACCESS_VIOLATION`, which is
+  sign-extended, and nothing below the caller's RSP is written. The other
+  registers are preserved under the Win64 convention.
 - **Unknown numbers** return `STATUS_INVALID_SYSTEM_SERVICE` (0xC000001C).
-  ntdll logs each such number once.
+  A win32k number (bit 12 set) issued while `user32.dll` is not loaded is
+  instead an access violation at address 0 in ntdll's
+  `minwine_raw_syscall_callback` frame; unhandled, it ends the process with
+  `STATUS_FATAL_USER_CALLBACK_EXCEPTION` (0xC000041D, D977). ntdll logs each
+  such number once.
 - **Mechanism.** Each guest thread runs with Linux Syscall User Dispatch on.
   The allowed region is `[0x4000_0000_0000, 1 << 57)`, the host range above
   the guest range, and there is no selector byte. A `syscall` in the guest
   range raises `SIGSYS`. `sys`'s handler sets RCX to the resume address,
   R11 to RFLAGS and RIP to ntdll's private export `minwine_raw_syscall`
   (RAX already holds the number), and writes no guest memory.
-  `minwine_raw_syscall` pushes RCX as a return address, keeps an RBP frame
-  with unwind data, calls the export, restores RCX, R11 and RFLAGS and
-  returns to the resume address. A
+  `minwine_raw_syscall` moves to the thread's raw-syscall stack (D977: 64
+  KiB, its lowest page a guard, its top in the TEB block at 0x1918), pushes
+  a machine frame with unwind data (`.seh_pushframe`) so the unwinder
+  reaches the caller, copies the stack arguments, calls the export, sets
+  the registers above, restores RFLAGS, moves back to the caller's RSP and
+  jumps to the resume address. A
   `SIGSYS` outside these conditions terminates the process with
   `STATUS_INVALID_SYSTEM_SERVICE`.
 - **Host.** This needs Linux 5.11 (`minwine doctor`:
@@ -1189,7 +1199,7 @@ only).
 
 | structure | allocated | notes |
 |---|---|---|
-| TEB | 2 pages | 0x1838 bytes in 10.0.19045; past them, minwine's own: 0x1900 the thread's process-heap cache (D393) |
+| TEB | 2 pages | 0x1838 bytes in 10.0.19045; past them, minwine's own: 0x1900 the thread's process-heap cache (D393); 0x1918 the top of the thread's raw-syscall stack (0: none) and 0x1920 the raw-syscall entry's scratch word (D977) |
 | PEB | 1 page | 0x7C8 bytes in 10.0.19045 (10.0.26100's last nonzero byte is at 0x7BD, D595); `Ldr` points at the runtime's `PEB_LDR_DATA` (M4, D55); `ProcessHeap` set by ntdll (M3) |
 | `PEB_LDR_DATA`, `LDR_DATA_TABLE_ENTRY` | a runtime-owned region | 0x58 and 0x120 bytes; the three module lists, written by the runtime and never read back (D55) |
 | `RTL_USER_PROCESS_PARAMETERS` | 0x440 + strings | normalized; the strings follow the structure (D37) |

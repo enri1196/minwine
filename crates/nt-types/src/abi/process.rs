@@ -196,7 +196,8 @@ crate::abi_struct! {
     /// The two pages minwine reserves for each thread's TEB
     /// ([`Teb::ALLOC_SIZE`]): Windows' TEB, then minwine's own slots past
     /// its end (0x1838), where no program looks. ntdll `heap.rs` reaches
-    /// `heap_cache` through it; the host writes only the [`Teb`].
+    /// `heap_cache` through it; the host writes the [`Teb`] and
+    /// `raw_syscall_stack`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct TebBlock {
@@ -215,8 +216,26 @@ crate::abi_struct! {
         /// are plain accesses of this thread's own: a locked one after the
         /// driver's call would wait for its write-combined command stores.
         pub vulkan_park: u64 = 0x1910,
-        pub _r1: [u8; 0x6E8] = 0x1918,
+        /// The top of the thread's raw-syscall stack (D977): a
+        /// [`TebBlock::RAW_SYSCALL_STACK_SIZE`] reservation of the guest's
+        /// that ntdll's `minwine_raw_syscall` runs a raw `syscall`'s
+        /// service on, so nothing below the caller's RSP is written, as
+        /// Windows' kernel stack leaves it. The runtime writes it when it
+        /// makes the thread; 0: none (the service runs on the caller's
+        /// stack).
+        pub raw_syscall_stack: u64 = 0x1918,
+        /// `minwine_raw_syscall`'s scratch word: the resume address, held
+        /// for the few instructions before it is on the raw-syscall stack.
+        pub raw_syscall_resume: u64 = 0x1920,
+        pub _r1: [u8; 0x6D8] = 0x1928,
     }
+}
+
+impl TebBlock {
+    /// The raw-syscall stack's reservation (D977): one allocation granule,
+    /// its lowest page left reserved as a guard and the rest committed.
+    /// `raw_syscall_stack` is its end.
+    pub const RAW_SYSCALL_STACK_SIZE: u64 = 0x1_0000;
 }
 
 crate::abi_struct! {
