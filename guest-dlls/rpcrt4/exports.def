@@ -1,6 +1,50 @@
-; Exports of our rpcrt4.dll (M11, D808): UuidCreate only. Its ordinal is
-; not observed; the loader binds a program's other static imports of this
-; DLL to fail-closed thunks.
+; Exports of our rpcrt4.dll (M11; D808, D963 to D967): UuidCreate, the
+; UUID and string-binding functions, and a local RPC runtime: ncalrpc
+; between minwine processes over a named pipe per endpoint (D964), MIDL's
+; interpreted stubs in NDR 2.0 and NDR64 (D965), local authentication
+; (D966). Ordinals are not observed; the loader binds a program's other
+; static imports of this DLL to fail-closed thunks. NdrClientCall2 and
+; NdrClientCall3 are assembly (src/ptr.rs, D967).
 LIBRARY rpcrt4.dll
 EXPORTS
+NdrClientCall2
+NdrClientCall3
+NdrServerCall2
+NdrServerCallAll
+RpcBindingFree
+RpcBindingFromStringBindingA
+RpcBindingFromStringBindingW
+RpcBindingInqObject
+RpcBindingSetAuthInfoA
+RpcBindingSetAuthInfoExA
+RpcBindingSetAuthInfoExW
+RpcBindingSetAuthInfoW
+RpcBindingSetObject
+RpcBindingToStringBindingA
+RpcBindingToStringBindingW
+RpcMgmtIsServerListening
+RpcMgmtStopServerListening
+RpcMgmtWaitServerListen
+RpcRaiseException
+RpcServerInqCallAttributesA
+RpcServerInqCallAttributesW
+RpcServerListen
+RpcServerRegisterAuthInfoA
+RpcServerRegisterAuthInfoW
+RpcServerRegisterIf
+RpcServerRegisterIf2
+RpcServerRegisterIfEx
+RpcServerUnregisterIf
+RpcServerUseProtseqEpA
+RpcServerUseProtseqEpW
+RpcStringBindingComposeA
+RpcStringBindingComposeW
+RpcStringBindingParseA
+RpcStringBindingParseW
+RpcStringFreeA
+RpcStringFreeW
 UuidCreate
+UuidFromStringA
+UuidFromStringW
+UuidToStringA
+UuidToStringW

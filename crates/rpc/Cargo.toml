@@ -1,0 +1,12 @@
+[package]
+name = "rpc"
+description = "rpcrt4.dll's local RPC runtime logic (M11, D963 to D967): UUID and string-binding text, the connection-oriented PDUs of C706 and MS-RPCE (bind, bind_ack, alter_context, request, response, fault) with fragments, transfer-syntax negotiation, and the NDR20 (/Oicf) and NDR64 stub interpreter over MIDL's format strings. no_std with alloc, generic over the allocator; used by guest-dlls/rpcrt4, tested on the host."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

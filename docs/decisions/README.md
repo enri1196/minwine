@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-946 entries: 935 active, 11 superseded.
+951 entries: 940 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -820,7 +820,7 @@ is in `claude.md`, section "Decisions".
 | D805 | M11: a new thread's stack reserve follows the image's SizeOfStackReserve when the commit is below it (amends D75, D795) | active | M11 | — | — | [D805-m11-a-new-thread-s-stack-reserve-follows-the-image-s-sizeofstackreserve-when-the-commit-is-below-it-amends-d75-d795.md](D805-m11-a-new-thread-s-stack-reserve-follows-the-image-s-sizeofstackreserve-when-the-commit-is-below-it-amends-d75-d795.md) |
 | D806 | M11: what native run 48735496584 observed: firmware errors, CreateWellKnownSid to type 99, CopySid unchecked, wsock32's own recv, IP_TOS, a second start gap (amends D797, D799, D801, D802) | active | M11 | D809 | — | [D806-m11-what-native-run-48735496584-observed-firmware-errors-createwellknownsid-to-type-99-copysid-unchecked-wsock32-s-own-recv-ip-tos-a-second-start-gap-amends-d797-d799-d801-d802.md](D806-m11-what-native-run-48735496584-observed-firmware-errors-createwellknownsid-to-type-99-copysid-unchecked-wsock32-s-own-recv-ip-tos-a-second-start-gap-amends-d797-d799-d801-d802.md) |
 | D807 | M11: d3dcompiler_47's D3DReflect and ID3D11ShaderReflection over DXBC, without a compiler | active | M11 | — | — | [D807-m11-d3dcompiler-47-s-d3dreflect-and-id3d11shaderreflection-over-dxbc-without-a-compiler.md](D807-m11-d3dcompiler-47-s-d3dreflect-and-id3d11shaderreflection-over-dxbc-without-a-compiler.md) |
-| D808 | M11: God of War (2018) to its first screen through DXVK: rpcrt4's UuidCreate, iphlpapi's GetAdaptersInfo with no adapters, SteamFriends017 (amends D735, D791) | active | M11 | — | — | [D808-m11-god-of-war-2018-to-its-first-screen-through-dxvk-rpcrt4-s-uuidcreate-iphlpapi-s-getadaptersinfo-with-no-adapters-steamfriends017-amends-d735-d791.md](D808-m11-god-of-war-2018-to-its-first-screen-through-dxvk-rpcrt4-s-uuidcreate-iphlpapi-s-getadaptersinfo-with-no-adapters-steamfriends017-amends-d735-d791.md) |
+| D808 | M11: God of War (2018) to its first screen through DXVK: rpcrt4's UuidCreate, iphlpapi's GetAdaptersInfo with no adapters, SteamFriends017 (amends D735, D791) | active | M11 | D963 | — | [D808-m11-god-of-war-2018-to-its-first-screen-through-dxvk-rpcrt4-s-uuidcreate-iphlpapi-s-getadaptersinfo-with-no-adapters-steamfriends017-amends-d735-d791.md](D808-m11-god-of-war-2018-to-its-first-screen-through-dxvk-rpcrt4-s-uuidcreate-iphlpapi-s-getadaptersinfo-with-no-adapters-steamfriends017-amends-d735-d791.md) |
 | D809 | M11: God of War (2018) to gameplay: the focus stays when the seat's last keyboard goes (amends D367, D806) | active | M11 | — | — | [D809-m11-god-of-war-to-gameplay-the-focus-stays-when-the-seat-s-last-keyboard-goes-amends-d367-d806.md](D809-m11-god-of-war-to-gameplay-the-focus-stays-when-the-seat-s-last-keyboard-goes-amends-d367-d806.md) |
 | D810 | xtask keys clicks and moves a virtual pointer (amends D785) | active | M11 | — | — | [D810-xtask-keys-clicks-and-moves-a-virtual-pointer-amends-d785.md](D810-xtask-keys-clicks-and-moves-a-virtual-pointer-amends-d785.md) |
 | D811 | M10's target-set games: God of War (2018) for D3D11 and The Witcher 3 for D3D12 (amends D99) | active | M10 | D819 | — | [D811-m10-s-target-set-games-god-of-war-2018-for-d3d11-and-the-witcher-3-for-d3d12-amends-d99.md](D811-m10-s-target-set-games-god-of-war-2018-for-d3d11-and-the-witcher-3-for-d3d12-amends-d99.md) |
@@ -971,5 +971,10 @@ is in `claude.md`, section "Decisions".
 | D960 | DPAPI errors and argument rules | active | M11 | — | — | [D960-dpapi-errors-and-argument-rules.md](D960-dpapi-errors-and-argument-rules.md) |
 | D961 | CryptProtectMemory's keys, the DPAPI_SYSTEM secret and the master key race rules | active | M11 | — | — | [D961-cryptprotectmemory-keys-dpapi-system-secret-and-master-key-race-rules.md](D961-cryptprotectmemory-keys-dpapi-system-secret-and-master-key-race-rules.md) |
 | D962 | PsPcSdk's WinHttpWriteData, PathStripPath and UrlEscapeW | active | M11 | — | — | [D962-pspcsdk-winhttpwritedata-pathstrippath-and-urlescapew.md](D962-pspcsdk-winhttpwritedata-pathstrippath-and-urlescapew.md) |
+| D963 | A local RPC runtime in rpcrt4: ncalrpc between minwine processes, MIDL's interpreted stubs, logic in crates/rpc (amends D808) | active | M11 | — | — | [D963-a-local-rpc-runtime-in-rpcrt4.md](D963-a-local-rpc-runtime-in-rpcrt4.md) |
+| D964 | ncalrpc over named pipes in C706's connection-oriented PDUs: endpoint names, connections, faults, listening | active | M11 | — | — | [D964-ncalrpc-over-named-pipes-in-c706-connection-oriented-pdus.md](D964-ncalrpc-over-named-pipes-in-c706-connection-oriented-pdus.md) |
+| D965 | The NDR interpreter: NDR 2.0 /Oicf and NDR64 formats parsed into one type graph, the codes implemented, and the rest failing visibly | active | M11 | — | — | [D965-the-ndr-interpreter-ndr20-oicf-and-ndr64.md](D965-the-ndr-interpreter-ndr20-oicf-and-ndr64.md) |
+| D966 | Local RPC authentication and call attributes: the documented local services accepted, no credential checked | active | M11 | — | — | [D966-local-rpc-authentication-and-call-attributes.md](D966-local-rpc-authentication-and-call-attributes.md) |
+| D967 | RPC exceptions and rpcrt4's own assembly: the variadic client entries and the guarded call live in rpcrt4's ptr.rs | active | M11 | — | — | [D967-rpc-exceptions-and-rpcrt4s-own-assembly.md](D967-rpc-exceptions-and-rpcrt4s-own-assembly.md) |
 
 <!-- index:end -->

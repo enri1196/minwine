@@ -1,6 +1,6 @@
 [package]
 name = "rpcrt4"
-description = "Our rpcrt4.dll (M11, D808): UuidCreate, the one function a target program imports from it, over bcryptprimitives' ProcessPrng. No RPC runtime."
+description = "Our rpcrt4.dll (M11, D808, D963 to D967): UUIDs, string bindings, and a local RPC runtime (ncalrpc over named pipes, NDR 2.0 and NDR64 interpreted stubs)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,6 +15,7 @@ bench = false
 [dependencies]
 nt-types.workspace = true
 guest-common.workspace = true
+rpc.workspace = true
 
 [build-dependencies]
 guest-build.workspace = true

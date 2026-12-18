@@ -808,7 +808,8 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 73] = [
     ("steamclient64.dll", 0x3ff8_3300_0000, &["ntdll.dll"]),
     ("wsock32.dll", 0x3ff8_3400_0000, &["ws2_32.dll"]),
     ("d3dcompiler_47.dll", 0x3ff8_3500_0000, &["ntdll.dll"]),
-    ("rpcrt4.dll", 0x3ff8_3600_0000, &["bcryptprimitives.dll"]),
+    // D963: the local RPC runtime (named pipes, threads, the process heap).
+    ("rpcrt4.dll", 0x3ff8_3600_0000, &["ntdll.dll", "kernelbase.dll", "bcryptprimitives.dll"]),
     ("iphlpapi.dll", 0x3ff8_3700_0000, &["ntdll.dll"]),
     ("dsound.dll", 0x3ff8_3800_0000, &["ntdll.dll", "kernelbase.dll"]),
     ("psapi.dll", 0x3ff8_3900_0000, &["kernelbase.dll"]),

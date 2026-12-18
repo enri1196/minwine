@@ -154,6 +154,11 @@ crypt32's DPAPI (`CryptProtectData`, `CryptUnprotectData`,
 `CryptProtectMemory`) writes and reads blobs in Windows' layout, under a
 master key minwine keeps where Windows does, in the user's
 `AppData\Roaming\Microsoft\Protect\<SID>` (D959 to D961).
+rpcrt4 is a local RPC runtime: `ncalrpc` between minwine processes, carried
+on a named pipe per endpoint in C706's connection-oriented PDUs, with
+MIDL's interpreted stubs in NDR 2.0 and NDR64, object UUIDs, local
+authentication and call attributes, for the PS PC SDK's client and its
+helper processes (D963 to D967).
 The
 Steam bridge carries Steam Cloud (ISteamRemoteStorage), lobbies, the
 server browser and the old peer-to-peer networking interface, which

@@ -1522,6 +1522,23 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   shlwapi's `PathStripPathA/W` and `UrlEscapeW` (every Learn flag; Wine's
   golden except `URL_ESCAPE_ASCII_URI_COMPONENT`, where Wine departs from
   Learn). Not observed natively.
+- A local RPC runtime in rpcrt4 (M11, D963 to D967), for God of War
+  Ragnarök's PS PC SDK and its helper processes, over the new `crates/rpc`:
+  - `ncalrpc` endpoints are named pipes `\\.\pipe\minwine-lrpc\<port>`
+    carrying C706's connection-oriented PDUs (bind, alter_context,
+    request, response, fault, fragments); NDR64 is preferred in the
+    negotiation; ALPC is not modelled (D964);
+  - `NdrClientCall2`, `NdrClientCall3`, `NdrServerCall2` and
+    `NdrServerCallAll` interpret `/Oicf` and NDR64 formats; codes outside
+    D965's list fail with `RPC_S_INTERNAL_ERROR` and a log line;
+  - binding, string-binding and UUID functions, `RpcServerUseProtseqEp`,
+    `RpcServerRegisterIf(2/Ex)`, `RpcServerListen`,
+    `RpcMgmtIsServerListening`/`StopServerListening`,
+    `RpcServerInqCallAttributes` with the client's PID; the local
+    authentication services are accepted, no credential checked (D966);
+  - client failures raise their status; a server exception becomes a fault
+    with its code (D967). No DCOM, no other protocol sequence. Self-checking
+    case `m11_rpc` (two processes); not observed natively.
 - `GetFileVersionInfo*` of a bare file name (M11, D902) searches as
   LoadLibrary does: the application directory, System32, the Windows
   directory, the current directory, then `PATH` (the application directory

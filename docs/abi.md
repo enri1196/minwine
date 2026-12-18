@@ -792,7 +792,7 @@ each DLL's `build.rs`.
 | steamclient64.dll (M11, D787) | `0x3FF8_3300_0000` |
 | wsock32.dll (M11, D801) | `0x3FF8_3400_0000` |
 | d3dcompiler_47.dll (M11, D807) | `0x3FF8_3500_0000` |
-| rpcrt4.dll (M11, D808) | `0x3FF8_3600_0000` |
+| rpcrt4.dll (M11, D808, D963) | `0x3FF8_3600_0000` |
 | iphlpapi.dll (M11, D808) | `0x3FF8_3700_0000` |
 | dsound.dll (M11, D818) | `0x3FF8_3800_0000` |
 | psapi.dll (M11, D832) | `0x3FF8_3900_0000` |

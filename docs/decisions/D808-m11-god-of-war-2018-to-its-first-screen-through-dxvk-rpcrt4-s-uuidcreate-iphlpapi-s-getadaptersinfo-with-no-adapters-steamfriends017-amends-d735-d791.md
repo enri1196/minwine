@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-11
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D963
 - **Superseded by:** —
 
 **Decision.** Three gaps stopped God of War (2018) between D807 and its

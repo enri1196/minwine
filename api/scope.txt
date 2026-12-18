@@ -761,6 +761,11 @@ plan d3dcompiler_47.dll D3DReflect M11
 # D808: rpcrt4's UuidCreate, the one function a target program imports
 # from it.
 plan rpcrt4.dll UuidCreate M11
+# D963 to D967: the local RPC runtime God of War Ragnarok's PsPcSdk and its
+# helper processes import (ncalrpc over named pipes, NDR 2.0 and NDR64
+# interpreted stubs), and the UUID and string-binding functions other
+# DLLs of the game import.
+plan rpcrt4.dll NdrClientCall2|NdrClientCall3|NdrServerCall2|NdrServerCallAll|RpcBindingFree|RpcBindingFromStringBindingA|RpcBindingFromStringBindingW|RpcBindingInqObject|RpcBindingSetAuthInfoA|RpcBindingSetAuthInfoExA|RpcBindingSetAuthInfoExW|RpcBindingSetAuthInfoW|RpcBindingSetObject|RpcBindingToStringBindingA|RpcBindingToStringBindingW|RpcMgmtIsServerListening|RpcMgmtStopServerListening|RpcMgmtWaitServerListen|RpcRaiseException|RpcServerInqCallAttributesA|RpcServerInqCallAttributesW|RpcServerListen|RpcServerRegisterAuthInfoA|RpcServerRegisterAuthInfoW|RpcServerRegisterIf|RpcServerRegisterIf2|RpcServerRegisterIfEx|RpcServerUnregisterIf|RpcServerUseProtseqEpA|RpcServerUseProtseqEpW|RpcStringBindingComposeA|RpcStringBindingComposeW|RpcStringBindingParseA|RpcStringBindingParseW|RpcStringFreeA|RpcStringFreeW|UuidFromStringA|UuidFromStringW|UuidToStringA|UuidToStringW M11
 # D808: iphlpapi's GetAdaptersInfo, answering ERROR_NO_DATA (limit
 # iphlpapi-adapters); iphlpapi leaves the absent list.
 plan iphlpapi.dll GetAdaptersInfo M11

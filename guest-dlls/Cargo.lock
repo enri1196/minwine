@@ -1410,12 +1410,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rpc"
+version = "0.0.0"
+
+[[package]]
 name = "rpcrt4"
 version = "0.0.0"
 dependencies = [
  "guest-build",
  "guest-common",
  "nt-types",
+ "rpc",
 ]
 
 [[package]]

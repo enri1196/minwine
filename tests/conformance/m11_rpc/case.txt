@@ -1,0 +1,12 @@
+# M11, D963 to D967: rpcrt4's local RPC runtime between two processes
+# (tests/guest-progs/m11_rpc.c): string bindings and UUIDs, ncalrpc
+# endpoints, NDR 2.0 and NDR64 calls with hand-written MIDL-shaped stubs,
+# the object UUID, call attributes, server exceptions and stopping.
+# Self-checking against Learn: FAIL lines where minwine differs. No native
+# run backs it (D963: the user's call of 2026-12-18 was the runtime, not a
+# probe); Wine is no oracle here (its stubs need MIDL output, D965).
+exe = m11_rpc.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

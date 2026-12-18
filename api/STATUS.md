@@ -91,7 +91,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | opengl32.dll | 368 | 0 | 0 | 0 | 0 | 368 | 0 | 0.0% |
 | powrprof.dll | 141 | 0 | 0 | 1 | 0 | 140 | 0 | 0.0% |
 | psapi.dll | 27 | 0 | 0 | 10 | 0 | 17 | 0 | 0.0% |
-| rpcrt4.dll | 572 | 1 | 0 | 0 | 0 | 571 | 571 | 0.2% |
+| rpcrt4.dll | 572 | 26 | 0 | 15 | 0 | 531 | 531 | 4.5% |
 | secur32.dll | 106 | 0 | 0 | 2 | 0 | 104 | 0 | 0.0% |
 | sensapi.dll | 3 | 2 | 0 | 1 | 0 | 0 | 0 | 66.7% |
 | setupapi.dll | 759 | 1 | 0 | 17 | 1 | 740 | 0 | 0.1% |
@@ -122,7 +122,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | xinput1_3.dll | 7 | 0 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 14515 | 539 | 144 | 1340 | 19 | 12473 | 599 | 3.7% |
+| **total** | 14515 | 564 | 144 | 1355 | 19 | 12433 | 559 | 3.9% |
 
 ### Later tier by target milestone
 
@@ -131,10 +131,10 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
 | M9 | 1337 | 322 | 110 | 905 | 0 | 0 |
 | M10 | 104 | 36 | 1 | 52 | 15 | 0 |
-| M11 | 265 | 37 | 3 | 216 | 4 | 5 |
+| M11 | 305 | 62 | 3 | 231 | 4 | 5 |
 | later | 12039 | 30 | 23 | 123 | 0 | 11863 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
-| unplanned | 599 | 0 | 0 | 0 | 0 | 599 |
+| unplanned | 559 | 0 | 0 | 0 | 0 | 559 |
 
 ## Out of scope
 

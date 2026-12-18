@@ -60,6 +60,8 @@ winsock = { path = "../crates/winsock" }
 tbs-core = { path = "../crates/tbs-core" }
 # D956: ntdsapi.dll's service principal names.
 spn = { path = "../crates/spn" }
+# D963: the local RPC runtime's PDUs, string bindings and NDR engine, for rpcrt4.dll.
+rpc = { path = "../crates/rpc" }
 # crates/winmm, renamed: its library name `winmm` is the guest DLL's.
 mm = { path = "../crates/winmm", package = "winmm" }
 # crates/dsound, renamed: its library name `dsound` is the guest DLL's.
