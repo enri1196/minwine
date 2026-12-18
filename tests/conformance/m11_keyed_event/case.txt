@@ -1,0 +1,14 @@
+# M11, D978, self-checking (tests/guest-progs/m11_keyed_event.c):
+# NtCreateKeyedEvent, NtOpenKeyedEvent, NtWaitForKeyedEvent and
+# NtReleaseKeyedEvent, each call checked against the status native run
+# 50316184658 of m11_keyedevent_probe returned on Windows 26100
+# (docs/m11-evidence/keyedevent/run-50316184658/): the key's low bit, then
+# the timeout pointer, then the handle; the NULL handle; the type name;
+# create's flags; timeouts with no partner; a release that wakes a waiter;
+# a timed-out release leaving nothing; KEYEDEVENT_WAIT and _WAKE; the
+# system keyed event's name. No golden: Wine is not the reference here.
+exe = m11_keyed_event.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

@@ -236,6 +236,10 @@ a retired number stays as a `reserved (retired <name>)` row.
 | 180 | NtImpersonateThread | Broker | 3 |
 | 181 | NtAccessCheck | Broker | 8 |
 | 182 | MinwineHidDevice | Broker | 3 |
+| 183 | NtCreateKeyedEvent | Broker | 4 |
+| 184 | NtOpenKeyedEvent | Broker | 3 |
+| 185 | NtWaitForKeyedEvent | Broker | 4 |
+| 186 | NtReleaseKeyedEvent | Broker | 4 |
 
 Number 162 (`MinwineSteam`, D787) is retired (D837): it is not in the
 table, decodes as unknown, and is never reused.
@@ -314,6 +318,28 @@ the caller created (another family member is `STATUS_NOT_SUPPORTED`).
 `KERNEL_USER_TIMES` with the thread's creation time, its exit time (0
 while it runs) and its kernel and user time, read from the host thread's
 `/proc` entry; another length is `STATUS_INFO_LENGTH_MISMATCH`.
+
+Keyed events (183 to 186, D978), as native run 50316184658 shows them on
+Windows 26100. `NtWaitForKeyedEvent(Handle, Key, Alertable, Timeout)` and
+`NtReleaseKeyedEvent` check the key's low bit first
+(`STATUS_INVALID_PARAMETER_1`, even with a bad handle or timeout pointer),
+then the timeout pointer (`STATUS_ACCESS_VIOLATION`), then the handle:
+not open `STATUS_INVALID_HANDLE`, a pseudo-handle or another type
+`STATUS_OBJECT_TYPE_MISMATCH`, a wait without `KEYEDEVENT_WAIT` (1) or a
+release without `KEYEDEVENT_WAKE` (2) `STATUS_ACCESS_DENIED`. A wait
+pairs with a release on the same key: whichever comes first blocks until
+the other comes (both `STATUS_SUCCESS`) or its timeout passes
+(`STATUS_TIMEOUT`, leaving nothing behind); an alertable one ends for user
+APCs as the other waits do. A NULL handle is the system keyed event,
+`\KernelObjects\CritSecOutOfMemoryEvent`, one per process in minwine
+(Windows pairs only threads of one process; inferred). Opening that name
+grants `KEYEDEVENT_WAIT`, `KEYEDEVENT_WAKE` and `READ_CONTROL` at most
+(`KEYEDEVENT_ALL_ACCESS | SYNCHRONIZE` is `STATUS_ACCESS_DENIED`).
+`NtCreateKeyedEvent`'s `Flags` other than 0 are
+`STATUS_INVALID_PARAMETER_4`; named keyed events share the namespace of
+events and sections. A keyed event is not waitable and is not inherited.
+Each new export has a `Zw*` alias, so the raw-syscall numbers (D953), which
+follow the `Zw*` exports' address order, change with this build.
 
 Thread tokens (D909). A thread of this process can hold an impersonation
 token of the process's own identity at a `SECURITY_IMPERSONATION_LEVEL`:

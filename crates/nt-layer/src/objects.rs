@@ -81,6 +81,7 @@ pub(crate) fn duplicate(
                 Object::Token(_) => crate::tokens::map(access),
                 Object::Job(_) => nt_types::sync::job::MAPPING.map(access),
                 Object::GpuShared(_) => crate::gpushare::access::MAPPING.map(access),
+                Object::KeyedEvent(_) => nt_types::sync::keyed_event::MAPPING.map(access),
                 // Sections have their own rights; the file fallback below
                 // would map the generic rights wrongly (D170/D173).
                 // Duplicate MAXIMUM_ALLOWED grants zero, unlike create/open.
@@ -147,6 +148,8 @@ fn type_name(o: &Object) -> &'static str {
         Object::Section(_) => "Section",
         Object::IoCompletion(_) => "IoCompletion",
         Object::GpuShared(o) => o.kind().type_name(),
+        // Observed (run 50316184658, D978).
+        Object::KeyedEvent(_) => "KeyedEvent",
     }
 }
 
@@ -225,6 +228,7 @@ pub(crate) fn query(
                 Object::Token(_) => String::new(),
                 Object::Job(j) => j.name.clone().unwrap_or_default(),
                 Object::GpuShared(o) => o.name().unwrap_or_default().to_string(),
+                Object::KeyedEvent(k) => k.name.clone().unwrap_or_default(),
             };
             // OBJECT_NAME_INFORMATION: the string, then its text.
             let (units, bytes) = text(&name);

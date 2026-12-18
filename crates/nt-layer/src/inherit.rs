@@ -474,7 +474,9 @@ impl NtLayer {
                 | Object::Token(_)
                 | Object::Job(_)
                 // In-process only (D938).
-                | Object::GpuShared(_) => {
+                | Object::GpuShared(_)
+                // Pairs only within one process (D978); not carried over.
+                | Object::KeyedEvent(_) => {
                     return Err(unsupported());
                 }
             };

@@ -15077,7 +15077,7 @@ ntdll.dll	NtCreateJobObject	core	M11	partial	POST	post-M9	tier-default-post-m9	p
 ntdll.dll	NtCreateJobSet	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtCreateKey	core	M9	partial	T19	M9	registry-nt	registry-nt
 ntdll.dll	NtCreateKeyTransacted	core	M9	partial	T19	M9	registry-nt	registry-nt
-ntdll.dll	NtCreateKeyedEvent	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	NtCreateKeyedEvent	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtCreateLowBoxToken	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtCreateMailslotFile	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtCreateMutant	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -15218,7 +15218,7 @@ ntdll.dll	NtOpenKey	core	M9	partial	T19	M9	registry-nt	registry-nt
 ntdll.dll	NtOpenKeyEx	core	M9	partial	T19	M9	registry-nt	registry-nt
 ntdll.dll	NtOpenKeyTransacted	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtOpenKeyTransactedEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	NtOpenKeyedEvent	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	NtOpenKeyedEvent	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtOpenMutant	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtOpenObjectAuditAlarm	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtOpenPartition	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -15327,7 +15327,7 @@ ntdll.dll	NtRecoverResourceManager	core	wontfix	missing	POST	post-M9	tier-defaul
 ntdll.dll	NtRecoverTransactionManager	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtRegisterProtocolAddressInformation	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtRegisterThreadTerminatePort	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	NtReleaseKeyedEvent	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	NtReleaseKeyedEvent	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtReleaseMutant	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtReleaseSemaphore	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtReleaseWorkerFactoryWorker	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -15451,7 +15451,7 @@ ntdll.dll	NtUpdateWnfStateData	core	wontfix	missing	POST	post-M9	tier-default-po
 ntdll.dll	NtVdmControl	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtWaitForAlertByThreadId	core	M6	tested	T07	M9-owned-earlier	apc-alertable	apc
 ntdll.dll	NtWaitForDebugEvent	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	NtWaitForKeyedEvent	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	NtWaitForKeyedEvent	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtWaitForMultipleObjects	core	M6	tested	T06	M9-owned-earlier	waits-engine	waits
 ntdll.dll	NtWaitForMultipleObjects32	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtWaitForSingleObject	core	M6	tested	T06	M9-owned-earlier	waits-engine	waits
@@ -16702,7 +16702,7 @@ ntdll.dll	ZwCreateJobObject	core	M11	partial	POST	post-M9	tier-default-post-m9	p
 ntdll.dll	ZwCreateJobSet	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwCreateKey	core	M9	partial	T19	M9	registry-nt	registry-nt
 ntdll.dll	ZwCreateKeyTransacted	core	M9	partial	T19	M9	registry-nt	registry-nt
-ntdll.dll	ZwCreateKeyedEvent	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	ZwCreateKeyedEvent	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwCreateLowBoxToken	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwCreateMailslotFile	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwCreateMutant	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -16842,7 +16842,7 @@ ntdll.dll	ZwOpenKey	core	M9	partial	T19	M9	registry-nt	registry-nt
 ntdll.dll	ZwOpenKeyEx	core	M9	partial	T19	M9	registry-nt	registry-nt
 ntdll.dll	ZwOpenKeyTransacted	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwOpenKeyTransactedEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	ZwOpenKeyedEvent	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	ZwOpenKeyedEvent	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwOpenMutant	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwOpenObjectAuditAlarm	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwOpenPartition	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -16951,7 +16951,7 @@ ntdll.dll	ZwRecoverResourceManager	core	wontfix	missing	POST	post-M9	tier-defaul
 ntdll.dll	ZwRecoverTransactionManager	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwRegisterProtocolAddressInformation	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwRegisterThreadTerminatePort	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	ZwReleaseKeyedEvent	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	ZwReleaseKeyedEvent	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwReleaseMutant	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwReleaseSemaphore	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwReleaseWorkerFactoryWorker	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -17075,7 +17075,7 @@ ntdll.dll	ZwUpdateWnfStateData	core	wontfix	missing	POST	post-M9	tier-default-po
 ntdll.dll	ZwVdmControl	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwWaitForAlertByThreadId	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwWaitForDebugEvent	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	ZwWaitForKeyedEvent	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	ZwWaitForKeyedEvent	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwWaitForMultipleObjects	core	M6	tested	T06	M9-owned-earlier	waits-engine	waits
 ntdll.dll	ZwWaitForMultipleObjects32	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwWaitForSingleObject	core	M6	tested	T06	M9-owned-earlier	waits-engine	waits

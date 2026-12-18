@@ -58,6 +58,7 @@ NtCreateIoCompletion
 NtCreateJobObject
 NtCreateKey
 NtCreateKeyTransacted
+NtCreateKeyedEvent
 NtCreateMutant
 NtCreateNamedPipeFile
 NtCreateSection
@@ -97,6 +98,7 @@ NtOpenIoCompletion
 NtOpenJobObject
 NtOpenKey
 NtOpenKeyEx
+NtOpenKeyedEvent
 NtOpenMutant
 NtOpenSection
 NtOpenSemaphore
@@ -137,6 +139,7 @@ NtQueryVolumeInformationFile
 NtQueueApcThread
 NtRaiseException
 NtReadFile
+NtReleaseKeyedEvent
 NtReleaseMutant
 NtReleaseSemaphore
 NtRemoveIoCompletion
@@ -185,6 +188,7 @@ NtUnloadKeyEx
 NtUnlockFile
 NtUnmapViewOfSection
 NtWaitForAlertByThreadId
+NtWaitForKeyedEvent
 NtWaitForMultipleObjects
 NtWaitForSingleObject
 NtWriteFile
@@ -535,6 +539,7 @@ ZwCreateIoCompletion = NtCreateIoCompletion
 ZwCreateJobObject = NtCreateJobObject
 ZwCreateKey = NtCreateKey
 ZwCreateKeyTransacted = NtCreateKeyTransacted
+ZwCreateKeyedEvent = NtCreateKeyedEvent
 ZwCreateMutant = NtCreateMutant
 ZwCreateNamedPipeFile = NtCreateNamedPipeFile
 ZwCreateSection = NtCreateSection
@@ -573,6 +578,7 @@ ZwOpenIoCompletion = NtOpenIoCompletion
 ZwOpenJobObject = NtOpenJobObject
 ZwOpenKey = NtOpenKey
 ZwOpenKeyEx = NtOpenKeyEx
+ZwOpenKeyedEvent = NtOpenKeyedEvent
 ZwOpenMutant = NtOpenMutant
 ZwOpenSection = NtOpenSection
 ZwOpenSemaphore = NtOpenSemaphore
@@ -613,6 +619,7 @@ ZwQueryVolumeInformationFile = NtQueryVolumeInformationFile
 ZwQueueApcThread = NtQueueApcThread
 ZwRaiseException = NtRaiseException
 ZwReadFile = NtReadFile
+ZwReleaseKeyedEvent = NtReleaseKeyedEvent
 ZwReleaseMutant = NtReleaseMutant
 ZwReleaseSemaphore = NtReleaseSemaphore
 ZwRemoveIoCompletion = NtRemoveIoCompletion
@@ -654,6 +661,7 @@ ZwUnloadKeyEx = NtUnloadKeyEx
 ZwUnlockFile = NtUnlockFile
 ZwUnmapViewOfSection = NtUnmapViewOfSection
 ZwWaitForAlertByThreadId = NtWaitForAlertByThreadId
+ZwWaitForKeyedEvent = NtWaitForKeyedEvent
 ZwWaitForMultipleObjects = NtWaitForMultipleObjects
 ZwWaitForSingleObject = NtWaitForSingleObject
 ZwWriteFile = NtWriteFile

@@ -1243,6 +1243,36 @@ pub extern "system" fn NtSignalAndWaitForSingleObject(signal: u64, wait: u64, al
     after_wait(call(Sysno::NtSignalAndWaitForSingleObject, &[signal, wait, alertable as u64, timeout]))
 }
 
+// ------------------------------------------------------------ M11: keyed events (D978)
+
+/// `NTSTATUS NtCreateKeyedEvent(PHANDLE KeyedEventHandle, ACCESS_MASK
+/// DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, ULONG Flags)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtCreateKeyedEvent(handle: u64, access: u32, oa: u64, flags: u32) -> u32 {
+    call(Sysno::NtCreateKeyedEvent, &[handle, access as u64, oa, flags as u64])
+}
+
+/// `NTSTATUS NtOpenKeyedEvent(PHANDLE KeyedEventHandle, ACCESS_MASK
+/// DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtOpenKeyedEvent(handle: u64, access: u32, oa: u64) -> u32 {
+    call(Sysno::NtOpenKeyedEvent, &[handle, access as u64, oa])
+}
+
+/// `NTSTATUS NtWaitForKeyedEvent(HANDLE KeyedEventHandle, PVOID Key,
+/// BOOLEAN Alertable, PLARGE_INTEGER Timeout)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtWaitForKeyedEvent(handle: u64, key: u64, alertable: u8, timeout: u64) -> u32 {
+    after_wait(call(Sysno::NtWaitForKeyedEvent, &[handle, key, alertable as u64, timeout]))
+}
+
+/// `NTSTATUS NtReleaseKeyedEvent(HANDLE KeyedEventHandle, PVOID Key,
+/// BOOLEAN Alertable, PLARGE_INTEGER Timeout)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtReleaseKeyedEvent(handle: u64, key: u64, alertable: u8, timeout: u64) -> u32 {
+    after_wait(call(Sysno::NtReleaseKeyedEvent, &[handle, key, alertable as u64, timeout]))
+}
+
 // ------------------------------------------------------------ M6: threads
 
 /// `NTSTATUS NtCreateThreadEx(PHANDLE ThreadHandle, ACCESS_MASK DesiredAccess,

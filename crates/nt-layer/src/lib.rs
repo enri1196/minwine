@@ -58,6 +58,7 @@ mod idhash;
 mod info;
 pub mod inherit;
 pub mod jobs;
+pub mod keyed;
 pub mod locks;
 mod msi;
 pub mod named;
@@ -221,6 +222,8 @@ pub enum Blocking {
     Section(sections::SectionOp),
     /// `NtRemoveIoCompletion(Ex)` (D267).
     Remove(ports::RemoveOp),
+    /// A keyed-event wait or release waiting for its partner (D978).
+    Keyed(keyed::KeyedOp),
     /// `FSCTL_PIPE_WAIT` (`WaitNamedPipeW`, D284).
     PipeWait(named::WaitOp),
     /// A waited request already on the executor (a flush, D361): wait for
@@ -301,6 +304,7 @@ impl Blocking {
             Blocking::Stat(op) => return op.run(),
             Blocking::Wait(w) => w.run(),
             Blocking::Remove(r) => r.run(),
+            Blocking::Keyed(k) => k.run(),
             Blocking::PipeWait(w) => return Unblocked::Reply(w.run()),
             Blocking::Start(s) => s.run(),
             Blocking::Lock(op) => return op.run(),
@@ -386,6 +390,9 @@ pub struct NtLayer {
     engine: sync::Engine,
     threads: threads::Threads,
     names: waits::Names,
+    /// The system's keyed event, which a NULL handle names (D978): one per
+    /// process, as Windows pairs only threads of one process.
+    keyed_system: Arc<keyed::KeyedEvent>,
     /// The waitable timers' deadlines (D253).
     timers: timers::Timers,
     /// The process's `NtSetTimerResolution` request (D345).
@@ -526,6 +533,7 @@ impl NtLayer {
             engine,
             threads,
             names: waits::Names::default(),
+            keyed_system: Arc::default(),
             timers: timers::Timers::default(),
             timer_resolution: None,
             pending: pending::Requests::new(pending::RequestLimits::default()),
@@ -1528,6 +1536,19 @@ impl NtLayer {
             | NtRequest::RemoveIoCompletion { .. } => unreachable!("dispatched above"),
             NtRequest::CreateIoCompletion { handle_out, access, object, concurrency } => {
                 ports::create(self, handle_out, access, object.as_ref(), concurrency)
+            }
+            // Keyed events (D978): a wait or release that finds no partner
+            // blocks without this lock.
+            NtRequest::CreateKeyedEvent { handle_out, access, object } => {
+                keyed::create(self, handle_out, access, object.as_ref())
+            }
+            NtRequest::OpenKeyedEvent { handle_out, access, object } => keyed::open(self, handle_out, access, &object),
+            NtRequest::KeyedEvent { release, handle, key, alertable, timeout } => {
+                return match keyed::prepare(self, ctx, release, handle, key, alertable, timeout) {
+                    Ok(keyed::Prepared::Paired) => Handled::Reply(NtReply::Status(NtStatus::SUCCESS)),
+                    Ok(keyed::Prepared::Block(op)) => Handled::Block(Blocking::Keyed(op)),
+                    Err(s) => Handled::Reply(NtReply::Status(s)),
+                };
             }
             NtRequest::OpenIoCompletion { handle_out, access, object } => {
                 ports::open(self, handle_out, access, &object)

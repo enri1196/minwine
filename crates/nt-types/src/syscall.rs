@@ -351,6 +351,12 @@ syscalls! {
     // sets (M11, Clair Obscur's DualSense, `nt_types::hid`): index, record,
     // its size.
     182 MinwineHidDevice            Broker  3;
+    // D978: keyed events (M11, the PS PC SDK packer's ZwWaitForKeyedEvent),
+    // as native run 50316184658 shows them on Windows 26100.
+    183 NtCreateKeyedEvent          Broker  4;
+    184 NtOpenKeyedEvent            Broker  3;
+    185 NtWaitForKeyedEvent         Broker  4;
+    186 NtReleaseKeyedEvent         Broker  4;
 }
 
 impl Sysno {
@@ -615,7 +621,14 @@ mod tests {
         assert_eq!(Sysno::from_raw(182), Some(Sysno::MinwineHidDevice));
         assert_eq!(Sysno::MinwineHidDevice.desc().class, Class::Broker);
         assert_eq!(Sysno::MinwineHidDevice.desc().argc, 3);
-        assert_eq!(Sysno::from_raw(183), None);
+        // D978: appended after 182.
+        assert_eq!(Sysno::from_raw(183), Some(Sysno::NtCreateKeyedEvent));
+        assert_eq!(Sysno::from_raw(184), Some(Sysno::NtOpenKeyedEvent));
+        assert_eq!(Sysno::from_raw(185), Some(Sysno::NtWaitForKeyedEvent));
+        assert_eq!(Sysno::from_raw(186), Some(Sysno::NtReleaseKeyedEvent));
+        assert_eq!(Sysno::NtWaitForKeyedEvent.desc().class, Class::Broker);
+        assert_eq!(Sysno::NtReleaseKeyedEvent.desc().argc, 4);
+        assert_eq!(Sysno::from_raw(187), None);
     }
 
     #[test]

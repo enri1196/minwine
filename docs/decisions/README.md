@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-961 entries: 950 active, 11 superseded.
+962 entries: 951 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -99,7 +99,7 @@ is in `claude.md`, section "Decisions".
 | D72 | Process exit with threads running (decided before M6) | active | — | — | — | [D72-process-exit-with-threads-running-decided-before-m6.md](D72-process-exit-with-threads-running-decided-before-m6.md) |
 | D73 | Locking inside the guest process (decided before M6) | active | — | D791 | — | [D73-locking-inside-the-guest-process-decided-before-m6.md](D73-locking-inside-the-guest-process-decided-before-m6.md) |
 | D74 | Smaller M6 defaults (decided before M6) | active | — | — | — | [D74-smaller-m6-defaults-decided-before-m6.md](D74-smaller-m6-defaults-decided-before-m6.md) |
-| D75 | M6 scope, the thread model in detail, and refinements of D69 to D74 (M6) | active | M6 | D436, D536, D795, D805, D836 | — | [D75-m6-scope-the-thread-model-in-detail-and-refinements-of-d69-to-d74-m6.md](D75-m6-scope-the-thread-model-in-detail-and-refinements-of-d69-to-d74-m6.md) |
+| D75 | M6 scope, the thread model in detail, and refinements of D69 to D74 (M6) | active | M6 | D436, D536, D795, D805, D836, D978 | — | [D75-m6-scope-the-thread-model-in-detail-and-refinements-of-d69-to-d74-m6.md](D75-m6-scope-the-thread-model-in-detail-and-refinements-of-d69-to-d74-m6.md) |
 | D76 | Host signals become guest exceptions (decided before M7) | active | — | — | — | [D76-host-signals-become-guest-exceptions-decided-before-m7.md](D76-host-signals-become-guest-exceptions-decided-before-m7.md) |
 | D77 | The unwinder and function lookup (decided before M7) | active | — | — | — | [D77-the-unwinder-and-function-lookup-decided-before-m7.md](D77-the-unwinder-and-function-lookup-decided-before-m7.md) |
 | D78 | No new syscalls: continuing, raising and thread contexts stay in the guest (decided before M7) | active | — | D792 | — | [D78-no-new-syscalls-continuing-raising-and-thread-contexts-stay-in-the-guest-decided-before-m7.md](D78-no-new-syscalls-continuing-raising-and-thread-contexts-stay-in-the-guest-decided-before-m7.md) |
@@ -985,6 +985,7 @@ is in `claude.md`, section "Decisions".
 | D974 | NtMapViewOfSection accepts MEM_DIFFERENT_IMAGE_BASE_OK (amends D170) | active | M11 | — | — | [D974-ntmapviewofsection-accepts-mem-different-image-base-ok.md](D974-ntmapviewofsection-accepts-mem-different-image-base-ok.md) |
 | D975 | A raw syscall returns with RCX, R11 and RFLAGS as sysret leaves them (amends D953) | active | M11 | D977 | — | [D975-a-raw-syscall-returns-with-rcx-r11-and-rflags-as-sysret-leaves-them.md](D975-a-raw-syscall-returns-with-rcx-r11-and-rflags-as-sysret-leaves-them.md) |
 | D976 | The guest build runs in two cargo invocations, so only the cng DLLs get `alloc` (amends D971) | active | M11 | — | — | [D976-the-guest-build-runs-in-two-cargo-invocations-so-only-the-cng-dlls-get-alloc.md](D976-the-guest-build-runs-in-two-cargo-invocations-so-only-the-cng-dlls-get-alloc.md) |
-| D977 | A raw syscall returns with the state Windows 26100 leaves, and writes nothing below the caller's RSP (amends D953, D975) | active | M11 | — | — | [D977-a-raw-syscall-returns-with-the-state-windows-26100-leaves-and-writes-nothing-below-the-caller-s-rsp.md](D977-a-raw-syscall-returns-with-the-state-windows-26100-leaves-and-writes-nothing-below-the-caller-s-rsp.md) |
+| D977 | A raw syscall returns with the state Windows 26100 leaves, and writes nothing below the caller's RSP (amends D953, D975) | active | M11 | D978 | — | [D977-a-raw-syscall-returns-with-the-state-windows-26100-leaves-and-writes-nothing-below-the-caller-s-rsp.md](D977-a-raw-syscall-returns-with-the-state-windows-26100-leaves-and-writes-nothing-below-the-caller-s-rsp.md) |
+| D978 | Keyed events as Windows 26100 has them: NtCreateKeyedEvent, NtOpenKeyedEvent, NtWaitForKeyedEvent, NtReleaseKeyedEvent (amends D75, D977) | active | M11 | — | — | [D978-keyed-events-as-windows-26100-has-them.md](D978-keyed-events-as-windows-26100-has-them.md) |
 
 <!-- index:end -->

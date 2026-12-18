@@ -798,6 +798,9 @@ plan dwmapi.dll DwmIsCompositionEnabled|DwmGetCompositionTimingInfo|DwmFlush M11
 plan imm32.dll ImmGetDescriptionW|ImmGetIMEFileNameW M11
 plan kernel32.dll|kernelbase.dll IsProcessInJob|GetThreadTimes|SetThreadGroupAffinity|CreateMemoryResourceNotification|QueryMemoryResourceNotification|WerRegisterRuntimeExceptionModule M11
 plan ntdll.dll NtIsProcessInJob|ZwIsProcessInJob M11
+# D978 (amends D75's wontfix): keyed events, which the PS PC SDK packer
+# (God of War Ragnarok) calls through raw syscalls.
+plan ntdll.dll NtCreateKeyedEvent|NtOpenKeyedEvent|NtWaitForKeyedEvent|NtReleaseKeyedEvent|ZwCreateKeyedEvent|ZwOpenKeyedEvent|ZwWaitForKeyedEvent|ZwReleaseKeyedEvent M11
 plan combase.dll|ole32.dll PropVariantCopy M11
 plan shell32.dll ShellExecuteExW M11
 plan ws2_32.dll InetNtopW M11

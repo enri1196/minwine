@@ -65,6 +65,8 @@ pub(crate) enum Named {
     Job(Arc<crate::jobs::Job>),
     /// A shared GPU object (D938).
     GpuShared(Arc<crate::gpushare::SharedGpuObject>),
+    /// A keyed event (D978).
+    KeyedEvent(Arc<crate::keyed::KeyedEvent>),
 }
 
 /// A namespace entry, held weakly.
@@ -75,6 +77,7 @@ enum WeakNamed {
     Port(Weak<crate::ports::PortObject>),
     Job(Weak<crate::jobs::Job>),
     GpuShared(Weak<crate::gpushare::SharedGpuObject>),
+    KeyedEvent(Weak<crate::keyed::KeyedEvent>),
 }
 
 impl WeakNamed {
@@ -85,6 +88,7 @@ impl WeakNamed {
             WeakNamed::Port(w) => w.upgrade().map(Named::Port),
             WeakNamed::Job(w) => w.upgrade().map(Named::Job),
             WeakNamed::GpuShared(w) => w.upgrade().map(Named::GpuShared),
+            WeakNamed::KeyedEvent(w) => w.upgrade().map(Named::KeyedEvent),
         }
     }
 
@@ -95,6 +99,7 @@ impl WeakNamed {
             WeakNamed::Port(w) => w.strong_count() > 0,
             WeakNamed::Job(w) => w.strong_count() > 0,
             WeakNamed::GpuShared(w) => w.strong_count() > 0,
+            WeakNamed::KeyedEvent(w) => w.strong_count() > 0,
         }
     }
 }
@@ -131,6 +136,7 @@ impl Names {
             Named::Port(p) => WeakNamed::Port(Arc::downgrade(p)),
             Named::Job(j) => WeakNamed::Job(Arc::downgrade(j)),
             Named::GpuShared(o) => WeakNamed::GpuShared(Arc::downgrade(o)),
+            Named::KeyedEvent(k) => WeakNamed::KeyedEvent(Arc::downgrade(k)),
         };
         self.map.insert(name.to_string(), weak);
         Ok(())
@@ -560,6 +566,7 @@ fn waitable(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<SyncObject, NtStatu
             | Object::Job(_)
             | Object::Socket(_)
             | Object::GpuShared(_)
+            | Object::KeyedEvent(_)
     ) {
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
@@ -586,7 +593,8 @@ fn waitable(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<SyncObject, NtStatu
         | Object::Token(_)
         | Object::Job(_)
         | Object::Socket(_)
-        | Object::GpuShared(_) => {
+        | Object::GpuShared(_)
+        | Object::KeyedEvent(_) => {
             unreachable!("refused above")
         }
     })
@@ -731,7 +739,8 @@ fn waitable_ref(b: &NtLayer, h: Handle) -> Option<&SyncObject> {
         | Object::Token(_)
         | Object::Job(_)
         | Object::Socket(_)
-        | Object::GpuShared(_) => return None,
+        | Object::GpuShared(_)
+        | Object::KeyedEvent(_) => return None,
     })
 }
 

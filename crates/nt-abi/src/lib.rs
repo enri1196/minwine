@@ -356,6 +356,31 @@ pub enum NtRequest {
         length: u32,
         return_length: Option<GuestPtr<u32>>,
     },
+    // M11: keyed events (D978).
+    /// `NtCreateKeyedEvent(Handle, DesiredAccess, ObjectAttributes, Flags)`;
+    /// `object` is `None` when NULL. `Flags` must be 0 (checked here).
+    CreateKeyedEvent {
+        handle_out: GuestPtr<Handle>,
+        access: u32,
+        object: Option<ObjectAttributes>,
+    },
+    /// `NtOpenKeyedEvent(Handle, DesiredAccess, ObjectAttributes)`.
+    OpenKeyedEvent {
+        handle_out: GuestPtr<Handle>,
+        access: u32,
+        object: ObjectAttributes,
+    },
+    /// `NtWaitForKeyedEvent` (`release` false) and `NtReleaseKeyedEvent`
+    /// (`release` true): `(Handle, Key, Alertable, Timeout)`. The key's low
+    /// bit and the timeout pointer are checked here, before the handle
+    /// (observed, D978).
+    KeyedEvent {
+        release: bool,
+        handle: Handle,
+        key: u64,
+        alertable: bool,
+        timeout: Option<i64>,
+    },
     /// `MinwineLog(Message, Length)`: a diagnostic line from the guest
     /// runtime, at most [`MAX_LOG_LEN`] bytes (D66). Guest-controlled text.
     Log {
@@ -1270,6 +1295,46 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
             length: a[3] as u32,
             return_length: opt_out_ptr(a[4], 4)?,
         }),
+        Sysno::NtCreateKeyedEvent => {
+            // (KeyedEventHandle, DesiredAccess, ObjectAttributes, Flags):
+            // flags other than 0 are STATUS_INVALID_PARAMETER_4 (observed,
+            // D978); checked before the handle pointer (inferred).
+            if a[3] as u32 != 0 {
+                return Err(NtStatus::INVALID_PARAMETER_4);
+            }
+            let handle_out = out_ptr(a[0], 8)?;
+            let object = match a[2] {
+                0 => None,
+                p => Some(read_object_attributes(mem, p)?),
+            };
+            Ok(NtRequest::CreateKeyedEvent { handle_out, access: a[1] as u32, object })
+        }
+        Sysno::NtOpenKeyedEvent => {
+            // (KeyedEventHandle, DesiredAccess, ObjectAttributes): NULL
+            // attributes are STATUS_INVALID_PARAMETER (observed, D978).
+            let handle_out = out_ptr(a[0], 8)?;
+            Ok(NtRequest::OpenKeyedEvent {
+                handle_out,
+                access: a[1] as u32,
+                object: read_object_attributes(mem, a[2])?,
+            })
+        }
+        Sysno::NtWaitForKeyedEvent | Sysno::NtReleaseKeyedEvent => {
+            // (KeyedEventHandle, Key, Alertable, Timeout): the key's low bit
+            // first (STATUS_INVALID_PARAMETER_1 even with a bad handle or
+            // timeout pointer), then the timeout pointer, then (in the NT
+            // layer) the handle; observed in run 50316184658 (D978).
+            if a[1] & 1 != 0 {
+                return Err(NtStatus::INVALID_PARAMETER_1);
+            }
+            Ok(NtRequest::KeyedEvent {
+                release: nr == Sysno::NtReleaseKeyedEvent,
+                handle: Handle(a[0]),
+                key: a[1],
+                alertable: boolean(a[2]),
+                timeout: read_timeout(mem, a[3])?,
+            })
+        }
         Sysno::MinwineLog => {
             // (Message, Length: ULONG)
             let len = a[1] as u32 as usize;

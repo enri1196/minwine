@@ -189,7 +189,8 @@ pub(crate) fn prepare(b: &mut NtLayer, ctx: &CallCtx, req: NtRequest) -> Result<
         | Object::Key(_)
         | Object::Token(_)
         | Object::Job(_)
-        | Object::GpuShared(_) => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
+        | Object::GpuShared(_)
+        | Object::KeyedEvent(_) => return Err(NtStatus::OBJECT_TYPE_MISMATCH),
     }
     // The code's access bits against the handle (`cng-ioctl-variant`).
     let need = ioctl::access(code);

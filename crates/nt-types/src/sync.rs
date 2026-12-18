@@ -130,6 +130,26 @@ pub mod io_completion {
     pub const MAX_REMOVE: usize = 1024;
 }
 
+/// Keyed events (D978): `KEYEDEVENT_WAIT` and `KEYEDEVENT_WAKE` (observed:
+/// run 50316184658 refuses a wait without 1 and a release without 2), and
+/// `KEYEDEVENT_ALL_ACCESS` (phnt). The generic mapping is inferred from the
+/// rights' names, as the job type's is.
+pub mod keyed_event {
+    use super::*;
+    pub const WAIT: u32 = 0x0001;
+    pub const WAKE: u32 = 0x0002;
+    pub const ALL_ACCESS: u32 = STANDARD_RIGHTS_REQUIRED | 0x3;
+    pub const MAPPING: Mapping = Mapping {
+        read: STANDARD_RIGHTS | WAIT,
+        write: STANDARD_RIGHTS | WAKE,
+        execute: STANDARD_RIGHTS,
+        all: ALL_ACCESS,
+    };
+    /// The system's keyed event (`\KernelObjects\CritSecOutOfMemoryEvent`),
+    /// which a NULL handle names.
+    pub const SYSTEM_NAME: &str = "\\KernelObjects\\CritSecOutOfMemoryEvent";
+}
+
 /// Job objects (D798): `JOB_OBJECT_*` rights (`winnt.h`), the limit
 /// information classes and flags minwine reads. The generic mapping is
 /// inferred from the rights' names, not read from a native run.

@@ -1458,6 +1458,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   Self-checking case `m11_raw_syscall`. `MINWINE_RAW_SYSCALLS=0` turns
   dispatch off. Windows' own service numbers and stub-prologue parsing are
   not provided.
+- Keyed events (M11, D978): `NtCreateKeyedEvent`, `NtOpenKeyedEvent`,
+  `NtWaitForKeyedEvent` and `NtReleaseKeyedEvent`, with the check order,
+  statuses and pairing of native run 50316184658 (Windows 26100). A NULL
+  handle is the system keyed event, `\KernelObjects\CritSecOutOfMemoryEvent`,
+  one per process. Waits block, time out and honour `Alertable`. Keyed
+  events are not inherited by child processes. Self-checking case
+  `m11_keyed_event`.
 - Signed messages and WinTrust's provider data (M11, D954), for God of War
   Ragnarök's checks of the PS PC SDK runtime's signature:
   - `CryptVerifyMessageSignature` checks the signer's signature with its

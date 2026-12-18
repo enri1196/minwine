@@ -7049,3 +7049,11 @@ ntdll.dll MD5Final                                       tested   tests=rtl::md5
 ntdll.dll __chkstk                                       partial  # D972: guest-common's ___chkstk_ms (RAX in, RSP unchanged); no test of its own
 ntdll.dll memcmp                                         partial  # D972: guest-common's memcmp; no test of its own
 ntdll.dll memset                                         partial  # D972: guest-common's memset; no test of its own
+ntdll.dll NtCreateKeyedEvent                             tested   tests=conformance:m11_keyed_event,nt_layer::tests::m11_keyed   # D978: flags not 0 STATUS_INVALID_PARAMETER_4 (observed); named in the namespace of events and sections
+ntdll.dll ZwCreateKeyedEvent                             tested   tests=conformance:m11_keyed_event,nt_layer::tests::m11_keyed   # (alias of NtCreateKeyedEvent)
+ntdll.dll NtOpenKeyedEvent                               tested   tests=conformance:m11_keyed_event,nt_layer::tests::m11_keyed   # D978: \KernelObjects\CritSecOutOfMemoryEvent with wait and wake only (KEYEDEVENT_ALL_ACCESS denied, observed), or a named one
+ntdll.dll ZwOpenKeyedEvent                               tested   tests=conformance:m11_keyed_event,nt_layer::tests::m11_keyed   # (alias of NtOpenKeyedEvent)
+ntdll.dll NtWaitForKeyedEvent                            tested   tests=conformance:m11_keyed_event,nt_layer::tests::m11_keyed   # D978: key bit 0, then the timeout pointer, then the handle (observed); NULL is the system keyed event, one per process; pairs with a release on the key, blocks, alertable
+ntdll.dll ZwWaitForKeyedEvent                            tested   tests=conformance:m11_keyed_event,nt_layer::tests::m11_keyed   # (alias of NtWaitForKeyedEvent)
+ntdll.dll NtReleaseKeyedEvent                            tested   tests=conformance:m11_keyed_event,nt_layer::tests::m11_keyed   # D978: as NtWaitForKeyedEvent, needing KEYEDEVENT_WAKE; blocks for a waiter, and one that timed out leaves nothing (observed)
+ntdll.dll ZwReleaseKeyedEvent                            tested   tests=conformance:m11_keyed_event,nt_layer::tests::m11_keyed   # (alias of NtReleaseKeyedEvent)

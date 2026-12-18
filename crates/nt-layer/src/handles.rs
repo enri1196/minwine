@@ -323,6 +323,8 @@ pub enum Object {
     /// A shared GPU object (D938): a host descriptor the GPU driver
     /// exported, for Vulkan's Win32 external handles.
     GpuShared(Arc<crate::gpushare::SharedGpuObject>),
+    /// A keyed event (D978).
+    KeyedEvent(Arc<crate::keyed::KeyedEvent>),
 }
 
 /// `PROCESS_ALL_ACCESS` and `THREAD_ALL_ACCESS` (10.0.19045).
