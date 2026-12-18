@@ -90,6 +90,13 @@ name: m11-three-games-windows
 #                            the account-name, SID-string and SDDL functions
 #                            icacls builds on. It leaves its folders on the
 #                            runner.
+#   m11_rawsys_probe.exe     God of War Ragnarok's PS PC SDK preloader (D975):
+#                            the status, RCX, R11, the flags, RDX, R8-R10,
+#                            XMM0-5 and the stack below RSP after the raw
+#                            `syscall`s the packer issues (ZwWaitForSingleObject
+#                            three ways, service 0xFFFFFFFF, ZwClose(NULL)),
+#                            and whether ntdll's stub numbers match the Zw*
+#                            export address order (D953)
 #
 # Input `probes` (optional): a space-separated subset of the list in PROBES
 # to run instead of all of them, in that order.
@@ -112,7 +119,7 @@ permissions:
 env:
   # Pinned toolchain for guest DLLs and test programs (same pin as ci.yml, D15).
   LLVM_MINGW_VERSION: "20261006"
-  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe m11_exports_probe m11_msi_install_probe m11_msi_ordinals_probe m11_msi_custom_action m11_icacls_probe"
+  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe m11_exports_probe m11_msi_install_probe m11_msi_ordinals_probe m11_msi_custom_action m11_icacls_probe m11_rawsys_probe"
   # The probes the run job runs: the input's subset, else all of them.
   RUN_PROBES: ${{ inputs.probes }}
 
