@@ -21,6 +21,16 @@
 // stores RAX, RCX, R11, the flags, RDX, R8, R9, R10 and XMM0-XMM5 as they
 // came back, and counts the bytes below the stack pointer that changed.
 //
+// Each call runs in a child process of its own (the program started again
+// with the call's name), so a call that ends the process still leaves the
+// others' lines; the parent prints each child's exit status. Output is
+// unbuffered, and a vectored handler prints an exception's code and whether
+// it was raised inside the probe's stub before the child exits. Run
+// 50302101307 printed nothing and exited 0xC000041D
+// (STATUS_FATAL_USER_CALLBACK_EXCEPTION): its lines were buffered. The
+// number 0xFFFFFFFF selects the win32k table (bit 12), so that call also
+// runs once with user32.dll loaded first (nr.ffffffff.user32).
+//
 // Observation only: it prints statuses, flag values and relations
 // ("unchanged", "zero", "resume address"), never an address, handle or
 // pointer value. Every check line is "<call>.<what>: <value>".
@@ -224,18 +234,74 @@ static void probe(const char *call, U a1, U a2, U a3, U nr) {
     printf("%s.stack_bytes_changed_below_rsp: %llu\n", call, (unsigned long long)c.changed);
 }
 
-int main(void) {
+static const char *current = "start";
+
+static LONG CALLBACK on_exception(EXCEPTION_POINTERS *e) {
+    U at = (U)e->ExceptionRecord->ExceptionAddress;
+    printf("%s.exception: 0x%08lX in %s\n", current, (unsigned long)e->ExceptionRecord->ExceptionCode,
+           at >= (U)probe_stub && at < (U)probe_stub + 0x200 ? "the probe stub" : "other code");
+    fflush(stdout);
+    ExitProcess(0xE0000001);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+static const char *const CASES[] = {"wait.self", "wait.badhandle", "wait.badtimeout", "close.null",
+                                    "nr.ffffffff", "nr.ffffffff.user32"};
+
+static void run_case(const char *name) {
+    static LARGE_INTEGER zero;
+    current = name;
+    U wait = number_of("ZwWaitForSingleObject");
+    if (!strcmp(name, "wait.self"))
+        probe(name, (U)GetCurrentProcess(), 0, (U)&zero, wait);
+    else if (!strcmp(name, "wait.badhandle"))
+        probe(name, (U)(LONG_PTR)-10000, 0, (U)&zero, wait);
+    else if (!strcmp(name, "wait.badtimeout"))
+        probe(name, (U)GetCurrentProcess(), 0, (U)(LONG_PTR)-10000, wait);
+    else if (!strcmp(name, "close.null"))
+        probe(name, 0, 0, 0, number_of("ZwClose"));
+    else if (!strcmp(name, "nr.ffffffff"))
+        probe(name, 0, 0, 0, 0xFFFFFFFFu);
+    else if (!strcmp(name, "nr.ffffffff.user32")) {
+        printf("%s.user32_loaded: %s\n", name, LoadLibraryW(L"user32.dll") ? "yes" : "no");
+        probe(name, 0, 0, 0, 0xFFFFFFFFu);
+    }
+    printf("%s.returned: yes\n", name);
+}
+
+int main(int argc, char **argv) {
+    setvbuf(stdout, NULL, _IONBF, 0);
     ntdll = (BYTE *)GetModuleHandleW(L"ntdll.dll");
     number_calls();
+    if (argc > 1) {
+        AddVectoredExceptionHandler(1, on_exception);
+        run_case(argv[1]);
+        return 0;
+    }
     stub_number("ZwWaitForSingleObject");
     stub_number("ZwClose");
-    U wait = number_of("ZwWaitForSingleObject");
-    static LARGE_INTEGER zero;
-    probe("wait.self", (U)GetCurrentProcess(), 0, (U)&zero, wait);
-    probe("wait.badhandle", (U)(LONG_PTR)-10000, 0, (U)&zero, wait);
-    probe("wait.badtimeout", (U)GetCurrentProcess(), 0, (U)(LONG_PTR)-10000, wait);
-    probe("nr.ffffffff", 0, 0, 0, 0xFFFFFFFFu);
-    probe("close.null", 0, 0, 0, number_of("ZwClose"));
+    char self[MAX_PATH];
+    GetModuleFileNameA(NULL, self, MAX_PATH);
+    for (size_t i = 0; i < sizeof CASES / sizeof CASES[0]; i++) {
+        char line[MAX_PATH + 64];
+        snprintf(line, sizeof line, "\"%s\" %s", self, CASES[i]);
+        STARTUPINFOA si = {sizeof si};
+        PROCESS_INFORMATION pi;
+        if (!CreateProcessA(NULL, line, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi)) {
+            printf("%s.started: no (error %lu)\n", CASES[i], (unsigned long)GetLastError());
+            continue;
+        }
+        DWORD code = 0;
+        if (WaitForSingleObject(pi.hProcess, 60000) != WAIT_OBJECT_0) {
+            TerminateProcess(pi.hProcess, 1);
+            printf("%s.exit: timeout\n", CASES[i]);
+        } else {
+            GetExitCodeProcess(pi.hProcess, &code);
+            printf("%s.exit: 0x%08lX\n", CASES[i], (unsigned long)code);
+        }
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
     printf("done\n");
     return 0;
 }
