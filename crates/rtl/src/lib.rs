@@ -38,7 +38,9 @@
 //! - [`acl`], absolute security descriptors and ACLs edited in place
 //!   (D880);
 //! - [`volume`], the volume GUID paths of the C: and Z: drives (D882);
-//! - [`rawsys`], the numbers of raw `syscall` instructions (D953).
+//! - [`rawsys`], the numbers of raw `syscall` instructions (D953);
+//! - [`md5`], `MD5Init`, `MD5Update` and `MD5Final` over an `MD5_CTX`
+//!   (D971).
 
 #![no_std]
 
@@ -58,6 +60,7 @@ pub mod except;
 pub mod fiber;
 pub mod hash;
 pub mod heap;
+pub mod md5;
 pub mod message;
 pub mod mui;
 pub mod number;

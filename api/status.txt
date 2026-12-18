@@ -7043,3 +7043,9 @@ kernelbase.dll PathStripPathA                             tested   tests=conform
 kernelbase.dll PathStripPathW                             tested   tests=conformance:m11_shlwapi_url,shell::tests   # PathFindFileName's file name moved to the start (D962)
 kernelbase.dll UrlEscapeW                                 partial  tests=conformance:m11_shlwapi_url,conformance:m11_shlwapi_url_learn,shell::tests   # schemes http, file, mailto and others, every flag of Learn; matches Wine's golden except ASCII_URI_COMPONENT, which follows Learn; in-place escaping not checked (D962)
 winhttp.dll WinHttpWriteData                              partial  tests=conformance:m11_winhttp_write,http-client::tests   # the body bytes dwTotalLength declared past the optional data; synchronous and asynchronous (one WRITE_COMPLETE per call); a write past the declared length or with none declared fails as inferred; no chunked streaming (D962)
+ntdll.dll MD5Init                                        tested   tests=rtl::md5   # D971: the caller's MD5_CTX in Learn's layout; a bad pointer faults inside ntdll
+ntdll.dll MD5Update                                      tested   tests=rtl::md5   # D971: md-5's block function, rtl's count and pending block
+ntdll.dll MD5Final                                       tested   tests=rtl::md5   # D971: RFC 1321 padding, the digest at offset 88
+ntdll.dll __chkstk                                       partial  # D972: guest-common's ___chkstk_ms (RAX in, RSP unchanged); no test of its own
+ntdll.dll memcmp                                         partial  # D972: guest-common's memcmp; no test of its own
+ntdll.dll memset                                         partial  # D972: guest-common's memset; no test of its own

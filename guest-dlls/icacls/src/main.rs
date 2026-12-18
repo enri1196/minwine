@@ -14,6 +14,10 @@
 #![no_main]
 #![allow(non_snake_case)]
 
+// rtl links md-5 (D971), whose dependencies link `alloc` in the guest
+// workspace's build: a global allocator that never allocates (D682 item 3).
+guest_common::explicit_allocators_only!();
+
 mod imports;
 
 use acl_text::acl::Sid;

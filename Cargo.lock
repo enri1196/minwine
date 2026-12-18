@@ -1902,6 +1902,7 @@ dependencies = [
 name = "rtl"
 version = "0.0.0"
 dependencies = [
+ "md-5",
  "nt-types",
  "pe-core",
 ]

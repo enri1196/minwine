@@ -9,6 +9,8 @@ publish.workspace = true
 [dependencies]
 nt-types.workspace = true
 pe-core.workspace = true
+# The MD5 block function of ntdll's MD5Update (D971).
+md-5.workspace = true
 
 [lints]
 workspace = true

@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-951 entries: 940 active, 11 superseded.
+959 entries: 948 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -44,7 +44,7 @@ is in `claude.md`, section "Decisions".
 | D17 | Wine oracle pinned to 11.20, Vulkan drivers off (M0) | active | M0 | D172, D602 | — | [D17-wine-oracle-pinned-to-1120-vulkan-drivers-off-m0.md](D17-wine-oracle-pinned-to-1120-vulkan-drivers-off-m0.md) |
 | D18 | `api/apiset.txt` is a real 10.0.19045 schema dump (M0, for M1) | active | M0 | D594, D603 | — | [D18-apiapisettxt-is-a-real-10019045-schema-dump-m0-for-m1.md](D18-apiapisettxt-is-a-real-10019045-schema-dump-m0-for-m1.md) |
 | D19 | Initial corpus (M0) | active | M0 | — | — | [D19-initial-corpus-m0.md](D19-initial-corpus-m0.md) |
-| D20 | PE directories and import binding (M1) | active | M1 | — | — | [D20-pe-directories-and-import-binding-m1.md](D20-pe-directories-and-import-binding-m1.md) |
+| D20 | PE directories and import binding (M1) | active | M1 | D968, D969 | — | [D20-pe-directories-and-import-binding-m1.md](D20-pe-directories-and-import-binding-m1.md) |
 | D21 | API set schema compiled into the loader (M1) | active | M1 | — | — | [D21-api-set-schema-compiled-into-the-loader-m1.md](D21-api-set-schema-compiled-into-the-loader-m1.md) |
 | D22 | Committed M1 fixtures (M1) | active | M1 | — | — | [D22-committed-m1-fixtures-m1.md](D22-committed-m1-fixtures-m1.md) |
 | D23 | Fuzzing in a separate workspace on a pinned nightly (M1) | active | M1 | D622 | — | [D23-fuzzing-in-a-separate-workspace-on-a-pinned-nightly-m1.md](D23-fuzzing-in-a-separate-workspace-on-a-pinned-nightly-m1.md) |
@@ -194,7 +194,7 @@ is in `claude.md`, section "Decisions".
 | D167 | Microsoft-ABI fixtures and the toolchain they need (M8b Task 13) | active | M8b | D622 | — | [D167-microsoft-abi-fixtures-and-the-toolchain-they-need-m8b-task-13.md](D167-microsoft-abi-fixtures-and-the-toolchain-they-need-m8b-task-13.md) |
 | D168 | Building D165: the consolidation frame, catch records and funclet frames (M8b Task 14) | active | M8b | D690 | — | [D168-building-d165-the-consolidation-frame-catch-records-and-funclet-frames-m8b-task-14.md](D168-building-d165-the-consolidation-frame-catch-records-and-funclet-frames-m8b-task-14.md) |
 | D169 | Building msvcp140: the ABI form, the objects and what stays open (M8b Task 14) | active | M8b | D906 | — | [D169-building-msvcp140-the-abi-form-the-objects-and-what-stays-open-m8b-task-14.md](D169-building-msvcp140-the-abi-form-the-objects-and-what-stays-open-m8b-task-14.md) |
-| D170 | File sections, views and the VA manager (M8b Task 15) | active | M8b | D173, D176, D445 | — | [D170-file-sections-views-and-the-va-manager-m8b-task-15.md](D170-file-sections-views-and-the-va-manager-m8b-task-15.md) |
+| D170 | File sections, views and the VA manager (M8b Task 15) | active | M8b | D173, D176, D445, D974 | — | [D170-file-sections-views-and-the-va-manager-m8b-task-15.md](D170-file-sections-views-and-the-va-manager-m8b-task-15.md) |
 | D171 | Implementing D170: the refinements Task 16 needed (M8b Task 16) | active | M8b | — | — | [D171-implementing-d170-the-refinements-task-16-needed-m8b-task-16.md](D171-implementing-d170-the-refinements-task-16-needed-m8b-task-16.md) |
 | D172 | The oracle follows the installed Wine (M8b, user decision) | active | M8b | — | — | [D172-the-oracle-follows-the-installed-wine-m8b-user-decision.md](D172-the-oracle-follows-the-installed-wine-m8b-user-decision.md) |
 | D173 | Windows probe results and the D170 amendments | active | — | — | — | [D173-windows-probe-results-and-the-d170-amendments.md](D173-windows-probe-results-and-the-d170-amendments.md) |
@@ -961,7 +961,7 @@ is in `claude.md`, section "Decisions".
 | D950 | When KWin's output order gives no primary, the primary monitor is XWayland's RandR primary (amends D824, D947) | active | M11 | — | — | [D950-when-kwin-s-output-order-gives-no-primary-the-primary-monitor-is-xwayland-s-randr-primary-amends-d824-d947.md](D950-when-kwin-s-output-order-gives-no-primary-the-primary-monitor-is-xwayland-s-randr-primary-amends-d824-d947.md) |
 | D951 | M11: icacls.exe, account names, SID strings, descriptor strings and file integrity labels (amends D793, D844) | active | M11 | — | — | [D951-m11-icacls-exe-account-names-sid-strings-descriptor-strings-and-file-integrity-labels.md](D951-m11-icacls-exe-account-names-sid-strings-descriptor-strings-and-file-integrity-labels.md) |
 | D952 | kernel32 loads at process start, after ntdll | active | M11 | — | — | [D952-m11-kernel32-loads-at-process-start-after-ntdll.md](D952-m11-kernel32-loads-at-process-start-after-ntdll.md) |
-| D953 | Raw `syscall` instructions reach ntdll through Syscall User Dispatch | active | M11 | — | — | [D953-m11-raw-syscall-instructions-through-syscall-user-dispatch.md](D953-m11-raw-syscall-instructions-through-syscall-user-dispatch.md) |
+| D953 | Raw `syscall` instructions reach ntdll through Syscall User Dispatch | active | M11 | D975 | — | [D953-m11-raw-syscall-instructions-through-syscall-user-dispatch.md](D953-m11-raw-syscall-instructions-through-syscall-user-dispatch.md) |
 | D954 | crypt32's signed messages and WinTrust's provider data for God of War Ragnarök's signature checks | active | M11 | — | — | [D954-m11-crypt32-signed-messages-and-wintrust-s-provider-data-for-god-of-war-ragnarok.md](D954-m11-crypt32-signed-messages-and-wintrust-s-provider-data-for-god-of-war-ragnarok.md) |
 | D955 | tbs.dll over the host's TPM 2.0, and a PC without a TPM otherwise | active | M11 | — | — | [D955-m11-tbs-dll-over-the-host-tpm-and-a-pc-without-a-tpm-otherwise.md](D955-m11-tbs-dll-over-the-host-tpm-and-a-pc-without-a-tpm-otherwise.md) |
 | D956 | ntdsapi.dll's service principal name functions | active | M11 | — | — | [D956-m11-ntdsapi-dll-s-service-principal-name-functions.md](D956-m11-ntdsapi-dll-s-service-principal-name-functions.md) |
@@ -976,5 +976,13 @@ is in `claude.md`, section "Decisions".
 | D965 | The NDR interpreter: NDR 2.0 /Oicf and NDR64 formats parsed into one type graph, the codes implemented, and the rest failing visibly | active | M11 | — | — | [D965-the-ndr-interpreter-ndr20-oicf-and-ndr64.md](D965-the-ndr-interpreter-ndr20-oicf-and-ndr64.md) |
 | D966 | Local RPC authentication and call attributes: the documented local services accepted, no credential checked | active | M11 | — | — | [D966-local-rpc-authentication-and-call-attributes.md](D966-local-rpc-authentication-and-call-attributes.md) |
 | D967 | RPC exceptions and rpcrt4's own assembly: the variadic client entries and the guarded call live in rpcrt4's ptr.rs | active | M11 | — | — | [D967-rpc-exceptions-and-rpcrt4s-own-assembly.md](D967-rpc-exceptions-and-rpcrt4s-own-assembly.md) |
+| D968 | TLS callbacks are read from the mapped image as they are called (amends D20) | active | M11 | — | — | [D968-tls-callbacks-are-read-from-the-mapped-image-as-they-are-called.md](D968-tls-callbacks-are-read-from-the-mapped-image-as-they-are-called.md) |
+| D969 | Export names are not validated when an image is mapped (amends D20) | active | M11 | — | — | [D969-export-names-are-not-validated-when-an-image-is-mapped.md](D969-export-names-are-not-validated-when-an-image-is-mapped.md) |
+| D970 | An entry point need not lie in an executable section | active | M11 | — | — | [D970-an-entry-point-need-not-lie-in-an-executable-section.md](D970-an-entry-point-need-not-lie-in-an-executable-section.md) |
+| D971 | ntdll's MD5Init, MD5Update and MD5Final over the caller's MD5_CTX | active | M11 | — | — | [D971-ntdll-md5init-md5update-and-md5final-over-the-caller-s-md5-ctx.md](D971-ntdll-md5init-md5update-and-md5final-over-the-caller-s-md5-ctx.md) |
+| D972 | ntdll exports __chkstk, memcmp and memset | active | M11 | — | — | [D972-ntdll-exports-chkstk-memcmp-and-memset.md](D972-ntdll-exports-chkstk-memcmp-and-memset.md) |
+| D973 | ntdll carries a version resource, 10.0.26100.8037 | active | M11 | — | — | [D973-ntdll-carries-a-version-resource-10-0-26100-8037.md](D973-ntdll-carries-a-version-resource-10-0-26100-8037.md) |
+| D974 | NtMapViewOfSection accepts MEM_DIFFERENT_IMAGE_BASE_OK (amends D170) | active | M11 | — | — | [D974-ntmapviewofsection-accepts-mem-different-image-base-ok.md](D974-ntmapviewofsection-accepts-mem-different-image-base-ok.md) |
+| D975 | A raw syscall returns with RCX, R11 and RFLAGS as sysret leaves them (amends D953) | active | M11 | — | — | [D975-a-raw-syscall-returns-with-rcx-r11-and-rflags-as-sysret-leaves-them.md](D975-a-raw-syscall-returns-with-rcx-r11-and-rflags-as-sysret-leaves-them.md) |
 
 <!-- index:end -->

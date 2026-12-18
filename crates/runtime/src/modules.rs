@@ -279,7 +279,9 @@ pub struct LoadedModule {
     /// The modules it imports (keys).
     pub deps: Vec<String>,
     pub tls: Option<TlsInfo>,
-    pub tls_callbacks: Vec<u64>,
+    /// The TLS callback array's address (`AddressOfCallBacks`), read as
+    /// the callbacks are called (D968).
+    pub tls_callbacks: Option<u64>,
     pub refs: u32,
     pub pinned: bool,
     /// Initialization done: `DllMain(PROCESS_ATTACH)` returned TRUE, or
@@ -301,7 +303,9 @@ pub struct LoadedModule {
 pub struct InitStep {
     pub name: String,
     pub base: u64,
-    pub callbacks: Vec<u64>,
+    /// The TLS callback array, if the module has one: its entries are read
+    /// one by one as they are called, as Windows' loader does (D968).
+    pub callbacks: Option<u64>,
     /// `DllMain`; `None` for the exe and for DLLs without an entry point.
     pub entry: Option<u64>,
 }
@@ -753,20 +757,9 @@ impl Modules {
             }
         };
         let size = image.size_of_image as u64;
-        if let Err(e) = self.register(
-            env,
-            key,
-            path,
-            base,
-            size,
-            None,
-            false,
-            false,
-            vec![target_key.clone()],
-            None,
-            Vec::new(),
-            added,
-        ) {
+        if let Err(e) =
+            self.register(env, key, path, base, size, None, false, false, vec![target_key.clone()], None, None, added)
+        {
             let _ = env.vm(|vm| vm.release(base));
             return Err(e);
         }
@@ -902,7 +895,7 @@ impl Modules {
             .map_err(|err| RunError::Vm { what: "synthesized module", err })?;
         env.log(&format!("{key} is not available; its functions fail closed"));
         let path = format!(r"C:\Windows\System32\{key}");
-        self.register(env, key, &path, base, size, None, false, true, Vec::new(), None, Vec::new(), added)?;
+        self.register(env, key, &path, base, size, None, false, true, Vec::new(), None, None, added)?;
         self.table.insert(Module::mock(key, base, pe::Exports::default()))?;
         Ok(base)
     }
@@ -922,7 +915,7 @@ impl Modules {
         synthetic: bool,
         deps: Vec<String>,
         tls: Option<TlsInfo>,
-        tls_callbacks: Vec<u64>,
+        tls_callbacks: Option<u64>,
         added: &mut Vec<String>,
     ) -> Result<(), RunError> {
         let ldr_err = |err| RunError::Vm { what: "loader data", err };
@@ -1118,14 +1111,14 @@ impl Modules {
 
     /// Give a module with a TLS directory an index, written to its
     /// `_tls_index` slot in `mapped`. Returns the TLS state and the
-    /// callbacks' addresses.
+    /// callback array's address.
     fn assign_tls(
         &mut self,
         mapped: &mut [u8],
         image: &Image,
         base: u64,
-    ) -> Result<(Option<TlsInfo>, Vec<u64>), RunError> {
-        let Some(t) = pe::tls(mapped, image, base).map_err(LoadError::Pe)? else { return Ok((None, Vec::new())) };
+    ) -> Result<(Option<TlsInfo>, Option<u64>), RunError> {
+        let Some(t) = pe::tls(mapped, image, base).map_err(LoadError::Pe)? else { return Ok((None, None)) };
         if t.template_size as u64 + t.zero_fill as u64 > MAX_TLS_BLOCK {
             return Err(LoadError::Pe(pe::PeError::BadTlsDirectory { reason: "TLS block too large" }).into());
         }
@@ -1138,7 +1131,7 @@ impl Modules {
         mapped[slot..slot + 4].copy_from_slice(&(index as u32).to_le_bytes());
         let start = t.template_rva as usize;
         let template = mapped[start..start + t.template_size as usize].to_vec();
-        let callbacks = t.callbacks.iter().map(|&rva| base + rva as u64).collect();
+        let callbacks = t.callbacks_rva.map(|rva| base + rva as u64);
         Ok((Some(TlsInfo { index: index as u32, template, zero_fill: t.zero_fill }), callbacks))
     }
 
@@ -1322,7 +1315,7 @@ impl Modules {
             .map(|m| InitStep {
                 name: m.name.clone(),
                 base: m.base,
-                callbacks: m.tls_callbacks.clone(),
+                callbacks: m.tls_callbacks,
                 entry: if m.is_exe { None } else { m.entry },
             })
             .collect()
@@ -1372,21 +1365,11 @@ impl Modules {
                 && m.attached
                 && m.name != "ntdll.dll"
             {
-                steps.push(InitStep {
-                    name: m.name.clone(),
-                    base: m.base,
-                    callbacks: m.tls_callbacks.clone(),
-                    entry: m.entry,
-                });
+                steps.push(InitStep { name: m.name.clone(), base: m.base, callbacks: m.tls_callbacks, entry: m.entry });
             }
         }
-        if let Some(exe) = self.loaded.iter().find(|m| m.is_exe && !m.tls_callbacks.is_empty()) {
-            steps.push(InitStep {
-                name: exe.name.clone(),
-                base: exe.base,
-                callbacks: exe.tls_callbacks.clone(),
-                entry: None,
-            });
+        if let Some(exe) = self.loaded.iter().find(|m| m.is_exe && m.tls_callbacks.is_some()) {
+            steps.push(InitStep { name: exe.name.clone(), base: exe.base, callbacks: exe.tls_callbacks, entry: None });
         }
         steps
     }
@@ -1404,7 +1387,7 @@ impl Modules {
         let step = |m: &LoadedModule| InitStep {
             name: m.name.clone(),
             base: m.base,
-            callbacks: m.tls_callbacks.clone(),
+            callbacks: m.tls_callbacks,
             entry: if m.is_exe { None } else { m.entry },
         };
         let wanted = |n: &String| self.get(n).filter(|m| m.attached && m.thread_calls);
@@ -1413,7 +1396,7 @@ impl Modules {
         } else {
             self.init_order.iter().rev().filter_map(wanted).map(step).collect()
         };
-        if let Some(exe) = self.loaded.iter().find(|m| m.is_exe && !m.tls_callbacks.is_empty()) {
+        if let Some(exe) = self.loaded.iter().find(|m| m.is_exe && m.tls_callbacks.is_some()) {
             steps.push(step(exe));
         }
         steps
@@ -1454,12 +1437,7 @@ impl Modules {
             .filter(|n| go.contains(n))
             .filter_map(|n| self.get(n))
             .filter(|m| m.attached)
-            .map(|m| InitStep {
-                name: m.name.clone(),
-                base: m.base,
-                callbacks: m.tls_callbacks.clone(),
-                entry: m.entry,
-            })
+            .map(|m| InitStep { name: m.name.clone(), base: m.base, callbacks: m.tls_callbacks, entry: m.entry })
             .collect();
         Ok((steps, go))
     }

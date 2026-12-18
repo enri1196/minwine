@@ -1539,6 +1539,22 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   - client failures raise their status; a server exception becomes a fault
     with its code (D967). No DCOM, no other protocol sequence. Self-checking
     case `m11_rpc` (two processes); not observed natively.
+- The PS PC SDK's packed helpers, `PsPcSdkAppMgr.exe`, `PsPcSdkCore.exe` and
+  `PsPcSdkTelemetry.exe`, and their `preloader.dll` (M11, D968 to D975):
+  - TLS callbacks are read from the mapped image as they are called, so an
+    array in the import table calls the bound import (D968, case
+    `m11_tls_iat`);
+  - export names that are no names are left out, not refused (D969); an
+    entry point may lie outside executable sections (D970);
+  - ntdll's `MD5Init`, `MD5Update`, `MD5Final` over the caller's `MD5_CTX`,
+    with `md-5`'s block function (D971); `__chkstk`, `memcmp`, `memset`
+    (D972); ntdll's version resource 10.0.26100.8037 (D973);
+  - `NtMapViewOfSection` accepts and ignores `MEM_DIFFERENT_IMAGE_BASE_OK`
+    (D974);
+  - a raw `syscall` returns with RCX, R11 and RFLAGS as `SYSRET` leaves them
+    (D975, case `m11_raw_syscall`).
+  `PsPcSdkAppMgr.exe` still ends at its packer's 0xE111000D ("Conflicting
+  software detected!"); D975 says what was ruled out. Not observed natively.
 - `GetFileVersionInfo*` of a bare file name (M11, D902) searches as
   LoadLibrary does: the application directory, System32, the Windows
   directory, the current directory, then `PATH` (the application directory

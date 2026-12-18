@@ -480,9 +480,10 @@ the table above, and they are not Windows':
 - **Arguments** are Windows': R10, RDX, R8, R9, then the caller's stack from
   `[RSP + 0x28]` at the `syscall` (the stub's return address at `[RSP]`).
   At most 16 arguments are passed. The NTSTATUS comes back in RAX at the
-  instruction after the `syscall`. RCX and R11 are clobbered, as Windows'
-  `syscall` clobbers them, and the other registers are preserved under the
-  Win64 convention.
+  instruction after the `syscall`. RCX holds that instruction's address,
+  and R11 and RFLAGS hold the flags the `syscall` was issued with (RF
+  clear), as `SYSRET` leaves them (D975). The other registers are
+  preserved under the Win64 convention.
 - **Unknown numbers** return `STATUS_INVALID_SYSTEM_SERVICE` (0xC000001C).
   ntdll logs each such number once.
 - **Mechanism.** Each guest thread runs with Linux Syscall User Dispatch on.
@@ -492,7 +493,8 @@ the table above, and they are not Windows':
   R11 to RFLAGS and RIP to ntdll's private export `minwine_raw_syscall`
   (RAX already holds the number), and writes no guest memory.
   `minwine_raw_syscall` pushes RCX as a return address, keeps an RBP frame
-  with unwind data, calls the export and returns to the resume address. A
+  with unwind data, calls the export, restores RCX, R11 and RFLAGS and
+  returns to the resume address. A
   `SIGSYS` outside these conditions terminates the process with
   `STATUS_INVALID_SYSTEM_SERVICE`.
 - **Host.** This needs Linux 5.11 (`minwine doctor`:

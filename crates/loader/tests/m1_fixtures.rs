@@ -337,8 +337,16 @@ fn tls_directory_of_the_fixture() {
     assert_eq!(t.index_rva as u64, dir.address_of_index - preferred);
     assert_eq!(t.zero_fill, 16);
     let callbacks: Vec<u64> = file_tls.callbacks.iter().map(|va| va - preferred).collect();
-    assert_eq!(t.callbacks.iter().map(|&r| r as u64).collect::<Vec<_>>(), callbacks);
-    assert_eq!(t.callbacks.len(), 2);
+    assert_eq!(t.callbacks_rva.map(u64::from), Some(dir.address_of_callbacks - preferred));
+    // The array, read as the loader reads it when it calls them (D968).
+    let array = t.callbacks_rva.unwrap() as usize;
+    let entries: Vec<u64> = (0..)
+        .map(|i| u64::from_le_bytes(mapped[array + 8 * i..array + 8 * i + 8].try_into().unwrap()))
+        .take_while(|&va| va != 0)
+        .map(|va| va - DLL_BASE)
+        .collect();
+    assert_eq!(entries, callbacks);
+    assert_eq!(entries.len(), 2);
     // The template holds fix_tls_value's initial value.
     let tpl = &mapped[t.template_rva as usize..(t.template_rva + t.template_size) as usize];
     assert!(tpl.windows(4).any(|w| w == 0x1234u32.to_le_bytes()), "{tpl:02x?}");

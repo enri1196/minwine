@@ -117,7 +117,8 @@ pub fn exports(mapped: &[u8], image: &Image) -> Result<Option<Exports>, PeError>
         return Err(bad("table outside the image"));
     }
 
-    let dll_name = if name_rva == 0 { String::new() } else { name_at(mapped, name_rva)? };
+    // Not read by Windows' loader either: no name when it is no name (D969).
+    let dll_name = if name_rva == 0 { String::new() } else { name_at(mapped, name_rva).unwrap_or_default() };
     let in_dir = |rva: u32| rva >= dir.rva && (rva as u64) < dir.rva as u64 + dir.size as u64;
     let mut functions = Vec::with_capacity(n_funcs as usize);
     for i in 0..n_funcs {
@@ -134,6 +135,11 @@ pub fn exports(mapped: &[u8], image: &Image) -> Result<Option<Exports>, PeError>
         });
     }
 
+    // Windows' loader does not check the names when it maps an image;
+    // GetProcAddress compares them as it searches (D969). A name that is no
+    // name (empty, unterminated, too long or not printable ASCII: a packer
+    // zeroed it) cannot be asked for here, so it is left out, and a
+    // repeated name keeps its first entry.
     let mut names = BTreeMap::new();
     for i in 0..n_names {
         let nrva = u32_at(mapped, names_rva + 4 * i).ok_or(bad("truncated"))?;
@@ -141,8 +147,8 @@ pub fn exports(mapped: &[u8], image: &Image) -> Result<Option<Exports>, PeError>
         if index as u32 >= n_funcs {
             return Err(bad("name ordinal outside the address table"));
         }
-        if names.insert(name_at(mapped, nrva)?, index).is_some() {
-            return Err(bad("duplicate name"));
+        if let Ok(name) = name_at(mapped, nrva) {
+            names.entry(name).or_insert(index);
         }
     }
     Ok(Some(Exports { dll_name, ordinal_base, functions, names }))

@@ -1,0 +1,12 @@
+# M11, D968 (tests/guest-progs/m11_tls_iat.c, m11_tls_iat_dll.c): an exe
+# whose TLS callback array is the IAT slot of its one import, as the PS PC
+# SDK's PsPcSdkAppMgr.exe, PsPcSdkCore.exe and PsPcSdkTelemetry.exe have
+# it. The loader reads the array as it calls the callbacks, after binding
+# the imports and initializing the DLL: the callback is the DLL's export,
+# at process attach and at a thread's attach. Before D968 minwine refused
+# the exe ("TLS directory: callback outside the image").
+exe = m11_tls_iat.exe
+files = m11_tls_iat_dll.dll
+since = M11
+timeout-seconds = 60
+profiles = no-display

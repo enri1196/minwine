@@ -13,7 +13,8 @@ use crate::{Image, PeError, u32_at, u64_at};
 
 /// `IMAGE_TLS_DIRECTORY64`'s size.
 const DIR_SIZE: u32 = size_of::<ImageTlsDirectory64>() as u32;
-/// Bound on the callback array (real images have a handful).
+/// Bound on the callbacks the loader walks in one call (real images have a
+/// handful).
 pub const MAX_TLS_CALLBACKS: u32 = 1024;
 
 /// A validated TLS directory, with every address turned into an RVA.
@@ -27,8 +28,11 @@ pub struct Tls {
     /// The `_tls_index` slot (4 bytes) the loader writes the module's TLS
     /// index into.
     pub index_rva: u32,
-    /// TLS callbacks, in order. Each lies in an executable section.
-    pub callbacks: Vec<u32>,
+    /// The callback array (`AddressOfCallBacks`), `None` when it is NULL.
+    /// Its entries are not read here: Windows' loader reads them one by
+    /// one as it calls them, after the imports are bound, so an array in
+    /// the IAT holds the imported functions by then (D968).
+    pub callbacks_rva: Option<u32>,
     pub characteristics: u32,
 }
 
@@ -60,32 +64,11 @@ pub fn tls(mapped: &[u8], image: &Image, base: u64) -> Result<Option<Tls>, PeErr
     };
     let index_rva = rva(index, 4).ok_or(bad("index slot outside the image"))?;
 
-    let mut callbacks = Vec::new();
-    if callbacks_va != 0 {
-        let table = rva(callbacks_va, 8).ok_or(bad("callback array outside the image"))?;
-        for i in 0..=MAX_TLS_CALLBACKS {
-            let va = table
-                .checked_add(8 * i)
-                .and_then(|a| u64_at(mapped, a))
-                .ok_or(bad("callback array outside the image"))?;
-            if va == 0 {
-                break;
-            }
-            if i == MAX_TLS_CALLBACKS {
-                return Err(bad("too many callbacks"));
-            }
-            let cb = rva(va, 1).ok_or(bad("callback outside the image"))?;
-            let in_code = image
-                .sections
-                .iter()
-                .any(|s| s.prot.execute && cb >= s.rva && (cb as u64) < s.rva as u64 + s.virtual_size as u64);
-            if !in_code {
-                return Err(bad("callback not in an executable section"));
-            }
-            callbacks.push(cb);
-        }
-    }
-    Ok(Some(Tls { template_rva, template_size, zero_fill, index_rva, callbacks, characteristics }))
+    let callbacks_rva = match callbacks_va {
+        0 => None,
+        va => Some(rva(va, 8).ok_or(bad("callback array outside the image"))?),
+    };
+    Ok(Some(Tls { template_rva, template_size, zero_fill, index_rva, callbacks_rva, characteristics }))
 }
 
 /// The `IMAGE_TLS_DIRECTORY64` at `rva` of the mapped image, read field by

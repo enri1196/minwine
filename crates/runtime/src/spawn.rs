@@ -306,9 +306,7 @@ impl<H: Host> Runtime<H> {
         }
         let steps = lock(&self.modules).thread_steps(true);
         for s in steps {
-            for &cb in &s.callbacks {
-                self.call_step(cb, [s.base, DLL_THREAD_ATTACH, 0])?;
-            }
+            self.call_tls_callbacks(&s, DLL_THREAD_ATTACH)?;
             // Under a frame of NULL (D687); TLS callbacks are not observed.
             if let Some(entry) = s.entry {
                 self.call_thread_attach(entry, [s.base, DLL_THREAD_ATTACH, 0])?;
@@ -342,9 +340,7 @@ impl<H: Host> Runtime<H> {
 
     fn run_detach_thread(&self, steps: Vec<crate::modules::InitStep>) -> Result<(), InitError> {
         for s in steps {
-            for &cb in &s.callbacks {
-                self.call_step(cb, [s.base, DLL_THREAD_DETACH, 0])?;
-            }
+            self.call_tls_callbacks(&s, DLL_THREAD_DETACH)?;
             if let Some(entry) = s.entry {
                 self.call_step(entry, [s.base, DLL_THREAD_DETACH, 0])?;
             }

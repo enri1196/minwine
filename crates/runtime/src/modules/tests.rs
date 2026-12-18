@@ -476,7 +476,9 @@ fn the_ldr_lists_follow_load_and_initialization_order() {
     let names: Vec<_> = steps.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, ["fixdll.dll", "kernel32.dll", "kernelbase.dll", "fixexe.exe"]);
     assert_eq!(steps[0].entry, m.get("fixdll.dll").unwrap().entry);
-    assert_eq!(steps[0].callbacks.len(), 2, "fixdll's two TLS callbacks");
+    let array = steps[0].callbacks.expect("fixdll's TLS callback array");
+    let entries = [e.u64(array), e.u64(array + 8), e.u64(array + 16)];
+    assert!(entries[0] != 0 && entries[1] != 0 && entries[2] == 0, "fixdll's two TLS callbacks: {entries:x?}");
     assert_eq!(steps[3].entry, None);
     for s in ["ntdll.dll", "fixdll.dll", "kernel32.dll", "kernelbase.dll", "fixexe.exe"] {
         m.begin_init(&mut e, s);
@@ -523,8 +525,8 @@ fn static_tls_gets_an_index_a_block_and_callbacks() {
     let info = m.get("fixdll.dll").unwrap().tls.clone().unwrap();
     assert_eq!(info.index, 0);
     assert_eq!(e.u32(base + t.index_rva as u64), 0, "the index is written to _tls_index");
-    let cbs = &m.get("fixdll.dll").unwrap().tls_callbacks;
-    assert_eq!(cbs, &t.callbacks.iter().map(|&r| base + r as u64).collect::<Vec<_>>());
+    let cbs = m.get("fixdll.dll").unwrap().tls_callbacks;
+    assert_eq!(cbs, t.callbacks_rva.map(|r| base + r as u64), "the array, read as the callbacks are called (D968)");
     let teb_addr = teb(&mut e);
     assert_eq!(m.tls_block(teb_addr, "fixdll.dll"), None, "no TEB yet");
 
@@ -628,7 +630,7 @@ fn a_missing_known_dll_is_synthesized_for_static_imports() {
     // It is in the lists and initializes as a no-op.
     let steps = m.init_steps("app.exe");
     let s = steps.iter().find(|s| s.name == "user32.dll").unwrap();
-    assert_eq!((s.entry, s.callbacks.len()), (None, 0));
+    assert_eq!((s.entry, s.callbacks), (None, None));
 }
 
 /// D735: an absent DLL is a file with no exports. A static import of it
@@ -843,7 +845,7 @@ fn a_redirected_dll_is_mapped_without_running_it_and_jumps_to_its_target() {
     let bridge = m.get("bridge.dll").expect("the bridge loads under its own name").base;
     let client = m.get("sc.dll").unwrap();
     assert_eq!(client.base, l.base);
-    assert!(client.tls.is_none() && client.tls_callbacks.is_empty(), "no TLS");
+    assert!(client.tls.is_none() && client.tls_callbacks.is_none(), "no TLS");
     let steps: Vec<_> = l.steps.iter().map(|s| (s.name.as_str(), s.entry.is_some())).collect();
     assert_eq!(steps, [("bridge.dll", true), ("sc.dll", false)], "the bridge's DllMain runs, the client's never");
     let jump = e.vm.host().peek(l.base + 0x1000, EXPORT_JUMP_SIZE);

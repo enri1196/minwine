@@ -789,6 +789,9 @@ plan tbs.dll * later
 # D956: the PS PC SDK runtime's ntdsapi imports.
 plan ntdsapi.dll DsMakeSpnA|DsGetSpnA|DsFreeSpnArrayA M11
 plan ntdsapi.dll * later
+# D971, D972: preloader.dll (the PS PC SDK's packer) imports MD5Init and the
+# CRT helpers from ntdll.
+plan ntdll.dll MD5Init|MD5Update|MD5Final|__chkstk|memcmp|memset M11
 plan user32.dll GetProcessWindowStation|GetUserObjectInformationW|RegisterTouchWindow|GetTouchInputInfo|CloseTouchInputHandle|SetWindowDisplayAffinity|GetWindowDisplayAffinity|SendInput|LoadCursorFromFileW|DrawStateW M11
 plan gdi32.dll PtInRegion|ChoosePixelFormat|SetPixelFormat|SwapBuffers M11
 plan dwmapi.dll DwmIsCompositionEnabled|DwmGetCompositionTimingInfo|DwmFlush M11
@@ -2234,6 +2237,9 @@ ref msvcrt.dll isprint
 # oracle, exports both); mingw-w64 supplies its own and leaves them out of
 # the import library. Slice 3 group 3 of the OS twins adds them with their
 # twins.
+# D972 (D120): preloader.dll, the PS PC SDK's packer, imports __chkstk from
+# ntdll.dll by name and loads on Windows; the generated list leaves it out.
+ref ntdll.dll __chkstk
 ref ucrtbase.dll btowc
 ref ucrtbase.dll wctob
 # D913 (D120): Windows' ucrtbase.dll exports nexttoward and nexttowardf (C99

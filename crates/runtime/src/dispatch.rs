@@ -888,9 +888,7 @@ impl<H: Host> Runtime<H> {
     pub(crate) fn run_init(&self, steps: Vec<InitStep>, reserved: u64) -> Result<(), InitError> {
         for s in steps {
             self.with_modules(|m, env| m.begin_init(env, &s.name));
-            for &cb in &s.callbacks {
-                self.call_step(cb, [s.base, DLL_PROCESS_ATTACH, 0])?;
-            }
+            self.call_tls_callbacks(&s, DLL_PROCESS_ATTACH)?;
             if let Some(entry) = s.entry
                 && self.call_step(entry, [s.base, DLL_PROCESS_ATTACH, reserved])? == 0
             {
@@ -906,13 +904,38 @@ impl<H: Host> Runtime<H> {
     /// `DLL_PROCESS_DETACH`.
     pub(crate) fn run_detach(&self, steps: Vec<InitStep>, reserved: u64) -> Result<(), InitError> {
         for s in steps {
-            for &cb in &s.callbacks {
-                self.call_step(cb, [s.base, DLL_PROCESS_DETACH, 0])?;
-            }
+            self.call_tls_callbacks(&s, DLL_PROCESS_DETACH)?;
             if let Some(entry) = s.entry {
                 self.call_step(entry, [s.base, DLL_PROCESS_DETACH, reserved])?;
             }
         }
+        Ok(())
+    }
+
+    /// A module's TLS callbacks with `reason` (and a NULL reserved
+    /// argument), as Windows' loader calls them (D968): the array is read
+    /// from the process's memory entry by entry, each just before its call,
+    /// so an array in the IAT holds the bound imports and an entry an
+    /// earlier callback wrote is called too. The walk ends at a NULL entry,
+    /// at an unreadable one, or after [`pe::MAX_TLS_CALLBACKS`] calls.
+    pub(crate) fn call_tls_callbacks(&self, s: &InitStep, reason: u64) -> Result<(), InitError> {
+        let Some(array) = s.callbacks else { return Ok(()) };
+        for i in 0..u64::from(pe::MAX_TLS_CALLBACKS) {
+            let Some(cb) =
+                array.checked_add(8 * i).and_then(|at| guest_mem::GuestMemoryExt::read_u64(&*self.mem, at).ok())
+            else {
+                self.log(&format!(
+                    "{}: TLS callback array entry {i} at {array:#x} is unreadable; the walk ends",
+                    s.name
+                ));
+                return Ok(());
+            };
+            if cb == 0 {
+                return Ok(());
+            }
+            self.call_step(cb, [s.base, reason, 0])?;
+        }
+        self.log(&format!("{}: more than {} TLS callbacks; the walk ends", s.name, pe::MAX_TLS_CALLBACKS));
         Ok(())
     }
 

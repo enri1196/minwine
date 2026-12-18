@@ -1,0 +1,72 @@
+# D968-D975: PsPcSdkAppMgr.exe (PS PC SDK S22 4.00.00.15, God of War Ragnarok) started on its own
+# under minwine, `minwine run --console=none --prefix <prefix> ... PsPcSdkAppMgr.exe 1234`, headless,
+# 2026-12-18. Lines are minwine's and gdb's, unedited except that the host path of the scratch
+# prefix is written <prefix>. gdb followed the forked guest child and stopped at hardware
+# breakpoints in preloader.dll (loaded at its preferred base 0x180000000) and in runtime.dll's
+# view (0x3ff802200000).
+#
+# 1. The first stops, one per run, before each fix (runs am5, am6, am7, am8, am10).
+## am5
+minwine: <prefix>/drive_c/ProgramData/Sony Interactive Entertainment Inc/PSPC_SDK/S22/4.00.00.15/PsPcSdkAppMgr.exe: TLS directory: callback outside the image
+## am6
+minwine: <prefix>/drive_c/ProgramData/Sony Interactive Entertainment Inc/PSPC_SDK/S22/4.00.00.15/PsPcSdkAppMgr.exe: name at 0xe2946 is malformed
+## am7
+minwine: <prefix>/drive_c/ProgramData/Sony Interactive Entertainment Inc/PSPC_SDK/S22/4.00.00.15/PsPcSdkAppMgr.exe: entry point 0x3c60 is not in an executable section
+## am8
+minwine[guest]: ntdll.dll!MD5Init is not implemented: terminating with STATUS_NOT_IMPLEMENTED
+## am10
+minwine[guest]: ntdll.dll!__chkstk is not implemented: terminating with STATUS_NOT_IMPLEMENTED
+#
+# 1b. am23 (D971, D972 built, before D973): MD5Init's fault leads preloader to ntdll's base, then
+# the error reporter gets 0xC0000089 (STATUS_RESOURCE_TYPE_NOT_FOUND) from 0x180001883: ntdll had
+# no RT_VERSION resource.
+rip            0x180002100         0x180002100
+rcx            0xc0000089          3221225609
+0x16f9f8:	0x0000000180001883	0x0000000000170000
+#
+# 2. am25 (D973 built): LdrAccessResource of ntdll's RT_VERSION returns 0 (stop at 0x1800012e8),
+# then preloader's error reporter (0x180002100) gets 0xC00004C2 from 0x180001883: every
+# NtMapViewOfSection of runtime.dll's image section near ntdll failed.
+rip            0x1800012e8         0x1800012e8
+rax            0x0                 0
+rcx            0x274               628
+r8             0x16fab0            1505968
+rip            0x180002100         0x180002100
+rax            0xc00004c2          3221226690
+rcx            0xc00004c2          3221226690
+r8             0x180000000         6442450944
+0x16f9f8:	0x0000000180001883	0x0000000000170000
+#
+# 3. am26: the statuses of those maps (stops after the call at 0x1800017cd and 0x18000184f).
+# [rsp+0x40] holds AllocationType 0x800000 (MEM_DIFFERENT_IMAGE_BASE_OK) and [rsp+0x48]
+# Win32Protect 0x80; [rsp+0x50] the base asked for. STATUS_INVALID_PARAMETER (0xC000000D) each
+# time; preloader retries without the flag only on 0xC00000F7 (STATUS_INVALID_PARAMETER_9).
+rip            0x1800017cf         0x1800017cf
+rax            0xc000000d          3221225485
+0x16fa40:	0x00001f8000800000	0x0053002b00000080
+0x16fa50:	0x00003ff800000000	0x0092000000000000
+rip            0x180001851         0x180001851
+rax            0xc000000d          3221225485
+0x16fa40:	0x00001f8000800000	0x0053002b00000080
+0x16fa50:	0x00003ff800200000	0x0092000000000000
+#
+# 4. am33 (D974 built, before D975): runtime.dll's four raw syscalls, stops at the instruction
+# after each `syscall`. 0x9a is ZwWaitForSingleObject in minwine's Zw order (D953); the
+# statuses are TIMEOUT, INVALID_HANDLE, ACCESS_VIOLATION, INVALID_SYSTEM_SERVICE.
+rip            0x3ff80267719c      0x3ff80267719c	rax            0x102               258
+rip            0x3ff802763baa      0x3ff802763baa	rax            0xc0000008          3221225480
+rip            0x3ff8025bb3d4      0x3ff8025bb3d4	rax            0xc0000005          3221225477
+rip            0x3ff80272555f      0x3ff80272555f	rax            0xc000001c          3221225500
+#
+# 5. am34: the same stops with RCX and R11: neither is what `sysret` leaves.
+rip            0x3ff80267719c      0x3ff80267719c	rcx            0xfffffffffffffec8  -312	r11            0x16ee28            1502760
+rip            0x3ff802763baa      0x3ff802763baa	rcx            0xfffffffffffffec8  -312	r11            0x16ee28            1502760
+rip            0x3ff8025bb3d4      0x3ff8025bb3d4	rcx            0xfffffffffffffec8  -312	r11            0x16ee28            1502760
+rip            0x3ff80272555f      0x3ff80272555f	rcx            0xfffffffffffffec8  -312	r11            0x16ed48            1502536
+#
+# 6. am36 (D975 built): RCX the address after the `syscall`, R11 the flags; the fourth stop is the
+# error reporter, still with 0xE111000D, preloader's "Conflicting software detected!".
+rip            0x3ff80267719c      0x3ff80267719c	rax            0x102               258	rcx            0x3ff80267719c      70334424773020	r11            0x246               582
+rip            0x3ff802763baa      0x3ff802763baa	rax            0xc0000008          3221225480	rcx            0x3ff802763baa      70334425742250	r11            0x246               582
+rip            0x3ff8025bb3d4      0x3ff8025bb3d4	rax            0xc0000005          3221225477	rcx            0x3ff8025bb3d4      70334424003540	r11            0x246               582
+rip            0x180002100         0x180002100	rax            0x180005038         6442471480	rcx            0xe111000d          3775987725	r11            0x246               582

@@ -46,8 +46,8 @@ use nt_abi::{NtReply, ObjectAttributes};
 use nt_types::abi::{Plain, SectionBasicInformation, SectionImageInformation};
 use nt_types::file::{OBJ_CASE_INSENSITIVE, access as acc};
 use nt_types::memory::{
-    MEM_TOP_DOWN, PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY, PAGE_NOACCESS,
-    PAGE_READONLY, PAGE_READWRITE, PAGE_WRITECOPY,
+    MEM_DIFFERENT_IMAGE_BASE_OK, MEM_TOP_DOWN, PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE,
+    PAGE_EXECUTE_WRITECOPY, PAGE_NOACCESS, PAGE_READONLY, PAGE_READWRITE, PAGE_WRITECOPY,
 };
 use nt_types::section::{self as s, sec};
 use nt_types::{Handle, NtStatus};
@@ -795,7 +795,11 @@ pub(crate) fn view_grant(
     if inherit != s::VIEW_SHARE && inherit != s::VIEW_UNMAP {
         return Err(NtStatus::INVALID_PARAMETER);
     }
-    if allocation_type & !(MEM_TOP_DOWN | 1) != 0 {
+    // `MEM_DIFFERENT_IMAGE_BASE_OK` lets an image view go to a base other
+    // than the one the memory manager would choose; minwine places image
+    // views where they are asked for already, so it changes nothing (D974,
+    // inferred: no native run).
+    if allocation_type & !(MEM_TOP_DOWN | MEM_DIFFERENT_IMAGE_BASE_OK | 1) != 0 {
         return Err(NtStatus::INVALID_PARAMETER);
     }
     const MODIFIERS: u32 = 0x100 | 0x200 | 0x400; // GUARD, NOCACHE, WRITECOMBINE.

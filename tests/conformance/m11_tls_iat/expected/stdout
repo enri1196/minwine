@@ -1,0 +1,9 @@
+dll: DllMain attach
+dll: hook reason 1 reserved=null module=exe after-dllmain
+exe: entry
+exe: the array's first entry is the bound import yes
+exe: the second entry ends the array yes
+exe: CreateThread yes
+dll: hook reason 2 reserved=null module=exe after-dllmain
+exe: thread runs
+exe: done

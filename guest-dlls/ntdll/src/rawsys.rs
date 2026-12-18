@@ -7,8 +7,10 @@
 //! (R10, RDX, R8, R9, then the stack from `[rsp + 0x28]`). Number `n` calls
 //! the `n`-th `Zw*` export in address order, as code that reads ntdll's
 //! export table to number its calls expects (`rtl::rawsys`); the call's
-//! NTSTATUS comes back in RAX at the address after the `syscall`. A number
-//! with no export logs one line and returns `STATUS_INVALID_SYSTEM_SERVICE`.
+//! NTSTATUS comes back in RAX at the address after the `syscall`, with RCX
+//! that address and R11 and RFLAGS the flags, as `sysret` leaves them
+//! (D975). A number with no export logs one line and returns
+//! `STATUS_INVALID_SYSTEM_SERVICE`.
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
@@ -21,8 +23,8 @@ use crate::ptr::{self, GuestPtr, GuestSlice, addr_of};
 // minwine_raw_syscall: entered from the SIGSYS handler, not called. The
 // `push rcx` makes the address after the `syscall` the frame's return
 // address, so unwinding from here reaches the code that issued it. The
-// frame below keeps the register arguments and the number, and the
-// export's stack arguments 5 to 16 copied from the caller's, as a call
+// frame below keeps the register arguments, the number and the flags, and
+// the export's stack arguments 5 to 16 copied from the caller's, as a call
 // with 16 arguments has them.
 #[cfg(windows)]
 core::arch::global_asm!(
@@ -42,8 +44,9 @@ minwine_raw_syscall_frame:
     .seh_setframe rbp, 0
     .seh_endprologue
     cld
-    sub rsp, 0xB0
+    sub rsp, 0xC0
     and rsp, -16
+    mov [rbp - 48], r11
     mov [rbp - 8], r10
     mov [rbp - 16], rdx
     mov [rbp - 24], r8
@@ -88,6 +91,13 @@ minwine_raw_syscall_frame:
     mov ecx, [rbp - 40]
     call {unknown}
 3:
+    // As `sysret` leaves them (D975): RCX the address after the `syscall`,
+    // R11 and RFLAGS the flags it was issued with (RF clear).
+    mov rcx, [rbp + 8]
+    mov r11, [rbp - 48]
+    btr r11, 16
+    push r11
+    popfq
     mov rsp, rbp
     pop rbp
     ret

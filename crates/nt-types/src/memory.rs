@@ -24,6 +24,9 @@ pub const MEM_RESET: u32 = 0x8_0000;
 pub const MEM_TOP_DOWN: u32 = 0x10_0000;
 pub const MEM_WRITE_WATCH: u32 = 0x20_0000;
 pub const MEM_PHYSICAL: u32 = 0x40_0000;
+/// `NtMapViewOfSection`'s `MEM_DIFFERENT_IMAGE_BASE_OK` (`winnt.h`), which
+/// minwine accepts and ignores (D974).
+pub const MEM_DIFFERENT_IMAGE_BASE_OK: u32 = 0x80_0000;
 pub const MEM_IMAGE: u32 = 0x100_0000;
 pub const MEM_RESET_UNDO: u32 = 0x100_0000;
 pub const MEM_LARGE_PAGES: u32 = 0x2000_0000;

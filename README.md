@@ -159,6 +159,16 @@ on a named pipe per endpoint in C706's connection-oriented PDUs, with
 MIDL's interpreted stubs in NDR 2.0 and NDR64, object UUIDs, local
 authentication and call attributes, for the PS PC SDK's client and its
 helper processes (D963 to D967).
+The PS PC SDK's packed helpers load: a TLS callback array placed in the
+import table is read as the callbacks are called (D968), export names that
+are no names and an entry point outside executable sections are accepted
+(D969, D970). ntdll has `MD5Init`, `MD5Update` and `MD5Final` (D971),
+`__chkstk`, `memcmp` and `memset` (D972) and a version resource with the
+reported build (D973). `NtMapViewOfSection` accepts
+`MEM_DIFFERENT_IMAGE_BASE_OK` (D974), and a raw `syscall` returns with RCX,
+R11 and the flags as `SYSRET` leaves them (D975). `PsPcSdkAppMgr.exe` then
+stops at its packer's "Conflicting software detected!" check, which is not
+yet understood.
 The
 Steam bridge carries Steam Cloud (ISteamRemoteStorage), lobbies, the
 server browser and the old peer-to-peer networking interface, which

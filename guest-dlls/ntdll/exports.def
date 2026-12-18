@@ -734,3 +734,13 @@ EtwEventWriteTransfer
 EtwEventSetInformation
 EtwEventEnabled
 EtwEventProviderEnabled
+; D971: MD5 over the caller's MD5_CTX (misc.rs), which preloader.dll imports.
+MD5Init
+MD5Update
+MD5Final
+; D972: the CRT helpers preloader.dll imports from ntdll, guest-common's
+; assembly (D11, D103): __chkstk is ___chkstk_ms (RAX in, every register
+; but R10, R11 and the flags kept).
+__chkstk = ___chkstk_ms
+memcmp = memcmp
+memset = memset

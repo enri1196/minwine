@@ -550,6 +550,11 @@ fn view_access_and_protection_matrices() {
         assert_eq!(g(&t, rwx, bad, 0x1, 0), NtStatus::INVALID_PARAMETER);
     }
     assert!(t.b.view_grant(rwx, s::VIEW_UNMAP, MEM_TOP_DOWN, PAGE_READONLY).is_ok(), "top-down is a hint");
+    // D974: preloader.dll's first try, which falls back to 0 only on
+    // `STATUS_INVALID_PARAMETER_9`.
+    let different_base = nt_types::memory::MEM_DIFFERENT_IMAGE_BASE_OK;
+    assert!(t.b.view_grant(rwx, s::VIEW_SHARE, different_base, PAGE_READONLY).is_ok(), "a different base is OK");
+    assert_eq!(g(&t, rwx, 1, different_base | MEM_RESERVE, 0), NtStatus::INVALID_PARAMETER);
     for unsupported in [MEM_LARGE_PAGES, s::MEM_REPLACE_PLACEHOLDER] {
         assert_eq!(g(&t, rwx, 1, unsupported, 0), NtStatus::INVALID_PARAMETER);
     }

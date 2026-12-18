@@ -441,14 +441,14 @@ fn parse_with(bytes: &[u8], mode: Mode) -> Result<Image, PeError> {
 
     let entry_rva = opt.standard_fields.address_of_entry_point;
     let is_dll = coff.characteristics & IMAGE_FILE_DLL != 0;
-    // The memory manager does not look at the entry point (the loader does).
-    if mode == Mode::Loader && (entry_rva != 0 || !is_dll) {
-        let ok = sections
-            .iter()
-            .any(|s| s.prot.execute && entry_rva >= s.rva && (entry_rva as u64) < s.rva as u64 + s.virtual_size as u64);
-        if !ok {
-            return Err(PeError::BadEntryPoint(entry_rva));
-        }
+    // The memory manager does not look at the entry point. The loader only
+    // needs it inside the image: it calls it whatever the page's protection,
+    // and a non-executable page faults in the program, where its own
+    // handler may catch the fault (preloader.dll's entry is `ud2` in
+    // .rdata with a handler in .pdata, D970). That an entry past the image
+    // is refused is inferred.
+    if mode == Mode::Loader && (entry_rva != 0 || !is_dll) && entry_rva >= size_of_image {
+        return Err(PeError::BadEntryPoint(entry_rva));
     }
 
     let dd = &opt.data_directories;

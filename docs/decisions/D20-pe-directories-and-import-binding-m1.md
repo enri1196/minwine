@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** —
 - **Milestone:** M1
-- **Amended by:** —
+- **Amended by:** D968, D969
 - **Superseded by:** —
 
 **Parsing.** goblin still parses and validates the headers. The relocation, export, import and TLS directories are read by our own bounded parsers in `crates/pe`, working on the mapped image, where an RVA is an offset. That keeps every bound explicit (`PeError` for each failure) and makes the whole path a fuzz target (D23). Limits: 65,536 exports or names, 4,096 imported DLLs, 65,536 imports per DLL, 1,024 TLS callbacks, 4,096-byte names of printable ASCII.

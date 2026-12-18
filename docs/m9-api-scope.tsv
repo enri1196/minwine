@@ -14972,9 +14972,9 @@ ntdll.dll	LdrpResGetResourceDirectory	core	M9	tested	T41	M9	ui-language-mui-reso
 ntdll.dll	MD4Final	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	MD4Init	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	MD4Update	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	MD5Final	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	MD5Init	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	MD5Update	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	MD5Final	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	MD5Init	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	MD5Update	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NlsAnsiCodePage	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NlsMbCodePageTag	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NlsMbOemCodePageTag	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -17089,6 +17089,7 @@ ntdll.dll	ZwWriteRequestData	core	later	missing	POST	post-M9	tier-default-post-m
 ntdll.dll	ZwWriteVirtualMemory	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwYieldExecution	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	__C_specific_handler	core	M7	tested	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	__chkstk	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	__isascii	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	__iscsym	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	__iscsymf	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -17203,12 +17204,12 @@ ntdll.dll	log	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	longjmp	core	M7	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	mbstowcs	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	memchr	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	memcmp	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	memcmp	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	memcpy	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	memcpy_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	memmove	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	memmove_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	memset	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	memset	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	pow	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	qsort	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	qsort_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

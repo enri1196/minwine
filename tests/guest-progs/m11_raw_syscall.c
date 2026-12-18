@@ -16,6 +16,11 @@
 //              closed handle
 //   unknown    number 0xFFF, past every service table:
 //              STATUS_INVALID_SYSTEM_SERVICE (0xC000001C)
+//   sysret     (D975) a second stub sets CF, keeps the flags, issues the
+//              `syscall` and stores RCX, R11 and the flags it returns with:
+//              RCX the address after the `syscall`, R11 the flags it was
+//              issued with, and those flags still set, as the CPU's
+//              `sysret` leaves them; for ZwClose of NULL and for 0xFFF
 //
 // Self-checking (D49, oracle = no): Wine sends a raw `syscall` to its own
 // numbering, not ntdll's export order, and minwine's numbers are not
@@ -66,7 +71,7 @@ typedef NTSTATUS_(NTAPI *query_fn)(HANDLE, HANDLE, PVOID, PVOID, IOSB *, PVOID, 
 #define NAME_AT 0x50
 
 static int failures;
-static raw_fn raw;
+static raw_fn raw, regs;
 static HMODULE ntdll;
 
 static void verify(const char *label, int ok) {
@@ -134,10 +139,37 @@ static void make_stub(void) {
     BYTE *p = VirtualAlloc(NULL, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     memcpy(p, code, sizeof code);
     DWORD old;
-    VirtualProtect(p, 0x1000, PAGE_EXECUTE_READ, &old);
     FlushInstructionCache(GetCurrentProcess(), p, sizeof code);
     raw = (raw_fn)p;
+    // D975: the registers a `syscall` returns with, into the buffer that
+    // is the eleventh argument (RCX, R11, the flags after, the flags
+    // before), the flags before kept in the home slot of RCX.
+    static const BYTE regs_code[] = {
+        0x4C, 0x8B, 0xD1, // mov r10, rcx
+        0x8B, 0x44, 0x24, 0x60, // mov eax, [rsp + 0x60]
+        0xF9, // stc
+        0x9C, // pushfq
+        0x8F, 0x44, 0x24, 0x08, // pop qword [rsp + 8]
+        0x0F, 0x05, // syscall
+        0x9C, // pushfq
+        0x8F, 0x44, 0x24, 0x10, // pop qword [rsp + 0x10]
+        0x48, 0x8B, 0x54, 0x24, 0x58, // mov rdx, [rsp + 0x58]
+        0x48, 0x89, 0x0A, // mov [rdx], rcx
+        0x4C, 0x89, 0x5A, 0x08, // mov [rdx + 8], r11
+        0x4C, 0x8B, 0x44, 0x24, 0x10, // mov r8, [rsp + 0x10]
+        0x4C, 0x89, 0x42, 0x10, // mov [rdx + 0x10], r8
+        0x4C, 0x8B, 0x44, 0x24, 0x08, // mov r8, [rsp + 8]
+        0x4C, 0x89, 0x42, 0x18, // mov [rdx + 0x18], r8
+        0xC3, // ret
+    };
+    memcpy(p + 0x100, regs_code, sizeof regs_code);
+    VirtualProtect(p, 0x1000, PAGE_EXECUTE_READ, &old);
+    FlushInstructionCache(GetCurrentProcess(), p + 0x100, sizeof regs_code);
+    regs = (raw_fn)(p + 0x100);
 }
+
+// Where `regs` resumes after its `syscall`.
+#define REGS_RESUME 15
 
 // ------------------------------------------------------------ checks
 
@@ -215,6 +247,28 @@ static void unknown(void) {
     verify("unknown.status", s == STATUS_INVALID_SYSTEM_SERVICE_);
 }
 
+// CF, PF, AF, ZF, SF, IF, DF and OF.
+#define FLAGS 0xED5ull
+
+static void sysret_case(const char *label, ULONG_PTR a1, ULONG_PTR nr, NTSTATUS_ want) {
+    ULONG_PTR out[4] = {0, 0, 0, 0};
+    char name[64];
+    NTSTATUS_ s = regs(a1, 0, 0, 0, 0, 0, 0, 0, 0, 0, (ULONG_PTR)out, nr);
+    snprintf(name, sizeof name, "sysret.%s.status", label);
+    verify(name, s == want);
+    snprintf(name, sizeof name, "sysret.%s.rcx", label);
+    verify(name, out[0] == (ULONG_PTR)regs + REGS_RESUME);
+    snprintf(name, sizeof name, "sysret.%s.r11", label);
+    verify(name, (out[1] & FLAGS) == (out[3] & FLAGS) && (out[3] & 1));
+    snprintf(name, sizeof name, "sysret.%s.flags", label);
+    verify(name, (out[2] & FLAGS) == (out[3] & FLAGS));
+}
+
+static void sysret(void) {
+    sysret_case("close", 0, number_of("ZwClose"), STATUS_INVALID_HANDLE_);
+    sysret_case("unknown", 0, 0xFFF, STATUS_INVALID_SYSTEM_SERVICE_);
+}
+
 int main(void) {
     ntdll = GetModuleHandleW(L"ntdll.dll");
     number_calls();
@@ -235,6 +289,7 @@ int main(void) {
     query();
     close_();
     unknown();
+    sysret();
     DeleteFileW(file_a);
     DeleteFileW(file_b);
     RemoveDirectoryW(dir_);

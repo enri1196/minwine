@@ -120,9 +120,14 @@ fn rejects_raw_data_outside_the_file() {
 }
 
 #[test]
-fn rejects_entry_outside_code() {
-    let b = Builder { entry: 0x2000, ..Default::default() };
-    assert_eq!(parse(&b.build()).unwrap_err(), PeError::BadEntryPoint(0x2000));
+fn rejects_entry_outside_the_image() {
+    // D970: an entry in a non-executable section (or the headers) loads;
+    // calling it faults in the program, as on Windows.
+    for entry in [0x2000, 0x3FFF, 0x10] {
+        assert_eq!(parse(&Builder { entry, ..Default::default() }.build()).unwrap().entry_rva, entry);
+    }
+    let b = Builder { entry: 0x4000, ..Default::default() };
+    assert_eq!(parse(&b.build()).unwrap_err(), PeError::BadEntryPoint(0x4000));
     // A DLL may have no entry point.
     let b = Builder { entry: 0, dll: true, ..Default::default() };
     assert!(parse(&b.build()).unwrap().is_dll);
@@ -376,14 +381,40 @@ fn rejects_malformed_export_directories() {
     assert_eq!(reason(bad(&|_, m| put32(m, 0x2100 + 28, 0x3FF0))), "table outside the image");
     assert_eq!(reason(bad(&|_, m| put32(m, 0x2100 + 36, 0x3FFF))), "table outside the image");
     assert_eq!(reason(bad(&|_, m| put16(m, 0x2180, 6))), "name ordinal outside the address table");
-    assert_eq!(reason(bad(&|_, m| put32(m, 0x2164, 0x2240))), "duplicate name");
     assert_eq!(bad(&|_, m| put32(m, 0x2140, 0x4000)), PeError::ExportOutOfImage { ordinal: 10 });
     assert_eq!(bad(&|_, m| put_str(m, 0x2200, "noDot")), PeError::BadForwarder { ordinal: 13 });
     assert_eq!(bad(&|_, m| put_str(m, 0x2220, "other.#99999")), PeError::BadForwarder { ordinal: 14 });
-    assert_eq!(bad(&|_, m| m[0x2241] = 0x80), PeError::BadName { rva: 0x2240 });
-    assert_eq!(bad(&|_, m| m[0x2240] = 0), PeError::BadName { rva: 0x2240 });
-    assert_eq!(bad(&|_, m| put32(m, 0x2160, 0x3FFE)), PeError::BadName { rva: 0x3FFE }, "unterminated at the end");
-    assert_eq!(bad(&|_, m| m[0x2240..0x2240 + MAX_NAME_LEN + 1].fill(b'a')), PeError::BadName { rva: 0x2240 });
+    assert_eq!(bad(&|_, m| m[0x2201] = 0x80), PeError::BadName { rva: 0x2200 }, "a forwarder string");
+}
+
+/// D969: the loader leaves the name table alone, as Windows' does. A name
+/// that is no name is left out (its export stays reachable by ordinal) and
+/// a repeated name keeps its first entry; neither refuses the image.
+#[test]
+fn export_names_that_are_no_names_are_left_out() {
+    let names = |f: &dyn Fn(&mut Vec<u8>)| {
+        let (img, mut m) = export_image();
+        f(&mut m);
+        let e = exports(&m, &img).unwrap().unwrap();
+        assert_eq!(e.by_ordinal(10), Some(&ExportTarget::Rva(0x1000)), "Alpha's export, by ordinal");
+        e.names.into_iter().collect::<Vec<_>>()
+    };
+    let rest = || vec![("Data".to_string(), 5), ("Fwd".to_string(), 3), ("FwdOrd".to_string(), 4)];
+    assert_eq!(names(&|m| m[0x2240] = 0), rest(), "zeroed, as PsPcSdkAppMgr.exe's packer leaves 13 of its names");
+    assert_eq!(names(&|m| m[0x2241] = 0x80), rest(), "not printable");
+    assert_eq!(names(&|m| put32(m, 0x2160, 0x3FFE)), rest(), "unterminated at the end of the image");
+    let long = |m: &mut Vec<u8>| {
+        put32(m, 0x2160, 0x2290);
+        m[0x2290..0x2290 + MAX_NAME_LEN + 1].fill(b'a');
+    };
+    assert_eq!(names(&long), rest(), "too long");
+    // `Data` again for index 3: the first entry, index 5, stays.
+    let dup = names(&|m| put32(m, 0x2168, 0x2250));
+    assert_eq!(dup, vec![("Alpha".to_string(), 0), ("Data".to_string(), 5), ("FwdOrd".to_string(), 4)]);
+    // The directory's own Name is not the loader's business either.
+    let (img, mut m) = export_image();
+    m[0x2280] = 0;
+    assert_eq!(exports(&m, &img).unwrap().unwrap().dll_name, "");
 }
 
 /// An import directory at 0x2400: `one.dll` imports `Foo` (hint/name at
@@ -497,7 +528,7 @@ fn parses_the_tls_directory() {
             template_size: 0x10,
             zero_fill: 0x20,
             index_rva: 0x2720,
-            callbacks: vec![0x1000, 0x1008],
+            callbacks_rva: Some(0x2730),
             characteristics: 0x0030_0000,
         }
     );
@@ -519,7 +550,16 @@ fn parses_the_tls_directory() {
     put64(&mut m, 0x2600, 0);
     put64(&mut m, 0x2608, 0);
     let t = tls(&m, &img, img.preferred_base).unwrap().unwrap();
-    assert_eq!((t.template_size, t.callbacks.len()), (0, 0));
+    assert_eq!((t.template_size, t.callbacks_rva), (0, None));
+
+    // The array's entries are the loader's to read when it calls them
+    // (D968): one in the IAT, still an import-by-ordinal thunk here, or
+    // one outside every executable section, or past the image, is no error.
+    for entry in [0x8000_0000_0000_0001, img.preferred_base + 0x2000, img.preferred_base + 0x9000] {
+        let (img, mut m) = tls_image();
+        put64(&mut m, 0x2730, entry);
+        assert_eq!(tls(&m, &img, img.preferred_base).unwrap().unwrap().callbacks_rva, Some(0x2730));
+    }
 }
 
 #[test]
@@ -540,21 +580,7 @@ fn rejects_malformed_tls_directories() {
     assert_eq!(bad(&|_, m| put64(m, 0x2610, base + 0x3FFD)), "index slot outside the image");
     assert_eq!(bad(&|_, m| put64(m, 0x2610, 0)), "index slot outside the image");
     assert_eq!(bad(&|_, m| put64(m, 0x2618, base + 0x3FFC)), "callback array outside the image");
-    assert_eq!(bad(&|_, m| put64(m, 0x2738, base + 0x2000)), "callback not in an executable section");
-    assert_eq!(bad(&|_, m| put64(m, 0x2738, base + 0x1010)), "callback not in an executable section");
-    assert_eq!(bad(&|_, m| put64(m, 0x2738, base + 0x9000)), "callback outside the image");
-    assert_eq!(
-        bad(&|i, m| {
-            // Move the directory out of the way of a 1025-entry array at 0x1100.
-            m.copy_within(0x2600..0x2628, 0x3F00);
-            i.dirs.tls = Some(Dir { rva: 0x3F00, size: 40 });
-            put64(m, 0x3F18, base + 0x1100);
-            for n in 0..=MAX_TLS_CALLBACKS as usize {
-                put64(m, 0x1100 + 8 * n, base + 0x1000);
-            }
-        }),
-        "too many callbacks"
-    );
+    assert_eq!(bad(&|_, m| put64(m, 0x2618, base - 8)), "callback array outside the image");
 }
 
 /// Found by the fuzzer: a section with no raw data may carry any
@@ -726,10 +752,10 @@ fn image_files_without_a_pe_signature_are_not_pe() {
 
 #[test]
 fn image_files_skip_the_loaders_entry_and_directory_checks() {
-    let mut b = Builder { entry: 0x2000, ..Default::default() };
+    let mut b = Builder { entry: 0x5000, ..Default::default() };
     b.dirs[0] = (0x3000, 0x2000); // past SizeOfImage
     let img = parse_image_file(&b.build()).unwrap();
-    assert_eq!(img.entry_rva, 0x2000);
+    assert_eq!(img.entry_rva, 0x5000);
     assert_eq!(img.dirs.export, None);
     assert!(parse(&b.build()).is_err());
 }

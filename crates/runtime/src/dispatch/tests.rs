@@ -236,8 +236,12 @@ fn load_dll_runs_tls_callbacks_then_dllmain() {
     let base = t.mem.read_u64(out).unwrap();
     let m = lock(&t.rt.modules).get("fixdll.dll").unwrap().clone();
     let log = calls.log.lock().unwrap().clone();
+    let array = guest_mem::GuestPtr::<u64>::new(m.tls_callbacks.unwrap());
+    let entry = |i: usize| t.mem.read_u64(array.add(i).addr()).unwrap();
+    let callbacks = [entry(0), entry(1)];
+    assert_eq!(entry(2), 0, "two callbacks");
     let expected: Vec<(u64, [u64; 3])> =
-        m.tls_callbacks.iter().map(|&cb| (cb, [base, 1, 0])).chain([(m.entry.unwrap(), [base, 1, 0])]).collect();
+        callbacks.iter().map(|&cb| (cb, [base, 1, 0])).chain([(m.entry.unwrap(), [base, 1, 0])]).collect();
     assert_eq!(log, expected, "two TLS callbacks, then DllMain, all with lpReserved NULL");
     assert!(m.attached);
     // A second load calls nothing; two unloads detach once, in the same
@@ -253,6 +257,37 @@ fn load_dll_runs_tls_callbacks_then_dllmain() {
     assert_eq!(log.last().unwrap().0, m.entry.unwrap());
     assert_eq!(t.status(unload), NtStatus::DLL_NOT_FOUND, "gone");
     assert_eq!(t.rt.with_vm(|vm| vm.query(base).unwrap().state), crate::vm::State::Free);
+}
+
+/// D968: the TLS callback array is read entry by entry as the callbacks are
+/// called, as Windows' loader does, not taken from the file at map time: an
+/// entry that changed since (an IAT slot bound to an import) and an entry
+/// added after the last one (by an earlier callback) are both called.
+#[test]
+fn tls_callbacks_are_read_from_memory_as_they_are_called() {
+    let t = T::new("tlsread");
+    let calls = t.mock();
+    let out = t.page + 0x400;
+    let load = RawCall::new(Sysno::LdrLoadDll, &[0, 0, t.unicode("fixdll.dll"), out]);
+    assert_eq!(t.status(load), NtStatus::SUCCESS);
+    let base = t.mem.read_u64(out).unwrap();
+    let m = lock(&t.rt.modules).get("fixdll.dll").unwrap().clone();
+    let array = m.tls_callbacks.unwrap();
+    let second = t.mem.read_u64(guest_mem::GuestPtr::<u64>::new(array).add(1).addr()).unwrap();
+    // Outside the image, as an import bound into the IAT would be.
+    let (bound, added) = (0x7FF0_1234_5000u64, 0x7FF0_1234_6000u64);
+    let page = array & !0xFFF;
+    t.rt.with_vm(|vm| vm.protect(page, array + 32 - page, crate::vm::Protect::ReadWrite)).unwrap();
+    let put = |at: u64, v: u64| t.rt.with_vm(|vm| vm.write(at, &v.to_le_bytes())).unwrap();
+    put(array, bound);
+    put(array + 16, added);
+    put(array + 24, 0);
+    calls.log.lock().unwrap().clear();
+    assert_eq!(t.status(RawCall::new(Sysno::LdrUnloadDll, &[base])), NtStatus::SUCCESS);
+    let log = calls.log.lock().unwrap().clone();
+    let expected =
+        vec![(bound, [base, 0, 0]), (second, [base, 0, 0]), (added, [base, 0, 0]), (m.entry.unwrap(), [base, 0, 0])];
+    assert_eq!(log, expected, "the array as memory holds it now, then DllMain");
 }
 
 #[test]

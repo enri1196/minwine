@@ -234,3 +234,46 @@ pub extern "system" fn NtAllocateLocallyUniqueId(luid: u64) -> u32 {
     GuestPtr::<Luid>::new(luid).write(Luid { low_part: low, high_part: pid as u32 as i32 });
     NtStatus::SUCCESS.0
 }
+
+// ------------------------------------------------------------ MD5 (D971)
+
+/// The `i`, `buf` and `in` fields of the `MD5_CTX` at `ctx`.
+fn md5_state(ctx: u64) -> GuestSlice<u8> {
+    GuestSlice::new(GuestPtr::new(ctx), rtl::md5::STATE_LEN)
+}
+
+fn md5_load(ctx: u64) -> rtl::md5::Md5 {
+    let mut b = [0u8; rtl::md5::STATE_LEN];
+    md5_state(ctx).read_into(&mut b);
+    rtl::md5::Md5::from_bytes(&b)
+}
+
+/// `VOID MD5Init(MD5_CTX *Context)`: the count and the state, written
+/// into the caller's structure. A bad pointer faults here, in ntdll, as
+/// Windows' does: preloader.dll calls `MD5Init(4)` and finds ntdll from
+/// the faulting address (D971).
+#[unsafe(no_mangle)]
+pub extern "system" fn MD5Init(ctx: u64) {
+    let m = rtl::md5::Md5::new();
+    let p = GuestPtr::<u32>::new(ctx);
+    for (i, w) in m.count.iter().chain(m.state.iter()).enumerate() {
+        p.add(i).write(*w);
+    }
+}
+
+/// `VOID MD5Update(MD5_CTX *Context, const unsigned char *Input, unsigned int InputLen)`
+#[unsafe(no_mangle)]
+pub extern "system" fn MD5Update(ctx: u64, input: u64, len: u32) {
+    let mut m = md5_load(ctx);
+    m.update(GuestSlice::<u8>::new(GuestPtr::new(input), len as usize).iter());
+    md5_state(ctx).copy_from(&m.to_bytes());
+}
+
+/// `VOID MD5Final(MD5_CTX *Context)`: the digest in `Context->digest`.
+#[unsafe(no_mangle)]
+pub extern "system" fn MD5Final(ctx: u64) {
+    let mut m = md5_load(ctx);
+    let digest = m.finish();
+    md5_state(ctx).copy_from(&m.to_bytes());
+    write_bytes(GuestPtr::new(ctx.wrapping_add(rtl::md5::STATE_LEN as u64)), &digest);
+}

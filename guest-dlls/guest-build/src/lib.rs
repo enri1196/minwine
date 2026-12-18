@@ -390,6 +390,15 @@ pub fn vc_runtime_version(file_name: &str, description: &str) {
     version_resource(&VersionInfo { version: nt_types::redist::VC_RUNTIME, file_name, description });
 }
 
+/// The version resource of minwine's ntdll.dll: the Windows version it
+/// reports, 10.0.26100 at update revision 8037 (`nt_types::layout`, D973).
+/// The PlayStation PC SDK's preloader reads it to tell the Windows build.
+pub fn windows_version(file_name: &str, description: &str) {
+    use nt_types::layout::{OS_BUILD, OS_MAJOR, OS_MINOR, OS_REVISION};
+    let version = [OS_MAJOR, OS_MINOR, OS_BUILD, OS_REVISION].map(|v| v as u16);
+    version_resource(&VersionInfo { version, file_name, description });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

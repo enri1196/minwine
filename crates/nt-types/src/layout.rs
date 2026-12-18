@@ -30,3 +30,6 @@ pub const PAGE_SIZE: u64 = 0x1000;
 pub const OS_MAJOR: u32 = 10;
 pub const OS_MINOR: u32 = 0;
 pub const OS_BUILD: u32 = 26100;
+/// The update revision of that build (`UBR`, D604): ntdll's file version
+/// is `OS_MAJOR.OS_MINOR.OS_BUILD.OS_REVISION` (D973).
+pub const OS_REVISION: u32 = 8037;
