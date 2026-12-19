@@ -7073,3 +7073,6 @@ ntdll.dll RtlCreateProcessParameters                     partial  tests=conforma
 ntdll.dll RtlDestroyProcessParameters                    tested   tests=conformance:m11_procparams   # D986: frees the block to the process heap; STATUS_SUCCESS
 ntdll.dll RtlNormalizeProcessParams                      tested   tests=conformance:m11_procparams,rtl::procparams   # D986: the eight string buffers' offsets become addresses, NULL buffers kept; a normalized block unchanged
 ntdll.dll RtlDeNormalizeProcessParams                    tested   tests=conformance:m11_procparams,rtl::procparams   # D986: RtlNormalizeProcessParams' inverse
+ntdll.dll wcsncat                                        tested   tests=conformance:m11_ntdll_crt   # D987: Learn's contract; at most count units, a NUL always written
+ntdll.dll mbstowcs                                       partial  tests=conformance:m11_ntdll_crt   # D987: the ANSI code page as RtlMultiByteToUnicodeN (inferred: Learn names no code page for ntdll); a NUL after fewer than count units; NULL mbstr -1, no errno or handler (inferred)
+ntdll.dll wcstoul                                        tested   tests=conformance:m11_ntdll_crt,crt::strto   # D987: crt::strto in UTF-16 units, ULONG_MAX on overflow; a bad base or NULL string 0 with *end the string, no errno or handler (inferred)

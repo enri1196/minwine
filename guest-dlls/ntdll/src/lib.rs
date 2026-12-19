@@ -40,6 +40,7 @@ extern crate alloc;
 pub mod actctx;
 pub mod convert;
 pub mod critsec;
+pub mod crtstr;
 pub mod delayload;
 pub mod dlldir;
 pub mod env;

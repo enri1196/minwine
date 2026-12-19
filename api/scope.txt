@@ -807,6 +807,8 @@ plan ntdll.dll NtOpenDirectoryObject|NtQueryDirectoryObject|NtOpenSymbolicLinkOb
 # D986: process parameter blocks, which the PS PC SDK packer finds by
 # walking ntdll's exports and calls.
 plan ntdll.dll RtlCreateProcessParameters|RtlCreateProcessParametersEx|RtlDestroyProcessParameters|RtlNormalizeProcessParams|RtlDeNormalizeProcessParams M11
+# D987: the rest of preloader.dll's ntdll CRT imports.
+plan ntdll.dll wcsncat|mbstowcs|wcstoul M11
 plan combase.dll|ole32.dll PropVariantCopy M11
 plan shell32.dll ShellExecuteExW M11
 plan ws2_32.dll InetNtopW M11

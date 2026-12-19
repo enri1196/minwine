@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-970 entries: 959 active, 11 superseded.
+971 entries: 960 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -995,5 +995,6 @@ is in `claude.md`, section "Decisions".
 | D984 | \KnownDlls is an object directory of image sections of minwine's own System32 DLLs, with the four directory and symbolic-link calls and ntdll's _snwprintf_s | active | M11 | — | — | [D984-knowndlls-is-an-object-directory-of-image-sections-of-minwine-s-own-system32-dlls.md](D984-knowndlls-is-an-object-directory-of-image-sections-of-minwine-s-own-system32-dlls.md) |
 | D985 | Every read and write of a regular file moves the caller's whole length, in rounds of 64 MiB (amends D312, D392, D983) | active | M11 | — | — | [D985-every-read-and-write-of-a-regular-file-moves-the-caller-s-whole-length-in-rounds.md](D985-every-read-and-write-of-a-regular-file-moves-the-caller-s-whole-length-in-rounds.md) |
 | D986 | ntdll builds process parameter blocks with RtlCreateProcessParametersEx, RtlCreateProcessParameters, RtlDestroyProcessParameters and the normalize pair | active | M11 | — | — | [D986-ntdll-builds-process-parameter-blocks-with-rtlcreateprocessparametersex.md](D986-ntdll-builds-process-parameter-blocks-with-rtlcreateprocessparametersex.md) |
+| D987 | ntdll's wcsncat, mbstowcs and wcstoul read text in the ANSI code page and report no errno | active | M11 | — | — | [D987-ntdll-s-wcsncat-mbstowcs-and-wcstoul-read-text-in-the-ansi-code-page-and-report-no-errno.md](D987-ntdll-s-wcsncat-mbstowcs-and-wcstoul-read-text-in-the-ansi-code-page-and-report-no-errno.md) |
 
 <!-- index:end -->

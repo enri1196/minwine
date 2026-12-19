@@ -17202,7 +17202,7 @@ ntdll.dll	isxdigit	core	later	missing	POST	post-M9	tier-default-post-m9	post-tra
 ntdll.dll	labs	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	log	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	longjmp	core	M7	tested	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	mbstowcs	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	mbstowcs	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	memchr	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	memcmp	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	memcpy	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -17261,7 +17261,7 @@ ntdll.dll	wcscpy	core	later	missing	POST	post-M9	tier-default-post-m9	post-track
 ntdll.dll	wcscpy_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	wcscspn	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	wcslen	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	wcsncat	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	wcsncat	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	wcsncat_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	wcsncmp	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	wcsncpy	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -17274,7 +17274,7 @@ ntdll.dll	wcsstr	core	later	missing	POST	post-M9	tier-default-post-m9	post-track
 ntdll.dll	wcstok_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	wcstol	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	wcstombs	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	wcstoul	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	wcstoul	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdsapi.dll	DsAddCloneDCW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdsapi.dll	DsAddSidHistoryA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdsapi.dll	DsAddSidHistoryW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

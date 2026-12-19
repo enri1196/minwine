@@ -1,0 +1,11 @@
+# M11, D987, self-checking (tests/guest-progs/m11_ntdll_crt.c): ntdll's
+# wcsncat, mbstowcs and wcstoul, which the PS PC SDK's preloader.dll
+# imports from ntdll, checked against the contracts Microsoft Learn gives
+# them (no native run): wcsncat's count and NUL, mbstowcs's count, NUL and
+# NULL destination, wcstoul's bases, prefixes, end pointer and overflow.
+# No golden: Wine is not the reference here.
+exe = m11_ntdll_crt.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

@@ -772,3 +772,7 @@ memset = memset
 ; D984: the secure wide printf preloader.dll's error reporter calls (the PS
 ; PC SDK packer's error path): a variadic thunk in ptr.rs over message.rs.
 _snwprintf_s
+; D987: the rest of preloader.dll's ntdll CRT imports (crtstr.rs).
+mbstowcs
+wcsncat
+wcstoul
