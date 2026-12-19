@@ -629,6 +629,38 @@ mod tests {
         assert_eq!(interface_index(b"SteamUser024"), None);
     }
 
+    /// D1001: NieR Replicant's set, at its flat exports' slots.
+    #[test]
+    fn the_interfaces_of_d1001() {
+        let at = |v: &[u8], slot| method(interface_index(v).unwrap(), slot);
+        let client = b"SteamClient017";
+        assert_eq!(at(client, 0).unwrap().name, "CreateSteamPipe");
+        assert_eq!(at(client, 2).unwrap().name, "ConnectToGlobalUser");
+        assert_eq!(at(client, 9).unwrap().ret, Ret::Interface(1));
+        assert_eq!(at(client, 21).unwrap().conv, Conv::WarningHook);
+        assert_eq!(at(client, 22).unwrap().name, "BShutdownIfAllPipesClosed");
+        assert_eq!(at(client, 27).unwrap().name, "GetISteamAppList");
+        assert_eq!(at(client, 33).unwrap().conv, Conv::CallbackCheck);
+        assert_eq!(at(client, 36).unwrap().name, "GetISteamParentalSettings");
+        for anonymous in [19, 24, 31, 32] {
+            assert_eq!(at(client, anonymous), None);
+        }
+        let user = b"SteamUser019";
+        assert_eq!(at(user, 2).unwrap().ret, Ret::SretU64);
+        assert_eq!(at(user, 13).unwrap().name, "GetAuthSessionTicket");
+        assert_eq!(at(user, 28).unwrap().name, "BIsPhoneRequiringVerification");
+        let utils = b"SteamUtils009";
+        assert_eq!(at(utils, 7).unwrap().name, "GetCSERIPPort");
+        assert_eq!(at(utils, 9).unwrap().name, "GetAppID");
+        assert_eq!(at(utils, 14).unwrap().name, "RunFrame");
+        assert_eq!(at(utils, 16).unwrap().conv, Conv::WarningHook);
+        assert_eq!(at(utils, 13), None);
+        assert!(interface_index(b"STEAMUGC_INTERFACE_VERSION010").is_some());
+        // steamclient64's vtable words (its `WORDS`): every slot fits.
+        let words: usize = INTERFACES.iter().map(|i| usize::from(i.slots)).sum();
+        assert!(words <= 2048, "{words} vtable words");
+    }
+
     /// D915: the four versions Clair Obscur asks for, at its flat exports'
     /// slots, and the layouts of their callbacks.
     #[test]

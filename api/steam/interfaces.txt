@@ -128,9 +128,46 @@ export Steam_TerminateGameConnection                           unbridged
 
 # ------------------------------------------------------------ interfaces
 # The object steam_api64.dll keeps for its legacy SteamClient() accessor
-# (it asks for it first and fails init without it). No shipped DLL here
-# calls its methods, so its slots are not known: all anonymous.
+# (it asks for it first and fails init without it). D1001: NieR Replicant
+# ver.1.22474487139's steam_api64.dll (app 1113560) has SteamClient017 as
+# its only client version and calls its methods: slots from its flat
+# exports (each `jmp *off(%rax)`), 33 from its init code (0x3b4089c5, a
+# function pointer through slot 33). 19, 24, 31 and 32 have no flat export
+# there and stay anonymous.
 interface SteamClient017 37
+0  CreateSteamPipe                       forward   i32
+1  BReleaseSteamPipe                     forward   bool int
+2  ConnectToGlobalUser                   forward   i32 int
+3  CreateLocalUser                       forward   i32 ptr int
+4  ReleaseUser                           forward   void int int
+5  GetISteamUser                         forward   interface:2 int int str
+6  GetISteamGameServer                   forward   interface:2 int int str
+7  SetLocalIPBinding                     unbridged void ptr int
+8  GetISteamFriends                      forward   interface:2 int int str
+9  GetISteamUtils                        forward   interface:1 int str
+10 GetISteamMatchmaking                  forward   interface:2 int int str
+11 GetISteamMatchmakingServers           forward   interface:2 int int str
+12 GetISteamGenericInterface             forward   interface:2 int int str
+13 GetISteamUserStats                    forward   interface:2 int int str
+14 GetISteamGameServerStats              forward   interface:2 int int str
+15 GetISteamApps                         forward   interface:2 int int str
+16 GetISteamNetworking                   forward   interface:2 int int str
+17 GetISteamRemoteStorage                forward   interface:2 int int str
+18 GetISteamScreenshots                  forward   interface:2 int int str
+20 GetIPCCallCount                       forward   u32
+21 SetWarningMessageHook                 warning-hook void fnptr
+22 BShutdownIfAllPipesClosed             forward   bool
+23 GetISteamHTTP                         forward   interface:2 int int str
+25 GetISteamController                   forward   interface:2 int int str
+26 GetISteamUGC                          forward   interface:2 int int str
+27 GetISteamAppList                      forward   interface:2 int int str
+28 GetISteamMusic                        forward   interface:2 int int str
+29 GetISteamMusicRemote                  forward   interface:2 int int str
+30 GetISteamHTMLSurface                  forward   interface:2 int int str
+33 Set_SteamAPI_CCheckCallbackRegisteredInProcess callback-check void fnptr
+34 GetISteamInventory                    forward   interface:2 int int str
+35 GetISteamVideo                        forward   interface:2 int int str
+36 GetISteamParentalSettings             forward   interface:2 int int str
 
 # Deadlock's steam_api64.dll (SDK with SteamClient023): slots 0 to 36 from
 # its flat exports, 30 from its init code. 19, 28 and 29 have no flat
@@ -1041,3 +1078,343 @@ interface SteamNetworking006 22
 19 GetListenSocketInfo                   forward   bool int ptr ptr
 20 GetSocketConnectionType               forward   i32 int
 21 GetMaxPacketSize                      forward   i32 int
+
+# D1001: NieR Replicant ver.1.22474487139's steam_api64.dll asks
+# SteamClient017 for SteamUser019. Slots 0 to 28 from its flat exports, all
+# resolved; conversions as for SteamUser021, whose first 29 slots have the
+# same names in the same order. Slots 29 to 31 are a margin: the version's
+# own count is not known from a flat export, and a call there logs.
+interface SteamUser019 32
+0  GetHSteamUser                         forward   i32
+1  BLoggedOn                             forward   bool
+2  GetSteamID                            forward   sret-u64
+3  InitiateGameConnection                unbridged i32
+4  TerminateGameConnection               unbridged void
+5  TrackAppUsageEvent                    unbridged void
+6  GetUserDataFolder                     unbridged bool ptr int
+7  StartVoiceRecording                   unbridged void
+8  StopVoiceRecording                    unbridged void
+9  GetAvailableVoice                     unbridged i32
+10 GetVoice                              unbridged i32
+11 DecompressVoice                       unbridged i32
+12 GetVoiceOptimalSampleRate             unbridged u32
+13 GetAuthSessionTicket                  forward   u32 ptr int ptr
+14 BeginAuthSession                      unbridged i32
+15 EndAuthSession                        unbridged void
+16 CancelAuthTicket                      unbridged void
+17 UserHasLicenseForApp                  unbridged i32
+18 BIsBehindNAT                          unbridged bool
+19 AdvertiseGame                         unbridged void
+20 RequestEncryptedAppTicket             unbridged u64
+21 GetEncryptedAppTicket                 unbridged bool
+22 GetGameBadgeLevel                     unbridged i32
+23 GetPlayerSteamLevel                   unbridged i32
+24 RequestStoreAuthURL                   unbridged u64
+25 BIsPhoneVerified                      unbridged bool
+26 BIsTwoFactorEnabled                   unbridged bool
+27 BIsPhoneIdentifying                   unbridged bool
+28 BIsPhoneRequiringVerification         unbridged bool
+
+# D1001: the same DLL's SteamUtils009. Slots 0 to 29 from its flat
+# exports, except 14 (no flat export): RunFrame, where SteamUtils010 has
+# it, as slots 0 to 13 and 15 to 29 agree with SteamUtils010's. 13
+# (GetAPICallResult) stays anonymous as there. Conversions as for
+# SteamUtils010; 30 to 33 are a margin, as for SteamUser019.
+interface SteamUtils009 34
+0  GetSecondsSinceAppActive              unbridged u32
+1  GetSecondsSinceComputerActive         unbridged u32
+2  GetConnectedUniverse                  forward   i32
+3  GetServerRealTime                     unbridged u32
+4  GetIPCountry                          forward   u64
+5  GetImageSize                          unbridged bool
+6  GetImageRGBA                          unbridged bool
+7  GetCSERIPPort                         unbridged bool
+8  GetCurrentBatteryPower                unbridged u32
+9  GetAppID                              forward   u32
+10 SetOverlayNotificationPosition        unbridged void
+11 IsAPICallCompleted                    forward   bool int ptr
+12 GetAPICallFailureReason               forward   i32 int
+14 RunFrame                              forward   void
+15 GetIPCCallCount                       unbridged u32
+16 SetWarningMessageHook                 warning-hook void fnptr
+17 IsOverlayEnabled                      unbridged bool
+18 BOverlayNeedsPresent                  unbridged bool
+19 CheckFileSignature                    forward   u64 path
+20 ShowGamepadTextInput                  unbridged bool
+21 GetEnteredGamepadTextLength           unbridged u32
+22 GetEnteredGamepadTextInput            unbridged bool
+23 GetSteamUILanguage                    forward   u64
+24 IsSteamRunningInVR                    unbridged bool
+25 SetOverlayNotificationInset           unbridged void
+26 IsSteamInBigPictureMode               unbridged bool
+27 StartVRDashboard                      unbridged void
+28 IsVRHeadsetStreamingEnabled           unbridged bool
+29 SetVRHeadsetStreamingEnabled          unbridged void
+
+# D1001: NieR Replicant ver.1.22474487139's steam_api64.dll asks for
+# SteamFriends015. Slots 0 to 71 from its flat exports, all resolved; they
+# name the same methods in the same order as SteamFriends017's slots 0 to
+# 71, so the conversions are SteamFriends017's (D808).
+interface SteamFriends015 72
+0  GetPersonaName                        forward   u64
+1  SetPersonaName                        unbridged u64 str
+2  GetPersonaState                       forward   i32
+3  GetFriendCount                        forward   i32 int
+4  GetFriendByIndex                      forward   sret-u64 int int
+5  GetFriendRelationship                 forward   i32 int
+6  GetFriendPersonaState                 forward   i32 int
+7  GetFriendPersonaName                  forward   u64 int
+8  GetFriendGamePlayed                   forward   bool int ptr
+9  GetFriendPersonaNameHistory           forward   u64 int int
+10 GetFriendSteamLevel                   forward   i32 int
+11 GetPlayerNickname                     forward   u64 int
+12 GetFriendsGroupCount                  forward   i32
+13 GetFriendsGroupIDByIndex              forward   i32 int
+14 GetFriendsGroupName                   forward   u64 int
+15 GetFriendsGroupMembersCount           forward   i32 int
+16 GetFriendsGroupMembersList            forward   void int ptr int
+17 HasFriend                             forward   bool int int
+18 GetClanCount                          forward   i32
+19 GetClanByIndex                        forward   sret-u64 int
+20 GetClanName                           forward   u64 int
+21 GetClanTag                            forward   u64 int
+22 GetClanActivityCounts                 forward   bool int ptr ptr ptr
+23 DownloadClanActivityCounts            forward   u64 ptr int
+24 GetFriendCountFromSource              forward   i32 int
+25 GetFriendFromSourceByIndex            forward   sret-u64 int int
+26 IsUserInSource                        forward   bool int int
+27 SetInGameVoiceSpeaking                unbridged void int int
+28 ActivateGameOverlay                   unbridged void str
+29 ActivateGameOverlayToUser             unbridged void str int
+30 ActivateGameOverlayToWebPage          unbridged void str int
+31 ActivateGameOverlayToStore            unbridged void int int
+32 SetPlayedWith                         unbridged void int
+33 ActivateGameOverlayInviteDialog       unbridged void int
+34 GetSmallFriendAvatar                  forward   i32 int
+35 GetMediumFriendAvatar                 forward   i32 int
+36 GetLargeFriendAvatar                  forward   i32 int
+37 RequestUserInformation                forward   bool int int
+38 RequestClanOfficerList                forward   u64 int
+39 GetClanOwner                          forward   sret-u64 int
+40 GetClanOfficerCount                   forward   i32 int
+41 GetClanOfficerByIndex                 forward   sret-u64 int int
+42 GetUserRestrictions                   forward   u32
+43 SetRichPresence                       unbridged bool str str
+44 ClearRichPresence                     unbridged void
+45 GetFriendRichPresence                 forward   u64 int str
+46 GetFriendRichPresenceKeyCount         forward   i32 int
+47 GetFriendRichPresenceKeyByIndex       forward   u64 int int
+48 RequestFriendRichPresence             forward   void int
+49 InviteUserToGame                      unbridged bool int str
+50 GetCoplayFriendCount                  forward   i32
+51 GetCoplayFriend                       forward   sret-u64 int
+52 GetFriendCoplayTime                   forward   i32 int
+53 GetFriendCoplayGame                   forward   u32 int
+54 JoinClanChatRoom                      unbridged u64 int
+55 LeaveClanChatRoom                     unbridged bool int
+56 GetClanChatMemberCount                forward   i32 int
+57 GetChatMemberByIndex                  forward   sret-u64 int int
+58 SendClanChatMessage                   unbridged bool int str
+59 GetClanChatMessage                    unbridged i32 int int ptr int ptr ptr
+60 IsClanChatAdmin                       forward   bool int int
+61 IsClanChatWindowOpenInSteam           forward   bool int
+62 OpenClanChatWindowInSteam             unbridged bool int
+63 CloseClanChatWindowInSteam            unbridged bool int
+64 SetListenForFriendsMessages           unbridged bool int
+65 ReplyToFriendMessage                  unbridged bool int str
+66 GetFriendMessage                      unbridged i32 int int ptr int ptr
+67 GetFollowerCount                      forward   u64 int
+68 IsFollowing                           forward   u64 int
+69 EnumerateFollowingList                forward   u64 int
+70 IsClanPublic                          forward   bool int
+71 IsClanOfficialGameGroup               forward   bool int
+
+# D1001: NieR Replicant ver.1.22474487139's steam_api64.dll. Slots 0 to
+# 42 from its flat exports, all resolved. Its flat names mark each
+# overload's first slot with a 0 suffix (GetStat0 1, GetStat 2); the order
+# is that of VERSION012's slots 0 to 42, whose conversions and linux=
+# slots are taken (D790's overload rule: the same header order, the same
+# MSVC grouping; inferred, as an overload's argument types are not seen in
+# a flat wrapper).
+interface STEAMUSERSTATS_INTERFACE_VERSION011 43
+0  RequestCurrentStats                   forward   bool
+1  GetStatFloat                          forward   bool str ptr linux=2
+2  GetStatInt32                          forward   bool str ptr linux=1
+3  SetStatFloat                          unbridged bool str int linux=4
+4  SetStatInt32                          forward   bool str int linux=3
+5  UpdateAvgRateStat                     unbridged bool str int int
+6  GetAchievement                        forward   bool str ptr
+7  SetAchievement                        forward   bool str
+8  ClearAchievement                      unbridged bool str
+9  GetAchievementAndUnlockTime           forward   bool str ptr ptr
+10 StoreStats                            forward   bool
+11 GetAchievementIcon                    forward   i32 str
+12 GetAchievementDisplayAttribute        forward   u64 str str
+13 IndicateAchievementProgress           forward   bool str int int
+14 GetNumAchievements                    forward   u32
+15 GetAchievementName                    forward   u64 int
+16 RequestUserStats                      forward   u64 int
+17 GetUserStatFloat                      forward   bool int str ptr linux=18
+18 GetUserStatInt32                      forward   bool int str ptr linux=17
+19 GetUserAchievement                    forward   bool int str ptr
+20 GetUserAchievementAndUnlockTime       forward   bool int str ptr ptr
+21 ResetAllStats                         unbridged bool int
+22 FindOrCreateLeaderboard               unbridged u64 str int int
+23 FindLeaderboard                       forward   u64 str
+24 GetLeaderboardName                    forward   u64 int
+25 GetLeaderboardEntryCount              forward   i32 int
+26 GetLeaderboardSortMethod              forward   i32 int
+27 GetLeaderboardDisplayType             forward   i32 int
+28 DownloadLeaderboardEntries            forward   u64 int int int int
+29 DownloadLeaderboardEntriesForUsers    forward   u64 int ptr int
+30 GetDownloadedLeaderboardEntry         unbridged bool int int ptr ptr int
+31 UploadLeaderboardScore                unbridged u64 int int int ptr int
+32 AttachLeaderboardUGC                  unbridged u64 int int
+33 GetNumberOfCurrentPlayers             forward   u64
+34 RequestGlobalAchievementPercentages   forward   u64
+35 GetMostAchievedAchievementInfo        forward   i32 ptr int ptr ptr
+36 GetNextMostAchievedAchievementInfo    forward   i32 int ptr int ptr ptr
+37 GetAchievementAchievedPercent         forward   bool str ptr
+38 RequestGlobalStats                    forward   u64 int
+39 GetGlobalStatDouble                   forward   bool str ptr linux=40
+40 GetGlobalStatInt64                    forward   bool str ptr linux=39
+41 GetGlobalStatHistoryDouble            forward   i32 str ptr int linux=42
+42 GetGlobalStatHistoryInt64             forward   i32 str ptr int linux=41
+
+# D1001: the same DLL. Slots 0 to 54 from its flat exports, all
+# resolved; they name VERSION016's slots 0 to 54 in the same order, whose
+# conversions are taken (D915).
+interface STEAMREMOTESTORAGE_INTERFACE_VERSION014 55
+0  FileWrite                             forward   bool str ptr int
+1  FileRead                              forward   i32 str ptr int
+2  FileWriteAsync                        forward   u64 str ptr int
+3  FileReadAsync                         forward   u64 str int int
+4  FileReadAsyncComplete                 forward   bool int ptr int
+5  FileForget                            forward   bool str
+6  FileDelete                            forward   bool str
+7  FileShare                             forward   u64 str
+8  SetSyncPlatforms                      forward   bool str int
+9  FileWriteStreamOpen                   forward   u64 str
+10 FileWriteStreamWriteChunk             forward   bool int ptr int
+11 FileWriteStreamClose                  forward   bool int
+12 FileWriteStreamCancel                 forward   bool int
+13 FileExists                            forward   bool str
+14 FilePersisted                         forward   bool str
+15 GetFileSize                           forward   i32 str
+16 GetFileTimestamp                      forward   u64 str
+17 GetSyncPlatforms                      forward   u32 str
+18 GetFileCount                          forward   i32
+19 GetFileNameAndSize                    forward   u64 int ptr
+20 GetQuota                              forward   bool ptr ptr
+21 IsCloudEnabledForAccount              forward   bool
+22 IsCloudEnabledForApp                  forward   bool
+23 SetCloudEnabledForApp                 forward   void bool
+24 UGCDownload                           forward   u64 int int
+25 GetUGCDownloadProgress                forward   bool int ptr ptr
+26 GetUGCDetails                         forward   bool int ptr ptr ptr ptr
+27 UGCRead                               forward   i32 int ptr int int int
+28 GetCachedUGCCount                     forward   i32
+29 GetCachedUGCHandle                    forward   u64 int
+30 PublishWorkshopFile                   forward   u64 str str int str str int ptr int
+31 CreatePublishedFileUpdateRequest      forward   u64 int
+32 UpdatePublishedFileFile               forward   bool int str
+33 UpdatePublishedFilePreviewFile        forward   bool int str
+34 UpdatePublishedFileTitle              forward   bool int str
+35 UpdatePublishedFileDescription        forward   bool int str
+36 UpdatePublishedFileVisibility         forward   bool int int
+37 UpdatePublishedFileTags               forward   bool int ptr
+38 CommitPublishedFileUpdate             forward   u64 int
+39 GetPublishedFileDetails               forward   u64 int int
+40 DeletePublishedFile                   forward   u64 int
+41 EnumerateUserPublishedFiles           forward   u64 int
+42 SubscribePublishedFile                forward   u64 int
+43 EnumerateUserSubscribedFiles          forward   u64 int
+44 UnsubscribePublishedFile              forward   u64 int
+45 UpdatePublishedFileSetChangeDescription forward bool int str
+46 GetPublishedItemVoteDetails           forward   u64 int
+47 UpdateUserPublishedItemVote           forward   u64 int bool
+48 GetUserPublishedItemVoteDetails       forward   u64 int
+49 EnumerateUserSharedWorkshopFiles      forward   u64 int int ptr ptr
+50 PublishVideo                          forward   u64 int str str str int str str int ptr
+51 SetUserPublishedFileAction            forward   u64 int int
+52 EnumeratePublishedFilesByUserAction   forward   u64 int int
+53 EnumeratePublishedWorkshopFiles       forward   u64 int int int int ptr ptr
+54 UGCDownloadToLocation                 unbridged u64 int str int
+
+# D1001: the same DLL. Slots 0 to 21 from its flat exports, the same names
+# in the same order as SteamNetworking006, whose conversions are taken.
+interface SteamNetworking005 22
+0  SendP2PPacket                         forward   bool int ptr int int int
+1  IsP2PPacketAvailable                  forward   bool ptr int
+2  ReadP2PPacket                         forward   bool ptr int ptr ptr int
+3  AcceptP2PSessionWithUser              forward   bool int
+4  CloseP2PSessionWithUser               forward   bool int
+5  CloseP2PChannelWithUser               forward   bool int int
+6  GetP2PSessionState                    forward   bool int ptr
+7  AllowP2PPacketRelay                   forward   bool bool
+8  CreateListenSocket                    forward   u32 int mem-20 u16 bool
+9  CreateP2PConnectionSocket             forward   u32 int int int bool
+10 CreateConnectionSocket                forward   u32 mem-20 u16 int
+11 DestroySocket                         forward   bool int bool
+12 DestroyListenSocket                   forward   bool int bool
+13 SendDataOnSocket                      forward   bool int ptr int bool
+14 IsDataAvailableOnSocket               forward   bool int ptr
+15 RetrieveDataFromSocket                forward   bool int ptr int ptr
+16 IsDataAvailable                       forward   bool int ptr ptr
+17 RetrieveData                          forward   bool int ptr int ptr ptr
+18 GetSocketInfo                         forward   bool int ptr ptr ptr ptr
+19 GetListenSocketInfo                   forward   bool int ptr ptr
+20 GetSocketConnectionType               forward   i32 int
+21 GetMaxPacketSize                      forward   i32 int
+
+# D1001: the same DLL. Slots 0 to 30 from its flat exports, all resolved;
+# SteamController008 orders them differently, so a slot takes
+# SteamController008's conversion for the same name (no overloads, no
+# linux= slot). The names SteamController008 lacks (ShowDigitalActionOrigins,
+# ShowAnalogActionOrigins) stay anonymous.
+interface SteamController006 31
+0  Init                                  forward   bool
+1  Shutdown                              forward   bool
+2  RunFrame                              forward   void
+3  GetConnectedControllers               forward   i32 ptr
+4  ShowBindingPanel                      unbridged bool int
+5  GetActionSetHandle                    forward   u64 str
+6  ActivateActionSet                     forward   void int int
+7  GetCurrentActionSet                   forward   u64 int
+8  ActivateActionSetLayer                forward   void int int
+9  DeactivateActionSetLayer              forward   void int int
+10 DeactivateAllActionSetLayers          forward   void int
+11 GetActiveActionSetLayers              forward   i32 int ptr
+12 GetDigitalActionHandle                forward   u64 str
+13 GetDigitalActionData                  forward   sret-2 int int
+14 GetDigitalActionOrigins               forward   i32 int int int ptr
+15 GetAnalogActionHandle                 forward   u64 str
+16 GetAnalogActionData                   forward   sret-16 int int
+17 GetAnalogActionOrigins                forward   i32 int int int ptr
+18 StopAnalogActionMomentum              forward   void int int
+19 TriggerHapticPulse                    forward   void int int int
+20 TriggerRepeatedHapticPulse            forward   void int int int int int int
+21 TriggerVibration                      forward   void int int int
+22 SetLEDColor                           forward   void int int int int int
+23 GetGamepadIndexForController          forward   i32 int
+24 GetControllerForGamepadIndex          forward   u64 int
+25 GetMotionData                         forward   sret-40 int
+28 GetStringForActionOrigin              forward   u64 int
+29 GetGlyphForActionOrigin               unbridged u64 int
+30 GetInputTypeForHandle                 forward   i32 int
+
+# D1001: the other versions NieR Replicant ver.1.22474487139 asks for at
+# init, which no description here covers yet. Each count is the number of
+# its DLL's flat exports for the interface (all resolved, slots 0 to n-1);
+# the slots stay anonymous: the game gets an object, and a call logs "not
+# bridged" and returns 0, as SteamClient017's did before (D787).
+interface STEAMSCREENSHOTS_INTERFACE_VERSION003 9
+interface STEAMHTTP_INTERFACE_VERSION002 25
+interface STEAMUGC_INTERFACE_VERSION010 74
+interface STEAMAPPLIST_INTERFACE_VERSION001 5
+interface STEAMMUSIC_INTERFACE_VERSION001 9
+interface STEAMMUSICREMOTE_INTERFACE_VERSION001 32
+interface STEAMHTMLSURFACE_INTERFACE_VERSION_004 36
+interface STEAMINVENTORY_INTERFACE_V002 37
+interface STEAMVIDEO_INTERFACE_V002 4
+interface STEAMPARENTALSETTINGS_INTERFACE_VERSION001 6

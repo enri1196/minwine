@@ -202,7 +202,9 @@ const FREE: Obj = Obj { vtable: AtomicU64::new(0), handle: AtomicU64::new(0) };
 static OBJECTS: [Obj; POOL] = [FREE; POOL];
 
 /// The vtables, one after another, in interface order.
-const WORDS: usize = 1024;
+/// Every interface's slots must fit (D1001: 1292 with NieR Replicant's
+/// set); steam-abi's tests check the table against this number.
+const WORDS: usize = 2048;
 #[allow(clippy::declare_interior_mutable_const)]
 const ZERO: AtomicU64 = AtomicU64::new(0);
 static VTABLES: [AtomicU64; WORDS] = [ZERO; WORDS];
