@@ -1,0 +1,14 @@
+# M11, D1002 and D1006, self-checking (tests/guest-progs/m11_mfplat.c):
+# runs m11_mfplat_probe.exe and compares its first 394 lines with native
+# run 50537807182 of m11_mfplat_probe on Windows 26100
+# (docs/m11-evidence/mfplat/run-50537807182/; run 50536350875 beside it):
+# MFStartup's versions, MFllMulDiv, MFGetStrideForBitmapInfoHeader,
+# MFInvokeCallback and IsCompressedFormat. The probe's later sections have
+# no native reference (Windows ends it at IsCompressedFormat(NULL)). No
+# golden: Wine is not the reference here.
+exe = m11_mfplat.exe
+files = m11_mfplat_probe.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = no-display

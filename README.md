@@ -149,9 +149,8 @@ minwine's own `tbs.dll` gives programs the host's TPM 2.0 through
 `/dev/tpmrm0` when this user may open it, and otherwise answers as a PC
 without a TPM, which is the normal case; `minwine doctor` reports which
 (D955). Its own `ntdsapi.dll` composes service principal names (D956).
-Media Foundation's platform objects exist (`mfplat.dll`, D1002), so NieR
-Replicant survives its attract movie, which stays black until decoding
-lands (D945).
+Media Foundation's source reader decodes through a pinned FFmpeg on the
+host (D1004, D1005), so NieR Replicant's attract movie plays.
 With both, God of War Ragnarök's PS PC SDK runtime loads.
 crypt32's DPAPI (`CryptProtectData`, `CryptUnprotectData`,
 `CryptProtectMemory`) writes and reads blobs in Windows' layout, under a

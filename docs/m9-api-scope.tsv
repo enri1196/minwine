@@ -12477,7 +12477,7 @@ mfplat.dll	MFCopyImage	later	M11	implemented	POST	post-M9	media-foundation-m11-p
 mfplat.dll	MFCreate2DMediaBuffer	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFCreate2DMediaBufferOn1DMediaBuffer	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFCreateAMMediaTypeFromMFMediaType	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
-mfplat.dll	MFCreateAlignedMemoryBuffer	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
+mfplat.dll	MFCreateAlignedMemoryBuffer	later	later	partial	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFCreateAlignedSharedMemoryBuffer	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFCreateAsyncResult	later	M11	partial	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFCreateAttributes	later	M11	partial	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
@@ -12488,7 +12488,7 @@ mfplat.dll	MFCreateContentDecryptorContext	later	later	missing	POST	post-M9	medi
 mfplat.dll	MFCreateContentProtectionDevice	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFCreateD3D12SynchronizationObject	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFCreateDXGIDeviceManager	later	M11	partial	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
-mfplat.dll	MFCreateDXGISurfaceBuffer	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
+mfplat.dll	MFCreateDXGISurfaceBuffer	later	later	partial	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFCreateDXSurfaceBuffer	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFCreateEMEStoreObject	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFCreateEventQueue	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
@@ -12512,7 +12512,7 @@ mfplat.dll	MFCreateMediaExtensionInprocActivate	later	later	missing	POST	post-M9
 mfplat.dll	MFCreateMediaType	later	M11	partial	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFCreateMediaTypeFromProperties	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFCreateMediaTypeFromRepresentation	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
-mfplat.dll	MFCreateMemoryBuffer	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
+mfplat.dll	MFCreateMemoryBuffer	later	later	partial	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFCreateMemoryBufferFromRawBuffer	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFCreateMemoryStream	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFCreateMuxStreamAttributes	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
@@ -12525,7 +12525,7 @@ mfplat.dll	MFCreatePresentationDescriptor	later	later	missing	POST	post-M9	media
 mfplat.dll	MFCreatePropertiesFromMediaType	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFCreateReusableByteStream	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFCreateReusableByteStreamWithSharedLock	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
-mfplat.dll	MFCreateSample	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
+mfplat.dll	MFCreateSample	later	later	partial	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFCreateSecureBufferAllocator	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFCreateSharedMemoryMediaBufferFromMediaType	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFCreateSocket	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
@@ -12611,7 +12611,7 @@ mfplat.dll	MFInitMediaTypeFromWaveFormatEx	later	later	missing	POST	post-M9	medi
 mfplat.dll	MFInitVideoFormat	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFInitVideoFormat_RGB	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFInvalidateMFTEnumCache	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
-mfplat.dll	MFInvokeCallback	later	M11	partial	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
+mfplat.dll	MFInvokeCallback	later	M11	tested	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFIsBottomUpFormat	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFIsContentProtectionDeviceSupported	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFIsFeatureEnabled	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
@@ -12647,7 +12647,7 @@ mfplat.dll	MFSerializePresentationDescriptor	later	later	missing	POST	post-M9	me
 mfplat.dll	MFSetMinimumMemoryAlignment	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFSetSockaddrAny	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFSetWindowForContentProtection	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
-mfplat.dll	MFShutdown	later	M11	partial	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
+mfplat.dll	MFShutdown	later	M11	tested	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFSplitSample	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFStartup	later	M11	tested	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfplat.dll	MFStreamDescriptorProtectMediaType	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
@@ -12679,7 +12679,7 @@ mfplat.dll	PropVariantToStream	later	later	missing	POST	post-M9	media-foundation
 mfplat.dll	ValidateWaveFormat	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfplat-m11
 mfreadwrite.dll	MFCreateSinkWriterFromMediaSink	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfreadwrite-m11
 mfreadwrite.dll	MFCreateSinkWriterFromURL	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfreadwrite-m11
-mfreadwrite.dll	MFCreateSourceReaderFromByteStream	later	M11	stub	POST	post-M9	media-foundation-m11-post-m9	mfreadwrite-m11
+mfreadwrite.dll	MFCreateSourceReaderFromByteStream	later	M11	partial	POST	post-M9	media-foundation-m11-post-m9	mfreadwrite-m11
 mfreadwrite.dll	MFCreateSourceReaderFromMediaSource	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfreadwrite-m11
 mfreadwrite.dll	MFCreateSourceReaderFromURL	later	later	missing	POST	post-M9	media-foundation-m11-post-m9	mfreadwrite-m11
 minwine-private	audio-service-bridge	private	n/a	partial	T31	M9-private-new	private-bridge	m9-private-bridges

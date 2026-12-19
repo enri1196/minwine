@@ -3,10 +3,10 @@
 //! MFInvokeCallback.
 //!
 //! MFInvokeCallback runs the callback's Invoke on a new thread rather than
-//! on a Media Foundation work queue, and sets `hEvent` after it when one is
-//! set (inferred from the SDK's description; not observed).
+//! on a Media Foundation work queue (a thread other than the caller's, as
+//! native runs show, D1006); it fails with MF_E_SHUTDOWN before MFStartup.
 
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use mfcore::hr;
 use mfcore::ids::{IID_IMFASYNCRESULT, IID_IUNKNOWN};
@@ -19,16 +19,19 @@ use crate::ptr::GuestPtr;
 use guest_common::field;
 
 /// The SDK's `MFASYNCRESULT`: the vtable, an `OVERLAPPED`, `pCallback`,
-/// `hEvent`; then ours. A zeroed process-heap block whose address the
-/// program holds; reached only through `GuestPtr` projections.
+/// `hrStatusResult`, `dwBytesTransferred`, `hEvent`; then ours. A zeroed
+/// process-heap block whose address the program holds; reached only
+/// through `GuestPtr` projections.
 #[repr(C)]
 pub struct Res {
     pub vtbl: u64,
     pub overlapped: [u64; 4],
     pub callback: u64,
+    pub status: u32,
+    pub bytes: u32,
     pub event: u64,
     pub refs: u32,
-    pub status: u32,
+    pub _pad: u32,
     pub object: u64,
     pub state: u64,
 }
@@ -38,6 +41,11 @@ fn at(o: u64) -> GuestPtr<Res> {
 }
 
 static VTBL: AtomicU64 = AtomicU64::new(0);
+
+/// MFStartup calls not yet matched by MFShutdown (D1006).
+pub static STARTED: AtomicU32 = AtomicU32::new(0);
+
+const MF_E_SHUTDOWN: u32 = 0xC00D_3E85;
 
 pub fn init() -> bool {
     let v = com::vtable(&[
@@ -134,6 +142,10 @@ extern "system" fn get_state_no_add_ref(this: u64) -> u64 {
 
 /// `HRESULT MFInvokeCallback(IMFAsyncResult *pAsyncResult)`.
 pub fn invoke(result: u64) -> u32 {
+    // Before MFStartup, even for NULL (D1006, native run 50536350875).
+    if STARTED.load(Ordering::Acquire) == 0 {
+        return MF_E_SHUTDOWN;
+    }
     if result == 0 {
         return hr::E_POINTER;
     }
@@ -147,18 +159,15 @@ pub fn invoke(result: u64) -> u32 {
     hr::S_OK
 }
 
-/// The thread MFInvokeCallback starts: IMFAsyncCallback::Invoke, then
-/// `hEvent`. Only our own results carry the MFASYNCRESULT fields we read.
+/// The thread MFInvokeCallback starts: IMFAsyncCallback::Invoke. `hEvent`
+/// is not set (D1006: native runs 50536350875 and 50537807182 see it
+/// unsignalled after Invoke). Only our own results carry the MFASYNCRESULT fields we read.
 extern "system" fn worker(result: u64) -> u32 {
     let ours = ptr::read_u64(result) == VTBL.load(Ordering::Acquire);
     if ours {
         let cb = field!(at(result), Res.callback).read();
         if cb != 0 {
             ptr::call2(com::method(cb, 4), cb, result);
-        }
-        let ev = field!(at(result), Res.event).read();
-        if ev != 0 {
-            k::SetEvent(ev);
         }
     } else {
         com::once(8, &[b"mfplat: MFInvokeCallback on a result that is not mfplat's; nothing to call (D1002)"]);

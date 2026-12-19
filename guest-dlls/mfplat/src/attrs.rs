@@ -6,7 +6,9 @@
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use mfcore::ids::{
-    IID_IMFATTRIBUTES, IID_IMFMEDIATYPE, IID_IUNKNOWN, MF_MT_ALL_SAMPLES_INDEPENDENT, MF_MT_COMPRESSED,
+    IID_IMFAUDIOMEDIATYPE, MF_MT_AUDIO_AVG_BYTES_PER_SECOND, MF_MT_AUDIO_BITS_PER_SAMPLE, MF_MT_AUDIO_BLOCK_ALIGNMENT,
+    MF_MT_AUDIO_CHANNEL_MASK, MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND, MFMEDIATYPE_AUDIO,
+    IID_IMFATTRIBUTES, IID_IMFMEDIATYPE, IID_IUNKNOWN, MF_MT_ALL_SAMPLES_INDEPENDENT,
     MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_MT_USER_DATA,
 };
 use mfcore::{Guid, equal, hr, match_type};
@@ -38,8 +40,8 @@ fn at(o: u64) -> GuestPtr<Obj> {
 static ATTRS_VTBL: AtomicU64 = AtomicU64::new(0);
 static TYPE_VTBL: AtomicU64 = AtomicU64::new(0);
 
-/// IMFAttributes' 33 methods after IUnknown's.
-fn attribute_methods() -> [u64; 33] {
+/// IMFAttributes' 33 methods after IUnknown's (IUnknown's first).
+pub(crate) fn attribute_methods() -> [u64; 33] {
     [
         f!(query_interface),
         f!(add_ref),
@@ -79,7 +81,7 @@ fn attribute_methods() -> [u64; 33] {
 
 pub fn init() -> bool {
     let a = attribute_methods();
-    let mut t = [0u64; 38];
+    let mut t = [0u64; 39];
     t[..33].copy_from_slice(&a);
     t[33..].copy_from_slice(&[
         f!(get_major_type),
@@ -87,6 +89,7 @@ pub fn init() -> bool {
         f!(is_equal),
         f!(get_representation),
         f!(free_representation),
+        f!(get_audio_format),
     ]);
     ATTRS_VTBL.store(com::vtable(&a), Ordering::Release);
     TYPE_VTBL.store(com::vtable(&t), Ordering::Release);
@@ -95,17 +98,87 @@ pub fn init() -> bool {
 
 /// A new object, one reference; 0 without memory.
 fn create(media_type: bool) -> u64 {
+    let v = if media_type { &TYPE_VTBL } else { &ATTRS_VTBL };
+    let extra = if media_type { WAVE_FORMAT_BYTES } else { 0 };
+    create_sized(v.load(Ordering::Acquire), size_of::<Obj>() as u64 + extra)
+}
+
+/// A media type's room after its [`Obj`] for the WAVEFORMATEXTENSIBLE
+/// that `IMFAudioMediaType::GetAudioFormat` hands out (D1006).
+const WAVE_FORMAT_BYTES: u64 = 40;
+
+/// `const WAVEFORMATEX *IMFAudioMediaType::GetAudioFormat()`: the type's
+/// audio attributes as a WAVEFORMATEX (PCM, IEEE float or extensible),
+/// kept in the type until the next call; NULL for a type that is not audio.
+extern "system" fn get_audio_format(this: u64) -> u64 {
+    let get_guid_m = com::method(this, 10);
+    let get_u32_m = com::method(this, 7);
+    let guid_attr = |key: Guid| {
+        let (mut k_, mut v) = (key, [0u8; 16]);
+        (ptr::call3(get_guid_m, this, ptr::addr_of(&mut k_), ptr::addr_of(&mut v)) as u32 == hr::S_OK).then_some(v)
+    };
+    let u32_attr = |key: Guid| {
+        let (mut k_, mut v) = (key, 0u32);
+        (ptr::call3(get_u32_m, this, ptr::addr_of(&mut k_), ptr::addr_of(&mut v)) as u32 == hr::S_OK).then_some(v)
+    };
+    if guid_attr(MF_MT_MAJOR_TYPE) != Some(MFMEDIATYPE_AUDIO) {
+        return 0;
+    }
+    let sub = guid_attr(MF_MT_SUBTYPE).unwrap_or([0; 16]);
+    let tag = u16::from_le_bytes([sub[0], sub[1]]);
+    let channels = u32_attr(MF_MT_AUDIO_NUM_CHANNELS).unwrap_or(0);
+    let rate = u32_attr(MF_MT_AUDIO_SAMPLES_PER_SECOND).unwrap_or(0);
+    let bits = u32_attr(MF_MT_AUDIO_BITS_PER_SAMPLE).unwrap_or(0);
+    let align = u32_attr(MF_MT_AUDIO_BLOCK_ALIGNMENT).unwrap_or(channels * bits / 8);
+    let avg = u32_attr(MF_MT_AUDIO_AVG_BYTES_PER_SECOND).unwrap_or(align * rate);
+    let w = this + size_of::<Obj>() as u64;
+    let extensible = channels > 2;
+    let f = GuestPtr::<WaveFormat>::new(w);
+    ptr::write_bytes(GuestPtr::new(w), &[0u8; WAVE_FORMAT_BYTES as usize]);
+    field!(f, WaveFormat.tag).write(if extensible { 0xFFFE } else { tag });
+    field!(f, WaveFormat.channels).write(channels as u16);
+    field!(f, WaveFormat.rate).write(rate);
+    field!(f, WaveFormat.avg).write(avg);
+    field!(f, WaveFormat.align).write(align as u16);
+    field!(f, WaveFormat.bits).write(bits as u16);
+    if extensible {
+        field!(f, WaveFormat.extra).write(22);
+        field!(f, WaveFormat.valid_bits).write(bits as u16);
+        field!(f, WaveFormat.mask).write(u32_attr(MF_MT_AUDIO_CHANNEL_MASK).unwrap_or(0));
+        ptr::write_bytes(field!(f, WaveFormat.sub).cast(), &sub);
+    }
+    w
+}
+
+/// `WAVEFORMATEXTENSIBLE` (a `WAVEFORMATEX` when `extra` is 0).
+#[repr(C, packed(2))]
+pub struct WaveFormat {
+    pub tag: u16,
+    pub channels: u16,
+    pub rate: u32,
+    pub avg: u32,
+    pub align: u16,
+    pub bits: u16,
+    pub extra: u16,
+    pub valid_bits: u16,
+    pub mask: u32,
+    pub sub: [u8; 16],
+}
+
+/// A new object of `size` bytes (at least an [`Obj`], whose fields come
+/// first; the rest zeroed) with vtable `vtbl` and one reference; 0
+/// without memory. A sample is one ([`crate::sample`]).
+pub(crate) fn create_sized(vtbl: u64, size: u64) -> u64 {
     let store = ptr::store_new();
     if store == 0 {
         return 0;
     }
-    let Some(o) = HeapBlock::new_zeroed(size_of::<Obj>() as u64) else {
+    let Some(o) = HeapBlock::new_zeroed(size.max(size_of::<Obj>() as u64)) else {
         ptr::store_free(store);
         return 0;
     };
     let o = o.into_raw();
-    let v = if media_type { &TYPE_VTBL } else { &ATTRS_VTBL };
-    ptr::write_u64(o, v.load(Ordering::Acquire));
+    ptr::write_u64(o, vtbl);
     field!(at(o), Obj.refs).write(1);
     field!(at(o), Obj.store).write(store);
     com::cs_init(field!(at(o), Obj.cs).addr());
@@ -147,26 +220,31 @@ fn is_type(this: u64) -> bool {
 
 extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
     if is_type(this) {
-        com::qi(this, iid, out, &[IID_IUNKNOWN, IID_IMFATTRIBUTES, IID_IMFMEDIATYPE], add_ref)
+        com::qi(this, iid, out, &[IID_IUNKNOWN, IID_IMFATTRIBUTES, IID_IMFMEDIATYPE, IID_IMFAUDIOMEDIATYPE], add_ref)
     } else {
         com::qi(this, iid, out, &[IID_IUNKNOWN, IID_IMFATTRIBUTES], add_ref)
     }
 }
 
-extern "system" fn add_ref(this: u64) -> u32 {
+pub(crate) extern "system" fn add_ref(this: u64) -> u32 {
     ptr::fetch_add_u32(field!(at(this), Obj.refs).addr(), 1).wrapping_add(1)
 }
 
 extern "system" fn release(this: u64) -> u32 {
     let n = ptr::fetch_add_u32(field!(at(this), Obj.refs).addr(), u32::MAX).wrapping_sub(1);
     if n == 0 {
-        let store = field!(at(this), Obj.store).read();
-        ptr::with_store(store, |s| s.clear(com::release));
-        ptr::store_free(store);
-        com::cs_delete(field!(at(this), Obj.cs).addr());
-        drop(HeapBlock::from_raw(this));
+        destroy(this);
     }
     n
+}
+
+/// Free an object [`create_sized`] made: its items, its lock, its block.
+pub(crate) fn destroy(this: u64) {
+    let store = field!(at(this), Obj.store).read();
+    ptr::with_store(store, |s| s.clear(com::release));
+    ptr::store_free(store);
+    com::cs_delete(field!(at(this), Obj.cs).addr());
+    drop(HeapBlock::from_raw(this));
 }
 
 // ------------------------------------------------------------ getters
@@ -606,16 +684,14 @@ extern "system" fn get_major_type(this: u64, out: u64) -> u32 {
     get_guid(this, ptr::addr_of(&mut key), out)
 }
 
-/// Compressed unless MF_MT_COMPRESSED says otherwise or, without it, every
-/// sample is independent (inferred from the SDK's attribute descriptions).
+/// Compressed unless MF_MT_ALL_SAMPLES_INDEPENDENT is set nonzero;
+/// MF_MT_COMPRESSED plays no part (D1006, native run 50537807182). A NULL
+/// `out` ends the process on Windows; here it is E_POINTER.
 extern "system" fn is_compressed(this: u64, out: u64) -> u32 {
     if out == 0 {
         return hr::E_POINTER;
     }
-    let c = with(this, |s| match s.get(&MF_MT_COMPRESSED) {
-        Some(Owned::U32(v)) => *v != 0,
-        _ => !matches!(s.get(&MF_MT_ALL_SAMPLES_INDEPENDENT), Some(Owned::U32(v)) if *v != 0),
-    });
+    let c = with(this, |s| !matches!(s.get(&MF_MT_ALL_SAMPLES_INDEPENDENT), Some(Owned::U32(v)) if *v != 0));
     ptr::write_u32(out, u32::from(c));
     hr::S_OK
 }

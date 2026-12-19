@@ -1555,10 +1555,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - ntdsapi.dll's SPN functions (M11, D956): `DsMakeSpnA` as Windows answered
   the recorded cases, `DsGetSpnA` on instance names or the computer's
   NetBIOS or DNS name, `DsFreeSpnArrayA`.
-- mfplat.dll and mfreadwrite.dll (M11, D1002): MFStartup, attribute stores,
-  media types, the DXGI device manager, async results and MFInvokeCallback,
-  MFllMulDiv, strides and MFCopyImage; MFCreateSourceReaderFromByteStream
-  refuses (MF_E_UNSUPPORTED_BYTESTREAM_TYPE) until decoding exists (D945).
+- mfplat.dll and mfreadwrite.dll (M11, D1002, D1005, D1006): MFStartup,
+  attribute stores, media types (with IMFAudioMediaType), the DXGI device
+  manager, async results and MFInvokeCallback, MFllMulDiv, strides,
+  MFCopyImage, samples, memory and DXGI surface buffers, their rules from
+  native runs (D1006); MFCreateSourceReaderFromByteStream reads ASF and MP4
+  (WMV2, WMA v2, H.264, AAC) through the host's pinned FFmpeg 9.1 (D1004),
+  to uncompressed video or PCM, or to Direct3D 11 textures with a D3D
+  manager. NieR Replicant's attract movie plays.
 - `LoadLibraryExW` with `LOAD_WITH_ALTERED_SEARCH_PATH` (M11, D957): for a
   path, the DLL's static imports are searched in its own directory, in the
   application directory's place, then in System32. God of War Ragnarök's PS

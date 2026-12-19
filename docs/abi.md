@@ -475,6 +475,21 @@ by a `u32` id. The runtime knows no extension by name.
   - No client library: `STATUS_DLL_NOT_FOUND`.
   - An object the host never returned: `STATUS_INVALID_HANDLE`.
   - A slot the table does not convert: `STATUS_NOT_IMPLEMENTED`.
+- **The media extension** (id 2, `crates/media`, in every process; D1005)
+  takes a 64-byte block of 8 `u64` slots; slot 7 is the address of a
+  10-slot reply. Its operations are `mfcore::bridge::op`'s: `CREATE`
+  (slot 0 the stream's length; result a session handle), `PROBE`, `INFO`
+  (slot 1 a stream index), `READ` (slots 1 to 4: stream, output format,
+  buffer, capacity), `SEEK` (slot 1 a time in 100 ns), `FEED` (slots 1 to 4:
+  the bytes asked for, their count, and the pending `READ`'s buffer and
+  capacity) and `CLOSE`, each with the session in slot 0. The result is
+  `DONE` (0), `NEED` (1: the reply holds an offset and a length the guest
+  must `FEED`), `FAILED` (2) or `SMALL` (3: the reply holds the size
+  needed). The reply's other slots are per operation (`mfcore::bridge`).
+  - A bad session: `STATUS_INVALID_HANDLE`.
+  - A block of another size or a `FEED` above 16 MiB:
+    `STATUS_INVALID_PARAMETER`.
+  - More than 64 sessions: `STATUS_INSUFFICIENT_RESOURCES`.
 - **Export redirects.** `RunConfig.host` also carries the loader's export
   redirects, each a module's DOS path and a target's. A DLL loaded from a
   module path is mapped without running it, and each export jumps to the

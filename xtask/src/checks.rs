@@ -829,7 +829,7 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 75] = [
     ("tbs.dll", 0x3ff8_4700_0000, &["ntdll.dll"]),
     ("ntdsapi.dll", 0x3ff8_4800_0000, &["ntdll.dll", "kernelbase.dll"]),
     ("mfplat.dll", 0x3ff8_4900_0000, &["ntdll.dll", "kernelbase.dll", "combase.dll"]),
-    ("mfreadwrite.dll", 0x3ff8_4a00_0000, &[]),
+    ("mfreadwrite.dll", 0x3ff8_4a00_0000, &["ntdll.dll", "kernelbase.dll", "mfplat.dll"]),
 ];
 
 /// After `guest-dlls` is built: each DLL imports only from the DLLs

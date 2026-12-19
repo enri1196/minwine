@@ -77,8 +77,8 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | imm32.dll | 137 | 19 | 8 | 14 | 0 | 96 | 0 | 13.9% |
 | iphlpapi.dll | 348 | 2 | 0 | 8 | 1 | 337 | 0 | 0.6% |
 | mf.dll | 91 | 0 | 0 | 0 | 0 | 91 | 0 | 0.0% |
-| mfplat.dll | 241 | 3 | 1 | 6 | 0 | 231 | 0 | 1.2% |
-| mfreadwrite.dll | 5 | 0 | 0 | 0 | 1 | 4 | 0 | 0.0% |
+| mfplat.dll | 241 | 5 | 1 | 8 | 0 | 227 | 0 | 2.1% |
+| mfreadwrite.dll | 5 | 0 | 0 | 1 | 0 | 4 | 0 | 0.0% |
 | mmdevapi.dll | 33 | 1 | 0 | 2 | 0 | 30 | 0 | 3.0% |
 | msi.dll | 290 | 0 | 6 | 55 | 0 | 229 | 0 | 0.0% |
 | msimg32.dll | 5 | 0 | 0 | 3 | 0 | 2 | 0 | 0.0% |
@@ -122,7 +122,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | xinput1_3.dll | 7 | 0 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 14515 | 567 | 145 | 1363 | 20 | 12420 | 559 | 3.9% |
+| **total** | 14515 | 569 | 145 | 1366 | 19 | 12416 | 559 | 3.9% |
 
 ### Later tier by target milestone
 
@@ -131,8 +131,8 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
 | M9 | 1337 | 322 | 110 | 905 | 0 | 0 |
 | M10 | 104 | 36 | 1 | 52 | 15 | 0 |
-| M11 | 317 | 65 | 4 | 238 | 5 | 5 |
-| later | 12027 | 30 | 23 | 124 | 0 | 11850 |
+| M11 | 317 | 67 | 4 | 237 | 4 | 5 |
+| later | 12027 | 30 | 23 | 128 | 0 | 11846 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
 | unplanned | 559 | 0 | 0 | 0 | 0 | 559 |
 

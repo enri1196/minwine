@@ -4,10 +4,14 @@
 LIBRARY mfplat.dll
 EXPORTS
 MFCopyImage
+MFCreateAlignedMemoryBuffer
+MFCreateDXGISurfaceBuffer
 MFCreateAsyncResult
 MFCreateAttributes
 MFCreateDXGIDeviceManager
 MFCreateMediaType
+MFCreateMemoryBuffer
+MFCreateSample
 MFGetStrideForBitmapInfoHeader
 MFInvokeCallback
 MFShutdown

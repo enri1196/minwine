@@ -23,6 +23,8 @@ pub mod com;
 pub mod dxgi;
 mod imports;
 pub mod ptr;
+pub mod sample;
+pub mod dxgibuf;
 pub mod store;
 
 use mfcore::hr;
@@ -34,7 +36,7 @@ extern "system" fn dll_main(_instance: u64, reason: u32, _reserved: u64) -> u32 
     if reason != DLL_PROCESS_ATTACH {
         return 1;
     }
-    u32::from(attrs::init() && dxgi::init() && asyncres::init())
+    u32::from(attrs::init() && dxgi::init() && asyncres::init() && sample::init() && dxgibuf::init())
 }
 
 guest_common::dll_entry!(dll_main);
@@ -42,12 +44,22 @@ guest_common::dll_entry!(dll_main);
 /// `HRESULT MFStartup(ULONG Version, DWORD dwFlags)`.
 #[unsafe(no_mangle)]
 pub extern "system" fn MFStartup(version: u32, _flags: u32) -> u32 {
-    mfcore::startup(version)
+    let r = mfcore::startup(version);
+    if r == hr::S_OK {
+        asyncres::STARTED.fetch_add(1, core::sync::atomic::Ordering::AcqRel);
+    }
+    r
 }
 
-/// `HRESULT MFShutdown(void)`.
+/// `HRESULT MFShutdown(void)`: S_OK even without a matching MFStartup
+/// (D1006, native run 50536350875).
 #[unsafe(no_mangle)]
 pub extern "system" fn MFShutdown() -> u32 {
+    let _ = asyncres::STARTED.try_update(
+        core::sync::atomic::Ordering::AcqRel,
+        core::sync::atomic::Ordering::Acquire,
+        |n| n.checked_sub(1),
+    );
     hr::S_OK
 }
 
@@ -59,6 +71,33 @@ pub extern "system" fn MFCreateAttributes(out: u64, _initial: u32) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "system" fn MFCreateMediaType(out: u64) -> u32 {
     attrs::create_media_type(out)
+}
+
+/// `HRESULT MFCreateSample(IMFSample **ppIMFSample)` (D1005).
+#[unsafe(no_mangle)]
+pub extern "system" fn MFCreateSample(out: u64) -> u32 {
+    sample::create_sample(out)
+}
+
+/// `HRESULT MFCreateMemoryBuffer(DWORD cbMaxLength, IMFMediaBuffer **ppBuffer)` (D1005).
+#[unsafe(no_mangle)]
+pub extern "system" fn MFCreateMemoryBuffer(max: u32, out: u64) -> u32 {
+    sample::create_memory_buffer(max, out)
+}
+
+/// `HRESULT MFCreateAlignedMemoryBuffer(DWORD cbMaxLength, DWORD cbAligment,
+/// IMFMediaBuffer **ppBuffer)` (D1005).
+#[unsafe(no_mangle)]
+pub extern "system" fn MFCreateAlignedMemoryBuffer(max: u32, align: u32, out: u64) -> u32 {
+    sample::create_aligned(max, align, out)
+}
+
+/// `HRESULT MFCreateDXGISurfaceBuffer(REFIID riid, IUnknown *punkSurface,
+/// UINT uSubresourceIndex, BOOL fBottomUpWhenLinear, IMFMediaBuffer
+/// **ppBuffer)` (D1006).
+#[unsafe(no_mangle)]
+pub extern "system" fn MFCreateDXGISurfaceBuffer(riid: u64, surface: u64, sub: u32, bottom_up: u32, out: u64) -> u32 {
+    dxgibuf::create(riid, surface, sub, bottom_up, out)
 }
 
 #[unsafe(no_mangle)]
@@ -88,13 +127,10 @@ pub extern "system" fn MFGetStrideForBitmapInfoHeader(format: u32, width: u32, o
     if out == 0 {
         return hr::E_POINTER;
     }
-    match mfcore::stride(format, width) {
-        Some(s) => {
-            ptr::write_u32(out, s as u32);
-            hr::S_OK
-        }
-        None => hr::MF_E_INVALIDMEDIATYPE,
-    }
+    // A refused format or width stores 0 (D1006, native run 50537807182).
+    let s = mfcore::stride(format, width);
+    ptr::write_u32(out, s.unwrap_or(0) as u32);
+    if s.is_some() { hr::S_OK } else { hr::MF_E_INVALIDMEDIATYPE }
 }
 
 /// `HRESULT MFCopyImage(BYTE *pDest, LONG lDestStride, const BYTE *pSrc,
