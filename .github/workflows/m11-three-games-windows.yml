@@ -103,6 +103,12 @@ name: m11-three-games-windows
 #                            system keyed events, access rights; and whether
 #                            an exception reaches a handler in an image
 #                            mapped only with NtMapViewOfSection(SEC_IMAGE)
+#   m11_mapdll_probe.exe     the same packer (D978): whether a handler inside
+#                            a DLL mapped only with NtMapViewOfSection runs,
+#                            when mapped as preloader.dll maps runtime.dll
+#                            (MEM_DIFFERENT_IMAGE_BASE_OK, WRITECOPY, a base
+#                            near ntdll, from a TLS callback); it maps
+#                            m11_mapdll_lib.dll, copied beside it
 #
 # Input `probes` (optional): a space-separated subset of the list in PROBES
 # to run instead of all of them, in that order.
@@ -125,7 +131,7 @@ permissions:
 env:
   # Pinned toolchain for guest DLLs and test programs (same pin as ci.yml, D15).
   LLVM_MINGW_VERSION: "20261006"
-  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe m11_exports_probe m11_msi_install_probe m11_msi_ordinals_probe m11_msi_custom_action m11_icacls_probe m11_rawsys_probe m11_keyedevent_probe"
+  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe m11_exports_probe m11_msi_install_probe m11_msi_ordinals_probe m11_msi_custom_action m11_icacls_probe m11_rawsys_probe m11_keyedevent_probe m11_mapdll_probe"
   # The probes the run job runs: the input's subset, else all of them.
   RUN_PROBES: ${{ inputs.probes }}
 
@@ -164,6 +170,7 @@ jobs:
           cp tests/fixtures/msi/install.msi build-output/m11_msi_install.msi
           cp tests/conformance/m11_msi_custom_action/ca.msi build-output/ca.msi
           cp target/guest-progs/m11_msi_ca_exe.exe build-output/
+          cp target/guest-progs/m11_mapdll_lib.dll build-output/
 
       - name: Sign hello.exe with a throwaway certificate (tools/authenticode/sign.py)
         run: |
@@ -188,7 +195,7 @@ jobs:
 
       - name: Record the binaries, their hashes and the commit they were built from
         run: |
-          (cd build-output && sha256sum *.exe *.pem *.msi > SHA256SUMS)
+          (cd build-output && sha256sum *.exe *.dll *.pem *.msi > SHA256SUMS)
           echo "$GITHUB_SHA" > build-output/source-revision.txt
           cat build-output/SHA256SUMS build-output/source-revision.txt
 
