@@ -1,9 +1,10 @@
+// level: crt
 // M11 observation probe: PEB->Ldr module lists, LDR_DATA_TABLE_ENTRY fields
 // and manual export-directory resolution of crypt32/bcrypt/wintrust, as a
 // protector that walks the PEB instead of calling GetProcAddress would see
 // them; then LoadLibrary(wintrust) + FreeLibrary and the lists again.
 // Prints names and yes/no comparisons only, no addresses.
-// link: -lversion
+// link: version
 #include <windows.h>
 #include <stdio.h>
 #include <intrin.h>
