@@ -109,6 +109,10 @@ name: m11-three-games-windows
 #                            (MEM_DIFFERENT_IMAGE_BASE_OK, WRITECOPY, a base
 #                            near ntdll, from a TLS callback); it maps
 #                            m11_mapdll_lib.dll, copied beside it
+#   m11_tfsyscall_probe.exe  the same packer (D981): where Windows reports
+#                            STATUS_SINGLE_STEP, and RAX there, when a raw
+#                            `syscall` runs with the trap flag set (ZwClose,
+#                            0xFFF, 0xFFFFFFFF) and through ntdll's stub
 #
 # Input `probes` (optional): a space-separated subset of the list in PROBES
 # to run instead of all of them, in that order.
@@ -131,7 +135,7 @@ permissions:
 env:
   # Pinned toolchain for guest DLLs and test programs (same pin as ci.yml, D15).
   LLVM_MINGW_VERSION: "20261006"
-  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe m11_exports_probe m11_msi_install_probe m11_msi_ordinals_probe m11_msi_custom_action m11_icacls_probe m11_rawsys_probe m11_keyedevent_probe m11_mapdll_probe"
+  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe m11_exports_probe m11_msi_install_probe m11_msi_ordinals_probe m11_msi_custom_action m11_icacls_probe m11_rawsys_probe m11_keyedevent_probe m11_mapdll_probe m11_tfsyscall_probe"
   # The probes the run job runs: the input's subset, else all of them.
   RUN_PROBES: ${{ inputs.probes }}
 
