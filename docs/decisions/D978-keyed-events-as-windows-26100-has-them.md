@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-18
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D981
 - **Superseded by:** —
 
 minwine implements the four keyed-event calls as syscalls 183 to 186

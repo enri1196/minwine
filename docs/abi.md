@@ -618,6 +618,18 @@ user address (D42).
   `Flags` 0x20 (no cookie sequence taken), calls
   `Entry(Base, Reason, Reserved)`, and pops that frame and any left above
   it. Without the export the runtime calls `DllMain` directly.
+- Each TLS callback with `DLL_THREAD_ATTACH` is called through ntdll's
+  private export `VOID minwine_call_tls_callback(Callback, Base, Reason,
+  Reserved)` (D981), found the same way: an exception the callback does
+  not handle unwinds to the end of that call, one `MinwineLog` line names
+  the code, and the next callback runs. Without the export the runtime
+  calls the callback directly.
+- Until the first thread enters `RtlUserThreadStart` (the main thread,
+  after process initialization), ntdll's function lookup
+  (`RtlLookupFunctionEntry`, `RtlLookupFunctionTable`,
+  `RtlPcToFileHeader`, the exception dispatcher) also finds a `MEM_IMAGE`
+  view the loader does not list, through `NtQueryVirtualMemory` and the
+  view's own headers (D981).
 - `RtlExitUserThread(status)` ends the process if the caller is the last
   thread (`ThreadAmILastThread`), else runs the thread's FLS callbacks,
   `LdrShutdownThread` (`DLL_THREAD_DETACH` in reverse order, then the TLS
@@ -4059,7 +4071,9 @@ not used and out is the image's size); `Win32Protect` must be a valid
 protection the handle's access allows and otherwise has no effect
 (`PAGE_READONLY` only for `SEC_IMAGE_NO_EXECUTE`, else
 `STATUS_SECTION_PROTECTION`). Success statuses: `STATUS_SUCCESS` at the
-image base, `STATUS_IMAGE_NOT_AT_BASE` (0x40000003) elsewhere,
+image base, `STATUS_IMAGE_NOT_AT_BASE` (0x40000003) elsewhere, or
+`STATUS_IMAGE_AT_DIFFERENT_BASE` (0x40000036) elsewhere when the view was
+asked with `MEM_DIFFERENT_IMAGE_BASE_OK` (D981),
 `STATUS_IMAGE_MACHINE_TYPE_MISMATCH` (0x4000000E) for an image of a
 machine other than x86-64, which takes precedence. An image with
 `IMAGE_FILE_RELOCS_STRIPPED` whose base is taken is

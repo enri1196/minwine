@@ -1465,6 +1465,16 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   one per process. Waits block, time out and honour `Alertable`. Keyed
   events are not inherited by child processes. Self-checking case
   `m11_keyed_event`.
+- Image views mapped during start-up (M11, D981), as native runs
+  50464881772 and 50465955894 show:
+  - `NtMapViewOfSection` with `MEM_DIFFERENT_IMAGE_BASE_OK` returns
+    `STATUS_IMAGE_AT_DIFFERENT_BASE` away from the preferred base.
+  - Until the main thread enters `RtlUserThreadStart`, the function lookup
+    and `RtlPcToFileHeader` find a view `NtMapViewOfSection` mapped, so its
+    handlers run.
+  - An exception a `DLL_THREAD_ATTACH` TLS callback does not handle ends
+    that callback.
+  - Self-checking case `m11_mapdll`.
 - Signed messages and WinTrust's provider data (M11, D954), for God of War
   Ragnarök's checks of the PS PC SDK runtime's signature:
   - `CryptVerifyMessageSignature` checks the signer's signature with its

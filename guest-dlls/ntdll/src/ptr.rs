@@ -27,6 +27,7 @@ unsafe extern "system" {
     fn minwine_execute_handler_for_exception(record: u64, frame: u64, context: u64, dc: u64, handler: u64) -> u32;
     fn minwine_execute_handler_for_unwind(record: u64, frame: u64, context: u64, dc: u64, handler: u64) -> u32;
     fn minwine_copy_mapped_done();
+    fn minwine_tls_callback_done();
     fn minwine_consolidate(target: *const Context, record: u64, callback: u64) -> u64;
     fn minwine_call_user_apc(routine: u64, argument1: u64, argument2: u64, argument3: u64);
 }
@@ -57,6 +58,12 @@ pub fn consolidate(target: &Context, record: u64, callback: u64) -> u64 {
 /// Where `RtlCopyMappedMemory` returns its status (except.rs).
 pub fn copy_mapped_done() -> u64 {
     minwine_copy_mapped_done as unsafe extern "system" fn() as usize as u64
+}
+
+/// Where `minwine_call_tls_callback` resumes after an exception ended the
+/// callback (except.rs, D981).
+pub fn tls_callback_done() -> u64 {
+    minwine_tls_callback_done as unsafe extern "system" fn() as usize as u64
 }
 
 /// Capture the caller's registers into `c`, as of the return from the

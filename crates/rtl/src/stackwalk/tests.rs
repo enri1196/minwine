@@ -523,3 +523,28 @@ fn an_unreadable_pointer_record_or_context_ends_the_filter_report() {
     m.put_u64(POINTERS + 8, 0x30);
     assert_eq!(filter_lines(&m, POINTERS).last().unwrap(), " context record not readable at 0x30");
 }
+
+/// D981: an image read from its headers as an inverted-table entry.
+#[test]
+fn an_image_entry_comes_from_the_headers() {
+    let mut m = process();
+    let opt = NT + offset_of!(ImageNtHeaders64, optional_header) as u64;
+    let size_at = opt + offset_of!(ImageOptionalHeader64, size_of_image) as u64;
+    m.put_u32(size_at, 0x1_0000);
+    let e = image_entry(&m, BASE).expect("an entry");
+    assert_eq!((e.image_base, e.size_of_image, e.function_table, e.size_of_table), (BASE, 0x1_0000, TABLE, 36));
+    assert!(e.contains(BASE + 0x1008) && !e.contains(BASE + 0x1_0000));
+    // A directory past SizeOfImage is refused.
+    m.put_u32(size_at, 0x6010);
+    assert_eq!(image_entry(&m, BASE), None);
+    // No directory: the image without a table.
+    m.put_u32(size_at, 0x1_0000);
+    let dir = opt + offset_of!(ImageOptionalHeader64, data_directory) as u64 + 8 * 3;
+    m.put_u32(dir, 0);
+    let e = image_entry(&m, BASE).expect("an entry");
+    assert_eq!((e.function_table, e.size_of_table, e.size_of_image), (0, 0, 0x1_0000));
+    // Not an image: no DOS signature.
+    m.put(BASE, &[0, 0]);
+    assert_eq!(image_entry(&m, BASE), None);
+    assert_eq!(image_entry(&m, 0x7000_0000), None, "unreadable");
+}

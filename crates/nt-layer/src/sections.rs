@@ -777,6 +777,33 @@ pub struct ViewGrant {
     pub shared: bool,
     /// An image section's view: mapped whole, page by page (D445).
     pub image: Option<Arc<ImageSection>>,
+    /// `MEM_DIFFERENT_IMAGE_BASE_OK` was passed: an image view away from
+    /// its preferred base succeeds with `STATUS_IMAGE_AT_DIFFERENT_BASE`
+    /// ([`image_view_status`], D981).
+    pub different_base_ok: bool,
+}
+
+/// The success status of an image view of an image for `machine`, placed
+/// at `base`, whose preferred base is `preferred` (D445, D981): another
+/// machine's image is `STATUS_IMAGE_MACHINE_TYPE_MISMATCH`; away from the
+/// preferred base, `STATUS_IMAGE_AT_DIFFERENT_BASE` when the view was asked
+/// with `MEM_DIFFERENT_IMAGE_BASE_OK` (native runs 50464881772 and
+/// 50465955894: 0x40000036 with a requested base 4 GiB below ntdll) and
+/// `STATUS_IMAGE_NOT_AT_BASE` without it; at it, `STATUS_SUCCESS` (`nobase`
+/// in both runs, with the flag). An AMD64 image is checked first; the
+/// mismatch's precedence over the flag is inferred, not observed.
+pub fn image_view_status(machine: u16, base: u64, preferred: u64, different_base_ok: bool) -> NtStatus {
+    /// `IMAGE_FILE_MACHINE_AMD64`: the process's own machine.
+    const MACHINE_AMD64: u16 = 0x8664;
+    if machine != MACHINE_AMD64 {
+        NtStatus::IMAGE_MACHINE_TYPE_MISMATCH
+    } else if base == preferred {
+        NtStatus::SUCCESS
+    } else if different_base_ok {
+        NtStatus::IMAGE_AT_DIFFERENT_BASE
+    } else {
+        NtStatus::IMAGE_NOT_AT_BASE
+    }
 }
 
 /// `NtMapViewOfSection` steps 2 to 7 (D170): the section handle, the
@@ -799,8 +826,8 @@ pub(crate) fn view_grant(
     }
     // `MEM_DIFFERENT_IMAGE_BASE_OK` lets an image view go to a base other
     // than the one the memory manager would choose; minwine places image
-    // views where they are asked for already, so it changes nothing (D974,
-    // inferred: no native run).
+    // views where they are asked for already (D974). It changes the success
+    // status of an image view away from its preferred base (D981).
     if allocation_type & !(MEM_TOP_DOWN | MEM_DIFFERENT_IMAGE_BASE_OK | 1) != 0 {
         return Err(NtStatus::INVALID_PARAMETER);
     }
@@ -830,6 +857,7 @@ pub(crate) fn view_grant(
         protection: protect,
         shared: sec.core.image.is_none() && !write_copy(protect),
         image: sec.core.image.clone(),
+        different_base_ok: allocation_type & MEM_DIFFERENT_IMAGE_BASE_OK != 0,
     })
 }
 

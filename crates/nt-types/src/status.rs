@@ -28,6 +28,10 @@ impl NtStatus {
     /// the fixups (D445).
     pub const IMAGE_NOT_AT_BASE: Self = Self(0x4000_0003);
     pub const IMAGE_MACHINE_TYPE_MISMATCH: Self = Self(0x4000_000E);
+    /// An image view mapped with `MEM_DIFFERENT_IMAGE_BASE_OK` away from
+    /// the image's preferred base (native runs 50464881772 and 50465955894,
+    /// D981).
+    pub const IMAGE_AT_DIFFERENT_BASE: Self = Self(0x4000_0036);
     pub const DATATYPE_MISALIGNMENT: Self = Self(0x8000_0002);
     pub const BUFFER_OVERFLOW: Self = Self(0x8000_0005);
     pub const NO_MORE_FILES: Self = Self(0x8000_0006);
@@ -268,6 +272,7 @@ impl NtStatus {
             0x4000_0000 => "STATUS_OBJECT_NAME_EXISTS",
             0x4000_0003 => "STATUS_IMAGE_NOT_AT_BASE",
             0x4000_000E => "STATUS_IMAGE_MACHINE_TYPE_MISMATCH",
+            0x4000_0036 => "STATUS_IMAGE_AT_DIFFERENT_BASE",
             0x8000_0002 => "STATUS_DATATYPE_MISALIGNMENT",
             0x8000_0005 => "STATUS_BUFFER_OVERFLOW",
             0x8000_0006 => "STATUS_NO_MORE_FILES",

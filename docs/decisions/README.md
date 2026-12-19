@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-962 entries: 951 active, 11 superseded.
+963 entries: 952 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -982,10 +982,11 @@ is in `claude.md`, section "Decisions".
 | D971 | ntdll's MD5Init, MD5Update and MD5Final over the caller's MD5_CTX | active | M11 | D976 | — | [D971-ntdll-md5init-md5update-and-md5final-over-the-caller-s-md5-ctx.md](D971-ntdll-md5init-md5update-and-md5final-over-the-caller-s-md5-ctx.md) |
 | D972 | ntdll exports __chkstk, memcmp and memset | active | M11 | — | — | [D972-ntdll-exports-chkstk-memcmp-and-memset.md](D972-ntdll-exports-chkstk-memcmp-and-memset.md) |
 | D973 | ntdll carries a version resource, 10.0.26100.8037 | active | M11 | — | — | [D973-ntdll-carries-a-version-resource-10-0-26100-8037.md](D973-ntdll-carries-a-version-resource-10-0-26100-8037.md) |
-| D974 | NtMapViewOfSection accepts MEM_DIFFERENT_IMAGE_BASE_OK (amends D170) | active | M11 | — | — | [D974-ntmapviewofsection-accepts-mem-different-image-base-ok.md](D974-ntmapviewofsection-accepts-mem-different-image-base-ok.md) |
+| D974 | NtMapViewOfSection accepts MEM_DIFFERENT_IMAGE_BASE_OK (amends D170) | active | M11 | D981 | — | [D974-ntmapviewofsection-accepts-mem-different-image-base-ok.md](D974-ntmapviewofsection-accepts-mem-different-image-base-ok.md) |
 | D975 | A raw syscall returns with RCX, R11 and RFLAGS as sysret leaves them (amends D953) | active | M11 | D977 | — | [D975-a-raw-syscall-returns-with-rcx-r11-and-rflags-as-sysret-leaves-them.md](D975-a-raw-syscall-returns-with-rcx-r11-and-rflags-as-sysret-leaves-them.md) |
 | D976 | The guest build runs in two cargo invocations, so only the cng DLLs get `alloc` (amends D971) | active | M11 | — | — | [D976-the-guest-build-runs-in-two-cargo-invocations-so-only-the-cng-dlls-get-alloc.md](D976-the-guest-build-runs-in-two-cargo-invocations-so-only-the-cng-dlls-get-alloc.md) |
 | D977 | A raw syscall returns with the state Windows 26100 leaves, and writes nothing below the caller's RSP (amends D953, D975) | active | M11 | D978 | — | [D977-a-raw-syscall-returns-with-the-state-windows-26100-leaves-and-writes-nothing-below-the-caller-s-rsp.md](D977-a-raw-syscall-returns-with-the-state-windows-26100-leaves-and-writes-nothing-below-the-caller-s-rsp.md) |
-| D978 | Keyed events as Windows 26100 has them: NtCreateKeyedEvent, NtOpenKeyedEvent, NtWaitForKeyedEvent, NtReleaseKeyedEvent (amends D75, D977) | active | M11 | — | — | [D978-keyed-events-as-windows-26100-has-them.md](D978-keyed-events-as-windows-26100-has-them.md) |
+| D978 | Keyed events as Windows 26100 has them: NtCreateKeyedEvent, NtOpenKeyedEvent, NtWaitForKeyedEvent, NtReleaseKeyedEvent (amends D75, D977) | active | M11 | D981 | — | [D978-keyed-events-as-windows-26100-has-them.md](D978-keyed-events-as-windows-26100-has-them.md) |
+| D981 | An image view mapped during process start-up is found by the function lookup, a view mapped away from its base with MEM_DIFFERENT_IMAGE_BASE_OK returns STATUS_IMAGE_AT_DIFFERENT_BASE, and an exception in a DLL_THREAD_ATTACH TLS callback ends the callback (amends D974, D978) | active | M11 | — | — | [D981-an-image-view-mapped-during-process-start-up-is-found-by-the-function-lookup-and-a-different-base-view-returns-status-image-at-different-base.md](D981-an-image-view-mapped-during-process-start-up-is-found-by-the-function-lookup-and-a-different-base-view-returns-status-image-at-different-base.md) |
 
 <!-- index:end -->

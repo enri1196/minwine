@@ -1,0 +1,17 @@
+# M11, D981, self-checking (tests/guest-progs/m11_mapdll.c): runs
+# m11_mapdll_probe.exe and compares its output line by line with native
+# run 50465955894 of m11_mapdll_probe on Windows 26100
+# (docs/m11-evidence/mapdll/run-50465955894/; run 50464881772 has the same
+# lines for its five cases): STATUS_IMAGE_AT_DIFFERENT_BASE for a view
+# mapped with MEM_DIFFERENT_IMAGE_BASE_OK away from its preferred base; a
+# view mapped and called in the exe's TLS callback at process attach found
+# by RtlLookupFunctionEntry and RtlPcToFileHeader, its handler run; none
+# found from main, a thread or a DLL_THREAD_ATTACH TLS callback; an
+# exception in that callback ending it while the process goes on. No
+# golden: Wine is not the reference here.
+exe = m11_mapdll.exe
+files = m11_mapdll_probe.exe m11_mapdll_lib.dll
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = no-display

@@ -603,17 +603,19 @@ pub struct ImageViewPlan {
     /// `IMAGE_FILE_RELOCS_STRIPPED`: no other base will do.
     pub relocs_stripped: bool,
     pub machine: u16,
+    /// `MEM_DIFFERENT_IMAGE_BASE_OK` was passed (D981).
+    pub different_base_ok: bool,
 }
-
-/// `IMAGE_FILE_MACHINE_AMD64`: the process's own machine.
-const MACHINE_AMD64: u16 = 0x8664;
 
 /// Map a view of an image section (D445): at the requested base, else at
 /// the image's preferred base when it is free, else, unless its
 /// relocations are stripped, wherever there is room. The memory manager
 /// applies no relocations; a view elsewhere succeeds with
-/// `STATUS_IMAGE_NOT_AT_BASE` ("local fixes must be performed"), and an
-/// image of another machine with `STATUS_IMAGE_MACHINE_TYPE_MISMATCH`.
+/// `STATUS_IMAGE_NOT_AT_BASE` ("local fixes must be performed"), or with
+/// `STATUS_IMAGE_AT_DIFFERENT_BASE` when it was asked with
+/// `MEM_DIFFERENT_IMAGE_BASE_OK` (D981), and an image of another machine
+/// with `STATUS_IMAGE_MACHINE_TYPE_MISMATCH`
+/// (`nt_layer::sections::image_view_status`).
 /// Returns the base, the view's id and the success status.
 pub fn map_image_view<H: Host>(
     vm: &mut Vm<H>,
@@ -653,13 +655,7 @@ pub fn map_image_view<H: Host>(
         let removed = vm.unmap_view(base, Some(id)).ok();
         return Err((NtStatus::NO_MEMORY, removed));
     }
-    let status = if image.machine != MACHINE_AMD64 {
-        NtStatus::IMAGE_MACHINE_TYPE_MISMATCH
-    } else if base != preferred {
-        NtStatus::IMAGE_NOT_AT_BASE
-    } else {
-        NtStatus::SUCCESS
-    };
+    let status = nt_layer::sections::image_view_status(image.machine, base, preferred, image.different_base_ok);
     Ok((base, id, status))
 }
 

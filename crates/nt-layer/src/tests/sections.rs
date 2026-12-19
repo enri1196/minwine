@@ -553,7 +553,10 @@ fn view_access_and_protection_matrices() {
     // D974: preloader.dll's first try, which falls back to 0 only on
     // `STATUS_INVALID_PARAMETER_9`.
     let different_base = nt_types::memory::MEM_DIFFERENT_IMAGE_BASE_OK;
-    assert!(t.b.view_grant(rwx, s::VIEW_SHARE, different_base, PAGE_READONLY).is_ok(), "a different base is OK");
+    let granted = t.b.view_grant(rwx, s::VIEW_SHARE, different_base, PAGE_READONLY);
+    assert!(granted.is_ok_and(|g| g.different_base_ok), "a different base is OK, and recorded (D981)");
+    let plain = t.b.view_grant(rwx, s::VIEW_SHARE, MEM_TOP_DOWN | 1, PAGE_READONLY);
+    assert!(plain.is_ok_and(|g| !g.different_base_ok), "only the flag records it");
     assert_eq!(g(&t, rwx, 1, different_base | MEM_RESERVE, 0), NtStatus::INVALID_PARAMETER);
     for unsupported in [MEM_LARGE_PAGES, s::MEM_REPLACE_PLACEHOLDER] {
         assert_eq!(g(&t, rwx, 1, unsupported, 0), NtStatus::INVALID_PARAMETER);
@@ -1003,4 +1006,26 @@ fn another_members_section_is_opened_by_name_and_outlives_this_members_handles()
     }
     let oa = t.sec_name(r"\BaseNamedObjects\an-event", 0);
     assert_eq!(t.open_section(s::MAP_READ, oa).0, NtStatus::OBJECT_TYPE_MISMATCH);
+}
+
+/// D981: an image view's success status. Native runs 50464881772 and
+/// 50465955894 of m11_mapdll_probe: with `MEM_DIFFERENT_IMAGE_BASE_OK`, a
+/// view at a requested base away from the preferred one is 0x40000036 and
+/// one at the preferred base (`nobase`) 0; without the flag (`map.plain`)
+/// 0 at the preferred base, and `STATUS_IMAGE_NOT_AT_BASE` elsewhere (D445).
+#[test]
+fn image_view_status_follows_the_different_base_flag() {
+    use crate::sections::image_view_status;
+    const AMD64: u16 = 0x8664;
+    let (preferred, elsewhere) = (0x1_8000_0000, 0x3FF7_0000_0000);
+    assert_eq!(NtStatus::IMAGE_AT_DIFFERENT_BASE.to_raw(), 0x4000_0036);
+    assert_eq!(image_view_status(AMD64, elsewhere, preferred, true), NtStatus::IMAGE_AT_DIFFERENT_BASE);
+    assert_eq!(image_view_status(AMD64, preferred, preferred, true), NtStatus::SUCCESS);
+    assert_eq!(image_view_status(AMD64, preferred, preferred, false), NtStatus::SUCCESS);
+    assert_eq!(image_view_status(AMD64, elsewhere, preferred, false), NtStatus::IMAGE_NOT_AT_BASE);
+    for flag in [false, true] {
+        assert_eq!(image_view_status(0x14C, elsewhere, preferred, flag), NtStatus::IMAGE_MACHINE_TYPE_MISMATCH);
+        assert_eq!(image_view_status(0x14C, preferred, preferred, flag), NtStatus::IMAGE_MACHINE_TYPE_MISMATCH);
+    }
+    assert!(NtStatus::IMAGE_AT_DIFFERENT_BASE.is_success(), "an informational status");
 }

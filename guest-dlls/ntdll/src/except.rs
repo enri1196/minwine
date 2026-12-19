@@ -14,7 +14,8 @@
 //!   `iretq`) and unwinding (`RtlUnwindEx`, `RtlUnwind`, `_local_unwind`,
 //!   `longjmp`), with `_setjmp` in assembly (D80).
 //! - Function lookup through `KiUserInvertedFunctionTable`, which the
-//!   runtime's loader keeps (D77), then the dynamic tables
+//!   runtime's loader keeps (D77), while the process starts an image view
+//!   mapped with `NtMapViewOfSection` (D981), then the dynamic tables
 //!   ([`crate::functable`]).
 //! - `__C_specific_handler` over `rtl::except::c_specific_handler`.
 //! - The calling thread's context (`NtGetContextThread`,
@@ -35,9 +36,9 @@ use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use guest_common::field;
 use nt_types::abi::{
-    ClientId, ExceptionFrame, ExceptionRecord, JumpBuffer, KnonvolatileContextPointers, KuserSharedDataPage,
-    MachineFrame, Peb, ProcessBasicInformation, Teb, TebActiveFrame, ThreadBasicInformation, XmmSaveArea32,
-    disposition as disp,
+    ClientId, ExceptionFrame, ExceptionRecord, InvertedFunctionTableEntry, JumpBuffer, KnonvolatileContextPointers,
+    KuserSharedDataPage, MachineFrame, MemoryBasicInformation, Peb, ProcessBasicInformation, Teb, TebActiveFrame,
+    ThreadBasicInformation, XmmSaveArea32, disposition as disp,
 };
 use nt_types::layout::{GUEST_END, GUEST_START, KUSER_SHARED_DATA};
 use nt_types::sync::thread as th;
@@ -263,6 +264,34 @@ minwine_copy_mapped_done:
     ret
     .seh_endproc
 
+    // VOID minwine_call_tls_callback(Callback, DllHandle, Reason, Reserved):
+    // the runtime's call of a TLS callback with DLL_THREAD_ATTACH (D981).
+    // The frame's handler takes any exception the callback does not handle
+    // and unwinds to the label below, so the callback ends there and the
+    // thread goes on, as native runs 50464881772 and 50465955894 show.
+    .globl minwine_call_tls_callback
+    .def minwine_call_tls_callback; .scl 2; .type 32; .endef
+    .p2align 4
+minwine_call_tls_callback:
+    .seh_proc minwine_call_tls_callback
+    .seh_handler {tls_handler}, @except
+    sub rsp, 0x28
+    .seh_stackalloc 0x28
+    .seh_endprologue
+    mov rax, rcx
+    mov rcx, rdx
+    mov edx, r8d
+    mov r8, r9
+    call rax
+    // Not an epilogue at the return address: the frame's handler is found
+    // only for a PC in the body.
+    nop
+    .globl minwine_tls_callback_done
+minwine_tls_callback_done:
+    add rsp, 0x28
+    ret
+    .seh_endproc
+
     // minwine_consolidate(const CONTEXT *target, EXCEPTION_RECORD *record,
     // callback): RtlRestoreContext's call of a STATUS_UNWIND_CONSOLIDATE
     // callback (D168). The target CONTEXT is copied to [rsp + 0x20] and a
@@ -330,11 +359,13 @@ minwine_consolidate:
     .section .drectve,"yni"
     .ascii " -export:KiUserExceptionDispatcher -export:RtlCaptureContext -export:RtlCaptureContext2"
     .ascii " -export:_setjmp -export:_setjmpex -export:RtlCopyMappedMemory"
+    .ascii " -export:minwine_call_tls_callback"
 "#,
     dispatch = sym ki_user_exception_dispatcher,
     nested = sym nested_exception_handler,
     collided = sym collided_unwind_handler,
     copy_handler = sym copy_mapped_handler,
+    tls_handler = sym tls_callback_handler,
     frame_size = const size_of::<HandlerFrame>(),
     frame_dc = const offset_of!(HandlerFrame, dispatcher_context),
     frame_handler = const HANDLER_ARGUMENT,
@@ -512,8 +543,101 @@ impl Memory for ImageMem {
 
 /// The image covering `pc`: base and size.
 pub(crate) fn image_of(pc: u64) -> Option<(u64, u64)> {
-    let e = unwind::lookup_image(&Raw, inverted_table(), pc).ok()??;
+    let e = image_entry(pc)?;
     Some((e.image_base, e.size_of_image as u64))
+}
+
+/// The image covering `pc`: its entry in the inverted function table, or,
+/// while the process starts, an image view's (D981).
+fn image_entry(pc: u64) -> Option<InvertedFunctionTableEntry> {
+    if let Ok(Some(e)) = unwind::lookup_image(&Raw, inverted_table(), pc) {
+        return Some(e);
+    }
+    start_up_view(pc)
+}
+
+// ------------------------------------------------------------ start-up views (D981)
+
+/// Set until the first thread enters `RtlUserThreadStart` (thread.rs),
+/// which the main thread does once the loader has initialized every module
+/// and run the exe's TLS callbacks, before the exe's entry point; any other
+/// thread waits for the loader lock until then (D981).
+pub(crate) static PROCESS_STARTING: AtomicBool = AtomicBool::new(true);
+
+/// `MEM_COMMIT`, `MEM_IMAGE`, `PAGE_GUARD`.
+const MEM_COMMIT: u32 = 0x1000;
+const MEM_IMAGE: u32 = 0x100_0000;
+const PAGE_GUARD: u32 = 0x100;
+/// The protections a read may go through: `PAGE_READONLY`, `_READWRITE`,
+/// `_WRITECOPY`, `PAGE_EXECUTE_READ`, `_READWRITE`, `_WRITECOPY`.
+const READABLE: u32 = 0x02 | 0x04 | 0x08 | 0x20 | 0x40 | 0x80;
+/// Regions of one view followed at most (one per run of pages of one
+/// protection; bounds the walk).
+const MAX_VIEW_REGIONS: usize = 1024;
+
+/// `NtQueryVirtualMemory(MemoryBasicInformation)` of `addr`.
+fn region(addr: u64) -> Option<MemoryBasicInformation> {
+    let mut mbi = MemoryBasicInformation::default();
+    let len = size_of::<MemoryBasicInformation>() as u64;
+    let s = stubs::NtQueryVirtualMemory(Handle::CURRENT_PROCESS.0, addr, 0, addr_of(&mut mbi), len, 0);
+    (s == 0).then_some(mbi)
+}
+
+/// A committed region whose pages may be read.
+fn readable_region(r: &MemoryBasicInformation) -> bool {
+    r.state == MEM_COMMIT && r.protect & READABLE != 0 && r.protect & PAGE_GUARD == 0
+}
+
+/// While the process starts, the image view that covers `pc`: a
+/// `MEM_IMAGE` allocation the loader does not list (a module it loaded is
+/// in the inverted table, searched first), mapped with
+/// `NtMapViewOfSection`, as an entry built from its own PE32+ headers and
+/// exception directory. Native runs 50464881772 and 50465955894 of
+/// `m11_mapdll_probe` (`map.preloader.tls`) show `RtlLookupFunctionEntry`
+/// finding such a view's entry, with the view as image base, and
+/// `RtlPcToFileHeader` the view, for a lookup in the exe's TLS callback;
+/// in `main`, on a thread, or in a later `DLL_THREAD_ATTACH`, neither
+/// finds it. Windows' mechanism is not documented and not observed (D981).
+///
+/// Nothing in the view is trusted: the memory manager gives its extent,
+/// the headers are read only inside their readable region, the image must
+/// lie inside the view's committed extent, and a table outside a readable
+/// region is dropped (the view is still the image, without functions).
+fn start_up_view(pc: u64) -> Option<InvertedFunctionTableEntry> {
+    if !PROCESS_STARTING.load(Ordering::Acquire) || !(GUEST_START..GUEST_END).contains(&pc) {
+        return None;
+    }
+    let at = region(pc)?;
+    if at.type_ != MEM_IMAGE || at.state != MEM_COMMIT {
+        return None;
+    }
+    let base = at.allocation_base;
+    // The view's committed extent, region by region from its base.
+    let mut end = base;
+    for _ in 0..MAX_VIEW_REGIONS {
+        let Some(q) = region(end) else { break };
+        if q.allocation_base != base || q.state != MEM_COMMIT || q.type_ != MEM_IMAGE {
+            break;
+        }
+        end = q.base_address.saturating_add(q.region_size);
+    }
+    let head = region(base).filter(readable_region)?;
+    let head_end = head.base_address.saturating_add(head.region_size);
+    let mut e = stackwalk::image_entry(&ImageMem(base, head_end - base), base)?;
+    if u64::from(e.size_of_image) > end - base || !e.contains(pc) {
+        return None;
+    }
+    if e.size_of_table != 0 {
+        let table_end = e.function_table + u64::from(e.size_of_table);
+        let fits = region(e.function_table)
+            .filter(readable_region)
+            .is_some_and(|r| table_end <= r.base_address.saturating_add(r.region_size));
+        if !fits {
+            e.function_table = 0;
+            e.size_of_table = 0;
+        }
+    }
+    Some(e)
 }
 
 /// Where `pc` lies: a function of an image or of a dynamic table, a leaf,
@@ -528,7 +652,7 @@ pub(crate) fn lookup(pc: u64) -> Lookup {
     if pc >= GUEST_END {
         return Lookup::Outside;
     }
-    if let Ok(Some(img)) = unwind::lookup_image(&Raw, inverted_table(), pc) {
+    if let Some(img) = image_entry(pc) {
         let mem = ImageMem(img.image_base, img.size_of_image as u64);
         let count = img.size_of_table / size_of::<RuntimeFunction>() as u32;
         if img.size_of_table != 0
@@ -1094,7 +1218,7 @@ pub extern "system" fn RtlLookupFunctionEntry(pc: u64, image_base: u64, _history
 /// the table covering `pc` and its size in bytes.
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlLookupFunctionTable(pc: u64, image_base: u64, length: u64) -> u64 {
-    let found = unwind::lookup_image(&Raw, inverted_table(), pc).ok().flatten();
+    let found = image_entry(pc);
     let (base, table, size) = found.map_or((0, 0, 0), |e| (e.image_base, e.function_table, e.size_of_table));
     write_u64(image_base, base);
     write_u32(length, size);
@@ -1102,7 +1226,8 @@ pub extern "system" fn RtlLookupFunctionTable(pc: u64, image_base: u64, length: 
 }
 
 /// `PVOID RtlPcToFileHeader(PVOID PcValue, PVOID *BaseOfImage)`: through
-/// the inverted table, without the loader lock (D77).
+/// the inverted table, without the loader lock (D77), and while the process
+/// starts an image view's own headers (D981).
 #[unsafe(no_mangle)]
 pub extern "system" fn RtlPcToFileHeader(pc: u64, base: u64) -> u64 {
     let b = image_of(pc).map_or(0, |i| i.0);
@@ -1258,6 +1383,37 @@ extern "system" fn copy_mapped_handler(record: u64, frame: u64, context: u64, _d
         return disp::CONTINUE_SEARCH;
     }
     RtlUnwindEx(frame, ptr::copy_mapped_done(), record, code as u64, context, 0);
+    disp::CONTINUE_SEARCH
+}
+
+/// The handler of `minwine_call_tls_callback`'s frame (D981): an exception
+/// a `DLL_THREAD_ATTACH` TLS callback does not handle ends the callback.
+/// Native runs 50464881772 and 50465955894 (`main.map.threadattach.call`):
+/// an access violation in such a callback that nothing handles reaches
+/// neither the vectored nor the unhandled-exception filter, the callback
+/// never returns, and the thread and the process go on (exit 0). That the
+/// loader then calls the next module's callbacks is inferred. One
+/// `MinwineLog` line says what was taken.
+#[cfg_attr(not(windows), allow(dead_code))] // called from the assembly, which is Windows-only
+extern "system" fn tls_callback_handler(record: u64, frame: u64, context: u64, _dc: u64) -> u32 {
+    let r = record_at(record);
+    if field!(r, ExceptionRecord.exception_flags).read() & ExceptionRecord::UNWIND != 0 {
+        return disp::CONTINUE_SEARCH;
+    }
+    let mut line = [0u8; 96];
+    let mut n = 0;
+    let mut hex = [0u8; 18];
+    let code = field!(r, ExceptionRecord.exception_code).read();
+    for part in [
+        &b"exception "[..],
+        format_hex(&mut hex, u64::from(code), 8),
+        &b" in a DLL_THREAD_ATTACH TLS callback: the callback ends there (D981)"[..],
+    ] {
+        line[n..n + part.len()].copy_from_slice(part);
+        n += part.len();
+    }
+    stubs::minwine_log(&line[..n]);
+    RtlUnwindEx(frame, ptr::tls_callback_done(), record, 0, context, 0);
     disp::CONTINUE_SEARCH
 }
 

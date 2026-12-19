@@ -37,7 +37,9 @@ use sys::gate::GateResult;
 
 use crate::client::{Client, SCRATCH_SIZE};
 use crate::clock::{Clock, TimeBase};
-use crate::modules::{self, DLL_PROCESS_ATTACH, DLL_PROCESS_DETACH, DllPath, InitStep, ModuleEnv, Modules, Search};
+use crate::modules::{
+    self, DLL_PROCESS_ATTACH, DLL_PROCESS_DETACH, DLL_THREAD_ATTACH, DllPath, InitStep, ModuleEnv, Modules, Search,
+};
 use crate::threads::{self, LoaderLock, ProcessEnd, ThreadTable};
 use crate::vm::{Host, MemType, Protect, Vm};
 use crate::{RAW_SYSCALLS_VAR, RunError, local};
@@ -141,6 +143,10 @@ pub struct Runtime<H: Host> {
     /// `ntdll!minwine_call_init_routine`, minwine's private export that
     /// calls a `DllMain(DLL_THREAD_ATTACH)` under a frame of NULL (D687).
     pub(crate) init_routine: AtomicU64,
+    /// `ntdll!minwine_call_tls_callback`, minwine's private export that
+    /// calls a TLS callback with `DLL_THREAD_ATTACH` and ends it on an
+    /// exception it does not handle (D981).
+    pub(crate) tls_routine: AtomicU64,
     /// `ntdll!minwine_raw_syscall`, where a guest's raw `syscall` resumes
     /// (D953); 0 when ntdll has none or [`RAW_SYSCALLS_VAR`] turns it off.
     pub(crate) raw_syscall_entry: AtomicU64,
@@ -317,6 +323,7 @@ impl<H: Host> Runtime<H> {
             exception_dispatcher: AtomicU64::new(0),
             context_restore: AtomicU64::new(0),
             init_routine: AtomicU64::new(0),
+            tls_routine: AtomicU64::new(0),
             raw_syscall_entry: AtomicU64::new(0),
             default_stack: AtomicU64::new(0),
             default_commit: AtomicU64::new(0),
@@ -756,7 +763,9 @@ impl<H: Host> Runtime<H> {
     /// guest faults resume: `ntdll!KiUserExceptionDispatcher` (D76), and
     /// what `DLL_THREAD_ATTACH` is called through:
     /// `ntdll!minwine_call_init_routine` (D687), and where a raw `syscall`
-    /// resumes: `ntdll!minwine_raw_syscall` (D953).
+    /// resumes: `ntdll!minwine_raw_syscall` (D953), and what a TLS callback
+    /// with `DLL_THREAD_ATTACH` is called through:
+    /// `ntdll!minwine_call_tls_callback` (D981).
     pub fn set_thread_start(&self, stack_reserve: u64, stack_commit: u64) -> Option<u64> {
         self.default_stack.store(stack_reserve, Ordering::Relaxed);
         self.default_commit.store(stack_commit, Ordering::Relaxed);
@@ -773,6 +782,9 @@ impl<H: Host> Runtime<H> {
         }
         if let Some(addr) = export("minwine_call_init_routine") {
             self.init_routine.store(addr, Ordering::Relaxed);
+        }
+        if let Some(addr) = export("minwine_call_tls_callback") {
+            self.tls_routine.store(addr, Ordering::Relaxed);
         }
         if let Some(addr) = export("minwine_raw_syscall")
             && !std::env::var(RAW_SYSCALLS_VAR).is_ok_and(|v| matches!(v.as_str(), "0" | "off"))
@@ -918,8 +930,13 @@ impl<H: Host> Runtime<H> {
     /// so an array in the IAT holds the bound imports and an entry an
     /// earlier callback wrote is called too. The walk ends at a NULL entry,
     /// at an unreadable one, or after [`pe::MAX_TLS_CALLBACKS`] calls.
+    /// With `DLL_THREAD_ATTACH` each goes through
+    /// `ntdll!minwine_call_tls_callback` when ntdll exports it: an exception
+    /// the callback does not handle ends that callback, and the walk goes
+    /// on (D981).
     pub(crate) fn call_tls_callbacks(&self, s: &InitStep, reason: u64) -> Result<(), InitError> {
         let Some(array) = s.callbacks else { return Ok(()) };
+        let via = if reason == DLL_THREAD_ATTACH { self.tls_routine.load(Ordering::Relaxed) } else { 0 };
         for i in 0..u64::from(pe::MAX_TLS_CALLBACKS) {
             let Some(cb) =
                 array.checked_add(8 * i).and_then(|at| guest_mem::GuestMemoryExt::read_u64(&*self.mem, at).ok())
@@ -933,7 +950,8 @@ impl<H: Host> Runtime<H> {
             if cb == 0 {
                 return Ok(());
             }
-            self.call_step(cb, [s.base, reason, 0])?;
+            let (at, frame) = init_call(via, cb, [s.base, reason, 0]);
+            self.call_frame(at, &frame)?;
         }
         self.log(&format!("{}: more than {} TLS callbacks; the walk ends", s.name, pe::MAX_TLS_CALLBACKS));
         Ok(())
@@ -1418,6 +1436,7 @@ impl<H: Host> Runtime<H> {
             preferred_base: i.preferred_base,
             relocs_stripped: i.relocs_stripped,
             machine: i.machine,
+            different_base_ok: grant.different_base_ok,
         });
         let size = if image.is_some() { 0 } else { v.size };
         let plan = match local::plan_view(v.base, v.zero_bits, v.offset, size, grant.size) {

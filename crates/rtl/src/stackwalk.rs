@@ -40,8 +40,8 @@ use pe_core::image::{
 
 use crate::except::Lookup;
 use crate::unwind::{
-    Context, Error, MAX_CHAIN, Memory, RuntimeFunction, UNW_FLAG_CHAININFO, UNW_FLAG_NHANDLER, read_u16, read_u32,
-    read_u64, read_value, search_table, virtual_unwind,
+    Context, Error, InvertedFunctionTableEntry, MAX_CHAIN, Memory, RuntimeFunction, UNW_FLAG_CHAININFO,
+    UNW_FLAG_NHANDLER, read_u16, read_u32, read_u64, read_value, search_table, virtual_unwind,
 };
 
 /// Most frames walked and printed.
@@ -160,6 +160,33 @@ fn exception_table<M: Memory + ?Sized>(m: &M, base: u64) -> Option<(u64, u32)> {
     let d = h.data_directory(Format::Pe32Plus, IMAGE_DIRECTORY_ENTRY_EXCEPTION).ok()?;
     let count = d.size / size_of::<RuntimeFunction>() as u32;
     (d.virtual_address != 0 && count != 0).then_some((base + u64::from(d.virtual_address), count))
+}
+
+/// The image at `base` as an entry of the inverted function table (D77),
+/// from its PE32+ headers: its `SizeOfImage` and its exception directory
+/// (0 and 0 without one). ntdll reads an image view this way while the
+/// process starts (D981). `None` when the headers are not a PE32+ image's
+/// or the directory does not lie inside the image.
+pub fn image_entry<M: Memory + ?Sized>(m: &M, base: u64) -> Option<InvertedFunctionTableEntry> {
+    let r = Headers(m);
+    let h = ImageHeaders::new(&r, nt_headers(&r, base)?);
+    let size_of_image = h.size_of_image().ok()?;
+    let mut e = InvertedFunctionTableEntry { image_base: base, size_of_image, ..InvertedFunctionTableEntry::default() };
+    if h.number_of_rva_and_sizes(Format::Pe32Plus).ok()? <= IMAGE_DIRECTORY_ENTRY_EXCEPTION {
+        return Some(e);
+    }
+    let d = h.data_directory(Format::Pe32Plus, IMAGE_DIRECTORY_ENTRY_EXCEPTION).ok()?;
+    let entry = size_of::<RuntimeFunction>() as u32;
+    let count = d.size / entry;
+    if d.virtual_address != 0 && count != 0 {
+        let end = u64::from(d.virtual_address) + u64::from(count) * u64::from(entry);
+        if end > u64::from(size_of_image) {
+            return None;
+        }
+        e.function_table = base + u64::from(d.virtual_address);
+        e.size_of_table = count * entry;
+    }
+    Some(e)
 }
 
 /// Where `pc` lies, for a walk over the modules of the `PEB_LDR_DATA` at

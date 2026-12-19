@@ -35,6 +35,12 @@ use crate::stubs;
 // not-yet-started thread's context may give any RSP; Windows' alignment
 // for that context is inferred, not observed. RBP keeps the entry RSP,
 // so the unwind information holds whatever the `and` drops.
+//
+// The first thread to get here ends the process's start-up for the
+// function lookup (`except::PROCESS_STARTING`, D981): the main thread comes
+// here once the loader has initialized every module and run the exe's TLS
+// callbacks, and no other thread runs guest code before the loader lock
+// is free.
 #[cfg(windows)]
 core::arch::global_asm!(
     r#"
@@ -50,6 +56,7 @@ RtlUserThreadStart:
     mov rbp, rsp
     .seh_setframe rbp, 0
     .seh_endprologue
+    mov byte ptr [rip + {starting}], 0
     and rsp, -16
     sub rsp, 0x20
     mov rax, rcx
@@ -66,6 +73,7 @@ RtlUserThreadStart:
 "#,
     handler = sym crate::except::thread_start_handler,
     exit_thread = sym RtlExitUserThread,
+    starting = sym crate::except::PROCESS_STARTING,
 );
 
 // `RtlUserFiberStart`: where a fiber that kernelbase's `CreateFiberEx`
