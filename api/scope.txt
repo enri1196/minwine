@@ -920,6 +920,9 @@ plan xinput1_3.dll|xinput1_2.dll|xinput1_1.dll|x3daudio1_7.dll|xapofx1_5.dll * l
 # uiautomationcore; mfplat, mf and mfreadwrite are absent DLLs (D735).
 plan wtsapi32.dll WTSRegisterSessionNotification|WTSUnRegisterSessionNotification M11
 plan uiautomationcore.dll UiaClientsAreListening|UiaHostProviderFromHwnd|UiaRaiseAutomationEvent|UiaRaiseAutomationPropertyChangedEvent|UiaReturnRawElementProvider M11
+# D1002: the Media Foundation functions NieR Replicant looks up and calls.
+plan mfplat.dll MFStartup|MFShutdown|MFCreateAttributes|MFCreateMediaType|MFCreateDXGIDeviceManager|MFCreateAsyncResult|MFInvokeCallback|MFllMulDiv|MFGetStrideForBitmapInfoHeader|MFCopyImage M11
+plan mfreadwrite.dll MFCreateSourceReaderFromByteStream M11
 plan wtsapi32.dll|uiautomationcore.dll|mfplat.dll|mf.dll|mfreadwrite.dll * later
 # D884: imagehlp's three certificate table functions; the rest is absent.
 plan imagehlp.dll ImageEnumerateCertificates|ImageGetCertificateHeader|ImageGetCertificateData M11

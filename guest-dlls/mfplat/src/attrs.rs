@@ -1,0 +1,708 @@
+//! IMFAttributes (MFCreateAttributes) and IMFMediaType (MFCreateMediaType)
+//! over one object layout: the vtable, the reference count, the store and
+//! a critical section (LockStore makes it reentrant on its thread, as the
+//! interface requires).
+
+use core::sync::atomic::{AtomicU64, Ordering};
+
+use mfcore::ids::{
+    IID_IMFATTRIBUTES, IID_IMFMEDIATYPE, IID_IUNKNOWN, MF_MT_ALL_SAMPLES_INDEPENDENT, MF_MT_COMPRESSED,
+    MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_MT_USER_DATA,
+};
+use mfcore::{Guid, equal, hr, match_type};
+
+use crate::com;
+use crate::f;
+use crate::imports::HeapBlock;
+use crate::ptr;
+use crate::ptr::GuestPtr;
+use crate::store::{Owned, Store};
+use guest_common::field;
+
+/// An attribute store or media type, a zeroed process-heap block whose
+/// address the program holds; reached only through `GuestPtr` projections.
+#[repr(C)]
+pub struct Obj {
+    pub vtbl: u64,
+    pub refs: u32,
+    pub _pad: u32,
+    /// The [`Store`] box (`ptr::store_new`).
+    pub store: u64,
+    pub cs: [u8; 40],
+}
+
+fn at(o: u64) -> GuestPtr<Obj> {
+    GuestPtr::new(o)
+}
+
+static ATTRS_VTBL: AtomicU64 = AtomicU64::new(0);
+static TYPE_VTBL: AtomicU64 = AtomicU64::new(0);
+
+/// IMFAttributes' 33 methods after IUnknown's.
+fn attribute_methods() -> [u64; 33] {
+    [
+        f!(query_interface),
+        f!(add_ref),
+        f!(release),
+        f!(get_item),
+        f!(get_item_type),
+        f!(compare_item),
+        f!(compare),
+        f!(get_u32),
+        f!(get_u64),
+        f!(get_double),
+        f!(get_guid),
+        f!(get_string_length),
+        f!(get_string),
+        f!(get_allocated_string),
+        f!(get_blob_size),
+        f!(get_blob),
+        f!(get_allocated_blob),
+        f!(get_unknown),
+        f!(set_item),
+        f!(delete_item),
+        f!(delete_all_items),
+        f!(set_u32),
+        f!(set_u64),
+        f!(set_double),
+        f!(set_guid),
+        f!(set_string),
+        f!(set_blob),
+        f!(set_unknown),
+        f!(lock_store),
+        f!(unlock_store),
+        f!(get_count),
+        f!(get_item_by_index),
+        f!(copy_all_items),
+    ]
+}
+
+pub fn init() -> bool {
+    let a = attribute_methods();
+    let mut t = [0u64; 38];
+    t[..33].copy_from_slice(&a);
+    t[33..].copy_from_slice(&[
+        f!(get_major_type),
+        f!(is_compressed),
+        f!(is_equal),
+        f!(get_representation),
+        f!(free_representation),
+    ]);
+    ATTRS_VTBL.store(com::vtable(&a), Ordering::Release);
+    TYPE_VTBL.store(com::vtable(&t), Ordering::Release);
+    ATTRS_VTBL.load(Ordering::Acquire) != 0 && TYPE_VTBL.load(Ordering::Acquire) != 0
+}
+
+/// A new object, one reference; 0 without memory.
+fn create(media_type: bool) -> u64 {
+    let store = ptr::store_new();
+    if store == 0 {
+        return 0;
+    }
+    let Some(o) = HeapBlock::new_zeroed(size_of::<Obj>() as u64) else {
+        ptr::store_free(store);
+        return 0;
+    };
+    let o = o.into_raw();
+    let v = if media_type { &TYPE_VTBL } else { &ATTRS_VTBL };
+    ptr::write_u64(o, v.load(Ordering::Acquire));
+    field!(at(o), Obj.refs).write(1);
+    field!(at(o), Obj.store).write(store);
+    com::cs_init(field!(at(o), Obj.cs).addr());
+    o
+}
+
+/// `HRESULT MFCreateAttributes(IMFAttributes **ppMFAttributes, UINT32 cInitialSize)`.
+pub fn create_attributes(out: u64) -> u32 {
+    put_new(out, false)
+}
+
+/// `HRESULT MFCreateMediaType(IMFMediaType **ppMFType)`.
+pub fn create_media_type(out: u64) -> u32 {
+    put_new(out, true)
+}
+
+fn put_new(out: u64, media_type: bool) -> u32 {
+    if out == 0 {
+        return hr::E_POINTER;
+    }
+    let o = create(media_type);
+    ptr::write_u64(out, o);
+    if o == 0 { hr::E_OUTOFMEMORY } else { hr::S_OK }
+}
+
+/// Run `f` on `this`'s store under its critical section.
+fn with<R>(this: u64, f: impl FnOnce(&mut Store) -> R) -> R {
+    com::cs_enter(field!(at(this), Obj.cs).addr());
+    let r = ptr::with_store(field!(at(this), Obj.store).read(), f);
+    com::cs_leave(field!(at(this), Obj.cs).addr());
+    r
+}
+
+fn is_type(this: u64) -> bool {
+    ptr::read_u64(this) == TYPE_VTBL.load(Ordering::Acquire)
+}
+
+// ------------------------------------------------------------ IUnknown
+
+extern "system" fn query_interface(this: u64, iid: u64, out: u64) -> u32 {
+    if is_type(this) {
+        com::qi(this, iid, out, &[IID_IUNKNOWN, IID_IMFATTRIBUTES, IID_IMFMEDIATYPE], add_ref)
+    } else {
+        com::qi(this, iid, out, &[IID_IUNKNOWN, IID_IMFATTRIBUTES], add_ref)
+    }
+}
+
+extern "system" fn add_ref(this: u64) -> u32 {
+    ptr::fetch_add_u32(field!(at(this), Obj.refs).addr(), 1).wrapping_add(1)
+}
+
+extern "system" fn release(this: u64) -> u32 {
+    let n = ptr::fetch_add_u32(field!(at(this), Obj.refs).addr(), u32::MAX).wrapping_sub(1);
+    if n == 0 {
+        let store = field!(at(this), Obj.store).read();
+        ptr::with_store(store, |s| s.clear(com::release));
+        ptr::store_free(store);
+        com::cs_delete(field!(at(this), Obj.cs).addr());
+        drop(HeapBlock::from_raw(this));
+    }
+    n
+}
+
+// ------------------------------------------------------------ getters
+
+/// The value of `key` through `f`, or MF_E_ATTRIBUTENOTFOUND.
+fn get<R>(this: u64, key: u64, f: impl FnOnce(&Owned) -> R) -> Result<R, u32> {
+    let k = com::read_guid(key);
+    with(this, |s| s.get(&k).map(f).ok_or(hr::MF_E_ATTRIBUTENOTFOUND))
+}
+
+fn answer(r: Result<u32, u32>) -> u32 {
+    r.unwrap_or_else(|e| e)
+}
+
+extern "system" fn get_item(this: u64, key: u64, pv: u64) -> u32 {
+    answer(get(this, key, |v| if pv == 0 { hr::S_OK } else { com::write_pv(pv, v) }))
+}
+
+extern "system" fn get_item_type(this: u64, key: u64, out: u64) -> u32 {
+    if out == 0 {
+        return hr::E_POINTER;
+    }
+    answer(get(this, key, |v| {
+        ptr::write_u32(out, u32::from(v.view().vt()));
+        hr::S_OK
+    }))
+}
+
+extern "system" fn compare_item(this: u64, key: u64, pv: u64, out: u64) -> u32 {
+    if out == 0 {
+        return hr::E_POINTER;
+    }
+    let theirs = match com::read_pv(pv) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let k = com::read_guid(key);
+    let same = with(this, |s| s.get(&k).is_some_and(|v| v.view().same(&theirs.view())));
+    ptr::write_u32(out, u32::from(same));
+    hr::S_OK
+}
+
+/// Whether every item of `a` is in `b` with an equal value, through `b`'s
+/// own CompareItem (either may be a program's implementation).
+fn contained(a: u64, b: u64) -> Result<bool, u32> {
+    let mut n = 0u32;
+    let r = ptr::call2(com::method(a, 30), a, ptr::addr_of(&mut n)) as u32;
+    if r != hr::S_OK {
+        return Err(r);
+    }
+    for i in 0..n {
+        let mut key = [0u8; 16];
+        let mut pv = [0u64; 3];
+        let r = ptr::call4(com::method(a, 31), a, u64::from(i), ptr::addr_of(&mut key), ptr::addr_of(&mut pv)) as u32;
+        if r != hr::S_OK {
+            return Err(r);
+        }
+        let mut eq = 0u32;
+        let r = ptr::call4(com::method(b, 5), b, ptr::addr_of(&mut key), ptr::addr_of(&mut pv), ptr::addr_of(&mut eq))
+            as u32;
+        com::clear_pv(ptr::addr_of(&mut pv));
+        if r != hr::S_OK {
+            return Err(r);
+        }
+        if eq == 0 {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn count_of(o: u64) -> Result<usize, u32> {
+    let mut n = 0u32;
+    let r = ptr::call2(com::method(o, 30), o, ptr::addr_of(&mut n)) as u32;
+    if r == hr::S_OK { Ok(n as usize) } else { Err(r) }
+}
+
+/// Whether the items `a` and `b` share have equal values.
+fn common_equal(a: u64, b: u64) -> Result<bool, u32> {
+    let n = count_of(a)?;
+    for i in 0..n {
+        let mut key = [0u8; 16];
+        let mut pv = [0u64; 3];
+        let r = ptr::call4(com::method(a, 31), a, i as u64, ptr::addr_of(&mut key), ptr::addr_of(&mut pv)) as u32;
+        if r != hr::S_OK {
+            return Err(r);
+        }
+        let present = ptr::call3(com::method(b, 3), b, ptr::addr_of(&mut key), 0) as u32 == hr::S_OK;
+        let mut eq = 1u32;
+        if present {
+            ptr::call4(com::method(b, 5), b, ptr::addr_of(&mut key), ptr::addr_of(&mut pv), ptr::addr_of(&mut eq));
+        }
+        com::clear_pv(ptr::addr_of(&mut pv));
+        if eq == 0 {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+extern "system" fn compare(this: u64, theirs: u64, kind: u32, out: u64) -> u32 {
+    if out == 0 || theirs == 0 {
+        return hr::E_POINTER;
+    }
+    let r = (|| -> Result<bool, u32> {
+        if kind > match_type::SMALLER {
+            return Err(hr::E_INVALIDARG);
+        }
+        let ours_n = count_of(this)?;
+        let theirs_n = count_of(theirs)?;
+        let oit = contained(this, theirs)?;
+        let tio = contained(theirs, this)?;
+        let ce = common_equal(this, theirs)?;
+        mfcore::compare(kind, ours_n, theirs_n, oit, tio, ce).ok_or(hr::E_INVALIDARG)
+    })();
+    match r {
+        Ok(b) => {
+            ptr::write_u32(out, u32::from(b));
+            hr::S_OK
+        }
+        Err(e) => e,
+    }
+}
+
+/// A typed getter: `pick` takes the value of the right type.
+fn typed<T>(this: u64, key: u64, out: u64, pick: impl FnOnce(&Owned) -> Option<T>, put: impl FnOnce(u64, T)) -> u32 {
+    if out == 0 {
+        return hr::E_POINTER;
+    }
+    match get(this, key, pick) {
+        Ok(Some(v)) => {
+            put(out, v);
+            hr::S_OK
+        }
+        Ok(None) => hr::MF_E_INVALIDTYPE,
+        Err(e) => e,
+    }
+}
+
+extern "system" fn get_u32(this: u64, key: u64, out: u64) -> u32 {
+    typed(this, key, out, |v| if let Owned::U32(x) = v { Some(*x) } else { None }, ptr::write_u32)
+}
+
+extern "system" fn get_u64(this: u64, key: u64, out: u64) -> u32 {
+    typed(this, key, out, |v| if let Owned::U64(x) = v { Some(*x) } else { None }, ptr::write_u64)
+}
+
+extern "system" fn get_double(this: u64, key: u64, out: u64) -> u32 {
+    typed(this, key, out, |v| if let Owned::F64(x) = v { Some(x.to_bits()) } else { None }, ptr::write_u64)
+}
+
+extern "system" fn get_guid(this: u64, key: u64, out: u64) -> u32 {
+    typed(this, key, out, |v| if let Owned::Guid(x) = v { Some(*x) } else { None }, |o, g| com::write_guid(o, &g))
+}
+
+extern "system" fn get_string_length(this: u64, key: u64, out: u64) -> u32 {
+    typed(this, key, out, |v| if let Owned::Str(s) = v { Some(s.len() as u32) } else { None }, ptr::write_u32)
+}
+
+extern "system" fn get_string(this: u64, key: u64, buf: u64, cch: u32, len_out: u64) -> u32 {
+    if buf == 0 {
+        return hr::E_POINTER;
+    }
+    let r = get(this, key, |v| {
+        let Owned::Str(s) = v else { return hr::MF_E_INVALIDTYPE };
+        if (cch as usize) < s.len() + 1 {
+            return hr::E_NOT_SUFFICIENT_BUFFER;
+        }
+        let w = GuestPtr::<u16>::new(buf);
+        ptr::GuestSlice::new(w, s.len()).copy_from(s);
+        w.add(s.len()).write(0);
+        if len_out != 0 {
+            ptr::write_u32(len_out, s.len() as u32);
+        }
+        hr::S_OK
+    });
+    answer(r)
+}
+
+extern "system" fn get_allocated_string(this: u64, key: u64, out: u64, len_out: u64) -> u32 {
+    if out == 0 || len_out == 0 {
+        return hr::E_POINTER;
+    }
+    answer(get(this, key, |v| {
+        let Owned::Str(s) = v else { return hr::MF_E_INVALIDTYPE };
+        let p = com::co_wide(s);
+        if p == 0 {
+            return hr::E_OUTOFMEMORY;
+        }
+        ptr::write_u64(out, p);
+        ptr::write_u32(len_out, s.len() as u32);
+        hr::S_OK
+    }))
+}
+
+extern "system" fn get_blob_size(this: u64, key: u64, out: u64) -> u32 {
+    typed(this, key, out, |v| if let Owned::Blob(b) = v { Some(b.len() as u32) } else { None }, ptr::write_u32)
+}
+
+extern "system" fn get_blob(this: u64, key: u64, buf: u64, size: u32, got: u64) -> u32 {
+    if buf == 0 {
+        return hr::E_POINTER;
+    }
+    answer(get(this, key, |v| {
+        let Owned::Blob(b) = v else { return hr::MF_E_INVALIDTYPE };
+        if (size as usize) < b.len() {
+            return hr::E_NOT_SUFFICIENT_BUFFER;
+        }
+        ptr::write_bytes(ptr::GuestPtr::new(buf), b);
+        if got != 0 {
+            ptr::write_u32(got, b.len() as u32);
+        }
+        hr::S_OK
+    }))
+}
+
+extern "system" fn get_allocated_blob(this: u64, key: u64, out: u64, size_out: u64) -> u32 {
+    if out == 0 || size_out == 0 {
+        return hr::E_POINTER;
+    }
+    answer(get(this, key, |v| {
+        let Owned::Blob(b) = v else { return hr::MF_E_INVALIDTYPE };
+        let p = com::co_copy(b);
+        if p == 0 {
+            return hr::E_OUTOFMEMORY;
+        }
+        ptr::write_u64(out, p);
+        ptr::write_u32(size_out, b.len() as u32);
+        hr::S_OK
+    }))
+}
+
+extern "system" fn get_unknown(this: u64, key: u64, iid: u64, out: u64) -> u32 {
+    if out == 0 {
+        return hr::E_POINTER;
+    }
+    // Take a reference under the lock, ask outside it.
+    let r = get(this, key, |v| {
+        if let Owned::Unknown(p) = v {
+            com::add_ref(*p);
+            Some(*p)
+        } else {
+            None
+        }
+    });
+    match r {
+        Ok(Some(0)) => {
+            ptr::write_u64(out, 0);
+            hr::E_NOINTERFACE
+        }
+        Ok(Some(p)) => {
+            let r = com::query_interface(p, iid, out);
+            com::release(p);
+            r
+        }
+        Ok(None) => hr::MF_E_INVALIDTYPE,
+        Err(e) => e,
+    }
+}
+
+// ------------------------------------------------------------ setters
+
+/// Store `v` under `key` (an interface gets a new reference).
+fn put(this: u64, key: u64, v: Owned) -> u32 {
+    if let Owned::Unknown(p) = v {
+        com::add_ref(p);
+    }
+    let k = com::read_guid(key);
+    let held = if let Owned::Unknown(p) = v { p } else { 0 };
+    match with(this, |s| s.set(k, v)) {
+        Some(old) => {
+            com::release(old);
+            hr::S_OK
+        }
+        None => {
+            com::release(held);
+            hr::E_OUTOFMEMORY
+        }
+    }
+}
+
+extern "system" fn set_item(this: u64, key: u64, pv: u64) -> u32 {
+    match com::read_pv(pv) {
+        Ok(v) => put(this, key, v),
+        Err(e) => e,
+    }
+}
+
+extern "system" fn delete_item(this: u64, key: u64) -> u32 {
+    let k = com::read_guid(key);
+    com::release(with(this, |s| s.delete(&k)));
+    hr::S_OK
+}
+
+extern "system" fn delete_all_items(this: u64) -> u32 {
+    let mut held = HeldList::new();
+    with(this, |s| s.clear(|p| held.push(p)));
+    held.release_all();
+    hr::S_OK
+}
+
+/// Interfaces to release once a lock is dropped.
+struct HeldList {
+    v: alloc::vec::Vec<u64, crate::imports::ProcessHeap>,
+}
+
+impl HeldList {
+    fn new() -> Self {
+        HeldList { v: alloc::vec::Vec::new_in(crate::imports::ProcessHeap::new()) }
+    }
+    fn push(&mut self, p: u64) {
+        if self.v.try_reserve(1).is_ok() {
+            self.v.push(p);
+        } else {
+            // Without memory the reference leaks rather than being
+            // released under the lock.
+            com::once(1, &[b"mfplat: an interface reference leaked (no memory)"]);
+        }
+    }
+    fn release_all(self) {
+        for p in self.v {
+            com::release(p);
+        }
+    }
+}
+
+extern "system" fn set_u32(this: u64, key: u64, v: u32) -> u32 {
+    put(this, key, Owned::U32(v))
+}
+
+extern "system" fn set_u64(this: u64, key: u64, v: u64) -> u32 {
+    put(this, key, Owned::U64(v))
+}
+
+/// The double arrives in XMM2 (the third argument): read through the
+/// integer register would be wrong, so take it as `f64`.
+extern "system" fn set_double(this: u64, key: u64, v: f64) -> u32 {
+    put(this, key, Owned::F64(v))
+}
+
+extern "system" fn set_guid(this: u64, key: u64, g: u64) -> u32 {
+    if g == 0 {
+        return hr::E_POINTER;
+    }
+    put(this, key, Owned::Guid(com::read_guid(g)))
+}
+
+extern "system" fn set_string(this: u64, key: u64, s: u64) -> u32 {
+    if s == 0 {
+        return hr::E_POINTER;
+    }
+    match com::wide_vec(s, ptr::wcslen(s)) {
+        Some(v) => put(this, key, Owned::Str(v)),
+        None => hr::E_OUTOFMEMORY,
+    }
+}
+
+extern "system" fn set_blob(this: u64, key: u64, buf: u64, size: u32) -> u32 {
+    if buf == 0 && size != 0 {
+        return hr::E_POINTER;
+    }
+    match com::byte_vec(buf, size as usize) {
+        Some(v) => put(this, key, Owned::Blob(v)),
+        None => hr::E_OUTOFMEMORY,
+    }
+}
+
+extern "system" fn set_unknown(this: u64, key: u64, p: u64) -> u32 {
+    put(this, key, Owned::Unknown(p))
+}
+
+extern "system" fn lock_store(this: u64) -> u32 {
+    com::cs_enter(field!(at(this), Obj.cs).addr());
+    hr::S_OK
+}
+
+extern "system" fn unlock_store(this: u64) -> u32 {
+    com::cs_leave(field!(at(this), Obj.cs).addr());
+    hr::S_OK
+}
+
+extern "system" fn get_count(this: u64, out: u64) -> u32 {
+    if out == 0 {
+        return hr::E_POINTER;
+    }
+    let n = with(this, |s| s.items.len() as u32);
+    ptr::write_u32(out, n);
+    hr::S_OK
+}
+
+extern "system" fn get_item_by_index(this: u64, index: u32, key_out: u64, pv: u64) -> u32 {
+    with(this, |s| match s.items.get(index as usize) {
+        Some((key, v)) => {
+            if key_out != 0 {
+                com::write_guid(key_out, key);
+            }
+            if pv != 0 { com::write_pv(pv, v) } else { hr::S_OK }
+        }
+        None => hr::E_INVALIDARG,
+    })
+}
+
+extern "system" fn copy_all_items(this: u64, dest: u64) -> u32 {
+    if dest == 0 {
+        return hr::E_POINTER;
+    }
+    com::cs_enter(field!(at(this), Obj.cs).addr());
+    let r = (|| {
+        let r = ptr::call1(com::method(dest, 20), dest) as u32;
+        if r != hr::S_OK {
+            return r;
+        }
+        let n = count_of(this).unwrap_or(0);
+        for i in 0..n {
+            let mut key = [0u8; 16];
+            let mut pv = [0u64; 3];
+            let r = get_item_by_index(this, i as u32, ptr::addr_of(&mut key), ptr::addr_of(&mut pv));
+            if r != hr::S_OK {
+                return r;
+            }
+            let r = ptr::call3(com::method(dest, 18), dest, ptr::addr_of(&mut key), ptr::addr_of(&mut pv)) as u32;
+            com::clear_pv(ptr::addr_of(&mut pv));
+            if r != hr::S_OK {
+                return r;
+            }
+        }
+        hr::S_OK
+    })();
+    com::cs_leave(field!(at(this), Obj.cs).addr());
+    r
+}
+
+// ------------------------------------------------------------ IMFMediaType
+
+extern "system" fn get_major_type(this: u64, out: u64) -> u32 {
+    let mut key = MF_MT_MAJOR_TYPE;
+    get_guid(this, ptr::addr_of(&mut key), out)
+}
+
+/// Compressed unless MF_MT_COMPRESSED says otherwise or, without it, every
+/// sample is independent (inferred from the SDK's attribute descriptions).
+extern "system" fn is_compressed(this: u64, out: u64) -> u32 {
+    if out == 0 {
+        return hr::E_POINTER;
+    }
+    let c = with(this, |s| match s.get(&MF_MT_COMPRESSED) {
+        Some(Owned::U32(v)) => *v != 0,
+        _ => !matches!(s.get(&MF_MT_ALL_SAMPLES_INDEPENDENT), Some(Owned::U32(v)) if *v != 0),
+    });
+    ptr::write_u32(out, u32::from(c));
+    hr::S_OK
+}
+
+fn guid_of(o: u64, key: Guid) -> Option<Guid> {
+    let mut k = key;
+    let mut g = [0u8; 16];
+    (ptr::call3(com::method(o, 10), o, ptr::addr_of(&mut k), ptr::addr_of(&mut g)) as u32 == hr::S_OK).then_some(g)
+}
+
+/// The same item in both, or absent from both.
+fn item_equal(a: u64, b: u64, key: Guid) -> bool {
+    let mut k = key;
+    let mut pv = [0u64; 3];
+    let ra = ptr::call3(com::method(a, 3), a, ptr::addr_of(&mut k), ptr::addr_of(&mut pv)) as u32;
+    let rb = ptr::call3(com::method(b, 3), b, ptr::addr_of(&mut k), 0) as u32;
+    let eq = match (ra == hr::S_OK, rb == hr::S_OK) {
+        (true, true) => {
+            let mut e = 0u32;
+            ptr::call4(com::method(b, 5), b, ptr::addr_of(&mut k), ptr::addr_of(&mut pv), ptr::addr_of(&mut e));
+            e != 0
+        }
+        (false, false) => true,
+        _ => false,
+    };
+    if ra == hr::S_OK {
+        com::clear_pv(ptr::addr_of(&mut pv));
+    }
+    eq
+}
+
+/// IsEqual: the `MF_MEDIATYPE_EQUAL_*` flags that hold, S_OK when all do.
+/// Format data compares every item but the user data (inferred).
+extern "system" fn is_equal(this: u64, other: u64, out: u64) -> u32 {
+    if out == 0 {
+        return hr::E_POINTER;
+    }
+    ptr::write_u32(out, 0);
+    if other == 0 {
+        return hr::E_INVALIDARG;
+    }
+    let mut flags = 0;
+    let major = guid_of(this, MF_MT_MAJOR_TYPE);
+    if major.is_some() && major == guid_of(other, MF_MT_MAJOR_TYPE) {
+        flags |= equal::MAJOR_TYPES;
+        let sub = guid_of(this, MF_MT_SUBTYPE);
+        if sub.is_some() && sub == guid_of(other, MF_MT_SUBTYPE) {
+            flags |= equal::FORMAT_TYPES;
+        }
+        if format_data_equal(this, other) {
+            flags |= equal::FORMAT_DATA;
+        }
+        if item_equal(this, other, MF_MT_USER_DATA) {
+            flags |= equal::FORMAT_USER_DATA;
+        }
+    }
+    ptr::write_u32(out, flags);
+    let all = equal::MAJOR_TYPES | equal::FORMAT_TYPES | equal::FORMAT_DATA | equal::FORMAT_USER_DATA;
+    if flags == all { hr::S_OK } else { hr::S_FALSE }
+}
+
+/// Every item but the user data is the same in both.
+fn format_data_equal(a: u64, b: u64) -> bool {
+    let keys = |o: u64| -> Option<alloc::vec::Vec<Guid, crate::imports::ProcessHeap>> {
+        let n = count_of(o).ok()?;
+        let mut v = alloc::vec::Vec::new_in(crate::imports::ProcessHeap::new());
+        v.try_reserve(n).ok()?;
+        for i in 0..n {
+            let mut key = [0u8; 16];
+            if ptr::call4(com::method(o, 31), o, i as u64, ptr::addr_of(&mut key), 0) as u32 != hr::S_OK {
+                return None;
+            }
+            if key != MF_MT_USER_DATA {
+                v.push(key);
+            }
+        }
+        Some(v)
+    };
+    let (Some(ka), Some(kb)) = (keys(a), keys(b)) else { return false };
+    ka.len() == kb.len() && ka.iter().all(|k| item_equal(a, b, *k))
+}
+
+extern "system" fn get_representation(_this: u64, _guid: u64, _out: u64) -> u32 {
+    com::once(2, &[b"mfplat: IMFMediaType::GetRepresentation has no representation yet (D1002)"]);
+    hr::MF_E_UNSUPPORTED_REPRESENTATION
+}
+
+extern "system" fn free_representation(_this: u64, _guid: u64, _rep: u64) -> u32 {
+    hr::MF_E_UNSUPPORTED_REPRESENTATION
+}

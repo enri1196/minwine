@@ -1,0 +1,15 @@
+; Exports of our mfplat.dll (M11, D1002): the Media Foundation platform
+; functions a target program looks up (NieR Replicant's GetProcAddress
+; list). Each further export is added when a program needs it (D945).
+LIBRARY mfplat.dll
+EXPORTS
+MFCopyImage
+MFCreateAsyncResult
+MFCreateAttributes
+MFCreateDXGIDeviceManager
+MFCreateMediaType
+MFGetStrideForBitmapInfoHeader
+MFInvokeCallback
+MFShutdown
+MFStartup
+MFllMulDiv

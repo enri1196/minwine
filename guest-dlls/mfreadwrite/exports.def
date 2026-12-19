@@ -1,0 +1,5 @@
+; Exports of our mfreadwrite.dll (M11, D1002): the source reader functions
+; a target program calls (NieR Replicant).
+LIBRARY mfreadwrite.dll
+EXPORTS
+MFCreateSourceReaderFromByteStream

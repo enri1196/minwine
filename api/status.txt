@@ -7087,3 +7087,15 @@ ntdll.dll ZwCreateUserProcess                            partial  tests=conforma
 user32.dll CloseWindow                              partial  tests=conformance:m11_closewindow   # D993: SW_MINIMIZE through ShowWindow, the window kept; TRUE; a non-window FALSE with ERROR_INVALID_WINDOW_HANDLE (inferred)
 ntdll.dll NtRaiseHardError                             stub     # D998: no hard-error handler: logs the error status and returns STATUS_NOT_IMPLEMENTED, Response not written
 ntdll.dll ZwRaiseHardError                             stub     # (alias of NtRaiseHardError)
+# mfplat.dll and mfreadwrite.dll (M11, D945, D1002): what NieR Replicant looks up. No decoding yet.
+mfplat.dll MFStartup                                    tested   tests=mfcore::tests   # S_OK for MF_VERSION 0x20070 and Vista's 0x10070, else MF_E_BAD_STARTUP_VERSION; flags not checked (D1002)
+mfplat.dll MFShutdown                                   partial  # S_OK; nothing to stop: no work queues yet (D1002)
+mfplat.dll MFCreateAttributes                           partial  # IMFAttributes: every typed getter/setter, items, CompareItem/Compare, LockStore over a critical section, CopyAllItems; Compare and IsEqual rules inferred (D1002)
+mfplat.dll MFCreateMediaType                            partial  # IMFMediaType over the same store; IsCompressedFormat and IsEqual inferred; GetRepresentation MF_E_UNSUPPORTED_REPRESENTATION, logged (D1002)
+mfplat.dll MFCreateDXGIDeviceManager                    partial  # holds the program's ID3D11Device; handles go stale on ResetDevice (MF_E_DXGI_NEW_VIDEO_DEVICE); at most 64 open handles; LockDevice spins with Sleep(1) when blocking (D1002)
+mfplat.dll MFCreateAsyncResult                          partial  # MFASYNCRESULT layout (pCallback, hEvent readable) (D1002)
+mfplat.dll MFInvokeCallback                             partial  # Invoke on a new thread, not on a work queue, then hEvent set if any (inferred) (D1002)
+mfplat.dll MFllMulDiv                                   tested   tests=mfcore::tests   # (a*b+d)/c in 128 bits; overflow and c=0 saturate (inferred) (D1002)
+mfplat.dll MFGetStrideForBitmapInfoHeader               tested   tests=mfcore::tests   # RGB D3DFORMATs padded to 4 bytes, YUV FOURCCs unpadded; others MF_E_INVALIDMEDIATYPE (D1002)
+mfplat.dll MFCopyImage                                  implemented   # row copy, signed strides (D1002)
+mfreadwrite.dll MFCreateSourceReaderFromByteStream      stub     # MF_E_UNSUPPORTED_BYTESTREAM_TYPE, logged once, until crates/media reads containers (D945, D1002)

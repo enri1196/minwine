@@ -945,6 +945,8 @@ each DLL's `build.rs`.
 | ncrypt.dll (M11, D910) | `0x3FF8_4600_0000` |
 | tbs.dll (M11, D955) | `0x3FF8_4700_0000` |
 | ntdsapi.dll (M11, D956) | `0x3FF8_4800_0000` |
+| mfplat.dll (M11, D1002) | `0x3FF8_4900_0000` |
+| mfreadwrite.dll (M11, D1002) | `0x3FF8_4A00_0000` |
 
 One guest program is built with the DLLs: `steam.exe` (M11, D837), with a
 preferred base of `0x1_4000_0000`, a program's usual base. It is a console
@@ -3748,7 +3750,8 @@ syscall:
   (E_INVALIDARG for a NULL out pointer or a non-window, else E_NOTIMPL,
   the out pointer NULL) and `UiaReturnRawElementProvider` (0). The two
   limits are logged once per process as `uiautomationcore: ... (D858)`.
-- `mfplat.dll`, `mf.dll` and `mfreadwrite.dll` are absent DLLs (D735).
+- `mf.dll` is an absent DLL (D735); `mfplat.dll` and `mfreadwrite.dll` are
+  guest DLLs since D1002.
 
 ## M11 imagehlp.dll (D884)
 

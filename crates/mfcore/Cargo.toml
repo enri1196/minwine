@@ -1,0 +1,10 @@
+[package]
+name = "mfcore"
+description = "mfplat.dll's pure logic (M11, D1002): the SDK's HRESULTs and GUIDs, MFStartup's version check, MFllMulDiv, MFGetStrideForBitmapInfoHeader's strides, MFCopyImage's geometry, attribute values and their comparison. no_std without alloc; used by guest-dlls/mfplat, tested on the host."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
