@@ -1429,6 +1429,22 @@ pub extern "system" fn RtlSetUnhandledExceptionFilter(filter: u64) {
     UNHANDLED_FILTER.store(crate::process::RtlEncodePointer(filter), Ordering::Release);
 }
 
+/// The unhandled-exception filter's verdict on `record` and `context`
+/// (kernelbase's `UnhandledExceptionFilter`, D79), or
+/// `EXCEPTION_CONTINUE_SEARCH` when none is set or a stack report (D843)
+/// has started. For frames outside the thread's start that end the
+/// process as Windows' outermost `__except` does (D982).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn unhandled_filter(record: u64, context: u64) -> i32 {
+    let encoded = UNHANDLED_FILTER.load(Ordering::Acquire);
+    let filter = if encoded == 0 { 0 } else { crate::process::RtlDecodePointer(encoded) };
+    if filter == 0 || REPORTING.load(Ordering::Acquire) {
+        return disp::FILTER_CONTINUE_SEARCH;
+    }
+    let mut pointers = [record, context];
+    ptr::call1(filter, addr_of(&mut pointers)) as i32
+}
+
 /// `LONG RtlUnhandledExceptionFilter(PEXCEPTION_POINTERS ExceptionPointers)`:
 /// with no debugger, `EXCEPTION_CONTINUE_SEARCH`.
 #[unsafe(no_mangle)]

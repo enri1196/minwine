@@ -166,9 +166,11 @@ are no names and an entry point outside executable sections are accepted
 `__chkstk`, `memcmp` and `memset` (D972) and a version resource with the
 reported build (D973). `NtMapViewOfSection` accepts
 `MEM_DIFFERENT_IMAGE_BASE_OK` (D974), and a raw `syscall` returns with RCX,
-R11 and the flags as `SYSRET` leaves them (D975). `PsPcSdkAppMgr.exe` then
-stops at its packer's "Conflicting software detected!" check, which is not
-yet understood.
+R11 and the flags as `SYSRET` leaves them (D975); one issued with the trap
+flag single-steps as one instruction, and a guest's single stepping never
+traps in host code (D982). `PsPcSdkAppMgr.exe` then
+stops at a raw `ZwOpenSection` of `\KnownDlls\ntdll.dll`, which minwine
+does not have.
 The
 Steam bridge carries Steam Cloud (ISteamRemoteStorage), lobbies, the
 server browser and the old peer-to-peer networking interface, which

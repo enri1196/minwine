@@ -1570,9 +1570,16 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   - `NtMapViewOfSection` accepts and ignores `MEM_DIFFERENT_IMAGE_BASE_OK`
     (D974);
   - a raw `syscall` returns with RCX, R11 and RFLAGS as `SYSRET` leaves them
-    (D975, case `m11_raw_syscall`).
-  `PsPcSdkAppMgr.exe` still ends at its packer's 0xE111000D ("Conflicting
-  software detected!"); D975 says what was ruled out. Not observed natively.
+    (D975, case `m11_raw_syscall`);
+  - a raw `syscall` executed with the trap flag single-steps as one
+    instruction, the step at the next instruction with RAX the status, and
+    a guest's single stepping never traps in host code (D982, native run
+    50469788426, case `m11_tfsyscall`).
+  `PsPcSdkAppMgr.exe` now gets past the packer's single-stepped raw
+  `syscall` (D982) and stops at a raw `ZwOpenSection` of
+  `\KnownDlls\ntdll.dll`, which minwine answers
+  `STATUS_OBJECT_PATH_NOT_FOUND`; `preloader.dll`'s error report then
+  needs ntdll's `_snwprintf_s`, which minwine lacks.
 - `GetFileVersionInfo*` of a bare file name (M11, D902) searches as
   LoadLibrary does: the application directory, System32, the Windows
   directory, the current directory, then `PATH` (the application directory

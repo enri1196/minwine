@@ -539,8 +539,10 @@ mod raw_syscalls {
     /// Run `caller(nr, bad_stack)` on a fresh thread, with raw syscalls
     /// dispatched to [`ENTRY`] or not. The tests take turns: the pages are
     /// fixed.
+    /// The tests take turns: the pages and the dispatch entry are fixed.
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     fn run(nr: u32, bad_stack: bool, dispatch: bool) -> GuestReturn {
-        static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
         crate::mm::tests::claim();
         let _alt = install_fault_handlers().unwrap();
@@ -610,5 +612,116 @@ mod raw_syscalls {
         // The host range covers every host mapping above the guest range.
         assert_eq!(HOST_SYSCALLS_START, GUEST_END);
         assert_eq!(HOST_SYSCALLS_START + HOST_SYSCALLS_LEN, 1 << 57);
+    }
+
+    // ------------------------------------------------------------ the trap flag (D982)
+
+    /// The single-step tests' code: the caller at `STEP_CALLER`, the
+    /// exception dispatcher at `STEP_DISPATCHER`, and a data page whose
+    /// first word keeps the caller's RSP.
+    const STEP_CALLER: u64 = CODE + 0x2_0000;
+    const STEP_DISPATCHER: u64 = CODE + 0x3_0000;
+    const STEP_DATA: u64 = CODE + 0x4_0000;
+
+    /// The exception dispatcher (RSP is the frame, D76): it ends the guest
+    /// call from the caller's saved RSP, returning `(ExceptionAddress -
+    /// STEP_CALLER) << 32 | the CONTEXT's EAX`, or 0xBAD in the low half for
+    /// an exception other than `STATUS_SINGLE_STEP`.
+    const STEP_DISPATCHER_CODE: [u8; 0x42] = [
+        0x48, 0x8B, 0x84, 0x24, 0x00, 0x05, 0x00, 0x00, // mov rax, [rsp + 0x500] (ExceptionAddress)
+        0x49, 0xB8, 0x00, 0x00, 0x12, 0x00, 0x00, 0x24, 0x00, 0x00, // mov r8, STEP_CALLER
+        0x4C, 0x29, 0xC0, // sub rax, r8
+        0x48, 0xC1, 0xE0, 0x20, // shl rax, 32
+        0x8B, 0x4C, 0x24, 0x78, // mov ecx, [rsp + 0x78] (Rax)
+        0x48, 0x09, 0xC8, // or rax, rcx
+        0x8B, 0x8C, 0x24, 0xF0, 0x04, 0x00, 0x00, // mov ecx, [rsp + 0x4F0] (ExceptionCode)
+        0x81, 0xF9, 0x04, 0x00, 0x00, 0x80, // cmp ecx, 0x80000004
+        0x74, 0x05, // je 1f
+        0xB8, 0xAD, 0x0B, 0x00, 0x00, // mov eax, 0xBAD
+        0x49, 0xB8, 0x00, 0x00, 0x14, 0x00, 0x00, 0x24, 0x00, 0x00, // 1: mov r8, STEP_DATA
+        0x49, 0x8B, 0x20, // mov rsp, [r8]
+        0xC3, // ret
+    ];
+
+    /// Keep the caller's RSP in `STEP_DATA`, then set TF with `popfq` right
+    /// before the instruction at the end of `body`: that instruction is the
+    /// first one stepped.
+    fn stepping(body: &[u8], last: &[u8]) -> Vec<u8> {
+        let mut c = vec![0x49, 0xB8, 0x00, 0x00, 0x14, 0x00, 0x00, 0x24, 0x00, 0x00]; // mov r8, STEP_DATA
+        c.extend([0x49, 0x89, 0x20]); // mov [r8], rsp
+        c.extend(body);
+        c.extend([0x9C, 0x48, 0x81, 0x0C, 0x24, 0x00, 0x01, 0x00, 0x00, 0x9D]); // pushfq; or qword [rsp], 0x100; popfq
+        c.extend(last);
+        c
+    }
+
+    /// Run `caller` at `STEP_CALLER` on a fresh thread with the dispatcher
+    /// above armed, a gate answering `0xC0000008`, and raw syscalls
+    /// dispatched to `entry` (mapped at [`ENTRY`]).
+    fn run_stepped(entry: &[u8], caller: &[u8]) -> GuestReturn {
+        let _turn = TURN.lock().unwrap_or_else(|p| p.into_inner());
+        crate::mm::tests::claim();
+        let _alt = install_fault_handlers().unwrap();
+        map(ENTRY, entry);
+        map(STEP_CALLER, caller);
+        map(STEP_DISPATCHER, &STEP_DISPATCHER_CODE);
+        map_fixed_noreplace(STEP_DATA, 0x1000, Prot::RW).unwrap();
+        map_fixed_noreplace(STACK, 0x1_0000, Prot::RW).unwrap();
+        let r = std::thread::spawn(move || {
+            let _alt = install_fault_handlers().unwrap();
+            let host = crate::mm::HostStack::new(256 * 1024).unwrap();
+            let _gate =
+                crate::gate::install(&host, std::rc::Rc::new(|_: u64| crate::gate::GateResult::Return(0xC000_0008)));
+            let _armed = arm(STEP_DISPATCHER, 0, 0);
+            let _raw = dispatch_raw_syscalls(ENTRY).unwrap();
+            enter_guest(STEP_CALLER, STACK + 0x1_0000, [0; 3]).unwrap()
+        })
+        .join()
+        .unwrap();
+        for a in [ENTRY, STEP_CALLER, STEP_DISPATCHER, STEP_DATA] {
+            unmap(a, 0x1000).unwrap();
+        }
+        unmap(STACK, 0x1_0000).unwrap();
+        r
+    }
+
+    #[test]
+    fn a_raw_syscall_with_the_trap_flag_enters_without_it() {
+        // The entry returns `(R11 & TF) << 32 | (its own RFLAGS & TF)` to
+        // RCX: the flags the `syscall` was issued with keep TF, the entry
+        // runs without it, so no step is taken in it (it would end the run
+        // in the dispatcher with an entry address).
+        let entry = [
+            0x9C, 0x58, // pushfq; pop rax
+            0x25, 0x00, 0x01, 0x00, 0x00, // and eax, 0x100
+            0x4C, 0x89, 0xDA, // mov rdx, r11
+            0x81, 0xE2, 0x00, 0x01, 0x00, 0x00, // and edx, 0x100
+            0x48, 0xC1, 0xE2, 0x20, // shl rdx, 32
+            0x48, 0x09, 0xD0, // or rax, rdx
+            0xFF, 0xE1, // jmp rcx
+        ];
+        let caller = stepping(&[0xB8, 0x52, 0, 0, 0], &[0x0F, 0x05, 0xC3]); // mov eax, 0x52 .. syscall; ret
+        assert_eq!(run_stepped(&entry, &caller), GuestReturn::Returned(0x100 << 32));
+    }
+
+    #[test]
+    fn a_gate_call_with_the_trap_flag_steps_as_one_instruction() {
+        // `call rax` into the gate with TF set: the step lands after the
+        // call, at the `nop`, with the gate's status in RAX, and never in
+        // host code (which would end the process).
+        let mut body = vec![0x48, 0xB8]; // mov rax, gate_entry
+        body.extend(crate::gate::gate_entry_address().to_le_bytes());
+        body.extend([0xB9, 0x34, 0x12, 0, 0]); // mov ecx, 0x1234
+        let caller = stepping(&body, &[0xFF, 0xD0, 0x90, 0xC3]); // call rax; nop; ret
+        let nop = caller.len() as u64 - 2;
+        assert_eq!(run_stepped(&entry_code(), &caller), GuestReturn::Returned(nop << 32 | 0xC000_0008));
+    }
+
+    #[test]
+    fn a_step_into_host_code_outside_the_gate_is_dropped() {
+        // `ret` to the host's entry frame with TF set: the step would trap
+        // in host code; the flag is cleared there and the call returns.
+        let caller = stepping(&[0xB8, 0x77, 0, 0, 0], &[0xC3]); // mov eax, 0x77 .. ret
+        assert_eq!(run_stepped(&entry_code(), &caller), GuestReturn::Returned(0x77));
     }
 }

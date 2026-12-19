@@ -1,0 +1,16 @@
+# M11, D982, self-checking (tests/guest-progs/m11_tfsyscall.c): runs
+# m11_tfsyscall_probe.exe and compares its output line by line with native
+# run 50469788426 of m11_tfsyscall_probe on Windows 26100
+# (docs/m11-evidence/tfsyscall/run-50469788426/): a raw `syscall` executed
+# with the trap flag steps as one instruction, the step after it at the
+# next instruction with RAX the status; number 0xFFFFFFFF without user32.dll
+# reaches the top-level filter (D977); ntdll's own ZwClose called with the
+# trap flag returns its status and the caller gets its step, minwine's own
+# steps inside ntdll checked only for being there (D953). No golden: Wine
+# is not the reference here.
+exe = m11_tfsyscall.exe
+files = m11_tfsyscall_probe.exe
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = no-display

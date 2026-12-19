@@ -778,6 +778,23 @@ extern "C" fn on_fault(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::ff
     if let Some(first) = DELIVERING.with(Cell::get) {
         fatal(first.sig, first.code, first.rip, first.addr, b"nested fault", None);
     }
+    if sig == SIGTRAP && si_code == TRAP_TRACE && !(GUEST_START..GUEST_END).contains(&rip) {
+        // The guest's trap flag in host code (D982): host code never sets
+        // it, so the guest's single stepping reached host code. That is
+        // never a host fault. The flag goes; a `call` into the gate resumes
+        // in its stepped twin, whose return steps the guest again after the
+        // call; anything else (a direct host call, a return into the host)
+        // ends the guest's single stepping there.
+        set(reg::EFL, g[reg::EFL] & !u64::from(Context::EFLAGS_TF));
+        if rip == crate::gate::gate_entry_address() {
+            set(reg::RIP, crate::gate::gate_entry_stepped_address());
+        } else if !STEP_DROPPED.swap(true, core::sync::atomic::Ordering::Relaxed) {
+            write_diagnostic(
+                b"minwine: a guest single step reached host code outside the gate; the step is dropped (D982)\n",
+            );
+        }
+        return;
+    }
     if let Some(recovery) = crate::guest_copy::recovery(sig, si_code, addr, rip, g[reg::RDI], g[reg::RSI], g[reg::RCX])
     {
         // Only RIP changes. Sigreturn resumes the assembly recovery/return,
@@ -993,6 +1010,10 @@ const HOST_SYSCALLS_LEN: u64 = (1 << 57) - GUEST_END;
 /// (0: none). One ntdll serves every thread.
 static RAW_SYSCALL_ENTRY: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 
+/// Set once a guest single step that reached host code outside the gate has
+/// been dropped and reported (D982).
+static STEP_DROPPED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// The SIGSYS handler's installation, once per process.
 static SIGSYS_HANDLER: std::sync::OnceLock<Result<(), i32>> = std::sync::OnceLock::new();
 
@@ -1106,6 +1127,10 @@ extern "C" fn on_sigsys(sig: i32, info: *mut core::ffi::c_void, uc: *mut core::f
     }
     set(reg::RCX, rip);
     set(reg::R11, g[reg::EFL]);
+    // The `syscall` masked TF, as Linux's flag mask does on entry: the
+    // entry runs without it, R11 keeps it, and the entry's return sets it
+    // again so that the step lands after the `syscall` (D982).
+    set(reg::EFL, g[reg::EFL] & !u64::from(Context::EFLAGS_TF));
     set(reg::RIP, entry);
 }
 

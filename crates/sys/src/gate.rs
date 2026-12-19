@@ -79,78 +79,113 @@ unsafe extern "sysv64" {
     fn minwine_gate_set_stack(top: u64);
 }
 
-/// The gate entry, `extern "win64" fn(call: *const RawCall) -> NTSTATUS`.
-/// Its address goes in the gate page's entry slot.
-#[unsafe(naked)]
-pub extern "win64" fn gate_entry(call: u64) -> u32 {
-    // Entry: RCX = the RawCall's address, RSP = the guest stack.
-    // Host stack layout from its top: the stack top (to restore the slot),
-    // the guest RSP, RDI, RSI, then XMM6 to XMM15 (160 bytes). The top is
-    // 16-byte aligned, so RSP is 16-byte aligned at the `call`.
-    core::arch::naked_asm!(
-        "mov rax, qword ptr [rip + minwine_gate_stack@GOTTPOFF]",
-        "mov r10, qword ptr fs:[rax]",
-        "test r10, r10",
-        "jz 3f",
-        "mov qword ptr fs:[rax], 0",
-        "mov r11, rsp",
-        "mov rsp, r10",
-        "push r10",
-        "push r11",
-        "push rdi",
-        "push rsi",
-        "sub rsp, 160",
-        "movaps [rsp], xmm6",
-        "movaps [rsp + 16], xmm7",
-        "movaps [rsp + 32], xmm8",
-        "movaps [rsp + 48], xmm9",
-        "movaps [rsp + 64], xmm10",
-        "movaps [rsp + 80], xmm11",
-        "movaps [rsp + 96], xmm12",
-        "movaps [rsp + 112], xmm13",
-        "movaps [rsp + 128], xmm14",
-        "movaps [rsp + 144], xmm15",
-        "cld",
-        "mov rdi, rcx",
-        "mov rsi, r11",
-        "call {dispatch}",
-        "movaps xmm6, [rsp]",
-        "movaps xmm7, [rsp + 16]",
-        "movaps xmm8, [rsp + 32]",
-        "movaps xmm9, [rsp + 48]",
-        "movaps xmm10, [rsp + 64]",
-        "movaps xmm11, [rsp + 80]",
-        "movaps xmm12, [rsp + 96]",
-        "movaps xmm13, [rsp + 112]",
-        "movaps xmm14, [rsp + 128]",
-        "movaps xmm15, [rsp + 144]",
-        "add rsp, 160",
-        "pop rsi",
-        "pop rdi",
-        "pop r11",
-        "pop r10",
-        "mov rcx, qword ptr [rip + minwine_gate_stack@GOTTPOFF]",
-        "mov qword ptr fs:[rcx], r10",
-        "bt rax, 32",
-        "jc 2f",
-        "mov rsp, r11",
-        "ret",
-        // Exit: EAX holds the exit code, bit 33 marks a thread exit.
-        "2:",
-        "mov rdi, rax",
-        "jmp minwine_exit_to_entry",
-        // No gate on this thread, or a nested call.
-        "3:",
-        "mov eax, {internal_error}",
-        "ret",
-        dispatch = sym minwine_gate_dispatch,
-        internal_error = const STATUS_INTERNAL_ERROR,
-    )
+/// A gate entry, `extern "win64" fn(call: *const RawCall) -> NTSTATUS`,
+/// whose return to the guest is the instructions `$ret` (they end in `ret`,
+/// with RSP the guest's at the call).
+macro_rules! gate_entry_fn {
+    ($(#[$doc:meta])* $name:ident, $($ret:literal),+) => {
+        $(#[$doc])*
+        #[unsafe(naked)]
+        pub extern "win64" fn $name(call: u64) -> u32 {
+            // Entry: RCX = the RawCall's address, RSP = the guest stack.
+            // Host stack layout from its top: the stack top (to restore the slot),
+            // the guest RSP, RDI, RSI, then XMM6 to XMM15 (160 bytes). The top is
+            // 16-byte aligned, so RSP is 16-byte aligned at the `call`.
+            core::arch::naked_asm!(
+                "mov rax, qword ptr [rip + minwine_gate_stack@GOTTPOFF]",
+                "mov r10, qword ptr fs:[rax]",
+                "test r10, r10",
+                "jz 3f",
+                "mov qword ptr fs:[rax], 0",
+                "mov r11, rsp",
+                "mov rsp, r10",
+                "push r10",
+                "push r11",
+                "push rdi",
+                "push rsi",
+                "sub rsp, 160",
+                "movaps [rsp], xmm6",
+                "movaps [rsp + 16], xmm7",
+                "movaps [rsp + 32], xmm8",
+                "movaps [rsp + 48], xmm9",
+                "movaps [rsp + 64], xmm10",
+                "movaps [rsp + 80], xmm11",
+                "movaps [rsp + 96], xmm12",
+                "movaps [rsp + 112], xmm13",
+                "movaps [rsp + 128], xmm14",
+                "movaps [rsp + 144], xmm15",
+                "cld",
+                "mov rdi, rcx",
+                "mov rsi, r11",
+                "call {dispatch}",
+                "movaps xmm6, [rsp]",
+                "movaps xmm7, [rsp + 16]",
+                "movaps xmm8, [rsp + 32]",
+                "movaps xmm9, [rsp + 48]",
+                "movaps xmm10, [rsp + 64]",
+                "movaps xmm11, [rsp + 80]",
+                "movaps xmm12, [rsp + 96]",
+                "movaps xmm13, [rsp + 112]",
+                "movaps xmm14, [rsp + 128]",
+                "movaps xmm15, [rsp + 144]",
+                "add rsp, 160",
+                "pop rsi",
+                "pop rdi",
+                "pop r11",
+                "pop r10",
+                "mov rcx, qword ptr [rip + minwine_gate_stack@GOTTPOFF]",
+                "mov qword ptr fs:[rcx], r10",
+                "bt rax, 32",
+                "jc 2f",
+                "mov rsp, r11",
+                $($ret,)+
+                // Exit: EAX holds the exit code, bit 33 marks a thread exit.
+                "2:",
+                "mov rdi, rax",
+                "jmp minwine_exit_to_entry",
+                // No gate on this thread, or a nested call.
+                "3:",
+                "mov eax, {internal_error}",
+                $($ret,)+
+                dispatch = sym minwine_gate_dispatch,
+                internal_error = const STATUS_INTERNAL_ERROR,
+            )
+        }
+    };
 }
+
+gate_entry_fn!(
+    /// The gate entry. Its address goes in the gate page's entry slot.
+    gate_entry,
+    "ret"
+);
+
+gate_entry_fn!(
+    /// The gate entry for a call made with the guest's trap flag set (D982).
+    /// The single step of the guest's `call` would trap at `gate_entry`,
+    /// in host code; the fault handler takes that trap, clears the flag and
+    /// resumes here instead. The call runs as `gate_entry`'s does, and the
+    /// return sets the flag again with `popfq` right before `ret`, so the
+    /// guest's next single step is reported at the return address, the
+    /// instruction after its `call`, with the status in RAX: the gate call
+    /// steps as one instruction, as a `syscall` does on Windows. The flags
+    /// word goes in the eight bytes below the return address, which the
+    /// guest's `call` has left free (Win64 has no red zone).
+    gate_entry_stepped,
+    "pushfq",
+    "or qword ptr [rsp], 0x100",
+    "popfq",
+    "ret"
+);
 
 /// The address to store in the gate page's entry slot.
 pub fn gate_entry_address() -> u64 {
     gate_entry as extern "win64" fn(u64) -> u32 as usize as u64
+}
+
+/// The address of [`gate_entry_stepped`].
+pub(crate) fn gate_entry_stepped_address() -> u64 {
+    gate_entry_stepped as extern "win64" fn(u64) -> u32 as usize as u64
 }
 
 thread_local! {

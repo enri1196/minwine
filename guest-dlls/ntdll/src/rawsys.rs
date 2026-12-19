@@ -37,7 +37,9 @@ use crate::ptr::{self, GuestPtr, GuestSlice, addr_of};
 // 50306002506 (D977): RAX the status, zero-extended, and sign-extended for
 // STATUS_ACCESS_VIOLATION; RCX the address after the `syscall`, R11 and
 // RFLAGS the flags it was issued with (D975); RDX, R9 and R10 zero; R8 the
-// caller's RSP; XMM0 to XMM5 zero; every other register as it was.
+// caller's RSP; XMM0 to XMM5 zero; every other register as it was. A
+// `syscall` issued with the trap flag returns with it through `iretq`, so
+// that the single step is reported after the `syscall` (D982).
 #[cfg(windows)]
 core::arch::global_asm!(
     r#"
@@ -164,12 +166,28 @@ minwine_raw_syscall_frame:
     mov r11, [rbp + 24]
     btr r11, 16
     mov r8, [rbp + 32]
+    bt r11, 8
+    jc 8f
     push r11
     popfq
     mov rsp, rbp
     pop rbp
     mov rsp, r8
     jmp rcx
+8:
+    // Issued with the trap flag (D982): the SIGSYS handler masked it for
+    // this code, as the CPU's flag mask does for the kernel. The `syscall`
+    // steps as one instruction, so the step is reported at the address
+    // after it, with RAX the status (native run 50469788426). `popfq` sets
+    // TF and the next instruction, `iretq` through the machine frame
+    // (resume RIP, CS, the flags, the caller's RSP, SS), traps once it is
+    // done: at the resume address, before that instruction runs.
+    mov [rbp + 24], r11
+    mov rsp, rbp
+    pop rbp
+    push r11
+    popfq
+    iretq
     .seh_endproc
 
     // The user callback that a win32k number makes in a process without
@@ -336,7 +354,9 @@ fn user32_loaded() -> bool {
 }
 
 /// The handler of `minwine_raw_syscall_callback`'s frame: an exception
-/// that no vectored handler took ends the process with
+/// that no vectored handler took goes to the unhandled-exception filter,
+/// as the program's top-level filter saw it in native run 50469788426
+/// (D982), and then ends the process with
 /// `STATUS_FATAL_USER_CALLBACK_EXCEPTION`, as one in a Windows user
 /// callback does (D977).
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -344,6 +364,9 @@ extern "system" fn raw_syscall_callback_handler(record: u64, _frame: u64, contex
     let flags = field!(GuestPtr::<ExceptionRecord>::new(record), ExceptionRecord.exception_flags).read();
     if flags & ExceptionRecord::UNWIND != 0 {
         return disposition::CONTINUE_SEARCH;
+    }
+    if crate::except::unhandled_filter(record, context) == disposition::FILTER_CONTINUE_EXECUTION {
+        return disposition::CONTINUE_EXECUTION;
     }
     crate::except::log_unhandled(record, context);
     raw_syscall_callback_end()

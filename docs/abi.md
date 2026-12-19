@@ -513,10 +513,19 @@ the table above, and they are not Windows':
   RAX is the status zero-extended except `STATUS_ACCESS_VIOLATION`, which is
   sign-extended, and nothing below the caller's RSP is written. The other
   registers are preserved under the Win64 convention.
+- **Trap flag** (D982). A `syscall` issued with TF set steps as one
+  instruction, as on Windows 26100 (native run 50469788426): the single
+  step is reported at the instruction after it (`ExceptionAddress` = RIP),
+  with RAX the status and the flags the `syscall` was issued with. Nothing
+  of minwine's runs with TF. A `call` into the gate (any minwine ntdll call)
+  with TF set also steps as one instruction, the step reported at the
+  return address; a single step that reaches host code any other way is
+  dropped and logged once.
 - **Unknown numbers** return `STATUS_INVALID_SYSTEM_SERVICE` (0xC000001C).
   A win32k number (bit 12 set) issued while `user32.dll` is not loaded is
   instead an access violation at address 0 in ntdll's
-  `minwine_raw_syscall_callback` frame; unhandled, it ends the process with
+  `minwine_raw_syscall_callback` frame; unhandled, it goes to the
+  unhandled-exception filter (D982) and then ends the process with
   `STATUS_FATAL_USER_CALLBACK_EXCEPTION` (0xC000041D, D977). ntdll logs each
   such number once.
 - **Mechanism.** Each guest thread runs with Linux Syscall User Dispatch on.
@@ -530,7 +539,10 @@ the table above, and they are not Windows':
   a machine frame with unwind data (`.seh_pushframe`) so the unwinder
   reaches the caller, copies the stack arguments, calls the export, sets
   the registers above, restores RFLAGS, moves back to the caller's RSP and
-  jumps to the resume address. A
+  jumps to the resume address. With TF in the issued flags, the handler
+  clears TF for the entry (R11 keeps it), and the entry returns through
+  `popfq; iretq` over its machine frame, so the step lands at the resume
+  address (D982). A
   `SIGSYS` outside these conditions terminates the process with
   `STATUS_INVALID_SYSTEM_SERVICE`.
 - **Host.** This needs Linux 5.11 (`minwine doctor`:

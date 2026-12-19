@@ -70,3 +70,20 @@ rip            0x3ff80267719c      0x3ff80267719c	rax            0x102          
 rip            0x3ff802763baa      0x3ff802763baa	rax            0xc0000008          3221225480	rcx            0x3ff802763baa      70334425742250	r11            0x246               582
 rip            0x3ff8025bb3d4      0x3ff8025bb3d4	rax            0xc0000005          3221225477	rcx            0x3ff8025bb3d4      70334424003540	r11            0x246               582
 rip            0x180002100         0x180002100	rax            0x180005038         6442471480	rcx            0xe111000d          3775987725	r11            0x246               582
+#
+# 7. am72 (D982 built; gdb script target/gowr-work/tf/raw-status.gdb): every raw syscall's number,
+# status and resume address at minwine_raw_syscall's status point (ntdll+0x1456), the object name
+# for a not-found status, and preloader's error reporter (0x180002100). The single-stepped 0xFFF
+# passes; number 0x4A is ZwOpenSection in minwine's Zw order (D953).
+RAW nr=9e status=102 resume=3ff80267719c oa=16f380
+RAW nr=9e status=c0000008 resume=3ff802763baa oa=0
+RAW nr=9e status=c0000005 resume=3ff8025bb3d4 oa=ffffffffffffd8f0
+RAW nr=9c status=c0000008 resume=3ff80272555f oa=0
+RAW nr=9c status=c0000024 resume=3ff802595293 oa=0
+RAW nr=9c status=c00000ef resume=3ff8025bc2f7 oa=0
+RAW nr=9c status=c0000005 resume=3ff8027c71df oa=0
+RAW nr=fff status=c000001c resume=3ff8023733eb oa=0
+RAW nr=4a status=c000003a resume=3ff802698c78 oa=16f700
+  NAME \KnownDlls\ntdll.dll
+ERR-REPORTER rcx=c000003a rdx=1 r8=3ff802200000 ret=3ff80267ca46
+minwine[guest]: ntdll.dll!_snwprintf_s is not implemented: terminating with STATUS_NOT_IMPLEMENTED

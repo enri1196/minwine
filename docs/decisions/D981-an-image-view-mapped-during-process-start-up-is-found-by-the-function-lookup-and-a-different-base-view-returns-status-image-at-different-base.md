@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-19
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D982
 - **Superseded by:** —
 
 minwine follows three rules that native runs 50464881772 and 50465955894 of
