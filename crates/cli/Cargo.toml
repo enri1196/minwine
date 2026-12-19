@@ -31,6 +31,9 @@ registry.workspace = true
 shell.workspace = true
 steam.workspace = true
 steam-abi.workspace = true
+# D1005: the media host extension and its ABI.
+media.workspace = true
+mfcore.workspace = true
 # D859: MFC from the Visual C++ redistributable Steam downloaded, and the
 # bundle's SHA-256 in the prefix's marker.
 redist.workspace = true

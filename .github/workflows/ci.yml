@@ -30,6 +30,13 @@ jobs:
       # `sys` links FAudio's core archive (M9 Task 34, D550), built against the SDL3 above.
       - name: Build the pinned FAudio 26.11 and its core archive (docs/dependencies.md §5)
         run: timeout 1200s cargo xtask faudio-build
+      # `sys::media` links the pinned FFmpeg's shared libraries (D1004), built
+      # with the pinned NASM (D1003); ffmpeg-sys-next's bindgen needs libclang (D1007).
+      - name: Build the pinned NASM 3.02 and FFmpeg 9.1 (D1003, D1004)
+        run: |
+          sudo apt-get install -y --no-install-recommends libclang-dev
+          timeout 1200s cargo xtask nasm-build
+          timeout 2400s cargo xtask ffmpeg-build
       - name: Install host mathematical reference libraries (D142)
         run: sudo apt-get update && sudo apt-get install -y libmpfr-dev libmpc-dev
       # fmt, clippy -D warnings, tests, check-lints, check-guest-unsafe,
@@ -65,6 +72,13 @@ jobs:
       # `sys` links FAudio's core archive (M9 Task 34, D550), built against the SDL3 above.
       - name: Build the pinned FAudio 26.11 and its core archive (docs/dependencies.md §5)
         run: timeout 1200s cargo xtask faudio-build
+      # `sys::media` links the pinned FFmpeg's shared libraries (D1004), built
+      # with the pinned NASM (D1003); ffmpeg-sys-next's bindgen needs libclang (D1007).
+      - name: Build the pinned NASM 3.02 and FFmpeg 9.1 (D1003, D1004)
+        run: |
+          sudo apt-get install -y --no-install-recommends libclang-dev
+          timeout 1200s cargo xtask nasm-build
+          timeout 2400s cargo xtask ffmpeg-build
       - name: Install llvm-mingw
         env:
           GH_TOKEN: ${{ github.token }}
@@ -117,6 +131,13 @@ jobs:
         run: timeout 1200s cargo xtask sdl-build
       - name: Build the pinned FAudio 26.11 and its core archive (docs/dependencies.md §5)
         run: timeout 1200s cargo xtask faudio-build
+      # `sys::media` links the pinned FFmpeg's shared libraries (D1004), built
+      # with the pinned NASM (D1003); ffmpeg-sys-next's bindgen needs libclang (D1007).
+      - name: Build the pinned NASM 3.02 and FFmpeg 9.1 (D1003, D1004)
+        run: |
+          sudo apt-get install -y --no-install-recommends libclang-dev
+          timeout 1200s cargo xtask nasm-build
+          timeout 2400s cargo xtask ffmpeg-build
       - name: Install the pinned nightly (fuzz/rust-toolchain.toml)
         working-directory: fuzz
         run: rustup toolchain install

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-19
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1005, D1006
 - **Superseded by:** —
 
 **Decision.** `mfplat.dll` and `mfreadwrite.dll` become guest DLLs and leave

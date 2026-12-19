@@ -12,6 +12,7 @@ io-uring.workspace = true
 libc.workspace = true
 rustix.workspace = true
 sdl3-sys.workspace = true
+ffmpeg-next.workspace = true
 
 [features]
 default = []

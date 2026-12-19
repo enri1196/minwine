@@ -1,0 +1,17 @@
+[package]
+name = "media"
+description = "The media host extension (M11, D945, D1005): containers read and decoded on the host with the pinned FFmpeg (sys::media) for mfreadwrite.dll's source reader, the guest's bytes pulled through the bridge in mfcore::bridge. Safe code."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+guest-mem.workspace = true
+mfcore.workspace = true
+nt-types.workspace = true
+runtime.workspace = true
+sys.workspace = true
+
+[lints]
+workspace = true

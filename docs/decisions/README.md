@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-985 entries: 974 active, 11 superseded.
+990 entries: 979 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -953,7 +953,7 @@ is in `claude.md`, section "Decisions".
 | D942 | M11: HID collections in the NT layer, their names, records, codes and setupapi sets (amends D770, D778, D825) | active | M11 | D946 | — | [D942-m11-hid-collections-in-the-nt-layer-their-names-records-codes-and-setupapi-sets-amends-d770-d778-d825.md](D942-m11-hid-collections-in-the-nt-layer-their-names-records-codes-and-setupapi-sets-amends-d770-d778-d825.md) |
 | D943 | M11: an XInput pad hides while its HID collection is open for reading (amends D454) | active | M11 | — | — | [D943-m11-an-xinput-pad-hides-while-its-hid-collection-is-open-for-reading-amends-d454.md](D943-m11-an-xinput-pad-hides-while-its-hid-collection-is-open-for-reading-amends-d454.md) |
 | D944 | M11: scripted HID devices through MINWINE_TEST_HID | active | M11 | — | — | [D944-m11-scripted-hid-devices-through-minwine-test-hid.md](D944-m11-scripted-hid-devices-through-minwine-test-hid.md) |
-| D945 | Media Foundation in M11: guest DLLs over a host media crate and a pinned FFmpeg (amends D858) | active | M11 | D1002 | — | [D945-media-foundation-in-m11-guest-dlls-over-a-host-media-crate-and-a-pinned-ffmpeg-amends-d858.md](D945-media-foundation-in-m11-guest-dlls-over-a-host-media-crate-and-a-pinned-ffmpeg-amends-d858.md) |
+| D945 | Media Foundation in M11: guest DLLs over a host media crate and a pinned FFmpeg (amends D858) | active | M11 | D1002, D1003, D1004, D1005, D1007 | — | [D945-media-foundation-in-m11-guest-dlls-over-a-host-media-crate-and-a-pinned-ffmpeg-amends-d858.md](D945-media-foundation-in-m11-guest-dlls-over-a-host-media-crate-and-a-pinned-ffmpeg-amends-d858.md) |
 | D946 | M11: A HID write needs only the length of the report it names (amends D942) | active | M11 | — | — | [D946-m11-a-hid-write-needs-only-the-length-of-the-report-it-names-amends-d942.md](D946-m11-a-hid-write-needs-only-the-length-of-the-report-it-names-amends-d942.md) |
 | D947 | On KDE the primary monitor is the one KWin announces first in its output order (amends D824) | active | M11 | D950 | — | [D947-on-kde-the-primary-monitor-is-the-one-kwin-announces-first-in-its-output-order-amends-d824.md](D947-on-kde-the-primary-monitor-is-the-one-kwin-announces-first-in-its-output-order-amends-d824.md) |
 | D948 | M11: vkd3d-proton's shader cache, one folder per GPU, set by vulkan-1.dll's vkCreateDevice (amends D754, D814) | active | M11 | — | — | [D948-m11-vkd3d-proton-s-shader-cache-one-folder-per-gpu-set-by-vulkan-1-dll-s-vkcreatedevice-amends-d754-d814.md](D948-m11-vkd3d-proton-s-shader-cache-one-folder-per-gpu-set-by-vulkan-1-dll-s-vkcreatedevice-amends-d754-d814.md) |
@@ -1009,6 +1009,11 @@ is in `claude.md`, section "Decisions".
 | D999 | An opt-in trace of every NT call through the gate | active | M11 | — | — | [D999-an-opt-in-trace-of-every-nt-call-through-the-gate.md](D999-an-opt-in-trace-of-every-nt-call-through-the-gate.md) |
 | D1000 | WinTrust's signer carries crypt32's chain context | active | M11 | — | — | [D1000-wintrust-s-signer-carries-crypt32-s-chain-context.md](D1000-wintrust-s-signer-carries-crypt32-s-chain-context.md) |
 | D1001 | NieR Replicant's Steam interface set bridged: SteamClient017 and its old versions (amends D787) | active | M11 | — | — | [D1001-nier-replicant-s-steam-interface-set-bridged-steamclient017-and-its-old-versions.md](D1001-nier-replicant-s-steam-interface-set-bridged-steamclient017-and-its-old-versions.md) |
-| D1002 | mfplat and mfreadwrite guest DLLs for NieR Replicant, before decoding (amends D945) | active | M11 | — | — | [D1002-mfplat-and-mfreadwrite-guest-dlls-for-nier-replicant-before-decoding.md](D1002-mfplat-and-mfreadwrite-guest-dlls-for-nier-replicant-before-decoding.md) |
+| D1002 | mfplat and mfreadwrite guest DLLs for NieR Replicant, before decoding (amends D945) | active | M11 | D1005, D1006 | — | [D1002-mfplat-and-mfreadwrite-guest-dlls-for-nier-replicant-before-decoding.md](D1002-mfplat-and-mfreadwrite-guest-dlls-for-nier-replicant-before-decoding.md) |
+| D1003 | NASM 3.02, pinned, to build FFmpeg (amends D945) | active | M11 | — | — | [D1003-nasm-3-02-pinned-to-build-ffmpeg.md](D1003-nasm-3-02-pinned-to-build-ffmpeg.md) |
+| D1004 | FFmpeg 9.1, pinned, as shared libraries with a `_minwine` suffix (amends D945) | active | M11 | — | — | [D1004-ffmpeg-9-1-pinned-shared-libraries-with-a-minwine-suffix.md](D1004-ffmpeg-9-1-pinned-shared-libraries-with-a-minwine-suffix.md) |
+| D1005 | The media host extension and mfreadwrite's source reader (amends D945, D1002) | active | M11 | — | — | [D1005-the-media-host-extension-and-mfreadwrite-s-source-reader.md](D1005-the-media-host-extension-and-mfreadwrite-s-source-reader.md) |
+| D1006 | mfplat's rules from native runs; DXGI surface buffers and IMFAudioMediaType (amends D1002) | active | M11 | — | — | [D1006-mfplat-s-rules-from-native-runs-dxgi-surface-buffers-and-imfaudiomediatype.md](D1006-mfplat-s-rules-from-native-runs-dxgi-surface-buffers-and-imfaudiomediatype.md) |
+| D1007 | ffmpeg-next 9.1.0 and ffmpeg-sys-next 9.1.1 as the FFmpeg bindings (amends D945) | active | M11 | — | — | [D1007-ffmpeg-next-9-1-0-and-ffmpeg-sys-next-9-1-1-as-the-bindings.md](D1007-ffmpeg-next-9-1-0-and-ffmpeg-sys-next-9-1-1-as-the-bindings.md) |
 
 <!-- index:end -->

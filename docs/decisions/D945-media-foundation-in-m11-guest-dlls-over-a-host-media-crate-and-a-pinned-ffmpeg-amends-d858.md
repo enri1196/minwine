@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-16
 - **Milestone:** M11
-- **Amended by:** D1002
+- **Amended by:** D1002, D1003, D1004, D1005, D1007
 - **Superseded by:** —
 
 **Decision.** Video playback through Media Foundation moves from plan §5

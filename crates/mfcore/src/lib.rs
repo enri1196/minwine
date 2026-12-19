@@ -38,6 +38,12 @@ pub mod hr {
     pub const MF_E_DXGI_DEVICE_NOT_INITIALIZED: u32 = 0x8004_1000;
     pub const MF_E_DXGI_NEW_VIDEO_DEVICE: u32 = 0x8004_1001;
     pub const MF_E_DXGI_VIDEO_DEVICE_LOCKED: u32 = 0x8004_1002;
+    pub const MF_E_NO_MORE_TYPES: u32 = 0xC00D_36B9;
+    pub const MF_E_UNSUPPORTED_SERVICE: u32 = 0xC00D_36BA;
+    pub const MF_E_INVALIDREQUEST: u32 = 0xC00D_36B2;
+    pub const MF_E_INVALIDSTREAMNUMBER: u32 = 0xC00D_36B3;
+    pub const MF_E_NOTACCEPTING: u32 = 0xC00D_36B5;
+    pub const MF_E_UNSUPPORTED_TIME_FORMAT: u32 = 0xC00D_36C5;
 }
 
 /// Interface IDs and attribute keys.
@@ -48,6 +54,8 @@ pub mod ids {
         guid(0x2cd2d921, 0xc447, 0x44a7, [0xa1, 0x3c, 0x4a, 0xda, 0xbf, 0xc2, 0x47, 0xe3]);
     pub const IID_IMFMEDIATYPE: Guid =
         guid(0x44ae0fa8, 0xea31, 0x4109, [0x8d, 0x2e, 0x4c, 0xae, 0x49, 0x97, 0xc5, 0x55]);
+    pub const IID_IMFAUDIOMEDIATYPE: Guid =
+        guid(0x26a0adc3, 0xce26, 0x4672, [0x93, 0x04, 0x69, 0x55, 0x2e, 0xdd, 0x3f, 0xaf]);
     pub const IID_IMFDXGIDEVICEMANAGER: Guid =
         guid(0xeb533d5d, 0x2db6, 0x40f8, [0x97, 0xa9, 0x49, 0x46, 0x92, 0x01, 0x4f, 0x07]);
     pub const IID_IMFASYNCRESULT: Guid =
@@ -63,27 +71,86 @@ pub mod ids {
         guid(0xc9173739, 0x5e56, 0x461c, [0xb7, 0x13, 0x46, 0xfb, 0x99, 0x5c, 0xb9, 0x5f]);
     pub const MF_MT_USER_DATA: Guid =
         guid(0xb6bc765f, 0x4c3b, 0x40a4, [0xbd, 0x51, 0x25, 0x35, 0xb6, 0x6f, 0xe0, 0x9d]);
+
+    // The source reader's (D1005), from the SDK's `mfapi.h`, `mfidl.h`,
+    // `mfreadwrite.h` and `mfobjects.h`.
+    pub const IID_IMFSOURCEREADER: Guid =
+        guid(0x70ae66f2, 0xc809, 0x4e4f, [0x89, 0x15, 0xbd, 0xcb, 0x40, 0x6b, 0x79, 0x93]);
+    pub const IID_IMFSOURCEREADERCALLBACK: Guid =
+        guid(0xdeec8d99, 0xfa1d, 0x4d82, [0x84, 0xc2, 0x2c, 0x89, 0x69, 0x94, 0x48, 0x67]);
+    pub const MF_MT_FRAME_SIZE: Guid =
+        guid(0x1652c33d, 0xd6b2, 0x4012, [0xb8, 0x34, 0x72, 0x03, 0x08, 0x49, 0xa3, 0x7d]);
+    pub const MF_MT_FRAME_RATE: Guid =
+        guid(0xc459a2e8, 0x3d2c, 0x4e44, [0xb1, 0x32, 0xfe, 0xe5, 0x15, 0x6c, 0x7b, 0xb0]);
+    pub const MF_MT_PIXEL_ASPECT_RATIO: Guid =
+        guid(0xc6376a1e, 0x8d0a, 0x4027, [0xbe, 0x45, 0x6d, 0x9a, 0x0a, 0xd3, 0x9b, 0xb6]);
+    pub const MF_MT_INTERLACE_MODE: Guid =
+        guid(0xe2724bb8, 0xe676, 0x4806, [0xb4, 0xb2, 0xa8, 0xd6, 0xef, 0xb4, 0x4c, 0xcd]);
+    pub const MF_MT_AVG_BITRATE: Guid =
+        guid(0x20332624, 0xfb0d, 0x4d9e, [0xbd, 0x0d, 0xcb, 0xf6, 0x78, 0x6c, 0x10, 0x2e]);
+    pub const MF_MT_DEFAULT_STRIDE: Guid =
+        guid(0x644b4e48, 0x1e02, 0x4516, [0xb0, 0xeb, 0xc0, 0x1c, 0xa9, 0xd4, 0x9a, 0xc6]);
+    pub const MF_MT_SAMPLE_SIZE: Guid =
+        guid(0xdad3ab78, 0x1990, 0x408b, [0xbc, 0xe2, 0xeb, 0xa6, 0x73, 0xda, 0xcc, 0x10]);
+    pub const MF_MT_FIXED_SIZE_SAMPLES: Guid =
+        guid(0xb8ebefaf, 0xb718, 0x4e04, [0xb0, 0xa9, 0x11, 0x67, 0x75, 0xe3, 0x32, 0x1b]);
+    pub const MF_MT_AUDIO_NUM_CHANNELS: Guid =
+        guid(0x37e48bf5, 0x645e, 0x4c5b, [0x89, 0xde, 0xad, 0xa9, 0xe2, 0x9b, 0x69, 0x6a]);
+    pub const MF_MT_AUDIO_SAMPLES_PER_SECOND: Guid =
+        guid(0x5faeeae7, 0x0290, 0x4c31, [0x9e, 0x8a, 0xc5, 0x34, 0xf6, 0x8d, 0x9d, 0xba]);
+    pub const MF_MT_AUDIO_AVG_BYTES_PER_SECOND: Guid =
+        guid(0x1aab75c8, 0xcfef, 0x451c, [0xab, 0x95, 0xac, 0x03, 0x4b, 0x8e, 0x17, 0x31]);
+    pub const MF_MT_AUDIO_CHANNEL_MASK: Guid =
+        guid(0x55fb5765, 0x644a, 0x4caf, [0x84, 0x79, 0x93, 0x89, 0x83, 0xbb, 0x15, 0x88]);
+    pub const MF_MT_AUDIO_BLOCK_ALIGNMENT: Guid =
+        guid(0x322de230, 0x9eeb, 0x43bd, [0xab, 0x7a, 0xff, 0x41, 0x22, 0x51, 0x54, 0x1d]);
+    pub const MF_MT_AUDIO_BITS_PER_SAMPLE: Guid =
+        guid(0xf2deb57f, 0x40fa, 0x4764, [0xaa, 0x33, 0xed, 0x4f, 0x2d, 0x1f, 0xf6, 0x69]);
+    pub const MF_PD_DURATION: Guid = guid(0x6c990d33, 0xbb8e, 0x477a, [0x85, 0x98, 0x0d, 0x5d, 0x96, 0xfc, 0xd8, 0x8a]);
+    pub const MF_SOURCE_READER_ASYNC_CALLBACK: Guid =
+        guid(0x1e3dbeac, 0xbb43, 0x4c35, [0xb5, 0x07, 0xcd, 0x64, 0x44, 0x64, 0xc9, 0x65]);
+    pub const MF_SOURCE_READER_D3D_MANAGER: Guid =
+        guid(0xec822da2, 0xe1e9, 0x4b29, [0xa0, 0xd8, 0x56, 0x3c, 0x71, 0x9f, 0x52, 0x69]);
+    pub const MF_SOURCE_READER_MEDIASOURCE_CHARACTERISTICS: Guid =
+        guid(0x6d23f5c8, 0xc5d7, 0x4a9b, [0x99, 0x71, 0x5d, 0x11, 0xf8, 0xbc, 0xa8, 0x80]);
+    pub const MFMEDIATYPE_VIDEO: Guid = subtype(0x7364_6976);
+    pub const MFMEDIATYPE_AUDIO: Guid = subtype(0x7364_7561);
+
+    /// A media subtype of the FOURCC or format tag `tag`:
+    /// `{tag-0000-0010-8000-00AA00389B71}`.
+    pub const fn subtype(tag: u32) -> Guid {
+        guid(tag, 0, 0x10, [0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71])
+    }
 }
 
 /// `MF_VERSION` of the Windows 7 and later SDKs, and of Vista's.
 pub const MF_VERSION: u32 = 0x0002_0070;
 pub const MF_VERSION_VISTA: u32 = 0x0001_0070;
 
-/// MFStartup's answer to `version` (its flags are not checked).
+/// MFStartup's answer to `version` (its flags are not checked): any
+/// version whose high word, the SDK version, is at most `MF_VERSION`'s
+/// (D1006: native run 50536350875 accepts 0, 0x10000, 0x20000, 0x20071,
+/// 0x20170 and refuses 0x30070 and 0xFFFFFFFF; the cut at the high word is
+/// inferred from those).
 pub fn startup(version: u32) -> u32 {
-    if version == MF_VERSION || version == MF_VERSION_VISTA { hr::S_OK } else { hr::MF_E_BAD_STARTUP_VERSION }
+    if version >> 16 <= MF_VERSION >> 16 { hr::S_OK } else { hr::MF_E_BAD_STARTUP_VERSION }
 }
 
-/// `MFllMulDiv(a, b, c, d)`: `(a * b + d) / c` in 128 bits, truncated
-/// toward zero. Division by zero and a quotient outside 64 bits saturate
-/// to `i64::MAX` or `i64::MIN` by the sign (inferred, not observed).
+/// `MFllMulDiv(a, b, c, d)` (D1006, native run 50536350875): `a * b + d`
+/// in 128 bits, its magnitude divided by `c`'s (truncated), that quotient
+/// taken as 64 bits and negated when the signs differ, so a quotient of
+/// 2^63 up to 2^64 - 1 wraps. A quotient of 2^64 or more gives `i64::MIN`
+/// (one observation). Division by zero gives `i64::MAX`, or `i64::MIN` when
+/// `a * b + d` is negative.
 pub fn ll_mul_div(a: i64, b: i64, c: i64, d: i64) -> i64 {
     let n = i128::from(a) * i128::from(b) + i128::from(d);
     if c == 0 {
         return if n < 0 { i64::MIN } else { i64::MAX };
     }
-    let q = n / i128::from(c);
-    i64::try_from(q).unwrap_or(if q < 0 { i64::MIN } else { i64::MAX })
+    let q = n.unsigned_abs() / u128::from(c.unsigned_abs());
+    let Ok(q) = u64::try_from(q) else { return i64::MIN };
+    let q = q as i64;
+    if (n < 0) != (c < 0) { q.wrapping_neg() } else { q }
 }
 
 /// `FOURCC` of four ASCII bytes.
@@ -92,37 +159,49 @@ pub const fn fourcc(s: &[u8; 4]) -> u32 {
 }
 
 /// MFGetStrideForBitmapInfoHeader's stride for `format` (a FOURCC or a
-/// D3DFORMAT) `width` pixels wide: RGB formats are padded to 4 bytes,
-/// planar and packed YUV are not (the SDK's "Image Stride" rule). `None`
-/// for a format without a table entry (MF_E_INVALIDMEDIATYPE).
+/// D3DFORMAT) `width` pixels wide (D1006, native run 50536350875): the
+/// row's bytes, padded to 4 for the RGB and packed 4:2:2 formats, negative
+/// (bottom-up) for the D3DFORMATs, in 32 bits that wrap; `None`
+/// (MF_E_INVALIDMEDIATYPE) for width 0, a format without an entry, or a
+/// row past 32 bits. The planar 8-bit formats and MJPG also refuse a width
+/// of 2^30 that fits 32 bits: modelled as a row whose four times overflows
+/// (inferred; only 1920 and 2^30 were observed).
 pub fn stride(format: u32, width: u32) -> Option<i32> {
-    let w = u64::from(width);
-    let rgb = |bpp: u64| (w * bpp).div_ceil(32) * 4;
-    let bytes = match format {
-        // D3DFMT_R8G8B8, A8R8G8B8, X8R8G8B8, R5G6B5, X1R5G5B5, A1R5G5B5, P8, A2B10G10R10, A2R10G10B10, A16B16G16R16F
-        20 => rgb(24),
-        21 | 22 | 31 | 35 => rgb(32),
-        23..=25 => rgb(16),
-        41 => rgb(8),
-        113 => rgb(64),
-        f if f == fourcc(b"YUY2") || f == fourcc(b"UYVY") || f == fourcc(b"YVYU") => w * 2,
-        f if f == fourcc(b"AYUV") || f == fourcc(b"Y410") => w * 4,
+    // (bits per pixel, padded to 4, bottom-up, strict)
+    let (bits, pad, up, strict): (u64, bool, bool, bool) = match format {
+        20 => (24, true, true, false),
+        21 | 22 | 31 | 32 | 35 => (32, true, true, false),
+        23..=26 | 51 => (16, true, true, false),
+        28 | 41 | 50 => (8, true, true, false),
+        36 => (64, true, true, false),
+        80 | 81 => (16, true, false, false),
+        f if f == fourcc(b"YUY2") || f == fourcc(b"UYVY") || f == fourcc(b"YVYU") => (16, true, false, false),
+        f if f == fourcc(b"P010") || f == fourcc(b"P016") => (16, false, false, false),
+        f if f == fourcc(b"AYUV") || f == fourcc(b"Y410") || f == fourcc(b"Y210") => (32, false, false, false),
+        f if f == fourcc(b"Y41P") => (12, false, false, false),
+        f if f == fourcc(b"MJPG") => (24, false, false, true),
         f if f == fourcc(b"NV12")
+            || f == fourcc(b"NV11")
             || f == fourcc(b"YV12")
             || f == fourcc(b"I420")
-            || f == fourcc(b"IYUV")
-            || f == fourcc(b"NV11")
-            || f == fourcc(b"IMC2")
-            || f == fourcc(b"IMC4") =>
+            || f == fourcc(b"IYUV") =>
         {
-            w
-        }
-        f if f == fourcc(b"P010") || f == fourcc(b"P016") || f == fourcc(b"Y210") || f == fourcc(b"Y216") => {
-            if f == fourcc(b"Y210") || f == fourcc(b"Y216") { w * 4 } else { w * 2 }
+            (8, false, false, true)
         }
         _ => return None,
     };
-    i32::try_from(bytes).ok()
+    if width == 0 {
+        return None;
+    }
+    let mut row = u64::from(width) * bits / 8;
+    if pad {
+        row = row.div_ceil(4) * 4;
+    }
+    if row > u64::from(u32::MAX) || (strict && row * 4 > u64::from(u32::MAX)) {
+        return None;
+    }
+    let s = row as u32 as i32;
+    Some(if up { s.wrapping_neg() } else { s })
 }
 
 /// An attribute's value, its strings and blobs borrowed.
@@ -228,37 +307,358 @@ mod tests {
 
     #[test]
     fn startup_versions() {
-        assert_eq!(startup(0x20070), hr::S_OK);
-        assert_eq!(startup(0x10070), hr::S_OK);
-        assert_eq!(startup(0x20071), hr::MF_E_BAD_STARTUP_VERSION);
-        assert_eq!(startup(0), hr::MF_E_BAD_STARTUP_VERSION);
+        // Native run 50536350875 (D1006).
+        for v in [0, 0x10070, 0x20070, 0x20071, 0x2006F, 0x20000, 0x10000, 0x10071, 0x70, 0x20170] {
+            assert_eq!(startup(v), hr::S_OK, "{v:#x}");
+        }
+        assert_eq!(startup(0x30070), hr::MF_E_BAD_STARTUP_VERSION);
+        assert_eq!(startup(u32::MAX), hr::MF_E_BAD_STARTUP_VERSION);
     }
 
+    /// Every `muldiv.*` line of native run 50536350875 (D1006).
     #[test]
     fn mul_div() {
-        assert_eq!(ll_mul_div(10, 20, 3, 0), 66);
-        assert_eq!(ll_mul_div(10, 20, 3, 1), 67);
-        assert_eq!(ll_mul_div(-10, 20, 3, 0), -66);
-        assert_eq!(ll_mul_div(i64::MAX, 2, 2, 0), i64::MAX);
-        assert_eq!(ll_mul_div(i64::MAX, 4, 2, 0), i64::MAX);
-        assert_eq!(ll_mul_div(i64::MIN, 4, 2, 0), i64::MIN);
-        assert_eq!(ll_mul_div(1, 1, 0, 0), i64::MAX);
-        assert_eq!(ll_mul_div(-1, 1, 0, 0), i64::MIN);
-        assert_eq!(ll_mul_div(10_000_000, 1001, 30_000, 0), 333_666);
+        #[rustfmt::skip]
+        let cases: &[(i64, i64, i64, i64, i64)] = &[
+        (0xa_u64 as i64, 0x3_u64 as i64, 0x4_u64 as i64, 0x0_u64 as i64, 0x7_u64 as i64),
+        (0xa_u64 as i64, 0x3_u64 as i64, 0x4_u64 as i64, 0x2_u64 as i64, 0x8_u64 as i64),
+        (0xa_u64 as i64, 0x3_u64 as i64, 0x4_u64 as i64, 0x3_u64 as i64, 0x8_u64 as i64),
+        (0xa_u64 as i64, 0x3_u64 as i64, 0x4_u64 as i64, 0xfffffffffffffffe_u64 as i64, 0x7_u64 as i64),
+        (0xfffffffffffffff6_u64 as i64, 0x3_u64 as i64, 0x4_u64 as i64, 0x0_u64 as i64, 0xfffffffffffffff9_u64 as i64),
+        (0xfffffffffffffff6_u64 as i64, 0x3_u64 as i64, 0x4_u64 as i64, 0x2_u64 as i64, 0xfffffffffffffff9_u64 as i64),
+        (0xfffffffffffffff6_u64 as i64, 0x3_u64 as i64, 0x4_u64 as i64, 0xfffffffffffffffe_u64 as i64, 0xfffffffffffffff8_u64 as i64),
+        (0xa_u64 as i64, 0xfffffffffffffffd_u64 as i64, 0x4_u64 as i64, 0x0_u64 as i64, 0xfffffffffffffff9_u64 as i64),
+        (0xa_u64 as i64, 0x3_u64 as i64, 0xfffffffffffffffc_u64 as i64, 0x0_u64 as i64, 0xfffffffffffffff9_u64 as i64),
+        (0xa_u64 as i64, 0x3_u64 as i64, 0xfffffffffffffffc_u64 as i64, 0x2_u64 as i64, 0xfffffffffffffff8_u64 as i64),
+        (0x1_u64 as i64, 0x1_u64 as i64, 0x0_u64 as i64, 0x0_u64 as i64, 0x7fffffffffffffff_u64 as i64),
+        (0xffffffffffffffff_u64 as i64, 0x1_u64 as i64, 0x0_u64 as i64, 0x0_u64 as i64, 0x8000000000000000_u64 as i64),
+        (0x0_u64 as i64, 0x0_u64 as i64, 0x0_u64 as i64, 0x0_u64 as i64, 0x7fffffffffffffff_u64 as i64),
+        (0x0_u64 as i64, 0x5_u64 as i64, 0x0_u64 as i64, 0x0_u64 as i64, 0x7fffffffffffffff_u64 as i64),
+        (0x5_u64 as i64, 0x7_u64 as i64, 0x0_u64 as i64, 0x3_u64 as i64, 0x7fffffffffffffff_u64 as i64),
+        (0x7fffffffffffffff_u64 as i64, 0x2_u64 as i64, 0x1_u64 as i64, 0x0_u64 as i64, 0xfffffffffffffffe_u64 as i64),
+        (0x8000000000000000_u64 as i64, 0x2_u64 as i64, 0x1_u64 as i64, 0x0_u64 as i64, 0x8000000000000000_u64 as i64),
+        (0x7fffffffffffffff_u64 as i64, 0xfffffffffffffffe_u64 as i64, 0x1_u64 as i64, 0x0_u64 as i64, 0x2_u64 as i64),
+        (0x7fffffffffffffff_u64 as i64, 0x7fffffffffffffff_u64 as i64, 0x7fffffffffffffff_u64 as i64, 0x0_u64 as i64, 0x7fffffffffffffff_u64 as i64),
+        (0x7fffffffffffffff_u64 as i64, 0x3_u64 as i64, 0x2_u64 as i64, 0x0_u64 as i64, 0xbffffffffffffffe_u64 as i64),
+        (0x4000000000000000_u64 as i64, 0x4_u64 as i64, 0x3_u64 as i64, 0x0_u64 as i64, 0x5555555555555555_u64 as i64),
+        (0x7fffffffffffffff_u64 as i64, 0x1_u64 as i64, 0x1_u64 as i64, 0x1_u64 as i64, 0x8000000000000000_u64 as i64),
+        (0x7fffffffffffffff_u64 as i64, 0x1_u64 as i64, 0x1_u64 as i64, 0x7fffffffffffffff_u64 as i64, 0xfffffffffffffffe_u64 as i64),
+        (0x8000000000000000_u64 as i64, 0x1_u64 as i64, 0xffffffffffffffff_u64 as i64, 0x0_u64 as i64, 0x8000000000000000_u64 as i64),
+        (0x8000000000000000_u64 as i64, 0xffffffffffffffff_u64 as i64, 0x1_u64 as i64, 0x0_u64 as i64, 0x8000000000000000_u64 as i64),
+        (0x989680_u64 as i64, 0x3e9_u64 as i64, 0x7530_u64 as i64, 0x0_u64 as i64, 0x51762_u64 as i64),
+        (0x989680_u64 as i64, 0x3e9_u64 as i64, 0x7530_u64 as i64, 0x3a98_u64 as i64, 0x51763_u64 as i64),
+        (0x1cbe991a14_u64 as i64, 0x989680_u64 as i64, 0xbb80_u64 as i64, 0x5dc0_u64 as i64, 0x17647142e39c_u64 as i64),
+        ];
+        for &(a, b, c, d, want) in cases {
+            assert_eq!(ll_mul_div(a, b, c, d), want, "({a:#x}, {b:#x}, {c:#x}, {d:#x})");
+        }
     }
 
+    /// Every `stride.*` line of native run 50536350875 (D1006).
     #[test]
     fn strides() {
-        assert_eq!(stride(22, 3), Some(12));
-        assert_eq!(stride(20, 3), Some(12));
-        assert_eq!(stride(20, 4), Some(12));
-        assert_eq!(stride(23, 3), Some(8));
-        assert_eq!(stride(41, 5), Some(8));
-        assert_eq!(stride(fourcc(b"NV12"), 1921), Some(1921));
-        assert_eq!(stride(fourcc(b"YUY2"), 3), Some(6));
-        assert_eq!(stride(fourcc(b"P010"), 10), Some(20));
-        assert_eq!(stride(fourcc(b"ABCD"), 10), None);
-        assert_eq!(stride(22, u32::MAX), None);
+        #[rustfmt::skip]
+        let cases: &[(u32, u32, Option<i32>)] = &[
+        (0x00000014, 0, None),
+        (0x00000014, 1, Some(-4)),
+        (0x00000014, 2, Some(-8)),
+        (0x00000014, 3, Some(-12)),
+        (0x00000014, 5, Some(-16)),
+        (0x00000014, 7, Some(-24)),
+        (0x00000014, 1920, Some(-5760)),
+        (0x00000014, 1073741824, Some(1073741824)),
+        (0x00000015, 0, None),
+        (0x00000015, 1, Some(-4)),
+        (0x00000015, 2, Some(-8)),
+        (0x00000015, 3, Some(-12)),
+        (0x00000015, 5, Some(-20)),
+        (0x00000015, 7, Some(-28)),
+        (0x00000015, 1920, Some(-7680)),
+        (0x00000015, 1073741824, None),
+        (0x00000016, 0, None),
+        (0x00000016, 1, Some(-4)),
+        (0x00000016, 2, Some(-8)),
+        (0x00000016, 3, Some(-12)),
+        (0x00000016, 5, Some(-20)),
+        (0x00000016, 7, Some(-28)),
+        (0x00000016, 1920, Some(-7680)),
+        (0x00000016, 1073741824, None),
+        (0x00000017, 0, None),
+        (0x00000017, 1, Some(-4)),
+        (0x00000017, 2, Some(-4)),
+        (0x00000017, 3, Some(-8)),
+        (0x00000017, 5, Some(-12)),
+        (0x00000017, 7, Some(-16)),
+        (0x00000017, 1920, Some(-3840)),
+        (0x00000017, 1073741824, Some(-2147483648)),
+        (0x00000018, 0, None),
+        (0x00000018, 1, Some(-4)),
+        (0x00000018, 2, Some(-4)),
+        (0x00000018, 3, Some(-8)),
+        (0x00000018, 5, Some(-12)),
+        (0x00000018, 7, Some(-16)),
+        (0x00000018, 1920, Some(-3840)),
+        (0x00000018, 1073741824, Some(-2147483648)),
+        (0x00000019, 0, None),
+        (0x00000019, 1, Some(-4)),
+        (0x00000019, 2, Some(-4)),
+        (0x00000019, 3, Some(-8)),
+        (0x00000019, 5, Some(-12)),
+        (0x00000019, 7, Some(-16)),
+        (0x00000019, 1920, Some(-3840)),
+        (0x00000019, 1073741824, Some(-2147483648)),
+        (0x0000001A, 0, None),
+        (0x0000001A, 1, Some(-4)),
+        (0x0000001A, 2, Some(-4)),
+        (0x0000001A, 3, Some(-8)),
+        (0x0000001A, 5, Some(-12)),
+        (0x0000001A, 7, Some(-16)),
+        (0x0000001A, 1920, Some(-3840)),
+        (0x0000001A, 1073741824, Some(-2147483648)),
+        (0x0000001C, 0, None),
+        (0x0000001C, 1, Some(-4)),
+        (0x0000001C, 2, Some(-4)),
+        (0x0000001C, 3, Some(-4)),
+        (0x0000001C, 5, Some(-8)),
+        (0x0000001C, 7, Some(-8)),
+        (0x0000001C, 1920, Some(-1920)),
+        (0x0000001C, 1073741824, Some(-1073741824)),
+        (0x0000001F, 0, None),
+        (0x0000001F, 1, Some(-4)),
+        (0x0000001F, 2, Some(-8)),
+        (0x0000001F, 3, Some(-12)),
+        (0x0000001F, 5, Some(-20)),
+        (0x0000001F, 7, Some(-28)),
+        (0x0000001F, 1920, Some(-7680)),
+        (0x0000001F, 1073741824, None),
+        (0x00000020, 0, None),
+        (0x00000020, 1, Some(-4)),
+        (0x00000020, 2, Some(-8)),
+        (0x00000020, 3, Some(-12)),
+        (0x00000020, 5, Some(-20)),
+        (0x00000020, 7, Some(-28)),
+        (0x00000020, 1920, Some(-7680)),
+        (0x00000020, 1073741824, None),
+        (0x00000023, 0, None),
+        (0x00000023, 1, Some(-4)),
+        (0x00000023, 2, Some(-8)),
+        (0x00000023, 3, Some(-12)),
+        (0x00000023, 5, Some(-20)),
+        (0x00000023, 7, Some(-28)),
+        (0x00000023, 1920, Some(-7680)),
+        (0x00000023, 1073741824, None),
+        (0x00000024, 0, None),
+        (0x00000024, 1, Some(-8)),
+        (0x00000024, 2, Some(-16)),
+        (0x00000024, 3, Some(-24)),
+        (0x00000024, 5, Some(-40)),
+        (0x00000024, 7, Some(-56)),
+        (0x00000024, 1920, Some(-15360)),
+        (0x00000024, 1073741824, None),
+        (0x00000029, 0, None),
+        (0x00000029, 1, Some(-4)),
+        (0x00000029, 2, Some(-4)),
+        (0x00000029, 3, Some(-4)),
+        (0x00000029, 5, Some(-8)),
+        (0x00000029, 7, Some(-8)),
+        (0x00000029, 1920, Some(-1920)),
+        (0x00000029, 1073741824, Some(-1073741824)),
+        (0x00000032, 0, None),
+        (0x00000032, 1, Some(-4)),
+        (0x00000032, 2, Some(-4)),
+        (0x00000032, 3, Some(-4)),
+        (0x00000032, 5, Some(-8)),
+        (0x00000032, 7, Some(-8)),
+        (0x00000032, 1920, Some(-1920)),
+        (0x00000032, 1073741824, Some(-1073741824)),
+        (0x00000033, 0, None),
+        (0x00000033, 1, Some(-4)),
+        (0x00000033, 2, Some(-4)),
+        (0x00000033, 3, Some(-8)),
+        (0x00000033, 5, Some(-12)),
+        (0x00000033, 7, Some(-16)),
+        (0x00000033, 1920, Some(-3840)),
+        (0x00000033, 1073741824, Some(-2147483648)),
+        (0x00000050, 0, None),
+        (0x00000050, 1, Some(4)),
+        (0x00000050, 2, Some(4)),
+        (0x00000050, 3, Some(8)),
+        (0x00000050, 5, Some(12)),
+        (0x00000050, 7, Some(16)),
+        (0x00000050, 1920, Some(3840)),
+        (0x00000050, 1073741824, Some(-2147483648)),
+        (0x00000051, 0, None),
+        (0x00000051, 1, Some(4)),
+        (0x00000051, 2, Some(4)),
+        (0x00000051, 3, Some(8)),
+        (0x00000051, 5, Some(12)),
+        (0x00000051, 7, Some(16)),
+        (0x00000051, 1920, Some(3840)),
+        (0x00000051, 1073741824, Some(-2147483648)),
+        (0x00000000, 0, None),
+        (0x00000000, 1, None),
+        (0x00000000, 2, None),
+        (0x00000000, 3, None),
+        (0x00000000, 5, None),
+        (0x00000000, 7, None),
+        (0x00000000, 1920, None),
+        (0x00000000, 1073741824, None),
+        (0x3231564E, 0, None),
+        (0x3231564E, 1, Some(1)),
+        (0x3231564E, 2, Some(2)),
+        (0x3231564E, 3, Some(3)),
+        (0x3231564E, 5, Some(5)),
+        (0x3231564E, 7, Some(7)),
+        (0x3231564E, 1920, Some(1920)),
+        (0x3231564E, 1073741824, None),
+        (0x32315659, 0, None),
+        (0x32315659, 1, Some(1)),
+        (0x32315659, 2, Some(2)),
+        (0x32315659, 3, Some(3)),
+        (0x32315659, 5, Some(5)),
+        (0x32315659, 7, Some(7)),
+        (0x32315659, 1920, Some(1920)),
+        (0x32315659, 1073741824, None),
+        (0x30323449, 0, None),
+        (0x30323449, 1, Some(1)),
+        (0x30323449, 2, Some(2)),
+        (0x30323449, 3, Some(3)),
+        (0x30323449, 5, Some(5)),
+        (0x30323449, 7, Some(7)),
+        (0x30323449, 1920, Some(1920)),
+        (0x30323449, 1073741824, None),
+        (0x56555949, 0, None),
+        (0x56555949, 1, Some(1)),
+        (0x56555949, 2, Some(2)),
+        (0x56555949, 3, Some(3)),
+        (0x56555949, 5, Some(5)),
+        (0x56555949, 7, Some(7)),
+        (0x56555949, 1920, Some(1920)),
+        (0x56555949, 1073741824, None),
+        (0x32595559, 0, None),
+        (0x32595559, 1, Some(4)),
+        (0x32595559, 2, Some(4)),
+        (0x32595559, 3, Some(8)),
+        (0x32595559, 5, Some(12)),
+        (0x32595559, 7, Some(16)),
+        (0x32595559, 1920, Some(3840)),
+        (0x32595559, 1073741824, Some(-2147483648)),
+        (0x59565955, 0, None),
+        (0x59565955, 1, Some(4)),
+        (0x59565955, 2, Some(4)),
+        (0x59565955, 3, Some(8)),
+        (0x59565955, 5, Some(12)),
+        (0x59565955, 7, Some(16)),
+        (0x59565955, 1920, Some(3840)),
+        (0x59565955, 1073741824, Some(-2147483648)),
+        (0x55595659, 0, None),
+        (0x55595659, 1, Some(4)),
+        (0x55595659, 2, Some(4)),
+        (0x55595659, 3, Some(8)),
+        (0x55595659, 5, Some(12)),
+        (0x55595659, 7, Some(16)),
+        (0x55595659, 1920, Some(3840)),
+        (0x55595659, 1073741824, Some(-2147483648)),
+        (0x56555941, 0, None),
+        (0x56555941, 1, Some(4)),
+        (0x56555941, 2, Some(8)),
+        (0x56555941, 3, Some(12)),
+        (0x56555941, 5, Some(20)),
+        (0x56555941, 7, Some(28)),
+        (0x56555941, 1920, Some(7680)),
+        (0x56555941, 1073741824, None),
+        (0x30313050, 0, None),
+        (0x30313050, 1, Some(2)),
+        (0x30313050, 2, Some(4)),
+        (0x30313050, 3, Some(6)),
+        (0x30313050, 5, Some(10)),
+        (0x30313050, 7, Some(14)),
+        (0x30313050, 1920, Some(3840)),
+        (0x30313050, 1073741824, Some(-2147483648)),
+        (0x36313050, 0, None),
+        (0x36313050, 1, Some(2)),
+        (0x36313050, 2, Some(4)),
+        (0x36313050, 3, Some(6)),
+        (0x36313050, 5, Some(10)),
+        (0x36313050, 7, Some(14)),
+        (0x36313050, 1920, Some(3840)),
+        (0x36313050, 1073741824, Some(-2147483648)),
+        (0x30313259, 0, None),
+        (0x30313259, 1, Some(4)),
+        (0x30313259, 2, Some(8)),
+        (0x30313259, 3, Some(12)),
+        (0x30313259, 5, Some(20)),
+        (0x30313259, 7, Some(28)),
+        (0x30313259, 1920, Some(7680)),
+        (0x30313259, 1073741824, None),
+        (0x30313459, 0, None),
+        (0x30313459, 1, Some(4)),
+        (0x30313459, 2, Some(8)),
+        (0x30313459, 3, Some(12)),
+        (0x30313459, 5, Some(20)),
+        (0x30313459, 7, Some(28)),
+        (0x30313459, 1920, Some(7680)),
+        (0x30313459, 1073741824, None),
+        (0x3131564E, 0, None),
+        (0x3131564E, 1, Some(1)),
+        (0x3131564E, 2, Some(2)),
+        (0x3131564E, 3, Some(3)),
+        (0x3131564E, 5, Some(5)),
+        (0x3131564E, 7, Some(7)),
+        (0x3131564E, 1920, Some(1920)),
+        (0x3131564E, 1073741824, None),
+        (0x50313459, 0, None),
+        (0x50313459, 1, Some(1)),
+        (0x50313459, 2, Some(3)),
+        (0x50313459, 3, Some(4)),
+        (0x50313459, 5, Some(7)),
+        (0x50313459, 7, Some(10)),
+        (0x50313459, 1920, Some(2880)),
+        (0x50313459, 1073741824, Some(1610612736)),
+        (0x30303859, 0, None),
+        (0x30303859, 1, None),
+        (0x30303859, 2, None),
+        (0x30303859, 3, None),
+        (0x30303859, 5, None),
+        (0x30303859, 7, None),
+        (0x30303859, 1920, None),
+        (0x30303859, 1073741824, None),
+        (0x47504A4D, 0, None),
+        (0x47504A4D, 1, Some(3)),
+        (0x47504A4D, 2, Some(6)),
+        (0x47504A4D, 3, Some(9)),
+        (0x47504A4D, 5, Some(15)),
+        (0x47504A4D, 7, Some(21)),
+        (0x47504A4D, 1920, Some(5760)),
+        (0x47504A4D, 1073741824, None),
+        (0x34363248, 0, None),
+        (0x34363248, 1, None),
+        (0x34363248, 2, None),
+        (0x34363248, 3, None),
+        (0x34363248, 5, None),
+        (0x34363248, 7, None),
+        (0x34363248, 1920, None),
+        (0x34363248, 1073741824, None),
+        (0x32564D57, 0, None),
+        (0x32564D57, 1, None),
+        (0x32564D57, 2, None),
+        (0x32564D57, 3, None),
+        (0x32564D57, 5, None),
+        (0x32564D57, 7, None),
+        (0x32564D57, 1920, None),
+        (0x32564D57, 1073741824, None),
+        (0x12345678, 0, None),
+        (0x12345678, 1, None),
+        (0x12345678, 2, None),
+        (0x12345678, 3, None),
+        (0x12345678, 5, None),
+        (0x12345678, 7, None),
+        (0x12345678, 1920, None),
+        (0x12345678, 1073741824, None),
+        ];
+        for &(f, w, want) in cases {
+            assert_eq!(stride(f, w), want, "{f:#x} {w}");
+        }
     }
 
     #[test]
@@ -295,4 +695,81 @@ mod tests {
         };
         assert_eq!(r, [(0, 0), (-8, 4)]);
     }
+}
+
+/// The media host extension's ABI (D1005): what `mfreadwrite.dll` sends
+/// through `MinwineExtension` to `crates/media`, which reads containers and
+/// decodes with FFmpeg on the host. Every call carries a block of
+/// [`bridge::SLOTS`] `u64`s; slot [`bridge::REPLY`] is the guest address of
+/// a [`bridge::REPLY_SLOTS`]-slot reply the host writes. An operation that
+/// needs the stream's bytes answers [`bridge::NEED`] with the offset and
+/// length in the reply; the guest reads them from its `IMFByteStream` and
+/// sends them with [`bridge::op::FEED`], which continues the operation.
+pub mod bridge {
+    /// The extension's id (`docs/abi.md`, "Host extensions").
+    pub const EXTENSION_ID: u32 = 2;
+    /// Slots in a block, and the block's size in bytes.
+    pub const SLOTS: usize = 8;
+    pub const BLOCK_SIZE: usize = SLOTS * 8;
+    /// The slot holding the reply's address.
+    pub const REPLY: usize = 7;
+    /// Slots in a reply.
+    pub const REPLY_SLOTS: usize = 10;
+
+    /// Operations.
+    pub mod op {
+        /// `[length]`: a new session for a stream of `length` bytes; the
+        /// result is its handle.
+        pub const CREATE: u64 = 0;
+        /// `[handle]`: probe the container. DONE: reply `[streams, duration]`.
+        pub const PROBE: u64 = 1;
+        /// `[handle, data, bytes, buffer, capacity]`: the bytes NEED asked
+        /// for (fewer at the stream's end, 0 on a read error), and, when
+        /// the operation is a READ, the READ's buffer again; the operation
+        /// goes on and answers as itself.
+        pub const FEED: u64 = 2;
+        /// `[handle, stream]`: DONE: reply `[kind, codec, width, height,
+        /// rate numerator, rate denominator, sample rate, channels, bit rate]`.
+        pub const INFO: u64 = 3;
+        /// `[handle, stream, format, buffer, capacity]`: the next frame.
+        /// DONE: reply `[bytes, time, duration, flags]`; SMALL: reply
+        /// `[bytes needed]`, the frame kept for the next READ.
+        pub const READ: u64 = 4;
+        /// `[handle, time]`: seek every stream (100-ns units).
+        pub const SEEK: u64 = 5;
+        /// `[handle]`: end the session.
+        pub const CLOSE: u64 = 6;
+    }
+
+    /// Results.
+    pub const DONE: u64 = 0;
+    /// Reply `[offset, length]`: send those bytes with FEED.
+    pub const NEED: u64 = 1;
+    /// The operation failed; it is logged on the host.
+    pub const FAILED: u64 = 2;
+    /// READ's buffer is too small.
+    pub const SMALL: u64 = 3;
+
+    /// READ's flags.
+    pub const END_OF_STREAM: u64 = 1;
+
+    /// INFO's kinds.
+    pub const VIDEO: u64 = 1;
+    pub const AUDIO: u64 = 2;
+
+    /// INFO's codecs.
+    pub const CODEC_OTHER: u64 = 0;
+    pub const CODEC_WMV2: u64 = 1;
+    pub const CODEC_WMAV2: u64 = 2;
+    pub const CODEC_H264: u64 = 3;
+    pub const CODEC_AAC: u64 = 4;
+
+    /// READ's formats.
+    pub const NV12: u64 = 1;
+    pub const YUY2: u64 = 2;
+    pub const RGB32: u64 = 3;
+    pub const ARGB32: u64 = 4;
+    pub const I420: u64 = 5;
+    pub const PCM16: u64 = 16;
+    pub const FLOAT: u64 = 17;
 }

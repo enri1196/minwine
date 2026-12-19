@@ -9,6 +9,11 @@
 
 use std::process::ExitCode;
 
+/// The host extensions, as `minwine run` provides them (D837, D1005).
+fn provide(id: u32) -> Option<std::sync::Arc<dyn runtime::extension::Extension>> {
+    steam::extension::provide(id).or_else(|| media::provide(id))
+}
+
 fn main() -> ExitCode {
     if std::env::args_os().len() != 1 {
         eprintln!("minwine-child: private; started only by CreateProcess in a minwine process");
@@ -33,7 +38,7 @@ fn main() -> ExitCode {
         .filter(|c| !c.trim().is_empty())
         .zip(entry.as_ref().map(|e| e.with_file_name("minwine")))
         .map(|(command, minwine)| runtime::newconsole::NewConsoleTerminal { command, minwine });
-    match runtime::run_child(sock, entry, terminal, &steam::extension::provide) {
+    match runtime::run_child(sock, entry, terminal, &provide) {
         Ok(code) => {
             let code = sys::terminal::select(sys::terminal::Kind::Guest, code);
             std::process::exit(code as i32)

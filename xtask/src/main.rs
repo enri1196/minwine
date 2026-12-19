@@ -14,6 +14,7 @@ mod decisions;
 mod defs;
 mod dxvk;
 mod faudio;
+mod ffmpeg;
 mod gamepad_db;
 mod guest;
 mod keyboard;
@@ -108,6 +109,8 @@ Checks
                                               into target/guest/licenses/vkd3d-proton (D765; needs dxvk-stage's DXGI)
   sdl-build                                   build and install the pinned SDL3 into target/deps/sdl3-3.4.20
   faudio-build                                build and install the pinned FAudio 26.11 into target/deps/faudio-26.11 (after sdl-build)
+  nasm-build                                  build and install the pinned NASM 3.02 into target/deps/nasm-3.02-install
+  ffmpeg-build                                build and install the pinned FFmpeg 9.1 (_minwine shared libraries) into target/deps/ffmpeg-9.1-install (after nasm-build)
                                               and make libFAudio-core.a from its 14 core objects (D550)
   faudio-check                                provenance of libFAudio-core.a and the guest XAudio2 DLLs (D552)
   faudio-tests                                FAudio's own tests/xaudio2.c, unmodified, on SDL's dummy driver (D552, D553)
@@ -438,6 +441,8 @@ fn main() -> ExitCode {
         "private-sink" => privatesink::run(&args),
         "sdl-build" => no_more(&args).and_then(|()| m9::sdl_build(&root)),
         "faudio-build" => no_more(&args).and_then(|()| m9::faudio_build(&root)),
+        "nasm-build" => no_more(&args).and_then(|()| ffmpeg::nasm_build(&root)),
+        "ffmpeg-build" => no_more(&args).and_then(|()| ffmpeg::ffmpeg_build(&root)),
         "faudio-check" => no_more(&args).and_then(|()| faudio::check(&root)).and_then(|e| report(e, "faudio-check")),
         "faudio-tests" => no_more(&args).and_then(|()| faudio::run_tests(&root)),
         "check-platform-deps" => {

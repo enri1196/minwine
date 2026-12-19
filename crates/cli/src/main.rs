@@ -327,7 +327,7 @@ fn run(o: RunOpts) -> ExitCode {
     }
     // This original host main thread owns the platform pump; runtime runs
     // every guest entry (including initial DLL/TLS calls) on registered workers.
-    let r = runtime::run(cfg, &steam::extension::provide);
+    let r = runtime::run(cfg, &provide);
     match r {
         // The entry point returned or the guest exited: that is the exit
         // code. Linux keeps its low 8 bits, as the oracle records them.
@@ -418,13 +418,16 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
     let mut env = loader_environment(&prefix.user);
     env.extend(o.env.iter().cloned());
     // D837: under --steam the process is steam.exe, which runs the program.
-    let (image_path, args, host) = if o.steam {
+    let (image_path, args, mut host) = if o.steam {
         let mut args = vec![image_path];
         args.extend(o.args.iter().cloned());
         (steam::client_dir_path(steam_abi::HELPER_EXE), args, steam_host(steam_signed_client))
     } else {
         (image_path, o.args.clone(), runtime::extension::HostSetup::default())
     };
+    // D1005: the media extension, for mfreadwrite's source reader, in every
+    // process.
+    host.extensions.push(mfcore::bridge::EXTENSION_ID);
     Ok(runtime::RunConfig {
         image_path,
         current_directory,
@@ -440,6 +443,12 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
         new_console_terminal: new_console_terminal(o.new_console_terminal.clone(), std::env::current_exe().ok()),
         host,
     })
+}
+
+/// The host extensions this embedder provides (D837): Steam's (D787) and
+/// the media extension (D1005).
+fn provide(id: u32) -> Option<std::sync::Arc<dyn runtime::extension::Extension>> {
+    steam::extension::provide(id).or_else(|| media::provide(id))
 }
 
 /// D837: what `--steam` asks of the runtime: the Steam extension, and with

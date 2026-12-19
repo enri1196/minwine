@@ -78,6 +78,7 @@ pub mod ip;
 pub mod kernel;
 #[cfg(all(feature = "math-reference", target_env = "gnu"))]
 pub mod math_reference;
+pub mod media;
 pub mod mm;
 pub mod net;
 pub mod notify;

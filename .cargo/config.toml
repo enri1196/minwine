@@ -11,3 +11,17 @@ PKG_CONFIG_LIBDIR = { value = "target/deps/sdl3-3.4.20/lib/pkgconfig", relative 
 # by `cargo xtask faudio-build` (docs/dependencies.md §5), read by
 # `crates/sys/build.rs`. Forced, so no FAudio outside the pinned prefix is linked.
 MINWINE_FAUDIO_LIBDIR = { value = "target/deps/faudio-26.11/lib", relative = true, force = true }
+
+# FFmpeg 9.1 for `ffmpeg-sys-next` (D1004): the pinned build installed by
+# `cargo xtask ffmpeg-build`, its libraries named `lib*_minwine.so` and
+# reached through the one-line linker scripts that build writes. Forced, so
+# no host FFmpeg is linked.
+FFMPEG_DIR = { value = "target/deps/ffmpeg-9.1-install", relative = true, force = true }
+
+# Where host binaries find those libraries at run time (D1004): beside a
+# packaged binary (`../lib`), and in the build tree for `target/<profile>/`
+# binaries and for tests (`target/<profile>/deps/`, and
+# `target/<profile>/build/<crate>/<hash>/out/` under the new build-dir
+# layout). Relative, so no host path is written into a binary.
+[target.x86_64-unknown-linux-gnu]
+rustflags = ["-C", "link-arg=-Wl,-rpath,$ORIGIN/../lib:$ORIGIN/../deps/ffmpeg-9.1-install/lib:$ORIGIN/../../deps/ffmpeg-9.1-install/lib:$ORIGIN/../../../../../deps/ffmpeg-9.1-install/lib"]
