@@ -2093,6 +2093,9 @@ impl<H: Host> Runtime<H> {
             }
         }
         self.apply_native(native);
+        // Keep pointer confinement and relative mode in step with window
+        // geometry and fullscreen transitions (D432).
+        self.sync_pointer();
         Ok(bits)
     }
 
