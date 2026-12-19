@@ -363,6 +363,11 @@ mod tests {
     const OA: u64 = 0x60_0000;
 
     fn setup(name: &str) -> (InProcessGateway, Arc<VecMemory>, Capture, PathBuf) {
+        setup_with(name, Limits::default())
+    }
+
+    /// [`setup`] with the decode bounds `limits`.
+    fn setup_with(name: &str, limits: Limits) -> (InProcessGateway, Arc<VecMemory>, Capture, PathBuf) {
         let dir = std::env::temp_dir().join(format!("minwine-gateway-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -377,7 +382,7 @@ mod tests {
         mem.map_bytes(BUF, b"hello from the guest\n");
         mem.map(IOSB, 16);
         mem.map(OA, 0x200);
-        let gw = InProcessGateway::new(nt_layer, mem.clone(), Limits::default());
+        let gw = InProcessGateway::new(nt_layer, mem.clone(), limits);
         (gw, mem, out, dir)
     }
 

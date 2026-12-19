@@ -34,7 +34,8 @@ pub enum IoStatusBlock {}
 #[derive(Clone, Debug)]
 pub struct Limits {
     /// Largest buffer a single write request may carry, and the most a
-    /// single read returns (a larger read is shortened).
+    /// single read request stages (a larger read is shortened, except a
+    /// synchronous transfer's, which runs in rounds of this size, D983).
     pub max_io_len: usize,
     /// Largest information buffer `NtSetInformationFile` copies in.
     pub max_info_len: usize,
@@ -2085,10 +2086,14 @@ pub struct Transfer {
     pub notify: IoNotify,
     pub io_status: u64,
     pub buffer: u64,
-    /// A read's length is already bounded by `Limits::max_io_len`.
+    /// A write's length is at most `Limits::max_io_len`. A read's is the
+    /// caller's whole length (D983): the transfer runs in rounds of at most
+    /// [`Transfer::round`] bytes.
     pub length: usize,
     /// The `ByteOffset` pointer (0 for none); the caller reads it.
     pub byte_offset_ptr: u64,
+    /// The most one round of a read stages (`Limits::max_io_len`).
+    pub round: usize,
 }
 
 /// The arguments of `NtReadFile` or `NtWriteFile` with the checks of
@@ -2110,8 +2115,16 @@ pub fn decode_transfer(call: &RawCall, limits: &Limits) -> Option<Transfer> {
     if (write && length > limits.max_io_len) || a[8] != 0 {
         return None;
     }
-    let length = length.min(limits.max_io_len);
-    Some(Transfer { write, file: Handle(a[0]), notify: io_notify(a), io_status, buffer, length, byte_offset_ptr: a[7] })
+    Some(Transfer {
+        write,
+        file: Handle(a[0]),
+        notify: io_notify(a),
+        io_status,
+        buffer,
+        length,
+        byte_offset_ptr: a[7],
+        round: limits.max_io_len,
+    })
 }
 
 fn decode_write_file(a: &[u64], mem: &dyn GuestMemory, limits: &Limits) -> Result<NtRequest, NtStatus> {

@@ -1,0 +1,18 @@
+buffer yes
+create yes
+written in 1 MiB writes yes
+open yes
+ReadFile whole file yes err=0
+count 83886203
+whole file matches yes
+ReadFile 100 MiB yes err=0
+count 83886203
+100 MiB read matches yes
+ReadFile 72 MiB at 1 MiB yes err=0
+count 75497472
+72 MiB read matches yes
+file position after it yes
+ReadFile at the end yes err=0
+count 0
+delete yes
+done

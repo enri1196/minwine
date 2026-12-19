@@ -1,0 +1,10 @@
+# M11, D983 (tests/guest-progs/m11_bigread.c): a synchronous ReadFile of a
+# regular file returns every byte asked for up to the end of the file,
+# however long the read: an 80 MiB + 123 byte file read whole in one call, a
+# 100 MiB read stopping at the end, 72 MiB at an OVERLAPPED offset on the
+# synchronous handle, and a read at the end. Before D983 minwine returned
+# at most 64 MiB, and The Witcher 3's main menu movie stayed black.
+exe = m11_bigread.exe
+since = M11
+timeout-seconds = 120
+profiles = no-display

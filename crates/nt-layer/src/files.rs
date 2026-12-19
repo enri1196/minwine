@@ -577,6 +577,8 @@ pub struct FastIo {
     byte_offset: Option<i64>,
     io_status: u64,
     buffer: u64,
+    /// A read's largest round (D983).
+    round: usize,
 }
 
 impl std::fmt::Debug for FastIo {
@@ -613,7 +615,8 @@ pub(crate) fn fast_io(b: &mut NtLayer, t: &nt_abi::Transfer, byte_offset: Option
     // A synchronous file object has no completion port (D269), so there is
     // no packet to post.
     let file = f.clone();
-    b.pending.admits(t.length).ok()?;
+    // A read stages at most one round at a time (D983).
+    b.pending.admits(if t.write { t.length } else { t.length.min(t.round) }).ok()?;
     Some(FastIo {
         file,
         append_only: access.0 & acc::FILE_WRITE_DATA == 0,
@@ -622,6 +625,7 @@ pub(crate) fn fast_io(b: &mut NtLayer, t: &nt_abi::Transfer, byte_offset: Option
         byte_offset,
         io_status: t.io_status,
         buffer: t.buffer,
+        round: t.round.max(1),
     })
 }
 
@@ -640,23 +644,37 @@ impl FastIo {
     /// `locks` are the process's byte-range locks (the NT layer's, D289).
     /// A read goes straight into the guest's buffer (`mem`) for as much as
     /// the host's page cache holds (D827), and through the thread's staging
-    /// for the rest.
+    /// for the rest, in rounds of at most `round` bytes (D983).
     pub fn run(self, data: &[u8], locks: &crate::locks::Locks, mem: &dyn guest_mem::GuestMemory) -> Transfer {
         let f = &*self.file;
         let _serial = f.io.lock().unwrap_or_else(|p| p.into_inner());
-        let mut buffer = self.buffer;
-        let (result, data) = if self.write {
-            match write_file(f, self.append_only, locks, data, self.byte_offset) {
-                Ok(n) => (Ok((NtStatus::SUCCESS, n as u64)), Vec::new()),
-                Err(s) => (Err(s), Vec::new()),
-            }
-        } else {
-            match read_direct(f, locks, self.length, self.byte_offset, self.buffer, mem) {
-                Direct::Done(r) => (r, Vec::new()),
+        if self.write {
+            let result = match write_file(f, self.append_only, locks, data, self.byte_offset) {
+                Ok(n) => Ok((NtStatus::SUCCESS, n as u64)),
+                Err(s) => Err(s),
+            };
+            return Transfer { result, data: Vec::new(), io_status: self.io_status, buffer: self.buffer };
+        }
+        self.read(f, locks, mem)
+    }
+
+    /// The read of [`FastIo::run`]. A synchronous read of a regular file
+    /// returns every byte asked for up to the end of the file, however long
+    /// the read (D983): a round that filled its part goes on with the next
+    /// part from the file position it left. A staged round that is not the
+    /// last is copied to the guest before the next begins; the last one's
+    /// staging is the [`Transfer`]'s.
+    fn read(&self, f: &FileObject, locks: &crate::locks::Locks, mem: &dyn guest_mem::GuestMemory) -> Transfer {
+        let mut done = 0;
+        let mut offset = self.byte_offset;
+        loop {
+            let want = (self.length - done).min(self.round);
+            let at = self.buffer + done as u64;
+            let (round, data, data_at) = match read_direct(f, locks, want, offset, at, mem) {
+                Direct::Done(r) => (r, Vec::new(), at),
                 Direct::Staged { offset, direct } => {
-                    buffer += direct as u64;
                     let buf = READ_BUFFER.take();
-                    match read_file(f, locks, self.length - direct, offset, buf) {
+                    let r = match read_file(f, locks, want - direct, offset, buf) {
                         Ok(ReadResult::Data(buf)) => (Ok((NtStatus::SUCCESS, (direct + buf.len()) as u64)), buf),
                         Ok(ReadResult::Partial(buf)) => {
                             (Ok((NtStatus::BUFFER_OVERFLOW, (direct + buf.len()) as u64)), buf)
@@ -665,11 +683,30 @@ impl FastIo {
                         Ok(ReadResult::EndOfFile) if direct > 0 => (Ok((NtStatus::SUCCESS, direct as u64)), Vec::new()),
                         Ok(ReadResult::EndOfFile) => (Ok((NtStatus::END_OF_FILE, 0)), Vec::new()),
                         Err(s) => (Err(s), Vec::new()),
+                    };
+                    (r.0, r.1, at + direct as u64)
+                }
+            };
+            let result = match round {
+                // A full round with more to read: its staging to the guest
+                // now (a fault is the read's status, as the last copy's is),
+                // then the next round from where this one left the file.
+                Ok((NtStatus::SUCCESS, n)) if n as usize == want && done + want < self.length => {
+                    if mem.write(data_at, &data).is_err() {
+                        Err(NtStatus::ACCESS_VIOLATION)
+                    } else {
+                        done += want;
+                        offset = Some(f.position() as i64);
+                        continue;
                     }
                 }
-            }
-        };
-        Transfer { result, data, io_status: self.io_status, buffer }
+                // The end of the file after earlier rounds: what they read.
+                Ok((NtStatus::END_OF_FILE, _)) if done > 0 => Ok((NtStatus::SUCCESS, done as u64)),
+                Ok((status, n)) => Ok((status, done as u64 + n)),
+                Err(s) => Err(s),
+            };
+            return Transfer { result, data, io_status: self.io_status, buffer: data_at };
+        }
     }
 }
 
