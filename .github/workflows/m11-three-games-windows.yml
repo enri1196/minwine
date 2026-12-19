@@ -121,6 +121,13 @@ name: m11-three-games-windows
 #                            NtCreateUserProcess does with a DLL image (the
 #                            packer's arguments), the instrumentation
 #                            callback, NtGetNextThread, NtReadVirtualMemory
+#   m11_mfplat_probe.exe     NieR Replicant's mfplat (D1002): MFStartup's
+#                            versions and flags, MFllMulDiv, the bitmap
+#                            strides, IsCompressedFormat, IsEqual,
+#                            IMFAttributes::Compare, the DXGI device
+#                            manager's handles and lock (on a hardware or
+#                            WARP Direct3D 11 device), MFInvokeCallback's
+#                            thread and MFASYNCRESULT.hEvent
 #
 # Input `probes` (optional): a space-separated subset of the list in PROBES
 # to run instead of all of them, in that order.
@@ -143,7 +150,7 @@ permissions:
 env:
   # Pinned toolchain for guest DLLs and test programs (same pin as ci.yml, D15).
   LLVM_MINGW_VERSION: "20261006"
-  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe m11_exports_probe m11_msi_install_probe m11_msi_ordinals_probe m11_msi_custom_action m11_icacls_probe m11_rawsys_probe m11_keyedevent_probe m11_mapdll_probe m11_tfsyscall_probe m11_knowndlls_probe m11_pspc_ntcalls_probe"
+  PROBES: "m11_sysinfo_probe m11_nls_probe m11_filemem_probe m11_crt_probe m11_msgbox_probe m11_signature_probe m11_large_image_probe m11_exports_probe m11_msi_install_probe m11_msi_ordinals_probe m11_msi_custom_action m11_icacls_probe m11_rawsys_probe m11_keyedevent_probe m11_mapdll_probe m11_tfsyscall_probe m11_knowndlls_probe m11_pspc_ntcalls_probe m11_mfplat_probe"
   # The probes the run job runs: the input's subset, else all of them.
   RUN_PROBES: ${{ inputs.probes }}
 
