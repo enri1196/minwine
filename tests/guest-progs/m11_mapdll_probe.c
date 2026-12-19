@@ -22,6 +22,15 @@
 //                       PAGE_EXECUTE_WRITECOPY, base 4 GiB below ntdll
 //   map.preloader.tls   the same, done and called in a TLS callback
 //   map.preloader.nobase  the same without a requested base
+//   tls.map.main.call     mapped in the TLS callback, called from main
+//   tls.map.thread.call   mapped in the TLS callback, called from a thread
+//                         main starts
+//   main.map.threadattach.call  mapped from main, called in the TLS
+//                         callback of a new thread (DLL_THREAD_ATTACH,
+//                         under the loader lock, after start-up)
+//
+// Run 50464881772 showed the handler runs only in map.preloader.tls; the
+// last three cases tell what about it matters.
 //
 // Each case runs in a child process of its own (the program started again
 // with the case's name); the parent prints each child's exit status. An
@@ -90,7 +99,7 @@ static void call_in(const char *name, BYTE *base, int loaded) {
     printf("%s.handler_ran: %s\n", name, r == 1 ? "yes" : r == 0 ? "no fault" : "other");
 }
 
-static void map_case(const char *name, int preloader, int with_base) {
+static BYTE *map_view(const char *name, int preloader, int with_base) {
     WCHAR path[MAX_PATH];
     GetModuleFileNameW(NULL, path, MAX_PATH);
     WCHAR *slash = wcsrchr(path, L'\\');
@@ -102,7 +111,7 @@ static void map_case(const char *name, int preloader, int with_base) {
                                  preloader ? PAGE_EXECUTE_WRITECOPY : PAGE_EXECUTE_READ, SEC_IMAGE, fh);
     printf("%s.create_section: 0x%08lX\n", name, (unsigned long)s);
     if (s < 0)
-        return;
+        return NULL;
     PVOID view = NULL;
     if (with_base) {
         ULONG_PTR nt = (ULONG_PTR)GetModuleHandleW(L"ntdll.dll");
@@ -114,9 +123,29 @@ static void map_case(const char *name, int preloader, int with_base) {
                   : pMapView(sec, (HANDLE)(LONG_PTR)-1, &view, 0, 0, NULL, &size, 1 /* ViewShare */, 0,
                              PAGE_EXECUTE_READ);
     printf("%s.map_view: 0x%08lX\n", name, (unsigned long)s);
-    if (s < 0)
-        return;
-    call_in(name, view, 0);
+    return s < 0 ? NULL : (BYTE *)view;
+}
+
+static void map_case(const char *name, int preloader, int with_base) {
+    BYTE *view = map_view(name, preloader, with_base);
+    if (view)
+        call_in(name, view, 0);
+}
+
+// The view a later step calls: mapped in one place, called in another, so
+// "during process start-up", "in a TLS callback" and "under the loader
+// lock" can be told apart.
+static BYTE *g_view;
+static volatile LONG call_on_thread_attach;
+
+static DWORD WINAPI plain_thread(void *arg) {
+    (void)arg;
+    return 0;
+}
+
+static DWORD WINAPI calling_thread(void *name) {
+    call_in((const char *)name, g_view, 0);
+    return 0;
 }
 
 static int tls_case;
@@ -124,13 +153,30 @@ static int tls_case;
 static void NTAPI tls_callback(PVOID h, DWORD reason, PVOID r) {
     (void)h;
     (void)r;
-    if (reason != DLL_PROCESS_ATTACH || !strstr(GetCommandLineA(), " map.preloader.tls"))
+    if (reason == DLL_THREAD_ATTACH && call_on_thread_attach) {
+        call_on_thread_attach = 0;
+        call_in("main.map.threadattach.call", g_view, 0);
         return;
-    setvbuf(stdout, NULL, _IONBF, 0);
-    resolve();
-    SetUnhandledExceptionFilter(on_unhandled);
-    tls_case = 1;
-    map_case("map.preloader.tls", 1, 1);
+    }
+    if (reason != DLL_PROCESS_ATTACH)
+        return;
+    const char *cmd = GetCommandLineA();
+    if (strstr(cmd, " map.preloader.tls")) {
+        setvbuf(stdout, NULL, _IONBF, 0);
+        resolve();
+        SetUnhandledExceptionFilter(on_unhandled);
+        tls_case = 1;
+        map_case("map.preloader.tls", 1, 1);
+    } else if (strstr(cmd, " tls.map.main.call")) {
+        // Mapped during start-up, called after it (from main).
+        setvbuf(stdout, NULL, _IONBF, 0);
+        resolve();
+        g_view = map_view("tls.map.main.call", 1, 1);
+    } else if (strstr(cmd, " tls.map.thread.call")) {
+        setvbuf(stdout, NULL, _IONBF, 0);
+        resolve();
+        g_view = map_view("tls.map.thread.call", 1, 1);
+    }
 }
 
 // The CRT's TLS directory is linked only when something refers to it.
@@ -138,8 +184,14 @@ extern const IMAGE_TLS_DIRECTORY64 _tls_used;
 __attribute__((used)) const void *m11_mapdll_tls_ref = &_tls_used;
 __attribute__((section(".CRT$XLB"), used)) PIMAGE_TLS_CALLBACK m11_mapdll_tls = tls_callback;
 
-static const char *const CASES[] = {"loaded", "map.plain", "map.preloader", "map.preloader.tls",
-                                    "map.preloader.nobase"};
+static const char *const CASES[] = {"loaded",
+                                    "map.plain",
+                                    "map.preloader",
+                                    "map.preloader.tls",
+                                    "map.preloader.nobase",
+                                    "tls.map.main.call",
+                                    "tls.map.thread.call",
+                                    "main.map.threadattach.call"};
 
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -159,6 +211,24 @@ int main(int argc, char **argv) {
             map_case("map.preloader", 1, 1);
         else if (!strcmp(argv[1], "map.preloader.nobase"))
             map_case("map.preloader.nobase", 1, 0);
+        else if (!strcmp(argv[1], "tls.map.main.call")) {
+            if (g_view)
+                call_in("tls.map.main.call", g_view, 0);
+        } else if (!strcmp(argv[1], "tls.map.thread.call")) {
+            if (g_view) {
+                HANDLE t = CreateThread(NULL, 0, calling_thread, (void *)"tls.map.thread.call", 0, NULL);
+                WaitForSingleObject(t, 30000);
+            }
+        } else if (!strcmp(argv[1], "main.map.threadattach.call")) {
+            // Mapped from main, called in the TLS callback of a new thread's
+            // DLL_THREAD_ATTACH: under the loader lock, after start-up.
+            g_view = map_view("main.map.threadattach.call", 1, 1);
+            if (g_view) {
+                call_on_thread_attach = 1;
+                HANDLE t = CreateThread(NULL, 0, plain_thread, NULL, 0, NULL);
+                WaitForSingleObject(t, 30000);
+            }
+        }
         return 0;
     }
     char self[MAX_PATH];
