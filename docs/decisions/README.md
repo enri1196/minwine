@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-981 entries: 970 active, 11 superseded.
+983 entries: 972 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -962,7 +962,7 @@ is in `claude.md`, section "Decisions".
 | D951 | M11: icacls.exe, account names, SID strings, descriptor strings and file integrity labels (amends D793, D844) | active | M11 | — | — | [D951-m11-icacls-exe-account-names-sid-strings-descriptor-strings-and-file-integrity-labels.md](D951-m11-icacls-exe-account-names-sid-strings-descriptor-strings-and-file-integrity-labels.md) |
 | D952 | kernel32 loads at process start, after ntdll | active | M11 | — | — | [D952-m11-kernel32-loads-at-process-start-after-ntdll.md](D952-m11-kernel32-loads-at-process-start-after-ntdll.md) |
 | D953 | Raw `syscall` instructions reach ntdll through Syscall User Dispatch | active | M11 | D975, D977, D982, D990 | — | [D953-m11-raw-syscall-instructions-through-syscall-user-dispatch.md](D953-m11-raw-syscall-instructions-through-syscall-user-dispatch.md) |
-| D954 | crypt32's signed messages and WinTrust's provider data for God of War Ragnarök's signature checks | active | M11 | — | — | [D954-m11-crypt32-signed-messages-and-wintrust-s-provider-data-for-god-of-war-ragnarok.md](D954-m11-crypt32-signed-messages-and-wintrust-s-provider-data-for-god-of-war-ragnarok.md) |
+| D954 | crypt32's signed messages and WinTrust's provider data for God of War Ragnarök's signature checks | active | M11 | D1000 | — | [D954-m11-crypt32-signed-messages-and-wintrust-s-provider-data-for-god-of-war-ragnarok.md](D954-m11-crypt32-signed-messages-and-wintrust-s-provider-data-for-god-of-war-ragnarok.md) |
 | D955 | tbs.dll over the host's TPM 2.0, and a PC without a TPM otherwise | active | M11 | — | — | [D955-m11-tbs-dll-over-the-host-tpm-and-a-pc-without-a-tpm-otherwise.md](D955-m11-tbs-dll-over-the-host-tpm-and-a-pc-without-a-tpm-otherwise.md) |
 | D956 | ntdsapi.dll's service principal name functions | active | M11 | — | — | [D956-m11-ntdsapi-dll-s-service-principal-name-functions.md](D956-m11-ntdsapi-dll-s-service-principal-name-functions.md) |
 | D957 | LOAD_WITH_ALTERED_SEARCH_PATH searches the DLL's own directory | active | M11 | — | — | [D957-load-with-altered-search-path-searches-the-dlls-own-directory.md](D957-load-with-altered-search-path-searches-the-dlls-own-directory.md) |
@@ -1006,5 +1006,7 @@ is in `claude.md`, section "Decisions".
 | D995 | A focused fullscreen window with a hidden cursor confines the pointer, and an empty ClipCursor confines to one pixel (amends D432) | active | M11 | — | — | [D995-a-focused-fullscreen-window-with-a-hidden-cursor-confines-the-pointer-an-empty-clipcursor-confines-to-one-pixel.md](D995-a-focused-fullscreen-window-with-a-hidden-cursor-confines-the-pointer-an-empty-clipcursor-confines-to-one-pixel.md) |
 | D997 | NtQueryVirtualMemory MemoryRegionInformation describes the whole allocation | active | M11 | — | — | [D997-ntqueryvirtualmemory-memoryregioninformation-describes-the-whole-allocation.md](D997-ntqueryvirtualmemory-memoryregioninformation-describes-the-whole-allocation.md) |
 | D998 | ntdll exports NtRaiseHardError, which fails visibly | active | M11 | — | — | [D998-ntdll-exports-ntraiseharderror-which-fails-visibly.md](D998-ntdll-exports-ntraiseharderror-which-fails-visibly.md) |
+| D999 | An opt-in trace of every NT call through the gate | active | M11 | — | — | [D999-an-opt-in-trace-of-every-nt-call-through-the-gate.md](D999-an-opt-in-trace-of-every-nt-call-through-the-gate.md) |
+| D1000 | WinTrust's signer carries crypt32's chain context | active | M11 | — | — | [D1000-wintrust-s-signer-carries-crypt32-s-chain-context.md](D1000-wintrust-s-signer-carries-crypt32-s-chain-context.md) |
 
 <!-- index:end -->

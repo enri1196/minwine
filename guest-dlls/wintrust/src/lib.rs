@@ -15,7 +15,9 @@ mod imports;
 
 use alloc::vec::Vec;
 
-use certs::layout::{CryptProviderCert, CryptProviderData, CryptProviderSgnr, ProviderCert, ProviderView};
+use certs::layout::{
+    CertChainParaHead, CryptProviderCert, CryptProviderData, CryptProviderSgnr, ProviderCert, ProviderView,
+};
 use certs::pe::Image;
 use certs::roots::{Anchor, pinned};
 use certs::status;
@@ -263,12 +265,14 @@ fn store_blobs(path: &[u16], out: &mut Vec<Bytes, ProcessHeap>) {
 /// `CRYPT_PROVIDER_DATA` block, whose address is the state handle (as
 /// Windows' `hWVTStateData` is, inferred), and what it holds a reference
 /// to: the signer's certificate contexts, the message's store and the
-/// message. `WTD_STATEACTION_CLOSE` frees them.
+/// message, and the signer's chain context (D1000). `WTD_STATEACTION_CLOSE`
+/// frees them.
 struct WvtState {
     block: HeapBlock,
     contexts: Vec<u64, ProcessHeap>,
     store: u64,
     msg: u64,
+    chain: u64,
 }
 
 impl guest_common::handles::Owner for WvtState {
@@ -279,6 +283,9 @@ impl guest_common::handles::Owner for WvtState {
 
 impl Drop for WvtState {
     fn drop(&mut self) {
+        if self.chain != 0 {
+            k::CertFreeCertificateChain(self.chain);
+        }
         for &c in &self.contexts {
             k::CertFreeCertificateContext(c);
         }
@@ -408,6 +415,7 @@ fn make_state<'a>(
         Some(Some(l)) => l.as_slice(),
         _ => &empty,
     };
+    let chain = signer_chain(list, store, provider.as_ref().map(|p| certs::asn1::filetime(p.time)), policy);
     let signer_error = if verdict.result == status::ERROR_SUCCESS { 0 } else { verdict.result };
     let view = ProviderView {
         wintrust_data: data,
@@ -419,6 +427,7 @@ fn make_state<'a>(
         msg,
         signer: provider.as_ref().map(|p| (&p.signer, signer_error, certs::asn1::filetime(p.time))),
         certs: list,
+        chain_context: chain,
         stamp: stamp.map(|t| {
             let l = stamp_certs.as_ref().map_or(&empty[..], |l| l.as_slice());
             (&t.signer, certs::asn1::filetime(t.time), l)
@@ -431,11 +440,37 @@ fn make_state<'a>(
         ptr::write_bytes(GuestPtr::new(block.addr()), &buf);
         Some(block)
     });
-    let state = made.map(|block| WvtState { block, contexts, store, msg });
+    let state = made.map(|block| WvtState { block, contexts, store, msg, chain });
     match state {
         Some(s) => STATES.insert(s).unwrap_or(0),
-        None => 0,
+        None => {
+            if chain != 0 {
+                k::CertFreeCertificateChain(chain);
+            }
+            0
+        }
     }
+}
+
+/// `szOID_PKIX_KP_CODE_SIGNING`, NUL-terminated.
+const CODE_SIGNING_OID: &[u8] = b"1.3.6.1.5.5.7.3.3\0";
+
+/// The signer's `pChainContext` (D1000, inferred): crypt32's chain for the
+/// signer's certificate (`certs[0]`) at the signer's verification time
+/// `time`, searching the message's store, for code signing unless the
+/// policy drops the usage; 0 without a signer or when crypt32 fails.
+fn signer_chain(certs: &[ProviderCert], store: u64, time: Option<u64>, policy: &Policy) -> u64 {
+    let (Some(leaf), Some(mut ft)) = (certs.first(), time) else { return 0 };
+    let oid_list = [CODE_SIGNING_OID.as_ptr() as u64];
+    let mut para = CertChainParaHead { cb_size: CertChainParaHead::SIZE as u32, ..CertChainParaHead::default() };
+    if !policy.no_usage {
+        para.c_usage_identifier = 1;
+        para.rgpsz_usage_identifier = oid_list.as_ptr() as u64;
+    }
+    let mut out = 0u64;
+    let ok =
+        k::CertGetCertificateChain(0, leaf.ctx, addr_of(&mut ft), store, addr_of(&mut para), 0, 0, addr_of(&mut out));
+    if ok == 0 { 0 } else { out }
 }
 
 /// The verdict for the file at `path`; with `keep` (the caller's

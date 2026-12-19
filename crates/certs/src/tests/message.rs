@@ -200,6 +200,7 @@ fn the_provider_block_points_at_its_parts() {
         msg: 0x6666,
         signer: Some((&p.signer, 0, crate::asn1::filetime(p.time))),
         certs: &certs,
+        chain_context: 0x4444,
         stamp: None,
     };
     let base = 0x10_0000u64;
@@ -218,6 +219,7 @@ fn the_provider_block_points_at_its_parts() {
     assert_eq!(d.cs_signers, 1);
     let g = CryptProviderSgnr::read_from(&out[at(d.pas_signers)..]).unwrap();
     assert_eq!((g.cb_struct, g.cs_cert_chain, g.cs_counter_signers), (64, 2, 0));
+    assert_eq!(g.p_chain_context, 0x4444);
     let ft = crate::asn1::filetime(now());
     assert_eq!((g.sft_verify_as_of_low, g.sft_verify_as_of_high), (ft as u32, (ft >> 32) as u32));
     let c0 = CryptProviderCert::read_from(&out[at(g.pas_cert_chain)..]).unwrap();
@@ -256,6 +258,7 @@ fn a_timestamp_is_the_signers_countersigner() {
             msg: 0,
             signer: Some((&p.signer, 0, crate::asn1::filetime(p.time))),
             certs: &[],
+            chain_context: 0x8888,
             stamp: Some((&t.signer, crate::asn1::filetime(t.time), &tcerts)),
         };
         let base = 0x20_0000u64;
@@ -267,6 +270,8 @@ fn a_timestamp_is_the_signers_countersigner() {
         assert_eq!((g.cs_cert_chain, g.pas_cert_chain, g.cs_counter_signers, g.dw_signer_type), (0, 0, 1, 0));
         let c = CryptProviderSgnr::read_from(&out[(g.pas_counter_signers - base) as usize..]).unwrap();
         assert_eq!((c.dw_signer_type, c.cs_cert_chain, c.cs_counter_signers), (SGNR_TYPE_TIMESTAMP, 1, 0));
+        // The signer's chain context is the signer's, not the timestamp's.
+        assert_eq!((g.p_chain_context, c.p_chain_context), (0x8888, 0));
         let ft = crate::asn1::filetime(at);
         assert_eq!((c.sft_verify_as_of_low, c.sft_verify_as_of_high), (ft as u32, (ft >> 32) as u32));
         let cc = CryptProviderCert::read_from(&out[(c.pas_cert_chain - base) as usize..]).unwrap();

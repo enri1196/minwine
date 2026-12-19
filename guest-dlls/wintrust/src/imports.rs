@@ -40,6 +40,8 @@ guest_common::imports! { "minwine_crypt32", raw_crypt32;
     fn CertFreeCertificateContext(ctx: u64) -> i32;
     fn CertCloseStore(store: u64, flags: u32) -> i32;
     fn CryptMsgClose(msg: u64) -> i32;
+    fn CertGetCertificateChain(engine: u64, ctx: u64, time: u64, additional: u64, para: u64, flags: u32, reserved: u64, out: u64) -> i32;
+    fn CertFreeCertificateChain(chain: u64) -> ();
 }
 
 guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);

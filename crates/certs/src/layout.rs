@@ -639,6 +639,8 @@ pub struct ProviderView<'v, 'a> {
     /// The signer, its error and the chain's time (a `FILETIME`).
     pub signer: Option<(&'v SignerInfo<'a>, u32, u64)>,
     pub certs: &'v [ProviderCert],
+    /// The signer's `CERT_CHAIN_CONTEXT` (`pChainContext`, D1000), 0 for none.
+    pub chain_context: u64,
     /// The signer's timestamp: its signer, its time (a `FILETIME`) and
     /// its chain, the signer's one countersigner.
     pub stamp: Option<(&'v SignerInfo<'a>, u64, &'v [ProviderCert])>,
@@ -650,6 +652,7 @@ pub const SGNR_TYPE_TIMESTAMP: u32 = 0x10;
 
 /// Write a `CRYPT_PROVIDER_SGNR` at `at`, its certificate array and its
 /// `CMSG_SIGNER_INFO` after it.
+#[allow(clippy::too_many_arguments)]
 fn provider_sgnr(
     a: &mut Arena<'_>,
     at: usize,
@@ -658,6 +661,7 @@ fn provider_sgnr(
     error: u32,
     time: u64,
     ty: u32,
+    chain_context: u64,
 ) -> CryptProviderSgnr {
     let list = a.reserve(CryptProviderCert::SIZE * certs.len());
     for (i, c) in certs.iter().enumerate() {
@@ -685,6 +689,7 @@ fn provider_sgnr(
         dw_signer_type: ty,
         ps_signer: info_addr,
         dw_error: error,
+        p_chain_context: chain_context,
         ..CryptProviderSgnr::default()
     };
     a.put(at, &g);
@@ -710,10 +715,10 @@ fn provider_data(v: &ProviderView<'_, '_>, base: u64, out: Option<&mut [u8]>) ->
     let mut signers = 0;
     if let Some((s, error, time)) = v.signer {
         let sgnr = a.reserve(CryptProviderSgnr::SIZE);
-        let mut g = provider_sgnr(&mut a, sgnr, s, v.certs, error, time, 0);
+        let mut g = provider_sgnr(&mut a, sgnr, s, v.certs, error, time, 0, v.chain_context);
         if let Some((ts, ttime, tcerts)) = v.stamp {
             let counter = a.reserve(CryptProviderSgnr::SIZE);
-            provider_sgnr(&mut a, counter, ts, tcerts, 0, ttime, SGNR_TYPE_TIMESTAMP);
+            provider_sgnr(&mut a, counter, ts, tcerts, 0, ttime, SGNR_TYPE_TIMESTAMP, 0);
             g.cs_counter_signers = 1;
             g.pas_counter_signers = a.addr(counter);
             a.put(sgnr, &g);

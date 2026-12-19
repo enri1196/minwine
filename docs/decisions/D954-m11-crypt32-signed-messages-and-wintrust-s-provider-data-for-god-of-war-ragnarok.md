@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-17
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1000
 - **Superseded by:** —
 
 crypt32 verifies signed messages for real: `CryptVerifyMessageSignature` checks the signer's signature with the key of the signer's certificate and returns the content and that certificate's context. The game's other imports on this path are added with it: `CryptDecodeObject` (two time types), `CertVerifyTimeValidity`, `CryptMemAlloc`, `CryptMemFree` and `CertAddStoreToCollection`. `WinVerifyTrust`'s `WTD_STATEACTION_VERIFY` now keeps a real `CRYPT_PROVIDER_DATA`, which `WTHelperProvDataFromStateData`, `WTHelperGetProvSignerFromChain` and `WTHelperGetProvCertFromChain` read. The parsing, the checks and the provider block's layout live in `crates/certs` (`message.rs`, `trust::provider`, `layout.rs`) and are tested on the host. The exports are in `guest-dlls/crypt32` and `guest-dlls/wintrust`, over our ntdll and bcrypt. wintrust now imports crypt32, as it does on Windows: its import direction in xtask's `GUEST_DLLS` gains `crypt32.dll`. No dependency is added.
