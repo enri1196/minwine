@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-972 entries: 961 active, 11 superseded.
+973 entries: 962 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -445,7 +445,7 @@ is in `claude.md`, section "Decisions".
 | D429 | M9 Task 28: the pointer path from SDL to the queues, coordinates, the wheel and double clicks (amends D342, D399, D406) | active | M9 | D442 | — | [D429-m9-task-28-the-pointer-path-from-sdl-to-the-queues-coordinates-the-wheel-and-double-clicks-amends-d342-d399-d406.md](D429-m9-task-28-the-pointer-path-from-sdl-to-the-queues-coordinates-the-wheel-and-double-clicks-amends-d342-d399-d406.md) |
 | D430 | M9 Task 28: mouse routing, hit testing, activation clicks, capture and TrackMouseEvent (amends D365, D367, D386) | active | M9 | D442, D443, D446, D447, D449 | — | [D430-m9-task-28-mouse-routing-hit-testing-activation-clicks-capture-and-trackmouseevent-amends-d365-d367-d386.md](D430-m9-task-28-mouse-routing-hit-testing-activation-clicks-capture-and-trackmouseevent-amends-d365-d367-d386.md) |
 | D431 | M9 Task 28: raw input: devices, registration, records and their lifetimes | active | M9 | — | — | [D431-m9-task-28-raw-input-devices-registration-records-and-their-lifetimes.md](D431-m9-task-28-raw-input-devices-registration-records-and-their-lifetimes.md) |
-| D432 | M9 Task 28: the cursor functions, relative mode, confinement, warping and the restriction rows (amends D369, D376) | active | M9 | — | — | [D432-m9-task-28-the-cursor-functions-relative-mode-confinement-warping-and-the-restriction-rows-amends-d369-d376.md](D432-m9-task-28-the-cursor-functions-relative-mode-confinement-warping-and-the-restriction-rows-amends-d369-d376.md) |
+| D432 | M9 Task 28: the cursor functions, relative mode, confinement, warping and the restriction rows (amends D369, D376) | active | M9 | D995 | — | [D432-m9-task-28-the-cursor-functions-relative-mode-confinement-warping-and-the-restriction-rows-amends-d369-d376.md](D432-m9-task-28-the-cursor-functions-relative-mode-confinement-warping-and-the-restriction-rows-amends-d369-d376.md) |
 | D433 | Font enumeration over the installed families (amends D385) | active | M9 | D439 | — | [D433-font-enumeration-over-the-installed-families-amends-d385.md](D433-font-enumeration-over-the-installed-families-amends-d385.md) |
 | D434 | comctl32: the ordinal exports, subclassing, LoadIconWithScaleDown and the task dialog (amends D372, D398) | active | M9 | D440, D441 | — | [D434-comctl32-ordinal-exports-subclassing-loadiconwithscaledown-and-the-task-dialog-amends-d372-d398.md](D434-comctl32-ordinal-exports-subclassing-loadiconwithscaledown-and-the-task-dialog-amends-d372-d398.md) |
 | D435 | M9 Task 46: the targets' left-out imports: shell32, PropVariantClear, CompareStringA and the CRT (amends D325, D365) | active | M9 | D890 | — | [D435-m9-task-46-the-targets-left-out-imports-shell32-propvariantclear-comparestringa-and-the-crt-amends-d325-d365.md](D435-m9-task-46-the-targets-left-out-imports-shell32-propvariantclear-comparestringa-and-the-crt-amends-d325-d365.md) |
@@ -997,5 +997,6 @@ is in `claude.md`, section "Decisions".
 | D986 | ntdll builds process parameter blocks with RtlCreateProcessParametersEx, RtlCreateProcessParameters, RtlDestroyProcessParameters and the normalize pair | active | M11 | — | — | [D986-ntdll-builds-process-parameter-blocks-with-rtlcreateprocessparametersex.md](D986-ntdll-builds-process-parameter-blocks-with-rtlcreateprocessparametersex.md) |
 | D987 | ntdll's wcsncat, mbstowcs and wcstoul read text in the ANSI code page and report no errno | active | M11 | — | — | [D987-ntdll-s-wcsncat-mbstowcs-and-wcstoul-read-text-in-the-ansi-code-page-and-report-no-errno.md](D987-ntdll-s-wcsncat-mbstowcs-and-wcstoul-read-text-in-the-ansi-code-page-and-report-no-errno.md) |
 | D994 | Geometry across monitors of different scale: compositor reports ignored while hidden or settling, stale compositor moves dropped, a program's move follows the monitor with WM_DPICHANGED, fullscreen sized by the compositor (amends D340, D341, D824) | active | M11 | — | — | [D994-geometry-across-monitors-of-different-scale-compositor-reports-ignored-while-hidden-or-settling-stale-moves-dropped-fullscreen-sized-by-the-compositor.md](D994-geometry-across-monitors-of-different-scale-compositor-reports-ignored-while-hidden-or-settling-stale-moves-dropped-fullscreen-sized-by-the-compositor.md) |
+| D995 | A focused fullscreen window with a hidden cursor confines the pointer, and an empty ClipCursor confines to one pixel (amends D432) | active | M11 | — | — | [D995-a-focused-fullscreen-window-with-a-hidden-cursor-confines-the-pointer-an-empty-clipcursor-confines-to-one-pixel.md](D995-a-focused-fullscreen-window-with-a-hidden-cursor-confines-the-pointer-an-empty-clipcursor-confines-to-one-pixel.md) |
 
 <!-- index:end -->

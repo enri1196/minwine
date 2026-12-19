@@ -346,4 +346,16 @@ fn empty_clip_and_fullscreen_hidden_cursor_confine_pointer() {
     assert_eq!(pointer_plan(&mut ui).0, [Video::MouseRect { id: a, rect: Some((0, 0, 240, 200)) }]);
     ui.cursors.show(true);
     assert_eq!(pointer_plan(&mut ui).0, [Video::MouseRect { id: a, rect: None }]);
+
+    // On its monitor, the confinement is the output's logical size, not a
+    // stale size asked before fullscreen (D995).
+    let (mon, ow, oh) = {
+        let m = ui.display.topology.primary().unwrap();
+        (m.handle, m.output.logical.width(), m.output.logical.height())
+    };
+    let w = ui.windows.get_mut(a).unwrap();
+    w.geo.fullscreen_monitor = mon;
+    w.geo.asked = (ow * 4 / 5, oh * 4 / 5);
+    ui.cursors.show(false);
+    assert_eq!(pointer_plan(&mut ui).0, [Video::MouseRect { id: a, rect: Some((0, 0, ow, oh)) }]);
 }

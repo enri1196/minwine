@@ -230,9 +230,13 @@ pub(crate) fn pointer_plan(ui: &mut Desktop) -> (Vec<Video>, bool) {
             }
         }
         (None, _) if ui.input.keyboard && root != 0 && ui.cursors.hidden() => {
+            // The surface covers its output (D995): the output's logical
+            // size, which holds before the compositor's first E::Size too.
             ui.windows.get(root).ok().filter(|w| w.geo.fullscreen).map(|w| {
-                let (lw, lh) = match w.geo.asked {
-                    (a, b) if a > 0 && b > 0 => (a, b),
+                let out = ui.display.topology.get(w.geo.fullscreen_monitor).map(|m| m.output.logical);
+                let (lw, lh) = match (out, w.geo.asked) {
+                    (Some(o), _) if o.width() > 0 && o.height() > 0 => (o.width(), o.height()),
+                    (_, (a, b)) if a > 0 && b > 0 => (a, b),
                     _ => w.geo.native_size(),
                 };
                 (root, (0, 0, lw.max(1), lh.max(1)))
