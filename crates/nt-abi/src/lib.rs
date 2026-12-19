@@ -33,9 +33,9 @@ pub enum IoStatusBlock {}
 /// Per-request bounds applied during decode (plan §8, invariant 5).
 #[derive(Clone, Debug)]
 pub struct Limits {
-    /// Largest buffer a single write request may carry, and the most a
-    /// single read request stages (a larger read is shortened, except a
-    /// synchronous transfer's, which runs in rounds of this size, D983).
+    /// The most one round of a read or write stages: a longer transfer
+    /// runs in rounds of this size and moves the caller's whole length
+    /// (D983, D985). Never a limit a program sees for a regular file.
     pub max_io_len: usize,
     /// Largest information buffer `NtSetInformationFile` copies in.
     pub max_info_len: usize,
@@ -125,7 +125,13 @@ pub enum NtRequest {
         file: Handle,
         notify: IoNotify,
         io_status: GuestPtr<IoStatusBlock>,
+        /// The first round of the data, at most [`Limits::max_io_len`]
+        /// bytes; a longer write's later rounds stay in guest memory at
+        /// `buffer` until they run (D985).
         data: Vec<u8>,
+        /// The caller's buffer and whole length.
+        buffer: GuestPtr<u8>,
+        length: usize,
         byte_offset: Option<i64>,
         key: Option<u32>,
     },
@@ -134,7 +140,8 @@ pub enum NtRequest {
         notify: IoNotify,
         io_status: GuestPtr<IoStatusBlock>,
         buffer: GuestPtr<u8>,
-        /// Already shortened to [`Limits::max_io_len`].
+        /// The caller's whole length (D985): the NT layer stages it in
+        /// rounds.
         length: usize,
         byte_offset: Option<i64>,
         key: Option<u32>,
@@ -1062,7 +1069,7 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
             exit_status: a[1] as u32,
         }),
         Sysno::NtWriteFile => decode_write_file(a, mem, limits),
-        Sysno::NtReadFile => decode_read_file(a, mem, limits),
+        Sysno::NtReadFile => decode_read_file(a, mem),
         Sysno::NtCreateFile => decode_create_file(a, mem),
         Sysno::NtOpenFile => decode_open_file(a, mem),
         Sysno::NtClose => Ok(NtRequest::Close { handle: Handle(a[0]) }),
@@ -2164,13 +2171,12 @@ pub struct Transfer {
     pub notify: IoNotify,
     pub io_status: u64,
     pub buffer: u64,
-    /// A write's length is at most `Limits::max_io_len`. A read's is the
-    /// caller's whole length (D983): the transfer runs in rounds of at most
-    /// [`Transfer::round`] bytes.
+    /// The caller's whole length (D983, D985): the transfer runs in rounds
+    /// of at most [`Transfer::round`] bytes.
     pub length: usize,
     /// The `ByteOffset` pointer (0 for none); the caller reads it.
     pub byte_offset_ptr: u64,
-    /// The most one round of a read stages (`Limits::max_io_len`).
+    /// The most one round of a read or write stages (`Limits::max_io_len`).
     pub round: usize,
 }
 
@@ -2190,7 +2196,7 @@ pub fn decode_transfer(call: &RawCall, limits: &Limits) -> Option<Transfer> {
     if (buffer == 0 && length != 0) || buffer.checked_add(length as u64).is_none() {
         return None;
     }
-    if (write && length > limits.max_io_len) || a[8] != 0 {
+    if a[8] != 0 {
         return None;
     }
     Some(Transfer {
@@ -2209,17 +2215,16 @@ fn decode_write_file(a: &[u64], mem: &dyn GuestMemory, limits: &Limits) -> Resul
     let (file, notify) = (Handle(a[0]), io_notify(a));
     let (buffer, length) = (a[5], a[6] as u32 as usize);
     let io_status = io_status_ptr(a[4])?;
-    if length > limits.max_io_len {
-        return Err(NtStatus::INVALID_PARAMETER);
-    }
-    if buffer == 0 && length != 0 {
+    if (buffer == 0 && length != 0) || buffer.checked_add(length as u64).is_none() {
         return Err(NtStatus::ACCESS_VIOLATION);
     }
     // Host staging: the data is owned from here on (D255), so the guest
-    // buffer may change or go away while the request is pending.
-    let data = mem.read_vec(buffer, length)?;
+    // buffer may change or go away while the request is pending. A write
+    // longer than one round stages its first round here and each later one
+    // when it runs (D985).
+    let data = mem.read_vec(buffer, length.min(limits.max_io_len))?;
     let (byte_offset, key) = offset_and_key(mem, a[7], a[8])?;
-    Ok(NtRequest::WriteFile { file, notify, io_status, data, byte_offset, key })
+    Ok(NtRequest::WriteFile { file, notify, io_status, data, buffer: GuestPtr::new(buffer), length, byte_offset, key })
 }
 
 /// `(FileHandle, Event, ApcRoutine, ApcContext, ...)`: the completion
@@ -2229,7 +2234,7 @@ fn io_notify(a: &[u64]) -> IoNotify {
     IoNotify { event: Handle(a[1]), apc_routine: a[2], apc_context: a[3] }
 }
 
-fn decode_read_file(a: &[u64], mem: &dyn GuestMemory, limits: &Limits) -> Result<NtRequest, NtStatus> {
+fn decode_read_file(a: &[u64], mem: &dyn GuestMemory) -> Result<NtRequest, NtStatus> {
     let (file, notify) = (Handle(a[0]), io_notify(a));
     let (buffer, length) = (a[5], a[6] as u32 as usize);
     let io_status = io_status_ptr(a[4])?;
@@ -2240,9 +2245,7 @@ fn decode_read_file(a: &[u64], mem: &dyn GuestMemory, limits: &Limits) -> Result
         return Err(NtStatus::ACCESS_VIOLATION);
     }
     let (byte_offset, key) = offset_and_key(mem, a[7], a[8])?;
-    // Reads may return fewer bytes than asked for; bound the broker's
-    // buffer instead of refusing large reads.
-    let length = length.min(limits.max_io_len);
+    // The whole length: the NT layer stages it in rounds (D985).
     Ok(NtRequest::ReadFile { file, notify, io_status, buffer: GuestPtr::new(buffer), length, byte_offset, key })
 }
 

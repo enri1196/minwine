@@ -212,8 +212,8 @@ enum Work {
     /// A submitted read or write request.
     Data(pending::Job),
     /// A read or write of a synchronous file object that notifies nothing
-    /// (D312): no request is recorded.
-    Direct { operation: pending::Operation, io_status: u64, buffer: u64 },
+    /// (D312): no request is recorded. `round`: its staging bound (D985).
+    Direct { operation: pending::Operation, io_status: u64, buffer: u64, round: usize },
     /// A request whose outcome was known under the lock (a notify request
     /// with recorded changes, D297): published as it is.
     Done(pending::Completion),
@@ -578,7 +578,7 @@ pub struct FastIo {
     byte_offset: Option<i64>,
     io_status: u64,
     buffer: u64,
-    /// A read's largest round (D983).
+    /// A read's or write's largest round (D983, D985).
     round: usize,
 }
 
@@ -616,8 +616,8 @@ pub(crate) fn fast_io(b: &mut NtLayer, t: &nt_abi::Transfer, byte_offset: Option
     // A synchronous file object has no completion port (D269), so there is
     // no packet to post.
     let file = f.clone();
-    // A read stages at most one round at a time (D983).
-    b.pending.admits(if t.write { t.length } else { t.length.min(t.round) }).ok()?;
+    // A read or write stages at most one round at a time (D983, D985).
+    b.pending.admits(t.length.min(t.round)).ok()?;
     Some(FastIo {
         file,
         append_only: access.0 & acc::FILE_WRITE_DATA == 0,
@@ -650,13 +650,43 @@ impl FastIo {
         let f = &*self.file;
         let _serial = f.io.lock().unwrap_or_else(|p| p.into_inner());
         if self.write {
-            let result = match write_file(f, self.append_only, locks, data, self.byte_offset) {
-                Ok(n) => Ok((NtStatus::SUCCESS, n as u64)),
-                Err(s) => Err(s),
-            };
-            return Transfer { result, data: Vec::new(), io_status: self.io_status, buffer: self.buffer };
+            return self.write(f, data, locks, mem);
         }
         self.read(f, locks, mem)
+    }
+
+    /// The write of [`FastIo::run`]: `data` is its first round. A write of
+    /// a regular file longer than one round copies each later round in from
+    /// the guest's buffer as it runs (D985), at most one round at a time,
+    /// from the file position the last one left. A fault in that copy is
+    /// the write's `STATUS_ACCESS_VIOLATION`, with no `IO_STATUS_BLOCK`
+    /// written; the rounds already written stay written.
+    fn write(
+        &self,
+        f: &FileObject,
+        data: &[u8],
+        locks: &crate::locks::Locks,
+        mem: &dyn guest_mem::GuestMemory,
+    ) -> Transfer {
+        let (mut done, mut offset, mut append_only) = (0usize, self.byte_offset, self.append_only);
+        let mut next = Vec::new();
+        let result = loop {
+            let round = if done == 0 { data } else { &next[..] };
+            match write_file(f, append_only, locks, round, offset) {
+                Ok(n) => done += n,
+                Err(s) => break Err(s),
+            }
+            if done >= self.length {
+                break Ok((NtStatus::SUCCESS, done as u64));
+            }
+            next.resize((self.length - done).min(self.round), 0);
+            if mem.read(self.buffer + done as u64, &mut next).is_err() {
+                break Err(NtStatus::ACCESS_VIOLATION);
+            }
+            offset = Some(f.position() as i64);
+            append_only = false;
+        };
+        Transfer { result, data: Vec::new(), io_status: self.io_status, buffer: self.buffer }
     }
 
     /// The read of [`FastIo::run`]. A synchronous read of a regular file
@@ -774,15 +804,19 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
         NtRequest::ReadFile { file, notify, io_status, buffer, length, byte_offset, .. } => {
             (file, notify, io_status.addr(), buffer.addr(), pending::Operation::Read { offset: byte_offset, length })
         }
-        NtRequest::WriteFile { file, notify, io_status, data, byte_offset, .. } => {
-            (file, notify, io_status.addr(), 0, pending::Operation::Write { offset: byte_offset, data })
-        }
+        NtRequest::WriteFile { file, notify, io_status, data, buffer, length, byte_offset, .. } => (
+            file,
+            notify,
+            io_status.addr(),
+            buffer.addr(),
+            pending::Operation::Write { offset: byte_offset, data, length },
+        ),
         _ => unreachable!("only reads and writes"),
     };
     let (access, object) = entry(b, file).map(|e| (e.access, e.object.clone()))?;
     let (allowed, length, offset) = match &operation {
         pending::Operation::Read { offset, length } => (access.contains(Access::READ), *length, *offset),
-        pending::Operation::Write { offset, data } => (access.intersects(Access::WRITE), data.len(), *offset),
+        pending::Operation::Write { offset, length, .. } => (access.intersects(Access::WRITE), *length, *offset),
         pending::Operation::Listen => unreachable!("prepared by pipes::prepare_listen"),
         pending::Operation::Notify { .. } => unreachable!("prepared by dirnotify::prepare"),
         pending::Operation::Control { .. } => unreachable!("prepared by fsctl::prepare"),
@@ -808,6 +842,20 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
     ) {
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
+    // A regular file's read or write moves the caller's whole length, in
+    // rounds of at most `round` staged bytes (D985). Anything else keeps
+    // one round: its read is shortened to it, as a pipe's or a console's
+    // read may return less, and a longer write is refused, as before.
+    let round = b.pending.round();
+    let (operation, length) = match operation {
+        pending::Operation::Read { offset, length } if length > round && !rounds_apply(&object) => {
+            (pending::Operation::Read { offset, length: round }, round)
+        }
+        pending::Operation::Write { length, ref data, .. } if length > data.len() && !rounds_apply(&object) => {
+            return Err(NtStatus::INVALID_PARAMETER);
+        }
+        op => (op, length),
+    };
     let event = event_of(b, notify)?;
     // A console input handle's read is the console's cooked read (D652
     // items 3 and 5); its write goes to the terminal below.
@@ -895,8 +943,8 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
         && apc.is_none()
         && port.is_none()
     {
-        b.pending.admits(operation.staging())?;
-        return Ok(Prepared::Block(io_op(b, object, access, Work::Direct { operation, io_status, buffer })));
+        b.pending.admits(operation.staging(round))?;
+        return Ok(Prepared::Block(io_op(b, object, access, Work::Direct { operation, io_status, buffer, round })));
     }
     // The asynchronous executor takes what it can run without this lock's
     // file state (D257): an explicit offset, no append, no byte-range lock in
@@ -946,8 +994,9 @@ pub(crate) fn prepare_data(b: &mut NtLayer, ctx: &CallCtx, request: NtRequest) -
         // A regular file's read is tried on the calling thread first: what
         // the page cache holds completes before the call returns, as NTFS
         // completes a cached read (D392). A zero-length read keeps pending
-        // (D264).
-        let try_first = b.try_cached_reads && f.pipe.is_none() && !is_write && length > 0;
+        // (D264); a read longer than one round goes to the executor's rounds
+        // (D985).
+        let try_first = b.try_cached_reads && f.pipe.is_none() && !is_write && length > 0 && length <= round;
         let id = b.pending.prepare(pending::Prepare {
             initiator: *ctx,
             file: object.clone(),
@@ -1145,6 +1194,18 @@ pub(crate) fn prepare_flush(
     Ok(Some(hand_off(b, HandOff { job, file: f.clone(), executor, asynchronous: false })))
 }
 
+/// Does a read or write of `object` run in rounds when it is longer than
+/// one (D985)? A regular file's: not a pipe end, a HID collection, the TPM,
+/// a directory, anything but a file, or a host descriptor that is not a
+/// regular file (a host pipe or device, which the reactor treats as a
+/// stream). D983's synchronous transfer takes the same file objects
+/// (`fast_io`). Asked only of a transfer longer than one round.
+fn rounds_apply(object: &Object) -> bool {
+    matches!(object, Object::File(f)
+        if f.pipe.is_none() && f.hid.is_none() && f.tpm.is_none() && !f.is_dir
+            && f.file.metadata().is_ok_and(|m| m.is_file()))
+}
+
 /// A `ByteOffset` the call accepts: a non-negative offset, or one of the
 /// two special values.
 fn explicit_offset_or_special(byte_offset: Option<i64>) -> Result<(), NtStatus> {
@@ -1158,15 +1219,24 @@ fn explicit_offset_or_special(byte_offset: Option<i64>) -> Result<(), NtStatus> 
 impl IoOp {
     /// [`IoOp::run_with`] for an operation that is never handed off (a
     /// waited request panics: it needs the NT layer, D361).
+    /// A transfer longer than one round (D985) has no guest memory here:
+    /// its later rounds fault.
     pub fn run(self) -> crate::Unblocked {
-        self.run_with(&mut |_| unreachable!("a waited request is run with its NT layer's hand-off (D361)"))
+        let none = guest_mem::VecMemory::new();
+        self.run_with(&mut |_| unreachable!("a waited request is run with its NT layer's hand-off (D361)"), &none)
     }
 
     /// Run it. A read or write ends with its request's terminal
     /// completion, which the caller publishes under the NT-layer lock. A
     /// waited request (D361) that cannot complete now goes to `hand_off`,
-    /// which takes the NT-layer lock to give it to the executor.
-    pub fn run_with(self, hand_off: &mut dyn FnMut(HandOff) -> IoWait) -> crate::Unblocked {
+    /// which takes the NT-layer lock to give it to the executor. `mem`: the
+    /// guest memory the rounds of a regular file's transfer longer than one
+    /// round go to or come from before the last one (D985).
+    pub fn run_with(
+        self,
+        hand_off: &mut dyn FnMut(HandOff) -> IoWait,
+        mem: &dyn guest_mem::GuestMemory,
+    ) -> crate::Unblocked {
         let IoOp { target, work } = self;
         if let Work::Wait { job, file, executor } = work {
             return crate::Unblocked::Io(wait(job, file, executor, hand_off));
@@ -1198,11 +1268,17 @@ impl IoOp {
         };
         let r = match work {
             Work::Done(c) => return crate::Unblocked::Io(c),
-            Work::Data(job) => return crate::Unblocked::Io(target.execute(job)),
-            Work::Direct { operation, io_status, buffer } => {
+            Work::Data(job) => return crate::Unblocked::Io(target.execute(job, mem)),
+            Work::Direct { operation, io_status, buffer, round } => {
                 let is_read = matches!(operation, pending::Operation::Read { .. });
-                let (result, staging) = target.read_write(operation);
+                let (result, staging) = target.read_write(operation, round, buffer, mem);
                 let data = if is_read { staging } else { Vec::new() };
+                // A read longer than one round hands back its last round,
+                // which ends the transfer (D985).
+                let buffer = match result {
+                    Ok((_, n)) if n > data.len() as u64 => buffer + (n - data.len() as u64),
+                    _ => buffer,
+                };
                 return crate::Unblocked::Transfer(Transfer { result, data, io_status, buffer });
             }
             Work::Other(NtRequest::FlushBuffersFile { io_status, .. }) => {
@@ -1304,9 +1380,11 @@ impl Target {
     /// The blocking executor (D95, D255): the host read or write, then the
     /// one terminal completion, which hands the staging back: a read's data,
     /// a write's data.
-    fn execute(&self, job: pending::Job) -> pending::Completion {
+    fn execute(&self, job: pending::Job, mem: &dyn guest_mem::GuestMemory) -> pending::Completion {
         let (result, staging) = match job.operation {
-            op @ (pending::Operation::Read { .. } | pending::Operation::Write { .. }) => self.read_write(op),
+            op @ (pending::Operation::Read { .. } | pending::Operation::Write { .. }) => {
+                self.read_write(op, job.round, job.buffer, mem)
+            }
             // ConnectNamedPipe on a synchronous server end (D284).
             pending::Operation::Listen => match &self.object {
                 Object::File(f) => (crate::named::blocking_listen(f), Vec::new()),
@@ -1339,20 +1417,104 @@ impl Target {
     }
 
     /// The host read or write of a request: its result and staging (a
-    /// read's data, a write's data).
-    fn read_write(&self, operation: pending::Operation) -> (Result<(NtStatus, u64), NtStatus>, Vec<u8>) {
+    /// read's data, a write's data). A regular file's transfer longer than
+    /// `round` runs in rounds through `buffer` in `mem` (D985).
+    fn read_write(
+        &self,
+        operation: pending::Operation,
+        round: usize,
+        buffer: u64,
+        mem: &dyn guest_mem::GuestMemory,
+    ) -> (Result<(NtStatus, u64), NtStatus>, Vec<u8>) {
         match operation {
+            pending::Operation::Read { offset, length } if length > round && rounds_apply(&self.object) => {
+                self.read_rounds(length, offset, round, buffer, mem)
+            }
+            pending::Operation::Write { offset, data, length } if length > data.len() && rounds_apply(&self.object) => {
+                self.write_rounds(data, length, offset, round, buffer, mem)
+            }
             pending::Operation::Read { offset, length } => match self.read(length, offset) {
                 Ok(ReadResult::Data(buf)) => (Ok((NtStatus::SUCCESS, buf.len() as u64)), buf),
                 Ok(ReadResult::Partial(buf)) => (Ok((NtStatus::BUFFER_OVERFLOW, buf.len() as u64)), buf),
                 Ok(ReadResult::EndOfFile) => (Ok((NtStatus::END_OF_FILE, 0)), Vec::new()),
                 Err(s) => (Err(s), Vec::new()),
             },
-            pending::Operation::Write { offset, data } => match self.write(&data, offset) {
+            pending::Operation::Write { offset, data, .. } => match self.write(&data, offset) {
                 Ok(n) => (Ok((NtStatus::SUCCESS, n as u64)), data),
                 Err(s) => (Err(s), data),
             },
             _ => unreachable!("only reads and writes"),
+        }
+    }
+
+    /// A regular file's read longer than one round (D985), as D983's
+    /// synchronous transfer reads: a round that filled its part goes to the
+    /// guest at `buffer` before the next begins, from the file position it
+    /// left; the last round is the staging handed back. A fault in a
+    /// round's copy is the read's `STATUS_ACCESS_VIOLATION`; the end of the
+    /// file after earlier rounds is `STATUS_SUCCESS` with what they read.
+    fn read_rounds(
+        &self,
+        length: usize,
+        offset: Option<i64>,
+        round: usize,
+        buffer: u64,
+        mem: &dyn guest_mem::GuestMemory,
+    ) -> (Result<(NtStatus, u64), NtStatus>, Vec<u8>) {
+        let Object::File(f) = &self.object else { unreachable!("a regular file") };
+        if !self.access.contains(Access::READ) {
+            return (Err(NtStatus::ACCESS_DENIED), Vec::new());
+        }
+        let (mut done, mut offset, mut buf) = (0usize, offset, Vec::new());
+        loop {
+            let want = (length - done).min(round);
+            match read_file(f, &self.locks, want, offset, buf) {
+                Ok(ReadResult::Data(b)) if b.len() == want && done + want < length => {
+                    if mem.write(buffer + done as u64, &b).is_err() {
+                        return (Err(NtStatus::ACCESS_VIOLATION), Vec::new());
+                    }
+                    done += want;
+                    offset = Some(f.position() as i64);
+                    buf = b;
+                }
+                Ok(ReadResult::Data(b)) => return (Ok((NtStatus::SUCCESS, (done + b.len()) as u64)), b),
+                Ok(ReadResult::Partial(b)) => return (Ok((NtStatus::BUFFER_OVERFLOW, (done + b.len()) as u64)), b),
+                Ok(ReadResult::EndOfFile) if done > 0 => return (Ok((NtStatus::SUCCESS, done as u64)), Vec::new()),
+                Ok(ReadResult::EndOfFile) => return (Ok((NtStatus::END_OF_FILE, 0)), Vec::new()),
+                Err(s) => return (Err(s), Vec::new()),
+            }
+        }
+    }
+
+    /// A regular file's write longer than one round (D985): `data` is its
+    /// first round; each later one is copied in from the guest at `buffer`
+    /// when it runs, into the same staging, and written from the file
+    /// position the last one left. A fault in that copy is the write's
+    /// `STATUS_ACCESS_VIOLATION`; the rounds already written stay written.
+    fn write_rounds(
+        &self,
+        mut data: Vec<u8>,
+        length: usize,
+        offset: Option<i64>,
+        round: usize,
+        buffer: u64,
+        mem: &dyn guest_mem::GuestMemory,
+    ) -> (Result<(NtStatus, u64), NtStatus>, Vec<u8>) {
+        let Object::File(f) = &self.object else { unreachable!("a regular file") };
+        let (mut done, mut offset) = (0usize, offset);
+        loop {
+            match self.write(&data, offset) {
+                Ok(n) => done += n,
+                Err(s) => return (Err(s), data),
+            }
+            if done >= length {
+                return (Ok((NtStatus::SUCCESS, done as u64)), data);
+            }
+            data.resize((length - done).min(round), 0);
+            if mem.read(buffer + done as u64, &mut data).is_err() {
+                return (Err(NtStatus::ACCESS_VIOLATION), data);
+            }
+            offset = Some(f.position() as i64);
         }
     }
 

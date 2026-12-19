@@ -137,12 +137,13 @@ fn only_a_plain_read_or_write_takes_the_fast_decode() {
     assert!(nt_abi::decode_transfer(&call(Sysno::NtWriteFile, 0), &limits).is_some_and(|t| t.write));
     assert!(nt_abi::decode_transfer(&call(Sysno::NtReadFile, KEY), &limits).is_none(), "a key pointer");
     assert!(nt_abi::decode_transfer(&call(Sysno::NtClose, 0), &limits).is_none(), "another call");
-    let big = RawCall::new(Sysno::NtWriteFile, &[4, 0, 0, 0, IOSB, BUF, u32::MAX as u64, 0, 0]);
-    assert!(nt_abi::decode_transfer(&big, &limits).is_none(), "a write past the bound");
-    // A read keeps its whole length and runs in rounds of the bound (D983).
-    let long = RawCall::new(Sysno::NtReadFile, &[4, 0, 0, 0, IOSB, BUF, u32::MAX as u64, 0, 0]);
-    let t = nt_abi::decode_transfer(&long, &limits).expect("a long read");
-    assert_eq!((t.length, t.round), (u32::MAX as usize, limits.max_io_len));
+    // A read or write keeps its whole length and runs in rounds of the
+    // bound (D983, D985).
+    for nr in [Sysno::NtReadFile, Sysno::NtWriteFile] {
+        let long = RawCall::new(nr, &[4, 0, 0, 0, IOSB, BUF, u32::MAX as u64, 0, 0]);
+        let t = nt_abi::decode_transfer(&long, &limits).expect("a long transfer");
+        assert_eq!((t.length, t.round), (u32::MAX as usize, limits.max_io_len));
+    }
     let misaligned = RawCall::new(Sysno::NtReadFile, &[4, 0, 0, 0, IOSB + 1, BUF, 8, 0, 0]);
     assert!(nt_abi::decode_transfer(&misaligned, &limits).is_none(), "a misaligned IO_STATUS_BLOCK");
 }
@@ -162,11 +163,8 @@ fn a_read_longer_than_a_round_returns_every_byte() {
     mem.map(BIG, 64);
     mem.write(BIG, text).unwrap();
     let rig = Rig { gw: &gw, mem: &mem, key: false };
-    // A write is still one round at most.
-    for at in (0..30).step_by(8) {
-        let n = (30 - at).min(8);
-        assert_eq!(rig.transfer(true, h, BIG + at, n, Some(at as i64)).0, Completion::Return(NtStatus::SUCCESS));
-    }
+    // A write is one call too (D985).
+    assert_eq!(rig.transfer(true, h, BIG, 30, Some(0)).0, Completion::Return(NtStatus::SUCCESS));
     mem.write(BIG, &[0; 64]).unwrap();
     let read = |buffer, length, offset| {
         let (c, iosb, _) = rig.transfer(false, h, buffer, length, offset);
@@ -193,4 +191,44 @@ fn a_read_longer_than_a_round_returns_every_byte() {
     assert_eq!(c, Completion::Return(NtStatus::ACCESS_VIOLATION));
     assert_eq!(iosb, [0xCC; 16]);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A synchronous write of a regular file longer than one round writes every
+/// byte in one call (D985), on the gateway's own path and on the ordinary
+/// one (`Key`): with 8-byte rounds, 30 bytes at an offset, then 30 more from
+/// the file position; a buffer that ends inside a later round is an access
+/// violation with no IO_STATUS_BLOCK, and the rounds before it stay written.
+#[test]
+fn a_write_longer_than_a_round_writes_every_byte() {
+    for key in [false, true] {
+        let (gw, mem, _, dir) =
+            setup_with(if key { "wrounds-key" } else { "wrounds" }, Limits { max_io_len: 8, ..Limits::default() });
+        std::fs::create_dir_all(dir.join("work")).unwrap();
+        let text = b"abcdefghijklmnopqrstuvwxyz0123";
+        let h = create(&gw, &mem, "w", 0xC010_0000, 5);
+        const BIG: u64 = 0x70_0000;
+        mem.map(BIG, 64);
+        mem.write(BIG, text).unwrap();
+        let rig = Rig { gw: &gw, mem: &mem, key };
+        let (c, iosb, _) = rig.transfer(true, h, BIG, 30, Some(2));
+        assert_eq!(c, Completion::Return(NtStatus::SUCCESS), "key {key}");
+        assert_eq!(u64::from_le_bytes(iosb[8..].try_into().unwrap()), 30);
+        let (c, iosb, _) = rig.transfer(true, h, BIG, 30, None);
+        assert_eq!(c, Completion::Return(NtStatus::SUCCESS));
+        assert_eq!(u64::from_le_bytes(iosb[8..].try_into().unwrap()), 30);
+        // `C:\work` is the test directory itself.
+        let path = dir.join("w");
+        let mut want = vec![0u8, 0];
+        want.extend_from_slice(text);
+        want.extend_from_slice(text);
+        assert_eq!(std::fs::read(&path).unwrap(), want);
+        // BUF holds 21 mapped bytes: the third round's copy faults, after
+        // two rounds were written at 100.
+        let (c, iosb, _) = rig.transfer(true, h, BUF, 30, Some(100));
+        assert_eq!(c, Completion::Return(NtStatus::ACCESS_VIOLATION));
+        assert_eq!(iosb, [0xCC; 16]);
+        let file = std::fs::read(&path).unwrap();
+        assert_eq!((file.len(), &file[100..]), (116, &b"hello from the g"[..]));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

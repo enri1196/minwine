@@ -1093,6 +1093,8 @@ fn concurrent_shared_position_and_independent_append_handles_preserve_every_writ
                 notify: nt_abi::IoNotify::NONE,
                 io_status: GuestPtr::new(IOSB),
                 data: vec![i; 256],
+                buffer: GuestPtr::new(BUF),
+                length: 256,
                 byte_offset: None,
                 key: None,
             };

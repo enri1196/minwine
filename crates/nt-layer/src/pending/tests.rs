@@ -100,7 +100,7 @@ fn read(length: usize) -> Operation {
 }
 
 fn write(data: &[u8]) -> Operation {
-    Operation::Write { offset: Some(0), data: data.to_vec() }
+    Operation::Write { offset: Some(0), data: data.to_vec(), length: data.len() }
 }
 
 /// An `IO_STATUS_BLOCK` is published as two copies, `Information` then
@@ -646,7 +646,7 @@ fn closing_a_file_or_ending_a_thread_requests_cancellation_of_its_requests_only(
 
 #[test]
 fn admission_checks_the_bounds_and_records_nothing() {
-    let mut t = t_with(RequestLimits { max_requests: 2, max_staging: 10 });
+    let mut t = t_with(RequestLimits { max_requests: 2, max_staging: 10, ..RequestLimits::default() });
     assert_eq!(t.reqs.admits(10), Ok(()));
     assert_eq!(t.reqs.admits(11), Err(NtStatus::INSUFFICIENT_RESOURCES));
     assert!(t.reqs.is_empty() && t.reqs.staged() == 0, "admission records nothing (D312)");
@@ -661,7 +661,7 @@ fn admission_checks_the_bounds_and_records_nothing() {
 
 #[test]
 fn the_request_and_staging_bounds_refuse_before_anything_happens() {
-    let mut t = t_with(RequestLimits { max_requests: 2, max_staging: 10 });
+    let mut t = t_with(RequestLimits { max_requests: 2, max_staging: 10, ..RequestLimits::default() });
     let event = t.event(true);
     let a = t.prepare(read(6), None, None);
     let over = Prepare {
@@ -948,8 +948,13 @@ fn a_pended_request_publishes_only_to_what_it_captured_after_the_submitting_fram
             &read_args.3,
             0x7100,
         );
-        let write =
-            go(write_args.0, 0, Operation::Write { offset: Some(0), data: frame_bytes.clone() }, &write_args.1, 0x7200);
+        let write = go(
+            write_args.0,
+            0,
+            Operation::Write { offset: Some(0), data: frame_bytes.clone(), length: frame_bytes.len() },
+            &write_args.1,
+            0x7200,
+        );
         // The frame's stack is reused before it returns.
         frame_bytes.fill(0xCC);
         drop((frame_bytes, read_args, write_args));

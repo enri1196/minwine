@@ -85,10 +85,26 @@ fn write_file_copies_data_in() {
             notify: IoNotify::NONE,
             io_status: GuestPtr::new(IOSB),
             data: b"hello".to_vec(),
+            buffer: GuestPtr::new(BUF),
+            length: 5,
             byte_offset: None,
             key: None,
         }
     );
+}
+
+#[test]
+fn a_write_longer_than_a_round_stages_its_first_round_only() {
+    // D985: the whole length is kept; only the first round is copied in.
+    let m = mem();
+    let big = 0x80_000;
+    m.map(big, 2048);
+    match d(write_call(big, u32::MAX as u64, IOSB), &m).unwrap() {
+        NtRequest::WriteFile { data, buffer, length, .. } => {
+            assert_eq!((data.len(), buffer.addr(), length), (1024, big, u32::MAX as usize));
+        }
+        other => panic!("{other:?}"),
+    }
 }
 
 #[test]
@@ -125,9 +141,10 @@ fn write_file_malicious_arguments() {
     assert_eq!(d(write_call(0xdead_0000, 4, IOSB), &m), Err(NtStatus::ACCESS_VIOLATION));
     // Wrapping buffer.
     assert_eq!(d(write_call(u64::MAX - 1, 4, IOSB), &m), Err(NtStatus::ACCESS_VIOLATION));
-    // Huge length is bounded before any copy.
-    assert_eq!(d(write_call(BUF, 1025, IOSB), &m), Err(NtStatus::INVALID_PARAMETER));
-    assert_eq!(d(write_call(BUF, u32::MAX as u64, IOSB), &m), Err(NtStatus::INVALID_PARAMETER));
+    // A huge length is not refused (D985): its first round, past the
+    // mapping here, faults.
+    assert_eq!(d(write_call(BUF, 1025, IOSB), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(write_call(BUF, u32::MAX as u64, IOSB), &m), Err(NtStatus::ACCESS_VIOLATION));
     // Null or misaligned IO_STATUS_BLOCK.
     assert_eq!(d(write_call(BUF, 4, 0), &m), Err(NtStatus::ACCESS_VIOLATION));
     assert_eq!(d(write_call(BUF, 4, IOSB + 4), &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
@@ -162,10 +179,10 @@ fn read_file_decodes_and_bounds_the_length() {
         NtRequest::ReadFile { buffer, length, .. } => assert_eq!((buffer.addr(), length), (BUF, 12)),
         other => panic!("{other:?}"),
     }
-    // A huge read is shortened, not refused, and nothing is read from the
-    // output buffer.
+    // A huge read keeps its whole length (D985: the NT layer stages it in
+    // rounds), and nothing is read from the output buffer.
     match d(read_call(0x7000_0000, u32::MAX as u64, IOSB), &m).unwrap() {
-        NtRequest::ReadFile { length, .. } => assert_eq!(length, 1024),
+        NtRequest::ReadFile { length, .. } => assert_eq!(length, u32::MAX as usize),
         other => panic!("{other:?}"),
     }
 }

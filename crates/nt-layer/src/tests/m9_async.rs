@@ -557,3 +557,41 @@ fn nt_cancel_io_file_reaches_only_the_calling_threads_requests_on_the_file() {
     assert_eq!(t.cancel_mine(&CTX, Handle(0x7FF0)), NtStatus::INVALID_HANDLE);
     assert_eq!(t.call(RawCall::new(Sysno::NtCancelIoFile, &[f.0, 0])), NtStatus::ACCESS_VIOLATION);
 }
+
+/// A transfer of a regular file longer than one round (D985) reaches the
+/// executor whole: the job carries the caller's length, the round and the
+/// guest buffer, only one round is staged, and the completion's staging is
+/// the last round, published at its place in the buffer; the status block
+/// reports the whole count, and the event and APC come once.
+#[test]
+fn a_transfer_longer_than_a_round_reaches_the_executor_whole_and_publishes_its_last_round() {
+    let (mut t, fake) = T::with_fake("async-rounds");
+    t.b.set_io_round(4);
+    let f = t.async_file("work/a.bin", b"", RW_ACCESS);
+    let e = t.async_event(false);
+    t.m.write(BUF, &[0xEE; 12]).unwrap();
+    assert_eq!(t.rw(Sysno::NtReadFile, f, e, IOSB, 10, PAST_END), NtStatus::PENDING);
+    let job = T::take_job(&fake);
+    assert_eq!(job.job.operation, pending::Operation::Read { offset: Some(PAST_END), length: 10 });
+    assert_eq!((job.job.round, job.job.buffer), (4, BUF));
+    assert_eq!(t.b.requests().staged(), 4, "one round staged");
+    // The executor wrote rounds one and two itself; the third (2 bytes)
+    // comes back as staging and lands at BUF + 8.
+    let r = t.finish(job, Ok((NtStatus::SUCCESS, 10)), b"89");
+    assert_eq!((r.status, r.event, r.apc), (NtStatus::SUCCESS, true, Some(Ok(()))));
+    assert_eq!(t.m.read_vec(BUF, 12).unwrap(), [[0xEE; 8].as_slice(), b"89", &[0xEE; 2]].concat());
+    assert_eq!(t.iosb_at(IOSB), (NtStatus::SUCCESS, 10));
+    assert_eq!(t.b.next_user_apc(&CTX).map(|a| (a.routine, a.argument1)), Some((ROUTINE, IOSB)));
+    assert!(t.b.next_user_apc(&CTX).is_none());
+    assert!(t.b.requests().is_empty());
+    // A write: what decode staged (its own bound, 64 KiB in these tests;
+    // the gateway sets the round to that bound) and the whole length.
+    t.m.write(BUF, b"0123456789").unwrap();
+    assert_eq!(t.rw(Sysno::NtWriteFile, f, e, IOSB, 10, 0), NtStatus::PENDING);
+    let job = T::take_job(&fake);
+    let data = b"0123456789".to_vec();
+    assert_eq!(job.job.operation, pending::Operation::Write { offset: Some(0), data, length: 10 });
+    let r = t.finish(job, Ok((NtStatus::SUCCESS, 10)), b"");
+    assert_eq!(r.status, NtStatus::SUCCESS);
+    assert_eq!(t.iosb_at(IOSB), (NtStatus::SUCCESS, 10));
+}

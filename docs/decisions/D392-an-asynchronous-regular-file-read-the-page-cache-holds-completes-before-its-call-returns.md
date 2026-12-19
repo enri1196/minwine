@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-20
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D985
 - **Superseded by:** —
 
 A read of an asynchronous file object that is a regular file, with an

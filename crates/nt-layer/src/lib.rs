@@ -278,9 +278,15 @@ pub enum Finish {
 impl Blocking {
     /// Block. Takes no NT-layer lock; a waited request (D361) that must
     /// wait goes to `hand_off`, which takes it ([`NtLayer::hand_off`]).
-    pub fn run_with(self, hand_off: &mut dyn FnMut(files::HandOff) -> files::IoWait) -> Unblocked {
+    /// `mem`: where a regular file's transfer longer than one round moves
+    /// its earlier rounds (D985).
+    pub fn run_with(
+        self,
+        hand_off: &mut dyn FnMut(files::HandOff) -> files::IoWait,
+        mem: &dyn guest_mem::GuestMemory,
+    ) -> Unblocked {
         match self {
-            Blocking::Io(op) => op.run_with(hand_off),
+            Blocking::Io(op) => op.run_with(hand_off, mem),
             other => other.run(),
         }
     }
@@ -924,13 +930,20 @@ impl NtLayer {
     }
 
     /// Run the handler for one request, blocking in place if it
-    /// must (tests; the gateways use [`NtLayer::dispatch`]).
+    /// must (tests; the gateways use [`NtLayer::dispatch`]). A transfer
+    /// longer than one round (D985) needs [`NtLayer::handle_in`].
     pub fn handle(&mut self, ctx: &CallCtx, req: NtRequest) -> NtReply {
+        self.handle_in(ctx, req, &guest_mem::VecMemory::new())
+    }
+
+    /// [`NtLayer::handle`] whose blocking transfers move their earlier
+    /// rounds through `mem` (D985).
+    pub fn handle_in(&mut self, ctx: &CallCtx, req: NtRequest, mem: &dyn guest_mem::GuestMemory) -> NtReply {
         match self.dispatch(ctx, req) {
             Handled::Reply(r) => r,
-            Handled::Block(b) => match b.run_with(&mut |h| self.hand_off(ctx, h)) {
+            Handled::Block(b) => match b.run_with(&mut |h| self.hand_off(ctx, h), mem) {
                 Unblocked::Reply(r) => r,
-                Unblocked::Retry(req) => self.handle(ctx, req),
+                Unblocked::Retry(req) => self.handle_in(ctx, req, mem),
                 Unblocked::Cancelled => NtReply::Status(NtStatus::THREAD_IS_TERMINATING),
                 Unblocked::Finish(f) => self.finish(ctx, f),
                 Unblocked::Io(c) => self.complete_io_recorded(ctx, c),
@@ -948,6 +961,29 @@ impl NtLayer {
     /// The pending read and write requests (D255).
     pub fn requests(&self) -> &pending::Requests {
         &self.pending
+    }
+
+    /// The most one round of a read or write stages (D985); the gateway sets
+    /// it to `Limits::max_io_len`.
+    pub fn set_io_round(&mut self, round: usize) {
+        self.pending.set_round(round);
+    }
+
+    /// May an executor move a round of request `id` (D985) between its
+    /// staging and guest memory now? Only while it is submitted, the
+    /// process's shutdown has not committed and the process serves its
+    /// initiator, as a publication would not be suppressed (D72).
+    pub fn io_round(&self, id: pending::RequestId) -> Result<(), NtStatus> {
+        match self.pending.get(id) {
+            Some(r)
+                if r.state() == pending::State::Submitted
+                    && !self.pending.is_closed()
+                    && self.serves(r.initiator().tid) =>
+            {
+                Ok(())
+            }
+            _ => Err(NtStatus::THREAD_IS_TERMINATING),
+        }
     }
 
     /// Whether asynchronous regular-file reads are tried on the calling

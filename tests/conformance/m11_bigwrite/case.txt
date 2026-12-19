@@ -1,0 +1,12 @@
+# M11, D985 (tests/guest-progs/m11_bigwrite.c): reads with an event, an APC
+# routine or a completion port, and every write, of a regular file move the
+# caller's whole length however long; 64 MiB is only minwine's internal
+# round size. An 80 MiB + 123 byte file written in one synchronous
+# WriteFile, read back whole through an overlapped handle with an event,
+# with ReadFileEx, and through a completion port (one packet), then 70 MiB
+# written in one overlapped WriteFile and read back. Before D985 minwine
+# refused a write longer than 64 MiB and cut such reads at 64 MiB.
+exe = m11_bigwrite.exe
+since = M11
+timeout-seconds = 120
+profiles = no-display

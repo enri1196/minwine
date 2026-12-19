@@ -742,9 +742,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - Long synchronous reads (M11, D983): a synchronous `ReadFile` or
   `NtReadFile` of a regular file without an event or APC returns every
   byte asked for up to the end of the file, in 64 MiB rounds, where it
-  stopped at 64 MiB before (The Witcher 3's main menu movie). Reads with an
-  event, an APC or an asynchronous file object still stop at 64 MiB, and
-  writes past 64 MiB are refused.
+  stopped at 64 MiB before (The Witcher 3's main menu movie).
+- Long reads and writes on every path (M11, D985): reads with an event, an
+  APC routine, a `Key` or a completion port, overlapped reads, and every
+  write of a regular file move the caller's whole length in one call, in
+  64 MiB rounds with one round staged; the request completes once. Pipes,
+  sockets, consoles and devices keep their own rules (a read shortened to
+  one round, a longer write refused).
 - A guest-side fast path for process-local events and semaphores (D421):
   set, reset, release and non-alertable waits that need nobody woken and
   wait for nobody are one CAS on a state word shared with the sync engine;

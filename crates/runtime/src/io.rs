@@ -142,6 +142,18 @@ pub(crate) trait Sink: Send + Sync {
     /// A timer pass (D253, D722): fire what is due and read the next
     /// deadlines, under the NT-layer lock. `None` when the NT layer is gone.
     fn timer_pass(&self) -> Option<Deadlines>;
+    /// A read round of request `id` that is not its last (D985): `data` to
+    /// guest memory at `addr`, while the request is live and served.
+    fn round_out(&self, id: RequestId, addr: u64, data: &[u8]) -> Result<(), NtStatus> {
+        let _ = (id, addr, data);
+        Err(NtStatus::NOT_SUPPORTED)
+    }
+    /// A write round of request `id` after its first (D985): `buf` from
+    /// guest memory at `addr`, likewise.
+    fn round_in(&self, id: RequestId, addr: u64, buf: &mut [u8]) -> Result<(), NtStatus> {
+        let _ = (id, addr, buf);
+        Err(NtStatus::NOT_SUPPORTED)
+    }
 }
 
 impl Sink for Weak<InProcessGateway> {
@@ -160,6 +172,14 @@ impl Sink for Weak<InProcessGateway> {
         // The process's last reference is dropped at once, never held
         // across the wait.
         self.upgrade().map(|gw| crate::timers::pass(&gw))
+    }
+    fn round_out(&self, id: RequestId, addr: u64, data: &[u8]) -> Result<(), NtStatus> {
+        let gw = self.upgrade().ok_or(NtStatus::THREAD_IS_TERMINATING)?;
+        gw.transfer_round(id, &mut |m| m.write(addr, data))
+    }
+    fn round_in(&self, id: RequestId, addr: u64, buf: &mut [u8]) -> Result<(), NtStatus> {
+        let gw = self.upgrade().ok_or(NtStatus::THREAD_IS_TERMINATING)?;
+        gw.transfer_round(id, &mut |m| m.read(addr, buf))
     }
 }
 
@@ -699,8 +719,15 @@ struct Entry {
     write: bool,
     stream: bool,
     offset: u64,
+    /// The caller's whole length.
     len: usize,
     done: usize,
+    /// A transfer longer than one round (D985): the bytes of the rounds
+    /// before the staged one, the most a round stages, and the guest buffer
+    /// the rounds go to or come from.
+    base: usize,
+    round: usize,
+    buffer: u64,
     /// The staging while no operation holds it.
     buf: Option<Vec<u8>>,
     at: At,
@@ -1088,7 +1115,7 @@ impl Loop {
 
     fn start_job(&mut self, job: AsyncJob) {
         let AsyncJob { job, file } = job;
-        let id = job.id;
+        let (id, round, buffer) = (job.id, job.round.max(1), job.buffer);
         // A zero-length pipe read, a message pipe's read, a listen and a
         // directory notify request (D297) wait for readiness, then the NT
         // layer completes them without the NT-layer lock (D284).
@@ -1105,9 +1132,11 @@ impl Loop {
         }
         let stream = file.file.metadata().map(|m| !m.is_file()).unwrap_or(false);
         let file: Holder = file;
-        let (write, offset, buf) = match job.operation {
-            Operation::Read { offset, length } => (false, offset, vec![0u8; length]),
-            Operation::Write { offset, data } => (true, offset, data),
+        // A transfer longer than one round stages one round at a time
+        // (D985): a read's first, a write's first (copied in at decode).
+        let (write, offset, buf, len) = match job.operation {
+            Operation::Read { offset, length } => (false, offset, vec![0u8; length.min(round)], length),
+            Operation::Write { offset, data, length } => (true, offset, data, length),
             Operation::Listen | Operation::Notify { .. } => unreachable!("completes on readiness"),
             Operation::Control { .. } => unreachable!("runs on the blocking executor (D302)"),
             Operation::Random { .. } => unreachable!("runs on the blocking executor (D575)"),
@@ -1115,7 +1144,6 @@ impl Loop {
             Operation::Flush => unreachable!("started above"),
         };
         let offset = if stream { 0 } else { offset.and_then(|o| u64::try_from(o).ok()).unwrap_or(0) };
-        let len = buf.len();
         if len == 0 {
             self.shared.stats.completed.fetch_add(1, Ordering::Relaxed);
             self.shared.sink.complete(Completion { id, result: Ok((NtStatus::SUCCESS, 0)), staging: buf });
@@ -1132,6 +1160,9 @@ impl Loop {
                 offset,
                 len,
                 done: 0,
+                base: 0,
+                round,
+                buffer,
                 buf: Some(buf),
                 at: At::Data,
                 retries: 0,
@@ -1167,6 +1198,9 @@ impl Loop {
                 offset: 0,
                 len: 0,
                 done: 0,
+                base: 0,
+                round: 0,
+                buffer: 0,
                 buf: None,
                 at: At::Data,
                 retries: 0,
@@ -1202,6 +1236,9 @@ impl Loop {
                 offset: 0,
                 len: 0,
                 done: 0,
+                base: 0,
+                round: 0,
+                buffer: 0,
                 buf: Some(Vec::new()),
                 at: At::Retry,
                 retries: 0,
@@ -1232,6 +1269,9 @@ impl Loop {
                 offset: 0,
                 len,
                 done: 0,
+                base: 0,
+                round: 0,
+                buffer: 0,
                 buf: None,
                 at: At::Parked,
                 retries: 0,
@@ -1370,7 +1410,8 @@ impl Loop {
             return self.push(user_data(KIND_DATA, raw), Op::Fsync { fd });
         }
         let buf = e.buf.take().expect("the staging is not in flight");
-        let (fd, offset, start) = (e.file.clone(), e.offset + if e.stream { 0 } else { e.done as u64 }, e.done);
+        let (fd, offset, start) =
+            (e.file.clone(), e.offset + if e.stream { 0 } else { e.done as u64 }, e.done - e.base);
         e.at = At::Data;
         let op = if e.write { Op::Write { fd, offset, buf, start } } else { Op::Read { fd, offset, buf, start } };
         self.push(user_data(KIND_DATA, raw), op);
@@ -1430,7 +1471,15 @@ impl Loop {
                 }
                 (w.into_data(), Some(Arc::as_ptr(&file) as usize))
             }
-            None => (e.buf.unwrap_or_default(), None),
+            None => {
+                let mut staging = e.buf.unwrap_or_default();
+                // A read longer than one round hands back its last round's
+                // bytes only, which end the transfer (D985).
+                if !e.write && e.base > 0 {
+                    staging.truncate(e.done - e.base);
+                }
+                (staging, None)
+            }
         };
         self.shared.sink.complete(Completion { id: e.id, result, staging });
         if let Some(key) = turn {
@@ -1506,11 +1555,14 @@ impl Loop {
                 e.retries = 0;
                 let whole = e.done == e.len;
                 let stream_read = e.stream && !e.write;
+                let round_full = e.done - e.base == e.buf.as_ref().map_or(0, Vec::len);
                 if whole || stream_read {
                     let done = e.done as u64;
                     self.finish(raw, Ok((NtStatus::SUCCESS, done)));
                 } else if e.cancelled || winding {
                     self.finish_cancelled(raw);
+                } else if round_full && !self.next_round(raw) {
+                    // The round's guest copy failed: the request has ended.
                 } else {
                     self.shared.stats.resubmitted.fetch_add(1, Ordering::Relaxed);
                     self.issue(raw);
@@ -1543,6 +1595,31 @@ impl Loop {
                 self.finish_cancelled(raw)
             }
             n => self.finish(raw, Err(errno_status(-n))),
+        }
+    }
+
+    /// Request `raw` filled its staged round and has more to move (D985): a
+    /// read's round goes to the guest, then the staging takes the next
+    /// round, which a write copies in from the guest. A failed copy ends
+    /// the request with its status (`STATUS_ACCESS_VIOLATION` for a fault)
+    /// and returns `false`.
+    fn next_round(&mut self, raw: u64) -> bool {
+        let Some(e) = self.entries.get_mut(&raw) else { return false };
+        let mut buf = e.buf.take().expect("the staging is back");
+        let (id, write) = (e.id, e.write);
+        let copied = if write { Ok(()) } else { self.shared.sink.round_out(id, e.buffer + e.base as u64, &buf) };
+        e.base = e.done;
+        buf.resize((e.len - e.done).min(e.round), 0);
+        let copied = copied.and_then(|()| {
+            if write { self.shared.sink.round_in(id, e.buffer + e.base as u64, &mut buf) } else { Ok(()) }
+        });
+        e.buf = Some(buf);
+        match copied {
+            Ok(()) => true,
+            Err(s) => {
+                self.finish(raw, Err(s));
+                false
+            }
         }
     }
 

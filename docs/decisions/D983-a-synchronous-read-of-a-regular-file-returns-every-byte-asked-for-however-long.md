@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-19
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D985
 - **Superseded by:** —
 
 An `NtReadFile` that the gateway runs as a synchronous transfer (D312: a

@@ -91,10 +91,14 @@ pub enum Mode {
 /// The operation and its owned data.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Operation {
-    /// `length` is already bounded by `Limits::max_io_len`.
+    /// `length` is the caller's whole length: a regular file's read stages
+    /// it in rounds of at most [`RequestLimits::round`] bytes (D985); any
+    /// other object's is shortened to one round.
     Read { offset: Option<i64>, length: usize },
-    /// `data` is the host staging copy of the guest buffer.
-    Write { offset: Option<i64>, data: Vec<u8> },
+    /// `data` is the host staging copy of the guest buffer's first round;
+    /// `length` the caller's whole length, whose later rounds stay in guest
+    /// memory until they run (D985).
+    Write { offset: Option<i64>, data: Vec<u8>, length: usize },
     /// `FSCTL_PIPE_LISTEN` (`ConnectNamedPipe`) on a named pipe's server
     /// end (D284): no data; it ends when a client connects.
     Listen,
@@ -136,13 +140,14 @@ impl std::fmt::Debug for SourceFile {
 }
 
 impl Operation {
-    /// The staging bytes it needs.
-    pub(crate) fn staging(&self) -> usize {
+    /// The staging bytes it needs: a read of at most one `round` at a time
+    /// (D985).
+    pub(crate) fn staging(&self, round: usize) -> usize {
         match self {
-            Operation::Read { length, .. }
-            | Operation::Notify { length }
-            | Operation::Control { length, .. }
-            | Operation::Random { length, .. } => *length,
+            Operation::Read { length, .. } => (*length).min(round),
+            Operation::Notify { length } | Operation::Control { length, .. } | Operation::Random { length, .. } => {
+                *length
+            }
             Operation::Write { data, .. } => data.len(),
             Operation::Listen | Operation::KeyNotify | Operation::Flush => 0,
         }
@@ -182,7 +187,8 @@ pub struct Prepare {
     /// Guest address of the `IO_STATUS_BLOCK` (checked non-NULL and aligned
     /// at decode).
     pub io_status: u64,
-    /// Guest address a read's data goes to (0 for a write).
+    /// Guest address a read's data goes to, or a write's data comes from
+    /// (its later rounds, D985).
     pub buffer: u64,
     pub event: Option<SyncObject>,
     pub apc: Option<ApcDescriptor>,
@@ -198,6 +204,11 @@ pub struct Prepare {
 pub struct Job {
     pub id: RequestId,
     pub operation: Operation,
+    /// The most one round of a read or write stages (D985).
+    pub round: usize,
+    /// The guest buffer: a read's destination, a write's data (whose later
+    /// rounds the executor copies in, D985).
+    pub buffer: u64,
 }
 
 /// An operation's outcome: `Ok((status, information))` or a failure.
@@ -213,7 +224,9 @@ pub struct Completion {
     /// writes no `IO_STATUS_BLOCK`.
     pub result: Result<(NtStatus, u64), NtStatus>,
     /// The staging handed back: a read's data (its first `information`
-    /// bytes are copied out), a write's data.
+    /// bytes are copied out), a write's data. A read longer than one round
+    /// (D985) hands back its last round only, the earlier ones being in
+    /// guest memory already: those bytes end the transfer's `information`.
     pub staging: Vec<u8>,
 }
 
@@ -543,6 +556,9 @@ pub struct Request {
     listen: bool,
     io_status: u64,
     buffer: u64,
+    /// A read longer than one round (D985): its staging at publication is
+    /// its last round, which ends at `buffer + information`.
+    tail: bool,
     event: Option<SyncObject>,
     apc: Option<ApcDescriptor>,
     port: Option<PortAssociation>,
@@ -614,13 +630,17 @@ impl Request {
 pub struct RequestLimits {
     pub max_requests: usize,
     pub max_staging: usize,
+    /// The most one round of a read or write stages; a longer transfer of a
+    /// regular file runs in rounds (D985). The gateway sets it to
+    /// `Limits::max_io_len`.
+    pub round: usize,
 }
 
 impl Default for RequestLimits {
     /// As many requests as handles (`HandleTable::DEFAULT_LIMIT`), and four
-    /// maximal reads (`Limits::max_io_len`, 64 MiB) of staging.
+    /// rounds (`Limits::max_io_len`, 64 MiB) of staging.
     fn default() -> Self {
-        RequestLimits { max_requests: 4096, max_staging: 256 << 20 }
+        RequestLimits { max_requests: 4096, max_staging: 256 << 20, round: 64 << 20 }
     }
 }
 
@@ -662,6 +682,16 @@ impl Requests {
         self.staged
     }
 
+    /// The most one round of a read or write stages (D985).
+    pub fn round(&self) -> usize {
+        self.limits.round
+    }
+
+    /// Set the round size (D985); at least one byte.
+    pub fn set_round(&mut self, round: usize) {
+        self.limits.round = round.max(1);
+    }
+
     pub fn get(&self, id: RequestId) -> Option<&Request> {
         let slot = self.slots.get(id.index as usize)?;
         (slot.generation == id.generation).then_some(slot.request.as_ref()).flatten()
@@ -700,7 +730,7 @@ impl Requests {
         if self.closed {
             return Err(NtStatus::PROCESS_IS_TERMINATING);
         }
-        let need = p.operation.staging();
+        let need = p.operation.staging(self.limits.round);
         if self.live >= self.limits.max_requests || need > self.limits.max_staging - self.staged {
             return Err(NtStatus::INSUFFICIENT_RESOURCES);
         }
@@ -721,6 +751,7 @@ impl Requests {
         );
         let listen = matches!(p.operation, Operation::Listen);
         let wipe = matches!(p.operation, Operation::Random { .. });
+        let tail = matches!(p.operation, Operation::Read { length, .. } if length > self.limits.round);
         let slot = &mut self.slots[index as usize];
         slot.request = Some(Request {
             state: State::Prepared,
@@ -733,6 +764,7 @@ impl Requests {
             listen,
             io_status: p.io_status,
             buffer: p.buffer,
+            tail,
             event: p.event,
             apc: p.apc,
             port: p.port,
@@ -848,6 +880,7 @@ impl Requests {
     /// as `ReadFile`/`WriteFile` document for `OVERLAPPED.hEvent`) and lend
     /// the operation and its staging to the executor.
     pub fn submit(&mut self, id: RequestId, n: &mut dyn Notify) -> Result<Job, IoError> {
+        let round = self.limits.round;
         let r = self.get_mut(id)?;
         if r.state != State::Prepared {
             return Err(IoError::WrongState(r.state));
@@ -861,7 +894,7 @@ impl Requests {
         }
         r.state = State::Submitted;
         let operation = r.operation.take().expect("a prepared request owns its operation");
-        Ok(Job { id, operation })
+        Ok(Job { id, operation, round, buffer: r.buffer })
     }
 
     /// The call returns `STATUS_PENDING` for a submitted request of an
@@ -1091,8 +1124,11 @@ impl Requests {
             report.copy = CopyOutcome::Written;
             let data = r.staging.as_deref().unwrap_or_default();
             let n_data = (information as usize).min(data.len());
-            if r.is_read && n_data > 0 && out.write(r.buffer, &data[..n_data]).is_err() {
-                report.copy = CopyOutcome::Faulted { addr: r.buffer };
+            // A read longer than one round hands back its last round, which
+            // ends the transfer (D985).
+            let at = if r.tail { r.buffer + (information - n_data as u64) } else { r.buffer };
+            if r.is_read && n_data > 0 && out.write(at, &data[..n_data]).is_err() {
+                report.copy = CopyOutcome::Faulted { addr: at };
                 report.status = NtStatus::ACCESS_VIOLATION;
                 if r.pended {
                     let _ = write_iosb_ordered(out, r.io_status, NtStatus::ACCESS_VIOLATION, 0);

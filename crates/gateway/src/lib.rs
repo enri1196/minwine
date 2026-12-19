@@ -124,7 +124,9 @@ impl std::fmt::Debug for InProcessGateway {
 }
 
 impl InProcessGateway {
-    pub fn new(nt_layer: NtLayer, mem: Arc<dyn GuestMemory>, limits: Limits) -> Self {
+    pub fn new(mut nt_layer: NtLayer, mem: Arc<dyn GuestMemory>, limits: Limits) -> Self {
+        // One round size for decode and the NT layer's staging (D985).
+        nt_layer.set_io_round(limits.max_io_len);
         Self {
             locks: nt_layer.locks_table(),
             serving: nt_layer.serving(),
@@ -186,7 +188,7 @@ impl InProcessGateway {
                 Handled::Reply(r) => return Some(r),
                 // A waited request (D361) that must wait is handed to the
                 // executor under the NT-layer lock, taken again for it.
-                Handled::Block(op) => match op.run_with(&mut |h| self.lock().hand_off(ctx, h)) {
+                Handled::Block(op) => match op.run_with(&mut |h| self.lock().hand_off(ctx, h), &*self.mem) {
                     Unblocked::Reply(r) => {
                         // A synchronous operation may finish after shutdown.
                         // Its resolved resources stay alive, but its thread
@@ -242,6 +244,21 @@ impl InProcessGateway {
         b.complete_request(c, &mut out)
     }
 
+    /// A round of a transfer longer than one round that an executor runs
+    /// (D985): `copy` with guest memory, under the NT-layer lock, while
+    /// request `id` is live and its process serves its initiator. A fault is
+    /// `STATUS_ACCESS_VIOLATION`; a request no longer served is refused with
+    /// what [`NtLayer::io_round`] says.
+    pub fn transfer_round(
+        &self,
+        id: nt_layer::pending::RequestId,
+        copy: &mut dyn FnMut(&dyn GuestMemory) -> Result<(), guest_mem::MemError>,
+    ) -> Result<(), NtStatus> {
+        let b = self.lock();
+        b.io_round(id)?;
+        copy(&*self.mem).map_err(|_| NtStatus::ACCESS_VIOLATION)
+    }
+
     /// A cancel operation's own completion (D257): `found` if the executor
     /// reached the operation. Never ends the request.
     pub fn cancel_completed(
@@ -290,10 +307,12 @@ impl InProcessGateway {
     fn fast_transfer(&self, ctx: &CallCtx, call: &RawCall) -> Option<Completion> {
         let t = nt_abi::decode_transfer(call, &self.limits)?;
         // The offset and a write's data (in the thread's staging, kept
-        // between calls up to WRITE_BUFFER_KEEP bytes), in one batch.
+        // between calls up to WRITE_BUFFER_KEEP bytes), in one batch: a
+        // write's first round, whose later ones the transfer copies in as
+        // it runs (D985).
         let mut data = if t.write { WRITE_BUFFER.take() } else { Vec::new() };
         data.clear();
-        data.resize(if t.write { t.length } else { 0 }, 0);
+        data.resize(if t.write { t.length.min(t.round) } else { 0 }, 0);
         let mut offset = [0u8; 8];
         let offset_len = if t.byte_offset_ptr == 0 { 0 } else { 8 };
         let mut parts = [(t.byte_offset_ptr, &mut offset[..offset_len]), (t.buffer, &mut data[..])];
