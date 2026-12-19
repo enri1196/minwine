@@ -26559,7 +26559,7 @@ ws2_32.dll	WSACancelAsyncRequest	later	later	missing	POST	post-M9	tier-default-p
 ws2_32.dll	WSACancelBlockingCall	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ws2_32.dll	WSACleanup	later	M9	partial	T46	M9	target-blockers	t46-winsock
 ws2_32.dll	WSACloseEvent	later	M9	partial	T46	M9	target-blockers	t46-winsock
-ws2_32.dll	WSAConnect	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ws2_32.dll	WSAConnect	later	later	partial	POST	post-M9	wsaconnect-m11-post-m9	m11-wsaconnect
 ws2_32.dll	WSAConnectByList	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ws2_32.dll	WSAConnectByNameA	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ws2_32.dll	WSAConnectByNameW	later	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

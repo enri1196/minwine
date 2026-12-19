@@ -4634,6 +4634,7 @@ ws2_32.dll WSACreateEvent                         partial  tests=conformance:m9_
 ws2_32.dll WSASetEvent                            partial  tests=conformance:m9_winsock   # NtSetEvent; errors 6, 8 or 87 (D749 item 7)
 ws2_32.dll WSAResetEvent                          partial  tests=conformance:m9_winsock   # NtResetEvent; errors 6, 8 or 87 (D749 item 7)
 ws2_32.dll WSACloseEvent                          partial  tests=conformance:m9_winsock   # NtClose; errors 6, 8 or 87 (D749 item 7)
+ws2_32.dll WSAConnect                             partial  tests=conformance:m9_winsock   # connect without connection data or QoS; caller data WSAEPROTONOSUPPORT, QoS WSAEOPNOTSUPP (inferred, D979)
 ws2_32.dll WSAWaitForMultipleEvents               partial  tests=conformance:m9_winsock   # NtWaitForMultipleObjects; a count outside 1..64 is WSA_INVALID_PARAMETER (D749 item 7)
 ws2_32.dll WSADuplicateSocketW                    partial  tests=conformance:m9_winsock   # the calling process only; another process is WSAEINVAL, a recorded limit (D749 item 11)
 ws2_32.dll getaddrinfo                            partial  tests=conformance:m9_winsock,sys::resolver   # glibc's resolver off the lock; "MINWINE" is the local host; hints and flags checked (D749 items 8, 10)

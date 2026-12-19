@@ -152,6 +152,31 @@ pub extern "system" fn connect(s: u64, name: u64, len: i32) -> i32 {
     }))
 }
 
+/// `WSAConnect(s, name, namelen, lpCallerData, lpCalleeData, lpSQOS,
+/// lpGQOS)` (D979): `connect` for sockets that carry no connection data and
+/// no quality of service, which is what TCP/IP and UDP carry. Inferred
+/// from Learn's page, not observed: caller data of a nonzero length is
+/// `WSAEPROTONOSUPPORT` ("not supported by the service provider"), a flow
+/// specification `WSAEOPNOTSUPP` ("cannot be satisfied"), and the callee
+/// data's `len` is 0 after the connect (no data came back).
+pub extern "system" fn WSAConnect(s: u64, name: u64, len: i32, caller: u64, callee: u64, sqos: u64, gqos: u64) -> i32 {
+    int(started().and_then(|()| {
+        // `WSABUF`: `ULONG len` at 0, the buffer at 8.
+        if caller != 0 && ptr::GuestPtr::<u32>::new(caller).read() != 0 {
+            return Err(WSAEPROTONOSUPPORT);
+        }
+        if sqos != 0 || gqos != 0 {
+            return Err(WSAEOPNOTSUPP);
+        }
+        let a = sockaddr_in(name, len)?;
+        check(gate(s, op::CONNECT, &a.encode(), 0, 0, 0))?;
+        if callee != 0 {
+            ptr::GuestPtr::<u32>::new(callee).write(0);
+        }
+        Ok(0)
+    }))
+}
+
 pub extern "system" fn listen(s: u64, backlog: i32) -> i32 {
     int(started().and_then(|()| check(gate(s, op::LISTEN, &backlog.to_le_bytes(), 0, 0, 0)).map(|()| 0)))
 }

@@ -281,6 +281,8 @@ m11-mfc-kernel32	^(api-ms-win-core-atoms-l1-1-0|api-ms-win-core-localization-l1-
 m11-import-gaps	^(advapi32|api-ms-win-core-datetime-l1-1-0|api-ms-win-core-localization-l1-2-0|api-ms-win-core-localization-obsolete-l1-2-0|api-ms-win-downlevel-advapi32-l1-1-0|api-ms-win-eventlog-legacy-l1-1-0|api-ms-win-security-base-l1-1-0|kernel32|kernelbase)[.]dll$	^(AddAccessAllowedAce|BuildTrusteeWithSidW|ChangeServiceConfig2W|ChangeServiceConfigW|CloseServiceHandle|ControlService|DeleteService|DeregisterEventSource|GetDateFormatA|GetStringTypeA|GetTimeFormatA|InitializeAcl|InitializeSecurityDescriptor|LCMapStringA|MapGenericMask|OpenSCManagerA|OpenSCManagerW|OpenServiceA|OpenServiceW|QueryServiceConfig2W|QueryServiceConfigW|QueryServiceStatus|RegisterEventSourceW|ReportEventW|SetSecurityDescriptorDacl|SetSecurityDescriptorGroup|SetSecurityDescriptorOwner|StartServiceA|StartServiceCtrlDispatcherW|StartServiceW)$	POST	import-gaps-m11-post-m9
 # D882: the volume GUID paths of the C: and Z: volumes.
 m11-volume-names	^(api-ms-win-core-file-l1-2-0|kernel32|kernelbase)[.]dll$	^(GetVolumeNameForVolumeMountPointW|GetVolumePathNamesForVolumeNameW)$	POST	volume-names-m11-post-m9
+# D979: WSAConnect, which The Witcher 3's Steam runs call (it ended every run of 2026-12-18).
+m11-wsaconnect	^ws2_32[.]dll$	^WSAConnect$	POST	wsaconnect-m11-post-m9
 earlier-contracts-later-tier	^(api-ms-win-downlevel-version-l1-1-0)[.]dll$	^(GetFileVersionInfoExW|GetFileVersionInfoSizeExW|VerFindFileA|VerFindFileW)$	POST	later-tier-contract-of-earlier-row-post-m9
 # ---- Task 47 (D828): the families D828 makes explicit instead of the catch-all ----
 # user32, GDI, audio, input, COM and crypto, and the DLLs added after M9's ledger (Steam, Vulkan,

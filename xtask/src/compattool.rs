@@ -9,16 +9,18 @@
 //!   guest DLLs, DXVK and vkd3d-proton with their licences);
 //! - `guest/system32.profile`, the guest DLL set's profile marker (D821):
 //!   install takes only a release set whose files still match it;
-//! - `compatibilitytool.vdf` (display name "minwine", from windows to
-//!   linux) and `toolmanifest.vdf` (the entry point
+//! - `compatibilitytool.vdf` (display name "minwine", internal name
+//!   `minwine-proton-paths` (D980), from windows to linux) and
+//!   `toolmanifest.vdf` (the entry point
 //!   `/bin/minwine steam-compat %verb%`, no Steam Linux Runtime: minwine
 //!   is built against the host's libraries);
 //! - `minwine-tool.txt`, the marker naming the commit it was built from.
 //!
 //! `install-package <tarball>` installs a package (`cargo xtask package`)
 //! as its own folder, `minwine-<label>`, shown in Steam as `minwine
-//! <label>`, beside `minwine` (D877). Its name and display name are
-//! written for that folder; `minwine` is left alone.
+//! <label>`, beside `minwine` (D877). Its internal name
+//! (`minwine-<label>-proton-paths`, D980) and display name are written for
+//! that folder; `minwine` is left alone.
 //!
 //! `uninstall` removes that folder only, and only when the marker is in
 //! it. Nothing else under the Steam root is written; Steam's own
@@ -31,24 +33,21 @@ use std::path::{Path, PathBuf};
 use crate::guest;
 use crate::util::{self, Result};
 
-/// The tool's folder name and Steam's internal name for it.
+/// The tool's folder name and its display name in Steam.
 pub const NAME: &str = "minwine";
 pub(crate) const MARKER: &str = "minwine-tool.txt";
 
-const COMPATIBILITYTOOL_VDF: &str = r#""compatibilitytools"
-{
-  "compat_tools"
-  {
-    "minwine"
-    {
-      "install_path" "."
-      "display_name" "minwine"
-      "from_oslist"  "windows"
-      "to_oslist"    "linux"
-    }
-  }
+/// Steam's internal name for the tool in folder `folder` (D980): the
+/// folder's name and `-proton-paths`. Steam's client gives a compatibility
+/// tool the Windows Steam Cloud roots (`WinMyDocuments`, `WinAppDataLocal`,
+/// `WinSavedGames` and the others), under
+/// `compatdata/<appid>/pfx/drive_c/users/steamuser`, only when the tool's
+/// internal name contains "proton"; for any other tool those roots do not
+/// resolve and Auto-Cloud skips the game's saves. minwine's
+/// `C:\Users\steamuser` is that folder (D816).
+pub(crate) fn internal_name(folder: &str) -> String {
+    format!("{folder}-proton-paths")
 }
-"#;
 
 const TOOLMANIFEST_VDF: &str = r#""manifest"
 {
@@ -202,7 +201,7 @@ pub(crate) fn stage(build: &Build, dest: &Path, commit: &str) -> Result<u64> {
     let write = |name: &str, text: &str| {
         std::fs::write(dest.join(name), text).map_err(|e| format!("{}: {e}", dest.join(name).display()))
     };
-    write("compatibilitytool.vdf", COMPATIBILITYTOOL_VDF)?;
+    write("compatibilitytool.vdf", &compatibilitytool_vdf(&internal_name(NAME), NAME))?;
     write("toolmanifest.vdf", TOOLMANIFEST_VDF)?;
     write(MARKER, &format!("minwine compatibility tool (D812)\ncommit {commit}\nbytes {bytes}\n"))?;
     Ok(bytes)
@@ -258,7 +257,7 @@ pub fn install_package(tarball: &Path, tools: &Path) -> Result<PathBuf> {
         let target = staging.join(&folder);
         std::fs::rename(&extracted, &target).map_err(|e| format!("{}: {e}", target.display()))?;
         let vdf = target.join("compatibilitytool.vdf");
-        std::fs::write(&vdf, compatibilitytool_vdf(&folder, &display))
+        std::fs::write(&vdf, compatibilitytool_vdf(&internal_name(&folder), &display))
             .map_err(|e| format!("{}: {e}", vdf.display()))?;
         if dest.exists() {
             std::fs::remove_dir_all(&dest).map_err(|e| format!("{}: {e}", dest.display()))?;
@@ -394,11 +393,11 @@ mod tests {
         let manifest = std::fs::read_to_string(dest.join("toolmanifest.vdf")).unwrap();
         assert!(manifest.contains("\"/bin/minwine steam-compat %verb%\""));
         assert!(!manifest.contains("require_tool_appid"));
-        assert!(
-            std::fs::read_to_string(dest.join("compatibilitytool.vdf"))
-                .unwrap()
-                .contains("\"display_name\" \"minwine\"")
-        );
+        let vdf = std::fs::read_to_string(dest.join("compatibilitytool.vdf")).unwrap();
+        assert!(vdf.contains("\"display_name\" \"minwine\""), "{vdf}");
+        // D980: the internal name holds "proton", so Steam resolves the
+        // Windows Steam Cloud roots for the tool.
+        assert!(vdf.contains("    \"minwine-proton-paths\"\n"), "{vdf}");
         // A reinstall replaces it; a rebuild does not change the copy.
         std::fs::write(root.join("target/release/minwine"), "m2").unwrap();
         assert_eq!(std::fs::read_to_string(dest.join("bin/minwine")).unwrap(), "m");
@@ -422,7 +421,7 @@ mod tests {
         let pkg = base.join("pkg").join(NAME);
         std::fs::create_dir_all(pkg.join("bin")).unwrap();
         std::fs::write(pkg.join(MARKER), "minwine compatibility tool (D812)\n").unwrap();
-        std::fs::write(pkg.join("compatibilitytool.vdf"), COMPATIBILITYTOOL_VDF).unwrap();
+        std::fs::write(pkg.join("compatibilitytool.vdf"), compatibilitytool_vdf(&internal_name(NAME), NAME)).unwrap();
         std::fs::write(pkg.join("bin/minwine"), "m").unwrap();
         let tarball = base.join("minwine-0.0.0-1-x86_64.tar.xz");
         util::run(
@@ -436,7 +435,10 @@ mod tests {
         let dest = install_package(&tarball, &tools).unwrap();
         assert_eq!(dest, tools.join("minwine-0.0.0-1"));
         let vdf = std::fs::read_to_string(dest.join("compatibilitytool.vdf")).unwrap();
-        assert!(vdf.contains("\"minwine-0.0.0-1\"") && vdf.contains("\"display_name\" \"minwine 0.0.0-1\""), "{vdf}");
+        assert!(
+            vdf.contains("\"minwine-0.0.0-1-proton-paths\"") && vdf.contains("\"display_name\" \"minwine 0.0.0-1\""),
+            "{vdf}"
+        );
         assert_eq!(std::fs::read_to_string(dest.join("bin/minwine")).unwrap(), "m");
         assert!(existing.join(MARKER).is_file(), "the minwine tool stays");
         // Installing the same package again replaces its own folder.

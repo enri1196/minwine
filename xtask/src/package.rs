@@ -558,6 +558,11 @@ folder once, to
 
 Keep that copy until you are sure you no longer need it.
 
+Steam Cloud saves work as under Proton: Steam reads and writes them in
+that same user folder, pfx/drive_c/users/steamuser. If you used an older
+minwine test build with a game, choose minwine again in the game's
+Properties, under Compatibility: Steam lists this build as a new tool.
+
 
 Logs
 ----
@@ -1658,6 +1663,12 @@ pub fn check(root: &Path, args: &[String]) -> Result<()> {
         if !tool.join(f).is_file() {
             return Err(format!("package-check: {f} is missing from the tool folder"));
         }
+    }
+    // D980: Steam resolves the Windows Steam Cloud roots only for a tool
+    // whose internal name holds "proton".
+    let vdf = util::read(&tool.join("compatibilitytool.vdf"))?;
+    if !vdf.contains(&format!("\"{}\"", compattool::internal_name(compattool::NAME))) {
+        return Err("package-check: compatibilitytool.vdf does not give the tool its -proton-paths name (D980)".into());
     }
     let manifest = util::read(&tool.join("toolmanifest.vdf"))?;
     if !manifest.contains("\"/bin/minwine steam-compat %verb%\"") {

@@ -35,6 +35,7 @@ GetAddrInfoW @31
 GetNameInfoW @33
 InetNtopW @34
 WSACloseEvent @45
+WSAConnect @46
 WSACreateEvent @50
 gethostbyaddr @51
 gethostbyname @52

@@ -985,7 +985,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   children. The resolver is glibc's; `gethostname` is "MINWINE".
   `WSARecv`, `WSASend` and `WSAGetOverlappedResult` (M11, D914) scatter and
   gather, and complete overlapped calls by event or completion routine
-  (an APC) through a worker thread. Not
+  (an APC) through a worker thread. `WSAConnect` (M11, D979) is `connect`
+  for a socket without connection data or quality of service. Not
   implemented: completion ports, AcceptEx/ConnectEx,
   WSAAsyncSelect, raw sockets, cross-process WSADuplicateSocket, port
   stealing, ReadFile/WriteFile on a socket; every other export is absent

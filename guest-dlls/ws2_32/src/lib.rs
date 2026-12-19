@@ -73,6 +73,7 @@ guest_common::own_entry! {
     GetAddrInfoW => names::GetAddrInfoW,
     GetNameInfoW => names::GetNameInfoW,
     WSACloseEvent => wait::WSACloseEvent,
+    WSAConnect => sock::WSAConnect,
     WSACreateEvent => wait::WSACreateEvent,
     gethostbyaddr => names::gethostbyaddr,
     gethostbyname => names::gethostbyname,

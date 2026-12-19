@@ -427,6 +427,21 @@ static void connects(void) {
     c = socket(AF_INET, SOCK_STREAM, 0);
     expect_fail("blocking refused", connect(c, (struct sockaddr *)&a, sizeof a), SOCKET_ERROR, WSAECONNREFUSED);
     closesocket(c);
+
+    // WSAConnect with no connection data and no QoS: connect (D979).
+    c = socket(AF_INET, SOCK_STREAM, 0);
+    expect_fail("WSAConnect refused", WSAConnect(c, (struct sockaddr *)&a, sizeof a, 0, 0, 0, 0), SOCKET_ERROR,
+                WSAECONNREFUSED);
+    closesocket(c);
+    l = listener(&port);
+    loopback(&a, port);
+    c = socket(AF_INET, SOCK_STREAM, 0);
+    expect("WSAConnect", WSAConnect(c, (struct sockaddr *)&a, sizeof a, 0, 0, 0, 0), 0);
+    s = accept(l, 0, 0);
+    expect_true("WSAConnect accepted", s != INVALID_SOCKET);
+    closesocket(s);
+    closesocket(c);
+    closesocket(l);
 }
 
 static void selects(void) {
