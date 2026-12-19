@@ -1,0 +1,101 @@
+export.NtOpenDirectoryObject: yes
+export.NtOpenSection: yes
+export.NtOpenSymbolicLinkObject: yes
+export.NtQueryDirectoryObject: yes
+export.NtQuerySymbolicLinkObject: yes
+export.NtQuerySection: yes
+dir.open: 0x00000000
+dir.query_end: 0x8000001A
+dir.entries: 44
+dir.entry: advapi32.dll Section
+dir.entry: bcryptPrimitives.dll Section
+dir.entry: clbcatq.dll Section
+dir.entry: combase.dll Section
+dir.entry: COMCTL32.dll Section
+dir.entry: COMDLG32.dll Section
+dir.entry: coml2.dll Section
+dir.entry: CRYPT32.dll Section
+dir.entry: difxapi.dll Section
+dir.entry: gdi32.dll Section
+dir.entry: gdi32full.dll Section
+dir.entry: gdiplus.dll Section
+dir.entry: IMAGEHLP.dll Section
+dir.entry: IMM32.dll Section
+dir.entry: kernel32.dll Section
+dir.entry: kernelbase.dll Section
+dir.entry: KnownDllPath SymbolicLink
+dir.entry: MSCTF.dll Section
+dir.entry: msvcp_win.dll Section
+dir.entry: MSVCRT.dll Section
+dir.entry: NORMALIZ.dll Section
+dir.entry: NSI.dll Section
+dir.entry: ntdll.dll Section
+dir.entry: ole32.dll Section
+dir.entry: OLEAUT32.dll Section
+dir.entry: PSAPI.DLL Section
+dir.entry: rpcrt4.dll Section
+dir.entry: sechost.dll Section
+dir.entry: Setupapi.dll Section
+dir.entry: SHCORE.dll Section
+dir.entry: SHELL32.dll Section
+dir.entry: SHLWAPI.dll Section
+dir.entry: ucrtbase.dll Section
+dir.entry: user32.dll Section
+dir.entry: win32u.dll Section
+dir.entry: WINTRUST.dll Section
+dir.entry: wintypes.dll Section
+dir.entry: WLDAP32.dll Section
+dir.entry: wow64.dll Section
+dir.entry: wow64base.dll Section
+dir.entry: wow64con.dll Section
+dir.entry: wow64cpu.dll Section
+dir.entry: wow64win.dll Section
+dir.entry: WS2_32.dll Section
+dir32.open: 0x00000000
+link.open: 0x00000000
+link.query: 0x00000000
+link.target: C:\Windows\System32
+link.returned_length: 40
+open.ntdll.dll: 0x00000000
+open.kernel32.dll: 0x00000000
+open.kernelbase.dll: 0x00000000
+open.user32.dll: 0x00000000
+open.version.dll: 0xC0000034
+open.NTDLL.DLL.case_sensitive: 0xC0000034
+open.ntdll.dll.case_sensitive: 0x00000000
+open.ntdll.no_extension: 0xC0000034
+access.map_read: 0x00000000
+access.map_execute: 0x00000000
+access.query: 0x00000000
+access.map_write: 0x00000000
+access.all_access: 0xC0000022
+access.zero: 0xC0000022
+query.basic: 0x00000000
+query.basic.attributes: 0x01800000
+query.basic.size_is_image_size: yes
+query.image: 0x00000000
+query.image.transfer_is_loaded_entry: yes
+map.ntdll.dll: 0x40000003
+map.ntdll.dll.module_loaded: yes
+map.ntdll.dll.at_loaded_base: no
+map.ntdll.dll.headers_match: yes
+map.ntdll.dll.exports_match: yes
+map.ntdll.dll.zwclose_bytes_match: yes
+map.ntdll.dll.size_is_image_size: yes
+map.ntdll.dll.type: 0x1000000
+map.ntdll.dll.protect: 0x2
+map.kernel32.dll: 0x40000003
+map.kernel32.dll.module_loaded: yes
+map.kernel32.dll.at_loaded_base: no
+map.kernel32.dll.headers_match: yes
+map.kernel32.dll.exports_match: yes
+map.kernel32.dll.size_is_image_size: yes
+map.kernel32.dll.type: 0x1000000
+map.kernel32.dll.protect: 0x2
+map.user32.dll: 0x00000000
+map.user32.dll.module_loaded: no
+map.user32.dll.type: 0x1000000
+map.user32.dll.protect: 0x2
+raw.open: 0x00000000
+raw.open.handle: set
+done
