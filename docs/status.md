@@ -957,6 +957,12 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   failed GetProcAddress or delay-load lookup is named `dll!name` or
   `dll!#ordinal` in FILE, once per process; unset, nothing is written.
   Target runs keep it in each run's directory.
+- The NT call trace (D999): with `MINWINE_TRACE_CALLS=FILE`, every call
+  through the gate is a line in `FILE.<pid>` (sequence, time, host and
+  guest tid, NT name or unknown number, information class, result,
+  elapsed), flushed every 250 ms and at exit, at most 2,000,000 lines;
+  `FILE.<pid>.summary` counts calls per result with the failures first,
+  the last 200 failing calls and the guest log lines.
 - Guest diagnostics (D851): `minwine[guest]:` lines are printed once per
   distinct text, at most 4096 per process; `MINWINE_GUEST_LOG_LIMIT=<n>`
   sets the limit, `0` removes it. The Steam layer names the host variables

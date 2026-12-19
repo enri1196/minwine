@@ -974,16 +974,45 @@ impl<H: Host> Runtime<H> {
         }
         // Copied once; nothing below reads the guest's record again.
         let call = RawCall::from_bytes(&raw);
+        // The NT call trace (D999), when `MINWINE_TRACE_CALLS` names a file.
+        if let Some(trace) = crate::call_trace::get() {
+            return self.dispatch_call_traced(trace, &call);
+        }
         let Some(nr) = Sysno::from_raw(call.nr) else {
             return status(NtStatus::NOT_IMPLEMENTED);
         };
+        self.dispatch_wait_or_nr(nr, &call)
+    }
+
+    /// [`Runtime::dispatch`] of a copied record under the call trace (D999).
+    fn dispatch_call_traced(&self, trace: &crate::call_trace::CallTrace, call: &RawCall) -> GateResult {
+        let entry = trace.enter();
+        let Some(nr) = Sysno::from_raw(call.nr) else {
+            let r = status(NtStatus::NOT_IMPLEMENTED);
+            trace.record(entry, call.nr, None, self.tid(), r);
+            return r;
+        };
+        if nr == Sysno::MinwineLog {
+            let mut text = vec![0u8; (call.args[1] as usize).min(1024)];
+            if self.mem.read(call.args[0], &mut text).is_ok() {
+                trace.log(entry.0, String::from_utf8_lossy(&text).trim_end());
+            }
+        }
+        let class = crate::call_trace::class_slot(nr).map(|i| call.args[i] as u32);
+        let r = self.dispatch_wait_or_nr(nr, call);
+        trace.record(entry, call.nr, class, self.tid(), r);
+        r
+    }
+
+    /// Call `nr` through the wait trace when it is on, else directly.
+    fn dispatch_wait_or_nr(&self, nr: Sysno, call: &RawCall) -> GateResult {
         // The wait trace (D820), when `MINWINE_TRACE_WAITS` names a file.
         if let Some(trace) = crate::wait_trace::get()
             && let Some(kind) = crate::wait_trace::Kind::of(nr)
         {
-            return self.dispatch_traced(trace, kind, nr, &call);
+            return self.dispatch_traced(trace, kind, nr, call);
         }
-        self.dispatch_nr(nr, &call)
+        self.dispatch_nr(nr, call)
     }
 
     /// Handle call `nr`, its record copied out.

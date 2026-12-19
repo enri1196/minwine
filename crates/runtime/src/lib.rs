@@ -43,6 +43,7 @@ use threads::{Current, ThreadInfo};
 
 pub mod actctx;
 mod apc;
+pub mod call_trace;
 pub mod callbacks;
 pub mod children;
 pub mod client;
