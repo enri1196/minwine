@@ -1,0 +1,15 @@
+raw.close.null.status: 0xC0000008
+raw.close.null.steps: 5
+raw.close.null.sequence: mov_eax(rax=0x0) syscall(rax=0xF) after(rax=0xC0000008) ret(rax=0xC0000008) other(rax=0xC0000008)
+raw.close.null.exit: 0x00000000
+raw.fff.status: 0xC000001C
+raw.fff.steps: 5
+raw.fff.sequence: mov_eax(rax=0xFFF) syscall(rax=0xFFF) after(rax=0xC000001C) ret(rax=0xC000001C) other(rax=0xC000001C)
+raw.fff.exit: 0x00000000
+unhandled: 0xC0000005
+raw.ffffffff.exit: 0xE0000001
+stub.close.null.status: 0xC0000008
+stub.close.null.steps: 7
+stub.close.null.sequence: ntdll_stub+0(rax=0x388A2450,upper set) ntdll_stub+3(rax=0x388A2450,upper set) ntdll_stub+8(rax=0xF) ntdll_stub+16(rax=0xF) ntdll_stub+18(rax=0xF) ntdll_stub+20(rax=0xC0000008) caller(rax=0xC0000008)
+stub.close.null.exit: 0x00000000
+done
