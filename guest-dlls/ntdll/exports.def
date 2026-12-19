@@ -241,9 +241,12 @@ RtlCopyUnicodeString
 RtlCreateActivationContext
 RtlCreateEnvironment
 RtlCreateHeap
+RtlCreateProcessParameters
+RtlCreateProcessParametersEx
 RtlCreateUnicodeString
 RtlCreateUnicodeStringFromAsciiz
 RtlCreateUserThread
+RtlDeNormalizeProcessParams
 RtlDeactivateActivationContext
 RtlDecodePointer
 RtlDecodeSystemPointer
@@ -254,6 +257,7 @@ RtlDeleteFunctionTable
 RtlDeleteGrowableFunctionTable
 RtlDestroyEnvironment
 RtlDestroyHeap
+RtlDestroyProcessParameters
 RtlDetermineDosPathNameType_U
 RtlDllShutdownInProgress
 RtlDoesFileExists_U
@@ -371,6 +375,7 @@ RtlLookupFunctionTable
 RtlMoveMemory
 RtlMultiByteToUnicodeN
 RtlMultiByteToUnicodeSize
+RtlNormalizeProcessParams
 RtlNtStatusToDosError
 RtlNtStatusToDosErrorNoTeb
 RtlOemToUnicodeN

@@ -170,9 +170,10 @@ R11 and the flags as `SYSRET` leaves them (D975); one issued with the trap
 flag single-steps as one instruction, and a guest's single stepping never
 traps in host code (D982). `\KnownDlls` holds image sections of
 minwine's own System32 DLLs and the `KnownDllPath` link, as on Windows, and
-ntdll has `_snwprintf_s` (D984). `PsPcSdkAppMgr.exe` then maps
-`\KnownDlls\ntdll.dll` and a section of its own, and stops at a call
-through a NULL pointer in its packed runtime.
+ntdll has `_snwprintf_s` (D984) and builds process parameter blocks with
+`RtlCreateProcessParametersEx`, which the packed runtime looks up among
+ntdll's exports and calls after mapping `\KnownDlls\ntdll.dll` (D986).
+`PsPcSdkAppMgr.exe` then stops at ntdll's `wcsncat`, which minwine lacks.
 The
 Steam bridge carries Steam Cloud (ISteamRemoteStorage), lobbies, the
 server browser and the old peer-to-peer networking interface, which

@@ -1494,6 +1494,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   holds (28 of 43; no WOW64 DLLs), and `KnownDllPath` leads to
   `C:\Windows\System32`. Other object directories are not modelled. ntdll
   exports `_snwprintf_s`. Self-checking case `m11_knowndlls`.
+- Process parameter blocks (M11, D986): `RtlCreateProcessParametersEx`,
+  `RtlCreateProcessParameters`, `RtlDestroyProcessParameters`,
+  `RtlNormalizeProcessParams` and `RtlDeNormalizeProcessParams`. A block
+  is one process-heap allocation holding the structure, its strings and a
+  copy of the environment, with the calling process's values for a NULL
+  `DllPath`, `CurrentDirectory` or `Environment`. The defaults and the
+  layout are inferred, not observed. Self-checking case `m11_procparams`.
 - Signed messages and WinTrust's provider data (M11, D954), for God of War
   Ragnarök's checks of the PS PC SDK runtime's signature:
   - `CryptVerifyMessageSignature` checks the signer's signature with its

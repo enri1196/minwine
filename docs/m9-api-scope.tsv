@@ -15645,8 +15645,8 @@ ntdll.dll	RtlCreateHashTableEx	core	later	missing	POST	post-M9	tier-default-post
 ntdll.dll	RtlCreateHeap	core	M3	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlCreateMemoryBlockLookaside	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlCreateMemoryZone	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	RtlCreateProcessParameters	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	RtlCreateProcessParametersEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	RtlCreateProcessParameters	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	RtlCreateProcessParametersEx	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlCreateProcessParametersWithTemplate	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlCreateProcessReflection	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlCreateQueryDebugBuffer	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -15673,7 +15673,7 @@ ntdll.dll	RtlCultureNameToLCID	core	later	missing	POST	post-M9	tier-default-post
 ntdll.dll	RtlCustomCPToUnicodeN	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlCutoverTimeToSystemTime	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlDeCommitDebugInfo	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	RtlDeNormalizeProcessParams	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	RtlDeNormalizeProcessParams	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlDeactivateActivationContext	core	M9	partial	T20	M9	manifests-actctx	actctx
 ntdll.dll	RtlDeactivateActivationContextUnsafeFast	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlDebugPrintTimes	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -15717,7 +15717,7 @@ ntdll.dll	RtlDestroyHandleTable	core	later	missing	POST	post-M9	tier-default-pos
 ntdll.dll	RtlDestroyHeap	core	M3	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlDestroyMemoryBlockLookaside	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlDestroyMemoryZone	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	RtlDestroyProcessParameters	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	RtlDestroyProcessParameters	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlDestroyQueryDebugBuffer	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlDetectHeapLeaks	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlDetermineDosPathNameType_U	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -16092,7 +16092,7 @@ ntdll.dll	RtlNewSecurityGrantedAccess	core	later	missing	POST	post-M9	tier-defau
 ntdll.dll	RtlNewSecurityObject	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlNewSecurityObjectEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlNewSecurityObjectWithMultipleInheritance	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	RtlNormalizeProcessParams	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	RtlNormalizeProcessParams	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlNormalizeSecurityDescriptor	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlNormalizeString	core	M11	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlNotifyFeatureUsage	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked

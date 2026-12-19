@@ -55,6 +55,7 @@ pub mod misc;
 pub mod path;
 pub mod pool;
 pub mod process;
+pub mod procparams;
 mod ptr;
 pub mod rawsys;
 pub mod resource;

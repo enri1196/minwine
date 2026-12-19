@@ -1,0 +1,13 @@
+# M11, D986, self-checking (tests/guest-progs/m11_procparams.c): the process
+# parameter blocks of RtlCreateProcessParametersEx and
+# RtlCreateProcessParameters, RtlNormalizeProcessParams,
+# RtlDeNormalizeProcessParams and RtlDestroyProcessParameters, checked
+# against D986's inferred rules: the strings given, the defaults for NULL
+# arguments, the normalized and offset forms. No native run has observed
+# these functions (D986 proposes one of this program), and Wine is not the
+# reference here.
+exe = m11_procparams.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

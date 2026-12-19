@@ -40,7 +40,9 @@
 //! - [`volume`], the volume GUID paths of the C: and Z: drives (D882);
 //! - [`rawsys`], the numbers of raw `syscall` instructions (D953);
 //! - [`md5`], `MD5Init`, `MD5Update` and `MD5Final` over an `MD5_CTX`
-//!   (D971).
+//!   (D971);
+//! - [`procparams`], the blocks of `RtlCreateProcessParametersEx` and
+//!   their normal and offset forms (D986).
 
 #![no_std]
 
@@ -66,6 +68,7 @@ pub mod mui;
 pub mod number;
 pub mod path;
 pub mod privilege;
+pub mod procparams;
 pub mod profile;
 pub mod rawsys;
 pub mod sddl;

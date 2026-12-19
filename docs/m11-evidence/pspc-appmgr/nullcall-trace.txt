@@ -1,0 +1,41 @@
+# D986: PsPcSdkAppMgr.exe (PS PC SDK S22 4.00.00.15, God of War Ragnarok) under minwine at
+# d4e5d18b (D984 built), started alone as appmgr-trace.txt describes, 2026-12-19, under gdb.
+# Runs nc1..nc9 in target/gowr-work/runs; scripts target/gowr-work/nc/{steptrace,atcall,dump}.py.
+# Observed under minwine, not on Windows.
+#
+# 1. Registers and stack at `call *%r10` (runtime.dll view + 0x480A18), r10 = 0, TF set (run nc9).
+rax 0x890000  rcx 0x3ff8023d2f10  rdx 0x16f700  r8 0  r9 0  r10 0  eflags 0x302 [ TF IF ]
+[rsp+0x20] 0          5th argument
+[rsp+0x28] 0x890000   6th: a copy of the process environment
+[rsp+0x30] 0          7th
+[rsp+0x38] 0          8th
+[rsp+0x40] 0          9th
+[rsp+0x48] 0          10th
+[rsp+0x50] 1          11th
+*rcx = 0 (an output pointer); rdx = UNICODE_STRING { Length 0xB2, MaximumLength 0xB4 }:
+  \??\C:\ProgramData\Sony Interactive Entertainment Inc\PSPC_SDK\S22\4.00.00.15\runtime.dll
+These are RtlCreateProcessParametersEx's eleven arguments (phnt's prototype): ProcessParameters
+out, ImagePathName, DllPath NULL, CurrentDirectory NULL, CommandLine NULL, Environment,
+WindowTitle, DesktopInfo, ShellInfo and RuntimeData NULL, Flags RTL_USER_PROC_PARAMS_NORMALIZED.
+#
+# 2. Where r10 comes from (single-step traces nc3..nc5, a backward data-flow slice of nc5):
+# r10 is loaded at the virtual machine's exit from its register slot; the value is computed
+# inside the VM (mixed boolean-arithmetic) from data the VM keeps on the stack, last as
+# not(0xFFFFFFFFFFFFFFFF). The other `call *%r10` sites in the same window call the packer's own
+# syscall stubs in runtime.dll; this one is reached through a table the packer fills by name.
+#
+# 3. How the table is filled (trace nc4, from the KnownDlls map on): runtime.dll maps
+# \KnownDlls\ntdll.dll, compares the copy's .text with the loaded ntdll's 8 bytes at a time
+# (46,722 qwords, no difference), then walks the loaded ntdll's export names in order, hashing
+# each with a native routine at runtime.dll view + 0xE18C0 (an XXH3-64-shaped hash with its own
+# secret; reimplemented in target/gowr-work/nc/h.py and checked on two names), and compares the
+# hashes inside the VM with constants of its own.
+#
+# 4. The hashes of these ntdll names (Windows' reference list and minwine's exports) appear as
+# such constants in the trace, so the packer looks them up; minwine's ntdll at d4e5d18b lacked:
+NtCreateWorkerFactory LdrEnumerateLoadedModules RtlCreateProcessParametersEx RtlRandomEx
+NtReadVirtualMemory NtCreateThread NtCreateSectionEx RtlpQueryProcessDebugInformationRemote
+KiUserApcDispatcher NtGetNextThread RtlDestroyProcessParameters DbgBreakPoint DbgUiRemoteBreakin
+NtSetInformationProcess NtRaiseHardError KiUserCallbackDispatcher LdrInitializeThunk
+DbgUiIssueRemoteBreakin
+# A missing name leaves its table entry NULL; the first one called is RtlCreateProcessParametersEx.
