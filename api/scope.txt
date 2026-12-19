@@ -809,6 +809,15 @@ plan ntdll.dll NtOpenDirectoryObject|NtQueryDirectoryObject|NtOpenSymbolicLinkOb
 plan ntdll.dll RtlCreateProcessParameters|RtlCreateProcessParametersEx|RtlDestroyProcessParameters|RtlNormalizeProcessParams|RtlDeNormalizeProcessParams M11
 # D987: the rest of preloader.dll's ntdll CRT imports.
 plan ntdll.dll wcsncat|mbstowcs|wcstoul M11
+# D988 to D991: the four NT calls the PS PC SDK packer makes through raw
+# syscalls (native run 50495258775).
+plan ntdll.dll NtReadVirtualMemory|ZwReadVirtualMemory|NtGetNextThread|ZwGetNextThread|NtSetInformationProcess|ZwSetInformationProcess|NtCreateUserProcess|ZwCreateUserProcess M11
+# D993: the PS PC SDK packer resolves user32's CloseWindow and stops
+# when the export is missing.
+plan user32.dll CloseWindow M11
+# D998: the PS PC SDK packer looks NtRaiseHardError up among ntdll's
+# exports and reads its code.
+plan ntdll.dll NtRaiseHardError|ZwRaiseHardError M11
 plan combase.dll|ole32.dll PropVariantCopy M11
 plan shell32.dll ShellExecuteExW M11
 plan ws2_32.dll InetNtopW M11

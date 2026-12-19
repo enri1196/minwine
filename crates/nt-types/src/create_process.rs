@@ -132,3 +132,70 @@ pub const ATTRIBUTE_PARENT_PROCESS: u64 = 0x2_0000;
 /// `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`: its value is the `HPCON`
 /// itself.
 pub const ATTRIBUTE_PSEUDOCONSOLE: u64 = 0x2_0016;
+
+/// `NtCreateUserProcess` (D991): its `PS_CREATE_INFO`, attribute list and
+/// flags. The numbers are phnt's; native run 50495258775 observed the size,
+/// the states `PsCreateInitialState` and `PsCreateSuccess`, and
+/// `PS_ATTRIBUTE_IMAGE_NAME`.
+pub mod user {
+    /// `sizeof(PS_CREATE_INFO)` on x64; another size is
+    /// `STATUS_INVALID_PARAMETER` (observed).
+    pub const CREATE_INFO_SIZE: u64 = 0x58;
+    /// `PS_CREATE_INFO.State` (a `ULONG` at 8) and, from 0x10, the state's
+    /// union; `OutputFlags` is the success state's first `ULONG`.
+    pub const STATE_OFFSET: u64 = 8;
+    pub const UNION_OFFSET: u64 = 0x10;
+    pub const STATE_INITIAL: u32 = 0;
+    pub const STATE_SUCCESS: u32 = 6;
+    /// `PS_ATTRIBUTE_LIST`: `TotalLength`, then 32-byte `PS_ATTRIBUTE`s
+    /// (`Attribute`, `Size`, `Value`, `ReturnLength`).
+    pub const ATTRIBUTE_LIST_HEADER: u64 = 8;
+    pub const ATTRIBUTE_SIZE: u64 = 32;
+
+    crate::abi_struct! {
+        #[layout(size = 32, no_padding, plain)]
+        /// `PS_ATTRIBUTE` (phnt's layout): one entry of a
+        /// `PS_ATTRIBUTE_LIST`, after its 8-byte `TotalLength`.
+        #[repr(C)]
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub struct PsAttribute {
+            pub attribute: u64 = 0,
+            pub size: u64 = 8,
+            /// The value itself or its address, as the attribute says.
+            pub value: u64 = 16,
+            pub return_length: u64 = 24,
+        }
+    }
+    /// The attributes minwine reads: the image (required, observed), the
+    /// client id written back, a handle list, the parent process (this
+    /// process only), and two with no effect here (a priority class, an
+    /// error mode). Every other attribute is `STATUS_NOT_SUPPORTED`.
+    pub const ATTRIBUTE_PARENT_PROCESS: u64 = 0x6_0000;
+    pub const ATTRIBUTE_CLIENT_ID: u64 = 0x1_0003;
+    pub const ATTRIBUTE_IMAGE_NAME: u64 = 0x2_0005;
+    pub const ATTRIBUTE_PRIORITY_CLASS: u64 = 0x2_0008;
+    pub const ATTRIBUTE_ERROR_MODE: u64 = 0x2_0009;
+    pub const ATTRIBUTE_HANDLE_LIST: u64 = 0x2_000B;
+    /// `PROCESS_CREATE_FLAGS_*`: breakaway and no-debug-inherit have no
+    /// effect here (no jobs to break away from, no debugger), inherit
+    /// handles is `bInheritHandles`; the other defined flags are
+    /// `STATUS_NOT_SUPPORTED`, undefined ones `STATUS_INVALID_PARAMETER`.
+    pub const PROCESS_BREAKAWAY: u32 = 0x1;
+    pub const PROCESS_NO_DEBUG_INHERIT: u32 = 0x2;
+    pub const PROCESS_INHERIT_HANDLES: u32 = 0x4;
+    pub const PROCESS_ACCEPTED: u32 = PROCESS_BREAKAWAY | PROCESS_NO_DEBUG_INHERIT | PROCESS_INHERIT_HANDLES;
+    pub const PROCESS_DEFINED: u32 = 0x0007_FFFF;
+    /// `THREAD_CREATE_FLAGS_CREATE_SUSPENDED`, and
+    /// `..._HIDE_FROM_DEBUGGER` with no effect here (no debugger); the other
+    /// defined thread flags are `STATUS_NOT_SUPPORTED`.
+    pub const THREAD_SUSPENDED: u32 = 0x1;
+    pub const THREAD_HIDE_FROM_DEBUGGER: u32 = 0x4;
+    pub const THREAD_ACCEPTED: u32 = THREAD_SUSPENDED | THREAD_HIDE_FROM_DEBUGGER;
+    pub const THREAD_DEFINED: u32 = 0x0000_007F;
+    /// `RTL_USER_PROCESS_PARAMETERS.ConsoleHandle`'s markers
+    /// (`CONSOLE_DETACHED_PROCESS`, `CONSOLE_NEW_CONSOLE`,
+    /// `CONSOLE_CREATE_NO_WINDOW`), as `CreateProcess`'s flags.
+    pub const CONSOLE_DETACHED: u64 = u64::MAX;
+    pub const CONSOLE_NEW: u64 = u64::MAX - 1;
+    pub const CONSOLE_NO_WINDOW: u64 = u64::MAX - 2;
+}

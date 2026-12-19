@@ -151,6 +151,20 @@ pub struct MemoryInfo {
     pub kind: Option<MemType>,
 }
 
+/// The answer to [`Vm::region_info`]: one reservation, whole (D997).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RegionInfo {
+    pub base: u64,
+    pub size: u64,
+    pub kind: MemType,
+    /// `PAGE_*` given at reservation.
+    pub allocation_protect: u32,
+    /// The committed bytes.
+    pub committed: u64,
+    /// For a view: whether its section is pagefile-backed.
+    pub pagefile_view: Option<bool>,
+}
+
 /// Why a VA operation failed. M3 maps these to NTSTATUS values.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VmError {
@@ -400,6 +414,20 @@ impl<H: Host> Vm<H> {
             .map(|(_, r)| r)
             .filter(|r| addr < r.end())
             .map(|r| (r.base, r.size, r.kind))
+    }
+
+    /// The whole reservation holding `addr`, as
+    /// `NtQueryVirtualMemory(MemoryRegionInformation)` reports it (D997).
+    pub fn region_info(&self, addr: u64) -> Option<RegionInfo> {
+        let r = self.regions.range(..=addr).next_back().map(|(_, r)| r).filter(|r| addr < r.end())?;
+        Some(RegionInfo {
+            base: r.base,
+            size: r.size,
+            kind: r.kind,
+            allocation_protect: r.alloc_protect,
+            committed: r.pages.iter().filter(|p| p.is_some()).count() as u64 * PAGE_SIZE,
+            pagefile_view: r.view.as_ref().map(|v| H::source_is_anonymous(&v.source)),
+        })
     }
 
     /// Page-aligned `[addr, addr + size)`, rounded outwards.

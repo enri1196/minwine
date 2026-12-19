@@ -15106,7 +15106,7 @@ ntdll.dll	NtCreateToken	core	later	missing	POST	post-M9	tier-default-post-m9	pos
 ntdll.dll	NtCreateTokenEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtCreateTransaction	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtCreateTransactionManager	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	NtCreateUserProcess	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	NtCreateUserProcess	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtCreateWaitCompletionPacket	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtCreateWaitablePort	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtCreateWnfStateName	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -15164,7 +15164,7 @@ ntdll.dll	NtGetCurrentProcessorNumberEx	core	later	missing	POST	post-M9	tier-def
 ntdll.dll	NtGetDevicePowerState	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtGetMUIRegistryInfo	core	wontfix	missing	T41	wontfix-kept	ui-language-mui-resources	ui-language
 ntdll.dll	NtGetNextProcess	core	M9	partial	T14	M9	createprocess-lifecycle	process-create
-ntdll.dll	NtGetNextThread	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	NtGetNextThread	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtGetNlsSectionPtr	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtGetNotificationResourceManager	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtGetPlugPlayEvent	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -15315,12 +15315,12 @@ ntdll.dll	NtQueueApcThread	core	M9	partial	T07	M9	apc-alertable	apc
 ntdll.dll	NtQueueApcThreadEx	core	M9	partial	T07	M9	apc-alertable	apc
 ntdll.dll	NtQueueApcThreadEx2	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtRaiseException	core	M7	implemented	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	NtRaiseHardError	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	NtRaiseHardError	core	M11	stub	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtReadFile	core	M3	tested	T09	M9-owned-earlier	nt-io-decode	nt-io-decode
 ntdll.dll	NtReadFileScatter	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtReadOnlyEnlistment	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtReadRequestData	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	NtReadVirtualMemory	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	NtReadVirtualMemory	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtReadVirtualMemoryEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtRecoverEnlistment	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtRecoverResourceManager	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -15385,7 +15385,7 @@ ntdll.dll	NtSetInformationIoRing	core	wontfix	missing	POST	post-M9	tier-default-
 ntdll.dll	NtSetInformationJobObject	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtSetInformationKey	core	M9	partial	T19	M9	registry-nt	registry-nt
 ntdll.dll	NtSetInformationObject	core	M4	tested	T13	M9-owned-earlier	process-identity-handles	process-identity
-ntdll.dll	NtSetInformationProcess	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	NtSetInformationProcess	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtSetInformationResourceManager	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtSetInformationSymbolicLink	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtSetInformationThread	core	M6	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -16731,7 +16731,7 @@ ntdll.dll	ZwCreateToken	core	later	missing	POST	post-M9	tier-default-post-m9	pos
 ntdll.dll	ZwCreateTokenEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwCreateTransaction	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwCreateTransactionManager	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	ZwCreateUserProcess	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	ZwCreateUserProcess	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwCreateWaitCompletionPacket	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwCreateWaitablePort	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwCreateWnfStateName	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -16789,7 +16789,7 @@ ntdll.dll	ZwGetCurrentProcessorNumberEx	core	later	missing	POST	post-M9	tier-def
 ntdll.dll	ZwGetDevicePowerState	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwGetMUIRegistryInfo	core	wontfix	missing	T41	wontfix-kept	ui-language-mui-resources	ui-language
 ntdll.dll	ZwGetNextProcess	core	M9	partial	T14	M9	createprocess-lifecycle	t14-process-zw
-ntdll.dll	ZwGetNextThread	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	ZwGetNextThread	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwGetNlsSectionPtr	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwGetNotificationResourceManager	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwGetPlugPlayEvent	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -16939,12 +16939,12 @@ ntdll.dll	ZwQueueApcThread	core	M9	partial	T07	M9	apc-alertable	apc
 ntdll.dll	ZwQueueApcThreadEx	core	M9	partial	T07	M9	apc-alertable	apc-followup
 ntdll.dll	ZwQueueApcThreadEx2	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwRaiseException	core	M7	implemented	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	ZwRaiseHardError	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	ZwRaiseHardError	core	M11	stub	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwReadFile	core	M3	tested	T09	M9-owned-earlier	nt-io-decode	nt-io-decode
 ntdll.dll	ZwReadFileScatter	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwReadOnlyEnlistment	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwReadRequestData	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	ZwReadVirtualMemory	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	ZwReadVirtualMemory	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwReadVirtualMemoryEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwRecoverEnlistment	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwRecoverResourceManager	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -17009,7 +17009,7 @@ ntdll.dll	ZwSetInformationIoRing	core	wontfix	missing	POST	post-M9	tier-default-
 ntdll.dll	ZwSetInformationJobObject	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwSetInformationKey	core	M9	partial	T19	M9	registry-nt	registry-nt
 ntdll.dll	ZwSetInformationObject	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	ZwSetInformationProcess	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	ZwSetInformationProcess	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwSetInformationResourceManager	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwSetInformationSymbolicLink	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwSetInformationThread	core	M6	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -23891,7 +23891,7 @@ user32.dll	CloseClipboard	later	M9	partial	T26	M9	focus-clipboard-cursor-popups	
 user32.dll	CloseDesktop	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest
 user32.dll	CloseGestureInfoHandle	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest
 user32.dll	CloseTouchInputHandle	later	M11	partial	POST	post-M9	user32-unowned-post-m9	user32-rest
-user32.dll	CloseWindow	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest
+user32.dll	CloseWindow	later	M11	partial	POST	post-M9	user32-unowned-post-m9	user32-rest
 user32.dll	CloseWindowStation	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest
 user32.dll	ConsoleControl	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest
 user32.dll	ControlMagnification	later	later	missing	POST	post-M9	user32-unowned-post-m9	user32-rest

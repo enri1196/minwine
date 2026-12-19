@@ -364,6 +364,13 @@ syscalls! {
     188 NtQueryDirectoryObject      Broker  7;
     189 NtOpenSymbolicLinkObject    Broker  3;
     190 NtQuerySymbolicLinkObject   Broker  3;
+    // D988 to D991: the PS PC SDK packer's four raw calls, as native run
+    // 50495258775 shows them on Windows 26100. NtReadVirtualMemory and
+    // NtCreateUserProcess run on the VA manager and the launcher.
+    191 NtReadVirtualMemory         Local   5;
+    192 NtGetNextThread             Broker  6;
+    193 NtSetInformationProcess     Broker  4;
+    194 NtCreateUserProcess         Local   11;
 }
 
 impl Sysno {
@@ -642,7 +649,14 @@ mod tests {
         assert_eq!(Sysno::from_raw(190), Some(Sysno::NtQuerySymbolicLinkObject));
         assert_eq!(Sysno::NtQueryDirectoryObject.desc().argc, 7);
         assert_eq!(Sysno::NtQuerySymbolicLinkObject.desc().class, Class::Broker);
-        assert_eq!(Sysno::from_raw(191), None);
+        // D988 to D991: appended after 190.
+        assert_eq!(Sysno::from_raw(191), Some(Sysno::NtReadVirtualMemory));
+        assert_eq!(Sysno::from_raw(192), Some(Sysno::NtGetNextThread));
+        assert_eq!(Sysno::from_raw(193), Some(Sysno::NtSetInformationProcess));
+        assert_eq!(Sysno::from_raw(194), Some(Sysno::NtCreateUserProcess));
+        assert_eq!(Sysno::NtReadVirtualMemory.desc().class, Class::Local);
+        assert_eq!(Sysno::NtCreateUserProcess.desc().argc, 11);
+        assert_eq!(Sysno::from_raw(195), None);
     }
 
     #[test]

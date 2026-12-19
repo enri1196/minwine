@@ -68,6 +68,7 @@ NtCreateSection
 NtCreateSemaphore
 NtCreateThreadEx
 NtCreateTimer
+NtCreateUserProcess
 NtDelayExecution
 NtDeleteFile
 NtDeleteKey
@@ -85,6 +86,7 @@ NtFreeVirtualMemory
 NtFsControlFile
 NtGetContextThread
 NtGetNextProcess
+NtGetNextThread
 NtGetTickCount
 NtGetWriteWatch
 NtLoadKey
@@ -145,7 +147,9 @@ NtQueryVirtualMemory
 NtQueryVolumeInformationFile
 NtQueueApcThread
 NtRaiseException
+NtRaiseHardError
 NtReadFile
+NtReadVirtualMemory
 NtReleaseKeyedEvent
 NtReleaseMutant
 NtReleaseSemaphore
@@ -166,6 +170,7 @@ NtSetInformationFile
 NtSetInformationJobObject
 NtSetInformationKey
 NtSetInformationObject
+NtSetInformationProcess
 NtSetInformationThread
 NtSetIoCompletion
 NtSetIoCompletionEx
@@ -559,6 +564,7 @@ ZwCreateSection = NtCreateSection
 ZwCreateSemaphore = NtCreateSemaphore
 ZwCreateThreadEx = NtCreateThreadEx
 ZwCreateTimer = NtCreateTimer
+ZwCreateUserProcess = NtCreateUserProcess
 ZwDelayExecution = NtDelayExecution
 ZwDeleteFile = NtDeleteFile
 ZwDeleteKey = NtDeleteKey
@@ -576,6 +582,7 @@ ZwFreeVirtualMemory = NtFreeVirtualMemory
 ZwFsControlFile = NtFsControlFile
 ZwGetContextThread = NtGetContextThread
 ZwGetNextProcess = NtGetNextProcess
+ZwGetNextThread = NtGetNextThread
 ZwGetWriteWatch = NtGetWriteWatch
 ZwLoadKey = NtLoadKey
 ZwLoadKeyEx = NtLoadKeyEx
@@ -635,7 +642,9 @@ ZwQueryVirtualMemory = NtQueryVirtualMemory
 ZwQueryVolumeInformationFile = NtQueryVolumeInformationFile
 ZwQueueApcThread = NtQueueApcThread
 ZwRaiseException = NtRaiseException
+ZwRaiseHardError = NtRaiseHardError
 ZwReadFile = NtReadFile
+ZwReadVirtualMemory = NtReadVirtualMemory
 ZwReleaseKeyedEvent = NtReleaseKeyedEvent
 ZwReleaseMutant = NtReleaseMutant
 ZwReleaseSemaphore = NtReleaseSemaphore
@@ -656,6 +665,7 @@ ZwSetInformationFile = NtSetInformationFile
 ZwSetInformationJobObject = NtSetInformationJobObject
 ZwSetInformationKey = NtSetInformationKey
 ZwSetInformationObject = NtSetInformationObject
+ZwSetInformationProcess = NtSetInformationProcess
 ZwSetInformationThread = NtSetInformationThread
 ZwSetIoCompletion = NtSetIoCompletion
 ZwSetIoCompletionEx = NtSetIoCompletionEx

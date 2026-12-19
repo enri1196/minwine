@@ -1,0 +1,80 @@
+//! The process's instrumentation callback (`ProcessInstrumentationCallback`,
+//! D990).
+//!
+//! Windows calls it at every return from a system call to user mode: the
+//! thread resumes at the callback with R10 the address it would have
+//! returned to, RCX the callback's address and RAX the status, and the
+//! callback ends with `jmp r10` (native run 50495258775: a callback set
+//! with either form of the information ran on each of ten `NtClose` calls,
+//! and on none once cleared). Here a system call is a gate call: the
+//! callback runs when an ntdll stub returns from its gate call
+//! ([`after_call`]), with R10 an address in ntdll, as a stub's `ret` after
+//! `syscall` is on Windows; and when a raw `syscall` returns to the code that
+//! issued it (`rawsys.rs`), with R10 the address after that `syscall`. A
+//! stub's call made for a raw `syscall` does not run it twice: the thread's
+//! `TebBlock.raw_syscall_resume` is set from the raw entry to its exit.
+//!
+//! Not covered (no counterpart here yet): exception dispatch, the context
+//! restores of `NtContinue` and unwinds, user APC delivery (the callback
+//! runs before an alertable wait's APCs here), a new thread's start, and the
+//! gate calls other DLLs make directly.
+
+use core::sync::atomic::{AtomicU64, Ordering};
+
+use guest_common::field;
+use nt_types::Sysno;
+use nt_types::abi::TebBlock;
+
+use crate::ptr::{self, GuestPtr};
+
+/// The callback's address; 0 for none. `rawsys.rs` reads it by symbol.
+pub(crate) static CALLBACK: AtomicU64 = AtomicU64::new(0);
+
+/// Install `callback` (0 removes it), after the NT layer accepted it.
+pub(crate) fn set(callback: u64) {
+    CALLBACK.store(callback, Ordering::Release);
+}
+
+/// A stub's return from its gate call `nr` with `status`: through the
+/// callback when one is set and `nr` is a system call (an `Nt*` call, not a
+/// loader or private one), unless the call serves a raw `syscall`, whose own
+/// exit runs it.
+#[inline]
+pub(crate) fn after_call(nr: Sysno, status: u32) -> u32 {
+    let callback = CALLBACK.load(Ordering::Acquire);
+    if callback == 0 { status } else { through(nr, status, callback) }
+}
+
+#[cold]
+fn through(nr: Sysno, status: u32, callback: u64) -> u32 {
+    if !nr.desc().name.starts_with("Nt") {
+        return status;
+    }
+    let resume = field!(GuestPtr::<TebBlock>::new(ptr::teb()), TebBlock.raw_syscall_resume).read();
+    if resume != 0 {
+        return status;
+    }
+    ptr::instrumentation_return(status, callback)
+}
+
+// minwine_instrumentation_return(Status, Callback): return `Status` through
+// `Callback`, as Windows' system call exit does: EAX the status, RCX the
+// callback, R10 where the callback goes on (`jmp r10`), a `ret` to the stub
+// with the stack as it was. A leaf: the callback runs with RSP at this
+// function's return address.
+#[cfg(windows)]
+core::arch::global_asm!(
+    r#"
+    .text
+    .globl minwine_instrumentation_return
+    .def minwine_instrumentation_return; .scl 2; .type 32; .endef
+    .p2align 4
+minwine_instrumentation_return:
+    mov eax, ecx
+    mov rcx, rdx
+    lea r10, [rip + 1f]
+    jmp rdx
+1:
+    ret
+    "#
+);

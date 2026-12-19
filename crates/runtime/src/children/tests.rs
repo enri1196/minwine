@@ -419,7 +419,9 @@ fn inconsistent_bootstraps_are_refused() {
     assert_eq!(e(|b| b.environment = units("A=1")), "the environment block is not double-NUL terminated");
     assert_eq!(e(|b| b.process_id = 6), "invalid process or thread id");
     assert_eq!(e(|b| b.thread_id = b.process_id), "invalid process or thread id");
-    assert_eq!(e(|b| b.thread_flags = 2), "unknown thread flags");
+    // Bit 1 is a DLL as the main image (D991); bit 2 is unknown.
+    assert_eq!(with(|b| b.thread_flags = 3).unwrap().thread_flags, 3);
+    assert_eq!(e(|b| b.thread_flags = 4), "unknown thread flags");
     assert_eq!(e(|b| b.console_flags = 2), "unknown console flags");
     assert_eq!(e(|b| b.family_fd = 2), "bad descriptor table");
     assert_eq!(e(|b| b.family_version = 1), "unsupported arena version");

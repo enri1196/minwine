@@ -56,6 +56,15 @@ pub const WRITE_WATCH_FLAG_RESET: u32 = 0x01;
 
 /// `MEMORY_INFORMATION_CLASS`.
 pub const MEMORY_BASIC_INFORMATION: u32 = 0;
+/// `MemoryRegionInformation` (phnt's number, not observed): a
+/// `MEMORY_REGION_INFORMATION` of the whole allocation (D997).
+pub const MEMORY_REGION_INFORMATION: u32 = 3;
+/// `MEMORY_REGION_INFORMATION`'s region type bits (Learn's
+/// `WIN32_MEMORY_REGION_INFORMATION`, D997).
+pub const REGION_PRIVATE: u32 = 0x1;
+pub const REGION_MAPPED_DATA_FILE: u32 = 0x2;
+pub const REGION_MAPPED_IMAGE: u32 = 0x4;
+pub const REGION_MAPPED_PAGE_FILE: u32 = 0x8;
 
 /// `PROCESSINFOCLASS`.
 pub const PROCESS_BASIC_INFORMATION: u32 = 0;
@@ -65,6 +74,11 @@ pub const PROCESS_TIMES: u32 = 4;
 /// `PROCESS_HANDLE_INFORMATION` (count and high watermark) (D832).
 pub const PROCESS_HANDLE_COUNT: u32 = 20;
 pub const PROCESS_COOKIE: u32 = 36;
+/// `ProcessInstrumentationCallback` (native run 50495258775, D990): set
+/// only, with the callback's address (8 bytes) or a
+/// `PROCESS_INSTRUMENTATION_CALLBACK_INFORMATION` (Version, Reserved,
+/// Callback: 16 bytes).
+pub const PROCESS_INSTRUMENTATION_CALLBACK: u32 = 40;
 /// `ProcessImageFileNameWin32` (D543): the image path as a UNICODE_STRING.
 pub const PROCESS_IMAGE_FILE_NAME_WIN32: u32 = 43;
 

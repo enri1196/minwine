@@ -1294,6 +1294,43 @@ impl<H: Host> Runtime<H> {
                     Err(s) => status(s),
                 }
             }
+            // D991: `MinwineCreateProcess`'s launch, the image a DLL or an
+            // exe; then the handles, the client id and the create info's
+            // success state.
+            LocalRequest::CreateUserProcess(req) => match blocked(|| self.launch_image(&req.request, true)) {
+                Ok(c) => {
+                    use guest_mem::GuestPtr;
+                    use nt_types::create_process::user;
+                    let info = req.create_info;
+                    // The success state's members are all 0: no file or
+                    // section handle, no PEB address reported (D991).
+                    let success = vec![0u8; (user::CREATE_INFO_SIZE - user::UNION_OFFSET) as usize];
+                    let mut outputs = vec![
+                        Output::u64(req.process_out, c.process.0),
+                        Output::u64(req.thread_out, c.thread.0),
+                        Output::u32(GuestPtr::new(info + user::STATE_OFFSET), user::STATE_SUCCESS),
+                        Output::new(info + user::UNION_OFFSET, success),
+                    ];
+                    if let Some(cid) = req.client_id {
+                        outputs.push(Output::u64(GuestPtr::new(cid), u64::from(c.pid)));
+                        outputs.push(Output::u64(GuestPtr::new(cid + 8), u64::from(c.tid)));
+                    }
+                    reply(NtReply::Out { status: NtStatus::SUCCESS, outputs }, mem)
+                }
+                Err(s) => status(s),
+            },
+            // D988: the handle through the NT layer, the copy on the VA
+            // manager's view, outside its lock.
+            LocalRequest::ReadVirtualMemory { process, address, buffer, length, bytes_read } => {
+                let own = match process {
+                    Handle::CURRENT_PROCESS => Ok(()),
+                    h => match self.in_process.as_ref() {
+                        Some(g) => g.with_nt_layer(|nt| nt.own_process(h, nt_types::sync::process::VM_READ)),
+                        None => Err(NtStatus::INVALID_HANDLE),
+                    },
+                };
+                status(local::read_virtual_memory(&self.vm, mem, own, (address, buffer, length, bytes_read)))
+            }
             LocalRequest::FlushVirtualMemory { process, base_ptr, base, size_ptr, size, io_status } => {
                 let plan = local::flush_plan(&self.lock_vm(), process, base, size);
                 let f = match plan {

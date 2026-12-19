@@ -413,6 +413,9 @@ pub struct Modules {
     /// images are mapped but never run, their exports leading to another
     /// module's.
     redirects: Vec<ExportRedirect>,
+    /// The process was created by `NtCreateUserProcess`, which takes a DLL
+    /// as its image (D991): the main image may be one.
+    dll_main_image: bool,
 }
 
 /// An export redirect (D790, generic since D837): loads of the DLL at
@@ -498,6 +501,12 @@ impl Modules {
         self.redirects = redirects;
     }
 
+    /// Let the main image be a DLL (D991): a process `NtCreateUserProcess`
+    /// created. Its entry then runs as the process's start, as an exe's.
+    pub fn allow_dll_main_image(&mut self) {
+        self.dll_main_image = true;
+    }
+
     /// The export redirects in force.
     pub fn export_redirects(&self) -> &[ExportRedirect] {
         &self.redirects
@@ -567,7 +576,7 @@ impl Modules {
         let (_, file_name) = image_path.rsplit_once('\\').ok_or_else(|| LoadError::BadFileName(image_path.into()))?;
         loader::process::image_path(file_name)?;
         self.set_application_path(image_path)?;
-        loader::process::check_image(&image, file_name, false)?;
+        loader::process::check_image(&image, file_name, image.is_dll && self.dll_main_image)?;
         let mut added = Vec::new();
         let path = image_path.to_string();
         let key = module_key(file_name);

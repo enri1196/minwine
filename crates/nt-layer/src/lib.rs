@@ -1743,6 +1743,11 @@ impl NtLayer {
             NtRequest::GetNextProcess { process, access, attributes, flags, handle_out } => {
                 process::get_next(self, process, access, attributes, flags, handle_out)
             }
+            // The PS PC SDK packer's calls (D989, D990).
+            NtRequest::GetNextThread { process, thread, access, attributes, flags, handle_out } => {
+                threads::get_next(self, ctx, process, thread, access, attributes, flags, handle_out)
+            }
+            NtRequest::SetInformationProcess { process, class, data } => info::set_process(self, process, class, &data),
             NtRequest::OpenThread { handle_out, access, object, client_id } => {
                 threads::open(self, handle_out, access, &object, client_id)
             }

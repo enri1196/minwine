@@ -5,9 +5,9 @@
 use nt_types::abi::{Plain, ProcessBasicInformation, SystemBasicInformation, SystemProcessorInformation};
 use nt_types::layout::{ALLOCATION_GRANULARITY, GUEST_END, GUEST_START, PAGE_SIZE};
 use nt_types::memory::{
-    PROCESS_BASIC_INFORMATION, PROCESS_COOKIE, PROCESS_HANDLE_COUNT, PROCESSOR_ARCHITECTURE_AMD64,
-    SYSTEM_BASIC_INFORMATION, SYSTEM_CPU_SET_INFORMATION, SYSTEM_LOGICAL_PROCESSOR_AND_GROUP_INFORMATION,
-    SYSTEM_PROCESSOR_INFORMATION,
+    PROCESS_BASIC_INFORMATION, PROCESS_COOKIE, PROCESS_HANDLE_COUNT, PROCESS_INSTRUMENTATION_CALLBACK,
+    PROCESSOR_ARCHITECTURE_AMD64, SYSTEM_BASIC_INFORMATION, SYSTEM_CPU_SET_INFORMATION,
+    SYSTEM_LOGICAL_PROCESSOR_AND_GROUP_INFORMATION, SYSTEM_PROCESSOR_INFORMATION,
 };
 use nt_types::{Handle, NtStatus};
 
@@ -67,6 +67,9 @@ pub(crate) fn query_process(b: &NtLayer, h: Handle, class: u32, length: u32, buf
             let n = (b.handles.len() as u32).to_le_bytes();
             return Ok(if length == 4 { n.to_vec() } else { [n, n].concat() });
         }
+        // Set only: a query is an invalid class (native run 50495258775,
+        // D990).
+        PROCESS_INSTRUMENTATION_CALLBACK => return Err(NtStatus::INVALID_INFO_CLASS),
         c if c < MAX_PROCESS_CLASS => return Err(NtStatus::NOT_IMPLEMENTED),
         _ => return Err(NtStatus::INVALID_INFO_CLASS),
     }
@@ -90,6 +93,28 @@ pub(crate) fn query_process(b: &NtLayer, h: Handle, class: u32, length: u32, buf
     }
     .write_to(&mut out);
     Ok(out)
+}
+
+/// `NtSetInformationProcess` (D990). Only `ProcessInstrumentationCallback`
+/// is served: nt-abi checked its buffer's alignment and length and copied
+/// it; here the handle (`PROCESS_SET_INFORMATION`, a thread handle is
+/// `STATUS_OBJECT_TYPE_MISMATCH` as native run 50495258775 shows) and, in
+/// the 16-byte form, `Version` 0 (inferred: phnt names no other). The
+/// callback itself lives in ntdll, which installs it once this succeeds.
+/// Another process's callback is `STATUS_NOT_SUPPORTED`; other classes
+/// are `STATUS_NOT_IMPLEMENTED`, or an invalid class past the last one.
+pub(crate) fn set_process(b: &NtLayer, h: Handle, class: u32, data: &[u8]) -> Result<NtReply, NtStatus> {
+    if class != PROCESS_INSTRUMENTATION_CALLBACK {
+        return Err(if class < MAX_PROCESS_CLASS { NtStatus::NOT_IMPLEMENTED } else { NtStatus::INVALID_INFO_CLASS });
+    }
+    match crate::process::process_of(b, h, nt_types::sync::process::SET_INFORMATION)? {
+        crate::process::Proc::Current => {}
+        crate::process::Proc::Child(_) => return Err(NtStatus::NOT_SUPPORTED),
+    }
+    if data.len() == 16 && data[..4] != [0; 4] {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    Ok(NtReply::Status(NtStatus::SUCCESS))
 }
 
 pub(crate) fn query_system(b: &NtLayer, class: u32, length: u32, buffer: u64) -> Result<Vec<u8>, NtStatus> {

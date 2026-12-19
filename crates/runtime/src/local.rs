@@ -20,7 +20,7 @@ use std::sync::Mutex;
 use guest_mem::{GuestMemory, GuestMemoryExt, GuestPtr};
 use nt_abi::local::{ExtendedAllocation, LocalRequest};
 use nt_abi::{NtReply, Output};
-use nt_types::abi::MemoryBasicInformation;
+use nt_types::abi::{MemoryBasicInformation, MemoryRegionInformation};
 use nt_types::layout::{ALLOCATION_GRANULARITY, GUEST_END, GUEST_START, PAGE_SIZE};
 use nt_types::memory::*;
 use nt_types::{Handle, NtStatus};
@@ -132,10 +132,15 @@ pub fn handle<H: Host>(vm: &mut Vm<H>, req: LocalRequest) -> NtReply {
             })
         }
         LocalRequest::QueryVirtualMemory { process, address, class, buffer, length, return_length } => {
-            current(process).and_then(|()| query(vm, address, class, buffer.addr(), length)).map(|info| {
-                let mut outputs = vec![Output::of(buffer.cast(), &info)];
+            let answer = |()| match class {
+                MEMORY_REGION_INFORMATION => region_information(vm, address, buffer.addr(), length),
+                _ => query(vm, address, class, buffer.addr(), length)
+                    .map(|info| (guest_mem::to_bytes(&info), size_of::<MemoryBasicInformation>() as u64)),
+            };
+            current(process).and_then(answer).map(|(data, written)| {
+                let mut outputs = vec![Output::new(buffer.addr(), data)];
                 if let Some(rl) = return_length {
-                    outputs.push(Output::u64(rl, size_of::<MemoryBasicInformation>() as u64));
+                    outputs.push(Output::u64(rl, written));
                 }
                 NtReply::Out { status: NtStatus::SUCCESS, outputs }
             })
@@ -268,6 +273,82 @@ pub fn get_write_watch<H: Host>(
         outputs.push(Output::u64(GuestPtr::new(count), pages.len() as u64));
         outputs.push(Output::u32(GuestPtr::new(granularity), PAGE_SIZE as u32));
         Ok(nt_abi::complete(&NtReply::Out { status: NtStatus::SUCCESS, outputs }, mem).status)
+    };
+    run().unwrap_or_else(|s| s)
+}
+
+/// Does every page of `[addr, addr + len)` (len > 0) lie in committed
+/// memory whose protection passes `ok`?
+fn pages_pass<H: Host>(vm: &Vm<H>, addr: u64, len: u64, ok: fn(Protect) -> bool) -> bool {
+    let Some(end) = addr.checked_add(len) else { return false };
+    let mut at = addr;
+    while at < end {
+        match vm.query(at) {
+            Ok(info) => match info.state {
+                State::Committed(p) if ok(p) => at = info.base + info.region_size,
+                _ => return false,
+            },
+            Err(_) => return false,
+        }
+    }
+    true
+}
+
+/// The most bytes [`read_virtual_memory`] copies at once.
+const READ_CHUNK: u64 = 64 << 10;
+
+/// `NtReadVirtualMemory(ProcessHandle, BaseAddress, Buffer,
+/// NumberOfBytesToRead, NumberOfBytesRead)` (D988) of the current process,
+/// its handle already resolved (`process`). Native run 50495258775 on
+/// Windows 26100: a source or destination range with a page that is not
+/// committed and accessible (address 0 included) is `STATUS_PARTIAL_COPY`
+/// with nothing copied and 0 read; a length of 0 succeeds with 0 read; a
+/// NULL `NumberOfBytesRead` is allowed. A range that wraps or passes the
+/// highest user address is `STATUS_ACCESS_VIOLATION`, and the count is
+/// probed for writing first (both inferred, ReactOS's order). A page that
+/// faults during the copy (freed meanwhile) ends it with
+/// `STATUS_PARTIAL_COPY` and the bytes copied before it.
+pub fn read_virtual_memory<H: Host>(
+    vm: &Mutex<Vm<H>>,
+    mem: &dyn GuestMemory,
+    process: Result<(), NtStatus>,
+    (address, buffer, length, bytes_read): (u64, u64, u64, u64),
+) -> NtStatus {
+    let run = || -> Result<NtStatus, NtStatus> {
+        let beyond = |a: u64| a.checked_add(length).is_none_or(|e| e > HIGHEST_USER_ADDRESS + 1);
+        if beyond(address) || beyond(buffer) {
+            return Err(NtStatus::ACCESS_VIOLATION);
+        }
+        if bytes_read != 0 {
+            probe_write(mem, bytes_read, 8)?;
+        }
+        process?;
+        let mut done = 0u64;
+        let mut status = NtStatus::SUCCESS;
+        if length != 0 {
+            let ok = {
+                let vm = crate::dispatch::lock(vm);
+                pages_pass(&vm, address, length, Protect::readable)
+                    && pages_pass(&vm, buffer, length, Protect::writable)
+            };
+            if !ok {
+                status = NtStatus::PARTIAL_COPY;
+            }
+            let mut chunk = Vec::new();
+            while status == NtStatus::SUCCESS && done < length {
+                let n = (length - done).min(READ_CHUNK) as usize;
+                chunk.resize(n, 0);
+                if mem.read(address + done, &mut chunk).is_err() || mem.write(buffer + done, &chunk).is_err() {
+                    status = NtStatus::PARTIAL_COPY;
+                    break;
+                }
+                done += n as u64;
+            }
+        }
+        if bytes_read != 0 {
+            mem.write_u64(bytes_read, done)?;
+        }
+        Ok(status)
     };
     run().unwrap_or_else(|s| s)
 }
@@ -778,6 +859,44 @@ fn query<H: Host>(
         type_: kind,
         ..Default::default()
     })
+}
+
+/// `NtQueryVirtualMemory(MemoryRegionInformation)` (D997): the whole
+/// allocation holding `address`, as bytes, and how many were written. The
+/// 32 bytes of Learn's `WIN32_MEMORY_REGION_INFORMATION` are written for a
+/// buffer of 32 to 47 bytes, all 48 of `MEMORY_REGION_INFORMATION` for a
+/// larger one; less than 32 is `STATUS_INFO_LENGTH_MISMATCH`. An address in
+/// no allocation is `STATUS_INVALID_ADDRESS`. (Inferred, not observed.)
+fn region_information<H: Host>(vm: &Vm<H>, address: u64, buffer: u64, length: u64) -> Result<(Vec<u8>, u64), NtStatus> {
+    const SHORT: u64 = 32;
+    if length < SHORT {
+        return Err(NtStatus::INFO_LENGTH_MISMATCH);
+    }
+    if !buffer.is_multiple_of(8) {
+        return Err(NtStatus::DATATYPE_MISALIGNMENT);
+    }
+    if address >= GUEST_END {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    let r = vm.region_info(address).ok_or(NtStatus::INVALID_ADDRESS)?;
+    let region_type = match (r.kind, r.pagefile_view) {
+        (MemType::Private, _) => REGION_PRIVATE,
+        (MemType::Image, _) => REGION_MAPPED_IMAGE,
+        (MemType::Mapped, Some(true)) => REGION_MAPPED_PAGE_FILE,
+        (MemType::Mapped, _) => REGION_MAPPED_DATA_FILE,
+    };
+    let info = MemoryRegionInformation {
+        allocation_base: r.base,
+        allocation_protect: r.allocation_protect,
+        region_type,
+        region_size: r.size,
+        commit_size: r.committed,
+        ..Default::default()
+    };
+    let mut data = guest_mem::to_bytes(&info);
+    let written = if length < data.len() as u64 { SHORT } else { data.len() as u64 };
+    data.truncate(written as usize);
+    Ok((data, written))
 }
 
 #[cfg(test)]

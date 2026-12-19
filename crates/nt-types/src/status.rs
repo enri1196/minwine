@@ -38,6 +38,9 @@ impl NtStatus {
     pub const DATATYPE_MISALIGNMENT: Self = Self(0x8000_0002);
     pub const BUFFER_OVERFLOW: Self = Self(0x8000_0005);
     pub const NO_MORE_FILES: Self = Self(0x8000_0006);
+    /// Only part of a copy between processes' memory could be done
+    /// (`NtReadVirtualMemory`, native run 50495258775).
+    pub const PARTIAL_COPY: Self = Self(0x8000_000D);
     pub const NO_MORE_ENTRIES: Self = Self(0x8000_001A);
     pub const UNSUCCESSFUL: Self = Self(0xC000_0001);
     pub const NOT_IMPLEMENTED: Self = Self(0xC000_0002);

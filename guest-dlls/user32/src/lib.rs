@@ -765,6 +765,23 @@ pub extern "system" fn ShowWindow(hwnd: u64, command: i32) -> u32 {
     geometry::show_window(hwnd, command as u32, 0)
 }
 
+/// `BOOL CloseWindow(HWND hWnd)` (M11, D993): minimizes the window and does
+/// not destroy it (Learn), as ShowWindow's SW_MINIMIZE does. TRUE for a
+/// window; for a handle that is no window FALSE with
+/// ERROR_INVALID_WINDOW_HANDLE (inferred: no native run observes it).
+#[unsafe(no_mangle)]
+pub extern "system" fn CloseWindow(hwnd: u64) -> u32 {
+    if state::IsWindow(hwnd) == 0 {
+        ptr::set_last_error(ERROR_INVALID_WINDOW_HANDLE);
+        return 0;
+    }
+    ShowWindow(hwnd, SW_MINIMIZE);
+    1
+}
+
+const ERROR_INVALID_WINDOW_HANDLE: u32 = 1400;
+const SW_MINIMIZE: i32 = 6;
+
 #[unsafe(no_mangle)]
 pub extern "system" fn IsWindowUnicode(hwnd: u64) -> u32 {
     call_e(op::IS_UNICODE, &[hwnd]).0 as u32

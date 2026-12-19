@@ -244,6 +244,10 @@ a retired number stays as a `reserved (retired <name>)` row.
 | 188 | NtQueryDirectoryObject | Broker | 7 |
 | 189 | NtOpenSymbolicLinkObject | Broker | 3 |
 | 190 | NtQuerySymbolicLinkObject | Broker | 3 |
+| 191 | NtReadVirtualMemory | Local | 5 |
+| 192 | NtGetNextThread | Broker | 6 |
+| 193 | NtSetInformationProcess | Broker | 4 |
+| 194 | NtCreateUserProcess | Local | 11 |
 
 Number 162 (`MinwineSteam`, D787) is retired (D837): it is not in the
 table, decodes as unknown, and is never reused.
@@ -371,6 +375,40 @@ when none does. `NtQuerySymbolicLinkObject(Handle, LinkTarget,
 ReturnedLength)` needs `SYMBOLIC_LINK_QUERY` and writes the target and a
 NUL; `ReturnedLength` counts the NUL (40). ntdll also exports
 `_snwprintf_s`. The raw-syscall numbers (D953) change with this build.
+
+The packer's four calls (191 to 194, D988 to D991), as native run
+50495258775 shows them on Windows 26100:
+
+- `NtReadVirtualMemory(Process, BaseAddress, Buffer, NumberOfBytesToRead,
+  NumberOfBytesRead)` (191, `Local`) reads the current process only. It
+  copies the whole range, or nothing with `STATUS_PARTIAL_COPY`
+  (0x8000000D) and 0 read, when a source page is not readable committed
+  memory or a destination page is not writable.
+- `NtGetNextThread(Process, Thread, Access, HandleAttributes, Flags,
+  NewThread)` (192) walks the current process's live threads in creation
+  order, from the first for a NULL `Thread`. After the last, it returns
+  `STATUS_NO_MORE_ENTRIES` and writes no handle. Any `Flags` is
+  `STATUS_INVALID_PARAMETER`.
+- `NtSetInformationProcess(Process, Class, Information, Length)` (193)
+  serves `ProcessInstrumentationCallback` (40) for the current process:
+  - the information is the callback's address (8 bytes) or `{Version 0,
+    Reserved, Callback}` (16 bytes);
+  - the buffer must be 8-aligned (`STATUS_DATATYPE_MISALIGNMENT`);
+  - ntdll then returns every `Nt*` stub call and every raw `syscall`
+    through the callback, with RAX the status, RCX the callback and R10
+    the return address;
+  - other classes are `STATUS_NOT_IMPLEMENTED`, and a query of class 40
+    is `STATUS_INVALID_INFO_CLASS`.
+- `NtCreateUserProcess` (194, `Local`) takes the image from
+  `PS_ATTRIBUTE_IMAGE_NAME` (a `\??\` path) and normalized parameters, and
+  starts the child the way `MinwineCreateProcess` does. The image may be a
+  DLL: its entry runs as the initial thread's start, with the PEB as its
+  first argument. On success it writes both handles and `State` 6
+  (`PsCreateSuccess`) with the rest of the union zeroed, plus the client
+  id when that attribute asks for it. A child's bootstrap marks a DLL
+  image with `thread_flags` bit 1.
+
+The raw-syscall numbers (D953) change with this build.
 
 Thread tokens (D909). A thread of this process can hold an impersonation
 token of the process's own identity at a `SECURITY_IMPERSONATION_LEVEL`:
@@ -596,6 +634,9 @@ PEB and the TEB. The exe and the DLLs go at their preferred bases if those
 are free (D36). `NtQueryVirtualMemory` refuses addresses at or above the end
 of the guest range, which `SystemBasicInformation` reports as the highest
 user address (D42).
+It answers `MemoryBasicInformation` (class 0) and `MemoryRegionInformation`
+(class 3: the whole allocation, 32 or 48 bytes, D997); the other classes
+below 16 are `STATUS_NOT_IMPLEMENTED`.
 
 ## Process entry (M2 to M7)
 

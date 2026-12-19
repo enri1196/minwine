@@ -680,6 +680,147 @@ mod local_calls {
     }
 
     #[test]
+    fn read_virtual_memory_takes_the_guest_values_only() {
+        // D988: the runtime checks the range, the handle and the output.
+        let m = mem();
+        let c = RawCall::new(Sysno::NtReadVirtualMemory, &[u64::MAX, 0x1000, 0, 0xFFFF_FFFF_FFFF, 0xdead]);
+        assert_eq!(
+            local::decode(&c, &m),
+            Ok(LocalRequest::ReadVirtualMemory {
+                process: Handle::CURRENT_PROCESS,
+                address: 0x1000,
+                buffer: 0,
+                length: 0xFFFF_FFFF_FFFF,
+                bytes_read: 0xdead,
+            })
+        );
+    }
+
+    // NtCreateUserProcess (D991): the guest layout of the tests.
+    const CUP: u64 = 0x80_000; // PS_CREATE_INFO
+    const LIST: u64 = 0x80_100; // PS_ATTRIBUTE_LIST: TotalLength, then the attributes
+    const ATTRS: GuestPtr<nt_types::create_process::user::PsAttribute> = GuestPtr::new(LIST + 8);
+    const PARAMS: u64 = 0x90_000; // RTL_USER_PROCESS_PARAMETERS
+    const TEXT: u64 = 0xA0_000; // the strings
+
+    /// `RTL_USER_PROCESS_PARAMETERS.Flags` at `PARAMS`.
+    fn params_flags() -> GuestPtr<u32> {
+        use nt_types::abi::RtlUserProcessParameters;
+        field!(GuestPtr::<RtlUserProcessParameters>::new(PARAMS), RtlUserProcessParameters.flags)
+    }
+
+    /// Memory with a create info, an attribute list of the image name (and
+    /// a client id, `cid`), and normalized parameters.
+    fn cup_mem(image: &str, cid: bool) -> VecMemory {
+        use nt_types::abi::{RtlUserProcessParameters, UnicodeString};
+        use nt_types::create_process::user::{self, PsAttribute};
+        let m = mem();
+        m.map(CUP, 0x100).map(LIST, 0xF00).map(PARAMS, 0x1000).map(TEXT, 0x1000);
+        m.write_u64(CUP, user::CREATE_INFO_SIZE).unwrap();
+        let n = 1 + u64::from(cid);
+        m.write_u64(LIST, user::ATTRIBUTE_LIST_HEADER + n * user::ATTRIBUTE_SIZE).unwrap();
+        let image_units = wide(image);
+        let image_bytes: Vec<u8> = image_units.iter().flat_map(|u| u.to_le_bytes()).collect();
+        m.write(TEXT, &image_bytes).unwrap();
+        let attribute = |attribute, size, value| PsAttribute { attribute, size, value, return_length: 0 };
+        m.write_pod(ATTRS, &attribute(user::ATTRIBUTE_IMAGE_NAME, image_bytes.len() as u64, TEXT)).unwrap();
+        if cid {
+            m.write_pod(ATTRS.add(1), &attribute(user::ATTRIBUTE_CLIENT_ID, 16, OUT + 0x20)).unwrap();
+        }
+        let text = |off: u64, s: &str| {
+            let b: Vec<u8> = wide(s).iter().flat_map(|u| u.to_le_bytes()).collect();
+            m.write(TEXT + off, &b).unwrap();
+            UnicodeString { length: b.len() as u16, maximum_length: b.len() as u16, buffer: BuffPtr::new(TEXT + off) }
+        };
+        let mut p = RtlUserProcessParameters {
+            flags: RtlUserProcessParameters::FLAG_NORMALIZED,
+            command_line: text(0x200, "child.exe arg"),
+            standard_output: 0x44,
+            window_flags: 0x100,
+            ..Default::default()
+        };
+        p.current_directory.dos_path = text(0x400, r"C:\work\");
+        m.write_pod(GuestPtr::new(PARAMS), &p).unwrap();
+        m
+    }
+
+    /// `NtCreateUserProcess`'s arguments with the thread flags `tf`.
+    fn cup_call(info: u64, params: u64, pf: u32, tf: u32) -> RawCall {
+        RawCall::new(Sysno::NtCreateUserProcess, &[OUT, OUT + 8, 0, 0, 0, 0, pf as u64, tf as u64, params, info, LIST])
+    }
+
+    #[test]
+    fn create_user_process_decodes_into_a_launch() {
+        use nt_types::create_process as cp;
+        let m = cup_mem(r"\??\C:\work\child.exe", true);
+        let Ok(LocalRequest::CreateUserProcess(r)) = local::decode(&cup_call(CUP, PARAMS, 0, 1), &m) else {
+            panic!("decodes")
+        };
+        assert_eq!(r.request.image, wide(r"C:\work\child.exe"), "the DOS path after the prefix");
+        assert_eq!(r.request.command_line, wide("child.exe arg"));
+        assert_eq!(r.request.current_directory, wide(r"C:\work\"));
+        assert_eq!(r.request.environment, [0, 0], "no block: an empty one");
+        assert_eq!(r.request.creation_flags, cp::CREATE_UNICODE_ENVIRONMENT | cp::CREATE_SUSPENDED);
+        assert_eq!(r.request.startup_flags, 0x100);
+        assert_eq!(r.request.std_handles, [Handle(0), Handle(0x44), Handle(0)]);
+        assert_eq!(r.request.flags, 0);
+        assert_eq!((r.process_out.addr(), r.thread_out.addr(), r.create_info), (OUT, OUT + 8, CUP));
+        assert_eq!(r.client_id, Some(OUT + 0x20));
+        // PROCESS_CREATE_FLAGS_INHERIT_HANDLES.
+        let Ok(LocalRequest::CreateUserProcess(r)) = local::decode(&cup_call(CUP, PARAMS, 4, 0), &m) else {
+            panic!("decodes")
+        };
+        assert_eq!(r.request.flags, cp::FLAG_INHERIT_HANDLES);
+        assert_eq!(r.request.creation_flags, cp::CREATE_UNICODE_ENVIRONMENT);
+    }
+
+    #[test]
+    fn create_user_process_refuses_as_windows_does() {
+        use nt_types::create_process::user::{self, PsAttribute};
+        let m = cup_mem(r"\??\C:\work\child.exe", false);
+        let d = |c: RawCall, m: &VecMemory| local::decode(&c, m).map(|_| ());
+        // cup.null_info, cup.info_size (run 50495258775).
+        assert_eq!(d(cup_call(0, PARAMS, 0, 0), &m), Err(NtStatus::ACCESS_VIOLATION));
+        m.write_u64(CUP, user::CREATE_INFO_SIZE - 8).unwrap();
+        assert_eq!(d(cup_call(CUP, PARAMS, 0, 0), &m), Err(NtStatus::INVALID_PARAMETER));
+        m.write_u64(CUP, user::CREATE_INFO_SIZE).unwrap();
+        // cup.denormalized: the flag cleared.
+        m.write_pod(params_flags(), &0).unwrap();
+        assert_eq!(d(cup_call(CUP, PARAMS, 0, 0), &m), Err(NtStatus::INVALID_PARAMETER));
+        m.write_pod(params_flags(), &1).unwrap();
+        assert_eq!(d(cup_call(CUP, 0, 0, 0), &m), Err(NtStatus::INVALID_PARAMETER), "no parameters");
+        // Flags: undefined bits, then defined ones minwine does not do.
+        assert_eq!(d(cup_call(CUP, PARAMS, 0x8000_0000, 0), &m), Err(NtStatus::INVALID_PARAMETER));
+        assert_eq!(d(cup_call(CUP, PARAMS, 0, 0x80), &m), Err(NtStatus::INVALID_PARAMETER));
+        assert_eq!(d(cup_call(CUP, PARAMS, 0x200, 0), &m), Err(NtStatus::NOT_SUPPORTED));
+        assert_eq!(d(cup_call(CUP, PARAMS, 0, 2), &m), Err(NtStatus::NOT_SUPPORTED));
+        // NULL and misaligned outputs.
+        let mut c = cup_call(CUP, PARAMS, 0, 0);
+        c.args[0] = 0;
+        assert_eq!(d(c, &m), Err(NtStatus::ACCESS_VIOLATION));
+        c.args[0] = OUT + 4;
+        assert_eq!(d(c, &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
+        // cup.no_image_attr: an empty attribute list.
+        m.write_u64(LIST, user::ATTRIBUTE_LIST_HEADER).unwrap();
+        assert_eq!(d(cup_call(CUP, PARAMS, 0, 0), &m), Err(NtStatus::INVALID_PARAMETER));
+        // An attribute minwine does not know; a list past the limit.
+        m.write_u64(LIST, user::ATTRIBUTE_LIST_HEADER + user::ATTRIBUTE_SIZE).unwrap();
+        m.write_pod(field!(ATTRS, PsAttribute.attribute), &0x2_0016).unwrap();
+        assert_eq!(d(cup_call(CUP, PARAMS, 0, 0), &m), Err(NtStatus::NOT_SUPPORTED));
+        m.write_u64(LIST, u64::MAX).unwrap();
+        assert_eq!(d(cup_call(CUP, PARAMS, 0, 0), &m), Err(NtStatus::INVALID_PARAMETER));
+        // A Win32 path and an empty NT path.
+        let m = cup_mem(r"C:\work\child.exe", false);
+        assert_eq!(d(cup_call(CUP, PARAMS, 0, 0), &m), Err(NtStatus::NOT_SUPPORTED));
+        let m = cup_mem(r"\??\", false);
+        assert_eq!(d(cup_call(CUP, PARAMS, 0, 0), &m), Err(NtStatus::OBJECT_NAME_INVALID));
+        // Wrong argument count.
+        let mut c = cup_call(CUP, PARAMS, 0, 0);
+        c.argc = 10;
+        assert_eq!(d(c, &m), Err(NtStatus::INVALID_PARAMETER));
+    }
+
+    #[test]
     fn vulkan_call_copies_its_block_in() {
         // D754: the command is checked, the block read once, the result
         // slot probed for alignment only.
@@ -1337,6 +1478,17 @@ mod create_process {
         assert_eq!(d(open(0, OA, OUT + 0x40)).err(), Some(NtStatus::ACCESS_VIOLATION));
         assert_eq!(d(open(OUT + 2, OA, OUT + 0x40)).err(), Some(NtStatus::DATATYPE_MISALIGNMENT));
         assert_eq!(d(open(OUT, 0, OUT + 0x40)).err(), Some(NtStatus::INVALID_PARAMETER));
+        // D992: an open by id reads no Length; a named one still checks it.
+        let zeroed = OUT + 0x80;
+        assert!(matches!(
+            d(open(OUT, zeroed, OUT + 0x40)),
+            Ok(NtRequest::OpenProcess { client_id: Some((0x88, 0)), .. })
+        ));
+        let thread = RawCall::new(Sysno::NtOpenThread, &[OUT, 0x40, zeroed, OUT + 0x40]);
+        assert!(matches!(d(thread), Ok(NtRequest::OpenThread { client_id: Some((0x88, 0)), .. })));
+        m.write_pod(GuestPtr::new(zeroed + 0x10), &(OUT + 0x40)).unwrap();
+        assert_eq!(d(open(OUT, zeroed, OUT + 0x40)).err(), Some(NtStatus::INVALID_PARAMETER));
+        assert_eq!(d(open(OUT, 0xdead_0000, OUT + 0x40)).err(), Some(NtStatus::ACCESS_VIOLATION));
         assert_eq!(d(open(OUT, OA, 0xdead_0000)).err(), Some(NtStatus::ACCESS_VIOLATION));
         assert_eq!(d(open(OUT, OA, u64::MAX - 3)).err(), Some(NtStatus::ACCESS_VIOLATION));
         let next = |out| RawCall::new(Sysno::NtGetNextProcess, &[0, 0x1000, 2, 1, out]);

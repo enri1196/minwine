@@ -49,6 +49,7 @@ pub mod except;
 pub mod fls;
 pub mod functable;
 pub mod heap;
+pub mod icb;
 pub mod image;
 pub mod math;
 pub mod message;

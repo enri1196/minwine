@@ -627,6 +627,17 @@ impl NtLayer {
         self.children.iter().filter_map(Weak::upgrade).collect()
     }
 
+    /// The process of a runtime call on process memory (`NtReadVirtualMemory`,
+    /// D988): this process, by its pseudo handle or a handle with `needed`
+    /// access. A thread handle is `STATUS_OBJECT_TYPE_MISMATCH`; another
+    /// process's memory is `STATUS_NOT_SUPPORTED`.
+    pub fn own_process(&self, h: Handle, needed: u32) -> Result<(), NtStatus> {
+        match process_of(self, h, needed)? {
+            Proc::Current => Ok(()),
+            Proc::Child(_) => Err(NtStatus::NOT_SUPPORTED),
+        }
+    }
+
     /// The process's creation time (an NT system time), for `ProcessTimes`;
     /// the runtime records it at start.
     pub fn set_create_time(&mut self, t: u64) {

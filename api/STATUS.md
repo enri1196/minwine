@@ -11,10 +11,10 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | api-ms-win-core-* | 1671 | 542 | 77 | 376 | 2 | 674 | 0 | 32.4% |
 | api-ms-win-crt-* | 2383 | 917 | 418 | 930 | 2 | 116 | 0 | 38.5% |
 | kernel32.dll | 1709 | 558 | 89 | 296 | 2 | 764 | 0 | 32.7% |
-| ntdll.dll | 2523 | 453 | 28 | 262 | 0 | 1780 | 0 | 18.0% |
+| ntdll.dll | 2523 | 453 | 28 | 270 | 2 | 1770 | 0 | 18.0% |
 | ucrtbase.dll | 2391 | 921 | 418 | 930 | 2 | 120 | 0 | 38.5% |
 | vcruntime140.dll | 71 | 23 | 6 | 6 | 0 | 36 | 0 | 32.4% |
-| **total** | 10748 | 3414 | 1036 | 2800 | 8 | 3490 | 0 | 31.8% |
+| **total** | 10748 | 3414 | 1036 | 2808 | 10 | 3480 | 0 | 31.8% |
 
 ### Core tier by target milestone
 
@@ -31,8 +31,8 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M8 | 1678 | 397 | 253 | 1026 | 2 | 0 |
 | M9 | 867 | 309 | 1 | 557 | 0 | 0 |
 | M10 | 117 | 21 | 1 | 95 | 0 | 0 |
-| M11 | 2911 | 1397 | 575 | 917 | 2 | 20 |
-| later | 2674 | 28 | 18 | 76 | 0 | 2552 |
+| M11 | 2921 | 1397 | 575 | 925 | 4 | 20 |
+| later | 2664 | 28 | 18 | 76 | 0 | 2542 |
 | wontfix | 932 | 2 | 8 | 4 | 0 | 918 |
 
 ## Later tier
@@ -100,7 +100,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | shlwapi.dll | 457 | 40 | 0 | 16 | 0 | 401 | 0 | 8.8% |
 | tbs.dll | 22 | 1 | 0 | 4 | 0 | 17 | 0 | 4.5% |
 | uiautomationcore.dll | 99 | 1 | 0 | 3 | 1 | 94 | 0 | 1.0% |
-| user32.dll | 981 | 115 | 85 | 251 | 1 | 529 | 0 | 11.7% |
+| user32.dll | 981 | 115 | 85 | 252 | 1 | 528 | 0 | 11.7% |
 | userenv.dll | 75 | 0 | 0 | 1 | 0 | 74 | 0 | 0.0% |
 | usp10.dll | 44 | 0 | 0 | 7 | 0 | 37 | 0 | 0.0% |
 | uxtheme.dll | 81 | 14 | 0 | 2 | 0 | 65 | 0 | 17.3% |
@@ -122,7 +122,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | xinput1_3.dll | 7 | 0 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 14515 | 564 | 144 | 1356 | 19 | 12432 | 559 | 3.9% |
+| **total** | 14515 | 564 | 144 | 1357 | 19 | 12431 | 559 | 3.9% |
 
 ### Later tier by target milestone
 
@@ -131,8 +131,8 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
 | M9 | 1337 | 322 | 110 | 905 | 0 | 0 |
 | M10 | 104 | 36 | 1 | 52 | 15 | 0 |
-| M11 | 305 | 62 | 3 | 231 | 4 | 5 |
-| later | 12039 | 30 | 23 | 124 | 0 | 11862 |
+| M11 | 306 | 62 | 3 | 232 | 4 | 5 |
+| later | 12038 | 30 | 23 | 124 | 0 | 11861 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
 | unplanned | 559 | 0 | 0 | 0 | 0 | 559 |
 
@@ -142,7 +142,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 
 ## NT syscalls (gateway table)
 
-158 of 489 NT syscalls of the target build (10.0.26100) have a number in `nt-types` (506 known across all x64 builds).
+162 of 489 NT syscalls of the target build (10.0.26100) have a number in `nt-types` (506 known across all x64 builds).
 
 | nr | syscall | class | argc |
 |---:|---|---|---:|
@@ -332,3 +332,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | 188 | NtQueryDirectoryObject | Broker | 7 |
 | 189 | NtOpenSymbolicLinkObject | Broker | 3 |
 | 190 | NtQuerySymbolicLinkObject | Broker | 3 |
+| 191 | NtReadVirtualMemory | Local | 5 |
+| 192 | NtGetNextThread | Broker | 6 |
+| 193 | NtSetInformationProcess | Broker | 4 |
+| 194 | NtCreateUserProcess | Local | 11 |

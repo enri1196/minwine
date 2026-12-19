@@ -609,6 +609,25 @@ pub enum NtRequest {
         flags: u32,
         handle_out: GuestPtr<Handle>,
     },
+    /// `NtGetNextThread(ProcessHandle, ThreadHandle, DesiredAccess,
+    /// HandleAttributes, Flags, NewThreadHandle)` (D989).
+    GetNextThread {
+        process: Handle,
+        thread: Handle,
+        access: u32,
+        attributes: u32,
+        flags: u32,
+        handle_out: GuestPtr<Handle>,
+    },
+    /// `NtSetInformationProcess(ProcessHandle, ProcessInformationClass,
+    /// ProcessInformation, ProcessInformationLength)` (D990): the
+    /// information copied in for the classes minwine serves
+    /// (`ProcessInstrumentationCallback`), empty for the others.
+    SetInformationProcess {
+        process: Handle,
+        class: u32,
+        data: Vec<u8>,
+    },
     /// A registry call (M9 Task 19, D305 to D308).
     Key(registry::KeyRequest),
     // M9 Task 15: anonymous pipes (D282).
@@ -1026,6 +1045,22 @@ pub fn read_object_attributes(mem: &dyn GuestMemory, addr: u64) -> Result<Object
     Ok(ObjectAttributes { root: Handle(oa.root_directory), name, attributes: oa.attributes })
 }
 
+/// The `OBJECT_ATTRIBUTES` of `NtOpenProcess` and `NtOpenThread` (D992).
+/// Without an `ObjectName` the open goes by client id, and only
+/// `ObjectName` and `Attributes` are read: `Length` is not checked there,
+/// so a zeroed structure serves (God of War Ragnarök's PS PC SDK packer
+/// opens its creator so). With a name the structure is checked as
+/// [`read_object_attributes`] checks it.
+fn read_open_by_id_attributes(mem: &dyn GuestMemory, addr: u64) -> Result<ObjectAttributes, NtStatus> {
+    if addr != 0 {
+        let oa = mem.read_pod(GuestPtr::<abi::ObjectAttributes>::new(addr))?;
+        if oa.object_name == 0 {
+            return Ok(ObjectAttributes { root: Handle(oa.root_directory), name: None, attributes: oa.attributes });
+        }
+    }
+    read_object_attributes(mem, addr)
+}
+
 /// Copy a `CLIENT_ID` in: the process and thread ids, `None` for a NULL
 /// pointer.
 fn read_client_id(mem: &dyn GuestMemory, addr: u64) -> Result<Option<(u64, u64)>, NtStatus> {
@@ -1087,6 +1122,15 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
             buffer: GuestPtr::new(a[2]),
             length: a[3] as u32,
             return_length: opt_out_ptr(a[4], 4)?,
+        }),
+        Sysno::NtSetInformationProcess => decode_set_information_process(a, mem),
+        Sysno::NtGetNextThread => Ok(NtRequest::GetNextThread {
+            process: Handle(a[0]),
+            thread: Handle(a[1]),
+            access: a[2] as u32,
+            attributes: a[3] as u32,
+            flags: a[4] as u32,
+            handle_out: out_ptr(a[5], 8)?,
         }),
         Sysno::NtOpenProcessToken => Ok(NtRequest::OpenProcessToken {
             process: Handle(a[0]),
@@ -1689,14 +1733,14 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
         Sysno::NtOpenThread => {
             // (ThreadHandle, DesiredAccess, ObjectAttributes, ClientId)
             let handle_out = out_ptr(a[0], 8)?;
-            let object = read_object_attributes(mem, a[2])?;
+            let object = read_open_by_id_attributes(mem, a[2])?;
             let client_id = read_client_id(mem, a[3])?;
             Ok(NtRequest::OpenThread { handle_out, access: a[1] as u32, object, client_id })
         }
         Sysno::NtOpenProcess => {
             // (ProcessHandle, DesiredAccess, ObjectAttributes, ClientId)
             let handle_out = out_ptr(a[0], 8)?;
-            let object = read_object_attributes(mem, a[2])?;
+            let object = read_open_by_id_attributes(mem, a[2])?;
             let client_id = read_client_id(mem, a[3])?;
             Ok(NtRequest::OpenProcess { handle_out, access: a[1] as u32, object, client_id })
         }
@@ -2306,6 +2350,29 @@ fn decode_set_information_file(a: &[u64], mem: &dyn GuestMemory, limits: &Limits
     }
     let data = mem.read_vec(buffer, length)?;
     Ok(NtRequest::SetInformationFile { file, io_status, data, class: a[4] as u32 })
+}
+
+/// `NtSetInformationProcess` (D990). `ProcessInstrumentationCallback`'s
+/// buffer is probed as Windows 26100 answered in native run 50495258775:
+/// alignment to 8 first (`STATUS_DATATYPE_MISALIGNMENT`, a 4-byte buffer
+/// gave it), then the length (8 or 16, else `STATUS_INFO_LENGTH_MISMATCH`,
+/// inferred), then the copy (`STATUS_ACCESS_VIOLATION` for NULL,
+/// observed); the handle is the layer's, after that. Other classes copy
+/// nothing: the layer refuses them.
+fn decode_set_information_process(a: &[u64], mem: &dyn GuestMemory) -> Result<NtRequest, NtStatus> {
+    let (process, class, buffer, length) = (Handle(a[0]), a[1] as u32, a[2], a[3] as u32 as usize);
+    let data = if class == nt_types::memory::PROCESS_INSTRUMENTATION_CALLBACK {
+        if !buffer.is_multiple_of(8) {
+            return Err(NtStatus::DATATYPE_MISALIGNMENT);
+        }
+        if length != 8 && length != 16 {
+            return Err(NtStatus::INFO_LENGTH_MISMATCH);
+        }
+        mem.read_vec(buffer, length)?
+    } else {
+        Vec::new()
+    };
+    Ok(NtRequest::SetInformationProcess { process, class, data })
 }
 
 /// Copy a reply back to the guest and produce the status it receives.

@@ -485,6 +485,8 @@ struct Startup {
     /// An application child's `RuntimeData`, its creator's
     /// `STARTUPINFO.lpReserved2` bytes (D674 item 7).
     runtime_data: Option<Vec<u8>>,
+    /// The main image may be a DLL: an `NtCreateUserProcess` child (D991).
+    dll_main_image: bool,
 }
 
 /// Run one process with direct in-process NT dispatch (D93). This is not a
@@ -515,6 +517,7 @@ pub fn run(cfg: RunConfig, extensions: extension::Provider<'_>) -> Result<u32, R
         resume: None,
         console_flags: 0,
         runtime_data: None,
+        dll_main_image: false,
     };
     let mem = direct_memory()?;
     let gw = Arc::new(InProcessGateway::new(nt_layer, mem, Limits::default()));
@@ -603,7 +606,8 @@ pub fn run_child(
         });
     }
     rt.start_family_timers().map_err(|s| refuse(&sock, "the timers' io_uring reactor".into(), s))?;
-    let suspended = boot.thread_flags & 1 != 0;
+    let suspended = boot.thread_flags & children::THREAD_SUSPENDED != 0;
+    let dll_main_image = boot.thread_flags & children::THREAD_DLL_IMAGE != 0;
     children::ack(sock.as_fd(), 0).map_err(host_err("acknowledging the bootstrap"))?;
     let startup = Startup {
         identity,
@@ -616,6 +620,7 @@ pub fn run_child(
         resume: suspended.then(|| Arc::new(sock)),
         console_flags: boot.console_flags,
         runtime_data: boot.runtime_data.clone(),
+        dll_main_image,
     };
     run_prepared(rt, startup)
 }
@@ -717,6 +722,9 @@ fn main_thread(rt: &Arc<Runtime<LinuxHost>>, startup: &Startup) -> Result<Ended,
     let exe = rt
         .read_image(&format!(r"\??\{image_path}"))
         .map_err(|status| RunError::Status { what: format!("reading {image_path}"), status })?;
+    if startup.dll_main_image {
+        rt.with_modules(|m, _| m.allow_dll_main_image());
+    }
     let (image, base) = rt.load_process_modules(image_path, &exe)?;
     // The app identity, before any window (D375).
     let _ = rt.app.set(identity::of(rt.app_declared.get().map(String::as_str), file_name, &exe));

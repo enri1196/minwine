@@ -30,6 +30,20 @@ unsafe extern "system" {
     fn minwine_tls_callback_done();
     fn minwine_consolidate(target: *const Context, record: u64, callback: u64) -> u64;
     fn minwine_call_user_apc(routine: u64, argument1: u64, argument2: u64, argument3: u64);
+    fn minwine_instrumentation_return(status: u32, callback: u64) -> u32;
+}
+
+/// Return `status` from a system call through the process's
+/// instrumentation callback (icb.rs, D990): the callback runs with R10 the
+/// address it goes on at, and gives back the status it found in RAX.
+pub fn instrumentation_return(status: u32, callback: u64) -> u32 {
+    // SAFETY: `minwine_instrumentation_return` jumps to `callback` with EAX
+    // the status, RSP at its own return address and R10 the `ret` the
+    // callback jumps back to; a callback that keeps RSP and RAX, as Windows
+    // requires of one, returns the status here. The callback is guest code
+    // the program installed with `NtSetInformationProcess`, run under the
+    // guest-pointer contract.
+    unsafe { minwine_instrumentation_return(status, callback) }
 }
 
 /// Call a user APC's `ApcRoutine(ApcArgument1, ApcArgument2, ApcArgument3)`

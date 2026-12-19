@@ -1,0 +1,12 @@
+# M11, D993, self-checking (tests/guest-progs/m11_closewindow.c):
+# CloseWindow minimizes a window and keeps it, sending no WM_CLOSE or
+# WM_DESTROY, and returns TRUE, again on a minimized window (Learn's
+# contract); NULL and a destroyed window are FALSE with
+# ERROR_INVALID_WINDOW_HANDLE (inferred: no native run observes it). God of
+# War Ragnarok's PS PC SDK packer resolves CloseWindow. Needs a Wayland
+# display. No native run, so no goldens.
+exe = m11_closewindow.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = nested-wayland physical-desktop

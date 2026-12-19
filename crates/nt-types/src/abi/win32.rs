@@ -531,6 +531,26 @@ crate::abi_struct! {
 }
 
 crate::abi_struct! {
+    #[layout(size = 48, no_padding, plain)]
+    /// `MEMORY_REGION_INFORMATION` (`NtQueryVirtualMemory` class 3, D997):
+    /// the first 32 bytes are Learn's `WIN32_MEMORY_REGION_INFORMATION`;
+    /// `PartitionId` and `NodePreference` follow (phnt, inferred). Runtime
+    /// `local.rs` writes it.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MemoryRegionInformation {
+        pub allocation_base: u64 = 0,
+        pub allocation_protect: u32 = 8,
+        /// The `REGION_*` bits (`nt_types::memory`).
+        pub region_type: u32 = 12,
+        pub region_size: u64 = 16,
+        pub commit_size: u64 = 24,
+        pub partition_id: u64 = 32,
+        pub node_preference: u64 = 40,
+    }
+}
+
+crate::abi_struct! {
     #[layout(size = 56, no_padding, plain)]
     /// `MEMORYSTATUS` (`winbase.h`, x64: the `SIZE_T` fields are 8 bytes).
     /// Today: kernelbase `memory.rs` `GlobalMemoryStatus`, which wrote

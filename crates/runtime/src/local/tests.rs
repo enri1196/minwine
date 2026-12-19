@@ -269,6 +269,67 @@ fn query_outside_the_guest_range() {
     assert_eq!(t.query(u64::MAX), NtStatus::INVALID_PARAMETER);
 }
 
+/// `MemoryRegionInformation` (class 3, D997): the whole allocation, its type
+/// bits and its committed bytes; 32 or 48 bytes written.
+#[test]
+fn region_information_describes_the_whole_allocation() {
+    use crate::testing::MockSource;
+    let mut t = T::new();
+    let q = |addr, len| RawCall::new(Sysno::NtQueryVirtualMemory, &[u64::MAX, addr, 3, MBI, len, RETURN_LENGTH.addr()]);
+    let read = |t: &T| t.m.read_pod(GuestPtr::<MemoryRegionInformation>::new(MBI)).unwrap();
+    let returned = |t: &T| t.m.read_pod(RETURN_LENGTH).unwrap();
+    // Private: 0x4000 reserved, one page committed in the middle.
+    assert_eq!(t.alloc(0, 0x4000, MEM_RESERVE, PAGE_READWRITE), NtStatus::SUCCESS);
+    let (base, _) = t.out();
+    assert_eq!(t.alloc(base + 0x2000, 0x1000, MEM_COMMIT, PAGE_READONLY), NtStatus::SUCCESS);
+    t.m.write(MBI, &[0xAA; 0x40]).unwrap();
+    assert_eq!(t.call(q(base + 0x3123, 0x30)), NtStatus::SUCCESS);
+    assert_eq!(
+        read(&t),
+        MemoryRegionInformation {
+            allocation_base: base,
+            allocation_protect: PAGE_READWRITE,
+            region_type: REGION_PRIVATE,
+            region_size: 0x4000,
+            commit_size: 0x1000,
+            ..Default::default()
+        }
+    );
+    assert_eq!(returned(&t), 0x30);
+    // A 32-byte buffer gets the Win32 part only.
+    t.m.write(MBI, &[0xAA; 0x40]).unwrap();
+    assert_eq!(t.call(q(base, 0x2F)), NtStatus::SUCCESS);
+    assert_eq!(returned(&t), 0x20);
+    assert_eq!(t.m.read_vec(MBI + 0x20, 0x10).unwrap(), [0xAA; 0x10], "nothing past 32 bytes");
+    assert_eq!(t.call(q(base, 0x1F)), NtStatus::INFO_LENGTH_MISMATCH);
+    // An image, a file view and a pagefile view.
+    let image = t.vm.reserve(Some(0x1_4000_0000), 0x3000, MemType::Image, Protect::ReadOnly).unwrap();
+    t.vm.commit(image, 0x3000, Protect::ReadOnly).unwrap();
+    assert_eq!(t.call(q(image + 0x1000, 0x30)), NtStatus::SUCCESS);
+    let r = read(&t);
+    assert_eq!(
+        (r.allocation_base, r.allocation_protect, r.region_type, r.region_size, r.commit_size),
+        (image, PAGE_EXECUTE_WRITECOPY, REGION_MAPPED_IMAGE, 0x3000, 0x3000)
+    );
+    let file = MockSource { tag: 1, held: None };
+    let (view, _) = t.vm.map_view(None, 0x2000, Protect::ReadOnly, file, 0, true).unwrap();
+    assert_eq!(t.call(q(view, 0x30)), NtStatus::SUCCESS);
+    assert_eq!((read(&t).allocation_base, read(&t).region_type), (view, REGION_MAPPED_DATA_FILE));
+    let memfd = std::sync::Arc::new(sys::mm::Backing::anonymous(0x2000).unwrap());
+    let pagefile = MockSource { tag: 2, held: Some(memfd) };
+    let (view, _) = t.vm.map_view(None, 0x2000, Protect::ReadWrite, pagefile, 0, true).unwrap();
+    assert_eq!(t.call(q(view + 0x1000, 0x30)), NtStatus::SUCCESS);
+    assert_eq!((read(&t).region_type, read(&t).region_size), (REGION_MAPPED_PAGE_FILE, 0x2000));
+    // Free memory, below and above the guest range, a misaligned or
+    // unmapped buffer.
+    assert_eq!(t.call(q(0x5000_0000, 0x30)), NtStatus::INVALID_ADDRESS);
+    assert_eq!(t.call(q(0x1000, 0x30)), NtStatus::INVALID_ADDRESS);
+    assert_eq!(t.call(q(GUEST_END, 0x30)), NtStatus::INVALID_PARAMETER);
+    let at = |buf| RawCall::new(Sysno::NtQueryVirtualMemory, &[u64::MAX, base, 3, buf, 0x30, 0]);
+    assert_eq!(t.call(at(MBI + 4)), NtStatus::DATATYPE_MISALIGNMENT);
+    assert_eq!(t.call(at(0x7000_0000)), NtStatus::ACCESS_VIOLATION);
+}
+
 #[test]
 fn malicious_arguments() {
     let mut t = T::new();
@@ -851,4 +912,107 @@ fn allocate_ex_placeholders() {
     assert_eq!(t.alloc_ex(0, 0x1_0000, ph | MEM_COMMIT, PAGE_NOACCESS, &[]), NtStatus::INVALID_PARAMETER);
     let replace = MEM_RESERVE | MEM_REPLACE_PLACEHOLDER;
     assert_eq!(t.alloc_ex(0x100_0000, 0x1_0000, replace, PAGE_READWRITE, &[]), NtStatus::NOT_SUPPORTED);
+}
+
+/// `NtReadVirtualMemory` of the current process (D988), as native run
+/// 50495258775 shows it: the regions in the VA manager and, at the same
+/// addresses, in mock guest memory.
+struct R {
+    vm: Mutex<Vm<MockHost>>,
+    m: VecMemory,
+    src: u64,
+    dst: u64,
+}
+
+/// `*NumberOfBytesRead`.
+const READ: u64 = ARGS;
+
+impl R {
+    fn new() -> R {
+        let vm = Vm::new(MockHost::default(), GUEST_START, GUEST_END);
+        let mut r = R { vm: Mutex::new(vm), m: VecMemory::new(), src: 0, dst: 0 };
+        r.src = r.region(0x2000, Protect::ReadOnly, true);
+        r.dst = r.region(0x2000, Protect::ReadWrite, true);
+        r.m.map(ARGS, 0x100);
+        let data: Vec<u8> = (0..0x2000u32).map(|i| i as u8).collect();
+        r.m.write(r.src, &data).unwrap();
+        r
+    }
+
+    /// A region, committed or reserved, mapped in mock memory too.
+    fn region(&self, size: u64, p: Protect, commit: bool) -> u64 {
+        let mut vm = self.vm.lock().unwrap();
+        let at = if commit {
+            vm.reserve_committed(None, size, MemType::Private, p)
+        } else {
+            vm.reserve(None, size, MemType::Private, p)
+        }
+        .unwrap();
+        self.m.map(at, size as usize);
+        at
+    }
+
+    /// The call through the decoder, `*NumberOfBytesRead` marked first:
+    /// the status and what it was left holding.
+    fn read(&self, process: Result<(), NtStatus>, address: u64, buffer: u64, length: u64, out: u64) -> (NtStatus, u64) {
+        self.m.write_u64(READ, UNTOUCHED).unwrap();
+        let c = RawCall::new(Sysno::NtReadVirtualMemory, &[u64::MAX, address, buffer, length, out]);
+        let s = match nt_abi::local::decode(&c, &self.m) {
+            Ok(LocalRequest::ReadVirtualMemory { address, buffer, length, bytes_read, .. }) => {
+                read_virtual_memory(&self.vm, &self.m, process, (address, buffer, length, bytes_read))
+            }
+            other => panic!("{other:?}"),
+        };
+        (s, self.m.read_u64(READ).unwrap())
+    }
+
+    fn dst_untouched(&self) -> bool {
+        self.m.read_vec(self.dst, 0x2000).unwrap().iter().all(|&b| b == 0)
+    }
+}
+
+#[test]
+fn read_virtual_memory_copies_whole_ranges_only() {
+    let r = R::new();
+    // rvm.image: all of it, the count written.
+    assert_eq!(r.read(Ok(()), r.src, r.dst, 0x1000, READ), (NtStatus::SUCCESS, 0x1000));
+    assert_eq!(r.m.read_vec(r.dst, 0x1000).unwrap(), r.m.read_vec(r.src, 0x1000).unwrap());
+    // rvm.null_read_count, rvm.length0.
+    assert_eq!(r.read(Ok(()), r.src + 1, r.dst, 0x10, 0).0, NtStatus::SUCCESS);
+    assert_eq!(r.m.read_vec(r.dst, 1).unwrap(), [1]);
+    assert_eq!(r.read(Ok(()), 0, 0, 0, READ), (NtStatus::SUCCESS, 0));
+    // Nothing copied, 0 read, STATUS_PARTIAL_COPY: a reserved source
+    // (rvm.into_reserved, rvm.reserved), one running past its region
+    // (rvm.straddle), address 0 (rvm.address0), a read-only destination
+    // (rvm.bad_destination).
+    let r = R::new();
+    let reserved = r.region(0x1000, Protect::ReadWrite, false);
+    for (what, src, dst) in [
+        ("reserved", reserved, r.dst),
+        ("into reserved", r.src, reserved),
+        ("straddle", r.src + 0x1000, r.dst),
+        ("address 0", 0, r.dst),
+        ("read-only destination", r.dst, r.src),
+    ] {
+        assert_eq!(r.read(Ok(()), src, dst, 0x2000, READ), (NtStatus::PARTIAL_COPY, 0), "{what}");
+    }
+    assert!(r.dst_untouched());
+    // Ranges past the user space, before the handle (inferred, ReactOS).
+    let bad = Err(NtStatus::INVALID_HANDLE);
+    assert_eq!(r.read(bad, 0xFFFF_8000_0000_0000, r.dst, 8, READ), (NtStatus::ACCESS_VIOLATION, UNTOUCHED));
+    assert_eq!(r.read(bad, r.src, u64::MAX - 4, 8, READ), (NtStatus::ACCESS_VIOLATION, UNTOUCHED));
+    assert_eq!(r.read(bad, r.src, r.dst, u64::MAX, READ), (NtStatus::ACCESS_VIOLATION, UNTOUCHED));
+    // An unwritable count, then the handle's status.
+    assert_eq!(r.read(bad, r.src, r.dst, 8, 0xdead_0000).0, NtStatus::ACCESS_VIOLATION);
+    assert_eq!(
+        r.read(Err(NtStatus::OBJECT_TYPE_MISMATCH), r.src, r.dst, 8, READ),
+        (NtStatus::OBJECT_TYPE_MISMATCH, UNTOUCHED)
+    );
+    // A page the VA manager has but guest memory faults on: stops there.
+    let gone = {
+        let mut vm = r.vm.lock().unwrap();
+        vm.reserve_committed(None, 0x1000, MemType::Private, Protect::ReadWrite).unwrap()
+    };
+    assert_eq!(r.read(Ok(()), gone, r.dst, 0x1000, READ), (NtStatus::PARTIAL_COPY, 0));
+    assert!(r.dst_untouched());
 }

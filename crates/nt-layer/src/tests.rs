@@ -864,6 +864,7 @@ mod m11_hid;
 mod m11_keyed;
 mod m11_knowndlls;
 mod m11_msi;
+mod m11_pspc_ntcalls;
 mod m11_reparse;
 mod m11_sysinfo;
 mod m11_tpm;

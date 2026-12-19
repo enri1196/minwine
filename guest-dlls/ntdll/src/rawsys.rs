@@ -133,6 +133,7 @@ minwine_raw_syscall_frame:
     mov rcx, [rbp + 8]
     mov r11, [rbp + 24]
     mov r8, [rbp + 32]
+    mov qword ptr gs:[{resume}], 0
     mov rsp, rbp
     pop rbp
     mov rsp, r8
@@ -166,6 +167,15 @@ minwine_raw_syscall_frame:
     mov r11, [rbp + 24]
     btr r11, 16
     mov r8, [rbp + 32]
+    // The raw call is over (icb.rs). With an instrumentation callback
+    // (D990), the return goes through it: RCX the callback, R10 the address
+    // after the `syscall`, which the callback jumps to.
+    mov qword ptr gs:[{resume}], 0
+    mov r10, qword ptr [rip + {icb}]
+    test r10, r10
+    jz 9f
+    xchg rcx, r10
+9:
     bt r11, 8
     jc 8f
     push r11
@@ -175,6 +185,7 @@ minwine_raw_syscall_frame:
     mov rsp, r8
     jmp rcx
 8:
+    mov [rbp + 8], rcx
     // Issued with the trap flag (D982): the SIGSYS handler masked it for
     // this code, as the CPU's flag mask does for the kernel. The `syscall`
     // steps as one instruction, so the step is reported at the address
@@ -225,6 +236,7 @@ minwine_raw_syscall_callback:
     unknown = sym raw_syscall_unknown,
     callback_handler = sym raw_syscall_callback_handler,
     callback_end = sym raw_syscall_callback_end,
+    icb = sym crate::icb::CALLBACK,
 );
 
 /// The most `Zw*` exports numbered (Windows 11 has about 500).

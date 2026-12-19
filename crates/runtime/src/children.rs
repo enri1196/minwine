@@ -240,6 +240,12 @@ pub struct Prefix {
     pub work: Option<Vec<u8>>,
 }
 
+/// [`Bootstrap::thread_flags`]: the initial thread starts suspended
+/// (D278), and the main image may be a DLL, as `NtCreateUserProcess` allows
+/// (D991).
+pub const THREAD_SUSPENDED: u32 = 1;
+pub const THREAD_DLL_IMAGE: u32 = 2;
+
 /// Everything a child starts from (D271).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Bootstrap {
@@ -248,7 +254,8 @@ pub struct Bootstrap {
     pub parent_process_id: u32,
     pub member: u32,
     pub creation_flags: u32,
-    /// Bit 0: the initial thread starts suspended.
+    /// [`THREAD_SUSPENDED`]: the initial thread starts suspended;
+    /// [`THREAD_DLL_IMAGE`]: the image may be a DLL (D991).
     pub thread_flags: u32,
     /// The child's initial `ConsoleFlags`, as its creator computed them
     /// (D654 item 2, D662 item 1: bit 0 only).
@@ -919,7 +926,7 @@ pub fn decode(bytes: &[u8], fd_count: u32) -> R<Bootstrap> {
                 if !id_ok(b.process_id) || !id_ok(b.thread_id) || b.process_id == b.thread_id {
                     return Err(bad("invalid process or thread id"));
                 }
-                if b.thread_flags & !1 != 0 {
+                if b.thread_flags & !(THREAD_SUSPENDED | THREAD_DLL_IMAGE) != 0 {
                     return Err(bad("unknown thread flags"));
                 }
                 if b.console_flags & !nt_types::abi::RtlUserProcessParameters::CONSOLE_IGNORE_CTRL_C != 0 {

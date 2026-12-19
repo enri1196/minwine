@@ -1,0 +1,16 @@
+# M11, D988 to D991, self-checking (tests/guest-progs/m11_pspc_ntcalls.c):
+# runs m11_pspc_ntcalls_probe.exe and compares its output line by line with
+# native run 50495258775 of m11_pspc_ntcalls_probe on Windows 26100
+# (docs/m11-evidence/pspc-ntcalls/run-50495258775/): NtCreateUserProcess on
+# a DLL (System32 version.dll and m11_mapdll_lib.dll) and on an exe, and its
+# bad arguments (D991); ProcessInstrumentationCallback set, run, cleared and
+# refused (D990); NtGetNextThread's walk and refusals (D989);
+# NtReadVirtualMemory's whole-range copies and STATUS_PARTIAL_COPY (D988).
+# The version.dll child's lifetime is checked by rule (D991). No golden:
+# Wine is not the reference here.
+exe = m11_pspc_ntcalls.exe
+files = m11_pspc_ntcalls_probe.exe m11_mapdll_lib.dll
+since = M11
+oracle = no
+timeout-seconds = 120
+profiles = no-display

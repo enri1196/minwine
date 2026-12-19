@@ -800,6 +800,53 @@ pub(crate) fn open(
     Ok(NtReply::Handle { status: NtStatus::SUCCESS, handle, handle_out, extra: Vec::new() })
 }
 
+/// `NtGetNextThread` (D989): the live threads of the current process in
+/// creation order (thread ids rise with creation), from the first or from
+/// the one after `thread`. As Windows 26100 answered in native run
+/// 50495258775: any `Flags` is `STATUS_INVALID_PARAMETER` (1 too: no
+/// backward walk), a thread handle as the process is
+/// `STATUS_OBJECT_TYPE_MISMATCH`, `-2` as the start thread is the caller,
+/// and the walk's end, or an access that maps to nothing, is
+/// `STATUS_NO_MORE_ENTRIES`. A child's threads are not walked
+/// (`STATUS_NOT_SUPPORTED`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn get_next(
+    b: &mut NtLayer,
+    ctx: &CallCtx,
+    process: Handle,
+    thread: Handle,
+    access: u32,
+    attributes: u32,
+    flags: u32,
+    handle_out: guest_mem::GuestPtr<Handle>,
+) -> Result<NtReply, NtStatus> {
+    if flags != 0 || attributes & !OBJ_VALID_ATTRIBUTES != 0 {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    match crate::process::process_of(b, process, nt_types::sync::process::QUERY_INFORMATION)? {
+        crate::process::Proc::Current => {}
+        crate::process::Proc::Child(_) => return Err(NtStatus::NOT_SUPPORTED),
+    }
+    let after = if thread == Handle::NULL { None } else { Some(thread_of(b, ctx, thread, 0)?.tid) };
+    let access = th::with_implied(th::MAPPING.map(access));
+    if access == 0 {
+        return Err(NtStatus::NO_MORE_ENTRIES);
+    }
+    let next = match after {
+        None => b.threads.live.values().next(),
+        Some(tid) => b.threads.live.range(tid + 1..).map(|(_, t)| t).next(),
+    };
+    let Some(t) = next.cloned() else { return Err(NtStatus::NO_MORE_ENTRIES) };
+    let entry = Entry {
+        object: Object::Thread(t),
+        access: Access(access),
+        inherit: attributes & OBJ_INHERIT != 0,
+        protect: false,
+    };
+    let handle = b.handles.insert_entry(entry)?;
+    Ok(NtReply::Handle { status: NtStatus::SUCCESS, handle, handle_out, extra: Vec::new() })
+}
+
 /// The dynamic priority a base-priority increment gives.
 fn priority_of(increment: i32) -> i32 {
     match increment {

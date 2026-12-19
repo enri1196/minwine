@@ -333,6 +333,35 @@ pub enum LocalRequest {
         base: u64,
         size: u64,
     },
+    /// `NtReadVirtualMemory(ProcessHandle, BaseAddress, Buffer,
+    /// NumberOfBytesToRead, NumberOfBytesRead)` (D988). Guest values only:
+    /// the runtime checks them against the address space in Windows' order.
+    ReadVirtualMemory {
+        process: Handle,
+        address: u64,
+        buffer: u64,
+        length: u64,
+        bytes_read: u64,
+    },
+    /// `NtCreateUserProcess` (D991), decoded.
+    CreateUserProcess(CreateUserProcess),
+}
+
+/// `NtCreateUserProcess(ProcessHandle, ThreadHandle, ProcessDesiredAccess,
+/// ThreadDesiredAccess, ProcessObjectAttributes, ThreadObjectAttributes,
+/// ProcessFlags, ThreadFlags, ProcessParameters, CreateInfo,
+/// AttributeList)` (D991): the launch it asks for, as `MinwineCreateProcess`'s
+/// (its `block` is unused), and where its outputs go.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CreateUserProcess {
+    pub request: CreateProcess,
+    pub process_out: GuestPtr<u64>,
+    pub thread_out: GuestPtr<u64>,
+    /// The `PS_CREATE_INFO`, its size checked.
+    pub create_info: u64,
+    /// The address of `PS_ATTRIBUTE_CLIENT_ID`'s `CLIENT_ID`, when asked
+    /// for.
+    pub client_id: Option<u64>,
 }
 
 /// `MinwineCreateProcess`'s request block (D278,
@@ -437,6 +466,193 @@ fn decode_create_process(mem: &dyn GuestMemory, block: u64) -> Result<CreateProc
         pseudoconsole: (flags & cp::FLAG_PSEUDOCONSOLE != 0).then_some(r.pseudoconsole),
         runtime_data,
     })
+}
+
+/// The most `PS_ATTRIBUTE`s read from one list.
+const MAX_PS_ATTRIBUTES: u64 = 64;
+
+/// An environment block at `addr`: `size` bytes when the parameters give
+/// its size, else read up to its double NUL; cut after that double NUL,
+/// which it must have.
+fn read_environment(mem: &dyn GuestMemory, addr: u64, size: u64) -> Result<Vec<u16>, NtStatus> {
+    use nt_types::create_process::MAX_ENVIRONMENT;
+    if addr == 0 {
+        // No block: an empty one.
+        return Ok(vec![0, 0]);
+    }
+    let max = u64::from(MAX_ENVIRONMENT) * 2;
+    let mut units: Vec<u16> = Vec::new();
+    let end = |u: &[u16]| u.windows(2).position(|w| w == [0, 0]).map(|i| i + 2);
+    if size != 0 {
+        let n = size.min(max) as usize & !1;
+        let bytes = mem.read_vec(addr, n)?;
+        units = bytes.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).collect();
+    } else {
+        // Page by page, nothing past the double NUL's page touched.
+        let mut at = addr;
+        while (units.len() as u64) * 2 < max {
+            let chunk = (0x1000 - at % 0x1000).max(2) & !1;
+            let bytes = mem.read_vec(at, chunk as usize)?;
+            units.extend(bytes.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)));
+            at += chunk;
+            if end(&units).is_some() {
+                break;
+            }
+        }
+    }
+    let n = end(&units).ok_or(NtStatus::INVALID_PARAMETER)?;
+    units.truncate(n);
+    Ok(units)
+}
+
+/// The UTF-16 units of a `UNICODE_STRING` read from the guest, at most
+/// `max`.
+fn unicode_units(mem: &dyn GuestMemory, s: nt_types::abi::UnicodeString, max: u32) -> Result<Vec<u16>, NtStatus> {
+    read_units(mem, s.buffer.addr(), u32::from(s.length / 2), max)
+}
+
+/// `NtCreateUserProcess` (D991), in the order native run 50495258775 shows
+/// on Windows 26100: the `PS_CREATE_INFO` (NULL is an access violation, a
+/// size other than its own `STATUS_INVALID_PARAMETER`), then the attribute
+/// list (no image name: `STATUS_INVALID_PARAMETER`), then the parameters
+/// (not normalized: `STATUS_INVALID_PARAMETER`). The image name is an NT
+/// path; only a `\??\` DOS path is served. The parameters give the command
+/// line, the current directory, the environment, the standard handles and
+/// `STARTUPINFO`'s flags, and the runtime data, as `CreateProcess`'s
+/// request does; their console marker gives the console flags.
+pub fn decode_create_user_process(mem: &dyn GuestMemory, a: &[u64]) -> Result<CreateUserProcess, NtStatus> {
+    use nt_types::abi::RtlUserProcessParameters;
+    use nt_types::create_process::{self as cp, user};
+    let process_out = out_ptr::<u64>(a[0], 8)?;
+    let thread_out = out_ptr::<u64>(a[1], 8)?;
+    let (process_flags, thread_flags) = (a[6] as u32, a[7] as u32);
+    let create_info = a[9];
+    if create_info == 0 {
+        return Err(NtStatus::ACCESS_VIOLATION);
+    }
+    if mem.read_u64(create_info)? != user::CREATE_INFO_SIZE {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    // The attribute list: TotalLength, then whole PS_ATTRIBUTEs.
+    let list = a[10];
+    let total = if list == 0 { 0 } else { mem.read_u64(list)? };
+    let count = total.saturating_sub(user::ATTRIBUTE_LIST_HEADER) / user::ATTRIBUTE_SIZE;
+    if count > MAX_PS_ATTRIBUTES {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    let (mut image, mut client_id, mut handle_list) = (None, None, None);
+    let entries = GuestPtr::<user::PsAttribute>::new(list.wrapping_add(user::ATTRIBUTE_LIST_HEADER));
+    for i in 0..count as usize {
+        let user::PsAttribute { attribute, size, value, .. } = mem.read_pod(entries.add(i))?;
+        match attribute {
+            user::ATTRIBUTE_IMAGE_NAME => {
+                let len = u32::try_from(size / 2).map_err(|_| NtStatus::INVALID_PARAMETER)?;
+                image = Some(read_units(mem, value, len, cp::MAX_STRING)?);
+            }
+            user::ATTRIBUTE_CLIENT_ID => {
+                if size < 16 {
+                    return Err(NtStatus::INVALID_PARAMETER);
+                }
+                client_id = Some(out_ptr::<u64>(value, 8)?.addr());
+            }
+            user::ATTRIBUTE_HANDLE_LIST => {
+                let n = size / 8;
+                if n > u64::from(cp::MAX_HANDLES) {
+                    return Err(NtStatus::INVALID_PARAMETER);
+                }
+                let bytes = if n == 0 { Vec::new() } else { mem.read_vec(value, n as usize * 8)? };
+                handle_list = Some(bytes.as_chunks::<8>().0.iter().map(|&c| Handle(u64::from_le_bytes(c))).collect());
+            }
+            // The creator as the parent is what every launch does.
+            user::ATTRIBUTE_PARENT_PROCESS if value == Handle::CURRENT_PROCESS.0 => {}
+            // No effect here: a priority class, an error mode.
+            user::ATTRIBUTE_PRIORITY_CLASS | user::ATTRIBUTE_ERROR_MODE => {}
+            _ => return Err(NtStatus::NOT_SUPPORTED),
+        }
+    }
+    let image = image.ok_or(NtStatus::INVALID_PARAMETER)?;
+    // `\??\C:\...`: the DOS path after the prefix.
+    let prefix: Vec<u16> = r"\??\".encode_utf16().collect();
+    let Some(dos) = image.strip_prefix(prefix.as_slice()) else { return Err(NtStatus::NOT_SUPPORTED) };
+    if dos.is_empty() {
+        return Err(NtStatus::OBJECT_NAME_INVALID);
+    }
+    // The parameters, copied in once.
+    if a[8] == 0 {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    let p: RtlUserProcessParameters = mem.read_pod(GuestPtr::new(a[8]))?;
+    if p.flags & RtlUserProcessParameters::FLAG_NORMALIZED == 0 {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    // The flags (phnt's names; D991's table).
+    if process_flags & !user::PROCESS_DEFINED != 0 || thread_flags & !user::THREAD_DEFINED != 0 {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    if process_flags & !user::PROCESS_ACCEPTED != 0 || thread_flags & !user::THREAD_ACCEPTED != 0 {
+        return Err(NtStatus::NOT_SUPPORTED);
+    }
+    let inherit_attr = |oa: u64| -> Result<bool, NtStatus> {
+        if oa == 0 {
+            return Ok(false);
+        }
+        let o = crate::read_object_attributes(mem, oa)?;
+        if o.name.is_some() {
+            return Err(NtStatus::OBJECT_NAME_INVALID);
+        }
+        Ok(o.attributes & nt_types::file::OBJ_INHERIT != 0)
+    };
+    let mut flags = 0;
+    if inherit_attr(a[4])? {
+        flags |= cp::FLAG_INHERIT_PROCESS_HANDLE;
+    }
+    if inherit_attr(a[5])? {
+        flags |= cp::FLAG_INHERIT_THREAD_HANDLE;
+    }
+    if process_flags & user::PROCESS_INHERIT_HANDLES != 0 {
+        flags |= cp::FLAG_INHERIT_HANDLES;
+    }
+    if handle_list.is_some() {
+        flags |= cp::FLAG_HANDLE_LIST;
+    }
+    let mut creation_flags = cp::CREATE_UNICODE_ENVIRONMENT;
+    if thread_flags & user::THREAD_SUSPENDED != 0 {
+        creation_flags |= cp::CREATE_SUSPENDED;
+    }
+    creation_flags |= match p.console_handle {
+        user::CONSOLE_DETACHED => cp::DETACHED_PROCESS,
+        user::CONSOLE_NEW => cp::CREATE_NEW_CONSOLE,
+        user::CONSOLE_NO_WINDOW => cp::CREATE_NO_WINDOW,
+        _ => 0,
+    };
+    let command_line = unicode_units(mem, p.command_line, cp::MAX_STRING)?;
+    let current_directory = unicode_units(mem, p.current_directory.dos_path, cp::MAX_STRING)?;
+    if current_directory.is_empty() {
+        return Err(NtStatus::INVALID_PARAMETER);
+    }
+    let environment = read_environment(mem, p.environment, p.environment_size)?;
+    let runtime_data = match p.runtime_data.length {
+        0 => None,
+        n => {
+            flags |= cp::FLAG_RUNTIME_DATA;
+            Some(mem.read_vec(p.runtime_data.buffer.addr(), usize::from(n))?)
+        }
+    };
+    let request = CreateProcess {
+        block: GuestPtr::null(),
+        image: dos.to_vec(),
+        command_line,
+        environment,
+        current_directory,
+        creation_flags,
+        startup_flags: p.window_flags,
+        flags,
+        handle_list,
+        std_handles: [Handle(p.standard_input), Handle(p.standard_output), Handle(p.standard_error)],
+        pseudoconsole: None,
+        runtime_data,
+    };
+    Ok(CreateUserProcess { request, process_out, thread_out, create_info, client_id })
 }
 
 /// `NtMapViewOfSection`, decoded.
@@ -972,6 +1188,16 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory) -> Result<LocalRequest, NtS
             granularity: a[6],
         }),
         Sysno::NtResetWriteWatch => Ok(LocalRequest::ResetWriteWatch { process: Handle(a[0]), base: a[1], size: a[2] }),
+        // D988: nothing is read here; the checks are the runtime's
+        // (`runtime::local::read_virtual_memory`).
+        Sysno::NtReadVirtualMemory => Ok(LocalRequest::ReadVirtualMemory {
+            process: Handle(a[0]),
+            address: a[1],
+            buffer: a[2],
+            length: a[3],
+            bytes_read: a[4],
+        }),
+        Sysno::NtCreateUserProcess => decode_create_user_process(mem, a).map(LocalRequest::CreateUserProcess),
         // D754: an unknown command is refused before anything is read; the
         // block is copied in once, here. D827's FAST_DEVICES query takes the
         // same shape.

@@ -184,6 +184,13 @@ impl<H: Host> Runtime<H> {
     /// `MinwineCreateProcess` (D278), on the calling thread, outside every
     /// lock but for the short NT-layer sections.
     pub(crate) fn launch(&self, req: &CreateProcess) -> Result<Created, NtStatus> {
+        self.launch_image(req, false)
+    }
+
+    /// [`Runtime::launch`]; with `dll_image`, the image may be a DLL, as
+    /// `NtCreateUserProcess` allows (D991): the child runs its entry as the
+    /// process's start.
+    pub(crate) fn launch_image(&self, req: &CreateProcess, dll_image: bool) -> Result<Created, NtStatus> {
         let gateway = self.in_process.clone().ok_or(NtStatus::NOT_SUPPORTED)?;
         let launch = self.launch.get().cloned().ok_or(NtStatus::NOT_SUPPORTED)?;
         check_flags(req.creation_flags)?;
@@ -206,7 +213,8 @@ impl<H: Host> Runtime<H> {
             return Err(NtStatus::INVALID_IMAGE_NOT_MZ);
         }
         let pe = pe::parse(&bytes).map_err(|_| NtStatus::INVALID_IMAGE_FORMAT)?;
-        if pe.is_dll {
+        let is_dll = pe.is_dll;
+        if is_dll && !dll_image {
             return Err(NtStatus::INVALID_IMAGE_FORMAT);
         }
         // A manifest Windows would refuse fails the creation here, in the
@@ -284,7 +292,8 @@ impl<H: Host> Runtime<H> {
             parent_process_id: parent_pid,
             member: export.member,
             creation_flags: req.creation_flags,
-            thread_flags: suspended as u32,
+            thread_flags: if suspended { children::THREAD_SUSPENDED } else { 0 }
+                | if is_dll { children::THREAD_DLL_IMAGE } else { 0 },
             console_flags: initial_console_flags(
                 req.creation_flags,
                 creator_ignores,

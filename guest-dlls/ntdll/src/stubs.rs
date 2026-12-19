@@ -15,7 +15,8 @@ use nt_types::{NtStatus, RawCall, Sysno};
 use crate::ptr::{GuestPtr, call_user_apc, read_u32};
 
 fn call(nr: Sysno, args: &[u64]) -> u32 {
-    gate_call(&RawCall::new(nr, args)).to_raw()
+    // Through the instrumentation callback, when one is set (D990).
+    crate::icb::after_call(nr, gate_call(&RawCall::new(nr, args)).to_raw())
 }
 
 // `minwine_call_user_apc(ApcRoutine, ApcArgument1, ApcArgument2,
@@ -127,6 +128,31 @@ pub(crate) fn context_thread(nr: Sysno, thread: u64, context: u64) -> u32 {
 /// prints as `minwine[guest]: ...` (D66).
 pub(crate) fn minwine_log(msg: &[u8]) {
     call(Sysno::MinwineLog, &[msg.as_ptr() as u64, msg.len() as u64]);
+}
+
+/// `NTSTATUS NtRaiseHardError(NTSTATUS ErrorStatus, ULONG NumberOfParameters,
+/// ULONG UnicodeStringParameterMask, PULONG_PTR Parameters, ULONG
+/// ValidResponseOptions, PULONG Response)` (D998): minwine has no hard-error
+/// handler, the process that shows these errors on Windows, so the call
+/// fails visibly. It logs the error status and returns
+/// `STATUS_NOT_IMPLEMENTED`, and `Response` is not written. The export exists
+/// because God of War Ragnarok's PS PC SDK packer looks it up among ntdll's
+/// exports and reads its code.
+#[unsafe(no_mangle)]
+pub extern "system" fn NtRaiseHardError(
+    status: u32,
+    _count: u32,
+    _mask: u32,
+    _params: u64,
+    _options: u32,
+    _response: u64,
+) -> u32 {
+    let mut line = *b"NtRaiseHardError(0x00000000): no hard-error handler (D998); STATUS_NOT_IMPLEMENTED";
+    for (i, d) in line[19..27].iter_mut().enumerate() {
+        *d = b"0123456789ABCDEF"[(status >> (28 - 4 * i) & 0xF) as usize];
+    }
+    minwine_log(&line);
+    NtStatus::NOT_IMPLEMENTED.to_raw()
 }
 
 /// `NTSTATUS NtTerminateProcess(HANDLE ProcessHandle, NTSTATUS ExitStatus)`.
@@ -1388,6 +1414,84 @@ pub extern "system" fn NtOpenProcess(handle: u64, access: u32, oa: u64, client_i
 #[unsafe(no_mangle)]
 pub extern "system" fn NtGetNextProcess(process: u64, access: u32, attributes: u32, flags: u32, out: u64) -> u32 {
     call(Sysno::NtGetNextProcess, &[process, access as u64, attributes as u64, flags as u64, out])
+}
+
+/// `NTSTATUS NtGetNextThread(HANDLE ProcessHandle, HANDLE ThreadHandle,
+/// ACCESS_MASK DesiredAccess, ULONG HandleAttributes, ULONG Flags, PHANDLE
+/// NewThreadHandle)` (D989)
+#[unsafe(no_mangle)]
+pub extern "system" fn NtGetNextThread(
+    process: u64,
+    thread: u64,
+    access: u32,
+    attributes: u32,
+    flags: u32,
+    out: u64,
+) -> u32 {
+    call(Sysno::NtGetNextThread, &[process, thread, access as u64, attributes as u64, flags as u64, out])
+}
+
+/// `NTSTATUS NtSetInformationProcess(HANDLE ProcessHandle, PROCESSINFOCLASS
+/// ProcessInformationClass, PVOID ProcessInformation, ULONG
+/// ProcessInformationLength)` (D990): `ProcessInstrumentationCallback`
+/// only. The NT layer checks the call; the callback, once accepted, is
+/// installed here (icb.rs): the address alone, or the third member of the
+/// 16-byte form.
+#[unsafe(no_mangle)]
+pub extern "system" fn NtSetInformationProcess(process: u64, class: u32, info: u64, length: u32) -> u32 {
+    let s = call(Sysno::NtSetInformationProcess, &[process, class as u64, info, length as u64]);
+    if s == 0 && class == nt_types::memory::PROCESS_INSTRUMENTATION_CALLBACK {
+        let at = if length == 16 { info + 8 } else { info };
+        crate::icb::set(GuestPtr::<u64>::new(at).read());
+    }
+    s
+}
+
+/// `NTSTATUS NtReadVirtualMemory(HANDLE ProcessHandle, PVOID BaseAddress,
+/// PVOID Buffer, SIZE_T NumberOfBytesToRead, PSIZE_T NumberOfBytesRead)`
+/// (D988)
+#[unsafe(no_mangle)]
+pub extern "system" fn NtReadVirtualMemory(process: u64, base: u64, buffer: u64, size: u64, read: u64) -> u32 {
+    call(Sysno::NtReadVirtualMemory, &[process, base, buffer, size, read])
+}
+
+/// `NTSTATUS NtCreateUserProcess(PHANDLE ProcessHandle, PHANDLE
+/// ThreadHandle, ACCESS_MASK ProcessDesiredAccess, ACCESS_MASK
+/// ThreadDesiredAccess, POBJECT_ATTRIBUTES ProcessObjectAttributes,
+/// POBJECT_ATTRIBUTES ThreadObjectAttributes, ULONG ProcessFlags, ULONG
+/// ThreadFlags, PRTL_USER_PROCESS_PARAMETERS ProcessParameters,
+/// PPS_CREATE_INFO CreateInfo, PPS_ATTRIBUTE_LIST AttributeList)` (D991)
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn NtCreateUserProcess(
+    process: u64,
+    thread: u64,
+    process_access: u32,
+    thread_access: u32,
+    process_oa: u64,
+    thread_oa: u64,
+    process_flags: u32,
+    thread_flags: u32,
+    parameters: u64,
+    create_info: u64,
+    attributes: u64,
+) -> u32 {
+    call(
+        Sysno::NtCreateUserProcess,
+        &[
+            process,
+            thread,
+            process_access as u64,
+            thread_access as u64,
+            process_oa,
+            thread_oa,
+            process_flags as u64,
+            thread_flags as u64,
+            parameters,
+            create_info,
+            attributes,
+        ],
+    )
 }
 
 /// `NTSTATUS NtQueryInformationThread(HANDLE ThreadHandle, THREADINFOCLASS

@@ -38,6 +38,7 @@ ChildWindowFromPointEx
 ClientToScreen
 ClipCursor
 CloseClipboard
+CloseWindow
 CloseTouchInputHandle
 CopyAcceleratorTableA
 CopyAcceleratorTableW

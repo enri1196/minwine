@@ -12,6 +12,7 @@ CallWindowProcW
 ChangeDisplaySettingsExW
 ChangeDisplaySettingsW
 ClientToScreen
+CloseWindow
 CloseClipboard
 CreatePopupMenu
 CreateWindowExA

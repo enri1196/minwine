@@ -1501,6 +1501,23 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   copy of the environment, with the calling process's values for a NULL
   `DllPath`, `CurrentDirectory` or `Environment`. The defaults and the
   layout are inferred, not observed. Self-checking case `m11_procparams`.
+- The PS PC SDK packer's four NT calls (M11, D988 to D991), as native run
+  50495258775 (Windows 26100) shows them:
+  - `NtReadVirtualMemory` of the current process: the whole range, or
+    nothing with `STATUS_PARTIAL_COPY`;
+  - `NtGetNextThread`: the current process's live threads in creation
+    order, then `STATUS_NO_MORE_ENTRIES`;
+  - `NtSetInformationProcess` with `ProcessInstrumentationCallback`: the
+    callback then runs at every return from an ntdll `Nt*` stub and from a
+    raw `syscall`. Exception dispatch, context restores, APC delivery and
+    a new thread's start do not go through it yet. Other classes are not
+    implemented;
+  - `NtCreateUserProcess`: a child started as `CreateProcess` starts one,
+    with a DLL allowed as the image. The DLL's entry is the initial
+    thread's start. Unlike Windows, a `version.dll` child does not outlive
+    its thread.
+
+  Self-checking case `m11_pspc_ntcalls`.
 - Signed messages and WinTrust's provider data (M11, D954), for God of War
   Ragnarök's checks of the PS PC SDK runtime's signature:
   - `CryptVerifyMessageSignature` checks the signer's signature with its
