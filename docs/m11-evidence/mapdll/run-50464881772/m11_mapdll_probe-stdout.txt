@@ -1,0 +1,44 @@
+loaded.load_library: yes
+loaded.export_found: yes
+loaded.lookup_function_entry: found, the view
+loaded.pc_to_file_header: the view
+loaded.loaded_module: yes
+loaded.handler_ran: yes
+loaded.exit: 0x00000000
+map.plain.file_opened: yes
+map.plain.create_section: 0x00000000
+map.plain.map_view: 0x00000000
+map.plain.export_found: yes
+map.plain.lookup_function_entry: null
+map.plain.pc_to_file_header: null
+map.plain.loaded_module: no
+map.plain.unhandled: 0xC0000005
+map.plain.exit: 0xE0000001
+map.preloader.file_opened: yes
+map.preloader.create_section: 0x00000000
+map.preloader.map_view: 0x40000036
+map.preloader.export_found: yes
+map.preloader.lookup_function_entry: null
+map.preloader.pc_to_file_header: null
+map.preloader.loaded_module: no
+map.preloader.unhandled: 0xC0000005
+map.preloader.exit: 0xE0000001
+map.preloader.tls.file_opened: yes
+map.preloader.tls.create_section: 0x00000000
+map.preloader.tls.map_view: 0x40000036
+map.preloader.tls.export_found: yes
+map.preloader.tls.lookup_function_entry: found, the view
+map.preloader.tls.pc_to_file_header: the view
+map.preloader.tls.loaded_module: no
+map.preloader.tls.handler_ran: yes
+map.preloader.tls.exit: 0x00000000
+map.preloader.nobase.file_opened: yes
+map.preloader.nobase.create_section: 0x00000000
+map.preloader.nobase.map_view: 0x00000000
+map.preloader.nobase.export_found: yes
+map.preloader.nobase.lookup_function_entry: null
+map.preloader.nobase.pc_to_file_header: null
+map.preloader.nobase.loaded_module: no
+map.preloader.nobase.unhandled: 0xC0000005
+map.preloader.nobase.exit: 0xE0000001
+done
