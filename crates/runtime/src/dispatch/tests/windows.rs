@@ -620,7 +620,7 @@ fn geometry_answers_write_their_slots_and_nothing_else() {
 
 /// Expedition 33 multi-monitor regression: moving a borderless per-monitor
 /// window from a 125% secondary monitor into fullscreen on a 100% primary
-/// monitor updates `monitor` and `monitor_dpi`, sends `Video::Fullscreen`
+/// monitor updates `monitor`, queues `WM_DPICHANGED`, sends `Video::Fullscreen`
 /// without a stale `Video::Resize(2048, 1152)`, drops stale `FROM_COMPOSITOR`
 /// moves while fullscreen, and keeps the monitor rect on `DPI_CHANGE`.
 #[test]
@@ -699,7 +699,9 @@ fn fullscreen_monitor_change_updates_dpi_and_drops_stale_compositor_move() {
         let w = ui.windows.get(h).unwrap();
         assert!(w.geo.fullscreen);
         assert_eq!(w.geo.monitor, primary);
-        assert_eq!(w.geo.monitor_dpi, 96);
+        // A per-monitor window keeps its DPI until its WM_DPICHANGED (D340).
+        assert_eq!(w.geo.monitor_dpi, 120);
+        assert_eq!(w.geo.dpi_queued, 96);
         assert_eq!(w.geo.asked, (2560, 1440));
     }
     let cmds = trace.lock().unwrap().clone();
@@ -716,15 +718,15 @@ fn fullscreen_monitor_change_updates_dpi_and_drops_stale_compositor_move() {
         (0, 0)
     );
 
-    // DPI_CHANGE on a fullscreen window suggests the monitor's full rect, not a
-    // scaled-down rect that would knock it out of fullscreen.
-    {
-        let mut ui = lock(&t.rt.windows);
-        let w = ui.windows.get_mut(h).unwrap();
-        w.geo.monitor_dpi = 120;
-    }
+    // The queued DPI_CHANGE on a fullscreen window suggests the monitor's
+    // full rect, not a scaled-down rect that would knock it out of fullscreen.
     assert_eq!(win(&t, op::DPI_CHANGE, &[h, rect, rec]), (1, 0));
     assert_eq!(t.mem.read_vec(rect, 16).unwrap(), R::new(0, 0, 2560, 1440).to_bytes());
+    {
+        let ui = lock(&t.rt.windows);
+        let w = ui.windows.get(h).unwrap();
+        assert_eq!((w.geo.monitor_dpi, w.geo.dpi_queued), (96, 0));
+    }
 
     client.stop();
     join.join().unwrap();

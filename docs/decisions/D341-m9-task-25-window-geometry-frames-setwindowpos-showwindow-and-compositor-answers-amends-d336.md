@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-16
 - **Milestone:** M9
-- **Amended by:** D366, D379
+- **Amended by:** D366, D379, D994
 - **Superseded by:** —
 
 **Context.** D336 made the client the whole SDL window and left

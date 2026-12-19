@@ -1915,10 +1915,11 @@ impl<H: Host> Runtime<H> {
             let borderless = w.style & (WS_CAPTION | WS_THICKFRAME) == 0;
             let fs = w.parent == 0 && w.visible && covered.is_some() && borderless && w.geo.state == ShowState::Normal;
             let fs_monitor = if fs { covered.unwrap_or(0) } else { 0 };
-            // Keep monitor and monitor_dpi in step when the program places a
-            // top-level window on another monitor (or enters fullscreen on
-            // one) so logical_request below uses the destination monitor's
-            // scale rather than a stale scale from another output.
+            // The program placed a top-level window on another monitor (or
+            // made it fullscreen on one): the record follows it there, as
+            // MonitorFromWindow does on Windows (D994). A per-monitor window
+            // keeps its old DPI until its WM_DPICHANGED, queued here as for a
+            // drag (D340); any other window takes the monitor's DPI now.
             if w.parent == 0 && w.geo.state != ShowState::Minimized && (fs || !p.from_compositor) {
                 let target_mon = if fs {
                     Some(fs_monitor)
@@ -1927,18 +1928,19 @@ impl<H: Host> Runtime<H> {
                 } else {
                     None
                 };
-                if let Some(mon) = target_mon
-                    && mon != 0
-                    && mon != w.geo.monitor
+                if let Some(mon) = target_mon.filter(|&m| m != 0)
+                    && let Some(m) = display.topology.get(mon)
                 {
                     w.geo.monitor = mon;
-                    if let Some(m) = display.topology.get(mon) {
+                    let pm = w.geo.context.is_some_and(|c| c.awareness.per_monitor());
+                    let old = w.geo.monitor_dpi;
+                    if !pm || old == 0 {
                         w.geo.monitor_dpi = m.dpi;
-                        w.geo.dpi_queued = 0;
+                    } else if old != m.dpi && w.geo.dpi_queued != m.dpi {
+                        w.geo.dpi_queued = m.dpi;
+                        let e = Envelope::new(hwnd, private::DPI_CHANGED, u64::from(m.dpi), 0, false, SendKind::Notify);
+                        let _ = queues.send(0, tid, e, now);
                     }
-                } else if fs && let Some(m) = display.topology.get(fs_monitor) {
-                    w.geo.monitor_dpi = m.dpi;
-                    w.geo.dpi_queued = 0;
                 }
             }
             // The SDL window follows (unless the compositor said so).
@@ -1973,7 +1975,12 @@ impl<H: Host> Runtime<H> {
                 if fs {
                     // The compositor sizes a fullscreen surface to the
                     // output's logical size; do not also send Video::Resize.
-                    w.geo.asked = (lw, lh);
+                    // That size, not one at the window's DPI before its
+                    // WM_DPICHANGED, is what the compositor will report.
+                    w.geo.asked = display
+                        .topology
+                        .get(fs_monitor)
+                        .map_or((lw, lh), |m| (m.output.logical.width(), m.output.logical.height()));
                 } else {
                     // Leaving fullscreen: the compositor restores the toplevel
                     // to its pre-fullscreen output; treat that report as
