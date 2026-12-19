@@ -562,10 +562,9 @@ static void invoke(void) {
     invoke_one("event", 1);
     IMFAsyncResult *r = NULL;
     printf("invoke.create_null_callback: %08lX\n", (unsigned long)pCreateAr(NULL, NULL, NULL, &r));
-    if (r) {
-        printf("invoke.null_callback: %08lX\n", (unsigned long)pInvoke(r));
-        IMFAsyncResult_Release(r);
-    }
+    /* Invoking a result without a callback ends the process with an
+       access violation on Windows (run 50536350875): not invoked here. */
+    if (r) IMFAsyncResult_Release(r);
     printf("invoke.create_null_out: %08lX\n", (unsigned long)pCreateAr(NULL, &cb, NULL, NULL));
     pShutdown();
 }
