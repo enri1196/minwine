@@ -47,6 +47,10 @@ pub const FFMPEG_LIBS: [&str; 5] = ["avutil", "avcodec", "avformat", "swscale", 
 /// host FFmpeg loaded into the same process never resolves to ours (D1004).
 pub const FFMPEG_SUFFIX: &str = "_minwine";
 
+/// The prefix configure sees (D1008); the libraries embed it, so it names no
+/// host folder.
+const NEUTRAL_PREFIX: &str = "/opt/minwine-ffmpeg";
+
 /// FFmpeg's configure options (D1004): shared libraries only, nothing found
 /// on the host, and only the containers and codecs the target games use:
 /// ASF with WMV2 and WMA v2 (NieR Replicant, D1002), MP4 with H.264 and AAC
@@ -122,22 +126,40 @@ pub fn ffmpeg_build(root: &Path) -> Result<()> {
     let source = configure.parent().ok_or("FFmpeg configure has no parent directory")?.to_path_buf();
     let prefix = root.join(FFMPEG_PREFIX);
     let build = root.join("target/deps/ffmpeg-9.1-build");
+    let _ = std::fs::remove_dir_all(&build);
     std::fs::create_dir_all(&build).map_err(|e| format!("{}: {e}", build.display()))?;
+    // D1008: the libraries carry the configure line and data paths, so no
+    // host path goes into them: a neutral prefix and `nasm` found on PATH; the
+    // real prefix is given at install time.
+    let nasm_dir = nasm.parent().ok_or("nasm has no parent directory")?;
+    let path = format!("{}:{}", nasm_dir.display(), std::env::var("PATH").unwrap_or_default());
     util::run(
         Command::new(source.join("configure"))
             .current_dir(&build)
             .env_remove("PKG_CONFIG_LIBDIR")
-            .arg(format!("--prefix={}", prefix.display()))
-            .arg(format!("--x86asmexe={}", nasm.display()))
+            .env("PATH", &path)
+            .arg(format!("--prefix={NEUTRAL_PREFIX}"))
+            .arg("--x86asmexe=nasm")
             .args(FFMPEG_CONFIGURE),
     )?;
-    util::run(Command::new("make").arg(format!("-j{}", jobs())).current_dir(&build))?;
-    util::run(Command::new("make").arg("install").current_dir(&build))?;
+    util::run(Command::new("make").arg(format!("-j{}", jobs())).env("PATH", &path).current_dir(&build))?;
+    util::run(
+        Command::new("make")
+            .arg("install")
+            .arg(format!("prefix={}", prefix.display()))
+            .env("PATH", &path)
+            .current_dir(&build),
+    )?;
     let lib = prefix.join("lib");
     for name in FFMPEG_LIBS {
         let so = lib.join(format!("lib{name}{FFMPEG_SUFFIX}.so"));
         if !so.exists() {
             return Err(format!("{} is missing after the install", so.display()));
+        }
+        let bytes = std::fs::read(&so).map_err(|e| format!("{}: {e}", so.display()))?;
+        let host = root.to_string_lossy();
+        if bytes.windows(host.len()).any(|w| w == host.as_bytes()) {
+            return Err(format!("{} names the checkout's path (D1008)", so.display()));
         }
         let dynamic = util::output(Command::new("readelf").arg("-d").arg(&so))?;
         if !dynamic.contains("[$ORIGIN]") {

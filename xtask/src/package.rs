@@ -32,7 +32,7 @@ use std::process::Command;
 use crate::compattool;
 use crate::m9check::Json;
 use crate::util::{self, Result};
-use crate::{dxvk, gamepad_db, guest, m9, vkd3d};
+use crate::{dxvk, ffmpeg, gamepad_db, guest, m9, vkd3d};
 
 /// The package build's own folders: target dirs, the guest set, the
 /// staged tree and the checks.
@@ -43,9 +43,23 @@ const ARCH: &str = "x86_64";
 
 /// The libraries the host binaries may name in `NEEDED`: glibc's and
 /// libgcc's (D812: libc, libm and libgcc_s). Vulkan, Wayland, PipeWire and
-/// the rest are opened at run time.
+/// the rest are opened at run time. The FFmpeg libraries (D1004) ship in
+/// `lib/` and are allowed by [`shipped_lib`].
 const ALLOWED_NEEDED: [&str; 7] =
     ["libc.so.6", "libm.so.6", "libgcc_s.so.1", "ld-linux-x86-64.so.2", "libdl.so.2", "libpthread.so.0", "librt.so.1"];
+
+/// The host binaries' RUNPATH in the package: `lib/` beside `bin/` (D1008).
+const PACKAGE_RUNPATH: &str = "$ORIGIN/../lib";
+
+/// Whether `soname` is one of the FFmpeg libraries the package ships in
+/// `lib/` (`libavcodec_minwine.so.63`, D1004).
+fn shipped_lib(soname: &str) -> bool {
+    ffmpeg::FFMPEG_LIBS.iter().any(|n| {
+        soname
+            .strip_prefix(&format!("lib{n}{}.so.", ffmpeg::FFMPEG_SUFFIX))
+            .is_some_and(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_digit()))
+    })
+}
 
 pub fn run(root: &Path, args: &[String]) -> Result<()> {
     let mut allow_dirty = false;
@@ -83,7 +97,9 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     let cargo_home = std::env::var_os("CARGO_HOME").map_or_else(|| home.join(".cargo"), PathBuf::from);
     let sysroot =
         PathBuf::from(util::output(Command::new("rustc").args(["--print", "sysroot"]).current_dir(root))?.trim());
+    let ffmpeg_lib = root.join(ffmpeg::FFMPEG_PREFIX).join("lib");
     for (p, what) in [
+        (ffmpeg_lib.join(format!("libavutil{}.so", ffmpeg::FFMPEG_SUFFIX)), "cargo xtask ffmpeg-build"),
         (root.join(m9::SDL_PREFIX).join("lib/libSDL3.a"), "cargo xtask sdl-build"),
         (root.join(m9::FAUDIO_PREFIX).join("lib").join(m9::FAUDIO_CORE_LIB), "cargo xtask faudio-build"),
     ] {
@@ -106,13 +122,17 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     // The host binaries: release, paths remapped, debug information stripped.
     let host_target = work.join("host-target");
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    // CARGO_ENCODED_RUSTFLAGS replaces `.cargo/config.toml`'s rustflags, so
+    // the RUNPATH to `lib/` (D1008) is given again here, alone: the build
+    // tree's entries have no place in a package.
+    let host_rustflags = format!("{rustflags}\x1f-C\x1flink-arg=-Wl,-rpath,{PACKAGE_RUNPATH}");
     let mut cmd = Command::new(&cargo);
     cmd.current_dir(root)
         .args(["build", "--release", "--locked", "-p", "cli", "--target-dir"])
         .arg(&host_target)
         .args(["--config", "profile.release.strip=\"debuginfo\""])
         .env_remove("RUSTFLAGS")
-        .env("CARGO_ENCODED_RUSTFLAGS", &rustflags)
+        .env("CARGO_ENCODED_RUSTFLAGS", &host_rustflags)
         .env("CFLAGS", &cflags)
         .env("CXXFLAGS", &cflags);
     util::run(&mut cmd)?;
@@ -135,18 +155,38 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     dxvk::stage_into(root, &sys32, &guest_dir.join("licenses/dxvk"))?;
     vkd3d::stage_into(root, &sys32, &guest_dir.join("licenses/vkd3d-proton"))?;
 
-    // The ELF binaries' host requirements.
+    // The FFmpeg libraries `lib/` ships (D1004): each by its SONAME, the
+    // name the binaries' NEEDED and their `$ORIGIN/../lib` RUNPATH find.
+    let mut libs = Vec::new();
+    for n in ffmpeg::FFMPEG_LIBS {
+        let link = ffmpeg_lib.join(format!("lib{n}{}.so", ffmpeg::FFMPEG_SUFFIX));
+        let d = util::output(Command::new("readelf").args(["-W", "-d"]).arg(&link))?;
+        let soname = d
+            .lines()
+            .find(|l| l.contains("(SONAME)"))
+            .and_then(|l| l.split('[').nth(1)?.split(']').next())
+            .filter(|s| shipped_lib(s))
+            .ok_or_else(|| format!("package: {} has no suffixed SONAME", link.display()))?
+            .to_string();
+        libs.push((ffmpeg_lib.join(&soname), soname));
+    }
+
+    // The ELF binaries' and libraries' host requirements.
     let mut floor = (0, 0);
     let mut needed = BTreeSet::new();
-    for b in ["minwine", "minwine-child"] {
-        let path = bin.join(b);
+    let elves =
+        ["minwine", "minwine-child"].map(|b| bin.join(b)).into_iter().chain(libs.iter().map(|(p, _)| p.clone()));
+    for path in elves {
         let v = util::output(Command::new("readelf").args(["-W", "--version-info"]).arg(&path))?;
         let d = util::output(Command::new("readelf").args(["-W", "-d"]).arg(&path))?;
+        if !path.starts_with(&ffmpeg_lib) && !d.contains(&format!("[{PACKAGE_RUNPATH}]")) {
+            return Err(format!("package: {} has no RUNPATH {PACKAGE_RUNPATH} alone (D1008)", path.display()));
+        }
         floor =
             floor.max(glibc_floor(&v).ok_or_else(|| format!("package: {} needs no GLIBC_ version", path.display()))?);
         needed.extend(needed_libs(&d));
     }
-    if let Some(bad) = needed.iter().find(|n| !ALLOWED_NEEDED.contains(&n.as_str())) {
+    if let Some(bad) = needed.iter().find(|n| !ALLOWED_NEEDED.contains(&n.as_str()) && !shipped_lib(n)) {
         return Err(format!(
             "package: the host binaries need {bad}, which is not glibc's or libgcc's; a tester's system may lack it"
         ));
@@ -162,6 +202,11 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
     compattool::stage(&build, &dest, &compattool::commit(root))?;
     std::fs::rename(dest.join("bin/minwine"), dest.join("bin/minwine-bin")).map_err(|e| format!("bin/minwine: {e}"))?;
     write_exec(&dest.join("bin/minwine"), &launcher(floor))?;
+    for (from, soname) in &libs {
+        let to = dest.join("lib").join(soname);
+        std::fs::create_dir_all(dest.join("lib")).map_err(|e| format!("lib: {e}"))?;
+        std::fs::copy(from, &to).map_err(|e| format!("{} -> {}: {e}", from.display(), to.display()))?;
+    }
 
     let date = util::output(Command::new("date").args(["-u", "+%Y-%m-%dT%H:%M:%SZ"]))?.trim().to_string();
     let gaps = write_licences(root, &dest, &sysroot)?;
@@ -761,6 +806,13 @@ fn write_licences(root: &Path, dest: &Path, sysroot: &Path) -> Result<Vec<String
         copy(&root.join(p), &lic.join("sdl3").join(name))?;
     }
     copy(&root.join("crates/sys/data/FAudio-LICENSE.txt"), &lic.join("faudio/LICENSE"))?;
+    // FFmpeg (D1004), LGPL 2.1 or later, built unmodified as `lib/`'s
+    // shared libraries: its licence texts and the configure line.
+    let ffmpeg_src = root.join("target/deps/ffmpeg-9.1");
+    for f in ["LICENSE.md", "COPYING.LGPLv2.1", "CREDITS"] {
+        copy(&ffmpeg_src.join(f), &lic.join("ffmpeg").join(f))?;
+    }
+    util::write(&lic.join("ffmpeg/BUILD.txt"), &ffmpeg_build_note())?;
     copy(&root.join("crates/sys/data/gamecontrollerdb-LICENSE.txt"), &lic.join("sdl-gamecontrollerdb/LICENSE"))?;
     copy(&root.join("tools/nls/LICENSE-UNICODE.txt"), &lic.join("unicode/LICENSE-UNICODE.txt"))?;
     util::write(&lic.join("khronos-vulkan-registry/NOTICE.txt"), KHRONOS)?;
@@ -799,6 +851,18 @@ fn write_licences(root: &Path, dest: &Path, sysroot: &Path) -> Result<Vec<String
 
     util::write(&lic.join("THIRD-PARTY.txt"), &third_party(list.len(), &gaps))?;
     Ok(gaps)
+}
+
+/// How `lib/`'s FFmpeg was built, for its LGPL notice.
+fn ffmpeg_build_note() -> String {
+    format!(
+        "lib/ holds FFmpeg 9.1's shared libraries, unmodified, from\n{} (sha256 {}),\n\
+         built by `cargo xtask ffmpeg-build` (D1004) under the LGPL 2.1 or later, with no GPL or nonfree\n\
+         part. You may replace them with your own build of the same sonames. Configure options:\n\n  {}\n",
+        ffmpeg::FFMPEG.url,
+        ffmpeg::FFMPEG.sha256,
+        ffmpeg::FFMPEG_CONFIGURE.join("\n  ")
+    )
 }
 
 const KHRONOS: &str = "\
@@ -1855,6 +1919,15 @@ mod tests {
         let d = " 0x0000000000000001 (NEEDED)             Shared library: [libm.so.6]\n \
                  0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]\n 0x000000000000000c (INIT) 0x1000\n";
         assert_eq!(needed_libs(d), ["libm.so.6", "libc.so.6"]);
+    }
+
+    #[test]
+    fn only_the_suffixed_ffmpeg_sonames_ship() {
+        assert!(shipped_lib("libavcodec_minwine.so.63"));
+        assert!(shipped_lib("libswresample_minwine.so.7"));
+        assert!(!shipped_lib("libavcodec.so.63"), "a host FFmpeg is never named");
+        assert!(!shipped_lib("libavcodec_minwine.so"));
+        assert!(!shipped_lib("libavfilter_minwine.so.11"));
     }
 
     #[test]

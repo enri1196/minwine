@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-19
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1008
 - **Superseded by:** —
 
 **Decision.** D945's FFmpeg is release 9.1
