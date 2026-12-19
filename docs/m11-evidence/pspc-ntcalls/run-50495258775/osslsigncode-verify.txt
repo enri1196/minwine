@@ -1,0 +1,45 @@
+PE checksum   : 00003AE5
+
+
+Signature Index: 0  (Primary Signature)
+
+Message digest algorithm  : SHA256
+Current message digest    : F222C9F020BC684E10B31DA24338CBF1D195A88742D62E636E70061CF11B97F4 
+Calculated message digest : F222C9F020BC684E10B31DA24338CBF1D195A88742D62E636E70061CF11B97F4 
+
+Signer's certificate:
+	------------------
+	Signer #0:
+		Subject: /CN=minwine probe signer/O=minwine probe
+		Issuer : /CN=minwine probe signer/O=minwine probe
+		Serial : 6411CBF50C76F420EA5FFA8F33326DD74A9CB5EF
+		Certificate expiration date:
+			notBefore : Dec 19 13:56:28 2026 GMT
+			notAfter : Jan 18 13:56:28 2027 GMT
+
+Message digest algorithm: SHA256
+
+Authenticated attributes:
+	Microsoft Individual Code Signing purpose
+	Message digest: F01EF617CC4FA17D580CEBFC764E9B4C1F39ABAB9194273D675D751E3458FA0D 
+
+CAfile: /home/runner/work/_temp/sign/cert.pem
+TSA's certificates file: /etc/ssl/certs/ca-certificates.crt
+
+Timestamp is not available
+
+Signing certificate chain verified using:
+	------------------
+	Signer #0:
+		Subject: /CN=minwine probe signer/O=minwine probe
+		Issuer : /CN=minwine probe signer/O=minwine probe
+		Serial : 6411CBF50C76F420EA5FFA8F33326DD74A9CB5EF
+		Certificate expiration date:
+			notBefore : Dec 19 13:56:28 2026 GMT
+			notAfter : Jan 18 13:56:28 2027 GMT
+
+Signature verification: ok
+
+Number of verified signatures: 1
+Succeeded
+osslsigncode verify exit 0
