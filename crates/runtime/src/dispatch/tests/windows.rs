@@ -617,6 +617,118 @@ fn geometry_answers_write_their_slots_and_nothing_else() {
     untouched(24);
     assert_eq!(t.mem.read_vec(rect, 16).unwrap(), display::Rect::new(10, 20, 60, 120).to_bytes());
 }
+
+/// Expedition 33 multi-monitor regression: moving a borderless per-monitor
+/// window from a 125% secondary monitor into fullscreen on a 100% primary
+/// monitor updates `monitor` and `monitor_dpi`, sends `Video::Fullscreen`
+/// without a stale `Video::Resize(2048, 1152)`, drops stale `FROM_COMPOSITOR`
+/// moves while fullscreen, and keeps the monitor rect on `DPI_CHANGE`.
+#[test]
+fn fullscreen_monitor_change_updates_dpi_and_drops_stale_compositor_move() {
+    use display::Rect as R;
+    use display::dpi::{Awareness, Context};
+    use display::topology::Output;
+    use nt_types::window::pos;
+
+    let t = T::new("fullscreen-monitor-dpi");
+    let native = Native::default();
+    let trace = native.trace.clone();
+    let (mut owner, client) = Owner::new(native);
+    t.rt.platform.set(client.clone()).unwrap();
+    let join = std::thread::spawn(move || owner.run(|| {}));
+
+    let h = live_window(&t, "fs-mon");
+    let primary_out = Output {
+        key: 3,
+        name: "DP-1".into(),
+        logical: R::sized(1728, 816, 2560, 1440),
+        usable: R::sized(1728, 816, 2560, 1440),
+        pixels: (2560, 1440),
+        scale_milli: 1000,
+        refresh_mhz: 60_000,
+        primary: false,
+        compositor_primary: true,
+        connector: None,
+        edid: None,
+    };
+    let vertical_out = Output {
+        key: 4,
+        name: "DP-2".into(),
+        logical: R::sized(0, 0, 1728, 3072),
+        usable: R::sized(0, 0, 1728, 3072),
+        pixels: (2160, 3840),
+        scale_milli: 1250,
+        refresh_mhz: 60_000,
+        primary: false,
+        compositor_primary: false,
+        connector: None,
+        edid: None,
+    };
+    let primary = {
+        let mut ui = lock(&t.rt.windows);
+        ui.display.known = true;
+        ui.display.process.set_context(display::dpi::PER_MONITOR_AWARE_V2).unwrap();
+        ui.display.topology.update(&[vertical_out, primary_out]);
+        let primary = ui.display.topology.by_key(3).unwrap().handle;
+        let secondary = ui.display.topology.by_key(4).unwrap().handle;
+        let w = ui.windows.get_mut(h).unwrap();
+        w.style = 0x9400_0000;
+        w.visible = true;
+        w.geo.context = Some(Context::of(Awareness::PerMonitorV2, 96));
+        w.geo.rect = R::sized(-2160, -816, 2160, 3840);
+        w.geo.normal = w.geo.rect;
+        w.geo.client = R::sized(0, 0, 2160, 3840);
+        w.geo.monitor = secondary;
+        w.geo.monitor_dpi = 120;
+        w.geo.asked = (1728, 3072);
+        primary
+    };
+    trace.lock().unwrap().clear();
+
+    // Move borderless window to cover primary (0, 0, 2560, 1440) at 100% scale.
+    let wpos = t.page + 0x3000;
+    let params = t.page + 0x3100;
+    let rect = t.page + 0x3200;
+    let rec = t.page + 0x3300;
+    assert_eq!(win(&t, op::POS_BEGIN, &[h, 0, 0, 0, 2560, 1440, 0x14, wpos, 0]), (pos::CHANGING | pos::CHANGED, 0));
+    assert_eq!(win(&t, op::POS_CALC, &[wpos, 0, params]), (pos::NCCALC, 0));
+    t.mem.write(params, &R::new(0, 0, 2560, 1440).to_bytes()).unwrap();
+    assert_eq!(win(&t, op::POS_COMMIT, &[wpos, params]), (pos::CHANGED | pos::ERASE, 0));
+    {
+        let ui = lock(&t.rt.windows);
+        let w = ui.windows.get(h).unwrap();
+        assert!(w.geo.fullscreen);
+        assert_eq!(w.geo.monitor, primary);
+        assert_eq!(w.geo.monitor_dpi, 96);
+        assert_eq!(w.geo.asked, (2560, 1440));
+    }
+    let cmds = trace.lock().unwrap().clone();
+    assert!(cmds.contains(&Video::Fullscreen { id: h, on: true, display: 3 }), "{cmds:?}");
+    assert!(
+        !cmds.iter().any(|c| matches!(c, Video::Resize { .. })),
+        "must not send stale resize on fullscreen: {cmds:?}"
+    );
+
+    // Stale compositor move (`private::GEOMETRY`: SWP_NOSIZE + FROM_COMPOSITOR)
+    // is dropped while fullscreen.
+    assert_eq!(
+        win(&t, op::POS_BEGIN, &[h, 0, (-2160i64) as u64, (-31i64) as u64, 0, 0, 0x15, wpos, pos::FROM_COMPOSITOR]),
+        (0, 0)
+    );
+
+    // DPI_CHANGE on a fullscreen window suggests the monitor's full rect, not a
+    // scaled-down rect that would knock it out of fullscreen.
+    {
+        let mut ui = lock(&t.rt.windows);
+        let w = ui.windows.get_mut(h).unwrap();
+        w.geo.monitor_dpi = 120;
+    }
+    assert_eq!(win(&t, op::DPI_CHANGE, &[h, rect, rec]), (1, 0));
+    assert_eq!(t.mem.read_vec(rect, 16).unwrap(), R::new(0, 0, 2560, 1440).to_bytes());
+
+    client.stop();
+    join.join().unwrap();
+}
 /// M9 Task 04 follow-up's operations (D344) on bad windows, the desktop
 /// window and bad pointers: Windows' errors, IsWindow's untouched error.
 #[test]

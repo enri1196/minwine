@@ -139,6 +139,23 @@ impl HeapUnits {
     }
 }
 
+/// Stable storage for `WM_DPICHANGED`'s suggested `RECT`: a small ring in
+/// static memory so programs that defer `WM_DPICHANGED` with its raw `lParam`
+/// (such as Unreal Engine 5's `FWindowsApplication::DeferMessage`) still read
+/// the suggested rectangle after `PeekMessage` / `serve_private` returns
+/// instead of a reclaimed stack slot.
+pub(crate) fn dpi_rect_slot() -> GuestPtr<nt_types::abi::Rect> {
+    use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+    const N: usize = 16;
+    static SLOTS: [[AtomicU32; 4]; N] =
+        [const { [AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)] }; N];
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let i = NEXT.fetch_add(1, Ordering::Relaxed) % N;
+    let at = GuestPtr::<nt_types::abi::Rect>::new(&SLOTS[i] as *const [AtomicU32; 4] as usize as u64);
+    at.write(nt_types::abi::Rect::default());
+    at
+}
+
 #[cfg(windows)]
 use crate::proc::{fatal_handler, swallow_handler};
 

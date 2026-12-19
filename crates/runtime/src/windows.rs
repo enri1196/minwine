@@ -2933,6 +2933,117 @@ mod geometry_tests {
         }
         assert_eq!(dpi, vec![96]);
     }
+
+    /// Expedition 33 multi-monitor regression: a hidden window's `Display`
+    /// event and events while settling after a show must not consume `placed`,
+    /// so the compositor's initial output placement on a secondary fractional-
+    /// scale monitor stays on the primary without queuing a move or DPI change;
+    /// and a fullscreen `Size` configure updates `asked` for pointer mapping.
+    #[test]
+    fn display_events_before_show_and_while_settling_do_not_consume_placed() {
+        use display::Rect as R;
+        use display::topology::Output;
+
+        let primary_out = Output {
+            key: 3,
+            name: "DP-1".into(),
+            logical: R::sized(1728, 816, 2560, 1440),
+            usable: R::sized(1728, 816, 2560, 1440),
+            pixels: (2560, 1440),
+            scale_milli: 1000,
+            refresh_mhz: 60_000,
+            primary: false,
+            compositor_primary: true,
+            connector: None,
+            edid: None,
+        };
+        let vertical_out = Output {
+            key: 4,
+            name: "DP-2".into(),
+            logical: R::sized(0, 0, 1728, 3072),
+            usable: R::sized(0, 0, 1728, 3072),
+            pixels: (2160, 3840),
+            scale_milli: 1250,
+            refresh_mhz: 60_000,
+            primary: false,
+            compositor_primary: false,
+            connector: None,
+            edid: None,
+        };
+        let engine = Engine::new();
+        let mut ui = Desktop::default();
+        ui.display.known = true;
+        ui.display.topology.update(&[vertical_out, primary_out]);
+        let ctx = CallCtx { pid: 1, tid: 2 };
+        ui.queues.create(ctx.tid, engine.ready_source());
+        let class = Class {
+            pid: 1,
+            instance: 1,
+            name: "e33".into(),
+            proc: 1,
+            style: 0,
+            class_extra: Vec::new(),
+            window_extra: 0,
+            icon: 0,
+            cursor: 0,
+            brush: 0,
+            menu: 0,
+            small_icon: 0,
+            live: 0,
+            unicode: true,
+            system: false,
+        };
+        let atom = ui.windows.register(class).unwrap();
+        let hwnd = ui.windows.reserve(atom, ctx, 0x8400_0000, 0x40000, 0, 2576, 1479).unwrap();
+        let primary = ui.display.topology.by_key(3).unwrap().handle;
+        {
+            let w = ui.windows.get_mut(hwnd).unwrap();
+            w.phase = Phase::Live;
+            w.visible = false;
+            w.geo.context = Some(display::dpi::Context::of(display::dpi::Awareness::PerMonitorV2, 96));
+            w.geo.rect = R::sized(-8, -31, 2576, 1479);
+            w.geo.client = R::sized(0, 0, 2576, 1479);
+            w.geo.monitor = primary;
+            w.geo.monitor_dpi = 96;
+            w.geo.asked = (2576, 1479);
+        }
+        let frames: FrameMap = Default::default();
+        // Before show: Display event must not mark `placed`.
+        assert!(post_events(&mut ui, &frames, vec![WindowEvent::Display(hwnd, 3, 1250)], 1).is_empty());
+        assert!(!ui.windows.get(hwnd).unwrap().geo.placed);
+        // After show, while settling: Display event still must not mark `placed`.
+        {
+            let w = ui.windows.get_mut(hwnd).unwrap();
+            w.visible = true;
+            w.geo.settling = 8;
+        }
+        assert!(post_events(&mut ui, &frames, vec![WindowEvent::Display(hwnd, 3, 1000)], 2).is_empty());
+        assert!(!ui.windows.get(hwnd).unwrap().geo.placed);
+        // Settling finishes, then KWin reports Display 4 as initial placement:
+        // stays on primary (Display 3), no move or DPI change queued.
+        ui.windows.get_mut(hwnd).unwrap().geo.settling = 0;
+        assert!(post_events(&mut ui, &frames, vec![WindowEvent::Display(hwnd, 4, 1000)], 3).is_empty());
+        let w = ui.windows.get(hwnd).unwrap();
+        assert!(w.geo.placed);
+        assert_eq!(w.geo.monitor, primary);
+        assert_eq!(w.geo.monitor_dpi, 96);
+        assert!(matches!(
+            ui.queues.next(ctx.tid, Filter::default(), true, u32::MAX, 1000, &ui.windows, &|_| true),
+            Next::Empty
+        ));
+        // Fullscreen Size event updates `asked` for pointer mapping without queuing SIZE.
+        {
+            let w = ui.windows.get_mut(hwnd).unwrap();
+            w.geo.fullscreen = true;
+            w.geo.asked = (2048, 1152);
+        }
+        assert!(post_events(&mut ui, &frames, vec![WindowEvent::Size(hwnd, 2560, 1440, 2560, 1440)], 4).is_empty());
+        assert_eq!(ui.windows.get(hwnd).unwrap().geo.asked, (2560, 1440));
+        assert!(matches!(
+            ui.queues.next(ctx.tid, Filter::default(), true, u32::MAX, 1000, &ui.windows, &|_| true),
+            Next::Empty
+        ));
+    }
 }
 
 #[cfg(test)]
