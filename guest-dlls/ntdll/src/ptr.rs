@@ -183,3 +183,36 @@ pub(crate) fn tqueue_block_from_raw<T: TqueueBlock>(addr: u64) -> Box<T, Process
     // `HeapBlock::from_raw` freed it before.
     unsafe { Box::from_raw_in(addr as *mut T, ProcessHeap::new()) }
 }
+
+// `int _snwprintf_s(wchar_t *buffer, size_t sizeOfBuffer, size_t count,
+// const wchar_t *format, ...)` (D984): stable Rust cannot define a
+// C-variadic function, so the export is this thunk, as msvcrt's (D103).
+// The four fixed arguments stay in RCX, RDX, R8 and R9; the variadic ones
+// start at the caller's fifth slot, 40 bytes above the return address
+// (Win64 passes every variadic argument in an 8-byte slot), whose address
+// is the `va_list` given to `message::snwprintf_s_va` as its fifth
+// argument. The stack stays 16-byte aligned at the call. rustc exports
+// only Rust items, so the `.drectve` section exports the thunk (D12).
+#[cfg(windows)]
+core::arch::global_asm!(
+    "    .text",
+    "    .globl _snwprintf_s",
+    "    .def _snwprintf_s; .scl 2; .type 32; .endef",
+    "    .p2align 4",
+    "_snwprintf_s:",
+    "    .seh_proc _snwprintf_s",
+    "    sub rsp, 56",
+    "    .seh_stackalloc 56",
+    "    .seh_endprologue",
+    // 56 bytes of ours, the return address, the four home slots.
+    "    lea rax, [rsp + 96]",
+    "    mov [rsp + 32], rax",
+    "    call {target}",
+    "    add rsp, 56",
+    "    ret",
+    "    .seh_endproc",
+    "    .section .drectve,\"yni\"",
+    "    .ascii \" -export:_snwprintf_s\"",
+    "    .text",
+    target = sym crate::message::snwprintf_s_va,
+);

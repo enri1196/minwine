@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-967 entries: 956 active, 11 superseded.
+968 entries: 957 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -992,5 +992,6 @@ is in `claude.md`, section "Decisions".
 | D981 | An image view mapped during process start-up is found by the function lookup, a view mapped away from its base with MEM_DIFFERENT_IMAGE_BASE_OK returns STATUS_IMAGE_AT_DIFFERENT_BASE, and an exception in a DLL_THREAD_ATTACH TLS callback ends the callback (amends D974, D978) | active | M11 | D982 | — | [D981-an-image-view-mapped-during-process-start-up-is-found-by-the-function-lookup-and-a-different-base-view-returns-status-image-at-different-base.md](D981-an-image-view-mapped-during-process-start-up-is-found-by-the-function-lookup-and-a-different-base-view-returns-status-image-at-different-base.md) |
 | D982 | A raw syscall executed with the trap flag steps as one instruction, and the guest's trap flag never traps in host code (amends D953, D977, D981) | active | M11 | — | — | [D982-a-raw-syscall-executed-with-the-trap-flag-steps-as-one-instruction-and-the-guest-s-trap-flag-never-traps-in-host-code.md](D982-a-raw-syscall-executed-with-the-trap-flag-steps-as-one-instruction-and-the-guest-s-trap-flag-never-traps-in-host-code.md) |
 | D983 | A synchronous read of a regular file returns every byte asked for, however long the read (amends D312, D979) | active | M11 | — | — | [D983-a-synchronous-read-of-a-regular-file-returns-every-byte-asked-for-however-long.md](D983-a-synchronous-read-of-a-regular-file-returns-every-byte-asked-for-however-long.md) |
+| D984 | \KnownDlls is an object directory of image sections of minwine's own System32 DLLs, with the four directory and symbolic-link calls and ntdll's _snwprintf_s | active | M11 | — | — | [D984-knowndlls-is-an-object-directory-of-image-sections-of-minwine-s-own-system32-dlls.md](D984-knowndlls-is-an-object-directory-of-image-sections-of-minwine-s-own-system32-dlls.md) |
 
 <!-- index:end -->

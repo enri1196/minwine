@@ -325,6 +325,8 @@ pub enum Object {
     GpuShared(Arc<crate::gpushare::SharedGpuObject>),
     /// A keyed event (D978).
     KeyedEvent(Arc<crate::keyed::KeyedEvent>),
+    /// An object directory or symbolic link of `\KnownDlls` (D984).
+    Namespace(crate::objdir::NsObject),
 }
 
 /// `PROCESS_ALL_ACCESS` and `THREAD_ALL_ACCESS` (10.0.19045).

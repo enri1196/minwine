@@ -11,6 +11,9 @@ pub struct NtStatus(pub u32);
 impl NtStatus {
     pub const SUCCESS: Self = Self(0x0000_0000);
     pub const PENDING: Self = Self(0x0000_0103);
+    /// `NtQueryDirectoryObject` returned some entries and more remain (a
+    /// success status, D984).
+    pub const MORE_ENTRIES: Self = Self(0x0000_0105);
     /// `NtAdjustPrivilegesToken` found a privilege the token does not hold
     /// (a success status, D798).
     pub const NOT_ALL_ASSIGNED: Self = Self(0x0000_0106);
@@ -265,6 +268,7 @@ impl NtStatus {
         Some(match self.0 {
             0x0000_0000 => "STATUS_SUCCESS",
             0x0000_0103 => "STATUS_PENDING",
+            0x0000_0105 => "STATUS_MORE_ENTRIES",
             0x0000_0106 => "STATUS_NOT_ALL_ASSIGNED",
             0x0000_0107 => "STATUS_SOME_NOT_MAPPED",
             0x0000_010B => "STATUS_NOTIFY_CLEANUP",

@@ -435,6 +435,7 @@ pub(crate) fn create(b: &mut NtLayer, _ctx: &CallCtx, req: CreateSection<'_>) ->
                 attributes: obj_attributes,
                 handle_out: req.handle_out,
                 status: NtStatus::OBJECT_NAME_EXISTS,
+                known: None,
             },
         })));
     }
@@ -494,6 +495,7 @@ pub(crate) fn create(b: &mut NtLayer, _ctx: &CallCtx, req: CreateSection<'_>) ->
             attributes: obj_attributes,
             handle_out: req.handle_out,
             status: NtStatus::SUCCESS,
+            known: None,
         },
     })))
 }
@@ -508,6 +510,44 @@ struct Pending {
     /// The status of the reply: `STATUS_OBJECT_NAME_EXISTS` for a create
     /// that opened another member's section.
     status: NtStatus,
+    /// A known DLL's section (D984): its index in `objdir::NAMES`. It is
+    /// kept by the process, not entered in the local namespace.
+    known: Option<usize>,
+}
+
+/// The phase 2 of the first open of a known DLL's section (D984): an image
+/// section of `file`, the System32 file `objdir::NAMES[index]` names,
+/// opened by phase 1 with its record in `catalog`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn known_op(
+    b: &NtLayer,
+    index: usize,
+    file: Arc<FileObject>,
+    catalog: (Arc<crate::share::Catalog>, (u64, u64)),
+    name: String,
+    granted: u32,
+    attributes: u32,
+    handle_out: GuestPtr<Handle>,
+) -> SectionOp {
+    SectionOp {
+        file: Some(file),
+        max_size: None,
+        // What the memory manager's known-DLL sections are made with
+        // (inferred); an image view ignores it (D445).
+        protection: PAGE_EXECUTE,
+        image: Some(ImageRequest { no_execute: false, catalog: Some(catalog) }),
+        registry: b.sections.clone(),
+        dir: None,
+        open: None,
+        pending: Pending {
+            name: Some(name),
+            granted,
+            attributes,
+            handle_out,
+            status: NtStatus::SUCCESS,
+            known: Some(index),
+        },
+    }
 }
 
 /// `NtCreateSection`, phase 2: the host work, without the NT-layer lock.
@@ -671,6 +711,15 @@ impl SectionOp {
 /// name once more, then insert the handle and the name.
 pub(crate) fn finish(b: &mut NtLayer, prepared: Prepared) -> NtReply {
     let Prepared { core, pending: p } = prepared;
+    // A known DLL's section (D984): the process keeps the first one made;
+    // a racing open's is dropped.
+    if let Some(i) = p.known {
+        let object = b.known_dlls.keep(i, SectionObject { core, name: p.name });
+        return match b.handles.insert_entry(new_entry(Object::Section(object), p.granted, p.attributes)) {
+            Ok(handle) => NtReply::Handle { status: p.status, handle, handle_out: p.handle_out, extra: Vec::new() },
+            Err(s) => NtReply::Status(s),
+        };
+    }
     if let Some(n) = &p.name
         && let Some(r) = existing_name(b, n, p.attributes, p.granted, p.handle_out)
     {
@@ -724,6 +773,11 @@ pub(crate) fn open(
     access: u32,
     object: &ObjectAttributes,
 ) -> Result<Handled, NtStatus> {
+    // A known DLL (D984), by its `\KnownDlls\` name or relative to the
+    // directory's handle.
+    if let Some(r) = crate::objdir::resolve(b, object)? {
+        return crate::objdir::open_section(b, r, handle_out, access, object.attributes);
+    }
     let name = object_name(b, object)?.ok_or(NtStatus::OBJECT_PATH_SYNTAX_BAD)?;
     let ci = object.attributes & OBJ_CASE_INSENSITIVE != 0;
     let granted = s::MAPPING.map(access) & s::VALID_ACCESS;
@@ -761,6 +815,7 @@ pub(crate) fn open(
             attributes: object.attributes,
             handle_out,
             status: NtStatus::SUCCESS,
+            known: None,
         },
     })))
 }

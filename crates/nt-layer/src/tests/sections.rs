@@ -120,7 +120,7 @@ fn parse_image(bytes: &[u8], no_execute: bool) -> Result<crate::sections::ImageL
     })
 }
 
-fn install_parser() {
+pub(super) fn install_parser() {
     crate::sections::install_image_parser(parse_image);
 }
 
@@ -638,7 +638,7 @@ fn file_position_is_untouched() {
 
 /// A minimal image: headers 0x200 bytes, `.text` (RX) at 0x1000 and
 /// `.data` (RW, 0x1800 bytes, 4 raw) at 0x2000; PE32 when `pe32`.
-fn tiny_image(machine: u16, pe32: bool, base: u64, characteristics: u16) -> Vec<u8> {
+pub(super) fn tiny_image(machine: u16, pe32: bool, base: u64, characteristics: u16) -> Vec<u8> {
     let mut f = vec![0u8; 0x600];
     let p16 = |f: &mut Vec<u8>, o: usize, v: u16| f[o..o + 2].copy_from_slice(&v.to_le_bytes());
     let p32 = |f: &mut Vec<u8>, o: usize, v: u32| f[o..o + 4].copy_from_slice(&v.to_le_bytes());

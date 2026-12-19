@@ -168,9 +168,11 @@ reported build (D973). `NtMapViewOfSection` accepts
 `MEM_DIFFERENT_IMAGE_BASE_OK` (D974), and a raw `syscall` returns with RCX,
 R11 and the flags as `SYSRET` leaves them (D975); one issued with the trap
 flag single-steps as one instruction, and a guest's single stepping never
-traps in host code (D982). `PsPcSdkAppMgr.exe` then
-stops at a raw `ZwOpenSection` of `\KnownDlls\ntdll.dll`, which minwine
-does not have.
+traps in host code (D982). `\KnownDlls` holds image sections of
+minwine's own System32 DLLs and the `KnownDllPath` link, as on Windows, and
+ntdll has `_snwprintf_s` (D984). `PsPcSdkAppMgr.exe` then maps
+`\KnownDlls\ntdll.dll` and a section of its own, and stops at a call
+through a NULL pointer in its packed runtime.
 The
 Steam bridge carries Steam Cloud (ISteamRemoteStorage), lobbies, the
 server browser and the old peer-to-peer networking interface, which

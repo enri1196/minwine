@@ -240,6 +240,10 @@ a retired number stays as a `reserved (retired <name>)` row.
 | 184 | NtOpenKeyedEvent | Broker | 3 |
 | 185 | NtWaitForKeyedEvent | Broker | 4 |
 | 186 | NtReleaseKeyedEvent | Broker | 4 |
+| 187 | NtOpenDirectoryObject | Broker | 3 |
+| 188 | NtQueryDirectoryObject | Broker | 7 |
+| 189 | NtOpenSymbolicLinkObject | Broker | 3 |
+| 190 | NtQuerySymbolicLinkObject | Broker | 3 |
 
 Number 162 (`MinwineSteam`, D787) is retired (D837): it is not in the
 table, decodes as unknown, and is never reused.
@@ -340,6 +344,33 @@ grants `KEYEDEVENT_WAIT`, `KEYEDEVENT_WAKE` and `READ_CONTROL` at most
 events and sections. A keyed event is not waitable and is not inherited.
 Each new export has a `Zw*` alias, so the raw-syscall numbers (D953), which
 follow the `Zw*` exports' address order, change with this build.
+
+`\KnownDlls` (187 to 190, D984), as native run 50474286286 shows it on
+Windows 26100. The object directory `\KnownDlls` holds one `SEC_IMAGE`
+section for each of the run's 43 DLL names that minwine's System32 holds,
+backed by minwine's own DLL, and the symbolic link `KnownDllPath`, whose
+target is `C:\Windows\System32`; `\KnownDlls32` is an empty directory. The
+names' case is Windows' (`NTDLL.DLL` without `OBJ_CASE_INSENSITIVE` is
+`STATUS_OBJECT_NAME_NOT_FOUND`).
+`NtOpenDirectoryObject(Handle, Access, ObjectAttributes)` and
+`NtOpenSymbolicLinkObject` open these two names only (other names are
+`STATUS_NOT_IMPLEMENTED`). `NtOpenSection` opens `\KnownDlls\<name>`, or a
+name relative to a directory handle with `DIRECTORY_TRAVERSE`, granting
+`SECTION_MAP_READ`, `_MAP_EXECUTE`, `_MAP_WRITE`, `_QUERY` and
+`READ_CONTROL` at most (`SECTION_ALL_ACCESS` and 0 are
+`STATUS_ACCESS_DENIED`). The section's `AllocationAttributes` are
+`SEC_FILE | SEC_IMAGE`; it is made at the first open and kept for the
+process; a view of it follows D981 (away from a loaded image's base,
+`STATUS_IMAGE_NOT_AT_BASE`).
+`NtQueryDirectoryObject(Handle, Buffer, Length, ReturnSingleEntry,
+RestartScan, Context, ReturnLength)` needs `DIRECTORY_QUERY` and returns
+`OBJECT_DIRECTORY_INFORMATION` entries (Name, TypeName), a zeroed one,
+then the strings; `STATUS_NO_MORE_ENTRIES` at the end,
+`STATUS_MORE_ENTRIES` (0x105) when not all fit, `STATUS_BUFFER_TOO_SMALL`
+when none does. `NtQuerySymbolicLinkObject(Handle, LinkTarget,
+ReturnedLength)` needs `SYMBOLIC_LINK_QUERY` and writes the target and a
+NUL; `ReturnedLength` counts the NUL (40). ntdll also exports
+`_snwprintf_s`. The raw-syscall numbers (D953) change with this build.
 
 Thread tokens (D909). A thread of this process can hold an impersonation
 token of the process's own identity at a `SECURITY_IMPERSONATION_LEVEL`:

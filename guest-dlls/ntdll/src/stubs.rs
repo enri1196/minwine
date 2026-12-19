@@ -1273,6 +1273,48 @@ pub extern "system" fn NtReleaseKeyedEvent(handle: u64, key: u64, alertable: u8,
     after_wait(call(Sysno::NtReleaseKeyedEvent, &[handle, key, alertable as u64, timeout]))
 }
 
+// ------------------------------------------- M11: \KnownDlls (D984)
+
+/// `NTSTATUS NtOpenDirectoryObject(PHANDLE DirectoryHandle, ACCESS_MASK
+/// DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtOpenDirectoryObject(handle: u64, access: u32, oa: u64) -> u32 {
+    call(Sysno::NtOpenDirectoryObject, &[handle, access as u64, oa])
+}
+
+/// `NTSTATUS NtQueryDirectoryObject(HANDLE DirectoryHandle, PVOID Buffer,
+/// ULONG Length, BOOLEAN ReturnSingleEntry, BOOLEAN RestartScan, PULONG
+/// Context, PULONG ReturnLength)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtQueryDirectoryObject(
+    handle: u64,
+    buffer: u64,
+    length: u32,
+    single: u8,
+    restart: u8,
+    context: u64,
+    return_length: u64,
+) -> u32 {
+    call(
+        Sysno::NtQueryDirectoryObject,
+        &[handle, buffer, length as u64, single as u64, restart as u64, context, return_length],
+    )
+}
+
+/// `NTSTATUS NtOpenSymbolicLinkObject(PHANDLE LinkHandle, ACCESS_MASK
+/// DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtOpenSymbolicLinkObject(handle: u64, access: u32, oa: u64) -> u32 {
+    call(Sysno::NtOpenSymbolicLinkObject, &[handle, access as u64, oa])
+}
+
+/// `NTSTATUS NtQuerySymbolicLinkObject(HANDLE LinkHandle, PUNICODE_STRING
+/// LinkTarget, PULONG ReturnedLength)`
+#[unsafe(no_mangle)]
+pub extern "system" fn NtQuerySymbolicLinkObject(handle: u64, target: u64, return_length: u64) -> u32 {
+    call(Sysno::NtQuerySymbolicLinkObject, &[handle, target, return_length])
+}
+
 // ------------------------------------------------------------ M6: threads
 
 /// `NTSTATUS NtCreateThreadEx(PHANDLE ThreadHandle, ACCESS_MASK DesiredAccess,

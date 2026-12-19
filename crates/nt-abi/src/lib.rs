@@ -747,6 +747,39 @@ pub enum NtRequest {
         length: u64,
         return_length: Option<GuestPtr<u64>>,
     },
+    // M11: object directories and symbolic links (D984).
+    /// `NtOpenDirectoryObject(DirectoryHandle, DesiredAccess,
+    /// ObjectAttributes)` (`link` false) and `NtOpenSymbolicLinkObject(
+    /// LinkHandle, DesiredAccess, ObjectAttributes)` (`link` true).
+    OpenNamespaceObject {
+        link: bool,
+        handle_out: GuestPtr<Handle>,
+        access: u32,
+        object: ObjectAttributes,
+    },
+    /// `NtQueryDirectoryObject(DirectoryHandle, Buffer, Length,
+    /// ReturnSingleEntry, RestartScan, Context, ReturnLength)`: `context` is
+    /// the value `Context` held, read here.
+    QueryDirectoryObject {
+        directory: Handle,
+        buffer: GuestPtr<u8>,
+        length: u32,
+        single: bool,
+        restart: bool,
+        context_ptr: GuestPtr<u32>,
+        context: u32,
+        return_length: Option<GuestPtr<u32>>,
+    },
+    /// `NtQuerySymbolicLinkObject(LinkHandle, LinkTarget, ReturnedLength)`:
+    /// the `UNICODE_STRING` at `target`, its `MaximumLength` and `Buffer`
+    /// read here.
+    QuerySymbolicLinkObject {
+        link: Handle,
+        target: GuestPtr<UnicodeString>,
+        maximum_length: u16,
+        buffer: u64,
+        return_length: Option<GuestPtr<u32>>,
+    },
 }
 
 /// Where a removal writes its packets (D267).
@@ -1976,6 +2009,51 @@ pub fn decode(call: &RawCall, mem: &dyn GuestMemory, limits: &Limits) -> Result<
                 buffer: GuestPtr::new(a[2]),
                 length: a[3],
                 return_length: opt_out_ptr(a[4], 8)?,
+            })
+        }
+        Sysno::NtOpenDirectoryObject | Sysno::NtOpenSymbolicLinkObject => {
+            // (Handle, DesiredAccess, ObjectAttributes), D984.
+            let handle_out = out_ptr(a[0], 8)?;
+            Ok(NtRequest::OpenNamespaceObject {
+                link: nr == Sysno::NtOpenSymbolicLinkObject,
+                handle_out,
+                access: a[1] as u32,
+                object: read_object_attributes(mem, a[2])?,
+            })
+        }
+        Sysno::NtQueryDirectoryObject => {
+            // (DirectoryHandle, Buffer, Length, ReturnSingleEntry,
+            // RestartScan, Context, ReturnLength), D984: `Context` is
+            // required and read here; a buffer that holds anything is
+            // `ULONG` aligned (inferred, as the other query buffers).
+            let (buffer, length) = (a[1], a[2] as u32);
+            if length != 0 && misaligned(buffer, 4) {
+                return Err(NtStatus::DATATYPE_MISALIGNMENT);
+            }
+            let context_ptr = out_ptr::<u32>(a[5], 4)?;
+            let context = mem.read_u32(context_ptr.addr())?;
+            Ok(NtRequest::QueryDirectoryObject {
+                directory: Handle(a[0]),
+                buffer: GuestPtr::new(buffer),
+                length,
+                single: boolean(a[3]),
+                restart: boolean(a[4]),
+                context_ptr,
+                context,
+                return_length: opt_out_ptr(a[6], 4)?,
+            })
+        }
+        Sysno::NtQuerySymbolicLinkObject => {
+            // (LinkHandle, LinkTarget, ReturnedLength), D984: the target's
+            // `UNICODE_STRING` is required and read here.
+            let target = out_ptr::<UnicodeString>(a[1], 1)?;
+            let s = mem.read_pod(target)?;
+            Ok(NtRequest::QuerySymbolicLinkObject {
+                link: Handle(a[0]),
+                target,
+                maximum_length: s.maximum_length,
+                buffer: s.buffer.addr(),
+                return_length: opt_out_ptr(a[2], 4)?,
             })
         }
         _ => Err(NtStatus::NOT_IMPLEMENTED),

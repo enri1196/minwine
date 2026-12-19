@@ -567,6 +567,7 @@ fn waitable(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<SyncObject, NtStatu
             | Object::Socket(_)
             | Object::GpuShared(_)
             | Object::KeyedEvent(_)
+            | Object::Namespace(_)
     ) {
         return Err(NtStatus::OBJECT_TYPE_MISMATCH);
     }
@@ -594,7 +595,8 @@ fn waitable(b: &NtLayer, ctx: &CallCtx, h: Handle) -> Result<SyncObject, NtStatu
         | Object::Job(_)
         | Object::Socket(_)
         | Object::GpuShared(_)
-        | Object::KeyedEvent(_) => {
+        | Object::KeyedEvent(_)
+        | Object::Namespace(_) => {
             unreachable!("refused above")
         }
     })
@@ -740,7 +742,8 @@ fn waitable_ref(b: &NtLayer, h: Handle) -> Option<&SyncObject> {
         | Object::Job(_)
         | Object::Socket(_)
         | Object::GpuShared(_)
-        | Object::KeyedEvent(_) => return None,
+        | Object::KeyedEvent(_)
+        | Object::Namespace(_) => return None,
     })
 }
 

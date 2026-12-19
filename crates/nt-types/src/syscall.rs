@@ -357,6 +357,13 @@ syscalls! {
     184 NtOpenKeyedEvent            Broker  3;
     185 NtWaitForKeyedEvent         Broker  4;
     186 NtReleaseKeyedEvent         Broker  4;
+    // D984: the \KnownDlls object directory and its KnownDllPath link (M11,
+    // the PS PC SDK packer's NtOpenSection(\KnownDlls\ntdll.dll)), as
+    // native run 50474286286 shows them on Windows 26100.
+    187 NtOpenDirectoryObject       Broker  3;
+    188 NtQueryDirectoryObject      Broker  7;
+    189 NtOpenSymbolicLinkObject    Broker  3;
+    190 NtQuerySymbolicLinkObject   Broker  3;
 }
 
 impl Sysno {
@@ -628,7 +635,14 @@ mod tests {
         assert_eq!(Sysno::from_raw(186), Some(Sysno::NtReleaseKeyedEvent));
         assert_eq!(Sysno::NtWaitForKeyedEvent.desc().class, Class::Broker);
         assert_eq!(Sysno::NtReleaseKeyedEvent.desc().argc, 4);
-        assert_eq!(Sysno::from_raw(187), None);
+        // D984: appended after 186.
+        assert_eq!(Sysno::from_raw(187), Some(Sysno::NtOpenDirectoryObject));
+        assert_eq!(Sysno::from_raw(188), Some(Sysno::NtQueryDirectoryObject));
+        assert_eq!(Sysno::from_raw(189), Some(Sysno::NtOpenSymbolicLinkObject));
+        assert_eq!(Sysno::from_raw(190), Some(Sysno::NtQuerySymbolicLinkObject));
+        assert_eq!(Sysno::NtQueryDirectoryObject.desc().argc, 7);
+        assert_eq!(Sysno::NtQuerySymbolicLinkObject.desc().class, Class::Broker);
+        assert_eq!(Sysno::from_raw(191), None);
     }
 
     #[test]

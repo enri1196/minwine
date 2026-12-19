@@ -201,3 +201,79 @@ pub extern "system" fn RtlFormatMessageEx(
 ) -> u32 {
     format_message(format, width, ignore_inserts, ansi, array, args, buffer, size, returned)
 }
+
+/// The caller's buffer of `_snwprintf_s`: at most `cap` units stored,
+/// every one counted.
+struct Capped {
+    buf: GuestPtr<u16>,
+    cap: u64,
+    n: u64,
+}
+
+impl Out<u16> for Capped {
+    fn put(&mut self, s: &[u16]) {
+        for &u in s {
+            if self.n < self.cap {
+                self.buf.add(self.n as usize).write(u);
+            }
+            self.n += 1;
+        }
+    }
+}
+
+/// `_snwprintf_s` with its variadic arguments at `va` (the thunk in
+/// `ptr.rs`, D984): the secure CRT's buffer rules (`_snwprintf_s`, Learn),
+/// as ucrtbase's `common_vsnprintf_s` keeps them. A NULL format, a NULL
+/// buffer with a size or count, and a zero size are -1; a zero count
+/// empties the buffer and is -1; `_TRUNCATE` or a count below the size
+/// stores what fits, terminated, and is -1 when something was cut; output
+/// that does not fit otherwise empties the buffer and is -1. ntdll has no
+/// invalid parameter handler or `errno` to report through (inferred: its
+/// CRT is the kernel-mode one). `%s` is wide, as in every Windows wide
+/// printf without `_CRT_STDIO_ISO_WIDE_SPECIFIERS`.
+pub extern "system" fn snwprintf_s_va(buf: u64, size: u64, count: u64, format: u64, va: u64) -> i32 {
+    if format == 0 {
+        return -1;
+    }
+    if buf == 0 {
+        return if size == 0 && count == 0 { 0 } else { -1 };
+    }
+    if size == 0 {
+        return -1;
+    }
+    let b = GuestPtr::<u16>::new(buf);
+    let terminate = |at: u64| b.add(at as usize).write(0);
+    if count == 0 {
+        terminate(0);
+        return -1;
+    }
+    let truncate = count == crt::secure::TRUNCATE;
+    // What may be stored before the terminator.
+    let cap = if truncate || count >= size { size - 1 } else { count };
+    let cfg = Config {
+        options: LEGACY_WIDE_SPECIFIERS,
+        mxcsr: 0,
+        count_output: false,
+        msvcrt_sizes: false,
+        positional: false,
+        t_size: false,
+    };
+    let mut out = Capped { buf: b, cap, n: 0 };
+    let len = match printf::format::<u16, _, _>(format, &mut Slots { next: va }, &mut out, &cfg) {
+        Ok(n) => n as u64,
+        Err(_) => {
+            terminate(out.n.min(cap));
+            return -1;
+        }
+    };
+    if len <= cap {
+        terminate(len);
+        return len.min(i32::MAX as u64) as i32;
+    }
+    if truncate || count < size {
+        terminate(cap);
+        return -1;
+    }
+    terminate(0);
+    -1
+}

@@ -62,6 +62,7 @@ pub mod keyed;
 pub mod locks;
 mod msi;
 pub mod named;
+pub mod objdir;
 mod objects;
 pub mod pending;
 pub mod pipes;
@@ -393,6 +394,8 @@ pub struct NtLayer {
     /// The system's keyed event, which a NULL handle names (D978): one per
     /// process, as Windows pairs only threads of one process.
     keyed_system: Arc<keyed::KeyedEvent>,
+    /// `\KnownDlls` (D984): which names it holds and the sections made.
+    known_dlls: objdir::KnownDlls,
     /// The waitable timers' deadlines (D253).
     timers: timers::Timers,
     /// The process's `NtSetTimerResolution` request (D345).
@@ -534,6 +537,7 @@ impl NtLayer {
             threads,
             names: waits::Names::default(),
             keyed_system: Arc::default(),
+            known_dlls: objdir::KnownDlls::default(),
             timers: timers::Timers::default(),
             timer_resolution: None,
             pending: pending::Requests::new(pending::RequestLimits::default()),
@@ -1757,6 +1761,35 @@ impl NtLayer {
                     outputs.insert(0, Output::new(buffer.addr(), data));
                     NtReply::Out { status: NtStatus::SUCCESS, outputs }
                 })
+            }
+            // `\KnownDlls` and its link (D984).
+            NtRequest::OpenNamespaceObject { link, handle_out, access, object } => {
+                objdir::open(self, link, handle_out, access, &object)
+            }
+            NtRequest::QueryDirectoryObject {
+                directory,
+                buffer,
+                length,
+                single,
+                restart,
+                context_ptr,
+                context,
+                return_length,
+            } => objdir::query_directory(
+                self,
+                objdir::QueryDirectory {
+                    directory,
+                    buffer: buffer.addr(),
+                    length,
+                    single,
+                    restart,
+                    context_ptr,
+                    context,
+                    return_length,
+                },
+            ),
+            NtRequest::QuerySymbolicLinkObject { link, target, maximum_length, buffer, return_length } => {
+                objdir::query_link(self, link, target, maximum_length, buffer, return_length)
             }
         };
         Handled::Reply(r.unwrap_or_else(NtReply::Status))

@@ -95,6 +95,7 @@ NtNotifyChangeDirectoryFile
 NtNotifyChangeDirectoryFileEx
 NtNotifyChangeKey
 NtNotifyChangeMultipleKeys
+NtOpenDirectoryObject
 NtOpenEvent
 NtOpenFile
 NtOpenIoCompletion
@@ -105,6 +106,7 @@ NtOpenKeyedEvent
 NtOpenMutant
 NtOpenSection
 NtOpenSemaphore
+NtOpenSymbolicLinkObject
 NtOpenProcess
 NtOpenProcessToken
 NtOpenProcessTokenEx
@@ -115,6 +117,7 @@ NtPulseEvent
 NtQueryAttributesFile
 NtQueryDirectoryFile
 NtQueryDirectoryFileEx
+NtQueryDirectoryObject
 NtQueryEvent
 NtQueryFullAttributesFile
 NtQueryInformationFile
@@ -133,6 +136,7 @@ NtQueryOpenSubKeys
 NtQueryOpenSubKeysEx
 NtQueryPerformanceCounter
 NtQuerySemaphore
+NtQuerySymbolicLinkObject
 NtQuerySystemInformation
 NtQuerySystemInformationEx
 NtQuerySystemTime
@@ -576,6 +580,7 @@ ZwNotifyChangeDirectoryFile = NtNotifyChangeDirectoryFile
 ZwNotifyChangeDirectoryFileEx = NtNotifyChangeDirectoryFileEx
 ZwNotifyChangeKey = NtNotifyChangeKey
 ZwNotifyChangeMultipleKeys = NtNotifyChangeMultipleKeys
+ZwOpenDirectoryObject = NtOpenDirectoryObject
 ZwOpenEvent = NtOpenEvent
 ZwOpenFile = NtOpenFile
 ZwOpenIoCompletion = NtOpenIoCompletion
@@ -586,6 +591,7 @@ ZwOpenKeyedEvent = NtOpenKeyedEvent
 ZwOpenMutant = NtOpenMutant
 ZwOpenSection = NtOpenSection
 ZwOpenSemaphore = NtOpenSemaphore
+ZwOpenSymbolicLinkObject = NtOpenSymbolicLinkObject
 ZwOpenProcess = NtOpenProcess
 ZwOpenProcessToken = NtOpenProcessToken
 ZwOpenProcessTokenEx = NtOpenProcessTokenEx
@@ -596,6 +602,7 @@ ZwPulseEvent = NtPulseEvent
 ZwQueryAttributesFile = NtQueryAttributesFile
 ZwQueryDirectoryFile = NtQueryDirectoryFile
 ZwQueryDirectoryFileEx = NtQueryDirectoryFileEx
+ZwQueryDirectoryObject = NtQueryDirectoryObject
 ZwQueryEvent = NtQueryEvent
 ZwQueryFullAttributesFile = NtQueryFullAttributesFile
 ZwQueryInformationFile = NtQueryInformationFile
@@ -614,6 +621,7 @@ ZwQueryOpenSubKeys = NtQueryOpenSubKeys
 ZwQueryOpenSubKeysEx = NtQueryOpenSubKeysEx
 ZwQueryPerformanceCounter = NtQueryPerformanceCounter
 ZwQuerySemaphore = NtQuerySemaphore
+ZwQuerySymbolicLinkObject = NtQuerySymbolicLinkObject
 ZwQuerySystemInformation = NtQuerySystemInformation
 ZwQuerySystemInformationEx = NtQuerySystemInformationEx
 ZwQuerySystemTime = NtQuerySystemTime
@@ -756,3 +764,6 @@ MD5Final
 __chkstk = ___chkstk_ms
 memcmp = memcmp
 memset = memset
+; D984: the secure wide printf preloader.dll's error reporter calls (the PS
+; PC SDK packer's error path): a variadic thunk in ptr.rs over message.rs.
+_snwprintf_s

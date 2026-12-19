@@ -15207,7 +15207,7 @@ ntdll.dll	NtNotifyChangeDirectoryFileEx	core	M9	partial	T16	M9	directory-notific
 ntdll.dll	NtNotifyChangeKey	core	M9	partial	T19	M9	registry-nt	registry-nt
 ntdll.dll	NtNotifyChangeMultipleKeys	core	M9	partial	T19	M9	registry-nt	registry-nt
 ntdll.dll	NtNotifyChangeSession	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	NtOpenDirectoryObject	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	NtOpenDirectoryObject	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtOpenEnlistment	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtOpenEvent	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtOpenEventPair	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -15231,7 +15231,7 @@ ntdll.dll	NtOpenResourceManager	core	wontfix	missing	POST	post-M9	tier-default-p
 ntdll.dll	NtOpenSection	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtOpenSemaphore	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtOpenSession	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	NtOpenSymbolicLinkObject	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	NtOpenSymbolicLinkObject	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtOpenThread	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtOpenThreadToken	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtOpenThreadTokenEx	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -15261,7 +15261,7 @@ ntdll.dll	NtQueryDefaultLocale	core	later	missing	POST	post-M9	tier-default-post
 ntdll.dll	NtQueryDefaultUILanguage	core	M9	tested	T41	M9	ui-language-mui-resources	ui-language
 ntdll.dll	NtQueryDirectoryFile	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtQueryDirectoryFileEx	core	M4	partial	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	NtQueryDirectoryObject	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	NtQueryDirectoryObject	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtQueryDriverEntryOrder	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtQueryEaFile	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtQueryEvent	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -15298,7 +15298,7 @@ ntdll.dll	NtQuerySecurityAttributesToken	core	later	missing	POST	post-M9	tier-de
 ntdll.dll	NtQuerySecurityObject	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtQuerySecurityPolicy	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtQuerySemaphore	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	NtQuerySymbolicLinkObject	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	NtQuerySymbolicLinkObject	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtQuerySystemEnvironmentValue	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtQuerySystemEnvironmentValueEx	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtQuerySystemInformation	core	M3	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -16831,7 +16831,7 @@ ntdll.dll	ZwNotifyChangeDirectoryFileEx	core	M9	partial	T16	M9	directory-notific
 ntdll.dll	ZwNotifyChangeKey	core	M9	partial	T19	M9	registry-nt	registry-nt
 ntdll.dll	ZwNotifyChangeMultipleKeys	core	M9	partial	T19	M9	registry-nt	registry-nt
 ntdll.dll	ZwNotifyChangeSession	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	ZwOpenDirectoryObject	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	ZwOpenDirectoryObject	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwOpenEnlistment	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwOpenEvent	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwOpenEventPair	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -16855,7 +16855,7 @@ ntdll.dll	ZwOpenResourceManager	core	wontfix	missing	POST	post-M9	tier-default-p
 ntdll.dll	ZwOpenSection	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwOpenSemaphore	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwOpenSession	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	ZwOpenSymbolicLinkObject	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	ZwOpenSymbolicLinkObject	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwOpenThread	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwOpenThreadToken	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwOpenThreadTokenEx	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -16885,7 +16885,7 @@ ntdll.dll	ZwQueryDefaultLocale	core	later	missing	POST	post-M9	tier-default-post
 ntdll.dll	ZwQueryDefaultUILanguage	core	M9	tested	T41	M9	ui-language-mui-resources	ui-language
 ntdll.dll	ZwQueryDirectoryFile	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwQueryDirectoryFileEx	core	M4	partial	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	ZwQueryDirectoryObject	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	ZwQueryDirectoryObject	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwQueryDriverEntryOrder	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwQueryEaFile	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwQueryEvent	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -16922,7 +16922,7 @@ ntdll.dll	ZwQuerySecurityAttributesToken	core	later	missing	POST	post-M9	tier-de
 ntdll.dll	ZwQuerySecurityObject	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwQuerySecurityPolicy	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwQuerySemaphore	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	ZwQuerySymbolicLinkObject	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	ZwQuerySymbolicLinkObject	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwQuerySystemEnvironmentValue	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwQuerySystemEnvironmentValueEx	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwQuerySystemInformation	core	M3	partial	POST	post-M9	tier-default-post-m9	post-tracked
@@ -17121,7 +17121,7 @@ ntdll.dll	_snprintf	core	later	missing	POST	post-M9	tier-default-post-m9	post-tr
 ntdll.dll	_snprintf_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	_snscanf_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	_snwprintf	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	_snwprintf_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	_snwprintf_s	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	_snwscanf_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	_splitpath	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	_splitpath_s	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked

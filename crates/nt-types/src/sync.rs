@@ -150,6 +150,42 @@ pub mod keyed_event {
     pub const SYSTEM_NAME: &str = "\\KernelObjects\\CritSecOutOfMemoryEvent";
 }
 
+/// Object directories (D984): `DIRECTORY_*` rights (`wdm.h`). The generic
+/// mapping is the documented one of the directory type (inferred: read and
+/// execute query and traverse, write creates).
+pub mod directory {
+    use super::*;
+    pub const QUERY: u32 = 0x0001;
+    pub const TRAVERSE: u32 = 0x0002;
+    pub const CREATE_OBJECT: u32 = 0x0004;
+    pub const CREATE_SUBDIRECTORY: u32 = 0x0008;
+    pub const ALL_ACCESS: u32 = STANDARD_RIGHTS_REQUIRED | 0xF;
+    pub const MAPPING: Mapping = Mapping {
+        read: STANDARD_RIGHTS | QUERY | TRAVERSE,
+        write: STANDARD_RIGHTS | CREATE_OBJECT | CREATE_SUBDIRECTORY,
+        execute: STANDARD_RIGHTS | QUERY | TRAVERSE,
+        all: ALL_ACCESS,
+    };
+    /// `OBJECT_DIRECTORY_INFORMATION`: two `UNICODE_STRING`s, the name and
+    /// the type name.
+    pub const ENTRY_SIZE: usize = 32;
+}
+
+/// Symbolic link objects (D984): `SYMBOLIC_LINK_QUERY` and
+/// `SYMBOLIC_LINK_ALL_ACCESS` (`wdm.h`); the generic mapping is inferred
+/// from the right's name.
+pub mod symbolic_link {
+    use super::*;
+    pub const QUERY: u32 = 0x0001;
+    pub const ALL_ACCESS: u32 = STANDARD_RIGHTS_REQUIRED | QUERY;
+    pub const MAPPING: Mapping = Mapping {
+        read: STANDARD_RIGHTS | QUERY,
+        write: STANDARD_RIGHTS,
+        execute: STANDARD_RIGHTS | QUERY,
+        all: ALL_ACCESS,
+    };
+}
+
 /// Job objects (D798): `JOB_OBJECT_*` rights (`winnt.h`), the limit
 /// information classes and flags minwine reads. The generic mapping is
 /// inferred from the rights' names, not read from a native run.

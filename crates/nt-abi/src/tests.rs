@@ -1728,3 +1728,50 @@ fn msi_call_refuses_bad_buffers_with_windows_statuses() {
     let c = RawCall::new(Sysno::MinwineMsi, &[1, 0xFFFF_0000_0000_0002, BUF, 0xFFFF_0000_0000_0005, OUT, 8, 0]);
     assert!(matches!(d(c, &m).unwrap(), NtRequest::Msi { op: 2, input, .. } if input == b"hello"));
 }
+
+// ------------------------------------------------------------ \KnownDlls (D984)
+
+/// NtQueryDirectoryObject's Context and ReturnLength (D984).
+const DIR_CONTEXT: u64 = OUT + 0x10;
+const DIR_RETURN: u64 = OUT + 0x14;
+
+#[test]
+fn namespace_object_calls_decode_their_pointers() {
+    let m = mem();
+    put_oa(&m, 0, r"\KnownDlls");
+    for (nr, link) in [(Sysno::NtOpenDirectoryObject, false), (Sysno::NtOpenSymbolicLinkObject, true)] {
+        let req = d(RawCall::new(nr, &[OUT, 0xFFFF_FFFF_0000_0003, OA]), &m).unwrap();
+        let NtRequest::OpenNamespaceObject { link: l, handle_out, access, object } = req else { panic!() };
+        assert_eq!((l, handle_out.addr(), access), (link, OUT, 3), "ULONG access truncated");
+        assert_eq!(object.name.as_deref(), Some(&wide(r"\KnownDlls")[..]));
+        assert_eq!(d(RawCall::new(nr, &[0, 3, OA]), &m), Err(NtStatus::ACCESS_VIOLATION));
+        assert_eq!(d(RawCall::new(nr, &[OUT + 4, 3, OA]), &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
+        assert!(d(RawCall::new(nr, &[OUT, 3, 0]), &m).is_err(), "no OBJECT_ATTRIBUTES");
+    }
+    // NtQueryDirectoryObject: the context is read; the booleans are bytes.
+    m.write_u32(DIR_CONTEXT, 7).unwrap();
+    let q = |buf: u64, len: u64, ctx: u64, ret: u64| {
+        RawCall::new(Sysno::NtQueryDirectoryObject, &[0x40, buf, len, 0x101, 0x100, ctx, ret])
+    };
+    let req = d(q(BUF, 0xFFFF_0000_0000_0040, DIR_CONTEXT, DIR_RETURN), &m).unwrap();
+    let NtRequest::QueryDirectoryObject { length, single, restart, context, return_length, .. } = req else { panic!() };
+    assert_eq!((length, single, restart, context), (0x40, true, false, 7));
+    assert_eq!(return_length.map(|p| p.addr()), Some(DIR_RETURN));
+    assert!(matches!(
+        d(q(BUF, 0x40, DIR_CONTEXT, 0), &m).unwrap(),
+        NtRequest::QueryDirectoryObject { return_length: None, .. }
+    ));
+    assert_eq!(d(q(BUF, 0x40, 0, 0), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(q(BUF, 0x40, DIR_CONTEXT + 1, 0), &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
+    assert_eq!(d(q(BUF + 2, 0x40, DIR_CONTEXT, 0), &m), Err(NtStatus::DATATYPE_MISALIGNMENT));
+    assert!(d(q(BUF, 0x40, DIR_CONTEXT, DIR_RETURN - 1), &m).is_err());
+    // NtQuerySymbolicLinkObject: the UNICODE_STRING is read.
+    put_unicode(&m, NAME, NAME + 16, "abc");
+    let l = |target: u64, ret: u64| RawCall::new(Sysno::NtQuerySymbolicLinkObject, &[0x44, target, ret]);
+    let req = d(l(NAME, OUT), &m).unwrap();
+    let NtRequest::QuerySymbolicLinkObject { maximum_length, buffer, return_length, .. } = req else { panic!() };
+    assert_eq!((maximum_length, buffer, return_length.map(|p| p.addr())), (6, NAME + 16, Some(OUT)));
+    assert_eq!(d(l(0, OUT), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert_eq!(d(l(0x7000_0000, OUT), &m), Err(NtStatus::ACCESS_VIOLATION));
+    assert!(d(l(NAME, OUT + 1), &m).is_err());
+}

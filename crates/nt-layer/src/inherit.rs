@@ -476,7 +476,9 @@ impl NtLayer {
                 // In-process only (D938).
                 | Object::GpuShared(_)
                 // Pairs only within one process (D978); not carried over.
-                | Object::KeyedEvent(_) => {
+                | Object::KeyedEvent(_)
+                // Not carried over (D984): the child opens its own.
+                | Object::Namespace(_) => {
                     return Err(unsupported());
                 }
             };

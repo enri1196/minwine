@@ -1482,6 +1482,14 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   - An exception a `DLL_THREAD_ATTACH` TLS callback does not handle ends
     that callback.
   - Self-checking case `m11_mapdll`.
+- `\KnownDlls` (M11, D984): `NtOpenDirectoryObject`,
+  `NtQueryDirectoryObject`, `NtOpenSymbolicLinkObject`,
+  `NtQuerySymbolicLinkObject`, and `NtOpenSection` of `\KnownDlls\<name>`,
+  as native run 50474286286 (Windows 26100) shows them. The directory
+  holds image sections of the run's DLL names that minwine's System32
+  holds (28 of 43; no WOW64 DLLs), and `KnownDllPath` leads to
+  `C:\Windows\System32`. Other object directories are not modelled. ntdll
+  exports `_snwprintf_s`. Self-checking case `m11_knowndlls`.
 - Signed messages and WinTrust's provider data (M11, D954), for God of War
   Ragnarök's checks of the PS PC SDK runtime's signature:
   - `CryptVerifyMessageSignature` checks the signer's signature with its

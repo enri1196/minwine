@@ -801,6 +801,9 @@ plan ntdll.dll NtIsProcessInJob|ZwIsProcessInJob M11
 # D978 (amends D75's wontfix): keyed events, which the PS PC SDK packer
 # (God of War Ragnarok) calls through raw syscalls.
 plan ntdll.dll NtCreateKeyedEvent|NtOpenKeyedEvent|NtWaitForKeyedEvent|NtReleaseKeyedEvent|ZwCreateKeyedEvent|ZwOpenKeyedEvent|ZwWaitForKeyedEvent|ZwReleaseKeyedEvent M11
+# D984: \KnownDlls, which the PS PC SDK packer opens through a raw
+# NtOpenSection, and the _snwprintf_s its error reporter calls.
+plan ntdll.dll NtOpenDirectoryObject|NtQueryDirectoryObject|NtOpenSymbolicLinkObject|NtQuerySymbolicLinkObject|ZwOpenDirectoryObject|ZwQueryDirectoryObject|ZwOpenSymbolicLinkObject|ZwQuerySymbolicLinkObject|_snwprintf_s M11
 plan combase.dll|ole32.dll PropVariantCopy M11
 plan shell32.dll ShellExecuteExW M11
 plan ws2_32.dll InetNtopW M11
