@@ -787,6 +787,21 @@ impl Owner {
         // SAFETY: live SDL window, current owner; NULL mode is the desktop mode.
         unsafe { sdl3_sys::video::SDL_SetWindowFullscreenMode(p, std::ptr::null()) };
         if on && display != 0 {
+            // A window already fullscreen on another display leaves
+            // fullscreen first: SDL takes a second fullscreen request as
+            // done, so the window would stay where it is (D1020).
+            // SAFETY: as above.
+            let now = unsafe { sdl3_sys::video::SDL_GetDisplayForWindow(p) };
+            // SAFETY: as above.
+            let flags = unsafe { sdl3_sys::video::SDL_GetWindowFlags(p) };
+            if flags & sdl3_sys::video::SDL_WINDOW_FULLSCREEN != 0 && now != display {
+                // SAFETY: as above.
+                unsafe { sdl3_sys::video::SDL_SetWindowFullscreen(p, false) };
+                // The compositor applies the change before the next one, or
+                // SDL folds the two into none.
+                // SAFETY: as above.
+                unsafe { sdl3_sys::video::SDL_SyncWindow(p) };
+            }
             let at = (sdl3_sys::video::SDL_WINDOWPOS_CENTERED_MASK | (display & 0xFFFF)) as i32;
             // SAFETY: as above. The result is not looked at: a toplevel's
             // position is refused on Wayland, after the pending display is set.

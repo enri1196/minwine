@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1002 entries: 991 active, 11 superseded.
+1003 entries: 992 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1027,5 +1027,6 @@ is in `claude.md`, section "Decisions".
 | D1017 | Asynchronous WinHTTP writes the caller's counts and completes at once when it can | active | M11 | — | — | [D1017-m11-asynchronous-winhttp-writes-the-caller-s-counts-and-completes-at-once-when-it-can.md](D1017-m11-asynchronous-winhttp-writes-the-caller-s-counts-and-completes-at-once-when-it-can.md) |
 | D1018 | A thread affinity mask keeps the process's processors (amends D75) | active | M11 | — | — | [D1018-m11-a-thread-affinity-mask-keeps-the-process-s-processors-amends-d75.md](D1018-m11-a-thread-affinity-mask-keeps-the-process-s-processors-amends-d75.md) |
 | D1019 | A topmost monitor-sized window is fullscreen, and Steam's virtual gamepad info reaches SDL | active | M11 | — | — | [D1019-m11-a-topmost-monitor-sized-window-is-fullscreen-and-steam-s-virtual-gamepad-info-reaches-sdl.md](D1019-m11-a-topmost-monitor-sized-window-is-fullscreen-and-steam-s-virtual-gamepad-info-reaches-sdl.md) |
+| D1020 | A fullscreen window moved to another display leaves fullscreen first | active | M11 | — | — | [D1020-m11-a-fullscreen-window-moved-to-another-display-leaves-fullscreen-first.md](D1020-m11-a-fullscreen-window-moved-to-another-display-leaves-fullscreen-first.md) |
 
 <!-- index:end -->
