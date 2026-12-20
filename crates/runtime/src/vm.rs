@@ -335,8 +335,8 @@ struct Region<S> {
     size: u64,
     kind: MemType,
     alloc_protect: u32,
-    /// Per page: `None` reserved, `Some` committed.
-    pages: Vec<Option<Protect>>,
+    /// The state of every page: `None` reserved, `Some` committed.
+    pages: Pages,
     /// The view a mapped region is.
     view: Option<View<S>>,
     /// Allocated with `MEM_WRITE_WATCH` (D730): the host watches all of it.
@@ -354,8 +354,96 @@ impl<S> Region<S> {
         self.end().next_multiple_of(ALLOCATION_GRANULARITY)
     }
 
-    fn page_index(&self, addr: u64) -> usize {
-        ((addr - self.base) / PAGE_SIZE) as usize
+    fn page_index(&self, addr: u64) -> u64 {
+        (addr - self.base) / PAGE_SIZE
+    }
+}
+
+/// A reservation's page states as runs: `runs[k]` is the first page of
+/// run `k` and the state of its pages (`None` reserved, `Some` committed).
+/// The first run starts at page 0, starts ascend, and adjacent runs always
+/// differ in state, so a run ends exactly where the state changes. A query
+/// is a binary search, and the memory is proportional to the runs, not to
+/// the pages.
+#[derive(Clone, Debug)]
+struct Pages {
+    runs: Vec<(u64, Option<Protect>)>,
+    /// The number of pages.
+    len: u64,
+}
+
+impl Pages {
+    /// `len` (at least 1) pages, all in `state`.
+    fn new(len: u64, state: Option<Protect>) -> Self {
+        Pages { runs: vec![(0, state)], len }
+    }
+
+    /// One page per state, in order (at least one).
+    fn from_states(states: impl IntoIterator<Item = Option<Protect>>) -> Self {
+        let mut runs: Vec<(u64, Option<Protect>)> = Vec::new();
+        let mut len = 0;
+        for s in states {
+            if runs.last().is_none_or(|&(_, last)| last != s) {
+                runs.push((len, s));
+            }
+            len += 1;
+        }
+        Pages { runs, len }
+    }
+
+    /// The index of the run holding page `i` (below `len`).
+    fn run_of(&self, i: u64) -> usize {
+        self.runs.partition_point(|&(first, _)| first <= i) - 1
+    }
+
+    /// The page after the last of run `k`.
+    fn run_end(&self, k: usize) -> u64 {
+        self.runs.get(k + 1).map_or(self.len, |&(first, _)| first)
+    }
+
+    /// Page `i`'s state, and how many pages from `i` on share it.
+    fn run_from(&self, i: u64) -> (Option<Protect>, u64) {
+        let k = self.run_of(i);
+        (self.runs[k].1, self.run_end(k) - i)
+    }
+
+    /// The runs over pages `a..b` (`a < b <= len`), clipped to it, in order:
+    /// first page, end page and state.
+    fn runs_in(&self, a: u64, b: u64) -> impl Iterator<Item = (u64, u64, Option<Protect>)> + '_ {
+        (self.run_of(a)..self.runs.len())
+            .map(|k| (self.runs[k].0, self.run_end(k), self.runs[k].1))
+            .take_while(move |&(first, _, _)| first < b)
+            .map(move |(first, end, s)| (first.max(a), end.min(b), s))
+    }
+
+    /// The number of committed pages.
+    fn committed(&self) -> u64 {
+        (0..self.runs.len()).filter(|&k| self.runs[k].1.is_some()).map(|k| self.run_end(k) - self.runs[k].0).sum()
+    }
+
+    /// Put pages `a..b` (`a < b <= len`) in `state`, merging equal runs.
+    fn fill(&mut self, a: u64, b: u64, state: Option<Protect>) {
+        let (ka, kb) = (self.run_of(a), self.run_of(b - 1));
+        // Rewrite the runs `ka..=kb` with their neighbours, so a run equal
+        // to the new state on either side merges with it.
+        let (lo, hi) = (ka.saturating_sub(1), (kb + 2).min(self.runs.len()));
+        let mut new = Vec::with_capacity(hi - lo + 2);
+        new.extend_from_slice(&self.runs[lo..ka]);
+        if self.runs[ka].0 < a {
+            new.push(self.runs[ka]);
+        }
+        new.push((a, state));
+        if b < self.run_end(kb) {
+            new.push((b, self.runs[kb].1));
+        }
+        new.extend_from_slice(&self.runs[kb + 1..hi]);
+        new.dedup_by(|cur, prev| cur.1 == prev.1);
+        self.runs.splice(lo..hi, new);
+    }
+
+    /// Pages `a..b` (`a < b <= len`) as pages of their own.
+    fn slice(&self, a: u64, b: u64) -> Pages {
+        Pages { runs: self.runs_in(a, b).map(|(first, _, s)| (first - a, s)).collect(), len: b - a }
     }
 }
 
@@ -425,7 +513,7 @@ impl<H: Host> Vm<H> {
             size: r.size,
             kind: r.kind,
             allocation_protect: r.alloc_protect,
-            committed: r.pages.iter().filter(|p| p.is_some()).count() as u64 * PAGE_SIZE,
+            committed: r.pages.committed() * PAGE_SIZE,
             pagefile_view: r.view.as_ref().map(|v| H::source_is_anonymous(&v.source)),
         })
     }
@@ -630,7 +718,7 @@ impl<H: Host> Vm<H> {
         commit: Option<Protect>,
         watched: bool,
     ) {
-        let pages = vec![commit; (size / PAGE_SIZE) as usize];
+        let pages = Pages::new(size / PAGE_SIZE, commit);
         self.regions.insert(base, Region { base, size, kind, alloc_protect, pages, view: None, watched });
     }
 
@@ -656,7 +744,7 @@ impl<H: Host> Vm<H> {
         })?;
         let id = self.next_view;
         self.next_view += 1;
-        let pages = vec![Some(protect); (size / PAGE_SIZE) as usize];
+        let pages = Pages::new(size / PAGE_SIZE, Some(protect));
         let view = View { id, source, offset, shared, max: protect };
         let region = Region {
             base,
@@ -763,7 +851,7 @@ impl<H: Host> Vm<H> {
             size,
             kind: MemType::Image,
             alloc_protect: PAGE_EXECUTE_WRITECOPY,
-            pages: pages.iter().map(|&p| Some(p)).collect(),
+            pages: Pages::from_states(pages.iter().map(|&p| Some(p))),
             view: Some(view),
             watched: false,
         };
@@ -810,7 +898,7 @@ impl<H: Host> Vm<H> {
     fn set_pages(&mut self, start: u64, end: u64, state: Option<Protect>) {
         let r = self.region_mut(start);
         let (a, b) = (r.page_index(start), r.page_index(end));
-        r.pages[a..b].fill(state);
+        r.pages.fill(a, b, state);
     }
 
     /// Commit the pages of `[addr, addr + size)` with `protect`. The range
@@ -829,11 +917,11 @@ impl<H: Host> Vm<H> {
     pub fn protect(&mut self, addr: u64, size: u64, protect: Protect) -> Result<Protect, VmError> {
         let (start, end) = self.page_range(addr, size)?;
         let r = self.region_of(start, end)?;
-        let pages = &r.pages[r.page_index(start)..r.page_index(end)];
-        if let Some(i) = pages.iter().position(Option::is_none) {
-            return Err(VmError::NotCommitted { addr: start + i as u64 * PAGE_SIZE });
+        let (a, b) = (r.page_index(start), r.page_index(end));
+        if let Some((first, _, _)) = r.pages.runs_in(a, b).find(|&(_, _, s)| s.is_none()) {
+            return Err(VmError::NotCommitted { addr: r.base + first * PAGE_SIZE });
         }
-        let old = pages[0].expect("all committed");
+        let old = r.pages.run_from(a).0.expect("all committed");
         self.host.protect(start, end - start, protect)?;
         self.set_pages(start, end, Some(protect));
         Ok(old)
@@ -875,20 +963,23 @@ impl<H: Host> Vm<H> {
     /// splits the region.
     pub fn release_range(&mut self, addr: u64, size: u64) -> Result<(), VmError> {
         let (start, end) = self.page_range(addr, size)?;
-        let r = self.region_of(start, end)?.clone();
-        if r.watched {
+        let r = self.region_of(start, end)?;
+        let (base, watched) = (r.base, r.watched);
+        if watched {
             // As in `release`: the pages left on either side stay watched.
             let _ = self.host.unwatch(start, end - start);
         }
         self.host.release(start, end - start)?;
-        self.regions.remove(&r.base);
-        let (a, b) = (r.page_index(start), r.page_index(end));
+        let r = self.regions.remove(&base).expect("checked by region_of");
+        let (a, b, r_end) = (r.page_index(start), r.page_index(end), r.end());
         if start > r.base {
-            let lower = Region { size: start - r.base, pages: r.pages[..a].to_vec(), ..r.clone() };
+            let pages = r.pages.slice(0, a);
+            let lower = Region { size: start - r.base, pages, view: r.view.clone(), ..r };
             self.regions.insert(lower.base, lower);
         }
-        if end < r.end() {
-            let upper = Region { base: end, size: r.end() - end, pages: r.pages[b..].to_vec(), ..r };
+        if end < r_end {
+            let pages = r.pages.slice(b, r.pages.len);
+            let upper = Region { base: end, size: r_end - end, pages, ..r };
             self.regions.insert(upper.base, upper);
         }
         Ok(())
@@ -943,14 +1034,13 @@ impl<H: Host> Vm<H> {
         let page = align_down(addr, PAGE_SIZE);
         match self.regions.range(..=page).next_back().map(|(_, r)| r).filter(|r| page < r.end()) {
             Some(r) => {
-                let i = r.page_index(page);
-                let run = r.pages[i..].iter().take_while(|&&p| p == r.pages[i]).count() as u64;
+                let (state, run) = r.pages.run_from(r.page_index(page));
                 Ok(MemoryInfo {
                     base: page,
                     allocation_base: r.base,
                     allocation_protect: r.alloc_protect,
                     region_size: run * PAGE_SIZE,
-                    state: r.pages[i].map_or(State::Reserved, State::Committed),
+                    state: state.map_or(State::Reserved, State::Committed),
                     kind: Some(r.kind),
                 })
             }
@@ -973,11 +1063,11 @@ impl<H: Host> Vm<H> {
     fn check_access(&self, addr: u64, len: usize, ok: fn(Protect) -> bool) -> Result<(), VmError> {
         let (start, end) = self.page_range(addr, len as u64)?;
         let r = self.region_of(start, end)?;
-        for (i, p) in r.pages[r.page_index(start)..r.page_index(end)].iter().enumerate() {
-            let at = start + i as u64 * PAGE_SIZE;
+        for (first, _, p) in r.pages.runs_in(r.page_index(start), r.page_index(end)) {
+            let at = r.base + first * PAGE_SIZE;
             match p {
                 None => return Err(VmError::NotCommitted { addr: at }),
-                Some(p) if !ok(*p) => return Err(VmError::AccessDenied { addr: at }),
+                Some(p) if !ok(p) => return Err(VmError::AccessDenied { addr: at }),
                 Some(_) => {}
             }
         }

@@ -756,9 +756,10 @@ pub fn parse_case(id: &str, name: &str, text: &str) -> Result<Case> {
                     case.stages.push(Stage::Verify { path: path.to_string(), sha256: sha.to_string() });
                 }
                 ("blocked", _) if !v.is_empty() && case.blocked.is_none() => case.blocked = Some(v.into()),
-                ("installed", [dir]) if case.installed.is_none() => {
-                    safe_relative(dir).map_err(at)?;
-                    case.installed = Some(dir.to_string());
+                // A folder with spaces (`The Witcher 3`): the whole value.
+                ("installed", [_, ..]) if case.installed.is_none() => {
+                    safe_relative(v).map_err(at)?;
+                    case.installed = Some(v.to_string());
                 }
                 ("blank", [path]) => {
                     safe_relative(path).map_err(at)?;

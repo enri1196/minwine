@@ -347,7 +347,17 @@ impl LoaderLock {
     fn publish(&self, s: &(u32, u32)) {
         use core::mem::offset_of;
         use guest_mem::GuestMemoryExt;
-        use nt_types::abi::RtlCriticalSection as Cs;
+        use nt_types::abi::{Plain, RtlCriticalSection as Cs};
+        /// `LockCount`, `RecursionCount` and `OwningThread`, as they lie in
+        /// the critical section.
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct Held {
+            lock_count: i32,
+            recursion_count: i32,
+            owning_thread: u64,
+        }
+        nt_types::plain_impl!(Held { lock_count, recursion_count, owning_thread });
         let Some(v) = self.view.get() else { return };
         let cs = match v.mem.read_u64(v.field) {
             Ok(0) | Err(_) => return,
@@ -355,12 +365,17 @@ impl LoaderLock {
         };
         let (count, recursion, owner) =
             if s.0 == 0 { (LOCK_COUNT_FREE, 0, 0u64) } else { (LOCK_COUNT_HELD, s.1 as i32, u64::from(s.0)) };
-        let (count, recursion, owner) = (count.to_le_bytes(), recursion.to_le_bytes(), owner.to_le_bytes());
-        let _ = v.mem.write_parts(&[
-            (cs + offset_of!(Cs, lock_count) as u64, &count),
-            (cs + offset_of!(Cs, recursion_count) as u64, &recursion),
-            (cs + offset_of!(Cs, owning_thread) as u64, &owner),
-        ]);
+        // The three fields are adjacent: one guarded copy, not three (every
+        // LoadLibrary, GetProcAddress and FreeLibrary takes and frees the lock).
+        const START: usize = offset_of!(Cs, lock_count);
+        const _: () = assert!(
+            offset_of!(Cs, recursion_count) == START + 4 && offset_of!(Cs, owning_thread) == START + 8,
+            "LockCount, RecursionCount and OwningThread are adjacent"
+        );
+        let held = Held { lock_count: count, recursion_count: recursion, owning_thread: owner };
+        let mut fields = [0u8; size_of::<Held>()];
+        held.write_to(&mut fields);
+        let _ = v.mem.write(cs + START as u64, &fields);
     }
 
     /// Take the lock for `tid`, waiting while another thread holds it.

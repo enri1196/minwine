@@ -353,3 +353,267 @@ fn a_failed_watch_maps_nothing() {
         assert!(vm.host.pages.is_empty());
     }
 }
+
+// ---- page state as runs: queries see maximal runs of equal pages
+
+/// `(base offset, size, state)` of each query from `a`'s first page to the
+/// end of its reservation.
+fn walk(vm: &Vm<MockHost>, a: u64) -> Vec<(u64, u64, State)> {
+    let end = a + vm.region_at(a).unwrap().1;
+    let mut out = Vec::new();
+    let mut at = a;
+    while at < end {
+        let q = vm.query(at).unwrap();
+        assert_eq!(q.allocation_base, a);
+        out.push((q.base - a, q.region_size, q.state));
+        at = q.base + q.region_size;
+    }
+    out
+}
+
+#[test]
+fn runs_split_and_merge_through_commit_protect_and_decommit() {
+    use State::{Committed as C, Reserved as R};
+    let (rw, ro) = (Protect::ReadWrite, Protect::ReadOnly);
+    let mut vm = vm();
+    let a = vm.reserve(None, 0x10_000, MemType::Private, rw).unwrap();
+    assert_eq!(walk(&vm, a), [(0, 0x10_000, R)]);
+    // A commit in the middle splits the reservation in three.
+    vm.commit(a + 0x4000, 0x4000, rw).unwrap();
+    assert_eq!(walk(&vm, a), [(0, 0x4000, R), (0x4000, 0x4000, C(rw)), (0x8000, 0x8000, R)]);
+    // A query inside a run reports from its page to the run's end.
+    let q = vm.query(a + 0x5123).unwrap();
+    assert_eq!((q.base, q.region_size), (a + 0x5000, 0x3000));
+    // A protect in the middle of the committed run splits it again.
+    assert_eq!(vm.protect(a + 0x5000, 0x2000, ro), Ok(rw));
+    assert_eq!(
+        walk(&vm, a),
+        [
+            (0, 0x4000, R),
+            (0x4000, 0x1000, C(rw)),
+            (0x5000, 0x2000, C(ro)),
+            (0x7000, 0x1000, C(rw)),
+            (0x8000, 0x8000, R)
+        ]
+    );
+    // Protecting the middle run back makes it equal to both neighbours:
+    // the three merge into one.
+    assert_eq!(vm.protect(a + 0x5000, 0x2000, rw), Ok(ro));
+    assert_eq!(walk(&vm, a), [(0, 0x4000, R), (0x4000, 0x4000, C(rw)), (0x8000, 0x8000, R)]);
+    // Committing the gaps with the same protection merges everything.
+    vm.commit(a, 0x4000, rw).unwrap();
+    vm.commit(a + 0x8000, 0x8000, rw).unwrap();
+    assert_eq!(walk(&vm, a), [(0, 0x10_000, C(rw))]);
+    // A decommit across a run edge, then one that re-joins two reserved runs.
+    vm.protect(a + 0x2000, 0x2000, ro).unwrap();
+    vm.decommit(a + 0x3000, 0x2000).unwrap();
+    assert_eq!(
+        walk(&vm, a),
+        [(0, 0x2000, C(rw)), (0x2000, 0x1000, C(ro)), (0x3000, 0x2000, R), (0x5000, 0xB000, C(rw))]
+    );
+    vm.decommit(a + 0x1000, 0x2000).unwrap();
+    assert_eq!(walk(&vm, a), [(0, 0x1000, C(rw)), (0x1000, 0x4000, R), (0x5000, 0xB000, C(rw))]);
+    // The first and the last page alone.
+    vm.protect(a, 0x1000, ro).unwrap();
+    vm.decommit(a + 0xF000, 0x1000).unwrap();
+    assert_eq!(walk(&vm, a), [(0, 0x1000, C(ro)), (0x1000, 0x4000, R), (0x5000, 0xA000, C(rw)), (0xF000, 0x1000, R)]);
+    // A protect over a reserved page names the first one, inside a run.
+    assert_eq!(vm.protect(a, 0x3000, rw), Err(VmError::NotCommitted { addr: a + 0x1000 }));
+    assert_eq!(vm.protect(a + 0x6000, 0xA000, rw), Err(VmError::NotCommitted { addr: a + 0xF000 }));
+    // The failures changed nothing.
+    assert_eq!(walk(&vm, a).len(), 4);
+}
+
+#[test]
+fn region_info_counts_committed_runs() {
+    let mut vm = vm();
+    let a = vm.reserve(None, 0x20_000, MemType::Private, Protect::ReadWrite).unwrap();
+    assert_eq!(vm.region_info(a + 0x1234).unwrap().committed, 0);
+    vm.commit(a + 0x1000, 0x3000, Protect::ReadWrite).unwrap();
+    vm.commit(a + 0x8000, 0x2000, Protect::ReadOnly).unwrap();
+    vm.commit(a + 0xA000, 0x1000, Protect::ReadWrite).unwrap();
+    let info = vm.region_info(a + 0x1F000).unwrap();
+    assert_eq!((info.base, info.size, info.committed), (a, 0x20_000, 0x6000));
+    vm.decommit(a + 0x2000, 0x7000).unwrap();
+    assert_eq!(vm.region_info(a).unwrap().committed, 0x1000 + 0x1000 + 0x1000);
+    vm.commit(a, 0x20_000, Protect::NoAccess).unwrap();
+    assert_eq!(vm.region_info(a).unwrap().committed, 0x20_000);
+}
+
+#[test]
+fn check_access_walks_runs_and_names_the_first_bad_page() {
+    let mut vm = vm();
+    let a = vm.reserve(None, 0x8000, MemType::Private, Protect::ReadWrite).unwrap();
+    vm.commit(a, 0x3000, Protect::ReadWrite).unwrap();
+    vm.commit(a + 0x3000, 0x2000, Protect::ReadOnly).unwrap();
+    vm.commit(a + 0x6000, 0x2000, Protect::ReadWrite).unwrap();
+    // A read across the read-write and read-only runs passes.
+    let mut buf = vec![0u8; 0x3000];
+    vm.read(a + 0x1800, &mut buf).unwrap();
+    // A write across them stops at the first read-only page.
+    assert_eq!(vm.write(a + 0x2ff0, &[1; 0x20]), Err(VmError::AccessDenied { addr: a + 0x3000 }));
+    assert_eq!(vm.write(a + 0x4ff0, &[1; 0x20]), Err(VmError::AccessDenied { addr: a + 0x4000 }));
+    // The reserved page between two committed runs.
+    assert_eq!(vm.read(a + 0x4ff0, &mut buf[..0x1020]), Err(VmError::NotCommitted { addr: a + 0x5000 }));
+    vm.write(a + 0x6ff0, &[7; 0x20]).unwrap();
+    assert_eq!(vm.host.peek(a + 0x6ff0, 0x20), [7; 0x20]);
+}
+
+#[test]
+fn partial_release_splits_the_runs() {
+    use State::{Committed as C, Reserved as R};
+    let (rw, ro) = (Protect::ReadWrite, Protect::ReadOnly);
+    let mut vm = vm();
+    let a = vm.reserve(None, 0x10_0000, MemType::Private, rw).unwrap();
+    vm.commit(a + 0x1_0000, 0x4_0000, rw).unwrap();
+    vm.protect(a + 0x2_0000, 0x1_0000, ro).unwrap();
+    // The hole cuts the read-only run in two and starts the upper piece
+    // inside a read-write run.
+    vm.release_range(a + 0x2_8000, 0x1_0000).unwrap();
+    assert_eq!(walk(&vm, a), [(0, 0x1_0000, R), (0x1_0000, 0x1_0000, C(rw)), (0x2_0000, 0x8000, C(ro))]);
+    let up = a + 0x3_8000;
+    assert_eq!(walk(&vm, up), [(0, 0x1_8000, C(rw)), (0x1_8000, 0xB_0000, R)]);
+    assert_eq!(vm.region_info(a).unwrap().committed, 0x1_8000);
+    assert_eq!(vm.region_info(up).unwrap().committed, 0x1_8000);
+    // The pieces keep working as reservations of their own.
+    vm.commit(up + 0x1_8000, 0xB_0000, rw).unwrap();
+    assert_eq!(walk(&vm, up), [(0, 0xC_8000, C(rw))]);
+    vm.release_range(a, 0x1_0000).unwrap();
+    assert_eq!(walk(&vm, a + 0x1_0000), [(0, 0x1_0000, C(rw)), (0x1_0000, 0x8000, C(ro))]);
+}
+
+/// A host that only keeps no books, for reservations too large for the
+/// mock's per-page store.
+#[derive(Debug)]
+struct NullHost;
+
+impl Host for NullHost {
+    type Source = ();
+    fn source(_: std::sync::Arc<sys::mm::Backing>) {}
+    fn source_is_anonymous(_: &()) -> bool {
+        true
+    }
+    fn reserve(&mut self, _: u64, _: u64) -> Result<(), HostError> {
+        Ok(())
+    }
+    fn map_view(&mut self, _: u64, _: u64, _: Protect, _: &(), _: u64, _: bool) -> Result<(), HostError> {
+        Ok(())
+    }
+    fn sync_view(_: &(), _: u64, _: u64) -> Result<(), HostError> {
+        Ok(())
+    }
+    fn protect(&mut self, _: u64, _: u64, _: Protect) -> Result<(), HostError> {
+        Ok(())
+    }
+    fn decommit(&mut self, _: u64, _: u64) -> Result<(), HostError> {
+        Ok(())
+    }
+    fn release(&mut self, _: u64, _: u64) -> Result<(), HostError> {
+        Ok(())
+    }
+    fn write(&mut self, _: u64, _: &[u8]) -> Result<(), HostError> {
+        Ok(())
+    }
+    fn read(&self, _: u64, _: &mut [u8]) -> Result<(), HostError> {
+        Ok(())
+    }
+    fn write_watch_ready(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+    fn watch(&mut self, _: u64, _: u64) -> Result<(), HostError> {
+        Ok(())
+    }
+    fn rewatch(&mut self, _: u64, _: u64) -> Result<(), HostError> {
+        Ok(())
+    }
+    fn unwatch(&mut self, _: u64, _: u64) -> Result<(), HostError> {
+        Ok(())
+    }
+    fn written(&mut self, _: u64, _: u64, _: u64, _: bool, _: &mut Vec<u64>) -> Result<(), HostError> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_64_gib_reservation_is_runs_not_pages() {
+    const GIB: u64 = 1 << 30;
+    let mut vm = Vm::new(NullHost, START, 1 << 40);
+    let a = vm.reserve(None, 64 * GIB, MemType::Private, Protect::ReadWrite).unwrap();
+    let r = vm.regions.get(&a).unwrap();
+    assert_eq!((r.pages.len, r.pages.runs.len()), (64 * GIB / PAGE_SIZE, 1));
+    let q = vm.query(a + 40 * GIB).unwrap();
+    assert_eq!((q.base, q.region_size, q.state), (a + 40 * GIB, 24 * GIB, State::Reserved));
+    // A few committed pages deep inside.
+    vm.commit(a + 32 * GIB, 0x3000, Protect::ReadWrite).unwrap();
+    vm.commit(a + 48 * GIB + 0x1000, 0x1000, Protect::ReadOnly).unwrap();
+    assert_eq!(vm.regions.get(&a).unwrap().pages.runs.len(), 5);
+    let q = vm.query(a).unwrap();
+    assert_eq!((q.region_size, q.state), (32 * GIB, State::Reserved));
+    let q = vm.query(a + 32 * GIB + 0x1abc).unwrap();
+    assert_eq!((q.base, q.region_size, q.state), (a + 32 * GIB + 0x1000, 0x2000, State::Committed(Protect::ReadWrite)));
+    let q = vm.query(a + 32 * GIB + 0x3000).unwrap();
+    assert_eq!((q.region_size, q.state), (16 * GIB - 0x2000, State::Reserved));
+    let q = vm.query(a + 48 * GIB + 0x1000).unwrap();
+    assert_eq!((q.region_size, q.state), (0x1000, State::Committed(Protect::ReadOnly)));
+    let q = vm.query(a + 48 * GIB + 0x2000).unwrap();
+    assert_eq!((q.region_size, q.state), (16 * GIB - 0x2000, State::Reserved));
+    assert_eq!(vm.region_info(a).unwrap().committed, 0x4000);
+    let mut b = [0u8; 2];
+    assert_eq!(vm.read(a + 32 * GIB + 0x2fff, &mut b), Err(VmError::NotCommitted { addr: a + 32 * GIB + 0x3000 }));
+    // Releasing a middle granule splits it into two run lists.
+    vm.release_range(a + 32 * GIB + 0x1_0000, 0x1_0000).unwrap();
+    let q = vm.query(a + 32 * GIB + 0x2_0000).unwrap();
+    assert_eq!((q.allocation_base, q.region_size), (a + 32 * GIB + 0x2_0000, 16 * GIB + 0x1000 - 0x2_0000));
+    assert_eq!(vm.region_info(a).unwrap().committed, 0x3000);
+    assert_eq!(vm.region_info(a + 40 * GIB).unwrap().committed, 0x1000);
+    // Decommitting everything leaves one run again.
+    vm.decommit(a, 32 * GIB + 0x1_0000).unwrap();
+    assert_eq!(vm.regions.get(&a).unwrap().pages.runs.len(), 1);
+}
+
+/// `Pages` against a plain per-page model, over deterministic pseudo-random
+/// fills: the runs stay maximal and every answer matches the model.
+#[test]
+fn pages_match_a_per_page_model() {
+    let states = [None, Some(Protect::ReadWrite), Some(Protect::ReadOnly), Some(Protect::NoAccess)];
+    let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+    let mut next = move |n: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed % n
+    };
+    let check = |pages: &Pages, model: &[Option<Protect>]| {
+        assert_eq!(pages.len, model.len() as u64);
+        assert_eq!(pages.runs[0].0, 0);
+        assert!(pages.runs.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1 != w[1].1), "{:?}", pages.runs);
+        for i in 0..model.len() {
+            let run = model[i..].iter().take_while(|&&p| p == model[i]).count() as u64;
+            assert_eq!(pages.run_from(i as u64), (model[i], run), "page {i}");
+        }
+        assert_eq!(pages.committed(), model.iter().filter(|p| p.is_some()).count() as u64);
+    };
+    for len in [1u64, 2, 7, 40] {
+        let mut pages = Pages::new(len, None);
+        let mut model = vec![None; len as usize];
+        for _ in 0..400 {
+            let a = next(len);
+            let b = a + 1 + next(len - a);
+            let s = states[next(4) as usize];
+            pages.fill(a, b, s);
+            model[a as usize..b as usize].fill(s);
+            check(&pages, &model);
+            let (x, y) = (next(len), next(len));
+            let (x, y) = (x.min(y), x.max(y) + 1);
+            check(&pages.slice(x, y), &model[x as usize..y as usize]);
+            let runs: Vec<_> = pages.runs_in(x, y).collect();
+            assert_eq!(runs.first().map(|r| r.0), Some(x));
+            assert_eq!(runs.last().map(|r| r.1), Some(y));
+            for (f, e, s) in runs {
+                assert!(model[f as usize..e as usize].iter().all(|&p| p == s));
+            }
+        }
+        let from = Pages::from_states(model.iter().copied());
+        assert_eq!(from.runs, pages.runs);
+    }
+}

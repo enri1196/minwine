@@ -714,6 +714,11 @@ pub struct Family {
     sections_dir: std::sync::OnceLock<OwnedFd>,
     /// Where a lock that waits too long is reported (D537).
     reporter: std::sync::OnceLock<Reporter>,
+    /// The creator's Windows process id, read once: it is fixed when the
+    /// member's slot is set up, and kept after the creator exits and its
+    /// slot is reused. `ProcessBasicInformation` reads it without the
+    /// region's lock.
+    parent: std::sync::OnceLock<Option<u32>>,
 }
 
 /// A diagnostic sink for the region (D537).
@@ -887,6 +892,7 @@ impl Family {
             reserved: Mutex::new(HashSet::new()),
             sections_dir: Default::default(),
             reporter: Default::default(),
+            parent: std::sync::OnceLock::from(None),
         };
         f.take_liveness(0)?;
         let m = f.member_off(0);
@@ -947,6 +953,7 @@ impl Family {
             reserved: Mutex::new(HashSet::new()),
             sections_dir: Default::default(),
             reporter: Default::default(),
+            parent: std::sync::OnceLock::from(None),
         };
         if let Some(dir) = sections {
             if fresh {
@@ -1022,6 +1029,7 @@ impl Family {
             reserved: Mutex::new(HashSet::new()),
             sections_dir: Default::default(),
             reporter: Default::default(),
+            parent: Default::default(),
         };
         f.take_liveness(member)?;
         let g = f.lock();
@@ -1030,6 +1038,8 @@ impl Family {
             drop(g);
             return Err(bad);
         }
+        // The creator, read while it is still in its slot.
+        let _ = f.parent.set(f.parent_pid_locked(&g));
         f.map.u32_at(m + M_HOST_PID).store(sys::shm::host_pid(), Ordering::Relaxed);
         f.map.u32_at(m + M_STATE).store(LIVE, Ordering::Release);
         drop(g);
@@ -1321,7 +1331,11 @@ impl Family {
         if self.member as usize >= MEMBER_CAP {
             return None;
         }
-        let _g = self.lock();
+        *self.parent.get_or_init(|| self.parent_pid_locked(&self.lock()))
+    }
+
+    /// [`Family::parent_pid`] read from the region, its lock held.
+    fn parent_pid_locked(&self, _g: &Guard<'_>) -> Option<u32> {
         let parent = self.get(self.member_off(self.member) + M_PARENT);
         ((parent as usize) < MEMBER_CAP).then(|| self.get(self.member_off(parent) + M_PID))
     }

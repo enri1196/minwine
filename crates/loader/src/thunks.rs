@@ -33,13 +33,23 @@ pub const STUB_SIZE: usize = 64;
 /// a name (lowercase, with `.dll`) and its flags.
 const KNOWN_DLLS: &str = include_str!("../../../docs/known-dlls.txt");
 
-/// Does `docs/known-dlls.txt` give `name` the flag `flag`?
+/// Does `docs/known-dlls.txt` give `name` the flag `flag`? The list is
+/// parsed once: every bare-name `LoadLibrary` asks.
 fn has_flag(name: &str, flag: &str) -> bool {
-    KNOWN_DLLS
-        .lines()
-        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
-        .map(|l| l.split_whitespace())
-        .any(|mut w| w.next() == Some(name) && w.any(|f| f == flag))
+    static ROWS: std::sync::OnceLock<std::collections::HashMap<&'static str, Vec<&'static str>>> =
+        std::sync::OnceLock::new();
+    ROWS.get_or_init(|| {
+        KNOWN_DLLS
+            .lines()
+            .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+            .filter_map(|l| {
+                let mut w = l.split_whitespace();
+                Some((w.next()?, w.collect()))
+            })
+            .collect()
+    })
+    .get(name)
+    .is_some_and(|flags| flags.contains(&flag))
 }
 
 /// Is `name` (a [`crate::module_key`]) a DLL the loader may synthesize
