@@ -267,6 +267,98 @@ pub(crate) fn pointer_plan(ui: &mut Desktop) -> (Vec<Video>, bool) {
     (out, confined)
 }
 
+/// Everything [`pointer_plan`] reads to decide what it wants, with what it
+/// last recorded as sent (D432, D995): two states with equal keys want the
+/// same relative mode and confinement. Taken right after a plan, the sent
+/// half equals the wanted half, so every state with that key has an empty
+/// plan, and the plan can be skipped while the key stays the same.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PointerKey {
+    keyboard: bool,
+    foreground: u64,
+    root: u64,
+    captures: bool,
+    exclusive: Option<u64>,
+    clip: Option<(i32, i32, i32, i32)>,
+    hidden: bool,
+    relative_sent: Option<u64>,
+    rect_sent: Option<(u64, (i32, i32, i32, i32))>,
+    /// The foreground toplevel's geometry as the plan reads it: its
+    /// surface, client, logical size and fullscreen state, and its view.
+    /// `None` when the plan reads none of it, which the fields above
+    /// decide: no native focus, no foreground toplevel, or neither a clip
+    /// nor a hidden cursor.
+    root_geo: Option<RootGeo>,
+    /// The monitors' rectangles in every view follow the topology.
+    topology: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct RootGeo {
+    rect: display::Rect,
+    client: display::Rect,
+    bar: i32,
+    scroll: (i32, i32),
+    own_frame: bool,
+    asked: (i32, i32),
+    fullscreen: bool,
+    fullscreen_monitor: u64,
+    view: View,
+}
+
+/// [`pointer_plan`]'s inputs now; no topology walk and no allocation.
+pub(crate) fn pointer_key(ui: &Desktop) -> PointerKey {
+    let foreground = ui.input.foreground_window();
+    let root = ui.windows.root(foreground).unwrap_or(0);
+    let hidden = ui.cursors.hidden();
+    // The plan reads the toplevel's geometry only for a clip (the client,
+    // the surface) or a hidden cursor (a fullscreen surface).
+    let reads_geo = ui.input.keyboard && root != 0 && (ui.mouse.clip.is_some() || hidden);
+    let root_geo = reads_geo.then(|| ui.windows.get(root).ok()).flatten().map(|w| RootGeo {
+        rect: w.geo.rect,
+        client: w.geo.client,
+        bar: w.geo.bar,
+        scroll: w.geo.scroll,
+        own_frame: w.geo.own_frame,
+        asked: w.geo.asked,
+        fullscreen: w.geo.fullscreen,
+        fullscreen_monitor: w.geo.fullscreen_monitor,
+        view: crate::geometry::window_view(&ui.display, w),
+    });
+    PointerKey {
+        keyboard: ui.input.keyboard,
+        foreground,
+        root,
+        captures: ui.raw.captures_mouse(),
+        exclusive: ui.dinput.exclusive_mouse(&crate::dinput::focus(ui)),
+        clip: ui.mouse.clip,
+        hidden,
+        relative_sent: ui.mouse.relative_sent,
+        rect_sent: ui.mouse.rect_sent,
+        root_geo,
+        topology: ui.display.topology.generation,
+    }
+}
+
+thread_local! {
+    /// The key this thread took after its last [`pointer_plan`].
+    static PLANNED: std::cell::Cell<Option<PointerKey>> = const { std::cell::Cell::new(None) };
+}
+
+/// [`pointer_plan`] unless nothing it reads changed since this thread's
+/// last plan (a message loop's empty PeekMessage, D600): `None` then, as
+/// the plan would have been empty. A key is a property of the state alone,
+/// so a plan made on another thread in between needs no notice: its changes
+/// are in the key.
+pub(crate) fn pointer_plan_if_changed(ui: &mut Desktop) -> Option<(Vec<Video>, bool)> {
+    if PLANNED.with(std::cell::Cell::get) == Some(pointer_key(ui)) {
+        return None;
+    }
+    let plan = pointer_plan(ui);
+    PLANNED.with(|p| p.set(Some(pointer_key(ui))));
+    Some(plan)
+}
+
 /// SetCursorPos in relative mode (D432): the virtual cursor takes the
 /// point (`px`, `py`, physical, already clamped) with no warp, and a move
 /// record follows as after a warp, unless RIDEV_NOLEGACY or an exclusive

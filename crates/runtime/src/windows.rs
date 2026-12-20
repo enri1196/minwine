@@ -2063,7 +2063,9 @@ impl<H: Host> Runtime<H> {
             let (text, pointer) = {
                 let mut ui = lock(&self.windows);
                 let t = if text { crate::imm::text_input_plan(&mut ui) } else { None };
-                (t, pointer.then(|| crate::mouse::pointer_plan(&mut ui)))
+                // Skipped while nothing it reads changed: a message loop
+                // peeks far more often than its state changes.
+                (t, if pointer { crate::mouse::pointer_plan_if_changed(&mut ui) } else { None })
             };
             if let Some(plan) = text {
                 self.send_text_input(plan);

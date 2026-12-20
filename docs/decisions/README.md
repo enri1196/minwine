@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-991 entries: 980 active, 11 superseded.
+992 entries: 981 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -439,7 +439,7 @@ is in `claude.md`, section "Decisions".
 | D423 | Thread alerts on arena words; the lock-free pool queue and batched wake-ups left out (M9) | active | M9 | D425 | — | [D423-thread-alerts-on-arena-words-the-lock-free-pool-queue-and-batched-wake-ups-left-out-m9.md](D423-thread-alerts-on-arena-words-the-lock-free-pool-queue-and-batched-wake-ups-left-out-m9.md) |
 | D424 | Idle thread-pool workers sleep after one poll, and the poll is timed (amends D324) (M9) | active | M9 | — | — | [D424-idle-thread-pool-workers-sleep-after-one-poll-and-the-poll-is-timed-amends-d324-m9.md](D424-idle-thread-pool-workers-sleep-after-one-poll-and-the-poll-is-timed-amends-d324-m9.md) |
 | D425 | Address-wait wakers alert through the runtime again (amends D423) (M9) | active | M9 | — | — | [D425-address-wait-wakers-alert-through-the-runtime-amends-d423-m9.md](D425-address-wait-wakers-alert-through-the-runtime-amends-d423-m9.md) |
-| D426 | M9 Task 27: presents wait for a finished redraw, and layouts are kept (amends D337) | active | M9 | — | — | [D426-m9-task-27-presents-wait-for-a-finished-redraw-amends-d337.md](D426-m9-task-27-presents-wait-for-a-finished-redraw-amends-d337.md) |
+| D426 | M9 Task 27: presents wait for a finished redraw, and layouts are kept (amends D337) | active | M9 | D1009 | — | [D426-m9-task-27-presents-wait-for-a-finished-redraw-amends-d337.md](D426-m9-task-27-presents-wait-for-a-finished-redraw-amends-d337.md) |
 | D427 | M9 Task 27: held modifiers at focus entry, message times on the tick, and default signals (amends D406) | active | M9 | — | — | [D427-m9-task-27-held-modifiers-at-focus-entry-message-times-on-the-tick-and-default-signals-amends-d406.md](D427-m9-task-27-held-modifiers-at-focus-entry-message-times-on-the-tick-and-default-signals-amends-d406.md) |
 | D428 | M9 Task 28: scope, raw input, relative mode and the cursor contract | active | M9 | — | — | [D428-m9-task-28-scope-raw-input-relative-mode-and-the-cursor-contract.md](D428-m9-task-28-scope-raw-input-relative-mode-and-the-cursor-contract.md) |
 | D429 | M9 Task 28: the pointer path from SDL to the queues, coordinates, the wheel and double clicks (amends D342, D399, D406) | active | M9 | D442 | — | [D429-m9-task-28-the-pointer-path-from-sdl-to-the-queues-coordinates-the-wheel-and-double-clicks-amends-d342-d399-d406.md](D429-m9-task-28-the-pointer-path-from-sdl-to-the-queues-coordinates-the-wheel-and-double-clicks-amends-d342-d399-d406.md) |
@@ -1016,5 +1016,6 @@ is in `claude.md`, section "Decisions".
 | D1006 | mfplat's rules from native runs; DXGI surface buffers and IMFAudioMediaType (amends D1002) | active | M11 | — | — | [D1006-mfplat-s-rules-from-native-runs-dxgi-surface-buffers-and-imfaudiomediatype.md](D1006-mfplat-s-rules-from-native-runs-dxgi-surface-buffers-and-imfaudiomediatype.md) |
 | D1007 | ffmpeg-next 9.1.0 and ffmpeg-sys-next 9.1.1 as the FFmpeg bindings (amends D945) | active | M11 | — | — | [D1007-ffmpeg-next-9-1-0-and-ffmpeg-sys-next-9-1-1-as-the-bindings.md](D1007-ffmpeg-next-9-1-0-and-ffmpeg-sys-next-9-1-1-as-the-bindings.md) |
 | D1008 | FFmpeg ships in the package's `lib/`, built without host paths (amends D1004, D823) | active | M11 | — | — | [D1008-ffmpeg-ships-in-the-package-s-lib-built-without-host-paths.md](D1008-ffmpeg-ships-in-the-package-s-lib-built-without-host-paths.md) |
+| D1009 | PeekMessage skips work whose result cannot have changed (amends D426) | active | M11 | — | — | [D1009-peekmessage-skips-work-whose-result-cannot-have-changed.md](D1009-peekmessage-skips-work-whose-result-cannot-have-changed.md) |
 
 <!-- index:end -->

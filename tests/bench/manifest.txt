@@ -34,6 +34,7 @@ post-message                  ready     guest   bench_post_message.exe    200000
 send-message-thread           ready     guest   bench_send_thread.exe     50000
 send-message-process          ready     guest   bench_send_process.exe    50000
 copydata-process              ready     guest   bench_copydata.exe        50000
+peek-message-empty            ready     guest   bench_peek_empty.exe      1000000
 create-process                ready     guest   bench_create_process.exe  200
 named-object-open             ready     guest   bench_named_open.exe      100000
 named-object-open-local       ready     guest   bench_named_open_local.exe 100000

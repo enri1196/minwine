@@ -192,9 +192,10 @@ struct Extra {
     gdi: bool,
 }
 
-/// The workloads that time window messages (D547).
-const WINDOW_MESSAGE_WORKLOADS: [&str; 4] =
-    ["post-message", "send-message-thread", "send-message-process", "copydata-process"];
+/// The workloads that time window messages (D547) and the empty peek of a
+/// message loop.
+const WINDOW_MESSAGE_WORKLOADS: [&str; 5] =
+    ["post-message", "send-message-thread", "send-message-process", "copydata-process", "peek-message-empty"];
 
 impl Extra {
     fn of(id: &str) -> Extra {
@@ -1437,7 +1438,7 @@ mod tests {
     #[test]
     fn validates_checked_in_manifest_and_unready_work() {
         let workloads = load(&util::root()).unwrap();
-        assert_eq!(workloads.iter().filter(|w| w.state == State::Ready).count(), 72);
+        assert_eq!(workloads.iter().filter(|w| w.state == State::Ready).count(), 73);
         assert!(workloads.iter().any(|w| w.id == "heap-contention"
             && w.state == State::Ready
             && w.exe == "bench_heap_contention.exe"

@@ -1871,3 +1871,69 @@ fn hook_operations_keep_chains_and_frames() {
     assert_eq!(win(&t, op::HOOK, &[sel::FORWARD, 0x7fff_fff0, block, rec]), (0, 1444));
     assert_eq!(win(&t, op::HOOK, &[99]), (0, 87));
 }
+/// D426 with the idle check: a peek with no frame marked since the last
+/// asks for nothing, and a frame marked after such a peek is still
+/// presented at the next one.
+#[test]
+fn a_frame_marked_after_an_idle_peek_is_presented_at_the_next() {
+    #[derive(Default)]
+    struct Presents(Arc<Mutex<Vec<u64>>>);
+    impl Backend for Presents {
+        fn tid(&self) -> u32 {
+            123
+        }
+        fn initialize_video(&mut self) -> Result<String, String> {
+            Ok("wayland".into())
+        }
+        fn pump(&mut self) {}
+        fn shutdown(&mut self) {}
+        fn present(&mut self, id: u64, _frame: &platform::video::Frame) -> Result<(), String> {
+            self.0.lock().unwrap().push(id);
+            Ok(())
+        }
+    }
+    let t = T::new("window-present-idle");
+    let _current = threads::enter(Current {
+        gw: t.rt.gw.clone(),
+        ctx: t.rt.ctx,
+        info: ThreadInfo::new(1, 0),
+        caller: Arc::new(NoProc),
+    });
+    let backend = Presents::default();
+    let presented = backend.0.clone();
+    let (mut owner, client) = Owner::new(backend);
+    t.rt.platform.set(client.clone()).unwrap();
+    let join = std::thread::spawn(move || owner.run(|| {}));
+    let (msg, rec) = (t.page + 0x2000, t.page + 0x3000);
+    let peek = || assert_eq!(win(&t, op::PEEK, &[msg, 0, 0, 0, 1, rec]), (0, 0), "an empty queue");
+    // The owner presents asynchronously: wait for `n` presents of `id`.
+    let wait = |id: u64, n: usize| {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while presented.lock().unwrap().iter().filter(|&&h| h == id).count() < n {
+            assert!(std::time::Instant::now() < until, "frame {id:#x} presented {n} times");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    };
+    const HWND: u64 = 0x5_0001;
+    t.rt.attach_frame(HWND, 8, 8);
+    let frame = lock(&t.rt.frames).get(&HWND).cloned().unwrap();
+    peek();
+    lock(&frame).mark([0, 0, 2, 2]);
+    peek();
+    wait(HWND, 1);
+    // Idle peeks: the frame is clean and stays so.
+    peek();
+    peek();
+    // Drawing after the idle peeks: the next peek presents it.
+    lock(&frame).mark([1, 1, 3, 3]);
+    peek();
+    wait(HWND, 2);
+    // Every mark counts, the whole-frame one of a resize too.
+    peek();
+    crate::paint::resize_frame(&t.rt.frames, HWND, 4, 4);
+    peek();
+    wait(HWND, 3);
+    assert!(lock(&frame).dirty.is_none());
+    client.stop();
+    join.join().unwrap();
+}

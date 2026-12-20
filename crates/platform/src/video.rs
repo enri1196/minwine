@@ -459,6 +459,16 @@ impl Shape {
 
 pub type SharedFrame = Arc<Mutex<Frame>>;
 
+/// How many times a frame was marked dirty in this host process (D426).
+static MARKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// [`Frame::mark`]'s count so far: while it stays the same, no frame
+/// became dirty or dirtier, so a finished redraw that already asked for
+/// every frame dirty at the last count need not look again.
+pub fn marks() -> u64 {
+    MARKS.load(std::sync::atomic::Ordering::Acquire)
+}
+
 impl Frame {
     pub fn new(width: u32, height: u32) -> Frame {
         Frame {
@@ -501,6 +511,9 @@ impl Frame {
             }
             Some(d) => [d[0].min(r[0]), d[1].min(r[1]), d[2].max(r[2]), d[3].max(r[3])],
         });
+        // After the mark: a reader that sees the count and then locks the
+        // frame sees the mark too.
+        MARKS.fetch_add(1, std::sync::atomic::Ordering::Release);
     }
 
     pub fn mark_all(&mut self) {

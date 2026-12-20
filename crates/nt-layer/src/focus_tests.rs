@@ -462,3 +462,17 @@ fn the_foreground_moves_to_another_thread_when_its_state_has_no_window() {
     assert_eq!(x.input.take_handoff(), 0);
     assert!(!x.input.native);
 }
+
+#[test]
+fn the_caret_alone_is_the_states_caret() {
+    let mut x = World::new();
+    let a = x.window("A", T, true);
+    assert_eq!(x.input.caret(T), None, "no caret");
+    assert_eq!(x.input.caret(T + 999), None, "a thread with no state");
+    x.input.create_caret(&x.w, T, a, 0, 2, 16).unwrap();
+    x.input.set_caret_pos(T, 5, 7).unwrap();
+    assert_eq!(x.input.caret(T), x.input.state(T).caret);
+    assert!(x.input.caret(T).is_some_and(|c| c.hwnd == a && (c.x, c.y) == (5, 7)));
+    x.input.destroy_caret(T).unwrap();
+    assert_eq!(x.input.caret(T), None, "destroyed");
+}

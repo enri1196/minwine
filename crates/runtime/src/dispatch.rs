@@ -207,6 +207,12 @@ pub struct Runtime<H: Host> {
     /// lock (D600). Set before the offer is stored; a stale `true` only
     /// costs that look.
     pub(crate) clipboard_deferred: AtomicBool,
+    /// [`platform::video::marks`] when a finished redraw last asked for the
+    /// dirty frames (D426): while it holds, no frame became dirty since.
+    pub(crate) frames_seen: AtomicU64,
+    /// The monitors were read from the compositor (`DisplayState::known`,
+    /// which never goes back to false): `display_ready` then takes no lock.
+    pub(crate) display_known: AtomicBool,
     /// The audio service's process state (M9 Task 31, D469, D475): made
     /// at the first AUDIO call.
     pub(crate) audio: OnceLock<Arc<crate::audio::AudioState>>,
@@ -348,6 +354,8 @@ impl<H: Host> Runtime<H> {
             dinput_watch: AtomicBool::new(false),
             id: NEXT_RUNTIME_ID.fetch_add(1, Ordering::Relaxed),
             clipboard_deferred: AtomicBool::new(false),
+            frames_seen: AtomicU64::new(0),
+            display_known: AtomicBool::new(false),
             audio: OnceLock::new(),
             audio_start: OnceLock::new(),
             xaudio2: OnceLock::new(),

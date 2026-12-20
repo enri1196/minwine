@@ -806,6 +806,12 @@ impl Input {
         flip.then_some(*c)
     }
 
+    /// Thread `tid`'s caret: [`Input::state`]'s, without copying the
+    /// state (a message loop's every retrieval asks, D418).
+    pub fn caret(&self, tid: u32) -> Option<Caret> {
+        self.group.get(&tid).and_then(|s| self.states.get(s)).and_then(|s| s.caret)
+    }
+
     /// GetCaretPos: (0, 0) with no caret (run r3 caret-getpos-none).
     pub fn caret_pos(&self, tid: u32) -> (i32, i32) {
         self.state(tid).caret.map_or((0, 0), |c| (c.x, c.y))

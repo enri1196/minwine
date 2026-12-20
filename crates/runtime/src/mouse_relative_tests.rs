@@ -359,3 +359,88 @@ fn empty_clip_and_fullscreen_hidden_cursor_confine_pointer() {
     ui.cursors.show(false);
     assert_eq!(pointer_plan(&mut ui).0, [Video::MouseRect { id: a, rect: Some((0, 0, ow, oh)) }]);
 }
+
+/// [`pointer_plan_if_changed`]'s plan, empty when it was skipped.
+fn planned(ui: &mut Desktop) -> Option<Vec<Video>> {
+    pointer_plan_if_changed(ui).map(|(c, _)| c)
+}
+
+#[test]
+fn a_skipped_plan_still_follows_every_change_it_reads() {
+    let (mut ui, a, b, _e) = desktop();
+    // Whatever this thread planned before: once planned, the same state is
+    // skipped, as its plan would be empty.
+    planned(&mut ui);
+    assert_eq!(planned(&mut ui), None, "nothing changed");
+    // The clip with a hidden cursor (SDL2's pattern): the confinement and
+    // relative mode, then nothing again.
+    ui.mouse.clip = Some((150, 100, 200, 150));
+    assert_eq!(
+        planned(&mut ui),
+        Some(vec![Video::MouseRect { id: a, rect: Some((50, 50, 50, 50)) }]),
+        "the cursor shows: no relative mode yet"
+    );
+    assert_eq!(planned(&mut ui), None);
+    ui.cursors.show(false);
+    assert_eq!(planned(&mut ui), Some(vec![Video::RelativeMouse { id: a, on: true }]));
+    assert_eq!(planned(&mut ui), None);
+    // Another clip: a new confinement.
+    ui.mouse.clip = Some((160, 100, 200, 150));
+    assert_eq!(planned(&mut ui), Some(vec![Video::MouseRect { id: a, rect: Some((60, 50, 40, 50)) }]));
+    assert_eq!(planned(&mut ui), None);
+    // The window moved: the same physical clip is elsewhere in it.
+    let w = ui.windows.get_mut(a).unwrap();
+    w.geo.rect = display::Rect::new(110, 50, 350, 250);
+    assert_eq!(planned(&mut ui), Some(vec![Video::MouseRect { id: a, rect: Some((50, 50, 40, 50)) }]));
+    assert_eq!(planned(&mut ui), None);
+    // The cursor shown: relative mode ends.
+    ui.cursors.show(true);
+    let got = planned(&mut ui).expect("planned");
+    assert_eq!(got.first(), Some(&Video::RelativeMouse { id: a, on: false }));
+    assert_eq!(planned(&mut ui), None);
+    // The foreground moves to B: A's confinement goes.
+    ui.cursors.show(false);
+    planned(&mut ui);
+    foreground(&mut ui, b);
+    let got = planned(&mut ui).expect("planned");
+    assert!(got.contains(&Video::RelativeMouse { id: a, on: false }), "{got:?}");
+    assert!(got.contains(&Video::MouseRect { id: a, rect: None }), "{got:?}");
+    assert_eq!(planned(&mut ui), None);
+    // The focus lost and back.
+    foreground(&mut ui, a);
+    planned(&mut ui);
+    ui.input.keyboard = false;
+    assert!(planned(&mut ui).is_some_and(|c| !c.is_empty()));
+    ui.input.keyboard = true;
+    assert!(planned(&mut ui).is_some_and(|c| !c.is_empty()));
+    assert_eq!(planned(&mut ui), None);
+    // A raw mouse with RIDEV_NOLEGACY: relative mode without a hidden
+    // cursor.
+    ui.cursors.show(true);
+    ui.mouse.clip = None;
+    planned(&mut ui);
+    register(&mut ui, RIDEV_NOLEGACY, 0);
+    assert_eq!(planned(&mut ui), Some(vec![Video::RelativeMouse { id: a, on: true }]));
+    assert_eq!(planned(&mut ui), None);
+    // What was sent changed under another path (sync_pointer's plan): the
+    // key sees it.
+    register(&mut ui, RIDEV_REMOVE, 0);
+    assert_eq!(pointer_plan(&mut ui).0.first(), Some(&Video::RelativeMouse { id: a, on: false }));
+    assert_eq!(planned(&mut ui), Some(vec![]), "re-planned, nothing left to send");
+    // The monitors changed: re-planned.
+    assert_eq!(planned(&mut ui), None);
+    let mut outs = crate::geometry::stand_in();
+    outs[0].scale_milli = 2000;
+    ui.display.topology.update(&outs);
+    assert!(planned(&mut ui).is_some(), "a new topology");
+    assert_eq!(planned(&mut ui), None);
+    // Fullscreen with a hidden cursor (D995): the surface's confinement.
+    ui.windows.get_mut(a).unwrap().geo.fullscreen = true;
+    // With the cursor shown and no clip the plan reads no geometry: the
+    // change is skipped, and still followed once the cursor hides.
+    assert_eq!(planned(&mut ui), None, "the cursor shows");
+    ui.cursors.show(false);
+    let got = planned(&mut ui).expect("planned");
+    assert!(matches!(got.as_slice(), [Video::MouseRect { id, rect: Some(_) }] if *id == a), "{got:?}");
+    assert_eq!(planned(&mut ui), None);
+}

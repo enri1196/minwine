@@ -100,6 +100,17 @@ impl<H: Host> Runtime<H> {
     /// every dirty frame of the process is presented (D426).
     pub(crate) fn present_dirty(&self) {
         let Some(c) = self.platform.get() else { return };
+        // No frame marked since the last look, which asked for every frame
+        // dirty then (requests coalesce until the owner presents): nothing
+        // to ask for, and no lock to take on a message loop's every peek.
+        // A load, not a swap: no locked instruction on that path. Racing
+        // threads may store an older count, which costs one more look,
+        // never a missed one: each looks after reading its count.
+        let marks = ::platform::video::marks();
+        if self.frames_seen.load(std::sync::atomic::Ordering::Acquire) == marks {
+            return;
+        }
+        self.frames_seen.store(marks, std::sync::atomic::Ordering::Release);
         let dirty: Vec<u64> =
             lock(&self.frames).iter().filter(|(_, f)| lock(f).dirty.is_some()).map(|(h, _)| *h).collect();
         for h in dirty {

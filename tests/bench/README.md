@@ -62,7 +62,7 @@ equal the operation count. Ticks and frequency come from the engine's
 failure or any other output fail the run instead of producing a timing.
 Imports must be standard Windows exports, never `Minwine*`: ntdll, kernel32
 and kernelbase, plus the CRT for `printf`, advapi32 for the `registry-*`
-workloads, user32 for the four window-message workloads (D547) and gdi32
+workloads, user32 for the four window-message workloads (D547) and `peek-message-empty` and gdi32
 for the `gdi-*` workloads (D741). The `math-*` workloads load `ucrtbase.dll` at run
 time (D829). The `vk-*` workloads load
 `vulkan-1.dll` at run time and need a host Vulkan driver (D827).
@@ -99,6 +99,7 @@ time (D829). The `vk-*` workloads load
 | `send-message-thread` | one `SendMessageW` round trip to a message-only window another thread owns, waiting in `GetMessageW`; sequence and answer checked |
 | `send-message-process` | one `SendMessageW` round trip from a child process to the parent's message-only window (D538 to D541, D543, D544); sequence and answer checked |
 | `copydata-process` | one `WM_COPYDATA` of 64 bytes from a child process to the parent's message-only window; every byte and the answer checked |
+| `peek-message-empty` | one `PeekMessageW(PM_REMOVE)` that finds the queue empty, on the thread of a shown top-level window, as a game's message loop polls between frames; a message the compositor sends meanwhile is dispatched and not counted. Without a display (the CI smoke; Wine and Proton under `bench`) the thread owns a message-only window instead, so only a run with a display times the window bridge's per-retrieval work |
 | `create-process` | `CreateProcessW` of the program's own exe, which exits at once with code 42, `WaitForSingleObject`, `GetExitCodeProcess` (checked), `CloseHandle` of both handles |
 | `named-object-open` | `OpenEventW` or `OpenMutexW` (alternately), by name, of an object a child process created, and `CloseHandle` |
 | `named-object-open-local` | `named-object-open`'s batch on objects the program created itself |

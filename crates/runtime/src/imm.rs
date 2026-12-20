@@ -297,7 +297,7 @@ fn wanted_text_input(ui: &Desktop) -> Option<(u64, Option<[i32; 4]>)> {
 /// units as TrackPopupMenu's popups convert (D386, D418).
 fn area(ui: &Desktop, f: u64, tid: u32, ctx: u64, root: u64) -> Option<[i32; 4]> {
     let c = ui.imm.get(ctx).ok();
-    let caret = ui.input.state(tid).caret.filter(|k| k.hwnd == f);
+    let caret = ui.input.caret(tid).filter(|k| k.hwnd == f);
     let point_height = caret.map(|k| k.height).filter(|h| *h > 0).or_else(|| {
         let h = c.map_or(0, |c| c.font.height.saturating_abs());
         (h > 0).then_some(h)

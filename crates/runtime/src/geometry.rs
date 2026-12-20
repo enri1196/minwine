@@ -641,7 +641,12 @@ impl<H: Host> Runtime<H> {
     /// The monitors, read from the compositor once (and kept current by
     /// its display events).
     pub(crate) fn display_ready(&self) {
+        // Once known, always known: no lock on the calls that ask often.
+        if self.display_known.load(std::sync::atomic::Ordering::Acquire) {
+            return;
+        }
         if lock(&self.windows).display.known {
+            self.display_known.store(true, std::sync::atomic::Ordering::Release);
             return;
         }
         let list = self.platform.get().and_then(|c| {
@@ -651,13 +656,14 @@ impl<H: Host> Runtime<H> {
         let list = list.map(|d| platform::video::decode_displays(&d.payload)).unwrap_or_default();
         let outs = if list.is_empty() { stand_in() } else { outputs(&list) };
         let mut ui = lock(&self.windows);
-        if ui.display.known {
-            return;
+        if !ui.display.known {
+            ui.display.topology.update(&outs);
+            // The system DPI is the primary monitor's when the process starts.
+            ui.display.process.system_dpi = ui.display.topology.primary_dpi();
+            ui.display.known = true;
         }
-        ui.display.topology.update(&outs);
-        // The system DPI is the primary monitor's when the process starts.
-        ui.display.process.system_dpi = ui.display.topology.primary_dpi();
-        ui.display.known = true;
+        drop(ui);
+        self.display_known.store(true, std::sync::atomic::Ordering::Release);
     }
 
     /// The process's DPI awareness from its manifest, before any guest
