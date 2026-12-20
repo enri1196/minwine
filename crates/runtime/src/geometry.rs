@@ -1918,7 +1918,10 @@ impl<H: Host> Runtime<H> {
                 .iter()
                 .map(|m| m.handle)
                 .find(|&h| display.topology.rect_of(h, view).is_some_and(|(m, _)| m == nr));
-            let borderless = w.style & (WS_CAPTION | WS_THICKFRAME) == 0;
+            // A topmost window placed over the whole monitor is fullscreen
+            // too, even with a frame: games ask for fullscreen that way
+            // (GoWR, D1019).
+            let borderless = w.style & (WS_CAPTION | WS_THICKFRAME) == 0 || w.ex_style & WS_EX_TOPMOST != 0;
             let fs = w.parent == 0 && w.visible && covered.is_some() && borderless && w.geo.state == ShowState::Normal;
             let fs_monitor = if fs { covered.unwrap_or(0) } else { 0 };
             // The program placed a top-level window on another monitor (or

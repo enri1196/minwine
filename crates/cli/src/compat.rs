@@ -204,6 +204,15 @@ pub fn plan(
             argv.extend(args.iter().cloned());
             let mut set = vec![(STEAM_LAUNCH_ENV.to_string(), OsString::from("1"))];
             let mut unset = Vec::new();
+            // Steam names its virtual gamepads' file for a compatibility tool
+            // `SteamVirtualGamepadInfo_Proton`; SDL reads it as
+            // `SteamVirtualGamepadInfo`. Without it SDL takes the physical
+            // controller as an extra pad with the wrong axes (D1019).
+            if env("SteamVirtualGamepadInfo").is_none()
+                && let Some(v) = env("SteamVirtualGamepadInfo_Proton")
+            {
+                set.push(("SteamVirtualGamepadInfo".into(), v));
+            }
             // Mesa's cache in Steam's shader folder as Steam's layout has it,
             // unless the launch names one: the single-file cache
             // (`mesa_shader_cache_sf`), the one Steam's shader manager crawls
