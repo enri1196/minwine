@@ -145,6 +145,9 @@ crypt32 verifies signed messages (`CryptVerifyMessageSignature`) and
 wintrust keeps the provider data of `WTD_STATEACTION_VERIFY`, with the
 timestamp as countersigner, so God of War Ragnarök's signature checks of
 the PS PC SDK runtime pass (D954).
+wintrust also verifies a file's nested (secondary) signatures under the
+strong signature policy, and crypt32 decodes their messages and keys, as
+NVIDIA Streamline's check of its plug-ins needs (D1015, D1012).
 minwine's own `tbs.dll` gives programs the host's TPM 2.0 through
 `/dev/tpmrm0` when this user may open it, and otherwise answers as a PC
 without a TPM, which is the normal case; `minwine doctor` reports which

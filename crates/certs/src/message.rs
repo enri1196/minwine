@@ -57,22 +57,53 @@ fn declared_len(b: &[u8]) -> Option<usize> {
     Some(2 + n + len)
 }
 
-/// Decode `blob` and take signer `index`. Bytes after the `ContentInfo`
-/// are ignored, as a `WIN_CERTIFICATE`'s alignment padding is (D954 rule
-/// 2, inferred).
-pub fn decode(blob: &[u8], index: u32) -> Result<Message<'_>, u32> {
+/// A `ContentInfo` decoded: a SignedData, or the type of another content.
+#[derive(Clone, Copy, Debug)]
+pub enum Decoded<'a> {
+    Signed(SignedData<'a>),
+    /// The content type's OID (content octets) of a message that is not
+    /// signed.
+    Other(&'a [u8]),
+}
+
+impl Decoded<'_> {
+    /// Whether an [`Other`](Self::Other) type is one of PKCS #7's own
+    /// (1.2.840.113549.1.7.1 to .6: data, signed, enveloped,
+    /// signed-and-enveloped, digested, encrypted), which Windows decodes and
+    /// minwine does not (`limit crypt32-msg-decode`, D1015).
+    pub fn is_pkcs7_type(oid: &[u8]) -> bool {
+        oid.len() == oid::SIGNED_DATA.len()
+            && oid[..oid.len() - 1] == oid::SIGNED_DATA[..oid.len() - 1]
+            && (1..=6).contains(&oid[oid.len() - 1])
+    }
+}
+
+/// Decode the `ContentInfo` at the start of `blob` (D954 rule 2, D1015).
+/// Bytes after it are ignored, as a `WIN_CERTIFICATE`'s alignment padding
+/// is (inferred). Not a DER `ContentInfo`: `CRYPT_E_ASN1_EOD` or
+/// `CRYPT_E_ASN1_BADTAG` ([`decode_error`]); a SignedData that does not
+/// parse: `CRYPT_E_ASN1_BADTAG`.
+pub fn decode_content_info(blob: &[u8]) -> Result<Decoded<'_>, u32> {
     let ci = match Tlv::first(blob) {
         Ok(t) if t.tag == tag::SEQUENCE => t,
         Ok(_) => return Err(status::CRYPT_E_ASN1_BADTAG),
         Err(_) => return Err(decode_error(blob)),
     };
-    // A ContentInfo of another type is not a signed message.
     let mut c = ci.children();
     let ty = c.next_tlv().and_then(asn1::oid).map_err(|_| status::CRYPT_E_ASN1_BADTAG)?;
     if ty != oid::SIGNED_DATA {
-        return Err(CRYPT_E_UNEXPECTED_MSG_TYPE);
+        return Ok(Decoded::Other(ty));
     }
-    let sd = SignedData::parse(blob).map_err(|_| status::CRYPT_E_ASN1_BADTAG)?;
+    SignedData::parse(blob).map(Decoded::Signed).map_err(|_| status::CRYPT_E_ASN1_BADTAG)
+}
+
+/// Decode `blob` and take signer `index`. A `ContentInfo` of another type
+/// is not a signed message (`CRYPT_E_UNEXPECTED_MSG_TYPE`).
+pub fn decode(blob: &[u8], index: u32) -> Result<Message<'_>, u32> {
+    let sd = match decode_content_info(blob)? {
+        Decoded::Signed(sd) => sd,
+        Decoded::Other(_) => return Err(CRYPT_E_UNEXPECTED_MSG_TYPE),
+    };
     let signer = sd.signer(index as usize).ok_or(CRYPT_E_NO_SIGNER)?;
     Ok(Message { sd, signer })
 }

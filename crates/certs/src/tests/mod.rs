@@ -17,6 +17,7 @@ use crate::oid;
 mod chains;
 mod fixtures;
 mod message;
+mod nested;
 mod real;
 mod synthetic;
 
@@ -556,6 +557,61 @@ pub enum Stamp {
 /// Sign `image` with `pki`'s leaf (P-256, SHA-256), its message holding
 /// `certs`, timestamped as `stamp` says: the signed file.
 pub fn sign(image: &[u8], pki: &Pki, certs: &[&[u8]], stamp: Stamp) -> Vec<u8> {
+    sign_nested(image, pki, certs, stamp, &[])
+}
+
+/// [`sign`], the signer's unsigned attributes also holding one
+/// `szOID_NESTED_SIGNATURE` attribute with the `ContentInfo`s `nested` as
+/// its values (none without them).
+pub fn sign_nested(image: &[u8], pki: &Pki, certs: &[&[u8]], stamp: Stamp, nested: &[&[u8]]) -> Vec<u8> {
+    let leaf = crate::cert::Cert::parse(&pki.leaf).unwrap();
+    let sid = seq(&[leaf.issuer.to_vec(), uint(leaf.serial)]);
+    let ci = signed_data(image, &pki.leaf_key, sid, certs, |signature, all_certs| {
+        let mut attrs = Vec::new();
+        match stamp {
+            Stamp::None => {}
+            Stamp::Rfc3161(t) => {
+                attrs.push(seq(&[oid_tlv(oid::RFC3161_COUNTER_SIGN), set(&[rfc3161(pki, signature, t)])]));
+            }
+            Stamp::Legacy(t) => {
+                attrs.push(seq(&[oid_tlv(oid::COUNTER_SIGNATURE), set(&[legacy(pki, signature, t)])]));
+                all_certs.push(pki.tsa.clone());
+            }
+        }
+        if !nested.is_empty() {
+            let values: Vec<Vec<u8>> = nested.iter().map(|n| n.to_vec()).collect();
+            attrs.push(seq(&[oid_tlv(oid::NESTED_SIGNATURE), set(&values)]));
+        }
+        attrs
+    });
+    embed(image, &ci)
+}
+
+/// A self-signed certificate named `name` for `key` (RSA, SHA-256): the
+/// shape of the NVIDIA nested signature's signer.
+pub fn self_signed(key: &Key, name: &str) -> Vec<u8> {
+    Spec::new(0x5E1F, cn(name), cn(name), key).sign(key)
+}
+
+/// A signature of `image` (SHA-256) by `cert`'s RSA `key`, the message
+/// holding `cert` alone and no unsigned attributes: the `ContentInfo`
+/// NVIDIA nests in its plug-ins' signatures.
+pub fn rsa_signature(image: &[u8], key: &Key, cert: &[u8]) -> Vec<u8> {
+    let c = crate::cert::Cert::parse(cert).unwrap();
+    let sid = seq(&[c.issuer.to_vec(), uint(c.serial)]);
+    signed_data(image, key, sid, &[cert], |_, _| Vec::new())
+}
+
+/// The Authenticode `ContentInfo` of `image` signed by `key` (SHA-256)
+/// as `sid`, holding `certs`; `unsigned` gives the unsigned attributes
+/// from the signature, adding to the certificates.
+fn signed_data(
+    image: &[u8],
+    key: &Key,
+    sid: Vec<u8>,
+    certs: &[&[u8]],
+    unsigned: impl FnOnce(&[u8], &mut Vec<Vec<u8>>) -> Vec<Vec<u8>>,
+) -> Vec<u8> {
     let digest = simple_digest(image, HashAlg::Sha256);
     let sha256 = seq(&[oid_tlv(oid::SHA256), tlv(tag::NULL, &[])]);
     let indirect = seq(&[
@@ -571,25 +627,14 @@ pub fn sign(image: &[u8], pki: &Pki, certs: &[&[u8]], stamp: Stamp) -> Vec<u8> {
         ]),
     ];
     let signed = set(&attrs);
-    let signature = pki.leaf_key.sign(HashAlg::Sha256, &signed);
+    let signature = key.sign(HashAlg::Sha256, &signed);
     let mut implicit = signed.clone();
     implicit[0] = tag::context(0);
-    let leaf = crate::cert::Cert::parse(&pki.leaf).unwrap();
-    let sid = seq(&[leaf.issuer.to_vec(), uint(leaf.serial)]);
-    let mut si =
-        vec![small(1), sid, sha256.clone(), implicit, pki.leaf_key.sig_alg(HashAlg::Sha256), octets(&signature)];
+    let mut si = vec![small(1), sid, sha256.clone(), implicit, key.sig_alg(HashAlg::Sha256), octets(&signature)];
     let mut all_certs: Vec<Vec<u8>> = certs.iter().map(|c| c.to_vec()).collect();
-    match stamp {
-        Stamp::None => {}
-        Stamp::Rfc3161(t) => {
-            let token = rfc3161(pki, &signature, t);
-            si.push(tlv(tag::context(1), &seq(&[oid_tlv(oid::RFC3161_COUNTER_SIGN), set(&[token])])));
-        }
-        Stamp::Legacy(t) => {
-            let cs = legacy(pki, &signature, t);
-            si.push(tlv(tag::context(1), &seq(&[oid_tlv(oid::COUNTER_SIGNATURE), set(&[cs])])));
-            all_certs.push(pki.tsa.clone());
-        }
+    let extra = unsigned(&signature, &mut all_certs);
+    if !extra.is_empty() {
+        si.push(tlv(tag::context(1), &extra.concat()));
     }
     let sd = seq(&[
         small(1),
@@ -598,8 +643,7 @@ pub fn sign(image: &[u8], pki: &Pki, certs: &[&[u8]], stamp: Stamp) -> Vec<u8> {
         tlv(tag::context(0), &all_certs.concat()),
         set(&[seq(&si)]),
     ]);
-    let ci = seq(&[oid_tlv(oid::SIGNED_DATA), explicit(0, &sd)]);
-    embed(image, &ci)
+    seq(&[oid_tlv(oid::SIGNED_DATA), explicit(0, &sd)])
 }
 
 /// `image` with `pkcs7` as its attribute certificate, 8-aligned.

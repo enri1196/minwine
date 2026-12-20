@@ -21,13 +21,13 @@ use certs::layout::{
 use certs::pe::Image;
 use certs::roots::{Anchor, pinned};
 use certs::status;
-use certs::trust::{Policy, Verdict, store_anchor, verify_file};
+use certs::trust::{Policy, Strong, Verdict, secondary_count, store_anchor, verify_file};
 use guest_common::field;
 use guest_common::handles::Table;
 use guest_common::ptr::{self, GuestPtr, addr_of, set_last_error};
 use nt_types::abi::{
-    BuffPtr, KeyBasicInformation, KeyValuePartialInformation, ObjectAttributes, Plain, UnicodeString, WintrustData,
-    WintrustFileInfo,
+    BuffPtr, CertStrongSignPara, CryptBlob, KeyBasicInformation, KeyValuePartialInformation, ObjectAttributes, Plain,
+    UnicodeString, WintrustData, WintrustFileInfo, WintrustSignatureSettings,
 };
 
 use imports::{self as k, HeapBlock, ProcessHeap};
@@ -304,6 +304,7 @@ const CERT_QUERY_OBJECT_FILE: u32 = 1;
 const CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED: u32 = 1 << 10;
 const CERT_QUERY_FORMAT_FLAG_BINARY: u32 = 1 << 1;
 const CERT_STORE_CERTIFICATE_CONTEXT: u32 = 1;
+const CERT_STORE_PROV_PKCS7: u64 = 5;
 
 /// The `CRYPT_PROVIDER_CERT` members of each chain element (D954, all
 /// inferred: Learn names the members, not when each is set). A context is
@@ -390,7 +391,9 @@ fn make_state<'a>(
         file.and_then(|f| Image::parse(f).ok()).and_then(|image| certs::trust::provider(cng, &image, anchors, policy));
     let mut contexts: Vec<u64, ProcessHeap> = Vec::new_in(ProcessHeap::new());
     let (mut store, mut msg) = (0u64, 0u64);
-    if provider.is_some() {
+    if let Some(p) = provider.as_ref().filter(|_| policy.index != 0) {
+        (store, msg) = nested_handles(p.sd.raw);
+    } else if provider.is_some() {
         k::CryptQueryObject(
             CERT_QUERY_OBJECT_FILE,
             path,
@@ -452,6 +455,22 @@ fn make_state<'a>(
     }
 }
 
+/// The store and message of a secondary signature's `ContentInfo` `raw`
+/// (D1015): crypt32's `CERT_STORE_PROV_PKCS7` store of it and the message
+/// `CryptMsgOpenToDecode` and `CryptMsgUpdate` decode from it, each 0 if
+/// crypt32 refuses it. That Windows' provider data holds the verified
+/// signature's message is inferred.
+fn nested_handles(raw: &[u8]) -> (u64, u64) {
+    let mut blob = CryptBlob { cb_data: raw.len() as u32, pb_data: raw.as_ptr() as u64 };
+    let store = k::CertOpenStore(CERT_STORE_PROV_PKCS7, certs::layout::ENCODING, 0, 0, addr_of(&mut blob));
+    let mut msg = k::CryptMsgOpenToDecode(certs::layout::ENCODING, 0, 0, 0, 0, 0);
+    if msg != 0 && k::CryptMsgUpdate(msg, raw.as_ptr() as u64, raw.len() as u32, 1) == 0 {
+        k::CryptMsgClose(msg);
+        msg = 0;
+    }
+    (store, msg)
+}
+
 /// `szOID_PKIX_KP_CODE_SIGNING`, NUL-terminated.
 const CODE_SIGNING_OID: &[u8] = b"1.3.6.1.5.5.7.3.3\0";
 
@@ -473,15 +492,80 @@ fn signer_chain(certs: &[ProviderCert], store: u64, time: Option<u64>, policy: &
     if ok == 0 { 0 } else { out }
 }
 
-/// The verdict for the file at `path`; with `keep` (the caller's
-/// `WINTRUST_DATA`), also the state `WTD_STATEACTION_VERIFY` hands back.
-fn verify_path(path: u64, prov_flags: u32, keep: Option<u64>) -> (Verdict, u64) {
+const WSS_VERIFY_SPECIFIC: u32 = 0x1;
+const WSS_GET_SECONDARY_SIG_COUNT: u32 = 0x2;
+const WSS_VERIFY_SEALING: u32 = 0x4;
+const CERT_STRONG_SIGN_SERIALIZED_INFO_CHOICE: u32 = 1;
+const CERT_STRONG_SIGN_OID_INFO_CHOICE: u32 = 2;
+/// The longest OID `pszOID` is read for; the two Learn names are 22 bytes.
+const MAX_OID: u64 = 64;
+
+/// What `WINTRUST_DATA.pSignatureSettings` asks (D1015).
+#[derive(Clone, Copy)]
+struct Settings {
+    /// The `WINTRUST_SIGNATURE_SETTINGS` address.
+    at: u64,
+    flags: u32,
+    /// The signature verified: `dwIndex` with `WSS_VERIFY_SPECIFIC`, else 0.
+    index: u32,
+    strong: Option<Strong>,
+}
+
+/// `WINTRUST_DATA` `d`'s signature settings: `None` when its `cbStruct`
+/// stops before `pSignatureSettings` or that is NULL (Learn: the member is
+/// optional). A short structure or crypto policy, an unknown policy choice
+/// or OID: `E_INVALIDARG` (inferred). Sealing and a serialized policy are
+/// not supported (limits `wintrust-sealing`, `wintrust-strong-sign`).
+fn signature_settings(d: GuestPtr<WintrustData>) -> Result<Option<Settings>, u32> {
+    if (field!(d, WintrustData.cb_struct).read() as usize) < WintrustData::SIZE {
+        return Ok(None);
+    }
+    let at = field!(d, WintrustData.p_signature_settings).read();
+    if at == 0 {
+        return Ok(None);
+    }
+    let s = GuestPtr::<WintrustSignatureSettings>::new(at);
+    if (field!(s, WintrustSignatureSettings.cb_struct).read() as usize) < WintrustSignatureSettings::SIZE {
+        return Err(status::E_INVALIDARG);
+    }
+    let flags = field!(s, WintrustSignatureSettings.dw_flags).read();
+    if flags & WSS_VERIFY_SEALING != 0 {
+        return Err(status::HRESULT_NOT_SUPPORTED);
+    }
+    let index = if flags & WSS_VERIFY_SPECIFIC != 0 { field!(s, WintrustSignatureSettings.dw_index).read() } else { 0 };
+    let policy = GuestPtr::<CertStrongSignPara>::new(field!(s, WintrustSignatureSettings.p_crypto_policy).read());
+    let strong = if policy.is_null() {
+        None
+    } else {
+        if (field!(policy, CertStrongSignPara.cb_size).read() as usize) < CertStrongSignPara::SIZE {
+            return Err(status::E_INVALIDARG);
+        }
+        let choice = field!(policy, CertStrongSignPara.p_choice).read();
+        match field!(policy, CertStrongSignPara.dw_info_choice).read() {
+            CERT_STRONG_SIGN_OID_INFO_CHOICE if choice != 0 => {
+                let mut oid = [0u8; MAX_OID as usize];
+                let text = GuestPtr::<u8>::new(choice);
+                let len = (0..MAX_OID as usize).find(|&i| text.add(i).read() == 0).ok_or(status::E_INVALIDARG)?;
+                ptr::read_bytes_into(text, &mut oid[..len]);
+                Some(Strong::of_oid(&oid[..len]).ok_or(status::E_INVALIDARG)?)
+            }
+            CERT_STRONG_SIGN_SERIALIZED_INFO_CHOICE => return Err(status::HRESULT_NOT_SUPPORTED),
+            _ => return Err(status::E_INVALIDARG),
+        }
+    };
+    Ok(Some(Settings { at, flags, index, strong }))
+}
+
+/// The verdict for the file at `path`, signature `settings`; with `keep`
+/// (the caller's `WINTRUST_DATA`), also the state `WTD_STATEACTION_VERIFY`
+/// hands back; and the file's number of secondary signatures (D1015).
+fn verify_path(path: u64, prov_flags: u32, keep: Option<u64>, settings: Option<Settings>) -> (Verdict, u64, u32) {
     let file = read_file(path);
     let blobs = machine_roots();
     let mut anchors: Vec<Anchor<'_>, ProcessHeap> = Vec::new_in(ProcessHeap::new());
     let extra = blobs.iter().filter_map(|b| store_anchor(b.as_slice()));
     if anchors.try_reserve(certs::roots::PINNED.len() + blobs.len()).is_err() {
-        return (Verdict::of(status::ERROR_NOT_ENOUGH_MEMORY), 0);
+        return (Verdict::of(status::ERROR_NOT_ENOUGH_MEMORY), 0, 0);
     }
     // One at a time: a pinned root's `'static` borrow shortens to the
     // blobs' on push (`extend` would need the types equal).
@@ -491,7 +575,11 @@ fn verify_path(path: u64, prov_flags: u32, keep: Option<u64>) -> (Verdict, u64) 
     anchors.extend(extra);
     let mut ft = 0u64;
     k::GetSystemTimeAsFileTime(addr_of(&mut ft));
-    let policy = Policy::of_flags(prov_flags, certs::asn1::unix_of_filetime(ft));
+    let mut policy = Policy::of_flags(prov_flags, certs::asn1::unix_of_filetime(ft));
+    if let Some(s) = settings {
+        policy.index = s.index;
+        policy.strong = s.strong;
+    }
     let mut cng = certs::bcrypt::Cng::<Bcrypt>::new();
     let verdict = match &file {
         Ok(f) => verify_file(&mut cng, f, &anchors, &policy),
@@ -501,7 +589,8 @@ fn verify_path(path: u64, prov_flags: u32, keep: Option<u64>) -> (Verdict, u64) 
         Some(d) => make_state(&mut cng, path, file.as_deref().ok(), &anchors, &policy, d, prov_flags, verdict),
         None => 0,
     };
-    (verdict, state)
+    let count = file.as_deref().map_or(0, secondary_count);
+    (verdict, state, count)
 }
 
 fn done(v: Verdict) -> i32 {
@@ -540,25 +629,39 @@ pub extern "system" fn WinVerifyTrust(_hwnd: u64, action: u64, data: u64) -> i32
         _ => return done(Verdict::of(status::E_INVALIDARG)),
     }
     let keep = (field!(d, WintrustData.dw_state_action).read() == WTD_STATEACTION_VERIFY).then_some(data);
-    let (verdict, made) = if field!(d, WintrustData.dw_union_choice).read() != WTD_CHOICE_FILE {
-        (Verdict::of(status::HRESULT_NOT_SUPPORTED), 0)
+    let settings = match signature_settings(d) {
+        Ok(s) => s,
+        Err(e) => return done(Verdict::of(e)),
+    };
+    let (verdict, made, count) = if field!(d, WintrustData.dw_union_choice).read() != WTD_CHOICE_FILE {
+        (Verdict::of(status::HRESULT_NOT_SUPPORTED), 0, 0)
     } else {
         let f = GuestPtr::<WintrustFileInfo>::new(field!(d, WintrustData.p_choice).read());
         if f.is_null()
             || (field!(f, WintrustFileInfo.cb_struct).read() as usize) < WintrustFileInfo::SIZE
             || field!(f, WintrustFileInfo.pcwsz_file_path).read() == 0
         {
-            (Verdict::of(status::E_INVALIDARG), 0)
+            (Verdict::of(status::E_INVALIDARG), 0, 0)
         } else {
             verify_path(
                 field!(f, WintrustFileInfo.pcwsz_file_path).read(),
                 field!(d, WintrustData.dw_prov_flags).read(),
                 keep,
+                settings,
             )
         }
     };
     if keep.is_some() {
         state.write(made);
+    }
+    // The settings' outputs (D1015): the count when asked, and the index
+    // verified (both written whatever the verdict: inferred).
+    if let Some(s) = settings {
+        let out = GuestPtr::<WintrustSignatureSettings>::new(s.at);
+        if s.flags & WSS_GET_SECONDARY_SIG_COUNT != 0 {
+            field!(out, WintrustSignatureSettings.c_secondary_sigs).write(count);
+        }
+        field!(out, WintrustSignatureSettings.dw_verified_sig_index).write(s.index);
     }
     done(verdict)
 }

@@ -12,12 +12,19 @@
 //! (D975), and the rest of the registers and the caller's stack as Windows
 //! 26100 leaves them (D977). A number with no export logs one line and
 //! returns `STATUS_INVALID_SYSTEM_SERVICE`.
+//!
+//! A raw call never runs the export's own bytes (D1011): on Windows the
+//! `syscall` enters the kernel, so a program's patch of an ntdll export does
+//! not affect it. An export that is one gate call goes straight to the gate
+//! by its `Sysno`; an export with logic in ntdll goes to its private,
+//! unexported implementation ([`PRIVATE`]).
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use guest_common::field;
 use nt_types::abi::{BuffPtr, ExceptionRecord, UnicodeString, disposition};
-use nt_types::{Handle, NtStatus};
+use nt_types::syscall::SYSCALLS;
+use nt_types::{Handle, NtStatus, RawCall, Sysno};
 use pe_core::image::{IMAGE_DIRECTORY_ENTRY_EXPORT, ImageExportDirectory};
 
 use crate::ptr::{self, GuestPtr, GuestSlice, addr_of};
@@ -120,7 +127,21 @@ minwine_raw_syscall_frame:
     mov rdx, [rbp - 16]
     mov r8, [rbp - 24]
     mov r9, [rbp - 32]
+    cmp r11, 1
+    je 10f
     call r11
+    jmp 3f
+10:
+    // Straight to the gate (D1011): the sixteen arguments in a row.
+    mov [rsp], rcx
+    mov [rsp + 8], rdx
+    mov [rsp + 0x10], r8
+    mov [rsp + 0x18], r9
+    mov ecx, [rbp - 40]
+    mov rdx, rsp
+    sub rsp, 0x20
+    call {gate}
+    add rsp, 0x20
     jmp 3f
 2:
     mov ecx, [rbp - 40]
@@ -233,6 +254,7 @@ minwine_raw_syscall_callback:
     stack = const core::mem::offset_of!(nt_types::abi::TebBlock, raw_syscall_stack),
     size = const nt_types::abi::TebBlock::RAW_SYSCALL_STACK_SIZE,
     target = sym raw_syscall_target,
+    gate = sym raw_syscall_gate,
     unknown = sym raw_syscall_unknown,
     callback_handler = sym raw_syscall_callback_handler,
     callback_end = sym raw_syscall_callback_end,
@@ -246,6 +268,9 @@ const CAPACITY: usize = 1024;
 /// image base, and the state (0 not built, 1 building, 2 built).
 static TABLE: [AtomicU32; CAPACITY] = [const { AtomicU32::new(0) }; CAPACITY];
 static COUNT: AtomicU32 = AtomicU32::new(0);
+/// For each number, its `Sysno` plus 1 when the call goes straight to the
+/// gate, else 0 (D1011).
+static GATE: [AtomicU32; CAPACITY] = [const { AtomicU32::new(0) }; CAPACITY];
 static BASE: AtomicU64 = AtomicU64::new(0);
 static STATE: AtomicU32 = AtomicU32::new(0);
 
@@ -286,11 +311,129 @@ fn build() {
         });
         n = rtl::rawsys::zw_order(exports, start..start.saturating_add(size), &mut order).unwrap_or(0);
     }
+    let mut gate = [0u32; CAPACITY];
+    if dir != 0 && n != 0 {
+        classify(base, dir, &mut order[..n], &mut gate[..n]);
+    }
     for (slot, &r) in TABLE.iter().zip(&order[..n]) {
         slot.store(r, Ordering::Relaxed);
     }
+    for (slot, &g) in GATE.iter().zip(&gate[..n]) {
+        slot.store(g, Ordering::Relaxed);
+    }
     BASE.store(base, Ordering::Relaxed);
     COUNT.store(n as u32, Ordering::Relaxed);
+}
+
+/// The exports with logic in ntdll, by `Nt*` name, and the private
+/// implementations a raw call reaches instead of their exports (D1011).
+fn private() -> [(&'static [u8], u64); PRIVATE_COUNT] {
+    [
+        (b"NtAllocateVirtualMemoryEx", crate::stubs::raw_NtAllocateVirtualMemoryEx as *const () as usize as u64),
+        (b"NtContinue", crate::except::raw_NtContinue as *const () as usize as u64),
+        (b"NtContinueEx", crate::except::raw_NtContinueEx as *const () as usize as u64),
+        (b"NtCreateSectionEx", crate::stubs::raw_NtCreateSectionEx as *const () as usize as u64),
+        (b"NtCreateThread", crate::thread::raw_NtCreateThread as *const () as usize as u64),
+        (b"NtCreateWorkerFactory", crate::thread::raw_NtCreateWorkerFactory as *const () as usize as u64),
+        (b"NtCreateUserProcess", crate::stubs::raw_NtCreateUserProcess as *const () as usize as u64),
+        (b"NtDelayExecution", crate::stubs::raw_NtDelayExecution as *const () as usize as u64),
+        (b"NtGetContextThread", crate::except::raw_NtGetContextThread as *const () as usize as u64),
+        (b"NtNotifyChangeDirectoryFile", crate::stubs::raw_NtNotifyChangeDirectoryFile as *const () as usize as u64),
+        (b"NtNotifyChangeKey", crate::stubs::raw_NtNotifyChangeKey as *const () as usize as u64),
+        (b"NtNotifyChangeMultipleKeys", crate::stubs::raw_NtNotifyChangeMultipleKeys as *const () as usize as u64),
+        (b"NtQueryDirectoryFileEx", crate::stubs::raw_NtQueryDirectoryFileEx as *const () as usize as u64),
+        (b"NtQueryDirectoryObject", crate::stubs::raw_NtQueryDirectoryObject as *const () as usize as u64),
+        (b"NtRaiseException", crate::except::raw_NtRaiseException as *const () as usize as u64),
+        (b"NtRaiseHardError", crate::stubs::raw_NtRaiseHardError as *const () as usize as u64),
+        (b"NtReleaseKeyedEvent", crate::stubs::raw_NtReleaseKeyedEvent as *const () as usize as u64),
+        (b"NtRemoveIoCompletionEx", crate::stubs::raw_NtRemoveIoCompletionEx as *const () as usize as u64),
+        (b"NtSetContextThread", crate::except::raw_NtSetContextThread as *const () as usize as u64),
+        (b"NtSetInformationProcess", crate::stubs::raw_NtSetInformationProcess as *const () as usize as u64),
+        (
+            b"NtSignalAndWaitForSingleObject",
+            crate::stubs::raw_NtSignalAndWaitForSingleObject as *const () as usize as u64,
+        ),
+        (b"NtTerminateProcess", crate::stubs::raw_NtTerminateProcess as *const () as usize as u64),
+        (b"NtWaitForKeyedEvent", crate::stubs::raw_NtWaitForKeyedEvent as *const () as usize as u64),
+        (b"NtWaitForMultipleObjects", crate::stubs::raw_NtWaitForMultipleObjects as *const () as usize as u64),
+        (b"NtWaitForSingleObject", crate::stubs::raw_NtWaitForSingleObject as *const () as usize as u64),
+        (b"NtFlushInstallUILanguage", crate::uilang::raw_NtFlushInstallUILanguage as *const () as usize as u64),
+        (b"NtIsUILanguageComitted", crate::uilang::raw_NtIsUILanguageComitted as *const () as usize as u64),
+        (b"NtQueryDefaultUILanguage", crate::uilang::raw_NtQueryDefaultUILanguage as *const () as usize as u64),
+        (b"NtQueryInstallUILanguage", crate::uilang::raw_NtQueryInstallUILanguage as *const () as usize as u64),
+        (b"NtSetDefaultUILanguage", crate::uilang::raw_NtSetDefaultUILanguage as *const () as usize as u64),
+        (b"NtAllocateLocallyUniqueId", crate::misc::raw_NtAllocateLocallyUniqueId as *const () as usize as u64),
+    ]
+}
+
+const PRIVATE_COUNT: usize = 31;
+
+/// Where each numbered export's raw call goes (D1011): by the `Nt*` name
+/// its `Zw*` alias names, a private implementation (`order` rewritten to
+/// its RVA) or the gate (`gate` the `Sysno` plus 1). An export in neither
+/// keeps its own RVA.
+fn classify(base: u64, dir: u64, order: &mut [u32], gate: &mut [u32]) {
+    let d = GuestPtr::<ImageExportDirectory>::new(dir);
+    let count = (field!(d, ImageExportDirectory.number_of_names).read() as usize).min(65536);
+    let rva = |r: u32| base + u64::from(r);
+    let names =
+        GuestSlice::new(GuestPtr::<u32>::new(rva(field!(d, ImageExportDirectory.address_of_names).read())), count);
+    let ordinals = GuestSlice::new(
+        GuestPtr::<u16>::new(rva(field!(d, ImageExportDirectory.address_of_name_ordinals).read())),
+        count,
+    );
+    let functions = GuestSlice::new(
+        GuestPtr::<u32>::new(rva(field!(d, ImageExportDirectory.address_of_functions).read())),
+        1 << 16,
+    );
+    let own = private();
+    let original: [u32; CAPACITY] = {
+        let mut o = [0u32; CAPACITY];
+        o[..order.len()].copy_from_slice(order);
+        o
+    };
+    for i in 0..count {
+        let at = rva(names.get(i));
+        let name = ptr::bytes(at, ptr::strlen(at));
+        let Some(rest) = name.strip_prefix(b"Zw") else { continue };
+        let export = functions.get(usize::from(ordinals.get(i)));
+        let mut nt = [0u8; 128];
+        if rest.len() + 2 > nt.len() {
+            continue;
+        }
+        nt[..2].copy_from_slice(b"Nt");
+        nt[2..2 + rest.len()].copy_from_slice(rest);
+        let nt = &nt[..2 + rest.len()];
+        let to = if let Some(&(_, addr)) = own.iter().find(|(n, _)| *n == nt) {
+            Some((addr.wrapping_sub(base) as u32, 0))
+        } else {
+            SYSCALLS.iter().find(|r| r.name.as_bytes() == nt).map(|r| (export, r.nr as u32 + 1))
+        };
+        let Some((target, g)) = to else { continue };
+        for (k, &r) in original[..order.len()].iter().enumerate() {
+            if r == export {
+                order[k] = target;
+                gate[k] = g;
+            }
+        }
+    }
+}
+
+/// A raw call that goes straight to the gate (D1011): number `nr`'s
+/// `Sysno` with its argument count of the sixteen at `args`.
+#[cfg_attr(not(windows), allow(dead_code))] // called from the assembly, which is Windows-only
+extern "system" fn raw_syscall_gate(nr: u32, args: u64) -> u32 {
+    let g = GATE.get(nr as usize).map_or(0, |g| g.load(Ordering::Relaxed));
+    let Some(sysno) = g.checked_sub(1).and_then(Sysno::from_raw) else {
+        return NtStatus::INVALID_SYSTEM_SERVICE.to_raw();
+    };
+    let argc = (sysno.desc().argc as usize).min(16);
+    let all = GuestSlice::new(GuestPtr::<u64>::new(args), 16);
+    let mut a = [0u64; 16];
+    for (i, v) in a.iter_mut().enumerate().take(argc) {
+        *v = all.get(i);
+    }
+    ptr::gate_call(&RawCall::new(sysno, &a[..argc])).to_raw()
 }
 
 /// The export that raw `syscall` number `nr` calls, or 0.
@@ -309,6 +452,10 @@ extern "system" fn raw_syscall_target(nr: u32) -> u64 {
     }
     if nr >= COUNT.load(Ordering::Relaxed) {
         return 0;
+    }
+    // 1: straight to the gate (D1011).
+    if GATE[nr as usize].load(Ordering::Relaxed) != 0 {
+        return 1;
     }
     BASE.load(Ordering::Relaxed) + u64::from(TABLE[nr as usize].load(Ordering::Relaxed))
 }

@@ -1,0 +1,14 @@
+# M11, D1010, self-checking (tests/guest-progs/m11_dbg_exports.c): the
+# ntdll exports the PS PC SDK packer resolves by name and patches or
+# checks: DbgBreakPoint and DbgUserBreakPoint as int3; ret,
+# DbgUiRemoteBreakin and DbgUiIssueRemoteBreakin, the Zw aliases of
+# NtCreateThread, NtCreateSectionEx and NtCreateWorkerFactory,
+# LdrEnumerateLoadedModules, RtlRandomEx, NtCreateSectionEx without
+# extended parameters and NtCreateThread from a RtlUserThreadStart
+# context, each by its documented rule. No native run: the rules are the
+# documented ones (D1010). No golden: Wine is not the reference here.
+exe = m11_dbg_exports.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

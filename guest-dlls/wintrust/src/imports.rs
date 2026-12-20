@@ -42,6 +42,10 @@ guest_common::imports! { "minwine_crypt32", raw_crypt32;
     fn CryptMsgClose(msg: u64) -> i32;
     fn CertGetCertificateChain(engine: u64, ctx: u64, time: u64, additional: u64, para: u64, flags: u32, reserved: u64, out: u64) -> i32;
     fn CertFreeCertificateChain(chain: u64) -> ();
+    // D1015: a secondary signature's store and message for the state.
+    fn CertOpenStore(provider: u64, encoding: u32, prov: u64, flags: u32, para: u64) -> u64;
+    fn CryptMsgOpenToDecode(encoding: u32, flags: u32, msg_type: u32, prov: u64, recipient: u64, stream: u64) -> u64;
+    fn CryptMsgUpdate(msg: u64, data: u64, len: u32, last: i32) -> i32;
 }
 
 guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);

@@ -19,10 +19,16 @@ the entry. `cargo test -p certs` checks every file against this table and
 | globalsign-timestamping-root-r45.cer | GlobalSign Timestamping Root R45 | 139b1c712fd17c3ca5da6e5701afba0158f9d45d | 2bcbbfd66282c680491c8cd7735fdbbab7a8079b127bec60c535976834399af7 | 1.3.6.1.5.5.7.3.8 |
 | certum-trusted-network-ca-2.cer | Certum Trusted Network CA 2 | d3dd483e2bbf4c05e8af10f5fa7626cfd3dc3092 | b676f2eddae8775cd36cb0f63cd1d4603961f49e6265ba013a2f0307b6d0b804 | 1.3.6.1.5.5.7.3.2 1.3.6.1.5.5.7.3.3 1.3.6.1.5.5.7.3.4 1.3.6.1.5.5.7.3.1 |
 | certum-trusted-network-ca.cer | Certum Trusted Network CA | 07e032e020b72c3f192f0628a2593a19a70f069e | 5c58468d55f58e497e743982d2b50010b6d165374acf83a7d4a32db768c4408e | 1.3.6.1.5.5.7.3.2 1.3.6.1.5.5.7.3.3 1.3.6.1.4.1.311.10.3.4 1.3.6.1.5.5.7.3.4 1.3.6.1.5.5.7.3.6 1.3.6.1.5.5.7.3.7 1.3.6.1.5.5.7.3.1 1.3.6.1.5.5.7.3.8 |
+| entrust-net-certification-authority-2048.cer | Entrust.net Certification Authority (2048) | 503006091d97d4f5ae39f7cbe7927d7d652d3431 | 6dc47172e01cbcb0bf62580d895fe2b8ac9ad4f873801e0c10b9c837d21eb177 | 1.3.6.1.5.5.7.3.2 1.3.6.1.5.5.7.3.3 1.3.6.1.5.5.7.3.4 1.3.6.1.5.5.7.3.8 |
 
 What each anchors: GlobalSign Code Signing Root R45, Notepad++ 8.9.9's
 signer (its files, `updater\GUP.exe` and `plugins\Config\nppPluginList.dll`);
 GlobalSign Timestamping Root R45, their RFC 3161 timestamps; Certum
 Trusted Network CA 2, SumatraPDF 3.6.1's signer; Certum Trusted Network
 CA, its timestamp (through the cross-signed Certum Trusted Network CA 2
-in the timestamp's message). A root is added here by a decision.
+in the timestamp's message); Entrust.net Certification Authority (2048),
+the RFC 3161 timestamps of NVIDIA's Streamline DLLs shipped with God of
+War Ragnarok (Entrust Timestamping CA - TS1). Its row lists only the CTL
+usages that its `CERT_DISALLOWED_ENHKEY_USAGE` (1.3.6.1.4.1.311.10.11.127)
+has not disallowed since 2025-04-16 (D1012). A root is added here by a
+decision.

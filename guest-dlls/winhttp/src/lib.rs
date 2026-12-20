@@ -149,6 +149,9 @@ struct Inet {
     /// the buffer of a read or of a write.
     op: u32,
     arg: u64,
+    /// An asynchronous read's `lpdwNumberOfBytesRead`, written when it
+    /// completes (D1017).
+    read_out: u64,
     /// An asynchronous write's bytes not yet given to the host (their
     /// address and length) and the bytes it wrote so far (D962).
     write_at: u64,
@@ -158,6 +161,9 @@ struct Inet {
     calling: u32,
     /// An event a closing thread waits on until `calling` is 0.
     waiter: u64,
+    /// The event a caller waits on for its operation's callbacks to end
+    /// (D1017).
+    inline_ev: u64,
     /// `WinHttpCloseHandle` was called: the handle is no longer live.
     closing: bool,
     /// `HANDLE_CLOSING` was delivered: no callback follows (Learn).
@@ -188,11 +194,13 @@ impl Inet {
             busy: false,
             op: 0,
             arg: 0,
+            read_out: 0,
             write_at: 0,
             write_left: 0,
             write_done: 0,
             calling: 0,
             waiter: 0,
+            inline_ev: 0,
             closing: false,
             ended: false,
             headers: None,
@@ -599,6 +607,9 @@ fn deliver(o: Outcome, c: Completion, data: Bytes) {
             }
             op::AVAILABLE => {
                 let mut n = o.value;
+                if arg != 0 {
+                    ptr::write_u32(arg, n);
+                }
                 notify(h, status::DATA_AVAILABLE, addr_of(&mut n), 4);
             }
             op::WRITE => {
@@ -613,6 +624,9 @@ fn deliver(o: Outcome, c: Completion, data: Bytes) {
                 {
                     ptr::write_bytes(GuestPtr::new(arg), d);
                 }
+                if let Some(out) = with_any(h, |x| core::mem::take(&mut x.read_out)).filter(|&p| p != 0) {
+                    ptr::write_u32(out, got as u32);
+                }
                 notify(h, status::READ_COMPLETE, arg, got as u32);
             }
         }
@@ -623,8 +637,43 @@ fn deliver(o: Outcome, c: Completion, data: Bytes) {
             if x.calling == 0 && x.waiter != 0 {
                 k::NtSetEvent(x.waiter, 0);
             }
+            if x.calling == 0 && x.inline_ev != 0 {
+                k::NtSetEvent(x.inline_ev, 0);
+            }
         }
     });
+}
+
+/// After an asynchronous QueryDataAvailable or ReadData was accepted: wait a
+/// moment for its completion and callbacks, so that one the host can answer
+/// at once ends before the call returns, as WinHTTP completes such an
+/// operation on the calling thread (D1017). Not on the callback thread.
+fn settle(h: u64, ev: u64) {
+    if ev == 0 || k::GetCurrentThreadId() == callback_tid() {
+        return;
+    }
+    // 200 ms, relative.
+    let mut timeout: i64 = -2_000_000;
+    loop {
+        let pending = with_any(h, |x| x.busy || x.calling > 0).unwrap_or(false);
+        if !pending {
+            break;
+        }
+        if k::NtWaitForSingleObject(ev, 0, addr_of(&mut timeout)) != 0 {
+            break;
+        }
+    }
+    with_any(h, |x| x.inline_ev = 0);
+}
+
+/// An auto-reset event for [`settle`], registered on `h`; 0 if none.
+fn settle_event(h: u64) -> u64 {
+    let mut ev = 0u64;
+    if k::GetCurrentThreadId() == callback_tid() || k::NtCreateEvent(addr_of(&mut ev), 0x1F_0003, 0, 1, 0) != 0 {
+        return 0;
+    }
+    with_any(h, |x| x.inline_ev = ev);
+    ev
 }
 
 /// After an asynchronous write's piece of `n` bytes: give the host the
@@ -1203,7 +1252,20 @@ pub extern "system" fn WinHttpQueryDataAvailable(h: u64, available: u64) -> u32 
     let r = (|| {
         let (host, asynchronous) = request_in(h, RECEIVED)?;
         if asynchronous {
-            submit(h, op::AVAILABLE, &[], 0)?;
+            // The count also goes to `lpdwNumberOfBytesAvailable` when the
+            // operation completes, before DATA_AVAILABLE (D1017; inferred
+            // from Learn's warning that a non-NULL pointer here "can cause a
+            // memory fault": God of War Ragnarök reads it there).
+            let ev = settle_event(h);
+            let r = submit(h, op::AVAILABLE, &[], available);
+            if r.is_ok() {
+                settle(h, ev);
+            }
+            if ev != 0 {
+                with_any(h, |x| x.inline_ev = 0);
+                k::NtClose(ev);
+            }
+            r?;
             return Ok(1);
         }
         let r = outcome(host, op::AVAILABLE, &[]);
@@ -1231,7 +1293,23 @@ pub extern "system" fn WinHttpReadData(h: u64, buf: u64, len: u32, read: u64) ->
         if asynchronous {
             // The completion's bytes come through DRAIN's output.
             let max = len.min(nh::MAX_TRANSFER - (Outcome::SIZE + Completion::SIZE) as u32);
-            submit(h, op::READ, &max.to_le_bytes(), buf)?;
+            // `lpdwNumberOfBytesRead` gets the count when the read completes,
+            // before READ_COMPLETE (D1017, inferred as for
+            // WinHttpQueryDataAvailable).
+            if read != 0 {
+                ptr::write_u32(read, 0);
+            }
+            with(h, |o| o.read_out = read)?;
+            let ev = settle_event(h);
+            let r = submit(h, op::READ, &max.to_le_bytes(), buf);
+            if r.is_ok() {
+                settle(h, ev);
+            }
+            if ev != 0 {
+                with_any(h, |x| x.inline_ev = 0);
+                k::NtClose(ev);
+            }
+            r?;
             return Ok(1);
         }
         // Learn: set to zero before any work.

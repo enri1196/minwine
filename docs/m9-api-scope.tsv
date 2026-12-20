@@ -6943,7 +6943,7 @@ crypt32.dll	CryptCreateAsyncHandle	later	later	missing	POST	post-M9	crypto-unown
 crypt32.dll	CryptCreateKeyIdentifierFromCSP	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptDecodeMessage	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptDecodeObject	later	M11	partial	POST	post-M9	crypto-unowned-post-m9	crypto-rest
-crypt32.dll	CryptDecodeObjectEx	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
+crypt32.dll	CryptDecodeObjectEx	later	M11	partial	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptDecryptAndVerifyMessageSignature	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptDecryptMessage	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptEncodeObject	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
@@ -6996,10 +6996,10 @@ crypt32.dll	CryptMsgDuplicate	later	later	missing	POST	post-M9	crypto-unowned-po
 crypt32.dll	CryptMsgEncodeAndSignCTL	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptMsgGetAndVerifySigner	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptMsgGetParam	later	M9	partial	T46	M9	target-blockers	t46-crypt32
-crypt32.dll	CryptMsgOpenToDecode	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
+crypt32.dll	CryptMsgOpenToDecode	later	M11	partial	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptMsgOpenToEncode	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptMsgSignCTL	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
-crypt32.dll	CryptMsgUpdate	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
+crypt32.dll	CryptMsgUpdate	later	M11	partial	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptMsgVerifyCountersignatureEncoded	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptMsgVerifyCountersignatureEncodedEx	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptObjectLocatorFree	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
@@ -14788,7 +14788,7 @@ ntdll.dll	CsrProbeForRead	core	later	missing	POST	post-M9	tier-default-post-m9	p
 ntdll.dll	CsrProbeForWrite	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	CsrSetPriorityClass	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	CsrVerifyRegion	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	DbgBreakPoint	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	DbgBreakPoint	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	DbgPrint	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	DbgPrintEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	DbgPrintReturnControlC	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -14801,12 +14801,12 @@ ntdll.dll	DbgUiConvertStateChangeStructure	core	later	missing	POST	post-M9	tier-
 ntdll.dll	DbgUiConvertStateChangeStructureEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	DbgUiDebugActiveProcess	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	DbgUiGetThreadDebugObject	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	DbgUiIssueRemoteBreakin	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	DbgUiRemoteBreakin	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	DbgUiIssueRemoteBreakin	core	M11	implemented	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	DbgUiRemoteBreakin	core	M11	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	DbgUiSetThreadDebugObject	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	DbgUiStopDebugging	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	DbgUiWaitStateChange	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	DbgUserBreakPoint	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	DbgUserBreakPoint	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	EtwCheckCoverage	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	EtwControlTraceA	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	EtwControlTraceW	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
@@ -14897,7 +14897,7 @@ ntdll.dll	LdrDeleteEnclave	core	later	missing	POST	post-M9	tier-default-post-m9	
 ntdll.dll	LdrDestroyOutOfProcessImage	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	LdrDisableThreadCalloutsForDll	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	LdrEnumResources	core	M8	partial	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	LdrEnumerateLoadedModules	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	LdrEnumerateLoadedModules	core	M11	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	LdrFastFailInLoaderCallout	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	LdrFindCreateProcessManifest	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	LdrFindEntryForAddress	core	M4	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -15094,10 +15094,10 @@ ntdll.dll	NtCreateProfileEx	core	later	missing	POST	post-M9	tier-default-post-m9
 ntdll.dll	NtCreateRegistryTransaction	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtCreateResourceManager	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtCreateSection	core	M8	partial	T46	M9-owned-earlier	target-blockers	t46-sections
-ntdll.dll	NtCreateSectionEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	NtCreateSectionEx	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtCreateSemaphore	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtCreateSymbolicLinkObject	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	NtCreateThread	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	NtCreateThread	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtCreateThreadEx	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtCreateThreadStateChange	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtCreateTimer	core	M9	tested	T08	M9	timers-scheduler	timers
@@ -15110,7 +15110,7 @@ ntdll.dll	NtCreateUserProcess	core	M11	partial	POST	post-M9	tier-default-post-m9
 ntdll.dll	NtCreateWaitCompletionPacket	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtCreateWaitablePort	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtCreateWnfStateName	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	NtCreateWorkerFactory	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	NtCreateWorkerFactory	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtDebugActiveProcess	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtDebugContinue	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	NtDelayExecution	core	M6	tested	T07	M9-owned-earlier	apc-alertable	apc
@@ -16181,7 +16181,7 @@ ntdll.dll	RtlRaiseException	core	M7	tested	POST	post-M9	tier-default-post-m9	pos
 ntdll.dll	RtlRaiseNoncontinuableException	core	M7	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlRaiseStatus	core	M7	implemented	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlRandom	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	RtlRandomEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	RtlRandomEx	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlRbInsertNodeEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlRbRemoveNode	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlReAllocateHeap	core	M3	tested	POST	post-M9	tier-default-post-m9	post-tracked
@@ -16480,7 +16480,7 @@ ntdll.dll	RtlpNtQueryValueKey	core	later	missing	POST	post-M9	tier-default-post-
 ntdll.dll	RtlpNtSetValueKey	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlpQueryDefaultUILanguage	core	wontfix	missing	T41	wontfix-kept	ui-language-mui-resources	ui-language
 ntdll.dll	RtlpQueryProcessDebugInformationFromWow64	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	RtlpQueryProcessDebugInformationRemote	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	RtlpQueryProcessDebugInformationRemote	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlpRefreshCachedUILanguage	core	wontfix	missing	T41	wontfix-kept	ui-language-mui-resources	ui-language
 ntdll.dll	RtlpSetInstallLanguage	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	RtlpSetPreferredUILanguages	core	wontfix	missing	T41	wontfix-kept	ui-language-mui-resources	ui-language
@@ -16719,10 +16719,10 @@ ntdll.dll	ZwCreateProfileEx	core	later	missing	POST	post-M9	tier-default-post-m9
 ntdll.dll	ZwCreateRegistryTransaction	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwCreateResourceManager	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwCreateSection	core	M8	partial	T46	M9-owned-earlier	target-blockers	t46-sections
-ntdll.dll	ZwCreateSectionEx	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	ZwCreateSectionEx	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwCreateSemaphore	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwCreateSymbolicLinkObject	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	ZwCreateThread	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	ZwCreateThread	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwCreateThreadEx	core	M6	tested	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwCreateThreadStateChange	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwCreateTimer	core	M9	tested	T08	M9	timers-scheduler	timers
@@ -16735,7 +16735,7 @@ ntdll.dll	ZwCreateUserProcess	core	M11	partial	POST	post-M9	tier-default-post-m9
 ntdll.dll	ZwCreateWaitCompletionPacket	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwCreateWaitablePort	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwCreateWnfStateName	core	wontfix	missing	POST	post-M9	tier-default-post-m9	post-tracked
-ntdll.dll	ZwCreateWorkerFactory	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
+ntdll.dll	ZwCreateWorkerFactory	core	M11	partial	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwDebugActiveProcess	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwDebugContinue	core	later	missing	POST	post-M9	tier-default-post-m9	post-tracked
 ntdll.dll	ZwDelayExecution	core	M6	tested	T07	M9-owned-earlier	apc-alertable	apc

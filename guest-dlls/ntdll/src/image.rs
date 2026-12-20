@@ -66,6 +66,26 @@ pub extern "system" fn LdrFindEntryForAddress(addr: u64, entry: u64) -> u32 {
     }
 }
 
+/// `NTSTATUS LdrEnumerateLoadedModules(BOOLEAN ReservedFlag,
+/// PLDR_ENUM_CALLBACK EnumProc, PVOID Context)` (D1010): `EnumProc(Entry,
+/// Context, &Stop)` for each module in load order until it sets `Stop`. A
+/// set reserved flag or a NULL callback is `STATUS_INVALID_PARAMETER`
+/// (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn LdrEnumerateLoadedModules(reserved: u8, callback: u64, context: u64) -> u32 {
+    if reserved != 0 || callback == 0 {
+        return NtStatus::INVALID_PARAMETER.to_raw();
+    }
+    let mut stop = 0u8;
+    for e in entries() {
+        ptr::call3(callback, e.addr(), context, addr_of(&mut stop));
+        if stop != 0 {
+            break;
+        }
+    }
+    NtStatus::SUCCESS.to_raw()
+}
+
 /// `NTSTATUS LdrGetDllFullName(PVOID DllHandle, PUNICODE_STRING FullDllName)`:
 /// NULL means the exe.
 #[unsafe(no_mangle)]

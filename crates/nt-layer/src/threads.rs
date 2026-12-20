@@ -1005,8 +1005,10 @@ pub(crate) fn set(
             _ => return Err(NtStatus::INVALID_PARAMETER),
         },
         th::AFFINITY_MASK => {
-            let m = u64_value();
-            if m == 0 || m & !process_affinity(processors) != 0 {
+            // Processors the process lacks are dropped; a mask with none
+            // of its processors fails (D1018).
+            let m = u64_value() & process_affinity(processors);
+            if m == 0 {
                 return Err(NtStatus::INVALID_PARAMETER);
             }
             st.affinity = m;

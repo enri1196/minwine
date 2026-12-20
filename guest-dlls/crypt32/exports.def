@@ -48,3 +48,9 @@ CryptProtectData
 CryptProtectMemory
 CryptUnprotectData
 CryptUnprotectMemory
+; D1015: NVIDIA Streamline's check of its plugins' nested signature (God of
+; War Ragnarök): a message decoded from bytes, the PKCS #7 store provider
+; (CertOpenStore) and CNG_RSA_PUBLIC_KEY_BLOB.
+CryptDecodeObjectEx
+CryptMsgOpenToDecode
+CryptMsgUpdate

@@ -174,6 +174,29 @@ pub fn key_blob<'o>(key: &PublicKey<'_>, out: &'o mut [u8; BLOB_MAX]) -> Option<
     }
 }
 
+/// `CryptDecodeObjectEx`'s `CNG_RSA_PUBLIC_KEY_BLOB` (D1015): the PKCS #1
+/// `RSAPublicKey` `der` (`SEQUENCE { modulus, publicExponent }`) as a
+/// `BCRYPT_RSAKEY_BLOB` with `BCRYPT_RSAPUBLIC_MAGIC`, the exponent then the
+/// modulus big-endian and `cbPrime1`/`cbPrime2` zero (Learn), each integer
+/// without its leading zero octets (inferred from Learn's rule for
+/// `RSA_CSP_PUBLICKEYBLOB`'s modulus). Not a DER `RSAPublicKey`, or bytes
+/// after it: `CRYPT_E_ASN1_BADTAG` (inferred). A modulus over 16384 bits or
+/// an exponent over 64 bits: `ERROR_NOT_SUPPORTED` (`limit crypt32-decode`;
+/// Learn's `BCRYPT_RSAKEY_BLOB` page says exponents above 2^64 - 1 are not
+/// supported since Windows 10 1903).
+pub fn rsa_public_blob<'o>(der: &[u8], out: &'o mut [u8; BLOB_MAX]) -> Result<&'o [u8], u32> {
+    use crate::asn1::{Tlv, tag, unsigned_bytes};
+    let bad = crate::status::CRYPT_E_ASN1_BADTAG;
+    let mut c = Tlv::whole(der).and_then(|t| t.expect(tag::SEQUENCE)).map_err(|_| bad)?.children();
+    let n = c.next_tlv().and_then(unsigned_bytes).map_err(|_| bad)?;
+    let e = c.next_tlv().and_then(unsigned_bytes).map_err(|_| bad)?;
+    c.end().map_err(|_| bad)?;
+    match key_blob(&PublicKey::Rsa { n, e }, out) {
+        Some((_, _, blob)) => Ok(blob),
+        None => Err(crate::status::ERROR_NOT_SUPPORTED),
+    }
+}
+
 impl<C: Calls> Crypto for Cng<C> {
     type Hasher = CngHasher<C>;
 

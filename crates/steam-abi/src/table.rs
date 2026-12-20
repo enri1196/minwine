@@ -130,7 +130,7 @@ pub static INTERFACES: &[Interface] = &[
         Method { slot: 8, linux: 8, name: "StopVoiceRecording", conv: Conv::Unbridged, ret: Ret::Void, args: &[] },
         Method { slot: 9, linux: 9, name: "GetAvailableVoice", conv: Conv::Unbridged, ret: Ret::I32, args: &[] },
         Method { slot: 12, linux: 12, name: "GetVoiceOptimalSampleRate", conv: Conv::Unbridged, ret: Ret::U32, args: &[] },
-        Method { slot: 14, linux: 14, name: "GetAuthTicketForWebApi", conv: Conv::Unbridged, ret: Ret::U32, args: &[] },
+        Method { slot: 14, linux: 14, name: "GetAuthTicketForWebApi", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Ptr] },
         Method { slot: 15, linux: 15, name: "BeginAuthSession", conv: Conv::Unbridged, ret: Ret::I32, args: &[] },
         Method { slot: 16, linux: 16, name: "EndAuthSession", conv: Conv::Unbridged, ret: Ret::Void, args: &[] },
         Method { slot: 17, linux: 17, name: "CancelAuthTicket", conv: Conv::Unbridged, ret: Ret::Void, args: &[] },

@@ -1540,6 +1540,26 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     `WTHelperGetProvCertFromChain` read that block. `psPfns`, `pPDSip` and
     `pChainContext` are NULL.
   - Self-checking case `m11_crypt_verify_message`.
+- Nested signatures and the strong signature policy (M11, D1015, D1012),
+  for NVIDIA Streamline's check of its plug-ins in God of War Ragnarök:
+  - `WinVerifyTrust` reads `WINTRUST_SIGNATURE_SETTINGS`: the number of
+    secondary (`szOID_NESTED_SIGNATURE`) signatures, a specific signature
+    by index, and the `szOID_CERT_STRONG_SIGN_OS_1` and
+    `szOID_CERT_STRONG_KEY_OS_1` policies. A serialized policy and
+    `WSS_VERIFY_SEALING` are not supported.
+  - `CryptMsgOpenToDecode` and `CryptMsgUpdate` decode a signed message
+    whose type its header gives; streaming and detached messages are not
+    supported.
+  - `CertOpenStore`'s `CERT_STORE_PROV_PKCS7` holds a signed message's
+    certificates.
+  - `CryptDecodeObjectEx` decodes `CryptDecodeObject`'s types and
+    `CNG_RSA_PUBLIC_KEY_BLOB`, with `CRYPT_DECODE_ALLOC_FLAG`.
+  - Entrust.net Certification Authority (2048) is a pinned root, for
+    NVIDIA's RFC 3161 timestamps.
+  - The five Streamline plug-ins the game ships pass Streamline's checks
+    in the host test `streamline_plugins_verify_with_their_nested_nvidia_key`;
+    the game itself was not run for this change.
+  - Self-checking case `m11_nested_signature`.
 - tbs.dll over the host's TPM 2.0 (M11, D955): `Tbsi_Context_Create`,
   `Tbsi_GetDeviceInfo`, `Tbsi_Get_TCG_Log`, `Tbsip_Submit_Command` and
   `Tbsip_Context_Close` over minwine's `\Device\TPM`, which opens

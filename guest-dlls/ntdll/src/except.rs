@@ -53,6 +53,53 @@ use crate::{functable, stubs, sync};
 
 // ------------------------------------------------------------ assembly
 
+// The debugger entry points (D1010). DbgBreakPoint and DbgUserBreakPoint are
+// `int3; ret`, as on Windows; programs (anti-debug code among them) look
+// them up by name and patch their first byte. DbgUiRemoteBreakin is the
+// start address of the thread a debugger injects: it breaks when the PEB
+// says a debugger is attached, then ends its thread.
+#[cfg(windows)]
+core::arch::global_asm!(
+    r#"
+    .text
+    .globl DbgBreakPoint
+    .def DbgBreakPoint; .scl 2; .type 32; .endef
+    .p2align 4
+DbgBreakPoint:
+    int3
+    ret
+
+    .globl DbgUserBreakPoint
+    .def DbgUserBreakPoint; .scl 2; .type 32; .endef
+    .p2align 4
+DbgUserBreakPoint:
+    int3
+    ret
+
+    .globl DbgUiRemoteBreakin
+    .def DbgUiRemoteBreakin; .scl 2; .type 32; .endef
+    .p2align 4
+DbgUiRemoteBreakin:
+    .seh_proc DbgUiRemoteBreakin
+    sub rsp, 0x28
+    .seh_stackalloc 0x28
+    .seh_endprologue
+    mov rax, qword ptr gs:[0x60]
+    cmp byte ptr [rax + 2], 0
+    je 1f
+    call DbgBreakPoint
+1:
+    xor ecx, ecx
+    call RtlExitUserThread
+    ud2
+    .seh_endproc
+
+    .section .drectve,"yni"
+    .ascii " -export:DbgBreakPoint -export:DbgUserBreakPoint -export:DbgUiRemoteBreakin"
+    .text
+"#
+);
+
 #[cfg(windows)]
 core::arch::global_asm!(
     r#"
@@ -977,6 +1024,23 @@ fn format_hex(buf: &mut [u8; 18], v: u64, min: usize) -> &[u8] {
 /// process (D78).
 #[unsafe(no_mangle)]
 pub extern "system" fn NtRaiseException(record: u64, context: u64, first_chance: u8) -> u32 {
+    body_NtRaiseException(record, context, first_chance)
+}
+
+/// `NtRaiseException` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtRaiseException(record: u64, context: u64, first_chance: u8) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtRaiseException(record, context, first_chance)
+}
+
+/// The body `NtRaiseException` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtRaiseException(record: u64, context: u64, first_chance: u8) -> u32 {
     if first_chance != 0 && dispatch_exception(record, context) {
         RtlRestoreContext(context, 0)
     }
@@ -1114,12 +1178,46 @@ pub extern "system" fn RtlRestoreContext(context: u64, record: u64) -> ! {
 /// are no APCs, so the alert does nothing (D74, D78).
 #[unsafe(no_mangle)]
 pub extern "system" fn NtContinue(context: u64, _test_alert: u8) -> u32 {
+    body_NtContinue(context, _test_alert)
+}
+
+/// `NtContinue` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtContinue(context: u64, _test_alert: u8) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtContinue(context, _test_alert)
+}
+
+/// The body `NtContinue` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtContinue(context: u64, _test_alert: u8) -> u32 {
     RtlRestoreContext(context, 0)
 }
 
 /// `NTSTATUS NtContinueEx(PCONTEXT ContextRecord, PVOID ContinueArgument)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtContinueEx(context: u64, _argument: u64) -> u32 {
+    body_NtContinueEx(context, _argument)
+}
+
+/// `NtContinueEx` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtContinueEx(context: u64, _argument: u64) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtContinueEx(context, _argument)
+}
+
+/// The body `NtContinueEx` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtContinueEx(context: u64, _argument: u64) -> u32 {
     RtlRestoreContext(context, 0)
 }
 
@@ -1645,6 +1743,23 @@ pub(crate) fn copy_parts(dst: &mut Context, src: &Context, flags: u32) {
 #[unsafe(no_mangle)]
 #[inline(never)]
 pub extern "system" fn NtGetContextThread(thread: u64, context: u64) -> u32 {
+    body_NtGetContextThread(thread, context)
+}
+
+/// `NtGetContextThread` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtGetContextThread(thread: u64, context: u64) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtGetContextThread(thread, context)
+}
+
+/// The body `NtGetContextThread` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtGetContextThread(thread: u64, context: u64) -> u32 {
     match is_current_thread(thread) {
         Ok(true) => {}
         Ok(false) => return stubs::context_thread(Sysno::NtGetContextThread, thread, context),
@@ -1671,6 +1786,23 @@ pub extern "system" fn NtGetContextThread(thread: u64, context: u64) -> u32 {
 #[unsafe(no_mangle)]
 #[inline(never)]
 pub extern "system" fn NtSetContextThread(thread: u64, context: u64) -> u32 {
+    body_NtSetContextThread(thread, context)
+}
+
+/// `NtSetContextThread` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtSetContextThread(thread: u64, context: u64) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtSetContextThread(thread, context)
+}
+
+/// The body `NtSetContextThread` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtSetContextThread(thread: u64, context: u64) -> u32 {
     match is_current_thread(thread) {
         Ok(true) => {}
         Ok(false) => return stubs::context_thread(Sysno::NtSetContextThread, thread, context),

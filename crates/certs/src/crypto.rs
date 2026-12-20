@@ -161,7 +161,7 @@ pub trait Crypto {
 /// A signature algorithm's key kind and hash, from the algorithm alone or
 /// with `digest` when the algorithm is a bare key type
 /// (`rsaEncryption`, `id-ecPublicKey`).
-fn signature_kind(alg: &Algorithm<'_>, digest: Option<HashAlg>) -> Option<(bool, HashAlg)> {
+pub(crate) fn signature_kind(alg: &Algorithm<'_>, digest: Option<HashAlg>) -> Option<(bool, HashAlg)> {
     Some(match alg.oid {
         oid::MD5_WITH_RSA => (true, HashAlg::Md5),
         oid::SHA1_WITH_RSA => (true, HashAlg::Sha1),

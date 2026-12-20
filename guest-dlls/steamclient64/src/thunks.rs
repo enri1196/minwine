@@ -364,8 +364,8 @@ pub extern "system" fn s2_13(_this: u64) -> u64 {
     unbridged(2, 13)
 }
 
-pub extern "system" fn s2_14(_this: u64) -> u64 {
-    unbridged(2, 14)
+pub extern "system" fn s2_14(this: u64, a0: u64) -> u64 {
+    forward(2, 14, this, &[a0])
 }
 
 pub extern "system" fn s2_15(_this: u64) -> u64 {

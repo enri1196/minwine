@@ -208,9 +208,9 @@ pub use win32::{
     Win32FindDataW, Win32FindStreamData,
 };
 pub use wincrypt::{
-    BcryptEccKeyBlob, BcryptRsaKeyBlob, CertContext, CertExtension, CertInfo, CertPublicKeyInfo, CmsgSignerInfo,
-    CryptAlgorithmIdentifier, CryptAttribute, CryptAttributes, CryptBitBlob, CryptBlob, WinCertificate, WintrustData,
-    WintrustFileInfo,
+    BcryptEccKeyBlob, BcryptRsaKeyBlob, CertContext, CertExtension, CertInfo, CertPublicKeyInfo, CertStrongSignPara,
+    CmsgSignerInfo, CryptAlgorithmIdentifier, CryptAttribute, CryptAttributes, CryptBitBlob, CryptBlob,
+    CryptDecodePara, WinCertificate, WintrustData, WintrustFileInfo, WintrustSignatureSettings,
 };
 pub use winsock::{
     AddrInfo, FD_SETSIZE, FdSet, HostEnt, InterfaceInfo, IpMreq, Ipv6Mreq, Linger, SockAddrIn, SockAddrIn6, TimeVal,

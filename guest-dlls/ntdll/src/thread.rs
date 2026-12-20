@@ -145,6 +145,177 @@ pub extern "system" fn RtlExitUserThread(status: u32) -> ! {
     guest_common::rt::fail_fast(NtStatus::INTERNAL_ERROR)
 }
 
+/// `NTSTATUS NtCreateThread(PHANDLE ThreadHandle, ACCESS_MASK DesiredAccess,
+/// POBJECT_ATTRIBUTES ObjectAttributes, HANDLE ProcessHandle, PCLIENT_ID
+/// ClientId, PCONTEXT ThreadContext, PINITIAL_TEB InitialTeb, BOOLEAN
+/// CreateSuspended)` (D1010): the thread a caller set up the way
+/// `CreateThread` did before `NtCreateThreadEx`, its context starting at
+/// `RtlUserThreadStart` with the start routine in RCX and its parameter in
+/// RDX. That thread is made as `RtlCreateUserThread` makes one, so the
+/// runtime picks its stack: `InitialTeb`'s stack and the access mask are
+/// not used. Another starting context is `STATUS_NOT_SUPPORTED`; a NULL
+/// context or initial TEB is `STATUS_INVALID_PARAMETER` (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn NtCreateThread(
+    handle: u64,
+    _access: u32,
+    _attributes: u64,
+    process: u64,
+    client_id: u64,
+    context: u64,
+    initial_teb: u64,
+    suspended: u8,
+) -> u32 {
+    body_NtCreateThread(handle, _access, _attributes, process, client_id, context, initial_teb, suspended)
+}
+
+/// `NtCreateThread` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtCreateThread(
+    handle: u64,
+    _access: u32,
+    _attributes: u64,
+    process: u64,
+    client_id: u64,
+    context: u64,
+    initial_teb: u64,
+    suspended: u8,
+) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtCreateThread(handle, _access, _attributes, process, client_id, context, initial_teb, suspended)
+}
+
+/// The body `NtCreateThread` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtCreateThread(
+    handle: u64,
+    _access: u32,
+    _attributes: u64,
+    process: u64,
+    client_id: u64,
+    context: u64,
+    initial_teb: u64,
+    suspended: u8,
+) -> u32 {
+    if context == 0 || initial_teb == 0 {
+        return NtStatus::INVALID_PARAMETER.to_raw();
+    }
+    let c = ptr::read_context(context);
+    if c.rip != ptr::rtl_user_thread_start() {
+        return NtStatus::NOT_SUPPORTED.to_raw();
+    }
+    if handle == 0 {
+        return NtStatus::ACCESS_VIOLATION.to_raw();
+    }
+    RtlCreateUserThread(process, 0, suspended, 0, 0, 0, c.rcx, c.rdx, handle, client_id)
+}
+
+/// `NTSTATUS NtCreateWorkerFactory(PHANDLE WorkerFactoryHandle, ACCESS_MASK
+/// DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, HANDLE
+/// CompletionPortHandle, HANDLE WorkerProcessHandle, PVOID StartRoutine,
+/// PVOID StartParameter, ULONG MaxThreadCount, SIZE_T StackReserve, SIZE_T
+/// StackCommit)` (D1010): there are no worker factory objects; the thread
+/// pool runs on minwine's own (pool.rs). `STATUS_NOT_IMPLEMENTED`.
+#[unsafe(no_mangle)]
+pub extern "system" fn NtCreateWorkerFactory(
+    _handle: u64,
+    _access: u32,
+    _attributes: u64,
+    _port: u64,
+    _process: u64,
+    _start: u64,
+    _parameter: u64,
+    _max_threads: u32,
+    _reserve: u64,
+    _commit: u64,
+) -> u32 {
+    body_NtCreateWorkerFactory(
+        _handle,
+        _access,
+        _attributes,
+        _port,
+        _process,
+        _start,
+        _parameter,
+        _max_threads,
+        _reserve,
+        _commit,
+    )
+}
+
+/// `NtCreateWorkerFactory` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtCreateWorkerFactory(
+    _handle: u64,
+    _access: u32,
+    _attributes: u64,
+    _port: u64,
+    _process: u64,
+    _start: u64,
+    _parameter: u64,
+    _max_threads: u32,
+    _reserve: u64,
+    _commit: u64,
+) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtCreateWorkerFactory(
+        _handle,
+        _access,
+        _attributes,
+        _port,
+        _process,
+        _start,
+        _parameter,
+        _max_threads,
+        _reserve,
+        _commit,
+    )
+}
+
+/// The body `NtCreateWorkerFactory` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtCreateWorkerFactory(
+    _handle: u64,
+    _access: u32,
+    _attributes: u64,
+    _port: u64,
+    _process: u64,
+    _start: u64,
+    _parameter: u64,
+    _max_threads: u32,
+    _reserve: u64,
+    _commit: u64,
+) -> u32 {
+    NtStatus::NOT_IMPLEMENTED.to_raw()
+}
+
+/// `NTSTATUS DbgUiIssueRemoteBreakin(HANDLE Process)` (D1010): a thread in
+/// `Process` that starts at `DbgUiRemoteBreakin`, with one page of stack
+/// committed; its handle is closed. Only the current process has threads
+/// here, so another process's handle fails as `NtCreateThreadEx` fails it.
+#[unsafe(no_mangle)]
+pub extern "system" fn DbgUiIssueRemoteBreakin(process: u64) -> u32 {
+    RtlCreateUserThread(process, 0, 0, 0, 0, 0x1000, ptr::dbg_ui_remote_breakin(), 0, 0, 0)
+}
+
+/// `NTSTATUS RtlpQueryProcessDebugInformationRemote(PRTL_DEBUG_INFORMATION
+/// Buffer)` (D1010): the start routine of the thread a debugger injects to
+/// fill a debug-information buffer. minwine has no
+/// `RtlQueryProcessDebugInformation`, so the thread ends with
+/// `STATUS_NOT_IMPLEMENTED` and fills nothing.
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlpQueryProcessDebugInformationRemote(_buffer: u64) -> ! {
+    RtlExitUserThread(NtStatus::NOT_IMPLEMENTED.to_raw())
+}
+
 /// `NTSTATUS RtlCreateUserThread(HANDLE Process, PSECURITY_DESCRIPTOR ThreadSecurityDescriptor,
 /// BOOLEAN CreateSuspended, ULONG ZeroBits, SIZE_T MaximumStackSize, SIZE_T CommittedStackSize,
 /// PUSER_THREAD_START_ROUTINE StartAddress, PVOID Parameter, PHANDLE ThreadHandle,

@@ -164,6 +164,49 @@ crate::abi_struct! {
 
 crate::abi_struct! {
     #[layout(size = 32, plain)]
+    /// `WINTRUST_SIGNATURE_SETTINGS` (`wintrust.h`, Windows 8 and later,
+    /// D1015): which signature `WinVerifyTrust` checks, and what it reports
+    /// back.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct WintrustSignatureSettings {
+        pub cb_struct: u32 = 0,
+        pub dw_index: u32 = 4,
+        pub dw_flags: u32 = 8,
+        pub c_secondary_sigs: u32 = 12,
+        pub dw_verified_sig_index: u32 = 16,
+        pub p_crypto_policy: u64 = 24,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 16, plain)]
+    /// `CERT_STRONG_SIGN_PARA` (`wincrypt.h`, D1015): the union is one
+    /// pointer (`pszOID` for `CERT_STRONG_SIGN_OID_INFO_CHOICE`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CertStrongSignPara {
+        pub cb_size: u32 = 0,
+        pub dw_info_choice: u32 = 4,
+        pub p_choice: u64 = 8,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 24, plain)]
+    /// `CRYPT_DECODE_PARA` (`wincrypt.h`, D1015): `cbSize`, then the
+    /// `PFN_CRYPT_ALLOC` and `PFN_CRYPT_FREE` callbacks.
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CryptDecodePara {
+        pub cb_size: u32 = 0,
+        pub pfn_alloc: u64 = 8,
+        pub pfn_free: u64 = 16,
+    }
+}
+
+crate::abi_struct! {
+    #[layout(size = 32, plain)]
     /// `WINTRUST_FILE_INFO`.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

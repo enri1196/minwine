@@ -241,8 +241,11 @@ pub extern "system" fn LoadLibraryExW(name: u64, file: u64, flags: u32) -> u64 {
     let n = ptr::wcslen(name);
     let has_sep = (0..n).any(|i| matches!(GuestPtr::<u16>::new(name).add(i).read(), 0x5C | 0x2F));
     // A relative path with a directory part is made absolute here, as
-    // Windows does; the loader only takes names and absolute paths.
-    let full = if has_sep && imports::RtlDetermineDosPathNameType_U(name) == 5 {
+    // Windows does; the loader only takes names and absolute paths. A
+    // drive-absolute path is normalised the same way, so that `/` and
+    // repeated separators (Streamline's `dir\/sl.common.dll`) reach the
+    // loader as one `\` (D1016).
+    let full = if has_sep && matches!(imports::RtlDetermineDosPathNameType_U(name), 2 | 5) {
         let Some(b) = HeapBlock::new(2 * 32800) else {
             base::set_error(err::NOT_ENOUGH_MEMORY);
             return 0;

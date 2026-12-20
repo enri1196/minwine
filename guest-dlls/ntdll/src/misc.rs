@@ -226,6 +226,23 @@ static NEXT_LUID: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32:
 /// (inferred).
 #[unsafe(no_mangle)]
 pub extern "system" fn NtAllocateLocallyUniqueId(luid: u64) -> u32 {
+    body_NtAllocateLocallyUniqueId(luid)
+}
+
+/// `NtAllocateLocallyUniqueId` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtAllocateLocallyUniqueId(luid: u64) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtAllocateLocallyUniqueId(luid)
+}
+
+/// The body `NtAllocateLocallyUniqueId` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtAllocateLocallyUniqueId(luid: u64) -> u32 {
     if luid == 0 {
         return NtStatus::ACCESS_VIOLATION.0;
     }
@@ -276,4 +293,48 @@ pub extern "system" fn MD5Final(ctx: u64) {
     let digest = m.finish();
     md5_state(ctx).copy_from(&m.to_bytes());
     write_bytes(GuestPtr::new(ctx.wrapping_add(rtl::md5::STATE_LEN as u64)), &digest);
+}
+
+/// `2^31 - 1`, the modulus of [`RtlRandomEx`]'s generator.
+const RANDOM_MODULUS: u64 = 0x7FFF_FFFF;
+
+/// `ULONG RtlRandomEx(PULONG Seed)` (D1010): the next value of the
+/// sequence `*Seed` names, in `0..MAXLONG`, and `*Seed` advanced. The
+/// sequence is the multiplicative generator modulo `2^31 - 1` with
+/// multiplier 16807; Windows' own sequence is not observed (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn RtlRandomEx(seed: u64) -> u32 {
+    let s = u64::from(ptr::read_u32(seed)) % RANDOM_MODULUS;
+    let next = (s.max(1) * 16807) % RANDOM_MODULUS;
+    write_u32(seed, next as u32);
+    (next - 1) as u32
+}
+
+/// `const char *wine_get_version(void)`: Wine's version string. GoWR's PS PC
+/// SDK takes its Wine/Proton path when this export exists (user's call,
+/// 2026-12-20; D1016).
+#[unsafe(no_mangle)]
+pub extern "C" fn wine_get_version() -> u64 {
+    static VERSION: [u8; 5] = *b"11.0\0";
+    VERSION.as_ptr() as u64
+}
+
+/// `int __wine_dbg_output(const char *str)`: Wine's debug-channel writer;
+/// the string goes to the runtime log, the result is its length.
+#[unsafe(no_mangle)]
+pub extern "C" fn __wine_dbg_output(s: u64) -> i32 {
+    if s == 0 {
+        return 0;
+    }
+    let mut n = 0u64;
+    while GuestPtr::<u8>::new(s).add(n as usize).read() != 0 && n < 4096 {
+        n += 1;
+    }
+    let mut buf = [0u8; 512];
+    let k = (n as usize).min(buf.len());
+    for (i, b) in buf[..k].iter_mut().enumerate() {
+        *b = GuestPtr::<u8>::new(s).add(i).read();
+    }
+    crate::stubs::minwine_log(&buf[..k]);
+    n as i32
 }

@@ -984,6 +984,19 @@ ntdll.dll ZwYieldExecution                              tested   tests=conforman
 # M7: structured exception handling, unwinding, contexts and C++
 # exceptions (D76 to D84). Functions the pinned Wine gets wrong are covered
 # by the self-checking case m7_selfcheck (D49).
+ntdll.dll LdrEnumerateLoadedModules                      tested  tests=conformance:m11_dbg_exports   # EnumProc(entry, context, &stop) in load order until stop; reserved flag or NULL callback INVALID_PARAMETER (inferred) (D1010)
+ntdll.dll NtCreateThread                                 partial  tests=conformance:m11_dbg_exports   # a context starting at RtlUserThreadStart (RCX start, RDX parameter) as RtlCreateUserThread makes it; InitialTeb's stack unused; other contexts NOT_SUPPORTED (D1010)
+ntdll.dll NtCreateSectionEx                              partial  tests=conformance:m11_dbg_exports   # NtCreateSection without extended parameters; any extended parameter NOT_SUPPORTED (D1010)
+ntdll.dll NtCreateWorkerFactory                          partial  tests=conformance:m11_dbg_exports   # STATUS_NOT_IMPLEMENTED: no worker factory objects (D1010)
+ntdll.dll RtlRandomEx                                    partial  tests=conformance:m11_dbg_exports   # multiplicative generator mod 2^31-1 (16807), Windows' sequence not observed (D1010)
+ntdll.dll ZwCreateThread                                 partial  tests=conformance:m11_dbg_exports   # (alias of NtCreateThread)
+ntdll.dll ZwCreateSectionEx                              partial  tests=conformance:m11_dbg_exports   # (alias of NtCreateSectionEx)
+ntdll.dll ZwCreateWorkerFactory                          partial  tests=conformance:m11_dbg_exports   # (alias of NtCreateWorkerFactory)
+ntdll.dll DbgBreakPoint                                  tested  tests=conformance:m11_dbg_exports   # int3; ret, so programs that patch its first byte find it (D1010)
+ntdll.dll DbgUserBreakPoint                              tested  tests=conformance:m11_dbg_exports   # int3; ret (D1010)
+ntdll.dll DbgUiIssueRemoteBreakin                        implemented # a thread in the process at DbgUiRemoteBreakin, handle closed (D1010)
+ntdll.dll RtlpQueryProcessDebugInformationRemote         partial   # the debugger-injected thread routine ends its thread with STATUS_NOT_IMPLEMENTED: no RtlQueryProcessDebugInformation (D1010)
+ntdll.dll DbgUiRemoteBreakin                             implemented # breaks when PEB.BeingDebugged, then RtlExitUserThread(0) (D1010)
 ntdll.dll KiRaiseUserExceptionDispatcher                 implemented   # raises TEB.ExceptionCode
 ntdll.dll KiUserExceptionDispatcher                      tested   tests=conformance:k32_seh,conformance:k32_veh,conformance:k32_threadfault,conformance:null_deref,conformance:k32_failfast_fastfail,sys::signals::tests   # where the runtime delivers faults (D76)
 ntdll.dll KiUserInvertedFunctionTable                    tested   tests=runtime::modules::tests,conformance:k32_context,conformance:k32_cxx   # data; the runtime keeps it (D77)
@@ -2848,8 +2861,10 @@ ntdll.dll RtlReleaseActivationContext                  partial  tests=conformanc
 ntdll.dll RtlZombifyActivationContext                  partial  tests=conformance:m9_actctx,manifest::tests
 ntdll.dll minwine_call_init_routine                    partial  tests=conformance:k32_tlsthreads,conformance:m9_actctx   # private (D687): the runtime calls DllMain(DLL_THREAD_ATTACH) through it, under a frame of NULL with Flags 0x20 on a thread that has an activation stack; partial: a private hook
 ntdll.dll minwine_call_tls_callback                    partial  tests=conformance:m11_mapdll   # private (D981): the runtime calls a TLS callback with DLL_THREAD_ATTACH through it; an exception the callback does not handle ends the callback and the thread goes on (native runs 50464881772, 50465955894); partial: a private hook
-ntdll.dll minwine_raw_syscall                          partial  tests=conformance:m11_raw_syscall   # private (D953): a guest's raw `syscall` resumes here through Syscall User Dispatch and runs the Zw* export its number names (Zw* exports in address order); unknown numbers return STATUS_INVALID_SYSTEM_SERVICE; partial: a private hook
+ntdll.dll minwine_raw_syscall                          partial  tests=conformance:m11_raw_syscall,conformance:m11_raw_syscall_patched   # private (D953): a guest's raw `syscall` resumes here through Syscall User Dispatch and runs the Zw* export its number names (Zw* exports in address order); unknown numbers return STATUS_INVALID_SYSTEM_SERVICE; partial: a private hook
 ntdll.dll minwine_report_unhandled                     partial  tests=conformance:m11_exit_stack_filter,conformance:m11_exit_stack_break,conformance:m11_exit_stack_filter_off   # private (D854): kernelbase's UnhandledExceptionFilter calls it first; under MINWINE_EXIT_STACK=1 it logs the exception's record, registers and call stack once per process; partial: a private hook
+ntdll.dll wine_get_version                           stub     # Wine's entry point (D1016): "11.0"; God of War Ragnarök's PS PC SDK looks for it; stub: no Windows counterpart
+ntdll.dll __wine_dbg_output                          stub     # Wine's debug writer (D1016): the string goes to the runtime log, the result is its length; DXVK calls it when present; stub: no Windows counterpart
 kernelbase.dll ActivateActCtx                          partial  tests=conformance:m9_actctx
 kernelbase.dll AddRefActCtx                            partial  tests=conformance:m9_actctx
 kernelbase.dll CreateActCtxA                           partial  tests=conformance:m9_actctx   # kernel32's on Windows; here forwarded to kernelbase (D315)
@@ -4526,7 +4541,7 @@ kernelbase.dll CheckTokenMembership               partial  tests=conformance:t46
 # WinVerifyTrust over crates/certs, hashes and signatures through bcrypt.
 # No native run yet: the inferred rules are D739's.
 crypt32.dll CryptQueryObject                     partial  tests=conformance:t46_trust,certs::tests   # a file's embedded PKCS #7 (PKCS7_SIGNED_EMBED, binary); limit crypt32-query: blobs and other content types ERROR_NOT_SUPPORTED; limit crypt32-ber (D739 §3)
-crypt32.dll CryptMsgGetParam                     partial  tests=conformance:t46_trust,certs::tests   # TYPE, SIGNER_COUNT, SIGNER_INFO, CERT_COUNT, CERT; limit crypt32-msg-params: other parameters ERROR_NOT_SUPPORTED (D739 §3)
+crypt32.dll CryptMsgGetParam                     partial  tests=conformance:t46_trust,conformance:m11_nested_signature,certs::tests   # TYPE, SIGNER_COUNT, SIGNER_INFO, CERT_COUNT, CERT; a decoded message's only after its final CryptMsgUpdate (CRYPT_E_STREAM_MSG_NOT_READY before, inferred, D1015); limit crypt32-msg-params: other parameters ERROR_NOT_SUPPORTED (D739 §3)
 crypt32.dll CryptMsgClose                        partial  tests=conformance:t46_trust   # frees the message; a bad handle E_INVALIDARG, inferred (D739 §3)
 crypt32.dll CertFindCertificateInStore           partial  tests=conformance:t46_trust,certs::tests   # CERT_FIND_ANY and CERT_FIND_SUBJECT_CERT; limit crypt32-find: other find types ERROR_NOT_SUPPORTED (D739 §3)
 crypt32.dll CertFreeCertificateContext           partial  tests=conformance:t46_trust   # the store's reference count; always TRUE (D739 §3)
@@ -4535,7 +4550,7 @@ crypt32.dll CertNameToStrW                       partial  tests=conformance:t46_
 crypt32.dll CertGetNameStringW                   partial  tests=conformance:t46_trust,certs::tests   # the eight types from the name and the alternative name; limit crypt32-punycode (D739 §3)
 crypt32.dll CertGetNameStringA                   partial  tests=conformance:t46_trust,certs::tests   # the W string in the ANSI code page, inferred (D739 §3)
 crypt32.dll CertGetCertificateContextProperty    partial  tests=conformance:t46_trust,certs::tests   # key identifier, SHA-1, MD5, SHA-256; set-only properties CRYPT_E_NOT_FOUND; limit crypt32-props (D739 §3)
-wintrust.dll WinVerifyTrust                      partial  tests=conformance:t46_trust,certs::tests   # GENERIC_VERIFY_V2 on a file: digest, signer, timestamp, chain to the pinned roots and the machine store, offline; limit wintrust-choices, wintrust-ui, wintrust-hfile, wintrust-algorithms, wintrust-chain-checks, wintrust-stores, wintrust-policy-state, wintrust-file-size (D739 §4 to §6)
+wintrust.dll WinVerifyTrust                      partial  tests=conformance:t46_trust,conformance:m11_nested_signature,certs::tests   # GENERIC_VERIFY_V2 on a file: digest, signer, timestamp, chain to the pinned roots and the machine store, offline; WINTRUST_SIGNATURE_SETTINGS: secondary count, a specific signature, the OS_1 strong policies by OID (D1015); limit wintrust-strong-sign: a serialized policy HRESULT_NOT_SUPPORTED; limit wintrust-sealing: WSS_VERIFY_SEALING HRESULT_NOT_SUPPORTED; limit wintrust-choices, wintrust-ui, wintrust-hfile, wintrust-algorithms, wintrust-chain-checks, wintrust-stores, wintrust-policy-state, wintrust-file-size (D739 §4 to §6)
 
 # M9 Task 46 step 3 (D740): the functions the runs reach after crypt32 and
 # wintrust. No native run yet: the inferred rules are D740's.
@@ -6884,7 +6899,7 @@ advapi32.dll CryptExportKey                              partial  tests=conforma
 advapi32.dll CryptDecrypt                                partial  tests=conformance:m11_capi_keys,cng::capi   # NTE_BAD_KEY: no handle names a key (D747 §2, D904)
 advapi32.dll CryptSignHashW                              partial  tests=conformance:m11_capi_keys,cng::capi   # hash, flags and key spec checked, then NTE_NO_KEY (size query too): no key pair (D904)
 advapi32.dll CryptSetHashParam                           partial  tests=conformance:m11_capi_keys,cng::capi   # HP_HASHVAL sets the value and finishes the hash; HP_HMAC_INFO and others NTE_BAD_TYPE (D904)
-crypt32.dll CertOpenStore                                partial  tests=conformance:m11_cert_stores   # system stores read from the prefix registry (Learn's physical stores, ROOT with LocalMachine and AuthRoot), empty memory and collection stores; limit crypt32-stores: read only, no delete/create, no services/users locations (D904)
+crypt32.dll CertOpenStore                                partial  tests=conformance:m11_cert_stores,conformance:m11_nested_signature   # system stores read from the prefix registry (Learn's physical stores, ROOT with LocalMachine and AuthRoot), empty memory and collection stores, a signed message's certificates (CERT_STORE_PROV_PKCS7, D1015); limit crypt32-stores: read only, no delete/create, no services/users locations (D904); limit crypt32-crl-ctl: a PKCS7 store's CRLs and CTLs are dropped (D1015)
 crypt32.dll CertOpenSystemStoreW                         partial  tests=conformance:m11_cert_stores   # CertOpenStore of the current user's system store (D904)
 crypt32.dll CertOpenSystemStoreA                         partial  tests=conformance:m11_cert_stores   # the name in the ANSI code page, then as W (D904)
 crypt32.dll CertEnumCertificatesInStore                  tested   tests=conformance:m11_cert_stores   # D904
@@ -6983,7 +6998,7 @@ crypt32.dll CryptAcquireCertificatePrivateKey            partial  tests=conforma
 crypt32.dll PFXExportCertStoreEx                         partial  tests=conformance:m11_cert_chains   # argument checks and REPORT_NO_PRIVATE_KEY; limit crypt32-pfx: export ERROR_NOT_SUPPORTED (D910)
 # D954 (M11): God of War Ragnarök's signature checks of the PS PC SDK runtime.
 crypt32.dll CryptVerifyMessageSignature                  tested   tests=conformance:m11_crypt_verify_message,certs::tests   # signer's signature with its certificate's key (default lookup in the message's certificates or pfnGetSignerCertificate), the content in the size protocol, the signer's context; no chain or time check (Learn); hCryptProv unused (D954)
-crypt32.dll CryptDecodeObject                            partial  tests=conformance:m11_crypt_verify_message   # PKCS_UTC_TIME and szOID_RSA_signingTime to a FILETIME in the size protocol; limit crypt32-decode: other struct types ERROR_NOT_SUPPORTED with a log line (D954)
+crypt32.dll CryptDecodeObject                            partial  tests=conformance:m11_crypt_verify_message,conformance:m11_nested_signature   # PKCS_UTC_TIME and szOID_RSA_signingTime to a FILETIME, CNG_RSA_PUBLIC_KEY_BLOB (D1015), in the size protocol; limit crypt32-decode: other struct types ERROR_NOT_SUPPORTED with a log line (D954)
 crypt32.dll CertVerifyTimeValidity                       tested   tests=conformance:m11_crypt_verify_message   # -1 before NotBefore, 1 after NotAfter, NULL time now (D954)
 crypt32.dll CryptMemAlloc                                tested   tests=conformance:m11_crypt_verify_message   # a zeroed process-heap block (D954)
 crypt32.dll CryptMemFree                                 tested   tests=conformance:m11_crypt_verify_message   # NULL ignored (D954)
@@ -6995,6 +7010,10 @@ crypt32.dll CryptUnprotectMemory                         tested   tests=conforma
 wintrust.dll WTHelperProvDataFromStateData               partial  tests=conformance:m11_crypt_verify_message,certs::tests   # the CRYPT_PROVIDER_DATA WTD_STATEACTION_VERIFY keeps: signer, chain, RFC 3161 or PKCS #9 timestamp as countersigner, message store and handle; the signer's pChainContext from CertGetCertificateChain (D1000); limit wintrust-provider-data: no psPfns or SIP data (D954)
 wintrust.dll WTHelperGetProvSignerFromChain              tested   tests=conformance:m11_crypt_verify_message   # signer or countersigner by index, NULL past the end (D954)
 wintrust.dll WTHelperGetProvCertFromChain                tested   tests=conformance:m11_crypt_verify_message   # chain element by index, NULL past the end (D954)
+# D1015 (M11): NVIDIA Streamline's check of its plug-ins' nested signature (God of War Ragnarök).
+crypt32.dll CryptMsgOpenToDecode                         partial  tests=conformance:m11_nested_signature   # a message whose type its header gives (dwMsgType 0), not streamed, not detached; no PKCS #7 encoding or a recipient E_INVALIDARG; limit crypt32-msg-decode: a named type ERROR_NOT_SUPPORTED, streaming and detached ERROR_NOT_SUPPORTED (D1015)
+crypt32.dll CryptMsgUpdate                               partial  tests=conformance:m11_nested_signature,certs::tests   # appends; the final part decodes a SignedData (CRYPT_E_INVALID_MSG_TYPE for another content type, inferred); an update after the final one CRYPT_E_MSG_ERROR (inferred); limit crypt32-msg-decode: PKCS #7's other types ERROR_NOT_SUPPORTED with a log line (D1015)
+crypt32.dll CryptDecodeObjectEx                          partial  tests=conformance:m11_nested_signature,certs::tests   # CryptDecodeObject's types, and CRYPT_DECODE_ALLOC_FLAG: LocalAlloc or CRYPT_DECODE_PARA's pfnAlloc; limit crypt32-decode: other struct types ERROR_NOT_SUPPORTED with a log line (D1015)
 ncrypt.dll NCryptFreeObject                              partial  tests=conformance:m11_cert_chains   # no key storage provider, so no handle: NTE_INVALID_HANDLE (D910)
 ncrypt.dll NCryptGetProperty                             partial  tests=conformance:m11_cert_chains   # NTE_INVALID_HANDLE for every handle (D910)
 tbs.dll Tbsi_Context_Create                             partial  tests=conformance:m11_tbs_ntdsapi,tbs_core::tests,nt_layer::tests::m11_tpm   # a context on the host's TPM 2.0 (/dev/tpmrm0) when its version is asked for; no usable host TPM TBS_E_TPM_NOT_FOUND; NULL params TBS_E_BAD_PARAMETER, NULL phContext TBS_E_INVALID_OUTPUT_POINTER, unknown version TBS_E_INVALID_CONTEXT_PARAM (inferred); limit tbs-contexts: at most 64 (D955)

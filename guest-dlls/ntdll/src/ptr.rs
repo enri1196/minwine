@@ -31,6 +31,8 @@ unsafe extern "system" {
     fn minwine_consolidate(target: *const Context, record: u64, callback: u64) -> u64;
     fn minwine_call_user_apc(routine: u64, argument1: u64, argument2: u64, argument3: u64);
     fn minwine_instrumentation_return(status: u32, callback: u64) -> u32;
+    fn DbgUiRemoteBreakin(context: u64) -> !;
+    fn RtlUserThreadStart(start: u64, parameter: u64) -> !;
 }
 
 /// Return `status` from a system call through the process's
@@ -67,6 +69,16 @@ pub fn consolidate(target: &Context, record: u64, callback: u64) -> u64 {
     // guest code named by the record, called under the guest-pointer
     // contract, as Windows' RtlRestoreContext does.
     unsafe { minwine_consolidate(target, record, callback) }
+}
+
+/// `DbgUiRemoteBreakin`'s address (except.rs), a thread start routine.
+pub fn dbg_ui_remote_breakin() -> u64 {
+    DbgUiRemoteBreakin as unsafe extern "system" fn(u64) -> ! as usize as u64
+}
+
+/// `RtlUserThreadStart`'s address (thread.rs), where a new thread starts.
+pub fn rtl_user_thread_start() -> u64 {
+    RtlUserThreadStart as unsafe extern "system" fn(u64, u64) -> ! as usize as u64
 }
 
 /// Where `RtlCopyMappedMemory` returns its status (except.rs).

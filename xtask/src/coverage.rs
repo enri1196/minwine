@@ -150,7 +150,9 @@ pub struct Model {
 /// reference list holds them and no coverage count includes them; they
 /// still need a status line.
 fn is_private(name: &str) -> bool {
-    name.starts_with("minwine_")
+    // minwine's own hooks, and the Wine entry points GoWR's SDK looks for
+    // (D1016).
+    name.starts_with("minwine_") || name.starts_with("wine_") || name.starts_with("__wine_")
 }
 
 /// The Zw forms whose Nt twins are exported while they are not: D246 kept

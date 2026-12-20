@@ -782,6 +782,8 @@ plan ncrypt.dll NCryptFreeObject|NCryptGetProperty M11
 # D954: God of War Ragnarök's signature checks of the PS PC SDK runtime.
 plan crypt32.dll CryptVerifyMessageSignature|CryptDecodeObject|CertVerifyTimeValidity|CryptMemAlloc|CryptMemFree|CertAddStoreToCollection M11
 plan wintrust.dll WTHelperProvDataFromStateData|WTHelperGetProvSignerFromChain|WTHelperGetProvCertFromChain M11
+# D1015: NVIDIA Streamline's check of its plug-ins' nested signature.
+plan crypt32.dll CryptMsgOpenToDecode|CryptMsgUpdate|CryptDecodeObjectEx M11
 plan ncrypt.dll * later
 # D955: the PS PC SDK runtime's tbs imports, and Tbsip_Submit_Command.
 plan tbs.dll Tbsi_Context_Create|Tbsi_GetDeviceInfo|Tbsi_Get_TCG_Log|Tbsip_Context_Close|Tbsip_Submit_Command M11
@@ -818,6 +820,9 @@ plan user32.dll CloseWindow M11
 # D998: the PS PC SDK packer looks NtRaiseHardError up among ntdll's
 # exports and reads its code.
 plan ntdll.dll NtRaiseHardError|ZwRaiseHardError M11
+# D1010: the ntdll exports the PS PC SDK packer resolves by name hash and
+# then patches (the Dbg* entry points) or reads the code of.
+plan ntdll.dll DbgBreakPoint|DbgUserBreakPoint|DbgUiRemoteBreakin|DbgUiIssueRemoteBreakin|RtlpQueryProcessDebugInformationRemote|NtCreateThread|ZwCreateThread|NtCreateSectionEx|ZwCreateSectionEx|NtCreateWorkerFactory|ZwCreateWorkerFactory|LdrEnumerateLoadedModules|RtlRandomEx M11
 plan combase.dll|ole32.dll PropVariantCopy M11
 plan shell32.dll ShellExecuteExW M11
 plan ws2_32.dll InetNtopW M11

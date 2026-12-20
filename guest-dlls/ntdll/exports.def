@@ -13,11 +13,16 @@
 ; on an exception it does not handle (D981).
 LIBRARY ntdll.dll
 EXPORTS
+DbgBreakPoint
+DbgUiIssueRemoteBreakin
+DbgUiRemoteBreakin
+DbgUserBreakPoint
 KiRaiseUserExceptionDispatcher
 KiUserExceptionDispatcher
 KiUserInvertedFunctionTable DATA
 LdrAddRefDll
 LdrDisableThreadCalloutsForDll
+LdrEnumerateLoadedModules
 LdrFindEntryForAddress
 LdrGetDllDirectory
 LdrGetDllFullName
@@ -65,9 +70,12 @@ NtCreateKeyedEvent
 NtCreateMutant
 NtCreateNamedPipeFile
 NtCreateSection
+NtCreateSectionEx
 NtCreateSemaphore
+NtCreateThread
 NtCreateThreadEx
 NtCreateTimer
+NtCreateWorkerFactory
 NtCreateUserProcess
 NtDelayExecution
 NtDeleteFile
@@ -401,6 +409,7 @@ RtlQueryPerformanceFrequency
 RtlRaiseException
 RtlRaiseNoncontinuableException
 RtlRaiseStatus
+RtlRandomEx
 RtlReAllocateHeap
 RtlReleaseActivationContext
 RtlReleasePebLock
@@ -478,6 +487,7 @@ RtlWalkFrameChain
 RtlZeroMemory
 RtlZombifyActivationContext
 RtlpNotOwnerCriticalSection
+RtlpQueryProcessDebugInformationRemote
 RtlpUnWaitCriticalSection
 RtlpWaitForCriticalSection
 RtlxAnsiStringToUnicodeSize
@@ -561,9 +571,12 @@ ZwCreateKeyedEvent = NtCreateKeyedEvent
 ZwCreateMutant = NtCreateMutant
 ZwCreateNamedPipeFile = NtCreateNamedPipeFile
 ZwCreateSection = NtCreateSection
+ZwCreateSectionEx = NtCreateSectionEx
 ZwCreateSemaphore = NtCreateSemaphore
+ZwCreateThread = NtCreateThread
 ZwCreateThreadEx = NtCreateThreadEx
 ZwCreateTimer = NtCreateTimer
+ZwCreateWorkerFactory = NtCreateWorkerFactory
 ZwCreateUserProcess = NtCreateUserProcess
 ZwDelayExecution = NtDelayExecution
 ZwDeleteFile = NtDeleteFile
@@ -786,3 +799,5 @@ _snwprintf_s
 mbstowcs
 wcsncat
 wcstoul
+wine_get_version
+__wine_dbg_output

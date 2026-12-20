@@ -11,10 +11,10 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | api-ms-win-core-* | 1671 | 542 | 77 | 376 | 2 | 674 | 0 | 32.4% |
 | api-ms-win-crt-* | 2383 | 917 | 418 | 930 | 2 | 116 | 0 | 38.5% |
 | kernel32.dll | 1709 | 558 | 89 | 296 | 2 | 764 | 0 | 32.7% |
-| ntdll.dll | 2523 | 453 | 28 | 270 | 2 | 1770 | 0 | 18.0% |
+| ntdll.dll | 2523 | 456 | 30 | 278 | 2 | 1757 | 0 | 18.1% |
 | ucrtbase.dll | 2391 | 921 | 418 | 930 | 2 | 120 | 0 | 38.5% |
 | vcruntime140.dll | 71 | 23 | 6 | 6 | 0 | 36 | 0 | 32.4% |
-| **total** | 10748 | 3414 | 1036 | 2808 | 10 | 3480 | 0 | 31.8% |
+| **total** | 10748 | 3417 | 1038 | 2816 | 10 | 3467 | 0 | 31.8% |
 
 ### Core tier by target milestone
 
@@ -31,8 +31,8 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M8 | 1678 | 397 | 253 | 1026 | 2 | 0 |
 | M9 | 867 | 309 | 1 | 557 | 0 | 0 |
 | M10 | 117 | 21 | 1 | 95 | 0 | 0 |
-| M11 | 2921 | 1397 | 575 | 925 | 4 | 20 |
-| later | 2664 | 28 | 18 | 76 | 0 | 2542 |
+| M11 | 2934 | 1400 | 577 | 933 | 4 | 20 |
+| later | 2651 | 28 | 18 | 76 | 0 | 2529 |
 | wontfix | 932 | 2 | 8 | 4 | 0 | 918 |
 
 ## Later tier
@@ -63,7 +63,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | cfgmgr32.dll | 281 | 1 | 0 | 4 | 0 | 276 | 0 | 0.4% |
 | comctl32.dll | 148 | 8 | 16 | 8 | 0 | 116 | 0 | 5.4% |
 | comdlg32.dll | 28 | 1 | 0 | 15 | 0 | 12 | 0 | 3.6% |
-| crypt32.dll | 298 | 13 | 0 | 24 | 0 | 261 | 0 | 4.4% |
+| crypt32.dll | 298 | 13 | 0 | 27 | 0 | 258 | 0 | 4.4% |
 | d3dcompiler_47.dll | 29 | 1 | 0 | 0 | 0 | 28 | 28 | 3.4% |
 | dbghelp.dll | 231 | 9 | 0 | 7 | 0 | 215 | 0 | 3.9% |
 | dinput.dll | 7 | 5 | 0 | 0 | 0 | 2 | 0 | 71.4% |
@@ -122,7 +122,7 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | xinput1_3.dll | 7 | 0 | 0 | 7 | 0 | 0 | 0 | 0.0% |
 | xinput1_4.dll | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 100.0% |
 | xinput9_1_0.dll | 4 | 0 | 0 | 4 | 0 | 0 | 0 | 0.0% |
-| **total** | 14515 | 569 | 145 | 1366 | 19 | 12416 | 559 | 3.9% |
+| **total** | 14515 | 569 | 145 | 1369 | 19 | 12413 | 559 | 3.9% |
 
 ### Later tier by target milestone
 
@@ -131,8 +131,8 @@ Only **tested** counts as done. *Unplanned* means no rule in `api/scope.txt` ass
 | M8 | 165 | 114 | 7 | 44 | 0 | 0 |
 | M9 | 1337 | 322 | 110 | 905 | 0 | 0 |
 | M10 | 104 | 36 | 1 | 52 | 15 | 0 |
-| M11 | 317 | 67 | 4 | 237 | 4 | 5 |
-| later | 12027 | 30 | 23 | 128 | 0 | 11846 |
+| M11 | 320 | 67 | 4 | 240 | 4 | 5 |
+| later | 12024 | 30 | 23 | 128 | 0 | 11843 |
 | wontfix | 6 | 0 | 0 | 0 | 0 | 6 |
 | unplanned | 559 | 0 | 0 | 0 | 0 | 559 |
 

@@ -411,6 +411,23 @@ fn resolved(merged: bool) -> Result<Ids, u32> {
 /// user's UI language (handled in ntdll, D667 item 2).
 #[unsafe(no_mangle)]
 pub extern "system" fn NtQueryDefaultUILanguage(out: u64) -> u32 {
+    body_NtQueryDefaultUILanguage(out)
+}
+
+/// `NtQueryDefaultUILanguage` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtQueryDefaultUILanguage(out: u64) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtQueryDefaultUILanguage(out)
+}
+
+/// The body `NtQueryDefaultUILanguage` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtQueryDefaultUILanguage(out: u64) -> u32 {
     if out == 0 {
         return ACCESS_VIOLATION;
     }
@@ -421,6 +438,23 @@ pub extern "system" fn NtQueryDefaultUILanguage(out: u64) -> u32 {
 /// `NTSTATUS NtQueryInstallUILanguage(LANGID *InstallUILanguageId)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtQueryInstallUILanguage(out: u64) -> u32 {
+    body_NtQueryInstallUILanguage(out)
+}
+
+/// `NtQueryInstallUILanguage` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtQueryInstallUILanguage(out: u64) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtQueryInstallUILanguage(out)
+}
+
+/// The body `NtQueryInstallUILanguage` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtQueryInstallUILanguage(out: u64) -> u32 {
     if out == 0 {
         return ACCESS_VIOLATION;
     }
@@ -433,6 +467,23 @@ pub extern "system" fn NtQueryInstallUILanguage(out: u64) -> u32 {
 /// install language is installed (`STATUS_INVALID_PARAMETER`).
 #[unsafe(no_mangle)]
 pub extern "system" fn NtSetDefaultUILanguage(id: u32) -> u32 {
+    body_NtSetDefaultUILanguage(id)
+}
+
+/// `NtSetDefaultUILanguage` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtSetDefaultUILanguage(id: u32) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtSetDefaultUILanguage(id)
+}
+
+/// The body `NtSetDefaultUILanguage` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtSetDefaultUILanguage(id: u32) -> u32 {
     if id as u16 == user_language() { SUCCESS } else { INVALID_PARAMETER }
 }
 
@@ -441,12 +492,46 @@ pub extern "system" fn NtSetDefaultUILanguage(id: u32) -> u32 {
 /// (`STATUS_ACCESS_DENIED`, as r1's standard user got).
 #[unsafe(no_mangle)]
 pub extern "system" fn NtFlushInstallUILanguage(_id: u32, _committed: u32) -> u32 {
+    body_NtFlushInstallUILanguage(_id, _committed)
+}
+
+/// `NtFlushInstallUILanguage` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtFlushInstallUILanguage(_id: u32, _committed: u32) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtFlushInstallUILanguage(_id, _committed)
+}
+
+/// The body `NtFlushInstallUILanguage` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtFlushInstallUILanguage(_id: u32, _committed: u32) -> u32 {
     ACCESS_DENIED
 }
 
 /// `NTSTATUS NtIsUILanguageComitted(VOID)`: success (r1).
 #[unsafe(no_mangle)]
 pub extern "system" fn NtIsUILanguageComitted() -> u32 {
+    body_NtIsUILanguageComitted()
+}
+
+/// `NtIsUILanguageComitted` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtIsUILanguageComitted() -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtIsUILanguageComitted()
+}
+
+/// The body `NtIsUILanguageComitted` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtIsUILanguageComitted() -> u32 {
     SUCCESS
 }
 

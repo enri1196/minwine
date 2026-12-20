@@ -825,6 +825,12 @@ fn thread_information_is_recorded_not_applied() {
     assert_eq!(t.set_thread(me, th::AFFINITY_MASK, &3u64.to_le_bytes()), NtStatus::SUCCESS);
     assert_eq!(t.query_thread(me, th::BASIC_INFORMATION, ThreadBasicInformation::SIZE as u64), NtStatus::SUCCESS);
     assert_eq!(t.tbi().affinity_mask, 3);
+    // A mask beyond the process's processors keeps the ones it has (D1018).
+    let all = t.tbi().affinity_mask | t.tbi().affinity_mask << 1 | 0xF;
+    assert_eq!(t.set_thread(me, th::AFFINITY_MASK, &u64::MAX.to_le_bytes()), NtStatus::SUCCESS);
+    assert_eq!(t.query_thread(me, th::BASIC_INFORMATION, ThreadBasicInformation::SIZE as u64), NtStatus::SUCCESS);
+    assert_eq!(t.tbi().affinity_mask & !all, 0);
+    assert_ne!(t.tbi().affinity_mask, u64::MAX);
     assert_eq!(t.set_thread(me, th::IDEAL_PROCESSOR, &2u32.to_le_bytes()), NtStatus(0), "was 0");
     assert_eq!(t.set_thread(me, th::IDEAL_PROCESSOR, &64u32.to_le_bytes()), NtStatus(2), "64 only asks");
     assert_eq!(t.set_thread(me, th::IDEAL_PROCESSOR, &1u32.to_le_bytes()), NtStatus(2));

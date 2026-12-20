@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-12
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1013
 - **Superseded by:** —
 
 Two more Steam client methods are forwarded to the Linux client

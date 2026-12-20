@@ -147,6 +147,37 @@ pub extern "system" fn NtRaiseHardError(
     _options: u32,
     _response: u64,
 ) -> u32 {
+    body_NtRaiseHardError(status, _count, _mask, _params, _options, _response)
+}
+
+/// `NtRaiseHardError` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtRaiseHardError(
+    status: u32,
+    _count: u32,
+    _mask: u32,
+    _params: u64,
+    _options: u32,
+    _response: u64,
+) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtRaiseHardError(status, _count, _mask, _params, _options, _response)
+}
+
+/// The body `NtRaiseHardError` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtRaiseHardError(
+    status: u32,
+    _count: u32,
+    _mask: u32,
+    _params: u64,
+    _options: u32,
+    _response: u64,
+) -> u32 {
     let mut line = *b"NtRaiseHardError(0x00000000): no hard-error handler (D998); STATUS_NOT_IMPLEMENTED";
     for (i, d) in line[19..27].iter_mut().enumerate() {
         *d = b"0123456789ABCDEF"[(status >> (28 - 4 * i) & 0xF) as usize];
@@ -160,6 +191,23 @@ pub extern "system" fn NtRaiseHardError(
 /// logs the caller's stack first (D853); another process's end does not.
 #[unsafe(no_mangle)]
 pub extern "system" fn NtTerminateProcess(process: u64, exit_status: u32) -> u32 {
+    body_NtTerminateProcess(process, exit_status)
+}
+
+/// `NtTerminateProcess` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtTerminateProcess(process: u64, exit_status: u32) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtTerminateProcess(process, exit_status)
+}
+
+/// The body `NtTerminateProcess` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtTerminateProcess(process: u64, exit_status: u32) -> u32 {
     if crate::except::exit_stack_wanted(exit_status) && crate::except::is_this_process(process) {
         crate::except::log_exit_stack(exit_status);
     }
@@ -323,6 +371,39 @@ pub extern "system" fn NtAllocateVirtualMemory(
 /// ExtendedParameterCount)` (D838)
 #[unsafe(no_mangle)]
 pub extern "system" fn NtAllocateVirtualMemoryEx(
+    process: u64,
+    base: u64,
+    size: u64,
+    allocation_type: u32,
+    protect: u32,
+    parameters: u64,
+    count: u32,
+) -> u32 {
+    body_NtAllocateVirtualMemoryEx(process, base, size, allocation_type, protect, parameters, count)
+}
+
+/// `NtAllocateVirtualMemoryEx` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtAllocateVirtualMemoryEx(
+    process: u64,
+    base: u64,
+    size: u64,
+    allocation_type: u32,
+    protect: u32,
+    parameters: u64,
+    count: u32,
+) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtAllocateVirtualMemoryEx(process, base, size, allocation_type, protect, parameters, count)
+}
+
+/// The body `NtAllocateVirtualMemoryEx` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtAllocateVirtualMemoryEx(
     process: u64,
     base: u64,
     size: u64,
@@ -521,6 +602,45 @@ pub extern "system" fn NtQueryDirectoryFile(
 /// FILE_INFORMATION_CLASS FileInformationClass, ULONG QueryFlags, PUNICODE_STRING FileName)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtQueryDirectoryFileEx(
+    file: u64,
+    event: u64,
+    apc_routine: u64,
+    apc_context: u64,
+    io_status: u64,
+    info: u64,
+    length: u32,
+    class: u32,
+    flags: u32,
+    file_name: u64,
+) -> u32 {
+    body_NtQueryDirectoryFileEx(file, event, apc_routine, apc_context, io_status, info, length, class, flags, file_name)
+}
+
+/// `NtQueryDirectoryFileEx` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtQueryDirectoryFileEx(
+    file: u64,
+    event: u64,
+    apc_routine: u64,
+    apc_context: u64,
+    io_status: u64,
+    info: u64,
+    length: u32,
+    class: u32,
+    flags: u32,
+    file_name: u64,
+) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtQueryDirectoryFileEx(file, event, apc_routine, apc_context, io_status, info, length, class, flags, file_name)
+}
+
+/// The body `NtQueryDirectoryFileEx` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtQueryDirectoryFileEx(
     file: u64,
     event: u64,
     apc_routine: u64,
@@ -839,6 +959,63 @@ pub extern "system" fn NtNotifyChangeDirectoryFile(
     filter: u32,
     watch_tree: u8,
 ) -> u32 {
+    body_NtNotifyChangeDirectoryFile(
+        file,
+        event,
+        apc_routine,
+        apc_context,
+        io_status,
+        buffer,
+        length,
+        filter,
+        watch_tree,
+    )
+}
+
+/// `NtNotifyChangeDirectoryFile` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtNotifyChangeDirectoryFile(
+    file: u64,
+    event: u64,
+    apc_routine: u64,
+    apc_context: u64,
+    io_status: u64,
+    buffer: u64,
+    length: u32,
+    filter: u32,
+    watch_tree: u8,
+) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtNotifyChangeDirectoryFile(
+        file,
+        event,
+        apc_routine,
+        apc_context,
+        io_status,
+        buffer,
+        length,
+        filter,
+        watch_tree,
+    )
+}
+
+/// The body `NtNotifyChangeDirectoryFile` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtNotifyChangeDirectoryFile(
+    file: u64,
+    event: u64,
+    apc_routine: u64,
+    apc_context: u64,
+    io_status: u64,
+    buffer: u64,
+    length: u32,
+    filter: u32,
+    watch_tree: u8,
+) -> u32 {
     let args =
         [file, event, apc_routine, apc_context, io_status, buffer, length as u64, filter as u64, watch_tree as u64];
     call(Sysno::NtNotifyChangeDirectoryFile, &args)
@@ -923,6 +1100,37 @@ pub extern "system" fn NtRemoveIoCompletion(port: u64, key: u64, context: u64, i
 /// alertable removal that returns `STATUS_USER_APC` calls the APCs first.
 #[unsafe(no_mangle)]
 pub extern "system" fn NtRemoveIoCompletionEx(
+    port: u64,
+    entries: u64,
+    count: u32,
+    removed: u64,
+    timeout: u64,
+    alertable: u8,
+) -> u32 {
+    body_NtRemoveIoCompletionEx(port, entries, count, removed, timeout, alertable)
+}
+
+/// `NtRemoveIoCompletionEx` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtRemoveIoCompletionEx(
+    port: u64,
+    entries: u64,
+    count: u32,
+    removed: u64,
+    timeout: u64,
+    alertable: u8,
+) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtRemoveIoCompletionEx(port, entries, count, removed, timeout, alertable)
+}
+
+/// The body `NtRemoveIoCompletionEx` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtRemoveIoCompletionEx(
     port: u64,
     entries: u64,
     count: u32,
@@ -1245,6 +1453,23 @@ pub extern "system" fn NtQueueApcThread(thread: u64, routine: u64, a1: u64, a2: 
 /// `NTSTATUS NtWaitForSingleObject(HANDLE Handle, BOOLEAN Alertable, PLARGE_INTEGER Timeout)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtWaitForSingleObject(handle: u64, alertable: u8, timeout: u64) -> u32 {
+    body_NtWaitForSingleObject(handle, alertable, timeout)
+}
+
+/// `NtWaitForSingleObject` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtWaitForSingleObject(handle: u64, alertable: u8, timeout: u64) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtWaitForSingleObject(handle, alertable, timeout)
+}
+
+/// The body `NtWaitForSingleObject` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtWaitForSingleObject(handle: u64, alertable: u8, timeout: u64) -> u32 {
     after_wait(call(Sysno::NtWaitForSingleObject, &[handle, alertable as u64, timeout]))
 }
 
@@ -1252,6 +1477,35 @@ pub extern "system" fn NtWaitForSingleObject(handle: u64, alertable: u8, timeout
 /// BOOLEAN Alertable, PLARGE_INTEGER Timeout)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtWaitForMultipleObjects(
+    count: u32,
+    handles: u64,
+    wait_type: u32,
+    alertable: u8,
+    timeout: u64,
+) -> u32 {
+    body_NtWaitForMultipleObjects(count, handles, wait_type, alertable, timeout)
+}
+
+/// `NtWaitForMultipleObjects` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtWaitForMultipleObjects(
+    count: u32,
+    handles: u64,
+    wait_type: u32,
+    alertable: u8,
+    timeout: u64,
+) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtWaitForMultipleObjects(count, handles, wait_type, alertable, timeout)
+}
+
+/// The body `NtWaitForMultipleObjects` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtWaitForMultipleObjects(
     count: u32,
     handles: u64,
     wait_type: u32,
@@ -1266,6 +1520,28 @@ pub extern "system" fn NtWaitForMultipleObjects(
 /// BOOLEAN Alertable, PLARGE_INTEGER Timeout)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtSignalAndWaitForSingleObject(signal: u64, wait: u64, alertable: u8, timeout: u64) -> u32 {
+    body_NtSignalAndWaitForSingleObject(signal, wait, alertable, timeout)
+}
+
+/// `NtSignalAndWaitForSingleObject` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtSignalAndWaitForSingleObject(
+    signal: u64,
+    wait: u64,
+    alertable: u8,
+    timeout: u64,
+) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtSignalAndWaitForSingleObject(signal, wait, alertable, timeout)
+}
+
+/// The body `NtSignalAndWaitForSingleObject` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtSignalAndWaitForSingleObject(signal: u64, wait: u64, alertable: u8, timeout: u64) -> u32 {
     after_wait(call(Sysno::NtSignalAndWaitForSingleObject, &[signal, wait, alertable as u64, timeout]))
 }
 
@@ -1289,6 +1565,23 @@ pub extern "system" fn NtOpenKeyedEvent(handle: u64, access: u32, oa: u64) -> u3
 /// BOOLEAN Alertable, PLARGE_INTEGER Timeout)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtWaitForKeyedEvent(handle: u64, key: u64, alertable: u8, timeout: u64) -> u32 {
+    body_NtWaitForKeyedEvent(handle, key, alertable, timeout)
+}
+
+/// `NtWaitForKeyedEvent` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtWaitForKeyedEvent(handle: u64, key: u64, alertable: u8, timeout: u64) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtWaitForKeyedEvent(handle, key, alertable, timeout)
+}
+
+/// The body `NtWaitForKeyedEvent` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtWaitForKeyedEvent(handle: u64, key: u64, alertable: u8, timeout: u64) -> u32 {
     after_wait(call(Sysno::NtWaitForKeyedEvent, &[handle, key, alertable as u64, timeout]))
 }
 
@@ -1296,6 +1589,23 @@ pub extern "system" fn NtWaitForKeyedEvent(handle: u64, key: u64, alertable: u8,
 /// BOOLEAN Alertable, PLARGE_INTEGER Timeout)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtReleaseKeyedEvent(handle: u64, key: u64, alertable: u8, timeout: u64) -> u32 {
+    body_NtReleaseKeyedEvent(handle, key, alertable, timeout)
+}
+
+/// `NtReleaseKeyedEvent` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtReleaseKeyedEvent(handle: u64, key: u64, alertable: u8, timeout: u64) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtReleaseKeyedEvent(handle, key, alertable, timeout)
+}
+
+/// The body `NtReleaseKeyedEvent` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtReleaseKeyedEvent(handle: u64, key: u64, alertable: u8, timeout: u64) -> u32 {
     after_wait(call(Sysno::NtReleaseKeyedEvent, &[handle, key, alertable as u64, timeout]))
 }
 
@@ -1313,6 +1623,39 @@ pub extern "system" fn NtOpenDirectoryObject(handle: u64, access: u32, oa: u64) 
 /// Context, PULONG ReturnLength)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtQueryDirectoryObject(
+    handle: u64,
+    buffer: u64,
+    length: u32,
+    single: u8,
+    restart: u8,
+    context: u64,
+    return_length: u64,
+) -> u32 {
+    body_NtQueryDirectoryObject(handle, buffer, length, single, restart, context, return_length)
+}
+
+/// `NtQueryDirectoryObject` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtQueryDirectoryObject(
+    handle: u64,
+    buffer: u64,
+    length: u32,
+    single: u8,
+    restart: u8,
+    context: u64,
+    return_length: u64,
+) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtQueryDirectoryObject(handle, buffer, length, single, restart, context, return_length)
+}
+
+/// The body `NtQueryDirectoryObject` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtQueryDirectoryObject(
     handle: u64,
     buffer: u64,
     length: u32,
@@ -1439,6 +1782,23 @@ pub extern "system" fn NtGetNextThread(
 /// 16-byte form.
 #[unsafe(no_mangle)]
 pub extern "system" fn NtSetInformationProcess(process: u64, class: u32, info: u64, length: u32) -> u32 {
+    body_NtSetInformationProcess(process, class, info, length)
+}
+
+/// `NtSetInformationProcess` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtSetInformationProcess(process: u64, class: u32, info: u64, length: u32) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtSetInformationProcess(process, class, info, length)
+}
+
+/// The body `NtSetInformationProcess` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtSetInformationProcess(process: u64, class: u32, info: u64, length: u32) -> u32 {
     let s = call(Sysno::NtSetInformationProcess, &[process, class as u64, info, length as u64]);
     if s == 0 && class == nt_types::memory::PROCESS_INSTRUMENTATION_CALLBACK {
         let at = if length == 16 { info + 8 } else { info };
@@ -1464,6 +1824,71 @@ pub extern "system" fn NtReadVirtualMemory(process: u64, base: u64, buffer: u64,
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn NtCreateUserProcess(
+    process: u64,
+    thread: u64,
+    process_access: u32,
+    thread_access: u32,
+    process_oa: u64,
+    thread_oa: u64,
+    process_flags: u32,
+    thread_flags: u32,
+    parameters: u64,
+    create_info: u64,
+    attributes: u64,
+) -> u32 {
+    body_NtCreateUserProcess(
+        process,
+        thread,
+        process_access,
+        thread_access,
+        process_oa,
+        thread_oa,
+        process_flags,
+        thread_flags,
+        parameters,
+        create_info,
+        attributes,
+    )
+}
+
+/// `NtCreateUserProcess` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtCreateUserProcess(
+    process: u64,
+    thread: u64,
+    process_access: u32,
+    thread_access: u32,
+    process_oa: u64,
+    thread_oa: u64,
+    process_flags: u32,
+    thread_flags: u32,
+    parameters: u64,
+    create_info: u64,
+    attributes: u64,
+) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtCreateUserProcess(
+        process,
+        thread,
+        process_access,
+        thread_access,
+        process_oa,
+        thread_oa,
+        process_flags,
+        thread_flags,
+        parameters,
+        create_info,
+        attributes,
+    )
+}
+
+/// The body `NtCreateUserProcess` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtCreateUserProcess(
     process: u64,
     thread: u64,
     process_access: u32,
@@ -1512,6 +1937,23 @@ pub extern "system" fn NtSetInformationThread(thread: u64, class: u32, info: u64
 /// `NTSTATUS NtDelayExecution(BOOLEAN Alertable, PLARGE_INTEGER DelayInterval)`
 #[unsafe(no_mangle)]
 pub extern "system" fn NtDelayExecution(alertable: u8, interval: u64) -> u32 {
+    body_NtDelayExecution(alertable, interval)
+}
+
+/// `NtDelayExecution` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtDelayExecution(alertable: u8, interval: u64) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtDelayExecution(alertable, interval)
+}
+
+/// The body `NtDelayExecution` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtDelayExecution(alertable: u8, interval: u64) -> u32 {
     after_wait(call(Sysno::NtDelayExecution, &[alertable as u64, interval]))
 }
 
@@ -1592,6 +2034,67 @@ pub extern "system" fn NtCreateSection(
 ) -> u32 {
     let args = [handle, access as u64, attributes, max_size, protection as u64, allocation as u64, file];
     call(Sysno::NtCreateSection, &args)
+}
+
+/// `NTSTATUS NtCreateSectionEx(PHANDLE SectionHandle, ACCESS_MASK
+/// DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, PLARGE_INTEGER
+/// MaximumSize, ULONG SectionPageProtection, ULONG AllocationAttributes,
+/// HANDLE FileHandle, PMEM_EXTENDED_PARAMETER ExtendedParameters, ULONG
+/// ExtendedParameterCount)` (D1010): without extended parameters it is
+/// `NtCreateSection`; with any, `STATUS_NOT_SUPPORTED`.
+#[unsafe(no_mangle)]
+pub extern "system" fn NtCreateSectionEx(
+    handle: u64,
+    access: u32,
+    attributes: u64,
+    max_size: u64,
+    protection: u32,
+    allocation: u32,
+    file: u64,
+    _extended: u64,
+    count: u32,
+) -> u32 {
+    body_NtCreateSectionEx(handle, access, attributes, max_size, protection, allocation, file, _extended, count)
+}
+
+/// `NtCreateSectionEx` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtCreateSectionEx(
+    handle: u64,
+    access: u32,
+    attributes: u64,
+    max_size: u64,
+    protection: u32,
+    allocation: u32,
+    file: u64,
+    _extended: u64,
+    count: u32,
+) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtCreateSectionEx(handle, access, attributes, max_size, protection, allocation, file, _extended, count)
+}
+
+/// The body `NtCreateSectionEx` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtCreateSectionEx(
+    handle: u64,
+    access: u32,
+    attributes: u64,
+    max_size: u64,
+    protection: u32,
+    allocation: u32,
+    file: u64,
+    _extended: u64,
+    count: u32,
+) -> u32 {
+    if count != 0 {
+        return NtStatus::NOT_SUPPORTED.to_raw();
+    }
+    NtCreateSection(handle, access, attributes, max_size, protection, allocation, file)
 }
 
 /// `NTSTATUS NtOpenSection(PHANDLE SectionHandle, ACCESS_MASK DesiredAccess,
@@ -1850,6 +2353,67 @@ pub extern "system" fn NtNotifyChangeKey(
     size: u32,
     asynchronous: u8,
 ) -> u32 {
+    body_NtNotifyChangeKey(
+        key,
+        event,
+        apc_routine,
+        apc_context,
+        io_status,
+        filter,
+        watch_tree,
+        buffer,
+        size,
+        asynchronous,
+    )
+}
+
+/// `NtNotifyChangeKey` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtNotifyChangeKey(
+    key: u64,
+    event: u64,
+    apc_routine: u64,
+    apc_context: u64,
+    io_status: u64,
+    filter: u32,
+    watch_tree: u8,
+    buffer: u64,
+    size: u32,
+    asynchronous: u8,
+) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtNotifyChangeKey(
+        key,
+        event,
+        apc_routine,
+        apc_context,
+        io_status,
+        filter,
+        watch_tree,
+        buffer,
+        size,
+        asynchronous,
+    )
+}
+
+/// The body `NtNotifyChangeKey` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtNotifyChangeKey(
+    key: u64,
+    event: u64,
+    apc_routine: u64,
+    apc_context: u64,
+    io_status: u64,
+    filter: u32,
+    watch_tree: u8,
+    buffer: u64,
+    size: u32,
+    asynchronous: u8,
+) -> u32 {
     let args = [
         key,
         event,
@@ -1874,6 +2438,75 @@ pub extern "system" fn NtNotifyChangeKey(
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn NtNotifyChangeMultipleKeys(
+    key: u64,
+    count: u32,
+    subordinate: u64,
+    event: u64,
+    apc_routine: u64,
+    apc_context: u64,
+    io_status: u64,
+    filter: u32,
+    watch_tree: u8,
+    buffer: u64,
+    size: u32,
+    asynchronous: u8,
+) -> u32 {
+    body_NtNotifyChangeMultipleKeys(
+        key,
+        count,
+        subordinate,
+        event,
+        apc_routine,
+        apc_context,
+        io_status,
+        filter,
+        watch_tree,
+        buffer,
+        size,
+        asynchronous,
+    )
+}
+
+/// `NtNotifyChangeMultipleKeys` itself, which a raw `syscall` reaches whatever the export's
+/// bytes hold (D1011).
+#[allow(non_snake_case)]
+#[inline(never)]
+pub(crate) extern "system" fn raw_NtNotifyChangeMultipleKeys(
+    key: u64,
+    count: u32,
+    subordinate: u64,
+    event: u64,
+    apc_routine: u64,
+    apc_context: u64,
+    io_status: u64,
+    filter: u32,
+    watch_tree: u8,
+    buffer: u64,
+    size: u32,
+    asynchronous: u8,
+) -> u32 {
+    // A barrier, so this copy is not merged with the export (D1011).
+    core::hint::black_box(());
+    body_NtNotifyChangeMultipleKeys(
+        key,
+        count,
+        subordinate,
+        event,
+        apc_routine,
+        apc_context,
+        io_status,
+        filter,
+        watch_tree,
+        buffer,
+        size,
+        asynchronous,
+    )
+}
+
+/// The body `NtNotifyChangeMultipleKeys` and its raw entry share.
+#[allow(non_snake_case)]
+#[inline(always)]
+extern "system" fn body_NtNotifyChangeMultipleKeys(
     key: u64,
     count: u32,
     subordinate: u64,

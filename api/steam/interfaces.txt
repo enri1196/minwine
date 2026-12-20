@@ -221,7 +221,7 @@ interface SteamUser023 33
 8  StopVoiceRecording                    unbridged void
 9  GetAvailableVoice                     unbridged i32
 12 GetVoiceOptimalSampleRate             unbridged u32
-14 GetAuthTicketForWebApi                unbridged u32
+14 GetAuthTicketForWebApi                forward   u32 ptr
 15 BeginAuthSession                      unbridged i32
 16 EndAuthSession                        unbridged void
 17 CancelAuthTicket                      unbridged void

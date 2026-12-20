@@ -49,6 +49,11 @@ pub const PINNED: &[Pinned] = &[
             oid::TIME_STAMPING,
         ],
     },
+    // Its usages that `authroot.stl` has not disallowed (D1012).
+    Pinned {
+        der: include_bytes!("../roots/entrust-net-certification-authority-2048.cer"),
+        usages: &[CLIENT_AUTH, oid::CODE_SIGNING, EMAIL, oid::TIME_STAMPING],
+    },
 ];
 
 /// What an anchor may be used for.

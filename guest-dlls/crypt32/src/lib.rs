@@ -198,21 +198,27 @@ fn read_file(path: u64) -> Result<Bytes, u32> {
 
 // ------------------------------------------------------------ messages
 
-/// A decoded message: its PKCS #7 `ContentInfo`.
-struct Msg {
-    data: Bytes,
+/// A message: once `ready`, its PKCS #7 `ContentInfo` of a SignedData;
+/// before that (`CryptMsgOpenToDecode` until the final `CryptMsgUpdate`,
+/// D1015), the bytes given so far. `finished` once the final update came,
+/// whether it decoded or not.
+pub(crate) struct Msg {
+    pub(crate) data: Bytes,
+    pub(crate) ready: bool,
+    pub(crate) finished: bool,
 }
 
-static MSGS: Table<Box<Msg, ProcessHeap>, 64> = Table::new();
+pub(crate) static MSGS: Table<Box<Msg, ProcessHeap>, 64> = Table::new();
 
-/// A copy of message `h`'s bytes; `None` if `h` is not live.
-fn msg_bytes(h: u64) -> Option<Bytes> {
+/// A copy of message `h`'s bytes: `None` if `h` is not live, else the
+/// copy or the error (not decoded yet, or no memory).
+fn msg_bytes(h: u64) -> Option<Result<Bytes, u32>> {
     MSGS.with(h, |m| {
-        let mut v = Vec::new_in(ProcessHeap::new());
-        v.try_reserve_exact(m.data.len()).ok()?;
-        v.extend_from_slice(&m.data);
-        Some(v)
-    })?
+        if !m.ready {
+            return Err(status::CRYPT_E_STREAM_MSG_NOT_READY);
+        }
+        copy_slice(&m.data).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)
+    })
 }
 
 // -------------------------------------------------------------- stores
@@ -449,7 +455,7 @@ pub extern "system" fn CryptQueryObject(
     let mut made_msg = 0u64;
     if msg != 0 {
         let made = copy()
-            .and_then(|data| guest_common::try_box!(Msg { data }, ProcessHeap::new()).ok())
+            .and_then(|data| guest_common::try_box!(Msg { data, ready: true, finished: true }, ProcessHeap::new()).ok())
             .and_then(|b| MSGS.insert(b).ok());
         match made {
             Some(h) => made_msg = h,
@@ -497,10 +503,17 @@ fn give(out: u64, pcb: u64, size: usize, write: impl FnOnce(u64)) -> i32 {
 }
 
 /// `BOOL CryptMsgGetParam(HCRYPTMSG hCryptMsg, DWORD dwParamType, DWORD
-/// dwIndex, void *pvData, DWORD *pcbData)` (D739 §3).
+/// dwIndex, void *pvData, DWORD *pcbData)` (D739 §3). A message from
+/// `CryptMsgOpenToDecode` before its final `CryptMsgUpdate` is
+/// `CRYPT_E_STREAM_MSG_NOT_READY` (inferred, D1015: Learn says the function
+/// is called after the final update).
 #[unsafe(no_mangle)]
 pub extern "system" fn CryptMsgGetParam(msg: u64, param: u32, index: u32, out: u64, pcb: u64) -> i32 {
-    let Some(data) = msg_bytes(msg) else { return fail(status::E_INVALIDARG, 0) };
+    let data = match msg_bytes(msg) {
+        None => return fail(status::E_INVALIDARG, 0),
+        Some(Err(e)) => return fail(e, 0),
+        Some(Ok(d)) => d,
+    };
     let Ok(sd) = SignedData::parse(&data) else { return fail(status::CRYPT_E_ASN1_BADTAG, 0) };
     let dword = |v: u32| give(out, pcb, 4, |o| ptr::write_u32(o, v));
     match param {
@@ -780,6 +793,8 @@ pub extern "system" fn CertGetCertificateContextProperty(ctx: u64, id: u32, out:
 // ------------------------------------------------------- system stores (D904)
 
 const CERT_STORE_PROV_MEMORY: u64 = 2;
+/// D1015: a PKCS #7 signed message's certificates.
+const CERT_STORE_PROV_PKCS7: u64 = 5;
 const CERT_STORE_PROV_SYSTEM_A: u64 = 9;
 const CERT_STORE_PROV_SYSTEM_W: u64 = 10;
 const CERT_STORE_PROV_COLLECTION: u64 = 11;
@@ -968,7 +983,8 @@ fn ansi_name(p: u64) -> Option<Units> {
 
 /// The ASCII provider name at `p` (case ignored) as a provider number:
 /// `CERT_STORE_PROV_MEMORY`'s "Memory", `sz_CERT_STORE_PROV_SYSTEM`'s
-/// "System" (the W form) and "Collection"; 0 for any other.
+/// "System" (the W form), "Collection" and (D1015) "PKCS7"; 0 for any
+/// other.
 fn provider_of_name(p: u64) -> u64 {
     let n = ptr::strlen(p).min(32);
     let mut b = [0u8; 32];
@@ -976,6 +992,8 @@ fn provider_of_name(p: u64) -> u64 {
     let s = &b[..n];
     if s.eq_ignore_ascii_case(b"Memory") {
         CERT_STORE_PROV_MEMORY
+    } else if s.eq_ignore_ascii_case(b"PKCS7") {
+        CERT_STORE_PROV_PKCS7
     } else if s.eq_ignore_ascii_case(b"System") {
         CERT_STORE_PROV_SYSTEM_W
     } else if s.eq_ignore_ascii_case(b"Collection") {
@@ -989,24 +1007,29 @@ fn provider_of_name(p: u64) -> u64 {
 /// dwEncodingType, HCRYPTPROV_LEGACY hCryptProv, DWORD dwFlags, const void
 /// *pvPara)` (D904): an empty memory or collection store (D910 adds to a
 /// memory store, D954 siblings to a collection), or a system store read from the
-/// prefix's registry, read only. Another provider is
-/// `ERROR_FILE_NOT_FOUND` (inferred: no such store provider); deleting or
+/// prefix's registry, read only, or (D1015) a memory store of a PKCS #7
+/// signed message's certificates. Another provider is
+/// `ERROR_FILE_NOT_FOUND` (Learn: the provider is not found); deleting or
 /// creating a store, and the services' and users' locations, are
 /// `ERROR_NOT_SUPPORTED` (`limit crypt32-stores`).
 #[unsafe(no_mangle)]
-pub extern "system" fn CertOpenStore(provider: u64, _encoding: u32, _prov: u64, flags: u32, para: u64) -> u64 {
+pub extern "system" fn CertOpenStore(provider: u64, encoding: u32, _prov: u64, flags: u32, para: u64) -> u64 {
     let id = if provider >> 16 == 0 { provider } else { provider_of_name(provider) };
     if flags & CERT_STORE_DELETE_FLAG != 0 {
         return fail(status::ERROR_NOT_SUPPORTED, 0);
     }
     let mut certs = Vec::new_in(ProcessHeap::new());
     let kind = match id {
-        CERT_STORE_PROV_MEMORY => Kind::Memory,
+        CERT_STORE_PROV_MEMORY | CERT_STORE_PROV_PKCS7 => Kind::Memory,
         CERT_STORE_PROV_COLLECTION => Kind::Collection,
         _ => Kind::System,
     };
     match id {
         CERT_STORE_PROV_MEMORY | CERT_STORE_PROV_COLLECTION => {}
+        CERT_STORE_PROV_PKCS7 => match message::pkcs7_store_entries(encoding, para) {
+            Ok(e) => certs = e,
+            Err(e) => return fail(e, 0),
+        },
         CERT_STORE_PROV_SYSTEM_A | CERT_STORE_PROV_SYSTEM_W => {
             if para == 0 {
                 return fail(status::E_INVALIDARG, 0);

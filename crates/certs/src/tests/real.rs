@@ -184,3 +184,43 @@ fn every_real_certificate_parses_and_lays_out() {
         crate::layout::write_signer_info(&s, 0x3000_0000, &mut out);
     }
 }
+
+/// NVIDIA Streamline's plug-ins as God of War Ragnarök ships them (D1015),
+/// in the directory `MINWINE_STREAMLINE_DIR` names (the game's folder);
+/// skipped without it. Streamline's `verifyEmbeddedSignature`: the primary
+/// signature verifies under `szOID_CERT_STRONG_SIGN_OS_1` with one
+/// secondary signature, whose signer's `CNG_RSA_PUBLIC_KEY_BLOB` is the key
+/// Streamline embeds (compared by its SHA-256, not copied here).
+#[test]
+fn streamline_plugins_verify_with_their_nested_nvidia_key() {
+    const KEY_SHA256: &str = "0281432f9f20cb6925ddece77d1bf15a17997cd45c7b3ce7243108f8044389c8";
+    let Some(dir) = std::env::var_os("MINWINE_STREAMLINE_DIR") else { return };
+    let mut all = anchors();
+    let bundle = host_bundle().map(|(_, d)| d).unwrap_or_default();
+    all.extend(bundle.iter().map(|d| Anchor { cert: Cert::parse(d).unwrap(), usages: Usages::All }));
+    for f in ["sl.common.dll", "sl.dlss.dll", "sl.dlss_g.dll", "sl.pcl.dll", "sl.reflex.dll"] {
+        let Ok(bytes) = std::fs::read(Path::new(&dir).join(f)) else {
+            std::eprintln!("skipped: no {f}");
+            continue;
+        };
+        let mut p = Policy::of_flags(0, now());
+        p.strong = Some(crate::trust::Strong::Sign);
+        let v = verify_file(&mut Rc, &bytes, &all, &p);
+        assert_eq!(v.result, status::ERROR_SUCCESS, "{f}: {:#x}", v.result);
+        assert_eq!(crate::trust::secondary_count(&bytes), 1, "{f}");
+        let blob = super::nested::nested_key_blob(&bytes).unwrap();
+        let sha: String = crate::crypto::Crypto::digest(&mut Rc, crate::crypto::HashAlg::Sha256, &[&blob])
+            .unwrap()
+            .as_bytes()
+            .iter()
+            .map(|b| std::format!("{b:02x}"))
+            .collect();
+        assert_eq!((blob.len(), sha.as_str()), (411, KEY_SHA256), "{f}");
+        // The nested signature itself: NVIDIA's own self-signed root, which
+        // no store trusts.
+        p.index = 1;
+        let v = verify_file(&mut Rc, &bytes, &all, &p);
+        std::eprintln!("{f}: nested signature {:#x}", v.result);
+        assert_eq!(v.result, status::CERT_E_UNTRUSTEDROOT, "{f}");
+    }
+}

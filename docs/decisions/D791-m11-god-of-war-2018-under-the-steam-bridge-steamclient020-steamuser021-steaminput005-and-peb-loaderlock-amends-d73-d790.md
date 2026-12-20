@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-10
 - **Milestone:** M11
-- **Amended by:** D799, D808, D817, D842
+- **Amended by:** D799, D808, D817, D842, D1013
 - **Superseded by:** —
 
 **Decision.** Slice 5 of the Steam client bridge takes God of War (2018)

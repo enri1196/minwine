@@ -1,0 +1,13 @@
+# M11, D1011, self-checking (tests/guest-progs/m11_raw_syscall_patched.c):
+# a raw `syscall`, numbered by ntdll's Zw* exports in address order (D953),
+# still reaches its service after the program overwrites the first bytes
+# of the export (NtClose, a gate call; NtWaitForSingleObject, with logic in
+# ntdll; NtProtectVirtualMemory, a Local call), while the export itself
+# answers what the patch says. On Windows the `syscall` enters the kernel
+# and user-mode patches never affect it (documented behaviour; no native
+# run for this case). No golden: Wine numbers raw syscalls its own way.
+exe = m11_raw_syscall_patched.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

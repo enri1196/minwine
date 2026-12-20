@@ -45,6 +45,17 @@ pub fn running<R>(name: &'static str, f: impl FnOnce() -> R) -> R {
     sys::signals::in_host_call(OWNER, name, f)
 }
 
+/// D1014: environment variables a game needs from the client's side, by
+/// app ID. God of War Ragnarok (2322010) skips the PlayStation PC SDK only
+/// when `ISteamUtils::IsSteamRunningOnSteamDeck` is true, which the Linux
+/// client answers from `SteamDeck=1`.
+pub fn app_environment(app_id: Option<u32>) -> &'static [(&'static CStr, &'static CStr)] {
+    match app_id {
+        Some(2_322_010) => &[(c"SteamDeck", c"1")],
+        _ => &[],
+    }
+}
+
 type CreateInterface = unsafe extern "C" fn(*const c_char, *mut i32) -> *mut c_void;
 type IsKnownInterface = unsafe extern "C" fn(*const c_char) -> bool;
 type ReleaseThreadLocalMemory = unsafe extern "C" fn(bool);
@@ -133,6 +144,15 @@ impl Client {
     /// under Proton. The environment is still recorded and put back.
     pub fn open(path: &CStr, app_id: Option<u32>) -> Result<Client, OpenError> {
         set_app_id(app_id);
+        // D1014: a game's own environment, before the library reads it; a
+        // value the user set is kept.
+        for (name, value) in app_environment(app_id) {
+            if std::env::var_os(name.to_str().unwrap_or_default()).is_none() {
+                // SAFETY: both strings are NUL-terminated; run as set_app_id,
+                // before the library and its threads exist.
+                unsafe { libc::setenv(name.as_ptr(), value.as_ptr(), 1) };
+            }
+        }
         if std::env::var_os("MINWINE_STEAM_LAUNCH").is_none_or(|v| v != "1") {
             // SAFETY: both strings are NUL-terminated; run as set_app_id,
             // before the library and its threads exist.
@@ -745,6 +765,13 @@ mod tests {
         // SAFETY: the address is callback_registered's.
         let f = unsafe { core::mem::transmute::<u64, extern "C" fn(i32) -> bool>(callback_registered_fn()) };
         assert!(f(101));
+    }
+
+    #[test]
+    fn god_of_war_ragnarok_runs_as_on_a_steam_deck() {
+        assert_eq!(app_environment(Some(2_322_010)), &[(c"SteamDeck", c"1")]);
+        assert!(app_environment(Some(480)).is_empty());
+        assert!(app_environment(None).is_empty());
     }
 
     #[test]
