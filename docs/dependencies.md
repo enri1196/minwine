@@ -220,6 +220,21 @@ the closure adds one package.
 `msi-package`, pinned `=1.29.3` with no default features: the install fixture's package code
 goes through `SummaryInfo::set_uuid` (D925). It adds no package to `Cargo.lock`.
 
+## 1k. The FSR 4 provider's xz download (D1024)
+
+| Crate | Version | Source and identity | Licence | Consumer | Notes |
+|---|---|---|---|---|---|
+| `lzma-rs` | 0.3.0 (`=0.3.0`, `default-features = false`) | crates.io; crate SHA-256 `297e814c836ae64db86b36cf2a557ba54368d03f6afcd7d947c266692f71115e` | MIT | `crates/cli`, `minwine fsr4 install` only (never a guest DLL, never the runtime) | Unpacks the pinned xz file of `amdxcffx64.dll` 4.1.1 (D1022) after its SHA-256 is checked; the DLL's SHA-256 is checked after. Pure Rust, no C build. It has no default features; `enable_logging` (env_logger, log), `stream` and `raw_decoder` stay off. The download itself goes through `http-client` (§1g). |
+
+Its closure adds 3 crates.io packages to `Cargo.lock`; `byteorder` 1.5.1
+(§1i) was already there.
+
+| Crate | Version | Crate SHA-256 | Licence | `unsafe` lines | Pulled by |
+|---|---|---|---|---|---|
+| `lzma-rs` | 0.3.0 | `297e814c836ae64db86b36cf2a557ba54368d03f6afcd7d947c266692f71115e` | MIT | 0 | `cli` |
+| `crc` | 3.4.0 | `5eb8a2a1cd12ab0d987a5d5e825195d372001a4094a0376319d5a0ad71c1ba0d` | MIT OR Apache-2.0 | 0 | lzma-rs (the xz CRC32 and CRC64 checks) |
+| `crc-catalog` | 2.5.0 | `217698eaf96b4a3f0bc4f3662aaa55bdf913cd54d7204591faa790070c6d0853` | MIT OR Apache-2.0 | 0 | crc |
+
 ## 1e. CI-only test inputs (D477, D511)
 
 Downloaded only inside a GitHub Actions job, never on a development host,

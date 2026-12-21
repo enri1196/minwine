@@ -1181,18 +1181,19 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   (`E_NOINTERFACE`). AGS 6.1's `agsDriverExtensionsDX12_CreateDevice` then
   creates a plain D3D12 device with no AMD extensions;
   `agsDriverExtensionsDX12_CreateFromDevice` still reports no driver.
-- FSR through AMD's driver provider (M11, D1021, D1022): `amdxc64.dll`
+- FSR through AMD's driver provider (M11, D1021, D1022, D1024): `amdxc64.dll`
   answers `IAmdExtFfxApi` and passes `UpdateFfxApiProvider` to AMD's FSR 4
   provider `System32\amdxcffx64.dll`, and asks the D3D12 device for
   `IAmdExtAntiLagApi`; `vulkan-1.dll` loads `amdxc64.dll` when a device is
   created on an AMD GPU, so the FidelityFX API loader finds it.
   `D3DKMTQueryAdapterInfo(KMTQAITYPE_UMDRIVERPRIVATE)` answers AMD's
   record with the card's GPU family and revision from amdgpu (0x98/0x51 on
-  an RX 9070 XT). `minwine fsr4 install --from FILE` installs the pinned
-  4.1.1 DLL (hash checked) for the user; each run links it into the
+  an RX 9070 XT). `minwine fsr4 install` downloads the pinned 4.1.1 xz
+  file through minwine's HTTP client, checks its SHA-256, unpacks it with
+  lzma-rs and checks the DLL's SHA-256 (D1024); `--from FILE` installs a
+  local copy under the same DLL hash. Each run links it into the
   prefix's `System32`, shown only on an AMD host;
-  `MINWINE_FSR_UPGRADE=0` hides it for a run. The download (an xz file)
-  is not implemented yet: it needs an xz decoder dependency. `cargo xtask
+  `MINWINE_FSR_UPGRADE=0` hides it for a run. `cargo xtask
   package` and the compatibility tool refuse to stage the DLL.
 - a target program's main exe loads (M11, D858): `wtsapi32.dll` registers
   windows for session notifications (TRUE; no `WM_WTSSESSION_CHANGE` is

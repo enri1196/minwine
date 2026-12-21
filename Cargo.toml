@@ -63,6 +63,11 @@ sqlparser = { version = "=0.64.0", default-features = false, features = ["std"] 
 # the msi crate's closure (docs/dependencies.md §1i); msi-package's tests name
 # it only to call SummaryInfo::set_uuid.
 uuid = { version = "=1.29.3", default-features = false }
+# The FSR 4 provider's xz download (D1024): pure-Rust LZMA/xz decoding in
+# crates/cli's `minwine fsr4 install` only. It has no default features (no
+# logging, no streaming or raw decoder); its dependencies are byteorder
+# (in the msi closure) and crc.
+lzma-rs = { version = "=0.3.0", default-features = false }
 # Uniscribe (M9 Task 46, D752): usp10's itemization, bidi levels and breaks
 # on the host (crates/uniscribe), and harfrust for its single-font shaping
 # (crates/text). All are in cosmic-text's closure at these versions, so the

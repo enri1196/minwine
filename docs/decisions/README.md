@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1006 entries: 995 active, 11 superseded.
+1007 entries: 996 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1030,6 +1030,7 @@ is in `claude.md`, section "Decisions".
 | D1020 | A fullscreen window moved to another display leaves fullscreen first | active | M11 | — | — | [D1020-m11-a-fullscreen-window-moved-to-another-display-leaves-fullscreen-first.md](D1020-m11-a-fullscreen-window-moved-to-another-display-leaves-fullscreen-first.md) |
 | D1021 | M11: FSR through AMD's driver provider override in amdxc64.dll (amends D857) | active | M11 | D1023 | — | [D1021-m11-fsr-through-amd-s-driver-provider-override-in-amdxc64-dll-amends-d857.md](D1021-m11-fsr-through-amd-s-driver-provider-override-in-amdxc64-dll-amends-d857.md) |
 | D1022 | M11: amdxcffx64.dll 4.1.1, pinned, fetched by the user, never shipped | active | M11 | D1023 | — | [D1022-m11-amdxcffx64-dll-4-1-1-pinned-fetched-by-the-user-never-shipped.md](D1022-m11-amdxcffx64-dll-4-1-1-pinned-fetched-by-the-user-never-shipped.md) |
-| D1023 | M11: only UpdateFfxApiProvider is forwarded; the provider reaches System32 through a per-run link (amends D1021, D1022) | active | M11 | — | — | [D1023-m11-only-updateffxapiprovider-is-forwarded-the-provider-reaches-system32-through-a-per-run-link-amends-d1021-d1022.md](D1023-m11-only-updateffxapiprovider-is-forwarded-the-provider-reaches-system32-through-a-per-run-link-amends-d1021-d1022.md) |
+| D1023 | M11: only UpdateFfxApiProvider is forwarded; the provider reaches System32 through a per-run link (amends D1021, D1022) | active | M11 | D1024 | — | [D1023-m11-only-updateffxapiprovider-is-forwarded-the-provider-reaches-system32-through-a-per-run-link-amends-d1021-d1022.md](D1023-m11-only-updateffxapiprovider-is-forwarded-the-provider-reaches-system32-through-a-per-run-link-amends-d1021-d1022.md) |
+| D1024 | M11: lzma-rs 0.3.0 decodes the FSR 4 provider's xz download (amends D1023) | active | M11 | — | — | [D1024-m11-lzma-rs-0-3-0-decodes-the-fsr-4-provider-s-xz-download-amends-d1023.md](D1024-m11-lzma-rs-0-3-0-decodes-the-fsr-4-provider-s-xz-download-amends-d1023.md) |
 
 <!-- index:end -->

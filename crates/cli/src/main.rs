@@ -82,9 +82,9 @@ when the linux-core profile is supported, 1 otherwise.
 
 fsr4 install puts AMD's FSR 4 provider, amdxcffx64.dll 4.1.1, in
 $HOME/.local/share/minwine/fsr4 after checking its pinned SHA-256 (D1022).
-It names the file, its source, its size and AMD's licence first. --from
-FILE installs a copy you have; downloading is not implemented yet (exit
-3). Each run then links it into the prefix's System32, where it is shown
+It names the file, its source, its size and AMD's licence first. Without
+--from it downloads the pinned xz file and checks the xz's and the DLL's
+SHA-256 (D1024); --from FILE installs a copy you have. Each run then links it into the prefix's System32, where it is shown
 only on a host with an AMD card, and amdxc64.dll hands games that use the
 FidelityFX API (FSR 3.1 and later) the newest FSR it offers (D1021).
 MINWINE_FSR_UPGRADE=0 (or off) hides it for a run, so each game keeps its

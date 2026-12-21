@@ -52,22 +52,212 @@ fn sha256_hex(bytes: &[u8]) -> String {
     sha2::Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Whether `bytes` are the pinned DLL: its size, then its SHA-256.
-pub fn check_dll(bytes: &[u8]) -> Result<(), String> {
-    if bytes.len() as u64 != DLL_SIZE {
-        return Err(format!("{} bytes, where the pinned {DLL} {VERSION} has {DLL_SIZE}", bytes.len()));
+/// Whether `bytes`, named `what`, have `size` bytes and SHA-256 `sha256`.
+fn check_pin(what: &str, bytes: &[u8], size: u64, sha256: &str) -> Result<(), String> {
+    if bytes.len() as u64 != size {
+        return Err(format!("{} bytes, where the pinned {what} has {size}", bytes.len()));
     }
     let sum = sha256_hex(bytes);
-    if sum != DLL_SHA256 {
-        return Err(format!("SHA-256 {sum}, where the pinned {DLL} {VERSION} has {DLL_SHA256}"));
+    if sum != sha256 {
+        return Err(format!("SHA-256 {sum}, where the pinned {what} has {sha256}"));
     }
     Ok(())
+}
+
+/// Whether `bytes` are the pinned DLL: its size, then its SHA-256.
+pub fn check_dll(bytes: &[u8]) -> Result<(), String> {
+    check_pin(&format!("{DLL} {VERSION}"), bytes, DLL_SIZE, DLL_SHA256)
+}
+
+/// What one download is checked against: the xz file's size and SHA-256,
+/// then the unpacked DLL's (D1022, D1024). Production uses [`PINS`]; the
+/// tests pass their own.
+#[derive(Clone, Copy, Debug)]
+pub struct Pins<'a> {
+    pub xz_size: u64,
+    pub xz_sha256: &'a str,
+    pub dll_size: u64,
+    pub dll_sha256: &'a str,
+}
+
+/// D1022's pins.
+pub const PINS: Pins<'static> =
+    Pins { xz_size: XZ_SIZE, xz_sha256: XZ_SHA256, dll_size: DLL_SIZE, dll_sha256: DLL_SHA256 };
+
+/// The DLL inside the downloaded `xz` bytes: the xz file's hash is checked
+/// before anything is decoded, the DLL's after (D1024). The decoder's
+/// output is capped at the DLL's pinned size.
+pub fn unpack(xz: &[u8], pins: &Pins<'_>) -> Result<Vec<u8>, String> {
+    check_pin("xz file", xz, pins.xz_size, pins.xz_sha256)?;
+    let mut out = Capped { bytes: Vec::with_capacity(pins.dll_size as usize), max: pins.dll_size };
+    lzma_rs::xz_decompress(&mut io::Cursor::new(xz), &mut out).map_err(|e| format!("unpacking the xz file: {e}"))?;
+    check_pin(&format!("{DLL} {VERSION}"), &out.bytes, pins.dll_size, pins.dll_sha256)?;
+    Ok(out.bytes)
+}
+
+/// A `Write` into memory that refuses more than `max` bytes.
+struct Capped {
+    bytes: Vec<u8>,
+    max: u64,
+}
+
+impl io::Write for Capped {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if (self.bytes.len() + buf.len()) as u64 > self.max {
+            return Err(io::Error::other(format!("it holds more than the pinned {} bytes", self.max)));
+        }
+        self.bytes.extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A reactor that refuses everything: the waiting thread takes the
+/// executor's turns (D751 item 1), as winhttp does without a ring.
+#[derive(Debug)]
+struct NoReactor;
+
+impl http_client::rt::Reactor for NoReactor {
+    fn poll_once(&self, _: std::sync::Arc<std::os::fd::OwnedFd>, _: u32, _: http_client::rt::Sink) -> Option<u64> {
+        None
+    }
+    fn sleep_once(&self, _: std::time::Duration, _: http_client::rt::Sink) -> Option<u64> {
+        None
+    }
+    fn remove(&self, _: u64) {}
+    fn post(&self, _: http_client::rt::Sink) -> bool {
+        false
+    }
+}
+
+/// An http-client failure as a sentence.
+fn failure(f: http_client::Fail) -> String {
+    use nt_types::http::error;
+    let http_client::Fail::Error { error: e, secure } = f;
+    let what = match e {
+        error::TIMEOUT => "the connection timed out",
+        error::NAME_NOT_RESOLVED => "the server's name could not be resolved",
+        error::CANNOT_CONNECT => "the connection to the server failed",
+        error::CONNECTION_ERROR => "the connection was reset",
+        error::SECURE_FAILURE => "the server's TLS certificate was not accepted",
+        error::REDIRECT_FAILED => "too many redirects",
+        error::INVALID_SERVER_RESPONSE => "the server's response was not valid HTTP",
+        _ => "the request failed",
+    };
+    if secure != 0 {
+        format!("{what} (WinHTTP error {e}, flags {secure:#x})")
+    } else {
+        format!("{what} (WinHTTP error {e})")
+    }
+}
+
+/// GET `url` with minwine's HTTP client (D750, D1024): redirects followed
+/// except HTTPS to HTTP, the host's CA roots, a 200 answer required, at
+/// most `max` body bytes. `progress` sees the bytes received so far, now
+/// and then, on the calling thread.
+pub fn download(url: &str, max: u64, progress: &mut dyn FnMut(u64)) -> Result<Vec<u8>, String> {
+    use http_client::rt::Exec;
+    use http_client::{Answer, Op, Proxy, Redirects, Request, Session, Target};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::{Arc, mpsc};
+    use std::time::{Duration, Instant};
+
+    let u = http_client::url::Url::parse(url).ok_or_else(|| format!("{url}: not an http or https URL"))?;
+    let timeouts = nt_types::http::Timeouts { resolve: 0, connect: 30_000, send: 30_000, receive: 60_000 };
+    let agent = format!("minwine/{}", env!("CARGO_PKG_VERSION"));
+    // The host's proxy variables (http_proxy, https_proxy, no_proxy), as
+    // winhttp's default access type uses them (D750 item 8).
+    let proxy = Proxy::from_env(|n| std::env::var(n).ok());
+    let session = Arc::new(Session::new(Some(agent), proxy, timeouts));
+    let target = Target {
+        secure: u.secure,
+        host: u.host.clone(),
+        port: u.port,
+        verb: "GET".into(),
+        object: u.target.clone(),
+        ..Target::default()
+    };
+    let mut req = Request::open(session, target).map_err(|e| format!("{url}: WinHTTP error {e}"))?;
+    req.redirect_policy = Redirects::NotToHttp;
+    let exec = Exec::new(Arc::new(NoReactor));
+    let got = Arc::new(AtomicU64::new(0));
+    let (tx, rx) = mpsc::channel();
+    let (e, seen) = (exec.clone(), got.clone());
+    exec.spawn(async move {
+        let r = async {
+            req.perform(&e, Op::Send { headers: String::new(), body: Vec::new(), more: 0 }).await.map_err(failure)?;
+            req.perform(&e, Op::Receive).await.map_err(failure)?;
+            let head = req.head().cloned().unwrap_or_default();
+            if head.status != 200 {
+                return Err(format!("the server answered HTTP {} {}", head.status, head.reason));
+            }
+            let length =
+                head.headers.iter().find(|(n, _)| n == "content-length").and_then(|(_, v)| v.parse::<u64>().ok());
+            if let Some(n) = length.filter(|&n| n > max) {
+                return Err(format!("the server announced {n} bytes, more than the pinned {max}"));
+            }
+            let mut body = Vec::with_capacity(length.unwrap_or(0).min(max) as usize);
+            loop {
+                let Answer::Read(chunk) = req.perform(&e, Op::Read { max: 256 * 1024 }).await.map_err(failure)? else {
+                    return Err("the HTTP client gave an unexpected answer".into());
+                };
+                if chunk.is_empty() {
+                    return Ok(body);
+                }
+                if (body.len() + chunk.len()) as u64 > max {
+                    return Err(format!("the body is longer than the pinned {max} bytes"));
+                }
+                body.extend_from_slice(&chunk);
+                seen.store(body.len() as u64, Ordering::Relaxed);
+            }
+        }
+        .await;
+        let _ = tx.send(r);
+    });
+    let mut last = Instant::now();
+    let result = loop {
+        match rx.recv_timeout(Duration::from_millis(2)) {
+            Ok(r) => break r,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                if exec.needs_turns() {
+                    exec.turn();
+                }
+                if last.elapsed() >= Duration::from_secs(1) {
+                    last = Instant::now();
+                    progress(got.load(Ordering::Relaxed));
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break Err("the download stopped".into()),
+        }
+    };
+    exec.shutdown();
+    result.map_err(|e| format!("{url}: {e}"))
+}
+
+/// Download `url`, check and unpack it against `pins`, and install the DLL
+/// into `dir` (D1022, D1024). Returns the installed path.
+pub fn download_and_install(dir: &Path, url: &str, pins: &Pins<'_>) -> Result<PathBuf, String> {
+    let xz = download(url, pins.xz_size, &mut |n| {
+        println!("received {n} of {} bytes", pins.xz_size);
+    })?;
+    println!("received {} bytes; checking SHA-256 and unpacking", xz.len());
+    let dll = unpack(&xz, pins)?;
+    write_dll(dir, &dll).map_err(|e| format!("{}: {e}", dir.display()))
 }
 
 /// Install `bytes`, checked against the pin, as `dir/amdxcffx64.dll`:
 /// written to a temporary file and renamed into place. Returns its path.
 pub fn install_bytes(dir: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
     check_dll(bytes).map_err(io::Error::other)?;
+    write_dll(dir, bytes)
+}
+
+/// Write checked `bytes` as `dir/amdxcffx64.dll` through a temporary file
+/// and a rename: the one install path of `--from` and of the download.
+fn write_dll(dir: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
     fs::create_dir_all(dir)?;
     let target = dir.join(DLL);
     let temp = dir.join(format!(".{DLL}.{}", std::process::id()));
@@ -128,15 +318,26 @@ pub fn install(from: Option<&Path>) -> std::process::ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let Some(from) = from else {
-        // D1022's download needs an xz decoder, and none is among minwine's
-        // dependencies yet: that is a dependency decision still to make.
-        eprintln!(
-            "minwine: fsr4: downloading is not implemented yet: unpacking the xz file needs a decoder minwine does \
-             not have. Install a copy you have with --from FILE (for example one unpacked with `xz -dk`); its \
-             SHA-256 must be {DLL_SHA256}"
+    let installed_lines = |path: &Path| {
+        println!("installed {}", path.display());
+        println!(
+            "each run on an AMD card shows it in the prefix's System32; MINWINE_FSR_UPGRADE=0 turns it off for a run"
         );
-        return ExitCode::from(3);
+    };
+    let Some(from) = from else {
+        // D1024: the pinned xz file over minwine's HTTP client, both hashes
+        // checked, unpacked with lzma-rs.
+        println!("downloading {XZ_URL}");
+        return match download_and_install(&dir, XZ_URL, &PINS) {
+            Ok(path) => {
+                installed_lines(&path);
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("minwine: fsr4: {e}; nothing installed");
+                ExitCode::FAILURE
+            }
+        };
     };
     let bytes = match fs::read(from) {
         Ok(b) => b,
@@ -147,10 +348,7 @@ pub fn install(from: Option<&Path>) -> std::process::ExitCode {
     };
     match install_bytes(&dir, &bytes) {
         Ok(path) => {
-            println!("installed {}", path.display());
-            println!(
-                "each run on an AMD card shows it in the prefix's System32; MINWINE_FSR_UPGRADE=0 turns it off for a run"
-            );
+            installed_lines(&path);
             ExitCode::SUCCESS
         }
         Err(e) => {
@@ -210,6 +408,126 @@ mod tests {
         let d = tmp("real");
         let path = install_bytes(&d, &fs::read(src).unwrap()).unwrap();
         assert_eq!(installed(&d), Some(path));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// A small "DLL", its xz file, and pins for both.
+    fn sample() -> (Vec<u8>, Vec<u8>) {
+        let dll: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8 ^ (i >> 9) as u8).collect();
+        let mut xz = Vec::new();
+        lzma_rs::xz_compress(&mut io::Cursor::new(&dll), &mut xz).unwrap();
+        (dll, xz)
+    }
+
+    fn pins_for<'a>(dll: &[u8], xz: &[u8], sums: &'a (String, String)) -> Pins<'a> {
+        Pins { xz_size: xz.len() as u64, xz_sha256: &sums.0, dll_size: dll.len() as u64, dll_sha256: &sums.1 }
+    }
+
+    /// D1024: the xz file's hash is checked before decoding, the DLL's
+    /// after; either mismatch, or a DLL longer than its pin, is refused.
+    #[test]
+    fn unpacking_checks_both_hashes() {
+        let (dll, xz) = sample();
+        let sums = (sha256_hex(&xz), sha256_hex(&dll));
+        let pins = pins_for(&dll, &xz, &sums);
+        assert_eq!(unpack(&xz, &pins).unwrap(), dll);
+
+        let mut bad = xz.clone();
+        bad[xz.len() / 2] ^= 1;
+        assert!(unpack(&bad, &pins).unwrap_err().contains("where the pinned xz file has"));
+        assert!(unpack(&xz[..xz.len() - 1], &pins).unwrap_err().contains("xz file"));
+
+        let other = "0".repeat(64);
+        let wrong_dll = Pins { dll_sha256: &other, ..pins };
+        assert!(unpack(&xz, &wrong_dll).unwrap_err().contains(&format!("where the pinned {DLL} {VERSION} has")));
+        let short_dll = Pins { dll_size: dll.len() as u64 - 1, ..pins };
+        assert!(unpack(&xz, &short_dll).unwrap_err().contains("unpacking"));
+        assert_eq!(PINS.xz_sha256, XZ_SHA256);
+    }
+
+    /// A loopback HTTP/1.1 server: `/dll.xz` answers `body`, `/moved`
+    /// redirects there, `/big` announces more than it sends, `/stream`
+    /// sends `body` closed-delimited, anything else is 404.
+    fn server(body: Vec<u8>) -> u16 {
+        use std::io::{BufRead, BufReader, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for s in l.incoming().flatten() {
+                let body = body.clone();
+                std::thread::spawn(move || {
+                    let mut r = BufReader::new(s.try_clone().unwrap());
+                    let mut line = String::new();
+                    r.read_line(&mut line).unwrap();
+                    let path = line.split(' ').nth(1).unwrap_or("").to_string();
+                    loop {
+                        let mut h = String::new();
+                        if r.read_line(&mut h).unwrap() == 0 || h == "\r\n" {
+                            break;
+                        }
+                    }
+                    let mut s = s;
+                    let _ = match path.as_str() {
+                        "/dll.xz" => {
+                            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                            s.write_all(head.as_bytes()).and_then(|()| s.write_all(&body))
+                        }
+                        "/stream" => s
+                            .write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n")
+                            .and_then(|()| s.write_all(&body)),
+                        "/moved" => s.write_all(
+                            b"HTTP/1.1 302 Found\r\nLocation: /dll.xz\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                        ),
+                        "/big" => s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 999999999\r\nConnection: close\r\n\r\n"),
+                        _ => s.write_all(
+                            b"HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nnot found",
+                        ),
+                    };
+                });
+            }
+        });
+        port
+    }
+
+    /// The download over minwine's HTTP client against a loopback server:
+    /// redirects followed, a non-200 status and a body past the cap refused.
+    #[test]
+    fn the_download_follows_redirects_and_refuses_bad_answers() {
+        let (dll, xz) = sample();
+        let port = server(xz.clone());
+        let url = |p: &str| format!("http://127.0.0.1:{port}{p}");
+        let mut calls = 0;
+        let max = xz.len() as u64;
+        assert_eq!(download(&url("/dll.xz"), max, &mut |_| calls += 1).unwrap(), xz);
+        assert_eq!(download(&url("/moved"), max, &mut |_| {}).unwrap(), xz);
+        assert_eq!(download(&url("/stream"), max, &mut |_| {}).unwrap(), xz);
+        assert!(download(&url("/missing"), max, &mut |_| {}).unwrap_err().contains("HTTP 404 Not Found"));
+        assert!(download(&url("/big"), max, &mut |_| {}).unwrap_err().contains("announced 999999999 bytes"));
+        assert!(download(&url("/stream"), max - 1, &mut |_| {}).unwrap_err().contains("longer than the pinned"));
+        assert!(download(&url("/dll.xz"), max - 1, &mut |_| {}).unwrap_err().contains("announced"));
+        assert!(download("ftp://127.0.0.1/x", max, &mut |_| {}).unwrap_err().contains("not an http or https URL"));
+
+        // The whole path: download, both hashes, the same install as --from.
+        let d = tmp("dl");
+        let sums = (sha256_hex(&xz), sha256_hex(&dll));
+        let path = download_and_install(&d.join("fsr4"), &url("/moved"), &pins_for(&dll, &xz, &sums)).unwrap();
+        assert_eq!(path, d.join("fsr4").join(DLL));
+        assert_eq!(fs::read(&path).unwrap(), dll);
+        let wrong = (sums.0.clone(), "0".repeat(64));
+        assert!(download_and_install(&d.join("other"), &url("/dll.xz"), &pins_for(&dll, &xz, &wrong)).is_err());
+        assert!(!d.join("other").exists(), "nothing made for a refused download");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// D1022, D1024: the real pinned download from the mirror, installed
+    /// into a temporary directory, under the production pins (network).
+    #[test]
+    #[ignore = "downloads 14.1 MB from the D1022 mirror"]
+    fn the_pinned_download_installs() {
+        let d = tmp("net");
+        let path = download_and_install(&d.join("fsr4"), XZ_URL, &PINS).unwrap();
+        assert_eq!(sha256_hex(&fs::read(&path).unwrap()), DLL_SHA256);
+        assert_eq!(installed(&d.join("fsr4")), Some(path));
         let _ = fs::remove_dir_all(&d);
     }
 

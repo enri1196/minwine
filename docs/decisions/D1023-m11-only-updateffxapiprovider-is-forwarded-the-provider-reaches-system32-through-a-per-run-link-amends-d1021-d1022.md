@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-21
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1024
 - **Superseded by:** —
 
 `amdxc64.dll`'s `IAmdExtFfxApi` forwards only to the provider's
