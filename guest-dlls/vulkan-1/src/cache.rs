@@ -98,7 +98,7 @@ fn point_at_gpu(physical: u64) {
 }
 
 /// The GPU's Vulkan vendor and device ids.
-fn ids(physical: u64) -> (u32, u32) {
+pub(crate) fn ids(physical: u64) -> (u32, u32) {
     let mut props = [0u64; PROPERTIES_WORDS];
     crate::thunks::vkGetPhysicalDeviceProperties(physical, addr_of(&mut props));
     (props[1] as u32, (props[1] >> 32) as u32)

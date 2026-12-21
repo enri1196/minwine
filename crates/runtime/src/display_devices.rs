@@ -195,6 +195,17 @@ pub(crate) fn hidden_driver_files(cards: &[platform::gpu::Card], nvidia_version:
     gpu_driver::hidden_files(cards.iter()).map(str::to_string).collect()
 }
 
+/// The host variable that turns the FSR upgrade off for a run (D1021):
+/// `0` or `off` hides AMD's FSR 4 provider from `System32`, so
+/// `amdxc64.dll` answers no `IAmdExtFfxApi` and each game keeps its own FSR.
+pub const FSR_UPGRADE_VAR: &str = "MINWINE_FSR_UPGRADE";
+
+/// The provider's name when [`FSR_UPGRADE_VAR`]'s `value` turns the
+/// upgrade off.
+pub(crate) fn fsr_hidden(value: Option<&str>) -> Option<String> {
+    matches!(value.map(str::trim), Some("0" | "off")).then(|| gpu_driver::AMD_FSR_PROVIDER.to_string())
+}
+
 /// The variable that tells DXVK NVAPI is there (`DXVK_ENABLE_NVAPI`, D856):
 /// DXVK 3.2.1 then reports an NVIDIA card under NVIDIA's own driver with
 /// its own vendor id instead of AMD's, as Windows does.
@@ -230,7 +241,9 @@ pub(crate) fn set_up(nt: &mut nt_layer::NtLayer) {
         nt.machine_values(&path)
     }));
     nt.set_device_keys(keys);
-    nt.hide_system32_files(hidden_driver_files(cards, nvidia_version.as_deref()));
+    let mut hidden = hidden_driver_files(cards, nvidia_version.as_deref());
+    hidden.extend(fsr_hidden(std::env::var(FSR_UPGRADE_VAR).ok().as_deref()));
+    nt.hide_system32_files(hidden);
 }
 
 /// The device instance id of a monitor without an EDID (a headless or
@@ -481,10 +494,13 @@ mod tests {
         let nouveau = gpu(0, 0x10DE, 0x2704, true, "nouveau");
         assert_eq!(
             hidden_driver_files(std::slice::from_ref(&nouveau), Some("565.77")),
-            ["atiadlxx.dll", "amdxc64.dll", "nvapi64.dll"]
+            ["atiadlxx.dll", "amdxc64.dll", "amdxcffx64.dll", "nvapi64.dll"]
         );
         let nvidia = gpu(0, 0x10DE, 0x2704, true, "nvidia");
-        assert_eq!(hidden_driver_files(std::slice::from_ref(&nvidia), Some("565.77")), ["atiadlxx.dll", "amdxc64.dll"]);
+        assert_eq!(
+            hidden_driver_files(std::slice::from_ref(&nvidia), Some("565.77")),
+            ["atiadlxx.dll", "amdxc64.dll", "amdxcffx64.dll"]
+        );
         assert!(class_keys(&[nouveau], Some("565.77"), |_| Vec::new()).is_empty());
         let k = class_keys(&[nvidia], Some("565.77"), |_| Vec::new());
         assert_eq!(value(&k[0], "DriverVersion").unwrap().2, sz("32.0.15.6577"));
@@ -512,6 +528,23 @@ mod tests {
         for (cards, v) in [(vec![amd.clone()], None), (vec![amd, nvidia], Some("565.77"))] {
             let hidden = hidden_driver_files(&cards, v).contains(&"nvapi64.dll".to_string());
             assert_eq!(driver_environment(&cards, v).is_empty(), hidden);
+        }
+    }
+
+    /// D1021, D1022: the FSR provider is hidden on a host without an AMD
+    /// card, and on any host when the run turns the upgrade off.
+    #[test]
+    fn the_fsr_provider_follows_the_card_and_the_switch() {
+        let amd = [gpu(0, 0x1002, 0x7550, true, "amdgpu")];
+        let nv = [gpu(0, 0x10DE, 0x2704, true, "nouveau")];
+        let fsr = gpu_driver::AMD_FSR_PROVIDER;
+        assert!(!hidden_driver_files(&amd, None).iter().any(|f| f == fsr));
+        assert!(hidden_driver_files(&nv, None).iter().any(|f| f == fsr));
+        for off in ["0", "off", " 0 "] {
+            assert_eq!(fsr_hidden(Some(off)).as_deref(), Some(fsr), "{off:?}");
+        }
+        for on in [None, Some("1"), Some(""), Some("on"), Some("OFF")] {
+            assert_eq!(fsr_hidden(on), None, "{on:?}");
         }
     }
 

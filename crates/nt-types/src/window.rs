@@ -342,7 +342,7 @@ pub const ATOM: u32 = 120;
 pub const LAST: u32 = ATOM;
 
 crate::abi_struct! {
-    #[layout(size = 40, no_padding, plain)]
+    #[layout(size = 48, no_padding, plain)]
     /// [`ADAPTER`]'s record (D849): the host card behind an adapter LUID.
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -363,7 +363,12 @@ crate::abi_struct! {
         /// The monitors minwine shows on it: all of them for the display
         /// adapter, 0 for the others.
         pub sources: u32 = 32,
-        pub _pad: u32 = 36,
+        /// An AMD card's GPU family and external revision, as the host's
+        /// amdgpu driver reports them (`AMDGPU_INFO_DEV_INFO`, D1021); 0
+        /// when not known.
+        pub amd_family: u32 = 36,
+        pub amd_revision: u32 = 40,
+        pub _pad: u32 = 44,
     }
 }
 

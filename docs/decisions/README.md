@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1003 entries: 992 active, 11 superseded.
+1006 entries: 995 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -869,7 +869,7 @@ is in `claude.md`, section "Decisions".
 | D854 | MINWINE_EXIT_STACK also logs an exception that reaches UnhandledExceptionFilter, before the program's filter | active | M11 | — | — | [D854-minwine-exit-stack-also-logs-an-exception-that-reaches-unhandledexceptionfilter-before-the-programs-filter.md](D854-minwine-exit-stack-also-logs-an-exception-that-reaches-unhandledexceptionfilter-before-the-programs-filter.md) |
 | D855 | M11: the Visual C++ runtime key, and version resources at the redistributable's 14.52.37025.0 (amends D852) | active | M11 | D902 | — | [D855-m11-the-visual-c-runtime-key-and-version-resources-at-the-redistributable-s-14-52-37025-0.md](D855-m11-the-visual-c-runtime-key-and-version-resources-at-the-redistributable-s-14-52-37025-0.md) |
 | D856 | M11: DXVK_ENABLE_NVAPI=1 in the guest environment where nvapi64.dll is present (amends D762, D848) | active | M11 | — | — | [D856-m11-dxvk-enable-nvapi-1-in-the-guest-environment-where-nvapi64-dll-is-present.md](D856-m11-dxvk-enable-nvapi-1-in-the-guest-environment-where-nvapi64-dll-is-present.md) |
-| D857 | M11: amdxc64.dll and D3DKMT's UMD name for AMD cards, so AGS 6.1 creates its DX12 device | active | M11 | — | — | [D857-m11-amdxc64-dll-and-d3dkmt-s-umd-name-for-amd-cards-so-ags-6-1-creates-its-dx12-device.md](D857-m11-amdxc64-dll-and-d3dkmt-s-umd-name-for-amd-cards-so-ags-6-1-creates-its-dx12-device.md) |
+| D857 | M11: amdxc64.dll and D3DKMT's UMD name for AMD cards, so AGS 6.1 creates its DX12 device | active | M11 | D1021 | — | [D857-m11-amdxc64-dll-and-d3dkmt-s-umd-name-for-amd-cards-so-ags-6-1-creates-its-dx12-device.md](D857-m11-amdxc64-dll-and-d3dkmt-s-umd-name-for-amd-cards-so-ags-6-1-creates-its-dx12-device.md) |
 | D858 | M11: wtsapi32 and uiautomationcore as guest DLLs, and the Media Foundation DLLs absent, for Hogwarts Legacy (amends D852) | active | M11 | D945 | — | [D858-m11-wtsapi32-and-uiautomationcore-as-guest-dlls-and-the-media-foundation-dlls-absent-for-hogwarts-legacy.md](D858-m11-wtsapi32-and-uiautomationcore-as-guest-dlls-and-the-media-foundation-dlls-absent-for-hogwarts-legacy.md) |
 | D859 | M11: Microsoft's mfc140u.dll from the Visual C++ redistributable the user's Steam downloaded, and the prefix's System32 under the overlay (amends D444, D97) | active | M11 | D928 | — | [D859-m11-microsoft-s-mfc140u-dll-from-the-visual-c-redistributable-the-user-s-steam-downloaded-and-the-prefix-s-system32-under-the-overlay-amends-d444-d97.md](D859-m11-microsoft-s-mfc140u-dll-from-the-visual-c-redistributable-the-user-s-steam-downloaded-and-the-prefix-s-system32-under-the-overlay-amends-d444-d97.md) |
 | D860 | M11: kernel32 exports code where Windows' kernel32 has code, and forwarders with Windows' targets (amends D682) | active | M11 | — | — | [D860-m11-kernel32-exports-code-where-windows-kernel32-has-code-and-forwarders-with-windows-targets-amends-d682.md](D860-m11-kernel32-exports-code-where-windows-kernel32-has-code-and-forwarders-with-windows-targets-amends-d682.md) |
@@ -1028,5 +1028,8 @@ is in `claude.md`, section "Decisions".
 | D1018 | A thread affinity mask keeps the process's processors (amends D75) | active | M11 | — | — | [D1018-m11-a-thread-affinity-mask-keeps-the-process-s-processors-amends-d75.md](D1018-m11-a-thread-affinity-mask-keeps-the-process-s-processors-amends-d75.md) |
 | D1019 | A topmost monitor-sized window is fullscreen, and Steam's virtual gamepad info reaches SDL | active | M11 | — | — | [D1019-m11-a-topmost-monitor-sized-window-is-fullscreen-and-steam-s-virtual-gamepad-info-reaches-sdl.md](D1019-m11-a-topmost-monitor-sized-window-is-fullscreen-and-steam-s-virtual-gamepad-info-reaches-sdl.md) |
 | D1020 | A fullscreen window moved to another display leaves fullscreen first | active | M11 | — | — | [D1020-m11-a-fullscreen-window-moved-to-another-display-leaves-fullscreen-first.md](D1020-m11-a-fullscreen-window-moved-to-another-display-leaves-fullscreen-first.md) |
+| D1021 | M11: FSR through AMD's driver provider override in amdxc64.dll (amends D857) | active | M11 | D1023 | — | [D1021-m11-fsr-through-amd-s-driver-provider-override-in-amdxc64-dll-amends-d857.md](D1021-m11-fsr-through-amd-s-driver-provider-override-in-amdxc64-dll-amends-d857.md) |
+| D1022 | M11: amdxcffx64.dll 4.1.1, pinned, fetched by the user, never shipped | active | M11 | D1023 | — | [D1022-m11-amdxcffx64-dll-4-1-1-pinned-fetched-by-the-user-never-shipped.md](D1022-m11-amdxcffx64-dll-4-1-1-pinned-fetched-by-the-user-never-shipped.md) |
+| D1023 | M11: only UpdateFfxApiProvider is forwarded; the provider reaches System32 through a per-run link (amends D1021, D1022) | active | M11 | — | — | [D1023-m11-only-updateffxapiprovider-is-forwarded-the-provider-reaches-system32-through-a-per-run-link-amends-d1021-d1022.md](D1023-m11-only-updateffxapiprovider-is-forwarded-the-provider-reaches-system32-through-a-per-run-link-amends-d1021-d1022.md) |
 
 <!-- index:end -->

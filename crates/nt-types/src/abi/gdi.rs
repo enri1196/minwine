@@ -1010,3 +1010,17 @@ crate::abi_struct! {
         pub non_budget_memory: u64 = 48,
     }
 }
+
+crate::abi_struct! {
+    #[layout(size = 8, no_padding, plain)]
+    /// The card's identity in AMD's `KMTQAITYPE_UMDRIVERPRIVATE` record
+    /// (D1021): the GPU family and external revision amdgpu reports. Where
+    /// it sits in the record is `gpu_driver::kmt::AMD_UMD_PRIVATE_IDS`
+    /// (inferred, not in any public header).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AmdUmdPrivateIds {
+        pub family: u32 = 0,
+        pub revision: u32 = 4,
+    }
+}

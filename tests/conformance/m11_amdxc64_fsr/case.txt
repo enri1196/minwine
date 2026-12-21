@@ -1,0 +1,23 @@
+# M11, D1021, D1022, self-checking (tests/guest-progs/m11_amdxc64_fsr.c,
+# `on`): with MINWINE_TEST_GPUS naming gpus.txt (an AMD card with amdgpu's
+# family 0x98 and revision 0x51, and an NVIDIA card), amdxc64.dll's
+# AmdExtD3DCreateInterface answers IAmdExtFfxApi E_NOINTERFACE while
+# System32 has no amdxcffx64.dll; once the program copies the stand-in
+# provider m11_fsr_provider.dll there under that name, it answers an
+# object whose UpdateFfxApiProvider is the provider's (arguments and
+# result passed through). IAmdExtAntiLagApi without a device is
+# E_NOINTERFACE. D3DKMTQueryAdapterInfo(KMTQAITYPE_UMDRIVERPRIVATE) gives
+# the AMD adapter a 0x4360-byte record, zero but for the family at 0xa04
+# and the revision at 0xa08, and is STATUS_NOT_SUPPORTED for the NVIDIA
+# one. Wine has no AMD driver identity, so there is no golden (D49); the
+# interface ids, the record's size and offsets are inferred (D1021). No
+# native run: no AMD Windows runner exists. The cards are invented.
+exe = m11_amdxc64_fsr.exe
+files = m11_fsr_provider.dll
+args = on
+since = M11
+oracle = no
+timeout-seconds = 60
+input = gpus.txt gpus.txt
+host-env = MINWINE_TEST_GPUS=gpus.txt
+profiles = no-display

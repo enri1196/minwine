@@ -18,7 +18,9 @@
 //!   identity: the adapters with a class key (D845), in adapter LUID order,
 //!   each found through the runtime's record of the card behind its LUID.
 //!   `KMTQAITYPE_UMDRIVERNAME` names an AMD card's D3D12 user-mode driver,
-//!   minwine's `System32\amdxc64.dll` (D857).
+//!   minwine's `System32\amdxc64.dll` (D857); `KMTQAITYPE_UMDRIVERPRIVATE`
+//!   answers AMD's private record with the card's GPU family and revision
+//!   (D1021).
 //!
 //! The layouts are `d3dkmthk.h`'s. Every status here is inferred (Windows
 //! answers from its display driver); `m10_dxvk_imports` records what Windows
@@ -31,8 +33,8 @@ use guest_common::field;
 use guest_common::log::{Once, log};
 use guest_common::sync::SpinLock;
 use nt_types::abi::{
-    D3dkmtAdapterInfo, D3dkmtCreateDevice, D3dkmtEnumAdapters, D3dkmtEnumAdapters2, D3dkmtOpenAdapterFromLuid,
-    D3dkmtQueryAdapterInfo, KuserSharedData, SystemBasicInformation,
+    AmdUmdPrivateIds, D3dkmtAdapterInfo, D3dkmtCreateDevice, D3dkmtEnumAdapters, D3dkmtEnumAdapters2,
+    D3dkmtOpenAdapterFromLuid, D3dkmtQueryAdapterInfo, KuserSharedData, Plain, SystemBasicInformation,
 };
 use nt_types::window::{self as op, ADAPTER_BOOT_VGA, ADAPTER_LUIDS, AdapterRecord, is_adapter_luid};
 
@@ -371,7 +373,9 @@ fn query(luid: u64, ty: u32, data: u64, size: usize) -> u32 {
         return INVALID_PARAMETER;
     }
     let Some(expected) = kmt::size_of(ty) else { return NOT_SUPPORTED };
-    if size != expected {
+    // UMDRIVERPRIVATE's size is AMD's, checked once the card is known
+    // (another vendor's is not supported whatever its size, D1021).
+    if size != expected && ty != kmt::qai::UMDRIVERPRIVATE {
         return INVALID_PARAMETER;
     }
     let Some(l) = adapter_of(luid) else {
@@ -398,7 +402,12 @@ fn query(luid: u64, ty: u32, data: u64, size: usize) -> u32 {
         // (inferred, D849).
         shared_memory: physical_memory() / 2,
         system_root: &root[..root.iter().position(|&u| u == 0).unwrap_or(root.len())],
+        amd_family: l.rec.amd_family,
+        amd_revision: l.rec.amd_revision,
     };
+    if ty == kmt::qai::UMDRIVERPRIVATE {
+        return umd_private(&a, data, size);
+    }
     let mut buf = [0u8; 2080];
     let b = &mut buf[..expected];
     ptr::read_bytes_into(GuestPtr::new(data), b);
@@ -407,6 +416,28 @@ fn query(luid: u64, ty: u32, data: u64, size: usize) -> u32 {
         ptr::write_bytes(GuestPtr::new(data), b);
     }
     st
+}
+
+/// `KMTQAITYPE_UMDRIVERPRIVATE` (D1021) into the caller's `size` bytes at
+/// `data`: AMD's record, zero but for the card's ids
+/// (`kmt::umd_private`). Written in place: the record is larger
+/// than the other answers' stack buffer.
+fn umd_private(a: &kmt::Adapter<'_>, data: u64, size: usize) -> u32 {
+    let ids = match kmt::umd_private(a, size) {
+        Ok(v) => v,
+        Err(st) => return st,
+    };
+    let zero = [0u8; 512];
+    let mut at = 0;
+    while at < size {
+        let n = (size - at).min(zero.len());
+        ptr::write_bytes(GuestPtr::new(data + at as u64), &zero[..n]);
+        at += n;
+    }
+    let mut b = [0u8; <AmdUmdPrivateIds as Plain>::SIZE];
+    ids.write_to(&mut b);
+    ptr::write_bytes(GuestPtr::new(data + kmt::AMD_UMD_PRIVATE_IDS as u64), &b);
+    SUCCESS
 }
 
 /// The calls that would make an object minwine does not have.

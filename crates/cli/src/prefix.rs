@@ -297,6 +297,11 @@ impl Prefix {
         Ok(Self { drive_c: drive_c.canonicalize()?, user, system32 })
     }
 
+    /// The prefix's own `C:\Windows\System32`.
+    pub fn system32(&self) -> &Path {
+        &self.system32
+    }
+
     /// Install complete copies only when the name is absent. Atomic link
     /// publication tolerates concurrent launchers; existing DLLs stay intact.
     /// Returns a line for each DLL the run will lack (in neither place) and

@@ -100,8 +100,19 @@ fn sources(build: &Build) -> [(PathBuf, &'static str); 5] {
     ]
 }
 
+/// AMD's FSR 4 provider, which minwine never ships (D1022): under AMD's
+/// driver licence, installed by each user with `minwine fsr4 install`.
+const NEVER_SHIPPED: &[&str] = &["amdxcffx64.dll"];
+
 fn copy_tree(src: &Path, dst: &Path) -> Result<u64> {
     let meta = std::fs::metadata(src).map_err(|e| format!("{}: {e}", src.display()))?;
+    let name = src.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    if NEVER_SHIPPED.iter().any(|n| n.eq_ignore_ascii_case(name)) {
+        return Err(format!(
+            "{}: AMD's FSR 4 provider is never part of minwine's package or compatibility tool (D1022); remove it",
+            src.display()
+        ));
+    }
     if meta.is_file() {
         if let Some(p) = dst.parent() {
             std::fs::create_dir_all(p).map_err(|e| format!("{}: {e}", p.display()))?;
@@ -362,6 +373,22 @@ fn status(root: &Path, tools: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// D1022: staging refuses AMD's FSR 4 provider, in any case, wherever
+    /// it is in the copied tree.
+    #[test]
+    fn staging_refuses_the_fsr_provider() {
+        let base = std::env::temp_dir().join(format!("minwine-compat-fsr-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let src = base.join("system32");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("d3d12.dll"), b"d").unwrap();
+        assert_eq!(copy_tree(&src, &base.join("ok")).unwrap(), 1);
+        std::fs::write(src.join("AmdXcFfx64.dll"), b"amd").unwrap();
+        let e = copy_tree(&src, &base.join("refused")).unwrap_err();
+        assert!(e.contains("D1022"), "{e}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
 
     #[test]
     fn install_copies_the_build_and_uninstall_removes_only_its_folder() {

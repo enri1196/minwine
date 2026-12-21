@@ -57,12 +57,15 @@
 //!   layer's HID collections (M11, D940).
 //! - [`tpm`]: the host's TPM 2.0 resource manager, its TCG event log and
 //!   its sysfs description, for tbs.dll (M11, D955).
+//! - [`amdgpu`]: the amdgpu driver's GPU family and revision of an AMD
+//!   card, from its render node, read only (M11, D1021).
 //!
 //! No replacement sandbox is planned (D89).
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 compile_error!("minwine runs on Linux x86-64 only (plan §1, host requirements)");
 
+pub mod amdgpu;
 pub mod cpu;
 pub mod entry;
 pub mod faudio;

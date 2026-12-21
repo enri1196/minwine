@@ -1,6 +1,7 @@
 //! `minwine`: run or inspect Windows x64 console programs.
 //!
 mod compat;
+mod fsr;
 mod game_log;
 mod host_roots;
 mod prefix;
@@ -18,6 +19,7 @@ usage:
   minwine steam-compat <verb> [args...]
   minwine inspect <image>
   minwine doctor [--json] [--probe-display] [--probe-audio]
+  minwine fsr4 install [--from FILE]
   minwine --version
 
 --status-fd N reports one binary MWST v1
@@ -77,6 +79,16 @@ doctor reports host capabilities (kernel facilities, io_uring, SDL) against
 the M9 profiles. --json prints the schema minwine-doctor/1. Display and audio
 are initialised only with --probe-display and --probe-audio. Exit status 0
 when the linux-core profile is supported, 1 otherwise.
+
+fsr4 install puts AMD's FSR 4 provider, amdxcffx64.dll 4.1.1, in
+$HOME/.local/share/minwine/fsr4 after checking its pinned SHA-256 (D1022).
+It names the file, its source, its size and AMD's licence first. --from
+FILE installs a copy you have; downloading is not implemented yet (exit
+3). Each run then links it into the prefix's System32, where it is shown
+only on a host with an AMD card, and amdxc64.dll hands games that use the
+FidelityFX API (FSR 3.1 and later) the newest FSR it offers (D1021).
+MINWINE_FSR_UPGRADE=0 (or off) hides it for a run, so each game keeps its
+own FSR.
 
 MINWINE_LOOKUP_MISSES=FILE names every failed GetProcAddress or delay-load
 lookup (dll!name, dll!#ordinal) in FILE, once per process, appended; the
@@ -139,6 +151,8 @@ enum Command {
         json: bool,
         requested: platform::capability::ProbeRequest,
     },
+    /// `minwine fsr4 install [--from FILE]` (D1022).
+    Fsr4Install(Option<PathBuf>),
     Version,
     Help,
 }
@@ -162,6 +176,11 @@ fn parse_args(argv: &[String]) -> Result<Command, String> {
             Ok(Command::Doctor { json, requested })
         }
         Some("steam-compat") => Ok(Command::SteamCompat(it.cloned().collect())),
+        Some("fsr4") => match (it.next().map(String::as_str), it.next().map(String::as_str), it.next(), it.next()) {
+            (Some("install"), None, ..) => Ok(Command::Fsr4Install(None)),
+            (Some("install"), Some("--from"), Some(f), None) => Ok(Command::Fsr4Install(Some(PathBuf::from(f)))),
+            _ => Err("fsr4: usage: minwine fsr4 install [--from FILE]".into()),
+        },
         Some("console-relay") => match (it.next(), it.next()) {
             (Some(p), None) => Ok(Command::ConsoleRelay(PathBuf::from(p))),
             _ => Err("console-relay takes exactly one socket path".into()),
@@ -380,6 +399,14 @@ fn configure(o: &RunOpts) -> std::io::Result<runtime::RunConfig> {
             eprintln!("minwine: {line}");
         }
     }
+    // D1022: the installed FSR 4 provider, linked into System32 (the
+    // runtime shows it only on an AMD host, D1021).
+    let provider = fsr::data_dir(std::env::var_os("HOME").map(PathBuf::from)).ok().and_then(|d| fsr::installed(&d));
+    match fsr::link_into(prefix.system32(), provider.as_deref()) {
+        Ok(Some(line)) => eprintln!("minwine: {line}"),
+        Ok(None) => {}
+        Err(e) => eprintln!("minwine: fsr4: {e}; the FSR upgrade is off for this run"),
+    }
     // D787: the Steam client DLL and D837's steam.exe, from the same
     // directory; D790: with the user's own Valve-signed DLL at the client
     // path when Steam has it.
@@ -588,6 +615,7 @@ fn main() -> ExitCode {
             }
         },
         Ok(Command::Doctor { json, requested }) => doctor(json, requested),
+        Ok(Command::Fsr4Install(from)) => fsr::install(from.as_deref()),
         Ok(Command::Run(o)) => run(o),
         Ok(Command::DesktopEntry(o)) => desktop_entry(o),
         Ok(Command::ConsoleRelay(socket)) => console_relay(&socket),
@@ -607,6 +635,17 @@ mod tests {
 
     fn p(a: &[&str]) -> Result<Command, String> {
         parse_args(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+    }
+
+    /// D1022: `fsr4 install` with or without one local copy.
+    #[test]
+    fn fsr4_install_takes_one_local_copy_or_none() {
+        assert_eq!(p(&["fsr4", "install"]), Ok(Command::Fsr4Install(None)));
+        assert_eq!(p(&["fsr4", "install", "--from", "a.dll"]), Ok(Command::Fsr4Install(Some("a.dll".into()))));
+        for bad in [&["fsr4"][..], &["fsr4", "remove"], &["fsr4", "install", "--from"], &["fsr4", "install", "x"]] {
+            assert!(p(bad).is_err(), "{bad:?}");
+        }
+        assert!(p(&["fsr4", "install", "--from", "a", "b"]).is_err());
     }
 
     #[test]

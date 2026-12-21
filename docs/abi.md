@@ -6383,11 +6383,14 @@ Two diagnostics, off unless minwine's host environment sets them.
   is in D848 and `api/status.txt`.
 - **Operation 119** (`nt_types::window::ADAPTER`, `LAST` is now 119,
   `[index, out*]`, D849): the `index`th host card in adapter LUID order
-  as a 40-byte record (`nt_types::window::AdapterRecord`): LUID (u64, offset 0),
+  as a 48-byte record (`nt_types::window::AdapterRecord`; 40 bytes before
+  D1021): LUID (u64, offset 0),
   PCI bus, slot and function (u32 at 8, 12, 16), vendor and device id
-  (u16 at 20, 22), PCI class (u32 at 24), flags (u32 at 28, `ADAPTER_BOOT_VGA` 1)
-  and video sources (u32 at 32: the monitor count for `ADAPTER_LUID`,
-  else 0). The value is 1, or 0 past the last card. Like operation 118 it
+  (u16 at 20, 22), PCI class (u32 at 24), flags (u32 at 28, `ADAPTER_BOOT_VGA` 1),
+  video sources (u32 at 32: the monitor count for `ADAPTER_LUID`,
+  else 0), and an AMD card's GPU family and external revision from the
+  host's amdgpu driver (u32 at 36, 40; 0 when not known, D1021), then 4
+  bytes of padding. The value is 1, or 0 past the last card. Like operation 118 it
   does not make the thread a GUI thread's.
 - **D3DKMT adapters** (gdi32, D849): `D3DKMTEnumAdapters` and
   `D3DKMTEnumAdapters2` list the cards that have a display class key, in
@@ -6405,6 +6408,34 @@ Two diagnostics, off unless minwine's host environment sets them.
   `atiadlxx.dll`; it exports only `AmdExtD3DCreateInterface`, which
   answers `E_NOINTERFACE` with a NULL object for every interface id
   (`E_POINTER` for a NULL `ppvObject`, `E_INVALIDARG` for a NULL `riid`).
+- **FSR through AMD's provider** (D1021, D1022; amends the item above):
+  - `amdxc64.dll` now imports ntdll's `LdrLoadDll` and
+    `LdrGetProcedureAddress`. `AmdExtD3DCreateInterface` answers
+    `IAmdExtFfxApi` (`{b58d6601-7401-4234-8180-6febfc0e484c}`) with one
+    static object (QueryInterface, AddRef, Release,
+    `UpdateFfxApiProvider(void *, UINT)`) when
+    `<NtSystemRoot>\System32\amdxcffx64.dll` loads and exports
+    `UpdateFfxApiProvider`, which the method calls with its arguments;
+    without it the id is `E_NOINTERFACE`, looked for again at the next
+    call. `IAmdExtAntiLagApi` (`{44085fbe-e839-40c5-bf38-0ebc5ab4d0a6}`)
+    is `pOuter`'s `QueryInterface` for that id (`E_NOINTERFACE` for a
+    NULL `pOuter`).
+  - `vulkan-1.dll` imports kernelbase's `LoadLibraryExW` and loads
+    `amdxc64.dll` (`LOAD_LIBRARY_SEARCH_SYSTEM32`) once per process when
+    `vkCreateDevice` succeeds on a physical device of vendor 0x1002; it
+    is never freed.
+  - `D3DKMTQueryAdapterInfo` type 0 (`KMTQAITYPE_UMDRIVERPRIVATE`) on an
+    AMD adapter whose family the host reports takes a 0x4360-byte buffer
+    and answers it zero but for the family (u32 at 0xa04) and the external
+    revision (u32 at 0xa08), from operation 119's record; another size is
+    `STATUS_INVALID_PARAMETER`, another vendor (any size) or an unknown
+    family `STATUS_NOT_SUPPORTED`. Size and offsets are inferred (D1021).
+  - `amdxcffx64.dll` is shown in `System32` (through the prefix's own
+    `System32`, D859) only on a host with an AMD card, and hidden on any
+    host when the run's environment has `MINWINE_FSR_UPGRADE=0` or `off`
+    (`runtime::display_devices::FSR_UPGRADE_VAR`).
+  - The test file of `MINWINE_TEST_GPUS` takes `amdgpu-info MINOR FAMILY
+    EXTERNAL_REV` (hex) after a card's line.
 
 ## M11 atom tables and the thread locale (D862)
 

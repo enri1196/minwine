@@ -1,0 +1,15 @@
+# M11, D1021, self-checking (tests/guest-progs/m11_amdxc64_fsr.c, `off`):
+# the cards of m11_amdxc64_fsr with the FSR upgrade turned off for the run
+# (MINWINE_FSR_UPGRADE=0): System32's amdxcffx64.dll is hidden, so the
+# program's copy of the stand-in provider under that name is denied and
+# IAmdExtFfxApi stays E_NOINTERFACE. No golden (D49) and no native run.
+exe = m11_amdxc64_fsr.exe
+files = m11_fsr_provider.dll
+args = off
+since = M11
+oracle = no
+timeout-seconds = 60
+input = gpus.txt gpus.txt
+host-env = MINWINE_TEST_GPUS=gpus.txt
+host-env = MINWINE_FSR_UPGRADE=0
+profiles = no-display

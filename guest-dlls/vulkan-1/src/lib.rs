@@ -97,6 +97,25 @@ pub extern "system" fn vkCreateDevice(physical: u64, info: u64, allocator: u64, 
     let r = thunks::vkCreateDevice(physical, info, allocator, device);
     if r == result::SUCCESS {
         cache::device_created(physical);
+        load_amd_umd(physical);
     }
     r
+}
+
+/// Whether `amdxc64.dll` was loaded (or tried) in this process.
+static AMD_UMD_TRIED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// D1021: on a device of an AMD physical device (vendor 0x1002), load AMD's
+/// D3D12 user-mode driver, `System32\amdxc64.dll`, once per process and
+/// keep it loaded, as the D3D12 runtime has it loaded on Windows by the
+/// time the FidelityFX API looks for it with `GetModuleHandleA`. Absent
+/// (a host without an AMD driver, D857), nothing is loaded.
+fn load_amd_umd(physical: u64) {
+    use core::sync::atomic::Ordering;
+    if cache::ids(physical).0 != 0x1002 || AMD_UMD_TRIED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    // LOAD_LIBRARY_SEARCH_SYSTEM32.
+    let name: [u16; 12] = (*b"amdxc64.dll\0").map(u16::from);
+    let _kept = imports::LoadLibraryExW(name.as_ptr() as u64, 0, 0x800);
 }

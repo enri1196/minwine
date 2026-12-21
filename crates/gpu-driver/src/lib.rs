@@ -194,9 +194,14 @@ pub const AMD_D3D12_UMD: &str = "amdxc64.dll";
 /// an adapter's D3D12 user-mode driver (`d3dkmthk.h`).
 pub const UMD_VERSION_DX12: u32 = 3;
 
-/// The vendor DLLs (D848, D857): each present in `System32` only when a
-/// card of its vendor has a driver.
-pub const DRIVER_FILES: [(u16, &str); 3] = [(AMD, "atiadlxx.dll"), (AMD, AMD_D3D12_UMD), (NVIDIA, "nvapi64.dll")];
+/// AMD's FSR 4 provider (D1021, D1022): the DLL behind `amdxc64.dll`'s
+/// `IAmdExtFfxApi`, which the user installs and minwine never ships.
+pub const AMD_FSR_PROVIDER: &str = "amdxcffx64.dll";
+
+/// The vendor DLLs (D848, D857, D1022): each present in `System32` only
+/// when a card of its vendor has a driver.
+pub const DRIVER_FILES: [(u16, &str); 4] =
+    [(AMD, "atiadlxx.dll"), (AMD, AMD_D3D12_UMD), (AMD, AMD_FSR_PROVIDER), (NVIDIA, "nvapi64.dll")];
 
 /// The user-mode driver file of minwine's that a `vendor` card's driver
 /// names for UMD version `version` (D857): AMD's D3D12 one. `None` for the

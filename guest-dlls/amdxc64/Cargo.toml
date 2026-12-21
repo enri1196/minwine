@@ -10,6 +10,7 @@ test = false
 doctest = false
 bench = false
 [dependencies]
+nt-types.workspace = true
 guest-common.workspace = true
 [build-dependencies]
 guest-build.workspace = true

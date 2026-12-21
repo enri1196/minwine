@@ -1263,6 +1263,9 @@ impl<H: Host> Runtime<H> {
             class: card.class,
             flags: if card.boot_vga { ADAPTER_BOOT_VGA } else { 0 },
             sources: if luid == nt_types::window::ADAPTER_LUID { monitors } else { 0 },
+            // D1021: what amdgpu says of an AMD card, 0 when unknown.
+            amd_family: card.amdgpu.map_or(0, |(f, _)| f),
+            amd_revision: card.amdgpu.map_or(0, |(_, r)| r),
             _pad: 0,
         };
         let mut b = [0u8; AdapterRecord::SIZE];

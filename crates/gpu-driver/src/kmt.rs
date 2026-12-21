@@ -10,11 +10,11 @@
 //! marked inferred are minwine's reading, not observed in a native run.
 
 use nt_types::abi::{
-    D3dkmtAdapterAddress, D3dkmtAdapterInfo, D3dkmtAdapterRegistryInfo, D3dkmtQueryDeviceIds,
+    AmdUmdPrivateIds, D3dkmtAdapterAddress, D3dkmtAdapterInfo, D3dkmtAdapterRegistryInfo, D3dkmtQueryDeviceIds,
     D3dkmtSegmentGroupSizeInfo, D3dkmtSegmentSizeInfo, Luid, Plain,
 };
 
-use crate::{HardwareId, umd_file};
+use crate::{AMD, HardwareId, umd_file};
 
 pub const SUCCESS: u32 = 0;
 pub const INVALID_PARAMETER: u32 = 0xC000_000D;
@@ -27,6 +27,8 @@ pub const MAX_ENUM_ADAPTERS: usize = 16;
 
 /// The `KMTQUERYADAPTERINFOTYPE` values minwine answers.
 pub mod qai {
+    /// The user-mode driver's private data (D1021): AMD's record only.
+    pub const UMDRIVERPRIVATE: u32 = 0;
     /// `D3DKMT_UMDFILENAMEINFO` (D857).
     pub const UMDRIVERNAME: u32 = 1;
     /// `D3DKMT_SEGMENTSIZEINFO`.
@@ -86,6 +88,10 @@ pub struct Adapter<'a> {
     /// The Windows directory (`KUSER_SHARED_DATA.NtSystemRoot`, UTF-16
     /// without its NUL): the user-mode driver's path starts with it (D857).
     pub system_root: &'a [u16],
+    /// An AMD card's GPU family and external revision from the host's
+    /// amdgpu driver (D1021); 0 when not known.
+    pub amd_family: u32,
+    pub amd_revision: u32,
 }
 
 /// `MAX_PATH`: the length of `D3DKMT_UMDFILENAMEINFO.UmdFileName`.
@@ -95,10 +101,20 @@ const MAX_PATH: usize = 260;
 /// UmdFileName[MAX_PATH]` (out).
 pub const UMD_FILE_NAME_INFO_SIZE: usize = 4 + 2 * MAX_PATH;
 
+/// `KMTQAITYPE_UMDRIVERPRIVATE`'s record on an AMD card (D1021): its size,
+/// and the offset of the card's [`AmdUmdPrivateIds`] (the GPU family at
+/// 0xa04, the external revision at 0xa08). Inferred, not observed: from
+/// the reverse engineering in GloriousEggroll's Proton patches, read for
+/// behaviour only. The rest of the record is zero.
+pub const AMD_UMD_PRIVATE_SIZE: usize = 0x4360;
+pub const AMD_UMD_PRIVATE_IDS: usize = 0xA04;
+
 /// The size `D3DKMTQueryAdapterInfo`'s buffer must have for `ty`; `None`
-/// for a type minwine does not answer.
+/// for a type minwine does not answer. `KMTQAITYPE_UMDRIVERPRIVATE`'s is
+/// AMD's (the only vendor minwine answers it for).
 pub fn size_of(ty: u32) -> Option<usize> {
     Some(match ty {
+        qai::UMDRIVERPRIVATE => AMD_UMD_PRIVATE_SIZE,
         qai::UMDRIVERNAME => UMD_FILE_NAME_INFO_SIZE,
         qai::GETSEGMENTSIZE => D3dkmtSegmentSizeInfo::SIZE,
         qai::ADAPTERADDRESS => D3dkmtAdapterAddress::SIZE,
@@ -135,7 +151,18 @@ pub fn version_quad(s: &str) -> Option<u64> {
 ///   `STATUS_INVALID_PARAMETER` (inferred).
 /// - `KMTQAITYPE_UMDRIVERNAME` for a user-mode driver minwine does not
 ///   have (any but an AMD card's D3D12 one): `STATUS_NOT_SUPPORTED` (D857).
+/// - `KMTQAITYPE_UMDRIVERPRIVATE`: see [`umd_private`].
 pub fn query(a: &Adapter<'_>, ty: u32, data: &mut [u8]) -> u32 {
+    if ty == qai::UMDRIVERPRIVATE {
+        return match umd_private(a, data.len()) {
+            Ok(ids) => {
+                data.fill(0);
+                ids.write_to(&mut data[AMD_UMD_PRIVATE_IDS..]);
+                SUCCESS
+            }
+            Err(st) => st,
+        };
+    }
     let Some(size) = size_of(ty) else { return NOT_SUPPORTED };
     if data.len() != size {
         return INVALID_PARAMETER;
@@ -220,6 +247,29 @@ pub fn query(a: &Adapter<'_>, ty: u32, data: &mut [u8]) -> u32 {
     SUCCESS
 }
 
+/// `KMTQAITYPE_UMDRIVERPRIVATE` (D1021) of a buffer of `len` bytes: the
+/// card's ids to write at [`AMD_UMD_PRIVATE_IDS`] of a record otherwise
+/// zero, or the status.
+///
+/// - Any card but an AMD one: `STATUS_NOT_SUPPORTED` (minwine has no other
+///   vendor's driver).
+/// - A buffer not of [`AMD_UMD_PRIVATE_SIZE`]: `STATUS_INVALID_PARAMETER`
+///   (inferred).
+/// - An AMD card whose family the host did not tell: `STATUS_NOT_SUPPORTED`
+///   (the values are the card's own or none).
+pub fn umd_private(a: &Adapter<'_>, len: usize) -> Result<AmdUmdPrivateIds, u32> {
+    if a.id.vendor != AMD {
+        return Err(NOT_SUPPORTED);
+    }
+    if len != AMD_UMD_PRIVATE_SIZE {
+        return Err(INVALID_PARAMETER);
+    }
+    if a.amd_family == 0 {
+        return Err(NOT_SUPPORTED);
+    }
+    Ok(AmdUmdPrivateIds { family: a.amd_family, revision: a.amd_revision })
+}
+
 /// `KMTQAITYPE_UMDRIVERNAME` (D857): the full path of the user-mode driver
 /// of the `Version` in `data`, `<NtSystemRoot>\System32\<file>`, with its
 /// NUL; the rest of `UmdFileName` is zeroed and `Version` kept. Windows
@@ -276,11 +326,13 @@ mod tests {
             memory: Some(12_868_124_672),
             shared_memory: 8 << 30,
             system_root: &ROOT,
+            amd_family: 0x98,
+            amd_revision: 0x51,
         }
     }
 
-    fn ask(a: &Adapter<'_>, ty: u32, len: usize) -> (u32, [u8; 2100]) {
-        let mut b = [0xAAu8; 2100];
+    fn ask(a: &Adapter<'_>, ty: u32, len: usize) -> (u32, [u8; AMD_UMD_PRIVATE_SIZE + 16]) {
+        let mut b = [0xAAu8; AMD_UMD_PRIVATE_SIZE + 16];
         let st = query(a, ty, &mut b[..len]);
         (st, b)
     }
@@ -363,9 +415,14 @@ mod tests {
         assert_eq!(answer_to(&a, qai::PHYSICALADAPTERDEVICEIDS, one).0, INVALID_PARAMETER, "physical adapter 1");
         let one = D3dkmtSegmentGroupSizeInfo { physical_adapter_index: 1, ..D3dkmtSegmentGroupSizeInfo::default() };
         assert_eq!(answer_to(&a, qai::GETSEGMENTGROUPSIZE, one).0, INVALID_PARAMETER);
-        // UMDRIVERPRIVATE (0), WDDM_2_0_CAPS (24), an unknown value.
-        for ty in [0, 4, 17, 24, 1000, u32::MAX] {
+        // WDDM_2_0_CAPS (24), an unknown value.
+        for ty in [4, 17, 24, 1000, u32::MAX] {
             assert_eq!(ask(&a, ty, 4).0, NOT_SUPPORTED, "type {ty}");
+        }
+        // UMDRIVERPRIVATE (0): AMD's size only, D1021.
+        assert_eq!(size_of(qai::UMDRIVERPRIVATE), Some(0x4360));
+        for len in [0, 4, 0x4360 - 1, 0x4360 + 1] {
+            assert_eq!(ask(&a, qai::UMDRIVERPRIVATE, len).0, INVALID_PARAMETER, "{len} bytes");
         }
         let unversioned = Adapter { driver_version: "26.11", ..card() };
         assert_eq!(ask(&unversioned, qai::UMD_DRIVER_VERSION, 8).0, NOT_SUPPORTED);
@@ -409,6 +466,32 @@ mod tests {
         assert_eq!(umd(&Adapter { system_root: &long, ..card() }, 3).0, NOT_SUPPORTED);
         let fits = [0x41u16; 259 - 21];
         assert_eq!(umd(&Adapter { system_root: &fits, ..card() }, 3).0, SUCCESS, "259 units and the NUL");
+    }
+
+    /// D1021: KMTQAITYPE_UMDRIVERPRIVATE of an AMD card is AMD's record,
+    /// zero but for amdgpu's family and external revision; another
+    /// vendor's card, or an AMD card the host told nothing of, is not
+    /// supported, the buffer left as it was.
+    #[test]
+    fn the_umd_private_data_is_amd_s_record() {
+        let (st, b) = ask(&card(), qai::UMDRIVERPRIVATE, AMD_UMD_PRIVATE_SIZE);
+        assert_eq!(st, SUCCESS);
+        let word = |at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+        assert_eq!((word(0xA04), word(0xA08)), (0x98, 0x51));
+        let others = b[..AMD_UMD_PRIVATE_SIZE].iter().enumerate().filter(|(i, _)| !(0xA04..0xA0C).contains(i));
+        assert!(others.clone().all(|(_, &v)| v == 0), "the rest is zero");
+        assert!(b[AMD_UMD_PRIVATE_SIZE..].iter().all(|&v| v == 0xAA), "nothing past the buffer");
+        for vendor in [0x10DE, 0x8086] {
+            let other = Adapter { id: HardwareId { vendor, ..card().id }, ..card() };
+            for len in [4, AMD_UMD_PRIVATE_SIZE] {
+                let (st, b) = ask(&other, qai::UMDRIVERPRIVATE, len);
+                assert_eq!(st, NOT_SUPPORTED, "vendor {vendor:#x}, {len} bytes");
+                assert!(b.iter().all(|&v| v == 0xAA));
+            }
+        }
+        let unknown = Adapter { amd_family: 0, amd_revision: 0, ..card() };
+        assert_eq!(ask(&unknown, qai::UMDRIVERPRIVATE, AMD_UMD_PRIVATE_SIZE).0, NOT_SUPPORTED);
+        assert_eq!(umd_private(&card(), AMD_UMD_PRIVATE_SIZE), Ok(AmdUmdPrivateIds { family: 0x98, revision: 0x51 }));
     }
 
     #[test]

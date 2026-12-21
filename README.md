@@ -105,7 +105,13 @@ Adrenalin 26.11.2 and NVIDIA cards as the host driver's version. Values set unde
 prefix replace the class key's values of the same name. With an NVIDIA
 card under NVIDIA's driver, DXVK reports it as NVIDIA (D856). With an
 AMD card, AMD GPU Services finds AMD's D3D12 driver, `amdxc64.dll`, and
-creates its D3D12 device without AMD's extensions (D857). Vulkan's Win32
+creates its D3D12 device without AMD's extensions (D857). On an AMD card,
+games that use the FidelityFX API (FSR 3.1 and later) get FSR 4 from AMD's
+own provider DLL, as AMD's Windows driver gives it, once the user installs
+that DLL with `minwine fsr4 install --from <amdxcffx64.dll>` (AMD's 4.1.1,
+checked against its pinned hash; minwine never ships it, and the download
+is not implemented yet). `MINWINE_FSR_UPGRADE=0` turns it off for a run
+(D1021, D1022). Vulkan's Win32
 external memory, semaphore and fence handles work over the host driver's
 file descriptors, as NT handles in minwine's handle table, so vkd3d-proton
 can create shared D3D12 heaps and fences within a process (D938). Under `--steam`,

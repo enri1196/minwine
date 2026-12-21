@@ -29,6 +29,9 @@ pub struct Card {
     /// Its marketing name: libdrm's `amdgpu.ids` for AMD, the NVIDIA
     /// driver's `information` `Model` for NVIDIA.
     pub name: Option<String>,
+    /// An AMD card's GPU family and external revision, as amdgpu reports
+    /// them on its render node (`AMDGPU_INFO_DEV_INFO`, D1021).
+    pub amdgpu: Option<(u32, u32)>,
 }
 
 fn read(p: &Path) -> Option<String> {
@@ -87,13 +90,28 @@ fn card(root: &Path, minor: u32, dev: &Path) -> Option<Card> {
         boot_vga: read(&dev.join("boot_vga")).is_some_and(|s| s.trim() == "1"),
         vram: read(&dev.join("mem_info_vram_total")).and_then(|s| s.trim().parse().ok()),
         name: None,
+        amdgpu: None,
     };
     c.name = match c.vendor {
         0x1002 => amdgpu_name(root, c.device, c.revision),
         0x10DE => nvidia_model(root, &address),
         _ => None,
     };
+    if c.driver == "amdgpu" {
+        c.amdgpu =
+            render_node(root, dev).and_then(|n| sys::amdgpu::dev_info(&n).ok()).map(|i| (i.family, i.external_rev));
+    }
     Some(c)
+}
+
+/// The render node of the card at `dev`: `/dev/dri/renderDN` for the
+/// `renderDN` its sysfs `drm` folder lists.
+fn render_node(root: &Path, dev: &Path) -> Option<PathBuf> {
+    let name =
+        std::fs::read_dir(dev.join("drm")).ok()?.flatten().filter_map(|e| e.file_name().into_string().ok()).find(
+            |n| n.strip_prefix("renderD").is_some_and(|m| !m.is_empty() && m.bytes().all(|b| b.is_ascii_digit())),
+        )?;
+    Some(root.join("dev/dri").join(name))
 }
 
 /// libdrm's name for an AMD card: `amdgpu.ids`' line `DEVICE,\tREV,\tNAME`.
@@ -152,7 +170,9 @@ pub fn host() -> (Vec<Card>, Option<String>) {
 /// card, `card MINOR VENDOR DEVICE SUBSYS_VENDOR SUBSYS_DEVICE REVISION
 /// CLASS BUS SLOT FUNCTION DRIVER BOOT_VGA VRAM NAME...`, the ids, class
 /// and PCI address in hex, `BOOT_VGA` 0 or 1, `VRAM` in bytes or `-`, and
-/// `NAME` the rest of the line (`-` for none).
+/// `NAME` the rest of the line (`-` for none). `amdgpu-info MINOR FAMILY
+/// EXTERNAL_REV` (hex) gives the card of that minor amdgpu's family and
+/// revision (D1021); it follows the card's line.
 pub fn parse_test_file(text: &str) -> Result<(Vec<Card>, Option<String>), String> {
     let mut cards = Vec::new();
     let mut version = None;
@@ -186,7 +206,20 @@ pub fn parse_test_file(text: &str) -> Result<(Vec<Card>, Option<String>), String
                     boot_vga: f[11] == "1",
                     vram: if f[12] == "-" { None } else { Some(f[12].parse().map_err(|_| bad(f[12]))?) },
                     name: (name != "-").then(|| name.to_string()),
+                    amdgpu: None,
                 });
+            }
+            Some("amdgpu-info") => {
+                let f: Vec<&str> = w.collect();
+                let [minor, family, rev] = f[..] else {
+                    return Err(bad("amdgpu-info needs MINOR FAMILY EXTERNAL_REV"));
+                };
+                let minor: u32 = minor.parse().map_err(|_| bad(minor))?;
+                let hex = |v: &str| u32::from_str_radix(v, 16).map_err(|_| bad(v));
+                let (family, rev) = (hex(family)?, hex(rev)?);
+                let card =
+                    cards.iter_mut().find(|c: &&mut Card| c.minor == minor).ok_or_else(|| bad("no such card"))?;
+                card.amdgpu = Some((family, rev));
             }
             Some(other) => return Err(bad(other)),
             None => {}
@@ -227,6 +260,16 @@ mod tests {
             assert!(parse_test_file(bad).is_err(), "{bad}");
         }
         assert_eq!(parse_test_file("").unwrap(), (Vec::new(), None));
+        // D1021: amdgpu's family and revision of a card listed before.
+        let (c, _) = parse_test_file(&format!("{text}amdgpu-info 1 98 51\n")).unwrap();
+        assert_eq!((c[0].amdgpu, c[1].amdgpu), (None, Some((0x98, 0x51))));
+        for bad in [
+            "amdgpu-info 1 98 51",
+            "card 1 1002 7a11 0 0 0 0 0 0 0 a 0 - -\namdgpu-info 1 98",
+            "card 1 1002 7a11 0 0 0 0 0 0 0 a 0 - -\namdgpu-info 1 zz 51",
+        ] {
+            assert!(parse_test_file(bad).is_err(), "{bad}");
+        }
     }
 
     /// A faked host tree with one card at `address`.
@@ -286,6 +329,21 @@ mod tests {
         assert_eq!((d.driver.as_str(), d.boot_vga, d.vram), ("amdgpu", true, Some(12_868_124_672)));
         assert_eq!(d.name.as_deref(), Some("AMD Radeon Test GPU"));
         assert_eq!(nvidia_version(&root), None);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// D1021: an amdgpu card's render node is the `renderDN` its sysfs
+    /// `drm` folder lists; a faked node answers no family.
+    #[test]
+    fn an_amd_card_s_render_node() {
+        let root = tmp("render");
+        fake(&root, 1, "0000:0a:00.0", &[("vendor", "0x1002"), ("device", "0x7550")], "amdgpu");
+        let dev = root.join("sys/devices/pci0000:00/0000:0a:00.0");
+        fs::create_dir_all(dev.join("drm/card1")).unwrap();
+        assert_eq!(render_node(&root, &dev), None);
+        fs::create_dir_all(dev.join("drm/renderD129")).unwrap();
+        assert_eq!(render_node(&root, &dev), Some(root.join("dev/dri/renderD129")));
+        assert_eq!(cards(&root)[0].amdgpu, None, "no amdgpu behind a faked node");
         let _ = fs::remove_dir_all(&root);
     }
 

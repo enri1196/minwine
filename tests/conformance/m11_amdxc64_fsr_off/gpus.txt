@@ -1,0 +1,11 @@
+# The host's display cards for m11_amdxc64_fsr and m11_amdxc64_fsr_off
+# (MINWINE_TEST_GPUS, D845, D1021):
+# card MINOR VENDOR DEVICE SUBSYS_VENDOR SUBSYS_DEVICE REVISION CLASS BUS SLOT FUNCTION DRIVER BOOT_VGA VRAM NAME...
+# amdgpu-info MINOR FAMILY EXTERNAL_REV (hex)
+# Invented ids, no real machine's: an AMD card driving the display, with
+# the family and revision amdgpu reports for an RDNA 4 card, and an NVIDIA
+# card under NVIDIA's driver 565.77.
+card 1 1002 7a11 1002 0b36 c1 030000 a 0 0 amdgpu 1 12868124672 AMD Radeon Test GPU
+amdgpu-info 1 98 51
+card 2 10de 2704 10de 167c a1 030000 1 0 0 nvidia 0 - NVIDIA GeForce RTX 4080
+nvidia-version 565.77
