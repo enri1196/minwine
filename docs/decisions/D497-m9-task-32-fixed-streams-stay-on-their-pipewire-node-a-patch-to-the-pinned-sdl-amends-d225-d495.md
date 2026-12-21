@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-28
 - **Milestone:** M9
-- **Amended by:** —
+- **Amended by:** D1026
 - **Superseded by:** —
 
 **Decision.** Every PipeWire stream that SDL opens on a specific node

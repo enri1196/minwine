@@ -1805,6 +1805,13 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   compositor closed the connection over its second
   `wp_linux_drm_syncobj_surface_v1`. Case `m11_vulkan_shared_window`
   passes on RADV under COSMIC.
+- GDI before Vulkan on NVIDIA Wayland (M11, D1026): a second patch to the
+  pinned SDL releases the GDI framebuffer's EGL surface from the window's
+  `wl_surface` when a Vulkan surface takes the window. NVIDIA's EGL with
+  explicit sync kept a `wp_linux_drm_syncobj_surface_v1` there, and the
+  first swapchain ended the connection ("surface already exists"). Clair
+  Obscur: Expedition 33 runs on NVIDIA under KWin with explicit sync on
+  (contributor's report, pull request 31).
 - HID passthrough (M11, D940 to D944): every `/dev/hidraw*` node the user
   can open for reading is a set of HID top-level collections, parsed from
   its report descriptor by the new `hid-descriptor` crate (D941):

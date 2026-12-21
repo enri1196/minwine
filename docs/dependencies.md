@@ -459,7 +459,7 @@ and checks that the installed `sdl3.pc` names 3.4.20. SDL is always linked
 (D228), so this step must run before any build of the workspace, on the
 development host and in CI.
 
-**minwine's patches (D497, D949).** SDL is built from the verified archive with
+**minwine's patches (D497, D1026).** SDL is built from the verified archive with
 committed patches, each checked against its own SHA-256 before use:
 
 | Patch | SHA-256 | What it changes |
