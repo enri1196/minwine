@@ -235,7 +235,7 @@ Its closure adds 3 crates.io packages to `Cargo.lock`; `byteorder` 1.5.1
 | `crc` | 3.4.0 | `5eb8a2a1cd12ab0d987a5d5e825195d372001a4094a0376319d5a0ad71c1ba0d` | MIT OR Apache-2.0 | 0 | lzma-rs (the xz CRC32 and CRC64 checks) |
 | `crc-catalog` | 2.5.0 | `217698eaf96b4a3f0bc4f3662aaa55bdf913cd54d7204591faa790070c6d0853` | MIT OR Apache-2.0 | 0 | crc |
 
-## 1l. Wayland for the wl_shm presenter (D1028, D1029)
+## 1l. Wayland for the wl_shm presenter (D1031, D1032)
 
 | Crate | Version | Source and identity | Licence | Consumer | Notes |
 |---|---|---|---|---|---|
@@ -483,7 +483,7 @@ development host and in CI.
 
 **minwine's patch (D497).** SDL is built from the verified archive with
 committed patches, each checked against its own SHA-256 before use (D1026's
-second patch was removed by D1030, with the GLES renderer it fixed):
+second patch was removed by D1033, with the GLES renderer it fixed):
 
 | Patch | SHA-256 | What it changes |
 |---|---|---|
@@ -514,7 +514,7 @@ installing `ninja-build build-essential pkg-config libwayland-dev wayland-protoc
 libxkbcommon-dev libegl-dev libdecor-0-dev libpipewire-0.3-dev`. That package set,
 then with `libgles-dev`, was checked in a clean `ubuntu:24.04` container: the
 build completes and every pkg-config module the configure reads is found.
-`libgles-dev` was dropped with `SDL_OPENGLES=OFF` (D1030; SDL's GLES check
+`libgles-dev` was dropped with `SDL_OPENGLES=OFF` (D1033; SDL's GLES check
 used its own Khronos headers anyway); `libegl-dev` stays because SDL's Wayland
 configure asks pkg-config for `egl` (`cmake/sdlchecks.cmake`). The smaller set
 has not been re-checked in a container. GNU `patch`, which applies
@@ -611,9 +611,9 @@ build: SDL3 3.4.18 (`pkg-config`), PipeWire 1.6.10, Wayland client 1.26.0,
 wayland-protocols 1.50, libdecor 0.2.5, xkbcommon 1.13.2. The host kernel is
 7.3.1-1-cachyos.
 
-Task 04 refinement (D237, superseded by D1030): `SDL_OPENGLES=ON` supplied
+Task 04 refinement (D237, superseded by D1033): `SDL_OPENGLES=ON` supplied
 the internal GLES2 texture renderer needed by SDL_GetWindowSurface on
-Wayland. Since D1028 GDI frames go through minwine's own `wl_shm` presenter,
+Wayland. Since D1031 GDI frames go through minwine's own `wl_shm` presenter,
 and SDL is built with `SDL_OPENGLES=OFF`: SDL's GLES renderer and its EGL
 code are not built in, and an accidental `SDL_GetWindowSurface` fails instead
 of bringing EGL back. Desktop OpenGL, Vulkan and X11 remain OFF. The original

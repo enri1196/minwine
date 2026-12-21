@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-17
 - **Milestone:** M11
-- **Amended by:** D950, D1028
+- **Amended by:** D950, D1031
 - **Superseded by:** —
 
 **Decision.** minwine's primary monitor is the output the compositor

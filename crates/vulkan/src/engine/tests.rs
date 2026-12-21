@@ -1149,7 +1149,7 @@ fn a_window_has_one_swapchain() {
     assert_eq!(make(SURFACE, 0).0, 0);
 }
 
-/// D1028 (the user's answer of 2026-12-21): a surface destroyed before its
+/// D1031 (the user's answer of 2026-12-21): a surface destroyed before its
 /// swapchain (invalid use, VUID-vkDestroySurfaceKHR-surface-01266) keeps
 /// its window from GDI until the last swapchain of the window goes, by
 /// vkDestroySwapchainKHR, vkDestroyDevice or vkDestroyInstance.

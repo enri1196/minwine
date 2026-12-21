@@ -1,7 +1,7 @@
-# D1028 S5: the GDI presentation through the wl_shm presenter
+# D1031 S5: the GDI presentation through the wl_shm presenter
 
 Recorded 2026-12-21 on the S4 build: branch `wl-shm-presenter` at 68924072
-(the presenter over wayland-rs, D1029; SDL 3.4.20 still with PR 31's patch
+(the presenter over wayland-rs, D1032; SDL 3.4.20 still with PR 31's patch
 and its GLES2 renderer built in, unused for GDI). Same host as S0
 (`../s0-before/README.md`): CachyOS, Linux 7.3.9, RX 9070 XT, Mesa 26.3.2,
 cosmic-comp 1.12.0 nested, sway 1.12 headless and owned, grim 1.5.0. The

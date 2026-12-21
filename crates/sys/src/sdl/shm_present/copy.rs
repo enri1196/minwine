@@ -1,4 +1,4 @@
-//! The wl_shm presenter's copy (D1028): a region of a window's buffer
+//! The wl_shm presenter's copy (D1031): a region of a window's buffer
 //! written from the frame through a [`Mapping`], in safe Rust over the
 //! mapped bytes. Pixels are 32-bit little-endian words (`0xAARRGGBB`), the
 //! layout of both the frame and `wl_shm`'s ARGB8888 and XRGB8888.

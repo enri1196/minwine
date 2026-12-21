@@ -1,4 +1,4 @@
-# D1028 S0: the GDI presentation before the wl_shm presenter
+# D1031 S0: the GDI presentation before the wl_shm presenter
 
 Recorded 2026-12-21 on the S0 build: master 95cdc6f9 (SDL 3.4.20 with PR 31's
 patch, `SDL_HINT_FRAMEBUFFER_ACCELERATION=opengles2`, D237) plus S0's test
@@ -61,7 +61,7 @@ VUID-vkDestroySurfaceKHR-surface-01266). Mesa's WSI destroyed its event
 queue with the swapchain's `wl_buffer`s still on it, and libwayland
 aborted the process ("Tried to add event to destroyed queue",
 `handover-invalid-order-abort.txt`). That happens inside the driver
-whatever minwine does, so the round was dropped; D1028's hold of the
+whatever minwine does, so the round was dropped; D1031's hold of the
 window is checked by the vulkan crate's unit tests instead.
 
 ## Pixels (plan §10.4)

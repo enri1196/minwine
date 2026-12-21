@@ -1,4 +1,4 @@
-# m11_gdi_vulkan_handover: WAYLAND_DEBUG=client of minwine with the wl_shm presenter (D1028 S4, 68924072), filtered: surface, buffer,
+# m11_gdi_vulkan_handover: WAYLAND_DEBUG=client of minwine with the wl_shm presenter (D1031 S4, 68924072), filtered: surface, buffer,
 # shm, dmabuf create_immed, syncobj, xdg surface lifetime and error lines; timestamps removed.
 # The full stream had 1348 protocol lines.
 {Default Queue} wl_registry#2.global(18, "wl_shm", 2)

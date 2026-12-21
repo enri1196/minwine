@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-17
 - **Milestone:** M11
-- **Amended by:** D1026, D1028
+- **Amended by:** D1026, D1031
 - **Superseded by:** —
 
 A window has at most one Vulkan swapchain that is not retired, whatever

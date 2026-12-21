@@ -1,4 +1,4 @@
-//! The wl_shm presenter's pure decisions (D1028): where a frame goes in
+//! The wl_shm presenter's pure decisions (D1031): where a frame goes in
 //! the window's buffer and which buffer pixel shows which frame pixel, the
 //! destination of a dirty rectangle, each buffer's stale region, and which
 //! buffer a present writes or whether it waits.
@@ -194,7 +194,7 @@ pub(crate) enum Pick {
     Rebuffer(usize),
     /// A new slot (after retiring the free slots too small for the size).
     Make,
-    /// Every slot is busy: the present waits for a release (D1028).
+    /// Every slot is busy: the present waits for a release (D1031).
     Defer,
 }
 

@@ -1,7 +1,7 @@
 // level: crt
 // link: user32 gdi32
 //
-// M11, D1028: a window goes from GDI to Vulkan and back to GDI, twice, as a
+// M11, D1031: a window goes from GDI to Vulkan and back to GDI, twice, as a
 // launcher closing its 3D view or a game returning to a GDI splash or error
 // box does. Each round paints the window with GDI and waits past D426's
 // bound so the frame is presented, takes the window with a Vulkan surface,
@@ -16,7 +16,7 @@
 // VUID-vkDestroySurfaceKHR-surface-01266) is not a round here: Mesa's
 // Wayland WSI aborts the process inside libwayland on it ("Tried to add
 // event to destroyed queue", observed under COSMIC with RADV before
-// D1028), so minwine's hold of the window (D1028) is checked by the vulkan
+// D1031), so minwine's hold of the window (D1031) is checked by the vulkan
 // crate's unit tests instead.
 //
 // What the compositor sees (a wl_surface made again, wl_shm or EGL buffers,

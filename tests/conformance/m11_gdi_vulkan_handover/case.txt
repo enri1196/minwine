@@ -1,9 +1,9 @@
-# M11, D1028, self-checking (tests/guest-progs/m11_gdi_vulkan_handover.c):
+# M11, D1031, self-checking (tests/guest-progs/m11_gdi_vulkan_handover.c):
 # a window goes from GDI to Vulkan and back to GDI twice. Each round paints
 # with GDI past D426's bound, takes the window with a Vulkan surface,
 # device and swapchain that presents, destroys them and paints with GDI
 # again; the window stays the same HWND and visible. What the compositor
-# sees (before D1028 SDL made the window's wl_surface and toplevel again
+# sees (before D1031 SDL made the window's wl_surface and toplevel again
 # at each return to GDI) is read from WAYLAND_DEBUG=client streams filed
 # under docs/m11-evidence/shm-presenter/. Needs a Wayland display and a Vulkan
 # driver that presents there. No native run (Windows' drivers were not

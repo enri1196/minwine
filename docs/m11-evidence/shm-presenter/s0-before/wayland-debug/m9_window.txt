@@ -1,4 +1,4 @@
-# m9_window: WAYLAND_DEBUG=client of minwine before D1028 (S0 build), filtered: surface, buffer,
+# m9_window: WAYLAND_DEBUG=client of minwine before D1031 (S0 build), filtered: surface, buffer,
 # shm, dmabuf create_immed, syncobj, xdg surface lifetime and error lines; timestamps removed.
 # The full stream had 532 protocol lines.
 {Default Queue} wl_registry#2.global(2, "wl_subcompositor", 1)

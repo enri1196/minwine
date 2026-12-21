@@ -1,7 +1,7 @@
 // level: kernel32-only
 // link: user32 gdi32
 // cflags: -ffreestanding -fno-builtin
-// Common benchmark `gdi-window-present` (D1028): a whole 1280x800 32 bpp
+// Common benchmark `gdi-window-present` (D1031): a whole 1280x800 32 bpp
 // frame BitBlt from a DIB section to a shown window's DC, then the message
 // retrieval that ends the redraw and so asks for the window to be presented,
 // as a GDI game or video player puts each frame up. Before each copy one

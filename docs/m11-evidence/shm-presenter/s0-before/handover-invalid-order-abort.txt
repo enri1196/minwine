@@ -1,5 +1,5 @@
 # R3 of the first version of m11_gdi_vulkan_handover (vkDestroySurfaceKHR before vkDestroySwapchainKHR, invalid use),
-# before D1028, nested cosmic-comp, RADV: the end of its WAYLAND_DEBUG=client stream (timestamps removed). The process
+# before D1031, nested cosmic-comp, RADV: the end of its WAYLAND_DEBUG=client stream (timestamps removed). The process
 # ended with SIGABRT from libwayland; the program printed nothing.
 {Default Queue}  -> wl_surface#44.damage_buffer(0, 0, 2147483647, 2147483647)
 {Default Queue}  -> wl_surface#44.frame(new id wl_callback#48)

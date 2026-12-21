@@ -1,7 +1,7 @@
 // level: crt
 // link: user32 gdi32
 //
-// M11, D1028: known GDI pixels on screen for `m9-check`'s capture step, so
+// M11, D1031: known GDI pixels on screen for `m9-check`'s capture step, so
 // two builds' presentation can be compared pixel for pixel (the wl_shm
 // presenter against the SDL texture path it replaced). Three phases, each
 // held still for three seconds while the case's `capture` lines grab the

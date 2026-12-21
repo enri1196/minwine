@@ -528,7 +528,7 @@ impl Frame {
         self.dirty_since = None;
     }
 
-    /// A present that waited for a buffer (D1028): rectangle `r` is dirty
+    /// A present that waited for a buffer (D1031): rectangle `r` is dirty
     /// again, and the frame dirty since `since` at the latest, so D426's
     /// bound still counts from the first mark.
     pub fn defer(&mut self, r: [i32; 4], since: Option<std::time::Instant>) {
@@ -630,7 +630,7 @@ mod tests {
         assert_eq!((f.dirty, f.dirty_since), (None, None));
     }
 
-    /// D1028: a deferred present's rectangle is dirty again, joined with
+    /// D1031: a deferred present's rectangle is dirty again, joined with
     /// what was drawn since, and the frame is dirty since the first mark.
     #[test]
     fn a_deferred_present_stays_dirty_since_its_first_mark() {

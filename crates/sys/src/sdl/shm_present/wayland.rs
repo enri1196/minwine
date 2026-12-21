@@ -1,9 +1,9 @@
-//! The presenter's wire (D1028, D1029): wayland-rs's client
+//! The presenter's wire (D1031, D1032): wayland-rs's client
 //! (`wayland-client` over the system libwayland-client, loaded at run time)
 //! on SDL's `wl_display`, with an event queue of its own.
 //!
 //! What wayland-backend 0.3.17's libwayland backend does with foreign
-//! objects, read in its source (`src/sys/client_impl/mod.rs`, D1029):
+//! objects, read in its source (`src/sys/client_impl/mod.rs`, D1032):
 //! - `Backend::from_foreign_display` makes a new `wl_event_queue` and
 //!   never disconnects the display; dropping the backend destroys only the
 //!   proxies it made and its queue.
@@ -36,7 +36,7 @@ pub(crate) struct Events {
     released: Vec<u64>,
 }
 
-/// The connection, the queue and `wl_shm`, for the process (D1028).
+/// The connection, the queue and `wl_shm`, for the process (D1031).
 #[derive(Debug)]
 pub(crate) struct Wayland {
     conn: Connection,

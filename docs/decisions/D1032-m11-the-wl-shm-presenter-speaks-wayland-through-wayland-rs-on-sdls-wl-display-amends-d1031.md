@@ -1,4 +1,4 @@
-# D1029. M11: the wl_shm presenter speaks Wayland through wayland-rs on SDL's wl_display (amends D1028)
+# D1032. M11: the wl_shm presenter speaks Wayland through wayland-rs on SDL's wl_display (amends D1031)
 
 - **Status:** active
 - **Recorded:** 2026-12-21
@@ -8,7 +8,7 @@
 
 The `sys` crate depends on `wayland-client` 0.31.15 with the features
 `system` and `dlopen` and no others, and on `wayland-sys` 0.31.11 with
-`client` and `dlopen`, both pinned exactly. D1028's presenter
+`client` and `dlopen`, both pinned exactly. D1031's presenter
 (`crates/sys/src/sdl/shm_present/wayland.rs`) uses them instead of
 hand-written libwayland bindings: a `wayland_backend` backend made from
 SDL's `wl_display` with `Backend::from_foreign_display`, a `Connection` and
@@ -37,7 +37,7 @@ possible follow-up, not part of this entry.
 - **`wayland-sys` by name** only for `is_lib_available()`: with `dlopen`,
   `from_foreign_display` panics when the library cannot be loaded, and a
   host panic ends the process (plan §8, invariant 6). The presenter checks
-  first and fails the present visibly instead (D1028's failure rules).
+  first and fails the present visibly instead (D1031's failure rules).
 
 ## What the source shows, and what is inferred
 
@@ -80,7 +80,7 @@ Inferred, not observed:
   `SDL_DestroyWindow`, and drops the whole connection
   (`Presenter::teardown`) before SDL's video quits. Both are the callers'
   safety contracts in `shm_present`.
-- That a blocking roundtrip at the first present (two of them, as D1028
+- That a blocking roundtrip at the first present (two of them, as D1031
   planned) cannot deadlock with SDL: both run on the owner thread, so SDL
   is never between its own `prepare_read` and `read_events` then.
 
@@ -104,7 +104,7 @@ lock at the versions it has. Hashes and the list are in
 - The `log` feature, `wayland-protocols` or the pure-Rust backend without
   a new entry.
 
-Amends D1028: its "libwayland-client SDL already loaded (`dlsym`, D947's
+Amends D1031: its "libwayland-client SDL already loaded (`dlsym`, D947's
 pattern, no new crate), on a private `wl_event_queue`" becomes "the same
 library through wayland-rs, on an event queue of the presenter's own".
-Everything else in D1028 stands.
+Everything else in D1031 stands.

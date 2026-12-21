@@ -328,7 +328,7 @@ pub trait Backend {
         Vec::new()
     }
     /// Copy `frame`'s dirty part to window `id` and show it; `Deferred`
-    /// when the window has no free buffer yet (D1028).
+    /// when the window has no free buffer yet (D1031).
     fn present(&mut self, _id: u64, _frame: &crate::video::Frame) -> Result<crate::video::Presented, String> {
         Err("window backend unavailable".into())
     }
@@ -520,7 +520,7 @@ pub struct Owner<B: Backend> {
     /// The frame being presented: a copy, so the drawing thread never waits
     /// for the backend (D741).
     snapshot: crate::video::Frame,
-    /// Windows whose last present waited for a buffer (D1028): presented
+    /// Windows whose last present waited for a buffer (D1031): presented
     /// again after the next pump, which reads the compositor's releases.
     deferred: BTreeSet<u64>,
 }
@@ -759,7 +759,7 @@ impl<B: Backend> Owner<B> {
         let r = self.backend.present(id, &self.snapshot);
         if let Ok(crate::video::Presented::Deferred) = r {
             // Not shown: the rectangle stays dirty, since its first mark,
-            // with what was drawn meanwhile (D1028).
+            // with what was drawn meanwhile (D1031).
             if let Some(d) = self.snapshot.dirty {
                 lock(&frame).defer(d, self.snapshot.dirty_since);
             }
@@ -1113,7 +1113,7 @@ mod tests {
         assert!(got[0].1.duration_since(at) >= STALE - Duration::from_millis(1), "not before it is stale");
     }
 
-    /// D1028: a present the backend defers keeps its rectangle dirty and is
+    /// D1031: a present the backend defers keeps its rectangle dirty and is
     /// presented again after the next pump, once per pump, not in a loop.
     #[test]
     fn a_deferred_present_is_presented_again_after_the_next_pump() {

@@ -1,4 +1,4 @@
-//! A window buffer's memory (D1028): a memfd sealed against shrinking (so
+//! A window buffer's memory (D1031): a memfd sealed against shrinking (so
 //! the compositor's mapping of it can never fault on a truncated file),
 //! mapped shared and written as bytes. The compositor reads it only while
 //! a buffer on it is attached and not yet released, and the presenter

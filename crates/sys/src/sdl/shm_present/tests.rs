@@ -1,4 +1,4 @@
-//! The wl_shm presenter's pure parts (D1028, plan §10.1).
+//! The wl_shm presenter's pure parts (D1031, plan §10.1).
 
 use super::copy::{BLACK, Source, Target, render};
 use super::plan::{MAX_SLOTS, Mapping, Pick, Rect, Slot, buffer_bytes, capacity_for, pick, region, written};

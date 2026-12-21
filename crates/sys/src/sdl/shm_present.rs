@@ -1,13 +1,13 @@
 //! GDI frames on Wayland in minwine's own `wl_shm` buffers on SDL's
-//! `wl_surface` (D1028), instead of SDL's window surface and its GLES
+//! `wl_surface` (D1031), instead of SDL's window surface and its GLES
 //! renderer (D237). [`plan`] decides where a frame goes and which buffer is
 //! written, [`copy`] writes it, [`Presenter`] keeps each window's buffers
 //! and speaks to the compositor through a [`Wire`]: wayland-rs's in the
-//! process ([`wayland`], D1029), a recording in the tests.
+//! process ([`wayland`], D1032), a recording in the tests.
 //!
 //! Every present is `attach`, damage and `commit` in one call, with no SDL
 //! call between them, so the presenter never leaves state pending on SDL's
-//! surface (D1028). Everything runs on the SDL owner thread.
+//! surface (D1031). Everything runs on the SDL owner thread.
 
 pub(crate) mod copy;
 pub(crate) mod pixels;
@@ -25,7 +25,7 @@ use copy::{Source, Target};
 use pixels::Pixels;
 use plan::{Mapping, Pick, Rect};
 
-/// What a present did (D1028).
+/// What a present did (D1031).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Presented {
     /// The frame is committed.
@@ -127,7 +127,7 @@ struct Window<W: Wire> {
     size: (i32, i32),
 }
 
-/// The presenter of one process's windows (D1028).
+/// The presenter of one process's windows (D1031).
 pub(crate) struct Presenter<W: Wire> {
     /// Opened at the first present, closed at `teardown`.
     wire: Option<W>,

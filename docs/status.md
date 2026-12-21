@@ -1842,17 +1842,17 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   compositor closed the connection over its second
   `wp_linux_drm_syncobj_surface_v1`. Case `m11_vulkan_shared_window`
   passes on RADV under COSMIC.
-- GDI before Vulkan on NVIDIA Wayland (M11, D1026, superseded by D1030):
+- GDI before Vulkan on NVIDIA Wayland (M11, D1026, superseded by D1033):
   NVIDIA's EGL with explicit sync kept a `wp_linux_drm_syncobj_surface_v1`
   on the window's `wl_surface` for SDL's GLES framebuffer, and the first
   swapchain ended the connection ("surface already exists"). A patch to
   the pinned SDL released that EGL surface (pull request 31: Clair Obscur:
   Expedition 33 ran on NVIDIA under KWin with explicit sync on, by the
-  contributor's report). Since D1028 GDI frames make no EGL surface at
-  all, so D1030 removed the patch and builds SDL without OpenGL ES; the
+  contributor's report). Since D1031 GDI frames make no EGL surface at
+  all, so D1033 removed the patch and builds SDL without OpenGL ES; the
   NVIDIA run on the new path is still to be made.
-- GDI frames through minwine's own `wl_shm` presenter (M11, D1028,
-  D1029): a window's GDI frame is copied into one of up to three sealed
+- GDI frames through minwine's own `wl_shm` presenter (M11, D1031,
+  D1032): a window's GDI frame is copied into one of up to three sealed
   shared-memory buffers and attached, damaged and committed on SDL's
   `wl_surface` by the SDL owner thread, over the wayland-rs client crates
   on SDL's `wl_display` with a private event queue. No window gets an EGL

@@ -1,4 +1,4 @@
-# D1030. M11: SDL is built without OpenGL ES and without PR 31's patch (supersedes D237, D1026; amends D225, D497)
+# D1033. M11: SDL is built without OpenGL ES and without PR 31's patch (supersedes D237, D1026; amends D225, D497)
 
 - **Status:** active
 - **Recorded:** 2026-12-21
@@ -25,7 +25,7 @@ that framebuffer also released its EGL surface, because NVIDIA's EGL with
 explicit sync left a `wp_linux_drm_syncobj_surface_v1` on the surface and the
 first Vulkan swapchain then ended the connection (pull request 31).
 
-Since D1028 (amended by D1029) GDI frames go through minwine's own `wl_shm`
+Since D1031 (amended by D1032) GDI frames go through minwine's own `wl_shm`
 buffers on SDL's `wl_surface`. From that slice on, no code path creates an
 SDL window texture, so the patched branch never runs and no EGL surface is
 made for any window. The S5 protocol streams
@@ -45,7 +45,7 @@ plan.
   `libGLESv2` are gone from the static library. SDL's Wayland loader still
   loads `libwayland-egl.so.1` [inferred from SDL's source]; it makes no EGL
   surface.
-- D1026's NVIDIA case is covered by D1028 instead, without patching SDL.
+- D1026's NVIDIA case is covered by D1031 instead, without patching SDL.
   That is inferred from the Mesa streams: the NVIDIA run (Clair Obscur on
   KWin with explicit sync, and `m11_gdi_vulkan_handover`) still needs the
   pull request 31 contributor, and has not been made.

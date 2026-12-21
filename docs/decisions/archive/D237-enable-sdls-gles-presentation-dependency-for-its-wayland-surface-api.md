@@ -3,8 +3,8 @@
 - **Status:** superseded
 - **Recorded:** 2026-11-08
 - **Milestone:** —
-- **Amended by:** D1028
-- **Superseded by:** D1030
+- **Amended by:** D1031
+- **Superseded by:** D1033
 
 Recorded 2026-11-08 before changing the build. The first actual Task 04 run
 (`target/m9/task-04/window-initial.log`, exit 0 for semantic assertions only)

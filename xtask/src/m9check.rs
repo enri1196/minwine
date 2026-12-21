@@ -18,7 +18,7 @@
 //!   A case's `capture` lines grab that compositor's output with `grim`
 //!   while the program runs, and `--reference <dir>` (an earlier run's
 //!   `cases` folder) compares each grab with the same one of that run
-//!   (D1028). Nothing is captured from any other display.
+//!   (D1031). Nothing is captured from any other display.
 //! - `physical-desktop` runs only with `--allow-physical-desktop`, in the
 //!   session the command was started from; it never injects input.
 //! - `audio-loopback` starts its own PipeWire and WirePlumber, never the
@@ -389,7 +389,7 @@ pub struct Options {
     pub source_port: Option<String>,
     pub evidence: Option<String>,
     /// `nested-wayland`: an earlier run's `cases` folder whose captures this
-    /// run's must equal (D1028).
+    /// run's must equal (D1031).
     pub reference: Option<String>,
     pub only: Vec<String>,
 }
@@ -424,7 +424,7 @@ pub fn parse_options(args: &[String]) -> Result<Options> {
         return Err("m9-check: --evidence applies to --profile native-windows with exactly one case".into());
     }
     if o.reference.is_some() && o.profile != Some(Profile::NestedWayland) {
-        return Err("m9-check: --reference applies to --profile nested-wayland (D1028)".into());
+        return Err("m9-check: --reference applies to --profile nested-wayland (D1031)".into());
     }
     let physical = o.allow_physical_audio
         || o.rehearse
@@ -1172,7 +1172,7 @@ fn local_case(root: &Path, minwine: &Path, case: &Case, exec: &Exec, release: bo
 /// The capture thread: each grab's name and its file or why there is none.
 type Grabs = std::thread::JoinHandle<Vec<(String, Result<PathBuf>)>>;
 
-/// A case's `capture` grabs (D1028), on a thread of their own: each at its
+/// A case's `capture` grabs (D1031), on a thread of their own: each at its
 /// time after now (the program's start, within the runner's few ms) with
 /// `grim -t ppm` against the owned compositor, into `captures/<name>.ppm`
 /// of the case's output folder. Each result is the file or why there is
@@ -1212,7 +1212,7 @@ fn start_captures(case: &Case, exec: &Exec) -> Option<Grabs> {
     }))
 }
 
-/// Add the captures' results to `o` (D1028): a grab that failed fails the
+/// Add the captures' results to `o` (D1031): a grab that failed fails the
 /// case; with a reference, a grab that differs from the reference's
 /// `captures/<name>.ppm` fails it with the mean difference and the number
 /// of pixels that differ. A reference without that grab is a detail only.

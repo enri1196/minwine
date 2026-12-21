@@ -156,12 +156,12 @@ pub struct Owner {
     /// The audio part (M9 Task 31, D467), once started.
     audio: Option<audio::Part>,
     /// Windows a Vulkan surface holds (M10, D754 "Exclusive presentation"):
-    /// GDI's frame is never presented on them (D1028 suspends their buffers).
+    /// GDI's frame is never presented on them (D1031 suspends their buffers).
     wsi: std::collections::BTreeSet<u64>,
     /// Windows a Vulkan surface holds that were asked to be destroyed:
     /// hidden, destroyed at their release (D761).
     wsi_doomed: std::collections::BTreeSet<u64>,
-    /// GDI frames on Wayland, in minwine's own `wl_shm` buffers (D1028).
+    /// GDI frames on Wayland, in minwine's own `wl_shm` buffers (D1031).
     shm: shm_present::Presenter<shm_present::wayland::Wayland>,
     _thread: std::marker::PhantomData<std::rc::Rc<()>>,
 }
@@ -318,12 +318,12 @@ impl Owner {
                 return Err(last_error());
             }
             // SDL detaches the buffer at a show: the next commit is whole
-            // (D1028).
+            // (D1031).
             self.shm.reset(id);
             // SAFETY: live SDL window, current original-main owner.
             if unsafe { sdl3_sys::video::SDL_ShowWindow(p) } { Ok(()) } else { Err(last_error()) }
         } else {
-            // A hidden window keeps one free buffer (D1028).
+            // A hidden window keeps one free buffer (D1031).
             self.shm.hide(id);
             // SAFETY: live SDL window, current original-main owner.
             if unsafe { sdl3_sys::video::SDL_HideWindow(p) } { Ok(()) } else { Err(last_error()) }
@@ -346,8 +346,8 @@ impl Owner {
     /// `height`, 32 bpp XRGB, or premultiplied ARGB with `alpha` (a layered
     /// or shaped window, D443), top-down) on window `id`. The frame goes into
     /// one of minwine's own `wl_shm` buffers, attached and committed on the
-    /// window's `wl_surface` (D1028; SDL is built without a window
-    /// framebuffer renderer, D1030). A window of another pixel size than the frame gets the frame
+    /// window's `wl_surface` (D1031; SDL is built without a window
+    /// framebuffer renderer, D1033). A window of another pixel size than the frame gets the frame
     /// scaled by nearest pixels: stretched to it, or with `fit` (a fullscreen
     /// window of an emulated mode, D342) at the largest size that keeps its
     /// aspect, centred on black. A hidden window, or one a Vulkan surface
@@ -939,7 +939,7 @@ impl Owner {
         self.popups.remove(&id);
         self.wsi.remove(&id);
         // The presenter lets go of the surfaces before SDL destroys them
-        // (D1028); presents that failed after the reported one are counted.
+        // (D1031); presents that failed after the reported one are counted.
         for k in &gone {
             if let Some(m) = self.shm.forget(*k) {
                 self.events.push(WindowEvent::Error(*k, m));
@@ -952,7 +952,7 @@ impl Owner {
     }
     /// Give window `id` to a Vulkan surface (M10, D754 "Acquire"): GDI's
     /// frame is no longer presented (the wl_shm presenter's buffers for it
-    /// are suspended, D1028), and the window's Wayland objects and size are
+    /// are suspended, D1031), and the window's Wayland objects and size are
     /// returned for `vkCreateWaylandSurfaceKHR`. Asking again for a window
     /// already given answers the same.
     pub fn wsi_acquire(&mut self, id: u64) -> Result<WsiWindow, String> {
@@ -977,7 +977,7 @@ impl Owner {
             return Err("the window has no Wayland surface".into());
         }
         self.wsi.insert(id);
-        // No commit of ours until the release (D754, D1028).
+        // No commit of ours until the release (D754, D1031).
         self.shm.suspend(id);
         Ok(WsiWindow { display, surface, size: self.wsi_size(p) })
     }
@@ -1015,7 +1015,7 @@ impl Owner {
         if destroy || doomed {
             self.destroy_window(id);
         } else {
-            // GDI's again: the runtime presents the whole frame next (D1028).
+            // GDI's again: the runtime presents the whole frame next (D1031).
             self.shm.resume(id);
         }
     }
@@ -1120,7 +1120,7 @@ impl Owner {
                 }
                 if kind == SDL_EVENT_WINDOW_SHOWN.0 {
                     // SDL shows popups by itself after their parent's commit:
-                    // their next commit is whole (D1028).
+                    // their next commit is whole (D1031).
                     // SAFETY: the type above identifies an SDL_WindowEvent.
                     let w = unsafe { event.window };
                     let id = self.window_of(w.windowID);
@@ -1211,7 +1211,7 @@ impl Owner {
                     }
                 }
             }
-            // The releases this pump read for the presenter's queue (D1028);
+            // The releases this pump read for the presenter's queue (D1031);
             // a broken connection is reported by each window's next present.
             let _ = self.shm.dispatch();
             self.gamepads_polled();
@@ -1318,7 +1318,7 @@ impl Owner {
             self.free_cursor(k);
         }
         self.events.clear();
-        // Before SDL disconnects the display (D1028).
+        // Before SDL disconnects the display (D1031).
         let _ = self.shm.teardown();
         if self.video {
             // SAFETY: quit exactly the subsystem this owner initialized.

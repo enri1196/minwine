@@ -1,9 +1,9 @@
-# D1028. M11: GDI frames on Wayland are presented through minwine's own wl_shm buffers on SDL's wl_surface (amends D237, D337, D340, D754, D947, D949, D1026)
+# D1031. M11: GDI frames on Wayland are presented through minwine's own wl_shm buffers on SDL's wl_surface (amends D237, D337, D340, D754, D947, D949, D1026)
 
 - **Status:** active
 - **Recorded:** 2026-12-21
 - **Milestone:** M11
-- **Amended by:** D1029
+- **Amended by:** D1032
 - **Superseded by:** —
 
 **Decision.** A GDI frame no longer reaches the screen through

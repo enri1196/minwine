@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-16
 - **Milestone:** M9
-- **Amended by:** D340, D426, D443, D1028
+- **Amended by:** D340, D426, D443, D1031
 - **Superseded by:** —
 
 **Decision.** Each window has a *frame*: owned host memory of the client's

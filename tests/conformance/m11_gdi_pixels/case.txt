@@ -1,4 +1,4 @@
-# M11, D1028, self-checking (tests/guest-progs/m11_gdi_pixels.c): known
+# M11, D1031, self-checking (tests/guest-progs/m11_gdi_pixels.c): known
 # GDI pixels for m9-check's capture step. An opaque window painted with a
 # coordinate pattern, a layered window over it with a colour key and a
 # constant alpha (D376), and an emulated 800x600 mode's fullscreen window

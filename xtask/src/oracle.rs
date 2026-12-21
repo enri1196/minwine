@@ -174,13 +174,13 @@ pub struct Case {
     /// `audio-loopback` case (D476).
     pub audio: AudioCase,
     /// Grabs of the owned compositor's output while the program runs
-    /// (`capture`, D1028), in time order; `nested-wayland` only.
+    /// (`capture`, D1031), in time order; `nested-wayland` only.
     pub captures: Vec<Capture>,
 }
 
 /// One `capture = <ms> <name>` line: `m9-check --profile nested-wayland`
 /// grabs the nested compositor's output `at_ms` after the program starts
-/// into `captures/<name>.ppm` and compares it with `--reference` (D1028).
+/// into `captures/<name>.ppm` and compares it with `--reference` (D1031).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Capture {
     pub at_ms: u32,
@@ -655,7 +655,7 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
             }
         }
         if !captures.is_empty() && !host.profiles.contains(&Profile::NestedWayland) {
-            return Err(format!("{name}/case.txt: capture needs the nested-wayland profile (D1028)"));
+            return Err(format!("{name}/case.txt: capture needs the nested-wayland profile (D1031)"));
         }
         if captures.last().is_some_and(|c| u128::from(c.at_ms) >= timeout.as_millis()) {
             return Err(format!("{name}/case.txt: a capture is past timeout-seconds"));

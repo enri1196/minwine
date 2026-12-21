@@ -84,8 +84,8 @@ pub const SDL_PREFIX: &str = "target/deps/sdl3-3.4.20";
 
 /// The CMake options of the pinned SDL3 build (docs/dependencies.md §5): static
 /// library, X11 off, Wayland on, PipeWire loaded at runtime, no other audio or
-/// video backend, and no OpenGL or OpenGL ES (D1030: GDI frames go through
-/// minwine's wl_shm presenter, D1028).
+/// video backend, and no OpenGL or OpenGL ES (D1033: GDI frames go through
+/// minwine's wl_shm presenter, D1031).
 pub const SDL_CMAKE_OPTIONS: [&str; 25] = [
     "-DCMAKE_BUILD_TYPE=Release",
     "-DCMAKE_INSTALL_LIBDIR=lib",
