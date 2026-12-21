@@ -1610,8 +1610,11 @@ Class/window extra bytes, WndProc, instance, style, ex-style, ID and userdata
 queries are bounded and original guest values. Sent messages, subclass chains,
 child controls, class setters and keyboard translation await their owner tasks.
 SDL exposes/size events re-present the initial clear surface; close events post
-WM_CLOSE. Task 24 owns guest painting. SDL uses its GLES2-backed surface API
-(D237), with no direct EGL/Wayland calls from minwine.
+WM_CLOSE. Task 24 owns guest painting. GDI frames reach the screen through
+minwine's own `wl_shm` presenter on SDL's `wl_surface` (D1028), speaking
+Wayland through the wayland-rs client crates on SDL's `wl_display` with its
+own event queue (D1029); SDL's window surface and its GLES2 renderer (D237)
+are not used, and minwine makes no EGL calls.
 
 ## M9 unified NT waits (D243)
 

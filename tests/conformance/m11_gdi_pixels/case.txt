@@ -6,9 +6,11 @@
 # each phase is held still for three seconds and grabbed once. The program
 # checks only that its calls succeed; the grabs are compared with an
 # earlier run's (`m9-check --profile nested-wayland --start-compositor
-# --reference <cases dir> m11_gdi_pixels`), which is how the wl_shm
-# presenter was shown to put up the pixels the SDL texture path did
-# (docs/m11-evidence/shm-presenter/). The grab times leave the program's
+# --reference <cases dir> m11_gdi_pixels`). cosmic-comp's own shadows,
+# borders and corner antialiasing differ around a wl_shm buffer, so the
+# wl_shm presenter was shown to put up the SDL texture path's pixels by
+# the same grabs under headless sway with pixman, where they are equal
+# (docs/m11-evidence/shm-presenter/s5-after/). The grab times leave the program's
 # start and the compositor's open animation behind each phase's change.
 exe = m11_gdi_pixels.exe
 since = M11

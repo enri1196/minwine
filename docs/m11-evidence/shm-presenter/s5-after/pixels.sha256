@@ -1,0 +1,8 @@
+# nested-wayland (cosmic-comp 1.12.0) grabs of m11_gdi_pixels, S4 build, two runs, identical:
+adffd4ffa0f3c885cca00706313c1c2801bb62b3aeb8ceb534eab8c88196add3  fit.ppm
+20191facc8cd228b0d8d2daab7a7ebc1e64d5441c97cea2a8f556e01a2c77c06  layered.ppm
+96f4ab32e464a3e3d97496b3ac56fa2005261fe534aae375d3ab3fafab926808  opaque.ppm
+# headless sway 1.12 (pixman, floating windows), grim; S0 build twice and S4 build twice, all four identical:
+adffd4ffa0f3c885cca00706313c1c2801bb62b3aeb8ceb534eab8c88196add3  fit.ppm
+f7c2aca84924e2972ed6eb72a82f900dd302f874d53a13613595d25304c94d4c  layered.ppm
+a9a3b0c00f798f9766662acee56d035fdaafad2bd939bfe03d5a8752a064c5c5  opaque.ppm

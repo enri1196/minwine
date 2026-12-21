@@ -1849,6 +1849,22 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   first swapchain ended the connection ("surface already exists"). Clair
   Obscur: Expedition 33 runs on NVIDIA under KWin with explicit sync on
   (contributor's report, pull request 31).
+- GDI frames through minwine's own `wl_shm` presenter (M11, D1028,
+  D1029): a window's GDI frame is copied into one of up to three sealed
+  shared-memory buffers and attached, damaged and committed on SDL's
+  `wl_surface` by the SDL owner thread, over the wayland-rs client crates
+  on SDL's `wl_display` with a private event queue. No window gets an EGL
+  surface for GDI any more, so a Vulkan swapchain never meets one (the
+  D949 and D1026 cases), and a GDI -> Vulkan -> GDI round trip keeps one
+  `wl_surface`. Opaque windows are XRGB8888, transparent ones ARGB8888;
+  scaling (`fit` included) is SDL's nearest-pixel mapping. A present with
+  every buffer still the compositor's is deferred to the next pump. A
+  Vulkan surface destroyed before its swapchain keeps the window from GDI
+  until the swapchain goes. Pixels are identical to the SDL texture path
+  under headless sway (`docs/m11-evidence/shm-presenter/`).
+  Presentation is not paced on frame callbacks, so a program that blits
+  as fast as it can presents more often than before (the
+  `gdi-window-present` workload is about 70% slower per operation, S5).
 - HID passthrough (M11, D940 to D944): every `/dev/hidraw*` node the user
   can open for reading is a set of HID top-level collections, parsed from
   its report descriptor by the new `hid-descriptor` crate (D941):
