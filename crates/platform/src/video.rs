@@ -1,7 +1,9 @@
 //! Owned SDL commands and window frames. Windows policy and HWND validation
 //! live in nt-layer.
 use std::sync::{Arc, Mutex};
-pub use sys::sdl::{ClipboardProvider, DisplayInfo, WindowEvent, WsiSize, WsiWindow, set_clipboard_provider};
+pub use sys::sdl::{
+    ClipboardProvider, DisplayInfo, Presented, WindowEvent, WsiSize, WsiWindow, set_clipboard_provider,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
@@ -526,6 +528,18 @@ impl Frame {
         self.dirty_since = None;
     }
 
+    /// A present that waited for a buffer (D1028): rectangle `r` is dirty
+    /// again, and the frame dirty since `since` at the latest, so D426's
+    /// bound still counts from the first mark.
+    pub fn defer(&mut self, r: [i32; 4], since: Option<std::time::Instant>) {
+        self.mark(r);
+        if let Some(s) = since
+            && self.dirty.is_some()
+        {
+            self.dirty_since = Some(self.dirty_since.map_or(s, |d| d.min(s)));
+        }
+    }
+
     /// Dirty for `age` or longer (D426's bound).
     pub fn stale(&self, age: std::time::Duration) -> bool {
         self.dirty.is_some() && self.dirty_since.is_some_and(|t| t.elapsed() >= age)
@@ -614,5 +628,24 @@ mod tests {
         assert!(!f.stale(std::time::Duration::from_secs(3600)));
         f.clean();
         assert_eq!((f.dirty, f.dirty_since), (None, None));
+    }
+
+    /// D1028: a deferred present's rectangle is dirty again, joined with
+    /// what was drawn since, and the frame is dirty since the first mark.
+    #[test]
+    fn a_deferred_present_stays_dirty_since_its_first_mark() {
+        let mut f = Frame::new(8, 8);
+        f.mark([0, 0, 2, 2]);
+        let (r, since) = (f.dirty.unwrap(), f.dirty_since);
+        f.clean();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        f.mark([5, 5, 6, 6]);
+        f.defer(r, since);
+        assert_eq!(f.dirty, Some([0, 0, 6, 6]));
+        assert_eq!(f.dirty_since, since, "the first mark's time");
+        // Nothing drawn since: the rectangle alone, its own time.
+        let mut g = Frame::new(8, 8);
+        g.defer([1, 1, 3, 3], since);
+        assert_eq!((g.dirty, g.dirty_since), (Some([1, 1, 3, 3]), since));
     }
 }

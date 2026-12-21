@@ -1149,6 +1149,67 @@ fn a_window_has_one_swapchain() {
     assert_eq!(make(SURFACE, 0).0, 0);
 }
 
+/// D1028 (the user's answer of 2026-12-21): a surface destroyed before its
+/// swapchain (invalid use, VUID-vkDestroySurfaceKHR-surface-01266) keeps
+/// its window from GDI until the last swapchain of the window goes, by
+/// vkDestroySwapchainKHR, vkDestroyDevice or vkDestroyInstance.
+#[test]
+fn a_window_goes_back_to_gdi_only_after_its_last_swapchain() {
+    let m = FakeMemory::new();
+    let (e, h) = win32_setup(&m);
+    let released = || h.seen.borrow().released.len();
+    let create = m.zeroed(size_of::<Win32SurfaceCreateInfo>());
+    m.write_u64(create + offset_of!(Win32SurfaceCreateInfo, hwnd) as u64, HWND).unwrap();
+    let surface = || {
+        let out = m.zeroed(8);
+        assert_eq!(vk(call(&e, &h, "vkCreateWin32SurfaceKHR", &[INSTANCE, create, 0, out])), 0);
+        m.read_u64(out).unwrap()
+    };
+    let swapchain = |surface: u64| {
+        let out = m.zeroed(8);
+        let info = swapchain_info(&m, surface, 800, 600);
+        assert_eq!(vk(call(&e, &h, "vkCreateSwapchainKHR", &[DEVICE, info, 0, out])), 0);
+        m.read_u64(out).unwrap()
+    };
+
+    // vkDestroySwapchainKHR, after the surface.
+    let sc = swapchain(SURFACE);
+    call(&e, &h, "vkDestroySurfaceKHR", &[INSTANCE, SURFACE, 0]).unwrap();
+    assert_eq!(released(), 0, "held while its swapchain exists");
+    call(&e, &h, "vkDestroySwapchainKHR", &[DEVICE, sc, 0]).unwrap();
+    assert_eq!(h.seen.borrow().released, [TOKEN]);
+
+    // A retired swapchain holds it too.
+    let s = surface();
+    let first = swapchain(s);
+    let info = swapchain_info(&m, s, 800, 600);
+    m.write_u64(info + offset_of!(SwapchainCreateInfo, old_swapchain) as u64, first).unwrap();
+    let next = m.zeroed(8);
+    assert_eq!(vk(call(&e, &h, "vkCreateSwapchainKHR", &[DEVICE, info, 0, next])), 0);
+    call(&e, &h, "vkDestroySwapchainKHR", &[DEVICE, m.read_u64(next).unwrap(), 0]).unwrap();
+    call(&e, &h, "vkDestroySurfaceKHR", &[INSTANCE, s, 0]).unwrap();
+    assert_eq!(released(), 1, "the retired one is left");
+    call(&e, &h, "vkDestroySwapchainKHR", &[DEVICE, first, 0]).unwrap();
+    assert_eq!(released(), 2);
+
+    // vkDestroyDevice with the swapchain (invalid use too).
+    let s = surface();
+    swapchain(s);
+    call(&e, &h, "vkDestroySurfaceKHR", &[INSTANCE, s, 0]).unwrap();
+    assert_eq!(released(), 2);
+    call(&e, &h, "vkDestroyDevice", &[DEVICE, 0]).unwrap();
+    assert_eq!(released(), 3);
+
+    // vkDestroyInstance with the device and the swapchain.
+    call(&e, &h, "vkCreateDevice", &[PHYSICAL, m.zeroed(72), 0, m.zeroed(8)]).unwrap();
+    let s = surface();
+    swapchain(s);
+    call(&e, &h, "vkDestroySurfaceKHR", &[INSTANCE, s, 0]).unwrap();
+    assert_eq!(released(), 3);
+    call(&e, &h, "vkDestroyInstance", &[INSTANCE, 0]).unwrap();
+    assert_eq!(h.seen.borrow().released, [TOKEN; 4]);
+}
+
 /// The guest's memory, recording the longest single access.
 struct Recording<'m> {
     inner: &'m FakeMemory,

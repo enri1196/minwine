@@ -38,10 +38,6 @@ impl Pixels {
         Ok((fd, Pixels { ptr, len }))
     }
 
-    pub(crate) fn len(&self) -> usize {
-        self.len
-    }
-
     /// The bytes, to write a region of the buffer.
     pub(crate) fn bytes(&mut self) -> &mut [u8] {
         // SAFETY: `ptr` maps `len` readable and writable bytes, initialised

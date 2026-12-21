@@ -523,6 +523,10 @@ struct State<F> {
     kmt: HashMap<u64, (Class, Shared)>,
     /// The last KMT handle's number.
     last_kmt: u64,
+    /// The tokens of windows whose Win32 surface was destroyed while a
+    /// swapchain of theirs still existed or was being made (invalid use):
+    /// released once none is left (D1028). One entry per surface.
+    held: Vec<u64>,
 }
 
 /// A Win32 surface: its instance and its window's token.
@@ -595,6 +599,42 @@ impl<F: Copy> State<F> {
         }
     }
 
+    /// A swapchain of the window behind `token` exists (retired ones too) or
+    /// is being made.
+    fn in_use(&self, token: u64) -> bool {
+        self.presenting.get(&token) == Some(&CREATING) || self.swapchains.values().any(|s| s.token == token)
+    }
+
+    /// `vkDestroySurfaceKHR`'s window: its token to release now, or `None`
+    /// when a swapchain of it is left, which a program may not leave
+    /// (VUID-vkDestroySurfaceKHR-surface-01266). Its release then waits
+    /// until the last one is destroyed, so GDI never commits on a surface
+    /// the driver still presents to (D1028, the user's answer of
+    /// 2026-12-21).
+    fn release_or_hold(&mut self, surface: Option<Surface>) -> Option<u64> {
+        let token = surface?.token;
+        if self.in_use(token) {
+            self.held.push(token);
+            None
+        } else {
+            Some(token)
+        }
+    }
+
+    /// The held tokens no swapchain is left of, taken out to release.
+    fn releasable(&mut self) -> Vec<u64> {
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < self.held.len() {
+            if self.in_use(self.held[i]) {
+                i += 1;
+            } else {
+                out.push(self.held.swap_remove(i));
+            }
+        }
+        out
+    }
+
     /// D949: a swapchain creation of `device` takes each of its windows,
     /// given as (token, `oldSwapchain`): a window is free when it has no
     /// swapchain that is not retired, or when `oldSwapchain` is that
@@ -652,6 +692,7 @@ impl<F: Copy> Default for Engine<F> {
                 exports: HashMap::new(),
                 kmt: HashMap::new(),
                 last_kmt: 0,
+                held: Vec::new(),
             }),
             global_ready: AtomicBool::new(false),
         }
@@ -846,7 +887,10 @@ impl<F: Copy> Engine<F> {
                 for d in devices {
                     host.withdraw_device(d);
                 }
-                let (r, tokens) = self.forget_then_forward(host, command, index, a, |s| s.forget_instance(a[0]))?;
+                let (r, mut tokens) = self.forget_then_forward(host, command, index, a, |s| s.forget_instance(a[0]))?;
+                // Held windows whose swapchains went with the instance's
+                // devices (D1028).
+                tokens.extend(self.write().releasable());
                 // Surfaces the program left behind (invalid use): their
                 // windows go back to the window system.
                 for token in tokens {
@@ -896,7 +940,13 @@ impl<F: Copy> Engine<F> {
             Intercept::CreateDevice => self.create_device(host, mem, scratch, index, a),
             Intercept::DestroyDevice => {
                 host.withdraw_device(a[0]);
-                Ok(self.forget_then_forward(host, command, index, a, |s| s.forget_device(a[0]))?.0)
+                let r = self.forget_then_forward(host, command, index, a, |s| s.forget_device(a[0]))?.0;
+                // Held windows whose swapchains went with the device (D1028).
+                let tokens = self.write().releasable();
+                for token in tokens {
+                    host.release_window(token);
+                }
+                Ok(r)
             }
             Intercept::GetDeviceQueue | Intercept::GetDeviceQueue2 => {
                 let r = self.forward(host, command, index, a)?;
@@ -929,11 +979,15 @@ impl<F: Copy> Engine<F> {
             Intercept::CreateWin32Surface => self.create_win32_surface(host, mem, scratch, a),
             Intercept::Win32PresentationSupport => self.win32_presentation_support(host, a),
             Intercept::DestroySurface => {
-                let (r, surface) = self.forget_then_forward(host, command, index, a, |s| s.surfaces.remove(&a[1]))?;
+                let forget = |s: &mut State<F>| {
+                    let surface = s.surfaces.remove(&a[1]);
+                    s.release_or_hold(surface)
+                };
+                let (r, token) = self.forget_then_forward(host, command, index, a, forget)?;
                 // Released once the driver let go of the window's surface,
                 // and with no lock held: the release waits for the owner.
-                if let Some(surface) = surface {
-                    host.release_window(surface.token);
+                if let Some(token) = token {
+                    host.release_window(token);
                 }
                 Ok(r)
             }
@@ -966,11 +1020,19 @@ impl<F: Copy> Engine<F> {
                 let (r, gone) = self.forget_then_forward(host, command, index, a, |s| s.swapchains.remove(&a[1]))?;
                 // D949: the window is free once the driver destroyed its
                 // swapchain, not before: the next one must not meet it.
-                if let Some(gone) = gone {
-                    let mut s = self.write();
-                    if s.presenting.get(&gone.token) == Some(&a[1]) {
-                        s.presenting.remove(&gone.token);
+                let tokens = match gone {
+                    Some(gone) => {
+                        let mut s = self.write();
+                        if s.presenting.get(&gone.token) == Some(&a[1]) {
+                            s.presenting.remove(&gone.token);
+                        }
+                        // A held window's last swapchain (D1028).
+                        s.releasable()
                     }
+                    None => Vec::new(),
+                };
+                for token in tokens {
+                    host.release_window(token);
                 }
                 Ok(r)
             }
@@ -1174,6 +1236,12 @@ impl<F: Copy> Engine<F> {
             // is retired even so (the specification, vkCreateSwapchainKHR).
             for (token, _) in &taken {
                 s.presenting.remove(token);
+            }
+            // A window held for this creation (D1028).
+            let tokens = s.releasable();
+            drop(s);
+            for token in tokens {
+                host.release_window(token);
             }
             return match handles {
                 Some(Err(fault)) => Err(fault.into()),

@@ -327,8 +327,9 @@ pub trait Backend {
     fn window_events(&mut self) -> Vec<crate::video::WindowEvent> {
         Vec::new()
     }
-    /// Copy `frame`'s dirty part to window `id` and show it.
-    fn present(&mut self, _id: u64, _frame: &crate::video::Frame) -> Result<(), String> {
+    /// Copy `frame`'s dirty part to window `id` and show it; `Deferred`
+    /// when the window has no free buffer yet (D1028).
+    fn present(&mut self, _id: u64, _frame: &crate::video::Frame) -> Result<crate::video::Presented, String> {
         Err("window backend unavailable".into())
     }
     /// A gamepad command (D454); the payload is the command's.
@@ -472,7 +473,7 @@ impl Backend for SdlBackend {
     fn window_events(&mut self) -> Vec<crate::video::WindowEvent> {
         self.owner.drain_window_events()
     }
-    fn present(&mut self, id: u64, f: &crate::video::Frame) -> Result<(), String> {
+    fn present(&mut self, id: u64, f: &crate::video::Frame) -> Result<crate::video::Presented, String> {
         let d = f.dirty.unwrap_or([0, 0, f.width as i32, f.height as i32]);
         match &f.shape {
             // A layered or shaped window's alpha channel (D443).
@@ -519,6 +520,9 @@ pub struct Owner<B: Backend> {
     /// The frame being presented: a copy, so the drawing thread never waits
     /// for the backend (D741).
     snapshot: crate::video::Frame,
+    /// Windows whose last present waited for a buffer (D1028): presented
+    /// again after the next pump, which reads the compositor's releases.
+    deferred: BTreeSet<u64>,
 }
 impl<B: Backend> Owner<B> {
     pub fn new(backend: B) -> (Self, Client) {
@@ -554,6 +558,7 @@ impl<B: Backend> Owner<B> {
                 audio: Audio::Off,
                 pumps: 0,
                 snapshot: Default::default(),
+                deferred: BTreeSet::new(),
             },
             client,
         )
@@ -709,7 +714,8 @@ impl<B: Backend> Owner<B> {
     /// Present the frames that asked for it, then those dirty for
     /// [`STALE`] without a finished redraw asking (D426).
     fn present_pending(&mut self) {
-        let ids = std::mem::take(&mut lock(&self.client.shared.state).presents);
+        let mut ids = std::mem::take(&mut lock(&self.client.shared.state).presents);
+        ids.append(&mut self.deferred);
         for id in ids {
             self.present_frame(id, false);
         }
@@ -719,7 +725,8 @@ impl<B: Backend> Owner<B> {
         let frames: Vec<(u64, crate::video::SharedFrame)> =
             lock(&self.client.shared.state).frames.iter().map(|(id, f)| (*id, f.clone())).collect();
         for (id, f) in frames {
-            if lock(&f).stale(STALE) {
+            // A present deferred just now waits for the next pump.
+            if !self.deferred.contains(&id) && lock(&f).stale(STALE) {
                 self.present_frame(id, false);
             }
         }
@@ -750,6 +757,14 @@ impl<B: Backend> Owner<B> {
         f.clean();
         drop(f);
         let r = self.backend.present(id, &self.snapshot);
+        if let Ok(crate::video::Presented::Deferred) = r {
+            // Not shown: the rectangle stays dirty, since its first mark,
+            // with what was drawn meanwhile (D1028).
+            if let Some(d) = self.snapshot.dirty {
+                lock(&frame).defer(d, self.snapshot.dirty_since);
+            }
+            self.deferred.insert(id);
+        }
         if let Err(e) = r {
             let mut state = lock(&self.client.shared.state);
             state.events.push_back(crate::video::WindowEvent::Error(id, e));
@@ -954,9 +969,9 @@ mod tests {
             fn window_events(&mut self) -> Vec<crate::video::WindowEvent> {
                 if std::mem::take(&mut self.expose) { vec![crate::video::WindowEvent::Exposed(7)] } else { Vec::new() }
             }
-            fn present(&mut self, id: u64, f: &crate::video::Frame) -> Result<(), String> {
+            fn present(&mut self, id: u64, f: &crate::video::Frame) -> Result<crate::video::Presented, String> {
                 lock(&self.presents).push((id, f.dirty.expect("only dirty frames are presented")));
-                Ok(())
+                Ok(crate::video::Presented::Shown)
             }
         }
         let presents = Arc::new(Mutex::new(Vec::new()));
@@ -1019,10 +1034,10 @@ mod tests {
             }
             fn pump(&mut self) {}
             fn shutdown(&mut self) {}
-            fn present(&mut self, _: u64, f: &crate::video::Frame) -> Result<(), String> {
+            fn present(&mut self, _: u64, f: &crate::video::Frame) -> Result<crate::video::Presented, String> {
                 let unlocked = self.frame.try_lock().is_ok();
                 lock(&self.seen).push((unlocked, f.pixels.clone(), f.dirty, f.fit));
-                Ok(())
+                Ok(crate::video::Presented::Shown)
             }
         }
         let seen: Seen = Arc::new(Mutex::new(Vec::new()));
@@ -1067,9 +1082,9 @@ mod tests {
             }
             fn pump(&mut self) {}
             fn shutdown(&mut self) {}
-            fn present(&mut self, id: u64, _: &crate::video::Frame) -> Result<(), String> {
+            fn present(&mut self, id: u64, _: &crate::video::Frame) -> Result<crate::video::Presented, String> {
                 lock(&self.0).push((id, std::time::Instant::now()));
-                Ok(())
+                Ok(crate::video::Presented::Shown)
             }
         }
         let presents: Log = Arc::new(Mutex::new(Vec::new()));
@@ -1096,6 +1111,67 @@ mod tests {
         assert_eq!(got.len(), 1, "one present, unasked");
         let at = lock(&marked).expect("marked");
         assert!(got[0].1.duration_since(at) >= STALE - Duration::from_millis(1), "not before it is stale");
+    }
+
+    /// D1028: a present the backend defers keeps its rectangle dirty and is
+    /// presented again after the next pump, once per pump, not in a loop.
+    #[test]
+    fn a_deferred_present_is_presented_again_after_the_next_pump() {
+        type Log = Arc<Mutex<Vec<([i32; 4], u64, bool)>>>;
+        struct Frames {
+            log: Log,
+            pumps: u64,
+            defer: u32,
+        }
+        impl Backend for Frames {
+            fn tid(&self) -> u32 {
+                1
+            }
+            fn initialize_video(&mut self) -> Result<String, String> {
+                Ok("mock".into())
+            }
+            fn pump(&mut self) {
+                self.pumps += 1;
+            }
+            fn shutdown(&mut self) {}
+            fn present(&mut self, _: u64, f: &crate::video::Frame) -> Result<crate::video::Presented, String> {
+                let deferred = self.defer > 0;
+                self.defer = self.defer.saturating_sub(1);
+                lock(&self.log).push((f.dirty.expect("dirty"), self.pumps, deferred));
+                Ok(if deferred { crate::video::Presented::Deferred } else { crate::video::Presented::Shown })
+            }
+        }
+        let log: Log = Arc::new(Mutex::new(Vec::new()));
+        let (mut owner, c) = Owner::new(Frames { log: log.clone(), pumps: 0, defer: 2 });
+        let frame: crate::video::SharedFrame = Arc::new(Mutex::new(crate::video::Frame::new(4, 3)));
+        c.attach_frame(7, frame.clone());
+        let cc = c.clone();
+        let l = log.clone();
+        let f = frame.clone();
+        let worker = std::thread::spawn(move || {
+            cc.submit(cc.generation(), Command::InitializeVideo).unwrap().wait(Duration::from_secs(2)).unwrap();
+            lock(&f).mark([0, 0, 1, 1]);
+            cc.present(7);
+            // Drawn while the present waits: presented with it.
+            while lock(&l).is_empty() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            lock(&f).mark([2, 2, 3, 3]);
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            while !lock(&l).iter().any(|e| !e.2) && std::time::Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            cc.stop();
+        });
+        owner.run(|| {});
+        worker.join().unwrap();
+        let got = lock(&log).clone();
+        assert_eq!(got.len(), 3, "two deferred presents, then the shown one: {got:?}");
+        assert!(got[0].2 && got[1].2 && !got[2].2);
+        assert_eq!(got[0].0, [0, 0, 1, 1]);
+        assert_eq!(got[2].0, [0, 0, 3, 3], "the waiting rectangle and what was drawn since");
+        assert!(got[0].1 < got[1].1 && got[1].1 < got[2].1, "each retry after another pump: {got:?}");
+        assert!(lock(&frame).dirty.is_none(), "clean once shown");
     }
 
     /// D454: the gamepad part starts on demand without video, answers after

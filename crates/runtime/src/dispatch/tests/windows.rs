@@ -1887,9 +1887,9 @@ fn a_frame_marked_after_an_idle_peek_is_presented_at_the_next() {
         }
         fn pump(&mut self) {}
         fn shutdown(&mut self) {}
-        fn present(&mut self, id: u64, _frame: &platform::video::Frame) -> Result<(), String> {
+        fn present(&mut self, id: u64, _frame: &platform::video::Frame) -> Result<platform::video::Presented, String> {
             self.0.lock().unwrap().push(id);
-            Ok(())
+            Ok(platform::video::Presented::Shown)
         }
     }
     let t = T::new("window-present-idle");
