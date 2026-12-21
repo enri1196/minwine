@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-08
 - **Milestone:** —
-- **Amended by:** —
+- **Amended by:** D1028
 - **Superseded by:** —
 
 Recorded 2026-11-08 before changing the build. The first actual Task 04 run

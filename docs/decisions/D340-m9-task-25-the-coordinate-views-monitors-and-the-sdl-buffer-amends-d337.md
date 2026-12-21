@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-16
 - **Milestone:** M9
-- **Amended by:** D824, D994
+- **Amended by:** D824, D994, D1028
 - **Superseded by:** —
 
 **Context.** Windows programs see the desktop in coordinates that depend

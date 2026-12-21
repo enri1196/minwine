@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-21
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1028
 - **Superseded by:** —
 
 SDL 3.4.20 is built with a second patch,
