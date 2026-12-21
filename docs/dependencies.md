@@ -459,12 +459,13 @@ and checks that the installed `sdl3.pc` names 3.4.20. SDL is always linked
 (D228), so this step must run before any build of the workspace, on the
 development host and in CI.
 
-**minwine's patch (D497).** SDL is built from the verified archive with one
-patch, a committed file checked against its own SHA-256 before use:
+**minwine's patches (D497, D949).** SDL is built from the verified archive with
+committed patches, each checked against its own SHA-256 before use:
 
 | Patch | SHA-256 | What it changes |
 |---|---|---|
 | `xtask/patches/sdl-3.4.20-pipewire-dont-reconnect.patch` | `1aa61209be761c64eee00e8aadff7ece846f4071d51163e6dcd55d65eece759b` | `src/audio/pipewire/SDL_pipewire.c`, `PIPEWIRE_OpenDevice`: a stream opened on a specific node (`target.object` set) also gets `node.dont-reconnect = true`, so WirePlumber's `linking.follow-default-target` does not move it to the next default; SDL moves the devices opened as a default itself |
+| `xtask/patches/sdl-3.4.20-wayland-release-egl-on-surface-destroy.patch` | `41b1549d4f2ce2e11631d88f6a03b061319af9178c8cb98da4e076206f1c7b80` | `src/video/SDL_video.c` (`SDL_DestroyWindowTexture`) and `src/video/wayland/SDL_waylandwindow.c` (`Wayland_ReconfigureWindow`): releases the Wayland `EGLSurface`, `wl_egl_window` and GLES swap frame state when `SDL_DestroyWindowSurface` tears down the texture renderer (keeping `wl_surface` mapped), so a subsequent Vulkan swapchain does not collide with NVIDIA `egl-wayland`'s `wp_linux_drm_syncobj_surface_v1` |
 
 The archive pin is unchanged. `sdl-build` unpacks the archive afresh into
 `target/deps/sdl3-patched/` and applies the patches with

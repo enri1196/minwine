@@ -115,10 +115,16 @@ pub const SDL_CMAKE_OPTIONS: [&str; 25] = [
 
 /// minwine's patches to the pinned SDL source (D497), applied in this order by
 /// `sdl-build`: the path under the repository and the file's SHA-256.
-pub const SDL_PATCHES: [(&str, &str); 1] = [(
-    "xtask/patches/sdl-3.4.20-pipewire-dont-reconnect.patch",
-    "1aa61209be761c64eee00e8aadff7ece846f4071d51163e6dcd55d65eece759b",
-)];
+pub const SDL_PATCHES: [(&str, &str); 2] = [
+    (
+        "xtask/patches/sdl-3.4.20-pipewire-dont-reconnect.patch",
+        "1aa61209be761c64eee00e8aadff7ece846f4071d51163e6dcd55d65eece759b",
+    ),
+    (
+        "xtask/patches/sdl-3.4.20-wayland-release-egl-on-surface-destroy.patch",
+        "41b1549d4f2ce2e11631d88f6a03b061319af9178c8cb98da4e076206f1c7b80",
+    ),
+];
 
 /// Where `sdl-build` unpacks the verified SDL archive afresh and applies
 /// [`SDL_PATCHES`]; the tree `fetch` unpacks stays as upstream ships it.
