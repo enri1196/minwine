@@ -35,6 +35,13 @@ sdl3-sys = { version = "=0.7.3", default-features = false, features = ["use-pkg-
 # Only the libraries `sys::media` uses; no device or filter library. Its
 # ffmpeg-sys-next is held at 9.1.1 by Cargo.lock.
 ffmpeg-next = { version = "=9.1.0", default-features = false, features = ["codec", "format", "software-scaling", "software-resampling"] }
+# The wl_shm presenter of GDI frames on Wayland (D1028, D1029): wayland-rs
+# on the system libwayland-client, loaded at run time (`dlopen`, as SDL's
+# WAYLAND_SHARED does), sharing SDL's wl_display through its own event
+# queue, in `sys::sdl` only. No other features: core protocol only, no
+# `log` (so no C shim). wayland-sys is named only for `is_lib_available`.
+wayland-client = { version = "=0.31.15", default-features = false, features = ["system", "dlopen"] }
+wayland-sys = { version = "=0.31.11", default-features = false, features = ["client", "dlopen"] }
 
 # Text output (M9 Task 26, D385): font discovery, shaping and rasterizing,
 # pure Rust; fontconfig off (fontdb scans the font folders itself).

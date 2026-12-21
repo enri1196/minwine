@@ -342,3 +342,334 @@ fn every_write_covers_what_the_slot_lacks_in_any_order_of_releases() {
         assert!(slots.len() <= MAX_SLOTS);
     }
 }
+
+// The presenter over a recording wire (plan §10.1's wire-order tests).
+
+mod wire {
+    use std::ffi::c_void;
+    use std::os::fd::BorrowedFd;
+    use std::ptr::NonNull;
+
+    use super::super::copy::Source;
+    use super::super::{Damage, Frame, Presented, Presenter, Surface, Wire};
+    use super::frame;
+
+    /// Records each request as a line; releases and failures come from the
+    /// test.
+    #[derive(Debug, Default)]
+    struct Fake {
+        log: Vec<String>,
+        version: u32,
+        objects: u32,
+        releases: Vec<u64>,
+        fail: Option<String>,
+    }
+
+    impl Fake {
+        fn new(version: u32) -> Fake {
+            Fake { version, ..Fake::default() }
+        }
+
+        fn object(&mut self) -> u32 {
+            self.objects += 1;
+            self.objects
+        }
+    }
+
+    impl Wire for Fake {
+        type Surface = usize;
+        type Pool = u32;
+        /// The object and its key.
+        type Buffer = (u32, u64);
+
+        unsafe fn surface(&mut self, ptr: NonNull<c_void>) -> Result<usize, String> {
+            self.log.push(format!("wrap surface {}", ptr.as_ptr() as usize));
+            Ok(ptr.as_ptr() as usize)
+        }
+
+        fn version(&self, _: &usize) -> u32 {
+            self.version
+        }
+
+        fn pool(&mut self, fd: BorrowedFd<'_>, size: i32) -> u32 {
+            let seals = rustix::fs::fcntl_get_seals(fd).expect("a memfd");
+            assert!(seals.contains(rustix::fs::SealFlags::SHRINK), "sealed against shrinking");
+            assert!(rustix::fs::fstat(fd).unwrap().st_size >= i64::from(size));
+            let n = self.object();
+            self.log.push(format!("pool {n} of {size}"));
+            n
+        }
+
+        fn buffer(&mut self, pool: &u32, width: i32, height: i32, alpha: bool, key: u64) -> (u32, u64) {
+            let n = self.object();
+            let format = if alpha { "argb" } else { "xrgb" };
+            self.log.push(format!("buffer {n} on pool {pool} {width}x{height} {format}"));
+            (n, key)
+        }
+
+        fn destroy_buffer(&mut self, b: (u32, u64)) {
+            self.log.push(format!("destroy buffer {}", b.0));
+        }
+
+        fn destroy_pool(&mut self, p: u32) {
+            self.log.push(format!("destroy pool {p}"));
+        }
+
+        fn commit(&mut self, s: &usize, b: &(u32, u64), damage: Damage) {
+            let d = match damage {
+                Damage::Buffer(r) => format!("damage_buffer {},{} {}x{}", r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0),
+                Damage::Everything => "damage everything".into(),
+            };
+            self.log.push(format!("commit surface {s} buffer {} {d}", b.0));
+        }
+
+        fn flush(&mut self) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn dispatch(&mut self, released: &mut Vec<u64>) -> Result<(), String> {
+            if let Some(e) = self.fail.take() {
+                return Err(e);
+            }
+            released.append(&mut self.releases);
+            Ok(())
+        }
+
+        fn close(&mut self) {
+            self.log.push("release wl_shm".into());
+        }
+    }
+
+    const SURFACE: usize = 0x1000;
+
+    fn surface(width: i32, height: i32, transparent: bool) -> Surface {
+        Surface { ptr: NonNull::new(std::ptr::without_provenance_mut(SURFACE)).unwrap(), width, height, transparent }
+    }
+
+    fn present(p: &mut Presenter<Fake>, s: Surface, pixels: &[u8], w: u32, h: u32, dirty: [i32; 4]) -> Presented {
+        let f = Frame { source: Source { pixels, width: w, height: h }, dirty, fit: false, alpha: false };
+        // SAFETY: the fake wire never reaches the pointer.
+        unsafe { p.present(7, || Ok(Fake::new(4)), s, f) }.expect("presented")
+    }
+
+    /// The requests since the last call.
+    fn log(p: &mut Presenter<Fake>) -> Vec<String> {
+        std::mem::take(&mut p.wire.as_mut().unwrap().log)
+    }
+
+    fn release(p: &mut Presenter<Fake>, buffer: u32) {
+        let w = &p.windows[&7];
+        let key = w.slots.iter().find(|s| s.buffer.0 == buffer).expect("a slot").buffer.1;
+        p.wire.as_mut().unwrap().releases.push(key);
+        p.dispatch().unwrap();
+    }
+
+    fn shown(p: &mut Presenter<Fake>, slot: usize) -> Vec<u8> {
+        let s = &mut p.windows.get_mut(&7).unwrap().slots[slot];
+        let len = (s.plan.width * s.plan.height * 4) as usize;
+        s.pixels.bytes()[..len].to_vec()
+    }
+
+    #[test]
+    fn a_present_is_attach_damage_commit_and_slots_follow_releases() {
+        let mut p = Presenter::<Fake>::default();
+        let mut f = frame(4, 2, 1);
+        let full = [0, 0, 4, 2];
+        assert_eq!(present(&mut p, surface(4, 2, false), &f, 4, 2, full), Presented::Shown);
+        assert_eq!(
+            log(&mut p),
+            [
+                "wrap surface 4096",
+                "pool 1 of 48",
+                "buffer 2 on pool 1 4x2 xrgb",
+                "commit surface 4096 buffer 2 damage_buffer 0,0 4x2"
+            ]
+        );
+        assert_eq!(shown(&mut p, 0), f);
+        // Buffer 2 is the compositor's: a second slot, damage only the change.
+        f[0..4].copy_from_slice(&[1, 2, 3, 4]);
+        assert_eq!(present(&mut p, surface(4, 2, false), &f, 4, 2, [0, 0, 1, 1]), Presented::Shown);
+        assert_eq!(
+            log(&mut p),
+            ["pool 3 of 48", "buffer 4 on pool 3 4x2 xrgb", "commit surface 4096 buffer 4 damage_buffer 0,0 1x1"]
+        );
+        assert_eq!(shown(&mut p, 1), f, "a new slot gets the whole frame");
+        // Buffer 2 released: reused, with what it lacked and the change.
+        release(&mut p, 2);
+        f[28..32].copy_from_slice(&[9, 9, 9, 9]);
+        assert_eq!(present(&mut p, surface(4, 2, false), &f, 4, 2, [3, 1, 4, 2]), Presented::Shown);
+        assert_eq!(log(&mut p), ["commit surface 4096 buffer 2 damage_buffer 3,1 1x1"]);
+        assert_eq!(shown(&mut p, 0), f);
+        // A third slot, then every slot busy: the present waits.
+        assert_eq!(present(&mut p, surface(4, 2, false), &f, 4, 2, full), Presented::Shown);
+        assert_eq!(log(&mut p).len(), 3, "pool, buffer, commit");
+        assert_eq!(present(&mut p, surface(4, 2, false), &f, 4, 2, full), Presented::Deferred);
+        assert!(log(&mut p).is_empty(), "nothing sent for a deferred present");
+        // An empty change sends nothing.
+        release(&mut p, 4);
+        assert_eq!(present(&mut p, surface(4, 2, false), &f, 4, 2, [1, 1, 1, 1]), Presented::Skipped);
+        assert!(log(&mut p).is_empty());
+    }
+
+    #[test]
+    fn nothing_is_committed_while_vulkan_holds_the_window() {
+        let mut p = Presenter::<Fake>::default();
+        let f = frame(4, 2, 2);
+        present(&mut p, surface(4, 2, false), &f, 4, 2, [0, 0, 4, 2]);
+        present(&mut p, surface(4, 2, false), &f, 4, 2, [0, 0, 4, 2]);
+        release(&mut p, 2);
+        log(&mut p);
+        // Buffer 2 free, buffer 4 on screen.
+        p.suspend(7);
+        assert_eq!(log(&mut p), ["destroy buffer 2", "destroy pool 1"]);
+        assert_eq!(present(&mut p, surface(4, 2, false), &f, 4, 2, [0, 0, 4, 2]), Presented::Skipped);
+        assert!(log(&mut p).is_empty(), "no commit while held");
+        // Back to GDI with buffer 4 never released (explicit sync): it goes,
+        // and the next commit is whole even for a small change.
+        p.resume(7);
+        assert_eq!(log(&mut p), ["destroy buffer 4", "destroy pool 3"]);
+        assert_eq!(present(&mut p, surface(4, 2, false), &f, 4, 2, [0, 0, 1, 1]), Presented::Shown);
+        let l = log(&mut p);
+        assert_eq!(l.last().unwrap(), "commit surface 4096 buffer 6 damage_buffer 0,0 4x2");
+        // A retired slot released while held goes at its release.
+        p.suspend(7);
+        assert!(log(&mut p).is_empty(), "the busy slot waits");
+        release(&mut p, 6);
+        assert_eq!(log(&mut p), ["destroy buffer 6", "destroy pool 5"]);
+    }
+
+    #[test]
+    fn full_damage_after_a_reset_a_resize_and_on_old_surfaces() {
+        let mut p = Presenter::<Fake>::default();
+        let f = frame(4, 2, 3);
+        present(&mut p, surface(4, 2, false), &f, 4, 2, [0, 0, 4, 2]);
+        release(&mut p, 2);
+        log(&mut p);
+        p.reset(7);
+        present(&mut p, surface(4, 2, false), &f, 4, 2, [0, 0, 1, 1]);
+        assert_eq!(log(&mut p), ["commit surface 4096 buffer 2 damage_buffer 0,0 4x2"]);
+        release(&mut p, 2);
+        // Smaller: a new buffer on the same pool, whole damage.
+        present(&mut p, surface(3, 2, false), &f, 4, 2, [0, 0, 1, 1]);
+        assert_eq!(
+            log(&mut p),
+            ["buffer 3 on pool 1 3x2 xrgb", "destroy buffer 2", "commit surface 4096 buffer 3 damage_buffer 0,0 3x2"]
+        );
+        release(&mut p, 3);
+        // Larger than the pool: the slot goes, a new one is made.
+        present(&mut p, surface(8, 8, false), &f, 4, 2, [0, 0, 1, 1]);
+        assert_eq!(
+            log(&mut p),
+            [
+                "destroy buffer 3",
+                "destroy pool 1",
+                "pool 4 of 384",
+                "buffer 5 on pool 4 8x8 xrgb",
+                "commit surface 4096 buffer 5 damage_buffer 0,0 8x8"
+            ]
+        );
+        // A version 3 surface has no damage_buffer.
+        let mut p = Presenter::<Fake>::default();
+        let s = surface(4, 2, false);
+        let fr =
+            Frame { source: Source { pixels: &f, width: 4, height: 2 }, dirty: [0, 0, 1, 1], fit: false, alpha: false };
+        // SAFETY: the fake wire never reaches the pointer.
+        unsafe { p.present(7, || Ok(Fake::new(3)), s, fr) }.unwrap();
+        assert_eq!(log(&mut p).last().unwrap(), "commit surface 4096 buffer 2 damage everything");
+    }
+
+    #[test]
+    fn transparent_windows_get_argb_and_opaque_frames_get_opaque_alpha() {
+        let mut p = Presenter::<Fake>::default();
+        let f: Vec<u8> = [0x10u8, 0x20, 0x30, 0x40].repeat(8);
+        present(&mut p, surface(4, 2, true), &f, 4, 2, [0, 0, 4, 2]);
+        assert_eq!(log(&mut p)[2], "buffer 2 on pool 1 4x2 argb");
+        assert_eq!(shown(&mut p, 0), [0x10u8, 0x20, 0x30, 0xFF].repeat(8));
+        // A frame with alpha (a layered window's) goes as it is.
+        let fr =
+            Frame { source: Source { pixels: &f, width: 4, height: 2 }, dirty: [0, 0, 4, 2], fit: false, alpha: true };
+        // SAFETY: the fake wire never reaches the pointer.
+        unsafe { p.present(7, || unreachable!("open"), surface(4, 2, true), fr) }.unwrap();
+        assert_eq!(shown(&mut p, 1), f);
+        // The window's format changing (it never does in SDL) starts over.
+        release(&mut p, 2);
+        release(&mut p, 4);
+        log(&mut p);
+        present(&mut p, surface(4, 2, false), &f, 4, 2, [0, 0, 4, 2]);
+        let l = log(&mut p);
+        assert_eq!(
+            l[..5],
+            ["destroy buffer 2", "destroy pool 1", "destroy buffer 4", "destroy pool 3", "wrap surface 4096"]
+        );
+        assert_eq!(l[6], "buffer 6 on pool 5 4x2 xrgb");
+    }
+
+    #[test]
+    fn forget_and_teardown_destroy_buffers_before_pools_and_report_failures() {
+        let mut p = Presenter::<Fake>::default();
+        let f = frame(4, 2, 4);
+        present(&mut p, surface(4, 2, false), &f, 4, 2, [0, 0, 4, 2]);
+        present(&mut p, surface(4, 2, false), &f, 4, 2, [0, 0, 4, 2]);
+        log(&mut p);
+        // A size wl_shm cannot hold: reported once, then counted.
+        let big = surface(40_000, 40_000, false);
+        let fr =
+            Frame { source: Source { pixels: &f, width: 4, height: 2 }, dirty: [0, 0, 4, 2], fit: false, alpha: false };
+        // SAFETY: the fake wire never reaches the pointer.
+        let first = unsafe { p.present(7, || unreachable!("open"), big, fr) };
+        assert!(first.unwrap_err().contains("40000x40000"));
+        for _ in 0..3 {
+            // SAFETY: as above.
+            assert_eq!(unsafe { p.present(7, || unreachable!("open"), big, fr) }, Ok(Presented::Skipped));
+        }
+        assert_eq!(p.forget(7).as_deref(), Some("wl_shm presenter: 3 later presents failed too"));
+        assert_eq!(log(&mut p), ["destroy buffer 2", "destroy pool 1", "destroy buffer 4", "destroy pool 3"]);
+        assert_eq!(p.forget(7), None, "counted once");
+        // Teardown: the windows go, then wl_shm.
+        present(&mut p, surface(4, 2, false), &f, 4, 2, [0, 0, 4, 2]);
+        log(&mut p);
+        assert!(p.teardown().is_empty());
+        assert!(p.wire.is_none() && p.windows.is_empty());
+    }
+
+    #[test]
+    fn a_wire_that_cannot_open_or_breaks_fails_visibly_once_per_window() {
+        let mut p = Presenter::<Fake>::default();
+        let f = frame(4, 2, 5);
+        let fr =
+            Frame { source: Source { pixels: &f, width: 4, height: 2 }, dirty: [0, 0, 4, 2], fit: false, alpha: false };
+        let s = surface(4, 2, false);
+        // SAFETY: the fake wire never reaches the pointer.
+        let r = unsafe { p.present(7, || Err("no wl_shm".into()), s, fr) };
+        assert_eq!(r, Err("no wl_shm".into()));
+        // SAFETY: as above; opened only once.
+        assert_eq!(unsafe { p.present(7, || unreachable!("open"), s, fr) }, Ok(Presented::Skipped));
+        // SAFETY: as above.
+        assert_eq!(unsafe { p.present(8, || unreachable!("open"), s, fr) }, Err("no wl_shm".into()));
+        assert_eq!(p.teardown(), [(7, "wl_shm presenter: 1 later presents failed too".to_string())]);
+        // After a teardown the next present opens again; a broken
+        // connection is reported by the dispatch and each window once.
+        present(&mut p, s, &f, 4, 2, [0, 0, 4, 2]);
+        p.wire.as_mut().unwrap().fail = Some("protocol error".into());
+        assert_eq!(p.dispatch(), Err("protocol error".into()));
+        // SAFETY: as above.
+        assert_eq!(unsafe { p.present(7, || unreachable!("open"), s, fr) }, Err("protocol error".into()));
+        assert_eq!(p.dispatch(), Ok(()), "reported once");
+    }
+
+    #[test]
+    fn hiding_keeps_one_free_slot() {
+        let mut p = Presenter::<Fake>::default();
+        let f = frame(4, 2, 6);
+        for _ in 0..3 {
+            present(&mut p, surface(4, 2, false), &f, 4, 2, [0, 0, 4, 2]);
+        }
+        release(&mut p, 2);
+        release(&mut p, 4);
+        log(&mut p);
+        p.hide(7);
+        // Both free slots lack the last (whole) present: the first stays.
+        assert_eq!(log(&mut p), ["destroy buffer 4", "destroy pool 3"]);
+        assert_eq!(p.windows[&7].slots.len(), 2, "the free one and the one on screen");
+    }
+}

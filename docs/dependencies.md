@@ -235,6 +235,28 @@ Its closure adds 3 crates.io packages to `Cargo.lock`; `byteorder` 1.5.1
 | `crc` | 3.4.0 | `5eb8a2a1cd12ab0d987a5d5e825195d372001a4094a0376319d5a0ad71c1ba0d` | MIT OR Apache-2.0 | 0 | lzma-rs (the xz CRC32 and CRC64 checks) |
 | `crc-catalog` | 2.5.0 | `217698eaf96b4a3f0bc4f3662aaa55bdf913cd54d7204591faa790070c6d0853` | MIT OR Apache-2.0 | 0 | crc |
 
+## 1l. Wayland for the wl_shm presenter (D1028, D1029)
+
+| Crate | Version | Source and identity | Licence | Consumer | Notes |
+|---|---|---|---|---|---|
+| `wayland-client` | 0.31.15 (`=0.31.15`, `default-features = false`, features `system`, `dlopen`) | crates.io; crate SHA-256 `e3c36a0f861ad76d0901f2800b46321410d9f73f2ea88aac0650d86c32688073` | MIT | `crates/sys`, `sdl::shm_present::wayland` only | The presenter's connection on SDL's `wl_display` (`Backend::from_foreign_display`), its own event queue, `wl_shm` pools and buffers, requests on SDL's `wl_surface`. Core protocol only; no `log` (no C shim), no `wayland-protocols`. |
+| `wayland-sys` | 0.31.11 (`=0.31.11`, `default-features = false`, features `client`, `dlopen`) | crates.io; crate SHA-256 `d8eab23fefc9e41f8e841df4a9c707e8a8c4ed26e944ef69297184de2785e3be` | MIT | `crates/sys`, the same module | Named only for `is_lib_available()`, checked before the foreign backend is made. `dlopen`: `libwayland-client.so.0` is loaded at run time, nothing is linked. |
+
+Its closure adds 8 crates.io packages to `Cargo.lock`; `libloading`,
+`once_cell`, `rustix`, `bitflags`, `smallvec`, `log`, `memchr`,
+`proc-macro2` and `quote` were already there.
+
+| Crate | Version | Crate SHA-256 | Licence | `unsafe` occurrences in `src` | Pulled by |
+|---|---|---|---|---|---|
+| `wayland-client` | 0.31.15 | `e3c36a0f861ad76d0901f2800b46321410d9f73f2ea88aac0650d86c32688073` | MIT | 1 | `sys` |
+| `wayland-backend` | 0.3.17 | `38a91b4eaddff87b1cd1074985e3713da4af2c49742d1b356b2c01670a67a078` | MIT | 212 | wayland-client (the libwayland backend) |
+| `wayland-sys` | 0.31.11 | `d8eab23fefc9e41f8e841df4a9c707e8a8c4ed26e944ef69297184de2785e3be` | MIT | 37 | `sys`, wayland-backend |
+| `wayland-scanner` | 0.31.11 | `338e30461b3a2b67d70eb30a6d89f8e0c93a833e07d2ae89085cd070c4a00ac0` | MIT | 3 | wayland-client (proc macro, build time) |
+| `quick-xml` | 0.41.0 | `e660451e55124f798a69a5af3f49ccfbefbd41910eefd25caf2393e1f3473ec1` | MIT | 9 | wayland-scanner (build time) |
+| `dlib` | 0.5.3 | `ab8ecd87370524b461f8557c119c405552c396ed91fc0a8eec68679eab26f94a` | MIT | 15 | wayland-sys (`dlopen`) |
+| `downcast-rs` | 1.2.1 | `75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2` | MIT/Apache-2.0 | 0 | wayland-backend |
+| `scoped-tls` | 1.0.1 | `e1cf6437eb19a8f4a6cc0f7dca544973b0b78843adbfeb3683d1a94a0024a294` | MIT/Apache-2.0 | 2 | wayland-backend (`client_system`) |
+
 ## 1e. CI-only test inputs (D477, D511)
 
 Downloaded only inside a GitHub Actions job, never on a development host,

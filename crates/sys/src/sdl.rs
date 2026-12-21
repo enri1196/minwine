@@ -125,6 +125,7 @@ mod tests {
 pub mod audio;
 mod gamepad;
 mod output_order;
+#[allow(dead_code)] // Called by the owner from D1028's slice S4 on.
 mod shm_present;
 mod xwayland;
 pub use gamepad::{JoystickInfo, JoystickState, MAPPINGS, PadEvent, PadInfo, PadPower, PadState, RUMBLE_MS, TestStep};
