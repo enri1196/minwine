@@ -30,6 +30,18 @@ pub extern "C" fn _time64(out: u64) -> i64 {
     seconds
 }
 
+/// `__time32_t _time32(__time32_t *destTime)` (Hogwarts Legacy, D1030):
+/// [`_time64`] as `__time32_t`, -1 past 2038 (D892's rule, inferred), into
+/// `destTime` too when it is not NULL.
+#[unsafe(no_mangle)]
+pub extern "C" fn _time32(out: u64) -> i32 {
+    let seconds = time32(_time64(0));
+    if out != 0 {
+        ptr::write_u32(out, seconds as u32);
+    }
+    seconds
+}
+
 /// The latest time the `__time32_t` functions represent, 23:59:59 January
 /// 18, 2038, UTC (Learn "ctime, ...", "mktime, ...", "_mkgmtime, ...",
 /// "_futime, ...": D893).
@@ -1383,4 +1395,23 @@ pub extern "C" fn _ctime64(src: u64) -> u64 {
         return 0;
     }
     asctime(tm)
+}
+
+/// `char *_ctime32(const __time32_t *sourceTime)` (D1030): as [`_ctime64`]
+/// for a `__time32_t`, in the thread's `tm` and `asctime` buffer. A NULL or
+/// negative time is an invalid parameter (NULL, `EINVAL`); past 23:59:59
+/// January 18, 2038 UTC NULL with `EINVAL`, no handler (Learn "ctime, ...",
+/// as `_wctime32`, D893).
+#[unsafe(no_mangle)]
+pub extern "C" fn _ctime32(src: u64) -> u64 {
+    let st = State::App;
+    if src == 0 || read_time(src, true) < 0 {
+        return invalid::fail_in(st, 0);
+    }
+    let Some(tm) = ctime_tm(st, src, true) else {
+        errno::set_in(st, EINVAL);
+        return 0;
+    };
+    write_tm(st.tm(), &tm);
+    asctime_in(st, st.tm())
 }

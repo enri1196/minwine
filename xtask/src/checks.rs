@@ -832,11 +832,73 @@ const GUEST_DLLS: [(&str, u64, &[&str]); 75] = [
     ("mfreadwrite.dll", 0x3ff8_4a00_0000, &["ntdll.dll", "kernelbase.dll", "mfplat.dll"]),
 ];
 
+/// The first four bytes of ntdll's system call stubs, `mov r10, rcx` and
+/// the opcode of `mov eax, imm32`, in Windows' encoding (D1029).
+const STUB_HEAD: [u8; 4] = [0x4C, 0x8B, 0xD1, 0xB8];
+/// The `jmp rel32` opcode at +0x08 of a stub.
+const STUB_JMP: u8 = 0xE9;
+/// A stub's bytes from +0x0D to +0x20 (guest-build's `STUB_TAIL`, D1029): a
+/// 5-byte `nop`, `syscall; ret`, `int 0x2E; ret`, an 8-byte `nop`.
+const STUB_TAIL: [u8; 19] =
+    [0x0F, 0x1F, 0x44, 0x00, 0x00, 0x0F, 0x05, 0xC3, 0xCD, 0x2E, 0xC3, 0x0F, 0x1F, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00];
+
+/// ntdll's system call stubs in the built DLL (D1029): see [`stub_errors`].
+fn syscall_stub_errors(pe: &goblin::pe::PE, bytes: &[u8], def: &defs::DefFile) -> Vec<String> {
+    let rva_of = |name: &str| pe.exports.iter().find(|x| x.name == Some(name)).map(|x| x.rva as u32);
+    let read = |rva: u32| -> Option<&[u8]> {
+        let s = pe.sections.iter().find(|s| {
+            rva >= s.virtual_address
+                && u64::from(rva) + 32 <= u64::from(s.virtual_address) + u64::from(s.size_of_raw_data)
+        })?;
+        let at = (s.pointer_to_raw_data + (rva - s.virtual_address)) as usize;
+        bytes.get(at..at + 32)
+    };
+    let zw: Vec<(String, Option<u32>, Option<u32>)> = def
+        .exports
+        .iter()
+        .filter(|e| e.name.starts_with("Zw") && e.forward.is_none())
+        .map(|e| (e.name.clone(), rva_of(&e.name), e.internal.as_deref().and_then(rva_of)))
+        .collect();
+    stub_errors(&zw, read)
+}
+
+/// The rules of D1029 over ntdll's `Zw*` exports, each given as its name,
+/// its RVA and the RVA of the `Nt*` name it aliases: both names at one
+/// address; in address order, stub `n` 32-byte aligned and 32 bytes after
+/// stub `n - 1`, beginning `mov r10, rcx; mov eax, n` with a `jmp rel32` at
+/// +0x08 and [`STUB_TAIL`] after it.
+fn stub_errors<'a>(zw: &[(String, Option<u32>, Option<u32>)], read: impl Fn(u32) -> Option<&'a [u8]>) -> Vec<String> {
+    let mut errs = Vec::new();
+    let mut order: Vec<(u32, &str)> = Vec::new();
+    for (name, rva, nt) in zw {
+        match (rva, nt) {
+            (Some(r), Some(n)) if r == n => order.push((*r, name)),
+            _ => errs.push(format!("ntdll.dll's {name} and its Nt* name are not one stub (D1029)")),
+        }
+    }
+    order.sort_unstable();
+    for (n, &(rva, name)) in order.iter().enumerate() {
+        let Some(b) = read(rva) else {
+            errs.push(format!("ntdll.dll's {name} is not in a section's data"));
+            continue;
+        };
+        let number = u32::from_le_bytes([b[4], b[5], b[6], b[7]]);
+        let shape = b[..4] == STUB_HEAD && b[8] == STUB_JMP && b[13..] == STUB_TAIL;
+        if rva % 32 != 0 || rva != order[0].0 + 32 * n as u32 || !shape || number != n as u32 {
+            errs.push(format!(
+                "ntdll.dll's {name} is not system call stub {n} (D1029): RVA {rva:#x}, number {number:#x}, bytes {b:02X?}"
+            ));
+        }
+    }
+    errs
+}
+
 /// After `guest-dlls` is built: each DLL imports only from the DLLs
 /// [`GUEST_DLLS`] allows it (ntdll from none), has its preferred base,
 /// and its exports equal its `exports.def` exactly, with each forwarder
 /// of the `.def` a forwarder to the same target in the binary. Also the
 /// split build's rule (D976): no `alloc` feature outside the cng group.
+/// ntdll's system call stubs have D1029's shape ([`stub_errors`]).
 pub fn guest_binaries(root: &Path) -> Result<Vec<String>> {
     let sys32 = root.join("target/guest/system32");
     let mut errs = Vec::new();
@@ -930,6 +992,9 @@ pub fn guest_binaries(root: &Path) -> Result<Vec<String>> {
         }
         for missing in declared.difference(&built) {
             errs.push(format!("{dll} does not export {missing}, but its exports.def lists it"));
+        }
+        if dll == "ntdll.dll" {
+            errs.extend(syscall_stub_errors(&pe, &bytes, def));
         }
     }
     errs.extend(absent_dlls(&sys32, &ours));
@@ -1429,5 +1494,38 @@ mod tests {
             "[dev-dependencies]\nloader.workspace = true\n[build-dependencies]\npe.workspace = true\n",
         );
         assert!(nt_layer_deps(&f.0).is_empty());
+    }
+
+    /// A stub of D1029's shape with number `n`.
+    fn stub(n: u32) -> Vec<u8> {
+        let mut b = STUB_HEAD.to_vec();
+        b.extend(n.to_le_bytes());
+        b.extend([STUB_JMP, 0x12, 0x34, 0x56, 0x78]);
+        b.extend(STUB_TAIL);
+        b
+    }
+
+    #[test]
+    fn syscall_stubs_are_numbered_by_address_and_shaped_as_windows() {
+        let image: Vec<Vec<u8>> = vec![stub(0), stub(1), stub(2)];
+        let read = |rva: u32| image.get(((rva - 0x1000) / 32) as usize).map(Vec::as_slice);
+        let zw = |name: &str, rva: u32| (name.to_string(), Some(rva), Some(rva));
+        // As exports.def lists them: by name, not by address.
+        let good = [zw("ZwA", 0x1040), zw("ZwB", 0x1000), zw("ZwC", 0x1020)];
+        assert!(stub_errors(&good, read).is_empty(), "{:?}", stub_errors(&good, read));
+
+        let split = [zw("ZwA", 0x1000), ("ZwB".to_string(), Some(0x1020), Some(0x5000)), zw("ZwC", 0x1040)];
+        let errs = stub_errors(&split, read);
+        assert_eq!(errs.len(), 2, "{errs:?}");
+        assert!(errs[0].contains("ZwB and its Nt* name"), "{errs:?}");
+        assert!(errs[1].contains("ZwC is not system call stub 1"), "{errs:?}");
+
+        let mut bad: Vec<Vec<u8>> = vec![stub(0), stub(7), stub(2)];
+        bad[2][8] = 0xEB;
+        let read_bad = |rva: u32| bad.get(((rva - 0x1000) / 32) as usize).map(Vec::as_slice);
+        let errs = stub_errors(&good, read_bad);
+        assert_eq!(errs.len(), 2, "{errs:?}");
+        assert!(errs[0].contains("ZwC is not system call stub 1") && errs[0].contains("number 0x7"), "{errs:?}");
+        assert!(errs[1].contains("ZwA is not system call stub 2"), "{errs:?}");
     }
 }

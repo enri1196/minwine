@@ -1,0 +1,16 @@
+# M11, D1029, self-checking (tests/guest-progs/m11_syscall_stub.c): every
+# Zw* export of ntdll, and its Nt* name at the same address, is a 32-byte
+# aligned stub that begins as Windows' x64 system call stubs do
+# (mov r10, rcx; mov eax, imm32) and has `syscall; ret` at +0x12; the
+# immediate is the export's raw-syscall number, its position among the Zw*
+# exports in address order (D953). A raw `syscall` with the number read
+# from the stub, made by the program's own stub and through the `syscall`
+# at +0x12, returns what the export returns (ZwClose, ZwWaitForSingleObject,
+# ZwQueryInformationProcess). The stub shape is Windows' documented layout,
+# not observed in a native run for this case. No golden: Wine's ntdll has
+# neither minwine's numbers nor its stubs.
+exe = m11_syscall_stub.exe
+since = M11
+oracle = no
+timeout-seconds = 60
+profiles = no-display

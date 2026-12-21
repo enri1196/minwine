@@ -17,9 +17,9 @@ crate::abi_struct! {
     /// `SYSTEM_FIRMWARE_TABLE_INFORMATION` (phnt `ntexapi.h`, inferred):
     /// `ProviderSignature`, `Action` (`SystemFirmwareTable_Enumerate` 0,
     /// `SystemFirmwareTable_Get` 1), `TableID`, `TableBufferLength`, then
-    /// `TableBuffer[]` at 16. `TableBufferLength` is the room after the
-    /// head on input and the length of the table (or the length needed) on
-    /// output.
+    /// `TableBuffer[]` at 16. On output `TableBufferLength` is the length of
+    /// the table (or the length needed); on input minwine does not read it,
+    /// the room being the buffer's (D1030).
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SystemFirmwareTableInformation {

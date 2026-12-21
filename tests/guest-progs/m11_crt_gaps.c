@@ -126,6 +126,29 @@ static void test_ctime(void) {
     __time64_t late = 32535215999LL + 3 * 86400;
     errno = 0;
     CHECK(_ctime64(&late) == NULL && errno == EINVAL, "_ctime64 past 3000: NULL, EINVAL");
+
+    /* D1030: the __time32_t forms. */
+    __time32_t t32 = 86400 * 365;
+    r = _ctime32(&t32);
+    CHECK(r != NULL && strcmp(r, expect) == 0, "_ctime32 is asctime(_localtime32()): \"%s\" vs \"%s\"", r ? r : "(null)", expect);
+    CHECK(r == asctime(lt), "_ctime32 shares asctime's buffer");
+    __time32_t neg32 = -1;
+    handled = 0;
+    errno = 0;
+    CHECK(_ctime32(&neg32) == NULL && errno == EINVAL && handled == 1, "_ctime32 negative: NULL, EINVAL, handler");
+    handled = 0;
+    errno = 0;
+    CHECK(_ctime32(NULL) == NULL && errno == EINVAL && handled == 1, "_ctime32 NULL: NULL, EINVAL, handler");
+    __time32_t late32 = 2147483647;
+    errno = 0;
+    CHECK(_ctime32(&late32) == NULL && errno == EINVAL, "_ctime32 past 2038-01-18: NULL, EINVAL");
+    __time32_t out32 = 0;
+    __time64_t before = _time64(NULL);
+    __time32_t now32 = _time32(&out32);
+    __time64_t after = _time64(NULL);
+    CHECK(now32 == out32, "_time32 returns what it stores");
+    CHECK(now32 >= before && now32 <= after, "_time32 is _time64's time");
+    CHECK(_time32(NULL) >= now32, "_time32(NULL)");
 }
 
 static void test_lowio(void) {

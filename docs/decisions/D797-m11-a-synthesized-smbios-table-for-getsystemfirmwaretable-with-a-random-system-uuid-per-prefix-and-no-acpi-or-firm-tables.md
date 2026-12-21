@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-10
 - **Milestone:** M11
-- **Amended by:** D806
+- **Amended by:** D806, D1030
 - **Superseded by:** —
 
 **Decision.** The user decided "option (b)": `GetSystemFirmwareTable` and

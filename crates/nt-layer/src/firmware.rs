@@ -203,9 +203,10 @@ fn answer(b: &mut NtLayer, head: &SystemFirmwareTableInformation) -> Result<Vec<
 }
 
 /// The class's answer: the head written back with `TableBufferLength` the
-/// table's length, and the table after it when it fits in the room the
-/// head offered (and the buffer has), else `STATUS_BUFFER_TOO_SMALL`.
-/// `ReturnLength` is the head and the table.
+/// table's length, and the table after it when it fits in the buffer after
+/// the head, else `STATUS_BUFFER_TOO_SMALL`. The head's own
+/// `TableBufferLength` is not read (D1030): Hogwarts Legacy leaves it, and
+/// `TableID`, uninitialized. `ReturnLength` is the head and the table.
 pub(crate) fn query(
     b: &mut NtLayer,
     head: SystemFirmwareTableInformation,
@@ -214,7 +215,7 @@ pub(crate) fn query(
     return_length: Option<GuestPtr<u32>>,
 ) -> Result<NtReply, NtStatus> {
     let data = answer(b, &head)?;
-    let room = (head.table_buffer_length as usize).min(length as usize - SystemFirmwareTableInformation::SIZE);
+    let room = length as usize - SystemFirmwareTableInformation::SIZE;
     let needed = data.len();
     let out_head = SystemFirmwareTableInformation { table_buffer_length: needed as u32, ..head };
     let mut outputs = vec![Output::new(buffer.addr(), to_bytes(&out_head))];

@@ -10,7 +10,10 @@
 ; is a third: the runtime resumes a guest's raw `syscall` there (D953).
 ; minwine_call_tls_callback is a fourth: the runtime calls a TLS callback
 ; with DLL_THREAD_ATTACH through it, under a handler that ends the callback
-; on an exception it does not handle (D981).
+; on an exception it does not handle (D981). Each `ZwX = NtX` line is also
+; a system call export (D1029): guest-build gives both names one 32-byte
+; stub of Windows' shape, `mov r10, rcx; mov eax, N`, then a jump to the Rust
+; function NtX, numbered in byte order of the Zw* names (D953's numbers).
 LIBRARY ntdll.dll
 EXPORTS
 DbgBreakPoint

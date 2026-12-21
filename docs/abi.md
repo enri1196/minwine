@@ -585,8 +585,9 @@ the table above, and they are not Windows':
   counted from 0 in address (RVA) order. Forwarders are skipped, and two
   names at one address keep a number each. The numbers can change with any
   ntdll build. A program derives them from the ntdll it runs with, as the
-  PlayStation PC SDK's packer does (D953). Windows' per-build numbers and
-  ntdll stub prologues (`mov r10, rcx; mov eax, imm32`) are not provided.
+  PlayStation PC SDK's packer does (D953). Windows' per-build numbers are
+  not provided. Each `Zw*` export's stub loads its own number (`mov eax,
+  imm32`), as Windows' do (D1029, next section).
 - **Arguments** are Windows': R10, RDX, R8, R9, then the caller's stack from
   `[RSP + 0x28]` at the `syscall` (the stub's return address at `[RSP]`).
   At most 16 arguments are passed. The NTSTATUS comes back in RAX at the
@@ -633,6 +634,38 @@ the table above, and they are not Windows':
   `syscall.user_dispatch`, optional). Without it, or with the host variable
   `MINWINE_RAW_SYSCALLS=0` (or `off`), raw `syscall` instructions go to
   Linux as before.
+
+## ntdll's system call stubs (M11, D1029)
+
+Every `Nt*` export of ntdll that has a `Zw*` alias, and the alias, is the
+address of a 32-byte stub, 32-byte aligned, of Windows x64's shape:
+
+| offset | bytes | instruction |
+|---|---|---|
+| +0x00 | `4C 8B D1` | `mov r10, rcx` |
+| +0x03 | `B8 N` | `mov eax, N`: the raw-syscall number (D953) |
+| +0x08 | `E9 rel32` | `jmp` to the Rust function (Windows: `test byte [0x7FFE0308], 1`) |
+| +0x0D | `0F 1F 44 00 00` | `nop`, never run (Windows: the rest of the `test`, `jne +3`) |
+| +0x12 | `0F 05`, `C3` | `syscall; ret`, never run by minwine's own path |
+| +0x15 | `CD 2E`, `C3` | `int 0x2E; ret` |
+| +0x18 | `0F 1F 84 00 00 00 00 00` | `nop` |
+
+- **The path taken** is `mov r10, rcx`, `mov eax, N` and the `jmp`: no
+  `syscall` runs, and RAX and R10 are volatile under Win64, so the Rust
+  function sees an ordinary call. Calls between ntdll's own Rust functions
+  do not go through the stubs.
+- **`N`** is the export's position among the `Zw*` exports in address
+  order, so a raw `syscall` with `N` reaches the same function through
+  D953's dispatcher. Jumping to +0x12 with RAX and R10 set is such a raw
+  `syscall`, and its `ret` returns to the jumper's caller.
+- **Order.** The stubs lie in byte order of their `Zw*` names, 0x20 apart,
+  in the section `.text$zw`. guest-build generates them from the
+  `ZwX = NtX` lines of `guest-dlls/ntdll/exports.def`
+  (`guest_build::syscall_stubs_asm`, labels `minwine_sys_NtX`).
+  `cargo xtask check-guest-binaries` checks the built DLL against this
+  table. Adding a `Zw*` export renumbers those after it.
+- `NtAlertThread`, `NtTestAlert` and `NtGetTickCount`, which have no
+  `Zw*` alias, are Rust functions without a stub.
 
 ## Fixed addresses
 

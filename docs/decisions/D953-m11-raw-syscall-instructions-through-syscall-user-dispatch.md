@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-17
 - **Milestone:** M11
-- **Amended by:** D975, D977, D982, D990, D1011
+- **Amended by:** D975, D977, D982, D990, D1011, D1029
 - **Superseded by:** —
 
 A raw `syscall` instruction in guest code runs the ntdll export its number names. Each guest thread turns on Linux's Syscall User Dispatch (`prctl(PR_SET_SYSCALL_USER_DISPATCH)`, Linux 5.11) with no selector byte and with the host range above the guest range as the allowed region. A `syscall` at an address in the guest range then raises `SIGSYS`. The handler in `crates/sys` sends the thread to ntdll's private export `minwine_raw_syscall`, which calls the `Zw*` export the number names. Number `n` is the `n`-th `Zw*` export of minwine's ntdll in address order, which is how the packer observed below numbers its calls. A number that names no export answers `STATUS_INVALID_SYSTEM_SERVICE` (0xC000001C), and ntdll logs it once through `MinwineLog`.

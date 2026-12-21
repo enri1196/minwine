@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-20
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1029
 - **Superseded by:** —
 
 ntdll exports `DbgBreakPoint` and `DbgUserBreakPoint` as `int3; ret`, `DbgUiRemoteBreakin` (break when `PEB.BeingDebugged`, then `RtlExitUserThread(0)`), `DbgUiIssueRemoteBreakin` (a thread in the process at `DbgUiRemoteBreakin`, one page committed, its handle closed), `RtlpQueryProcessDebugInformationRemote` (ends its thread with `STATUS_NOT_IMPLEMENTED`: minwine has no `RtlQueryProcessDebugInformation`), `NtCreateThread` (a context that starts at `RtlUserThreadStart`, RCX the routine and RDX its parameter, made as `RtlCreateUserThread` makes a thread; `InitialTeb`'s stack and the access mask unused; another start `STATUS_NOT_SUPPORTED`), `NtCreateSectionEx` (`NtCreateSection` without extended parameters, `STATUS_NOT_SUPPORTED` with any), `NtCreateWorkerFactory` (`STATUS_NOT_IMPLEMENTED`), `LdrEnumerateLoadedModules` and `RtlRandomEx`, with `ZwCreateThread`, `ZwCreateSectionEx` and `ZwCreateWorkerFactory` aliases.

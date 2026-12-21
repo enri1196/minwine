@@ -5251,6 +5251,8 @@ advapi32.dll GetUserNameA                             partial  tests=conformance
 # M11 (D796): the CRT functions a target program and target program import that minwine lacked.
 ucrtbase.dll _chmod                                 tested   tests=conformance:m11_crt_gaps   # _wchmod on the widened name: _S_IWRITE clears FILE_ATTRIBUTE_READONLY, else set; NULL EINVAL with the handler (Learn) (D796)
 ucrtbase.dll _ctime64                               tested   tests=conformance:m11_crt_gaps   # asctime(_localtime64(t)) in the thread's asctime buffer, _localtime64's errors (Learn) (D796)
+ucrtbase.dll _ctime32                               tested   tests=conformance:m11_crt_gaps   # asctime(_localtime32(t)) in the thread's buffers; past 2038 NULL, EINVAL (Learn) (D1030)
+ucrtbase.dll _time32                                tested   tests=conformance:m11_crt_gaps   # _time64 as __time32_t, -1 past 2038 (inferred, D892) (D1030)
 ucrtbase.dll _filelengthi64                         tested   tests=conformance:m11_crt_gaps   # the end offset, the position restored; a bad descriptor EBADF with the handler (Learn) (D796)
 ucrtbase.dll _telli64                               tested   tests=conformance:m11_crt_gaps   # _lseeki64(fd, 0, SEEK_CUR) (Learn) (D796)
 ucrtbase.dll freopen                                partial  tests=conformance:m11_crt_gaps   # freopen_s's reopen, the FILE or NULL; an empty name EINVAL with the handler (Learn); a NULL path EBADF without it, as freopen_s (D796)

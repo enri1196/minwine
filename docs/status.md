@@ -1496,8 +1496,19 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   system catalog folder `System32\CatRoot\{F750E6C3-...}`. The SDK's
   `CreateAntiTamperCatcache` returns 0, and both SDK MSIs install.
   Self-checking case `m11_raw_syscall`. `MINWINE_RAW_SYSCALLS=0` turns
-  dispatch off. Windows' own service numbers and stub-prologue parsing are
-  not provided.
+  dispatch off. Windows' own service numbers are not provided.
+- ntdll's system call exports have Windows' stub shape (M11, D1029): each
+  `Nt*` export with a `Zw*` alias is a 32-byte stub, `mov r10, rcx;
+  mov eax, N`, where `N` is its raw-syscall number (D953), then a jump to
+  the Rust function, with `syscall; ret` at +0x12 as on Windows. Programs
+  that read the number from the stub (Hogwarts Legacy's Denuvo) get one
+  that a raw `syscall` answers. No `syscall` runs on the normal path.
+  Self-checking case `m11_syscall_stub`.
+- `NtQuerySystemInformation(SystemFirmwareTableInformation)` takes the
+  room for the table from the buffer length, not from the caller's
+  `TableBufferLength`, which Hogwarts Legacy leaves uninitialized
+  (M11, D1030). ucrtbase has `_time32` and `_ctime32`. With D1029, Hogwarts
+  Legacy reaches its first-launch menu.
 - Keyed events (M11, D978): `NtCreateKeyedEvent`, `NtOpenKeyedEvent`,
   `NtWaitForKeyedEvent` and `NtReleaseKeyedEvent`, with the check order,
   statuses and pairing of native run 50316184658 (Windows 26100). A NULL

@@ -684,6 +684,7 @@ _lock_locales
 ___lc_locale_name_func
 _unlock_locales
 _time64
+_time32
 ___lc_codepage_func
 ___mb_cur_max_func
 mbtowc
@@ -992,6 +993,7 @@ _o__wfopen_s
 ; minwine lacked.
 _chmod
 _ctime64
+_ctime32
 _filelengthi64
 freopen
 _mbschr

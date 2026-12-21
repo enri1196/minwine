@@ -801,11 +801,15 @@ fn firmware_table_lists_and_refusals() {
     assert_eq!(t.call(q(32, OUT)), NtStatus::SUCCESS);
     let id = t.m.read_pod(GuestPtr::<Head>::new(BUF).add(1).cast::<u32>()).unwrap();
     assert_eq!((room(&t.m), id, t.m.read_u32(OUT).unwrap()), (4, 0, 20), "the one id after the head");
-    head(&t.m, b"RSMB", 0, 0, 3);
-    assert_eq!(t.call(q(32, 0)), NtStatus::BUFFER_TOO_SMALL);
-    assert_eq!(room(&t.m), 4, "the length needed");
     head(&t.m, b"RSMB", 0, 0, 16);
-    assert_eq!(t.call(q(19, 0)), NtStatus::BUFFER_TOO_SMALL, "the room is the buffer's too");
+    assert_eq!(t.call(q(19, 0)), NtStatus::BUFFER_TOO_SMALL, "the room is the buffer's");
+    assert_eq!(room(&t.m), 4, "the length needed");
+    // D1030: the head's TableBufferLength is not read, whatever it holds.
+    head(&t.m, b"RSMB", 0, 0, 3);
+    assert_eq!(t.call(q(32, 0)), NtStatus::SUCCESS, "a small TableBufferLength, room in the buffer");
+    head(&t.m, b"RSMB", 0, 0, u32::MAX);
+    assert_eq!(t.call(q(19, 0)), NtStatus::BUFFER_TOO_SMALL, "a huge TableBufferLength, no room");
+    assert_eq!(room(&t.m), 4);
     head(&t.m, b"ACPI", 0, 0, 16);
     assert_eq!(t.call(q(32, 0)), NtStatus::SUCCESS);
     assert_eq!(room(&t.m), 0, "no tables");
@@ -821,6 +825,51 @@ fn firmware_table_lists_and_refusals() {
     assert_eq!(t.call(q(32, 0)), NtStatus::INVALID_PARAMETER);
     assert_eq!(t.call(q(15, 0)), NtStatus::INFO_LENGTH_MISMATCH);
     assert_eq!(t.call(RawCall::new(Sysno::NtQuerySystemInformation, &[76, 0, 32, 0])), NtStatus::ACCESS_VIOLATION);
+}
+
+/// D1030: the `'RSMB'` table by Hogwarts Legacy's pattern (run r51): the
+/// head's `TableID` and `TableBufferLength` uninitialized, a 20-byte query
+/// for the size, then the head and the table's size. The table comes back
+/// whatever those two fields held.
+#[test]
+fn firmware_table_get_ignores_the_heads_length_and_id() {
+    use nt_types::abi::SystemFirmwareTableInformation as Head;
+    let mut t = T::new("firmware-get");
+    let q = |at, len, rl| RawCall::new(Sysno::NtQuerySystemInformation, &[76, at, len, rl]);
+    let head = |m: &VecMemory, at, id, garbage| {
+        let h = Head {
+            provider_signature: u32::from_be_bytes(*b"RSMB"),
+            action: 1,
+            table_id: id,
+            table_buffer_length: garbage,
+        };
+        m.write(at, &guest_mem::to_bytes(&h)).unwrap();
+    };
+    let read = |m: &VecMemory, at| m.read_pod(GuestPtr::<Head>::new(at)).unwrap();
+    head(&t.m, BUF, 0x5A5A_5A5A, 0);
+    assert_eq!(t.call(q(BUF, 20, OUT)), NtStatus::BUFFER_TOO_SMALL);
+    let needed = read(&t.m, BUF).table_buffer_length;
+    assert!(needed > 4);
+    assert_eq!(t.m.read_u32(OUT).unwrap(), needed + 16, "ReturnLength: the head and the table");
+    let full = u64::from(needed) + 16;
+    for (id, garbage) in [(0, 0), (0xFFFF_FFBA, 1), (16, 0x7CDE_2033), (0, needed - 1), (7, u32::MAX)] {
+        head(&t.m, BUF, id, garbage);
+        assert_eq!(t.call(q(BUF, full, OUT)), NtStatus::SUCCESS, "id {id:#x}, TableBufferLength {garbage:#x}");
+        let h = read(&t.m, BUF);
+        assert_eq!((h.table_id, h.table_buffer_length), (id, needed), "the id kept, the length the table's");
+    }
+    // One byte short of the table: too small, whatever the head offers.
+    head(&t.m, BUF, 0, u32::MAX);
+    assert_eq!(t.call(q(BUF, full - 1, 0)), NtStatus::BUFFER_TOO_SMALL);
+    assert_eq!(read(&t.m, BUF).table_buffer_length, needed);
+    // The buffer past the end of its mapping: the head is readable, the
+    // table cannot be written.
+    let edge = BUF + 0x1_0000 - 32;
+    head(&t.m, edge, 0, 0);
+    assert_eq!(t.call(q(edge, full, 0)), NtStatus::ACCESS_VIOLATION);
+    // A huge length is the room the buffer claims; the head is short of it.
+    head(&t.m, edge, 0, 0);
+    assert_eq!(t.call(q(edge, u64::from(u32::MAX), 0)), NtStatus::ACCESS_VIOLATION);
 }
 
 // ------------------------------------------------------------ terminate

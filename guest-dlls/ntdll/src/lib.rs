@@ -73,6 +73,12 @@ pub mod xstate;
 
 #[cfg(windows)]
 core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/forwarders.s")));
+// The system call exports (D1029): `NtX` and `ZwX` are a 32-byte stub of
+// Windows' shape, `mov r10, rcx; mov eax, N`, that jumps to the Rust
+// function `NtX`; `N` is the export's raw-syscall number (D953). Generated
+// by guest-build from exports.def.
+#[cfg(windows)]
+core::arch::global_asm!(include_str!(concat!(env!("OUT_DIR"), "/syscall_stubs.s")));
 
 guest_common::dll_entry!(dll_main);
 
