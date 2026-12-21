@@ -173,6 +173,30 @@ pub struct Case {
     /// The recording, expected tones and injected tones of an
     /// `audio-loopback` case (D476).
     pub audio: AudioCase,
+    /// Grabs of the owned compositor's output while the program runs
+    /// (`capture`, D1028), in time order; `nested-wayland` only.
+    pub captures: Vec<Capture>,
+}
+
+/// One `capture = <ms> <name>` line: `m9-check --profile nested-wayland`
+/// grabs the nested compositor's output `at_ms` after the program starts
+/// into `captures/<name>.ppm` and compares it with `--reference` (D1028).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Capture {
+    pub at_ms: u32,
+    pub name: String,
+}
+
+/// A `capture` value: whole milliseconds after the start and a name of
+/// letters, digits, `-` and `_`.
+pub fn parse_capture(v: &str) -> Result<Capture> {
+    let f: Vec<&str> = v.split_whitespace().collect();
+    let [ms, name] = f.as_slice() else { return Err("capture takes <ms> <name>".into()) };
+    let at_ms: u32 = ms.parse().map_err(|_| format!("capture: {ms:?} is not whole ms"))?;
+    if !is_check_id(name) {
+        return Err(format!("capture: bad name {name:?} (letters, digits, - and _)"));
+    }
+    Ok(Capture { at_ms, name: name.to_string() })
 }
 
 impl Case {
@@ -474,6 +498,7 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
         let mut audio = AudioCase::default();
         let mut xfail: Vec<String> = Vec::new();
         let mut second_launch: Option<Vec<String>> = None;
+        let mut captures: Vec<Capture> = Vec::new();
         for (n, l) in data_lines(&text) {
             let at = |msg: String| format!("{name}/case.txt:{n}: {msg}");
             let (k, v) = l.split_once('=').ok_or_else(|| at("expected key = value".into()))?;
@@ -581,6 +606,16 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
                 "audio-inject" => audio.inject.push(parse_tone(v, true).map_err(at)?),
                 "audio-hotplug" => audio.hotplug.push(parse_hotplug(v).map_err(at)?),
                 "audio-default" => audio.default.push(parse_default(v).map_err(at)?),
+                "capture" => {
+                    let c = parse_capture(v).map_err(at)?;
+                    if captures.iter().any(|x| x.name == c.name) {
+                        return Err(at(format!("capture: {} is named twice", c.name)));
+                    }
+                    if captures.last().is_some_and(|x| x.at_ms > c.at_ms) {
+                        return Err(at("capture lines go in time order".into()));
+                    }
+                    captures.push(c);
+                }
                 other => return Err(at(format!("unknown key {other:?}"))),
             }
         }
@@ -619,6 +654,12 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
                 ));
             }
         }
+        if !captures.is_empty() && !host.profiles.contains(&Profile::NestedWayland) {
+            return Err(format!("{name}/case.txt: capture needs the nested-wayland profile (D1028)"));
+        }
+        if captures.last().is_some_and(|c| u128::from(c.at_ms) >= timeout.as_millis()) {
+            return Err(format!("{name}/case.txt: a capture is past timeout-seconds"));
+        }
         if second_launch.is_some() && use_oracle {
             return Err(format!("{name}/case.txt: second-launch needs oracle = no (D537)"));
         }
@@ -653,6 +694,7 @@ pub fn load_cases(root: &Path, only: &[String]) -> Result<Vec<Case>> {
             second_launch,
             stderr_lacks,
             audio,
+            captures,
         });
     }
     check_names(&cases, only)?;
@@ -1270,5 +1312,26 @@ mod tests {
         let window = cases.iter().find(|c| c.name == "m9_window").unwrap();
         assert_eq!(window.host.release, vec![Profile::NestedWayland, Profile::NativeWindows]);
         assert_eq!(window.host.windows_evidence.as_deref(), Some("docs/m9-evidence/task04-windows"));
+    }
+
+    #[test]
+    fn captures_need_the_nested_profile_and_go_in_time_order() {
+        let head = "exe = a.exe\nsince = M11\noracle = no\nprofiles = nested-wayland\n";
+        let cases = load("cap_ok", &format!("{head}capture = 500 first\ncapture = 900 second-one\n")).unwrap();
+        assert_eq!(
+            cases[0].captures,
+            [Capture { at_ms: 500, name: "first".into() }, Capture { at_ms: 900, name: "second-one".into() }]
+        );
+        for (name, text, why) in [
+            ("cap_order", format!("{head}capture = 900 a\ncapture = 500 b\n"), "time order"),
+            ("cap_twice", format!("{head}capture = 1 a\ncapture = 2 a\n"), "named twice"),
+            ("cap_name", format!("{head}capture = 1 a/b\n"), "bad name"),
+            ("cap_ms", format!("{head}capture = soon a\n"), "whole ms"),
+            ("cap_late", format!("{head}timeout-seconds = 1\ncapture = 1000 a\n"), "past timeout"),
+            ("cap_profile", "exe = a.exe\nsince = M11\noracle = no\ncapture = 1 a\n".into(), "nested-wayland"),
+        ] {
+            let e = load(name, &text).err().unwrap_or_default();
+            assert!(e.contains(why), "{name}: {e}");
+        }
     }
 }

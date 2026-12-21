@@ -1,0 +1,25 @@
+# R3 of the first version of m11_gdi_vulkan_handover (vkDestroySurfaceKHR before vkDestroySwapchainKHR, invalid use),
+# before D1028, nested cosmic-comp, RADV: the end of its WAYLAND_DEBUG=client stream (timestamps removed). The process
+# ended with SIGABRT from libwayland; the program printed nothing.
+{Default Queue}  -> wl_surface#44.damage_buffer(0, 0, 2147483647, 2147483647)
+{Default Queue}  -> wl_surface#44.frame(new id wl_callback#48)
+{mesa vk display queue} wl_buffer#45.release()
+{Display Queue} wl_display#1.delete_id(63)
+{mesa vk display queue} wl_callback#63.done(15376341)
+{mesa vk display queue}  -> wl_surface#44.attach(wl_buffer#41, 0, 0)
+{mesa vk display queue}  -> wl_surface#44.damage_buffer(0, 0, 2147483647, 2147483647)
+{mesa vk display queue}  -> wl_surface#44.frame(new id wl_callback#63)
+{mesa vk display queue}  -> wl_surface#44.commit()
+{mesa vk display queue}  -> zwp_linux_dmabuf_feedback_v1#42.destroy()
+{mesa vk display queue}  -> wl_fixes#43.destroy()
+{mesa vk display queue}  -> zwp_linux_dmabuf_v1#40.destroy()
+{mesa vk display queue}  -> wp_presentation#39.destroy()
+warning: queue "mesa vk display queue" <address> destroyed while proxies still attached:
+  wl_callback#63 still attached
+  wl_buffer#59 still attached
+  wl_buffer#51 still attached
+  wl_buffer#41 still attached
+  wl_buffer#50 still attached
+  wl_buffer#45 still attached
+{Default Queue}  -> wl_display#1.sync(new id wl_callback#58)
+Tried to add event to destroyed queue

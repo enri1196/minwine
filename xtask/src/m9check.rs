@@ -14,8 +14,11 @@
 //! - `nested-wayland` runs cases only under a nested compositor this command
 //!   starts in a directory it owns (cosmic-comp, D238). Its nested operation
 //!   is not verified on the development host, so it starts only with
-//!   `--start-compositor`; otherwise the profile is absent. No input is sent
-//!   and nothing is captured from any display.
+//!   `--start-compositor`; otherwise the profile is absent. No input is sent.
+//!   A case's `capture` lines grab that compositor's output with `grim`
+//!   while the program runs, and `--reference <dir>` (an earlier run's
+//!   `cases` folder) compares each grab with the same one of that run
+//!   (D1028). Nothing is captured from any other display.
 //! - `physical-desktop` runs only with `--allow-physical-desktop`, in the
 //!   session the command was started from; it never injects input.
 //! - `audio-loopback` starts its own PipeWire and WirePlumber, never the
@@ -385,6 +388,9 @@ pub struct Options {
     pub sink_port: Option<String>,
     pub source_port: Option<String>,
     pub evidence: Option<String>,
+    /// `nested-wayland`: an earlier run's `cases` folder whose captures this
+    /// run's must equal (D1028).
+    pub reference: Option<String>,
     pub only: Vec<String>,
 }
 
@@ -406,6 +412,7 @@ pub fn parse_options(args: &[String]) -> Result<Options> {
             "--sink-port" => o.sink_port = Some(it.next().ok_or("--sink-port needs a port name")?.clone()),
             "--source-port" => o.source_port = Some(it.next().ok_or("--source-port needs a port name")?.clone()),
             "--evidence" => o.evidence = Some(it.next().ok_or("--evidence needs a directory")?.clone()),
+            "--reference" => o.reference = Some(it.next().ok_or("--reference needs a directory")?.clone()),
             s if s.starts_with('-') => return Err(format!("m9-check: unknown option {s}")),
             name => o.only.push(name.to_string()),
         }
@@ -415,6 +422,9 @@ pub fn parse_options(args: &[String]) -> Result<Options> {
     }
     if o.evidence.is_some() && (o.profile != Some(Profile::NativeWindows) || o.only.len() != 1) {
         return Err("m9-check: --evidence applies to --profile native-windows with exactly one case".into());
+    }
+    if o.reference.is_some() && o.profile != Some(Profile::NestedWayland) {
+        return Err("m9-check: --reference applies to --profile nested-wayland (D1028)".into());
     }
     let physical = o.allow_physical_audio
         || o.rehearse
@@ -540,6 +550,9 @@ pub struct Compositor {
     pub runtime: PathBuf,
     /// Its `WAYLAND_DISPLAY` name inside `runtime`.
     pub display: String,
+    /// `runtime` is a short directory of the temporary one, removed with
+    /// the compositor.
+    temporary: bool,
 }
 
 impl Drop for Compositor {
@@ -554,8 +567,14 @@ impl Drop for Compositor {
         while !conformance::group_members(self.pgid).is_empty() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(10));
         }
+        if self.temporary {
+            let _ = std::fs::remove_dir_all(&self.runtime);
+        }
     }
 }
+
+/// The longest Unix socket path (`sun_path` less its NUL).
+const SOCKET_PATH_MAX: usize = 107;
 
 /// A Wayland socket in `dir`: `wayland-*` without the `.lock` suffix.
 fn wayland_socket(dir: &Path) -> Option<String> {
@@ -582,7 +601,15 @@ pub fn start_compositor(
     dir: &Path,
     limit: Duration,
 ) -> std::result::Result<Compositor, String> {
-    let runtime = dir.join("runtime");
+    // A checkout at a long path (a git worktree) would make the socket's
+    // path too long: the runtime directory is then a short one under the
+    // temporary directory, as bench's sway has (D827).
+    let mut runtime = dir.join("runtime");
+    let temporary = runtime.as_os_str().len() + "/wayland-99".len() > SOCKET_PATH_MAX;
+    if temporary {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        runtime = std::env::temp_dir().join(format!("minwine-m9-{}", std::process::id()));
+    }
     let _ = std::fs::remove_dir_all(&runtime);
     std::fs::create_dir_all(&runtime).map_err(|e| format!("{}: {e}", runtime.display()))?;
     std::fs::set_permissions(&runtime, std::fs::Permissions::from_mode(0o700))
@@ -607,7 +634,7 @@ pub fn start_compositor(
         .process_group(0);
     let child = cmd.spawn().map_err(|e| format!("{}: {e}", program.display()))?;
     let pgid = child.id();
-    let mut comp = Compositor { child, pgid, runtime: runtime.clone(), display: String::new() };
+    let mut comp = Compositor { child, pgid, runtime: runtime.clone(), display: String::new(), temporary };
     let start = Instant::now();
     loop {
         if let Some(status) = comp.child.try_wait().map_err(|e| e.to_string())? {
@@ -1140,6 +1167,104 @@ fn local_case(root: &Path, minwine: &Path, case: &Case, exec: &Exec, release: bo
         ("leftover_processes".into(), Json::Num(run.left.len() as i64)),
     ];
     o
+}
+
+/// The capture thread: each grab's name and its file or why there is none.
+type Grabs = std::thread::JoinHandle<Vec<(String, Result<PathBuf>)>>;
+
+/// A case's `capture` grabs (D1028), on a thread of their own: each at its
+/// time after now (the program's start, within the runner's few ms) with
+/// `grim -t ppm` against the owned compositor, into `captures/<name>.ppm`
+/// of the case's output folder. Each result is the file or why there is
+/// none. `None` when the case has no `capture` line.
+fn start_captures(case: &Case, exec: &Exec) -> Option<Grabs> {
+    if case.captures.is_empty() {
+        return None;
+    }
+    let captures = case.captures.clone();
+    let dir = exec.outs.join("captures");
+    let (env_remove, env_set) = (exec.env_remove.clone(), exec.env_set.clone());
+    let start = Instant::now();
+    Some(std::thread::spawn(move || {
+        let _ = std::fs::remove_dir_all(&dir);
+        let made = std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()));
+        let mut out = Vec::new();
+        for c in captures {
+            let at = start + Duration::from_millis(u64::from(c.at_ms));
+            std::thread::sleep(at.saturating_duration_since(Instant::now()));
+            let file = dir.join(format!("{}.ppm", c.name));
+            let r = made.clone().and_then(|()| {
+                let mut cmd = Command::new("grim");
+                cmd.args(["-t", "ppm"]).arg(&file).stdin(Stdio::null()).stdout(Stdio::null());
+                for k in &env_remove {
+                    cmd.env_remove(k);
+                }
+                cmd.envs(env_set.iter().map(|(k, v)| (k, v)));
+                let o = cmd.output().map_err(|e| format!("grim: {e}"))?;
+                if !o.status.success() {
+                    return Err(format!("grim: {} {}", o.status, String::from_utf8_lossy(&o.stderr).trim()));
+                }
+                Ok(file.clone())
+            });
+            out.push((c.name, r));
+        }
+        out
+    }))
+}
+
+/// Add the captures' results to `o` (D1028): a grab that failed fails the
+/// case; with a reference, a grab that differs from the reference's
+/// `captures/<name>.ppm` fails it with the mean difference and the number
+/// of pixels that differ. A reference without that grab is a detail only.
+fn judge_captures(o: &mut Outcome, grabs: Grabs, reference: Option<&Path>) {
+    use crate::target_run::Ppm;
+    let read = |p: &Path| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display())).and_then(|b| Ppm::parse(&b));
+    let results = grabs.join().unwrap_or_else(|_| vec![("captures".into(), Err("the capture thread panicked".into()))]);
+    let mut failed = false;
+    for (name, r) in results {
+        let file = match r {
+            Ok(f) => f,
+            Err(e) => {
+                o.details.push(format!("capture {name}: {e}"));
+                failed = true;
+                continue;
+            }
+        };
+        let Some(dir) = reference else { continue };
+        let want = dir.join("captures").join(format!("{name}.ppm"));
+        if !want.is_file() {
+            o.details.push(format!("capture {name}: no reference at {}", want.display()));
+            continue;
+        }
+        match (read(&file), read(&want)) {
+            (Ok(got), Ok(want)) => match got.difference(&want) {
+                Ok(0.0) => {}
+                Ok(d) => {
+                    let n = got
+                        .rgb
+                        .as_chunks::<3>()
+                        .0
+                        .iter()
+                        .zip(want.rgb.as_chunks::<3>().0)
+                        .filter(|(a, b)| a != b)
+                        .count();
+                    o.details.push(format!("capture {name}: differs from the reference (mean {d:.3}, {n} pixels)"));
+                    failed = true;
+                }
+                Err(e) => {
+                    o.details.push(format!("capture {name}: {e}"));
+                    failed = true;
+                }
+            },
+            (Err(e), _) | (_, Err(e)) => {
+                o.details.push(format!("capture {name}: {e}"));
+                failed = true;
+            }
+        }
+    }
+    if failed && o.status == Status::Pass {
+        o.status = Status::Fail;
+    }
 }
 
 /// The outcomes `audio-loopback` reports before its guest cases (D476 item 1).
@@ -1829,7 +1954,13 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
                         env_set: env_set.clone(),
                         keep_prefix: false,
                     };
-                    outcomes.push(local_case(root, &minwine, c, &exec, release(c), &mut log));
+                    let grabs = compositor.as_ref().and_then(|_| start_captures(c, &exec));
+                    let mut o = local_case(root, &minwine, c, &exec, release(c), &mut log);
+                    if let Some(grabs) = grabs {
+                        let reference = opts.reference.as_ref().map(|r| Path::new(r).join(&c.name));
+                        judge_captures(&mut o, grabs, reference.as_deref());
+                    }
+                    outcomes.push(o);
                 }
             }
             drop(compositor);
@@ -1905,6 +2036,7 @@ mod tests {
             second_launch: None,
             stderr_lacks: Vec::new(),
             audio: Default::default(),
+            captures: Vec::new(),
         }
     }
 
@@ -1982,6 +2114,10 @@ mod tests {
         assert!(parse_options(&s(&["--profile", "no-display", "--evidence", "d", "c"])).is_err());
         assert!(parse_options(&s(&["--profile", "native-windows", "--evidence", "d"])).is_err());
         assert!(parse_options(&s(&["--profile", "native-windows", "--evidence", "d", "c"])).is_ok());
+        let o = parse_options(&s(&["--profile", "nested-wayland", "--reference", "r"])).unwrap();
+        assert_eq!(o.reference.as_deref(), Some("r"));
+        assert!(parse_options(&s(&["--profile", "no-display", "--reference", "r"])).is_err());
+        assert!(parse_options(&s(&["--profile", "nested-wayland", "--reference"])).is_err());
     }
 
     #[test]
@@ -2044,8 +2180,11 @@ mod tests {
         let fake = script(&bin, "fake-comp", ": > \"$XDG_RUNTIME_DIR/wayland-7\"\nsleep 30 &\nexec sleep 30");
         let comp = start_compositor(&fake, &[], &dir, Duration::from_secs(10)).unwrap();
         assert_eq!(comp.display, "wayland-7");
-        assert!(comp.runtime.starts_with(&dir));
+        // Inside `dir` unless the socket's path would be too long there.
+        let fits = dir.join("runtime/wayland-99").as_os_str().len() <= SOCKET_PATH_MAX;
+        assert_eq!(comp.runtime.starts_with(&dir), fits);
         assert_eq!(std::fs::metadata(&comp.runtime).unwrap().permissions().mode() & 0o777, 0o700);
+        let runtime = comp.runtime.clone();
         let pgid = comp.pgid;
         let deadline = Instant::now() + Duration::from_secs(5);
         while conformance::group_members(pgid).len() < 2 && Instant::now() < deadline {
@@ -2054,6 +2193,7 @@ mod tests {
         assert_eq!(conformance::group_members(pgid).len(), 2, "the stand-in and its child");
         drop(comp);
         assert!(conformance::group_members(pgid).is_empty(), "no process outlives the compositor");
+        assert_eq!(runtime.exists(), fits, "a temporary runtime directory goes with the compositor");
 
         let early = script(&bin, "early-exit", "exit 3");
         let e = start_compositor(&early, &[], &dir, Duration::from_secs(10)).err().unwrap();

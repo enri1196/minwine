@@ -182,8 +182,8 @@ fn build_cli(root: &Path) -> Result<PathBuf> {
 
 /// Which DLLs beyond ntdll, kernel32 and kernelbase a workload may import:
 /// the CRT for `printf`, advapi32 for the `registry-*` workloads, user32
-/// for the window-message workloads (D547), gdi32 for the `gdi-*`
-/// workloads (D741).
+/// for the window-message workloads (D547) and `gdi-window-present`
+/// (D1028), gdi32 for the `gdi-*` workloads (D741).
 #[derive(Clone, Copy)]
 struct Extra {
     crt: bool,
@@ -202,7 +202,8 @@ impl Extra {
         Extra {
             crt: id == "printf",
             advapi: id.starts_with("registry-"),
-            user: WINDOW_MESSAGE_WORKLOADS.contains(&id),
+            // `gdi-window-present` draws to a shown window (D1028).
+            user: WINDOW_MESSAGE_WORKLOADS.contains(&id) || id == "gdi-window-present",
             gdi: id.starts_with("gdi-"),
         }
     }
@@ -1438,7 +1439,7 @@ mod tests {
     #[test]
     fn validates_checked_in_manifest_and_unready_work() {
         let workloads = load(&util::root()).unwrap();
-        assert_eq!(workloads.iter().filter(|w| w.state == State::Ready).count(), 73);
+        assert_eq!(workloads.iter().filter(|w| w.state == State::Ready).count(), 74);
         assert!(workloads.iter().any(|w| w.id == "heap-contention"
             && w.state == State::Ready
             && w.exe == "bench_heap_contention.exe"

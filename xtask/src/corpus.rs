@@ -276,6 +276,7 @@ mod tests {
             second_launch: None,
             stderr_lacks: Vec::new(),
             audio: Default::default(),
+            captures: Vec::new(),
         }
     }
 

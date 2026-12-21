@@ -1,0 +1,12 @@
+# perf stat -x, -e task-clock,page-faults,context-switches, pinned to CPUs 2,3, five runs (msec, page faults, context switches)
+324,msec 12775,page-faults:u 0,context-switches:u 
+348,msec 11635,page-faults:u 0,context-switches:u 
+347,msec 13170,page-faults:u 0,context-switches:u 
+347,msec 11634,page-faults:u 0,context-switches:u 
+349,msec 11635,page-faults:u 0,context-switches:u 
+# headless sway CPU per run (utime+stime ticks of 1/100 s)
+sway ticks 1 (1/100 s)
+sway ticks 1 (1/100 s)
+sway ticks 0 (1/100 s)
+sway ticks 1 (1/100 s)
+sway ticks 1 (1/100 s)
