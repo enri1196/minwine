@@ -125,6 +125,7 @@ mod tests {
 pub mod audio;
 mod gamepad;
 mod output_order;
+mod wl;
 mod xwayland;
 pub use gamepad::{JoystickInfo, JoystickState, MAPPINGS, PadEvent, PadInfo, PadPower, PadState, RUMBLE_MS, TestStep};
 
