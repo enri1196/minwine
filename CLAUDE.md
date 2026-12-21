@@ -99,8 +99,12 @@ guess.
 - **After a change visible to programs,** update the user-facing docs too:
   - a `docs/abi.md` section for any guest ABI change (a new NT call, a
     bootstrap field, a fixed address, a new DLL and its base);
-  - the `README.md` paragraph on what works;
-  - the "Implemented" list in `docs/status.md`.
+  - the "Implemented" list in `docs/status.md`: every feature, game fix
+    and decision reference goes here;
+  - the root `README.md` only for a new user-facing command or option (one
+    sentence, or a row in its options table). The README stays lean: never
+    add per-feature, per-game or per-decision paragraphs to it; it links to
+    `docs/status.md` for what works.
 
 ## Performance work
 
