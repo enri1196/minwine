@@ -43,6 +43,7 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use certs::cert::Cert;
+use certs::message::Decoded;
 use certs::name::{self, Para};
 use certs::pe::Image;
 use certs::pkcs7::{SignedData, SignerId};
@@ -64,9 +65,13 @@ const CERT_QUERY_OBJECT_FILE: u32 = 1;
 const CERT_QUERY_OBJECT_BLOB: u32 = 2;
 const CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED: u32 = 1 << 10;
 const CERT_QUERY_CONTENT_PKCS7_SIGNED_EMBED: u32 = 10;
+const CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED: u32 = 1 << 8;
+const CERT_QUERY_CONTENT_PKCS7_SIGNED: u32 = 8;
 const CERT_QUERY_FORMAT_FLAG_BINARY: u32 = 1 << 1;
 const CERT_QUERY_FORMAT_BINARY: u32 = 1;
 const CMSG_TYPE_PARAM: u32 = 1;
+const CMSG_CONTENT_PARAM: u32 = 2;
+const CMSG_INNER_CONTENT_TYPE_PARAM: u32 = 4;
 const CMSG_SIGNER_COUNT_PARAM: u32 = 5;
 const CMSG_SIGNER_INFO_PARAM: u32 = 6;
 const CMSG_CERT_COUNT_PARAM: u32 = 11;
@@ -196,6 +201,21 @@ fn read_file(path: u64) -> Result<Bytes, u32> {
     r
 }
 
+/// The bytes of the `CRYPT_DATA_BLOB` at `blob` (`CERT_QUERY_OBJECT_BLOB`,
+/// D1027): at most [`MAX_FILE`] (larger: `ERROR_NOT_ENOUGH_MEMORY`); a
+/// NULL `pbData` with a nonzero size is `E_INVALIDARG` (inferred).
+fn read_blob(blob: u64) -> Result<Bytes, u32> {
+    let b = GuestPtr::<CryptBlob>::new(blob).read();
+    let n = u64::from(b.cb_data);
+    if n > MAX_FILE {
+        return Err(status::ERROR_NOT_ENOUGH_MEMORY);
+    }
+    if n != 0 && b.pb_data == 0 {
+        return Err(status::E_INVALIDARG);
+    }
+    copy_in(b.pb_data, n as usize).ok_or(status::ERROR_NOT_ENOUGH_MEMORY)
+}
+
 // ------------------------------------------------------------ messages
 
 /// A message: once `ready`, its PKCS #7 `ContentInfo` of a SignedData;
@@ -212,7 +232,7 @@ pub(crate) static MSGS: Table<Box<Msg, ProcessHeap>, 64> = Table::new();
 
 /// A copy of message `h`'s bytes: `None` if `h` is not live, else the
 /// copy or the error (not decoded yet, or no memory).
-fn msg_bytes(h: u64) -> Option<Result<Bytes, u32>> {
+pub(crate) fn msg_bytes(h: u64) -> Option<Result<Bytes, u32>> {
     MSGS.with(h, |m| {
         if !m.ready {
             return Err(status::CRYPT_E_STREAM_MSG_NOT_READY);
@@ -391,7 +411,11 @@ pub(crate) fn fail<T>(e: u32, v: T) -> T {
 /// dwExpectedContentTypeFlags, DWORD dwExpectedFormatTypeFlags, DWORD dwFlags,
 /// DWORD *pdwMsgAndCertEncodingType, DWORD *pdwContentType, DWORD
 /// *pdwFormatType, HCERTSTORE *phCertStore, HCRYPTMSG *phMsg, const void
-/// **ppvContext)` (D739 §3): embedded PKCS #7 in a file only.
+/// **ppvContext)` (D739 §3, D1027): a PE's embedded PKCS #7
+/// (`CERT_QUERY_CONTENT_PKCS7_SIGNED_EMBED`) or a PKCS #7 SignedData
+/// (`CERT_QUERY_CONTENT_PKCS7_SIGNED`, a `.p7s` or a `WIN_CERTIFICATE`'s
+/// `bCertificate`, trailing padding ignored), binary only, from a file or a
+/// `CRYPT_DATA_BLOB` (`CERT_QUERY_OBJECT_BLOB`).
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn CryptQueryObject(
@@ -410,27 +434,36 @@ pub extern "system" fn CryptQueryObject(
     if flags != 0 || object == 0 {
         return fail(status::E_INVALIDARG, 0);
     }
-    match object_type {
-        CERT_QUERY_OBJECT_FILE => {}
-        CERT_QUERY_OBJECT_BLOB => return fail(status::ERROR_NOT_SUPPORTED, 0),
-        _ => return fail(status::E_INVALIDARG, 0),
+    if object_type != CERT_QUERY_OBJECT_FILE && object_type != CERT_QUERY_OBJECT_BLOB {
+        return fail(status::E_INVALIDARG, 0);
     }
-    // Other content or format types: minwine recognises only the embedded
-    // signature, so a miss is "not supported", never "no match".
-    let others = content_flags & !CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED != 0
-        || format_flags & !CERT_QUERY_FORMAT_FLAG_BINARY != 0;
+    // Other content or format types: minwine recognises only a signed
+    // message and the embedded signature (D1027), so a miss is "not
+    // supported", never "no match".
+    let known = CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED | CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED;
+    let others = content_flags & !known != 0 || format_flags & !CERT_QUERY_FORMAT_FLAG_BINARY != 0;
     let miss = if others { status::ERROR_NOT_SUPPORTED } else { status::CRYPT_E_NO_MATCH };
-    if content_flags & CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED == 0
-        || format_flags & CERT_QUERY_FORMAT_FLAG_BINARY == 0
-    {
+    if content_flags & known == 0 || format_flags & CERT_QUERY_FORMAT_FLAG_BINARY == 0 {
         return fail(miss, 0);
     }
-    let file = match read_file(object) {
+    let read = if object_type == CERT_QUERY_OBJECT_FILE { read_file(object) } else { read_blob(object) };
+    let data = match read {
         Ok(f) => f,
         Err(e) => return fail(e, 0),
     };
-    let Ok(image) = Image::parse(&file) else { return fail(miss, 0) };
-    let Ok(sd) = SignedData::parse(image.signature) else { return fail(status::CRYPT_E_ASN1_BADTAG, 0) };
+    // A PE's embedded signature, else (D1027) a PKCS #7 SignedData itself.
+    let embedded =
+        (content_flags & CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED != 0).then(|| Image::parse(&data).ok()).flatten();
+    let (sd, found) = if let Some(image) = embedded {
+        let Ok(sd) = SignedData::parse(image.signature) else { return fail(status::CRYPT_E_ASN1_BADTAG, 0) };
+        (sd, CERT_QUERY_CONTENT_PKCS7_SIGNED_EMBED)
+    } else if content_flags & CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED != 0
+        && let Ok(Decoded::Signed(sd)) = certs::message::decode_content_info(&data)
+    {
+        (sd, CERT_QUERY_CONTENT_PKCS7_SIGNED)
+    } else {
+        return fail(miss, 0);
+    };
     let copy = || {
         let mut v = Vec::new_in(ProcessHeap::new());
         v.try_reserve_exact(sd.raw.len()).ok()?;
@@ -465,11 +498,7 @@ pub extern "system" fn CryptQueryObject(
             }
         }
     }
-    for (p, v) in [
-        (encoding, layout::ENCODING),
-        (content_type, CERT_QUERY_CONTENT_PKCS7_SIGNED_EMBED),
-        (format_type, CERT_QUERY_FORMAT_BINARY),
-    ] {
+    for (p, v) in [(encoding, layout::ENCODING), (content_type, found), (format_type, CERT_QUERY_FORMAT_BINARY)] {
         if p != 0 {
             ptr::write_u32(p, v);
         }
@@ -518,6 +547,20 @@ pub extern "system" fn CryptMsgGetParam(msg: u64, param: u32, index: u32, out: u
     let dword = |v: u32| give(out, pcb, 4, |o| ptr::write_u32(o, v));
     match param {
         CMSG_TYPE_PARAM => dword(CMSG_SIGNED),
+        // D1027: the inner content (Learn: its encoding for a type other
+        // than data) and its type as a dotted OID with its NUL (Learn).
+        CMSG_CONTENT_PARAM => {
+            let c = certs::message::content_of(&sd);
+            give(out, pcb, c.len(), |o| ptr::write_bytes(GuestPtr::new(o), c))
+        }
+        CMSG_INNER_CONTENT_TYPE_PARAM => {
+            let mut s = DottedBuf { buf: [0; 128], len: 0 };
+            if certs::asn1::write_dotted(sd.content_type, &mut s).is_err() || s.len == s.buf.len() {
+                return fail(status::CRYPT_E_ASN1_BADTAG, 0);
+            }
+            let v = &s.buf[..s.len + 1];
+            give(out, pcb, v.len(), |o| ptr::write_bytes(GuestPtr::new(o), v))
+        }
         CMSG_SIGNER_COUNT_PARAM => dword(sd.signer_count() as u32),
         CMSG_CERT_COUNT_PARAM => dword(sd.certificate_encodings().count() as u32),
         CMSG_CERT_PARAM => match sd.certificate_encodings().nth(index as usize) {
@@ -536,6 +579,24 @@ pub extern "system" fn CryptMsgGetParam(msg: u64, param: u32, index: u32, out: u
             None => fail(status::CRYPT_E_INVALID_INDEX, 0),
         },
         _ => fail(status::ERROR_NOT_SUPPORTED, 0),
+    }
+}
+
+/// A dotted OID written into a fixed buffer; the byte after it stays 0.
+struct DottedBuf {
+    buf: [u8; 128],
+    len: usize,
+}
+
+impl core::fmt::Write for DottedBuf {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        let end = self.len + s.len();
+        if end >= self.buf.len() {
+            return Err(core::fmt::Error);
+        }
+        self.buf[self.len..end].copy_from_slice(s.as_bytes());
+        self.len = end;
+        Ok(())
     }
 }
 
@@ -1180,4 +1241,36 @@ pub extern "system" fn CertGetIntendedKeyUsage(_encoding: u32, info: u64, out: u
         set_last_error(status::ERROR_SUCCESS);
     }
     r
+}
+
+/// `PCERT_EXTENSION CertFindExtension(LPCSTR pszObjId, DWORD cExtensions,
+/// CERT_EXTENSION rgExtensions[])` (Learn, D1027): the first extension of
+/// the array whose OID string is `pszObjId`, else NULL. The last error is
+/// left as it was (inferred: Learn names no error), and a NULL `pszObjId`
+/// or entry OID matches nothing (inferred).
+#[unsafe(no_mangle)]
+pub extern "system" fn CertFindExtension(oid: u64, count: u32, rg: u64) -> u64 {
+    const MAX_OID: usize = 128;
+    if oid == 0 || rg == 0 {
+        return 0;
+    }
+    let n = ptr::strlen(oid);
+    if n > MAX_OID {
+        return 0;
+    }
+    let mut want = [0u8; MAX_OID];
+    ptr::read_bytes_into(GuestPtr::new(oid), &mut want[..n]);
+    for i in 0..u64::from(count) {
+        let at = rg + i * CertExtension::SIZE as u64;
+        let Some(x) = chain::read_struct::<CertExtension>(at) else { continue };
+        if x.psz_obj_id == 0 || ptr::strlen(x.psz_obj_id) != n {
+            continue;
+        }
+        let mut got = [0u8; MAX_OID];
+        ptr::read_bytes_into(GuestPtr::new(x.psz_obj_id), &mut got[..n]);
+        if got[..n] == want[..n] {
+            return at;
+        }
+    }
+    0
 }

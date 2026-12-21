@@ -6864,7 +6864,7 @@ crypt32.dll	CertFindCTLInStore	later	later	missing	POST	post-M9	crypto-unowned-p
 crypt32.dll	CertFindCertificateInCRL	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CertFindCertificateInStore	later	M9	partial	T46	M9	target-blockers	t46-crypt32
 crypt32.dll	CertFindChainInStore	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
-crypt32.dll	CertFindExtension	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
+crypt32.dll	CertFindExtension	later	M11	tested	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CertFindRDNAttr	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CertFindSubjectInCTL	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CertFindSubjectInSortedCTL	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
@@ -6972,7 +6972,7 @@ crypt32.dll	CryptGetMessageSignerCount	later	later	missing	POST	post-M9	crypto-u
 crypt32.dll	CryptGetOIDFunctionAddress	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptGetOIDFunctionValue	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptHashCertificate	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
-crypt32.dll	CryptHashCertificate2	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
+crypt32.dll	CryptHashCertificate2	later	M11	partial	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptHashMessage	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptHashPublicKeyInfo	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptHashToBeSigned	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
@@ -6989,7 +6989,7 @@ crypt32.dll	CryptMemFree	later	M11	tested	POST	post-M9	crypto-unowned-post-m9	cr
 crypt32.dll	CryptMemRealloc	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptMsgCalculateEncodedLength	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptMsgClose	later	M9	partial	T46	M9	target-blockers	t46-crypt32
-crypt32.dll	CryptMsgControl	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
+crypt32.dll	CryptMsgControl	later	M11	partial	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptMsgCountersign	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptMsgCountersignEncoded	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest
 crypt32.dll	CryptMsgDuplicate	later	later	missing	POST	post-M9	crypto-unowned-post-m9	crypto-rest

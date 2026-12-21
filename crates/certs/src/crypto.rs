@@ -104,26 +104,33 @@ impl<'a> PublicKey<'a> {
     /// The certificate's subject public key; `None` for a kind minwine does
     /// not verify with (`NTE_BAD_ALGID`).
     pub fn of(cert: &Cert<'a>) -> Option<PublicKey<'a>> {
-        if cert.key_unused_bits != 0 {
+        PublicKey::from_parts(&cert.key_algorithm, cert.key_unused_bits, cert.key)
+    }
+
+    /// The key of a `SubjectPublicKeyInfo` given by its parts (a
+    /// `CERT_PUBLIC_KEY_INFO`'s algorithm, the bit string's unused bits and
+    /// octets); `None` for a kind minwine does not verify with.
+    pub fn from_parts(algorithm: &Algorithm<'a>, unused_bits: u8, key: &'a [u8]) -> Option<PublicKey<'a>> {
+        if unused_bits != 0 {
             return None;
         }
-        match cert.key_algorithm.oid {
+        match algorithm.oid {
             oid::RSA_ENCRYPTION => {
-                let mut c = Tlv::whole(cert.key).ok()?.expect(tag::SEQUENCE).ok()?.children();
+                let mut c = Tlv::whole(key).ok()?.expect(tag::SEQUENCE).ok()?.children();
                 let n = asn1::unsigned_bytes(c.next_tlv().ok()?).ok()?;
                 let e = asn1::unsigned_bytes(c.next_tlv().ok()?).ok()?;
                 c.end().ok()?;
                 Some(PublicKey::Rsa { n, e })
             }
             oid::EC_PUBLIC_KEY => {
-                let curve = match asn1::oid(Tlv::whole(cert.key_algorithm.params).ok()?).ok()? {
+                let curve = match asn1::oid(Tlv::whole(algorithm.params).ok()?).ok()? {
                     oid::P256 => Curve::P256,
                     oid::P384 => Curve::P384,
                     oid::P521 => Curve::P521,
                     _ => return None,
                 };
                 let l = curve.field_len();
-                match cert.key.split_first() {
+                match key.split_first() {
                     Some((4, xy)) if xy.len() == 2 * l => Some(PublicKey::Ec { curve, x: &xy[..l], y: &xy[l..] }),
                     _ => None,
                 }
@@ -206,8 +213,21 @@ pub fn verify_data(
     data: &[&[u8]],
     signature: &[u8],
 ) -> Result<(), u32> {
+    verify_key(crypto, PublicKey::of(signer), alg, digest, data, signature)
+}
+
+/// [`verify_data`] with the signer's key itself (`None`: a key minwine
+/// does not verify with, `NTE_BAD_ALGID`).
+pub fn verify_key(
+    crypto: &mut impl Crypto,
+    key: Option<PublicKey<'_>>,
+    alg: &Algorithm<'_>,
+    digest: Option<HashAlg>,
+    data: &[&[u8]],
+    signature: &[u8],
+) -> Result<(), u32> {
     let (rsa, hash) = signature_kind(alg, digest).ok_or(status::NTE_BAD_ALGID)?;
-    let key = PublicKey::of(signer).ok_or(status::NTE_BAD_ALGID)?;
+    let key = key.ok_or(status::NTE_BAD_ALGID)?;
     let d = crypto.digest(hash, data).ok_or(status::NTE_BAD_ALGID)?;
     let ok = match key {
         PublicKey::Rsa { .. } if rsa => crypto.verify(&key, hash, d.as_bytes(), signature),

@@ -373,11 +373,21 @@ interface SteamUtils007 30
 # SteamClient014 for SteamUser017 (D790, observed under minwine). Slots 0
 # to 2 are where SteamUser023 has them above, and lsteamclient's
 # SteamUser017 lists the same first three (read for behaviour only). The
-# rest stay anonymous.
+# rest stay anonymous. D1028: Hogwarts Legacy's executable, past
+# SteamAPI_Init, asks SteamClient015 for SteamUser017 and calls slot 20
+# (observed under minwine), then polls its callbacks for the answer.
+# lsteamclient's SteamUser017 vtable (read for behaviour only) names slot
+# 20 RequestEncryptedAppTicket and 21 GetEncryptedAppTicket, one slot
+# before SteamUser023's (which adds GetAuthTicketForWebApi at 14); the
+# signatures are Valve's public API reference's.
+# The ticket is the user's own Linux client's, issued for the logged-in
+# account; minwine never builds or alters one.
 interface SteamUser017 24
 0  GetHSteamUser                         forward   i32
 1  BLoggedOn                             forward   bool
 2  GetSteamID                            forward   sret-u64
+20 RequestEncryptedAppTicket             forward   u64 ptr int
+21 GetEncryptedAppTicket                 forward   bool ptr int ptr
 
 # The SteamStub payload then asks for the app-ticket interface (D790,
 # observed under minwine). Its one method, GetAppOwnershipTicketData, is
@@ -1418,3 +1428,127 @@ interface STEAMHTMLSURFACE_INTERFACE_VERSION_004 36
 interface STEAMINVENTORY_INTERFACE_V002 37
 interface STEAMVIDEO_INTERFACE_V002 4
 interface STEAMPARENTALSETTINGS_INTERFACE_VERSION001 6
+
+# D1028: Hogwarts Legacy's steam_api64.dll (Steamworks v165, SteamClient023,
+# SteamUser023) asks for SteamUtils011 through GetISteamGenericInterface
+# and fails SteamAPI_Init without it. Slots from its flat exports (each
+# `jmp *off(%reg)`, all 39 resolved, docs/m11-evidence/steam-layer/
+# hogwarts-flat-slots.txt); 13 from its RunCallbacks code (0x13b40747e: the
+# utils object's slot 8, GetAppID, then slot 13, no argument). Against
+# SteamUtils010: slot 7 (GetCSERIPPort in 009) is gone, so slots 7 to 33
+# are 010's 8 to 34 less one; IsSteamRunningOnSteamDeck is gone, and
+# IsRunningOnSteamHardware, GetSteamHardwareDefaultConfig and
+# IsRunningUnderProton are new at 37 to 39. The conversions are 010's for
+# the same name; GetConnectedUniverse is forwarded as 009's is;
+# IsRunningOnSteamHardware is forwarded as 010's IsSteamRunningOnSteamDeck
+# is. IsRunningUnderProton stays unbridged: it returns false, the answer
+# of the Windows client. No overloads: the Linux slots are the same.
+interface SteamUtils011 40
+0  GetSecondsSinceAppActive              unbridged u32
+1  GetSecondsSinceComputerActive         unbridged u32
+2  GetConnectedUniverse                  forward   i32
+3  GetServerRealTime                     unbridged u32
+4  GetIPCountry                          forward   u64
+5  GetImageSize                          unbridged bool
+6  GetImageRGBA                          unbridged bool
+7  GetCurrentBatteryPower                unbridged u32
+8  GetAppID                              forward   u32
+9  SetOverlayNotificationPosition        unbridged void
+10 IsAPICallCompleted                    forward   bool int ptr
+11 GetAPICallFailureReason               forward   i32 int
+12 GetAPICallResult                      unbridged bool
+13 RunFrame                              forward   void
+14 GetIPCCallCount                       unbridged u32
+15 SetWarningMessageHook                 warning-hook void fnptr
+16 IsOverlayEnabled                      unbridged bool
+17 BOverlayNeedsPresent                  unbridged bool
+18 CheckFileSignature                    forward   u64 path
+19 ShowGamepadTextInput                  unbridged bool
+20 GetEnteredGamepadTextLength           unbridged u32
+21 GetEnteredGamepadTextInput            unbridged bool
+22 GetSteamUILanguage                    forward   u64
+23 IsSteamRunningInVR                    unbridged bool
+24 SetOverlayNotificationInset           unbridged void
+25 IsSteamInBigPictureMode               unbridged bool
+26 StartVRDashboard                      unbridged void
+27 IsVRHeadsetStreamingEnabled           unbridged bool
+28 SetVRHeadsetStreamingEnabled          unbridged void
+29 IsSteamChinaLauncher                  unbridged bool
+30 InitFilterText                        unbridged bool
+31 FilterText                            unbridged i32
+32 GetIPv6ConnectivityState              unbridged i32
+33 ShowFloatingGamepadTextInput          unbridged bool
+34 SetGameLauncherMode                   unbridged void
+35 DismissFloatingGamepadTextInput       unbridged bool
+36 DismissGamepadTextInput               unbridged bool
+37 IsRunningOnSteamHardware              forward   bool
+38 GetSteamHardwareDefaultConfig         unbridged bool
+39 IsRunningUnderProton                  unbridged bool
+
+# D1028: Hogwarts Legacy's executable asks steamclient64.dll for
+# SteamClient015 (observed under minwine, after SteamAPI_Init), then, by
+# the strings beside it, SteamUser017 and STEAMAPPS_INTERFACE_VERSION006.
+# No shipped DLL here has SteamClient015's flat exports: slots 0 to 18 are
+# those SteamClient014, 017, 021 and 023 share above, and lsteamclient's
+# SteamClient015 vtable lists all 30 slots in this order (Proton 11.0's
+# lsteamclient.dll symbols, read for behaviour only, D790).
+interface SteamClient015 30
+0  CreateSteamPipe                       forward   i32
+1  BReleaseSteamPipe                     forward   bool int
+2  ConnectToGlobalUser                   forward   i32 int
+3  CreateLocalUser                       forward   i32 ptr int
+4  ReleaseUser                           forward   void int int
+5  GetISteamUser                         forward   interface:2 int int str
+6  GetISteamGameServer                   forward   interface:2 int int str
+7  SetLocalIPBinding                     unbridged void ptr int
+8  GetISteamFriends                      forward   interface:2 int int str
+9  GetISteamUtils                        forward   interface:1 int str
+10 GetISteamMatchmaking                  forward   interface:2 int int str
+11 GetISteamMatchmakingServers           forward   interface:2 int int str
+12 GetISteamGenericInterface             forward   interface:2 int int str
+13 GetISteamUserStats                    forward   interface:2 int int str
+14 GetISteamGameServerStats              forward   interface:2 int int str
+15 GetISteamApps                         forward   interface:2 int int str
+16 GetISteamNetworking                   forward   interface:2 int int str
+17 GetISteamRemoteStorage                forward   interface:2 int int str
+18 GetISteamScreenshots                  forward   interface:2 int int str
+19 RunFrame                              forward   void
+20 GetIPCCallCount                       forward   u32
+21 SetWarningMessageHook                 warning-hook void fnptr
+22 BShutdownIfAllPipesClosed             forward   bool
+23 GetISteamHTTP                         forward   interface:2 int int str
+24 GetISteamUnifiedMessages              forward   interface:2 int int str
+25 GetISteamController                   forward   interface:2 int int str
+26 GetISteamUGC                          forward   interface:2 int int str
+27 GetISteamAppList                      forward   interface:2 int int str
+28 GetISteamMusic                        forward   interface:2 int int str
+29 GetISteamMusicRemote                  forward   interface:2 int int str
+
+# D1028: the same executable's STEAMAPPS_INTERFACE_VERSION006.
+# lsteamclient's vtable for it (read for behaviour only) names 22 slots,
+# the same names in the same order as STEAMAPPS_INTERFACE_VERSION008's
+# slots 0 to 21 above, so the conversions are 008's. GetInstalledDepots
+# stays unbridged as well: its arguments in this version are not checked.
+interface STEAMAPPS_INTERFACE_VERSION006 22
+0  BIsSubscribed                         forward   bool
+1  BIsLowViolence                        forward   bool
+2  BIsCybercafe                          forward   bool
+3  BIsVACBanned                          forward   bool
+4  GetCurrentGameLanguage                forward   u64
+5  GetAvailableGameLanguages             forward   u64
+6  BIsSubscribedApp                      forward   bool int
+7  BIsDlcInstalled                       forward   bool int
+8  GetEarliestPurchaseUnixTime           forward   u32 int
+9  BIsSubscribedFromFreeWeekend          forward   bool
+10 GetDLCCount                           forward   i32
+11 BGetDLCDataByIndex                    forward   bool int ptr ptr ptr int
+12 InstallDLC                            unbridged void int
+13 UninstallDLC                          unbridged void int
+14 RequestAppProofOfPurchaseKey          unbridged void int
+15 GetCurrentBetaName                    forward   bool ptr int
+16 MarkContentCorrupt                    unbridged bool int
+17 GetInstalledDepots                    unbridged u32
+18 GetAppInstallDir                      unbridged u32 int ptr int
+19 BIsAppInstalled                       forward   bool int
+20 GetAppOwner                           forward   sret-u64
+21 GetLaunchQueryParam                   forward   u64 str

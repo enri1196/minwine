@@ -49,6 +49,11 @@ guest_common::imports! { "minwine_bcrypt", raw_bcrypt;
     fn BCryptVerifySignature(key: u64, padding: u64, hash: u64, cb_hash: u32, sig: u64, cb_sig: u32, flags: u32) -> u32;
     fn BCryptDestroyKey(key: u64) -> u32;
     fn BCryptGenRandom(alg: u64, buffer: u64, len: u32, flags: u32) -> u32;
+    // D1027: CryptHashCertificate2's algorithm by name.
+    fn BCryptOpenAlgorithmProvider(out: u64, alg_id: u64, implementation: u64, flags: u32) -> u32;
+    fn BCryptGetProperty(object: u64, property: u64, out: u64, cb: u32, result: u64, flags: u32) -> u32;
+    fn BCryptCloseAlgorithmProvider(alg: u64, flags: u32) -> u32;
+    fn BCryptHash(alg: u64, secret: u64, cb_secret: u32, input: u64, cb_input: u32, out: u64, cb_out: u32) -> u32;
 }
 
 guest_common::process_heap!(RtlAllocateHeap, RtlFreeHeap);

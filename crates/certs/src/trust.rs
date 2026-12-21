@@ -4,7 +4,7 @@
 use crate::asn1::{self, Tlv};
 use crate::cert::{Algorithm, Cert};
 use crate::chain::{self, Want};
-use crate::crypto::{Crypto, HashAlg, Hasher, PublicKey, signature_kind, verify_data};
+use crate::crypto::{Crypto, HashAlg, Hasher, PublicKey, signature_kind, verify_key};
 use crate::oid;
 use crate::pe::{Image, PeError};
 use crate::pkcs7::{IndirectData, SignedData, SignerInfo, TstInfo, find_in};
@@ -346,9 +346,21 @@ pub(crate) fn check_signer(
     content: &[u8],
     content_type: Option<&[u8]>,
 ) -> Result<(), u32> {
+    check_signer_key(crypto, signer, PublicKey::of(cert), content, content_type)
+}
+
+/// [`check_signer`] with the signer's key itself (D1027: crypt32's
+/// `CryptMsgControl` takes a `CERT_PUBLIC_KEY_INFO`).
+pub(crate) fn check_signer_key(
+    crypto: &mut impl Crypto,
+    signer: &SignerInfo<'_>,
+    key: Option<PublicKey<'_>>,
+    content: &[u8],
+    content_type: Option<&[u8]>,
+) -> Result<(), u32> {
     let alg = HashAlg::from_oid(signer.digest_algorithm.oid).ok_or(status::NTE_BAD_ALGID)?;
     let Some(attrs) = signer.signed_attrs else {
-        return verify_data(crypto, cert, &signer.signature_algorithm, Some(alg), &[content], signer.signature);
+        return verify_key(crypto, key, &signer.signature_algorithm, Some(alg), &[content], signer.signature);
     };
     if let Some(ct) = content_type {
         let got = signer.signed_attr(oid::CONTENT_TYPE).and_then(|a| a.value().ok()).and_then(|v| asn1::oid(v).ok());
@@ -367,7 +379,7 @@ pub(crate) fn check_signer(
     }
     // The signature covers the attributes' DER as a SET OF (RFC 5652 §5.4).
     let set_tag = [asn1::tag::SET];
-    verify_data(crypto, cert, &signer.signature_algorithm, Some(alg), &[&set_tag, &attrs.raw[1..]], signer.signature)
+    verify_key(crypto, key, &signer.signature_algorithm, Some(alg), &[&set_tag, &attrs.raw[1..]], signer.signature)
 }
 
 /// The signer's timestamp time, if it has a timestamp; a timestamp that

@@ -1,6 +1,7 @@
 //! `CryptVerifyMessageSignature`'s check and WinTrust's provider block
 //! (D954), on messages and images made here.
 
+use std::string::ToString;
 use std::vec;
 use std::vec::Vec;
 
@@ -283,4 +284,141 @@ fn a_timestamp_is_the_signers_countersigner() {
     let file = sign(&image(), &pki, &[&pki.leaf], Stamp::None);
     let p = provider(&mut Rc, &Image::parse(&file).unwrap(), &anchors, &Policy::of_flags(0, now())).unwrap();
     assert!(p.stamp.is_none());
+}
+
+// ------------------------------------------- CryptMsgControl's pieces (D1027)
+
+/// `oid`'s dotted string.
+fn dotted(oid: &[u8]) -> std::string::String {
+    let mut s = std::string::String::new();
+    crate::asn1::write_dotted(oid, &mut s).unwrap();
+    s
+}
+
+#[test]
+fn a_public_key_info_verifies_as_its_certificate_does() {
+    use crate::message::key_of_info;
+    let pki = Pki::standard();
+    let blob = data_message(&pki, b"minwine message", Signed::Attributes);
+    let m = decode(&blob, 0).unwrap();
+    for der in [&pki.leaf, &pki.root] {
+        let c = Cert::parse(der).unwrap();
+        let mut buf = [0u8; 64];
+        let d = dotted(c.key_algorithm.oid);
+        let key = key_of_info(d.as_bytes(), &mut buf, c.key_algorithm.params, u32::from(c.key_unused_bits), c.key);
+        assert!(key.is_some());
+        assert_eq!(key, PublicKey::of(&c));
+        assert_eq!(m.verify_key(&mut Rc, key), m.verify(&mut Rc, &c));
+    }
+    let leaf = Cert::parse(&pki.leaf).unwrap();
+    let mut buf = [0u8; 64];
+    let d = dotted(leaf.key_algorithm.oid);
+    let key = key_of_info(d.as_bytes(), &mut buf, leaf.key_algorithm.params, 0, leaf.key);
+    assert_eq!(m.verify_key(&mut Rc, key), Ok(()));
+    // A malformed OID string, unused bits in the key, or no key at all.
+    let mut buf = [0u8; 64];
+    assert!(key_of_info(b"1.2.", &mut buf, leaf.key_algorithm.params, 0, leaf.key).is_none());
+    let mut buf = [0u8; 64];
+    assert!(key_of_info(d.as_bytes(), &mut buf, leaf.key_algorithm.params, 1, leaf.key).is_none());
+    let mut buf = [0u8; 64];
+    assert!(key_of_info(d.as_bytes(), &mut buf, leaf.key_algorithm.params, 256, leaf.key).is_none());
+    assert_eq!(m.verify_key(&mut Rc, None), Err(status::NTE_BAD_ALGID));
+    // A changed signature fails as with the certificate.
+    let sig = m.signer.signature;
+    let at = find(&blob, sig) + sig.len() - 1;
+    let mut s = blob.clone();
+    s[at] ^= 1;
+    assert_eq!(decode(&s, 0).unwrap().verify_key(&mut Rc, key), Err(status::NTE_BAD_SIGNATURE));
+}
+
+#[test]
+fn a_signer_is_found_by_issuer_and_serial() {
+    use crate::message::signer_index;
+    let pki = Pki::standard();
+    let blob = data_message(&pki, b"minwine message", Signed::Plain);
+    let sd = decode(&blob, 0).unwrap().sd;
+    let leaf = Cert::parse(&pki.leaf).unwrap();
+    assert_eq!(signer_index(&sd, leaf.issuer, leaf.serial), Some(0));
+    // The serial compared as an integer: leading zero octets do not count.
+    let mut padded = vec![0, 0];
+    padded.extend_from_slice(leaf.serial);
+    assert_eq!(signer_index(&sd, leaf.issuer, &padded), Some(0));
+    let root = Cert::parse(&pki.root).unwrap();
+    assert_eq!(signer_index(&sd, root.issuer, root.serial), None);
+    assert_eq!(signer_index(&sd, leaf.subject, leaf.serial), None);
+}
+
+/// An Authenticode `SpcIndirectDataContent` for a PE: `SpcPeImageData`
+/// (flags and an empty file link), then SHA-256 and the digest.
+fn indirect_content(digest: &[u8; 32]) -> (Vec<u8>, Vec<u8>) {
+    let value = seq(&[tlv(0x03, &[0]), tlv(0xA0, &tlv(0xA2, &tlv(0x80, &[])))]);
+    let content = seq(&[
+        seq(&[oid_tlv(oid::SPC_PE_IMAGE_DATA), value.clone()]),
+        seq(&[seq(&[oid_tlv(oid::SHA256), tlv(tag::NULL, &[])]), octets(digest)]),
+    ]);
+    (content, value)
+}
+
+#[test]
+fn the_content_param_gives_the_indirect_data_encoding() {
+    let pki = Pki::standard();
+    let (inner, _) = indirect_content(&[7; 32]);
+    let blob = message_of(&pki, oid::SPC_INDIRECT_DATA, &inner, Signed::Attributes, &[&pki.leaf]);
+    let sd = decode(&blob, 0).unwrap().sd;
+    assert_eq!(crate::message::content_of(&sd), &inner[..]);
+    // The data type's: an OCTET STRING's octets.
+    let data = data_message(&pki, b"minwine message", Signed::Plain);
+    assert_eq!(crate::message::content_of(&decode(&data, 0).unwrap().sd), b"minwine message");
+}
+
+#[test]
+fn sip_indirect_data_points_into_its_block() {
+    use crate::layout::{SipIndirectData, sip_indirect_data_size, write_sip_indirect_data};
+    use crate::pkcs7::IndirectData;
+    let digest = [0x5A; 32];
+    let (content, value) = indirect_content(&digest);
+    let d = IndirectData::parse(crate::asn1::Tlv::whole(&content).unwrap()).unwrap();
+    assert_eq!(d.data_type, oid::SPC_PE_IMAGE_DATA);
+    assert_eq!(d.data_value, &value[..]);
+    assert_eq!(d.digest, &digest[..]);
+    let n = sip_indirect_data_size(&d);
+    let base = 0x7_0000_1000u64;
+    let mut out = vec![0xCCu8; n];
+    write_sip_indirect_data(&d, base, &mut out);
+    let s = SipIndirectData::read_from(&out[..SipIndirectData::SIZE]).unwrap();
+    let at = |p: u64| usize::try_from(p - base).unwrap();
+    let cstr = |p: u64| {
+        let o = at(p);
+        let end = o + out[o..].iter().position(|&b| b == 0).unwrap();
+        std::str::from_utf8(&out[o..end]).unwrap().to_string()
+    };
+    assert_eq!(cstr(s.data_psz_obj_id), "1.3.6.1.4.1.311.2.1.15");
+    assert_eq!(s.data_value.cb_data as usize, value.len());
+    let v = at(s.data_value.pb_data);
+    assert_eq!(&out[v..v + value.len()], &value[..]);
+    assert_eq!(cstr(s.digest_algorithm.psz_obj_id), "2.16.840.1.101.3.4.2.1");
+    assert_eq!(s.digest_algorithm.parameters.cb_data, 2);
+    let p = at(s.digest_algorithm.parameters.pb_data);
+    assert_eq!(&out[p..p + 2], &[tag::NULL, 0]);
+    assert_eq!(s.digest.cb_data, 32);
+    let g = at(s.digest.pb_data);
+    assert_eq!(&out[g..g + 32], &digest[..]);
+    // Everything lies inside the block, each part 8-aligned.
+    for p in [s.data_psz_obj_id, s.data_value.pb_data, s.digest_algorithm.psz_obj_id, s.digest.pb_data] {
+        assert!(at(p) >= SipIndirectData::SIZE && at(p) < n);
+        assert_eq!(p % 8, 0);
+    }
+    // Written again for another address, only the pointers change.
+    let mut again = vec![0xCCu8; n];
+    write_sip_indirect_data(&d, base + 0x100, &mut again);
+    assert_eq!(out[SipIndirectData::SIZE..], again[SipIndirectData::SIZE..]);
+    // No value: an empty blob, no pointer.
+    let bare = seq(&[seq(&[oid_tlv(oid::SPC_PE_IMAGE_DATA)]), seq(&[seq(&[oid_tlv(oid::SHA256)]), octets(&digest)])]);
+    let d = IndirectData::parse(crate::asn1::Tlv::whole(&bare).unwrap()).unwrap();
+    assert!(d.data_value.is_empty());
+    let mut out = vec![0u8; sip_indirect_data_size(&d)];
+    write_sip_indirect_data(&d, base, &mut out);
+    let s = SipIndirectData::read_from(&out[..SipIndirectData::SIZE]).unwrap();
+    assert_eq!(s.data_value.cb_data, 0);
+    assert_eq!(s.digest_algorithm.parameters.cb_data, 0);
 }

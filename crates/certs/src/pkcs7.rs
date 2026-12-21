@@ -232,6 +232,9 @@ impl<'a> SignerInfo<'a> {
 #[derive(Clone, Copy, Debug)]
 pub struct IndirectData<'a> {
     pub data_type: &'a [u8],
+    /// The data's optional value, its whole encoding (empty when absent;
+    /// `SpcPeImageData` for a PE, D1027).
+    pub data_value: &'a [u8],
     pub digest_algorithm: Algorithm<'a>,
     pub digest: &'a [u8],
 }
@@ -241,12 +244,16 @@ impl<'a> IndirectData<'a> {
         let mut c = content.expect(tag::SEQUENCE)?.children();
         let mut data = c.expect(tag::SEQUENCE)?.children();
         let data_type = asn1::oid(data.next_tlv()?)?;
+        let data_value = match data.next() {
+            Some(v) => v?.raw,
+            None => &[],
+        };
         let mut info = c.expect(tag::SEQUENCE)?.children();
         let digest_algorithm = Algorithm::parse(info.next_tlv()?)?;
         let digest = info.expect(tag::OCTET_STRING)?.value;
         info.end()?;
         c.end()?;
-        Ok(IndirectData { data_type, digest_algorithm, digest })
+        Ok(IndirectData { data_type, data_value, digest_algorithm, digest })
     }
 }
 

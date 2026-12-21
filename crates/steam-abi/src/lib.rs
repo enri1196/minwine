@@ -480,6 +480,23 @@ pub mod helper {
     pub const CLIENT_DLL_64: &str = "SteamClientDll64";
     pub const CLIENT_DLL_32: &str = "SteamClientDll";
     pub const INSTALL_PATH: &str = "InstallPath";
+    /// The values of [`STEAM_KEY`] that name the client's folder and its
+    /// `steam.exe` (D1028), in the client's own spelling
+    /// ([`client_path_unit`]). Hogwarts Legacy's executable reads `SteamPath`
+    /// after SteamAPI_Init and faults without it.
+    pub const STEAM_PATH: &str = "SteamPath";
+    pub const STEAM_EXE: &str = "SteamExe";
+
+    /// One unit of a path as the Windows client writes `SteamPath` and
+    /// `SteamExe` (D1028, inferred: not observed natively): ASCII letters in
+    /// lower case and `/` for `\`.
+    pub fn client_path_unit(u: u16) -> u16 {
+        match u {
+            0x5c => u16::from(b'/'),
+            0x41..=0x5a => u + 0x20,
+            _ => u,
+        }
+    }
     /// The helper's exit code when its command line names no program or
     /// the program could not be started; it logs why.
     pub const EXIT_FAILED: u32 = 1;
@@ -566,6 +583,15 @@ mod tests {
         assert_eq!(rest(r#""unterminated quote"#), "");
         assert_eq!(rest(""), "");
         assert_eq!(helper::child_command_line(&[u16::from(b'a'), 0, u16::from(b'b')]), 1, "stops at a NUL");
+    }
+
+    /// D1028: `SteamPath` and `SteamExe` in the Windows client's spelling.
+    #[test]
+    fn the_client_path_is_spelled_as_the_client_spells_it() {
+        let spelled = |s: &str, want: &str| s.encode_utf16().map(helper::client_path_unit).eq(want.encode_utf16());
+        assert!(spelled(CLIENT_DIR, "c:/program files (x86)/steam"));
+        assert!(spelled(r"C:\Program Files (x86)\Steam\steam.exe", "c:/program files (x86)/steam/steam.exe"));
+        assert_eq!(helper::client_path_unit(0xC9), 0xC9, "only ASCII letters fold");
     }
 
     /// D900: an app's key under `Apps` is its id in decimal.
@@ -659,6 +685,53 @@ mod tests {
         // steamclient64's vtable words (its `WORDS`): every slot fits.
         let words: usize = INTERFACES.iter().map(|i| usize::from(i.slots)).sum();
         assert!(words <= 2048, "{words} vtable words");
+    }
+
+    /// D1028: Hogwarts Legacy's SteamUtils011, at its flat exports' slots
+    /// and RunFrame at 13 from its RunCallbacks code, and the versions its
+    /// executable asks for after SteamAPI_Init.
+    #[test]
+    fn the_interfaces_of_d1028() {
+        let utils = interface_index(b"SteamUtils011").unwrap();
+        let i = interface(utils).unwrap();
+        assert_eq!(i.slots, 40);
+        assert_eq!(i.methods.len(), 40, "every slot named");
+        let at = |slot| method(utils, slot).unwrap();
+        assert_eq!((at(2).name, at(2).conv), ("GetConnectedUniverse", Conv::Forward));
+        assert_eq!(at(7).name, "GetCurrentBatteryPower", "GetCSERIPPort is gone");
+        assert_eq!((at(8).name, at(8).conv, at(8).ret), ("GetAppID", Conv::Forward, Ret::U32));
+        assert_eq!(at(10).args, &[Arg::Int, Arg::Ptr]);
+        assert_eq!((at(13).name, at(13).conv), ("RunFrame", Conv::Forward));
+        assert_eq!(at(15).conv, Conv::WarningHook);
+        assert_eq!(at(18).args, &[Arg::Path]);
+        assert_eq!(at(22).name, "GetSteamUILanguage");
+        assert_eq!((at(37).name, at(37).conv), ("IsRunningOnSteamHardware", Conv::Forward));
+        assert_eq!((at(39).name, at(39).conv), ("IsRunningUnderProton", Conv::Unbridged));
+        assert!(i.methods.iter().all(|m| m.linux == m.slot), "no overloads");
+        // The executable's own set: SteamClient015, SteamUser017's encrypted
+        // app ticket, STEAMAPPS_INTERFACE_VERSION006.
+        let at = |v: &[u8], slot| method(interface_index(v).unwrap(), slot).unwrap();
+        let client = b"SteamClient015";
+        assert_eq!(interface(interface_index(client).unwrap()).unwrap().slots, 30);
+        assert_eq!(at(client, 5).ret, Ret::Interface(2));
+        assert_eq!(at(client, 15).name, "GetISteamApps");
+        assert_eq!(at(client, 19).name, "RunFrame");
+        assert_eq!(at(client, 21).conv, Conv::WarningHook);
+        assert_eq!(at(client, 29).name, "GetISteamMusicRemote");
+        let user = b"SteamUser017";
+        assert_eq!((at(user, 20).name, at(user, 20).ret), ("RequestEncryptedAppTicket", Ret::U64));
+        assert_eq!(at(user, 20).args, &[Arg::Ptr, Arg::Int]);
+        assert_eq!(at(user, 21).args, &[Arg::Ptr, Arg::Int, Arg::Ptr]);
+        let apps = b"STEAMAPPS_INTERFACE_VERSION006";
+        let eight = interface_index(b"STEAMAPPS_INTERFACE_VERSION008").unwrap();
+        for m in interface(interface_index(apps).unwrap()).unwrap().methods {
+            let same = method(eight, m.slot).unwrap();
+            assert_eq!(m.name, same.name, "008's slot {}", m.slot);
+            if m.name != "GetInstalledDepots" {
+                assert_eq!((m.conv, m.ret, m.args), (same.conv, same.ret, same.args), "{}", m.name);
+            }
+        }
+        assert_eq!(at(apps, 17).conv, Conv::Unbridged);
     }
 
     /// D915: the four versions Clair Obscur asks for, at its flat exports'

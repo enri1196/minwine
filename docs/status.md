@@ -1149,6 +1149,15 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   callback layouts. The server browser's response objects are the game's:
   the client calls host objects, whose calls run on the game's objects on
   the thread that next asks for a callback (M11, D915).
+- Hogwarts Legacy's Steam set (M11, D1028):
+  - The bridge carries SteamUtils011, SteamClient015 and
+    STEAMAPPS_INTERFACE_VERSION006.
+  - SteamUser017's encrypted app ticket comes from the user's own Linux
+    client.
+  - The `steam.exe` helper writes `SteamPath` and `SteamExe` while the
+    client runs.
+  - The game passes `SteamAPI_Init` and gets its ticket and DLC data. It
+    then faults in its own code after shutting down its Steam pipe.
 - The display driver identity (M11, D845 to D849): each AMD card, and
   each NVIDIA card under NVIDIA's own driver, has an in-memory, read-only
   display class key (`Control\Class\{4d36e968-...}\NNNN`) with its name,
@@ -1574,6 +1583,23 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
     in the host test `streamline_plugins_verify_with_their_nested_nvidia_key`;
     the game itself was not run for this change.
   - Self-checking case `m11_nested_signature`.
+- Authenticode checks of a `WIN_CERTIFICATE` blob (M11, D1027), for
+  Hogwarts Legacy's check of `steam_api64.dll`:
+  - `CryptQueryObject` takes a PKCS #7 SignedData
+    (`CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED`) as well as a PE's embedded
+    signature, from a `CRYPT_DATA_BLOB` as well as a file, with trailing
+    padding ignored.
+  - `CryptMsgGetParam` answers `CMSG_CONTENT_PARAM` and
+    `CMSG_INNER_CONTENT_TYPE_PARAM`.
+  - `CryptMsgControl` checks a signer with `CMSG_CTRL_VERIFY_SIGNATURE` and
+    `CMSG_CTRL_VERIFY_SIGNATURE_EX`, given a public key, a certificate or a
+    chain. Its other control types are not supported.
+  - `CryptDecodeObject(Ex)` decodes `SPC_INDIRECT_DATA_OBJID` into a
+    `SIP_INDIRECT_DATA`.
+  - New: `CertFindExtension` and `CryptHashCertificate2`.
+  - Not observed natively. Self-checking case `m11_authenticode_blob`.
+  - The game passes the check and loads `steam_api64.dll`; its Steam set
+    is D1028.
 - tbs.dll over the host's TPM 2.0 (M11, D955): `Tbsi_Context_Create`,
   `Tbsi_GetDeviceInfo`, `Tbsi_Get_TCG_Log`, `Tbsip_Submit_Command` and
   `Tbsip_Context_Close` over minwine's `\Device\TPM`, which opens

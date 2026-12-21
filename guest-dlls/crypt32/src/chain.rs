@@ -433,7 +433,7 @@ pub extern "system" fn CertGetCertificateChain(
 }
 
 /// The structure `T` at `addr` (its `T::SIZE` bytes, at most 96).
-fn read_struct<T: Plain>(addr: u64) -> Option<T> {
+pub(crate) fn read_struct<T: Plain>(addr: u64) -> Option<T> {
     let mut raw = [0u8; 96];
     let n = T::SIZE.min(raw.len());
     ptr::read_bytes_into(GuestPtr::new(addr), &mut raw[..n]);

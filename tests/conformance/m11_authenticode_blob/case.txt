@@ -1,0 +1,15 @@
+# M11, D1027, self-checking (tests/guest-progs/m11_authenticode_blob.c):
+# Hogwarts Legacy's check of steam_api64.dll's Authenticode signature, as
+# its Proton trace shows it, on t46_trust's signed image (valid.bin, made by
+# `cargo test -p certs fixtures`): the WIN_CERTIFICATE passed as a blob to
+# CryptQueryObject (CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED, padding
+# included), the signer, CertFindCertificateInStore, CryptMsgControl
+# (CMSG_CTRL_VERIFY_SIGNATURE_EX with each signer type,
+# CMSG_CTRL_VERIFY_SIGNATURE), CMSG_CONTENT_PARAM and CryptDecodeObjectEx's
+# SIP_INDIRECT_DATA; then the file query, a changed signature,
+# CertFindExtension and CryptHashCertificate2. Learn's rules, minwine's
+# where D1027 says inferred. No goldens: no native run yet.
+exe = m11_authenticode_blob.exe
+since = M11
+oracle = no
+input = valid.bin valid.exe

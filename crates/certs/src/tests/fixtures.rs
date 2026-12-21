@@ -1,5 +1,5 @@
-//! The guest cases `t46_trust`'s (D739) and `m11_nested_signature`'s
-//! (D1015) files: signed images made here, byte for byte the files in
+//! The guest cases `t46_trust`'s (D739), `m11_nested_signature`'s
+//! (D1015) and `m11_authenticode_blob`'s (D1027) files: signed images made here, byte for byte the files in
 //! their `tests/conformance/` directories. RSA PKCS #1
 //! v1.5 and ECDSA (RFC 6979) signatures are deterministic, so the files
 //! are reproducible. `CERTS_WRITE_FIXTURES=1 cargo test -p certs fixtures`
@@ -50,6 +50,11 @@ fn nested_fixtures() -> Vec<(&'static str, Vec<u8>)> {
     ]
 }
 
+/// `m11_authenticode_blob`'s (D1027): `t46_trust`'s valid image.
+fn authenticode_fixtures() -> Vec<(&'static str, Vec<u8>)> {
+    fixtures().into_iter().filter(|(name, _)| *name == "valid.bin").collect()
+}
+
 fn dir() -> PathBuf {
     case_dir("t46_trust")
 }
@@ -62,7 +67,8 @@ fn case_dir(case: &str) -> PathBuf {
 fn guest_case_fixtures() {
     let write = std::env::var_os("CERTS_WRITE_FIXTURES").is_some();
     let all = fixtures().into_iter().map(|f| ("t46_trust", f));
-    for (case, (name, bytes)) in all.chain(nested_fixtures().into_iter().map(|f| ("m11_nested_signature", f))) {
+    let all = all.chain(nested_fixtures().into_iter().map(|f| ("m11_nested_signature", f)));
+    for (case, (name, bytes)) in all.chain(authenticode_fixtures().into_iter().map(|f| ("m11_authenticode_blob", f))) {
         let p = case_dir(case).join(name);
         if write {
             std::fs::write(&p, &bytes).unwrap();

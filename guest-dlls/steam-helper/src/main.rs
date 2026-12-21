@@ -13,7 +13,8 @@
 //! 2. When it runs, it writes `HKCU\Software\Valve\Steam\ActiveProcess`
 //!    (volatile): `pid` (its own process id: it lives as long as the game),
 //!    `SteamClientDll64` and `SteamClientDll`; and `InstallPath` of
-//!    `HKLM\SOFTWARE\WOW6432Node\Valve\Steam`. Without a client it writes
+//!    `HKLM\SOFTWARE\WOW6432Node\Valve\Steam`, and `SteamPath` and `SteamExe`
+//!    of `HKCU\Software\Valve\Steam` (D1028). Without a client it writes
 //!    nothing, and the game finds no Steam, as on Windows.
 //! 3. While the client runs, it also holds what a game may look for to see
 //!    a running client (D900): the named events `Steam3Master_SharedMemLock`
@@ -38,7 +39,7 @@ use guest_common::ptr::GuestPtr;
 use guest_common::{log, ptr};
 use nt_types::abi::{Msg, ProcessInformation, StartupInfoW, WndClassExW};
 use nt_types::{NtStatus, RawCall, Sysno};
-use steam_abi::{BLOCK_SIZE, BLOCK_SLOTS, CLIENT_DIR, CLIENT_DLL_32, EXTENSION_ID, helper, op};
+use steam_abi::{BLOCK_SIZE, BLOCK_SLOTS, CLIENT_DIR, CLIENT_DLL_32, EXTENSION_ID, HELPER_EXE, helper, op};
 
 /// The longest command line Windows passes (`UNICODE_STRING` units), and
 /// the longest string this program writes.
@@ -155,6 +156,14 @@ impl Wide {
         ptr::addr_of(&mut self.u)
     }
 
+    /// The same path as the Windows client writes it (D1028).
+    fn client_spelling(mut self) -> Wide {
+        for u in &mut self.u[..self.n] {
+            *u = helper::client_path_unit(*u);
+        }
+        self
+    }
+
     /// Its size in bytes with the NUL, as `RegSetValueExW` takes a string.
     fn size(&self) -> u32 {
         (2 * (self.n + 1)) as u32
@@ -211,6 +220,9 @@ fn publish() -> Option<u64> {
     // The client's own key first, stable, so that the volatile one below it
     // does not make it volatile too (D900's `Apps` key needs a stable parent).
     if let Some(steam) = create_key(HKEY_CURRENT_USER, &[helper::STEAM_KEY], REG_OPTION_NON_VOLATILE) {
+        // D1028: the client's folder and steam.exe, as the client spells them.
+        set_string(steam, helper::STEAM_PATH, &mut Wide::new(&[CLIENT_DIR]).client_spelling());
+        set_string(steam, helper::STEAM_EXE, &mut Wide::new(&[CLIENT_DIR, "\\", HELPER_EXE]).client_spelling());
         imports::RegCloseKey(steam);
     }
     let key = create_key(HKEY_CURRENT_USER, &[helper::ACTIVE_PROCESS_KEY], REG_OPTION_VOLATILE)?;

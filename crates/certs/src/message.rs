@@ -9,12 +9,13 @@
 //! the certificate's chain nor its validity time is looked at.
 
 use crate::asn1::{self, Tlv, tag};
-use crate::cert::Cert;
-use crate::crypto::Crypto;
+use crate::cert::{Algorithm, Cert, strip};
+use crate::crypto::{Crypto, PublicKey};
+use crate::name::encode_dotted;
 use crate::oid;
 use crate::pkcs7::{SignedData, SignerId, SignerInfo, find_in};
 use crate::status;
-use crate::trust::check_signer;
+use crate::trust::{check_signer, check_signer_key};
 
 /// `CRYPT_E_UNEXPECTED_MSG_TYPE`.
 pub const CRYPT_E_UNEXPECTED_MSG_TYPE: u32 = 0x8009_100A;
@@ -108,18 +109,52 @@ pub fn decode(blob: &[u8], index: u32) -> Result<Message<'_>, u32> {
     Ok(Message { sd, signer })
 }
 
+/// The content the caller gets (`CMSG_CONTENT_PARAM`, Learn: "If the inner
+/// type is not data, the encoded BLOB that requires further decoding is
+/// returned"): an OCTET STRING's octets (the `data` type, and every CMS
+/// `eContent`), else the content element's whole encoding (PKCS #7's other
+/// types, such as Authenticode's `SpcIndirectDataContent`, D954 rule 4,
+/// D1027). Empty when the message carries no content.
+pub fn content_of<'a>(sd: &SignedData<'a>) -> &'a [u8] {
+    match sd.content {
+        Some(t) if t.tag == tag::OCTET_STRING => t.value,
+        Some(t) => t.raw,
+        None => &[],
+    }
+}
+
+/// The index of `sd`'s signer that `issuer` (a `Name`'s encoding) and
+/// `serial` (big-endian) name (`CMSG_CTRL_VERIFY_SIGNATURE`'s `CERT_INFO`,
+/// D1027): the issuer compared byte for byte, the serial as an integer
+/// (leading zero octets ignored, inferred as for
+/// `CertFindCertificateInStore`, D739 §3).
+pub fn signer_index(sd: &SignedData<'_>, issuer: &[u8], serial: &[u8]) -> Option<usize> {
+    sd.signers().position(|s| {
+        matches!(s, Ok(SignerInfo { sid: SignerId::IssuerSerial { issuer: i, serial: n }, .. })
+            if i == issuer && strip(n) == strip(serial))
+    })
+}
+
+/// The key of a `CERT_PUBLIC_KEY_INFO` (D1027): its algorithm's dotted OID
+/// (`buf` holds the encoded one), the parameters' encoding, and the key bit
+/// string's unused bits and octets. `None` for a malformed OID or a key
+/// minwine does not verify with.
+pub fn key_of_info<'b>(
+    dotted: &[u8],
+    buf: &'b mut [u8; 64],
+    params: &'b [u8],
+    unused_bits: u32,
+    key: &'b [u8],
+) -> Option<PublicKey<'b>> {
+    let oid = encode_dotted(dotted, buf)?;
+    let unused = u8::try_from(unused_bits).ok()?;
+    PublicKey::from_parts(&Algorithm { oid, params }, unused, key)
+}
+
 impl<'a> Message<'a> {
-    /// The content the caller gets (`CMSG_CONTENT_PARAM`): an OCTET
-    /// STRING's octets (the `data` type, and every CMS `eContent`), else
-    /// the content element's whole encoding (PKCS #7's other types, such
-    /// as Authenticode's `SpcIndirectDataContent`, D954 rule 4). Empty when
-    /// the message carries no content.
+    /// The content the caller gets (`CMSG_CONTENT_PARAM`): [`content_of`].
     pub fn content(&self) -> &'a [u8] {
-        match self.sd.content {
-            Some(t) if t.tag == tag::OCTET_STRING => t.value,
-            Some(t) => t.raw,
-            None => &[],
-        }
+        content_of(&self.sd)
     }
 
     /// The certificate of the message the signer names, `None` if it holds
@@ -152,6 +187,13 @@ impl<'a> Message<'a> {
     /// verify. The content-type attribute is not compared (D954 rule 3).
     pub fn verify(&self, crypto: &mut impl Crypto, cert: &Cert<'_>) -> Result<(), u32> {
         check_signer(crypto, &self.signer, cert, self.sd.content_bytes(), None)
+    }
+
+    /// [`verify`](Self::verify) with the signer's key itself
+    /// (`CryptMsgControl`'s verification, D1027; `None` is a key minwine
+    /// does not verify with, `NTE_BAD_ALGID`).
+    pub fn verify_key(&self, crypto: &mut impl Crypto, key: Option<PublicKey<'_>>) -> Result<(), u32> {
+        check_signer_key(crypto, &self.signer, key, self.sd.content_bytes(), None)
     }
 }
 

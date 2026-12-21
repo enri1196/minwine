@@ -9,7 +9,7 @@ use nt_types::abi::{
 
 use crate::asn1;
 use crate::cert::{Algorithm, Cert};
-use crate::pkcs7::{Attribute, SignerId, SignerInfo};
+use crate::pkcs7::{Attribute, IndirectData, SignerId, SignerInfo};
 
 /// `X509_ASN_ENCODING | PKCS_7_ASN_ENCODING`.
 pub const ENCODING: u32 = 0x0001_0001;
@@ -268,6 +268,67 @@ pub fn signer_info_size(s: &SignerInfo<'_>) -> usize {
 /// `out` (`signer_info_size` bytes).
 pub fn write_signer_info(s: &SignerInfo<'_>, base: u64, out: &mut [u8]) {
     signer_info(s, base, Some(out));
+}
+
+// ------------------------------------------- Authenticode content (D1027)
+
+nt_types::abi_struct! {
+    #[layout(size = 64, plain)]
+    /// `SIP_INDIRECT_DATA` (`mssip.h`): `Data` is a
+    /// `CRYPT_ATTRIBUTE_TYPE_VALUE` (the OID, then the value's encoding).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SipIndirectData {
+        pub data_psz_obj_id: u64 = 0,
+        pub data_value: CryptBlob = 8,
+        pub digest_algorithm: CryptAlgorithmIdentifier = 24,
+        pub digest: CryptBlob = 48,
+    }
+}
+
+nt_types::abi_struct! {
+    #[layout(size = 32, plain)]
+    /// `CMSG_CTRL_VERIFY_SIGNATURE_EX_PARA` (`wincrypt.h`).
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CmsgCtrlVerifySignatureExPara {
+        pub cb_size: u32 = 0,
+        pub h_crypt_prov: u64 = 8,
+        pub dw_signer_index: u32 = 16,
+        pub dw_signer_type: u32 = 20,
+        pub pv_signer: u64 = 24,
+    }
+}
+
+/// Write (or measure) the `SIP_INDIRECT_DATA` of `d` at `base`
+/// (`CryptDecodeObjectEx(SPC_INDIRECT_DATA_OBJID)`, D1027): the structure,
+/// then the data's value encoding, the digest algorithm's parameters, the
+/// digest and the two dotted OIDs, each part 8-aligned where it starts
+/// (the order and the packing are inferred).
+fn sip_indirect_data(d: &IndirectData<'_>, base: u64, out: Option<&mut [u8]>) -> usize {
+    let mut a = Arena { out, base, at: 0 };
+    let head = a.reserve(SipIndirectData::SIZE);
+    a.align();
+    let data_value = a.bytes(d.data_value);
+    a.align();
+    let digest_algorithm = a.algorithm(&d.digest_algorithm);
+    a.align();
+    let digest = a.bytes(d.digest);
+    a.align();
+    let data_psz_obj_id = a.oid(d.data_type);
+    a.put(head, &SipIndirectData { data_psz_obj_id, data_value, digest_algorithm, digest });
+    a.at
+}
+
+/// The size of the `SIP_INDIRECT_DATA` block for `d`.
+pub fn sip_indirect_data_size(d: &IndirectData<'_>) -> usize {
+    sip_indirect_data(d, 0, None)
+}
+
+/// Write `d`'s `SIP_INDIRECT_DATA` block, for the address `base`, into
+/// `out` (`sip_indirect_data_size` bytes).
+pub fn write_sip_indirect_data(d: &IndirectData<'_>, base: u64, out: &mut [u8]) {
+    sip_indirect_data(d, base, Some(out));
 }
 
 // ------------------------------------------------------------- chains (D910)

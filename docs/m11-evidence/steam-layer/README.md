@@ -690,3 +690,31 @@ launched for this. Its strings name `SteamMatchMaking009`,
   - `SteamAPI_gameserveritem_t_Construct` (`0x13b403640`) writes the
     `CSteamID` member at `0x16c` (364), after the `int` at `0x168`: the
     class is not 8-aligned inside the struct.
+
+## Hogwarts Legacy's Steam set (D1028)
+
+`steamapps/common/Hogwarts Legacy/Engine/Binaries/ThirdParty/Steamworks/Steamv165/Win64/steam_api64.dll`
+(319128 bytes, sha256 first 16 `e6d9bafb9a41e42f`, Steamworks v165,
+SteamClient023, image base `0x13b400000`) was read on 2026-12-21,
+read-only.
+
+- `hogwarts-flat-slots.txt`: for each of its 921 `SteamAPI_ISteam*_*` flat
+  exports, the vtable slot its body calls (`objdump -d` from the export's
+  address to the first `jmp`/`call *disp(%reg)`, or a `mov disp(%rax),%r10`
+  then `jmp *%r10`); all 921 resolved. `sret` marks a body that passes a
+  hidden return pointer in `rdx`. The same reader gives
+  `gowr-flat-slots.txt`'s SteamUtils lines exactly. SteamUtils011's slots
+  in `api/steam/interfaces.txt` come from here.
+- `0x13b407410`, reached from `SteamAPI_RunCallbacks`: the client's slot 12
+  (`GetISteamGenericInterface`) with "SteamUtils011" (`0x13b42c3e0`), then
+  the utils object's slot 8 (`GetAppID`) and slot 13 (`0x13b40747e`, no
+  argument, no flat export): `RunFrame`.
+- The game's `Phoenix/Binaries/Win64/HogwartsLegacy.exe` holds the strings
+  `SteamClient015`, `SteamUser017` and `STEAMAPPS_INTERFACE_VERSION006`
+  far from its other Steam version strings (file offsets near
+  `0x163c25a0`).
+- Proton 11.0's `files/lib/wine/x86_64-windows/lsteamclient.dll` keeps its
+  symbols. The vtables `winISteamClient_SteamClient015_vtable`,
+  `winISteamApps_STEAMAPPS_INTERFACE_VERSION006_vtable` and
+  `winISteamUser_SteamUser017_vtable` were read through them, slot by slot,
+  for the order only (read for behaviour, not copied).
