@@ -23,7 +23,11 @@
 //!   asynchronous one ([`request_flags::ASYNC`]) the call answers at once
 //!   (error 0: accepted) and the completion goes to the process's queue,
 //!   signalled through the event given to [`op::QUEUE`] and read with
-//!   [`op::DRAIN`].
+//!   [`op::DRAIN`]. An asynchronous `AVAILABLE` or `READ` whose output can
+//!   hold an [`Outcome`] and a [`Completion`] is polled once at the call
+//!   (D1025): when it is ready then, the call answers the completion as
+//!   `DRAIN` would (its outcome, the record with a non-zero operation, its
+//!   data) and nothing is queued; otherwise it answers the outcome alone.
 //!
 //! Strings are UTF-8 without NULs, their lengths in the records. All
 //! integers are little-endian.
@@ -60,11 +64,15 @@ pub mod op {
     /// `STATUS_BUFFER_TOO_SMALL` when the output is shorter.
     pub const HEADERS: u32 = 7;
     /// Handle a request. Output [`super::Outcome`] (`value` the bytes
-    /// available, 0 at the end). Completes when bytes are buffered.
+    /// available, 0 at the end). Completes when bytes are buffered. An
+    /// asynchronous one may complete in the call (D1025, the module's
+    /// notes).
     pub const AVAILABLE: u32 = 8;
     /// Handle a request. Input `u32` most bytes. Output [`super::Outcome`]
     /// (`value` the count) then the bytes. Completes when bytes are
-    /// buffered.
+    /// buffered. An asynchronous one may complete in the call (D1025, the
+    /// module's notes); its bytes then follow the [`super::Completion`],
+    /// or it is queued when they do not fit the output.
     pub const READ: u32 = 9;
     /// Handle a request. Ends the operation in progress with
     /// `ERROR_WINHTTP_OPERATION_CANCELLED`, its completion.

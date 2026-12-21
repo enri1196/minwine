@@ -815,3 +815,125 @@ fn shutdown_drops_every_request() {
     }
     assert_eq!(e.spawn(async {}), 0, "no task starts after shutdown");
 }
+
+#[test]
+fn a_task_polled_at_spawn_finishes_there_or_goes_on_with_the_executor() {
+    // D1025: the first poll runs on the spawning thread. Ready there: no
+    // task is left and the executor never polls it.
+    let e = exec();
+    let here = thread::current().id();
+    let (tx, rx) = mpsc::channel();
+    let t = tx.clone();
+    assert_eq!(e.spawn_polled(async move { t.send(thread::current().id()).unwrap() }), 0);
+    assert_eq!(rx.try_recv().unwrap(), here, "finished on the spawning thread");
+    assert_eq!(e.live(), 0);
+    // Pending there: the waker it registered in that poll is the task's,
+    // so a wake from elsewhere has the executor poll it again.
+    let flag = Arc::new(crate::rt::Signal::default());
+    let f = flag.clone();
+    let id = e.spawn_polled(async move {
+        std::future::poll_fn(|cx| f.poll_set(cx)).await;
+        tx.send(thread::current().id()).unwrap();
+    });
+    assert_ne!(id, 0);
+    assert_eq!(e.live(), 1);
+    assert!(rx.try_recv().is_err(), "still pending");
+    flag.set();
+    let other = wait(&e, &rx);
+    assert_ne!(other, here, "the executor's thread polled it");
+    let end = Instant::now() + Duration::from_secs(5);
+    while e.live() != 0 {
+        assert!(Instant::now() < end, "the task did not end");
+        thread::sleep(Duration::from_millis(2));
+    }
+    // After shutdown nothing runs.
+    e.shutdown();
+    assert_eq!(e.spawn_polled(async { panic!("not polled") }), 0);
+}
+
+/// Where an operation's request and answer come back.
+type Answered = mpsc::Receiver<(Request, Result<Answer, Fail>)>;
+
+/// Start `op` on `req` with its first poll now (D1025): whether that poll
+/// finished it, and where its answer comes.
+fn polled(exec: &Arc<Exec>, mut req: Request, op: Op) -> (bool, Answered) {
+    let (tx, rx) = mpsc::channel();
+    let e = exec.clone();
+    let id = exec.spawn_polled(async move {
+        let r = req.perform(&e, op).await;
+        let _ = tx.send((req, r));
+    });
+    (id == 0, rx)
+}
+
+#[test]
+fn a_receive_keeps_the_body_that_came_with_its_headers() {
+    // D1025: a body sent with its headers is in hyper's body channel, its
+    // end too, by the time the receive completes: AVAILABLE and READ
+    // complete in their first poll, and after the last byte AVAILABLE
+    // answers 0 in its first poll too (plain and TLS, with a reactor and
+    // without).
+    let port = http_server();
+    let p = pki(&["localhost"], false);
+    let tls_port = tls_server(p.server.clone());
+    let s = session();
+    s.add_root(&p.ca_der);
+    let targets =
+        [target(false, "127.0.0.1", port, "GET", "/plain"), target(true, "localhost", tls_port, "GET", "/plain")];
+    for (e, t) in
+        [exec(), Exec::new(Arc::new(NoReactor))].into_iter().flat_map(|e| targets.clone().map(|t| (e.clone(), t)))
+    {
+        for _ in 0..20 {
+            let r = Request::open(s.clone(), t.clone()).unwrap();
+            let (r, a) = run(&e, r, Op::Send { headers: String::new(), body: Vec::new(), more: 0 });
+            a.unwrap();
+            let (r, a) = run(&e, r, Op::Receive);
+            a.unwrap();
+            let (now, rx) = polled(&e, r, Op::Available);
+            assert!(now, "AVAILABLE in its first poll");
+            let (r, a) = rx.try_recv().unwrap();
+            assert_eq!(a, Ok(Answer::Available(5)));
+            let (now, rx) = polled(&e, r, Op::Read { max: 100 });
+            assert!(now, "READ in its first poll");
+            let (r, a) = rx.try_recv().unwrap();
+            assert_eq!(a, Ok(Answer::Read(b"hello".to_vec())));
+            let (now, rx) = polled(&e, r, Op::Available);
+            assert!(now, "the end in its first poll");
+            assert_eq!(rx.try_recv().unwrap().1, Ok(Answer::Available(0)));
+        }
+    }
+}
+
+#[test]
+fn a_body_sent_after_the_headers_is_waited_for() {
+    // D1025: bytes that have not arrived are not waited for in the first
+    // poll: it is Pending, and the answer comes when they do.
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let (go_tx, go_rx) = mpsc::channel::<()>();
+    thread::spawn(move || {
+        let Some(s) = l.incoming().flatten().next() else { return };
+        let mut r = BufReader::new(s.try_clone().unwrap());
+        let _ = read_request(&mut r);
+        let mut w = s;
+        let _ = w.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n");
+        let _ = w.flush();
+        if go_rx.recv().is_ok() {
+            let _ = w.write_all(b"late");
+        }
+        let _ = go_rx.recv();
+    });
+    let e = exec();
+    let r = Request::open(session(), target(false, "127.0.0.1", port, "GET", "/")).unwrap();
+    let (r, a) = run(&e, r, Op::Send { headers: String::new(), body: Vec::new(), more: 0 });
+    a.unwrap();
+    let (r, a) = run(&e, r, Op::Receive);
+    a.unwrap();
+    let (now, rx) = polled(&e, r, Op::Available);
+    assert!(!now, "Pending: nothing has arrived");
+    assert!(rx.try_recv().is_err());
+    go_tx.send(()).unwrap();
+    let (_, a) = wait(&e, &rx);
+    assert_eq!(a, Ok(Answer::Available(4)));
+    let _ = go_tx.send(());
+}

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-20
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1025
 - **Superseded by:** —
 
 In asynchronous mode, `WinHttpQueryDataAvailable` writes the count to a non-NULL `lpdwNumberOfBytesAvailable`, and `WinHttpReadData` writes the bytes read to a non-NULL `lpdwNumberOfBytesRead`, when the operation completes and before its `DATA_AVAILABLE` or `READ_COMPLETE` callback. After either call is accepted, the calling thread waits up to 200 ms for the operation and its callbacks to end before it returns. It does not wait on the callback thread.

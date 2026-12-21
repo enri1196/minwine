@@ -190,12 +190,36 @@ impl Exec {
     /// Run `fut` as a task; its id (0 when the executor is closed and the
     /// future was dropped).
     pub fn spawn<F: Future<Output = ()> + Send + 'static>(&self, fut: F) -> u64 {
+        let Some(task) = self.add(fut) else { return 0 };
+        task.wake_by_ref();
+        task.id
+    }
+
+    /// Run `fut` as a task whose first poll happens now, on this thread
+    /// (D1025): its id while it is pending, 0 when that poll finished it
+    /// (or the executor is closed and the future was dropped).
+    ///
+    /// The poll uses the task's own waker, the one the executor's polls
+    /// use, so whatever the future registers in it (a readiness poll, a
+    /// timeout, another task's wake) queues the task for the executor as
+    /// usual; a wake during the poll queues it too, and the executor's poll
+    /// then waits for this one to end (the task's future is behind a
+    /// mutex). No wake-up is lost and the future is never polled by two
+    /// threads at once.
+    pub fn spawn_polled<F: Future<Output = ()> + Send + 'static>(&self, fut: F) -> u64 {
+        let Some(task) = self.add(fut) else { return 0 };
+        if self.poll_task(&task) { 0 } else { task.id }
+    }
+
+    /// A new task for `fut`, not yet queued; `None` when the executor is
+    /// closed (the future is dropped).
+    fn add<F: Future<Output = ()> + Send + 'static>(&self, fut: F) -> Option<Arc<Task>> {
         let task = {
             let mut tasks = lock(&self.tasks);
             if self.closed.load(Ordering::SeqCst) {
                 drop(tasks);
                 drop(fut);
-                return 0;
+                return None;
             }
             let id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
             let t = Arc::new(Task {
@@ -210,8 +234,7 @@ impl Exec {
             t
         };
         self.stats.spawned.fetch_add(1, Ordering::Relaxed);
-        task.wake_by_ref();
-        task.id
+        Some(task)
     }
 
     /// Drop task `id`'s future: now, or right after a poll in progress on
@@ -272,20 +295,22 @@ impl Exec {
         for _ in 0..budget {
             let Some(t) = lock(&self.ready).pop_front() else { return };
             t.queued.store(false, Ordering::SeqCst);
-            self.poll_task(&t);
+            let _ = self.poll_task(&t);
         }
     }
 
-    fn poll_task(&self, t: &Arc<Task>) {
+    /// Poll task `t` once; true when it is over (finished, cancelled, or
+    /// its future already gone).
+    fn poll_task(&self, t: &Arc<Task>) -> bool {
         if t.cancelled.load(Ordering::SeqCst) {
             t.drop_future();
-            return;
+            return true;
         }
         let waker = Waker::from(t.clone());
         let mut cx = Context::from_waker(&waker);
         let finished = {
             let mut g = lock(&t.fut);
-            let Some(f) = g.as_mut() else { return };
+            let Some(f) = g.as_mut() else { return true };
             self.stats.polls.fetch_add(1, Ordering::Relaxed);
             self.stats.note_thread();
             match f.as_mut().poll(&mut cx) {
@@ -300,11 +325,15 @@ impl Exec {
         };
         if finished {
             lock(&self.tasks).remove(&t.id);
-        } else if t.cancelled.load(Ordering::SeqCst) {
+            return true;
+        }
+        if t.cancelled.load(Ordering::SeqCst) {
             // Cancelled while this thread polled it.
             let f = lock(&t.fut).take();
             drop(f);
+            return true;
         }
+        false
     }
 
     /// The reactor refused a poll or a timeout for the task behind

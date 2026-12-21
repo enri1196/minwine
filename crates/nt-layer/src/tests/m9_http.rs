@@ -413,3 +413,103 @@ fn set_redirects_takes_a_policy_on_a_request() {
     assert_eq!(call(&mut t, r, op::CLOSE, &[], 16).0, NtStatus::SUCCESS);
     assert_eq!(call(&mut t, s, op::CLOSE, &[], 16).0, NtStatus::SUCCESS);
 }
+
+/// Send, then receive, an asynchronous request through the queue.
+fn sent_and_received(t: &mut T, r: u64) {
+    assert_eq!(outcome(&call(t, r, op::SEND, &SEND0, 16).1), Outcome::ok(0));
+    let (o, c, _) = drain(t);
+    assert_eq!((o.error, c.operation), (0, op::SEND));
+    assert_eq!(outcome(&call(t, r, op::RECEIVE, &[], 16).1), Outcome::ok(0));
+    let (o, c, _) = drain(t);
+    assert_eq!((o.error, c.operation), (0, op::RECEIVE));
+}
+
+/// Is the queue empty (one drain, no completion)?
+fn queue_empty(t: &mut T) -> bool {
+    let (st, out) = call(t, 0, op::DRAIN, &[], 0x4000);
+    st == NtStatus::SUCCESS && Completion::read_from(&out[16..]).unwrap().operation == 0
+}
+
+#[test]
+fn a_ready_asynchronous_read_is_answered_in_its_call_and_not_queued() {
+    // D1025: an asynchronous AVAILABLE or READ whose answer is buffered
+    // completes in its call: the reply is DRAIN's (outcome, record, data).
+    let mut t = T::new("http-inline-ready");
+    let port = server("hello");
+    let ev = event(&mut t);
+    call(&mut t, 0, op::QUEUE, &ev.to_le_bytes(), 16);
+    let s = session(&mut t);
+    let (_, r) = request_tagged(&mut t, s, port, "/", request_flags::ASYNC, 7);
+    sent_and_received(&mut t, r);
+    // One byte through the queue (an output too short for the record is
+    // never answered inline); the other four stay buffered.
+    assert_eq!(outcome(&call(&mut t, r, op::READ, &1u32.to_le_bytes(), 16).1), Outcome::ok(0));
+    let (o, c, data) = drain(&mut t);
+    assert_eq!((o, c.operation, &data[..]), (Outcome::ok(1), op::READ, &b"h"[..]));
+    // AVAILABLE: answered now.
+    let (st, out) = call(&mut t, r, op::AVAILABLE, &[], 64);
+    assert_eq!(st, NtStatus::SUCCESS);
+    assert_eq!(out.len(), 40, "outcome and record, no data");
+    assert_eq!(outcome(&out), Outcome::ok(4));
+    let c = Completion::read_from(&out[16..]).unwrap();
+    assert_eq!(c, Completion { tag: 7, id: r, operation: op::AVAILABLE, wait_ms: 0 });
+    assert!(queue_empty(&mut t), "nothing queued");
+    // READ: answered now with its bytes.
+    let (st, out) = call(&mut t, r, op::READ, &100u32.to_le_bytes(), 40 + 100);
+    assert_eq!(st, NtStatus::SUCCESS);
+    assert_eq!(outcome(&out), Outcome::ok(4));
+    assert_eq!(Completion::read_from(&out[16..]).unwrap().operation, op::READ);
+    assert_eq!(&out[40..], b"ello");
+    assert!(queue_empty(&mut t), "nothing queued");
+    // The request is free for the next operation at once.
+    assert_eq!(outcome(&call(&mut t, r, op::AVAILABLE, &[], 16).1).error, 0);
+    let (o, c, _) = drain(&mut t);
+    assert_eq!((o, c.operation), (Outcome::ok(0), op::AVAILABLE), "the end");
+    assert_eq!(call(&mut t, r, op::CLOSE, &[], 16).0, NtStatus::SUCCESS);
+}
+
+#[test]
+fn a_pending_asynchronous_read_is_accepted_and_queued_as_before() {
+    // D1025, D751: a read whose bytes have not arrived answers its outcome
+    // alone and completes through the queue; a ready one whose bytes do
+    // not fit the output is queued too.
+    let mut t = T::new("http-inline-pending");
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        let Some(s) = l.incoming().flatten().next() else { return };
+        let mut r = BufReader::new(s.try_clone().unwrap());
+        loop {
+            let mut line = String::new();
+            if r.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                break;
+            }
+        }
+        let mut w = s;
+        let _ = write!(w, "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n");
+        let _ = w.flush();
+        if go_rx.recv().is_ok() {
+            let _ = write!(w, "0123456789");
+        }
+        let _ = go_rx.recv();
+    });
+    let ev = event(&mut t);
+    call(&mut t, 0, op::QUEUE, &ev.to_le_bytes(), 16);
+    let s = session(&mut t);
+    let (_, r) = request_tagged(&mut t, s, port, "/", request_flags::ASYNC, 9);
+    sent_and_received(&mut t, r);
+    let (st, out) = call(&mut t, r, op::READ, &4u32.to_le_bytes(), 64);
+    assert_eq!((st, out.len(), outcome(&out)), (NtStatus::SUCCESS, 16, Outcome::ok(0)), "accepted");
+    assert_eq!(outcome(&call(&mut t, r, op::AVAILABLE, &[], 64).1).error, error::INCORRECT_HANDLE_STATE, "busy");
+    go_tx.send(()).unwrap();
+    let (o, c, data) = drain(&mut t);
+    assert_eq!((o, c.tag, c.operation, &data[..]), (Outcome::ok(4), 9, op::READ, &b"0123"[..]));
+    // Ready, but six bytes do not fit 40 + 2: queued instead.
+    let (st, out) = call(&mut t, r, op::READ, &6u32.to_le_bytes(), 42);
+    assert_eq!((st, out.len(), outcome(&out)), (NtStatus::SUCCESS, 16, Outcome::ok(0)));
+    let (o, c, data) = drain(&mut t);
+    assert_eq!((o, c.operation, &data[..]), (Outcome::ok(6), op::READ, &b"456789"[..]));
+    assert_eq!(call(&mut t, r, op::CLOSE, &[], 16).0, NtStatus::SUCCESS);
+    let _ = go_tx.send(());
+}

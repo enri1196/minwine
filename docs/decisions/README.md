@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1007 entries: 996 active, 11 superseded.
+1008 entries: 997 active, 11 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1024,7 +1024,7 @@ is in `claude.md`, section "Decisions".
 | D1014 | God of War Ragnarok runs with SteamDeck=1 under --steam | active | M11 | — | — | [D1014-god-of-war-ragnarok-runs-with-steamdeck-1-under-steam.md](D1014-god-of-war-ragnarok-runs-with-steamdeck-1-under-steam.md) |
 | D1015 | M11: nested signatures and the strong signature policy for NVIDIA Streamline (amends D739, D954) | active | M11 | — | — | [D1015-m11-nested-signatures-and-the-strong-signature-policy-for-nvidia-streamline-amends-d739-d954.md](D1015-m11-nested-signatures-and-the-strong-signature-policy-for-nvidia-streamline-amends-d739-d954.md) |
 | D1016 | Wine entry points in ntdll, and LoadLibrary normalises drive-absolute paths | active | M11 | — | — | [D1016-m11-wine-entry-points-in-ntdll-and-loadlibrary-normalises-drive-absolute-paths.md](D1016-m11-wine-entry-points-in-ntdll-and-loadlibrary-normalises-drive-absolute-paths.md) |
-| D1017 | Asynchronous WinHTTP writes the caller's counts and completes at once when it can | active | M11 | — | — | [D1017-m11-asynchronous-winhttp-writes-the-caller-s-counts-and-completes-at-once-when-it-can.md](D1017-m11-asynchronous-winhttp-writes-the-caller-s-counts-and-completes-at-once-when-it-can.md) |
+| D1017 | Asynchronous WinHTTP writes the caller's counts and completes at once when it can | active | M11 | D1025 | — | [D1017-m11-asynchronous-winhttp-writes-the-caller-s-counts-and-completes-at-once-when-it-can.md](D1017-m11-asynchronous-winhttp-writes-the-caller-s-counts-and-completes-at-once-when-it-can.md) |
 | D1018 | A thread affinity mask keeps the process's processors (amends D75) | active | M11 | — | — | [D1018-m11-a-thread-affinity-mask-keeps-the-process-s-processors-amends-d75.md](D1018-m11-a-thread-affinity-mask-keeps-the-process-s-processors-amends-d75.md) |
 | D1019 | A topmost monitor-sized window is fullscreen, and Steam's virtual gamepad info reaches SDL | active | M11 | — | — | [D1019-m11-a-topmost-monitor-sized-window-is-fullscreen-and-steam-s-virtual-gamepad-info-reaches-sdl.md](D1019-m11-a-topmost-monitor-sized-window-is-fullscreen-and-steam-s-virtual-gamepad-info-reaches-sdl.md) |
 | D1020 | A fullscreen window moved to another display leaves fullscreen first | active | M11 | — | — | [D1020-m11-a-fullscreen-window-moved-to-another-display-leaves-fullscreen-first.md](D1020-m11-a-fullscreen-window-moved-to-another-display-leaves-fullscreen-first.md) |
@@ -1032,5 +1032,6 @@ is in `claude.md`, section "Decisions".
 | D1022 | M11: amdxcffx64.dll 4.1.1, pinned, fetched by the user, never shipped | active | M11 | D1023 | — | [D1022-m11-amdxcffx64-dll-4-1-1-pinned-fetched-by-the-user-never-shipped.md](D1022-m11-amdxcffx64-dll-4-1-1-pinned-fetched-by-the-user-never-shipped.md) |
 | D1023 | M11: only UpdateFfxApiProvider is forwarded; the provider reaches System32 through a per-run link (amends D1021, D1022) | active | M11 | D1024 | — | [D1023-m11-only-updateffxapiprovider-is-forwarded-the-provider-reaches-system32-through-a-per-run-link-amends-d1021-d1022.md](D1023-m11-only-updateffxapiprovider-is-forwarded-the-provider-reaches-system32-through-a-per-run-link-amends-d1021-d1022.md) |
 | D1024 | M11: lzma-rs 0.3.0 decodes the FSR 4 provider's xz download (amends D1023) | active | M11 | — | — | [D1024-m11-lzma-rs-0-3-0-decodes-the-fsr-4-provider-s-xz-download-amends-d1023.md](D1024-m11-lzma-rs-0-3-0-decodes-the-fsr-4-provider-s-xz-download-amends-d1023.md) |
+| D1025 | M11: asynchronous WinHTTP completes inline when the answer is ready, and never waits (amends D1017) | active | M11 | — | — | [D1025-m11-asynchronous-winhttp-completes-inline-when-the-answer-is-ready-and-never-waits-amends-d1017.md](D1025-m11-asynchronous-winhttp-completes-inline-when-the-answer-is-ready-and-never-waits-amends-d1017.md) |
 
 <!-- index:end -->

@@ -12,7 +12,9 @@
 //!   returns at once; its completion goes to the process's completion
 //!   queue, which one callback thread per process (made at the first
 //!   asynchronous operation) waits on, drains, and turns into status
-//!   callbacks.
+//!   callbacks. An asynchronous QueryDataAvailable or ReadData whose answer
+//!   is ready when it is called completes inside the call, its callback on
+//!   the calling thread (D1025).
 //! - [`crack`]: `WinHttpCrackUrl`; [`query`]: `WinHttpQueryHeaders`;
 //!   the `machine-roots` crate: the prefix's machine root store for TLS
 //!   (shared with wininet, D835); [`options`]:
@@ -122,6 +124,16 @@ struct Callback {
     context: u64,
 }
 
+/// The most operations completing inline at once on one request (D1025,
+/// minwine's choice). A `READ_COMPLETE` callback that starts the next read
+/// nests a callback frame, a `WinHttpReadData` frame and a [`deliver`]
+/// frame on the program's stack per level. Four levels cover the patterns
+/// seen (God of War Ragnarök needs one; OpenTTD's DATA_AVAILABLE and
+/// READ_COMPLETE chain takes two per chunk) while keeping that stack small
+/// on any thread: past them, a ready operation goes to the callback thread
+/// and the stack unwinds.
+const MAX_INLINE: usize = 4;
+
 // A request's phase.
 const OPEN: u32 = 0;
 const SENT: u32 = 1;
@@ -157,13 +169,15 @@ struct Inet {
     write_at: u64,
     write_left: u32,
     write_done: u32,
-    /// Callbacks for this handle running on the callback thread now.
+    /// Callbacks for this handle running now: on the callback thread, or
+    /// inline on a calling thread (D1025).
     calling: u32,
-    /// An event a closing thread waits on until `calling` is 0.
+    /// An event a closing thread waits on until the callbacks of other
+    /// threads end: set at each end of one.
     waiter: u64,
-    /// The event a caller waits on for its operation's callbacks to end
-    /// (D1017).
-    inline_ev: u64,
+    /// The threads completing an operation inline now, one entry per
+    /// nested call, 0 for a free entry (D1025): at most [`MAX_INLINE`].
+    inline: [u32; MAX_INLINE],
     /// `WinHttpCloseHandle` was called: the handle is no longer live.
     closing: bool,
     /// `HANDLE_CLOSING` was delivered: no callback follows (Learn).
@@ -200,7 +214,7 @@ impl Inet {
             write_done: 0,
             calling: 0,
             waiter: 0,
-            inline_ev: 0,
+            inline: [0; MAX_INLINE],
             closing: false,
             ended: false,
             headers: None,
@@ -633,47 +647,53 @@ fn deliver(o: Outcome, c: Completion, data: Bytes) {
     }
     with_any(h, |x| {
         if x.host == c.id {
-            x.calling -= 1;
-            if x.calling == 0 && x.waiter != 0 {
-                k::NtSetEvent(x.waiter, 0);
-            }
-            if x.calling == 0 && x.inline_ev != 0 {
-                k::NtSetEvent(x.inline_ev, 0);
-            }
+            end_call(x);
         }
     });
 }
 
-/// After an asynchronous QueryDataAvailable or ReadData was accepted: wait a
-/// moment for its completion and callbacks, so that one the host can answer
-/// at once ends before the call returns, as WinHTTP completes such an
-/// operation on the calling thread (D1017). Not on the callback thread.
-fn settle(h: u64, ev: u64) {
-    if ev == 0 || k::GetCurrentThreadId() == callback_tid() {
-        return;
+/// One callback for `x` ended: a closing thread re-checks what it waits
+/// for.
+fn end_call(x: &mut Inet) {
+    x.calling -= 1;
+    if x.waiter != 0 {
+        k::NtSetEvent(x.waiter, 0);
     }
-    // 200 ms, relative.
-    let mut timeout: i64 = -2_000_000;
-    loop {
-        let pending = with_any(h, |x| x.busy || x.calling > 0).unwrap_or(false);
-        if !pending {
-            break;
-        }
-        if k::NtWaitForSingleObject(ev, 0, addr_of(&mut timeout)) != 0 {
-            break;
-        }
-    }
-    with_any(h, |x| x.inline_ev = 0);
 }
 
-/// An auto-reset event for [`settle`], registered on `h`; 0 if none.
-fn settle_event(h: u64) -> u64 {
-    let mut ev = 0u64;
-    if k::GetCurrentThreadId() == callback_tid() || k::NtCreateEvent(addr_of(&mut ev), 0x1F_0003, 0, 1, 0) != 0 {
-        return 0;
+/// Start an asynchronous QueryDataAvailable or ReadData (D1025): the host
+/// polls it once, and when its answer is ready then, its completion runs
+/// here, on the calling thread, before the call returns: the count to the
+/// caller's pointer and the callback, as [`deliver`] runs them on the
+/// callback thread. Otherwise it completes there later (D751). The calling
+/// thread never waits. Past [`MAX_INLINE`] nested completions on the
+/// handle, the host is not asked to answer at once (an output too short for
+/// a completion), so a ready operation goes to the callback thread.
+/// `out_hint` is the output a completion needs.
+fn submit_inline(h: u64, operation: u32, input: &[u8], arg: u64, out_hint: usize) -> Result<(), u32> {
+    let me = k::GetCurrentThreadId();
+    let frame = with(h, |o| {
+        let i = o.inline.iter().position(|&t| t == 0)?;
+        o.inline[i] = me;
+        Some(i)
+    })?;
+    let hint = if frame.is_some() { out_hint } else { Outcome::SIZE };
+    let r = match start(h, operation, input, arg, hint) {
+        Ok(Some((o, c, data))) => {
+            deliver(o, c, data);
+            Ok(())
+        }
+        Ok(None) => Ok(()),
+        Err(e) => Err(e),
+    };
+    if let Some(i) = frame {
+        with_any(h, |o| {
+            if o.inline[i] == me {
+                o.inline[i] = 0;
+            }
+        });
     }
-    with_any(h, |x| x.inline_ev = ev);
-    ev
+    r
 }
 
 /// After an asynchronous write's piece of `n` bytes: give the host the
@@ -729,18 +749,26 @@ fn refused_write(h: u64, e: u32) {
     });
     if live == Some(true) {
         notify_error(h, api::WRITE_DATA, e);
-        with_any(h, |x| {
-            x.calling -= 1;
-            if x.calling == 0 && x.waiter != 0 {
-                k::NtSetEvent(x.waiter, 0);
-            }
-        });
+        with_any(h, end_call);
     }
 }
 
 /// Start an asynchronous operation on `h`: accepted (a completion
 /// follows), or the error of a call the host refused at once.
 fn submit(h: u64, operation: u32, input: &[u8], arg: u64) -> Result<(), u32> {
+    start(h, operation, input, arg, Outcome::SIZE).map(|_| ())
+}
+
+/// [`submit`] with an output of `out_hint` bytes: room for the host to
+/// answer an `AVAILABLE` or `READ` at once (D1025). `Some` is that answer,
+/// as `DRAIN` gives a completion; its outcome may be the operation's error.
+fn start(
+    h: u64,
+    operation: u32,
+    input: &[u8],
+    arg: u64,
+    out_hint: usize,
+) -> Result<Option<(Outcome, Completion, Bytes)>, u32> {
     start_callbacks()?;
     let host = with(h, |o| {
         if o.busy {
@@ -751,9 +779,18 @@ fn submit(h: u64, operation: u32, input: &[u8], arg: u64) -> Result<(), u32> {
         o.arg = arg;
         Ok(o.host)
     })??;
-    let r = match call(host, operation, input, Outcome::SIZE) {
-        Ok((r, _)) if r.error == 0 => return Ok(()),
-        Ok((r, _)) => r.error,
+    let r = match call(host, operation, input, out_hint) {
+        Ok((r, rest)) => match Completion::read_from(&rest).filter(|c| c.operation != 0) {
+            Some(c) => {
+                let mut data = bytes();
+                if data.try_reserve_exact(rest.len() - Completion::SIZE).is_ok() {
+                    data.extend_from_slice(&rest[Completion::SIZE..]);
+                }
+                return Ok(Some((r, c, data)));
+            }
+            None if r.error == 0 => return Ok(None),
+            None => r.error,
+        },
         Err(e) => e,
     };
     with_any(h, |o| o.busy = false);
@@ -848,18 +885,23 @@ pub extern "system" fn WinHttpCloseHandle(h: u64) -> u32 {
         // still queued for it is discarded.
         let _ = call(host, op::CLOSE, &[], Outcome::SIZE);
         if calling > 0 && me != callback_tid() {
-            // A callback for the handle runs on the callback thread: it
-            // returns before HANDLE_CLOSING, the last callback (Learn).
+            // A callback for the handle runs on another thread: it returns
+            // before HANDLE_CLOSING, the last callback (Learn). This
+            // thread's own inline callbacks (D1025), which this close runs
+            // inside, are not waited for.
             let mut ev = 0u64;
-            if k::NtCreateEvent(addr_of(&mut ev), 0x1F_0003, 0, 0, 0) == 0 {
-                let wait = with_any(h, |o| {
-                    let w = o.calling > 0;
-                    if w {
-                        o.waiter = ev;
+            // A SynchronizationEvent (auto-reset): set at each callback's end.
+            if k::NtCreateEvent(addr_of(&mut ev), 0x1F_0003, 0, 1, 0) == 0 {
+                loop {
+                    let wait = with_any(h, |o| {
+                        let own = o.inline.iter().filter(|&&t| t == me).count() as u32;
+                        let w = o.calling > own;
+                        o.waiter = if w { ev } else { 0 };
+                        w
+                    });
+                    if wait != Some(true) {
+                        break;
                     }
-                    w
-                });
-                if wait == Some(true) {
                     k::NtWaitForSingleObject(ev, 0, 0);
                 }
                 with_any(h, |o| o.waiter = 0);
@@ -1255,17 +1297,9 @@ pub extern "system" fn WinHttpQueryDataAvailable(h: u64, available: u64) -> u32 
             // The count also goes to `lpdwNumberOfBytesAvailable` when the
             // operation completes, before DATA_AVAILABLE (D1017; inferred
             // from Learn's warning that a non-NULL pointer here "can cause a
-            // memory fault": God of War Ragnarök reads it there).
-            let ev = settle_event(h);
-            let r = submit(h, op::AVAILABLE, &[], available);
-            if r.is_ok() {
-                settle(h, ev);
-            }
-            if ev != 0 {
-                with_any(h, |x| x.inline_ev = 0);
-                k::NtClose(ev);
-            }
-            r?;
+            // memory fault": God of War Ragnarök reads it there). One whose
+            // answer is ready completes in this call (D1025).
+            submit_inline(h, op::AVAILABLE, &[], available, Outcome::SIZE + Completion::SIZE)?;
             return Ok(1);
         }
         let r = outcome(host, op::AVAILABLE, &[]);
@@ -1300,16 +1334,9 @@ pub extern "system" fn WinHttpReadData(h: u64, buf: u64, len: u32, read: u64) ->
                 ptr::write_u32(read, 0);
             }
             with(h, |o| o.read_out = read)?;
-            let ev = settle_event(h);
-            let r = submit(h, op::READ, &max.to_le_bytes(), buf);
-            if r.is_ok() {
-                settle(h, ev);
-            }
-            if ev != 0 {
-                with_any(h, |x| x.inline_ev = 0);
-                k::NtClose(ev);
-            }
-            r?;
+            // One whose bytes are buffered completes in this call (D1025).
+            let need = Outcome::SIZE + Completion::SIZE + max as usize;
+            submit_inline(h, op::READ, &max.to_le_bytes(), buf, need)?;
             return Ok(1);
         }
         // Learn: set to zero before any work.

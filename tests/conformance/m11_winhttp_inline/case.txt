@@ -1,0 +1,20 @@
+# M11, D1025 (amends D1017; D751, D750 item 9), self-checking
+# (tests/guest-progs/m11_winhttp_inline.c): asynchronous
+# WinHttpQueryDataAvailable and WinHttpReadData against the program's own
+# loopback HTTP/1.1 server (a winsock thread on 127.0.0.1; nothing leaves
+# the machine). God of War Ragnarok's pattern (query, read, query for the
+# end, on the app thread right after HEADERS_AVAILABLE, a body sent with
+# its headers) completes each call inline, 20 rounds. Buffered answers
+# complete inside the call: the count in the
+# caller's pointer and DATA_AVAILABLE or READ_COMPLETE on the calling thread
+# before the call returns, and a WinHttpCloseHandle inside that callback
+# returns; a read before the server sends more returns at once and
+# completes later on the callback thread; a READ_COMPLETE chain over a
+# 256 KiB body nests a bounded number of levels and continues on the
+# callback thread. Thread identity is not checked against Wine (oracle =
+# no); D1025's inferred parts and minwine's bound print as observe lines.
+# No golden; no native run.
+exe = m11_winhttp_inline.exe
+since = M11
+oracle = no
+timeout-seconds = 60

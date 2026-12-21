@@ -12,7 +12,9 @@
 //! for that request's completion, parked in the sync engine; an
 //! asynchronous one's completion goes to the process's [`Queue`], whose
 //! event winhttp.dll's callback thread waits on and which it drains with
-//! `DRAIN` (D751 items 2 to 4).
+//! `DRAIN` (D751 items 2 to 4). An asynchronous `AVAILABLE` or `READ` is
+//! polled once on the calling thread first: one that is ready then is
+//! answered in the call itself, nothing queued (D1025).
 
 use crate::pending::Executor;
 use crate::sync::{Engine, ReadySource, SyncBackend, SyncError, SyncObject, Timeout, WaitSpec};
@@ -58,6 +60,9 @@ struct SlotState {
     waiter: Option<ReadySource>,
     /// `CLOSE` or the process's end: nothing more completes.
     closed: bool,
+    /// The submitting thread polls the operation now (D1025): its
+    /// completion stays in `done` for that thread's answer, not queued.
+    inline: bool,
 }
 
 /// One request.
@@ -543,7 +548,7 @@ fn finish(slot: &Arc<Slot>, queue: &Queue, req: Request, operation: u32, r: Resu
         Ok(Answer::Read(v)) => (Outcome::ok(v.len() as u32), v),
         Err(f) => (fail_outcome(f), Vec::new()),
     };
-    let waiter = {
+    let (waiter, inline) = {
         let mut st = lock(&slot.st);
         if st.closed {
             drop(st);
@@ -553,10 +558,14 @@ fn finish(slot: &Arc<Slot>, queue: &Queue, req: Request, operation: u32, r: Resu
         st.req = Some(req);
         st.task = 0;
         st.done = Some(Finished { operation, outcome, data });
-        st.waiter.take()
+        (st.waiter.take(), st.inline)
     };
     if slot.asynchronous {
-        queue.push(slot.clone());
+        // Completed in its submitting thread's poll: that thread answers it
+        // (D1025).
+        if !inline {
+            queue.push(slot.clone());
+        }
     } else if let Some(w) = waiter {
         w.notify();
     }
@@ -612,7 +621,12 @@ impl Wait {
                     slot.session.tls_config();
                 }
                 let src = (!slot.asynchronous).then(|| engine.ready_source());
-                {
+                // An asynchronous AVAILABLE or READ whose output can hold
+                // DRAIN's record is polled once now, on this thread (D1025).
+                let inline = slot.asynchronous
+                    && matches!(op, Op::Available | Op::Read { .. })
+                    && output_length as usize >= Outcome::SIZE + Completion::SIZE;
+                let fut = {
                     let mut st = lock(&slot.st);
                     if st.closed {
                         return answer(failed(error::OPERATION_CANCELLED), &[]);
@@ -626,12 +640,52 @@ impl Wait {
                     }
                     st.done = None;
                     st.waiter = src.clone();
+                    st.inline = inline;
                     let (s, q, e) = (slot.clone(), queue.clone(), exec.clone());
                     let mut req = req;
-                    st.task = exec.spawn(async move {
+                    let fut = async move {
                         let r = req.perform(&e, op).await;
                         finish(&s, &q, req, operation, r);
-                    });
+                    };
+                    if !inline {
+                        st.task = exec.spawn(fut);
+                        None
+                    } else {
+                        Some(fut)
+                    }
+                };
+                if let Some(fut) = fut {
+                    // Not under the slot's lock: a completion in this poll
+                    // takes it (`finish`).
+                    let id = exec.spawn_polled(fut);
+                    let mut st = lock(&slot.st);
+                    st.inline = false;
+                    if st.closed {
+                        // Closed during the poll: the close found no task.
+                        drop(st);
+                        if id != 0 {
+                            exec.cancel(id);
+                        }
+                        return answer(Outcome::ok(0), &[]);
+                    }
+                    let Some(d) = st.done.take() else {
+                        st.task = id;
+                        return answer(Outcome::ok(0), &[]);
+                    };
+                    // Completed in the poll, or on the reactor right after
+                    // it: answered here, as DRAIN would, nothing queued.
+                    st.task = 0;
+                    let c = Completion { tag: slot.tag, id: slot.id, operation: d.operation, wait_ms: 0 };
+                    if Outcome::SIZE + Completion::SIZE + d.data.len() <= output_length as usize {
+                        drop(st);
+                        let rec = nt_types::socket::encoded::<_, 24>(&c);
+                        return answer(d.outcome, &[&rec, &d.data]);
+                    }
+                    // Its data does not fit: queued as D751's.
+                    st.done = Some(d);
+                    drop(st);
+                    queue.push(slot.clone());
+                    return answer(Outcome::ok(0), &[]);
                 }
                 let Some(src) = src else { return answer(Outcome::ok(0), &[]) };
                 // A synchronous request: wait for this request's completion

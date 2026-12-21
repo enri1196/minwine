@@ -1630,6 +1630,16 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   shlwapi's `PathStripPathA/W` and `UrlEscapeW` (every Learn flag; Wine's
   golden except `URL_ESCAPE_ASCII_URI_COMPONENT`, where Wine departs from
   Learn). Not observed natively.
+- Asynchronous WinHTTP reads complete inline when ready (M11, D1025,
+  amending D1017), for God of War Ragnarök's account sign-in: an
+  asynchronous `WinHttpQueryDataAvailable` or `WinHttpReadData` whose
+  answer is already buffered completes inside the call, the count written
+  to the caller's pointer and `DATA_AVAILABLE` or `READ_COMPLETE` run on
+  the calling thread before it returns; one that is not ready returns at
+  once and completes on the callback thread. The calling thread never
+  waits; at most four completions nest inline per request (minwine's
+  bound), past which a ready one goes to the callback thread. Not observed
+  natively. Self-checking case `m11_winhttp_inline`.
 - A local RPC runtime in rpcrt4 (M11, D963 to D967), for God of War
   Ragnarök's PS PC SDK and its helper processes, over the new `crates/rpc`:
   - `ncalrpc` endpoints are named pipes `\\.\pipe\minwine-lrpc\<port>`

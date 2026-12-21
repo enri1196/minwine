@@ -294,17 +294,24 @@ static void CALLBACK async_cb(HINTERNET h, DWORD_PTR ctx, DWORD st, LPVOID info,
         st == WINHTTP_CALLBACK_STATUS_RECEIVING_RESPONSE || st == WINHTTP_CALLBACK_STATUS_RESPONSE_RECEIVED ||
         st == WINHTTP_CALLBACK_STATUS_CLOSING_CONNECTION || st == WINHTTP_CALLBACK_STATUS_CONNECTION_CLOSED)
         return;
-    int code = 0;
+    // Logged on entry: a callback may complete the next operation inside
+    // itself, its callback nested (D1025).
+    int code = st == WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE ? 1
+               : st == WINHTTP_CALLBACK_STATUS_WRITE_COMPLETE     ? 2
+               : st == WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE  ? 3
+               : st == WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE     ? 4
+               : st == WINHTTP_CALLBACK_STATUS_READ_COMPLETE      ? 5
+               : st == WINHTTP_CALLBACK_STATUS_REQUEST_ERROR      ? 9
+                                                                  : 8;
+    if (norder < 16) order[norder++] = code;
     switch (st) {
     case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
-        code = 1;
         if (!WinHttpWriteData(h, big, BIG, 0)) {
             async_error = (int)GetLastError();
             SetEvent(async_done);
         }
         break;
     case WINHTTP_CALLBACK_STATUS_WRITE_COMPLETE:
-        code = 2;
         write_completes++;
         write_info_len = (int)len;
         write_count = info ? *(DWORD *)info : 0;
@@ -314,11 +321,9 @@ static void CALLBACK async_cb(HINTERNET h, DWORD_PTR ctx, DWORD st, LPVOID info,
         }
         break;
     case WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE:
-        code = 3;
         WinHttpQueryDataAvailable(h, 0);
         break;
     case WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE:
-        code = 4;
         if (*(DWORD *)info == 0) {
             SetEvent(async_done);
         } else {
@@ -326,7 +331,6 @@ static void CALLBACK async_cb(HINTERNET h, DWORD_PTR ctx, DWORD st, LPVOID info,
         }
         break;
     case WINHTTP_CALLBACK_STATUS_READ_COMPLETE:
-        code = 5;
         async_n += (int)len;
         if (len == 0) {
             SetEvent(async_done);
@@ -335,14 +339,12 @@ static void CALLBACK async_cb(HINTERNET h, DWORD_PTR ctx, DWORD st, LPVOID info,
         }
         break;
     case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR:
-        code = 9;
         async_error = (int)((WINHTTP_ASYNC_RESULT *)info)->dwError;
         SetEvent(async_done);
         break;
     default:
-        code = 8;
+        break;
     }
-    if (norder < 16) order[norder++] = code;
 }
 
 static void async_tests(void) {

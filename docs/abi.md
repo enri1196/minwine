@@ -3988,6 +3988,21 @@ No NT call is added.
   discards a queued completion and ends a synchronous call waiting on it
   with that error. Without a ring the waiting thread (the synchronous
   caller, or DRAIN's) runs the executor in turns, at most 10 ms apart.
+- **Inline completion (D1025).** An asynchronous AVAILABLE or READ whose
+  `OutputLength` holds at least an `Outcome` and a `Completion` (40 bytes)
+  is polled once on the calling thread before the executor takes it. When
+  it completes in that poll and its data fits the output, the call answers
+  as DRAIN would: the operation's `Outcome` (its error, if it failed), a
+  `Completion` with a non-zero operation, then the data (READ's bytes);
+  nothing is queued. Otherwise the answer is the `Outcome` alone (error 0:
+  accepted) and the completion is queued as above, a ready READ whose
+  bytes do not fit included. A shorter output never completes inline:
+  winhttp.dll passes one past its nesting bound (four inline completions
+  per request) so that a ready operation goes to the callback thread.
+  Pending, the future goes on with the executor, woken through the waker
+  that first poll registered (`http_client::rt::Exec::spawn_polled`).
+  winhttp.dll runs an inline completion's callbacks on the calling thread
+  before the call returns, as its callback thread runs a drained one.
 
 ## M11 wininet.dll's HTTP client (D835)
 
