@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-11-07
 - **Milestone:** M9
-- **Amended by:** D497, D550
+- **Amended by:** D497, D550, D1030
 - **Superseded by:** —
 
 Recorded 2026-11-07 from the M9 plan (§2, Task 02). The pins, hashes, licences

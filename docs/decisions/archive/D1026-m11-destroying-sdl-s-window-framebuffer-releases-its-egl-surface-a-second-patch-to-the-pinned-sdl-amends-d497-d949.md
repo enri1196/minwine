@@ -1,10 +1,10 @@
 # D1026. M11: destroying SDL's window framebuffer releases its EGL surface, a second patch to the pinned SDL (amends D497, D949)
 
-- **Status:** active
+- **Status:** superseded
 - **Recorded:** 2026-12-21
 - **Milestone:** M11
 - **Amended by:** D1028
-- **Superseded by:** —
+- **Superseded by:** D1030
 
 SDL 3.4.20 is built with a second patch,
 `xtask/patches/sdl-3.4.20-wayland-release-egl-on-surface-destroy.patch`,

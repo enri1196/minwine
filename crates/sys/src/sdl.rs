@@ -156,7 +156,7 @@ pub struct Owner {
     /// The audio part (M9 Task 31, D467), once started.
     audio: Option<audio::Part>,
     /// Windows a Vulkan surface holds (M10, D754 "Exclusive presentation"):
-    /// their framebuffer is destroyed and GDI's frame is never presented.
+    /// GDI's frame is never presented on them (D1028 suspends their buffers).
     wsi: std::collections::BTreeSet<u64>,
     /// Windows a Vulkan surface holds that were asked to be destroyed:
     /// hidden, destroyed at their release (D761).
@@ -206,10 +206,6 @@ impl Owner {
         unsafe { sdl3_sys::main::SDL_SetMainReady() };
         // SAFETY: static valid C strings, consumed synchronously by SDL.
         if !unsafe { SDL_SetHint(SDL_HINT_VIDEO_DRIVER, c"wayland".as_ptr()) } {
-            return Err(last_error());
-        }
-        // SAFETY: static valid strings, copied by SDL; fixes its surface renderer (D237).
-        if !unsafe { SDL_SetHint(sdl3_sys::hints::SDL_HINT_FRAMEBUFFER_ACCELERATION, c"opengles2".as_ptr()) } {
             return Err(last_error());
         }
         default_signals()?;
@@ -350,8 +346,8 @@ impl Owner {
     /// `height`, 32 bpp XRGB, or premultiplied ARGB with `alpha` (a layered
     /// or shaped window, D443), top-down) on window `id`. The frame goes into
     /// one of minwine's own `wl_shm` buffers, attached and committed on the
-    /// window's `wl_surface` (D1028; SDL's window framebuffer, D237, is not
-    /// used). A window of another pixel size than the frame gets the frame
+    /// window's `wl_surface` (D1028; SDL is built without a window
+    /// framebuffer renderer, D1030). A window of another pixel size than the frame gets the frame
     /// scaled by nearest pixels: stretched to it, or with `fit` (a fullscreen
     /// window of an emulated mode, D342) at the largest size that keeps its
     /// aspect, centred on black. A hidden window, or one a Vulkan surface
@@ -954,11 +950,11 @@ impl Owner {
             unsafe { sdl3_sys::video::SDL_DestroyWindow(p) };
         }
     }
-    /// Give window `id` to a Vulkan surface (M10, D754 "Acquire"): SDL's
-    /// window framebuffer (D237's texture renderer) is destroyed, GDI's
-    /// frame is no longer presented, and the window's Wayland objects and
-    /// size are returned for `vkCreateWaylandSurfaceKHR`. Asking again for
-    /// a window already given answers the same.
+    /// Give window `id` to a Vulkan surface (M10, D754 "Acquire"): GDI's
+    /// frame is no longer presented (the wl_shm presenter's buffers for it
+    /// are suspended, D1028), and the window's Wayland objects and size are
+    /// returned for `vkCreateWaylandSurfaceKHR`. Asking again for a window
+    /// already given answers the same.
     pub fn wsi_acquire(&mut self, id: u64) -> Result<WsiWindow, String> {
         let p = *self.windows.get(&id).ok_or("unknown native window")?;
         if self.popups.contains_key(&id) {
@@ -967,15 +963,8 @@ impl Owner {
         if self.wsi_doomed.contains(&id) {
             return Err("the window is being destroyed".into());
         }
-        // SAFETY: live SDL window owned by this token, on its thread.
-        if unsafe { sdl3_sys::video::SDL_WindowHasSurface(p) } {
-            // SAFETY: as above; the surface is SDL's and nothing of ours
-            // keeps a pointer into it.
-            if !unsafe { sdl3_sys::video::SDL_DestroyWindowSurface(p) } {
-                return Err(last_error());
-            }
-        }
-        // SAFETY: as above; the properties live as long as the window.
+        // SAFETY: live SDL window owned by this token, on its thread; the
+        // properties live as long as the window.
         let props = unsafe { sdl3_sys::video::SDL_GetWindowProperties(p) };
         let pointer = |name: *const std::ffi::c_char| {
             // SAFETY: a valid properties id and SDL's static property name.
