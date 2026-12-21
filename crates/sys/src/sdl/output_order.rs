@@ -3,7 +3,7 @@
 //! has no such notion on Wayland (its primary is GNOME's DBus answer or a
 //! guess), so the order is read here on SDL's own `wl_display`.
 //!
-//! libwayland-client is the one SDL loaded ([`super::wl`], no crate dependency): its
+//! libwayland-client is the one SDL loaded (no crate dependency): its
 //! functions are looked up with `dlsym`. Everything runs on a private event
 //! queue, so SDL's own queue is never dispatched here, and only on the SDL
 //! owner thread ([`super::Owner::displays`]). The binding is made per query
@@ -18,9 +18,8 @@
 //! The `wl_output` names and descriptions read with it also match XWayland's
 //! primary output to SDL's display ([`super::xwayland`], D950).
 
-use std::ffi::{CStr, c_char, c_void};
-
-use super::wl::{BIND, GET_REGISTRY, Interface, MARSHAL_DESTROY, Message, NO_TYPES, Shared, Wl, library};
+use std::ffi::{CStr, c_char, c_int, c_void};
+use std::sync::OnceLock;
 
 /// `kde_output_order_v1`'s events as they arrive: `output` events build a
 /// list, `done` completes it, and the next `output` starts a new one.
@@ -90,6 +89,35 @@ pub(crate) fn primary_index(displays: &[(&str, i32, i32)], outputs: &[OutputInfo
     one(&(0..displays.len()).filter(|&i| word(displays[i].0)).collect::<Vec<_>>())
 }
 
+/// `struct wl_message`.
+#[repr(C)]
+struct Message {
+    name: *const c_char,
+    signature: *const c_char,
+    types: *const *const Interface,
+}
+
+/// `struct wl_interface`.
+#[repr(C)]
+struct Interface {
+    name: *const c_char,
+    version: c_int,
+    method_count: c_int,
+    methods: *const Message,
+    event_count: c_int,
+    events: *const Message,
+}
+
+/// Constant C data shared with libwayland, which only reads it.
+#[repr(transparent)]
+struct Shared<T>(T);
+
+// SAFETY: the wrapped values are never written; their pointers lead to
+// other such statics and to string literals.
+unsafe impl<T> Sync for Shared<T> {}
+
+static NO_TYPES: Shared<[*const Interface; 1]> = Shared([std::ptr::null()]);
+
 static ORDER_REQUESTS: Shared<[Message; 1]> =
     Shared([Message { name: c"destroy".as_ptr(), signature: c"".as_ptr(), types: (&raw const NO_TYPES.0).cast() }]);
 
@@ -108,11 +136,92 @@ static ORDER_INTERFACE: Shared<Interface> = Shared(Interface {
     events: (&raw const ORDER_EVENTS.0).cast(),
 });
 
+/// `WL_MARSHAL_FLAG_DESTROY`.
+const MARSHAL_DESTROY: u32 = 1;
+/// `wl_display.get_registry`'s opcode.
+const GET_REGISTRY: u32 = 1;
+/// `wl_registry.bind`'s opcode.
+const BIND: u32 = 0;
 /// The destructor's opcode of both `kde_output_order_v1.destroy` and
 /// `wl_output.release`.
 const DESTROY: u32 = 0;
 /// `wl_output`'s version with `name` and `description`.
 const OUTPUT_VERSION: u32 = 4;
+
+type CreateQueue = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
+type CreateWrapper = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
+type ProxyFn = unsafe extern "C" fn(*mut c_void);
+type SetQueue = unsafe extern "C" fn(*mut c_void, *mut c_void);
+type MarshalFlags = unsafe extern "C" fn(*mut c_void, u32, *const Interface, u32, u32, ...) -> *mut c_void;
+type AddListener = unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void) -> c_int;
+type RoundtripQueue = unsafe extern "C" fn(*mut c_void, *mut c_void) -> c_int;
+type GetVersion = unsafe extern "C" fn(*mut c_void) -> u32;
+
+/// The libwayland-client functions and interfaces used here.
+struct Wl {
+    create_queue: CreateQueue,
+    create_wrapper: CreateWrapper,
+    wrapper_destroy: ProxyFn,
+    set_queue: SetQueue,
+    marshal_flags: MarshalFlags,
+    add_listener: AddListener,
+    roundtrip_queue: RoundtripQueue,
+    proxy_destroy: ProxyFn,
+    get_version: GetVersion,
+    queue_destroy: ProxyFn,
+    /// `&wl_registry_interface`.
+    registry_interface: usize,
+    /// `&wl_output_interface`.
+    output_interface: usize,
+}
+
+fn symbol(handle: *mut c_void, name: &CStr) -> Option<*mut c_void> {
+    // SAFETY: a live library handle and a NUL-terminated name.
+    let p = unsafe { libc::dlsym(handle, name.as_ptr()) };
+    (!p.is_null()).then_some(p)
+}
+
+macro_rules! function {
+    ($handle:expr, $name:literal, $ty:ty) => {{
+        let p = symbol($handle, $name)?;
+        // SAFETY: libwayland-client's exported function of that name, whose
+        // C signature `$ty` is.
+        unsafe { std::mem::transmute::<*mut c_void, $ty>(p) }
+    }};
+}
+
+/// libwayland-client, looked up once; `None` without it.
+fn library() -> Option<&'static Wl> {
+    static WL: OnceLock<Option<Wl>> = OnceLock::new();
+    WL.get_or_init(open).as_ref()
+}
+
+fn open() -> Option<Wl> {
+    let name = c"libwayland-client.so.0";
+    // SAFETY: a constant SONAME; RTLD_NOLOAD finds the copy SDL loaded.
+    let mut h = unsafe { libc::dlopen(name.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL | libc::RTLD_NOLOAD) };
+    if h.is_null() {
+        // SAFETY: as above. The handle is never closed.
+        h = unsafe { libc::dlopen(name.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
+    }
+    if h.is_null() {
+        return None;
+    }
+    Some(Wl {
+        create_queue: function!(h, c"wl_display_create_queue", CreateQueue),
+        create_wrapper: function!(h, c"wl_proxy_create_wrapper", CreateWrapper),
+        wrapper_destroy: function!(h, c"wl_proxy_wrapper_destroy", ProxyFn),
+        set_queue: function!(h, c"wl_proxy_set_queue", SetQueue),
+        marshal_flags: function!(h, c"wl_proxy_marshal_flags", MarshalFlags),
+        add_listener: function!(h, c"wl_proxy_add_listener", AddListener),
+        roundtrip_queue: function!(h, c"wl_display_roundtrip_queue", RoundtripQueue),
+        proxy_destroy: function!(h, c"wl_proxy_destroy", ProxyFn),
+        get_version: function!(h, c"wl_proxy_get_version", GetVersion),
+        queue_destroy: function!(h, c"wl_event_queue_destroy", ProxyFn),
+        registry_interface: symbol(h, c"wl_registry_interface")? as usize,
+        output_interface: symbol(h, c"wl_output_interface")? as usize,
+    })
+}
 
 /// An owned copy of a C string from an event; empty for NULL.
 fn text(p: *const c_char) -> String {
