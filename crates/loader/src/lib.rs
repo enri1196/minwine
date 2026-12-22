@@ -230,21 +230,28 @@ impl ModuleTable {
     /// The address of `symbol` in `dll` as `importer` sees it, following
     /// forwarders. Returns the providing module's name and the address.
     pub fn resolve(&self, importer: &str, dll: &str, symbol: &Symbol) -> Result<(&str, u64), LoadError> {
-        self.resolve_in(self.find_dll(importer, dll)?, dll, symbol)
+        self.resolve_in(self.find_dll(importer, dll)?, dll, symbol, 0)
     }
 
-    /// [`ModuleTable::resolve`] from the module `dll` leads to.
+    /// [`ModuleTable::resolve`] from the module `dll` leads to. `hint` is
+    /// the import's ([`Import::hint`]).
     fn resolve_in<'a>(
         &'a self,
         mut module: &'a Module,
         dll: &str,
         symbol: &Symbol,
+        hint: u16,
     ) -> Result<(&'a str, u64), LoadError> {
+        let mut hint = Some(hint);
         let mut current = std::borrow::Cow::Borrowed(symbol);
         for _ in 0..=MAX_FORWARDER_DEPTH {
-            let target = module
-                .exports
-                .get(&current)
+            // The hint is about the DLL the image names, not about one its
+            // export leads to.
+            let target = match (&*current, hint.take()) {
+                (Symbol::Name(n), Some(hint)) => module.exports.by_hint(n, hint),
+                (symbol, _) => module.exports.get(symbol),
+            };
+            let target = target
                 .ok_or_else(|| LoadError::ExportNotFound { dll: module.name.clone(), symbol: (*current).clone() })?;
             match target {
                 ExportTarget::Rva(rva) => return Ok((&module.name, module.base.wrapping_add(rva as u64))),
@@ -364,7 +371,7 @@ fn each_import(
                 Some(m) => m,
                 None => *module.insert(table.find_dll(importer, &imp.dll)?),
             };
-            match table.resolve_in(from, &imp.dll, &e.symbol) {
+            match table.resolve_in(from, &imp.dll, &e.symbol, e.hint) {
                 Ok((provider, address)) => bound(imp, e, provider, address),
                 Err(err @ LoadError::ExportNotFound { .. }) => bound(imp, e, "", missing(err)?),
                 Err(err) => return Err(err),

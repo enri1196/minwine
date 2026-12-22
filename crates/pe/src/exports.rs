@@ -5,13 +5,16 @@
 //! address that points back inside the export directory is a forwarder
 //! string, `dll.Name` or `dll.#ordinal`.
 
-use crate::bytes::{append_name, name_at, u16_at, u32_at};
+use crate::bytes::{append_name, bytes_at, graphic_len, name_at, u32_at};
 use crate::{Image, ImageBytes, MAX_NAME_LEN, PeError, Symbol};
 
 /// `IMAGE_EXPORT_DIRECTORY`.
 const DIR_SIZE: u32 = 40;
 /// Ordinals are 16 bits, so neither table can be longer than this.
 const MAX_ENTRIES: u32 = 0x1_0000;
+/// The largest directory whose bytes are kept whole; the strings of a larger
+/// one are copied one by one.
+const MAX_WHOLE: u32 = 1 << 24;
 
 /// Where an export leads.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,7 +36,8 @@ pub struct Forwarder {
 
 /// The parsed export directory of one module. The names and the forwarder
 /// strings lie in one text (D1065): a system DLL has thousands of them, and a
-/// process asks for a few hundred.
+/// process asks for a few hundred. The text starts with the directory itself,
+/// where a linker puts them all (D1069).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Exports {
     /// The `Name` field: the DLL's own idea of its file name (may be empty).
@@ -64,8 +68,9 @@ struct Name {
     index: u16,
 }
 
-/// A string in `Exports::text`. Both numbers fit: there are at most 65536
-/// names and as many forwarders, of at most [`MAX_NAME_LEN`] bytes each.
+/// A string in `Exports::text`. Both numbers fit: after the directory there
+/// are at most 65536 names and as many forwarders, of at most
+/// [`MAX_NAME_LEN`] bytes each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Text {
     at: u32,
@@ -73,7 +78,7 @@ struct Text {
 }
 
 const _: () = assert!(MAX_NAME_LEN <= u16::MAX as usize);
-const _: () = assert!(2 * MAX_ENTRIES as u64 * MAX_NAME_LEN as u64 <= u32::MAX as u64);
+const _: () = assert!(MAX_WHOLE as u64 + 2 * MAX_ENTRIES as u64 * MAX_NAME_LEN as u64 <= u32::MAX as u64);
 
 impl Text {
     fn of(self, text: &[u8]) -> &[u8] {
@@ -86,7 +91,7 @@ impl Text {
     }
 }
 
-/// A string of the text: `append_name` took only ASCII, and `push` a `str`.
+/// A string of the text: `string` took only ASCII, and `push` a `str`.
 fn str_of(bytes: &[u8]) -> &str {
     std::str::from_utf8(bytes).unwrap_or_default()
 }
@@ -137,7 +142,7 @@ impl Exports {
         match slot {
             Slot::Unused => None,
             Slot::Rva(rva) => Some(ExportTarget::Rva(rva)),
-            Slot::Forward(t) => parse_forwarder(str_of(t.of(&self.text))).map(ExportTarget::Forward),
+            Slot::Forward(t) => parse_forwarder(t.of(&self.text)).map(ExportTarget::Forward),
         }
     }
 
@@ -149,6 +154,20 @@ impl Exports {
     /// Exact, case-sensitive lookup, as `GetProcAddress` does.
     pub fn by_name(&self, name: &str) -> Option<ExportTarget> {
         let i = self.find(name.as_bytes()).ok()?;
+        self.named(i)
+    }
+
+    /// [`Exports::by_name`], looking first at `hint`, the import table's
+    /// guess of the name's place in the name table.
+    pub fn by_hint(&self, name: &str, hint: u16) -> Option<ExportTarget> {
+        let i = hint as usize;
+        match self.names.get(i) {
+            Some(n) if n.text.of(&self.text) == name.as_bytes() => self.named(i),
+            _ => self.by_name(name),
+        }
+    }
+
+    fn named(&self, i: usize) -> Option<ExportTarget> {
         self.target(*self.slots.get(self.names[i].index as usize)?)
     }
 
@@ -172,23 +191,47 @@ impl Exports {
 
 /// A forwarder string's module, symbol, and the ordinal if the symbol is
 /// one (`#12`).
-fn split_forwarder(s: &str) -> Option<(&str, &str, Option<u16>)> {
-    let (dll, sym) = s.rsplit_once('.')?;
+fn split_forwarder(s: &[u8]) -> Option<(&[u8], &[u8], Option<u16>)> {
+    let dot = s.iter().rposition(|&b| b == b'.')?;
+    let (dll, sym) = (&s[..dot], &s[dot + 1..]);
     if dll.is_empty() || sym.is_empty() {
         return None;
     }
-    let ordinal = match sym.strip_prefix('#') {
-        Some(n) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => Some(n.parse().ok()?),
+    let ordinal = match sym.strip_prefix(b"#") {
+        Some(n) if !n.is_empty() && n.iter().all(|b| b.is_ascii_digit()) => Some(str_of(n).parse().ok()?),
         Some(_) => return None,
         None => None,
     };
     Some((dll, sym, ordinal))
 }
 
-fn parse_forwarder(s: &str) -> Option<Forwarder> {
+fn parse_forwarder(s: &[u8]) -> Option<Forwarder> {
     let (dll, sym, ordinal) = split_forwarder(s)?;
-    let symbol = ordinal.map_or_else(|| Symbol::Name(sym.to_string()), Symbol::Ordinal);
-    Some(Forwarder { dll: dll.to_string(), symbol })
+    let symbol = ordinal.map_or_else(|| Symbol::Name(str_of(sym).to_string()), Symbol::Ordinal);
+    Some(Forwarder { dll: str_of(dll).to_string(), symbol })
+}
+
+/// The name at `rva` ([`append_name`]) in `text`, which starts with the
+/// `whole` bytes of the image from `start` on: where it is among them, or
+/// appended.
+fn string(
+    mapped: &(impl ImageBytes + ?Sized),
+    rva: u32,
+    (start, whole): (u32, usize),
+    text: &mut Vec<u8>,
+) -> Result<Text, PeError> {
+    if let Some(at) = rva.checked_sub(start)
+        && let Some(part) = text[..whole].get(at as usize..)
+    {
+        let part = &part[..part.len().min(MAX_NAME_LEN + 1)];
+        let n = graphic_len(part);
+        if n != 0 && part.get(n) == Some(&0) {
+            return Ok(Text { at, len: n as u16 });
+        }
+    }
+    let from = text.len();
+    append_name(mapped, rva, text)?;
+    Ok(Text::since(from, text))
 }
 
 /// Parse the export directory of a mapped image. `Ok(None)` if it has none.
@@ -217,23 +260,25 @@ pub fn exports(mapped: &(impl ImageBytes + ?Sized), image: &Image) -> Result<Opt
     // Not read by Windows' loader either: no name when it is no name (D969).
     let dll_name = if name_rva == 0 { String::new() } else { name_at(mapped, name_rva).unwrap_or_default() };
     let in_dir = |rva: u32| rva >= dir.rva && (rva as u64) < dir.rva as u64 + dir.size as u64;
-    // Room for what a system DLL holds; a table of garbage grows it.
-    let mut text = Vec::with_capacity((dir.size as usize).min(mapped.size()));
+    let mut text = Some(dir.size as usize)
+        .filter(|&n| n <= MAX_WHOLE as usize)
+        .and_then(|n| bytes_at(mapped, dir.rva, n))
+        .unwrap_or_default();
+    let whole = (dir.rva, text.len());
+    let table = |rva: u32, len: u32| bytes_at(mapped, rva, len as usize).ok_or(bad("truncated"));
     let mut slots = Vec::with_capacity(n_funcs as usize);
-    for i in 0..n_funcs {
-        let ordinal = (base + i) as u16;
-        let rva = u32_at(mapped, funcs_rva + 4 * i).ok_or(bad("truncated"))?;
-        slots.push(match rva {
+    for (i, rva) in table(funcs_rva, 4 * n_funcs)?.as_chunks().0.iter().enumerate() {
+        let ordinal = (base + i as u32) as u16;
+        slots.push(match u32::from_le_bytes(*rva) {
             0 => Slot::Unused,
             rva if in_dir(rva) => {
-                let from = text.len();
-                append_name(mapped, rva, &mut text)?;
+                let forwarder = string(mapped, rva, whole, &mut text)?;
                 // Split when it is asked for; what no split gives is refused
                 // here.
-                if split_forwarder(str_of(&text[from..])).is_none() {
+                if split_forwarder(forwarder.of(&text)).is_none() {
                     return Err(PeError::BadForwarder { ordinal });
                 }
-                Slot::Forward(Text::since(from, &text))
+                Slot::Forward(forwarder)
             }
             rva if rva as usize >= mapped.size() => return Err(PeError::ExportOutOfImage { ordinal }),
             rva => Slot::Rva(rva),
@@ -247,15 +292,14 @@ pub fn exports(mapped: &(impl ImageBytes + ?Sized), image: &Image) -> Result<Opt
     // repeated name keeps its first entry.
     let mut names: Vec<Name> = Vec::with_capacity(n_names as usize);
     let mut ascending = true;
-    for i in 0..n_names {
-        let nrva = u32_at(mapped, names_rva + 4 * i).ok_or(bad("truncated"))?;
-        let index = u16_at(mapped, ords_rva + 2 * i).ok_or(bad("truncated"))?;
+    let (rvas, indices) = (table(names_rva, 4 * n_names)?, table(ords_rva, 2 * n_names)?);
+    for (rva, index) in rvas.as_chunks().0.iter().zip(indices.as_chunks().0) {
+        let index = u16::from_le_bytes(*index);
         if index as u32 >= n_funcs {
             return Err(bad("name ordinal outside the address table"));
         }
-        let from = text.len();
-        if append_name(mapped, nrva, &mut text).is_ok() {
-            let name = Name { text: Text::since(from, &text), index };
+        if let Ok(t) = string(mapped, u32::from_le_bytes(*rva), whole, &mut text) {
+            let name = Name { text: t, index };
             ascending &= names.last().is_none_or(|last| last.text.of(&text) < name.text.of(&text));
             names.push(name);
         }
@@ -275,7 +319,7 @@ mod tests {
 
     #[test]
     fn forwarder_strings() {
-        let f = |s| parse_forwarder(s);
+        let f = |s: &str| parse_forwarder(s.as_bytes());
         assert_eq!(
             f("kernelbase.Sleep").unwrap(),
             Forwarder { dll: "kernelbase".into(), symbol: Symbol::Name("Sleep".into()) }
@@ -305,6 +349,11 @@ mod tests {
         assert_eq!(e.by_name("0"), Some(ExportTarget::Forward(to)));
         assert_eq!(e.by_name("A"), Some(ExportTarget::Rva(0x3000)));
         assert_eq!(e.names().collect::<Vec<_>>(), [("0", 2), ("A", 3)]);
+        // The hint is only a place to look at first.
+        for hint in [0, 1, 2, u16::MAX] {
+            assert_eq!(e.by_hint("A", hint), Some(ExportTarget::Rva(0x3000)));
+            assert_eq!(e.by_hint("B", hint), None);
+        }
         assert_eq!(e.targets().count(), 4);
     }
 }

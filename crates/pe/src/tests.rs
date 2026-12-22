@@ -360,6 +360,28 @@ fn parses_exports_by_name_ordinal_and_forwarder() {
     assert_eq!(e.names().len(), 4);
 }
 
+/// The strings are found wherever they are (D1069): in the directory, past
+/// its end, and across it.
+#[test]
+fn export_strings_need_not_lie_in_the_directory() {
+    let (mut img, m) = export_image();
+    let read = |img: &Image, m: &Vec<u8>| {
+        let e = exports(m, img).unwrap().unwrap();
+        let names: Vec<_> = e.names().map(|(n, i)| (n.to_string(), i)).collect();
+        (names, e.targets().collect::<Vec<_>>())
+    };
+    let whole = read(&img, &m);
+    assert_eq!(whole.0.len(), 4);
+    // To 0x2230, 0x2242 (in `Alpha`), 0x2245 (at its NUL) and 0x2250.
+    for size in [0x130, 0x142, 0x145, 0x150] {
+        img.dirs.export = Some(Dir { rva: 0x2100, size });
+        assert_eq!(read(&img, &m), whole, "{size:#x}");
+    }
+    // One that ends past the image.
+    img.dirs.export = Some(Dir { rva: 0x2100, size: u32::MAX });
+    assert_eq!(read(&img, &m).0, whole.0);
+}
+
 #[test]
 fn rejects_malformed_export_directories() {
     let bad = |f: &dyn Fn(&mut Image, &mut Vec<u8>)| {
@@ -446,6 +468,7 @@ fn import_image() -> (Image, Vec<u8>) {
         put64(&mut m, table + 8, entries[1]);
     }
     put64(&mut m, 0x2480, 0x2510);
+    put16(&mut m, 0x2500, 0x1234);
     put_str(&mut m, 0x2502, "Foo");
     put_str(&mut m, 0x2512, "Bar");
     put_str(&mut m, 0x2520, "one.dll");
@@ -464,13 +487,13 @@ fn parses_imports_by_name_and_ordinal() {
             ImportDll {
                 dll: "one.dll".into(),
                 entries: vec![
-                    Import { slot_rva: 0x2460, symbol: Symbol::Name("Foo".into()) },
-                    Import { slot_rva: 0x2468, symbol: Symbol::Ordinal(7) },
+                    Import { slot_rva: 0x2460, symbol: Symbol::Name("Foo".into()), hint: 0x1234 },
+                    Import { slot_rva: 0x2468, symbol: Symbol::Ordinal(7), hint: 0 },
                 ],
             },
             ImportDll {
                 dll: "TWO.DLL".into(),
-                entries: vec![Import { slot_rva: 0x2480, symbol: Symbol::Name("Bar".into()) }],
+                entries: vec![Import { slot_rva: 0x2480, symbol: Symbol::Name("Bar".into()), hint: 0 }],
             },
         ]
     );

@@ -6,7 +6,7 @@
 //! table is absent the IAT itself is read, as Windows does. The delay-load
 //! directory is a different structure and is not read here.
 
-use crate::bytes::{name_at, u32_at, u64_at};
+use crate::bytes::{name_at, u16_at, u32_at, u64_at};
 use crate::{Image, ImageBytes, PeError, Symbol};
 
 /// `IMAGE_IMPORT_DESCRIPTOR`.
@@ -30,6 +30,10 @@ pub struct ImportDll {
 pub struct Import {
     pub slot_rva: u32,
     pub symbol: Symbol,
+    /// For a name, where the linker saw it in the DLL's name table: looked
+    /// at first, and right when the DLL is the one linked with. 0 for an
+    /// ordinal.
+    pub hint: u16,
 }
 
 /// Parse the import directory of a mapped image.
@@ -68,19 +72,20 @@ pub fn imports(mapped: &(impl ImageBytes + ?Sized), image: &Image) -> Result<Vec
             if slot_rva as u64 + 8 > mapped.size() as u64 {
                 return Err(bad("IAT slot outside the image"));
             }
-            let symbol = if thunk & ORDINAL_FLAG != 0 {
+            let (symbol, hint) = if thunk & ORDINAL_FLAG != 0 {
                 if thunk & !ORDINAL_FLAG > 0xFFFF {
                     return Err(bad("reserved bits set in an ordinal thunk"));
                 }
-                Symbol::Ordinal(thunk as u16)
+                (Symbol::Ordinal(thunk as u16), 0)
             } else {
                 // Bits 31..62 are reserved; the hint/name entry is a u16
                 // hint followed by the name.
                 let hint_rva = u32::try_from(thunk).ok().filter(|r| r & 0x8000_0000 == 0);
                 let hint_rva = hint_rva.ok_or(bad("reserved bits set in a name thunk"))?;
-                Symbol::Name(name_at(mapped, hint_rva.checked_add(2).ok_or(bad("name outside the image"))?)?)
+                let name = name_at(mapped, hint_rva.checked_add(2).ok_or(bad("name outside the image"))?)?;
+                (Symbol::Name(name), u16_at(mapped, hint_rva).unwrap_or(0))
             };
-            entries.push(Import { slot_rva, symbol });
+            entries.push(Import { slot_rva, symbol, hint });
         }
         out.push(ImportDll { dll, entries });
     }

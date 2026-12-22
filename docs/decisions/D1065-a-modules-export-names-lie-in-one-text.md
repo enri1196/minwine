@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-22
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1069
 - **Superseded by:** —
 
 `pe::Exports` keeps the export names and forwarder strings of a module in one

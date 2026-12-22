@@ -161,6 +161,23 @@ pub fn bytes_at(m: &(impl ImageBytes + ?Sized), rva: u32, len: usize) -> Option<
     Some(out)
 }
 
+/// How many printable ASCII bytes (`0x21..=0x7E`) `bytes` starts with.
+pub(crate) fn graphic_len(bytes: &[u8]) -> usize {
+    const ONES: u64 = u64::MAX / 0xFF;
+    let (words, rest) = bytes.as_chunks::<8>();
+    for (i, word) in words.iter().enumerate() {
+        let w = u64::from_le_bytes(*word);
+        // The top bit of each byte below 0x21, above 0x7E or above 0x7F. A
+        // borrow or carry reaches only the bytes after such a one, so the
+        // lowest bit is right.
+        let other = ((w.wrapping_sub(0x21 * ONES) & !w) | w.wrapping_add(ONES) | w) & (0x80 * ONES);
+        if other != 0 {
+            return 8 * i + other.trailing_zeros() as usize / 8;
+        }
+    }
+    8 * words.len() + rest.iter().take_while(|b| b.is_ascii_graphic()).count()
+}
+
 /// Append the NUL-terminated, non-empty name of printable ASCII at `rva`,
 /// at most [`MAX_NAME_LEN`] bytes, to `out`; nothing is appended when it is
 /// no such name.
@@ -171,7 +188,7 @@ pub(crate) fn append_name(m: &(impl ImageBytes + ?Sized), rva: u32, out: &mut Ve
         // The rest of the longest name and its NUL.
         let part = m.at_rva(at);
         let part = &part[..part.len().min(MAX_NAME_LEN + 1 - (out.len() - start))];
-        let n = part.iter().take_while(|b| b.is_ascii_graphic()).count();
+        let n = graphic_len(part);
         out.extend_from_slice(&part[..n]);
         match part.get(n) {
             Some(0) if out.len() > start => return Ok(()),
@@ -190,4 +207,28 @@ pub(crate) fn name_at(m: &(impl ImageBytes + ?Sized), rva: u32) -> Result<String
     let mut name = Vec::new();
     append_name(m, rva, &mut name)?;
     String::from_utf8(name).map_err(|_| PeError::BadName { rva })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::graphic_len;
+
+    #[test]
+    fn a_name_ends_at_the_first_byte_that_is_not_printable() {
+        for len in 0..20 {
+            assert_eq!(graphic_len(&vec![b'a'; len]), len);
+            for at in 0..len {
+                for b in 0..=255u8 {
+                    // What follows the byte must not matter.
+                    for fill in [b'!', b'~', 0, 0x80, 0xFF] {
+                        let mut s = vec![b'!'; len];
+                        s[at + 1..].fill(fill);
+                        s[at] = b;
+                        let want = s.iter().take_while(|b| (0x21..=0x7E).contains(*b)).count();
+                        assert_eq!(graphic_len(&s), want, "{s:?}");
+                    }
+                }
+            }
+        }
+    }
 }
