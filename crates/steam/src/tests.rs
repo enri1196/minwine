@@ -1730,6 +1730,177 @@ fn the_callbacks_of_d1046_are_converted() {
     assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
 }
 
+/// D1047: the small interfaces' methods reach the client with each argument at
+/// its place: a bool by its low byte, a float in a float register, two file
+/// names converted at once; a float comes back; none is reported as reaching
+/// other people.
+#[test]
+fn the_interfaces_of_d1047_are_bridged() {
+    let versions = [
+        "STEAMSCREENSHOTS_INTERFACE_VERSION003",
+        "STEAMAPPLIST_INTERFACE_VERSION001",
+        "STEAMMUSIC_INTERFACE_VERSION001",
+        "STEAMMUSICREMOTE_INTERFACE_VERSION001",
+        "STEAMPARENTALSETTINGS_INTERFACE_VERSION001",
+        "STEAMVIDEO_INTERFACE_V002",
+        "STEAMVIDEO_INTERFACE_V007",
+        "STEAMTIMELINE_INTERFACE_V001",
+        "STEAMTIMELINE_INTERFACE_V004",
+    ];
+    let mut r = Run::new();
+    for (n, v) in versions.iter().enumerate() {
+        r.m.put(0x1_0000 + n as u64 * 64, format!("{v}\0").as_bytes());
+    }
+    r.m.put(0x3000, &wide(r"C:\shots\a.png"));
+    r.m.put(0x3100, &wide(""));
+    r.call(op::INIT, &[1, 480]).unwrap();
+    let [shots, list, music, remote, parental, video2, video7, line1, line4] =
+        std::array::from_fn(|n| r.call(op::CREATE_INTERFACE, &[0x1_0000 + n as u64 * 64]).unwrap());
+    const JUNK: u64 = 0xDEAD_BEEF_0000_0000;
+    const TEXT: u64 = 0x4000;
+    const EVENT: u64 = 0x7_0000_0001;
+    // A method without floats: its result, and what the client got.
+    let run = |object: u64, slot: u64, args: &[u64], rax: u64| {
+        *r.h.rax.borrow_mut() = rax;
+        let before = r.h.calls.borrow().len();
+        let result = r.call(op::METHOD, &[&[object, slot], args].concat()).unwrap();
+        assert_eq!(r.h.calls.borrow().len(), before + 1, "one call");
+        let (_, linux, got) = r.h.calls.borrow().last().unwrap().clone();
+        assert_eq!(u64::from(linux), slot);
+        (result, got)
+    };
+    // One with floats: its result, the integers and the floats.
+    let float = |object: u64, slot: u64, args: &[u64], rax: u64| {
+        *r.h.rax.borrow_mut() = rax;
+        let result = r.call(op::METHOD, &[&[object, slot], args].concat()).unwrap();
+        let (_, linux, ints, floats, stack, place) = r.h.by_class.borrow().last().unwrap().clone();
+        assert_eq!((u64::from(linux), stack), (slot, vec![]));
+        (result, ints, floats, place)
+    };
+    let b32 = |v: f32| u64::from(v.to_bits());
+    let rax = || "rax".to_string();
+
+    // Screenshots: the picture and the thumbnail each by a pointer of the
+    // host's; an empty thumbnail stays a string, NULL stays NULL.
+    let (handle, got) = run(shots, 1, &[0x3000, 0x3000, 1920, 1080], JUNK | 7);
+    assert_eq!((handle, &got[2..]), (7, &[1920, 1080][..]));
+    assert!(got[0] != 0x3000 && got[1] != 0x3000 && got[0] != got[1]);
+    assert_eq!(r.paths.borrow_mut().drain(..).collect::<Vec<_>>(), [r"C:\shots\a.png"; 2]);
+    assert_eq!(run(shots, 1, &[0x3000, 0, 1, 1], 7).1[1], 0);
+    assert!(![0, 0x3100].contains(&run(shots, 1, &[0x3000, 0x3100, 1, 1], 7).1[1]));
+    let (_, got) = run(shots, 8, &[2, 0x3000, 0x3000], 8);
+    assert!(got[0] == 2 && got[1] != 0x3000 && got[2] != 0x3000);
+    assert_eq!(r.paths.borrow_mut().drain(..).count(), 4);
+    assert_eq!(run(shots, 0, &[OUT, 12, 2, 2], JUNK | 9), (9, vec![OUT, 12, 2, 2]));
+    assert_eq!(run(shots, 3, &[0xFF00], 1), (0, vec![0]), "HookScreenshots");
+    assert_eq!(run(shots, 5, &[7, 0x0110_0001_0000_0042], 1), (1, vec![7, 0x0110_0001_0000_0042]));
+    assert_eq!(run(shots, 7, &[], JUNK | 0xFF00), (0, vec![]));
+
+    // Music: a float each way; NaN's bits as they are.
+    assert_eq!(float(music, 7, &[JUNK | b32(0.25)], 1), (0, vec![], vec![b32(0.25)], rax()));
+    for bits in [b32(0.5), 0x7FC0_1234] {
+        *r.h.xmm0.borrow_mut() = JUNK | bits;
+        assert_eq!(float(music, 8, &[], 1), (bits, vec![], vec![], "xmm0".into()));
+    }
+    assert_eq!(run(music, 2, &[], JUNK | 3), (3, vec![]), "GetPlaybackStatus");
+    assert_eq!(float(remote, 15, &[b32(1.0)], 0xFF00), (0, vec![], vec![b32(1.0)], rax()));
+    assert_eq!(run(remote, 24, &[JUNK | 1, 2, TEXT], 1), (1, vec![JUNK | 1, 2, TEXT]), "SetQueueEntry");
+    for slot in [3, 6, 7, 8, 9, 10, 11, 13, 14, 17] {
+        assert_eq!(run(remote, slot, &[0xFF00], 1), (1, vec![0]), "slot {slot}'s bool");
+    }
+
+    for slot in 2..6 {
+        assert_eq!(run(parental, slot, &[480], 0xFF01), (1, vec![480]));
+    }
+    for video in [video2, video7] {
+        assert_eq!(run(video, 0, &[480], 5), (0, vec![480]));
+        assert_eq!(run(video, 1, &[OUT], JUNK | 0xFF00), (0, vec![OUT]));
+        assert_eq!(run(video, 3, &[480, 0, OUT], 0xFF01), (1, vec![480, 0, OUT]));
+    }
+
+    // Timeline: the floats by class, the clip priority after them.
+    assert_eq!(float(line1, 0, &[TEXT, b32(-2.0)], 1), (0, vec![TEXT], vec![b32(-2.0)], rax()));
+    let event = [TEXT, TEXT + 8, TEXT + 16, 5, b32(-1.0), b32(0.0), 2];
+    let ints = vec![TEXT, TEXT + 8, TEXT + 16, 5, 2];
+    assert_eq!(float(line1, 2, &event, EVENT), (0, ints.clone(), vec![b32(-1.0), b32(0.0)], rax()));
+    assert_eq!(float(line4, 4, &event, EVENT), (EVENT, ints.clone(), vec![b32(-1.0), b32(0.0)], rax()));
+    let event = [TEXT, TEXT + 8, TEXT + 16, 5, b32(-1.0), 2];
+    for slot in [3, 5] {
+        assert_eq!(float(line4, slot, &event, EVENT), (EVENT, ints.clone(), vec![b32(-1.0)], rax()));
+    }
+    assert_eq!(float(line4, 7, &[EVENT, b32(1.5)], 1), (0, vec![EVENT], vec![b32(1.5)], rax()));
+    // UpdateRangeTimelineEvent's clip priority is the first stack word.
+    let update = [EVENT, TEXT, TEXT + 8, TEXT + 16, 5, 2];
+    assert_eq!(run(line4, 6, &update, 1), (0, update.to_vec()));
+    assert_eq!(run(line4, 13, &[TEXT], EVENT), (EVENT, vec![TEXT]), "a call handle");
+
+    assert_eq!(run(list, 1, &[OUT, 16], JUNK), (0, vec![OUT, 16]));
+    assert_eq!(run(list, 2, &[480, OUT, 64], !0), (0xFFFF_FFFF, vec![480, OUT, 64]));
+    assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
+}
+
+/// The client's ISteamAppList::GetAppInstallDir (observed, D1047): a NUL at
+/// the buffer and -1; for app 480 a folder, as a client that knew one would
+/// answer.
+extern "C" fn list_install_dir(_this: u64, app: u64, out: &mut [u8; 4096], _size: u64) -> u64 {
+    if app == 480 {
+        out[..11].copy_from_slice(b"/lib/Game \0");
+        return 0xDEAD_BEEF_0000_000B;
+    }
+    out[0] = 0;
+    0xDEAD_BEEF_FFFF_FFFF
+}
+
+/// D1047: an `i32` count is the DOS path's as a `u32` one is; a negative one is
+/// the client's and stays, with the string it left.
+#[test]
+fn a_negative_length_is_the_clients_answer() {
+    let (r, list) = with_real(b"STEAMAPPLIST_INTERFACE_VERSION001\0", &[(3, list_install_dir as *const () as usize)]);
+    let app = |app: u64, at: u64, size: u64| {
+        r.m.write(OUT, &[0xEE; 16]).unwrap();
+        (r.call(op::METHOD, &[list, 3, app, at, size]), r.m.get(OUT, 14))
+    };
+    assert_eq!(app(480, OUT, 1024), (Ok(13), b"Z:\\lib\\Game \0\xEE".to_vec()));
+    assert_eq!(app(480, OUT, 3), (Ok(13), [&b"Z:\0"[..], &[0xEE; 11]].concat()), "the whole path's length");
+    assert_eq!(app(480, OUT, 0xFFFF_FFFF), (Ok(13), vec![0xEE; 14]), "a negative size is no room");
+    let ask = |at: u64, size: u64| {
+        let (result, bytes) = app(481, at, size);
+        (result, bytes[..2].to_vec())
+    };
+    const NONE: u64 = 0xFFFF_FFFF;
+    assert_eq!(ask(OUT, 1024), (Ok(NONE), vec![0, 0xEE]));
+    assert_eq!(ask(OUT, 1), (Ok(NONE), vec![0, 0xEE]));
+    for (at, size) in [(OUT, 0), (0, 1024), (OUT, 0xFFFF_FFFF)] {
+        assert_eq!(ask(at, size), (Ok(NONE), vec![0xEE, 0xEE]), "no room");
+    }
+    assert_eq!(ask(0x100, 1024).0, Err(CallError::Fault), "an unwritable buffer");
+    assert!(r.lines.borrow().is_empty());
+}
+
+/// D1047: the callbacks of the small interfaces reach the game as they came, and
+/// the timeline's call results in the Windows layout: the event's bool moved
+/// to 8 of 16 bytes.
+#[test]
+fn the_callbacks_of_d1047_are_converted() {
+    for (id, size) in [(2301, 8), (2302, 1), (4001, 1), (4002, 4), (4604, 1), (4605, 4), (4624, 8), (5001, 1)] {
+        let bytes: Vec<u8> = (1..=size).collect();
+        deliver(id, bytes.clone(), bytes);
+    }
+    let url: Vec<u8> = (0..264).map(|n| n as u8).collect();
+    deliver(4611, url.clone(), url);
+
+    let event = 0x7_0000_0001u64.to_le_bytes();
+    let linux = [&event[..], &[1, 0xEE, 0xEE, 0xEE]].concat();
+    let mut r = Run { h: FakeHost { result: linux, ..FakeHost::default() }, ..Run::new() };
+    r.call(op::INIT, &[1, 480]).unwrap();
+    assert_eq!(call_result(&mut r, [0x55, OUT, 16, 6002, 0]), Ok(1));
+    assert_eq!(r.m.get(OUT, 17), [&event[..], &[1, 0, 0, 0, 0, 0, 0, 0, 0xEE]].concat());
+    // The phase's result is the same on both sides: the guest's own buffer.
+    assert_eq!(call_result(&mut r, [0x55, OUT, 88, 6001, 0]), Ok(1));
+    assert_eq!(r.h.results.borrow().last().unwrap(), &Some((OUT, 88)));
+    assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
+}
+
 /// D1042: the methods with floats reach the client at their Linux slots, each
 /// float's bits in the float registers and the rest in the integer ones.
 #[test]

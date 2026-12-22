@@ -1009,6 +1009,55 @@ another. The library also holds the type names `GameConnectedClanChatMsg_t`,
 **The call handle 0.** `IsAPICallCompleted(0, &failed)` answers true with
 `failed` true, in SteamUtils010 and 011 (`steam-check --bridge`, app 480).
 
+### The small interfaces (slice S9, D1047)
+
+Read on 2026-12-22 in the Linux `steamclient.so` (`e02b6ee230fa34ac`) and the
+Windows `steamclient64.dll` (`2c61298adc6d354c`), by their adapter classes.
+
+**Adapters.** Both libraries have one `CAdapterSteam<Interface><version>` for each
+of the nine versions, with 9 (Screenshots003), 5 (AppList001), 9 (Music001), 32
+(MusicRemote001), 6 (ParentalSettings001), 4 (Video002 and 007), 4 (Timeline001)
+and 18 (Timeline004) methods.
+
+- **AppList001** is five constants in both: 0, 0, -1, -1 and 0. The fourth first
+  writes one NUL to the buffer, whatever its size.
+- **MusicRemote001** is one function in all 32 slots in both: false.
+- **Video002 and 007** hold the same functions.
+- **Timeline001** calls the inner object of Timeline004: 0, 1 and 3 its methods 0,
+  1 and 2; `AddTimelineEvent` method 4 when the duration is above 0, else 3, with
+  the icon moved from the first place to the third.
+- **Screenshots003**: the hook's state is kept in the process. The two `Add`
+  methods write both names into a request to the Steam process and wait for the
+  handle it answers; a NULL name is written as an empty one.
+
+**Callbacks.** The Linux client's code puts each id next to a size:
+
+| id | size | id | size | id | size |
+|---:|---:|---:|---:|---:|---:|
+| 2301 | 0x8 | 4604 | 0x1 | 5001 | 0x1 |
+| 2302 | 0x1 | 4605 | 0x4 | 6001 | 0x58 |
+| 4001 | 0x1 | 4611 | 0x108 | 6002 | 0xc |
+| 4002 | 0x4 | 4624 | 0x8 | | |
+
+It has none for 3901, 3902 and 4101 to 4114. For 6001 it copies 0x40 bytes of the
+phase id.
+
+**Reference pages.** ISteamAppList, ISteamMusicRemote and ISteamParentalSettings
+have none: their addresses lead to the documentation's start page. The flat
+exports of the last two in God of War Ragnarök's `steam_api64.dll` only jump to
+the slot.
+
+**The probe before and after** (app 480, the same program):
+
+| line | before S9 | after |
+|---|---|---|
+| `applist.answers` | no-name-answer | consistent |
+| `music.read` | state-and-volume (not bridged: all 0) | state-and-volume |
+| `parental.read` | consistent (not bridged: all 0) | consistent |
+| `video.read` | timeout | same-in-both-versions |
+| `screenshots.hooked` | no (not bridged) | no |
+| `timeline.recordings` | null | nothing-recorded |
+
 ### Arguments that a later slice needs
 
 Observed in the flat wrappers or in lsteamclient's argument handling; the

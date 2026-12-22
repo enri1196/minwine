@@ -1199,6 +1199,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   the user, resetting stats, clearing an achievement, marking the files corrupt
   and changing the beta branch. Each method that reaches other people is named
   once in the log, without what was sent (M11, D1046).
+- The Steam bridge carries the small interfaces: screenshots for the user's
+  Steam library, game recording's timeline, Steam's music player, parental
+  settings, broadcasts and videos, the app list and the music remote. For the
+  last two Steam itself answers "nothing" and "no" (M11, D1047).
 - The display driver identity (M11, D845 to D849): each AMD card, and
   each NVIDIA card under NVIDIA's own driver, has an in-memory, read-only
   display class key (`Control\Class\{4d36e968-...}\NNNN`) with its name,

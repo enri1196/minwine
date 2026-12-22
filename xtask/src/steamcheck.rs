@@ -67,7 +67,7 @@ const EXPECTED: [&str; 24] = [
 /// The lines `--bridge` wants after the versions' `object` lines: one per row
 /// of `CHECKS` in `tests/guest-progs/m11_steam_bridge.c`, in its order (a test
 /// compares them). Each reads only, unless its entry says who allowed what.
-const BRIDGE_CHECKS: [&str; 31] = [
+const BRIDGE_CHECKS: [&str; 37] = [
     // D1039: Steam Input's version of Steamworks v165.
     "input.init: yes",
     // D1044: the callback is set, replaced and cleared, in this process alone.
@@ -119,6 +119,14 @@ const BRIDGE_CHECKS: [&str; 31] = [
     "user.available-voice: not-recording",
     "utils.no-call: failed",
     "apps.refused: nothing-done",
+    // D1047: reads of the small interfaces: nothing is played, registered,
+    // photographed or put on a timeline.
+    "applist.answers: consistent",
+    "music.read: state-and-volume",
+    "parental.read: consistent",
+    "video.read: same-in-both-versions",
+    "screenshots.hooked: no",
+    "timeline.recordings: nothing-recorded",
 ];
 
 /// Described versions the user's Linux client answers NULL for, each with

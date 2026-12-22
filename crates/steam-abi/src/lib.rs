@@ -356,7 +356,8 @@ pub enum Arg {
     PathIn,
     /// A buffer the client writes a host path to (D1043); its size in bytes
     /// is argument `n`. The guest gets the DOS path in UTF-8. The method
-    /// returns a `bool`, or the bytes the whole path takes with its NUL.
+    /// returns a `bool`, or the bytes the whole path takes with its NUL; a
+    /// negative [`Ret::I32`] is the client's own answer (D1047).
     PathOut(u8),
     /// A C++ `bool` (D915): MSVC sets only the low byte of its register;
     /// passed as 0 or 1.
@@ -829,7 +830,7 @@ mod tests {
         assert!(interface_index(b"STEAMUGC_INTERFACE_VERSION010").is_some());
         // steamclient64's vtable words (its `WORDS`): every slot fits.
         let words: usize = INTERFACES.iter().map(|i| usize::from(i.slots)).sum();
-        assert!(words <= 2048, "{words} vtable words");
+        assert!(words <= 2560, "{words} vtable words");
     }
 
     /// D1028: Hogwarts Legacy's SteamUtils011, at its flat exports' slots
@@ -1158,8 +1159,10 @@ mod tests {
         const FOLDER: &[Arg] = &[Arg::PathOut(1), Arg::Int];
         const INSTALL: &[Arg] = &[Arg::Int, Arg::PathOut(2), Arg::Int];
         const INTS: &[Arg] = &[Arg::Int; 3];
+        const SHOT: &[Arg] = &[Arg::PathIn, Arg::PathIn, Arg::Int, Arg::Int];
+        const VR_SHOT: &[Arg] = &[Arg::Int, Arg::PathIn, Arg::PathIn];
         type Row = (&'static str, u16, Ret, &'static [Arg]);
-        let families: [(&[&str], &[Row]); 9] = [
+        let families: [(&[&str], &[Row]); 11] = [
             (
                 &["SteamInput005", "SteamInput006", "SteamInput007"],
                 &[
@@ -1193,6 +1196,12 @@ mod tests {
             ),
             (&["SteamUtils007", "SteamUtils009", "SteamUtils010"], &[("CheckFileSignature", 19, Ret::U64, IN)]),
             (&["SteamUtils011"], &[("CheckFileSignature", 18, Ret::U64, IN)]),
+            // Since D1047.
+            (
+                &["STEAMSCREENSHOTS_INTERFACE_VERSION003"],
+                &[("AddScreenshotToLibrary", 1, Ret::U32, SHOT), ("AddVRScreenshotToLibrary", 8, Ret::U32, VR_SHOT)],
+            ),
+            (&["STEAMAPPLIST_INTERFACE_VERSION001"], &[("GetAppInstallDir", 3, Ret::I32, INSTALL)]),
         ];
         for i in INTERFACES {
             let want = families.iter().find(|(v, _)| v.contains(&i.version)).map_or(&[][..], |(_, rows)| rows);
@@ -1433,6 +1442,73 @@ mod tests {
         ] {
             let c = callback(id).unwrap();
             assert_eq!((c.name, c.windows_size, c.linux_size, c.same_layout()), (name, size, size, true));
+        }
+    }
+
+    /// D1047: the small interfaces: every slot named and forwarded at its own
+    /// Linux slot, the older Video version the newer one, Timeline V001's
+    /// methods beside V004's, each float a float, and the callbacks' layouts.
+    #[test]
+    fn the_interfaces_of_d1047() {
+        let i = |v: &str| interface(interface_index(v.as_bytes()).unwrap()).unwrap();
+        for (v, slots) in [
+            ("STEAMSCREENSHOTS_INTERFACE_VERSION003", 9),
+            ("STEAMAPPLIST_INTERFACE_VERSION001", 5),
+            ("STEAMMUSIC_INTERFACE_VERSION001", 9),
+            ("STEAMMUSICREMOTE_INTERFACE_VERSION001", 32),
+            ("STEAMVIDEO_INTERFACE_V002", 4),
+            ("STEAMPARENTALSETTINGS_INTERFACE_VERSION001", 6),
+            ("STEAMVIDEO_INTERFACE_V007", 4),
+            ("STEAMTIMELINE_INTERFACE_V001", 4),
+            ("STEAMTIMELINE_INTERFACE_V004", 18),
+        ] {
+            assert_eq!(i(v).slots, slots, "{v}");
+            assert!(i(v).methods.iter().map(|m| m.slot).eq(0..slots), "{v}: every slot named");
+            assert!(i(v).methods.iter().all(|m| (m.conv, m.linux) == (Conv::Forward, m.slot)), "{v}");
+        }
+        assert_eq!(i("STEAMVIDEO_INTERFACE_V002").methods, i("STEAMVIDEO_INTERFACE_V007").methods);
+        for v in ["STEAMMUSICREMOTE_INTERFACE_VERSION001", "STEAMPARENTALSETTINGS_INTERFACE_VERSION001"] {
+            assert!(i(v).methods.iter().all(|m| m.ret == Ret::Bool), "{v}");
+        }
+
+        let (one, four) = (i("STEAMTIMELINE_INTERFACE_V001").methods, i("STEAMTIMELINE_INTERFACE_V004").methods);
+        for (old, new) in [(0, 0), (1, 1), (3, 2)] {
+            assert_eq!((one[old].ret, one[old].args), (four[new].ret, four[new].args), "{}", one[old].name);
+        }
+        // V001's one event is V004's range event: a string, two texts, the
+        // priority, two floats, the clip priority.
+        assert_eq!((one[2].name, one[2].args), ("AddTimelineEvent", four[4].args));
+        assert_eq!((one[2].ret, four[4].ret), (Ret::Void, Ret::U64));
+
+        let floats = |v: &str| i(v).methods.iter().filter(|m| m.args.contains(&Arg::F32)).map(|m| m.slot);
+        assert!(floats("STEAMTIMELINE_INTERFACE_V001").eq([0, 1, 2]));
+        assert!(floats("STEAMTIMELINE_INTERFACE_V004").eq([0, 1, 3, 4, 5, 7]));
+        assert!(floats("STEAMMUSICREMOTE_INTERFACE_VERSION001").eq([15]), "UpdateVolume");
+        let music = i("STEAMMUSIC_INTERFACE_VERSION001").methods;
+        assert_eq!((music[7].name, music[7].args), ("SetVolume", &[Arg::F32][..]));
+        let returned = INTERFACES.iter().flat_map(|i| i.methods).filter(|m| m.ret == Ret::F32);
+        assert!(returned.map(|m| m.name).eq(["GetVolume"]), "the one float return");
+
+        for (id, name, windows, linux) in [
+            (2301, "ScreenshotReady_t", 8, 8),
+            (2302, "ScreenshotRequested_t", 1, 1),
+            (4001, "PlaybackStatusHasChanged_t", 1, 1),
+            (4002, "VolumeHasChanged_t", 4, 4),
+            (4604, "BroadcastUploadStart_t", 1, 1),
+            (4605, "BroadcastUploadStop_t", 4, 4),
+            (4611, "GetVideoURLResult_t", 264, 264),
+            (4624, "GetOPFSettingsResult_t", 8, 8),
+            (5001, "SteamParentalSettingsChanged_t", 1, 1),
+            (6001, "SteamTimelineGamePhaseRecordingExists_t", 88, 88),
+            (6002, "SteamTimelineEventRecordingExists_t", 16, 12),
+        ] {
+            let c = callback(id).unwrap();
+            assert_eq!((c.name, c.windows_size, c.linux_size), (name, windows, linux));
+            assert_eq!(c.same_layout(), windows == linux, "{name}");
+        }
+        // The client posts none of these, and no reference page has them.
+        for id in [3901, 3902].into_iter().chain(4101..=4114) {
+            assert_eq!(callback(id), None);
         }
     }
 

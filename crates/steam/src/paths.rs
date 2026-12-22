@@ -111,9 +111,9 @@ impl Engine {
                 Arg::PathOut(n) => {
                     let n = usize::from(n);
                     let size = *args.get(n).ok_or(CallError::NotBridged)? as u32;
-                    // A bool method's size is an int; with no room there, or
-                    // no buffer, its answer is the client's own.
-                    let none = a == 0 || size == 0 || (m.ret == Ret::Bool && size > i32::MAX as u32);
+                    // A bool or i32 method's size is an int; with no room
+                    // there, or no buffer, a bool is the client's own.
+                    let none = a == 0 || size == 0 || (m.ret != Ret::U32 && size > i32::MAX as u32);
                     let mut buf = vec![0u8; PATH_ROOM];
                     given.args[i] = buf.as_mut_ptr() as u64;
                     given.args[n] = if none && m.ret == Ret::Bool { 0 } else { PATH_ROOM as u64 };
@@ -126,10 +126,11 @@ impl Engine {
     }
 
     /// The result of `m` for the guest, its path written: the client's `r`
-    /// for a `bool`; for a count, the bytes the whole DOS path takes with
-    /// its NUL, whatever the guest's buffer holds. As the client itself
-    /// does (observed, D1043), a short buffer gets the start of the path and
-    /// a NUL, and a failed call leaves it as it was.
+    /// for a `bool` or a negative `i32` (D1047); for a count, the bytes the
+    /// whole DOS path takes with its NUL, whatever the guest's buffer holds.
+    /// As the client itself does (observed, D1043), a short buffer gets the
+    /// start of the path and a NUL, and a call that gave 0 leaves it as it
+    /// was.
     pub(crate) fn write_path(
         &self,
         mem: &dyn Memory,
@@ -151,7 +152,8 @@ impl Engine {
             name.push(0);
             mem.write(out.guest, &name).map_err(|_| CallError::Fault)?;
         }
-        Ok(if m.ret == Ret::Bool { r } else { whole })
+        let own = m.ret == Ret::Bool || (m.ret == Ret::I32 && (r as i32) < 0);
+        Ok(if own { r } else { whole })
     }
 
     /// The guest's string for the client's path at `text` ([`Ret::HostPath`]).

@@ -6128,7 +6128,9 @@ that function. Everything else takes syscall 159 as above.
     short. A `u32` result is the bytes the whole DOS path takes with its NUL,
     whatever fitted, also for a NULL buffer or a size of 0; a `bool` is the
     client's, which is asked with size 0 when the guest gives no room. A call
-    that fails leaves the buffer as it was. A `HostPath` return is the
+    that fails leaves the buffer as it was. An `i32` result counts as a `u32`
+    does, but a negative one is the client's and stays, and the guest gets the
+    string the client left (D1047). A `HostPath` return is the
     client's string: the guest gets its DOS path in UTF-8, in host memory that
     is kept per string and never moves or goes. NULL, and a string that is no
     absolute path, stay as they are. At most 4096 are kept; past that the

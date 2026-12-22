@@ -464,9 +464,11 @@ fn parse(text: &str) -> Result<Desc> {
                 if let Some(n) = outs.next()
                     && (outs.next().is_some()
                         || args.get(n).map(String::as_str) != Some("Int")
-                        || !matches!(ret.as_str(), "Bool" | "U32"))
+                        || !matches!(ret.as_str(), "Bool" | "U32" | "I32"))
                 {
-                    return Err(bad("one path-out:<n>, whose size is the int argument <n>, returning bool or u32"));
+                    return Err(bad(
+                        "one path-out:<n>, whose size is the int argument <n>, returning bool, u32 or i32",
+                    ));
                 }
                 let mut structs = rest.iter().filter_map(|w| struct_word(w)).peekable();
                 if structs.peek().is_some()
@@ -1078,16 +1080,18 @@ callback 11 Empty_t
     #[test]
     fn path_kinds() {
         let d = parse(
-            "interface A 5\n\
+            "interface A 6\n\
              0 Check forward u64 path-in\n\
              1 Dir forward u32 int path-out:2 int\n\
              2 Glyph forward host-path int int\n\
              3 Both forward bool path-in path-out:2 int\n\
-             4 Later unbridged bool path-in why=planned\n",
+             4 Later unbridged bool path-in why=planned\n\
+             5 Length forward i32 int path-out:2 int\n",
         )
         .unwrap();
         let table = render_table(&d);
         assert!(table.contains("ret: Ret::U32, args: &[Arg::Int, Arg::PathOut(2), Arg::Int] }"));
+        assert!(table.contains("ret: Ret::I32, args: &[Arg::Int, Arg::PathOut(2), Arg::Int] }"));
         assert!(table.contains("ret: Ret::HostPath, args: &[Arg::Int, Arg::Int] }"));
         let thunks = render_thunks(&d);
         for want in [
@@ -1109,7 +1113,7 @@ callback 11 Empty_t
             "forward bool path-out:0 int",
             "forward bool path-out:1 ptr",
             "forward u64 path-out:1 int",
-            "forward i32 path-out:1 int",
+            "forward i16 path-out:1 int",
             "forward bool path-out:2 path-out:2 int",
             "forward sret-20 path-in",
             "forward sret-u64 path-in",

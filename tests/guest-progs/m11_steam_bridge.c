@@ -1016,6 +1016,162 @@ static const char *refused(void) {
     return "nothing-done";
 }
 
+// D1047: the small interfaces, reads only. No screenshot is made, no player
+// touched, no music remote registered and no event put on a timeline. A 0 is a
+// good answer of music.read, parental.read and screenshots.hooked: that those
+// calls were made is what the log's missing "not bridged" lines say.
+
+// STEAMAPPLIST_INTERFACE_VERSION001 0, GetNumInstalledApps, 1,
+// GetInstalledApps(ids, max), then for Spacewar 2, GetAppName, and 3,
+// GetAppInstallDir(app, buffer, size). A client that keeps the list from a game
+// answers -1 for both, with an empty folder; one that gives it, the length. A
+// call that was not made returns 0.
+static const char *app_list(void) {
+    void *list = interface_of("STEAMAPPLIST_INTERFACE_VERSION001");
+    if (!list) {
+        return "null";
+    }
+    static uint32_t ids[64];
+    uint32_t apps = SLOT(list, 0, uint32_t(*)(void *))(list);
+    if (SLOT(list, 1, uint32_t(*)(void *, uint32_t *, uint32_t))(list, ids, 64) != (apps < 64 ? apps : 64)) {
+        return "another-count";
+    }
+    typedef int (*Text)(void *, uint32_t, char *, int);
+    static char name[256], dir[4096];
+    static WCHAR wide[4096];
+    memset(dir, 0x7E, sizeof dir);
+    if (!SLOT(list, 2, Text)(list, APP, name, sizeof name)) {
+        return "no-name-answer";
+    }
+    int n = SLOT(list, 3, Text)(list, APP, dir, sizeof dir);
+    if (n == -1) {
+        return dir[0] || dir[1] != 0x7E ? "folder-not-empty" : "consistent";
+    }
+    return n <= 0 || !memchr(dir, 0, sizeof dir) || !dos_form(dir, wide, 4096) ? "not-a-folder" : "consistent";
+}
+
+// STEAMMUSIC_INTERFACE_VERSION001 0, BIsEnabled, 1, BIsPlaying, 2,
+// GetPlaybackStatus (0 to 3), and 8, GetVolume, a float in xmm0: 0 to 1.
+static const char *music_state(void) {
+    void *music = interface_of("STEAMMUSIC_INTERFACE_VERSION001");
+    if (!music) {
+        return "null";
+    }
+    uint32_t enabled = SLOT(music, 0, uint8_t(*)(void *))(music), playing = SLOT(music, 1, uint8_t(*)(void *))(music);
+    int status = SLOT(music, 2, int (*)(void *))(music);
+    // What a call that leaves xmm0 alone would return.
+    volatile float stale = 7.5f;
+    float volume = stale;
+    volume = SLOT(music, 8, float (*)(void *))(music);
+    if (enabled > 1 || playing > 1 || status < 0 || status > 3) {
+        return "not-a-state";
+    }
+    return volume >= 0 && volume <= 1 ? "state-and-volume" : "not-a-volume";
+}
+
+// STEAMPARENTALSETTINGS_INTERFACE_VERSION001 0 and 1, BIsParentalLockEnabled and
+// BIsParentalLockLocked, 2 and 4, whether Spacewar and each of the first features
+// is blocked. Nothing is locked or blocked without a lock.
+static const char *parental(void) {
+    void *p = interface_of("STEAMPARENTALSETTINGS_INTERFACE_VERSION001");
+    if (!p) {
+        return "null";
+    }
+    typedef uint8_t (*Ask)(void *, uint32_t);
+    uint32_t enabled = SLOT(p, 0, uint8_t(*)(void *))(p), locked = SLOT(p, 1, uint8_t(*)(void *))(p);
+    uint32_t blocked = SLOT(p, 2, Ask)(p, APP), all = enabled | locked | blocked | SLOT(p, 3, Ask)(p, APP);
+    for (uint32_t feature = 1; feature < 16; feature++) {
+        uint8_t now = SLOT(p, 4, Ask)(p, feature);
+        blocked |= now;
+        all |= now | SLOT(p, 5, Ask)(p, feature);
+    }
+    return all > 1 ? "not-a-bool" : !enabled && (locked || blocked) ? "without-a-lock" : "consistent";
+}
+
+// STEAMVIDEO_INTERFACE V002 and V007: 1, IsBroadcasting(viewers), and 2,
+// GetOPFSettings of Spacewar, which is no video: GetOPFSettingsResult_t (4624)
+// names it with an EResult, each time.
+typedef struct {
+    int seen;
+} Opf;
+static void opf_result(const CallbackMsg *msg, void *context) {
+    int32_t r[2];
+    if (msg->id == 4624 && msg->size == sizeof r) {
+        memcpy(r, msg->param, sizeof r);
+        ((Opf *)context)->seen += r[0] && r[1] == APP;
+    }
+}
+static const char *video(void) {
+    static const char *const VIDEOS[] = {"STEAMVIDEO_INTERFACE_V002", "STEAMVIDEO_INTERFACE_V007"};
+    uint8_t live[2];
+    for (int i = 0; i < 2; i++) {
+        void *v = interface_of(VIDEOS[i]);
+        if (!v) {
+            return "null";
+        }
+        int viewers = -1;
+        live[i] = SLOT(v, 1, uint8_t(*)(void *, int *))(v, &viewers);
+        if (live[i] > 1 || (live[i] && viewers < 0)) {
+            return "not-an-answer";
+        }
+        Opf opf = {0};
+        SLOT(v, 2, void (*)(void *, uint32_t))(v, APP);
+        for (int n = 0; n < 200 && !opf.seen; n++) {
+            pump(opf_result, &opf);
+            Sleep(50);
+        }
+        if (!opf.seen) {
+            return "timeout";
+        }
+    }
+    return live[0] == live[1] ? "same-in-both-versions" : "differs-by-version";
+}
+
+// STEAMSCREENSHOTS_INTERFACE_VERSION003 7, IsScreenshotsHooked: false until a
+// program calls HookScreenshots, which this one does not.
+static const char *screenshots_hooked(void) {
+    void *s = interface_of("STEAMSCREENSHOTS_INTERFACE_VERSION003");
+    return !s ? "null" : SLOT(s, 7, uint8_t(*)(void *))(s) ? "yes" : "no";
+}
+
+// STEAMTIMELINE_INTERFACE_V004's two questions, about what is not there: 13,
+// DoesGamePhaseRecordingExist(id): SteamTimelineGamePhaseRecordingExists_t
+// (6001), the id it was asked and no recording; 9, DoesEventRecordingExist(event):
+// SteamTimelineEventRecordingExists_t (6002), the event, then the bool, at 8 of
+// 16 bytes here and of 12 on Linux.
+static const char *timeline(void) {
+    static const char PHASE[] = "minwine-no-such-phase";
+    static const uint64_t EVENT = 0x1122334455667788;
+    void *t = interface_of("STEAMTIMELINE_INTERFACE_V004");
+    if (!t) {
+        return "null";
+    }
+    struct {
+        char id[64];
+        uint64_t recorded, longest;
+        uint32_t clips, screenshots;
+    } phase;
+    _Static_assert(sizeof phase == 88, "the Windows layout");
+    memset(&phase, 0xEE, sizeof phase);
+    const char *r = wait_call(SLOT(t, 13, uint64_t(*)(void *, const char *))(t, PHASE), 6001, &phase, sizeof phase);
+    if (strcmp(r, CALL_OK)) {
+        return r;
+    }
+    if (memcmp(phase.id, PHASE, sizeof PHASE) || phase.recorded || phase.longest || phase.clips || phase.screenshots) {
+        return "another-phase";
+    }
+    struct {
+        uint64_t event;
+        uint8_t exists, padding[7];
+    } event;
+    memset(&event, 0xEE, sizeof event);
+    r = wait_call(SLOT(t, 9, uint64_t(*)(void *, uint64_t))(t, EVENT), 6002, &event, sizeof event);
+    if (strcmp(r, CALL_OK)) {
+        return !strcmp(r, "failed") ? "event-failed" : r;
+    }
+    return event.event != EVENT ? "another-event" : event.exists ? "recorded" : "nothing-recorded";
+}
+
 static const struct {
     const char *name;
     const char *good;
@@ -1052,6 +1208,12 @@ static const struct {
     {"user.available-voice", "not-recording", available_voice},
     {"utils.no-call", "failed", no_call},
     {"apps.refused", "nothing-done", refused},
+    {"applist.answers", "consistent", app_list},
+    {"music.read", "state-and-volume", music_state},
+    {"parental.read", "consistent", parental},
+    {"video.read", "same-in-both-versions", video},
+    {"screenshots.hooked", "no", screenshots_hooked},
+    {"timeline.recordings", "nothing-recorded", timeline},
 };
 
 // --------------------------------------------------------------------- main

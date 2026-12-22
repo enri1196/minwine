@@ -77,9 +77,11 @@
 #                       0 uncalled (D1043)
 #       path-out:<n>    a buffer the client writes a host path to, whose
 #                       size in bytes is argument <n> (an int); the method
-#                       returns bool, or as u32 the bytes the path takes
-#                       with its NUL. The guest gets the DOS path in UTF-8,
-#                       cut and terminated in a short buffer (D1043)
+#                       returns bool, or as u32 or i32 the bytes the path
+#                       takes with its NUL; a negative i32 is the client's
+#                       own answer and stays (D1047). The guest gets the DOS
+#                       path in UTF-8, cut and terminated in a short buffer
+#                       (D1043)
 #       bool u8 u16     a C++ bool, uint8 or uint16: MSVC leaves the upper
 #                       bits of its register undefined; the host passes it
 #                       zero-extended, as the System V callee expects (D915)
@@ -1022,6 +1024,12 @@ callback 1330 RemoteStoragePublishedFileUpdated_t m_nPublishedFileId:u64 m_nAppI
 callback 1331 RemoteStorageFileWriteAsyncComplete_t m_eResult:enum
 callback 1332 RemoteStorageFileReadAsyncComplete_t m_hFileReadAsync:u64 m_eResult:enum m_nOffset:u32 m_cubRead:u32
 callback 1333 RemoteStorageLocalFileChange_t
+# ISteamScreenshots' callbacks (D1047), the base 2300: members from the
+# reference page; the ids and both sizes (8 and 1) are in the Linux
+# steamclient.so's own code, which posts them. No run has shown one: a check
+# never adds a screenshot.
+callback 2301 ScreenshotReady_t m_hLocal:u32 m_eResult:enum
+callback 2302 ScreenshotRequested_t
 # ISteamInput's callbacks (D1039), the base 2800: members from the public
 # API reference (ISteamInput's callbacks section). 2803's and 2804's ids,
 # sizes on both sides and member offsets are also what lsteamclient's
@@ -1032,6 +1040,24 @@ callback 2801 SteamInputDeviceConnected_t m_ulConnectedDeviceHandle:u64
 callback 2802 SteamInputDeviceDisconnected_t m_ulDisconnectedDeviceHandle:u64
 callback 2803 SteamInputConfigurationLoaded_t m_unAppID:u32 m_ulDeviceHandle:u64 m_ulMappingCreator:steamid m_unMajorRevision:u32 m_unMinorRevision:u32 m_bUsesSteamInputAPI:bool m_bUsesGamepadAPI:bool
 callback 2804 SteamInputGamepadSlotChange_t m_unAppID:u32 m_ulDeviceHandle:u64 m_eDeviceType:enum m_nOldGamepadSlot:i32 m_nNewGamepadSlot:i32
+# ISteamMusic's, ISteamVideo's, ISteamParentalSettings' and ISteamTimeline's
+# (D1047), the bases 4000, 4600, 5000 and 6000: members from the reference
+# pages; the ids and the Linux sizes are in steamclient.so's own code, which
+# posts each or answers a call with it (1, 4; 1, 4, 264, 8; 1; 88, 12). 5001
+# has no page: its one byte is an empty struct's (inferred). 6001's page has
+# the length of the phase id by name only; 64 is what the client copies. Runs
+# show 4624, 6001 and 6002 (steam-check --bridge, D1047), and none of the rest.
+# Left out, as this client never posts them and no page has their members:
+# ISteamAppList's 3901 and 3902, ISteamMusicRemote's 4101 to 4114.
+callback 4001 PlaybackStatusHasChanged_t
+callback 4002 VolumeHasChanged_t m_flNewVolume:f32
+callback 4604 BroadcastUploadStart_t
+callback 4605 BroadcastUploadStop_t m_eResult:enum
+callback 4611 GetVideoURLResult_t m_eResult:enum m_unVideoAppID:u32 m_rgchURL:u8*256
+callback 4624 GetOPFSettingsResult_t m_eResult:enum m_unVideoAppID:u32
+callback 5001 SteamParentalSettingsChanged_t
+callback 6001 SteamTimelineGamePhaseRecordingExists_t m_rgchPhaseID:u8*64 m_ulRecordingMS:u64 m_ulLongestClipMS:u64 m_unClipCount:u32 m_unScreenshotCount:u32
+callback 6002 SteamTimelineEventRecordingExists_t m_ulEventID:u64 m_bRecordingExists:bool
 
 # a target program's steam_api64.dll (D808): slots 0 to 75 from its flat
 # exports (target/steam-layer/gow, the "flat slots" table), all resolved;
@@ -1752,20 +1778,108 @@ interface SteamController006 31
 30 GetInputTypeForHandle                 forward   i32 int
 
 # D1001: the other versions NieR Replicant ver.1.22474487139 asks for at
-# init, which no description here covers yet. Each count is the number of
-# its DLL's flat exports for the interface (all resolved, slots 0 to n-1);
-# the slots stay anonymous: the game gets an object, and a call logs "not
-# bridged" and returns 0, as SteamClient017's did before (D787).
+# init. Each count is the number of its DLL's flat exports for the interface
+# (all resolved, slots 0 to n-1). A version with nothing below its line is not
+# described yet: its slots stay anonymous, the game gets an object, and a call
+# logs "not bridged" and returns 0, as SteamClient017's did before (D787).
+#
+# D1047, for the small interfaces here and at the end of the file: names from
+# the flat exports (the "flat slots" tables), one order in every table and in
+# lsteamclient's vtables; the Linux client's adapters have the same lengths.
+# No overloads, so the Linux slots are the same. The public API reference has
+# ISteamScreenshots, ISteamMusic, ISteamVideo and ISteamTimeline, and no page
+# for ISteamAppList, ISteamMusicRemote and ISteamParentalSettings: their flat
+# exports only jump to the slot, so each argument's width is what lsteamclient
+# loads (read for behaviour only, D787) and what the client's own code reads.
+# None is social: the screenshots, the timeline and the player are the user's
+# own, on this computer.
+#
+# The screenshot's names are paths; the thumbnail's may be NULL or empty. The
+# client sends the names to the Steam process inside the call (observed in its
+# code), and that process handles the files, so they are the real host paths,
+# not copies that end with the call. A handle of 0 is
+# INVALID_SCREENSHOT_HANDLE. TagUser's CSteamID is an 8-byte class in a
+# register on both sides.
 interface STEAMSCREENSHOTS_INTERFACE_VERSION003 9
+0  WriteScreenshot                       forward   u32 ptr int int int
+1  AddScreenshotToLibrary                forward   u32 path-in path-in int int
+2  TriggerScreenshot                     forward   void
+3  HookScreenshots                       forward   void bool
+4  SetLocation                           forward   bool int str
+5  TagUser                               forward   bool int int
+6  TagPublishedFile                      forward   bool int int
+7  IsScreenshotsHooked                   forward   bool
+8  AddVRScreenshotToLibrary              forward   u32 int path-in path-in
 interface STEAMHTTP_INTERFACE_VERSION002 25
 interface STEAMUGC_INTERFACE_VERSION010 74
+# Both clients, Windows' and Linux', answer it with constants (observed in
+# their code): no apps, build 0, -1 for a name or a folder, with a NUL in the
+# folder's buffer. It is forwarded all the same: the answer is the client's.
 interface STEAMAPPLIST_INTERFACE_VERSION001 5
+0  GetNumInstalledApps                   forward   u32
+1  GetInstalledApps                      forward   u32 ptr int
+2  GetAppName                            forward   i32 int ptr int
+3  GetAppInstallDir                      forward   i32 int path-out:2 int
+4  GetAppBuildId                         forward   i32 int
 interface STEAMMUSIC_INTERFACE_VERSION001 9
+0  BIsEnabled                            forward   bool
+1  BIsPlaying                            forward   bool
+2  GetPlaybackStatus                     forward   i32
+3  Play                                  forward   void
+4  Pause                                 forward   void
+5  PlayPrevious                          forward   void
+6  PlayNext                              forward   void
+7  SetVolume                             forward   void f32
+8  GetVolume                             forward   f32
+# Both clients answer false to every method and do nothing (observed in their
+# code), so none of its callbacks can come (below, at 4001).
 interface STEAMMUSICREMOTE_INTERFACE_VERSION001 32
+0  RegisterSteamMusicRemote              forward   bool str
+1  DeregisterSteamMusicRemote            forward   bool
+2  BIsCurrentMusicRemote                 forward   bool
+3  BActivationSuccess                    forward   bool bool
+4  SetDisplayName                        forward   bool str
+5  SetPNGIcon_64x64                      forward   bool ptr int
+6  EnablePlayPrevious                    forward   bool bool
+7  EnablePlayNext                        forward   bool bool
+8  EnableShuffled                        forward   bool bool
+9  EnableLooped                          forward   bool bool
+10 EnableQueue                           forward   bool bool
+11 EnablePlaylists                       forward   bool bool
+12 UpdatePlaybackStatus                  forward   bool int
+13 UpdateShuffled                        forward   bool bool
+14 UpdateLooped                          forward   bool bool
+15 UpdateVolume                          forward   bool f32
+16 CurrentEntryWillChange                forward   bool
+17 CurrentEntryIsAvailable               forward   bool bool
+18 UpdateCurrentEntryText                forward   bool str
+19 UpdateCurrentEntryElapsedSeconds      forward   bool int
+20 UpdateCurrentEntryCoverArt            forward   bool ptr int
+21 CurrentEntryDidChange                 forward   bool
+22 QueueWillChange                       forward   bool
+23 ResetQueueEntries                     forward   bool
+24 SetQueueEntry                         forward   bool int int str
+25 SetCurrentQueueEntry                  forward   bool int
+26 QueueDidChange                        forward   bool
+27 PlaylistWillChange                    forward   bool
+28 ResetPlaylistEntries                  forward   bool
+29 SetPlaylistEntry                      forward   bool int int str
+30 SetCurrentPlaylistEntry               forward   bool int
+31 PlaylistDidChange                     forward   bool
 interface STEAMHTMLSURFACE_INTERFACE_VERSION_004 36
 interface STEAMINVENTORY_INTERFACE_V002 37
 interface STEAMVIDEO_INTERFACE_V002 4
+0  GetVideoURL                           forward   void int
+1  IsBroadcasting                        forward   bool ptr
+2  GetOPFSettings                        forward   void int
+3  GetOPFStringForApp                    forward   bool int ptr ptr
 interface STEAMPARENTALSETTINGS_INTERFACE_VERSION001 6
+0  BIsParentalLockEnabled                forward   bool
+1  BIsParentalLockLocked                 forward   bool
+2  BIsAppBlocked                         forward   bool int
+3  BIsAppInBlockList                     forward   bool int
+4  BIsFeatureBlocked                     forward   bool int
+5  BIsFeatureInBlockList                 forward   bool int
 
 # D1028: Hogwarts Legacy's steam_api64.dll (Steamworks v165, SteamClient023,
 # SteamUser023) asks for SteamUtils011 through GetISteamGenericInterface
@@ -2174,3 +2288,44 @@ interface SteamInput007 48
 45 GetRemotePlaySessionID                forward   u32 int
 46 GetSessionInputConfigurationSettings  forward   u16
 47 SetDualSenseTriggerEffect             forward   void int ptr
+
+# D1047: STEAMVIDEO_INTERFACE_V007, from the flat exports of God of War
+# Ragnarok's steam_api64.dll and others: V002's names at V002's slots. The two
+# adapters of the Linux client, and of the Windows one, run the same code.
+interface STEAMVIDEO_INTERFACE_V007 4
+0  GetVideoURL                           forward   void int
+1  IsBroadcasting                        forward   bool ptr
+2  GetOPFSettings                        forward   void int
+3  GetOPFStringForApp                    forward   bool int ptr ptr
+
+# D1047: STEAMTIMELINE_INTERFACE_V001 (Ragnarok's steam_api64.dll) and V004
+# (Steamworks v165's). The reference page describes V004; V001's state
+# description is V004's tooltip under its older name, and its one event method
+# takes the icon first (the client's own adapter: a duration of 0 is an
+# instantaneous event, any other a range). An icon is a name in the client or
+# among the game's assets there, not a file. An event's handle is a u64 (int).
+interface STEAMTIMELINE_INTERFACE_V001 4
+0  SetTimelineStateDescription           forward   void str f32
+1  ClearTimelineStateDescription         forward   void f32
+2  AddTimelineEvent                      forward   void str str str int f32 f32 int
+3  SetTimelineGameMode                   forward   void int
+
+interface STEAMTIMELINE_INTERFACE_V004 18
+0  SetTimelineTooltip                    forward   void str f32
+1  ClearTimelineTooltip                  forward   void f32
+2  SetTimelineGameMode                   forward   void int
+3  AddInstantaneousTimelineEvent         forward   u64 str str str int f32 int
+4  AddRangeTimelineEvent                 forward   u64 str str str int f32 f32 int
+5  StartRangeTimelineEvent               forward   u64 str str str int f32 int
+6  UpdateRangeTimelineEvent              forward   void int str str str int int
+7  EndRangeTimelineEvent                 forward   void int f32
+8  RemoveTimelineEvent                   forward   void int
+9  DoesEventRecordingExist               forward   u64 int
+10 StartGamePhase                        forward   void
+11 EndGamePhase                          forward   void
+12 SetGamePhaseID                        forward   void str
+13 DoesGamePhaseRecordingExist           forward   u64 str
+14 AddGamePhaseTag                       forward   void str str str int
+15 SetGamePhaseAttribute                 forward   void str str int
+16 OpenOverlayToGamePhase                forward   void str
+17 OpenOverlayToTimelineEvent            forward   void int

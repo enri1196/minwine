@@ -154,6 +154,7 @@ except gowr SteamClient021 32 Set_SteamAPI_CCheckCallbackRegisteredInProcess no 
 except gowr SteamClient021 39 DestroyAllInterfaces no flat export; interfaces.txt says where the slot is from
 except gowr SteamMatchMakingServers002 0 RequestInternetServerList the older reader left it unresolved (?); the other tables have it here
 except gowr SteamNetworking006 0 SendP2PPacket the older reader left it unresolved (?); the other tables have it here
+except gowr STEAMSCREENSHOTS_INTERFACE_VERSION003 0 WriteScreenshot the older reader left it unresolved (?); the other tables have it here
 except gowr SteamUtils010 7 GetCSERIPPort no flat export; interfaces.txt says where the slot is from
 except gowr SteamUtils010 14 RunFrame no flat export; interfaces.txt says where the slot is from
 
