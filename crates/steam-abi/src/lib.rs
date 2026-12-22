@@ -141,6 +141,8 @@ pub mod client_call {
     ///   the time played (f32 bits) at 4, the name and its NUL at 8;
     /// - the rules response's `RulesResponded`: the rule and its NUL, then
     ///   the value and its NUL;
+    /// - the friends response's `AddFriendToList` (D1058): the friend's ID
+    ///   (u64) at 0, the bool (i32, 0 or 1) at 8, the name and its NUL at 12;
     /// - every other slot: nothing.
     pub const RESPONSE: u32 = 2;
     /// `void __cdecl callback(SteamInputActionEvent_t *)` (D1044): the bytes
@@ -217,7 +219,7 @@ pub mod net_config {
 }
 
 /// The kind of a guest response object a server-browser method takes
-/// (D915): its vtable is the interface's.
+/// (D915, D1058): its vtable is the interface's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Responder {
     /// `ISteamMatchmakingServerListResponse`: `ServerResponded(HServerListRequest,
@@ -233,6 +235,10 @@ pub enum Responder {
     /// `ISteamMatchmakingRulesResponse`: `RulesResponded(const char *, const
     /// char *)`, `RulesFailedToRespond()`, `RulesRefreshComplete()`.
     Rules,
+    /// `ISteamMatchmakingServerFriendsResponse` (D1058): `AddFriendToList(CSteamID,
+    /// const char *, bool)`, `FriendsFailedToRespond()`,
+    /// `FriendsRefreshComplete()`.
+    Friends,
 }
 
 impl Responder {
@@ -243,6 +249,7 @@ impl Responder {
             Responder::Ping => 2,
             Responder::Players => 3,
             Responder::Rules => 4,
+            Responder::Friends => 5,
         }
     }
 
@@ -252,6 +259,7 @@ impl Responder {
             2 => Some(Responder::Ping),
             3 => Some(Responder::Players),
             4 => Some(Responder::Rules),
+            5 => Some(Responder::Friends),
             _ => None,
         }
     }
@@ -270,7 +278,7 @@ impl Responder {
         match self {
             Responder::List => false,
             Responder::Ping => true,
-            Responder::Players | Responder::Rules => slot >= 1,
+            Responder::Players | Responder::Rules | Responder::Friends => slot >= 1,
         }
     }
 }
@@ -474,6 +482,10 @@ pub enum Arg {
     /// the address of a copy (MSVC), System V takes the bytes on the stack
     /// in eight-byte words, after the integers that fit in registers.
     Mem(u8),
+    /// The same for a struct of [`STRUCTS`] whose layouts differ (D1058): the
+    /// client gets it in its own. Its Linux layout is over 16 bytes or has a
+    /// member off its alignment, which System V also takes on the stack.
+    MemStruct(u8),
     /// A guest response object the client calls back (D915): the client
     /// gets a host object whose methods queue each call for a guest thread
     /// (NULL stays NULL).
@@ -942,6 +954,9 @@ mod tests {
                     assert_eq!(m.args.get(usize::from(a)), Some(&Arg::Str), "{}", m.name);
                 }
                 for a in m.args {
+                    if let Arg::MemStruct(n) = *a {
+                        assert!(usize::from(n) < STRUCTS.len(), "{}", m.name);
+                    }
                     if let Arg::Struct { layout, count, .. } = *a {
                         assert!(usize::from(layout) < STRUCTS.len(), "{}", m.name);
                         assert!(count.is_none_or(|n| m.args.get(usize::from(n)) == Some(&Arg::Int)), "{}", m.name);
@@ -1139,7 +1154,7 @@ mod tests {
         for slot in 0..16 {
             assert_eq!(at(servers, slot), at(b"SteamMatchMakingServers002", slot), "002's slot {slot}");
         }
-        assert_eq!((at(servers, 16).name, at(servers, 16).conv), ("ServerFriends", Conv::Unbridged));
+        assert_eq!((at(servers, 16).name, at(servers, 16).conv), ("ServerFriends", Conv::Forward), "D1058");
         assert_eq!((at(servers, 17).name, at(servers, 17).conv), ("CancelServerQuery", Conv::CancelQuery));
 
         let utils = b"SteamUtils007";
@@ -1549,17 +1564,16 @@ mod tests {
         assert_eq!(structs.count(), 5 * 3 + 2, "no other struct return");
     }
 
-    /// D1046: the user's answers: that only two methods (and since D1052 a
-    /// third) stay unbridged, the arguments that need their own width, which methods reach other people,
-    /// and the chat callbacks.
+    /// D1046: the user's answers: that only IsRunningUnderProton stays unbridged
+    /// (ServerFriends did until D1058), the arguments that need their own width,
+    /// which methods reach other people, and the chat callbacks.
     #[test]
     fn the_interfaces_of_d1046() {
         let i = |v: &str| interface_index(v.as_bytes()).unwrap();
         let named = |v: &str, name: &str| interface(i(v)).unwrap().methods.iter().find(|m| m.name == name).copied();
         for f in INTERFACES {
             for m in f.methods {
-                let waits = matches!(m.name, "IsRunningUnderProton" | "ServerFriends");
-                assert_eq!(m.conv == Conv::Unbridged, waits, "{} {}", f.version, m.name);
+                assert_eq!(m.conv == Conv::Unbridged, m.name == "IsRunningUnderProton", "{} {}", f.version, m.name);
             }
         }
 
@@ -1721,6 +1735,36 @@ mod tests {
                 ],
             ),
             ("SteamGameServerStats", &["StoreUserStats"]),
+            // D1058: a party's beacon and the places in it, a guest's invitation,
+            // and the other players of a game search.
+            (
+                "SteamParties",
+                &[
+                    "JoinParty",
+                    "CreateBeacon",
+                    "OnReservationCompleted",
+                    "CancelReservation",
+                    "ChangeNumOpenSlots",
+                    "DestroyBeacon",
+                ],
+            ),
+            ("STEAMREMOTEPLAY_", &["BSendRemotePlayTogetherInvite"]),
+            (
+                "SteamMatchGameSearch",
+                &[
+                    "SearchForGameWithLobby",
+                    "SearchForGameSolo",
+                    "AcceptGame",
+                    "DeclineGame",
+                    "EndGameSearch",
+                    "SetConnectionDetails",
+                    "RequestPlayersForGame",
+                    "HostConfirmGameStart",
+                    "CancelRequestPlayersForGame",
+                    "SubmitPlayerResult",
+                    "EndGame",
+                ],
+            ),
             ("Steam", &[]),
             ("STEAM", &[]),
         ] {
@@ -1737,6 +1781,9 @@ mod tests {
                 "SteamNetworkingMessages",
                 "SteamNetworkingFakeUDPPort",
                 "SteamGameServer",
+                "SteamParties",
+                "STEAMREMOTEPLAY_",
+                "SteamMatchGameSearch",
             ];
             for (n, f) in INTERFACES.iter().enumerate().filter(|(_, f)| f.version.starts_with(family)) {
                 if names.is_empty() && known.iter().any(|k| f.version.starts_with(k)) {
@@ -2522,6 +2569,77 @@ mod tests {
         assert!((4517..=4520).chain([4500, 4528]).all(|id| callback(id).is_none()));
     }
 
+    /// D1058: ISteamParties, the four versions of ISteamRemotePlay and
+    /// ISteamGameSearch: every slot forwarded, the same on both sides; what each
+    /// version has of the others; the friends query; the callbacks' sizes, the Linux
+    /// ones as the client posts them.
+    #[test]
+    fn the_interfaces_of_d1058() {
+        let of = |v: &str| interface(interface_index(v.as_bytes()).unwrap()).unwrap();
+        let play = |n: usize| {
+            of([
+                "STEAMREMOTEPLAY_INTERFACE_VERSION001",
+                "STEAMREMOTEPLAY_INTERFACE_VERSION002",
+                "STEAMREMOTEPLAY_INTERFACE_VERSION003",
+                "STEAMREMOTEPLAY_INTERFACE_VERSION004",
+            ][n - 1])
+        };
+        let (parties, search) = (of("SteamParties002"), of("SteamMatchGameSearch001"));
+        for (i, slots) in [(parties, 12), (play(1), 7), (play(2), 8), (play(3), 15), (play(4), 20), (search, 14)] {
+            assert_eq!((i.slots, i.methods.len()), (slots, usize::from(slots)), "{}: every slot named", i.version);
+            assert!(i.methods.iter().all(|m| m.conv == Conv::Forward && m.linux == m.slot), "{}", i.version);
+        }
+        // A place by value, one read, one written, and an array.
+        let place = STRUCTS.iter().position(|s| s.name == "SteamPartyBeaconLocation_t").unwrap() as u8;
+        let layout = STRUCTS[usize::from(place)];
+        assert_eq!((layout.windows_size, layout.linux_size), (16, 12));
+        assert_eq!((layout.fields[1].windows, layout.fields[1].linux), (8, 4));
+        let one = |out| Arg::Struct { layout: place, count: None, out };
+        assert_eq!(parties.methods[11].args, [Arg::MemStruct(place), Arg::Int, Arg::Ptr, Arg::Int]);
+        assert_eq!(parties.methods[6].args, [Arg::Int, one(false), Arg::Str, Arg::Str]);
+        assert_eq!(parties.methods[2].args[2], one(true));
+        assert_eq!(parties.methods[5].args, [Arg::Struct { layout: place, count: Some(1), out: true }, Arg::Int]);
+        // A method keeps its return and arguments from version to version of
+        // Remote Play; 002's window took a bool, 003's has a name of its own.
+        for (old, new, shared) in [(1, 2, 7), (2, 3, 7), (3, 4, 15)] {
+            let both = play(old)
+                .methods
+                .iter()
+                .filter_map(|m| play(new).methods.iter().find(|n| n.name == m.name).map(|n| (m, n)));
+            assert_eq!(both.clone().count(), shared, "{old} and {new}");
+            assert!(both.clone().all(|(a, b)| (a.ret, a.args) == (b.ret, b.args)), "{old} and {new}");
+        }
+        assert_eq!((play(2).methods[6].name, play(2).methods[6].args), ("BStartRemotePlayTogether", &[Arg::Bool][..]));
+        assert_eq!(play(4).methods[17].args, [Arg::Int, Arg::F32, Arg::F32]);
+        // The friends query is the only method with its response object.
+        let friends = Arg::Response(Responder::Friends);
+        let mut with = INTERFACES.iter().flat_map(|i| i.methods).filter(|m| m.args.contains(&friends));
+        let m = with.next().unwrap();
+        assert_eq!(
+            (m.name, m.slot, m.ret, m.args),
+            ("ServerFriends", 16, Ret::I32, &[Arg::Int, Arg::U16, friends][..])
+        );
+        assert_eq!(with.next(), None);
+
+        for (id, name, windows, linux) in [
+            (5301, "JoinPartyCallback_t", 280, 276),
+            (5302, "CreateBeaconCallback_t", 16, 12),
+            (5303, "ReservationNotificationCallback_t", 16, 16),
+            (5304, "ChangeNumOpenSlotsCallback_t", 4, 4),
+            (5305, "AvailableBeaconLocationsUpdated_t", 1, 1),
+            (5306, "ActiveBeaconsUpdated_t", 1, 1),
+            (5701, "SteamRemotePlaySessionConnected_t", 4, 4),
+            (5702, "SteamRemotePlaySessionDisconnected_t", 4, 4),
+            (5703, "SteamRemotePlayTogetherGuestInvite_t", 1024, 1024),
+            (5704, "SteamRemotePlaySessionAvatarLoaded_t", 16, 16),
+        ] {
+            let c = callback(id).unwrap();
+            assert_eq!((c.name, c.windows_size, c.linux_size), (name, windows, linux));
+        }
+        // Neither client posts one of the game search's.
+        assert!((5200..5300).chain([5300, 5307, 5700, 5705]).all(|id| callback(id).is_none()));
+    }
+
     /// D1057: the game's answers for the callbacks the client asks about, as bits;
     /// any other callback is registered whatever they are.
     #[test]
@@ -2643,12 +2761,12 @@ mod tests {
         assert_eq!(sizes(1332), Some((24, 20, false)), "RemoteStorageFileReadAsyncComplete_t");
         assert_eq!(sizes(1333), Some((1, 1, true)), "an empty struct");
         assert_eq!(sizes(336), Some((12, 12, true)), "FriendRichPresenceUpdate_t");
-        for r in [Responder::List, Responder::Ping, Responder::Players, Responder::Rules] {
+        for r in [Responder::List, Responder::Ping, Responder::Players, Responder::Rules, Responder::Friends] {
             assert_eq!(Responder::from_code(r.code()), Some(r));
             assert!(r.last(r.slots() - 1) != (r == Responder::List));
         }
-        assert_eq!(Responder::from_code(0), None);
-        assert!(!Responder::Players.last(0) && Responder::Ping.last(0));
+        assert_eq!((Responder::from_code(0), Responder::from_code(6)), (None, None));
+        assert!(!Responder::Players.last(0) && Responder::Ping.last(0) && !Responder::Friends.last(0));
     }
 
     #[test]

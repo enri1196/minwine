@@ -788,18 +788,12 @@ fn respond(c: ClientCall, data: u64, payload: &[u8]) {
     // The object's vtable, then the method's word in it.
     let f = GuestPtr::<u64>::new(ptr::read_u64(this)).add(slot as usize).read();
     let word = |at: usize| payload.get(at..at + 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    // The request of a list, the ID of a friend.
+    let id = u64::from(word(0)) | u64::from(word(4)) << 32;
     match (kind, slot) {
         (Responder::List, _) => {
             // `(HServerListRequest, int)`: the server or the response code.
-            let mut request = [0u8; 8];
-            if let Some(b) = payload.get(..8) {
-                request.copy_from_slice(b);
-            }
-            GuestFn::<extern "system" fn(u64, u64, i32)>::new(f).call((
-                this,
-                u64::from_le_bytes(request),
-                word(8) as i32,
-            ));
+            GuestFn::<extern "system" fn(u64, u64, i32)>::new(f).call((this, id, word(8) as i32));
         }
         // `ServerResponded(gameserveritem_t &server)`.
         (Responder::Ping, 0) => GuestFn::<extern "system" fn(u64, u64)>::new(f).call((this, data)),
@@ -814,6 +808,11 @@ fn respond(c: ClientCall, data: u64, payload: &[u8]) {
         (Responder::Rules, 0) => {
             let rule = payload.iter().position(|&b| b == 0).unwrap_or(payload.len());
             GuestFn::<extern "system" fn(u64, u64, u64)>::new(f).call((this, data, data + rule as u64 + 1));
+        }
+        // `AddFriendToList(CSteamID, const char *, bool)` (D1058): the ID in a
+        // register, as MSVC passes every class of 8 bytes.
+        (Responder::Friends, 0) => {
+            GuestFn::<extern "system" fn(u64, u64, u64, u32)>::new(f).call((this, id, data + 12, word(8)));
         }
         // The failed and completed methods take nothing.
         _ => GuestFn::<extern "system" fn(u64)>::new(f).call((this,)),

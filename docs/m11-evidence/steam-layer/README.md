@@ -1340,6 +1340,9 @@ calls the object is inferred.
 That makes a P2P listen socket on virtual port 0x7FFFFFFF at once. In a full run of the
 probe, which asked for every described version, the relay network's status was no longer 0 at
 the end. Asked for all of them but `SteamNetworkingMessages002`, the client left it at 0.
+*Corrected by slice S17:* the path from the interface to the P2P listen socket is real in the
+code, but that run may have had another cause instead: the lobby methods the same probe called
+("What starts the relay access" below). The probe still does not ask for the interface.
 
 **The live client** (app 480): `GetAuthenticationStatus` answers 1 (never tried) and
 `GetRelayNetworkStatus` 0, before and after every `sockets.*` check. `ss` showed UDP sockets
@@ -1456,7 +1459,124 @@ Live, `steam-check --bridge --only 'html.*'`, with `about:blank`:
 every check from `ugc.older-result` on (a temporary trace), and passed. Nine runs of `html.*` with
 `netutils.relay-status`, without the `gs.*` lines, and one of every check but `gs.*` gave
 `not-started`. The cause is not known; only full runs ask for every version and start a
-game server.
+game server. *Slice S17:* the client asks for relay access in every lobby method, and the
+probe called two, see "What starts the relay access" below.
+
+### Parties, Remote Play, game search and the friends query (slice S17, D1058)
+
+Read 2026-12-22 in the Linux `steamclient.so` (`e02b6ee230fa34ac`), Windows'
+`steamclient64.dll` (`2c61298adc6d354c`), the flat exports of the v165 library, and Proton
+11.0's `lsteamclient` (order and widths only). Addresses are the Linux client's. The members of
+the structs are from Valve's reference pages.
+
+**Slots.** 12 in `SteamParties002`; 7, 8, 15 and 20 in Remote Play 001 to 004; 14 in
+`SteamMatchGameSearch001`. The adapters of both clients agree, without a destructor.
+
+**SteamPartyBeaconLocation_t.** 16 bytes on Windows with the ID at 8, 12 on Linux with it
+at 4.
+
+- By value Windows passes the address of a copy (v165's flat wrapper makes one), and Linux
+  takes the 12 bytes on the stack.
+- `GetAvailableBeaconLocations` writes its array with a stride of 12 on Linux, and does not
+  test the pointer.
+- `lsteamclient` converts one element of that array.
+
+**ISteamGameSearch.** Every one of the 14 methods, in both clients, is `mov eax, 9; ret`. No
+code in either posts a callback from 5201 to 5213.
+
+**Callbacks**, Windows and Linux bytes where they are posted:
+
+| id | Windows | Linux |
+|---|---:|---:|
+| 5301 JoinPartyCallback_t | 280 | 276 |
+| 5302 CreateBeaconCallback_t | 16 | 12 |
+| 5303 ReservationNotificationCallback_t | not found posted | not found posted |
+| 5304 ChangeNumOpenSlotsCallback_t | 4 | 4 |
+| 5305, 5306 | 1 | 1 |
+| 5701, 5702 | 4 | 4 |
+| 5703 SteamRemotePlayTogetherGuestInvite_t | 1024 | 1024 |
+| 5704 SteamRemotePlaySessionAvatarLoaded_t | 16 | 16 |
+
+**Remote Play.** `RemotePlayInput_t` has 64 bytes on both sides. In 002
+`BStartRemotePlayTogether(false)` returns true and does nothing else; with true it opens the
+client's window.
+
+**The friends query.** `ServerFriends` is `i32 (address, port, object)`. The client calls the
+object from `CJobQueryServerFriends`' code (0x177ae70, 0x177b920):
+
+- slot 0 with the friend's ID, the name the client's own friends list has, and a byte set by
+  `setne`; what it means is not documented;
+- slot 1 when the server does not answer, slot 2 at the end. After either the client frees the
+  query itself (0x177a8d0, the function of `CancelServerQuery`) and calls the object no more.
+
+All of these come from the client's frame function, as for the players and the rules.
+
+**What starts the relay access.** Read twice: in the library a game loads (the addresses here)
+and in the other build that the running Steam client has mapped (`86391b57ead7113f`), where the
+same callers, the lookup of the lobby state and slot 21 were found again.
+
+The function at 0x1199bb0 gives the user's kept ping location. It posts callback 1200002,
+`ClientNetworking_RequestSDRPingLocation`, to a pipe when the caller names one, the location is
+missing or older than 3600 seconds, and none was asked for within about a second. It has nine
+callers:
+
+| caller | names a pipe |
+|---|---|
+| the lookup of the user's lobby state for an app (0x1917320), when that app is the calling pipe's | yes |
+| the jobs of a lobby search (0x19a6e00), `JoinLobby` (0x19b50e0), `CreateLobby` (0x19b6060) | yes |
+| server list of type 0 (internet) or 5 (spectator) (0x1776370) | yes |
+| the start of an app (0x1954280), when its setting `matchmaking_pingonstart` is 1 | yes |
+| 0x1901830, 0x1909990, 0x19ae800 | no: never posts |
+
+- **Every lobby method makes that lookup**: slots 4 to 32 and 34 to 39 of the client's inner
+  interface, which `SteamMatchMaking009`'s slots 4 to 37 call. Slots 0 to 3, the favourites, do not.
+  `GetLobbyDataCount` (0x19a5ec0) makes it before it looks for the lobby, so for the ID 0 too.
+- `ISteamFriends` makes it for a lobby's ID: `GetFriendCountFromSource`,
+  `GetFriendFromSourceByIndex`, `IsUserInSource`, `GetClanChatMemberCount` and
+  `GetChatMemberByIndex`.
+- A second sender is a game server's heartbeat (0x176f8b0), to the server's own pipes. Its
+  conditions were not read to the end. Full runs with the `gs.*` lines passed without the callback.
+- The program's own networking object registers for 1200002 when it is made (0x23d1850). The handler
+  (0x23d0b30) jumps to the start of relay access (0x23c5c70), `InitRelayNetworkAccess`.
+- The LAN server list, which `servers.lan` asks for, is a broadcast. Its code reaches neither
+  0x1199bb0 nor 0x23c5c70.
+- None of the 256 files of cached app settings has the word `matchmaking`; app 480's are there.
+
+Runs of 2026-12-22, with their kept logs and the times of the client's own log:
+
+| start | run | lobby methods | 1200002 | relay status |
+|---|---|---|---|---|
+| 11:30:09 | the probe of that hour, five checks | search, `GetLobbyDataCount` | yes | not read |
+| 11:32:09 | plain `steam-check`: favourites, a LAN list | none | no | not read |
+| 11:33:52 | the five checks again | search, `GetLobbyDataCount` | yes | not read |
+| 19:35:00 | full | search, `GetLobbyDataCount` | yes | `started` |
+| 19:44:27 | full | the same | no | `not-started` |
+| 20:36:30 | `parties.read`, `remoteplay.sessions`, relay status | none | no | `not-started` |
+| 20:40:11 | full, without the search | `GetLobbyDataCount` | yes | `started` |
+
+- In every run with the callback its line is the fifth of six about callbacks without a layout, before
+  the first line of the `netutils.*` checks. The probe asks for its first callback in `servers.lan`.
+- The run at 11:32 attached as app 480 between two that were asked, so while the client had no fresh
+  location, and was not asked. The run at 20:36:30, 61 minutes after the request of 19:35, was not
+  either.
+- Before these, Clair Obscur, which uses lobbies, was sent the callback on 2026-12-16 and 2026-12-20.
+  The kept logs of NieR Replicant, The Witcher 3 and Hogwarts Legacy do not have it.
+
+Inferred: `GetLobbyDataCount` is what asked at 20:40, as no other check of that run is found to
+reach a sender. Direct calls and the vtables that hold the callers were followed; a call through a
+pointer kept elsewhere would have been missed. The age of the location was not read in any run.
+`mm.lobby-list` and `mm.lobby-data-count` are no longer in the probe, and `steam-check --bridge`
+fails when callback 1200002 is in its log.
+
+**Live**, as app 480, with only the named lines:
+
+| run | answers | relay status |
+|---|---|---|
+| `parties.read`, `remoteplay.sessions`, `servers.lan` | `counted`, `same-in-every-version`, `refresh-complete` | `not-started` |
+| `parties.read`, `remoteplay.sessions`, with a temporary request for `SteamMatchGameSearch001` | `counted`, `same-in-every-version`, an object | `not-started` |
+| `parties.read`, `remoteplay.sessions` | `counted`, `same-in-every-version` | `not-started` |
+
+None of these three logs has callback 1200002. The friends query, beacons, invites and input were not called.
 
 ### Arguments that a later slice needs
 
@@ -1466,9 +1586,11 @@ types behind the widths are not shown.
 - `ISteamClient` `SetLocalIPBinding`: `(u32 by value, u16)` in 014, 015 and
   017; `(pointer, u16)` in 020, 021 and 023.
 - `ISteamParties` `GetBeaconLocationData`: Windows passes the address of a
-  16-byte copy; Linux takes **12 bytes on the stack**, the struct packed by 4.
+  16-byte copy; Linux takes **12 bytes on the stack**, the struct packed by 4
+  (used by slice S17).
 - `ISteamMatchmakingServers003` `ServerFriends`: `(u32, u16, object) -> i32`;
-  the object's `AddFriendToList` takes an 8-byte id, a string and a byte.
+  the object's `AddFriendToList` takes an 8-byte id, a string and a byte
+  (used by slice S17).
 - `ISteamNetworkingSockets013` `SendMessages` has a fourth, one-byte argument
   that 012 lacks; `SteamGameServer015` `GetAuthSessionTicket` has an identity
   pointer that 014 lacks.

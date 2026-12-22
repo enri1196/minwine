@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-22
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1058
 - **Superseded by:** —
 
 `STEAMHTMLSURFACE_INTERFACE_VERSION_004` and `_005`, the browser that draws pages into a

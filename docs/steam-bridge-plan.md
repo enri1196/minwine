@@ -209,7 +209,7 @@ decision's run, **S** only present in a shipped binary's strings.
 | STEAMREMOTESTORAGE_INTERFACE_VERSION016 | 59 | 58 | 1 | 0 | L Clair (D915) | UGCDownloadToLocation (S5); GetLocalFileChange absolute names (S5) |
 | SteamMatchMaking009 | 38 | 38 | 0 | 0 | L Clair (D915) | **complete**; live check only (§8.2) |
 | SteamMatchMakingServers002 | 17 | 17 | 0 | 0 | L Clair (D915) | complete |
-| SteamMatchMakingServers003 | 18 | 17 | 1 | 0 | L Hogwarts | 16 ServerFriends (S17) |
+| SteamMatchMakingServers003 | 18 | 18 | 0 | 0 | L Hogwarts | complete; 16 ServerFriends by S17 (D1058) |
 | SteamNetworking005 | 22 | 22 | 0 | 0 | L NieR | complete |
 | SteamNetworking006 | 22 | 22 | 0 | 0 | L Clair (D915) | **complete**; live check only (§8.2) |
 | STEAMSCREENSHOTS_INTERFACE_VERSION003 | 9 | 0 | 0 | 9 | L NieR (object only, D1001); S all | S9 |
@@ -273,22 +273,22 @@ evidence".
 | SteamGameServer014 | S GoW 2018, TLOU, Clair | 44: gow2018 flat 1–41; ls 44 (corrected by S0) | S15 (D1054) |
 | SteamGameServer015 | S GoWR, v165, Deadlock | 44: hogwarts flat 1–41 (0 = InitGameServer, no flat export); ls 44: 42, 43 = the deprecated heartbeat pair, no slot 44 (corrected by S0) | S15 (D1054) |
 | SteamGameServerStats001 | S all modern | 10: hogwarts flat; ls 10 (corrected by S0) | S15 (D1054) |
-| SteamMatchGameSearch001 | S GoW 2018, TLOU, Clair, GoWR | 14: gowr flat; ls 14 (corrected by S0) | S17 |
+| SteamMatchGameSearch001 | S GoW 2018, TLOU, Clair, GoWR | 14: gowr flat; ls 14 (corrected by S0) | S17 (D1058) |
 | SteamNetworkingSockets011 | S GoW 2018 | 46: gow2018 flat (0–44), and CreateFakeUDPPort at 45 in both clients (corrected by S14); **not in lsteamclient 11.0** | S14 (D1053) |
 | SteamNetworkingSockets012 | S TLOU, Clair, GoWR, Deadlock | 47: gowr / deadlock flat; ls 48, its last not the clients' (corrected by S14) | S14 (D1053) |
 | SteamNetworkingSockets013 | S v165 | 47: hogwarts flat; ls 48, its last not the clients' (corrected by S14) | S14 (D1053) |
 | SteamNetworkingMessages002 | S all modern | 6: flat; ls 6 (corrected by S0) | S14 (D1053) |
 | SteamNetworkingUtils004 | S all modern | hogwarts flat 0–24 (slot 7 and 14 resolved twice, 16 is `SetConfigValue` reached by inline wrappers); ls 26: 25 +d (corrected by S0) | S13 (D1052) |
 | SteamNetworkingFakeUDPPort001 (no version string in the API: returned by `CreateFakeUDPPort`) | S all modern but GoW 2018 (corrected by S0) | 4: flat; ls 4 (corrected by S0) | S14 (D1053) |
-| SteamParties002 | S all modern | 12: flat; ls 12 (corrected by S0) | S17 |
-| STEAMREMOTEPLAY_INTERFACE_VERSION001 / 002 / 003 / 004 | S GoW 2018-TLOU-Clair / GoWR / Deadlock / v165 | 7 gow2018 / 8 gowr / 15 deadlock / 20 hogwarts; ls the same (corrected by S0) | S17 |
+| SteamParties002 | S all modern | 12: flat; ls 12 (corrected by S0) | S17 (D1058) |
+| STEAMREMOTEPLAY_INTERFACE_VERSION001 / 002 / 003 / 004 | S GoW 2018-TLOU-Clair / GoWR / Deadlock / v165 | 7 gow2018 / 8 gowr / 15 deadlock / 20 hogwarts; ls the same (corrected by S0) | S17 (D1058) |
 | STEAMTIMELINE_INTERFACE_V001 / V004 | S GoWR / v165, Deadlock | 4 gowr / 18 hogwarts; ls the same (corrected by S0) | S9 |
 | STEAMUGC_INTERFACE_VERSION015 / 016 / 020 / 021 | S GoW 2018 / TLOU-Clair / GoWR / v165-Deadlock | 84 gow2018 / 86 tlou / 94 gowr / 99 hogwarts; ls the same. Deadlock's older 021 really stops at 96: 96–98 came without a new version (corrected by S0) | S11 |
 | STEAMHTMLSURFACE_INTERFACE_VERSION_005 | S all modern | 38: hogwarts flat 1–37, slot 0 the destructor; ls 38 (S0: confirmed) | S16 (D1057) |
 | STEAMHTTP_INTERFACE_VERSION003 | S all modern | 25: flat; ls 25 | S10 |
 | STEAMINVENTORY_INTERFACE_V003 | S all modern | 38: flat; ls 38 | S12 |
 | STEAMVIDEO_INTERFACE_V007 | S GoWR, v165, Deadlock | 4: flat; ls 4 (corrected by S0) | S9 |
-| (object) ISteamMatchmakingServerFriendsResponse | MMS003 slot 16's argument | 3: v165 flat | S17 |
+| (object) ISteamMatchmakingServerFriendsResponse | MMS003 slot 16's argument | 3: v165 flat | S17 (D1058) |
 
 Versions the current Linux client knows but no installed game uses (e.g.
 SteamUser024, SteamMatchMakingServers004, SteamGameServer016, SteamClient022,
@@ -493,7 +493,8 @@ SteamController006: 4 ShowBindingPanel (U:Q8), 29 GetGlyphForActionOrigin
   C3 it returns the converted DOS path instead (S5 amends D915).
 - MMS003 16 `ServerFriends(u32 ip, u16 port, ISteamMatchmakingServerFriendsResponse*)`
   [inf: not on Valve's reference pages; arguments from the v165 flat
-  wrapper's disassembly] → **N:C9** (a fifth response kind), S17.
+  wrapper's disassembly; confirmed in both clients by S17] → **N:C9** (a fifth
+  response kind), S17 (D1058).
 
 ### 4.9 SteamClient (all versions)
 
@@ -794,6 +795,8 @@ struct by value: MSVC passes its address, System V two INTEGER registers [inf].
 System V takes its **12 bytes on the stack**, not in registers. The method
 needs the struct converted as well as moved.
 `mem-<n>` covers 17–64 only; extend `mem-` to 9–16 with the register rule.
+**Done by S17 (D1058)** as `mem:<Name>`, a described struct on the stack; the
+register rule was not needed.
 
 ### C11. Game-server initialisation and policy
 
@@ -844,7 +847,7 @@ remembered here [inf]; the slice re-derives it from the page.
 | S13–S14 | 1221 SteamNetConnectionStatusChangedCallback_t ✱ (SteamNetConnectionInfo_t holds an int64 after a 4-byte handle), 1222 SteamNetAuthenticationStatus_t, 1223 SteamNetworkingFakeIPResult_t, 1251 SteamNetworkingMessagesSessionRequest_t, 1252 SteamNetworkingMessagesSessionFailed_t (the same on both sides, D1052), 1281 SteamRelayNetworkStatus_t |
 | S15 | 115 GSPolicyResponse_t, 201 GSClientApprove_t, 202 GSClientDeny_t, 203 GSClientKick_t, 206 GSClientAchievementStatus_t ✱, 207 GSGameplayStats_t, 208 GSClientGroupStatus_t, 209 GSReputation_t ✱, 210 AssociateWithClanResult_t, 211 ComputeNewPlayerCompatibilityResult_t, 1800 GSStatsReceived_t, 1801 GSStatsStored_t (101–103 and 143 shared with S2) |
 | S16 | 4501–4516 and 4521–4527 (D1057) HTML_* (most hold `const char *` into the client: ✱ when a pointer follows a 4-byte browser handle; HTML_NeedsPaint_t's pixel pointer is read in place until the next RunFrame) |
-| S17 | Parties 5301–5306 (JoinPartyCallback_t ✱, CreateBeaconCallback_t ✱, ReservationNotificationCallback_t, …), RemotePlay 5701–5703, GameSearch 5201–5213 (only if Q16 says yes) |
+| S17 | Parties 5301–5306 (JoinPartyCallback_t ✱, CreateBeaconCallback_t ✱, ReservationNotificationCallback_t, …), RemotePlay 5701–5704 (D1058). GameSearch 5201–5213: posted by neither client, not described |
 
 ---
 
@@ -911,9 +914,8 @@ count that identifies the account, or a path:
   `apps.install-dir: dos-path` (a C3 check: starts with `C:` or `Z:`),
   `input.glyph: dos-path`, `user.encrypted-ticket: call-result-ok`,
   `utils.get-api-call-result: same-as-export`;
-- D915's four, read-only: `mm.lobby-list: call-result-ok`
-  (RequestLobbyList for app 480: other developers' test lobbies, read only),
-  `mm.lobby-data-count: number`, `net.p2p-session-state: done`,
+- D915's, read-only (`mm.lobby-list` and `mm.lobby-data-count` are gone, D1058: any
+  lobby method can make the client start the relay access): `net.p2p-session-state: done`,
   `servers.lan: refresh-complete`;
 - networking with no relay and no account write: `sockets.pair: yes`
   (CreateSocketPair, a loopback pair inside the client), `sockets.send-receive:
@@ -1298,13 +1300,21 @@ interfaces.
   game's own function before five callbacks, so that function's answers now reach
   it. The probe has five `html.*` lines. No game was launched.
 
-### S17. Parties, RemotePlay, GameSearch, ServerFriends — the next free number
+### S17. Parties, RemotePlay, GameSearch, ServerFriends — D1058
 
 Parties002 reads, C4/C10 beacon locations, writes per Q16; RemotePlay
 001–004 session reads, GetInput (C4), mouse (C1), invites per Q16;
 MatchGameSearch001 per Q16 (all forward, D1037);
 MMS003 16 ServerFriends with the C9 responder once its arguments are read
 from the v165 flat wrappers. Verify: probe objects and session counts (0).
+
+Done (D1058): every slot forwarded. Corrections to the above: the game search's 14
+methods are `return 9` in both clients, which post none of its callbacks;
+`SteamPartyBeaconLocation_t` is 12 bytes on Linux and goes on the stack, converted
+(C10's `mem-` for 9 to 16 bytes in registers was not needed: `mem:<Name>`); Remote
+Play has a fourth callback, 5704. The slice also found that every lobby method can
+start the relay access, and took the probe's two out. The probe has the lines `parties.read`
+and `remoteplay.sessions`. No game was launched.
 
 ### S18. Close-out (no new decision unless one is needed)
 

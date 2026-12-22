@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-10
 - **Milestone:** M11
-- **Amended by:** D788, D789, D790, D804, D837, D915, D1001, D1028, D1036, D1037, D1038, D1039, D1040, D1041, D1042, D1043, D1044, D1045, D1046, D1047, D1048, D1049, D1050, D1052, D1053, D1054, D1057
+- **Amended by:** D788, D789, D790, D804, D837, D915, D1001, D1028, D1036, D1037, D1038, D1039, D1040, D1041, D1042, D1043, D1044, D1045, D1046, D1047, D1048, D1049, D1050, D1052, D1053, D1054, D1057, D1058
 - **Superseded by:** —
 
 **Decision.** minwine's Steam client bridge (D444's "Steam client bridge")

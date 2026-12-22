@@ -6151,7 +6151,12 @@ that function. Everything else takes syscall 159 as above.
     unreadable: `STATUS_ACCESS_VIOLATION`, no call) and passed as System V
     passes it: the first five integers after `this` in registers, then
     the struct's eight-byte words and the later integers on the stack in
-    argument order. A `Response(kind)` argument (a guest
+    argument order. A `MemStruct` argument (D1058,
+    `ISteamParties::GetBeaconLocationData`) is the same for a struct of
+    `steam_abi::STRUCTS` whose two layouts differ: the client gets its bytes in
+    the Linux layout (`SteamPartyBeaconLocation_t`: 16 bytes on Windows with its
+    last member, a u64, at 8, and 12 on Linux with it at 4).
+    A `Response(kind)` argument (a guest
     `ISteamMatchmaking*Response` object) is replaced by a host object of
     that kind, whose methods queue each call the client makes for
     `NEXT_CLIENT_CALL`; NULL stays NULL. The host object of a server-list
@@ -6284,14 +6289,16 @@ that function. Everything else takes syscall 159 as above.
     | 4 | `arg` (i32) | the severity (1), the method's vtable slot (2), the message's type (4), 0 (3, 5) |
     | 8 | `function` (u64) | the guest function, or the guest's response object (2) |
     | 16 | `len` (u32) | the bytes at 24, without the NUL |
-    | 20 | `object` (u32) | 0, or the kind of response object (2): 1 the server list, 2 ping, 3 players, 4 rules |
+    | 20 | `object` (u32) | 0, or the kind of response object (2): 1 the server list, 2 ping, 3 players, 4 rules, 5 friends (D1058) |
 
     - Kind 1: the text, cut to the record and to the buffer. Called as `void
       __cdecl (int, const char *)`.
     - Kind 2: a list call's request (u64) and int; the ping answer's 372-byte
       `gameserveritem_t`, passed by reference into the 8-byte aligned buffer;
       a player's score (i32), time (f32, in `xmm3`) and name; a rule and its
-      value, each NUL-terminated; nothing for the other methods. Called through
+      value, each NUL-terminated; a friend's ID (u64 at 0), flag (i32 at 8, 0 or 1)
+      and name (at 12, NUL-terminated), called as `void (this, u64, const char *,
+      bool)`; nothing for the other methods. Called through
       the object's vtable.
     - Kind 3: `SteamInputActionEvent_t`, 33 bytes, packed to one byte and the
       same on both sides: the controller (u64) at 0, the type (i32, 0 digital,

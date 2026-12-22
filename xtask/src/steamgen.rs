@@ -79,6 +79,9 @@ struct Layout {
     linux_size: u16,
     /// Its natural alignment: the largest of its members'.
     align: u16,
+    /// Whether a member is off its natural alignment on Linux: System V passes
+    /// such a struct by value in memory, whatever its size (D1058).
+    unaligned: bool,
     /// Windows offset, Linux offset, size, role.
     fields: Vec<(u16, u16, u16, &'static str)>,
 }
@@ -115,7 +118,7 @@ fn past(offset: u16, size: u16) -> std::result::Result<u16, &'static str> {
 fn layout(name: &str, members: &[&str], structs: &[Layout]) -> std::result::Result<Layout, &'static str> {
     let (mut w, mut l, mut max) = (0u16, 0u16, 1u16);
     let mut fields = Vec::new();
-    let (mut has_id, mut has_size) = (false, false);
+    let (mut has_id, mut has_size, mut unaligned) = (false, false, false);
     for m in members {
         let (_, kind) = m.split_once(':').ok_or("<member>:<kind>")?;
         let (kind, count) = match kind.split_once('*') {
@@ -128,6 +131,7 @@ fn layout(name: &str, members: &[&str], structs: &[Layout]) -> std::result::Resu
             }
             (w, l) = (align(w, inner.align.min(8)), align(l, inner.align.min(4)));
             let start = (w, l);
+            unaligned |= inner.unaligned || l % inner.align != 0;
             (w, l) = (past(w, inner.windows_size)?, past(l, inner.linux_size)?);
             fields.extend(inner.fields.iter().map(|&(fw, fl, n, role)| (start.0 + fw, start.1 + fl, n, role)));
             max = max.max(inner.align);
@@ -143,6 +147,7 @@ fn layout(name: &str, members: &[&str], structs: &[Layout]) -> std::result::Resu
         l = align(l, natural.min(4));
         let total = size.checked_mul(count).ok_or("too large")?;
         fields.push((w, l, total, role));
+        unaligned |= l % natural != 0;
         (w, l) = (past(w, total)?, past(l, total)?);
         max = max.max(natural);
     }
@@ -151,7 +156,7 @@ fn layout(name: &str, members: &[&str], structs: &[Layout]) -> std::result::Resu
     }
     let (windows_size, linux_size) =
         if fields.is_empty() { (1, 1) } else { (align(w, max.min(8)), align(l, max.min(4))) };
-    Ok(Layout { name: name.into(), windows_size, linux_size, align: max, fields })
+    Ok(Layout { name: name.into(), windows_size, linux_size, align: max, unaligned, fields })
 }
 
 #[derive(Debug, PartialEq)]
@@ -265,6 +270,13 @@ fn arg(word: &str, structs: &[Layout]) -> Option<String> {
         let layout = u8::try_from(structs.iter().position(|s| s.name == name)?).ok()?;
         return Some(format!("Struct {{ layout: {layout}, count: {count:?}, out: {out} }}"));
     }
+    if let Some(name) = word.strip_prefix("mem:") {
+        let n = structs.iter().position(|s| s.name == name)?;
+        // By address on Windows, on the stack on Linux.
+        let s = &structs[n];
+        let passed = !matches!(s.windows_size, 1 | 2 | 4 | 8) && (s.linux_size > 16 || s.unaligned);
+        return passed.then(|| u8::try_from(n).ok().map(|n| format!("MemStruct({n})")))?;
+    }
     Some(match word {
         "int" => "Int".into(),
         "ptr" => "Ptr".into(),
@@ -284,6 +296,7 @@ fn arg(word: &str, structs: &[Layout]) -> Option<String> {
         "ping-response" => "Response(Responder::Ping)".into(),
         "players-response" => "Response(Responder::Players)".into(),
         "rules-response" => "Response(Responder::Rules)".into(),
+        "friends-response" => "Response(Responder::Friends)".into(),
         w if w.starts_with("path-out:") => format!("PathOut({})", w["path-out:".len()..].parse::<u8>().ok()?),
         w if w.starts_with("net-options:") => {
             format!("NetOptions({})", w["net-options:".len()..].parse::<u8>().ok()?)
@@ -313,11 +326,11 @@ fn sized(word: &str, prefix: &str) -> Option<usize> {
 }
 
 /// How many stack words the System V call of a method returning `ret` takes
-/// for `args` after `this` (D915, D1042): every `Mem` struct's eight-byte
-/// words, and the integers and floats that find no register of their class
+/// for `args` after `this` (D915, D1042): the eight-byte words of every struct
+/// by value (`structs` are the described ones, D1058), and the integers and floats that find no register of their class
 /// left. A struct of more than 16 bytes comes back through a hidden pointer,
 /// which takes an integer register.
-fn stack_words(ret: &str, args: &[String]) -> usize {
+fn stack_words(ret: &str, args: &[String], structs: &[Layout]) -> usize {
     let room = SYSV_INTS - usize::from(sized(ret, "Sret(").is_some_and(|n| n > 16));
     let (mut ints, mut floats, mut stack) = (0usize, 0usize, 0usize);
     for a in args {
@@ -325,7 +338,8 @@ fn stack_words(ret: &str, args: &[String]) -> usize {
             "F32" | "F64" => (&mut floats, SYSV_FLOATS),
             _ => (&mut ints, room),
         };
-        match sized(a, "Mem(") {
+        let described = || Some(usize::from(structs.get(sized(a, "MemStruct(")?)?.linux_size));
+        match sized(a, "Mem(").or_else(described) {
             Some(n) => stack += n.div_ceil(8),
             None if *class < room => *class += 1,
             None => stack += 1,
@@ -454,7 +468,7 @@ fn parse(text: &str) -> Result<Desc> {
                 }
                 // A struct return's guest pointer takes one more block slot.
                 if args.len() + usize::from(ret.starts_with("Sret(")) > MAX_ARGS
-                    || stack_words(&ret, &args) > SYSV_STACK
+                    || stack_words(&ret, &args, &desc.structs) > SYSV_STACK
                 {
                     return Err(bad("too many arguments"));
                 }
@@ -916,10 +930,10 @@ callback 11 Empty_t
         assert_eq!(m[1].args[3], "Response(Responder::List)");
         assert_eq!((m[2].conv, m[3].conv), ("ReleaseRequest", "LocalFileChange"));
         // int, u16, bool in registers, and the struct's three words.
-        assert_eq!(stack_words("U32", &m[0].args), 3);
-        assert_eq!(stack_words("U64", &m[1].args), 0);
+        assert_eq!(stack_words("U32", &m[0].args, &[]), 3);
+        assert_eq!(stack_words("U64", &m[1].args, &[]), 0);
         let many: Vec<String> = (0..7).map(|_| "Int".to_string()).chain(["Mem(17)".to_string()]).collect();
-        assert_eq!(stack_words("U64", &many), 2 + 3);
+        assert_eq!(stack_words("U64", &many, &[]), 2 + 3);
         assert!(render_table(&d).contains("args: &[Arg::Int, Arg::Mem(20), Arg::U16, Arg::Bool] }"));
         assert!(render_thunks(&d).contains("forward(0, 2, this, &[a0])"), "a converted slot has a thunk");
         let [(_, fail), (_, status)] = &d.callbacks[..] else { panic!("two callbacks") };
@@ -936,6 +950,47 @@ callback 11 Empty_t
             "interface A 2\n0 X cancel-query i32 int",
             "interface A 2\n0 X local-file-change u64 int ptr",
             "interface A 2\n0 X forward u64 mem-64 mem-64",
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    /// D1058: a described struct by value, in the client's layout on its stack:
+    /// only one that both conventions pass that way; and the friends response.
+    #[test]
+    fn a_described_struct_by_value() {
+        let d = parse(
+            "struct Loc_t a:enum b:u64\n\
+             struct Three_t a:u64 b:u64 c:u8\n\
+             struct Pad_t a:u32 b:Loc_t\n\
+             interface A 4\n\
+             0 Get forward bool mem:Loc_t int ptr int\n\
+             1 Two forward void int int int int int int mem:Three_t mem:Loc_t\n\
+             2 Friends forward i32 int u16 friends-response\n\
+             3 Pad forward void mem:Pad_t\n",
+        )
+        .unwrap();
+        let m = &d.interfaces[0].methods;
+        assert_eq!(m[0].args, ["MemStruct(0)", "Int", "Ptr", "Int"]);
+        assert_eq!(m[2].args[2], "Response(Responder::Friends)");
+        assert_eq!(
+            d.structs.iter().map(|s| (s.linux_size, s.unaligned)).collect::<Vec<_>>(),
+            [(12, true), (20, false), (16, true)]
+        );
+        // 12 bytes are two words, 20 are three; the sixth integer is one more.
+        for (m, words) in m.iter().zip([2, 1 + 3 + 2, 0, 2]) {
+            assert_eq!(stack_words(&m.ret, &m.args, &d.structs), words, "{}", m.name);
+        }
+        assert!(render_table(&d).contains("args: &[Arg::MemStruct(0), Arg::Int, Arg::Ptr, Arg::Int] }"));
+        assert!(render_thunks(&d).contains("    forward(0, 0, this, &[a0, a1, a2, a3])"));
+        for bad in [
+            // In registers on Linux; there and on Windows; not described.
+            "struct S a:u64 b:u64\ninterface A 1\n0 X forward void mem:S",
+            "struct S a:u64\ninterface A 1\n0 X forward void mem:S",
+            "interface A 1\n0 X forward void mem:S",
+            "struct S a:u8 b:u64\ninterface A 1\n0 X forward void mem:",
+            "struct S a:u8*64\ninterface A 1\n0 X forward void mem:S mem:S",
+            "interface A 1\n0 X forward void friends-response",
         ] {
             assert!(parse(bad).is_err(), "{bad}");
         }
@@ -1187,7 +1242,7 @@ callback 11 Empty_t
         let d = parse(&util::read(&util::root().join(INPUT)).unwrap()).unwrap();
         let methods = || d.interfaces.iter().flat_map(|i| &i.methods);
         let tags: BTreeSet<&str> = methods().filter_map(|m| m.why.as_deref()).collect();
-        assert!(tags.into_iter().eq(["bridge-objects", "deprecated", "needs-c9", "sync-guest-call", "windows-answer"]));
+        assert!(tags.into_iter().eq(["bridge-objects", "deprecated", "sync-guest-call", "windows-answer"]));
         let refused: BTreeSet<&str> =
             methods().filter(|m| m.conv == "Refuse").filter_map(|m| m.why.as_deref()).collect();
         assert!(refused.into_iter().eq(["bridge-objects", "deprecated", "sync-guest-call"]));
@@ -1210,7 +1265,7 @@ callback 11 Empty_t
             (&m[0].args[..], &m[1].args[..]),
             (&["U8", "I8"].map(String::from)[..], &["U16", "I16"].map(String::from)[..])
         );
-        assert_eq!(stack_words("U8", &m[0].args), 0);
+        assert_eq!(stack_words("U8", &m[0].args, &[]), 0);
         assert!(render_table(&d).contains("ret: Ret::I16, args: &[Arg::Bool] }"));
         assert!(parse("interface A 1\n0 X forward i8").is_err(), "no method returns one");
     }
@@ -1257,7 +1312,7 @@ callback 11 Empty_t
             ("Sret(16)", "int int int int int f32", 0),
             ("Sret(17)", "int int int int int f32", 1),
         ] {
-            assert_eq!(stack_words(ret, &args(list)), words, "{ret} {list}");
+            assert_eq!(stack_words(ret, &args(list), &[]), words, "{ret} {list}");
         }
         assert!(
             parse("interface A 1\n0 X forward void f32 mem-64 int int int int int int").is_ok(),
@@ -1342,7 +1397,7 @@ callback 11 Empty_t
         ] {
             assert!(thunks.contains(want), "{want}");
         }
-        assert_eq!(stack_words("HostPath", &d.interfaces[0].methods[3].args), 0);
+        assert_eq!(stack_words("HostPath", &d.interfaces[0].methods[3].args, &[]), 0);
         for bad in [
             "forward u64 path",
             "forward path-in int",
@@ -1413,7 +1468,11 @@ callback 11 Empty_t
         assert!(
             render_thunks(&d).contains("fn s0_0(this: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {\n    forward(")
         );
-        assert_eq!(stack_words("Bool", &d.interfaces[0].methods[4].args), 0, "a pointer takes one register");
+        assert_eq!(
+            stack_words("Bool", &d.interfaces[0].methods[4].args, &d.structs),
+            0,
+            "a pointer takes one register"
+        );
         assert!(render_report(&d).contains("callback layouts: 1; struct layouts: 3"));
 
         for bad in [

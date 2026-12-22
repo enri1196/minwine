@@ -597,7 +597,7 @@ struct ResponseObject {
 
 /// The most live response objects; a request past it is refused.
 pub const MAX_RESPONDERS: usize = 1024;
-/// The longest rule or player name kept; a longer one is cut.
+/// The longest rule, player or friend name kept; a longer one is cut.
 const MAX_NAME: usize = 255;
 
 // Each object is boxed: the client holds its address, which must not move
@@ -649,10 +649,20 @@ struct RulesVtbl {
     complete: extern "C" fn(*const ResponseObject),
 }
 
+/// `ISteamMatchmakingServerFriendsResponse`'s (D1058): the friend's ID, their
+/// name and a bool.
+#[repr(C)]
+struct FriendsVtbl {
+    add: extern "C" fn(*const ResponseObject, u64, *const c_char, u8),
+    failed: extern "C" fn(*const ResponseObject),
+    complete: extern "C" fn(*const ResponseObject),
+}
+
 static LIST_VTBL: ListVtbl = ListVtbl { responded: list_responded, failed: list_failed, complete: list_complete };
 static PING_VTBL: PingVtbl = PingVtbl { responded: ping_responded, failed: ping_failed };
 static PLAYERS_VTBL: PlayersVtbl = PlayersVtbl { add: players_add, failed: players_failed, complete: players_complete };
 static RULES_VTBL: RulesVtbl = RulesVtbl { responded: rules_responded, failed: rules_failed, complete: rules_complete };
+static FRIENDS_VTBL: FriendsVtbl = FriendsVtbl { add: friends_add, failed: friends_failed, complete: friends_complete };
 
 /// Queue the client's call of `slot` on `this` with the arguments `data`; the
 /// object's last call retires it.
@@ -746,6 +756,20 @@ extern "C" fn rules_complete(this: *const ResponseObject) {
     queue_response(this, 2, Vec::new());
 }
 
+extern "C" fn friends_add(this: *const ResponseObject, friend: u64, name: *const c_char, flag: u8) {
+    let mut p = friend.to_le_bytes().to_vec();
+    p.extend(i32::from(flag != 0).to_le_bytes());
+    p.extend(c_bytes(name, MAX_NAME));
+    p.push(0);
+    queue_response(this, 0, p);
+}
+extern "C" fn friends_failed(this: *const ResponseObject) {
+    queue_response(this, 1, Vec::new());
+}
+extern "C" fn friends_complete(this: *const ResponseObject) {
+    queue_response(this, 2, Vec::new());
+}
+
 /// A new response object of `kind` for the guest's object `guest`: its
 /// number and its address, which the client gets in place of the guest's.
 /// `None` past [`MAX_RESPONDERS`].
@@ -755,6 +779,7 @@ pub fn new_responder(kind: Responder, guest: u64) -> Option<(u64, u64)> {
         Responder::Ping => &PING_VTBL as *const PingVtbl as usize,
         Responder::Players => &PLAYERS_VTBL as *const PlayersVtbl as usize,
         Responder::Rules => &RULES_VTBL as *const RulesVtbl as usize,
+        Responder::Friends => &FRIENDS_VTBL as *const FriendsVtbl as usize,
     };
     let mut r = responders();
     r.retired.clear();
@@ -1656,6 +1681,30 @@ mod tests {
         rule(ra, c"map".as_ptr(), c"de_dust".as_ptr());
         assert_eq!(next().unwrap().data, b"map\0de_dust\0");
 
+        // D1058: friends, their ID first; a name is cut, none is empty; a bool is
+        // any byte but 0.
+        let (_, fa) = new_responder(Responder::Friends, 0x1_4000_9000).unwrap();
+        // SAFETY: slot 0 of a friends object is AddFriendToList(this, id, name, bool).
+        let add = unsafe { core::mem::transmute::<usize, extern "C" fn(u64, u64, *const c_char, u8)>(vt(fa, 0)) };
+        let long = std::ffi::CString::new(vec![b'a'; 300]).unwrap();
+        add(fa, 0x0110_0001_0000_0042, c"Alyx".as_ptr(), 0xFE);
+        add(fa, 0x0110_0001_0000_0043, core::ptr::null(), 0);
+        add(fa, 0x0110_0001_0000_0044, long.as_ptr(), 1);
+        // SAFETY: slot 1 is FriendsFailedToRespond(this), slot 2 FriendsRefreshComplete(this).
+        let [failed, done] = [1, 2].map(|n| unsafe { core::mem::transmute::<usize, extern "C" fn(u64)>(vt(fa, n)) });
+        done(fa);
+        failed(fa);
+        let friend = |id: u32, flag: i32, name: &[u8]| {
+            [&id.to_le_bytes()[..], &0x0110_0001u32.to_le_bytes(), &flag.to_le_bytes(), name, &[0]].concat()
+        };
+        for want in [friend(0x42, 1, b"Alyx"), friend(0x43, 0, b""), friend(0x44, 1, &[b'a'; MAX_NAME])] {
+            let c = next().unwrap();
+            assert!(matches!(c.callee, Callee::Object { guest: 0x1_4000_9000, kind: Responder::Friends, .. }));
+            assert_eq!((c.kind, c.arg, c.data), (client_call::RESPONSE, 0, want));
+        }
+        assert_eq!(next().map(|c| (c.arg, c.data)), Some((2, vec![])));
+        assert_eq!(next(), None, "retired after its last call");
+
         let (_, pa) = new_responder(Responder::Ping, 0x1_4000_8000).unwrap();
         let mut item = [0u8; client_call::SERVER_ITEM];
         item[364] = 0x42;
@@ -1665,6 +1714,33 @@ mod tests {
         let c = next().unwrap();
         assert!(matches!(c.callee, Callee::Object { kind: Responder::Ping, .. }));
         assert_eq!((c.data.len(), c.data[364]), (372, 0x42));
+    }
+
+    /// D1058: more friends than the queue holds: the first ones stay, in order,
+    /// the rest are counted, and the query's end retires the object though its call
+    /// is dropped too. A cancel empties the queue of them.
+    #[test]
+    fn a_full_queue_of_friends() {
+        let _turn = empty_queue();
+        let (id, _) = new_responder(Responder::Friends, 0x1_4000_9000).unwrap();
+        let object = |id: u64| {
+            let r = responders();
+            r.live.iter().find(|o| o.0 == id).map(|o| &*o.3 as *const ResponseObject)
+        };
+        let this = object(id).unwrap();
+        for n in 0..16384 + 5 {
+            friends_add(this, n, c"x".as_ptr(), 0);
+        }
+        friends_complete(this);
+        assert!(object(id).is_none(), "retired");
+        let kinds = client_call::of(client_call::RESPONSE);
+        for n in 0..3u64 {
+            let (c, dropped) = next_call(kinds);
+            assert_eq!(c.unwrap().data[..8], n.to_le_bytes());
+            assert_eq!(dropped[client_call::RESPONSE as usize], if n == 0 { 6 } else { 0 });
+        }
+        release_responder(id);
+        assert_eq!(next_call(kinds).0, None);
     }
 
     #[test]

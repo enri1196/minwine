@@ -77,9 +77,8 @@ const BRIDGE_CHECKS: [&str; 67] = [
     "input.init: yes",
     // D1044: the callback is set, replaced and cleared, in this process alone.
     "input.action-events: accepted",
-    // D915's interfaces, live: a lobby search, a P2P question, a LAN list.
-    "mm.lobby-list: call-result-ok",
-    "mm.lobby-data-count: number",
+    // D915's interfaces, live: a P2P question and a LAN list. No lobby method is
+    // called: see [`RELAYS_ASKED_FOR`].
     "net.p2p-session-state: done",
     "servers.lan: refresh-complete",
     // D1044: the same list with RunFrame alone, no callback asked for.
@@ -183,6 +182,11 @@ const BRIDGE_CHECKS: [&str; 67] = [
     "html.paint: all-pixels|unavailable",
     "html.handlers: asked-in-the-frame|unavailable",
     "html.shutdown: yes",
+    // D1058: how many party beacons and places for one there are, and how many
+    // Remote Play sessions: numbers the client has. No beacon is made or joined,
+    // nobody is invited and no session is touched.
+    "parties.read: counted",
+    "remoteplay.sessions: same-in-every-version",
     "netutils.relay-status: not-started",
 ];
 
@@ -201,6 +205,13 @@ const NOT_ASKED: [&str; 5] = [
     "SteamGameServer015",
     "SteamGameServerStats001",
 ];
+
+/// What a run's log says when the client asked the program for its place in Valve's
+/// relay network, the guest DLL's line about a callback the description has no
+/// layout for: to answer, the process starts its access to the relays, which no
+/// check may bring about (D1058). Every lobby method of ISteamMatchmaking does, when
+/// the place the client knows is missing or older than an hour.
+const RELAYS_ASKED_FOR: &str = "steam: callback 1200002 ";
 
 /// How long one run may take.
 const TIMEOUT: Duration = Duration::from_secs(90);
@@ -238,6 +249,16 @@ fn verdict(expected: &[&str], stdout: &str) -> std::result::Result<(), String> {
     let first_bad =
         expected.iter().zip(&lines).position(|(e, l)| !is_wanted(e, l)).unwrap_or(lines.len().min(expected.len()));
     Err(format!("expected {:?} at line {}", expected.get(first_bad), first_bad + 1))
+}
+
+/// Whether a run's log is free of [`RELAYS_ASKED_FOR`].
+fn no_relays_asked_for(stderr: &str) -> std::result::Result<(), String> {
+    if !stderr.lines().any(|l| l.starts_with("minwine") && l.contains(RELAYS_ASKED_FOR)) {
+        return Ok(());
+    }
+    Err("the client asked the program for its place in Valve's relay network (callback 1200002), so this run \
+         started relay access: a check called a lobby method, or did something else that needs that place (D1058)"
+        .into())
 }
 
 /// How the bridge probe asks for `version` (the program's header says what
@@ -406,7 +427,8 @@ fn launch(root: &Path, app: &Path, exe: &Path, args: &[String], expected: &[&str
         println!("  [minwine] {line}");
     }
     println!("steam-check: {status}");
-    match verdict(expected, &stdout) {
+    // First why a run touched the relays: a wrong line may only follow from it.
+    match no_relays_asked_for(&stderr).and_then(|()| verdict(expected, &stdout)) {
         Ok(()) if status.success() => {
             println!("steam-check: passed");
             Ok(())
@@ -481,13 +503,12 @@ mod tests {
     fn the_bridge_checks_are_the_programs() {
         let c = util::read(&util::root().join("tests/guest-progs/m11_steam_bridge.c")).unwrap();
         let rows = c.split("} CHECKS[] = {").nth(1).unwrap().split("};").next().unwrap();
-        let call_ok = c.lines().find_map(|l| l.strip_prefix("#define CALL_OK ")).unwrap().trim_matches('"');
         let lines: Vec<String> = rows
             .lines()
             .filter_map(|l| {
                 let mut cells = l.trim().strip_prefix('{')?.split(',').map(|w| w.trim().trim_matches('"'));
                 let (name, good) = (cells.next()?, cells.next()?);
-                Some(format!("{name}: {}", if good == "CALL_OK" { call_ok } else { good }))
+                Some(format!("{name}: {good}"))
             })
             .collect();
         assert_eq!(lines, BRIDGE_CHECKS);
@@ -500,8 +521,8 @@ mod tests {
         let only = |names: &[&str]| only_expected(&names.iter().map(|n| n.to_string()).collect::<Vec<_>>());
         assert_eq!(only(&["ugc.query"]).unwrap(), ["ugc.query: same-in-every-version"]);
         assert_eq!(
-            only(&["net.*", "mm.*", "net.p2p-session-state"]).unwrap(),
-            ["mm.lobby-list: call-result-ok", "mm.lobby-data-count: number", "net.p2p-session-state: done"]
+            only(&["net.*", "input.init", "net.p2p-session-state"]).unwrap(),
+            ["input.init: yes", "net.p2p-session-state: done"]
         );
         assert_eq!(only(&["*"]).unwrap(), BRIDGE_CHECKS);
         for bad in ["ugc", "ugc.quer", "nothing.*", "ugc.query: same-in-every-version", ""] {
@@ -510,6 +531,24 @@ mod tests {
         for bad in [&["--only", "ugc.query"][..], &["--bridge", "--only"], &["--bridge", "ugc.query"]] {
             let args: Vec<String> = bad.iter().map(|a| a.to_string()).collect();
             assert!(run(Path::new("/nonexistent"), &args).unwrap_err().starts_with("usage"), "{bad:?}");
+        }
+    }
+
+    /// D1058: a run in which the client asked for the program's place in the relay
+    /// network fails, by the line the guest DLL writes for a callback without a
+    /// layout, which 1200002 therefore must stay.
+    #[test]
+    fn a_run_that_was_asked_for_its_relay_place_fails() {
+        let line = "minwine[guest]: steam: callback 1200002 has no layout in the description (D788); passed as \
+                    the client laid it out";
+        assert!(bridge_line(line), "and the line is shown");
+        let described = util::read(&util::root().join(crate::steamgen::INPUT)).unwrap();
+        assert!(!described.lines().any(|l| l.starts_with("callback 1200002 ")));
+        assert!(no_relays_asked_for(&format!("minwine: x\n{line}\n")).unwrap_err().contains("callback 1200002"));
+        for other in
+            ["", "callback 1200002 ", &line.replace("1200002", "1200003"), &line.replace("1200002", "12000021")]
+        {
+            assert_eq!(no_relays_asked_for(other), Ok(()), "{other:?}");
         }
     }
 

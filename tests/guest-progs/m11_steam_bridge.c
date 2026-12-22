@@ -23,10 +23,9 @@
 //
 // With arguments, only 2, and only the checks they name: each is a check's name,
 // or the start of some with `*` behind it (`inventory.*`). versions.txt is then
-// not read. Two checks use what an earlier one left and need it named too:
-// input.action-events needs input.init, and mm.lobby-data-count mm.lobby-list;
-// likewise ugc.older-result needs ugc.query, every gs check needs gs.init, and
-// every html check html.browser.
+// not read. Some checks use what an earlier one left and need it named too:
+// input.action-events needs input.init, ugc.older-result ugc.query, every gs
+// check gs.init and every html check html.browser.
 //
 // To add a check: write its function, add its row to CHECKS, and add its line
 // to BRIDGE_CHECKS in xtask/src/steamcheck.rs (a test compares the two).
@@ -55,8 +54,28 @@
 // - ISteamHTMLSurface (D1057): LoadURL with another address than about:blank,
 //   SetCookie, CopyToClipboard and PasteFromClipboard, ViewSource and
 //   OpenDeveloperTools, which open a window.
+// - ISteamParties (D1058): CreateBeacon, JoinParty, OnReservationCompleted,
+//   CancelReservation, ChangeNumOpenSlots, DestroyBeacon.
+// - ISteamRemotePlay (D1058): BSendRemotePlayTogetherInvite,
+//   BStartRemotePlayTogether, ShowRemotePlayTogetherUI and the methods for a
+//   guest's input and mouse, from BEnableRemotePlayTogetherDirectInput on.
+// - ISteamGameSearch (D1058): every method; the client has none today, but one that
+//   comes back would look for other players.
+// - ISteamMatchmakingServers: ServerFriends (D1058) and the other questions to a
+//   server, which is somebody's.
 // The unit tests cover those against a fake host. D1050's and D1052's lists are
 // below.
+//
+// No check may make this process start its access to Valve's relays (D1052,
+// D1058); netutils.relay-status, the last line, watches for it. So none may
+// - call any lobby method of ISteamMatchmaking, which is every one but the four for
+//   favourites, not even GetLobbyDataCount of the ID 0, or give a lobby's ID to
+//   ISteamFriends' GetFriendCountFromSource and the like. Each first asks the
+//   program for this computer's place in the relay network (callback 1200002) when
+//   the client knows none, or one older than an hour, and to answer the program
+//   starts relay access. steam-check fails a run in which that callback came;
+// - ask for the internet, spectator or friends list of servers, which need the
+//   same place. A LAN list is a broadcast and needs none.
 //
 // Exit code: 0 when every CHECKS row gave its good answer, 1 when one did not,
 // 2 when there is no pipe or no signed-in user, 3 when the DLL, an export or
@@ -195,37 +214,6 @@ static const char *input_init(void) {
     }
     input = i;
     return "yes";
-}
-
-// D915: SteamMatchMaking009's lobby search, a read. The lobbies are other
-// Spacewar developers' tests; none is joined or changed.
-static uint64_t lobby;
-static const char *lobby_list(void) {
-    void *mm = interface_of("SteamMatchMaking009");
-    if (!mm) {
-        return "null";
-    }
-    // 9 AddRequestLobbyListDistanceFilter(worldwide, 3), 10
-    // AddRequestLobbyListResultCountFilter, 4 RequestLobbyList, whose result
-    // is LobbyMatchList_t (510): the number of lobbies.
-    SLOT(mm, 9, void (*)(void *, int))(mm, 3);
-    SLOT(mm, 10, void (*)(void *, int))(mm, 5);
-    uint32_t count = 0;
-    const char *r = wait_call(SLOT(mm, 4, uint64_t(*)(void *))(mm), 510, &count, sizeof count);
-    if (count) {
-        // 12 GetLobbyByIndex: a CSteamID through MSVC's hidden pointer.
-        SLOT(mm, 12, uint64_t * (*)(void *, uint64_t *, int))(mm, &lobby, 0);
-    }
-    return r;
-}
-static const char *lobby_data_count(void) {
-    void *mm = interface_of("SteamMatchMaking009");
-    if (!mm) {
-        return "null";
-    }
-    // 21 GetLobbyDataCount. A search that found no lobby leaves the ID 0, of
-    // which the client knows no data: the call is made all the same (D1040).
-    return SLOT(mm, 21, int (*)(void *, uint64_t))(mm, lobby) >= 0 ? "number" : "negative";
 }
 
 // The user's own ID, never printed: SteamUser023 2, GetSteamID, a CSteamID
@@ -3155,6 +3143,44 @@ static const char *html_handlers(void) {
 }
 static const char *html_end(void) { return html_stop() ? "yes" : "no"; }
 
+// D1058: SteamParties002 0, GetNumActiveBeacons, those of this app that the client
+// knows, and 4, GetNumAvailableBeaconLocations, where the user could put one: the
+// friends list and their groups. Both only count what the client has.
+static const char *parties_read(void) {
+    void *p = interface_of("SteamParties002");
+    if (!p) {
+        return "null";
+    }
+    if (SLOT(p, 0, uint32_t(*)(void *))(p) > 10000) {
+        return "too-many-beacons";
+    }
+    uint32_t places[2] = {0xEEEEEEEE, 0xEEEEEEEE};
+    if (!SLOT(p, 4, uint8_t(*)(void *, uint32_t *))(p, places)) {
+        return "no-answer";
+    }
+    return places[1] != 0xEEEEEEEE ? "past-the-end" : places[0] > 10000 ? "too-many-places" : "counted";
+}
+
+// D1058: ISteamRemotePlay 0, GetSessionCount, in the four versions: 0 unless the
+// user is streaming, which is also what a call that was not made gives.
+static const char *remote_sessions(void) {
+    static const char *const VERSIONS[] = {
+        "STEAMREMOTEPLAY_INTERFACE_VERSION001", "STEAMREMOTEPLAY_INTERFACE_VERSION002",
+        "STEAMREMOTEPLAY_INTERFACE_VERSION003", "STEAMREMOTEPLAY_INTERFACE_VERSION004"};
+    uint32_t count[4];
+    for (int i = 0; i < 4; i++) {
+        void *r = interface_of(VERSIONS[i]);
+        if (!r) {
+            return "null";
+        }
+        count[i] = SLOT(r, 0, uint32_t(*)(void *))(r);
+        if (count[i] != count[0]) {
+            return "differs";
+        }
+    }
+    return count[0] > 100 ? "too-many" : "same-in-every-version";
+}
+
 static const struct {
     const char *name;
     const char *good;
@@ -3162,8 +3188,6 @@ static const struct {
 } CHECKS[] = {
     {"input.init", "yes", input_init},
     {"input.action-events", "accepted", action_events},
-    {"mm.lobby-list", CALL_OK, lobby_list},
-    {"mm.lobby-data-count", "number", lobby_data_count},
     {"net.p2p-session-state", "done", p2p_session_state},
     {"servers.lan", "refresh-complete", lan_servers},
     {"servers.lan-by-run-frame", "refresh-complete", lan_by_frames},
@@ -3226,6 +3250,8 @@ static const struct {
     {"html.paint", "all-pixels|unavailable", html_paint},
     {"html.handlers", "asked-in-the-frame|unavailable", html_handlers},
     {"html.shutdown", "yes", html_end},
+    {"parties.read", "counted", parties_read},
+    {"remoteplay.sessions", "same-in-every-version", remote_sessions},
     {"netutils.relay-status", "not-started", net_relay_status},
 };
 enum { CHECK_COUNT = sizeof CHECKS / sizeof *CHECKS };

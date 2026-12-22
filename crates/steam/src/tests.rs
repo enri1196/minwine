@@ -1413,7 +1413,6 @@ fn the_interfaces_of_d1036_are_bridged() {
     *r.h.rax.borrow_mut() = 9;
     assert_eq!(r.call(op::METHOD, &[servers, 15, 1, 2, 0x1_4000_8000]), Ok(9));
     assert_eq!(r.h.responders.borrow().last(), Some(&(Responder::Rules, 0x1_4000_8000)));
-    assert_eq!(r.call(op::METHOD, &[servers, 16, 1, 2, 0x1_4000_9000]), Err(CallError::NotBridged));
     r.call(op::METHOD, &[servers, 17, 9]).unwrap();
     assert_eq!(last(), (0x1004, 17, vec![9]));
     assert_eq!(*r.h.released.borrow(), vec![1]);
@@ -4081,6 +4080,285 @@ fn the_callbacks_of_d1057_are_converted() {
     r.call(op::INIT, &[1, 480]).unwrap();
     assert_eq!(call_result(&mut r, [0x55, OUT, 4, 4501, 0]), Ok(1));
     assert_eq!(r.h.results.borrow().last().unwrap(), &Some((OUT, 4)));
+}
+
+/// D1058: ISteamParties, ISteamRemotePlay and ISteamGameSearch: every method
+/// reaches the client at its own slot with each argument's own width, and with
+/// every pointer NULL; the beacon's place in the client's layout; what other
+/// people see is named once.
+#[test]
+fn the_interfaces_of_d1058_are_bridged() {
+    const JUNK: u64 = 0xDEAD_BEEF_0000_0000;
+    const PLACE: u64 = 0x5000;
+    // A place on Windows: the type, four bytes of padding, the ID.
+    let place = [&2u32.to_le_bytes()[..], &[0xEE; 4], &0x1122_3344_5566_7788u64.to_le_bytes()].concat();
+    let linux = [&place[..4], &place[8..]].concat();
+    for (version, methods, social) in [
+        ("SteamParties002", 12, 6),
+        ("STEAMREMOTEPLAY_INTERFACE_VERSION001", 7, 1),
+        ("STEAMREMOTEPLAY_INTERFACE_VERSION002", 8, 1),
+        ("STEAMREMOTEPLAY_INTERFACE_VERSION003", 15, 1),
+        ("STEAMREMOTEPLAY_INTERFACE_VERSION004", 20, 1),
+        ("SteamMatchGameSearch001", 14, 11),
+    ] {
+        let mut r = Run::new();
+        r.m.put(0xE00, format!("{version}\0").as_bytes());
+        r.m.put(0xE80, b"text\0");
+        r.m.put(PLACE, &place);
+        r.call(op::INIT, &[1, 480]).unwrap();
+        let object = r.call(op::CREATE_INTERFACE, &[0xE00]).unwrap();
+        let client = 0x1000 + *r.h.next.borrow();
+        *r.h.rax.borrow_mut() = JUNK | 0x1_FF01;
+        let i = steam::interface_index(version.as_bytes()).unwrap();
+        let table = steam::interface(i).unwrap().methods;
+        assert_eq!(table.len(), methods);
+        for null in [false, true] {
+            for m in table {
+                let given: Vec<u64> = (0u64..)
+                    .zip(m.args)
+                    .map(|(n, a)| match a {
+                        Arg::MemStruct(_) => PLACE,
+                        Arg::Ptr | Arg::Str | Arg::Struct { .. } if null => 0,
+                        Arg::Str => 0xE80,
+                        Arg::Struct { .. } => PLACE,
+                        // One place, where an int counts them.
+                        Arg::Int if matches!(m.args[0], Arg::Struct { count: Some(1), .. }) => JUNK | 1,
+                        _ => JUNK | (0x4001 + n * 0x100),
+                    })
+                    .collect();
+                let answer = r.call(op::METHOD, &[&[object, u64::from(m.slot)], &given[..]].concat());
+                let answered = match m.ret {
+                    Ret::Void => 0,
+                    Ret::Bool => 1,
+                    Ret::I32 | Ret::U32 => 0x1_FF01,
+                    Ret::U64 | Ret::SretU64 => JUNK | 0x1_FF01,
+                    other => panic!("{}: {other:?}", m.name),
+                };
+                assert_eq!(answer, Ok(answered), "{version} {}", m.name);
+                if m.args.contains(&Arg::F32) {
+                    // SetMousePosition(session, x, y).
+                    let low = |v: u64| v & 0xFFFF_FFFF;
+                    let want = (client, m.slot, given[..1].to_vec(), vec![low(given[1]), low(given[2])], vec![]);
+                    let (o, slot, ints, floats, stack, _) = r.h.by_class.borrow_mut().pop().unwrap();
+                    assert_eq!((o, slot, ints, floats, stack), want, "{}", m.name);
+                    continue;
+                }
+                let (o, slot, mut got) = r.h.calls.borrow_mut().pop().unwrap();
+                assert_eq!((o, slot), (client, m.slot), "{}", m.name);
+                if m.args.first().is_some_and(|a| matches!(a, Arg::MemStruct(_))) {
+                    // Behind the five registers, twelve bytes in two words.
+                    let word = |b: &[u8]| u64::from_le_bytes([b, &[0; 4]].concat()[..8].try_into().unwrap());
+                    let want = [&given[1..], &[0, 0, word(&linux[..8]), word(&linux[8..])]].concat();
+                    assert_eq!(got, want, "{}", m.name);
+                    continue;
+                }
+                // CreateMouseCursor's sixth goes on the stack, behind the registers.
+                for ((g, want), a) in got.iter_mut().zip(&given).zip(m.args) {
+                    let want = match a {
+                        // The client's own copy, gone by now.
+                        Arg::Struct { .. } if *want != 0 => {
+                            assert_ne!(*g, *want, "{}", m.name);
+                            continue;
+                        }
+                        Arg::Bool => 1,
+                        _ => *want,
+                    };
+                    assert_eq!(*g, want, "{}", m.name);
+                }
+                assert_eq!(got.len(), given.len(), "{}", m.name);
+            }
+        }
+        let lines = r.lines.borrow();
+        assert_eq!(lines.len(), social, "{version}: once each: {lines:?}");
+        assert!(lines.iter().all(|l| l.contains("reaches other people") && !l.contains("text")), "{lines:?}");
+    }
+}
+
+/// `SteamPartyBeaconLocation_t` as the Linux client has it: 12 bytes.
+#[repr(C, packed(4))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Place {
+    kind: i32,
+    id: u64,
+}
+
+/// A place and the three other arguments of the methods below.
+type Placed = (Option<Place>, u64, u64, u64);
+
+thread_local! {
+    static PLACED: RefCell<Vec<Placed>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The client's GetBeaconLocationData, GetBeaconDetails, CreateBeacon and
+/// GetAvailableBeaconLocations: the compiler decides where each finds its
+/// arguments. The last writes every place there is room for, as the client does.
+extern "C" fn location_data(_this: u64, place: Place, data: u32, buffer: u64, size: u32) -> u64 {
+    PLACED.with_borrow_mut(|p| p.push((Some(place), data.into(), buffer, size.into())));
+    0xFF01
+}
+extern "C" fn beacon_details(_this: u64, _beacon: u64, _owner: u64, place: Option<&mut Place>) -> u64 {
+    PLACED.with_borrow_mut(|p| p.push((place.as_deref().copied(), 0, 0, 0)));
+    if let Some(place) = place {
+        *place = Place { kind: 7, id: 0x0102_0304_0506_0708 };
+    }
+    0xFF00
+}
+extern "C" fn create_beacon(_this: u64, slots: u32, place: Option<&Place>, connect: u64, metadata: u64) -> u64 {
+    PLACED.with_borrow_mut(|p| p.push((place.copied(), slots.into(), connect, metadata)));
+    0x7_0000_0055
+}
+extern "C" fn available_places(_this: u64, places: Option<&mut [Place; 3]>, max: u32) -> u64 {
+    PLACED.with_borrow_mut(|p| p.push((None, u64::from(places.is_some()), max.into(), 0)));
+    for (n, place) in places.into_iter().flatten().enumerate().take(max as usize) {
+        *place = Place { kind: n as i32 + 1, id: 0x1_0000_0000 * (n as u64 + 1) };
+    }
+    1
+}
+
+/// D1058: a beacon's place in the client's 12 bytes, by value, by address both
+/// ways and in an array; memory the guest cannot read or write is a fault.
+#[test]
+fn a_beacons_place_in_both_layouts() {
+    let methods = [
+        (2, beacon_details as *const () as usize),
+        (5, available_places as *const () as usize),
+        (6, create_beacon as *const () as usize),
+        (11, location_data as *const () as usize),
+    ];
+    let (mut r, parties) = with_real(b"SteamParties002\0", &methods);
+    let windows = |kind: i32, id: u64, pad: u8| [&kind.to_le_bytes()[..], &[pad; 4], &id.to_le_bytes()].concat();
+    let took = || PLACED.take();
+    r.m.put(0x3000, &windows(2, 0x1122_3344_5566_7788, 0xEE));
+    let place = Place { kind: 2, id: 0x1122_3344_5566_7788 };
+
+    // By value.
+    let data = |r: &Run, at: u64| r.call(op::METHOD, &[parties, 11, at, 1, 0x9000, 256]);
+    assert_eq!(data(&r, 0x3000), Ok(1));
+    assert_eq!(took(), [(Some(place), 1, 0x9000, 256)]);
+    // A read-only copy will do; none, or one that is not all there, will not.
+    for bad in [0, 0xDEAD_0000, 0x3001] {
+        assert_eq!(data(&r, bad), Err(CallError::Fault), "{bad:#x}");
+    }
+
+    // A place the client reads.
+    let create = |at: u64| r.call(op::METHOD, &[parties, 6, 4, at, 0x9000, 0x9100]);
+    assert_eq!((create(0x3000), create(0)), (Ok(0x7_0000_0055), Ok(0x7_0000_0055)));
+    assert_eq!(took(), [(Some(place), 4, 0x9000, 0x9100), (None, 4, 0x9000, 0x9100)]);
+    assert_eq!(create(0x3001), Err(CallError::Fault));
+
+    // One it writes, with the guest's own padding and what follows kept, though
+    // this client answers false (D1049).
+    let details = |r: &Run, at: u64| r.call(op::METHOD, &[parties, 2, 5, 0x9000, at, 0x9100, 64]);
+    r.m.put(OUT, &[windows(2, 0x1122_3344_5566_7788, 0xEE), vec![0xEE; 4]].concat());
+    assert_eq!(details(&r, OUT), Ok(0));
+    assert_eq!(r.m.get(OUT, 20), [windows(7, 0x0102_0304_0506_0708, 0xEE), vec![0xEE; 4]].concat());
+    assert_eq!(details(&r, 0), Ok(0), "NULL is the client's to answer");
+    assert_eq!(took(), [(Some(place), 0, 0, 0), (None, 0, 0, 0)]);
+    assert_eq!(details(&r, 0xDEAD_0000), Err(CallError::Fault));
+    assert!(took().is_empty(), "nothing with a bad place reached the client");
+    assert_eq!(details(&r, 0x3000), Err(CallError::Fault), "cannot be written");
+    took();
+
+    // An array: as many as the game has room for, each at its 16 bytes.
+    let list = |r: &Run, at: u64, max: u64| r.call(op::METHOD, &[parties, 5, at, max]);
+    r.m.put(OUT, &[0xEE; 64]);
+    assert_eq!(list(&r, OUT, 0xDEAD_BEEF_0000_0002), Ok(1));
+    let written = |n: u64| windows(n as i32, n << 32, 0xEE);
+    assert_eq!(r.m.get(OUT, 64), [written(1), written(2), vec![0xEE; 32]].concat());
+    assert_eq!(list(&r, OUT, 3), Ok(1));
+    assert_eq!(r.m.get(OUT, 64), [written(1), written(2), written(3), vec![0xEE; 16]].concat());
+    // No room, and no array.
+    assert_eq!((list(&r, OUT, 0), list(&r, 0, 2)), (Ok(1), Ok(1)));
+    assert_eq!(took().iter().map(|p| (p.1, p.2)).collect::<Vec<_>>(), [(1, 2), (1, 3), (1, 0), (0, 2)]);
+    // Room that is not there; more than the bound, or a negative int.
+    r.m.put(OUT, &vec![0; 4097 * 16]);
+    for (at, max) in [(0xDEAD_0000, 1), (OUT + 4096 * 16, 2), (OUT, 4097), (OUT, 0xFFFF_FFFF)] {
+        assert_eq!(list(&r, at, max), Err(CallError::Fault), "{at:#x} {max}");
+    }
+    assert!(took().is_empty());
+}
+
+/// D1058: the query for a server's friends takes the same way as the other three
+/// queries: a host object of its own kind until CancelServerQuery, freed at once
+/// when there is no query.
+#[test]
+fn a_friends_query_keeps_its_response_object() {
+    let mut r = Run::new();
+    r.m.put(0xE00, b"SteamMatchMakingServers003\0");
+    r.call(op::INIT, &[1, 480]).unwrap();
+    let servers = r.call(op::CREATE_INTERFACE, &[0xE00]).unwrap();
+    let query = |answer: u64, response: u64| {
+        *r.h.rax.borrow_mut() = answer;
+        r.call(op::METHOD, &[servers, 16, 0xEEEE_EEEE_7F00_0001, 0x1_6987, response])
+    };
+    assert_eq!(query(0xEEEE_EEEE_0000_0007, 0x1_4000_9000), Ok(7));
+    let last = || r.h.calls.borrow().last().unwrap().clone();
+    assert_eq!(last(), (0x1001, 16, vec![0xEEEE_EEEE_7F00_0001, 0x6987, 0xF001]), "the host's object");
+    assert_eq!(*r.h.responders.borrow(), [(Responder::Friends, 0x1_4000_9000)]);
+    // No query: freed at once. A NULL object is NULL, and the client's to refuse.
+    assert_eq!(query(0xFFFF_FFFF, 0x1_4000_A000), Ok(0xFFFF_FFFF));
+    assert_eq!(*r.h.released.borrow(), [2]);
+    assert_eq!(query(0xFFFF_FFFF, 0), Ok(0xFFFF_FFFF));
+    assert_eq!((last().2[2], r.h.responders.borrow().len()), (0, 2));
+    // Another query's cancel leaves it, its own frees it.
+    r.call(op::METHOD, &[servers, 17, 8]).unwrap();
+    assert_eq!(*r.h.released.borrow(), [2]);
+    r.call(op::METHOD, &[servers, 17, 7]).unwrap();
+    assert_eq!((last(), r.h.released.borrow().clone()), ((0x1001, 17, vec![7]), vec![2, 1]));
+    assert!(r.e.lock().queries.is_empty() && r.lines.borrow().is_empty());
+}
+
+/// D1058, D1054: the friends found, in the client's order, for RunFrame's pump
+/// alone: Steam_BGetCallback leaves them where they are.
+#[test]
+fn a_friends_answer_waits_for_a_run_frame() {
+    let r = with_d915();
+    let found = |id: u64, name: &[u8]| [&id.to_le_bytes()[..], &1i32.to_le_bytes(), name, &[0]].concat();
+    let object = 0x1_4000_9000;
+    let friends = [found(0x0110_0001_0000_0042, b"Alyx"), found(0x0110_0001_0000_0043, b"")];
+    let call = |slot, data| response(Responder::Friends, object, slot, data);
+    r.h.queued.borrow_mut().extend([call(0, friends[0].clone()), call(0, friends[1].clone()), call(2, vec![])]);
+    let next = |kinds, first| r.call(op::NEXT_CLIENT_CALL, &[OUT, 1048, kinds, first]);
+    assert_eq!(next(client_call::WITH_A_CALLBACK, 1), Ok(0));
+    for (first, slot, data) in [(1, 0, &friends[0][..]), (0, 0, &friends[1]), (0, 2, &[])] {
+        assert_eq!(next(client_call::EVERY, first), Ok(1));
+        let header = ClientCall::read_from(&r.m.get(OUT, client_call::HEADER)).unwrap();
+        let want =
+            ClientCall { kind: client_call::RESPONSE, arg: slot, function: object, len: data.len() as u32, object: 5 };
+        assert_eq!(header, want);
+        assert_eq!(r.m.get(OUT + client_call::HEADER as u64, data.len()), data);
+    }
+    assert_eq!(next(client_call::EVERY, 0), Ok(0));
+}
+
+/// D1058: the callbacks of parties and Remote Play: the two with a beacon's ID
+/// behind a result arrive in the Windows layout, the others as they came.
+#[test]
+fn the_callbacks_of_d1058_are_converted() {
+    let int = |v: i32| v.to_le_bytes();
+    let (beacon, owner) = (0x1122_3344_5566_7788u64.to_le_bytes(), 0x0110_0001_0000_0042u64.to_le_bytes());
+    let same = |id, bytes: Vec<u8>| deliver(id, bytes.clone(), bytes);
+    let text = [b'a'; 256];
+    let join = [&int(1)[..], &beacon, &owner, &text].concat();
+    let joined = [&int(1)[..], &[0; 4], &beacon, &owner, &text].concat();
+    deliver(5301, join.clone(), joined.clone());
+    deliver(5302, [&int(1)[..], &beacon].concat(), [&int(1)[..], &[0; 4], &beacon].concat());
+    same(5303, [beacon, owner].concat());
+    same(5304, int(1).to_vec());
+    same(5305, vec![0]);
+    same(5306, vec![0]);
+    same(5701, int(7).to_vec());
+    same(5702, int(7).to_vec());
+    same(5703, (0..1024).map(|i| i as u8).collect());
+    same(5704, [int(7), int(3), int(64), int(64)].concat());
+
+    // JoinParty's result, asked for with Windows' 280 bytes.
+    let mut r = Run { h: FakeHost { result: join, ..FakeHost::default() }, ..Run::new() };
+    r.call(op::INIT, &[1, 480]).unwrap();
+    r.m.put(OUT, &[0xEE; 288]);
+    assert_eq!(call_result(&mut r, [0x55, OUT, 280, 5301, 0]), Ok(1));
+    assert_eq!(r.m.get(OUT, 64), joined[..64]);
+    assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
 }
 
 /// D1053: a message's function is called with nothing around it; its buffer has

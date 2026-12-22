@@ -1691,7 +1691,7 @@ pub static INTERFACES: &[Interface] = &[
         Method { slot: 13, linux: 13, name: "PingServer", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::U16, Arg::Response(Responder::Ping)] },
         Method { slot: 14, linux: 14, name: "PlayerDetails", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::U16, Arg::Response(Responder::Players)] },
         Method { slot: 15, linux: 15, name: "ServerRules", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::U16, Arg::Response(Responder::Rules)] },
-        Method { slot: 16, linux: 16, name: "ServerFriends", conv: Conv::Unbridged, ret: Ret::I32, args: &[] },
+        Method { slot: 16, linux: 16, name: "ServerFriends", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::U16, Arg::Response(Responder::Friends)] },
         Method { slot: 17, linux: 17, name: "CancelServerQuery", conv: Conv::CancelQuery, ret: Ret::Void, args: &[Arg::Int] },
     ] },
     Interface { version: "SteamInput007", slots: 48, methods: &[
@@ -2591,6 +2591,94 @@ pub static INTERFACES: &[Interface] = &[
         Method { slot: 36, linux: 37, name: "JSDialogResponse", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::Bool] },
         Method { slot: 37, linux: 38, name: "FileLoadDialogResponse", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::PathInArray] },
     ] },
+    Interface { version: "SteamParties002", slots: 12, methods: &[
+        Method { slot: 0, linux: 0, name: "GetNumActiveBeacons", conv: Conv::Forward, ret: Ret::U32, args: &[] },
+        Method { slot: 1, linux: 1, name: "GetBeaconByIndex", conv: Conv::Forward, ret: Ret::U64, args: &[Arg::Int] },
+        Method { slot: 2, linux: 2, name: "GetBeaconDetails", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr, Arg::Struct { layout: 6, count: None, out: true }, Arg::Ptr, Arg::Int] },
+        Method { slot: 3, linux: 3, name: "JoinParty", conv: Conv::Forward, ret: Ret::U64, args: &[Arg::Int] },
+        Method { slot: 4, linux: 4, name: "GetNumAvailableBeaconLocations", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Ptr] },
+        Method { slot: 5, linux: 5, name: "GetAvailableBeaconLocations", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Struct { layout: 6, count: Some(1), out: true }, Arg::Int] },
+        Method { slot: 6, linux: 6, name: "CreateBeacon", conv: Conv::Forward, ret: Ret::U64, args: &[Arg::Int, Arg::Struct { layout: 6, count: None, out: false }, Arg::Str, Arg::Str] },
+        Method { slot: 7, linux: 7, name: "OnReservationCompleted", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::Int] },
+        Method { slot: 8, linux: 8, name: "CancelReservation", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::Int] },
+        Method { slot: 9, linux: 9, name: "ChangeNumOpenSlots", conv: Conv::Forward, ret: Ret::U64, args: &[Arg::Int, Arg::Int] },
+        Method { slot: 10, linux: 10, name: "DestroyBeacon", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int] },
+        Method { slot: 11, linux: 11, name: "GetBeaconLocationData", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::MemStruct(6), Arg::Int, Arg::Ptr, Arg::Int] },
+    ] },
+    Interface { version: "STEAMREMOTEPLAY_INTERFACE_VERSION001", slots: 7, methods: &[
+        Method { slot: 0, linux: 0, name: "GetSessionCount", conv: Conv::Forward, ret: Ret::U32, args: &[] },
+        Method { slot: 1, linux: 1, name: "GetSessionID", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Int] },
+        Method { slot: 2, linux: 2, name: "GetSessionSteamID", conv: Conv::Forward, ret: Ret::SretU64, args: &[Arg::Int] },
+        Method { slot: 3, linux: 3, name: "GetSessionClientName", conv: Conv::Forward, ret: Ret::U64, args: &[Arg::Int] },
+        Method { slot: 4, linux: 4, name: "GetSessionClientFormFactor", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int] },
+        Method { slot: 5, linux: 5, name: "BGetSessionClientResolution", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 6, linux: 6, name: "BSendRemotePlayTogetherInvite", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int] },
+    ] },
+    Interface { version: "STEAMREMOTEPLAY_INTERFACE_VERSION002", slots: 8, methods: &[
+        Method { slot: 0, linux: 0, name: "GetSessionCount", conv: Conv::Forward, ret: Ret::U32, args: &[] },
+        Method { slot: 1, linux: 1, name: "GetSessionID", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Int] },
+        Method { slot: 2, linux: 2, name: "GetSessionSteamID", conv: Conv::Forward, ret: Ret::SretU64, args: &[Arg::Int] },
+        Method { slot: 3, linux: 3, name: "GetSessionClientName", conv: Conv::Forward, ret: Ret::U64, args: &[Arg::Int] },
+        Method { slot: 4, linux: 4, name: "GetSessionClientFormFactor", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int] },
+        Method { slot: 5, linux: 5, name: "BGetSessionClientResolution", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 6, linux: 6, name: "BStartRemotePlayTogether", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Bool] },
+        Method { slot: 7, linux: 7, name: "BSendRemotePlayTogetherInvite", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int] },
+    ] },
+    Interface { version: "STEAMREMOTEPLAY_INTERFACE_VERSION003", slots: 15, methods: &[
+        Method { slot: 0, linux: 0, name: "GetSessionCount", conv: Conv::Forward, ret: Ret::U32, args: &[] },
+        Method { slot: 1, linux: 1, name: "GetSessionID", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Int] },
+        Method { slot: 2, linux: 2, name: "GetSessionSteamID", conv: Conv::Forward, ret: Ret::SretU64, args: &[Arg::Int] },
+        Method { slot: 3, linux: 3, name: "GetSessionClientName", conv: Conv::Forward, ret: Ret::U64, args: &[Arg::Int] },
+        Method { slot: 4, linux: 4, name: "GetSessionClientFormFactor", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int] },
+        Method { slot: 5, linux: 5, name: "BGetSessionClientResolution", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 6, linux: 6, name: "ShowRemotePlayTogetherUI", conv: Conv::Forward, ret: Ret::Bool, args: &[] },
+        Method { slot: 7, linux: 7, name: "BSendRemotePlayTogetherInvite", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int] },
+        Method { slot: 8, linux: 8, name: "BEnableRemotePlayTogetherDirectInput", conv: Conv::Forward, ret: Ret::Bool, args: &[] },
+        Method { slot: 9, linux: 9, name: "DisableRemotePlayTogetherDirectInput", conv: Conv::Forward, ret: Ret::Void, args: &[] },
+        Method { slot: 10, linux: 10, name: "GetInput", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Ptr, Arg::Int] },
+        Method { slot: 11, linux: 11, name: "SetMouseVisibility", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::Bool] },
+        Method { slot: 12, linux: 12, name: "SetMousePosition", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::F32, Arg::F32] },
+        Method { slot: 13, linux: 13, name: "CreateMouseCursor", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Int, Arg::Int, Arg::Int, Arg::Int, Arg::Ptr, Arg::Int] },
+        Method { slot: 14, linux: 14, name: "SetMouseCursor", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::Int] },
+    ] },
+    Interface { version: "STEAMREMOTEPLAY_INTERFACE_VERSION004", slots: 20, methods: &[
+        Method { slot: 0, linux: 0, name: "GetSessionCount", conv: Conv::Forward, ret: Ret::U32, args: &[] },
+        Method { slot: 1, linux: 1, name: "GetSessionID", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Int] },
+        Method { slot: 2, linux: 2, name: "BSessionRemotePlayTogether", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int] },
+        Method { slot: 3, linux: 3, name: "GetSessionSteamID", conv: Conv::Forward, ret: Ret::SretU64, args: &[Arg::Int] },
+        Method { slot: 4, linux: 4, name: "GetSessionGuestID", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Int] },
+        Method { slot: 5, linux: 5, name: "GetSmallSessionAvatar", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int] },
+        Method { slot: 6, linux: 6, name: "GetMediumSessionAvatar", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int] },
+        Method { slot: 7, linux: 7, name: "GetLargeSessionAvatar", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int] },
+        Method { slot: 8, linux: 8, name: "GetSessionClientName", conv: Conv::Forward, ret: Ret::U64, args: &[Arg::Int] },
+        Method { slot: 9, linux: 9, name: "GetSessionClientFormFactor", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int] },
+        Method { slot: 10, linux: 10, name: "BGetSessionClientResolution", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int, Arg::Ptr, Arg::Ptr] },
+        Method { slot: 11, linux: 11, name: "ShowRemotePlayTogetherUI", conv: Conv::Forward, ret: Ret::Bool, args: &[] },
+        Method { slot: 12, linux: 12, name: "BSendRemotePlayTogetherInvite", conv: Conv::Forward, ret: Ret::Bool, args: &[Arg::Int] },
+        Method { slot: 13, linux: 13, name: "BEnableRemotePlayTogetherDirectInput", conv: Conv::Forward, ret: Ret::Bool, args: &[] },
+        Method { slot: 14, linux: 14, name: "DisableRemotePlayTogetherDirectInput", conv: Conv::Forward, ret: Ret::Void, args: &[] },
+        Method { slot: 15, linux: 15, name: "GetInput", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Ptr, Arg::Int] },
+        Method { slot: 16, linux: 16, name: "SetMouseVisibility", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::Bool] },
+        Method { slot: 17, linux: 17, name: "SetMousePosition", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::F32, Arg::F32] },
+        Method { slot: 18, linux: 18, name: "CreateMouseCursor", conv: Conv::Forward, ret: Ret::U32, args: &[Arg::Int, Arg::Int, Arg::Int, Arg::Int, Arg::Ptr, Arg::Int] },
+        Method { slot: 19, linux: 19, name: "SetMouseCursor", conv: Conv::Forward, ret: Ret::Void, args: &[Arg::Int, Arg::Int] },
+    ] },
+    Interface { version: "SteamMatchGameSearch001", slots: 14, methods: &[
+        Method { slot: 0, linux: 0, name: "AddGameSearchParams", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Ptr] },
+        Method { slot: 1, linux: 1, name: "SearchForGameWithLobby", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Int, Arg::Int] },
+        Method { slot: 2, linux: 2, name: "SearchForGameSolo", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Int] },
+        Method { slot: 3, linux: 3, name: "AcceptGame", conv: Conv::Forward, ret: Ret::I32, args: &[] },
+        Method { slot: 4, linux: 4, name: "DeclineGame", conv: Conv::Forward, ret: Ret::I32, args: &[] },
+        Method { slot: 5, linux: 5, name: "RetrieveConnectionDetails", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Ptr, Arg::Int] },
+        Method { slot: 6, linux: 6, name: "EndGameSearch", conv: Conv::Forward, ret: Ret::I32, args: &[] },
+        Method { slot: 7, linux: 7, name: "SetGameHostParams", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Ptr] },
+        Method { slot: 8, linux: 8, name: "SetConnectionDetails", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Ptr, Arg::Int] },
+        Method { slot: 9, linux: 9, name: "RequestPlayersForGame", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Int, Arg::Int] },
+        Method { slot: 10, linux: 10, name: "HostConfirmGameStart", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int] },
+        Method { slot: 11, linux: 11, name: "CancelRequestPlayersForGame", conv: Conv::Forward, ret: Ret::I32, args: &[] },
+        Method { slot: 12, linux: 12, name: "SubmitPlayerResult", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int, Arg::Int, Arg::Int] },
+        Method { slot: 13, linux: 13, name: "EndGame", conv: Conv::Forward, ret: Ret::I32, args: &[Arg::Int] },
+    ] },
 ];
 
 pub static SOCIAL: &[(u16, u16)] = &[
@@ -2790,6 +2878,27 @@ pub static SOCIAL: &[(u16, u16)] = &[
     (63, 40), // SteamGameServer015::SendUserDisconnect_DEPRECATED
     (63, 41), // SteamGameServer015::BUpdateUserData
     (64, 9), // SteamGameServerStats001::StoreUserStats
+    (66, 3), // SteamParties002::JoinParty
+    (66, 6), // SteamParties002::CreateBeacon
+    (66, 7), // SteamParties002::OnReservationCompleted
+    (66, 8), // SteamParties002::CancelReservation
+    (66, 9), // SteamParties002::ChangeNumOpenSlots
+    (66, 10), // SteamParties002::DestroyBeacon
+    (67, 6), // STEAMREMOTEPLAY_INTERFACE_VERSION001::BSendRemotePlayTogetherInvite
+    (68, 7), // STEAMREMOTEPLAY_INTERFACE_VERSION002::BSendRemotePlayTogetherInvite
+    (69, 7), // STEAMREMOTEPLAY_INTERFACE_VERSION003::BSendRemotePlayTogetherInvite
+    (70, 12), // STEAMREMOTEPLAY_INTERFACE_VERSION004::BSendRemotePlayTogetherInvite
+    (71, 1), // SteamMatchGameSearch001::SearchForGameWithLobby
+    (71, 2), // SteamMatchGameSearch001::SearchForGameSolo
+    (71, 3), // SteamMatchGameSearch001::AcceptGame
+    (71, 4), // SteamMatchGameSearch001::DeclineGame
+    (71, 6), // SteamMatchGameSearch001::EndGameSearch
+    (71, 8), // SteamMatchGameSearch001::SetConnectionDetails
+    (71, 9), // SteamMatchGameSearch001::RequestPlayersForGame
+    (71, 10), // SteamMatchGameSearch001::HostConfirmGameStart
+    (71, 11), // SteamMatchGameSearch001::CancelRequestPlayersForGame
+    (71, 12), // SteamMatchGameSearch001::SubmitPlayerResult
+    (71, 13), // SteamMatchGameSearch001::EndGame
 ];
 
 pub static STRUCTS: &[Layout] = &[
@@ -2882,6 +2991,10 @@ pub static STRUCTS: &[Layout] = &[
         Field { windows: 184, linux: 184, size: 128, role: Role::Plain },
         Field { windows: 312, linux: 312, size: 128, role: Role::Plain },
         Field { windows: 440, linux: 440, size: 256, role: Role::Plain },
+    ] },
+    Layout { name: "SteamPartyBeaconLocation_t", windows_size: 16, linux_size: 12, fields: &[
+        Field { windows: 0, linux: 0, size: 4, role: Role::Plain },
+        Field { windows: 8, linux: 4, size: 8, role: Role::Plain },
     ] },
 ];
 
@@ -3814,6 +3927,42 @@ pub static CALLBACKS: &[Callback] = &[
         Field { windows: 4, linux: 4, size: 4, role: Role::Plain },
     ] } },
     Callback { id: 5001, layout: Layout { name: "SteamParentalSettingsChanged_t", windows_size: 1, linux_size: 1, fields: &[
+    ] } },
+    Callback { id: 5301, layout: Layout { name: "JoinPartyCallback_t", windows_size: 280, linux_size: 276, fields: &[
+        Field { windows: 0, linux: 0, size: 4, role: Role::Plain },
+        Field { windows: 8, linux: 4, size: 8, role: Role::Plain },
+        Field { windows: 16, linux: 12, size: 8, role: Role::Plain },
+        Field { windows: 24, linux: 20, size: 256, role: Role::Plain },
+    ] } },
+    Callback { id: 5302, layout: Layout { name: "CreateBeaconCallback_t", windows_size: 16, linux_size: 12, fields: &[
+        Field { windows: 0, linux: 0, size: 4, role: Role::Plain },
+        Field { windows: 8, linux: 4, size: 8, role: Role::Plain },
+    ] } },
+    Callback { id: 5303, layout: Layout { name: "ReservationNotificationCallback_t", windows_size: 16, linux_size: 16, fields: &[
+        Field { windows: 0, linux: 0, size: 8, role: Role::Plain },
+        Field { windows: 8, linux: 8, size: 8, role: Role::Plain },
+    ] } },
+    Callback { id: 5304, layout: Layout { name: "ChangeNumOpenSlotsCallback_t", windows_size: 4, linux_size: 4, fields: &[
+        Field { windows: 0, linux: 0, size: 4, role: Role::Plain },
+    ] } },
+    Callback { id: 5305, layout: Layout { name: "AvailableBeaconLocationsUpdated_t", windows_size: 1, linux_size: 1, fields: &[
+    ] } },
+    Callback { id: 5306, layout: Layout { name: "ActiveBeaconsUpdated_t", windows_size: 1, linux_size: 1, fields: &[
+    ] } },
+    Callback { id: 5701, layout: Layout { name: "SteamRemotePlaySessionConnected_t", windows_size: 4, linux_size: 4, fields: &[
+        Field { windows: 0, linux: 0, size: 4, role: Role::Plain },
+    ] } },
+    Callback { id: 5702, layout: Layout { name: "SteamRemotePlaySessionDisconnected_t", windows_size: 4, linux_size: 4, fields: &[
+        Field { windows: 0, linux: 0, size: 4, role: Role::Plain },
+    ] } },
+    Callback { id: 5703, layout: Layout { name: "SteamRemotePlayTogetherGuestInvite_t", windows_size: 1024, linux_size: 1024, fields: &[
+        Field { windows: 0, linux: 0, size: 1024, role: Role::Plain },
+    ] } },
+    Callback { id: 5704, layout: Layout { name: "SteamRemotePlaySessionAvatarLoaded_t", windows_size: 16, linux_size: 16, fields: &[
+        Field { windows: 0, linux: 0, size: 4, role: Role::Plain },
+        Field { windows: 4, linux: 4, size: 4, role: Role::Plain },
+        Field { windows: 8, linux: 8, size: 4, role: Role::Plain },
+        Field { windows: 12, linux: 12, size: 4, role: Role::Plain },
     ] } },
     Callback { id: 6001, layout: Layout { name: "SteamTimelineGamePhaseRecordingExists_t", windows_size: 88, linux_size: 88, fields: &[
         Field { windows: 0, linux: 0, size: 64, role: Role::Plain },

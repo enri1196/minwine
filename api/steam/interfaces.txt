@@ -138,6 +138,12 @@
 #                       passes the address of a copy, System V the bytes
 #                       on the stack; the host reads them and places them
 #                       there (D915)
+#       mem:<Name>      the same for a struct a `struct` line above
+#                       describes, whose layouts differ: the client gets it
+#                       in its own (D1058). Only for one that goes by address
+#                       on Windows (not 1, 2, 4 or 8 bytes) and on the stack
+#                       on Linux (over 16 bytes, or with a member off its
+#                       natural alignment)
 #       out:<Name> in:<Name>
 #                       a pointer to a struct a `struct` line above
 #                       describes (D1045). Where the layouts differ the
@@ -155,10 +161,12 @@
 #                       copy of the array; one that cannot be given to the
 #                       client makes the method return 0 uncalled
 #       list-response ping-response players-response rules-response
+#       friends-response
 #                       a guest ISteamMatchmaking*Response object the
 #                       client calls back: the client gets a host object
 #                       whose methods queue each call; the guest's runs on
-#                       the thread that next calls RunFrame (D915, D1054)
+#                       the thread that next calls RunFrame (D915, D1054,
+#                       D1058)
 #     linux=<slot>: the Itanium slot when it differs from the MSVC one
 #       (overloads: STEAMUSERSTATS_INTERFACE_VERSION012's, D790)
 #     pump: after the method the guest thunk runs the calls the client queued
@@ -290,6 +298,11 @@ struct SteamUGCDetails_t m_nPublishedFileId:u64 m_eResult:enum m_eFileType:enum 
 struct SteamNetworkingIdentity m_eType:enum m_cbSize:i32 data:u8*128
 struct SteamNetworkingIPAddr m_ipv6:u8*16 m_port:u16
 struct SteamNetConnectionInfo_t m_identityRemote:SteamNetworkingIdentity m_nUserData:i64 m_hListenSocket:u32 m_addrRemote:SteamNetworkingIPAddr m__pad1:u16 m_idPOPRemote:u32 m_idPOPRelay:u32 m_eState:enum m_eEndReason:i32 m_szEndDebug:u8*128 m_szConnectionDescription:u8*128 reserved:u32*64
+# Where a party beacon can be (D1058): the members from the reference page of
+# ISteamParties. The ID lies at 8 on Windows and at 4 on Linux: 16 and 12
+# bytes, as both clients' code reads and writes them. GetBeaconLocationData takes
+# one by value.
+struct SteamPartyBeaconLocation_t m_eType:enum m_ulLocationID:u64
 
 # ------------------------------------------------------------ interfaces
 # The object steam_api64.dll keeps for its legacy SteamClient() accessor
@@ -1232,6 +1245,22 @@ callback 4704 SteamInventoryStartPurchaseResult_t m_result:enum m_ulOrderID:u64 
 callback 4705 SteamInventoryRequestPricesResult_t m_result:enum m_rgchCurrency:u8*4
 # 5001 to 6002: with ISteamMusic's above (D1047).
 callback 5001 SteamParentalSettingsChanged_t
+# ISteamParties' (D1058), the base 5300: members from the reference page; the ids
+# and both sizes are in the two clients' own code, which posts all of them but
+# 5303. That one is the page's alone.
+callback 5301 JoinPartyCallback_t m_eResult:enum m_ulBeaconID:u64 m_SteamIDBeaconOwner:steamid m_rgchConnectString:u8*256
+callback 5302 CreateBeaconCallback_t m_eResult:enum m_ulBeaconID:u64
+callback 5303 ReservationNotificationCallback_t m_ulBeaconID:u64 m_steamIDJoiner:steamid
+callback 5304 ChangeNumOpenSlotsCallback_t m_eResult:enum
+callback 5305 AvailableBeaconLocationsUpdated_t
+callback 5306 ActiveBeaconsUpdated_t
+# ISteamRemotePlay's (D1058), the base 5700: the same sources; both clients post
+# these four and no other. ISteamGameSearch's, 5201 to 5213, have no reference page,
+# and no code of either client posts one: they are not described.
+callback 5701 SteamRemotePlaySessionConnected_t m_unSessionID:u32
+callback 5702 SteamRemotePlaySessionDisconnected_t m_unSessionID:u32
+callback 5703 SteamRemotePlayTogetherGuestInvite_t m_szConnectURL:u8*1024
+callback 5704 SteamRemotePlaySessionAvatarLoaded_t m_unSessionID:u32 m_iImage:i32 m_iWide:i32 m_iHeight:i32
 callback 6001 SteamTimelineGamePhaseRecordingExists_t m_rgchPhaseID:u8*64 m_ulRecordingMS:u64 m_ulLongestClipMS:u64 m_unClipCount:u32 m_unScreenshotCount:u32
 callback 6002 SteamTimelineEventRecordingExists_t m_ulEventID:u64 m_bRecordingExists:bool
 
@@ -2630,8 +2659,10 @@ interface STEAMUSERSTATS_INTERFACE_VERSION013 44
 # lsteamclient's 003 vtable (read for the order only). 0 to 15 are 002's
 # methods at 002's slots, with 002's conversions and response objects
 # (D915); ServerFriends is new at 16, so CancelServerQuery moves to 17.
-# ServerFriends has no entry in Valve's public API reference and its
-# arguments were not checked: unbridged, it returns 0.
+# D1058: ServerFriends has no entry in Valve's public API reference: its
+# arguments and its response object's three methods are both clients' code's
+# (docs/m11-evidence/steam-layer/README.md, "S17"). It asks the server at an
+# address for the user's friends who play there.
 interface SteamMatchMakingServers003 18
 0  RequestInternetServerList             forward   u64 int ptr int list-response
 1  RequestLANServerList                  forward   u64 int list-response
@@ -2649,7 +2680,7 @@ interface SteamMatchMakingServers003 18
 13 PingServer                            forward   i32 int u16 ping-response
 14 PlayerDetails                         forward   i32 int u16 players-response
 15 ServerRules                           forward   i32 int u16 rules-response
-16 ServerFriends                         unbridged i32 why=needs-c9
+16 ServerFriends                         forward   i32 int u16 friends-response
 17 CancelServerQuery                     cancel-query void int
 
 # D1039: SteamInput007, which Steamworks v165's steam_api64.dll asks for
@@ -3615,3 +3646,110 @@ interface STEAMHTMLSURFACE_INTERFACE_VERSION_005 38
 35 AllowStartRequest                     forward   void int bool linux=36
 36 JSDialogResponse                      forward   void int bool linux=37
 37 FileLoadDialogResponse                forward   void int path-in-array linux=38
+
+# D1058: ISteamParties, slots from the flat tables (flat-slot-versions.txt) and
+# both clients' adapters, which agree: no linux=. Signatures from the reference
+# page; CancelReservation, which the page has not, takes the beacon and the user as
+# OnReservationCompleted does (lsteamclient's symbol and both clients). A beacon, a
+# place in a party and a call handle are 64-bit numbers. What shows a beacon to
+# others or takes a place in someone's party is social; reading is not.
+interface SteamParties002 12
+0  GetNumActiveBeacons                   forward   u32
+1  GetBeaconByIndex                      forward   u64 int
+2  GetBeaconDetails                      forward   bool int ptr out:SteamPartyBeaconLocation_t ptr int
+3  JoinParty                             forward   u64 int social
+4  GetNumAvailableBeaconLocations        forward   bool ptr
+5  GetAvailableBeaconLocations           forward   bool out:SteamPartyBeaconLocation_t*1 int
+6  CreateBeacon                          forward   u64 int in:SteamPartyBeaconLocation_t str str social
+7  OnReservationCompleted                forward   void int int social
+8  CancelReservation                     forward   void int int social
+9  ChangeNumOpenSlots                    forward   u64 int int social
+10 DestroyBeacon                         forward   bool int social
+11 GetBeaconLocationData                 forward   bool mem:SteamPartyBeaconLocation_t int ptr int
+
+# D1058: ISteamRemotePlay, the four versions both clients have: slots from the flat
+# tables (001 clair-full, 002 gowr, 003 deadlock-reread, 004 hogwarts) and both
+# clients' adapters, which agree. Signatures from the reference page. The client's
+# name of a device is a text it owns. A RemotePlayInput_t, 64 bytes, has no
+# layout difference in either client's code: ptr. An invite is social; the
+# Remote Play Together window, which 002 opens for a true and 003 and 004 by a
+# method of its own, is one the user acts in.
+interface STEAMREMOTEPLAY_INTERFACE_VERSION001 7
+0  GetSessionCount                       forward   u32
+1  GetSessionID                          forward   u32 int
+2  GetSessionSteamID                     forward   sret-u64 int
+3  GetSessionClientName                  forward   u64 int
+4  GetSessionClientFormFactor            forward   i32 int
+5  BGetSessionClientResolution           forward   bool int ptr ptr
+6  BSendRemotePlayTogetherInvite         forward   bool int social
+
+interface STEAMREMOTEPLAY_INTERFACE_VERSION002 8
+0  GetSessionCount                       forward   u32
+1  GetSessionID                          forward   u32 int
+2  GetSessionSteamID                     forward   sret-u64 int
+3  GetSessionClientName                  forward   u64 int
+4  GetSessionClientFormFactor            forward   i32 int
+5  BGetSessionClientResolution           forward   bool int ptr ptr
+6  BStartRemotePlayTogether              forward   bool bool
+7  BSendRemotePlayTogetherInvite         forward   bool int social
+
+interface STEAMREMOTEPLAY_INTERFACE_VERSION003 15
+0  GetSessionCount                       forward   u32
+1  GetSessionID                          forward   u32 int
+2  GetSessionSteamID                     forward   sret-u64 int
+3  GetSessionClientName                  forward   u64 int
+4  GetSessionClientFormFactor            forward   i32 int
+5  BGetSessionClientResolution           forward   bool int ptr ptr
+6  ShowRemotePlayTogetherUI              forward   bool
+7  BSendRemotePlayTogetherInvite         forward   bool int social
+8  BEnableRemotePlayTogetherDirectInput  forward   bool
+9  DisableRemotePlayTogetherDirectInput  forward   void
+10 GetInput                              forward   u32 ptr int
+11 SetMouseVisibility                    forward   void int bool
+12 SetMousePosition                      forward   void int f32 f32
+13 CreateMouseCursor                     forward   u32 int int int int ptr int
+14 SetMouseCursor                        forward   void int int
+
+interface STEAMREMOTEPLAY_INTERFACE_VERSION004 20
+0  GetSessionCount                       forward   u32
+1  GetSessionID                          forward   u32 int
+2  BSessionRemotePlayTogether            forward   bool int
+3  GetSessionSteamID                     forward   sret-u64 int
+4  GetSessionGuestID                     forward   u32 int
+5  GetSmallSessionAvatar                 forward   i32 int
+6  GetMediumSessionAvatar                forward   i32 int
+7  GetLargeSessionAvatar                 forward   i32 int
+8  GetSessionClientName                  forward   u64 int
+9  GetSessionClientFormFactor            forward   i32 int
+10 BGetSessionClientResolution           forward   bool int ptr ptr
+11 ShowRemotePlayTogetherUI              forward   bool
+12 BSendRemotePlayTogetherInvite         forward   bool int social
+13 BEnableRemotePlayTogetherDirectInput  forward   bool
+14 DisableRemotePlayTogetherDirectInput  forward   void
+15 GetInput                              forward   u32 ptr int
+16 SetMouseVisibility                    forward   void int bool
+17 SetMousePosition                      forward   void int f32 f32
+18 CreateMouseCursor                     forward   u32 int int int int ptr int
+19 SetMouseCursor                        forward   void int int
+
+# D1058: ISteamGameSearch: slots from the flat tables. It has no reference page
+# today, and its flat functions, jumps to the slot, show no types. It does not
+# matter: every one of the 14 methods in both clients is `return 9`, which reads
+# no argument and reaches nobody. The arguments here are counted from the names and
+# lsteamclient's symbols, pointers as they are, and the calls that would reach other
+# people are social, as their names say.
+interface SteamMatchGameSearch001 14
+0  AddGameSearchParams                   forward   i32 ptr ptr
+1  SearchForGameWithLobby                forward   i32 int int int social
+2  SearchForGameSolo                     forward   i32 int int social
+3  AcceptGame                            forward   i32 social
+4  DeclineGame                           forward   i32 social
+5  RetrieveConnectionDetails             forward   i32 int ptr int
+6  EndGameSearch                         forward   i32 social
+7  SetGameHostParams                     forward   i32 ptr ptr
+8  SetConnectionDetails                  forward   i32 ptr int social
+9  RequestPlayersForGame                 forward   i32 int int int social
+10 HostConfirmGameStart                  forward   i32 int social
+11 CancelRequestPlayersForGame           forward   i32 social
+12 SubmitPlayerResult                    forward   i32 int int int social
+13 EndGame                               forward   i32 int social

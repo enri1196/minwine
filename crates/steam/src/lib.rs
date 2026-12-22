@@ -362,15 +362,36 @@ fn by_class(m: &Method) -> bool {
     m.ret == Ret::F32
         || m.args.iter().any(|a| match a {
             Arg::F32 | Arg::F64 => true,
-            Arg::Mem(_) => hidden_pointer(m.ret),
+            Arg::Mem(_) | Arg::MemStruct(_) => hidden_pointer(m.ret),
             _ => false,
         })
+}
+
+/// The `size` bytes of a struct by value, whose copy the guest passed the
+/// address of.
+fn by_value(mem: &dyn Memory, address: u64, size: usize) -> Result<Vec<u8>, CallError> {
+    if address == 0 {
+        return Err(CallError::Fault);
+    }
+    let mut bytes = vec![0; size];
+    mem.read(address, &mut bytes).map_err(|_| CallError::Fault)?;
+    Ok(bytes)
+}
+
+/// `bytes` as stack words, the last filled up with zeros.
+fn words(bytes: &[u8]) -> impl Iterator<Item = u64> {
+    bytes.chunks(8).map(|c| {
+        let mut w = [0; 8];
+        w[..c.len()].copy_from_slice(c);
+        u64::from_le_bytes(w)
+    })
 }
 
 /// The System V arguments of `m` called with the guest's `args` (D915):
 /// narrow integers extended to 32 bits by their sign (D1040), a `bool` 0 or
 /// 1, a virtual key as its keysym (D1057), a response object replaced by `responder` (the host's object, or 0),
-/// and a struct by value read from the guest's copy. The integers that fit
+/// and a struct by value read from the guest's copy and given in the client's
+/// layout (D1058). The integers that fit
 /// go in the registers after `this`, and floats in `xmm0` to `xmm7` (D1042);
 /// struct words and what is left of either class go on the stack in argument
 /// order. File names and structs in memory are the client's already
@@ -398,12 +419,15 @@ fn linux_args(mem: &dyn Memory, m: &Method, args: &[u64], responder: u64) -> Res
             Arg::I16 => u64::from(i32::from(a as i16) as u32),
             Arg::Response(_) => responder,
             Arg::Mem(n) => {
-                let mut bytes = vec![0u8; usize::from(n).div_ceil(8) * 8];
-                if a == 0 {
-                    return Err(CallError::Fault);
-                }
-                mem.read(a, &mut bytes[..usize::from(n)]).map_err(|_| CallError::Fault)?;
-                stack.extend(bytes.as_chunks::<8>().0.iter().map(|w| u64::from_le_bytes(*w)));
+                stack.extend(words(&by_value(mem, a, n.into())?));
+                continue;
+            }
+            Arg::MemStruct(n) => {
+                let layout = steam::STRUCTS.get(usize::from(n)).ok_or(CallError::NotBridged)?;
+                let windows = by_value(mem, a, layout.windows_size.into())?;
+                let mut linux = vec![0; layout.linux_size.into()];
+                copy_fields(layout, &windows, &mut linux, |f| (f.windows, f.linux));
+                stack.extend(words(&linux));
                 continue;
             }
             Arg::F32 | Arg::F64 => {
