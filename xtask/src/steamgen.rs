@@ -189,9 +189,7 @@ fn why_class(tag: &str) -> Option<&'static str> {
     let number = |s: &str, max: u8| s.parse::<u8>().is_ok_and(|n| (1..=max).contains(&n) && n.to_string() == s);
     Some(match tag {
         "planned" | "unchecked-args" => "forward",
-        "user-refused" | "ask-per-game" | "deprecated" | "windows-answer" | "sync-guest-call" | "bridge-objects" => {
-            "kept-out"
-        }
+        "deprecated" | "windows-answer" | "sync-guest-call" | "bridge-objects" => "kept-out",
         _ => {
             if tag.strip_prefix("needs-c").is_some_and(|k| number(k, 11)) {
                 "convert"
@@ -211,7 +209,6 @@ fn conv(word: &str) -> Option<&'static str> {
     Some(match word {
         "forward" => "Forward",
         "refuse" => "Refuse",
-        "refuse-handle" => "RefuseHandle",
         "callback-check" => "CallbackCheck",
         "unbridged" => "Unbridged",
         "warning-hook" => "WarningHook",
@@ -415,7 +412,7 @@ fn parse(text: &str) -> Result<Desc> {
                         args.push(arg(w, &desc.structs).ok_or_else(|| bad("unknown argument kind"))?);
                     }
                 }
-                if why.is_some() != matches!(conv, "Unbridged" | "Refuse" | "RefuseHandle") {
+                if why.is_some() != matches!(conv, "Unbridged" | "Refuse") {
                     return Err(bad("an unbridged or refuse method takes one why=<tag>, and no other method does"));
                 }
                 // A struct return's guest pointer takes one more block slot.
@@ -430,9 +427,6 @@ fn parse(text: &str) -> Result<Desc> {
                     return Err(bad("an interface return names a str argument"));
                 }
                 let fn_ok = matches!(conv, "Refuse" | "CallbackCheck" | "Unbridged" | "WarningHook" | "ActionEvent");
-                if conv == "RefuseHandle" && ret != "U64" {
-                    return Err(bad("refuse-handle returns a u64"));
-                }
                 if args.iter().any(|a| a == "FnPtr") && !fn_ok {
                     return Err(bad("a guest function pointer is never forwarded"));
                 }
@@ -609,7 +603,7 @@ fn render_report(d: &Desc) -> String {
         for m in &i.methods {
             n[match m.conv {
                 "Unbridged" => 2,
-                "Refuse" | "RefuseHandle" => 3,
+                "Refuse" => 3,
                 _ => 1,
             }] += 1;
             if let Some(tag) = &m.why {
@@ -754,6 +748,8 @@ fn render_def(d: &Desc) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
 
     const SMALL: &str = "\
@@ -925,7 +921,7 @@ callback 11 Empty_t
              interface B 4\n\
              1 Invite forward bool int str social\n\
              2 Frame forward void social pump linux=3\n\
-             3 Reset refuse bool bool why=user-refused\n",
+             3 Track refuse bool bool why=deprecated\n",
         )
         .unwrap();
         let m = &d.interfaces[1].methods;
@@ -939,45 +935,26 @@ callback 11 Empty_t
         for bad in [
             "forward void social social",
             "forward void social=1",
-            "refuse void social why=user-refused",
+            "refuse void social why=deprecated",
             "unbridged void social why=planned",
             "cancel-query void int social",
-            "forward void why=user-refused",
+            "forward void why=deprecated",
         ] {
             assert!(parse(&format!("interface A 1\n0 X {bad}\n")).is_err(), "{bad}");
         }
     }
 
-    /// D1046: no interface described here waits for an answer of the user's,
-    /// and the refused methods are the ones the user or Valve decided.
+    /// D1051: what the bridge does not forward has a technical reason; no
+    /// method described here waits for an answer of the user's.
     #[test]
-    fn no_question_is_open() {
+    fn what_is_not_forwarded_has_a_technical_reason() {
         let d = parse(&util::read(&util::root().join(INPUT)).unwrap()).unwrap();
-        for i in &d.interfaces {
-            for m in i.methods.iter().filter(|m| m.why.is_some()) {
-                let tag = m.why.as_deref().unwrap();
-                assert_ne!(why_class(tag), Some("user"), "{} {}", i.version, m.name);
-                let named = matches!(
-                    m.name.as_str(),
-                    "SetPersonaName" | "MarkContentCorrupt" | "SetActiveBeta" | "ClearAchievement" | "ResetAllStats"
-                );
-                assert_eq!(tag == "user-refused", named, "{} {}", i.version, m.name);
-                // D1049: the workshop's writes wait for the user's yes to a game.
-                assert_eq!(tag == "ask-per-game", i.version.starts_with("STEAMUGC"), "{} {}", i.version, m.name);
-                assert!(!named || m.conv == "Refuse", "{} {}", i.version, m.name);
-            }
-        }
-    }
-
-    /// D1049: a refused method that returns a handle is a call of the host, which
-    /// answers the invalid one.
-    #[test]
-    fn a_refused_handle() {
-        let d = parse("interface A 1\n0 Start refuse-handle u64 int int why=ask-per-game\n").unwrap();
-        let conv = "name: \"Start\", conv: Conv::RefuseHandle, ret: Ret::U64, args: &[Arg::Int, Arg::Int] }";
-        assert!(render_table(&d).contains(conv));
-        assert!(render_thunks(&d).contains("    forward(0, 0, this, &[a0, a1])\n"));
-        assert_eq!(why_class("ask-per-game"), Some("kept-out"));
+        let methods = || d.interfaces.iter().flat_map(|i| &i.methods);
+        let tags: BTreeSet<&str> = methods().filter_map(|m| m.why.as_deref()).collect();
+        assert!(tags.into_iter().eq(["bridge-objects", "deprecated", "needs-c9", "windows-answer"]));
+        let refused: BTreeSet<&str> =
+            methods().filter(|m| m.conv == "Refuse").filter_map(|m| m.why.as_deref()).collect();
+        assert!(refused.into_iter().eq(["bridge-objects", "deprecated"]));
     }
 
     /// D1040: the narrow argument and return kinds.
@@ -1320,10 +1297,6 @@ callback 11 Empty_t
             "0 X unbridged void why=q2a",
             "0 X unbridged void why=needs-c",
             "0 X unbridged void why=needs-c12",
-            "0 X refuse-handle u64 int",
-            "0 X refuse-handle u32 int why=ask-per-game",
-            "0 X refuse-handle u64 int social why=ask-per-game",
-            "0 X forward u64 int why=ask-per-game",
         ] {
             assert!(parse(&format!("interface A 5\n{bad}\n")).is_err(), "{bad}");
         }
@@ -1339,7 +1312,7 @@ callback 11 Empty_t
              1 B unbridged void why=planned\n\
              2 C unbridged void why=needs-c3\n\
              4 D refuse void why=deprecated\n\
-             5 F refuse-handle u64 why=ask-per-game\n\
+             5 F refuse u64 why=bridge-objects\n\
              interface Two 3\n\
              2 E unbridged void why=q2\n",
         )
@@ -1354,7 +1327,7 @@ callback 11 Empty_t
         assert_eq!(row("One"), [6, 1, 2, 2, 1, 1, 1, 0, 2]);
         assert_eq!(row("Two"), [3, 0, 1, 0, 2, 0, 0, 1, 0]);
         assert_eq!(row("total"), [9, 1, 3, 2, 3, 1, 1, 1, 2]);
-        assert_eq!((row("why=needs-c3"), row("why=ask-per-game")), (vec![1], vec![1]));
+        assert_eq!((row("why=needs-c3"), row("why=bridge-objects")), (vec![1], vec![1]));
         assert!(report.contains("1 unbridged); callback layouts: 0; struct layouts: 0"));
     }
 

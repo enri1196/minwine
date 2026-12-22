@@ -1222,6 +1222,28 @@ not seen, so the 16 bytes are from the libraries' code and the reference.
 **No game asks here.** No minwine log under `target/` shows a game that calls the
 interface; Proton's traces show Hogwarts Legacy asking for V003 by name.
 
+### The calls that were refused (slice S12b, D1051)
+
+Read on 2026-12-22 in the Linux `steamclient.so` (`e02b6ee230fa34ac`) and in
+Proton 11.0's `lsteamclient.so`, for behaviour only. None of these calls was made.
+
+**Widths.** What `lsteamclient` loads for each of the 157 methods agrees with the
+description. An update handle and an item id have 64 bits; an app id, an index and an
+enum 32; a `bool` one byte. `SetItemTags` has a third argument, one byte, in 020 and
+021. It converts four strings as file names: those of `SetItemContent`,
+`SetItemPreview`, `AddItemPreviewFile` and `UpdateItemPreviewFile`. It frees each
+after the call.
+
+**When Steam reads the four names.** In the game's process (`IClientUGCMap`, methods 54,
+55, 60 and 62) the client copies the name into its message to Steam. A NULL is sent as
+an empty name. In Steam's own code (`CClientUGC`, the same methods) the name is stored
+with the update and the answer is whether the update exists. No file is opened there.
+That the files are opened by the job behind `SubmitItemUpdate` is inferred.
+
+**347.** `CAPIJobSetPersonaName` answers `SetPersonaName` with id 0x15b and 8 bytes: a
+`bool` at 0, a `bool` at 1 and an `EResult` at 4. The result is 16 after a timeout.
+With a result of 1 (OK) both `bool`s are set. For some failures only the second is.
+
 ### Arguments that a later slice needs
 
 Observed in the flat wrappers or in lsteamclient's argument handling; the

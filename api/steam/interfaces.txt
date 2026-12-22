@@ -24,9 +24,6 @@
 #     conversion:
 #       forward         call the Linux object's method with the arguments
 #       refuse          logged once, not forwarded, returns 0
-#       refuse-handle   the same for a method that returns a handle (u64):
-#                       it returns all ones, the API's invalid handle, not 0
-#                       (D1049)
 #       callback-check  the argument is a guest function the client would
 #                       call; the host passes its own, which answers "the
 #                       callback is registered" (D787 §6)
@@ -119,12 +116,13 @@
 #       events. For a forwarded void method without paths, where Windows'
 #       client calls the game.
 #     social: the call reaches other people (an invite, a message, a chat
-#       room, rich presence, a lobby, a leaderboard, a packet): its first use
-#       is logged, once per method and without its arguments (D1037, D1046).
+#       room, rich presence, a lobby, a leaderboard, a packet, a workshop item,
+#       a vote, the user's name): its first use is logged, once per method and
+#       without its arguments (D1037, D1046, D1051).
 #       For a forwarded method. A read is not social, nor is a window the
 #       user acts in.
-#     why=<tag>: what the slot waits for (D1038). Every unbridged, refuse
-#       and refuse-handle line has one, no other line has; the generated files leave it out.
+#     why=<tag>: what the slot waits for (D1038). Every unbridged and refuse
+#       line has one, no other line has; the generated files leave it out.
 #       `cargo xtask steam-gen --report` counts them by class. <k> numbers
 #       are docs/steam-bridge-plan.md's (§5 and §10).
 #       class forward:
@@ -139,12 +137,8 @@
 #                         user's choice, answered on 2026-12-22, applied by
 #                         the slice that converts the line. No interface here
 #                         waits on one since D1046
-#       class kept-out:
-#         user-refused    the user decided that the bridge does not forward
-#                         it (2026-12-22, D1046)
-#         ask-per-game    the user decides it for each game that needs it,
-#                         and until then the bridge does not forward it
-#                         (2026-12-22, D1049)
+#       class kept-out: a technical reason, never what the call does: the
+#         bridge forwards what a game asks for (the user, 2026-12-22, D1051)
 #         deprecated      Valve deprecated it, and the bridge leaves it out
 #         windows-answer  the zero it returns is the Windows client's answer
 #         sync-guest-call the client would call guest code on its own thread
@@ -635,9 +629,9 @@ interface STEAMAPPTICKET_INTERFACE_VERSION001 1
 # flat exports (target/steam-layer/gowr, the "flat slots" table); the game
 # asks for it right after SteamAPI_Init. No overloads, and lsteamclient's
 # STEAMAPPS_INTERFACE_VERSION008 lists the same order (read for behaviour
-# only). D1046, for every version: DLC and proof-of-purchase keys are
-# forwarded; MarkContentCorrupt and SetActiveBeta, which make Steam change
-# the installed files, are refused. GetAppInstallDir's count includes the
+# only). For every version: DLC and proof-of-purchase keys are forwarded
+# (D1046), and so are MarkContentCorrupt and SetActiveBeta, which make Steam
+# change the installed files (D1051). GetAppInstallDir's count includes the
 # NUL, and is the whole path's whatever the buffer holds (observed, D1043).
 interface STEAMAPPS_INTERFACE_VERSION008 33
 0  BIsSubscribed                         forward   bool
@@ -656,7 +650,7 @@ interface STEAMAPPS_INTERFACE_VERSION008 33
 13 UninstallDLC                          forward   void int
 14 RequestAppProofOfPurchaseKey          forward   void int
 15 GetCurrentBetaName                    forward   bool ptr int
-16 MarkContentCorrupt                    refuse    bool bool why=user-refused
+16 MarkContentCorrupt                    forward   bool bool
 17 GetInstalledDepots                    forward   u32 int ptr int
 18 GetAppInstallDir                      forward   u32 int path-out:2 int
 19 BIsAppInstalled                       forward   bool int
@@ -672,7 +666,7 @@ interface STEAMAPPS_INTERFACE_VERSION008 33
 29 SetDlcContext                         forward   bool int
 30 GetNumBetas                           forward   i32 ptr ptr
 31 GetBetaInfo                           forward   bool int ptr ptr ptr int ptr int
-32 SetActiveBeta                         refuse    bool str why=user-refused
+32 SetActiveBeta                         forward   bool str
 
 # a target program's steam_api64.dll (D790): slots 0 to 44 from its
 # flat exports. Five methods are overloaded; MSVC puts the float/double
@@ -681,9 +675,9 @@ interface STEAMAPPS_INTERFACE_VERSION008 33
 # one first (its parameter structs: int32_t * then float *), hence the
 # linux= slots. The user allows achievements to be sent (D790), so
 # SetAchievement, IndicateAchievementProgress and StoreStats are
-# forwarded, and the float setters since D1042. D1046, for every version:
-# leaderboards are created and written; ClearAchievement and ResetAllStats
-# are refused. GetDownloadedLeaderboardEntry's entry is
+# forwarded, and the float setters since D1042. For every version:
+# leaderboards are created and written (D1046), ClearAchievement and
+# ResetAllStats are forwarded (D1051). GetDownloadedLeaderboardEntry's entry is
 # converted in every version (D1045); its details are int32s, the same on both
 # sides, so that pointer goes as it is.
 interface STEAMUSERSTATS_INTERFACE_VERSION012 45
@@ -695,7 +689,7 @@ interface STEAMUSERSTATS_INTERFACE_VERSION012 45
 5  UpdateAvgRateStat                     forward   bool str f32 f64
 6  GetAchievement                        forward   bool str ptr
 7  SetAchievement                        forward   bool str
-8  ClearAchievement                      refuse    bool str why=user-refused
+8  ClearAchievement                      forward   bool str
 9  GetAchievementAndUnlockTime           forward   bool str ptr ptr
 10 StoreStats                            forward   bool
 11 GetAchievementIcon                    forward   i32 str
@@ -708,7 +702,7 @@ interface STEAMUSERSTATS_INTERFACE_VERSION012 45
 18 GetUserStatInt32                      forward   bool int str ptr linux=17
 19 GetUserAchievement                    forward   bool int str ptr
 20 GetUserAchievementAndUnlockTime       forward   bool int str ptr ptr
-21 ResetAllStats                         refuse    bool bool why=user-refused
+21 ResetAllStats                         forward   bool bool
 22 FindOrCreateLeaderboard               forward   u64 str int int social
 23 FindLeaderboard                       forward   u64 str
 24 GetLeaderboardName                    forward   u64 int
@@ -900,7 +894,7 @@ interface SteamInput005 47
 # (24 and 16 bytes) and 1023 (40 and 36), the sizes computed here, and for
 # none of the others: their layout is the same on both sides, as here.
 # Left out, as no reference page has their members: 166
-# MarketEligibilityResponse_t (20 bytes, observed), 347 to 349 and 739. The
+# MarketEligibilityResponse_t (20 bytes, observed), 348, 349 and 739. The
 # reference may lag behind the client: a struct that comes with another
 # size is passed as it is, logged once.
 callback 101 SteamServersConnected_t
@@ -942,6 +936,10 @@ callback 343 GameConnectedFriendChatMsg_t m_steamIDUser:steamid m_iMessageID:i32
 callback 344 FriendsGetFollowerCount_t m_eResult:enum m_steamID:steamid m_nCount:i32
 callback 345 FriendsIsFollowing_t m_eResult:enum m_steamID:steamid m_bIsFollowing:bool
 callback 346 FriendsEnumerateFollowingList_t m_eResult:enum m_rgSteamID:steamid*50 m_nResultsReturned:i32 m_nTotalResultCount:i32
+# SetPersonaName's result (D1051) is not on the page either. The Linux
+# steamclient.so's own code answers the call with 347 and 8 bytes: two bools
+# and an EResult at 4. The names are minwine's.
+callback 347 SetPersonaNameResult_t undocumented:bool*2 m_eResult:enum
 callback 350 EquippedProfileItemsChanged_t m_steamID:steamid
 # The reference's table gives m_bHasAnimatedAvatar the type CSteamID: it
 # lost a member's name. Observed (m11_steam_bridge.c): 20 bytes, with the
@@ -1128,16 +1126,17 @@ callback 6002 SteamTimelineEventRecordingExists_t m_ulEventID:u64 m_bRecordingEx
 # No overloads, so the Linux slots are the same. A CSteamID argument is
 # an 8-byte class passed in a register on both sides (int); one returned
 # is sret-u64. FriendGameInfo_t (GetFriendGamePlayed) has no padding, so
-# its 8-byte and 4-byte packings agree. Everything is forwarded but
-# SetPersonaName, which changes the account and is refused (D1046); its 0 is
-# k_uAPICallInvalid. The overlay calls reach the client, which has nothing
+# its 8-byte and 4-byte packings agree. Everything is forwarded.
+# SetPersonaName, which 015 and 017 have and 018 has not, is not on the page:
+# one string and a call handle, as lsteamclient has it (D1051); its result is
+# 347. The overlay calls reach the client, which has nothing
 # to draw into while the Steam overlay layer is not loaded into minwine's
 # Vulkan (D804). A FriendsGroupID_t is an int16 (the public API reference's
 # typedefs; D1040). GetClanChatMessage and GetFriendMessage write their text,
 # entry type (an enum) and CSteamID in place, the same on both sides.
 interface SteamFriends017 80
 0  GetPersonaName                        forward   u64
-1  SetPersonaName                        refuse    u64 str why=user-refused
+1  SetPersonaName                        forward   u64 str social
 2  GetPersonaState                       forward   i32
 3  GetFriendCount                        forward   i32 int
 4  GetFriendByIndex                      forward   sret-u64 int int
@@ -1588,7 +1587,7 @@ interface SteamUtils009 34
 # alone).
 interface SteamFriends015 72
 0  GetPersonaName                        forward   u64
-1  SetPersonaName                        refuse    u64 str why=user-refused
+1  SetPersonaName                        forward   u64 str social
 2  GetPersonaState                       forward   i32
 3  GetFriendCount                        forward   i32 int
 4  GetFriendByIndex                      forward   sret-u64 int int
@@ -1676,7 +1675,7 @@ interface STEAMUSERSTATS_INTERFACE_VERSION011 43
 5  UpdateAvgRateStat                     forward   bool str f32 f64
 6  GetAchievement                        forward   bool str ptr
 7  SetAchievement                        forward   bool str
-8  ClearAchievement                      refuse    bool str why=user-refused
+8  ClearAchievement                      forward   bool str
 9  GetAchievementAndUnlockTime           forward   bool str ptr ptr
 10 StoreStats                            forward   bool
 11 GetAchievementIcon                    forward   i32 str
@@ -1689,7 +1688,7 @@ interface STEAMUSERSTATS_INTERFACE_VERSION011 43
 18 GetUserStatInt32                      forward   bool int str ptr linux=17
 19 GetUserAchievement                    forward   bool int str ptr
 20 GetUserAchievementAndUnlockTime       forward   bool int str ptr ptr
-21 ResetAllStats                         refuse    bool bool why=user-refused
+21 ResetAllStats                         forward   bool bool
 22 FindOrCreateLeaderboard               forward   u64 str int int social
 23 FindLeaderboard                       forward   u64 str
 24 GetLeaderboardName                    forward   u64 int
@@ -1919,14 +1918,16 @@ interface STEAMHTTP_INTERFACE_VERSION002 25
 #   round (sts2-linux shows it for 020, both clients' vtables for all four).
 # - A SteamParamStringArray_t (SetItemTags, AddRequiredTagGroup) is a pointer and
 #   an int32, the same on both sides: ptr.
-# - What the user did not leave to the game is refused, why=ask-per-game (Q13):
-#   creating, changing and deleting items, votes, favourites, dependencies. The
-#   file names of SetItemContent, SetItemPreview, AddItemPreviewFile and
-#   UpdateItemPreviewFile are str there, for the client never gets them; a line
-#   that forwards one needs path-in.
-# - StartItemUpdate gives the page's k_UGCUpdateHandleInvalid, all ones.
-# - Nothing is social: a subscription, a download or the time an item is played
-#   sends nothing to anyone.
+# - Everything is forwarded, the writes too (the user, 2026-12-22, D1051).
+# - SetItemContent (a folder), SetItemPreview, AddItemPreviewFile and
+#   UpdateItemPreviewFile take file names: path-in. The Linux client copies
+#   the name during the call; Steam opens the file after SubmitItemUpdate, so
+#   the host path is a real one that lasts (D1051).
+# - Social is what others can see on the workshop: an item created, submitted or
+#   deleted, a vote, a favourite (the page counts them), a dependency. What
+#   prepares an update (StartItemUpdate and the methods with its handle) stays
+#   with Steam until SubmitItemUpdate. A subscription, a download or the time an
+#   item is played sends nothing to anyone.
 interface STEAMUGC_INTERFACE_VERSION010 74
 0  CreateQueryUserUGCRequest             forward   u64 int int int int int int int
 1  CreateQueryAllUGCRequest              forward   u64 int int int int int
@@ -1960,29 +1961,29 @@ interface STEAMUGC_INTERFACE_VERSION010 74
 29 SetRankedByTrendDays                  forward   bool int int
 30 AddRequiredKeyValueTag                forward   bool int str str
 31 RequestUGCDetails                     forward   u64 int int
-32 CreateItem                            refuse    u64 int int why=ask-per-game
-33 StartItemUpdate                       refuse-handle u64 int int why=ask-per-game
-34 SetItemTitle                          refuse    bool int str why=ask-per-game
-35 SetItemDescription                    refuse    bool int str why=ask-per-game
-36 SetItemUpdateLanguage                 refuse    bool int str why=ask-per-game
-37 SetItemMetadata                       refuse    bool int str why=ask-per-game
-38 SetItemVisibility                     refuse    bool int int why=ask-per-game
-39 SetItemTags                           refuse    bool int ptr why=ask-per-game
-40 SetItemContent                        refuse    bool int str why=ask-per-game
-41 SetItemPreview                        refuse    bool int str why=ask-per-game
-42 RemoveItemKeyValueTags                refuse    bool int str why=ask-per-game
-43 AddItemKeyValueTag                    refuse    bool int str str why=ask-per-game
-44 AddItemPreviewFile                    refuse    bool int str int why=ask-per-game
-45 AddItemPreviewVideo                   refuse    bool int str why=ask-per-game
-46 UpdateItemPreviewFile                 refuse    bool int int str why=ask-per-game
-47 UpdateItemPreviewVideo                refuse    bool int int str why=ask-per-game
-48 RemoveItemPreview                     refuse    bool int int why=ask-per-game
-49 SubmitItemUpdate                      refuse    u64 int str why=ask-per-game
+32 CreateItem                            forward   u64 int int social
+33 StartItemUpdate                       forward   u64 int int
+34 SetItemTitle                          forward   bool int str
+35 SetItemDescription                    forward   bool int str
+36 SetItemUpdateLanguage                 forward   bool int str
+37 SetItemMetadata                       forward   bool int str
+38 SetItemVisibility                     forward   bool int int
+39 SetItemTags                           forward   bool int ptr
+40 SetItemContent                        forward   bool int path-in
+41 SetItemPreview                        forward   bool int path-in
+42 RemoveItemKeyValueTags                forward   bool int str
+43 AddItemKeyValueTag                    forward   bool int str str
+44 AddItemPreviewFile                    forward   bool int path-in int
+45 AddItemPreviewVideo                   forward   bool int str
+46 UpdateItemPreviewFile                 forward   bool int int path-in
+47 UpdateItemPreviewVideo                forward   bool int int str
+48 RemoveItemPreview                     forward   bool int int
+49 SubmitItemUpdate                      forward   u64 int str social
 50 GetItemUpdateProgress                 forward   i32 int ptr ptr
-51 SetUserItemVote                       refuse    u64 int bool why=ask-per-game
+51 SetUserItemVote                       forward   u64 int bool social
 52 GetUserItemVote                       forward   u64 int
-53 AddItemToFavorites                    refuse    u64 int int why=ask-per-game
-54 RemoveItemFromFavorites               refuse    u64 int int why=ask-per-game
+53 AddItemToFavorites                    forward   u64 int int social
+54 RemoveItemFromFavorites               forward   u64 int int social
 55 SubscribeItem                         forward   u64 int
 56 UnsubscribeItem                       forward   u64 int
 57 GetNumSubscribedItems                 forward   u32
@@ -1996,12 +1997,12 @@ interface STEAMUGC_INTERFACE_VERSION010 74
 65 StartPlaytimeTracking                 forward   u64 ptr int
 66 StopPlaytimeTracking                  forward   u64 ptr int
 67 StopPlaytimeTrackingForAllItems       forward   u64
-68 AddDependency                         refuse    u64 int int why=ask-per-game
-69 RemoveDependency                      refuse    u64 int int why=ask-per-game
-70 AddAppDependency                      refuse    u64 int int why=ask-per-game
-71 RemoveAppDependency                   refuse    u64 int int why=ask-per-game
+68 AddDependency                         forward   u64 int int social
+69 RemoveDependency                      forward   u64 int int social
+70 AddAppDependency                      forward   u64 int int social
+71 RemoveAppDependency                   forward   u64 int int social
 72 GetAppDependencies                    forward   u64 int
-73 DeleteItem                            refuse    u64 int why=ask-per-game
+73 DeleteItem                            forward   u64 int social
 # Both clients, Windows' and Linux', answer it with constants (observed in
 # their code): no apps, build 0, -1 for a name or a folder, with a NUL in the
 # folder's buffer. It is forwarded all the same: the answer is the client's.
@@ -2248,7 +2249,7 @@ interface STEAMAPPS_INTERFACE_VERSION006 22
 13 UninstallDLC                          forward   void int
 14 RequestAppProofOfPurchaseKey          forward   void int
 15 GetCurrentBetaName                    forward   bool ptr int
-16 MarkContentCorrupt                    refuse    bool bool why=user-refused
+16 MarkContentCorrupt                    forward   bool bool
 17 GetInstalledDepots                    forward   u32 int ptr int
 18 GetAppInstallDir                      forward   u32 int path-out:2 int
 19 BIsAppInstalled                       forward   bool int
@@ -2285,7 +2286,7 @@ interface STEAMAPPS_INTERFACE_VERSION009 35
 13 UninstallDLC                          forward   void int
 14 RequestAppProofOfPurchaseKey          forward   void int
 15 GetCurrentBetaName                    forward   bool ptr int
-16 MarkContentCorrupt                    refuse    bool bool why=user-refused
+16 MarkContentCorrupt                    forward   bool bool
 17 GetInstalledDepots                    forward   u32 int ptr int
 18 GetAppInstallDir                      forward   u32 int path-out:2 int
 19 BIsAppInstalled                       forward   bool int
@@ -2301,7 +2302,7 @@ interface STEAMAPPS_INTERFACE_VERSION009 35
 29 SetDlcContext                         forward   bool int
 30 GetNumBetas                           forward   i32 ptr ptr
 31 GetBetaInfo                           forward   bool int ptr ptr ptr int ptr int ptr
-32 SetActiveBeta                         refuse    bool str why=user-refused
+32 SetActiveBeta                         forward   bool str
 33 SetGamePerformanceSetting             forward   void int
 34 SetGameRenderResolution               forward   void int int
 
@@ -2412,7 +2413,7 @@ interface STEAMUSERSTATS_INTERFACE_VERSION013 44
 4  UpdateAvgRateStat                     forward   bool str f32 f64
 5  GetAchievement                        forward   bool str ptr
 6  SetAchievement                        forward   bool str
-7  ClearAchievement                      refuse    bool str why=user-refused
+7  ClearAchievement                      forward   bool str
 8  GetAchievementAndUnlockTime           forward   bool str ptr ptr
 9  StoreStats                            forward   bool
 10 GetAchievementIcon                    forward   i32 str
@@ -2425,7 +2426,7 @@ interface STEAMUSERSTATS_INTERFACE_VERSION013 44
 17 GetUserStatInt32                      forward   bool int str ptr linux=16
 18 GetUserAchievement                    forward   bool int str ptr
 19 GetUserAchievementAndUnlockTime       forward   bool int str ptr ptr
-20 ResetAllStats                         refuse    bool bool why=user-refused
+20 ResetAllStats                         forward   bool bool
 21 FindOrCreateLeaderboard               forward   u64 str int int social
 22 FindLeaderboard                       forward   u64 str
 23 GetLeaderboardName                    forward   u64 int
@@ -2646,31 +2647,31 @@ interface STEAMUGC_INTERFACE_VERSION015 84
 35 SetRankedByTrendDays                  forward   bool int int
 36 AddRequiredKeyValueTag                forward   bool int str str
 37 RequestUGCDetails                     forward   u64 int int
-38 CreateItem                            refuse    u64 int int why=ask-per-game
-39 StartItemUpdate                       refuse-handle u64 int int why=ask-per-game
-40 SetItemTitle                          refuse    bool int str why=ask-per-game
-41 SetItemDescription                    refuse    bool int str why=ask-per-game
-42 SetItemUpdateLanguage                 refuse    bool int str why=ask-per-game
-43 SetItemMetadata                       refuse    bool int str why=ask-per-game
-44 SetItemVisibility                     refuse    bool int int why=ask-per-game
-45 SetItemTags                           refuse    bool int ptr why=ask-per-game
-46 SetItemContent                        refuse    bool int str why=ask-per-game
-47 SetItemPreview                        refuse    bool int str why=ask-per-game
-48 SetAllowLegacyUpload                  refuse    bool int bool why=ask-per-game
-49 RemoveAllItemKeyValueTags             refuse    bool int why=ask-per-game
-50 RemoveItemKeyValueTags                refuse    bool int str why=ask-per-game
-51 AddItemKeyValueTag                    refuse    bool int str str why=ask-per-game
-52 AddItemPreviewFile                    refuse    bool int str int why=ask-per-game
-53 AddItemPreviewVideo                   refuse    bool int str why=ask-per-game
-54 UpdateItemPreviewFile                 refuse    bool int int str why=ask-per-game
-55 UpdateItemPreviewVideo                refuse    bool int int str why=ask-per-game
-56 RemoveItemPreview                     refuse    bool int int why=ask-per-game
-57 SubmitItemUpdate                      refuse    u64 int str why=ask-per-game
+38 CreateItem                            forward   u64 int int social
+39 StartItemUpdate                       forward   u64 int int
+40 SetItemTitle                          forward   bool int str
+41 SetItemDescription                    forward   bool int str
+42 SetItemUpdateLanguage                 forward   bool int str
+43 SetItemMetadata                       forward   bool int str
+44 SetItemVisibility                     forward   bool int int
+45 SetItemTags                           forward   bool int ptr
+46 SetItemContent                        forward   bool int path-in
+47 SetItemPreview                        forward   bool int path-in
+48 SetAllowLegacyUpload                  forward   bool int bool
+49 RemoveAllItemKeyValueTags             forward   bool int
+50 RemoveItemKeyValueTags                forward   bool int str
+51 AddItemKeyValueTag                    forward   bool int str str
+52 AddItemPreviewFile                    forward   bool int path-in int
+53 AddItemPreviewVideo                   forward   bool int str
+54 UpdateItemPreviewFile                 forward   bool int int path-in
+55 UpdateItemPreviewVideo                forward   bool int int str
+56 RemoveItemPreview                     forward   bool int int
+57 SubmitItemUpdate                      forward   u64 int str social
 58 GetItemUpdateProgress                 forward   i32 int ptr ptr
-59 SetUserItemVote                       refuse    u64 int bool why=ask-per-game
+59 SetUserItemVote                       forward   u64 int bool social
 60 GetUserItemVote                       forward   u64 int
-61 AddItemToFavorites                    refuse    u64 int int why=ask-per-game
-62 RemoveItemFromFavorites               refuse    u64 int int why=ask-per-game
+61 AddItemToFavorites                    forward   u64 int int social
+62 RemoveItemFromFavorites               forward   u64 int int social
 63 SubscribeItem                         forward   u64 int
 64 UnsubscribeItem                       forward   u64 int
 65 GetNumSubscribedItems                 forward   u32
@@ -2684,12 +2685,12 @@ interface STEAMUGC_INTERFACE_VERSION015 84
 73 StartPlaytimeTracking                 forward   u64 ptr int
 74 StopPlaytimeTracking                  forward   u64 ptr int
 75 StopPlaytimeTrackingForAllItems       forward   u64
-76 AddDependency                         refuse    u64 int int why=ask-per-game
-77 RemoveDependency                      refuse    u64 int int why=ask-per-game
-78 AddAppDependency                      refuse    u64 int int why=ask-per-game
-79 RemoveAppDependency                   refuse    u64 int int why=ask-per-game
+76 AddDependency                         forward   u64 int int social
+77 RemoveDependency                      forward   u64 int int social
+78 AddAppDependency                      forward   u64 int int social
+79 RemoveAppDependency                   forward   u64 int int social
 80 GetAppDependencies                    forward   u64 int
-81 DeleteItem                            refuse    u64 int why=ask-per-game
+81 DeleteItem                            forward   u64 int social
 82 ShowWorkshopEULA                      forward   bool
 83 GetWorkshopEULAStatus                 forward   u64
 
@@ -2736,31 +2737,31 @@ interface STEAMUGC_INTERFACE_VERSION016 86
 37 SetTimeUpdatedDateRange               forward   bool int int int
 38 AddRequiredKeyValueTag                forward   bool int str str
 39 RequestUGCDetails                     forward   u64 int int
-40 CreateItem                            refuse    u64 int int why=ask-per-game
-41 StartItemUpdate                       refuse-handle u64 int int why=ask-per-game
-42 SetItemTitle                          refuse    bool int str why=ask-per-game
-43 SetItemDescription                    refuse    bool int str why=ask-per-game
-44 SetItemUpdateLanguage                 refuse    bool int str why=ask-per-game
-45 SetItemMetadata                       refuse    bool int str why=ask-per-game
-46 SetItemVisibility                     refuse    bool int int why=ask-per-game
-47 SetItemTags                           refuse    bool int ptr why=ask-per-game
-48 SetItemContent                        refuse    bool int str why=ask-per-game
-49 SetItemPreview                        refuse    bool int str why=ask-per-game
-50 SetAllowLegacyUpload                  refuse    bool int bool why=ask-per-game
-51 RemoveAllItemKeyValueTags             refuse    bool int why=ask-per-game
-52 RemoveItemKeyValueTags                refuse    bool int str why=ask-per-game
-53 AddItemKeyValueTag                    refuse    bool int str str why=ask-per-game
-54 AddItemPreviewFile                    refuse    bool int str int why=ask-per-game
-55 AddItemPreviewVideo                   refuse    bool int str why=ask-per-game
-56 UpdateItemPreviewFile                 refuse    bool int int str why=ask-per-game
-57 UpdateItemPreviewVideo                refuse    bool int int str why=ask-per-game
-58 RemoveItemPreview                     refuse    bool int int why=ask-per-game
-59 SubmitItemUpdate                      refuse    u64 int str why=ask-per-game
+40 CreateItem                            forward   u64 int int social
+41 StartItemUpdate                       forward   u64 int int
+42 SetItemTitle                          forward   bool int str
+43 SetItemDescription                    forward   bool int str
+44 SetItemUpdateLanguage                 forward   bool int str
+45 SetItemMetadata                       forward   bool int str
+46 SetItemVisibility                     forward   bool int int
+47 SetItemTags                           forward   bool int ptr
+48 SetItemContent                        forward   bool int path-in
+49 SetItemPreview                        forward   bool int path-in
+50 SetAllowLegacyUpload                  forward   bool int bool
+51 RemoveAllItemKeyValueTags             forward   bool int
+52 RemoveItemKeyValueTags                forward   bool int str
+53 AddItemKeyValueTag                    forward   bool int str str
+54 AddItemPreviewFile                    forward   bool int path-in int
+55 AddItemPreviewVideo                   forward   bool int str
+56 UpdateItemPreviewFile                 forward   bool int int path-in
+57 UpdateItemPreviewVideo                forward   bool int int str
+58 RemoveItemPreview                     forward   bool int int
+59 SubmitItemUpdate                      forward   u64 int str social
 60 GetItemUpdateProgress                 forward   i32 int ptr ptr
-61 SetUserItemVote                       refuse    u64 int bool why=ask-per-game
+61 SetUserItemVote                       forward   u64 int bool social
 62 GetUserItemVote                       forward   u64 int
-63 AddItemToFavorites                    refuse    u64 int int why=ask-per-game
-64 RemoveItemFromFavorites               refuse    u64 int int why=ask-per-game
+63 AddItemToFavorites                    forward   u64 int int social
+64 RemoveItemFromFavorites               forward   u64 int int social
 65 SubscribeItem                         forward   u64 int
 66 UnsubscribeItem                       forward   u64 int
 67 GetNumSubscribedItems                 forward   u32
@@ -2774,12 +2775,12 @@ interface STEAMUGC_INTERFACE_VERSION016 86
 75 StartPlaytimeTracking                 forward   u64 ptr int
 76 StopPlaytimeTracking                  forward   u64 ptr int
 77 StopPlaytimeTrackingForAllItems       forward   u64
-78 AddDependency                         refuse    u64 int int why=ask-per-game
-79 RemoveDependency                      refuse    u64 int int why=ask-per-game
-80 AddAppDependency                      refuse    u64 int int why=ask-per-game
-81 RemoveAppDependency                   refuse    u64 int int why=ask-per-game
+78 AddDependency                         forward   u64 int int social
+79 RemoveDependency                      forward   u64 int int social
+80 AddAppDependency                      forward   u64 int int social
+81 RemoveAppDependency                   forward   u64 int int social
 82 GetAppDependencies                    forward   u64 int
-83 DeleteItem                            refuse    u64 int why=ask-per-game
+83 DeleteItem                            forward   u64 int social
 84 ShowWorkshopEULA                      forward   bool
 85 GetWorkshopEULAStatus                 forward   u64
 
@@ -2831,34 +2832,34 @@ interface STEAMUGC_INTERFACE_VERSION020 94
 41 SetTimeUpdatedDateRange               forward   bool int int int
 42 AddRequiredKeyValueTag                forward   bool int str str
 43 RequestUGCDetails                     forward   u64 int int
-44 CreateItem                            refuse    u64 int int why=ask-per-game
-45 StartItemUpdate                       refuse-handle u64 int int why=ask-per-game
-46 SetItemTitle                          refuse    bool int str why=ask-per-game
-47 SetItemDescription                    refuse    bool int str why=ask-per-game
-48 SetItemUpdateLanguage                 refuse    bool int str why=ask-per-game
-49 SetItemMetadata                       refuse    bool int str why=ask-per-game
-50 SetItemVisibility                     refuse    bool int int why=ask-per-game
-51 SetItemTags                           refuse    bool int ptr bool why=ask-per-game
-52 SetItemContent                        refuse    bool int str why=ask-per-game
-53 SetItemPreview                        refuse    bool int str why=ask-per-game
-54 SetAllowLegacyUpload                  refuse    bool int bool why=ask-per-game
-55 RemoveAllItemKeyValueTags             refuse    bool int why=ask-per-game
-56 RemoveItemKeyValueTags                refuse    bool int str why=ask-per-game
-57 AddItemKeyValueTag                    refuse    bool int str str why=ask-per-game
-58 AddItemPreviewFile                    refuse    bool int str int why=ask-per-game
-59 AddItemPreviewVideo                   refuse    bool int str why=ask-per-game
-60 UpdateItemPreviewFile                 refuse    bool int int str why=ask-per-game
-61 UpdateItemPreviewVideo                refuse    bool int int str why=ask-per-game
-62 RemoveItemPreview                     refuse    bool int int why=ask-per-game
-63 AddContentDescriptor                  refuse    bool int int why=ask-per-game
-64 RemoveContentDescriptor               refuse    bool int int why=ask-per-game
-65 SetRequiredGameVersions               refuse    bool int str str why=ask-per-game
-66 SubmitItemUpdate                      refuse    u64 int str why=ask-per-game
+44 CreateItem                            forward   u64 int int social
+45 StartItemUpdate                       forward   u64 int int
+46 SetItemTitle                          forward   bool int str
+47 SetItemDescription                    forward   bool int str
+48 SetItemUpdateLanguage                 forward   bool int str
+49 SetItemMetadata                       forward   bool int str
+50 SetItemVisibility                     forward   bool int int
+51 SetItemTags                           forward   bool int ptr bool
+52 SetItemContent                        forward   bool int path-in
+53 SetItemPreview                        forward   bool int path-in
+54 SetAllowLegacyUpload                  forward   bool int bool
+55 RemoveAllItemKeyValueTags             forward   bool int
+56 RemoveItemKeyValueTags                forward   bool int str
+57 AddItemKeyValueTag                    forward   bool int str str
+58 AddItemPreviewFile                    forward   bool int path-in int
+59 AddItemPreviewVideo                   forward   bool int str
+60 UpdateItemPreviewFile                 forward   bool int int path-in
+61 UpdateItemPreviewVideo                forward   bool int int str
+62 RemoveItemPreview                     forward   bool int int
+63 AddContentDescriptor                  forward   bool int int
+64 RemoveContentDescriptor               forward   bool int int
+65 SetRequiredGameVersions               forward   bool int str str
+66 SubmitItemUpdate                      forward   u64 int str social
 67 GetItemUpdateProgress                 forward   i32 int ptr ptr
-68 SetUserItemVote                       refuse    u64 int bool why=ask-per-game
+68 SetUserItemVote                       forward   u64 int bool social
 69 GetUserItemVote                       forward   u64 int
-70 AddItemToFavorites                    refuse    u64 int int why=ask-per-game
-71 RemoveItemFromFavorites               refuse    u64 int int why=ask-per-game
+70 AddItemToFavorites                    forward   u64 int int social
+71 RemoveItemFromFavorites               forward   u64 int int social
 72 SubscribeItem                         forward   u64 int
 73 UnsubscribeItem                       forward   u64 int
 74 GetNumSubscribedItems                 forward   u32
@@ -2872,12 +2873,12 @@ interface STEAMUGC_INTERFACE_VERSION020 94
 82 StartPlaytimeTracking                 forward   u64 ptr int
 83 StopPlaytimeTracking                  forward   u64 ptr int
 84 StopPlaytimeTrackingForAllItems       forward   u64
-85 AddDependency                         refuse    u64 int int why=ask-per-game
-86 RemoveDependency                      refuse    u64 int int why=ask-per-game
-87 AddAppDependency                      refuse    u64 int int why=ask-per-game
-88 RemoveAppDependency                   refuse    u64 int int why=ask-per-game
+85 AddDependency                         forward   u64 int int social
+86 RemoveDependency                      forward   u64 int int social
+87 AddAppDependency                      forward   u64 int int social
+88 RemoveAppDependency                   forward   u64 int int social
 89 GetAppDependencies                    forward   u64 int
-90 DeleteItem                            refuse    u64 int why=ask-per-game
+90 DeleteItem                            forward   u64 int social
 91 ShowWorkshopEULA                      forward   bool
 92 GetWorkshopEULAStatus                 forward   u64
 93 GetUserContentDescriptorPreferences   forward   u32 ptr int
@@ -2930,34 +2931,34 @@ interface STEAMUGC_INTERFACE_VERSION021 99
 41 SetTimeUpdatedDateRange               forward   bool int int int
 42 AddRequiredKeyValueTag                forward   bool int str str
 43 RequestUGCDetails                     forward   u64 int int
-44 CreateItem                            refuse    u64 int int why=ask-per-game
-45 StartItemUpdate                       refuse-handle u64 int int why=ask-per-game
-46 SetItemTitle                          refuse    bool int str why=ask-per-game
-47 SetItemDescription                    refuse    bool int str why=ask-per-game
-48 SetItemUpdateLanguage                 refuse    bool int str why=ask-per-game
-49 SetItemMetadata                       refuse    bool int str why=ask-per-game
-50 SetItemVisibility                     refuse    bool int int why=ask-per-game
-51 SetItemTags                           refuse    bool int ptr bool why=ask-per-game
-52 SetItemContent                        refuse    bool int str why=ask-per-game
-53 SetItemPreview                        refuse    bool int str why=ask-per-game
-54 SetAllowLegacyUpload                  refuse    bool int bool why=ask-per-game
-55 RemoveAllItemKeyValueTags             refuse    bool int why=ask-per-game
-56 RemoveItemKeyValueTags                refuse    bool int str why=ask-per-game
-57 AddItemKeyValueTag                    refuse    bool int str str why=ask-per-game
-58 AddItemPreviewFile                    refuse    bool int str int why=ask-per-game
-59 AddItemPreviewVideo                   refuse    bool int str why=ask-per-game
-60 UpdateItemPreviewFile                 refuse    bool int int str why=ask-per-game
-61 UpdateItemPreviewVideo                refuse    bool int int str why=ask-per-game
-62 RemoveItemPreview                     refuse    bool int int why=ask-per-game
-63 AddContentDescriptor                  refuse    bool int int why=ask-per-game
-64 RemoveContentDescriptor               refuse    bool int int why=ask-per-game
-65 SetRequiredGameVersions               refuse    bool int str str why=ask-per-game
-66 SubmitItemUpdate                      refuse    u64 int str why=ask-per-game
+44 CreateItem                            forward   u64 int int social
+45 StartItemUpdate                       forward   u64 int int
+46 SetItemTitle                          forward   bool int str
+47 SetItemDescription                    forward   bool int str
+48 SetItemUpdateLanguage                 forward   bool int str
+49 SetItemMetadata                       forward   bool int str
+50 SetItemVisibility                     forward   bool int int
+51 SetItemTags                           forward   bool int ptr bool
+52 SetItemContent                        forward   bool int path-in
+53 SetItemPreview                        forward   bool int path-in
+54 SetAllowLegacyUpload                  forward   bool int bool
+55 RemoveAllItemKeyValueTags             forward   bool int
+56 RemoveItemKeyValueTags                forward   bool int str
+57 AddItemKeyValueTag                    forward   bool int str str
+58 AddItemPreviewFile                    forward   bool int path-in int
+59 AddItemPreviewVideo                   forward   bool int str
+60 UpdateItemPreviewFile                 forward   bool int int path-in
+61 UpdateItemPreviewVideo                forward   bool int int str
+62 RemoveItemPreview                     forward   bool int int
+63 AddContentDescriptor                  forward   bool int int
+64 RemoveContentDescriptor               forward   bool int int
+65 SetRequiredGameVersions               forward   bool int str str
+66 SubmitItemUpdate                      forward   u64 int str social
 67 GetItemUpdateProgress                 forward   i32 int ptr ptr
-68 SetUserItemVote                       refuse    u64 int bool why=ask-per-game
+68 SetUserItemVote                       forward   u64 int bool social
 69 GetUserItemVote                       forward   u64 int
-70 AddItemToFavorites                    refuse    u64 int int why=ask-per-game
-71 RemoveItemFromFavorites               refuse    u64 int int why=ask-per-game
+70 AddItemToFavorites                    forward   u64 int int social
+71 RemoveItemFromFavorites               forward   u64 int int social
 72 SubscribeItem                         forward   u64 int
 73 UnsubscribeItem                       forward   u64 int
 74 GetNumSubscribedItems                 forward   u32 bool
@@ -2971,12 +2972,12 @@ interface STEAMUGC_INTERFACE_VERSION021 99
 82 StartPlaytimeTracking                 forward   u64 ptr int
 83 StopPlaytimeTracking                  forward   u64 ptr int
 84 StopPlaytimeTrackingForAllItems       forward   u64
-85 AddDependency                         refuse    u64 int int why=ask-per-game
-86 RemoveDependency                      refuse    u64 int int why=ask-per-game
-87 AddAppDependency                      refuse    u64 int int why=ask-per-game
-88 RemoveAppDependency                   refuse    u64 int int why=ask-per-game
+85 AddDependency                         forward   u64 int int social
+86 RemoveDependency                      forward   u64 int int social
+87 AddAppDependency                      forward   u64 int int social
+88 RemoveAppDependency                   forward   u64 int int social
 89 GetAppDependencies                    forward   u64 int
-90 DeleteItem                            refuse    u64 int why=ask-per-game
+90 DeleteItem                            forward   u64 int social
 91 ShowWorkshopEULA                      forward   bool
 92 GetWorkshopEULAStatus                 forward   u64
 93 GetUserContentDescriptorPreferences   forward   u32 ptr int

@@ -6107,11 +6107,11 @@ that function. Everything else takes syscall 159 as above.
     `this` above that), writes the `n` bytes, the struct's exact size (13 for
     `GetAnalogActionData`, D1045), at the pointer and answers it; a
     NULL or unwritable pointer is `STATUS_ACCESS_VIOLATION` and the thunk
-    zeroes the struct. `Refuse` is logged once and answers 0, without a call;
-    `RefuseHandle` is the same and answers all ones, the invalid value of a
-    handle (D1049, `ISteamUGC::StartItemUpdate`).
+    zeroes the struct. `Refuse` is logged once and answers 0, without a call:
+    only for a technical reason, a deprecated method or one that would destroy
+    objects the bridge holds (D1051).
     A forwarded method in `steam_abi::SOCIAL` reaches other people: its first
-    call is logged by its name alone (D1046). `CallbackCheck`
+    call is logged by its name alone (D1046, D1051). `CallbackCheck`
     passes the host's own function, which answers "registered", in place
     of the guest's. `WarningHook` (D788) passes one of the host's hook
     functions, one per such slot, in place of the guest's (NULL stays

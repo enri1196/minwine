@@ -35,6 +35,17 @@
 // client it takes back; and nothing reaches other people or the account
 // unless the user said yes to that very line (docs/steam-bridge-plan.md §10).
 //
+// Never call here, in any version: the bridge forwards them, so they would act
+// on the user's own account, installed games or Workshop items (D1051):
+// - ISteamFriends: SetPersonaName;
+// - ISteamApps: MarkContentCorrupt, SetActiveBeta;
+// - ISteamUserStats: ClearAchievement, ResetAllStats;
+// - ISteamUGC: CreateItem, StartItemUpdate and every method that takes its
+//   handle, SubmitItemUpdate, DeleteItem, SetUserItemVote, AddItemToFavorites,
+//   RemoveItemFromFavorites, AddDependency, RemoveDependency, AddAppDependency,
+//   RemoveAppDependency.
+// The unit tests cover those against a fake host. D1050's list is below.
+//
 // Exit code: 0 when every CHECKS row gave its good answer, 1 when one did not,
 // 2 when there is no pipe or no signed-in user, 3 when the DLL, an export or
 // versions.txt is missing, or an argument names no check. A `null` object does not change it: steam-check
@@ -937,8 +948,8 @@ static const char *action_data(void) {
     return "in-the-struct";
 }
 
-// D1046: reads and refusals of what the user's answers opened. Nothing here
-// records, invites, writes or opens anything.
+// D1046: reads of what the user's answers opened. Nothing here records,
+// invites, writes or opens anything.
 
 // IsOverlayEnabled and BOverlayNeedsPresent, the client's own answer in each
 // SteamUtils version. No overlay is in this process, so both are most likely
@@ -988,7 +999,8 @@ static const char *available_voice(void) {
 }
 
 // SteamUtils 11 (10 in 011), IsAPICallCompleted(0, failed): what a program
-// that keeps a refused method's 0, k_uAPICallInvalid, learns from asking.
+// that keeps the 0, k_uAPICallInvalid, of a call that was not made learns from
+// asking.
 static const char *no_call(void) {
     void *u = interface_of("SteamUtils011");
     if (!u) {
@@ -1001,33 +1013,6 @@ static const char *no_call(void) {
         return "differs-in-011";
     }
     return completed ? (failed == 1 ? "failed" : "completed") : failed == 1 ? "failed-not-completed" : "not-completed";
-}
-
-// STEAMAPPS_INTERFACE_VERSION 006, 008 and 009: 16, MarkContentCorrupt(missing
-// files only), and 32, SetActiveBeta(name), are refused in the bridge: false,
-// and 15, GetCurrentBetaName, tells of the same branch after.
-static const char *refused(void) {
-    static const char *const APPS[] = {"STEAMAPPS_INTERFACE_VERSION006", "STEAMAPPS_INTERFACE_VERSION008",
-                                       "STEAMAPPS_INTERFACE_VERSION009"};
-    for (int i = 0; i < 3; i++) {
-        void *apps = interface_of(APPS[i]);
-        if (!apps) {
-            return "null";
-        }
-        typedef uint8_t (*BetaName)(void *, char *, int);
-        char before[64] = "", after[64] = "";
-        uint8_t had = SLOT(apps, 15, BetaName)(apps, before, sizeof before);
-        if (SLOT(apps, 16, uint8_t(*)(void *, uint8_t))(apps, 1)) {
-            return "marked";
-        }
-        if (i && SLOT(apps, 32, uint8_t(*)(void *, const char *))(apps, "minwine-no-such-branch")) {
-            return "another-branch";
-        }
-        if (SLOT(apps, 15, BetaName)(apps, after, sizeof after) != had || strcmp(before, after)) {
-            return "changed";
-        }
-    }
-    return "nothing-done";
 }
 
 // D1047: the small interfaces, reads only. No screenshot is made, no player
@@ -1357,13 +1342,13 @@ _Static_assert(offsetof(QueryDone, next) == 21 && sizeof(QueryDone) == 280, "the
 
 static const struct {
     const char *version;
-    int cursor, page, send, result, release, subscribed, state, update, submit; // slots
-    int size;                                                                   // of SteamUGCDetails_t
-} UGC[] = {{"STEAMUGC_INTERFACE_VERSION010", -1, 1, 3, 4, 13, 57, 59, 33, 49, OLD_DETAILS},
-           {"STEAMUGC_INTERFACE_VERSION015", 1, 2, 4, 5, 18, 65, 67, 39, 57, OLD_DETAILS},
-           {"STEAMUGC_INTERFACE_VERSION016", 1, 2, 4, 5, 18, 67, 69, 41, 59, OLD_DETAILS},
-           {"STEAMUGC_INTERFACE_VERSION020", 1, 2, 4, 5, 21, 74, 76, 45, 66, NEW_DETAILS},
-           {"STEAMUGC_INTERFACE_VERSION021", 1, 2, 4, 5, 21, 74, 76, 45, 66, NEW_DETAILS}};
+    int cursor, page, send, result, release, subscribed, state; // slots
+    int size;                                                   // of SteamUGCDetails_t
+} UGC[] = {{"STEAMUGC_INTERFACE_VERSION010", -1, 1, 3, 4, 13, 57, 59, OLD_DETAILS},
+           {"STEAMUGC_INTERFACE_VERSION015", 1, 2, 4, 5, 18, 65, 67, OLD_DETAILS},
+           {"STEAMUGC_INTERFACE_VERSION016", 1, 2, 4, 5, 18, 67, 69, OLD_DETAILS},
+           {"STEAMUGC_INTERFACE_VERSION020", 1, 2, 4, 5, 21, 74, 76, NEW_DETAILS},
+           {"STEAMUGC_INTERFACE_VERSION021", 1, 2, 4, 5, 21, 74, 76, NEW_DETAILS}};
 enum { UGC_VERSIONS = sizeof UGC / sizeof *UGC };
 static void *ugc[UGC_VERSIONS];
 static uint64_t ugc_item; // one the query found, with its details
@@ -1571,25 +1556,6 @@ static const char *ugc_subscribed(void) {
         }
     }
     return "same-in-every-version";
-}
-
-// What publishing answers while no game may: StartItemUpdate(app, item) gives
-// the reference's invalid handle, all ones, and SubmitItemUpdate(handle, note)
-// of it no call. The unit tests show that neither reaches the client.
-static const char *ugc_refused(void) {
-    if (!ugc_objects()) {
-        return "null";
-    }
-    for (int i = 0; i < UGC_VERSIONS; i++) {
-        uint64_t update = SLOT(ugc[i], UGC[i].update, uint64_t(*)(void *, uint32_t, uint64_t))(ugc[i], APP, 0);
-        if (update != UINT64_MAX) {
-            return "a-handle";
-        }
-        if (SLOT(ugc[i], UGC[i].submit, uint64_t(*)(void *, uint64_t, const char *))(ugc[i], update, NULL)) {
-            return "a-call";
-        }
-    }
-    return "nothing-done";
 }
 
 // D1050: ISteamInventory, reads alone. Never call here what changes the user's
@@ -1919,7 +1885,6 @@ static const struct {
     {"utils.overlay", "same-in-every-version", overlay_state},
     {"user.available-voice", "not-recording", available_voice},
     {"utils.no-call", "failed", no_call},
-    {"apps.refused", "nothing-done", refused},
     {"applist.answers", "consistent", app_list},
     {"music.read", "state-and-volume", music_state},
     {"parental.read", "consistent", parental},
@@ -1930,7 +1895,6 @@ static const struct {
     {"ugc.query", "same-in-every-version", ugc_query},
     {"ugc.older-result", "cut-to-its-size", ugc_old_result},
     {"ugc.subscribed", "same-in-every-version", ugc_subscribed},
-    {"ugc.refused", "nothing-done", ugc_refused},
     {"inventory.all-items", "same-in-both-versions|none-owned", inventory_items},
     {"inventory.definitions", "same-in-both-versions|none-loaded", inventory_definitions},
     {"inventory.prices", "same-in-both-versions|access-denied", inventory_prices},

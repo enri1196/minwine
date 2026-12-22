@@ -335,7 +335,7 @@ classes and a test can refuse an unclassified line):
 | **F** | forward as is: integer, pointer, string, bool/u8/u16 arguments the client reads or writes in place (the guest lives in the host's address space, D89), result an integer | `forward` |
 | **E:<kind>** | needs a conversion that exists: `sret-u64`, `sret-<n>`, `mem-<n>`, `bool`, `*-response`, `str` | `forward` with that kind |
 | **N:C<k>** | needs a new conversion kind C1–C12 (§5) | the new kind |
-| **U:Q<k>** | an account, social, purchase, installation or VAC choice for the user (§10); until answered the slot stays `unbridged` (logs, returns 0); after a "no" it becomes `refuse` (logged once, returns 0) | `unbridged`/`refuse` |
+| **U:Q<k>** | an account, social, purchase, installation or VAC choice for the user (§10); until answered the slot stays `unbridged` (logs, returns 0). Every answer is "forward" since D1051 | `unbridged`, then `forward` |
 | **K** | kept out by rule, with the reason recorded (Windows answer, unusable on Linux, deprecated) | `refuse` or a fixed-answer line |
 
 Signature words below are [ref] (check each against Valve's page before
@@ -433,7 +433,7 @@ lsteamclient's 007 vtable (S0) and then the classes above.
 
 | 017 slot (018 slot) | method | class |
 |---|---|---|
-| 1 (gone) | SetPersonaName `str` | **U:Q3** (account write); recommend `refuse` |
+| 1 (gone) | SetPersonaName `str` | **U:Q3** (account write): `forward` (D1051) |
 | 27 (26) | SetInGameVoiceSpeaking `int bool` | **U:Q1** (018 forwards it) |
 | 28–31, 33 (27–30, 32) | ActivateGameOverlay* | U:Q1 |
 | 32 (31) | SetPlayedWith `int` | U:Q1 |
@@ -455,7 +455,7 @@ SteamFriends015 has slots 0–71 of 017 (D1001); same classes.
 | 3 (2), linux=4 (3) | SetStatFloat `str f32` | **N:C1** (allowed: stats, D790) |
 | 5 (4) | UpdateAvgRateStat `str f32 f64` | N:C1 |
 | 8 (7) | ClearAchievement `str` | **U:Q7** (destructive) |
-| 21 (20) | ResetAllStats `bool` | U:Q7 (destructive); recommend `refuse` |
+| 21 (20) | ResetAllStats `bool` | U:Q7 (destructive): `forward` (D1051) |
 | 22 (21) | FindOrCreateLeaderboard `str int int` | U:Q7 |
 | 30 (29) | GetDownloadedLeaderboardEntry `int(u64) int ptr(LeaderboardEntry_t) ptr int` | **N:C4** (LeaderboardEntry_t: u64 at 24 Windows, 20 Linux, D790) |
 | 31 (30) | UploadLeaderboardScore `int int int ptr int` | U:Q7 |
@@ -1112,6 +1112,8 @@ with 018 (NieR's SetRichPresence), messages kept refused, SetPersonaName
 refused, voice per Q4, AdvertiseGame per Q5, Apps per Q6, UserStats
 destructive refused and leaderboard writes per Q7, ShowBindingPanel per Q8,
 overlay state per Q9. Verify: NieR (ask) for rich presence; probe lines.
+Done so in D1046, but for the messages, which are forwarded (Q2). D1051 then
+forwarded the rest of it (S12b).
 
 ### S9. Small interfaces — D1047
 
@@ -1140,11 +1142,11 @@ probe GET after Q21's yes.
   SetItemPreview, AddItemPreviewFile, UpdateItemPreviewFile,
   BInitWorkshopForGameServer; C3 GetItemInstallInfo (folder) and the
   `uint64 *` size out.
-- Writes per Q13 (`why=ask-per-game`); the C2 file names of refused methods
-  wait for the line that forwards one.
+- Writes per Q13: forwarded, with the C2 file names, since D1051 (S12b). D1049
+  had refused them.
 - Callbacks: S11's row.
-- Verify: probe `ugc.query`, `ugc.older-result`, `ugc.subscribed` and
-  `ugc.refused` (a public Workshop query for app 480, read only).
+- Verify: probe `ugc.query`, `ugc.older-result` and `ugc.subscribed` (a public
+  Workshop query for app 480, read only).
 
 ### S12. ISteamInventory V002, V003 — D1050
 
@@ -1155,7 +1157,13 @@ SetPropertyFloat is C1. Callbacks S12's row; only 4704 differs. Verify: probe
 (the test account has no Spacewar item, and the client gives app 480 no
 definitions and no prices).
 
-### S13. ISteamNetworkingUtils004, unversioned objects, networking callbacks (C6, C7) — D1051
+### S12b. Nothing is refused for what it does — D1051
+
+Q3, Q6, Q7 and Q13 answered again: the 157 lines that D1046 and D1049 refused
+are forwarded. `refuse` stays for a technical reason alone (deprecated, or it
+would destroy objects the bridge holds). The probe makes none of these calls.
+
+### S13. ISteamNetworkingUtils004, unversioned objects, networking callbacks (C6, C7) — D1052
 
 - Utils004 slots 0–24/25 (S0 fixes the count): AllocateMessage (C8, landing
   with S14; refuse until then), relay status (C4), ping location, timestamps,
@@ -1167,7 +1175,7 @@ definitions and no prices).
 - Callbacks 1221, 1222, 1223, 1281 (C4 structs).
 - Verify: probe `netutils.relay-status: windows-layout` (local read).
 
-### S14. ISteamNetworkingSockets 011/012/013, Messages002, FakeUDPPort001 (C8) — D1052
+### S14. ISteamNetworkingSockets 011/012/013, Messages002, FakeUDPPort001 (C8) — D1053
 
 - Every slot of the three Sockets versions from their flat tables; handles
   u32 F; `SteamNetworkingIPAddr` and `SteamNetworkingIdentity` by reference F
@@ -1182,7 +1190,7 @@ definitions and no prices).
 - Verify: probe `sockets.pair`, `sockets.send-receive`,
   `sockets.status-callback` (loopback only: no relay, no account write).
 
-### S15. The game-server interfaces — D1053
+### S15. The game-server interfaces — D1054
 
 Scope (in, by the user's 2026-12-22 word): SteamGameServer012/014/015,
 SteamGameServerStats001, and the game server's own instances of the client
@@ -1245,7 +1253,7 @@ interfaces.
   is known to start a server in single player; GoWR/W3 runs confirm nothing
   regressed.
 
-### S16. ISteamHTMLSurface 004, 005 — D1054 (gated by Q12)
+### S16. ISteamHTMLSurface 004, 005 — D1055 (gated by Q12)
 
 - MSVC puts the virtual destructor at slot 0 (one slot); Itanium has two
   destructor slots, so every Linux slot is one higher [inf: check with
@@ -1258,11 +1266,11 @@ interfaces.
 - Verify: probe creates a browser on `about:blank`, gets HTML_BrowserReady and
   one NeedsPaint, removes it (no navigation to the network).
 
-### S17. Parties, RemotePlay, GameSearch, ServerFriends — D1055
+### S17. Parties, RemotePlay, GameSearch, ServerFriends — D1056
 
 Parties002 reads, C4/C10 beacon locations, writes per Q16; RemotePlay
 001–004 session reads, GetInput (C4), mouse (C1), invites per Q16;
-MatchGameSearch001 per Q16 (recommend all `refuse`: online matchmaking);
+MatchGameSearch001 per Q16 (all forward, D1037);
 MMS003 16 ServerFriends with the C9 responder once its arguments are read
 from the v165 flat wrappers. Verify: probe objects and session counts (0).
 
@@ -1289,11 +1297,11 @@ Each with options and a recommendation. Until answered, the slots stay
 |---|---|---|---|
 | Q1 | Align SteamFriends015/017 with 018 (overlay activations, rich presence, SetPlayedWith, voice speaking)? NieR calls 015's SetRichPresence. | a) align; b) keep D808's rule for old versions | **decided: a, align** (recommendation accepted) |
 | Q2 | Invites, clan chat, friend messages, Steam chat windows (all versions) | — | **decided: forward** (D1037) |
-| Q3 | SetPersonaName (015/017) | a) refuse; b) forward | **decided: refuse** (recommendation accepted) |
+| Q3 | SetPersonaName (015/017) | a) refuse; b) forward | **decided: forward** (b, the user, 2026-12-22, D1051; it replaces the first answer, "refuse"): a game makes the call because the player did something, Windows blocks none, compatibility comes first, and minwine is no sandbox (D89). The probe never makes it |
 | Q4 | Voice recording through the Linux client (Start/StopVoiceRecording, GetAvailableVoice, GetVoice) | a) forward; b) refuse | **decided: forward** (voice chat is multiplayer, D1037) |
 | Q5 | AdvertiseGame (tells friends which server you play on) | — | **decided: forward** (D1037) |
-| Q6 | Apps: InstallDLC / UninstallDLC; MarkContentCorrupt; SetActiveBeta; proof-of-purchase keys | per method | **decided as recommended:** InstallDLC/UninstallDLC and keys forward; MarkContentCorrupt and SetActiveBeta refuse |
-| Q7 | UserStats: ClearAchievement, ResetAllStats; FindOrCreateLeaderboard, UploadLeaderboardScore, AttachLeaderboardUGC | per group | **decided as recommended:** ClearAchievement/ResetAllStats refuse; leaderboard writes forward |
+| Q6 | Apps: InstallDLC / UninstallDLC; MarkContentCorrupt; SetActiveBeta; proof-of-purchase keys | per method | **decided: forward all** (the user, 2026-12-22, D1051; it replaces the first answer, which refused MarkContentCorrupt and SetActiveBeta), for Q3's reason. The probe never makes these two |
+| Q7 | UserStats: ClearAchievement, ResetAllStats; FindOrCreateLeaderboard, UploadLeaderboardScore, AttachLeaderboardUGC | per group | **decided: forward all** (the user, 2026-12-22, D1051; it replaces the first answer, which refused ClearAchievement and ResetAllStats), for Q3's reason. The probe never makes these two |
 | Q8 | ShowBindingPanel (Input/Controller) | a) forward; b) refuse | **decided: forward** (recommendation accepted) |
 | Q9 | Overlay state and overlay UI: IsOverlayEnabled, BOverlayNeedsPresent, Show(Floating)GamepadTextInput | a) forward the client's answers; b) answer "no overlay" (the overlay is not drawn in minwine's windows, D817) | **decided: forward the client's answers** (recommendation accepted) |
 | Q10 | Networking through Steam's relay (SteamNetworkingSockets P2P, Messages, FakeIP, InitRelayNetworkAccess, hosted dedicated servers) | — | **decided: forward** (D1037); live tests stay loopback |
@@ -1304,7 +1312,7 @@ Each with options and a recommendation. Until answered, the slots stay
 | Q11e | GameServerStats writes for players on the server (Set/Clear/Store user stats and achievements) | — | **decided: forward** (D1037; a server's normal job for its players) |
 | Q11f | AssociateWithClan | refuse / forward | **decided: forward** (a server joining its clan is multiplayer, D1037) |
 | Q12 | ISteamHTMLSurface in scope? (no game here calls it; the Linux client's browser renders frames the game draws) | yes / later / no | **decided: yes, last (S16)** (recommendation accepted) |
-| Q13 | Workshop (UGC) writes: CreateItem, SubmitItemUpdate, DeleteItem, Subscribe/Unsubscribe, votes, favourites, dependencies, ShowWorkshopEULA, playtime tracking | per group | **decided as recommended:** subscribe/unsubscribe and playtime forward; publishing, deleting, votes, favourites ask per game |
+| Q13 | Workshop (UGC) writes: CreateItem, SubmitItemUpdate, DeleteItem, Subscribe/Unsubscribe, votes, favourites, dependencies, ShowWorkshopEULA, playtime tracking | per group | **decided: forward all** (the user, 2026-12-22, D1051; it replaces the first answer, which asked per game for publishing, deleting, votes and favourites), for Q3's reason. The probe never makes one of those |
 | Q14 | Inventory writes and purchases: StartPurchase, GenerateItems, GrantPromoItems, AddPromoItem(s), ConsumeItem, ExchangeItems, TransferItemQuantity, TriggerItemDrop, TradeItems, property updates, SendItemDropHeartbeat | a) refuse all; b) forward all but StartPurchase; c) forward | **decided: forward all** (c, the user, 2026-12-22, D1050; it replaces the first answer, "refuse all"): a game makes these calls as on Windows, compatibility comes first, and minwine is no sandbox (D89). The probe never makes one |
 | Q15 | — (MicroTxn has no method, only callback 152: layout added, nothing to decide) | | |
 | Q16 | Parties (CreateBeacon, JoinParty), Remote Play Together invites, MatchGameSearch | — | **decided: forward** (D1037) |

@@ -263,9 +263,6 @@ pub enum Conv {
     Forward,
     /// Not forwarded; logged once; returns 0.
     Refuse,
-    /// The same for a method that returns a handle: it returns
-    /// [`INVALID_HANDLE`] (D1049).
-    RefuseHandle,
     /// The argument is a guest function the client would call; the host
     /// passes its own, which answers "registered".
     CallbackCheck,
@@ -298,10 +295,6 @@ pub enum Conv {
     /// rules.
     ApiCallResult,
 }
-
-/// The invalid handle of the APIs that have one, all ones
-/// (`k_UGCUpdateHandleInvalid`, D1049).
-pub const INVALID_HANDLE: u64 = u64::MAX;
 
 /// A method's return kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1106,7 +1099,7 @@ mod tests {
             assert_eq!(callback(id).unwrap().same_layout(), windows == linux);
         }
         // No reference page has their members.
-        for id in [166, 347, 348, 349, 739] {
+        for id in [166, 348, 349, 739] {
             assert_eq!(callback(id), None);
         }
     }
@@ -1170,6 +1163,9 @@ mod tests {
         const VR_SHOT: &[Arg] = &[Arg::Int, Arg::PathIn, Arg::PathIn];
         const ITEM: &[Arg] = &[Arg::Int, Arg::Ptr, Arg::PathOut(3), Arg::Int, Arg::Ptr];
         const SERVER: &[Arg] = &[Arg::Int, Arg::PathIn];
+        const UPDATE: &[Arg] = SERVER;
+        const PREVIEW: &[Arg] = DOWNLOAD;
+        const LATER: &[Arg] = &[Arg::Int, Arg::Int, Arg::PathIn];
         type Row = (&'static str, u16, Ret, &'static [Arg]);
         let families: [(&[&str], &[Row]); 15] = [
             (
@@ -1211,22 +1207,50 @@ mod tests {
                 &[("AddScreenshotToLibrary", 1, Ret::U32, SHOT), ("AddVRScreenshotToLibrary", 8, Ret::U32, VR_SHOT)],
             ),
             (&["STEAMAPPLIST_INTERFACE_VERSION001"], &[("GetAppInstallDir", 3, Ret::I32, INSTALL)]),
-            // Since D1049.
+            // Since D1049; the four names of an item's update since D1051.
             (
                 &["STEAMUGC_INTERFACE_VERSION010"],
-                &[("GetItemInstallInfo", 60, Ret::Bool, ITEM), ("BInitWorkshopForGameServer", 63, Ret::Bool, SERVER)],
+                &[
+                    ("SetItemContent", 40, Ret::Bool, UPDATE),
+                    ("SetItemPreview", 41, Ret::Bool, UPDATE),
+                    ("AddItemPreviewFile", 44, Ret::Bool, PREVIEW),
+                    ("UpdateItemPreviewFile", 46, Ret::Bool, LATER),
+                    ("GetItemInstallInfo", 60, Ret::Bool, ITEM),
+                    ("BInitWorkshopForGameServer", 63, Ret::Bool, SERVER),
+                ],
             ),
             (
                 &["STEAMUGC_INTERFACE_VERSION015"],
-                &[("GetItemInstallInfo", 68, Ret::Bool, ITEM), ("BInitWorkshopForGameServer", 71, Ret::Bool, SERVER)],
+                &[
+                    ("SetItemContent", 46, Ret::Bool, UPDATE),
+                    ("SetItemPreview", 47, Ret::Bool, UPDATE),
+                    ("AddItemPreviewFile", 52, Ret::Bool, PREVIEW),
+                    ("UpdateItemPreviewFile", 54, Ret::Bool, LATER),
+                    ("GetItemInstallInfo", 68, Ret::Bool, ITEM),
+                    ("BInitWorkshopForGameServer", 71, Ret::Bool, SERVER),
+                ],
             ),
             (
                 &["STEAMUGC_INTERFACE_VERSION016"],
-                &[("GetItemInstallInfo", 70, Ret::Bool, ITEM), ("BInitWorkshopForGameServer", 73, Ret::Bool, SERVER)],
+                &[
+                    ("SetItemContent", 48, Ret::Bool, UPDATE),
+                    ("SetItemPreview", 49, Ret::Bool, UPDATE),
+                    ("AddItemPreviewFile", 54, Ret::Bool, PREVIEW),
+                    ("UpdateItemPreviewFile", 56, Ret::Bool, LATER),
+                    ("GetItemInstallInfo", 70, Ret::Bool, ITEM),
+                    ("BInitWorkshopForGameServer", 73, Ret::Bool, SERVER),
+                ],
             ),
             (
                 &["STEAMUGC_INTERFACE_VERSION020", "STEAMUGC_INTERFACE_VERSION021"],
-                &[("GetItemInstallInfo", 77, Ret::Bool, ITEM), ("BInitWorkshopForGameServer", 80, Ret::Bool, SERVER)],
+                &[
+                    ("SetItemContent", 52, Ret::Bool, UPDATE),
+                    ("SetItemPreview", 53, Ret::Bool, UPDATE),
+                    ("AddItemPreviewFile", 58, Ret::Bool, PREVIEW),
+                    ("UpdateItemPreviewFile", 60, Ret::Bool, LATER),
+                    ("GetItemInstallInfo", 77, Ret::Bool, ITEM),
+                    ("BInitWorkshopForGameServer", 80, Ret::Bool, SERVER),
+                ],
             ),
         ];
         for i in INTERFACES {
@@ -1329,28 +1353,19 @@ mod tests {
         assert_eq!(structs.count(), 5 * 3, "no other struct return");
     }
 
-    /// D1046: the user's answers: what is refused, that only two methods stay
-    /// unbridged, the arguments that need their own width, which methods reach
-    /// other people, and the chat callbacks.
+    /// D1046: the user's answers: that only two methods stay unbridged, the
+    /// arguments that need their own width, which methods reach other people,
+    /// and the chat callbacks.
     #[test]
     fn the_interfaces_of_d1046() {
         let i = |v: &str| interface_index(v.as_bytes()).unwrap();
         let named = |v: &str, name: &str| interface(i(v)).unwrap().methods.iter().find(|m| m.name == name).copied();
-        let mut refused = 0;
         for f in INTERFACES {
             for m in f.methods {
-                match m.name {
-                    "SetPersonaName" | "MarkContentCorrupt" | "SetActiveBeta" | "ClearAchievement"
-                    | "ResetAllStats" => {
-                        assert_eq!(m.conv, Conv::Refuse, "{} {}", f.version, m.name);
-                        refused += 1;
-                    }
-                    "IsRunningUnderProton" | "ServerFriends" => assert_eq!(m.conv, Conv::Unbridged),
-                    _ => assert_ne!(m.conv, Conv::Unbridged, "{} {}", f.version, m.name),
-                }
+                let waits = matches!(m.name, "IsRunningUnderProton" | "ServerFriends");
+                assert_eq!(m.conv == Conv::Unbridged, waits, "{} {}", f.version, m.name);
             }
         }
-        assert_eq!(refused, 2 + 3 + 2 + 3 + 3);
 
         const VOICE: &[Arg] =
             &[Arg::Bool, Arg::Ptr, Arg::Int, Arg::Ptr, Arg::Bool, Arg::Ptr, Arg::Int, Arg::Ptr, Arg::Int];
@@ -1387,6 +1402,8 @@ mod tests {
             (
                 "SteamFriends",
                 &[
+                    // D1051.
+                    "SetPersonaName",
                     "SetPlayedWith",
                     "ActivateGameOverlayInviteDialog",
                     "SetRichPresence",
@@ -1444,6 +1461,22 @@ mod tests {
             ),
             // D1050.
             ("STEAMINVENTORY_", &["TradeItems"]),
+            // D1051: what others can see on the workshop.
+            (
+                "STEAMUGC_",
+                &[
+                    "CreateItem",
+                    "SubmitItemUpdate",
+                    "SetUserItemVote",
+                    "AddItemToFavorites",
+                    "RemoveItemFromFavorites",
+                    "AddDependency",
+                    "RemoveDependency",
+                    "AddAppDependency",
+                    "RemoveAppDependency",
+                    "DeleteItem",
+                ],
+            ),
             ("Steam", &[]),
             ("STEAM", &[]),
         ] {
@@ -1454,6 +1487,7 @@ mod tests {
                 "SteamMatchMaking0",
                 "SteamNetworking0",
                 "STEAMINVENTORY_",
+                "STEAMUGC_",
             ];
             for (n, f) in INTERFACES.iter().enumerate().filter(|(_, f)| f.version.starts_with(family)) {
                 if names.is_empty() && known.iter().any(|k| f.version.starts_with(k)) {
@@ -1597,8 +1631,8 @@ mod tests {
     }
 
     /// D1049: ISteamUGC in five versions: every slot named, the two overloads at
-    /// their Linux slots, what is refused, the arguments that differ between the
-    /// versions, both details structs, and the callbacks' sizes.
+    /// their Linux slots, all forwarded (D1051), the arguments that differ
+    /// between the versions, both details structs, and the callbacks' sizes.
     #[test]
     fn the_interfaces_of_d1049() {
         const NAMES: [&str; 99] = [
@@ -1730,27 +1764,6 @@ mod tests {
             | "GetWorkshopEULAStatus" => 15,
             _ => 10,
         };
-        let refused = |name: &str| {
-            let chain = name != "SetItemsDisabledLocally"
-                && ["SetItem", "AddItem", "UpdateItem", "RemoveItem", "RemoveAllItem"]
-                    .iter()
-                    .any(|p| name.starts_with(p));
-            let dependency = name.ends_with("Dependency");
-            chain
-                || dependency
-                || matches!(
-                    name,
-                    "CreateItem"
-                        | "StartItemUpdate"
-                        | "SubmitItemUpdate"
-                        | "DeleteItem"
-                        | "SetUserItemVote"
-                        | "SetAllowLegacyUpload"
-                        | "AddContentDescriptor"
-                        | "RemoveContentDescriptor"
-                        | "SetRequiredGameVersions"
-                )
-        };
         for (n, version, slots) in [
             (10, "STEAMUGC_INTERFACE_VERSION010", 74),
             (15, "STEAMUGC_INTERFACE_VERSION015", 84),
@@ -1758,8 +1771,7 @@ mod tests {
             (20, "STEAMUGC_INTERFACE_VERSION020", 94),
             (21, "STEAMUGC_INTERFACE_VERSION021", 99),
         ] {
-            let index = interface_index(version.as_bytes()).unwrap();
-            let i = interface(index).unwrap();
+            let i = interface(interface_index(version.as_bytes()).unwrap()).unwrap();
             assert_eq!((i.slots, i.methods.len()), (slots, usize::from(slots)), "{version}: every slot named");
             let names = NAMES.iter().copied().filter(|name| since(name) <= n);
             // 010 has one CreateQueryAllUGCRequest, the one with a page.
@@ -1775,14 +1787,7 @@ mod tests {
                     ("GetQueryUGCKeyValueTag", s) if n > 10 => s - 1,
                     (_, s) => s,
                 };
-                assert_eq!(m.linux, linux, "{version} {}", m.name);
-                let conv = match m.name {
-                    "StartItemUpdate" => Conv::RefuseHandle,
-                    name if refused(name) => Conv::Refuse,
-                    _ => Conv::Forward,
-                };
-                assert_eq!(m.conv, conv, "{version} {}", m.name);
-                assert!(!social(index, m.slot), "{version} {}", m.name);
+                assert_eq!((m.conv, m.linux), (Conv::Forward, linux), "{version} {}", m.name);
             }
             let args = |name: &str| i.methods.iter().find(|m| m.name == name).unwrap().args;
             let details = args("GetQueryUGCResult");
@@ -1940,6 +1945,82 @@ mod tests {
             assert_eq!(c.same_layout(), windows == linux, "{name}");
         }
         assert_eq!((callback(4699), callback(4706)), (None, None), "in neither client's code");
+    }
+
+    /// D1051: what the bridge still refuses, and why it is technical; every
+    /// write that was refused before with its answer and arguments, the same in
+    /// each version but for SetItemTags; and SetPersonaName's result.
+    #[test]
+    fn the_interfaces_of_d1051() {
+        const I: Arg = Arg::Int;
+        const S: Arg = Arg::Str;
+        const F: Arg = Arg::PathIn;
+        const B: Arg = Arg::Bool;
+        let refused = INTERFACES.iter().flat_map(|i| i.methods).filter(|m| m.conv == Conv::Refuse);
+        assert_eq!(refused.clone().count(), 17);
+        for m in refused {
+            // Deprecated by Valve; the last would destroy objects the bridge holds.
+            let deprecated = matches!(m.name, "GetISteamUnifiedMessages" | "TrackAppUsageEvent")
+                || m.name.ends_with("_SteamAPI_CPostAPIResultInProcess");
+            assert!(deprecated || m.name == "DestroyAllInterfaces", "{}", m.name);
+        }
+
+        // Name, in how many versions, answer, arguments.
+        let rows: [(&str, usize, Ret, &[Arg]); 36] = [
+            ("SetPersonaName", 2, Ret::U64, &[S]),
+            ("MarkContentCorrupt", 3, Ret::Bool, &[B]),
+            ("SetActiveBeta", 2, Ret::Bool, &[S]),
+            ("ClearAchievement", 3, Ret::Bool, &[S]),
+            ("ResetAllStats", 3, Ret::Bool, &[B]),
+            ("CreateItem", 5, Ret::U64, &[I, I]),
+            ("StartItemUpdate", 5, Ret::U64, &[I, I]),
+            ("SetItemTitle", 5, Ret::Bool, &[I, S]),
+            ("SetItemDescription", 5, Ret::Bool, &[I, S]),
+            ("SetItemUpdateLanguage", 5, Ret::Bool, &[I, S]),
+            ("SetItemMetadata", 5, Ret::Bool, &[I, S]),
+            ("SetItemVisibility", 5, Ret::Bool, &[I, I]),
+            ("SetItemContent", 5, Ret::Bool, &[I, F]),
+            ("SetItemPreview", 5, Ret::Bool, &[I, F]),
+            ("SetAllowLegacyUpload", 4, Ret::Bool, &[I, B]),
+            ("RemoveAllItemKeyValueTags", 4, Ret::Bool, &[I]),
+            ("RemoveItemKeyValueTags", 5, Ret::Bool, &[I, S]),
+            ("AddItemKeyValueTag", 5, Ret::Bool, &[I, S, S]),
+            ("AddItemPreviewFile", 5, Ret::Bool, &[I, F, I]),
+            ("AddItemPreviewVideo", 5, Ret::Bool, &[I, S]),
+            ("UpdateItemPreviewFile", 5, Ret::Bool, &[I, I, F]),
+            ("UpdateItemPreviewVideo", 5, Ret::Bool, &[I, I, S]),
+            ("RemoveItemPreview", 5, Ret::Bool, &[I, I]),
+            ("AddContentDescriptor", 2, Ret::Bool, &[I, I]),
+            ("RemoveContentDescriptor", 2, Ret::Bool, &[I, I]),
+            ("SetRequiredGameVersions", 2, Ret::Bool, &[I, S, S]),
+            ("SubmitItemUpdate", 5, Ret::U64, &[I, S]),
+            ("SetUserItemVote", 5, Ret::U64, &[I, B]),
+            ("AddItemToFavorites", 5, Ret::U64, &[I, I]),
+            ("RemoveItemFromFavorites", 5, Ret::U64, &[I, I]),
+            ("AddDependency", 5, Ret::U64, &[I, I]),
+            ("RemoveDependency", 5, Ret::U64, &[I, I]),
+            ("AddAppDependency", 5, Ret::U64, &[I, I]),
+            ("RemoveAppDependency", 5, Ret::U64, &[I, I]),
+            ("DeleteItem", 5, Ret::U64, &[I]),
+            ("SetItemTags", 5, Ret::Bool, &[I, Arg::Ptr]),
+        ];
+        let mut slots = 0;
+        for (name, versions, ret, args) in rows {
+            let found = || INTERFACES.iter().flat_map(|i| i.methods).filter(|m| m.name == name);
+            assert_eq!(found().count(), versions, "{name}");
+            slots += versions;
+            for m in found() {
+                assert_eq!((m.conv, m.linux, m.ret), (Conv::Forward, m.slot, ret), "{name}");
+                // 020 and 021 have a bool behind the tags.
+                let args = if name == "SetItemTags" && m.args.len() == 3 { &[I, Arg::Ptr, B] } else { args };
+                assert_eq!(m.args, args, "{name}");
+            }
+        }
+        assert_eq!(slots, 157, "every method that was refused");
+
+        let c = callback(347).unwrap();
+        assert_eq!((c.name, c.windows_size, c.linux_size), ("SetPersonaNameResult_t", 8, 8));
+        assert!(c.same_layout());
     }
 
     /// D915: the four versions Clair Obscur asks for, at its flat exports'

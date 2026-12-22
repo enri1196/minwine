@@ -1567,9 +1567,9 @@ fn the_interfaces_of_d1040_are_bridged() {
     assert_eq!(r.h.calls.borrow().len(), calls);
 }
 
-/// D1046: what the user decided: the voice, chat, invite, account and overlay
-/// methods reach the client with each argument at its place, the refused ones
-/// never do, and a method that reaches other people is logged once by name.
+/// D1046, D1051: the voice, chat, invite, account and overlay methods reach the
+/// client with each argument at its place, and a method that reaches other
+/// people is logged once by name.
 #[test]
 fn the_interfaces_of_d1046_are_bridged() {
     let versions: [&[u8]; 18] = [
@@ -1633,6 +1633,9 @@ fn the_interfaces_of_d1046_are_bridged() {
     for (n, &f) in friends.iter().enumerate() {
         // 018 has no SetPersonaName, and past 41 no GetUserRestrictions.
         let (one, two) = if n == 2 { (1, 2) } else { (0, 0) };
+        if n < 2 {
+            assert_eq!(run(f, 1, &[TEXT], JUNK | 9), (JUNK | 9, vec![TEXT]), "SetPersonaName: a call handle");
+        }
         assert_eq!(run(f, 49 - two, &[ID, TEXT], JUNK | 0xFF01), (1, vec![ID, TEXT]), "InviteUserToGame");
         assert_eq!(run(f, 54 - two, &[ID], ID + 1), (ID + 1, vec![ID]), "JoinClanChatRoom");
         assert_eq!(run(f, 58 - two, &[ID, TEXT], JUNK | 0xFF00), (0, vec![ID, TEXT]), "SendClanChatMessage");
@@ -1656,13 +1659,20 @@ fn the_interfaces_of_d1046_are_bridged() {
         let score = [7, 1, 0xFFFF_FFFF, OUT, 4];
         assert_eq!(run(s, 31 - down, &score, ID), (ID, score.to_vec()));
         assert_eq!(run(s, 32 - down, &[7, ID], ID), (ID, vec![7, ID]), "AttachLeaderboardUGC");
+        assert_eq!(run(s, 8 - down, &[TEXT], JUNK | 0xFF01), (1, vec![TEXT]), "ClearAchievement");
+        assert_eq!(run(s, 21 - down, &[JUNK | 0xAB01], JUNK | 0xFF00), (0, vec![1]), "ResetAllStats");
+        assert_eq!(run(s, 21 - down, &[0xFFFF_FF00], 1), (1, vec![0]), "ResetAllStats");
     }
     for (n, &a) in apps.iter().enumerate() {
         for slot in [12, 13, 14] {
             assert_eq!(run(a, slot, &[480], 9), (0, vec![480]), "a DLC, or its key");
         }
+        assert_eq!(run(a, 16, &[JUNK | 0xAB01], JUNK | 0xFF01), (1, vec![1]), "MarkContentCorrupt");
+        assert_eq!(run(a, 16, &[0xFFFF_FF00], JUNK | 0xFF00), (0, vec![0]), "MarkContentCorrupt");
         if n > 0 {
             assert_eq!(run(a, 24, &[], 9), (0, vec![]), "RequestAllProofOfPurchaseKeys");
+            assert_eq!(run(a, 32, &[TEXT], JUNK | 0xFF01), (1, vec![TEXT]), "SetActiveBeta");
+            assert_eq!(run(a, 32, &[0], 0xFF00), (0, vec![0]), "SetActiveBeta");
         }
     }
     for (n, &u) in utils.iter().enumerate() {
@@ -1684,7 +1694,7 @@ fn the_interfaces_of_d1046_are_bridged() {
     // Each method that reaches other people once by its name, with nothing it
     // was called with; no other line.
     let social: Vec<String> = r.lines.borrow_mut().drain(..).collect();
-    assert_eq!(social.len(), 4 * 3 + 3 * 5 + 3 * 3, "{social:?}");
+    assert_eq!(social.len(), 4 * 3 + 3 * 5 + 2 + 3 * 3, "{social:?}");
     assert_eq!(
         social.iter().filter(|l| l.contains("SteamUser021::AdvertiseGame reaches other people")).count(),
         1,
@@ -1694,34 +1704,6 @@ fn the_interfaces_of_d1046_are_bridged() {
         assert!(l.ends_with(" reaches other people; it is forwarded (D1046)"), "{l}");
         assert!(!l.contains("Voice") && !l.contains("::Get"), "{l}");
     }
-
-    // Refused: 0, nothing reaches the client, a line for each.
-    let calls = r.h.calls.borrow().len();
-    *r.h.rax.borrow_mut() = 1;
-    let refused = [
-        (friends[0], 1),
-        (friends[1], 1),
-        (apps[0], 16),
-        (apps[1], 16),
-        (apps[2], 16),
-        (apps[1], 32),
-        (apps[2], 32),
-        (stats[0], 8),
-        (stats[1], 8),
-        (stats[2], 7),
-        (stats[0], 21),
-        (stats[1], 21),
-        (stats[2], 20),
-    ];
-    for _ in 0..2 {
-        for (object, slot) in refused {
-            assert_eq!(r.call(op::METHOD, &[object, slot, TEXT]), Ok(0), "slot {slot}");
-        }
-    }
-    assert_eq!(r.h.calls.borrow().len(), calls);
-    assert!(r.h.by_class.borrow().is_empty());
-    assert_eq!(r.lines.borrow().len(), refused.len());
-    assert!(r.lines.borrow().iter().all(|l| l.contains(" is not forwarded")));
 }
 
 /// D1046: a call that does not reach the client is not reported as one that
@@ -2032,9 +2014,9 @@ fn the_callbacks_of_d1048_are_converted() {
     assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
 }
 
-/// D1049: every method of the five ISteamUGC versions: the forwarded ones reach
-/// the client at their Linux slots with each argument at its place, a bool by
-/// its low byte; the refused ones never do.
+/// D1049, D1051: every method of the five ISteamUGC versions reaches the client
+/// at its Linux slot with each argument at its place, a bool by its low byte;
+/// what others can see on the workshop is logged once by name.
 #[test]
 fn the_interfaces_of_d1049_are_bridged() {
     const JUNK: u64 = 0xDEAD_BEEF_0000_0000;
@@ -2114,43 +2096,44 @@ fn the_interfaces_of_d1049_are_bridged() {
         ("MarkDownloadedItemAsUnused", BOOL, vec![ITEM]),
         ("GetNumDownloadedItems", INT, vec![]),
         ("GetDownloadedItems", INT, vec![OUT, 8]),
+        ("CreateItem", LONG, vec![JUNK | 480, JUNK | 2]),
+        ("StartItemUpdate", LONG, vec![JUNK | 480, ITEM]),
+        ("SetItemTitle", BOOL, vec![QUERY, TEXT]),
+        ("SetItemDescription", BOOL, vec![QUERY, TEXT]),
+        ("SetItemUpdateLanguage", BOOL, vec![QUERY, TEXT]),
+        ("SetItemMetadata", BOOL, vec![QUERY, 0]),
+        ("SetItemVisibility", BOOL, vec![QUERY, JUNK | 2]),
+        ("SetAllowLegacyUpload", BOOL, vec![QUERY, FALSE]),
+        ("RemoveAllItemKeyValueTags", BOOL, vec![QUERY]),
+        ("RemoveItemKeyValueTags", BOOL, vec![QUERY, TEXT]),
+        ("AddItemKeyValueTag", BOOL, vec![QUERY, TEXT, TEXT + 8]),
+        ("AddItemPreviewVideo", BOOL, vec![QUERY, TEXT]),
+        ("UpdateItemPreviewVideo", BOOL, vec![QUERY, JUNK | 3, TEXT]),
+        ("RemoveItemPreview", BOOL, vec![QUERY, JUNK | 3]),
+        ("AddContentDescriptor", BOOL, vec![QUERY, JUNK | 1]),
+        ("RemoveContentDescriptor", BOOL, vec![QUERY, JUNK | 1]),
+        ("SetRequiredGameVersions", BOOL, vec![QUERY, TEXT, TEXT + 8]),
+        ("SubmitItemUpdate", LONG, vec![QUERY, TEXT]),
+        ("SetUserItemVote", LONG, vec![ITEM, FALSE]),
+        ("AddItemToFavorites", LONG, vec![JUNK | 480, ITEM]),
+        ("RemoveItemFromFavorites", LONG, vec![JUNK | 480, ITEM]),
+        ("AddDependency", LONG, vec![ITEM, ITEM + 1]),
+        ("RemoveDependency", LONG, vec![ITEM, ITEM + 1]),
+        ("AddAppDependency", LONG, vec![ITEM, JUNK | 480]),
+        ("RemoveAppDependency", LONG, vec![ITEM, JUNK | 480]),
+        ("DeleteItem", LONG, vec![ITEM]),
     ];
-    // Three with a test of their own, and the user's to allow for a game.
-    let other = ["GetQueryUGCResult", "GetItemInstallInfo", "BInitWorkshopForGameServer"];
-    let refused = [
-        "CreateItem",
-        "StartItemUpdate",
-        "SetItemTitle",
-        "SetItemDescription",
-        "SetItemUpdateLanguage",
-        "SetItemMetadata",
-        "SetItemVisibility",
-        "SetItemTags",
+    // Those with a test of their own.
+    let other = [
+        "GetQueryUGCResult",
+        "GetItemInstallInfo",
+        "BInitWorkshopForGameServer",
         "SetItemContent",
         "SetItemPreview",
-        "SetAllowLegacyUpload",
-        "RemoveAllItemKeyValueTags",
-        "RemoveItemKeyValueTags",
-        "AddItemKeyValueTag",
         "AddItemPreviewFile",
-        "AddItemPreviewVideo",
         "UpdateItemPreviewFile",
-        "UpdateItemPreviewVideo",
-        "RemoveItemPreview",
-        "AddContentDescriptor",
-        "RemoveContentDescriptor",
-        "SetRequiredGameVersions",
-        "SubmitItemUpdate",
-        "SetUserItemVote",
-        "AddItemToFavorites",
-        "RemoveItemFromFavorites",
-        "AddDependency",
-        "RemoveDependency",
-        "AddAppDependency",
-        "RemoveAppDependency",
-        "DeleteItem",
     ];
-    for (n, slots, writes) in [(10, 74, 26), (15, 84, 28), (16, 86, 28), (20, 94, 31), (21, 99, 31)] {
+    for (n, slots) in [(10, 74), (15, 84), (16, 86), (20, 94), (21, 99)] {
         let version = format!("STEAMUGC_INTERFACE_VERSION{n:03}\0");
         let mut r = Run::new();
         r.m.put(0x1_0000, version.as_bytes());
@@ -2165,18 +2148,8 @@ fn the_interfaces_of_d1049_are_bridged() {
             let result = r.call(op::METHOD, &[&[ugc, u64::from(slot)], args].concat());
             (result, r.h.calls.borrow()[before..].to_vec())
         };
-        let mut seen = 0;
         for slot in 0..slots {
             let m = steam::method(i, slot).unwrap();
-            if refused.contains(&m.name) {
-                seen += 1;
-                // Not even a bad pointer is looked at.
-                let answer = if m.name == "StartItemUpdate" { u64::MAX } else { 0 };
-                for _ in 0..2 {
-                    assert_eq!(run(slot, &[ITEM, 0xDEAD_0000, 0xDEAD_0000, 1]), (Ok(answer), vec![]), "{n} {}", m.name);
-                }
-                continue;
-            }
             // The pairs MSVC lays out the other way round.
             let linux = match (n, slot) {
                 (10, _) => slot,
@@ -2190,6 +2163,8 @@ fn the_interfaces_of_d1049_are_bridged() {
                 "GetNumSubscribedItems" => (INT, vec![]),
                 "GetSubscribedItems" if n == 21 => (INT, vec![OUT, 8, FALSE]),
                 "GetSubscribedItems" => (INT, vec![OUT, 8]),
+                "SetItemTags" if n >= 20 => (BOOL, vec![QUERY, OUT, TRUE]),
+                "SetItemTags" => (BOOL, vec![QUERY, OUT]),
                 name if other.contains(&name) => continue,
                 name => {
                     let row = rows.iter().find(|r| r.0 == name).unwrap_or_else(|| panic!("{n} {name}"));
@@ -2211,10 +2186,11 @@ fn the_interfaces_of_d1049_are_bridged() {
             let object = 0x1000 + *r.h.next.borrow();
             assert_eq!(run(slot, &args), (Ok(answer), vec![(object, linux, want)]), "{n} {}", m.name);
         }
-        assert_eq!(seen, writes, "{n}");
-        // One line for each refused method, none that says it reaches others.
-        assert_eq!(r.lines.borrow().len(), writes);
-        assert!(r.lines.borrow_mut().drain(..).all(|l| l.contains("STEAMUGC") && l.contains(" is not forwarded")));
+        // An item made, submitted and deleted, a vote, two for the favourites,
+        // four for the dependencies: a line each, and no other line.
+        let social: Vec<String> = r.lines.borrow_mut().drain(..).collect();
+        assert_eq!(social.len(), 10, "{social:?}");
+        assert!(social.iter().all(|l| l.contains("STEAMUGC") && l.contains(" reaches other people")), "{social:?}");
 
         // The game server's workshop folder: its host path, NULL as NULL, a
         // name without one uncalled.
@@ -2230,6 +2206,79 @@ fn the_interfaces_of_d1049_are_bridged() {
         assert_eq!(r.lines.borrow().len(), 1, "the name without a host path");
         assert_eq!(r.call(op::METHOD, &[ugc, u64::from(slots)]), Err(CallError::NotBridged), "past the last slot");
     }
+}
+
+const UPDATE: u64 = 0x99AA_BBCC_DDEE_FF00;
+
+/// SetItemContent and SetItemPreview, AddItemPreviewFile, UpdateItemPreviewFile
+/// as the client has them: a name for [`takes_name`], behind the update.
+extern "C" fn takes_item_name(this: u64, update: u64, name: u64) -> u64 {
+    assert_eq!(update, UPDATE);
+    takes_name(this, name);
+    0xFF01
+}
+
+extern "C" fn takes_preview_name(this: u64, update: u64, name: u64, kind: u32) -> u64 {
+    assert_eq!(kind, 3);
+    takes_item_name(this, update, name)
+}
+
+extern "C" fn takes_later_preview_name(this: u64, update: u64, index: u32, name: u64) -> u64 {
+    takes_preview_name(this, update, name, index)
+}
+
+/// D1051: in every ISteamUGC version the four file names of an item's update
+/// reach the client as host paths, a folder like a file; NULL and "" stay, and
+/// a name without a host path or a bad pointer never reaches it.
+#[test]
+fn the_interfaces_of_d1051_are_bridged() {
+    let names = || NAMES.take();
+    for (n, content, preview, add, update) in
+        [(10, 40, 41, 44, 46), (15, 46, 47, 52, 54), (16, 48, 49, 54, 56), (20, 52, 53, 58, 60), (21, 52, 53, 58, 60)]
+    {
+        let version = format!("STEAMUGC_INTERFACE_VERSION{n:03}\0");
+        let methods = [
+            (content, takes_item_name as *const () as usize),
+            (preview, takes_item_name as *const () as usize),
+            (add, takes_preview_name as *const () as usize),
+            (update, takes_later_preview_name as *const () as usize),
+        ];
+        let (mut r, ugc) = with_real(version.as_bytes(), &methods);
+        r.m.put(0x3000, &wide("C:\\Mods\\Caf\u{e9} \u{1F600}"));
+        r.m.put(0x3100, &wide(""));
+        r.m.put(0x3200, &wide(r"Q:\secret"));
+        for (slot, _) in methods {
+            let ask = |name: u64| {
+                let args = match slot {
+                    s if s == add => vec![UPDATE, name, 0xDEAD_BEEF_0000_0003],
+                    s if s == update => vec![UPDATE, 0xDEAD_BEEF_0000_0003, name],
+                    _ => vec![UPDATE, name],
+                };
+                r.call(op::METHOD, &[&[ugc, slot as u64], &args[..]].concat())
+            };
+            assert_eq!((ask(0x3000), ask(0x3100), ask(0)), (Ok(1), Ok(1), Ok(1)), "{n} {slot}");
+            assert_eq!(names(), [Some("/c/Mods/Caf\u{e9} \u{1F600}".into()), Some(vec![]), None], "{n} {slot}");
+            assert_eq!((ask(0x3200), ask(0x3200)), (Ok(0), Ok(0)), "{n} {slot}: no such drive");
+            assert_eq!(ask(0xDEAD_0000), Err(CallError::Fault), "{n} {slot}");
+            assert!(names().is_empty(), "{n} {slot}");
+        }
+        // The unmapped drive once for each method, without the name.
+        let lines = r.lines.borrow();
+        assert_eq!(lines.len(), 4, "{lines:?}");
+        assert!(
+            lines.iter().all(|l| l.contains(" got a name with no host path") && !l.contains("secret")),
+            "{lines:?}"
+        );
+    }
+
+    // SetPersonaName's result: the same on both sides, in the game's own buffer.
+    let result = vec![1, 1, 0, 0, 1, 0, 0, 0];
+    deliver(347, result.clone(), result);
+    let mut r = Run::new();
+    r.call(op::INIT, &[1, 480]).unwrap();
+    assert_eq!(call_result(&mut r, [0x55, OUT, 8, 347, 0]), Ok(1));
+    assert_eq!(r.h.results.borrow().last().unwrap(), &Some((OUT, 8)));
+    assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
 }
 
 /// The offsets of SteamUGCDetails_t's members on Windows and on Linux, and their

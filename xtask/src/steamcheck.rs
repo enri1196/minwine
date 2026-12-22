@@ -71,7 +71,7 @@ const EXPECTED: [&str; 24] = [
 /// compares them), with `|` between a check's good answers where the account or
 /// the app decides which it is. Each reads only, unless its entry says who
 /// allowed what.
-const BRIDGE_CHECKS: [&str; 45] = [
+const BRIDGE_CHECKS: [&str; 43] = [
     // D1039: Steam Input's version of Steamworks v165.
     "input.init: yes",
     // D1044: the callback is set, replaced and cleared, in this process alone.
@@ -117,12 +117,10 @@ const BRIDGE_CHECKS: [&str; 45] = [
     // D1045: no byte behind a struct return, without a controller.
     "input.action-data: in-the-struct",
     // D1046: the overlay's state and the voice waiting, with nothing recorded;
-    // what a refused method's 0 stands for; and two refused methods, which the
-    // unit tests show never reach the client.
+    // and what the 0 of a call that was not made stands for.
     "utils.overlay: same-in-every-version",
     "user.available-voice: not-recording",
     "utils.no-call: failed",
-    "apps.refused: nothing-done",
     // D1047: reads of the small interfaces: nothing is played, registered,
     // photographed or put on a timeline.
     "applist.answers: consistent",
@@ -136,12 +134,10 @@ const BRIDGE_CHECKS: [&str; 45] = [
     "http.completed: windows-layout",
     // D1049: a public query for Spacewar's workshop items, read through every
     // ISteamUGC version; one item's details, in the size of an older SDK too;
-    // the number subscribed to; and two refused methods, which the unit tests
-    // show never reach the client.
+    // and the number subscribed to.
     "ugc.query: same-in-every-version",
     "ugc.older-result: cut-to-its-size",
     "ugc.subscribed: same-in-every-version",
-    "ugc.refused: nothing-done",
     // D1050: Spacewar's items of the user's own inventory, its item definitions
     // and their prices, read through both ISteamInventory versions. Nothing is
     // granted, used up, traded or bought. The second answer of each says that

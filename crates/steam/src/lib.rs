@@ -630,9 +630,9 @@ impl Engine {
         let args = arg_slice(block, m);
         match m.conv {
             Conv::Unbridged => Err(CallError::NotBridged),
-            Conv::Refuse | Conv::RefuseHandle => {
+            Conv::Refuse => {
                 self.once(log, format!("steam: {version}::{} is not forwarded (D787); it did nothing", m.name));
-                Ok(if m.conv == Conv::RefuseHandle { steam::INVALID_HANDLE } else { 0 })
+                Ok(0)
             }
             Conv::CallbackCheck => {
                 host.call(m.name, address, m.linux, &[host.callback_registered_fn()]);

@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-22
 - **Milestone:** M11
-- **Amended by:** —
+- **Amended by:** D1051
 - **Superseded by:** —
 
 The Steam bridge describes `STEAMINVENTORY_INTERFACE_V002` (37 slots) and `V003`

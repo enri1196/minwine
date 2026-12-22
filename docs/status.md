@@ -1195,10 +1195,8 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - Games reach Steam's social and account features through the bridge: invites,
   chat rooms, friend messages, rich presence, voice, advertised servers,
   leaderboards, DLC installs, text input and the controller binding panel, in
-  every interface version it carries. Five kinds of call stay refused: renaming
-  the user, resetting stats, clearing an achievement, marking the files corrupt
-  and changing the beta branch. Each method that reaches other people is named
-  once in the log, without what was sent (M11, D1046).
+  every interface version it carries. Each method that reaches other people is
+  named once in the log, without what was sent (M11, D1046).
 - The Steam bridge carries the small interfaces: screenshots for the user's
   Steam library, game recording's timeline, Steam's music player, parental
   settings, broadcasts and videos, the app list and the music remote. For the
@@ -1208,12 +1206,16 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   requests (M11, D1048).
 - Games can use the Steam Workshop through the bridge: ISteamUGC 010, 015, 016, 020
   and 021, with queries, subscriptions, downloads, installed items' folders and
-  playtime. Publishing and deleting items, votes, favourites and dependencies are
-  refused until the user allows them for a game. A game built with an older Steam
-  SDK gets each call result in its own size (M11, D1049).
+  playtime. A game built with an older Steam SDK gets each call result in its own
+  size (M11, D1049).
 - The Steam bridge carries ISteamInventory V002 and V003: a game reads, grants, uses
   up, exchanges and trades the user's Steam items and starts purchases as on Windows
   (M11, D1050).
+- The Steam bridge refuses no call for what it does. A game can publish, change and
+  delete Workshop items, vote, keep favourites, clear achievements and stats, change
+  the beta branch, mark the installed files corrupt and rename the user, as on
+  Windows. What stays out is deprecated by Valve or would break the bridge itself
+  (M11, D1051).
 - The display driver identity (M11, D845 to D849): each AMD card, and
   each NVIDIA card under NVIDIA's own driver, has an in-memory, read-only
   display class key (`Control\Class\{4d36e968-...}\NNNN`) with its name,

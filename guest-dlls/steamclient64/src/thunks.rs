@@ -4617,11 +4617,11 @@ pub extern "system" fn s30_39(this: u64, a0: u64, a1: u64) -> u64 {
 }
 
 pub extern "system" fn s30_40(this: u64, a0: u64, a1: u64) -> u64 {
-    forward(30, 40, this, &[a0, a1])
+    forward_paths(30, 40, this, &[a0, a1])
 }
 
 pub extern "system" fn s30_41(this: u64, a0: u64, a1: u64) -> u64 {
-    forward(30, 41, this, &[a0, a1])
+    forward_paths(30, 41, this, &[a0, a1])
 }
 
 pub extern "system" fn s30_42(this: u64, a0: u64, a1: u64) -> u64 {
@@ -4633,7 +4633,7 @@ pub extern "system" fn s30_43(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
 }
 
 pub extern "system" fn s30_44(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
-    forward(30, 44, this, &[a0, a1, a2])
+    forward_paths(30, 44, this, &[a0, a1, a2])
 }
 
 pub extern "system" fn s30_45(this: u64, a0: u64, a1: u64) -> u64 {
@@ -4641,7 +4641,7 @@ pub extern "system" fn s30_45(this: u64, a0: u64, a1: u64) -> u64 {
 }
 
 pub extern "system" fn s30_46(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
-    forward(30, 46, this, &[a0, a1, a2])
+    forward_paths(30, 46, this, &[a0, a1, a2])
 }
 
 pub extern "system" fn s30_47(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
@@ -6957,11 +6957,11 @@ pub extern "system" fn s50_45(this: u64, a0: u64, a1: u64) -> u64 {
 }
 
 pub extern "system" fn s50_46(this: u64, a0: u64, a1: u64) -> u64 {
-    forward(50, 46, this, &[a0, a1])
+    forward_paths(50, 46, this, &[a0, a1])
 }
 
 pub extern "system" fn s50_47(this: u64, a0: u64, a1: u64) -> u64 {
-    forward(50, 47, this, &[a0, a1])
+    forward_paths(50, 47, this, &[a0, a1])
 }
 
 pub extern "system" fn s50_48(this: u64, a0: u64, a1: u64) -> u64 {
@@ -6981,7 +6981,7 @@ pub extern "system" fn s50_51(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
 }
 
 pub extern "system" fn s50_52(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
-    forward(50, 52, this, &[a0, a1, a2])
+    forward_paths(50, 52, this, &[a0, a1, a2])
 }
 
 pub extern "system" fn s50_53(this: u64, a0: u64, a1: u64) -> u64 {
@@ -6989,7 +6989,7 @@ pub extern "system" fn s50_53(this: u64, a0: u64, a1: u64) -> u64 {
 }
 
 pub extern "system" fn s50_54(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
-    forward(50, 54, this, &[a0, a1, a2])
+    forward_paths(50, 54, this, &[a0, a1, a2])
 }
 
 pub extern "system" fn s50_55(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
@@ -7303,11 +7303,11 @@ pub extern "system" fn s51_47(this: u64, a0: u64, a1: u64) -> u64 {
 }
 
 pub extern "system" fn s51_48(this: u64, a0: u64, a1: u64) -> u64 {
-    forward(51, 48, this, &[a0, a1])
+    forward_paths(51, 48, this, &[a0, a1])
 }
 
 pub extern "system" fn s51_49(this: u64, a0: u64, a1: u64) -> u64 {
-    forward(51, 49, this, &[a0, a1])
+    forward_paths(51, 49, this, &[a0, a1])
 }
 
 pub extern "system" fn s51_50(this: u64, a0: u64, a1: u64) -> u64 {
@@ -7327,7 +7327,7 @@ pub extern "system" fn s51_53(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
 }
 
 pub extern "system" fn s51_54(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
-    forward(51, 54, this, &[a0, a1, a2])
+    forward_paths(51, 54, this, &[a0, a1, a2])
 }
 
 pub extern "system" fn s51_55(this: u64, a0: u64, a1: u64) -> u64 {
@@ -7335,7 +7335,7 @@ pub extern "system" fn s51_55(this: u64, a0: u64, a1: u64) -> u64 {
 }
 
 pub extern "system" fn s51_56(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
-    forward(51, 56, this, &[a0, a1, a2])
+    forward_paths(51, 56, this, &[a0, a1, a2])
 }
 
 pub extern "system" fn s51_57(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
@@ -7665,11 +7665,11 @@ pub extern "system" fn s52_51(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
 }
 
 pub extern "system" fn s52_52(this: u64, a0: u64, a1: u64) -> u64 {
-    forward(52, 52, this, &[a0, a1])
+    forward_paths(52, 52, this, &[a0, a1])
 }
 
 pub extern "system" fn s52_53(this: u64, a0: u64, a1: u64) -> u64 {
-    forward(52, 53, this, &[a0, a1])
+    forward_paths(52, 53, this, &[a0, a1])
 }
 
 pub extern "system" fn s52_54(this: u64, a0: u64, a1: u64) -> u64 {
@@ -7689,7 +7689,7 @@ pub extern "system" fn s52_57(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
 }
 
 pub extern "system" fn s52_58(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
-    forward(52, 58, this, &[a0, a1, a2])
+    forward_paths(52, 58, this, &[a0, a1, a2])
 }
 
 pub extern "system" fn s52_59(this: u64, a0: u64, a1: u64) -> u64 {
@@ -7697,7 +7697,7 @@ pub extern "system" fn s52_59(this: u64, a0: u64, a1: u64) -> u64 {
 }
 
 pub extern "system" fn s52_60(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
-    forward(52, 60, this, &[a0, a1, a2])
+    forward_paths(52, 60, this, &[a0, a1, a2])
 }
 
 pub extern "system" fn s52_61(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
@@ -8043,11 +8043,11 @@ pub extern "system" fn s53_51(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
 }
 
 pub extern "system" fn s53_52(this: u64, a0: u64, a1: u64) -> u64 {
-    forward(53, 52, this, &[a0, a1])
+    forward_paths(53, 52, this, &[a0, a1])
 }
 
 pub extern "system" fn s53_53(this: u64, a0: u64, a1: u64) -> u64 {
-    forward(53, 53, this, &[a0, a1])
+    forward_paths(53, 53, this, &[a0, a1])
 }
 
 pub extern "system" fn s53_54(this: u64, a0: u64, a1: u64) -> u64 {
@@ -8067,7 +8067,7 @@ pub extern "system" fn s53_57(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
 }
 
 pub extern "system" fn s53_58(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
-    forward(53, 58, this, &[a0, a1, a2])
+    forward_paths(53, 58, this, &[a0, a1, a2])
 }
 
 pub extern "system" fn s53_59(this: u64, a0: u64, a1: u64) -> u64 {
@@ -8075,7 +8075,7 @@ pub extern "system" fn s53_59(this: u64, a0: u64, a1: u64) -> u64 {
 }
 
 pub extern "system" fn s53_60(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
-    forward(53, 60, this, &[a0, a1, a2])
+    forward_paths(53, 60, this, &[a0, a1, a2])
 }
 
 pub extern "system" fn s53_61(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
