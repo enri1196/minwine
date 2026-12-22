@@ -936,6 +936,48 @@ Read on 2026-12-22, for `SteamInputActionEvent_t`.
   `steam_api64.dll` copies it in moves of 8, 4 and 1 bytes, and `lsteamclient`
   writes 13.
 
+### Leaderboard entries, UserStats results and action data (slice S7, D1045)
+
+Read on 2026-12-22.
+
+**`GetDownloadedLeaderboardEntry`.** Each flat wrapper jumps to the slot
+`interfaces.txt` has, with its arguments as they came. `lsteamclient` 011, 012 and
+013 call Linux slots 30, 30 and 29. They convert the entry before and after the
+call and pass the details pointer and its count on. The converter moves the last
+u64 between 0x18 (Windows) and 0x14 (Linux).
+
+**Action data.** Bytes that `lsteamclient` writes for each method, and that the flat
+wrapper of a `steam_api64.dll` copies:
+
+| interface | digital | analog | motion | wrapper read in |
+|---|---:|---:|---:|---|
+| SteamInput005 | 2 | 13 | 40 | God of War (2018) |
+| SteamInput006 | 2 | 13 | 40 | God of War Ragnarök |
+| SteamInput007 | 2 | 13 | 40 | The Witcher 3 (v165) |
+| SteamController006 | 2 | 13 | 40 | NieR Replicant |
+| SteamController008 | 2 | 13 | 40 | the first three |
+
+The motion data was read in `lsteamclient` for SteamController006 and in every
+wrapper.
+
+**UserStats results.** Sizes the Linux client sent to Spacewar (app 480), from
+`m_cubParam` with no layout for the id in the table:
+
+| id | bytes | id | bytes |
+|---:|---:|---:|---:|
+| 1102 | 12 | 1107 | 8 |
+| 1104 | 12 | 1109 | 144 |
+| 1105 | 20 | 1110 | 12 |
+| | | 1112 | 12 |
+
+- `lsteamclient`'s callback table has 1106 (32 bytes on Windows, 28 on Linux),
+  1111 (16, 12) and a 1112 of (24, 20), whose members are a u64, 32 bits and
+  another u64.
+- **The client does not check the size it is given** in
+  `Steam_GetAPICallResult`: asked with 1 or with 99 bytes for one of these
+  results it answers true, and it writes as many bytes as it was asked for. A
+  second question about the same call is false.
+
 ### Arguments that a later slice needs
 
 Observed in the flat wrappers or in lsteamclient's argument handling; the

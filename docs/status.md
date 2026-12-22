@@ -1187,6 +1187,11 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - Steam Input's action events reach the game: the function given to
   `EnableActionEventCallbacks` runs from `RunFrame`, on the calling thread, in
   every SteamInput version the bridge carries (M11, D1044).
+- Leaderboard entries reach a game: `GetDownloadedLeaderboardEntry` works in
+  every ISteamUserStats version the bridge carries, and the results of all of
+  that interface's calls arrive in the Windows layout. A stick's or trigger's
+  data (`GetAnalogActionData`) no longer overwrites the three bytes behind it
+  (M11, D1045).
 - The display driver identity (M11, D845 to D849): each AMD card, and
   each NVIDIA card under NVIDIA's own driver, has an in-memory, read-only
   display class key (`Control\Class\{4d36e968-...}\NNNN`) with its name,

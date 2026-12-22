@@ -31,6 +31,7 @@
 // 2 when there is no pipe or no signed-in user, 3 when the DLL, an export or
 // versions.txt is missing. A `null` object does not change it: steam-check
 // knows which ones to expect.
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -598,7 +599,7 @@ typedef struct {
 static void stats_stored(const CallbackMsg *msg, void *context) {
     uint64_t game;
     // The game's ID (its app is the low 24 bits), then the EResult.
-    if (msg->id == 1102 && msg->size >= 12) {
+    if (msg->id == 1102 && msg->size == 16) {
         memcpy(&game, msg->param, 8);
         if ((game & 0xFFFFFF) == APP) {
             memcpy(&((Stored *)context)->result, (char *)msg->param + 8, 4);
@@ -758,6 +759,170 @@ static const char *glyph(void) {
     return "dos-path";
 }
 
+// D1045: ISteamUserStats' call results and LeaderboardEntry_t, all reads.
+
+// The game ID a call result begins with is Spacewar's, and its EResult, at 8,
+// is there: what Steam's servers say about the stats is not the bridge's.
+static const char *own_result(uint64_t call, int id) {
+    struct {
+        uint64_t game;
+        int32_t result;
+        uint32_t padding;
+    } r = {0, 0, 0};
+    const char *answer = delivered(wait_call(call, id, &r, sizeof r));
+    return strcmp(answer, "delivered") ? answer : (r.game & 0xFFFFFF) != APP ? "another-game" : r.result ? answer : "zero-result";
+}
+// STEAMUSERSTATS_INTERFACE_VERSION013 32, GetNumberOfCurrentPlayers:
+// NumberOfCurrentPlayers_t (1107), a bool and a count, which is not printed.
+// 33, RequestGlobalAchievementPercentages, and 37, RequestGlobalStats(days):
+// GlobalAchievementPercentagesReady_t (1110) and GlobalStatsReceived_t (1112).
+static const char *player_count(void) {
+    void *stats = interface_of("STEAMUSERSTATS_INTERFACE_VERSION013");
+    if (!stats) {
+        return "null";
+    }
+    int32_t r[2] = {0, -1};
+    const char *answer = wait_call(SLOT(stats, 32, uint64_t(*)(void *))(stats), 1107, r, sizeof r);
+    return strcmp(answer, CALL_OK) ? answer : (r[0] & 0xFF) != 1 ? "no-success" : r[1] > 0 ? "counted" : "none";
+}
+static const char *global_stats(void) {
+    void *stats = interface_of("STEAMUSERSTATS_INTERFACE_VERSION013");
+    if (!stats) {
+        return "null";
+    }
+    const char *r = own_result(SLOT(stats, 33, uint64_t(*)(void *))(stats), 1110);
+    return strcmp(r, "delivered") ? r : own_result(SLOT(stats, 37, uint64_t(*)(void *, int))(stats, 1), 1112);
+}
+
+// Spacewar's leaderboard "Feet Traveled": found, never created, and nothing is
+// uploaded. Its first three entries are asked for, and each UserStats version's
+// GetDownloadedLeaderboardEntry(entries, index, entry, details, max) reads them.
+// An entry names a player: it is compared, never printed. False, about an index
+// past the last, leaves the program's memory as it was.
+typedef struct {
+    uint64_t player;
+    int32_t rank, score, details;
+    uint32_t padding;
+    uint64_t ugc;
+    uint8_t guard[8];
+} Entry; // LeaderboardEntry_t, 32 bytes on Windows, and what lies behind it
+_Static_assert(offsetof(Entry, ugc) == 24 && offsetof(Entry, guard) == 32, "the Windows layout");
+static const char *leaderboard(void) {
+    static const struct {
+        const char *version;
+        int slot;
+    } STATS[] = {{"STEAMUSERSTATS_INTERFACE_VERSION011", 30},
+                 {"STEAMUSERSTATS_INTERFACE_VERSION012", 30},
+                 {"STEAMUSERSTATS_INTERFACE_VERSION013", 29}};
+    enum { VERSIONS = sizeof STATS / sizeof *STATS, ASKED = 3, DETAILS = 64 };
+    typedef uint8_t (*GetEntry)(void *, uint64_t, int, void *, int32_t *, int);
+    void *last = interface_of("STEAMUSERSTATS_INTERFACE_VERSION013");
+    if (!last) {
+        return "null";
+    }
+    // 22 FindLeaderboard: LeaderboardFindResult_t (1104).
+    struct {
+        uint64_t board;
+        uint8_t found[8];
+    } find = {0, {0}};
+    const char *r = wait_call(SLOT(last, 22, uint64_t(*)(void *, const char *))(last, "Feet Traveled"), 1104, &find, sizeof find);
+    if (strcmp(r, CALL_OK) || find.found[0] != 1 || !find.board) {
+        return strcmp(r, CALL_OK) ? r : "not-found";
+    }
+    // 27 DownloadLeaderboardEntries(board, global, first, last):
+    // LeaderboardScoresDownloaded_t (1105).
+    struct {
+        uint64_t board, entries;
+        int32_t count;
+        uint32_t padding;
+    } scores = {0, 0, 0, 0};
+    typedef uint64_t (*Download)(void *, uint64_t, int, int, int);
+    r = wait_call(SLOT(last, 27, Download)(last, find.board, 0, 1, ASKED), 1105, &scores, sizeof scores);
+    if (strcmp(r, CALL_OK) || scores.board != find.board || !scores.entries) {
+        return strcmp(r, CALL_OK) ? r : "another-board";
+    }
+    if (scores.count < 1 || scores.count > ASKED) {
+        return "wrong-count";
+    }
+    // The client frees the entries once all were read: the last one is read last.
+    Entry blank, e, first[ASKED];
+    int32_t details[DETAILS + 1];
+    memset(&blank, 0xEE, sizeof blank);
+    for (int i = 0; i < scores.count; i++) {
+        for (int v = 0; v < VERSIONS; v++) {
+            void *stats = interface_of(STATS[v].version);
+            if (!stats) {
+                return "null";
+            }
+            GetEntry get = SLOT(stats, STATS[v].slot, GetEntry);
+            e = blank;
+            memset(details, 0xEE, sizeof details);
+            if (get(stats, scores.entries, scores.count, &e, details, DETAILS) || memcmp(&e, &blank, sizeof e)) {
+                return "written-by-a-false";
+            }
+            // Without a details array its size is 0 (the reference).
+            if (!get(stats, scores.entries, i, &e, v ? details : NULL, v ? DETAILS : 0)) {
+                return "no-entry";
+            }
+            if (memcmp(e.guard, blank.guard, sizeof e.guard) || (uint32_t)details[DETAILS] != 0xEEEEEEEE) {
+                return "past-the-end";
+            }
+            // An individual account of the public universe, the rank asked for.
+            if (e.player >> 52 != 0x011 || e.rank != i + 1 || e.score < 0 || e.details < 0 || e.details > DETAILS) {
+                return "not-an-entry";
+            }
+            if (e.padding != 0xEEEEEEEE || e.ugc == blank.ugc) {
+                return "not-the-windows-layout";
+            }
+            if (!v) {
+                first[i] = e;
+            } else if (memcmp(&e, &first[i], sizeof e)) {
+                return "differs-by-version";
+            }
+        }
+    }
+    return "entries-read";
+}
+
+// D1045: the action data of every Steam Input version, for no controller: a
+// struct through MSVC's hidden pointer, of 2, 13 and 40 bytes, and nothing
+// behind it. ISteamController versions share it.
+static const char *action_data(void) {
+    static const struct {
+        const char *version;
+        int slots[3]; // GetDigitalActionData, GetAnalogActionData, GetMotionData
+    } INPUTS[] = {{"SteamInput005", {17, 21, 29}},
+                  {"SteamInput006", {17, 21, 29}},
+                  {"SteamInput007", {17, 21, 29}},
+                  {"SteamController006", {13, 16, 25}},
+                  {"SteamController008", {12, 15, 20}}};
+    static const size_t SIZES[] = {2, 13, 40};
+    if (!input) {
+        return "null";
+    }
+    for (size_t i = 0; i < sizeof INPUTS / sizeof *INPUTS; i++) {
+        void *object = interface_of(INPUTS[i].version);
+        if (!object) {
+            return "null";
+        }
+        for (int k = 0; k < 3; k++) {
+            uint8_t data[48], unwritten[48];
+            memset(data, 0xEE, sizeof data);
+            memset(unwritten, 0xEE, sizeof unwritten);
+            int slot = INPUTS[i].slots[k];
+            void *ret = k == 2 ? SLOT(object, slot, void *(*)(void *, void *, uint64_t))(object, data, 0)
+                               : SLOT(object, slot, void *(*)(void *, void *, uint64_t, uint64_t))(object, data, 0, 0);
+            if (ret != data || !memcmp(data, unwritten, SIZES[k])) {
+                return "not-written";
+            }
+            if (memcmp(data + SIZES[k], unwritten, sizeof data - SIZES[k])) {
+                return k == 0 ? "past-the-digital" : k == 1 ? "past-the-analog" : "past-the-motion";
+            }
+        }
+    }
+    return "in-the-struct";
+}
+
 static const struct {
     const char *name;
     const char *good;
@@ -786,6 +951,10 @@ static const struct {
     {"stats.set-float", "stored", set_float},
     {"apps.install-dir", "dos-path", install_dir},
     {"input.glyph", "dos-path", glyph},
+    {"stats.players", "counted", player_count},
+    {"stats.global", "delivered", global_stats},
+    {"stats.leaderboard", "entries-read", leaderboard},
+    {"input.action-data", "in-the-struct", action_data},
 };
 
 // --------------------------------------------------------------------- main

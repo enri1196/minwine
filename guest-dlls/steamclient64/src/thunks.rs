@@ -1388,8 +1388,8 @@ pub extern "system" fn s10_29(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
     forward(10, 29, this, &[a0, a1, a2])
 }
 
-pub extern "system" fn s10_30(_this: u64) -> u64 {
-    unbridged(10, 30)
+pub extern "system" fn s10_30(this: u64, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> u64 {
+    forward(10, 30, this, &[a0, a1, a2, a3, a4])
 }
 
 pub extern "system" fn s10_31(_this: u64) -> u64 {
@@ -1835,7 +1835,7 @@ pub extern "system" fn s13_20(this: u64, a0: u64) -> u64 {
 }
 
 pub extern "system" fn s13_21(this: u64, ret: u64, a0: u64, a1: u64) -> u64 {
-    sret_struct(13, 21, this, ret, 16, &[a0, a1])
+    sret_struct(13, 21, this, ret, 13, &[a0, a1])
 }
 
 pub extern "system" fn s13_22(this: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
@@ -2347,7 +2347,7 @@ pub extern "system" fn s15_20(this: u64, a0: u64) -> u64 {
 }
 
 pub extern "system" fn s15_21(this: u64, ret: u64, a0: u64, a1: u64) -> u64 {
-    sret_struct(15, 21, this, ret, 16, &[a0, a1])
+    sret_struct(15, 21, this, ret, 13, &[a0, a1])
 }
 
 pub extern "system" fn s15_22(this: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
@@ -2517,7 +2517,7 @@ pub extern "system" fn s16_14(this: u64, a0: u64) -> u64 {
 }
 
 pub extern "system" fn s16_15(this: u64, ret: u64, a0: u64, a1: u64) -> u64 {
-    sret_struct(16, 15, this, ret, 16, &[a0, a1])
+    sret_struct(16, 15, this, ret, 13, &[a0, a1])
 }
 
 pub extern "system" fn s16_16(this: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
@@ -3824,8 +3824,8 @@ pub extern "system" fn s24_29(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
     forward(24, 29, this, &[a0, a1, a2])
 }
 
-pub extern "system" fn s24_30(_this: u64) -> u64 {
-    unbridged(24, 30)
+pub extern "system" fn s24_30(this: u64, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> u64 {
+    forward(24, 30, this, &[a0, a1, a2, a3, a4])
 }
 
 pub extern "system" fn s24_31(_this: u64) -> u64 {
@@ -4255,7 +4255,7 @@ pub extern "system" fn s27_15(this: u64, a0: u64) -> u64 {
 }
 
 pub extern "system" fn s27_16(this: u64, ret: u64, a0: u64, a1: u64) -> u64 {
-    sret_struct(27, 16, this, ret, 16, &[a0, a1])
+    sret_struct(27, 16, this, ret, 13, &[a0, a1])
 }
 
 pub extern "system" fn s27_17(this: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {
@@ -6230,8 +6230,8 @@ pub extern "system" fn s43_28(this: u64, a0: u64, a1: u64, a2: u64) -> u64 {
     forward(43, 28, this, &[a0, a1, a2])
 }
 
-pub extern "system" fn s43_29(_this: u64) -> u64 {
-    unbridged(43, 29)
+pub extern "system" fn s43_29(this: u64, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> u64 {
+    forward(43, 29, this, &[a0, a1, a2, a3, a4])
 }
 
 pub extern "system" fn s43_30(_this: u64) -> u64 {
@@ -6451,7 +6451,7 @@ pub extern "system" fn s45_20(this: u64, a0: u64) -> u64 {
 }
 
 pub extern "system" fn s45_21(this: u64, ret: u64, a0: u64, a1: u64) -> u64 {
-    sret_struct(45, 21, this, ret, 16, &[a0, a1])
+    sret_struct(45, 21, this, ret, 13, &[a0, a1])
 }
 
 pub extern "system" fn s45_22(this: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {

@@ -884,6 +884,30 @@ mod tests {
         b
     }
 
+    /// D1045: Steam Input's analog data, 13 bytes packed to one.
+    #[repr(C, packed)]
+    struct AnalogData(i32, f32, f32, bool);
+
+    extern "C" fn analog(this: u64, a: u64) -> AnalogData {
+        AnalogData(get(this) as i32, 1.0, a as f32, true)
+    }
+
+    /// D1045: a struct of 9 to 15 bytes comes back in rax:rdx as one of 16
+    /// does, its floats among the integers.
+    #[test]
+    fn a_thirteen_byte_struct_comes_back_in_two_registers() {
+        assert_eq!(size_of::<AnalogData>(), 13);
+        let vtable = [std::hint::black_box(analog as *const () as usize)];
+        let object = Object { vtable: vtable.as_ptr(), value: 7 };
+        let o = &object as *const Object as u64;
+        let bytes = call_method_wide(o, 0, &[9]).unwrap().to_le_bytes();
+        let want = [&7i32.to_le_bytes()[..], &1f32.to_le_bytes(), &9f32.to_le_bytes(), &[1]].concat();
+        assert_eq!(bytes[..13], want);
+        let by_class = SysvArgs { ints: &[9], floats: &[], stack: &[] };
+        let bytes = call_method_by_class(o, 0, by_class, Returns::RaxRdx).unwrap().to_le_bytes();
+        assert_eq!(bytes[..13], want);
+    }
+
     /// D817: a 16-byte struct comes back in rax:rdx, a 40-byte one through
     /// the hidden pointer before `this`.
     #[test]

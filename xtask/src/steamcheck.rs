@@ -67,7 +67,7 @@ const EXPECTED: [&str; 24] = [
 /// The lines `--bridge` wants after the versions' `object` lines: one per row
 /// of `CHECKS` in `tests/guest-progs/m11_steam_bridge.c`, in its order (a test
 /// compares them). Each reads only, unless its entry says who allowed what.
-const BRIDGE_CHECKS: [&str; 23] = [
+const BRIDGE_CHECKS: [&str; 27] = [
     // D1039: Steam Input's version of Steamworks v165.
     "input.init: yes",
     // D1044: the callback is set, replaced and cleared, in this process alone.
@@ -104,6 +104,14 @@ const BRIDGE_CHECKS: [&str; 23] = [
     // D1043: paths the client gives, which open under that name.
     "apps.install-dir: dos-path",
     "input.glyph: dos-path",
+    // D1045: reads of ISteamUserStats: the players now, the global stats, and
+    // the first entries of Spacewar's own leaderboard, which is found, never
+    // created, and gets no score.
+    "stats.players: counted",
+    "stats.global: delivered",
+    "stats.leaderboard: entries-read",
+    // D1045: no byte behind a struct return, without a controller.
+    "input.action-data: in-the-struct",
 ];
 
 /// Described versions the user's Linux client answers NULL for, each with

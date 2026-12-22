@@ -4,8 +4,8 @@
 //! It writes the shared table (`steam_abi`, D837), the guest DLL's thunks
 //! and its `exports.def`. Interfaces and slots keep the order of the file:
 //! an interface's index is its position, so a new version is appended.
-//! Callback structs (D788) get both layouts: 8-byte packing (Windows) and
-//! 4-byte packing (Linux). `--report` counts the slots per interface and per
+//! Callback structs (D788) and the structs of `struct` lines (D1045) get both
+//! layouts: 8-byte packing (Windows) and 4-byte packing (Linux). `--report` counts the slots per interface and per
 //! class of the `why=` tags (D1038); it writes nothing.
 
 use std::collections::BTreeMap;
@@ -53,9 +53,10 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
         util::write(&root.join(path), text)?;
     }
     println!(
-        "steam-gen: {} interfaces, {} exports, {} callbacks written",
+        "steam-gen: {} interfaces, {} exports, {} structs, {} callbacks written",
         desc.interfaces.len(),
         desc.exports.len(),
+        desc.structs.len(),
         desc.callbacks.len()
     );
     Ok(())
@@ -65,15 +66,19 @@ pub fn run(root: &Path, args: &[String]) -> Result<()> {
 struct Desc {
     exports: Vec<(String, &'static str)>,
     interfaces: Vec<Iface>,
-    callbacks: Vec<Callback>,
+    /// The `struct` lines (D1045); an argument names one by its index.
+    structs: Vec<Layout>,
+    callbacks: Vec<(i32, Layout)>,
 }
 
+/// A struct in both layouts.
 #[derive(Debug, PartialEq)]
-struct Callback {
-    id: i32,
+struct Layout {
     name: String,
     windows_size: u16,
     linux_size: u16,
+    /// Its natural alignment: the largest of its members'.
+    align: u16,
     /// Windows offset, Linux offset, size, role.
     fields: Vec<(u16, u16, u16, &'static str)>,
 }
@@ -97,11 +102,18 @@ fn align(v: u16, a: u16) -> u16 {
     v.div_ceil(a) * a
 }
 
-/// A callback line's struct: each member at its natural alignment, capped
-/// at 8 (Windows) or 4 (Linux); the size rounded to the largest; an empty
-/// struct is 1 byte, as C++ makes it.
-fn layout(id: i32, name: &str, members: &[&str]) -> std::result::Result<Callback, &'static str> {
-    let (mut w, mut l, mut wmax, mut lmax) = (0u16, 0u16, 1u16, 1u16);
+/// `offset` moved on by `size`, with room left for the last alignment.
+fn past(offset: u16, size: u16) -> std::result::Result<u16, &'static str> {
+    offset.checked_add(size).filter(|&v| v <= u16::MAX - 7).ok_or("too large")
+}
+
+/// A callback or struct line's struct: each member at its natural alignment,
+/// capped at 8 (Windows) or 4 (Linux); the size rounded to the largest; an
+/// empty struct is 1 byte, as C++ makes it. A member whose kind is one of
+/// `structs` is that struct's fields, at its place and with its alignment
+/// (D1045).
+fn layout(name: &str, members: &[&str], structs: &[Layout]) -> std::result::Result<Layout, &'static str> {
+    let (mut w, mut l, mut max) = (0u16, 0u16, 1u16);
     let mut fields = Vec::new();
     let (mut has_id, mut has_size) = (false, false);
     for m in members {
@@ -110,27 +122,36 @@ fn layout(id: i32, name: &str, members: &[&str]) -> std::result::Result<Callback
             Some((k, n)) => (k, n.parse::<u16>().ok().filter(|&n| n > 0).ok_or("bad count")?),
             None => (kind, 1),
         };
+        if let Some(inner) = structs.iter().find(|s| s.name == kind) {
+            if count != 1 {
+                return Err("a struct member is one struct, not an array");
+            }
+            (w, l) = (align(w, inner.align.min(8)), align(l, inner.align.min(4)));
+            let start = (w, l);
+            (w, l) = (past(w, inner.windows_size)?, past(l, inner.linux_size)?);
+            fields.extend(inner.fields.iter().map(|&(fw, fl, n, role)| (start.0 + fw, start.1 + fl, n, role)));
+            max = max.max(inner.align);
+            continue;
+        }
         let (size, natural, role) = member(kind).ok_or("unknown member kind")?;
         if role != "Plain" && count != 1 {
             return Err("a callback-id or callback-size member is one value");
         }
         has_id |= role == "CallbackId";
         has_size |= role == "CallbackSize";
-        let (wa, la) = (natural.min(8), natural.min(4));
-        w = align(w, wa);
-        l = align(l, la);
+        w = align(w, natural.min(8));
+        l = align(l, natural.min(4));
         let total = size.checked_mul(count).ok_or("too large")?;
         fields.push((w, l, total, role));
-        w = w.checked_add(total).ok_or("too large")?;
-        l = l.checked_add(total).ok_or("too large")?;
-        wmax = wmax.max(wa);
-        lmax = lmax.max(la);
+        (w, l) = (past(w, total)?, past(l, total)?);
+        max = max.max(natural);
     }
     if has_id != has_size {
         return Err("callback-id and callback-size come together");
     }
-    let (windows_size, linux_size) = if fields.is_empty() { (1, 1) } else { (align(w, wmax), align(l, lmax)) };
-    Ok(Callback { id, name: name.into(), windows_size, linux_size, fields })
+    let (windows_size, linux_size) =
+        if fields.is_empty() { (1, 1) } else { (align(w, max.min(8)), align(l, max.min(4))) };
+    Ok(Layout { name: name.into(), windows_size, linux_size, align: max, fields })
 }
 
 #[derive(Debug, PartialEq)]
@@ -198,8 +219,26 @@ fn conv(word: &str) -> Option<&'static str> {
     })
 }
 
-/// The `Arg` expression of an argument word.
-fn arg(word: &str) -> Option<String> {
+/// The parts of an `in:<Name>` or `out:<Name>` word, with or without
+/// `*<count argument>` (D1045): whether it is out, the name and the argument.
+fn struct_word(word: &str) -> Option<(bool, &str, Option<u8>)> {
+    let (out, rest) = match word.strip_prefix("out:") {
+        Some(rest) => (true, rest),
+        None => (false, word.strip_prefix("in:")?),
+    };
+    Some(match rest.split_once('*') {
+        Some((name, count)) => (out, name, Some(count.parse().ok()?)),
+        None => (out, rest, None),
+    })
+}
+
+/// The `Arg` expression of an argument word; `structs` are the ones described
+/// before it.
+fn arg(word: &str, structs: &[Layout]) -> Option<String> {
+    if let Some((out, name, count)) = struct_word(word) {
+        let layout = u8::try_from(structs.iter().position(|s| s.name == name)?).ok()?;
+        return Some(format!("Struct {{ layout: {layout}, count: {count:?}, out: {out} }}"));
+    }
     Some(match word {
         "int" => "Int".into(),
         "ptr" => "Ptr".into(),
@@ -284,7 +323,7 @@ fn ret(word: &str) -> Option<String> {
 }
 
 fn parse(text: &str) -> Result<Desc> {
-    let mut desc = Desc { exports: Vec::new(), interfaces: Vec::new(), callbacks: Vec::new() };
+    let mut desc = Desc { exports: Vec::new(), interfaces: Vec::new(), structs: Vec::new(), callbacks: Vec::new() };
     for (n, raw) in text.lines().enumerate() {
         let line = raw.split('#').next().unwrap_or("").trim();
         if line.is_empty() {
@@ -309,10 +348,24 @@ fn parse(text: &str) -> Result<Desc> {
             "callback" => {
                 let [_, id, name, members @ ..] = &words[..] else { return Err(bad("callback <id> <Name> ...")) };
                 let id = id.parse::<i32>().map_err(|_| bad("bad callback id"))?;
-                if desc.callbacks.last().is_some_and(|c| c.id >= id) {
+                if desc.callbacks.last().is_some_and(|c| c.0 >= id) {
                     return Err(bad("callbacks go in increasing id order"));
                 }
-                desc.callbacks.push(layout(id, name, members).map_err(bad)?);
+                desc.callbacks.push((id, layout(name, members, &desc.structs).map_err(bad)?));
+            }
+            "struct" => {
+                let [_, name, members @ ..] = &words[..] else { return Err(bad("struct <Name> <member>:<kind> ...")) };
+                if members.is_empty() || name.contains([':', '*']) || member(name).is_some() {
+                    return Err(bad("struct <Name> <member>:<kind> ..."));
+                }
+                if desc.structs.iter().any(|s| s.name == *name) {
+                    return Err(bad("struct listed twice"));
+                }
+                let s = layout(name, members, &desc.structs).map_err(bad)?;
+                if s.fields.iter().any(|f| f.3 != "Plain") {
+                    return Err(bad("callback-id and callback-size belong to a callback"));
+                }
+                desc.structs.push(s);
             }
             "interface" => {
                 let [_, version, slots] = words[..] else { return Err(bad("interface <version> <slots>")) };
@@ -349,7 +402,7 @@ fn parse(text: &str) -> Result<Desc> {
                             return Err(bad("one pump flag"));
                         }
                     } else {
-                        args.push(arg(w).ok_or_else(|| bad("unknown argument kind"))?);
+                        args.push(arg(w, &desc.structs).ok_or_else(|| bad("unknown argument kind"))?);
                     }
                 }
                 if why.is_some() != matches!(conv, "Unbridged" | "Refuse") {
@@ -408,6 +461,22 @@ fn parse(text: &str) -> Result<Desc> {
                 {
                     return Err(bad("one path-out:<n>, whose size is the int argument <n>, returning bool or u32"));
                 }
+                let mut structs = rest.iter().filter_map(|w| struct_word(w)).peekable();
+                if structs.peek().is_some()
+                    && !(plain
+                        && ret != "HostPath"
+                        && paths + responses == 0
+                        && matches!(conv, "Forward" | "Unbridged"))
+                {
+                    return Err(bad(
+                        "a struct argument goes to a forwarded method with a plain return, no path and no response object",
+                    ));
+                }
+                if structs
+                    .any(|(_, _, n)| n.is_some_and(|n| args.get(usize::from(n)).map(String::as_str) != Some("Int")))
+                {
+                    return Err(bad("the count of in:<Name>*<n> and out:<Name>*<n> is the int argument <n>"));
+                }
                 if pumped.is_some() && !(conv == "Forward" && ret == "Void" && paths == 0) {
                     return Err(bad("pump goes on a forwarded method that returns void and takes no path"));
                 }
@@ -433,9 +502,9 @@ const HEADER: &str = "@generated by `cargo xtask steam-gen` from api/steam/inter
 
 fn render_table(d: &Desc) -> String {
     let mut s = format!("// {HEADER}\n");
-    s.push_str("//! The interfaces, exports and callbacks of `api/steam/interfaces.txt`\n//! (D787, D788).\n\n");
+    s.push_str("//! The interfaces, exports, structs and callbacks of\n//! `api/steam/interfaces.txt` (D787, D788, D1045).\n\n");
     s.push_str(
-        "use super::{Arg, Callback, Conv, Export, ExportKind, Field, Interface, Method, Responder, Ret, Role};\n\n",
+        "use super::{Arg, Callback, Conv, Export, ExportKind, Field, Interface, Layout, Method, Responder, Ret, Role};\n\n",
     );
     s.push_str("pub static EXPORTS: &[Export] = &[\n");
     for (name, kind) in &d.exports {
@@ -459,19 +528,28 @@ fn render_table(d: &Desc) -> String {
         }
         s.push_str("    ] },\n");
     }
+    s.push_str("];\n\npub static STRUCTS: &[Layout] = &[\n");
+    for l in &d.structs {
+        let _ = writeln!(s, "    {},", render_layout(l));
+    }
     s.push_str("];\n\npub static CALLBACKS: &[Callback] = &[\n");
-    for c in &d.callbacks {
-        let _ = writeln!(
-            s,
-            "    Callback {{ id: {}, name: \"{}\", windows_size: {}, linux_size: {}, fields: &[",
-            c.id, c.name, c.windows_size, c.linux_size
-        );
-        for (w, l, size, role) in &c.fields {
-            let _ = writeln!(s, "        Field {{ windows: {w}, linux: {l}, size: {size}, role: Role::{role} }},");
-        }
-        s.push_str("    ] },\n");
+    for (id, l) in &d.callbacks {
+        let _ = writeln!(s, "    Callback {{ id: {id}, layout: {} }},", render_layout(l));
     }
     s.push_str("];\n");
+    s
+}
+
+/// The `Layout` expression of a struct.
+fn render_layout(l: &Layout) -> String {
+    let mut s = format!(
+        "Layout {{ name: \"{}\", windows_size: {}, linux_size: {}, fields: &[\n",
+        l.name, l.windows_size, l.linux_size
+    );
+    for (w, l, size, role) in &l.fields {
+        let _ = writeln!(s, "        Field {{ windows: {w}, linux: {l}, size: {size}, role: Role::{role} }},");
+    }
+    s.push_str("    ] }");
     s
 }
 
@@ -520,12 +598,13 @@ fn render_report(d: &Desc) -> String {
     let exports = |kind: &str| d.exports.iter().filter(|(_, k)| *k == kind).count();
     let _ = writeln!(
         s,
-        "\nexports: {} ({} bridge, {} stub, {} unbridged); callback layouts: {}",
+        "\nexports: {} ({} bridge, {} stub, {} unbridged); callback layouts: {}; struct layouts: {}",
         d.exports.len(),
         exports("Bridge"),
         exports("Stub"),
         exports("Unbridged"),
-        d.callbacks.len()
+        d.callbacks.len(),
+        d.structs.len()
     );
     s
 }
@@ -677,7 +756,7 @@ callback 11 Empty_t
     #[test]
     fn callback_layouts_follow_each_packing() {
         let d = parse(SMALL).unwrap();
-        let [done, mixed, text, empty] = &d.callbacks[..] else { panic!("four callbacks") };
+        let [(_, done), (_, mixed), (_, text), (_, empty)] = &d.callbacks[..] else { panic!("four callbacks") };
         assert_eq!((done.windows_size, done.linux_size), (16, 16));
         // i32, then a u64: 8-aligned on Windows, 4-aligned on Linux.
         assert_eq!(mixed.fields, vec![(0, 0, 4, "Plain"), (8, 4, 8, "Plain"), (16, 12, 1, "Plain")]);
@@ -713,7 +792,7 @@ callback 11 Empty_t
         assert_eq!(stack_words("U64", &many), 2 + 3);
         assert!(render_table(&d).contains("args: &[Arg::Int, Arg::Mem(20), Arg::U16, Arg::Bool] }"));
         assert!(render_thunks(&d).contains("forward(0, 2, this, &[a0])"), "a converted slot has a thunk");
-        let [fail, status] = &d.callbacks[..] else { panic!("two callbacks") };
+        let [(_, fail), (_, status)] = &d.callbacks[..] else { panic!("two callbacks") };
         assert_eq!((fail.windows_size, fail.linux_size), (9, 9));
         assert_eq!(status.fields[2], (12, 12, 4, "Plain"));
         assert_eq!((status.windows_size, status.linux_size), (16, 16));
@@ -855,7 +934,7 @@ callback 11 Empty_t
             assert!(thunks.contains(want), "{want}");
         }
         // Each class has its registers, and what is left goes on the stack.
-        let args = |s: &str| s.split_whitespace().map(|w| arg(w).unwrap()).collect::<Vec<_>>();
+        let args = |s: &str| s.split_whitespace().map(|w| arg(w, &[]).unwrap()).collect::<Vec<_>>();
         for (ret, list, words) in [
             ("Bool", "str f32 f64 int int int int", 0),
             ("Bool", "f32 f32 f32 f32 f32 f32 f32 f32 int int int int int", 0),
@@ -966,6 +1045,114 @@ callback 11 Empty_t
         }
     }
 
+    /// D1045: `struct` lines in both layouts, one inside another and inside a
+    /// callback, and the arguments that name them.
+    #[test]
+    fn struct_layouts_and_arguments() {
+        let d = parse(
+            "struct Entry_t a:steamid b:i32*3 c:u64\n\
+             struct Small_t a:u8 b:u16\n\
+             struct Outer_t a:u8 b:Entry_t c:Small_t d:bool\n\
+             interface A 5\n\
+             0 Get forward bool int out:Entry_t ptr int\n\
+             1 List forward i32 out:Outer_t*1 int\n\
+             2 Set forward void in:Small_t in:Entry_t*2 int pump\n\
+             3 Later unbridged bool out:Entry_t why=planned\n\
+             4 Float forward bool f32 out:Entry_t\n\
+             callback 7 Result_t a:i32 b:Outer_t c:u8\n",
+        )
+        .unwrap();
+        let [entry, small, outer] = &d.structs[..] else { panic!("three structs") };
+        assert_eq!(entry.fields, [(0, 0, 8, "Plain"), (8, 8, 12, "Plain"), (24, 20, 8, "Plain")]);
+        assert_eq!((entry.windows_size, entry.linux_size, entry.align), (32, 28, 8));
+        assert_eq!((small.windows_size, small.linux_size, small.align), (4, 4, 2));
+        // The inner struct at its own alignment: 8 on Windows, 4 on Linux. Its
+        // first member, a CSteamID, would go to 1 by itself.
+        let want = [(0, 0, 1), (8, 4, 8), (16, 12, 12), (32, 24, 8), (40, 32, 1), (42, 34, 2), (44, 36, 1)];
+        assert_eq!(outer.fields, want.map(|(w, l, n)| (w, l, n, "Plain")));
+        assert_eq!((outer.windows_size, outer.linux_size), (48, 40));
+        let (id, result) = &d.callbacks[0];
+        assert_eq!((*id, result.windows_size, result.linux_size), (7, 64, 48));
+        assert_eq!((result.fields[1].0, result.fields[1].1, result.fields.len()), (8, 4, 9));
+
+        let table = render_table(&d);
+        for want in [
+            "args: &[Arg::Int, Arg::Struct { layout: 0, count: None, out: true }, Arg::Ptr, Arg::Int] }",
+            "args: &[Arg::Struct { layout: 2, count: Some(1), out: true }, Arg::Int] }",
+            "args: &[Arg::Struct { layout: 1, count: None, out: false }, Arg::Struct { layout: 0, count: Some(2), out: false }, Arg::Int] }",
+            "pub static STRUCTS: &[Layout] = &[\n    Layout { name: \"Entry_t\", windows_size: 32, linux_size: 28, fields: &[\n",
+            "    Callback { id: 7, layout: Layout { name: \"Result_t\", windows_size: 64, linux_size: 48, fields: &[\n",
+        ] {
+            assert!(table.contains(want), "{want}");
+        }
+        assert!(
+            render_thunks(&d).contains("fn s0_0(this: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> u64 {\n    forward(")
+        );
+        assert_eq!(stack_words("Bool", &d.interfaces[0].methods[4].args), 0, "a pointer takes one register");
+        assert!(render_report(&d).contains("callback layouts: 1; struct layouts: 3"));
+
+        for bad in [
+            "struct",
+            "struct A",
+            "struct A x:float",
+            "struct A x",
+            "struct A x:A",
+            "struct A x:B\nstruct B x:i32",
+            "struct A x:i32\nstruct A x:i32",
+            "struct A x:i32\nstruct B x:A*2",
+            "struct A x:callback-id y:callback-size",
+            "struct u64 x:i32",
+            "struct A:B x:i32",
+            "struct A x:u8*65535 y:u8*65535",
+            "struct A x:u8*65535 y:u64",
+            "struct A x:u8*40000\nstruct B x:A y:A",
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+        for bad in [
+            "forward bool out:B",
+            "forward bool out:",
+            "forward bool inout:S",
+            "forward bool out:S*",
+            "forward bool out:S*1",
+            "forward bool out:S*1 ptr",
+            "forward bool out:S*0 int",
+            "forward bool out:S*1 u16",
+            "forward bool out:S*256 int",
+            "forward sret-20 out:S",
+            "forward sret-u64 in:S",
+            "forward f32 in:S",
+            "forward host-path in:S",
+            "forward interface:1 in:S str",
+            "forward bool path-in out:S",
+            "forward u64 in:S list-response",
+            "refuse bool out:S why=deprecated",
+            "release-request void in:S",
+        ] {
+            assert!(parse(&format!("struct S x:i32\ninterface A 1\n0 X {bad}\n")).is_err(), "{bad}");
+        }
+        assert!(parse("interface A 1\n0 X forward bool out:S\nstruct S x:i32").is_err(), "described after its use");
+    }
+
+    /// D1045: nothing in the committed description waits for this conversion
+    /// by its first use's tag, and every struct is used.
+    #[test]
+    fn every_described_struct_is_used() {
+        let text = util::read(&util::root().join(INPUT)).unwrap();
+        let d = parse(&text).unwrap();
+        let methods = || d.interfaces.iter().flat_map(|i| &i.methods);
+        for m in methods().filter(|m| m.name == "GetDownloadedLeaderboardEntry") {
+            assert_eq!((m.conv, m.why.as_deref()), ("Forward", None));
+        }
+        for (n, s) in d.structs.iter().enumerate() {
+            let argument = format!("Struct {{ layout: {n}, ");
+            let nested = text.lines().any(|l| {
+                !l.starts_with('#') && l.split_whitespace().any(|w| w.split_once(':').is_some_and(|(_, k)| k == s.name))
+            });
+            assert!(nested || methods().any(|m| m.args.iter().any(|a| a.starts_with(&argument))), "{}", s.name);
+        }
+    }
+
     #[test]
     fn bad_descriptions_are_refused() {
         for bad in [
@@ -1062,7 +1249,7 @@ callback 11 Empty_t
         assert_eq!(row("Two"), [3, 0, 1, 0, 2, 0, 0, 1, 0]);
         assert_eq!(row("total"), [9, 1, 3, 1, 4, 1, 1, 1, 1]);
         assert_eq!(row("why=needs-c3"), [1]);
-        assert!(report.contains("1 unbridged); callback layouts: 0"));
+        assert!(report.contains("1 unbridged); callback layouts: 0; struct layouts: 0"));
     }
 
     const EVIDENCE: &str = "docs/m11-evidence/steam-layer";

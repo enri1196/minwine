@@ -74,6 +74,19 @@ impl Host for FakeHost {
         }
         *self.rax.borrow()
     }
+    fn call_wide(&self, name: &'static str, object: u64, slot: u16, args: &[u64]) -> u128 {
+        if self.real == Some(object) {
+            return crate::host::SysHost.call_wide(name, object, slot, args);
+        }
+        u128::from(self.call(name, object, slot, args))
+    }
+    fn call_sret(&self, name: &'static str, object: u64, slot: u16, out: &mut [u8], args: &[u64]) {
+        if self.real == Some(object) {
+            return crate::host::SysHost.call_sret(name, object, slot, out, args);
+        }
+        self.call(name, object, slot, args);
+        out.fill(0);
+    }
     fn string(&self, text: u64, max: usize) -> Vec<u8> {
         crate::host::SysHost.string(text, max)
     }
@@ -558,7 +571,8 @@ fn a_layout_with_different_offsets_is_converted() {
         Field { windows: 8, linux: 4, size: 8, role: Role::Plain },
         Field { windows: 16, linux: 12, size: 1, role: Role::Plain },
     ];
-    let cb = Callback { id: 1, name: "Mixed_t", windows_size: 24, linux_size: 16, fields: &FIELDS };
+    let layout = Layout { name: "Mixed_t", windows_size: 24, linux_size: 16, fields: &FIELDS };
+    let cb = Callback { id: 1, layout };
     let linux = [1, 0, 0, 0, 2, 2, 2, 2, 2, 2, 2, 2, 3, 0xEE, 0xEE, 0xEE];
     let w = convert(&cb, &linux, &steam::callback);
     assert_eq!(w, [1, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2, 2, 2, 2, 2, 3, 0, 0, 0, 0, 0, 0, 0]);
@@ -1020,10 +1034,11 @@ fn struct_returns_are_written_at_the_guests_pointer() {
     assert_eq!(r.call(op::METHOD, &[ctrl, 12, 7, 9, OUT]), Ok(OUT));
     assert_eq!(r.h.calls.borrow().last().unwrap().2, vec![7, 9], "the pointer is not an argument");
     assert_eq!(r.m.get(OUT, 2), [1, 1]);
-    // GetAnalogActionData (16 bytes, rax:rdx; the fake's rdx is 0).
+    // GetAnalogActionData (13 bytes, rax:rdx; the fake's rdx is 0).
     *r.h.rax.borrow_mut() = 0x3F80_0000_0000_0001;
+    r.m.put(OUT, &[0xEE; 16]);
     assert_eq!(r.call(op::METHOD, &[ctrl, 15, 7, 9, OUT]), Ok(OUT));
-    assert_eq!(r.m.get(OUT, 16), [1, 0, 0, 0, 0, 0, 0x80, 0x3F, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(r.m.get(OUT, 16), [1, 0, 0, 0, 0, 0, 0x80, 0x3F, 0, 0, 0, 0, 0, 0xEE, 0xEE, 0xEE]);
     // GetMotionData (40 bytes, through the host's buffer).
     r.m.put(OUT, &[0xEE; 40]);
     assert_eq!(r.call(op::METHOD, &[ctrl, 20, 7, OUT]), Ok(OUT));
@@ -1033,6 +1048,61 @@ fn struct_returns_are_written_at_the_guests_pointer() {
     assert_eq!(r.call(op::METHOD, &[ctrl, 12, 7, 9, 0x10]), Err(CallError::Fault));
     // ShowBindingPanel stays unbridged.
     assert_eq!(r.call(op::METHOD, &[ctrl, 25, 7]), Err(CallError::NotBridged));
+}
+
+/// The three structs of Steam Input as the Linux client returns them (D1045):
+/// the first two packed to one byte.
+#[repr(C, packed)]
+struct Digital([u8; 2]);
+#[repr(C, packed)]
+struct Analog(i32, f32, f32, u8);
+#[repr(C)]
+struct Motion([f32; 10]);
+
+extern "C" fn digital(_this: u64, _controller: u64, _action: u64) -> Digital {
+    Digital([1, 2])
+}
+extern "C" fn analog(_this: u64, controller: u64, action: u64) -> Analog {
+    Analog(controller as i32, 0.5, action as f32, 1)
+}
+extern "C" fn motion(_this: u64, _controller: u64) -> Motion {
+    Motion(std::array::from_fn(|n| n as f32))
+}
+
+/// D1045: each struct return of every Steam Input and Steam Controller version
+/// from a method that returns it as the client's does: all of its bytes reach
+/// the guest, from both registers, and none behind it is touched.
+#[test]
+fn the_action_data_is_as_long_as_the_struct() {
+    let versions: [(&[u8], [usize; 3]); 5] = [
+        (b"SteamInput005\0", [17, 21, 29]),
+        (b"SteamInput006\0", [17, 21, 29]),
+        (b"SteamInput007\0", [17, 21, 29]),
+        (b"SteamController006\0", [13, 16, 25]),
+        (b"SteamController008\0", [12, 15, 20]),
+    ];
+    for (version, [d, a, m]) in versions {
+        let methods =
+            [(d, digital as *const () as usize), (a, analog as *const () as usize), (m, motion as *const () as usize)];
+        let (mut r, input) = with_real(version, &methods);
+        let mut read = |slot: usize| {
+            r.m.put(OUT, &[0xEE; 48]);
+            assert_eq!(r.call(op::METHOD, &[input, slot as u64, 7, 3, OUT]), Ok(OUT));
+            r.m.get(OUT, 48)
+        };
+        assert_eq!(read(d), [&[1, 2][..], &[0xEE; 46]].concat());
+        let want = [&7i32.to_le_bytes()[..], &0.5f32.to_le_bytes(), &3f32.to_le_bytes(), &[1], &[0xEE; 35]].concat();
+        assert_eq!(read(a), want);
+        // Past the registers: through the host's buffer, by the hidden pointer.
+        r.m.put(OUT, &[0xEE; 48]);
+        assert_eq!(r.call(op::METHOD, &[input, m as u64, 7, OUT]), Ok(OUT));
+        let ten: Vec<u8> = (0..10).flat_map(|n| (n as f32).to_le_bytes()).collect();
+        assert_eq!(r.m.get(OUT, 48), [&ten[..], &[0xEE; 8]].concat());
+        // At a guest pointer that is NULL or cannot be written: a fault.
+        for bad in [0, 0x10] {
+            assert_eq!(r.call(op::METHOD, &[input, a as u64, 7, 3, bad]), Err(CallError::Fault));
+        }
+    }
 }
 
 /// D837: the helper's CLIENT question needs no INIT; it answers 0 without a
@@ -1646,6 +1716,178 @@ fn the_callbacks_of_d1040_are_converted() {
     // writes the guest's own buffer.
     assert_eq!(call_result(&mut r, [0x55, OUT, 4, 154, 0]), Ok(1));
     assert_eq!(r.h.results.borrow().last().unwrap(), &Some((OUT, 4)));
+    assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
+}
+
+/// What the test client's GetDownloadedLeaderboardEntry was given: the index,
+/// the entry's bytes before it wrote, the details pointer and their count.
+type Asked = (u64, Option<[u8; 28]>, u64, u64);
+
+thread_local! {
+    static ASKED: RefCell<Vec<Asked>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The Linux client's GetDownloadedLeaderboardEntry: entry 0 exists; index 1
+/// writes and answers false all the same, 2 leaves the entry and answers true,
+/// 3 writes its rank alone.
+extern "C" fn leaderboard_entry(
+    _this: u64,
+    entries: u64,
+    index: u64,
+    out: Option<&mut [u8; 28]>,
+    details: u64,
+    max: u64,
+) -> u64 {
+    assert_eq!(entries, 0x7_0000_0055);
+    ASKED.with_borrow_mut(|a| a.push((index, out.as_deref().copied(), details, max)));
+    let whole = [&0x0110_0001_0000_0042u64.to_le_bytes()[..], &[7, 0, 0, 0], &[8, 0, 0, 0], &[9, 0, 0, 0], &[0xAB; 8]];
+    match (index, out) {
+        (0 | 1, Some(o)) => o.copy_from_slice(&whole.concat()),
+        (3, Some(o)) => o[8..12].copy_from_slice(&[5, 0, 0, 0]),
+        _ => {}
+    }
+    // Junk above al.
+    0xFF00 | u64::from(index != 1)
+}
+
+/// D1045: GetDownloadedLeaderboardEntry in every UserStats version: the entry
+/// in the Windows layout, the details as they are; nothing written when the
+/// client answers false; the client not called about memory the guest cannot
+/// read.
+#[test]
+fn the_interfaces_of_d1045_are_bridged() {
+    const ENTRIES: u64 = 0x7_0000_0055;
+    const DETAILS: u64 = 0x1234_5678_9ABC;
+    let guest: Vec<u8> = (1..=40).collect();
+    let before: [u8; 28] = [&guest[..20], &guest[24..32]].concat().try_into().unwrap();
+    let versions: [(&[u8], u64); 3] = [
+        (b"STEAMUSERSTATS_INTERFACE_VERSION011\0", 30),
+        (b"STEAMUSERSTATS_INTERFACE_VERSION012\0", 30),
+        (b"STEAMUSERSTATS_INTERFACE_VERSION013\0", 29),
+    ];
+    for (version, slot) in versions {
+        let (mut r, stats) = with_real(version, &[(slot as usize, leaderboard_entry as *const () as usize)]);
+        let mut get = |index: u64, entry: u64, details: u64, max: u64| {
+            r.m.put(OUT, &guest);
+            let answer = r.call(op::METHOD, &[stats, slot, ENTRIES, index, entry, details, max]);
+            (answer, r.m.get(OUT, 40))
+        };
+        // The entry, its padding and what follows it as the guest had them.
+        let (answer, got) = get(0, OUT, DETAILS, 64);
+        assert_eq!(answer, Ok(1));
+        assert_eq!(got[..8], 0x0110_0001_0000_0042u64.to_le_bytes());
+        assert_eq!(got[8..20], [7, 0, 0, 0, 8, 0, 0, 0, 9, 0, 0, 0]);
+        assert_eq!((&got[20..24], &got[24..32], &got[32..]), (&guest[20..24], &[0xAB; 8][..], &guest[32..]));
+        assert_eq!(ASKED.take(), [(0, Some(before), DETAILS, 64)], "the guest's own values, and its details pointer");
+        // False: the client's writes stay with the host.
+        assert_eq!(get(1, OUT, 0, 0), (Ok(0), guest.clone()));
+        // What the client leaves is the guest's own.
+        assert_eq!(get(2, OUT, 0, 0), (Ok(1), guest.clone()));
+        let (answer, got) = get(3, OUT, 0, 0);
+        assert_eq!((answer, &got[8..12], &got[..8], &got[12..]), (Ok(1), &[5, 0, 0, 0][..], &guest[..8], &guest[12..]));
+        // NULL is the client's to answer.
+        assert_eq!(get(0, 0, DETAILS, 64), (Ok(1), guest.clone()));
+        assert_eq!(ASKED.take().last(), Some(&(0, None, DETAILS, 64)));
+        // Memory the guest cannot read, whole or in part: no call.
+        for bad in [0xDEAD_0000, OUT + 40 - 31, u64::MAX - 40] {
+            assert_eq!(get(0, bad, 0, 0), (Err(CallError::Fault), guest.clone()), "{bad:#x}");
+        }
+        assert!(ASKED.take().is_empty());
+        // Memory it can read and not write: a fault after the call.
+        r.m.put(0x3000, &guest);
+        assert_eq!(r.call(op::METHOD, &[stats, slot, ENTRIES, 0, 0x3000, 0, 0]), Err(CallError::Fault));
+        assert_eq!(r.m.get(0x3000, 40), guest);
+        assert_eq!(ASKED.take().len(), 1);
+        assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
+    }
+}
+
+/// D1045: arrays of structs and structs the client only reads, which no
+/// bridged method has yet, on LeaderboardEntry_t's layout.
+#[test]
+fn struct_arrays_go_through_a_host_copy() {
+    use crate::structs::ClientStructs;
+    const COUNTED: Arg = Arg::Struct { layout: 0, count: Some(1), out: true };
+    let method = |args| Method { slot: 0, linux: 0, name: "X", conv: Conv::Forward, ret: Ret::I32, args };
+    let list = method(&[COUNTED, Arg::Int]);
+    let guest: Vec<u8> = (0..3 * 32).collect();
+    let mut m = mem();
+    m.put(OUT, &guest);
+    let read =
+        |m: &FakeMem, at: u64, count: u64| ClientStructs::read(m, &list, &[at, count]).map(|s| s.map(|s| s.args));
+
+    // Only the count's low 32 bits are the argument.
+    let s = ClientStructs::read(&m, &list, &[OUT, 0xDEAD_0000_0000_0003]).unwrap().unwrap();
+    assert_ne!(s.args[0], OUT);
+    assert_eq!((s.args[0] % 8, s.args[1]), (0, 0xDEAD_0000_0000_0003));
+    // The host's three, 28 bytes each, are the guest's three.
+    let host = steam_sys::payload(s.args[0], 3 * 28);
+    for n in 0..3 {
+        let (l, w) = (&host[n * 28..][..28], &guest[n * 32..][..32]);
+        assert_eq!((&l[..20], &l[20..]), (&w[..20], &w[24..]), "{n}");
+    }
+    // Back as they were, the padding included.
+    m.put(OUT, &[0; 96]);
+    s.write(&m).unwrap();
+    assert_eq!(m.get(OUT, 96), guest);
+
+    // No struct, no pointer: the guest's own pointer.
+    assert_eq!(read(&m, OUT, 0), Ok(None));
+    assert_eq!(read(&m, 0, 3), Ok(None));
+    // One past the memory; more than the bound, or a negative int.
+    assert_eq!(read(&m, OUT, 4), Err(CallError::Fault));
+    for count in [4097, 0xFFFF_FFFF] {
+        assert_eq!(read(&m, OUT, count), Err(CallError::Fault), "{count}");
+    }
+    m.put(OUT, &vec![0; 4096 * 32]);
+    assert!(read(&m, OUT, 4096).unwrap().is_some());
+
+    // A struct the client reads is never written back, its address read-only.
+    let set = method(&[Arg::Int, Arg::Struct { layout: 0, count: None, out: false }]);
+    m.put(0x3000, &guest);
+    let s = ClientStructs::read(&m, &set, &[9, 0x3000]).unwrap().unwrap();
+    assert_eq!((s.args[0], steam_sys::payload(s.args[1], 28)), (9, [&guest[..20], &guest[24..32]].concat()));
+    assert_eq!(s.write(&m), Ok(()));
+    // A method without one has no copy at all.
+    assert!(ClientStructs::read(&m, &method(&[Arg::Ptr]), &[0xDEAD_0000]).unwrap().is_none());
+}
+
+/// D1045: the UserStats callbacks reach the game in the Windows layout without
+/// a log line, and its Windows size gets a call result converted.
+#[test]
+fn the_callbacks_of_d1045_are_converted() {
+    let (game, board) = (480u64.to_le_bytes(), 0x1122_3344_5566_7788u64.to_le_bytes());
+    let int = |v: i32| v.to_le_bytes();
+    let name: Vec<u8> = (0..128).collect();
+    // A game ID or a handle and one 32-bit member: only the size differs.
+    for (id, last) in [(1102, int(1)), (1104, [1, 0xEE, 0xEE, 0xEE]), (1110, int(2)), (1112, int(8))] {
+        let first = [&game[..], &last].concat();
+        let mut windows = [&first[..], &[0; 4]].concat();
+        if id == 1104 {
+            windows[9..12].fill(0);
+        }
+        deliver(id, first, windows);
+    }
+    let stored = [&game[..], &[1], &name, &[0; 3], &int(3), &int(4)].concat();
+    deliver(1103, stored.clone(), [&stored[..], &[0; 4]].concat());
+    let entries = [&board[..], &[5; 8], &int(3)].concat();
+    deliver(1105, entries.clone(), [&entries[..], &[0; 4]].concat());
+    // The handle at 4 on Linux, at 8 on Windows.
+    let rest = [&board[..], &int(-7), &[1, 0, 0, 0], &int(1), &int(2)].concat();
+    deliver(1106, [&[1, 0, 0, 0], &rest[..]].concat(), [&[1, 0, 0, 0, 0, 0, 0, 0], &rest[..]].concat());
+    let set = [&int(1)[..], &board].concat();
+    deliver(1111, set.clone(), [&int(1)[..], &[0; 4], &board].concat());
+    // The same on both sides.
+    deliver(1107, vec![1, 0, 0, 0, 5, 0, 0, 0], vec![1, 0, 0, 0, 5, 0, 0, 0]);
+    deliver(1108, game.to_vec(), game.to_vec());
+    let icon = [&game[..], &name, &[1, 0, 0, 0], &int(6)].concat();
+    deliver(1109, icon.clone(), icon);
+
+    // DownloadLeaderboardEntries' result, asked with Windows' 24 bytes.
+    let mut r = Run { h: FakeHost { result: entries.clone(), ..FakeHost::default() }, ..Run::new() };
+    r.call(op::INIT, &[1, 480]).unwrap();
+    assert_eq!(call_result(&mut r, [0x55, OUT, 24, 1105, 0]), Ok(1));
+    assert_eq!(r.m.get(OUT, 24), [&entries[..], &[0; 4]].concat());
     assert!(r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
 }
 

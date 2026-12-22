@@ -17,6 +17,8 @@
 //!   Input's action events, D1044) a guest thread runs, in `pumps`' limits.
 //! - `paths` (D1043): file names converted both ways, through the
 //!   runtime's `PathMap`.
+//! - `structs` (D1045): the structs a method's arguments point to, given to the
+//!   client in its own layout and back, by the same field lists as `convert`.
 //! - [`discover`]: the host's running Steam client (`~/.steam/steam.pid`,
 //!   checked against the Steam root), which the guest `steam.exe` helper
 //!   asks about before it names itself the Steam process (D837).
@@ -33,6 +35,7 @@ pub mod extension;
 pub mod host;
 mod paths;
 mod pumps;
+mod structs;
 
 use std::collections::BTreeSet;
 use std::ffi::CString;
@@ -43,8 +46,8 @@ use nt_types::abi::Plain;
 use runtime::extension::PathMap;
 
 use steam_abi::{
-    self as steam, Arg, BLOCK_SLOTS, Callback, CallbackMsg, ClientCall, Conv, MAX_VERSION, Method, Responder, Ret,
-    Returns, Role, SysvArgs, client_call, object, op,
+    self as steam, Arg, BLOCK_SLOTS, Callback, CallbackMsg, ClientCall, Conv, Field, Layout, MAX_VERSION, Method,
+    Responder, Ret, Returns, Role, SysvArgs, client_call, object, op,
 };
 pub use steam_sys::{Callee, Dropped, QueuedCall};
 
@@ -225,20 +228,28 @@ fn aligned(buf: &mut Vec<u8>, n: usize) -> usize {
     if off > 7 { 0 } else { off }
 }
 
+/// Each field of `layout` from `src` to `dst`, whose offsets `at` gives in that
+/// order; what lies between the fields stays.
+fn copy_fields(layout: &Layout, src: &[u8], dst: &mut [u8], at: fn(&Field) -> (u16, u16)) {
+    for f in layout.fields {
+        let (from, to) = at(f);
+        let (from, to, n) = (usize::from(from), usize::from(to), usize::from(f.size));
+        if let (Some(s), Some(d)) = (src.get(from..from + n), dst.get_mut(to..to + n)) {
+            d.copy_from_slice(s);
+        }
+    }
+}
+
 /// The Linux bytes of `cb` in the Windows layout. A `CallbackSize` member
 /// becomes the Windows size of the callback its `CallbackId` member names,
 /// when the table has that one; padding is zero.
 pub fn convert(cb: &Callback, linux: &[u8], lookup: &dyn Fn(i32) -> Option<&'static Callback>) -> Vec<u8> {
     let mut out = vec![0u8; usize::from(cb.windows_size)];
-    let mut named = None;
-    for f in cb.fields {
-        let (l, w, n) = (usize::from(f.linux), usize::from(f.windows), usize::from(f.size));
-        let Some(src) = linux.get(l..l + n) else { continue };
-        out[w..w + n].copy_from_slice(src);
-        if f.role == Role::CallbackId {
-            named = src.try_into().ok().map(i32::from_le_bytes);
-        }
-    }
+    copy_fields(cb, linux, &mut out, |f| (f.linux, f.windows));
+    let named = cb.fields.iter().find(|f| f.role == Role::CallbackId).and_then(|f| {
+        let l = usize::from(f.linux);
+        linux.get(l..l + 4)?.try_into().ok().map(i32::from_le_bytes)
+    });
     for f in cb.fields.iter().filter(|f| f.role == Role::CallbackSize) {
         if let Some(target) = named.and_then(lookup) {
             let w = usize::from(f.windows);
@@ -330,14 +341,15 @@ fn by_class(m: &Method) -> bool {
 /// and a struct by value read from the guest's copy. The integers that fit
 /// go in the registers after `this`, and floats in `xmm0` to `xmm7` (D1042);
 /// struct words and what is left of either class go on the stack in argument
-/// order. File names are the client's already ([`Engine::client_args`]).
+/// order. File names and structs in memory are the client's already
+/// ([`Engine::client_args`], [`structs::ClientStructs`]).
 fn linux_args(mem: &dyn Memory, m: &Method, args: &[u64], responder: u64) -> Result<LinuxArgs, CallError> {
     let by_class = by_class(m);
     let room = steam::SYSV_INTS - usize::from(by_class && hidden_pointer(m.ret));
     let (mut regs, mut floats, mut stack) = (Vec::new(), Vec::new(), Vec::new());
     for (&a, kind) in args.iter().zip(m.args) {
         let v = match *kind {
-            Arg::Int | Arg::Ptr | Arg::Str | Arg::FnPtr | Arg::PathIn | Arg::PathOut(_) => a,
+            Arg::Int | Arg::Ptr | Arg::Str | Arg::FnPtr | Arg::PathIn | Arg::PathOut(_) | Arg::Struct { .. } => a,
             Arg::Bool => u64::from(a & 0xff != 0),
             Arg::U8 => a & 0xff,
             Arg::U16 => a & 0xffff,
@@ -682,6 +694,9 @@ impl Engine {
                     None
                 };
                 let args = names.as_ref().map_or(args, |n| &n.args[..]);
+                // Its structs, alive until then too.
+                let structs = structs::ClientStructs::read(mem, m, args)?;
+                let args = structs.as_ref().map_or(args, |s| &s.args[..]);
                 let Some((id, host_object)) = self.responder(host, log, m, args, version) else { return Ok(0) };
                 let linux = match linux_args(mem, m, args, host_object) {
                     Ok(l) => l,
@@ -705,6 +720,10 @@ impl Engine {
                 let r = masked(m.ret, linux.call(host, m, address, returns) as u64);
                 if id != 0 {
                     self.keep_responder(host, m.ret, r, id);
+                }
+                // A bool method that failed leaves the guest's memory alone.
+                if let Some(s) = structs.filter(|_| m.ret != Ret::Bool || r != 0) {
+                    s.write(mem)?;
                 }
                 if m.ret == Ret::HostPath {
                     return Ok(self.kept_name(host, paths, log, m, version, r));

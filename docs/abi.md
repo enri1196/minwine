@@ -6104,7 +6104,8 @@ that function. Everything else takes syscall 159 as above.
     pointer): the thunk puts the pointer in the block slot after the
     arguments; the host calls the Linux method by the struct's size class
     (`rax` up to 8 bytes, `rax:rdx` up to 16, a host buffer passed before
-    `this` above that), writes the bytes at the pointer and answers it; a
+    `this` above that), writes the `n` bytes, the struct's exact size (13 for
+    `GetAnalogActionData`, D1045), at the pointer and answers it; a
     NULL or unwritable pointer is `STATUS_ACCESS_VIOLATION` and the thunk
     zeroes the struct. `Refuse` is logged once and answers 0. `CallbackCheck`
     passes the host's own function, which answers "registered", in place
@@ -6160,6 +6161,18 @@ that function. Everything else takes syscall 159 as above.
     after `this`, floats in `xmm0` to `xmm7`, and what is left of either, with
     a `Mem(n)`'s words, on the stack in argument order (at most nine words).
     An `F32` return is the bits of `xmm0`, and the thunk returns a `float`.
+    D1045 adds structs in memory. A `Struct` argument is a pointer to one struct
+    of `steam_abi::STRUCTS`, or to as many as the `int` argument `count` says.
+    When its two layouts agree the pointer goes to the client as it is.
+    Otherwise the client gets an 8-byte aligned host copy in the Linux layout,
+    made from the guest's bytes. An `out` struct is written back after the call,
+    with the guest's own padding and whatever the client left unwritten, unless
+    the method is a `bool` that answered false. NULL stays NULL, and a count of 0
+    keeps the guest's pointer. Memory the guest cannot read, or a count above
+    4096, is `STATUS_ACCESS_VIOLATION` without a call; memory it cannot write is
+    the same status after it. `GetDownloadedLeaderboardEntry` is the first
+    method with one: `LeaderboardEntry_t` has 32 bytes on Windows and 28 on
+    Linux, its last member (u64) at 24 and at 20.
     `ActionEvent` (D1044, `ISteamInput::EnableActionEventCallbacks`) keeps the
     guest's function, one per process for every version and object, and passes
     the host's in its place; NULL clears both. Each event is queued for
