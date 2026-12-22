@@ -3,7 +3,8 @@
 //! costs less than a microsecond whatever the number of mappings; the file's
 //! text costs hundreds in a process with thousands of them.
 
-use std::os::fd::AsFd;
+use std::io;
+use std::os::fd::{AsFd, OwnedFd};
 
 use rustix::fs::{Mode, OFlags};
 use rustix::io::Errno;
@@ -80,11 +81,21 @@ fn covering_or_next(maps: &impl AsFd, addr: u64) -> rustix::io::Result<Option<(u
     }
 }
 
+fn open() -> rustix::io::Result<OwnedFd> {
+    rustix::fs::open("/proc/self/maps", OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty())
+}
+
+/// The lowest of the process's mappings that intersects `start..end`: its
+/// start and end. `None` when the range is free.
+pub fn first_conflict(start: u64, end: u64) -> io::Result<Option<(u64, u64)>> {
+    Ok(covering_or_next(&open()?, start)?.filter(|&(a, _)| a < end))
+}
+
 /// The highest end address of any of the process's mappings that intersects
 /// `start..end`; `None` when none does, or the kernel does not say. One
 /// query for each mapping in the range, and one more.
 pub fn conflict_end(start: u64, end: u64) -> Option<u64> {
-    let maps = rustix::fs::open("/proc/self/maps", OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty()).ok()?;
+    let maps = open().ok()?;
     let mut found = None;
     let mut at = start;
     while at < end {
@@ -112,10 +123,14 @@ mod tests {
         let a = 0x3100_0000_0000;
         let (low, high) = (a + 0x10_0000, a + 0x80_0000);
         assert_eq!(conflict_end(a, a + 0x100_0000), None);
+        assert_eq!(first_conflict(a, a + 0x100_0000).unwrap(), None);
         map_fixed_noreplace(low, 2 * PAGE, Prot::RW).unwrap();
         map_fixed_noreplace(high, PAGE, Prot::NONE).unwrap();
         assert_eq!(conflict_end(a, a + 0x100_0000), Some(high + PAGE));
         assert_eq!(conflict_end(a, a + 0x20_0000), Some(low + 2 * PAGE));
+        assert_eq!(first_conflict(a, a + 0x100_0000).unwrap(), Some((low, low + 2 * PAGE)));
+        assert_eq!(first_conflict(low + 2 * PAGE, a + 0x100_0000).unwrap(), Some((high, high + PAGE)));
+        assert_eq!(first_conflict(low + 2 * PAGE, high).unwrap(), None);
         // From inside a mapping, and a range that ends inside one.
         assert_eq!(conflict_end(low + PAGE, a + 0x20_0000), Some(low + 2 * PAGE));
         assert_eq!(conflict_end(a, low + PAGE), Some(low + 2 * PAGE));

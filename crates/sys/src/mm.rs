@@ -309,7 +309,7 @@ pub(crate) fn hold_protection() -> io::Result<std::sync::RwLockWriteGuard<'stati
 pub enum ClaimError {
     /// `start..end` is empty or not page aligned.
     BadRange { start: u64, end: u64 },
-    /// `/proc/self/maps` could not be read.
+    /// `/proc/self/maps` could not be asked.
     Maps(io::Error),
     /// A host mapping already lies in the range.
     Occupied { start: u64, end: u64, what: String },
@@ -321,7 +321,7 @@ impl fmt::Display for ClaimError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ClaimError::BadRange { start, end } => write!(f, "bad guest range {start:#x}..{end:#x}"),
-            ClaimError::Maps(e) => write!(f, "cannot read /proc/self/maps: {e}"),
+            ClaimError::Maps(e) => write!(f, "cannot ask /proc/self/maps: {e}"),
             ClaimError::Occupied { start, end, what } => write!(
                 f,
                 "the guest address range is not free: host mapping {start:#x}..{end:#x} {what} lies inside it"
@@ -346,6 +346,18 @@ pub fn find_conflict(maps: &str, start: u64, end: u64) -> Option<(u64, u64, Stri
     })
 }
 
+/// Fails when any mapping of the process intersects `start..end`, or the
+/// kernel does not say. The text of `/proc/self/maps` is read only to
+/// describe the mapping found.
+fn check_free(start: u64, end: u64) -> Result<(), ClaimError> {
+    let Some((a, b)) = crate::procmap::first_conflict(start, end).map_err(ClaimError::Maps)? else {
+        return Ok(());
+    };
+    let maps = std::fs::read_to_string("/proc/self/maps").unwrap_or_default();
+    let what = find_conflict(&maps, a, b).map_or_else(String::new, |(_, _, what)| what);
+    Err(ClaimError::Occupied { start: a, end: b, what })
+}
+
 /// Claim `start..end` for the guest. Fails if any host mapping intersects
 /// it. Claiming the same range again succeeds; a different one fails.
 /// The interval must be a subset of the fixed low guest range (D26, D92),
@@ -362,10 +374,7 @@ pub fn claim_guest_range(start: u64, end: u64) -> Result<(), ClaimError> {
     if let Some(&(s, e)) = GUEST_RANGE.get() {
         return if (s, e) == (start, end) { Ok(()) } else { Err(ClaimError::AlreadyClaimed { start: s, end: e }) };
     }
-    let maps = std::fs::read_to_string("/proc/self/maps").map_err(ClaimError::Maps)?;
-    if let Some((a, b, what)) = find_conflict(&maps, start, end) {
-        return Err(ClaimError::Occupied { start: a, end: b, what });
-    }
+    check_free(start, end)?;
     let claimed = *GUEST_RANGE.get_or_init(|| (start, end));
     if claimed != (start, end) {
         return Err(ClaimError::AlreadyClaimed { start: claimed.0, end: claimed.1 });
@@ -941,9 +950,9 @@ pub(crate) mod tests {
     pub(crate) const TEST_START: u64 = 0x1_0000;
     pub(crate) const TEST_END: u64 = 0x4000_0000_0000;
 
-    /// Claim the range once for the whole test binary. The claim reads
+    /// Claim the range once for the whole test binary. The claim asks
     /// `/proc/self/maps`, and tests run in parallel: without this `Once`, a
-    /// second caller could read the maps after another test had claimed the
+    /// second caller could ask after another test had claimed the
     /// range and mapped a guest page, and fail with `Occupied` even though
     /// the range was free when it started.
     pub(crate) fn claim() {
@@ -1011,6 +1020,28 @@ pub(crate) mod tests {
         let (_, _, what) = find_conflict(maps, 0x5555_0000_0000, 0x5556_0000_0000).unwrap();
         assert!(what.ends_with("/usr/bin/minwine"));
         assert_eq!(find_conflict("garbage\n\n", 0, u64::MAX), None);
+    }
+
+    #[test]
+    fn an_occupied_range_is_refused_with_its_mapping_named() {
+        claim();
+        // Addresses no other test uses.
+        let a = 0x3200_0000_0000;
+        check_free(a, a + 0x10_0000).unwrap();
+        map_fixed_noreplace(a + 0x1_0000, PAGE, Prot::R).unwrap();
+        let e = check_free(a, a + 0x10_0000).unwrap_err();
+        assert!(
+            matches!(&e, ClaimError::Occupied { start, end, what }
+                if (*start, *end) == (a + 0x1_0000, a + 0x1_1000) && what.starts_with("r--p")),
+            "{e}"
+        );
+        check_free(a, a + 0x1_0000).unwrap();
+        check_free(a + 0x1_1000, a + 0x10_0000).unwrap();
+        unmap(a + 0x1_0000, PAGE).unwrap();
+        // A file's mapping is named by its path: this program's own code.
+        let code = check_free as fn(u64, u64) -> Result<(), ClaimError> as usize as u64 & !(PAGE - 1);
+        let e = check_free(code, code + PAGE).unwrap_err().to_string();
+        assert!(e.contains(std::env::current_exe().unwrap().to_str().unwrap()), "{e}");
     }
 
     #[test]
