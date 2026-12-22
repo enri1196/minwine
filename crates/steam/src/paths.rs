@@ -1,7 +1,7 @@
 //! File names between the guest and the client (D1043), over the runtime's
-//! [`PathMap`]: a name the client opens (`Arg::PathIn`), a path it writes
-//! into the guest's buffer (`Arg::PathOut`), and a string it owns
-//! (`Ret::HostPath`). Nothing here holds the engine's lock while a name is
+//! [`PathMap`]: a name the client opens (`Arg::PathIn`), or a list of them
+//! (`Arg::PathInArray`, D1057), a path it writes into the guest's buffer
+//! (`Arg::PathOut`), and a string it owns (`Ret::HostPath`). Nothing here holds the engine's lock while a name is
 //! converted or the client called.
 
 use std::collections::HashMap;
@@ -32,6 +32,8 @@ pub(crate) struct Names(HashMap<Vec<u8>, Box<[u8]>>);
 pub(crate) struct ClientArgs {
     pub(crate) args: Vec<u64>,
     _names: Vec<CString>,
+    /// NULL-terminated arrays of pointers into `_names` (D1057).
+    _lists: Vec<Vec<u64>>,
     out: Option<OutPath>,
 }
 
@@ -45,7 +47,7 @@ struct OutPath {
 
 /// Whether a file name of `m` is converted before or after the call.
 pub(crate) fn has_names(m: &Method) -> bool {
-    m.args.iter().any(|a| matches!(a, Arg::PathIn | Arg::PathOut(_)))
+    m.args.iter().any(|a| matches!(a, Arg::PathIn | Arg::PathOut(_) | Arg::PathInArray))
 }
 
 /// The guest's UTF-16 name at `addr`, read a unit at a time so that one that
@@ -63,6 +65,22 @@ fn read_name(mem: &dyn Memory, addr: u64) -> Result<Vec<u16>, CallError> {
     Err(CallError::Fault)
 }
 
+/// The addresses in the guest's NULL-terminated array at `addr`, read one at a
+/// time as a name is; `None` when there are more than
+/// [`steam::MAX_PATH_NAMES`].
+fn read_list(mem: &dyn Memory, addr: u64) -> Result<Option<Vec<u64>>, CallError> {
+    let mut list = Vec::new();
+    for i in 0..=steam::MAX_PATH_NAMES as u64 {
+        let mut entry = [0u8; 8];
+        mem.read(addr.checked_add(8 * i).ok_or(CallError::Fault)?, &mut entry).map_err(|_| CallError::Fault)?;
+        match u64::from_le_bytes(entry) {
+            0 => return Ok(Some(list)),
+            name => list.push(name),
+        }
+    }
+    Ok(None)
+}
+
 /// The client's `name` as the guest knows it, in UTF-8 without a NUL. What
 /// is no absolute host path stays as it is.
 fn guest_name(paths: &dyn PathMap, name: &[u8]) -> Result<Vec<u8>, NtStatus> {
@@ -73,9 +91,38 @@ fn guest_name(paths: &dyn PathMap, name: &[u8]) -> Result<Vec<u8>, NtStatus> {
 }
 
 impl Engine {
+    /// The host path of the guest's name at `addr`, empty for an empty name.
+    /// `None` (logged once) when it has none.
+    fn client_name(
+        &self,
+        mem: &dyn Memory,
+        paths: &dyn PathMap,
+        log: &dyn Fn(&str),
+        m: &Method,
+        addr: u64,
+        version: &str,
+    ) -> Result<Option<CString>, CallError> {
+        let dos = read_name(mem, addr)?;
+        let host = if dos.is_empty() { Ok(Vec::new()) } else { paths.host_path(&dos) };
+        match host {
+            Ok(h) => CString::new(h).map(Some).map_err(|_| CallError::Fault),
+            Err(s) => {
+                self.once(
+                    log,
+                    format!(
+                        "steam: {version}::{} got a name with no host path (status {:#x}); it returns 0 (D1043)",
+                        m.name,
+                        s.to_raw()
+                    ),
+                );
+                Ok(None)
+            }
+        }
+    }
+
     /// The arguments of `m` with the client's file names. `None` (logged
-    /// once) when a name has no host path: the method then returns 0
-    /// uncalled.
+    /// once) when a name has no host path, or a list has too many names
+    /// (D1057): the method then returns 0 uncalled.
     pub(crate) fn client_args(
         &self,
         mem: &dyn Memory,
@@ -85,28 +132,37 @@ impl Engine {
         args: &[u64],
         version: &str,
     ) -> Result<Option<ClientArgs>, CallError> {
-        let mut given = ClientArgs { args: args.to_vec(), _names: Vec::new(), out: None };
+        let mut given = ClientArgs { args: args.to_vec(), _names: Vec::new(), _lists: Vec::new(), out: None };
         for (i, (&a, kind)) in args.iter().zip(m.args).enumerate() {
             match *kind {
                 Arg::PathIn if a != 0 => {
-                    let dos = read_name(mem, a)?;
-                    let host = if dos.is_empty() { Ok(Vec::new()) } else { paths.host_path(&dos) };
-                    let name = match host {
-                        Ok(h) => CString::new(h).map_err(|_| CallError::Fault)?,
-                        Err(s) => {
-                            self.once(
-                                log,
-                                format!(
-                                    "steam: {version}::{} got a name with no host path (status {:#x}); it returns 0 (D1043)",
-                                    m.name,
-                                    s.to_raw()
-                                ),
-                            );
-                            return Ok(None);
-                        }
-                    };
+                    let Some(name) = self.client_name(mem, paths, log, m, a, version)? else { return Ok(None) };
                     given.args[i] = name.as_ptr() as u64;
                     given._names.push(name);
+                }
+                Arg::PathInArray if a != 0 => {
+                    let Some(entries) = read_list(mem, a)? else {
+                        self.once(
+                            log,
+                            format!(
+                                "steam: {version}::{} got more than {} file names; it returns 0 (D1057)",
+                                m.name,
+                                steam::MAX_PATH_NAMES
+                            ),
+                        );
+                        return Ok(None);
+                    };
+                    let mut list = Vec::with_capacity(entries.len() + 1);
+                    for entry in entries {
+                        let Some(name) = self.client_name(mem, paths, log, m, entry, version)? else {
+                            return Ok(None);
+                        };
+                        list.push(name.as_ptr() as u64);
+                        given._names.push(name);
+                    }
+                    list.push(0);
+                    given.args[i] = list.as_ptr() as u64;
+                    given._lists.push(list);
                 }
                 Arg::PathOut(n) => {
                     let n = usize::from(n);

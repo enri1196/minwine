@@ -477,7 +477,7 @@ by a `u32` id. The runtime knows no extension by name.
   (`STATUS_NOT_IMPLEMENTED`), and its number is never reused.
 - **The Steam extension** (id 1, `crates/steam`, enabled only by
   `--steam`) takes a 128-byte block of 16 slots. Its operations and their
-  slots are `steam_abi::op`'s (D787, D788, D1053). Operation 10, `CLIENT`, is the
+  slots are `steam_abi::op`'s (D787, D788, D1053, D1057). Operation 10, `CLIENT`, is the
   `steam.exe` helper's: slot 0 a buffer of UTF-16 units, slot 1 its
   length. The result is 1 with the client DLL's Windows path written there,
   NUL-terminated, or 0 when no Linux Steam client runs.
@@ -6112,11 +6112,13 @@ that function. Everything else takes syscall 159 as above.
     objects the bridge holds (D1051).
     A forwarded method in `steam_abi::SOCIAL` reaches other people: its first
     call is logged by its name alone (D1046, D1051). `CallbackCheck`
-    passes the host's own function, which answers "registered", in place
-    of the guest's. `WarningHook` (D788) passes one of the host's hook
-    functions, one per such slot, in place of the guest's (NULL stays
-    NULL); each message the client sends it is queued for
-    `NEXT_CLIENT_CALL`.
+    keeps the guest's function in the guest DLL and passes the host's own in its
+    place (NULL stays NULL, D1057). The host's answers what
+    `CALLBACKS_HANDLED` said for the callbacks in `steam_abi::ASKED_FOR` (4503,
+    4514, 4515, 4516, 4521), and "registered" for any other. `WarningHook`
+    (D788) passes one of the host's hook functions, one per such slot, in place
+    of the guest's (NULL stays NULL); each message the client sends it is queued
+    for `NEXT_CLIENT_CALL`.
     D1043 converts file names. A `PathIn` argument is the guest's `const
     char *` name in UTF-8. The thunk makes it absolute with
     `RtlGetFullPathName_U` on the calling thread, and the block slot holds the
@@ -6124,6 +6126,11 @@ that function. Everything else takes syscall 159 as above.
     client gets the host path it names. NULL stays NULL and an empty name
     empty. A name with no host path (a drive that is not mapped, UNC, a
     device, too long) is logged once and the method answers 0 without a call.
+    A `PathInArray` argument (D1057, `ISteamHTMLSurface::FileLoadDialogResponse`)
+    is a NULL-terminated array of such names. The block slot holds the address of a
+    NULL-terminated array of UTF-16 names, and the client gets an array of host
+    paths that lives for the call. NULL stays NULL and an empty array empty. Past
+    1024 names the method answers 0 without a call.
     A `PathOut(n)` argument is the guest's buffer, whose size in bytes is
     argument `n`. The client writes a host buffer of 4096 bytes, and the guest
     gets the DOS path in UTF-8, cut and NUL-terminated when its buffer is
@@ -6181,6 +6188,9 @@ that function. Everything else takes syscall 159 as above.
     Linux, its last member (u64) at 24 and at 20. `ISteamUGC::GetQueryUGCResult`
     has one whose size follows the interface version (D1049): 9776 bytes
     on Windows and 9764 on Linux up to 016, 9784 and 9772 in 020 and 021.
+    A `Key` argument (D1057, the key code of `ISteamHTMLSurface::KeyDown` and
+    `KeyUp`) is a Windows virtual-key code; the client gets the X11 keysym that
+    the Linux client's browser turns back into it, or 0 when there is none.
     `ActionEvent` (D1044, `ISteamInput::EnableActionEventCallbacks`) keeps the
     guest's function, one per process for every version and object, and passes
     the host's in its place; NULL clears both. Each event is queued for
@@ -6316,6 +6326,11 @@ that function. Everything else takes syscall 159 as above.
     message's `m_pData`, with the function for its `m_pfnFreeData` written at slot
     1, or 0 without memory. Another size, or an address that cannot be written, is
     `STATUS_ACCESS_VIOLATION`.
+  - `CALLBACKS_HANDLED` (13, D1057): slot 0 a bit for each callback of
+    `steam_abi::ASKED_FOR`, in its order, set when the game's own function says it
+    has a handler. The result is 0. The guest DLL sends it before a `RunFrame`
+    (`pump` with every kind), when an answer changed since the last one, in a
+    process that has asked for an ISteamHTMLSurface.
   - Pointers passed to the client unread are not checked: a bad one faults
     in host code and ends the process after a line naming the library and
     the method (`sys::signals::in_host_call`; D787, D761's exception to

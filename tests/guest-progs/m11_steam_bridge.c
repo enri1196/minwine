@@ -25,7 +25,8 @@
 // or the start of some with `*` behind it (`inventory.*`). versions.txt is then
 // not read. Two checks use what an earlier one left and need it named too:
 // input.action-events needs input.init, and mm.lobby-data-count mm.lobby-list;
-// likewise ugc.older-result needs ugc.query, and every gs check needs gs.init.
+// likewise ugc.older-result needs ugc.query, every gs check needs gs.init, and
+// every html check html.browser.
 //
 // To add a check: write its function, add its row to CHECKS, and add its line
 // to BRIDGE_CHECKS in xtask/src/steamcheck.rs (a test compares the two).
@@ -51,6 +52,9 @@
 //   with the secure flag or a query port, LogOn, SetAdvertiseServerActive and
 //   EnableHeartbeats, AssociateWithClan, SendUserConnectAndAuthenticate,
 //   BeginAuthSession; ISteamGameServerStats: every Set and Store method.
+// - ISteamHTMLSurface (D1057): LoadURL with another address than about:blank,
+//   SetCookie, CopyToClipboard and PasteFromClipboard, ViewSource and
+//   OpenDeveloperTools, which open a window.
 // The unit tests cover those against a fake host. D1050's and D1052's lists are
 // below.
 //
@@ -2954,6 +2958,203 @@ static const char *gs_pipes(void) {
     return answer;
 }
 
+// D1057: ISteamHTMLSurface with one page, about:blank, which asks nobody for
+// anything. Init connects to the browser process of the user's running Steam, and
+// CreateBrowser makes a browser there without a window: only its pixels come here
+// (both read in the client's code first). Where that process is not there, Init
+// answers false: `unavailable`, in every line but the last.
+typedef struct { // HTML_NeedsPaint_t (4502)
+    uint32_t browser;
+    const uint8_t *pixels;
+    uint32_t wide, tall, x, y, update_wide, update_tall, scroll_x, scroll_y;
+    float scale;
+    uint32_t serial;
+} Paint;
+_Static_assert(sizeof(Paint) == 56 && offsetof(Paint, pixels) == 8, "in the Windows layout");
+typedef struct { // HTML_URLChanged_t (4505)
+    uint32_t browser;
+    const char *url, *post;
+    uint8_t redirect;
+    const char *title;
+    uint8_t new_navigation;
+} Changed;
+_Static_assert(sizeof(Changed) == 48 && offsetof(Changed, title) == 32, "in the Windows layout");
+typedef struct { // HTML_FinishedRequest_t (4506)
+    uint32_t browser;
+    const char *url, *title;
+} Finished;
+_Static_assert(sizeof(Finished) == 24, "in the Windows layout");
+
+enum { PAGE_WIDE = 200, PAGE_TALL = 120 };
+static struct {
+    void *surface; // STEAMHTMLSURFACE_INTERFACE_VERSION_005 after its Init
+    uint32_t browser;
+    Completed created;
+    int changed, finished, paints;
+    int handlers, strays; // what `registered` was asked in one frame
+    DWORD thread;
+    const char *wrong; // the first thing that was
+    Paint paint;
+    uint32_t sum;
+} html;
+
+// Of every pixel of a paint, four bytes each.
+static uint32_t pixel_sum(const Paint *p) {
+    uint32_t sum = 0;
+    for (size_t i = 0; i < (size_t)p->wide * p->tall * 4; i++) {
+        sum = sum * 31 + ((const volatile uint8_t *)p->pixels)[i];
+    }
+    return sum;
+}
+static void html_want(int good, const char *otherwise) {
+    if (!good && !html.wrong) {
+        html.wrong = otherwise;
+    }
+}
+static void on_html(const CallbackMsg *msg, void *context) {
+    (void)context;
+    completed(msg, &html.created);
+    if (msg->id == 4502) {
+        const Paint *p = msg->param;
+        html_want(msg->size == sizeof *p && p->browser == html.browser && p->pixels, "another-paint");
+        html_want(p->wide <= 4096 && p->tall <= 4096, "another-size");
+        if (html.wrong) {
+            return;
+        }
+        html.paint = *p;
+        html.sum = pixel_sum(p);
+        html.paints++;
+    } else if (msg->id == 4505) {
+        const Changed *c = msg->param;
+        html_want(msg->size == sizeof *c && c->browser == html.browser && c->url && c->title, "another-change");
+        html_want(html.wrong || !strcmp(c->url, "about:blank"), "another-page");
+        html.changed++;
+    } else if (msg->id == 4506) {
+        const Finished *f = msg->param;
+        // Its address is empty for about:blank (observed).
+        html_want(msg->size == sizeof *f && f->browser == html.browser && f->url && f->title, "another-end");
+        html.finished++;
+    }
+}
+static void html_wait(const int *until) {
+    for (int i = 0; i < 400 && !*until; i++) {
+        pump(on_html, NULL);
+        if (!*until) {
+            Sleep(50);
+        }
+    }
+}
+
+// 4 RemoveBrowser and 2 Shutdown, whatever was reached. Main calls it too.
+static int html_stop(void) {
+    int done = 1;
+    if (html.browser) {
+        SLOT(html.surface, 4, void (*)(void *, uint32_t))(html.surface, html.browser);
+        html.browser = 0;
+        pump(NULL, NULL);
+    }
+    if (html.surface) {
+        done = SLOT(html.surface, 2, uint8_t(*)(void *))(html.surface);
+        html.surface = NULL;
+    }
+    return done;
+}
+
+// 1 Init, 3 CreateBrowser with the client's own user agent and no style, and its
+// result, HTML_BrowserReady_t (4501): the browser's handle.
+static const char *html_start(void) {
+    void *h = interface_of("STEAMHTMLSURFACE_INTERFACE_VERSION_005");
+    if (!h) {
+        return "null";
+    }
+    if (!SLOT(h, 1, uint8_t(*)(void *))(h)) {
+        return "unavailable";
+    }
+    html.surface = h;
+    typedef uint64_t (*Create)(void *, const char *, const char *);
+    html.created = (Completed){SLOT(h, 3, Create)(h, NULL, NULL), 0, 0, 0};
+    if (!html.created.call) {
+        return "no-call";
+    }
+    html_wait(&html.created.completed);
+    if (!html.created.completed) {
+        return "timeout";
+    }
+    if (html.created.id != 4501 || html.created.size != 4) {
+        return "another-struct";
+    }
+    struct {
+        uint32_t browser;
+        uint8_t guard[12];
+    } ready;
+    memset(&ready, 0xEE, sizeof ready);
+    uint8_t failed = 1;
+    if (!get_call_result(pipe_handle, html.created.call, &ready, 4, 4501, &failed) || failed) {
+        return "unavailable";
+    }
+    if (!ready.browser || !untouched(ready.guard, sizeof ready.guard)) {
+        return ready.browser ? "past-the-end" : "no-handle";
+    }
+    html.browser = ready.browser;
+    return "ready";
+}
+static const char *html_browser(void) {
+    const char *r = html_start();
+    if (strcmp(r, "ready")) {
+        html_stop();
+    }
+    return r;
+}
+
+// 5 LoadURL(browser, "about:blank", no post data), to its end. For this page the
+// client makes no HTML_StartRequest_t (4503), with a handler or without (observed).
+static const char *html_page(void) {
+    if (!html.browser) {
+        return "unavailable";
+    }
+    typedef void (*Load)(void *, uint32_t, const char *, const char *);
+    SLOT(html.surface, 5, Load)(html.surface, html.browser, "about:blank", NULL);
+    html_wait(&html.finished);
+    return html.wrong ? html.wrong : !html.finished ? "not-finished" : html.changed ? "loaded" : "no-address";
+}
+
+// 6 SetSize, then a paint of that size, whose pixels can be read, all of them, and
+// are still there when its callback is freed: until the next RunFrame.
+static const char *html_paint(void) {
+    if (!html.browser) {
+        return "unavailable";
+    }
+    html.paint.wide = 0;
+    SLOT(html.surface, 6, void (*)(void *, uint32_t, uint32_t, uint32_t))
+    (html.surface, html.browser, PAGE_WIDE, PAGE_TALL);
+    for (int i = 0; i < 400 && (html.paint.wide != PAGE_WIDE || html.paint.tall != PAGE_TALL); i++) {
+        Sleep(i ? 50 : 0);
+        html.paints = 0;
+        pump(on_html, NULL);
+    }
+    const Paint *p = &html.paint;
+    return html.wrong                                                           ? html.wrong
+           : !html.paints                                                       ? "no-paint"
+           : p->x + p->update_wide > p->wide || p->y + p->update_tall > p->tall ? "another-update"
+           : p->scroll_x || p->scroll_y || p->scale < 0.1f || p->scale > 10.0f  ? "another-scroll"
+           : pixel_sum(p) != html.sum                                           ? "pixels-gone"
+                                                                                : "all-pixels";
+}
+
+// With an ISteamHTMLSurface the bridge asks the program, once in each frame and on
+// its thread, whether it has a handler for the five callbacks the client asks about.
+static const char *html_handlers(void) {
+    if (!html.browser) {
+        return "unavailable";
+    }
+    html.handlers = html.strays = 0;
+    html.thread = GetCurrentThreadId();
+    SLOT(utils, 14, void (*)(void *))(utils);
+    html.thread = 0;
+    return html.handlers == 5 && !html.strays ? "asked-in-the-frame" : html.handlers ? "asked-otherwise" : "not-asked";
+}
+static const char *html_end(void) { return html_stop() ? "yes" : "no"; }
+
 static const struct {
     const char *name;
     const char *good;
@@ -3020,6 +3221,11 @@ static const struct {
     {"gs.logoff", "done", gs_log_off},
     {"gs.client-after", "works", gs_client_after},
     {"gs.pipes", "objects-every-time", gs_pipes},
+    {"html.browser", "ready|unavailable", html_browser},
+    {"html.page", "loaded|unavailable", html_page},
+    {"html.paint", "all-pixels|unavailable", html_paint},
+    {"html.handlers", "asked-in-the-frame|unavailable", html_handlers},
+    {"html.shutdown", "yes", html_end},
     {"netutils.relay-status", "not-started", net_relay_status},
 };
 enum { CHECK_COUNT = sizeof CHECKS / sizeof *CHECKS };
@@ -3054,9 +3260,13 @@ static FARPROC need(HMODULE m, const char *name) {
 }
 
 // Whether callback `id` is registered: what a steam_api64.dll answers the
-// client. The bridge gives the client its own function instead (D787).
-static uint8_t registered(int id) {
-    (void)id;
+// client, in the whole eax. The bridge gives the client its own function instead
+// (D787), which answers as this one does for the callbacks the client asks about
+// (D1057).
+static int registered(int id) {
+    int asked_about = id == 4503 || (id >= 4514 && id <= 4516) || id == 4521;
+    html.handlers += asked_about && GetCurrentThreadId() == html.thread;
+    html.strays += !asked_about;
     return 1;
 }
 
@@ -3121,7 +3331,7 @@ int main(int argc, char **argv) {
         }
         return 2;
     }
-    SLOT(client, 30, void (*)(void *, uint8_t (*)(int)))(client, registered);
+    SLOT(client, 30, void (*)(void *, int (*)(int)))(client, registered);
     utils = interface_of("SteamUtils010");
     if (!utils) {
         printf("connect: no SteamUtils010\n");
@@ -3141,6 +3351,7 @@ int main(int argc, char **argv) {
     }
 
     gs_stop();
+    html_stop();
     if (input) {
         SLOT(input, 1, uint8_t(*)(void *))(input);
     }

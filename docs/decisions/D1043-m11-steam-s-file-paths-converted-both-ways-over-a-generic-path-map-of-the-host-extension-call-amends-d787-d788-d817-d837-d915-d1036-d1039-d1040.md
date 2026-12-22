@@ -3,7 +3,7 @@
 - **Status:** active
 - **Recorded:** 2026-12-22
 - **Milestone:** M11
-- **Amended by:** D1047
+- **Amended by:** D1047, D1057
 - **Superseded by:** —
 
 The Steam bridge converts file names. A name a game gives (`path-in`) reaches

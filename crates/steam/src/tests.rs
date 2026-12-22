@@ -59,6 +59,8 @@ struct FakeHost {
     messages: RefCell<Vec<(u64, u64)>>,
     buffers: RefCell<Vec<usize>>,
     no_memory: Cell<bool>,
+    /// D1057: what the host's function was told of the game's handlers.
+    handled: RefCell<Vec<u64>>,
 }
 
 impl FakeHost {
@@ -134,6 +136,9 @@ impl Host for FakeHost {
     }
     fn callback_registered_fn(&self) -> u64 {
         0xC0DE
+    }
+    fn set_handled(&self, bits: u64) {
+        self.handled.borrow_mut().push(bits);
     }
     fn get_callback(&self, pipe: i32) -> Option<RawCallback> {
         self.first_of(pipe).map(|n| self.callbacks.borrow()[n].0)
@@ -461,6 +466,9 @@ fn methods_follow_the_table() {
     // The callback check passes the host's function, never the guest's.
     assert_eq!(r.call(op::METHOD, &[client, 30, 0x1_4000_3c40]), Ok(0));
     assert_eq!(r.h.calls.borrow().last().unwrap(), &(0x1001, 30, vec![0xC0DE]));
+    // NULL is the client's "nothing is registered" (D1057).
+    assert_eq!(r.call(op::METHOD, &[client, 30, 0]), Ok(0));
+    assert_eq!(r.h.calls.borrow().last().unwrap(), &(0x1001, 30, vec![0]));
     // The warning hook gets a host function, never the guest's.
     assert_eq!(r.call(op::METHOD, &[client, 21, 0x1234]), Ok(0));
     assert_eq!(r.h.calls.borrow().last().unwrap(), &(0x1001, 21, vec![0x4000]));
@@ -3863,6 +3871,216 @@ fn a_call_result_is_asked_for_on_its_own_pipe() {
             })
             .collect();
     assert_eq!(asked, [0x7000, 0x7100]);
+}
+
+/// D1057: ISteamHTMLSurface 004 and 005 reach the client one slot further, with
+/// each argument's own width, a float by class and a key as its keysym; a text goes
+/// as it is, NULL or a bad address too; the destructor never does.
+#[test]
+fn the_interfaces_of_d1057_are_bridged() {
+    const JUNK: u64 = 0xDEAD_BEEF_0000_0000;
+    for (version, methods) in
+        [("STEAMHTMLSURFACE_INTERFACE_VERSION_004", 37), ("STEAMHTMLSURFACE_INTERFACE_VERSION_005", 38)]
+    {
+        let mut r = Run::new();
+        r.m.put(0xE00, format!("{version}\0").as_bytes());
+        r.m.put(0xE80, b"text\0");
+        r.call(op::INIT, &[1, 480]).unwrap();
+        let html = r.call(op::CREATE_INTERFACE, &[0xE00]).unwrap();
+        let object = 0x1000 + *r.h.next.borrow();
+        *r.h.rax.borrow_mut() = JUNK | 0x1_FF01;
+        let i = steam::interface_index(version.as_bytes()).unwrap();
+        let table = steam::interface(i).unwrap().methods;
+        assert_eq!(table.len(), methods);
+        // A text, NULL, and an address nothing is at: the client's to read.
+        for text in [0xE80, 0, 0xDEAD_0000] {
+            for m in &table[1..] {
+                let given: Vec<u64> = (0u64..)
+                    .zip(m.args)
+                    .map(|(n, a)| match a {
+                        Arg::Str => text,
+                        Arg::PathInArray => 0,
+                        Arg::Key => JUNK | 0x41,
+                        // 0.5
+                        Arg::F32 => JUNK | 0x3F00_0000,
+                        _ => JUNK | (0x4001 + n * 0x100),
+                    })
+                    .collect();
+                let answer = r.call(op::METHOD, &[&[html, u64::from(m.slot)], &given[..]].concat());
+                let want: Vec<u64> = given
+                    .iter()
+                    .zip(m.args)
+                    .map(|(&v, a)| match a {
+                        Arg::Bool => 1,
+                        Arg::Key => 0x61,
+                        _ => v,
+                    })
+                    .collect();
+                let answered = match m.ret {
+                    Ret::Void => 0,
+                    Ret::Bool => 1,
+                    Ret::U64 => JUNK | 0x1_FF01,
+                    other => panic!("{}: {other:?}", m.name),
+                };
+                assert_eq!(answer, Ok(answered), "{version} {}", m.name);
+                if let Some(at) = m.args.iter().position(|a| *a == Arg::F32) {
+                    let mut ints = want;
+                    ints.remove(at);
+                    let call = r.h.by_class.borrow_mut().pop();
+                    assert_eq!(call, Some((object, m.slot + 1, ints, vec![0x3F00_0000], vec![], "rax".into())));
+                    continue;
+                }
+                // SetCookie's seven words: two on the stack, behind the registers.
+                assert_eq!(r.h.calls.borrow_mut().pop(), Some((object, m.slot + 1, want)), "{}", m.name);
+            }
+        }
+        assert!(r.h.calls.borrow().is_empty() && r.lines.borrow().is_empty(), "{:?}", r.lines.borrow());
+        // The destructor, twice, with the flag MSVC's caller gives.
+        assert_eq!([(); 2].map(|_| r.call(op::METHOD, &[html, 0, 1])), [Ok(0), Ok(0)]);
+        assert!(r.h.calls.borrow().is_empty());
+        let lines = r.lines.borrow();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].contains("DestructISteamHTMLSurface is not forwarded"), "{lines:?}");
+    }
+}
+
+/// A client method that takes a NULL-terminated array of file names after a
+/// browser's handle.
+extern "C" fn takes_names(_this: u64, _browser: u32, names: *const *const std::ffi::c_char) {
+    if names.is_null() {
+        NAMES.with_borrow_mut(|n| n.push(None));
+        return;
+    }
+    // Each entry as the client reads it, up to the NULL.
+    let entry = |n: usize| {
+        let bytes = steam_sys::payload(names as u64 + 8 * n as u64, 8);
+        u64::from_le_bytes(bytes.try_into().unwrap())
+    };
+    for name in (0..).map(entry).take_while(|&name| name != 0) {
+        takes_name(0, name);
+    }
+    NAMES.with_borrow_mut(|n| n.push(Some(b"end".to_vec())));
+}
+
+/// D1057: a list of file names reaches the client as a list of host paths; NULL as
+/// NULL, no names as no names. A bad entry, too many or one name without a host path
+/// and nothing reaches it.
+#[test]
+fn a_list_of_file_names_reaches_the_client_as_host_paths() {
+    for (version, slot) in
+        [(&b"STEAMHTMLSURFACE_INTERFACE_VERSION_004\0"[..], 36), (b"STEAMHTMLSURFACE_INTERFACE_VERSION_005\0", 37)]
+    {
+        const LIST: u64 = 0x5000;
+        let (mut r, html) = with_real(version, &[(slot + 1, takes_names as *const () as usize)]);
+        let names = || NAMES.take();
+        let name = |s: &str| Some(s.as_bytes().to_vec());
+        r.m.put(0x3000, &wide(r"C:\Games\a.png"));
+        r.m.put(0x3100, &wide("Z:\\home\\Caf\u{e9} \u{1F600}.png"));
+        r.m.put(0x3200, &wide(""));
+        r.m.put(0x3300, &wide(r"Q:\secret.png"));
+        let mut ask = |entries: &[u64]| {
+            let bytes: Vec<u8> = entries.iter().flat_map(|e| e.to_le_bytes()).collect();
+            // Nothing of the last list stays behind this one.
+            r.m.0.get_mut().retain(|&at, _| !(LIST..LIST + 0x4000).contains(&at));
+            r.m.put(LIST, &bytes);
+            r.call(op::METHOD, &[html, slot as u64, 7, LIST])
+        };
+        assert_eq!(ask(&[0x3000, 0x3100, 0x3200, 0]), Ok(0));
+        let host = [name("/c/Games/a.png"), name("/home/Caf\u{e9} \u{1F600}.png"), name(""), name("end")];
+        assert_eq!(names(), host);
+        assert_eq!(ask(&[0]), Ok(0));
+        assert_eq!(names(), [name("end")], "no names");
+        // As many as there may be, and one more.
+        let most = |n: usize| [vec![0x3000; n], vec![0]].concat();
+        assert_eq!(ask(&most(steam::MAX_PATH_NAMES)), Ok(0));
+        assert_eq!(names().len(), steam::MAX_PATH_NAMES + 1);
+        assert_eq!(ask(&most(steam::MAX_PATH_NAMES + 1)), Ok(0));
+        // A name without a host path, first or last.
+        assert_eq!((ask(&[0x3300, 0x3000, 0]), ask(&[0x3000, 0x3300, 0])), (Ok(0), Ok(0)));
+        // An array without an end, half an entry, and an entry that is no name.
+        assert_eq!(ask(&[0x3000]), Err(CallError::Fault));
+        assert_eq!(ask(&[0x3000, 0xDEAD_0000, 0]), Err(CallError::Fault));
+        r.m.0.get_mut().remove(&(LIST + 20));
+        assert_eq!(r.call(op::METHOD, &[html, slot as u64, 7, LIST]), Err(CallError::Fault));
+        assert_eq!(r.call(op::METHOD, &[html, slot as u64, 7, 0xDEAD_0000]), Err(CallError::Fault));
+        assert!(names().is_empty(), "the client was not called");
+        assert_eq!(r.call(op::METHOD, &[html, slot as u64, 7, 0]), Ok(0));
+        assert_eq!(names(), [None]);
+        let lines = r.lines.borrow();
+        assert_eq!(lines.len(), 2, "once each: {lines:?}");
+        assert!(lines[0].contains("FileLoadDialogResponse got more than 1024 file names"), "{lines:?}");
+        assert!(lines[1].contains("FileLoadDialogResponse got a name with no host path"), "{lines:?}");
+        assert!(lines.iter().all(|l| !l.contains("secret")), "{lines:?}");
+    }
+}
+
+/// D1057: what the game's own function says of its handlers goes to the host's,
+/// before the client is loaded too.
+#[test]
+fn the_games_handlers_reach_the_hosts_function() {
+    let r = Run::new();
+    assert_eq!(r.call(op::CALLBACKS_HANDLED, &[0b10110]), Ok(0));
+    r.call(op::INIT, &[1, 480]).unwrap();
+    assert_eq!(r.call(op::CALLBACKS_HANDLED, &[0]), Ok(0));
+    assert_eq!(*r.h.handled.borrow(), [0b10110, 0]);
+    assert!(r.h.calls.borrow().is_empty() && r.lines.borrow().is_empty());
+}
+
+/// D1057: ISteamHTMLSurface's callbacks: a pointer on Windows is 8 bytes further
+/// than the member before it needs, on Linux 4. The pointers are the client's own.
+#[test]
+fn the_callbacks_of_d1057_are_converted() {
+    const PAD: [u8; 4] = [0; 4];
+    const JUNK: [u8; 3] = [0xEE; 3];
+    let int = |v: u32| v.to_le_bytes();
+    let p = |n: u64| (0x7F11_2233_4400_0000 | n).to_le_bytes();
+    let (browser, scale) = (int(0x0102_0304), 1.5f32.to_le_bytes());
+    let same = |id, bytes: Vec<u8>| deliver(id, bytes.clone(), bytes);
+
+    same(4501, browser.to_vec());
+    // The pixels, then ten words: the total and the update's place, the scroll,
+    // the scale and the page.
+    let rest = [&(1..=8).flat_map(int).collect::<Vec<u8>>()[..], &scale, &int(9)].concat();
+    deliver(4502, [&browser[..], &p(1), &rest].concat(), [&browser[..], &PAD, &p(1), &rest].concat());
+    // Two bools behind the pointers, one of them set by the client.
+    deliver(
+        4503,
+        [&browser[..], &p(1), &p(2), &p(3), &[1], &JUNK].concat(),
+        [&browser[..], &PAD, &p(1), &p(2), &p(3), &[1], &[0; 7]].concat(),
+    );
+    same(4504, browser.to_vec());
+    deliver(
+        4505,
+        [&browser[..], &p(1), &p(2), &[1], &JUNK, &p(3), &[1], &JUNK].concat(),
+        [&browser[..], &PAD, &p(1), &p(2), &[1], &[0; 7], &p(3), &[1], &[0; 7]].concat(),
+    );
+    for id in [4506, 4516] {
+        deliver(id, [&browser[..], &p(1), &p(2)].concat(), [&browser[..], &PAD, &p(1), &p(2)].concat());
+    }
+    for id in [4507, 4508, 4514, 4515, 4523, 4524, 4525] {
+        deliver(id, [&browser[..], &p(1)].concat(), [&browser[..], &PAD, &p(1)].concat());
+    }
+    same(4509, [browser, int(5), int(2)].concat());
+    same(4510, [&browser[..], &[1, 0, 0, 0]].concat());
+    for id in [4511, 4512] {
+        same(id, [browser, int(900), int(30), scale, [1, 0, 0, 0], int(600)].concat());
+    }
+    deliver(
+        4513,
+        [&browser[..], &int(3), &int(4), &p(1), &[1, 1, 0xEE, 0xEE]].concat(),
+        [&browser[..], &int(3), &int(4), &PAD, &p(1), &[1, 1], &[0; 6]].concat(),
+    );
+    let window = [int(1), int(2), int(3), int(4), int(5)].concat();
+    deliver(4521, [&browser[..], &p(1), &window].concat(), [&browser[..], &PAD, &p(1), &window, &PAD].concat());
+    same(4522, [browser, int(7)].concat());
+    same(4526, browser.to_vec());
+    same(4527, [browser, int(8)].concat());
+
+    // CreateBrowser's result goes into the game's own four bytes.
+    let mut r = Run::new();
+    r.call(op::INIT, &[1, 480]).unwrap();
+    assert_eq!(call_result(&mut r, [0x55, OUT, 4, 4501, 0]), Ok(1));
+    assert_eq!(r.h.results.borrow().last().unwrap(), &Some((OUT, 4)));
 }
 
 /// D1053: a message's function is called with nothing around it; its buffer has

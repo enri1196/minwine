@@ -21,7 +21,8 @@
 //! - [`message_function`], [`message_buffer`]: the client's functions for a
 //!   networking message, and a buffer it frees by itself (D1053).
 //! - [`callback_registered`]: the host function passed in place of the
-//!   game's "is this callback registered?" function (D787 §6).
+//!   game's "is this callback registered?" function (D787 §6), and
+//!   [`set_handled`]: what the game's own says (D1057).
 //! - [`Client::get_callback`], [`Client::free_last_callback`],
 //!   [`Client::get_api_call_result`], [`payload`]: the callback exports
 //!   and the client's callback bytes (D788).
@@ -40,7 +41,7 @@
 
 use core::ffi::{CStr, c_char, c_void};
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::thread::ThreadId;
 
@@ -563,11 +564,19 @@ pub fn message_buffer(size: usize) -> Option<(u64, u64)> {
     (!data.is_null()).then_some((data as u64, free_message_buffer as *const () as u64))
 }
 
-/// The host's answer to "is callback `n` registered?": always yes (D787
-/// §6). A callback the game has no handler for is then delivered and
-/// ignored by steam_api64.dll's dispatcher.
-extern "C" fn callback_registered(_callback: i32) -> bool {
-    true
+/// What the game's function last said of `steam_abi::ASKED_FOR` (D1057).
+static HANDLED: AtomicU64 = AtomicU64::new(steam_abi::ALL_HANDLED);
+
+/// Set what [`callback_registered`] answers for `steam_abi::ASKED_FOR`.
+pub fn set_handled(bits: u64) {
+    HANDLED.store(bits, Ordering::Relaxed);
+}
+
+/// The host's answer to "is callback `n` registered?": what the game's own
+/// function says for the callbacks the client asks about (D1057), yes for any
+/// other (D787 §6). The client looks at the whole `eax`, so this is no `bool`.
+extern "C" fn callback_registered(callback: i32) -> u32 {
+    steam_abi::is_handled(HANDLED.load(Ordering::Relaxed), callback).into()
 }
 
 /// The address of [`callback_registered`], as a method argument.
@@ -1079,10 +1088,15 @@ mod tests {
     }
 
     #[test]
-    fn the_callback_check_answers_yes() {
+    fn the_callback_check_answers_for_the_game() {
         // SAFETY: the address is callback_registered's.
-        let f = unsafe { core::mem::transmute::<u64, extern "C" fn(i32) -> bool>(callback_registered_fn()) };
-        assert!(f(101));
+        let f = unsafe { core::mem::transmute::<u64, extern "C" fn(i32) -> u32>(callback_registered_fn()) };
+        let f = |id| f(id);
+        assert_eq!([101, 4502, 4503, 4521].map(f), [1; 4], "before the game says anything");
+        set_handled(steam_abi::handled(|id| id == 4514));
+        assert_eq!([101, 4502, 4503, 4514, 4515, 4516, 4521].map(f), [1, 1, 0, 1, 0, 0, 0]);
+        set_handled(steam_abi::ALL_HANDLED);
+        assert_eq!(steam_abi::ASKED_FOR.map(f), [1; 5]);
     }
 
     #[test]

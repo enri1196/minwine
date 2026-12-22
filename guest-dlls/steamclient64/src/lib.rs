@@ -28,6 +28,8 @@
 //! - File names (D1043): a name the client opens is made absolute here, on
 //!   the calling thread, for the current directory is the guest's; the host
 //!   resolves it. What the client answers with a path the host has converted.
+//! - The game's answer to "is this callback registered?" (D1057): asked here,
+//!   before a `RunFrame`, for the few callbacks the client asks about in one.
 //! - Networking messages (D1053): the game gets the client's own message, with
 //!   two functions of this DLL in it; [`net_message`] has the rules.
 
@@ -38,7 +40,7 @@ mod imports;
 #[rustfmt::skip]
 mod thunks;
 
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use guest_common::log::{self, Once};
 use guest_common::ptr::{self, GuestFn, GuestPtr};
@@ -250,6 +252,9 @@ static POOL_FULL: Once = Once::new();
 /// `pipe`.
 fn wrap(encoded: u64, pipe: u32) -> u64 {
     let Some((index, _)) = object::decode(encoded) else { return 0 };
+    if st::interface(index).is_some_and(|i| i.version.starts_with("STEAMHTMLSURFACE")) {
+        HTML_SURFACE.store(true, Ordering::Relaxed);
+    }
     if let Some(o) = OBJECTS.iter().find(|o| o.handle.load(Ordering::Acquire) == encoded) {
         return o as *const Obj as u64;
     }
@@ -345,36 +350,114 @@ fn forward_to(index: u16, slot: u16, h: u64, args: &[u64]) -> u64 {
 }
 
 /// [`forward`] for a method with file names (D1043): each `Arg::PathIn` goes
-/// to the host as the absolute UTF-16 name, NULL as NULL. A name that cannot
-/// be made one (too long, no memory) returns 0 uncalled.
+/// to the host as the absolute UTF-16 name, NULL as NULL, and each
+/// `Arg::PathInArray` as an array of those (D1057). A name that cannot be made
+/// one (too long, no memory), or too many names, returns 0 uncalled.
 pub(crate) fn forward_paths(index: u16, slot: u16, this: u64, args: &[u64]) -> u64 {
     let mut given = [0u64; BLOCK_SLOTS - 2];
     given[..args.len()].copy_from_slice(args);
     // The names live until the host has answered.
-    let mut names = [const { None::<HeapBlock> }; BLOCK_SLOTS - 2];
+    let mut names = [const { Given::Nothing }; BLOCK_SLOTS - 2];
     let kinds = st::method(index, slot).map_or(&[][..], |m| m.args);
     for ((arg, name), kind) in given.iter_mut().zip(&mut names).zip(kinds) {
-        if *kind != Arg::PathIn || *arg == 0 {
-            continue;
-        }
-        let Some(full) = full_name(*arg) else {
-            if first_time(index, slot) {
-                say(index, slot, b"got a file name that has no absolute form; it returns 0 (D1043)");
-            }
-            return 0;
+        *name = match kind {
+            Arg::PathIn | Arg::PathInArray if *arg == 0 => continue,
+            Arg::PathIn => full_name(*arg).map_or(Given::Nothing, Given::Name),
+            Arg::PathInArray => NameList::of(*arg).map_or(Given::Nothing, Given::List),
+            _ => continue,
         };
-        *arg = full.addr();
-        *name = Some(full);
+        *arg = match name {
+            Given::Name(full) => full.addr(),
+            Given::List(list) => list.0.addr(),
+            Given::Nothing => {
+                if first_time(index, slot) {
+                    say(index, slot, b"got a file name that has no absolute form, or too many; it returns 0 (D1043)");
+                }
+                return 0;
+            }
+        };
     }
     forward(index, slot, this, &given[..args.len()])
 }
 
+/// What the host gets for an argument with file names.
+enum Given {
+    Nothing,
+    Name(HeapBlock),
+    List(NameList),
+}
+
+/// The host's array for an `Arg::PathInArray` (D1057): the addresses of heap
+/// blocks, each a name as [`full_name`] gives it, and a NULL. It owns them.
+struct NameList(HeapBlock);
+
+impl NameList {
+    /// The list for the game's NULL-terminated array at `array`; `None` when it
+    /// has more than `MAX_PATH_NAMES` names, one without an absolute form, or
+    /// there is no memory.
+    fn of(array: u64) -> Option<NameList> {
+        let theirs = GuestPtr::<u64>::new(array);
+        let len = (0..=st::MAX_PATH_NAMES).find(|&n| theirs.add(n).read() == 0)?;
+        let list = NameList(HeapBlock::new_zeroed(8 * (len as u64 + 1))?);
+        for n in 0..len {
+            // Only as long as it is: full_name's block has room for the longest.
+            let full = full_name(theirs.add(n).read())?;
+            let name = HeapBlock::from_units(ptr::wide_str(GuestPtr::new(full.addr())).iter())?;
+            GuestPtr::<u64>::new(list.0.addr()).add(n).write(name.into_raw());
+        }
+        Some(list)
+    }
+}
+
+impl Drop for NameList {
+    fn drop(&mut self) {
+        let names = (0..).map(|n| GuestPtr::<u64>::new(self.0.addr()).add(n).read());
+        names.map_while(HeapBlock::from_raw).for_each(drop);
+    }
+}
+
 /// [`forward`] for a method that runs the client's callbacks (D1044): what it
-/// queued of `kinds` runs before the method returns, on this thread.
+/// queued of `kinds` runs before the method returns, on this thread. Those that
+/// pump every kind are the `RunFrame`s in which the client asks for the game's
+/// handlers (D1057).
 pub(crate) fn forward_pump(index: u16, slot: u16, this: u64, kinds: u64, args: &[u64]) -> u64 {
+    if kinds == client_call::EVERY {
+        ask_for_handlers();
+    }
     let r = forward(index, slot, this, args);
     run_client_calls(kinds);
     r
+}
+
+/// The game's function that says whether it has a handler for a callback, 0 for
+/// none; whether it has an `ISteamHTMLSurface`, the one interface whose
+/// callbacks the client asks about; and what the host was told last (D1057).
+static CALLBACK_CHECK: AtomicU64 = AtomicU64::new(0);
+static HTML_SURFACE: AtomicBool = AtomicBool::new(false);
+static HANDLED: AtomicU64 = AtomicU64::new(st::ALL_HANDLED);
+
+/// `ISteamClient::Set_SteamAPI_CCheckCallbackRegisteredInProcess(func)` (D1057):
+/// the client gets the host's function; the game's is kept, to be asked here.
+pub(crate) fn callback_check(index: u16, slot: u16, this: u64, args: &[u64]) -> u64 {
+    CALLBACK_CHECK.store(args[0], Ordering::Relaxed);
+    forward(index, slot, this, args)
+}
+
+/// Tell the host which callbacks the game has a handler for, when that changed.
+/// On Windows the client asks in the middle of its `RunFrame`, on this thread;
+/// here it cannot call the game, so the game is asked right before. No code of
+/// the game's runs on this thread between the two.
+fn ask_for_handlers() {
+    let check = CALLBACK_CHECK.load(Ordering::Relaxed);
+    if check == 0 || !HTML_SURFACE.load(Ordering::Relaxed) {
+        return;
+    }
+    // The Windows client looks at the whole eax too.
+    let game = GuestFn::<extern "system" fn(i32) -> u32>::new(check);
+    let handled = st::handled(|id| game.call((id,)) != 0);
+    if handled != HANDLED.load(Ordering::Relaxed) && call(op::CALLBACKS_HANDLED, &[handled]).is_ok() {
+        HANDLED.store(handled, Ordering::Relaxed);
+    }
 }
 
 /// The absolute name of the UTF-8 file name at `text`, as NUL-terminated

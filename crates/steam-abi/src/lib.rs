@@ -105,8 +105,13 @@ pub mod op {
     /// host function which frees it, for the message's `m_pfnFreeData`. The
     /// result is its address, 0 when there is no memory.
     pub const MESSAGE_BUFFER: u64 = 12;
+    /// Which of [`super::ASKED_FOR`] the game has a handler for (D1057): slot 0
+    /// their bits, [`super::handled`]'s answer. The client gets them from the host's
+    /// function until the next call; before the first, every one is handled. The
+    /// result is 0.
+    pub const CALLBACKS_HANDLED: u64 = 13;
     /// One past the last operation.
-    pub const COUNT: u64 = 13;
+    pub const COUNT: u64 = 14;
 }
 
 /// A queued client-to-guest call as [`op::NEXT_CLIENT_CALL`] writes it
@@ -326,7 +331,9 @@ pub enum Conv {
     /// Not forwarded; logged once; returns 0.
     Refuse,
     /// The argument is a guest function the client would call; the host
-    /// passes its own, which answers "registered".
+    /// passes its own (NULL for NULL), which answers "registered", or for
+    /// [`ASKED_FOR`] what the guest's function last said
+    /// ([`op::CALLBACKS_HANDLED`], D1057).
     CallbackCheck,
     /// Named, not converted yet: the guest thunk logs and returns 0.
     Unbridged,
@@ -444,6 +451,14 @@ pub enum Arg {
     /// returns a `bool`, or the bytes the whole path takes with its NUL; a
     /// negative [`Ret::I32`] is the client's own answer (D1047).
     PathOut(u8),
+    /// File names the client opens (D1057): a NULL-terminated array of
+    /// pointers, at most [`MAX_PATH_NAMES`] before the NULL. The guest thunk
+    /// passes an array of its own, each name as [`Arg::PathIn`]'s; the client
+    /// gets one of host paths. A NULL array stays NULL, and no names no names.
+    PathInArray,
+    /// A Windows virtual-key code (D1057), which the Linux client's browser
+    /// takes as an X11 keysym: [`keysym`].
+    Key,
     /// A C++ `bool` (D915): MSVC sets only the low byte of its register;
     /// passed as 0 or 1.
     Bool,
@@ -527,6 +542,82 @@ pub const FILE_PATH_ABSOLUTE: u32 = 1;
 /// The longest [`Arg::PathIn`] name, in UTF-16 units without the NUL: what a
 /// `UNICODE_STRING` holds.
 pub const MAX_PATH_UNITS: usize = 32766;
+
+/// The most names of an [`Arg::PathInArray`].
+pub const MAX_PATH_NAMES: usize = 1024;
+
+/// The callbacks the client makes only when the game has a handler for them
+/// (D1057, observed): HTML_StartRequest_t, HTML_JSAlert_t, HTML_JSConfirm_t,
+/// HTML_FileOpenDialog_t and HTML_NewWindow_t. Before each it calls the game's
+/// function of `Set_SteamAPI_CCheckCallbackRegisteredInProcess`; at a 0 it gives
+/// the page a default answer itself.
+pub const ASKED_FOR: [i32; 5] = [4503, 4514, 4515, 4516, 4521];
+
+/// [`ASKED_FOR`] with a handler for each.
+pub const ALL_HANDLED: u64 = (1 << ASKED_FOR.len()) - 1;
+
+/// The callbacks of [`ASKED_FOR`] that `game` has a handler for, as
+/// [`op::CALLBACKS_HANDLED`] takes them: bit `n` for the `n`th.
+pub fn handled(mut game: impl FnMut(i32) -> bool) -> u64 {
+    ASKED_FOR.iter().enumerate().fold(0, |bits, (n, &id)| bits | u64::from(game(id)) << n)
+}
+
+/// Whether the game has a handler for callback `id`, by the bits of [`handled`]:
+/// yes for one that is not of [`ASKED_FOR`], which is then delivered and ignored
+/// by `steam_api64.dll`'s dispatcher (D787 §6).
+pub fn is_handled(bits: u64, id: i32) -> bool {
+    ASKED_FOR.iter().position(|&asked| asked == id).is_none_or(|n| bits & 1 << n != 0)
+}
+
+/// The X11 keysym that the Linux client's browser takes for the virtual-key code
+/// `vk` (D1057). The browser turns a keysym into the code a page sees, by a table
+/// of its own (observed); this is that table the other way round, with a letter's
+/// lower case and the left key of a pair. The left and right codes of a pair give
+/// their own keysyms, which the browser makes the pair's code of. 0, no key, for a
+/// code its table does not have: as it is, it would name another key.
+pub const fn keysym(vk: u32) -> u32 {
+    match vk {
+        // Backspace, Tab, Return, Pause and Escape: 0xFF00 and the ASCII control
+        // code, which the virtual key is too, but for Pause.
+        0x08 | 0x09 | 0x0D | 0x13 | 0x1B => 0xFF00 + vk,
+        // Shift, Ctrl, Alt; then the left and the right of each.
+        0x10 | 0xA0 => 0xFFE1,
+        0xA1 => 0xFFE2,
+        0x11 | 0xA2 => 0xFFE3,
+        0xA3 => 0xFFE4,
+        0x12 | 0xA4 => 0xFFE9,
+        0xA5 => 0xFFEA,
+        // Caps Lock, the Windows keys, Num Lock, Scroll Lock.
+        0x14 => 0xFFE5,
+        0x5B => 0xFFEB,
+        0x5C => 0xFFEC,
+        0x90 => 0xFF7F,
+        0x91 => 0xFF14,
+        // Space and the digits are ASCII on both sides, the letters in lower case.
+        0x20 | 0x30..=0x39 => vk,
+        0x41..=0x5A => vk + 0x20,
+        // Page Up, Page Down, End, Home, the arrows, Insert, Delete.
+        0x21 => 0xFF55,
+        0x22 => 0xFF56,
+        0x23 => 0xFF57,
+        0x24 => 0xFF50,
+        0x25..=0x28 => 0xFF51 + (vk - 0x25),
+        0x2D => 0xFF63,
+        0x2E => 0xFFFF,
+        // The keypad's digits and its * + - . /; F1 to F12.
+        0x60..=0x69 => 0xFFB0 + (vk - 0x60),
+        0x6A | 0x6B | 0x6D..=0x6F => 0xFFAA + (vk - 0x6A),
+        0x70..=0x7B => 0xFFBE + (vk - 0x70),
+        // ; = , - . / ` [ \ ] ' as on a US keyboard, in ASCII.
+        0xBA => 0x3B,
+        0xBB => 0x3D,
+        0xBC..=0xBF => 0x2C + (vk - 0xBC),
+        0xC0 => 0x60,
+        0xDB..=0xDD => 0x5B + (vk - 0xDB),
+        0xDE => 0x27,
+        _ => 0,
+    }
+}
 
 /// One named slot of an interface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1249,7 +1340,7 @@ mod tests {
     }
 
     /// D1043: every method that takes or gives a file name, in every version
-    /// that has it, and no other.
+    /// that has it, and no other (a list of them: D1057's test).
     #[test]
     fn the_interfaces_of_d1043() {
         const IN: &[Arg] = &[Arg::PathIn];
@@ -2117,12 +2208,14 @@ mod tests {
         // The two of a signaling object wait for the game's answer (D1053).
         let refused = INTERFACES.iter().flat_map(|i| i.methods).filter(|m| m.conv == Conv::Refuse);
         let refused = refused.filter(|m| !m.name.contains("P2PCustomSignal"));
-        assert_eq!(refused.clone().count(), 17);
+        assert_eq!(refused.clone().count(), 19);
         for m in refused {
-            // Deprecated by Valve; the last would destroy objects the bridge holds.
+            // Deprecated by Valve; the others would destroy objects the bridge
+            // holds (the second in the two versions of D1057).
             let deprecated = matches!(m.name, "GetISteamUnifiedMessages" | "TrackAppUsageEvent")
                 || m.name.ends_with("_SteamAPI_CPostAPIResultInProcess");
-            assert!(deprecated || m.name == "DestroyAllInterfaces", "{}", m.name);
+            let destroys = matches!(m.name, "DestroyAllInterfaces" | "DestructISteamHTMLSurface");
+            assert!(deprecated || destroys, "{}", m.name);
         }
 
         // Name, in how many versions, answer, arguments.
@@ -2281,7 +2374,7 @@ mod tests {
             }
         }
         // One call each, the struct in the Windows layout before the game sees it.
-        assert_eq!((op::MESSAGE_FUNCTION, op::MESSAGE_BUFFER, op::COUNT), (11, 12, 13));
+        assert_eq!((op::MESSAGE_FUNCTION, op::MESSAGE_BUFFER), (11, 12));
         assert_eq!(net_message::WORDS * 8, 216);
         assert_eq!(net_config::OPTION_SIZE, 8 * net_config::OPTION_WORDS);
     }
@@ -2365,6 +2458,147 @@ mod tests {
             let runs = (1..=client_call::NET_CALLBACK).contains(&kind) && kind != client_call::RESPONSE;
             assert_eq!(any & client_call::of(kind) != 0, runs, "kind {kind}");
         }
+    }
+
+    /// D1057: both ISteamHTMLSurface versions: every slot named, all but the
+    /// destructor forwarded, one slot further on Linux; what 005 changed; and the
+    /// callbacks' sizes on both sides, the Linux ones as the client posts them.
+    #[test]
+    fn the_interfaces_of_d1057() {
+        let of = |v: &str| interface(interface_index(v.as_bytes()).unwrap()).unwrap();
+        let (old, new) = (of("STEAMHTMLSURFACE_INTERFACE_VERSION_004"), of("STEAMHTMLSURFACE_INTERFACE_VERSION_005"));
+        for (i, slots) in [(old, 37), (new, 38)] {
+            assert_eq!((i.slots, i.methods.len()), (slots, usize::from(slots)), "{}", i.version);
+            let (first, rest) = i.methods.split_first().unwrap();
+            assert_eq!((first.name, first.conv, first.linux), ("DestructISteamHTMLSurface", Conv::Refuse, 0));
+            for m in rest {
+                assert_eq!((m.conv, m.linux), (Conv::Forward, m.slot + 1), "{}", m.name);
+            }
+        }
+        // What 005 changed: one method more, and one argument.
+        assert_eq!((new.methods[34].name, new.methods[34].args), ("OpenDeveloperTools", &[Arg::Int][..]));
+        let both = || old.methods.iter().zip(new.methods.iter().filter(|m| m.name != "OpenDeveloperTools"));
+        assert_eq!(both().count(), 37);
+        for (a, b) in both() {
+            let args = if a.name == "KeyDown" { b.args.split_last() } else { Some((&Arg::Bool, b.args)) };
+            assert_eq!((a.name, a.ret, Some((&Arg::Bool, a.args))), (b.name, b.ret, args));
+        }
+        assert_eq!(old.methods[18].args, &[Arg::Int, Arg::Key, Arg::Int]);
+        let last = new.methods[37];
+        assert_eq!((last.name, last.args), ("FileLoadDialogResponse", &[Arg::Int, Arg::PathInArray][..]));
+        // No other method takes a list of names, and only the keys a key.
+        let with = |a: Arg| INTERFACES.iter().flat_map(|i| i.methods).filter(move |m| m.args.contains(&a));
+        assert!(with(Arg::PathInArray).map(|m| m.name).eq(["FileLoadDialogResponse"; 2]));
+        assert!(with(Arg::Key).map(|m| m.name).eq(["KeyDown", "KeyUp", "KeyDown", "KeyUp"]));
+
+        for (id, name, windows, linux) in [
+            (4501, "HTML_BrowserReady_t", 4, 4),
+            (4502, "HTML_NeedsPaint_t", 56, 52),
+            (4503, "HTML_StartRequest_t", 40, 32),
+            (4504, "HTML_CloseBrowser_t", 4, 4),
+            (4505, "HTML_URLChanged_t", 48, 36),
+            (4506, "HTML_FinishedRequest_t", 24, 20),
+            (4507, "HTML_OpenLinkInNewTab_t", 16, 12),
+            (4508, "HTML_ChangedTitle_t", 16, 12),
+            (4509, "HTML_SearchResults_t", 12, 12),
+            (4510, "HTML_CanGoBackAndForward_t", 8, 8),
+            (4511, "HTML_HorizontalScroll_t", 24, 24),
+            (4512, "HTML_VerticalScroll_t", 24, 24),
+            (4513, "HTML_LinkAtPosition_t", 32, 24),
+            (4514, "HTML_JSAlert_t", 16, 12),
+            (4515, "HTML_JSConfirm_t", 16, 12),
+            (4516, "HTML_FileOpenDialog_t", 24, 20),
+            (4521, "HTML_NewWindow_t", 40, 32),
+            (4522, "HTML_SetCursor_t", 8, 8),
+            (4523, "HTML_StatusText_t", 16, 12),
+            (4524, "HTML_ShowToolTip_t", 16, 12),
+            (4525, "HTML_UpdateToolTip_t", 16, 12),
+            (4526, "HTML_HideToolTip_t", 4, 4),
+            (4527, "HTML_BrowserRestarted_t", 8, 8),
+        ] {
+            let c = callback(id).unwrap();
+            assert_eq!((c.name, c.windows_size, c.linux_size), (name, windows, linux));
+        }
+        assert!((4517..=4520).chain([4500, 4528]).all(|id| callback(id).is_none()));
+    }
+
+    /// D1057: the game's answers for the callbacks the client asks about, as bits;
+    /// any other callback is registered whatever they are.
+    #[test]
+    fn the_callbacks_the_client_asks_about() {
+        assert_eq!((op::CALLBACKS_HANDLED, op::COUNT), (13, 14));
+        assert_eq!((handled(|_| true), handled(|_| false)), (ALL_HANDLED, 0));
+        for (n, id) in ASKED_FOR.into_iter().enumerate() {
+            assert!(callback(id).is_some(), "{id} is described");
+            let only = handled(|asked| asked == id);
+            assert_eq!(only, 1 << n);
+            assert!(ASKED_FOR.into_iter().all(|other| is_handled(only, other) == (other == id)));
+        }
+        assert!([0, 101, 4502, 4504, 4517, -1].into_iter().all(|id| is_handled(0, id)));
+    }
+
+    /// D1057: a key's keysym, and what the Linux client's browser makes of it: the
+    /// table is what its code does (observed), the first keysym of a key the one we
+    /// give.
+    #[test]
+    fn the_keysym_of_a_virtual_key() {
+        let browser: &[(u32, &[u32])] = &[
+            (0x08, &[0xFF08]),
+            (0x09, &[0xFF09]),
+            (0x0D, &[0xFF0D, 0xFF8D]),
+            (0x10, &[0xFFE1, 0xFFE2]),
+            (0x11, &[0xFFE3, 0xFFE4]),
+            (0x12, &[0xFFE9, 0xFFEA]),
+            (0x13, &[0xFF13]),
+            (0x14, &[0xFFE5]),
+            (0x1B, &[0xFF1B]),
+            (0x20, &[0x20]),
+            (0x21, &[0xFF55]),
+            (0x22, &[0xFF56]),
+            (0x23, &[0xFF57]),
+            (0x24, &[0xFF50]),
+            (0x25, &[0xFF51]),
+            (0x26, &[0xFF52]),
+            (0x27, &[0xFF53]),
+            (0x28, &[0xFF54]),
+            (0x2D, &[0xFF63]),
+            (0x2E, &[0xFFFF]),
+            (0x5B, &[0xFFEB]),
+            (0x5C, &[0xFFEC]),
+            (0x6A, &[0xFFAA]),
+            (0x6B, &[0xFFAB]),
+            (0x6D, &[0xFFAD]),
+            (0x6E, &[0xFFAE]),
+            (0x6F, &[0xFFAF]),
+            (0x90, &[0xFF7F]),
+            (0x91, &[0xFF14]),
+            (0xBA, &[0x3B]),
+            (0xBB, &[0x3D]),
+            (0xBC, &[0x2C]),
+            (0xBD, &[0x2D]),
+            (0xBE, &[0x2E]),
+            (0xBF, &[0x2F]),
+            (0xC0, &[0x60]),
+            (0xDB, &[0x5B]),
+            (0xDC, &[0x5C]),
+            (0xDD, &[0x5D]),
+            (0xDE, &[0x27]),
+        ];
+        // Its runs: the digits, a to z, the keypad's digits, F1 to F12.
+        let runs = [(0x30, 0x30, 10), (0x41, 0x61, 26), (0x60, 0xFFB0, 10), (0x70, 0xFFBE, 12)];
+        let run = |k: u32| runs.iter().find(|r| (r.0..r.0 + r.2).contains(&k)).map(|r| r.1 + k - r.0);
+        let mut keys = 0;
+        for vk in 0..=0xFFFF {
+            let want = match vk {
+                // Left and right: each its own keysym, both the pair's key there.
+                0xA0..=0xA5 => browser[3 + (vk as usize - 0xA0) / 2].1[(vk as usize - 0xA0) % 2],
+                _ => run(vk).or(browser.iter().find(|b| b.0 == vk).map(|b| b.1[0])).unwrap_or(0),
+            };
+            assert_eq!(keysym(vk), want, "{vk:#x}");
+            keys += u32::from(want != 0);
+        }
+        assert_eq!(keys, 40 + 58 + 6);
+        assert_eq!((keysym(0x5D), keysym(0x7C), keysym(u32::MAX)), (0, 0, 0), "never another key");
     }
 
     /// D915: the four versions Clair Obscur asks for, at its flat exports'

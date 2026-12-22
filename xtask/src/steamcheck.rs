@@ -72,7 +72,7 @@ const EXPECTED: [&str; 24] = [
 /// compares them), with `|` between a check's good answers where the account or
 /// the app decides which it is. Each reads only, unless its entry says who
 /// allowed what.
-const BRIDGE_CHECKS: [&str; 62] = [
+const BRIDGE_CHECKS: [&str; 67] = [
     // D1039: Steam Input's version of Steamworks v165.
     "input.init: yes",
     // D1044: the callback is set, replaced and cleared, in this process alone.
@@ -175,6 +175,14 @@ const BRIDGE_CHECKS: [&str; 62] = [
     "gs.logoff: done",
     "gs.client-after: works",
     "gs.pipes: objects-every-time",
+    // D1057: one browser without a window, in the running client's own browser
+    // process, on about:blank alone: no site is asked, no cookie set and the
+    // clipboard left as it is. Without that process, `unavailable`.
+    "html.browser: ready|unavailable",
+    "html.page: loaded|unavailable",
+    "html.paint: all-pixels|unavailable",
+    "html.handlers: asked-in-the-frame|unavailable",
+    "html.shutdown: yes",
     "netutils.relay-status: not-started",
 ];
 

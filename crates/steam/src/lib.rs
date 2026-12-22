@@ -90,8 +90,10 @@ pub trait Host {
         args: SysvArgs<'_>,
         returns: Returns<'_>,
     ) -> u128;
-    /// The host function answering "registered" (D787 §6).
+    /// The host function answering whether a callback is registered (D787 §6).
     fn callback_registered_fn(&self) -> u64;
+    /// What it answers for `steam_abi::ASKED_FOR` from now on (D1057).
+    fn set_handled(&self, bits: u64);
     /// `Steam_BGetCallback(pipe)`: the next callback, if any.
     fn get_callback(&self, pipe: i32) -> Option<RawCallback>;
     /// A copy of a callback's bytes ([`RawCallback::param`], `size`).
@@ -367,7 +369,7 @@ fn by_class(m: &Method) -> bool {
 
 /// The System V arguments of `m` called with the guest's `args` (D915):
 /// narrow integers extended to 32 bits by their sign (D1040), a `bool` 0 or
-/// 1, a response object replaced by `responder` (the host's object, or 0),
+/// 1, a virtual key as its keysym (D1057), a response object replaced by `responder` (the host's object, or 0),
 /// and a struct by value read from the guest's copy. The integers that fit
 /// go in the registers after `this`, and floats in `xmm0` to `xmm7` (D1042);
 /// struct words and what is left of either class go on the stack in argument
@@ -385,8 +387,10 @@ fn linux_args(mem: &dyn Memory, m: &Method, args: &[u64], responder: u64) -> Res
             | Arg::FnPtr
             | Arg::PathIn
             | Arg::PathOut(_)
+            | Arg::PathInArray
             | Arg::Struct { .. }
             | Arg::NetOptions(_) => a,
+            Arg::Key => steam::keysym(a as u32).into(),
             Arg::Bool => u64::from(a & 0xff != 0),
             Arg::U8 => a & 0xff,
             Arg::U16 => a & 0xffff,
@@ -656,6 +660,10 @@ impl Engine {
                 mem.write(block[1], &free.to_le_bytes()).map_err(|_| CallError::Fault)?;
                 Ok(buffer)
             }
+            op::CALLBACKS_HANDLED => {
+                host.set_handled(block[0]);
+                Ok(0)
+            }
             _ => Err(CallError::NotBridged),
         }
     }
@@ -709,7 +717,9 @@ impl Engine {
                 Ok(0)
             }
             Conv::CallbackCheck => {
-                host.call(m.name, address, m.linux, &[host.callback_registered_fn()]);
+                // The client takes no function for "nothing is registered".
+                let f = if args[0] == 0 { 0 } else { host.callback_registered_fn() };
+                host.call(m.name, address, m.linux, &[f]);
                 Ok(0)
             }
             Conv::WarningHook => {

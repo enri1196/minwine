@@ -218,7 +218,7 @@ decision's run, **S** only present in a shipped binary's strings.
 | STEAMAPPLIST_INTERFACE_VERSION001 | 5 | 0 | 0 | 5 | L NieR; S GoW 2018, TLOU, Clair | S9 |
 | STEAMMUSIC_INTERFACE_VERSION001 | 9 | 0 | 0 | 9 | L NieR; S all but W3 | S9 |
 | STEAMMUSICREMOTE_INTERFACE_VERSION001 | 32 | 0 | 0 | 32 | L NieR; S GoW 2018, TLOU, Clair, GoWR | S9 |
-| STEAMHTMLSURFACE_INTERFACE_VERSION_004 | 36 | 0 | 0 | 36 | L NieR | S16 |
+| STEAMHTMLSURFACE_INTERFACE_VERSION_004 | 36 | 0 | 0 | 36 | L NieR | S16 (37 slots, D1057) |
 | STEAMINVENTORY_INTERFACE_V002 | 37 | 0 | 0 | 37 | L NieR | S12 |
 | STEAMVIDEO_INTERFACE_V002 | 4 | 0 | 0 | 4 | L NieR; S GoW 2018, TLOU, Clair | S9 |
 | STEAMPARENTALSETTINGS_INTERFACE_VERSION001 | 6 | 0 | 0 | 6 | L NieR; S all | S9 |
@@ -284,7 +284,7 @@ evidence".
 | STEAMREMOTEPLAY_INTERFACE_VERSION001 / 002 / 003 / 004 | S GoW 2018-TLOU-Clair / GoWR / Deadlock / v165 | 7 gow2018 / 8 gowr / 15 deadlock / 20 hogwarts; ls the same (corrected by S0) | S17 |
 | STEAMTIMELINE_INTERFACE_V001 / V004 | S GoWR / v165, Deadlock | 4 gowr / 18 hogwarts; ls the same (corrected by S0) | S9 |
 | STEAMUGC_INTERFACE_VERSION015 / 016 / 020 / 021 | S GoW 2018 / TLOU-Clair / GoWR / v165-Deadlock | 84 gow2018 / 86 tlou / 94 gowr / 99 hogwarts; ls the same. Deadlock's older 021 really stops at 96: 96–98 came without a new version (corrected by S0) | S11 |
-| STEAMHTMLSURFACE_INTERFACE_VERSION_005 | S all modern | 38: hogwarts flat 1–37, slot 0 the destructor; ls 38 (S0: confirmed) | S16 |
+| STEAMHTMLSURFACE_INTERFACE_VERSION_005 | S all modern | 38: hogwarts flat 1–37, slot 0 the destructor; ls 38 (S0: confirmed) | S16 (D1057) |
 | STEAMHTTP_INTERFACE_VERSION003 | S all modern | 25: flat; ls 25 | S10 |
 | STEAMINVENTORY_INTERFACE_V003 | S all modern | 38: flat; ls 38 | S12 |
 | STEAMVIDEO_INTERFACE_V007 | S GoWR, v165, Deadlock | 4: flat; ls 4 (corrected by S0) | S9 |
@@ -843,7 +843,7 @@ remembered here [inf]; the slice re-derives it from the page.
 | S12 | 4700 SteamInventoryResultReady_t, 4701 SteamInventoryFullUpdate_t, 4702 SteamInventoryDefinitionUpdate_t, 4703 SteamInventoryEligiblePromoItemDefIDs_t, 4704 SteamInventoryStartPurchaseResult_t ✱, 4705 SteamInventoryRequestPricesResult_t |
 | S13–S14 | 1221 SteamNetConnectionStatusChangedCallback_t ✱ (SteamNetConnectionInfo_t holds an int64 after a 4-byte handle), 1222 SteamNetAuthenticationStatus_t, 1223 SteamNetworkingFakeIPResult_t, 1251 SteamNetworkingMessagesSessionRequest_t, 1252 SteamNetworkingMessagesSessionFailed_t (the same on both sides, D1052), 1281 SteamRelayNetworkStatus_t |
 | S15 | 115 GSPolicyResponse_t, 201 GSClientApprove_t, 202 GSClientDeny_t, 203 GSClientKick_t, 206 GSClientAchievementStatus_t ✱, 207 GSGameplayStats_t, 208 GSClientGroupStatus_t, 209 GSReputation_t ✱, 210 AssociateWithClanResult_t, 211 ComputeNewPlayerCompatibilityResult_t, 1800 GSStatsReceived_t, 1801 GSStatsStored_t (101–103 and 143 shared with S2) |
-| S16 | 4501–4524 HTML_* (most hold `const char *` into the client: ✱ when a pointer follows a 4-byte browser handle; HTML_NeedsPaint_t's pixel pointer is read in place until the next callback) |
+| S16 | 4501–4516 and 4521–4527 (D1057) HTML_* (most hold `const char *` into the client: ✱ when a pointer follows a 4-byte browser handle; HTML_NeedsPaint_t's pixel pointer is read in place until the next RunFrame) |
 | S17 | Parties 5301–5306 (JoinPartyCallback_t ✱, CreateBeaconCallback_t ✱, ReservationNotificationCallback_t, …), RemotePlay 5701–5703, GameSearch 5201–5213 (only if Q16 says yes) |
 
 ---
@@ -1279,7 +1279,7 @@ interfaces.
   methods run the server browser's answers. The probe has seven `gs.*` lines. No
   game was launched.
 
-### S16. ISteamHTMLSurface 004, 005 — D1055 (gated by Q12)
+### S16. ISteamHTMLSurface 004, 005 — D1057 (gated by Q12)
 
 - MSVC puts the virtual destructor at slot 0 (one slot); Itanium has two
   destructor slots, so every Linux slot is one higher [inf: check with
@@ -1291,8 +1291,14 @@ interfaces.
   buffer valid until the next callback).
 - Verify: probe creates a browser on `about:blank`, gets HTML_BrowserReady and
   one NeedsPaint, removes it (no navigation to the network).
+- Done (D1057): every slot forwarded but the destructor, which frees an object the
+  client still holds. Corrections to the above: 004 has 37 slots; the callbacks run
+  to 4527; the paint buffer lives until the next `RunFrame`. Two things the plan
+  did not have: native key codes are X11 keysyms on Linux, and the client asks the
+  game's own function before five callbacks, so that function's answers now reach
+  it. The probe has five `html.*` lines. No game was launched.
 
-### S17. Parties, RemotePlay, GameSearch, ServerFriends — D1056
+### S17. Parties, RemotePlay, GameSearch, ServerFriends — the next free number
 
 Parties002 reads, C4/C10 beacon locations, writes per Q16; RemotePlay
 001–004 session reads, GetInput (C4), mouse (C1), invites per Q16;

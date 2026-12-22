@@ -1230,6 +1230,9 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
   ISteamGameServerStats 001, with every method forwarded, a secure server and the
   public server list included. A server has its own pipe beside the game's, and may
   start and stop for as long as the game runs (M11, D1054).
+- The Steam bridge carries ISteamHTMLSurface 004 and 005: the browser of the user's
+  Steam client drawn into a game's own textures, with keyboard and mouse, script
+  dialogs, cookies and file choices (M11, D1057).
 - The display driver identity (M11, D845 to D849): each AMD card, and
   each NVIDIA card under NVIDIA's own driver, has an in-memory, read-only
   display class key (`Control\Class\{4d36e968-...}\NNNN`) with its name,

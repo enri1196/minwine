@@ -1406,6 +1406,58 @@ network's status was 0 after the logoff.
 | `BReleaseSteamPipe` forwarded as any method | `null` |
 | with `release-pipe` | `objects-every-time` |
 
+### ISteamHTMLSurface (slice S16, D1057)
+
+Read 2026-12-22 in the Windows and Linux clients on this machine, the flat
+exports of NieR's and Slay the Spire 2's libraries, and Proton 11.0's
+`lsteamclient.so` (order and widths only). Addresses are the Linux client's.
+
+| what | Windows | Linux |
+|---|---|---|
+| entries of the 004 adapter | 37 | 38 |
+| entries of the 005 adapter | 38 | 39 |
+| destructor | slot 0, deleting; frees 16 bytes when bit 0 of its argument is set | slot 0 returns at once, slot 1 deletes |
+| any other method | n | n + 1 |
+
+- **Paint buffers.** `CSteamHTMLSurface::RunFrame` (0x145a180) first unlocks and
+  frees every entry of `m_vecPendingPaintData`, then posts new `HTML_NeedsPaint_t`
+  with pointers into the browser's shared memory, four bytes a pixel.
+- **Strings in callbacks** are copied (0x1456930) into the pipe's ring of temporary
+  return buffers.
+- **`FileLoadDialogResponse`** (0x1456800) copies each name in the call. NULL and an
+  empty list send the same message, with no file.
+- **The registered question.** Before it posts 4503, 4514, 4515, 4516 or 4521 the
+  client calls the function of `Set_SteamAPI_CCheckCallbackRegisteredInProcess` and
+  tests all of `eax`; no function counts as 0. With 0 it calls
+  `AllowStartRequest(true)`, `JSDialogResponse(true)` (4514 and 4515),
+  `FileLoadDialogResponse(NULL)` and `RemoveBrowser` of the new window. The Windows
+  client does the same.
+- **Key codes.** Neither client changes the number. The Linux `steamwebhelper`
+  (0x7ed420) maps an X11 keysym to a virtual key and gives 0 for one it lacks.
+- **What `Init` and `CreateBrowser` start.** `Init` reads `~/.steam/steam.pid` and
+  connects by shared memory to the `steamwebhelper` that is already running; without
+  Steam it is false. `CreateBrowser` makes a browser without a window. `ViewSource`
+  opens a text editor and `OpenDeveloperTools` a window.
+
+Live, `steam-check --bridge --only 'html.*'`, with `about:blank`:
+
+| seen | |
+|---|---|
+| first paint | 1 by 1 pixel |
+| after `SetSize(200, 120)` | a paint of 200 by 120, the whole surface, every byte readable |
+| 4505 HTML_URLChanged_t | 48 bytes, the URL `about:blank` |
+| 4506 HTML_FinishedRequest_t | 24 bytes, an empty URL |
+| 4508, 4510, 4511, 4512 | 16, 8, 24 and 24 bytes |
+| 4503 HTML_StartRequest_t | none for this page, with a handler registered |
+| the game's function | asked in the frame, only about the five callbacks |
+
+**The relay status, once.** Of two full probe runs on this day the first ended with
+`netutils.relay-status: started`, where `not-started` is wanted. The second had 0 after
+every check from `ugc.older-result` on (a temporary trace), and passed. Nine runs of `html.*` with
+`netutils.relay-status`, without the `gs.*` lines, and one of every check but `gs.*` gave
+`not-started`. The cause is not known; only full runs ask for every version and start a
+game server.
+
 ### Arguments that a later slice needs
 
 Observed in the flat wrappers or in lsteamclient's argument handling; the

@@ -25,8 +25,10 @@
 #       forward         call the Linux object's method with the arguments
 #       refuse          logged once, not forwarded, returns 0
 #       callback-check  the argument is a guest function the client would
-#                       call; the host passes its own, which answers "the
-#                       callback is registered" (D787 §6)
+#                       call; the host passes its own (NULL for NULL), which
+#                       answers "the callback is registered" (D787 §6), and for
+#                       the few callbacks the client asks about what the
+#                       guest's function said right before the RunFrame (D1057)
 #       unbridged       named but not converted yet: logs, returns 0
 #       warning-hook    SetWarningMessageHook(fnptr) (D788): the client
 #                       gets a host function that queues each message; the
@@ -117,6 +119,14 @@
 #                       own answer and stays (D1047). The guest gets the DOS
 #                       path in UTF-8, cut and terminated in a short buffer
 #                       (D1043)
+#       path-in-array   a const char ** to file names the client opens, NULL
+#                       after the last: each as path-in's, in an array of the
+#                       host's (D1057). NULL and an empty array stay. More than
+#                       1024 names, or one without a host path, return 0
+#                       uncalled
+#       key             a Windows virtual-key code: the Linux client's browser
+#                       takes an X11 keysym there; the host gives it the key's
+#                       (D1057)
 #       bool u8 u16     a C++ bool, uint8 or uint16: MSVC leaves the upper
 #                       bits of its register undefined; the host passes it
 #                       zero-extended, as the System V callee expects (D915)
@@ -1179,6 +1189,33 @@ callback 3420 WorkshopEULAStatus_t m_eResult:enum m_nAppID:u32 m_unVersion:u32 m
 # ISteamAppList's 3901 and 3902, ISteamMusicRemote's 4101 to 4114.
 callback 4001 PlaybackStatusHasChanged_t
 callback 4002 VolumeHasChanged_t m_flNewVolume:f32
+# D1057: ISteamHTMLSurface's: 4501 to 4526 as the reference page has them. 4517 to
+# 4520 are not on it and the client makes none. 4527, a browser that was started
+# again under another handle, is not on it either: its two members and their order
+# are the client's code, its name is ours.
+callback 4501 HTML_BrowserReady_t unBrowserHandle:u32
+callback 4502 HTML_NeedsPaint_t unBrowserHandle:u32 pBGRA:ptr unWide:u32 unTall:u32 unUpdateX:u32 unUpdateY:u32 unUpdateWide:u32 unUpdateTall:u32 unScrollX:u32 unScrollY:u32 flPageScale:f32 unPageSerial:u32
+callback 4503 HTML_StartRequest_t unBrowserHandle:u32 pchURL:ptr pchTarget:ptr pchPostData:ptr bIsRedirect:bool
+callback 4504 HTML_CloseBrowser_t unBrowserHandle:u32
+callback 4505 HTML_URLChanged_t unBrowserHandle:u32 pchURL:ptr pchPostData:ptr bIsRedirect:bool pchPageTitle:ptr bNewNavigation:bool
+callback 4506 HTML_FinishedRequest_t unBrowserHandle:u32 pchURL:ptr pchPageTitle:ptr
+callback 4507 HTML_OpenLinkInNewTab_t unBrowserHandle:u32 pchURL:ptr
+callback 4508 HTML_ChangedTitle_t unBrowserHandle:u32 pchTitle:ptr
+callback 4509 HTML_SearchResults_t unBrowserHandle:u32 unResults:u32 unCurrentMatch:u32
+callback 4510 HTML_CanGoBackAndForward_t unBrowserHandle:u32 bCanGoBack:bool bCanGoForward:bool
+callback 4511 HTML_HorizontalScroll_t unBrowserHandle:u32 unScrollMax:u32 unScrollCurrent:u32 flPageScale:f32 bVisible:bool unPageSize:u32
+callback 4512 HTML_VerticalScroll_t unBrowserHandle:u32 unScrollMax:u32 unScrollCurrent:u32 flPageScale:f32 bVisible:bool unPageSize:u32
+callback 4513 HTML_LinkAtPosition_t unBrowserHandle:u32 x:u32 y:u32 pchURL:ptr bInput:bool bLiveLink:bool
+callback 4514 HTML_JSAlert_t unBrowserHandle:u32 pchMessage:ptr
+callback 4515 HTML_JSConfirm_t unBrowserHandle:u32 pchMessage:ptr
+callback 4516 HTML_FileOpenDialog_t unBrowserHandle:u32 pchTitle:ptr pchInitialFile:ptr
+callback 4521 HTML_NewWindow_t unBrowserHandle:u32 pchURL:ptr unX:u32 unY:u32 unWide:u32 unTall:u32 unNewWindow_BrowserHandle:u32
+callback 4522 HTML_SetCursor_t unBrowserHandle:u32 eMouseCursor:u32
+callback 4523 HTML_StatusText_t unBrowserHandle:u32 pchMsg:ptr
+callback 4524 HTML_ShowToolTip_t unBrowserHandle:u32 pchMsg:ptr
+callback 4525 HTML_UpdateToolTip_t unBrowserHandle:u32 pchMsg:ptr
+callback 4526 HTML_HideToolTip_t unBrowserHandle:u32
+callback 4527 HTML_BrowserRestarted_t unBrowserHandle:u32 unOldBrowserHandle:u32
 callback 4604 BroadcastUploadStart_t
 callback 4605 BroadcastUploadStop_t m_eResult:enum
 callback 4611 GetVideoURLResult_t m_eResult:enum m_unVideoAppID:u32 m_rgchURL:u8*256
@@ -2138,7 +2175,63 @@ interface STEAMMUSICREMOTE_INTERFACE_VERSION001 32
 29 SetPlaylistEntry                      forward   bool int int str
 30 SetCurrentPlaylistEntry               forward   bool int
 31 PlaylistDidChange                     forward   bool
-interface STEAMHTMLSURFACE_INTERFACE_VERSION_004 36
+
+# D1057: ISteamHTMLSurface. 004 is what NieR Replicant's DLL asks for; 005, at the
+# end of the file, the six newer games'. Names and slots: the flat exports, and both
+# clients' vtables: 37 and 38 entries on Windows, one more on Linux, whose vtable
+# has two entries for the destructor, so every method is one slot further there. In
+# both versions:
+# - Signatures are the reference page's (it describes 003, whose methods these
+#   are); every width is what lsteamclient loads. Not on the page: 005's
+#   OpenDeveloperTools and its KeyDown's last argument, whether it is a system key.
+# - Slot 0 is the destructor of the client's own adapter object. On Windows it frees
+#   the adapter, which the client still holds and hands out again; the bridge would
+#   leave a game the same dead object, so it is refused.
+# - KeyDown and KeyUp take a virtual-key code, KeyChar a character. The mouse
+#   buttons, the key modifiers and the background mode are the API's own.
+# - A URL is not rewritten, in LoadURL or in a callback (a known limit, as in
+#   ActivateGameOverlayToWebPage): a file:// one names a host file.
+# - The strings and the pixels a callback points to are the client's own, where the
+#   game reads them: until the next SteamAPI_RunCallbacks, as on Windows.
+interface STEAMHTMLSURFACE_INTERFACE_VERSION_004 37
+0  DestructISteamHTMLSurface             refuse    void why=bridge-objects
+1  Init                                  forward   bool linux=2
+2  Shutdown                              forward   bool linux=3
+3  CreateBrowser                         forward   u64 str str linux=4
+4  RemoveBrowser                         forward   void int linux=5
+5  LoadURL                               forward   void int str str linux=6
+6  SetSize                               forward   void int int int linux=7
+7  StopLoad                              forward   void int linux=8
+8  Reload                                forward   void int linux=9
+9  GoBack                                forward   void int linux=10
+10 GoForward                             forward   void int linux=11
+11 AddHeader                             forward   void int str str linux=12
+12 ExecuteJavascript                     forward   void int str linux=13
+13 MouseUp                               forward   void int int linux=14
+14 MouseDown                             forward   void int int linux=15
+15 MouseDoubleClick                      forward   void int int linux=16
+16 MouseMove                             forward   void int int int linux=17
+17 MouseWheel                            forward   void int int linux=18
+18 KeyDown                               forward   void int key int linux=19
+19 KeyUp                                 forward   void int key int linux=20
+20 KeyChar                               forward   void int int int linux=21
+21 SetHorizontalScroll                   forward   void int int linux=22
+22 SetVerticalScroll                     forward   void int int linux=23
+23 SetKeyFocus                           forward   void int bool linux=24
+24 ViewSource                            forward   void int linux=25
+25 CopyToClipboard                       forward   void int linux=26
+26 PasteFromClipboard                    forward   void int linux=27
+27 Find                                  forward   void int str bool bool linux=28
+28 StopFind                              forward   void int linux=29
+29 GetLinkAtPosition                     forward   void int int int linux=30
+30 SetCookie                             forward   void str str str str int bool bool linux=31
+31 SetPageScaleFactor                    forward   void int f32 int int linux=32
+32 SetBackgroundMode                     forward   void int bool linux=33
+33 SetDPIScalingFactor                   forward   void int f32 linux=34
+34 AllowStartRequest                     forward   void int bool linux=35
+35 JSDialogResponse                      forward   void int bool linux=36
+36 FileLoadDialogResponse                forward   void int path-in-array linux=37
+
 # D1050: ISteamInventory. V002 is what NieR Replicant's DLL asks for; V003 is at the
 # end of the file. Names and slots: the flat exports, and both clients' vtables,
 # which have as many slots. In both versions:
@@ -3481,3 +3574,44 @@ interface SteamGameServerStats001 10
 7  SetUserAchievement                    forward   bool int str
 8  ClearUserAchievement                  forward   bool int str
 9  StoreUserStats                        forward   u64 int social
+
+# D1057: ISteamHTMLSurface 005; 004 has the notes.
+interface STEAMHTMLSURFACE_INTERFACE_VERSION_005 38
+0  DestructISteamHTMLSurface             refuse    void why=bridge-objects
+1  Init                                  forward   bool linux=2
+2  Shutdown                              forward   bool linux=3
+3  CreateBrowser                         forward   u64 str str linux=4
+4  RemoveBrowser                         forward   void int linux=5
+5  LoadURL                               forward   void int str str linux=6
+6  SetSize                               forward   void int int int linux=7
+7  StopLoad                              forward   void int linux=8
+8  Reload                                forward   void int linux=9
+9  GoBack                                forward   void int linux=10
+10 GoForward                             forward   void int linux=11
+11 AddHeader                             forward   void int str str linux=12
+12 ExecuteJavascript                     forward   void int str linux=13
+13 MouseUp                               forward   void int int linux=14
+14 MouseDown                             forward   void int int linux=15
+15 MouseDoubleClick                      forward   void int int linux=16
+16 MouseMove                             forward   void int int int linux=17
+17 MouseWheel                            forward   void int int linux=18
+18 KeyDown                               forward   void int key int bool linux=19
+19 KeyUp                                 forward   void int key int linux=20
+20 KeyChar                               forward   void int int int linux=21
+21 SetHorizontalScroll                   forward   void int int linux=22
+22 SetVerticalScroll                     forward   void int int linux=23
+23 SetKeyFocus                           forward   void int bool linux=24
+24 ViewSource                            forward   void int linux=25
+25 CopyToClipboard                       forward   void int linux=26
+26 PasteFromClipboard                    forward   void int linux=27
+27 Find                                  forward   void int str bool bool linux=28
+28 StopFind                              forward   void int linux=29
+29 GetLinkAtPosition                     forward   void int int int linux=30
+30 SetCookie                             forward   void str str str str int bool bool linux=31
+31 SetPageScaleFactor                    forward   void int f32 int int linux=32
+32 SetBackgroundMode                     forward   void int bool linux=33
+33 SetDPIScalingFactor                   forward   void int f32 linux=34
+34 OpenDeveloperTools                    forward   void int linux=35
+35 AllowStartRequest                     forward   void int bool linux=36
+36 JSDialogResponse                      forward   void int bool linux=37
+37 FileLoadDialogResponse                forward   void int path-in-array linux=38

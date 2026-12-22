@@ -231,7 +231,8 @@ fn conv(word: &str) -> Option<&'static str> {
 }
 
 /// The guest DLL's function for a conversion word whose work is done there
-/// (D1053): the host forwards the method, or forgets its object or its pipe's.
+/// (D1053): the host forwards the method, or forgets its object or its pipe's; for
+/// the callback check the DLL keeps the game's function (D1057).
 fn guest_conv(word: &str) -> Option<&'static str> {
     Some(match word {
         "net-receive" => "receive_messages",
@@ -239,6 +240,7 @@ fn guest_conv(word: &str) -> Option<&'static str> {
         "net-allocate" => "allocate_message",
         "destroys-this" => "destroy_object",
         "release-pipe" => "release_pipe",
+        "callback-check" => "callback_check",
         _ => return None,
     })
 }
@@ -269,6 +271,8 @@ fn arg(word: &str, structs: &[Layout]) -> Option<String> {
         "str" => "Str".into(),
         "fnptr" => "FnPtr".into(),
         "path-in" => "PathIn".into(),
+        "path-in-array" => "PathInArray".into(),
+        "key" => "Key".into(),
         "bool" => "Bool".into(),
         "u8" => "U8".into(),
         "u16" => "U16".into(),
@@ -537,7 +541,7 @@ fn parse(text: &str) -> Result<Desc> {
                 if ret == "HostPath" && !matches!(conv, "Forward" | "Unbridged") {
                     return Err(bad("host-path is a forwarded method's return"));
                 }
-                let paths = args.iter().filter(|a| *a == "PathIn" || a.starts_with("PathOut(")).count();
+                let paths = args.iter().filter(|a| a.starts_with("PathIn") || a.starts_with("PathOut(")).count();
                 let plain = !["Sret", "Interface(", "Object("].iter().any(|r| ret.starts_with(r)) && ret != "F32";
                 if paths > 0 && !(plain && matches!(conv, "Forward" | "Unbridged")) {
                     return Err(bad("a path goes to a forwarded method with a plain return"));
@@ -753,9 +757,9 @@ fn render_thunks(d: &Desc) -> String {
          #![allow(non_snake_case, clippy::too_many_arguments)]\n\n\
          use steam_abi::client_call;\n\n\
          use crate::{\n    \
-         allocate_message, destroy_object, forward, forward_paths, forward_pump, interface, receive_messages, \
-         release_pipe, send_messages, sret,\n    \
-         sret_struct, stub_export, unbridged, unbridged_export,\n\
+         allocate_message, callback_check, destroy_object, forward, forward_paths, forward_pump, interface, \
+         receive_messages, release_pipe, send_messages,\n    \
+         sret, sret_struct, stub_export, unbridged, unbridged_export,\n\
          };\n\n",
     );
     for (n, i) in d.interfaces.iter().enumerate() {
@@ -795,8 +799,9 @@ fn render_thunks(d: &Desc) -> String {
                             "pub extern \"system\" fn {f}(this: u64{p}) -> u64 {{\n    interface({n}, {slot}, this, &[{a}])\n}}"
                         )
                     } else {
-                        // The guest makes a path-in name absolute (D1043).
-                        let paths = m.args.iter().any(|a| a == "PathIn");
+                        // The guest makes a path-in name absolute (D1043), and
+                        // each of a path-in-array (D1057).
+                        let paths = m.args.iter().any(|a| a.starts_with("PathIn"));
                         let with = m.guest.unwrap_or(if paths { "forward_paths" } else { "forward" });
                         format!(
                             "pub extern \"system\" fn {f}(this: u64{p}) -> u64 {{\n    {with}({n}, {slot}, this, &[{a}])\n}}"
@@ -869,6 +874,7 @@ callback 11 Empty_t
         let thunks = render_thunks(&d);
         assert!(thunks.contains("pub extern \"system\" fn s0_1(_this: u64) -> u64 {\n    unbridged(0, 1)\n}"));
         assert!(thunks.contains("interface(0, 2, this, &[a0, a1])"));
+        assert!(thunks.contains("    callback_check(0, 3, this, &[a0])"), "the DLL keeps the function (D1057)");
         assert!(thunks.contains("pub extern \"system\" fn beta() -> u64 {\n    stub_export(1)\n}"));
         assert!(!thunks.contains("fn Alpha"), "a bridged export is hand-written");
         let table = render_table(&d);
@@ -1301,24 +1307,29 @@ callback 11 Empty_t
         }
     }
 
-    /// D1043: file names both ways: the kinds, which thunks make a name
-    /// absolute, and the shapes with no meaning.
+    /// D1043, D1057: file names both ways: the kinds, which thunks make a name
+    /// absolute, and the shapes with no meaning; and a key, which none does.
     #[test]
     fn path_kinds() {
         let d = parse(
-            "interface A 6\n\
+            "interface A 8\n\
              0 Check forward u64 path-in\n\
              1 Dir forward u32 int path-out:2 int\n\
              2 Glyph forward host-path int int\n\
              3 Both forward bool path-in path-out:2 int\n\
              4 Later unbridged bool path-in why=planned\n\
-             5 Length forward i32 int path-out:2 int\n",
+             5 Length forward i32 int path-out:2 int\n\
+             6 List forward void int path-in-array\n\
+             7 Key forward void int key int\n",
         )
         .unwrap();
         let table = render_table(&d);
         assert!(table.contains("ret: Ret::U32, args: &[Arg::Int, Arg::PathOut(2), Arg::Int] }"));
         assert!(table.contains("ret: Ret::I32, args: &[Arg::Int, Arg::PathOut(2), Arg::Int] }"));
         assert!(table.contains("ret: Ret::HostPath, args: &[Arg::Int, Arg::Int] }"));
+        // D1057.
+        assert!(table.contains("ret: Ret::Void, args: &[Arg::Int, Arg::PathInArray] }"));
+        assert!(table.contains("ret: Ret::Void, args: &[Arg::Int, Arg::Key, Arg::Int] }"));
         let thunks = render_thunks(&d);
         for want in [
             "forward_paths(0, 0, this, &[a0])",
@@ -1326,6 +1337,8 @@ callback 11 Empty_t
             "    forward(0, 2, this, &[a0, a1])",
             "forward_paths(0, 3, this, &[a0, a1, a2])",
             "    unbridged(0, 4)",
+            "forward_paths(0, 6, this, &[a0, a1])",
+            "    forward(0, 7, this, &[a0, a1, a2])",
         ] {
             assert!(thunks.contains(want), "{want}");
         }
@@ -1348,6 +1361,10 @@ callback 11 Empty_t
             "refuse bool path-in why=deprecated",
             "refuse host-path int why=deprecated",
             "api-call-result bool int path-in int int ptr",
+            "forward void path-in-array:1 int",
+            "forward sret-20 path-in-array",
+            "forward void path-in-array pump",
+            "refuse void path-in-array why=deprecated",
         ] {
             assert!(parse(&format!("interface A 1\n0 X {bad}\n")).is_err(), "{bad}");
         }

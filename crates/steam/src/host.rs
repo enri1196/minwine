@@ -95,6 +95,10 @@ impl Host for SysHost {
         steam_sys::callback_registered_fn()
     }
 
+    fn set_handled(&self, bits: u64) {
+        steam_sys::set_handled(bits);
+    }
+
     fn get_callback(&self, pipe: i32) -> Option<RawCallback> {
         let r = steam_sys::running("Steam_BGetCallback", || self.client().get_callback(pipe))?;
         Some(RawCallback { user: r.user, id: r.id, param: r.param, size: r.size })
