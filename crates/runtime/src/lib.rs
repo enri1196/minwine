@@ -389,7 +389,7 @@ fn live_fast_sync(rt: &Arc<Runtime<LinuxHost>>) -> Result<(), RunError> {
 
 /// The host's processor count, as the guest sees it (D37).
 pub fn number_of_processors() -> u32 {
-    std::thread::available_parallelism().map_or(1, |n| n.get() as u32)
+    ::nt_layer::sync::host_processors() as u32
 }
 
 /// Claim the guest range and start the VA manager (D26).

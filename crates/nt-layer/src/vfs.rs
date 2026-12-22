@@ -638,9 +638,23 @@ impl Vfs {
         skip > 0 && skip == components.len()
     }
 
+    /// The directory at `components` below `base` when every name is there as
+    /// spelled, in one open (D1070): what [`Vfs::walk`] finds then, since the
+    /// exact name goes before any other. `None` says nothing about why.
+    fn exact_dir(base: &File, components: &[String]) -> Option<File> {
+        // Each component is one validated name: no separator, no `..`.
+        let fd = sys::fs::open_at(base.as_fd(), components.join("/").as_bytes(), O_RDONLY | O_DIRECTORY, 0).ok()?;
+        Some(File::from(fd))
+    }
+
     /// Open the directory at `components` under `root`.
     fn walk(&self, root: Root, components: &[String]) -> Result<File, NtStatus> {
         let (base, skip) = self.base(root, components);
+        if components.len() > skip
+            && let Some(dir) = Self::exact_dir(base, &components[skip..])
+        {
+            return Ok(dir);
+        }
         let mut dir = base.try_clone().map_err(|_| NtStatus::INSUFFICIENT_RESOURCES)?;
         for (i, c) in components[skip..].iter().enumerate() {
             let name = match self.find(&dir, c)? {
@@ -1289,6 +1303,37 @@ mod tests {
             vfs.open(&file(Root::C, &["work", "missing"]), &mode(FILE_OPEN, true, false, false)).unwrap_err(),
             NtStatus::OBJECT_NAME_NOT_FOUND
         );
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// D1070: the walk that takes the whole path at once reaches the same
+    /// directory as the one that looks at each name: the exact name goes
+    /// before another case, at every level, and a link is followed.
+    #[test]
+    fn a_walk_reaches_the_same_directory_in_one_open_or_in_many() {
+        let d = std::env::temp_dir().join(format!("minwine-vfs-walk-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        for p in ["one/Two/three", "one/TWO/three", "ONE/two"] {
+            std::fs::create_dir_all(d.join(p)).unwrap();
+        }
+        std::os::unix::fs::symlink("one/Two", d.join("link")).unwrap();
+        std::fs::write(d.join("one/file"), b"x").unwrap();
+        let vfs = Vfs::new(&Roots { drive_c: &d, system32: None, work: None }).unwrap();
+        let walk = |c: &[&str]| {
+            let c: Vec<String> = c.iter().map(|s| s.to_string()).collect();
+            vfs.walk(Root::C, &c).map(|f| f.metadata().unwrap().ino())
+        };
+        let ino = |p: &str| Ok(std::fs::metadata(d.join(p)).unwrap().ino());
+        assert_eq!(walk(&[]), ino("."));
+        assert_eq!(walk(&["one", "Two", "three"]), ino("one/Two/three"));
+        assert_eq!(walk(&["one", "TWO", "three"]), ino("one/TWO/three"));
+        assert_eq!(walk(&["one", "two", "THREE"]), ino("one/TWO/three"), "the smallest other case");
+        assert_eq!(walk(&["ONE", "two"]), ino("ONE/two"));
+        assert_eq!(walk(&["ONE", "two", "three"]), Err(NtStatus::OBJECT_PATH_NOT_FOUND), "no way back from ONE");
+        assert_eq!(walk(&["link", "three"]), ino("one/Two/three"));
+        assert_eq!(walk(&["one", "file"]), Err(NtStatus::OBJECT_PATH_NOT_FOUND));
+        assert_eq!(walk(&["one", "file", "x"]), Err(NtStatus::OBJECT_PATH_NOT_FOUND));
+        assert_eq!(walk(&["one", "none"]), Err(NtStatus::OBJECT_PATH_NOT_FOUND));
         std::fs::remove_dir_all(d).unwrap();
     }
 

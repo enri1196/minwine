@@ -21,7 +21,7 @@ is in `claude.md`, section "Decisions".
 
 <!-- index:start -->
 
-1029 entries: 1016 active, 13 superseded.
+1030 entries: 1017 active, 13 superseded.
 
 | ID | Title | Status | Milestone | Amended by | Superseded by | File |
 |---|---|---|---|---|---|---|
@@ -1054,5 +1054,6 @@ is in `claude.md`, section "Decisions".
 | D1067 | The shared tables are walked only as far as they are used | active | M11 | — | — | [D1067-the-shared-tables-are-walked-only-as-far-as-they-are-used.md](D1067-the-shared-tables-are-walked-only-as-far-as-they-are-used.md) |
 | D1068 | A complete prefix is recognised by one look per directory | active | M11 | — | — | [D1068-a-complete-prefix-is-recognised-by-one-look-per-directory.md](D1068-a-complete-prefix-is-recognised-by-one-look-per-directory.md) |
 | D1069 | Exports are read with their directory and found by hint | active | M11 | — | — | [D1069-exports-are-read-with-their-directory-and-found-by-hint.md](D1069-exports-are-read-with-their-directory-and-found-by-hint.md) |
+| D1070 | A path spelled as on the host is walked in one open | active | M11 | — | — | [D1070-a-path-spelled-as-on-the-host-is-walked-in-one-open.md](D1070-a-path-spelled-as-on-the-host-is-walked-in-one-open.md) |
 
 <!-- index:end -->
