@@ -851,6 +851,47 @@ fn a_task_polled_at_spawn_finishes_there_or_goes_on_with_the_executor() {
     assert_eq!(e.spawn_polled(async { panic!("not polled") }), 0);
 }
 
+#[test]
+fn a_poll_on_another_thread_never_blocks_the_reactor() {
+    // The reactor's thread also serves the process's file I/O and timers: a
+    // task that wakes while its spawning thread still polls it (D1025) must
+    // not make that thread wait for the poll to end.
+    let e = exec();
+    let (polling_tx, polling) = mpsc::channel();
+    let (release, released) = mpsc::channel::<()>();
+    let (done_tx, done) = mpsc::channel();
+    let e2 = e.clone();
+    let spawner = thread::spawn(move || {
+        let mut first = true;
+        e2.spawn_polled(async move {
+            std::future::poll_fn(move |cx| {
+                if !std::mem::take(&mut first) {
+                    return std::task::Poll::Ready(());
+                }
+                // Its only wake, which the reactor takes during this poll.
+                cx.waker().wake_by_ref();
+                polling_tx.send(()).unwrap();
+                let _ = released.recv();
+                std::task::Poll::Pending
+            })
+            .await;
+            done_tx.send(()).unwrap();
+        })
+    });
+    polling.recv_timeout(Duration::from_secs(5)).expect("the first poll started");
+    // Queued behind the task being polled: it runs only once the reactor's
+    // thread is past that one.
+    let (other_tx, other) = mpsc::channel();
+    e.spawn(async move { other_tx.send(()).unwrap() });
+    let ran = other.recv_timeout(Duration::from_secs(5));
+    assert!(done.try_recv().is_err(), "the first task is still in its first poll");
+    release.send(()).unwrap();
+    assert_ne!(spawner.join().unwrap(), 0, "pending after its first poll");
+    ran.expect("the reactor's thread waited for the poll on the other thread");
+    // The wake that came during the poll is not lost.
+    done.recv_timeout(Duration::from_secs(5)).expect("the task was polled again");
+}
+
 /// Where an operation's request and answer come back.
 type Answered = mpsc::Receiver<(Request, Result<Answer, Fail>)>;
 

@@ -23,7 +23,7 @@ use std::io;
 use std::os::fd::{AsFd, OwnedFd};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError, Weak};
 use std::task::{Context, Poll, Wake, Waker};
 use std::time::{Duration, Instant};
 
@@ -60,6 +60,9 @@ struct Task {
     queued: AtomicBool,
     /// [`Exec::cancel`]: whoever holds `fut` next drops it.
     cancelled: AtomicBool,
+    /// A thread came to poll it while another held `fut`: the holder queues
+    /// it again after its poll.
+    again: AtomicBool,
 }
 
 impl Wake for Task {
@@ -79,14 +82,20 @@ impl Wake for Task {
 }
 
 impl Task {
+    /// The future, unless another thread holds it. Never waits: the
+    /// reactor's thread also serves the process's file I/O and timers.
+    fn try_fut(&self) -> Option<MutexGuard<'_, Option<BoxFuture>>> {
+        match self.fut.try_lock() {
+            Ok(g) => Some(g),
+            Err(TryLockError::Poisoned(p)) => Some(p.into_inner()),
+            Err(TryLockError::WouldBlock) => None,
+        }
+    }
+
     /// Drop the future, unless another thread is polling it (that thread
     /// drops it after its poll).
     fn drop_future(&self) {
-        let f = match self.fut.try_lock() {
-            Ok(mut g) => g.take(),
-            Err(std::sync::TryLockError::Poisoned(p)) => p.into_inner().take(),
-            Err(std::sync::TryLockError::WouldBlock) => None,
-        };
+        let f = self.try_fut().and_then(|mut g| g.take());
         drop(f);
     }
 }
@@ -202,10 +211,10 @@ impl Exec {
     /// The poll uses the task's own waker, the one the executor's polls
     /// use, so whatever the future registers in it (a readiness poll, a
     /// timeout, another task's wake) queues the task for the executor as
-    /// usual; a wake during the poll queues it too, and the executor's poll
-    /// then waits for this one to end (the task's future is behind a
-    /// mutex). No wake-up is lost and the future is never polled by two
-    /// threads at once.
+    /// usual; a wake during the poll queues it too, and if the executor
+    /// gets to it before this poll ends, it goes on with other work and
+    /// this thread queues the task again after the poll. No wake-up is lost
+    /// and the future is never polled by two threads at once.
     pub fn spawn_polled<F: Future<Output = ()> + Send + 'static>(&self, fut: F) -> u64 {
         let Some(task) = self.add(fut) else { return 0 };
         if self.poll_task(&task) { 0 } else { task.id }
@@ -228,6 +237,7 @@ impl Exec {
                 fut: Mutex::new(Some(Box::pin(fut))),
                 queued: AtomicBool::new(false),
                 cancelled: AtomicBool::new(false),
+                again: AtomicBool::new(false),
             });
             tasks.insert(id, t.clone());
             self.stats.most_live.fetch_max(tasks.len(), Ordering::Relaxed);
@@ -300,7 +310,8 @@ impl Exec {
     }
 
     /// Poll task `t` once; true when it is over (finished, cancelled, or
-    /// its future already gone).
+    /// its future already gone). Never waits for a poll on another thread:
+    /// that thread then queues the task again.
     fn poll_task(&self, t: &Arc<Task>) -> bool {
         if t.cancelled.load(Ordering::SeqCst) {
             t.drop_future();
@@ -309,7 +320,12 @@ impl Exec {
         let waker = Waker::from(t.clone());
         let mut cx = Context::from_waker(&waker);
         let finished = {
-            let mut g = lock(&t.fut);
+            // Set before the try: a holder that this try still finds clears
+            // it only after it let `fut` go, so it sees it. Cleared before
+            // the poll, which then sees what any skipped wake announced.
+            t.again.swap(true, Ordering::SeqCst);
+            let Some(mut g) = t.try_fut() else { return false };
+            t.again.swap(false, Ordering::SeqCst);
             let Some(f) = g.as_mut() else { return true };
             self.stats.polls.fetch_add(1, Ordering::Relaxed);
             self.stats.note_thread();
@@ -329,9 +345,11 @@ impl Exec {
         }
         if t.cancelled.load(Ordering::SeqCst) {
             // Cancelled while this thread polled it.
-            let f = lock(&t.fut).take();
-            drop(f);
+            t.drop_future();
             return true;
+        }
+        if t.again.swap(false, Ordering::SeqCst) {
+            t.wake_by_ref();
         }
         false
     }
