@@ -1989,6 +1989,10 @@ exit criteria are in [`plan.md`](plan.md), and each decision is in
 - Child processes report the host's processor layout, as the first process
   does (cores, SMT, caches, CPU sets, clock rates): every process reads it at
   its first query (D1072, case `m11_child_topology`).
+- Large allocations and views without an address find room past host
+  mappings that lie far inside the candidate range, such as a graphics
+  driver's (M11): Cyberpunk 2077's 4 GiB `VirtualAlloc` no longer fails with
+  `STATUS_NO_MEMORY`.
 - API targets up to M11 are declared (D100). Coverage is in
   [`api-coverage.md`](api-coverage.md) and [`../api/STATUS.md`](../api/STATUS.md).
 

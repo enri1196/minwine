@@ -360,9 +360,8 @@ pub fn max_conflict_end(maps: &str, start: u64, end: u64) -> Option<u64> {
 }
 
 /// Highest end address of any current host mapping intersecting
-/// `start..end`, read from `/proc/self/maps`. Used on `EEXIST` during guest
-/// VA placement so large allocations jump past a conflicting host mapping
-/// instead of stepping one granule at a time.
+/// `start..end`, read from `/proc/self/maps`: tens of microseconds, and
+/// hundreds in a process with thousands of mappings.
 pub fn host_conflict_end(start: u64, end: u64) -> Option<u64> {
     let maps = std::fs::read_to_string("/proc/self/maps").ok()?;
     max_conflict_end(&maps, start, end)
@@ -1046,6 +1045,21 @@ pub(crate) mod tests {
         assert_eq!(max_conflict_end(maps, 0x1_0000, 0x1_0001_0000), Some(0x8001_0000));
         assert_eq!(max_conflict_end(maps, 0x8001_0000, 0x2_0000_0000), None);
         assert_eq!(max_conflict_end(maps, 0x8001_0000, 0x2_0000_1000), Some(0x2_0001_0000));
+    }
+
+    #[test]
+    fn host_conflict_end_sees_the_live_mappings() {
+        claim();
+        // Addresses no other test uses.
+        let a = 0x3100_0000_0000;
+        assert_eq!(host_conflict_end(a, a + 0x100_0000), None);
+        map_fixed_noreplace(a + 0x10_0000, 2 * PAGE, Prot::RW).unwrap();
+        map_fixed_noreplace(a + 0x80_0000, PAGE, Prot::NONE).unwrap();
+        assert_eq!(host_conflict_end(a, a + 0x100_0000), Some(a + 0x80_0000 + PAGE));
+        assert_eq!(host_conflict_end(a, a + 0x20_0000), Some(a + 0x10_0000 + 2 * PAGE));
+        assert_eq!(host_conflict_end(a + 0x10_0000 + 2 * PAGE, a + 0x80_0000), None);
+        unmap(a + 0x10_0000, 2 * PAGE).unwrap();
+        unmap(a + 0x80_0000, PAGE).unwrap();
     }
 
     #[test]

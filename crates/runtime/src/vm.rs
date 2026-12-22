@@ -250,10 +250,8 @@ pub trait Host: Send + 'static {
     fn reserve(&mut self, addr: u64, len: u64) -> Result<(), HostError>;
 
     /// Highest end address of any host mapping intersecting
-    /// `addr..addr + len`, if known. Used when placement gets
-    /// [`HostError::Occupied`] so large allocations jump past the
-    /// conflicting host mapping in one step instead of stepping one granule
-    /// at a time.
+    /// `addr..addr + len`, if known. A placement search asks once it has
+    /// met [`CHEAP_PLACEMENT_STEPS`] occupied candidates, so it may be slow.
     fn conflict_end(&self, _addr: u64, _len: u64) -> Option<u64> {
         None
     }
@@ -477,6 +475,13 @@ pub struct Vm<H: Host> {
 /// How many occupied candidates a placement search skips before giving up.
 const MAX_PLACEMENT_RETRIES: usize = 1024;
 
+/// How many of those skips advance by one step without asking the host what
+/// is in the way. A refused `mmap` costs about 0.1 us and the host's answer
+/// (`/proc/self/maps`) hundreds in a game's process, and a search starts
+/// from the bottom every time: a host mapping low in the range is met by
+/// every later allocation. 768 granules pass 48 MiB.
+const CHEAP_PLACEMENT_STEPS: usize = 768;
+
 impl<H: Host> Vm<H> {
     /// A manager for the guest range `start..end` (64 KiB aligned).
     pub fn new(host: H, start: u64, end: u64) -> Self {
@@ -573,12 +578,16 @@ impl<H: Host> Vm<H> {
     }
 
     /// The next search start after `base..base + size` failed with
-    /// [`HostError::Occupied`]: advances at least `step` and past the end
-    /// of any conflicting host mapping in `base..base + size`. No valid
-    /// `size`-byte placement can begin before that end without still
-    /// intersecting the same mapping.
-    fn next_after_conflict(&self, base: u64, size: u64, step: u64) -> Option<u64> {
+    /// [`HostError::Occupied`], `skipped` candidates having failed before
+    /// it: `step` further, and after [`CHEAP_PLACEMENT_STEPS`] of them past
+    /// the end of every host mapping in `base..base + size`. No `size`-byte
+    /// placement can begin before that end without still intersecting the
+    /// same mapping.
+    fn next_after_conflict(&self, skipped: usize, base: u64, size: u64, step: u64) -> Option<u64> {
         let min_next = base.checked_add(step)?;
+        if skipped < CHEAP_PLACEMENT_STEPS {
+            return Some(min_next);
+        }
         let len = base.saturating_add(size) - base;
         let conflict = self.host.conflict_end(base, len).unwrap_or(min_next);
         Some(conflict.max(min_next))
@@ -673,17 +682,17 @@ impl<H: Host> Vm<H> {
             None => {
                 let size = align_up(size, PAGE_SIZE).filter(|&s| s > 0).ok_or(VmError::InvalidParameter)?;
                 let mut from = self.start;
-                for _ in 0..MAX_PLACEMENT_RETRIES {
+                for skipped in 0..MAX_PLACEMENT_RETRIES {
                     let base = self.find_free(from, size).ok_or(VmError::NoMemory { size })?;
                     match self.host_reserve(base, size, commit, watch) {
                         Ok(()) => {
                             self.insert(base, size, kind, alloc_protect, commit, watch);
                             return Ok(base);
                         }
-                        // Something of the host's is there: jump past it.
+                        // Something of the host's is there: go past it.
                         Err(HostError::Occupied) => {
                             from = self
-                                .next_after_conflict(base, size, ALLOCATION_GRANULARITY)
+                                .next_after_conflict(skipped, base, size, ALLOCATION_GRANULARITY)
                                 .ok_or(VmError::NoMemory { size })?;
                         }
                         Err(e) => return Err(e.into()),
@@ -727,7 +736,7 @@ impl<H: Host> Vm<H> {
             return Err(VmError::InvalidParameter);
         }
         let mut from = low;
-        for _ in 0..MAX_PLACEMENT_RETRIES {
+        for skipped in 0..MAX_PLACEMENT_RETRIES {
             let base = self.find_free_aligned(from, end, size, align).ok_or(VmError::NoMemory { size })?;
             match self.host_reserve(base, size, commit, false) {
                 Ok(()) => {
@@ -735,7 +744,7 @@ impl<H: Host> Vm<H> {
                     return Ok(base);
                 }
                 Err(HostError::Occupied) => {
-                    from = self.next_after_conflict(base, size, align).ok_or(VmError::NoMemory { size })?;
+                    from = self.next_after_conflict(skipped, base, size, align).ok_or(VmError::NoMemory { size })?;
                 }
                 Err(e) => return Err(e.into()),
             }
@@ -831,13 +840,13 @@ impl<H: Host> Vm<H> {
             }
         }
         let mut from = self.start;
-        for _ in 0..MAX_PLACEMENT_RETRIES {
+        for skipped in 0..MAX_PLACEMENT_RETRIES {
             let base = self.find_free(from, size).ok_or(VmError::NoMemory { size })?;
             match map(self, base) {
                 Ok(()) => return Ok(base),
                 Err(HostError::Occupied) => {
                     from = self
-                        .next_after_conflict(base, size, ALLOCATION_GRANULARITY)
+                        .next_after_conflict(skipped, base, size, ALLOCATION_GRANULARITY)
                         .ok_or(VmError::NoMemory { size })?;
                 }
                 Err(HostError::Denied) => return Err(VmError::AccessDenied { addr: base }),
